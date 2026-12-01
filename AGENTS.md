@@ -7,7 +7,7 @@ Mac 开发入口 `~/projects/ohmymods`；Windows `C:/Users/ADMIN/Projects/ohmymo
 
 - 根目录 `Main.cs + Patch_*.cs` 是冻结的 Mono 2.1.0 / UMM 历史自用线；除非用户明确要求，不修改、不构建、不部署。直接触及 Mono 源码的任务须追加 Mono 验证。
 - IL2CPP 测试和部署只写独立测试副本；禁止测试或写入 Steam 正式目录 `D:/Steam/steamapps/common/Kingdom Two Crowns`。Mac 测试先备份；默认共享存档的实例不得并行，已核验数据与运行资源隔离后可并行，只串行真实冲突，见 Mac 工作区规范。
-- 正常开发完成必要审查与验证后，自行 commit、push、创建或更新 PR，无需逐次请求用户授权；只提交本任务拥有的改动，使用独立任务分支。
+- 正常开发完成必要审查与验证后，自行 commit、push、创建或更新 PR，无需逐次请求用户授权；只提交本任务拥有的改动，默认从 `origin/release/v9.5.13` 建独立任务分支并显式指定 PR `--base release/v9.5.13`（避免落入历史默认分支 `master`）。`merge`、正式发版、写 Steam 正式目录与修改 `AGENTS.md` 仍须用户明确授权；申请合并 PR 时默认一并确认清理本次任务临时 worktree 与已合入本地分支。
 - 恢复任务先核验当前源码、游戏版本、运行环境和证据。历史“已修复/已验收”只代表当时结果；已推翻的结论注明原因，不无痕改写或继续当作现行依据。
 
 ## 修复与实现
@@ -29,7 +29,7 @@ Mac 开发入口 `~/projects/ohmymods`；Windows `C:/Users/ADMIN/Projects/ohmymo
 | 构建、部署、日志或 Windows 路径 | [runbook](docs/project-harness/runbook.md)；Debug 构建默认复制到开发环境，纯编译验证必须禁用/覆盖 `BepInExPluginsPath`。 |
 | Mac 构建、启动、安装或清理 | [Mac 工作区规范](docs/development/macos-workspace.md)；运行根目录 `/Applications/ohmymods/`，`.local/`、`game-source/` 仅保留本机，旧 `work` 链接只供历史记录解析。 |
 | Mono 维护 | [runbook 的 Mono 章节](docs/project-harness/runbook.md#mono-自用线)，含 C# 5、Harmony 1.2、bash 编译与 doorstop 注入限制。 |
-| 委派、模型选择或 Operator 决策 | [协作协议](docs/project-harness/collaboration-protocol.md)；外部 agent 调用另读 EXharness [invoke-coding-agents](https://github.com/baisiqi6/EXharness/blob/main/skills/invoke-coding-agents/SKILL.md)。读取北京时间，按协议派发并核验实际模型事件，不静默换模型。 |
+| 委派、模型选择或审查关口 | [协作协议](docs/project-harness/collaboration-protocol.md)；外部 agent 调用另读 EXharness [invoke-coding-agents](https://github.com/baisiqi6/EXharness/blob/main/skills/invoke-coding-agents/SKILL.md)。按协议触发线派单并核验实际模型事件，不静默换模型。 |
 | 商店素材制作与接入 | [商店素材准则](docs/development/shop-material-standard.md)；人物独立动画层，按同世界成年居民比例接地，逐帧核验层序、脚线、footprint 和付款点。 |
 | 发版与版本账目 | 根目录 [VERSIONING.md](VERSIONING.md)；按整批发布的最高变更类型递增一次（修复 PATCH、兼容新功能 MINOR、不兼容改动 MAJOR），递增高位时低位归零；不按条目计分，历史版本不重编号。 |
 
@@ -37,9 +37,16 @@ EXharness 链接是可选 skill 入口，优先读取已安装的同名 skill；
 
 ## 协作与交付
 
+- **顶层 Operator 与单向边界（2026-12-01）**：**Antigravity（Gemini）为本项目唯一顶层 Operator**，由用户直接交互或 Antigravity 一方原生能力（如原生定时/内置工作流）驱动；严禁将 Antigravity 注册到 Coordinate / MultiNexus / Discord Bot，也不配置外部程序反向调用或反代 Antigravity。项目根目录 `~/projects/ohmymods` 仅作只读入口，任何代码/文档修改与外部 Worker `--cd` 一律在独立 worktree 中执行。
+  | Desktop 常驻会话 | 职责范围 | 历史归档会话（只读参考） |
+  |---|---|---|
+  | `ohmymods-总控` | 跨专项集成、真实冲突处理、发布协调、Windows 性能主线 | `codex://threads/01a11c5e-77ca-7c93-a4c5-102ff7b0c36b` |
+  | `ohmymods-移动端适配` | Android 移植、打包、平板与真机联调 | `codex://threads/01a0fd6b-1268-76e3-8dbe-3a629687badb` |
+  | `ohmymods-游戏Bug修复` | Windows/Mac 玩法 Bug 根因诊断与修复 | `codex://threads/01a100f5-3b29-7b92-9fdc-4095b6330f29` |
+  | `ohmymods-游戏素材制作` | 商店/角色/宫廷素材与动画帧制作及接入核验 | `codex://threads/01a0fe54-f871-7c52-be0c-a578d8f1fcbf` |
 - Mac 与 Windows 是平级维护者；任务先在 GitHub Issue 对齐目标、基线和范围，平台验收分别记录。一端通过不能代替另一端通过。
-- Operator 先侦查与分解，功能实现派 worker，重大功能/架构交叉审查。跨 slice 契约由 Operator 先定；worker 只建自己的 `Patch_XXX.cs`，不改 `Main.cs/build.bat`，Operator 统一注册。任务书注明源码、契约、验收、语法约束与模型要求。
-- Operator 的实质决策按协作协议由独立 OMP 会话使用 `kimi-code/k3.1-pro`、`thinking=max` 对抗审查；修正后复审并留模型证据。具体时段、休息日、外派例外和素材路由以协议为准。
+- Operator 先侦查与分解，符合协作协议触发线的实现默认在独立 worktree 委派 **Codex（GPT）Worker** 并附 5 项防绕圈契约。跨 slice 契约由 Operator 先定；worker 只建自己的 `Patch_XXX.cs`，不改 `Main.cs/build.bat`，Operator 统一注册。任务书注明源码、契约、白名单、验收、语法约束与禁止项。
+- 独立只读对抗审查默认使用 **Codex `gpt-6.2-astra` `high`**（高风险或需异构双审时补充 **OMP `zhipu-coding-plan/glm-5.4` `max`**）；重大方案、涉及行为契约/存档/身份/对象池/跨平台/性能的高风险改动，以及安装/正式发版/tag/计划回滚关口强制过审并核验实际模型事件（仅紧急止损适用窄豁免），不锚定审查者也不盲从结论，详情见协作协议。
 - 构建、自动测试、代码审查、安装和游戏实测分别留证。代码范围完成必要审查与验证、对应 PR 全部合并后关闭 Issue；玩家实机不作为关单前置，后续实机新问题另开 Issue/PR。未交齐或未合并时保持开放。
 - `docs/project-harness/harness-checklist.json` 是任务状态权威；通过 Coordinate/harnessctl 对应入口修改，不裸改 JSON/DB，修改后运行 EXharness validator。
 - 只同步受本次改动影响的文档：当前进展和验证边界写 `progress.md`，单次过程与哈希/回执写 `tasks/`，历史进 `archive/`，发布说明进 `release/`；可复用机制与坑点写 `game-logic-map/`，注明适用版本与证据；领域决策写 `domain-model.md`。不为凑流程新增材料，特定任务决定不泛化成全局禁令。

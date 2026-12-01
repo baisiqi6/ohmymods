@@ -10,15 +10,21 @@
 
 关键交接后，主会话向用户用一两句话说明结果与待办；减少会话间消息不意味着省略面向用户的有效汇报。
 
-> **2026-10-08 用户授权（正常 Git 交付）**：Agent 完成必要审查与验证后，可自行 commit、push 并创建或更新 PR，无需逐次请求用户授权；只提交本任务拥有的改动，使用独立任务分支。此条替代原先“未获用户明确授权不要 commit”的限制。
+> **2026-10-08 用户授权（正常 Git 交付）**：Agent 完成必要审查与验证后，可自行 commit、push 并创建或更新 PR，无需逐次请求用户授权；只提交本任务拥有的改动，使用独立任务分支。此条替代原先“未获用户明确授权不要 commit”的限制。`merge`、正式发版、写入 Steam 正式目录与修改 `AGENTS.md` 仍须用户明确授权；申请合并 PR 时默认一并确认清理本次任务临时 worktree 与已合入本地分支。
 
-**现行模型路由（2026-11-22）**：项目中原指定 GLM 的任务（包括上午 Worker 和独立决策对抗审查）统一通过本机 OMP 派发，使用 `--model=kimi-code/k3.1-pro --thinking=max`。执行后核验实际 provider、模型和推理强度并留证；指定路由不可用时先诊断并说明，不静默替换。新派发按下表执行，进行中的有界任务先完成。
+**现行 Operator 与模型路由（2026-12-01，对齐全局 Operator 规则）**：
+- **唯一顶层 Operator**：**Antigravity（Gemini）桌面端**（`ohmymods-总控`、`ohmymods-移动端适配`、`ohmymods-游戏Bug修复`、`ohmymods-游戏素材制作` 4 个常驻会话），由用户直接交互或 Antigravity 一方原生能力（原生定时/内置工作流）驱动；严禁将 Antigravity 注册到 Coordinate / MultiNexus / Discord Bot，也不配置外部程序反向调用或反代 Antigravity。
+- **默认实现 Worker**：**Codex（GPT）**（独立 worktree，`--sandbox workspace-write`）。满足任一触发线即默认派单，不由 Operator 硬包代码：① 改动 ≥ 3 个代码/测试文件或单次核心逻辑 > 50 行；② 涉及并发/锁/对象池/存档恢复/状态机/跨模块接口；③ 需要系统性回归或反例测试矩阵。查状态、读日志、纯文档/配置与 ≤ 2 文件 / ≤ 50 行的清晰小修可由 Operator 直接完成。
+- **默认独立只读 Reviewer**：**Codex `gpt-6.2-astra` `high`**（独立新会话，`--sandbox read-only --model gpt-6.2-astra -c model_reasoning_effort="high"`，严禁复用 Worker 会话）；高风险改动或需要异构双审时补充 **OMP `zhipu-coding-plan/glm-5.4` `--thinking=max`**（严格只读 `--no-tools --tools=read,grep,glob --approval-mode=always-ask --no-context-files --no-skills --no-rules`）。
+- **取消旧分时路由与小步盖章仪式**：不再按北京时间分时段切换 Kimi / DeepSeek / 内置 subagent，不再要求对每个小决策事前外派 Kimi 盖章；独立对抗审查聚焦于**重大方案/架构选择、行为契约/存档/跨平台/性能高风险改动、以及发版/安装/回滚关口**。调用外部 CLI 前仍按 `invoke-coding-agents` 现场核验版本与实际模型事件，不静默换模型。
 
 <details>
-<summary>历史用户说明（其中 GLM 模型及其派发入口已由上述现行路由取代）</summary>
+<summary>历史模型路由与用户说明（2026-09 ~ 2026-11，已由 2026-12-01 全局路由取代）</summary>
+
+> **2026-11-22 历史路由（已取代）**：项目中原指定 GLM 的任务（包括上午 Worker 和独立决策对抗审查）曾统一通过本机 OMP 派发，使用 `--model=kimi-code/k3.1-pro --thinking=max`；2026-12-01 迁入 Antigravity 顶层 Operator 后统一并入全局 Codex Worker + `gpt-6.2-astra` `high` Reviewer 路由。
 
 > **2026-09-18 用户新增 operator 对抗审查规则（逐字引用）**："然后对于我们的zcode作为operator的协作规范，再加一条，就是你的每一步的决策都要有一个subagent作为对抗性审查者审查你的决策是否正确，是否最优，是否引入新的bug并如何解决，这个subagent也是GLM 5.3 max的强度，然后对于素材的制作，你可以像我们之前的协作规范一样使用deep seek flash max，因为它有多模态，可能比你直接设计要好，或者你们也对抗性交互，双审等等。"
-> 执行解释见「operator 决策对抗审查」一节与规则 9/10；本条为最新用户规则，与 2026-09-15 worker 分时规则并行生效，冲突时以本条为准。
+> 执行解释见历史规则 9/10；2026-12-01 经用户确认收口为重大方案/发版/安装关口强制独立对抗审查，取消每步小决策外派盖章仪式。
 
 > **2026-09-18 用户澄清（时段路由的适用边界）**："而且你是zcode你为什么要用OMP去使用glm-5.3，这么死板吗？你不应该用你的subagent吗？"——operator 本身是 ZCode 时，"本地 ZCode"第一顺位**由其内置 subagent 直接满足**（GLM 5.3、thinking=max，继承主配置，同 Reviewer 待遇）；无需外派 zcode CLI 或 OMP 去跑 GLM。外派 CLI 仅在需要隔离进程、可恢复外部会话等内置 subagent 覆盖不了的形态时使用。时段规则是**调用偏好，不是硬性仪式**；同日另一条澄清：DeepSeek Flash（现役 deepseek-flash，多模态）仍是夜间/非上午的默认 worker，但用户不要求为模型名而牺牲合理性。
 > **2026-09-18 用户澄清（休息日判定）**："今天不是休息吗，我记得协作规范里面不是说的工作日吗"——分时表的"工作日"槽位只在**实际工作日**生效；用户指明当日为休息日（法定节假日/调休，本例 2026-09-18）时，当日按"其余时间"路由（本机 OMP DeepSeek Flash、thinking=max）。协议不自动内置节假日表，以用户指明为准；拿不准时先问用户当日是否工作日，不要默认周一至周五全是工作日。
@@ -35,95 +41,60 @@
 
 | 角色 | 职责 | 默认选择 | 备选/限制 |
 |------|------|----------|----------|
-| **Operator** | 主控：分解任务、审查 worker 产出、裁决采纳、交叉审核 reviewer 结论 | 当前主 agent | 每个实质决策先过决策对抗审查（规则 9） |
-| **Worker** | 实现：按任务规范编码、自测 | 按下表北京时间时段选择 | 工作日上午使用现行 Kimi 路由 |
-| **Reviewer** | 审查：验证验收标准、找越界/缺陷/测试缺口 | 可用独立内置 subagent | 也可用 OMP，先核验模型和额度 |
-| **决策对抗审查者** | 事前审查 operator 每个实质决策（三问逐字：是否正确、是否最优、是否引入新 bug 及如何解决） | 独立 OMP 会话，按现行 Kimi 路由执行，核验实际模型事件 | 不受 worker 时段路由限制；不可用先诊断说明，不静默换模型；分歧按规则 6 裁决并记录 |
+| **Operator** | 主控：侦查、定契约、分解派单、审查产出、裁决采纳、对用户汇报 | Antigravity（Gemini）桌面端 4 常驻会话 | 单向顶层边界；查状态/纯文档/≤2 文件 ≤50 行小修可直接做 |
+| **Worker** | 实现：按白名单与契约在独立 worktree 编码、自测 | **Codex（GPT）** CLI（`--sandbox workspace-write`） | 必附 5 项防绕圈契约；严禁 `commit`/`push`/`merge`/`deploy` |
+| **Reviewer（默认）** | 独立只读对抗审查：先审修复点与设计，再查缺陷/越界/测试缺口 | **Codex `gpt-6.2-astra` `high`**（`--sandbox read-only`） | 独立新会话，严禁复用 Worker 会话；核验实际模型事件 |
+| **异构 Reviewer（高风险/双审）** | 高风险改动、跨平台大改或存在分歧时的异构交叉审查 | **OMP `zhipu-coding-plan/glm-5.4` `--thinking=max`** | 严格只读（`--no-tools --tools=read,grep,glob --approval-mode=always-ask`） |
 
-### Worker 分时规则（北京时间）
-
-| 时间 | Worker | 模型 / 强度 |
-|---|---|---|
-| 周一至周五 09:00–12:00（不含12:00） | 本机 OMP | `kimi-code/k3.1-pro` / max |
-| 周一至周五 14:00–18:00（不含18:00） | 当前主 agent 的内置 subagent | 继承主 agent 配置 |
-| 其余时间（含午间12–14点及周末） | 本地 OMP | DeepSeek Flash / max |
-
-派发记录注明北京时间、命中时段、CLI及实际模型。工作日暂按周一至周五；若用户后续指定节假日/调休规则再更新。派发前按 invoke-coding-agents 技能实时核验本地 CLI、模型ID和 max 支持，启动后核验公开模型事件。此表是调用偏好，不代替本次路由的实际核验；不要启动空任务来消耗额度验证规范。午后内置 worker 继承主 agent 配置，也不改变 reviewer 既有权限。
-
-> OMP 模型标识以 `omp models` 实时输出为准，不硬编码历史路由；调用前先核验。
-> （例外：目录的**能力标志**如 images 可能滞后于官方能力——实例：2026-09-18 deepseek-flash 被标 images=no 而官方已原生多模态。冲突时按规则 10 以官方文档+实际模型事件为准；模型 id 是否可传仍以 `omp models` 为准。）
-> 委派 prompt 附带 OMP 参数：`--model=... --thinking=max --mode=json --cwd=<worktree>`，
-> worker 用 `--approval-mode=write`（仅限授权 worktree），reviewer 用 `--approval-mode=always-ask`。
+> 外部 CLI 通道优先使用本机已验证入口（Codex CLI 优先 ChatGPT App 内置版 `/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`，附代理并关闭无关 MCP；OMP 使用 `/Users/Admin/.bun/bin/omp` 并以 `omp models` 实时核验模型 ID）。不硬编码过时路由，不可用时先诊断并说明，不静默换模型。
 
 ## 流程
 
 ### 常规任务（ordinary）
 
 ```
-Operator 分解任务（实质决策）
-    → 决策对抗审查（subagent 三问；通过才派发，修正后须复审）
-    → Worker（第一顺位）实现
-    → Operator 审查产出（必做，不跳过）
-    → 通过 → 合入
-    → 有疑问/高风险 → 并行启用第一/第二顺位 Reviewer 交叉审核
-        → Operator 裁决采纳或打回重做
+Operator 侦查并定清晰范围
+    → ≤2 文件且 ≤50 行简单修改：Operator 直接完成并验证
+    → 达到 Worker 触发线：在独立 worktree 派 Codex（GPT）Worker（附 5 项契约）
+    → Operator 回盘一手代码与测试结果（必做，不跳过）
+    → 命中「重大关口对抗审查」强制条件（高风险行为契约/存档/身份/对象池/跨平台/性能改动，或安装/发版/计划回滚关口）：启用 Codex gpt-6.2-astra high 独立只读审查
+        → 发现真问题则修补并复审；误判或过度设计则带证据反驳续跑，直至基于事实达成共识
+    → 验证通过 → 独立分支 commit / push / PR（merge/发版待用户授权）
 ```
 
-### 重大任务（重大功能、架构升级、重构、迭代）
+### 重大任务（重大功能、架构升级、跨平台大改、发版/安装关口）
 
 ```
-Operator 分解为 2-3 个独立 slice（实质决策）
-    → 决策对抗审查（同上）
-    → 并行启用 2-3 个 Worker 各自实现（每 slice 一个，明确接口契约）
-    → Operator 逐个审查
-    → 并行启用 Reviewer 第一+第二顺位交叉审核
-    → Operator 与 Reviewer(s) 交叉采纳（不一致时 Operator 裁决，理由写回）
+Operator 侦查并切分 2-3 个独立 slice（定死跨 slice 契约）
+    → 重大方案关口：先由 Codex gpt-6.2-astra high 独立对抗审查（三问）
+    → 并行启用 Codex（GPT）Worker 在各自 worktree 实现（每 slice 一个）
+    → Operator 逐个审查产出并集成
+    → Codex gpt-6.2-astra high +（必要时）OMP glm-5.4 max 独立只读交叉审查
+    → 双向独立对抗复核至事实共识（仍分歧时按规则 6 裁决并记录理由）
 ```
 
-## operator 决策对抗审查（2026-09-18 用户规则的执行解释）
+## 重大关口对抗审查（精简执行口径）
 
-**决策类别**（非穷尽枚举，兜底见下）：任务分解与 slice 切分；任务书/契约定稿；侦查与诊断方向选择；worker 异常处置（卡死、被拒、转派）；修复方案选择；测试与回归范围选择；任务级验收裁决（置 done、发布判定——不含 operator 对产出的每次中间审阅）；安装/发布/回滚关口；版本账目判定。
-
-- 纯机械执行（读文件、按既定命令跑验证）不构成决策；**边界情形默认按决策处理**；判定为非决策而跳过审查的，在任务 plan/events 留一行理由。
-- 时点：执行前。安装/发布/tag 等不可逆关口**绝不豁免**。
-- 修正后必须复审（至少针对修改点）；operator 与审查者僵持最多 2 轮后走规则 6 裁决并记录。
-- 紧急止损窄豁免：仅限停止失控进程、恢复备份、撤销危险写盘类动作，可先执行、同会话内补审并记录。
-- 记录：每次决策审查落一条记录（任务 id、被审决策、审查者与模型证据、verdict、修正内容），复用任务 events 的 REVIEW 事件形态或任务 receipts；无记录视为未审查。
-- 批量与成本：**决策链 = 同任务同阶段内相互依赖的决策序列**，可合并一次审查（建议按侦查定案/实现方案/验收裁决/发布关口分批），但每个决策都必须被覆盖；审查任务书有界，复审不重复派发无新信息的审查，不启动空任务消耗额度。
-  （流程图只画派发段示意；验收裁决、安装/发布/回滚类决策同样须在执行前过审，见上文类别与时点。）
+- **强制触发关口**：① 重大架构/方案选型（实施前）；② 涉及行为契约、存档、身份、对象池、跨平台兼容或性能的**高风险**改动；③ 一般**安装、正式发版、tag 与计划回滚关口**（常规不可逆关口绝不豁免）。
+- **紧急止损窄豁免**：仅限停止失控进程、撤销危险写盘或恢复备份以阻断持续破坏类动作，可先止损执行、同会话内补审并记录；恢复备份仍须遵守存档保护约束（不以旧备份覆盖玩家后续进度）。
+- **免仪式范围**：查状态、读日志、纯机械验证与低风险常规小修无需事前外派审查；不为凑流程制造长篇预案或无要求的哈希/演练仪式。
+- **双向独立原则**：
+  - **保证 Reviewer 独立性**：不用 Operator 既定辩护叙事锚定 Reviewer；直接提供原始目标、约束与一手 diff/文件让其独立核验（三问：是否正确、是否最优、是否引入新 bug 及如何解决）。
+  - **保持 Operator 独立性**：不对 Reviewer 结论无条件照单全收；每条发现必须回盘一手代码、文件或运行事实核验——真漏项立即修补，误判或过度设计（如把简单方案重做成重型架构）则带证据反驳并续跑同一 Reviewer 会话复核，僵持最多 2 轮后按规则 6 裁决并留证。
+- **记录**：重大关口审查落一条精简记录（审查对象、实际模型事件、verdict、修正或反驳理由）到对应任务 plan/progress 或 review 记录。
 
 ## 规则
 
-1. **Worker 先审后收**：任何 worker 产出必须先经 Operator 审查，不得直接合入。
-2. **Reviewer 只在必要时启用**：常规小改动不强制 reviewer；涉及行为契约/架构/性能/联机
-   风险时启用（必要时 = 第一顺位，仍有疑问 = 加第二顺位）。
-   （本条只管 **worker 产出的事后审查**；operator 决策的**事前**对抗审查见第 9 条，无小任务豁免。）
-3. **并行度**：重大任务 2-3 个 worker 并行；每个 worker 只碰自己的 slice，跨 slice 契约
-   由 Operator 在委派前定死。
-4. **源码参考**：游戏逻辑一律查 `game-source/Assembly-CSharp/`（带注释版），
-   版本标注见 `game-source/README.md`。worker 不知道源码位置时先读它。
-5. **验收证据**：worker/reviewer 结论必须带可验证证据（编译输出、日志、游戏内现象），
-   不接受口头自述。
-6. **冲突裁决**：Operator 与 reviewer（含决策对抗审查者）结论冲突时，Operator 裁决，但必须记录理由
-   （写入任务 plan 或 events）。
+1. **Worker 先审后收**：任何 worker 产出必须先经 Operator 核验一手代码与测试证据，不得直接合入。
+2. **审查聚焦真实风险**：常规文档与低风险小修不强制外部 Reviewer；命中上文「重大关口对抗审查」强制条件（重大方案、高风险行为契约/存档/身份/对象池/跨平台/性能改动，或安装/发版/计划回滚关口）必须启用独立只读 Reviewer（默认 `gpt-6.2-astra` `high`，高风险补 OMP `glm-5.4` `max`）。
+3. **并行度**：重大任务可并行 2-3 个 worktree worker；每个 worker 只碰自己白名单内的 slice，跨 slice 契约由 Operator 在委派前定死。
+4. **源码参考**：游戏逻辑优先核验当前版本证据，旧版逻辑线索可查 `game-source/Assembly-CSharp-2.1.0/`（只读，不可代替当前版本实证）。
+5. **验收证据**：worker/reviewer 结论必须带可验证证据（编译输出、日志、测试命令输出或游戏内现象），不接受口头自述。
+6. **冲突裁决**：Operator 与 reviewer 结论在核对一手事实后仍冲突时，Operator 裁决，但必须记录依据（写入对应任务 plan 或 progress）。
 7. **验证分流**：IL2CPP 是默认且唯一必测端；Mono 只在用户明确要求或直接触及 Mono 源码时验证。
-8. **交付与状态同步**：本轮代码交付范围完成必要审查、验证且对应 PR 已合并后，关闭 Issue，
-   通过既有受管入口同步代码任务完成状态，进展写 `progress.md`。安装与玩家实机结果单独记录，
-   不作为关单前置；多 PR 范围未交齐、尚未合并或审核未通过时保持进行中。
-9. **operator 决策事前对抗审查（2026-09-18 用户规则）**：每个实质决策（类别与细则见
-   「operator 决策对抗审查」节）执行前必须由独立 OMP 会话按现行 Kimi 路由
-   审查三问——是否正确、是否最优、是否引入新 bug 及如何解决；修正后复审、僵持两轮走
-   规则 6；每次审查落记录（含模型证据）；紧急止损窄豁免除外。
-10. **素材/美术制作路由（2026-09-18 用户规则；同日依官方文档事实修订）**：可用 OMP
-   DeepSeek Flash（thinking=max）承担素材设计与制作（用户授权"可以"使用，不强制改线）。
-   截至 2026-09-18 官方现役模型 id 为 `deepseek-flash`（=V4.1 Flash，原生多模态、支持
-   图像输入）；`deepseek-v4-flash` / `deepseek-v4-flash-vision-exp` 已下线，仅为临时
-   兼容别名，不再选用；`deepseek-v4-pro` 不支持图像。本机 OMP 的能力标志（images 等）
-   可能滞后于官方能力：看图任务以 DeepSeek 官方文档与实际模型事件核验为准。若 OMP 因
-   陈旧标志拒绝附图：更新 OMP 或修正其模型目录属**系统变更，须先获用户授权**，并在
-   核验附图真实可用后再派发；未授权期间看图素材任务改走内置 subagent 或降为 text-only
-   派发，不因等系统变更硬阻塞素材线。可与 operator 对抗性交互迭代或双审（双方独立
-   产出后互评择优）。纯脚本/程序化素材管线（如 draw_preview.py 类）仍按 worker 分时路由。
+8. **交付与状态同步**：本轮代码交付范围完成必要审查、验证且对应 PR 已合并后，关闭 Issue，通过既有受管入口同步代码任务完成状态，进展写 `progress.md`。安装与玩家实机结果单独记录，不作为关单前置；多 PR 范围未交齐、尚未合并或审核未通过时保持进行中。
+9. **防过度工程与防绕圈**：派单严禁 Worker 自创未要求的 SHA256 哈希校验、离线重打包、无关代码重构或本地仪式演练；Reviewer 仅列 P0/P1 真实风险，不采纳把简单方案重做成重型架构的建议。
+10. **素材/美术制作路由（2026-12-01 更新）**：优先由 `ohmymods-游戏素材制作` 使用 Antigravity（Gemini）原生多模态能力及内置 `image-generator` subagent 完成看图逐帧核验、草图与素材迭代，严格遵守 [商店素材准则](../development/shop-material-standard.md) 与 [角色动画规范](game-logic-map/character-animation-production.md)。纯脚本/程序化素材管线按常规 Worker 触发线委派 Codex（GPT）；仅在确需异构多模态复核时按需调用外部 CLI 并现场核验实际模型与图像能力。
 
 ## 代码交付、Issue 与实机记录（2026-10-03 用户规则）
 
@@ -132,37 +103,25 @@ Operator 分解为 2-3 个独立 slice（实质决策）
 - 后续实机发现问题，带新现象和证据另建 Issue，再走实现、PR、合并和实测流程，不把旧 Issue 无限期留作潜在故障占位。
 - 自动关单未发生时，由负责 Operator 手动关闭并读回 GitHub 状态；Coordinate/harnessctl 受管代码任务同步同一完成定义，安装与实机状态另记。存量条目仍以“实机未验不得 done”阻挡代码交付的，按既有受管入口修正该完成条件或记录不处理理由，不裸改 canonical checklist/DB，也不伪造实测结果。
 
-## 委派模板（worker）
+## 委派模板（Codex Worker，5 项防绕圈契约）
 
 ```
-任务：<slice 描述>
-源码参考：game-source/Assembly-CSharp-2.1.0/<相关文件>（Mono 2.1.0 参考版）；
-il2cpp 补丁主线在 il2cpp/（.NET 8 / BepInEx 6 / Il2CppInterop / HarmonyX，现代 C# 语法）
-契约：<输入/输出/接口签名，由 Operator 定死>
-验收：<可观察结果 + 验证命令>
-约束：跳过构建/测试以外的仪式；IL2CPP 主线不引入新依赖；仅当任务触及根目录 Mono 源码时
-才追加 C# 5 语法 + Harmony 1.2 约束
-派发北京时间：<Asia/Shanghai 时间及星期>
-命中时段：<工作日上午 / 工作日下午 / 其余>
-Worker：<上午 OMP kimi-code/k3.1-pro max；下午内置 subagent；其余 OMP DeepSeek Flash max>
-实际模型证据：<公开 runtime/model event；不可用先诊断，不静默替换>
+1. 目标：<一句话明确 slice 目标与边界>
+2. 允许修改文件白名单：<精确文件路径列表；仅限独立 worktree，不改 Main.cs/build.bat 等共享入口>
+3. 契约与参考：<输入/输出/接口签名；il2cpp/ 为 .NET 8 / BepInEx 6 / HarmonyX 主线；如触及 Mono 再附加 C# 5 约束>
+4. 唯一验收命令：<精确编译或测试命令 + 预期结果>
+5. 明确禁止：不得自创未要求的哈希校验、离线演练、重构无关代码，不得执行 commit / push / merge / deploy
+6. 输出要求：仅返回「改了什么 + 验收输出 + 最多 3 条真实风险」
+通道：Codex CLI（--cd <worktree> --sandbox workspace-write --json）
 ```
 
-## 委派模板（reviewer）
+## 委派模板（独立只读 Reviewer）
 
 ```
-审查对象：<worker 产出/任务 id>
-重点：<验收标准逐条核对 / 越界检查 / 风险点>
-输出：approved / changes_requested（附证据）/ blocked
-模型：可用独立内置 subagent；若使用外部 CLI，另行核验实际模型。Reviewer 不受 worker 时段路由限制。
-```
-
-## 委派模板（决策对抗审查，2026-09-18 起 operator 每个实质决策必用）
-
-```
-被审决策：<决策内容、背景与备选（任务 id、选项、理由）>
-审查三问（逐字）：这个决策是否正确？是否最优？是否引入新的bug并如何解决？
-输出：verdict（通过 / 修正后通过 / 打回）+ 三问逐条结论 + 证据（文件/行号/实测）
-模型：独立 OMP 会话，--model=kimi-code/k3.1-pro --thinking=max；核验实际模型事件。
-记录：落任务 events（REVIEW 形态）或 receipts，含模型证据与修正内容
+审查对象：<PR / diff / 任务目录 / 方案文件；只提供原始目标与一手文件，不注入 Operator 辩护叙事>
+允许修改文件白名单：无（严格只读）
+审查重点：先审修复点与设计是否对位，再查 P0/P1 缺陷、越界、契约回归与测试缺口
+重大关口三问：这个方案/改动是否正确？是否最优？是否引入新的 bug 及如何解决？
+输出要求：verdict（APPROVE / CHANGES_REQUESTED / BLOCKED）+ 仅列 P0/P1 真实风险（带文件/行号/复现证据），不提把简单方案重做成重型架构的建议
+通道：默认 Codex CLI（--sandbox read-only --model gpt-6.2-astra -c model_reasoning_effort="high" --json）；高风险双审补 OMP（--model=zhipu-coding-plan/glm-5.4 --thinking=max --no-tools --tools=read,grep,glob --approval-mode=always-ask）
 ```
