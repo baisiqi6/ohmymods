@@ -102,4 +102,29 @@
    - 审查通道：全新独立会话 `Codex gpt-6.2-astra high`（thread `01a235d6-c2c0-7550-aa53-661c67726648`，已核验 provider-native `turn_context` 事件 `model=gpt-6.2-astra`, `effort=high`）。
    - 首轮结论：`CHANGES_REQUESTED`（2 条 P1：① `HeroRecruitment` 普通弓手经生产 `DespawnPatch.Before` 回收后未退休导致复用沿用旧 `Life`；② `tests/farm-cats/Stubs.cs` 的 `Embarkee` 未继承 `UnityEngine.Component` 导致 `farm-cats` 编译失败）。
    - 修正与复核：在 `HeroRecruitment.cs` 增补 `CandidatesByRoot` 二级索引并接入 `DespawnPatch.Before`，将 `tests/perf-hotpath-275/Recruitment/Cases.cs` 改为走实际 `DespawnPatch.Before → 失活 → After → OnEnable → Observe` 断言新 `Life`，并修正 `tests/farm-cats/Stubs.cs:55`；全量复跑 19 组回归通过后，续接同一 Reviewer 会话复核获 **`VERDICT: APPROVE`（无 P0/P1 阻断项）**。
-5. **收尾**：独立分支 `codex/perf-275-batch1ab` 提交并推送创建 PR（`--base release/v9.5.13`）；合并、Windows 同档 A/B 实测及清理本 worktree `/Users/Admin/projects/WorkTrees/ohmymods-perf-275-arch` 与已合入本地分支待用户确认授权。
+5. **收尾与 Windows 2.4.3 实机 ABBA 验证（已完成）**：
+   - PR #330（merge commit `03e5ec1`）合并至 `release/v9.5.13` 并完成临时 worktree 与分支清理。
+   - **Windows 2.4.3 同快照 4 臂串行 ABBA 实测**（第 101 天希腊夜战、35.0s DXGI、0 丢事件 / 0 丢缓冲、`u1 → v → v2 → u2`）：
+     - `#324` 基线（`u1` 22.84 / `u2` 22.61）：均帧率 **22.73 FPS**、平均帧时 **44.00 ms**、P50 **39.68 ms**、P90 **61.53 ms**、P95 **68.53 ms**、`>50 ms` **170.5 帧（21.5%）**、`>70 ms` **35.5 帧（4.5%）**。
+     - `#330` 候选（`v` 28.30 / `v2` 25.09）：均帧率 **26.70 FPS（+3.97 / +17.5%）**、平均帧时 **37.60 ms（-6.41 ms / -14.6%）**、P50 **34.32 ms（-13.5%）**、P90 **51.00 ms（-17.1%）**、P95 **60.50 ms（-11.7%）**、`>50 ms` **102.5 帧（-39.9%）**、`>70 ms` **18.5 帧（-47.9%）**；前 5s 最高压撞墙波次由 `58.9 ms` 降至 `44.7 ms`（`-14.2 ms / +31.8% FPS`），0 新增 Error。
+     - 经用户授权已将验证后的 `#330` Win243 构建（DLL `ac0e3619…`、清单 `dd306c19…`）部署至独立测试副本 `E:\Kingdom.Two.Crowns.Call.of.Olympus\Kingdom.Two.Crowns.v2.4.3-P2P`（备份 `#324` 至 `E:\ohmymods-backups\perf275-batch1ab-20261202-b9a2d168bf`，`-CheckOnly` 通过，未动 Steam 正式目录）。
+
+---
+
+## 5. 批次 1C + 1D + 武士首冲冰冻根治（分支 `codex/perf-275-batch1cd`）
+
+1. **切片 1 — 逐帧作用域缓存（`OptionalQoLScope` / `ArcherOptionsScope` / `MainBankerFixedDomain` / `KingdomEnhancedPlugin`）**：
+   - `OptionalQoLScope` 引入正缓存 `FrameTokenProvider`（启动期接入 `Time.frameCount`，单测默认 `null` 保持活读）与按 `(frame, layer.Pointer)` 键控的层场景缓存、`IsCurrent` 仅读一次 `component.gameObject`、主开关始终活读；`ArcherOptionsScope` 在 `#if !ANDROID` 下复用同帧正缓存并在 `TryGetContext` 检查世界指针变化；`Managers.OnLevelLoaded` 与 `Kingdom.OnDisable` 同步失效缓存。`android/OptionalQoLScope.cs` 保持未改。
+2. **切片 2 — 重盾商店与运行时 Tick 瘦身（`HeavyShieldShopShell` / `HeavyShieldRuntime`）**：
+   - `HeavyShieldShopShell` 在 `MaintainBowPrefab`（0.5s）缓存 `_bowUsableCached`，在 `!AnyBusy()` 空转期按 0.5s 缓存 `HeaderMatches`，并在 5 付款点循环外提升共享禁用门；保留入场（`CanStart`）、在途付款（`AnyBusy()` 时活查 header）与结算（`CanPay`/`Commit`/`ReconcilePaidBow`）的全部原生强校验。
+   - `HeavyShieldRuntime` 在 `Entry.TargetMarker` 缓存 `CombatTargetLifeMarker` 引用（保持 `SameRoot`/`InWorld` 活读 `gameLayer`）。
+3. **切片 3 — 统一事件驱动实体推送池（`WorldEntityRegistry` + 7 处热态 `FindObjectsOfType` 替换）**：
+   - 复用既有稳定 Hook + 原生 `Kingdom.{Knights,Archers,Walls,Serpent}` 与 `CrossbowmanLifecycle._owned`，零新增原生方法 Harmony detour（规避 IL2CPP ICF 地址折叠风险）；全部共享文件以可选静态委托边界解耦，由 `WorldEntityRegistry.Install()` 统一接线，`Kingdom.OnDisable` 统一 `ResetForWorldChange()` 释放强引用并保留新世界加载期预观测的休眠联机骑士。覆盖全部 7 处热态全场扫描（骑士、弓手、银行家 `Update_Postfix`、弩手标记、城墙、巨蛇、箭矢计数）。
+4. **切片 4 — 根治 `samuraiCut=1` 300–325 ms + 123 ms 首冲冰冻（`SamuraiChoreoMotion` / `SamuraiDashVisuals` / `KingdomEnhancedPlugin`）**：
+   - 启动期各自独立 `try/catch` 预热 `SamuraiChoreoDriver` 与 `SamuraiDashVisualsDriver` 注册（任一失败绝不阻断插件加载并保留懒加载兜底）。
+   - 对大尺寸不可读 GPU 图集（`>65536 px`）改用精灵紧凑 UV 包围盒（±1 px 边距）子区域 `Graphics.Blit(source, rt, scale, offset)` + `ReadPixels`（~6 KB 替代 16–64 MB 整图集回读），小图集与可读贴图保留既有 `WhiteAtlases` 路径。
+5. **审查与裁决留证**：
+   - 方案预审：`Codex gpt-6.2-astra high`（thread `01a23637-47e1-73a2-bcba-17cb47fd87a5`），7 条 P1 全量采纳。
+   - 实现 Worker：`Codex gpt-6.2-sol high`（thread `01a23678-68ae-7802-b4f5-c9a8bc5bb280`）。
+   - 实施后独立复审：`Codex gpt-6.2-astra high`（独立新会话 `01a23691-8657-73a2-a503-802fd297a0da`，R1 检出 5 条 P1 → R2 确认 #1/#2/#3/#5 全数清零；对 R2 仅余的 #4 合成同帧无 `OnDisable` 换世界调 `IsActive` 边缘反例，已将 `OptionalQoLScope.InvalidateFrameCache()` 接入 `Kingdom.OnDisable` 覆盖真实换岛卸载路径，同时 Operator 裁决拒绝往 `IsActive` 热路径重新加回每调必跨界的 `Managers.Inst.world` 读取，避免抵消本切片核心优化收益）。
+   - 验证：Mac IL2CPP Release NoDeploy（`TreatWarningsAsErrors=true`）**0 Warning / 0 Error**；AndroidProbe Release 编译 **0 Error**（1 既有无关 warning，`android/OptionalQoLScope.cs` 未改）；9 套关联 C# 回归全绿（`perf-hotpath-275` 13 组、`samurai-visuals` 36/36、`samurai-motion` 116/116、`hero-arrow-pierce` 177/177、`heavy-shield-runtime` 1663 断言、`heavy-shield-shop-runtime` 372 断言、`archer-scope` 27、`scatter-arrow-tint` 44、`farm-cats` 22）。Windows 2.4.3 实机 ABBA 帧率与首冲冰冻对比待 PR 合并或测试打包后执行。

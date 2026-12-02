@@ -16,6 +16,8 @@ namespace KingdomEnhancedMod;
 /// </summary>
 internal static class WallEngineersPatches
 {
+    internal static Action<Wall> OnWallDisabled = null;
+    internal static Action OnKingdomDisabled = null;
     // ---------------------------------------------------------------- load boundary
 
     [HarmonyPatch(typeof(IslandSaveData), nameof(IslandSaveData.TryPopObjectsToScene))]
@@ -111,7 +113,11 @@ internal static class WallEngineersPatches
         [HarmonyPrefix]
         private static void Before(Wall __instance)
         {
-            try { WallEngineerRuntime.NotifyWallDisabled(__instance); }
+            try
+            {
+                OnWallDisabled?.Invoke(__instance);
+                WallEngineerRuntime.NotifyWallDisabled(__instance);
+            }
             catch { WallEngineerRuntime.ReportHookFault("wall-disable"); }
         }
     }
@@ -148,6 +154,7 @@ internal static class WallEngineersPatches
         [HarmonyPrefix]
         private static void Before()
         {
+            try { OnKingdomDisabled?.Invoke(); } catch { }
             try { WallEngineerRuntime.NotifyKingdomDisabled(); }
             catch { WallEngineerRuntime.ReportHookFault("kingdom-disable"); }
         }

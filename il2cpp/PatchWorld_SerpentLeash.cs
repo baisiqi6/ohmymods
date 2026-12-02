@@ -32,6 +32,7 @@ namespace KingdomEnhancedMod;
 /// </summary>
 public static class PatchWorld_SerpentLeash
 {
+    internal static Action<WorldEatingSerpent> OnSerpentEnabled = null;
     private const float MinDistanceFromWall = 100f;  // 用户两次要求再远：60→100（世界右界336余量足，蛇警戒圈只覆盖墙+86外）
     private const float RescanIntervalSeconds = 10f; // 城墙右扩后复推（只向右，幂等）
     // 远程吐怪巡检粒度：原生 _attackCooldown 源码默认 10f
@@ -351,9 +352,11 @@ public static class WorldEatingSerpent_OnEnable_SerpentLeash_Patch
     [HarmonyPostfix]
     private static void Postfix(WorldEatingSerpent __instance)
     {
-        if (!ModConfig.Enabled.Value || __instance == null) return;
+        if (__instance == null) return;
         try
         {
+            PatchWorld_SerpentLeash.OnSerpentEnabled?.Invoke(__instance);
+            if (!ModConfig.Enabled.Value) return;
             PatchWorld_SerpentLeash.LeashAnchorToBorder(__instance);
         }
         catch (Exception e)

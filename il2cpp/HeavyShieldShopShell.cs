@@ -37,7 +37,8 @@ internal static class HeavyShieldShopShell
     private static long _shopLife;
     private static int _merchantFrame = -1, _fixturesFrame = -1;
     private static bool _registered, _clearing, _retiring, _menuSuspended, _failureLogged, _economyFault;
-    private static float _retryAt, _cleanupRetryAt, _nextBowCheck;
+    private static float _retryAt, _cleanupRetryAt, _nextBowCheck, _nextHeaderCheck;
+    private static bool _bowUsableCached, _headerOkCached;
     private static string _retryReason = "error", _stage = "idle", _status = "等待领地就绪";
     private static DroppableTool _bowPrefab, _paidBow;
     private static Pool _bowPool;
@@ -110,7 +111,7 @@ internal static class HeavyShieldShopShell
                     MaintainBowPrefab(); UpdatePaymentGates(); UpdateVisuals(); ReconcilePaidBow();
                     _status = HeavyShieldIdentity.StatusText;
                     if (!HeavyShieldRuntime.CarrierPreflightReady) _status = "等待盾卫原生载体就绪";
-                    else if (!BowUsable()) _status = "等待原生 ToolBow 池就绪";
+                    else if (!_bowUsableCached) _status = "等待原生 ToolBow 池就绪";
                     return;
                 case HeroShopRetention.Outcome.Keep:
                     if (!_menuSuspended) { CancelPendingTransactionsBeforeNativeSave(); _menuSuspended = true; }
@@ -139,9 +140,19 @@ internal static class HeavyShieldShopShell
             FeatureEnabled = enabled, Offline = !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth,
             HasShop = hasShop, SameScene = context, Playing = context && state == Game.State.Playing,
             Menu = context && state == Game.State.Menu, SameWorld = sameWorld,
-            HeaderOk = context && sameWorld && HeaderMatches(),
+            HeaderOk = sameWorld && ObserveHeader(),
             SceneAlive = _object != null && _object.activeInHierarchy && _layer != null && _layer.gameObject.activeInHierarchy
         };
+    }
+    private static bool ObserveHeader()
+    {
+        var postbox = NetworkPostbox.Instance;
+        float now = Time.unscaledTime;
+        if (!AnyBusy() && now < _nextHeaderCheck && _headerOkCached && _postbox != null
+            && postbox != null && _postbox.Pointer == postbox.Pointer) return true;
+        _headerOkCached = HeaderMatches();
+        _nextHeaderCheck = now + .5f;
+        return _headerOkCached;
     }
     private static bool TryContext(out Kingdom kingdom, out Transform layer)
     {
@@ -236,6 +247,8 @@ internal static class HeavyShieldShopShell
         _lighting = new CustomShopLighting("HeavyShieldShop");
         if (!_lighting.Attach(_object.transform, BiomeHolder.Inst?.BiomeIndex ?? -1)) Log("lighting: " + _lighting.Status);
         _stage = "activate"; _object.SetActive(true);
+        _headerOkCached = true;
+        _nextHeaderCheck = Time.unscaledTime + .5f;
         MaintainBowPrefab(); UpdatePaymentGates(); UpdateVisuals();
         _status = HeavyShieldIdentity.StatusText; _stage = "ready";
         Log("native shop ready points=5 x=" + position.ToString("F2") + " y=" + groundY.ToString("F4"));
@@ -476,14 +489,14 @@ internal static class HeavyShieldShopShell
     private static void UpdatePaymentGates()
     {
         if (_points == null) return;
+        bool globalBlocked = _economyFault || _retiring || _menuSuspended || IslandSaveData.isSavingGame
+            || !HeavyShieldRuntime.CarrierPreflightReady || !_bowUsableCached || AnyBusy();
         for (int i = 0; i < _points.Length; i++)
         {
             var point = _points[i]; if (point?.Payable == null) continue;
             // Started stays usable for native completion even while the shop waits to retire.
             point.Payable.forceBlockPayment = point.Payment.Busy ? !CanPay(i, _shopLife, point.Payer)
-                : (_economyFault || _retiring || _menuSuspended || IslandSaveData.isSavingGame
-                    || !HeavyShieldRuntime.CarrierPreflightReady || !BowUsable()
-                    || !HeavyShieldIdentity.CanReservePurchase(point.Payment.Kind) || AnyBusy() || point.Disabled);
+                : globalBlocked || !HeavyShieldIdentity.CanReservePurchase(point.Payment.Kind) || point.Disabled;
         }
     }
     internal static void CancelPendingTransactionsBeforeNativeSave() => CancelPendingTransactions();
@@ -589,6 +602,8 @@ internal static class HeavyShieldShopShell
     {
         if (_clearing) return;
         _clearing = true; _retiring = true; _retryReason = reason;
+        _bowUsableCached = _headerOkCached = false;
+        _nextHeaderCheck = 0f;
         try
         {
             CancelPendingTransactions();
@@ -713,7 +728,8 @@ internal static class HeavyShieldShopShell
     {
         if (Time.unscaledTime < _nextBowCheck) return;
         _nextBowCheck = Time.unscaledTime + .5f;
-        if (BowUsable()) return;
+        _bowUsableCached = BowUsable();
+        if (_bowUsableCached) return;
         _bowPrefab = null; _bowPool = null; _pools = null; _bowPrefabId = 0;
         var pools = Managers.Inst?.pools; var pool = pools?.GetPoolByPrefabName("ToolBow");
         var prefab = pool?.prefab; var tool = prefab?.GetComponent<DroppableTool>();
@@ -721,7 +737,8 @@ internal static class HeavyShieldShopShell
         var persistent = tool.GetComponent<Persistent>();
         if (persistent == null || !persistent.persistObject || string.IsNullOrEmpty(persistent.path)) return;
         _bowPrefab = tool; _bowPool = pool; _pools = pools; _bowPrefabId = prefab.GetInstanceID();
-        if (!BowUsable()) { _bowPrefab = null; _bowPool = null; _pools = null; _bowPrefabId = 0; }
+        _bowUsableCached = BowUsable();
+        if (!_bowUsableCached) { _bowPrefab = null; _bowPool = null; _pools = null; _bowPrefabId = 0; }
     }
     private static bool BowUsable()
     {

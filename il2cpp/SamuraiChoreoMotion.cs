@@ -706,16 +706,25 @@ internal static class SamuraiChoreoMotion
     // 注入驱动器与日志
     // ---------------------------------------------------------------------------------------
 
+    private static void RegisterDriver()
+    {
+        if (_driverRegistered) return;
+        if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(SamuraiChoreoDriver)))
+            ClassInjector.RegisterTypeInIl2Cpp(typeof(SamuraiChoreoDriver));
+        _driverRegistered = true;
+    }
+
+    internal static bool TryWarmDriverRegistration()
+    {
+        try { RegisterDriver(); return true; }
+        catch { return false; }
+    }
+
     private static bool EnsureDriver(Knight knight)
     {
         try
         {
-            if (!_driverRegistered)
-            {
-                if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(SamuraiChoreoDriver)))
-                    ClassInjector.RegisterTypeInIl2Cpp(typeof(SamuraiChoreoDriver));
-                _driverRegistered = true;
-            }
+            RegisterDriver();
             SamuraiChoreoDriver driver = knight.gameObject.GetComponent<SamuraiChoreoDriver>();
             if (driver == null) driver = knight.gameObject.AddComponent<SamuraiChoreoDriver>();
             if (driver == null) { LogOnce("driver-null", null); return false; }

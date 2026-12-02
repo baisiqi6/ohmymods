@@ -62,6 +62,7 @@ namespace KingdomEnhancedMod;
 /// </summary>
 internal static class HeroArcherWallPierce
 {
+    internal static Func<Wall[]> ActiveWallsProvider = null;
     // ---------- 常量（全部硬上限） ----------
 
     /// <summary>墙碰撞体快照 TTL（unscaled 秒）：窗口内复用同一份扫描结果，绝不每箭全场扫描。</summary>
@@ -483,7 +484,7 @@ internal static class HeroArcherWallPierce
             Scratch.Clear();
             int truncated = 0;
             int wallFailures = 0;
-            var walls = UnityEngine.Object.FindObjectsOfType<Wall>();
+            var walls = ActiveWallsProvider?.Invoke() ?? (Wall[])UnityEngine.Object.FindObjectsOfType<Wall>();
             int wallCount = walls != null ? walls.Length : 0;
             for (int i = 0; i < wallCount; i++)
             {

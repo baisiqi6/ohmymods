@@ -91,6 +91,10 @@ internal readonly struct CourierBankDebit
 [HarmonyPatch(typeof(Banker))]
 public static class PatchEconomy_Banker
 {
+    internal static Action<Banker> OnBankerObserved = null;
+    internal static Action<Banker> OnBankerDestroyed = null;
+    internal static Func<Banker[]> ActiveBankersProvider = null;
+
     private const int ENHANCED_PLAYER_PAYOUT_TARGET = 100;
     // 增强收币阈值：原生容量×1，收满再回库；原为0.5，半容量即回库。
     private const float ENHANCED_COIN_GATHER_TARGET_PERCENTAGE = 1f;
@@ -1136,6 +1140,7 @@ public static class PatchEconomy_Banker
     [HarmonyPrefix]
     public static bool OnDestroy_Prefix(Banker __instance)
     {
+        OnBankerDestroyed?.Invoke(__instance);
         if (__instance == null) return true;
         try
         {
@@ -1189,13 +1194,14 @@ public static class PatchEconomy_Banker
     public static void Awake_Postfix(Banker __instance)
     {
         SharedBankNative.BankLifecycleChanged();
-        if (GreekBankScope.Current() == GreekBankScope.Scope.Inactive) return;
         // Harmony still runs postfixes when our Prefix deliberately skips native Awake.
         // Never attach the coordinator to a duplicate that is already scheduled for
         // destruction, or it can replace the canonical Banker in the static runtime state.
         if (__instance == null || __instance.gameObject == null
             || IsSkippedDuplicate(__instance))
             return;
+        OnBankerObserved?.Invoke(__instance);
+        if (GreekBankScope.Current() == GreekBankScope.Scope.Inactive) return;
         try
         {
             if (ObjectIdentity.TryGet(__instance, out ObjectIdentity identity))
@@ -1275,6 +1281,7 @@ public static class PatchEconomy_Banker
     [HarmonyPostfix]
     public static void Update_Postfix(Banker __instance)
     {
+        OnBankerObserved?.Invoke(__instance);
         GreekBankScope.Scope scope = GreekBankScope.Current();
         if (scope != GreekBankScope.Scope.Active)
         {
@@ -1323,7 +1330,8 @@ public static class PatchEconomy_Banker
             if (!PatchEconomy_BankAssistants.IsBound(__instance))
                 PatchEconomy_BankAssistants.EnsureForMainBanker(__instance);
 
-            var allBankers = UnityEngine.Object.FindObjectsOfType<Banker>();
+            System.Collections.Generic.IEnumerable<Banker> allBankers = ActiveBankersProvider != null
+                ? ActiveBankersProvider() : UnityEngine.Object.FindObjectsOfType<Banker>();
             int count = 0;
             bool hasOriginal = false;
             // 只统计/清理当前层的银行家：旧世界正在销毁的实例不属于本世界，

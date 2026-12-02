@@ -143,6 +143,36 @@ internal static class CrossbowmanLifecycle
         }
     }
 
+    internal static CrossbowmanMarker[] CopyActiveMarkers()
+    {
+        var active = new List<CrossbowmanMarker>();
+        var seen = new HashSet<IntPtr>();
+#if IL2CPP
+        var ids = new List<int>();
+#endif
+        foreach (var marker in _owned)
+        {
+            try
+            {
+                if (marker == null) continue;
+                IntPtr pointer = marker.Pointer;
+                if (pointer == IntPtr.Zero) continue;
+                var root = marker.gameObject;
+                if (root == null || !root.activeInHierarchy || !seen.Add(pointer)) continue;
+#if IL2CPP
+                ids.Add(marker.GetInstanceID());
+#endif
+                active.Add(marker);
+            }
+            catch (Exception e) { LogBounded(ref _readerErrorLogs, "[Crossbowman/snapshot] ", e); }
+        }
+        var markers = active.ToArray();
+#if IL2CPP
+        if (markers.Length > 1) Array.Sort(ids.ToArray(), markers);
+#endif
+        return markers;
+    }
+
     /// <summary>registry 里是否还有需要收尾/解除的实例（宿主 Tick 的 O(1) 早退闸）。</summary>
     internal static bool HasPendingWork => _owned.Count > 0;
 

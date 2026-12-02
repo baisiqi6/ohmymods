@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>KTC_GAME_243;IL2CPP</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Checks.cs" Link="Checks.cs" />
+    <Compile Include="../../../il2cpp/OptionalQoLScope.cs" Link="OptionalQoLScope.cs" />
+    <Compile Include="../../../il2cpp/ArcherOptionsScope.cs" Link="ArcherOptionsScope.cs" />
+    <Compile Include="../../../il2cpp/PatchShared_ScanCache.cs" Link="PatchShared_ScanCache.cs" />
+    <Compile Include="../../../il2cpp/KingdomEnhancedPlugin.cs" Link="KingdomEnhancedPlugin.cs" />
+    <Compile Include="../../../il2cpp/WorldEntityRegistry.cs" Link="WorldEntityRegistry.cs" />
+  </ItemGroup>
+</Project>
