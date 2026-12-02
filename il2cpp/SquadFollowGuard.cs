@@ -20,6 +20,8 @@ internal static class SquadFollowGuard
         internal bool ClampLogged, Confirmed, Station, StationLogged;
         internal Mover StationMover;
         internal float StationX, StationFacing;
+        internal Coatsink.Common.Haglet CachedBehaviour;
+        internal IntPtr CachedBehaviourPtr;
     }
     private static readonly Dictionary<IntPtr, Lease> Ledger = new();
     private static readonly List<Lease> Snapshot = new();
@@ -78,36 +80,56 @@ internal static class SquadFollowGuard
         !k._beingControlled && !k.ShouldPlayerControl() && k.GetFormation() == null &&
         k.helPuzzlePillar == null && !BoatTask(k._embarkee);
     private static bool FreeKnight(Knight k) => AvailableKnight(k) && !k.isCharging && !k._shouldCharge;
-    private static int State(Archer a)
+    private static int State(Archer a, Lease lease = null)
     {
-        if (a.behaviour == null) return -1;
-        var h = a.behaviour.Cast<Coatsink.Common.Haglet>();
+        var behaviour = a.behaviour;
+        if (behaviour == null)
+        {
+            if (lease != null)
+            {
+                lease.CachedBehaviourPtr = IntPtr.Zero;
+                lease.CachedBehaviour = null;
+            }
+            return -1;
+        }
+        Coatsink.Common.Haglet h;
+        if (lease == null) h = behaviour.Cast<Coatsink.Common.Haglet>();
+        else
+        {
+            IntPtr pointer = behaviour.Pointer;
+            if (lease.CachedBehaviourPtr != pointer)
+            {
+                lease.CachedBehaviour = behaviour.Cast<Coatsink.Common.Haglet>();
+                lease.CachedBehaviourPtr = pointer;
+            }
+            h = lease.CachedBehaviour;
+        }
         return h != null && h.started ? h.latestGoto : -1;
     }
-    private static bool Follows(Archer a) => FreeArcher(a) && LiveKnight(a._knight) && State(a) == 2;
-    private static bool WallTask(Archer a, Kingdom kingdom)
+    private static bool Follows(Archer a, Lease lease = null) => FreeArcher(a) && LiveKnight(a._knight) && State(a, lease) == 2;
+    private static bool WallFollower(Knight k, Kingdom kingdom, bool confirmed)
     {
-        if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth || kingdom == null || kingdom.isDaytime ||
-            !Follows(a) || !FreeKnight(a._knight)) return false;
-        var k = a._knight;
-        return k._fsm != null && (k._fsm.Current == Knight.State.Stand || k._fsm.Current == Knight.State.GoToWall) &&
-            (k.side == Side.Left || k.side == Side.Right);
-    }
-    private static bool WallFollower(Archer a, Kingdom kingdom, bool confirmed)
-    {
-        if (!WallTask(a, kingdom)) return false;
+        if (kingdom == null || kingdom.isDaytime || k.isCharging || k._shouldCharge ||
+            k._fsm == null) return false;
+        var state = k._fsm.Current;
+        var side = k.side;
+        if ((state != Knight.State.Stand && state != Knight.State.GoToWall) ||
+            (side != Side.Left && side != Side.Right)) return false;
         // Once confirmed, a defensive dash can cross the wall without turning into an expedition.
         // GoToWall is explicit home defense, including native isRetreating and save/load outside the wall.
-        if (confirmed || a._knight._fsm.Current == Knight.State.GoToWall) return true;
-        float depth = (kingdom.GetBorderSideIntact(a._knight.side) - a._knight.transform.position.x) * (float)a._knight.side;
+        if (confirmed || state == Knight.State.GoToWall) return true;
+        float depth = (kingdom.GetBorderSideIntact(side) - k.transform.position.x) * (float)side;
         return float.IsFinite(depth) && depth >= -.5f && depth <= 15f;
     }
     internal static bool IsWallFollower(Archer a, Kingdom kingdom)
     {
         try
         {
-            bool confirmed = a != null && a._mover != null && Ledger.TryGetValue(a._mover.Pointer, out var l) && l.Confirmed && Owns(l);
-            return WallFollower(a, kingdom, confirmed) && a._mover._pauseTimeout <= 0;
+            if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth || kingdom == null || kingdom.isDaytime) return false;
+            Lease lease = null;
+            bool confirmed = a != null && a._mover != null && Ledger.TryGetValue(a._mover.Pointer, out lease) && lease.Confirmed && Owns(lease);
+            return Follows(a, lease) && AvailableKnight(a._knight)
+                && WallFollower(a._knight, kingdom, confirmed) && a._mover._pauseTimeout <= 0;
         }
         catch (Exception e) { Error(e); return false; }
     }
@@ -156,14 +178,13 @@ internal static class SquadFollowGuard
         }
         return float.IsFinite(adjusted);
     }
-    private static bool ChargeTask(Archer a) => ModConfig.Enabled.Value && NetworkBigBoss.HasWorldAuth &&
-        Follows(a) && AvailableKnight(a._knight) && a._knight.isCharging && !a._knight._shouldCharge &&
-        a._knight._fsm != null && a._knight._fsm.Current == Knight.State.Charge;
+    private static bool ChargeTask(Knight k) => k.isCharging && !k._shouldCharge &&
+        k._fsm != null && k._fsm.Current == Knight.State.Charge;
 
-    private static bool TryStationOffset(Lease l, out float adjusted)
+    private static bool TryStationOffset(Lease l, bool available, out float adjusted)
     {
         adjusted = l.Original;
-        if (!ChargeTask(l.Archer)) { l.Station = false; return false; }
+        if (!available || !ChargeTask(l.Knight)) { l.Station = false; return false; }
         var k = l.Knight;
         var leaderMover = k._mover;
         if (l.Station)
@@ -197,10 +218,14 @@ internal static class SquadFollowGuard
         if (!float.IsFinite(adjusted)) { l.Station = false; return false; }
         return true;
     }
-    private static bool TryDefenseOffset(Lease l, Kingdom kingdom, out float adjusted)
+    private static bool TryDefenseOffset(Lease l, Kingdom kingdom, out float adjusted, out bool follows)
     {
-        if (TryStationOffset(l, out adjusted)) { l.Confirmed = false; return true; }
-        l.Confirmed = WallFollower(l.Archer, kingdom, l.Confirmed);
+        // Both callers have already verified authority. Keep Follow2 separate
+        // from the defense gate so a disabled/daytime lease can stay dormant.
+        follows = Follows(l.Archer, l);
+        bool available = ModConfig.Enabled.Value && follows && AvailableKnight(l.Knight);
+        if (TryStationOffset(l, available, out adjusted)) { l.Confirmed = false; return true; }
+        l.Confirmed = available && WallFollower(l.Knight, kingdom, l.Confirmed);
         return l.Confirmed && TryOffset(l.Knight, l.Goal, kingdom, l.Original, out adjusted);
     }
     internal static void AdjustAnchor(Mover mover, GameObject goal, float speed, ref float offset, Mover.OffsetMode mode)
@@ -232,7 +257,7 @@ internal static class SquadFollowGuard
                 StationX = sameTask ? prior.StationX : 0, StationFacing = sameTask ? prior.StationFacing : 0,
                 StationLogged = sameTask && prior.StationLogged };
             float adjusted = original;
-            if (mover._pauseTimeout <= 0 && Time.timeScale > 0 && !TryDefenseOffset(lease, kingdom, out adjusted))
+            if (mover._pauseTimeout <= 0 && Time.timeScale > 0 && !TryDefenseOffset(lease, kingdom, out adjusted, out _))
                 adjusted = original;
             lease.Written = adjusted;
             Ledger[mover.Pointer] = lease;
@@ -317,13 +342,13 @@ internal static class SquadFollowGuard
         }
         if (Time.timeScale <= 0 || l.Mover._pauseTimeout > 0) return;
         var kingdom = Managers.Inst != null ? Managers.Inst.kingdom : null;
-        if (!TryDefenseOffset(l, kingdom, out float adjusted))
+        if (!TryDefenseOffset(l, kingdom, out float adjusted, out bool follows))
         {
             l.Mover._goalOffset = l.Original;
             l.Written = l.Original;
             l.Confirmed = false;
             // Retain a dormant exact tuple while native Follow2 continues through day/night or leader missions.
-            if (!Follows(l.Archer)) Forget(l);
+            if (!follows) Forget(l);
             return;
         }
         l.Mover._goalOffset = adjusted;

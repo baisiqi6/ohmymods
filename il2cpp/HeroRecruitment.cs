@@ -20,6 +20,7 @@ internal static class HeroRecruitment
     {
         internal Character Character;
         internal Archer Actor => Character != null ? Character.GetComponent<Archer>() : null;
+        internal IntPtr ActorPtr;
         internal IntPtr Pointer;
         internal IntPtr Root;
         internal int GoId;
@@ -80,6 +81,8 @@ internal static class HeroRecruitment
         internal int FallenSeatMask; // Session-only torn-flag feedback; never purchase authority.
     }
     private static readonly Dictionary<IntPtr, Candidate> Candidates = new();
+    private static readonly Dictionary<IntPtr, Candidate> CandidatesByArcher = new();
+    private static readonly Dictionary<IntPtr, Candidate> CandidatesByRoot = new();
     private static readonly Dictionary<string, IslandState> Islands = new(StringComparer.Ordinal);
 
     // ---- runtime state source identity --------------------------------------------------------
@@ -186,8 +189,13 @@ internal static class HeroRecruitment
     {
         try
         {
-            if (archer == null || archer.gameObject == null) return;
-            if (_current == null || !_current.Ready || !OptionalQoLScope.IsCurrent(archer)) return;
+            if (_current == null || !_current.Ready || archer == null) return;
+            if (CandidatesByArcher.TryGetValue(archer.Pointer, out var existing) && existing.World == _current.World)
+            {
+                float now = Time.time;
+                if (now >= existing.Seen && now - existing.Seen < 0.5f) return;
+            }
+            if (archer.gameObject == null || !OptionalQoLScope.IsCurrent(archer)) return;
             GetCandidate(archer, true);
         }
         catch (Exception e) { Log("observe", e); }
@@ -200,7 +208,13 @@ internal static class HeroRecruitment
         try
         {
             if (archer == null) return;
+            IntPtr pointer = archer.Pointer;
             var character = archer.GetComponent<Character>();
+            // The actor address may have been reused with a different Character.
+            // Do not let the previous candidate suppress this life's first observation.
+            if (CandidatesByArcher.TryGetValue(pointer, out var indexed)
+                && (character == null || character.Pointer != indexed.Pointer))
+                BindActor(indexed, IntPtr.Zero);
             if (character == null) return;
             IntPtr key = character.Pointer;
             if (Candidates.TryGetValue(key, out var old))
@@ -210,10 +224,12 @@ internal static class HeroRecruitment
                     && character._damageable != null && !character._damageable.isDead)
                 {
                     old.Seen = Time.time;
+                    BindActor(old, pointer);
                     return;
                 }
                 // A new life never inherits the old receipt: release, never re-borrow, and keep
                 // the record only while the release is still pending.
+                BindActor(old, IntPtr.Zero);
                 UnbindSeatsFor(old);
                 if (!RetireCandidate(old)) return;
             }
@@ -226,7 +242,18 @@ internal static class HeroRecruitment
         try
         {
             if (root == null) return;
+            var character = root.GetComponent<Character>();
+            Candidate candidate = null;
+            if (character != null && Candidates.TryGetValue(character.Pointer, out var owner)
+                && owner.Root == root.Pointer && owner.GoId == root.GetInstanceID())
+                candidate = owner;
             UnbindRoot(root.Pointer);
+            if (candidate != null && Candidates.TryGetValue(candidate.Pointer, out var live)
+                && ReferenceEquals(live, candidate) && !HasSeat(candidate))
+            {
+                BindActor(candidate, IntPtr.Zero);
+                RetireCandidate(candidate);
+            }
         }
         catch (Exception e) { Log("pool", e); }
     }
@@ -238,6 +265,7 @@ internal static class HeroRecruitment
                 if (seat.Owner != null && seat.Owner.Root == root)
                 {
                     var owner = seat.Owner;
+                    BindActor(owner, IntPtr.Zero);
                     Unbind(seat);
                     RetireCandidate(owner);
                 }
@@ -247,9 +275,17 @@ internal static class HeroRecruitment
     {
         try
         {
-            if (_current == null || !_current.Ready || archer == null || !OptionalQoLScope.IsCurrent(archer)) return false;
+            if (_current == null || !_current.Ready || _current.Seats.Count == 0 || archer == null) return false;
+            IntPtr pointer = archer.Pointer;
             foreach (var seat in _current.Seats)
-                if (Matches(seat.Owner, archer) && !IsDead(seat)) return true;
+            {
+                var owner = seat.Owner;
+                if (owner == null) continue;
+                if (owner.ActorPtr != IntPtr.Zero && owner.ActorPtr != pointer) continue;
+                if (!Matches(owner, archer)) continue;
+                BindActor(owner, pointer);
+                if (OptionalQoLScope.IsCurrent(archer) && !IsDead(seat)) return true;
+            }
         }
         catch (Exception e) { Log("identity", e); }
         return false;
@@ -516,7 +552,22 @@ internal static class HeroRecruitment
 
     private static Candidate GetCandidate(Archer actor, bool seen)
     {
-        return actor != null ? GetCandidate(actor.GetComponent<Character>(), seen) : null;
+        if (actor == null) return null;
+        var candidate = GetCandidate(actor.GetComponent<Character>(), seen);
+        if (candidate != null) BindActor(candidate, actor.Pointer);
+        return candidate;
+    }
+
+    private static void BindActor(Candidate candidate, IntPtr pointer)
+    {
+        IntPtr old = candidate.ActorPtr;
+        if (old == pointer) return;
+        if (old != IntPtr.Zero && CandidatesByArcher.TryGetValue(old, out var indexed) && ReferenceEquals(indexed, candidate))
+            CandidatesByArcher.Remove(old);
+        candidate.ActorPtr = pointer;
+        if (pointer == IntPtr.Zero) return;
+        if (CandidatesByArcher.TryGetValue(pointer, out var previous)) previous.ActorPtr = IntPtr.Zero;
+        CandidatesByArcher[pointer] = candidate;
     }
 
     private static Candidate GetCandidate(Character character, bool seen)
@@ -538,6 +589,7 @@ internal static class HeroRecruitment
             Life = ++_nextLife, World = WorldKey(), Seen = Time.time
         };
         Candidates[character.Pointer] = candidate;
+        if (candidate.Root != IntPtr.Zero) CandidatesByRoot[candidate.Root] = candidate;
         _candidateCacheUntil = 0;
         return candidate;
     }
@@ -729,6 +781,9 @@ internal static class HeroRecruitment
         if (!TryReturnEmbarkee(owner) || owner.Embarkee != null) return false;
         if (!Candidates.TryGetValue(owner.Pointer, out live) || !ReferenceEquals(live, owner)) return true;
         Candidates.Remove(owner.Pointer);
+        BindActor(owner, IntPtr.Zero);
+        if (owner.Root != IntPtr.Zero && CandidatesByRoot.TryGetValue(owner.Root, out var byRoot) && ReferenceEquals(byRoot, owner))
+            CandidatesByRoot.Remove(owner.Root);
         if (!Candidates.Values.Any(x => x.Root == owner.Root && x.Embarkee != null && x.Embarkee.Owned)
             && !Islands.Values.Any(x => x.Seats.Any(y => y.Owner != null && y.Owner.Root == owner.Root)))
             BoundRoots.Remove(owner.Root);
@@ -1644,10 +1699,12 @@ internal static class HeroRecruitment
             __state = default;
             try
             {
-                if (__1 > 0f || __0 == null || !BoundRoots.Contains(__0.Pointer)) return;
+                if (__1 > 0f || __0 == null) return;
+                IntPtr rootPtr = __0.Pointer;
+                if (!BoundRoots.Contains(rootPtr) && !CandidatesByRoot.ContainsKey(rootPtr)) return;
                 var character = __0.GetComponent<Character>();
                 if (character == null || !Candidates.TryGetValue(character.Pointer, out var owner)
-                    || owner.Root != __0.Pointer || owner.GoId != __0.GetInstanceID()) return;
+                    || owner.Root != rootPtr || owner.GoId != __0.GetInstanceID()) return;
                 __state = new() { Root = __0, Owner = owner, Life = owner.Life, Claim = owner.Embarkee };
             }
             catch (Exception e) { Log("pool-before", e); }
@@ -1661,6 +1718,7 @@ internal static class HeroRecruitment
                 if (__state.Root != null && __state.Root.activeInHierarchy) return;   // not provably despawned yet
                 if (!Candidates.TryGetValue(owner.Pointer, out var live) || !ReferenceEquals(live, owner)
                     || owner.Life != __state.Life || !ReferenceEquals(owner.Embarkee, __state.Claim)) return;
+                BindActor(owner, IntPtr.Zero);
                 UnbindSeatsFor(owner);
                 RetireCandidate(owner);
             }

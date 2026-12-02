@@ -303,6 +303,7 @@ internal static class HeroArcherRuntime
     }
 
     private static readonly Dictionary<int, ActorState> _actors = new Dictionary<int, ActorState>(HeroArcherCore.MaxTrackedActors);
+    private static readonly Dictionary<IntPtr, ActorState> _actorsByPtr = new();
     private static readonly Dictionary<int, LifeEntry> _lives = new Dictionary<int, LifeEntry>(HeroArcherCore.MaxTrackedActors);
     private static readonly List<int> _scratch = new List<int>(HeroArcherCore.MaxTrackedActors);
     private static readonly HeroArcherCore _core = new HeroArcherCore();
@@ -372,7 +373,7 @@ internal static class HeroArcherRuntime
     {
         try
         {
-            if (archer == null || archer.gameObject == null) return;
+            if (archer == null) return;
             HeroRecruitment.Observe(archer);
             HeroArcherTowerPolicy.Observe(archer);
             if (!Enabled)
@@ -381,10 +382,13 @@ internal static class HeroArcherRuntime
                 return;
             }
 
+            IntPtr pointer = SafePointer(archer);
+            if (pointer == IntPtr.Zero) return;
+            bool known = _actorsByPtr.TryGetValue(pointer, out var indexed);
+            if (!known && !HeroRecruitment.IsPurchased(archer)) return;
             int goId = SafeGoId(archer);
             if (goId == 0) return;
-
-            IntPtr pointer = SafePointer(archer);
+            if (known && indexed.GoId != goId && !HeroRecruitment.IsPurchased(archer)) return;
             int side = SideKey(archer);
             long world = CurrentWorldKey();
             int life = EnsureLife(goId, pointer);   // 开关在 later 打开时，既有 Archer 也要有 life（首次观测即建账）
@@ -400,18 +404,18 @@ internal static class HeroArcherRuntime
                 state = new ActorState();
                 state.Ref = archer;
                 state.GoId = goId;
-                state.Pointer = pointer;
                 state.Life = life;
                 state.Side = side;
                 state.World = world;
                 _actors[goId] = state;
+                BindActorPointer(state, pointer);
             }
             else if (state.Pointer != pointer)
             {
                 // 同 GOID 换了底层对象（原生对象销毁后 ID 复用）：按新 actor 重开，旧回执先归还。
                 ResetIdentityTracking(state, "pointer-reuse");
                 state.Ref = archer;
-                state.Pointer = pointer;
+                BindActorPointer(state, pointer);
                 state.Life = life;
                 state.Side = side;
                 state.World = world;
@@ -466,8 +470,8 @@ internal static class HeroArcherRuntime
 
             bool tracked = _actors.TryGetValue(goId, out ActorState state);
             bool known = _lives.ContainsKey(goId);
-            // 关闭状态下不为「没见过的 actor」建账；账本上限与 actor 注册表同量级（有界）。
-            if (!known && !tracked && !Enabled) return;
+            // 普通弓手不占生命账本。首次获得购买身份时才由 Observe 建账。
+            if (!known && !tracked) return;
             if (!known && _lives.Count >= HeroArcherCore.MaxTrackedActors) return;
 
             if (tracked) ResetIdentityTracking(state, "pool-reuse");   // 旧 life 的射程回执与视觉先归还
@@ -488,7 +492,7 @@ internal static class HeroArcherRuntime
             if (tracked)
             {
                 state.Ref = archer;
-                state.Pointer = pointer;
+                BindActorPointer(state, pointer);
                 state.Life = entry.Life;
                 state.LastSeen = Now();
             }
@@ -676,9 +680,10 @@ internal static class HeroArcherRuntime
             _core.Forget(state.GoId);
             if (!RestoreClaim(state, reason)) continue;
             _actors.Remove(state.GoId);
+            RemoveActorPointer(state);
             _lives.Remove(state.GoId);
         }
-        if (_actors.Count == 0) { _lives.Clear(); _core.Clear(); }
+        if (_actors.Count == 0) { _actorsByPtr.Clear(); _lives.Clear(); _core.Clear(); }
         HeroArcherRange.Clear();
         HeroArcherMovement.Clear();
         HeroArcherGuardFacing.Clear();
@@ -812,7 +817,21 @@ internal static class HeroArcherRuntime
         _core.Forget(state.GoId);
         _core.DropClaim(state.GoId);   // 到这里（可达性已断或已归还）：不再持有归还责任
         _actors.Remove(state.GoId);
+        RemoveActorPointer(state);
         _lives.Remove(state.GoId);     // 账本随生命周期释放（有界；life 只是 session 凭据）
+    }
+
+    private static void RemoveActorPointer(ActorState state)
+    {
+        if (_actorsByPtr.TryGetValue(state.Pointer, out var indexed) && ReferenceEquals(indexed, state))
+            _actorsByPtr.Remove(state.Pointer);
+    }
+
+    private static void BindActorPointer(ActorState state, IntPtr pointer)
+    {
+        RemoveActorPointer(state);
+        state.Pointer = pointer;
+        if (pointer != IntPtr.Zero) _actorsByPtr[pointer] = state;
     }
 
     private static ActorState Find(Archer archer)

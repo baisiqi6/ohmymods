@@ -72,6 +72,7 @@ public static class PatchRoles_DeadlandsPowers
         internal Archer Archer;
         internal IntPtr UnitPtr;
         internal IntPtr? MoverKey;
+        internal IntPtr AnimPtr;
         internal int? AnimKey;
         internal IntPtr ShootKey;
         internal Coatsink.Common.Haglet Shoot;
@@ -83,38 +84,35 @@ public static class PatchRoles_DeadlandsPowers
 
     private static void AttachKeys(UnitRef u, Mover mover, Animator animator)
     {
-        if (mover != null)
+        IntPtr? moverKey = mover != null ? mover.Pointer : null;
+        if (u.MoverKey != moverKey)
         {
-            IntPtr p = mover.Pointer;
-            if (u.MoverKey != p)
-            {
-                if (u.MoverKey.HasValue
-                    && ByMover.TryGetValue(u.MoverKey.Value, out UnitRef old) && old.UnitPtr == u.UnitPtr)
-                    ByMover.Remove(u.MoverKey.Value);
-                u.MoverKey = p;
-            }
-            if (!ByMover.TryGetValue(p, out UnitRef cur) || cur.UnitPtr != u.UnitPtr) ByMover[p] = u;
+            if (u.MoverKey.HasValue && ByMover.TryGetValue(u.MoverKey.Value, out var old) && ReferenceEquals(old, u))
+                ByMover.Remove(u.MoverKey.Value);
+            u.MoverKey = moverKey;
+            if (moverKey.HasValue) ByMover[moverKey.Value] = u;
         }
-        if (animator != null && animator.gameObject != null)
+        IntPtr animPtr = animator != null ? animator.Pointer : IntPtr.Zero;
+        if (u.AnimPtr != animPtr || (animPtr != IntPtr.Zero && !u.AnimKey.HasValue))
         {
-            int id = animator.gameObject.GetInstanceID();
-            if (u.AnimKey != id)
-            {
-                if (u.AnimKey.HasValue
-                    && ByAnimatorGo.TryGetValue(u.AnimKey.Value, out UnitRef old) && old.UnitPtr == u.UnitPtr)
-                    ByAnimatorGo.Remove(u.AnimKey.Value);
-                u.AnimKey = id;
-            }
-            if (!ByAnimatorGo.TryGetValue(id, out UnitRef cur) || cur.UnitPtr != u.UnitPtr) ByAnimatorGo[id] = u;
+            var go = animPtr != IntPtr.Zero ? animator.gameObject : null;
+            int? animKey = go != null ? go.GetInstanceID() : null;
+            if (u.AnimKey.HasValue && ByAnimatorGo.TryGetValue(u.AnimKey.Value, out var old) && ReferenceEquals(old, u))
+                ByAnimatorGo.Remove(u.AnimKey.Value);
+            u.AnimPtr = animPtr;
+            u.AnimKey = animKey;
+            if (animKey.HasValue) ByAnimatorGo[animKey.Value] = u;
         }
     }
 
     internal static void Register(Knight knight)
     {
-        if (knight == null || knight.gameObject == null) return;
+        if (knight == null) return;
         IntPtr p = knight.Pointer;
         if (!ByUnit.TryGetValue(p, out UnitRef u) || u.Knight != knight)
         {
+            if (knight.gameObject == null) return;
+            if (u != null) AttachKeys(u, null, null);
             u = new UnitRef { Knight = knight, UnitPtr = p };
             ByUnit[p] = u;
         }
@@ -123,10 +121,12 @@ public static class PatchRoles_DeadlandsPowers
 
     internal static void Register(Archer archer)
     {
-        if (archer == null || archer.gameObject == null) return;
+        if (archer == null) return;
         IntPtr p = archer.Pointer;
         if (!ByUnit.TryGetValue(p, out UnitRef u) || u.Archer != archer)
         {
+            if (archer.gameObject == null) return;
+            if (u != null) AttachKeys(u, null, null);
             u = new UnitRef { Archer = archer, UnitPtr = p };
             ByUnit[p] = u;
         }
@@ -152,12 +152,7 @@ public static class PatchRoles_DeadlandsPowers
             ForceRestoreObserver(go);
             if (!ByUnit.TryGetValue(unitPtr, out UnitRef u)) return;
             ByUnit.Remove(unitPtr);
-            if (u.MoverKey.HasValue
-                && ByMover.TryGetValue(u.MoverKey.Value, out UnitRef m) && m.UnitPtr == unitPtr)
-                ByMover.Remove(u.MoverKey.Value);
-            if (u.AnimKey.HasValue
-                && ByAnimatorGo.TryGetValue(u.AnimKey.Value, out UnitRef a) && a.UnitPtr == unitPtr)
-                ByAnimatorGo.Remove(u.AnimKey.Value);
+            AttachKeys(u, null, null);
         }
         catch (Exception e)
         {
@@ -687,6 +682,7 @@ public static class Mover_Update_DeadlandsSpeed_Patch
         // Resolve owned wall-follow offsets before this prefix temporarily boosts
         // goal speed. The guard compares the unmodified native writer tuple.
         SquadFollowGuard.BeforeMoverUpdate(__instance);
+        if (PatchRoles_DeadlandsPowers.ByMover.Count == 0) return;
         if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
         try
         {
@@ -696,7 +692,8 @@ public static class Mover_Update_DeadlandsSpeed_Patch
             {
                 if (!PatchRoles_DeadlandsPowers.IsDeadlandsKnight(unit.Knight)) return;
             }
-            else if (unit.Archer == null || !PatchRoles_DeadlandsPowers.IsDeadlandsFollower(unit.Archer))
+            else if (unit.Archer == null || unit.Archer._knight == null
+                || !PatchRoles_DeadlandsPowers.IsDeadlandsFollower(unit.Archer))
             {
                 return;
             }
@@ -752,9 +749,11 @@ public static class AnimationSync_Trigger_DeadlandsAnim_Patch
         try
         {
             PatchRoles_DeadlandsPowers.UnitRef unit = null;
-            if (animator.gameObject != null)
-                PatchRoles_DeadlandsPowers.ByAnimatorGo.TryGetValue(
-                    animator.gameObject.GetInstanceID(), out unit);
+            if (PatchRoles_DeadlandsPowers.ByAnimatorGo.Count > 0)
+            {
+                var go = animator.gameObject;
+                if (go != null) PatchRoles_DeadlandsPowers.ByAnimatorGo.TryGetValue(go.GetInstanceID(), out unit);
+            }
             PatchRoles_DeadlandsPowers.HandleAnimTrigger(animator, animTrigger, unit);
         }
         catch (Exception e)
