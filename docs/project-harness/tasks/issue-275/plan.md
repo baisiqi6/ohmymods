@@ -127,4 +127,31 @@
    - 方案预审：`Codex gpt-6.2-astra high`（thread `01a23637-47e1-73a2-bcba-17cb47fd87a5`），7 条 P1 全量采纳。
    - 实现 Worker：`Codex gpt-6.2-sol high`（thread `01a23678-68ae-7802-b4f5-c9a8bc5bb280`）。
    - 实施后独立复审：`Codex gpt-6.2-astra high`（独立新会话 `01a23691-8657-73a2-a503-802fd297a0da`，R1 检出 5 条 P1 → R2 确认 #1/#2/#3/#5 全数清零；对 R2 仅余的 #4 合成同帧无 `OnDisable` 换世界调 `IsActive` 边缘反例，已将 `OptionalQoLScope.InvalidateFrameCache()` 接入 `Kingdom.OnDisable` 覆盖真实换岛卸载路径，同时 Operator 裁决拒绝往 `IsActive` 热路径重新加回每调必跨界的 `Managers.Inst.world` 读取，避免抵消本切片核心优化收益）。
-   - 验证：Mac IL2CPP Release NoDeploy（`TreatWarningsAsErrors=true`）**0 Warning / 0 Error**；AndroidProbe Release 编译 **0 Error**（1 既有无关 warning，`android/OptionalQoLScope.cs` 未改）；9 套关联 C# 回归全绿（`perf-hotpath-275` 13 组、`samurai-visuals` 36/36、`samurai-motion` 116/116、`hero-arrow-pierce` 177/177、`heavy-shield-runtime` 1663 断言、`heavy-shield-shop-runtime` 372 断言、`archer-scope` 27、`scatter-arrow-tint` 44、`farm-cats` 22）。Windows 2.4.3 实机 ABBA 帧率与首冲冰冻对比待 PR 合并或测试打包后执行。
+   - 验证：Mac IL2CPP Release NoDeploy（`TreatWarningsAsErrors=true`）**0 Warning / 0 Error**；AndroidProbe Release 编译 **0 Error**（1 既有无关 warning，`android/OptionalQoLScope.cs` 未改）；9 套关联 C# 回归全绿（`perf-hotpath-275` 13 组、`samurai-visuals` 36/36、`samurai-motion` 116/116、`hero-arrow-pierce` 177/177、`heavy-shield-runtime` 1663 断言、`heavy-shield-shop-runtime` 372 断言、`archer-scope` 27、`scatter-arrow-tint` 44、`farm-cats` 22）。
+6. **PR #331 合并、Windows 2.4.3 实机 ABBA、安装与全栈剖面（已完成）**：
+   - PR #331（merge commit `3acf465`）合并至 `release/v9.5.13` 并完成临时 worktree 与分支清理。
+   - **Windows 2.4.3 4 臂串行 ABBA（`#330` 已装基线 vs `#331` 候选，Day-101 希腊夜战 35.0s DXGI、0 丢事件 / 0 丢缓冲、36/36 全程前台、0 新增 Error）**：
+     - `#330`（`u1` 23.59 / `u2` 25.23）：均帧率 **24.41 FPS**、均帧时 **41.02 ms**、P50 **37.20 ms**、P90 **57.86 ms**、P95 **66.80 ms**、P99 **84.47 ms**、Max **124.56 ms**、`>50 ms` **145.0 帧（17.1%）**、`>70 ms` **32.0 帧（3.8%）**、`>100 ms` **4.0 帧**；且两臂仍各触发 1 次 `samuraiCut=1` 战斗冻帧（281 ms / 300 ms）。
+     - `#331`（`v` 29.34 / `v2` 25.85）：均帧率 **27.60 FPS（+3.19 / +13.1%）**、均帧时 **36.38 ms（-4.63 ms / -11.3%）**、P50 **33.80 ms（-9.1%）**、P90 **49.83 ms（-13.9%）**、P95 **57.53 ms（-13.9%）**、P99 **71.18 ms（-15.7%）**、Max **89.00 ms（-28.5%）**、`>50 ms` **94.0 帧（9.9%，占比 -42.2%）**、`>70 ms` **10.5 帧（1.1%，占比 -70.8%）**、**`>100 ms` 0 帧（-100%）**；两臂各 7 次武士冲锋全程 **0 次 `samuraiCut=1` 慢帧**。
+   - 经安装关口独立复审（`gpt-6.2-astra high`，thread `01a236c1-ec63-7c63-b143-d68f6a36f29b`）及用户授权，已备份 `#330` 至 `E:\ohmymods-backups\perf275-batch1cd-20261202-ac0e36190f` 并部署 `#331`（DLL `e4b54e7b…` / catalog `10cbd159…`）至独立测试副本（`-CheckOnly` 通过，未触碰 Steam）。
+   - **已装 `#331` 12s 夜战峰值（0–12s）WholeFrame CPU+CLR 剖面**（271 帧 / 11,475 样本 / 17,794 零歧义 CLR 区间）：`FindObjectsOfType` 彻底清零（`0`），残余 Mod+IL2CPP 仍占 **14.76 ms/f（34.9%）** 且触发全游戏 **262/262（100%）Boehm GC 标记**；原版占 **27.58 ms/f（65.1%）**（`Physics2D` 13.11 ms、`Behaviour/AI` 9.54 ms、动画 2.62 ms、渲染 1.69 ms）。
+
+---
+
+## 6. 批次 1E + 1F — 纯 Mod 侧剩余热路径与 GC 收尾（分支 `codex/perf-275-batch1ef`）
+
+1. **改造内容（零原版引擎逻辑变更，覆盖 `#331` 全栈剖面前 9 组残余 Mod 热点）**：
+   - `il2cpp/PatchDivine_FriendlyTroll.cs`：新增 `Troll.FindPriorityChargeTarget` 线程局部深度栈（Prefix/Finalizer 异常安全出栈），`PriorityTargetPatch.Prefix` 优先 O(1) 定位反制巨魔（栈空回退 `FindCallingCounterTroll`），延迟分配 `TargetInjectionState`、复用带重入保护的 `StaleFriendlyIds`、距离门控前置到 `FriendlyTrollDisguise.IsProtected` 前，保持空表 160 次查询零读取契约。
+   - `il2cpp/HeavyShieldRuntime.cs` + `il2cpp/HeavyShieldCombat.cs`：PC/Android 统一使用 `SpeedHash`（保留刚体回退）；`InWorld` 在 `#if !ANDROID && IL2CPP` 复用 `OptionalQoLScope.TryGetLayerSceneInfo` 并增加直接父节点快路径；`Tick` 预读本帧左右护卫锚点（保留 `seat` 原集合与谓词）；新增 `TrackedDamageablePtrs` 使 `ObserveTrollIntent` 在无活跃重盾或无旧意图且目标未追踪时跳过 `troll.gameObject.GetInstanceID()` / `ResetIntentContext`，保留改瞄撤销与 generation 清表契约。
+   - `il2cpp/SquadFollowGuard.cs`：`UpdateLease` 复用单次 `TryCurrentWorld` 结果至 `Owns`；`InLayer` 加直接父节点快路径并在 `Mover` 与 `Archer` 同根时省去第三次层级检查；`Active` 去重 `gameObject` 读取；`FreeArcher` 便宜字段前置（不缓存权限/暂停/墙界）。
+   - `il2cpp/PatchCombatChaseGuard.cs`：`Live` 加直接父节点快路径；`Ensure` 输出 `(root, kingdom)` 供 `TickBerserker`/`TickNinja` 复用；`Filter` 夜间且无需剔除时直接跳过目标循环与 `DawnRetreat`（`original != count` 越界计数仍完整复核压实）。
+   - `il2cpp/GreekScaleScope.cs`：`Inspect` 去重 3 次 `target.gameObject`；`Maintain` 先查 `ByMoverPointer` 挡掉未登记 mover 再读 `CurrentScope`，稳态 Y 未偏离直接早退；`MaintainRegisteredY` 稳态 Y 未偏离直接跳过 `Inspect`/`GetInstanceID`（偏离、待定或作用域切换仍走完整核验与动态 `Embarkee` 检查）。
+   - `il2cpp/PatchRoles_DeadlandsPowers.cs`：`u.Shoot` 移至 `IsShooting` 按需懒缓存；原生 `SetAnimation` 钩子消除临时 `UnitRef` 分配；新增 `BoostedObserverGoPtrs` 仅对活跃加速对象查 `DeadlandsAnimObserver` 并补 `OnDestroy` 清理，保留首帧跟随与非攻击/禁用恢复。
+   - `il2cpp/PatchArcher_Options.cs` + `il2cpp/PatchRoles_SamuraiPowerDash.cs`：`OnArcherUpdateEnter` 移除 968 行前置冗余 `archer.gameObject`；`ValidFollower` 先比对 `_knight` 再读 `gameObject.activeInHierarchy`。
+   - `il2cpp/FarmCatMovement.cs`：`Read` 提前本地状态早退（保留 `requireMovement == false` Pending 消费及提交边界实时 `Environment` 核验）；`InWorld` 加直接父节点快路径。
+   - `il2cpp/HeroArcherCloth.cs`：`#if IL2CPP` 下改用 `vertices.AsSpan().Clear()` + `GC.KeepAlive(vertices)` 整段清零，保留失效网格清零与提交语义。
+2. **审查与验证留证**：
+   - 方案预审：`Codex gpt-6.2-astra high`（thread `01a236d8-014d-76a0-9c2c-c88e7ba97872`），9 条 P1 跨平台与行为契约边界全部吸收。
+   - 实现 Worker：`Codex gpt-6.2-sol high`（thread `01a236e2-9378-7410-a20f-42666f416b75`）+ Operator 两处微收口（`GreekScaleScope.Maintain` 先查表再读 biome、`HeavyShieldRuntime.RemoveEntry` 指针复用守卫）。
+   - 事后独立只读复审：全新会话 `Codex gpt-6.2-astra high`（thread `01a236f7-6d69-70e1-b7a9-f45107fefb2d`），首轮即 **`APPROVE`（无 P0/P1）**。
+   - 构建与回归：Mac IL2CPP Release NoDeploy（`TreatWarningsAsErrors=true`）**0 Warning / 0 Error**；AndroidProbe Release **0 Error**（1 既有无关 warning）；9 套关联 C# 回归全绿（`PerfHotpath275` 16 组、`HeavyShieldRuntime` 1,663 断言、`FarmCatMovement` 104、`GreekScaleScope` 88、`ExpeditionFollow` 200、`FriendlyTrollDisguise` 48、`HeroArcherClothView` 38、`ArcherScope` 27、`SamuraiMotion` 116）。本批次尚未执行 Windows 2.4.3 实机 ABBA 与安装，待 PR 合并或用户授权实测后推进第二阶段原版 `Physics2D.useMultithreading` 与 1D 空间索敌。

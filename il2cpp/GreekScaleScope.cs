@@ -92,9 +92,9 @@ internal static class GreekScaleScope
         try
         {
             // Scene-invalid objects are shared resource assets, not runtime clones.
-            if (target == null || target.Pointer == IntPtr.Zero || target.gameObject == null
-                || !target.gameObject.scene.IsValid()) return Liveness.Missing;
+            if (target == null || target.Pointer == IntPtr.Zero) return Liveness.Missing;
             var go = target.gameObject;
+            if (go == null || !go.scene.IsValid()) return Liveness.Missing;
             key = new Identity(target.Pointer, target.GetInstanceID(), go.Pointer, go.GetInstanceID());
             return Liveness.Alive;
         }
@@ -295,7 +295,22 @@ internal static class GreekScaleScope
 
     internal static void Maintain(Mover mover)
     {
-        if (Find(mover, out var request)) Reconcile(request, CurrentScope(RequestScope.GreekOnly), identityVerified: true);
+        if (mover == null) return;
+        Scope scope;
+        try
+        {
+            if (!ByMoverPointer.TryGetValue(mover.Pointer, out var req)) return;
+            scope = CurrentScope(RequestScope.GreekOnly);
+            if (scope == Scope.Active
+                && req.Axes == 2 && (req.Owned & 2) != 0 && req.Pending == null
+                && req.Written.y == req.Desired.y && req.MoverId == mover.GetInstanceID())
+            {
+                Transform target = req.Target;
+                if (target != null && target.Pointer == req.Key.Pointer && target.localScale.y == req.Desired.y) return;
+            }
+        }
+        catch (Exception e) { ReportFailure(e); _pending = true; return; }
+        if (Find(mover, out var request)) Reconcile(request, scope, identityVerified: true);
     }
 
     /// <summary>Repairs late native facing writes on registered, active actor roots only.</summary>
@@ -318,6 +333,12 @@ internal static class GreekScaleScope
                     || Time.frameCount < request.NextLateRetryFrame) continue;
                 try
                 {
+                    // An unchanged receipt needs no native identity or Embarkee lookup.
+                    if ((request.Owned & 2) != 0 && request.Pending == null && request.Written.y == request.Desired.y)
+                    {
+                        Transform target = request.Target;
+                        if (target != null && target.Pointer == request.Key.Pointer && target.localScale.y == request.Desired.y) continue;
+                    }
                     Mover mover = request.Mover;
                     if (mover == null || mover.Pointer != request.MoverPointer
                         || mover.GetInstanceID() != request.MoverId) continue;
@@ -337,11 +358,6 @@ internal static class GreekScaleScope
                         if (life == Liveness.Deferred) DeferLate(request);
                         if (life != Liveness.Alive || moverKey != request.Key) continue;
                     }
-                    // A changed desired value must still settle its CAS receipt, even if
-                    // native code happened to write the new value first.
-                    if ((request.Owned & 2) != 0 && request.Pending == null
-                        && request.Written.y == request.Desired.y
-                        && request.Target.localScale.y == request.Desired.y) continue;
                     var embarkee = request.Embarkee;
                     if (!IsOnRoot(embarkee, targetKey.ObjectPointer))
                     {

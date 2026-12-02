@@ -15,6 +15,9 @@ public static class ScaleCases
         GreekScaleScope.Register(mover, 1.2f);
         root.transform.IdCalls = 0;
         GreekScaleScope.Maintain(mover);
+        Check.Reads("first registered Maintain / transform identity", 1, root.transform.IdCalls);
+        root.transform.IdCalls = 0;
+        GreekScaleScope.Maintain(mover);
         int maintainIds = root.transform.IdCalls;
         Check.Equal(1.2f, root.transform.localScale.y, "registered mover still scales");
         root.transform.IdCalls = mover.ComponentReads = 0;
@@ -38,11 +41,21 @@ public static class ScaleCases
         GreekScaleScope.MaintainRegisteredY();
         Check.Equal(1.2f, root.transform.localScale.y, "cached component still checks current embarkation state");
 
+        ModConfig.Enabled.Value = false;
+        GreekScaleScope.Maintain(mover);
+        Check.Equal(1f, root.transform.localScale.y, "same-frame disable restores an otherwise unchanged Y receipt");
+        ModConfig.Enabled.Value = true;
+        GreekScaleScope.Maintain(mover);
+        Check.Equal(1.2f, root.transform.localScale.y, "same-frame re-enable reapplies Y");
+        BiomeHolder.Inst.BiomeIndex = 0;
+        GreekScaleScope.Maintain(mover);
+        Check.Equal(1f, root.transform.localScale.y, "same-frame biome change restores Y");
+        BiomeHolder.Inst.BiomeIndex = BiomeHolder.GreeceBiomeIndex;
         GreekScaleScope.Unregister(mover);
         Check.Equal(false, GreekScaleScope.TryGet(mover, out _), "unregister removes mover lookup");
         Check.Reads("200 unrelated movers / identity getters", 0, unrelatedIds);
-        Check.Reads("one registered Maintain / transform identity", 1, maintainIds);
-        Check.Reads("200 stable LateUpdates / transform identity", 200, steadyIds);
+        Check.Reads("steady registered Maintain / transform identity", 0, maintainIds);
+        Check.Reads("200 stable LateUpdates / transform identity", 0, steadyIds);
         Check.Reads("200 stable LateUpdates / GetComponent<Embarkee>", 0, steadyEmbarkChecks);
     }
 }

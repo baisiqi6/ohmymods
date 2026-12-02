@@ -41,8 +41,8 @@ public static class CadenceCases
         actor._cooldown -= Time.deltaTime;
         PatchArcher_Options.OnArcherUpdateExit(actor);
         Check.Equal(.6875f, actor._cooldown, "failed native update discards the timer probe");
-        Check.Reads("160 zero-cooldown prefixes / gameObject", 160, nonPositive);
-        Check.Reads("160 unit-rate prefixes / gameObject", 160, unityRate);
+        Check.Reads("160 zero-cooldown prefixes / gameObject", 0, nonPositive);
+        Check.Reads("160 unit-rate prefixes / gameObject", 0, unityRate);
         Check.Reads("empty cadence exits and finalizers / gameObject", 0, empty);
     }
 }

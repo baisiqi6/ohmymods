@@ -104,6 +104,8 @@ internal static class HeavyShieldCombat
     {
         try
         {
+            if (!HeavyShieldRuntime.HasActiveEntries && TrollIntents.Count == 0) return;
+            if (TrollIntents.Count == 0 && !HeavyShieldRuntime.IsTrackedDamageable(target)) return;
             int id = troll != null ? troll.gameObject.GetInstanceID() : 0;
             if (id == 0) return;
             TrollIntents.Remove(id);

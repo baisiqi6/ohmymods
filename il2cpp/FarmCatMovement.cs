@@ -99,8 +99,15 @@ internal static class FarmCatMovement
     private static Identity ObjectKey(GameObject go) => new(go.Pointer, go.GetInstanceID(), go.Pointer, go.GetInstanceID());
     private static bool UnitX(Transform t) => Mathf.Approximately(Math.Abs(t.lossyScale.x), 1f);
     private static bool InWorld(Component c, Transform layer, int scene)
-        => c != null && c.gameObject != null && c.gameObject.activeInHierarchy
-        && c.gameObject.scene.handle == scene && c.transform.IsChildOf(layer);
+    {
+        if (c == null) return false;
+        var go = c.gameObject;
+        if (go == null || !go.activeInHierarchy || go.scene.handle != scene) return false;
+        var t = c.transform;
+        if (t == null) return false;
+        var p = t.parent;
+        return (p != null && p.Pointer == layer.Pointer) || t.IsChildOf(layer);
+    }
 
     internal static void Enabled(Cat cat, bool originalRan)
     {
@@ -173,24 +180,25 @@ internal static class FarmCatMovement
     private static bool Read(Cat cat, out Snapshot s, bool allowQueued = false, bool afterCleanup = false, bool requireMovement = true)
     {
         s = new Snapshot { Cat = cat };
+        if (cat == null || !cat.enabled || !cat.domesticated || cat.followingPlayer != null) return false;
+        StateMachine fsm = cat.fsm;
+        if (fsm == null || fsm.Current != FarmState) return false;
+        Mover mover = cat.mover;
+        if (mover == null || !mover.enabled || (requireMovement && !mover.movingToGoal)) return false;
         if (!Environment(out _, out Kingdom kingdom, out Transform layer, out ScopeKey scope)
-            || cat == null || !cat.enabled || !InWorld(cat, layer, scope.Scene)) return false;
-        s.Actor = Key(cat); s.Scope = scope;
-        if (!cat.domesticated
-            || cat.followingPlayer != null || !UnitX(cat.transform)) return false;
+            || !InWorld(cat, layer, scope.Scene) || !UnitX(cat.transform)) return false;
         Farmhouse farm = cat.farmHouse;
         if (!InWorld(farm, layer, scope.Scene) || !UnitX(farm.transform)) return false;
-        Mover mover = cat.mover;
-        Rigidbody2D body = mover != null ? mover.rigidbody : null;
+        Rigidbody2D body = mover.rigidbody;
         Droppable droppable = cat.GetComponent<Droppable>();
-        if (mover == null || body == null || mover != cat.GetComponent<Mover>()
+        if (body == null || mover != cat.GetComponent<Mover>()
             || body != cat.GetComponent<Rigidbody2D>() || mover.gameObject != cat.gameObject
-            || body.gameObject != cat.gameObject || !mover.enabled || mover.IsPaused()
+            || body.gameObject != cat.gameObject || mover.IsPaused()
             || droppable == null || droppable.gameObject != cat.gameObject || droppable.pickedUp) return false;
         Embarkee embarkee = cat.GetComponent<Embarkee>();
         if (embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable || embarkee.EmbarkableTarget != null)) return false;
         s.Actor = Key(cat); s.FarmKey = Key(farm); s.MoverKey = Key(mover); s.BodyKey = Key(body);
-        s.Farm = farm; s.Scope = scope; s.Layer = layer; s.Kingdom = kingdom; s.Mover = mover; s.Body = body; s.Fsm = cat.fsm;
+        s.Farm = farm; s.Scope = scope; s.Layer = layer; s.Kingdom = kingdom; s.Mover = mover; s.Body = body; s.Fsm = fsm;
         s.BodyVx = body.linearVelocity.x; // Evidence only: a nonzero command never excludes a stall.
         s.X = cat.transform.position.x; s.Epsilon = Mover.PositionEpsilon;
         if (!Finite(s.X) || !Finite(s.BodyVx) || !Finite(s.Epsilon) || s.Epsilon <= 0f || !Margin(cat.gameObject, s.Epsilon, out s.Margin)

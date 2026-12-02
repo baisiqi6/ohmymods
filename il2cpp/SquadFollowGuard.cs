@@ -39,7 +39,12 @@ internal static class SquadFollowGuard
     }
     private static void Error(Exception e) => Info("error", "guard failed safely: " + e.GetType().Name);
     private static bool Same(UnityEngine.Object a, UnityEngine.Object b) => a != null && b != null && a.Pointer == b.Pointer;
-    private static bool Active(Component c) => c != null && c.gameObject != null && c.gameObject.activeInHierarchy;
+    private static bool Active(Component c)
+    {
+        if (c == null) return false;
+        var go = c.gameObject;
+        return go != null && go.activeInHierarchy;
+    }
     private static bool TryCurrentWorld(out World world, out Transform layer)
     {
         var managers = Managers.Inst;
@@ -47,11 +52,21 @@ internal static class SquadFollowGuard
         layer = world != null ? world.gameLayer : null;
         return world != null && world.gameObject != null && layer != null && layer.gameObject != null;
     }
-    private static bool InLayer(Component actor, Transform layer) => actor != null && layer != null &&
-        actor.transform != null && actor.transform.IsChildOf(layer);
-    private static bool CurrentWorld(Lease l) => TryCurrentWorld(out var world, out var layer) &&
-        Same(world, l.World) && Same(layer, l.Layer) && InLayer(l.Archer, layer) &&
-        InLayer(l.Knight, layer) && InLayer(l.Mover, layer);
+    private static bool InLayer(Component actor, Transform layer) => actor != null && InLayer(actor.transform, layer);
+    private static bool InLayer(Transform t, Transform layer)
+    {
+        if (t == null || layer == null) return false;
+        var p = t.parent;
+        return (p != null && p.Pointer == layer.Pointer) || t.IsChildOf(layer);
+    }
+    private static bool CurrentWorld(Lease l, World world, Transform layer)
+    {
+        if (!Same(world, l.World) || !Same(layer, l.Layer)) return false;
+        var archer = l.Archer != null ? l.Archer.transform : null;
+        if (!InLayer(archer, layer) || !InLayer(l.Knight, layer)) return false;
+        var mover = l.Mover != null ? l.Mover.transform : null;
+        return Same(archer, mover) || InLayer(mover, layer);
+    }
     private static bool Suppressed(IntPtr key, World world, Transform layer)
     {
         if (!SuppressedObservers.TryGetValue(key, out var scope)) return false;
@@ -71,10 +86,10 @@ internal static class SquadFollowGuard
     private static bool FreeCharacter(Character c) => c != null && !c.inert && !c.grabbed && !c.isStationary;
     private static bool BoatTask(Embarkee e) => e != null && (e.IsEmbarked || e.IsTargetingEmbarkable || e.EmbarkableTarget != null);
     private static bool LiveKnight(Knight k) => Active(k) && k._damageable != null && !k._damageable.isDead;
-    private static bool FreeArcher(Archer a) => Active(a) && !HeavyShieldIdentity.IsKnownCareerRoot(a.gameObject) && a._damageable != null && !a._damageable.isDead &&
-        FreeCharacter(a._character) && a._mover != null && !a.ShouldPlayerControl() &&
-        a._guardSlot == null && !a.inGuardSlot && a.transform.position.y <= 2.5f &&
-        a.GetFormation() == null && !BoatTask(a._embarkee);
+    private static bool FreeArcher(Archer a) => Active(a) && !a.inGuardSlot && a._guardSlot == null &&
+        a._mover != null && a._damageable != null && !a._damageable.isDead && FreeCharacter(a._character) &&
+        !a.ShouldPlayerControl() && a.transform.position.y <= 2.5f && a.GetFormation() == null
+        && !HeavyShieldIdentity.IsKnownCareerRoot(a.gameObject) && !BoatTask(a._embarkee);
     private static bool AvailableKnight(Knight k) => LiveKnight(k) && FreeCharacter(k._character) &&
         k._mover != null &&
         !k._beingControlled && !k.ShouldPlayerControl() && k.GetFormation() == null &&
@@ -316,7 +331,8 @@ internal static class SquadFollowGuard
     }
     private static bool Current(Lease l) => Ledger.TryGetValue(l.Key, out var current) && ReferenceEquals(current, l);
     private static void Forget(Lease l) { if (Current(l)) Ledger.Remove(l.Key); }
-    private static bool Owns(Lease l) => CurrentWorld(l) && l.Archer != null && Same(l.Archer._mover, l.Mover) &&
+    private static bool Owns(Lease l) => TryCurrentWorld(out var world, out var layer) && Owns(l, world, layer);
+    private static bool Owns(Lease l, World world, Transform layer) => CurrentWorld(l, world, layer) && l.Archer != null && Same(l.Archer._mover, l.Mover) &&
         Same(l.Archer._knight, l.Knight) && l.Knight != null && Same(l.Knight.gameObject, l.Goal) &&
         l.Mover.goalMode == Mover.GoalMode.Object && Same(l.Mover._goalObject, l.Goal) &&
         l.Mover._goalOffsetMode == Mover.OffsetMode.Formation &&
@@ -331,8 +347,8 @@ internal static class SquadFollowGuard
     }
     private static void UpdateLease(Lease l)
     {
-        if (!TryCurrentWorld(out _, out _)) return; // Keep pending ownership while loading temporarily hides the scope.
-        if (!NetworkBigBoss.HasWorldAuth || !Owns(l))
+        if (!TryCurrentWorld(out var world, out var layer)) return; // Keep pending ownership while loading temporarily hides the scope.
+        if (!NetworkBigBoss.HasWorldAuth || !Owns(l, world, layer))
         {
             // An automatic roster seed must not undo the external-writer/authority protection
             // on a later pass. Only a new native SetGoal or world Clear permits adoption again.

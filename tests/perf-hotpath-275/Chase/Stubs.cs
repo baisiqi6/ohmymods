@@ -41,8 +41,8 @@ public sealed class TargetArray : UnityEngine.Object
     private readonly GameObject[] items;
     public TargetArray(params GameObject[] items) => this.items = items;
     public int Length => items.Length;
-    public int Writes;
-    public GameObject this[int i] { get => items[i]; set { Writes++; items[i] = value; } }
+    public int Reads, Writes;
+    public GameObject this[int i] { get { Reads++; return items[i]; } set { Writes++; items[i] = value; } }
 }
 public class Scanner : UnityEngine.Object
 {

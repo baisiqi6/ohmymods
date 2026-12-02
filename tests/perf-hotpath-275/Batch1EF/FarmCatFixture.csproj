@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Cases.cs" />
+    <Compile Include="../../farm-cat-movement/Stubs.cs" Link="Boundary/Stubs.cs" />
+    <Compile Include="../../farm-cat-movement/Program.cs" Link="Boundary/Fixture.cs" />
+    <Compile Include="../../../il2cpp/FarmCatMovement.cs" Link="Production/FarmCatMovement.cs" />
+    <Compile Include="../../../il2cpp/PatchWorld_FarmCats.cs" Link="Production/PatchWorld_FarmCats.cs" />
+  </ItemGroup>
+</Project>

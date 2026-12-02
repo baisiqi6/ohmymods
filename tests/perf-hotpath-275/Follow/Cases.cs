@@ -28,8 +28,15 @@ public static class FollowCases
         a._mover.SetGoal(kRoot, 1, 0, Mover.OffsetMode.Formation);
         Managers.Inst.kingdom.Right = 98;
         a.behaviour.CastCalls = a.FormationReads = k.FormationReads = 0;
+        aRoot.transform.ChildChecks = kRoot.transform.ChildChecks = 0;
         for (int i = 0; i < 160; i++) SquadFollowGuard.BeforeMoverUpdate(a._mover);
+        Check.Reads("160 follow leases on direct parent / IsChildOf", 0, aRoot.transform.ChildChecks + kRoot.transform.ChildChecks);
         int casts = a.behaviour.CastCalls, eligibility = a.FormationReads + k.FormationReads;
+        var intermediate = new GameObject().transform;
+        intermediate.parent = world.gameLayer;
+        aRoot.transform.parent = intermediate;
+        SquadFollowGuard.BeforeMoverUpdate(a._mover);
+        Check.Reads("shared archer and mover under a nested parent / IsChildOf", 1, aRoot.transform.ChildChecks);
         Check.Equal(true, a._mover._goalOffset < -3f, "changed border visible immediately");
         a.behaviour = new Haglet { latestGoto = 8 };
         SquadFollowGuard.BeforeMoverUpdate(a._mover);

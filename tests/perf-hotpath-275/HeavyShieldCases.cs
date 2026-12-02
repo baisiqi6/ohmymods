@@ -135,6 +135,88 @@ internal static class HeavyShieldCases
         finally { world.gameLayer = layer; }
     }
 
+    private sealed class CountingTrollRoot : RuntimeRoot
+    {
+        internal int IdReads;
+        public override int GetInstanceID() { IdReads++; return base.GetInstanceID(); }
+    }
+
+    internal static void TrollIntentIngress()
+    {
+        var assembly = typeof(Runtime.Managers).Assembly;
+        Type runtime = assembly.GetType("KingdomEnhancedMod.HeavyShieldRuntime", true);
+        Type combat = assembly.GetType("KingdomEnhancedMod.HeavyShieldCombat", true);
+        Type identity = assembly.GetType("KingdomEnhancedMod.HeavyShieldIdentity", true);
+        Type fixtureType = assembly.GetType("Fixture", true);
+        Type stateType = assembly.GetType("KingdomEnhancedMod.HeavyShieldSavedCombatState", true);
+        Type stanceType = assembly.GetType("KingdomEnhancedMod.HeavyShieldStance", true);
+        var intents = (IDictionary)Field(combat, "TrollIntents", Static).GetValue(null);
+        var generation = Field(identity, "Generation", Static);
+        long previousGeneration = (long)generation.GetValue(null);
+
+        Runtime.Troll MakeTroll(out CountingTrollRoot root)
+        {
+            root = new CountingTrollRoot();
+            root.transform.parent = Runtime.Managers.Inst.world.gameLayer;
+            root.AddComponent<Runtime.Damageable>();
+            var troll = root.AddComponent<Runtime.Troll>();
+            troll.Type = Runtime.EnemyType.TrollWeak;
+            return troll;
+        }
+
+        void Aim(Runtime.Troll troll, Runtime.Damageable target) => Call(combat, "ObserveTrollIntent", troll, target);
+        var first = MakeTroll(out var firstRoot);
+        var second = MakeTroll(out var secondRoot);
+        var unrelated = new RuntimeRoot().AddComponent<Runtime.Damageable>();
+        try
+        {
+            Aim(first, unrelated);
+            PerfHotpath.Check.Reads("empty shield roster / troll GetInstanceID", 0, firstRoot.IdReads);
+            using (var fixture = (IDisposable)Activator.CreateInstance(fixtureType, Instance, null,
+                new[] { false, Enum.ToObject(assembly.GetType("KingdomEnhancedMod.HeavyShieldQuota+Side", true), 1), (object)0 }, null))
+            {
+                var wear = Activator.CreateInstance(stateType, 90, false, false);
+                Require((bool)fixtureType.GetMethod("Attach", Instance).Invoke(fixture, new[] { wear }), "shield attach for intent test");
+                var target = (Runtime.Damageable)Field(fixtureType, "Damage", Instance).GetValue(fixture);
+                var carrier = (Runtime.Archer)Field(fixtureType, "Archer", Instance).GetValue(fixture);
+                carrier._animator.Speed = 2f;
+                var entry = ((IDictionary)Field(runtime, "Entries", Static).GetValue(null)).Values.Cast<object>().Single();
+                object[] motion = { entry, Enum.Parse(stanceType, "BackIdle") };
+                int intReads = Runtime.UnityEngine.Animator.IntReads, stringReads = Runtime.UnityEngine.Animator.StringReads;
+                Require((bool)Call(runtime, "TryActualMotion", motion) && motion[1].ToString() == "BackRun", "Speed sample still drives run gait");
+                PerfHotpath.Check.Reads("desktop motion / animator hash reads", 1, Runtime.UnityEngine.Animator.IntReads - intReads);
+                PerfHotpath.Check.Reads("desktop motion / animator string reads", 0, Runtime.UnityEngine.Animator.StringReads - stringReads);
+
+                firstRoot.IdReads = 0;
+                Aim(first, unrelated);
+                Aim(first, null);
+                PerfHotpath.Check.Reads("live shield but untracked/null target / troll GetInstanceID", 0, firstRoot.IdReads);
+                Aim(first, target);
+                Require(intents.Count == 1, "tracked target records the intent");
+                Aim(first, unrelated);
+                Require(intents.Count == 0, "untracked retarget retires the prior intent");
+                Aim(first, target);
+                Aim(second, target);
+                Require(intents.Count == 2, "two distinct trolls have independent receipts");
+                generation.SetValue(null, previousGeneration + 1);
+                secondRoot.IdReads = 0;
+                Aim(second, unrelated);
+                Require(intents.Count == 0 && secondRoot.IdReads > 0, "a live intent forces generation recheck even for unrelated aim");
+                Require((bool)Call(runtime, "IsTrackedDamageable", target), "registered pointer is still tracked");
+            }
+            Aim(second, unrelated);
+            Require(intents.Count == 0 && ((IDictionary)Field(runtime, "Entries", Static).GetValue(null)).Count == 0,
+                "detach leaves no tracked entries or new intent");
+            Require(((HashSet<IntPtr>)Field(runtime, "TrackedDamageablePtrs", Static).GetValue(null)).Count == 0,
+                "detach retires the tracked native pointer");
+        }
+        finally
+        {
+            intents.Clear();
+            generation.SetValue(null, previousGeneration);
+        }
+    }
+
     private static FieldInfo Field(Type type, string name, BindingFlags flags)
         => type.GetField(name, flags) ?? throw new MissingFieldException(type.FullName, name);
 

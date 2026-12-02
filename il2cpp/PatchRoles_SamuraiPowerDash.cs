@@ -115,8 +115,12 @@ internal static class PatchRoles_SamuraiPowerDash
         catch (Exception e) { Log("night-wall", e); }
     }
 
-    private static bool ValidFollower(Knight k, Archer a) => a != null && a.gameObject != null &&
-        a.gameObject.activeInHierarchy && Same(a._knight, k) && a._damageable != null && !a._damageable.isDead;
+    private static bool ValidFollower(Knight k, Archer a)
+    {
+        if (a == null || !Same(a._knight, k)) return false;
+        var go = a.gameObject;
+        return go != null && go.activeInHierarchy && a._damageable != null && !a._damageable.isDead;
+    }
 
     private static float Distance(ActorState a)
     {

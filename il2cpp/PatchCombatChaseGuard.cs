@@ -54,10 +54,13 @@ internal static class PatchCombatChaseGuard
         if (Time.timeScale <= 0f) return false; // Pause preserves the current plan without moving or filtering.
         if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth) { Clear(); return false; }
         var managers = Managers.Inst;
-        if (managers == null || managers.game == null || managers.game.state != Game.State.Playing ||
-            managers.world == null || managers.kingdom == null || managers.world.gameLayer == null)
-        { Clear(); return false; }
-        world = managers.world; root = world.gameLayer; kingdom = managers.kingdom;
+        var game = managers != null ? managers.game : null;
+        if (game == null || game.state != Game.State.Playing) { Clear(); return false; }
+        var currentWorld = managers.world;
+        var currentKingdom = managers.kingdom;
+        var currentRoot = currentWorld != null ? currentWorld.gameLayer : null;
+        if (currentWorld == null || currentKingdom == null || currentRoot == null) { Clear(); return false; }
+        world = currentWorld; root = currentRoot; kingdom = currentKingdom;
         if (CurrentWorld != world.Pointer || CurrentRoot != root.Pointer)
         {
             Clear(); CurrentWorld = world.Pointer; CurrentRoot = root.Pointer;
@@ -74,7 +77,9 @@ internal static class PatchCombatChaseGuard
         var go = actor.gameObject;
         if (go == null || !go.activeInHierarchy) return false;
         actorTransform = actor.transform;
-        return actorTransform != null && actorTransform.IsChildOf(root);
+        if (actorTransform == null) return false;
+        var parent = actorTransform.parent;
+        return (parent != null && parent.Pointer == root.Pointer) || actorTransform.IsChildOf(root);
     }
 
     private static bool Autonomous(ActorState state)
@@ -111,9 +116,9 @@ internal static class PatchCombatChaseGuard
         Scanners[key] = state;
     }
 
-    private static ActorState Ensure(Component actor, Berserker b, Ninja n)
+    private static ActorState Ensure(Component actor, Berserker b, Ninja n, out Transform root, out Kingdom kingdom)
     {
-        if (!Context(out var world, out var root, out _) || !Live(actor, root, out var actorTransform)) return null;
+        if (!Context(out var world, out root, out kingdom) || !Live(actor, root, out var actorTransform)) return null;
         int id = actor.GetInstanceID();
         if (Actors.TryGetValue(actor.Pointer, out var state) &&
             (state.InstanceId != id || state.WorldKey != world.Pointer || state.RootKey != root.Pointer
@@ -244,9 +249,9 @@ internal static class PatchCombatChaseGuard
             Math.Abs(x - state.HomeX) > BerserkerLeash) RequestReturn(state);
     }
 
-    private static bool DawnRetreat(GameObject target, Kingdom kingdom, Transform root)
+    private static bool DawnRetreat(GameObject target, bool daytime, Transform root)
     {
-        if (!kingdom.isDaytime || target == null) return false;
+        if (!daytime || target == null) return false;
         var enemy = target.GetComponent<Enemy>();
         if (enemy == null) enemy = target.GetComponentInParent<Enemy>();
         return enemy != null && Live(enemy, root) && enemy.shouldRetreat;
@@ -270,7 +275,6 @@ internal static class PatchCombatChaseGuard
         int original = scanner._numFiltered;
         int count = Math.Max(0, Math.Min(original, values.Length));
         if (count == 0 && original == 0) return; // A legitimate native empty cache stays untouched.
-        if (state.Keep.Length < count) state.Keep = new bool[count];
         state.Filtering = true;
         try
         {
@@ -282,15 +286,24 @@ internal static class PatchCombatChaseGuard
             bool sawRetreat = false;
             bool allKept = true;
             int eligible = 0;
-            for (int i = 0; i < count; i++)
+            bool daytime = kingdom.isDaytime;
+            bool nightKeepsAll = !daytime && (state.Berserker == null || !state.Returning);
+            if (nightKeepsAll && original == count) return;
+            if (state.Keep.Length < count) state.Keep = new bool[count];
+            if (nightKeepsAll)
+                Array.Fill(state.Keep, true, 0, count);
+            else
             {
-                var target = values[i];
-                bool retreat = DawnRetreat(target, kingdom, root);
-                sawRetreat |= retreat;
-                bool keep = !retreat && !(state.Berserker != null && state.Returning);
-                allKept &= keep;
-                state.Keep[i] = keep;
-                if (keep && target != null) eligible++;
+                for (int i = 0; i < count; i++)
+                {
+                    var target = values[i];
+                    bool retreat = DawnRetreat(target, daytime, root);
+                    sawRetreat |= retreat;
+                    bool keep = !retreat && !(state.Berserker != null && state.Returning);
+                    allKept &= keep;
+                    state.Keep[i] = keep;
+                    if (keep && target != null) eligible++;
+                }
             }
             if (sawRetreat)
             {
@@ -325,11 +338,9 @@ internal static class PatchCombatChaseGuard
 
     internal static void TickBerserker(Berserker b, bool afterNativeUpdate)
     {
-        var state = Ensure(b, b, null);
+        var state = Ensure(b, b, null, out var root, out var kingdom);
         if (state == null || !Autonomous(state)) return;
         if (ToolTask(b)) { state.Returning = false; return; }
-        var kingdom = Managers.Inst.kingdom;
-        var root = Managers.Inst.world.gameLayer;
         UpdateHome(state, kingdom, root); CheckDistance(state);
         if (!afterNativeUpdate || !state.Returning || !state.HomeKnown) return;
         float x = state.ActorTransform.position.x;
@@ -343,11 +354,9 @@ internal static class PatchCombatChaseGuard
 
     internal static void TickNinja(Ninja n)
     {
-        var state = Ensure(n, null, n);
+        var state = Ensure(n, null, n, out var root, out var kingdom);
         if (state == null || !Autonomous(state) || n.behaviour == null) return;
-        var kingdom = Managers.Inst.kingdom;
-        var root = Managers.Inst.world.gameLayer;
-        bool retreatTarget = DawnRetreat(n.targetEnemy, kingdom, root);
+        bool retreatTarget = DawnRetreat(n.targetEnemy, kingdom.isDaytime, root);
         bool shouldReturn = kingdom.isDaytime && (retreatTarget || (n.targetEnemy == null && state.SawDawnRetreat));
         state.SawDawnRetreat = false;
         if (!shouldReturn) return;
@@ -383,13 +392,13 @@ internal static class PatchCombatChaseGuard
     private static class BerserkerEnablePatch
     {
         [HarmonyPostfix] private static void Postfix(Berserker __instance)
-        { try { Release(__instance); Ensure(__instance, __instance, null); } catch (Exception e) { Error(e); } }
+        { try { Release(__instance); Ensure(__instance, __instance, null, out _, out _); } catch (Exception e) { Error(e); } }
     }
     [HarmonyPatch(typeof(Ninja), nameof(Ninja.OnEnable))]
     private static class NinjaEnablePatch
     {
         [HarmonyPostfix] private static void Postfix(Ninja __instance)
-        { try { Release(__instance); Ensure(__instance, null, __instance); } catch (Exception e) { Error(e); } }
+        { try { Release(__instance); Ensure(__instance, null, __instance, out _, out _); } catch (Exception e) { Error(e); } }
     }
     [HarmonyPatch(typeof(Berserker), nameof(Berserker.OnDisable))]
     private static class BerserkerDisablePatch
