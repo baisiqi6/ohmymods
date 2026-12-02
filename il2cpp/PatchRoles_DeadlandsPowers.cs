@@ -81,6 +81,7 @@ public static class PatchRoles_DeadlandsPowers
     private static readonly Dictionary<IntPtr, UnitRef> ByUnit = new();
     internal static readonly Dictionary<IntPtr, UnitRef> ByMover = new();
     internal static readonly Dictionary<int, UnitRef> ByAnimatorGo = new();
+    private static readonly HashSet<IntPtr> BoostedObserverGoPtrs = new();
 
     private static void AttachKeys(UnitRef u, Mover mover, Animator animator)
     {
@@ -131,18 +132,19 @@ public static class PatchRoles_DeadlandsPowers
             ByUnit[p] = u;
         }
         AttachKeys(u, archer._mover, archer._animator);
-        var shoot = archer.shoot;
-        IntPtr shootKey = shoot != null ? shoot.Pointer : IntPtr.Zero;
-        if (u.ShootKey != shootKey)
-        {
-            u.ShootKey = shootKey;
-            u.Shoot = shoot != null ? shoot.Cast<Coatsink.Common.Haglet>() : null;
-        }
     }
 
     internal static bool IsShooting(Archer archer)
     {
-        return ByUnit.TryGetValue(archer.Pointer, out UnitRef u) && u.Shoot != null && u.Shoot.started;
+        if (!ByUnit.TryGetValue(archer.Pointer, out UnitRef u)) return false;
+        var shoot = archer.shoot;
+        IntPtr shootKey = shoot != null ? shoot.Pointer : IntPtr.Zero;
+        if (u.ShootKey != shootKey)
+        {
+            u.Shoot = shoot != null ? shoot.Cast<Coatsink.Common.Haglet>() : null;
+            u.ShootKey = shootKey;
+        }
+        return u.Shoot != null && u.Shoot.started;
     }
 
     private static void Unregister(IntPtr unitPtr, GameObject go)
@@ -275,23 +277,31 @@ public static class PatchRoles_DeadlandsPowers
         }
     }
 
-    private static void RestoreObserver(DeadlandsAnimObserver o)
+    private static void RestoreObserver(DeadlandsAnimObserver o) => RestoreObserverCore(o, destroying: false);
+
+    internal static void ObserverDestroyed(DeadlandsAnimObserver o)
+    {
+        if (o.BoostedGoPtr != IntPtr.Zero) RestoreObserverCore(o, destroying: true);
+    }
+
+    private static void RestoreObserverCore(DeadlandsAnimObserver o, bool destroying)
     {
         try
         {
-            if (o != null && o.Animator != null && o.Animator.speed == o.BoostedSpeed)
+            if (ReferenceEquals(o, null) || (!destroying && o == null)) return;
+            var animator = o.Animator;
+            if (animator != null && animator.speed == o.BoostedSpeed)
             {
                 // issue-79 只读取证：已有 speed 写点，前后各读一次（原行为不变）。
-                float captureBefore = o.Animator.speed;
-                o.Animator.speed = o.OriginalSpeed;
-                DeadlandsFollowerCapture.OnAnimatorSpeedWrite(o.Animator, o, 0, captureBefore, o.OriginalSpeed, true);
+                float captureBefore = animator.speed;
+                animator.speed = o.OriginalSpeed;
+                DeadlandsFollowerCapture.OnAnimatorSpeedWrite(animator, o, 0, captureBefore, o.OriginalSpeed, true);
             }
-            if (o != null)
-            {
-                o.Boosting = false;
-                o.Captured = false;
-                o.enabled = false;
-            }
+            o.Boosting = false;
+            o.Captured = false;
+            if (!destroying) o.enabled = false;
+            BoostedObserverGoPtrs.Remove(o.BoostedGoPtr);
+            o.BoostedGoPtr = IntPtr.Zero;
         }
         catch (Exception e)
         {
@@ -301,9 +311,10 @@ public static class PatchRoles_DeadlandsPowers
 
     private static void ForceRestoreObserver(GameObject go)
     {
-        if (go == null) return;
+        if (BoostedObserverGoPtrs.Count == 0 || go == null) return;
         try
         {
+            if (!BoostedObserverGoPtrs.Contains(go.Pointer)) return;
             EnsureObserverRegistered();
             DeadlandsAnimObserver o = go.GetComponent<DeadlandsAnimObserver>();
             if (o != null) RestoreObserver(o);
@@ -317,6 +328,9 @@ public static class PatchRoles_DeadlandsPowers
     /// <summary>加速入口（三个触发钩子共用）：Animator 正速 ×2；已加速时只刷新
     /// 捕获窗/截止（原速沿用首建时保存值）。非攻击触发 → 立即恢复。</summary>
     internal static void HandleAnimTrigger(Animator animator, int animTrigger, UnitRef owner)
+        => HandleAnimTrigger(animator, animTrigger, owner?.Knight, owner?.Archer);
+
+    internal static void HandleAnimTrigger(Animator animator, int animTrigger, Knight knight, Archer archer)
     {
         if (!ConfigEnabled() || animator == null) return;
         try
@@ -328,9 +342,9 @@ public static class PatchRoles_DeadlandsPowers
                 ForceRestoreObserver(animator.gameObject);
                 return;
             }
-            if (owner == null) return;
-            if (owner.Knight != null && !IsDeadlandsKnight(owner.Knight)) return;
-            if (owner.Archer != null && !IsDeadlandsFollower(owner.Archer)) return;
+            if (knight == null && archer == null) return;
+            if (knight != null && !IsDeadlandsKnight(knight)) return;
+            if (archer != null && !IsDeadlandsFollower(archer)) return;
 
             float speed = animator.speed;
             if (speed <= 0f) return; // 暂停/冻结保持
@@ -348,8 +362,8 @@ public static class PatchRoles_DeadlandsPowers
             if (!o.Boosting)
             {
                 o.Animator = animator;
-                o.Knight = owner.Knight;
-                o.Archer = owner.Archer;
+                o.Knight = knight;
+                o.Archer = archer;
                 o.OriginalSpeed = speed;
                 o.BoostedSpeed = speed * 2f;
                 if (!_loggedFirstBoost)
@@ -360,6 +374,8 @@ public static class PatchRoles_DeadlandsPowers
                 }
             }
             o.Boosting = true;
+            o.BoostedGoPtr = go.Pointer;
+            BoostedObserverGoPtrs.Add(o.BoostedGoPtr);
             o.enabled = true;
             o.Captured = false;
             o.AttackStateHash = 0;
@@ -416,12 +432,15 @@ public sealed class DeadlandsAnimObserver : MonoBehaviour
     internal int AttackStateHash;
     internal bool Captured;
     internal bool Boosting;
+    internal IntPtr BoostedGoPtr;
     internal float TriggerTime;
     internal float Deadline;
 
     public DeadlandsAnimObserver(IntPtr pointer) : base(pointer) { }
 
     private void Update() => PatchRoles_DeadlandsPowers.ObserverTick(this);
+
+    private void OnDestroy() => PatchRoles_DeadlandsPowers.ObserverDestroyed(this);
 }
 
 // ============================================================
@@ -772,8 +791,7 @@ public static class Knight_SetAnimation_DeadlandsAnim_Patch
         if (__instance == null || !PatchRoles_DeadlandsPowers.ConfigEnabled()) return;
         try
         {
-            var unit = new PatchRoles_DeadlandsPowers.UnitRef { Knight = __instance, UnitPtr = __instance.Pointer };
-            PatchRoles_DeadlandsPowers.HandleAnimTrigger(__instance._animator, animCode, unit);
+            PatchRoles_DeadlandsPowers.HandleAnimTrigger(__instance._animator, animCode, __instance, null);
         }
         catch (Exception e)
         {
@@ -791,8 +809,7 @@ public static class Archer_SetAnimation_DeadlandsAnim_Patch
         if (__instance == null || !PatchRoles_DeadlandsPowers.ConfigEnabled()) return;
         try
         {
-            var unit = new PatchRoles_DeadlandsPowers.UnitRef { Archer = __instance, UnitPtr = __instance.Pointer };
-            PatchRoles_DeadlandsPowers.HandleAnimTrigger(__instance._animator, animCode, unit);
+            PatchRoles_DeadlandsPowers.HandleAnimTrigger(__instance._animator, animCode, null, __instance);
         }
         catch (Exception e)
         {

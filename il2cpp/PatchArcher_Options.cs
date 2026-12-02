@@ -965,7 +965,7 @@ internal static class PatchArcher_Options
     {
         try
         {
-            if (archer == null || archer.gameObject == null) return;
+            if (archer == null) return;
             if (!GameplayActive()) return;
             if (MultiplierFor(archer) <= RateMin || archer._cooldown <= 0f) return;
             if (!TimerTarget(archer)) return;

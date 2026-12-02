@@ -24,7 +24,7 @@ namespace UnityEngine
   public T AddComponent<T>() where T:Component,new(){var c=new T{gameObject=this};components.Add(c);return c;}
   public T GetComponent<T>() where T:class=>components.OfType<T>().FirstOrDefault();
  }
- public class Transform:Component{public Vector3 position,localScale=Vector3.one;public Transform parent;public bool IsChildOf(Transform root){for(var t=this;t!=null;t=t.parent)if(t.Pointer==root.Pointer)return true;return false;}}
+ public class Transform:Component{public Vector3 position,localScale=Vector3.one;public Transform parent;public int ChildChecks;public bool IsChildOf(Transform root){ChildChecks++;for(var t=this;t!=null;t=t.parent)if(t.Pointer==root.Pointer)return true;return false;}}
  public struct Vector3{public float x,y,z;public Vector3(float x,float y=0,float z=0){this.x=x;this.y=y;this.z=z;}public static Vector3 one=>new(1,1,1);}
  public static class Mathf{public static float Abs(float a)=>MathF.Abs(a);public static float Min(float a,float b)=>MathF.Min(a,b);public static float Max(float a,float b)=>MathF.Max(a,b);public static bool Approximately(float a,float b)=>MathF.Abs(a-b)<.00001f;public static float Clamp(float a,float min,float max)=>Math.Clamp(a,min,max);public static float Sign(float a)=>a<0?-1:1;}
  public static class Time

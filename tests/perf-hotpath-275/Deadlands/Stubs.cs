@@ -12,7 +12,7 @@ namespace UnityEngine {
   public GameObject(string name="unit"){Id=(int)Pointer; transform=new Transform {gameObject=this};}
   public int IdReads; public int GetInstanceID(){IdReads++;return Id;} public void SetActive(bool value)=>activeSelf=value;
   public T AddComponent<T>() where T:Component {var c=(T)(typeof(T).GetConstructor(Type.EmptyTypes)!=null ? Activator.CreateInstance(typeof(T)) : Activator.CreateInstance(typeof(T),(IntPtr)100000)); c.gameObject=this;components.Add(c);return c;}
-  public T GetComponent<T>() where T:Component=>components.OfType<T>().FirstOrDefault(); public void Remove(Component c)=>components.Remove(c);
+  public int ComponentReads; public T GetComponent<T>() where T:Component{ComponentReads++;return components.OfType<T>().FirstOrDefault();} public void Remove(Component c)=>components.Remove(c);
  }
  public class Component:Object { public int GameObjectReads; private GameObject owner; public GameObject gameObject { get { GameObjectReads++; return owner; } set => owner=value; } public Transform transform=>gameObject?.transform; public T GetComponent<T>() where T:Component=>gameObject.GetComponent<T>(); }
  public class MonoBehaviour:Component { public bool enabled=true; public MonoBehaviour(){} public MonoBehaviour(IntPtr ptr){} public void StartCoroutine(IEnumerator e){} }
@@ -41,7 +41,7 @@ namespace UnityEngine {
   public static void ResetProbe(){Created.Clear();BulkCalls=0;FailAtIndex=-1;Object.DestroyRequests.Clear();}
  }
  public struct AnimatorStateInfo {public int shortNameHash;public float normalizedTime;}
- public class Animator:Component {public float speed=1;public AnimatorStateInfo State;public AnimatorStateInfo GetCurrentAnimatorStateInfo(int i)=>State;public static int StringToHash(string s)=>s.GetHashCode();}
+ public class Animator:Component {private float nativeSpeed=1; public bool FailSpeedWrite; public float speed {get=>nativeSpeed;set{if(FailSpeedWrite)throw new InvalidOperationException("speed setter fault");nativeSpeed=value;}} public AnimatorStateInfo State;public AnimatorStateInfo GetCurrentAnimatorStateInfo(int i)=>State;public static int StringToHash(string s)=>s.GetHashCode();}
 }
 public class Wallet:UnityEngine.Component {
  int capacity, taxes,coins;public int CapacityWrites,TaxWrites,CoinWrites;
@@ -61,7 +61,7 @@ public class Knight:UnityEngine.Component {
   public bool NativeMoveNext(){NativeCalls++;if(__1__state==-1)return false;__1__state=-1;NativeBody?.Invoke();__1__state=NativeResult?1:-1;return NativeResult;}
  }
 }
-public class Archer:UnityEngine.Component {public Knight _knight;public Mover _mover;public UnityEngine.Animator _animator;public bool Controlled;public bool ShouldPlayerControl()=>Controlled;public float _cooldown,shootPrepTime=4;public UnityEngine.Vector2 _shootIntervalRange=new(2,6),_shootIntervalRangeFormation=new(4,8);public Coatsink.Common.Haglet shoot;public class _Shoot_d__225:UnityEngine.Object{public Archer __4__this;}}
+public class Archer:UnityEngine.Component {public Knight _knight;public Mover _mover;public UnityEngine.Animator _animator;public bool Controlled;public bool ShouldPlayerControl()=>Controlled;public float _cooldown,shootPrepTime=4;public UnityEngine.Vector2 _shootIntervalRange=new(2,6),_shootIntervalRangeFormation=new(4,8);private Coatsink.Common.Haglet nativeShoot;public int ShootReads;public Coatsink.Common.Haglet shoot {get{ShootReads++;return nativeShoot;}set=>nativeShoot=value;} public class _Shoot_d__225:UnityEngine.Object{public Archer __4__this;}}
 public class Mover:UnityEngine.Component {public float _goalSpeed=2,_moveSpeed=4,_multiplier=1;public GoalMode goalMode;public enum GoalMode{Off,Move,Position,Object}}
 public class Scanner:UnityEngine.Component {public float range;public UnityEngine.GameObject Closest;public UnityEngine.GameObject GetClosest()=>Closest;}
 public class PushablePusher {public bool enabled;}

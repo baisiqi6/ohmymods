@@ -7,7 +7,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="Checks.cs" />
     <Compile Include="HeavyShieldCases.cs" />
+    <ProjectReference Include="Batch1EF/FarmCatFixture.csproj" Aliases="FarmCatFixture" />
+    <ProjectReference Include="Batch1EF/Cloth/ClothFixture.csproj" Aliases="ClothFixture" />
     <ProjectReference Include="../heavy-shield-shop-runtime/Tests.csproj" Aliases="ShieldShopFixture" />
     <ProjectReference Include="../heavy-shield-runtime/RuntimeTests.csproj" Aliases="ShieldRuntimeFixture" />
     <ProjectReference Include="Batch1CD/Batch1CD.csproj" />
