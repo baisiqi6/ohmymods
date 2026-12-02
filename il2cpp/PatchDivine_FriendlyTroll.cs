@@ -1528,7 +1528,7 @@ public static class PatchDivine_FriendlyTroll
             out TargetInjectionState __state)
         {
             __state = null;
-            if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth
+            if (ActiveFriendlies.Count == 0 || !ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth
                 || ActiveCounterTrolls.Count == 0)
                 return;
 
@@ -1546,8 +1546,6 @@ public static class PatchDivine_FriendlyTroll
                         + $"hash=0x{trollState.IdentityHash:X8} range={range:F2} "
                         + $"activeFriendlies={ActiveFriendlies.Count}.");
                 }
-
-                if (ActiveFriendlies.Count == 0) return;
 
                 var state = new TargetInjectionState { Cache = __instance };
                 __state = state;

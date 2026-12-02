@@ -2142,7 +2142,7 @@ internal static class ArtifactChecks
             { "android/tests/MelonPreferencesStub.cs", "43cb64d622d4b1827aff0229902a732d209b188400f628d088fde099337e38d2" },
             { "il2cpp/BoatCapacityProfile.cs", "02d43c64922667e6e1f2d834bf29f28f8fbc683878dc27db1430abed4c11c2f2" },
             { "il2cpp/FarmCatMovement.cs", "02e37276ae1fd5ac697ef6b71c4cf5bd79f642981a4f3958667dde525be2a2a4" },
-            { "il2cpp/GreekScaleScope.cs", "566688d4dafa6db503e11b8d46751ccd7dfe7fa67bb5f456124fc8e21ab2be1c" },
+            { "il2cpp/GreekScaleScope.cs", "02b0f02623997217d969b9a6524615de3ca69b633c2eb6b6e6ce28e54ea11953" },
             { "il2cpp/ImGuiCompat.cs", "7fa6ac341f5a7cafe7b8d133b1d7f2bb7ba1df83442b9dca66d25f08f3687638" },
             { "il2cpp/MapWidthPlanner.cs", "3790b85fef8f36c822cec3d845a1ff90fb0a2dbcfaa295169966cc2ad036aa20" },
             { "il2cpp/MapWidthTerrain.cs", "2b562fb4592e5eebfbfb1ff9d82e09c234258456148ec995a4909ea55d22db2d" },

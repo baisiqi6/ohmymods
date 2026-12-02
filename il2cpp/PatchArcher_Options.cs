@@ -964,9 +964,8 @@ internal static class PatchArcher_Options
         {
             if (archer == null || archer.gameObject == null) return;
             if (!GameplayActive()) return;
+            if (MultiplierFor(archer) <= RateMin || archer._cooldown <= 0f) return;
             if (!TimerTarget(archer)) return;
-            float mult = MultiplierFor(archer);
-            if (mult <= RateMin) return;
             TimerProbes[archer.Pointer] = new TimerProbe { Frame = Time.frameCount, Before = archer._cooldown };
         }
         catch (Exception e) { Fail("update-prefix", "timer snapshot failed: " + e); }
@@ -975,6 +974,7 @@ internal static class PatchArcher_Options
     /// <summary>Update 后缀（Priority.Last）：按本帧实际自减量追加 (mult-1) 份，native 重置一律不折算。</summary>
     internal static void OnArcherUpdateExit(Archer archer)
     {
+        if (TimerProbes.Count == 0) return;
         try
         {
             if (archer == null || archer.gameObject == null) return;
@@ -1003,6 +1003,7 @@ internal static class PatchArcher_Options
     /// <summary>Update 终结器：清掉本帧快照（native 体抛异常时 postfix 不跑）；void 返回不吞真实异常。</summary>
     internal static void OnArcherUpdateFailed(Archer archer, Exception exception)
     {
+        if (TimerProbes.Count == 0) return;
         try
         {
             if (archer != null && archer.gameObject != null) TimerProbes.Remove(archer.Pointer);

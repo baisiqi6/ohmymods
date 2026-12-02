@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS0649;CS0169</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Checks.cs" Link="Checks.cs" />
+    <Compile Include="../../../il2cpp/PatchArcher_Options.cs" Link="Production/PatchArcher_Options.cs" />
+    <Compile Include="../../../il2cpp/HeroArcherCombat.cs" Link="Production/HeroArcherCombat.cs" />
+    <Compile Include="../../../il2cpp/HeroArcherRange.cs" Link="Production/HeroArcherRange.cs" />
+    <Compile Include="../../../il2cpp/MedievalScatterPolicy.cs" Link="Production/MedievalScatterPolicy.cs" />
+    <Compile Include="../../../il2cpp/ScatterArrowTint.cs" Link="Production/ScatterArrowTint.cs" />
+    <Compile Include="../../hero-archer/combat/Stubs/GameStubs.cs;../../hero-archer/combat/Stubs/InteropStubs.cs;../../hero-archer/combat/Stubs/RootAndHarmonyStubs.cs;../../hero-archer/combat/Stubs/ScatterBoundaryStubs.cs" Link="Boundary/%(Filename)%(Extension)" />
+    <Compile Include="../../hero-archer/combat/Boundary/HeroArcherRuntime.cs" Link="Boundary/%(Filename)%(Extension)" />
+    <Compile Include="../../musketeer-boundary/MusketeerIdentityStub.cs" Link="Boundary/%(Filename)%(Extension)" />
+    <Compile Include="../../heavy-shield-boundary/DisabledHeavyShieldApis.cs" Link="Boundary/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

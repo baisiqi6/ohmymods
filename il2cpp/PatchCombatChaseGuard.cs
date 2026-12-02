@@ -14,9 +14,11 @@ internal static class PatchCombatChaseGuard
     private sealed class ActorState
     {
         internal Component Actor;
+        internal Transform ActorTransform;
         internal Berserker Berserker;
         internal Ninja Ninja;
         internal IntPtr ActorKey, WorldKey, RootKey, FollowKey;
+        internal IntPtr FrontScannerKey, BehindScannerKey, RangeScannerKey;
         internal int InstanceId;
         internal readonly List<IntPtr> ScannerKeys = new(3);
         internal bool[] Keep = Array.Empty<bool>();
@@ -63,9 +65,17 @@ internal static class PatchCombatChaseGuard
         return true;
     }
 
-    private static bool Live(Component actor, Transform root) => actor != null && actor.Pointer != IntPtr.Zero &&
-        actor.gameObject != null && actor.gameObject.activeInHierarchy && actor.transform != null &&
-        actor.transform.IsChildOf(root);
+    private static bool Live(Component actor, Transform root) => Live(actor, root, out _);
+
+    private static bool Live(Component actor, Transform root, out Transform actorTransform)
+    {
+        actorTransform = null;
+        if (actor == null || actor.Pointer == IntPtr.Zero) return false;
+        var go = actor.gameObject;
+        if (go == null || !go.activeInHierarchy) return false;
+        actorTransform = actor.transform;
+        return actorTransform != null && actorTransform.IsChildOf(root);
+    }
 
     private static bool Autonomous(ActorState state)
     {
@@ -93,59 +103,66 @@ internal static class PatchCombatChaseGuard
             state.InstanceId == actor.GetInstanceID()) Forget(state);
     }
 
-    private static void Bind(ActorState state, Scanner scanner)
+    private static void Bind(ActorState state, Scanner scanner, IntPtr key)
     {
-        if (scanner == null || scanner.Pointer == IntPtr.Zero || !Same(scanner.observer, state.Actor.transform)) return;
-        if (!state.ScannerKeys.Contains(scanner.Pointer)) state.ScannerKeys.Add(scanner.Pointer);
-        Scanners[scanner.Pointer] = state;
+        if (key == IntPtr.Zero || (Scanners.TryGetValue(key, out var current) && ReferenceEquals(current, state))
+            || !Same(scanner.observer, state.ActorTransform)) return;
+        if (!state.ScannerKeys.Contains(key)) state.ScannerKeys.Add(key);
+        Scanners[key] = state;
     }
 
     private static ActorState Ensure(Component actor, Berserker b, Ninja n)
     {
-        if (!Context(out var world, out var root, out _) || !Live(actor, root)) return null;
+        if (!Context(out var world, out var root, out _) || !Live(actor, root, out var actorTransform)) return null;
+        int id = actor.GetInstanceID();
         if (Actors.TryGetValue(actor.Pointer, out var state) &&
-            (state.InstanceId != actor.GetInstanceID() || state.WorldKey != world.Pointer || state.RootKey != root.Pointer))
+            (state.InstanceId != id || state.WorldKey != world.Pointer || state.RootKey != root.Pointer
+                || !Same(state.ActorTransform, actorTransform)))
         { Forget(state); state = null; }
         if (state == null)
         {
-            state = new ActorState { Actor = actor, Berserker = b, Ninja = n, ActorKey = actor.Pointer,
-                InstanceId = actor.GetInstanceID(), WorldKey = world.Pointer, RootKey = root.Pointer };
+            state = new ActorState { Actor = actor, ActorTransform = actorTransform, Berserker = b, Ninja = n,
+                ActorKey = actor.Pointer, InstanceId = id, WorldKey = world.Pointer, RootKey = root.Pointer };
             Actors.Add(state.ActorKey, state);
         }
         // Scanner replacement must not accumulate old keys or discard the live
         // actor's return state when a stale scanner is refreshed later.
-        for (int i = state.ScannerKeys.Count - 1; i >= 0; i--)
+        var front = b != null ? b.enemyScanner : n._frontScanner;
+        var behind = n != null ? n._behindScanner : null;
+        var range = n != null ? n._rangeAttackScanner : null;
+        IntPtr frontKey = ScannerKey(front), behindKey = ScannerKey(behind), rangeKey = ScannerKey(range);
+        if (state.FrontScannerKey != frontKey || state.BehindScannerKey != behindKey || state.RangeScannerKey != rangeKey)
         {
-            IntPtr key = state.ScannerKeys[i];
-            if (CurrentScannerKey(state, key)) continue;
-            if (Scanners.TryGetValue(key, out var old) && ReferenceEquals(old, state)) Scanners.Remove(key);
-            state.ScannerKeys.RemoveAt(i);
+            for (int i = state.ScannerKeys.Count - 1; i >= 0; i--)
+            {
+                IntPtr key = state.ScannerKeys[i];
+                if (key == frontKey || key == behindKey || key == rangeKey) continue;
+                if (Scanners.TryGetValue(key, out var old) && ReferenceEquals(old, state)) Scanners.Remove(key);
+                state.ScannerKeys.RemoveAt(i);
+            }
+            state.FrontScannerKey = frontKey;
+            state.BehindScannerKey = behindKey;
+            state.RangeScannerKey = rangeKey;
         }
-        if (b != null) Bind(state, b.enemyScanner);
-        else if (n != null)
-        { Bind(state, n._frontScanner); Bind(state, n._behindScanner); Bind(state, n._rangeAttackScanner); }
+        // Retry not-yet-bound scanners (e.g. observer initialized after OnEnable)
+        // without rereading the observer of an already-owned binding.
+        Bind(state, front, frontKey);
+        Bind(state, behind, behindKey);
+        Bind(state, range, rangeKey);
         return state;
     }
 
-    private static bool CurrentScannerKey(ActorState state, IntPtr key)
-    {
-        if (state.Berserker != null)
-            return state.Berserker.enemyScanner != null && state.Berserker.enemyScanner.Pointer == key;
-        var n = state.Ninja;
-        return n != null && ((n._frontScanner != null && n._frontScanner.Pointer == key)
-            || (n._behindScanner != null && n._behindScanner.Pointer == key)
-            || (n._rangeAttackScanner != null && n._rangeAttackScanner.Pointer == key));
-    }
+    private static IntPtr ScannerKey(Scanner scanner) => scanner != null ? scanner.Pointer : IntPtr.Zero;
 
-    private static bool Owns(ActorState state, Scanner scanner)
+    private static bool Owns(ActorState state, Scanner scanner, Transform actorTransform)
     {
-        if (!Same(scanner.observer, state.Actor.transform)) return false;
+        if (!Same(scanner.observer, actorTransform)) return false;
+        IntPtr key = scanner.Pointer;
         if (state.Berserker != null)
-            return state.Berserker.enemyScanner != null && state.Berserker.enemyScanner.Pointer == scanner.Pointer;
+            return ScannerKey(state.Berserker.enemyScanner) == key;
         var n = state.Ninja;
-        return n != null && ((n._frontScanner != null && n._frontScanner.Pointer == scanner.Pointer) ||
-            (n._behindScanner != null && n._behindScanner.Pointer == scanner.Pointer) ||
-            (n._rangeAttackScanner != null && n._rangeAttackScanner.Pointer == scanner.Pointer));
+        return n != null && (ScannerKey(n._frontScanner) == key || ScannerKey(n._behindScanner) == key ||
+            ScannerKey(n._rangeAttackScanner) == key);
     }
 
     private static Knight Follow(ActorState state, Transform root)
@@ -222,7 +239,7 @@ internal static class PatchCombatChaseGuard
     private static void CheckDistance(ActorState state)
     {
         var b = state.Berserker;
-        float x = b.transform.position.x;
+        float x = state.ActorTransform.position.x;
         if (state.HomeKnown && !ToolTask(b) && Finite(x) && b.fsm.Current == (int)Berserker.State.Attack &&
             Math.Abs(x - state.HomeX) > BerserkerLeash) RequestReturn(state);
     }
@@ -237,13 +254,13 @@ internal static class PatchCombatChaseGuard
 
     internal static void Filter(Scanner scanner)
     {
-        // Unrelated scanners pay only one dictionary lookup; no global actor scans.
-        if (Time.timeScale <= 0f || scanner == null || !Scanners.TryGetValue(scanner.Pointer, out var state) || state.Filtering) return;
-        if (!Context(out var world, out var root, out var kingdom) || !Live(state.Actor, root) ||
+        if (Scanners.Count == 0 || scanner == null || !Scanners.TryGetValue(scanner.Pointer, out var state) || state.Filtering) return;
+        if (Time.timeScale <= 0f) return; // Context's false result on pause must not retire actor state.
+        if (!Context(out var world, out var root, out var kingdom) || !Live(state.Actor, root, out var actorTransform) ||
             state.WorldKey != world.Pointer || state.RootKey != root.Pointer ||
-            state.Actor.GetInstanceID() != state.InstanceId)
+            state.Actor.GetInstanceID() != state.InstanceId || !Same(state.ActorTransform, actorTransform))
         { Forget(state); return; }
-        if (!Owns(state, scanner))
+        if (!Owns(state, scanner, actorTransform))
         {
             Scanners.Remove(scanner.Pointer); state.ScannerKeys.Remove(scanner.Pointer); return;
         }
@@ -252,21 +269,18 @@ internal static class PatchCombatChaseGuard
         if (values == null) return;
         int original = scanner._numFiltered;
         int count = Math.Max(0, Math.Min(original, values.Length));
-        if (count == 0)
-        {
-            if (original != 0) scanner._numFiltered = 0;
-            return; // A legitimate native empty cache stays untouched.
-        }
+        if (count == 0 && original == 0) return; // A legitimate native empty cache stays untouched.
         if (state.Keep.Length < count) state.Keep = new bool[count];
         state.Filtering = true;
         try
         {
-            if (state.Berserker != null)
+            if (count != 0 && state.Berserker != null)
             {
                 if (ToolTask(state.Berserker)) state.Returning = false;
                 UpdateHome(state, kingdom, root); CheckDistance(state);
             }
             bool sawRetreat = false;
+            bool allKept = true;
             int eligible = 0;
             for (int i = 0; i < count; i++)
             {
@@ -274,6 +288,7 @@ internal static class PatchCombatChaseGuard
                 bool retreat = DawnRetreat(target, kingdom, root);
                 sawRetreat |= retreat;
                 bool keep = !retreat && !(state.Berserker != null && state.Returning);
+                allKept &= keep;
                 state.Keep[i] = keep;
                 if (keep && target != null) eligible++;
             }
@@ -290,10 +305,12 @@ internal static class PatchCombatChaseGuard
             if (b != null && sawRetreat && eligible == 0 &&
                 (b.fsm.Current == (int)Berserker.State.Attack || b.fsm.Current == (int)Berserker.State.Rage))
                 RequestReturn(state);
+            if (allKept && original == count) return;
             // Predicate reads complete before the first mutation, so exceptions cannot half-compact a cache.
             if (!Context(out var currentWorld, out var currentRoot, out _) ||
                 currentWorld.Pointer != state.WorldKey || currentRoot.Pointer != state.RootKey ||
-                !Live(state.Actor, currentRoot) || !Autonomous(state) || !Owns(state, scanner) ||
+                !Live(state.Actor, currentRoot, out var currentTransform) || !Same(state.ActorTransform, currentTransform) ||
+                !Autonomous(state) || !Owns(state, scanner, currentTransform) ||
                 state.Actor.GetInstanceID() != state.InstanceId || scanner._filtered == null ||
                 scanner._filtered.Pointer != values.Pointer || scanner._numFiltered != original ||
                 !Scanners.TryGetValue(scanner.Pointer, out var registered) || !ReferenceEquals(registered, state)) return;
@@ -315,7 +332,7 @@ internal static class PatchCombatChaseGuard
         var root = Managers.Inst.world.gameLayer;
         UpdateHome(state, kingdom, root); CheckDistance(state);
         if (!afterNativeUpdate || !state.Returning || !state.HomeKnown) return;
-        float x = b.transform.position.x;
+        float x = state.ActorTransform.position.x;
         if (!Finite(x)) return;
         if (Math.Abs(x - state.HomeX) <= HomeTolerance) { state.Returning = false; return; }
         // Attack owns leap drag/bump cleanup until its coroutine naturally exits.

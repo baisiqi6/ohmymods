@@ -52,7 +52,7 @@ public class Character:UnityEngine.Component{public bool inert,grabbed,isStation
 public class Damageable:UnityEngine.Component{public bool isDead;}
 public class Formation{}
 public class GuardSlot{}
-public class Embarkee{public bool IsEmbarked,IsTargetingEmbarkable;public object EmbarkableTarget;}
+public class Embarkee:UnityEngine.Component{public bool IsEmbarked,IsTargetingEmbarkable;public object EmbarkableTarget;}
 public class Knight:UnityEngine.MonoBehaviour
 {
  public static class State{public const int Stand=0,GoToWall=1,Assemble=2,Charge=3,InFormation=4,MoveToEmbark=5;}

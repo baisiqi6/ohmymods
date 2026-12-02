@@ -1,0 +1,105 @@
+# Issue #275 — Windows 高人口帧率：整帧总账与两阶段架构优化计划
+
+> 基线分支：`release/v9.5.13`（`81670f4` / 现行游玩基线 `#324`）
+> 隔离工作树：`/Users/Admin/projects/WorkTrees/ohmymods-perf-275-arch`（分支 `codex/perf-275-batch1ab`）
+> 目标：以高人口真实帧率与消除长帧卡顿为唯一准星，先系统消除 Mod 侧架构级 IL2CPP 跨界/轮询/GC 税（第一阶段），再在干净基线上针对原版物理与索敌大头评估多核并行/异步重叠/原生下沉（第二阶段）。
+
+---
+
+## 1. 基线实测事实（`#324`，第 101 天希腊夜战）
+
+来源：本机留存完整带栈 + CLR 方法表追踪 `current-find-callers/u3`（265 帧 / 11,671 合格主线程样本 / 零歧义 CLR 映射，均值 `45.21 ms` / 中位 `42.44 ms`），与旧 U（223 帧 / 9,969 样本）交叉一致。
+
+| 互斥归属大类 | 全场均值 | 占比 | `≤50 ms` | `>50 ms` | 慢帧增量 |
+|---|---:|---:|---:|---:|---:|
+| Mod 代码 + Mod 发起的 IL2CPP / Unity / GC / `FindObjectsOfType` | 19.14 ms | 43.5% | 15.83 ms | 31.23 ms | +15.40 ms |
+| ↳ 其中纯 C# 业务逻辑 | 1.77 ms | 4.0% | 1.74 ms | 1.89 ms | +0.15 ms |
+| ↳ 其中 Boehm/IL2CPP 原生 GC 标记（338/338 = 100%） | 1.28 ms | 2.9% | 0.00 ms | 5.93 ms | +5.93 ms |
+| ↳ 其中 `FindObjectsOfType` 全场扫描（209/209 = 100%） | 0.79 ms | 1.8% | 0.00 ms | 3.67 ms | +3.67 ms |
+| Harmony / Il2CppInterop 纯跨界胶水（无 Mod 在栈上） | 1.11 ms | 2.5% | 1.08 ms | 1.23 ms | +0.15 ms |
+| **合计：Mod + IL2CPP 跨界税** | **20.25 ms** | **46.0%** | **16.91 ms** | **32.46 ms** | **+15.55 ms（占慢帧增量 70.6%）** |
+| **合计：原版游戏 + Unity 引擎全部（含物理 10.03 / AI 10.13 / 动画 2.02 / 渲染 1.26）** | **23.79 ms** | **54.0%** | **22.39 ms** | **28.88 ms** | **+6.48 ms（占慢帧增量 29.4%）** |
+
+放大器效应：Mod 硬叠 `20.25 ms` 将原本 `~24 ms` 的帧推入 `45–80 ms` 区间，迫使 Unity 固定物理步长从每帧 1–2 步升至 3–4 步。
+
+---
+
+## 2. 两阶段架构路线图（含“统一变更推送池”设计）
+
+- **第一阶段（Mod 架构大瘦身，目标 `20.25 ms → ~3–4 ms`）**：
+  - **批次 1A + 1B（本 PR 交付）**：消除 7 个最大高频跨界与 GC 热点（合计覆盖当前 `~12.1 ms/f` 直接 CPU 与 >45% 全游戏 Boehm GC 标记），各模块保持自包含且零新增跨文件强耦合，兼容既有离线单测与 Android 构建。
+  - **批次 1C（后续 PR）**：`ModPanel.Update` 30 路维护 Tick（`HeavyShieldIntegration.Tick` 1.39 ms、`Visuals.Sync` 0.54 ms、HUD 等）事件化与错峰分频。
+  - **批次 1D（后续 PR）**：建立统一 `WorldEntityRegistry`（绑定 `OnEnable` / `OnDisable` / 换岛 `Clear` + 低频轻校验），彻底清零剩余 5 处热态 `FindObjectsOfType`（19 ms / 次，70–115 ms 冰冻尖峰根源）。
+- **第二阶段（在干净 `~40 FPS` 基线上冲刺 `60 FPS`）**：
+  - 重测 `Physics2D.useMultithreading = true`（此时物理占比从 20% 升至 ~40%）；
+  - 基于 `WorldEntityRegistry` 双缓冲纯数值数组，评估后台多核 / 原生 C++ 或 Rust DLL 接管原版 1D 空间索敌（`TargetCacher` / `Scanner`），以及 Box2D 广相位 `UpdatePairs` 减负。
+
+---
+
+## 3. 本 PR（批次 1A + 1B）精确改造契约与防线
+
+全部改造必须**严格保持玩法语义、身份所有权、对象池复用安全、异常 fail-closed 与离线回归 100% 等价**：
+
+1. **`il2cpp/PatchDivine_FriendlyTroll.cs`**（`1.70 ms/f`）
+   - 在 `PriorityTargetPatch.Prefix` 入口首位追加 `ActiveFriendlies.Count == 0` 早退（位于 `FindCallingCounterTroll` 之前），无友军巨魔在场时跳过全部 `ActiveCounterTrolls` 遍历与跨界读取。
+   - 保持有友军巨魔在场时的全部注入、诊断与 `Postfix` 清理语义不变。
+
+2. **`il2cpp/PatchRoles_DeadlandsPowers.cs`**（`~0.75 ms/f`）
+   - 保留对所有已观察骑士/弓手的轻量 `ByUnit` / `ByMover` / `ByAnimatorGo` 绑定（避免普通弓手在 `Archer.Update` 之后、下次 `Update` 之前刚编入死地队伍时漏掉首次移动/攻击加速），但在 `UnitRef` 上缓存 `MoverKey` 与 `AnimPtr`：仅当首次登记或 `_mover`/`_animator` 指针实际变化时才更新索引，消除稳态下每帧 160 次 `archer.gameObject` 与 `animator.gameObject.GetInstanceID()` 跨界调用。
+   - 消费点 `Mover_Update_DeadlandsSpeed_Patch.Prefix`（在 `SquadFollowGuard.BeforeMoverUpdate` 之后）增加 `ByMover.Count == 0` 首位早退，且命中 `unit.Archer` 时先判 `unit.Archer._knight == null` 再调用 `IsDeadlandsFollower`。
+   - `AnimationSync_Trigger_DeadlandsAnim_Patch.Prefix` 仅在 `ByAnimatorGo.Count > 0` 时才查 `animator.gameObject.GetInstanceID()`；非攻击触发无论 `ByAnimatorGo` 是否为空仍进入 `HandleAnimTrigger`（确保 `SetAnimation` 独立建账的加速能立即按 CAS 恢复）。
+
+3. **`il2cpp/HeroRecruitment.cs` + `il2cpp/HeroArcherTowerPolicy.cs` + `il2cpp/HeroArcherRuntime.cs`**（`3.01 ms/f` + 35.5% Boehm GC）
+   - `HeroRecruitment`：
+     - `Candidate` 增加 `internal IntPtr ActorPtr;` 字段，并维护二级索引 `CandidatesByArcher`（键为 `Archer.Pointer`，与 `Candidates` 同步增删，并在 `OnEnable` / `OnPoolDespawn` / `RetireCandidate` / `ResetForTests` / `Clear` 同步清理）。
+     - `IsPurchased(Archer archer)` 先检查 `_current == null || !_current.Ready || _current.Seats.Count == 0 || archer == null` 立即返回 `false`；遍历 `_current.Seats`（最多 2 席）时，**必须先取 `var owner = seat.Owner; if (owner == null) continue;`**（防止第一席待恢复时 NRE 导致第二席丢失受保护身份！），再按 `owner.ActorPtr != IntPtr.Zero && owner.ActorPtr != archer.Pointer` 快速跳过；仅当 `Matches(owner, archer)` 命中后，才回填 `owner.ActorPtr = archer.Pointer` 并核验 `OptionalQoLScope.IsCurrent(archer) && !IsDead(seat)`。
+     - `Observe(Archer archer)` 命中 `CandidatesByArcher` 且 `existing.World == _current.World`、`Time.time >= existing.Seen`、`Time.time - existing.Seen < 0.5f` 时，直接早退（跳过每帧 160 次 `OptionalQoLScope.IsCurrent` + `GetComponent<Character>()` + `ValidOwner`）；超过 0.5s 或未命中或世界变更仍走原完整核验路径（远小于 `FindPurchase` 3.0s 窗口和 `Tick` 10s 清理窗口）。
+     - **保持 `tests/hero-recruitment/Stubs.cs` 兼容**：不假设 `Archer._character` 字段存在（继续仅在首次登记/刷新时用 `GetComponent<Character>()`）。
+   - `HeroArcherTowerPolicy.Observe(Archer archer)`：先执行 `if (!IsProtected(archer))`（现为 O(1) 早退），仅在 `Releases.Count > 0` 时才取 `GetInstanceID()` 清理旧条目，普通弓手零 `gameObject`/`GetInstanceID()` 调用。
+   - `HeroArcherRuntime`：
+     - 维护 `_actorsByPtr`（`Dictionary<IntPtr, ActorState>`，与 `_actors` 同步增删和清空）；`Observe(Archer archer)` 在完成 `HeroRecruitment.Observe`、`HeroArcherTowerPolicy.Observe` 与 `!Enabled` 检查后，若 `!_actorsByPtr.ContainsKey(pointer) && !HeroRecruitment.IsPurchased(archer)` 直接返回，避免 158 名普通弓手进入 `_actors` 并在 `Tick()` 中每帧重复扫描。
+     - **`OnEnable(Archer archer)` 同步收口（防 512 `_lives` 名额耗尽）**：无条件保留 `HeroRecruitment.OnEnable(archer)`；对未在 `_actors` 与 `_lives` 中的普通弓手（`!known && !tracked`）不再在 `OnEnable` 提前建账写入 `_lives`，只更新/撤销已有账目与旧回执；首次需要追踪的已购英雄在通过购买门控后的 `Observe`（或 `TryActivatePurchased`）由 `EnsureLife` 建账。
+
+4. **`il2cpp/PatchArcher_Options.cs`**（`0.82 ms/f` + 10.7% Boehm GC）
+   - `OnArcherUpdateEnter` 在重型 `TimerTarget(archer)` 之前，先执行轻量早退：`MultiplierFor(archer) <= RateMin` 或 `archer._cooldown <= 0f` 直接返回。
+   - `OnArcherUpdateExit` 与 `OnArcherUpdateFailed` 首行增加 `if (TimerProbes.Count == 0) return;` 早退。
+
+5. **`il2cpp/GreekScaleScope.cs`**（`2.36 ms/f`，同步更新 `android/tests/Program.cs` 冻结哈希）
+   - 维护二级索引 `Dictionary<IntPtr, Request> ByMoverPointer`（在 `Register`、`Unregister`、`Restore`、`RemoveIfFinished`、`Tick` prune 与所有 `Requests.Remove` 路径保持严格同步，仅指向有效绑定到该 `MoverPointer` 的 `Request`）。
+   - `Find(Mover mover, out Request request)` 先以 `ByMoverPointer.TryGetValue(mover.Pointer, out request)` 挡掉全部未登记 mover（零 `transform`/`gameObject`/`scene.IsValid`/`GetInstanceID` 调用）；命中后继续完整核验 `MoverId`、`Identify(mover.transform)` 与 `key == request.Key`（保持全部指针复用/ID 复用/异常 defer 契约）。
+   - `Maintain(Mover mover)` 复用已验身份进入 `ReconcileCoreVerified`，避免刚 `Identify` 完立刻在 `ReconcileCore` 再 `Inspect` 一遍。
+   - `MaintainRegisteredY()`：
+     - 仅当 `mover.transform.Pointer != request.Target.Pointer` 时才执行第二次 `Inspect(mover.transform)`；
+     - 在身份、活跃与 `mover.enabled` 验证通过后，若 `(request.Owned & 2) != 0 && request.Pending == null`，先读一次 `Vector3 current = request.Target.localScale`：当 `current.y == request.Desired.y`（约 99.9% 稳态帧无需写入）时直接 `continue`，彻底省去每帧 200 次 `GetComponent<Embarkee>()` 与后续复核；
+     - 仅在确实需要写入或存在 `Pending` / 未拥有 Y 轴时才检查 `Embarkee`：**绝不缓存 `null` 结果**，仅缓存仍存活且归属当前 `request.Key.ObjectPointer` 的非空 `Embarkee` 引用，若为空或失效必重新调用 `mover.GetComponent<Embarkee>()`（100% 兼容 `tests/native-scale-ownership` 动态后挂 `Embarkee` 零写入测试）；随后复核 `CurrentScope` 并调用 `ReconcileCoreVerified`，消除第三次 `Inspect`。
+   - 保持零新增跨文件依赖，兼容 Android `OhMyMods.AndroidProbe.csproj` 与 `tests/greek-scale-scope/`。
+
+6. **`il2cpp/SquadFollowGuard.cs`**（`~1.80 ms/f`）
+   - `Lease` 缓存 `Coatsink.Common.Haglet CachedBehaviour` 与 `IntPtr CachedBehaviourPtr`（仅当 `a.behaviour.Pointer != lease.CachedBehaviourPtr` 时重做 `Cast<Haglet>()`）。
+   - 合并 `TryDefenseOffset` 内的重复判定：每次 `UpdateLease` 仅评估一次 `ModConfig.Enabled.Value`、`NetworkBigBoss.HasWorldAuth`、`Follows(l.Archer)` 与 `AvailableKnight(l.Knight)`，不再先在 `TryStationOffset -> ChargeTask` 跑一遍、又在 `WallFollower -> WallTask` 重跑一遍。
+   - 不做基于 `Time.frameCount` 的 `World`/`Border` 跨调用缓存，确保单帧内切换世界/边界的 200 项 `expedition-follow` 测试与游戏边界 100% 等价。
+
+7. **`il2cpp/PatchCombatChaseGuard.cs`**（`1.65 ms/f`）
+   - `Filter(Scanner scanner)` 首行先判 `if (Scanners.Count == 0 || scanner == null || !Scanners.TryGetValue(scanner.Pointer, out var state) || state.Filtering) return;`；**紧接着在调用 `Context()` 之前必须保留 `if (Time.timeScale <= 0f) return;`**（严禁暂停态进入 `Context()` 误触发 `Forget(state)` 丢失追击状态！）。
+   - `Filter` 在读完 `scanner._filtered` / `_numFiltered` 并发现 `count == 0` 且 `original == 0` 时直接返回；若本轮**全部保留且 `original == count`**（零移除、零截断修正、零写回），跳过写前第二遍 `Context()/Live()/Autonomous()/Owns()` 复核；若 `original != count`（如越界截断）或有目标被过滤，继续走完整写前复核与写回。
+   - `ActorState` 缓存 `Transform ActorTransform` 与已绑定扫描器指针，减少 `Ensure` 每次 Prefix/Postfix 重复遍历与重新绑定。
+
+---
+
+## 4. 验证与关口计划
+
+1. **实施前独立架构审查（已完成）**：
+   - 审查通道：`Codex gpt-6.2-astra high`（严格只读新会话，thread `01a235b2-d3dd-71b0-9164-be824d2c63c3`，已核验 provider-native `turn_context` 事件 `model=gpt-6.2-astra`, `effort=high`）。
+   - 结论：`CHANGES_REQUESTED`（共 7 条真实 P1 边界风险：空席 `seat.Owner==null` 保护、`_lives` 512 容量防普通弓手耗尽、`Embarkee` 不可缓存空值、`Filter` 暂停态早退位置、`_numFiltered > Length` 截断写回、死地绑定防首帧漏加速、`AnimationSync` 非攻击触发恢复路径）。
+   - 裁决：7 条均为真实一手边界缺陷，已全部纳入上方第 3 节契约并纳入新增回归测试覆盖。
+2. **代码实现（已完成）**：
+   - Worker 通道：`Codex gpt-6.2-sol high`（`--sandbox workspace-write`，thread `01a235bb-3dab-7980-9777-a5229de144b4`，已核验 provider-native `turn_context` 事件 `model=gpt-6.2-sol`, `effort=high`），按白名单完成 7 组生产源码优化、`android/tests/Program.cs` 中 `il2cpp/GreekScaleScope.cs` 冻结 SHA-256 同步（`02b0f02623997217d969b9a6524615de3ca69b633c2eb6b6e6ce28e54ea11953`）与生产源码链接的 `tests/perf-hotpath-275/` 8 组专项回归。
+3. **编译与全量关联回归（已完成）**：
+   - Mac IL2CPP Release 无部署构建（`-p:TreatWarningsAsErrors=true -p:BepInExPluginsPath=""`）：**0 Warning, 0 Error**。
+   - **19 组关联回归套件全绿**：`tests/perf-hotpath-275/PerfHotpath275.csproj`（8 组全部 PASS）、`friendly-troll-friendlyfire`（26/26）、`greek-scale-scope`（88/88）、`greek-scale-adapters`（24/24）、`native-scale-ownership`（全绿）、`native-scale-ownership/crossbow-ownership`（全绿）、`native-scale-timing`（19/19）、`farm-cats`（22/22）、`greek-civilian-height`（23/23）、`currency-bag-viewport/adapter`（49/49）、`expedition-follow`（200/200）、`knight-powers`（31/31）、`hero-recruitment`（667 断言）、`hero-tower-policy`（35 断言）、`archer-scope`（27 项）、`deadlands-follower-capture`（22/22）、`hero-archer/combat`（146/146）、`hero-archer/greek`（85/85）、`archer-options/combat`（89/89）。
+   - 存量边界单列：`tests/hero-purchase-consistency/Proof.csproj` 因未触碰文件 `il2cpp/HeroShop.cs` 缺少 `ShopV2Visuals`/`CustomShopLighting` 替身未能编译；本轮未安装、未改动正常游玩包或存档，Windows 2.4.3 实机帧率与 Boehm GC A/B 实测及 Android 真机测试尚未执行。
+4. **实施后独立只读对抗审查（已完成）**：
+   - 审查通道：全新独立会话 `Codex gpt-6.2-astra high`（thread `01a235d6-c2c0-7550-aa53-661c67726648`，已核验 provider-native `turn_context` 事件 `model=gpt-6.2-astra`, `effort=high`）。
+   - 首轮结论：`CHANGES_REQUESTED`（2 条 P1：① `HeroRecruitment` 普通弓手经生产 `DespawnPatch.Before` 回收后未退休导致复用沿用旧 `Life`；② `tests/farm-cats/Stubs.cs` 的 `Embarkee` 未继承 `UnityEngine.Component` 导致 `farm-cats` 编译失败）。
+   - 修正与复核：在 `HeroRecruitment.cs` 增补 `CandidatesByRoot` 二级索引并接入 `DespawnPatch.Before`，将 `tests/perf-hotpath-275/Recruitment/Cases.cs` 改为走实际 `DespawnPatch.Before → 失活 → After → OnEnable → Observe` 断言新 `Life`，并修正 `tests/farm-cats/Stubs.cs:55`；全量复跑 19 组回归通过后，续接同一 Reviewer 会话复核获 **`VERDICT: APPROVE`（无 P0/P1 阻断项）**。
+5. **收尾**：独立分支 `codex/perf-275-batch1ab` 提交并推送创建 PR（`--base release/v9.5.13`）；合并、Windows 同档 A/B 实测及清理本 worktree `/Users/Admin/projects/WorkTrees/ohmymods-perf-275-arch` 与已合入本地分支待用户确认授权。

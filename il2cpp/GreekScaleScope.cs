@@ -27,6 +27,7 @@ internal static class GreekScaleScope
         internal IntPtr MoverPointer;
         internal int MoverId;
         internal Mover Mover;
+        internal Embarkee Embarkee;
         internal int NextLateRetryFrame;
         internal PendingWrite? Pending;
     }
@@ -37,6 +38,7 @@ internal static class GreekScaleScope
     }
 
     private static readonly Dictionary<Identity, Request> Requests = new();
+    private static readonly Dictionary<IntPtr, Request> ByMoverPointer = new();
     private static readonly List<Request> LateSnapshot = new();
     private static bool _maintainingRegisteredY;
     private static Scope _lastGreekScope = Scope.Unknown;
@@ -200,9 +202,25 @@ internal static class GreekScaleScope
 
     private static void RemoveIfFinished(Request request)
     {
-        if (request.Axes == 0 && request.Owned == 0 && request.Pending == null
-            && Requests.TryGetValue(request.Key, out var current) && ReferenceEquals(current, request))
-            Requests.Remove(request.Key);
+        if (request.Axes == 0 && request.Owned == 0 && request.Pending == null)
+            RemoveRequest(request);
+    }
+
+    private static void RemoveRequest(Request request)
+    {
+        if (!Requests.TryGetValue(request.Key, out var current) || !ReferenceEquals(current, request)) return;
+        Requests.Remove(request.Key);
+        UnbindMover(request);
+    }
+
+    private static void UnbindMover(Request request)
+    {
+        if (ByMoverPointer.TryGetValue(request.MoverPointer, out var current) && ReferenceEquals(current, request))
+            ByMoverPointer.Remove(request.MoverPointer);
+        request.MoverPointer = IntPtr.Zero;
+        request.MoverId = 0;
+        request.Mover = null;
+        request.Embarkee = null;
     }
 
     /// <summary>
@@ -235,14 +253,22 @@ internal static class GreekScaleScope
     // then its existing Mover guard uses 1.2. Keep that sequence unchanged.
     internal static void Register(Mover mover, float y)
     {
-        if (mover == null) return;
+        if (mover == null || mover.Pointer == IntPtr.Zero) return;
         var request = Get(mover.transform, RequestScope.GreekOnly);
         if (request == null) return;
+        IntPtr pointer = mover.Pointer;
+        int id = mover.GetInstanceID();
+        if (request.MoverPointer != pointer || request.MoverId != id)
+        {
+            UnbindMover(request);
+            if (ByMoverPointer.TryGetValue(pointer, out var old)) UnbindMover(old);
+        }
         request.Desired.y = y;
         request.Axes |= 2;
-        request.MoverPointer = mover.Pointer;
-        request.MoverId = mover.GetInstanceID();
+        request.MoverPointer = pointer;
+        request.MoverId = id;
         request.Mover = mover;
+        ByMoverPointer[pointer] = request;
         request.NextLateRetryFrame = 0;
         if (CurrentScope(RequestScope.GreekOnly) != Scope.Active) Reconcile(request, CurrentScope(RequestScope.GreekOnly));
     }
@@ -260,16 +286,16 @@ internal static class GreekScaleScope
         request = null;
         try
         {
-            return mover != null && Identify(mover.transform, out var key)
-                && Requests.TryGetValue(key, out request)
-                && request.MoverPointer == mover.Pointer && request.MoverId == mover.GetInstanceID();
+            return mover != null && ByMoverPointer.TryGetValue(mover.Pointer, out request)
+                && request.MoverId == mover.GetInstanceID()
+                && Identify(mover.transform, out var key) && key == request.Key;
         }
         catch (Exception e) { ReportFailure(e); _pending = true; return false; }
     }
 
     internal static void Maintain(Mover mover)
     {
-        if (Find(mover, out var request)) Reconcile(request, CurrentScope(RequestScope.GreekOnly));
+        if (Find(mover, out var request)) Reconcile(request, CurrentScope(RequestScope.GreekOnly), identityVerified: true);
     }
 
     /// <summary>Repairs late native facing writes on registered, active actor roots only.</summary>
@@ -303,19 +329,35 @@ internal static class GreekScaleScope
                     }
                     if (life != Liveness.Alive || targetKey != request.Key
                         || !request.Target.gameObject.activeInHierarchy || !mover.enabled) continue;
-                    life = Inspect(mover.transform, out var moverKey);
-                    if (life == Liveness.Deferred)
+                    var moverTransform = mover.transform;
+                    if (moverTransform == null) continue;
+                    if (moverTransform.Pointer != targetKey.Pointer)
                     {
-                        DeferLate(request);
-                        continue;
+                        life = Inspect(moverTransform, out var moverKey);
+                        if (life == Liveness.Deferred) DeferLate(request);
+                        if (life != Liveness.Alive || moverKey != request.Key) continue;
                     }
-                    if (life != Liveness.Alive || moverKey != request.Key) continue;
-                    Embarkee embarkee = mover.GetComponent<Embarkee>();
+                    // A changed desired value must still settle its CAS receipt, even if
+                    // native code happened to write the new value first.
+                    if ((request.Owned & 2) != 0 && request.Pending == null
+                        && request.Written.y == request.Desired.y
+                        && request.Target.localScale.y == request.Desired.y) continue;
+                    var embarkee = request.Embarkee;
+                    if (!IsOnRoot(embarkee, targetKey.ObjectPointer))
+                    {
+                        request.Embarkee = null; // A miss is never authoritative on a later frame.
+                        embarkee = mover.GetComponent<Embarkee>();
+                        if (embarkee != null)
+                        {
+                            if (!IsOnRoot(embarkee, targetKey.ObjectPointer)) continue;
+                            request.Embarkee = embarkee;
+                        }
+                    }
                     if (embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable)) continue;
                     // Recheck scope at the write boundary after native getters. X/Z
                     // remain the values read by the existing ownership transaction.
                     if (CurrentScope(RequestScope.GreekOnly) != Scope.Active) continue;
-                    if (!Reconcile(request, Scope.Active)) DeferLate(request);
+                    ReconcileCoreVerified(request, Scope.Active);
                 }
                 catch (Exception e) { ReportFailure(e); DeferLate(request); }
             }
@@ -327,6 +369,13 @@ internal static class GreekScaleScope
         }
     }
 
+    private static bool IsOnRoot(Embarkee embarkee, IntPtr rootPointer)
+    {
+        if (embarkee == null) return false;
+        var root = embarkee.gameObject;
+        return root != null && root.Pointer == rootPointer;
+    }
+
     private static void DeferLate(Request request)
     {
         request.NextLateRetryFrame = Time.frameCount + 30;
@@ -336,9 +385,7 @@ internal static class GreekScaleScope
     internal static void Unregister(Mover mover)
     {
         if (!Find(mover, out var request)) return;
-        request.MoverPointer = IntPtr.Zero;
-        request.MoverId = 0;
-        request.Mover = null;
+        UnbindMover(request);
     }
 
     /// <summary>Explicit removal cancels the request; scope suspension retains it.</summary>
@@ -346,10 +393,8 @@ internal static class GreekScaleScope
     {
         if (!Identify(target, out var key) || !Requests.TryGetValue(key, out var request)) return;
         request.Axes = 0;
-        request.MoverPointer = IntPtr.Zero;
-        request.MoverId = 0;
-        request.Mover = null;
-        if (Reconcile(request, Scope.Inactive)) Requests.Remove(key);
+        UnbindMover(request);
+        if (Reconcile(request, Scope.Inactive)) RemoveRequest(request);
     }
 
     public static Vector3 NativeScale(Transform target)
@@ -391,13 +436,13 @@ internal static class GreekScaleScope
         request.Pending = null;
     }
 
-    private static bool Reconcile(Request request, Scope scope)
+    private static bool Reconcile(Request request, Scope scope, bool identityVerified = false)
     {
         try
         {
             if (request.OneShot) return ReconcileOneShot(request, scope);
             if (scope == Scope.Unknown) return true; // Loading is not evidence that ownership ended.
-            return ReconcileCore(request, scope);
+            return identityVerified ? ReconcileCoreVerified(request, scope) : ReconcileCore(request, scope);
         }
         catch (Exception e) { ReportFailure(e); _pending = true; return false; } // Native teardown/write faults retry on the existing Tick.
     }
@@ -458,6 +503,11 @@ internal static class GreekScaleScope
         Liveness life = Inspect(request.Target, out var key);
         if (life == Liveness.Deferred) { _pending = true; return false; }
         if (life != Liveness.Alive || key != request.Key) return true;
+        return ReconcileCoreVerified(request, scope);
+    }
+
+    private static bool ReconcileCoreVerified(Request request, Scope scope)
+    {
         Vector3 current = request.Target.localScale;
         // An interop setter can commit and then throw; resolve its uncertain transaction
         // before computing another baseline. A failed read leaves this evidence intact.
@@ -521,22 +571,22 @@ internal static class GreekScaleScope
         _lastGreekScope = greek;
         _lastEnabledScope = enabled;
         if (prune) _nextPruneFrame = Time.frameCount + 300;
-        var dead = new List<Identity>();
+        var dead = new List<Request>();
         foreach (var pair in Requests)
         {
             Request request = pair.Value;
             bool allWorlds = request.Scope == RequestScope.EnabledAllWorlds;
             Scope scope = allWorlds ? enabled : greek;
             Liveness life = Inspect(request.Target, out var key);
-            if (life == Liveness.Missing || (life == Liveness.Alive && key != pair.Key)) dead.Add(pair.Key);
+            if (life == Liveness.Missing || (life == Liveness.Alive && key != pair.Key)) dead.Add(request);
             else if (life == Liveness.Deferred) _pending = true;
             else if ((allWorlds ? enabledChanged : greekChanged) || retry)
             {
                 if (Reconcile(request, scope) && scope != Scope.Unknown && request.Axes == 0
                     && request.Owned == 0 && request.Pending == null)
-                    dead.Add(pair.Key);
+                    dead.Add(request);
             }
         }
-        foreach (var key in dead) Requests.Remove(key);
+        foreach (var request in dead) RemoveRequest(request);
     }
 }
