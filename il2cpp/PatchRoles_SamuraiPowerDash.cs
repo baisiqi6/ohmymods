@@ -24,6 +24,8 @@ namespace KingdomEnhancedMod;
 /// </summary>
 internal static class PatchRoles_SamuraiPowerDash
 {
+    internal static Action<Knight> OnKnightObserved = null;
+
     // 2026-09-28 用户裁定（普通平衡调整）：触发冷却 3 → 6 秒；锚点仍是触发帧（行程时间计入 CD）。
     private const float ScanInterval = .2f, Cooldown = 6f;
     // The static self-scan's own reach: it must cover the whole trigger band ([1.5, 8.2]) with
@@ -379,7 +381,11 @@ internal static class PatchRoles_SamuraiPowerDash
 [HarmonyPatch(typeof(Knight), "Update")]
 internal static class Knight_Update_SamuraiPowerDash_Patch
 {
-    private static void Prefix(Knight __instance) => PatchRoles_SamuraiPowerDash.BeforeNativeUpdate(__instance);
+    private static void Prefix(Knight __instance)
+    {
+        PatchRoles_SamuraiPowerDash.OnKnightObserved?.Invoke(__instance);
+        PatchRoles_SamuraiPowerDash.BeforeNativeUpdate(__instance);
+    }
     private static void Postfix(Knight __instance) => PatchRoles_SamuraiPowerDash.Tick(__instance);
 }
 

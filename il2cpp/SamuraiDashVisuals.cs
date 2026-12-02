@@ -31,6 +31,8 @@ private static float GhostOpacity(int rankFromNewest)
     // 姿态缓存 soft cap 64：在飞 ghost 持有的条目不淘汰（上限 ≤9×owner 数，引用释放后下一次
     // Whitened 收敛，2× 上限时一条一次性日志）。姿态贴图由条目自持、同生共死；图集只缓存
     // alpha 单通道（LRU ≤4 张且 ≤16MiB 字节预算），不含任何全图白化大纹理。
+    private const int FullAtlasReadbackMaxPixels = 65536;
+    private static bool _driverRegistered;
     private const int MaxWhiteSprites = 64, MaxWhiteAtlases = 4, MaxWhiteAtlasBytes = 16 * 1024 * 1024;
     private static readonly Dictionary<WhiteKey, WhiteSpriteEntry> WhiteSprites = new();
     private static readonly Dictionary<AtlasKey, WhiteAtlasEntry> WhiteAtlases = new();
@@ -182,7 +184,7 @@ private static float GhostOpacity(int rankFromNewest)
         var key = new AtlasKey(source);
         if (WhiteAtlases.TryGetValue(key, out var cached)) { cached.LastUsed = Time.time; return cached.Alpha; }
         byte[] alpha = source.isReadable ? AlphaFromPixels(source) : null;
-        if (alpha == null) alpha = AlphaFromGpu(source);   // 不可读：Blit+ReadPixels 走一次 GPU 读回
+        if (alpha == null) alpha = AlphaFromGpu(source, 0, 0, source.width, source.height);   // 不可读：Blit+ReadPixels 走一次 GPU 读回
         if (alpha == null) { DegradeWhiten("atlas-alpha-unavailable", null); return null; }
         WhiteAtlasBytes += alpha.Length;
         WhiteAtlases[key] = new WhiteAtlasEntry { Alpha = alpha, LastUsed = Time.time };
@@ -201,32 +203,35 @@ private static float GhostOpacity(int rankFromNewest)
         }
         catch { return null; }
     }
-    private static byte[] AlphaFromGpu(Texture2D source)
+    private static byte[] AlphaFromGpu(Texture2D source, int x, int y, int width, int height, bool crop = false)
     {
         RenderTexture temporary = null;
         Texture2D staging = null;
         RenderTexture previous = RenderTexture.active;
         try
         {
-            temporary = RenderTexture.GetTemporary(source.width, source.height, 0,
+            int atlasWidth = source.width, atlasHeight = source.height;
+            temporary = RenderTexture.GetTemporary(width, height, 0,
                 RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
             if (temporary == null) return null;
-            Graphics.Blit(source, temporary);   // Blit 只要求源在 GPU 侧可见，不要求 CPU 可读
+            if (crop) Graphics.Blit(source, temporary,
+                new Vector2((float)width / atlasWidth, (float)height / atlasHeight),
+                new Vector2((float)x / atlasWidth, (float)y / atlasHeight));
+            else Graphics.Blit(source, temporary);
             RenderTexture.active = temporary;
-            staging = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false);
-            staging.ReadPixels(new Rect(0f, 0f, source.width, source.height), 0, 0, false);
-            Color32[] pixels = staging.GetPixels32();
-            if (pixels == null || pixels.Length != source.width * source.height) return null;
-            var alpha = new byte[pixels.Length];
-            for (int i = 0; i < alpha.Length; i++) alpha[i] = pixels[i].a;
-            return alpha;
+            staging = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            staging.ReadPixels(new Rect(0f, 0f, width, height), 0, 0, false);
+            return AlphaFromPixels(staging);
         }
         catch { return null; }
         finally
         {
-            RenderTexture.active = previous;                                     // 审查要求：active 恢复在 finally
-            if (temporary != null) RenderTexture.ReleaseTemporary(temporary);    // 临时 RT 归还也在 finally
-            DestroyQuietly(staging);                                             // staging 贴图同样不泄漏
+            try { RenderTexture.active = previous; }
+            finally
+            {
+                try { if (temporary != null) RenderTexture.ReleaseTemporary(temporary); }
+                finally { DestroyQuietly(staging); }
+            }
         }
     }
     // 输出尺寸 = 源 rect 取整；顶点像素坐标 = vertex*PPU + pivot（pivot 是相对 rect 左下角的像素），
@@ -257,6 +262,24 @@ private static float GhostOpacity(int rankFromNewest)
             if (!IsFinite(x) || !IsFinite(y) || !IsFinite(uvs[i].x) || !IsFinite(uvs[i].y)) { failure = "non-finite-geometry"; return null; }
             vertexX[i] = x; vertexY[i] = y;
         }
+        int patchX = 0, patchY = 0, patchWidth = atlasWidth, patchHeight = atlasHeight;
+        if (atlasAlpha == null)
+        {
+            float minU = 1f, maxU = 0f, minV = 1f, maxV = 0f;
+            foreach (var uv in uvs)
+            {
+                minU = MathF.Min(minU, uv.x); maxU = MathF.Max(maxU, uv.x);
+                minV = MathF.Min(minV, uv.y); maxV = MathF.Max(maxV, uv.y);
+            }
+            patchX = Math.Max(0, (int)MathF.Floor(Mathf.Clamp01(minU) * atlasWidth) - 1);
+            patchY = Math.Max(0, (int)MathF.Floor(Mathf.Clamp01(minV) * atlasHeight) - 1);
+            int endX = Math.Min(atlasWidth, (int)MathF.Ceiling(Mathf.Clamp01(maxU) * atlasWidth) + 1);
+            int endY = Math.Min(atlasHeight, (int)MathF.Ceiling(Mathf.Clamp01(maxV) * atlasHeight) + 1);
+            patchWidth = endX - patchX;
+            patchHeight = endY - patchY;
+            atlasAlpha = AlphaFromGpu(sprite.texture, patchX, patchY, patchWidth, patchHeight, crop: true);
+            if (atlasAlpha == null) { failure = "atlas-alpha-unavailable"; return null; }
+        }
         Texture2D white = null;
         try
         {
@@ -272,7 +295,7 @@ private static float GhostOpacity(int rankFromNewest)
                 int i0 = triangles[t], i1 = triangles[t + 1], i2 = triangles[t + 2];
                 if (i0 >= vertices.Length || i1 >= vertices.Length || i2 >= vertices.Length)
                 { failure = "triangle-index-out-of-range"; DestroyQuietly(white); return null; }
-                RasterizeTriangle(pixels, width, height, vertexX, vertexY, uvs, i0, i1, i2, atlasAlpha, atlasWidth, atlasHeight);
+                RasterizeTriangle(pixels, width, height, vertexX, vertexY, uvs, i0, i1, i2, atlasAlpha, atlasWidth, atlasHeight, patchX, patchY, patchWidth, patchHeight);
             }
             white.SetPixels32(pixels);
             white.Apply(false, false);
@@ -282,7 +305,7 @@ private static float GhostOpacity(int rankFromNewest)
     }
     private static void RasterizeTriangle(Color32[] pixels, int width, int height,
         float[] vertexX, float[] vertexY, Vector2[] uvs, int i0, int i1, int i2,
-        byte[] atlasAlpha, int atlasWidth, int atlasHeight)
+        byte[] atlasAlpha, int atlasWidth, int atlasHeight, int patchX, int patchY, int patchWidth, int patchHeight)
     {
         float ax = vertexX[i0], ay = vertexY[i0], bx = vertexX[i1], by = vertexY[i1], cx = vertexX[i2], cy = vertexY[i2];
         float area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
@@ -308,9 +331,9 @@ private static float GhostOpacity(int rankFromNewest)
                 if (!IsFinite(u) || !IsFinite(v)) continue;
                 int sx = (int)(u * atlasWidth);
                 int sy = (int)(v * atlasHeight);
-                if (sx < 0) sx = 0; else if (sx >= atlasWidth) sx = atlasWidth - 1;
-                if (sy < 0) sy = 0; else if (sy >= atlasHeight) sy = atlasHeight - 1;
-                pixels[y * width + x] = new Color32(255, 255, 255, atlasAlpha[sy * atlasWidth + sx]);
+                int localX = Math.Clamp(sx, patchX, patchX + patchWidth - 1) - patchX;
+                int localY = Math.Clamp(sy, patchY, patchY + patchHeight - 1) - patchY;
+                pixels[y * width + x] = new Color32(255, 255, 255, atlasAlpha[localY * patchWidth + localX]);
             }
     }
     private static void ReleaseWhiteSprite(WhiteKey key, WhiteSpriteEntry entry)
@@ -414,11 +437,13 @@ private static float GhostOpacity(int rankFromNewest)
                 if (rect.width < 1f || rect.height < 1f || source.pixelsPerUnit <= 0f) DegradeWhiten("invalid-rect-or-ppu", source);
                 else
                 {
-                    var atlasAlpha = AtlasAlpha(source.texture);
-                    if (atlasAlpha != null)
+                    var atlas = source.texture;
+                    bool crop = !atlas.isReadable && (long)atlas.width * atlas.height > FullAtlasReadbackMaxPixels;
+                    var atlasAlpha = crop ? null : AtlasAlpha(atlas);
+                    if (crop || atlasAlpha != null)
                     {
                         texture = BakePose(source, atlasAlpha, out var failure);
-                        if (texture == null) DegradeWhiten(failure, source);
+                        if (texture == null) DegradeWhiten(failure, failure == "atlas-alpha-unavailable" ? null : source);
                         else
                         {
                             int width = texture.width, height = texture.height;
@@ -440,14 +465,27 @@ private static float GhostOpacity(int rankFromNewest)
         return baked;
     }
 
+    private static void RegisterDriver()
+    {
+        if (_driverRegistered) return;
+        if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(SamuraiDashVisualsDriver)))
+            ClassInjector.RegisterTypeInIl2Cpp<SamuraiDashVisualsDriver>();
+        _driverRegistered = true;
+    }
+
+    internal static bool TryWarmDriverRegistration()
+    {
+        try { RegisterDriver(); return true; }
+        catch { return false; }
+    }
+
     private static void EnsureDriver()
     {
         if (Driver != null && Driver.gameObject != null) return;
         GameObject go = null;
         try
         {
-            if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(SamuraiDashVisualsDriver)))
-                ClassInjector.RegisterTypeInIl2Cpp<SamuraiDashVisualsDriver>();
+            RegisterDriver();
             go = new GameObject("KEM_SamuraiVisualDriver");
             var driver = go.AddComponent<SamuraiDashVisualsDriver>();
             UnityEngine.Object.DontDestroyOnLoad(go);

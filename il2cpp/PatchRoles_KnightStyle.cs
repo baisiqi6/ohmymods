@@ -1682,12 +1682,15 @@ public static class Character_Promote_KnightStyle_Patch
 [HarmonyPatch(typeof(Knight), "OnEnable")]
 public static class Knight_OnEnable_KnightStyleRederive_Patch
 {
+    internal static Action<Knight> OnKnightEnabled = null;
+
     [HarmonyPostfix]
     private static void Postfix(Knight __instance)
     {
         if (__instance == null) return;
         try
         {
+            OnKnightEnabled?.Invoke(__instance);
             KnightIdentityRuntime.OnEnable(__instance);
             PatchRoles_KnightStyle.OnKnightActivated(__instance);
         }

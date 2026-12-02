@@ -37,6 +37,7 @@ internal static class HeavyShieldRuntime
         internal NativeFields NativeBefore, NativeWrite;
         internal bool NativeOwned;
         internal CombatTargetToken TargetLife;
+        internal CombatTargetLifeMarker TargetMarker;
         internal Il2CppReferenceArray<GameObject> Enemies;
         internal int EnemyCount;
     }
@@ -864,11 +865,15 @@ internal static class HeavyShieldRuntime
     private static bool OriginalSourceLife(Entry e, in CombatTargetToken life, out bool ended)
     {
         ended = false;
-        if (e.Carrier.gameObject.Pointer != life.GoPointer || e.Carrier.gameObject.GetInstanceID() != life.GoId
+        var root = e.Carrier.gameObject;
+        if (root == null || root.Pointer != life.GoPointer || root.GetInstanceID() != life.GoId
             || Ptr(e.Damage) != life.Damageable || life.Life == 0) return false;
-        var marker = e.Carrier.gameObject.GetComponent<CombatTargetLifeMarker>();
+        var marker = e.TargetMarker;
+        var markerRoot = marker != null && marker.Pointer != IntPtr.Zero ? marker.gameObject : null;
+        if (markerRoot == null || markerRoot.Pointer != life.GoPointer)
+            e.TargetMarker = marker = root.GetComponent<CombatTargetLifeMarker>();
         if (marker == null || !marker.enabled || !marker.Observing) return false;
-        if (!e.Carrier.gameObject.activeInHierarchy)
+        if (!root.activeInHierarchy)
         { ended = true; return marker.Life == 0 && marker.LastObservedLife == life.Life; }
         // A current new life is an ended old source, but cannot authorize reads/writes on the new life.
         ended = marker.Life != life.Life;

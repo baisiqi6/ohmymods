@@ -1,6 +1,11 @@
 int failures = 0;
 foreach (var (name, run) in new (string, Action)[]
 {
+    ("Batch 1C frame scope", PerfHotpath.ScopeCases.Run),
+    ("Batch 1C HeavyShield shop", HeavyShieldCases.ShopCaches),
+    ("Batch 1C HeavyShield ownership", HeavyShieldCases.RuntimeOwnership),
+    ("Batch 1D entity registry", PerfHotpath.RegistryCases.Run),
+    ("Samurai startup isolation", PerfHotpath.StartupCases.Run),
     ("Troll", PerfHotpath.TrollCases.Run),
     ("Deadlands", PerfHotpath.DeadlandsCases.Run),
     ("Recruitment + Tower", PerfHotpath.RecruitmentCases.Run),

@@ -363,9 +363,12 @@ internal static class MainBankerFixedDomain
 [HarmonyPatch(typeof(Managers), nameof(Managers.OnLevelLoaded))]
 internal static class Managers_OnLevelLoaded_MainBankerFixedDomain_Patch
 {
+    // Optional so the standalone banker tests can link the fixed domain by itself.
+    internal static Action OnLevelLoaded = null;
     [HarmonyPostfix]
     internal static void Postfix(Managers __instance, bool fromSave)
     {
+        OnLevelLoaded?.Invoke();
         MainBankerFixedDomain.NoteSuccessfulLevelLoad(__instance);
     }
 }

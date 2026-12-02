@@ -1693,24 +1693,40 @@ internal static class HeroRecruitment
     [HarmonyPatch(typeof(Pool), nameof(Pool.FastDespawn), new[] { typeof(GameObject), typeof(float), typeof(bool) })]
     internal static class DespawnPatch
     {
-        internal struct Capture { internal GameObject Root; internal object Owner; internal long Life; internal object Claim; }
+        internal static Action<GameObject> OnImmediatePoolDespawn = null;
+        internal struct Capture
+        {
+            internal GameObject Root, PoolRoot;
+            internal object Owner, Claim;
+            internal long Life;
+        }
         [HarmonyPrefix] private static void Before(GameObject __0, float __1, out Capture __state)
         {
             __state = default;
             try
             {
                 if (__1 > 0f || __0 == null) return;
+                if (__1 <= 0f && OnImmediatePoolDespawn != null) __state.PoolRoot = __0;
                 IntPtr rootPtr = __0.Pointer;
                 if (!BoundRoots.Contains(rootPtr) && !CandidatesByRoot.ContainsKey(rootPtr)) return;
                 var character = __0.GetComponent<Character>();
                 if (character == null || !Candidates.TryGetValue(character.Pointer, out var owner)
                     || owner.Root != rootPtr || owner.GoId != __0.GetInstanceID()) return;
-                __state = new() { Root = __0, Owner = owner, Life = owner.Life, Claim = owner.Embarkee };
+                __state.Root = __0;
+                __state.Owner = owner;
+                __state.Life = owner.Life;
+                __state.Claim = owner.Embarkee;
             }
             catch (Exception e) { Log("pool-before", e); }
         }
         [HarmonyPostfix] private static void After(Capture __state)
         {
+            try
+            {
+                if (__state.PoolRoot != null && !__state.PoolRoot.activeInHierarchy)
+                    OnImmediatePoolDespawn?.Invoke(__state.PoolRoot);
+            }
+            catch (Exception e) { Log("pool-observer", e); }
             try
             {
                 Candidate owner = __state.Owner as Candidate;

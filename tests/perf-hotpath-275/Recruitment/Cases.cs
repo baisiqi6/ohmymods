@@ -66,11 +66,11 @@ public static class RecruitmentCases
         var despawnPatch = Check.Nested(type, "DespawnPatch");
         var beforeMethod = despawnPatch.GetMethod("Before", Check.Static)!;
         var afterMethod = despawnPatch.GetMethod("After", Check.Static)!;
-        var delayedArgs = new object?[] { recycledRoot, 1f, null };
+        var delayedArgs = new object[] { recycledRoot, 1f, null };
         beforeMethod.Invoke(null, delayedArgs);
         afterMethod.Invoke(null, new[] { delayedArgs[2] });
         Check.Equal(true, roster.Contains(recycledCharacter.Pointer), "delayed FastDespawn keeps observed candidate");
-        var despawnArgs = new object?[] { recycledRoot, 0f, null };
+        var despawnArgs = new object[] { recycledRoot, 0f, null };
         beforeMethod.Invoke(null, despawnArgs);
         recycledRoot.activeInHierarchy = false;
         afterMethod.Invoke(null, new[] { despawnArgs[2] });
@@ -81,6 +81,29 @@ public static class RecruitmentCases
         HeroRecruitment.OnEnable(recycled);
         HeroRecruitment.Observe(recycled);
         Check.Equal(true, roster.Contains(recycledCharacter.Pointer), "re-observation is not suppressed by the despawned candidate");
+        // This root never belonged to hero recruitment. The shared existing native hook still
+        // reports a completed immediate recycle and ignores a delayed or unsuccessful request.
+        var unrelated = new GameObject();
+        var notifications = new List<GameObject>();
+        HeroRecruitment.DespawnPatch.OnImmediatePoolDespawn = notifications.Add;
+        try
+        {
+            void FastDespawn(float delay, bool deactivated)
+            {
+                unrelated.activeInHierarchy = true;
+                var args = new object[] { unrelated, delay, null };
+                beforeMethod.Invoke(null, args);
+                unrelated.activeInHierarchy = !deactivated;
+                afterMethod.Invoke(null, new[] { args[2] });
+            }
+
+            FastDespawn(1f, true);
+            FastDespawn(0f, false);
+            Check.Equal(0, notifications.Count, "delayed or active root cannot notify pool registry");
+            FastDespawn(0f, true);
+            Check.Equal(unrelated, notifications.Single(), "immediate despawn observed before hero ownership gate");
+        }
+        finally { HeroRecruitment.DespawnPatch.OnImmediatePoolDespawn = null; }
         long afterLife = (long)roster[recycledCharacter.Pointer]!.GetType().GetField("Life", Check.Instance)!.GetValue(roster[recycledCharacter.Pointer])!;
         Check.Equal(true, afterLife > beforeLife, "re-observed pooled actor receives a fresh Life");
     }

@@ -103,6 +103,9 @@ namespace KingdomEnhancedMod;
 /// </summary>
 internal static class PatchArcher_Options
 {
+    internal static Action<Arrow> OnArrowEnabled = null;
+    internal static Action<Archer> OnArcherObserved = null;
+
     // Optional presentation observer. Publish after the LAST cadence prefix, while
     // native MoveNext still sees the actual temporary prep value. No timing writes.
     internal static Action<Archer, float> PrepareWindowObserver;
@@ -1187,6 +1190,9 @@ internal static class Arrow_OnEnable_ExtraLedger_Patch
 {
     [HarmonyPrefix]
     private static void Prefix(Arrow __instance) => PatchArcher_Options.OnArrowEnable(__instance);
+
+    [HarmonyPostfix]
+    private static void Postfix(Arrow __instance) => PatchArcher_Options.OnArrowEnabled?.Invoke(__instance);
 }
 
 [HarmonyPatch(typeof(Archer), "OnEnable")]
@@ -1199,6 +1205,9 @@ internal static class Archer_OnEnable_RateLifetime_Patch
         PatchArcher_Options.OnArcherEnable(__instance);
         HeroArcherCombat.OnEnable(__instance);          // 池复用/新生命：runtime 撤销旧身份
     }
+
+    [HarmonyPostfix]
+    private static void Postfix(Archer __instance) => PatchArcher_Options.OnArcherObserved?.Invoke(__instance);
 }
 
 /// <summary>
@@ -1212,6 +1221,7 @@ internal static class Archer_Update_RateCadence_Patch
     [HarmonyPrefix]
     private static void Prefix(Archer __instance)
     {
+        PatchArcher_Options.OnArcherObserved?.Invoke(__instance);
         HeroArcherCombat.Observe(__instance);           // 英雄身份/选主观察（既有 Update prefix，不额外扫描）
         PatchArcher_Options.OnArcherUpdateEnter(__instance);
     }

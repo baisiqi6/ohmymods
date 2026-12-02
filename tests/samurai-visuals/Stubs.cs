@@ -1,6 +1,21 @@
 using System.Reflection;
 namespace Il2CppInterop.Runtime.Injection
-{ public static class ClassInjector {public static void RegisterTypeInIl2Cpp<T>() { } public static void RegisterTypeInIl2Cpp(Type t){}public static bool IsTypeRegisteredInIl2Cpp(Type t)=>false; } }
+{
+ public static class ClassInjector
+ {
+  public static int RegisterCalls;
+  public static bool FailRegistration;
+  private static readonly HashSet<Type> Registered = new();
+  public static void RegisterTypeInIl2Cpp<T>() => RegisterTypeInIl2Cpp(typeof(T));
+  public static void RegisterTypeInIl2Cpp(Type type)
+  {
+   RegisterCalls++;
+   if (FailRegistration) throw new InvalidOperationException("registration failed");
+   Registered.Add(type);
+  }
+  public static bool IsTypeRegisteredInIl2Cpp(Type type) => Registered.Contains(type);
+ }
+}
 namespace UnityEngine
 {
  public class Object
@@ -215,12 +230,12 @@ namespace UnityEngine
  }
  public class RenderTexture:Texture
  {
-  public static int TemporaryGets,TemporaryReleases,DestroyedCount;public static RenderTexture active;
+  public static int TemporaryGets,TemporaryReleases,DestroyedCount,LastTemporaryWidth,LastTemporaryHeight;public static RenderTexture active;
   public static bool GetTemporaryThrows;
   public bool Released;public Color32[] Pixels;
   public RenderTexture(int width,int height){this.width=width;this.height=height;Pixels=new Color32[Math.Max(0,width*height)];}
   public static RenderTexture GetTemporary(int width,int height,int depthBuffer,RenderTextureFormat format,RenderTextureReadWrite readWrite)
-  {TemporaryGets++;if(GetTemporaryThrows)throw new InvalidOperationException("stub: GetTemporary failed");return new RenderTexture(width,height);}
+  {TemporaryGets++;LastTemporaryWidth=width;LastTemporaryHeight=height;if(GetTemporaryThrows)throw new InvalidOperationException("stub: GetTemporary failed");return new RenderTexture(width,height);}
   public static void ReleaseTemporary(RenderTexture temp){if(temp==null)return;TemporaryReleases++;temp.Released=true;Object.Destroy(temp);}
   public static void ResetCounters(){TemporaryGets=TemporaryReleases=DestroyedCount=0;active=null;GetTemporaryThrows=false;}
   protected override void OnDestroyed()=>DestroyedCount++;
@@ -235,6 +250,22 @@ namespace UnityEngine
    if(source is not Texture2D src||dest==null)return;
    int w=Math.Min(src.width,dest.width),h=Math.Min(src.height,dest.height);
    for(int y=0;y<h;y++)Array.Copy(src.Pixels,y*src.width,dest.Pixels,y*dest.width,w);   // GPU 侧拷贝：绕过 CPU 可读门
+  }
+  public static void Blit(Texture source, RenderTexture dest, Vector2 scale, Vector2 offset)
+  {
+   Blits++;
+   RenderTexture.active = dest;
+   if (BlitThrows) throw new InvalidOperationException("stub: Blit failed");
+   if (source is not Texture2D src || dest == null) return;
+   for (int row = 0; row < dest.height; row++)
+   for (int col = 0; col < dest.width; col++)
+   {
+    float u = offset.x + (col + 0.5f) / dest.width * scale.x;
+    float v = offset.y + (row + 0.5f) / dest.height * scale.y;
+    int x = Math.Clamp((int)(u * src.width), 0, src.width - 1);
+    int y = Math.Clamp((int)(v * src.height), 0, src.height - 1);
+    dest.Pixels[row * dest.width + col] = src.Pixels[y * src.width + x];
+   }
   }
   public static void ResetCounters(){Blits=0;BlitThrows=false;}
  }

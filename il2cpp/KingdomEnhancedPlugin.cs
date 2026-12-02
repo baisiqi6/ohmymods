@@ -55,7 +55,16 @@ public class KingdomEnhancedPlugin :
 
             // 配置（BepInConfig，替代 UMM Settings）
             ModConfig.Init(Config);
+            OptionalQoLScope.FrameTokenProvider = static () => UnityEngine.Time.frameCount;
+            Managers_OnLevelLoaded_MainBankerFixedDomain_Patch.OnLevelLoaded = OptionalQoLScope.InvalidateFrameCache;
+            WorldEntityRegistry.Install();
             CombatTargetLife.Initialize();
+
+            // Either driver can retry registration on demand if startup registration failed.
+            try { SamuraiChoreoMotion.TryWarmDriverRegistration(); }
+            catch (System.Exception) { }
+            try { SamuraiDashVisuals.TryWarmDriverRegistration(); }
+            catch (System.Exception) { }
             PatchArcher_Options.PrepareWindowObserver = HeroArcherVisuals.RecordPrepareWindow;
 
             // 全程序集 [HarmonyPatch] 自动注册
