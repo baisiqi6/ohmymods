@@ -168,6 +168,7 @@ namespace KingdomEnhancedMod
     internal static class PatchUI_PanelFocus { internal static void InstallInputGate(HarmonyLib.Harmony harmony) { } }
     internal static class ModPanel { internal static void EnsureCreated() { } }
     internal static class Managers_OnLevelLoaded_MainBankerFixedDomain_Patch { internal static Action OnLevelLoaded; }
+    internal static class PatchEconomy_TaxCollection { internal static void Install() { } }
     internal static class MyPluginInfo
     {
         internal const string PLUGIN_GUID = "test", PLUGIN_NAME = "test", PLUGIN_VERSION = "1";

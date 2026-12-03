@@ -1967,6 +1967,83 @@ static class Program
                 True(PrefabAt(i) != null, "slot " + i + " resolves after recovery");
         });
 #endif
+        Test("tax lease precedes restock without overlap; confirmed tax credit survives observer failure", () =>
+        {
+            var e = new PoolEnv(atlasReady: true);
+            var player = new GameObject("player round").AddComponent<Player>();
+            SetField(Assistant(6), "RoundKind", BankAssistantCoinOriginKind.KnownPlayer);
+            SetField(Assistant(6), "PlayerRoundOwner", player);
+            SetField(Assistant(7), "RoundKind", BankAssistantCoinOriginKind.UnknownPlayer);
+            var active = (bool[])GetStatic(typeof(BankAssistantCoordinator), "ActiveCollector");
+            active[6] = active[7] = true;
+            SetField(Assistant(6), "WaitDeadline", Time.time + 4f);
+            SetField(Assistant(7), "WaitDeadline", Time.time + 4f);
+
+            True(BankAssistantCoordinator.TryReserveForTax(3, out int first, out var actor), "tax lease first");
+            Advance(0.1f);
+            CoordinatorUpdate(e.C);
+            True(BankAssistantCoordinator.TryReserveForRestock(out int restock, out var restockActor),
+                "restock tries on next frame");
+            True(restock != first, "restock never double-leases the first tax slot");
+            True(BankAssistantCoordinator.TryReserveForTax(3, out int second, out var actor2), "second tax lease");
+            True(BankAssistantCoordinator.TryReserveForTax(3, out int third, out var actor3), "third tax lease");
+            False(BankAssistantCoordinator.TryReserveForTax(3, out _, out _), "fourth tax lease denied");
+            True(BankAssistantCoordinator.TryReserveForRestock(out int restock2, out _), "second restock lease");
+            False(BankAssistantCoordinator.TryReserveForRestock(out _, out _), "third restock lease denied");
+            int[] leased = { first, second, third, restock, restock2 };
+            Eq(5, leased.Distinct().Count(), "five unique slots");
+            True(leased.All(i => i < 6), "known and unknown player rounds both protected");
+            True(RoundOwnerOf(6) == player && ActiveCollector(6) && ActiveCollector(7), "player rounds retained");
+            int free = Enumerable.Range(0, 6).Single(i => !leased.Contains(i));
+            True((bool)Invoke("IsFreeSlot", Assistant(free)), "sixth non-player slot stays available");
+            True(BankAssistantCoordinator.TaxReservationValid(first, actor)
+                && BankAssistantCoordinator.TaxReservationValid(second, actor2)
+                && BankAssistantCoordinator.TaxReservationValid(third, actor3), "all tax leases valid");
+            BankAssistantCoordinator.ReleaseRestockAssistant(first, actor, true);
+            BankAssistantCoordinator.ReleaseTaxAssistant(restock, restockActor, true);
+            True(BankAssistantCoordinator.TaxReservationValid(first, actor)
+                && BankAssistantCoordinator.RestockReservationValid(restock, restockActor), "release cannot clear the other lease");
+            BankAssistantCoordinator.ReleaseTaxAssistant(first, actor, false);
+            BankAssistantCoordinator.ReleaseTaxAssistant(second, actor2, false);
+            BankAssistantCoordinator.ReleaseTaxAssistant(third, actor3, false);
+
+            NetworkBigBoss.HasWorldAuth = false;
+            Eq((int)TaxBankDepositOutcome.NotApplied, (int)PatchEconomy_Banker.TryDepositOneForTax(e.B), "no authority");
+            Eq(100, e.B._stashedCoins, "no write on refusal");
+            NetworkBigBoss.HasWorldAuth = true;
+            Eq((int)TaxBankDepositOutcome.Applied, (int)PatchEconomy_Banker.TryDepositOneForTax(e.B), "normal credit");
+            Eq(101, e.B._stashedCoins, "normal credit writes one coin");
+
+            // Claim/prime identity verification does not consult _state after a receipt has
+            // been established; the subsequent real Observe dereferences it and throws.
+            object state = GetStatic(typeof(SharedBankNative), "_state");
+            try
+            {
+                SetStatic(typeof(SharedBankNative), "_state", null);
+                Eq((int)TaxBankDepositOutcome.Applied, (int)PatchEconomy_Banker.TryDepositOneForTax(e.B),
+                    "observation failure after native write is still Applied");
+                Eq(102, e.B._stashedCoins, "observer fault does not undo or double credit");
+                Eq(1, KingdomEnhancedPlugin.Instance.LogSource.Errors
+                    .Count(line => line.Contains("Tax ledger observation", StringComparison.Ordinal)),
+                    "fault injection reached the real ledger observer");
+                Eq(102, e.F.Kingdom.castle.StashCalls.Last(), "castle refresh survives observer exception");
+                Eq(102, e.F.Stats.StatCalls[Stat.CoinsInBank], "stats refresh survives observer exception");
+            }
+            finally { SetStatic(typeof(SharedBankNative), "_state", state); }
+            e.B._stashedCoins = int.MaxValue;
+            Eq((int)TaxBankDepositOutcome.NotApplied, (int)PatchEconomy_Banker.TryDepositOneForTax(e.B), "full bank");
+            Eq(int.MaxValue, e.B._stashedCoins, "no overflow");
+
+            // Breached outer wall (Borders = ±25) must not widen safe tax interior beyond intact walls (±10).
+            e.F.Kingdom.Borders[Side.Left] = -25f;
+            e.F.Kingdom.Borders[Side.Right] = 25f;
+            e.F.Kingdom.IntactBorders[Side.Left] = -10f;
+            e.F.Kingdom.IntactBorders[Side.Right] = 10f;
+            True(BankAssistantCoordinator.TryGetWallInterior(e.F.Kingdom, out float taxLeft, out float taxRight),
+                "intact wall interior readable");
+            True(Math.Abs(taxLeft - (-9.75f)) < 0.001f && Math.Abs(taxRight - 9.75f) < 0.001f,
+                "tax interior tracks intact walls instead of breached outer border");
+        });
         return Finish();
     }
 }

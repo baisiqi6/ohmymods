@@ -1134,10 +1134,13 @@ public class Kingdom : Object
     public Func<Vector3, Player> CrownFinder;
     public OrderedWalls _orderedWalls = new OrderedWalls();
     public readonly Dictionary<Side, float> Borders = new Dictionary<Side, float>();
+    public readonly Dictionary<Side, float> IntactBorders = new Dictionary<Side, float>();
     public readonly Dictionary<Side, List<Wall>> WallsBySide = new Dictionary<Side, List<Wall>>();
     public readonly Dictionary<Side, Dictionary<int, Wall>> WallByIndex = new Dictionary<Side, Dictionary<int, Wall>>();
 
     public float GetBorderSide(Side side) => Borders.TryGetValue(side, out float value) ? value : 0f;
+    public float GetBorderSideIntact(Side side)
+        => IntactBorders.TryGetValue(side, out float value) ? value : GetBorderSide(side);
 
     public Wall GetWall(Side side, int index)
     {

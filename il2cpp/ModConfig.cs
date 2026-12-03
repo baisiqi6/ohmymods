@@ -50,6 +50,7 @@ public static class ModConfig
     public static ConfigEntry<float> EnemyTimelineSpeed;
     public static ConfigEntry<float> StaffCooldownMultiplier;
     public static ConfigEntry<float> SteedCooldownMultiplier;
+    public static ConfigEntry<bool> AutoTaxCollectionEnabled;
     public static ConfigEntry<bool> AutoRestockWorkersEnabled, AutoRestockArchersEnabled,
         AutoRestockNinjasEnabled, AutoRestockBerserkersEnabled, AutoRestockPeasantsEnabled;
     public static ConfigEntry<bool> AutoRestockFarmersEnabled, AutoRestockCatapultBarrelsEnabled, AutoRestockFireTowerAmmoEnabled;
@@ -112,6 +113,8 @@ public static class ModConfig
         HermesHeadwearEnabled.SettingChanged += OnHermesHeadwearSettingsChanged;
         Enabled.SettingChanged += OnHermesHeadwearSettingsChanged;
 
+        AutoTaxCollectionEnabled = config.Bind("QualityOfLife", "AutoTaxCollectionEnabled", true,
+            "希腊世界·单机：空闲税收官上门向满袋平民收取金币");
         AutoRestockWorkersEnabled = config.Bind("AutoRestock", "WorkersEnabled", false, "税收官从金库自动购买工匠锤子");
         AutoRestockArchersEnabled = config.Bind("AutoRestock", "ArchersEnabled", false, "税收官从金库自动购买弓箭手道具");
         AutoRestockNinjasEnabled = config.Bind("AutoRestock", "NinjasEnabled", false, "税收官从金库自动购买忍者道具");
