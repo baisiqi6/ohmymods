@@ -22,5 +22,6 @@
     <ProjectReference Include="Scale/Scale.csproj" />
     <ProjectReference Include="Follow/Follow.csproj" />
     <ProjectReference Include="Chase/Chase.csproj" />
+    <ProjectReference Include="Spatial/Spatial.csproj" />
   </ItemGroup>
 </Project>

@@ -20,6 +20,7 @@ foreach (var (name, run) in new (string, Action)[]
     ("Scale", PerfHotpath.ScaleCases.Run),
     ("Follow", PerfHotpath.FollowCases.Run),
     ("Chase", PerfHotpath.ChaseCases.Run),
+    ("Spatial", PerfHotpath.SpatialCases.Run),
 })
 {
     try { run(); Console.WriteLine($"PASS {name}"); }
