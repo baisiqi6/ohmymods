@@ -6,7 +6,7 @@ namespace KingdomEnhancedMod;
 internal static class TaxCollectionRules
 {
     internal const int MaxConcurrentCollectors = 3, TripTargetCoins = 30;
-    internal const float ScanIntervalSeconds = 1.0f, CoinTransferIntervalSeconds = 0.09f;
+    internal const float RetryIntervalSeconds = 1.0f, CoinTransferIntervalSeconds = 0.09f;
     internal const float ChainRadius = 8.0f, DispatchMinSpacing = 8.0f, TeleportThreshold = 8.0f;
     internal const float EntryDistance = 3.5f, StandoffDistance = 0.9f, FollowTriggerDistance = 1.25f;
     internal const float MaxFollowDistance = 3.2f, DepartureDistance = 2.0f;
@@ -15,10 +15,22 @@ internal static class TaxCollectionRules
     internal const float DaytimeStartHour = 5.5f, DaytimeCutoffHour = 17.5f;
 
     internal readonly record struct CitizenCandidate(long TargetId, float X, int Coins, int Capacity,
-        int PayTaxesAbove, bool PayingTaxes, bool InsideWalls, bool SafeOutside, float FirstFullAt);
+        int PayTaxesAbove, bool PayingTaxes, bool InsideWalls, bool SafeOutside, float FirstReadyAt);
 
-    internal static bool IsWalletTaxableFull(int coins, int capacity, int payTaxesAbove, bool payingTaxes)
-        => capacity > 0 && coins >= capacity && payTaxesAbove >= 0 && coins > payTaxesAbove && !payingTaxes;
+    internal static int TriggerCoins(int capacity, int payTaxesAbove)
+    {
+        if (capacity <= 0 || payTaxesAbove < 0 || capacity <= payTaxesAbove) return -1;
+        int target = (capacity * 3 + 3) / 4;
+        if (target <= payTaxesAbove) target = payTaxesAbove + 1;
+        if (target > capacity) target = capacity;
+        return target;
+    }
+
+    internal static bool IsWalletTaxableReady(int coins, int capacity, int payTaxesAbove, bool payingTaxes)
+    {
+        int trigger = TriggerCoins(capacity, payTaxesAbove);
+        return trigger > 0 && !payingTaxes && coins >= trigger && coins <= capacity;
+    }
 
     internal static int CoinsDue(int coins, int payTaxesAbove)
         => Math.Max(0, Math.Max(0, coins) - Math.Max(0, payTaxesAbove));
@@ -26,8 +38,9 @@ internal static class TaxCollectionRules
     internal static bool CanContinueCollection(int coins, int capacity, int payTaxesAbove,
         bool payingTaxes, int collectedFromTarget, int tripCoins)
         => tripCoins >= 0 && tripCoins < TripTargetCoins && !payingTaxes
-            && payTaxesAbove >= 0 && coins > payTaxesAbove && coins > 0
-            && (collectedFromTarget > 0 || (collectedFromTarget == 0 && capacity > 0 && coins >= capacity));
+            && payTaxesAbove >= 0 && coins > payTaxesAbove && coins > 0 && coins <= capacity
+            && (collectedFromTarget > 0 || (collectedFromTarget == 0
+                && IsWalletTaxableReady(coins, capacity, payTaxesAbove, payingTaxes)));
 
     internal static bool IsDaytimeSafeForOutside(bool isDaytime, bool isNight, float currentTime,
         bool isRedMoon, bool isDarkness)
@@ -64,14 +77,14 @@ internal static class TaxCollectionRules
     private static bool Eligible(CitizenCandidate c, IReadOnlyList<long> claimed)
     {
         if (!float.IsFinite(c.X) || !(c.InsideWalls || c.SafeOutside)
-            || !IsWalletTaxableFull(c.Coins, c.Capacity, c.PayTaxesAbove, c.PayingTaxes)) return false;
+            || !IsWalletTaxableReady(c.Coins, c.Capacity, c.PayTaxesAbove, c.PayingTaxes)) return false;
         for (int i = 0; i < claimed.Count; i++)
             if (claimed[i] == c.TargetId) return false;
         return true;
     }
 
     private static bool Earlier(CitizenCandidate a, CitizenCandidate b)
-        => a.FirstFullAt < b.FirstFullAt || (a.FirstFullAt == b.FirstFullAt && a.TargetId < b.TargetId);
+        => a.FirstReadyAt < b.FirstReadyAt || (a.FirstReadyAt == b.FirstReadyAt && a.TargetId < b.TargetId);
 
     internal static bool TrySelectNewTarget(IReadOnlyList<CitizenCandidate> candidates,
         IReadOnlyList<long> claimedTargetIds, IReadOnlyList<float> activeCollectorXs, out CitizenCandidate selected)
