@@ -1,6 +1,19 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+
+namespace HarmonyLib
+{
+    [AttributeUsage(AttributeTargets.Class)]
+    sealed class HarmonyPatch : Attribute
+    {
+        public HarmonyPatch(Type type, string method, Type[] arguments) { }
+    }
+
+    [AttributeUsage(AttributeTargets.Method)]
+    sealed class HarmonyPostfix : Attribute { }
+}
 
 namespace UnityEngine
 {
@@ -112,7 +125,7 @@ namespace UnityEngine
     }
 }
 
-enum CurrencyType { Coins }
+enum CurrencyType { Coins, Gems }
 class CurrencyMap<T>
 {
     public T Coins;
@@ -130,30 +143,49 @@ class Sound
 }
 class Wallet : UnityEngine.Object
 {
+    public GameObject gameObject;
     public int Balance, TotalCapacity = 5, payTaxesAbove = 1, Writes;
+    public int PostfixCoinReads;
+    private int _coinReads;
     public bool _payingTaxes, RefuseWrite, ThrowWrite, ThrowReadback;
     public Action AfterWrite;
     public Sound payTaxesSound;
     public CurrencyMap<Sound> currencyPickupSound;
-    public int Coins => ThrowReadback && Writes > 0 ? throw new InvalidOperationException("test readback") : Balance;
+    public int Coins
+    {
+        get
+        {
+            _coinReads++;
+            return ThrowReadback && Writes > 0 ? throw new InvalidOperationException("test readback") : Balance;
+        }
+    }
 
     public void SetCurrency(CurrencyType type, int value)
     {
         Writes++;
-        if (!RefuseWrite) Balance = Math.Clamp(value, 0, TotalCapacity);
+        if (!RefuseWrite && type == CurrencyType.Coins) Balance = Math.Clamp(value, 0, TotalCapacity);
         AfterWrite?.Invoke();
         if (ThrowWrite) throw new InvalidOperationException("test setter threw after committing");
+        int beforePostfix = _coinReads;
+        KingdomEnhancedMod.PatchEconomy_TaxCollection.OnWalletCurrencyChanged(this, type);
+        PostfixCoinReads += _coinReads - beforePostfix;
     }
 }
 class Damageable { public bool isDead; }
-class Character(GameObject go) : UnityEngine.Object
+class Character : UnityEngine.Object
 {
-    public GameObject gameObject => go;
-    public Transform transform => go.transform;
+    public readonly GameObject gameObject;
+    public Transform transform => gameObject.transform;
     public bool grabbed, inert;
     public Damageable _damageable = new();
-    public Wallet wallet = new();
-    public T GetComponent<T>() where T : class => go.GetComponent<T>();
+    public Wallet wallet;
+    public Character(GameObject go)
+    {
+        gameObject = go;
+        wallet = new Wallet { gameObject = go };
+        go.Put(this);
+    }
+    public T GetComponent<T>() where T : class => gameObject.GetComponent<T>();
 }
 class Knight { }
 class Beggar { }
@@ -168,7 +200,21 @@ class Embarkee { public bool IsEmbarked, IsTargetingEmbarkable; }
 class Banker : UnityEngine.Object { public int Stash; }
 class Kingdom : UnityEngine.Object
 {
-    public readonly List<Character> _characters = new();
+    public CharacterRoster _characters;
+    public int RosterEnumerations;
+    public Kingdom() => _characters = new CharacterRoster(this);
+
+    public sealed class CharacterRoster(Kingdom owner) : IEnumerable<Character>
+    {
+        private readonly List<Character> _entries = new();
+        public void Add(Character character) => _entries.Add(character);
+        public IEnumerator<Character> GetEnumerator()
+        {
+            owner.RosterEnumerations++;
+            return _entries.GetEnumerator();
+        }
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
     public readonly List<Portal> AllPortals = new();
     public float campfirePosition = 0f;
     public bool isDaytime = true;
@@ -205,11 +251,13 @@ static class NetworkBigBoss { public static bool HasWorldAuth, IsOnline; }
 static class Scanner
 {
     public static readonly GameObject Enemy = new("enemy");
+    public static int Calls;
     public static float LastHeight;
     public static Func<Vector3, float, bool> Enemies = (_, _) => false;
     public static GameObject ScanClosest(Transform probe, float radius, int mask, object filter,
         float behind, float height, bool both)
     {
+        Calls++;
         LastHeight = height;
         return Enemies(probe.position, radius) ? Enemy : null;
     }
@@ -241,7 +289,9 @@ namespace KingdomEnhancedMod
     sealed class TestLog
     {
         public readonly List<string> Warnings = new();
+        public readonly List<string> Infos = new();
         public void LogWarning(object value) => Warnings.Add(value.ToString());
+        public void LogInfo(object value) => Infos.Add(value.ToString());
     }
     sealed class KingdomEnhancedPlugin
     {

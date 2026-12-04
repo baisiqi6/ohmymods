@@ -1,13 +1,31 @@
 using System;
 using System.Collections.Generic;
+using HarmonyLib;
 using UnityEngine;
 using static KingdomEnhancedMod.TaxCollectionRules;
 
 namespace KingdomEnhancedMod;
 
+[HarmonyPatch(typeof(Wallet), nameof(Wallet.SetCurrency), new[] { typeof(CurrencyType), typeof(int) })]
+internal static class WalletSetCurrencyTaxHook
+{
+    [HarmonyPostfix]
+    private static void Postfix(Wallet __instance, CurrencyType currencyType)
+        => PatchEconomy_TaxCollection.OnWalletCurrencyChanged(__instance, currencyType);
+}
+
 internal static class PatchEconomy_TaxCollection
 {
     private enum Phase { Approach, Collecting, Departing }
+
+    private sealed class ReadyEntry
+    {
+        internal Character Actor;
+        internal Wallet Wallet;
+        internal IntPtr WalletPtr;
+        internal float FirstReadyAt;
+        internal float RetryAt;
+    }
 
     private sealed class TaxSession
     {
@@ -17,7 +35,7 @@ internal static class PatchEconomy_TaxCollection
         internal long TargetId;
         internal IntPtr WalletId;
         internal Phase Phase;
-        internal int CollectedFromCurrent, TripCoins;
+        internal int CollectedFromCurrent, TripCoins, TargetsCollected;
         internal float MovementElapsed, CoinDelay, DepartureX;
 
         internal TaxSession(int index, GameObject actor) { Index = index; Actor = actor; }
@@ -55,10 +73,8 @@ internal static class PatchEconomy_TaxCollection
 
     private static readonly List<TaxSession> Sessions = new(MaxConcurrentCollectors);
     private static readonly List<CitizenCandidate> Candidates = new();
-    private static readonly Dictionary<long, Character> CandidateActors = new();
-    private static readonly Dictionary<IntPtr, float> FirstFullAt = new();
-    private static readonly HashSet<IntPtr> SeenFull = new();
-    private static readonly List<IntPtr> StaleFull = new();
+    private static readonly Dictionary<IntPtr, ReadyEntry> ReadyCitizens = new();
+    private static readonly Dictionary<IntPtr, IntPtr> WalletToChar = new();
     private static readonly List<long> Claims = new(MaxConcurrentCollectors);
     private static readonly List<float> CollectorXs = new(MaxConcurrentCollectors);
     private static readonly HashSet<string> Warnings = new();
@@ -66,8 +82,10 @@ internal static class PatchEconomy_TaxCollection
     private static WorldKey _world;
     private static Transform _layer;
     private static GameObject _probe;
-    private static float _nextScanAt, _nextCoinSoundAt;
+    private static float _nextRetryAt, _nextCoinSoundAt;
     private static int _enemyMask;
+    private static bool _seeded, _readyActive, _dispatchDirty, _inSelfWalletWrite, _bankFaulted;
+    private static bool _loggedFirstDispatch, _loggedFirstCredit;
 
     internal static void Install()
     {
@@ -75,7 +93,7 @@ internal static class PatchEconomy_TaxCollection
         BankAssistantCoordinator.TaxCollectionResetHook = Reset;
     }
 
-    // Restock already ticked before this hook. Tax discovery uses its own 1s clock.
+    // Restock already ticked before this hook. Tax discovery is driven by wallet writes.
     private static void Tick(Banker banker, Managers managers, bool _)
     {
         try { TickCore(banker, managers); }
@@ -97,36 +115,38 @@ internal static class PatchEconomy_TaxCollection
             return;
         }
 
-        if (world != _world) Reset(false);
+        if (world != _world)
+        {
+            Reset(false);
+            _world = world;
+        }
         if (ModConfig.AutoTaxCollectionEnabled == null || !ModConfig.AutoTaxCollectionEnabled.Value)
         {
-            Reset(true);
+            if (_readyActive || _layer != null) Reset(true);
             return;
         }
-        _world = world;
         _layer = layer;
 
+        if (managers.game.state != Game.State.Playing)
+        {
+            _readyActive = false;
+            return;
+        }
+        _readyActive = true;
         float delta = Time.deltaTime;
-        if (Time.timeScale <= 0f || managers.game.state != Game.State.Playing
-            || !float.IsFinite(delta) || delta <= 0f) return;
-
-        TaxCoinFlight.Tick(delta);
+        if (Time.timeScale <= 0f || !float.IsFinite(delta) || delta <= 0f) return;
         float now = Time.time;
-        bool scanDue = now >= _nextScanAt;
-        if (!scanDue && Sessions.Count == 0) return;
+        if (!_seeded) SeedReadyCitizens(managers.kingdom, now);
+        TaxCoinFlight.Tick(delta);
+        if (Sessions.Count == 0 && (_bankFaulted || ReadyCitizens.Count == 0 || (!_dispatchDirty && now < _nextRetryAt)))
+            return;
+
         if (!TryReadSafety(managers, out Safety safety))
         {
             for (int i = Sessions.Count - 1; i >= 0; i--) EndSession(i, true);
-            _nextScanAt = now + ScanIntervalSeconds;
+            _dispatchDirty = false;
+            _nextRetryAt = now + RetryIntervalSeconds;
             return;
-        }
-
-        bool scanned = false;
-        if (scanDue)
-        {
-            Scan(managers.kingdom, safety, now);
-            _nextScanAt = now + ScanIntervalSeconds;
-            scanned = true;
         }
 
         for (int i = Sessions.Count - 1; i >= 0; i--)
@@ -136,7 +156,7 @@ internal static class PatchEconomy_TaxCollection
                 TaxSession session = Sessions[i];
                 if (!BankAssistantCoordinator.TaxReservationValid(session.Index, session.Actor))
                     EndSession(i, false);
-                else if (!Advance(session, banker, managers.kingdom, safety, delta, now, ref scanned))
+                else if (!Advance(session, banker, safety, delta, now))
                     EndSession(i, true);
             }
             catch (Exception e)
@@ -146,7 +166,49 @@ internal static class PatchEconomy_TaxCollection
             }
         }
 
-        if (scanDue) Dispatch(safety);
+        if (!_bankFaulted && Sessions.Count < MaxConcurrentCollectors && ReadyCitizens.Count > 0
+            && (_dispatchDirty || now >= _nextRetryAt))
+        {
+            BuildCandidatesFromReady(safety, now);
+            Dispatch(safety);
+            _dispatchDirty = false;
+            _nextRetryAt = now + RetryIntervalSeconds;
+        }
+    }
+
+    internal static void OnWalletCurrencyChanged(Wallet wallet, CurrencyType currencyType)
+    {
+        try
+        {
+            if (currencyType != CurrencyType.Coins || !_readyActive || _inSelfWalletWrite || wallet == null) return;
+            IntPtr walletPtr = wallet.Pointer;
+            if (walletPtr == IntPtr.Zero) return;
+
+            int coins = wallet.Coins, cap = wallet.TotalCapacity, threshold = wallet.payTaxesAbove;
+            bool paying = wallet._payingTaxes;
+            if (!IsWalletTaxableReady(coins, cap, threshold, paying))
+            {
+                if (WalletToChar.TryGetValue(walletPtr, out IntPtr charPtr)) RemoveReady(charPtr);
+                return;
+            }
+
+            if (WalletToChar.TryGetValue(walletPtr, out IntPtr existingCharPtr)
+                && ReadyCitizens.TryGetValue(existingCharPtr, out ReadyEntry existing))
+            {
+                existing.RetryAt = 0f;
+                if (Sessions.Count < MaxConcurrentCollectors) _dispatchDirty = true;
+                return;
+            }
+
+            GameObject go = wallet.gameObject;
+            if (go == null) return;
+            Character c = go.GetComponent<Character>();
+            if (!LiveCitizen(c) || !HasTaxableProfession(c)) return;
+            Wallet current = c.wallet;
+            if (current == null || current.Pointer != walletPtr) return;
+            if (AddReady(c, wallet, walletPtr, Time.time) && !IsBoarding(c)) _dispatchDirty = true;
+        }
+        catch (Exception e) { WarnOnce("wallet event", e); }
     }
 
     private static bool TryGetWorld(Banker banker, Managers managers, out WorldKey world, out Transform layer)
@@ -225,59 +287,104 @@ internal static class PatchEconomy_TaxCollection
             && !c.grabbed && !c.inert && GreekBankScope.IsInCurrentLayer(c)
             && (c._damageable == null || !c._damageable.isDead);
 
-    private static bool EligibleRole(Character c)
+    private static bool HasTaxableProfession(Character c)
     {
         if (c.GetComponent<Knight>() != null || c.GetComponent<Beggar>() != null
-            || c.GetComponent<Peasant>() != null || c.GetComponent<Worker>() != null
+            || c.GetComponent<Worker>() != null
             || c.GetComponent<Berserker>() != null || c.GetComponent<Player>() != null
             || c.GetComponent<Banker>() != null) return false;
-        if (c.GetComponent<Archer>() == null && c.GetComponent<Farmer>() == null
-            && c.GetComponent<Fisher>() == null) return false;
-        Embarkee boat = c.GetComponent<Embarkee>();
-        return boat == null || (!boat.IsEmbarked && !boat.IsTargetingEmbarkable);
+        return c.GetComponent<Archer>() != null || c.GetComponent<Farmer>() != null
+            || c.GetComponent<Fisher>() != null;
     }
 
-    private static void Scan(Kingdom kingdom, Safety safety, float now)
+    private static bool IsBoarding(Character c)
+    {
+        Embarkee boat = c.GetComponent<Embarkee>();
+        return boat != null && (boat.IsEmbarked || boat.IsTargetingEmbarkable);
+    }
+
+    private static bool EligibleRole(Character c)
+        => HasTaxableProfession(c) && !IsBoarding(c);
+
+    private static bool AddReady(Character actor, Wallet wallet, IntPtr walletPtr, float now)
+    {
+        IntPtr id = actor.Pointer;
+        if (id == IntPtr.Zero || walletPtr == IntPtr.Zero) return false;
+        if (ReadyCitizens.TryGetValue(id, out ReadyEntry previous))
+        {
+            if (previous.WalletPtr == walletPtr) return false;
+            RemoveReady(id);
+        }
+        if (WalletToChar.TryGetValue(walletPtr, out IntPtr previousOwner)) RemoveReady(previousOwner);
+        ReadyCitizens.Add(id, new ReadyEntry { Actor = actor, Wallet = wallet, WalletPtr = walletPtr, FirstReadyAt = now });
+        WalletToChar[walletPtr] = id;
+        return true;
+    }
+
+    private static void RemoveReady(IntPtr id)
+    {
+        if (ReadyCitizens.Remove(id, out ReadyEntry entry)) WalletToChar.Remove(entry.WalletPtr);
+    }
+
+    private static void SeedReadyCitizens(Kingdom kingdom, float now)
+    {
+        var roster = kingdom._characters;
+        if (roster == null) return;
+        foreach (Character c in roster)
+        {
+            try
+            {
+                if (!LiveCitizen(c)) continue;
+                Wallet wallet = c.wallet;
+                if (wallet == null || !IsWalletTaxableReady(wallet.Coins, wallet.TotalCapacity,
+                        wallet.payTaxesAbove, wallet._payingTaxes) || !HasTaxableProfession(c)) continue;
+                AddReady(c, wallet, wallet.Pointer, now);
+            }
+            catch (Exception e) { WarnOnce("citizen seed", e); }
+        }
+        _seeded = true;
+        _dispatchDirty = ReadyCitizens.Count > 0;
+        LogInfo("seeded ready=" + ReadyCitizens.Count);
+    }
+
+    private static bool ReadyIdentityValid(IntPtr id, ReadyEntry entry)
+        => LiveCitizen(entry.Actor) && entry.Actor.Pointer == id && entry.Wallet != null
+            && entry.Actor.wallet?.Pointer == entry.WalletPtr;
+
+    private static void BuildCandidatesFromReady(Safety safety, float now)
     {
         Candidates.Clear();
-        CandidateActors.Clear();
-        SeenFull.Clear();
-        var roster = kingdom._characters;
-        if (roster != null)
+        // Dictionary.Remove preserves active enumerators on .NET Core 3.0+.
+        foreach (var (id, entry) in ReadyCitizens)
         {
-            foreach (Character c in roster)
+            try
             {
-                try
+                if (!ReadyIdentityValid(id, entry))
                 {
-                    if (!LiveCitizen(c)) continue;
-                    Wallet wallet = c.wallet;
-                    if (wallet == null) continue;
-                    int coins = wallet.Coins, capacity = wallet.TotalCapacity, threshold = wallet.payTaxesAbove;
-                    bool paying = wallet._payingTaxes;
-                    // Do not perform role/boat component lookups on the common non-full wallet.
-                    if (!IsWalletTaxableFull(coins, capacity, threshold, paying) || !EligibleRole(c)) continue;
-                    IntPtr id = c.Pointer;
-                    if (id == IntPtr.Zero || !SeenFull.Add(id)) continue;
-                    if (!FirstFullAt.TryGetValue(id, out float firstFull))
-                        FirstFullAt.Add(id, firstFull = now);
-                    // Native SetCurrency clamps to capacity. An over-capacity wallet cannot
-                    // guarantee both a one-coin debit and restoration of the original amount.
-                    if (coins > capacity) continue;
-                    Vector3 point = c.transform.position;
-                    if (!SafeAt(point, safety)) continue;
-                    bool inside = safety.Inside(point.x);
-                    Candidates.Add(new CitizenCandidate(id.ToInt64(), point.x, coins, capacity,
-                        threshold, paying, inside, !inside, firstFull));
-                    CandidateActors.Add(id.ToInt64(), c);
+                    RemoveReady(id);
+                    continue;
                 }
-                catch (Exception e) { WarnOnce("citizen scan", e); }
+                Wallet wallet = entry.Wallet;
+                int coins = wallet.Coins, capacity = wallet.TotalCapacity, threshold = wallet.payTaxesAbove;
+                bool paying = wallet._payingTaxes;
+                if (!IsWalletTaxableReady(coins, capacity, threshold, paying) || !HasTaxableProfession(entry.Actor))
+                {
+                    RemoveReady(id);
+                    continue;
+                }
+                if (IsBoarding(entry.Actor) || now < entry.RetryAt) continue;
+                Vector3 point = entry.Actor.transform.position;
+                if (!SafeAt(point, safety)) continue;
+                bool inside = safety.Inside(point.x);
+                Candidates.Add(new CitizenCandidate(id.ToInt64(), point.x, coins, capacity,
+                    threshold, paying, inside, !inside, entry.FirstReadyAt));
+            }
+            catch (Exception e)
+            {
+                RemoveReady(id);
+                WarnOnce("ready citizen", e);
             }
         }
-        StaleFull.Clear();
-        foreach (IntPtr id in FirstFullAt.Keys)
-            if (!SeenFull.Contains(id)) StaleFull.Add(id);
-        foreach (IntPtr id in StaleFull) FirstFullAt.Remove(id);
-        StaleFull.Clear();
     }
 
     private static void ReadClaims()
@@ -294,14 +401,14 @@ internal static class PatchEconomy_TaxCollection
     private static bool ReadCandidate(long id, Safety safety, out Character target, out Wallet wallet,
         out Vector3 point)
     {
+        target = null;
         wallet = null;
         point = default;
-        if (!CandidateActors.TryGetValue(id, out target) || !LiveCitizen(target)
-            || target.Pointer.ToInt64() != id) return false;
-        wallet = target.wallet;
-        if (wallet == null || wallet.Pointer == IntPtr.Zero) return false;
-        int coins = wallet.Coins, capacity = wallet.TotalCapacity;
-        if (coins > capacity || !IsWalletTaxableFull(coins, capacity, wallet.payTaxesAbove, wallet._payingTaxes)
+        IntPtr ptr = new IntPtr(id);
+        if (!ReadyCitizens.TryGetValue(ptr, out ReadyEntry entry) || !ReadyIdentityValid(ptr, entry)) return false;
+        target = entry.Actor;
+        wallet = entry.Wallet;
+        if (!IsWalletTaxableReady(wallet.Coins, wallet.TotalCapacity, wallet.payTaxesAbove, wallet._payingTaxes)
             || !EligibleRole(target)) return false;
         point = target.transform.position;
         return SafeAt(point, safety);
@@ -330,10 +437,17 @@ internal static class PatchEconomy_TaxCollection
                     if (!SafeAt(position, safety)
                         || !BankAssistantCoordinator.PlaceTaxAssistant(index, actor, position, point.x)) continue;
                 }
+                else if (!SafeAt(position, safety)) continue;
                 session.Bind(target, wallet);
                 Sessions.Add(session);
                 kept = true;
                 CollectorXs.Add(position.x);
+                if (!_loggedFirstDispatch)
+                {
+                    _loggedFirstDispatch = true;
+                    LogInfo(FormattableString.Invariant(
+                        $"first dispatch slot={index} targetX={point.x:F1} coins={candidate.Coins}/{candidate.Capacity}"));
+                }
             }
             finally
             {
@@ -342,8 +456,7 @@ internal static class PatchEconomy_TaxCollection
         }
     }
 
-    private static bool Advance(TaxSession session, Banker banker, Kingdom kingdom, Safety safety,
-        float delta, float now, ref bool scanned)
+    private static bool Advance(TaxSession session, Banker banker, Safety safety, float delta, float now)
     {
         Vector3 position = session.Actor.transform.position;
         if (session.Phase == Phase.Departing)
@@ -353,16 +466,22 @@ internal static class PatchEconomy_TaxCollection
                 && BankAssistantCoordinator.MoveTaxAssistant(session.Index, session.Actor, session.DepartureX,
                     DepartureSpeed, delta, out bool arrived) && !arrived;
         }
+        if (_bankFaulted)
+        {
+            Depart(session, safety.Campfire, position.x);
+            return true;
+        }
 
         Character target = session.Target;
         if (!LiveCitizen(target) || !SameWallet(session, out Wallet wallet) || !EligibleRole(target))
         {
-            FinishTarget(session, kingdom, safety, position, now, ref scanned);
+            FinishTarget(session, safety, position, now);
             return true;
         }
         Vector3 targetPoint = target.transform.position;
         if (!SafeAt(targetPoint, safety) || !SafeAt(position, safety))
         {
+            DeferTargetRetry(session, now);
             Depart(session, safety.Campfire, position.x);
             return true;
         }
@@ -375,7 +494,10 @@ internal static class PatchEconomy_TaxCollection
             session.MovementElapsed += delta;
             if (session.MovementElapsed >= MovementTimeoutSeconds
                 || !MoveSafely(session, safety, position, arrivalX, delta, out bool arrived))
+            {
+                DeferTargetRetry(session, now);
                 Depart(session, safety.Campfire, position.x);
+            }
             else if (arrived)
             {
                 session.Phase = Phase.Collecting;
@@ -387,7 +509,7 @@ internal static class PatchEconomy_TaxCollection
 
         if (gap > MaxFollowDistance)
         {
-            FinishTarget(session, kingdom, safety, position, now, ref scanned);
+            FinishTarget(session, safety, position, now);
             return true;
         }
         if (gap > FollowTriggerDistance)
@@ -395,7 +517,10 @@ internal static class PatchEconomy_TaxCollection
             session.MovementElapsed += delta;
             if (session.MovementElapsed >= MovementTimeoutSeconds
                 || !MoveSafely(session, safety, position, arrivalX, delta, out _))
+            {
+                DeferTargetRetry(session, now);
                 Depart(session, safety.Campfire, position.x);
+            }
             return true;
         }
         session.MovementElapsed = 0f;
@@ -406,10 +531,9 @@ internal static class PatchEconomy_TaxCollection
         session.CoinDelay = CoinTransferIntervalSeconds;
         int before = wallet.Coins, capacity = wallet.TotalCapacity, threshold = wallet.payTaxesAbove;
         bool paying = wallet._payingTaxes;
-        if (before > capacity
-            || !CanContinueCollection(before, capacity, threshold, paying, session.CollectedFromCurrent, session.TripCoins))
+        if (!CanContinueCollection(before, capacity, threshold, paying, session.CollectedFromCurrent, session.TripCoins))
         {
-            FinishTarget(session, kingdom, safety, position, now, ref scanned);
+            FinishTarget(session, safety, position, now);
             return true;
         }
 
@@ -449,17 +573,36 @@ internal static class PatchEconomy_TaxCollection
         catch (Exception) { return false; }
     }
 
+    private static void WriteWallet(Wallet wallet, int coins)
+    {
+        try
+        {
+            _inSelfWalletWrite = true;
+            wallet.SetCurrency(CurrencyType.Coins, coins);
+        }
+        finally { _inSelfWalletWrite = false; }
+    }
+
+    private static void DeferTargetRetry(TaxSession session, float now)
+    {
+        // A freed slot can wake other targets, but a failed settlement cannot wake itself.
+        if (ReadyCitizens.TryGetValue(new IntPtr(session.TargetId), out ReadyEntry entry)
+            && entry.WalletPtr == session.WalletId)
+            entry.RetryAt = now + RetryIntervalSeconds;
+    }
+
     private static void TransferOne(TaxSession session, Banker banker, Wallet wallet, int before, int capacity,
         Vector3 from, float campfireX, float actorX, float now)
     {
         int expected = before - 1;
         // A native setter may throw after mutation; the same-wallet readback is authoritative.
-        try { wallet.SetCurrency(CurrencyType.Coins, expected); }
+        try { WriteWallet(wallet, expected); }
         catch (Exception) { /* classify from the readback below */ }
         bool walletWriteOk = TryReadWalletAfterWrite(session, out int after);
         if (!walletWriteOk || after != expected)
         {
             if (!walletWriteOk || after != before) WarnOnce("wallet debit indeterminate");
+            DeferTargetRetry(session, now);
             Depart(session, campfireX, actorX);
             return;
         }
@@ -481,22 +624,36 @@ internal static class PatchEconomy_TaxCollection
                     if (SameWallet(session, out Wallet current) && current.Coins == expected
                         && current.TotalCapacity >= before)
                     {
-                        try { current.SetCurrency(CurrencyType.Coins, before); }
+                        try { WriteWallet(current, before); }
                         catch (Exception) { /* verify even if the setter threw */ }
                         refunded = TryReadWalletAfterWrite(session, out int restored) && restored == before;
                     }
                 }
                 catch (Exception) { /* refund proof is unavailable */ }
                 if (!refunded) WarnOnce("wallet refund unconfirmed");
+                DeferTargetRetry(session, now);
             }
-            else WarnOnce("bank deposit indeterminate");
+            else
+            {
+                _bankFaulted = true;
+                RemoveReady(new IntPtr(session.TargetId));
+                WarnOnce("bank deposit indeterminate");
+            }
             Depart(session, campfireX, actorX);
             return;
         }
 
-        if (after < capacity) FirstFullAt.Remove(new IntPtr(session.TargetId));
+        if (session.CollectedFromCurrent == 0) session.TargetsCollected++;
         session.CollectedFromCurrent++;
         session.TripCoins++;
+        if (!_loggedFirstCredit)
+        {
+            _loggedFirstCredit = true;
+            LogInfo($"first coin credited slot={session.Index} trip={session.TripCoins}");
+        }
+        IntPtr id = new IntPtr(session.TargetId);
+        if (ReadyCitizens.TryGetValue(id, out ReadyEntry ready) && ready.WalletPtr == session.WalletId
+            && after < TriggerCoins(capacity, wallet.payTaxesAbove)) RemoveReady(id);
         TaxCoinFlight.Begin(_layer, from, session.Actor);
         if (now >= _nextCoinSoundAt)
         {
@@ -513,18 +670,13 @@ internal static class PatchEconomy_TaxCollection
         if (session.TripCoins >= TripTargetCoins) Depart(session, campfireX, actorX);
     }
 
-    private static void FinishTarget(TaxSession session, Kingdom kingdom, Safety safety, Vector3 position,
-        float now, ref bool scanned)
+    private static void FinishTarget(TaxSession session, Safety safety, Vector3 position, float now)
     {
         // Keep the just-finished target excluded during this chain decision as well.
         ReadClaims();
-        if (session.TripCoins < TripTargetCoins && SafeAt(position, safety))
+        if (!_bankFaulted && session.TripCoins < TripTargetCoins && ReadyCitizens.Count > 0 && SafeAt(position, safety))
         {
-            if (!scanned)
-            {
-                Scan(kingdom, safety, now);
-                scanned = true;
-            }
+            BuildCandidatesFromReady(safety, now);
             while (TrySelectChainTarget(Candidates, Claims, position.x, session.TripCoins, out var next))
             {
                 if (ReadCandidate(next.TargetId, safety, out Character target, out Wallet wallet,
@@ -552,6 +704,9 @@ internal static class PatchEconomy_TaxCollection
         TaxSession session = Sessions[i];
         Sessions.RemoveAt(i);
         Release(session.Index, session.Actor, returnHome);
+        if (!_bankFaulted && session.TripCoins > 0 && ReadyCitizens.Count > 0) _dispatchDirty = true;
+        if (returnHome && session.TripCoins > 0)
+            LogInfo($"trip complete slot={session.Index} coins={session.TripCoins} targets={session.TargetsCollected}");
     }
 
     private static void Release(int index, GameObject actor, bool returnHome)
@@ -562,18 +717,22 @@ internal static class PatchEconomy_TaxCollection
 
     private static void Reset(bool returnHome)
     {
+        _readyActive = false;
+        ReadyCitizens.Clear();
+        WalletToChar.Clear();
+        _seeded = _dispatchDirty = _bankFaulted = false;
         for (int i = Sessions.Count - 1; i >= 0; i--) EndSession(i, returnHome);
         TaxCoinFlight.Clear();
         DestroyVisual(_probe);
         _probe = null;
         _layer = null;
-        _world = default;
+        if (!returnHome) // The feature toggle clears work, not this world's first-log markers.
+        {
+            _world = default;
+            _loggedFirstDispatch = _loggedFirstCredit = false;
+        }
         _enemyMask = 0;
-        _nextScanAt = _nextCoinSoundAt = 0f;
-        FirstFullAt.Clear();
-        SeenFull.Clear();
-        StaleFull.Clear();
-        CandidateActors.Clear();
+        _nextRetryAt = _nextCoinSoundAt = 0f;
         Candidates.Clear();
         Claims.Clear();
         CollectorXs.Clear();
@@ -593,6 +752,12 @@ internal static class PatchEconomy_TaxCollection
         catch (Exception) { /* Diagnostics cannot change a transaction. */ }
     }
 
+    private static void LogInfo(string message)
+    {
+        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogInfo("[TaxCollection] " + message); }
+        catch (Exception) { /* Diagnostics cannot change a transaction. */ }
+    }
+
     private static class TaxCoinFlight
     {
         private const float Lifetime = 0.26f, ArcHeight = 0.55f, BagHeight = 0.45f;
@@ -601,6 +766,7 @@ internal static class PatchEconomy_TaxCollection
         private static Sprite _sprite;
         private static Material _material;
         private static bool _materialResolved;
+        private static int _activeCount;
 
         private sealed class Slot
         {
@@ -646,6 +812,7 @@ internal static class PatchEconomy_TaxCollection
                     slot.View.transform.position = slot.From;
                     slot.View.SetActive(true);
                     slot.Active = true;
+                    _activeCount++;
                     return;
                 }
             }
@@ -654,7 +821,7 @@ internal static class PatchEconomy_TaxCollection
 
         internal static void Tick(float delta)
         {
-            if (delta <= 0f) return;
+            if (_activeCount == 0 || delta <= 0f) return;
             foreach (Slot slot in Pool)
             {
                 if (slot == null || !slot.Active) continue;
@@ -691,6 +858,7 @@ internal static class PatchEconomy_TaxCollection
 
         private static void Recycle(Slot slot)
         {
+            if (slot.Active) _activeCount--;
             slot.Active = false;
             slot.Target = null;
             try { if (slot.View != null) slot.View.SetActive(false); }

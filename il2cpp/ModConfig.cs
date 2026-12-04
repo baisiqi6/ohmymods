@@ -114,7 +114,7 @@ public static class ModConfig
         Enabled.SettingChanged += OnHermesHeadwearSettingsChanged;
 
         AutoTaxCollectionEnabled = config.Bind("QualityOfLife", "AutoTaxCollectionEnabled", true,
-            "希腊世界·单机：空闲税收官上门向满袋平民收取金币");
+            "希腊世界·单机：居民持币达到钱包容量的75%（向上取整）时，由金币变动事件触发上门收税");
         AutoRestockWorkersEnabled = config.Bind("AutoRestock", "WorkersEnabled", false, "税收官从金库自动购买工匠锤子");
         AutoRestockArchersEnabled = config.Bind("AutoRestock", "ArchersEnabled", false, "税收官从金库自动购买弓箭手道具");
         AutoRestockNinjasEnabled = config.Bind("AutoRestock", "NinjasEnabled", false, "税收官从金库自动购买忍者道具");
