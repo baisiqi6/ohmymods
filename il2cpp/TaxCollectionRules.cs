@@ -6,11 +6,11 @@ namespace KingdomEnhancedMod;
 internal static class TaxCollectionRules
 {
     internal const int MaxConcurrentCollectors = 3, TripTargetCoins = 30;
-    internal const float RetryIntervalSeconds = 1.0f, CoinTransferIntervalSeconds = 0.09f;
+    internal const float RetryIntervalSeconds = 1.0f, CoinTransferIntervalSeconds = 0.20f;
     internal const float ChainRadius = 8.0f, DispatchMinSpacing = 8.0f, TeleportThreshold = 8.0f;
     internal const float EntryDistance = 3.5f, StandoffDistance = 0.9f, FollowTriggerDistance = 1.25f;
     internal const float MaxFollowDistance = 3.2f, DepartureDistance = 2.0f;
-    internal const float ApproachSpeed = 3.2f, DepartureSpeed = 1.8f, MovementTimeoutSeconds = 8.0f;
+    internal const float ApproachSpeed = 2.4f, DepartureSpeed = 1.6f, MovementTimeoutSeconds = 8.0f;
     internal const float PortalSafetyBuffer = 14.0f, WallEnemyRadius = 8.0f, OutsideEnemyRadius = 14.0f;
     internal const float DaytimeStartHour = 5.5f, DaytimeCutoffHour = 17.5f;
 

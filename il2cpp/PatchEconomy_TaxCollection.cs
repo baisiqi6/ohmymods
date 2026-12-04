@@ -293,8 +293,7 @@ internal static class PatchEconomy_TaxCollection
             || c.GetComponent<Worker>() != null
             || c.GetComponent<Berserker>() != null || c.GetComponent<Player>() != null
             || c.GetComponent<Banker>() != null) return false;
-        return c.GetComponent<Archer>() != null || c.GetComponent<Farmer>() != null
-            || c.GetComponent<Fisher>() != null;
+        return c.GetComponent<Archer>() != null || c.GetComponent<Farmer>() != null;
     }
 
     private static bool IsBoarding(Character c)
@@ -657,7 +656,7 @@ internal static class PatchEconomy_TaxCollection
         TaxCoinFlight.Begin(_layer, from, session.Actor);
         if (now >= _nextCoinSoundAt)
         {
-            _nextCoinSoundAt = now + 0.12f;
+            _nextCoinSoundAt = now + 0.10f;
             try
             {
                 var sound = wallet.payTaxesSound;
@@ -760,7 +759,7 @@ internal static class PatchEconomy_TaxCollection
 
     private static class TaxCoinFlight
     {
-        private const float Lifetime = 0.26f, ArcHeight = 0.55f, BagHeight = 0.45f;
+        private const float Lifetime = 0.42f, ArcHeight = 0.85f, BagHeight = 0.45f;
         private const int CoinPixels = 12;
         private static readonly Slot[] Pool = new Slot[24];
         private static Sprite _sprite;
@@ -898,7 +897,7 @@ internal static class PatchEconomy_TaxCollection
                 texture.wrapMode = TextureWrapMode.Clamp;
                 texture.Apply(false, false);
                 return Sprite.Create(texture, new Rect(0f, 0f, CoinPixels, CoinPixels),
-                    new Vector2(0.5f, 0.5f), 32f, 0u, SpriteMeshType.FullRect);
+                    new Vector2(0.5f, 0.5f), 24f, 0u, SpriteMeshType.FullRect);
             }
             catch (Exception)
             {
