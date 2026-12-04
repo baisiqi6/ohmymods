@@ -109,7 +109,7 @@ static class Program
         {
             Eq(9, TriggerCoins(12, 1), "archer trigger");
             Eq(12, TriggerCoins(15, 1), "farmer trigger");
-            Eq(3, TriggerCoins(3, 1), "fisher trigger");
+            Eq(3, TriggerCoins(3, 1), "small 3-cap trigger");
             Eq(4, TriggerCoins(5, 1), "round up");
             Eq(3, TriggerCoins(4, 1), "exact 75%");
             Eq(2, TriggerCoins(2, 1), "small wallet");
@@ -158,6 +158,7 @@ static class Program
             var knight = e.Citizen(1); knight.gameObject.AddComponent<Knight>();
             var beggar = e.Citizen(1); beggar.gameObject.AddComponent<Beggar>();
             var peasant = e.Citizen(1, hunter: false); peasant.gameObject.AddComponent<Peasant>();
+            var fisher = e.Citizen(1, 3, 3, hunter: false); fisher.gameObject.AddComponent<Fisher>();
             var worker = e.Citizen(1); worker.gameObject.AddComponent<Worker>();
             var berserker = e.Citizen(1); berserker.gameObject.AddComponent<Berserker>();
             var player = e.Citizen(1); player.gameObject.AddComponent<Player>();
@@ -175,6 +176,9 @@ static class Program
             Eq(0, Reservations, "no lease for ineligible targets");
             Eq(0, half.gameObject.ComponentReads, "half wallets skipped before any GetComponent");
             Eq(0, e.M.kingdom._characters.Sum(c => c.wallet.Writes), "wallets untouched");
+            fisher.wallet.SetCurrency(CurrencyType.Coins, 3);
+            e.Frames(1);
+            Eq(0, Reservations, "fisher coin event is ignored");
         });
 
         Test("seed once, then zero idle roster or enemy scans and immediate coin event dispatch", () =>

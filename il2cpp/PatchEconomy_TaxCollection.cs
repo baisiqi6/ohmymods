@@ -293,8 +293,7 @@ internal static class PatchEconomy_TaxCollection
             || c.GetComponent<Worker>() != null
             || c.GetComponent<Berserker>() != null || c.GetComponent<Player>() != null
             || c.GetComponent<Banker>() != null) return false;
-        return c.GetComponent<Archer>() != null || c.GetComponent<Farmer>() != null
-            || c.GetComponent<Fisher>() != null;
+        return c.GetComponent<Archer>() != null || c.GetComponent<Farmer>() != null;
     }
 
     private static bool IsBoarding(Character c)
