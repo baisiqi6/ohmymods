@@ -58,6 +58,7 @@ public class KingdomEnhancedPlugin :
             OptionalQoLScope.FrameTokenProvider = static () => UnityEngine.Time.frameCount;
             Managers_OnLevelLoaded_MainBankerFixedDomain_Patch.OnLevelLoaded = OptionalQoLScope.InvalidateFrameCache;
             WorldEntityRegistry.Install();
+            PatchEconomy_TaxCollection.Install();
             CombatTargetLife.Initialize();
 
             // Either driver can retry registration on demand if startup registration failed.

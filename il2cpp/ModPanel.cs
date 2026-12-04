@@ -242,7 +242,7 @@ public class ModPanel : MonoBehaviour
     private static int EstimateCards()
     {
         return _category == 7 ? 3
-            : (_category == 4 ? 9 : (_category == 3 ? 5 : (_category == 5 ? 5
+            : (_category == 4 ? 9 : (_category == 3 ? 5 : (_category == 5 ? 6
             : (_category == 6 ? 3 : (_category == 8 ? 8 : (_category == 0 ? 5 : 3))))));
     }
 
@@ -313,6 +313,8 @@ public class ModPanel : MonoBehaviour
                     "所有世界 · 砍树后的森林消退等待缩至三分之一；关闭后的新消退使用原版速度。");
                 Toggle(ref y, width, "宠物与隐士防抓", ModConfig.PetGuardEnabled,
                     "所有世界·单机/主机：怪物不再抓走狗与隐士；开启当刻与每次读档把已被抓走的狗/隐士找回当前岛。关闭恢复原版抓走与赎回路径。");
+                Toggle(ref y, width, "自动上门收税", ModConfig.AutoTaxCollectionEnabled,
+                    "希腊世界·单机：猎人、农夫等平民金币装满时，由最多3位空闲税收官上门逐枚收取并顺路连收；白天支持墙外安全区，绝不收取骑士护盾币。");
                 break;
             case 6:
                 ModConfig.ArcherVolleyCount.Value = (int)ArcherControl(ref y, width, "中世纪随从散射", ModConfig.ArcherScatterEnabled,

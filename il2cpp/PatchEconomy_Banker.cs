@@ -11,6 +11,8 @@ using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
 namespace KingdomEnhancedMod;
 
+internal enum TaxBankDepositOutcome { NotApplied = 0, Applied = 1, Indeterminate = 2 }
+
 /// <summary>
 /// 金币哥布林专用一币取款结果。三态语义：NotApplied=确定未扣（可结束/重选）、
 /// Applied=已提交（之后的展示/落盘故障不改变经济结论，绝不重扣或回退成未扣）、
@@ -861,6 +863,82 @@ public static class PatchEconomy_Banker
         }
 
         return accepted;
+    }
+
+    internal static TaxBankDepositOutcome TryDepositOneForTax(Banker banker)
+    {
+        if (!GreekBankScope.IsAuthorityBanker(banker) || !TryPrimeSharedLedger(banker))
+            return TaxBankDepositOutcome.NotApplied;
+
+        int before;
+        try { before = Math.Max(0, banker._stashedCoins); }
+        catch (Exception e)
+        {
+            LogTaxDepositFailure("pre-write read", e);
+            return TaxBankDepositOutcome.NotApplied;
+        }
+        if (before == int.MaxValue) return TaxBankDepositOutcome.NotApplied;
+        int updated = before + 1;
+
+        Exception writeError = null;
+        try
+        {
+            banker._stashedCoins = updated;
+            _primedCaptured = false;
+        }
+        catch (Exception e)
+        {
+            // An interop setter can throw after writing. Do not reuse an old capture proof.
+            _primedCaptured = false;
+            writeError = e;
+        }
+
+        int actual;
+        try { actual = banker._stashedCoins; }
+        catch (Exception e)
+        {
+            LogTaxDepositFailure("write readback", e);
+            return TaxBankDepositOutcome.Indeterminate;
+        }
+        if (writeError != null) LogTaxDepositFailure("native write", writeError);
+        if (actual == before) return TaxBankDepositOutcome.NotApplied;
+        if (actual != updated) return TaxBankDepositOutcome.Indeterminate;
+
+        // These are observers of a confirmed commit, never part of its outcome.
+        try
+        {
+            if (SharedBankNative.Observe(banker, _primedOwner, _primedAccount, updated))
+                _lastObservedStash = updated;
+        }
+        catch (Exception e) { LogTaxDepositFailure("ledger observation", e); }
+
+        try
+        {
+            var kingdom = Managers.Inst?.kingdom;
+            Castle castle = kingdom != null ? kingdom.castle : null;
+            if (castle != null) castle.SetStash(updated);
+        }
+        catch (Exception e) { LogTaxDepositFailure("castle refresh", e); }
+
+        try { Managers.Inst?.stats?.SetMax(Stat.BiggestStash, updated); }
+        catch (Exception e) { LogTaxDepositFailure("largest stash stat", e); }
+        try
+        {
+            var managers = Managers.Inst;
+            if (managers != null && managers.director != null && managers.director.CurrentSeason == Season.Autumn)
+                managers.stats?.SetMax(Stat.BiggestWinterStash, updated);
+        }
+        catch (Exception e) { LogTaxDepositFailure("winter stash stat", e); }
+        try { Managers.Inst?.stats?.SetStat(Stat.CoinsInBank, updated, false); }
+        catch (Exception e) { LogTaxDepositFailure("balance stat", e); }
+
+        return TaxBankDepositOutcome.Applied;
+    }
+
+    private static void LogTaxDepositFailure(string stage, Exception error)
+    {
+        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogError("[Economy] Tax " + stage + ": " + error); }
+        catch (Exception) { /* Diagnostics must not obscure the economic outcome. */ }
     }
 
     /// <summary>One synchronous procurement debit; native shop PerformPay records CoinsSpent.</summary>
