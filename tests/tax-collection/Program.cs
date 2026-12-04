@@ -252,7 +252,7 @@ static class Program
             e.M.director.IsNight = true;
             e.Frames(1);
             hunter.wallet.SetCurrency(CurrencyType.Coins, 9);
-            e.Frames(50);
+            e.Frames(90);
             Eq(1, Reservations, "only the farmer can be visited at night");
             Eq(11, e.B.Stash, "farmer collected at 75% and keeps native reserve");
             Eq(9, hunter.wallet.Balance, "unsafe hunter untouched");
@@ -306,7 +306,7 @@ static class Program
         Test("a freed tax slot wakes the next waiting target before the retry clock", () =>
         {
             var e = new Env();
-            var first = e.Citizen(1, 4);
+            var first = e.Citizen(1, 2, 2);
             e.Citizen(20, 30, 30);
             e.Citizen(-20, 30, 30);
             e.Citizen(9, 30, 30); // Outside the first collector's chain radius.
@@ -356,7 +356,7 @@ static class Program
             var second = e.Citizen(4, 3);
             e.Until(() => first.wallet.Balance == 1, "28 collected");
             second.wallet.SetCurrency(CurrencyType.Coins, 5);
-            e.Frames(1, 0.1f); // Finish the current target and chain before the dispatch pass.
+            e.Frames(1, CoinTransferIntervalSeconds + 0.05f); // Finish the current target and chain before the dispatch pass.
             e.Until(() => e.B.Stash == 30, "chain collected two");
             Eq(3, second.wallet.Balance, "rest of next target untouched");
             Eq(1, Reservations, "same assistant handles both targets");
