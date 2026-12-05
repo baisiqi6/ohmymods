@@ -2145,7 +2145,7 @@ internal static class ArtifactChecks
             { "il2cpp/GreekScaleScope.cs", "02b0f02623997217d969b9a6524615de3ca69b633c2eb6b6e6ce28e54ea11953" },
             { "il2cpp/ImGuiCompat.cs", "7fa6ac341f5a7cafe7b8d133b1d7f2bb7ba1df83442b9dca66d25f08f3687638" },
             { "il2cpp/MapWidthPlanner.cs", "a90c1ad6543b4f84cf612c0bb624da03c407f560691b6e9b3d6d701ee3ec06b4" },
-            { "il2cpp/MapWidthTerrain.cs", "e19d88cca5cbad8bd13b97245c194d9aa42b275c643b98830d3675ce721a9741" },
+            { "il2cpp/MapWidthTerrain.cs", "b4d7ca44d850451eb844006a43b696292ccdacbb36920eb6424721bf0281072e" },
             { "il2cpp/ModPanelControls.cs", "803ebeddb7e1df414f1c00045cd0bc0d9b18765d8f1b467d164f277d30f9b904" },
             { "il2cpp/ModPanelStyles.cs", "c4de8ec78a4c35a57a0afde3ba80db41e80a1cbff63b27afcd825fd0795a79c5" },
             { "il2cpp/PatchWorld_Construction.cs", "5ac44db39daf30e1e8ae4a5c73005ab212571e49424cee72215ce665c576ad79" },
