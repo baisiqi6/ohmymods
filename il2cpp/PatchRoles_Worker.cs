@@ -199,23 +199,35 @@ public static class Worker_HammerPromotion_Toggle_Patch
                 : _greekWorkerPrefab;
         }
 
-        // Slow fallback: at most once per Holder/world. Holder.InitializeTagCharacterPairs
-        // normally primes this cache before any peasant can pick up a hammer.
-        var allChars = Resources.LoadAll<Character>("");
-        Character greek = null;
-        Character norselands = null;
-        for (int i = 0; i < allChars.Length; i++)
+        // Holder.InitializeTagCharacterPairs normally primes this cache before
+        // any peasant can pick up a hammer.
+        ResolveWorkerPrefabs(out Character greek, out Character norselands);
+        PrimePrefabCache(holder, greek, norselands);
+        return prefabName == "Worker_norselands" ? norselands : greek;
+    }
+
+    internal static void ResolveWorkerPrefabs(out Character greek, out Character norselands)
+    {
+        GameObject greekPrefab = Resources.Load<GameObject>("Prefabs/Characters/Worker");
+        greek = greekPrefab != null ? greekPrefab.GetComponent<Character>() : null;
+        if (greek != null && greek.gameObject.name != "Worker") greek = null;
+
+        GameObject norsePrefab = Resources.Load<GameObject>("Prefabs/Characters/Norselands/Worker_norselands");
+        norselands = norsePrefab != null ? norsePrefab.GetComponent<Character>() : null;
+        if (norselands != null && norselands.gameObject.name != "Worker_norselands") norselands = null;
+
+        if (greek != null && norselands != null) return;
+
+        var allChars = Resources.LoadAll<Character>("Prefabs/Characters");
+        for (int i = 0; allChars != null && i < allChars.Length; i++)
         {
             Character character = allChars[i];
             if (character == null || character.gameObject == null) continue;
-            if (character.gameObject.name == "Worker") greek = character;
-            else if (character.gameObject.name == "Worker_norselands") norselands = character;
+            if (greek == null && character.gameObject.name == "Worker") greek = character;
+            else if (norselands == null && character.gameObject.name == "Worker_norselands") norselands = character;
 
             if (greek != null && norselands != null) break;
         }
-
-        PrimePrefabCache(holder, greek, norselands);
-        return prefabName == "Worker_norselands" ? norselands : greek;
     }
 
     internal static void PrimePrefabCache(Holder holder, Character greek, Character norselands)
@@ -349,28 +361,15 @@ public static class WorkerPrefabPoolWarmup_Patch
 
         try
         {
-            string[] names = { "Worker", "Worker_norselands" };
-            var allChars = Resources.LoadAll<Character>("");
-            Character greek = null;
-            Character norselands = null;
-            for (int n = 0; n < names.Length; n++)
+            Worker_HammerPromotion_Toggle_Patch.ResolveWorkerPrefabs(out Character greek, out Character norselands);
+            if (greek != null)
             {
-                Character target = null;
-                for (int i = 0; i < allChars.Length; i++)
-                {
-                    Character candidate = allChars[i];
-                    if (candidate != null && candidate.gameObject.name == names[n])
-                    {
-                        target = candidate;
-                        break;
-                    }
-                }
-                if (target == null) continue;
-
-                if (names[n] == "Worker") greek = target;
-                else norselands = target;
-
-                __instance.tagCharacterPairs["Worker"] = target;
+                __instance.tagCharacterPairs["Worker"] = greek;
+                PatchRoles_Castle.EnsurePoolForCharacter("Worker");
+            }
+            if (norselands != null)
+            {
+                __instance.tagCharacterPairs["Worker"] = norselands;
                 PatchRoles_Castle.EnsurePoolForCharacter("Worker");
             }
 

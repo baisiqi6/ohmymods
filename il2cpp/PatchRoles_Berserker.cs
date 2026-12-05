@@ -186,8 +186,8 @@ public static class BerserkerPromotionSequence_Patch
             // Cross-biome Holder registration should provide the mapping. The Resources fallback
             // accepts exactly one tagged prefab; ambiguity fails closed instead of guessing.
             leader = null;
-            var allCharacters = Resources.LoadAll<Character>("");
-            for (int i = 0; i < allCharacters.Length; i++)
+            var allCharacters = Resources.LoadAll<Character>("Prefabs/Characters");
+            for (int i = 0; allCharacters != null && i < allCharacters.Length; i++)
             {
                 Character candidate = allCharacters[i];
                 if (!IsPrefabForTag(candidate, "BerserkerLeader")) continue;

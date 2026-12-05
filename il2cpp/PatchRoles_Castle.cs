@@ -627,18 +627,23 @@ public static class PatchRoles_Castle
     }
 
     /// <summary>
-    /// 用 LoadAll 查找 DroppableTool（返回 Il2CppArrayBase&lt;DroppableTool&gt;）。
+    /// 优先加载确切的工具 prefab，未命中再从 Objects 目录查找。
     /// </summary>
     private static DroppableTool LoadDroppableTool(string name)
     {
-        if (_allToolsCache == null)
-            _allToolsCache = Resources.LoadAll<DroppableTool>("");
-        for (int i = 0; i < _allToolsCache.Length; i++)
+        const string directory = "Prefabs/Objects";
+        GameObject prefab = Resources.Load<GameObject>(directory + "/" + name);
+        DroppableTool direct = prefab != null ? prefab.GetComponent<DroppableTool>() : null;
+        if (direct != null && direct.gameObject.name == name) return direct;
+
+        _allToolsCache ??= Resources.LoadAll<DroppableTool>(directory);
+        for (int i = 0; _allToolsCache != null && i < _allToolsCache.Length; i++)
         {
             var t = _allToolsCache[i];
             if (t != null && t.gameObject.name == name) return t;
         }
-        KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Roles] LoadDroppableTool: " + name + " not found in " + _allToolsCache.Length + " tools");
+        int count = _allToolsCache != null ? _allToolsCache.Length : 0;
+        KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Roles] LoadDroppableTool: " + name + " not found in " + count + " tools");
         return null;
     }
 }

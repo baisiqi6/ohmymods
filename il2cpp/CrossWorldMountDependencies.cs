@@ -1037,7 +1037,7 @@ internal static class CrossWorldMountDependencies
         {
             if (_poolCollections == null)
             {
-                _poolCollections = Resources.LoadAll<BiomeObjectPools>("");
+                _poolCollections = Resources.LoadAll<BiomeObjectPools>("Object Pools");
                 if (_poolCollections != null)
                     Log("native skill pool snapshot loaded: manager=0x" + _poolManagerPointer.ToString("X")
                         + " snapshot=0x" + PointerOf(_poolCollections).ToString("X")

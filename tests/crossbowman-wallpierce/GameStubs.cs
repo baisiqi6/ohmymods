@@ -30,6 +30,26 @@ public class Holder
     public Dictionary<string, Character> tagCharacterPairs = new Dictionary<string, Character>();
 }
 
+public class BiomeHolder
+{
+    public const int DeadlandsBiomeIndex = 2;
+    public static BiomeHolder Inst;
+    public string[] biomePathStrings;
+    public BiomeSwapData DeadlandsPreload;
+    public BiomeSwapData GetBiomeSwapDataForIndex(int index) => index == DeadlandsBiomeIndex ? DeadlandsPreload : null;
+}
+
+public class BiomeData : UnityEngine.Object
+{
+    public BiomeSwapData swapData;
+}
+
+public class BiomeSwapData
+{
+    public List<AnimatorSwapData> animatorSwapPool = new();
+    public class AnimatorSwapData { public RuntimeAnimatorController swap; }
+}
+
 public interface IUnitController { }
 
 public class DroppableTool : UnityEngine.Component

@@ -27,7 +27,7 @@ namespace KingdomEnhancedMod;
 ///   Worker.TryEquipShieldAfterRegistration 逐条对齐。
 /// - 北境 prefab 获取：北境 BiomeData.swapData.prefabSwapPool 里 original==
 ///   Holder"Archer"基座 prefab 的条目（PatchRoles_Character.GetNorseWarriorPeasant
-///   同款机制）；兜底 Resources.LoadAll 按名（Worker 先例，穷举重限频）。运行时
+///   同款机制）；兜底依次查精确路径、北境角色目录（限频）。运行时
 ///   校验 tag=="Archer" 且原生带 NpcShieldUser（近战钥匙），不符拒缓存。
 /// - 随从转化：Worker 交替转职同款窗口技巧——prefix 内临时替换
 ///   tagCharacterPairs["Archer"]=北境 prefab，调 Character.Promote("Archer") 走
@@ -69,11 +69,11 @@ namespace KingdomEnhancedMod;
 public static class PatchRoles_NorseSquad
 {
     private const string NorseArcherPrefabName = "Archer_norselands";
-    private const float PrefabRetryIntervalSeconds = 30f; // LoadAll 兜底限频（穷举重）
+    private const float PrefabRetryIntervalSeconds = 30f; // 资源查找兜底限频
 
     // ---- 惰性缓存 ----
     private static Character _norseArcherPrefab;
-    private static float _nextLoadAllRetryAt;
+    private static float _nextPrefabResourceRetryAt;
 
     // ---- 日志限频（Reviewer Minor b）----
     // 盾会被击碎（OnPreReceiveDamage → SetShieldEnabled(false)），巡检每 5s 重装；
@@ -129,8 +129,8 @@ public static class PatchRoles_NorseSquad
     /// <summary>
     /// 解析真北境弓箭手预制体（缓存 static；Resources 资产引用跨场景稳定）。
     /// 机制一：北境 BiomeData 的 prefabSwapPool 匹配 original==Holder"Archer"基座
-    /// prefab（PatchRoles_Character 同款）；机制二（兜底）：LoadAll 按名（Worker
-    /// 先例）。解析结果做运行时校验（tag=="Archer" + 原生 NpcShieldUser）。
+    /// prefab（PatchRoles_Character 同款）；未命中走精确路径，再扫北境角色目录。
+    /// 解析结果做运行时校验（tag=="Archer" + 原生 NpcShieldUser）。
     /// </summary>
     internal static Character ResolveNorseArcherPrefab(Holder holder = null)
     {
@@ -139,11 +139,20 @@ public static class PatchRoles_NorseSquad
         {
             if (TryResolveFromBiomeSwapPool(holder)) return _norseArcherPrefab;
 
-            // 机制二：穷举重，限频重试（正常首试即中；失败多为资产未加载，30s 后再试）
-            if (Time.time < _nextLoadAllRetryAt) return null;
-            _nextLoadAllRetryAt = Time.time + PrefabRetryIntervalSeconds;
-            var allChars = Resources.LoadAll<Character>("");
-            for (int i = 0; i < allChars.Length; i++)
+            // 资源兜底维持 30s 限频。
+            if (Time.time < _nextPrefabResourceRetryAt) return null;
+            _nextPrefabResourceRetryAt = Time.time + PrefabRetryIntervalSeconds;
+            const string directory = "Prefabs/Characters/Norselands";
+            GameObject prefab = Resources.Load<GameObject>(directory + "/" + NorseArcherPrefabName);
+            Character direct = prefab != null ? prefab.GetComponent<Character>() : null;
+            if (direct != null && direct.gameObject != null && direct.gameObject.name == NorseArcherPrefabName)
+            {
+                CacheNorseArcher(direct, "resource-path");
+                if (_norseArcherPrefab != null) return _norseArcherPrefab;
+            }
+
+            var allChars = Resources.LoadAll<Character>(directory);
+            for (int i = 0; allChars != null && i < allChars.Length; i++)
             {
                 Character candidate = allChars[i];
                 if (candidate == null || candidate.gameObject == null) continue;

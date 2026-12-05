@@ -153,6 +153,7 @@ namespace UnityEngine
 
     public static class Resources
     {
+        public static T Load<T>(string path) => default;
         public static T[] LoadAll<T>(string path) => Array.Empty<T>();
     }
 }

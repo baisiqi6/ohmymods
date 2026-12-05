@@ -1,3 +1,5 @@
+extern alias KnightAssetFixture;
+
 using System;
 
 namespace KnightStylePanelTests
@@ -13,6 +15,7 @@ namespace KnightStylePanelTests
             PanelTests.Run();
             DesignCTests.Run();
             RevisionTests.Run();
+            KnightAssetFixture::KnightAssetRegression.Run(Case.Run);
 
             Console.WriteLine();
             Console.WriteLine("total: passed=" + Case.Passed + " failed=" + Case.Failed);

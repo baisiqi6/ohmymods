@@ -134,6 +134,7 @@ internal static class Program
         LayerMask.ObstaclesMissing = false;
         Util.Reset();
         Resources.Reset();
+        BiomeHolder.Inst = null;
         Il2CppInterop.Runtime.Injection.ClassInjector.Registered.Clear();
         Time.unscaledTime = 1000f;
         UnityEngine.Random.value = 0.5f;
@@ -200,14 +201,16 @@ internal static class Program
         return new AssetHost { BaseSo = baseSo, BaseArrow = baseArrow, ArrowGo = arrowGo, BaseSprite = arrowRenderer.sprite };
     }
 
-    /// <summary>登记一个可换皮的原生 Bolt（Resources.LoadAll&lt;Bolt&gt; 命中）。</summary>
-    private static void RegisterBoltSprite(string name)
+    /// <summary>登记一个可换皮的原生 Bolt prefab。</summary>
+    private static void RegisterBoltSprite(string name, bool exactPath = true)
     {
         GameObject boltGo = NewGo(name);
         Bolt bolt = boltGo.AddComponent<Bolt>();
         SpriteRenderer renderer = boltGo.AddComponent<SpriteRenderer>();
         renderer.sprite = new Sprite { name = name + "-sprite" };
-        Resources.LoadAllRegistry.Add(bolt);
+        string path = "Prefabs/Objects/" + name;
+        if (exactPath) Resources.LoadRegistry.Add(path, boltGo);
+        else Resources.LoadAllRegistry.Add(path, bolt);
     }
 
     private static Collider2D AddInactiveChildCollider(GameObject parent)
@@ -281,7 +284,45 @@ internal static class Program
 
         foreach (bool reskin in new[] { false, true })
             Test(reskin ? "reskinned prefab excludes only Obstacles" : "no-sprite prefab excludes only Obstacles",
-                () => CheckPrefabExclusion(reskin));
+                () =>
+                {
+                    CheckPrefabExclusion(reskin);
+                    if (reskin) Check(Resources.BulkLoads.Count == 0, "exact bolt prefab avoids bulk loads");
+                });
+
+        Test("a BallistaBolt prefab without a sprite uses only the Objects fallback", () =>
+        {
+            BuildNativeAssets();
+            GameObject unsprited = NewGo("BallistaBolt");
+            unsprited.AddComponent<Bolt>();
+            unsprited.AddComponent<SpriteRenderer>();
+            Resources.LoadRegistry.Add("Prefabs/Objects/BallistaBolt", unsprited);
+            RegisterBoltSprite("BackupBolt", exactPath: false);
+            RunEnsureAssets();
+            GameObject prefab = HostBoltPrefab();
+            Check(prefab.GetComponent<SpriteRenderer>().sprite.name == "BackupBolt-sprite", "narrow fallback supplies the sprite");
+            Check(prefab.GetComponent<CrossbowBoltScaleLifecycle>() != null, "fallback reskin attaches the scale lifecycle");
+            Check(Resources.BulkLoads.Count == 1 && Resources.BulkLoads[0] == "Prefabs/Objects", "no empty-root scan");
+        });
+
+        Test("an incomplete Deadlands preload falls back to the full biome animator swap pool", () =>
+        {
+            var expected = new RuntimeAnimatorController { name = "archer_soldier_deadlands" };
+            var fullSwap = new BiomeSwapData();
+            fullSwap.animatorSwapPool.Add(new BiomeSwapData.AnimatorSwapData { swap = expected });
+            const string biomePath = "Biomes/Deadlands";
+            var paths = new string[BiomeHolder.DeadlandsBiomeIndex + 1];
+            paths[BiomeHolder.DeadlandsBiomeIndex] = biomePath;
+            BiomeHolder.Inst = new BiomeHolder { biomePathStrings = paths, DeadlandsPreload = new BiomeSwapData() };
+            BiomeHolder.Inst.DeadlandsPreload.animatorSwapPool.Add(null);
+            BiomeHolder.Inst.DeadlandsPreload.animatorSwapPool.Add(new BiomeSwapData.AnimatorSwapData
+                { swap = new RuntimeAnimatorController { name = "archer_soldier" } });
+            Resources.LoadRegistry.Add(biomePath, new BiomeData { swapData = fullSwap });
+            Host.GetMethod("ResolveDeadlandsController", StaticAll).Invoke(null, null);
+            Check(ReferenceEquals(expected, Host.GetField("_deadlandsController", StaticAll).GetValue(null)),
+                "full Deadlands swap pool supplies archer_soldier_deadlands");
+            Check(Resources.BulkLoads.Count == 0, "controller resolution never calls LoadAll");
+        });
 
         Test("repeat configuration is idempotent and null fails closed", () =>
         {

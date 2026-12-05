@@ -504,15 +504,22 @@ namespace UnityEngine
     public static class Resources
     {
         /// <summary>LoadAll 命中集（测试登记 Bolt 等）。</summary>
-        internal static readonly List<Object> LoadAllRegistry = new List<Object>();
+        internal static readonly Dictionary<string, Object> LoadAllRegistry = new();
+        internal static readonly Dictionary<string, Object> LoadRegistry = new();
+        internal static readonly List<string> BulkLoads = new();
         /// <summary>FindObjectsOfTypeAll 命中集（测试登记控制器等）。</summary>
         internal static readonly List<Object> FindAllRegistry = new List<Object>();
 
+        public static T Load<T>(string path) where T : Object
+            => LoadRegistry.TryGetValue(path, out Object asset) ? asset as T : null;
+
         public static T[] LoadAll<T>(string path) where T : Object
         {
+            BulkLoads.Add(path);
             List<T> found = new List<T>();
-            for (int i = 0; i < LoadAllRegistry.Count; i++)
-                if (LoadAllRegistry[i] is T match) found.Add(match);
+            foreach (var entry in LoadAllRegistry)
+                if (entry.Key.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase) && entry.Value is T match)
+                    found.Add(match);
             return found.ToArray();
         }
 
@@ -527,6 +534,8 @@ namespace UnityEngine
         internal static void Reset()
         {
             LoadAllRegistry.Clear();
+            LoadRegistry.Clear();
+            BulkLoads.Clear();
             FindAllRegistry.Clear();
         }
     }

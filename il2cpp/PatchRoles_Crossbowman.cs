@@ -496,18 +496,26 @@ public static class PatchRoles_Crossbowman
     {
         try
         {
-            var bolts = Resources.LoadAll<Bolt>("");
-            if (bolts == null) return;
-            for (int i = 0; i < bolts.Length; i++)
+            GameObject prefab = Resources.Load<GameObject>("Prefabs/Objects/BallistaBolt");
+            Bolt nativeBolt = prefab != null ? prefab.GetComponent<Bolt>() : null;
+            Sprite sprite = GetBoltSprite(nativeBolt);
+            if (sprite == null)
             {
-                Bolt bolt = bolts[i];
-                if (bolt == null || bolt.gameObject == null) continue;
-                if (bolt.gameObject.name.IndexOf("Bolt", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                SpriteRenderer renderer = bolt.GetComponent<SpriteRenderer>();
-                if (renderer == null || renderer.sprite == null) continue;
+                var bolts = Resources.LoadAll<Bolt>("Prefabs/Objects");
+                for (int i = 0; bolts != null && i < bolts.Length; i++)
+                {
+                    Bolt bolt = bolts[i];
+                    if (bolt == null || bolt.gameObject == null) continue;
+                    if (bolt.gameObject.name.IndexOf("Bolt", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    sprite = GetBoltSprite(bolt);
+                    if (sprite != null) break;
+                }
+            }
+            if (sprite != null)
+            {
                 SpriteRenderer target = boltArrow.GetComponent<SpriteRenderer>();
                 if (target == null) return; // 无外观可换：保留原样
-                target.sprite = renderer.sprite;
+                target.sprite = sprite;
                 // 弩炮弹矢原生 sprite 比箭大：只换皮会渲染成超大箭。
                 // The cached template stays neutral across worlds. Only successfully
                 // reskinned runtime clones receive the Greek visual compensation.
@@ -529,9 +537,15 @@ public static class PatchRoles_Crossbowman
         }
     }
 
+    private static Sprite GetBoltSprite(Bolt bolt)
+    {
+        SpriteRenderer renderer = bolt != null ? bolt.GetComponent<SpriteRenderer>() : null;
+        return renderer != null ? renderer.sprite : null;
+    }
+
     /// <summary>
-    /// 死地动画控制器解析（先例：PatchEconomy_BankAssistants.TryResolveControllers）：
-    /// FindObjectsOfTypeAll 按名匹配 + LoadAll 兜底。解析失败只缺皮肤。
+    /// 先按名匹配已加载的控制器，再查死地 biome 的 animatorSwapPool。
+    /// 解析失败只缺皮肤。
     /// </summary>
     private static void ResolveDeadlandsController()
     {
@@ -550,12 +564,17 @@ public static class PatchRoles_Crossbowman
             }
             if (found == null)
             {
-                var loaded = Resources.LoadAll<RuntimeAnimatorController>("");
-                if (loaded != null)
+                BiomeHolder holder = BiomeHolder.Inst;
+                if (holder != null)
                 {
-                    for (int i = 0; i < loaded.Length; i++)
+                    int index = BiomeHolder.DeadlandsBiomeIndex;
+                    found = FindDeadlandsSwapController(holder.GetBiomeSwapDataForIndex(index));
+                    var paths = holder.biomePathStrings;
+                    if (found == null && paths != null && index >= 0 && index < paths.Length)
                     {
-                        if (loaded[i] != null && loaded[i].name == SoldierControllerName) { found = loaded[i]; break; }
+                        string path = paths[index];
+                        BiomeData data = !string.IsNullOrEmpty(path) ? Resources.Load<BiomeData>(path) : null;
+                        if (data != null) found = FindDeadlandsSwapController(data.swapData);
                     }
                 }
             }
@@ -570,6 +589,19 @@ public static class PatchRoles_Crossbowman
         {
             KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Crossbowman/controller] " + e);
         }
+    }
+
+    private static RuntimeAnimatorController FindDeadlandsSwapController(BiomeSwapData swapData)
+    {
+        var swaps = swapData != null ? swapData.animatorSwapPool : null;
+        for (int i = 0; swaps != null && i < swaps.Count; i++)
+        {
+            var entry = swaps[i];
+            if (entry == null) continue;
+            RuntimeAnimatorController candidate = entry.swap;
+            if (candidate != null && candidate.name == SoldierControllerName) return candidate;
+        }
+        return null;
     }
 
     // ============================================================

@@ -321,7 +321,7 @@ internal static class SpecialTowerRebuild
 
         // Candidate B: Resources.LoadAll scans subdirectories, which
         // Resources.Load cannot do (repo precedent: LoadAll<WarriorGhostLeader>).
-        var scanned = Resources.LoadAll<Ballista>("");
+        var scanned = Resources.LoadAll<Ballista>("Prefabs/Buildings and Interactive");
         if (scanned != null)
         {
             for (int i = 0; i < scanned.Length; i++)
@@ -359,7 +359,7 @@ internal static class SpecialTowerRebuild
     private static List<GameObject> CollectFireTowerCandidates()
     {
         var candidates = new List<GameObject>();
-        var scanned = Resources.LoadAll<FireTower>("");
+        var scanned = Resources.LoadAll<FireTower>("Prefabs/Buildings and Interactive");
         if (scanned != null)
         {
             for (int i = 0; i < scanned.Length; i++)

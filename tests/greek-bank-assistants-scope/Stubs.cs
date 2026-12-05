@@ -308,10 +308,17 @@ namespace UnityEngine
     public static class Resources
     {
         public static readonly List<Object> Assets = new List<Object>();
+        public static readonly Dictionary<string, GameObject> Prefabs = new(StringComparer.OrdinalIgnoreCase);
         public static int FindCalls;
 
+        public static T Load<T>(string path) where T : Object
+            => Prefabs.TryGetValue(path, out GameObject prefab) ? prefab as T : null;
+
         public static Il2CppArrayBase<T> LoadAll<T>(string path) where T : Object
-            => new Il2CppArrayBase<T>(Assets.OfType<T>().Where(item => !Object.IsNull(item)).ToArray());
+            => new Il2CppArrayBase<T>(Prefabs
+                .Where(pair => pair.Key.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase))
+                .Select(pair => pair.Value.GetComponent<Banker>())
+                .OfType<T>().Where(item => !Object.IsNull(item)).ToArray());
 
         public static Il2CppArrayBase<T> FindObjectsOfTypeAll<T>() where T : Object
         {

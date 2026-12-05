@@ -99,6 +99,7 @@ public static class PatchEconomy_BankAssistants
     // creation order/size of the main banker; the prefab keeps only the neutral native scale.
     private static readonly float[] GreekVisualScaleY = new float[AssistantSlotCount];
     private static readonly Pool[] Pools = new Pool[AssistantSlotCount];
+    private static Banker _bankerPrefab;
     private static Il2CppArrayBase<Banker> _allBankerPrefabs;
     private static bool _registeredCoordinatorType;
     private static bool _loggedControllerSet;
@@ -518,9 +519,18 @@ public static class PatchEconomy_BankAssistants
 
     private static Banker FindBankerPrefab()
     {
-        if (_allBankerPrefabs == null) _allBankerPrefabs = Resources.LoadAll<Banker>("");
+        if (_bankerPrefab != null) return _bankerPrefab;
+        GameObject prefab = Resources.Load<GameObject>("Prefabs/Characters/Banker");
+        Banker direct = prefab != null ? prefab.GetComponent<Banker>() : null;
+        if (direct != null && string.Equals(direct.gameObject.name, "Banker", StringComparison.OrdinalIgnoreCase))
+        {
+            _bankerPrefab = direct;
+            return _bankerPrefab;
+        }
+
+        _allBankerPrefabs ??= Resources.LoadAll<Banker>("Prefabs/Characters");
         Banker fallback = null;
-        for (int i = 0; i < _allBankerPrefabs.Length; i++)
+        for (int i = 0; _allBankerPrefabs != null && i < _allBankerPrefabs.Length; i++)
         {
             Banker candidate = _allBankerPrefabs[i];
             if (candidate == null) continue;
