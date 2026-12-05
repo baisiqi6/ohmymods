@@ -38,6 +38,7 @@ internal static class Program
         Case("disabled mod leaves front shield depth native", DisabledShieldDepth);
         Case("delayed shield path also corrects depth before checking RPC readiness", DelayedShieldDepth);
         Case("both Worker hooks correct an already-equipped front shield restored from save", RestoredShieldDepth);
+        Case("shield queue equips ready users without a scene scan and drains ineligible entries", ShieldQueueTiming);
 
         Console.WriteLine(_failures == 0
             ? "native-scale-timing: ALL PASS — " + _checks + " checks"
@@ -194,6 +195,40 @@ internal static class Program
         shield.localPosition.z = 0f;
         Worker_OnEnable_Patch.TryEquipShieldAfterRegistration(worker);
         Equal(-0.001f, shield.localPosition.z, "delayed path corrects depth before HasShield early return");
+    }
+
+    private static void ShieldQueueTiming()
+    {
+        var (worker, _) = WorkerWithShield();
+        var user = worker.GetComponent<KingdomEnhancedMod.NpcShieldUser>();
+        user.character = worker;
+        user.damageable = worker.gameObject.AddComponent<Damageable>();
+        user.parentHeaderRef = new CRPCHeader();
+        Time.frameCount = 10;
+        ScaleRegistryHolder.QueueShieldEquip(user);
+        var update = typeof(ScaleRegistryHolder).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic)
+            .CreateDelegate<Action>(ScaleRegistryHolder.Instance);
+        update();
+        Equal(0, user.ShieldEquipCalls, "no equip on the enqueue frame");
+        Time.frameCount++;
+        update();
+        Equal(1, user.ShieldEquipCalls, "registered user equips on the ready frame");
+
+        user.enabled = false;
+        ScaleRegistryHolder.QueueShieldEquip(user);
+        Time.frameCount++;
+        update();
+        user.enabled = true;
+        update();
+        Equal(1, user.ShieldEquipCalls, "inactive entry drained without equipping");
+
+        NetworkBigBoss.HasWorldAuth = false;
+        ScaleRegistryHolder.QueueShieldEquip(user);
+        Time.frameCount++;
+        update();
+        NetworkBigBoss.HasWorldAuth = true;
+        update();
+        Equal(1, user.ShieldEquipCalls, "non-authority entry drained without equipping");
     }
 
     private static (Worker, Transform) WorkerWithShield(string name = "Worker_norselands(Clone)", float z = 0f,
