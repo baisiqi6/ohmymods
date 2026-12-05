@@ -179,12 +179,6 @@ public static class PatchEconomy_BankAssistants
         _registeredCoordinatorType = true;
     }
 
-    internal static bool IsAssistantPositionSync(PositionSync positionSync)
-    {
-        return positionSync != null && positionSync.gameObject != null
-            && positionSync.gameObject.name.StartsWith(ASSISTANT_PREFIX, StringComparison.Ordinal);
-    }
-
     internal static void EnsurePools(Banker banker, PoolManager poolManager)
     {
         // 固定 synced pool 只属于希腊世界：其他世界不得把本 mod 的池塞进原生池表。
@@ -1658,8 +1652,11 @@ public class BankAssistantCoordinator : MonoBehaviour
     internal static void TickPendingCleanup()
     {
         if (!_cleanupPending) return;
-        bool foreign = GreekBankScope.Current() == GreekBankScope.Scope.Inactive;
-        ResetAll(true, _cleanupDestroyActors || foreign, _cleanupSyncDespawn || foreign);
+        GreekBankScope.Scope scope = GreekBankScope.Current();
+        bool foreign = scope == GreekBankScope.Scope.Inactive;
+        // A Greek client can still animate live actors while native cleanup is deferred.
+        if (scope != GreekBankScope.Scope.Active) BankAssistantClientAnimation.Clear();
+        RunCleanup(_cleanupDestroyActors || foreign, _cleanupSyncDespawn || foreign);
     }
 
     private static bool TryRestoreClaim(DroppableCurrency coin, GameObject actor, PickUpPolicy original)
@@ -3110,6 +3107,12 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     private static void ResetAll(bool releaseClaims, bool destroyActors, bool syncDespawn = false)
     {
+        BankAssistantClientAnimation.Clear();
+        RunCleanup(destroyActors, syncDespawn);
+    }
+
+    private static void RunCleanup(bool destroyActors, bool syncDespawn)
+    {
         TaxCollectionResetHook?.Invoke(false);
         PatchEconomy_AutoRestock.Reset(false);
         AutoRestockCounts.Reset();
@@ -3388,7 +3391,7 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
         if (gameObject != null)
         {
             GreekScaleScope.Restore(transform);
-            PositionSync_BankAssistantAnimation_Patch.Forget(gameObject.GetInstanceID());
+            BankAssistantClientAnimation.Forget(gameObject.GetInstanceID());
             // 传送表现按当前 instanceId 清槽并归还 enabled：旧 hidden 绝不带到新 life。
             BankAssistantTeleportVisuals.Forget(gameObject.GetInstanceID());
             // 新四槽的 atlas 显示状态同纪律：旧 life 的 sprite/相位不带进复用实例。
@@ -3403,51 +3406,39 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
     /// </summary>
     private void LateUpdate()
     {
+        if (gameObject == null) return;
+        BankAssistantClientAnimation.Tick(gameObject);
         PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(gameObject);
     }
 }
 
-/// <summary>
-/// PositionSync does not drive animation when a lightweight assistant has no Mover.
-/// This local visual-only postfix derives Speed from received position deltas on clients;
-/// authority animation is driven directly by the coordinator.
-/// </summary>
-[HarmonyPatch(typeof(PositionSync), nameof(PositionSync.Update))]
-public static class PositionSync_BankAssistantAnimation_Patch
+/// <summary>Client visual speed for lightweight assistants without a Mover.</summary>
+internal static class BankAssistantClientAnimation
 {
-    private static readonly Dictionary<int, Vector3> LastPositions = new();
-    private static readonly Dictionary<int, float> LastTimes = new();
-    private static readonly int SpeedParameter = Animator.StringToHash("Speed");
-
-    public static void Forget(int instanceId)
+    private struct Sample
     {
-        LastPositions.Remove(instanceId);
-        LastTimes.Remove(instanceId);
+        public Vector3 Position;
+        public float Time;
+        public Animator Animator;
     }
 
-    [HarmonyPostfix]
-    public static void Postfix(PositionSync __instance)
-    {
-        // 纯本地视觉补间，只作用于本 mod 的助手 actor（只可能在希腊世界存在）；
-        // 不因无主机权限关闭，但离开希腊后不再驱动旧对象。
-        if (!GreekBankScope.IsActive || NetworkBigBoss.HasWorldAuth
-            || !PatchEconomy_BankAssistants.IsAssistantPositionSync(__instance)) return;
+    private static readonly Dictionary<int, Sample> Samples = new();
+    private static readonly int SpeedParameter = Animator.StringToHash("Speed");
 
-        GameObject actor = __instance.gameObject;
+    internal static void Tick(GameObject actor)
+    {
+        if (!GreekBankScope.IsActive || NetworkBigBoss.HasWorldAuth || actor == null) return;
         int id = actor.GetInstanceID();
         Vector3 position = actor.transform.position;
         float now = Time.unscaledTime;
-        float speed = 0f;
-        if (LastPositions.TryGetValue(id, out Vector3 lastPosition)
-            && LastTimes.TryGetValue(id, out float lastTime))
-        {
-            float elapsed = now - lastTime;
-            if (elapsed > 0.0001f) speed = Mathf.Abs(position.x - lastPosition.x) / elapsed;
-        }
-        LastPositions[id] = position;
-        LastTimes[id] = now;
-
-        Animator animator = actor.GetComponent<Animator>();
+        bool hasSample = Samples.TryGetValue(id, out Sample sample);
+        float elapsed = now - sample.Time;
+        float speed = hasSample && elapsed > 0.0001f ? Mathf.Abs(position.x - sample.Position.x) / elapsed : 0f;
+        Animator animator = sample.Animator != null ? sample.Animator : actor.GetComponent<Animator>();
+        Samples[id] = new Sample { Position = position, Time = now, Animator = animator };
         if (animator != null) animator.SetFloat(SpeedParameter, speed);
     }
+
+    internal static void Forget(int instanceId) => Samples.Remove(instanceId);
+    internal static void Clear() => Samples.Clear();
 }
