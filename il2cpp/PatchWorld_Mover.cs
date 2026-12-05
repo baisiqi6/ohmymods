@@ -10,7 +10,9 @@ namespace KingdomEnhancedMod;
 /// 实现原理（沿用 Mono 版 Patch_Mover v3 的结论）：
 ///   - 玩家（Player）是 Rewired 输入直接控制，每帧调 Mover.SetSpeed(walkSpeed/runSpeed, direction)
 ///     （不走 SetGoal）；SetSpeed 直接写 _moveSpeed（GoalMode.Off，不走 Lerp）。
-///   - 在 SetSpeed / SetSpeedToGoal 前用 prefix 缩放 moveSpeed 参数即真实生效；幂等（每次只乘一次）。
+///   - 在两个单槽 SetSpeed 重载前缩放 moveSpeed 参数。
+///   - 2.4.8 的 SetSpeedToGoal 与 FaceInfo.set_meanLine 等方法共享原生地址，
+///     其中值类型调用会把栈指针传给 Mover detour，因此只挂玩家实际调用的 SetSpeed。
 ///   - 只对 Player 生效（单位速度不受影响），speed &lt;= 0 不动，上限 MaxSpeedCap。
 /// IL2CPP 变化：Mono 的 ConditionalWeakTable&lt;Mover,Player&gt; 缓存弃用（Il2Cpp 对象缓存表不可靠），
 ///   改为每次 prefix 内联 GetComponent&lt;Player&gt;()（每帧一次，开销可忽略）。
@@ -38,11 +40,6 @@ public static class PatchWorld_Mover
     [HarmonyPatch(nameof(Mover.SetSpeed), new[] { typeof(float), typeof(int) })]
     [HarmonyPrefix]
     public static void SetSpeedDir_Prefix(Mover __instance, ref float moveSpeed)
-        => ScalePlayerSpeed(__instance, ref moveSpeed);
-
-    [HarmonyPatch(nameof(Mover.SetSpeedToGoal))]
-    [HarmonyPrefix]
-    public static void SetSpeedToGoal_Prefix(Mover __instance, ref float moveSpeed)
         => ScalePlayerSpeed(__instance, ref moveSpeed);
 
     private static void ScalePlayerSpeed(Mover __instance, ref float moveSpeed)
