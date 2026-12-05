@@ -4,6 +4,20 @@ using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
 
+#if ANDROID
+#if KTC_GAME_248
+using SlashRoutine = Il2Cpp.Knight._Slash_d__169;
+#else
+using SlashRoutine = Il2Cpp.Knight._Slash_d__168;
+#endif
+#else
+#if KTC_GAME_248
+using SlashRoutine = Knight._Slash_d__169;
+#else
+using SlashRoutine = Knight._Slash_d__168;
+#endif
+#endif
+
 namespace KingdomEnhancedMod;
 
 /// <summary>
@@ -195,11 +209,11 @@ public static class PatchRoles_DeadlandsPowers
     internal sealed class SlashLease
     {
         internal readonly IntPtr KnightPtr;
-        internal readonly Knight._Slash_d__168 Iterator;
+        internal readonly SlashRoutine Iterator;
         internal float Heartbeat;
         internal bool Retired;
 
-        internal SlashLease(IntPtr knightPtr, Knight._Slash_d__168 iterator)
+        internal SlashLease(IntPtr knightPtr, SlashRoutine iterator)
         {
             KnightPtr = knightPtr;
             Iterator = iterator;
@@ -560,7 +574,7 @@ public static class Archer_ShootCoroutine_DeadlandsInterval_Patch
 }
 
 // ============================================================
-// Knight._Slash_d__168.MoveNext：
+// SlashRoutine.MoveNext：
 // prefix：已终止枚举器直接 false；state==0 注册/接管，活跃 owner 每调用心跳。
 // 接管先将旧 owner 标为终止，迟到 MoveNext 不得恢复共享 _hitObjects 写入。
 // postfix 用 __state 检查本次 lease 是否在原生调用中被禁用/接管。
@@ -568,11 +582,11 @@ public static class Archer_ShootCoroutine_DeadlandsInterval_Patch
 // _hitObjects 去重不变；精确 2x 受帧率/守卫门限制，有界）
 // ============================================================
 
-[HarmonyPatch(typeof(Knight._Slash_d__168), "MoveNext")]
+[HarmonyPatch(typeof(SlashRoutine), "MoveNext")]
 public static class Knight_SlashCoroutine_Deadlands_Patch
 {
     [HarmonyPrefix]
-    private static bool Prefix(ref bool __result, Knight._Slash_d__168 __instance,
+    private static bool Prefix(ref bool __result, SlashRoutine __instance,
         out PatchRoles_DeadlandsPowers.SlashLease __state)
     {
         __state = null;
@@ -639,7 +653,7 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
     private static bool _loggedOverlap;
 
     [HarmonyPostfix]
-    private static void Postfix(ref bool __result, Knight._Slash_d__168 __instance,
+    private static void Postfix(ref bool __result, SlashRoutine __instance,
         PatchRoles_DeadlandsPowers.SlashLease __state)
     {
         try

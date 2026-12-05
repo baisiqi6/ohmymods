@@ -1522,6 +1522,32 @@ public static class PatchDivine_FriendlyTroll
         [HarmonyPostfix]
         private static void Postfix(Troll __instance, bool newAuthorityState)
         {
+#if IL2CPP
+            try
+            {
+                // Check the wrapper without invoking Unity equality on an unverified native receiver.
+                if (__instance is null) return;
+                IntPtr pointer = __instance.Pointer;
+                if (pointer == IntPtr.Zero) return;
+
+                IntPtr expectedClass = Il2CppClassPointerStore<Troll>.NativeClassPtr;
+                if (expectedClass == IntPtr.Zero)
+                {
+                    System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Troll).TypeHandle);
+                    expectedClass = Il2CppClassPointerStore<Troll>.NativeClassPtr;
+                }
+                if (expectedClass == IntPtr.Zero) return;
+
+                IntPtr actualClass = IL2CPP.il2cpp_object_get_class(pointer);
+                if (actualClass == IntPtr.Zero || (actualClass != expectedClass
+                    && !IL2CPP.il2cpp_class_is_assignable_from(expectedClass, actualClass))) return;
+            }
+            catch (Exception e)
+            {
+                TryLogErrorOnce("Troll authority change native class check failed", e);
+                return;
+            }
+#endif
             if (ModConfig.Enabled.Value && newAuthorityState)
                 DesignateFromStableIdentity(__instance);
         }

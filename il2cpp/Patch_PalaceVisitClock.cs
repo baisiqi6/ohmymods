@@ -872,7 +872,7 @@ internal static class PalaceVisitClock
 
             UnityEngine.SceneManagement.Scene directorScene = instance != null ? instance.gameObject.scene : default;
             UnityEngine.SceneManagement.Scene gameScene = game.gameObject.scene;
-            o.SceneHandle = directorScene.handle;
+            o.SceneHandle = (int)directorScene.handle;
             o.SceneName = directorScene.name;
 
             bool ptrOk = o.LoadedPtr != 0 && o.OwnerPtr != 0 && o.CampaignPtr != 0 && o.GamePtr != 0

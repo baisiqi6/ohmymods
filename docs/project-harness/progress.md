@@ -1,3 +1,16 @@
+## 2026-12-05 — #339 Windows 2.4.8（Pharaoh Lands / Unity 6000.3.8f1 + Metadata v39）阶段 1 底座升级
+
+- **目标与边界**：完成 `ohmymods`（`il2cpp/`）对官方新 DLC 基线 **Windows 2.4.8**（BuildId `27119675`，Unity `6000.3.8f1`，IL2CPP Metadata `v39`）的底座适配与 4 处实测原生 RVA 地址折叠（Pitfall #41）修复，同时保持 `2.4.0`（Mac）、`2.4.3`（Windows）与 Android 源码兼容。本轮为 **阶段 1（底座升级）**，Pharaoh Lands（`Egypt` biome）新机制适配延至阶段 2；未改动 Steam 正式目录、未触碰旧 `2.4.3` 测试副本、实存档事前已备份且启动前后 SHA256 保持一致。
+- **底座与源码改动（15 个源码/配置文档文件，分支 `feat/win248-pharaoh-stage1-339`）**：
+  - `BepInEx 6.0.0-be.793+dbc82f0` + `SamboyCoding/Cpp2IL@558ddd9` 上游 PR `#548` 空属性补丁在独立 `2.4.8` 测试副本上跑通 Metadata `v39` 解析并生成全部 139 个 interop DLL（核验 `Haglet-Assembly-CSharp-02.dll` 仅含 246 个 Haglet 内部类、零引用冲突；`global::Rendering` 因 `heatHazeCaptureExcludeMask` 填补 `0x2C` 对齐空洞，`reflectionMask=0x28` 与 `renderReflections=0x93` 保持不变）。
+  - `ProjectSettings.shared.props` 显式支持互斥三版本 `GameInteropVersion=2.4.0/2.4.3/2.4.8`（1:1 对应无宏 / `KTC_GAME_243` / `KTC_GAME_248`）；`Net6NullableAttribute.cs` 补齐 `NullableContextAttribute(byte)` 消除 Unity `6000.3.8f1` `UnityEngine.CoreModule` 空桩引起的 107 处 `CS0656`；`Patch_PalaceVisitClock.cs` 显式 `(int)directorScene.handle` 消除 `SceneHandle -> long` `CS0457`。
+  - 5 个 2.4.3 宏文件（`CoinCourierPersistence(.Hooks)`、`HeroNativeRights`、`PatchShared_ScanCache`、`SharedBankNative`）扩展至 `KTC_GAME_243 || KTC_GAME_248`；`PatchRoles_DeadlandsPowers`（`Knight._Slash_d__169`）与 `Patch_HeavyShieldRebound`（`Troll._PauseMotion_d__117`）按版本+`ANDROID` 绑定状态机；`HeavyShieldNativeKeyReader` 在 `KTC_GAME_248` 锁定 `Dictionary<,>.get_Item` token `100676116`。
+  - **Pitfall #41 原生 RVA 地址折叠修复**（全量 277 个 Hook 目标针对 `2.4.8` `GameAssembly.dll` 核验）：`PatchWorld_Mover` 移除与值类型 `FaceInfo.set_meanLine` 折叠（x9）的 `Mover.SetSpeedToGoal`；`PatchWorld_BallistaBolt` 移除折叠（x14，含 `ItemOfPower.get_ItemCooldown` 与值类型 `PerformanceDataRecord.get_GpuFrameTime`）且在 `Bolt.Launch` 内联的 `BoltData.get_ShootForce`，改为单槽 `Bolt.get_ShootForce` Postfix + 单槽 `Bolt.Launch` 临时借用/Finalizer 还原（`_launchDepth` 防非内联平台双重乘算）；`PatchDivine_HermesStaff`（`CanActivate` x7，含 `StaffOfRa`）与 `PatchDivine_FriendlyTroll`（`HandleAuthorityChange` x23）入口增加 `#if IL2CPP` 原生类型归属守卫。
+- **审查与验证（分层留证）**：
+  - 实现委派 Codex `gpt-6.2-sol high`，事后独立只读对抗审查 Codex `gpt-6.2-astra high`（两项 P1：`Ballista.Update` 直调 `Bolt.get_ShootForce` 绕过 `TrackTarget`、以及 `ANDROID` 顶层别名缺 `Il2Cpp.` 前缀，均已一手复核并修复）。
+  - 编译与静态核验：`2.4.8 Release`、`2.4.8 Debug`、`2.4.3 Release`、`2.4.0 Release` 全部 `NoDeploy` **`0W0E`**；负向 `2.4.9` 校验如期失败；已编译 `2.4.8` DLL 369 个 Patch 类 / 522 条 Hook 绑定零缺失零参数名失配；6 组受影响回归全绿（`native-key` 109、`friendly-troll-friendlyfire` 26、`heavy-shield-runtime` 1,663、`knight-powers` 31、`perf-hotpath-275` 全组、`windows243-release` 7/0）。
+  - Windows `2.4.8` 独立副本受控无头启动冒烟：`KingdomEnhancedMod v11.1.0` 加载并完成全部 Harmony/ClassInjector/Palace/ModPanel 注册、`Chainloader startup complete` 后平稳运行 6s、`KingdomEnhancedMod.cfg` 正常生成、`Player.log` 零真实异常、实存档哈希零改动。**边界说明**：本轮实机仅覆盖冷启动加载与主界面冒烟，旧世界（希腊等）交互式游玩、保存读档往返、Android 真机编译与 Mac 2.4.8 迁移尚待后续分别验证；Issue #339 保持开放。
+
 ## 2026-12-02 — #275 批次 1C+1D 实机 ABBA/安装/全栈剖面与批次 1E+1F 纯 Mod 瘦身收尾 PR
 
 - **PR #331（批次 1C+1D + 武士首冲冰冻根治）已合并（`3acf465`）并完成 Windows 2.4.3 4 臂串行 ABBA 实测与安装**：

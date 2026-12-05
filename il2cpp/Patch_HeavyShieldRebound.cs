@@ -1,6 +1,20 @@
 using System;
 using UnityEngine;
 
+#if ANDROID
+#if KTC_GAME_248
+using PauseMotionRoutine = Il2Cpp.Troll._PauseMotion_d__117;
+#else
+using PauseMotionRoutine = Il2Cpp.Troll._PauseMotion_d__114;
+#endif
+#else
+#if KTC_GAME_248
+using PauseMotionRoutine = Troll._PauseMotion_d__117;
+#else
+using PauseMotionRoutine = Troll._PauseMotion_d__114;
+#endif
+#endif
+
 namespace KingdomEnhancedMod;
 
 // One Troll.ApplyCollisionDamage call's positive block witness. The ingress stack's
@@ -107,7 +121,7 @@ internal static class HeavyShieldRebound
     }
 
     private static bool TryPrepare(HeavyShieldTrollScope scope, Troll troll, Damageable target,
-        out Troll._PauseMotion_d__114 pause, out int away, out Vector2 force)
+        out PauseMotionRoutine pause, out int away, out Vector2 force)
     {
         pause = null;
         away = 0;
@@ -141,7 +155,7 @@ internal static class HeavyShieldRebound
         var current = troll._pauseMotion;
         if (!scope.DamageReturnKnown || current == null || current.Pointer == scope.OldPause
             || current.Pointer == scope.DamageReturnPause) return false;
-        pause = current.TryCast<Troll._PauseMotion_d__114>();
+        pause = current.TryCast<PauseMotionRoutine>();
         if (pause == null) return false;
         var owner = pause.__4__this;
         if (owner == null || owner.Pointer != troll.Pointer) return false;

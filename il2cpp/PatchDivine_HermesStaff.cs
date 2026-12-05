@@ -95,6 +95,9 @@ internal static class AndroidDivineParametersScope
 #else
 using System;
 using HarmonyLib;
+#if IL2CPP
+using Il2CppInterop.Runtime;
+#endif
 using UnityEngine;
 
 namespace KingdomEnhancedMod;
@@ -210,6 +213,24 @@ public static class PatchDivine_HermesStaff
     {
         try
         {
+#if IL2CPP
+            // Check the wrapper without invoking Unity equality on an unverified native receiver.
+            if (__instance is null) return;
+            IntPtr pointer = __instance.Pointer;
+            if (pointer == IntPtr.Zero) return;
+
+            IntPtr expectedClass = Il2CppClassPointerStore<HermesStaff>.NativeClassPtr;
+            if (expectedClass == IntPtr.Zero)
+            {
+                System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(HermesStaff).TypeHandle);
+                expectedClass = Il2CppClassPointerStore<HermesStaff>.NativeClassPtr;
+            }
+            if (expectedClass == IntPtr.Zero) return;
+
+            IntPtr actualClass = IL2CPP.il2cpp_object_get_class(pointer);
+            if (actualClass == IntPtr.Zero || (actualClass != expectedClass
+                && !IL2CPP.il2cpp_class_is_assignable_from(expectedClass, actualClass))) return;
+#endif
             ApplyCooldownProfile(__instance);
         }
         catch (Exception e)
