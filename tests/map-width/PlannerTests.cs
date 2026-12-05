@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using KingdomEnhancedMod;
 
 namespace MapWidthTests
@@ -87,44 +88,159 @@ namespace MapWidthTests
                 Check.Equal(100, plan.PlannedWidth, "planned width stays");
             });
 
-            Case.Run("clearing preferred over forest for usable land", () =>
+            Case.Run("short expansion prefers forest even when clearing uses fewer blocks", () =>
             {
-                // 需 +24：12+12（全 Clearing）优先于 8+16（含 Forest）。
-                MapWidthPlan first = MapWidthPlanner.Plan(100, 1f + 24f / 100f, Candidates.Standard());
-                Check.True(first.Success, "must succeed");
-                Check.Equal(24, first.AddedWidth, "added width");
-                Check.Equal(2, first.Paddings.Length, "two blocks");
-                foreach (int index in first.Paddings)
+                var candidates = Candidates.Standard();
+                MapWidthPlan plan = MapWidthPlanner.Plan(24, 2f, candidates);
+                Check.True(plan.Success, "must succeed");
+                Check.Equal(24, plan.AddedWidth, "added width");
+                Check.Equal(3, plan.Paddings.Length, "three forest blocks beat two clearings");
+                foreach (int index in plan.Paddings)
                 {
-                    Check.True(Candidates.Standard()[index].IsClearing, "must use clearing blocks for +24");
-                }
-
-                // 需 +28：16+12（全 Clearing）优先于 20+8（含 Forest）。
-                MapWidthPlan second = MapWidthPlanner.Plan(100, 1.28f, Candidates.Standard());
-                Check.True(second.Success, "must succeed");
-                Check.Equal(28, second.AddedWidth, "added width");
-                foreach (int index in second.Paddings)
-                {
-                    Check.True(Candidates.Standard()[index].IsClearing, "must avoid forest at +28");
+                    Check.False(candidates[index].IsClearing, "must use forest blocks for +24");
                 }
             });
 
-            Case.Run("forest fills only when needed", () =>
+            Case.Run("one clearing supplies the remainder with the fewest total blocks", () =>
             {
-                MapWidthPlan plan = MapWidthPlanner.Plan(100, 1.08f, Candidates.Standard());
+                var candidates = Candidates.Standard();
+                MapWidthPlan plan = MapWidthPlanner.Plan(28, 2f, candidates);
                 Check.True(plan.Success, "must succeed");
-                Check.Equal(8, plan.AddedWidth, "8 must come from forest");
-                Check.Equal(1, plan.Paddings.Length, "single block");
-                Check.False(Candidates.Standard()[plan.Paddings[0]].IsClearing, "the only width-8 candidate");
+                Check.Equal(28, plan.AddedWidth, "exact despite the 4-unit remainder");
+                Check.Equal(2, plan.Paddings.Length, "20+8 beats 12+8+8 with the same clearing count");
+                Check.Equal(1, CountClearings(plan.Paddings, candidates), "only one clearing is needed");
+            });
+
+            Case.Run("single-seam plan interleaves sparse clearings between forest runs", () =>
+            {
+                var candidates = Candidates.Standard();
+                MapWidthPlan plan = MapWidthPlanner.Plan(176, 2f, candidates);
+                Check.True(plan.Success, "must succeed");
+                Check.Equal(176, plan.AddedWidth, "exact width");
+                Check.Equal(2, CountClearings(plan.Paddings, candidates), "two clearings over 176 units");
+                AssertForestBuffers(plan.Paddings, candidates, 48);
             });
 
             Case.Run("norse widths solve exactly", () =>
             {
-                // Norse 无 Small：44 = 20+16+8。
-                MapWidthPlan plan = MapWidthPlanner.Plan(44, 2f, Candidates.Norse());
+                // Norse 无 Small：44 = 20+8+8+8。
+                var candidates = Candidates.Norse();
+                MapWidthPlan plan = MapWidthPlanner.Plan(44, 2f, candidates);
                 Check.True(plan.Success, "must succeed");
                 Check.Equal(44, plan.AddedWidth, "exact norse combination");
                 Check.Equal(88, plan.PlannedWidth, "planned width 2x");
+                Check.Equal(1, CountClearings(plan.Paddings, candidates), "no small clearing required");
+            });
+
+            foreach (var (multiplier, width, clearings) in new[] { (2f, 704, 2), (3f, 1056, 4), (5f, 1760, 8) })
+            {
+                Case.Run("Egypt island 1 retains continuous forest at " + multiplier + "x", () =>
+                {
+                    var candidates = Candidates.Standard();
+                    MapWidthPlan plan = MapWidthPlanner.Plan(352, multiplier, candidates, 2);
+                    Check.True(plan.Success, "must succeed");
+                    Check.Equal(width, plan.PlannedWidth, "exact total width");
+                    Check.Equal(width - 352, plan.Paddings.Sum(i => candidates[i].Width), "exact added width");
+                    int[][] seams = MapWidthPlanner.DistributeToSeams(plan.Paddings, candidates, 2);
+                    Check.Equal(2, seams.Length, "two seams");
+                    foreach (int[] seam in seams)
+                    {
+                        Check.Equal(clearings, CountClearings(seam, candidates), "clearings per seam");
+                        Check.Equal((width - 352) / 2, seam.Sum(i => candidates[i].Width), "equal added seam widths");
+                        AssertForestBuffers(seam, candidates, 48);
+                    }
+                });
+            }
+
+            Case.Run("three seams use exactly two large and one medium clearing to match parity", () =>
+            {
+                var candidates = Candidates.Standard();
+                MapWidthPlan plan = MapWidthPlanner.Plan(352, 2f, candidates, 3);
+                Check.True(plan.Success, "must succeed");
+                Check.Equal(704, plan.PlannedWidth, "exact total width");
+                Check.True(plan.Paddings.Select(i => candidates[i].Width).OrderBy(width => width)
+                    .SequenceEqual(Enumerable.Repeat(8, 37).Concat(new[] { 16, 20, 20 })), "exact 352-unit composition");
+                foreach (int[] seam in MapWidthPlanner.DistributeToSeams(plan.Paddings, candidates, 3))
+                {
+                    Check.Equal(1, CountClearings(seam, candidates), "exactly one clearing per seam");
+                    AssertForestBuffers(seam, candidates, 8);
+                }
+            });
+
+            Case.Run("six short seams add no cadence clearings", () =>
+            {
+                var candidates = Candidates.Standard();
+                MapWidthPlan plan = MapWidthPlanner.Plan(300, 2f, candidates, 6);
+                Check.True(plan.Success, "must succeed");
+                Check.Equal(600, plan.PlannedWidth, "exact total width");
+                Check.Equal(1, CountClearings(plan.Paddings, candidates), "only the 4-unit remainder needs a clearing");
+                int[][] seams = MapWidthPlanner.DistributeToSeams(plan.Paddings, candidates, 6);
+                Check.Equal(300, seams.Sum(seam => seam.Sum(i => candidates[i].Width)), "all 300 units distributed");
+                foreach (int[] seam in seams) AssertForestBuffers(seam, candidates, 8);
+            });
+
+            Case.Run("nonpositive plan seam counts use the default single seam", () =>
+            {
+                var candidates = Candidates.Standard();
+                var single = MapWidthPlanner.Plan(176, 2f, candidates);
+                foreach (int seamCount in new[] { 0, -2 })
+                {
+                    var plan = MapWidthPlanner.Plan(176, 2f, candidates, seamCount);
+                    Check.True(plan.Success, "nonpositive seam count must not reject the plan");
+                    Check.True(single.Paddings.SequenceEqual(plan.Paddings), "same order as the default seam");
+                }
+            });
+
+            Case.Run("single terrain types still produce exact minimum-block plans", () =>
+            {
+                foreach (bool isClearing in new[] { false, true })
+                {
+                    var candidates = Candidates.Standard().Where(c => c.IsClearing == isClearing).ToArray();
+                    MapWidthPlan plan = MapWidthPlanner.Plan(160, 2f, candidates, 2);
+                    Check.True(plan.Success, "must succeed with only one terrain type");
+                    Check.Equal(320, plan.PlannedWidth, "exact total width");
+                    Check.Equal(isClearing ? 8 : 20, plan.Paddings.Length, "fewest blocks");
+                    Check.Equal(160, plan.Paddings.Sum(i => candidates[i].Width), "exact padding sum");
+                }
+            });
+
+            Case.Run("missing width-16 clearing steps down to nearest even cadence instead of forest-only fallback", () =>
+            {
+                var candidates = new[]
+                {
+                    new MapWidthCandidate("Forest_Blocks|3|8", 8, false),
+                    new MapWidthCandidate("Clearing Small_Blocks|5|12", 12, true),
+                    new MapWidthCandidate("Clearing Large_Blocks|5|20", 20, true),
+                };
+                // W0=352, 5x, seams=3 -> +1408, target=15（奇数乘 12/20 无法整除 8）-> 自动降 1 步取 14x20 + 141x8 = 1408。
+                MapWidthPlan plan = MapWidthPlanner.Plan(352, 5f, candidates, 3);
+                Check.True(plan.Success, "must succeed");
+                Check.Equal(1760, plan.PlannedWidth, "exact total width");
+                Check.Equal(14, CountClearings(plan.Paddings, candidates), "14 large clearings instead of 0");
+                int[][] seams = MapWidthPlanner.DistributeToSeams(plan.Paddings, candidates, 3);
+                Check.Equal(1408, seams.Sum(seam => seam.Sum(i => candidates[i].Width)), "all 1408 units distributed");
+                foreach (int[] seam in seams)
+                {
+                    int c = CountClearings(seam, candidates);
+                    Check.True(c == 4 || c == 5, "each seam keeps 4 or 5 clearings, got " + c);
+                    AssertForestBuffers(seam, candidates, 56);
+                }
+            });
+
+            Case.Run("inexact cadence construction falls back to the exact DP solution", () =>
+            {
+                var candidates = new[]
+                {
+                    new MapWidthCandidate("Forest", 7, false),
+                    new MapWidthCandidate("Clearing Large", 19, true),
+                    new MapWidthCandidate("Clearing Medium", 15, true),
+                };
+                // 168-19-19=130，168-19-15=134，均不能用 7 宽森林填齐。
+                MapWidthPlan plan = MapWidthPlanner.Plan(168, 2f, candidates, 2);
+                Check.True(plan.Success, "must succeed");
+                Check.Equal(336, plan.PlannedWidth, "exact total width");
+                Check.Equal(168, plan.Paddings.Sum(i => candidates[i].Width), "exact padding sum");
+                Check.Equal(0, CountClearings(plan.Paddings, candidates), "keep the exact forest-only solution");
             });
 
             Case.Run("error stays within half of the smallest block", () =>
@@ -147,27 +263,31 @@ namespace MapWidthTests
 
             Case.Run("input ordering does not change the plan", () =>
             {
-                MapWidthPlan basePlan = MapWidthPlanner.Plan(150, 1.4f, Candidates.Standard());
-                Check.True(basePlan.Success, "baseline plan");
-                var reversed = Candidates.Standard();
+                var candidates = Candidates.Standard();
+                candidates.Add(new MapWidthCandidate("Other Forest", 8, false));
+                candidates.Add(new MapWidthCandidate("Other Clearing", 20, true));
+                var reversed = new List<MapWidthCandidate>(candidates);
                 reversed.Reverse();
-                MapWidthPlan other = MapWidthPlanner.Plan(150, 1.4f, reversed);
-                Check.True(other.Success, "permuted plan");
-                Check.Equal(basePlan.AddedWidth, other.AddedWidth, "same added width");
-                if (basePlan.Paddings.Length != other.Paddings.Length) throw new Exception("padding count differs");
-                for (int i = 0; i < basePlan.Paddings.Length; i++)
+                foreach (var (baseline, seamCount) in new[] { (60, 1), (352, 3) })
                 {
-                    Check.Equal(Candidates.Standard()[basePlan.Paddings[i]].Width,
-                        reversed[other.Paddings[i]].Width, "same padding width sequence");
+                    MapWidthPlan basePlan = MapWidthPlanner.Plan(baseline, 2f, candidates, seamCount);
+                    MapWidthPlan other = MapWidthPlanner.Plan(baseline, 2f, reversed, seamCount);
+                    Check.True(basePlan.Success && other.Success, "both plans succeed");
+                    Check.Equal(basePlan.AddedWidth, other.AddedWidth, "same added width");
+                    Check.True(basePlan.Paddings.Select(i => candidates[i].Key)
+                        .SequenceEqual(other.Paddings.Select(i => reversed[i].Key)), "same padding keys in the same order");
                 }
             });
 
             Case.Run("normal big island at the cap is not rejected by a small limit", () =>
             {
                 // W0 = 2^19（远超任何正常岛），2x 目标恰在上限内：必须成功而不是被小上限挡掉。
-                MapWidthPlan plan = MapWidthPlanner.Plan(1 << 19, 2f, Candidates.Standard());
+                var candidates = Candidates.Standard();
+                MapWidthPlan plan = MapWidthPlanner.Plan(1 << 19, 2f, candidates);
                 Check.True(plan.Success, "baseline at half cap must still plan: " + plan.Failure);
                 Check.Equal(1 << 19, plan.AddedWidth, "exact at cap");
+                Check.Equal(MapWidthPlanner.MaxTotalWidth, plan.PlannedWidth, "cap is inclusive");
+                Check.Equal(1 << 19, plan.Paddings.Sum(i => candidates[i].Width), "exact padding sum at cap");
             });
 
             Case.Run("no candidates fails", () =>
@@ -207,6 +327,72 @@ namespace MapWidthTests
                 catch (ArgumentOutOfRangeException) { threw = true; }
                 Check.True(threw, "zero seams must throw");
             });
+
+            Case.Run("distribution balances each terrain type, preserving its order and filtering invalid blocks", () =>
+            {
+                var candidates = new[]
+                {
+                    new MapWidthCandidate("Forest A", 8, false),
+                    new MapWidthCandidate("Forest B", 8, false),
+                    new MapWidthCandidate("Forest C", 8, false),
+                    new MapWidthCandidate("Clearing A", 12, true),
+                    new MapWidthCandidate("Clearing B", 16, true),
+                    new MapWidthCandidate("Invalid", 0, false),
+                };
+                int[][] seams = MapWidthPlanner.DistributeToSeams(
+                    new[] { -1, 1, 4, 5, 2, 0, 6, 3, 0, 1 }, candidates, 3);
+                Check.Equal(3, seams.Length, "one bucket per seam");
+                Check.True(seams[0].SequenceEqual(new[] { 1, 4, 2 }), "first seam has one extra forest and one clearing");
+                Check.True(seams[1].SequenceEqual(new[] { 0, 3, 0 }), "second seam has one extra forest and one clearing");
+                Check.True(seams[2].SequenceEqual(new[] { 1 }), "third seam gets the last forest");
+            });
+
+            Case.Run("scarce forest fills internal gaps before seam edges", () =>
+            {
+                var candidates = Candidates.Standard();
+                int[][] seams = MapWidthPlanner.DistributeToSeams(new[] { 0, 1, 2, 3, 3 }, candidates, 1);
+                Check.True(seams[0].SequenceEqual(new[] { 0, 3, 1, 3, 2 }),
+                    "two forests separate three clearings even without enough blocks for edge buffers");
+            });
+
+            Case.Run("distribution rejects nonpositive seam counts even without padding", () =>
+            {
+                foreach (int seamCount in new[] { 0, -1 })
+                {
+                    bool threw = false;
+                    try { MapWidthPlanner.DistributeToSeams(Array.Empty<int>(), Candidates.Standard(), seamCount); }
+                    catch (ArgumentOutOfRangeException) { threw = true; }
+                    Check.True(threw, "seamCount=" + seamCount + " must throw");
+                }
+            });
+        }
+
+        private static int CountClearings(int[] blocks, IReadOnlyList<MapWidthCandidate> candidates)
+        {
+            int count = 0;
+            foreach (int index in blocks)
+                if (candidates[index].IsClearing) count++;
+            return count;
+        }
+
+        private static void AssertForestBuffers(int[] blocks, IReadOnlyList<MapWidthCandidate> candidates, int minInteriorWidth)
+        {
+            bool seenClearing = false;
+            int forestWidth = 0;
+            foreach (int index in blocks)
+            {
+                MapWidthCandidate block = candidates[index];
+                if (!block.IsClearing)
+                {
+                    forestWidth += block.Width;
+                    continue;
+                }
+                Check.True(forestWidth >= (seenClearing ? minInteriorWidth : 8),
+                    "a clearing must have enough preceding forest, got " + forestWidth);
+                seenClearing = true;
+                forestWidth = 0;
+            }
+            Check.True(!seenClearing || forestWidth >= 8, "trailing forest buffer");
         }
     }
 }

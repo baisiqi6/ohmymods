@@ -54,6 +54,53 @@ namespace MapWidthTests
                 Check.Equal(0, TestLog.Warnings.Count, "no warnings on a supported island");
             });
 
+            Case.Run("large expansion keeps sparse clearings isolated at both legal seams", () =>
+            {
+                TestLog.Clear();
+                Fixture fixture = MakeFixture();
+                LevelBlock[] originals =
+                {
+                    TerrainFactory.Functional("Start_Blocks", 100),
+                    TerrainFactory.Terrain(ForestName, 8, LevelBlockGroup.Forest),
+                    TerrainFactory.Functional("Bridge_Blocks", 108),
+                    TerrainFactory.Terrain(ClearingName, 16, LevelBlockGroup.Clearing),
+                    TerrainFactory.Functional("EndRight_Cliff_Blocks", 120),
+                };
+                var list = TerrainFactory.List(originals);
+                fixture.Layout.LayoutBlocks.Clear();
+                fixture.Layout.LayoutBlocks.AddRange(originals);
+                MapWidthScope.Open(true, 3f, out MapWidthScope.Frame frame);
+                try
+                {
+                    MapWidthScope.TryApply(fixture.Layout, ref list);
+                }
+                finally
+                {
+                    MapWidthScope.Close(null, frame);
+                }
+
+                Check.Equal(1056, Sum(list), "exact 3x expansion of 352 units");
+                AssertInsertionsLegal(list, originals, fixture.CandidateBlocks);
+                int[] matched = MatchOriginals(list, originals);
+                foreach (int left in new[] { 1, 3 })
+                {
+                    int first = matched[left] + 1;
+                    int after = matched[left + 1];
+                    Check.True(after > first, "both seams receive padding");
+                    Check.Equal(ForestName, list[first].name, "leading forest buffer");
+                    Check.Equal(ForestName, list[after - 1].name, "trailing forest buffer");
+                    int clearings = 0;
+                    for (int i = first; i < after; i++)
+                        if (list[i].groupOne == LevelBlockGroup.Clearing) clearings++;
+                    Check.Equal(4, clearings, "per-seam clearing cadence");
+                }
+                for (int i = 1; i < list.Count; i++)
+                    Check.False(list[i - 1].groupOne == LevelBlockGroup.Clearing &&
+                        list[i].groupOne == LevelBlockGroup.Clearing, "no consecutive clearings in the final list");
+                Check.True(TestLog.InfoContains("seams=2"), "two legal seams in the plan log");
+                Check.Equal(0, TestLog.Warnings.Count, "no warnings on a supported island");
+            });
+
             Case.Run("multiplier 1 leaves the list untouched and silent", () =>
             {
                 TestLog.Clear();
@@ -239,6 +286,27 @@ namespace MapWidthTests
                 Check.True(TestLog.WarningContains("unsupported reason=no-seam"), "no-seam warning");
                 Check.Equal(2, list.Count, "no expansion without a legal seam");
                 Check.Same(start, list[0], "original list untouched");
+            });
+
+            Case.Run("zero-width padding is a no-op even when there is no legal seam", () =>
+            {
+                TestLog.Clear();
+                Fixture fixture = MakeFixture();
+                var original = TerrainFactory.List(fixture.Start, fixture.End);
+                var list = original;
+                MapWidthScope.Open(true, 1.01f, out MapWidthScope.Frame frame);
+                try
+                {
+                    MapWidthScope.TryApply(fixture.Layout, ref list);
+                }
+                finally
+                {
+                    MapWidthScope.Close(null, frame);
+                }
+
+                Check.Same(original, list, "rounding to zero leaves the original list");
+                Check.True(TestLog.InfoContains("addedWidth=0 addedBlocks=0 seams=0"), "no-op plan is logged");
+                Check.Equal(0, TestLog.Warnings.Count, "no seam needed for zero padding");
             });
 
             Case.Run("non-terrain content child rejects template", () =>
