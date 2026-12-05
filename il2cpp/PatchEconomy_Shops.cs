@@ -138,10 +138,20 @@ public static class PatchEconomy_Shops
         return false; // 跳过原版
     }
 
-    /// <summary>用 LoadAll 查找 ShopTag prefab（Resources.Load 按名字找不到子目录下的资源）。</summary>
+    /// <summary>先查确切 prefab 路径，未命中再按名筛选北境建筑目录。</summary>
     private static ShopTag FindShopTagPrefab(string name)
     {
-        var all = Resources.LoadAll<ShopTag>("");
+        const string directory = "Prefabs/Buildings and Interactive";
+        GameObject prefab = Resources.Load<GameObject>(directory + "/Norselands/" + name);
+        ShopTag direct = prefab != null ? prefab.GetComponent<ShopTag>() : null;
+        if (direct != null && direct.gameObject.name == name) return direct;
+
+        prefab = Resources.Load<GameObject>(directory + "/" + name);
+        direct = prefab != null ? prefab.GetComponent<ShopTag>() : null;
+        if (direct != null && direct.gameObject.name == name) return direct;
+
+        var all = Resources.LoadAll<ShopTag>(directory + "/Norselands");
+        if (all == null) return null;
         foreach (var t in all)
         {
             if (t != null && t.gameObject.name == name) return t;

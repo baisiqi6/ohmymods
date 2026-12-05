@@ -127,44 +127,64 @@ public static class PatchDivine_GhostSquads
 
     private static void FindSourcePrefabs()
     {
+        const string directory = "Prefabs/Characters";
+        const string norseDirectory = directory + "/Norselands/";
         if (_norseLeader == null)
         {
-            WarriorGhostLeader norse = null;
-            int norseMatches = 0;
-            var leaders = Resources.LoadAll<WarriorGhostLeader>("");
-            for (int i = 0; i < leaders.Length; i++)
+            GameObject prefab = Resources.Load<GameObject>(norseDirectory + NorseLeaderName);
+            WarriorGhostLeader direct = prefab != null ? prefab.GetComponent<WarriorGhostLeader>() : null;
+            if (direct != null && direct.gameObject.name == NorseLeaderName
+                && direct.TryCast<WarriorGhostLeaderGreece>() == null)
             {
-                WarriorGhostLeader leader = leaders[i];
-                if (leader == null || leader.gameObject == null) continue;
-                if (leader.gameObject.name == NorseLeaderName
-                    && leader.TryCast<WarriorGhostLeaderGreece>() == null)
-                {
-                    norse = leader;
-                    norseMatches++;
-                }
+                _norseLeader = direct;
             }
-
-            _norseLeader = norseMatches == 1 ? norse : null;
+            else
+            {
+                WarriorGhostLeader norse = null;
+                int norseMatches = 0;
+                var leaders = Resources.LoadAll<WarriorGhostLeader>(directory);
+                for (int i = 0; leaders != null && i < leaders.Length; i++)
+                {
+                    WarriorGhostLeader leader = leaders[i];
+                    if (leader == null || leader.gameObject == null) continue;
+                    if (leader.gameObject.name == NorseLeaderName
+                        && leader.TryCast<WarriorGhostLeaderGreece>() == null)
+                    {
+                        norse = leader;
+                        norseMatches++;
+                    }
+                }
+                _norseLeader = norseMatches == 1 ? norse : null;
+            }
         }
 
         if (_norseArcher == null)
         {
-            WarriorGhost norse = null;
-            int norseMatches = 0;
-            var archers = Resources.LoadAll<WarriorGhost>("");
-            for (int i = 0; i < archers.Length; i++)
+            GameObject prefab = Resources.Load<GameObject>(norseDirectory + NorseArcherName);
+            WarriorGhost direct = prefab != null ? prefab.GetComponent<WarriorGhost>() : null;
+            if (direct != null && direct.gameObject.name == NorseArcherName
+                && direct.TryCast<WarriorGhostGreece>() == null)
             {
-                WarriorGhost archer = archers[i];
-                if (archer == null || archer.gameObject == null) continue;
-                if (archer.gameObject.name == NorseArcherName
-                    && archer.TryCast<WarriorGhostGreece>() == null)
-                {
-                    norse = archer;
-                    norseMatches++;
-                }
+                _norseArcher = direct;
             }
-
-            _norseArcher = norseMatches == 1 ? norse : null;
+            else
+            {
+                WarriorGhost norse = null;
+                int norseMatches = 0;
+                var archers = Resources.LoadAll<WarriorGhost>(directory);
+                for (int i = 0; archers != null && i < archers.Length; i++)
+                {
+                    WarriorGhost archer = archers[i];
+                    if (archer == null || archer.gameObject == null) continue;
+                    if (archer.gameObject.name == NorseArcherName
+                        && archer.TryCast<WarriorGhostGreece>() == null)
+                    {
+                        norse = archer;
+                        norseMatches++;
+                    }
+                }
+                _norseArcher = norseMatches == 1 ? norse : null;
+            }
         }
     }
 

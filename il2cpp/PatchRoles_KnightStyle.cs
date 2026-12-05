@@ -182,37 +182,28 @@ public static class PatchRoles_KnightStyle
     }
 
     /// <summary>
-    /// 解析五套骑士 + 五套士兵控制器。先查已加载资产（FindObjectsOfTypeAll），
-    /// 仍缺走一次 Resources.LoadAll("") 兜底（强制全量加载，Crossbowman 同款）。
-    /// 未解析全时按 AssetRetryIntervalSeconds 重试（LoadAll 是穷举，正常首试即全中；
-    /// 重试只兜"资产随世界内容渐进加载"的边角）。解析失败只影响对应风格
+    /// 解析五套骑士 + 五套士兵控制器。先查已加载资产，再查各 biome 的换皮表。
+    /// 北境骑士从换皮 prefab 的根 Animator 解析，未命中再加载确切的 prefab 路径。
+    /// 未解析全时按 AssetRetryIntervalSeconds 重试，只影响对应风格
     /// （BuildAvailablePool 收缩）；北境款解析失败则北境小队功能随风格池收缩
     /// 一起停用（PatchRoles_NorseSquad 依赖 NorseStyleIndex 在池内）。
     /// </summary>
     private static void EnsureStyleAssets()
     {
         if (_assetsComplete) return;
-        if (Time.time < _nextAssetRetryAt && _poolBuilt) return;
+        if (Time.time < _nextAssetRetryAt) return;
         _nextAssetRetryAt = Time.time + AssetRetryIntervalSeconds;
         try
         {
             ResolveFromSet(Resources.FindObjectsOfTypeAll<RuntimeAnimatorController>());
             ResolveFromBiomeSwapPools();
-            if (HasMissingControllers())
-                ResolveFromSet(Resources.LoadAll<RuntimeAnimatorController>(""));
+            ResolveNorseKnightFromPrefabSwapPool(BiomeHolder.Inst);
             BuildAvailablePool();
         }
         catch (Exception e)
         {
             LogErrorOnce("style asset resolution failed", e);
         }
-    }
-
-    private static bool HasMissingControllers()
-    {
-        for (int i = 0; i < StyleCount; i++)
-            if (KnightControllers[i] == null || SoldierControllers[i] == null) return true;
-        return false;
     }
 
     private static void ResolveFromSet(RuntimeAnimatorController[] set)
@@ -237,7 +228,7 @@ public static class PatchRoles_KnightStyle
     /// <summary>
     /// 跨世界风格的控制器通常不是独立的 Resources 根对象，而是挂在对应
     /// BiomeData 的 animatorSwapPool 中。希腊世界只加载当前 biome 时，单靠
-    /// FindObjectsOfTypeAll/Resources.LoadAll 会漏掉死地、幕府和北境控制器，
+    /// FindObjectsOfTypeAll 会漏掉死地、幕府和北境控制器，
     /// 于是错误地把风格池收缩成 3/5。BiomeHolder 保留了各 biome 的预加载
     /// swap 表，优先从那里按原生基座控制器取出对应的 AnimatorOverrideController，
     /// 不实例化、不修改原资源；未准备好时下次 30 秒重试。
@@ -249,16 +240,10 @@ public static class PatchRoles_KnightStyle
             BiomeHolder holder = BiomeHolder.Inst;
             if (holder == null || holder.biomePathStrings == null) return;
 
-#if ANDROID
-            // The first ResolveFromSet in the same synchronous EnsureStyleAssets
-            // call just filled the base slots; two more full FindAll scans are
-            // redundant. The exact original-name checks below stay in place.
             RuntimeAnimatorController baseKnight = KnightControllers[0];
+            if (baseKnight == null) baseKnight = FindControllerByName("knight");
             RuntimeAnimatorController baseSoldier = SoldierControllers[0];
-#else
-            RuntimeAnimatorController baseKnight = FindControllerByName("knight");
-            RuntimeAnimatorController baseSoldier = FindControllerByName("archer_soldier");
-#endif
+            if (baseSoldier == null) baseSoldier = FindControllerByName("archer_soldier");
             // index 0 is the base medieval controller; the other styles come from
             // their native biome swap tables (Bamboo=1, Deadlands=2, Norse=3,
             // Greece=5).
@@ -302,9 +287,6 @@ public static class PatchRoles_KnightStyle
                         SoldierControllers[style] = entry.swap;
                 }
             }
-#if ANDROID
-            ResolveNorseKnightFromPrefabSwapPool(holder);
-#endif
         }
         catch (Exception e)
         {
@@ -312,54 +294,75 @@ public static class PatchRoles_KnightStyle
         }
     }
 
-#if ANDROID
     /// <summary>
     /// Norselands registers its knight through BiomeData.swapData.prefabSwapPool
     /// (base "Knight" prefab -> Knight_norselands prefab); its animatorSwapPool
     /// has no base-knight entry, so the loop above can never fill the Norse slot.
     /// Read the swapped prefab root Animator controller only when the slot is
-    /// still empty, matching the exact base Knight instance. No instantiation,
-    /// pool registration, or name-based prefab guessing.
+    /// still empty. Prefer the exact base Knight instance, then its original
+    /// prefab name, then the verified Norselands prefab resource path.
     /// </summary>
     private static void ResolveNorseKnightFromPrefabSwapPool(BiomeHolder holder)
     {
         if (KnightControllers[NorseStyleIndex] != null) return;
-        if (holder == null || holder.biomePathStrings == null) return;
-        int norseIndex = BiomeHolder.NorselandsBiomeIndex;
-        if (norseIndex < 0 || norseIndex >= holder.biomePathStrings.Length) return;
-        string norsePath = holder.biomePathStrings[norseIndex];
-        if (string.IsNullOrEmpty(norsePath)) return;
-
-        // The preload table can be lightweight; the full BiomeData carries the
-        // prefab table (same reason the animator loop reloads the full asset).
-        BiomeData norseBiomeData = Resources.Load<BiomeData>(norsePath);
-        if (norseBiomeData == null || norseBiomeData.swapData == null) return;
-        var prefabSwapPool = norseBiomeData.swapData.prefabSwapPool;
-        if (prefabSwapPool == null) return;
-
-        Managers managers = Managers.Inst;
-        Holder characterHolder = managers != null ? managers.holder : null;
-        if (characterHolder == null) return;
-        Character baseKnight = characterHolder.GetCharacterByTag("Knight");
-        if (baseKnight == null || baseKnight.gameObject == null) return;
-
-        GameObject baseKnightGO = baseKnight.gameObject;
-        for (int i = 0; i < prefabSwapPool.Count; i++)
+        try
         {
-            var swap = prefabSwapPool[i];
-            if (swap == null || swap.original == null || swap.swap == null) continue;
-            if (swap.original != baseKnightGO) continue;
-            Animator animator = swap.swap.GetComponent<Animator>();
-            if (animator == null) return;
-            RuntimeAnimatorController controller = animator.runtimeAnimatorController;
-            if (controller == null) return;
-            if (controller.name != KnightControllerNames[NorseStyleIndex]) return;
-            KnightControllers[NorseStyleIndex] = controller;
-            return;
+            int norseIndex = BiomeHolder.NorselandsBiomeIndex;
+            var biomePaths = holder != null ? holder.biomePathStrings : null;
+            if (biomePaths != null && norseIndex >= 0 && norseIndex < biomePaths.Length)
+            {
+                string norsePath = biomePaths[norseIndex];
+                // The full BiomeData carries the prefab table even when the preload is lightweight.
+                BiomeData data = !string.IsNullOrEmpty(norsePath) ? Resources.Load<BiomeData>(norsePath) : null;
+                BiomeSwapData swapData = data != null ? data.swapData : null;
+                var prefabSwapPool = swapData != null ? swapData.prefabSwapPool : null;
+                if (prefabSwapPool != null)
+                {
+                    Managers managers = Managers.Inst;
+                    Holder characterHolder = managers != null ? managers.holder : null;
+                    Character baseKnight = characterHolder != null ? characterHolder.GetCharacterByTag("Knight") : null;
+                    GameObject baseKnightGO = baseKnight != null ? baseKnight.gameObject : null;
+
+                    RuntimeAnimatorController namedMatch = null;
+                    for (int i = 0; i < prefabSwapPool.Count; i++)
+                    {
+                        var swap = prefabSwapPool[i];
+                        if (swap == null || swap.original == null || swap.swap == null) continue;
+                        bool exactMatch = baseKnightGO != null && swap.original == baseKnightGO;
+                        if (!exactMatch && (namedMatch != null || swap.original.name != "Knight")) continue;
+                        RuntimeAnimatorController controller = GetNorseKnightController(swap.swap);
+                        if (controller == null) continue;
+                        if (exactMatch)
+                        {
+                            KnightControllers[NorseStyleIndex] = controller;
+                            return;
+                        }
+                        namedMatch = controller;
+                    }
+                    if (namedMatch != null)
+                    {
+                        KnightControllers[NorseStyleIndex] = namedMatch;
+                        return;
+                    }
+                }
+            }
+
+            GameObject prefab = Resources.Load<GameObject>("Prefabs/Characters/Norselands/Knight_norselands");
+            KnightControllers[NorseStyleIndex] = GetNorseKnightController(prefab);
+        }
+        catch (Exception e)
+        {
+            LogErrorOnce("norse knight prefab resolution failed", e);
         }
     }
 
-#endif
+    private static RuntimeAnimatorController GetNorseKnightController(GameObject prefab)
+    {
+        Animator animator = prefab != null ? prefab.GetComponent<Animator>() : null;
+        RuntimeAnimatorController controller = animator != null ? animator.runtimeAnimatorController : null;
+        return controller != null && controller.name == KnightControllerNames[NorseStyleIndex] ? controller : null;
+    }
+
     private static RuntimeAnimatorController FindControllerByName(string name)
     {
         RuntimeAnimatorController[] all = Resources.FindObjectsOfTypeAll<RuntimeAnimatorController>();

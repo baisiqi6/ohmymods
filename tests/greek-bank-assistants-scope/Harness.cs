@@ -151,6 +151,7 @@ static class Harness
         UnityEngine.Object.Destroyed.Clear();
         UnityEngine.Object.DestroyListener = null;
         UnityEngine.Resources.Assets.Clear();
+        UnityEngine.Resources.Prefabs.Clear();
         AnimatorOverrideController.ThrowOnRuntimeControllerGet = false;
         PlayerPrefs.ResetAll();
         Pool.ByPrefab.Clear();
@@ -205,6 +206,7 @@ static class Harness
         SetStatic(typeof(SharedBankNative), "_bankSerial", 0);
 
         SetStatic(AssistantsType, "_allBankerPrefabs", null);
+        SetStatic(AssistantsType, "_bankerPrefab", null);
         SetStatic(AssistantsType, "_registeredCoordinatorType", false);
         SetStatic(AssistantsType, "_loggedControllerSet", false);
         SetStatic(AssistantsType, "_nextControllerResolveAt", 0f);

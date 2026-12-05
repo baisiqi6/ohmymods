@@ -289,10 +289,17 @@ public class BiomeHolder
 
 public static class Resources
 {
-    /// <summary>Only LoadAll&lt;DroppableTool&gt;("") is used by the compiled production code.</summary>
+    public static T Load<T>(string path) where T : UnityEngine.Object
+    {
+        if (typeof(T) != typeof(GameObject)) return null;
+        foreach (var tool in Sim.Tools)
+            if (path == "Prefabs/Objects/" + tool.gameObject.name) return tool.gameObject as T;
+        return null;
+    }
+
     public static Il2CppArrayBase<T> LoadAll<T>(string path) where T : UnityEngine.Object
     {
-        if (typeof(T) == typeof(DroppableTool))
+        if (path == "Prefabs/Objects" && typeof(T) == typeof(DroppableTool))
         {
             T[] items = new T[Sim.Tools.Count];
             for (int i = 0; i < Sim.Tools.Count; i++) items[i] = (T)(object)Sim.Tools[i];

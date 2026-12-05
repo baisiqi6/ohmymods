@@ -151,6 +151,7 @@ internal static class Program
         UnityEngine.Object.ResetScene();
         Physics2D.Reset();
         Resources.Reset();
+        BiomeHolder.Inst = null;
         Il2CppInterop.Runtime.Injection.ClassInjector.Registered.Clear();
         Time.unscaledTime = 1000f;
         UnityEngine.Random.value = 0.5f;
@@ -218,14 +219,16 @@ internal static class Program
         return new AssetHost { BaseSo = baseSo, BaseArrow = baseArrow, ArrowGo = arrowGo, PrefabGo = prefabGo, BaseSprite = arrowRenderer.sprite };
     }
 
-    /// <summary>登记一个可换皮的原生 Bolt（Resources.LoadAll&lt;Bolt&gt; 命中）。</summary>
-    private static void RegisterBoltSprite(string name)
+    /// <summary>登记一个可换皮的原生 Bolt prefab。</summary>
+    private static void RegisterBoltSprite(string name, bool exactPath = true)
     {
         GameObject boltGo = NewGo(name);
         Bolt bolt = boltGo.AddComponent<Bolt>();
         SpriteRenderer renderer = boltGo.AddComponent<SpriteRenderer>();
         renderer.sprite = new Sprite { name = name + "-sprite" };
-        Resources.LoadAllRegistry.Add(bolt);
+        string path = "Prefabs/Objects/" + name;
+        if (exactPath) Resources.LoadRegistry.Add(path, boltGo);
+        else Resources.LoadAllRegistry.Add(path, bolt);
     }
 
     private sealed class WallRig
@@ -347,6 +350,7 @@ internal static class Program
             Check(prefab.GetComponent<SpriteRenderer>().sprite != null
                 && prefab.GetComponent<SpriteRenderer>().sprite.name == "BallistaBolt-sprite",
                 "bolt skin swapped from the native Bolt sprite");
+            Check(Resources.BulkLoads.Count == 0, "exact bolt prefab avoids bulk loads");
 
             int before = CountComponents<CrossbowmanBoltWallPierce>(prefab);
             CrossbowmanBoltWallPierce.EnsureOn(so._arrowPrefab);          // 幂等：重复挂件不得叠第二个
@@ -354,6 +358,40 @@ internal static class Program
                 "EnsureOn attaches exactly one component (idempotent)");
             CrossbowmanBoltWallPierce.EnsureOn(null);                      // null 安全
             Check(true, "EnsureOn(null) is a safe no-op");
+        });
+
+        Test("a BallistaBolt prefab without a sprite uses only the Objects fallback", () =>
+        {
+            BuildNativeAssets();
+            GameObject unsprited = NewGo("BallistaBolt");
+            unsprited.AddComponent<Bolt>();
+            unsprited.AddComponent<SpriteRenderer>();
+            Resources.LoadRegistry.Add("Prefabs/Objects/BallistaBolt", unsprited);
+            RegisterBoltSprite("BackupBolt", exactPath: false);
+            RunEnsureAssets();
+            GameObject prefab = HostBoltPrefab();
+            Check(prefab.GetComponent<SpriteRenderer>().sprite.name == "BackupBolt-sprite", "narrow fallback supplies the sprite");
+            Check(prefab.GetComponent<CrossbowBoltScaleLifecycle>() != null, "fallback reskin attaches the scale lifecycle");
+            Check(Resources.BulkLoads.Count == 1 && Resources.BulkLoads[0] == "Prefabs/Objects", "no empty-root scan");
+        });
+
+        Test("an incomplete Deadlands preload falls back to the full biome animator swap pool", () =>
+        {
+            var expected = new RuntimeAnimatorController { name = "archer_soldier_deadlands" };
+            var fullSwap = new BiomeSwapData();
+            fullSwap.animatorSwapPool.Add(new BiomeSwapData.AnimatorSwapData { swap = expected });
+            const string biomePath = "Biomes/Deadlands";
+            var paths = new string[BiomeHolder.DeadlandsBiomeIndex + 1];
+            paths[BiomeHolder.DeadlandsBiomeIndex] = biomePath;
+            BiomeHolder.Inst = new BiomeHolder { biomePathStrings = paths, DeadlandsPreload = new BiomeSwapData() };
+            BiomeHolder.Inst.DeadlandsPreload.animatorSwapPool.Add(null);
+            BiomeHolder.Inst.DeadlandsPreload.animatorSwapPool.Add(new BiomeSwapData.AnimatorSwapData
+                { swap = new RuntimeAnimatorController { name = "archer_soldier" } });
+            Resources.LoadRegistry.Add(biomePath, new BiomeData { swapData = fullSwap });
+            Host.GetMethod("ResolveDeadlandsController", StaticAll).Invoke(null, null);
+            Check(ReferenceEquals(expected, Host.GetField("_deadlandsController", StaticAll).GetValue(null)),
+                "full Deadlands swap supplies the exact controller");
+            Check(Resources.BulkLoads.Count == 0, "no animator bulk scan");
         });
 
         Test("pool spawn applies wall pierce; a deactivating recycle retires via the engine (zero writes); the keep-alive recycle writes false", () =>

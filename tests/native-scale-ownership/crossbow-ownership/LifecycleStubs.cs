@@ -66,7 +66,16 @@ namespace UnityEngine
  public class SpriteRenderer:Behaviour{}
  public class WaitForSeconds{public WaitForSeconds(float t){}}
  public static class Time{public static int frameCount;public static float time;}
- public static class Resources{public static T[] FindObjectsOfTypeAll<T>()=>Array.Empty<T>();public static T[] LoadAll<T>(string s)=>Array.Empty<T>();public static T Load<T>(string s)=>default;}
+ public static class Resources
+ {
+  public static readonly List<Object> Loaded = new();
+  public static readonly Dictionary<string, Object> Assets = new();
+  public static readonly List<string> ExactLoads = new(), BulkLoads = new();
+  public static T[] FindObjectsOfTypeAll<T>() => Loaded.OfType<T>().ToArray();
+  public static T[] LoadAll<T>(string path){BulkLoads.Add(path);return Array.Empty<T>();}
+  public static T Load<T>(string path) where T : Object
+  {ExactLoads.Add(path);return Assets.TryGetValue(path, out var asset) ? asset as T : null;}
+ }
  public static class Mathf{public static float Abs(float f)=>MathF.Abs(f);}
 }
 public class Mover:UnityEngine.Behaviour{public void Update(){} }
@@ -76,7 +85,13 @@ public class BiomeHolder
  public static BiomeHolder Inst=new();public const int GreeceBiomeIndex=5,DeadlandsBiomeIndex=2,BambooBiomeIndex=1,NorselandsBiomeIndex=3;public string[] biomePathStrings;
  int index=5;public bool FailRead;public int BiomeIndex{get{if(FailRead)throw new InvalidOperationException();return index;}set=>index=value;}public BiomeSwapData GetBiomeSwapDataForIndex(int i)=>null;
 }
-public class BiomeSwapData{public List<AnimatorSwapData> animatorSwapPool=new();public class AnimatorSwapData{public UnityEngine.RuntimeAnimatorController original,swap;} }
+public class BiomeSwapData
+{
+ public List<AnimatorSwapData> animatorSwapPool=new();
+ public List<PrefabSwapData> prefabSwapPool=new();
+ public class AnimatorSwapData{public UnityEngine.RuntimeAnimatorController original,swap;}
+ public class PrefabSwapData{public UnityEngine.GameObject original,swap;}
+}
 public class BiomeData:UnityEngine.Object{public static BiomeData Current=new();public BiomeSwapData swapData;public T GetAssetSwapForThis<T>(T t)=>t;}
 public class GlobalSaveData{public static GlobalSaveData loaded;public int currentCampaign,currentChallenge;}
 public class CampaignSaveData{public static CampaignSaveData current;public IslandSaveData CurrentIsland;public int CurrentLand,reign;}
@@ -87,7 +102,7 @@ public static class NetworkBigBoss{public static bool HasWorldAuth=true;}
 public class Character:UnityEngine.Behaviour{public void Promote(){} }
 public class DroppableTool:UnityEngine.Component{public bool pickedUp;}
 public interface IUnitController{}
-public class Holder:UnityEngine.Component{public Dictionary<string,Character> tagCharacterPairs=new();public void InitializeTagCharacterPairs(){} }
+public class Holder:UnityEngine.Component{public Dictionary<string,Character> tagCharacterPairs=new();public void InitializeTagCharacterPairs(){}public Character GetCharacterByTag(string tag)=>tagCharacterPairs.GetValueOrDefault(tag);}
 public class Managers{public static Managers Inst=new();public Holder holder;}
 public class Worker:Character{public NpcShieldUser npcShieldUser;public void OnEnable(){} }
 public class WarriorPeasant:Character{public void OnEnable(){} }

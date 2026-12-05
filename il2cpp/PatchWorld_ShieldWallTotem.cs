@@ -30,8 +30,8 @@ namespace KingdomEnhancedMod;
 /// - 返修实锤（2026-08-30 实机日志）：LoadAll&lt;PayableShieldWallActivator&gt; 按
 ///   根组件类型找不到图腾（"totem prefab not resolved"）——图腾是
 ///   border_norselands（北境 PayableBorder 换皮变体）的子物体，非独立根
-///   prefab。解析改为 LoadAll&lt;PayableBorder&gt; 找北境旗帜候选 → 取其
-///   GetComponentInChildren(true) 子组件（见 ResolveTotemPrefab）；挂载时
+///   prefab。解析先加载北境旗帜 → 取其 GetComponentInChildren(true) 子组件
+///   （见 ResolveTotemPrefab）；挂载时
 ///   Instantiate 该子物体的 gameObject（不克隆整个 border 再摘子物体）。
 /// - 付费语义：付一次拉一队（非开关），墙存活期间 IsPayable 恒 false 不可再付，
 ///   墙自毁后恢复可付；价格/冷却/交互全部原生继承。
@@ -53,19 +53,18 @@ namespace KingdomEnhancedMod;
 public static class PatchWorld_ShieldWallTotem
 {
     // 名字匹配统一小写比较（资产名大小写惯例不作假设，日志仍打原始名）
-    private const string TotemNameMatchLower = "activeshieldwalltotem";
     private const string BorderNameMatchLower = "border";
     private const string NorseNameMatchLower = "norselands";
     private const string ActiveFormationNamePart = "ActiveShieldWallFormation";
     private const string PassiveFormationNamePart = "PassiveShieldWallFormation";
-    private const float PrefabRetryIntervalSeconds = 30f; // LoadAll 兜底限频（穷举重，NorseSquad 先例）
+    private const float PrefabRetryIntervalSeconds = 30f; // 资源查找兜底限频
 
     // ---- 惰性缓存（Resources 资产引用跨场景稳定，NorseSquad/FarmCats 先例）----
     private static PayableShieldWallActivator _totemPrefab;
     private static Formation _activeFormationPrefab;   // 仅 Kingdom 字段为 null 时的兜底
     private static Formation _passiveFormationPrefab;  // 仅 Kingdom 字段为 null 时的兜底
 
-    // ---- 各自独立的 LoadAll 重试窗口（互不阻塞：图腾解析失败不得静默吞掉一次付费）----
+    // ---- 各自独立的资源重试窗口（互不阻塞：图腾解析失败不得静默吞掉一次付费）----
     private static float _nextTotemRetryAt;
     private static float _nextActiveFormationRetryAt;
     private static float _nextPassiveFormationRetryAt;
@@ -170,7 +169,7 @@ public static class PatchWorld_ShieldWallTotem
     /// SetSide → StartRecruiting → shieldWalls[side]=formation，return false。
     /// 其他 biome return true 放行原生（零影响）。prefab 双兜底：Kingdom 字段
     /// （activeShieldWallPrefab/passiveShieldWallPrefab，希腊场景可能未序列化）
-    /// → Resources.LoadAll 按名；双兜底都 null → LogError 一次 + return true
+    /// → Resources 精确路径或窄目录；均未命中 → LogError 一次 + return true
     /// （放行原生 = 原生因 biome 门 return null，付费静默失败，降级可接受）。
     /// </summary>
     internal static bool HandleTrySpawnShieldWall(Kingdom kingdom, Vector3 position,
@@ -285,7 +284,7 @@ public static class PatchWorld_ShieldWallTotem
     private static float _lastImmediateBlockLog = -10f;
 
     // ============================================================
-    // prefab 解析（Resources.LoadAll + 30s 限频，NorseSquad 先例）
+    // prefab 解析（精确路径 + 窄目录兜底，30s 限频）
     // ============================================================
 
     /// <summary>
@@ -294,14 +293,8 @@ public static class PatchWorld_ShieldWallTotem
     /// LoadAll&lt;PayableShieldWallActivator&gt; 按根组件类型找不到图腾：图腾是
     /// border_norselands（北境 PayableBorder 换皮变体）的子物体，不是独立根
     /// 资产。改为从北境旗帜 prefab 取子组件：
-    /// - 主路径：LoadAll&lt;PayableBorder&gt; 名含 "border" 且 "norselands" 的候选
-    ///   逐个试 GetComponentInChildren&lt;PayableShieldWallActivator&gt;(true)（含
-    ///   inactive 子物体——图腾在旗帜 prefab 里可能被序列化为默认隐藏），命中
-    ///   即缓存该子物体上的 activator 组件引用（Resources 资产引用跨场景稳定，
-    ///   NorseSquad 先例）；
-    /// - 兜底：LoadAll&lt;GameObject&gt; 名含 "activeshieldwalltotem" 或
-    ///   "border_norselands"（LoadAll 只返回根资产：前者理论命中独立 totem
-    ///   prefab——若存在；后者命中北境旗帜 prefab 根），同 GetComponentInChildren。
+    /// - 主路径：精确加载 Border_norselands，查找子物体上的 activator（含 inactive）。
+    /// - 兜底：仅在北境建筑目录按原名称规则筛选 PayableBorder，再查找子物体。
     /// Instantiate 策略（最简可靠，见 HandleBorderSetup）：挂载时 Instantiate 该
     /// totem 子物体的 gameObject——不克隆整个 border prefab 再摘子物体（那会
     /// 触发北境旗帜全套 Awake/OnEnable 副作用再销毁，多风险零收益）。
@@ -314,9 +307,20 @@ public static class PatchWorld_ShieldWallTotem
         _nextTotemRetryAt = Time.time + PrefabRetryIntervalSeconds;
         try
         {
-            // ---- 主路径：北境旗帜 prefab（border_norselands）的 totem 子物体 ----
-            var borders = Resources.LoadAll<PayableBorder>("");
-            for (int i = 0; i < borders.Length; i++)
+            const string directory = "Prefabs/Buildings and Interactive/Norselands";
+            GameObject prefab = Resources.Load<GameObject>(directory + "/Border_norselands");
+            PayableShieldWallActivator direct =
+                prefab != null ? prefab.GetComponentInChildren<PayableShieldWallActivator>(true) : null;
+            if (direct != null && direct.gameObject != null)
+            {
+                _totemPrefab = direct;
+                LogInfo("resolved totem prefab: border '" + prefab.name
+                    + "' child '" + direct.gameObject.name + "'");
+                return _totemPrefab;
+            }
+
+            var borders = Resources.LoadAll<PayableBorder>(directory);
+            for (int i = 0; borders != null && i < borders.Length; i++)
             {
                 PayableBorder candidate = borders[i];
                 if (candidate == null || candidate.gameObject == null) continue;
@@ -334,26 +338,6 @@ public static class PatchWorld_ShieldWallTotem
                     + "' child '" + activator.gameObject.name + "'");
                 return _totemPrefab;
             }
-
-            // ---- 兜底：LoadAll<GameObject> 按名（独立 totem prefab 或北境旗帜根）----
-            var objects = Resources.LoadAll<GameObject>("");
-            for (int i = 0; i < objects.Length; i++)
-            {
-                GameObject candidate = objects[i];
-                if (candidate == null) continue;
-                string lower = candidate.name.ToLowerInvariant();
-                if (!lower.Contains(TotemNameMatchLower)
-                    && !lower.Contains(BorderNameMatchLower + "_" + NorseNameMatchLower)) continue;
-
-                PayableShieldWallActivator activator =
-                    candidate.GetComponentInChildren<PayableShieldWallActivator>(true);
-                if (activator == null || activator.gameObject == null) continue;
-
-                _totemPrefab = activator;
-                LogInfo("resolved totem prefab (fallback): object '" + candidate.name
-                    + "' child '" + activator.gameObject.name + "'");
-                return _totemPrefab;
-            }
         }
         catch (Exception e)
         {
@@ -366,8 +350,7 @@ public static class PatchWorld_ShieldWallTotem
     /// <summary>
     /// 编队 prefab 兜底解析（任务书实锤 4）：希腊场景 Kingdom 的
     /// activeShieldWallPrefab/passiveShieldWallPrefab 可能为 null（场景序列化
-    /// grep 不可验），null 时 Resources.LoadAll&lt;Formation&gt; 按资产名
-    /// （"ActiveShieldWallFormation"/"PassiveShieldWallFormation"）赋给本地使用。
+    /// grep 不可验），null 时精确加载对应的 Formation prefab，未命中才扫 Objects 目录。
     /// 命中时一次性 LogWarning 提示走了兜底。
     /// </summary>
     private static Formation ResolveFormationPrefab(bool active)
@@ -383,13 +366,24 @@ public static class PatchWorld_ShieldWallTotem
         string namePart = active ? ActiveFormationNamePart : PassiveFormationNamePart;
         try
         {
-            var all = Resources.LoadAll<Formation>("");
-            for (int i = 0; i < all.Length; i++)
+            GameObject prefab = Resources.Load<GameObject>(active
+                ? "Prefabs/Objects/ActiveShieldWallFormation"
+                : "Prefabs/Objects/PassiveShieldWallFormation");
+            Formation candidate = prefab != null ? prefab.GetComponent<Formation>() : null;
+            if (candidate == null)
             {
-                Formation candidate = all[i];
-                if (candidate == null || candidate.gameObject == null) continue;
-                if (!candidate.gameObject.name.Contains(namePart)) continue;
-
+                var all = Resources.LoadAll<Formation>("Prefabs/Objects");
+                for (int i = 0; all != null && i < all.Length; i++)
+                {
+                    Formation item = all[i];
+                    if (item == null || item.gameObject == null) continue;
+                    if (!item.gameObject.name.Contains(namePart)) continue;
+                    candidate = item;
+                    break;
+                }
+            }
+            if (candidate != null)
+            {
                 if (active) _activeFormationPrefab = candidate;
                 else _passiveFormationPrefab = candidate;
 
@@ -403,7 +397,6 @@ public static class PatchWorld_ShieldWallTotem
                         + "ShieldWallPrefab was null in greece scene; resolved via "
                         + "Resources fallback: " + candidate.gameObject.name);
                 }
-                break;
             }
         }
         catch (Exception e)

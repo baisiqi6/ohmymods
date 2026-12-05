@@ -70,7 +70,7 @@ public class BiomeHolder
  public static BiomeHolder Inst=new();public const int GreeceBiomeIndex=5,DeadlandsBiomeIndex=2,BambooBiomeIndex=1,NorselandsBiomeIndex=3;public string[] biomePathStrings;
  int index=5;public bool FailRead;public int BiomeIndex{get{if(FailRead)throw new InvalidOperationException();return index;}set=>index=value;}public BiomeSwapData GetBiomeSwapDataForIndex(int i)=>null;
 }
-public class BiomeSwapData{public List<AnimatorSwapData> animatorSwapPool=new();public class AnimatorSwapData{public UnityEngine.RuntimeAnimatorController original,swap;} }
+public class BiomeSwapData{public List<AnimatorSwapData> animatorSwapPool=new();public List<PrefabSwapData> prefabSwapPool=new();public class AnimatorSwapData{public UnityEngine.RuntimeAnimatorController original,swap;}public class PrefabSwapData{public UnityEngine.GameObject original,swap;} }
 public class BiomeData:UnityEngine.Object{public static BiomeData Current=new();public BiomeSwapData swapData;public T GetAssetSwapForThis<T>(T t)=>t;}
 public class GlobalSaveData{public static GlobalSaveData loaded;public int currentCampaign,currentChallenge;}
 public class CampaignSaveData{public static CampaignSaveData current;public IslandSaveData CurrentIsland;public int CurrentLand,reign;}
@@ -81,7 +81,7 @@ public static class NetworkBigBoss{public static bool HasWorldAuth=true;}
 public class Character:UnityEngine.Behaviour{public void Promote(){} }
 public class DroppableTool:UnityEngine.Component{public bool pickedUp;}
 public interface IUnitController{}
-public class Holder:UnityEngine.Component{public Dictionary<string,Character> tagCharacterPairs=new();public void InitializeTagCharacterPairs(){} }
+public class Holder:UnityEngine.Component{public Dictionary<string,Character> tagCharacterPairs=new();public Character GetCharacterByTag(string tag)=>tagCharacterPairs.TryGetValue(tag,out var c)?c:null;public void InitializeTagCharacterPairs(){} }
 public class Managers{public static Managers Inst=new();public Holder holder;}
 public class Worker:Character{public NpcShieldUser npcShieldUser;public void OnEnable(){} }
 public class WarriorPeasant:Character{public void OnEnable(){} }

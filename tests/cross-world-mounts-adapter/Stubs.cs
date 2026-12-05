@@ -181,7 +181,9 @@ namespace UnityEngine
         public static Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<T> LoadAll<T>(string path) where T : class
         {
             Loads++;
-            return new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<T>(Items.Values.OfType<T>().ToArray());
+            return new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<T>(Items
+                .Where(entry => entry.Key.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase))
+                .Select(entry => entry.Value).OfType<T>().ToArray());
         }
     }
 }
