@@ -198,7 +198,14 @@ internal static class MapWidthScope
         CollectCandidates(layout, candidates, representatives);
         frame.CandidateCount = candidates.Count;
 
-        MapWidthPlan plan = MapWidthPlanner.Plan(frame.BaselineWidth, frame.Multiplier, candidates);
+        // 合法接缝：左邻是已验证普通块，且插入点严格在首块与末块之间（不得加到末端之外）。
+        var seams = new List<int>();
+        for (int j = 1; j <= count - 1; j++)
+        {
+            if (Classify(original[j - 1]) != TerrainKind.None) seams.Add(j);
+        }
+
+        MapWidthPlan plan = MapWidthPlanner.Plan(frame.BaselineWidth, frame.Multiplier, candidates, Math.Max(1, seams.Count));
         frame.Plan = plan;
         if (!plan.Success) { Fail(frame, plan.Failure); return; }
 
@@ -209,28 +216,10 @@ internal static class MapWidthScope
             return;
         }
 
-        // 合法接缝：左邻是已验证普通块，且插入点严格在首块与末块之间（不得加到末端之外）。
-        var seams = new List<int>();
-        for (int j = 1; j <= count - 1; j++)
-        {
-            if (Classify(original[j - 1]) != TerrainKind.None) seams.Add(j);
-        }
         frame.SeamCount = seams.Count;
         if (seams.Count == 0) { Fail(frame, "no-seam"); return; }
 
-        int[] slots = MapWidthPlanner.AssignSeams(plan.Paddings.Length, seams.Count);
-        var perSeam = new List<int>[seams.Count];
-        for (int i = 0; i < slots.Length; i++)
-        {
-            int slot = slots[i];
-            List<int> bucket = perSeam[slot];
-            if (bucket == null)
-            {
-                bucket = new List<int>();
-                perSeam[slot] = bucket;
-            }
-            bucket.Add(i);
-        }
+        int[][] perSeam = MapWidthPlanner.DistributeToSeams(plan.Paddings, candidates, seams.Count);
 
         // 先构造完整新列表（保留原引用与相对顺序）。
         var inflated = new Il2CppSystem.Collections.Generic.List<LevelBlock>();
@@ -239,13 +228,9 @@ internal static class MapWidthScope
         {
             if (seamCursor < seams.Count && seams[seamCursor] == j)
             {
-                List<int> bucket = perSeam[seamCursor];
-                if (bucket != null)
+                foreach (int candidateIndex in perSeam[seamCursor])
                 {
-                    for (int b = 0; b < bucket.Count; b++)
-                    {
-                        inflated.Add(representatives[plan.Paddings[bucket[b]]]);
-                    }
+                    inflated.Add(representatives[candidateIndex]);
                 }
                 seamCursor++;
             }

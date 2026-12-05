@@ -21,7 +21,7 @@ internal readonly struct MapWidthCandidate
     /// <summary>原生 GetWidth() 快照，必须为正。</summary>
     internal readonly int Width;
 
-    /// <summary>true = Clearing（优先增加可用土地）；false = Forest（补齐余宽）。</summary>
+    /// <summary>true = Clearing（稀疏空地）；false = Forest（连续森林）。</summary>
     internal readonly bool IsClearing;
 
     internal MapWidthCandidate(string key, int width, bool isClearing)
@@ -51,7 +51,7 @@ internal sealed class MapWidthPlan
     /// <summary>计划实际宽 = W0 + AddedWidth。</summary>
     internal int PlannedWidth;
 
-    /// <summary>追加块序列（候选索引，每项一个块实例，顺序即分散分配顺序）。</summary>
+    /// <summary>追加块序列（候选索引，每项一个块实例，森林包裹空地）。</summary>
     internal int[] Paddings = Array.Empty<int>();
 }
 
@@ -63,11 +63,17 @@ internal static class MapWidthPlanner
     /// </summary>
     internal const int MaxTotalWidth = 1 << 20;
 
+    internal const int ClearingCadenceWidth = 80;
+
     /// <summary>
     /// 求追加宽度最接近 Wt − W0 的完整块组合。m ≤ 1 或 W0=0 时成功且不追加（调用方通常已提前跳过）。
     /// 失败时绝不返回部分结果：调用方必须保持原列表不变。
     /// </summary>
     internal static MapWidthPlan Plan(int baselineWidth, float multiplier, IReadOnlyList<MapWidthCandidate> candidates)
+        => Plan(baselineWidth, multiplier, candidates, 1);
+
+    internal static MapWidthPlan Plan(int baselineWidth, float multiplier,
+        IReadOnlyList<MapWidthCandidate> candidates, int seamCount)
     {
         var plan = new MapWidthPlan { BaselineWidth = baselineWidth };
         if (baselineWidth < 0 || baselineWidth > MaxTotalWidth) return Reject(plan, "baseline-out-of-range");
@@ -117,29 +123,29 @@ internal static class MapWidthPlanner
         if (maxSum > addedCap) maxSum = addedCap;
         if (maxSum < 0) return Reject(plan, "target-too-large");
 
-        // DP：每个可表示宽度记录（Forest 块数, 总块数）字典序最小；同成本保留先到路径（稳定）。
-        int[] forest = new int[maxSum + 1];
+        // DP：每个可表示宽度记录（Clearing 块数, 总块数）字典序最小；同成本保留先到路径（稳定）。
+        int[] clearing = new int[maxSum + 1];
         int[] blocks = new int[maxSum + 1];
         int[] parent = new int[maxSum + 1];
         int[] parentCandidate = new int[maxSum + 1];
-        for (int s = 1; s <= maxSum; s++) forest[s] = -1;
+        for (int s = 1; s <= maxSum; s++) clearing[s] = -1;
         parent[0] = -1;
         parentCandidate[0] = -1;
         for (int s = 0; s <= maxSum; s++)
         {
-            if (forest[s] < 0) continue;
+            if (clearing[s] < 0) continue;
             for (int oi = 0; oi < order.Length; oi++)
             {
                 int vi = order[oi];
                 int width = valid[vi].Width;
                 int next = s + width;
                 if (next > maxSum) continue;
-                int nextForest = forest[s] + (valid[vi].IsClearing ? 0 : 1);
+                int nextClearing = clearing[s] + (valid[vi].IsClearing ? 1 : 0);
                 int nextBlocks = blocks[s] + 1;
-                if (forest[next] < 0 || nextForest < forest[next]
-                    || (nextForest == forest[next] && nextBlocks < blocks[next]))
+                if (clearing[next] < 0 || nextClearing < clearing[next]
+                    || (nextClearing == clearing[next] && nextBlocks < blocks[next]))
                 {
-                    forest[next] = nextForest;
+                    clearing[next] = nextClearing;
                     blocks[next] = nextBlocks;
                     parent[next] = s;
                     parentCandidate[next] = vi;
@@ -164,24 +170,22 @@ internal static class MapWidthPlanner
         // 误差必须不超过最小可用块的就近舍入界（半块）；不能粗暴追加到超过目标冒充成功。
         if (bestError > minWidth / 2.0 + 1e-9) return Reject(plan, "no-width-within-rounding-bound");
 
-        var reversed = new List<int>();
-        int cursor = bestSum;
-        while (cursor > 0)
-        {
-            reversed.Add(inputIndex[parentCandidate[cursor]]);
-            cursor = parent[cursor];
-        }
-        reversed.Reverse();
+        int effectiveSeams = Math.Max(1, seamCount);
+        int perSeamClearings = (bestSum / effectiveSeams) / ClearingCadenceWidth;
+        int targetClearings = perSeamClearings * effectiveSeams;
+        int[] cadence = targetClearings > clearing[bestSum]
+            ? TryBuildCadence(valid, inputIndex, order, bestSum, targetClearings, clearing[bestSum])
+            : null;
 
         plan.Success = true;
         plan.AddedWidth = bestSum;
         plan.PlannedWidth = baselineWidth + bestSum;
-        plan.Paddings = reversed.ToArray();
+        plan.Paddings = cadence ?? BuildExactPaddings();
         return plan;
 
         void Consider(int sum)
         {
-            if (sum < 0 || sum > maxSum || forest[sum] < 0) return;
+            if (sum < 0 || sum > maxSum || clearing[sum] < 0) return;
             double error = Math.Abs(sum - need);
             if (error < bestError || (error == bestError && sum > bestSum))
             {
@@ -189,6 +193,116 @@ internal static class MapWidthPlanner
                 bestSum = sum;
             }
         }
+
+        int[] BuildExactPaddings()
+        {
+            var forests = new List<int>(blocks[bestSum] - clearing[bestSum]);
+            var clearings = new List<int>(clearing[bestSum]);
+            for (int cursor = bestSum; cursor > 0; cursor = parent[cursor])
+            {
+                int vi = parentCandidate[cursor];
+                (valid[vi].IsClearing ? clearings : forests).Add(inputIndex[vi]);
+            }
+            forests.Reverse();
+            clearings.Reverse();
+            return Interleave(forests, 0, forests.Count, clearings, 0, clearings.Count);
+        }
+    }
+
+    private static int[] TryBuildCadence(List<MapWidthCandidate> valid, List<int> inputIndex,
+        int[] order, int bestSum, int targetClearings, int minClearings)
+    {
+        int bestForest = -1;
+        var clearingOrder = new List<int>();
+        // order 已按键和输入索引排序，同宽森林保留先到者。
+        foreach (int vi in order)
+        {
+            if (valid[vi].IsClearing) clearingOrder.Add(vi);
+            else if (bestForest < 0 || valid[vi].Width > valid[bestForest].Width) bestForest = vi;
+        }
+        if (bestForest < 0 || clearingOrder.Count == 0) return null;
+
+        clearingOrder.Sort((a, b) =>
+        {
+            int cmp = valid[b].Width.CompareTo(valid[a].Width);
+            if (cmp != 0) return cmp;
+            cmp = string.CompareOrdinal(valid[a].Key, valid[b].Key);
+            return cmp != 0 ? cmp : a.CompareTo(b);
+        });
+
+        int forestWidth = valid[bestForest].Width;
+        int largest = clearingOrder[0];
+        // 先试目标空地数，若因缺少中等宽度空地导致奇偶不整除，再试 targetClearings - 1（不增密）。
+        for (int delta = 0; delta <= 1; delta++)
+        {
+            int count = targetClearings - delta;
+            if (count <= minClearings || count <= 0) break;
+            long remainingBeforeLast = bestSum - (long)(count - 1) * valid[largest].Width;
+            foreach (int last in clearingOrder)
+            {
+                long remaining = remainingBeforeLast - valid[last].Width;
+                if (remaining < 0 || remaining % forestWidth != 0) continue;
+
+                var forests = new int[(int)(remaining / forestWidth)];
+                Array.Fill(forests, inputIndex[bestForest]);
+                var clearings = new int[count];
+                Array.Fill(clearings, inputIndex[largest]);
+                clearings[count - 1] = inputIndex[last];
+                return Interleave(forests, 0, forests.Length, clearings, 0, clearings.Length);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>分别平摊森林和空地，再在各接缝内包裹空地。</summary>
+    internal static int[][] DistributeToSeams(int[] paddings, IReadOnlyList<MapWidthCandidate> candidates, int seamCount)
+    {
+        if (seamCount <= 0) throw new ArgumentOutOfRangeException(nameof(seamCount));
+        var forests = new List<int>();
+        var clearings = new List<int>();
+        if (paddings != null && candidates != null)
+        {
+            foreach (int index in paddings)
+            {
+                if (index < 0 || index >= candidates.Count) continue;
+                MapWidthCandidate candidate = candidates[index];
+                if (candidate.Width <= 0 || candidate.Width > MaxTotalWidth) continue;
+                (candidate.IsClearing ? clearings : forests).Add(index);
+            }
+        }
+
+        var seams = new int[seamCount][];
+        int forestStart = 0, clearingStart = 0;
+        for (int i = 0; i < seamCount; i++)
+        {
+            int forestCount = forests.Count / seamCount + (i < forests.Count % seamCount ? 1 : 0);
+            int clearingCount = clearings.Count / seamCount + (i < clearings.Count % seamCount ? 1 : 0);
+            seams[i] = Interleave(forests, forestStart, forestCount, clearings, clearingStart, clearingCount);
+            forestStart += forestCount;
+            clearingStart += clearingCount;
+        }
+        return seams;
+    }
+
+    private static int[] Interleave(IReadOnlyList<int> forests, int forestStart, int forestCount,
+        IReadOnlyList<int> clearings, int clearingStart, int clearingCount)
+    {
+        if (forestCount == 0 && clearingCount == 0) return Array.Empty<int>();
+        var result = new int[forestCount + clearingCount];
+        int gapCount = clearingCount + 1;
+        int forestsPerGap = forestCount / gapCount;
+        int extraForests = forestCount % gapCount;
+        int cursor = 0;
+        for (int gap = 0; gap < gapCount; gap++)
+        {
+            // 余块优先给内部槽，再给两端。森林不足 c+1 块时，也尽量先隔开相邻空地。
+            int extraRank = gap == 0 ? clearingCount - 1 : gap - 1;
+            if (gap == clearingCount) extraRank = clearingCount;
+            int count = forestsPerGap + (extraRank < extraForests ? 1 : 0);
+            for (int i = 0; i < count; i++) result[cursor++] = forests[forestStart++];
+            if (gap < clearingCount) result[cursor++] = clearings[clearingStart++];
+        }
+        return result;
     }
 
     /// <summary>
