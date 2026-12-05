@@ -51,6 +51,7 @@ namespace UnityEngine
  public struct Vector2{public float x,y;public Vector2(float a,float b){x=a;y=b;}}
  public class Transform:Component
  {
+  public Vector3 localPosition;
   Vector3 scale=Vector3.one;public Vector3 position;public int Writes,Reads;public bool FailWrite,CommitBeforeFailure;public int FailReads;public Action OnWrite;
   public Vector3 localScale{get{Reads++;if(FailReads-->0)throw new InvalidOperationException("read fault");return scale;}set{if(FailWrite){FailWrite=false;if(CommitBeforeFailure){scale=value;Writes++;}throw new InvalidOperationException("write fault");}scale=value;Writes++;OnWrite?.Invoke();}}
   public bool IsChildOf(Transform t)=>true;
