@@ -99,6 +99,10 @@ internal static class MapWidthScope
     private static readonly List<Frame> Frames = new List<Frame>();
     private static readonly HashSet<string> ContentLayerNames = BuildContentLayerNames();
 
+    /// <summary>当前正处于由 MapWidth 实际扩宽的新岛 GenerateInternal 同步作用域内。</summary>
+    internal static bool IsExpandedGenerationActive
+        => Frames.Count > 0 && Frames[Frames.Count - 1].Active && Frames[Frames.Count - 1].AddedBlocks > 0;
+
     internal static void Open(bool modEnabled, float multiplier, out Frame frame)
     {
         frame = new Frame

@@ -137,7 +137,14 @@ namespace UnityEngine
     public class Transform : Component
     {
         public Vector3 localScale = new Vector3(1f, 1f, 1f);
-        public bool IsChildOf(Transform parent) => true;
+        public Vector3 localPosition;
+        public Transform parent;
+        public bool IsChildOf(Transform ancestor)
+        {
+            for (Transform current = this; current != null; current = current.parent)
+                if (current == ancestor) return true;
+            return false;
+        }
     }
 
     public class WaitForSeconds { public WaitForSeconds(float seconds) { } }

@@ -389,6 +389,8 @@ public static class WorkerPrefabPoolWarmup_Patch
 [HarmonyPatch(typeof(Worker))]
 public static class Worker_OnEnable_Patch
 {
+    internal const float NorseFrontShieldLocalZ = -0.001f;
+
     [HarmonyPatch(nameof(Worker.OnEnable))]
     [HarmonyPostfix]
     public static void OnEnable_Postfix(Worker __instance)
@@ -399,6 +401,7 @@ public static class Worker_OnEnable_Patch
             ScaleRegistryHolder.Register(__instance.GetComponent<Mover>(),
                 IsNorselandsWorker(__instance) ? 1.2f : 1.075f);
             if (!ModConfig.Enabled.Value) return;
+            EnsureFrontShieldDepth(__instance);
             TryEquipShieldAfterRegistration(__instance);
             EnsurePickupCapability(__instance);
         }
@@ -417,6 +420,22 @@ public static class Worker_OnEnable_Patch
         GreekScaleScope.ApplyY(worker.transform, s);
     }
 
+    internal static void EnsureFrontShieldDepth(Worker worker)
+    {
+        if (!ModConfig.Enabled.Value || !IsNorselandsWorker(worker)) return;
+
+        NpcShieldUser shieldUser = worker.GetComponent<NpcShieldUser>();
+        if (shieldUser == null || shieldUser.shield == null) return;
+
+        Transform shieldTransform = shieldUser.shield.transform;
+        if (shieldTransform == null || !shieldTransform.IsChildOf(worker.transform)) return;
+
+        Vector3 pos = shieldTransform.localPosition;
+        if (pos.z < 0f) return;
+
+        shieldTransform.localPosition = new Vector3(pos.x, pos.y, NorseFrontShieldLocalZ);
+    }
+
     /// <summary>
     /// 北境工匠出生带盾。2.1.0 的 regenWait 未初始化 NRE 问题在 2.4.0 下用公开字段
     /// 直接回填（原反射 SetValue）。
@@ -428,6 +447,7 @@ public static class Worker_OnEnable_Patch
         {
             // 交替转职后希腊形态不带盾（无 norselands 名）；北境形态（prefab 或名字含 norselands）带盾
             if (!IsNorselandsWorker(worker)) return;
+            EnsureFrontShieldDepth(worker);
 
             NpcShieldUser shieldUser = worker.GetComponent<NpcShieldUser>();
             if (shieldUser == null || shieldUser.HasShield()) return;
