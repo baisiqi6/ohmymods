@@ -1,101 +1,59 @@
 using System;
-using HarmonyLib;
-using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
+#if ANDROID
+using Il2CppInterop.Runtime.Injection;
+#else
+using System.Collections.Generic;
+using HarmonyLib;
+#endif
 
 namespace KingdomEnhancedMod;
 
+#if ANDROID
 /// <summary>
-/// 弩手守家高抛修复（方案E，2026-09-21）：弩矢「对墙穿墙 + 低弹道强制」两件套，
-/// 让墙后弩手真正打平直弹道。零新增逐帧扫描、零新增 Harmony 作用域外钩子、零新增配置项。
-///
-/// 背景：弩手在墙后射击时，原生 <c>ArrowAttack.BestShotInternal</c>（ArrowAttack.cs:127-139）
-/// 的低弹道解三条件 <c>flag &amp;&amp; !forceHighShot &amp;&amp; !ParabolaCast(Obstacles层)</c>
-/// 被自家墙挡（ParabolaCast 从出膛点出发命中墙）→ 原生被迫选高抛解，弩矢画大弧线。
-/// 旧对策（出膛点前移 2.5 步避挡）已废弃（<see cref="PatchRoles_Crossbowman"/> 的
-/// BoltOriginOffset 回调 0.6）。
-///
-/// 本文件恰好两件事：
-/// 1) **弩矢穿墙**——注入组件（照抄 CrossbowBoltScaleLifecycle 模式）：prefab 构建期
-///    AddComponent（EnsureAssets 克隆成功后、**不进** ApplyBoltSprite 换皮成功分支——
-///    降级无 sprite 模式同样必须生效）。池 Spawn 激活 → OnEnable →
-///    <see cref="HeroArcherWallPierce.Apply(Arrow)"/>（墙快照 + 逐对
-///    Physics2D.IgnoreCollision true 的全部语义复用，仅本 SO 池对象命中）；池回收 →
-///    OnDisable → <see cref="HeroArcherWallPierce.Restore(Arrow)"/>（比英雄的
-///    Arrow.OnEnable 前缀归还更早——回收当帧即归还，不等下一次 OnEnable）。
-///    效果域=KEM 弩矢池全部发射者（弩手+死地随从，同一克隆 SO，预期内）。
-/// 2) ~~低弹道强制~~——**2026-09-24 用户裁定取消**：原生 BestShotInternal 本就有
-///    "低解被障碍挡→自动高抛"的完整选择逻辑；强制低解与穿墙失配叠加会把失配放大成
-///    平射拍自家墙（夜间守家实机反馈）。保留穿墙：墙在=原生自然高抛越过；墙破/残余
-///    碰撞由穿墙兜底。Harmony prefix 已删，弹道选择完全回归原生。
-///    （2.4 interop 方法面已核：actual-interop 摘录 BestShotInternal(Vector2,Vector2,
-///    float,bool,bool) PARAMS targetPos,arrowPosition,gravity,forceHighShot,isBoostedShot），
-///    门=<c>__instance.Pointer == PatchRoles_Crossbowman.ClonedAttackSoPointer</c>（与克隆
-///    SO 同源的指针——ApplySquadCrossbowPackage 判重同款）。命中 → skip 原方法，用
-///    <c>Util.ComputeTrajectoryAngle</c>（Util.cs:429，无解时 low==high 天然等价原生
-///    回退）复算低解并返回 <c>ClampMagnitude(low*num, num)</c>——即跳过 ParabolaCast
-///    墙挡判定；不命中（英雄私有 SO/全部原生 SO）→ 原样执行原生方法。弩箭塔
-///    （原生 Bolt/BoltData）完全不碰：不挂组件、SO 门不命中。
-///
-/// 运行时依赖（回执注明）：HeroArcherWallPierce.Apply/Restore 是 internal 同程序集直调
-/// （Mac 侧若改签名在编译期暴露，不会静默断链）；Apply/Restore 内部日志沿用
-/// [HeroArcherWallPierce] 前缀（观感误标，已知并接受）。
-/// 已知边界：非墙 Obstacles 结构（塔/投石机）不再被高抛越过、弩矢可能被自家结构挡下
-/// （方案E固有代价，实机观察）；syncReceipt 命中已 active 对象不触发 OnEnable 的窄洞
-/// （英雄同款）；死地随从包同样生效（预期内）。异常一律隔离，绝不外抛进原生调用链；
-/// 任何失败 fail-closed 到原生行为（保持原生碰撞/原生弹道解）。
+/// Android 2.4.0 的 libunity.so 未编译 Collider2D::get/set_excludeLayers_Injected ICall，
+/// 保留原有 MonoBehaviour + HeroArcherWallPierce 逐墙账本与原生弹道（不引入未注册补丁或拍墙回归）。
 /// </summary>
 public sealed class CrossbowmanBoltWallPierce : MonoBehaviour
 {
-    // ---- 一次性日志去重（每路径每进程一条，防刷屏） ----
     private static bool _loggedAttachFailure;
     private static bool _loggedEnableFailure;
     private static bool _loggedDisableFailure;
 
     public CrossbowmanBoltWallPierce(IntPtr pointer) : base(pointer) { }
 
-    /// <summary>
-    /// 池 Spawn 激活：给这支弩矢挂上「无视全部活动墙碰撞体」。箭组件由 GetComponent
-    /// 现取（池对象同一 GO 组件稳定；读不到=Apply 内部 fail-closed，保持原生碰撞）。
-    /// </summary>
     private void OnEnable()
     {
         try { HeroArcherWallPierce.Apply(GetComponent<Arrow>()); }
         catch (Exception e) { LifecycleFailure(ref _loggedEnableFailure, "enable", e); }
     }
 
-    /// <summary>
-    /// 池回收（SetActive(false) 当帧）：归还墙碰撞（false）。Restore 从不重扫、只处理
-    /// 可能已写过的旧对（宁多写一次 false 也不漏）；比英雄的 Arrow.OnEnable 前缀归还
-    /// 更早。无快照时是 no-op。
-    /// </summary>
     private void OnDisable()
     {
         try { HeroArcherWallPierce.Restore(GetComponent<Arrow>()); }
         catch (Exception e) { LifecycleFailure(ref _loggedDisableFailure, "disable", e); }
     }
 
-    /// <summary>
-    /// prefab 构建期挂件（PatchRoles_Crossbowman.EnsureAssets 克隆成功后调用）：
-    /// 注册类型（幂等）→ 已挂即返回 → AddComponent。失败只记一次日志并放弃
-    /// （弩矢保持原生墙碰撞，其余弩手功能不受影响）。
-    /// </summary>
-    internal static void EnsureOn(Arrow boltArrow)
+    internal static bool ConfigureObstacleExclusion(Arrow boltArrow)
     {
         try
         {
-            if (boltArrow == null || boltArrow.gameObject == null) return;
+            if (boltArrow == null || boltArrow.gameObject == null) return false;
             if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(CrossbowmanBoltWallPierce)))
                 ClassInjector.RegisterTypeInIl2Cpp<CrossbowmanBoltWallPierce>();
-            if (boltArrow.gameObject.GetComponent<CrossbowmanBoltWallPierce>() != null) return;
+            if (boltArrow.gameObject.GetComponent<CrossbowmanBoltWallPierce>() != null) return true;
             boltArrow.gameObject.AddComponent<CrossbowmanBoltWallPierce>();
+            return true;
         }
         catch (Exception e)
         {
-            if (_loggedAttachFailure) return;
-            _loggedAttachFailure = true;
-            KingdomEnhancedPlugin.Instance?.LogSource?.LogError(
-                "[CrossbowmanBoltPierce] attach failed; bolts keep native wall collisions: " + e);
+            if (!_loggedAttachFailure)
+            {
+                _loggedAttachFailure = true;
+                KingdomEnhancedPlugin.Instance?.LogSource?.LogError(
+                    "[CrossbowmanBoltPierce] attach failed; bolts keep native wall collisions: " + e);
+            }
+            return false;
         }
     }
 
@@ -107,3 +65,167 @@ public sealed class CrossbowmanBoltWallPierce : MonoBehaviour
             "[CrossbowmanBoltPierce] lifecycle " + step + " failed; bolt keeps native wall collisions: " + e);
     }
 }
+#else
+/// <summary>
+/// 专属弩矢 prefab 在进池前排除 Obstacles。只有当前克隆 SO 和通过回读验证的
+/// prefab 同时就绪，才跳过原生弹道的障碍物避让。
+/// </summary>
+internal static class CrossbowmanBoltWallPierce
+{
+    private static IntPtr _configuredBoltPtr;
+    private static bool _loggedConfigurationFailure;
+    private static bool _loggedConfigurationSuccess;
+    private static bool _loggedTrajectoryFailure;
+
+    internal static bool ConfigureObstacleExclusion(Arrow boltArrow)
+    {
+        _configuredBoltPtr = IntPtr.Zero;
+        var colliders = new List<Collider2D>();
+        LayerMask[] originals = null;
+        int attempted = 0;
+        try
+        {
+            int obstaclesMask = LayerMask.GetMask("Obstacles");
+            if (obstaclesMask == 0)
+            {
+                LogOnce(ref _loggedConfigurationFailure, "obstacle exclusion failed: Obstacles layer missing", true);
+                return false;
+            }
+
+            GameObject bolt = boltArrow != null ? boltArrow.gameObject : null;
+            IntPtr boltPtr = bolt != null ? bolt.Pointer : IntPtr.Zero;
+            if (boltPtr == IntPtr.Zero)
+            {
+                LogOnce(ref _loggedConfigurationFailure, "obstacle exclusion failed: bolt prefab has no native identity", true);
+                return false;
+            }
+
+            var hierarchy = bolt.GetComponentsInChildren<Collider2D>(true);
+            for (int i = 0; i < hierarchy.Length; i++)
+                AddUniqueCollider(colliders, hierarchy[i]);
+            AddUniqueCollider(colliders, boltArrow._collider);
+            if (colliders.Count == 0)
+            {
+                LogOnce(ref _loggedConfigurationFailure, "obstacle exclusion failed: no bolt colliders", true);
+                return false;
+            }
+
+            originals = new LayerMask[colliders.Count];
+            for (int i = 0; i < colliders.Count; i++)
+                originals[i] = colliders[i].excludeLayers;
+
+            for (int i = 0; i < colliders.Count; i++)
+            {
+                Collider2D collider = colliders[i];
+                // setter 可能已改变 native 值才抛异常，当前尝试也纳入回滚。
+                attempted = i + 1;
+                collider.excludeLayers = (LayerMask)(originals[i].value | obstaclesMask);
+                if ((collider.excludeLayers.value & obstaclesMask) != obstaclesMask)
+                    throw new InvalidOperationException("collider excludeLayers did not retain Obstacles");
+            }
+
+            _configuredBoltPtr = boltPtr;
+            LogOnce(ref _loggedConfigurationSuccess,
+                $"obstacle exclusion ready: mask=0x{obstaclesMask:X}, colliders={colliders.Count}", false);
+            return true;
+        }
+        catch (Exception e)
+        {
+            for (int i = attempted - 1; i >= 0; i--)
+            {
+                try { colliders[i].excludeLayers = originals[i]; }
+                catch (Exception) { /* 继续归还其余碰撞体，弹道始终回退原生。 */ }
+            }
+            _configuredBoltPtr = IntPtr.Zero;
+            LogOnce(ref _loggedConfigurationFailure, "obstacle exclusion failed", true, e);
+            return false;
+        }
+    }
+
+    private static void AddUniqueCollider(List<Collider2D> colliders, Collider2D candidate)
+    {
+        if (candidate == null) return;
+        IntPtr ptr = candidate.Pointer;
+        foreach (Collider2D collider in colliders)
+        {
+            if (ReferenceEquals(collider, candidate) || (ptr != IntPtr.Zero && ptr == collider.Pointer))
+                return;
+        }
+        colliders.Add(candidate);
+    }
+
+    internal static bool IsObstacleExclusionActiveFor(IntPtr boltPrefabPtr)
+        => boltPrefabPtr != IntPtr.Zero && _configuredBoltPtr == boltPrefabPtr;
+
+    internal static bool TrySelectLowTrajectory(ArrowAttack attack, Vector2 targetPos, float gravity,
+        bool forceHighShot, bool isBoostedShot, bool isJavelinShot, out Vector2 result)
+    {
+        result = default;
+        try
+        {
+            if (ModConfig.Enabled != null && !ModConfig.Enabled.Value) return false;
+            if (isJavelinShot) return false;
+            IntPtr gate = PatchRoles_Crossbowman.ClonedAttackSoPointer;
+            if (gate == IntPtr.Zero || attack == null || attack.Pointer != gate) return false;
+            if (!IsObstacleExclusionActiveFor(PatchRoles_Crossbowman.ClonedBoltPrefabPointer)) return false;
+
+            float magnitude = isBoostedShot ? attack._boostedShotMagnitude : attack._shotMagnitude;
+            if (!float.IsFinite(magnitude) || magnitude <= 0f) return false;
+            bool hasSolution = Util.ComputeTrajectoryAngle(targetPos, magnitude,
+                out Vector2 lowShot, out Vector2 highShot, gravity);
+            Vector2 chosen = (hasSolution && !forceHighShot) ? lowShot : highShot;
+            result = Vector2.ClampMagnitude(chosen * magnitude, magnitude);
+            return true;
+        }
+        catch (Exception e)
+        {
+            result = default;
+            LogOnce(ref _loggedTrajectoryFailure, "low trajectory failed; using native BestShotInternal", true, e);
+            return false;
+        }
+    }
+
+    internal static void ResetForTests()
+    {
+        _configuredBoltPtr = IntPtr.Zero;
+        _loggedConfigurationFailure = false;
+        _loggedConfigurationSuccess = false;
+        _loggedTrajectoryFailure = false;
+    }
+
+    private static void LogOnce(ref bool logged, string detail, bool isError, Exception cause = null)
+    {
+        if (logged) return;
+        logged = true;
+        try
+        {
+            var log = KingdomEnhancedPlugin.Instance?.LogSource;
+            if (isError) log?.LogError("[CrossbowmanBoltPierce] " + detail + (cause != null ? ": " + cause : ""));
+            else log?.LogInfo("[CrossbowmanBoltPierce] " + detail);
+        }
+        catch (Exception) { /* 日志故障不改变碰撞和弹道结果。 */ }
+    }
+}
+
+[HarmonyPatch(typeof(ArrowAttack), "BestShotInternal")]
+internal static class ArrowAttack_BestShotInternal_CrossbowmanLowTrajectory_Patch
+{
+    [HarmonyPrefix]
+    internal static bool Prefix(ArrowAttack __instance, Vector2 targetPos, float gravity,
+        bool forceHighShot, bool isBoostedShot,
+#if KTC_GAME_248
+        bool isJavelinShot,
+#endif
+        ref Vector2 __result)
+    {
+#if !KTC_GAME_248
+        const bool isJavelinShot = false;
+#endif
+        if (!CrossbowmanBoltWallPierce.TrySelectLowTrajectory(__instance, targetPos, gravity,
+            forceHighShot, isBoostedShot, isJavelinShot, out Vector2 forced))
+            return true;
+        __result = forced;
+        return false;
+    }
+}
+#endif

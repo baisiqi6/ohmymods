@@ -38,8 +38,8 @@ namespace KingdomEnhancedMod;
 /// Android 契约（2.4 player 未编译 <c>Physics2D.GetIgnoreCollision</c> 的 ICall：pinned native 注册名
 /// <c>UnityEngine.Physics2D::GetIgnoreCollision_Injected</c> = 0/1；对照写侧 <c>IgnoreCollision_Injected</c> = 1）：
 ///   * 本模块是它接管的 (箭碰撞体, 墙碰撞体) pair 的**唯一** <c>Physics2D.IgnoreCollision</c> 写者
-///     （Android 编译集代码审计：产品源码只有本文件调用读/写 API；<see cref="CrossbowmanBoltWallPierce"/>
-///     只经 <see cref="Apply"/>/<see cref="Restore"/> 复用同一本账）。这是本平台分支的显式前提。
+///     （Android 编译集代码审计：产品源码只有本文件调用读/写 API；#if ANDROID 下的 <see cref="CrossbowmanBoltWallPierce"/>
+///     仍经 <see cref="Apply"/>/<see cref="Restore"/> 复用同一本账，桌面端已改用专属 prefab 的 excludeLayers）。这是本平台分支的显式前提。
 ///   * 读 API 缺失 ⇒ 「既有 ignore 状态」不可观测：显式按「未知 = 未被接管（false）」处理，仍然先记账
 ///     后写、只归还/重试本模块自己记下的 pair；不新增 retry/fallback/开关，不产生 <see cref="PierceLedger.StateProbe"/>
 ///     （重探只用于写失败补偿）。首次触发记一条 info 说明该语义差（每 world 换代有界一次）。
