@@ -1,6 +1,6 @@
 // 原生边界替身（Unity 侧）：只提供被测生产文件真正引用的 API 面，并把「可观察写入」
 // 变成测试证据——Physics2D.IgnoreCollision 的每次调用（含 true/false 顺序）记账 + 对称 pair
-// 状态表（GetIgnoreCollision 读取）、Instantiate 深克隆（新 Pointer、组件重挂新 GO、同 GO 内引用重映射）、
+// 状态表（GetIgnoreCollision 读取）、Instantiate 深克隆（新 Pointer、组件重挂新 GO、层级内引用重映射）、
 // GameObject.SetActive 按组件序按名派发 OnEnable/OnDisable（镜像 Unity 消息语义）。
 //
 // 引擎语义显性化（Issue #10 修复核心）：GO 停用时，从 PairState 移除涉及该 GO 任一碰撞体的条目
@@ -32,6 +32,7 @@ namespace UnityEngine
         public bool Destroyed;
 
         internal static readonly List<Object> DestroyCalls = new List<Object>();
+        internal static Object FailInstantiateFor;
 
         public Object() { _pointer = FreshPointer(); }
 
@@ -49,29 +50,38 @@ namespace UnityEngine
         }
 
         /// <summary>镜像 Unity.Instantiate 的最小语义：GO=深克隆（组件逐个 MemberwiseClone、
-        /// 重挂新 GO、全部换新 Pointer、同 GO 内引用重映射），非 GO 对象=浅克隆 + 新 Pointer
+        /// 重挂新 GO、全部换新 Pointer、层级内引用重映射），非 GO 对象=浅克隆 + 新 Pointer
         /// （克隆体与原件身份可区分）。</summary>
         public static T Instantiate<T>(T original) where T : Object
         {
-            if (original == null) return null;
+            if (original == null || ReferenceEquals(original, FailInstantiateFor)) return null;
             if (original is GameObject go)
             {
-                GameObject clone = new GameObject { name = go.name };
-                for (int i = 0; i < go.Components.Count; i++)
-                {
-                    Component source = go.Components[i];
-                    if (source == null) { clone.Components.Add(null); continue; }
-                    Component copy = (Component)MemberwiseCloneOf(source);
-                    copy.gameObject = clone;
-                    copy.Pointer = FreshPointer();
-                    clone.Components.Add(copy);
-                }
-                RemapSelfReferences(go, clone);
+                var copies = new Dictionary<Object, Object>();
+                GameObject clone = CloneHierarchy(go, copies);
+                RemapSelfReferences(copies);
                 return (T)(object)clone;
             }
             T copyOfAsset = (T)MemberwiseCloneOf(original);
             copyOfAsset.Pointer = FreshPointer();
             return copyOfAsset;
+        }
+
+        private static GameObject CloneHierarchy(GameObject source, Dictionary<Object, Object> copies)
+        {
+            var clone = new GameObject { name = source.name, activeSelf = source.activeSelf };
+            copies.Add(source, clone);
+            foreach (Component component in source.Components)
+            {
+                if (component == null) { clone.Components.Add(null); continue; }
+                var copy = (Component)MemberwiseCloneOf(component);
+                copy.gameObject = clone;
+                copy.Pointer = FreshPointer();
+                clone.Components.Add(copy);
+                copies.Add(component, copy);
+            }
+            foreach (GameObject child in source.Children) clone.AddChild(CloneHierarchy(child, copies));
+            return clone;
         }
 
         private static object MemberwiseCloneOf(object target)
@@ -84,13 +94,11 @@ namespace UnityEngine
         /// <summary>镜像 Unity.Instantiate 的层级内引用重映射：克隆组件里指向被克隆 GO 或同 GO 原组件的
         /// 引用改指对应克隆（原生 Arrow._collider 在克隆后指向克隆自己的 Collider2D——生产的
         /// IsEngineCleared 判据依赖「箭碰撞体随弩矢 GO 停用而离开物理世界」这一点）。</summary>
-        private static void RemapSelfReferences(GameObject source, GameObject clone)
+        private static void RemapSelfReferences(Dictionary<Object, Object> copies)
         {
-            for (int i = 0; i < source.Components.Count; i++)
+            foreach (Object target in copies.Values)
             {
-                Component original = source.Components[i];
-                Component copy = clone.Components[i];
-                if (original == null || copy == null) continue;
+                if (!(target is Component copy)) continue;
                 for (Type type = copy.GetType(); type != null && type != typeof(object); type = type.BaseType)
                 {
                     FieldInfo[] fields = type.GetFields(BindingFlags.Instance | BindingFlags.Public
@@ -99,15 +107,8 @@ namespace UnityEngine
                     {
                         FieldInfo field = fields[f];
                         if (field.IsInitOnly || !field.FieldType.IsClass) continue;
-                        object value = field.GetValue(copy);
-                        if (value == null) continue;
-                        if (ReferenceEquals(value, source)) { field.SetValue(copy, clone); continue; }
-                        for (int c = 0; c < source.Components.Count; c++)
-                        {
-                            if (!ReferenceEquals(value, source.Components[c])) continue;
-                            field.SetValue(copy, clone.Components[c]);
-                            break;
-                        }
+                        if (field.GetValue(copy) is Object value && copies.TryGetValue(value, out Object replacement))
+                            field.SetValue(copy, replacement);
                     }
                 }
             }
@@ -147,6 +148,7 @@ namespace UnityEngine
             FindObjectsOfTypeThrows = false;
             FindObjectsOfTypeCalls = 0;
             DestroyCalls.Clear();
+            FailInstantiateFor = null;
             _nextPointer = 0x2000;
         }
     }
@@ -206,10 +208,33 @@ namespace UnityEngine
             }
         }
 
-        /// <summary>替身无父子层级：activeInHierarchy == activeSelf（RecomputeOnLoad 读它）。</summary>
-        public bool activeInHierarchy => _activeSelf;
+        private GameObject _parent;
+        public bool activeInHierarchy => _activeSelf && (_parent == null || _parent.activeInHierarchy);
 
         public readonly List<Component> Components = new List<Component>();
+        internal readonly List<GameObject> Children = new List<GameObject>();
+
+        internal void AddChild(GameObject child)
+        {
+            child._parent = this;
+            Children.Add(child);
+        }
+
+        public T[] GetComponentsInChildren<T>(bool includeInactive) where T : Component
+        {
+            var found = new List<T>();
+            CollectComponents(found, includeInactive);
+            return found.ToArray();
+        }
+
+        private void CollectComponents<T>(List<T> found, bool includeInactive) where T : Component
+        {
+            foreach (Component component in Components)
+                if (component is T match && !(component is Collider2D { OmitFromHierarchyQuery: true }))
+                    found.Add(match);
+            foreach (GameObject child in Children)
+                if (includeInactive || child.activeInHierarchy) child.CollectComponents(found, includeInactive);
+        }
 
         /// <summary>true 时 GetComponent/TryGetComponent 抛异常（测试异常隔离）。</summary>
         public bool ComponentLookupThrows;
@@ -243,7 +268,7 @@ namespace UnityEngine
 
         /// <summary>镜像 Unity 消息分发：activeSelf 真切换时按组件顺序按名调用
         /// OnEnable/OnDisable（无参实例方法，含非公有）——组件序=AddComponent 顺序，
-        /// 与生产克隆时序一致（Arrow 在前、后挂的穿墙件在后）。</summary>
+        /// 与生产克隆时序一致。</summary>
         public void SetActive(bool value)
         {
             bool was = _activeSelf;
@@ -359,10 +384,51 @@ namespace UnityEngine
         public WaitForSeconds(float seconds) { this.seconds = seconds; }
     }
 
+    public struct LayerMask
+    {
+        internal static bool ObstaclesMissing;
+        public int value;
+
+        public static implicit operator LayerMask(int value) => new LayerMask { value = value };
+
+        public static int GetMask(params string[] names)
+        {
+            int mask = 0;
+            foreach (string name in names)
+            {
+                mask |= name switch
+                {
+                    "Default" => 1 << 0,
+                    "Player" => 1 << 8,
+                    "Wildlife" => 1 << 9,
+                    "Citizens" => 1 << 10,
+                    "Enemies" => 1 << 16,
+                    "Obstacles" when !ObstaclesMissing => 1 << 20,
+                    _ => 0,
+                };
+            }
+            return mask;
+        }
+    }
+
     public class Collider2D : Component
     {
         /// <summary>测试标签（生产代码读它会编不过真实 interop）。</summary>
         public string Label;
+        internal bool OmitFromHierarchyQuery;
+        internal Func<LayerMask, LayerMask> OnSetExclusion;
+        internal int ExclusionWrites;
+        private LayerMask _excludeLayers;
+
+        public LayerMask excludeLayers
+        {
+            get => _excludeLayers;
+            set
+            {
+                ExclusionWrites++;
+                _excludeLayers = OnSetExclusion != null ? OnSetExclusion(value) : value;
+            }
+        }
     }
 
     public class SpriteRenderer : Component
@@ -499,6 +565,10 @@ namespace UnityEngine
         }
 
         internal static readonly List<IgnoreCall> Calls = new List<IgnoreCall>();
+        internal static int IgnoreLayerCollisionCalls;
+
+        public static void IgnoreLayerCollision(int layer1, int layer2, bool ignore = true)
+            => IgnoreLayerCollisionCalls++;
 
         /// <summary>真实 pair 状态（对称键）：生产用 GetIgnoreCollision 决定「是否本模块接管」。</summary>
         internal static readonly Dictionary<(Collider2D, Collider2D), bool> PairState =
@@ -571,6 +641,7 @@ namespace UnityEngine
         internal static void Reset()
         {
             Calls.Clear();
+            IgnoreLayerCollisionCalls = 0;
             PairState.Clear();
             OnIgnore = null;
             OnGetIgnore = null;
