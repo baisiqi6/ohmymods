@@ -41,21 +41,21 @@ namespace KnightIdentityRuntimeTests
         {
             Case.Run("quota_allocation_uses_largest_remainder_with_style_id_ties", () =>
             {
-                int[] equal = KnightIdentityQuotaRecovery.Allocate(3, new List<int> { 1, 1, 1, 1, 1 });
-                Check.Equal("1/1/1/0/0", Line(equal), "3 of 5 equal shares: remainder ties go to the lowest style id");
+                int[] equal = KnightIdentityQuotaRecovery.Allocate(3, new List<int> { 1, 1, 1, 1, 1, 0 });
+                Check.Equal("1/1/1/0/0/0", Line(equal), "3 of 5 equal shares: remainder ties go to the lowest style id");
                 Check.Equal(3, Total(equal), "allocation never emits more or fewer seats than the live cohort");
 
-                int[] shrunk = KnightIdentityQuotaRecovery.Allocate(20, new List<int> { 4, 5, 4, 5, 4 });
-                Check.Equal("4/4/4/4/4", Line(shrunk), "22 -> 20 keeps the total with floored shares");
+                int[] shrunk = KnightIdentityQuotaRecovery.Allocate(20, new List<int> { 4, 5, 4, 5, 4, 0 });
+                Check.Equal("4/4/4/4/4/0", Line(shrunk), "22 -> 20 keeps the total with floored shares");
 
-                int[] grown = KnightIdentityQuotaRecovery.Allocate(25, new List<int> { 4, 5, 4, 5, 4 });
+                int[] grown = KnightIdentityQuotaRecovery.Allocate(25, new List<int> { 4, 5, 4, 5, 4, 0 });
                 Check.Equal(25, Total(grown), "25 seats filled exactly");
                 Check.True(grown[1] >= grown[0] && grown[3] >= grown[2], "larger historical shares keep larger quotas");
 
-                Check.True(KnightIdentityQuotaRecovery.Allocate(5, new List<int> { 0, 0, 0, 0, 0 }) == null, "empty history has no quota (no divide by zero)");
-                Check.True(KnightIdentityQuotaRecovery.Allocate(0, new List<int> { 4, 5, 4, 5, 4 }) == null, "empty cohort has no quota");
+                Check.True(KnightIdentityQuotaRecovery.Allocate(5, new List<int> { 0, 0, 0, 0, 0, 0 }) == null, "empty history has no quota (no divide by zero)");
+                Check.True(KnightIdentityQuotaRecovery.Allocate(0, new List<int> { 4, 5, 4, 5, 4, 0 }) == null, "empty cohort has no quota");
 
-                int[] plan = KnightIdentityQuotaRecovery.BuildPlan(new List<int> { 2, 0, 3, 0, 0 }, 5);
+                int[] plan = KnightIdentityQuotaRecovery.BuildPlan(new List<int> { 2, 0, 3, 0, 0, 0 }, 5);
                 Check.Equal("0,0,2,2,2", string.Join(",", plan), "plan fills styles in ascending id order");
             });
         }
@@ -64,8 +64,8 @@ namespace KnightIdentityRuntimeTests
         {
             Case.Run("quota_exact_count_is_preserved_when_the_cohort_is_unchanged", () =>
             {
-                int[] exact = KnightIdentityQuotaRecovery.Allocate(22, new List<int> { 4, 5, 4, 5, 4 });
-                Check.Equal("4/5/4/5/4", Line(exact), "22 == 22 keeps every historical style count");
+                int[] exact = KnightIdentityQuotaRecovery.Allocate(22, new List<int> { 4, 5, 4, 5, 4, 0 });
+                Check.Equal("4/5/4/5/4/0", Line(exact), "22 == 22 keeps every historical style count");
             });
         }
 
@@ -92,7 +92,7 @@ namespace KnightIdentityRuntimeTests
                     Check.True(KnightIdentityQuotaRecovery.TrySelectSource(archive, contextKey, out string epoch, out int[] counts, out string reason),
                         "the active branch is the only source: " + reason);
                     Check.Equal(epochActive, epoch, "selected the Active epoch (not the old rev8 epoch)");
-                    Check.Equal("0/0/0/0/0", Line(counts), "the active empty snapshot yields zero counts");
+                    Check.Equal("0/0/0/0/0/0", Line(counts), "the active empty snapshot yields zero counts");
                     Check.Equal("empty-latest", reason, "valid empty latest is the uniform-rule handover");
 
                     // Active = 新代 rev0 非空 → 只按新代计数（旧 rev8 无论如何更新都不参与）
@@ -110,7 +110,7 @@ namespace KnightIdentityRuntimeTests
                     });
                     Check.True(KnightIdentityQuotaRecovery.TrySelectSource(newBranch, contextKey, out epoch, out counts, out reason), "new branch quota: " + reason);
                     Check.Equal(activeNonEmpty, epoch, "only the active branch is used");
-                    Check.Equal("0/0/1/0/0", Line(counts), "counts come from the active branch only");
+                    Check.Equal("0/0/1/0/0/0", Line(counts), "counts come from the active branch only");
 
                     // 有效 legacy(v1)-only Active：与 kind2 一样是有效来源，按该 Active 条目给配额（绝不旧 epoch）
                     KnightIdentityArchive legacyActive = KnightIdentityArchive.CreateEmpty();
@@ -134,7 +134,7 @@ namespace KnightIdentityRuntimeTests
                     Check.True(KnightIdentityQuotaRecovery.TrySelectSource(legacyActive, contextKey, out string legacySource, out int[] legacyCounts, out reason),
                         "a supported legacy-only Active is a valid source: " + reason);
                     Check.Equal(legacyEpoch, legacySource, "the legacy Active epoch is used, not the old rev7 epoch");
-                    Check.Equal("0/0/0/1/2", Line(legacyCounts), "counts come from the legacy Active entries");
+                    Check.Equal("0/0/0/1/2/0", Line(legacyCounts), "counts come from the legacy Active entries");
 
                     // 真正无 source：Active 指向不在 archive 的 scope（invalid Active）→ 拒绝且不 fresh、不回扫旧 epoch
                     KnightIdentityArchive invalidActive = KnightIdentityArchive.CreateEmpty();
@@ -177,7 +177,7 @@ namespace KnightIdentityRuntimeTests
             {
                 using (Fixture f = new Fixture())
                 {
-                    int[] history = { 4, 5, 4, 5, 4 };
+                    int[] history = { 4, 5, 4, 5, 4, 0 };
                     List<KnightUnit> units = BuildKnights(30000, history);
                     IslandSaveData island = new IslandSaveData { land = 4 };
                     NativeSim.RunSave(island, 0, 4, 0, units);
@@ -211,9 +211,9 @@ namespace KnightIdentityRuntimeTests
 
                     int[] recovered = StyleCounts(reloaded);
                     Check.Equal(22, Total(recovered), "every loaded knight got exactly one receipt");
-                    Check.Equal("4/5/4/5/4", Line(recovered), "22 == 22 preserves the historical style counts exactly");
+                    Check.Equal("4/5/4/5/4/0", Line(recovered), "22 == 22 preserves the historical style counts exactly");
                     Check.True(Logged("historical-quota: knights=22"), "bounded quota receipt logged");
-                    Check.True(Logged("old=4/5/4/5/4"), "log carries the historical counts");
+                    Check.True(Logged("old=4/5/4/5/4/0"), "log carries the historical counts");
 
                     // 重复巡检不得重铸：GUID 与 style 全部保持
                     List<Guid> minted = new List<Guid>();
@@ -224,7 +224,7 @@ namespace KnightIdentityRuntimeTests
                     }
                     KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
                     int[] again = StyleCounts(reloaded);
-                    Check.Equal("4/5/4/5/4", Line(again), "repeat integration pass never re-allocates");
+                    Check.Equal("4/5/4/5/4/0", Line(again), "repeat integration pass never re-allocates");
                     for (int i = 0; i < reloaded.Count; i++)
                     {
                         Check.True(KnightIdentityRuntime.TryGetReceipt(reloaded[i].Knight, out KnightIdentityReceipt receipt), "receipt still present");
@@ -268,7 +268,7 @@ namespace KnightIdentityRuntimeTests
                     using (Fixture g = new Fixture())
                     {
                         // 用户动作优先：面板修订 pending 已挂 → 配额整批取消，且不改任何职业
-                        IslandSaveData island = EnterKnownMismatch(g, 31000, new List<int> { 4, 5, 4, 5, 4 }, out string contextKey, out List<KnightUnit> reloaded);
+                        IslandSaveData island = EnterKnownMismatch(g, 31000, new List<int> { 4, 5, 4, 5, 4, 0 }, out string contextKey, out List<KnightUnit> reloaded);
                         KnightIdentityRuntime.ArmPanelRevision(contextKey);
                         KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
                         Check.True(Logged("historical-quota-cancelled:panel-pending"), "panel pending wins");
@@ -278,7 +278,7 @@ namespace KnightIdentityRuntimeTests
                     using (Fixture h = new Fixture())
                     {
                         // 部分已有收据（手动应用/其它来源）→ 整批取消，绝不覆盖、不混入第二套来源
-                        EnterKnownMismatch(h, 32000, new List<int> { 4, 5, 4, 5, 4 }, out _, out List<KnightUnit> reloaded);
+                        EnterKnownMismatch(h, 32000, new List<int> { 4, 5, 4, 5, 4, 0 }, out _, out List<KnightUnit> reloaded);
                         Check.True(KnightIdentityRuntime.TryPanelAssignAll(new[] { reloaded[0].Knight }, new[] { 3 }, out int assigned) && assigned == 1,
                             "manual-style receipt minted");
                         KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
@@ -297,9 +297,9 @@ namespace KnightIdentityRuntimeTests
             {
                 using (Fixture f = new Fixture())
                 {
-                    IslandSaveData island = EnterKnownMismatch(f, 33000, new List<int> { 4, 5, 4, 5, 4 }, out _, out List<KnightUnit> firstSession);
+                    IslandSaveData island = EnterKnownMismatch(f, 33000, new List<int> { 4, 5, 4, 5, 4, 0 }, out _, out List<KnightUnit> firstSession);
                     KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
-                    Check.Equal("4/5/4/5/4", Line(StyleCounts(firstSession)), "first session quota");
+                    Check.Equal("4/5/4/5/4/0", Line(StyleCounts(firstSession)), "first session quota");
                     List<Guid> firstIds = new List<Guid>();
                     foreach (KnightUnit unit in firstSession)
                     {
@@ -318,7 +318,7 @@ namespace KnightIdentityRuntimeTests
                         return unit;
                     });
                     KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
-                    Check.Equal("4/5/4/5/4", Line(StyleCounts(secondSession)), "deterministic recompute before the first save");
+                    Check.Equal("4/5/4/5/4/0", Line(StyleCounts(secondSession)), "deterministic recompute before the first save");
                     for (int i = 0; i < secondSession.Count; i++)
                     {
                         KnightIdentityRuntime.TryGetReceipt(secondSession[i].Knight, out KnightIdentityReceipt receipt);
@@ -334,12 +334,12 @@ namespace KnightIdentityRuntimeTests
             {
                 int[][] histories =
                 {
-                    new[] { 4, 5, 4, 5, 4 },
-                    new[] { 1, 1, 1, 1, 1 },
-                    new[] { 7, 0, 0, 0, 0 },
-                    new[] { 0, 0, 1, 0, 0 },
-                    new[] { 2, 3, 5, 7, 11 },
-                    new[] { 1, 0, 4, 0, 3 },
+                    new[] { 4, 5, 4, 5, 4, 0 },
+                    new[] { 1, 1, 1, 1, 1, 0 },
+                    new[] { 7, 0, 0, 0, 0, 0 },
+                    new[] { 0, 0, 1, 0, 0, 0 },
+                    new[] { 2, 3, 5, 7, 11, 13 },
+                    new[] { 1, 0, 4, 0, 3, 0 },
                 };
                 for (int h = 0; h < histories.Length; h++)
                 {
@@ -354,9 +354,9 @@ namespace KnightIdentityRuntimeTests
                 // 非法入口一律拒绝（不返回兜底分配）
                 Check.True(KnightIdentityQuotaRecovery.Allocate(5, null) == null, "null history refused");
                 Check.True(KnightIdentityQuotaRecovery.Allocate(5, new List<int> { 1, 1 }) == null, "wrong history length refused");
-                Check.True(KnightIdentityQuotaRecovery.Allocate(5, new List<int> { 1, -1, 1, 1, 1 }) == null, "negative count refused");
-                Check.True(KnightIdentityQuotaRecovery.Allocate(0, new List<int> { 1, 1, 1, 1, 1 }) == null, "empty cohort refused");
-                Check.True(KnightIdentityQuotaRecovery.Allocate(5, new List<int> { 0, 0, 0, 0, 0 }) == null, "empty history refused");
+                Check.True(KnightIdentityQuotaRecovery.Allocate(5, new List<int> { 1, -1, 1, 1, 1, 0 }) == null, "negative count refused");
+                Check.True(KnightIdentityQuotaRecovery.Allocate(0, new List<int> { 1, 1, 1, 1, 1, 0 }) == null, "empty cohort refused");
+                Check.True(KnightIdentityQuotaRecovery.Allocate(5, new List<int> { 0, 0, 0, 0, 0, 0 }) == null, "empty history refused");
             });
         }
 
@@ -439,7 +439,7 @@ namespace KnightIdentityRuntimeTests
                     Check.True(KnightIdentityContexts.TryGetBindingKind(contextKey, out kind) && kind == "fresh-uniform",
                         "empty-latest flips the binding to fresh-uniform");
                     Check.True(KnightIdentityRuntime.CanFlushSeed, "write protection released by the fresh uniform branch");
-                    Check.Equal("0/2/0/1/0", Line(StyleCounts(reloaded)), "uniform plan stays inside the available pool");
+                    Check.Equal("0/2/0/1/0/0", Line(StyleCounts(reloaded)), "uniform plan stays inside the available pool");
                     Check.True(Logged("fresh-uniform: empty-latest"), "the log states fresh/empty-latest, not historical recovery");
                     Check.False(Logged("historical-quota: knights=3"), "no fake historical-quota claim");
 
@@ -460,7 +460,7 @@ namespace KnightIdentityRuntimeTests
                         return unit;
                     });
                     KnightIdentityQuotaRecovery.IntegrityPass(new List<int> { 1, 3 });
-                    Check.Equal("0/2/0/1/0", Line(StyleCounts(secondSession)), "deterministic replay of the uniform result");
+                    Check.Equal("0/2/0/1/0/0", Line(StyleCounts(secondSession)), "deterministic replay of the uniform result");
 
                     // 首次真实 Save：写所选有效来源 epoch 的 rev = MaxRevision+1，不新造 epoch；下一会话 exact 恢复
                     NativeSim.RunSave(replay, 0, 4, 0, secondSession);
@@ -549,7 +549,7 @@ namespace KnightIdentityRuntimeTests
             {
                 using (Fixture f = new Fixture())
                 {
-                    IslandSaveData island = EnterKnownMismatch(f, 35000, new List<int> { 4, 5, 4, 5, 4 }, out string contextKey, out List<KnightUnit> session);
+                    IslandSaveData island = EnterKnownMismatch(f, 35000, new List<int> { 4, 5, 4, 5, 4, 0 }, out string contextKey, out List<KnightUnit> session);
                     KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
                     string epoch = Sidecar.ActiveEpoch(f.SidecarPath, 4);
                     Check.True(epoch != null, "historical epoch present");
@@ -610,7 +610,7 @@ namespace KnightIdentityRuntimeTests
             {
                 using (Fixture f = new Fixture())
                 {
-                    EnterKnownMismatch(f, 36000, new List<int> { 4, 5, 4, 5, 4 }, out string contextKey, out List<KnightUnit> session);
+                    EnterKnownMismatch(f, 36000, new List<int> { 4, 5, 4, 5, 4, 0 }, out string contextKey, out List<KnightUnit> session);
                     Check.Equal(1, KnightIdentityLoadSeed.QuotaBatchCount, "cohort ready");
 
                     // 保存作用域打开期间（原生 isSavingGame + SaveCapture）：绝不取走 cohort、绝不铸收据
@@ -632,7 +632,7 @@ namespace KnightIdentityRuntimeTests
                     // 保存结束后同批照常恢复
                     KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
                     Check.Equal(0, KnightIdentityLoadSeed.QuotaBatchCount, "the same cohort recovers after the save window");
-                    Check.Equal("4/5/4/5/4", Line(StyleCounts(session)), "the kept cohort recovers the historical counts");
+                    Check.Equal("4/5/4/5/4/0", Line(StyleCounts(session)), "the kept cohort recovers the historical counts");
                 }
             });
         }
@@ -643,9 +643,9 @@ namespace KnightIdentityRuntimeTests
             {
                 using (Fixture f = new Fixture())
                 {
-                    IslandSaveData island = EnterKnownMismatch(f, 37000, new List<int> { 4, 5, 4, 5, 4 }, out string contextKey, out List<KnightUnit> session);
+                    IslandSaveData island = EnterKnownMismatch(f, 37000, new List<int> { 4, 5, 4, 5, 4, 0 }, out string contextKey, out List<KnightUnit> session);
                     KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
-                    Check.Equal("4/5/4/5/4", Line(StyleCounts(session)), "quota applied");
+                    Check.Equal("4/5/4/5/4/0", Line(StyleCounts(session)), "quota applied");
                     string epoch = Sidecar.ActiveEpoch(f.SidecarPath, 4);
                     Check.True(KnightIdentityRuntime.TryGetQuotaRevision(contextKey, epoch), "quota pending armed");
 
@@ -689,7 +689,7 @@ namespace KnightIdentityRuntimeTests
                 using (Fixture f = new Fixture())
                 {
                     // 历史 5 人 [1,1,1,1,1]；本次只装载 4 人（cohort 有 5 条冻结记录，只有 4 个真实对象）
-                    EnterKnownMismatchWithCount(f, 38000, new List<int> { 1, 1, 1, 1, 1 }, 4, out string contextKey, out List<KnightUnit> session);
+                    EnterKnownMismatchWithCount(f, 38000, new List<int> { 1, 1, 1, 1, 1, 0 }, 4, out string contextKey, out List<KnightUnit> session);
 
                     // 一人被确证死亡（同 life isDead），另一人被销毁并换成新 life 的复用对象
                     session[0].Knight._damageable.isDead = true;
@@ -704,7 +704,7 @@ namespace KnightIdentityRuntimeTests
                     Check.False(KnightIdentityRuntime.TryGetReceipt(replacement.Knight, out _), "the reused new life is never handed an identity");
 
                     // 剩余 N=2 按历史比例恢复（H=5 → 2 席：整数 0 + 最大余数 → [1,1,0,0,0]）
-                    Check.Equal("1/1/0/0/0", Line(StyleCounts(new List<KnightUnit> { session[2], session[3] })), "remaining live members recover with the reduced N");
+                    Check.Equal("1/1/0/0/0/0", Line(StyleCounts(new List<KnightUnit> { session[2], session[3] })), "remaining live members recover with the reduced N");
                     Check.Equal(2, CountReceipts(AllReceipts(session)), "exactly the 2 live members hold receipts (no hidden fifth actor)");
                     Check.True(KnightIdentityContexts.TryGetBindingKind(contextKey, out string kind) && kind == "historical-quota", "context resolved for the live cohort");
                 }
@@ -717,7 +717,7 @@ namespace KnightIdentityRuntimeTests
             {
                 using (Fixture f = new Fixture())
                 {
-                    EnterKnownMismatch(f, 41000, new List<int> { 4, 5, 4, 5, 4 }, out string contextKey, out List<KnightUnit> session);
+                    EnterKnownMismatch(f, 41000, new List<int> { 4, 5, 4, 5, 4, 0 }, out string contextKey, out List<KnightUnit> session);
 
                     // world 确定换代（新 scene/gameLayer）：不猜、不恢复、不铸收据
                     NativeSim.ResetWorld(0x9911);
@@ -737,7 +737,7 @@ namespace KnightIdentityRuntimeTests
                 using (Fixture f = new Fixture())
                 {
                     // 不完整：5 条冻结记录只有 3 个真实对象（原生 Decay/失败少对象）
-                    IslandSaveData island = EnterKnownMismatch(f, 45000, new List<int> { 1, 1, 1, 1, 1 }, out _, out _);
+                    IslandSaveData island = EnterKnownMismatch(f, 45000, new List<int> { 1, 1, 1, 1, 1, 0 }, out _, out _);
                     KnightIdentityRuntime.ResetForTests();
                     IslandSaveData changed = NativeSim.CloneIsland(island);
                     List<KnightUnit> partial = new List<KnightUnit>();
@@ -765,7 +765,7 @@ namespace KnightIdentityRuntimeTests
                 using (Fixture f = new Fixture())
                 {
                     // 失败：外层 End 带异常（原生失败）——同样一次性取消并记原因，不无限重试
-                    IslandSaveData island = EnterKnownMismatch(f, 47000, new List<int> { 1, 1, 1, 1, 1 }, out _, out _);
+                    IslandSaveData island = EnterKnownMismatch(f, 47000, new List<int> { 1, 1, 1, 1, 1, 0 }, out _, out _);
                     KnightIdentityRuntime.ResetForTests();
                     IslandSaveData changed = NativeSim.CloneIsland(island);
                     List<KnightUnit> loaded = new List<KnightUnit>();
@@ -798,7 +798,7 @@ namespace KnightIdentityRuntimeTests
             {
                 using (Fixture f = new Fixture())
                 {
-                    List<KnightUnit> units = BuildKnights(49000, new List<int> { 4, 0, 0, 0, 0 });
+                    List<KnightUnit> units = BuildKnights(49000, new List<int> { 4, 0, 0, 0, 0, 0 });
                     IslandSaveData island = new IslandSaveData { land = 4 };
                     NativeSim.RunSave(island, 0, 4, 0, units);
                     string contextKey = Sidecar.ContextKey(4);
@@ -842,7 +842,7 @@ namespace KnightIdentityRuntimeTests
                     });
                     Check.True(KnightIdentityContexts.TryGetBindingKind(contextKey, out string kind) && kind == "known-mismatch", "mismatch after the rebranch");
                     KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
-                    Check.Equal("4/0/0/0/0", Line(StyleCounts(session)), "the recovery uses the re-branched Active branch");
+                    Check.Equal("4/0/0/0/0/0", Line(StyleCounts(session)), "the recovery uses the re-branched Active branch");
                     Check.True(KnightIdentityContexts.TryGetBindingKind(contextKey, out kind) && kind == "historical-quota", "recovery ran from the old branch");
                 }
             });
@@ -854,7 +854,7 @@ namespace KnightIdentityRuntimeTests
             {
                 using (Fixture f = new Fixture())
                 {
-                    EnterKnownMismatch(f, 50000, new List<int> { 4, 5, 4, 5, 4 }, out _, out List<KnightUnit> session);
+                    EnterKnownMismatch(f, 50000, new List<int> { 4, 5, 4, 5, 4, 0 }, out _, out List<KnightUnit> session);
                     int sceneHandle = Managers.Inst.world.gameObject.scene.handle;
                     NativeSim.ResetWorld(sceneHandle, sceneHandle + 0x1000); // 同 scene、新 world 指针
                     KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
@@ -865,7 +865,7 @@ namespace KnightIdentityRuntimeTests
 
                 using (Fixture f = new Fixture())
                 {
-                    EnterKnownMismatch(f, 51000, new List<int> { 4, 5, 4, 5, 4 }, out _, out List<KnightUnit> session);
+                    EnterKnownMismatch(f, 51000, new List<int> { 4, 5, 4, 5, 4, 0 }, out _, out List<KnightUnit> session);
                     // 同 world 同 scene，但当前岛已换（land 9 ≠ 批次 land 4）
                     CampaignSaveData.current = new CampaignSaveData { CurrentIsland = new IslandSaveData { land = 9 } };
                     KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
@@ -882,7 +882,7 @@ namespace KnightIdentityRuntimeTests
             {
                 using (Fixture f = new Fixture())
                 {
-                    IslandSaveData island = EnterKnownMismatch(f, 52000, new List<int> { 4, 5, 4, 5, 4 }, out string contextKey, out List<KnightUnit> session);
+                    IslandSaveData island = EnterKnownMismatch(f, 52000, new List<int> { 4, 5, 4, 5, 4, 0 }, out string contextKey, out List<KnightUnit> session);
                     CampaignSaveData.current = null; // 读不到当前上下文：保留 cohort 等待，绝不先取走后取消
                     KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
                     Check.Equal(1, KnightIdentityLoadSeed.QuotaBatchCount, "the cohort is kept while the context is unreadable");
@@ -891,7 +891,7 @@ namespace KnightIdentityRuntimeTests
                     CampaignSaveData.current = new CampaignSaveData { CurrentIsland = island };
                     KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
                     Check.Equal(0, KnightIdentityLoadSeed.QuotaBatchCount, "the same cohort recovers once the context is readable");
-                    Check.Equal("4/5/4/5/4", Line(StyleCounts(session)), "recovered with the historical counts");
+                    Check.Equal("4/5/4/5/4/0", Line(StyleCounts(session)), "recovered with the historical counts");
                     Check.True(KnightIdentityContexts.TryGetBindingKind(contextKey, out string kind) && kind == "historical-quota", "context resolved");
                 }
             });
@@ -904,11 +904,11 @@ namespace KnightIdentityRuntimeTests
                 using (Fixture f = new Fixture())
                 {
                     // 真实减少：历史 5 人，本次只序列化/生成 3 人
-                    IslandSaveData island = EnterKnownMismatchWithCount(f, 53000, new List<int> { 1, 1, 1, 1, 1 }, 3, out _, out List<KnightUnit> session);
+                    IslandSaveData island = EnterKnownMismatchWithCount(f, 53000, new List<int> { 1, 1, 1, 1, 1, 0 }, 3, out _, out List<KnightUnit> session);
                     Check.Equal(3, island.objects.Count, "the serialized island really holds only 3 records");
                     Check.Equal(3, session.Count, "exactly 3 real actors were created (no hidden extras)");
                     KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
-                    Check.Equal("1/1/1/0/0", Line(StyleCounts(session)), "N=3 of H=5: floored shares fill the smallest styles");
+                    Check.Equal("1/1/1/0/0/0", Line(StyleCounts(session)), "N=3 of H=5: floored shares fill the smallest styles");
                     Check.Equal(3, CountReceipts(AllReceipts(session)), "the whole live cohort is recovered (3 receipts)");
 
                     _ = f;
@@ -917,7 +917,7 @@ namespace KnightIdentityRuntimeTests
                 using (Fixture f = new Fixture())
                 {
                     // 真实增加：历史 3 人，本次序列化 5 人（真实追加记录）
-                    IslandSaveData island = EnterKnownMismatchWithCount(f, 54000, new List<int> { 0, 0, 1, 0, 0 }, 5, out _, out List<KnightUnit> session);
+                    IslandSaveData island = EnterKnownMismatchWithCount(f, 54000, new List<int> { 0, 0, 1, 0, 0, 0 }, 5, out _, out List<KnightUnit> session);
                     Check.Equal(5, island.objects.Count, "the serialized island really holds 5 records");
                     Check.Equal(5, session.Count, "exactly 5 real actors were created");
                     KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
@@ -933,8 +933,8 @@ namespace KnightIdentityRuntimeTests
             {
                 using (Fixture f = new Fixture())
                 {
-                    // 会话 1：真实 native 顺序保存 6 名骑士，历史 [2,1,1,1,1]
-                    List<KnightUnit> first = BuildKnights(42000, new List<int> { 2, 1, 1, 1, 1 });
+                    // 会话 1：真实 native 顺序保存 6 名骑士，历史 [2,1,1,1,0,1]
+                    List<KnightUnit> first = BuildKnights(42000, new List<int> { 2, 1, 1, 1, 0, 1 });
                     IslandSaveData island = new IslandSaveData { land = 8 };
                     NativeSim.RunSaveNativeOrder(island, 0, 8, 0, first);
                     string contextKey = Sidecar.ContextKey(8);
@@ -956,8 +956,8 @@ namespace KnightIdentityRuntimeTests
                     Check.True(KnightIdentityContexts.TryGetBindingKind(contextKey, out string kind) && kind == "known-mismatch", "known-mismatch after the consuming load");
                     Check.True(changed.objects == null, "the native load consumed island.objects");
 
-                    KnightIdentityQuotaRecovery.IntegrityPass(Styles.All);
-                    Check.Equal("2/1/1/1/1", Line(StyleCounts(session)), "quota kept the historical counts across the id churn");
+                    KnightIdentityQuotaRecovery.IntegrityPass(Styles.WithEgypt);
+                    Check.Equal("2/1/1/1/0/1", Line(StyleCounts(session)), "quota kept the historical counts across the id churn");
 
                     // 真实顺序 Save（引用 GetID → 自身 GetID → Add records → finally 清映射 → ApplyCapture）
                     NativeSim.RunSaveNativeOrder(changed, 0, 8, 0, session);
@@ -987,6 +987,7 @@ namespace KnightIdentityRuntimeTests
                         Check.True(KnightIdentityRuntime.TryGetReceipt(finalUnits[i].Knight, out KnightIdentityReceipt restored), "restored");
                         Check.Same(minted[i], restored.Id, "same GUID across the world clear");
                     }
+                    Check.Equal("2/1/1/1/0/1", Line(StyleCounts(finalUnits)), "exact reload preserves the Egypt receipt");
                 }
             });
         }
@@ -1074,7 +1075,7 @@ namespace KnightIdentityRuntimeTests
             {
                 KnightUnit unit = NativeSim.NewKnight(baseId + i);
                 KnightIdentityRuntime.OnEnable(unit.Knight);
-                Check.True(KnightIdentityRuntime.TryResolve(unit.Knight, styles[i], 3u, Styles.All, out _), "resolve knight " + i);
+                Check.True(KnightIdentityRuntime.TryResolve(unit.Knight, styles[i], 3u, Styles.WithEgypt, out _), "resolve knight " + i);
                 units.Add(unit);
             }
             return units;

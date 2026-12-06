@@ -126,6 +126,7 @@ namespace KnightIdentityRuntimeTests
     internal static class Styles
     {
         internal static readonly IReadOnlyList<int> All = new List<int> { 0, 1, 2, 3, 4 };
+        internal static readonly IReadOnlyList<int> WithEgypt = new[] { 0, 1, 2, 3, 4, 5 };
 
         internal static IReadOnlyList<int> Of(params int[] values)
         {

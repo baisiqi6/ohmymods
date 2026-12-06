@@ -122,7 +122,7 @@ static class Program
    MusketeerIdentity.Bind(Actor<Archer>(m).gameObject.GetComponent<Archer>());
    var k=Actor<Knight>(m).gameObject.GetComponent<Knight>();k.Style=3;k.Resolved=true;
    MusketeerIdentity.Bind(k.gameObject.AddComponent<Archer>());Read(0);
-   Eq(13,Counts.RoleCount,"contiguous role array");Eq(8,Counts.MusketeerRole,"musketeer slot unchanged");Eq(9,Counts.FollowerRole,"follower role unchanged");Eq(10,Counts.SquireRole,"squire role unchanged");Eq(11,Counts.CrossbowmanRole,"crossbowman slot unchanged");Eq(12,Counts.HeavyShieldRole,"shield role appended");Eq(13,Counts.KnightRole,"separate knight sentinel");
+   Eq(14,Counts.RoleCount,"contiguous role array");Eq(8,Counts.MusketeerRole,"musketeer slot unchanged");Eq(9,Counts.FollowerRole,"follower role unchanged");Eq(10,Counts.SquireRole,"squire role unchanged");Eq(11,Counts.CrossbowmanRole,"crossbowman slot unchanged");Eq(12,Counts.HeavyShieldRole,"shield role appended");Eq(13,Counts.JavelinThrowerRole,"javelin role appended");Eq(14,Counts.KnightRole,"separate knight sentinel");
    for(int i=0;i<8;i++)Eq(i==1?3:1,Counts.Role(i),"preserved role "+i);
    Eq(1,Counts.Role(Counts.MusketeerRole),"only original archer entry reclassified");Eq(1,Counts.Knights,"knight precedence retained");Eq(1,Counts.Style(3),"Greek style retained");Eq(12,Total(),"exclusive complete total");
   });
@@ -161,11 +161,19 @@ static class Program
    var m=Managers.Inst;var c=Actor<Worker>(m);c._damageable=null;Settle();int reads=c.gameObject.ComponentReads;
    for(int i=3;i<30;i++)Read(i);Eq(1,Counts.Role(0),"component fallback alive");Eq(reads,c.gameObject.ComponentReads,"no stable component searches");
   });
-  Test("All five knight worlds plus unresolved remain separate and late style resolves from cache",()=>
+  Test("Javelin tag counts a live actor without stealing an existing profession",()=>
   {
-   var m=Managers.Inst;for(int i=0;i<5;i++){var k=Actor<Knight>(m).gameObject.GetComponent<Knight>();k.Style=i;k.Resolved=true;}
-   var late=Actor<Knight>(m).gameObject.GetComponent<Knight>();Settle();Eq(6,Counts.Knights,"knight total");Eq(1,Counts.UnknownKnights,"unresolved visible");
-   for(int i=0;i<5;i++)Eq(1,Counts.Style(i),"world "+i);int scans=m.kingdom._characters.Enumerations;
+   var m=Managers.Inst;var javelin=Unknown(m);javelin.gameObject.tag="JavelinThrower";
+   Actor<Archer>(m).gameObject.tag="JavelinThrower";Unknown(m);
+   Settle();Eq(1,Counts.Role(13),"native javelin row");Eq(1,Counts.Role(Counts.ArcherRole),"existing profession wins");
+   Eq(2,Total(),"unknown actor excluded");javelin._damageable.isDead=true;Read(3);
+   Eq(0,Counts.Role(13),"dead javelin thrower excluded");
+  });
+  Test("All six knight worlds plus unresolved remain separate and late style resolves from cache",()=>
+  {
+   var m=Managers.Inst;for(int i=0;i<6;i++){var k=Actor<Knight>(m).gameObject.GetComponent<Knight>();k.Style=i;k.Resolved=true;}
+   var late=Actor<Knight>(m).gameObject.GetComponent<Knight>();Settle();Eq(7,Counts.Knights,"knight total");Eq(1,Counts.UnknownKnights,"unresolved visible");
+   for(int i=0;i<6;i++)Eq(1,Counts.Style(i),"world "+i);int scans=m.kingdom._characters.Enumerations;
    late.Style=3;late.Resolved=true;Read(3);Eq(2,Counts.Style(3),"late Greek style");Eq(0,Counts.UnknownKnights,"unknown cleared");Eq(scans,m.kingdom._characters.Enumerations,"style refresh uses cached Knight");
   });
   Test("Resolved out-of-range knight style is unknown rather than Medieval",()=>
@@ -271,32 +279,42 @@ static class Program
   {
    Actor<Worker>(Managers.Inst);PopulationHud.Tick();int scans=Managers.Inst.kingdom._characters.Enumerations;
    Event.current.type=EventType.Layout;PopulationHud.Draw();Eq(0,GUI.Labels.Count,"layout does not draw");Event.current.type=EventType.MouseDown;PopulationHud.Draw();Eq(0,GUI.Labels.Count,"input does not draw");
-   Event.current.type=EventType.Repaint;PopulationHud.Draw();Eq(44,GUI.Labels.Count,"22 labels with shadows, unknown omitted");
+   Event.current.type=EventType.Repaint;PopulationHud.Draw();Eq(48,GUI.Labels.Count,"24 labels with shadows, unknown omitted");
    Eq("本岛人数",GUI.Labels[1].Text,"scope title");Eq(54f,GUI.Labels[1].Rect.y,"title above roster");
    Eq("工匠  1",GUI.Labels[3].Text,"cached worker label");Eq(16f,GUI.Labels[3].Rect.x,"left position");Eq(76f,GUI.Labels[3].Rect.y,"top position");
    Eq(GUI.skin.label.FontChain,GUI.Labels[1].Style.FontChain,"native CJK font chain inherited");Eq(15,GUI.Labels[1].Style.fontSize,"font size");Eq(scans,Managers.Inst.kingdom._characters.Enumerations,"Draw never enumerates");
   });
-  Test("HUD unknown knight fills only spare cell and independent display switch hides it",()=>
+  Test("HUD unknown knight adds a fourth style row and independent display switch hides it",()=>
   {
-   Actor<Knight>(Managers.Inst);PopulationHud.Tick();PopulationHud.Draw();Eq(46,GUI.Labels.Count,"unknown extra label");Eq(true,GUI.Labels.Any(x=>x.Text=="待识别  1"),"unknown text");
+   Actor<Knight>(Managers.Inst);PopulationHud.Tick();PopulationHud.Draw();Eq(50,GUI.Labels.Count,"unknown extra label");Eq(true,GUI.Labels.Any(x=>x.Text=="待识别  1"),"unknown text");
    GUI.Labels.Clear();ModConfig.ShowPopulationHud.Value=false;PopulationHud.Tick();PopulationHud.Draw();Eq(0,GUI.Labels.Count,"disabled HUD hidden");Eq(false,Counts.Ready,"disabled counts clear");
   });
   Test("Ninth profession has its own row before knight styles and ammunition with no label collisions",()=>
   {
    var m=Managers.Inst;MusketeerIdentity.Bind(Actor<Archer>(m).gameObject.GetComponent<Archer>());Actor<Knight>(m);
    PopulationHud.Tick();PopulationHud.Draw();var labels=GUI.Labels.Where((_,i)=>i%2==1).ToList();
-   Eq(23,labels.Count,"complete layout including unresolved knight");
+   Eq(25,labels.Count,"complete layout including unresolved knight");
    Eq(156f,labels.Single(x=>x.Text=="火枪手  1").Rect.y,"fifth profession row");
    Eq(196f,labels.Single(x=>x.Text=="宝石盾卫  0").Rect.y,"seventh profession row");
+   Eq(196f,labels.Single(x=>x.Text=="标枪兵  0").Rect.y,"javelin fills the seventh profession row");
    Eq(222f,labels.Single(x=>x.Text=="骑士  1").Rect.y,"knight below all professions");
    Eq(242f,labels.Single(x=>x.Text=="中世纪  0").Rect.y,"styles below knight");
-   Eq(282f,labels.Single(x=>x.Text=="待识别  1").Rect.y,"last style row");
-   Eq(308f,labels.Single(x=>x.Text=="火药桶  0").Rect.y,"ammo after final style");
+   Eq(282f,labels.Single(x=>x.Text=="埃及  0").Rect.y,"Egypt in third style row");
+   Eq(302f,labels.Single(x=>x.Text=="待识别  1").Rect.y,"unresolved gets a fourth style row");
+   Eq(328f,labels.Single(x=>x.Text=="火药桶  0").Rect.y,"ammo after unresolved");
    for(int i=0;i<labels.Count;i++)for(int j=i+1;j<labels.Count;j++)
    {
     var a=labels[i].Rect;var b=labels[j].Rect;
     Eq(false,a.x<b.x+b.width&&b.x<a.x+a.width&&a.y<b.y+b.height&&b.y<a.y+a.height,"labels do not overlap");
    }
+  });
+  Test("Resolved HUD leaves only three rows between the knight summary and ammo",()=>
+  {
+   var knight=Actor<Knight>(Managers.Inst).gameObject.GetComponent<Knight>();knight.Style=5;knight.Resolved=true;
+   PopulationHud.Tick();PopulationHud.Draw();var labels=GUI.Labels.Where((_,i)=>i%2==1).ToList();
+   Eq(282f,labels.Single(x=>x.Text=="埃及  1").Rect.y,"Egypt style drawn");
+   Eq(false,labels.Any(x=>x.Text.StartsWith("待识别")),"no unresolved row");
+   Eq(308f,labels.Single(x=>x.Text=="火药桶  0").Rect.y,"ammo moves up when the fourth style row is empty");
   });
   Test("Client HUD paints only title and unavailable notice and clears notice on disable",()=>
   {

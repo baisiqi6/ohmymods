@@ -41,7 +41,7 @@ namespace KnightIdentityNetworkTests
                 var buffer = new byte[KnightIdentityNetwork.TailBytes];
                 Check.False(KnightIdentityNetwork.WriteTail(buffer, Guid.Empty, 2, 1), "empty guid rejected");
                 Check.False(KnightIdentityNetwork.WriteTail(buffer, MockNet.Id(2), -1, 1), "style -1 rejected");
-                Check.False(KnightIdentityNetwork.WriteTail(buffer, MockNet.Id(2), 5, 1), "style 5 rejected");
+                Check.False(KnightIdentityNetwork.WriteTail(buffer, MockNet.Id(2), 6, 1), "style 6 rejected");
                 Check.False(KnightIdentityNetwork.WriteTail(buffer, MockNet.Id(2), 0, -1), "negative lifetime rejected");
 
                 for (int i = 0; i < buffer.Length; i++) Check.Equal((byte)0, buffer[i], "target untouched at " + i);
@@ -54,10 +54,10 @@ namespace KnightIdentityNetworkTests
             {
                 MockReset.All();
                 Guid id = MockNet.Id(9);
-                byte[] payload = MockNet.Tail(id, 4, 987654321L);
+                byte[] payload = MockNet.Tail(id, 5, 987654321L);
                 Check.True(KnightIdentityNetwork.TryReadTail(payload, out Guid readId, out int style, out long lifetime), "read ok");
                 Check.Equal(id, readId, "guid");
-                Check.Equal(4, style, "style");
+                Check.Equal(5, style, "Egypt style");
                 Check.Equal(987654321L, lifetime, "lifetime");
             });
 

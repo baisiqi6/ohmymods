@@ -258,19 +258,29 @@ namespace KnightIdentityArchiveTests
 
                     KnightIdentityArchive third = KnightIdentityArchiveStore.Load(path).Archive;
                     third.RecordSnapshot(scope, Build.Snapshot(Build.Hex('c'), Build.E("knight-3", 3, 2)));
-                    using (FileStream lockedBackup = new FileStream(backup, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    // File.Replace can rename over a locked file on macOS. A directory at the
+                    // backup destination fails on both platforms without touching the original bytes.
+                    string heldBackup = dir.File("held-backup.json");
+                    File.Move(backup, heldBackup);
+                    Directory.CreateDirectory(backup);
+                    try
                     {
                         KnightIdentityArchiveStore.SaveResult failed = KnightIdentityArchiveStore.Save(path, third);
-                        Check.Equal(SaveStatus.Failed, failed.Status, "save fails while the backup file is locked");
+                        Check.Equal(SaveStatus.Failed, failed.Status, "save fails while the backup destination is blocked");
                         Check.False(failed.Ok, "failure is not ok");
                         Check.True(failed.Retried, "the failed write is flagged as retried");
+                    }
+                    finally
+                    {
+                        Directory.Delete(backup);
+                        File.Move(heldBackup, backup);
                     }
 
                     Check.True(File.ReadAllBytes(path).AsSpan().SequenceEqual(mainBytes), "old file kept after failure");
                     Check.True(File.ReadAllBytes(backup).AsSpan().SequenceEqual(backupBytes), "backup kept after failure");
                     Check.False(Array.Exists(Build.FilesIn(dir.Path), name => name.Contains(".tmp-")), "own temp cleaned up, nothing else touched");
 
-                    Check.Equal(SaveStatus.Replaced, KnightIdentityArchiveStore.Save(path, third).Status, "retry succeeds once the lock is gone");
+                    Check.Equal(SaveStatus.Replaced, KnightIdentityArchiveStore.Save(path, third).Status, "retry succeeds once the blocker is gone");
                     Check.True(KnightIdentityArchiveStore.Load(path).Archive.TryRestore(scope, Build.Hex('c'), "knight-3", out _), "newest identity persisted");
                 }
             });
@@ -290,21 +300,28 @@ namespace KnightIdentityArchiveTests
                     KnightIdentityArchive third = KnightIdentityArchiveStore.Load(path).Archive;
                     third.RecordSnapshot(scope, Build.Snapshot(Build.Hex('c'), Build.E("knight-3", 3, 2)));
 
-                    FileStream locked = new FileStream(backup, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                    File.Delete(backup);
+                    Directory.CreateDirectory(backup);
+                    string releaseError = null;
+                    Thread release = new Thread(() =>
+                    {
+                        try { Thread.Sleep(80); Directory.Delete(backup); }
+                        catch (Exception e) { releaseError = e.Message; }
+                    }) { IsBackground = true };
+                    KnightIdentityArchiveStore.SaveResult healed;
+                    release.Start();
                     try
                     {
-                        Thread release = new Thread(() => { Thread.Sleep(80); locked.Dispose(); }) { IsBackground = true };
-                        release.Start();
-                        KnightIdentityArchiveStore.SaveResult healed = KnightIdentityArchiveStore.Save(path, third);
-                        Check.Equal(SaveStatus.Replaced, healed.Status, "one retry heals a transient lock");
-                        Check.True(healed.Retried, "the healed write is flagged as retried");
-                        release.Join();
+                        healed = KnightIdentityArchiveStore.Save(path, third);
                     }
                     finally
                     {
-                        locked.Dispose();
+                        release.Join();
                     }
 
+                    Check.True(releaseError == null, "backup destination unblocked: " + releaseError);
+                    Check.Equal(SaveStatus.Replaced, healed.Status, "one retry heals a transient backup destination failure");
+                    Check.True(healed.Retried, "the healed write is flagged as retried");
                     Check.True(KnightIdentityArchiveStore.Load(path).Archive.TryRestore(scope, Build.Hex('c'), "knight-3", out _), "newest identity persisted");
                     Check.False(Array.Exists(Build.FilesIn(dir.Path), name => name.Contains(".tmp-")), "no temp files after the healed retry");
                 }

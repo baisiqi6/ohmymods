@@ -9,6 +9,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
+internal sealed class BiomeHolder
+{
+    internal static BiomeHolder Inst;
+    internal int BiomeIndex;
+}
+
 namespace Il2CppSystem.Collections.Generic
 {
     /// <summary>IL2CPP interop 的 List&lt;T&gt;：生产源码按该类型声明列表。</summary>
@@ -169,10 +175,11 @@ namespace UnityEngine
     {
         internal static bool enabled = true;
         internal static Color color = new Color(1f, 1f, 1f, 1f);
+        internal static Func<Rect, string, bool> Click;
 
         internal static bool Button(Rect rect, string text, GUIStyle style)
         {
-            return false; // 测试直接驱动 Refresh/Apply；按钮点击路径不在 stub 内模拟
+            return enabled && (Click?.Invoke(rect, text) ?? false);
         }
 
         internal static void Label(Rect rect, string text, GUIStyle style)
@@ -758,19 +765,25 @@ namespace KingdomEnhancedMod
     }
 
     /// <summary>
-    /// 风格模块 stub：面板只经 HasStylePool/ApplyPanelRestyle 两个接入点（与生产同形）。
+    /// 风格模块 stub：提供离线资产池和表现写入边界（与生产同形）。
     /// ApplyPanelRestyle 记录调用并把收据风格记入 live（模拟 ApplyKnightStyle 的表现结果），
     /// 供「自动分配后无人再显示待识别」的契约检查。
     /// </summary>
     internal static class PatchRoles_KnightStyle
     {
         internal static bool PoolReady = true;
+        internal static readonly HashSet<int> UnavailableStyles = new HashSet<int>();
         internal static readonly List<Knight> Restyled = new List<Knight>();
         private static readonly Dictionary<int, int> LiveStyles = new Dictionary<int, int>();
 
         internal static bool HasStylePool()
         {
             return PoolReady;
+        }
+
+        internal static bool IsStyleAvailable(int style)
+        {
+            return PoolReady && (uint)style < 6 && !UnavailableStyles.Contains(style);
         }
 
         internal static void ApplyPanelRestyle(Knight knight)
@@ -803,6 +816,9 @@ namespace KingdomEnhancedMod
         internal static void ResetForTests()
         {
             PoolReady = true;
+            UnavailableStyles.Clear();
+            BiomeHolder.Inst = null;
+            UnityEngine.GUI.Click = null;
             Restyled.Clear();
             LiveStyles.Clear();
         }

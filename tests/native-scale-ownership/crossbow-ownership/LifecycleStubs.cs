@@ -121,14 +121,15 @@ namespace KingdomEnhancedMod
 {
  public static class ModConfig{public static Setting Enabled=new();public class Setting{public bool Value=true;} }
  public class KingdomEnhancedPlugin
- {public static KingdomEnhancedPlugin Instance=new();public Logger LogSource=new();public class Logger{public static readonly List<string> Errors=new();public void LogInfo(object o){}public void LogWarning(object o){}public void LogError(object o){Errors.Add(o.ToString());} } }
+ {public static KingdomEnhancedPlugin Instance=new();public Logger LogSource=new();public class Logger{public static readonly List<string> Errors=new(), Warnings=new();public void LogInfo(object o){}public void LogWarning(object o){Warnings.Add(o.ToString());}public void LogError(object o){Errors.Add(o.ToString());} } }
  public readonly record struct KnightIdentityReceipt(int Style);
  public static class KnightIdentityRuntime
  {
-  public static void MarkPromoted(Knight k){}public static void Poll(){}public static void PrimeExisting(Knight[] k,Func<Knight,int> f){}public static bool TryGetReceipt(Knight k,out KnightIdentityReceipt r){r=new(0);return true;}
+  public static int NextStyle = 0;
+  public static void MarkPromoted(Knight k){}public static void Poll(){}public static void PrimeExisting(Knight[] k,Func<Knight,int> f){}public static bool TryGetReceipt(Knight k,out KnightIdentityReceipt r){r=new(NextStyle);return true;}
   public static void OnEnable(Knight k){}public static void AssignFirstSeenUniform(Knight[] k,List<int> a,Func<Knight,bool> f){}
   public static bool IsHostAuthority()=>true;
-  public static bool TryResolve(Knight k,int old,uint hash,List<int> a,out int style){style=0;return true;}
+  public static bool TryResolve(Knight k,int old,uint hash,List<int> a,out int style){style=NextStyle;return true;}
  }
  public static class KnightIdentityLoadSeed{public static void Flush(){} }
  public static class KnightIdentityQuotaRecovery{public static void IntegrityPass(List<int> l){} }

@@ -3,10 +3,10 @@
 // 与身份系统的分工（硬边界，勿越权）：
 //  * 功能 A（首见自动均匀分配）在 KnightIdentityRuntime.AssignFirstSeenUniform，由既有 5s IntegrityPass
 //    在 PrimeExisting 之前调用；本文件只负责面板展示与重派（用户动作），绝不参与自动分配判定。
-//  * 功能 B（本文件）：五行 = 风格名 + 预览小图（SetPreview 可替换；缺资产=纯色占位）+ [−]/[+] 步进器；
-//    剩余池 = 本岛可分配骑士数 − 五行之和（只读）。+ 仅池>0 可点、− 仅该行>0 可点——总量守恒由按钮
-//    使能物理保证，无需锁。「均分剩余」把池逐枚摊到当前最少的行；「全部重洗」开关默认关。
-//    应用（用户定稿）：剩余池先全部归入希腊风格 → 按五行目标对当前岛骑士一次性重派（保留式=已确认
+//  * 功能 B（本文件）：六行 = 风格名 + 预览小图（SetPreview 可替换；缺资产=纯色占位）+ [−]/[+] 步进器；
+//    剩余池 = 本岛可分配骑士数 − 六行之和（只读）。+ 仅池>0 且该风格可用时可点、− 仅该行>0 可点。
+//    「均分剩余」把池逐枚摊到当前最少的可用行；「全部重洗」开关默认关。
+//    应用：剩余池先归入当前世界的原生风格（不可用时回退）→ 按六行目标对当前岛骑士一次性重派（保留式=已确认
 //    且配额容得下的随机保留、超出配额与零记录者随机填剩余配额；重洗开=全部参与随机）→ 复用既有表现
 //    路径 → unresolved 上下文挂设计 C pending、已解析上下文挂用户修订 pending → 一次性日志。
 //    应用按钮在门不满足时禁用并提示原因。
@@ -18,7 +18,7 @@
 // 权限与口径：
 //  * 仅单机/主机 authority 可用；NetworkBigBoss.IsOnline 时整分区禁用（灰显 + 提示），不做 nonce 确认链。
 //  * 本面板的骑士集合 = 当前 world 内实测归属的 tagKnight（可读写身份的对象）；「待识别」= 其中尚无
-//    身份记录者。HUD 第六行统计「无已解析风格」的骑士，常见状态下两者一致；本岛存在侍从等非 tagKnight
+//    身份记录者。HUD「待识别」统计「无已解析风格」的骑士，常见状态下两者一致；本岛存在侍从等非 tagKnight
 //    的 Knight 组件对象时，面板在剩余池行脚注 HUD 骑士计数供对照（侍从不可分配，绝不进入重派）。
 //  * 持久化语义与现行一切身份写入一致：运行时收据+表现即时生效；持久化走既有 Save 桥/LoadSeed flush
 //    ——应用后到下次原生保存前退出=丢弃；不存在也不要求 per-knight 即时写档 API。GUID 策略：已有收据
@@ -35,12 +35,25 @@ namespace KingdomEnhancedMod;
 
 /// <summary>
 /// 面板会话状态与纯算式（无 Unity 依赖，测试可直接驱动）：
-/// 五行目标/剩余池守恒、步进器使能、均分剩余、应用前剩余归希腊、保留式/全重洗重派。
+/// 六行目标/剩余池守恒、步进器使能、均分剩余、应用前剩余归入指定风格、保留式/全重洗重派。
 /// </summary>
 internal sealed class KnightStylePanelCore
 {
-    internal const int StyleCount = 5;
-    internal const int GreeceStyle = 3; // 顺序与 KnightStyle/PopulationHud 一致：中世纪/死地/幕府/希腊/北境
+    internal const int StyleCount = 6;
+    internal const int MedievalStyle = 0, DeadlandsStyle = 1, ShogunStyle = 2;
+    internal const int GreeceStyle = 3, NorseStyle = 4, EgyptStyle = 5;
+    internal const int EgyptBiomeIndex = 6;
+
+    internal static int ResolveDefaultStyleForBiome(int biomeIndex) => biomeIndex switch
+    {
+        0 => MedievalStyle,
+        1 => ShogunStyle,
+        2 => DeadlandsStyle,
+        3 => NorseStyle,
+        5 => GreeceStyle,
+        EgyptBiomeIndex => EgyptStyle,
+        _ => GreeceStyle,
+    };
 
     private readonly int[] _targets = new int[StyleCount];
     private readonly int[] _confirmed = new int[StyleCount];
@@ -100,25 +113,29 @@ internal sealed class KnightStylePanelCore
         return true;
     }
 
-    /// <summary>把剩余池逐枚摊到当前最少的行（同数取下标小者）——结果五行数量差 ≤1。</summary>
-    internal void SpreadEvenly()
+    /// <summary>把剩余池逐枚摊到当前最少的可用行（同数取下标小者）。</summary>
+    internal void SpreadEvenly(Func<int, bool> isAvailable = null)
     {
         int guard = _knights; // 有界：每次循环池必然 -1
         while (Pool > 0 && guard-- > 0)
         {
-            int best = 0;
-            for (int i = 1; i < StyleCount; i++) if (_targets[i] < _targets[best]) best = i;
+            int best = -1;
+            for (int i = 0; i < StyleCount; i++)
+                if ((isAvailable == null || isAvailable(i)) && (best < 0 || _targets[i] < _targets[best])) best = i;
+            if (best < 0) return;
             _targets[best]++;
         }
     }
 
-    /// <summary>应用目标：剩余池全部归入希腊风格（用户定稿）；folded = 本次归入数。</summary>
-    internal int[] ApplyTargets(out int folded)
+    internal int[] ApplyTargets(out int folded) => ApplyTargets(GreeceStyle, out folded);
+
+    /// <summary>应用目标：剩余池全部归入指定风格（越界回退希腊）；folded = 本次归入数。</summary>
+    internal int[] ApplyTargets(int defaultStyle, out int folded)
     {
         int[] final = new int[StyleCount];
         Array.Copy(_targets, final, StyleCount);
         folded = Pool;
-        final[GreeceStyle] += folded;
+        final[(uint)defaultStyle < StyleCount ? defaultStyle : GreeceStyle] += folded;
         return final;
     }
 
@@ -139,7 +156,7 @@ internal sealed class KnightStylePanelCore
     }
 
     /// <summary>
-    /// 重派算式：currentStyles[i] = 第 i 名骑士当前风格（-1 = 零记录）；targets = 五风格目标（和必须等于人数）。
+    /// 重派算式：currentStyles[i] = 第 i 名骑士当前风格（-1 = 零记录）；targets = 六风格目标（和必须等于人数）。
     /// 保留式：每个风格先按 min(现有, 配额) 随机保留，其余（超额者与零记录者）随机填剩余配额；
     /// allReroll = 全部参与随机（忽略现有）。返回每名骑士的目标风格（绝不 -1）。非法输入抛 ArgumentException。
     /// 熵源由调用方提供（私有 Guid 熵；绝不用 Unity random）：同熵源下结果确定，便于测试。
@@ -218,21 +235,22 @@ internal sealed class KnightStylePanelCore
     }
 }
 
-/// <summary>ModPanel「骑士」分区：五风格步进器 + 剩余池 + 重派应用（单机/主机；联机灰显）。</summary>
+/// <summary>ModPanel「骑士」分区：六风格步进器 + 剩余池 + 重派应用（单机/主机；联机灰显）。</summary>
 internal static class KnightStylePanel
 {
     private const int StyleCount = KnightStylePanelCore.StyleCount;
     private const float RowHeight = 32f;
-    private const float SectionHeight = 358f;
+    private const float SectionHeight = 390f;
     private const float PreviewSize = 26f;
 
-    private static readonly string[] StyleNames = { "中世纪", "死地", "幕府", "希腊", "北境" };
+    private static readonly string[] StyleNames = { "中世纪", "死地", "幕府", "希腊", "北境", "埃及" };
+    private static readonly string[] StyleKeys = { "medieval", "deadlands", "shogun", "greece", "norse", "egypt" };
 
     // 缺预览资产时的纯色占位（SetPreview 可随时替换为真实风格帧）
     private static readonly Color[] PlaceholderColors =
     {
         new Color(0.85f, 0.72f, 0.42f), new Color(0.55f, 0.35f, 0.72f), new Color(0.80f, 0.28f, 0.28f),
-        new Color(0.36f, 0.63f, 0.85f), new Color(0.62f, 0.85f, 0.92f),
+        new Color(0.36f, 0.63f, 0.85f), new Color(0.62f, 0.85f, 0.92f), new Color(0.90f, 0.74f, 0.30f),
     };
 
     private static readonly KnightStylePanelCore Core = new KnightStylePanelCore();
@@ -267,7 +285,7 @@ internal static class KnightStylePanel
         Previews[style] = texture;
     }
 
-    // ---- 嵌入资源预览（operator 从游戏资产提取的五风格帧，LogicalName=KingdomEnhancedMod.KnightStylePreview{N}.png）----
+    // ---- 嵌入资源预览（LogicalName=KingdomEnhancedMod.KnightStylePreview{N}.png）----
     private static bool _embeddedPreviewsTried;
 
     private static void TryLoadEmbeddedPreviews()
@@ -356,8 +374,10 @@ internal static class KnightStylePanel
             GUI.Label(new Rect(14f, y + 8f, width - 250f, 32f), "骑士风格分配", label);
             GUI.Box(new Rect(width - 224f, y + 10f, 210f, 30f),
                 _refreshed ? "已确认 " + ConfirmedTotal() + " / 骑士 " + _scanKnights : "未就绪", valueBox);
+            int defaultStyle = ResolveCurrentDefaultStyle();
             GUI.Label(new Rect(16f, y + 40f, width - 32f, 26f),
-                "五行 + 剩余池 = 本岛可分配骑士（tag=Knight）；+ 仅池内可取、− 仅本行有数可退。点「应用」时剩余全部归入希腊。",
+                "六行 + 剩余池 = 本岛可分配骑士（tag=Knight）；+ 仅池内可取、− 仅本行有数可退。点「应用」时剩余全部归入"
+                + StyleNames[defaultStyle] + "。",
                 muted);
 
             float xMinus = width - 188f, xCount = width - 152f, xPlus = width - 82f;
@@ -372,7 +392,7 @@ internal static class KnightStylePanel
                 if (GUI.Button(new Rect(xMinus, ry + 2f, 30f, 26f), "−", button)) Core.Remove(style);
                 GUI.enabled = previous;
                 GUI.Box(new Rect(xCount, ry + 2f, 64f, 26f), Core.Target(style).ToString(CultureInfo.InvariantCulture), valueBox);
-                GUI.enabled = previous && !sectionDisabled && Core.CanAdd(style);
+                GUI.enabled = previous && !sectionDisabled && Core.CanAdd(style) && PatchRoles_KnightStyle.IsStyleAvailable(style);
                 if (GUI.Button(new Rect(xPlus, ry + 2f, 30f, 26f), "+", button)) Core.Add(style);
                 GUI.enabled = previous;
 
@@ -389,7 +409,8 @@ internal static class KnightStylePanel
 
             bool previousEnabled = GUI.enabled;
             GUI.enabled = previousEnabled && ready && Core.Pool > 0;
-            if (GUI.Button(new Rect(18f, ry, 130f, 30f), "均分剩余", button)) Core.SpreadEvenly();
+            if (GUI.Button(new Rect(18f, ry, 130f, 30f), "均分剩余", button))
+                Core.SpreadEvenly(PatchRoles_KnightStyle.IsStyleAvailable);
             GUI.enabled = previousEnabled && ready;
             if (GUI.Button(new Rect(156f, ry, 170f, 30f), _allReroll ? "全部重洗：开" : "全部重洗：关",
                     _allReroll ? activeButton : button)) _allReroll = !_allReroll;
@@ -504,7 +525,7 @@ internal static class KnightStylePanel
     }
 
     /// <summary>
-    /// 应用（用户定稿语义）：剩余池先全部归入希腊风格 → 按五行目标重派当前岛骑士（保留式/全重洗）
+    /// 应用：剩余池先归入当前世界风格（不可用时回退）→ 按六行目标重派当前岛骑士（保留式/全重洗）
     /// → 复用既有表现路径 → unresolved 上下文挂设计 C pending → 一次性日志。
     /// 门不满足（名单变化/未就绪/人数不符/容量已满）一律不应用并提示，绝不半改。
     /// </summary>
@@ -543,7 +564,14 @@ internal static class KnightStylePanel
                     && receipt.IsValid && (uint)receipt.Style < StyleCount ? receipt.Style : -1;
             }
 
-            int[] targets = Core.ApplyTargets(out int folded);
+            int defaultStyle = ResolveCurrentDefaultStyle();
+            int[] targets = Core.ApplyTargets(defaultStyle, out int folded);
+            for (int s = 0; s < StyleCount; s++)
+            {
+                if (targets[s] <= 0 || PatchRoles_KnightStyle.IsStyleAvailable(s)) continue;
+                _status = "未应用：" + StyleNames[s] + "风格资源不可用，请将该行名额退回剩余池或重开面板。";
+                return;
+            }
             int[] styles;
             try
             {
@@ -592,7 +620,7 @@ internal static class KnightStylePanel
                 + " reroll=" + (_allReroll ? "on" : "off")
                 + " before=" + Counts(before)
                 + " after=" + Counts(targets)
-                + " pool->greece=" + folded.ToString(CultureInfo.InvariantCulture)
+                + " pool->" + StyleKeys[defaultStyle] + "=" + folded.ToString(CultureInfo.InvariantCulture)
                 + " rebaseline=" + (armed ? "armed" : "none")
                 + " revision=" + (armedRevision ? "armed" : "none"));
 
@@ -611,6 +639,23 @@ internal static class KnightStylePanel
     }
 
     // ------------------------------------------------------------------ 内部
+
+    private static int ResolveCurrentDefaultStyle()
+    {
+        int biomeIndex = -1;
+        try
+        {
+            BiomeHolder holder = BiomeHolder.Inst;
+            if (holder != null) biomeIndex = holder.BiomeIndex;
+        }
+        catch { biomeIndex = -1; }
+        int style = KnightStylePanelCore.ResolveDefaultStyleForBiome(biomeIndex);
+        if (PatchRoles_KnightStyle.IsStyleAvailable(style)) return style;
+        if (PatchRoles_KnightStyle.IsStyleAvailable(KnightStylePanelCore.GreeceStyle)) return KnightStylePanelCore.GreeceStyle;
+        for (int s = 0; s < StyleCount; s++)
+            if (PatchRoles_KnightStyle.IsStyleAvailable(s)) return s;
+        return KnightStylePanelCore.GreeceStyle;
+    }
 
     private static bool IsPanelKnight(Knight knight)
     {

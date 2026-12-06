@@ -141,7 +141,7 @@ namespace KnightStylePanelTests
 
     internal static class Styles
     {
-        internal static readonly IReadOnlyList<int> All = new List<int> { 0, 1, 2, 3, 4 };
+        internal static readonly IReadOnlyList<int> All = new List<int> { 0, 1, 2, 3, 4, 5 };
 
         internal static IReadOnlyList<int> Of(params int[] values)
         {
@@ -221,12 +221,12 @@ namespace KnightStylePanelTests
         /// <summary>各风格计数（无收据计入 missing）。</summary>
         internal static int[] CountStyles(IList<KnightUnit> units, out int missing)
         {
-            int[] counts = new int[5];
+            int[] counts = new int[KnightIdentityReceipt.StyleCount];
             missing = 0;
             for (int i = 0; i < units.Count; i++)
             {
                 if (KnightIdentityRuntime.TryGetReceipt(units[i].Knight, out KnightIdentityReceipt receipt)
-                    && receipt.IsValid && (uint)receipt.Style < 5) counts[receipt.Style]++;
+                    && receipt.IsValid && (uint)receipt.Style < counts.Length) counts[receipt.Style]++;
                 else missing++;
             }
             return counts;
@@ -234,10 +234,10 @@ namespace KnightStylePanelTests
 
         internal static int[] CountStyles(int[] styles)
         {
-            int[] counts = new int[5];
+            int[] counts = new int[KnightIdentityReceipt.StyleCount];
             for (int i = 0; i < styles.Length; i++)
             {
-                if ((uint)styles[i] < 5) counts[styles[i]]++;
+                if ((uint)styles[i] < counts.Length) counts[styles[i]]++;
             }
             return counts;
         }

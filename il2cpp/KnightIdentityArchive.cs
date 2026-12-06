@@ -1,4 +1,4 @@
-// 骑士身份附加存档（sidecar）核心：GUID + 固定风格(0..4) 的独立持久化与均衡分配。
+// 骑士身份附加存档（sidecar）核心：GUID + 固定风格(0..5) 的独立持久化与均衡分配。
 // 契约：
 //  * 不读写任何原生存档字段；原生 uniqueID 只作为“某一份精确原生岛快照”里的索引。
 //  * v2：scope 是不透明 epoch（legacy 内嵌运行时 ticks，新的为随机 64-hex），contexts 记录
@@ -28,11 +28,11 @@ using System.Threading;
 
 namespace KingdomEnhancedMod
 {
-    /// <summary>稳定身份收据：GUID 非空 + 固定风格 0..4。</summary>
+    /// <summary>稳定身份收据：GUID 非空 + 固定风格 0..5。</summary>
     internal readonly struct KnightIdentityReceipt : IEquatable<KnightIdentityReceipt>
     {
         internal const int MinStyle = 0;
-        internal const int MaxStyle = 4;
+        internal const int MaxStyle = 5;
         internal const int StyleCount = MaxStyle - MinStyle + 1;
 
         internal readonly Guid Id;
