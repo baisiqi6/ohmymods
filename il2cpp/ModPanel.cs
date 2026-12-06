@@ -243,7 +243,7 @@ public class ModPanel : MonoBehaviour
     {
         return _category == 7 ? 3
             : (_category == 4 ? 9 : (_category == 3 ? 5 : (_category == 5 ? 6
-            : (_category == 6 ? 3 : (_category == 8 ? 8 : (_category == 0 ? 5 : 3))))));
+            : (_category == 6 ? 3 : (_category == 8 ? 8 : (_category == 0 ? 6 : 3))))));
     }
 
     private static void DrawControls(float width, ref float y)
@@ -253,6 +253,9 @@ public class ModPanel : MonoBehaviour
             case 0:
                 Toggle(ref y, width, "启用增强 Mod", ModConfig.Enabled, "关闭玩法修改；面板本身与自动暂停不受此开关影响。");
                 Toggle(ref y, width, "无限金币", ModConfig.InfiniteMoney, "立即生效 · 君主支付不再消耗金币。");
+                IntegerSlider(ref y, width, "原生宝石箱加成", ModConfig.NativeGemChestBonus,
+                    0, ModConfig.MaxNativeGemChestBonus, "颗",
+                    "所有世界：开启未开原生宝石箱时额外掉落的钻石数（0关闭）；排除希腊坐骑岛自定义箱与金币箱。");
                 IntegerSlider(ref y, width, "君主移动速度", ModConfig.SpeedMultiplier, 1, 5, "倍", "移动时生效。");
                 Toggle(ref y, width, "快速建造", ModConfig.FastBuild, "建造时生效 · 建筑约 2 秒建成。");
                 // 只读状态（issue-86）：外墙耐久倍率由 WallEngineerRuntime 维护，无开关/滑条/人数重算。
