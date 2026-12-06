@@ -1016,3 +1016,19 @@ Android ps的NAME不是PID存活证明：独立用例中同PID3654由包名暂�
   2. `BoltData.get_ShootForce`（RVA `0x510D20`，6B，x14）与 `ItemOfPower.get_ItemCooldown` 及**值类型** `PerformanceDataRecord.get_GpuFrameTime` 折叠且已被内联进 `Bolt.Launch`，须改为单槽 `Bolt.get_ShootForce`（RVA `0x94C7C0`，覆盖 `Ballista.Update` 与 `Ballista.TrackTarget`）+ 单槽 `Bolt.Launch`（RVA `0x94C060`）临时借用还原；
   3. `HermesStaff.CanActivate`（RVA `0x793300`，x7，与 `ArtemisBow`/`MedusaShield`/`StaffOfRa` 等引用类型折叠）与 `Troll.HandleAuthorityChange`（RVA `0x4D8850`，x23，全部引用类型）入口必须以 `Il2CppClassPointerStore<T>.NativeClassPtr` + `il2cpp_object_get_class` / `il2cpp_class_is_assignable_from` 校验真实原生类型，且用 `is null` 避免在未校验对象上调用 `UnityEngine.Object.op_Equality`。
 - **顶层 `using` 别名与 Android 共享源**：被 `android/OhMyMods.AndroidProbe.csproj` 直接引用的共享文件，其顶层 `using Alias = ...` 无法通过 `global using Il2Cpp` 解析，必须为 `#if ANDROID` 显式加 `Il2Cpp.` 前缀。
+
+### 2026-12-05 性能瘦身、原生宝箱与 PowerShell 5.1 部署坑点（Issues #345 / #348 / #350）
+
+适用 IL2CPP Desktop（Mac `2.4.0` / Windows `2.4.3` / Windows `2.4.8`）及 Android 共享源码：
+
+- **禁止空根 `Resources.LoadAll("")`（Issue #345）**：IL2CPP 2.4.x 下空路径扫描全部 Resources 资源会在运行期触发 `3–4s` 主线程尖刺（实测 `KnightStyle` `4.23s`、`Crossbowman` `3.17s`）。已知资源必须改用精确路径 `Resources.Load<T>("Prefabs/...")` 或最小子目录，且失败后须加时间冷却（如 30s），禁止在高频路径重复扫描。
+- **禁止为少量自有对象挂全场景高频 Harmony hook 或 `FindObjectsOfType`（Issue #348）**：
+  - 仅作用于少量自有 prefab（如 8 个银行助手）的本地视觉逻辑，应直接放入该 prefab 自带的 `MonoBehaviour.LateUpdate()`，严禁挂全局 `[HarmonyPatch(typeof(PositionSync), nameof(PositionSync.Update))]` 拖累全场景 600+ 实体；删除任何 Harmony Patch 类时必须全仓排查 `android/Patch_ProfessionCombatHooks.cs` 显式注册表（`throwOnError: true`），避免 Android 启动崩溃。
+  - 1 帧延迟队列以 `gameObject.GetInstanceID()` 为键同时缓存组件引用并复用静态 ready 列表，禁止在 `Update()` 中调用 `FindObjectsOfType<T>()` 或每帧 `new List<int>()`。
+  - `OnGUI` 宿主应把 `Event.current.type != EventType.Repaint` 和目标岛短路放在 `GUI.color` 读写之前，且对 `Managers`/`Game` 等 `UnityEngine.Object` 判空必须用显式 `== null`（不用绕过 Unity fake-null 重载的 `?.`）。
+- **`Chest._SpillCurrency_d__26.MoveNext` 1 颗箱直入 `state 3` 边界（Issue #350，Mac `2.4.0` `0xae02bc` + Win `2.4.8` 实证）**：
+  - `state 1` 计算 `_numToDrop_5__2 = RoundToInt(currencyAmount * incomeMultiplier)` 并清零 `currencyAmount` 后立即执行首颗掉落；若掉完首颗剩余 `< 1`（即 `nativeTotal <= 1`），ARM64 `0xae08c4` 直接回跳进入 `APEmpty` + `state 3` 淡出，完全不经过 `state 2`。
+  - 因此若要给原生宝石箱叠加固定额外掉落而不受 `incomeMultiplier` 影响，不能只依赖 `state 2` Postfix：对 `nativeTotal <= 1` 须在 `state 1` Prefix 最小化暂设 `currencyAmount` 以进入掉落循环（被跳过或抛异常时在 `Postfix`/`Finalizer` 还原原值），再由 `Postfix` 精准补齐 `_numToDrop_5__2` 差额；同时按名前缀 `KEM.MountIslandGems.v1/` 排除 #298 坐骑岛自定义箱。
+- **Windows PowerShell 5.1 原子替换与 Unity 存档离线修补**：
+  - PowerShell 5.1 调用 `[System.IO.File]::Replace($tmp, $dst, $null)` 会把 `$null` 绑定为空串触发 `ArgumentException`，第三参必须传 `[NullString]::Value`。
+  - 禁止用 PowerShell 5.1 `ConvertFrom-Json | ConvertTo-Json` 重写 Unity GZip 存档（有深层截断与浮点/数组漂移风险）；确需一次性修补存档时，应先备份并校验原始 SHA-256，在解压后的原始 UTF-8 JSON 中按唯一对象锚点做精确子串替换，再校验除目标整数字段外全文件零差异以及 .NET `GZipStream` 回读无误。
