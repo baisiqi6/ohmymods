@@ -8,12 +8,59 @@ internal static class ToolAssignmentPolicy
     internal const int MinimumCarrierCount = 32;
     internal const int MaximumScore = 10000;
 
-    internal readonly record struct Candidate(float X, bool GlobalRange);
-    internal readonly record struct Carrier(float X, float SpotRange);
-    internal readonly record struct Assignment(int[] Targets, int CandidateCount, int EligibleCount, int ScoreCalls);
+    internal readonly record struct Candidate(float X, bool GlobalRange, bool NeedsWallPenalty = false);
+    internal readonly record struct Carrier(float X, float SpotRange, float StateChangePenalty = 0f, bool WallExempt = false);
+    internal readonly record struct Assignment(
+        int[] Targets, int CandidateCount, int EligibleCount, int CanPickupCalls, int FallbackScoreCalls, int DangerCount);
+
+    internal readonly struct DangerAxis
+    {
+        private readonly float[] _positions;
+
+        // Takes ownership of the snapshot array.
+        internal DangerAxis(float[] positions)
+        {
+            _positions = positions;
+            Array.Sort(_positions);
+            HasNaN = Count != 0 && float.IsNaN(_positions[0]);
+        }
+
+        internal int Count => _positions?.Length ?? 0;
+        internal bool HasNaN { get; }
+
+        internal bool HasAnyInRange(float startX, float endX)
+        {
+            if (HasNaN)
+                return true;
+            int count = Count;
+            if (count == 0)
+                return false;
+
+            float lo = MathF.Min(startX, endX);
+            float hi = MathF.Max(startX, endX);
+            int start = 0;
+            int end = count;
+            while (start < end)
+            {
+                int mid = start + (end - start) / 2;
+                if (_positions[mid] < lo)
+                    start = mid + 1;
+                else
+                    end = mid;
+            }
+            return start < count && _positions[start] <= hi;
+        }
+    }
+
+    internal readonly record struct Dangers(DangerAxis Enemies, DangerAxis Portals, DangerAxis Spawners)
+    {
+        internal bool HasNaN => Enemies.HasNaN || Portals.HasNaN || Spawners.HasNaN;
+        internal int Count => Enemies.Count + Portals.Count + Spawners.Count;
+    }
 
     internal delegate bool ReadDroppable(int index, out Candidate? candidate);
-    internal delegate bool ReadCarrier(int index, out Carrier carrier);
+    internal delegate bool ReadDangers(out Dangers dangers, out bool kingdomSafe);
+    internal delegate bool ReadCarrier(int index, bool checkWallExemption, out Carrier carrier);
 
     internal static bool ShouldReplace(int carrierCount) => carrierCount >= MinimumCarrierCount;
 
@@ -27,8 +74,12 @@ internal static class ToolAssignmentPolicy
         int carrierCount,
         int droppableCount,
         ReadDroppable readDroppable,
+        ReadDangers readDangers,
+        Func<float, bool> isWithinWalls,
         ReadCarrier readCarrier,
-        Func<int, int, int> calculateScore,
+        Func<int, int, bool> canPickup,
+        Func<int, int, bool> isTargeting,
+        Func<int, int, int> fallbackScore,
         Func<int, int, Func<int, int, int>, int[]> solve,
         out Assignment assignment)
     {
@@ -37,16 +88,12 @@ internal static class ToolAssignmentPolicy
             return false;
 
         var candidates = new List<(int Index, Candidate Drop)>();
-        bool hasLocalCandidate = false;
         for (int i = 0; i < droppableCount; i++)
         {
             if (!readDroppable(i, out Candidate? candidate))
                 return false;
             if (candidate is Candidate drop)
-            {
                 candidates.Add((i, drop));
-                hasLocalCandidate |= !drop.GlobalRange && float.IsFinite(drop.X);
-            }
         }
 
         // -1 denotes the null target that the registrar applies to an unassigned carrier.
@@ -54,81 +101,157 @@ internal static class ToolAssignmentPolicy
         Array.Fill(targets, -1);
         if (candidates.Count == 0)
         {
-            assignment = new Assignment(targets, 0, 0, 0);
+            assignment = new Assignment(targets, 0, 0, 0, 0, 0);
             return true;
         }
-        if (candidates.Count > carrierCount)
+        if (candidates.Count > carrierCount || !readDangers(out Dangers dangers, out bool kingdomSafe))
             return false;
 
-        var carriers = new Carrier[carrierCount];
-        for (int i = 0; i < carrierCount; i++)
-            if (!readCarrier(i, out carriers[i]))
-                return false;
-
-        // For a single candidate the direct range scan is linear, including best-carrier selection.
-        (float X, int Index)[] sorted = null;
-        int sortedCount = 0;
-        float maxRange = 0;
-        var unordered = new List<int>();
-        if (candidates.Count > 1 && hasLocalCandidate)
+        bool anyCandidateNeedsWallPenalty = false;
+        if (!kingdomSafe)
         {
-            sorted = new (float X, int Index)[carrierCount];
-            for (int i = 0; i < carriers.Length; i++)
+            for (int i = 0; i < candidates.Count; i++)
             {
-                Carrier carrier = carriers[i];
-                if (!float.IsFinite(carrier.X) || !float.IsFinite(carrier.SpotRange))
-                    unordered.Add(i);
-                else if (carrier.SpotRange >= 0f)
-                {
-                    sorted[sortedCount++] = (carrier.X, i);
-                    maxRange = MathF.Max(maxRange, carrier.SpotRange);
-                }
+                var (index, drop) = candidates[i];
+                bool needsWallPenalty = !isWithinWalls(drop.X);
+                candidates[i] = (index, drop with { NeedsWallPenalty = needsWallPenalty });
+                anyCandidateNeedsWallPenalty |= needsWallPenalty;
             }
-            Array.Sort(sorted, 0, sortedCount);
         }
 
-        var eligible = new List<(int Index, int[] Scores)>();
-        var scored = new List<(int Carrier, int Score)>();
-        int scoreCalls = 0;
-        foreach (var (dropIndex, drop) in candidates)
+        var carriers = new Carrier[carrierCount];
+        var sorted = new (float X, int Index)[carrierCount];
+        int sortedCount = 0;
+        float maxFiniteRange = 0f;
+        float minNonPositivePenalty = 0f;
+        bool anyWallExemptCarrier = false;
+        var unordered = new List<int>();
+        for (int i = 0; i < carriers.Length; i++)
         {
-            scored.Clear();
-            bool hasEligibleScore = false;
-            if (sorted == null || drop.GlobalRange || !float.IsFinite(drop.X))
+            if (!readCarrier(i, anyCandidateNeedsWallPenalty, out Carrier carrier))
+                return false;
+
+            carriers[i] = carrier;
+            if (float.IsFinite(carrier.X) && float.IsFinite(carrier.SpotRange)
+                && float.IsFinite(carrier.StateChangePenalty) && carrier.SpotRange >= 0f)
             {
-                for (int i = 0; i < carrierCount; i++)
-                    ScoreIfInRange(i);
+                sorted[sortedCount++] = (carrier.X, i);
+                maxFiniteRange = MathF.Max(maxFiniteRange, carrier.SpotRange);
+                minNonPositivePenalty = MathF.Min(minNonPositivePenalty, carrier.StateChangePenalty);
+                anyWallExemptCarrier |= carrier.WallExempt;
             }
             else
             {
-                int start = FindRangeBoundary(sorted, sortedCount, drop.X, maxRange, lower: true);
-                int end = FindRangeBoundary(sorted, sortedCount, drop.X, maxRange, lower: false);
-                for (int i = start; i < end; i++)
-                    ScoreIfInRange(sorted[i].Index);
-                foreach (int i in unordered)
-                    ScoreIfInRange(i);
+                // Negative finite ranges still participate for PapyrusScroll.
+                unordered.Add(i);
             }
+        }
+        Array.Sort(sorted, 0, sortedCount);
 
-            if (hasEligibleScore)
+        var eligible = new List<(int Index, int[] Scores)>();
+        var topK = new PriorityQueue<int, long>(candidates.Count);
+        int canPickupCalls = 0;
+        int fallbackScoreCalls = 0;
+        bool dangerHasNaN = dangers.HasNaN;
+        foreach (var (dropIndex, drop) in candidates)
+        {
+            topK.Clear();
+            int[] row = null;
+            bool hasEligible = false;
+            bool finiteDropX = float.IsFinite(drop.X);
+            bool useNativeScores = dangerHasNaN || !finiteDropX;
+            if (!finiteDropX)
             {
-                var row = new int[carrierCount];
-                Array.Fill(row, int.MaxValue);
-                foreach (var (carrierIndex, score) in scored)
-                    row[carrierIndex] = score;
-                eligible.Add((dropIndex, row));
+                for (int i = 0; i < carrierCount; i++)
+                    ScoreIfInRange(i, MathF.Abs(drop.X - carriers[i].X));
+            }
+            else
+            {
+                foreach (int i in unordered)
+                    ScoreIfInRange(i, MathF.Abs(drop.X - carriers[i].X));
+
+                // The endpoints grow outward on each side. If either extreme can
+                // overflow, score the in-range tail so native fallback remains reachable.
+                bool canPruneScores = !useNativeScores && sortedCount != 0
+                    && HasFiniteEnds(drop.X, sorted[0].X) && HasFiniteEnds(drop.X, sorted[sortedCount - 1].X);
+                float wallFloor = drop.NeedsWallPenalty && !anyWallExemptCarrier ? 9500f : 0f;
+                int right = LowerBound(sorted, sortedCount, drop.X);
+                int left = right - 1;
+                while (left >= 0 || right < sortedCount)
+                {
+                    float leftDistance = left >= 0 ? MathF.Abs(drop.X - sorted[left].X) : float.PositiveInfinity;
+                    float rightDistance = right < sortedCount ? MathF.Abs(drop.X - sorted[right].X) : float.PositiveInfinity;
+                    bool takeLeft = left >= 0 && leftDistance <= rightDistance;
+                    float dx = takeLeft ? leftDistance : rightDistance;
+                    if (!drop.GlobalRange && dx > maxFiniteRange)
+                        break;
+
+                    if (canPruneScores)
+                    {
+                        float maxBonus = dx < 12f ? -100f : -50f;
+                        int intFloor = ClampScore(dx * 20f + wallFloor + maxBonus + minNonPositivePenalty);
+                        // Stop once no remaining carrier can reach < MaximumScore when this tool has
+                        // no eligible carrier yet, or once K cheaper finite carriers already dominate.
+                        if ((!hasEligible && intFloor >= MaximumScore)
+                            || (topK.Count == candidates.Count && intFloor > topK.Peek()))
+                            break;
+                    }
+
+                    int carrierIndex = takeLeft ? sorted[left--].Index : sorted[right++].Index;
+                    ScoreIfInRange(carrierIndex, dx);
+                }
             }
 
-            void ScoreIfInRange(int carrierIndex)
+            if (hasEligible)
+                eligible.Add((dropIndex, row));
+
+            void ScoreIfInRange(int carrierIndex, float dx)
             {
                 Carrier carrier = carriers[carrierIndex];
                 // Keep unordered comparisons eligible, as in the native distance gate.
-                if (!drop.GlobalRange && MathF.Abs(drop.X - carrier.X) > carrier.SpotRange)
+                if (!drop.GlobalRange && dx > carrier.SpotRange)
                     return;
 
-                int score = calculateScore(carrierIndex, dropIndex);
-                scoreCalls++;
-                scored.Add((carrierIndex, score));
-                hasEligibleScore |= score < MaximumScore;
+                GetDangerEnds(drop.X, carrier.X, dx, out float enemyEnd, out float nearbyEnd);
+                int score;
+                if (useNativeScores || !float.IsFinite(carrier.X) || !float.IsFinite(carrier.StateChangePenalty)
+                    || !float.IsFinite(enemyEnd) || !float.IsFinite(nearbyEnd))
+                {
+                    fallbackScoreCalls++;
+                    score = fallbackScore(carrierIndex, dropIndex);
+                }
+                else
+                {
+                    if (dangers.Enemies.HasAnyInRange(carrier.X, enemyEnd)
+                        || dangers.Portals.HasAnyInRange(carrier.X, nearbyEnd)
+                        || dangers.Spawners.HasAnyInRange(carrier.X, nearbyEnd))
+                        return;
+
+                    canPickupCalls++;
+                    if (!canPickup(carrierIndex, dropIndex))
+                        return;
+                    score = CalculateFiniteScore(carrier, drop, dx, isTargeting(carrierIndex, dropIndex));
+                }
+
+                // Retain finite >= MaximumScore entries so multi-tool Hungarian matches
+                // native joint-cost trade-offs (such as nighttime outside-wall tools).
+                if (score == int.MaxValue)
+                    return;
+                if (score < MaximumScore)
+                    hasEligible = true;
+                if (row == null)
+                {
+                    row = new int[carrierCount];
+                    Array.Fill(row, int.MaxValue);
+                }
+                row[carrierIndex] = score;
+                if (topK.Count < candidates.Count)
+                    topK.Enqueue(score, -(long)score);
+                else if (score < topK.Peek())
+                {
+                    topK.Dequeue();
+                    topK.Enqueue(score, -(long)score);
+                }
             }
         }
 
@@ -162,24 +285,52 @@ internal static class ToolAssignmentPolicy
             }
         }
 
-        assignment = new Assignment(targets, candidates.Count, eligible.Count, scoreCalls);
+        assignment = new Assignment(targets, candidates.Count, eligible.Count, canPickupCalls, fallbackScoreCalls, dangers.Count);
         return true;
     }
 
-    private static int FindRangeBoundary(
-        (float X, int Index)[] sorted, int count, float dropX, float range, bool lower)
+    private static bool HasFiniteEnds(float dropX, float carrierX)
+    {
+        GetDangerEnds(dropX, carrierX, MathF.Abs(dropX - carrierX), out float enemyEnd, out float nearbyEnd);
+        return float.IsFinite(enemyEnd) && float.IsFinite(nearbyEnd);
+    }
+
+    private static void GetDangerEnds(float dropX, float carrierX, float dx, out float enemyEnd, out float nearbyEnd)
+    {
+        float dir = dropX - carrierX < 0f ? -1f : 1f;
+        enemyEnd = dropX + dir * (dx + 5f);
+        nearbyEnd = dropX + dir * 5f;
+    }
+
+    private static int CalculateFiniteScore(Carrier carrier, Candidate drop, float dx, bool targeting)
+    {
+        float score = dx * 20f;
+        if (drop.NeedsWallPenalty && !carrier.WallExempt)
+            score += 9500f;
+        if (targeting)
+        {
+            score -= 50f;
+            if (dx < 12f)
+                score -= 50f;
+        }
+        else
+        {
+            score += carrier.StateChangePenalty;
+        }
+        return ClampScore(score);
+    }
+
+    private static int ClampScore(float score)
+        => score > 0f ? (score >= int.MaxValue ? int.MaxValue : (int)score) : 0;
+
+    private static int LowerBound((float X, int Index)[] sorted, int count, float dropX)
     {
         int start = 0;
         int end = count;
         while (start < end)
         {
             int mid = start + (end - start) / 2;
-            float x = sorted[mid].X;
-            // Use the native rounded subtraction even for the search bounds. Computing
-            // dropX +/- range can exclude pairs at a floating-point rounding boundary.
-            bool far = MathF.Abs(dropX - x) > range;
-            bool beforeBoundary = lower ? x < dropX && far : x <= dropX || !far;
-            if (beforeBoundary)
+            if (sorted[mid].X < dropX)
                 start = mid + 1;
             else
                 end = mid;

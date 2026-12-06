@@ -6,7 +6,7 @@ using HarmonyLib;
 namespace KingdomEnhancedMod;
 
 /// <summary>
-/// Filters tools and searches nearby carriers before native scoring. Uses a private
+/// Snapshots scoring inputs and searches nearby carriers before native pickup checks. Uses a private
 /// transposed JobAssigner for multi-tool assignments with at most one row per carrier.
 /// </summary>
 [HarmonyPatch(typeof(DroppableRegistrar), nameof(DroppableRegistrar.ReassignClaimers))]
@@ -51,11 +51,16 @@ internal static class PatchPerformance_ToolAssignment
                 _failureLogged = false;
             }
 
+            Kingdom kingdom = null;
             if (!ToolAssignmentPolicy.TryAssign(
                 carriers.Length,
                 droppables.Length,
                 ReadDroppable,
+                ReadDangers,
+                x => kingdom.IsWithinWalls(x),
                 ReadCarrier,
+                (c, d) => carriers[c].CanPickupDroppable(droppables[d]),
+                (c, d) => carriers[c].IsTargetingDroppable(droppables[d]),
                 __instance.CalculateCarrierScore,
                 Solve,
                 out var assignment))
@@ -98,7 +103,19 @@ internal static class PatchPerformance_ToolAssignment
                 return true;
             }
 
-            bool ReadCarrier(int index, out ToolAssignmentPolicy.Carrier snapshot)
+            bool ReadDangers(out ToolAssignmentPolicy.Dangers dangers, out bool kingdomSafe)
+            {
+                Managers managers = Managers.Inst;
+                kingdom = managers != null ? managers.kingdom : null;
+                kingdomSafe = false;
+                if (!TrySnapshotDangers(managers, kingdom, out dangers))
+                    return false;
+
+                kingdomSafe = kingdom.isSafe;
+                return true;
+            }
+
+            bool ReadCarrier(int index, bool checkWallExemption, out ToolAssignmentPolicy.Carrier snapshot)
             {
                 snapshot = default;
                 IDroppableCarrier carrier = carriers[index];
@@ -106,7 +123,12 @@ internal static class PatchPerformance_ToolAssignment
                 if (transform == null)
                     return false;
 
-                snapshot = new ToolAssignmentPolicy.Carrier(transform.position.x, carrier.ToolSpotRange);
+                bool wallExempt = false;
+#if KTC_GAME_248
+                wallExempt = checkWallExemption && transform.TryGetComponent<JavelinThrower>(out _);
+#endif
+                snapshot = new ToolAssignmentPolicy.Carrier(
+                    transform.position.x, carrier.ToolSpotRange, carrier.StateChangePenalty, wallExempt);
                 return true;
             }
         }
@@ -121,6 +143,55 @@ internal static class PatchPerformance_ToolAssignment
         {
             _insideReplacement = false;
         }
+    }
+
+    private static bool TrySnapshotDangers(Managers managers, Kingdom kingdom, out ToolAssignmentPolicy.Dangers dangers)
+    {
+        dangers = default;
+        if (managers == null || kingdom == null)
+            return false;
+
+        var enemyManager = managers.enemies;
+        var enemies = enemyManager != null ? enemyManager._enemies : null;
+        var portals = kingdom._portals;
+        var spawners = kingdom._enemyWaveSpawners;
+        if (enemies == null || portals == null || spawners == null)
+            return false;
+
+        var enemyXs = new List<float>();
+        foreach (var enemy in enemies)
+        {
+            var transform = enemy != null ? enemy.transform : null;
+            if (transform == null)
+                return false;
+            if (Enemy.IsActiveThreat(enemy))
+                enemyXs.Add(transform.position.x);
+        }
+
+        var portalXs = new List<float>();
+        foreach (var portal in portals)
+        {
+            var transform = portal != null ? portal.transform : null;
+            if (transform == null)
+                return false;
+            portalXs.Add(transform.position.x);
+        }
+
+        var spawnerXs = new List<float>();
+        foreach (var spawner in spawners)
+        {
+            var transform = spawner != null ? spawner.transform : null;
+            if (transform == null)
+                return false;
+            if (EnemyWaveSpawner.IsActiveThreat(spawner))
+                spawnerXs.Add(transform.position.x);
+        }
+
+        dangers = new ToolAssignmentPolicy.Dangers(
+            new ToolAssignmentPolicy.DangerAxis(enemyXs.ToArray()),
+            new ToolAssignmentPolicy.DangerAxis(portalXs.ToArray()),
+            new ToolAssignmentPolicy.DangerAxis(spawnerXs.ToArray()));
+        return true;
     }
 
     private static bool TrySnapshotRegistrar(
@@ -276,7 +347,9 @@ internal static class PatchPerformance_ToolAssignment
             + " rawDroppables=" + rawDroppables
             + " candidateDroppables=" + assignment.CandidateCount
             + " eligibleDroppables=" + assignment.EligibleCount
-            + " scoreCalls=" + assignment.ScoreCalls
+            + " canPickupCalls=" + assignment.CanPickupCalls
+            + " fallbackScoreCalls=" + assignment.FallbackScoreCalls
+            + " dangers=" + assignment.DangerCount
             + " elapsed=" + elapsedMilliseconds.ToString("F3") + "ms");
     }
 
