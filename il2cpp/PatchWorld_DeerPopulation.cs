@@ -18,14 +18,14 @@ using UnityEngine;
 namespace KingdomEnhancedMod;
 
 /// <summary>
-/// Greek ordinary-deer population inputs, borrowed only for one native Update invocation.
+/// Ordinary-deer population inputs in all valid worlds, borrowed for one native Update invocation.
 /// Native timing, seasonal selection, region limits, spawning, pooling and loot stay native-owned.
 /// 平台门：PC 沿用 ModConfig.Enabled；Android 另加默认关闭的 ModConfig.DeerPopulationEnabled
 /// （ANDROID 编译的顶部快速通道与 Eligible 前置判断；PC 预处理输出不变）。
 /// </summary>
 internal static class PatchWorld_DeerPopulation
 {
-    private const float Multiplier = 3f;
+    private const float Multiplier = 2f;
     private static readonly Dictionary<IntPtr, ulong> Active = new();
     // Only failed cleanup fields are retained here; normal Update invocations use the stack's struct state.
     private static readonly Dictionary<IntPtr, Lease> Pending = new();
@@ -93,7 +93,7 @@ internal static class PatchWorld_DeerPopulation
                 else
                 {
                     Restore(pending);
-                    if (Pending.ContainsKey(pointer)) return; // Do not treat an unrecovered 3x field as a new baseline.
+                    if (Pending.ContainsKey(pointer)) return; // Do not treat an unrecovered boosted field as a new baseline.
                 }
             }
 #if ANDROID
@@ -154,7 +154,7 @@ internal static class PatchWorld_DeerPopulation
         if (ModConfig.Enabled == null || !ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth
             || controller == null || !controller.enabled || controller.useBiomeCritters) return false;
         BiomeHolder biome = BiomeHolder.Inst;
-        if (biome == null || biome.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return false;
+        if (biome == null || biome.BiomeIndex < 0) return false;
         Managers managers = Managers.Inst;
         World world = managers != null ? managers.world : null;
         Game game = managers != null ? managers.game : null;

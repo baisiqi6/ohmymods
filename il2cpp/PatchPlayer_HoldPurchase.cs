@@ -69,10 +69,10 @@ namespace KingdomEnhancedMod;
 /// PayableShop.Pay 也按这些 tag 记统计）：ShopBow、ShopHammer、ShopScythe、ShopForge
 /// （铁剑铺=Castle7 解锁的库存制 PayableShop，CanPay 满架即停与弓铺同构；2026-09-23
 /// 用户要求纳入快速购买）、ShopNinjaLeft、ShopNinjaRight、ShopPikeLeft、ShopPikeRight、
-/// LeftShieldShop、RightShieldShop；面包店按同一 GameObject 上的 Baker 组件识别
+/// LeftShieldShop、RightShieldShop，以及已定义该 tag 的版本中的 ShopJavelin；面包店按同一 GameObject 上的 Baker 组件识别
 /// （沿用 AutoRestockCounts.ClassifyShop 的既有识别法）。额外开放 PayableWorkshopBarrel，
 /// 同 GO FireTower 精确拥有的 PayableComponent，以及 MusketeerShop 当前静态
-/// _payable/_owner/同 GO/当前层精确匹配的 4 金币火枪店；这些分支每次加速/续买/回执均
+/// _payable/_owner/同 GO/当前层精确匹配的 4 金币火枪店，以及仍有待购零件的 Wharf；这些分支每次加速/续买/回执均
 /// 重验，禁止资格缓存串用。ChangeRuler、ChangeItem、Workshop、祭坛、换坐骑、洞穴熔炉
 /// PayableForge（炸弹/护甲，非 PayableShop）等不续买；其中当前 Price ≥ 7 Coins 的只按
 /// 上述单次规则加速当前一笔。
@@ -154,6 +154,10 @@ public static class PatchPlayer_HoldPurchase
         "ShopPikeLeft", "ShopPikeRight",
         "LeftShieldShop", "RightShieldShop"
     };
+    private const string ShopJavelinTag = "ShopJavelin";
+    private static bool _javelinTagUnsupported;
+
+    internal static void ResetOptionalTagSupportForTest() => _javelinTagUnsupported = false;
 
     /// <summary>
     /// 一次连续按住的状态。键为 player.Pointer，身份同时记录 player/world/layer/scene/商店，
@@ -1286,7 +1290,7 @@ public static class PatchPlayer_HoldPurchase
             // PayableComponent (for example a high-price single-purchase object) must not be
             // dropped by AmmoGoodsStillValid merely because it has a component.
             bool barrel = component == null && payable.TryCast<PayableWorkshopBarrel>() != null;
-            session.RecheckAmmoGoods = session.ShopIsGoods && (component != null || barrel);
+            session.RecheckAmmoGoods = session.ShopIsGoods && (component != null || barrel || branch == GoodsBranch.Wharf);
             // Owner capture is goods-only: generic single acceleration is identity-checked
             // through the live Payable/GameObject/scope instead of a cached owner.
             session.AmmoOwnerPtr = session.ShopIsGoods && component?._owner != null
@@ -1342,19 +1346,20 @@ public static class PatchPlayer_HoldPurchase
         Baker = 2,
         Barrel = 3,
         FireTower = 4,
-        Musketeer = 5
+        Musketeer = 5,
+        Wharf = 6
     }
 
     /// <summary>
-    /// 白名单：原工具/面包店、火药桶、精确 owner 的火塔弹药、当前精确身份的火枪店。
+    /// 白名单：工具店（含标枪店）、面包店、火药桶、精确 owner 的火塔弹药、当前精确身份的火枪店、造船零件。
     /// 其余对象不属于 goods/续买分支；其中当前 Price ≥ 7 Coins 的只走单笔加速。
     /// </summary>
     private static bool IsSafeGoods(Payable payable) => ClassifyGoods(payable) != GoodsBranch.None;
 
     /// <summary>
-    /// 白名单分支识别（顺序与旧 IsSafeGoods 完全一致，tag 命中优先于同 GO 的 Baker，
-    /// 因此双命中时不会享受等待补货）。TryCast 次数与顺序保持原样：Bind 的原地捕获
-    /// 失败用例依赖第 3 次 cast 抛异常后绝不留下 goods=true 缓存。
+    /// Tag 命中优先于同 GO 的 Baker，因此双命中时不会享受等待补货。
+    /// 先 cast 桶，再 cast 组件；组件分支直接返回。Bind 的组件捕获仍是该路径第 3 次 cast，
+    /// 异常测试要求该次 cast 失败后清除 goods 缓存。
     /// </summary>
     private static GoodsBranch ClassifyGoods(Payable payable)
     {
@@ -1378,10 +1383,9 @@ public static class PatchPlayer_HoldPurchase
                     && component._owner != null && component._owner.Pointer == tower.Pointer
                     ? GoodsBranch.FireTower : GoodsBranch.None;
             }
-            for (int i = 0; i < GoodsShopTags.Length; i++)
-            {
-                if (go.CompareTag(GoodsShopTags[i])) return GoodsBranch.Tag;
-            }
+            var wharf = payable.TryCast<Wharf>();
+            if (wharf != null) return IsWharfPiecePurchase(wharf) ? GoodsBranch.Wharf : GoodsBranch.None;
+            if (TryMatchGoodsTag(go, out _)) return GoodsBranch.Tag;
             // 面包店：与原作一样，PayableShop 与 Baker 挂在同一个 GameObject 上。
             return go.GetComponent<Baker>() != null ? GoodsBranch.Baker : GoodsBranch.None;
         }
@@ -1389,6 +1393,43 @@ public static class PatchPlayer_HoldPurchase
         {
             return GoodsBranch.None;
         }
+    }
+
+    // With no parts left, the same native payable can transition to launching the boat.
+    private static bool IsWharfPiecePurchase(Wharf wharf)
+        => wharf != null && !wharf._boatLaunched
+            && wharf._availableParts != null && wharf._availableParts.Count > 0;
+
+    private static bool TryMatchGoodsTag(GameObject go, out string matched)
+    {
+        for (int i = 0; i < GoodsShopTags.Length; i++)
+        {
+            string tag = GoodsShopTags[i];
+            if (!go.CompareTag(tag)) continue;
+            matched = tag;
+            return true;
+        }
+
+        if (!_javelinTagUnsupported)
+        {
+            try
+            {
+                if (go.CompareTag(ShopJavelinTag))
+                {
+                    matched = ShopJavelinTag;
+                    return true;
+                }
+            }
+            catch (Exception e)
+            {
+                // Older tag tables throw here. Keep the Baker fallback and cache only a missing tag.
+                if (e.Message != null && e.Message.IndexOf("not defined", StringComparison.OrdinalIgnoreCase) >= 0)
+                    _javelinTagUnsupported = true;
+            }
+        }
+
+        matched = null;
+        return false;
     }
 
     private static bool AmmoGoodsStillValid(Session session)
@@ -1813,17 +1854,11 @@ public static class PatchPlayer_HoldPurchase
             + " tag=" + tag + " scale=" + scale);
     }
 
-    /// <summary>bind 行的 tag：白名单命中 tag 优先，Baker/弹药分支用分支名（不直接读 go.tag）。</summary>
+    /// <summary>bind 行的 tag 优先使用白名单命中的 tag，其余使用分支名。</summary>
     private static string MatchedShopTag(Payable payable, GoodsBranch branch)
     {
         GameObject go = payable.gameObject;
-        if (go != null)
-        {
-            for (int i = 0; i < GoodsShopTags.Length; i++)
-            {
-                if (go.CompareTag(GoodsShopTags[i])) return GoodsShopTags[i];
-            }
-        }
+        if (go != null && TryMatchGoodsTag(go, out string matched)) return matched;
         return BranchName(branch);
     }
 
@@ -1973,6 +2008,7 @@ public static class PatchPlayer_HoldPurchase
             case GoodsBranch.Barrel: return "barrel";
             case GoodsBranch.FireTower: return "fire-tower";
             case GoodsBranch.Musketeer: return "musketeer";
+            case GoodsBranch.Wharf: return "wharf";
             default: return "none";
         }
     }

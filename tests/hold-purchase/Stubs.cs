@@ -121,7 +121,12 @@ namespace UnityEngine
 
         public Transform transform => Transform;
         public Scene scene => Scene;
-        public bool CompareTag(string tag) => Tag == tag;
+        public Action OnCompareJavelinTag;
+        public bool CompareTag(string tag)
+        {
+            if (tag == "ShopJavelin") OnCompareJavelinTag?.Invoke();
+            return Tag == tag;
+        }
         public int GetInstanceID() => Id;
         public void SetActive(bool value) => Active = value;
 
@@ -298,6 +303,60 @@ public class Shop : Payable
     }
 
     public int GetItemCount() => Stock;
+}
+
+/// <summary>Wharf sells parts before assembly and accepts a separate launch payment after assembly.</summary>
+public sealed class Wharf : Payable
+{
+    public bool _boatLaunched;
+    public List<int> _availableParts = new List<int>();
+    public readonly List<int> _stackedParts = new List<int>();
+    public int LaunchCalls;
+    public bool PendingReply;
+    public Action<Wharf> AfterPerformPay;
+    private Player _submittedPayer;
+
+    public override bool CanPay(Player player)
+        => enabled && !forceBlockPayment && !_boatLaunched && _availableParts != null
+            && (_availableParts.Count > 0 || _stackedParts.Count == 0);
+
+    public override bool CanSelect(Player player) => CanPay(player);
+
+    public override void TransactionComplete()
+    {
+        if (NetworkBigBoss.HasWorldAuth)
+        {
+            PerformPay();
+            return;
+        }
+
+        forceBlockPayment = true;
+        PendingReply = true;
+        _submittedPayer = interactingPlayer;
+    }
+
+    public void RecvApproved()
+    {
+        forceBlockPayment = false;
+        PendingReply = false;
+        interactingPlayer = _submittedPayer;
+        PerformPay();
+    }
+
+    private void PerformPay()
+    {
+        if (_availableParts.Count > 0)
+        {
+            _stackedParts.Add(_availableParts[0]);
+            _availableParts.RemoveAt(0);
+        }
+        else if (_stackedParts.Count == 0)
+        {
+            _boatLaunched = true;
+            LaunchCalls++;
+        }
+        AfterPerformPay?.Invoke(this);
+    }
 }
 
 public sealed class FloatingCoin
