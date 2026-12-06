@@ -1,3 +1,14 @@
+## 2026-12-05 — 双 2.4.8 副本隔离、弩手低抛、Wave 1/2 瘦身与全世界原生宝石箱 +4（PR #341–#351）
+
+- **基线与发布状态**：`origin/release/v9.5.13` 推进至 `c34a018`，Windows 统一 2.4.8 Release 产物（`b7e14a5f...`，`9,242,624 B`）已部署并校验至隔离双副本 `E:\ohmymods-248-pharaoh` 与 `E:\ohmymods-248-greece`（通过副本根 `ohmymods-local-saves.txt` 将存档隔离至各自 `UserSaves\`，不互通且零触碰 Steam 正式目录；旧 `2.4.3` 副本已退役）。
+- **已合入 PR 汇总**：
+  - **PR #341 / #342 / #344**（Issue #339 阶段 2）：opt-in 独立 `UserSaves\` 重定向、大地图 `MapWidth` 森林连续节奏修复、扩宽岛城墙散射恢复与北境工匠前盾 Z 轴遮挡修复。
+  - **PR #346**（Issue #343，`d916206`）：`KEM_CrossbowBolt` 排除 `Obstacles` 碰撞层并恢复低抛直飞弹道（4 平台构建 + 独立 `gpt-6.2-astra high` `APPROVE`）。
+  - **PR #347**（Issue #345，`f321fcb`，Wave 1）：清零全仓 13 个生产文件共 19 处空根 `Resources.LoadAll("")`（根治 3–4s 主线程帧尖刺），全平台启用 `ResolveNorseKnightFromPrefabSwapPool` 并补 `KnightAssetRegression` 与 30s 失败重试冷却。
+  - **PR #349**（Issue #348，`94109d1`，Wave 2）：移除挂在全场景 600+ 实体的全局 `PositionSync.Update` Harmony hook（并同步清理 `android/Patch_ProfessionCombatHooks.cs` 注册项），将客户端 8 助手速度采样并入 `BankAssistantVisualLifecycle.LateUpdate()`；移除 `ScaleRegistryHolder.Update()` 中的 `FindObjectsOfType<NpcShieldUser>()` 与每帧 `List` 分配；`Patch_PalaceReturnGate` 增加非 Land 12 短路并前移 `OnGUI` `Repaint`/`TryView` 判定消除原生 `GUI.color` 往返与每 10s 日志刷屏；`Patch_MountIslandFreshObserver` 静默非扩展岛误报 `[Error]` 且保持状态机与 `!postOk`/getter 异常报错不变（12 套回归测试 + 三端 Release `0W/0E` + `gpt-6.2-astra high` `APPROVE`）。
+  - **PR #351**（Issue #350，`c34a018`）：新增全世界原生宝石箱固定加成 `Economy/NativeGemChestBonus`（默认 `4`，范围 `0..10`，F5 面板「王国」滑条可调）；Hook `Chest._SpillCurrency_d__26.MoveNext` 零存档污染、排除金币箱与 #298 希腊坐骑岛 7 颗箱，并覆盖 1 颗箱 / 低倍率归零直入 `state 3` 边界（`tests/gem-chest-bonus` 22/22 + `tests/mount-island-gems` 78/78 + 三端 Release `0W/0E`）。同步对玩家当前埃及 1 岛存档 `E:\ohmymods-248-pharaoh\UserSaves\global-v35` 做带备份的 1 字节精准补贴（`Player 1` `WalletData.currency.Gems` `2 → 6`）。
+- **验证边界**：主机单测、三端 Release 编译、Astra 独立代码/安装关口审查与双副本二进制哈希校验均已留证（`.local/tasks/win248-deploy-pr351-20261205/install/install-receipt.json`）；埃及副本 Wave 2 运行日志实证 0 `[Error]` 且旧刷屏已消失，后续全流程长局游玩与 Android 真机验收仍独立记录。
+
 ## 2026-12-05 — #339 Windows 2.4.8（Pharaoh Lands / Unity 6000.3.8f1 + Metadata v39）阶段 1 底座升级
 
 - **目标与边界**：完成 `ohmymods`（`il2cpp/`）对官方新 DLC 基线 **Windows 2.4.8**（BuildId `27119675`，Unity `6000.3.8f1`，IL2CPP Metadata `v39`）的底座适配与 4 处实测原生 RVA 地址折叠（Pitfall #41）修复，同时保持 `2.4.0`（Mac）、`2.4.3`（Windows）与 Android 源码兼容。本轮为 **阶段 1（底座升级）**，Pharaoh Lands（`Egypt` biome）新机制适配延至阶段 2；未改动 Steam 正式目录、未触碰旧 `2.4.3` 测试副本、实存档事前已备份且启动前后 SHA256 保持一致。
