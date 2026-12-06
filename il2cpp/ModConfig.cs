@@ -9,6 +9,8 @@ namespace KingdomEnhancedMod;
 /// </summary>
 public static class ModConfig
 {
+    internal const int DefaultNativeGemChestBonus = 4;
+    internal const int MaxNativeGemChestBonus = 10;
     internal const int DefaultBeggarSpawnIntervalSeconds = 120;
     internal const int DefaultBeggarCampCapacity = 4;
 
@@ -17,6 +19,7 @@ public static class ModConfig
 
     public static ConfigEntry<bool> Enabled;
     public static ConfigEntry<bool> InfiniteMoney;
+    public static ConfigEntry<int> NativeGemChestBonus;
     public static ConfigEntry<bool> InfiniteSteedStamina;
     public static ConfigEntry<int> SpeedMultiplier;
     public static ConfigEntry<bool> FastBuild;
@@ -67,6 +70,10 @@ public static class ModConfig
 
         InfiniteMoney = config.Bind("Economy", "InfiniteMoney", false,
             "无限金币：开启后玩家金币用不完");
+        NativeGemChestBonus = config.Bind("Economy", "NativeGemChestBonus", DefaultNativeGemChestBonus,
+            new ConfigDescription(
+                "所有世界：开启未开的原生宝石箱时额外掉落的钻石数量（0关闭）；排除希腊坐骑岛自定义箱与金币箱",
+                new AcceptableValueRange<int>(0, MaxNativeGemChestBonus)));
 
         HoldPurchaseEnabled = config.Bind("Convenience", "HoldPurchaseEnabled", false,
             "所有世界：起初正常投币，长按后加速；工具店、火枪店、火药桶和火塔弹药支持续买，其余单次价格≥7金币仅加速当前一笔；关闭保留原版操作");
