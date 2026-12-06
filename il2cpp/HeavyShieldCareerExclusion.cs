@@ -7,6 +7,17 @@ namespace KingdomEnhancedMod;
 // Null target is native cleanup, so it must remain available during borrowing.
 internal static class HeavyShieldCareerExclusion
 {
+    [HarmonyPatch(typeof(Archer), "get_CanEmbark")]
+    internal static class CanEmbarkPatch
+    {
+        [HarmonyPostfix]
+        private static void After(Archer __instance, ref bool __result)
+        {
+            if (__result && __instance != null && HeavyShieldIdentity.IsKnownCareerRoot(__instance.gameObject))
+                __result = false;
+        }
+    }
+
     [HarmonyPatch(typeof(Embarkee), nameof(Embarkee.SetEmbarkableTarget),
         new[] { typeof(Embarkable), typeof(int) })]
     internal static class TargetPatch

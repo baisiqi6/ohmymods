@@ -1029,6 +1029,10 @@ internal static partial class Program
         Check(HeroBoardingPolicy.BlocksTarget(actor.Embarkee, embarkable), "board-predicate-true-after-purchase");
         Check(!HeroBoardingPolicy.BlocksTarget(actor.Embarkee, null), "board-null-target-cleanup-allowed");
         Check(HeroBoardingPolicy.BlocksEmbark(actor.Embarkee), "board-embark-blocked-after-purchase");
+        Check(!CallCanEmbarkHook(actor.Archer, true), "board-hero-native-eligibility-refused");
+        var ordinary = host.CreateArcher("Ordinary", Side.Right);
+        Check(CallCanEmbarkHook(ordinary.Archer, true) && !CallCanEmbarkHook(ordinary.Archer, false),
+            "board-ordinary-native-eligibility-preserved");
         int setCalls = actor.Embarkee.SetTargetCalls;
         Check(!CallThroughTargetHook(actor.Embarkee, embarkable) && actor.Embarkee.SetTargetCalls == setCalls,
             "board-hook-refuses-target-call");
@@ -1331,6 +1335,16 @@ internal static partial class Program
     }
 
     /// <summary>Models the Harmony prefix contract: a false prefix skips the original method.</summary>
+    private static bool CallCanEmbarkHook(Archer archer, bool nativeResult)
+    {
+        var hook = typeof(HeroBoardingPolicy).GetNestedType("CanEmbarkPatch", System.Reflection.BindingFlags.NonPublic)?
+            .GetMethod("After", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        Check(hook != null, "board-hero-eligibility-postfix-present");
+        object[] args = { archer, nativeResult };
+        hook.Invoke(null, args);
+        return (bool)args[1];
+    }
+
     private static bool CallThroughTargetHook(Embarkee embarkee, Embarkable target)
     {
         if (!HookTargetPrefixAllows(embarkee, target)) return false;

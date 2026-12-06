@@ -750,6 +750,7 @@ public static class PatchWorld_DefenseSpacing
     //   - _knight 非空：骑士随从的编队位由原生跟队目标（Archer.cs:486
     //     SetGoal(knight.gameObject, ..., Formation)）统一管理，重掷会与
     //     编队目标打架（走一半被拉回队），不碰；
+    //   - 正在登船或已上船：目标由登船流程管理，也不计入地面重叠；
     //   - inGuardSlot / y>2.5：塔守位是原生指派的固定岗——实测塔守位 x
     //     本就落在墙外带、且单位在塔高度（见 MirrorNightArcherGoal 的
     //     误伤记录"箭塔弓箭手在天上走"），重掷会让塔上弓箭手在空中横走。
@@ -777,6 +778,16 @@ public static class PatchWorld_DefenseSpacing
 
     private static void DayCrowdSpread(Kingdom kingdom, Archer[] archers, int count)
     {
+        static bool ShouldSkipDayCrowdSpread(Archer archer)
+        {
+            if (archer == null) return true;
+            var root = archer.gameObject;
+            if (root == null || !root.activeInHierarchy || HeavyShieldIdentity.IsKnownCareerRoot(root)) return true;
+            var embarkee = archer._embarkee;
+            return embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable
+                || embarkee.EmbarkableTarget != null);
+        }
+
         try
         {
             // 白天窗口：director 非空且非夜间（夜间 = t>=17.5 || t<=5.5）
@@ -791,9 +802,7 @@ public static class PatchWorld_DefenseSpacing
             int n = 0;
             for (int i = 0; i < count; i++)
             {
-                Archer probe = archers[i];
-                if (probe == null || probe.gameObject == null
-                    || !probe.gameObject.activeInHierarchy || HeavyShieldIdentity.IsKnownCareerRoot(probe.gameObject)) continue;
+                if (ShouldSkipDayCrowdSpread(archers[i])) continue;
                 n++;
             }
             if (n < 2) return;
@@ -803,8 +812,7 @@ public static class PatchWorld_DefenseSpacing
             for (int i = 0; i < count && fill < n; i++)
             {
                 Archer archer = archers[i];
-                if (archer == null || archer.gameObject == null
-                    || !archer.gameObject.activeInHierarchy || HeavyShieldIdentity.IsKnownCareerRoot(archer.gameObject)) continue;
+                if (ShouldSkipDayCrowdSpread(archer)) continue;
                 active[fill] = archer;
                 positions[fill] = archer.transform.position;
                 fill++;
