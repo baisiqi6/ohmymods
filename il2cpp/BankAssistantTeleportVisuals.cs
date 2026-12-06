@@ -28,7 +28,7 @@ namespace KingdomEnhancedMod;
 /// * 两端 Begin 都成功才隐藏；任一端无效即取消成功的一端，保持原 enabled 与零等待。
 ///   FX 异常一律 fail-open；Begin 内部自有告警，这里不重复加噪音。
 /// * 重复传送先安全结束旧记录（两相皆可）再开始新一次；不会叠加隐藏、不会永久 hidden。
-/// * 每槽至多 1 次表现（4 槽对应 4 个助手），Cancel 只针对自己 Begin 的句柄；
+/// * 每槽至多 1 次表现，Cancel 只针对自己 Begin 的句柄；
 ///   本类不调用 CoinCourierTeleportFx.Tick/Clear——Tick 由 ModPanel.Update 集中驱动
 ///   （与哥布林开关无关），Clear 只属于整 world 所有者。
 /// * 时钟：只读 Time.time/deadline，与集中 FX 的 Time.deltaTime 同步；暂停时双双冻结，
@@ -64,11 +64,12 @@ internal static class BankAssistantTeleportVisuals
         internal float RevealAt;
     }
 
-    // 槽位与 coordinator 的 8 个 helper 一一对应；只保存窄表现状态。
+    // 槽位与 coordinator 的 9 个 helper 一一对应；只保存窄表现状态。
     private static readonly SlotState[] Slots =
     {
         new SlotState(), new SlotState(), new SlotState(), new SlotState(),
-        new SlotState(), new SlotState(), new SlotState(), new SlotState()
+        new SlotState(), new SlotState(), new SlotState(), new SlotState(),
+        new SlotState()
     };
     private static readonly HashSet<string> Warned = new();
 
@@ -114,12 +115,11 @@ internal static class BankAssistantTeleportVisuals
         try
         {
             // 两端都显式传角色自己的排序；3 参重载是 0/0，本仓库有 sortingLayerID
-            // 不可见的前科，绝不能用默认排序。样式也按槽位在这里定死：原四槽（0..3）
-            // 横纹、新四槽（4..7）竖纹；阈值复用 PatchEconomy_BankAssistants.OriginalSlotCount
-            // （槽位划分同一 owner），出发/到达两端必须同样式。
+            // 不可见的前科，绝不能用默认排序。原生槽（0..3、8）用横纹，
+            // 自绘槽（4..7）用竖纹，出发与到达两端同样式。
             int sortingLayerId = renderer.sortingLayerID;
             int sortingOrder = renderer.sortingOrder;
-            CoinCourierTeleportStyle style = index < PatchEconomy_BankAssistants.OriginalSlotCount
+            CoinCourierTeleportStyle style = !PatchEconomy_BankAssistants.IsAtlasSlot(index)
                 ? CoinCourierTeleportStyle.Horizontal
                 : CoinCourierTeleportStyle.Vertical;
             Color color = new Color(0.95f, 0.82f, 0.42f, 0.85f);
@@ -160,10 +160,10 @@ internal static class BankAssistantTeleportVisuals
     }
 
     /// <summary>
-    /// 中央 chokepoint：coordinator 在全部生命周期门之后（任何消费者之前）对全部 4 槽
+    /// 中央 chokepoint：coordinator 在全部生命周期门之后（任何消费者之前）对所有槽
     /// 每帧调用一次（仅在 <see cref="NeedsValidation"/> 为真时）。硬失效（清理中/已借出/
     /// 离层/指针不符/失活）两相通用 → 取消两端自有 FX 并归还（残影相只取消句柄）；
-    /// Waiting 相 deadline 到点只显形——两端横纹仍在共享池里自然播完
+    /// Waiting 相 deadline 到点只显形——两端条纹仍在共享池里自然播完
     /// （角色在特效中显形正是设计目标，绝不半途切断）。
     /// </summary>
     internal static void ValidateSlot(int index, GameObject currentActor, bool reserved,

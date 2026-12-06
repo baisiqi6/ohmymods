@@ -146,7 +146,7 @@ static class NativeCases
             Harness.True(Document() == null, "no invented zero document");
         });
 
-        Harness.Test("complete native BankerData capture can first seed only eligible account", () =>
+        Harness.Test("complete native BankerData capture first seeds any valid world", () =>
         {
             Fixture.NewWorld();
             Banker banker = Fixture.NewBanker(42, apply: false);
@@ -159,12 +159,12 @@ static class NativeCases
             Fixture.NewWorld(1);
             banker = Fixture.NewBanker(42, apply: false);
             SaveBank(banker, 42);
-            Harness.False(SharedBankNative.TryLive(out _, out _, out _),
-                "foreign account has no public seed");
-            Harness.True(Gate(GlobalSaveData._loaded, out _, out _), "foreign nonparticipant NoKey");
+            Harness.Eq(42, Harness.BankLive(), "trusted capture also seeds outside Greece");
+            Harness.True(Gate(GlobalSaveData._loaded, out _, out _), "other world's captured account ready");
+            Harness.True(Document().Contains("\"coins\":42"), "other world's capture persisted");
         });
 
-        Harness.Test("existing public account primes OFF restore while foreign new account does not seed", () =>
+        Harness.Test("existing public account primes OFF restore while a new account seeds outside Greece", () =>
         {
             Fixture.NewWorld();
             Fixture.PublicDocument(90);
@@ -189,8 +189,7 @@ static class NativeCases
             foreign.Persistent_IBehaviour_ApplyData(new BankerData { stashedCoins = 100 });
             SharedBankNative.Applied(foreign, new BankerData { stashedCoins = 100 });
             SharedBankNative.EndPop(pop, true);
-            Harness.False(SharedBankNative.TryLive(out _, out _, out _),
-                "foreign first restore does not create public balance");
+            Harness.Eq(100, Harness.BankLive(), "first restore in the other world seeds its own account");
         });
 
         Harness.Test("Pop true with one missing Banker Apply keeps source fault", () =>

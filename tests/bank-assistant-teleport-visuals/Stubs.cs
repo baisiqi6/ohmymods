@@ -334,6 +334,6 @@ namespace KingdomEnhancedMod
     /// 真实 owner 是 il2cpp/PatchEconomy_BankAssistants.cs（本套件不编译它）。</summary>
     internal static class PatchEconomy_BankAssistants
     {
-        internal const int OriginalSlotCount = 4;
+        internal static bool IsAtlasSlot(int slot) => slot >= 4 && slot <= 7;
     }
 }

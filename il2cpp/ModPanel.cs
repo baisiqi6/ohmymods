@@ -273,7 +273,7 @@ public class ModPanel : MonoBehaviour
                 break;
             case 2:
                 Toggle(ref y, width, "常驻时间与银行", ModConfig.ShowCalendarHud,
-                    "显示总天数、整点和季节进度；希腊世界额外显示银行金币。");
+                    "显示总天数、整点、季节进度和银行金币。");
                 FloatSlider(ref y, width, "地图大小", ModConfig.MapSizeMultiplier, 1, 5, false,
                     "新生成岛实际长度倍率，按原生地块取整；已生成岛不变。");
                 FloatSlider(ref y, width, "箭塔基底密度", ModConfig.TowerSpotMultiplier, 1, 4, false,
@@ -317,7 +317,7 @@ public class ModPanel : MonoBehaviour
                 Toggle(ref y, width, "宠物与隐士防抓", ModConfig.PetGuardEnabled,
                     "所有世界·单机/主机：怪物不再抓走狗与隐士；开启当刻与每次读档把已被抓走的狗/隐士找回当前岛。关闭恢复原版抓走与赎回路径。");
                 Toggle(ref y, width, "自动上门收税", ModConfig.AutoTaxCollectionEnabled,
-                    "希腊世界·单机：猎人、农夫持币达到容量的75%（向上取整）时，金币变动会触发收税。最多3位税收官上门逐枚收取并顺路连收；白天可去墙外安全区，不收长矛兵/渔夫与骑士护盾币。");
+                    "所有世界·单机：猎人、农夫持币达到容量的75%（向上取整）时，金币变动会触发收税。最多3位税收官上门逐枚收取并顺路连收；白天可去墙外安全区，不收长矛兵/渔夫与骑士护盾币。");
                 break;
             case 6:
                 ModConfig.ArcherVolleyCount.Value = (int)ArcherControl(ref y, width, "中世纪随从散射", ModConfig.ArcherScatterEnabled,

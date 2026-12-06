@@ -8,18 +8,18 @@ using UnityEngine;
 namespace KingdomEnhancedMod;
 
 /// <summary>
-/// Greece bank assistants.
+/// Bank assistants for the current world.
 ///
 /// Security/integrity boundary:
 /// - the only real Banker remains Kingdom.banker (and therefore the only NetID 903);
 /// - assistant prefabs are constructed from rendering/animation data and contain only
 ///   SpriteRenderer, Animator, Rigidbody2D and PositionSync;
 /// - only world-authority scans, claims, despawns coins and calls the atomic deposit entry;
-/// - peers receive the four deterministic synced-pool objects and PositionSync updates only.
+/// - peers receive the deterministic synced-pool objects and PositionSync updates only.
 ///
 /// World boundary: every entry point (creation, fixed-pool registration, Update,
 /// claims, pickups and restock reservations) is gated by GreekBankScope — the current
-/// world only. Leaving Greece/loading/disabled freezes procurement, releases local
+/// world only. Disabling the mod freezes procurement and releases local
 /// reservations and drops this mod's actor/claim references; native rollback is applied
 /// only to objects still inside the current gameLayer, so nothing from an unloaded
 /// scene can receive an RPC or a write while another world is active.
@@ -60,55 +60,53 @@ public static class PatchEconomy_BankAssistants
 
     // Fixed IDs are deliberately outside the native pools and the existing 30000+
     // cross-biome role sequence. Both peers register these in the same fixed order.
-    // 30120..30127: four original native-banker assistants plus four original-skin
-    // assistants (issue-89). Castle/Crossbowman allocator reservations follow this range.
+    // 30120..30128: native slots 0..3 and 8, custom atlas slots 4..7.
+    // Castle/Crossbowman allocator reservations follow this range.
     private static readonly short[] PoolSyncIds =
-        { 30120, 30121, 30122, 30123, 30124, 30125, 30126, 30127 };
-    private static readonly string[] ControllerNames =
+        { 30120, 30121, 30122, 30123, 30124, 30125, 30126, 30127, 30128 };
+
+    private const int EgyptBiomeIndex = 6; // Not exposed by the 2.4.0/2.4.3 interop.
+    private const int BaseControllerIndex = 0;
+    private const int EgyptControllerIndex = 5;
+    private static readonly (int Biome, string Name)[] NativeControllers =
     {
-        "banker",
-        "banker_bamboo",
-        "banker_deadlands",
-        "banker_norselands"
+        (BiomeHolder.OakAndBirchBiomeIndex, "banker"),
+        (BiomeHolder.BambooBiomeIndex, "banker_bamboo"),
+        (BiomeHolder.DeadlandsBiomeIndex, "banker_deadlands"),
+        (BiomeHolder.NorselandsBiomeIndex, "banker_norselands"),
+        (BiomeHolder.GreeceBiomeIndex, "banker_greece"),
+        (EgyptBiomeIndex, "banker_egypt")
     };
-    // Slot display names only; the four new slots reuse the base banker Animator clock
-    // (native controller resolution still covers exactly the four original names) and
-    // have their root sprite overwritten by BankAssistantAtlasVisuals on slots 4..7.
-    private static readonly string[] VisualNames =
-    {
-        "banker",
-        "banker_bamboo",
-        "banker_deadlands",
-        "banker_norselands",
-        "banker_eastern",
-        "banker_desert",
-        "banker_royal",
-        "banker_dwarf"
-    };
-    internal const int OriginalSlotCount = 4;
-    // 原四居家位置保留；新四为明确不重叠的新位（issue-89）。
+    private static readonly string[] AtlasNames =
+        { "banker_eastern", "banker_desert", "banker_royal", "banker_dwarf" };
+
     internal static readonly float[] HomeOffsets =
-        { -1.65f, -0.75f, 1.05f, 1.95f, -2.55f, -1.20f, 0.15f, 2.85f };
-    internal const int AssistantSlotCount = 8;
+        { -1.65f, -0.75f, 1.05f, 1.95f, -2.55f, -1.20f, 0.15f, 2.85f, 1.50f };
+    internal const int AssistantSlotCount = 9;
+
+    internal static bool IsAtlasSlot(int slot)
+        => slot >= BankAssistantAtlasVisuals.FirstSlot && slot <= BankAssistantAtlasVisuals.LastSlot;
+
+    internal static int ExpectedActiveSlotCount => _expectedActiveSlots;
 
     private static readonly GameObject[] Prefabs = new GameObject[AssistantSlotCount];
-    // Fixed per-slot Greek heights. Slots 0/2 are 0.70 stand-height targets derived from
-    // their native art (24px / 19px at PPU 32); slot 3 keeps its frozen 1.2 contract value
-    // and slots 1/4..7 the frozen 1.0 (their atlas PPU owns the height). The live banker's
-    // own scale no longer selects any slot value, so assistant height cannot depend on the
-    // creation order/size of the main banker; the prefab keeps only the neutral native scale.
+    // Greek calibration follows the controller, independent of slot and source banker height.
     private static readonly float[] GreekVisualScaleY = new float[AssistantSlotCount];
     private static readonly Pool[] Pools = new Pool[AssistantSlotCount];
+    private static readonly IntPtr[] OwnedPoolPointers = new IntPtr[AssistantSlotCount];
+    private static readonly string[] OwnedPrefabNames = new string[AssistantSlotCount];
     private static Banker _bankerPrefab;
     private static Il2CppArrayBase<Banker> _allBankerPrefabs;
     private static bool _registeredCoordinatorType;
+    private static int _prefabsBiomeIndex = -1;
+    private static int _expectedActiveSlots;
     private static bool _loggedControllerSet;
     private static float _nextControllerResolveAt;
     private static string _lastControllerFailure;
 
     public static void EnsureForMainBanker(Banker banker)
     {
-        // 唯一世界判定：只有当前世界明确为希腊时才创建/绑定助手与固定池。
+        // 唯一世界判定：当前世界明确就绪才创建/绑定助手与固定池。
         if (!GreekBankScope.IsCurrentBanker(banker)) return;
 
         EnsureInjectedTypes();
@@ -124,7 +122,7 @@ public static class PatchEconomy_BankAssistants
     }
 
     /// <summary>
-    /// 供 Banker.Update 低频重试：当前希腊本体是否已经绑定协调器。Awake 可能早于
+    /// 供 Banker.Update 低频重试：当前世界本体是否已经绑定协调器。Awake 可能早于
     /// 当前世界/层就绪，那时 EnsureForMainBanker 会被身份闸门挡下。
     /// 纯静态判定，不做 GetComponent（协调器类型注入前不能查组件）。
     /// </summary>
@@ -181,13 +179,14 @@ public static class PatchEconomy_BankAssistants
 
     internal static void EnsurePools(Banker banker, PoolManager poolManager)
     {
-        // 固定 synced pool 只属于希腊世界：其他世界不得把本 mod 的池塞进原生池表。
+        // 仅在当前世界明确就绪时注册固定同步池。
         if (!GreekBankScope.IsActive || banker == null || poolManager == null) return;
 
-        EnsurePrefabs(banker);
 #if ANDROID
+        // A biome change may retire native registrations as well as create them.
         if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(poolManager)) return;
 #endif
+        EnsurePrefabs(banker, poolManager);
         for (int i = 0; i < Prefabs.Length; i++)
         {
             GameObject prefab = Prefabs[i];
@@ -200,7 +199,7 @@ public static class PatchEconomy_BankAssistants
             {
                 byId = poolManager.cachedSyncIdPoolPairs[syncId];
                 if (byId == null || byId.prefab == null
-                    || byId.prefab.name != prefab.name)
+                    || byId.prefab.Pointer != prefab.Pointer)
                 {
                     string conflict = byId != null && byId.prefab != null
                         ? byId.prefab.name : "<null>";
@@ -239,15 +238,39 @@ public static class PatchEconomy_BankAssistants
                 poolManager.cachedSyncIdPoolPairs[syncId] = pool;
 
             Pools[i] = pool;
+            OwnedPoolPointers[i] = pool.Pointer;
+            OwnedPrefabNames[i] = prefab.name;
         }
     }
 
-    private static void EnsurePrefabs(Banker banker)
+    private static void EnsurePrefabs(Banker banker, PoolManager poolManager)
     {
-        bool allReady = true;
-        for (int i = 0; i < Prefabs.Length; i++)
-            allReady &= Prefabs[i] != null;
-        if (allReady) return;
+        BiomeHolder holder = BiomeHolder.Inst;
+        int currentBiome = holder != null ? holder.BiomeIndex : -1;
+        if (currentBiome < 0) return;
+        if (_prefabsBiomeIndex != currentBiome)
+        {
+            for (int i = 0; i < Prefabs.Length; i++)
+                RetirePrefabSlot(i, poolManager);
+            ClearPoolHandles();
+            _loggedControllerSet = false;
+            _lastControllerFailure = null;
+            _nextControllerResolveAt = 0f;
+            _expectedActiveSlots = 0;
+            _prefabsBiomeIndex = currentBiome;
+        }
+
+        var paths = holder.biomePathStrings;
+        bool? hasEgypt = HasEgyptBiome(paths?.Length ?? 0, currentBiome);
+        int expected = hasEgypt.HasValue
+            ? SlotCountFor(hasEgypt.Value) : _expectedActiveSlots;
+        if (expected > 0 && expected == _expectedActiveSlots)
+        {
+            bool allReady = true;
+            for (int i = 0; i < expected; i++)
+                allReady &= Prefabs[i] != null;
+            if (allReady) return;
+        }
 
         // EnsurePools is called from Update. Retry later if the biome asset graph is
         // still loading, but never rescan resources or repeat the same error per frame.
@@ -256,31 +279,38 @@ public static class PatchEconomy_BankAssistants
 
         Animator sourceAnimator = banker.GetComponent<Animator>();
         SpriteRenderer sourceRenderer = banker.GetComponent<SpriteRenderer>();
-        if (!TryResolveControllers(sourceAnimator, out RuntimeAnimatorController[] controllers))
+        if (!TryResolveControllers(sourceAnimator, holder, currentBiome, hasEgypt,
+                out RuntimeAnimatorController[] controllers, out int excluded, out bool resolvedEgypt))
             return;
 
-        // 新四槽（4..7）的图集由视觉 lane 的冻结 API 同步预检：四张 atlas 未全部
-        // 就绪时不登记新模板（2 秒后重试），也绝不退回原生 banker 皮肤冒充新外观。
-        bool newVisualsReady = BankAssistantAtlasVisuals.EnsureAssets();
-
-        for (int i = 0; i < Prefabs.Length; i++)
+        _expectedActiveSlots = SlotCountFor(resolvedEgypt);
+        if (!resolvedEgypt) RetirePrefabSlot(AssistantSlotCount - 1, poolManager);
+        // 图集未全部就绪时只登记原生模板，不拿原生皮肤代替自绘槽。
+        bool atlasReady = BankAssistantAtlasVisuals.EnsureAssets();
+        int native = 0;
+        for (int i = 0; i < _expectedActiveSlots; i++)
         {
-            if (Prefabs[i] != null) continue;
-            if (i >= OriginalSlotCount && !newVisualsReady) continue;
+            bool atlas = IsAtlasSlot(i);
+            if (!atlas)
+                while (!IsNativeAssistant(native, excluded, resolvedEgypt)) native++;
+            int controllerIndex = atlas ? BaseControllerIndex : native++;
+            if (Prefabs[i] != null || (atlas && !atlasReady)) continue;
 
-            // 原四槽各用自己的原生 controller；新四复用基础 banker 时钟，显示由
-            // BankAssistantAtlasVisuals 覆写根 sprite（native controller 解析仍只认原四名）。
-            RuntimeAnimatorController controller = i < OriginalSlotCount ? controllers[i] : controllers[0];
-            GameObject prefab = new GameObject(ASSISTANT_PREFIX + i + "_" + VisualNames[i]);
+            RuntimeAnimatorController controller = controllers[controllerIndex];
+            string visualName = atlas ? AtlasNames[i - BankAssistantAtlasVisuals.FirstSlot]
+                : NativeControllers[controllerIndex].Name;
+            GameObject prefab = new GameObject(ASSISTANT_PREFIX + i + "_" + visualName);
             prefab.SetActive(false);
             prefab.hideFlags = HideFlags.HideAndDontSave;
             prefab.layer = banker.gameObject.layer;
-            // 0.70 站高校准（2026-09-29）：八槽全部固定取值，槽 0/2 由原生素材 24px/19px 折算，
-            // 不再读取源 banker 的 localScale.y（主银行家自身高度与创建时序都不得影响助手站高）。
-            GreekVisualScaleY[i] = i == 0 ? 0.70f * 32f / 24f
-                : i == 2 ? 0.70f * 32f / 19f
-                : i == 3 ? 1.2f
-                : 1.0f;
+            GreekVisualScaleY[i] = visualName switch
+            {
+                "banker" => 0.70f * 32f / 24f,
+                "banker_deadlands" => 0.70f * 32f / 19f,
+                "banker_norselands" => 1.2f,
+                "banker_egypt" => 1.075f,
+                _ => 1.0f
+            };
             prefab.transform.localScale = GreekScaleScope.NativeScale(banker.transform);
 
             SpriteRenderer renderer = prefab.AddComponent<SpriteRenderer>();
@@ -298,8 +328,6 @@ public static class PatchEconomy_BankAssistants
             }
 
             Animator animator = prefab.AddComponent<Animator>();
-            // Use the controller selected above; controllers[] only covers the four native
-            // names, so indexing it for slots 4..7 would be out of range.
             animator.runtimeAnimatorController = controller;
 #if ANDROID
             // Android 2.4 的 Animator avatar/applyRootMotion setter 与 updateMode getter
@@ -347,20 +375,76 @@ public static class PatchEconomy_BankAssistants
         }
     }
 
-    private static bool TryResolveControllers(Animator sourceAnimator,
-        out RuntimeAnimatorController[] resolved)
+    private static void RetirePrefabSlot(int slot, PoolManager poolManager)
     {
-        resolved = new RuntimeAnimatorController[ControllerNames.Length];
+        GameObject prefab = Prefabs[slot];
+        IntPtr ownedPoolPtr = OwnedPoolPointers[slot];
+        string ownedName = prefab != null ? prefab.name : OwnedPrefabNames[slot];
+        short syncId = PoolSyncIds[slot];
+        // The manager may survive the world switch (and the old prefab may already be Unity fake-null).
+        // Unlink only the pool proven to belong to this slot's previous registration, never a foreign ID owner.
+        if (poolManager != null && poolManager.cachedSyncIdPoolPairs != null
+            && poolManager.cachedSyncIdPoolPairs.TryGetValue(syncId, out Pool pool))
+        {
+            bool ownedByPrefab = prefab != null && pool != null && pool.prefab != null
+                && pool.prefab.Pointer == prefab.Pointer;
+            bool ownedByPool = ownedPoolPtr != IntPtr.Zero && !ReferenceEquals(pool, null)
+                && pool.Pointer == ownedPoolPtr;
+            if (ownedByPrefab || ownedByPool)
+            {
+                poolManager.cachedSyncIdPoolPairs.Remove(syncId);
+                if (poolManager.cachedNamePoolPairs != null && !string.IsNullOrEmpty(ownedName)
+                    && poolManager.cachedNamePoolPairs.TryGetValue(ownedName, out Pool named)
+                    && !ReferenceEquals(named, null)
+                    && ((!ReferenceEquals(pool, null) && named.Pointer == pool.Pointer)
+                        || (ownedPoolPtr != IntPtr.Zero && named.Pointer == ownedPoolPtr)))
+                    poolManager.cachedNamePoolPairs.Remove(ownedName);
+                if (!ReferenceEquals(pool, null))
+                {
+                    poolManager.cachedPools?.Remove(pool);
+                    if (pool != null) UnityEngine.Object.Destroy(pool.gameObject);
+                }
+            }
+        }
+        if (prefab != null)
+            UnityEngine.Object.Destroy(prefab);
+        Prefabs[slot] = null;
+        Pools[slot] = null;
+        OwnedPoolPointers[slot] = IntPtr.Zero;
+        OwnedPrefabNames[slot] = null;
+    }
+
+    private static int SlotCountFor(bool hasEgypt) => hasEgypt ? AssistantSlotCount : AssistantSlotCount - 1;
+
+    // Without path metadata, the current Egypt biome proves support. Otherwise
+    // defer the answer until the loaded controller/swap graph has been scanned.
+    private static bool? HasEgyptBiome(int biomePathCount, int currentBiome)
+        => biomePathCount > 0 ? biomePathCount > EgyptBiomeIndex
+            : currentBiome == EgyptBiomeIndex ? true : null;
+
+    private static bool IsNativeAssistant(int index, int excluded, bool hasEgypt)
+        => index != excluded && (hasEgypt || index != EgyptControllerIndex);
+
+    private static bool NeedsController(int index, int excluded, bool hasEgypt)
+        => index == BaseControllerIndex || IsNativeAssistant(index, excluded, hasEgypt);
+
+    private static bool TryResolveControllers(Animator sourceAnimator, BiomeHolder holder,
+        int currentBiome, bool? knownEgypt, out RuntimeAnimatorController[] resolved,
+        out int excluded, out bool hasEgypt)
+    {
+        resolved = new RuntimeAnimatorController[NativeControllers.Length];
+        excluded = BaseControllerIndex; // 80s and any other unmapped world use the base exclusion.
+        hasEgypt = knownEgypt.GetValueOrDefault();
 #if ANDROID
         // avatar getter 可用但 setter 缺失：源 bank 使用 avatar 时无法复制，必须在
         // 任何资源查询/成功日志之前 fail closed，且复用同一去重失败 owner。
         if (!AndroidSourceAvatarSupported(sourceAnimator)) return false;
 #endif
-        bool ambiguous = false;
+        int ambiguousNames = 0;
 
         RuntimeAnimatorController liveController = sourceAnimator != null
             ? sourceAnimator.runtimeAnimatorController : null;
-        ConsiderController(liveController, resolved, ref ambiguous);
+        ConsiderController(liveController, resolved, ref ambiguousNames);
 #if ANDROID
         // 当前 Android 2.4 运行时无法解析
         // AnimatorOverrideController.runtimeAnimatorController 底层 getter（MissingICall）。
@@ -371,28 +455,24 @@ public static class PatchEconomy_BankAssistants
 #if !ANDROID
         AnimatorOverrideController liveOverride = liveController as AnimatorOverrideController;
         if (liveOverride != null)
-            ConsiderController(liveOverride.runtimeAnimatorController, resolved, ref ambiguous);
+            ConsiderController(liveOverride.runtimeAnimatorController, resolved, ref ambiguousNames);
 #endif
 
         // These preload entries are the authoritative biome asset graph. Unlike
         // Resources.LoadAll(""), they retain direct references to animator overrides
         // that do not live in a Resources folder.
-        BiomeHolder holder = BiomeHolder.Inst;
-        if (holder != null)
+        if (holder.biomePreloadData != null)
         {
-            if (holder.biomePreloadData != null)
+            for (int i = 0; i < holder.biomePreloadData.Length; i++)
+                GatherSwapControllers(holder.biomePreloadData[i], resolved, ref ambiguousNames);
+        }
+        if (holder.biomeData != null)
+        {
+            for (int i = 0; i < holder.biomeData.Length; i++)
             {
-                for (int i = 0; i < holder.biomePreloadData.Length; i++)
-                    GatherSwapControllers(holder.biomePreloadData[i], resolved, ref ambiguous);
-            }
-            if (holder.biomeData != null)
-            {
-                for (int i = 0; i < holder.biomeData.Length; i++)
-                {
-                    BiomeData data = holder.biomeData[i];
-                    if (data != null)
-                        GatherSwapControllers(data.swapData, resolved, ref ambiguous);
-                }
+                BiomeData data = holder.biomeData[i];
+                if (data != null)
+                    GatherSwapControllers(data.swapData, resolved, ref ambiguousNames);
             }
         }
 
@@ -400,36 +480,66 @@ public static class PatchEconomy_BankAssistants
         // preload tables without assuming a Resources path.
         var loadedControllers = Resources.FindObjectsOfTypeAll<RuntimeAnimatorController>();
         for (int i = 0; i < loadedControllers.Length; i++)
-            ConsiderController(loadedControllers[i], resolved, ref ambiguous);
+            ConsiderController(loadedControllers[i], resolved, ref ambiguousNames);
 #if !ANDROID
         var loadedOverrides = Resources.FindObjectsOfTypeAll<AnimatorOverrideController>();
         for (int i = 0; i < loadedOverrides.Length; i++)
         {
-            ConsiderController(loadedOverrides[i], resolved, ref ambiguous);
-            ConsiderController(loadedOverrides[i]?.runtimeAnimatorController, resolved, ref ambiguous);
+            ConsiderController(loadedOverrides[i], resolved, ref ambiguousNames);
+            ConsiderController(loadedOverrides[i]?.runtimeAnimatorController, resolved, ref ambiguousNames);
         }
 #endif
 
-        bool complete = !ambiguous;
+        hasEgypt = knownEgypt ?? (resolved[EgyptControllerIndex] != null);
+        for (int i = 0; i < NativeControllers.Length; i++)
+        {
+            if (NativeControllers[i].Biome == currentBiome && (hasEgypt || i != EgyptControllerIndex))
+            {
+                excluded = i;
+                break;
+            }
+        }
+
+        // Preload tables can omit animator overrides. Load the full swap tables only
+        // if a required clock/skin is still missing, and consider all entries for ambiguity.
+        var paths = holder.biomePathStrings;
+        if (paths != null)
+        {
+            for (int i = 0; i < resolved.Length; i++)
+            {
+                if (!NeedsController(i, excluded, hasEgypt) || resolved[i] != null) continue;
+                for (int j = 0; j < paths.Length; j++)
+                {
+                    string path = paths[j];
+                    if (string.IsNullOrEmpty(path)) continue;
+                    BiomeData data = Resources.Load<BiomeData>(path);
+                    if (data != null)
+                        GatherSwapControllers(data.swapData, resolved, ref ambiguousNames);
+                }
+                break;
+            }
+        }
+
+        bool ambiguous = false;
         string missing = "";
         bool duplicateInstance = false;
         var ids = new HashSet<int>();
         for (int i = 0; i < resolved.Length; i++)
         {
+            if (!NeedsController(i, excluded, hasEgypt)) continue;
+            ambiguous |= (ambiguousNames & (1 << i)) != 0;
             RuntimeAnimatorController controller = resolved[i];
             if (controller == null)
             {
-                complete = false;
-                missing += (missing.Length == 0 ? "" : ",") + ControllerNames[i];
+                missing += (missing.Length == 0 ? "" : ",") + NativeControllers[i].Name;
             }
             else if (!ids.Add(controller.GetInstanceID()))
             {
-                complete = false;
                 duplicateInstance = true;
             }
         }
 
-        if (!complete)
+        if (ambiguous || duplicateInstance || missing.Length != 0)
         {
             string failure = "missing=" + (missing.Length == 0 ? "none" : missing)
                 + "; ambiguousNames=" + ambiguous
@@ -453,9 +563,9 @@ public static class PatchEconomy_BankAssistants
         {
             _loggedControllerSet = true;
             KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
-                "[BankAssistants] Resolved unique banker controllers: banker, banker_bamboo, banker_deadlands, banker_norselands");
+                "[BankAssistants] Resolved unique banker controllers for biome " + currentBiome);
         }
-        return complete;
+        return true;
     }
 #if ANDROID
     /// <summary>
@@ -481,31 +591,31 @@ public static class PatchEconomy_BankAssistants
 #endif
 
     private static void GatherSwapControllers(BiomeSwapData swapData,
-        RuntimeAnimatorController[] resolved, ref bool ambiguous)
+        RuntimeAnimatorController[] resolved, ref int ambiguousNames)
     {
         if (swapData == null || swapData.animatorSwapPool == null) return;
         for (int i = 0; i < swapData.animatorSwapPool.Count; i++)
         {
             BiomeSwapData.AnimatorSwapData item = swapData.animatorSwapPool[i];
             if (item == null) continue;
-            ConsiderController(item.original, resolved, ref ambiguous);
-            ConsiderController(item.swap, resolved, ref ambiguous);
+            ConsiderController(item.original, resolved, ref ambiguousNames);
+            ConsiderController(item.swap, resolved, ref ambiguousNames);
         }
     }
 
     private static void ConsiderController(RuntimeAnimatorController candidate,
-        RuntimeAnimatorController[] resolved, ref bool ambiguous)
+        RuntimeAnimatorController[] resolved, ref int ambiguousNames)
     {
         if (candidate == null) return;
-        for (int i = 0; i < ControllerNames.Length; i++)
+        for (int i = 0; i < NativeControllers.Length; i++)
         {
-            if (!string.Equals(candidate.name, ControllerNames[i],
+            if (!string.Equals(candidate.name, NativeControllers[i].Name,
                     StringComparison.OrdinalIgnoreCase)) continue;
             if (resolved[i] == null)
                 resolved[i] = candidate;
             else if (resolved[i].GetInstanceID() != candidate.GetInstanceID())
             {
-                ambiguous = true;
+                ambiguousNames |= 1 << i;
             }
             return;
         }
@@ -592,7 +702,7 @@ public static class PatchEconomy_BankAssistants
 
     /// <summary>
     /// BankAssistantVisualLifecycle.LateUpdate 的桥：只有新四槽（4..7）且对象通过
-    /// 只读视觉资格（当前 Greek 世界/当前 layer/活动/非模板/名字精确指向该槽/被本槽
+    /// 只读视觉资格（有效世界/当前 layer/活动/非模板/名字精确指向该槽/被本槽
     /// 当前注册 pool 的 _activeCache 实际拥有）才驱动视觉 lane。该资格与协调器的
     /// authority 槽无关：客户端网络池 spawn 没有本地槽回填也能换上新皮肤。
     /// allowLeisure 仍由协调器按 authority 工作态计算，客户端恒 false（不碰经济）。
@@ -600,7 +710,7 @@ public static class PatchEconomy_BankAssistants
     internal static void TickAssistantAtlasVisuals(GameObject actor)
     {
         int slot = SlotOfAssistant(actor);
-        if (slot < OriginalSlotCount) return;
+        if (!IsAtlasSlot(slot)) return;
         if (!GreekBankScope.IsActive) return;
         if (!SafeInCurrentLayer(actor)) return;
         if (!IsAtlasVisualActor(slot, actor)) return;
@@ -721,7 +831,8 @@ public class BankAssistantCoordinator : MonoBehaviour
         new AssistantState(0), new AssistantState(1),
         new AssistantState(2), new AssistantState(3),
         new AssistantState(4), new AssistantState(5),
-        new AssistantState(6), new AssistantState(7)
+        new AssistantState(6), new AssistantState(7),
+        new AssistantState(8)
     };
     private static readonly Dictionary<int, ObservedCoin> Observed = new();
     private static readonly Dictionary<int, int> Claims = new();
@@ -848,10 +959,8 @@ public class BankAssistantCoordinator : MonoBehaviour
     /// Player/layer/scene/header 双向登记，成功才登记 KnownPlayer；其余路径只把
     /// “曾经的具体君主”降为自有 UnknownPlayer，绝不清原生 dropper。
     ///
-    /// world 边界与 Drop7/lifecycle 入口一致：登记新来源只在当前希腊世界发生。
-    /// `GreekBankScope.IsInCurrentLayer` 本身不查 biome，若只依赖它，其他世界的
-    /// 完整 policy 包（Player/币仍在各自 current layer）会为币新建来源 Entry。
-    /// 非希腊时只清已有自有记录（Clear 的 RemoveExisting 分支），绝不 GetOrCreate。
+    /// world 边界与 Drop7/lifecycle 入口一致：只有作用域激活且币属于当前层才登记。
+    /// 未激活时只清已有自有记录（Clear 的 RemoveExisting 分支），绝不 GetOrCreate。
     /// </summary>
     internal static void HandlePolicyRpcOrigin(Droppable droppable, bool hasHeader)
     {
@@ -1171,9 +1280,9 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     /// <summary>
     /// 面板只读直查主银行家存款（2026-08-30 需求2，ModPanel.OnGUI 每帧调用）。
-    /// 零分配、直字段读（先例 PatchEconomy_Banker L261/293）；当前不是希腊世界、
+    /// 零分配、直字段读（先例 PatchEconomy_Banker L261/293）；当前银行作用域未激活、
     /// _mainBanker 未就绪、或引用已属旧层/旧场景时一律返回 -1——绝不在 OnGUI 里触发
-    /// 查找/解析，银行家解析交给现有 AttachTo 链。其他世界由 HUD 侧隐藏自定义银行栏。
+    /// 查找/解析，银行家解析交给现有 AttachTo 链。
     /// </summary>
     internal static int GetStashedCoinsForPanel()
     {
@@ -1208,7 +1317,7 @@ public class BankAssistantCoordinator : MonoBehaviour
     {
         try
         {
-            // 希腊 scope + world auth + 本体身份/当前 gameLayer/scene 一次验证；
+            // 有效世界 scope + world auth + 本体身份/当前 gameLayer/scene 一次验证；
             // 其他世界与其他世界的银行家一律不是采购主体。
             if (!GreekBankScope.IsAuthorityBanker(banker) || (requirePlaying && Time.timeScale <= 0f)) return false;
             BankAssistantCoordinator coordinator = _instance;
@@ -1510,7 +1619,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     public static void HandlePoolRebuild(PoolManager poolManager)
     {
-        // 直接入口的 scope 闸门：非希腊世界不 flush、不回收、不注册（池句柄已由
+        // 直接入口的 scope 闸门：加载中或禁用时不 flush、不回收、不注册（池句柄已由
         // PatchEconomy_BankAssistants.HandlePoolManagerRebuilt 无条件失效）。
         if (!GreekBankScope.IsActive) return;
 
@@ -1519,7 +1628,8 @@ public class BankAssistantCoordinator : MonoBehaviour
 
         FlushUncreditedCoins();
         ResetAll(releaseClaims: NetworkBigBoss.HasWorldAuth, destroyActors: true, syncDespawn: false);
-        PatchEconomy_BankAssistants.EnsurePools(_mainBanker, poolManager);
+        if (HasMainBanker)
+            PatchEconomy_BankAssistants.EnsurePools(_mainBanker, poolManager);
     }
 
     private void Update()
@@ -1529,7 +1639,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         if (_cleanupPending) return;
 
         // 唯一世界判定。Unknown（加载中/读取异常）冻结但保留一切 receipt：加载图可能
-        // 还不完整，此时回收会丢认领、把旧对象当新对象。已知非希腊（其他世界/关闭）
+        // 还不完整，此时回收会丢认领、把旧对象当新对象。关闭总开关时
         // 才回收本 mod 的本地状态，且不再像旧实现那样直接 return 让助手/认领/采购单残留。
         GreekBankScope.Scope scope = GreekBankScope.Current();
         if (scope == GreekBankScope.Scope.Unknown)
@@ -1548,7 +1658,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         // Both peers must keep retrying deterministic fixed-pool registration after
         // a late controller load. Clients stop immediately afterwards and never
         // spawn assistants, claim currency or touch the ledger.
-        if (poolManager != null)
+        if (poolManager != null && HasMainBanker)
             PatchEconomy_BankAssistants.EnsurePools(_mainBanker, poolManager);
 
         bool authority = NetworkBigBoss.HasWorldAuth;
@@ -1570,7 +1680,7 @@ public class BankAssistantCoordinator : MonoBehaviour
             return;
         }
 
-        // 经济动作前再验证“当前希腊权威本体”（换岛加载中、本体身份失效时本帧不动，
+        // 经济动作前再验证“当前世界权威本体”（换岛加载中、本体身份失效时本帧不动，
         // 绝不对旧层对象发 RPC、绝不向旧银行家入账）。
         if (!GreekBankScope.IsAuthorityBanker(_mainBanker) || poolManager == null
             || managers.world == null || managers.world.gameLayer == null || managers.kingdom == null)
@@ -1582,9 +1692,9 @@ public class BankAssistantCoordinator : MonoBehaviour
         // 换岛/场景卸载后旧 actor 引用必须在本帧工作前丢弃，避免向新世界发送旧对象 RPC。
         DropStaleWorldState(managers.world.gameLayer);
         if (_cleanupPending) return;
-        EnsureEightActors(managers.world.gameLayer);
+        EnsureActors(managers.world.gameLayer);
         // 传送表现 chokepoint：在全部生命周期门之后、任何消费者（借出/扫描/移动）之前，
-        // 用统一谓词推进/失效 8 个槽（deadline 到点显形；清理中/已借出/离层/指针不符
+        // 用统一谓词推进/失效所有槽（deadline 到点显形；清理中/已借出/离层/指针不符
         // → 取消本人的两端 FX 并归还捕获的 enabled）。
         UpdateTeleportPresentations();
         bool isScanTick = Time.time >= _nextScanAt;
@@ -1620,14 +1730,14 @@ public class BankAssistantCoordinator : MonoBehaviour
     }
 
     /// <summary>
-    /// 已知离开希腊世界 / 关闭总开关：冻结并清理本 mod 的本地状态。
+    /// 关闭总开关：冻结并清理本 mod 的本地状态。
     /// - 停采购：PatchEconomy_AutoRestock.Reset(false) 只释放本地 reservation，
     ///   不回家瞬移、不向旧 actor 发位置 RPC；
     /// - 释放本地 reservation、清本 mod 助手与 claim 记账；
     /// - 原生回滚（恢复拾取策略、清友好认领、池回收）只在“仍持有 world auth 且对象仍属
     ///   当前 world/gameLayer”时执行：客机不能替主机发认领/回收 RPC；旧场景对象更不碰，
     ///   只丢引用，绝不把旧 actor 的状态带进新世界；
-    /// - 不向任何银行家入账：入账口本身已按希腊 scope + 权威身份闸门。
+    /// - 不向任何银行家入账：入账口本身已按银行 scope + 权威身份闸门。
     /// CarriedCoins 只是“拾取时已入账”的视觉/容量计数，不当作待存真实币；
     /// UncreditedCoins 保留原语义（失败补记），此处不凭空增加也不当作已入账。
     /// </summary>
@@ -1653,10 +1763,10 @@ public class BankAssistantCoordinator : MonoBehaviour
     {
         if (!_cleanupPending) return;
         GreekBankScope.Scope scope = GreekBankScope.Current();
-        bool foreign = scope == GreekBankScope.Scope.Inactive;
-        // A Greek client can still animate live actors while native cleanup is deferred.
+        bool disabled = scope == GreekBankScope.Scope.Inactive;
+        // A client in an active world can still animate actors during deferred cleanup.
         if (scope != GreekBankScope.Scope.Active) BankAssistantClientAnimation.Clear();
-        RunCleanup(_cleanupDestroyActors || foreign, _cleanupSyncDespawn || foreign);
+        RunCleanup(_cleanupDestroyActors || disabled, _cleanupSyncDespawn || disabled);
     }
 
     private static bool TryRestoreClaim(DroppableCurrency coin, GameObject actor, PickUpPolicy original)
@@ -1785,7 +1895,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         }
         else
         {
-            // 失权/非希腊/旧层：只丢本地引用，不向其他世界的对象发 RPC、不入账。
+            // 失权/作用域未激活/旧层：只丢本地引用，不向其他世界的对象发 RPC、不入账。
             ResetAll(releaseClaims: false, destroyActors: false);
         }
         _instance = null;
@@ -1793,13 +1903,16 @@ public class BankAssistantCoordinator : MonoBehaviour
         _loggedReady = false;
     }
 
-    private static void EnsureEightActors(Transform gameLayer)
+    private static void EnsureActors(Transform gameLayer)
     {
         // issue-81：丢槽回认只从本槽已登记的自有同步池 _activeCache 取候选（全局
         // FindObjectsOfType 不保证返回 DontSave 对象，隐藏的旧演员因此丢槽后不可回认，
         // 每轮重绑都会再造一批）。回认/补建逐槽处理：恰好一个合法候选才接管；身份或
         // 读取不确定、出现多候选时该槽本帧既不接管也不补建（fail-closed，绝不“选第一只”）。
-        for (int i = 0; i < Assistants.Length; i++)
+        int activeLimit = PatchEconomy_BankAssistants.ExpectedActiveSlotCount;
+        if (activeLimit <= 0) return;
+        if (activeLimit > Assistants.Length) activeLimit = Assistants.Length;
+        for (int i = 0; i < activeLimit; i++)
         {
             AssistantState helper = Assistants[i];
             if (helper.Actor != null && GreekBankScope.IsInCurrentLayer(helper.Actor)) continue;
@@ -1864,13 +1977,13 @@ public class BankAssistantCoordinator : MonoBehaviour
         if (!_loggedReady)
         {
             int ready = 0;
-            for (int i = 0; i < Assistants.Length; i++)
+            for (int i = 0; i < activeLimit; i++)
                 if (Assistants[i].Actor != null) ready++;
-            if (ready == Assistants.Length)
+            if (ready == activeLimit)
             {
                 _loggedReady = true;
                 KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
-                    "[BankAssistants] Authority spawned deterministic 8-assistant pool");
+                    "[BankAssistants] Authority spawned deterministic " + activeLimit + "-assistant pool");
             }
         }
     }
@@ -2930,7 +3043,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     private static bool CanCommitPickup(AssistantState helper, DroppableCurrency coin)
     {
-        // 结算（含 SetFake/入账）只在希腊世界权威侧发生；其他世界一律拒绝。
+        // 结算（含 SetFake/入账）只在有效世界的权威侧发生。
         if (!GreekBankScope.IsActive || !NetworkBigBoss.HasWorldAuth
             || helper == null || helper.Actor == null
             || coin == null || coin.gameObject == null || !coin.isActiveAndEnabled
@@ -3402,7 +3515,7 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
     /// <summary>
     /// 新四槽（4..7）的 atlas 显示桥：仅当本对象确实是 coordinator 该槽当前 actor
     /// 时调用冻结 API；视觉 lane 每帧比较实际 sprite 后覆写（native Animator 每帧
-    /// 重写根 sprite，只缓存自有帧会漏回写）。原四槽保持原生，不进入此路径。
+    /// 重写根 sprite，只缓存自有帧会漏回写）。原生槽（0..3 和 8）不进入此路径。
     /// </summary>
     private void LateUpdate()
     {

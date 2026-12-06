@@ -14,11 +14,13 @@ namespace KingdomEnhancedMod
     {
         /// <summary>测试开关：默认 false（模拟图集未就绪 → 新四模板不登记）。</summary>
         internal static bool Available;
+        internal const int FirstSlot = 4;
+        internal const int LastSlot = 7;
         internal static int EnsureCalls;
         internal static int TickCalls;
         internal static int ForgetCalls;
         internal static GameObject LastActor;
-        internal static int LastSlot = -1;
+        internal static int LastTickSlot = -1;
         internal static bool LastAllowLeisure;
 
         internal static bool EnsureAssets()
@@ -31,7 +33,7 @@ namespace KingdomEnhancedMod
         {
             TickCalls++;
             LastActor = actor;
-            LastSlot = slot;
+            LastTickSlot = slot;
             LastAllowLeisure = allowLeisure;
         }
 
@@ -45,7 +47,7 @@ namespace KingdomEnhancedMod
             Available = false;
             EnsureCalls = TickCalls = ForgetCalls = 0;
             LastActor = null;
-            LastSlot = -1;
+            LastTickSlot = -1;
             LastAllowLeisure = false;
         }
     }

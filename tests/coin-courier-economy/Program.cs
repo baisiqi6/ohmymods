@@ -266,10 +266,10 @@ Harness.Test("courier stash hint leaves an unprimed Greek ledger untouched", () 
     Harness.Eq(6, remaining, "the hint sees the post-commit shared balance");
 });
 
-Harness.Test("courier known-empty hint reads native and primed Greek banks without writes", () =>
+Harness.Test("courier known-empty hint reads unseeded and primed banks without writes", () =>
 {
     Fixture.NewWorld(1);
-    Banker native = Fixture.NewBanker(0);
+    Banker native = Fixture.NewBanker(0, apply: false);
     UnityEngine.PlayerPrefs.Ints["MyMod_SharedBankStash"] = 91;
     int staged = PlayerPrefs.SetKeys.Count;
     Harness.True(PatchEconomy_Banker.TryReadCourierStash(native, out int nativeCoins),
@@ -291,7 +291,7 @@ Harness.Test("courier known-empty hint reads native and primed Greek banks witho
     Harness.Eq(staged, PlayerPrefs.SetKeys.Count, "Greek hint staged no additional ledger write");
 });
 
-Harness.Test("bagging a non-Greek world never touches the shared ledger", () =>
+Harness.Test("bagging outside Greece debits the current campaign ledger", () =>
 {
     Fixture.NewWorld(1); // explicitly not Greece
     Banker banker = Fixture.NewBanker(5);
@@ -303,8 +303,8 @@ Harness.Test("bagging a non-Greek world never touches the shared ledger", () =>
     Harness.Status(CoinCourierStatus.Applied, result, "bag applied");
     Harness.Eq(1, purse.Coins, "purse credited");
     Harness.Eq(4, banker._stashedCoins, "native treasury debited");
-    Harness.False(SharedBankNative.TryLive(out _, out _, out _), "foreign unowned bank does not seed public Live");
-    Harness.NoLegacyBankWrite("foreign no legacy write");
+    Harness.Eq(4, Harness.BankLive(), "current campaign ledger debited once");
+    Harness.NoLegacyBankWrite("no legacy write");
     Harness.Eq(4, Managers.Inst.stats.StatCalls[Stat.CoinsInBank], "display refreshed with the native value");
 });
 

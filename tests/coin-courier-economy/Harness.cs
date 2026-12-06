@@ -243,7 +243,7 @@ static class Fixture
         Managers.Inst.kingdom.castle =
             Sim.NewActor("Castle", Managers.Inst.world.gameLayer).AddComponent<Castle>();
         RegisterBanker903(banker);
-        if (apply && BiomeHolder.Inst.BiomeIndex == BiomeHolder.GreeceBiomeIndex)
+        if (apply)
             PatchEconomy_Banker.AfterNativeApply(banker, stash);
         return banker;
     }
