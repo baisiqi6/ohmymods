@@ -282,6 +282,66 @@ static class Program
 
     static int Main()
     {
+        Test("no Harmony patch targets PositionSync", () =>
+        {
+            False(typeof(PatchEconomy_BankAssistants).Assembly.GetTypes().Any(type =>
+                type.GetCustomAttributesData().Any(patch => patch.AttributeType == typeof(HarmonyLib.HarmonyPatch)
+                    && patch.ConstructorArguments.Any(arg => Equals(arg.Value, typeof(PositionSync))))),
+                "PositionSync is not globally patched");
+        });
+        Test("assistant LateUpdate samples only Greek clients and forgets pooled lives", () =>
+        {
+            var f = Fixture.BuildGreek();
+            var actor = Sim.NewActor("KEM_BankAssistant_0_test", f.Layer);
+            var animator = actor.AddComponent<Animator>();
+            var lifecycle = actor.AddComponent<BankAssistantVisualLifecycle>();
+            int speed = Animator.StringToHash("Speed");
+            animator.SetFloat(speed, 9f);
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(9f, animator.Floats[speed], "host speed is untouched");
+
+            NetworkBigBoss.HasWorldAuth = false;
+            True(GreekBankScope.IsActive, "Greek client scope is active");
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(0f, animator.Floats[speed], "first sample is stationary");
+            Time.unscaledTime = 0.5f;
+            actor.transform.position = new Vector3(-3f, 4f, 0f);
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(6f, animator.Floats[speed], "speed is absolute X travel divided by unscaled elapsed time");
+
+            BiomeHolder.Inst.BiomeIndex = 1;
+            Time.unscaledTime = 1f;
+            actor.transform.position = new Vector3(30f, 4f, 0f);
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(6f, animator.Floats[speed], "outside Greece speed is untouched");
+
+            InvokeInstance(lifecycle, "OnDisable");
+            BiomeHolder.Inst.BiomeIndex = BiomeHolder.GreeceBiomeIndex;
+            InvokeInstance(lifecycle, "OnEnable");
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(0f, animator.Floats[speed], "reused actor starts without a teleport spike");
+        });
+        Test("assistant animation keeps sampling while authority cleanup is pending", () =>
+        {
+            var e = new Env();
+            var animator = e.Actor.GetComponent<Animator>();
+            var lifecycle = e.Actor.AddComponent<BankAssistantVisualLifecycle>();
+            int speed = Animator.StringToHash("Speed");
+            NetworkBigBoss.HasWorldAuth = false;
+            InvokeInstance(lifecycle, "LateUpdate");
+
+            Time.unscaledTime = 0.5f;
+            e.Actor.transform.position = new Vector3(2f, 0f, 0f);
+            CoordinatorUpdate(e.C);
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(0f, animator.Floats[speed], "authority loss clears old samples");
+
+            Time.unscaledTime = 1f;
+            e.Actor.transform.position = new Vector3(3f, 0f, 0f);
+            CoordinatorUpdate(e.C);
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(2f, animator.Floats[speed], "pending cleanup does not erase fresh client samples");
+        });
         Test("idle assistants survive unknown receipt and are removed in foreign world", () =>
         {
             var e = new Env(); BiomeHolder.Inst = null; CoordinatorUpdate(e.C);

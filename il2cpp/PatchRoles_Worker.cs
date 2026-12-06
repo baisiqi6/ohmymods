@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
@@ -13,7 +14,15 @@ public class ScaleRegistryHolder : MonoBehaviour
 {
     public static ScaleRegistryHolder Instance { get; private set; }
 
-    private static readonly System.Collections.Generic.Dictionary<int, int> _pendingShieldEquip = new();
+    private readonly struct PendingShieldEquip
+    {
+        public readonly int ReadyFrame;
+        public readonly NpcShieldUser User;
+        public PendingShieldEquip(int readyFrame, NpcShieldUser user) => (ReadyFrame, User) = (readyFrame, user);
+    }
+
+    private static readonly Dictionary<int, PendingShieldEquip> _pendingShieldEquip = new();
+    private static readonly List<int> _readyShieldEquipIds = new();
     private static bool _creationPending, _loggedCreationFailure;
     private static int _nextCreationRetryFrame;
 
@@ -89,47 +98,45 @@ public class ScaleRegistryHolder : MonoBehaviour
     {
         if (shieldUser == null || shieldUser.gameObject == null) return;
         EnsureCreated();
-        _pendingShieldEquip[shieldUser.gameObject.GetInstanceID()] = Time.frameCount + 1;
+        _pendingShieldEquip[shieldUser.gameObject.GetInstanceID()] = new PendingShieldEquip(Time.frameCount + 1, shieldUser);
     }
 
     private void Update()
     {
         if (_pendingShieldEquip.Count == 0) return;
 
-        var ready = new System.Collections.Generic.List<int>();
+        _readyShieldEquipIds.Clear();
+        int frame = Time.frameCount;
         foreach (var item in _pendingShieldEquip)
-        {
-            if (Time.frameCount >= item.Value) ready.Add(item.Key);
-        }
+            if (frame >= item.Value.ReadyFrame) _readyShieldEquipIds.Add(item.Key);
+        if (_readyShieldEquipIds.Count == 0) return;
 
-        // IL2CPP wrapper identity 可变，所以队列只保存 Unity instance ID；
-        // 同一帧的所有 ready item 共享一次场景扫描。
-        NpcShieldUser[] all = UnityEngine.Object.FindObjectsOfType<NpcShieldUser>();
-        for (int i = 0; i < ready.Count; i++)
+        try
         {
-            int instanceId = ready[i];
-            _pendingShieldEquip.Remove(instanceId);
-            for (int j = 0; j < all.Length; j++)
+            for (int i = 0; i < _readyShieldEquipIds.Count; i++)
             {
-                NpcShieldUser shieldUser = all[j];
+                int instanceId = _readyShieldEquipIds[i];
+                if (!_pendingShieldEquip.Remove(instanceId, out var entry)) continue;
+                NpcShieldUser shieldUser = entry.User;
                 if (shieldUser == null || shieldUser.gameObject == null
                     || shieldUser.gameObject.GetInstanceID() != instanceId) continue;
 
                 if (!ModConfig.Enabled.Value || !shieldUser.isActiveAndEnabled
-                    || !NetworkBigBoss.HasWorldAuth) break;
+                    || !NetworkBigBoss.HasWorldAuth) continue;
 
                 Worker worker = shieldUser.GetComponent<Worker>();
                 if (worker != null)
                     Worker_OnEnable_Patch.TryEquipShieldAfterRegistration(worker);
-                break;
             }
         }
+        finally { _readyShieldEquipIds.Clear(); }
     }
 
     private void OnDestroy()
     {
         if (Instance == this) Instance = null;
         _pendingShieldEquip.Clear();
+        _readyShieldEquipIds.Clear();
     }
 }
 

@@ -136,7 +136,6 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.Droppable_OnDisable_CoinOrigin_Patch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.Droppable_ReceivePolicyRPC_CoinOrigin_Patch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.Droppable_ApplyData_CoinOrigin_Patch", throwOnError: true)),
-            new Registration(assembly.GetType("KingdomEnhancedMod.PositionSync_BankAssistantAnimation_Patch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_Banker", throwOnError: true), 9),
             new Registration(assembly.GetType("KingdomEnhancedMod.Droppable_MainBankerOutsideWallClaim_Patch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.Banker_FixedDomain_Patch", throwOnError: true)),

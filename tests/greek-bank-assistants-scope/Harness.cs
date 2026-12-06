@@ -135,7 +135,6 @@ static class Harness
     private static readonly Type AssistantsType = typeof(PatchEconomy_BankAssistants);
     private static readonly Type CoordinatorType = typeof(BankAssistantCoordinator);
     private static readonly Type RestockType = typeof(PatchEconomy_AutoRestock);
-    private static readonly Type AnimationType = typeof(PositionSync_BankAssistantAnimation_Patch);
     private static readonly Type ScopeType = typeof(GreekBankScope);
 
     private static readonly FieldInfo AssistantsField =
@@ -288,8 +287,7 @@ static class Harness
         SetStatic(RestockType, "_countsReady", false);
         SetStatic(RestockType, "_faultLoggedWorld", false);
 
-        ClearStatic(AnimationType, "LastPositions");
-        ClearStatic(AnimationType, "LastTimes");
+        BankAssistantClientAnimation.Clear();
 
         // 传送表现（真实 production 类）与共享 FX 池的确定性隔离：结束所有槽（取消
         // 自有句柄并归还捕获的 enabled），再把池里残留的活动 effect 推进到寿命终点

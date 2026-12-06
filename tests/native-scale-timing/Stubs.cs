@@ -217,10 +217,11 @@ public class NpcShieldUser : UnityEngine.Behaviour
     public int shieldEnabledRpcIndex;
     public UnityEngine.WaitForSeconds regenWait;
     public Shield shield;
+    public int ShieldEquipCalls;
     public void Awake() { }
     public void BeginRegisteringRPCs() { }
     public bool HasShield() => false;
-    public void SetShieldEnabled(bool enabled, int value) { }
+    public void SetShieldEnabled(bool enabled, int value) { if (enabled) ShieldEquipCalls++; }
 }
 
 namespace KingdomEnhancedMod

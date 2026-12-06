@@ -101,6 +101,9 @@ internal static class PalaceReturnGate
                 }
                 else _gestureGame = _gesturePlayer = _gestureKingdom = IntPtr.Zero;
             }
+            Managers managers = Managers.Inst;
+            if (managers == null || managers.game == null
+                || managers.game.currentLand != PalaceLand12Runtime.LandIndex) return true;
             if (!InScope(__instance, out Game game, out Kingdom kingdom, out string reason))
             {
                 Throttle(reason);
@@ -140,6 +143,9 @@ internal static class PalaceReturnGate
         try
         {
             if (!_installed) return false;
+            Managers managers = Managers.Inst;
+            if (managers == null || managers.game == null
+                || managers.game.currentLand != PalaceLand12Runtime.LandIndex) return false;
             if (!TryLocalPlayer(out Player player)) return false;
             if (!InScope(player, out Game game, out Kingdom kingdom, out _)) return false;
             if (!TryGetDoor(player, out Transform door) || !Near(door, player)) return false;
@@ -314,11 +320,11 @@ internal sealed class PalaceReturnGateScene : MonoBehaviour
 
     private void OnGUI()
     {
+        if (Event.current == null || Event.current.type != EventType.Repaint) return;
+        if (!PalaceReturnGate.TryView(out string text)) return;
         Color prior = GUI.color;
         try
         {
-            if (Event.current == null || Event.current.type != EventType.Repaint) return;
-            if (!PalaceReturnGate.TryView(out string text)) return;
             const float width = 560f;
             const float height = 64f;
             float x = (Screen.width - width) * 0.5f;
