@@ -2,8 +2,9 @@ using System;
 using System.Collections.Generic;
 namespace HarmonyLib
 {
-    [AttributeUsage(AttributeTargets.Class)] public class HarmonyPatch : Attribute { public HarmonyPatch(Type t,string name,Type[] args) { } }
+    [AttributeUsage(AttributeTargets.Class)] public class HarmonyPatch : Attribute { public HarmonyPatch(Type t,string name) { } public HarmonyPatch(Type t,string name,Type[] args) { } }
     [AttributeUsage(AttributeTargets.Method)] public class HarmonyPrefix : Attribute { }
+    [AttributeUsage(AttributeTargets.Method)] public class HarmonyPostfix : Attribute { }
 }
 namespace UnityEngine
 {

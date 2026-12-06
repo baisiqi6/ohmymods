@@ -69,6 +69,18 @@ Check(Prefix("TargetPatch",embarkee,boat)&&Prefix("EmbarkPatch",embarkee),"ordin
 HeavyShieldIdentity.Roots.Add(embarkee.gameObject);
 Check(!Prefix("TargetPatch",embarkee,boat)&&!Prefix("EmbarkPatch",embarkee),"owned shield blocks both independent boarding ingress");
 Check(Prefix("TargetPatch",embarkee,null),"null target native cleanup remains available");
+var canEmbarkHook = typeof(HeavyShieldCareerExclusion).GetNestedType("CanEmbarkPatch", BindingFlags.NonPublic)?
+    .GetMethod("After", BindingFlags.NonPublic | BindingFlags.Static);
+Check(canEmbarkHook != null, "shield eligibility postfix is present");
+bool CanEmbark(Archer actor, bool nativeResult)
+{
+    object[] args = { actor, nativeResult };
+    canEmbarkHook.Invoke(null, args);
+    return (bool)args[1];
+}
+var shieldArcher = new Archer { gameObject = embarkee.gameObject };
+Check(!CanEmbark(shieldArcher, true), "owned shield excluded from native archer eligibility");
+Check(CanEmbark(archer, true) && !CanEmbark(archer, false), "ordinary archer preserves native eligibility");
 // ---- Issue #234 combination surface: serialization mask, despawn responsibility split, tick order ----
 Check(!HeavyShieldIntegration.SerializationInProgress,"closed scopes leave the integration serialization mask clear");
 var maskScope=HeavyShieldIntegration.BeginSave(0,0,-1);

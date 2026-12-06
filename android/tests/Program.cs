@@ -1339,6 +1339,8 @@ internal static class ArtifactChecks
                 "disable aggregate calls the two original shared lifecycle handlers");
         }
 
+        CheckBoardingRegistrations(pe, reader);
+
         var hold = FindType(reader, "KingdomEnhancedMod", "PatchPlayer_HoldPurchase");
         Checks.Check(!hold.IsNil, "artifact contains linked PatchPlayer_HoldPurchase");
         CheckHandlers(reader, hold, RequiredHoldHandlers, MethodAttributes.Private, "private static");
@@ -2549,6 +2551,33 @@ internal static class ArtifactChecks
         }
         Checks.Check(FindType(reader, "KingdomEnhancedMod", "SpecialTowerRebuild").IsNil,
             "layout does not pull in special-tower rebuild/payment logic");
+    }
+
+    private static void CheckBoardingRegistrations(PEReader pe, MetadataReader reader)
+    {
+        var installer = FindType(reader, "KingdomEnhancedMod", "AndroidProfessionCombatHooks");
+        Checks.Check(!installer.IsNil, "artifact contains the profession hook installer");
+        if (installer.IsNil) return;
+
+        var resolve = reader.GetTypeDefinition(installer).GetMethods().FirstOrDefault(handle =>
+            reader.GetString(reader.GetMethodDefinition(handle).Name) == "ResolveOwners");
+        Checks.Check(!resolve.IsNil, "profession hook installer resolves its owners");
+        if (resolve.IsNil) return;
+
+        int address = reader.GetMethodDefinition(resolve).RelativeVirtualAddress;
+        var instructions = IlInstructionReader.Read(pe.GetMethodBody(address).GetILBytes(),
+            "AndroidProfessionCombatHooks::ResolveOwners");
+        var ownerNames = instructions.Where(i => i.OpCode == System.Reflection.Emit.OpCodes.Ldstr)
+            .Select(i => reader.GetUserString(MetadataTokens.UserStringHandle(i.OperandToken & 0x00FFFFFF)))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (string policy in new[] { "HeavyShieldCareerExclusion", "HeroBoardingPolicy" })
+        {
+            var owner = FindType(reader, "KingdomEnhancedMod", policy);
+            Checks.Check(!owner.IsNil && reader.GetTypeDefinition(owner).GetNestedTypes()
+                    .Any(nested => reader.GetString(reader.GetTypeDefinition(nested).Name) == "CanEmbarkPatch")
+                && ownerNames.Contains("KingdomEnhancedMod." + policy + "+CanEmbarkPatch"),
+                policy + " CanEmbarkPatch is linked and registered on Android");
+        }
     }
 
     private static void CheckHandlers(MetadataReader reader, TypeDefinitionHandle type, Dictionary<string, int> required, MethodAttributes expectedAccess, string accessLabel)

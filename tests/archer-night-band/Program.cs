@@ -165,6 +165,35 @@ internal static class Program
 
     private static void Main()
     {
+        Test("day crowd spread excludes boarding archers from goals and overlap pairs", () =>
+        {
+            Managers.Inst.director.currentTime = 12f;
+            var (embarked, embarkedMover) = NewArcher(Side.Right, 80f);
+            var (targeting, targetingMover) = NewArcher(Side.Right, 80f);
+            var (targetOnly, targetMover) = NewArcher(Side.Right, 80f);
+            var (ordinary, ordinaryMover) = NewArcher(Side.Right, 80f);
+            embarked._embarkee.IsEmbarked = true;
+            targeting._embarkee.IsTargetingEmbarkable = true;
+            targetOnly._embarkee.EmbarkableTarget = new object();
+            var spread = typeof(PatchWorld_DefenseSpacing)
+                .GetMethod("DayCrowdSpread", BindingFlags.Static | BindingFlags.NonPublic);
+            var boardingCrowd = new[] { embarked, targeting, targetOnly, ordinary };
+            spread.Invoke(null, new object[] { Managers.Inst.kingdom, boardingCrowd, boardingCrowd.Length });
+            Eq(0, embarkedMover.NativeFloatGoals, "embarked archer keeps boarding goal");
+            Eq(0, targetingMover.NativeFloatGoals, "targeting flag keeps boarding goal");
+            Eq(0, targetMover.NativeFloatGoals, "target reference alone keeps boarding goal");
+            Eq(0, ordinaryMover.NativeFloatGoals, "boarding units do not crowd an ordinary archer");
+
+            var (neighbor, neighborMover) = NewArcher(Side.Right, 80f);
+            neighbor._embarkee = null;
+            var mixedCrowd = new[] { embarked, targeting, targetOnly, ordinary, neighbor };
+            spread.Invoke(null, new object[] { Managers.Inst.kingdom, mixedCrowd, mixedCrowd.Length });
+            Eq(1, ordinaryMover.NativeFloatGoals, "ordinary crowded archer still spreads");
+            Eq(1, neighborMover.NativeFloatGoals, "ordinary archer without Embarkee still spreads");
+            Eq(0, embarkedMover.NativeFloatGoals + targetingMover.NativeFloatGoals + targetMover.NativeFloatGoals,
+                "boarding units remain excluded when two ordinary archers overlap");
+        });
+
         // ================= A. 模块级 =================
 
         Test("deep right-side guard goal lands deterministically in the shooting band", () =>

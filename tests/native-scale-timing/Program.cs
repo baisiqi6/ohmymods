@@ -39,11 +39,31 @@ internal static class Program
         Case("delayed shield path also corrects depth before checking RPC readiness", DelayedShieldDepth);
         Case("both Worker hooks correct an already-equipped front shield restored from save", RestoredShieldDepth);
         Case("shield queue equips ready users without a scene scan and drains ineligible entries", ShieldQueueTiming);
+        Case("native landing shield setter skips only bare components while enabled", LandingShieldSetter);
 
         Console.WriteLine(_failures == 0
             ? "native-scale-timing: ALL PASS — " + _checks + " checks"
             : "native-scale-timing: " + _failures + " case(s) FAILED");
         return _failures == 0 ? 0 : 1;
+    }
+
+    private static void LandingShieldSetter()
+    {
+        var patch = typeof(Worker_OnEnable_Patch).Assembly.GetType(
+            "KingdomEnhancedMod.NpcShieldUser_SetShieldEnabled_Patch");
+        var prefix = patch?.GetMethod("Prefix", System.Reflection.BindingFlags.Static
+            | System.Reflection.BindingFlags.NonPublic);
+        True(prefix != null, "shield setter prefix is present");
+        var bare = new GameObject().AddComponent<KingdomEnhancedMod.NpcShieldUser>();
+        var native = new GameObject().AddComponent<KingdomEnhancedMod.NpcShieldUser>();
+        native.shield = native.gameObject.AddComponent<Shield>();
+        bool RunsNative(KingdomEnhancedMod.NpcShieldUser user) => (bool)prefix.Invoke(null, new object[] { user });
+        True(!RunsNative(bare), "bare pickup component cannot receive native landing shield");
+        True(RunsNative(native), "prefab with a shield keeps the native setter");
+        True(RunsNative(null), "null instance keeps native behavior");
+        ModConfig.Enabled.Value = false;
+        try { True(RunsNative(bare), "disabled mod keeps native behavior"); }
+        finally { ModConfig.Enabled.Value = true; }
     }
 
     private static void OrdinaryGreekPeasant()

@@ -176,6 +176,15 @@ public static class NpcShieldUser_Awake_Patch
 }
 
 
+[HarmonyPatch(typeof(NpcShieldUser), nameof(NpcShieldUser.SetShieldEnabled))]
+internal static class NpcShieldUser_SetShieldEnabled_Patch
+{
+    // SpawnNearP1 can restore a saved shield onto a worker with a pickup-only component.
+    [HarmonyPrefix]
+    private static bool Prefix(NpcShieldUser __instance)
+        => !ModConfig.Enabled.Value || __instance == null || __instance.shield != null;
+}
+
 [HarmonyPatch(typeof(Character))]
 public static class Worker_HammerPromotion_Toggle_Patch
 {
