@@ -421,7 +421,7 @@ internal static class CoinCourierTeleportBodyBox
 internal static class CoinCourierTeleportFx
 {
     // 8 助手双端（16 组）+ 哥布林双端（2 组）= 18 组（issue-104）。满时复用最旧活动组。
-    internal const int MaxConcurrent = 18;     // effect 组上限
+    internal const int MaxConcurrent = 20;     // effect 组上限
     internal const float LifetimeSeconds = 0.32f;
 
     /// <summary>旧 Begin 形状（3/5/6 参）不带显形锚点时的默认值（税收助手的显形窗口）。</summary>

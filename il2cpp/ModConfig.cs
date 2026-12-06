@@ -121,18 +121,18 @@ public static class ModConfig
         Enabled.SettingChanged += OnHermesHeadwearSettingsChanged;
 
         AutoTaxCollectionEnabled = config.Bind("QualityOfLife", "AutoTaxCollectionEnabled", true,
-            "希腊世界·单机：居民持币达到钱包容量的75%（向上取整）时，由金币变动事件触发上门收税");
+            "所有世界·单机：居民持币达到钱包容量的75%（向上取整）时，由金币变动事件触发上门收税");
         AutoRestockWorkersEnabled = config.Bind("AutoRestock", "WorkersEnabled", false, "税收官从金库自动购买工匠锤子");
         AutoRestockArchersEnabled = config.Bind("AutoRestock", "ArchersEnabled", false, "税收官从金库自动购买弓箭手道具");
         AutoRestockNinjasEnabled = config.Bind("AutoRestock", "NinjasEnabled", false, "税收官从金库自动购买忍者道具");
         AutoRestockBerserkersEnabled = config.Bind("AutoRestock", "BerserkersEnabled", false, "税收官从金库自动购买狂战士药水");
         AutoRestockPeasantsEnabled = config.Bind("AutoRestock", "PeasantsEnabled", false,
             "无业村民不足时，税收官全天从金库到面包房购买面包，按原生流程吸引流浪者吃面包入籍");
-        AutoRestockFarmersEnabled = config.Bind("AutoRestock", "FarmersEnabled", false, "希腊世界：农民不足时，税收官从金库购买镰刀");
-        AutoRestockCatapultBarrelsEnabled = config.Bind("AutoRestock", "CatapultBarrelsEnabled", false, "希腊世界：税收官从金库为已有投石车采购火药桶");
-        AutoRestockFireTowerAmmoEnabled = config.Bind("AutoRestock", "FireTowerAmmoEnabled", false, "希腊世界：税收官从金库为已有希腊火焰塔补充弹药");
+        AutoRestockFarmersEnabled = config.Bind("AutoRestock", "FarmersEnabled", false, "所有世界：农民不足时，税收官从金库购买镰刀");
+        AutoRestockCatapultBarrelsEnabled = config.Bind("AutoRestock", "CatapultBarrelsEnabled", false, "所有世界：税收官从金库为已有投石车采购火药桶");
+        AutoRestockFireTowerAmmoEnabled = config.Bind("AutoRestock", "FireTowerAmmoEnabled", false, "所有世界：税收官从金库为已有希腊火焰塔补充弹药");
         AutoRestockMusketeersEnabled = config.Bind("AutoRestock", "MusketeersEnabled", false,
-            "希腊单机：启用火铳铺后，税收官按目标人数从金库自动采购火枪；每把8金币，手动价仍为4金币");
+            "所有世界·单机：启用火铳铺后，税收官按目标人数从金库自动采购火枪；每把8金币，手动价仍为4金币");
         var targetDescription = new ConfigDescription("职业目标：现有人数、店内待领道具与在途采购合计，店满等待；全天从金库按店价的2倍采购",
             new AcceptableValueRange<int>(1, 200));
         AutoRestockWorkersTarget = config.Bind("AutoRestock", "WorkersTarget", 15, targetDescription);

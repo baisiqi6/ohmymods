@@ -53,7 +53,7 @@ static class Program
     /// <summary>Cleans presentation slots and drains the shared FX pool without calling Clear.</summary>
     static void ResetWorld()
     {
-        for (int i = 0; i < 8; i++) BankAssistantTeleportVisuals.EndSlot(i);
+        for (int i = 0; i < 9; i++) BankAssistantTeleportVisuals.EndSlot(i);
         int guard = 0;
         while (CoinCourierTeleportFx.ActiveCount > 0 && guard++ < 16)
             CoinCourierTeleportFx.TickForFrame(1f, 900000 + guard);
@@ -146,9 +146,9 @@ static class Program
             Assert(dashes.All(d => d.Positions[0].z == 0f && d.Positions[3].z == 0f), "stripes keep the passed z");
             Eq(2, CoinCourierTeleportFx.ActiveCount, "both groups still playing");
         });
-        Test("original slots run horizontal stripes and new slots vertical, both ends matching", () =>
+        Test("native slots run horizontal stripes and atlas slots vertical, both ends matching", () =>
         {
-            var cases = new (int Slot, bool Vertical)[] { (0, false), (3, false), (4, true), (7, true) };
+            var cases = new (int Slot, bool Vertical)[] { (0, false), (3, false), (4, true), (7, true), (8, false) };
             foreach (var item in cases)
             {
                 var actor = NewActor("assistant-" + item.Slot);
@@ -458,10 +458,10 @@ static class Program
             var actor = NewActor("assistant");
             var renderer = actor.AddComponent<SpriteRenderer>();
             Assert(!BankAssistantTeleportVisuals.NotifyTeleport(-1, actor, Vector3.zero, Vector3.one), "negative index rejected");
-            Assert(!BankAssistantTeleportVisuals.NotifyTeleport(8, actor, Vector3.zero, Vector3.one), "index 8 rejected");
-            Assert(!BankAssistantTeleportVisuals.IsWaiting(-1) && !BankAssistantTeleportVisuals.IsWaiting(8), "no wait for invalid slots");
-            BankAssistantTeleportVisuals.EndSlot(8);
-            BankAssistantTeleportVisuals.ValidateSlot(8, actor, false, false, true);
+            Assert(!BankAssistantTeleportVisuals.NotifyTeleport(9, actor, Vector3.zero, Vector3.one), "index 9 rejected");
+            Assert(!BankAssistantTeleportVisuals.IsWaiting(-1) && !BankAssistantTeleportVisuals.IsWaiting(9), "no wait for invalid slots");
+            BankAssistantTeleportVisuals.EndSlot(9);
+            BankAssistantTeleportVisuals.ValidateSlot(9, actor, false, false, true);
             Assert(renderer.enabled, "renderer untouched");
             Eq(0, CoinCourierTeleportFx.ActiveCount, "no effects");
         });
@@ -474,29 +474,29 @@ static class Program
         });
         Test("FX unavailability fails open: no hide, no wait, and it recovers", () =>
         {
-            // 打满共享池的 18 组槽（8 助手双端 + 哥布林双端）：迫使后续 Begin 复用
+            // 打满共享池的 20 组槽（9 助手双端 + 哥布林双端）：迫使后续 Begin 复用
             // 既有槽而不是新建根对象，这样“根/池不可用”才能注入到复用路径上。
-            var actors = new GameObject[8];
-            var renderers = new SpriteRenderer[8];
-            for (int i = 0; i < 8; i++)
+            var actors = new GameObject[9];
+            var renderers = new SpriteRenderer[9];
+            for (int i = 0; i < 9; i++)
             {
                 actors[i] = NewActor("assistant-" + i);
                 renderers[i] = actors[i].AddComponent<SpriteRenderer>();
                 Assert(BankAssistantTeleportVisuals.NotifyTeleport(i, actors[i], Vector3.zero,
                     new Vector3(4f + i, 0f, 0f)), "saturate " + i);
             }
-            Eq(16, CoinCourierTeleportFx.ActiveCount, "eight assistant pairs fill sixteen groups");
+            Eq(18, CoinCourierTeleportFx.ActiveCount, "nine assistant pairs fill eighteen groups");
             var depart = CoinCourierTeleportFx.Begin(Vector3.zero, Color.white, 1f, 0, 0,
                 CoinCourierTeleportStyle.Vertical, CoinCourierTeleportDirection.Departure, 0.18f);
             var arrive = CoinCourierTeleportFx.Begin(Vector3.one, Color.white, 1f, 0, 0,
                 CoinCourierTeleportStyle.Vertical, CoinCourierTeleportDirection.Arrival, 0.18f);
             Assert(depart.IsValid && arrive.IsValid, "the courier pair takes the last two slots");
-            Eq(18, CoinCourierTeleportFx.ActiveCount, "pool saturated at 18");
+            Eq(20, CoinCourierTeleportFx.ActiveCount, "pool saturated at 20");
             BankAssistantTeleportVisuals.EndSlot(0);
             Assert(renderers[0].enabled, "saturated probe actor released");
             CoinCourierTeleportFx.Cancel(depart);
             CoinCourierTeleportFx.Cancel(arrive);
-            Eq(14, CoinCourierTeleportFx.ActiveCount, "two assistant groups and the courier pair freed");
+            Eq(16, CoinCourierTeleportFx.ActiveCount, "two assistant groups and the courier pair freed");
 
             var groups = GameObject.All
                 .Where(g => g.name == "KEM_CoinCourierTeleportFxEffect")

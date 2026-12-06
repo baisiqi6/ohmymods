@@ -151,6 +151,9 @@ static class Harness
         UnityEngine.Object.DestroyListener = null;
         UnityEngine.Resources.Assets.Clear();
         UnityEngine.Resources.Prefabs.Clear();
+        UnityEngine.Resources.BiomeAssets.Clear();
+        UnityEngine.Resources.BiomeLoadCalls = 0;
+        UnityEngine.Resources.FindCalls = 0;
         AnimatorOverrideController.ThrowOnRuntimeControllerGet = false;
         PlayerPrefs.ResetAll();
         Pool.ByPrefab.Clear();
@@ -210,8 +213,12 @@ static class Harness
         SetStatic(AssistantsType, "_loggedControllerSet", false);
         SetStatic(AssistantsType, "_nextControllerResolveAt", 0f);
         SetStatic(AssistantsType, "_lastControllerFailure", null);
+        SetStatic(AssistantsType, "_prefabsBiomeIndex", -1);
+        SetStatic(AssistantsType, "_expectedActiveSlots", 0);
         ClearArrayStatic(AssistantsType, "Prefabs");
         ClearArrayStatic(AssistantsType, "Pools");
+        ClearArrayStatic(AssistantsType, "OwnedPoolPointers");
+        ClearArrayStatic(AssistantsType, "OwnedPrefabNames");
         ClearArrayStatic(AssistantsType, "GreekVisualScaleY");
 
         SetStatic(CoordinatorType, "_cleanupPending", false);

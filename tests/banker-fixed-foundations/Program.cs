@@ -662,8 +662,15 @@ static class Program
             Banker foreignBanker = foreign.AddBanker();
             DroppableCurrency foreignCoin = foreign.AddCoin(8f);
             result = true;
+            Harness.False(Droppable_MainBankerOutsideWallClaim_Patch.Prefix(
+                foreignCoin, foreignBanker.gameObject, ref result), "non-greek active world denies outside claim");
+            Harness.False(result, "non-greek outside claim result false");
+
+            ModConfig.Enabled.Value = false;
+            result = true;
             Harness.True(Droppable_MainBankerOutsideWallClaim_Patch.Prefix(
-                foreignCoin, foreignBanker.gameObject, ref result), "foreign native");
+                foreignCoin, foreignBanker.gameObject, ref result), "disabled mod passes through natively");
+            ModConfig.Enabled.Value = true;
         });
 
         Harness.Test("wallet gate: exact authority wallet, strict domain, others native", () =>
@@ -732,8 +739,15 @@ static class Program
             Banker foreignBanker = foreign.AddBanker();
             DroppableCurrency foreignCoin = foreign.AddCoin(8f);
             result = true;
+            Harness.False(Wallet_MainBankerFixedDomainCurrency_Patch.Prefix(
+                foreignBanker._wallet, foreignCoin, false, ref result), "non-greek active world blocks outside wallet pickup");
+            Harness.False(result, "non-greek outside wallet result false");
+
+            ModConfig.Enabled.Value = false;
+            result = true;
             Harness.True(Wallet_MainBankerFixedDomainCurrency_Patch.Prefix(
-                foreignBanker._wallet, foreignCoin, false, ref result), "foreign wallet native");
+                foreignBanker._wallet, foreignCoin, false, ref result), "disabled mod wallet passes through natively");
+            ModConfig.Enabled.Value = true;
         });
 
         Harness.Test("qualified position read faults fail closed in both hard gates", () =>

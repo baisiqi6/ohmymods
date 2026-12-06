@@ -3,7 +3,7 @@
 //
 // Scope: the 16-line style-owned/directional sequence contract — palette (gold / near-black),
 // arrival growth peak exactly at the materialize anchor, departure dense->sparse monotonic
-// thinning, strict phase staggering, direction/anchor validation, pool cap 18 + stale handles,
+// thinning, strict phase staggering, direction/anchor validation, pool cap 20 + stale handles,
 // pause/frame dedup, and two independent handles coexisting.
 //
 // `--export <dir>` drives the same production Begin/TickForFrame and dumps per-frame
@@ -204,7 +204,7 @@ internal static class Program
     private static void TableDrivesSixteenStripes()
     {
         Equal(16, CoinCourierTeleportFx.DashesPerEffect, "the single spec table pins sixteen stripes");
-        Equal(18, CoinCourierTeleportFx.MaxConcurrent, "the group cap covers eight double-ended assistants plus the courier pair");
+        Equal(20, CoinCourierTeleportFx.MaxConcurrent, "the group cap covers nine double-ended assistants plus the courier pair");
         var handle = CoinCourierTeleportFx.Begin(Vector3.zero, Color.white, 1f);
         Check(handle.IsValid, "begin returns a valid handle");
         var frame = Capture();
@@ -905,7 +905,7 @@ internal static class Program
                 CoinCourierTeleportStyle.Horizontal, CoinCourierTeleportDirection.Departure, 0.12f));
             Check(handles[i].IsValid, "begin " + i + " valid");
         }
-        Equal(CoinCourierTeleportFx.MaxConcurrent, CoinCourierTeleportFx.ActiveCount, "the pool is capped at 18 groups");
+        Equal(CoinCourierTeleportFx.MaxConcurrent, CoinCourierTeleportFx.ActiveCount, "the pool is capped at 20 groups");
         CoinCourierTeleportFx.Cancel(handles[0]);
         Equal(CoinCourierTeleportFx.MaxConcurrent, CoinCourierTeleportFx.ActiveCount,
             "a recycled handle cannot cancel the new owner of its slot");

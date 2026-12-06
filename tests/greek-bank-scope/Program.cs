@@ -18,7 +18,7 @@ static class Program
             Harness.True(Scope.IsActive, "greek active");
             Harness.True(Scope.IsModEnabled, "mod enabled");
             ModConfig.Enabled.Value = false;
-            Harness.False(Scope.IsActive, "disabled is not active");
+            Harness.Eq((int)Scope.Scope.Inactive, (int)Scope.Current(), "disabled is inactive");
             Harness.False(Scope.IsModEnabled, "disabled mod");
             ModConfig.Enabled = null;
             Harness.False(Scope.IsActive, "null config is not active");
@@ -26,10 +26,14 @@ static class Program
             Harness.False(Scope.IsCurrentBanker(banker), "null config has no current banker");
         });
 
-        Harness.Test("foreign biome inactive, unreadable biome unknown", () =>
+        Harness.Test("all valid biomes are active, unreadable biome is unknown", () =>
         {
-            Fixture f = Fixture.BuildForeign();
-            Harness.False(Scope.IsActive, "foreign inactive");
+            foreach (int index in new[] { 0, 1, 2, 3, 4, 5, 6, 12 })
+            {
+                Fixture f = Fixture.BuildForeign(biomeIndex: index);
+                Harness.True(Scope.IsActive, "valid biome active: " + index);
+                Harness.True(Scope.IsAuthorityBanker(f.AddBanker()), "native banker eligible: " + index);
+            }
             BiomeHolder.Inst = null;
             Harness.Eq((int)Scope.Current(), (int)Scope.Scope.Unknown, "no holder unknown");
             BiomeHolder.Inst = new BiomeHolder { BiomeIndex = -1 };
@@ -74,7 +78,7 @@ static class Program
         });
 
         // ------------------------------------------------------- behavior hooks
-        Harness.Test("hide and emerge override only for the current greek banker", () =>
+        Harness.Test("hide and emerge override for the current native banker in either world", () =>
         {
             Fixture f = Fixture.BuildGreek();
             Banker banker = f.AddBanker();
@@ -88,12 +92,14 @@ static class Program
             Fixture foreign = Fixture.BuildForeign(sceneHandle: 2);
             Banker native = foreign.AddBanker();
             result = true;
-            Harness.True(PatchEconomy_Banker.ShouldHide_Prefix(native, ref result), "foreign native runs");
-            Harness.True(result, "foreign result untouched");
-            Harness.True(PatchEconomy_Banker.ShouldEmerge_Prefix(native, ref result), "foreign native runs 2");
+            Harness.False(PatchEconomy_Banker.ShouldHide_Prefix(native, ref result), "other world's banker also overrides");
+            Harness.False(result, "other world's banker stays visible while working");
+            Harness.False(PatchEconomy_Banker.ShouldEmerge_Prefix(native, ref result), "other world's banker also emerges");
+            Harness.True(result, "safe kingdom emerges in the other world");
+            Harness.True(PatchEconomy_Banker.ShouldHide_Prefix(banker, ref result), "stale banker does not override");
         });
 
-        Harness.Test("claim coins fail closed only in greek with unresolvable domain", () =>
+        Harness.Test("claim coins fail closed in any world with an unresolvable domain", () =>
         {
             Fixture f = Fixture.BuildGreek();
             Banker banker = f.AddBanker();
@@ -107,10 +113,12 @@ static class Program
             Harness.True(PatchEconomy_Banker.ClaimCoins_Prefix(banker), "domain resolved => native");
 
             Fixture foreign = Fixture.BuildForeign(sceneHandle: 4);
-            Harness.True(PatchEconomy_Banker.ClaimCoins_Prefix(foreign.AddBanker()), "foreign passthrough");
+            Harness.True(PatchEconomy_Banker.ClaimCoins_Prefix(foreign.AddBanker()), "resolved domain allows native claim");
+            foreign.BreakDomain();
+            Harness.False(PatchEconomy_Banker.ClaimCoins_Prefix(foreign.Kingdom.banker), "unresolved domain also fails closed outside Greece");
         });
 
-        Harness.Test("outside wall claim patch passes through in foreign", () =>
+        Harness.Test("outside-wall claims are denied in either world while enabled", () =>
         {
             Fixture f = Fixture.BuildGreek();
             Banker banker = f.AddBanker();
@@ -125,10 +133,10 @@ static class Program
             Banker native = foreign.AddBanker();
             Droppable foreignCoin = foreign.AddCoin(9f);
             result = true;
-            Harness.True(
+            Harness.False(
                 Droppable_MainBankerOutsideWallClaim_Patch.Prefix(foreignCoin, native.gameObject, ref result),
-                "foreign native claim allowed");
-            Harness.True(result, "foreign result untouched");
+                "outside-wall claim also denied outside Greece");
+            Harness.False(result, "claim result false");
         });
 
         // -------------------------------------------------------------- ledger
@@ -214,20 +222,19 @@ static class Program
 
         Harness.Test("scope exit gates economy, same-world reentry keeps the account prime", () =>
         {
-            // 新契约（bank-native R2 有意变更）：prime 凭证绑定 903 身份 + world，
-            // 不再由 biome 翻转吊销（旧 SuspendPrimeProof 已删除）；希腊 scope 只闸经济入口。
+            // 禁用经济入口不吊销同一 903 身份与 world 的 prime 凭证。
             Fixture f = Fixture.BuildGreek();
             Banker banker = f.AddBanker();
             Harness.True(Fixture.SeedNative(banker, 100), "native apply seeds the shared account");
             Harness.Eq(100, Harness.BankLive(), "seeded");
 
-            BiomeHolder.Inst = new BiomeHolder { BiomeIndex = 1 };
-            Harness.Eq(0, PatchEconomy_Banker.DepositFromAssistant(banker, 1), "deposit refused outside greek");
-            PatchEconomy_Banker.Update_Postfix(banker); // 离开希腊：只落盘已观察值，不吊销 prime
+            ModConfig.Enabled.Value = false;
+            Harness.Eq(0, PatchEconomy_Banker.DepositFromAssistant(banker, 1), "deposit refused when disabled");
+            PatchEconomy_Banker.Update_Postfix(banker); // 只落盘已观察值，不吊销 prime
             Harness.Eq(100, Harness.BankLive(), "no fabricated ledger value on scope exit");
             banker._stashedCoins = 88;                  // 同账户本体的原生变动
 
-            BiomeHolder.Inst = new BiomeHolder { BiomeIndex = BiomeHolder.GreeceBiomeIndex };
+            ModConfig.Enabled.Value = true;
             Harness.Eq(1, PatchEconomy_Banker.DepositFromAssistant(banker, 1), "reentry deposits");
             Harness.Eq(89, banker._stashedCoins, "same-world actor keeps its native balance");
             Harness.Eq(89, Harness.BankLive(), "shared ledger follows the account's actor");
@@ -291,7 +298,7 @@ static class Program
             Harness.False(Harness.BankLiveAvailable(), "faulting scope never seeds");
         });
 
-        Harness.Test("deposit commits in greek and is refused elsewhere", () =>
+        Harness.Test("deposits commit for the current world and reject stale or client bankers", () =>
         {
             Fixture f = Fixture.BuildGreek();
             Banker banker = f.AddBanker();
@@ -307,9 +314,10 @@ static class Program
 
             Fixture foreign = Fixture.BuildForeign(sceneHandle: 2);
             Banker foreignBanker = foreign.AddBanker();
-            Harness.Eq(0, PatchEconomy_Banker.DepositFromAssistant(foreignBanker, 3), "foreign refused");
-            Harness.Eq(0, foreignBanker._stashedCoins, "no foreign credit");
-            Harness.Eq(0, foreign.Kingdom.castle.StashCalls.Count, "no foreign castle write");
+            Harness.Eq(0, PatchEconomy_Banker.DepositFromAssistant(banker, 3), "old banker refused");
+            Harness.Eq(3, PatchEconomy_Banker.DepositFromAssistant(foreignBanker, 3), "other world's authority can deposit");
+            Harness.Eq(10, foreignBanker._stashedCoins, "same selected campaign carries the shared balance");
+            Harness.Eq(10, foreign.Kingdom.castle.StashCalls[0], "castle refreshed in the other world");
             Harness.Eq(0, PlayerPrefs.SetIntCalls, "no legacy PP staging");
 
             Fixture greek = Fixture.BuildGreek(sceneHandle: 3);
@@ -319,7 +327,7 @@ static class Program
             Harness.Eq(0, clientBanker._stashedCoins, "no client credit");
         });
 
-        Harness.Test("restock debit only in current greek authority", () =>
+        Harness.Test("restock debit works for current authority in either world", () =>
         {
             Fixture f = Fixture.BuildGreek();
             Banker banker = f.AddBanker();
@@ -336,8 +344,9 @@ static class Program
             Banker foreignBanker = foreign.AddBanker();
             foreignBanker._stashedCoins = 100;
             BankAssistantCoordinator.MainBanker = foreignBanker;
-            Harness.False(PatchEconomy_Banker.TrySpendForAutoRestock(foreignBanker, 20), "foreign refused");
-            Harness.Eq(100, foreignBanker._stashedCoins, "foreign stash untouched");
+            Harness.False(PatchEconomy_Banker.TrySpendForAutoRestock(banker, 20), "stale banker refused");
+            Harness.True(PatchEconomy_Banker.TrySpendForAutoRestock(foreignBanker, 20), "other world's authority can debit");
+            Harness.Eq(60, Harness.BankLive(), "restock spent from the same selected campaign account");
             Harness.Eq(0, PlayerPrefs.SetIntCalls, "no legacy PP staging");
 
             Fixture greek2 = Fixture.BuildGreek(sceneHandle: 3);
@@ -440,7 +449,7 @@ static class Program
             f.AssertNativeProfile(banker, "restored");
         });
 
-        Harness.Test("foreign world restores and never touches a foreign banker", () =>
+        Harness.Test("native bankers in both worlds own and restore their own work profiles", () =>
         {
             Fixture greek = Fixture.BuildGreek(sceneHandle: 1);
             Banker greekBanker = greek.AddBanker();
@@ -449,12 +458,12 @@ static class Program
 
             Fixture foreign = Fixture.BuildForeign(sceneHandle: 2);
             Banker foreignBanker = foreign.AddBanker();
-            Harness.BankerUpdate(foreignBanker);
-            Harness.Eq(Fixture.NativeWalk, foreignBanker.walkSpeed, "foreign banker untouched");
-            Harness.Eq(Fixture.NativeScanRange, foreignBanker.coinScanRange, "foreign scan untouched");
-
-            Harness.BankerUpdate(greekBanker);
-            greek.AssertNativeProfile(greekBanker, "restored after world switch");
+            PatchEconomy_Banker.Awake_Postfix(foreignBanker);
+            foreign.AssertEnhancedProfile(foreignBanker, "other world's banker enhanced");
+            ModConfig.Enabled.Value = false;
+            PatchEconomy_Banker.TickOwnedProfiles();
+            foreign.AssertNativeProfile(foreignBanker, "current banker restored");
+            greek.AssertNativeProfile(greekBanker, "retained old banker restored");
         });
 
         Harness.Test("unknown scope defers and keeps the restore receipt", () =>
@@ -470,9 +479,9 @@ static class Program
             Harness.BankerUpdate(banker);
             f.AssertEnhancedProfile(banker, "fault defers");
 
-            BiomeHolder.Inst = new BiomeHolder { BiomeIndex = 1 };
+            ModConfig.Enabled.Value = false;
             Harness.BankerUpdate(banker);
-            f.AssertNativeProfile(banker, "restored once world is known");
+            f.AssertNativeProfile(banker, "disabled restores even if holder still faults");
         });
 
         Harness.Test("external writes survive restoration", () =>
@@ -568,12 +577,13 @@ static class Program
             Harness.False(banker.gameObject.Alive, "destroyed");
         });
 
-        Harness.Test("foreign world leaves native duplicates alive", () =>
+        Harness.Test("disable leaves native duplicates alone", () =>
         {
             Fixture f = Fixture.BuildForeign();
             Banker first = f.AddBanker();
             Banker second = f.AddBanker("Banker2", kingdomBound: false);
-            Harness.True(PatchEconomy_Banker.Awake_Prefix(second), "foreign native Awake");
+            ModConfig.Enabled.Value = false;
+            Harness.True(PatchEconomy_Banker.Awake_Prefix(second), "disabled scope runs native Awake");
             Harness.True(first.gameObject.Alive && second.gameObject.Alive, "both natives alive");
         });
 
@@ -604,7 +614,7 @@ static class Program
         });
 
         // ----------------------------------------------------- auto restock
-        Harness.Test("foreign tick releases orders without debit or teleport", () =>
+        Harness.Test("changing layers releases stale restock orders without debit or teleport", () =>
         {
             Fixture f = Fixture.BuildGreek();
             Banker banker = f.AddBanker();
@@ -639,17 +649,18 @@ static class Program
             Harness.EnableRoles(0);
             Harness.EqStr("初始化中", PatchEconomy_AutoRestock.GetSummary(0), "greek enabled");
 
-            Fixture foreign = Fixture.BuildForeign(sceneHandle: 2);
-            Harness.EqStr("仅希腊世界生效", PatchEconomy_AutoRestock.GetSummary(0), "foreign notice");
+            Fixture.BuildForeign(sceneHandle: 2);
+            Harness.EqStr("初始化中", PatchEconomy_AutoRestock.GetSummary(0), "restock enabled outside Greece");
 
             BiomeHolder.Inst = null;
             Harness.EqStr("世界加载中", PatchEconomy_AutoRestock.GetSummary(0), "unknown notice");
 
             ModConfig.Enabled.Value = false;
+            Harness.Eq((int)Scope.Scope.Inactive, (int)Scope.Current(), "disable wins even with no holder");
             Harness.EqStr("已关闭", PatchEconomy_AutoRestock.GetSummary(0), "disabled notice");
         });
 
-        Harness.Test("finalize purchase is gated and debits only in greek", () =>
+        Harness.Test("finalize purchase debits in Greece and cancels when disabled in another world", () =>
         {
             Harness.WireDestroyToOnDestroy();
             Fixture f = Fixture.BuildGreek();
@@ -668,7 +679,7 @@ static class Program
             Harness.Eq(80, banker._stashedCoins, "double price debited once");
             Harness.EqStr("Departing", Harness.OrderPhase(order), "paid order departs");
 
-            // 其他世界：同一个订单必须被取消且绝不扣款
+            // 在另一有效世界关闭总开关，未完成订单必须取消且绝不扣款。
             Fixture foreign = Fixture.BuildForeign(sceneHandle: 2);
             Banker foreignBanker = foreign.AddBanker();
             foreignBanker._stashedCoins = 100;
@@ -678,9 +689,10 @@ static class Program
             Harness.InjectOrder(0, 1, actor2, 10, 3f, 3f);
             object order2 = Harness.Order(0);
             PayableShop shop2 = Harness.GetField<PayableShop>(order2, "Shop");
+            ModConfig.Enabled.Value = false;
             Harness.FinalizePurchase(order2, foreignBanker, 0);
-            Harness.Eq(0, shop2.TransactionCompleteCalls, "no native purchase outside greek");
-            Harness.Eq(100, foreignBanker._stashedCoins, "no debit outside greek");
+            Harness.Eq(0, shop2.TransactionCompleteCalls, "no native purchase while disabled");
+            Harness.Eq(100, foreignBanker._stashedCoins, "no debit while disabled");
             Harness.Eq(0, Harness.OrderCount(), "cancelled order removed");
         });
 
