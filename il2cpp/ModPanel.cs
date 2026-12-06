@@ -241,7 +241,7 @@ public class ModPanel : MonoBehaviour
     // 首帧下限估算（真实高度由实测接管后此项不再决定滚动范围）。
     private static int EstimateCards()
     {
-        return _category == 7 ? 3
+        return _category == 7 ? 4
             : (_category == 4 ? 9 : (_category == 3 ? 5 : (_category == 5 ? 6
             : (_category == 6 ? 3 : (_category == 8 ? 8 : (_category == 0 ? 6 : 3))))));
     }
@@ -265,7 +265,7 @@ public class ModPanel : MonoBehaviour
                 break;
             case 1:
                 Toggle(ref y, width, "常驻职业与骑士人数", ModConfig.ShowPopulationHud,
-                    "单机/主机左上角显示本岛存活人数、五世界骑士和两类弹药数量；客机暂无可靠统计。");
+                    "单机/主机左上角显示本岛存活人数、六世界骑士和两类弹药数量；客机暂无可靠统计。");
                 IntegerSlider(ref y, width, "乞丐刷新间隔", ModConfig.BeggarSpawnIntervalSeconds, 1, 120, "秒",
                     "约 0.5 秒内应用，重新计时；每次补 1 人。原生回退最短约 6 秒。");
                 IntegerSlider(ref y, width, "每座乞丐帐篷上限", ModConfig.BeggarCampCapacity, 1, 20, "人",

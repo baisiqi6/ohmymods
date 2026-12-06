@@ -53,19 +53,19 @@ namespace KnightIdentityArchiveTests
 
             Case.Run("function.balancePicksOnlyTheLeastAvailableStyle", () =>
             {
-                int[] all = { 0, 1, 2, 3, 4 };
-                Check.True(KnightIdentityBalance.ChooseLeast(new[] { 5, 0, 0, 0, 0 }, all, 0) >= 1, "style 0 with 5 knights is never picked");
-                Check.True(KnightIdentityBalance.ChooseLeast(new[] { 5, 0, 0, 0, 0 }, all, 77) >= 1, "style 0 with 5 knights is never picked, any entropy");
-                Check.Equal(0, KnightIdentityBalance.ChooseLeast(new[] { 0, 5, 5, 5, 5 }, all, 3), "only the sparse style is picked");
+                int[] all = { 0, 1, 2, 3, 4, 5 };
+                Check.True(KnightIdentityBalance.ChooseLeast(new[] { 5, 0, 0, 0, 0, 0 }, all, 0) >= 1, "style 0 with 5 knights is never picked");
+                Check.True(KnightIdentityBalance.ChooseLeast(new[] { 5, 0, 0, 0, 0, 0 }, all, 77) >= 1, "style 0 with 5 knights is never picked, any entropy");
+                Check.Equal(0, KnightIdentityBalance.ChooseLeast(new[] { 0, 5, 5, 5, 5, 5 }, all, 3), "only the sparse style is picked");
 
-                int[] lopsided = { 7, 1, 1, 1, 1 };
+                int[] lopsided = { 7, 1, 1, 1, 1, 1 };
                 for (uint entropy = 0; entropy < 64; entropy++)
                 {
                     int style = KnightIdentityBalance.ChooseLeast(lopsided, all, entropy);
-                    Check.True(style >= 1 && style <= 4, "style 0 already has 7 and must not be picked");
+                    Check.True(style >= 1 && style <= 5, "style 0 already has 7 and must not be picked");
                 }
 
-                int[] zeros = { 0, 0, 0, 0, 0 };
+                int[] zeros = { 0, 0, 0, 0, 0, 0 };
                 int[] restricted = { 1, 2 };
                 for (uint entropy = 0; entropy < 64; entropy++)
                 {
@@ -76,9 +76,9 @@ namespace KnightIdentityArchiveTests
 
             Case.Run("function.balanceTieBreaksDeterministicallyWithoutMutatingInputs", () =>
             {
-                int[] counts = { 4, 4, 4, 4, 4 };
+                int[] counts = { 4, 4, 4, 4, 4, 4 };
                 int[] countsBefore = (int[])counts.Clone();
-                List<int> available = new List<int> { 0, 1, 2, 3, 4 };
+                List<int> available = new List<int> { 0, 1, 2, 3, 4, 5 };
                 int[] availableBefore = available.ToArray();
 
                 HashSet<int> reached = new HashSet<int>();
@@ -88,7 +88,7 @@ namespace KnightIdentityArchiveTests
                     Check.Equal(style, KnightIdentityBalance.ChooseLeast(counts, available, entropy), "same entropy, same result");
                     reached.Add(style);
                 }
-                Check.Equal(5, reached.Count, "entropy reaches every tied candidate");
+                Check.Equal(6, reached.Count, "entropy reaches every tied candidate");
 
                 Check.True(counts.AsSpan().SequenceEqual(countsBefore), "counts are not mutated");
                 Check.True(available.ToArray().AsSpan().SequenceEqual(availableBefore), "available is not mutated");
@@ -96,56 +96,56 @@ namespace KnightIdentityArchiveTests
 
             Case.Run("function.balanceRejectsInvalidInput", () =>
             {
-                int[] all = { 0, 1, 2, 3, 4 };
-                int[] counts = { 0, 0, 0, 0, 0 };
+                int[] all = { 0, 1, 2, 3, 4, 5 };
+                int[] counts = { 0, 0, 0, 0, 0, 0 };
                 Check.Throws<ArgumentNullException>(() => KnightIdentityBalance.ChooseLeast(null, all, 0), "null counts rejected");
-                Check.Throws<ArgumentException>(() => KnightIdentityBalance.ChooseLeast(new int[4], all, 0), "counts length rejected");
-                Check.Throws<ArgumentException>(() => KnightIdentityBalance.ChooseLeast(new[] { 0, 0, -1, 0, 0 }, all, 0), "negative count rejected");
+                Check.Throws<ArgumentException>(() => KnightIdentityBalance.ChooseLeast(new int[5], all, 0), "counts length rejected");
+                Check.Throws<ArgumentException>(() => KnightIdentityBalance.ChooseLeast(new[] { 0, 0, -1, 0, 0, 0 }, all, 0), "negative count rejected");
                 Check.Throws<ArgumentNullException>(() => KnightIdentityBalance.ChooseLeast(counts, null, 0), "null available rejected");
                 Check.Throws<ArgumentException>(() => KnightIdentityBalance.ChooseLeast(counts, Array.Empty<int>(), 0), "empty available rejected");
-                Check.Throws<ArgumentException>(() => KnightIdentityBalance.ChooseLeast(counts, new[] { 5 }, 0), "style above 4 rejected");
+                Check.Throws<ArgumentException>(() => KnightIdentityBalance.ChooseLeast(counts, new[] { 6 }, 0), "style above 5 rejected");
                 Check.Throws<ArgumentException>(() => KnightIdentityBalance.ChooseLeast(counts, new[] { -1 }, 0), "negative style rejected");
                 Check.Throws<ArgumentException>(() => KnightIdentityBalance.ChooseLeast(counts, new[] { 1, 1 }, 0), "duplicate style rejected");
             });
 
             Case.Run("function.balanceTieBreakIsUniformOverFullCycles", () =>
             {
-                int[] all = { 0, 1, 2, 3, 4 };
+                int[] all = { 0, 1, 2, 3, 4, 5 };
                 const int cycles = 25;
 
-                // 4 路并列：styles 0..3 同为 4，style 4 是 9（永不该被选）
-                int[] fourWay = { 4, 4, 4, 4, 9 };
+                // 4 路并列：styles 0..3 同为 4，style 4/5 是 9（永不该被选）
+                int[] fourWay = { 4, 4, 4, 4, 9, 9 };
                 int[] four = new int[KnightIdentityReceipt.StyleCount];
                 for (uint entropy = 0; entropy < 4 * cycles; entropy++) four[KnightIdentityBalance.ChooseLeast(fourWay, all, entropy)]++;
                 for (int style = 0; style < 4; style++)
                 {
                     Check.Equal(cycles, four[style], "4-way tie must hit style " + style + " exactly " + cycles + " times");
                 }
-                Check.Equal(0, four[4], "the non-minimum style is never picked");
+                Check.Equal(0, four[4] + four[5], "the non-minimum style is never picked");
 
-                // 5 路并列：整周期里每个候选频次完全相同（旧的逐步 reservoir 版本在这里是有偏的）
-                int[] fiveWay = { 2, 2, 2, 2, 2 };
-                int[] five = new int[KnightIdentityReceipt.StyleCount];
-                for (uint entropy = 0; entropy < 5 * cycles; entropy++) five[KnightIdentityBalance.ChooseLeast(fiveWay, all, entropy)]++;
+                // 6 路并列：整周期里每个候选频次完全相同（旧的逐步 reservoir 版本在这里是有偏的）
+                int[] sixWay = { 2, 2, 2, 2, 2, 2 };
+                int[] six = new int[KnightIdentityReceipt.StyleCount];
+                for (uint entropy = 0; entropy < 6 * cycles; entropy++) six[KnightIdentityBalance.ChooseLeast(sixWay, all, entropy)]++;
                 for (int style = 0; style < KnightIdentityReceipt.StyleCount; style++)
                 {
-                    Check.Equal(cycles, five[style], "5-way tie must hit style " + style + " exactly " + cycles + " times");
+                    Check.Equal(cycles, six[style], "6-way tie must hit style " + style + " exactly " + cycles + " times");
                 }
 
                 // 受限可用集里的并列同样均匀
                 int[] restricted = { 2, 3, 4 };
                 int[] limited = new int[KnightIdentityReceipt.StyleCount];
-                for (uint entropy = 0; entropy < 3 * cycles; entropy++) limited[KnightIdentityBalance.ChooseLeast(new[] { 1, 1, 1, 1, 1 }, restricted, entropy)]++;
+                for (uint entropy = 0; entropy < 3 * cycles; entropy++) limited[KnightIdentityBalance.ChooseLeast(new[] { 1, 1, 1, 1, 1, 1 }, restricted, entropy)]++;
                 for (int i = 0; i < restricted.Length; i++)
                 {
                     Check.Equal(cycles, limited[restricted[i]], "restricted tie must hit style " + restricted[i] + " exactly " + cycles + " times");
                 }
-                Check.Equal(0, limited[0] + limited[1], "unavailable styles untouched");
+                Check.Equal(0, limited[0] + limited[1] + limited[5], "unavailable styles untouched");
             });
 
             Case.Run("function.balanceKeepsRecruitSequenceBalanced", () =>
             {
-                int[] all = { 0, 1, 2, 3, 4 };
+                int[] all = { 0, 1, 2, 3, 4, 5 };
                 int[] counts = new int[KnightIdentityReceipt.StyleCount];
                 uint entropy = 12345u;
                 for (int recruit = 0; recruit < 40; recruit++)
@@ -166,7 +166,7 @@ namespace KnightIdentityArchiveTests
                     total += counts[i];
                 }
                 Check.Equal(40, total, "every recruit landed somewhere");
-                Check.True(max - min <= 1, "40 recruits spread across 5 styles within 1 [min=" + min + " max=" + max + "]");
+                Check.True(max - min <= 1, "40 recruits spread across 6 styles within 1 [min=" + min + " max=" + max + "]");
 
                 int[] restricted = { 2, 3 };
                 int[] limited = new int[KnightIdentityReceipt.StyleCount];
@@ -178,7 +178,7 @@ namespace KnightIdentityArchiveTests
                     limited[style]++;
                 }
                 Check.True(Math.Abs(limited[2] - limited[3]) <= 1, "restricted styles balanced [2=" + limited[2] + " 3=" + limited[3] + "]");
-                Check.Equal(0, limited[0] + limited[1] + limited[4], "unavailable styles untouched");
+                Check.Equal(0, limited[0] + limited[1] + limited[5] + limited[4], "unavailable styles untouched");
             });
         }
 

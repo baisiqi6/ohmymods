@@ -9,7 +9,9 @@ internal static class PopulationCounts
 {
     internal const int WorkerRole = 0, ArcherRole = 1, FarmerRole = 2, PikemanRole = 3;
     internal const int NinjaRole = 4, BerserkerRole = 5, PeasantRole = 6, BeggarRole = 7;
-    internal const int MusketeerRole = 8, FollowerRole = 9, SquireRole = 10, CrossbowmanRole = 11, HeavyShieldRole = 12, RoleCount = 13, KnightRole = 13, StyleCount = 5;
+    internal const int MusketeerRole = 8, FollowerRole = 9, SquireRole = 10, CrossbowmanRole = 11, HeavyShieldRole = 12;
+    internal const int JavelinThrowerRole = 13;
+    internal const int RoleCount = 14, KnightRole = 14, StyleCount = 6;
     private const int MaxFailures = 3, DelayedRebuilds = 2;
 
     private sealed class Entry
@@ -199,6 +201,8 @@ internal static class PopulationCounts
         if (go.GetComponent<Worker>() != null) return WorkerRole;
         if (go.GetComponent<Beggar>() != null) return BeggarRole;
         if (go.GetComponent<Peasant>() != null) return PeasantRole;
+        // Older versions do not define this tag or its interop type. Read the tag directly.
+        if (go.tag == "JavelinThrower") return JavelinThrowerRole;
         return -1;
     }
 

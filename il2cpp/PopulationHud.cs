@@ -9,9 +9,9 @@ internal static class PopulationHud
     private const float Width = 330f, Row = 20f;
     private static readonly Color Ivory = new(0.95f, 0.92f, 0.84f);
     private static readonly Color Gold = new(0.93f, 0.78f, 0.47f);
-    private static readonly string[] RoleNames = { "工匠", "弓箭手", "农民", "长枪兵", "忍者", "狂战士", "无业村民", "乞丐", "火枪手", "骑士随从", "侍从", "弩手", "宝石盾卫" };
-    private static readonly string[] StyleNames = { "中世纪", "死地", "幕府", "希腊", "北境" };
-    private static readonly string[] RoleText = new string[PopulationCounts.RoleCount], StyleText = new string[6];
+    private static readonly string[] RoleNames = { "工匠", "弓箭手", "农民", "长枪兵", "忍者", "狂战士", "无业村民", "乞丐", "火枪手", "骑士随从", "侍从", "弩手", "宝石盾卫", "标枪兵" };
+    private static readonly string[] StyleNames = { "中世纪", "死地", "幕府", "希腊", "北境", "埃及" };
+    private static readonly string[] RoleText = new string[PopulationCounts.RoleCount], StyleText = new string[PopulationCounts.StyleCount + 1];
     private static string _knightsText = "";
     private static string _barrelsText = "火药桶  —", _fireAmmoText = "希腊火弹药  —";
     private static int _barrels = -1, _fireAmmo = -1;
@@ -52,7 +52,7 @@ internal static class PopulationHud
             _crossbowState = crossbowState;
             for (int i = 0; i < RoleText.Length; i++) RoleText[i] = RoleLine(i, crossbowState);
             for (int i = 0; i < StyleNames.Length; i++) StyleText[i] = StyleNames[i] + "  " + PopulationCounts.Style(i);
-            StyleText[5] = PopulationCounts.UnknownKnights > 0 ? "待识别  " + PopulationCounts.UnknownKnights : "";
+            StyleText[PopulationCounts.StyleCount] = PopulationCounts.UnknownKnights > 0 ? "待识别  " + PopulationCounts.UnknownKnights : "";
             _knightsText = "骑士  " + PopulationCounts.Knights;
             if (!_snapshotLogged)
             {
@@ -96,7 +96,9 @@ internal static class PopulationHud
             for (int i = 0; i < StyleText.Length; i++)
                 if (!string.IsNullOrEmpty(StyleText[i]))
                     Label(x + (i % 2) * 165f, y + (roleRows + 1) * Row + 6f + (i / 2) * Row, StyleText[i], Ivory);
-            float ammoY = y + (roleRows + 1 + (StyleText.Length + 1) / 2) * Row + 12f;
+            int styleEntries = string.IsNullOrEmpty(StyleText[PopulationCounts.StyleCount])
+                ? PopulationCounts.StyleCount : StyleText.Length;
+            float ammoY = y + (roleRows + 1 + (styleEntries + 1) / 2) * Row + 12f;
             Label(x, ammoY, _barrelsText, Ivory);
             Label(x + 165f, ammoY, _fireAmmoText, Ivory);
         }

@@ -181,7 +181,7 @@ namespace KnightIdentityRuntimeTests
                         KnightUnit recruit = NativeSim.NewKnight(5000 + i);
                         KnightIdentityRuntime.OnEnable(recruit.Knight);
                         KnightIdentityRuntime.MarkPromoted(recruit.Knight);
-                        Check.True(KnightIdentityRuntime.TryResolve(recruit.Knight, -1, 3u, Styles.All, out int style), "recruit " + i + " resolves");
+                        Check.True(KnightIdentityRuntime.TryResolve(recruit.Knight, -1, 3u, Styles.WithEgypt, out int style), "recruit " + i + " resolves");
                         Check.True(KnightIdentityReceipt.IsValidStyle(style), "style in range");
                         counts[style]++;
                     }

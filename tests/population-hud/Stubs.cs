@@ -16,7 +16,7 @@ namespace UnityEngine
   static int nextId;
   public int Id=Interlocked.Increment(ref nextId), ComponentReads;
   public bool activeInHierarchy=true;
-  public string name="Peasant";
+  public string name="Peasant", tag="Untagged";
   public Scene scene=new(){handle=10};
   public Transform transform;
   readonly List<Component> components=new();
