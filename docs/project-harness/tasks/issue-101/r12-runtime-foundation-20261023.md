@@ -131,3 +131,7 @@ R4产品/source未再改，default-net6 SHA `055368a3964d307b9a3155160d6a2036cd5
 - 旧“仅DLL安装”方案经实际launcher依赖核对被推翻：launcher每次硬校验SUMS，须同步manifest中的DLL哈希/大小和SUMS对应两行。最终只改三键；manifest仅3字段，SUMS274行只改DLL与manifest两行。独立GLM5.3/max集中审查批准；Root84/84受影响host回归、独立18/18包增量通过，未重跑未变化产品/Native。copy/hash失败漏清的原反例保留，修到exclusive stage成功后立即登记owned临时文件，保留foreign stale。
 - `2026-10-23T19:15:01.156608+00:00` 完成一次受管三文件安装：DLL、package-manifest.json、SHA256SUMS；写后SHA精确，normal树恰3键变化。旧DLL及原metadata、15份save/config/prefs备份均读回校验保留；正常数据/71个物理游戏文件未变，未写Steam、未迁入私人测试档。原launcher `--check-only` exit0，前后树一致，未启动正常游戏。本地实际回执在`.local/tasks/palace400-runtime-20261023/phase-c/normal-install-plan/receipt.json`与`postinstall-receipt.json`，非公开原始日志。
 - 正常DLL由25d9ffef…c156变为055368a3…59fcaf，旧隔离控制器/批准的正常指纹已过时，后续测试重新准备匹配的基线与单次凭据。两端截边已静帧闭合；完整连续动画/全部动作、Windows2.4.3、Android设备、联机及Windows性能不由本轮代验。未发布公共release/tag，宫廷功能在下一正式版本只按一条+0.3登记，内部返修不重复计分。未发现checklist对应既有节点，未裸改JSON/DB或新增虚假项。
+
+## 后续宫廷玩法
+
+宫廷预留角色和设施的玩法目标、参考数值及待定事项见[诸葛亮、木牛与流马](./zhuge-liang-wooden-ox-flowing-horse.md)。
