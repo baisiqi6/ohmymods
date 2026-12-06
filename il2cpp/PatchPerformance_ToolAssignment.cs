@@ -6,31 +6,20 @@ using HarmonyLib;
 namespace KingdomEnhancedMod;
 
 /// <summary>
-/// Replaces the original large carrier-first assignment matrix only when the
-/// population is high and eligible tools are sparse. All eligibility and cost
-/// semantics still come from DroppableRegistrar.CalculateCarrierScore.
+/// Filters tools and searches nearby carriers before native scoring. Uses a private
+/// transposed JobAssigner for multi-tool assignments with at most one row per carrier.
 /// </summary>
 [HarmonyPatch(typeof(DroppableRegistrar), nameof(DroppableRegistrar.ReassignClaimers))]
 internal static class PatchPerformance_ToolAssignment
 {
-    private const int MinimumCarrierCount = 128;
-    private const int MaximumScore = 10000;
-
-    private static readonly List<int> EligibleDroppableIndices = new();
+    private static readonly HashSet<IntPtr> LoggedRegistrars = new();
 
     private static JobAssigner _solver;
     private static JobAssigner.ComputeCost _reverseCostDelegate;
-    private static AssignmentContext _context;
+    private static Func<int, int, int> _reverseCost;
     private static bool _insideReplacement;
     private static IntPtr _lastRegistrarPointer;
-    private static bool _replacementLogged;
     private static bool _failureLogged;
-
-    private sealed class AssignmentContext
-    {
-        public int[,] Scores;
-        public int[] EligibleIndices;
-    }
 
     [HarmonyPrefix]
     private static bool Prefix(DroppableRegistrar __instance)
@@ -43,21 +32,8 @@ internal static class PatchPerformance_ToolAssignment
         if (!NetworkBigBoss.HasWorldAuth)
             return false;
 
-        if (_insideReplacement || !TryValidateRegistrar(__instance, out var carriers, out var droppables))
+        if (_insideReplacement)
             return true;
-
-        int carrierCount = carriers.Length;
-        int rawDroppableCount = droppables.Length;
-        if (carrierCount < MinimumCarrierCount)
-            return true;
-
-        IntPtr registrarPointer = __instance.Pointer;
-        if (_lastRegistrarPointer != registrarPointer)
-        {
-            _lastRegistrarPointer = registrarPointer;
-            _replacementLogged = false;
-            _failureLogged = false;
-        }
 
         long startTimestamp = Stopwatch.GetTimestamp();
         bool applicationStarted = false;
@@ -65,91 +41,89 @@ internal static class PatchPerformance_ToolAssignment
 
         try
         {
-            var desired = new Droppable[carrierCount];
+            if (!TrySnapshotRegistrar(__instance, out var carriers, out var droppables))
+                return true;
 
-            if (rawDroppableCount > 0)
+            IntPtr registrarPointer = __instance.Pointer;
+            if (_lastRegistrarPointer != registrarPointer)
             {
-                int[,] scores = BuildScoreMatrix(__instance, carrierCount, rawDroppableCount);
-                int eligibleCount = EligibleDroppableIndices.Count;
-
-                // An empty eligible set is not a sparse assignment to apply: the
-                // native registrar may still own valid claims that its scoring
-                // pass temporarily cannot expose (notably farm tools during a
-                // day/night transition).  Falling through preserves those
-                // claims instead of clearing every carrier target and parking
-                // the entire peasant/farmer population in one idle cluster.
-                if (eligibleCount == 0)
-                    return true;
-
-                // Dense cases keep the native implementation.
-                if (eligibleCount * 4 > carrierCount)
-                    return true;
-
-                if (eligibleCount > 0)
-                {
-                    EnsureSolver();
-                    int[] eligibleIndices = EligibleDroppableIndices.ToArray();
-                    _context = new AssignmentContext
-                    {
-                        Scores = scores,
-                        EligibleIndices = eligibleIndices
-                    };
-
-                    var assignments = _solver.Compute(
-                        eligibleCount,
-                        carrierCount,
-                        _reverseCostDelegate);
-                    if (assignments == null || assignments.Length != eligibleCount)
-                        return true;
-
-                    for (int toolRow = 0; toolRow < eligibleCount; toolRow++)
-                    {
-                        int carrierIndex = assignments[toolRow];
-                        if (carrierIndex < 0 || carrierIndex >= carrierCount)
-                            continue;
-
-                        int droppableIndex = eligibleIndices[toolRow];
-                        if (scores[droppableIndex, carrierIndex] >= MaximumScore
-                            || desired[carrierIndex] != null)
-                            continue;
-
-                        desired[carrierIndex] = droppables[droppableIndex];
-                    }
-                }
+                _lastRegistrarPointer = registrarPointer;
+                _failureLogged = false;
             }
 
-            // Zero writes occurred above. Revalidate the native lists and world
-            // identity immediately before the two-phase claim update.
+            if (!ToolAssignmentPolicy.TryAssign(
+                carriers.Length,
+                droppables.Length,
+                ReadDroppable,
+                ReadCarrier,
+                __instance.CalculateCarrierScore,
+                Solve,
+                out var assignment))
+                return NetworkBigBoss.HasWorldAuth;
+
+            var desired = new Droppable[carriers.Length];
+            for (int i = 0; i < desired.Length; i++)
+                if (assignment.Targets[i] >= 0)
+                    desired[i] = droppables[assignment.Targets[i]];
+
+            // Revalidate the native list order and world identity before writing any claims.
             if (!StillMatchesSnapshot(__instance, carriers, droppables))
-                return true;
+                return NetworkBigBoss.HasWorldAuth;
 
             applicationStarted = true;
             ApplyDesiredTargets(carriers, desired);
 
             LogReplacementOnce(
-                carrierCount,
-                rawDroppableCount,
-                EligibleDroppableIndices.Count,
+                registrarPointer,
+                carriers.Length,
+                droppables.Length,
+                assignment,
                 Stopwatch.GetTimestamp() - startTimestamp);
             return false;
+
+            bool ReadDroppable(int index, out ToolAssignmentPolicy.Candidate? candidate)
+            {
+                candidate = null;
+                Droppable drop = droppables[index];
+                bool fake = drop._fake;
+                string tag = fake ? null : drop.tag;
+                if (ToolAssignmentPolicy.IsExcluded(fake, tag))
+                    return true;
+
+                var transform = drop.transform;
+                if (transform == null)
+                    return false;
+
+                candidate = new ToolAssignmentPolicy.Candidate(transform.position.x, ToolAssignmentPolicy.IsGlobalRange(tag));
+                return true;
+            }
+
+            bool ReadCarrier(int index, out ToolAssignmentPolicy.Carrier snapshot)
+            {
+                snapshot = default;
+                IDroppableCarrier carrier = carriers[index];
+                var transform = carrier.CarrierTransform;
+                if (transform == null)
+                    return false;
+
+                snapshot = new ToolAssignmentPolicy.Carrier(transform.position.x, carrier.ToolSpotRange);
+                return true;
+            }
         }
         catch (Exception exception)
         {
             LogFailureOnce(exception, applicationStarted);
 
-            // If application had begun, the original method is deliberately
-            // allowed to run in this same call and rebuild every target/claim.
-            return true;
+            // The authoritative registrar can rebuild every claim if application failed partway.
+            return NetworkBigBoss.HasWorldAuth;
         }
         finally
         {
-            _context = null;
-            EligibleDroppableIndices.Clear();
             _insideReplacement = false;
         }
     }
 
-    private static bool TryValidateRegistrar(
+    private static bool TrySnapshotRegistrar(
         DroppableRegistrar registrar,
         out IDroppableCarrier[] carriers,
         out Droppable[] droppables)
@@ -170,6 +144,9 @@ internal static class PatchPerformance_ToolAssignment
                 return false;
 
             int carrierCount = registrar._registeredCarriers.Count;
+            if (!ToolAssignmentPolicy.ShouldReplace(carrierCount))
+                return false;
+
             int droppableCount = registrar._droppedItemList.Count;
             carriers = new IDroppableCarrier[carrierCount];
             droppables = new Droppable[droppableCount];
@@ -200,48 +177,30 @@ internal static class PatchPerformance_ToolAssignment
         }
     }
 
-    private static int[,] BuildScoreMatrix(
-        DroppableRegistrar registrar,
-        int carrierCount,
-        int droppableCount)
-    {
-        EligibleDroppableIndices.Clear();
-        var scores = new int[droppableCount, carrierCount];
-
-        for (int droppableIndex = 0; droppableIndex < droppableCount; droppableIndex++)
-        {
-            bool eligible = false;
-            for (int carrierIndex = 0; carrierIndex < carrierCount; carrierIndex++)
-            {
-                int score = registrar.CalculateCarrierScore(carrierIndex, droppableIndex);
-                scores[droppableIndex, carrierIndex] = score;
-                if (score < MaximumScore)
-                    eligible = true;
-            }
-
-            if (eligible)
-                EligibleDroppableIndices.Add(droppableIndex);
-        }
-
-        return scores;
-    }
-
-    private static void EnsureSolver()
+    private static int[] Solve(int eligibleCount, int carrierCount, Func<int, int, int> cost)
     {
         _solver ??= new JobAssigner();
         _reverseCostDelegate ??= (JobAssigner.ComputeCost)(Func<int, int, int>)ReverseCost;
+        _reverseCost = cost;
+        try
+        {
+            var assignments = _solver.Compute(eligibleCount, carrierCount, _reverseCostDelegate);
+            if (assignments == null || assignments.Length != eligibleCount)
+                return null;
+
+            var result = new int[eligibleCount];
+            for (int i = 0; i < result.Length; i++)
+                result[i] = assignments[i];
+            return result;
+        }
+        finally
+        {
+            _reverseCost = null;
+        }
     }
 
     private static int ReverseCost(int toolRow, int carrierIndex)
-    {
-        AssignmentContext context = _context;
-        if (context == null
-            || toolRow < 0 || toolRow >= context.EligibleIndices.Length
-            || carrierIndex < 0 || carrierIndex >= context.Scores.GetLength(1))
-            return int.MaxValue;
-
-        return context.Scores[context.EligibleIndices[toolRow], carrierIndex];
-    }
+        => _reverseCost?.Invoke(toolRow, carrierIndex) ?? int.MaxValue;
 
     private static bool StillMatchesSnapshot(
         DroppableRegistrar registrar,
@@ -302,20 +261,22 @@ internal static class PatchPerformance_ToolAssignment
     }
 
     private static void LogReplacementOnce(
+        IntPtr registrarPointer,
         int carriers,
         int rawDroppables,
-        int eligibleDroppables,
+        ToolAssignmentPolicy.Assignment assignment,
         long elapsedTicks)
     {
-        if (_replacementLogged)
+        if (!LoggedRegistrars.Add(registrarPointer))
             return;
 
-        _replacementLogged = true;
         double elapsedMilliseconds = elapsedTicks * 1000d / Stopwatch.Frequency;
         KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
             "[ToolAssignment] sparse replacement active: carriers=" + carriers
             + " rawDroppables=" + rawDroppables
-            + " eligibleDroppables=" + eligibleDroppables
+            + " candidateDroppables=" + assignment.CandidateCount
+            + " eligibleDroppables=" + assignment.EligibleCount
+            + " scoreCalls=" + assignment.ScoreCalls
             + " elapsed=" + elapsedMilliseconds.ToString("F3") + "ms");
     }
 
