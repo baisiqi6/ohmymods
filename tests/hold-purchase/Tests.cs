@@ -60,11 +60,214 @@ internal static partial class Program
         RangeScenarios();
         ReviewScenarios();
         SinglePurchaseScenarios();
+        BoatAndJavelinScenarios();
         Console.WriteLine();
         Console.WriteLine(_failed == 0
             ? "ALL PASS (" + _passed + " scenarios)"
             : _failed + " FAILED, " + _passed + " passed");
         return _failed == 0 ? 0 : 1;
+    }
+
+    private static void BoatAndJavelinScenarios()
+    {
+        Run("javelin_accelerates_and_stops_at_full_shelf", () => JavelinStops(3, 50, 3, "stock-no-wait"));
+        Run("javelin_accelerates_and_stops_when_wallet_cannot_cover_price", () => JavelinStops(20, 7, 3, "wallet"));
+        Run("undefined_javelin_tag_is_cached_and_baker_continues", UndefinedJavelinTagKeepsBaker);
+        Run("transient_javelin_tag_fault_allows_later_retry", TransientJavelinTagFault);
+        Run("wharf_host_ends_hold_on_last_part_before_launch", WharfHostStopsAtLastPart);
+        Run("assembled_wharf_only_launches_on_a_manual_payment", AssembledWharfDoesNotBind);
+        Run("wharf_drops_when_launched_or_available_parts_are_missing", WharfInvalidStates);
+        Run("wharf_client_continues_only_on_nonfinal_replies", WharfClientStopsAtLastReply);
+    }
+
+    private static void JavelinStops(int limit, int coins, int purchases, string stopReason)
+    {
+        Reset();
+        var env = new Env();
+        Shop shop = env.AddShop("ShopJavelin", 30f, 2, limit, false);
+        Player player = env.P1;
+        Env.StandAt(player, shop);
+        player.coins = coins;
+        player.RecordReads = true;
+
+        int injections = 0;
+        for (int frame = 0; frame < 240; frame++)
+            if (Env.Frame(player, true, frame == 0)) injections++;
+
+        Eq(purchases, shop.Stock, "the javelin shop buys up to the limiting condition");
+        Eq(purchases - 1, injections, "only the first purchase uses a physical press");
+        Eq(coins - 2 * purchases, player.coins, "the native flow deducts the exact price");
+        HasRead(player, 0.1f, "long hold accelerates javelin purchases");
+        Eq(0, PatchPlayer_HoldPurchase.ActiveSessionCount, "the javelin hold terminates");
+        Eq(0, player.GroundDrops, "no coins are dropped while holding");
+        var logs = KingdomEnhancedPlugin.Instance.LogSource.Infos;
+        True(logs.Exists(line => line.Contains("bind: branch=tag") && line.Contains("tag=ShopJavelin")),
+            "the same bind line records the tag and branch");
+        True(HasInfo(logs, "drop: reason=" + stopReason), "the drop line records the limiting condition");
+    }
+
+    private static void UndefinedJavelinTagKeepsBaker()
+    {
+        Reset();
+        var env = new Env();
+        Shop shop = env.AddShop("Bakery", 30f, 2, 1, true);
+        Shop otherBakery = env.AddShop("Bakery", 40f, 2, 1, true);
+        int queries = 0;
+        shop.gameObject.OnCompareJavelinTag = otherBakery.gameObject.OnCompareJavelinTag = () =>
+        {
+            queries++;
+            throw new InvalidOperationException("Tag: ShopJavelin is not defined.");
+        };
+        Player player = env.P1;
+        Env.StandAt(player, shop);
+        player.coins = 50;
+
+        Env.Hold(player, 100);
+        Eq(1, shop.Stock, "first loaf fills the shelf");
+        Eq(1, PatchPlayer_HoldPurchase.ActiveSessionCount, "Baker waits on the old tag table");
+        True(HasInfo(KingdomEnhancedPlugin.Instance.LogSource.Infos, "bind: branch=Baker"), "Baker still binds");
+        shop.Stock = 0;
+        for (int frame = 0; frame < 100; frame++) Env.Frame(player, true, false);
+        Eq(2, player.Purchases, "Baker continues after the shelf frees up");
+        Env.Frame(player, false, false);
+        Env.StandAt(player, otherBakery);
+        Env.Hold(player, 100);
+        Eq(1, otherBakery.Stock, "a different Baker still binds and accepts payment");
+        Eq(1, queries, "an undefined tag is queried only once across binds");
+        Eq(0, player.GroundDrops, "Baker continuation never drops coins");
+    }
+
+    private static void TransientJavelinTagFault()
+    {
+        Reset();
+        var env = new Env();
+        Shop shop = env.AddShop("ShopJavelin", 30f, 2, 3, false);
+        int queries = 0;
+        shop.gameObject.OnCompareJavelinTag = () =>
+        {
+            if (++queries == 1) throw new InvalidOperationException("temporary native tag read failure");
+        };
+        Player player = env.P1;
+        Env.StandAt(player, shop);
+        player.coins = 50;
+
+        Env.Hold(player, 100);
+        Eq(1, shop.Stock, "the transient fault leaves the first hold as a native single purchase");
+        Env.Frame(player, false, false);
+        Env.Hold(player, 150);
+        Eq(3, shop.Stock, "a later bind retries the tag and continues buying");
+        True(queries > 1, "the transient fault does not cache tag absence");
+    }
+
+    private static void WharfHostStopsAtLastPart()
+    {
+        Reset();
+        var env = new Env();
+        Wharf wharf = env.AddWharf(3);
+        Player player = env.P1;
+        Env.StandAt(player, wharf);
+        player.coins = 50;
+
+        int injections = 0;
+        for (int frame = 0; frame < 240 && wharf._availableParts.Count > 0; frame++)
+            if (Env.Frame(player, true, frame == 0)) injections++;
+
+        Eq(0, wharf._availableParts.Count, "all three parts are purchased during one hold");
+        Eq(3, wharf._stackedParts.Count, "each payment stacks one part");
+        Eq(2, injections, "two synthesized presses buy the remaining parts");
+        Eq(44, player.coins, "the three parts cost six coins");
+        Eq(0, PatchPlayer_HoldPurchase.ActiveSessionCount, "the last part ends the hold in the payment frame");
+        var logs = KingdomEnhancedPlugin.Instance.LogSource.Infos;
+        True(HasInfo(logs, "bind: branch=wharf price=2"), "the log identifies the Wharf part branch");
+        True(HasInfo(logs, "drop: reason=goods-invalid"), "the last part invalidates the goods session");
+
+        wharf._stackedParts.Clear(); // Workers finish assembly before the next input frame.
+        True(wharf.CanPay(player), "the next native payment would launch the boat");
+        for (int frame = 0; frame < 120; frame++)
+            Eq(false, Env.Frame(player, true, false), "continuing to hold never injects a launch payment");
+        Eq(0, wharf.LaunchCalls, "no launch after the parts are exhausted");
+        Eq(0, player.GroundDrops, "no ground drops after the parts are exhausted");
+    }
+
+    private static void AssembledWharfDoesNotBind()
+    {
+        Reset();
+        var env = new Env();
+        Wharf wharf = env.AddWharf(0);
+        Player player = env.P1;
+        Env.StandAt(player, wharf);
+        player.coins = 50;
+
+        for (int frame = 0; frame < 120; frame++)
+            Eq(false, Env.Frame(player, true, frame == 0), "no synthesized press for a launch-ready Wharf");
+
+        Eq(1, wharf.LaunchCalls, "a physical press still makes the native launch payment");
+        Eq(1, player.Purchases, "only the manually initiated purchase completes");
+        True(!HasInfo(KingdomEnhancedPlugin.Instance.LogSource.Infos, "bind: branch="),
+            "a launch-ready Wharf never binds as goods");
+    }
+
+    private static void WharfInvalidStates()
+    {
+        foreach (bool launched in new[] { true, false })
+        {
+            Reset();
+            var env = new Env();
+            Wharf wharf = env.AddWharf(3);
+            Player player = env.P1;
+            Env.StandAt(player, wharf);
+            player.coins = 50;
+            Env.Frame(player, true, true);
+            Eq(1, PatchPlayer_HoldPurchase.ActiveSessionCount, "the part purchase starts a hold");
+
+            if (launched) wharf._boatLaunched = true;
+            else wharf._availableParts = null;
+            PatchPlayer_HoldPurchase.Tick();
+            Eq(0, PatchPlayer_HoldPurchase.ActiveSessionCount, "Tick rejects the invalid Wharf immediately");
+            for (int frame = 0; frame < 120; frame++)
+                Eq(false, Env.Frame(player, true, false), "an invalid Wharf produces no continuation");
+            Eq(0, player.Purchases, "no purchase completes at the invalid Wharf");
+            Eq(0, wharf.LaunchCalls, "no launch at the invalid Wharf");
+        }
+    }
+
+    private static void WharfClientStopsAtLastReply()
+    {
+        Reset();
+        var env = new Env();
+        NetworkBigBoss.HasWorldAuth = false;
+        Wharf wharf = env.AddWharf(3);
+        Player player = env.P2;
+        Env.StandAt(player, wharf);
+        player.coins = 50;
+        Env.Frame(player, true, true);
+
+        int injections = 0;
+        for (int remaining = 3; remaining > 0; remaining--)
+        {
+            for (int frame = 0; frame < 160 && !wharf.PendingReply; frame++)
+                if (Env.Frame(player, true, false)) injections++;
+            True(wharf.PendingReply, "the client submits the next part payment");
+            Eq(remaining, wharf._availableParts.Count, "the part remains available until the reply");
+            for (int frame = 0; frame < 20; frame++)
+                Eq(false, Env.Frame(player, true, false), "the client never injects before a reply");
+            Eq(1, PatchPlayer_HoldPurchase.ActiveSessionCount, "the hold survives the pending reply");
+            Eq(null, player.selectedPayable, "the native wait clears the selected Wharf");
+
+            wharf.RecvApproved();
+            Eq(remaining - 1, wharf._availableParts.Count, "the successful reply consumes one part");
+            Eq(remaining == 1 ? 0 : 1, PatchPlayer_HoldPurchase.ActiveSessionCount,
+                "the receipt keeps the hold only while parts remain");
+        }
+
+        Eq(2, injections, "the first two replies each lead to one synthesized press");
+        Eq(3, wharf._stackedParts.Count, "the three successful replies stacked three parts");
+        wharf._stackedParts.Clear();
+        for (int frame = 0; frame < 120; frame++)
+            Eq(false, Env.Frame(player, true, false), "the final reply never arms a launch payment");
+        Eq(false, wharf.PendingReply, "the client never submits a launch RPC");
+        Eq(0, wharf.LaunchCalls, "the client never launches the boat");
+        Eq(0, player.GroundDrops, "the client never drops a coin while waiting or stopping");
     }
 
     // ------------------------------------------------------------- scenarios
@@ -1425,6 +1628,7 @@ internal static partial class Program
         MusketeerShop._layer = null;
         MusketeerShop._clearing = false;
         MusketeerShop._retiring = false;
+        PatchPlayer_HoldPurchase.ResetOptionalTagSupportForTest();
         PatchPlayer_HoldPurchase.ResetAll();
         PatchPlayer_HoldPurchase.Tick();
         PatchPlayer_HoldPurchase.ResetAll();

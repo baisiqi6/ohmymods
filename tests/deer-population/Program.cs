@@ -34,10 +34,10 @@ static class Program
   finally{c.NativeBody=old;}
   error=Patch.Finalizer(error,state);if(error!=null)throw error;
  }
- static void Original(PopulationController c)
- {Eq(.125f,c.density,"density restored");Eq(0f,c.winterDensityDefault,"winter zero restored");Eq(.0625f,c.winterDensitySpecial,"winter special restored");Eq(3f,c._actualUpdateInterval,"interval restored");}
- static void Boosted(PopulationController c)
- {Eq(.375f,c.density,"3x density");Eq(0f,c.winterDensityDefault,"winter zero preserved");Eq(.1875f,c.winterDensitySpecial,"3x special winter");Eq(1f,c._actualUpdateInterval,"one-third interval");}
+ static void Original(PopulationController c,float winterDefault=0f)
+ {Eq(.125f,c.density,"density restored");Eq(winterDefault,c.winterDensityDefault,"winter default restored");Eq(.0625f,c.winterDensitySpecial,"winter special restored");Eq(3f,c._actualUpdateInterval,"interval restored");}
+ static void Boosted(PopulationController c,float winterDefault=0f)
+ {Eq(.25f,c.density,"2x density");Eq(winterDefault,c.winterDensityDefault,"2x default winter");Eq(.125f,c.winterDensitySpecial,"2x special winter");Eq(1.5f,c._actualUpdateInterval,"half interval");}
  static void Main()
  {
   Test("Only PopulationController.Update is hooked with prefix postfix and finalizer",()=>
@@ -48,35 +48,46 @@ static class Program
   });
   Test("Eligible Update temporarily scales three densities and interval, then restores exactly once",()=>
   {
-   var c=New();Run(c,()=>Boosted(c));Original(c);Eq(1,c.NativeCalls,"native still runs once");foreach(int n in c.Writes)Eq(2,n,"one application and one restore despite both cleanup hooks");
+   var c=New();c.NativeSet(1,.0625f);
+   Run(c,()=>Boosted(c,.125f));Original(c,.0625f);
+   Eq(1,c.NativeCalls,"native still runs once");foreach(int n in c.Writes)Eq(2,n,"one application and one restore despite both cleanup hooks");
   });
-  Test("Native refill decisions reach 3x same-window replenishment and stop at 3x capacity",()=>
+  Test("Native refill decisions reach 2x same-window replenishment and stop at 2x capacity",()=>
   {
    var normal=New();var boosted=New();
    for(int i=0;i<36;i++)
    {ModConfig.Enabled.Value=false;Run(normal,normal.SimulateNativeDecisions);ModConfig.Enabled.Value=true;Run(boosted,boosted.SimulateNativeDecisions);Original(boosted);}
-   Eq(3,normal.SpawnDecisions,"three baseline replenishments in nine seconds");Eq(9,boosted.SpawnDecisions,"nine boosted replenishments in same window");
+   Eq(3,normal.SpawnDecisions,"three baseline replenishments in nine seconds");Eq(6,boosted.SpawnDecisions,"six boosted replenishments in same window");
    for(int i=0;i<320;i++)
    {ModConfig.Enabled.Value=false;Run(normal,normal.SimulateNativeDecisions);ModConfig.Enabled.Value=true;Run(boosted,boosted.SimulateNativeDecisions);}
-   Eq(10,normal.Population,"baseline ceil capacity");Eq(30,boosted.Population,"3x density ceil capacity");Eq(30,boosted.SpawnDecisions,"stops replenishment at capacity");Eq(normal.NativeCalls,boosted.NativeCalls,"native Update frequency unchanged");
+   Eq(10,normal.Population,"baseline ceil capacity");Eq(20,boosted.Population,"2x density ceil capacity");Eq(20,boosted.SpawnDecisions,"stops replenishment at capacity");Eq(normal.NativeCalls,boosted.NativeCalls,"native Update frequency unchanged");
    Eq(0,boosted.ElapsedPatchWrites,"native elapsed state never written by patch");Eq(0,boosted.TargetPatchWrites,"native target state never written by patch");
   });
   Test("Native winter zero remains no-spawn and special winter uses the same native selection",()=>
   {
    var c=New();Managers.Inst.world.IsWinter=true;for(int i=0;i<160;i++)Run(c,c.SimulateNativeDecisions);Eq(0,c.SpawnDecisions,"zero winter density remains zero");
-   c.SpecialWinter=true;for(int i=0;i<160;i++)Run(c,c.SimulateNativeDecisions);Eq(15,c.Population,"special winter original cap five becomes fifteen");Original(c);
+   c.SpecialWinter=true;for(int i=0;i<160;i++)Run(c,c.SimulateNativeDecisions);Eq(10,c.Population,"special winter original cap five becomes ten");Original(c);
   });
   Test("Native minimum region and three-coin deer prefab remain unchanged",()=>
   {
    var c=New();var prefab=c.prefab;var scale=prefab.transform.localScale;var deer=prefab.GetComponent<Deer>();c.RegionWidth=20;
    for(int i=0;i<80;i++)Run(c,c.SimulateNativeDecisions);Eq(0,c.SpawnDecisions,"native minimum region still rejects");Eq(20f,c.minimumRegionSize,"region input untouched");Eq(3,deer.numCoinsDropped,"each deer still drops three coins");Eq(0,deer.CoinWrites,"no loot writes");Eq(prefab,c.prefab,"same native pool prefab");Eq(scale,prefab.transform.localScale,"existing deer scale unchanged");Eq(3f,c.updateInterval,"serialized updateInterval unchanged");
   });
-  Test("Disabled mod client and non-Greek worlds have no temporary writes",()=>
+  Test("Every valid world applies the ordinary-deer boost",()=>
   {
-   for(int mode=0;mode<3;mode++)
+   foreach(int index in new[]{0,1,2,3,5,6})
+   {
+    BiomeHolder.Inst.BiomeIndex=index;var c=New();
+    Run(c,()=>Eq(.25f,c.density,$"2x density in world {index}"));
+    Original(c);foreach(int n in c.Writes)Eq(2,n,$"world {index} applies and restores");
+   }
+  });
+  Test("Disabled mod client and unavailable biome have no temporary writes",()=>
+  {
+   for(int mode=0;mode<4;mode++)
    {
     ModConfig.Enabled.Value=true;NetworkBigBoss.HasWorldAuth=true;BiomeHolder.Inst.BiomeIndex=BiomeHolder.GreeceBiomeIndex;
-    if(mode==0)ModConfig.Enabled.Value=false;else if(mode==1)NetworkBigBoss.HasWorldAuth=false;else BiomeHolder.Inst.BiomeIndex=1;
+    if(mode==0)ModConfig.Enabled.Value=false;else if(mode==1)NetworkBigBoss.HasWorldAuth=false;else if(mode==2)BiomeHolder.Inst.BiomeIndex=-1;else BiomeHolder.Inst=null;
     var c=New();Run(c,()=>Original(c));foreach(int n in c.Writes)Eq(0,n,"excluded Update no writes");Eq(1,c.NativeCalls,"excluded Update stays native");
    }
   });
@@ -112,7 +123,7 @@ static class Program
     Run(c,()=>{if(state.Item2)Boosted(c);else Original(c);});Original(c);foreach(int n in c.Writes)Eq(state.Item2?2:0,n,"native playing/menu boolean gate");
    }
   });
-  Test("Same-controller nested Update sees 3x not 9x and nested cleanup cannot restore outer lease",()=>
+  Test("Same-controller nested Update stays at 2x and nested cleanup cannot restore outer lease",()=>
   {
    var c=New();Run(c,()=>{Boosted(c);Run(c,()=>Boosted(c));Boosted(c);});Original(c);Eq(2,c.NativeCalls,"both native bodies run");foreach(int n in c.Writes)Eq(2,n,"outer lease only");
   });
@@ -159,13 +170,13 @@ static class Program
   Test("One cleanup accessor failure does not skip other fields or swallow native exception",()=>
   {
    var c=New();var original=new Exception("native failure");try{Run(c,()=>{c.FailReadField=0;throw original;});}catch(Exception ex){Eq(original,ex,"native error unchanged");}
-   c.FailReadField=-1;Eq(.375f,c.density,"unreadable field was not blindly overwritten");Eq(0f,c.winterDensityDefault,"other field cleaned");Eq(.0625f,c.winterDensitySpecial,"other winter cleaned");Eq(3f,c._actualUpdateInterval,"interval cleaned");
-   Eq(1,Pending.Count,"only failed invocation retained");Run(c,()=>Boosted(c));Original(c); // Must see .375, not compounded 1.125.
+   c.FailReadField=-1;Eq(.25f,c.density,"unreadable field was not blindly overwritten");Eq(0f,c.winterDensityDefault,"other field cleaned");Eq(.0625f,c.winterDensitySpecial,"other winter cleaned");Eq(3f,c._actualUpdateInterval,"interval cleaned");
+   Eq(1,Pending.Count,"only failed invocation retained");Run(c,()=>Boosted(c));Original(c);
   });
   Test("Persistent cleanup failure cannot compound density and mod-off Update retries restoration",()=>
   {
    var c=New();Run(c,()=>c.FailReadField=0);int writes=c.Writes[0];
-   for(int i=0;i<4;i++)Run(c,()=>Eq(.375f,c.NativeInspect(0),"remaining input stays 3x not 9x"));
+   for(int i=0;i<4;i++)Run(c,()=>Eq(.25f,c.NativeInspect(0),"remaining input stays at 2x"));
    Eq(writes,c.Writes[0],"no new application during unresolved cleanup");Eq(1,Pending.Count,"one pending receipt");
    ModConfig.Enabled.Value=false;NetworkBigBoss.HasWorldAuth=false;c.FailReadField=-1;Run(c,()=>Original(c));Original(c);Eq(writes+1,c.Writes[0],"cleanup retried before disabled/client eligibility");
   });
@@ -198,7 +209,7 @@ static class Program
   });
   Test("Applied evidence log is bounded and identifies prefab plus density and interval change",()=>
   {
-   var c=New();c.prefab.name="OrdinaryDeer";Run(c);Run(c);var messages=KingdomEnhancedPlugin.Instance.LogSource.Info;Eq(1,messages.Count,"one application log");Eq(true,messages[0].Contains("prefab=OrdinaryDeer"),"prefab evidence");Eq(true,messages[0].Contains("density=0.125->0.375"),"density evidence");Eq(true,messages[0].Contains("interval=3->1"),"interval evidence");
+   var c=New();c.prefab.name="OrdinaryDeer";Run(c);Run(c);var messages=KingdomEnhancedPlugin.Instance.LogSource.Info;Eq(1,messages.Count,"one application log");Eq(true,messages[0].Contains("prefab=OrdinaryDeer"),"prefab evidence");Eq(true,messages[0].Contains("density=0.125->0.25"),"density evidence");Eq(true,messages[0].Contains("interval=3->1.5"),"interval evidence");
   });
 #if ANDROID
   Test("Android typed host default-off opt-in with empty owned state does zero interop reads",()=>
@@ -206,15 +217,14 @@ static class Program
    ModConfig.DeerPopulationEnabled.Value=false;var c=New();c.ThrowInterop=true;c.ResetInteropReads();
    Run(c);Eq(0,c.InteropReads,"zero controller interop reads while default-off");Eq(1,c.NativeCalls,"native Update same-window still runs once");
   });
-  Test("Android typed host Greek 5 current scope applies and logs same-invocation evidence",()=>
+  Test("Android typed host Egypt 6 current scope applies and logs same-invocation evidence",()=>
   {
-   Eq(5,BiomeHolder.GreeceBiomeIndex,"typed host binds the checked Android Greek value 5");
+   BiomeHolder.Inst.BiomeIndex=6;
    var c=New();Run(c,()=>Boosted(c));Original(c);
    var messages=KingdomEnhancedPlugin.Instance.LogSource.Info;Eq(1,messages.Count,"one applied log");
    Eq(true,messages[0].Contains("scopeGoId="),"scopeGoId evidence");Eq(true,messages[0].Contains("sceneHandle="),"scene handle evidence");
    Eq(true,messages[0].Contains("childOf=True"),"childOf evidence");Eq(true,messages[0].Contains("prefabDeer=True"),"prefab deer evidence");
    Eq(true,messages[0].Contains("prefabSteed=False"),"prefab steed evidence");Eq(true,messages[0].Contains("prefabHind=False"),"prefab hind evidence");
-   BiomeHolder.Inst.BiomeIndex=3;var other=New();Run(other,()=>Original(other));foreach(int n in other.Writes)Eq(0,n,"PC surrogate 3 is non-Greek on the typed host");
   });
   Test("Android typed host opt-in off keeps owned pending cleanup to its own bits",()=>
   {

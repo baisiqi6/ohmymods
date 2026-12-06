@@ -34,6 +34,7 @@ global using NetworkBigBoss = Il2Cpp.NetworkBigBoss;
 global using Payable = Il2Cpp.Payable;
 global using PayableComponent = Il2Cpp.PayableComponent;
 global using PayableWorkshopBarrel = Il2Cpp.PayableWorkshopBarrel;
+global using Wharf = Il2Cpp.Wharf;
 global using Player = Il2Cpp.Player;
 global using Pool = Il2Cpp.Pool;
 global using Side = Il2Cpp.Side;
