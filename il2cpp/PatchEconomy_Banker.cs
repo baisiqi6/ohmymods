@@ -1298,6 +1298,24 @@ public static class PatchEconomy_Banker
         }
     }
 
+    internal static bool LiveOnUpdate(UnityEngine.Object obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(obj);
+#else
+        return obj != null;
+#endif
+    }
+
+    private static int UpdateFrameCount()
+    {
+#if IL2CPP
+        return Il2CppFastRead.FrameCount();
+#else
+        return Time.frameCount;
+#endif
+    }
+
     // === Update - 观测入账 / 工作参数 / 银行家数量控制 ===
 
     // Existing panel tick also services disabled native Bankers (e.g. clients).
@@ -1306,8 +1324,10 @@ public static class PatchEconomy_Banker
         GreekBankScope.Scope scope = GreekBankScope.Current();
         if (scope == GreekBankScope.Scope.Active)
         {
-            if (_knownBankers.Count == 0 || Time.frameCount < _nextLateBindFrame) return;
-            _nextLateBindFrame = Time.frameCount + 30;
+            if (_knownBankers.Count == 0) return;
+            int frame = UpdateFrameCount();
+            if (frame < _nextLateBindFrame) return;
+            _nextLateBindFrame = frame + 30;
             _profileKeys.Clear();
             _profileKeys.AddRange(_knownBankers.Keys);
             foreach (ObjectIdentity key in _profileKeys)
@@ -1349,8 +1369,8 @@ public static class PatchEconomy_Banker
     public static void Update_Prefix(Banker __instance)
     {
         Managers managers = Managers.Inst;
-        if (managers == null || managers.game == null || managers.game.state != Game.State.Playing
-            || __instance == null) return;
+        if (!LiveOnUpdate(managers) || !LiveOnUpdate(managers.game) || managers.game.state != Game.State.Playing
+            || !LiveOnUpdate(__instance)) return;
         if (_needsReprime || !IsPrimedFor(__instance))
             TryPrimeSharedLedger(__instance);
     }
@@ -1382,14 +1402,14 @@ public static class PatchEconomy_Banker
 
         // 行为增强同样要求“当前层的本体”：旧层残留/身份未就绪时不改、不记、不扫。
         // 客机（无 world auth）仍保留本地行为与视觉，只禁经济写入。
-        if (!GreekBankScope.IsCurrentBanker(__instance)) return;
+        if (!LiveOnUpdate(__instance) || !GreekBankScope.IsCurrentBanker(__instance)) return;
 
         // 在原生协程实际改变余额的帧之后观察，避免 IEnumerator 方法
         // postfix 只在“取得迭代器”时运行而回滚真实存入/提款。
         SaveCanonicalLedger(__instance);
         FlushSharedLedger(false);
 
-        int frame = Time.frameCount;
+        int frame = UpdateFrameCount();
         if (frame - _bankerCheckFrame < 120) return;
         _bankerCheckFrame = frame;
 
@@ -1650,14 +1670,14 @@ public static class Banker_FixedDomain_Patch
     public static void Prefix(Banker __instance)
     {
         Managers managers = Managers.Inst;
-        if (managers == null || managers.game == null
+        if (!PatchEconomy_Banker.LiveOnUpdate(managers) || !PatchEconomy_Banker.LiveOnUpdate(managers.game)
             || managers.game.state != Game.State.Playing) return;
         if (GreekBankScope.Current() != GreekBankScope.Scope.Active) return;
 
         // prepare：捕获只读；不因客机无 worldAuth 而跳过，也不影响任何权威门。
         MainBankerFixedDomain.Maintain(managers);
 
-        if (__instance == null || __instance.gameObject == null) return;
+        if (!PatchEconomy_Banker.LiveOnUpdate(__instance) || !PatchEconomy_Banker.LiveOnUpdate(__instance.gameObject)) return;
         if (!GreekBankScope.IsCurrentBanker(__instance)) return;
 
         // profile：本体按已发布域代数各自刷新（首个拿到发布的调用方不再独占信号）。

@@ -115,6 +115,8 @@ public class ModPanel : MonoBehaviour
         if (!_shown)
         {
             KnightStylePanel.SetSectionVisible(false);
+            Event ev = Event.current;
+            if (!ReferenceEquals(ev, null) && ev.type != EventType.Repaint) return;
             CalendarHud.Draw();
             PopulationHud.Draw();
             return;

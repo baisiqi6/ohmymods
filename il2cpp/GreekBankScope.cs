@@ -35,9 +35,13 @@ internal static class GreekBankScope
             // 关闭优先于世界判定：关掉总开关必须能立刻归还本补丁写过的参数，
             // 不能因为此刻正在加载而把 receipt 留到下一个世界。
             if (!enabled.Value) return Scope.Inactive;
+#if IL2CPP
+            int index = Il2CppFastRead.BiomeIndex();
+#else
             BiomeHolder holder = BiomeHolder.Inst;
             if (holder == null) return Scope.Unknown;
             int index = holder.BiomeIndex;
+#endif
             if (index < 0) return Scope.Unknown;
             return Scope.Active;
         }
@@ -73,15 +77,15 @@ internal static class GreekBankScope
     {
         try
         {
-            if (banker == null || !IsActive) return false;
+            if (!Live(banker) || !IsActive) return false;
             GameObject owner = banker.gameObject;
-            if (owner == null || !owner.activeInHierarchy) return false;
+            if (!Live(owner) || !ActiveInHierarchy(owner)) return false;
             if (!IsInCurrentLayer(banker)) return false;
             Managers managers = Managers.Inst;
-            Kingdom kingdom = managers != null ? managers.kingdom : null;
-            if (kingdom == null) return false;
+            Kingdom kingdom = Live(managers) ? managers.kingdom : null;
+            if (!Live(kingdom)) return false;
             Banker native = kingdom.banker;
-            return native == null || native.Pointer == banker.Pointer;
+            return !Live(native) || native.Pointer == banker.Pointer;
         }
         catch (Exception e)
         {
@@ -99,7 +103,11 @@ internal static class GreekBankScope
     {
         try
         {
+#if IL2CPP
+            return Il2CppFastRead.HasWorldAuth() && IsCurrentBanker(banker);
+#else
             return NetworkBigBoss.HasWorldAuth && IsCurrentBanker(banker);
+#endif
         }
         catch (Exception e)
         {
@@ -115,27 +123,73 @@ internal static class GreekBankScope
     /// </summary>
     internal static bool IsInCurrentLayer(Component component)
     {
-        if (component == null) return false;
+        if (!Live(component)) return false;
         try { return InLayer(component.gameObject, component.transform); }
         catch (Exception e) { ReportFailure(e); return false; }
     }
 
     internal static bool IsInCurrentLayer(GameObject gameObject)
     {
-        if (gameObject == null) return false;
+        if (!Live(gameObject)) return false;
         try { return InLayer(gameObject, gameObject.transform); }
         catch (Exception e) { ReportFailure(e); return false; }
     }
 
     private static bool InLayer(GameObject owner, Transform self)
     {
-        if (owner == null || self == null) return false;
+        if (!Live(owner) || !Live(self)) return false;
         Managers managers = Managers.Inst;
-        World world = managers != null ? managers.world : null;
-        Transform layer = world != null ? world.gameLayer : null;
-        if (layer == null || layer.gameObject == null || !layer.gameObject.activeInHierarchy) return false;
+        World world = Live(managers) ? managers.world : null;
+        Transform layer = Live(world) ? world.gameLayer : null;
+#if IL2CPP
+        if (!Live(layer)) return false;
+        var layerObject = layer.gameObject;
+        if (!Live(layerObject) || !Il2CppFastRead.ActiveInHierarchy(layerObject)) return false;
+        var parent = self.parent;
+        if (!(Live(parent) && parent.Pointer == layer.Pointer) && !self.IsChildOf(layer)) return false;
+        return Il2CppFastRead.SceneHandle(owner) == LayerSceneHandle(layerObject);
+#else
+        if (!Live(layer) || !Live(layer.gameObject) || !layer.gameObject.activeInHierarchy) return false;
         if (!self.IsChildOf(layer)) return false;
         return owner.scene.handle == layer.gameObject.scene.handle;
+#endif
+    }
+
+#if IL2CPP
+    private static int _layerFrame, _layerScene;
+    private static (IntPtr Wrapper, IntPtr Engine) _layerObject;
+    private static int LayerSceneHandle(GameObject layer)
+    {
+        int frame = Il2CppFastRead.FrameCount();
+        var key = (layer.Pointer, layer.m_CachedPtr);
+        if (frame > 0 && frame == _layerFrame && key == _layerObject) return _layerScene;
+        int handle = Il2CppFastRead.SceneHandle(layer);
+        if (frame > 0)
+        {
+            _layerFrame = frame;
+            _layerObject = key;
+            _layerScene = handle;
+        }
+        return handle;
+    }
+#endif
+
+    private static bool Live(UnityEngine.Object obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(obj);
+#else
+        return obj != null;
+#endif
+    }
+
+    private static bool ActiveInHierarchy(GameObject obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.ActiveInHierarchy(obj);
+#else
+        return obj.activeInHierarchy;
+#endif
     }
 
     private static void ReportFailure(Exception error)

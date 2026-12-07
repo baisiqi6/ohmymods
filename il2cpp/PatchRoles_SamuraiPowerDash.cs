@@ -69,10 +69,17 @@ internal static class PatchRoles_SamuraiPowerDash
 
     private static bool Eligible(Knight k)
     {
+#if IL2CPP
+        if (!ModConfig.Enabled.Value || !Il2CppFastRead.IsLive(k) || Il2CppFastRead.KnightStyle(k) != 2
+            || !Il2CppFastRead.HasWorldAuth() || !k.enabled) return false;
+        var owner = k.gameObject;
+        if (!Il2CppFastRead.IsLive(owner) || !Il2CppFastRead.ActiveInHierarchy(owner)) return false;
+#else
         if (k == null || !k.enabled || k.gameObject == null || !k.gameObject.activeInHierarchy ||
             !ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth ||
             !PatchRoles_KnightStyle.TryGetResolvedStyleIndex(k, out int style) || style != 2)
             return false;
+#endif
         if (k.ShouldPlayerControl() || k._beingControlled || k.isRetreating || k.isCharging ||
             k._shouldCharge || k.GetFormation() != null || k.helPuzzlePillar != null || k._harmless)
             return false;
@@ -100,6 +107,9 @@ internal static class PatchRoles_SamuraiPowerDash
         {
             // Queue immediately before the native Update consumes it. Never retain/cancel a
             // queued state across frames or overwrite a goal belonging to another system.
+#if IL2CPP
+            if (Actors.Count == 0) return; // No owner can have a queued night-wall handoff.
+#endif
             if (!Eligible(knight) || !NightGuard(knight) || Time.timeScale <= 0 ||
                 knight._mover._pauseTimeout > 0 || knight._mover.goalMode != Mover.GoalMode.Off ||
                 !Actors.TryGetValue(knight.gameObject.GetInstanceID(), out var a) ||
@@ -262,7 +272,15 @@ internal static class PatchRoles_SamuraiPowerDash
 
     internal static void Tick(Knight knight)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(knight)) return;
+        // Keep cleanup reachable for old leases and recycled instance IDs, even after restyling.
+        if (Actors.Count == 0 && SamuraiChoreoMotion.ActiveCount == 0
+            && (!ModConfig.Enabled.Value || Il2CppFastRead.KnightStyle(knight) != 2)) return;
+        if (!Il2CppFastRead.IsLive(knight.gameObject)) return;
+#else
         if (knight == null || knight.gameObject == null) return;
+#endif
         int id = knight.gameObject.GetInstanceID();
         Actors.TryGetValue(id, out ActorState a);
         try
