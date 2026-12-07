@@ -404,7 +404,7 @@ internal static partial class WorldConfigProfiles
     private static bool _applyingProfile, _globalAutoSave, _saveFailureLogged, _syncFailureLogged;
     private static bool _inGameplayLoad, _mainSceneCached, _mainSceneActive;
     private static int _mainSceneCheckedFrame;
-    private static (IntPtr Managers, IntPtr World, IntPtr Game, int SceneHandle, int State) _mainSceneSource;
+    private static (IntPtr Managers, IntPtr World, IntPtr Game, int SceneHandle) _mainSceneSource;
     private static WorldConfigSnapshot _globalDefaults;
 
     internal static string PanelSubtitleText { get; private set; } = FormatPanelSubtitle(NoActiveBiome);
@@ -473,8 +473,7 @@ internal static partial class WorldConfigProfiles
         IntPtr gamePtr = Il2CppFastRead.IsLive(game) ? game.Pointer : IntPtr.Zero;
         int sceneHandle = managersLive && Il2CppFastRead.IsLive(managers.gameObject)
             ? Il2CppFastRead.SceneHandle(managers.gameObject) : 0;
-        int state = Il2CppFastRead.IsLive(game) ? (int)Il2CppFastRead.GameState(game) : -1;
-        var source = (managersPtr, worldPtr, gamePtr, sceneHandle, state);
+        var source = (managersPtr, worldPtr, gamePtr, sceneHandle);
         int frame = Il2CppFastRead.FrameCount();
         if (_mainSceneCached && _mainSceneSource == source
             && (_mainSceneActive || (frame > 0 && unchecked((uint)(frame - _mainSceneCheckedFrame)) < 10u)))
