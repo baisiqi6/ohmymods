@@ -757,7 +757,11 @@ internal static class PatchRoles_MedievalNorsePowers
     {
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(behaviour) || behaviour.Age < 0f) return;
+#else
             if (behaviour == null || behaviour.Age < 0f) return;
+#endif
             if (!ModConfig.Enabled.Value || behaviour.State == null
                 || !PatchRoles_KnightStyle.TryGetResolvedStyleIndex(behaviour.State.Knight, out int style)
                 || style != MedievalStyleIndex)
@@ -767,7 +771,11 @@ internal static class PatchRoles_MedievalNorsePowers
             }
             LineRenderer lr = behaviour.Renderer;
             if (lr == null) { HideArc(behaviour.State); return; }
+#if IL2CPP
+            behaviour.Age += Il2CppFastRead.DeltaTime();
+#else
             behaviour.Age += Time.deltaTime;
+#endif
             float t = behaviour.Age / ArcDuration;
             if (t >= 1f)
             {
@@ -843,7 +851,11 @@ internal static class PatchRoles_MedievalNorsePowers
             try
             {
                 Knight knight = pair.Value.Knight;
+#if IL2CPP
+                if (Il2CppFastRead.IsLive(knight) && Il2CppFastRead.IsLive(knight.gameObject)) continue;
+#else
                 if (knight != null && knight.gameObject != null) continue;
+#endif
             }
             catch { }
             PruneBuffer.Add(pair.Key);

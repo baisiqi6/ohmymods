@@ -1377,26 +1377,59 @@ public class BankAssistantCoordinator : MonoBehaviour
         {
             // 有效世界 scope + world auth + 本体身份/当前 gameLayer/scene 一次验证；
             // 其他世界与其他世界的银行家一律不是采购主体。
+#if IL2CPP
+            if (!GreekBankScope.IsAuthorityBanker(banker) || (requirePlaying && Il2CppFastRead.TimeScale() <= 0f)) return false;
+#else
             if (!GreekBankScope.IsAuthorityBanker(banker) || (requirePlaying && Time.timeScale <= 0f)) return false;
+#endif
             BankAssistantCoordinator coordinator = _instance;
             Banker main = _mainBanker;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(coordinator) || !Il2CppFastRead.IsLive(main)) return false;
+#else
             if (coordinator == null || main == null) return false;
+#endif
             if (banker.Pointer != main.Pointer) return false;
             GameObject coordinatorGO = coordinator.gameObject;
             GameObject bankerGO = banker.gameObject;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(coordinatorGO) || !Il2CppFastRead.IsLive(bankerGO)
+#else
             if (coordinatorGO == null || bankerGO == null
+#endif
                 || coordinatorGO.Pointer != bankerGO.Pointer) return false;
+#if IL2CPP
+            if (!Il2CppFastRead.ActiveInHierarchy(bankerGO)) return false;
+#else
             if (!bankerGO.activeInHierarchy) return false;
+#endif
             var m = Managers.Inst;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(m) || !Il2CppFastRead.IsLive(m.world) || !Il2CppFastRead.IsLive(m.world.gameLayer)
+                || !Il2CppFastRead.IsLive(m.kingdom) || !Il2CppFastRead.IsLive(m.game)
+#else
             if (m == null || m.world == null || m.world.gameLayer == null
                 || m.kingdom == null || m.game == null
+#endif
                 || (requirePlaying && m.game.state != Game.State.Playing)) return false;
             Transform layer = m.world.gameLayer;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(layer) || !Il2CppFastRead.IsLive(layer.gameObject) || !Il2CppFastRead.ActiveInHierarchy(layer.gameObject)
+#else
             if (layer == null || layer.gameObject == null || !layer.gameObject.activeInHierarchy
+#endif
                 || !bankerGO.transform.IsChildOf(layer)
+#if IL2CPP
+                || Il2CppFastRead.SceneHandle(bankerGO) != Il2CppFastRead.SceneHandle(layer.gameObject)) return false;
+#else
                 || bankerGO.scene.handle != layer.gameObject.scene.handle) return false;
+#endif
             Banker nativeKingdomBanker = m.kingdom.banker;
+#if IL2CPP
+            if (Il2CppFastRead.IsLive(nativeKingdomBanker)
+#else
             if (nativeKingdomBanker != null
+#endif
                 && nativeKingdomBanker.Pointer != banker.Pointer) return false;
             return true;
         }
@@ -1412,20 +1445,36 @@ public class BankAssistantCoordinator : MonoBehaviour
         if (!IsCurrentRestockBanker(_mainBanker)) return false;
         // 谓词已验证 Managers/world/gameLayer 非空且 Playing。
         layer = Managers.Inst.world.gameLayer;
+#if IL2CPP
+        return Il2CppFastRead.IsLive(layer) && Il2CppFastRead.IsLive(layer.gameObject) && Il2CppFastRead.ActiveInHierarchy(layer.gameObject);
+#else
         return layer != null && layer.gameObject != null && layer.gameObject.activeInHierarchy;
+#endif
     }
 
     internal static bool RestockReservationValid(int index, GameObject actor)
     {
         if (index < 0 || index >= Assistants.Length || !RestockContextReady(out var layer)) return false;
         var helper = Assistants[index];
+#if IL2CPP
+        return helper.RestockReserved && !helper.TaxReserved && Il2CppFastRead.IsLive(actor) && Il2CppFastRead.IsLive(helper.Actor)
+            && actor.Pointer == helper.Actor.Pointer && Il2CppFastRead.ActiveInHierarchy(actor)
+            && Il2CppFastRead.SceneHandle(actor) == Il2CppFastRead.SceneHandle(layer.gameObject) && actor.transform.IsChildOf(layer)
+            && !Il2CppFastRead.IsLive(helper.Target) && !ActiveCollector[index]
+#else
         return helper.RestockReserved && !helper.TaxReserved && actor != null && helper.Actor != null
             && actor.Pointer == helper.Actor.Pointer && actor.activeInHierarchy
             && actor.scene.handle == layer.gameObject.scene.handle && actor.transform.IsChildOf(layer)
             && helper.Target == null && !ActiveCollector[index]
+#endif
             && helper.RoundKind == BankAssistantCoinOriginKind.None
+#if IL2CPP
+            && (!Il2CppFastRead.IsOnline() || (Il2CppFastRead.HasClientCaughtUp()
+                && Il2CppFastRead.IsLive(helper.PositionSync) && helper.PositionSync.parentHeaderRef != null));
+#else
             && (!NetworkBigBoss.IsOnline || (NetworkBigBoss.HasClientCaughtUp
                 && helper.PositionSync != null && helper.PositionSync.parentHeaderRef != null));
+#endif
     }
 
     internal static bool TryReserveForRestock(out int index, out GameObject actor)
@@ -1446,16 +1495,33 @@ public class BankAssistantCoordinator : MonoBehaviour
             if (helper.RoundKind == BankAssistantCoinOriginKind.KnownPlayer
                 || helper.RoundKind == BankAssistantCoinOriginKind.UnknownPlayer) continue;
             var candidate = helper.Actor;
+#if IL2CPP
+            if (helper.IsLeased || !Il2CppFastRead.IsLive(candidate) || !Il2CppFastRead.ActiveInHierarchy(candidate)
+                || Il2CppFastRead.SceneHandle(candidate) != Il2CppFastRead.SceneHandle(layer.gameObject) || !candidate.transform.IsChildOf(layer)
+                || (Il2CppFastRead.IsOnline() && (!Il2CppFastRead.HasClientCaughtUp()
+                    || !Il2CppFastRead.IsLive(helper.PositionSync) || helper.PositionSync.parentHeaderRef == null))) continue;
+            if (pass == 0 && (ActiveCollector[i] || Il2CppFastRead.IsLive(helper.Target))) continue;
+            if (Il2CppFastRead.IsLive(helper.Target)) ReleaseTarget(helper);
+#else
             if (helper.IsLeased || candidate == null || !candidate.activeInHierarchy
                 || candidate.scene.handle != layer.gameObject.scene.handle || !candidate.transform.IsChildOf(layer)
                 || (NetworkBigBoss.IsOnline && (!NetworkBigBoss.HasClientCaughtUp
                     || helper.PositionSync == null || helper.PositionSync.parentHeaderRef == null))) continue;
             if (pass == 0 && (ActiveCollector[i] || helper.Target != null)) continue;
             if (helper.Target != null) ReleaseTarget(helper);
+#endif
             if (helper.CarriedCoins > 0 || helper.UncreditedCoins > 0) TeleportHomeAndDeposit(helper);
+#if IL2CPP
+            if (helper.UncreditedCoins != 0 || helper.CarriedCoins != 0 || Il2CppFastRead.IsLive(helper.Target)) continue;
+#else
             if (helper.UncreditedCoins != 0 || helper.CarriedCoins != 0 || helper.Target != null) continue;
+#endif
             if (!RestockContextReady(out var currentLayer) || currentLayer.Pointer != layer.Pointer
+#if IL2CPP
+                || !Il2CppFastRead.IsLive(helper.Actor) || helper.Actor.Pointer != candidate.Pointer || !Il2CppFastRead.ActiveInHierarchy(candidate)) return false;
+#else
                 || helper.Actor == null || helper.Actor.Pointer != candidate.Pointer || !candidate.activeInHierarchy) return false;
+#endif
             ActiveCollector[i] = false;
             helper.Moving = false;
             SetAnimationSpeed(helper, 0f);
@@ -1736,7 +1802,11 @@ public class BankAssistantCoordinator : MonoBehaviour
         }
         _hadAuthority = true;
         float timeScale = BankAssistantHotRead.TimeScale();
+#if IL2CPP
+        if (timeScale <= 0f || Il2CppFastRead.ApproximatelyF(timeScale, 0f)
+#else
         if (timeScale <= 0f || Mathf.Approximately(timeScale, 0f)
+#endif
             || !BankAssistantHotRead.Live(managers?.game) || managers.game.state != Game.State.Playing)
         {
             TaxCollectionTickHook?.Invoke(_mainBanker, managers, false);
@@ -1819,9 +1889,15 @@ public class BankAssistantCoordinator : MonoBehaviour
     {
         if (GreekBankScope.Current() == GreekBankScope.Scope.Unknown) return false;
         Managers m = Managers.Inst;
+#if IL2CPP
+        return Il2CppFastRead.IsLive(m) && Il2CppFastRead.IsLive(m.world) && Il2CppFastRead.IsLive(m.world.gameLayer)
+            && Il2CppFastRead.IsLive(m.world.gameLayer.gameObject) && Il2CppFastRead.ActiveInHierarchy(m.world.gameLayer.gameObject)
+            && Il2CppFastRead.IsLive(m.game) && (m.game.state == Game.State.Playing
+#else
         return m != null && m.world != null && m.world.gameLayer != null
             && m.world.gameLayer.gameObject != null && m.world.gameLayer.gameObject.activeInHierarchy
             && m.game != null && (m.game.state == Game.State.Playing
+#endif
                 || m.game.state == Game.State.NetworkClientPlaying || m.game.state == Game.State.Menu);
     }
 
@@ -2806,10 +2882,18 @@ public class BankAssistantCoordinator : MonoBehaviour
     private static bool HasCloserUnclaimed(AssistantState helper)
     {
         DroppableCurrency target = helper.Target;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(helper.Actor) || target == null || target.gameObject == null) return false;
+#else
         if (helper.Actor == null || target == null || target.gameObject == null) return false;
+#endif
         int targetId = target.gameObject.GetInstanceID();
         float actorX = helper.Actor.transform.position.x;
+#if IL2CPP
+        float targetDistance = MathF.Abs(target.transform.position.x - actorX);
+#else
         float targetDistance = Mathf.Abs(target.transform.position.x - actorX);
+#endif
         for (int i = 0; i < MatureBuffer.Count; i++)
         {
             DroppableCurrency candidate = MatureBuffer[i] != null ? MatureBuffer[i].Coin : null;
@@ -2817,7 +2901,11 @@ public class BankAssistantCoordinator : MonoBehaviour
             int candidateId = candidate.gameObject.GetInstanceID();
             if (candidateId == targetId) continue;
             if (!IsWorkCompatible(helper, candidate)) continue;
+#if IL2CPP
+            if (MathF.Abs(candidate.transform.position.x - actorX) < targetDistance) return true;
+#else
             if (Mathf.Abs(candidate.transform.position.x - actorX) < targetDistance) return true;
+#endif
         }
         return false;
     }
@@ -2887,13 +2975,21 @@ public class BankAssistantCoordinator : MonoBehaviour
             // Claims 中，天然跳过）。结算路径与目标币完全一致，一路跑一路吸。
             SweepNearbyCoins(helper);
             if (_cleanupPending) return;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(helper.Actor) || !Il2CppFastRead.IsLive(helper.Target)) continue;
+#else
             if (helper.Actor == null || helper.Target == null) continue;
+#endif
 
-            current = helper.Actor.transform.position;
-            target = helper.Target.transform.position;
+            current = BankAssistantHotRead.Position(helper.Actor.transform);
+            target = BankAssistantHotRead.Position(helper.Target.transform);
             target.y = current.y;
             target.z = current.z;
+#if IL2CPP
+            if (MathF.Abs(current.x - target.x) > PICKUP_DISTANCE) continue;
+#else
             if (Mathf.Abs(current.x - target.x) > PICKUP_DISTANCE) continue;
+#endif
 
             DroppableCurrency collected = helper.Target;
             int id = collected.gameObject.GetInstanceID();
@@ -2909,13 +3005,21 @@ public class BankAssistantCoordinator : MonoBehaviour
             // followed by pool despawn, so the economic and physical totals cannot diverge.
             collected.SetFake(true);
             collected.pickedUp = true;
+#if IL2CPP
+            if (Il2CppFastRead.IsOnline()) collected.SyncPickedUpAndFake();
+#else
             if (NetworkBigBoss.IsOnline) collected.SyncPickedUpAndFake();
+#endif
             int accepted = PatchEconomy_Banker.DepositFromAssistant(_mainBanker, 1);
             if (accepted != 1)
             {
                 collected.pickedUp = false;
                 collected.SetFake(false);
+#if IL2CPP
+                if (Il2CppFastRead.IsOnline()) collected.SyncPickedUpAndFake();
+#else
                 if (NetworkBigBoss.IsOnline) collected.SyncPickedUpAndFake();
+#endif
                 ReleaseTarget(helper);
                 continue;
             }
@@ -2952,13 +3056,17 @@ public class BankAssistantCoordinator : MonoBehaviour
     // CarriedCoins++ 路径；结算后同样接链式补位。快照为空时直接跳过。
     private static void SweepNearbyCoins(AssistantState helper)
     {
-        if (helper.Actor == null || MatureBuffer.Count == 0) return;
-        float actorX = helper.Actor.transform.position.x;
+        if (!BankAssistantHotRead.Live(helper.Actor) || MatureBuffer.Count == 0) return;
+        float actorX = BankAssistantHotRead.Position(helper.Actor.transform).x;
         for (int i = 0; i < MatureBuffer.Count; i++)
         {
             DroppableCurrency coin = MatureBuffer[i] != null ? MatureBuffer[i].Coin : null;
-            if (coin == null || coin.gameObject == null || !coin.isActiveAndEnabled) continue;
+            if (!BankAssistantHotRead.Live(coin) || !BankAssistantHotRead.Live(coin.gameObject) || !coin.isActiveAndEnabled) continue;
+#if IL2CPP
+            if (MathF.Abs(BankAssistantHotRead.Position(coin.transform).x - actorX) > SWEEP_RADIUS) continue;
+#else
             if (Mathf.Abs(coin.transform.position.x - actorX) > SWEEP_RADIUS) continue;
+#endif
 
             int id = coin.gameObject.GetInstanceID();
             if (Claims.ContainsKey(id)) continue;
@@ -3181,7 +3289,11 @@ public class BankAssistantCoordinator : MonoBehaviour
     private static bool IsValidOwnedTarget(AssistantState helper)
     {
         DroppableCurrency coin = helper.Target;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(coin) || !Il2CppFastRead.IsLive(coin.gameObject) || !coin.isActiveAndEnabled) return false;
+#else
         if (coin == null || coin.gameObject == null || !coin.isActiveAndEnabled) return false;
+#endif
         int id = coin.gameObject.GetInstanceID();
         if (!Claims.TryGetValue(id, out int owner) || owner != helper.Index) return false;
         if (coin.friendlyClaimer != helper.Actor) return false;
@@ -3267,11 +3379,20 @@ public class BankAssistantCoordinator : MonoBehaviour
     {
         // 演员已消失/失活时没有可等待的收集者：保持原“立即收工”语义（扫描侧本就
         // 会把这类活跃收集者移出集合，这里覆盖 count<=0 的 CleanupNoCandidates 路径）。
+#if IL2CPP
+        if (helper == null || !Il2CppFastRead.IsLive(helper.Actor) || !Il2CppFastRead.ActiveInHierarchy(helper.Actor)
+#else
         if (helper == null || helper.Actor == null || !helper.Actor.activeInHierarchy
+#endif
             || helper.CarriedCoins <= 0 || TripComplete(helper)) return false;
         if (helper.WaitDeadline <= 0f)
+#if IL2CPP
+            helper.WaitDeadline = Il2CppFastRead.TimeNow() + WAIT_GAP_SECONDS;
+        return Il2CppFastRead.TimeNow() < helper.WaitDeadline;
+#else
             helper.WaitDeadline = Time.time + WAIT_GAP_SECONDS;
         return Time.time < helper.WaitDeadline;
+#endif
     }
 
     private static void ClearWaitDeadline(AssistantState helper)

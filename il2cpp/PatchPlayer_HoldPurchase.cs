@@ -257,6 +257,18 @@ public static class PatchPlayer_HoldPurchase
             context = default;
             try
             {
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(component)) return false;
+                GameObject go = component.gameObject;
+                if (!Il2CppFastRead.IsLive(go)) return false;
+                Managers managers = Managers.Inst;
+                World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+                Transform layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+                if (!Il2CppFastRead.IsLive(layer)) return false;
+                Transform self = component.transform;
+                if (!Il2CppFastRead.IsLive(self) || !self.IsChildOf(layer)) return false;
+                context = new Context(world.Pointer, layer.Pointer, Il2CppFastRead.SceneHandle(go));
+#else
                 if (component == null) return false;
                 GameObject go = component.gameObject;
                 if (go == null) return false;
@@ -267,6 +279,7 @@ public static class PatchPlayer_HoldPurchase
                 Transform self = component.transform;
                 if (self == null || !self.IsChildOf(layer)) return false;
                 context = new Context(world.Pointer, layer.Pointer, go.scene.handle);
+#endif
                 return true;
             }
             catch
@@ -359,7 +372,11 @@ public static class PatchPlayer_HoldPurchase
             }
 
             if (ModPanel.IsShown || !FeatureOn() || !OptionalQoLScope.IsActive
+#if IL2CPP
+                || Il2CppFastRead.TimeScale() <= 0f)
+#else
                 || Time.timeScale <= 0f)
+#endif
             {
                 ResetAll(GateReason());
                 return;
@@ -376,7 +393,11 @@ public static class PatchPlayer_HoldPurchase
                     // Before Bind (Shop still null) the session is left alone.
                     || (session.SingleAcceleration && session.Shop != null
                         && !SingleAccelerationEligible(session))
+#if IL2CPP
+                    || (session.AwaitingReceipt && Il2CppFastRead.UnscaledTimeNow() > session.AwaitDeadline))
+#else
                     || (session.AwaitingReceipt && Time.unscaledTime > session.AwaitDeadline))
+#endif
                     _scratchKeys.Add(pair.Key);
             }
             for (int i = 0; i < _scratchKeys.Count; i++)
@@ -428,11 +449,17 @@ public static class PatchPlayer_HoldPurchase
                 DropFor(player, "remote");
                 return;
             }
+#if IL2CPP
+            if (Il2CppFastRead.TimeScale() <= 0f)
+#else
             if (Time.timeScale <= 0f)
+#endif
             {
                 DropFor(player, "pause");
                 return;
             }
+
+            if (!payKey && _sessions.Count == 0) return;
 
             Context context;
             if (!Context.TryCapture(player, out context) || !OptionalQoLScope.IsCurrent(player))
@@ -451,7 +478,11 @@ public static class PatchPlayer_HoldPurchase
                 session = null;
             }
 
+#if IL2CPP
+            float now = Il2CppFastRead.UnscaledTimeNow();
+#else
             float now = Time.unscaledTime;
+#endif
             if (session != null && session.LastUnscaledTime > 0f
                 && now - session.LastUnscaledTime > StallSeconds)
             {
@@ -480,7 +511,11 @@ public static class PatchPlayer_HoldPurchase
                 session = Create(player, context, now);
             }
 
+#if IL2CPP
+            float delta = Il2CppFastRead.DeltaTime();
+#else
             float delta = Time.deltaTime;
+#endif
             if (delta > 0f && float.IsFinite(delta)) session.HeldElapsed += delta;
             session.LastUnscaledTime = now;
             receipt.Session = session;
@@ -865,7 +900,11 @@ public static class PatchPlayer_HoldPurchase
         float unscaled;
         try
         {
+#if IL2CPP
+            unscaled = Il2CppFastRead.UnscaledDeltaTimeNow();
+#else
             unscaled = Time.unscaledDeltaTime;
+#endif
         }
         catch
         {
@@ -1790,12 +1829,20 @@ public static class PatchPlayer_HoldPurchase
     {
         if (session == null || !session.HasPendingRestore) return true;
         Player player = session.Player;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(player) || player.gameObject == null)
+#else
         if (player == null || player.gameObject == null)
+#endif
         {
             ClearPending(session); // 对象确已销毁：字段随之消失，receipt 无处归还
             return true;
         }
+#if IL2CPP
+        if (Il2CppFastRead.UnscaledTimeNow() < session.NextRestoreAttempt) return false; // 退避中
+#else
         if (Time.unscaledTime < session.NextRestoreAttempt) return false; // 退避中
+#endif
         if (TryReturnInterval(player, session.PendingOriginal, session.PendingApplied))
         {
             ClearPending(session);
@@ -1805,7 +1852,11 @@ public static class PatchPlayer_HoldPurchase
         int shift = session.RestoreAttempts > 6 ? 6 : session.RestoreAttempts;
         float delay = RestoreBackoffBase * (1 << shift);
         if (delay > RestoreBackoffMax) delay = RestoreBackoffMax;
+#if IL2CPP
+        session.NextRestoreAttempt = Il2CppFastRead.UnscaledTimeNow() + delay;
+#else
         session.NextRestoreAttempt = Time.unscaledTime + delay;
+#endif
         return false;
     }
 

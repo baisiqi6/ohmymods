@@ -148,14 +148,22 @@ internal static class HeavyShieldRuntime
         get
         {
             try { return ModConfig.Enabled?.Value == true && ModConfig.HeavyShieldEnabled?.Value == true
+#if IL2CPP
+                && !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth() && ProgramDirector.IsMainSceneActive()
+#else
                 && !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth && ProgramDirector.IsMainSceneActive()
+#endif
                 && Managers.Inst?.world?.gameLayer != null; }
             catch { return false; }
         }
     }
     internal static bool Playing
     {
+#if IL2CPP
+        get { try { return Enabled && Il2CppFastRead.TimeScale() > 0f && Managers.Inst.game.state == Game.State.Playing; } catch { return false; } }
+#else
         get { try { return Enabled && Time.timeScale > 0f && Managers.Inst.game.state == Game.State.Playing; } catch { return false; } }
+#endif
     }
     internal static bool Advancing
     {
@@ -210,7 +218,11 @@ internal static class HeavyShieldRuntime
     {
         try
         {
+#if IL2CPP
+            return Il2CppFastRead.IsLive(carrier) && carrier.gameObject != null && careerLife > 0
+#else
             return carrier != null && carrier.gameObject != null && careerLife > 0
+#endif
                 && Entries.TryGetValue(carrier.gameObject.GetInstanceID(), out var e)
                 && Ptr(e.Carrier) == Ptr(carrier) && e.Career.Life == careerLife && SameRoot(e, allowInactive)
                 && HeavyShieldIdentity.ValidateCareer(e.Career)
@@ -430,7 +442,11 @@ internal static class HeavyShieldRuntime
                 if (e.RepairUncertain && TryReleaseEndedRepairLife(e)) continue;
                 if (!HasNativeSourceLife(e.Carrier, e.Career.Life, false))
                 { e.Attached = false; HeavyShieldActorVisuals.Suspend(e.Carrier, e.Career.Life); continue; }
+#if IL2CPP
+                if (Il2CppFastRead.DamageableIsDead(e.Damage)) { ObserveNativeDeath(e.Damage); continue; }
+#else
                 if (e.Damage.isDead) { ObserveNativeDeath(e.Damage); continue; }
+#endif
                 if (!e.Attached) continue;
                 if (e.Carrier.enabled || !Stopped(e.Carrier.behaviour) || !CleanCarrier(e.Carrier)) { DetachCarrier(e.Career); continue; }
                 if (!HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, e.Career.Life))

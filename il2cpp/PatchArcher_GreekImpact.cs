@@ -593,7 +593,11 @@ internal static class PatchArcher_GreekImpact
     /// <summary>有界清理：轮转扫描固定数量 lease/volley，退役已销毁/回池/命中/超期条目。</summary>
     private static void Sweep()
     {
+#if IL2CPP
+        float now = Il2CppFastRead.TimeNow();
+#else
         float now = Time.time;
+#endif
         for (int n = 0; n < SweepPerTick; n++)
         {
             int slot = Cursor;
@@ -601,7 +605,11 @@ internal static class PatchArcher_GreekImpact
             Lease lease = Leases[slot];
             if (lease == null || !lease.Active) continue;
             Arrow arrow = lease.Arrow;
+#if IL2CPP
+            bool stale = !Il2CppFastRead.IsLive(arrow) || arrow.gameObject == null || !Il2CppFastRead.ActiveInHierarchy(arrow.gameObject)
+#else
             bool stale = arrow == null || arrow.gameObject == null || !arrow.gameObject.activeInHierarchy
+#endif
                 || arrow._hasHit || now - lease.BornAt > MaxLeaseSeconds;
             if (!stale && !OriginEnabled(lease.Origin))
             {

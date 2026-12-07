@@ -33,7 +33,11 @@ internal static class PatchRoles_GreekFire
     {
         if (Logged.Add(key)) KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[GreekFire] " + message);
     }
+#if IL2CPP
+    private static bool Same(UnityEngine.Object a, UnityEngine.Object b) => Il2CppFastRead.IsLive(a) && Il2CppFastRead.IsLive(b) && a.Pointer == b.Pointer;
+#else
     private static bool Same(UnityEngine.Object a, UnityEngine.Object b) => a != null && b != null && a.Pointer == b.Pointer;
+#endif
     private static bool Live(Component c)
     {
 #if IL2CPP
@@ -54,12 +58,23 @@ internal static class PatchRoles_GreekFire
     }
     private static bool Eligible(Knight k) => Enabled() && Live(k) && k.enabled &&
         PatchRoles_KnightStyle.TryGetResolvedStyleIndex(k, out int style) && style == 3 &&
+#if IL2CPP
+        Il2CppFastRead.IsLive(k._character) && !Il2CppFastRead.CharacterInert(k._character) && !Il2CppFastRead.CharacterGrabbed(k._character) && !k._harmless &&
+        Il2CppFastRead.IsLive(k._damageable) && !Il2CppFastRead.DamageableIsDead(k._damageable) &&
+        k._embarkee != null && !Il2CppFastRead.EmbarkeeIsEmbarked(k._embarkee);
+#else
         k._character != null && !k._character.inert && !k._character.grabbed && !k._harmless &&
         k._damageable != null && !k._damageable.isDead &&
         k._embarkee != null && !k._embarkee.IsEmbarked;
+#endif
     private static bool Follower(Knight k, Archer a) => Live(a) && Same(a._knight, k) &&
+#if IL2CPP
+        Il2CppFastRead.IsLive(a._damageable) && !Il2CppFastRead.DamageableIsDead(a._damageable) && Il2CppFastRead.IsLive(a._character) &&
+        !Il2CppFastRead.CharacterInert(a._character) && !Il2CppFastRead.CharacterGrabbed(a._character) && Il2CppFastRead.IsLive(a._embarkee) && !Il2CppFastRead.EmbarkeeIsEmbarked(a._embarkee);
+#else
         a._damageable != null && !a._damageable.isDead && a._character != null &&
         !a._character.inert && !a._character.grabbed && a._embarkee != null && !a._embarkee.IsEmbarked;
+#endif
     private static bool Current(OwnerState s) => States.TryGetValue(s.Id, out var current) && ReferenceEquals(current, s);
     private static bool CastingValid(OwnerState s) => Current(s) && s.Casting && Eligible(s.Knight);
     private static bool BuffReady(Buffable b) => Live(b) && b.enabled && b._owner != null &&
@@ -75,24 +90,49 @@ internal static class PatchRoles_GreekFire
 
     private static bool Target(GameObject target, float x, float range, DamageSource source)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(target) || !Il2CppFastRead.ActiveInHierarchy(target) || range <= 0
+#else
         if (target == null || !target.activeInHierarchy || range <= 0
+#endif
             || !float.IsFinite(range) || !float.IsFinite(x) || target.transform == null
+#if IL2CPP
+            || !float.IsFinite(Il2CppFastRead.Position(target.transform).x)) return false;
+#else
             || !float.IsFinite(target.transform.position.x)) return false;
+#endif
         if (EnemyLayer < 0) EnemyLayer = LayerMask.NameToLayer("Enemies");
+#if IL2CPP
+        if (EnemyLayer < 0 || target.layer != EnemyLayer || MathF.Abs(Il2CppFastRead.Position(target.transform).x - x) > range) return false;
+#else
         if (EnemyLayer < 0 || target.layer != EnemyLayer || Mathf.Abs(target.transform.position.x - x) > range) return false;
+#endif
         var d = target.GetComponent<Damageable>();
+#if IL2CPP
+        return Il2CppFastRead.IsLive(d) && d.enabled && !Il2CppFastRead.DamageableIsDead(d) && !(d.invulnerable && d.ignoredWhenInvulnerable) && d.IsDamagedBy(source);
+#else
         return d != null && d.enabled && !d.isDead && !(d.invulnerable && d.ignoredWhenInvulnerable) && d.IsDamagedBy(source);
+#endif
     }
     private static bool HasEnemy(Knight k, Archer[] archers)
     {
         var scanner = k._enemyScanner;
+#if IL2CPP
+        if (scanner != null && Target(scanner.GetClosest(), Il2CppFastRead.Position(k.transform).x,
+            Il2CppFastRead.MaxF(scanner.range, scanner.rangeBehind), DamageSource.Knight)) return true;
+#else
         if (scanner != null && Target(scanner.GetClosest(), k.transform.position.x,
             Mathf.Max(scanner.range, scanner.rangeBehind), DamageSource.Knight)) return true;
+#endif
         foreach (var a in archers)
         {
             if (!Follower(k, a) || a.ActiveArrowAttack == null) continue;
             float range = a.ActiveArrowAttack.Range;
+#if IL2CPP
+            if (Target(a._shootingTarget, Il2CppFastRead.Position(a.transform).x, range, DamageSource.Arrow)) return true;
+#else
             if (Target(a._shootingTarget, a.transform.position.x, range, DamageSource.Arrow)) return true;
+#endif
             // Cached target can be stale/dead while the same follower's native scanner buffer
             // holds another shootable enemy: bounded GetAll fallback, never only GetClosest.
             // The array is not retained past this call; Target re-measures from the Archer.
@@ -108,7 +148,11 @@ internal static class PatchRoles_GreekFire
             if (results == null || count <= 0) continue;
             int limit = Math.Min(64, Math.Min(count, results.Length));
             for (int i = 0; i < limit; i++)
+#if IL2CPP
+                if (Target(results[i], Il2CppFastRead.Position(a.transform).x, range, DamageSource.Arrow)) return true;
+#else
                 if (Target(results[i], a.transform.position.x, range, DamageSource.Arrow)) return true;
+#endif
         }
         return false;
     }

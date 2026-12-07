@@ -412,7 +412,11 @@ internal static class WallEngineerRuntime
             return;
         }
 
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(managers))
+#else
         if (managers == null)
+#endif
         {
             SetStatus(true, authority, false, 0, 0, WallEngineerUnavailableReason.Loading);
             return;
@@ -420,15 +424,24 @@ internal static class WallEngineerRuntime
         Kingdom kingdom = managers.kingdom;
         World world = managers.world;
         Game game = managers.game;
+#if IL2CPP
+        Transform layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+        if (!Il2CppFastRead.IsLive(kingdom) || !Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(game) || !Il2CppFastRead.IsLive(layer))
+#else
         Transform layer = world != null ? world.gameLayer : null;
         if (kingdom == null || world == null || game == null || layer == null)
+#endif
         {
             SetStatus(true, authority, false, 0, 0, WallEngineerUnavailableReason.Loading);
             return;
         }
 
         IntPtr kingdomPtr = Ptr(kingdom), worldPtr = Ptr(world), layerPtr = Ptr(layer);
+#if IL2CPP
+        int scene = Il2CppFastRead.SceneHandle(layer.gameObject);
+#else
         int scene = layer.gameObject.scene.handle;
+#endif
         if (!_hasContext || kingdomPtr != _kingdomPtr || worldPtr != _worldPtr || layerPtr != _layerPtr || scene != _scene)
         {
             // A context switch never writes to the old objects and never drops the completion that
@@ -1475,12 +1488,20 @@ internal static class WallEngineerRuntime
 
     private static bool SafeOnline()
     {
+#if IL2CPP
+        try { return Il2CppFastRead.IsOnline(); } catch { return true; }
+#else
         try { return NetworkBigBoss.IsOnline; } catch { return true; }
+#endif
     }
 
     private static bool SafeAuthority()
     {
+#if IL2CPP
+        try { return Il2CppFastRead.HasWorldAuth(); } catch { return false; }
+#else
         try { return NetworkBigBoss.HasWorldAuth; } catch { return false; }
+#endif
     }
 
     private static bool SafePopping()

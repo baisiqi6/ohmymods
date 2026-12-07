@@ -193,15 +193,27 @@ internal static class SiegeAmmoCounts
         if (now < _retryAfter) return IsReady;
         try
         {
+#if IL2CPP
+            Kingdom kingdom = Il2CppFastRead.IsLive(managers) ? managers.kingdom : null;
+            World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+            Game game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
+            Transform layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+            if (!Il2CppFastRead.IsLive(kingdom) || !Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(game) || !Il2CppFastRead.IsLive(layer))
+#else
             Kingdom kingdom = managers != null ? managers.kingdom : null;
             World world = managers != null ? managers.world : null;
             Game game = managers != null ? managers.game : null;
             Transform layer = world != null ? world.gameLayer : null;
             if (kingdom == null || world == null || game == null || layer == null)
+#endif
             { ClearUnavailableContext(); return false; }
 
             IntPtr kingdomPtr = kingdom.Pointer, worldPtr = world.Pointer, layerPtr = layer.Pointer;
+#if IL2CPP
+            int scene = Il2CppFastRead.SceneHandle(layer.gameObject);
+#else
             int scene = layer.gameObject.scene.handle;
+#endif
             bool sameContext = _hasContext && kingdomPtr == _kingdom && worldPtr == _world
                 && layerPtr == _layer && scene == _scene;
             Game.State state = game.state;
@@ -219,7 +231,11 @@ internal static class SiegeAmmoCounts
             _gameLayer = layer;
 
             // 客户端没有权威弹药值：空/不完整读数不是可信的 0
+#if IL2CPP
+            if (!Il2CppFastRead.HasWorldAuth())
+#else
             if (!NetworkBigBoss.HasWorldAuth)
+#endif
             {
                 if (!ClientUnavailable)
                 {
@@ -446,28 +462,54 @@ internal static class SiegeAmmoCounts
     {
         count = 0;
         GameObject go = target.Go;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(target.Payable) || !Il2CppFastRead.IsLive(go)) return false;
+        if (!Il2CppFastRead.ActiveInHierarchy(go)) return false;                          // 本体必须仍激活
+#else
         if (target.Payable == null || go == null) return false;
         if (!go.activeInHierarchy) return false;                          // 本体必须仍激活
+#endif
         if (go.Pointer != target.GoPtr || go.GetInstanceID() != target.GoId) return false;  // 池化复用
+#if IL2CPP
+        if (Il2CppFastRead.SceneHandle(go) != _scene) return false;
+#else
         if (go.scene.handle != _scene) return false;
+#endif
         Transform t = go.transform;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(t) || !t.IsChildOf(_gameLayer)) return false;
+#else
         if (t == null || !t.IsChildOf(_gameLayer)) return false;
+#endif
 
         if (target.Role == RoleCatapultBarrel)
         {
             var site = target.Payable.TryCast<PayableWorkshopBarrel>();
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(site)) return false;
+            if (!Il2CppFastRead.IsLive(site.catapultCounterpart)) return false;           // 对口链路断了
+#else
             if (site == null) return false;
             if (site.catapultCounterpart == null) return false;           // 对口链路断了
+#endif
             count = SiteAmmo(site, out int uniqueCount);
             target.IslandCount = uniqueCount;
             return true;
         }
 
         FireTower tower = target.Tower;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(tower) || !Il2CppFastRead.ActiveInHierarchy(tower.gameObject)) return false;
+#else
         if (tower == null || !tower.gameObject.activeInHierarchy) return false;
+#endif
         if (tower.Pointer != target.ActorPtr || tower.GetInstanceID() != target.ActorId) return false;
         var component = target.Payable.TryCast<PayableComponent>();
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(component) || !OwnsTower(component, tower)) return false;
+#else
         if (component == null || !OwnsTower(component, tower)) return false;
+#endif
         count = Math.Max(0, tower._fireJarsActiveNum);   // 唯一真值：_projectile 只是 spoon 预览
         return true;
     }
@@ -479,9 +521,17 @@ internal static class SiegeAmmoCounts
     private static int SiteAmmo(PayableWorkshopBarrel site, out int uniqueCount)
     {
         uniqueCount = 0;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(site)) return 0;
+#else
         if (site == null) return 0;
+#endif
         PayableWorkshop counterpart = site.catapultCounterpart;
+#if IL2CPP
+        Catapult catapult = Il2CppFastRead.IsLive(counterpart) ? counterpart.catapult : null;
+#else
         Catapult catapult = counterpart != null ? counterpart.catapult : null;
+#endif
         int count = 0;
         if (LiveCatapult(catapult))
         {
@@ -489,18 +539,35 @@ internal static class SiegeAmmoCounts
             if (CountsLoadedBarrel(catapult)) count++;
         }
         int transport = CountTransport(site);
+#if IL2CPP
+        uniqueCount = transport + (Il2CppFastRead.IsLive(catapult) && _seenCatapults.Add(catapult.Pointer) ? count : 0);
+#else
         uniqueCount = transport + (catapult != null && _seenCatapults.Add(catapult.Pointer) ? count : 0);
+#endif
         return count + transport;
     }
 
     private static bool LiveCatapult(Catapult catapult)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(catapult)) return false;
+#else
         if (catapult == null) return false;
+#endif
         GameObject go = catapult.gameObject;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(go) || !Il2CppFastRead.ActiveInHierarchy(go)) return false;
+        if (Il2CppFastRead.SceneHandle(go) != _scene) return false;
+#else
         if (go == null || !go.activeInHierarchy) return false;
         if (go.scene.handle != _scene) return false;
+#endif
         Transform t = catapult.transform;
+#if IL2CPP
+        return Il2CppFastRead.IsLive(t) && t.IsChildOf(_gameLayer);
+#else
         return t != null && t.IsChildOf(_gameLayer);
+#endif
     }
 
     /// <summary>
@@ -510,16 +577,36 @@ internal static class SiegeAmmoCounts
     private static bool CountsLoadedBarrel(Catapult catapult)
     {
         GameObject projectile = catapult._projectile;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(projectile) || !Il2CppFastRead.ActiveInHierarchy(projectile)) return false;
+#else
         if (projectile == null || !projectile.activeInHierarchy) return false;
+#endif
         if (projectile.GetComponent<OilBarrel>() == null) return false;   // 巨石不是油弹
         Transform spoon = catapult.spoon;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(spoon)) return false;
+#else
         if (spoon == null) return false;
+#endif
         Transform p = projectile.transform;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(p)) return false;
+#else
         if (p == null) return false;
+#endif
         Transform parent = p.parent;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(parent) || parent.Pointer != spoon.Pointer || parent.GetInstanceID() != spoon.GetInstanceID())
+#else
         if (parent == null || parent.Pointer != spoon.Pointer || parent.GetInstanceID() != spoon.GetInstanceID())
+#endif
             return false;                                                // 已离开 spoon（发射）不算
+#if IL2CPP
+        if (Il2CppFastRead.SceneHandle(projectile) != _scene) return false;
+#else
         if (projectile.scene.handle != _scene) return false;
+#endif
         return p.IsChildOf(_gameLayer);
     }
 
@@ -537,17 +624,34 @@ internal static class SiegeAmmoCounts
         int count = 0;
         foreach (RollableOilBarrel barrel in barrels)
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(barrel)) continue;
+#else
             if (barrel == null) continue;
+#endif
             GameObject go = barrel.gameObject;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(go) || !Il2CppFastRead.ActiveInHierarchy(go)) continue;                  // 池中 active=false
+            if (Il2CppFastRead.SceneHandle(go) != _scene) continue;
+#else
             if (go == null || !go.activeInHierarchy) continue;                  // 池中 active=false
             if (go.scene.handle != _scene) continue;
+#endif
             Transform t = barrel.transform;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(t)) continue;
+#else
             if (t == null) continue;
+#endif
             // 同世界层；或正好挂在原生生成容器（Pool.Spawn 的 parent = payable.transform.parent.parent）
             if (!t.IsChildOf(_gameLayer) && !SameRef(t.parent, spawnParent)) continue;
 
             PayableWorkshopBarrel owner = barrel._parentWorkshop;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(owner) || owner.Pointer != site.Pointer || owner.GetInstanceID() != siteId) continue;
+#else
             if (owner == null || owner.Pointer != site.Pointer || owner.GetInstanceID() != siteId) continue;
+#endif
 
             IntPtr ptr = barrel.Pointer;
             if (ptr == IntPtr.Zero || !_seenBarrels.Add(ptr)) continue;         // 跨站点 ptr 去重
@@ -568,15 +672,35 @@ internal static class SiegeAmmoCounts
     private static bool ValidateTarget(Target target)
     {
         GameObject go = target.Go;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(target.Payable) || !Il2CppFastRead.IsLive(go) || !Il2CppFastRead.ActiveInHierarchy(go)) return false;
+#else
         if (target.Payable == null || go == null || !go.activeInHierarchy) return false;
+#endif
         if (go.Pointer != target.GoPtr || go.GetInstanceID() != target.GoId) return false;
+#if IL2CPP
+        if (Il2CppFastRead.SceneHandle(go) != _scene) return false;
+#else
         if (go.scene.handle != _scene) return false;
+#endif
         Transform t = go.transform;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(t) || !t.IsChildOf(_gameLayer)) return false;
+#else
         if (t == null || !t.IsChildOf(_gameLayer)) return false;
+#endif
         if (target.Role == RoleCatapultBarrel)
+#if IL2CPP
+            return target.Payable.TryCast<PayableWorkshopBarrel>() is PayableWorkshopBarrel site && Il2CppFastRead.IsLive(site.catapultCounterpart);
+#else
             return target.Payable.TryCast<PayableWorkshopBarrel>() is PayableWorkshopBarrel site && site.catapultCounterpart != null;
+#endif
         FireTower tower = target.Tower;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(tower) || !Il2CppFastRead.ActiveInHierarchy(tower.gameObject)) return false;
+#else
         if (tower == null || !tower.gameObject.activeInHierarchy) return false;
+#endif
         if (tower.Pointer != target.ActorPtr || tower.GetInstanceID() != target.ActorId) return false;
         return target.Payable.TryCast<PayableComponent>() is PayableComponent component && OwnsTower(component, tower);
     }
@@ -584,7 +708,11 @@ internal static class SiegeAmmoCounts
     private static FireTower FindTower(PayableComponent component)
     {
         GameObject go = component.gameObject;
+#if IL2CPP
+        return Il2CppFastRead.IsLive(go) ? go.GetComponent<FireTower>() : null;
+#else
         return go != null ? go.GetComponent<FireTower>() : null;
+#endif
     }
 
     /// <summary>owner 精确身份：只认 _owner.Pointer == tower.Pointer（both Il2CppObjectBase）。</summary>
@@ -595,7 +723,11 @@ internal static class SiegeAmmoCounts
     }
 
     private static bool SameRef(Transform a, Transform b)
+#if IL2CPP
+        => Il2CppFastRead.IsLive(a) && Il2CppFastRead.IsLive(b) && a.Pointer == b.Pointer;
+#else
         => a != null && b != null && a.Pointer == b.Pointer;
+#endif
 
     private static void Publish()
     {

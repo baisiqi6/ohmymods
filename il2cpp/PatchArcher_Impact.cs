@@ -358,7 +358,11 @@ internal static class PatchArcher_Impact
             return;
         }
 
+#if IL2CPP
+        float now = Il2CppFastRead.TimeNow();
+#else
         float now = Time.time;
+#endif
         for (int i = 0; i < Slots.Length; i++)
         {
             Slot slot = Slots[i];

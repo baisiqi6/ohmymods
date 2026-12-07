@@ -227,7 +227,11 @@ internal static class PatchArcher_Options
     private static float MultiplierFor(Archer archer)
         => HeroArcherCombat.EffectiveMultiplier(RateMultiplier(), RateOn(), HeroArcherCombat.IsHeroActor(archer));
 
+#if IL2CPP
+    private static float Now() => Il2CppFastRead.UnscaledTimeNow();
+#else
     private static float Now() => Time.unscaledTime;
+#endif
 
     // ============================================================
     // 一、散射
@@ -873,7 +877,11 @@ internal static class PatchArcher_Options
             try
             {
                 Archer archer = receipt.Archer;
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(archer) || archer.gameObject == null)
+#else
                 if (archer == null || archer.gameObject == null)
+#endif
                 {
                     Receipts.Remove(receipt.ArcherPtr);          // 真实销毁：字段随之消失，无归还责任
                     ScratchPointers.RemoveAt(i);
@@ -980,7 +988,11 @@ internal static class PatchArcher_Options
             float multiplier = HeroArcherCombat.EffectiveMultiplier(RateMultiplier(), rateOn, isHero);
             if (multiplier <= RateMin || !HasCadenceAuthority()) return;
             if (!TimerTarget(archer)) return;
+#if IL2CPP
+            TimerProbes[archer.Pointer] = new TimerProbe { Frame = Il2CppFastRead.FrameCount(), Before = cooldown };
+#else
             TimerProbes[archer.Pointer] = new TimerProbe { Frame = Time.frameCount, Before = cooldown };
+#endif
         }
         catch (Exception e) { Fail("update-prefix", "timer snapshot failed: " + e); }
     }
@@ -996,7 +1008,11 @@ internal static class PatchArcher_Options
             TimerProbe probe;
             if (!TimerProbes.TryGetValue(pointer, out probe)) return;
             TimerProbes.Remove(pointer);
+#if IL2CPP
+            if (probe.Frame != Il2CppFastRead.FrameCount()) return; // 过期快照
+#else
             if (probe.Frame != Time.frameCount) return;          // 过期快照
+#endif
             if (!GameplayActive()) return;
             if (!TimerTarget(archer)) return;                     // 第二次守卫（含 AttackMode 复核）
             float mult = MultiplierFor(archer);
@@ -1004,7 +1020,11 @@ internal static class PatchArcher_Options
 
             float before = probe.Before;
             float after = archer._cooldown;
+#if IL2CPP
+            float delta = Il2CppFastRead.DeltaTime();
+#else
             float delta = Time.deltaTime;
+#endif
             if (delta <= 0f || before <= 0f) return;               // 本帧没有原生自减
             float observed = before - after;
             if (observed <= 0f) return;                            // 冷却被重置/外部写过
@@ -1046,10 +1066,11 @@ internal static class PatchArcher_Options
     private static bool HasCadenceAuthority()
     {
         if (!ArcherOptionsScope.IsActive) return false;
-        if (!NetworkBigBoss.HasWorldAuth) return false;
 #if IL2CPP
+        if (!Il2CppFastRead.HasWorldAuth()) return false;
         return UnityTimeRead.TimeScale() > 0f;
 #else
+        if (!NetworkBigBoss.HasWorldAuth) return false;
         return Time.timeScale > 0f;
 #endif
     }
@@ -1057,14 +1078,24 @@ internal static class PatchArcher_Options
     /// <summary>调用期 cadence 资格：当前世界存活、远程兵种、非玩家控制、非 inert/grabbed/dead。</summary>
     private static bool CadenceTarget(Archer archer)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(archer.gameObject) || !Il2CppFastRead.ActiveInHierarchy(archer.gameObject)) return false;
+#else
         if (archer == null || archer.gameObject == null || !archer.gameObject.activeInHierarchy) return false;
+#endif
         if (MusketeerIdentity.IsUnit(archer)) return false;
         if (!archer.enabled) return false;
         if (!Ranged(archer)) return false;
         Character character = archer._character;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(character) || Il2CppFastRead.CharacterInert(character) || Il2CppFastRead.CharacterGrabbed(character)) return false;
+        Damageable damageable = archer._damageable;
+        if (!Il2CppFastRead.IsLive(damageable) || Il2CppFastRead.DamageableIsDead(damageable)) return false;
+#else
         if (character == null || character.inert || character.grabbed) return false;
         Damageable damageable = archer._damageable;
         if (damageable == null || damageable.isDead) return false;
+#endif
         if (PlayerControlled(archer)) return false;
         return ArcherOptionsScope.IsCurrent(archer);
     }
@@ -1134,7 +1165,11 @@ internal static class PatchArcher_Options
     private static void PruneTimerProbes()
     {
         if (TimerProbes.Count == 0) return;
+#if IL2CPP
+        int frame = Il2CppFastRead.FrameCount();
+#else
         int frame = Time.frameCount;
+#endif
         ScratchPointers.Clear();
         foreach (var pair in TimerProbes) if (pair.Value.Frame != frame) ScratchPointers.Add(pair.Key);
         for (int i = 0; i < ScratchPointers.Count; i++) TimerProbes.Remove(ScratchPointers[i]);

@@ -458,7 +458,11 @@ internal sealed class CustomShopLighting : IDisposable
     {
         try
         {
+#if IL2CPP
+            if (_policy.Phase != CustomShopLightPhase.Attached || !Il2CppFastRead.IsLive(_prop)) return;
+#else
             if (_policy.Phase != CustomShopLightPhase.Attached || _prop == null) return;
+#endif
             if (_prop.GetInstanceID() != _propInstanceId || _prop.transform.parent != _owner)
             {
                 // Another owner adopted/replaced this prop; no subsequent sample or
@@ -466,25 +470,42 @@ internal sealed class CustomShopLighting : IDisposable
                 _prop = null; _propInstanceId = 0; _owner = null;
                 _policy.MarkAttachAborted("light-owner-changed"); LogFault(); return;
             }
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(_owner))
+#else
             if (_owner == null)
+#endif
             {
                 // owner 根已被销毁而 Root 未 Dispose：有界可见，不重建、不逐帧日志。
                 Fault("owner-lost");
                 return;
             }
+#if IL2CPP
+            var op = _policy.Tick(Il2CppFastRead.TimeNow(), canReadWorld);
+#else
             var op = _policy.Tick(Time.time, canReadWorld);
+#endif
             if (op != CustomShopLightTickOp.SampleWorld) return;
 
             bool lightsOn;
             try { lightsOn = Blender.ShouldLightsBeOn(_prop.transform.position); }
             catch (Exception e)
             {
+#if IL2CPP
+                _policy.SampleFailed(Il2CppFastRead.TimeNow(), "sample-failed:" + e.Message);
+#else
                 _policy.SampleFailed(Time.time, "sample-failed:" + e.Message);
+#endif
                 LogFault();
                 return;
             }
+#if IL2CPP
+            _policy.ApplySample(Il2CppFastRead.TimeNow(), lightsOn);
+            if (Il2CppFastRead.IsLive(_prop) && _prop.activeSelf != lightsOn) _prop.SetActive(lightsOn);
+#else
             _policy.ApplySample(Time.time, lightsOn);
             if (_prop != null && _prop.activeSelf != lightsOn) _prop.SetActive(lightsOn);
+#endif
         }
         catch (Exception e)
         {

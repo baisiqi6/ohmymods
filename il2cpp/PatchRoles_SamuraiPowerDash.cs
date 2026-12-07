@@ -65,7 +65,11 @@ internal static class PatchRoles_SamuraiPowerDash
     }
 
     private static bool Same(UnityEngine.Object a, UnityEngine.Object b) =>
+#if IL2CPP
+        Il2CppFastRead.IsLive(a) && Il2CppFastRead.IsLive(b) && a.Pointer == b.Pointer;
+#else
         a != null && b != null && a.Pointer == b.Pointer;
+#endif
 
     private static bool Eligible(Knight k)
     {
@@ -75,30 +79,58 @@ internal static class PatchRoles_SamuraiPowerDash
         var owner = k.gameObject;
         if (!Il2CppFastRead.IsLive(owner) || !Il2CppFastRead.ActiveInHierarchy(owner)) return false;
 #else
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(k) || !k.enabled || !Il2CppFastRead.IsLive(k.gameObject) || !Il2CppFastRead.ActiveInHierarchy(k.gameObject) ||
+            !ModConfig.Enabled.Value || !Il2CppFastRead.HasWorldAuth() ||
+#else
         if (k == null || !k.enabled || k.gameObject == null || !k.gameObject.activeInHierarchy ||
             !ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth ||
+#endif
             !PatchRoles_KnightStyle.TryGetResolvedStyleIndex(k, out int style) || style != 2)
             return false;
 #endif
+#if IL2CPP
+        if (k.ShouldPlayerControl() || k._beingControlled || Il2CppFastRead.KnightIsRetreating(k) || Il2CppFastRead.KnightIsCharging(k) ||
+#else
         if (k.ShouldPlayerControl() || k._beingControlled || k.isRetreating || k.isCharging ||
+#endif
             k._shouldCharge || k.GetFormation() != null || k.helPuzzlePillar != null || k._harmless)
             return false;
         var embarkee = k._embarkee;
+#if IL2CPP
+        if (embarkee != null && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee) || embarkee.IsTargetingEmbarkable || embarkee.EmbarkableTarget != null))
+#else
         if (embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable || embarkee.EmbarkableTarget != null))
+#endif
             return false;
         var c = k._character;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(c) || Il2CppFastRead.CharacterInert(c) || Il2CppFastRead.CharacterGrabbed(c) || Il2CppFastRead.CharacterStationary(c) || !Il2CppFastRead.IsLive(k._damageable) || Il2CppFastRead.DamageableIsDead(k._damageable) || !Il2CppFastRead.IsLive(k._mover))
+#else
         if (c == null || c.inert || c.grabbed || c.isStationary || k._damageable == null || k._damageable.isDead || k._mover == null)
+#endif
             return false;
         if (k._fsm == null || k._fsm._executeQueuedState) return false;
+#if IL2CPP
+        int state = Il2CppFastRead.KnightState(k._fsm);
+#else
         int state = k._fsm.Current;
+#endif
         return state == Knight.State.Stand || state == Knight.State.GoToWall || state == Knight.State.Assemble;
     }
 
     private static bool NightGuard(Knight k)
     {
         var managers = Managers.Inst;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(managers) || !Il2CppFastRead.IsLive(managers.kingdom) || Il2CppFastRead.KingdomIsDaytime(managers.kingdom))
+            return false;
+        int state = Il2CppFastRead.KnightState(k._fsm);
+        return state == Knight.State.Stand || state == Knight.State.GoToWall;
+#else
         return managers != null && managers.kingdom != null && !managers.kingdom.isDaytime &&
             (k._fsm.Current == Knight.State.Stand || k._fsm.Current == Knight.State.GoToWall);
+#endif
     }
 
     internal static void BeforeNativeUpdate(Knight knight)
@@ -110,8 +142,13 @@ internal static class PatchRoles_SamuraiPowerDash
 #if IL2CPP
             if (Actors.Count == 0) return; // No owner can have a queued night-wall handoff.
 #endif
+#if IL2CPP
+            if (!Eligible(knight) || !NightGuard(knight) || Il2CppFastRead.TimeScale() <= 0 ||
+                knight._mover._pauseTimeout > 0 || Il2CppFastRead.MoverGoalMode(knight._mover) != Mover.GoalMode.Off ||
+#else
             if (!Eligible(knight) || !NightGuard(knight) || Time.timeScale <= 0 ||
                 knight._mover._pauseTimeout > 0 || knight._mover.goalMode != Mover.GoalMode.Off ||
+#endif
                 !Actors.TryGetValue(knight.gameObject.GetInstanceID(), out var a) ||
                 !Same(a.Owner, knight) || !Same(a.ObservedMover, knight._mover) || a.Motion != null ||
                 SamuraiChoreoMotion.ActiveTrip(knight) != null ||  // 行程存续时不排队：夜墙交接等它结束
@@ -119,8 +156,13 @@ internal static class PatchRoles_SamuraiPowerDash
             knight._fsm.GoToState(Knight.State.GoToWall);
             if (Logged.Add("night-wall-queue"))
                 KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[SamuraiDash/night-wall-queue] x=" +
+#if IL2CPP
+                    Il2CppFastRead.Position(knight.transform).x + " follower=" + Il2CppFastRead.Position(a.Follower.transform).x +
+                    " goal=" + Il2CppFastRead.MoverGoalMode(knight._mover) + " state=" + knight._fsm.Current);
+#else
                     knight.transform.position.x + " follower=" + a.Follower.transform.position.x +
                     " goal=" + knight._mover.goalMode + " state=" + knight._fsm.Current);
+#endif
         }
         catch (Exception e) { Log("night-wall", e); }
     }
@@ -134,24 +176,45 @@ internal static class PatchRoles_SamuraiPowerDash
 
     private static float Distance(ActorState a)
     {
+#if IL2CPP
+        float x = Il2CppFastRead.Position(a.Owner.transform).x;
+#else
         float x = a.Owner.transform.position.x;
+#endif
         float target = a.Follower != null && a.Follower.gameObject != null
+#if IL2CPP
+            ? Il2CppFastRead.Position(a.Follower.transform).x
+#else
             ? a.Follower.transform.position.x
+#endif
             : PatchRoles_SamuraiNightFormation.HomeXOf(a.Owner);
+#if IL2CPP
+        return MathF.Abs(x - target);
+#else
         return Mathf.Abs(x - target);
+#endif
     }
 
     private static void RefreshFollower(ActorState a)
     {
+#if IL2CPP
+        if (Il2CppFastRead.TimeNow() < a.NextFollowerScan) return;
+        a.NextFollowerScan = Il2CppFastRead.TimeNow() + ScanInterval;
+#else
         if (Time.time < a.NextFollowerScan) return;
         a.NextFollowerScan = Time.time + ScanInterval;
+#endif
         Archer nearest = null;
         float distance = float.MaxValue;
         // Keep the shared cache's default three-second scene scan; only this selection runs at .2 s.
         foreach (Archer archer in UnitScanCache.GetArchers())
         {
             if (!ValidFollower(a.Owner, archer)) continue;
+#if IL2CPP
+            float d = MathF.Abs(Il2CppFastRead.Position(archer.transform).x - Il2CppFastRead.Position(a.Owner.transform).x);
+#else
             float d = Mathf.Abs(archer.transform.position.x - a.Owner.transform.position.x);
+#endif
             if (d < distance) { nearest = archer; distance = d; }
         }
         a.Follower = nearest;
@@ -182,8 +245,13 @@ internal static class PatchRoles_SamuraiPowerDash
 
     private static bool Current(MotionLease m) => !m.Retired && ReferenceEquals(m.Actor.Motion, m);
     private static bool OwnGoal(MotionLease m) => m.HasGoal && Same(m.Actor.Owner._mover, m.Mover) &&
+#if IL2CPP
+        Il2CppFastRead.MoverGoalMode(m.Mover) == Mover.GoalMode.Position && !Il2CppFastRead.IsLive(m.Mover._goalObject) &&
+        Il2CppFastRead.ApproximatelyF(m.Mover._goalPosition, m.GoalX) && Il2CppFastRead.ApproximatelyF(m.Mover._goalSpeed, m.GoalSpeed);
+#else
         m.Mover.goalMode == Mover.GoalMode.Position && m.Mover._goalObject == null &&
         Mathf.Approximately(m.Mover._goalPosition, m.GoalX) && Mathf.Approximately(m.Mover._goalSpeed, m.GoalSpeed);
+#endif
 
     private static bool ValidMotion(MotionLease m) => Current(m) && Eligible(m.Actor.Owner) &&
         Same(m.Actor.Owner._mover, m.Mover) &&
@@ -234,12 +302,20 @@ internal static class PatchRoles_SamuraiPowerDash
 
     private static float StationX(ActorState a)
     {
+#if IL2CPP
+        float x = Il2CppFastRead.Position(a.Owner.transform).x;
+#else
         float x = a.Owner.transform.position.x;
+#endif
         // The walk's station: the follower's station while one is live; otherwise the night
         // formation slot or the native guard anchor -- the walk never loses its way home just
         // because the follower died.
         float target = a.Follower != null && a.Follower.gameObject != null
+#if IL2CPP
+            ? Il2CppFastRead.Position(a.Follower.transform).x
+#else
             ? a.Follower.transform.position.x
+#endif
             : PatchRoles_SamuraiNightFormation.HomeXOf(a.Owner);
         return target - Mathf.Sign(target - x) * 2.5f;
     }
@@ -250,7 +326,11 @@ internal static class PatchRoles_SamuraiPowerDash
         var m = new MotionLease { Actor = a, Mover = k._mover, Trail = k._trail };
         a.Motion = m;
         Goal(m, StationX(a), k._runSpeed);
+#if IL2CPP
+        m.NextGoal = Il2CppFastRead.TimeNow() + ScanInterval;
+#else
         m.NextGoal = Time.time + ScanInterval;
+#endif
         LogWalk("walk", m);
     }
 
@@ -279,7 +359,11 @@ internal static class PatchRoles_SamuraiPowerDash
             && (!ModConfig.Enabled.Value || Il2CppFastRead.KnightStyle(knight) != 2)) return;
         if (!Il2CppFastRead.IsLive(knight.gameObject)) return;
 #else
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(knight) || knight.gameObject == null) return;
+#else
         if (knight == null || knight.gameObject == null) return;
+#endif
 #endif
         int id = knight.gameObject.GetInstanceID();
         Actors.TryGetValue(id, out ActorState a);
@@ -333,23 +417,48 @@ internal static class PatchRoles_SamuraiPowerDash
             // 整链删除）。
             if (distance > FollowLeash)
             {
+#if IL2CPP
+                if (Il2CppFastRead.TimeScale() <= 0 || knight._mover._pauseTimeout > 0) return;
+#else
                 if (Time.timeScale <= 0 || knight._mover._pauseTimeout > 0) return;
+#endif
                 BeginWalk(a);
                 return;
             }
+#if IL2CPP
+            if (Il2CppFastRead.TimeScale() <= 0 || knight._mover._pauseTimeout > 0 || Il2CppFastRead.TimeNow() < a.NextAttack) return;
+#else
             if (Time.timeScale <= 0 || knight._mover._pauseTimeout > 0 || Time.time < a.NextAttack) return;
+#endif
             // 2026-09-25 用户裁定（目标无关）：触发只读一次世界——存在性/方向/范围。取到
             // side 后不再持有任何目标引用；起点/终点由 SamuraiChoreoMotion 在实际刚体上冻结。
             GameObject target = ScanClosestEnemy(knight);
+#if IL2CPP
+            Damageable enemy = Il2CppFastRead.IsLive(target) ? target.GetComponent<Damageable>() : null;
+#else
             Damageable enemy = target != null ? target.GetComponent<Damageable>() : null;
+#endif
             bool valid = enemy != null && enemy.IsDamagedBy(DamageSource.Knight);
+#if IL2CPP
+            float dx = valid ? Il2CppFastRead.Position(target.transform).x - Il2CppFastRead.Position(knight.transform).x : 0f;
+            if (!valid || MathF.Abs(dx) < 1.5f || MathF.Abs(dx) > TriggerRange)
+#else
             float dx = valid ? target.transform.position.x - knight.transform.position.x : 0f;
             if (!valid || Mathf.Abs(dx) < 1.5f || Mathf.Abs(dx) > TriggerRange)
+#endif
             {
+#if IL2CPP
+                a.NextAttack = Il2CppFastRead.TimeNow() + ScanInterval;   // 落空：按扫描节奏重试
+#else
                 a.NextAttack = Time.time + ScanInterval;   // 落空：按扫描节奏重试
+#endif
                 return;
             }
+#if IL2CPP
+            a.NextAttack = Il2CppFastRead.TimeNow() + Cooldown;           // 触发成功：CD 从触发帧起算
+#else
             a.NextAttack = Time.time + Cooldown;           // 触发成功：CD 从触发帧起算
+#endif
             SamuraiChoreoMotion.TryBegin(knight, dx < 0 ? -1 : 1);
         }
         catch (Exception e)

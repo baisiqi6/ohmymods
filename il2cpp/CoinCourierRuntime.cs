@@ -534,8 +534,13 @@ internal static class CoinCourierRuntime
     {
         try
         {
+#if IL2CPP
+            if (Il2CppFastRead.TimeScale() <= 0f) return 0f;
+            float delta = Il2CppFastRead.DeltaTime();
+#else
             if (Time.timeScale <= 0f) return 0f;
             float delta = Time.deltaTime;
+#endif
             if (!float.IsFinite(delta) || delta < 0f) return 0f;
             // 卡帧上限：阶段/表现绝不在一帧内跳过多段；进入动作仍由状态机保证一次。
             return delta > 0.25f ? 0.25f : delta;
@@ -573,9 +578,15 @@ internal static class CoinCourierRuntime
         bool hasAuth;
         bool online;
         bool saving;
+#if IL2CPP
+        try { timeScaleOk = Il2CppFastRead.TimeScale() > 0f; } catch (Exception) { timeScaleOk = false; }
+        try { hasAuth = Il2CppFastRead.HasWorldAuth(); } catch (Exception) { hasAuth = false; }
+        try { online = Il2CppFastRead.IsOnline(); } catch (Exception) { online = true; }
+#else
         try { timeScaleOk = Time.timeScale > 0f; } catch (Exception) { timeScaleOk = false; }
         try { hasAuth = NetworkBigBoss.HasWorldAuth; } catch (Exception) { hasAuth = false; }
         try { online = NetworkBigBoss.IsOnline; } catch (Exception) { online = true; }
+#endif
         try { saving = IslandSaveData.isSavingGame; } catch (Exception) { saving = true; }
         bool paused = !timeScaleOk || menu;
         bool bound = _state != null;
@@ -622,8 +633,13 @@ internal static class CoinCourierRuntime
     {
         kingdom = null;
         layer = null;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(managers) || !Il2CppFastRead.IsLive(managers.game) || managers.world == null
+            || !Il2CppFastRead.IsLive(managers.kingdom) || managers.world.gameLayer == null) return false;
+#else
         if (managers == null || managers.game == null || managers.world == null
             || managers.kingdom == null || managers.world.gameLayer == null) return false;
+#endif
         kingdom = managers.kingdom;
         layer = managers.world.gameLayer;
         return true;
@@ -768,7 +784,11 @@ internal static class CoinCourierRuntime
             EnterFrozen("purse-fault");
             return;
         }
+#if IL2CPP
+        float now = Il2CppFastRead.TimeNow();
+#else
         float now = Time.time;
+#endif
         if (now >= S.CheckAt)
         {
             S.CheckAt = now + CoinCourierTiming.WaitCheckSeconds;
@@ -829,7 +849,11 @@ internal static class CoinCourierRuntime
     /// <summary>Only this runtime moves the display root. Service checks stay in TickWait.</summary>
     private static void TickLeisure(Kingdom kingdom, float delta, float now)
     {
+#if IL2CPP
+        try { S.LeisureDaytime = Il2CppFastRead.IsLive(kingdom) && kingdom.isDaytime; }
+#else
         try { S.LeisureDaytime = kingdom != null && kingdom.isDaytime; }
+#endif
         catch (Exception) { S.LeisureDaytime = false; }
         if (!S.LeisureDaytime && !AtHome()) BeginLeisureReturn();
 
@@ -967,9 +991,17 @@ internal static class CoinCourierRuntime
                 return;
             }
             if (result.Reason == CoinCourierReason.BankEmpty)
+#if IL2CPP
+                _collectBlockedUntil = Il2CppFastRead.TimeNow() + CoinCourierTiming.BankRetrySeconds;
+#else
                 _collectBlockedUntil = Time.time + CoinCourierTiming.BankRetrySeconds;
+#endif
             else
+#if IL2CPP
+                _collectBlockedUntil = Il2CppFastRead.TimeNow() + CoinCourierTiming.WaitCheckSeconds;
+#else
                 _collectBlockedUntil = Time.time + CoinCourierTiming.WaitCheckSeconds;
+#endif
             EndCollect();
             return;
         }
@@ -1131,7 +1163,11 @@ internal static class CoinCourierRuntime
             DepartHome("target-invalid");
             return;
         }
+#if IL2CPP
+        if (Il2CppFastRead.TimeNow() >= S.VisitDeadlineAt)
+#else
         if (Time.time >= S.VisitDeadlineAt)
+#endif
         {
             DepartHome("deadline");
             return;
@@ -1186,7 +1222,11 @@ internal static class CoinCourierRuntime
             S.ActionConsumed = true;
             // 每枚交接前复验：身份/朝向/配额/敌情/期限，任何一项不成立都不交接。
             if (!StillValidTarget() || CurrentSide(S.Target) != S.TargetSide || !PlanAllowsNext(purse)
+#if IL2CPP
+                || EnemyNear(S.Position) || Il2CppFastRead.TimeNow() >= S.VisitDeadlineAt)
+#else
                 || EnemyNear(S.Position) || Time.time >= S.VisitDeadlineAt)
+#endif
             {
                 S.StopDeliver = true;   // 目标失效/朝向改变/配额或钱包不允/敌近/超时：携余币回银行
                 S.AbortVisit = true;

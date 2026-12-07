@@ -525,12 +525,20 @@ internal static class HeroArcherRuntime
                 if (!_actors.TryGetValue(goId, out ActorState state)) continue;
 
                 Archer archer = state.Ref;
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(archer.gameObject) || SafePointer(archer) != state.Pointer)
+#else
                 if (archer == null || archer.gameObject == null || SafePointer(archer) != state.Pointer)
+#endif
                 {
                     Forget(state, "destroyed");
                     continue;
                 }
+#if IL2CPP
+                if (!Il2CppFastRead.ActiveInHierarchy(archer.gameObject) || !archer.enabled)
+#else
                 if (!archer.gameObject.activeInHierarchy || !archer.enabled)
+#endif
                 {
                     Forget(state, "inactive");
                     continue;
@@ -1036,8 +1044,13 @@ internal static class HeroArcherRuntime
         try
         {
             Managers managers = Managers.Inst;
+#if IL2CPP
+            World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+            Transform layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+#else
             World world = managers != null ? managers.world : null;
             Transform layer = world != null ? world.gameLayer : null;
+#endif
             return layer != null ? layer.Pointer.ToInt64() : 0L;
         }
         catch (Exception) { return 0L; }

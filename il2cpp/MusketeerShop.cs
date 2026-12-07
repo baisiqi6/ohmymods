@@ -94,7 +94,11 @@ internal static partial class MusketeerShop
                 throw new InvalidOperationException("stock cleanup pending: " + CustomShopStocks.Musket.Fault);
             if (_retiring)
             {
+#if IL2CPP
+                if (Il2CppFastRead.UnscaledTimeNow() >= _cleanupRetryAt) Clear(_retryReason);
+#else
                 if (Time.unscaledTime >= _cleanupRetryAt) Clear(_retryReason);
+#endif
                 return;
             }
             var probe = Observe(out var kingdom, out var layer);
@@ -131,7 +135,11 @@ internal static partial class MusketeerShop
                     MaintainBowCache();
                     MaintainRackLayout();
                     if (_menuSuspended) { _menuSuspended = false; Log("resume: retained same shop"); }
+#if IL2CPP
+                    _v2?.TickMerchant(Il2CppFastRead.TimeNow());
+#else
                     _v2?.TickMerchant(Time.time);
+#endif
                     bool canPurchase = CanPurchase();
                     _payable.forceBlockPayment = !canPurchase;
                     if (!canPurchase) DumpRackGate(in probe);
@@ -142,7 +150,11 @@ internal static partial class MusketeerShop
                 // header are preserved; new payment is blocked and an open one is cancelled once.
                 case HeroShopRetention.Outcome.Keep:
                 {
+#if IL2CPP
+                    if (Il2CppFastRead.IsLive(_payable)) _payable.forceBlockPayment = true;
+#else
                     if (_payable != null) _payable.forceBlockPayment = true;
+#endif
                     if (!_menuSuspended)
                     {
                         SuspendPendingTransaction();
@@ -153,8 +165,13 @@ internal static partial class MusketeerShop
                     return;
                 }
                 case HeroShopRetention.Outcome.Create:
+#if IL2CPP
+                    if (Il2CppFastRead.UnscaledTimeNow() < _retryAt || IslandSaveData.isSavingGame) return;
+                    _retryAt = Il2CppFastRead.UnscaledTimeNow() + 5f;
+#else
                     if (Time.unscaledTime < _retryAt || IslandSaveData.isSavingGame) return;
                     _retryAt = Time.unscaledTime + 5f;
+#endif
                     Create(kingdom, layer);
                     return;
                 default:
@@ -166,7 +183,11 @@ internal static partial class MusketeerShop
         {
             if (!_loggedFailure) { Log("unavailable stage=" + _createStage + ": " + e); _loggedFailure = true; }
             Clear("error");
+#if IL2CPP
+            _retryAt = Il2CppFastRead.UnscaledTimeNow() + 10f;
+#else
             _retryAt = Time.unscaledTime + 10f;
+#endif
         }
     }
 
@@ -174,17 +195,36 @@ internal static partial class MusketeerShop
     /// a MOD shop may serve a payment only in the Active outcome.</summary>
     private static HeroShopRetention.Probe Observe(out Kingdom kingdom, out Transform layer)
     {
+#if IL2CPP
+        bool hasShop = Il2CppFastRead.IsLive(_object) || Il2CppFastRead.IsLive(_kingdom);
+#else
         bool hasShop = _object != null || _kingdom != null;
+#endif
         bool contextRead = TryContext(out kingdom, out layer);
+#if IL2CPP
+        bool sameWorld = contextRead && hasShop && Il2CppFastRead.IsLive(_object) && Il2CppFastRead.IsLive(_kingdom) && Il2CppFastRead.IsLive(_layer)
+#else
         bool sameWorld = contextRead && hasShop && _object != null && _kingdom != null && _layer != null
+#endif
             && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
+#if IL2CPP
+        Game.State gameState = contextRead ? Il2CppFastRead.GameState(Managers.Inst.game) : default;
+        bool playing = contextRead && gameState == Game.State.Playing;
+        bool menu = contextRead && gameState == Game.State.Menu;
+        bool sceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object) && Il2CppFastRead.IsLive(_layer) && Il2CppFastRead.ActiveInHierarchy(_layer.gameObject);
+#else
         bool playing = contextRead && Managers.Inst.game.state == Game.State.Playing;
         bool menu = contextRead && Managers.Inst.game.state == Game.State.Menu;
         bool sceneAlive = _object != null && _object.activeInHierarchy && _layer != null && _layer.gameObject.activeInHierarchy;
+#endif
         return new HeroShopRetention.Probe
         {
             FeatureEnabled = ModConfig.Enabled.Value && ModConfig.MusketeerEnabled.Value,
+#if IL2CPP
+            Offline = !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth(),
+#else
             Offline = !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth,
+#endif
             HasShop = hasShop,
             SameScene = contextRead,
             Playing = playing,
@@ -201,10 +241,19 @@ internal static partial class MusketeerShop
     {
         kingdom = null; layer = null;
         if (!ModConfig.Enabled.Value || !ModConfig.MusketeerEnabled.Value
+#if IL2CPP
+            || Il2CppFastRead.IsOnline() || !Il2CppFastRead.HasWorldAuth()) return false;
+#else
             || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return false;
+#endif
         var managers = Managers.Inst;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(managers) || !Il2CppFastRead.IsLive(managers.game) || !Il2CppFastRead.IsLive(managers.world) || !Il2CppFastRead.IsLive(managers.payables)
+            || !Il2CppFastRead.IsLive(managers.kingdom) || !managers.kingdom.HasBorderLoaded || !Il2CppFastRead.IsLive(managers.world.gameLayer)) return false;
+#else
         if (managers == null || managers.game == null || managers.world == null || managers.payables == null
             || managers.kingdom == null || !managers.kingdom.HasBorderLoaded || managers.world.gameLayer == null) return false;
+#endif
         kingdom = managers.kingdom; layer = managers.world.gameLayer;
         return true;
     }
@@ -547,7 +596,11 @@ internal static partial class MusketeerShop
     {
         try
         {
+#if IL2CPP
+            if (_visualDiagnosticFailed || !Il2CppFastRead.IsLive(_kingdom) || !Il2CppFastRead.IsLive(_object) || !Il2CppFastRead.IsLive(_payable)) return;
+#else
             if (_visualDiagnosticFailed || _kingdom == null || _object == null || _payable == null) return;
+#endif
             int selection = (Pending(_kingdom.playerOne) ? 1 : 0) | (Pending(_kingdom.playerTwo) ? 2 : 0);
             if (selection == _visualSelection) return;
             _visualSelection = selection;
