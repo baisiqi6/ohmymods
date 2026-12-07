@@ -12,6 +12,9 @@ internal static class PopulationHud
     private static readonly string[] RoleNames = { "工匠", "弓箭手", "农民", "长枪兵", "忍者", "狂战士", "无业村民", "乞丐", "火枪手", "骑士随从", "侍从", "弩手", "宝石盾卫", "标枪兵" };
     private static readonly string[] StyleNames = { "中世纪", "死地", "幕府", "希腊", "北境", "埃及" };
     private static readonly string[] RoleText = new string[PopulationCounts.RoleCount], StyleText = new string[PopulationCounts.StyleCount + 1];
+    private static readonly CachedLabel[] RoleLabels = CreateSlots(RoleText.Length), StyleLabels = CreateSlots(StyleText.Length);
+    private static readonly CachedLabel TitleLabel = new(), ClientLabel = new(), KnightsLabel = new(),
+        BarrelsLabel = new(), FireAmmoLabel = new();
     private static string _knightsText = "";
     private static string _barrelsText = "火药桶  —", _fireAmmoText = "希腊火弹药  —";
     private static int _barrels = -1, _fireAmmo = -1;
@@ -83,24 +86,24 @@ internal static class PopulationHud
             scale = Mathf.Min(scale, Mathf.Max(1f, Screen.width - 24f) / (Width + 16f));
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
             const float x = 16f, y = 76f;
-            Label(x, 54f, "本岛人数", Gold);
+            Label(x, 54f, TitleLabel, "本岛人数", Gold);
             if (_clientUnavailable)
             {
-                Label(x, y, "联机客机人数暂不可用", Ivory, Width);
+                Label(x, y, ClientLabel, "联机客机人数暂不可用", Ivory, Width);
                 return;
             }
             for (int i = 0; i < RoleText.Length; i++)
-                Label(x + (i % 2) * 165f, y + (i / 2) * Row, RoleText[i], Ivory);
+                Label(x + (i % 2) * 165f, y + (i / 2) * Row, RoleLabels[i], RoleText[i], Ivory);
             int roleRows = (RoleText.Length + 1) / 2;
-            Label(x, y + roleRows * Row + 6f, _knightsText, Gold);
+            Label(x, y + roleRows * Row + 6f, KnightsLabel, _knightsText, Gold);
             for (int i = 0; i < StyleText.Length; i++)
                 if (!string.IsNullOrEmpty(StyleText[i]))
-                    Label(x + (i % 2) * 165f, y + (roleRows + 1) * Row + 6f + (i / 2) * Row, StyleText[i], Ivory);
+                    Label(x + (i % 2) * 165f, y + (roleRows + 1) * Row + 6f + (i / 2) * Row, StyleLabels[i], StyleText[i], Ivory);
             int styleEntries = string.IsNullOrEmpty(StyleText[PopulationCounts.StyleCount])
                 ? PopulationCounts.StyleCount : StyleText.Length;
             float ammoY = y + (roleRows + 1 + (styleEntries + 1) / 2) * Row + 12f;
-            Label(x, ammoY, _barrelsText, Ivory);
-            Label(x + 165f, ammoY, _fireAmmoText, Ivory);
+            Label(x, ammoY, BarrelsLabel, _barrelsText, Ivory);
+            Label(x + 165f, ammoY, FireAmmoLabel, _fireAmmoText, Ivory);
         }
         catch (Exception ex) { _style = null; _retryAfter = Time.unscaledTime + 1f; LogOnce(ex); }
         finally
@@ -138,12 +141,36 @@ internal static class PopulationHud
         _style.normal.textColor = Color.white;
     }
 
-    private static void Label(float x, float y, string text, Color color, float width = 161f)
+    private static CachedLabel[] CreateSlots(int count)
     {
+        var slots = new CachedLabel[count];
+        for (int i = 0; i < slots.Length; i++) slots[i] = new CachedLabel();
+        return slots;
+    }
+
+    private sealed class CachedLabel
+    {
+        private string _text;
+        private GUIContent _content;
+
+        internal GUIContent Resolve(string text)
+        {
+            text ??= "";
+            if (_content != null && ReferenceEquals(_text, text)) return _content;
+            if (_content == null) _content = new GUIContent(text);
+            else if (!string.Equals(_text, text, StringComparison.Ordinal)) _content.text = text;
+            _text = text;
+            return _content;
+        }
+    }
+
+    private static void Label(float x, float y, CachedLabel slot, string text, Color color, float width = 161f)
+    {
+        GUIContent content = slot.Resolve(text);
         GUI.contentColor = new Color(0f, 0f, 0f, 0.55f);
-        GUI.Label(new Rect(x + 1, y + 1, width, Row), text, _style);
+        GUI.Label(new Rect(x + 1, y + 1, width, Row), content, _style);
         GUI.contentColor = color;
-        GUI.Label(new Rect(x, y, width, Row), text, _style);
+        GUI.Label(new Rect(x, y, width, Row), content, _style);
     }
 
     private static void LogOnce(Exception ex)

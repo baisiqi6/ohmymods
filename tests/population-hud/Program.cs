@@ -360,8 +360,18 @@ static class Program
   {
    Time.unscaledTime=100;Actor<Farmer>(Managers.Inst);SiegeAmmoCounts.Barrels=7;SiegeAmmoCounts.FireAmmo=9;
    PopulationHud.Tick();PopulationHud.Draw();Eq(true,GUI.Labels.Any(x=>x.Text=="火药桶  7"),"barrel total");Eq(true,GUI.Labels.Any(x=>x.Text=="希腊火弹药  9"),"tower total");
+   var initialText=GUI.Labels.Select(x=>x.Text).ToArray();
+   int created=GUIContent.CreatedCount,sets=GUIContent.TextSetCount;
+   GUI.Labels.Clear();PopulationHud.Draw();
+   Eq(0,GUI.StringLabelCalls,"all HUD draws use the GUIContent overload");
+   Eq(created,GUIContent.CreatedCount,"unchanged repaint creates no content");
+   Eq(sets,GUIContent.TextSetCount,"unchanged repaint never sets text");
+   Eq(true,initialText.SequenceEqual(GUI.Labels.Select(x=>x.Text)),"unchanged repaint draws the same text");
    long version=Counts.Version;GUI.Labels.Clear();SiegeAmmoCounts.Barrels=6;Time.unscaledTime=100.1f;
-   PopulationHud.Tick();PopulationHud.Draw();Eq(version,Counts.Version,"population version unchanged");Eq(true,GUI.Labels.Any(x=>x.Text=="火药桶  6"),"consumption changes only ammo row");
+   PopulationHud.Tick();PopulationHud.Draw();Eq(version,Counts.Version,"population version unchanged");
+   Eq(created,GUIContent.CreatedCount,"barrel change reuses content");
+   Eq(sets+1,GUIContent.TextSetCount,"barrel change sets only one slot for both passes");
+   Eq(true,initialText.Select(text=>text=="火药桶  7"?"火药桶  6":text).SequenceEqual(GUI.Labels.Select(x=>x.Text)),"both passes draw the exact new barrel text and all other labels are unchanged");
    Eq(false,ModConfig.AutoRestockCatapultBarrelsEnabled.Value,"HUD never enables purchase");
    GUI.Labels.Clear();SiegeAmmoCounts.Ready=false;PopulationHud.Tick();PopulationHud.Draw();Eq(true,GUI.Labels.Any(x=>x.Text=="火药桶  —"),"unavailable is not fake zero");
   });

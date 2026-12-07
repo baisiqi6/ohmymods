@@ -28,6 +28,9 @@ internal static class CalendarHud
     private static string _dayText = "", _hourText = "", _seasonText = "", _nextText = "";
     private static string _bankText = "—";
     private static string _wallText = "未生效";
+    private static readonly CachedLabel DayLabel = new(), HourLabel = new(), SeasonLabel = new(),
+        BankLabel = new(), NextLabel = new(), BankCaptionLabel = new(), GemValueLabel = new(),
+        GemCaptionLabel = new(), WallValueLabel = new(), WallCaptionLabel = new();
 
     private static bool Enabled => ModConfig.Enabled != null && ModConfig.Enabled.Value
         && ModConfig.ShowCalendarHud != null && ModConfig.ShowCalendarHud.Value;
@@ -114,33 +117,33 @@ internal static class CalendarHud
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
             // Floating overlay: no panel frame, no background, no divider — just text, icons, track.
             // Row 1 (primary, ~18px): day | clock+hour | current season | separator | coin+balance.
-            Label(x + 14, y + 6, 96, 22, _dayText, _large, Gold);
+            Label(x + 14, y + 6, 96, 22, DayLabel, _dayText, _large, Gold);
             Icon(4, x + 112, y + 7, 16, Muted);
-            Label(x + 134, y + 6, 50, 22, _hourText, _number, Ivory);
+            Label(x + 134, y + 6, 50, 22, HourLabel, _hourText, _number, Ivory);
             int season = SeasonIndex(_snapshot.CurrentSeason);
             Color currentColor = season >= 0 ? SeasonColors[season] : Muted;
             if (season >= 0) Icon(season, x + 196, y + 8, 16, currentColor);
-            Label(x + 218, y + 6, 158, 22, _seasonText, _number, currentColor);
+            Label(x + 218, y + 6, 158, 22, SeasonLabel, _seasonText, _number, currentColor);
             if (showBank)
             {
                 Icon(6, x + 400, y + 8, 16, Gold);
-                Label(x + 424, y + 6, 114, 22, _bankText, _number, Gold);
+                Label(x + 424, y + 6, 114, 22, BankLabel, _bankText, _number, Gold);
             }
             // Row 2 (secondary, ~12px): next season | progress track | bank caption.
-            Label(x + 14, y + 31, 205, 20, _nextText, _small, Ivory);
+            Label(x + 14, y + 31, 205, 20, NextLabel, _nextText, _small, Ivory);
             Line(x + 236, y + 39, 136, 3, new Color(1, 1, 1, 0.12f));
             if (_snapshot.HasNextSeason)
                 Line(x + 236, y + 39, 136 * Mathf.Clamp01(_snapshot.Progress), 3, currentColor);
-            if (showBank) Label(x + 400, y + 31, 132, 20, "主城金库", _small, Muted);
+            if (showBank) Label(x + 400, y + 31, 132, 20, BankCaptionLabel, "主城金库", _small, Muted);
             // 储存钻石独立于主城金库：共享战役库存只显示一次，不合计本机钱包。
             float gemX = x + width - 264f;
             Icon(7, gemX, y + 8, 16, GemTint);
-            Label(gemX + 24, y + 6, 108, 22, PatchUI_CalendarGems.ValueText, _number, GemTint);
-            Label(gemX, y + 31, 132, 20, PatchUI_CalendarGems.CaptionText, _small, Ivory);
+            Label(gemX + 24, y + 6, 108, 22, GemValueLabel, PatchUI_CalendarGems.ValueText, _number, GemTint);
+            Label(gemX, y + 31, 132, 20, GemCaptionLabel, PatchUI_CalendarGems.CaptionText, _small, Ivory);
             // issue-86 外墙耐久列：值在上行、标题在下行，占用原日历右侧新增的 132px 列。
             float wallX = x + width - 132f;
-            Label(wallX + 14, y + 6, 104, 22, _wallText, _number, Gold);
-            Label(wallX + 14, y + 31, 104, 20, "外墙耐久上限", _small, Muted);
+            Label(wallX + 14, y + 6, 104, 22, WallValueLabel, _wallText, _number, Gold);
+            Label(wallX + 14, y + 31, 104, 20, WallCaptionLabel, "外墙耐久上限", _small, Muted);
         }
         catch (Exception ex) { _valid = false; _retryAfter = Time.unscaledTime + 1f; LogOnce(ex); }
         finally
@@ -151,22 +154,45 @@ internal static class CalendarHud
         }
     }
 
-    private static void Label(float x, float y, float w, float h, string text, GUIStyle style, Color color)
+    private sealed class CachedLabel
+    {
+        private string _text;
+        private GUIContent _content;
+        internal float Units { get; private set; }
+
+        internal GUIContent Resolve(string text)
+        {
+            text ??= "";
+            if (_content != null && ReferenceEquals(_text, text)) return _content;
+            if (_content == null || !string.Equals(_text, text, StringComparison.Ordinal))
+            {
+                float units = 0f;
+                foreach (char c in text) units += c > 127 ? 1f : c == ' ' ? 0.3f : 0.65f;
+                if (_content == null) _content = new GUIContent(text);
+                else _content.text = text;
+                Units = units;
+            }
+            // Tick can produce an equal string instance. Remember it for future repaints.
+            _text = text;
+            return _content;
+        }
+    }
+
+    private static void Label(float x, float y, float w, float h, CachedLabel slot, string text, GUIStyle style, Color color)
     {
         if (w <= 0 || h <= 0) return;
+        GUIContent content = slot.Resolve(text);
         GUI.contentColor = color;
         // Keep unusually long reign dates and bank balances inside their own columns without allocating styles.
         int originalSize = style.fontSize;
-        float units = 0f;
-        foreach (char c in text) units += c > 127 ? 1f : c == ' ' ? 0.3f : 0.65f;
-        style.fontSize = Mathf.Min(originalSize, Mathf.Max(10, Mathf.FloorToInt((w - 4f) / Mathf.Max(1f, units))));
+        style.fontSize = Mathf.Min(originalSize, Mathf.Max(10, Mathf.FloorToInt((w - 4f) / Mathf.Max(1f, slot.Units))));
         try
         {
             // 1px dark shadow pass first for contrast on any background.
             GUI.contentColor = new Color(0f, 0f, 0f, 0.55f);
-            GUI.Label(new Rect(x + 1, y + 1, w, h), text, style);
+            GUI.Label(new Rect(x + 1, y + 1, w, h), content, style);
             GUI.contentColor = color;
-            GUI.Label(new Rect(x, y, w, h), text, style);
+            GUI.Label(new Rect(x, y, w, h), content, style);
         }
         finally { style.fontSize = originalSize; GUI.contentColor = Color.white; }
     }
