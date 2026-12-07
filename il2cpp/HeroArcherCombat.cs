@@ -133,8 +133,12 @@ internal static class HeroArcherCombat
     {
         try
         {
-            if (!HeroPossible) return false;
-            if (archer == null || archer.gameObject == null) return false;
+#if IL2CPP
+            if (ReferenceEquals(archer, null) || ModConfig.Enabled?.Value != true
+                || ModConfig.HeroArcherEnabled?.Value != true) return false;
+#else
+            if (ReferenceEquals(archer, null) || !HeroPossible) return false;
+#endif
             return HeroArcherRuntime.IsHero(archer);
         }
         catch (Exception) { return false; }
@@ -167,8 +171,12 @@ internal static class HeroArcherCombat
     {
         try
         {
-            if (!HeroPossible) return;
-            if (archer == null || archer.gameObject == null) return;
+#if IL2CPP
+            if (ReferenceEquals(archer, null) || ModConfig.Enabled?.Value != true
+                || ModConfig.HeroArcherEnabled?.Value != true) return;
+#else
+            if (ReferenceEquals(archer, null) || !HeroPossible) return;
+#endif
             HeroArcherRuntime.Observe(archer);
         }
         catch (Exception e) { Once("observe", "observe failed; hero layer stays off for this frame: " + e); }

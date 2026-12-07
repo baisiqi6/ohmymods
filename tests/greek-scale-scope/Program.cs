@@ -40,6 +40,22 @@ static class Program
   Test("unknown then foreign restores",()=>{var m=New();Y(m,1.2f);BiomeHolder.Inst=null;Scope.Tick();World(1);Eq(.8f,m.transform.localScale.y);});
   Test("unknown native write survives foreign exit",()=>{var m=New();Y(m,1.2f);BiomeHolder.Inst=null;Scope.Tick();m.transform.localScale=new(-1,1.4f,1.4f);Scope.Maintain(m);Eq(1.4f,m.transform.localScale.y);World(1);Eq(1.4f,m.transform.localScale.y);});
   Test("paused Mover restores without native setter",()=>{var m=New();Y(m,1.2f);BiomeHolder.Inst.BiomeIndex=1;Scope.Maintain(m);Eq(.8f,m.transform.localScale.y);});
+  Test("Mover skips foreign idle and loading reads while honoring same-frame transitions",()=>{
+   World(1);
+   var m=New();var target=m.transform;
+   Scope.Register(m,1.2f);
+   int reads=target.Reads, identities=m.IdCalls;
+   Scope.Maintain(m);
+   Eq(reads,target.Reads,"foreign unowned scale reads");Eq(identities,m.IdCalls,"foreign unowned identity reads");
+   BiomeHolder.Inst.BiomeIndex=BiomeHolder.GreeceBiomeIndex;
+   Scope.Maintain(m);Vector(new(-1,1.2f,1.4f),target.localScale);
+   reads=target.Reads;identities=m.IdCalls;
+   BiomeHolder.Inst=null;
+   Scope.Maintain(m);
+   Eq(reads,target.Reads,"loading owned scale reads");Eq(identities,m.IdCalls,"loading owned identity reads");
+   BiomeHolder.Inst=new(){BiomeIndex=1};
+   Scope.Maintain(m);Vector(new(-1,.8f,1.4f),target.localScale);
+  });
   Test("paused disabled Mover restores",()=>{var m=New();Y(m,1.2f);ModConfig.Enabled.Value=false;Scope.Maintain(m);Eq(.8f,m.transform.localScale.y);});
   Test("native active Mover reset does not replace original baseline",()=>{var m=New();Y(m,1.2f);m.transform.localScale=new(1,1,1);Scope.Maintain(m);Eq(1.2f,m.transform.localScale.y);World(1);Eq(.8f,m.transform.localScale.y);Eq(1,m.transform.localScale.x);});
   Test("external y survives restoration",()=>{var m=New();Y(m,1.2f);m.transform.localScale=new(-1,1.4f,2);Scope.Restore(m.transform);Eq(1.4f,m.transform.localScale.y);Eq(2,m.transform.localScale.z);});

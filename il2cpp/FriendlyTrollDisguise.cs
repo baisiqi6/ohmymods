@@ -88,13 +88,16 @@ internal static class FriendlyTrollDisguise
         float pos, float range, TargetCacher.SearchConditionDelegate conditionDelegate,
         TargetCacher.SearchConditionDelegate ignoreDelegate, bool lowPriority)
     {
+        if (ReferenceEquals(nativeResult, null)) return null;
+        if (ModConfig.Enabled == null || !ModConfig.Enabled.Value) return nativeResult;
+#if BIE
+        if (FriendlyTrollDisguisePresence.CanRuleOutFriendlies(nativeResult)) return nativeResult;
+#endif
         if (nativeResult == null) return null;
 
         try
         {
-            if (ModConfig.Enabled == null || !ModConfig.Enabled.Value
-                || !NetworkBigBoss.HasWorldAuth)
-                return nativeResult;
+            if (!NetworkBigBoss.HasWorldAuth) return nativeResult;
             if (!IsProtectedDamageable(nativeResult)) return nativeResult;
         }
         catch
@@ -230,3 +233,97 @@ internal static class FriendlyTrollDisguise
         }
     }
 }
+
+#if BIE
+// Track active roots independently of pursuit and authority. Awake also runs on
+// an already-active root if a FriendlyTroll is added at runtime. The marker's
+// enable/disable callbacks cover pool reuse and scene activation/deactivation.
+// All tracking lives in static Pointer-keyed tables so .NET wrapper GC between
+// OnEnable and OnDisable/OnDestroy can never leak active counts.
+public sealed class FriendlyTrollDisguisePresence : MonoBehaviour
+{
+    private static readonly System.Collections.Generic.HashSet<IntPtr> Roots = new();
+    private static readonly System.Collections.Generic.HashSet<IntPtr> ActiveMarkers = new();
+    private static readonly System.Collections.Generic.Dictionary<IntPtr, IntPtr> MarkerToRoot = new();
+    private static bool _setupAttempted, _ready;
+
+    public FriendlyTrollDisguisePresence(IntPtr pointer) : base(pointer) { }
+
+    internal static bool CanRuleOutFriendlies(Damageable target)
+    {
+        if (!_ready || ActiveMarkers.Count != 0) return false;
+        if (Roots.Count == 0) return true;
+        try
+        {
+            // A pooled root can become active before its marker's OnEnable runs.
+            // In that window a result from that root still needs the full check.
+            var root = target.gameObject;
+            return !ReferenceEquals(root, null) && !Roots.Contains(root.Pointer);
+        }
+        catch { return false; }
+    }
+
+    public void OnEnable()
+    {
+        IntPtr ptr = Pointer;
+        if (ptr != IntPtr.Zero) ActiveMarkers.Add(ptr);
+    }
+
+    public void OnDisable()
+    {
+        IntPtr ptr = Pointer;
+        if (ptr != IntPtr.Zero) ActiveMarkers.Remove(ptr);
+    }
+
+    public void OnDestroy()
+    {
+        IntPtr ptr = Pointer;
+        if (ptr == IntPtr.Zero) return;
+        ActiveMarkers.Remove(ptr);
+        if (MarkerToRoot.Remove(ptr, out IntPtr rootPtr)) Roots.Remove(rootPtr);
+    }
+
+    private static void Track(FriendlyTroll troll)
+    {
+        var root = troll.gameObject;
+        IntPtr rootPtr = root.Pointer;
+        Roots.Add(rootPtr);
+        var marker = root.GetComponent<FriendlyTrollDisguisePresence>();
+        if (marker == null) marker = root.AddComponent<FriendlyTrollDisguisePresence>();
+        if (marker == null) throw new InvalidOperationException("Friendly troll presence marker unavailable");
+        IntPtr markerPtr = marker.Pointer;
+        MarkerToRoot[markerPtr] = rootPtr;
+        if (marker.isActiveAndEnabled) ActiveMarkers.Add(markerPtr);
+    }
+
+    [HarmonyPatch(typeof(FriendlyTroll), nameof(FriendlyTroll.Awake))]
+    private static class AwakePatch
+    {
+        [HarmonyPrepare]
+        private static bool Prepare()
+        {
+            if (!_setupAttempted)
+            {
+                _setupAttempted = true;
+                try
+                {
+                    Il2CppInterop.Runtime.Injection.ClassInjector.RegisterTypeInIl2Cpp<FriendlyTrollDisguisePresence>();
+                    foreach (var troll in UnityEngine.Object.FindObjectsByType<FriendlyTroll>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                        Track(troll);
+                    _ready = true;
+                }
+                catch { _ready = false; }
+            }
+            return _ready;
+        }
+
+        [HarmonyPrefix]
+        private static void Before(FriendlyTroll __instance)
+        {
+            if (!_ready) return;
+            try { Track(__instance); }
+            catch { _ready = false; }
+        }
+    }
+}
+#endif

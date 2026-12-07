@@ -55,16 +55,20 @@ internal static class HeroArcherTowerPolicy
     {
         try
         {
-            if (!HeroArcherRuntime.Enabled) { Releases.Clear(); return; }
-            if (!IsProtected(archer))
+            if (Releases.Count != 0 && !HeroArcherRuntime.Enabled) { Releases.Clear(); return; }
+            if (ReferenceEquals(archer, null)) return;
+            if (!HeroRecruitment.IsPurchased(archer))
             {
-                if (Releases.Count > 0 && archer != null)
+                // Only a previously released actor can own a retry receipt.
+                foreach (var pair in Releases)
                 {
-                    var unprotectedRoot = archer.gameObject;
-                    if (unprotectedRoot != null) Releases.Remove(unprotectedRoot.GetInstanceID());
+                    if (pair.Value.Actor != archer.Pointer) continue;
+                    Releases.Remove(pair.Key);
+                    break;
                 }
                 return;
             }
+            if (!HeroArcherRuntime.Enabled) return;
             var root = archer.gameObject;
             if (root == null) return;
             int id = root.GetInstanceID();
