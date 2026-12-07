@@ -12,11 +12,17 @@ internal static class PatchRoles_GreekFire
     private sealed class OwnerState
     {
         internal Knight Knight;
+#if IL2CPP
+        internal IntPtr Pointer;
+#endif
         internal int Id;
         internal float NextTryAt, NextCheck;
         internal bool Casting;
     }
     private static readonly Dictionary<int, OwnerState> States = new();
+#if IL2CPP
+    private static readonly HashSet<IntPtr> TrackedOwners = new();
+#endif
     private static readonly HashSet<string> Logged = new();
     private static BuffData Original, Clone;
     private static float NextAssetTry;
@@ -28,8 +34,24 @@ internal static class PatchRoles_GreekFire
         if (Logged.Add(key)) KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[GreekFire] " + message);
     }
     private static bool Same(UnityEngine.Object a, UnityEngine.Object b) => a != null && b != null && a.Pointer == b.Pointer;
-    private static bool Live(Component c) => c != null && c.gameObject != null && c.gameObject.activeInHierarchy;
-    private static bool Enabled() => ModConfig.Enabled.Value && NetworkBigBoss.HasWorldAuth && Time.timeScale > 0;
+    private static bool Live(Component c)
+    {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(c)) return false;
+        var owner = c.gameObject;
+        return Il2CppFastRead.IsLive(owner) && Il2CppFastRead.ActiveInHierarchy(owner);
+#else
+        return c != null && c.gameObject != null && c.gameObject.activeInHierarchy;
+#endif
+    }
+    private static bool Enabled()
+    {
+#if IL2CPP
+        return ModConfig.Enabled.Value && Il2CppFastRead.HasWorldAuth() && Il2CppFastRead.TimeScale() > 0;
+#else
+        return ModConfig.Enabled.Value && NetworkBigBoss.HasWorldAuth && Time.timeScale > 0;
+#endif
+    }
     private static bool Eligible(Knight k) => Enabled() && Live(k) && k.enabled &&
         PatchRoles_KnightStyle.TryGetResolvedStyleIndex(k, out int style) && style == 3 &&
         k._character != null && !k._character.inert && !k._character.grabbed && !k._harmless &&
@@ -142,15 +164,31 @@ internal static class PatchRoles_GreekFire
     {
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(knight)) return;
+            // Existing owners must still honor their poll/cooldown when restyled.
+            if (!ModConfig.Enabled.Value) return;
+            if (!TrackedOwners.Contains(knight.Pointer) && Il2CppFastRead.KnightStyle(knight) != 3) return;
+#endif
             if (!Enabled() || !Live(knight)) return;
             int id = knight.gameObject.GetInstanceID();
             if (!States.TryGetValue(id, out var state) || !Same(state.Knight, knight))
             {
                 if (!Eligible(knight)) return;
+#if IL2CPP
+                if (state != null) TrackedOwners.Remove(state.Pointer);
+                state = new OwnerState { Knight = knight, Id = id, Pointer = knight.Pointer };
+                TrackedOwners.Add(state.Pointer);
+#else
                 state = new OwnerState { Knight = knight, Id = id };
+#endif
                 States[id] = state;
             }
+#if IL2CPP
+            float now = Il2CppFastRead.TimeNow();
+#else
             float now = Time.time;
+#endif
             if (state.Casting || now < state.NextTryAt || now < state.NextCheck) return;
             state.NextCheck = now + PollInterval;
             if (!Eligible(knight) || !KnightReady(knight)) return;
@@ -198,7 +236,13 @@ internal static class PatchRoles_GreekFire
     {
         if (knight == null || knight.gameObject == null) return;
         int id = knight.gameObject.GetInstanceID();
-        if (States.TryGetValue(id, out var state) && Same(state.Knight, knight)) States.Remove(id);
+        if (States.TryGetValue(id, out var state) && Same(state.Knight, knight))
+        {
+            States.Remove(id);
+#if IL2CPP
+            TrackedOwners.Remove(state.Pointer);
+#endif
+        }
         // Leave shared FireAttacks to native Buffable cleanup; it may belong to the original artifact.
     }
 }

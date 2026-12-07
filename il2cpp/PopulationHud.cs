@@ -32,17 +32,17 @@ internal static class PopulationHud
         try
         {
             bool enabled = Enabled;
-            if (enabled && Time.unscaledTime < _tickRetryAfter) { _valid = false; return; }
+            if (enabled && UnscaledTimeNow() < _tickRetryAfter) { _valid = false; return; }
             bool ammoDemand = enabled || (ModConfig.Enabled != null && ModConfig.Enabled.Value
                 && ((ModConfig.AutoRestockCatapultBarrelsEnabled != null && ModConfig.AutoRestockCatapultBarrelsEnabled.Value)
                     || (ModConfig.AutoRestockFireTowerAmmoEnabled != null && ModConfig.AutoRestockFireTowerAmmoEnabled.Value)));
             var managers = enabled || ammoDemand ? Managers.Inst : null;
-            bool ammoReady = SiegeAmmoCounts.Refresh(managers, ammoDemand, Time.unscaledTime);
+            bool ammoReady = SiegeAmmoCounts.Refresh(managers, ammoDemand, UnscaledTimeNow());
             int barrels = ammoReady ? SiegeAmmoCounts.Count(6) : -1;
             int fireAmmo = ammoReady ? SiegeAmmoCounts.Count(7) : -1;
             if (_barrels != barrels) { _barrels = barrels; _barrelsText = barrels >= 0 ? "火药桶  " + barrels : "火药桶  —"; }
             if (_fireAmmo != fireAmmo) { _fireAmmo = fireAmmo; _fireAmmoText = fireAmmo >= 0 ? "希腊火弹药  " + fireAmmo : "希腊火弹药  —"; }
-            bool ready = PopulationCounts.Refresh(enabled ? managers : null, enabled, Time.unscaledTime);
+            bool ready = PopulationCounts.Refresh(enabled ? managers : null, enabled, UnscaledTimeNow());
             _clientUnavailable = enabled && PopulationCounts.ClientUnavailable;
             _valid = enabled && (ready || _clientUnavailable);
             if (_clientUnavailable) return;
@@ -64,13 +64,23 @@ internal static class PopulationHud
                     + string.Join("; ", RoleText) + "; " + _knightsText + "; " + string.Join("; ", StyleText));
             }
         }
-        catch (Exception ex) { _valid = false; _tickRetryAfter = Time.unscaledTime + 1f; LogOnce(ex); }
+        catch (Exception ex) { _valid = false; _tickRetryAfter = UnscaledTimeNow() + 1f; LogOnce(ex); }
+    }
+
+    private static float UnscaledTimeNow()
+    {
+#if IL2CPP
+        return Il2CppFastRead.UnscaledTimeNow();
+#else
+        return Time.unscaledTime;
+#endif
     }
 
     internal static void Draw()
     {
-        if (!_valid || Event.current == null || Event.current.type != EventType.Repaint
-            || Time.unscaledTime < _retryAfter) return;
+        if (!_valid) return;
+        Event ev = Event.current;
+        if (ReferenceEquals(ev, null) || ev.type != EventType.Repaint || UnscaledTimeNow() < _retryAfter) return;
         GUISkin savedSkin = GUI.skin;
         Color savedColor = GUI.color, savedContent = GUI.contentColor, savedBackground = GUI.backgroundColor;
         Matrix4x4 savedMatrix = GUI.matrix;
@@ -82,8 +92,13 @@ internal static class PopulationHud
             GUI.color = GUI.contentColor = GUI.backgroundColor = Color.white;
             GUI.enabled = true;
             GUI.depth = -20;
-            float scale = Mathf.Clamp(Mathf.Min(Screen.width / 1280f, Screen.height / 720f), 0.45f, 2f);
-            scale = Mathf.Min(scale, Mathf.Max(1f, Screen.width - 24f) / (Width + 16f));
+#if IL2CPP
+            int screenWidth = Il2CppFastRead.ScreenWidth(), screenHeight = Il2CppFastRead.ScreenHeight();
+#else
+            int screenWidth = Screen.width, screenHeight = Screen.height;
+#endif
+            float scale = Mathf.Clamp(Mathf.Min(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f);
+            scale = Mathf.Min(scale, Mathf.Max(1f, screenWidth - 24f) / (Width + 16f));
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
             const float x = 16f, y = 76f;
             Label(x, 54f, TitleLabel, "本岛人数", Gold);
@@ -105,7 +120,7 @@ internal static class PopulationHud
             Label(x, ammoY, BarrelsLabel, _barrelsText, Ivory);
             Label(x + 165f, ammoY, FireAmmoLabel, _fireAmmoText, Ivory);
         }
-        catch (Exception ex) { _style = null; _retryAfter = Time.unscaledTime + 1f; LogOnce(ex); }
+        catch (Exception ex) { _style = null; _retryAfter = UnscaledTimeNow() + 1f; LogOnce(ex); }
         finally
         {
             GUI.skin = savedSkin; GUI.color = savedColor; GUI.contentColor = savedContent;

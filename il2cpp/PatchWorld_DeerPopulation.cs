@@ -29,6 +29,10 @@ internal static class PatchWorld_DeerPopulation
     private static readonly Dictionary<IntPtr, ulong> Active = new();
     // Only failed cleanup fields are retained here; normal Update invocations use the stack's struct state.
     private static readonly Dictionary<IntPtr, Lease> Pending = new();
+#if IL2CPP
+    private const int PrefabCacheLimit = 64;
+    private static readonly Dictionary<IntPtr, (IntPtr Engine, bool Ordinary)> PrefabKinds = new();
+#endif
     private static ulong _nextToken;
     private static bool _loggedApplied, _loggedFailure;
 
@@ -38,6 +42,9 @@ internal static class PatchWorld_DeerPopulation
         internal GameObject Object;
         internal IntPtr ControllerPtr, ObjectPtr;
         internal int ControllerId, ObjectId;
+#if IL2CPP
+        internal IntPtr ControllerEngine, ObjectEngine;
+#endif
         internal ulong Token;
         internal byte Written;
         internal float Density, WinterDefault, WinterSpecial, Interval;
@@ -50,8 +57,8 @@ internal static class PatchWorld_DeerPopulation
 #if ANDROID
     /// <summary>
     /// 一次应用日志的 ANDROID 证据：只记录同一次 Eligible 实际读取/判定的值
-    /// （scope id 用 lease.ObjectId；此处不含任何跨调用状态）。分类真值只在实际
-    /// GetComponent/IsChildOf/scene 读取后记录，日志阶段零再读。
+    /// （scope id 用 lease.ObjectId）。分类可复用已观测的 prefab 资产分类；
+    /// scene/parent 来自本次 Eligible，日志阶段零再读。
     /// </summary>
     internal struct ScopeEvidence
     {
@@ -82,7 +89,11 @@ internal static class PatchWorld_DeerPopulation
             // pointer/token/identity 清理路径，只归还自己已借的 bits。
             if (!DeerPopulationRequested() && Active.Count == 0 && Pending.Count == 0) return;
 #endif
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(controller)) return;
+#else
             if (controller == null) return;
+#endif
             IntPtr pointer = controller.Pointer;
             if (pointer == IntPtr.Zero || Active.ContainsKey(pointer)) return;
             // Reentrant native Update must never restore the outer invocation's borrowed inputs.
@@ -113,10 +124,25 @@ internal static class PatchWorld_DeerPopulation
 
             ulong token = ++_nextToken;
             if (token == 0) token = ++_nextToken;
+#if IL2CPP
+            IntPtr controllerEngine = controller.m_CachedPtr, objectEngine = go.m_CachedPtr;
+            bool needsIds = controllerEngine == IntPtr.Zero || objectEngine == IntPtr.Zero;
+#endif
             lease = new Lease
             {
                 Controller = controller, Object = go, ControllerPtr = pointer, ObjectPtr = go.Pointer,
+#if IL2CPP
+                ControllerEngine = controllerEngine, ObjectEngine = objectEngine,
+                ControllerId = needsIds ? controller.GetInstanceID() : 0,
+#if ANDROID
+                ObjectId = needsIds || !_loggedApplied ? go.GetInstanceID() : 0,
+#else
+                ObjectId = needsIds ? go.GetInstanceID() : 0,
+#endif
+                Token = token,
+#else
                 ControllerId = controller.GetInstanceID(), ObjectId = go.GetInstanceID(), Token = token,
+#endif
                 Density = density, WinterDefault = winterDefault, WinterSpecial = winterSpecial, Interval = interval,
                 AppliedDensity = appliedDensity, AppliedWinterDefault = appliedDefault,
                 AppliedWinterSpecial = appliedSpecial, AppliedInterval = appliedInterval
@@ -151,6 +177,35 @@ internal static class PatchWorld_DeerPopulation
         // Android 平台 config 门在 native eligibility 之前：关闭时零 native 读取。
         if (!DeerPopulationRequested()) return false;
 #endif
+#if IL2CPP
+        if (ModConfig.Enabled == null || !ModConfig.Enabled.Value || controller.useBiomeCritters
+            || !Il2CppFastRead.HasWorldAuth() || !controller.enabled || Il2CppFastRead.BiomeIndex() < 0) return false;
+        Managers managers = Managers.Inst;
+        if (!Il2CppFastRead.IsLive(managers)) return false;
+        World world = managers.world;
+        Game game = managers.game;
+        if (!Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(game) || !game.playingOrInMenuWithClient) return false;
+        Transform layer = world.gameLayer;
+        if (!Il2CppFastRead.IsLive(layer)) return false;
+        go = controller.gameObject;
+        if (!Il2CppFastRead.IsLive(go) || !Il2CppFastRead.ActiveInHierarchy(go)) return false;
+        var layerObject = layer.gameObject;
+        if (!Il2CppFastRead.IsLive(layerObject)) return false;
+        int handle = Il2CppFastRead.SceneHandle(go);
+        if (handle != Il2CppFastRead.SceneHandle(layerObject)) return false;
+        Transform transform = go.transform;
+        var parent = transform.parent;
+        if (!(Il2CppFastRead.IsLive(parent) && parent.Pointer == layer.Pointer) && !transform.IsChildOf(layer))
+            return false;
+        prefab = controller.prefab;
+        if (!IsOrdinaryDeer(prefab)) return false;
+#if ANDROID
+        evidence.SceneHandle = handle;
+        evidence.ChildOfLayer = evidence.PrefabDeer = true;
+        evidence.PrefabSteed = evidence.PrefabHind = false; // Implied by the verified ordinary-deer classification.
+#endif
+        return true;
+#else
         if (ModConfig.Enabled == null || !ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth
             || controller == null || !controller.enabled || controller.useBiomeCritters) return false;
         BiomeHolder biome = BiomeHolder.Inst;
@@ -188,7 +243,29 @@ internal static class PatchWorld_DeerPopulation
         return prefab != null && prefab.GetComponent<Deer>() != null
             && prefab.GetComponent<Steed>() == null && prefab.GetComponent<Hind>() == null;
 #endif
+#endif
     }
+
+#if IL2CPP
+    private static bool IsOrdinaryDeer(GameObject prefab)
+    {
+        if (!Il2CppFastRead.IsLive(prefab)) return false;
+        IntPtr pointer = prefab.Pointer, engine = prefab.m_CachedPtr;
+        if (pointer != IntPtr.Zero && engine != IntPtr.Zero
+            && PrefabKinds.TryGetValue(pointer, out var cached) && cached.Engine == engine)
+            return cached.Ordinary;
+        bool ordinary = Il2CppFastRead.IsLive(prefab.GetComponent<Deer>())
+            && !Il2CppFastRead.IsLive(prefab.GetComponent<Steed>())
+            && !Il2CppFastRead.IsLive(prefab.GetComponent<Hind>());
+        // A scene instance is not an immutable asset (e.g. callers can change its components).
+        if (pointer != IntPtr.Zero && engine != IntPtr.Zero && Il2CppFastRead.SceneHandle(prefab) == 0)
+        {
+            if (PrefabKinds.Count >= PrefabCacheLimit) PrefabKinds.Clear();
+            PrefabKinds[pointer] = (engine, ordinary);
+        }
+        return ordinary;
+    }
+#endif
 
     private static bool ValidDensity(float original, float applied)
         => float.IsFinite(original) && original >= 0f && float.IsFinite(applied);
@@ -252,10 +329,22 @@ internal static class PatchWorld_DeerPopulation
     private static bool SameIdentity(Lease lease, PopulationController controller)
     {
         GameObject go = lease.Object;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(controller) || !Il2CppFastRead.IsLive(go)
+            || controller.Pointer != lease.ControllerPtr || go.Pointer != lease.ObjectPtr)
+            return false;
+        GameObject owner = controller.gameObject;
+        if (!Il2CppFastRead.IsLive(owner) || owner.Pointer != lease.ObjectPtr) return false;
+        if (lease.ControllerEngine != IntPtr.Zero && lease.ObjectEngine != IntPtr.Zero)
+            return controller.m_CachedPtr == lease.ControllerEngine && go.m_CachedPtr == lease.ObjectEngine
+                && owner.m_CachedPtr == lease.ObjectEngine;
+        return controller.GetInstanceID() == lease.ControllerId && go.GetInstanceID() == lease.ObjectId;
+#else
         return controller != null && go != null && controller.Pointer == lease.ControllerPtr
             && go.Pointer == lease.ObjectPtr && controller.GetInstanceID() == lease.ControllerId
             && go.GetInstanceID() == lease.ObjectId && controller.gameObject != null
             && controller.gameObject.Pointer == lease.ObjectPtr;
+#endif
     }
 
     private static void LogApplied(GameObject prefab, Lease lease)

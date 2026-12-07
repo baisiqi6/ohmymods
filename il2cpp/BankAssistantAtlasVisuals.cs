@@ -148,13 +148,21 @@ internal static class BankAssistantAtlasVisuals
     /// 每个 LateUpdate 一次的显示提交（槽位 4..7、当前希腊层的活动 actor）。只写 sprite；失败绝不抛给调用方。
     /// </summary>
     internal static void Tick(GameObject actor, int slot, bool allowLeisure)
+        => TickCore(actor, slot, allowLeisure, layerChecked: false);
+
+#if IL2CPP
+    internal static void TickInCurrentLayer(GameObject actor, int slot, bool allowLeisure)
+        => TickCore(actor, slot, allowLeisure, layerChecked: true);
+#endif
+
+    private static void TickCore(GameObject actor, int slot, bool allowLeisure, bool layerChecked)
     {
         try
         {
-            if (actor == null || slot < FirstSlot || slot > LastSlot) return;
+            if (!Live(actor) || slot < FirstSlot || slot > LastSlot) return;
             if (!BankAssistantAtlasMetadata.TryGetStyle(slot, out BankAssistantAtlasStyle style)) return;
             // world/scope 门：非当前希腊层/场景/活动对象只清状态，不创建也不推进本实例状态。
-            if (!GreekBankScope.IsActive || !GreekBankScope.IsInCurrentLayer(actor))
+            if (!layerChecked && (!GreekBankScope.IsActive || !GreekBankScope.IsInCurrentLayer(actor)))
             {
                 Forget(actor);
                 return;
@@ -172,23 +180,23 @@ internal static class BankAssistantAtlasVisuals
                 state = new ActorState { Pointer = actor.Pointer };
                 States[instanceId] = state;
             }
-            if (state.Renderer == null) state.Renderer = actor.GetComponent<SpriteRenderer>();
+            if (!Live(state.Renderer)) state.Renderer = actor.GetComponent<SpriteRenderer>();
             SpriteRenderer renderer = state.Renderer;
-            if (renderer == null) return;
-            if (state.Animator == null) state.Animator = actor.GetComponent<Animator>();
+            if (!Live(renderer)) return;
+            if (!Live(state.Animator)) state.Animator = actor.GetComponent<Animator>();
             Animator animator = state.Animator;
 
             if (!TryResolveNativeSample(animator, out BankAssistantAtlasAction action, out float phaseSeconds))
             {
                 // 未知/不可读原生状态：取消闲暇并且本帧不提交 sprite（不猜动作、不用旧帧/首帧冒充）。
-                if (state.Leisure != null) state.Leisure.Tick(Time.deltaTime, false);
+                if (state.Leisure != null) state.Leisure.Tick(DeltaTime(), false);
                 WarnOnce("native sample unresolved (state hash/phase unreadable); sprite held back this frame");
                 return;
             }
 
             if (state.Leisure == null) state.Leisure = new CharacterLeisureClock(instanceId);
             // 闲暇必须同时：调用方许可 + 原生确认 Idle；许可撤销立即取消（不依赖 Idle 相位推进）。
-            int leisureValue = state.Leisure.Tick(Time.deltaTime,
+            int leisureValue = state.Leisure.Tick(DeltaTime(),
                 allowLeisure && action == BankAssistantAtlasAction.Idle);
 
             int frame;
@@ -214,7 +222,7 @@ internal static class BankAssistantAtlasVisuals
                 return;
             }
             Sprite desired = sprites[frame];
-            if (desired == null)
+            if (!Live(desired))
             {
                 // 区分两类原因：托管表项真为 null（从未写入）vs 代理仍在但原生对象已被回收
                 // （Unity 运算符把已销毁对象判为 null；此处不推断确切卸载者）。Unity 运算符
@@ -244,7 +252,7 @@ internal static class BankAssistantAtlasVisuals
     /// 旧 life 的滞后回调（pointer 已不同）不得清新 life 的状态。</summary>
     internal static void Forget(GameObject actor)
     {
-        if (actor == null) return;
+        if (!Live(actor)) return;
         try
         {
             int instanceId = actor.GetInstanceID();
@@ -262,7 +270,7 @@ internal static class BankAssistantAtlasVisuals
     {
         try
         {
-            return Time.timeScale <= 0f || IslandSaveData.isSavingGame
+            return TimeScale() <= 0f || IslandSaveData.isSavingGame
                 || Managers.Inst?.game?.state != Game.State.Playing;
         }
         catch (Exception)
@@ -280,7 +288,7 @@ internal static class BankAssistantAtlasVisuals
     {
         action = BankAssistantAtlasAction.Idle;
         phaseSeconds = 0f;
-        if (animator == null) return false;
+        if (!Live(animator)) return false;
         int hash;
         float normalizedTime;
         float clipLength;
@@ -335,8 +343,8 @@ internal static class BankAssistantAtlasVisuals
         // 速度/timeScale/dt 都先在原始 float 上验有限正，归一与 cap 全程 double：
         // 客户端 (double)speed/(double)scale 不会在极端 float 组合下先溢出成 inf。
         float speed = state.Animator.GetFloat(HashSpeed);
-        float scale = Time.timeScale;
-        float dt = Time.deltaTime;
+        float scale = TimeScale();
+        float dt = DeltaTime();
         bool advance = !BankAssistantTeleportVisuals.IsWaiting(slot)
             && float.IsFinite(dt) && dt > 0f
             && float.IsFinite(scale) && scale > 0f
@@ -344,7 +352,7 @@ internal static class BankAssistantAtlasVisuals
         if (advance)
         {
             double normalized = speed;
-            if (!NetworkBigBoss.HasWorldAuth)
+            if (!HasWorldAuth())
             {
                 // 客户端 Speed = |dx|/unscaledElapsed（PositionSync 补间写入），除以 timeScale 归一 game 秒。
                 normalized = (double)speed / (double)scale;
@@ -359,6 +367,42 @@ internal static class BankAssistantAtlasVisuals
         else if (index >= BankAssistantAtlasMetadata.FramesPerAction) index = BankAssistantAtlasMetadata.FramesPerAction - 1;
         frame = (int)action * BankAssistantAtlasMetadata.FramesPerAction + index;
         return true;
+    }
+
+    private static bool Live(UnityEngine.Object obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(obj);
+#else
+        return obj != null;
+#endif
+    }
+
+    private static float TimeScale()
+    {
+#if IL2CPP
+        return Il2CppFastRead.TimeScale();
+#else
+        return Time.timeScale;
+#endif
+    }
+
+    private static float DeltaTime()
+    {
+#if IL2CPP
+        return Il2CppFastRead.DeltaTime();
+#else
+        return Time.deltaTime;
+#endif
+    }
+
+    private static bool HasWorldAuth()
+    {
+#if IL2CPP
+        return Il2CppFastRead.HasWorldAuth();
+#else
+        return NetworkBigBoss.HasWorldAuth;
+#endif
     }
 
     private static bool TryDecodeSheet(BankAssistantAtlasStyle style, out Sprite[] sprites, out Texture2D texture)

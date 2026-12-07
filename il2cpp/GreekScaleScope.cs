@@ -62,34 +62,17 @@ internal static class GreekScaleScope
             // All-world ownership follows the mod switch only; loading worlds keep
             // their retained ownership while the switch is unknown.
             if (requestScope == RequestScope.EnabledAllWorlds) return Scope.Active;
+#if IL2CPP
+            int index = Il2CppFastRead.BiomeIndex();
+#else
             var biome = BiomeHolder.Inst;
             if (ReferenceEquals(biome, null)) return Scope.Unknown;
-#if IL2CPP
-            if (biome.m_CachedPtr == IntPtr.Zero && biome == null) return Scope.Unknown;
+            int index = biome.BiomeIndex;
 #endif
-            int index = ReadBiomeIndex(biome);
             if (index < 0) return Scope.Unknown;
             return index == BiomeHolder.GreeceBiomeIndex ? Scope.Active : Scope.Inactive;
         }
         catch (Exception e) { ReportFailure(e); return Scope.Unknown; }
-    }
-
-    private static int ReadBiomeIndex(BiomeHolder biome)
-    {
-#if IL2CPP
-        // The native getter reads the live campaign field under offline authority
-        // when no override or host biome index is active.
-        if (biome.biomeIndexOverride < 0 && biome.hostNewBiomeIndex < 0)
-        {
-            var network = NetworkBigBoss.Instance;
-            if (!ReferenceEquals(network, null) && ReferenceEquals(network._activeNetRouter, null))
-            {
-                var campaign = CampaignSaveData.current;
-                if (!ReferenceEquals(campaign, null)) return campaign.biomeIndex;
-            }
-        }
-#endif
-        return biome.BiomeIndex;
     }
 
     private static void ReportScopeConflict(Transform target)
@@ -145,6 +128,10 @@ internal static class GreekScaleScope
 
     public static void ApplyY(Transform target, float y)
     {
+#if IL2CPP
+        // Knight style commits/strips pass through these scale lifecycle calls.
+        Il2CppFastRead.InvalidateKnightStyles();
+#endif
         var request = Get(target, RequestScope.GreekOnly);
         if (request == null) return;
         request.Desired.y = y;
@@ -463,6 +450,10 @@ internal static class GreekScaleScope
     /// <summary>Explicit removal cancels the request; scope suspension retains it.</summary>
     public static void Restore(Transform target)
     {
+#if IL2CPP
+        // Knight style commits/strips pass through these scale lifecycle calls.
+        Il2CppFastRead.InvalidateKnightStyles();
+#endif
         if (!Identify(target, out var key) || !Requests.TryGetValue(key, out var request)) return;
         request.Axes = 0;
         UnbindMover(request);
@@ -633,16 +624,21 @@ internal static class GreekScaleScope
         Scope enabled = CurrentScope(RequestScope.EnabledAllWorlds);
         bool greekChanged = greek != _lastGreekScope;
         bool enabledChanged = enabled != _lastEnabledScope;
-        bool prune = Time.frameCount >= _nextPruneFrame;
-        bool retry = _pending && (prune || Time.frameCount >= _nextRetryFrame);
+#if IL2CPP
+        int frame = Il2CppFastRead.FrameCount();
+#else
+        int frame = Time.frameCount;
+#endif
+        bool prune = frame >= _nextPruneFrame;
+        bool retry = _pending && (prune || frame >= _nextRetryFrame);
         if (!greekChanged && !enabledChanged && !prune && !retry) return;
         // A persistently inaccessible wrapper must not turn this into an every-frame
         // registry traversal. Scope changes remain immediate; failed work backs off.
         _pending = false;
-        _nextRetryFrame = Time.frameCount + 30;
+        _nextRetryFrame = frame + 30;
         _lastGreekScope = greek;
         _lastEnabledScope = enabled;
-        if (prune) _nextPruneFrame = Time.frameCount + 300;
+        if (prune) _nextPruneFrame = frame + 300;
         var dead = new List<Request>();
         foreach (var pair in Requests)
         {
@@ -676,10 +672,185 @@ internal static unsafe class UnityTimeRead
     internal static float TimeNow() => ScaledTime != null ? ScaledTime() : Time.time;
     internal static float TimeScale() => Scale != null ? Scale() : Time.timeScale;
 
-    private static IntPtr Resolve(string name)
+    internal static IntPtr Resolve(string name)
     {
         try { return Il2CppInterop.Runtime.IL2CPP.il2cpp_resolve_icall(name); }
         catch { return IntPtr.Zero; }
+    }
+}
+
+internal static unsafe class Il2CppFastRead
+{
+    private static readonly delegate* unmanaged[Cdecl]<float> UnscaledTime =
+        (delegate* unmanaged[Cdecl]<float>)UnityTimeRead.Resolve("UnityEngine.Time::get_unscaledTime()");
+    private static readonly delegate* unmanaged[Cdecl]<float> Delta =
+        (delegate* unmanaged[Cdecl]<float>)UnityTimeRead.Resolve("UnityEngine.Time::get_deltaTime()");
+    private static readonly delegate* unmanaged[Cdecl]<int> Frame =
+        (delegate* unmanaged[Cdecl]<int>)UnityTimeRead.Resolve("UnityEngine.Time::get_frameCount()");
+    private static readonly delegate* unmanaged[Cdecl]<int> Width =
+        (delegate* unmanaged[Cdecl]<int>)UnityTimeRead.Resolve("UnityEngine.Screen::get_width()");
+    private static readonly delegate* unmanaged[Cdecl]<int> Height =
+        (delegate* unmanaged[Cdecl]<int>)UnityTimeRead.Resolve("UnityEngine.Screen::get_height()");
+    private static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> Active =
+        (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.GameObject::get_activeInHierarchy_Injected");
+
+    internal static float TimeNow() => UnityTimeRead.TimeNow();
+    internal static float UnscaledTimeNow() => UnscaledTime != null ? UnscaledTime() : Time.unscaledTime;
+    internal static float DeltaTime() => Delta != null ? Delta() : Time.deltaTime;
+    internal static float TimeScale() => UnityTimeRead.TimeScale();
+    internal static int FrameCount() => Frame != null ? Frame() : Time.frameCount;
+    internal static int ScreenWidth() => Width != null ? Width() : Screen.width;
+    internal static int ScreenHeight() => Height != null ? Height() : Screen.height;
+
+    internal static bool IsLive(UnityEngine.Object obj) =>
+        !ReferenceEquals(obj, null) && (obj.m_CachedPtr != IntPtr.Zero || obj != null);
+
+    internal static bool ActiveInHierarchy(GameObject obj)
+    {
+        IntPtr ptr = obj.m_CachedPtr;
+        return Active != null && ptr != IntPtr.Zero ? Active(ptr) != 0 : obj.activeInHierarchy;
+    }
+
+    internal static int SceneHandle(GameObject obj)
+    {
+        IntPtr ptr = obj.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return obj.scene.handle;
+        GameObject.get_scene_Injected(ptr, out var scene);
+#if KTC_GAME_248
+        return scene.m_Handle.m_Value.m_Data;
+#else
+        return scene.m_Handle;
+#endif
+    }
+
+    internal static Vector3 Position(Transform t)
+    {
+        IntPtr ptr = t.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return t.position;
+        Transform.get_position_Injected(ptr, out Vector3 position);
+        return position;
+    }
+
+    internal static Vector3 LocalScale(Transform t)
+    {
+        IntPtr ptr = t.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return t.localScale;
+        Transform.get_localScale_Injected(ptr, out Vector3 scale);
+        return scale;
+    }
+
+    private static int _authFrame, _onlineFrame, _biomeFrame;
+    private static bool _authority, _online;
+    private readonly record struct NetworkStamp(IntPtr Boss, IntPtr Router, IntPtr Connection, bool Host, bool Client);
+    private static NetworkStamp _authSource, _onlineSource;
+    private static (IntPtr Holder, IntPtr Campaign, int Override, int Host, int Saved, NetworkStamp Network) _biomeSource;
+    private static int _biomeIndex;
+
+    private static NetworkStamp NetworkSource()
+    {
+        var network = NetworkBigBoss.Instance;
+        if (!IsLive(network)) return default;
+        var router = network._activeNetRouter;
+        if (!IsLive(router)) return new NetworkStamp(network.Pointer, IntPtr.Zero, IntPtr.Zero, false, false);
+        // Join/leave can change role flags without replacing the router or waiting for another frame.
+        return new NetworkStamp(network.Pointer, router.Pointer,
+            router.connection?.Pointer ?? IntPtr.Zero, router.isHost, router.isClient);
+    }
+
+    internal static bool HasWorldAuth()
+    {
+        int frame = FrameCount();
+        if (frame <= 0) return NetworkBigBoss.HasWorldAuth;
+        var source = NetworkSource();
+        if (_authFrame == frame && _authSource == source) return _authority;
+        bool value = NetworkBigBoss.HasWorldAuth;
+        _authSource = source;
+        _authFrame = frame;
+        return _authority = value;
+    }
+
+    internal static bool IsOnline()
+    {
+        int frame = FrameCount();
+        if (frame <= 0) return NetworkBigBoss.IsOnline;
+        var source = NetworkSource();
+        if (_onlineFrame == frame && _onlineSource == source) return _online;
+        bool value = NetworkBigBoss.IsOnline;
+        _onlineSource = source;
+        _onlineFrame = frame;
+        return _online = value;
+    }
+
+    internal static int BiomeIndex()
+    {
+        var holder = BiomeHolder.Inst;
+        if (!IsLive(holder)) return -1;
+        int frame = FrameCount();
+        if (frame <= 0) return holder.BiomeIndex;
+        // These live fields key the snapshot, but do not interpret the native getter.
+        // In particular, a router can exist in a solo session.
+        var campaign = CampaignSaveData.current;
+        var source = (holder.Pointer, campaign?.Pointer ?? IntPtr.Zero,
+            holder.biomeIndexOverride, holder.hostNewBiomeIndex, campaign?.biomeIndex ?? -1, NetworkSource());
+        if (_biomeFrame == frame && _biomeSource == source) return _biomeIndex;
+        int index = holder.BiomeIndex;
+        if (index >= 0)
+        {
+            _biomeSource = source;
+            _biomeIndex = index;
+            _biomeFrame = frame;
+        }
+        return index;
+    }
+
+    private static int _styleFrame;
+    private static readonly Dictionary<(IntPtr Wrapper, IntPtr Engine), int> KnightStyles = new();
+    private static readonly Dictionary<(IntPtr Wrapper, IntPtr Engine), float> FollowerPullbacks = new();
+
+    private static bool TryKnightFrameKey(Knight knight, out (IntPtr, IntPtr) key)
+    {
+        key = default;
+        int frame = FrameCount();
+        IntPtr engine = knight.m_CachedPtr;
+        if (frame <= 0 || engine == IntPtr.Zero) return false;
+        if (_styleFrame != frame)
+        {
+            KnightStyles.Clear();
+            FollowerPullbacks.Clear();
+            _styleFrame = frame;
+        }
+        key = (knight.Pointer, engine);
+        return true;
+    }
+
+    internal static int KnightStyle(Knight knight)
+    {
+        if (!IsLive(knight)) return -1;
+        if (!TryKnightFrameKey(knight, out var key))
+            return PatchRoles_KnightStyle.TryGetResolvedStyleIndex(knight, out int current) ? current : -1;
+        if (KnightStyles.TryGetValue(key, out int style)) return style;
+        if (!PatchRoles_KnightStyle.TryGetResolvedStyleIndex(knight, out style)) return -1;
+        KnightStyles[key] = style;
+        return style;
+    }
+
+    internal static float FollowerAnchorPullback(Knight knight)
+    {
+        // The follow policy has its own legacy fallback; do not derive it from the style gate above.
+        if (!TryKnightFrameKey(knight, out var key))
+            return PatchRoles_KnightStyle.GetFollowerAnchorPullback(knight);
+        if (FollowerPullbacks.TryGetValue(key, out float pullback)) return pullback;
+        pullback = PatchRoles_KnightStyle.GetFollowerAnchorPullback(knight);
+        FollowerPullbacks[key] = pullback;
+        return pullback;
+    }
+
+    internal static void InvalidateKnightStyles() => _styleFrame = 0;
+
+    internal static void InvalidateFrameCache()
+    {
+        _authFrame = _onlineFrame = _biomeFrame = 0;
+        InvalidateKnightStyles();
     }
 }
 #endif

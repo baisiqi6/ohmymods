@@ -40,7 +40,7 @@ internal static class CalendarHud
         if (!Enabled) { Clear(); return; }
         try
         {
-            if (Time.unscaledTime < _retryAfter) return;
+            if (UnscaledTimeNow() < _retryAfter) return;
             Managers managers = Managers.Inst;
             World world = managers != null ? managers.world : null;
             Director director = managers != null ? managers.director : null;
@@ -59,7 +59,7 @@ internal static class CalendarHud
                 Clear();
                 _world = world.Pointer; _scene = scene.Pointer; _director = director.Pointer;
             }
-            float now = Time.unscaledTime;
+            float now = UnscaledTimeNow();
             if (now < _nextRead) return;
             _nextRead = now + 0.5f;
             // Same source as the main panel; sampled only by this half-second cache, never during Draw.
@@ -80,7 +80,7 @@ internal static class CalendarHud
                 ? SeasonName(_snapshot.NextSeason) + " 第 " + _snapshot.NextSeasonDay + " 天开始"
                 : "下一季未定";
         }
-        catch (Exception ex) { Clear(); _retryAfter = Time.unscaledTime + 1f; LogOnce(ex); }
+        catch (Exception ex) { Clear(); _retryAfter = UnscaledTimeNow() + 1f; LogOnce(ex); }
     }
 
     private static void Clear()
@@ -93,9 +93,20 @@ internal static class CalendarHud
         PatchUI_CalendarGems.Clear();
     }
 
+    private static float UnscaledTimeNow()
+    {
+#if IL2CPP
+        return Il2CppFastRead.UnscaledTimeNow();
+#else
+        return Time.unscaledTime;
+#endif
+    }
+
     internal static void Draw()
     {
-        if (!Enabled || !_valid || Event.current == null || Event.current.type != EventType.Repaint) return;
+        if (!Enabled || !_valid) return;
+        Event ev = Event.current;
+        if (ReferenceEquals(ev, null) || ev.type != EventType.Repaint) return;
         GUISkin savedSkin = GUI.skin;
         Color savedColor = GUI.color, savedContent = GUI.contentColor, savedBackground = GUI.backgroundColor;
         Matrix4x4 savedMatrix = GUI.matrix;
@@ -110,9 +121,14 @@ internal static class CalendarHud
             // Other worlds retain the calendar without the Greek treasury extension.
             bool showBank = GreekBankScope.IsActive;
             float width = showBank ? Width : 650f;
-            float scale = Mathf.Clamp(Mathf.Min(Screen.width / 1280f, Screen.height / 720f), 0.45f, 2f);
-            scale = Mathf.Min(scale, Mathf.Max(1f, Screen.width - 24f) / width);
-            float x = Mathf.Round((Screen.width / scale - width) * 0.5f);
+#if IL2CPP
+            int screenWidth = Il2CppFastRead.ScreenWidth(), screenHeight = Il2CppFastRead.ScreenHeight();
+#else
+            int screenWidth = Screen.width, screenHeight = Screen.height;
+#endif
+            float scale = Mathf.Clamp(Mathf.Min(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f);
+            scale = Mathf.Min(scale, Mathf.Max(1f, screenWidth - 24f) / width);
+            float x = Mathf.Round((screenWidth / scale - width) * 0.5f);
             const float y = 12f;
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
             // Floating overlay: no panel frame, no background, no divider — just text, icons, track.
@@ -145,7 +161,7 @@ internal static class CalendarHud
             Label(wallX + 14, y + 6, 104, 22, WallValueLabel, _wallText, _number, Gold);
             Label(wallX + 14, y + 31, 104, 20, WallCaptionLabel, "外墙耐久上限", _small, Muted);
         }
-        catch (Exception ex) { _valid = false; _retryAfter = Time.unscaledTime + 1f; LogOnce(ex); }
+        catch (Exception ex) { _valid = false; _retryAfter = UnscaledTimeNow() + 1f; LogOnce(ex); }
         finally
         {
             GUI.skin = savedSkin; GUI.color = savedColor; GUI.contentColor = savedContent;

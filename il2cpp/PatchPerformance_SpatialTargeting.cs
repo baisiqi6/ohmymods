@@ -220,17 +220,29 @@ internal static class PatchPerformance_SpatialTargeting
                 for (int i = 0; i < snapshot.Count; i++)
                 {
                     T item = list[i];
+#if IL2CPP
+                    if (!Il2CppFastRead.IsLive(item)) continue;
+#else
                     if (item == null) continue;
+#endif
                     if (i < baseEnd)
                     {
                         // Include even skipped NaN entries to distinguish base removals from overlay removals.
                         if (_trackMutations) _basePointers.Add(item.Pointer);
+#if IL2CPP
+                        float x = Il2CppFastRead.Position(item.transform).x;
+#else
                         float x = item.transform.position.x;
+#endif
                         if (!float.IsNaN(x)) Index.Add(new(x, i, item));
                     }
                     else
                     {
+#if IL2CPP
+                        float x = Il2CppFastRead.Position(item.transform).x;
+#else
                         float x = item.transform.position.x;
+#endif
                         if (!float.IsNaN(x)) Overlay.Add(new(x, i, item));
                     }
                 }
@@ -279,7 +291,11 @@ internal static class PatchPerformance_SpatialTargeting
                 int order = _nextOrderTag++;
                 if (obj != null)
                 {
+#if IL2CPP
+                    float x = Il2CppFastRead.Position(obj.transform).x;
+#else
                     float x = obj.transform.position.x;
+#endif
                     if (!float.IsNaN(x)) Overlay.Add(new(x, order, obj));
                 }
             }
