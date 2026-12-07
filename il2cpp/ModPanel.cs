@@ -61,6 +61,7 @@ public class ModPanel : MonoBehaviour
         else if (_shown && Input.GetKeyDown(KeyCode.Escape))
 #endif
             _shown = false;
+        try { WorldConfigProfiles.Tick(); } catch { }
         PatchUI_PanelFocus.Tick();
         PatchDiag_FrameWatch.Tick();
         // 外墙工匠持久驱动（issue-86）：不按面板开关或游戏状态过滤；世界/权限/异常与限流日志由 runtime 自理。
@@ -253,7 +254,7 @@ public class ModPanel : MonoBehaviour
     {
         ModPanelControls.DrawPanelSurface(new Rect(0, 0, width, height), _styles);
         GUI.Label(new Rect(24, 18, 520, 42), ModPanelControls.PanelTitle, _title);
-        GUI.Label(new Rect(26, 62, 560, 28), ModPanelControls.PanelSubtitle, _muted);
+        GUI.Label(new Rect(26, 62, width - 370f, 28), WorldConfigProfiles.PanelSubtitleText, _muted);
         if (GreekBankScope.IsActive)
         {
             int stashed = BankAssistantCoordinator.GetStashedCoinsForPanel();
@@ -352,7 +353,8 @@ public class ModPanel : MonoBehaviour
                 FloatSlider(ref y, width, "墙基密度", ModConfig.WallSpotMultiplier, 1, 4, false,
                     "重载地图或边界扩张后生效 · 1 倍为原生密度 · 受墙位间距限制可能低于设定值。");
                 Toggle(ref y, width, "跨世界坐骑", ModConfig.CrossWorldMountsEnabled,
-                    "实验 · 希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加，彩虹小马新获取需活动资格。");
+                    "实验 · 希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加，彩虹小马新获取需活动资格。",
+                    blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
                 break;
             case 3:
                 FloatSlider(ref y, width, "每波怪物数量", ModConfig.EnemyCountMultiplier, 1, 5, false,
@@ -360,9 +362,11 @@ public class ModPanel : MonoBehaviour
                 FloatSlider(ref y, width, "怪物时间线推进", ModConfig.EnemyTimelineSpeed, 1, 5, false,
                     "后续进攻计算时生效 · 倍率越高，敌军成长越快。");
                 FloatSlider(ref y, width, "法杖神器冷却", ModConfig.StaffCooldownMultiplier, 0.2f, 1, true,
-                    "当前 " + (30f * ModConfig.StaffCooldownMultiplier.Value).ToString("0.##") + " 秒 / 原生 30 秒 · 使用时生效。");
+                    "当前 " + (30f * ModConfig.StaffCooldownMultiplier.Value).ToString("0.##") + " 秒 / 原生 30 秒 · 使用时生效。",
+                    blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
                 Toggle(ref y, width, "法杖轮换头饰", ModConfig.HermesHeadwearEnabled,
-                    "新转化按累计 " + ModConfig.HermesHeadwearChancePercent.Value + "% 配额轮流戴44款头饰（30%即每10只3只）；戴头饰免主动选敌，仍可受范围伤害；已有外观保持。");
+                    "新转化按累计 " + ModConfig.HermesHeadwearChancePercent.Value + "% 配额轮流戴44款头饰（30%即每10只3只）；戴头饰免主动选敌，仍可受范围伤害；已有外观保持。",
+                    blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
                 FloatSlider(ref y, width, "坐骑技能冷却", ModConfig.SteedCooldownMultiplier, 0.2f, 1, true,
                     "使用时生效 · 原生冷却因坐骑而异。");
                 break;
@@ -375,7 +379,8 @@ public class ModPanel : MonoBehaviour
                 RestockControl(ref y, width, "无业村民 · 面包", 4, ModConfig.AutoRestockPeasantsEnabled, ModConfig.AutoRestockPeasantsTarget);
                 RestockControl(ref y, width, "农民 · 镰刀", 5, ModConfig.AutoRestockFarmersEnabled, ModConfig.AutoRestockFarmersTarget);
                 RestockControl(ref y, width, "投石车 · 火药桶", 6, ModConfig.AutoRestockCatapultBarrelsEnabled, ModConfig.AutoRestockCatapultBarrelsTarget);
-                RestockControl(ref y, width, "希腊火焰塔 · 弹药", 7, ModConfig.AutoRestockFireTowerAmmoEnabled, ModConfig.AutoRestockFireTowerAmmoTarget);
+                RestockControl(ref y, width, "希腊火焰塔 · 弹药", 7, ModConfig.AutoRestockFireTowerAmmoEnabled,
+                    ModConfig.AutoRestockFireTowerAmmoTarget, blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
                 break;
             case 5:
                 Toggle(ref y, width, "坐骑无限体力", ModConfig.InfiniteSteedStamina,
@@ -509,14 +514,15 @@ public class ModPanel : MonoBehaviour
     }
 
     private static void RestockControl(ref float y, float width, string title, int role,
-        ConfigEntry<bool> enabled, ConfigEntry<int> target)
+        ConfigEntry<bool> enabled, ConfigEntry<int> target, bool blocked = false)
     {
-        Card(y, width, title + "自动补货", "目标 " + target.Value + (role == 6 || role == 7 ? " 份" : " 人"),
+        using var disabled = new GreeceControlScope(blocked);
+        Card(y, width, title + "自动补货", blocked ? GreeceOnlyBadge : "目标 " + target.Value + (role == 6 || role == 7 ? " 份" : " 人"),
             "双倍金库付款 · " + PatchEconomy_AutoRestock.GetSummary(role));
         if (GUI.Button(new Rect(22, y + 51, 104, 31), enabled.Value ? "已开启" : "已关闭",
-                enabled.Value ? _activeTab : _button)) enabled.Value = !enabled.Value;
-        if (GUI.Button(new Rect(138, y + 51, 34, 31), "−", _button)) target.Value = Math.Max(1, target.Value - 1);
-        if (GUI.Button(new Rect(width - 52, y + 51, 34, 31), "+", _button)) target.Value = Math.Min(200, target.Value + 1);
+                enabled.Value ? _activeTab : _button) && !blocked) enabled.Value = !enabled.Value;
+        if (GUI.Button(new Rect(138, y + 51, 34, 31), "−", _button) && !blocked) target.Value = Math.Max(1, target.Value - 1);
+        if (GUI.Button(new Rect(width - 52, y + 51, 34, 31), "+", _button) && !blocked) target.Value = Math.Min(200, target.Value + 1);
 #if IL2CPP
         EventType eventType = Il2CppFastRead.EventTypeOf(Event.current);
 #else
@@ -538,7 +544,7 @@ public class ModPanel : MonoBehaviour
         bool interacted = input && GUI.changed;
         GUI.changed |= previousChanged;
 #endif
-        if (interacted)
+        if (interacted && !blocked)
         {
 #if IL2CPP
             int value = Math.Clamp((int)MathF.Round(raw), 1, 200);
@@ -553,11 +559,44 @@ public class ModPanel : MonoBehaviour
     private static void Card(float y, float width, string title, string value, string help)
         => ModPanelControls.DrawWideCard(0f, y, width, CardHeight, title, value, help, _styles, 1f);
 
-    private static void Toggle(ref float y, float width, string title, ConfigEntry<bool> config, string help)
+    private const string GreeceOnlyBadge = "仅希腊可用";
+
+    private readonly struct GreeceControlScope : IDisposable
     {
-        Card(y, width, title, config.Value ? "已开启" : "已关闭", help);
+        private readonly bool _blocked, _previousEnabled;
+
+        internal GreeceControlScope(bool blocked)
+        {
+            _blocked = blocked;
+            _previousEnabled = false;
+            if (!blocked) return;
+#if IL2CPP
+            _previousEnabled = Il2CppFastRead.GuiEnabled;
+            Il2CppFastRead.GuiEnabled = false;
+#else
+            _previousEnabled = GUI.enabled;
+            GUI.enabled = false;
+#endif
+        }
+
+        public void Dispose()
+        {
+            if (!_blocked) return;
+#if IL2CPP
+            Il2CppFastRead.GuiEnabled = _previousEnabled;
+#else
+            GUI.enabled = _previousEnabled;
+#endif
+        }
+    }
+
+    private static void Toggle(ref float y, float width, string title, ConfigEntry<bool> config, string help,
+        bool blocked = false)
+    {
+        using var disabled = new GreeceControlScope(blocked);
+        Card(y, width, title, blocked ? GreeceOnlyBadge : config.Value ? "已开启" : "已关闭", help);
         if (GUI.Button(new Rect(22, y + 51, 156, 31), config.Value ? "点击关闭" : "点击开启",
-                config.Value ? _activeTab : _button))
+                config.Value ? _activeTab : _button) && !blocked)
             config.Value = !config.Value;
         y += CardHeight + 12;
     }
@@ -599,17 +638,18 @@ public class ModPanel : MonoBehaviour
     }
 
     private static void FloatSlider(ref float y, float width, string title, ConfigEntry<float> config,
-        float min, float max, bool percent, string help)
+        float min, float max, bool percent, string help, bool blocked = false)
     {
+        using var disabled = new GreeceControlScope(blocked);
         string value = percent ? PercentText(config.Value) : config.Value.ToString("0.##") + " 倍";
-        Card(y, width, title, value, help);
+        Card(y, width, title, blocked ? GreeceOnlyBadge : value, help);
         float raw = Slider(y, width, config.Value, min, max,
             percent ? PercentText(min) : min + "倍", percent ? PercentText(max) : max + "倍", out bool interacted);
         // In particular, the existing 0.375 CD remains untouched on open/Layout/Repaint.
 #if IL2CPP
-        if (interacted && !Il2CppFastRead.ApproximatelyF(raw, config.Value))
+        if (!blocked && interacted && !Il2CppFastRead.ApproximatelyF(raw, config.Value))
 #else
-        if (interacted && !Mathf.Approximately(raw, config.Value))
+        if (!blocked && interacted && !Mathf.Approximately(raw, config.Value))
 #endif
         {
 #if IL2CPP

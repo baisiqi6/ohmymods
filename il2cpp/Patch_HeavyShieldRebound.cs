@@ -2,13 +2,13 @@ using System;
 using UnityEngine;
 
 #if ANDROID
-#if KTC_GAME_248
+#if KTC_GAME_248 || KTC_GAME_250
 using PauseMotionRoutine = Il2Cpp.Troll._PauseMotion_d__117;
 #else
 using PauseMotionRoutine = Il2Cpp.Troll._PauseMotion_d__114;
 #endif
 #else
-#if KTC_GAME_248
+#if KTC_GAME_248 || KTC_GAME_250
 using PauseMotionRoutine = Troll._PauseMotion_d__117;
 #else
 using PauseMotionRoutine = Troll._PauseMotion_d__114;

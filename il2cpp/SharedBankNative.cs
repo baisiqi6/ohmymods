@@ -12,13 +12,13 @@ using UnityEngine;
 
 // Bind the typed MoveNext hooks to the explicitly selected interop version.
 #if ANDROID
-#if KTC_GAME_243 || KTC_GAME_248
+#if KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250
 using SaveRoutine = Il2Cpp.GlobalSaveData._Save_d__92;
 #else
 using SaveRoutine = Il2Cpp.GlobalSaveData._Save_d__89;
 #endif
 #else
-#if KTC_GAME_243 || KTC_GAME_248
+#if KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250
 using SaveRoutine = GlobalSaveData._Save_d__92;
 #else
 using SaveRoutine = GlobalSaveData._Save_d__89;

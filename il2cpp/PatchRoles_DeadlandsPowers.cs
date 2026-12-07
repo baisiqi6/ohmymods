@@ -5,13 +5,13 @@ using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
 
 #if ANDROID
-#if KTC_GAME_248
+#if KTC_GAME_248 || KTC_GAME_250
 using SlashRoutine = Il2Cpp.Knight._Slash_d__169;
 #else
 using SlashRoutine = Il2Cpp.Knight._Slash_d__168;
 #endif
 #else
-#if KTC_GAME_248
+#if KTC_GAME_248 || KTC_GAME_250
 using SlashRoutine = Knight._Slash_d__169;
 #else
 using SlashRoutine = Knight._Slash_d__168;

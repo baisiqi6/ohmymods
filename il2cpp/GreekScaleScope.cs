@@ -925,7 +925,7 @@ internal static unsafe class Il2CppFastRead
         IntPtr ptr = obj.m_CachedPtr;
         if (ptr == IntPtr.Zero) return obj.scene.handle;
         GameObject.get_scene_Injected(ptr, out var scene);
-#if KTC_GAME_248
+#if KTC_GAME_248 || KTC_GAME_250
         return scene.m_Handle.m_Value.m_Data;
 #else
         return scene.m_Handle;

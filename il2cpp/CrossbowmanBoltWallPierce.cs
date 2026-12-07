@@ -213,12 +213,12 @@ internal static class ArrowAttack_BestShotInternal_CrossbowmanLowTrajectory_Patc
     [HarmonyPrefix]
     internal static bool Prefix(ArrowAttack __instance, Vector2 targetPos, float gravity,
         bool forceHighShot, bool isBoostedShot,
-#if KTC_GAME_248
+#if KTC_GAME_248 || KTC_GAME_250
         bool isJavelinShot,
 #endif
         ref Vector2 __result)
     {
-#if !KTC_GAME_248
+#if !KTC_GAME_248 && !KTC_GAME_250
         const bool isJavelinShot = false;
 #endif
         if (!CrossbowmanBoltWallPierce.TrySelectLowTrajectory(__instance, targetPos, gravity,

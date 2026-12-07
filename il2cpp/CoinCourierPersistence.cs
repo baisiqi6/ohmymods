@@ -11,13 +11,13 @@ using UnityEngine;
 
 // Bind the typed MoveNext hooks to the explicitly selected interop version.
 #if ANDROID
-#if KTC_GAME_243 || KTC_GAME_248
+#if KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250
 using DeleteCampaignRoutine = Il2Cpp.GlobalSaveData.__TryDeleteCampaign_d__94;
 #else
 using DeleteCampaignRoutine = Il2Cpp.GlobalSaveData.__TryDeleteCampaign_d__91;
 #endif
 #else
-#if KTC_GAME_243 || KTC_GAME_248
+#if KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250
 using DeleteCampaignRoutine = GlobalSaveData.__TryDeleteCampaign_d__94;
 #else
 using DeleteCampaignRoutine = GlobalSaveData.__TryDeleteCampaign_d__91;
