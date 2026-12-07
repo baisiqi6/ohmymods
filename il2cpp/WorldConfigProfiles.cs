@@ -1,0 +1,770 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
+#if BIE
+using BepInEx.Configuration;
+using HarmonyLib;
+#endif
+
+namespace KingdomEnhancedMod;
+
+internal struct WorldConfigSnapshot
+{
+    public bool Enabled { get; set; }
+    public bool InfiniteMoney { get; set; }
+    public int NativeGemChestBonus { get; set; }
+    public bool InfiniteSteedStamina { get; set; }
+    public int SpeedMultiplier { get; set; }
+    public bool FastBuild { get; set; }
+    public bool ShowCalendarHud { get; set; }
+    public bool ShowPopulationHud { get; set; }
+    public bool HoldPurchaseEnabled { get; set; }
+    public bool DenseThicketsEnabled { get; set; }
+    public bool FastForestRecedeEnabled { get; set; }
+    public bool PetGuardEnabled { get; set; }
+    public bool ArcherScatterEnabled { get; set; }
+    public bool ArcherRateEnabled { get; set; }
+    public bool ArcherImpactEnabled { get; set; }
+    public bool HeroArcherEnabled { get; set; }
+    public float CrossbowRecruitmentRatio { get; set; }
+    public bool MusketeerEnabled { get; set; }
+    public bool CoinCourierEnabled { get; set; }
+    public bool HeavyShieldEnabled { get; set; }
+    public int CoinCourierRecruitPrice { get; set; }
+    public int CoinCourierPurseCapacity { get; set; }
+    public int CoinCourierMaxCoinsPerVisit { get; set; }
+    public float CoinCourierKnightCooldown { get; set; }
+    public int ArcherVolleyCount { get; set; }
+    public float ArcherRateMultiplier { get; set; }
+    public bool HermesHeadwearEnabled { get; set; }
+    public int HermesHeadwearChancePercent { get; set; }
+    public int BeggarSpawnIntervalSeconds { get; set; }
+    public int BeggarCampCapacity { get; set; }
+    public float MapSizeMultiplier { get; set; }
+    public float TowerSpotMultiplier { get; set; }
+    public float WallSpotMultiplier { get; set; }
+    public bool CrossWorldMountsEnabled { get; set; }
+    public float EnemyCountMultiplier { get; set; }
+    public float EnemyTimelineSpeed { get; set; }
+    public float StaffCooldownMultiplier { get; set; }
+    public float SteedCooldownMultiplier { get; set; }
+    public bool AutoTaxCollectionEnabled { get; set; }
+    public bool AutoRestockWorkersEnabled { get; set; }
+    public bool AutoRestockArchersEnabled { get; set; }
+    public bool AutoRestockNinjasEnabled { get; set; }
+    public bool AutoRestockBerserkersEnabled { get; set; }
+    public bool AutoRestockPeasantsEnabled { get; set; }
+    public bool AutoRestockFarmersEnabled { get; set; }
+    public bool AutoRestockCatapultBarrelsEnabled { get; set; }
+    public bool AutoRestockFireTowerAmmoEnabled { get; set; }
+    public bool AutoRestockMusketeersEnabled { get; set; }
+    public int AutoRestockWorkersTarget { get; set; }
+    public int AutoRestockArchersTarget { get; set; }
+    public int AutoRestockNinjasTarget { get; set; }
+    public int AutoRestockBerserkersTarget { get; set; }
+    public int AutoRestockPeasantsTarget { get; set; }
+    public int AutoRestockFarmersTarget { get; set; }
+    public int AutoRestockCatapultBarrelsTarget { get; set; }
+    public int AutoRestockFireTowerAmmoTarget { get; set; }
+    public int AutoRestockMusketeersTarget { get; set; }
+}
+
+internal static class WorldConfigPresets
+{
+    internal static WorldConfigSnapshot CreateDefaultForBiome(int biomeIndex)
+    {
+        var profile = new WorldConfigSnapshot
+        {
+            Enabled = true,
+            NativeGemChestBonus = 4,
+            SpeedMultiplier = 2,
+            ShowPopulationHud = true,
+            ArcherVolleyCount = 3,
+            ArcherRateMultiplier = 1.5f,
+            CrossbowRecruitmentRatio = 0.25f,
+            CoinCourierEnabled = true,
+            CoinCourierRecruitPrice = 8,
+            CoinCourierPurseCapacity = 12,
+            CoinCourierMaxCoinsPerVisit = 4,
+            CoinCourierKnightCooldown = 15f,
+            HermesHeadwearChancePercent = 30,
+            BeggarSpawnIntervalSeconds = 120,
+            BeggarCampCapacity = 4,
+            MapSizeMultiplier = 2f,
+            TowerSpotMultiplier = 2f,
+            WallSpotMultiplier = 1f,
+            EnemyCountMultiplier = 1f,
+            EnemyTimelineSpeed = 1f,
+            StaffCooldownMultiplier = 1f,
+            SteedCooldownMultiplier = 1f,
+            AutoTaxCollectionEnabled = true,
+            AutoRestockWorkersTarget = 15,
+            AutoRestockArchersTarget = 15,
+            AutoRestockNinjasTarget = 15,
+            AutoRestockBerserkersTarget = 15,
+            AutoRestockPeasantsTarget = 15,
+            AutoRestockFarmersTarget = 15,
+            AutoRestockCatapultBarrelsTarget = 15,
+            AutoRestockFireTowerAmmoTarget = 15,
+            AutoRestockMusketeersTarget = 15
+        };
+
+        switch (biomeIndex)
+        {
+            case WorldConfigProfiles.GreeceBiomeIndex:
+                profile.SpeedMultiplier = 4;
+                profile.FastBuild = true;
+                profile.ShowCalendarHud = true;
+                profile.HoldPurchaseEnabled = true;
+                profile.ArcherScatterEnabled = true;
+                profile.ArcherImpactEnabled = true;
+                profile.HeroArcherEnabled = true;
+                profile.MusketeerEnabled = true;
+                profile.HeavyShieldEnabled = true;
+                profile.InfiniteSteedStamina = true;
+                profile.BeggarSpawnIntervalSeconds = 60;
+                profile.BeggarCampCapacity = 5;
+                profile.CrossWorldMountsEnabled = true;
+                profile.EnemyCountMultiplier = 2f;
+                profile.StaffCooldownMultiplier = 0.375f;
+                profile.HermesHeadwearEnabled = true;
+                profile.AutoRestockWorkersEnabled = true;
+                profile.AutoRestockArchersEnabled = true;
+                profile.AutoRestockNinjasEnabled = true;
+                profile.AutoRestockBerserkersEnabled = true;
+                profile.AutoRestockPeasantsEnabled = true;
+                profile.AutoRestockFarmersEnabled = true;
+                profile.AutoRestockCatapultBarrelsEnabled = true;
+                profile.AutoRestockFireTowerAmmoEnabled = true;
+                profile.AutoRestockMusketeersEnabled = true;
+                profile.AutoRestockWorkersTarget = 20;
+                profile.AutoRestockArchersTarget = 145;
+                profile.AutoRestockNinjasTarget = 30;
+                profile.AutoRestockBerserkersTarget = 30;
+                profile.AutoRestockCatapultBarrelsTarget = 40;
+                break;
+            case WorldConfigProfiles.EgyptBiomeIndex:
+                profile.SpeedMultiplier = 3;
+                profile.FastBuild = true;
+                profile.ShowCalendarHud = true;
+                profile.HoldPurchaseEnabled = true;
+                profile.PetGuardEnabled = true;
+                profile.BeggarCampCapacity = 6;
+                profile.AutoTaxCollectionEnabled = false;
+                break;
+        }
+        return profile;
+    }
+
+    internal static WorldConfigSnapshot SanitizeForBiome(WorldConfigSnapshot raw, int biomeIndex)
+    {
+        var preset = CreateDefaultForBiome(biomeIndex);
+        raw.NativeGemChestBonus = Math.Clamp(raw.NativeGemChestBonus, 0, 10);
+        raw.SpeedMultiplier = Math.Clamp(raw.SpeedMultiplier, 1, 5);
+        raw.ArcherVolleyCount = Math.Clamp(raw.ArcherVolleyCount, 1, 3);
+        raw.ArcherRateMultiplier = FiniteClamp(raw.ArcherRateMultiplier, 1f, 2f, preset.ArcherRateMultiplier);
+        float ratio = FiniteClamp(raw.CrossbowRecruitmentRatio, 0.25f, 1f, preset.CrossbowRecruitmentRatio);
+        raw.CrossbowRecruitmentRatio = MathF.Round(ratio * 4f, MidpointRounding.AwayFromZero) * 0.25f;
+        raw.CoinCourierRecruitPrice = Math.Clamp(raw.CoinCourierRecruitPrice, 1, 20);
+        raw.CoinCourierPurseCapacity = Math.Clamp(raw.CoinCourierPurseCapacity, 1, 40);
+        raw.CoinCourierMaxCoinsPerVisit = Math.Clamp(raw.CoinCourierMaxCoinsPerVisit, 1, 12);
+        raw.CoinCourierKnightCooldown = FiniteClamp(raw.CoinCourierKnightCooldown, 0f, 120f, preset.CoinCourierKnightCooldown);
+        raw.HermesHeadwearChancePercent = Math.Clamp(raw.HermesHeadwearChancePercent, 0, 100);
+        raw.BeggarSpawnIntervalSeconds = Math.Clamp(raw.BeggarSpawnIntervalSeconds, 1, 120);
+        raw.BeggarCampCapacity = Math.Clamp(raw.BeggarCampCapacity, 1, 20);
+        raw.MapSizeMultiplier = FiniteClamp(raw.MapSizeMultiplier, 1f, 5f, preset.MapSizeMultiplier);
+        raw.TowerSpotMultiplier = FiniteClamp(raw.TowerSpotMultiplier, 1f, 4f, preset.TowerSpotMultiplier);
+        raw.WallSpotMultiplier = FiniteClamp(raw.WallSpotMultiplier, 1f, 4f, preset.WallSpotMultiplier);
+        raw.EnemyCountMultiplier = FiniteClamp(raw.EnemyCountMultiplier, 1f, 5f, preset.EnemyCountMultiplier);
+        raw.EnemyTimelineSpeed = FiniteClamp(raw.EnemyTimelineSpeed, 1f, 5f, preset.EnemyTimelineSpeed);
+        raw.StaffCooldownMultiplier = FiniteClamp(raw.StaffCooldownMultiplier, 0.2f, 1f, preset.StaffCooldownMultiplier);
+        raw.SteedCooldownMultiplier = FiniteClamp(raw.SteedCooldownMultiplier, 0.2f, 1f, preset.SteedCooldownMultiplier);
+        raw.AutoRestockWorkersTarget = Math.Clamp(raw.AutoRestockWorkersTarget, 1, 200);
+        raw.AutoRestockArchersTarget = Math.Clamp(raw.AutoRestockArchersTarget, 1, 200);
+        raw.AutoRestockNinjasTarget = Math.Clamp(raw.AutoRestockNinjasTarget, 1, 200);
+        raw.AutoRestockBerserkersTarget = Math.Clamp(raw.AutoRestockBerserkersTarget, 1, 200);
+        raw.AutoRestockPeasantsTarget = Math.Clamp(raw.AutoRestockPeasantsTarget, 1, 200);
+        raw.AutoRestockFarmersTarget = Math.Clamp(raw.AutoRestockFarmersTarget, 1, 200);
+        raw.AutoRestockCatapultBarrelsTarget = Math.Clamp(raw.AutoRestockCatapultBarrelsTarget, 1, 200);
+        raw.AutoRestockFireTowerAmmoTarget = Math.Clamp(raw.AutoRestockFireTowerAmmoTarget, 1, 200);
+        raw.AutoRestockMusketeersTarget = Math.Clamp(raw.AutoRestockMusketeersTarget, 1, 200);
+
+        if (biomeIndex != WorldConfigProfiles.GreeceBiomeIndex)
+        {
+            raw.CrossWorldMountsEnabled = false;
+            raw.StaffCooldownMultiplier = 1f;
+            raw.HermesHeadwearEnabled = false;
+            raw.AutoRestockFireTowerAmmoEnabled = false;
+        }
+        return raw;
+    }
+
+    private static float FiniteClamp(float value, float min, float max, float fallback)
+        => float.IsNaN(value) || float.IsInfinity(value) ? fallback : Math.Clamp(value, min, max);
+}
+
+internal sealed class WorldConfigProfileStore
+{
+    private const int Version = 1;
+    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+    private static readonly PropertyInfo[] SnapshotProperties = typeof(WorldConfigSnapshot).GetProperties();
+    private readonly string _path;
+    private readonly Dictionary<string, WorldConfigSnapshot> _profiles;
+    private bool _mainIsValid;
+
+    internal WorldConfigProfileStore(string path)
+    {
+        _path = Path.GetFullPath(path);
+        _mainIsValid = TryRead(_path, out var profiles);
+        if (!_mainIsValid && !TryRead(_path + ".bak", out profiles))
+            profiles = new Dictionary<string, WorldConfigSnapshot>(StringComparer.Ordinal);
+        _profiles = profiles;
+    }
+
+    internal WorldConfigSnapshot GetOrCreate(int biomeIndex, out bool created)
+    {
+        string key = WorldConfigProfiles.BiomeKey(biomeIndex);
+        created = !_profiles.TryGetValue(key, out var snapshot);
+        if (created)
+            _profiles.Add(key, snapshot = WorldConfigPresets.CreateDefaultForBiome(biomeIndex));
+        return snapshot;
+    }
+
+    internal bool Update(int biomeIndex, WorldConfigSnapshot snapshot)
+    {
+        string key = WorldConfigProfiles.BiomeKey(biomeIndex);
+        var clean = WorldConfigPresets.SanitizeForBiome(snapshot, biomeIndex);
+        if (_profiles.TryGetValue(key, out var previous) && previous.Equals(clean))
+            return false;
+        _profiles[key] = clean;
+        return true;
+    }
+
+    internal bool Save()
+    {
+        string tempPath = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path));
+            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(stream, new { version = Version, profiles = _profiles }, WriteOptions);
+                stream.Flush(flushToDisk: true);
+            }
+
+            // A known-bad main file must never displace the last good backup.
+            if (_mainIsValid && HasValidHeader(_path))
+                File.Replace(tempPath, _path, _path + ".bak", ignoreMetadataErrors: true);
+            else
+            {
+#if NETSTANDARD2_1
+                // .NET Standard has no overwrite overload of File.Move.
+                if (File.Exists(_path)) File.Replace(tempPath, _path, null, ignoreMetadataErrors: true);
+                else File.Move(tempPath, _path);
+#else
+                File.Move(tempPath, _path, overwrite: true);
+#endif
+            }
+
+            _mainIsValid = true;
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+        finally
+        {
+            try { File.Delete(tempPath); }
+            catch (Exception) { /* Cleanup failure must not escape into the game. */ }
+        }
+    }
+
+    private static bool TryRead(string path, out Dictionary<string, WorldConfigSnapshot> profiles)
+    {
+        profiles = null;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var document = JsonDocument.Parse(stream);
+            if (!TryGetProfiles(document.RootElement, out var values))
+                return false;
+
+            var loaded = new Dictionary<string, WorldConfigSnapshot>(StringComparer.Ordinal);
+            foreach (var profile in values.EnumerateObject())
+            {
+                if (profile.Value.ValueKind != JsonValueKind.Object ||
+                    !WorldConfigProfiles.TryGetBiomeIndex(profile.Name, out int biomeIndex))
+                    continue;
+                loaded[profile.Name] = ReadSnapshot(profile.Value, biomeIndex);
+            }
+            profiles = loaded;
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static bool HasValidHeader(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var document = JsonDocument.Parse(stream);
+            return TryGetProfiles(document.RootElement, out _);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryGetProfiles(JsonElement root, out JsonElement profiles)
+    {
+        profiles = default;
+        return root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty("version", out var version) &&
+            version.ValueKind == JsonValueKind.Number && version.TryGetInt32(out int number) && number == Version &&
+            root.TryGetProperty("profiles", out profiles) && profiles.ValueKind == JsonValueKind.Object;
+    }
+
+    private static WorldConfigSnapshot ReadSnapshot(JsonElement json, int biomeIndex)
+    {
+        // Overlay onto a boxed value copy only during load. Unknown or invalid members leave the preset intact.
+        object snapshot = WorldConfigPresets.CreateDefaultForBiome(biomeIndex);
+        foreach (var property in SnapshotProperties)
+        {
+            if (!json.TryGetProperty(property.Name, out var value)) continue;
+            if (property.PropertyType == typeof(bool) && value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                property.SetValue(snapshot, value.GetBoolean());
+            else if (property.PropertyType == typeof(int) && value.ValueKind == JsonValueKind.Number &&
+                     value.TryGetInt32(out int integer))
+                property.SetValue(snapshot, integer);
+            else if (property.PropertyType == typeof(float) && value.ValueKind == JsonValueKind.Number &&
+                     value.TryGetSingle(out float real))
+                property.SetValue(snapshot, real);
+        }
+        return WorldConfigPresets.SanitizeForBiome((WorldConfigSnapshot)snapshot, biomeIndex);
+    }
+}
+
+internal static partial class WorldConfigProfiles
+{
+    internal const int NoActiveBiome = -1;
+    internal const int ClassicBiomeIndex = 0;
+    internal const int ShogunBiomeIndex = 1;
+    internal const int DeadlandsBiomeIndex = 2;
+    internal const int NorselandsBiomeIndex = 3;
+    internal const int K80sBiomeIndex = 4;
+    internal const int GreeceBiomeIndex = 5;
+    internal const int EgyptBiomeIndex = 6;
+
+    private static readonly string[] Keys = { "classic", "shogun", "deadlands", "norselands", "k80s", "greece", "egypt" };
+    private static readonly string[] Names = { "经典", "幕府", "死地", "北欧", "八十年代", "希腊", "埃及" };
+
+    internal static string BiomeKey(int biomeIndex)
+        => biomeIndex < 0 ? string.Empty
+            : biomeIndex < Keys.Length ? Keys[biomeIndex] : "biome_" + biomeIndex.ToString(CultureInfo.InvariantCulture);
+
+    internal static bool TryGetBiomeIndex(string key, out int biomeIndex)
+    {
+        biomeIndex = Array.IndexOf(Keys, key);
+        if (biomeIndex >= 0) return true;
+        return key.StartsWith("biome_", StringComparison.Ordinal) &&
+            int.TryParse(key.AsSpan(6), NumberStyles.None, CultureInfo.InvariantCulture, out biomeIndex) &&
+            biomeIndex >= Keys.Length && key == BiomeKey(biomeIndex);
+    }
+
+    internal static string BiomeDisplayName(int biomeIndex)
+        => biomeIndex < 0 ? "未进入世界"
+            : biomeIndex < Names.Length ? Names[biomeIndex] : "世界 #" + biomeIndex.ToString(CultureInfo.InvariantCulture);
+
+    internal static string FormatPanelSubtitle(int activeBiome)
+        => activeBiome < 0 ? "当前世界配置：未进入世界（全局默认）"
+            : "当前世界配置：" + BiomeDisplayName(activeBiome) + "（独立记忆）";
+
+    internal static bool IsGreeceOnlyBlockedForBiome(int activeBiome)
+        => activeBiome >= 0 && activeBiome != GreeceBiomeIndex;
+
+    internal static int ResolveActiveBiome(bool inWorldContext, int rawBiomeIndex)
+        => inWorldContext && rawBiomeIndex >= 0 ? rawBiomeIndex : NoActiveBiome;
+}
+
+#if BIE
+internal static partial class WorldConfigProfiles
+{
+    private static ConfigFile _config;
+    private static WorldConfigProfileStore _store;
+    private static int _activeBiome = NoActiveBiome;
+    private static bool _applyingProfile, _globalAutoSave, _saveFailureLogged, _syncFailureLogged;
+    private static bool _inGameplayLoad, _mainSceneCached, _mainSceneActive;
+    private static int _mainSceneCheckedFrame;
+    private static (IntPtr Managers, IntPtr World, IntPtr Game, int SceneHandle, int State) _mainSceneSource;
+    private static WorldConfigSnapshot _globalDefaults;
+
+    internal static string PanelSubtitleText { get; private set; } = FormatPanelSubtitle(NoActiveBiome);
+    internal static bool IsGreeceOnlyBlocked => IsGreeceOnlyBlockedForBiome(_activeBiome);
+
+    internal static void Initialize(ConfigFile config)
+    {
+        try
+        {
+            _store = new WorldConfigProfileStore(Path.Combine(BepInEx.Paths.ConfigPath,
+                "KingdomEnhancedMod", "world-profiles.v1.json"));
+            _config = config;
+            config.SettingChanged += OnConfigSettingChanged;
+            config.SettingChanged += OnGlobalSettingChanged;
+        }
+        catch (Exception ex)
+        {
+            KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[WorldProfiles] Initialization failed: " + ex.Message);
+        }
+    }
+
+    internal static void OnPrepareUnload()
+    {
+        _inGameplayLoad = false;
+        _mainSceneCached = false;
+    }
+
+    internal static void SyncNow(bool fromGameplayLoad = false)
+    {
+        // A profile failure must never abort the native loading operation.
+        try
+        {
+            if (fromGameplayLoad) _inGameplayLoad = true;
+            _mainSceneCached = false;
+            Tick(fromGameplayLoad);
+        }
+        catch (Exception ex)
+        {
+            if (_syncFailureLogged) return;
+            _syncFailureLogged = true;
+            KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[WorldProfiles] Sync failed: " + ex.Message);
+        }
+    }
+
+    private static bool IsInWorldContext(bool fromGameplayLoad)
+    {
+        bool mainScene = IsMainSceneActiveCached(fromGameplayLoad);
+        if (mainScene)
+        {
+            _inGameplayLoad = false;
+            return true;
+        }
+        return fromGameplayLoad || _inGameplayLoad;
+    }
+
+    private static bool IsMainSceneActiveCached(bool fromGameplayLoad)
+    {
+#if IL2CPP
+        var managers = Managers.Inst;
+        bool managersLive = Il2CppFastRead.IsLive(managers);
+        if (!managersLive && !fromGameplayLoad) _inGameplayLoad = false;
+        var world = managersLive ? managers.world : null;
+        var game = managersLive ? managers.game : null;
+        IntPtr managersPtr = managersLive ? managers.Pointer : IntPtr.Zero;
+        IntPtr worldPtr = Il2CppFastRead.IsLive(world) ? world.Pointer : IntPtr.Zero;
+        IntPtr gamePtr = Il2CppFastRead.IsLive(game) ? game.Pointer : IntPtr.Zero;
+        int sceneHandle = managersLive && Il2CppFastRead.IsLive(managers.gameObject)
+            ? Il2CppFastRead.SceneHandle(managers.gameObject) : 0;
+        int state = Il2CppFastRead.IsLive(game) ? (int)Il2CppFastRead.GameState(game) : -1;
+        var source = (managersPtr, worldPtr, gamePtr, sceneHandle, state);
+        int frame = Il2CppFastRead.FrameCount();
+        if (_mainSceneCached && _mainSceneSource == source
+            && (_mainSceneActive || (frame > 0 && unchecked((uint)(frame - _mainSceneCheckedFrame)) < 10u)))
+            return _mainSceneActive;
+        _mainSceneActive = ProgramDirector.IsMainSceneActive();
+        _mainSceneSource = source;
+        _mainSceneCheckedFrame = frame;
+        _mainSceneCached = true;
+        return _mainSceneActive;
+#else
+        if (Managers.Inst == null && !fromGameplayLoad) _inGameplayLoad = false;
+        return ProgramDirector.IsMainSceneActive();
+#endif
+    }
+
+    internal static void Tick() => Tick(fromGameplayLoad: false);
+
+    private static void Tick(bool fromGameplayLoad)
+    {
+        if (_config == null || _applyingProfile) return;
+        bool inWorld = IsInWorldContext(fromGameplayLoad);
+        int rawBiome = NoActiveBiome;
+        if (inWorld)
+        {
+#if IL2CPP
+            rawBiome = Il2CppFastRead.BiomeIndex();
+#else
+            var holder = BiomeHolder.Inst;
+            rawBiome = holder != null ? holder.BiomeIndex : NoActiveBiome;
+#endif
+        }
+        int biome = ResolveActiveBiome(inWorld, rawBiome);
+        if (biome == _activeBiome) return;
+        if (biome < 0)
+        {
+            if (_activeBiome == NoActiveBiome) return;
+            Apply(_globalDefaults);
+            _config.SaveOnConfigSet = _globalAutoSave;
+            _activeBiome = NoActiveBiome;
+            PanelSubtitleText = FormatPanelSubtitle(NoActiveBiome);
+            return;
+        }
+
+        bool enteringWorld = _activeBiome == NoActiveBiome;
+        if (enteringWorld)
+        {
+            _globalDefaults = Capture();
+            _globalAutoSave = _config.SaveOnConfigSet;
+        }
+
+        var snapshot = _store.GetOrCreate(biome, out bool created);
+        if (created) SaveStore();
+        Apply(snapshot);
+        // BepInEx saves all live entries before it raises SettingChanged. While a
+        // profile owns those entries, writes go to JSON instead of the global cfg.
+        if (enteringWorld) _config.SaveOnConfigSet = false;
+        _activeBiome = biome;
+        PanelSubtitleText = FormatPanelSubtitle(biome);
+        KingdomEnhancedPlugin.Instance?.LogSource.LogInfo($"[WorldProfiles] Active: {BiomeKey(biome)}");
+    }
+
+    private static void OnConfigSettingChanged(object sender, SettingChangedEventArgs e)
+    {
+        if (_applyingProfile || _activeBiome < 0 || IsGlobalSetting(e.ChangedSetting))
+            return;
+
+        var raw = Capture();
+        var clean = WorldConfigPresets.SanitizeForBiome(raw, _activeBiome);
+        if (!raw.Equals(clean)) Apply(clean);
+        if (_store.Update(_activeBiome, clean)) SaveStore();
+    }
+
+    private static bool IsGlobalSetting(ConfigEntryBase entry)
+        => entry == ModConfig.WallSpotDiagnostics || entry == ModConfig.TowerLadderCleanup;
+
+    private static void OnGlobalSettingChanged(object sender, SettingChangedEventArgs e)
+    {
+        if (_activeBiome < 0 || !_globalAutoSave || !IsGlobalSetting(e.ChangedSetting)) return;
+        try
+        {
+            // Preserve these two global controls (notably one-shot ladder cleanup)
+            // without serializing the active world's 57 live settings to the cfg.
+            var global = new ConfigFile(_config.ConfigFilePath, false,
+                BepInEx.MetadataHelper.GetMetadata(typeof(KingdomEnhancedPlugin)))
+            {
+                SaveOnConfigSet = false,
+                GenerateSettingDescriptions = _config.GenerateSettingDescriptions
+            };
+            foreach (var entry in _config.Values)
+            {
+                switch (entry)
+                {
+                    case ConfigEntry<bool> toggle: BindGlobalEntry(global, toggle); break;
+                    case ConfigEntry<int> integer: BindGlobalEntry(global, integer); break;
+                    case ConfigEntry<float> real: BindGlobalEntry(global, real); break;
+                }
+            }
+            global.Save();
+        }
+        catch (Exception ex)
+        {
+            KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[WorldProfiles] Could not save global settings: " + ex.Message);
+        }
+    }
+
+    private static void BindGlobalEntry<T>(ConfigFile global, ConfigEntry<T> live)
+    {
+        var entry = global.Bind(live.Definition, (T)live.DefaultValue, live.Description);
+        if (IsGlobalSetting(live)) entry.Value = live.Value;
+    }
+
+    private static void SaveStore()
+    {
+        if (_store.Save())
+            _saveFailureLogged = false;
+        else if (!_saveFailureLogged)
+        {
+            _saveFailureLogged = true;
+            KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[WorldProfiles] Could not save world-profiles.v1.json.");
+        }
+    }
+
+    private static WorldConfigSnapshot Capture() => new()
+    {
+        Enabled = ModConfig.Enabled.Value,
+        InfiniteMoney = ModConfig.InfiniteMoney.Value,
+        NativeGemChestBonus = ModConfig.NativeGemChestBonus.Value,
+        InfiniteSteedStamina = ModConfig.InfiniteSteedStamina.Value,
+        SpeedMultiplier = ModConfig.SpeedMultiplier.Value,
+        FastBuild = ModConfig.FastBuild.Value,
+        ShowCalendarHud = ModConfig.ShowCalendarHud.Value,
+        ShowPopulationHud = ModConfig.ShowPopulationHud.Value,
+        HoldPurchaseEnabled = ModConfig.HoldPurchaseEnabled.Value,
+        DenseThicketsEnabled = ModConfig.DenseThicketsEnabled.Value,
+        FastForestRecedeEnabled = ModConfig.FastForestRecedeEnabled.Value,
+        PetGuardEnabled = ModConfig.PetGuardEnabled.Value,
+        ArcherScatterEnabled = ModConfig.ArcherScatterEnabled.Value,
+        ArcherRateEnabled = ModConfig.ArcherRateEnabled.Value,
+        ArcherImpactEnabled = ModConfig.ArcherImpactEnabled.Value,
+        HeroArcherEnabled = ModConfig.HeroArcherEnabled.Value,
+        CrossbowRecruitmentRatio = ModConfig.CrossbowRecruitmentRatio.Value,
+        MusketeerEnabled = ModConfig.MusketeerEnabled.Value,
+        CoinCourierEnabled = ModConfig.CoinCourierEnabled.Value,
+        HeavyShieldEnabled = ModConfig.HeavyShieldEnabled.Value,
+        CoinCourierRecruitPrice = ModConfig.CoinCourierRecruitPrice.Value,
+        CoinCourierPurseCapacity = ModConfig.CoinCourierPurseCapacity.Value,
+        CoinCourierMaxCoinsPerVisit = ModConfig.CoinCourierMaxCoinsPerVisit.Value,
+        CoinCourierKnightCooldown = ModConfig.CoinCourierKnightCooldown.Value,
+        ArcherVolleyCount = ModConfig.ArcherVolleyCount.Value,
+        ArcherRateMultiplier = ModConfig.ArcherRateMultiplier.Value,
+        HermesHeadwearEnabled = ModConfig.HermesHeadwearEnabled.Value,
+        HermesHeadwearChancePercent = ModConfig.HermesHeadwearChancePercent.Value,
+        BeggarSpawnIntervalSeconds = ModConfig.BeggarSpawnIntervalSeconds.Value,
+        BeggarCampCapacity = ModConfig.BeggarCampCapacity.Value,
+        MapSizeMultiplier = ModConfig.MapSizeMultiplier.Value,
+        TowerSpotMultiplier = ModConfig.TowerSpotMultiplier.Value,
+        WallSpotMultiplier = ModConfig.WallSpotMultiplier.Value,
+        CrossWorldMountsEnabled = ModConfig.CrossWorldMountsEnabled.Value,
+        EnemyCountMultiplier = ModConfig.EnemyCountMultiplier.Value,
+        EnemyTimelineSpeed = ModConfig.EnemyTimelineSpeed.Value,
+        StaffCooldownMultiplier = ModConfig.StaffCooldownMultiplier.Value,
+        SteedCooldownMultiplier = ModConfig.SteedCooldownMultiplier.Value,
+        AutoTaxCollectionEnabled = ModConfig.AutoTaxCollectionEnabled.Value,
+        AutoRestockWorkersEnabled = ModConfig.AutoRestockWorkersEnabled.Value,
+        AutoRestockArchersEnabled = ModConfig.AutoRestockArchersEnabled.Value,
+        AutoRestockNinjasEnabled = ModConfig.AutoRestockNinjasEnabled.Value,
+        AutoRestockBerserkersEnabled = ModConfig.AutoRestockBerserkersEnabled.Value,
+        AutoRestockPeasantsEnabled = ModConfig.AutoRestockPeasantsEnabled.Value,
+        AutoRestockFarmersEnabled = ModConfig.AutoRestockFarmersEnabled.Value,
+        AutoRestockCatapultBarrelsEnabled = ModConfig.AutoRestockCatapultBarrelsEnabled.Value,
+        AutoRestockFireTowerAmmoEnabled = ModConfig.AutoRestockFireTowerAmmoEnabled.Value,
+        AutoRestockMusketeersEnabled = ModConfig.AutoRestockMusketeersEnabled.Value,
+        AutoRestockWorkersTarget = ModConfig.AutoRestockWorkersTarget.Value,
+        AutoRestockArchersTarget = ModConfig.AutoRestockArchersTarget.Value,
+        AutoRestockNinjasTarget = ModConfig.AutoRestockNinjasTarget.Value,
+        AutoRestockBerserkersTarget = ModConfig.AutoRestockBerserkersTarget.Value,
+        AutoRestockPeasantsTarget = ModConfig.AutoRestockPeasantsTarget.Value,
+        AutoRestockFarmersTarget = ModConfig.AutoRestockFarmersTarget.Value,
+        AutoRestockCatapultBarrelsTarget = ModConfig.AutoRestockCatapultBarrelsTarget.Value,
+        AutoRestockFireTowerAmmoTarget = ModConfig.AutoRestockFireTowerAmmoTarget.Value,
+        AutoRestockMusketeersTarget = ModConfig.AutoRestockMusketeersTarget.Value,
+    };
+
+    private static void Apply(WorldConfigSnapshot profile)
+    {
+        bool saveOnConfigSet = _config.SaveOnConfigSet;
+        _applyingProfile = true;
+        try
+        {
+            _config.SaveOnConfigSet = false;
+            ModConfig.Enabled.Value = profile.Enabled;
+            ModConfig.InfiniteMoney.Value = profile.InfiniteMoney;
+            ModConfig.NativeGemChestBonus.Value = profile.NativeGemChestBonus;
+            ModConfig.InfiniteSteedStamina.Value = profile.InfiniteSteedStamina;
+            ModConfig.SpeedMultiplier.Value = profile.SpeedMultiplier;
+            ModConfig.FastBuild.Value = profile.FastBuild;
+            ModConfig.ShowCalendarHud.Value = profile.ShowCalendarHud;
+            ModConfig.ShowPopulationHud.Value = profile.ShowPopulationHud;
+            ModConfig.HoldPurchaseEnabled.Value = profile.HoldPurchaseEnabled;
+            ModConfig.DenseThicketsEnabled.Value = profile.DenseThicketsEnabled;
+            ModConfig.FastForestRecedeEnabled.Value = profile.FastForestRecedeEnabled;
+            ModConfig.PetGuardEnabled.Value = profile.PetGuardEnabled;
+            ModConfig.ArcherScatterEnabled.Value = profile.ArcherScatterEnabled;
+            ModConfig.ArcherRateEnabled.Value = profile.ArcherRateEnabled;
+            ModConfig.ArcherImpactEnabled.Value = profile.ArcherImpactEnabled;
+            ModConfig.HeroArcherEnabled.Value = profile.HeroArcherEnabled;
+            ModConfig.CrossbowRecruitmentRatio.Value = profile.CrossbowRecruitmentRatio;
+            ModConfig.MusketeerEnabled.Value = profile.MusketeerEnabled;
+            ModConfig.CoinCourierEnabled.Value = profile.CoinCourierEnabled;
+            ModConfig.HeavyShieldEnabled.Value = profile.HeavyShieldEnabled;
+            ModConfig.CoinCourierRecruitPrice.Value = profile.CoinCourierRecruitPrice;
+            ModConfig.CoinCourierPurseCapacity.Value = profile.CoinCourierPurseCapacity;
+            ModConfig.CoinCourierMaxCoinsPerVisit.Value = profile.CoinCourierMaxCoinsPerVisit;
+            ModConfig.CoinCourierKnightCooldown.Value = profile.CoinCourierKnightCooldown;
+            ModConfig.ArcherVolleyCount.Value = profile.ArcherVolleyCount;
+            ModConfig.ArcherRateMultiplier.Value = profile.ArcherRateMultiplier;
+            ModConfig.HermesHeadwearEnabled.Value = profile.HermesHeadwearEnabled;
+            ModConfig.HermesHeadwearChancePercent.Value = profile.HermesHeadwearChancePercent;
+            ModConfig.BeggarSpawnIntervalSeconds.Value = profile.BeggarSpawnIntervalSeconds;
+            ModConfig.BeggarCampCapacity.Value = profile.BeggarCampCapacity;
+            ModConfig.MapSizeMultiplier.Value = profile.MapSizeMultiplier;
+            ModConfig.TowerSpotMultiplier.Value = profile.TowerSpotMultiplier;
+            ModConfig.WallSpotMultiplier.Value = profile.WallSpotMultiplier;
+            ModConfig.CrossWorldMountsEnabled.Value = profile.CrossWorldMountsEnabled;
+            ModConfig.EnemyCountMultiplier.Value = profile.EnemyCountMultiplier;
+            ModConfig.EnemyTimelineSpeed.Value = profile.EnemyTimelineSpeed;
+            ModConfig.StaffCooldownMultiplier.Value = profile.StaffCooldownMultiplier;
+            ModConfig.SteedCooldownMultiplier.Value = profile.SteedCooldownMultiplier;
+            ModConfig.AutoTaxCollectionEnabled.Value = profile.AutoTaxCollectionEnabled;
+            ModConfig.AutoRestockWorkersEnabled.Value = profile.AutoRestockWorkersEnabled;
+            ModConfig.AutoRestockArchersEnabled.Value = profile.AutoRestockArchersEnabled;
+            ModConfig.AutoRestockNinjasEnabled.Value = profile.AutoRestockNinjasEnabled;
+            ModConfig.AutoRestockBerserkersEnabled.Value = profile.AutoRestockBerserkersEnabled;
+            ModConfig.AutoRestockPeasantsEnabled.Value = profile.AutoRestockPeasantsEnabled;
+            ModConfig.AutoRestockFarmersEnabled.Value = profile.AutoRestockFarmersEnabled;
+            ModConfig.AutoRestockCatapultBarrelsEnabled.Value = profile.AutoRestockCatapultBarrelsEnabled;
+            ModConfig.AutoRestockFireTowerAmmoEnabled.Value = profile.AutoRestockFireTowerAmmoEnabled;
+            ModConfig.AutoRestockMusketeersEnabled.Value = profile.AutoRestockMusketeersEnabled;
+            ModConfig.AutoRestockWorkersTarget.Value = profile.AutoRestockWorkersTarget;
+            ModConfig.AutoRestockArchersTarget.Value = profile.AutoRestockArchersTarget;
+            ModConfig.AutoRestockNinjasTarget.Value = profile.AutoRestockNinjasTarget;
+            ModConfig.AutoRestockBerserkersTarget.Value = profile.AutoRestockBerserkersTarget;
+            ModConfig.AutoRestockPeasantsTarget.Value = profile.AutoRestockPeasantsTarget;
+            ModConfig.AutoRestockFarmersTarget.Value = profile.AutoRestockFarmersTarget;
+            ModConfig.AutoRestockCatapultBarrelsTarget.Value = profile.AutoRestockCatapultBarrelsTarget;
+            ModConfig.AutoRestockFireTowerAmmoTarget.Value = profile.AutoRestockFireTowerAmmoTarget;
+            ModConfig.AutoRestockMusketeersTarget.Value = profile.AutoRestockMusketeersTarget;
+            try { Wallet.InfiniteMoney = ModConfig.InfiniteMoney.Value; }
+            catch (Exception) { /* Wallet may not be ready during early world loading. */ }
+        }
+        finally
+        {
+            _config.SaveOnConfigSet = saveOnConfigSet;
+            _applyingProfile = false;
+        }
+    }
+}
+
+[HarmonyPatch(typeof(PoolManager), nameof(PoolManager.Init))]
+internal static class WorldConfigProfiles_PoolManager_Init_Patch
+{
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void Prefix() => WorldConfigProfiles.SyncNow(fromGameplayLoad: false);
+}
+
+[HarmonyPatch(typeof(CampaignSaveData), nameof(CampaignSaveData.ApplyToScene))]
+internal static class WorldConfigProfiles_CampaignSaveData_ApplyToScene_Patch
+{
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void Prefix() => WorldConfigProfiles.SyncNow(fromGameplayLoad: true);
+}
+
+[HarmonyPatch(typeof(Level), "GenerateInternal")]
+internal static class WorldConfigProfiles_Level_GenerateInternal_Patch
+{
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void Prefix() => WorldConfigProfiles.SyncNow(fromGameplayLoad: true);
+}
+
+[HarmonyPatch(typeof(Managers), nameof(Managers.OnLevelLoaded))]
+internal static class WorldConfigProfiles_Managers_OnLevelLoaded_Patch
+{
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void Prefix() => WorldConfigProfiles.SyncNow(fromGameplayLoad: true);
+}
+
+[HarmonyPatch(typeof(Managers), nameof(Managers.PrepareUnload))]
+internal static class WorldConfigProfiles_Managers_PrepareUnload_Patch
+{
+    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    private static void Prefix() => WorldConfigProfiles.OnPrepareUnload();
+}
+#endif

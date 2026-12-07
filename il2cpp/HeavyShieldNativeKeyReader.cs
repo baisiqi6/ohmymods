@@ -61,7 +61,7 @@ internal interface INativeKeyAdapter
 internal static class HeavyShieldNativeKeyReader
 {
     // 闭合 Dictionary<string, string>.get_Item 的实际 metadata token（当前 runtime 反编译证据）。
-#if KTC_GAME_248
+#if KTC_GAME_248 || KTC_GAME_250
     internal const int GetItemMethodInfoToken = 100676116;
 #else
     internal const int GetItemMethodInfoToken = 100676033;

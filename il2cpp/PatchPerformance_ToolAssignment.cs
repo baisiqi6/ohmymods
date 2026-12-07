@@ -124,7 +124,7 @@ internal static class PatchPerformance_ToolAssignment
                     return false;
 
                 bool wallExempt = false;
-#if KTC_GAME_248
+#if KTC_GAME_248 || KTC_GAME_250
                 wallExempt = checkWallExemption && transform.TryGetComponent<JavelinThrower>(out _);
 #endif
                 snapshot = new ToolAssignmentPolicy.Carrier(
