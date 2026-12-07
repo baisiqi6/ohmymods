@@ -136,16 +136,32 @@ public static class PatchRoles_DeadlandsPowers
 
     internal static void Register(Archer archer)
     {
-        if (archer == null) return;
+        if (ReferenceEquals(archer, null)) return;
         IntPtr p = archer.Pointer;
-        if (!ByUnit.TryGetValue(p, out UnitRef u) || u.Archer != archer)
+        if (!ByUnit.TryGetValue(p, out UnitRef u)
+            || (!ReferenceEquals(u.Archer, archer) && u.Archer != archer))
         {
-            if (archer.gameObject == null) return;
+            if (archer == null || archer.gameObject == null) return;
             if (u != null) AttachKeys(u, null, null);
             u = new UnitRef { Archer = archer, UnitPtr = p };
             ByUnit[p] = u;
         }
         AttachKeys(u, archer._mover, archer._animator);
+    }
+
+    internal static void UnbindIdleArcher(Archer archer)
+    {
+        if (ByUnit.ContainsKey(archer.Pointer)) OnArcherDisabled(archer);
+    }
+
+    internal static void BindRecruitedArcher(Archer archer)
+    {
+        // Recruitment can run between Archer.Update and the next movement or attack.
+        try
+        {
+            if (archer != null && archer._knight != null && GameplayActive()) Register(archer);
+        }
+        catch (Exception e) { LogOnce("archer recruit binding failed", e); }
     }
 
     internal static bool IsShooting(Archer archer)
@@ -494,12 +510,18 @@ public static class Archer_Update_DeadlandsCadence_Patch
     [HarmonyPrefix]
     private static void Prefix(Archer __instance)
     {
-        if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
+        if (ReferenceEquals(__instance, null)) return;
         try
         {
+            var knight = __instance._knight;
+            if (ReferenceEquals(knight, null) || knight == null)
+            {
+                PatchRoles_DeadlandsPowers.UnbindIdleArcher(__instance);
+                return;
+            }
+            if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
             PatchRoles_DeadlandsPowers.Register(__instance);
-            if (__instance._knight == null) return;
-            if (!PatchRoles_DeadlandsPowers.IsDeadlandsFollower(__instance)) return;
+            if (!PatchRoles_DeadlandsPowers.IsDeadlandsKnight(knight)) return;
             if (PlayerControlled(__instance)) return;
             if (PatchRoles_DeadlandsPowers.IsShooting(__instance)) return;
             if (__instance._cooldown > 0f)
@@ -520,6 +542,21 @@ public static class Archer_Update_DeadlandsCadence_Patch
             return true; // 无法判定时保守跳过衰减
         }
     }
+}
+
+[HarmonyPatch(typeof(Archer), "SetKnight")]
+internal static class Archer_SetKnight_DeadlandsBinding_Patch
+{
+    [HarmonyPostfix]
+    private static void Postfix(Archer __instance) => PatchRoles_DeadlandsPowers.BindRecruitedArcher(__instance);
+}
+
+// Native AssignJob may inline SetKnight.
+[HarmonyPatch(typeof(Archer), "AssignJob")]
+internal static class Archer_AssignJob_DeadlandsBinding_Patch
+{
+    [HarmonyPostfix]
+    private static void Postfix(Archer __instance) => PatchRoles_DeadlandsPowers.BindRecruitedArcher(__instance);
 }
 
 // ============================================================
@@ -715,12 +752,12 @@ public static class Mover_Update_DeadlandsSpeed_Patch
         // Resolve owned wall-follow offsets before this prefix temporarily boosts
         // goal speed. The guard compares the unmodified native writer tuple.
         SquadFollowGuard.BeforeMoverUpdate(__instance);
-        if (PatchRoles_DeadlandsPowers.ByMover.Count == 0) return;
-        if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
+        if (PatchRoles_DeadlandsPowers.ByMover.Count == 0 || ReferenceEquals(__instance, null)) return;
         try
         {
             if (!PatchRoles_DeadlandsPowers.ByMover.TryGetValue(__instance.Pointer,
                 out PatchRoles_DeadlandsPowers.UnitRef unit)) return;
+            if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
             if (unit.Knight != null)
             {
                 if (!PatchRoles_DeadlandsPowers.IsDeadlandsKnight(unit.Knight)) return;

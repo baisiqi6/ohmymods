@@ -27,6 +27,9 @@ internal static class GreekScaleScope
         internal IntPtr MoverPointer;
         internal int MoverId;
         internal Mover Mover;
+#if IL2CPP
+        internal IntPtr EngineMoverPointer;
+#endif
         internal Embarkee Embarkee;
         internal int NextLateRetryFrame;
         internal PendingWrite? Pending;
@@ -60,12 +63,33 @@ internal static class GreekScaleScope
             // their retained ownership while the switch is unknown.
             if (requestScope == RequestScope.EnabledAllWorlds) return Scope.Active;
             var biome = BiomeHolder.Inst;
-            if (biome == null) return Scope.Unknown;
-            int index = biome.BiomeIndex;
+            if (ReferenceEquals(biome, null)) return Scope.Unknown;
+#if IL2CPP
+            if (biome.m_CachedPtr == IntPtr.Zero && biome == null) return Scope.Unknown;
+#endif
+            int index = ReadBiomeIndex(biome);
             if (index < 0) return Scope.Unknown;
             return index == BiomeHolder.GreeceBiomeIndex ? Scope.Active : Scope.Inactive;
         }
         catch (Exception e) { ReportFailure(e); return Scope.Unknown; }
+    }
+
+    private static int ReadBiomeIndex(BiomeHolder biome)
+    {
+#if IL2CPP
+        // The native getter reads the live campaign field under offline authority
+        // when no override or host biome index is active.
+        if (biome.biomeIndexOverride < 0 && biome.hostNewBiomeIndex < 0)
+        {
+            var network = NetworkBigBoss.Instance;
+            if (!ReferenceEquals(network, null) && ReferenceEquals(network._activeNetRouter, null))
+            {
+                var campaign = CampaignSaveData.current;
+                if (!ReferenceEquals(campaign, null)) return campaign.biomeIndex;
+            }
+        }
+#endif
+        return biome.BiomeIndex;
     }
 
     private static void ReportScopeConflict(Transform target)
@@ -220,6 +244,9 @@ internal static class GreekScaleScope
         request.MoverPointer = IntPtr.Zero;
         request.MoverId = 0;
         request.Mover = null;
+#if IL2CPP
+        request.EngineMoverPointer = IntPtr.Zero;
+#endif
         request.Embarkee = null;
     }
 
@@ -268,6 +295,9 @@ internal static class GreekScaleScope
         request.MoverPointer = pointer;
         request.MoverId = id;
         request.Mover = mover;
+#if IL2CPP
+        request.EngineMoverPointer = mover.m_CachedPtr;
+#endif
         ByMoverPointer[pointer] = request;
         request.NextLateRetryFrame = 0;
         if (CurrentScope(RequestScope.GreekOnly) != Scope.Active) Reconcile(request, CurrentScope(RequestScope.GreekOnly));
@@ -295,22 +325,50 @@ internal static class GreekScaleScope
 
     internal static void Maintain(Mover mover)
     {
-        if (mover == null) return;
+        if (ReferenceEquals(mover, null) || ByMoverPointer.Count == 0) return;
         Scope scope;
         try
         {
             if (!ByMoverPointer.TryGetValue(mover.Pointer, out var req)) return;
             scope = CurrentScope(RequestScope.GreekOnly);
+            if (scope == Scope.Unknown || (scope == Scope.Inactive && req.Owned == 0 && req.Pending == null)) return;
             if (scope == Scope.Active
                 && req.Axes == 2 && (req.Owned & 2) != 0 && req.Pending == null
-                && req.Written.y == req.Desired.y && req.MoverId == mover.GetInstanceID())
+                && req.Written.y == req.Desired.y && IsRegisteredMover(mover, req))
             {
-                Transform target = req.Target;
-                if (target != null && target.Pointer == req.Key.Pointer && target.localScale.y == req.Desired.y) return;
+                if (HasExpectedY(req)) return;
             }
         }
         catch (Exception e) { ReportFailure(e); _pending = true; return; }
         if (Find(mover, out var request)) Reconcile(request, scope, identityVerified: true);
+    }
+
+    private static bool IsRegisteredMover(Mover mover, Request request)
+    {
+#if IL2CPP
+        // The receipt retains request.Mover (keeping its IL2CPP handle alive), so matching
+        // both the IL2CPP object pointer and live Unity engine pointer proves identity without boxing ID.
+        if (mover.Pointer == request.MoverPointer && request.EngineMoverPointer != IntPtr.Zero
+            && mover.m_CachedPtr == request.EngineMoverPointer) return true;
+#endif
+        return request.MoverId == mover.GetInstanceID();
+    }
+
+    private static bool HasExpectedY(Request request)
+    {
+        Transform target = request.Target;
+        if (ReferenceEquals(target, null) || target.Pointer != request.Key.Pointer) return false;
+#if IL2CPP
+        // Unity 6's generated value-returning getter boxes; its native out overload
+        // shares the same transform read. Leave unusual wrappers to Unity's liveness check.
+        IntPtr enginePointer = target.m_CachedPtr;
+        if (enginePointer != IntPtr.Zero)
+        {
+            Transform.get_localScale_Injected(enginePointer, out var scale);
+            return scale.y == request.Desired.y;
+        }
+#endif
+        return target != null && target.localScale.y == request.Desired.y;
     }
 
     /// <summary>Repairs late native facing writes on registered, active actor roots only.</summary>
@@ -324,21 +382,19 @@ internal static class GreekScaleScope
             // validate each snapshot entry again; a replacement request is a new lease.
             foreach (var request in Requests.Values)
                 if (request.MoverPointer != IntPtr.Zero) LateSnapshot.Add(request);
+            int frame = LateSnapshot.Count != 0 ? Time.frameCount : 0;
             for (int i = 0; i < LateSnapshot.Count; i++)
             {
                 Request request = LateSnapshot[i];
                 if (!Requests.TryGetValue(request.Key, out var current) || !ReferenceEquals(current, request)
                     || request.Axes != 2 || (request.Owned & ~2) != 0
                     || (request.Pending != null && (request.Pending.Value.Owned & ~2) != 0)
-                    || Time.frameCount < request.NextLateRetryFrame) continue;
+                    || frame < request.NextLateRetryFrame) continue;
                 try
                 {
                     // An unchanged receipt needs no native identity or Embarkee lookup.
-                    if ((request.Owned & 2) != 0 && request.Pending == null && request.Written.y == request.Desired.y)
-                    {
-                        Transform target = request.Target;
-                        if (target != null && target.Pointer == request.Key.Pointer && target.localScale.y == request.Desired.y) continue;
-                    }
+                    if ((request.Owned & 2) != 0 && request.Pending == null && request.Written.y == request.Desired.y
+                        && HasExpectedY(request)) continue;
                     Mover mover = request.Mover;
                     if (mover == null || mover.Pointer != request.MoverPointer
                         || mover.GetInstanceID() != request.MoverId) continue;
@@ -606,3 +662,24 @@ internal static class GreekScaleScope
         foreach (var request in dead) RemoveRequest(request);
     }
 }
+
+#if IL2CPP
+// These Unity 6 getters are zero-argument engine internal calls. Resolving the
+// same entries avoids boxing their return values and keeps each read live.
+internal static unsafe class UnityTimeRead
+{
+    private static readonly delegate* unmanaged[Cdecl]<float> ScaledTime =
+        (delegate* unmanaged[Cdecl]<float>)Resolve("UnityEngine.Time::get_time()");
+    private static readonly delegate* unmanaged[Cdecl]<float> Scale =
+        (delegate* unmanaged[Cdecl]<float>)Resolve("UnityEngine.Time::get_timeScale()");
+
+    internal static float TimeNow() => ScaledTime != null ? ScaledTime() : Time.time;
+    internal static float TimeScale() => Scale != null ? Scale() : Time.timeScale;
+
+    private static IntPtr Resolve(string name)
+    {
+        try { return Il2CppInterop.Runtime.IL2CPP.il2cpp_resolve_icall(name); }
+        catch { return IntPtr.Zero; }
+    }
+}
+#endif

@@ -376,10 +376,11 @@ internal static class SquadFollowGuard
     // Exactly one dictionary lookup for this mover; no scene scan or SetGoal on the frame path.
     internal static void BeforeMoverUpdate(Mover mover)
     {
+        if (Ledger.Count == 0 || ReferenceEquals(mover, null)) return;
         Lease lease = null;
         try
         {
-            if (mover == null || !Ledger.TryGetValue(mover.Pointer, out lease)) return;
+            if (!Ledger.TryGetValue(mover.Pointer, out lease) || mover == null) return;
             UpdateLease(lease);
         }
         catch (Exception e)

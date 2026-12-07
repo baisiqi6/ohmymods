@@ -965,11 +965,22 @@ internal static class PatchArcher_Options
     {
         try
         {
-            if (archer == null) return;
-            if (!GameplayActive()) return;
-            if (MultiplierFor(archer) <= RateMin || archer._cooldown <= 0f) return;
+            if (ReferenceEquals(archer, null)) return;
+            float cooldown = archer._cooldown;
+            if (cooldown <= 0f) return;
+            bool rateOn = RateOn();
+#if IL2CPP
+            bool heroEnabled = ModConfig.Enabled?.Value == true && ModConfig.HeroArcherEnabled?.Value == true;
+            if (!rateOn && !heroEnabled) return;
+            bool isHero = heroEnabled && HeroArcherCombat.IsHeroActor(archer);
+#else
+            if (!rateOn && !HeroArcherCombat.HeroPossible) return;
+            bool isHero = HeroArcherCombat.IsHeroActor(archer);
+#endif
+            float multiplier = HeroArcherCombat.EffectiveMultiplier(RateMultiplier(), rateOn, isHero);
+            if (multiplier <= RateMin || !HasCadenceAuthority()) return;
             if (!TimerTarget(archer)) return;
-            TimerProbes[archer.Pointer] = new TimerProbe { Frame = Time.frameCount, Before = archer._cooldown };
+            TimerProbes[archer.Pointer] = new TimerProbe { Frame = Time.frameCount, Before = cooldown };
         }
         catch (Exception e) { Fail("update-prefix", "timer snapshot failed: " + e); }
     }
@@ -980,7 +991,7 @@ internal static class PatchArcher_Options
         if (TimerProbes.Count == 0) return;
         try
         {
-            if (archer == null || archer.gameObject == null) return;
+            if (ReferenceEquals(archer, null)) return;
             IntPtr pointer = archer.Pointer;
             TimerProbe probe;
             if (!TimerProbes.TryGetValue(pointer, out probe)) return;
@@ -1009,7 +1020,7 @@ internal static class PatchArcher_Options
         if (TimerProbes.Count == 0) return;
         try
         {
-            if (archer != null && archer.gameObject != null) TimerProbes.Remove(archer.Pointer);
+            if (!ReferenceEquals(archer, null)) TimerProbes.Remove(archer.Pointer);
             if (exception != null)
                 Once("update-throw", "Archer.Update threw; timer snapshot discarded, no drain applied: " + exception);
         }
@@ -1026,12 +1037,21 @@ internal static class PatchArcher_Options
     {
         try
         {
-            if (!ArcherOptionsScope.IsActive) return false;
             if (!RateOn() && !HeroArcherCombat.HeroPossible) return false;
-            if (!NetworkBigBoss.HasWorldAuth) return false;
-            return Time.timeScale > 0f;
+            return HasCadenceAuthority();
         }
         catch (Exception) { return false; }
+    }
+
+    private static bool HasCadenceAuthority()
+    {
+        if (!ArcherOptionsScope.IsActive) return false;
+        if (!NetworkBigBoss.HasWorldAuth) return false;
+#if IL2CPP
+        return UnityTimeRead.TimeScale() > 0f;
+#else
+        return Time.timeScale > 0f;
+#endif
     }
 
     /// <summary>调用期 cadence 资格：当前世界存活、远程兵种、非玩家控制、非 inert/grabbed/dead。</summary>

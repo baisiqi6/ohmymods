@@ -94,11 +94,22 @@ internal static class Spatial1DIndex
         {
             if (!(dist < range && (dist < bestDist || (dist == bestDist && entry.OriginalIndex < bestOrigIdx)))) return;
             Damageable item = entry.Item;
-            if (item == null || (ignore != null && ignore.Invoke(item)) || (condition != null && !condition.Invoke(item))) return;
+            if (IsDestroyed(item)
+                || (!ReferenceEquals(ignore, null) && ignore.Invoke(item))
+                || (!ReferenceEquals(condition, null) && !condition.Invoke(item))) return;
             best = item;
             bestDist = dist;
             bestOrigIdx = entry.OriginalIndex;
         }
+    }
+
+    private static bool IsDestroyed(Damageable item)
+    {
+        if (ReferenceEquals(item, null)) return true;
+#if IL2CPP
+        if (item.m_CachedPtr != IntPtr.Zero) return false;
+#endif
+        return item == null;
     }
 }
 
@@ -163,8 +174,15 @@ internal static class PatchPerformance_SpatialTargeting
 
         internal Channel(bool trackMutations) => _trackMutations = trackMutations;
 
+        private static int ListCount(Il2CppSystem.Collections.Generic.List<T> list) =>
+#if IL2CPP
+            list._size;
+#else
+            list.Count;
+#endif
+
         private static ListState Read(Il2CppSystem.Collections.Generic.List<T> list) =>
-            new(list.Pointer, list._version, list.Count);
+            new(list.Pointer, list._version, ListCount(list));
 
         private bool IsValidFor(Il2CppObjectBase owner, ListState list) =>
             _valid && _ownerPointer == owner.Pointer && _listPointer == list.Pointer
@@ -176,8 +194,8 @@ internal static class PatchPerformance_SpatialTargeting
         internal bool TryOpen(Il2CppObjectBase owner, Il2CppSystem.Collections.Generic.List<T> list,
             int baseCountLimit = int.MaxValue)
         {
-            if (list == null) return false;
-            int count = list.Count;
+            if (ReferenceEquals(list, null)) return false;
+            int count = ListCount(list);
             if (count < MinIndexedCount) return false;
             ListState snapshot = new(list.Pointer, list._version, count);
             if (!IsValidFor(owner, snapshot))
@@ -232,7 +250,7 @@ internal static class PatchPerformance_SpatialTargeting
 
         internal ListState BeforeMutation(Il2CppObjectBase owner, Il2CppSystem.Collections.Generic.List<T> list)
         {
-            if (!_valid || list == null) return default;
+            if (!_valid || ReferenceEquals(list, null)) return default;
             ListState state = Read(list);
             return IsValidFor(owner, state) ? state : default;
         }
@@ -242,13 +260,13 @@ internal static class PatchPerformance_SpatialTargeting
         {
             // Compare the active index to PRE-mutation metadata, then validate the native delta.
             if (!IsValidFor(owner, before)) return;
-            if (list == null || list.Pointer != before.Pointer)
+            if (ReferenceEquals(list, null) || list.Pointer != before.Pointer)
             {
                 Invalidate();
                 return;
             }
 
-            int version = list._version, count = list.Count;
+            int version = list._version, count = ListCount(list);
             if (!add && version == before.Version && count == before.Count) return;
             if (version != unchecked(before.Version + 1) || count != before.Count + (add ? 1 : -1))
             {
@@ -314,12 +332,19 @@ internal static class PatchPerformance_SpatialTargeting
         private static int _versionBeforeInject;
         private static IntPtr _preInjectListPointer;
 
+        private static int DamageableListCount(Il2CppSystem.Collections.Generic.List<Damageable> list) =>
+#if IL2CPP
+            list._size;
+#else
+            list.Count;
+#endif
+
         internal static int ConsumeBaseCountLimit(Il2CppSystem.Collections.Generic.List<Damageable> list)
         {
             int limit = int.MaxValue;
-            if (list != null && _preInjectListPointer == list.Pointer)
+            if (!ReferenceEquals(list, null) && _preInjectListPointer == list.Pointer)
             {
-                int added = list.Count - _baseCountBeforeInject;
+                int added = DamageableListCount(list) - _baseCountBeforeInject;
                 if (added > 0 && list._version == unchecked(_versionBeforeInject + added))
                     limit = _baseCountBeforeInject;
             }
@@ -336,13 +361,13 @@ internal static class PatchPerformance_SpatialTargeting
             _baseCountBeforeInject = int.MaxValue;
             _versionBeforeInject = 0;
             _preInjectListPointer = IntPtr.Zero;
-            if (!Active || PriorityTargetChannel.HasIndex || __instance == null) return;
+            if (!Active || PriorityTargetChannel.HasIndex || ReferenceEquals(__instance, null)) return;
             try
             {
                 var list = __instance._trollPriorityTargets;
-                if (list != null)
+                if (!ReferenceEquals(list, null))
                 {
-                    _baseCountBeforeInject = list.Count;
+                    _baseCountBeforeInject = DamageableListCount(list);
                     _versionBeforeInject = list._version;
                     _preInjectListPointer = list.Pointer;
                 }
@@ -387,7 +412,7 @@ internal static class PatchPerformance_SpatialTargeting
         var channel = low ? LowPriorityTargetChannel : PriorityTargetChannel;
         try
         {
-            var list = cache != null ? TargetList(cache, low) : null;
+            var list = Active && !ReferenceEquals(cache, null) ? TargetList(cache, low) : null;
             int baseCountLimit = low ? int.MaxValue : PriorityQueryPreInject.ConsumeBaseCountLimit(list);
             if (!Active) return true;
             if (range <= 0f || float.IsNaN(pos) || float.IsNaN(range))

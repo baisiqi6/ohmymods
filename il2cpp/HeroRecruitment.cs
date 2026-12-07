@@ -189,10 +189,14 @@ internal static class HeroRecruitment
     {
         try
         {
-            if (_current == null || !_current.Ready || archer == null) return;
+            if (_current == null || !_current.Ready || ReferenceEquals(archer, null)) return;
             if (CandidatesByArcher.TryGetValue(archer.Pointer, out var existing) && existing.World == _current.World)
             {
+#if IL2CPP
+                float now = UnityTimeRead.TimeNow();
+#else
                 float now = Time.time;
+#endif
                 if (now >= existing.Seen && now - existing.Seen < 0.5f) return;
             }
             if (archer.gameObject == null || !OptionalQoLScope.IsCurrent(archer)) return;
@@ -275,7 +279,7 @@ internal static class HeroRecruitment
     {
         try
         {
-            if (_current == null || !_current.Ready || _current.Seats.Count == 0 || archer == null) return false;
+            if (_current == null || !_current.Ready || _current.Seats.Count == 0 || ReferenceEquals(archer, null)) return false;
             IntPtr pointer = archer.Pointer;
             foreach (var seat in _current.Seats)
             {

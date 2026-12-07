@@ -245,9 +245,9 @@ internal static class SamuraiChoreoMotion
     /// </summary>
     internal static bool Yields(Mover mover)
     {
-        if (mover == null || TripsByMover.Count == 0) return false;
+        if (TripsByMover.Count == 0 || ReferenceEquals(mover, null)) return false;
         if (!TripsByMover.TryGetValue(mover.Pointer.ToInt64(), out Trip trip) || trip == null) return false;
-        if (trip.Closed) return false;
+        if (trip.Closed || mover == null) return false;
         string why;
         try { why = InvalidClause(trip, trip.Owner); }
         catch { why = "invalid-read"; }

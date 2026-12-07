@@ -338,7 +338,8 @@ internal static class HeroArcherRuntime
     {
         try
         {
-            if (!Enabled || !ArcherOptionsScope.IsActive || !HeroRecruitment.IsPurchased(archer)) return false;
+            if (ReferenceEquals(archer, null) || _actors.Count == 0 || ModConfig.HeroArcherEnabled?.Value != true) return false;
+            if (!HeroRecruitment.IsPurchased(archer) || !Enabled) return false;
             ActorState state = Find(archer);
             if (state == null || !state.Hero || !_core.IsHero(state.GoId)) return false;
             if (state.Side != SideKey(archer)) return false;
@@ -373,19 +374,14 @@ internal static class HeroArcherRuntime
     {
         try
         {
-            if (archer == null) return;
+            if (ReferenceEquals(archer, null)) return;
             HeroRecruitment.Observe(archer);
             HeroArcherTowerPolicy.Observe(archer);
-            if (!Enabled)
-            {
-                // 关闭时不做任何登记；残留由 Tick 统一回收（配置关→当帧即撤）。
-                return;
-            }
-
             IntPtr pointer = SafePointer(archer);
             if (pointer == IntPtr.Zero) return;
             bool known = _actorsByPtr.TryGetValue(pointer, out var indexed);
             if (!known && !HeroRecruitment.IsPurchased(archer)) return;
+            if (!Enabled) return;
             int goId = SafeGoId(archer);
             if (goId == 0) return;
             if (known && indexed.GoId != goId && !HeroRecruitment.IsPurchased(archer)) return;

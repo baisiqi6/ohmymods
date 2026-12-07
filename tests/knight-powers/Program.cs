@@ -123,6 +123,24 @@ static partial class Program {
    var b=new Knight._Slash_d__168{__4__this=k};Eq(false,SlashStep(b),"fresh renewal excludes B");DL.OnKnightDisabled(k);
   });
   Test("Deadlands Haglet cadence gate and pointer replacement",()=>{var a=Follower(NewKnight(1));a.shoot=new Coatsink.Common.Haglet{started=true};a._cooldown=5;Hook(typeof(Archer_Update_DeadlandsCadence_Patch),"Prefix",a);Eq(5f,a._cooldown,"running shoot sentinel preserved");a.shoot=new Coatsink.Common.Haglet{started=false};Hook(typeof(Archer_Update_DeadlandsCadence_Patch),"Prefix",a);Eq(4.98f,a._cooldown,"new stopped shoot permits decay");a.Controlled=true;Hook(typeof(Archer_Update_DeadlandsCadence_Patch),"Prefix",a);Eq(4.98f,a._cooldown,"player controlled excluded");a.Controlled=false;a._knight.Style=4;Hook(typeof(Archer_Update_DeadlandsCadence_Patch),"Prefix",a);Eq(4.98f,a._cooldown,"style loss excluded");DL.OnArcherDisabled(a);Eq(false,DL.ByMover.ContainsKey(a._mover.Pointer),"follower registry removed");});
+  Test("Ordinary Archer gains both bindings on recruitment and releases them on detach",()=>{
+   var archer=Follower(null);
+   Hook(typeof(Archer_Update_DeadlandsCadence_Patch),"Prefix",archer);
+   Eq(false,DL.ByMover.ContainsKey(archer._mover.Pointer),"ordinary Archer skips registration");
+   archer._knight=NewKnight(1);
+   Hook(typeof(Archer_AssignJob_DeadlandsBinding_Patch),"Postfix",archer);
+   object[] move={default(DL.MoverBoost),archer._mover};
+   Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Prefix",move);
+   Eq(true,((DL.MoverBoost)move[0]).Applied,"recruitment enables movement before next Archer.Update");
+   Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Finalizer",move[0],null,archer._mover);
+   Hook(typeof(AnimationSync_Trigger_DeadlandsAnim_Patch),"Prefix",archer._animator,Animator.StringToHash("Shoot"));
+   Eq(2f,archer._animator.speed,"recruitment enables animation before next Archer.Update");
+   archer._knight=null;NetworkBigBoss.HasWorldAuth=false;
+   Hook(typeof(Archer_Update_DeadlandsCadence_Patch),"Prefix",archer);
+   Eq(false,DL.ByMover.ContainsKey(archer._mover.Pointer),"detach removes mover binding without authority");
+   Eq(false,DL.ByAnimatorGo.ContainsKey(archer.gameObject.Id),"detach removes animation binding");
+   Eq(1f,archer._animator.speed,"detach restores animation receipt");
+  });
   Test("Medieval first visual trigger visible and fade completes",()=>{var k=NewKnight(0);MN.Reconcile(k);MN.OnKnightSlashAnim(k);var states=(System.Collections.IDictionary)typeof(MN).GetField("States",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null);var state=(MN.KnightPowerState)states[k.gameObject.Id];Eq(true,state.ArcBehaviour!=null,"arc created");Eq(true,state.ArcBehaviour.Renderer.enabled,"first slash visible");Eq(0f,state.ArcBehaviour.Age,"first slash starts animation");Eq(3f,state.ArcBehaviour.Renderer.positions[^1].x,"visual matches hitbox front");Eq(1f,k.transform.localScale.x,"unit x scale untouched");Time.deltaTime=.21f;MN.TickArc(state.ArcBehaviour);Eq(false,state.ArcBehaviour.Renderer.enabled,"fade finishes");});
   Test("Norse surplus survives style loss but capacity cannot leak across pool reuse",()=>{var k=NewKnight(4);MN.Reconcile(k);k._originalWallet.NativeLoadCoins(10);MN.OnKnightAwake(k);k.Style=0;MN.Reconcile(k);Eq(10,k._originalWallet.TotalCapacity,"live surplus retained");MN.OnKnightDisabled(k);Eq(5,k._originalWallet.TotalCapacity,"serialized pool capacity");Eq(10,k._originalWallet.Coins,"mod does not remove surplus");k._originalWallet.NativeLoadCoins(0);MN.Reconcile(k);Eq(5,k._originalWallet.TotalCapacity,"new medieval life no leftover capacity");Eq(0,k._originalWallet.CoinWrites,"no currency mutation");});
   Test("Deadlands vanished movement target cannot retain temporary scale",()=>{var k=NewKnight(1);DL.Register(k);var m=k._mover;m.goalMode=Mover.GoalMode.Object;object[] args={default(DL.MoverBoost),m};Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Prefix",args);m.goalMode=Mover.GoalMode.Off;Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Finalizer",args[0],null,m);Eq(2f,m._goalSpeed,"goal restored");Eq(4f,m._moveSpeed,"unwritten speed restored");m.goalMode=Mover.GoalMode.Object;object[] next={default(DL.MoverBoost),m};Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Prefix",next);m.goalMode=Mover.GoalMode.Off;m._moveSpeed=9;Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Finalizer",next[0],null,m);Eq(9f,m._moveSpeed,"distinct callback speed retained");});
