@@ -1,0 +1,37 @@
+Kingdom Enhanced Mod 11.2.0 — Windows 2.5.0 x64 (Unity 6000.3.8f1)
+
+本批在上一正式版 v11.1.0（Windows 2.4.3）基础上包含多项兼容新功能、2.5.0 版本适配与多轮底层性能优化，按整批最高变更类型递增一次 MINOR 为 11.2.0。
+仅适用于 Windows 2.5.0 x64；不含游戏本体。Mac ARM64 仍使用 v11.0.0，Windows 2.4.3 仍使用 v11.1.0，Windows 2.4.0 保留历史 v10.8.35，Android 不随本批发布。
+
+一、核心新增与扩展
+- Windows 2.5.0 与埃及法老 DLC（Pharaoh Lands）完整适配：更新至 Unity 6000.3.8f1 / Metadata v39 对应兼容路径，支持原生 RVA 折叠防护与新版协程状态机。
+- 按世界独立记忆配置（方案 B）：按世界（希腊/埃及/经典/幕府/死地/北欧等）独立保存 57 项玩法、HUD 与面板设置至 BepInEx/config/KingdomEnhancedMod/world-profiles.v1.json（原子写入 + .bak 损坏自动回退），不同世界切换互不串味；标题界面修改独立写入全局 .cfg。首次进入内置希腊与埃及开箱即用预设。
+- F5 面板世界自适应门控：面板副标题实时展示当前生效的世界配置；在非希腊世界中，4 项希腊专属选项（跨世界坐骑、法杖神器冷却、法杖轮换头饰、希腊火焰塔弹药）自动灰显禁用并标注「仅希腊可用」。
+- 全世界自动上门收税：改为钱包金币变动事件 + 75% 阈值触发，扩展为全世界可用的 1 名主银行家 + 9 名税收助手阵容，排除低收益渔夫并优化投币节奏。
+- 埃及世界扩展：新增第 6 套埃及骑士风格与各世界默认风格、本岛人数 HUD 增加埃及标枪手计数、船坞造船零件与埃及标枪店纳入长按连续购买。
+- 全世界便利项增强：全世界森林双倍鹿群刷新；全世界原生宝石箱额外掉落钻石加成（默认 +4 颗，0~10 可配，排除坐骑岛自定义箱与金币箱）；支持可选的独立副本本地存档隔离（目录根放置 ohmymods-local-saves.txt）。
+
+二、重磅性能优化（缓解中后期卡顿与 1% Low 掉帧）
+- 清除全量 19 处空根 Resources.LoadAll 扫描，精简热路径高频日志噪声。
+- 工具分配热路径优化：预筛掉落物、1D 视野裁剪、危险快照外提与鸽笼 Top-K 裁剪，消除约 21ms 级尖峰卡顿。
+- 三轮 IL2CPP Boehm 堆零装箱 + HUD GUIContent 缓存优化：消除热路径大量值类型装箱与高频托管字符串分配（埃及 2.4.8 后期高人口实机对照下，每帧原生堆分配下降约 85%~88%，5 秒窗口 STW Boehm GC 次数由 ~7~8 次降至 ~1 次，1% Low 帧率明显改善）。
+
+三、修复与稳定性整理
+- 修复宽地图森林间断空地、扩展岛城墙散布停滞与宽地图商人/骡子移速过慢。
+- 修复弩手箭矢穿墙与低弹道回归、北欧工匠正面护盾 Z 轴遮挡。
+- 修复登船弓手被白天散开拉偏、英雄与重盾误登船及裸 NpcShieldUser 保护边界。
+- 修复 WorldConfigProfiles 在极早期 PoolManager.Init 读取 Game.state 触发的空引用警告。
+
+四、安装与升级说明（先备份）
+1. 完全退出游戏，备份原生存档目录：
+   %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\
+   若此前安装过旧版 Mod，请同时备份游戏目录下的 BepInEx\config\（尤其 ModSave\）。
+2. 若游戏目录装过旧版 2.4.0 / 2.4.3 / 2.4.8 Mod，请先删除旧的 BepInEx\core\、BepInEx\interop\、BepInEx\cache\、BepInEx\unity-libs\、dotnet\、winhttp.dll、doorstop_config.ini，并同步删除或移走旧的 BepInEx\config\BepInEx.cfg（v11.1.0 等旧版曾在其中锁定旧 Unity 6000.0.66 库，保留会阻止 2.5.0 生成 interop）；仅保留 BepInEx\config\KingdomEnhancedMod.cfg 与 BepInEx\config\KingdomEnhancedMod\（含 ModSave\ 与 world-profiles.v1.json）。
+3. 将完整包 KingdomEnhancedMod_v11.2.0_Windows250_x64.zip 内全部文件解压覆盖到 Steam 游戏根目录（与 KingdomTwoCrowns.exe 同级）。
+4. 启动游戏：首次启动时 BepInEx 会为 2.5.0 自动生成 BepInEx\interop\，请耐心等待约 30~60 秒（黑屏/停顿属正常现象），后续启动即恢复正常速度。
+5. 完整包内置匹配的 BepInEx 6.0.0-be.793、Doorstop、CoreCLR 6.0.7、Unity 6000.3.8f1 运行库与 KingdomEnhancedMod.dll；不包含游戏本体、个人配置、ModSave 或任何存档。
+
+五、验证与已知边界
+- 已完成 Windows 2.5.0 真实 interop（139 DLL）Release 清洁复建（0 警告 0 错误）、Mac 2.4.0 / Win 2.4.3 / Win 2.4.8 / Win 2.5.0 / Android 全平台编译回归、单元测试及独立只读发版审查。
+- 已在 Windows 2.5.0 独立副本完成希腊与埃及单机实机加载与游玩验证（LogOutput.log 0 Error）。
+- Steam 联机双人模式、经典/幕府/死地/北欧长期实玩及 Steam 首启现场生成 interop 属持续观察范围，不以本批发版宣称覆盖全部未验边界；后续发现新问题请另开 Issue 跟进。
