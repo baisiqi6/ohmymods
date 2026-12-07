@@ -35,23 +35,40 @@ public class ModPanel : MonoBehaviour
     private void Update()
     {
         // Shortcuts first so a HUD failure can never swallow F5/Ctrl+F10/Esc handling.
+#if IL2CPP
+        bool ctrl = Il2CppFastRead.GetKey(KeyCode.LeftControl) || Il2CppFastRead.GetKey(KeyCode.RightControl);
+        if ((ctrl && Il2CppFastRead.GetKeyDown(KeyCode.F10)) || Il2CppFastRead.GetKeyDown(KeyCode.F5))
+#else
         bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
         if ((ctrl && Input.GetKeyDown(KeyCode.F10)) || Input.GetKeyDown(KeyCode.F5))
+#endif
         {
             _shown = !_shown;
             if (_shown)
             {
                 // 重新打开时清滚动与实测高度缓存，避免沿用上次分类的旧高度；关闭不清。
+#if IL2CPP
+                _scroll = new Vector2(0f, 0f);
+#else
                 _scroll = Vector2.zero;
+#endif
                 _measuredContentHeight = 0f;
             }
         }
+#if IL2CPP
+        else if (_shown && Il2CppFastRead.GetKeyDown(KeyCode.Escape))
+#else
         else if (_shown && Input.GetKeyDown(KeyCode.Escape))
+#endif
             _shown = false;
         PatchUI_PanelFocus.Tick();
         PatchDiag_FrameWatch.Tick();
         // 外墙工匠持久驱动（issue-86）：不按面板开关或游戏状态过滤；世界/权限/异常与限流日志由 runtime 自理。
+#if IL2CPP
+        WallEngineerRuntime.Tick(Managers.Inst, Il2CppFastRead.TimeNow());
+#else
         WallEngineerRuntime.Tick(Managers.Inst, Time.time);
+#endif
         try { CalendarHud.Tick(); }
         catch { /* CalendarHud backs off internally; input toggles have already been handled. */ }
         try { PopulationHud.Tick(); }
@@ -71,7 +88,11 @@ public class ModPanel : MonoBehaviour
         try { CoinCourierPersistence.Tick(); CoinCourierRuntime.Tick(); }
         catch { /* 可选角色：不得拖垮面板与其他系统 */ }
         // 共享传送 FX 的集中 Tick（哥布林关闭时税收助手等调用方仍能播放）；内部按帧去重。
+#if IL2CPP
+        try { CoinCourierTeleportFx.Tick(Il2CppFastRead.DeltaTime()); }
+#else
         try { CoinCourierTeleportFx.Tick(Time.deltaTime); }
+#endif
         catch { }
         HeroArcherArrowVisuals.Tick();
         PatchArcher_Options.Tick();
@@ -116,31 +137,58 @@ public class ModPanel : MonoBehaviour
         {
             KnightStylePanel.SetSectionVisible(false);
             Event ev = Event.current;
+#if IL2CPP
+            if (!ReferenceEquals(ev, null) && Il2CppFastRead.EventTypeOf(ev) != EventType.Repaint) return;
+#else
             if (!ReferenceEquals(ev, null) && ev.type != EventType.Repaint) return;
+#endif
             CalendarHud.Draw();
             PopulationHud.Draw();
             return;
         }
         GUISkin savedSkin = GUI.skin;
+#if IL2CPP
+        Color savedColor = Il2CppFastRead.GuiColor;
+        Color savedBackground = Il2CppFastRead.GuiBackgroundColor;
+        Color savedContent = Il2CppFastRead.GuiContentColor;
+        Matrix4x4 savedMatrix = Il2CppFastRead.GuiMatrix;
+        bool savedEnabled = Il2CppFastRead.GuiEnabled;
+        bool savedChanged = Il2CppFastRead.GuiChanged;
+#else
         Color savedColor = GUI.color;
         Color savedBackground = GUI.backgroundColor;
         Color savedContent = GUI.contentColor;
         Matrix4x4 savedMatrix = GUI.matrix;
         bool savedEnabled = GUI.enabled;
         bool savedChanged = GUI.changed;
+#endif
         try
         {
             EnsureStyles();
             GUI.skin = _skin;
+#if IL2CPP
+            Il2CppFastRead.GuiColor = Il2CppFastRead.GuiBackgroundColor = Il2CppFastRead.GuiContentColor = Il2CppFastRead.ColorWhite;
+            Il2CppFastRead.GuiEnabled = true;
+#else
             GUI.color = GUI.backgroundColor = GUI.contentColor = Color.white;
             GUI.enabled = true;
+#endif
             // At 1280x720 this keeps 22px text and a 1232x672 panel; smaller screens scale together, larger ones cap at 1240x940.
+#if IL2CPP
+            float scale = Il2CppFastRead.MinF(1f, Il2CppFastRead.MinF(Il2CppFastRead.ScreenWidth() / 1120f, Il2CppFastRead.ScreenHeight() / 720f));
+            Il2CppFastRead.GuiMatrix = Il2CppFastRead.ScaleMatrix(scale);
+            float canvasWidth = Il2CppFastRead.ScreenWidth() / scale;
+            float canvasHeight = Il2CppFastRead.ScreenHeight() / scale;
+            float width = Il2CppFastRead.MinF(1240f, canvasWidth - 48f);
+            float height = Il2CppFastRead.MinF(940f, canvasHeight - 48f);
+#else
             float scale = Mathf.Min(1f, Mathf.Min(Screen.width / 1120f, Screen.height / 720f));
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
             float canvasWidth = Screen.width / scale;
             float canvasHeight = Screen.height / scale;
             float width = Mathf.Min(1240f, canvasWidth - 48f);
             float height = Mathf.Min(940f, canvasHeight - 48f);
+#endif
             Rect panel = new Rect((canvasWidth - width) / 2f, (canvasHeight - height) / 2f, width, height);
             GUI.BeginGroup(panel);
             try { DrawPanel(width, height); }
@@ -165,12 +213,21 @@ public class ModPanel : MonoBehaviour
         finally
         {
             GUI.skin = savedSkin;
+#if IL2CPP
+            Il2CppFastRead.GuiColor = savedColor;
+            Il2CppFastRead.GuiBackgroundColor = savedBackground;
+            Il2CppFastRead.GuiContentColor = savedContent;
+            Il2CppFastRead.GuiMatrix = savedMatrix;
+            Il2CppFastRead.GuiEnabled = savedEnabled;
+            Il2CppFastRead.GuiChanged = savedChanged;
+#else
             GUI.color = savedColor;
             GUI.backgroundColor = savedBackground;
             GUI.contentColor = savedContent;
             GUI.matrix = savedMatrix;
             GUI.enabled = savedEnabled;
             GUI.changed = savedChanged;
+#endif
         }
     }
 
@@ -212,7 +269,11 @@ public class ModPanel : MonoBehaviour
                     Categories[i], i == _category ? _activeTab : _tab) && _category != i)
             {
                 _category = i;
+#if IL2CPP
+                _scroll = new Vector2(0f, 0f);
+#else
                 _scroll = Vector2.zero;
+#endif
                 _measuredContentHeight = 0f;
             }
         }
@@ -220,9 +281,17 @@ public class ModPanel : MonoBehaviour
         float viewHeight = height - 224f;
         // 内容高度以 DrawControls 的实测累计为准（估算只作首帧下限）：静态卡片数曾与实际控件
         // 数脱节（弓箭页 5 控件被估成 4），最后一张卡被裁掉且永远滚不到（2026-09-23 玩家反馈）。
+#if IL2CPP
+        float contentHeight = Il2CppFastRead.MaxF(_measuredContentHeight, EstimateCards() * (CardHeight + 12f));
+#else
         float contentHeight = Mathf.Max(_measuredContentHeight, EstimateCards() * (CardHeight + 12f));
+#endif
         Rect viewport = new Rect(24, 176, width - 48, viewHeight);
+#if IL2CPP
+        Rect content = new Rect(0, 0, width - 74, Il2CppFastRead.MaxF(viewHeight, contentHeight));
+#else
         Rect content = new Rect(0, 0, width - 74, Mathf.Max(viewHeight, contentHeight));
+#endif
         _scroll = GUI.BeginScrollView(viewport, _scroll, content, false, true);
         KnightStylePanel.SetSectionVisible(_category == 7); // 打开分区时刷新一次（不做实时跟随）
         float drawn;
@@ -323,7 +392,11 @@ public class ModPanel : MonoBehaviour
                 break;
             case 6:
                 ModConfig.ArcherVolleyCount.Value = (int)ArcherControl(ref y, width, "中世纪随从散射", ModConfig.ArcherScatterEnabled,
+#if IL2CPP
+                    Math.Clamp(ModConfig.ArcherVolleyCount.Value, 1, 3), 1, 3, 1, Math.Clamp(ModConfig.ArcherVolleyCount.Value, 1, 3) + " 支 / 发",
+#else
                     Mathf.Clamp(ModConfig.ArcherVolleyCount.Value, 1, 3), 1, 3, 1, Mathf.Clamp(ModConfig.ArcherVolleyCount.Value, 1, 3) + " 支 / 发",
+#endif
                     "所有世界 · 仅中世纪骑士的弓箭手随从对敌散射；打猎单发，额外箭淡金色，总数含主箭。");
                 ModConfig.ArcherRateMultiplier.Value = ArcherControl(ref y, width, "弓箭手射速", ModConfig.ArcherRateEnabled,
                     ModConfig.ArcherRateMultiplier.Value, 1, 2, 0.25f, ModConfig.ArcherRateMultiplier.Value.ToString("0.##") + " 倍",
@@ -376,15 +449,31 @@ public class ModPanel : MonoBehaviour
         Card(y, width, title, display, help);
         if (GUI.Button(new Rect(22, y + 51, 104, 31), enabled.Value ? "已开启" : "已关闭",
                 enabled.Value ? _activeTab : _button)) enabled.Value = !enabled.Value;
+#if IL2CPP
+        if (GUI.Button(new Rect(138, y + 51, 34, 31), "−", _button)) value = Il2CppFastRead.MaxF(min, value - step);
+        if (GUI.Button(new Rect(width - 52, y + 51, 34, 31), "+", _button)) value = Il2CppFastRead.MinF(max, value + step);
+        EventType type = Il2CppFastRead.EventTypeOf(Event.current);
+#else
         if (GUI.Button(new Rect(138, y + 51, 34, 31), "−", _button)) value = Mathf.Max(min, value - step);
         if (GUI.Button(new Rect(width - 52, y + 51, 34, 31), "+", _button)) value = Mathf.Min(max, value + step);
         EventType type = Event.current.type;
+#endif
         bool input = type == EventType.MouseDown || type == EventType.MouseDrag || type == EventType.KeyDown;
+#if IL2CPP
+        bool changed = Il2CppFastRead.GuiChanged;
+        Il2CppFastRead.GuiChanged = false;
+#else
         bool changed = GUI.changed;
         GUI.changed = false;
+#endif
         float raw = GUI.HorizontalSlider(new Rect(188, y + 59, width - 258, 28), value, min, max);
+#if IL2CPP
+        if (input && Il2CppFastRead.GuiChanged) value = Il2CppFastRead.ClampF((int)MathF.Round(raw / step) * step, min, max);
+        Il2CppFastRead.GuiChanged |= changed;
+#else
         if (input && GUI.changed) value = Mathf.Clamp(Mathf.RoundToInt(raw / step) * step, min, max);
         GUI.changed |= changed;
+#endif
         y += CardHeight + 12;
         return value;
     }
@@ -395,15 +484,27 @@ public class ModPanel : MonoBehaviour
         bool enabled = ModConfig.DenseThicketsEnabled.Value;
         Card(y, width, "灌木双倍密度", cleaning ? "额外灌木枯萎中" : (enabled ? "已开启" : "已关闭"),
             "所有世界 · 关闭只清理额外生长的灌木，全部枯萎后才能再次开启。");
+#if IL2CPP
+        bool wasEnabled = Il2CppFastRead.GuiEnabled;
+#else
         bool wasEnabled = GUI.enabled;
+#endif
         try
         {
+#if IL2CPP
+            Il2CppFastRead.GuiEnabled = wasEnabled && !cleaning;
+#else
             GUI.enabled = wasEnabled && !cleaning;
+#endif
             if (GUI.Button(new Rect(22, y + 51, 145, 31), cleaning ? "等待枯萎完成" : (enabled ? "关闭" : "开启"),
                     enabled ? _activeTab : _button))
                 PatchWorld_OptionalVegetation.TrySetDenseThickets(!enabled);
         }
+#if IL2CPP
+        finally { Il2CppFastRead.GuiEnabled = wasEnabled; }
+#else
         finally { GUI.enabled = wasEnabled; }
+#endif
         y += CardHeight + 12;
     }
 
@@ -416,16 +517,34 @@ public class ModPanel : MonoBehaviour
                 enabled.Value ? _activeTab : _button)) enabled.Value = !enabled.Value;
         if (GUI.Button(new Rect(138, y + 51, 34, 31), "−", _button)) target.Value = Math.Max(1, target.Value - 1);
         if (GUI.Button(new Rect(width - 52, y + 51, 34, 31), "+", _button)) target.Value = Math.Min(200, target.Value + 1);
+#if IL2CPP
+        EventType eventType = Il2CppFastRead.EventTypeOf(Event.current);
+#else
         EventType eventType = Event.current.type;
+#endif
         bool input = eventType == EventType.MouseDown || eventType == EventType.MouseDrag || eventType == EventType.KeyDown;
+#if IL2CPP
+        bool previousChanged = Il2CppFastRead.GuiChanged;
+        Il2CppFastRead.GuiChanged = false;
+#else
         bool previousChanged = GUI.changed;
         GUI.changed = false;
+#endif
         float raw = GUI.HorizontalSlider(new Rect(188, y + 59, width - 258, 28), target.Value, 1, 200);
+#if IL2CPP
+        bool interacted = input && Il2CppFastRead.GuiChanged;
+        Il2CppFastRead.GuiChanged |= previousChanged;
+#else
         bool interacted = input && GUI.changed;
         GUI.changed |= previousChanged;
+#endif
         if (interacted)
         {
+#if IL2CPP
+            int value = Math.Clamp((int)MathF.Round(raw), 1, 200);
+#else
             int value = Mathf.Clamp(Mathf.RoundToInt(raw), 1, 200);
+#endif
             if (value != target.Value) target.Value = value;
         }
         y += CardHeight + 12;
@@ -448,9 +567,17 @@ public class ModPanel : MonoBehaviour
     {
         Card(y, width, title, config.Value + " " + unit, help);
         float raw = Slider(y, width, config.Value, min, max, min + unit, max + unit, out bool interacted);
+#if IL2CPP
+        if (interacted && !Il2CppFastRead.ApproximatelyF(raw, config.Value))
+#else
         if (interacted && !Mathf.Approximately(raw, config.Value))
+#endif
         {
+#if IL2CPP
+            int next = Math.Clamp((int)MathF.Round(raw), min, max);
+#else
             int next = Mathf.Clamp(Mathf.RoundToInt(raw), min, max);
+#endif
             if (next != config.Value) config.Value = next;
         }
         y += CardHeight + 12;
@@ -479,10 +606,22 @@ public class ModPanel : MonoBehaviour
         float raw = Slider(y, width, config.Value, min, max,
             percent ? PercentText(min) : min + "倍", percent ? PercentText(max) : max + "倍", out bool interacted);
         // In particular, the existing 0.375 CD remains untouched on open/Layout/Repaint.
+#if IL2CPP
+        if (interacted && !Il2CppFastRead.ApproximatelyF(raw, config.Value))
+#else
         if (interacted && !Mathf.Approximately(raw, config.Value))
+#endif
         {
+#if IL2CPP
+            float next = Il2CppFastRead.ClampF(MathF.Round(raw * 20f) / 20f, min, max);
+#else
             float next = Mathf.Clamp(Mathf.Round(raw * 20f) / 20f, min, max);
+#endif
+#if IL2CPP
+            if (!Il2CppFastRead.ApproximatelyF(next, config.Value)) config.Value = next;
+#else
             if (!Mathf.Approximately(next, config.Value)) config.Value = next;
+#endif
         }
         y += CardHeight + 12;
     }
@@ -493,10 +632,22 @@ public class ModPanel : MonoBehaviour
         Card(y, width, title, config.Value.ToString("0.#") + " 秒", help);
         float raw = Slider(y, width, config.Value, min, max,
             min.ToString("0.#") + "秒", max.ToString("0.#") + "秒", out bool interacted);
+#if IL2CPP
+        if (interacted && !Il2CppFastRead.ApproximatelyF(raw, config.Value))
+#else
         if (interacted && !Mathf.Approximately(raw, config.Value))
+#endif
         {
+#if IL2CPP
+            float next = Il2CppFastRead.ClampF(MathF.Round(raw * 2f) / 2f, min, max);   // 0.5 秒步进
+#else
             float next = Mathf.Clamp(Mathf.Round(raw * 2f) / 2f, min, max);   // 0.5 秒步进
+#endif
+#if IL2CPP
+            if (!Il2CppFastRead.ApproximatelyF(next, config.Value)) config.Value = next;
+#else
             if (!Mathf.Approximately(next, config.Value)) config.Value = next;
+#endif
         }
         y += CardHeight + 12;
     }
@@ -506,14 +657,28 @@ public class ModPanel : MonoBehaviour
     {
         GUI.Label(new Rect(18, y + 50, 76, 30), minText, _muted);
         GUI.Label(new Rect(width - 85, y + 50, 76, 30), maxText, _muted);
+#if IL2CPP
+        EventType eventType = Il2CppFastRead.EventTypeOf(Event.current);
+#else
         EventType eventType = Event.current.type;
+#endif
         bool input = eventType == EventType.MouseDown || eventType == EventType.MouseDrag
             || eventType == EventType.KeyDown;
+#if IL2CPP
+        bool previousChanged = Il2CppFastRead.GuiChanged;
+        Il2CppFastRead.GuiChanged = false;
+#else
         bool previousChanged = GUI.changed;
         GUI.changed = false;
+#endif
         float result = GUI.HorizontalSlider(new Rect(96, y + 59, width - 196, 28), value, min, max);
+#if IL2CPP
+        interacted = input && Il2CppFastRead.GuiChanged;
+        Il2CppFastRead.GuiChanged |= previousChanged;
+#else
         interacted = input && GUI.changed;
         GUI.changed |= previousChanged;
+#endif
         return result;
     }
 

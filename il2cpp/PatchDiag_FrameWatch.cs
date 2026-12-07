@@ -24,10 +24,19 @@ internal static class PatchDiag_FrameWatch
     {
         try
         {
+#if IL2CPP
+            if (_lines >= MaxLines || Il2CppFastRead.FrameCount() < WarmupFrames) return;
+            float dt = Il2CppFastRead.UnscaledDeltaTimeNow();
+#else
             if (_lines >= MaxLines || Time.frameCount < WarmupFrames) return;
             float dt = Time.unscaledDeltaTime;
+#endif
             if (dt < ThresholdSeconds) return;
+#if IL2CPP
+            float now = Il2CppFastRead.UnscaledTimeNow();
+#else
             float now = Time.unscaledTime;
+#endif
             if (now - _lastLineAt < MinGapSeconds) return;
             _lastLineAt = now;
 
@@ -38,8 +47,13 @@ internal static class PatchDiag_FrameWatch
             _lines++;
             string hint = dt > 1f ? " (likely focus loss / scene work)" : "";
             KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
+#if IL2CPP
+                "[FrameWatch] dt=" + (dt * 1000f).ToString("0") + "ms frame=" + Il2CppFastRead.FrameCount()
+                + " timeScale=" + Il2CppFastRead.TimeScale().ToString("0.##")
+#else
                 "[FrameWatch] dt=" + (dt * 1000f).ToString("0") + "ms frame=" + Time.frameCount
                 + " timeScale=" + Time.timeScale.ToString("0.##")
+#endif
                 + " panel=" + ModPanel.IsShown
                 + " panelPaused=" + PatchUI_PanelFocus.Engaged
                 + " samuraiCut=" + PatchRoles_SamuraiPowerDash.ActiveCutLeases

@@ -80,26 +80,47 @@ internal static class PopulationHud
     {
         if (!_valid) return;
         Event ev = Event.current;
+#if IL2CPP
+        if (ReferenceEquals(ev, null) || Il2CppFastRead.EventTypeOf(ev) != EventType.Repaint || UnscaledTimeNow() < _retryAfter) return;
+#else
         if (ReferenceEquals(ev, null) || ev.type != EventType.Repaint || UnscaledTimeNow() < _retryAfter) return;
+#endif
         GUISkin savedSkin = GUI.skin;
+#if IL2CPP
+        Color savedColor = Il2CppFastRead.GuiColor, savedContent = Il2CppFastRead.GuiContentColor, savedBackground = Il2CppFastRead.GuiBackgroundColor;
+        Matrix4x4 savedMatrix = Il2CppFastRead.GuiMatrix;
+        bool savedEnabled = Il2CppFastRead.GuiEnabled, savedChanged = Il2CppFastRead.GuiChanged;
+#else
         Color savedColor = GUI.color, savedContent = GUI.contentColor, savedBackground = GUI.backgroundColor;
         Matrix4x4 savedMatrix = GUI.matrix;
         bool savedEnabled = GUI.enabled, savedChanged = GUI.changed;
+#endif
         int savedDepth = GUI.depth;
         try
         {
             EnsureStyle();
+#if IL2CPP
+            Il2CppFastRead.GuiColor = Il2CppFastRead.GuiContentColor = Il2CppFastRead.GuiBackgroundColor = Il2CppFastRead.ColorWhite;
+            Il2CppFastRead.GuiEnabled = true;
+#else
             GUI.color = GUI.contentColor = GUI.backgroundColor = Color.white;
             GUI.enabled = true;
+#endif
             GUI.depth = -20;
 #if IL2CPP
             int screenWidth = Il2CppFastRead.ScreenWidth(), screenHeight = Il2CppFastRead.ScreenHeight();
 #else
             int screenWidth = Screen.width, screenHeight = Screen.height;
 #endif
+#if IL2CPP
+            float scale = Il2CppFastRead.ClampF(Il2CppFastRead.MinF(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f);
+            scale = Il2CppFastRead.MinF(scale, Il2CppFastRead.MaxF(1f, screenWidth - 24f) / (Width + 16f));
+            Il2CppFastRead.GuiMatrix = Il2CppFastRead.ScaleMatrix(scale);
+#else
             float scale = Mathf.Clamp(Mathf.Min(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f);
             scale = Mathf.Min(scale, Mathf.Max(1f, screenWidth - 24f) / (Width + 16f));
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
+#endif
             const float x = 16f, y = 76f;
             Label(x, 54f, TitleLabel, "本岛人数", Gold);
             if (_clientUnavailable)
@@ -123,9 +144,15 @@ internal static class PopulationHud
         catch (Exception ex) { _style = null; _retryAfter = UnscaledTimeNow() + 1f; LogOnce(ex); }
         finally
         {
+#if IL2CPP
+            GUI.skin = savedSkin; Il2CppFastRead.GuiColor = savedColor; Il2CppFastRead.GuiContentColor = savedContent;
+            Il2CppFastRead.GuiBackgroundColor = savedBackground; Il2CppFastRead.GuiMatrix = savedMatrix;
+            Il2CppFastRead.GuiEnabled = savedEnabled; Il2CppFastRead.GuiChanged = savedChanged; GUI.depth = savedDepth;
+#else
             GUI.skin = savedSkin; GUI.color = savedColor; GUI.contentColor = savedContent;
             GUI.backgroundColor = savedBackground; GUI.matrix = savedMatrix;
             GUI.enabled = savedEnabled; GUI.changed = savedChanged; GUI.depth = savedDepth;
+#endif
         }
     }
 
@@ -153,7 +180,11 @@ internal static class PopulationHud
             padding = new RectOffset(0, 0, 0, 0), margin = new RectOffset(0, 0, 0, 0),
             wordWrap = false, richText = false, clipping = TextClipping.Clip
         };
+#if IL2CPP
+        _style.normal.textColor = Il2CppFastRead.ColorWhite;
+#else
         _style.normal.textColor = Color.white;
+#endif
     }
 
     private static CachedLabel[] CreateSlots(int count)
@@ -182,9 +213,17 @@ internal static class PopulationHud
     private static void Label(float x, float y, CachedLabel slot, string text, Color color, float width = 161f)
     {
         GUIContent content = slot.Resolve(text);
+#if IL2CPP
+        Il2CppFastRead.GuiContentColor = new Color(0f, 0f, 0f, 0.55f);
+#else
         GUI.contentColor = new Color(0f, 0f, 0f, 0.55f);
+#endif
         GUI.Label(new Rect(x + 1, y + 1, width, Row), content, _style);
+#if IL2CPP
+        Il2CppFastRead.GuiContentColor = color;
+#else
         GUI.contentColor = color;
+#endif
         GUI.Label(new Rect(x, y, width, Row), content, _style);
     }
 

@@ -199,7 +199,11 @@ internal static class HeroRecruitment
 #endif
                 if (now >= existing.Seen && now - existing.Seen < 0.5f) return;
             }
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(archer.gameObject) || !OptionalQoLScope.IsCurrent(archer)) return;
+#else
             if (archer.gameObject == null || !OptionalQoLScope.IsCurrent(archer)) return;
+#endif
             GetCandidate(archer, true);
         }
         catch (Exception e) { Log("observe", e); }
@@ -505,8 +509,13 @@ internal static class HeroRecruitment
         try
         {
             if (_load != null) return;
+#if IL2CPP
+            if (_lastTickFrame == Il2CppFastRead.FrameCount()) return;
+            _lastTickFrame = Il2CppFastRead.FrameCount();
+#else
             if (_lastTickFrame == Time.frameCount) return;
             _lastTickFrame = Time.frameCount;
+#endif
             if (!TryContext(out string contextKey, out long world)) return;
             bool sourceProven = TrySourceIdentity(out IntPtr srcGlobal, out IntPtr srcOwner, out int srcSlot);
             if (_current == null || _current.ContextKey != contextKey || _current.World != world
@@ -523,8 +532,13 @@ internal static class HeroRecruitment
                 }
                 next.World = world; _current = next;
             }
+#if IL2CPP
+            if (Il2CppFastRead.UnscaledTimeNow() < _nextSweep) return;
+            _nextSweep = Il2CppFastRead.UnscaledTimeNow() + 2f;
+#else
             if (Time.unscaledTime < _nextSweep) return;
             _nextSweep = Time.unscaledTime + 2f;
+#endif
             // Only our two owned seats are inspected. A disappeared owner reserves its paid seat.
             foreach (var state in Islands.Values)
                 for (int i = state.Seats.Count - 1; i >= 0; i--)
@@ -543,8 +557,13 @@ internal static class HeroRecruitment
                 var candidate = pair.Value;
                 // A settled seat still needs its borrowed embarkee; an owner without a seat must
                 // hand it back before the record can be retired.
+#if IL2CPP
+                if (candidate.Embarkee != null && !HasSeat(candidate)) TryReturnEmbarkee(candidate);
+                if (!ValidOwner(candidate) || (Il2CppFastRead.TimeNow() - candidate.Seen > 10f && !HasSeat(candidate))) remove.Add(pair.Key);
+#else
                 if (candidate.Embarkee != null && !HasSeat(candidate)) TryReturnEmbarkee(candidate);
                 if (!ValidOwner(candidate) || (Time.time - candidate.Seen > 10f && !HasSeat(candidate))) remove.Add(pair.Key);
+#endif
             }
             foreach (var key in remove)
                 if (Candidates.TryGetValue(key, out var pending)) RetireCandidate(pending);

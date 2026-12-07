@@ -200,7 +200,11 @@ internal static class MusketeerRuntime
         catch (Exception e) { Once("tick", "reconcile failed; musketeer package left as-is: " + e.GetType().Name); }
         try { EvictSlotted(); }
         catch (Exception e) { Once("evict", "slot eviction failed; native slot stays until retry: " + e.GetType().Name); }
+#if IL2CPP
+        try { MusketeerCombat.Tick(Il2CppFastRead.DeltaTime(), playing); }
+#else
         try { MusketeerCombat.Tick(Time.deltaTime, playing); }
+#endif
         catch (Exception e) { Once("bullets", "bullet tick failed; bullets stay for the next frame: " + e.GetType().Name); }
     }
 
@@ -209,7 +213,11 @@ internal static class MusketeerRuntime
     {
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(archer.gameObject)) return false;
+#else
             if (archer == null || archer.gameObject == null) return false;
+#endif
             return MusketeerIdentity.IsUnit(archer);
         }
         catch (Exception)
@@ -358,7 +366,11 @@ internal static class MusketeerRuntime
                 continue;
             }
             Archer archer = unit.Archer;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(archer.gameObject) || !SameActor(unit, archer) || !IsMusketeer(archer))
+#else
             if (archer == null || archer.gameObject == null || !SameActor(unit, archer) || !IsMusketeer(archer))
+#endif
             {
                 Strip(unit, destroyAllowed: true);
                 continue;
@@ -379,7 +391,11 @@ internal static class MusketeerRuntime
         for (int i = 0; i < Scratch.Count; i++)
         {
             Archer archer = Scratch[i];
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(archer.gameObject)) continue;
+#else
             if (archer == null || archer.gameObject == null) continue;
+#endif
             if (!MusketeerAccess.InWorld(archer)) continue;
             MusketeerUnit unit = Find(archer);
             if (unit == null)
@@ -994,26 +1010,42 @@ internal static class MusketeerRuntime
             MusketeerUnit unit = Active[i];
             if (unit == null || unit.Released || !unit.Applied || unit.ClaimLost) continue;
             Archer archer = unit.Archer;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(archer.gameObject) || !SameActor(unit, archer)) continue;
+#else
             if (archer == null || archer.gameObject == null || !SameActor(unit, archer)) continue;
+#endif
             GuardSlot slot;
             bool inSlot;
             try
             {
                 slot = archer._guardSlot;
+#if IL2CPP
+                inSlot = Il2CppFastRead.ArcherInGuardSlot(archer);
+#else
                 inSlot = archer.inGuardSlot;
+#endif
             }
             catch (Exception)
             {
                 continue;
             }
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(slot) && !inSlot)
+#else
             if (slot == null && !inSlot)
+#endif
             {
                 unit.EvictAttempts = 0;
                 continue;
             }
             if (unit.EvictBusy || unit.EvictAttempts >= MaxEvictAttempts) continue;
             float now;
+#if IL2CPP
+            try { now = Il2CppFastRead.UnscaledTimeNow(); }
+#else
             try { now = Time.unscaledTime; }
+#endif
             catch (Exception) { continue; }
             if (now < unit.EvictRetryAt) continue;
             unit.EvictBusy = true;

@@ -1036,7 +1036,11 @@ internal static class CoinCourierTeleportFx
     }
 
     /// <summary>调用方驱动的薄包装：按 Time.frameCount 去重，同帧多次调用只推进一次。</summary>
+#if IL2CPP
+    internal static void Tick(float gameDelta) => TickForFrame(gameDelta, Il2CppFastRead.FrameCount());
+#else
     internal static void Tick(float gameDelta) => TickForFrame(gameDelta, Time.frameCount);
+#endif
 
     /// <summary>纯核心：显式帧号去重；非正/非有限增量（暂停、卡帧值）忽略且不消费该帧。</summary>
     internal static void TickForFrame(float gameDelta, int frameId)

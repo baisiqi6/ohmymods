@@ -963,7 +963,11 @@ internal static class HeroArcherArrowVisuals
 
     private static float Now()
     {
+#if IL2CPP
+        try { return Il2CppFastRead.UnscaledTimeNow(); }
+#else
         try { return Time.unscaledTime; }
+#endif
         catch (Exception) { return 0f; }
     }
 

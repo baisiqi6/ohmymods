@@ -14,7 +14,13 @@ internal static class OptionalQoLScope
     private static IntPtr _layerPtr;
     private static bool _layerActiveCached;
 
+#if IL2CPP && (BIE6 || ANDROID)
+    // Desktop startup assigns Time.frameCount. The standalone IL2CPP startup fixture
+    // has no native interop and continues to exercise its injected frame token.
+    internal static int CurrentFrameToken() => Il2CppFastRead.FrameCount();
+#else
     internal static int CurrentFrameToken() => FrameTokenProvider != null ? FrameTokenProvider() : 0;
+#endif
 
     internal static void InvalidateFrameCache()
     {
@@ -36,8 +42,12 @@ internal static class OptionalQoLScope
                 if (ModConfig.Enabled == null || !ModConfig.Enabled.Value) return false;
                 int frame = CurrentFrameToken();
                 if (frame > 0 && frame == _biomeFrame && _biomeIndexCached >= 0) return true;
+#if IL2CPP && (BIE6 || ANDROID)
+                int index = Il2CppFastRead.BiomeIndex();
+#else
                 var biome = BiomeHolder.Inst;
                 int index = biome != null ? biome.BiomeIndex : -1;
+#endif
                 if (frame > 0 && index >= 0)
                 {
                     _biomeFrame = frame;
@@ -52,7 +62,11 @@ internal static class OptionalQoLScope
     internal static bool TryGetLayerSceneInfo(Transform layer, out int sceneHandle)
     {
         sceneHandle = 0;
+#if IL2CPP && (BIE6 || ANDROID)
+        if (!Il2CppFastRead.IsLive(layer)) return false;
+#else
         if (layer == null) return false;
+#endif
         int frame = CurrentFrameToken();
         IntPtr pointer = frame > 0 ? layer.Pointer : IntPtr.Zero;
         if (frame > 0 && frame == _layerFrame && pointer == _layerPtr && _layerActiveCached)
@@ -62,8 +76,13 @@ internal static class OptionalQoLScope
         }
 
         var layerObject = layer.gameObject;
+#if IL2CPP && (BIE6 || ANDROID)
+        if (!Il2CppFastRead.IsLive(layerObject) || !Il2CppFastRead.ActiveInHierarchy(layerObject)) return false;
+        sceneHandle = Il2CppFastRead.SceneHandle(layerObject);
+#else
         if (layerObject == null || !layerObject.activeInHierarchy) return false;
         sceneHandle = layerObject.scene.handle;
+#endif
         if (frame > 0 && pointer != IntPtr.Zero)
         {
             _layerFrame = frame;
@@ -78,13 +97,27 @@ internal static class OptionalQoLScope
     {
         try
         {
+#if IL2CPP && (BIE6 || ANDROID)
+            if (!Il2CppFastRead.IsLive(component)) return false;
+#else
             if (component == null) return false;
+#endif
             var go = component.gameObject;
+#if IL2CPP && (BIE6 || ANDROID)
+            var world = Il2CppFastRead.IsLive(Managers.Inst) ? Managers.Inst.world : null;
+            var layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+            return Il2CppFastRead.IsLive(go) && Il2CppFastRead.ActiveInHierarchy(go)
+#else
             var world = Managers.Inst != null ? Managers.Inst.world : null;
             var layer = world != null ? world.gameLayer : null;
             return go != null && go.activeInHierarchy
+#endif
                 && TryGetLayerSceneInfo(layer, out int sceneHandle)
+#if IL2CPP && (BIE6 || ANDROID)
+                && Il2CppFastRead.SceneHandle(go) == sceneHandle && component.transform.IsChildOf(layer);
+#else
                 && go.scene.handle == sceneHandle && component.transform.IsChildOf(layer);
+#endif
         }
         catch { return false; }
     }

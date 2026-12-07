@@ -185,18 +185,32 @@ internal static class CoinCourierShop
             if (Cleanup.Pending)
             {
                 HideMarker();
+#if IL2CPP
+                if (!Cleanup.Due(Il2CppFastRead.UnscaledTimeNow())) return;
+#else
                 if (!Cleanup.Due(Time.unscaledTime)) return;
+#endif
                 Clear(Cleanup.Reason);
                 return;
             }
             if (_retiring)
             {
                 HideMarker();
+#if IL2CPP
+                if (Il2CppFastRead.UnscaledTimeNow() >= _retireAt)
+#else
                 if (Time.unscaledTime >= _retireAt)
+#endif
                 {
+#if IL2CPP
+                    if (Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerOne : null)
+                        || Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerTwo : null))
+                        _retireAt = Il2CppFastRead.UnscaledTimeNow() + 0.5f;   // 等原生收尾，绝不在事务中途销毁
+#else
                     if (Pending(_kingdom != null ? _kingdom.playerOne : null)
                         || Pending(_kingdom != null ? _kingdom.playerTwo : null))
                         _retireAt = Time.unscaledTime + 0.5f;   // 等原生收尾，绝不在事务中途销毁
+#endif
                     else
                         Clear("recruited");
                 }
@@ -235,9 +249,15 @@ internal static class CoinCourierShop
                 case HeroShopRetention.Outcome.Create:
                     // 时标 0（原生菜单/面板兜底暂停）、保存中或重试未到时只等：不创建，也不覆盖
                     // 上次实际结果（投影按读取时的上下文呈现）。
+#if IL2CPP
+                    if (Il2CppFastRead.TimeScale() <= 0f || IslandSaveData.isSavingGame
+                        || Il2CppFastRead.UnscaledTimeNow() < _retryAt) return;
+                    _retryAt = Il2CppFastRead.UnscaledTimeNow() + 5f;
+#else
                     if (Time.timeScale <= 0f || IslandSaveData.isSavingGame
                         || Time.unscaledTime < _retryAt) return;
                     _retryAt = Time.unscaledTime + 5f;
+#endif
                     Create(kingdom, layer);
                     return;
                 default:
@@ -255,7 +275,11 @@ internal static class CoinCourierShop
             Clear("error");
             // 这次失败属于当前上下文：清场后记录并重新附上来源，面板不得隐藏已观察失败。
             _status = "招募点创建失败（" + _createStage + "）";
+#if IL2CPP
+            _retryAt = Il2CppFastRead.UnscaledTimeNow() + 10f;
+#else
             _retryAt = Time.unscaledTime + 10f;
+#endif
             try { if (TryContext(out Kingdom kingdom, out Transform layer)) MarkAttempt(kingdom, layer); }
             catch (Exception) { }
         }
@@ -270,16 +294,26 @@ internal static class CoinCourierShop
             return;
         }
         bool saving = IslandSaveData.isSavingGame;
+#if IL2CPP
+        if (saving && (Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerOne : null)
+            || Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerTwo : null)))
+#else
         if (saving && (Pending(_kingdom != null ? _kingdom.playerOne : null)
             || Pending(_kingdom != null ? _kingdom.playerTwo : null)))
+#endif
         {
             // 保存前取消未完成投币，走原生退款路径（浮币原样返还）。
             CancelPendingTransactions();
             Log("save with a pending payment; native cancellation returned the coins");
         }
         // 价格只在没有进行中的原生事务时刷新：交易开始即冻结，改动不影响已开始的交易。
+#if IL2CPP
+        if (!Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerOne : null)
+            && !Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerTwo : null))
+#else
         if (!Pending(_kingdom != null ? _kingdom.playerOne : null)
             && !Pending(_kingdom != null ? _kingdom.playerTwo : null))
+#endif
             _payable.Price = CoinCourierRuntime.RecruitPrice;
         _payable.forceBlockPayment = !CanPurchase();
         if (!saving && CoinCourierRuntime.RecruitmentOwned)
@@ -640,6 +674,17 @@ internal static class CoinCourierShop
 
     private static HeroShopRetention.Probe Observe(out Kingdom kingdom, out Transform layer)
     {
+#if IL2CPP
+        bool hasShop = Il2CppFastRead.IsLive(_object) || Il2CppFastRead.IsLive(_kingdom);
+        bool contextRead = TryContext(out kingdom, out layer);
+        bool sameWorld = contextRead && hasShop && Il2CppFastRead.IsLive(_object) && Il2CppFastRead.IsLive(_kingdom) && Il2CppFastRead.IsLive(_layer)
+            && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
+        Game.State gameState = contextRead ? Il2CppFastRead.GameState(Managers.Inst.game) : default;
+        bool playing = contextRead && gameState == Game.State.Playing;
+        bool menu = contextRead && gameState == Game.State.Menu;
+        bool sceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object)
+            && Il2CppFastRead.IsLive(_layer) && Il2CppFastRead.ActiveInHierarchy(_layer.gameObject);
+#else
         bool hasShop = _object != null || _kingdom != null;
         bool contextRead = TryContext(out kingdom, out layer);
         bool sameWorld = contextRead && hasShop && _object != null && _kingdom != null && _layer != null
@@ -648,10 +693,15 @@ internal static class CoinCourierShop
         bool menu = contextRead && Managers.Inst.game.state == Game.State.Menu;
         bool sceneAlive = _object != null && _object.activeInHierarchy
             && _layer != null && _layer.gameObject.activeInHierarchy;
+#endif
         return new HeroShopRetention.Probe
         {
             FeatureEnabled = CoinCourierRuntime.FeatureEnabled,
+#if IL2CPP
+            Offline = !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth(),
+#else
             Offline = !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth,
+#endif
             HasShop = hasShop,
             SameScene = contextRead,
             Playing = playing,
@@ -666,10 +716,19 @@ internal static class CoinCourierShop
     {
         kingdom = null;
         layer = null;
+#if IL2CPP
+        if (!CoinCourierRuntime.FeatureEnabled || Il2CppFastRead.IsOnline() || !Il2CppFastRead.HasWorldAuth()) return false;
+#else
         if (!CoinCourierRuntime.FeatureEnabled || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return false;
+#endif
         Managers managers = Managers.Inst;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(managers) || !Il2CppFastRead.IsLive(managers.game) || !Il2CppFastRead.IsLive(managers.world) || managers.payables == null
+            || !Il2CppFastRead.IsLive(managers.kingdom) || !managers.kingdom.HasBorderLoaded || !Il2CppFastRead.IsLive(managers.world.gameLayer)) return false;
+#else
         if (managers == null || managers.game == null || managers.world == null || managers.payables == null
             || managers.kingdom == null || !managers.kingdom.HasBorderLoaded || managers.world.gameLayer == null) return false;
+#endif
         kingdom = managers.kingdom;
         layer = managers.world.gameLayer;
         return true;

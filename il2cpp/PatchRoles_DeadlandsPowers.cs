@@ -327,17 +327,28 @@ public static class PatchRoles_DeadlandsPowers
         try
         {
             Animator a = o.Animator;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(a) || !ConfigEnabled()
+                || (Il2CppFastRead.IsLive(o.Knight) && !IsDeadlandsKnight(o.Knight))
+                || (Il2CppFastRead.IsLive(o.Archer) && !IsDeadlandsFollower(o.Archer))
+                || Il2CppFastRead.TimeNow() >= o.Deadline)
+#else
             if (a == null || !ConfigEnabled()
                 || (o.Knight != null && !IsDeadlandsKnight(o.Knight))
                 || (o.Archer != null && !IsDeadlandsFollower(o.Archer))
                 || Time.time >= o.Deadline)
+#endif
             {
                 RestoreObserver(o);
                 return;
             }
             if (!o.Captured)
             {
+#if IL2CPP
+                if (Il2CppFastRead.TimeNow() - o.TriggerTime > AnimCaptureSeconds)
+#else
                 if (Time.time - o.TriggerTime > AnimCaptureSeconds)
+#endif
                 {
                     RestoreObserver(o); // 未切换状态：不白加速非攻击动画
                     return;
@@ -815,18 +826,31 @@ public static class Mover_Update_DeadlandsSpeed_Patch
         {
             if (!PatchRoles_DeadlandsPowers.ByMover.TryGetValue(__instance.Pointer,
                 out PatchRoles_DeadlandsPowers.UnitRef unit)) return;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(__instance) || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
+            if (Il2CppFastRead.IsLive(unit.Knight))
+#else
             if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
             if (unit.Knight != null)
+#endif
             {
                 if (!PatchRoles_DeadlandsPowers.IsDeadlandsKnight(unit.Knight)) return;
             }
+#if IL2CPP
+            else if (!Il2CppFastRead.IsLive(unit.Archer) || !Il2CppFastRead.IsLive(unit.Archer._knight)
+#else
             else if (unit.Archer == null || unit.Archer._knight == null
+#endif
                 || !PatchRoles_DeadlandsPowers.IsDeadlandsFollower(unit.Archer))
             {
                 return;
             }
             __state = new PatchRoles_DeadlandsPowers.MoverBoost(true, __instance.Pointer,
+#if IL2CPP
+                __instance._goalSpeed, __instance._moveSpeed, Il2CppFastRead.MoverGoalMode(__instance));
+#else
                 __instance._goalSpeed, __instance._moveSpeed, __instance.goalMode);
+#endif
             __instance._goalSpeed *= PatchRoles_DeadlandsPowers.MoveScale;
             __instance._moveSpeed *= PatchRoles_DeadlandsPowers.MoveScale;
         }
@@ -842,11 +866,19 @@ public static class Mover_Update_DeadlandsSpeed_Patch
         if (!__state.Applied) return;
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(__instance) || __instance.Pointer != __state.MoverPtr) return;
+#else
             if (__instance == null || __instance.Pointer != __state.MoverPtr) return;
+#endif
             if (__instance._goalSpeed != __state.GoalSpeed * PatchRoles_DeadlandsPowers.MoveScale)
                 return; // 回调写了新目标速度：两个原值都不碰
             __instance._goalSpeed = __state.GoalSpeed;
+#if IL2CPP
+            if (Il2CppFastRead.MoverGoalMode(__instance) == __state.GoalMode)
+#else
             if (__instance.goalMode == __state.GoalMode)
+#endif
                 __instance._moveSpeed /= PatchRoles_DeadlandsPowers.MoveScale;
             else if (__instance._moveSpeed == __state.MoveSpeed * PatchRoles_DeadlandsPowers.MoveScale)
                 __instance._moveSpeed = __state.MoveSpeed;
@@ -854,6 +886,7 @@ public static class Mover_Update_DeadlandsSpeed_Patch
             // Restore that unchanged temporary value, preserving distinct callback writes.
             // goalMode 变化（SetSpeed 等回调直写 _moveSpeed）：除回会污染，保持原样
         }
+
         catch (Exception e)
         {
             PatchRoles_DeadlandsPowers.LogOnce("mover finalizer failed", e);

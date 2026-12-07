@@ -42,14 +42,29 @@ internal static class CalendarHud
         {
             if (UnscaledTimeNow() < _retryAfter) return;
             Managers managers = Managers.Inst;
+#if IL2CPP
+            World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+            Director director = Il2CppFastRead.IsLive(managers) ? managers.director : null;
+            Game game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
+            Transform scene = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+#else
             World world = managers != null ? managers.world : null;
             Director director = managers != null ? managers.director : null;
             Game game = managers != null ? managers.game : null;
             Transform scene = world != null ? world.gameLayer : null;
+#endif
             // Game has explicit loading/menu states; a title-screen director can still exist.
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(scene) || !Il2CppFastRead.IsLive(director) || !Il2CppFastRead.IsLive(game))
+#else
             if (world == null || scene == null || director == null || game == null)
+#endif
             { Clear(); return; }
+#if IL2CPP
+            Game.State state = Il2CppFastRead.GameState(game);
+#else
             Game.State state = game.state;
+#endif
             bool pausedInKnownWorld = state == Game.State.Menu && _valid
                 && _world == world.Pointer && _scene == scene.Pointer && _director == director.Pointer;
             if (state != Game.State.Playing && state != Game.State.NetworkClientPlaying && !pausedInKnownWorld)
@@ -106,17 +121,32 @@ internal static class CalendarHud
     {
         if (!Enabled || !_valid) return;
         Event ev = Event.current;
+#if IL2CPP
+        if (ReferenceEquals(ev, null) || Il2CppFastRead.EventTypeOf(ev) != EventType.Repaint) return;
+#else
         if (ReferenceEquals(ev, null) || ev.type != EventType.Repaint) return;
+#endif
         GUISkin savedSkin = GUI.skin;
+#if IL2CPP
+        Color savedColor = Il2CppFastRead.GuiColor, savedContent = Il2CppFastRead.GuiContentColor, savedBackground = Il2CppFastRead.GuiBackgroundColor;
+        Matrix4x4 savedMatrix = Il2CppFastRead.GuiMatrix;
+        bool savedEnabled = Il2CppFastRead.GuiEnabled, savedChanged = Il2CppFastRead.GuiChanged;
+#else
         Color savedColor = GUI.color, savedContent = GUI.contentColor, savedBackground = GUI.backgroundColor;
         Matrix4x4 savedMatrix = GUI.matrix;
         bool savedEnabled = GUI.enabled, savedChanged = GUI.changed;
+#endif
         int savedDepth = GUI.depth;
         try
         {
             EnsureResources();
+#if IL2CPP
+            Il2CppFastRead.GuiColor = Il2CppFastRead.GuiContentColor = Il2CppFastRead.GuiBackgroundColor = Il2CppFastRead.ColorWhite;
+            Il2CppFastRead.GuiEnabled = true;
+#else
             GUI.color = GUI.contentColor = GUI.backgroundColor = Color.white;
             GUI.enabled = true;
+#endif
             GUI.depth = -20;
             // Other worlds retain the calendar without the Greek treasury extension.
             bool showBank = GreekBankScope.IsActive;
@@ -126,11 +156,21 @@ internal static class CalendarHud
 #else
             int screenWidth = Screen.width, screenHeight = Screen.height;
 #endif
+#if IL2CPP
+            float scale = Il2CppFastRead.ClampF(Il2CppFastRead.MinF(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f);
+            scale = Il2CppFastRead.MinF(scale, Il2CppFastRead.MaxF(1f, screenWidth - 24f) / width);
+            float x = MathF.Round((screenWidth / scale - width) * 0.5f);
+#else
             float scale = Mathf.Clamp(Mathf.Min(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f);
             scale = Mathf.Min(scale, Mathf.Max(1f, screenWidth - 24f) / width);
             float x = Mathf.Round((screenWidth / scale - width) * 0.5f);
+#endif
             const float y = 12f;
+#if IL2CPP
+            Il2CppFastRead.GuiMatrix = Il2CppFastRead.ScaleMatrix(scale);
+#else
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
+#endif
             // Floating overlay: no panel frame, no background, no divider — just text, icons, track.
             // Row 1 (primary, ~18px): day | clock+hour | current season | separator | coin+balance.
             Label(x + 14, y + 6, 96, 22, DayLabel, _dayText, _large, Gold);
@@ -149,7 +189,11 @@ internal static class CalendarHud
             Label(x + 14, y + 31, 205, 20, NextLabel, _nextText, _small, Ivory);
             Line(x + 236, y + 39, 136, 3, new Color(1, 1, 1, 0.12f));
             if (_snapshot.HasNextSeason)
+#if IL2CPP
+                Line(x + 236, y + 39, 136 * Il2CppFastRead.Clamp01F(_snapshot.Progress), 3, currentColor);
+#else
                 Line(x + 236, y + 39, 136 * Mathf.Clamp01(_snapshot.Progress), 3, currentColor);
+#endif
             if (showBank) Label(x + 400, y + 31, 132, 20, BankCaptionLabel, "主城金库", _small, Muted);
             // 储存钻石独立于主城金库：共享战役库存只显示一次，不合计本机钱包。
             float gemX = x + width - 264f;
@@ -164,9 +208,15 @@ internal static class CalendarHud
         catch (Exception ex) { _valid = false; _retryAfter = UnscaledTimeNow() + 1f; LogOnce(ex); }
         finally
         {
+#if IL2CPP
+            GUI.skin = savedSkin; Il2CppFastRead.GuiColor = savedColor; Il2CppFastRead.GuiContentColor = savedContent;
+            Il2CppFastRead.GuiBackgroundColor = savedBackground; Il2CppFastRead.GuiMatrix = savedMatrix;
+            Il2CppFastRead.GuiEnabled = savedEnabled; Il2CppFastRead.GuiChanged = savedChanged; GUI.depth = savedDepth;
+#else
             GUI.skin = savedSkin; GUI.color = savedColor; GUI.contentColor = savedContent;
             GUI.backgroundColor = savedBackground; GUI.matrix = savedMatrix;
             GUI.enabled = savedEnabled; GUI.changed = savedChanged; GUI.depth = savedDepth;
+#endif
         }
     }
 
@@ -198,34 +248,71 @@ internal static class CalendarHud
     {
         if (w <= 0 || h <= 0) return;
         GUIContent content = slot.Resolve(text);
+#if IL2CPP
+        Il2CppFastRead.GuiContentColor = color;
+#else
         GUI.contentColor = color;
+#endif
         // Keep unusually long reign dates and bank balances inside their own columns without allocating styles.
+#if IL2CPP
+        int originalSize = Il2CppFastRead.StyleFontSize(style);
+        Il2CppFastRead.SetStyleFontSize(style, Math.Min(originalSize, Math.Max(10, (int)MathF.Floor((w - 4f) / Il2CppFastRead.MaxF(1f, slot.Units)))));
+#else
         int originalSize = style.fontSize;
         style.fontSize = Mathf.Min(originalSize, Mathf.Max(10, Mathf.FloorToInt((w - 4f) / Mathf.Max(1f, slot.Units))));
+#endif
         try
         {
             // 1px dark shadow pass first for contrast on any background.
+#if IL2CPP
+            Il2CppFastRead.GuiContentColor = new Color(0f, 0f, 0f, 0.55f);
+#else
             GUI.contentColor = new Color(0f, 0f, 0f, 0.55f);
+#endif
             GUI.Label(new Rect(x + 1, y + 1, w, h), content, style);
+#if IL2CPP
+            Il2CppFastRead.GuiContentColor = color;
+#else
             GUI.contentColor = color;
+#endif
             GUI.Label(new Rect(x, y, w, h), content, style);
         }
+#if IL2CPP
+        finally { Il2CppFastRead.SetStyleFontSize(style, originalSize); Il2CppFastRead.GuiContentColor = Il2CppFastRead.ColorWhite; }
+#else
         finally { style.fontSize = originalSize; GUI.contentColor = Color.white; }
+#endif
     }
 
     private static void Line(float x, float y, float w, float h, Color color)
     {
         if (w <= 0 || h <= 0) return;
+#if IL2CPP
+        Il2CppFastRead.GuiColor = color;
+#else
         GUI.color = color;
+#endif
         ImGuiCompat.DrawTexture(new Rect(x, y, w, h), _white);
+#if IL2CPP
+        Il2CppFastRead.GuiColor = Il2CppFastRead.ColorWhite;
+#else
         GUI.color = Color.white;
+#endif
     }
 
     private static void Icon(int index, float x, float y, float size, Color tint)
     {
+#if IL2CPP
+        Il2CppFastRead.GuiColor = tint;
+#else
         GUI.color = tint;
+#endif
         ImGuiCompat.DrawTexture(new Rect(x, y, size, size), Icons[index]);
+#if IL2CPP
+        Il2CppFastRead.GuiColor = Il2CppFastRead.ColorWhite;
+#else
         GUI.color = Color.white;
+#endif
     }
 
     private static int SeasonIndex(Season season) => season switch

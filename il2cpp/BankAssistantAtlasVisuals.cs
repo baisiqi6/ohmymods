@@ -266,12 +266,24 @@ internal static class BankAssistantAtlasVisuals
     }
 
     /// <summary>暂停（timeScale≤0）、保存中或非 Playing：整帧冻结，不推进时钟也不写 sprite。</summary>
+#if IL2CPP
+    private static Game.State? AtlasState()
+    {
+        var game = Managers.Inst?.game;
+        return ReferenceEquals(game, null) ? null : Il2CppFastRead.GameState(game);
+    }
+#endif
     private static bool IsFrozen()
     {
         try
         {
+#if IL2CPP
+            return TimeScale() <= 0f || Il2CppFastRead.IsSavingGame()
+                || AtlasState() != Game.State.Playing;
+#else
             return TimeScale() <= 0f || IslandSaveData.isSavingGame
                 || Managers.Inst?.game?.state != Game.State.Playing;
+#endif
         }
         catch (Exception)
         {
@@ -294,10 +306,17 @@ internal static class BankAssistantAtlasVisuals
         float clipLength;
         try
         {
+#if IL2CPP
+            animator.GetAnimatorStateInfo(0, StateInfoIndex.CurrentState, out AnimatorStateInfo info);
+            hash = info.m_Name;
+            normalizedTime = info.m_NormalizedTime;
+            clipLength = info.m_Length;
+#else
             AnimatorStateInfo info = animator.GetCurrentAnimatorStateInfo(0);
             hash = info.shortNameHash;
             normalizedTime = info.normalizedTime;
             clipLength = info.length;
+#endif
         }
         catch (Exception)
         {

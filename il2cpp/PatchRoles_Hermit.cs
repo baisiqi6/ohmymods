@@ -96,11 +96,19 @@ public static class PatchRoles_Hermit
             // 与「宠物与隐士防抓」子开关相与：子开关关闭时回到原版抓走逻辑（receipt 照常还原 Original）。
             bool enabled = ModConfig.Enabled != null && ModConfig.Enabled.Value
                 && ModConfig.PetGuardEnabled != null && ModConfig.PetGuardEnabled.Value;
+#if IL2CPP
+            bool authority = Il2CppFastRead.HasWorldAuth();
+#else
             bool authority = NetworkBigBoss.HasWorldAuth;
+#endif
             bool hasScope = TryScope(out Scope scope);
             bool changed = enabled != _lastEnabled || authority != _lastAuthority || hasScope != _lastHasScope
                 || (hasScope && (scope.WorldPtr != _lastWorld || scope.LayerPtr != _lastLayer || scope.Scene != _lastScene));
+#if IL2CPP
+            float now = Il2CppFastRead.UnscaledTimeNow();
+#else
             float now = Time.unscaledTime;
+#endif
             if (!_dirty && !changed && now < _nextCheck) return;
             _dirty = false;
             _lastEnabled = enabled; _lastAuthority = authority;
@@ -128,12 +136,23 @@ public static class PatchRoles_Hermit
     {
         scope = default;
         Managers managers = Managers.Inst;
+#if IL2CPP
+        World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+        Game game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
+        Transform layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+        if (!Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(game) || !Il2CppFastRead.IsLive(layer)) return false;
+#else
         World world = managers != null ? managers.world : null;
         Game game = managers != null ? managers.game : null;
         Transform layer = world != null ? world.gameLayer : null;
         if (world == null || game == null || layer == null) return false;
+#endif
         IntPtr worldPtr = world.Pointer, layerPtr = layer.Pointer;
+#if IL2CPP
+        int scene = Il2CppFastRead.SceneHandle(layer.gameObject);
+#else
         int scene = layer.gameObject.scene.handle;
+#endif
         Game.State state = game.state;
         bool knownPause = state == Game.State.Menu && worldPtr == _lastWorld
             && layerPtr == _lastLayer && scene == _lastScene;
@@ -146,11 +165,19 @@ public static class PatchRoles_Hermit
     private static bool Process(Receipt receipt, bool hasScope, Scope scope, bool enabled, bool authority)
     {
         if (!SameIdentity(receipt, receipt.Droppable, receipt.Hermit, receipt.Object)
+#if IL2CPP
+            || !Il2CppFastRead.ActiveInHierarchy(receipt.Object)) return false;
+#else
             || !receipt.Object.activeInHierarchy) return false;
+#endif
         // Missing context is not proof of departure: retain Original without writing until scope returns.
         if (!hasScope) return true;
         GameObject go = receipt.Object;
+#if IL2CPP
+        bool inScope = Il2CppFastRead.SceneHandle(go) == scope.Scene && go.transform.IsChildOf(scope.Layer);
+#else
         bool inScope = go.scene.handle == scope.Scene && go.transform.IsChildOf(scope.Layer);
+#endif
         if (receipt.Bound)
         {
             if (!inScope || receipt.WorldPtr != scope.WorldPtr || receipt.LayerPtr != scope.LayerPtr
@@ -160,7 +187,11 @@ public static class PatchRoles_Hermit
         {
 #if !ANDROID
             // Pool enable can precede parenting. A different loaded scene is already outside this world.
+#if IL2CPP
+            if (Il2CppFastRead.SceneHandle(go) != scope.Scene) return false;
+#else
             if (go.scene.handle != scope.Scene) return false;
+#endif
 #else
             // ANDROID：scene 不同不是离开世界的证明（池可能在跨 scene parent 之前 enable）；不早退。
             // 未 inScope 只保留真实 identity receipt 且零 policy 写，首次真实 scene+layer 相符才 Bound。
@@ -203,7 +234,11 @@ public static class PatchRoles_Hermit
 
     private static bool SameIdentity(Receipt receipt, Droppable droppable, Hermit hermit, GameObject go)
     {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(droppable) && Il2CppFastRead.IsLive(hermit) && Il2CppFastRead.IsLive(go)
+#else
         return droppable != null && hermit != null && go != null
+#endif
             && droppable.Pointer == receipt.DroppablePtr && hermit.Pointer == receipt.HermitPtr
             && go.Pointer == receipt.ObjectPtr && droppable.GetInstanceID() == receipt.DroppableId
             && hermit.GetInstanceID() == receipt.HermitId && go.GetInstanceID() == receipt.ObjectId

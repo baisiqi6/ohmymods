@@ -91,7 +91,11 @@ internal static class HeavyShieldShopShell
                 throw new InvalidOperationException("stock cleanup pending: " + CustomShopStocks.Shield.Fault);
             AdvanceFailedStarts();
             ObserveNativeSettlement();
+#if IL2CPP
+            if (_retiring) { if (Il2CppFastRead.UnscaledTimeNow() >= _cleanupRetryAt) Clear(_retryReason); return; }
+#else
             if (_retiring) { if (Time.unscaledTime >= _cleanupRetryAt) Clear(_retryReason); return; }
+#endif
             var probe = Observe(enabled, out var kingdom, out var layer);
             switch (HeroShopRetention.Decide(in probe))
             {
@@ -117,39 +121,70 @@ internal static class HeavyShieldShopShell
                     if (!_menuSuspended) { CancelPendingTransactionsBeforeNativeSave(); _menuSuspended = true; }
                     UpdatePaymentGates(); _status = "已暂停，盾具店保留"; return;
                 case HeroShopRetention.Outcome.Create:
+#if IL2CPP
+                    if (Il2CppFastRead.UnscaledTimeNow() < _retryAt || IslandSaveData.isSavingGame) return;
+                    _retryAt = Il2CppFastRead.UnscaledTimeNow() + 5f; Create(kingdom, layer); return;
+#else
                     if (Time.unscaledTime < _retryAt || IslandSaveData.isSavingGame) return;
                     _retryAt = Time.unscaledTime + 5f; Create(kingdom, layer); return;
+#endif
                 default: _status = "等待可用的单机领地"; return;
             }
         }
         catch (Exception e)
         {
             if (!_failureLogged) { Log("unavailable stage=" + _stage + ": " + e); _failureLogged = true; }
+#if IL2CPP
+            Clear("error"); _retryAt = Il2CppFastRead.UnscaledTimeNow() + 10f;
+#else
             Clear("error"); _retryAt = Time.unscaledTime + 10f;
+#endif
         }
     }
     private static HeroShopRetention.Probe Observe(bool enabled, out Kingdom kingdom, out Transform layer)
     {
+#if IL2CPP
+        bool hasShop = Il2CppFastRead.IsLive(_object) || Il2CppFastRead.IsLive(_kingdom) || _points != null;
+#else
         bool hasShop = _object != null || _kingdom != null || _points != null;
+#endif
         bool context = TryContext(out kingdom, out layer);
+#if IL2CPP
+        bool sameWorld = context && hasShop && Il2CppFastRead.IsLive(_object) && Il2CppFastRead.IsLive(_kingdom) && Il2CppFastRead.IsLive(_layer)
+#else
         bool sameWorld = context && hasShop && _object != null && _kingdom != null && _layer != null
+#endif
             && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer && _shopAtlas == CurrentShopAtlas();
         var state = context ? Managers.Inst.game.state : default;
         return new HeroShopRetention.Probe
         {
+#if IL2CPP
+            FeatureEnabled = enabled, Offline = !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth(),
+#else
             FeatureEnabled = enabled, Offline = !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth,
+#endif
             HasShop = hasShop, SameScene = context, Playing = context && state == Game.State.Playing,
             Menu = context && state == Game.State.Menu, SameWorld = sameWorld,
             HeaderOk = sameWorld && ObserveHeader(),
+#if IL2CPP
+            SceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object) && Il2CppFastRead.IsLive(_layer) && Il2CppFastRead.ActiveInHierarchy(_layer.gameObject)
+#else
             SceneAlive = _object != null && _object.activeInHierarchy && _layer != null && _layer.gameObject.activeInHierarchy
+#endif
         };
     }
     private static bool ObserveHeader()
     {
         var postbox = NetworkPostbox.Instance;
+#if IL2CPP
+        float now = Il2CppFastRead.UnscaledTimeNow();
+        if (!AnyBusy() && now < _nextHeaderCheck && _headerOkCached && _postbox != null
+            && postbox != null && _postbox.Pointer == postbox.Pointer) return true;
+#else
         float now = Time.unscaledTime;
         if (!AnyBusy() && now < _nextHeaderCheck && _headerOkCached && _postbox != null
             && postbox != null && _postbox.Pointer == postbox.Pointer) return true;
+#endif
         _headerOkCached = HeaderMatches();
         _nextHeaderCheck = now + .5f;
         return _headerOkCached;
@@ -157,10 +192,19 @@ internal static class HeavyShieldShopShell
     private static bool TryContext(out Kingdom kingdom, out Transform layer)
     {
         kingdom = null; layer = null;
+#if IL2CPP
+        if (Il2CppFastRead.IsOnline() || !Il2CppFastRead.HasWorldAuth()) return false;
+#else
         if (NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return false;
+#endif
         var managers = Managers.Inst;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(managers) || !Il2CppFastRead.IsLive(managers.game) || !Il2CppFastRead.IsLive(managers.world) || !Il2CppFastRead.IsLive(managers.payables)
+            || !Il2CppFastRead.IsLive(managers.kingdom) || !managers.kingdom.HasBorderLoaded || !Il2CppFastRead.IsLive(managers.world.gameLayer)) return false;
+#else
         if (managers == null || managers.game == null || managers.world == null || managers.payables == null
             || managers.kingdom == null || !managers.kingdom.HasBorderLoaded || managers.world.gameLayer == null) return false;
+#endif
         kingdom = managers.kingdom; layer = managers.world.gameLayer; return true;
     }
     private static void RegisterTypes()

@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+#if IL2CPP
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes;
+#endif
 
 namespace KingdomEnhancedMod;
 
@@ -702,6 +706,211 @@ internal static unsafe class Il2CppFastRead
     internal static int ScreenWidth() => Width != null ? Width() : Screen.width;
     internal static int ScreenHeight() => Height != null ? Height() : Screen.height;
 
+    // Keep optional icalls lazy and retain the original binding when a runtime does not export one.
+    private static class FrameInputCalls
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<float> UnscaledDelta =
+            (delegate* unmanaged[Cdecl]<float>)UnityTimeRead.Resolve("UnityEngine.Time::get_unscaledDeltaTime");
+        internal static readonly delegate* unmanaged[Cdecl]<int, byte> Key =
+            (delegate* unmanaged[Cdecl]<int, byte>)UnityTimeRead.Resolve("UnityEngine.Input::GetKeyInt");
+        internal static readonly delegate* unmanaged[Cdecl]<int, byte> KeyDown =
+            (delegate* unmanaged[Cdecl]<int, byte>)UnityTimeRead.Resolve("UnityEngine.Input::GetKeyDownInt");
+    }
+
+    internal static float UnscaledDeltaTimeNow() => FrameInputCalls.UnscaledDelta != null
+        ? FrameInputCalls.UnscaledDelta() : Time.unscaledDeltaTime;
+    internal static bool GetKey(KeyCode key) => FrameInputCalls.Key != null
+        ? FrameInputCalls.Key((int)key) != 0 : Input.GetKey(key);
+    internal static bool GetKeyDown(KeyCode key) => FrameInputCalls.KeyDown != null
+        ? FrameInputCalls.KeyDown((int)key) != 0 : Input.GetKeyDown(key);
+
+    private static class GuiCalls
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<byte> GetEnabled =
+            (delegate* unmanaged[Cdecl]<byte>)UnityTimeRead.Resolve("UnityEngine.GUI::get_enabled");
+        internal static readonly delegate* unmanaged[Cdecl]<byte, void> SetEnabled =
+            (delegate* unmanaged[Cdecl]<byte, void>)UnityTimeRead.Resolve("UnityEngine.GUI::set_enabled");
+        internal static readonly delegate* unmanaged[Cdecl]<byte> GetChanged =
+            (delegate* unmanaged[Cdecl]<byte>)UnityTimeRead.Resolve("UnityEngine.GUI::get_changed");
+        internal static readonly delegate* unmanaged[Cdecl]<byte, void> SetChanged =
+            (delegate* unmanaged[Cdecl]<byte, void>)UnityTimeRead.Resolve("UnityEngine.GUI::set_changed");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, EventType> EventType =
+            (delegate* unmanaged[Cdecl]<IntPtr, EventType>)UnityTimeRead.Resolve("UnityEngine.Event::get_type_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int> GetFontSize =
+            (delegate* unmanaged[Cdecl]<IntPtr, int>)UnityTimeRead.Resolve("UnityEngine.GUIStyle::get_fontSize_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int, void> SetFontSize =
+            (delegate* unmanaged[Cdecl]<IntPtr, int, void>)UnityTimeRead.Resolve("UnityEngine.GUIStyle::set_fontSize_Injected");
+    }
+
+    internal static EventType EventTypeOf(Event ev)
+    {
+        var ptr = ev.m_Ptr;
+        return ptr != IntPtr.Zero && GuiCalls.EventType != null ? GuiCalls.EventType(ptr) : ev.type;
+    }
+    internal static int StyleFontSize(GUIStyle style)
+    {
+        var ptr = style.m_Ptr;
+        return ptr != IntPtr.Zero && GuiCalls.GetFontSize != null ? GuiCalls.GetFontSize(ptr) : style.fontSize;
+    }
+    internal static void SetStyleFontSize(GUIStyle style, int size)
+    {
+        var ptr = style.m_Ptr;
+        if (ptr != IntPtr.Zero && GuiCalls.SetFontSize != null) GuiCalls.SetFontSize(ptr, size);
+        else style.fontSize = size;
+    }
+    internal static Color GuiColor
+    {
+        get { GUI.get_color_Injected(out var color); return color; }
+        set { GUI.set_color_Injected(ref value); }
+    }
+    internal static Color GuiContentColor
+    {
+        get { GUI.get_contentColor_Injected(out var color); return color; }
+        set { GUI.set_contentColor_Injected(ref value); }
+    }
+    internal static Color GuiBackgroundColor
+    {
+        get { GUI.get_backgroundColor_Injected(out var color); return color; }
+        set { GUI.set_backgroundColor_Injected(ref value); }
+    }
+    internal static Matrix4x4 GuiMatrix
+    {
+        get { GUIClip.GetMatrix_Injected(out var matrix); return matrix; }
+        set { GUIClip.SetMatrix_Injected(ref value); }
+    }
+    internal static bool GuiEnabled
+    {
+        get => GuiCalls.GetEnabled != null ? GuiCalls.GetEnabled() != 0 : GUI.enabled;
+        set
+        {
+            if (GuiCalls.SetEnabled != null) GuiCalls.SetEnabled(value ? (byte)1 : (byte)0);
+            else GUI.enabled = value;
+        }
+    }
+    internal static bool GuiChanged
+    {
+        // Some Unity players only export the GUI icalls, not GUIUtility.Get/SetChanged.
+        get => GuiCalls.GetChanged != null ? GuiCalls.GetChanged() != 0 : GUI.changed;
+        set
+        {
+            if (GuiCalls.SetChanged != null) GuiCalls.SetChanged(value ? (byte)1 : (byte)0);
+            else GUI.changed = value;
+        }
+    }
+
+    internal static Color ColorWhite => new Color(1f, 1f, 1f, 1f);
+    internal static Matrix4x4 ScaleMatrix(float scale) =>
+        new Matrix4x4 { m00 = scale, m11 = scale, m22 = 1f, m33 = 1f };
+    internal static float ClampF(float value, float min, float max) =>
+        value < min ? min : value > max ? max : value;
+    internal static float Clamp01F(float value) => ClampF(value, 0f, 1f);
+    // Match Mathf's ordered comparisons even for NaN and signed zero.
+    internal static float MinF(float a, float b) => a < b ? a : b;
+    internal static float MaxF(float a, float b) => a > b ? a : b;
+    internal static bool ApproximatelyF(float a, float b) =>
+        MathF.Abs(b - a) < MaxF(1e-6f * MaxF(MathF.Abs(a), MathF.Abs(b)), 8f * Mathf.Epsilon);
+
+    internal static bool ArcherInGuardSlot(Archer archer) => archer._inGuardSlot_k__BackingField;
+    internal static bool KnightIsCharging(Knight knight) => knight._isCharging_k__BackingField;
+    internal static bool KnightIsRetreating(Knight knight) => knight._isRetreating_k__BackingField;
+    internal static Side KnightSide(Knight knight) => knight._side_k__BackingField;
+    internal static int KnightState(StateMachine state) => state._Current_k__BackingField;
+    internal static bool CharacterInert(Character character) => character._inert_k__BackingField;
+    internal static bool CharacterGrabbed(Character character) => character._grabbed_k__BackingField;
+    internal static bool CharacterStationary(Character character) => character._isStationary_k__BackingField;
+    internal static bool DamageableIsDead(Damageable damageable) => damageable._isDead_k__BackingField;
+    internal static bool EmbarkeeIsEmbarked(Embarkee embarkee) => embarkee._IsEmbarked_k__BackingField;
+    internal static Mover.GoalMode MoverGoalMode(Mover mover) => mover._goalMode_k__BackingField;
+
+    // Generated generic field getters route through PointerToValueGeneric, which can
+    // value-box an inline primitive. Read only the known fields of these closed classes.
+    private static (IntPtr Class, int Offset) InlineField<T>(string name)
+    {
+        try
+        {
+            IntPtr type = Il2CppClassPointerStore<T>.NativeClassPtr;
+            if (type == IntPtr.Zero) return (IntPtr.Zero, -1);
+            IntPtr field = IL2CPP.il2cpp_class_get_field_from_name(type, name);
+            return field == IntPtr.Zero
+                ? (IntPtr.Zero, -1)
+                : (type, checked((int)IL2CPP.il2cpp_field_get_offset(field)));
+        }
+        catch { return (IntPtr.Zero, -1); }
+    }
+
+    private static bool TryReadInline<T>(Il2CppObjectBase obj, int offset, out T value) where T : struct
+    {
+        value = default;
+        if (offset <= 0 || ReferenceEquals(obj, null)) return false;
+        IntPtr ptr = obj.Pointer;
+        if (ptr == IntPtr.Zero) return false;
+        value = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<T>((byte*)ptr + offset);
+        GC.KeepAlive(obj);
+        return true;
+    }
+
+    private static class HagletField<T> where T : struct
+    {
+        private static readonly (IntPtr Class, int Offset) Value = InlineField<Coatsink.Common.HagletValue<T>>("_value");
+        private static readonly IntPtr BaseGetter = ResolveGetter();
+        [ThreadStatic] private static IntPtr _checkedClass;
+        [ThreadStatic] private static bool _inheritsGetter;
+
+        private static IntPtr ResolveGetter()
+        {
+            try
+            {
+                return Value.Class == IntPtr.Zero ? IntPtr.Zero :
+                    IL2CPP.il2cpp_class_get_method_from_name(Value.Class, "get_value", 0);
+            }
+            catch { return IntPtr.Zero; }
+        }
+
+        internal static bool TryRead(Coatsink.Common.HagletValue<T> obj, out T value)
+        {
+            value = default;
+            if (Value.Offset <= 0 || ReferenceEquals(obj, null)) return false;
+            IntPtr ptr = obj.Pointer;
+            if (ptr == IntPtr.Zero) return false;
+            IntPtr actualClass = IL2CPP.il2cpp_object_get_class(ptr);
+            if (actualClass == IntPtr.Zero) return false;
+            if (actualClass != Value.Class)
+            {
+                // Native gameplay dispatches through value. A subclass can only
+                // use the inline field when it inherits that exact implementation.
+                if (actualClass != _checkedClass)
+                {
+                    _inheritsGetter = BaseGetter != IntPtr.Zero
+                        && IL2CPP.il2cpp_object_get_virtual_method(ptr, BaseGetter) == BaseGetter;
+                    _checkedClass = actualClass;
+                }
+                if (!_inheritsGetter) return false;
+            }
+            value = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<T>((byte*)ptr + Value.Offset);
+            GC.KeepAlive(obj);
+            return true;
+        }
+    }
+
+    internal static bool MoverMovingToGoal(Mover mover)
+    {
+        var moving = mover._movingToGoal;
+        return HagletField<bool>.TryRead(moving, out bool value) ? value : mover.movingToGoal;
+    }
+    internal static bool KingdomIsDaytime(Kingdom kingdom) => kingdom._isDaytime_k__BackingField;
+    internal static int HagletLatestGoto(Coatsink.Common.Haglet haglet)
+    {
+        var latest = haglet._latestGoto;
+        return HagletField<int>.TryRead(latest, out int value) ? value : haglet.latestGoto;
+    }
+    internal static bool HagletStarted(Coatsink.Common.Haglet haglet)
+    {
+        var state = haglet._state;
+        return (HagletField<Coatsink.Common.Haglet.State>.TryRead(state, out var value)
+            && value == Coatsink.Common.Haglet.State.Started)
+            || haglet.started;
+    }
+
     internal static bool IsLive(UnityEngine.Object obj) =>
         !ReferenceEquals(obj, null) && (obj.m_CachedPtr != IntPtr.Zero || obj != null);
 
@@ -739,10 +948,10 @@ internal static unsafe class Il2CppFastRead
         return scale;
     }
 
-    private static int _authFrame, _onlineFrame, _biomeFrame;
-    private static bool _authority, _online;
-    private readonly record struct NetworkStamp(IntPtr Boss, IntPtr Router, IntPtr Connection, bool Host, bool Client);
-    private static NetworkStamp _authSource, _onlineSource;
+    private static int _authFrame, _onlineFrame, _presentFrame, _caughtUpFrame, _biomeFrame;
+    private static bool _authority, _online, _clientPresent, _clientCaughtUp;
+    private readonly record struct NetworkStamp(IntPtr Boss, IntPtr Router, IntPtr Connection, int Flags);
+    private static NetworkStamp _authSource, _onlineSource, _presentSource, _caughtUpSource;
     private static (IntPtr Holder, IntPtr Campaign, int Override, int Host, int Saved, NetworkStamp Network) _biomeSource;
     private static int _biomeIndex;
 
@@ -751,10 +960,12 @@ internal static unsafe class Il2CppFastRead
         var network = NetworkBigBoss.Instance;
         if (!IsLive(network)) return default;
         var router = network._activeNetRouter;
-        if (!IsLive(router)) return new NetworkStamp(network.Pointer, IntPtr.Zero, IntPtr.Zero, false, false);
+        if (!IsLive(router)) return new NetworkStamp(network.Pointer, IntPtr.Zero, IntPtr.Zero, 0);
         // Join/leave can change role flags without replacing the router or waiting for another frame.
-        return new NetworkStamp(network.Pointer, router.Pointer,
-            router.connection?.Pointer ?? IntPtr.Zero, router.isHost, router.isClient);
+        int flags = (router.isHost ? 1 : 0) | (router.isClient ? 2 : 0)
+            | (router.host_hasClientConnected ? 4 : 0) | (router.host_hasClientCaughtUp ? 8 : 0)
+            | (router.client_hasCaughtUp ? 16 : 0);
+        return new NetworkStamp(network.Pointer, router.Pointer, router.connection?.Pointer ?? IntPtr.Zero, flags);
     }
 
     internal static bool HasWorldAuth()
@@ -779,6 +990,106 @@ internal static unsafe class Il2CppFastRead
         _onlineSource = source;
         _onlineFrame = frame;
         return _online = value;
+    }
+
+    internal static bool IsClientPresent()
+    {
+        int frame = FrameCount();
+        if (frame <= 0) return NetworkBigBoss.IsClientPresent;
+        var source = NetworkSource();
+        if (_presentFrame == frame && _presentSource == source) return _clientPresent;
+        bool value = NetworkBigBoss.IsClientPresent;
+        _presentSource = source;
+        _presentFrame = frame;
+        return _clientPresent = value;
+    }
+
+    internal static bool HasClientCaughtUp()
+    {
+        int frame = FrameCount();
+        if (frame <= 0) return NetworkBigBoss.HasClientCaughtUp;
+        var source = NetworkSource();
+        if (_caughtUpFrame == frame && _caughtUpSource == source) return _clientCaughtUp;
+        bool value = NetworkBigBoss.HasClientCaughtUp;
+        _caughtUpSource = source;
+        _caughtUpFrame = frame;
+        return _clientCaughtUp = value;
+    }
+
+    private static int _gameStateFrame, _savingFrame, _borderFrame;
+    private static IntPtr _gameStateSource, _borderSource, _borderData;
+    private static Game.State _gameState;
+    private static bool _saving, _leftBorderRead, _rightBorderRead;
+    private static int _leftBorderStamp, _rightBorderStamp;
+    private static float _leftBorder, _rightBorder;
+
+    private static class BorderFields
+    {
+        internal static readonly int Left = InlineField<Sided<float>>("left").Offset;
+        internal static readonly int Right = InlineField<Sided<float>>("right").Offset;
+    }
+
+    // Observation only. Callers that gate an actual save or state transition read the live getter.
+    internal static Game.State GameState(Game game)
+    {
+        int frame = FrameCount();
+        if (frame <= 0) return game.state;
+        var source = game.Pointer;
+        if (_gameStateFrame == frame && _gameStateSource == source) return _gameState;
+        var value = game.state;
+        _gameStateSource = source;
+        _gameStateFrame = frame;
+        return _gameState = value;
+    }
+
+    internal static bool IsSavingGame()
+    {
+        int frame = FrameCount();
+        if (frame <= 0) return IslandSaveData.isSavingGame;
+        if (_savingFrame == frame) return _saving;
+        bool value = IslandSaveData.isSavingGame;
+        _savingFrame = frame;
+        return _saving = value;
+    }
+
+    internal static float BorderSideIntact(Kingdom kingdom, Side side)
+    {
+        int frame = FrameCount();
+        if (frame <= 0 || (side != Side.Left && side != Side.Right))
+            return kingdom.GetBorderSideIntact(side);
+        // A wall can fall or finish during this frame. Never persist a follow lease
+        // based on the previous border simply because the frame number did not change.
+        var borders = kingdom.borderIntact;
+        bool left = side == Side.Left;
+        if (!TryReadInline(borders, left ? BorderFields.Left : BorderFields.Right, out float border))
+            return kingdom.GetBorderSideIntact(side);
+        int stamp = BitConverter.SingleToInt32Bits(border);
+        var source = kingdom.Pointer;
+        var data = borders.Pointer;
+        if (_borderFrame != frame || _borderSource != source || _borderData != data)
+        {
+            _borderSource = source;
+            _borderData = data;
+            _borderFrame = frame;
+            _leftBorderRead = _rightBorderRead = false;
+        }
+        if (left)
+        {
+            if (!_leftBorderRead || _leftBorderStamp != stamp)
+            {
+                _leftBorder = kingdom.GetBorderSideIntact(side);
+                _leftBorderStamp = stamp;
+                _leftBorderRead = true;
+            }
+            return _leftBorder;
+        }
+        if (!_rightBorderRead || _rightBorderStamp != stamp)
+        {
+            _rightBorder = kingdom.GetBorderSideIntact(side);
+            _rightBorderStamp = stamp;
+            _rightBorderRead = true;
+        }
+        return _rightBorder;
     }
 
     internal static int BiomeIndex()
@@ -849,7 +1160,10 @@ internal static unsafe class Il2CppFastRead
 
     internal static void InvalidateFrameCache()
     {
-        _authFrame = _onlineFrame = _biomeFrame = 0;
+        _authFrame = _onlineFrame = _presentFrame = _caughtUpFrame = _biomeFrame = 0;
+        _gameStateFrame = _savingFrame = _borderFrame = 0;
+        _gameStateSource = _borderSource = _borderData = IntPtr.Zero;
+        _leftBorderRead = _rightBorderRead = false;
         InvalidateKnightStyles();
     }
 }

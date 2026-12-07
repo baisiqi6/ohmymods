@@ -148,9 +148,17 @@ public static class PatchEconomy_Banker
             identity = default;
             try
             {
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(component)) return false;
+#else
                 if (component == null) return false;
+#endif
                 GameObject owner = component.gameObject;
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(owner)) return false;
+#else
                 if (owner == null) return false;
+#endif
                 identity = new ObjectIdentity(component.Pointer, component.GetInstanceID(),
                     owner.Pointer, owner.GetInstanceID());
                 return true;
@@ -237,11 +245,21 @@ public static class PatchEconomy_Banker
             try
             {
                 Managers managers = Managers.Inst;
+#if IL2CPP
+                World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+                Transform layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+                if (!Il2CppFastRead.IsLive(layer) || !Il2CppFastRead.IsLive(layer.gameObject)) return false;
+#else
                 World world = managers != null ? managers.world : null;
                 Transform layer = world != null ? world.gameLayer : null;
                 if (layer == null || layer.gameObject == null) return false;
+#endif
                 identity = new WorldIdentity(world.Pointer, layer.Pointer,
+#if IL2CPP
+                    Il2CppFastRead.SceneHandle(layer.gameObject));
+#else
                     layer.gameObject.scene.handle);
+#endif
                 return true;
             }
             catch
@@ -455,9 +473,15 @@ public static class PatchEconomy_Banker
     private static void ApplyWanderForDomain(Banker banker, WorkProfile profile)
     {
         Managers managers = Managers.Inst;
+#if IL2CPP
+        Kingdom kingdom = Il2CppFastRead.IsLive(managers) ? managers.kingdom : null;
+        float campfire = Il2CppFastRead.IsLive(kingdom) ? kingdom.campfirePosition : float.NaN;
+        if (!Il2CppFastRead.IsLive(kingdom)
+#else
         Kingdom kingdom = managers != null ? managers.kingdom : null;
         float campfire = kingdom != null ? kingdom.campfirePosition : float.NaN;
         if (kingdom == null
+#endif
             || !MainBankerFixedDomain.TryGetDomain(out float left, out float right)
             || !MainBankerFixedDomain.IsFinite(campfire))
         {
@@ -469,9 +493,15 @@ public static class PatchEconomy_Banker
             return;
         }
 
+#if IL2CPP
+        float minDistance = Il2CppFastRead.MinF(campfire - left, right - campfire);
+        float desired = Il2CppFastRead.MinF(ENHANCED_WANDER_RANGE,
+            Il2CppFastRead.MaxF(0f, minDistance - WANDER_DOMAIN_EPSILON));
+#else
         float minDistance = Mathf.Min(campfire - left, right - campfire);
         float desired = Mathf.Min(ENHANCED_WANDER_RANGE,
             Mathf.Max(0f, minDistance - WANDER_DOMAIN_EPSILON));
+#endif
         Claim(ref profile.WanderRange, banker.wanderRange, desired);
         banker.wanderRange = desired;
     }
@@ -484,7 +514,11 @@ public static class PatchEconomy_Banker
     /// </summary>
     private static bool ConfigureScannerForDomain(Banker banker, WorkProfile profile)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(banker) || profile == null) return false;
+#else
         if (banker == null || profile == null) return false;
+#endif
         Scanner scanner = banker._coinScanner;
         if (!MainBankerFixedDomain.TryGetDomain(out float left, out float right))
             return FailClosedScanner(profile, banker, scanner);
@@ -493,8 +527,13 @@ public static class PatchEconomy_Banker
         float scale;
         try
         {
+#if IL2CPP
+            x = Il2CppFastRead.Position(banker.transform).x;
+            scale = Il2CppFastRead.LocalScale(banker.transform).x;
+#else
             x = banker.transform.position.x;
             scale = banker.transform.localScale.x;
+#endif
         }
         catch
         {
@@ -504,7 +543,11 @@ public static class PatchEconomy_Banker
             || !MainBankerFixedDomain.IsInside(x, left, right))
             return FailClosedScanner(profile, banker, scanner);
 
+#if IL2CPP
+        float magnitude = MathF.Abs(scale);
+#else
         float magnitude = Mathf.Abs(scale);
+#endif
         bool facesRight = scale >= 0f;
         float forward = (facesRight ? right - x : x - left) / magnitude;
         float behind = (facesRight ? x - left : right - x) / magnitude;
@@ -512,7 +555,11 @@ public static class PatchEconomy_Banker
             || forward < 0f || behind < 0f)
             return FailClosedScanner(profile, banker, scanner);
 
+#if IL2CPP
+        float scanRange = Il2CppFastRead.MaxF(forward, behind);
+#else
         float scanRange = Mathf.Max(forward, behind);
+#endif
         Claim(ref profile.CoinScanRange, banker.coinScanRange, scanRange);
         banker.coinScanRange = scanRange;
         WriteScannerValues(profile, scanner, forward, behind, 1f);
@@ -1333,7 +1380,11 @@ public static class PatchEconomy_Banker
             foreach (ObjectIdentity key in _profileKeys)
             {
                 Banker owner = _knownBankers[key];
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(owner)) { _knownBankers.Remove(key); continue; }
+#else
                 if (owner == null) { _knownBankers.Remove(key); continue; }
+#endif
                 if (!ObjectIdentity.TryGet(owner, out ObjectIdentity actual)) continue;
                 if (!actual.Equals(key)) { _knownBankers.Remove(key); continue; }
                 if (!GreekBankScope.IsCurrentBanker(owner)) continue;
@@ -1353,7 +1404,11 @@ public static class PatchEconomy_Banker
         {
             if (!_workProfiles.TryGetValue(key, out WorkProfile profile)) continue;
             Banker owner = profile.Owner;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(owner)) { _workProfiles.Remove(key); continue; }
+#else
             if (owner == null) { _workProfiles.Remove(key); continue; }
+#endif
             if (!ObjectIdentity.TryGet(owner, out ObjectIdentity actual)) continue;
             if (!actual.Equals(key)) { _workProfiles.Remove(key); continue; }
             RestoreWorkProfile(owner);
