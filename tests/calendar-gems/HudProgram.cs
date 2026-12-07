@@ -9,6 +9,13 @@ var campaign=new CampaignSaveData{Stored=96};GlobalSaveData.Raw=new(){campaigns=
 GreekBankScope.IsActive=true;Refresh(1);
 Check(Has("96")&&Has("储存钻石"),"real campaign storage cache reaches top HUD");
 Check(Has("主城金库")&&Has("80")&&Has("第 15 天")&&Has("外墙耐久上限")&&Has("×3"),"old columns retained");
+var initialLabels=GUI.Labels.ToArray();
+int created=GUIContent.CreatedCount,sets=GUIContent.TextSetCount;
+GUI.Labels.Clear();CalendarHud.Draw();
+Check(GUI.StringLabelCalls==0,"all HUD draws use the GUIContent overload");
+Check(GUIContent.CreatedCount==created,"unchanged repaint creates no content");
+Check(GUIContent.TextSetCount==sets,"unchanged repaint never sets text");
+Check(initialLabels.SequenceEqual(GUI.Labels),"unchanged repaint draws the same labels and geometry");
 // 真实生产格式化路径：CalendarHud.FormatWallStatus 委托 il2cpp/WallEngineerRules.cs 的 WallEngineerStatusText。
 // 本工程只链接真实纯规则，不再保留同名 status/enum fixture；以下断言直接吃生产构造契约。
 Check(CalendarHud.FormatWallStatus(new WallEngineerStatus(true,true,false,3,0,0L,WallEngineerUnavailableReason.Disabled))=="已关闭","real reason mapping keeps disabled text");
@@ -19,6 +26,9 @@ int reads=CampaignSaveData.Reads,bankReads=BankAssistantCoordinator.Reads;
 campaign.Stored=92;GUI.Labels.Clear();CalendarHud.Draw();Check(Has("96"),"Draw uses cached value");
 Check(CampaignSaveData.Reads==reads&&BankAssistantCoordinator.Reads==bankReads,"Draw does not read storage or treasury");
 Refresh(1.2f);Check(Has("96"),"half second throttle");Refresh(1.6f);Check(Has("92"),"withdrawal updates next sample");
+Check(GUIContent.CreatedCount==created,"gem change reuses content");
+Check(GUIContent.TextSetCount==sets+1,"gem change sets only one slot for both passes, despite resampling unchanged text");
+Check(initialLabels.Select(label=>label.Text=="96"?label with {Text="92"}:label).SequenceEqual(GUI.Labels),"both passes draw the exact new gem text and all other labels are unchanged");
 campaign.Stored=0;Refresh(2.2f);Check(Has("0"),"real zero is not unavailable");
 campaign.ThrowOnStored=true;Refresh(2.8f);Check(Has("—")&&Has("第 15 天"),"storage read fault does not hide calendar");campaign.ThrowOnStored=false;
 campaign.Stored=5;m.kingdom.playerOne=new(){wallet=new()};m.kingdom.playerTwo=new(){wallet=new()};Refresh(3.4f);
