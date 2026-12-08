@@ -34,17 +34,22 @@ internal static class MerchantSpeedPolicy
 
     internal static float ComputeWidthMultiplier(float actualIslandWidth, float baselineMinLevelWidth,
         int difficultyLevelSizeAddition)
+        => ComputeWidthMultiplier(actualIslandWidth, baselineMinLevelWidth, difficultyLevelSizeAddition,
+            MaxSpeedMultiplier);
+
+    internal static float ComputeWidthMultiplier(float actualWidth, float baselineWidth,
+        int difficultyAddition, float maxMultiplier)
     {
-        if (!IsPositiveFinite(actualIslandWidth) || !float.IsFinite(baselineMinLevelWidth)
-            || baselineMinLevelWidth < MinValidBaselineWidth)
+        if (!IsPositiveFinite(actualWidth) || !float.IsFinite(baselineWidth)
+            || baselineWidth < MinValidBaselineWidth || !float.IsFinite(maxMultiplier) || maxMultiplier <= 1f)
             return 1f;
 
-        float baseline = baselineMinLevelWidth + Math.Max(0, difficultyLevelSizeAddition);
+        float baseline = baselineWidth + Math.Max(0, difficultyAddition);
         if (!float.IsFinite(baseline) || baseline < MinValidBaselineWidth)
             return 1f;
 
-        float ratio = actualIslandWidth / baseline;
-        return float.IsFinite(ratio) && ratio > DeadzoneRatio ? Math.Min(ratio, MaxSpeedMultiplier) : 1f;
+        float ratio = actualWidth / baseline;
+        return float.IsFinite(ratio) && ratio > DeadzoneRatio ? Math.Min(ratio, maxMultiplier) : 1f;
     }
 
     internal static float ResolveMerchantTargetMultiplier(bool modEnabled, bool hasWorldAuth,

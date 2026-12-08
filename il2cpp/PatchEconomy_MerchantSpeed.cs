@@ -289,6 +289,12 @@ internal static class PatchEconomy_MerchantSpeed
     }
 
     private static float ReadIslandMultiplier()
+        => ReadIslandWidthMultiplier(MerchantSpeedPolicy.MaxSpeedMultiplier, logMerchantObservation: true);
+
+    internal static float ReadIslandWidthMultiplier(float maxMultiplier)
+        => ReadIslandWidthMultiplier(maxMultiplier, logMerchantObservation: false);
+
+    private static float ReadIslandWidthMultiplier(float maxMultiplier, bool logMerchantObservation)
     {
         try
         {
@@ -321,7 +327,10 @@ internal static class PatchEconomy_MerchantSpeed
             LevelConfig config = game != null ? game.currentLevelConfig : null;
             float baseline = config != null ? config.minLevelWidth : 0f;
             int difficulty = aligned && config != null ? ReadDifficultyAddition() : 0;
-            float multiplier = aligned ? MerchantSpeedPolicy.ComputeWidthMultiplier(width, baseline, difficulty) : 1f;
+            float multiplier = aligned
+                ? MerchantSpeedPolicy.ComputeWidthMultiplier(width, baseline, difficulty, maxMultiplier) : 1f;
+            if (!logMerchantObservation) return multiplier;
+
             var observation = (groundPtr, MathF.Round(width),
                 config != null ? config.Pointer : IntPtr.Zero, baseline, difficulty, multiplier);
             if (!_lastWidthObservation.HasValue || !_lastWidthObservation.Value.Equals(observation))

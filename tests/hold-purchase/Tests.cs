@@ -60,7 +60,7 @@ internal static partial class Program
         RangeScenarios();
         ReviewScenarios();
         SinglePurchaseScenarios();
-        BoatAndJavelinScenarios();
+        BoatAndOptionalShopScenarios();
         Console.WriteLine();
         Console.WriteLine(_failed == 0
             ? "ALL PASS (" + _passed + " scenarios)"
@@ -68,23 +68,27 @@ internal static partial class Program
         return _failed == 0 ? 0 : 1;
     }
 
-    private static void BoatAndJavelinScenarios()
+    private static void BoatAndOptionalShopScenarios()
     {
-        Run("javelin_accelerates_and_stops_at_full_shelf", () => JavelinStops(3, 50, 3, "stock-no-wait"));
-        Run("javelin_accelerates_and_stops_when_wallet_cannot_cover_price", () => JavelinStops(20, 7, 3, "wallet"));
+        Run("javelin_accelerates_and_stops_at_full_shelf", () => OptionalShopStops("ShopJavelin", 2, 3, 50, 3, "stock-no-wait"));
+        Run("javelin_accelerates_and_stops_when_wallet_cannot_cover_price", () => OptionalShopStops("ShopJavelin", 2, 20, 7, 3, "wallet"));
+        Run("artisan_accelerates_and_stops_at_full_shelf", () => OptionalShopStops("ShopArtisan", 6, 3, 50, 3, "stock-no-wait"));
+        Run("artisan_accelerates_and_stops_with_fewer_than_six_coins", () => OptionalShopStops("ShopArtisan", 6, 20, 17, 2, "wallet"));
         Run("undefined_javelin_tag_is_cached_and_baker_continues", UndefinedJavelinTagKeepsBaker);
-        Run("transient_javelin_tag_fault_allows_later_retry", TransientJavelinTagFault);
+        Run("undefined_artisan_tag_is_cached_independently_of_javelin_and_baker", UndefinedArtisanTagKeepsJavelinAndBaker);
+        Run("transient_javelin_tag_fault_allows_later_retry", () => TransientOptionalTagFault("ShopJavelin", 2));
+        Run("transient_artisan_tag_fault_allows_later_retry", () => TransientOptionalTagFault("ShopArtisan", 6));
         Run("wharf_host_ends_hold_on_last_part_before_launch", WharfHostStopsAtLastPart);
         Run("assembled_wharf_only_launches_on_a_manual_payment", AssembledWharfDoesNotBind);
         Run("wharf_drops_when_launched_or_available_parts_are_missing", WharfInvalidStates);
         Run("wharf_client_continues_only_on_nonfinal_replies", WharfClientStopsAtLastReply);
     }
 
-    private static void JavelinStops(int limit, int coins, int purchases, string stopReason)
+    private static void OptionalShopStops(string tag, int price, int limit, int coins, int purchases, string stopReason)
     {
         Reset();
         var env = new Env();
-        Shop shop = env.AddShop("ShopJavelin", 30f, 2, limit, false);
+        Shop shop = env.AddShop(tag, 30f, price, limit, false);
         Player player = env.P1;
         Env.StandAt(player, shop);
         player.coins = coins;
@@ -94,14 +98,14 @@ internal static partial class Program
         for (int frame = 0; frame < 240; frame++)
             if (Env.Frame(player, true, frame == 0)) injections++;
 
-        Eq(purchases, shop.Stock, "the javelin shop buys up to the limiting condition");
+        Eq(purchases, shop.Stock, "the shop buys up to the limiting condition");
         Eq(purchases - 1, injections, "only the first purchase uses a physical press");
-        Eq(coins - 2 * purchases, player.coins, "the native flow deducts the exact price");
-        HasRead(player, 0.1f, "long hold accelerates javelin purchases");
-        Eq(0, PatchPlayer_HoldPurchase.ActiveSessionCount, "the javelin hold terminates");
+        Eq(coins - price * purchases, player.coins, "the native flow deducts the exact price");
+        HasRead(player, 0.1f, "long hold accelerates purchases");
+        Eq(0, PatchPlayer_HoldPurchase.ActiveSessionCount, "the hold terminates");
         Eq(0, player.GroundDrops, "no coins are dropped while holding");
         var logs = KingdomEnhancedPlugin.Instance.LogSource.Infos;
-        True(logs.Exists(line => line.Contains("bind: branch=tag") && line.Contains("tag=ShopJavelin")),
+        True(logs.Exists(line => line.Contains("bind: branch=tag") && line.Contains("tag=" + tag)),
             "the same bind line records the tag and branch");
         True(HasInfo(logs, "drop: reason=" + stopReason), "the drop line records the limiting condition");
     }
@@ -137,24 +141,58 @@ internal static partial class Program
         Eq(0, player.GroundDrops, "Baker continuation never drops coins");
     }
 
-    private static void TransientJavelinTagFault()
+    private static void UndefinedArtisanTagKeepsJavelinAndBaker()
     {
         Reset();
         var env = new Env();
-        Shop shop = env.AddShop("ShopJavelin", 30f, 2, 3, false);
+        Shop bakery = env.AddShop("Bakery", 30f, 2, 1, true);
+        Shop javelin = env.AddShop("ShopJavelin", 40f, 2, 3, false);
+        int artisanQueries = 0;
+        int javelinQueries = 0;
+        bakery.gameObject.OnCompareArtisanTag = javelin.gameObject.OnCompareArtisanTag = () =>
+        {
+            artisanQueries++;
+            throw new InvalidOperationException("Tag: ShopArtisan is not defined.");
+        };
+        javelin.gameObject.OnCompareJavelinTag = () => javelinQueries++;
+        Player player = env.P1;
+        player.coins = 50;
+        Env.StandAt(player, bakery);
+        Env.Hold(player, 100);
+        Eq(1, bakery.Stock, "Baker still binds and waits on a full shelf");
+        Eq(1, PatchPlayer_HoldPurchase.ActiveSessionCount, "Baker fallback survives the absent Artisan tag");
+        bakery.Stock = 0;
+        for (int frame = 0; frame < 100; frame++) Env.Frame(player, true, false);
+        Eq(2, player.Purchases, "Baker continues when the shelf frees up");
+        Env.Frame(player, false, false);
+        Env.StandAt(player, javelin);
+        Env.Hold(player, 180);
+        Eq(3, javelin.Stock, "Javelin can still bind and continue after caching Artisan absence");
+        Eq(1, artisanQueries, "Artisan absence is cached across binds");
+        True(javelinQueries > 0, "the Javelin cache is independent");
+        Eq(0, player.GroundDrops, "continuations do not drop coins");
+    }
+
+    private static void TransientOptionalTagFault(string tag, int price)
+    {
+        Reset();
+        var env = new Env();
+        Shop shop = env.AddShop(tag, 30f, price, 3, false);
         int queries = 0;
-        shop.gameObject.OnCompareJavelinTag = () =>
+        Action transientFault = () =>
         {
             if (++queries == 1) throw new InvalidOperationException("temporary native tag read failure");
         };
+        if (tag == "ShopJavelin") shop.gameObject.OnCompareJavelinTag = transientFault;
+        else shop.gameObject.OnCompareArtisanTag = transientFault;
         Player player = env.P1;
         Env.StandAt(player, shop);
         player.coins = 50;
 
-        Env.Hold(player, 100);
+        Env.Hold(player, 240);
         Eq(1, shop.Stock, "the transient fault leaves the first hold as a native single purchase");
         Env.Frame(player, false, false);
-        Env.Hold(player, 150);
+        Env.Hold(player, 240);
         Eq(3, shop.Stock, "a later bind retries the tag and continues buying");
         True(queries > 1, "the transient fault does not cache tag absence");
     }

@@ -122,9 +122,11 @@ namespace UnityEngine
         public Transform transform => Transform;
         public Scene scene => Scene;
         public Action OnCompareJavelinTag;
+        public Action OnCompareArtisanTag;
         public bool CompareTag(string tag)
         {
             if (tag == "ShopJavelin") OnCompareJavelinTag?.Invoke();
+            if (tag == "ShopArtisan") OnCompareArtisanTag?.Invoke();
             return Tag == tag;
         }
         public int GetInstanceID() => Id;
