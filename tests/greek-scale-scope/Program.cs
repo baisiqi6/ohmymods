@@ -137,20 +137,20 @@ static class Program
   foreach (var name in new[]{"Anubis_Warrior_egypt","Anubis_Warrior_egypt(Clone)","Anubis_Warrior_egypt P1","Anubis_Warrior_egypt P1 [3F]"})
    Test("Egypt summon preserves facing and z through both maintenance paths: "+name,()=>{
     World(6);
-    var mover=New(name:name);
+    var mover=New(1f,name);
     var target=mover.transform;
     EnableSummon(mover,cacheMover:name=="Anubis_Warrior_egypt");
-    Vector(new(-1,.85f,1.4f),target.localScale);
+    Vector(new(-1,.8f,1.4f),target.localScale);
     True(Scope.TryGet(mover,out var y),"Egypt mover registered");
-    Eq(.85f,y);
+    Eq(.8f,y);
     target.localScale=new(-1,1f,1.4f);
     Scope.Maintain(mover);
-    Vector(new(-1,.85f,1.4f),target.localScale);
+    Vector(new(-1,.8f,1.4f),target.localScale);
     target.localScale=new(-1,1f,1.4f);
     Scope.MaintainRegisteredY();
-    Vector(new(-1,.85f,1.4f),target.localScale);
-    World(1);
     Vector(new(-1,.8f,1.4f),target.localScale);
+    World(1);
+    Vector(new(-1,1f,1.4f),target.localScale);
    });
   foreach (var biome in new[]{3,1})
    Test("Egypt summon waits outside Egypt and restores its nonunit baseline: "+biome,()=>{
@@ -164,7 +164,7 @@ static class Program
     Eq(writes,target.Writes,"no writes outside Egypt");
     True(!Scope.TryGet(mover,out _),"Egypt request suspended");
     World(6);
-    Vector(new(-1,.85f,1.4f),target.localScale);
+    Vector(new(-1,.8f,1.4f),target.localScale);
     World(biome);
     Vector(new(-1,1.3f,1.4f),target.localScale);
     World(6);
@@ -176,40 +176,40 @@ static class Program
    World(6);
    ModConfig.Enabled.Value=false;
    Scope.Tick();
-   var mover=New(name:"Anubis_Warrior_egypt");
+   var mover=New(1f,"Anubis_Warrior_egypt");
    int writes=mover.transform.Writes;
    EnableSummon(mover);
    Eq(writes,mover.transform.Writes,"no writes while disabled");
    True(!Scope.TryGet(mover,out _),"disabled request suspended");
    ModConfig.Enabled.Value=true;
    Scope.Tick();
-   Vector(new(-1,.85f,1.4f),mover.transform.localScale);
+   Vector(new(-1,.8f,1.4f),mover.transform.localScale);
   });
   Test("Greek and Egypt requests cannot replace one another",()=>{
-   var greek=New(name:"Anubis_Warrior_egypt");
+   var greek=New(1f,"Anubis_Warrior_egypt");
    Y(greek,1.2f);
    EnableSummon(greek);
    Vector(new(-1,1.2f,1.4f),greek.transform.localScale);
    World(6);
-   Vector(new(-1,.8f,1.4f),greek.transform.localScale);
+   Vector(new(-1,1f,1.4f),greek.transform.localScale);
    True(!Scope.TryGet(greek,out _),"Greek request remains Greek");
 
-   var egypt=New(name:"Anubis_Warrior_egypt");
+   var egypt=New(1f,"Anubis_Warrior_egypt");
    EnableSummon(egypt);
    Y(egypt,1.2f);
    Scope.ApplyScaleAllWorlds(egypt.transform,new(2,2,2));
-   Vector(new(-1,.85f,1.4f),egypt.transform.localScale);
+   Vector(new(-1,.8f,1.4f),egypt.transform.localScale);
    True(Scope.TryGet(egypt,out var y),"Egypt request still registered");
-   Eq(.85f,y);
+   Eq(.8f,y);
    World(3);
    Scope.MaintainRegisteredY();
-   Vector(new(-1,.8f,1.4f),egypt.transform.localScale);
+   Vector(new(-1,1f,1.4f),egypt.transform.localScale);
    Vector(new(-1,1.2f,1.4f),greek.transform.localScale);
   });
 #else
   Test("Android Egypt scope is inactive even in Egypt",()=>{
    World(6);
-   var mover=New(name:"Anubis_Warrior_egypt");
+   var mover=New(1f,"Anubis_Warrior_egypt");
    int writes=mover.transform.Writes;
    EnableSummon(mover);
    Scope.Maintain(mover);
@@ -217,7 +217,7 @@ static class Program
    Retry();
    True(!Scope.TryGet(mover,out _),"Egypt scope never active on Android");
    Eq(writes,mover.transform.Writes,"no Android writes");
-   Vector(new(-1,.8f,1.4f),mover.transform.localScale);
+   Vector(new(-1,1f,1.4f),mover.transform.localScale);
   });
 #endif
   Test("Egypt hook ignores other ghost leaders and enemy Anubis",()=>{
