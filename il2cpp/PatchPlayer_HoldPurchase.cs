@@ -69,7 +69,8 @@ namespace KingdomEnhancedMod;
 /// PayableShop.Pay 也按这些 tag 记统计）：ShopBow、ShopHammer、ShopScythe、ShopForge
 /// （铁剑铺=Castle7 解锁的库存制 PayableShop，CanPay 满架即停与弓铺同构；2026-09-23
 /// 用户要求纳入快速购买）、ShopNinjaLeft、ShopNinjaRight、ShopPikeLeft、ShopPikeRight、
-/// LeftShieldShop、RightShieldShop，以及已定义该 tag 的版本中的 ShopJavelin；面包店按同一 GameObject 上的 Baker 组件识别
+/// LeftShieldShop、RightShieldShop，以及各自已定义 tag 的版本中的 ShopJavelin、ShopArtisan
+/// （埃及 6 金币卷轴铺）；面包店按同一 GameObject 上的 Baker 组件识别
 /// （沿用 AutoRestockCounts.ClassifyShop 的既有识别法）。额外开放 PayableWorkshopBarrel，
 /// 同 GO FireTower 精确拥有的 PayableComponent，以及 MusketeerShop 当前静态
 /// _payable/_owner/同 GO/当前层精确匹配的 4 金币火枪店，以及仍有待购零件的 Wharf；这些分支每次加速/续买/回执均
@@ -154,10 +155,11 @@ public static class PatchPlayer_HoldPurchase
         "ShopPikeLeft", "ShopPikeRight",
         "LeftShieldShop", "RightShieldShop"
     };
-    private const string ShopJavelinTag = "ShopJavelin";
-    private static bool _javelinTagUnsupported;
+    private static readonly string[] OptionalGoodsShopTags = { "ShopJavelin", "ShopArtisan" };
+    private static readonly bool[] OptionalGoodsShopTagUnsupported = new bool[OptionalGoodsShopTags.Length];
 
-    internal static void ResetOptionalTagSupportForTest() => _javelinTagUnsupported = false;
+    internal static void ResetOptionalTagSupportForTest()
+        => Array.Clear(OptionalGoodsShopTagUnsupported, 0, OptionalGoodsShopTagUnsupported.Length);
 
     /// <summary>
     /// 一次连续按住的状态。键为 player.Pointer，身份同时记录 player/world/layer/scene/商店，
@@ -1449,21 +1451,21 @@ public static class PatchPlayer_HoldPurchase
             return true;
         }
 
-        if (!_javelinTagUnsupported)
+        for (int i = 0; i < OptionalGoodsShopTags.Length; i++)
         {
+            if (OptionalGoodsShopTagUnsupported[i]) continue;
+            string tag = OptionalGoodsShopTags[i];
             try
             {
-                if (go.CompareTag(ShopJavelinTag))
-                {
-                    matched = ShopJavelinTag;
-                    return true;
-                }
+                if (!go.CompareTag(tag)) continue;
+                matched = tag;
+                return true;
             }
             catch (Exception e)
             {
                 // Older tag tables throw here. Keep the Baker fallback and cache only a missing tag.
                 if (e.Message != null && e.Message.IndexOf("not defined", StringComparison.OrdinalIgnoreCase) >= 0)
-                    _javelinTagUnsupported = true;
+                    OptionalGoodsShopTagUnsupported[i] = true;
             }
         }
 
