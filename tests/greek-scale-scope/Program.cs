@@ -24,6 +24,12 @@ static class Program
  static void World(int index){BiomeHolder.Inst=new(){BiomeIndex=index};Scope.Tick();}
  static void Hook(Type type,string method,params object[] args)=>type.GetMethod(method,BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,args);
  static void Y(Mover m,float desired){Scope.ApplyY(m.transform,desired);Scope.Register(m,desired);}
+ static void EnableSummon(Mover mover,bool cacheMover=true)
+ {
+  var leader=mover.gameObject.AddComponent<WarriorGhostLeader>();
+  if(cacheMover)leader._mover=mover;
+  Hook(typeof(PatchRoles_EgyptSummonScale),"OnEnable_Postfix",leader);
+ }
  static void Main()
  {
   Test("Greek y only preserves facing and z",()=>{var m=New();Y(m,1.2f);Eq(1.2f,m.transform.localScale.y);Eq(-1,m.transform.localScale.x);Eq(1.4f,m.transform.localScale.z);});
@@ -127,6 +133,105 @@ static class Program
   Test("SetAnimation final animator bool beats authority field",()=>{var m=New();var n=m.gameObject.AddComponent<Ninja>();n._isFisher=true;n._animator.Fisher=false;Hook(typeof(NinjaStyleScale_Patch),"SetAnimation_Postfix",n,Ninja.APIsFisher);Eq(1.1f,m.transform.localScale.y);n._isFisher=false;n._animator.Fisher=true;Hook(typeof(NinjaStyleScale_Patch),"SetAnimation_Postfix",n,Ninja.APIsFisher);Eq(1f,m.transform.localScale.y);});
   Test("Hermit Other type never scaled or registered",()=>{var m=New(1.4f);var h=m.gameObject.AddComponent<Hermit>();h.Type=Hermit.HermitType.Other;int writes=m.transform.Writes;Hook(typeof(HermitScale_Patch),"OnEnable_Postfix",h);Eq(writes,m.transform.Writes);Eq(1.4f,m.transform.localScale.y);True(!Scope.TryGet(m,out _),"unlisted type not registered");World(1);World(3);Time.frameCount+=500;Scope.Tick();Eq(writes,m.transform.Writes);Eq(1.4f,m.transform.localScale.y);});
   Test("Hermit parked request retains then identity change hands off",()=>{var m=New(1.4f);var h=m.gameObject.AddComponent<Hermit>();h.Type=Hermit.HermitType.Ballista;Hook(typeof(HermitScale_Patch),"OnEnable_Postfix",h);Eq(1.20f,m.transform.localScale.y);m.gameObject.activeInHierarchy=false;Time.frameCount+=500;Scope.Tick();Scope.MaintainRegisteredY();Eq(1.20f,m.transform.localScale.y);True(Scope.TryGet(m,out _),"parked request retained");m.gameObject.activeInHierarchy=true;Hook(typeof(HermitScale_Patch),"OnEnable_Postfix",h);Eq(1.20f,m.transform.localScale.y);Eq(-1,m.transform.localScale.x);Eq(1.4f,m.transform.localScale.z);World(1);Eq(1.4f,m.transform.localScale.y);Eq(-1,m.transform.localScale.x);Eq(1.4f,m.transform.localScale.z);World(3);Eq(1.20f,m.transform.localScale.y);Eq(-1,m.transform.localScale.x);Eq(1.4f,m.transform.localScale.z);True(Scope.TryGet(m,out _),"ownership after restart");m.transform.Pointer=new IntPtr(4242);Time.frameCount+=500;Scope.Tick();True(!Scope.TryGet(m,out _),"stale identity dropped");int writes=m.transform.Writes;World(1);World(3);Eq(writes,m.transform.Writes);Eq(1.20f,m.transform.localScale.y);});
+#if !ANDROID
+  foreach (var name in new[]{"Anubis_Warrior_egypt","Anubis_Warrior_egypt(Clone)","Anubis_Warrior_egypt P1","Anubis_Warrior_egypt P1 [3F]"})
+   Test("Egypt summon preserves facing and z through both maintenance paths: "+name,()=>{
+    World(6);
+    var mover=New(name:name);
+    var target=mover.transform;
+    EnableSummon(mover,cacheMover:name=="Anubis_Warrior_egypt");
+    Vector(new(-1,.85f,1.4f),target.localScale);
+    True(Scope.TryGet(mover,out var y),"Egypt mover registered");
+    Eq(.85f,y);
+    target.localScale=new(-1,1f,1.4f);
+    Scope.Maintain(mover);
+    Vector(new(-1,.85f,1.4f),target.localScale);
+    target.localScale=new(-1,1f,1.4f);
+    Scope.MaintainRegisteredY();
+    Vector(new(-1,.85f,1.4f),target.localScale);
+    World(1);
+    Vector(new(-1,.8f,1.4f),target.localScale);
+   });
+  foreach (var biome in new[]{3,1})
+   Test("Egypt summon waits outside Egypt and restores its nonunit baseline: "+biome,()=>{
+    World(biome);
+    var mover=New(1.3f,"Anubis_Warrior_egypt");
+    var target=mover.transform;
+    int writes=target.Writes;
+    EnableSummon(mover);
+    Scope.Maintain(mover);
+    Scope.MaintainRegisteredY();
+    Eq(writes,target.Writes,"no writes outside Egypt");
+    True(!Scope.TryGet(mover,out _),"Egypt request suspended");
+    World(6);
+    Vector(new(-1,.85f,1.4f),target.localScale);
+    World(biome);
+    Vector(new(-1,1.3f,1.4f),target.localScale);
+    World(6);
+    ModConfig.Enabled.Value=false;
+    Scope.Tick();
+    Vector(new(-1,1.3f,1.4f),target.localScale);
+   });
+  Test("Egypt summon spawned while disabled applies when enabled",()=>{
+   World(6);
+   ModConfig.Enabled.Value=false;
+   Scope.Tick();
+   var mover=New(name:"Anubis_Warrior_egypt");
+   int writes=mover.transform.Writes;
+   EnableSummon(mover);
+   Eq(writes,mover.transform.Writes,"no writes while disabled");
+   True(!Scope.TryGet(mover,out _),"disabled request suspended");
+   ModConfig.Enabled.Value=true;
+   Scope.Tick();
+   Vector(new(-1,.85f,1.4f),mover.transform.localScale);
+  });
+  Test("Greek and Egypt requests cannot replace one another",()=>{
+   var greek=New(name:"Anubis_Warrior_egypt");
+   Y(greek,1.2f);
+   EnableSummon(greek);
+   Vector(new(-1,1.2f,1.4f),greek.transform.localScale);
+   World(6);
+   Vector(new(-1,.8f,1.4f),greek.transform.localScale);
+   True(!Scope.TryGet(greek,out _),"Greek request remains Greek");
+
+   var egypt=New(name:"Anubis_Warrior_egypt");
+   EnableSummon(egypt);
+   Y(egypt,1.2f);
+   Scope.ApplyScaleAllWorlds(egypt.transform,new(2,2,2));
+   Vector(new(-1,.85f,1.4f),egypt.transform.localScale);
+   True(Scope.TryGet(egypt,out var y),"Egypt request still registered");
+   Eq(.85f,y);
+   World(3);
+   Scope.MaintainRegisteredY();
+   Vector(new(-1,.8f,1.4f),egypt.transform.localScale);
+   Vector(new(-1,1.2f,1.4f),greek.transform.localScale);
+  });
+#else
+  Test("Android Egypt scope is inactive even in Egypt",()=>{
+   World(6);
+   var mover=New(name:"Anubis_Warrior_egypt");
+   int writes=mover.transform.Writes;
+   EnableSummon(mover);
+   Scope.Maintain(mover);
+   Scope.MaintainRegisteredY();
+   Retry();
+   True(!Scope.TryGet(mover,out _),"Egypt scope never active on Android");
+   Eq(writes,mover.transform.Writes,"no Android writes");
+   Vector(new(-1,.8f,1.4f),mover.transform.localScale);
+  });
+#endif
+  Test("Egypt hook ignores other ghost leaders and enemy Anubis",()=>{
+   World(6);
+   foreach (var name in new[]{"Warrior_Ghost_Leader_norselands","Warrior_Ghost_Leader_Greece","AnubisWarriorEnemy"})
+   {
+    var mover=New(name:name);
+    int writes=mover.transform.Writes;
+    EnableSummon(mover);
+    Eq(writes,mover.transform.Writes,name+" writes");
+    True(!Scope.TryGet(mover,out _),name+" unregistered");
+   }
+   Eq(0,RegistryCount(),"excluded actors have no pending requests");
+  });
   Console.WriteLine($"{passed} passed, {failed} failed");if(failed!=0)Environment.Exit(1);
  }
 }

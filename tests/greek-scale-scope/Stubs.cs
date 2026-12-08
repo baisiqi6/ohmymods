@@ -36,6 +36,11 @@ namespace UnityEngine
 }
 namespace Il2CppSystem{public class Object{}}
 public class Mover:UnityEngine.Component{public bool enabled=true;}
+public class WarriorGhostLeader : UnityEngine.Component
+{
+ public Mover _mover;
+ public void OnEnable() {}
+}
 public class Embarkee:UnityEngine.Component{public bool IsEmbarked,IsTargetingEmbarkable;}
 public class Ninja:UnityEngine.Component
 {
