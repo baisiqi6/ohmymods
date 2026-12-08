@@ -50,6 +50,7 @@ public class Archer:UnityEngine.MonoBehaviour
  public Side _guardSide=Side.Right;public Knight _knight;public bool inGuardSlot;public GuardSlot _guardSlot;
  public Character _character;public Damageable _damageable;public Embarkee _embarkee=new();public Mover _mover;
  public FloatRange borderHuntRange;
+ public float returnToWallTime=23f;
  public Formation Formation;public Coatsink.Common.Haglet behaviour=new(){latestGoto=8};
  public int _guardDepth;public float _minDistanceFromWall=1,_unitSpacingAtWall=1,_guardRandomOffset,walkSpeed=2,runSpeed=6,knightFollowDistance=1;
  // 身份/门旗（生产谓词在替身里按旗取值）。
@@ -62,6 +63,7 @@ public class Director{public float currentTime=20f;}
 public class Kingdom:UnityEngine.MonoBehaviour
 {
  public float Left=-100f,Right=100f;
+ public bool isSafe=true;
  public List<Archer> Archers=new();
  public float GetBorderSideIntact(Side side)=>side==Side.Left?Left:Right;
  public float GetBorderSide(Side side)=>GetBorderSideIntact(side);
@@ -71,14 +73,17 @@ public static class NetworkBigBoss{public static bool HasWorldAuth=true;}
 public class Mover:UnityEngine.Component
 {
  public enum OffsetMode{Distance,Formation,Strict}
+ public enum GoalMode{Off,Position,Object}
  public delegate bool FloatPrefixDelegate(Mover mover,float goal,ref float speed);
  public static FloatPrefixDelegate FloatIntercept;
  public int NativeFloatGoals,ObjectGoals;public float Goal,Speed;
+ public GoalMode goalMode;public float _goalPosition;public Coatsink.Common.HagletValue<bool> _movingToGoal=new();
  public UnityEngine.GameObject ObjectGoal;public float ObjectSpeed,ObjectOffset;public OffsetMode ObjectMode;
  public void SetGoal(float goal,float speed)
  {
   if(FloatIntercept!=null&&!FloatIntercept(this,goal,ref speed))return; // 前缀改写：由嵌套调用落点
   NativeFloatGoals++;Goal=goal;Speed=speed;
+  goalMode=GoalMode.Position;_goalPosition=goal;_movingToGoal.value=true;
  }
  public void SetGoal(UnityEngine.GameObject goal,float speed,float offset=0,OffsetMode mode=OffsetMode.Distance)
  { ObjectGoals++;ObjectGoal=goal;ObjectSpeed=speed;ObjectOffset=offset;ObjectMode=mode; }
@@ -86,6 +91,7 @@ public class Mover:UnityEngine.Component
 namespace Coatsink.Common
 {
  public class Haglet:UnityEngine.Object{public int latestGoto=2;public bool started=true;}
+ public class HagletValue<T>{public T value;}
 }
 namespace KingdomEnhancedMod
 {

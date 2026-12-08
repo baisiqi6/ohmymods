@@ -795,6 +795,7 @@ public static class PatchWorld_DefenseSpacing
             if (director == null) return;
             float t = director.currentTime;
             if (t >= 17.5f || t <= 5.5f) return; // 夜间：本节不跑
+            if (!kingdom.isSafe) return;
 
             // 预取 active 单位与位置到托管数组（interop 封送 O(n) 化：
             // transform.position 每次访问都过封送层，pairwise 探测必须在
@@ -881,6 +882,7 @@ public static class PatchWorld_DefenseSpacing
                 if (archer._knight != null) continue;  // 随从：编队位原生管理
                 if (archer.inGuardSlot) continue;      // 塔位：原生固定岗
                 if (positions[i].y > 2.5f) continue;   // 塔上高度
+                if (archer.ShouldGoToWall() || t >= archer.returnToWallTime) continue;
 
                 int id = archer.gameObject.GetInstanceID();
                 if (_daySpreadNextRollAt.TryGetValue(id, out float nextAt)
@@ -1035,6 +1037,16 @@ public static class PatchWorld_DefenseSpacing
                 if (sideSign == 0f) continue;
                 float wall = kingdom.GetBorderSideIntact(side);
                 if ((wall - x) * sideSign >= -0.5f) continue; // 墙内或墙线上
+
+                // 已在回墙途中：保留当前目标和速度，不用步行兜底覆盖。
+                Mover mover = archer._mover;
+                if (mover == null) continue;
+                var moving = mover._movingToGoal;
+                if (moving != null && moving.value && mover.goalMode == Mover.GoalMode.Position)
+                {
+                    float goalX = mover._goalPosition;
+                    if (float.IsFinite(goalX) && (wall - goalX) * sideSign >= 0f) continue;
+                }
 
                 // 深处重定位：不下发原地钳位（瞬移），改发墙内 Cap−2..Cap 步
                 // （射击带后沿内；旧 8~18 深位是本 MOD 自产品且 α′ 拦不到，
