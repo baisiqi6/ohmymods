@@ -5,9 +5,9 @@ using UnityEngine;
 namespace KingdomEnhancedMod;
 
 /// <summary>
-/// 盾墙雕像移植希腊（shieldwall-totem-028）。
+/// 北境盾墙图腾移植希腊（shieldwall-totem-028）与 PC 埃及（#383）。
 ///
-/// 需求：希腊世界激活北境的盾墙玩法——城墙旗帜旁出现可交互图腾（1 币），
+/// 需求：在移植世界激活北境的盾墙玩法——城墙旗帜旁出现可交互图腾（1 币），
 /// 付费后拉一支持盾武士队在墙外结阵并冲锋清怪（原生 Active Shield Wall）。
 /// 兵源 = 北境随从（PatchRoles_NorseSquad 转化的带盾弓箭手）。
 ///
@@ -19,7 +19,7 @@ namespace KingdomEnhancedMod;
 /// - Kingdom.cs:1953-1975：TrySpawnShieldWall（private）硬门
 ///   BiomeIndex != 3 return null（仅北境）；方法体 = Instantiate(active/passive
 ///   ShieldWallPrefab, position, identity, world.gameLayer) → SetSide →
-///   StartRecruiting → shieldWalls[side] = formation。绕法 = prefix：希腊 biome
+///   StartRecruiting → shieldWalls[side] = formation。绕法 = prefix：移植 biome
 ///   托管侧复刻方法体（去掉 biome 门）并 return false，其他 biome return true
 ///   放行原生（本文件 C 节）。这同时解锁三条原生路径：付费
 ///   （TrySpawnActiveShieldWall）、被动墙（CheckShouldSpawnShieldWall）、读档重建。
@@ -40,13 +40,13 @@ namespace KingdomEnhancedMod;
 /// HasShield()（Archer.cs:748）——NorseSquad 转化的北境随从带 NpcShieldUser 且
 /// 程序化装盾，合格兵源。原生 Knight.CanJoinFormation 对盾墙没有盾/风格门，
 /// 会按高生命排序优先拉走普通骑士，而其普通无盾随从随后被 Archer 门拒绝，形成
-/// “非北境骑士单独守家”。本补丁在希腊盾墙候选阶段只允许北境风格骑士；其余
+/// “非北境骑士单独守家”。本补丁在移植盾墙候选阶段只允许北境风格骑士；其余
 /// Archer/Worker 仍走原生 HasShield 门，Recruit/盾牌姿态/Rush 生命周期不改。
 ///
 /// 已知风险（任务书 §9，验收观察项）：
 /// - shieldWalls[side] 判活依赖 Unity fake-null 在 Il2CppInterop 下的行为待实测
 ///   （若 fake-null 失效表现为墙自毁后图腾仍不可付——不处理，观察）。
-/// - 图腾/编队用北境美术（无希腊变体，用户已知情）。
+/// - 图腾/编队沿用北境美术。
 /// - 联机语义待实测（图腾双端注册 974/975 / Formation 同步）；单机优先：
 ///   prefix/postfix 无 HasWorldAuth 门（Setup/Pay 原生自带权威端逻辑）。
 /// </summary>
@@ -91,20 +91,22 @@ public static class PatchWorld_ShieldWallTotem
     }
 
     // ============================================================
-    // B. PayableBorder.Setup postfix：希腊补挂 totem（放置）
+    // B. PayableBorder.Setup postfix：移植世界补挂 totem（放置）
     // ============================================================
 
     /// <summary>
-    /// 希腊 biome 且该旗帜尚无 activator（幂等）→ 解析 totem prefab →
+    /// 移植 biome 且该旗帜尚无 activator（幂等）→ 解析 totem prefab →
     /// Instantiate 为 border 子物体（worldPositionStays=false 继承 prefab 局部
     /// 坐标，与原生北境 border 预制体层级结构一致）→ activator.Setup(side)
     /// （原生网络注册 974/975 + payable 状态机）。
     /// </summary>
     internal static void HandleBorderSetup(PayableBorder border, Side side)
     {
-        // 仅希腊 biome（原生北境自带 totem，级联自处理；其他 biome 零影响）
-        if (BiomeHolder.Inst == null
-            || BiomeHolder.Inst.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return;
+        // 原生北境自带 totem，级联自处理；只有移植 biome 才补挂。
+        BiomeHolder biomeHolder = BiomeHolder.Inst;
+        if (biomeHolder == null) return;
+        int biomeIndex = biomeHolder.BiomeIndex;
+        if (!ShieldWallTotemPolicy.IsSupportedBiome(biomeIndex, BiomeHolder.GreeceBiomeIndex)) return;
         if (border == null || border.gameObject == null) return;
 
         // 幂等关键：已有 activator（本旗帜重复 Setup / 原生自带的情形）直接早退
@@ -155,7 +157,7 @@ public static class PatchWorld_ShieldWallTotem
         if (!logged)
         {
             if (side == Side.Left) _loggedTotemLeft = true; else _loggedTotemRight = true;
-            LogInfo("totem attached to " + side + " border banner");
+            LogInfo("totem attached to " + side + " border banner; biome=" + biomeIndex);
         }
     }
 
@@ -164,20 +166,20 @@ public static class PatchWorld_ShieldWallTotem
     // ============================================================
 
     /// <summary>
-    /// 希腊 biome 托管侧复刻原生方法体（Kingdom.cs:1953-1975 逐字，仅去掉
+    /// 移植 biome 在托管侧复刻原生方法体（Kingdom.cs:1953-1975 逐字，仅去掉
     /// biome 门）：Instantiate(prefab, position, identity, world.gameLayer) →
     /// SetSide → StartRecruiting → shieldWalls[side]=formation，return false。
     /// 其他 biome return true 放行原生（零影响）。prefab 双兜底：Kingdom 字段
-    /// （activeShieldWallPrefab/passiveShieldWallPrefab，希腊场景可能未序列化）
+    /// （activeShieldWallPrefab/passiveShieldWallPrefab，移植场景可能未序列化）
     /// → Resources 精确路径或窄目录；均未命中 → LogError 一次 + return true
     /// （放行原生 = 原生因 biome 门 return null，付费静默失败，降级可接受）。
     /// </summary>
     internal static bool HandleTrySpawnShieldWall(Kingdom kingdom, Vector3 position,
         Side side, Formation.FormationType type, ref Formation result)
     {
-        // 只在希腊 biome 改道；其他 biome（含原生北境）零影响放行原生
+        // 只在移植 biome 改道；其他 biome（含原生北境）放行原生。
         if (BiomeHolder.Inst == null
-            || BiomeHolder.Inst.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return true;
+            || !ShieldWallTotemPolicy.IsSupportedBiome(BiomeHolder.Inst.BiomeIndex, BiomeHolder.GreeceBiomeIndex)) return true;
         if (kingdom == null) return true;
 
         // ---- 原生方法体逐字复刻（去掉首项 biome 门）----
@@ -205,8 +207,7 @@ public static class PatchWorld_ShieldWallTotem
                 _loggedNoFormationPrefab = true;
                 KingdomEnhancedPlugin.Instance?.LogSource.LogError(
                     "[ShieldWallTotem] shield wall prefab unresolvable (Kingdom field + "
-                    + "Resources fallback both null); falling through to native (returns "
-                    + "null in greece) — payment will silently fail");
+                    + "Resources fallback both null); falling through to native");
             }
             return true;
         }
@@ -229,7 +230,7 @@ public static class PatchWorld_ShieldWallTotem
     }
 
     /// <summary>
-    /// 希腊移植盾墙只接受北境风格骑士。原生 Knight 对所有骑士都返回可加入，
+    /// 移植盾墙只接受北境风格骑士。原生 Knight 对所有骑士都返回可加入，
     /// 但普通骑士的无盾随从随后会被 Archer.CanJoinFormation 拒绝；在候选入口
     /// 收紧骑士类型即可让原生 Formation 继续完整负责排序、招募和回收。
     /// </summary>
@@ -237,7 +238,7 @@ public static class PatchWorld_ShieldWallTotem
         Knight knight, Formation.FormationType type, ref bool result)
     {
         if (!result || knight == null || BiomeHolder.Inst == null
-            || BiomeHolder.Inst.BiomeIndex != BiomeHolder.GreeceBiomeIndex)
+            || !ShieldWallTotemPolicy.IsSupportedBiome(BiomeHolder.Inst.BiomeIndex, BiomeHolder.GreeceBiomeIndex))
             return;
         if (type != Formation.FormationType.ActiveShieldWall
             && type != Formation.FormationType.PassiveShieldWall)
@@ -394,7 +395,7 @@ public static class PatchWorld_ShieldWallTotem
                     else _loggedPassiveFallback = true;
                     KingdomEnhancedPlugin.Instance?.LogSource.LogWarning(
                         "[ShieldWallTotem] kingdom." + (active ? "active" : "passive")
-                        + "ShieldWallPrefab was null in greece scene; resolved via "
+                        + "ShieldWallPrefab was null; resolved via "
                         + "Resources fallback: " + candidate.gameObject.name);
                 }
             }
@@ -410,8 +411,8 @@ public static class PatchWorld_ShieldWallTotem
 
 /// <summary>
 /// 放置宿主：PayableBorder.Setup(Side) postfix。原生级联
-/// GetComponentInChildren&lt;PayableShieldWallActivator&gt;()?.Setup(side) 对希腊
-/// border_greece（无 totem 子物体）是 no-op——postfix 在此之后补挂。Setup 为
+/// GetComponentInChildren&lt;PayableShieldWallActivator&gt;()?.Setup(side) 在旗帜无
+/// totem 子物体时是 no-op——postfix 在移植 biome 补挂。Setup 为
 /// public（nameof 可用）。逻辑与门控在 PatchWorld_ShieldWallTotem.HandleBorderSetup。
 /// </summary>
 [HarmonyPatch(typeof(PayableBorder), nameof(PayableBorder.Setup))]
@@ -436,7 +437,7 @@ public static class PayableBorder_Setup_ShieldWallTotem_Patch
 /// <summary>
 /// biome 门绕过宿主：Kingdom.TrySpawnShieldWall prefix（原生 private，
 /// 字符串名补丁——PatchWorld_Level.GenerateInternal 同款先例）。原生硬门
-/// BiomeIndex != 3 return null；prefix 仅在希腊 biome 托管侧复刻方法体并
+/// BiomeIndex != 3 return null；prefix 仅在移植 biome 托管侧复刻方法体并
 /// return false，其他 biome return true 零影响。这同时解锁付费/被动墙/读档
 /// 重建三条原生调用路径（都汇聚到本方法）。单机语义优先：无 HasWorldAuth 门
 /// （原生 Setup/Pay 自带权威端逻辑）；联机待实测（类注释已知边界）。
@@ -464,7 +465,7 @@ public static class Kingdom_TrySpawnShieldWall_ShieldWallTotem_Patch
 }
 
 /// <summary>
-/// 修正希腊守家图腾的骑士候选：只改盾墙两种 FormationType，普通集结、冲锋、
+/// 收紧移植盾墙的骑士候选：只改盾墙两种 FormationType，普通集结、冲锋、
 /// 船队和原生北境完全不受影响。Postfix 只会把 true 收紧为 false。
 /// </summary>
 [HarmonyPatch(typeof(Knight), nameof(Knight.CanJoinFormation))]

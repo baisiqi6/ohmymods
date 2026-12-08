@@ -192,7 +192,7 @@ if (sp.HasPlacedShop(type)) {
 }
 ```
 
-## 跨世界扩展槽位计划（IL2CPP 2.4.0，Issue #255）
+## 跨世界扩展槽位计划（PC IL2CPP，Issue #255 / #383）
 
 PC 2.4.0 把希腊方案泛化为 `WorldShopPlan`（`il2cpp/WorldShopPlan.cs`）：忍者用 7/8，狂战士用 12/13
 （Awake 临时改 shopType=ShieldShop 注册，Postfix 恢复 Pike）。原生白名单见
@@ -205,9 +205,12 @@ PC 2.4.0 把希腊方案泛化为 `WorldShopPlan`（`il2cpp/WorldShopPlan.cs`）
 | Norse(3) | Ninja | 7/8 | Castle5 |
 | Shogun(1) | Berserker | 12/13 | Castle4 |
 | Greece(5) | 既有 | 7/8 + 12/13 | Castle5 / Castle4 |
+| Egypt(6) | Ninja + Berserker | 7/8 + 12/13 | Castle5 / Castle4 |
 
 注意：
-- Android 编译时 `WorldShopPlan` 只返回 Greek 计划（保持 Android 现有行为）。
+- 埃及（#383，2.5.1 核对）：7/8 与 12/13 空闲，不覆盖 Pike 9/10、ShopArtisan 15 或 JavelinShop 16，
+  `object pools/egypt` 与 sync ID 41 / 30000+ 无冲突。北境盾墙图腾也同步扩至 PC 埃及，原生北境不变。
+- Android 的商店扩展与盾墙图腾仍只支持 Greek。
 - 新世界的 12/13 若被未知商店占用，`EnsureBerserkerShop` fail-closed 跳过；不把希腊的旧店清理
   机制复制到未验证世界。
 - 池/角色依赖：Ninja 的 ThrowingStar(sync41)/Smokebomb(local)、Berserker/BerserkerLeader/Tool 池，
