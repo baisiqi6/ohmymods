@@ -16,6 +16,7 @@ internal sealed class Fixture
    }
   Time.time=Time.fixedTime=100;Time.timeScale=1;ModConfig.Enabled.Value=true;NetworkBigBoss.IsOnline=false;NetworkBigBoss.HasWorldAuth=true;BiomeHolder.Inst=new();
   IslandSaveData.isSavingGame=false;IslandSaveData.CurrentlySavingIsland=null;Mover.Trace.Clear();Scene.Cats.Clear();Scene.Farms.Clear();Scene.Routines.Clear();Scene.Scans=Pool.Spawned=0;
+  Resources.LoadOverride=null;
   KingdomEnhancedPlugin.Instance.LogSource.Lines.Clear();KingdomEnhancedPlugin.Instance.LogSource.Throw=false;UnityEngine.Random.Fraction=.5f;
   World=new GameObject().AddComponent<World>();World.gameLayer=new GameObject().transform;World.gameLayer.parent=World.transform;
   Kingdom=new GameObject().AddComponent<Kingdom>();Kingdom.transform.parent=World.gameLayer;
@@ -103,8 +104,73 @@ internal static class Program
   Test("Position write throws do not retry an uncertain mutation",f=>{f.Cat.mover.SetGoal(10,.6f);f.Cat.mover.ThrowSet=true;f.Tick();int calls=f.Cat.mover.SetCalls;f.Cat.mover.ThrowSet=false;for(int i=0;i<24;i++)Cat_Update_FarmMovement_Patch.Postfix(f.Cat,true);Eq(calls,f.Cat.mover.SetCalls,"write fault retained");});
   Test("Birth is projected inside home and intact overlap",f=>{f.Kingdom.Right=2;UnityEngine.Random.Fraction=.99f;f.Stock();Check(Scene.Cats.All(c=>c.transform.position.x<=1.9375f),"no new cat born outside edge");Eq(3,Pool.Spawned,"only deficit");});
   Test("Empty birth intersection defers without consuming normal stock guard",f=>{f.Kingdom.Left=10;f.Kingdom.Right=20;f.Stock();Eq(0,Pool.Spawned,"deferred birth");f.Kingdom.Left=-30;f.Kingdom.Right=30;f.Stock();Eq(3,Pool.Spawned,"later normal stock can fill deficit");});
+#if ANDROID
+  Test("Android Egypt excludes birth, stocking and movement writes",f=>{
+   BiomeHolder.Inst.BiomeIndex=6;
+   var prefab=Managers.Inst.holder.catPrefab;
+   Check(!FarmCatMovement.TryBirth(f.Farm,prefab,f.World.gameLayer,10f,out _),"Egypt birth disabled");
+   f.Stock();
+   Eq(0,Pool.Spawned,"Egypt stock disabled");
+   Eq(0,Scene.Scans,"no stock scans");
+   CheckNoBiomeMovementWrites(f);
+  });
+#else
+  Test("PC Egypt clips births to the farm and intact wall and stocks four cats",f=>{
+   BiomeHolder.Inst.BiomeIndex=6;
+   f.Kingdom.Right=2f;
+   var prefab=new GameObject{name="Cat_egypt"}.AddComponent<Cat>();
+   prefab.gameObject.scene.Valid=false;
+   Resources.LoadOverride=path=>path=="Prefabs/Characters/Norselands/Cat_egypt"?prefab.gameObject:null;
+   Check(FarmCatMovement.TryBirth(f.Farm,prefab,f.World.gameLayer,-10f,out float left),"left birth accepted");
+   Check(FarmCatMovement.TryBirth(f.Farm,prefab,f.World.gameLayer,10f,out float right),"right birth accepted");
+   Eq(-4f,left,"left farm edge");
+   Eq(1.9375f,right,"inside right wall");
+
+   Scene.Cats.Clear();
+   UnityEngine.Random.Fraction=.99f;
+   f.Stock();
+   Eq(4,Pool.Spawned,"Egypt stock fills the farm");
+   Eq(4,Scene.Cats.Count,"four cats in the world");
+   Check(Scene.Cats.All(c=>c.domesticated&&c.farmHouse==f.Farm&&c.transform.position.x==right),"all cats born at the safe limit");
+  });
+  Test("PC Egypt projects farm movement and restarts a stalled cat",f=>{
+   BiomeHolder.Inst.BiomeIndex=6;
+   f.Kingdom.Right=2f;
+   f.Cat.mover.SetGoal(10f,.6f);
+   f.Tick();
+   Eq(1.9375f,f.Cat.mover._goalPosition,"goal projected inside wall");
+   Eq(.6f,f.Cat.mover._goalSpeed,"goal speed retained");
+   NoRestart(f);
+   for(int i=0;i<32&&f.Cat.PlayCalls==0;i++) f.Stall(2f,frames:1);
+   Eq(1,f.Cat.PlayCalls,"one stalled activity restart");
+   Check(f.Cat.fsm._executeQueuedState,"farm activity restart queued");
+   Eq(1,f.Cat.mover.Stops,"mover stopped after restart was queued");
+   f.Tick();
+   Check(!f.Cat.fsm._executeQueuedState,"native update consumed restart");
+   Eq(0,f.Cat.Catches,"stalled activity did not catch a target");
+  });
+  foreach(int biome in new[]{0,3})
+   Test("PC movement skips unsupported biome "+biome,f=>{
+    BiomeHolder.Inst.BiomeIndex=biome;
+    CheckNoBiomeMovementWrites(f);
+   });
+#endif
   Test("Movement maintenance never scans the scene",f=>{f.Stall();Eq(0,Scene.Scans,"no new scanning driver");});
   Console.WriteLine($"RESULT {passed} passed, {failed} failed");Environment.ExitCode=failed==0?0:1;
+ }
+ static void CheckNoBiomeMovementWrites(Fixture f)
+ {
+  f.Cat.mover.SetGoal(2f,.6f);
+  f.Stall(2f,frames:32);
+  f.Cat.mover.SetGoal(10f,.6f);
+  int calls=f.Cat.mover.SetCalls;
+  f.Tick();
+  Eq(10f,f.Cat.mover._goalPosition,"illegal goal untouched");
+  Eq(calls,f.Cat.mover.SetCalls,"no goal writes");
+  Eq(0,f.Cat.mover.Stops,"no mover stops");
+  Eq(0,f.Cat.PlayWrites,"no play cooldown writes");
+  Eq(0,f.Cat.MouseWrites,"no mouse cooldown writes");
+  NoRestart(f);
  }
  static void NoCleanup(Fixture f){Eq(0,f.Cat.ResetCalls,"no cleanup");Eq(0,f.Cat.PlayCalls,"no event");}
 }

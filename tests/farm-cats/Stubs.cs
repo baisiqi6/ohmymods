@@ -38,7 +38,11 @@ namespace UnityEngine
  public struct Quaternion{public static Quaternion identity=>new();}
  public static class Random{public static float Range(float min,float max)=>(min+max)/2;}
  public class WaitForSeconds{public WaitForSeconds(float seconds){}}
- public static class Resources{public static T Load<T>(string path) where T:class=>null;}
+ public static class Resources
+ {
+  public static Func<string,Object> LoadOverride;
+  public static T Load<T>(string path) where T:class=>LoadOverride?.Invoke(path) as T;
+ }
 }
 namespace Coatsink.Common
 {
@@ -99,9 +103,10 @@ public static class Scene{public static readonly List<Cat> Cats=new();public sta
 public static class Pool
 {
  public static readonly List<UnityEngine.GameObject> Retired=new();public static bool Deferred,ThrowRetire;public static int Spawned;public static Action<UnityEngine.GameObject> RetireOverride;
+ public static readonly List<Cat> SpawnedPrefabs = new();
  public static void DespawnOrDestroy(UnityEngine.GameObject go){Retired.Add(go);if(RetireOverride!=null){RetireOverride(go);return;}if(ThrowRetire)throw new InvalidOperationException("Injected native retire failure");if(Deferred)UnityEngine.Object.Destroy(go);else go.SetActive(false);}
  public static T SpawnOrInstantiate<T>(T prefab,UnityEngine.Vector3 pos,UnityEngine.Quaternion rot,UnityEngine.Transform layer) where T:Cat
- {Spawned++;var go=new UnityEngine.GameObject();go.transform.position=pos;var cat=go.AddComponent<Cat>();Scene.Cats.Add(cat);return (T)cat;}
+ {Spawned++;SpawnedPrefabs.Add(prefab);var go=new UnityEngine.GameObject();go.transform.position=pos;go.transform.localScale=prefab.transform.localScale;var cat=go.AddComponent<Cat>();Scene.Cats.Add(cat);return (T)cat;}
 }
 namespace BepInEx.Unity.IL2CPP.Utils.Collections{public static class Extensions{public static System.Collections.IEnumerator WrapToIl2Cpp(this System.Collections.IEnumerator source)=>source;}}
 namespace KingdomEnhancedMod{public static class ScaleRegistryHolder{public static void Register(Mover mover,float scale)=>GreekScaleScope.Register(mover,scale);public static void RetryPendingCreation(){}}}

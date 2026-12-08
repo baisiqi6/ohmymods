@@ -41,7 +41,11 @@ namespace UnityEngine
  public static class Time{public static float time=100,fixedTime=100,timeScale=1;}
  public static class Random{public static float Fraction=.5f;public static float Range(float min,float max)=>min+(max-min)*Fraction;}
  public struct Color{public static Color white=>new();}public struct Quaternion{public static Quaternion identity=>new();}public class WaitForSeconds{public WaitForSeconds(float value){}}
- public static class Resources{public static T Load<T>(string path)where T:class=>null;}
+ public static class Resources
+ {
+  public static Func<string,Object> LoadOverride;
+  public static T Load<T>(string path) where T:class=>LoadOverride?.Invoke(path) as T;
+ }
 }
 public enum Side{Left=-1,Right=1}
 public class Game{public enum State{Playing,Menu,Loading}public State state=State.Playing;}
@@ -126,6 +130,10 @@ namespace KingdomEnhancedMod
 {
  public static class ModConfig{public class Setting{public bool Value=true;}public static Setting Enabled=new();}
  public class KingdomEnhancedPlugin{public static KingdomEnhancedPlugin Instance=new();public Log LogSource=new();public class Log{public bool Throw;public List<string> Lines=new();public void LogInfo(object text){if(Throw)throw new Exception("logger failure");Lines.Add(text.ToString());}public void LogWarning(object text)=>LogInfo(text);public void LogError(object text)=>LogInfo(text);}}
- public static class GreekScaleScope{public static void ApplyY(UnityEngine.Transform t,float y){t.localScale=new(t.localScale.x,y,t.localScale.z);}}
+ public static class GreekScaleScope
+ {
+  public static void ApplyY(UnityEngine.Transform t,float y){t.localScale=new(t.localScale.x,y,t.localScale.z);}
+  public static void Register(Mover mover,float y){}
+ }
  public static class ScaleRegistryHolder{public static void Register(Mover mover,float y){}}
 }
