@@ -951,13 +951,85 @@ public static class PatchEconomy_Banker
         if (actual == before) return TaxBankDepositOutcome.NotApplied;
         if (actual != updated) return TaxBankDepositOutcome.Indeterminate;
 
-        // These are observers of a confirmed commit, never part of its outcome.
+        ObserveConfirmedDeposit(banker, updated, "Tax");
+        return TaxBankDepositOutcome.Applied;
+    }
+
+    /// <summary>Credit the current treasury up to its native integer capacity in one synchronous write.</summary>
+    internal static int DepositFromPlayerMailbox(Banker banker, int requestedCoins)
+    {
+        int accepted = DepositFromPlayerMailbox(banker, requestedCoins, out int updated, out _);
+        if (accepted != 0) ObservePlayerMailboxDeposit(banker, updated);
+        return accepted;
+    }
+
+    // The native receipt settles the wallet before publishing the credit to ledger and stats.
+    internal static int DepositFromPlayerMailbox(Banker banker, int requestedCoins, out int updated,
+        out bool indeterminate)
+    {
+        updated = 0;
+        indeterminate = false;
+        if (requestedCoins <= 0 || !GreekBankScope.IsAuthorityBanker(banker)
+            || !TryPrimeSharedLedger(banker)) return 0;
+
+        int before;
+        try { before = banker._stashedCoins; }
+        catch (Exception e)
+        {
+            LogDepositFailure("Mailbox", "pre-write read", e);
+            return 0;
+        }
+        if (before < 0 || requestedCoins > int.MaxValue - before) return 0;
+        int accepted = requestedCoins;
+        updated = before + accepted;
+        return TryWriteMailboxBalance(banker, before, updated, out indeterminate) ? accepted : 0;
+    }
+
+    // Only reverse an unpublished credit when the caller verified the wallet never changed.
+    internal static bool TryReversePlayerMailboxDeposit(Banker banker, int creditedBalance, int accepted)
+    {
+        if (accepted <= 0 || accepted > creditedBalance || !GreekBankScope.IsAuthorityBanker(banker)) return false;
+        try { if (banker._stashedCoins != creditedBalance) return false; }
+        catch (Exception e)
+        {
+            LogDepositFailure("Mailbox", "reversal pre-write read", e);
+            return false;
+        }
+        return TryWriteMailboxBalance(banker, creditedBalance, creditedBalance - accepted, out _);
+    }
+
+    internal static void ObservePlayerMailboxDeposit(Banker banker, int updated)
+        => ObserveConfirmedDeposit(banker, updated, "Mailbox");
+
+    private static bool TryWriteMailboxBalance(Banker banker, int before, int updated, out bool indeterminate)
+    {
+        indeterminate = false;
+        _primedCaptured = false;
+        try { banker._stashedCoins = updated; }
+        catch (Exception e) { LogDepositFailure("Mailbox", "native write", e); }
+
+        // A setter exception can occur after the assignment. Only a matching readback confirms it.
+        int actual;
+        try { actual = banker._stashedCoins; }
+        catch (Exception e)
+        {
+            indeterminate = true;
+            LogDepositFailure("Mailbox", "write readback", e);
+            return false;
+        }
+        indeterminate = actual != before && actual != updated;
+        return actual == updated;
+    }
+
+    // These are observers of a confirmed commit, never part of its outcome.
+    private static void ObserveConfirmedDeposit(Banker banker, int updated, string source)
+    {
         try
         {
             if (SharedBankNative.Observe(banker, _primedOwner, _primedAccount, updated))
                 _lastObservedStash = updated;
         }
-        catch (Exception e) { LogTaxDepositFailure("ledger observation", e); }
+        catch (Exception e) { LogDepositFailure(source, "ledger observation", e); }
 
         try
         {
@@ -965,26 +1037,27 @@ public static class PatchEconomy_Banker
             Castle castle = kingdom != null ? kingdom.castle : null;
             if (castle != null) castle.SetStash(updated);
         }
-        catch (Exception e) { LogTaxDepositFailure("castle refresh", e); }
+        catch (Exception e) { LogDepositFailure(source, "castle refresh", e); }
 
         try { Managers.Inst?.stats?.SetMax(Stat.BiggestStash, updated); }
-        catch (Exception e) { LogTaxDepositFailure("largest stash stat", e); }
+        catch (Exception e) { LogDepositFailure(source, "largest stash stat", e); }
         try
         {
             var managers = Managers.Inst;
             if (managers != null && managers.director != null && managers.director.CurrentSeason == Season.Autumn)
                 managers.stats?.SetMax(Stat.BiggestWinterStash, updated);
         }
-        catch (Exception e) { LogTaxDepositFailure("winter stash stat", e); }
+        catch (Exception e) { LogDepositFailure(source, "winter stash stat", e); }
         try { Managers.Inst?.stats?.SetStat(Stat.CoinsInBank, updated, false); }
-        catch (Exception e) { LogTaxDepositFailure("balance stat", e); }
-
-        return TaxBankDepositOutcome.Applied;
+        catch (Exception e) { LogDepositFailure(source, "balance stat", e); }
     }
 
     private static void LogTaxDepositFailure(string stage, Exception error)
+        => LogDepositFailure("Tax", stage, error);
+
+    private static void LogDepositFailure(string source, string stage, Exception error)
     {
-        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogError("[Economy] Tax " + stage + ": " + error); }
+        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogError("[Economy] " + source + " " + stage + ": " + error); }
         catch (Exception) { /* Diagnostics must not obscure the economic outcome. */ }
     }
 

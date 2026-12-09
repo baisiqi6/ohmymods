@@ -1,0 +1,702 @@
+#if !ANDROID
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using HarmonyLib;
+using Il2CppInterop.Runtime.Injection;
+using Il2CppInterop.Runtime.InteropTypes;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace KingdomEnhancedMod;
+
+internal static class FarmMailboxRuntime
+{
+    private const float FarmScanInterval = 1f;
+
+    private sealed class MailboxSlot
+    {
+        internal Farmhouse Farm;
+        internal Kingdom Kingdom;
+        internal NetworkPostbox Postbox;
+        internal GameObject Root;
+        internal PayableComponent Payable;
+        internal CRPCHeader Header;
+        internal IntPtr Owner;
+        internal Il2CppSystem.Action<Player> OnPay;
+        internal Il2CppSystem.Action<Player> OnStarted;
+        internal readonly FarmMailboxPaymentReceipt Receipt = new();
+        internal Player Payer;
+        internal Wallet PaymentWallet;
+        internal FarmMailboxActorState Actor;
+        internal SpriteRenderer BoxRenderer;
+        internal SpriteRenderer PigeonRenderer;
+        internal Transform PigeonTransform;
+        internal Sprite BoxFrame;
+        internal Sprite PigeonFrame;
+        internal Vector3 Anchor;
+        internal int Style;
+        internal bool Seen;
+        internal bool Retiring;
+        internal bool Cleaning;
+        internal bool Retired;
+        internal bool WalletFault;
+    }
+
+    private static readonly Dictionary<IntPtr, MailboxSlot> Farms = new();
+    private static readonly Dictionary<IntPtr, MailboxSlot> Owners = new();
+    private static readonly List<IntPtr> Removed = new();
+    private static Il2CppReferenceArray<Farmhouse> _farmSnapshot;
+    private static World _world;
+    private static Kingdom _kingdom;
+    private static Transform _layer;
+    private static NetworkPostbox _postbox;
+    private static float _nextScan;
+    private static bool _bankerReady;
+    private static bool _tickFaultLogged;
+    private static bool _cleanupFaultLogged;
+    private static int _saveDepth;
+
+    // The synchronous native Save can begin and end between two driver ticks.
+    [HarmonyPatch(typeof(IslandSaveData), nameof(IslandSaveData.Save), new[] { typeof(int), typeof(int), typeof(int) })]
+    private static class SavePatch
+    {
+        [HarmonyPrefix]
+        [HarmonyPriority(Priority.First)]
+        private static void Prefix(out bool __state)
+        {
+            __state = true;
+            _saveDepth++;
+            _bankerReady = false;
+            foreach (MailboxSlot slot in Farms.Values)
+            {
+                if (slot.Retiring || slot.Payable == null) continue;
+                try
+                {
+                    slot.Payable.forceBlockPayment = true;
+                    CancelPending(slot);
+                }
+                catch (Exception e) { Warn("cancel before save", e); }
+            }
+        }
+
+        [HarmonyFinalizer]
+        private static void Finalizer(bool __state)
+        {
+            if (__state) _saveDepth--;
+        }
+    }
+
+    internal static void Tick()
+    {
+        try { TickCore(); }
+        catch (Exception e)
+        {
+            if (!_tickFaultLogged)
+            {
+                _tickFaultLogged = true;
+                Warn("update", e);
+            }
+            Clear("runtime-fault");
+        }
+    }
+
+    private static void TickCore()
+    {
+        if (!TryContext(out World world, out Kingdom kingdom, out Transform layer,
+                out NetworkPostbox postbox, out Game.State state))
+        {
+            Clear("context-lost");
+            return;
+        }
+        if (!Same(_world, world) || !Same(_kingdom, kingdom) || !Same(_layer, layer) || !Same(_postbox, postbox))
+        {
+            Clear("world-changed");
+            if (Farms.Count != 0) return; // Old context retains teardown responsibility.
+            _world = world;
+            _kingdom = kingdom;
+            _layer = layer;
+            _postbox = postbox;
+        }
+
+        bool playing = state == Game.State.Playing && Il2CppFastRead.TimeScale() > 0f;
+        bool saving = _saveDepth != 0 || IslandSaveData.isSavingGame;
+        float dt = playing ? Il2CppFastRead.DeltaTime() : 0f;
+        _bankerReady = playing && !saving && Farms.Count != 0
+            && CoinCourierBankScope.TryGetCurrentAuthorityBanker(kingdom, out _, out _);
+        PruneSlots(checkSnapshot: false);
+
+        float now = Il2CppFastRead.UnscaledTimeNow();
+        if (playing && !saving && now >= _nextScan)
+        {
+            _nextScan = now + FarmScanInterval;
+            SyncFarmhouses();
+        }
+
+        foreach (MailboxSlot slot in Farms.Values)
+        {
+            if (slot.Retiring) continue;
+            if (saving)
+            {
+                slot.Payable.forceBlockPayment = true;
+                CancelPending(slot);
+            }
+            else
+            {
+                ReleaseFinishedReceipt(slot);
+            }
+
+            if (dt > 0f && float.IsFinite(dt))
+            {
+                slot.Actor.Tick(dt);
+                Render(slot);
+            }
+
+            bool blocked = !_bankerReady || !slot.Actor.IsAcceptingPayment || slot.WalletFault;
+            if (slot.Payable.forceBlockPayment != blocked) slot.Payable.forceBlockPayment = blocked;
+        }
+        FarmMailboxVisuals.Tick(dt);
+    }
+
+    private static bool TryContext(out World world, out Kingdom kingdom, out Transform layer,
+        out NetworkPostbox postbox, out Game.State state)
+    {
+        world = null;
+        kingdom = null;
+        layer = null;
+        postbox = null;
+        state = default;
+        if (ModConfig.Enabled?.Value != true || Il2CppFastRead.IsOnline() || !Il2CppFastRead.HasWorldAuth())
+            return false;
+        Managers managers = Managers.Inst;
+        if (managers == null || managers.game == null) return false;
+        state = Il2CppFastRead.GameState(managers.game);
+        if (state != Game.State.Playing && state != Game.State.Menu) return false;
+        world = managers.world;
+        kingdom = managers.kingdom;
+        layer = world == null ? null : world.gameLayer;
+        postbox = NetworkPostbox.Instance;
+        return kingdom != null && layer != null && layer.gameObject.activeInHierarchy && postbox != null;
+    }
+
+    private static bool Same(UnityEngine.Object left, UnityEngine.Object right)
+        => left != null && right != null && Same((Il2CppObjectBase)left, right);
+
+    private static bool Same(Il2CppObjectBase left, Il2CppObjectBase right)
+        => left != null && right != null && left.Pointer != IntPtr.Zero && left.Pointer == right.Pointer;
+
+    private static void SyncFarmhouses()
+    {
+        var farms = _kingdom._farmHouses;
+        int count = farms?.Count ?? 0;
+        if (count > 0)
+        {
+            if (_farmSnapshot == null || _farmSnapshot.Length < count)
+                _farmSnapshot = new Il2CppReferenceArray<Farmhouse>((long)count);
+            farms.CopyTo(_farmSnapshot);
+        }
+        foreach (MailboxSlot slot in Farms.Values) slot.Seen = false;
+        for (int i = 0; i < count; i++)
+        {
+            Farmhouse farm = _farmSnapshot[i];
+            if (farm != null && Farms.TryGetValue(farm.Pointer, out MailboxSlot slot))
+                slot.Seen = Eligible(farm) && HeaderMatches(slot);
+        }
+        PruneSlots(checkSnapshot: true);
+        try
+        {
+            for (int i = 0; i < count; i++)
+            {
+                Farmhouse farm = _farmSnapshot[i];
+                if (farm != null && !Farms.ContainsKey(farm.Pointer) && Eligible(farm))
+                    Create(farm);
+            }
+        }
+        finally
+        {
+            for (int i = 0; i < count; i++) _farmSnapshot[i] = null;
+        }
+    }
+
+    private static bool Eligible(Farmhouse farm)
+        => farm != null && farm.gameObject.activeInHierarchy && farm.transform.IsChildOf(_layer)
+            && FarmMailboxPolicy.IsEligibleFarmhouse(farm.level, farm.isStable);
+
+    private static void PruneSlots(bool checkSnapshot)
+    {
+        foreach (var pair in Farms)
+        {
+            MailboxSlot slot = pair.Value;
+            if (slot.Retiring || slot.Farm == null || slot.Root == null || slot.Payable == null
+                || (checkSnapshot && !slot.Seen))
+                Retire(slot, "farm-removed");
+            if (slot.Retired) Removed.Add(pair.Key);
+        }
+        foreach (IntPtr key in Removed) Farms.Remove(key);
+        Removed.Clear();
+    }
+
+    private static void Create(Farmhouse farm)
+    {
+        float campX = _kingdom.campfirePosition;
+        Vector3 position = farm.transform.position;
+        if (!float.IsFinite(position.x) || !float.IsFinite(position.y) || !float.IsFinite(campX)) return;
+        float x = FarmMailboxPolicy.ComputeMailboxX(position.x, campX);
+        float y = CoinCourierGround.TryProbe(x, out float ground) ? ground : position.y;
+        SpriteRenderer reference = FindRenderer(farm);
+        float z = reference != null ? reference.transform.position.z : position.z;
+        var anchor = new Vector3(x, y, z);
+        int style = FarmMailboxPolicy.SelectStyleIndex(position.x, campX);
+
+        var slot = new MailboxSlot
+        {
+            Farm = farm,
+            Kingdom = _kingdom,
+            Postbox = _postbox,
+            Anchor = anchor,
+            Style = style,
+            Actor = new FarmMailboxActorState(x, y, unchecked((uint)BitConverter.SingleToInt32Bits(x - campX))),
+            BoxFrame = FarmMailboxVisuals.Mailbox(style, 0),
+            PigeonFrame = FarmMailboxVisuals.Pigeon(style, 0),
+        };
+
+        if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(FarmMailboxPayOwner)))
+            ClassInjector.RegisterTypeInIl2Cpp(typeof(FarmMailboxPayOwner),
+                new RegisterTypeOptions { Interfaces = new[] { typeof(IPayableComponentOwner) } });
+
+        Farms.Add(farm.Pointer, slot);
+        try
+        {
+            slot.Root = new GameObject("KEM_FarmMailbox");
+            slot.Root.SetActive(false);
+            slot.Root.transform.SetParent(_layer, false);
+            slot.Root.transform.position = anchor;
+            slot.Root.AddComponent<CRPCStamp>();
+
+            slot.BoxRenderer = slot.Root.AddComponent<SpriteRenderer>();
+            slot.BoxRenderer.sprite = slot.BoxFrame;
+            SetAppearance(slot.BoxRenderer, reference, 2);
+
+            var pigeon = new GameObject("KEM_FarmPigeon");
+            slot.PigeonTransform = pigeon.transform;
+            slot.PigeonTransform.SetParent(slot.Root.transform, false);
+            slot.PigeonTransform.position = anchor;
+            slot.PigeonRenderer = pigeon.AddComponent<SpriteRenderer>();
+            slot.PigeonRenderer.sprite = slot.PigeonFrame;
+            SetAppearance(slot.PigeonRenderer, slot.BoxRenderer, 1);
+            Render(slot);
+
+            var owner = slot.Root.AddComponent<FarmMailboxPayOwner>();
+            slot.Owner = owner.Pointer;
+            slot.OnPay = (Il2CppSystem.Action<Player>)((Player player) => OnPay(slot, player));
+            slot.OnStarted = (Il2CppSystem.Action<Player>)((Player player) => OnStarted(slot, player));
+            Owners.Add(slot.Owner, slot);
+
+            slot.Payable = slot.Root.AddComponent<PayableComponent>();
+            slot.Payable.forceBlockPayment = true;
+            slot.Payable.Init(owner.Cast<IPayableComponentOwner>());
+            slot.Payable.Price = FarmMailboxPolicy.PostageCoins;
+            slot.Payable.Currency = CurrencyType.Coins;
+            slot.Payable.priceIncrease = 0;
+            slot.Payable.indicatorSpacing = 0.4f;
+            slot.Payable.indicatorOffset = new Vector2(0f, 0.25f);
+            slot.Payable.playerPayDistance = 0.85f;
+            slot.Payable.playerPayPointOffset = Vector2.zero;
+            slot.Payable.repositionInSplitScreen = false;
+            slot.Payable.payablePlacementExclusionOffset = Vector2.zero;
+            slot.Payable.payablePlacementExclusionDistance = 0f;
+            slot.Payable.glowOnSelect = false;
+            slot.Payable.needsNewNetId = false;
+            slot.Payable.add_OnTransactionStartedCallback(slot.OnStarted);
+
+            var ownerInterface = owner.Cast<IPayableComponentOwner>();
+            if (ownerInterface.OnPay == null || ownerInterface.CanPay(null)
+                || ownerInterface.IsLocked(null, out LockIndicator.LockReason reason)
+                || reason != LockIndicator.LockReason.NotLocked)
+                throw new InvalidOperationException("Mailbox payment owner interface mismatch");
+
+            slot.Header = slot.Postbox.RegisterObject(slot.Root, CRPCType.SemiStatic);
+            if (!HeaderMatches(slot)) throw new InvalidOperationException("Mailbox payment header mismatch");
+            slot.Root.SetActive(true);
+        }
+        catch
+        {
+            Retire(slot, "create-failed");
+            throw;
+        }
+    }
+
+    private static SpriteRenderer FindRenderer(Farmhouse farm)
+    {
+        SpriteRenderer renderer = VisibleRenderer(farm);
+        if (renderer != null) return renderer;
+
+        var payables = Managers.Inst.payables;
+        var all = payables == null ? null : payables.AllPayables;
+        for (int i = 0; all != null && i < all.Length; i++)
+        {
+            Payable payable = all[i];
+            if (payable == null || !payable.isActiveAndEnabled || !payable.transform.IsChildOf(_layer)) continue;
+            PayableShop shop = payable.TryCast<PayableShop>();
+            if (shop == null) continue;
+            renderer = VisibleRenderer(shop);
+            if (renderer != null) return renderer;
+        }
+        return null;
+    }
+
+    private static SpriteRenderer VisibleRenderer(Component root)
+    {
+        var renderers = root.GetComponentsInChildren<SpriteRenderer>(false);
+        for (int i = 0; renderers != null && i < renderers.Length; i++)
+        {
+            SpriteRenderer renderer = renderers[i];
+            if (renderer != null && renderer.enabled && renderer.sprite != null && renderer.color.a > 0f)
+                return renderer;
+        }
+        return null;
+    }
+
+    private static void SetAppearance(SpriteRenderer renderer, SpriteRenderer reference, int orderOffset)
+    {
+        if (reference != null)
+        {
+            renderer.sharedMaterial = reference.sharedMaterial;
+            renderer.sortingLayerID = reference.sortingLayerID;
+        }
+        renderer.sortingOrder = (reference != null ? reference.sortingOrder : 0) + orderOffset;
+    }
+
+    private static void Render(MailboxSlot slot)
+    {
+        var actor = slot.Actor;
+        Sprite box = FarmMailboxVisuals.Mailbox(slot.Style, actor.MailboxVisualState);
+        if (!ReferenceEquals(slot.BoxFrame, box))
+        {
+            slot.BoxRenderer.sprite = box;
+            slot.BoxFrame = box;
+        }
+        if (slot.PigeonRenderer.enabled != actor.PigeonVisible)
+            slot.PigeonRenderer.enabled = actor.PigeonVisible;
+        if (!actor.PigeonVisible) return;
+
+        Sprite pigeon = FarmMailboxVisuals.Pigeon(slot.Style, actor.PigeonFrame);
+        if (!ReferenceEquals(slot.PigeonFrame, pigeon))
+        {
+            slot.PigeonRenderer.sprite = pigeon;
+            slot.PigeonFrame = pigeon;
+        }
+        slot.PigeonRenderer.flipX = !actor.FacingRight;
+        slot.PigeonRenderer.color = new Color(1f, 1f, 1f, actor.PigeonAlpha);
+        slot.PigeonTransform.position = new Vector3(actor.PigeonX, actor.PigeonY, slot.Anchor.z);
+    }
+
+    private static bool HeaderMatches(MailboxSlot slot)
+    {
+        if (!Same(slot.Postbox, NetworkPostbox.Instance) || slot.Header == null
+            || slot.Root == null || slot.Payable == null || !Same(slot.Payable.parentHeaderRef, slot.Header)
+            || !Same(slot.Header.referencedGO, slot.Root) || slot.Header.NetID == 0
+            || slot.Header.HeaderType != CRPCType.SemiStatic
+            || slot.Header.RemoteMethodList == null || slot.Header.RemoteMethodList.Count < 3) return false;
+
+        return slot.Postbox.MasterSemiCRPCHLookup.TryGetValue(slot.Root, out var found) && Same(found, slot.Header)
+            && slot.Postbox.SemiStaticObjects.TryGetValue(slot.Header.NetID, out var indexed) && Same(indexed, slot.Header);
+    }
+
+    internal static Il2CppSystem.Action<Player> PayCallback(IntPtr owner)
+        => Owners.TryGetValue(owner, out MailboxSlot slot) ? slot.OnPay : null;
+
+    internal static bool CanPay(IntPtr owner, Player player)
+    {
+        try
+        {
+            if (!Owners.TryGetValue(owner, out MailboxSlot slot) || !_bankerReady
+                || !PaymentContext(slot) || !IsLocalPlayer(slot.Kingdom, player))
+                return false;
+
+            Wallet wallet = player.wallet;
+            if (wallet == null) return false;
+            int coins = wallet.Coins;
+            long payer = player.Pointer.ToInt64();
+            if (player._payState == Player.PayState.Completed)
+                return Same(player._completingPayable, slot.Payable) && slot.Receipt.IsArmedFor(payer)
+                    && Same(wallet, slot.PaymentWallet) && FloatingCoins(player) == FarmMailboxPolicy.PostageCoins
+                    && coins > 0;
+            if (slot.Receipt.Payer != 0)
+                return slot.Receipt.IsArmedFor(payer) && Same(wallet, slot.PaymentWallet) && coins > 0;
+
+            return FarmMailboxPolicy.CanStartDeposit(true, true, true, false, _bankerReady, slot.Actor.Phase, coins);
+        }
+        catch { return false; }
+    }
+
+    internal static bool IsLocked(IntPtr owner, Player player, IntPtr reason)
+    {
+        if (reason == IntPtr.Zero) return true;
+        bool locked = player != null && (!Owners.TryGetValue(owner, out MailboxSlot slot)
+            || slot.Retiring || slot.WalletFault || !slot.Actor.IsAcceptingPayment);
+        Marshal.WriteInt32(reason, (int)(locked ? LockIndicator.LockReason.Base : LockIndicator.LockReason.NotLocked));
+        return locked;
+    }
+
+    private static bool PaymentContext(MailboxSlot slot)
+        => !slot.Retiring && !slot.WalletFault && slot.Actor.IsAcceptingPayment
+            && _saveDepth == 0 && !IslandSaveData.isSavingGame && Il2CppFastRead.TimeScale() > 0f
+            && TryContext(out World world, out Kingdom kingdom, out Transform layer,
+                out NetworkPostbox postbox, out Game.State state)
+            && state == Game.State.Playing && Same(world, _world) && Same(kingdom, slot.Kingdom)
+            && Same(layer, _layer) && Same(postbox, slot.Postbox) && Eligible(slot.Farm)
+            && slot.Root != null && slot.Root.activeInHierarchy && HeaderMatches(slot);
+
+    private static bool IsLocalPlayer(Kingdom kingdom, Player player)
+        => kingdom != null && player != null && player.hasLocalAuthority && player.gameObject.activeInHierarchy
+            && (Same(kingdom.playerOne, player) || Same(kingdom.playerTwo, player));
+
+    private static int FloatingCoins(Player player) => player._floatingCurrency?.Count ?? 0;
+
+    private static void OnStarted(MailboxSlot slot, Player player)
+    {
+        if (!CanPay(slot.Owner, player) || !Same(player.selectedPayable, slot.Payable)) return;
+        if (slot.Receipt.TryArm(player.Pointer.ToInt64()))
+        {
+            slot.Payer = player;
+            slot.PaymentWallet = player.wallet;
+        }
+    }
+
+    private static void OnPay(MailboxSlot slot, Player player)
+    {
+        try
+        {
+            if (player == null || !Same(player._completingPayable, slot.Payable)) return;
+            long payer = player.Pointer.ToInt64();
+            if (slot.Receipt.WasConsumedBy(payer)) return;
+            bool completed = player._payState == Player.PayState.Completed;
+            int floating = FloatingCoins(player);
+            Wallet wallet = slot.PaymentWallet;
+            if (!Same(wallet, player.wallet) || !slot.Receipt.Consume(payer, completed, floating))
+            {
+                if (completed && floating != 0) Cancel(slot, player);
+                return;
+            }
+
+            Banker banker = null;
+            int remaining = Math.Max(0, wallet.Coins);
+            int deposited = 0;
+            int updated = 0;
+            bool indeterminate = false;
+            if (remaining > 0 && IsLocalPlayer(slot.Kingdom, player) && PaymentContext(slot)
+                && CoinCourierBankScope.TryGetCurrentAuthorityBanker(slot.Kingdom, out banker, out _))
+                deposited = PatchEconomy_Banker.DepositFromPlayerMailbox(banker, remaining, out updated, out indeterminate);
+
+            if (indeterminate)
+                throw new InvalidOperationException("Treasury write could not be verified");
+            if (deposited <= 0)
+            {
+                RefundPostage(player, wallet);
+                // Keep the consumed marker until native Completed has unwound, including refund callbacks.
+                return;
+            }
+
+            try { wallet.RemoveCurrency(CurrencyType.Coins, deposited); }
+            catch (Exception e) { Warn("wallet debit", e); }
+
+            int afterDebit = wallet.Coins;
+            if (afterDebit != remaining - deposited)
+            {
+                if (afterDebit != remaining || !PatchEconomy_Banker.TryReversePlayerMailboxDeposit(banker, updated, deposited))
+                    throw new InvalidOperationException("Wallet debit could not be reconciled");
+                RefundPostage(player, wallet);
+                return;
+            }
+
+            PatchEconomy_Banker.ObservePlayerMailboxDeposit(banker, updated);
+            slot.Payable.forceBlockPayment = true;
+            slot.Actor.BeginDelivery(slot.Anchor.x, slot.Anchor.y, slot.Kingdom.campfirePosition);
+            Log("deposited=" + deposited);
+            ShowDeposit(slot, banker, player, deposited);
+        }
+        catch (Exception e)
+        {
+            // An exception can arrive after a native wallet write. Freeze this slot to avoid retrying it.
+            slot.WalletFault = true;
+            if (slot.Payable != null) slot.Payable.forceBlockPayment = true;
+            Warn("payment", e);
+        }
+    }
+
+    private static void RefundPostage(Player player, Wallet wallet)
+    {
+        if (Wallet.InfiniteMoney) return;
+        if (FarmMailboxPolicy.CanRefundPostageToWallet(wallet.TotalCapacity, wallet.TotalCurrency, wallet.Coins))
+            wallet.AddCurrency(CurrencyType.Coins, FarmMailboxPolicy.PostageCoins);
+        else
+            // Native AddCurrency clamps at capacity. Return the original floating coins if the purse refilled.
+            player.DropFloatingCurrency();
+    }
+
+    private static void ShowDeposit(MailboxSlot slot, Banker banker, Player player, int deposited)
+    {
+        try { banker.dropoffSound?.Play(slot.Anchor, false, false, false); }
+        catch (Exception e) { Warn("dropoff sound", e); }
+
+        try
+        {
+            Render(slot);
+            Vector3 origin = player.transform.position + new Vector3(0f, 0.9f, 0f);
+            FarmMailboxVisuals.ShowDeposit(_layer, slot.BoxRenderer, origin, slot.Anchor, deposited);
+        }
+        catch (Exception e) { Warn("deposit effects", e); }
+    }
+
+    private static void ReleaseFinishedReceipt(MailboxSlot slot)
+    {
+        Player payer = slot.Payer;
+        if (slot.Receipt.Payer == 0) return;
+        if (payer != null && payer._payState != Player.PayState.None
+            && (Same(payer._completingPayable, slot.Payable) || Same(payer.selectedPayable, slot.Payable)))
+        {
+            if (slot.Receipt.WasConsumedBy(payer.Pointer.ToInt64())) return;
+            if (IsLocalPlayer(slot.Kingdom, payer) && Same(payer.wallet, slot.PaymentWallet)) return;
+            Cancel(slot, payer);
+        }
+        slot.Receipt.Reset();
+        slot.Payer = null;
+        slot.PaymentWallet = null;
+    }
+
+    private static void CancelPending(MailboxSlot slot)
+    {
+        Player payer = slot.Payer;
+        Cancel(slot, payer);
+        if (slot.Kingdom == null) return;
+        Player first = slot.Kingdom.playerOne;
+        Player second = slot.Kingdom.playerTwo;
+        if (!Same(payer, first)) Cancel(slot, first);
+        if (!Same(payer, second)) Cancel(slot, second);
+        ReleaseFinishedReceipt(slot);
+    }
+
+    private static void Cancel(MailboxSlot slot, Player player)
+    {
+        if (player == null || !player.hasLocalAuthority || slot.Payable == null
+            || slot.Receipt.WasConsumedBy(player.Pointer.ToInt64())) return;
+        Payable completing = player._completingPayable;
+        bool selected = Same(player.selectedPayable, slot.Payable);
+        bool isCompleting = Same(completing, slot.Payable);
+        // Floating coins belong to the completing payable when it exists.
+        if (!isCompleting && (!selected || completing != null)) return;
+        player.CancelTransaction();
+        player.DropFloatingCurrency();
+        if (isCompleting && Same(player._completingPayable, slot.Payable)) player._completingPayable = null;
+        if (selected && Same(player.selectedPayable, slot.Payable)) player.DeselectPayable();
+    }
+
+    internal static void OnOwnerDisabled(IntPtr owner)
+    {
+        if (Owners.TryGetValue(owner, out MailboxSlot slot)) Retire(slot, "owner-disabled");
+    }
+
+    private static void Retire(MailboxSlot slot, string reason)
+    {
+        if (slot.Cleaning || slot.Retired) return;
+        slot.Retiring = slot.Cleaning = true;
+        try
+        {
+            if (slot.Payable != null)
+            {
+                slot.Payable.forceBlockPayment = true;
+                CancelPending(slot);
+                if (slot.OnStarted != null)
+                {
+                    slot.Payable.remove_OnTransactionStartedCallback(slot.OnStarted);
+                    slot.OnStarted = null;
+                }
+            }
+            DeregisterHeader(slot);
+
+            if (slot.Owner != IntPtr.Zero) Owners.Remove(slot.Owner);
+            if (slot.Root != null)
+            {
+                slot.Root.SetActive(false);
+                Object.Destroy(slot.Root);
+            }
+            slot.Receipt.Reset();
+            slot.Payer = null;
+            slot.PaymentWallet = null;
+            slot.Retired = true;
+        }
+        catch (Exception e)
+        {
+            if (!_cleanupFaultLogged)
+            {
+                _cleanupFaultLogged = true;
+                Warn("cleanup (" + reason + ")", e);
+            }
+        }
+        finally { slot.Cleaning = false; }
+    }
+
+    private static void DeregisterHeader(MailboxSlot slot)
+    {
+        if (slot.Postbox == null || ReferenceEquals(slot.Root, null)) return;
+        var lookup = slot.Postbox.MasterSemiCRPCHLookup;
+        var byId = slot.Postbox.SemiStaticObjects;
+        lookup.TryGetValue(slot.Root, out CRPCHeader registered);
+        CRPCHeader header = slot.Header;
+        if (header == null && registered != null && Same(registered.referencedGO, slot.Root))
+            header = registered; // Native registration can throw after publishing its root entry.
+        if (header == null || header.HeaderType != CRPCType.SemiStatic) return;
+        bool ownsRoot = Same(registered, header);
+        bool ownsId = byId.TryGetValue(header.NetID, out CRPCHeader indexed) && Same(indexed, header);
+        if (ownsRoot && ownsId)
+            slot.Postbox.DeregisterObject(slot.Root, header.NetID, CRPCType.SemiStatic);
+        else
+        {
+            // A partial registration or reused ID must not remove another object's entry.
+            if (ownsRoot) lookup.Remove(slot.Root);
+            if (ownsId) byId.Remove(header.NetID);
+        }
+    }
+
+    internal static void Clear(string reason)
+    {
+        if (ReferenceEquals(_world, null) && Farms.Count == 0) return;
+        foreach (MailboxSlot slot in Farms.Values) Retire(slot, reason);
+        PruneSlots(checkSnapshot: false);
+        FarmMailboxVisuals.Clear();
+        _world = null;
+        _kingdom = null;
+        _layer = null;
+        _postbox = null;
+        _farmSnapshot = null;
+        _nextScan = 0f;
+        _bankerReady = false;
+    }
+
+    internal static void DrawPopups() => FarmMailboxVisuals.DrawPopups();
+
+    private static void Log(string message)
+    {
+        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogInfo("[FarmMailbox] " + message); }
+        catch (Exception) { }
+    }
+
+    private static void Warn(string stage, Exception error)
+    {
+        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogWarning("[FarmMailbox] " + stage + ": " + error); }
+        catch (Exception) { }
+    }
+}
+
+public sealed class FarmMailboxPayOwner : MonoBehaviour
+{
+    public FarmMailboxPayOwner(IntPtr pointer) : base(pointer) { }
+
+    public Il2CppSystem.Action<Player> OnPay => FarmMailboxRuntime.PayCallback(Pointer);
+    public bool CanPay(Player player) => FarmMailboxRuntime.CanPay(Pointer, player);
+    public bool IsLocked(Player player, IntPtr reason) => FarmMailboxRuntime.IsLocked(Pointer, player, reason);
+    public void OnDisable() => FarmMailboxRuntime.OnOwnerDisabled(Pointer);
+}
+#endif

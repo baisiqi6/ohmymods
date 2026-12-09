@@ -25,6 +25,8 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MusketeerGun.png" LogicalName="KingdomEnhancedMod.MusketeerGun.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MusketeerBullet.png" LogicalName="KingdomEnhancedMod.MusketeerBullet.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/CoinCourierBAtlas.png" LogicalName="KingdomEnhancedMod.CoinCourierBAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmMailboxAtlas.png" LogicalName="KingdomEnhancedMod.FarmMailboxAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPigeonAtlas.png" LogicalName="KingdomEnhancedMod.FarmPigeonAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/BankAssistantClerk.png" LogicalName="KingdomEnhancedMod.BankAssistantClerk.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/BankAssistantCaravan.png" LogicalName="KingdomEnhancedMod.BankAssistantCaravan.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/BankAssistantSteward.png" LogicalName="KingdomEnhancedMod.BankAssistantSteward.png" />
