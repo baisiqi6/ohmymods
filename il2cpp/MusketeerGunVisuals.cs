@@ -30,17 +30,35 @@ internal static class MusketeerGunVisuals
     private static Sprite _sprite;
     private static Texture2D _texture;
     private static int _frame = -1;
+    private static bool Live(UnityEngine.Object value)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(value);
+#else
+        return value != null;
+#endif
+    }
+
     internal static void Sync()
     {
-        if (_frame == Time.frameCount) return;
-        _frame = Time.frameCount;
+#if IL2CPP
+        int frame = Il2CppFastRead.FrameCount();
+#else
+        int frame = Time.frameCount;
+#endif
+        if (_frame == frame) return;
+        _frame = frame;
         bool enabled = MusketeerAccess.Enabled;
         if (enabled && Load())
         {
             MusketeerIdentity.CopyGuns(Guns);
             foreach (var tool in Guns)
             {
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(tool) || !Il2CppFastRead.IsLive(tool.gameObject) || !MusketeerAccess.InWorld(tool)) continue;
+#else
                 if (tool == null || tool.gameObject == null || !MusketeerAccess.InWorld(tool)) continue;
+#endif
                 IntPtr key = tool.Pointer;
                 if (Entries.TryGetValue(key, out var old) && old.Id != tool.gameObject.GetInstanceID())
                 {
@@ -49,14 +67,15 @@ internal static class MusketeerGunVisuals
                 }
                 if (!Entries.TryGetValue(key, out var entry) && (entry = CreateEntry(tool)) == null) continue;
                 entry.Seen = _frame;
-                bool visible = !tool.pickedUp && !tool.IsFake() && entry.Native != null && NativeRenderable(entry);
-                if (entry.View != null) entry.View.enabled = visible && !entry.Parked;
+                bool visible = !tool.pickedUp && !tool.IsFake() && Live(entry.Native) && NativeRenderable(entry);
+                if (Live(entry.View)) entry.View.enabled = visible && !entry.Parked;
                 if (!visible) { Restore(entry); continue; }
                 entry.Child.transform.localPosition = new Vector3(0f, 0f, -0.001f);
                 bool onRack = MusketeerShop.TryGetRackSorting(tool, out int rackLayer, out int rackOrder);
                 entry.View.sortingLayerID = onRack ? rackLayer : entry.Native.sortingLayerID;
                 entry.View.sortingOrder = onRack ? rackOrder : entry.Native.sortingOrder;
-                if (entry.Native.sharedMaterial != null) entry.View.sharedMaterial = entry.Native.sharedMaterial;
+                var material = entry.Native.sharedMaterial;
+                if (Live(material)) entry.View.sharedMaterial = material;
                 entry.View.color = entry.Native.color;
                 if (!entry.Owned)
                 {

@@ -1,63 +1,204 @@
 using System;
+#if !FRAME_WATCH_HOST
+using System.Diagnostics;
 using System.Globalization;
 using UnityEngine;
+#if IL2CPP
+using Il2CppInterop.Runtime;
+#endif
+#endif
 
 namespace KingdomEnhancedMod;
 
-/// <summary>
-/// 帧耗时看门狗（2026-09-24 玩家报告两次明显卡顿、日志无错误，需帧级证据定位）。
-/// 每帧读 unscaledDeltaTime：超过 100ms 且过了启动暖机（600 帧）记一行，带当时上下文——
-/// GC 代际收集数（卡顿=分配压力的铁证）、面板/暂停/武士冲刺状态。有界：会话 ≤16 行、
-/// 行间 ≥2s；&gt;1s 的帧大概率是切屏/失焦，照记但标注。纯只读诊断，不改任何行为。
-/// 对抗审查豁免依据（边界规则）：logging-only、只读、有界，先例=守家图腾候选诊断（PR #36）。
-/// </summary>
+#if !FRAME_WATCH_HOST
+/// <summary>Bounded frame timing and GC observations. Only emitted log lines allocate.</summary>
 internal static class PatchDiag_FrameWatch
 {
-    private const float ThresholdSeconds = 0.1f;
-    private const int WarmupFrames = 600, MaxLines = 16;
+    private const int WarmupFrames = 600, MaxLines = 16, MaxSummaries = 24;
     private const float MinGapSeconds = 2f;
-
-    private static int _lines;
+    private static readonly FrameWatchWindow Window = new();
+    private static int _lines, _summaries;
     private static float _lastLineAt = -10f;
-    private static int _lastGen0, _lastGen1;
-    private const int SummaryCapacity = 2048, MaxSummaries = 24;
-    private static readonly float[] Samples = new float[SummaryCapacity];
-    private static readonly float[] Sorted = new float[SummaryCapacity];
-    private static double _activeSeconds;
-    private static float _summaryMax;
-    private static int _summaryFrames, _summaries, _lastSummaryGen0, _lastSummaryGen1, _summaryGc0, _summaryGc1;
-    private static bool _summaryPaused;
+    private static int _lastGen0, _lastGen1, _sampleGen0, _sampleGen1;
+    private static long _sampleClr;
+    private static int _sampleFrame = -1;
+#if IL2CPP
+    private static bool _boehmUnavailable, _hasBoehmUsed, _hasBoehmGc, _boehmActive;
+    private static long _sampleBoehm;
+    private static int _sampleBoehmGc, _boehmGcWindow;
+#endif
+
+#if IL2CPP
+    private static int FrameCount() => Il2CppFastRead.FrameCount();
+    private static float TimeScale() => Il2CppFastRead.TimeScale();
+#else
+    private static int FrameCount() => Time.frameCount;
+    private static float TimeScale() => Time.timeScale;
+#endif
+
+    internal readonly struct Timing : IDisposable
+    {
+        private readonly FrameWatchSection _section;
+        private readonly long _start;
+
+        internal Timing(FrameWatchSection section)
+        {
+            _section = section;
+            _start = _summaries < MaxSummaries ? Stopwatch.GetTimestamp() : 0;
+        }
+
+        public void Dispose()
+        {
+            if (_start == 0) return;
+            Record(_section, _start);
+        }
+    }
+
+    private static void Record(FrameWatchSection section, long start, string tag = null)
+    {
+        if (_summaries >= MaxSummaries) return;
+        long ticks = Stopwatch.GetTimestamp() - start;
+        try
+        {
+            int frame = FrameCount();
+            if (frame < WarmupFrames) return;
+            Window.Record(frame, section, ticks, tag);
+            if (section == FrameWatchSection.Update)
+                Window.MarkActive(frame, TimeScale() > 0f && !ModPanel.IsShown);
+        }
+        catch { /* Diagnostic reads must not affect the player loop. */ }
+    }
+
+    internal static void RecordPeriodic(string tag, long start) => Record(FrameWatchSection.Periodic, start, tag);
 
     internal static void Tick()
     {
         try
         {
+            if (_lines >= MaxLines && _summaries >= MaxSummaries) return;
+            int frame = FrameCount();
+            if (frame < WarmupFrames) return;
 #if IL2CPP
-            if ((_lines >= MaxLines && _summaries >= MaxSummaries) || Il2CppFastRead.FrameCount() < WarmupFrames) return;
             float dt = Il2CppFastRead.UnscaledDeltaTimeNow();
 #else
-            if ((_lines >= MaxLines && _summaries >= MaxSummaries) || Time.frameCount < WarmupFrames) return;
             float dt = Time.unscaledDeltaTime;
 #endif
-            if (_lines < MaxLines && !(dt < ThresholdSeconds)) LogHitch(dt);
-            if (_summaries < MaxSummaries && dt > 0f && float.IsFinite(dt))
+            if (_summaries < MaxSummaries && _sampleFrame != frame)
             {
-#if IL2CPP
-                bool active = Il2CppFastRead.TimeScale() > 0f;
-#else
-                bool active = Time.timeScale > 0f;
-#endif
-                if (active) Sample(dt);
-                else PauseSummaryGc();
+                long clr = GC.GetTotalAllocatedBytes(false);
+                int gen0 = GC.CollectionCount(0), gen1 = GC.CollectionCount(1);
+                long boehmDelta = ReadBoehmDelta();
+                bool consecutive = _sampleFrame == frame - 1;
+                long clrDelta = consecutive ? Math.Max(0, clr - _sampleClr) : 0;
+                int gc0 = consecutive ? Math.Max(0, gen0 - _sampleGen0) : 0;
+                int gc1 = consecutive ? Math.Max(0, gen1 - _sampleGen1) : 0;
+                if (!consecutive) boehmDelta = 0;
+                bool sampled = Window.Finish(frame, dt, clrDelta, boehmDelta, gc0, gc1, out var timing, out bool slow);
+                SyncBoehmPauseState(TimeScale() > 0f && !ModPanel.IsShown);
+                _sampleFrame = frame;
+                _sampleClr = clr;
+                _sampleGen0 = gen0;
+                _sampleGen1 = gen1;
+                if (sampled && slow)
+                    LogSlow(frame - 1, dt, timing, clrDelta, boehmDelta, gc0, gc1);
+                if (sampled && Window.Ready) LogSummary();
             }
+            if (_lines < MaxLines && dt >= 0.1f) LogHitch(dt, frame);
         }
         catch
         {
-            // 诊断失败不得影响任何帧。
+            // Diagnostics are fail-soft.
         }
     }
 
-    private static void LogHitch(float dt)
+    private static long ReadBoehmDelta()
+    {
+#if IL2CPP
+        if (!_boehmUnavailable)
+        {
+            try
+            {
+                long used = IL2CPP.il2cpp_gc_get_used_size();
+                long delta = _hasBoehmUsed ? used - _sampleBoehm : 0;
+                _sampleBoehm = used;
+                _hasBoehmUsed = true;
+                return delta;
+            }
+            catch { _boehmUnavailable = true; }
+        }
+#endif
+        return 0;
+    }
+
+    private static void SyncBoehmPauseState(bool activeNow)
+    {
+#if IL2CPP
+        if (_boehmUnavailable) return;
+        try
+        {
+            if (!_hasBoehmGc)
+            {
+                _sampleBoehmGc = Il2CppSystem.GC.CollectionCount(0);
+                _hasBoehmGc = true;
+                _boehmActive = activeNow;
+                return;
+            }
+            if (activeNow == _boehmActive) return;
+            int currentGc = Il2CppSystem.GC.CollectionCount(0);
+            if (!activeNow && Window.Frames > 0)
+                _boehmGcWindow += Math.Max(0, currentGc - _sampleBoehmGc);
+            _sampleBoehmGc = currentGc;
+            _boehmActive = activeNow;
+        }
+        catch { _boehmUnavailable = true; }
+#endif
+    }
+
+    private static void ReadBoehmSummary(out long heap, out int collections)
+    {
+        heap = 0;
+        collections = 0;
+#if IL2CPP
+        if (_boehmUnavailable) return;
+        try
+        {
+            long currentHeap = IL2CPP.il2cpp_gc_get_heap_size();
+            int currentGc = Il2CppSystem.GC.CollectionCount(0);
+            collections = _boehmGcWindow + (_boehmActive ? Math.Max(0, currentGc - _sampleBoehmGc) : 0);
+            heap = currentHeap;
+            _boehmGcWindow = 0;
+            _sampleBoehmGc = currentGc;
+        }
+        catch { _boehmUnavailable = true; }
+#endif
+    }
+
+    private static double Ms(long ticks) => ticks * (1000.0 / Stopwatch.Frequency);
+    private static double MiB(long bytes) => bytes / (1024d * 1024d);
+
+    // tick* counters measure [ModPanel.Update(frame)..ModPanel.Update(frame+1)] alongside dt;
+    // mod(...) reports recorded Mod CPU sections attributed to frame.
+    private static void LogSlow(int frame, float dt, FrameWatchTiming timing, long clrBytes,
+        long boehmDelta, int gc0, int gc1)
+    {
+        KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(string.Create(CultureInfo.InvariantCulture,
+            $"[FrameWatch] slow dt={dt * 1000f:0.0}ms frame={frame} mod={Ms(timing.Total):0.0}ms (upd={Ms(timing.Update):0.0} late={Ms(timing.LateUpdate):0.0} gui={Ms(timing.Gui):0.0} bank={Ms(timing.Bank):0.0} coro={Ms(timing.Periodic):0.0}:{timing.PeriodicTag ?? "-"}) tickClrKB={clrBytes / 1024} tickBoehmDropKB={Math.Max(0, -boehmDelta) / 1024} tickClrGc={gc0}/{gc1}"));
+    }
+
+    private static void LogSummary()
+    {
+        var (p99, low1) = Window.Percentiles();
+        var peak = Window.Peaks;
+        ReadBoehmSummary(out long heap, out int collections);
+        double avg = 1000d * Window.Seconds / Window.Frames;
+        string line = string.Create(CultureInfo.InvariantCulture,
+            $"[FrameWatch] summary window={Window.Seconds:0.0}s frames={Window.Frames} avg={avg:0.0}ms ({1000d / avg:0}fps) p99={p99 * 1000f:0.0}ms low1={low1:0}fps max={Window.MaxSeconds * 1000f:0.0}ms gc0={Window.Gc0} gc1={Window.Gc1} modAvg={Ms(Window.ModTicks) / Window.Frames:0.0}ms modMax={Ms(Window.ModMax):0.0}ms (upd={Ms(peak.Update):0.0} late={Ms(peak.LateUpdate):0.0} gui={Ms(peak.Gui):0.0} bank={Ms(peak.Bank):0.0} coro={Ms(peak.Periodic):0.0}) clrMB={MiB(Window.ClrBytes):0.0} boehmMB={MiB(Window.BoehmBytes):0.0} boehmGc={collections} boehmDrops={Window.BoehmDrops} boehmHeapMB={MiB(heap):0.0}");
+        _summaries++;
+        Window.Reset();
+        KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(line);
+    }
+
+    private static void LogHitch(float dt, int frame)
     {
 #if IL2CPP
         float now = Il2CppFastRead.UnscaledTimeNow();
@@ -74,13 +215,8 @@ internal static class PatchDiag_FrameWatch
         _lines++;
         string hint = dt > 1f ? " (likely focus loss / scene work)" : "";
         KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
-#if IL2CPP
-            "[FrameWatch] dt=" + (dt * 1000f).ToString("0") + "ms frame=" + Il2CppFastRead.FrameCount()
-            + " timeScale=" + Il2CppFastRead.TimeScale().ToString("0.##")
-#else
-            "[FrameWatch] dt=" + (dt * 1000f).ToString("0") + "ms frame=" + Time.frameCount
-            + " timeScale=" + Time.timeScale.ToString("0.##")
-#endif
+            "[FrameWatch] dt=" + (dt * 1000f).ToString("0") + "ms frame=" + frame
+            + " timeScale=" + TimeScale().ToString("0.##")
             + " panel=" + ModPanel.IsShown
             + " panelPaused=" + PatchUI_PanelFocus.Engaged
             + " samuraiCut=" + PatchRoles_SamuraiPowerDash.ActiveCutLeases
@@ -88,74 +224,147 @@ internal static class PatchDiag_FrameWatch
             + hint);
     }
 
-    private static void PauseSummaryGc()
+}
+#endif
+
+internal enum FrameWatchSection { Update, LateUpdate, Gui, Bank, Periodic }
+
+internal struct FrameWatchTiming
+{
+    internal long Update, LateUpdate, Gui, Bank, Periodic, LongestPeriodic;
+    internal string PeriodicTag;
+    internal long Total => Update + LateUpdate + Gui + Bank + Periodic;
+}
+
+internal sealed class FrameWatchWindow
+{
+    private const int SummaryCapacity = 2048, SlowLimit = 8;
+    private readonly float[] _samples = new float[SummaryCapacity];
+    private readonly float[] _sorted = new float[SummaryCapacity];
+
+    private struct Frame
     {
-        if (_summaryFrames == 0 || _summaryPaused) return;
-        _summaryGc0 += Math.Max(0, GC.CollectionCount(0) - _lastSummaryGen0);
-        _summaryGc1 += Math.Max(0, GC.CollectionCount(1) - _lastSummaryGen1);
-        _summaryPaused = true;
+        internal int Number;
+        internal bool Active;
+        internal FrameWatchTiming Timing;
     }
 
-    private static void Sample(float dt)
-    {
-        if (_summaryFrames == 0 || _summaryPaused)
-        {
-            _lastSummaryGen0 = GC.CollectionCount(0);
-            _lastSummaryGen1 = GC.CollectionCount(1);
-            _summaryPaused = false;
-        }
-        KeepTail(dt, _summaryFrames++);
-        _summaryMax = Math.Max(_summaryMax, dt);
-        _activeSeconds += dt;
-        if (_activeSeconds < 30d || _summaryFrames < 60) return;
+    // Unity can run another behaviour's Update before ModPanel.Update. Two
+    // slots let that work enter the current frame before Tick closes its predecessor.
+    private readonly Frame[] _pending = new Frame[2];
+    private int _slowLines;
+    internal int Frames, Gc0, Gc1, BoehmDrops;
+    internal long ModTicks, ModMax, ClrBytes, BoehmBytes;
+    internal double Seconds;
+    internal float MaxSeconds;
+    internal FrameWatchTiming Peaks;
+    internal bool Ready => Seconds >= 30d && Frames >= 60;
 
-        int count = Math.Min(_summaryFrames, SummaryCapacity);
-        Array.Copy(Samples, Sorted, count);
-        Sorted.AsSpan(0, count).Sort();
-        int p99Index = count - 1 - Math.Min(_summaryFrames / 100, count - 1);
-        int slowCount = Math.Min((_summaryFrames + 99) / 100, count);
+    private ref Frame ForFrame(int frame)
+    {
+        ref Frame slot = ref _pending[frame & 1];
+        if (slot.Number != frame) slot = new Frame { Number = frame };
+        return ref slot;
+    }
+
+    internal void MarkActive(int frame, bool active) => ForFrame(frame).Active = active;
+
+    internal void Record(int frame, FrameWatchSection section, long ticks, string tag = null)
+    {
+        ref var timing = ref ForFrame(frame).Timing;
+        switch (section)
+        {
+            case FrameWatchSection.Update: timing.Update += ticks; break;
+            case FrameWatchSection.LateUpdate: timing.LateUpdate += ticks; break;
+            case FrameWatchSection.Gui: timing.Gui += ticks; break;
+            case FrameWatchSection.Bank: timing.Bank += ticks; break;
+            case FrameWatchSection.Periodic:
+                timing.Periodic += ticks;
+                if (ticks > timing.LongestPeriodic)
+                {
+                    timing.LongestPeriodic = ticks;
+                    timing.PeriodicTag = tag;
+                }
+                break;
+        }
+    }
+
+    internal bool Finish(int frame, float dt, long clr, long boehmDelta, int gc0, int gc1,
+        out FrameWatchTiming timing, out bool slow)
+    {
+        ref Frame previous = ref _pending[(frame - 1) & 1];
+        timing = default;
+        slow = false;
+        if (previous.Number != frame - 1 || !previous.Active) return false;
+        timing = previous.Timing;
+        previous = default;
+        if (dt <= 0f || !float.IsFinite(dt)) return false;
+
+        KeepTail(dt, Frames++);
+        Seconds += dt;
+        MaxSeconds = Math.Max(MaxSeconds, dt);
+        ModTicks += timing.Total;
+        ModMax = Math.Max(ModMax, timing.Total);
+        Peaks.Update = Math.Max(Peaks.Update, timing.Update);
+        Peaks.LateUpdate = Math.Max(Peaks.LateUpdate, timing.LateUpdate);
+        Peaks.Gui = Math.Max(Peaks.Gui, timing.Gui);
+        Peaks.Bank = Math.Max(Peaks.Bank, timing.Bank);
+        Peaks.Periodic = Math.Max(Peaks.Periodic, timing.Periodic);
+        ClrBytes += clr;
+        if (boehmDelta < 0) BoehmDrops++;
+        else BoehmBytes += boehmDelta;
+        Gc0 += Math.Max(0, gc0);
+        Gc1 += Math.Max(0, gc1);
+        slow = dt * 1000f >= 24f && _slowLines < SlowLimit;
+        if (slow) _slowLines++;
+        return true;
+    }
+
+    internal (float P99, double Low1) Percentiles()
+    {
+        int count = Math.Min(Frames, SummaryCapacity);
+        Array.Copy(_samples, _sorted, count);
+        _sorted.AsSpan(0, count).Sort();
+        int p99Index = count - 1 - Math.Min(Frames / 100, count - 1);
+        int slowCount = Math.Min((Frames + 99) / 100, count);
         double slowSeconds = 0d;
-        for (int i = count - slowCount; i < count; i++) slowSeconds += Sorted[i];
-        double avg = 1000d * _activeSeconds / _summaryFrames;
-        int gc0 = _summaryGc0 + Math.Max(0, GC.CollectionCount(0) - _lastSummaryGen0);
-        int gc1 = _summaryGc1 + Math.Max(0, GC.CollectionCount(1) - _lastSummaryGen1);
-        string line = string.Create(CultureInfo.InvariantCulture,
-            $"[FrameWatch] summary window={_activeSeconds:0.0}s frames={_summaryFrames} avg={avg:0.0}ms ({1000d / avg:0}fps) p99={Sorted[p99Index] * 1000f:0.0}ms low1={slowCount / slowSeconds:0}fps max={_summaryMax * 1000f:0.0}ms gc0={gc0} gc1={gc1}");
-        _summaries++;
-        _summaryFrames = 0;
-        _activeSeconds = 0d;
-        _summaryMax = 0f;
-        _summaryGc0 = 0;
-        _summaryGc1 = 0;
-        _summaryPaused = false;
-        KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(line);
+        for (int i = count - slowCount; i < count; i++) slowSeconds += _sorted[i];
+        return (_sorted[p99Index], slowCount / slowSeconds);
+    }
+
+    internal void Reset()
+    {
+        Frames = Gc0 = Gc1 = BoehmDrops = _slowLines = 0;
+        ModTicks = ModMax = ClrBytes = BoehmBytes = 0;
+        Seconds = MaxSeconds = 0;
+        Peaks = default;
     }
 
     // 72 fps already exceeds 2048 frames in 30s. Keep the actual slow tail in a min heap
     // instead of dropping early frames or diluting the 1% low with a capped frame count.
-    private static void KeepTail(float dt, int frames)
+    private void KeepTail(float dt, int frames)
     {
         if (frames < SummaryCapacity)
         {
-            Samples[frames] = dt;
+            _samples[frames] = dt;
             if (frames == SummaryCapacity - 1)
-                for (int i = SummaryCapacity / 2 - 1; i >= 0; i--) SiftDown(i, Samples[i]);
+                for (int i = SummaryCapacity / 2 - 1; i >= 0; i--) SiftDown(i, _samples[i]);
         }
-        else if (dt > Samples[0])
+        else if (dt > _samples[0])
         {
             SiftDown(0, dt);
         }
     }
 
-    private static void SiftDown(int index, float value)
+    private void SiftDown(int index, float value)
     {
         for (int child = index * 2 + 1; child < SummaryCapacity; child = index * 2 + 1)
         {
-            if (child + 1 < SummaryCapacity && Samples[child + 1] < Samples[child]) child++;
-            if (Samples[child] >= value) break;
-            Samples[index] = Samples[child];
+            if (child + 1 < SummaryCapacity && _samples[child + 1] < _samples[child]) child++;
+            if (_samples[child] >= value) break;
+            _samples[index] = _samples[child];
             index = child;
         }
-        Samples[index] = value;
+        _samples[index] = value;
     }
 }

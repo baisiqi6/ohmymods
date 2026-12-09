@@ -1252,7 +1252,12 @@ internal static class MusketeerIdentity
         try
         {
             if (!MusketeerAccess.TrackAllowed) return false;
-            if (!fresh && _contextFrame == Time.frameCount) { contextKey = _contextKey; world = _contextWorld; return contextKey != null && world != 0; }
+#if IL2CPP
+            int frame = Il2CppFastRead.FrameCount();
+#else
+            int frame = Time.frameCount;
+#endif
+            if (!fresh && _contextFrame == frame) { contextKey = _contextKey; world = _contextWorld; return contextKey != null && world != 0; }
             var global = GlobalSaveData.loaded;
             long currentWorld = WorldKey();
             var owner = CatalogOwner(global, global != null ? global.currentCampaign : -1, global != null ? global.currentChallenge : -1);
@@ -1288,7 +1293,7 @@ internal static class MusketeerIdentity
             }
             contextKey = key;
             world = currentWorld;
-            _contextKey = contextKey; _contextWorld = world; _contextFrame = Time.frameCount;
+            _contextKey = contextKey; _contextWorld = world; _contextFrame = frame;
             return true;
         }
         catch { DropCachedContext(); return false; }
@@ -1296,15 +1301,29 @@ internal static class MusketeerIdentity
 
     // Stable context identity for one island lineage; runtime DateTime ticks and instance ids
     // are deliberately absent (the game recreates them on every load).
+    private static (string File, int Campaign, int Challenge, int Slot, string Key) _lastContextKey;
+
     internal static bool TryContextKey(int campaign, int challenge, int land, out string contextKey)
     {
         contextKey = null;
         try
         {
             if (land < 0) return false;
+#if IL2CPP
+            string file = Il2CppFastRead.GlobalSaveFilename(_lastContextKey.File);
+#else
             string file = GlobalSaveData.filename;
+#endif
             if (string.IsNullOrEmpty(file) || file.Length > 256) return false;
-            contextKey = MusketeerArchive.ContextKey(file, campaign, challenge, land);
+            var cached = _lastContextKey;
+            if (cached.Campaign == campaign && cached.Challenge == challenge && cached.Slot == land
+                && string.Equals(cached.File, file, StringComparison.Ordinal))
+                contextKey = cached.Key;
+            else
+            {
+                contextKey = MusketeerArchive.ContextKey(file, campaign, challenge, land);
+                _lastContextKey = (file, campaign, challenge, land, contextKey);
+            }
             try { MusketeerNativeSave.ObserveContext(contextKey, campaign, challenge, land); }
             catch (Exception e) { Log("native-context", e); }
             return true;

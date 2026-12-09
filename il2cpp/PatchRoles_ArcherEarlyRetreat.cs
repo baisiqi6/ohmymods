@@ -96,9 +96,12 @@ internal static class PatchRoles_ArcherEarlyRetreat
 
     internal static void Tick(World world)
     {
+#if !ANDROID && BIE
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
         try
         {
-            if (ModConfig.Enabled == null || !ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth)
+            if (ModConfig.Enabled == null || !ModConfig.Enabled.Value || !HasWorldAuth())
             {
                 RestoreAllAndClear();
                 return;
@@ -109,20 +112,20 @@ internal static class PatchRoles_ArcherEarlyRetreat
             var currentWorld = managers?.world;
             var kingdom = managers?.kingdom;
             var director = managers?.director;
-            if (game == null || game.state != Game.State.Playing || world == null || currentWorld == null
+            if (!Live(game) || ReadGameState(game) != Game.State.Playing || !Live(world) || !Live(currentWorld)
                 || world.Pointer != _supervisorWorld || currentWorld.Pointer != world.Pointer
-                || kingdom == null || director == null)
+                || !Live(kingdom) || !Live(director))
             {
                 RestoreAllAndClear();
                 return;
             }
-            if (Time.timeScale <= 0f) return;
+            if (TimeScale() <= 0f) return;
 
             var times = director.CurrentTimesOfDay;
             DuskSchedule dusk = times != null ? new DuskSchedule(true, times.dawnStart, times.eveningStart, times.nightStart)
                 : default;
-            float leftWall = kingdom.GetBorderSideIntact(Side.Left);
-            float rightWall = kingdom.GetBorderSideIntact(Side.Right);
+            float leftWall = Border(kingdom, Side.Left);
+            float rightWall = Border(kingdom, Side.Right);
             ThreatSnapshot threats = ReadThreats(managers.enemies, leftWall, rightWall, kingdom.campfirePosition);
 
             int recalled = 0;
@@ -160,27 +163,36 @@ internal static class PatchRoles_ArcherEarlyRetreat
             }
         }
         catch (Exception e) { LogOnce("tick", e); }
+#if !ANDROID && BIE
+        finally { PatchDiag_FrameWatch.RecordPeriodic("archer-retreat", t0); }
+#endif
     }
 
     private static ThreatSnapshot ReadThreats(EnemyManager manager, float leftWall, float rightWall, float campfire)
     {
         ThreatSnapshot snapshot = default;
-        var enemies = manager != null ? manager._enemies : null;
+        var enemies = Live(manager) ? manager._enemies : null;
         if (enemies == null) return snapshot;
 
         foreach (var enemy in enemies)
         {
             try
             {
-                if (enemy == null || enemy.Pointer == IntPtr.Zero) continue;
+                if (!Live(enemy) || enemy.Pointer == IntPtr.Zero) continue;
                 var go = enemy.gameObject;
-                if (go == null || !go.activeInHierarchy || !enemy.isAttacking || enemy.shouldRetreat
+#if IL2CPP
+                if (!Live(go) || !Active(go) || !enemy.isAttacking || enemy.shouldRetreat
+                    || enemy.IsDespawning || Live(enemy.loot))
+                    continue;
+#else
+                if (!Live(go) || !Active(go) || !enemy.isAttacking || enemy.shouldRetreat
                     || enemy.IsDespawning || enemy.loot != null)
                     continue;
+#endif
 
                 var damageable = enemy.damageable;
-                if (damageable != null && damageable.isDead) continue;
-                AccumulateEnemyThreat(ref snapshot, enemy.transform.position.x, leftWall, rightWall, campfire);
+                if (Live(damageable) && IsDead(damageable)) continue;
+                AccumulateEnemyThreat(ref snapshot, Position(enemy.transform).x, leftWall, rightWall, campfire);
             }
             catch (Exception e) { LogOnce("read enemy", e); }
         }
@@ -190,19 +202,19 @@ internal static class PatchRoles_ArcherEarlyRetreat
     private static (bool Recalled, bool Released) UpdateArcher(Archer archer, in DuskSchedule dusk,
         in ThreatSnapshot threats, float leftWall, float rightWall)
     {
-        if (archer == null || archer.Pointer == IntPtr.Zero) return default;
+        if (!Live(archer) || archer.Pointer == IntPtr.Zero) return default;
 
         IntPtr pointer = archer.Pointer;
         var go = archer.gameObject;
         Side side = archer._guardSide;
-        if (go == null || !go.activeInHierarchy || !archer.enabled || (side != Side.Left && side != Side.Right)
+        if (!Live(go) || !Active(go) || !Enabled(archer) || (side != Side.Left && side != Side.Right)
             || !IsFreeArcher(archer, go))
         {
             RestoreAndForget(archer);
             return default;
         }
 
-        var position = archer.transform.position;
+        var position = Position(archer.transform);
         if (!(position.y <= 2.5f))
         {
             RestoreAndForget(archer);
@@ -257,16 +269,22 @@ internal static class PatchRoles_ArcherEarlyRetreat
 
     private static bool IsFreeArcher(Archer archer, GameObject go)
     {
-        if (archer._knight != null || archer.inGuardSlot || archer._guardSlot != null) return false;
+        if (Live(archer._knight) || InGuardSlot(archer) || Live(archer._guardSlot)) return false;
 
         var damageable = archer._damageable;
-        if (damageable != null && damageable.isDead) return false;
+        if (Live(damageable) && IsDead(damageable)) return false;
         var character = archer._character;
-        if (character != null && (character.inert || character.grabbed || character.isStationary)) return false;
+        if (Live(character) && IsUnavailable(character)) return false;
         var embarkee = archer._embarkee;
-        if (embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable
+#if IL2CPP
+        if (Live(embarkee) && (IsEmbarked(embarkee) || embarkee.IsTargetingEmbarkable
+            || Live(embarkee.EmbarkableTarget)))
+            return false;
+#else
+        if (Live(embarkee) && (IsEmbarked(embarkee) || embarkee.IsTargetingEmbarkable
             || embarkee.EmbarkableTarget != null))
             return false;
+#endif
 
         return !HeavyShieldIdentity.IsKnownCareerRoot(go) && archer.GetFormation() == null
             && !archer.ShouldPlayerControl();
@@ -286,8 +304,8 @@ internal static class PatchRoles_ArcherEarlyRetreat
             try
             {
                 var archer = entry.Archer;
-                var go = archer != null && archer.Pointer == pointer ? archer.gameObject : null;
-                if (go != null && go.activeInHierarchy && archer.enabled && go.GetInstanceID() == entry.GoId)
+                var go = Live(archer) && archer.Pointer == pointer ? archer.gameObject : null;
+                if (Live(go) && Active(go) && Enabled(archer) && go.GetInstanceID() == entry.GoId)
                     continue;
                 Entries.Remove(pointer);
                 Restore(archer, pointer, entry);
@@ -299,6 +317,35 @@ internal static class PatchRoles_ArcherEarlyRetreat
             }
         }
     }
+
+#if IL2CPP
+    private static bool Live(UnityEngine.Object value) => Il2CppFastRead.IsLive(value);
+    private static bool Active(GameObject value) => Il2CppFastRead.ActiveInHierarchy(value);
+    private static bool Enabled(Archer value) => Il2CppFastRead.BehaviourEnabled(value);
+    private static Vector3 Position(Transform value) => Il2CppFastRead.Position(value);
+    private static bool IsDead(Damageable value) => Il2CppFastRead.DamageableIsDead(value);
+    private static bool InGuardSlot(Archer value) => Il2CppFastRead.ArcherInGuardSlot(value);
+    private static bool IsEmbarked(Embarkee value) => Il2CppFastRead.EmbarkeeIsEmbarked(value);
+    private static bool IsUnavailable(Character value) => Il2CppFastRead.CharacterInert(value)
+        || Il2CppFastRead.CharacterGrabbed(value) || Il2CppFastRead.CharacterStationary(value);
+    private static float Border(Kingdom value, Side side) => Il2CppFastRead.BorderSideIntact(value, side);
+    private static float TimeScale() => Il2CppFastRead.TimeScale();
+    private static bool HasWorldAuth() => Il2CppFastRead.HasWorldAuth();
+    private static Game.State ReadGameState(Game value) => Il2CppFastRead.GameState(value);
+#else
+    private static bool Live(UnityEngine.Object value) => value != null;
+    private static bool Active(GameObject value) => value.activeInHierarchy;
+    private static bool Enabled(Archer value) => value.enabled;
+    private static Vector3 Position(Transform value) => value.position;
+    private static bool IsDead(Damageable value) => value.isDead;
+    private static bool InGuardSlot(Archer value) => value.inGuardSlot;
+    private static bool IsEmbarked(Embarkee value) => value.IsEmbarked;
+    private static bool IsUnavailable(Character value) => value.inert || value.grabbed || value.isStationary;
+    private static float Border(Kingdom value, Side side) => value.GetBorderSideIntact(side);
+    private static float TimeScale() => Time.timeScale;
+    private static bool HasWorldAuth() => NetworkBigBoss.HasWorldAuth;
+    private static Game.State ReadGameState(Game value) => value.state;
+#endif
 
     internal static void RestoreAndForget(Archer archer)
     {

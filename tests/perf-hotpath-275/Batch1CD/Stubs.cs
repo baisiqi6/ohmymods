@@ -215,3 +215,11 @@ namespace HarmonyLib
         public void PatchAll(System.Reflection.Assembly assembly) => Patched();
     }
 }
+
+namespace KingdomEnhancedMod
+{
+    internal static class Il2CppFastRead
+    {
+        internal static float TimeNow() => UnityEngine.Time.time;
+    }
+}

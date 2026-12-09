@@ -1314,5 +1314,79 @@ internal static unsafe class Il2CppFastRead
         _leftBorderRead = _rightBorderRead = false;
         InvalidateKnightStyles();
     }
+
+    private static class BehaviourReads
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> Enabled =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.Behaviour::get_enabled_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> ActiveAndEnabled =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.Behaviour::get_isActiveAndEnabled_Injected");
+    }
+
+    internal static bool BehaviourEnabled(Behaviour behaviour)
+    {
+        IntPtr ptr = behaviour.m_CachedPtr;
+        return ptr != IntPtr.Zero && BehaviourReads.Enabled != null
+            ? BehaviourReads.Enabled(ptr) != 0 : behaviour.enabled;
+    }
+
+    internal static bool BehaviourActiveAndEnabled(Behaviour behaviour)
+    {
+        IntPtr ptr = behaviour.m_CachedPtr;
+        return ptr != IntPtr.Zero && BehaviourReads.ActiveAndEnabled != null
+            ? BehaviourReads.ActiveAndEnabled(ptr) != 0 : behaviour.isActiveAndEnabled;
+    }
+
+    internal static Bounds ColliderBounds(Collider2D collider)
+    {
+        IntPtr ptr = collider.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return collider.bounds;
+        Collider2D.get_bounds_Injected(ptr, out Bounds bounds);
+        return bounds;
+    }
+
+    internal static Vector2 BoxColliderSize(BoxCollider2D collider)
+    {
+        IntPtr ptr = collider.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return collider.size;
+        BoxCollider2D.get_size_Injected(ptr, out Vector2 size);
+        return size;
+    }
+
+    internal static Mover PlayerMover(Player player) => player._mover_k__BackingField;
+
+    private static class GlobalFilenameField
+    {
+        internal static readonly IntPtr Field = Resolve();
+
+        private static IntPtr Resolve()
+        {
+            try
+            {
+                var type = Il2CppClassPointerStore<GlobalSaveData>.NativeClassPtr;
+                if (type == IntPtr.Zero)
+                {
+                    System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(GlobalSaveData).TypeHandle);
+                    type = Il2CppClassPointerStore<GlobalSaveData>.NativeClassPtr;
+                }
+                return type == IntPtr.Zero ? IntPtr.Zero : IL2CPP.il2cpp_class_get_field_from_name(type, "filename");
+            }
+            catch { return IntPtr.Zero; }
+        }
+    }
+
+    // The generated getter converts this static native string on every call.
+    // Compare its contents so slot/profile changes still invalidate cached keys.
+    internal static string GlobalSaveFilename(string cached)
+    {
+        if (GlobalFilenameField.Field == IntPtr.Zero) return GlobalSaveData.filename;
+        IntPtr value = IntPtr.Zero;
+        IL2CPP.il2cpp_field_static_get_value(GlobalFilenameField.Field, &value);
+        if (value == IntPtr.Zero) return null;
+        int length = IL2CPP.il2cpp_string_length(value);
+        if (length <= 0 || length > 256) return null;
+        var name = new ReadOnlySpan<char>(IL2CPP.il2cpp_string_chars(value), length);
+        return name.SequenceEqual(cached.AsSpan()) ? cached : new string(name);
+    }
 }
 #endif

@@ -94,13 +94,13 @@ public class World : MonoBehaviour
     }
 }
 
-public class Game
+public class Game : UnityEngine.Object
 {
     public enum State { Menu, Playing }
     public State state = State.Playing;
 }
 
-public class Kingdom
+public class Kingdom : UnityEngine.Object
 {
     public float Left = -100f;
     public float Right = 100f;
@@ -108,7 +108,7 @@ public class Kingdom
     public float GetBorderSideIntact(Side side) => side == Side.Left ? Left : Right;
 }
 
-public class Director
+public class Director : UnityEngine.Object
 {
     public float currentTime = 12f;
     public TimesOfDay CurrentTimesOfDay = new();
@@ -131,7 +131,7 @@ public class Managers
     public EnemyManager enemies = new();
 }
 
-public class EnemyManager { public Il2CppSystem.Collections.Generic.HashSet<Enemy> _enemies = new(); }
+public class EnemyManager : UnityEngine.Object { public Il2CppSystem.Collections.Generic.HashSet<Enemy> _enemies = new(); }
 
 public class Enemy : MonoBehaviour
 {
@@ -142,19 +142,19 @@ public class Enemy : MonoBehaviour
     public Damageable damageable = new();
 }
 
-public class Damageable { public bool isDead; }
+public class Damageable : UnityEngine.Object { public bool isDead; }
 public class Knight : MonoBehaviour { }
 public class GuardSlot : MonoBehaviour { }
 public class Formation : MonoBehaviour { }
 
-public class Character
+public class Character : UnityEngine.Object
 {
     public bool inert;
     public bool grabbed;
     public bool isStationary;
 }
 
-public class Embarkee
+public class Embarkee : UnityEngine.Object
 {
     public bool IsEmbarked;
     public bool IsTargetingEmbarkable;

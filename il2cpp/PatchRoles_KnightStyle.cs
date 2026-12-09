@@ -973,10 +973,13 @@ public static class PatchRoles_KnightStyle
     /// </summary>
     private static void IntegrityPass()
     {
-        KnightIdentityRuntime.Poll();
-        if (!ModConfig.Enabled.Value) return;
+#if !ANDROID && BIE
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
         try
         {
+            KnightIdentityRuntime.Poll();
+            if (!ModConfig.Enabled.Value) return;
             EnsureStyleAssets();
             if (!HasUsablePool()) return;
 
@@ -1040,6 +1043,9 @@ public static class PatchRoles_KnightStyle
         {
             LogErrorOnce("integrity pass failed", e);
         }
+#if !ANDROID && BIE
+        finally { PatchDiag_FrameWatch.RecordPeriodic("knight-style", t0); }
+#endif
     }
 
     /// <summary>

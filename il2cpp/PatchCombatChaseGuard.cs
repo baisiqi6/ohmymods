@@ -19,6 +19,9 @@ internal static class PatchCombatChaseGuard
         internal Ninja Ninja;
         internal IntPtr ActorKey, WorldKey, RootKey, FollowKey;
         internal IntPtr FrontScannerKey, BehindScannerKey, RangeScannerKey;
+#if IL2CPP
+        internal IntPtr EnginePtr;
+#endif
         internal int InstanceId;
         internal readonly List<IntPtr> ScannerKeys = new(3);
         internal bool[] Keep = Array.Empty<bool>();
@@ -29,11 +32,19 @@ internal static class PatchCombatChaseGuard
     private static readonly Dictionary<IntPtr, ActorState> Actors = new();
     private static readonly Dictionary<IntPtr, ActorState> Scanners = new();
     private static IntPtr CurrentWorld, CurrentRoot;
+#if IL2CPP
+    private static (IntPtr Ground, IntPtr Engine, int Frame) GroundStamp;
+    private static float GroundMin, GroundMax;
+    private static (IntPtr Kingdom, int Frame) GuardStamp;
+    private static bool GuardLeftValid, GuardRightValid;
+    private static Side GuardLeftSide, GuardRightSide;
+    private static float GuardLeftValue, GuardRightValue;
+#endif
     private static bool LoggedError, LoggedReturn, LoggedDawn;
 
     private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
     private static bool Same(UnityEngine.Object a, UnityEngine.Object b) =>
-        a != null && b != null && a.Pointer == b.Pointer;
+        Present(a) && Present(b) && a.Pointer == b.Pointer;
 
     private static void Error(Exception error)
     {
@@ -46,20 +57,31 @@ internal static class PatchCombatChaseGuard
     {
         Actors.Clear(); Scanners.Clear();
         CurrentWorld = CurrentRoot = IntPtr.Zero;
+#if IL2CPP
+        GroundStamp = default;
+        GuardStamp = default;
+        GuardLeftValid = GuardRightValid = false;
+#endif
     }
 
-    private static bool Context(out World world, out Transform root, out Kingdom kingdom)
+    private static bool Context(out World world, out Transform root, out Kingdom kingdom, bool unpaused = false)
     {
         world = null; root = null; kingdom = null;
-        if (Time.timeScale <= 0f) return false; // Pause preserves the current plan without moving or filtering.
-        if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth) { Clear(); return false; }
+        if (!unpaused && TimeScale() <= 0f) return false; // Pause preserves the current plan without moving or filtering.
+        if (!ModConfig.Enabled.Value || !HasWorldAuth()) { Clear(); return false; }
         var managers = Managers.Inst;
+#if IL2CPP
+        var game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
+        if (!Il2CppFastRead.IsLive(game) || Il2CppFastRead.GameState(game) != Game.State.Playing)
+#else
         var game = managers != null ? managers.game : null;
-        if (game == null || game.state != Game.State.Playing) { Clear(); return false; }
+        if (game == null || game.state != Game.State.Playing)
+#endif
+        { Clear(); return false; }
         var currentWorld = managers.world;
         var currentKingdom = managers.kingdom;
-        var currentRoot = currentWorld != null ? currentWorld.gameLayer : null;
-        if (currentWorld == null || currentKingdom == null || currentRoot == null) { Clear(); return false; }
+        var currentRoot = Present(currentWorld) ? currentWorld.gameLayer : null;
+        if (!Present(currentWorld) || !Present(currentKingdom) || !Present(currentRoot)) { Clear(); return false; }
         world = currentWorld; root = currentRoot; kingdom = currentKingdom;
         if (CurrentWorld != world.Pointer || CurrentRoot != root.Pointer)
         {
@@ -73,25 +95,55 @@ internal static class PatchCombatChaseGuard
     private static bool Live(Component actor, Transform root, out Transform actorTransform)
     {
         actorTransform = null;
-        if (actor == null || actor.Pointer == IntPtr.Zero) return false;
+        if (!Present(actor) || actor.Pointer == IntPtr.Zero) return false;
         var go = actor.gameObject;
-        if (go == null || !go.activeInHierarchy) return false;
+        if (!Present(go) || !IsActive(go)) return false;
         actorTransform = actor.transform;
-        if (actorTransform == null) return false;
-        var parent = actorTransform.parent;
-        return (parent != null && parent.Pointer == root.Pointer) || actorTransform.IsChildOf(root);
+        if (!Present(actorTransform)) return false;
+        return InRoot(actorTransform, root);
+    }
+
+    private static bool InRoot(Transform transform, Transform root)
+    {
+        var parent = transform.parent;
+        return (Present(parent) && parent.Pointer == root.Pointer) || transform.IsChildOf(root);
     }
 
     private static bool Autonomous(ActorState state)
     {
         var b = state.Berserker;
-        if (b != null)
-            return b.enabled && b.fsm != null && b.mover != null && b.character != null &&
-                !b.character.inert && !b.character.grabbed && b.damageable != null && !b.damageable.isDead &&
-                !b.ShouldPlayerControl();
+        if (Present(b))
+        {
+            if (!Enabled(b) || b.fsm == null || !Present(b.mover)) return false;
+            var character = b.character;
+            var damageable = b.damageable;
+            return CanAct(character, damageable) && !b.ShouldPlayerControl();
+        }
         var n = state.Ninja;
-        return n != null && n.enabled && !n._isFisher && n._mover != null && n._character != null &&
-            !n._character.inert && !n._character.grabbed && n._damageable != null && !n._damageable.isDead;
+        return Present(n) && Enabled(n) && !n._isFisher && Present(n._mover)
+            && CanAct(n._character, n._damageable);
+    }
+
+    private static bool CanAct(Character character, Damageable damageable)
+    {
+        if (!Present(character) || !Present(damageable)) return false;
+#if IL2CPP
+        return !Il2CppFastRead.CharacterInert(character) && !Il2CppFastRead.CharacterGrabbed(character)
+            && !Il2CppFastRead.DamageableIsDead(damageable);
+#else
+        return !character.inert && !character.grabbed && !damageable.isDead;
+#endif
+    }
+
+    private static bool MatchesActor(ActorState state, Component actor)
+    {
+        if (state.ActorKey != actor.Pointer) return false;
+#if IL2CPP
+        IntPtr engine = actor.m_CachedPtr;
+        if (state.EnginePtr != engine) return false;
+        if (engine != IntPtr.Zero) return true;
+#endif
+        return state.InstanceId == actor.GetInstanceID();
     }
 
     private static void Forget(ActorState state)
@@ -104,8 +156,8 @@ internal static class PatchCombatChaseGuard
 
     internal static void Release(Component actor)
     {
-        if (actor != null && Actors.TryGetValue(actor.Pointer, out var state) &&
-            state.InstanceId == actor.GetInstanceID()) Forget(state);
+        if (Present(actor) && Actors.TryGetValue(actor.Pointer, out var state) && MatchesActor(state, actor))
+            Forget(state);
     }
 
     private static void Bind(ActorState state, Scanner scanner, IntPtr key)
@@ -119,22 +171,32 @@ internal static class PatchCombatChaseGuard
     private static ActorState Ensure(Component actor, Berserker b, Ninja n, out Transform root, out Kingdom kingdom)
     {
         if (!Context(out var world, out root, out kingdom) || !Live(actor, root, out var actorTransform)) return null;
-        int id = actor.GetInstanceID();
         if (Actors.TryGetValue(actor.Pointer, out var state) &&
-            (state.InstanceId != id || state.WorldKey != world.Pointer || state.RootKey != root.Pointer
+            (!MatchesActor(state, actor) || state.WorldKey != world.Pointer || state.RootKey != root.Pointer
                 || !Same(state.ActorTransform, actorTransform)))
         { Forget(state); state = null; }
         if (state == null)
         {
             state = new ActorState { Actor = actor, ActorTransform = actorTransform, Berserker = b, Ninja = n,
-                ActorKey = actor.Pointer, InstanceId = id, WorldKey = world.Pointer, RootKey = root.Pointer };
+                ActorKey = actor.Pointer, WorldKey = world.Pointer, RootKey = root.Pointer };
+#if IL2CPP
+            state.EnginePtr = actor.m_CachedPtr;
+            if (state.EnginePtr == IntPtr.Zero)
+#endif
+                state.InstanceId = actor.GetInstanceID();
             Actors.Add(state.ActorKey, state);
         }
+        BindScanners(state, b, n);
+        return state;
+    }
+
+    private static void BindScanners(ActorState state, Berserker b, Ninja n)
+    {
         // Scanner replacement must not accumulate old keys or discard the live
         // actor's return state when a stale scanner is refreshed later.
-        var front = b != null ? b.enemyScanner : n._frontScanner;
-        var behind = n != null ? n._behindScanner : null;
-        var range = n != null ? n._rangeAttackScanner : null;
+        var front = Present(b) ? b.enemyScanner : n._frontScanner;
+        var behind = Present(n) ? n._behindScanner : null;
+        var range = Present(n) ? n._rangeAttackScanner : null;
         IntPtr frontKey = ScannerKey(front), behindKey = ScannerKey(behind), rangeKey = ScannerKey(range);
         if (state.FrontScannerKey != frontKey || state.BehindScannerKey != behindKey || state.RangeScannerKey != rangeKey)
         {
@@ -154,7 +216,6 @@ internal static class PatchCombatChaseGuard
         Bind(state, front, frontKey);
         Bind(state, behind, behindKey);
         Bind(state, range, rangeKey);
-        return state;
     }
 
     private static IntPtr ScannerKey(Scanner scanner) => scanner != null ? scanner.Pointer : IntPtr.Zero;
@@ -163,50 +224,69 @@ internal static class PatchCombatChaseGuard
     {
         if (!Same(scanner.observer, actorTransform)) return false;
         IntPtr key = scanner.Pointer;
-        if (state.Berserker != null)
+        if (Present(state.Berserker))
             return ScannerKey(state.Berserker.enemyScanner) == key;
         var n = state.Ninja;
-        return n != null && (ScannerKey(n._frontScanner) == key || ScannerKey(n._behindScanner) == key ||
+        return Present(n) && (ScannerKey(n._frontScanner) == key || ScannerKey(n._behindScanner) == key ||
             ScannerKey(n._rangeAttackScanner) == key);
     }
 
     private static Knight Follow(ActorState state, Transform root)
     {
         var knight = state.Berserker.followTarget;
-        return knight != null && Live(knight, root) && knight._damageable != null && !knight._damageable.isDead
-            ? knight : null;
+        if (!Live(knight, root)) return null;
+        var damageable = knight._damageable;
+        if (!Present(damageable)) return null;
+#if IL2CPP
+        return !Il2CppFastRead.DamageableIsDead(damageable) ? knight : null;
+#else
+        return !damageable.isDead ? knight : null;
+#endif
     }
 
     private static bool SaneHome(float x)
     {
         if (!Finite(x)) return false;
         var ground = World.GroundCollider;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(ground)) return false;
+        var stamp = (ground.Pointer, ground.m_CachedPtr, Il2CppFastRead.FrameCount());
+        if (GroundStamp != stamp)
+        {
+            var bounds = Il2CppFastRead.ColliderBounds(ground);
+            GroundMin = bounds.m_Center.x - bounds.m_Extents.x;
+            GroundMax = bounds.m_Center.x + bounds.m_Extents.x;
+            GroundStamp = stamp;
+        }
+        float min = GroundMin, max = GroundMax;
+#else
         if (ground == null) return false;
         var bounds = ground.bounds;
         float min = bounds.min.x, max = bounds.max.x;
+#endif
         return Finite(min) && Finite(max) && max > min && x >= min - HomeTolerance && x <= max + HomeTolerance;
     }
 
     private static bool ToolTask(Berserker b) =>
-        b.droppableTarget != null || b.fsm.Current == (int)Berserker.State.GrabDroppable;
+        Present(b.droppableTarget) || BerserkerState(b) == (int)Berserker.State.GrabDroppable;
 
     private static void UpdateHome(ActorState state, Kingdom kingdom, Transform root)
     {
         var b = state.Berserker;
         var follow = Follow(state, root);
-        IntPtr followKey = follow != null ? follow.Pointer : IntPtr.Zero;
+        IntPtr followKey = Present(follow) ? follow.Pointer : IntPtr.Zero;
         if (state.FollowKey != followKey)
         {
             // Native recruitment/disband wins over an older guard assignment.
             state.FollowKey = followKey; state.FollowOffset = 0f;
             state.HomeKnown = false; state.Returning = false;
         }
-        if (follow != null)
+        if (Present(follow))
         {
-            float followX = follow.transform.position.x;
+            float followX = PositionX(follow.transform);
             if (!SaneHome(followX)) { state.HomeKnown = false; return; }
-            if (b.fsm.Current == (int)Berserker.State.FollowTarget &&
-                b.mover.goalMode == Mover.GoalMode.Object && Same(b.mover._goalObject, follow.gameObject))
+            if (BerserkerState(b) == (int)Berserker.State.FollowTarget &&
+                GoalMode(b.mover) == Mover.GoalMode.Object && Same(b.mover._goalObject, follow.gameObject))
             {
                 float goalX = b.mover.GetGoal().x;
                 if (SaneHome(goalX)) state.FollowOffset = goalX - followX;
@@ -215,21 +295,61 @@ internal static class PatchCombatChaseGuard
             state.HomeKnown = SaneHome(state.HomeX);
             return;
         }
-        if (state.Returning && b.fsm.Current == (int)Berserker.State.GotoWall &&
-            b.mover.goalMode == Mover.GoalMode.Position && b.mover._goalObject == null)
+        if (state.Returning && BerserkerState(b) == (int)Berserker.State.GotoWall &&
+            GoalMode(b.mover) == Mover.GoalMode.Position && !Present(b.mover._goalObject))
         {
             // The native wall route can legitimately change after a border/side/override update.
             float nativeGoal = b.mover.GetGoal().x;
             if (SaneHome(nativeGoal)) { state.HomeX = nativeGoal; state.HomeKnown = true; return; }
         }
-        if (!state.HomeKnown || (!state.Returning && b.fsm.Current != (int)Berserker.State.Attack))
+        if (!state.HomeKnown || (!state.Returning && BerserkerState(b) != (int)Berserker.State.Attack))
         {
-            var guard = kingdom.GetGuardPosition(b.side);
-            var side = guard.Key;
-            float home = guard.Value - (float)side * b.distanceFromWall;
+            ReadGuardPosition(kingdom, b.side, out var side, out float guardX);
+            float home = guardX - (float)side * b.distanceFromWall;
             if ((side == Side.Left || side == Side.Right) && SaneHome(home)) { state.HomeX = home; state.HomeKnown = true; }
             else state.HomeKnown = false;
         }
+    }
+
+    private static void ReadGuardPosition(Kingdom kingdom, Side requested, out Side side, out float value)
+    {
+#if IL2CPP
+        if (requested == Side.Left || requested == Side.Right)
+        {
+            var stamp = (kingdom.Pointer, Il2CppFastRead.FrameCount());
+            if (GuardStamp != stamp)
+            {
+                GuardStamp = stamp;
+                GuardLeftValid = GuardRightValid = false;
+            }
+            if (requested == Side.Left)
+            {
+                if (!GuardLeftValid)
+                {
+                    var guard = kingdom.GetGuardPosition(requested);
+                    GuardLeftSide = guard.Key;
+                    GuardLeftValue = guard.Value;
+                    GuardLeftValid = true;
+                }
+                side = GuardLeftSide;
+                value = GuardLeftValue;
+                return;
+            }
+            if (!GuardRightValid)
+            {
+                var guard = kingdom.GetGuardPosition(requested);
+                GuardRightSide = guard.Key;
+                GuardRightValue = guard.Value;
+                GuardRightValid = true;
+            }
+            side = GuardRightSide;
+            value = GuardRightValue;
+            return;
+        }
+#endif
+        var nativeGuard = kingdom.GetGuardPosition(requested);
+        side = nativeGuard.Key;
+        value = nativeGuard.Value;
     }
 
     private static void RequestReturn(ActorState state)
@@ -244,26 +364,26 @@ internal static class PatchCombatChaseGuard
     private static void CheckDistance(ActorState state)
     {
         var b = state.Berserker;
-        float x = state.ActorTransform.position.x;
-        if (state.HomeKnown && !ToolTask(b) && Finite(x) && b.fsm.Current == (int)Berserker.State.Attack &&
-            Math.Abs(x - state.HomeX) > BerserkerLeash) RequestReturn(state);
+        if (!state.HomeKnown || BerserkerState(b) != (int)Berserker.State.Attack) return;
+        float x = PositionX(state.ActorTransform);
+        if (Finite(x) && MathF.Abs(x - state.HomeX) > BerserkerLeash) RequestReturn(state);
     }
 
     private static bool DawnRetreat(GameObject target, bool daytime, Transform root)
     {
-        if (!daytime || target == null) return false;
+        if (!daytime || !Present(target)) return false;
         var enemy = target.GetComponent<Enemy>();
-        if (enemy == null) enemy = target.GetComponentInParent<Enemy>();
-        return enemy != null && Live(enemy, root) && enemy.shouldRetreat;
+        if (!Present(enemy)) enemy = target.GetComponentInParent<Enemy>();
+        return Present(enemy) && Live(enemy, root) && enemy.shouldRetreat;
     }
 
     internal static void Filter(Scanner scanner)
     {
         if (Scanners.Count == 0 || scanner == null || !Scanners.TryGetValue(scanner.Pointer, out var state) || state.Filtering) return;
-        if (Time.timeScale <= 0f) return; // Context's false result on pause must not retire actor state.
-        if (!Context(out var world, out var root, out var kingdom) || !Live(state.Actor, root, out var actorTransform) ||
+        if (TimeScale() <= 0f) return; // Context's false result on pause must not retire actor state.
+        if (!Context(out var world, out var root, out var kingdom, unpaused: true) || !Live(state.Actor, root, out var actorTransform) ||
             state.WorldKey != world.Pointer || state.RootKey != root.Pointer ||
-            state.Actor.GetInstanceID() != state.InstanceId || !Same(state.ActorTransform, actorTransform))
+            !MatchesActor(state, state.Actor) || !Same(state.ActorTransform, actorTransform))
         { Forget(state); return; }
         if (!Owns(state, scanner, actorTransform))
         {
@@ -278,7 +398,7 @@ internal static class PatchCombatChaseGuard
         state.Filtering = true;
         try
         {
-            if (count != 0 && state.Berserker != null)
+            if (count != 0 && Present(state.Berserker))
             {
                 if (ToolTask(state.Berserker)) state.Returning = false;
                 UpdateHome(state, kingdom, root); CheckDistance(state);
@@ -286,8 +406,9 @@ internal static class PatchCombatChaseGuard
             bool sawRetreat = false;
             bool allKept = true;
             int eligible = 0;
-            bool daytime = kingdom.isDaytime;
-            bool nightKeepsAll = !daytime && (state.Berserker == null || !state.Returning);
+            bool daytime = IsDaytime(kingdom);
+            bool returning = Present(state.Berserker) && state.Returning;
+            bool nightKeepsAll = !daytime && !returning;
             if (nightKeepsAll && original == count) return;
             if (state.Keep.Length < count) state.Keep = new bool[count];
             if (nightKeepsAll)
@@ -299,10 +420,10 @@ internal static class PatchCombatChaseGuard
                     var target = values[i];
                     bool retreat = DawnRetreat(target, daytime, root);
                     sawRetreat |= retreat;
-                    bool keep = !retreat && !(state.Berserker != null && state.Returning);
+                    bool keep = !retreat && !returning;
                     allKept &= keep;
                     state.Keep[i] = keep;
-                    if (keep && target != null) eligible++;
+                    if (keep && Present(target)) eligible++;
                 }
             }
             if (sawRetreat)
@@ -315,8 +436,8 @@ internal static class PatchCombatChaseGuard
                 }
             }
             var b = state.Berserker;
-            if (b != null && sawRetreat && eligible == 0 &&
-                (b.fsm.Current == (int)Berserker.State.Attack || b.fsm.Current == (int)Berserker.State.Rage))
+            if (Present(b) && sawRetreat && eligible == 0 &&
+                (BerserkerState(b) == (int)Berserker.State.Attack || BerserkerState(b) == (int)Berserker.State.Rage))
                 RequestReturn(state);
             if (allKept && original == count) return;
             // Predicate reads complete before the first mutation, so exceptions cannot half-compact a cache.
@@ -324,7 +445,7 @@ internal static class PatchCombatChaseGuard
                 currentWorld.Pointer != state.WorldKey || currentRoot.Pointer != state.RootKey ||
                 !Live(state.Actor, currentRoot, out var currentTransform) || !Same(state.ActorTransform, currentTransform) ||
                 !Autonomous(state) || !Owns(state, scanner, currentTransform) ||
-                state.Actor.GetInstanceID() != state.InstanceId || scanner._filtered == null ||
+                !MatchesActor(state, state.Actor) || scanner._filtered == null ||
                 scanner._filtered.Pointer != values.Pointer || scanner._numFiltered != original ||
                 !Scanners.TryGetValue(scanner.Pointer, out var registered) || !ReferenceEquals(registered, state)) return;
             int write = 0;
@@ -337,36 +458,103 @@ internal static class PatchCombatChaseGuard
     }
 
     internal static void TickBerserker(Berserker b, bool afterNativeUpdate)
+        => TickBerserker(b, afterNativeUpdate, null);
+
+    private static ActorState AfterNativeUpdate(Berserker actor, ActorState before,
+        out Transform root, out Kingdom kingdom)
     {
-        var state = Ensure(b, b, null, out var root, out var kingdom);
-        if (state == null || !Autonomous(state)) return;
-        if (ToolTask(b)) { state.Returning = false; return; }
+        if (!Context(out var world, out root, out kingdom) || !Present(actor)) return null;
+        if (!MatchesActor(before, actor) || before.WorldKey != world.Pointer || before.RootKey != root.Pointer
+            || !Actors.TryGetValue(before.ActorKey, out var current) || !ReferenceEquals(current, before))
+            return Ensure(actor, actor, null, out root, out kingdom);
+
+#if IL2CPP
+        // A live component with the same native identity keeps its transform.
+        // Activity and ancestry must still be read after the original Update.
+        var transform = before.ActorTransform;
+        var go = actor.gameObject;
+        if (!Present(transform) || !Present(go) || !IsActive(go) || !InRoot(transform, root)) return null;
+#else
+        if (!Live(actor, root, out var transform)) return null;
+        if (!Same(before.ActorTransform, transform)) return Ensure(actor, actor, null, out root, out kingdom);
+#endif
+
+        var scanner = actor.enemyScanner;
+        IntPtr key = ScannerKey(scanner);
+        if (before.FrontScannerKey != key)
+            BindScanners(before, actor, null);
+        else
+            Bind(before, scanner, key); // Retry a scanner that gained its observer during Update.
+        return before;
+    }
+
+    private static ActorState TickBerserker(Berserker b, bool afterNativeUpdate, ActorState before)
+    {
+        var state = before == null
+            ? Ensure(b, b, null, out var root, out var kingdom)
+            : AfterNativeUpdate(b, before, out root, out kingdom);
+        // Death, player control and tool acquisition can all change in the native Update.
+        if (state == null || !Autonomous(state)) return state;
+        if (ToolTask(b)) { state.Returning = false; return state; }
         UpdateHome(state, kingdom, root); CheckDistance(state);
-        if (!afterNativeUpdate || !state.Returning || !state.HomeKnown) return;
-        float x = state.ActorTransform.position.x;
-        if (!Finite(x)) return;
-        if (Math.Abs(x - state.HomeX) <= HomeTolerance) { state.Returning = false; return; }
+        if (!afterNativeUpdate || !state.Returning || !state.HomeKnown) return state;
+        float x = PositionX(state.ActorTransform);
+        if (!Finite(x)) return state;
+        if (MathF.Abs(x - state.HomeX) <= HomeTolerance) { state.Returning = false; return state; }
         // Attack owns leap drag/bump cleanup until its coroutine naturally exits.
-        if (b.fsm.Current == (int)Berserker.State.Attack) return;
-        int desired = Follow(state, root) != null ? (int)Berserker.State.FollowTarget : (int)Berserker.State.GotoWall;
-        if (b.fsm.Current != desired) b.fsm.GoToState(desired);
+        int current = BerserkerState(b);
+        if (current == (int)Berserker.State.Attack) return state;
+        int desired = Present(Follow(state, root)) ? (int)Berserker.State.FollowTarget : (int)Berserker.State.GotoWall;
+        if (current != desired) b.fsm.GoToState(desired);
+        return state;
     }
 
     internal static void TickNinja(Ninja n)
     {
         var state = Ensure(n, null, n, out var root, out var kingdom);
-        if (state == null || !Autonomous(state) || n.behaviour == null) return;
-        bool retreatTarget = DawnRetreat(n.targetEnemy, kingdom.isDaytime, root);
-        bool shouldReturn = kingdom.isDaytime && (retreatTarget || (n.targetEnemy == null && state.SawDawnRetreat));
+        if (state == null || !Autonomous(state)) return;
+        var nativeBehaviour = n.behaviour;
+        if (nativeBehaviour == null) return;
+        bool daytime = IsDaytime(kingdom);
+        var target = n.targetEnemy;
+        bool retreatTarget = DawnRetreat(target, daytime, root);
+        bool shouldReturn = daytime && (retreatTarget || (!Present(target) && state.SawDawnRetreat));
         state.SawDawnRetreat = false;
         if (!shouldReturn) return;
         // Ambush/slash finish their own short native action; only the pursuit loop is redirected.
-        var behaviour = n.behaviour.Cast<Coatsink.Common.Haglet>();
-        if (behaviour == null || behaviour.latestGoto != Ninja.ChaseEnemies) return;
+        var behaviour = nativeBehaviour.Cast<Coatsink.Common.Haglet>();
+        if (behaviour == null) return;
+#if IL2CPP
+        if (Il2CppFastRead.HagletLatestGoto(behaviour) != Ninja.ChaseEnemies) return;
+#else
+        if (behaviour.latestGoto != Ninja.ChaseEnemies) return;
+#endif
         if (retreatTarget) n.targetEnemy = null;
         n._chaseEnemyTime = 0f;
-        n.behaviour.Goto(n.IsAmbushTime() ? Ninja.PositioningForAmbush : Ninja.ReturningToDojo);
+        nativeBehaviour.Goto(n.IsAmbushTime() ? Ninja.PositioningForAmbush : Ninja.ReturningToDojo);
     }
+
+#if IL2CPP
+    private static bool Present(UnityEngine.Object value) => Il2CppFastRead.IsLive(value);
+    private static bool IsActive(GameObject value) => Il2CppFastRead.ActiveInHierarchy(value);
+    private static bool Enabled(MonoBehaviour value) => Il2CppFastRead.BehaviourEnabled(value);
+    private static float PositionX(Transform value) => Il2CppFastRead.Position(value).x;
+    private static int BerserkerState(Berserker actor) => Il2CppFastRead.KnightState(actor.fsm);
+    private static Mover.GoalMode GoalMode(Mover mover) => Il2CppFastRead.MoverGoalMode(mover);
+    private static float TimeScale() => Il2CppFastRead.TimeScale();
+    private static bool HasWorldAuth() => Il2CppFastRead.HasWorldAuth();
+    private static bool IsDaytime(Kingdom kingdom) => Il2CppFastRead.KingdomIsDaytime(kingdom);
+#else
+    private static bool Present(UnityEngine.Object value) => value != null;
+    private static bool IsActive(GameObject value) => value.activeInHierarchy;
+    private static bool Enabled(MonoBehaviour value) => value.enabled;
+    private static float PositionX(Transform value) => value.position.x;
+    private static int BerserkerState(Berserker actor) => actor.fsm.Current;
+    private static Mover.GoalMode GoalMode(Mover mover) => mover.goalMode;
+    private static float TimeScale() => Time.timeScale;
+    private static bool HasWorldAuth() => NetworkBigBoss.HasWorldAuth;
+    private static bool IsDaytime(Kingdom kingdom) => kingdom.isDaytime;
+#endif
 
     [HarmonyPatch(typeof(Scanner), nameof(Scanner.Refresh), new Type[] { typeof(bool) })]
     private static class ScannerRefreshPatch
@@ -377,10 +565,13 @@ internal static class PatchCombatChaseGuard
     [HarmonyPatch(typeof(Berserker), nameof(Berserker.Update))]
     private static class BerserkerUpdatePatch
     {
-        [HarmonyPrefix] private static void Prefix(Berserker __instance)
-        { try { TickBerserker(__instance, false); } catch (Exception e) { Error(e); } }
-        [HarmonyPostfix] private static void Postfix(Berserker __instance)
-        { try { TickBerserker(__instance, true); } catch (Exception e) { Error(e); } }
+        [HarmonyPrefix] private static void Prefix(Berserker __instance, out ActorState __state)
+        {
+            __state = null;
+            try { __state = TickBerserker(__instance, false, null); } catch (Exception e) { Error(e); }
+        }
+        [HarmonyPostfix] private static void Postfix(Berserker __instance, ActorState __state)
+        { try { TickBerserker(__instance, true, __state); } catch (Exception e) { Error(e); } }
     }
     [HarmonyPatch(typeof(Ninja), nameof(Ninja.Update))]
     private static class NinjaUpdatePatch

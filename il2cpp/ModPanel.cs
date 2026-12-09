@@ -44,6 +44,10 @@ public class ModPanel : MonoBehaviour
 
     private void Update()
     {
+#if !ANDROID
+        PatchDiag_FrameWatch.Tick();
+        using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.Update);
+#endif
         // Shortcuts first so a HUD failure can never swallow F5/Ctrl+F10/Esc handling.
 #if IL2CPP
         bool ctrl = Il2CppFastRead.GetKey(KeyCode.LeftControl) || Il2CppFastRead.GetKey(KeyCode.RightControl);
@@ -73,7 +77,6 @@ public class ModPanel : MonoBehaviour
             _shown = false;
         try { WorldConfigProfiles.Tick(); } catch { }
         PatchUI_PanelFocus.Tick();
-        PatchDiag_FrameWatch.Tick();
 #if IL2CPP && !ANDROID
         FarmCatMovement.Tick();
 #endif
@@ -141,6 +144,9 @@ public class ModPanel : MonoBehaviour
 
     private void LateUpdate()
     {
+#if !ANDROID
+        using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.LateUpdate);
+#endif
         // Read the native Animator after its update; the optional hero driver shares the same frame guard.
         HeroArcherVisuals.Sync("panel-late");
         try { MusketeerVisuals.Sync(); MusketeerGunVisuals.Sync(); } catch { }
@@ -149,6 +155,9 @@ public class ModPanel : MonoBehaviour
 
     private void OnGUI()
     {
+#if !ANDROID
+        using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.Gui);
+#endif
         if (!_shown)
         {
             KnightStylePanel.SetSectionVisible(false);

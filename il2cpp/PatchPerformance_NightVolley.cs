@@ -53,13 +53,14 @@ public static class PatchPerformance_NightVolley
     private static bool _lastClockDaytime;
     private static int _lastClockDay = -1;
     private static bool _clockStateInitialized;
+    private static float _nextClockProbeAt;
     private static System.Collections.Generic.HashSet<string> _loggedBands
         = new System.Collections.Generic.HashSet<string>();
 
     internal static bool TryStartProbe(World world, out int generation)
     {
         generation = 0;
-        if (world == null) return false;
+        if (!Live(world)) return false;
 
         IntPtr pointer;
         try { pointer = world.Pointer; }
@@ -77,6 +78,7 @@ public static class PatchPerformance_NightVolley
         _dawnFrameMax = 0f;
         _dawnFrameCount = 0;
         _nextClockSampleAt = 0f;
+        _nextClockProbeAt = 0f;
         _clockStateInitialized = false;
         _lastClockDay = -1;
         return true;
@@ -85,15 +87,20 @@ public static class PatchPerformance_NightVolley
     internal static IEnumerator ProbeRoutine(World world, int generation)
     {
         if (!IsCurrentProbe(world, generation)) yield break;
-        while (world != null && world.gameObject != null)
+        while (Live(world) && Live(world.gameObject))
         {
             yield return null;
             if (!IsCurrentProbe(world, generation)) yield break;
             if (!ModConfig.Enabled.Value) continue;
 
-            EmitClockSample();
-
+#if IL2CPP
+            float now = Il2CppFastRead.UnscaledTimeNow();
+            float dt = Il2CppFastRead.DeltaTime();
+#else
+            float now = Time.unscaledTime;
             float dt = Time.deltaTime;
+#endif
+            EmitClockSample(now);
             if (dt > 0f && dt < 1f)
             {
                 _frameSum += dt;
@@ -102,7 +109,7 @@ public static class PatchPerformance_NightVolley
 
                 // 天亮窗口累计：夜间窗口先判，5.0~5.5 重叠期归夜间探针，
                 // 只有 5.5<t<7.0 的帧计入 dawn 累计器，两套累计器互不污染。
-                if (!IsNightWindow() && IsDawnWindow())
+                if (TryReadClock(out float hour) && !IsNightWindow(hour) && IsDawnWindow(hour))
                 {
                     _dawnFrameSum += dt;
                     _dawnFrameCount++;
@@ -110,7 +117,6 @@ public static class PatchPerformance_NightVolley
                 }
             }
 
-            float now = Time.unscaledTime;
             if (_nextSampleAt == 0f) { _nextSampleAt = now + SampleInterval; continue; }
             if (now < _nextSampleAt) continue;
             _nextSampleAt = now + SampleInterval;
@@ -127,7 +133,7 @@ public static class PatchPerformance_NightVolley
     {
         try
         {
-            return world != null && generation == _probeGeneration
+            return Live(world) && generation == _probeGeneration
                 && _probeWorld == world.Pointer;
         }
         catch { return false; }
@@ -141,19 +147,24 @@ public static class PatchPerformance_NightVolley
     /// of them here would corrupt save, farming, and wave scheduling.
     /// 2026-09-30 血月诊断（只读，非修复）：仅在真正输出日志时追加
     /// clockSpeed/kingdomSafe/worldAuth/redMoon/darkness/endlessNight/
-    /// dangerous/enemyState/gameState/playing 列；读取时机、30 秒/状态变化
-    /// 节拍与既有字段都不变，enemies/game 为空时对应列写 none。
+    /// dangerous/enemyState/gameState/playing 列。状态每 0.25 秒检查一次，
+    /// 扩展列仅输出时读取，enemies/game 为空时写 none。
     /// </summary>
-    private static void EmitClockSample()
+    private static void EmitClockSample(float now)
     {
+        if (now < _nextClockProbeAt) return;
+        _nextClockProbeAt = now + 0.25f;
         Managers managers = Managers.Inst;
-        Director director = managers != null ? managers.director : null;
-        Kingdom kingdom = managers != null ? managers.kingdom : null;
-        if (director == null || kingdom == null) return;
+        Director director = Live(managers) ? managers.director : null;
+        Kingdom kingdom = Live(managers) ? managers.kingdom : null;
+        if (!Live(director) || !Live(kingdom)) return;
 
-        float now = Time.unscaledTime;
         bool isNight = director.IsNight;
+#if IL2CPP
+        bool isDaytime = Il2CppFastRead.KingdomIsDaytime(kingdom);
+#else
         bool isDaytime = kingdom.isDaytime;
+#endif
         int islandDays = director.CurrentIslandDays;
         bool changed = !_clockStateInitialized
             || isNight != _lastClockNight
@@ -192,24 +203,29 @@ public static class PatchPerformance_NightVolley
     // The staggered-volley design targets night wall defense only; daytime
     // wildlife hunting never masses volleys, so skip its windows entirely
     // (also saves the FindObjectsOfType scan during the day).
-    private static bool IsNightWindow()
+    private static bool Live(UnityEngine.Object value)
     {
-        Director director = Managers.Inst != null ? Managers.Inst.director : null;
-        if (director == null) return false;
-        float t = director.currentTime;
-        return t >= 17.5f || t <= 5.5f;
+#if IL2CPP
+        return Il2CppFastRead.IsLive(value);
+#else
+        return value != null;
+#endif
     }
 
-    // 天亮窗口判定（5.0~7.0）：诊断每日天亮顿挫（疑原生自动存档）的量化探针。
-    // 与夜间窗口在 5.0~5.5 重叠；累计时夜间判定优先，重叠期归夜间探针，
-    // 因此 dawn 累计器实际只在 5.5<t<7.0 生效。
-    private static bool IsDawnWindow()
+    private static bool TryReadClock(out float hour)
     {
-        Director director = Managers.Inst != null ? Managers.Inst.director : null;
-        if (director == null) return false;
-        float t = director.currentTime;
-        return t >= 5.0f && t <= 7.0f;
+        var managers = Managers.Inst;
+        Director director = Live(managers) ? managers.director : null;
+        // Keep the native clock semantics on every interop lane.
+        hour = Live(director) ? director.currentTime : float.NaN;
+        return !float.IsNaN(hour);
     }
+
+    private static bool IsNightWindow() => TryReadClock(out float hour) && IsNightWindow(hour);
+    private static bool IsNightWindow(float hour) => hour >= 17.5f || hour <= 5.5f;
+
+    // The overlap with the night window belongs to the night probe.
+    private static bool IsDawnWindow(float hour) => hour >= 5.0f && hour <= 7.0f;
 
     private static void EmitSample()
     {

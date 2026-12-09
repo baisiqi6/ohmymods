@@ -330,6 +330,8 @@ public sealed class PopulationPerformanceCoordinator : MonoBehaviour
 #if ANDROID
         // ANDROID：身份判定用纯托管 ReferenceEquals，先于任何 Unity/原生比较；随后才是故障/OFF 纯托管门。
         if (!ReferenceEquals(_instance, this)) return;
+#elif IL2CPP
+        if (!Il2CppFastRead.IsLive(_instance) || _instance.Pointer != Pointer) return;
 #else
         if (_instance != this) return;
 #endif
@@ -348,10 +350,10 @@ public sealed class PopulationPerformanceCoordinator : MonoBehaviour
             }
 #endif
             // Settings are read on the Unity thread at the existing reconciliation cadence.
-            bool reconcileDue = Time.time >= _nextReconcileAt;
+            bool reconcileDue = ScaledNow() >= _nextReconcileAt;
             if (reconcileDue)
             {
-                _nextReconcileAt = Time.time + ReconcileInterval;
+                _nextReconcileAt = ScaledNow() + ReconcileInterval;
                 RefreshSettings();
             }
 
@@ -362,7 +364,7 @@ public sealed class PopulationPerformanceCoordinator : MonoBehaviour
                 return;
             }
 
-            if (!NetworkBigBoss.HasWorldAuth)
+            if (!HasWorldAuth())
             {
 #if ANDROID
                 // ANDROID 失权＝释放触发点之一：唯一释放方法一次交还仍拥有字段，然后停止本 scene 中央工作。
@@ -379,12 +381,12 @@ public sealed class PopulationPerformanceCoordinator : MonoBehaviour
             {
 #if ANDROID
                 // ANDROID：晚营地有界等待窗口内保持原生；窗口结束仍未接入则显式停止，不无限恢复。
-                if (Time.unscaledTime < _awaitSceneUntil) return;
+                if (UnscaledNow() < _awaitSceneUntil) return;
                 LogAndroidOnce(ref _sceneContextLogged, "no scene attached within the wait window; released");
                 StopAndRelease();
                 return;
 #else
-                if (Time.unscaledTime < _awaitSceneUntil) return;
+                if (UnscaledNow() < _awaitSceneUntil) return;
                 RestoreFallbackProfiles();
                 SuspendWork();
                 return;
@@ -406,21 +408,21 @@ public sealed class PopulationPerformanceCoordinator : MonoBehaviour
 
             // Native Haglet waits use scaled game time. Do not replenish while the
             // pause/menu time scale is zero.
-            if (Time.timeScale <= 0f) return;
+            if (TimeScale() <= 0f) return;
 
             if (_phase == Phase.Suspended)
             {
                 _phase = Phase.Waiting;
-                _stableAt = Time.time + StableDelay;
-                _nextReconcileAt = Time.time;
+                _stableAt = ScaledNow() + StableDelay;
+                _nextReconcileAt = ScaledNow();
             }
 
             if (_phase == Phase.Faulted)
             {
 #if !ANDROID
-                if (Time.unscaledTime < _retryAt) return;
+                if (UnscaledNow() < _retryAt) return;
                 _phase = Phase.Waiting;
-                _stableAt = Time.time + StableDelay;
+                _stableAt = ScaledNow() + StableDelay;
 #endif
             }
 
@@ -435,7 +437,7 @@ public sealed class PopulationPerformanceCoordinator : MonoBehaviour
 #endif
             }
 
-            if (_phase == Phase.Waiting && Time.time >= _stableAt && NetworkReady())
+            if (_phase == Phase.Waiting && ScaledNow() >= _stableAt && NetworkReady())
             {
                 ReconcileOwnership();
                 // Capacity limits future spawning only. Never despawn excess loaded NPCs.
@@ -454,7 +456,7 @@ public sealed class PopulationPerformanceCoordinator : MonoBehaviour
 #else
             RestoreFallbackProfiles();
             _phase = Phase.Faulted;
-            _retryAt = Time.unscaledTime + 2f;
+            _retryAt = UnscaledNow() + 2f;
             if (!_faultLogged)
             {
                 _faultLogged = true;
@@ -496,9 +498,32 @@ public sealed class PopulationPerformanceCoordinator : MonoBehaviour
 #endif
     }
 
+#if IL2CPP
+    private static float UnscaledNow() => Il2CppFastRead.UnscaledTimeNow();
+    private static float ScaledNow() => Il2CppFastRead.TimeNow();
+    private static float TimeScale() => Il2CppFastRead.TimeScale();
+    private static bool HasWorldAuth() => Il2CppFastRead.HasWorldAuth();
+#else
+    private static float UnscaledNow() => Time.unscaledTime;
+    private static float ScaledNow() => Time.time;
+    private static float TimeScale() => Time.timeScale;
+    private static bool HasWorldAuth() => NetworkBigBoss.HasWorldAuth;
+#endif
+
     private static bool ValidateScene()
     {
         Managers managers = Managers.Inst;
+#if IL2CPP
+        var campaign = CampaignSaveData.current;
+        if (_campaign == null || campaign == null || campaign.Pointer != _campaignPointer
+            || !Il2CppFastRead.IsLive(managers)) return false;
+        var kingdom = managers.kingdom;
+        var world = managers.world;
+        if (!Il2CppFastRead.IsLive(kingdom) || !Il2CppFastRead.IsLive(world)
+            || kingdom.Pointer != _kingdomPointer || world.Pointer != _worldPointer) return false;
+        var layer = world.gameLayer;
+        return Il2CppFastRead.IsLive(layer) && layer.Pointer == _sceneRootPointer;
+#else
         return _campaign != null && CampaignSaveData.current != null
             && CampaignSaveData.current.Pointer == _campaignPointer
             && managers != null && managers.kingdom != null && managers.world != null
@@ -506,6 +531,7 @@ public sealed class PopulationPerformanceCoordinator : MonoBehaviour
             && managers.kingdom.Pointer == _kingdomPointer
             && managers.world.Pointer == _worldPointer
             && managers.world.gameLayer.Pointer == _sceneRootPointer;
+#endif
     }
 
     private static bool NetworkReady()
