@@ -140,15 +140,15 @@ static class Program
     var mover=New(1f,name);
     var target=mover.transform;
     EnableSummon(mover,cacheMover:name=="Anubis_Warrior_egypt");
-    Vector(new(-1,.8f,1.4f),target.localScale);
+    Vector(new(-1,.775f,1.4f),target.localScale);
     True(Scope.TryGet(mover,out var y),"Egypt mover registered");
-    Eq(.8f,y);
+    Eq(.775f,y);
     target.localScale=new(-1,1f,1.4f);
     Scope.Maintain(mover);
-    Vector(new(-1,.8f,1.4f),target.localScale);
+    Vector(new(-1,.775f,1.4f),target.localScale);
     target.localScale=new(-1,1f,1.4f);
     Scope.MaintainRegisteredY();
-    Vector(new(-1,.8f,1.4f),target.localScale);
+    Vector(new(-1,.775f,1.4f),target.localScale);
     World(1);
     Vector(new(-1,1f,1.4f),target.localScale);
    });
@@ -164,7 +164,7 @@ static class Program
     Eq(writes,target.Writes,"no writes outside Egypt");
     True(!Scope.TryGet(mover,out _),"Egypt request suspended");
     World(6);
-    Vector(new(-1,.8f,1.4f),target.localScale);
+    Vector(new(-1,.775f,1.4f),target.localScale);
     World(biome);
     Vector(new(-1,1.3f,1.4f),target.localScale);
     World(6);
@@ -183,7 +183,7 @@ static class Program
    True(!Scope.TryGet(mover,out _),"disabled request suspended");
    ModConfig.Enabled.Value=true;
    Scope.Tick();
-   Vector(new(-1,.8f,1.4f),mover.transform.localScale);
+   Vector(new(-1,.775f,1.4f),mover.transform.localScale);
   });
   Test("Greek and Egypt requests cannot replace one another",()=>{
    var greek=New(1f,"Anubis_Warrior_egypt");
@@ -198,9 +198,9 @@ static class Program
    EnableSummon(egypt);
    Y(egypt,1.2f);
    Scope.ApplyScaleAllWorlds(egypt.transform,new(2,2,2));
-   Vector(new(-1,.8f,1.4f),egypt.transform.localScale);
+   Vector(new(-1,.775f,1.4f),egypt.transform.localScale);
    True(Scope.TryGet(egypt,out var y),"Egypt request still registered");
-   Eq(.8f,y);
+   Eq(.775f,y);
    World(3);
    Scope.MaintainRegisteredY();
    Vector(new(-1,1f,1.4f),egypt.transform.localScale);

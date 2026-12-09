@@ -6,7 +6,7 @@ namespace KingdomEnhancedMod;
 [HarmonyPatch(typeof(WarriorGhostLeader), nameof(WarriorGhostLeader.OnEnable))]
 internal static class PatchRoles_EgyptSummonScale
 {
-    internal const float AnubisWarriorScaleY = 0.8f;
+    internal const float AnubisWarriorScaleY = 0.775f;
 
     internal static bool IsEgyptAnubisSummonName(string name)
         => !string.IsNullOrEmpty(name) && name.StartsWith("Anubis_Warrior_egypt", StringComparison.Ordinal);
