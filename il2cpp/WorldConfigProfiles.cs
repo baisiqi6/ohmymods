@@ -51,6 +51,10 @@ internal struct WorldConfigSnapshot
     public float EnemyTimelineSpeed { get; set; }
     public float StaffCooldownMultiplier { get; set; }
     public float FlailOfAnubisCooldownMultiplier { get; set; }
+    public float OtherArtefactCooldownMultiplier { get; set; }
+    public int FlailOfAnubisWarriorCount { get; set; }
+    public int FlailOfAnubisGreeceSquadCount { get; set; }
+    public int FlailOfAnubisNorseSquadCount { get; set; }
     public float SteedCooldownMultiplier { get; set; }
     public bool AutoTaxCollectionEnabled { get; set; }
     public bool AutoRestockWorkersEnabled { get; set; }
@@ -101,6 +105,10 @@ internal static class WorldConfigPresets
             EnemyTimelineSpeed = 1f,
             StaffCooldownMultiplier = 1f,
             FlailOfAnubisCooldownMultiplier = 1f,
+            OtherArtefactCooldownMultiplier = 1f,
+            FlailOfAnubisWarriorCount = 4,
+            FlailOfAnubisGreeceSquadCount = 2,
+            FlailOfAnubisNorseSquadCount = 2,
             SteedCooldownMultiplier = 1f,
             AutoTaxCollectionEnabled = true,
             AutoRestockWorkersTarget = 15,
@@ -185,6 +193,11 @@ internal static class WorldConfigPresets
         raw.StaffCooldownMultiplier = FiniteClamp(raw.StaffCooldownMultiplier, 0.2f, 1f, preset.StaffCooldownMultiplier);
         raw.FlailOfAnubisCooldownMultiplier = FiniteClamp(
             raw.FlailOfAnubisCooldownMultiplier, 0.2f, 1f, preset.FlailOfAnubisCooldownMultiplier);
+        raw.OtherArtefactCooldownMultiplier = FiniteClamp(
+            raw.OtherArtefactCooldownMultiplier, 0.2f, 1f, preset.OtherArtefactCooldownMultiplier);
+        raw.FlailOfAnubisWarriorCount = Math.Clamp(raw.FlailOfAnubisWarriorCount, 0, 16);
+        raw.FlailOfAnubisGreeceSquadCount = Math.Clamp(raw.FlailOfAnubisGreeceSquadCount, 0, 4);
+        raw.FlailOfAnubisNorseSquadCount = Math.Clamp(raw.FlailOfAnubisNorseSquadCount, 0, 4);
         raw.SteedCooldownMultiplier = FiniteClamp(raw.SteedCooldownMultiplier, 0.2f, 1f, preset.SteedCooldownMultiplier);
         raw.AutoRestockWorkersTarget = Math.Clamp(raw.AutoRestockWorkersTarget, 1, 200);
         raw.AutoRestockArchersTarget = Math.Clamp(raw.AutoRestockArchersTarget, 1, 200);
@@ -203,7 +216,13 @@ internal static class WorldConfigPresets
             raw.HermesHeadwearEnabled = false;
             raw.AutoRestockFireTowerAmmoEnabled = false;
         }
-        if (biomeIndex != WorldConfigProfiles.EgyptBiomeIndex) raw.FlailOfAnubisCooldownMultiplier = 1f;
+        if (biomeIndex != WorldConfigProfiles.EgyptBiomeIndex)
+        {
+            raw.FlailOfAnubisCooldownMultiplier = 1f;
+            raw.FlailOfAnubisWarriorCount = preset.FlailOfAnubisWarriorCount;
+            raw.FlailOfAnubisGreeceSquadCount = preset.FlailOfAnubisGreeceSquadCount;
+            raw.FlailOfAnubisNorseSquadCount = preset.FlailOfAnubisNorseSquadCount;
+        }
         return raw;
     }
 
@@ -564,7 +583,7 @@ internal static partial class WorldConfigProfiles
         try
         {
             // Preserve these two global controls (notably one-shot ladder cleanup)
-            // without serializing the active world's 58 live settings to the cfg.
+            // without serializing the active world's 62 live settings to the cfg.
             var global = new ConfigFile(_config.ConfigFilePath, false,
                 BepInEx.MetadataHelper.GetMetadata(typeof(KingdomEnhancedPlugin)))
             {
@@ -645,6 +664,10 @@ internal static partial class WorldConfigProfiles
         EnemyTimelineSpeed = ModConfig.EnemyTimelineSpeed.Value,
         StaffCooldownMultiplier = ModConfig.StaffCooldownMultiplier.Value,
         FlailOfAnubisCooldownMultiplier = ModConfig.FlailOfAnubisCooldownMultiplier.Value,
+        OtherArtefactCooldownMultiplier = ModConfig.OtherArtefactCooldownMultiplier.Value,
+        FlailOfAnubisWarriorCount = ModConfig.FlailOfAnubisWarriorCount.Value,
+        FlailOfAnubisGreeceSquadCount = ModConfig.FlailOfAnubisGreeceSquadCount.Value,
+        FlailOfAnubisNorseSquadCount = ModConfig.FlailOfAnubisNorseSquadCount.Value,
         SteedCooldownMultiplier = ModConfig.SteedCooldownMultiplier.Value,
         AutoTaxCollectionEnabled = ModConfig.AutoTaxCollectionEnabled.Value,
         AutoRestockWorkersEnabled = ModConfig.AutoRestockWorkersEnabled.Value,
@@ -712,6 +735,10 @@ internal static partial class WorldConfigProfiles
             ModConfig.EnemyTimelineSpeed.Value = profile.EnemyTimelineSpeed;
             ModConfig.StaffCooldownMultiplier.Value = profile.StaffCooldownMultiplier;
             ModConfig.FlailOfAnubisCooldownMultiplier.Value = profile.FlailOfAnubisCooldownMultiplier;
+            ModConfig.OtherArtefactCooldownMultiplier.Value = profile.OtherArtefactCooldownMultiplier;
+            ModConfig.FlailOfAnubisWarriorCount.Value = profile.FlailOfAnubisWarriorCount;
+            ModConfig.FlailOfAnubisGreeceSquadCount.Value = profile.FlailOfAnubisGreeceSquadCount;
+            ModConfig.FlailOfAnubisNorseSquadCount.Value = profile.FlailOfAnubisNorseSquadCount;
             ModConfig.SteedCooldownMultiplier.Value = profile.SteedCooldownMultiplier;
             ModConfig.AutoTaxCollectionEnabled.Value = profile.AutoTaxCollectionEnabled;
             ModConfig.AutoRestockWorkersEnabled.Value = profile.AutoRestockWorkersEnabled;

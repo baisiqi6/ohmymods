@@ -7,7 +7,7 @@ var cases = new Action[]
 {
     GreecePreset, EgyptPreset, UniversalPresets, ProfileIsolation, PersistenceAndRecovery,
     LiveStorePreservesBackup, MissingMainAndUnsupportedVersion, PartialOverlay, NumericSanitization, NonGreeceEnforcement,
-    FlailCooldownSanitization, PanelGatingAndSubtitle, FailedWriteCleansTemp
+    FlailCooldownSanitization, ArtefactSettingsSanitization, PanelGatingAndSubtitle, FailedWriteCleansTemp
 };
 int failures = 0;
 foreach (var test in cases)
@@ -50,6 +50,10 @@ static WorldConfigSnapshot Universal() => new()
     EnemyTimelineSpeed = 1f,
     StaffCooldownMultiplier = 1f,
     FlailOfAnubisCooldownMultiplier = 1f,
+    OtherArtefactCooldownMultiplier = 1f,
+    FlailOfAnubisWarriorCount = 4,
+    FlailOfAnubisGreeceSquadCount = 2,
+    FlailOfAnubisNorseSquadCount = 2,
     SteedCooldownMultiplier = 1f,
     AutoTaxCollectionEnabled = true,
     AutoRestockWorkersTarget = 15,
@@ -108,14 +112,20 @@ static void ProfileIsolation() => WithPath(path =>
     var greece = store.GetOrCreate(5, out bool created);
     Equal(true, created);
     greece.AutoRestockArchersTarget = 162;
+    greece.OtherArtefactCooldownMultiplier = 0.75f;
     Equal(true, store.Update(5, greece));
 
     var egypt = store.GetOrCreate(6, out created);
     Equal(true, created);
     Equal(15, egypt.AutoRestockArchersTarget);
     Equal(1f, egypt.FlailOfAnubisCooldownMultiplier);
+    Equal(1f, egypt.OtherArtefactCooldownMultiplier);
     egypt.SpeedMultiplier = 5;
     egypt.FlailOfAnubisCooldownMultiplier = 0.5f;
+    egypt.OtherArtefactCooldownMultiplier = 0.25f;
+    egypt.FlailOfAnubisWarriorCount = 13;
+    egypt.FlailOfAnubisGreeceSquadCount = 0;
+    egypt.FlailOfAnubisNorseSquadCount = 4;
     Equal(true, store.Update(6, egypt));
     Equal(false, store.Update(6, egypt));
 
@@ -125,8 +135,8 @@ static void ProfileIsolation() => WithPath(path =>
     Snapshot(egypt, store.GetOrCreate(6, out _));
     Equal(true, store.Save());
     var reloaded = new WorldConfigProfileStore(path);
-    Equal(0.5f, reloaded.GetOrCreate(6, out _).FlailOfAnubisCooldownMultiplier);
-    Equal(1f, reloaded.GetOrCreate(5, out _).FlailOfAnubisCooldownMultiplier);
+    Snapshot(egypt, reloaded.GetOrCreate(6, out _));
+    Snapshot(greece, reloaded.GetOrCreate(5, out _));
 });
 
 static void PersistenceAndRecovery() => WithPath(path =>
@@ -142,7 +152,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(58, fields);
+        Equal(62, fields);
         Equal(3, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetInt32());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -223,6 +233,7 @@ static void PartialOverlay() => WithPath(path =>
     Equal(0.75f, greece.CrossbowRecruitmentRatio);
     Equal(1, greece.AutoRestockWorkersTarget);
     Equal(145, greece.AutoRestockArchersTarget);
+    Equal(1f, greece.OtherArtefactCooldownMultiplier);
 
     var egypt = store.GetOrCreate(6, out created);
     Equal(false, created);
@@ -231,6 +242,10 @@ static void PartialOverlay() => WithPath(path =>
     Equal(7, egypt.BeggarCampCapacity);
     Equal(3, egypt.SpeedMultiplier);
     Equal(1f, egypt.FlailOfAnubisCooldownMultiplier);
+    Equal(1f, egypt.OtherArtefactCooldownMultiplier);
+    Equal(4, egypt.FlailOfAnubisWarriorCount);
+    Equal(2, egypt.FlailOfAnubisGreeceSquadCount);
+    Equal(2, egypt.FlailOfAnubisNorseSquadCount);
     Snapshot(Universal(), store.GetOrCreate(0, out created));
     Equal(true, created);
 });
@@ -246,7 +261,7 @@ static void NumericSanitization()
         BeggarSpawnIntervalSeconds = 0, BeggarCampCapacity = 99,
         MapSizeMultiplier = float.NegativeInfinity, TowerSpotMultiplier = 99f, WallSpotMultiplier = 0f,
         EnemyCountMultiplier = 12f, EnemyTimelineSpeed = float.PositiveInfinity,
-        StaffCooldownMultiplier = 0f, SteedCooldownMultiplier = 5f,
+        StaffCooldownMultiplier = 0f, SteedCooldownMultiplier = 5f, OtherArtefactCooldownMultiplier = float.NaN,
         AutoRestockWorkersTarget = 500, AutoRestockArchersTarget = 0, AutoRestockNinjasTarget = 501,
         AutoRestockBerserkersTarget = -1, AutoRestockPeasantsTarget = -20, AutoRestockFarmersTarget = 999,
         AutoRestockCatapultBarrelsTarget = 0, AutoRestockFireTowerAmmoTarget = 500, AutoRestockMusketeersTarget = 800
@@ -262,6 +277,8 @@ static void NumericSanitization()
         EnemyCountMultiplier = 5f, EnemyTimelineSpeed = 1f,
         StaffCooldownMultiplier = 0.2f, SteedCooldownMultiplier = 1f,
         FlailOfAnubisCooldownMultiplier = 1f,
+        OtherArtefactCooldownMultiplier = 1f,
+        FlailOfAnubisWarriorCount = 4, FlailOfAnubisGreeceSquadCount = 2, FlailOfAnubisNorseSquadCount = 2,
         AutoRestockWorkersTarget = 200, AutoRestockArchersTarget = 1, AutoRestockNinjasTarget = 200,
         AutoRestockBerserkersTarget = 1, AutoRestockPeasantsTarget = 1, AutoRestockFarmersTarget = 200,
         AutoRestockCatapultBarrelsTarget = 1, AutoRestockFireTowerAmmoTarget = 200, AutoRestockMusketeersTarget = 200
@@ -306,6 +323,41 @@ static void FlailCooldownSanitization()
     raw.FlailOfAnubisCooldownMultiplier = 0.5f;
     foreach (int biome in new[] { 0, 1, 2, 3, 4, 5, 99 })
         Equal(1f, WorldConfigPresets.SanitizeForBiome(raw, biome).FlailOfAnubisCooldownMultiplier);
+}
+
+static void ArtefactSettingsSanitization()
+{
+    var raw = WorldConfigPresets.CreateDefaultForBiome(6);
+    foreach (var (value, expected) in new[]
+    {
+        (float.NaN, 1f), (float.PositiveInfinity, 1f), (float.NegativeInfinity, 1f),
+        (0.1f, 0.2f), (1.2f, 1f), (0.5f, 0.5f)
+    })
+    {
+        raw.OtherArtefactCooldownMultiplier = value;
+        foreach (int biome in new[] { 0, 1, 2, 3, 4, 5, 6, 99 })
+            Equal(expected, WorldConfigPresets.SanitizeForBiome(raw, biome).OtherArtefactCooldownMultiplier);
+    }
+
+    foreach (var (value, warriors, squads) in new[] { (-1, 0, 0), (0, 0, 0), (3, 3, 3), (16, 16, 4), (99, 16, 4) })
+    {
+        raw.FlailOfAnubisWarriorCount = value;
+        raw.FlailOfAnubisGreeceSquadCount = value;
+        raw.FlailOfAnubisNorseSquadCount = value;
+        var egypt = WorldConfigPresets.SanitizeForBiome(raw, 6);
+        Equal(warriors, egypt.FlailOfAnubisWarriorCount);
+        Equal(squads, egypt.FlailOfAnubisGreeceSquadCount);
+        Equal(squads, egypt.FlailOfAnubisNorseSquadCount);
+    }
+
+    foreach (int biome in new[] { 0, 1, 2, 3, 4, 5, 99 })
+    {
+        var clean = WorldConfigPresets.SanitizeForBiome(raw, biome);
+        Equal(4, clean.FlailOfAnubisWarriorCount);
+        Equal(2, clean.FlailOfAnubisGreeceSquadCount);
+        Equal(2, clean.FlailOfAnubisNorseSquadCount);
+        Equal(0.5f, clean.OtherArtefactCooldownMultiplier);
+    }
 }
 
 static void PanelGatingAndSubtitle()
@@ -356,7 +408,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(58, properties.Length);
+    Equal(62, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);

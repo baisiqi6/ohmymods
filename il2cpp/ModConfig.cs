@@ -53,6 +53,10 @@ public static class ModConfig
     public static ConfigEntry<float> EnemyTimelineSpeed;
     public static ConfigEntry<float> StaffCooldownMultiplier;
     public static ConfigEntry<float> FlailOfAnubisCooldownMultiplier;
+    public static ConfigEntry<float> OtherArtefactCooldownMultiplier;
+    public static ConfigEntry<int> FlailOfAnubisWarriorCount;
+    public static ConfigEntry<int> FlailOfAnubisGreeceSquadCount;
+    public static ConfigEntry<int> FlailOfAnubisNorseSquadCount;
     public static ConfigEntry<float> SteedCooldownMultiplier;
     public static ConfigEntry<bool> AutoTaxCollectionEnabled;
     public static ConfigEntry<bool> AutoRestockWorkersEnabled, AutoRestockArchersEnabled,
@@ -217,6 +221,19 @@ public static class ModConfig
         FlailOfAnubisCooldownMultiplier = config.Bind("Cooldown", "FlailOfAnubisCooldownMultiplier", 1.0f,
             "埃及阿努比斯连枷CD倍率（0.2=最短，为原版1/5；1.0=原版60秒）");
 
+        OtherArtefactCooldownMultiplier = config.Bind("Cooldown", "OtherArtefactCooldownMultiplier", 1.0f,
+            "其他神器CD倍率（0.2=最短，为原版1/5；1.0=原版；统一作用于拉神法杖/亡灵书/弓/铁匠锤/美杜莎盾/雷神锤/海拉之首）");
+
+        FlailOfAnubisWarriorCount = config.Bind("Artefact", "FlailOfAnubisWarriorCount", AnubisFlailPolicy.OriginalWarriorCount,
+            new ConfigDescription("埃及阿努比斯连枷原生阿努比斯战士数量（0-16，原生4名）",
+                new AcceptableValueRange<int>(AnubisFlailPolicy.MinWarriorCount, AnubisFlailPolicy.MaxWarriorCount)));
+        FlailOfAnubisGreeceSquadCount = config.Bind("Artefact", "FlailOfAnubisGreeceSquadCount", AnubisFlailPolicy.DefaultGreeceSquadCount,
+            new ConfigDescription("埃及阿努比斯连枷补招希腊亡灵小队数（0-4队，每队1队长+4弓手）",
+                new AcceptableValueRange<int>(AnubisFlailPolicy.MinSquadCount, AnubisFlailPolicy.MaxSquadCount)));
+        FlailOfAnubisNorseSquadCount = config.Bind("Artefact", "FlailOfAnubisNorseSquadCount", AnubisFlailPolicy.DefaultNorseSquadCount,
+            new ConfigDescription("埃及阿努比斯连枷补招北欧亡灵小队数（0-4队，每队1队长+4弓手）",
+                new AcceptableValueRange<int>(AnubisFlailPolicy.MinSquadCount, AnubisFlailPolicy.MaxSquadCount)));
+
         // 坐骑默认 1.0（原版）：各坐骑原生 CD 不同（prefab 序列化值），倍率统一乘在原生值上。
         SteedCooldownMultiplier = config.Bind("Cooldown", "SteedCooldownMultiplier", 1.0f,
             "坐骑技能CD倍率（0.2=最短，为原生1/5；1.0=原生）");
@@ -239,8 +256,11 @@ public static class ModConfig
         // 这些 patch 本身都有读取点前缀（每次使用时重算），此处仅让字段即时一致并留日志，
         // 正确性不依赖本回调。
         StaffCooldownMultiplier.SettingChanged += PatchDivine_HermesStaff.OnStaffCooldownMultiplierChanged;
-        FlailOfAnubisCooldownMultiplier.SettingChanged += PatchDivine_AnubisFlail.OnCooldownSettingsChanged;
-        Enabled.SettingChanged += PatchDivine_AnubisFlail.OnCooldownSettingsChanged;
+        FlailOfAnubisCooldownMultiplier.SettingChanged += PatchDivine_AnubisFlail.OnSettingsChanged;
+        FlailOfAnubisWarriorCount.SettingChanged += PatchDivine_AnubisFlail.OnSettingsChanged;
+        Enabled.SettingChanged += PatchDivine_AnubisFlail.OnSettingsChanged;
+        OtherArtefactCooldownMultiplier.SettingChanged += PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged;
+        Enabled.SettingChanged += PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged;
         SteedCooldownMultiplier.SettingChanged += PatchRide_SteedCooldown.OnMultiplierChanged;
     }
 
