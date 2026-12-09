@@ -27,6 +27,7 @@ internal static class HeavyShieldIdentity
     {
         internal IntPtr Global;
         internal IntPtr Campaign;
+        internal IntPtr GenerationIsland;
         internal long OwnerGeneration;
         internal string Guid;
         internal int Slot;
