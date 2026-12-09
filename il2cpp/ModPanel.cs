@@ -113,6 +113,7 @@ public class ModPanel : MonoBehaviour
         HeavyShieldIntegration.Tick();
 #if !ANDROID
         MountIslandGemRewards.Tick();
+        FarmMailboxRuntime.Tick();
 #endif
         PatchRoles_Crossbowman.Tick();
         ShopCleanupQueue.TickPendingCleanup();
@@ -123,6 +124,7 @@ public class ModPanel : MonoBehaviour
         HeavyShieldNativeKeyReader.ReleaseNativeResources();
 #if !ANDROID
         MountIslandGemRewards.Clear();
+        FarmMailboxRuntime.Clear("driver-destroyed");
 #endif
         // 仅面板对象真正销毁（退出游戏）时收尾持久驱动；隐藏面板或暂停不重置。
         WallEngineerRuntime.Reset();
@@ -155,6 +157,9 @@ public class ModPanel : MonoBehaviour
 #endif
             CalendarHud.Draw();
             PopulationHud.Draw();
+#if !ANDROID
+            FarmMailboxRuntime.DrawPopups();
+#endif
             return;
         }
         GUISkin savedSkin = GUI.skin;
