@@ -133,7 +133,8 @@ internal static class FarmCatMovement
         world = null; kingdom = null; layer = null; scope = default;
         float scale = Time.timeScale;
         if (ModConfig.Enabled == null || !ModConfig.Enabled.Value || BiomeHolder.Inst == null
-            || BiomeHolder.Inst.BiomeIndex != BiomeHolder.GreeceBiomeIndex || NetworkBigBoss.IsOnline
+            || !PatchWorld_FarmCats.IsSupportedBiome(BiomeHolder.Inst.BiomeIndex, BiomeHolder.GreeceBiomeIndex)
+            || NetworkBigBoss.IsOnline
             || !NetworkBigBoss.HasWorldAuth || !Finite(scale) || scale <= 0f || IslandSaveData.isSavingGame
             || IslandSaveData.CurrentlySavingIsland != null || !Finite(Time.time) || !Finite(Time.fixedTime)) return false;
         Managers managers = Managers.Inst;

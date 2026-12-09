@@ -9,8 +9,8 @@ namespace KingdomEnhancedMod;
 /// <summary>
 /// 农舍猫（北境猫移植，Mono 线 Patch_Kingdom.SpawnCatsInGreece 的 IL2CPP 迁移）。
 ///
-/// 语义（Mono 版基础上两轮调整）：仅希腊 biome，把北境猫 prefab 补进每个
-/// Farmhouse——每农舍驯化猫维持在 CatsPerFarmhouse=4 只（不足补齐：位置农舍
+/// 希腊补放北境猫，PC 埃及优先补放原生埃及猫。
+/// 每个 Farmhouse 的驯化猫目标为 CatsPerFarmhouse=4 只（不足补齐：位置农舍
 /// ±4、y+0.5；旧存档 6 只超额时按 KEM_FarmCat 前缀甄别回收本 mod 多放的猫，
 /// 见 TryRetireFarmCat）；驯化 = domesticated=true +
 /// farmHouse 绑定 + 白色（Mono 版 SetFromSavedState 兜底先例用 Color.white）。
@@ -42,13 +42,15 @@ namespace KingdomEnhancedMod;
 ///   （IsOnline=false）语义完整。
 ///
 /// prefab 解析与生成方式（2026-08-30 返修，实机日志实锤后对齐原生）：
-/// - **prefab 主路径 = Holder.catPrefab**（Holder 公开字段）。初版走北境 BiomeData
+/// - **希腊 prefab 主路径 = Holder.catPrefab**（Holder 公开字段）。初版走北境 BiomeData
 ///   的 uniqueCharacters/prefabSwapPool 双机制（照搬 Mono 线），实机日志实锤
 ///   "[FarmCats] norse cat prefab not resolved"——2.4.0 资产里两处均解析不到猫。
 ///   原生消费者正规路径：BombablePortal / GreedBuybackTrader 赎回被偷猫均直接
 ///   `Pool.Spawn<OrInstantiate><Cat>(Managers.Inst.holder.catPrefab, ...)` 且不做
-///   biome swap——猫只有一个变体（_norselands 动画），Holder 字段就是它。
+///   biome swap——2.4.0 的 Holder 字段指向北境变体。
 ///   原 BiomeData 双机制降为兜底（防御性保留，正常永不应命中）。
+/// - **PC 埃及 prefab 主路径 = Cat_egypt**。2.5.1 埃及原生池已注册该 prefab，
+///   直接传给 Pool.SpawnOrInstantiate 复用其同步池。资源缺失时沿用北境 prefab 解析。
 /// - **生成 = Pool.SpawnOrInstantiate&lt;Cat&gt;(catPrefab, pos, rot, gameLayer)**
 ///   （GreedBuybackTrader 原生逐字同款）：池化取出/扩容、NetID 注册
 ///   （CRPCType.Dynamic，AttemptSpawnSync 原生一体）、激活（activateAfterRegistration）、
@@ -56,8 +58,8 @@ namespace KingdomEnhancedMod;
 ///   回退 Instantiate。初版的 Object.Instantiate + 手动 RegisterObject(Dynamic)
 ///   已删（手动注册仅在"无池 Instantiate"分支才与原生等价，池化路径反而会与
 ///   FastSpawn 内建注册重复依赖查重保护）。SpawnGO 会先对 prefab 做
-///   GetAssetSwapForThis（当前希腊 biome swap）：希腊 swap 表无猫条目（猫唯一
-///   变体），GetPrefabSwap miss 原生返回 originalObject，不变形。AOT 依据：原生
+///   GetAssetSwapForThis：希腊和埃及的 swap 表无猫条目，
+///   GetPrefabSwap miss 原生返回 originalObject。AOT 依据：原生
 ///   GreedBuybackTrader 已实例化 SpawnOrInstantiate&lt;Cat&gt;，interop 泛型可调。
 /// - **KEM_FarmCat 命名保留**：池机制不依赖实例名——回收按 Pool.origin 对象引用
 ///   反查池，存档重建按 prefab 资产名（GetPoolByPrefabName 输入是 Resources.Load
@@ -89,10 +91,14 @@ namespace KingdomEnhancedMod;
 /// </summary>
 public static class PatchWorld_FarmCats
 {
+    internal const int EgyptBiomeIndex = 6;
     private const string MarkerPrefix = "KEM_FarmCat";
     private const float DelaySeconds = 5f;   // 等场景物体/读档重建猫就绪
     private const int CatsPerFarmhouse = 4;  // 用户拍板（2026-09-11 由 6 下调；原 Mono 版 3）
-    private const float CatScaleY = 1.25f; // 用户拍板：小猫体型 1.25（坑11 只动 y）
+    private const float CatScaleY = 1.25f; // 希腊小猫体型 1.25（坑11 只动 y）
+#if !ANDROID
+    private const string EgyptCatResourcePath = "Prefabs/Characters/Norselands/Cat_egypt";
+#endif
 
     // per-world 指针守卫：在全部就绪检查（biome/联机/kingdom/农舍/prefab）通过
     // 之后、实际放猫之前才消费。换世界/换岛/读档（scene 重建，gameLayer 指针
@@ -105,6 +111,21 @@ public static class PatchWorld_FarmCats
     // 北境猫 prefab 缓存：Resources 资产引用跨场景稳定（PatchRoles_NorseSquad
     // ResolveNorseArcherPrefab 同款先例）。
     private static Cat _norseCatPrefab;
+#if !ANDROID
+    private static Cat _egyptCatPrefab;
+    private static bool _loggedEgyptCatFallback;
+#endif
+
+    internal static bool IsSupportedBiome(int biomeIndex, int greeceBiomeIndex)
+    {
+        if (biomeIndex < 0) return false;
+        if (biomeIndex == greeceBiomeIndex) return true;
+#if ANDROID
+        return false;
+#else
+        return biomeIndex == EgyptBiomeIndex;
+#endif
+    }
 
     /// <summary>OnLevelLoaded postfix 入口：调度延迟协程。</summary>
     public static void Schedule(World world)
@@ -142,11 +163,11 @@ public static class PatchWorld_FarmCats
         if (layer == null) return;
         if (_stockedWorld == world.Pointer && _stockedLayer == layer.Pointer) return;
 
-        // 仅希腊 biome（照搬 Mono 版 BiomeIndex==5；IL2CPP 改用静态
-        // GreeceBiomeIndex，PatchDivine_GhostSquads/PatchEconomy_Shops 先例，
-        // 避免版本间 biome 编号漂移）。biome 不匹配是环境态：不消费守卫。
-        if (BiomeHolder.Inst == null
-            || BiomeHolder.Inst.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return;
+        BiomeHolder biomeHolder = BiomeHolder.Inst;
+        if (biomeHolder == null) return;
+        int biomeIndex = biomeHolder.BiomeIndex;
+        if (!IsSupportedBiome(biomeIndex, BiomeHolder.GreeceBiomeIndex)) return;
+        bool applyGreekScale = biomeIndex == BiomeHolder.GreeceBiomeIndex;
 
         // 联机 fail-closed（见类注释）。环境态：不消费守卫。
         if (NetworkBigBoss.IsOnline)
@@ -175,7 +196,7 @@ public static class PatchWorld_FarmCats
         var farmhouses = UnityEngine.Object.FindObjectsOfType<Farmhouse>();
         if (farmhouses == null || farmhouses.Length == 0) return; // 本岛暂无农舍，下次加载再试
 
-        Cat catPrefab = ResolveNorseCatPrefab();
+        Cat catPrefab = ResolveCatPrefab(biomeIndex, out string prefabLabel);
         if (catPrefab == null)
         {
             // 资产未就绪等瞬时故障：不消费守卫，下次关卡加载自动重试。
@@ -183,7 +204,7 @@ public static class PatchWorld_FarmCats
             {
                 _loggedNoPrefab = true;
                 KingdomEnhancedPlugin.Instance?.LogSource.LogWarning(
-                    "[FarmCats] norse cat prefab not resolved; skipping this load");
+                    "[FarmCats] " + prefabLabel + " cat prefab not resolved; skipping this load");
             }
             return;
         }
@@ -220,7 +241,7 @@ public static class PatchWorld_FarmCats
                     if (cat == null || cat.gameObject == null || !cat.gameObject.activeInHierarchy || !cat.domesticated || cat.farmHouse != farmhouse)
                         continue;
                     existing++;
-                    EnsureCatScale(cat); // 读档恢复的猫没走生成路径，幂等补缩放
+                    if (applyGreekScale) EnsureCatScale(cat); // 希腊读档猫幂等补缩放
                     if (IsRetirableModCat(cat)) modCats.Add(cat);
                     else nativeCount++;
                 }
@@ -247,7 +268,7 @@ public static class PatchWorld_FarmCats
             int toSpawn = CatsPerFarmhouse - (existing - removedHere);
             for (int n = 0; n < toSpawn; n++)
             {
-                if (TrySpawnFarmCat(catPrefab, farmhouse, layer, out bool deferred)) spawned++;
+                if (TrySpawnFarmCat(catPrefab, farmhouse, layer, applyGreekScale, out bool deferred)) spawned++;
                 deferredBirth |= deferred;
             }
         }
@@ -257,7 +278,7 @@ public static class PatchWorld_FarmCats
 
         KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
             "[FarmCats] spawned " + spawned + ", retired " + retired
-            + " cats at " + farmhouses.Length + " farmhouses (norse prefab)");
+            + " cats at " + farmhouses.Length + " farmhouses (" + prefabLabel + " prefab, biome=" + biomeIndex + ")");
     }
 
     /// <summary>
@@ -353,13 +374,13 @@ public static class PatchWorld_FarmCats
     }
 
     /// <summary>
-    /// 生成一只驯化北境猫（Mono 版 SpawnCatsInGreece 内循环体语义 + 原生生成配方）：
+    /// 生成一只驯化农舍猫（Mono 版 SpawnCatsInGreece 内循环体语义 + 原生生成配方）：
     /// 位置农舍 ±4、y+0.5；Pool.SpawnOrInstantiate&lt;Cat&gt;（GreedBuybackTrader.cs
     /// 原生逐字同款——池化/NetID 注册(Dynamic)/激活全部原生一体）；随后
     /// domesticated/farmHouse/白色 interop 直写。任何一步失败销毁半成品猫
-    /// （fail-closed，不留非驯化流浪北境猫）。
+    /// （fail-closed，不留非驯化流浪猫）。
     /// </summary>
-    private static bool TrySpawnFarmCat(Cat prefab, Farmhouse farmhouse, Transform layer, out bool deferred)
+    private static bool TrySpawnFarmCat(Cat prefab, Farmhouse farmhouse, Transform layer, bool applyGreekScale, out bool deferred)
     {
         deferred = false;
         Vector3 position = farmhouse.transform.position;
@@ -394,7 +415,7 @@ public static class PatchWorld_FarmCats
             cat.domesticated = true;        // interop 暴露的属性 setter（原生私有 set）
             cat.farmHouse = farmhouse;      // 私有字段 interop 直写 → ShouldFarmCat 立即成立
             cat.SetColor(Color.white);      // 白色标记（Mono 版 SetFromSavedState 兜底同值）
-            EnsureCatScale(cat);
+            if (applyGreekScale) EnsureCatScale(cat);
             return true;
         }
         catch (Exception e)
@@ -406,12 +427,51 @@ public static class PatchWorld_FarmCats
         }
     }
 
+    private static Cat ResolveCatPrefab(int biomeIndex, out string prefabLabel)
+    {
+        if (biomeIndex == BiomeHolder.GreeceBiomeIndex)
+        {
+            prefabLabel = "norse";
+            return ResolveNorseCatPrefab();
+        }
+
+#if !ANDROID
+        if (biomeIndex == EgyptBiomeIndex)
+        {
+            prefabLabel = "egypt";
+            if (_egyptCatPrefab != null) return _egyptCatPrefab;
+
+            GameObject prefab = Resources.Load<GameObject>(EgyptCatResourcePath);
+            Cat cat = prefab != null ? prefab.GetComponent<Cat>() : null;
+            if (cat != null)
+            {
+                _egyptCatPrefab = cat;
+                KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
+                    "[FarmCats] resolved Egypt cat prefab via " + EgyptCatResourcePath);
+                return cat;
+            }
+
+            if (!_loggedEgyptCatFallback)
+            {
+                _loggedEgyptCatFallback = true;
+                KingdomEnhancedPlugin.Instance?.LogSource.LogWarning(
+                    "[FarmCats] Egypt cat prefab not resolved; trying the Norse prefab");
+            }
+            prefabLabel = "norse-fallback";
+            return ResolveNorseCatPrefab();
+        }
+#endif
+
+        prefabLabel = null;
+        return null;
+    }
+
     /// <summary>
     /// 猫 prefab 解析（2026-08-30 返修：主路径换原生正规路径）。
     /// 主路径：Holder.catPrefab（Holder 公开字段）——原生消费者
     /// BombablePortal / GreedBuybackTrader 赎回被偷猫均直接
     /// Pool.Spawn&lt;OrInstantiate&gt;&lt;Cat&gt;(holder.catPrefab, ...) 不做 biome swap；
-    /// 猫只有一个变体（_norselands 动画），Holder 字段就是它。
+    /// 2.4.0 的 Holder 字段指向北境猫（_norselands 动画）。
     /// 兜底（防御性，正常永不应命中）：初版的北境 BiomeData 双机制——实机日志
     /// 实锤 "[FarmCats] norse cat prefab not resolved"，2.4.0 资产里
     /// uniqueCharacters/prefabSwapPool 均解析不到猫，降级保留只为 holder 字段
