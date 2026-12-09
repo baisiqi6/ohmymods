@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using HarmonyLib;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using UnityEngine;
 
 namespace KingdomEnhancedMod;
 
@@ -12,7 +15,32 @@ namespace KingdomEnhancedMod;
 [HarmonyPatch(typeof(DroppableRegistrar), nameof(DroppableRegistrar.ReassignClaimers))]
 internal static class PatchPerformance_ToolAssignment
 {
-    private static readonly HashSet<IntPtr> LoggedRegistrars = new();
+    private static readonly Dictionary<IntPtr, int> RegistrarSlowPassCounts = new();
+    private static readonly List<float> EnemyXs = new();
+    private static readonly List<float> PortalXs = new();
+    private static readonly List<float> SpawnerXs = new();
+
+    private static readonly IntPtr ArcherClass = ResolveNativeClass<Archer>();
+    private static readonly IntPtr WorkerClass = ResolveNativeClass<Worker>();
+    private static readonly IntPtr KnightClass = ResolveNativeClass<Knight>();
+    private static readonly IntPtr BerserkerClass = ResolveNativeClass<Berserker>();
+    private static readonly IntPtr PeasantClass = ResolveNativeClass<Peasant>();
+    private static readonly IntPtr WarriorPeasantClass = ResolveNativeClass<WarriorPeasant>();
+#if KTC_GAME_248 || KTC_GAME_250
+    private static readonly IntPtr FarmerClass = ResolveNativeClass<Farmer>();
+    private static readonly IntPtr JavelinThrowerClass = ResolveNativeClass<JavelinThrower>();
+#endif
+
+    private static IntPtr ResolveNativeClass<T>()
+    {
+        IntPtr ptr = Il2CppClassPointerStore<T>.NativeClassPtr;
+        if (ptr == IntPtr.Zero)
+        {
+            System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(T).TypeHandle);
+            ptr = Il2CppClassPointerStore<T>.NativeClassPtr;
+        }
+        return ptr;
+    }
 
     private static JobAssigner _solver;
     private static JobAssigner.ComputeCost _reverseCostDelegate;
@@ -41,7 +69,7 @@ internal static class PatchPerformance_ToolAssignment
 
         try
         {
-            if (!TrySnapshotRegistrar(__instance, out var carriers, out var droppables))
+            if (!TrySnapshotRegistrar(__instance, out var carriers, out var droppables, out var carrierKinds))
                 return true;
 
             IntPtr registrarPointer = __instance.Pointer;
@@ -63,7 +91,8 @@ internal static class PatchPerformance_ToolAssignment
                 (c, d) => carriers[c].IsTargetingDroppable(droppables[d]),
                 __instance.CalculateCarrierScore,
                 Solve,
-                out var assignment))
+                out var assignment,
+                carrierKinds))
                 return NetworkBigBoss.HasWorldAuth;
 
             var desired = new Droppable[carriers.Length];
@@ -99,7 +128,7 @@ internal static class PatchPerformance_ToolAssignment
                 if (transform == null)
                     return false;
 
-                candidate = new ToolAssignmentPolicy.Candidate(transform.position.x, ToolAssignmentPolicy.IsGlobalRange(tag));
+                candidate = new ToolAssignmentPolicy.Candidate(PositionX(transform), ToolAssignmentPolicy.IsGlobalRange(tag), false, tag);
                 return true;
             }
 
@@ -125,10 +154,12 @@ internal static class PatchPerformance_ToolAssignment
 
                 bool wallExempt = false;
 #if KTC_GAME_248 || KTC_GAME_250
-                wallExempt = checkWallExemption && transform.TryGetComponent<JavelinThrower>(out _);
+                CarrierKind kind = carrierKinds[index];
+                wallExempt = checkWallExemption && (kind == CarrierKind.JavelinThrower
+                    || (kind == CarrierKind.Unknown && transform.TryGetComponent<JavelinThrower>(out _)));
 #endif
                 snapshot = new ToolAssignmentPolicy.Carrier(
-                    transform.position.x, carrier.ToolSpotRange, carrier.StateChangePenalty, wallExempt);
+                    PositionX(transform), carrier.ToolSpotRange, carrier.StateChangePenalty, wallExempt);
                 return true;
             }
         }
@@ -145,6 +176,15 @@ internal static class PatchPerformance_ToolAssignment
         }
     }
 
+    private static float PositionX(Transform transform)
+    {
+#if IL2CPP
+        return Il2CppFastRead.Position(transform).x;
+#else
+        return transform.position.x;
+#endif
+    }
+
     private static bool TrySnapshotDangers(Managers managers, Kingdom kingdom, out ToolAssignmentPolicy.Dangers dangers)
     {
         dangers = default;
@@ -158,49 +198,81 @@ internal static class PatchPerformance_ToolAssignment
         if (enemies == null || portals == null || spawners == null)
             return false;
 
-        var enemyXs = new List<float>();
-        foreach (var enemy in enemies)
+        EnemyXs.Clear();
+        PortalXs.Clear();
+        SpawnerXs.Clear();
+
+        // Enemies and portals are native hash sets. Copy to indexable arrays
+        // so their IL2CPP enumerators never enter this scan.
+        int enemyCount = enemies.Count;
+        var enemySnapshot = enemyCount == 0 ? null : new Il2CppReferenceArray<Enemy>(enemyCount);
+        if (enemySnapshot != null)
+            enemies.CopyTo(enemySnapshot, 0);
+        for (int i = 0; i < enemyCount; i++)
         {
+            var enemy = enemySnapshot[i];
             var transform = enemy != null ? enemy.transform : null;
             if (transform == null)
                 return false;
             if (Enemy.IsActiveThreat(enemy))
-                enemyXs.Add(transform.position.x);
+                EnemyXs.Add(PositionX(transform));
         }
 
-        var portalXs = new List<float>();
-        foreach (var portal in portals)
+        int portalCount = portals.Count;
+        var portalSnapshot = portalCount == 0 ? null : new Il2CppReferenceArray<Portal>(portalCount);
+        if (portalSnapshot != null)
+            portals.CopyTo(portalSnapshot, 0);
+        for (int i = 0; i < portalCount; i++)
         {
+            var portal = portalSnapshot[i];
             var transform = portal != null ? portal.transform : null;
             if (transform == null)
                 return false;
-            portalXs.Add(transform.position.x);
+            PortalXs.Add(PositionX(transform));
         }
 
-        var spawnerXs = new List<float>();
-        foreach (var spawner in spawners)
+        for (int i = 0, n = spawners.Count; i < n; i++)
         {
+            var spawner = spawners[i];
             var transform = spawner != null ? spawner.transform : null;
             if (transform == null)
                 return false;
             if (EnemyWaveSpawner.IsActiveThreat(spawner))
-                spawnerXs.Add(transform.position.x);
+                SpawnerXs.Add(PositionX(transform));
         }
 
         dangers = new ToolAssignmentPolicy.Dangers(
-            new ToolAssignmentPolicy.DangerAxis(enemyXs.ToArray()),
-            new ToolAssignmentPolicy.DangerAxis(portalXs.ToArray()),
-            new ToolAssignmentPolicy.DangerAxis(spawnerXs.ToArray()));
+            new ToolAssignmentPolicy.DangerAxis(EnemyXs.ToArray()),
+            new ToolAssignmentPolicy.DangerAxis(PortalXs.ToArray()),
+            new ToolAssignmentPolicy.DangerAxis(SpawnerXs.ToArray()));
         return true;
+    }
+
+    private static CarrierKind ClassifyCarrier(IntPtr pointer)
+    {
+        IntPtr nativeClass = IL2CPP.il2cpp_object_get_class(pointer);
+        if (nativeClass == IntPtr.Zero) return CarrierKind.Unknown;
+        if (nativeClass == ArcherClass) return CarrierKind.Archer;
+        if (nativeClass == WorkerClass) return CarrierKind.Worker;
+        if (nativeClass == KnightClass) return CarrierKind.Knight;
+        if (nativeClass == BerserkerClass) return CarrierKind.Berserker;
+        if (nativeClass == PeasantClass || nativeClass == WarriorPeasantClass) return CarrierKind.Peasant;
+#if KTC_GAME_248 || KTC_GAME_250
+        if (nativeClass == FarmerClass) return CarrierKind.Farmer;
+        if (nativeClass == JavelinThrowerClass) return CarrierKind.JavelinThrower;
+#endif
+        return CarrierKind.Unknown;
     }
 
     private static bool TrySnapshotRegistrar(
         DroppableRegistrar registrar,
         out IDroppableCarrier[] carriers,
-        out Droppable[] droppables)
+        out Droppable[] droppables,
+        out CarrierKind[] carrierKinds)
     {
         carriers = null;
         droppables = null;
+        carrierKinds = null;
 
         try
         {
@@ -221,13 +293,16 @@ internal static class PatchPerformance_ToolAssignment
             int droppableCount = registrar._droppedItemList.Count;
             carriers = new IDroppableCarrier[carrierCount];
             droppables = new Droppable[droppableCount];
+            carrierKinds = new CarrierKind[carrierCount];
 
             for (int i = 0; i < carrierCount; i++)
             {
                 IDroppableCarrier carrier = registrar._registeredCarriers[i];
-                if (carrier == null || carrier.Pointer == IntPtr.Zero)
+                IntPtr pointer = carrier?.Pointer ?? IntPtr.Zero;
+                if (pointer == IntPtr.Zero)
                     return false;
                 carriers[i] = carrier;
+                carrierKinds[i] = ClassifyCarrier(pointer);
             }
 
             for (int i = 0; i < droppableCount; i++)
@@ -244,6 +319,7 @@ internal static class PatchPerformance_ToolAssignment
         {
             carriers = null;
             droppables = null;
+            carrierKinds = null;
             return false;
         }
     }
@@ -338,10 +414,22 @@ internal static class PatchPerformance_ToolAssignment
         ToolAssignmentPolicy.Assignment assignment,
         long elapsedTicks)
     {
-        if (!LoggedRegistrars.Add(registrarPointer))
-            return;
-
         double elapsedMilliseconds = elapsedTicks * 1000d / Stopwatch.Frequency;
+        if (!RegistrarSlowPassCounts.TryAdd(registrarPointer, 0))
+        {
+            if (elapsedMilliseconds >= 5.0 && RegistrarSlowPassCounts[registrarPointer] < 3)
+            {
+                RegistrarSlowPassCounts[registrarPointer]++;
+                KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
+                    "[ToolAssignment] slow warm pass: carriers=" + carriers
+                    + " rawDroppables=" + rawDroppables
+                    + " eligibleDroppables=" + assignment.EligibleCount
+                    + " canPickupCalls=" + assignment.CanPickupCalls
+                    + " elapsed=" + elapsedMilliseconds.ToString("F3") + "ms");
+            }
+            return;
+        }
+
         KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
             "[ToolAssignment] sparse replacement active: carriers=" + carriers
             + " rawDroppables=" + rawDroppables

@@ -47,6 +47,47 @@ internal static class Program
             Check(actual == expected, $"{label} ({biome}, {greece}): expected {expected}, got {actual}");
         }
 
+        var cache = new ShieldWallPollCache();
+        var left = new IntPtr(1);
+        var right = new IntPtr(2);
+        var world = new IntPtr(10);
+        var nextWorld = new IntPtr(11);
+
+        cache.Store(left, world, 2f, true);
+        cache.Store(right, world, 2f, false);
+        Check(cache.TryGet(left, world, 2.125f, out bool leftResult) && leftResult, "true result hits within 0.25s");
+        Check(cache.TryGet(right, world, 2.125f, out bool rightResult) && !rightResult, "second activator independently caches false");
+        Check(!cache.TryGet(left, world, 2.25f, out _), "repeated hits do not extend the 0.25s TTL");
+
+        cache.Store(left, world, 3f, true);
+        cache.Store(right, world, 3f, false);
+        cache.Invalidate(left);
+        Check(!cache.TryGet(left, world, 3f, out _) && cache.TryGet(right, world, 3f, out _),
+            "invalidation immediately removes only the affected activator");
+        Check(!cache.TryGet(right, nextWorld, 3f, out _), "world change invalidates cached results");
+        cache.Store(right, nextWorld, 3f, true);
+        Check(cache.TryGet(right, nextWorld, 3f, out rightResult) && rightResult, "new world records its own result");
+        Check(!cache.TryGet(right, nextWorld, 0f, out _), "time rollback invalidates a newer result");
+        Check(!cache.TryGet(right, nextWorld, 3f, out _), "a rolled-back result cannot become valid again");
+
+        cache.Clear();
+        for (int i = 1; i <= 17; i++)
+            cache.Store(new IntPtr(i), world, 1f, true);
+        int hits = 0;
+        for (int i = 1; i <= 17; i++)
+            if (cache.TryGet(new IntPtr(i), world, 1f, out _)) hits++;
+        Check(hits <= 16 && cache.TryGet(new IntPtr(17), world, 1f, out _), "cache remains bounded and newest entry hits");
+        cache.Clear();
+        Check(!cache.TryGet(new IntPtr(17), world, 1f, out _), "clear removes all entries");
+
+        cache.Store(IntPtr.Zero, world, 1f, true);
+        cache.Store(left, world, float.NaN, true);
+        cache.Store(right, world, 1f, true);
+        cache.Store(right, world, float.PositiveInfinity, false);
+        Check(!cache.TryGet(IntPtr.Zero, world, 1f, out _) && !cache.TryGet(left, world, 1f, out _)
+            && !cache.TryGet(right, world, float.NaN, out _)
+            && cache.TryGet(right, world, 1f, out rightResult) && rightResult, "zero pointers and nonfinite times cannot store or hit");
+
         Console.WriteLine($"RESULT: {passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }

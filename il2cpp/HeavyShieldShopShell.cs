@@ -155,7 +155,11 @@ internal static class HeavyShieldShopShell
         bool sameWorld = context && hasShop && _object != null && _kingdom != null && _layer != null
 #endif
             && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer && _shopAtlas == CurrentShopAtlas();
+#if IL2CPP
+        var state = context ? Il2CppFastRead.GameState(Managers.Inst.game) : default;
+#else
         var state = context ? Managers.Inst.game.state : default;
+#endif
         return new HeroShopRetention.Probe
         {
 #if IL2CPP
@@ -746,17 +750,18 @@ internal static class HeavyShieldShopShell
     {
         if (_greekV2 != null)
         {
-            _greekV2.TickMerchant(Time.time);
+            float now = VisualTime();
+            _greekV2.TickMerchant(now);
             var greekView = HeavyShieldIdentity.GetQuotaView();
             _greekV2.TickShield(greekView.Ready, greekView.Unknown, greekView.MoldUnlocked, greekView.LeftExtra, greekView.RightExtra,
-                greekView.LeftOccupied, greekView.RightOccupied, Time.time);
+                greekView.LeftOccupied, greekView.RightOccupied, now);
             return;
         }
         if (_renderers == null || _renderers.Length != 4) return;
         if (HeavyShieldArtLayout.TryGetSequence(_shopAtlas, "merchant", out var sequence) && sequence.Count > 0)
         {
             float fps = float.IsFinite(sequence.Fps) && sequence.Fps > 0f ? sequence.Fps : 8f;
-            int offset = (int)(Time.time * fps) % sequence.Count;
+            int offset = (int)(VisualTime() * fps) % sequence.Count;
             if (offset != _merchantFrame && TrySequenceFrame(_shopAtlas, "merchant", offset, out int frame) && TryLayerSprite(_shopAtlas, frame, out var sprite))
             { _renderers[2].sprite = sprite; _merchantFrame = offset; }
         }
@@ -768,10 +773,24 @@ internal static class HeavyShieldShopShell
         if (fixture != _fixturesFrame && TrySequenceFrame(_shopAtlas, "fixtures", fixture, out int fixtures) && TryLayerSprite(_shopAtlas, fixtures, out var image))
         { _renderers[1].sprite = image; _fixturesFrame = fixture; }
     }
+    private static float VisualTime()
+    {
+#if IL2CPP
+        return Il2CppFastRead.TimeNow();
+#else
+        return Time.time;
+#endif
+    }
+
     private static void MaintainBowPrefab()
     {
-        if (Time.unscaledTime < _nextBowCheck) return;
-        _nextBowCheck = Time.unscaledTime + .5f;
+#if IL2CPP
+        float now = Il2CppFastRead.UnscaledTimeNow();
+#else
+        float now = Time.unscaledTime;
+#endif
+        if (now < _nextBowCheck) return;
+        _nextBowCheck = now + .5f;
         _bowUsableCached = BowUsable();
         if (_bowUsableCached) return;
         _bowPrefab = null; _bowPool = null; _pools = null; _bowPrefabId = 0;
