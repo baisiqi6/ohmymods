@@ -17,7 +17,12 @@ public static class Cases
         fixture.Tick();
         if (cat.fsm._executeQueuedState || cat.mover.movingToGoal)
             throw new InvalidOperationException("Expected a consumed native queue with no fresh goal");
-        if (!KingdomEnhancedPlugin.Instance.LogSource.Lines.Any(line => line.Contains("native restart consumed")))
-            throw new InvalidOperationException("Non-moving Pending cat did not acknowledge its restart");
+        if (cat.ResetCalls != 1 || cat.PlayCalls != 1 || cat.Catches != 0)
+            throw new InvalidOperationException("Native queue consumption repeated cleanup or advanced the old wait");
+
+        cat.mover.SetGoal(10f, 0.6f);
+        fixture.Tick();
+        if (cat.mover._goalPosition != 4f)
+            throw new InvalidOperationException("Patrol did not resume after native restart with no fresh goal");
     }
 }

@@ -35,6 +35,8 @@ internal static class FarmMailboxRuntime
         internal Transform PigeonTransform;
         internal Sprite BoxFrame;
         internal Sprite PigeonFrame;
+        internal bool? LastFacingRight;
+        internal float LastAlpha = float.NaN, LastPigeonX = float.NaN, LastPigeonY = float.NaN;
         internal Vector3 Anchor;
         internal int Style;
         internal bool Seen;
@@ -123,15 +125,16 @@ internal static class FarmMailboxRuntime
         bool playing = state == Game.State.Playing && Il2CppFastRead.TimeScale() > 0f;
         bool saving = _saveDepth != 0 || IslandSaveData.isSavingGame;
         float dt = playing ? Il2CppFastRead.DeltaTime() : 0f;
-        _bankerReady = playing && !saving && Farms.Count != 0
-            && CoinCourierBankScope.TryGetCurrentAuthorityBanker(kingdom, out _, out _);
         PruneSlots(checkSnapshot: false);
+        if (Farms.Count == 0) _bankerReady = false;
 
         float now = Il2CppFastRead.UnscaledTimeNow();
         if (playing && !saving && now >= _nextScan)
         {
             _nextScan = now + FarmScanInterval;
             SyncFarmhouses();
+            _bankerReady = Farms.Count != 0
+                && CoinCourierBankScope.TryGetCurrentAuthorityBanker(kingdom, out _, out _);
         }
 
         foreach (MailboxSlot slot in Farms.Values)
@@ -153,7 +156,7 @@ internal static class FarmMailboxRuntime
                 Render(slot);
             }
 
-            bool blocked = !_bankerReady || !slot.Actor.IsAcceptingPayment || slot.WalletFault;
+            bool blocked = !playing || saving || !_bankerReady || !slot.Actor.IsAcceptingPayment || slot.WalletFault;
             if (slot.Payable.forceBlockPayment != blocked) slot.Payable.forceBlockPayment = blocked;
         }
         FarmMailboxVisuals.Tick(dt);
@@ -170,18 +173,27 @@ internal static class FarmMailboxRuntime
         if (ModConfig.Enabled?.Value != true || Il2CppFastRead.IsOnline() || !Il2CppFastRead.HasWorldAuth())
             return false;
         Managers managers = Managers.Inst;
-        if (managers == null || managers.game == null) return false;
-        state = Il2CppFastRead.GameState(managers.game);
+        if (!Live(managers)) return false;
+        Game game = managers.game;
+        if (!Live(game)) return false;
+        state = Il2CppFastRead.GameState(game);
         if (state != Game.State.Playing && state != Game.State.Menu) return false;
         world = managers.world;
         kingdom = managers.kingdom;
-        layer = world == null ? null : world.gameLayer;
+        layer = Live(world) ? world.gameLayer : null;
         postbox = NetworkPostbox.Instance;
-        return kingdom != null && layer != null && layer.gameObject.activeInHierarchy && postbox != null;
+        return Live(kingdom) && Live(layer) && Il2CppFastRead.ActiveInHierarchy(layer.gameObject) && postbox != null;
     }
 
+    private static bool Live(UnityEngine.Object value)
+#if IL2CPP
+        => Il2CppFastRead.IsLive(value);
+#else
+        => value != null;
+#endif
+
     private static bool Same(UnityEngine.Object left, UnityEngine.Object right)
-        => left != null && right != null && Same((Il2CppObjectBase)left, right);
+        => Live(left) && Live(right) && Same((Il2CppObjectBase)left, right);
 
     private static bool Same(Il2CppObjectBase left, Il2CppObjectBase right)
         => left != null && right != null && left.Pointer != IntPtr.Zero && left.Pointer == right.Pointer;
@@ -228,7 +240,7 @@ internal static class FarmMailboxRuntime
         foreach (var pair in Farms)
         {
             MailboxSlot slot = pair.Value;
-            if (slot.Retiring || slot.Farm == null || slot.Root == null || slot.Payable == null
+            if (slot.Retiring || !Live(slot.Farm) || !Live(slot.Root) || !Live(slot.Payable)
                 || (checkSnapshot && !slot.Seen))
                 Retire(slot, "farm-removed");
             if (slot.Retired) Removed.Add(pair.Key);
@@ -387,9 +399,25 @@ internal static class FarmMailboxRuntime
             slot.PigeonRenderer.sprite = pigeon;
             slot.PigeonFrame = pigeon;
         }
-        slot.PigeonRenderer.flipX = !actor.FacingRight;
-        slot.PigeonRenderer.color = new Color(1f, 1f, 1f, actor.PigeonAlpha);
-        slot.PigeonTransform.position = new Vector3(actor.PigeonX, actor.PigeonY, slot.Anchor.z);
+        bool facingRight = actor.FacingRight;
+        if (slot.LastFacingRight != facingRight)
+        {
+            slot.PigeonRenderer.flipX = !facingRight;
+            slot.LastFacingRight = facingRight;
+        }
+        float alpha = actor.PigeonAlpha;
+        if (slot.LastAlpha != alpha)
+        {
+            slot.PigeonRenderer.color = new Color(1f, 1f, 1f, alpha);
+            slot.LastAlpha = alpha;
+        }
+        float x = actor.PigeonX, y = actor.PigeonY;
+        if (slot.LastPigeonX != x || slot.LastPigeonY != y)
+        {
+            slot.PigeonTransform.position = new Vector3(x, y, slot.Anchor.z);
+            slot.LastPigeonX = x;
+            slot.LastPigeonY = y;
+        }
     }
 
     private static bool HeaderMatches(MailboxSlot slot)
@@ -411,8 +439,9 @@ internal static class FarmMailboxRuntime
     {
         try
         {
-            if (!Owners.TryGetValue(owner, out MailboxSlot slot) || !_bankerReady
-                || !PaymentContext(slot) || !IsLocalPlayer(slot.Kingdom, player))
+            if (!Owners.TryGetValue(owner, out MailboxSlot slot)
+                || !PaymentContext(slot) || !IsLocalPlayer(slot.Kingdom, player)
+                || !CoinCourierBankScope.TryGetCurrentAuthorityBanker(slot.Kingdom, out _, out _))
                 return false;
 
             Wallet wallet = player.wallet;
@@ -426,7 +455,7 @@ internal static class FarmMailboxRuntime
             if (slot.Receipt.Payer != 0)
                 return slot.Receipt.IsArmedFor(payer) && Same(wallet, slot.PaymentWallet) && coins > 0;
 
-            return FarmMailboxPolicy.CanStartDeposit(true, true, true, false, _bankerReady, slot.Actor.Phase, coins);
+            return FarmMailboxPolicy.CanStartDeposit(true, true, true, false, true, slot.Actor.Phase, coins);
         }
         catch { return false; }
     }

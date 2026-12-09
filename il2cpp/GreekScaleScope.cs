@@ -766,6 +766,66 @@ internal static unsafe class Il2CppFastRead
             (delegate* unmanaged[Cdecl]<int, byte>)UnityTimeRead.Resolve("UnityEngine.Input::GetKeyDownInt");
     }
 
+    private static class RendererReadCalls
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> Enabled =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.Renderer::get_enabled_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int> SortingLayerID =
+            (delegate* unmanaged[Cdecl]<IntPtr, int>)UnityTimeRead.Resolve("UnityEngine.Renderer::get_sortingLayerID_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int> SortingOrder =
+            (delegate* unmanaged[Cdecl]<IntPtr, int>)UnityTimeRead.Resolve("UnityEngine.Renderer::get_sortingOrder_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> FlipX =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.SpriteRenderer::get_flipX_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> FlipY =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.SpriteRenderer::get_flipY_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int> Layer =
+            (delegate* unmanaged[Cdecl]<IntPtr, int>)UnityTimeRead.Resolve("UnityEngine.GameObject::get_layer_Injected");
+    }
+
+    internal static bool RendererEnabled(Renderer renderer)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        return RendererReadCalls.Enabled != null && ptr != IntPtr.Zero
+            ? RendererReadCalls.Enabled(ptr) != 0 : renderer.enabled;
+    }
+
+    internal static int RendererSortingLayerID(Renderer renderer)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        return RendererReadCalls.SortingLayerID != null && ptr != IntPtr.Zero
+            ? RendererReadCalls.SortingLayerID(ptr) : renderer.sortingLayerID;
+    }
+
+    internal static int RendererSortingOrder(Renderer renderer)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        return RendererReadCalls.SortingOrder != null && ptr != IntPtr.Zero
+            ? RendererReadCalls.SortingOrder(ptr) : renderer.sortingOrder;
+    }
+
+    internal static bool SpriteFlipX(SpriteRenderer renderer)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        return RendererReadCalls.FlipX != null && ptr != IntPtr.Zero
+            ? RendererReadCalls.FlipX(ptr) != 0 : renderer.flipX;
+    }
+
+#if !ANDROID
+    internal static bool SpriteFlipY(SpriteRenderer renderer)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        return RendererReadCalls.FlipY != null && ptr != IntPtr.Zero
+            ? RendererReadCalls.FlipY(ptr) != 0 : renderer.flipY;
+    }
+#endif
+
+    internal static int GameObjectLayer(GameObject obj)
+    {
+        IntPtr ptr = obj.m_CachedPtr;
+        return RendererReadCalls.Layer != null && ptr != IntPtr.Zero
+            ? RendererReadCalls.Layer(ptr) : obj.layer;
+    }
+
     internal static float UnscaledDeltaTimeNow() => FrameInputCalls.UnscaledDelta != null
         ? FrameInputCalls.UnscaledDelta() : Time.unscaledDeltaTime;
     internal static bool GetKey(KeyCode key) => FrameInputCalls.Key != null
@@ -996,6 +1056,45 @@ internal static unsafe class Il2CppFastRead
         Transform.get_localScale_Injected(ptr, out Vector3 scale);
         return scale;
     }
+
+    internal static Vector3 LocalPosition(Transform t)
+    {
+        IntPtr ptr = t.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return t.localPosition;
+#if KTC_GAME_250
+        // The 2.5 interop lane can target more than one generated assembly.
+        if (TransformReads.LocalPosition == null) return t.localPosition;
+        Vector3 position = default;
+        TransformReads.LocalPosition(ptr, &position);
+#else
+        Transform.get_localPosition_Injected(ptr, out Vector3 position);
+#endif
+        return position;
+    }
+
+    internal static Vector3 LossyScale(Transform t)
+    {
+        IntPtr ptr = t.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return t.lossyScale;
+#if KTC_GAME_250
+        if (TransformReads.LossyScale == null) return t.lossyScale;
+        Vector3 scale = default;
+        TransformReads.LossyScale(ptr, &scale);
+#else
+        Transform.get_lossyScale_Injected(ptr, out Vector3 scale);
+#endif
+        return scale;
+    }
+
+#if KTC_GAME_250
+    private static class TransformReads
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> LocalPosition =
+            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::get_localPosition_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> LossyScale =
+            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::get_lossyScale_Injected");
+    }
+#endif
 
     private static int _authFrame, _onlineFrame, _presentFrame, _caughtUpFrame, _biomeFrame;
     private static bool _authority, _online, _clientPresent, _clientCaughtUp;
