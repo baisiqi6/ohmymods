@@ -140,6 +140,7 @@ internal static class PatchDivine_AnubisFlail
             }
             return;
         }
+        _loggedPoolsNotReady = false;
 
         int generation = unchecked(++_nextGeneration);
         Generations[flail.Pointer] = generation;
