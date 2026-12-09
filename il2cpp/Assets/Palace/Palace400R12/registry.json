@@ -1499,7 +1499,7 @@
       "id": "well-quarter-house-shop",
       "kind": "environment-entity",
       "path": "entities/well-quarter-house-shop.png",
-      "SHA256": "a8513a94a0fdad526d8eb7a23c4e238d9118c4d8d148ed0c32df477dba5946c7",
+      "SHA256": "9f1ee1141af4c18f587a7440616fa6b6c9026d73aa0684da3209c1eea3076cfa",
       "size": [
         199,
         108
@@ -14783,5 +14783,5 @@
   "nativeAccepted": false,
   "readyForIsolatedIntegration": true,
   "runtimePaidEntryGateOwner": "main-runtime",
-  "paletteSHA256": "0f6b0858923ab2ecdd06b6f693b4ba4012604e4e965d7a2c5f27e5a8ca9c5b07"
+  "paletteSHA256": "384e7473f72a5bb226b611f80684d3db20da9f6abe356a17fa03e40c2b97833e"
 }

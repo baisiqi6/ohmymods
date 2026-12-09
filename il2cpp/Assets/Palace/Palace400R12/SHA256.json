@@ -69,7 +69,7 @@
   "entities/tower-west-covered-corridor.png": "b1689eacf9c9559d5fca2c717271a076db4779a426fa486da22b4afb188d6112",
   "entities/well-quarter-bookshop.png": "ff3220f211693342d22b341680e44e142031d1d23f993c3b2b889a50a7797150",
   "entities/well-quarter-draw-well.png": "b96be78b5eb05315d319330c105507b022dbe0e7dcaca6ca208fe9beee3024e9",
-  "entities/well-quarter-house-shop.png": "a8513a94a0fdad526d8eb7a23c4e238d9118c4d8d148ed0c32df477dba5946c7",
+  "entities/well-quarter-house-shop.png": "9f1ee1141af4c18f587a7440616fa6b6c9026d73aa0684da3209c1eea3076cfa",
   "entities/well-quarter-pharmacy.png": "5dc2b0801b3b7781a2e0a1abceaf3bb9d5976ce79e1817dc3f08da4a0cd33c24",
   "entities/well-quarter-residential-gate.png": "cd5d7d6d3f70253087030b6c3f911f236323a285ab2b448683d588762dd2ca0d",
   "entities/west-courtyard-gatehouse.png": "de46374d876ad098d7ef62909ceb8c5ea23bbd4787410f72524438bec6484612",
@@ -87,7 +87,7 @@
   "motion/lotus-flower-open.png": "5060b823fa235d1eb66ae03cd210e6c53b624d3e12cad91275a168d57a2cd7c3",
   "motion/lotus-leaf-curl.png": "99b17073038a12faf79ceaa2e87eb7989ae3fc36c490beb5dd16237faffb67fc",
   "motion/lotus-leaf-flat.png": "dc4488736502189208fe9497818f1ba3a7c72017a50b5b045434fcbe99e6051a",
-  "offline-approval.json": "d0ef2c83af5f6a3d79bd841cd190947168a6d86d555977b0c24cd78f41d95143",
-  "palette.json": "0f6b0858923ab2ecdd06b6f693b4ba4012604e4e965d7a2c5f27e5a8ca9c5b07",
-  "registry.json": "eb872aa629f0bda9cf8cddb77bf269ca6c50e046bd54ff80c0f2db78a16cbbdf"
+  "offline-approval.json": "ce4c8ff81a92898414fcfb32a04805842ed35c970e3c551f03d6f101077d2b52",
+  "palette.json": "384e7473f72a5bb226b611f80684d3db20da9f6abe356a17fa03e40c2b97833e",
+  "registry.json": "9c2ba82aa820f2491c5b787a3ea26bbb416ec1269a429ec179db660da00b2701"
 }
