@@ -113,6 +113,7 @@ public static class PatchRoles_KnightStyle
     private sealed class KnightStyleState
     {
         internal Knight Knight;
+        internal IntPtr KnightPointer;
         internal int StyleIndex = -1;
         internal bool HasStyle;
         internal RuntimeAnimatorController NativeKnightController; // 首次覆盖前缓存，Strip 恢复用
@@ -122,6 +123,7 @@ public static class PatchRoles_KnightStyle
     }
 
     private static readonly Dictionary<int, KnightStyleState> States = new();
+    private static readonly Dictionary<IntPtr, KnightStyleState> StatesByKnightPointer = new();
 
     // ---- 惰性静态资产（解析一次；未解析全时按间隔重试）----
     private static readonly RuntimeAnimatorController[] KnightControllers = new RuntimeAnimatorController[StyleCount];
@@ -690,24 +692,43 @@ public static class PatchRoles_KnightStyle
 
     private static KnightStyleState GetStyleState(Knight knight, int id)
     {
-        if (!States.TryGetValue(id, out KnightStyleState state))
+        IntPtr pointer = knight.Pointer;
+        if (States.TryGetValue(id, out KnightStyleState state))
         {
-            state = new KnightStyleState { Knight = knight };
-            States[id] = state;
-            return state;
+            if (state.KnightPointer == pointer)
+            {
+                state.Knight = knight;
+                return state;
+            }
+
+            RemoveStylePointer(state);
+            if (state.Knight != null)
+            {
+                // instanceID 被 Unity 复用给了不同对象：旧记录不可信，重置。
+                // 缩放守卫残留由本对象的 ApplyScale（按同 ID 重新注册/注销）自然收敛。
+                state = null;
+            }
         }
 
-        if (state.Knight != null && state.Knight.Pointer != knight.Pointer)
+        if (state == null)
         {
-            // instanceID 被 Unity 复用给了不同对象：旧记录不可信，重置。
-            // 缩放守卫残留由本对象的 ApplyScale（按同 ID 重新注册/注销）自然收敛。
-            state = new KnightStyleState { Knight = knight };
+            state = new KnightStyleState();
             States[id] = state;
-            return state;
         }
 
         state.Knight = knight;
+        state.KnightPointer = pointer;
+        if (pointer != IntPtr.Zero)
+            StatesByKnightPointer[pointer] = state;
         return state;
+    }
+
+    private static void RemoveStylePointer(KnightStyleState state)
+    {
+        if (state.KnightPointer != IntPtr.Zero
+            && StatesByKnightPointer.TryGetValue(state.KnightPointer, out KnightStyleState indexed)
+            && ReferenceEquals(indexed, state))
+            StatesByKnightPointer.Remove(state.KnightPointer);
     }
 
     private static Animator GetKnightAnimator(Knight knight)
@@ -864,6 +885,7 @@ public static class PatchRoles_KnightStyle
         finally
         {
             States.Remove(id);
+            RemoveStylePointer(state);
         }
     }
 
@@ -916,6 +938,7 @@ public static class PatchRoles_KnightStyle
             catch { }
         }
         States.Clear();
+        StatesByKnightPointer.Clear();
 
         // 随从诊断基线复位：新世界的计数从零开始，首轮即可输出一次
         _followerDiagHasBaseline = false;
@@ -1337,14 +1360,24 @@ public static class PatchRoles_KnightStyle
 
     internal static bool IsNorseStyleKnight(Knight knight)
     {
+        if (States.Count == 0 || ReferenceEquals(knight, null)) return false;
         try
         {
-            if (knight == null || knight.gameObject == null) return false;
-            if (!States.TryGetValue(knight.gameObject.GetInstanceID(),
-                out KnightStyleState state) || !state.HasStyle
-                || state.NeedsRederive || state.Knight == null
-                || state.Knight.Pointer != knight.Pointer) return false;
-            return state.StyleIndex == NorseStyleIndex;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(knight)) return false;
+#else
+            if (knight == null) return false;
+#endif
+            IntPtr pointer = knight.Pointer;
+            return pointer != IntPtr.Zero
+                && StatesByKnightPointer.TryGetValue(pointer, out KnightStyleState state)
+                && state.HasStyle && !state.NeedsRederive && state.StyleIndex == NorseStyleIndex
+                && state.KnightPointer == pointer
+#if IL2CPP
+                && Il2CppFastRead.IsLive(state.Knight);
+#else
+                && state.Knight != null;
+#endif
         }
         catch
         {

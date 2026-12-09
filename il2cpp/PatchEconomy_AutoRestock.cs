@@ -152,7 +152,12 @@ namespace KingdomEnhancedMod
                     for (int r = 0; r < RoleCount; r++) { _summary[r] = "已关闭"; _summaryKey[r] = null; }
                     return;
                 }
-                if (Time.timeScale <= 0f || managers.game == null
+#if IL2CPP
+                float timeScale = Il2CppFastRead.TimeScale();
+#else
+                float timeScale = Time.timeScale;
+#endif
+                if (timeScale <= 0f || managers.game == null
                     || managers.game.state != Game.State.Playing) return;
                 if (taxTick)
                 {
@@ -174,7 +179,12 @@ namespace KingdomEnhancedMod
                     }
                 }
                 if (!AnyReady()) return;
-                StepOrders(banker, managers, kingdom, world, Time.time);
+#if IL2CPP
+                float now = Il2CppFastRead.TimeNow();
+#else
+                float now = Time.time;
+#endif
+                StepOrders(banker, managers, kingdom, world, now);
                 if (!taxTick) return;
                 long settings = _lastSettings;
                 bool settingsChanged = false;
@@ -191,9 +201,9 @@ namespace KingdomEnhancedMod
                     || _lastSettings != settings || _lastBalance != banker._stashedCoins;
                 // A blocked shop may finish construction or player payment without a roster event.
                 // Retry only cached candidate targets; no actor/scene/registrar enumeration.
-                if (changed || Time.time >= _nextScanTime)
+                if (changed || now >= _nextScanTime)
                 {
-                    _nextScanTime = Time.time + ScanInterval;
+                    _nextScanTime = now + ScanInterval;
                     ScanAndAssign(banker, managers);
                     _needsPlan = false;
                     _lastVersion = countsVersion;

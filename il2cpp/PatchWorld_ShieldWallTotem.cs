@@ -76,15 +76,6 @@ public static class PatchWorld_ShieldWallTotem
     private static bool _loggedActiveFallback;
     private static bool _loggedPassiveFallback;
     private static bool _loggedNoFormationPrefab;
-    // 候选诊断（2026-09-23 用户报告"点亮守家图腾时旁边北境骑士未入墙、墙全工匠"）：
-    // 图腾征召会连续调用 CanJoinFormation（每骑士一次），把 2s 窗口内的连续过滤调用
-    // 视为一次征召 burst；下一次调用距上次 >2s 时先输出上一个 burst 的汇总再重置。
-    // 汇总=评估数/放行数/拦截数+拦截原因样本（≤6 条，KnightStyle.NorseGateReason）。
-    private static float _burstLastCallAt = -10f;
-    private static int _burstEvaluated, _burstPassed, _burstBlocked;
-    private static readonly System.Collections.Generic.List<string> _burstBlockReasons =
-        new System.Collections.Generic.List<string>();
-
     private static void LogInfo(string message)
     {
         KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[ShieldWallTotem] " + message);
@@ -237,52 +228,22 @@ public static class PatchWorld_ShieldWallTotem
     internal static void FilterShieldWallKnight(
         Knight knight, Formation.FormationType type, ref bool result)
     {
-        if (!result || knight == null || BiomeHolder.Inst == null
-            || !ShieldWallTotemPolicy.IsSupportedBiome(BiomeHolder.Inst.BiomeIndex, BiomeHolder.GreeceBiomeIndex))
+        if (!result || (type != Formation.FormationType.ActiveShieldWall
+            && type != Formation.FormationType.PassiveShieldWall) || ReferenceEquals(knight, null))
             return;
-        if (type != Formation.FormationType.ActiveShieldWall
-            && type != Formation.FormationType.PassiveShieldWall)
+
+#if IL2CPP
+        int biomeIndex = Il2CppFastRead.BiomeIndex();
+#else
+        BiomeHolder biomeHolder = BiomeHolder.Inst;
+        int biomeIndex = biomeHolder != null ? biomeHolder.BiomeIndex : -1;
+#endif
+        if (biomeIndex < 0 || !ShieldWallTotemPolicy.IsSupportedBiome(biomeIndex, BiomeHolder.GreeceBiomeIndex))
             return;
-        RecordCandidate(knight);
         if (PatchRoles_KnightStyle.IsNorseStyleKnight(knight)) return;
 
         result = false;
     }
-
-    private static void RecordCandidate(Knight knight)
-    {
-        float now = Time.unscaledTime;
-        if (now - _burstLastCallAt > 2f)
-        {
-            if (_burstEvaluated > 0)
-                LogInfo("shield-wall recruitment burst: evaluated=" + _burstEvaluated
-                    + " passed=" + _burstPassed + " blocked=" + _burstBlocked
-                    + (_burstBlockReasons.Count > 0
-                        ? " blockReasons=" + string.Join(",", _burstBlockReasons.ToArray())
-                        : ""));
-            _burstEvaluated = _burstPassed = _burstBlocked = 0;
-            _burstBlockReasons.Clear();
-        }
-        _burstLastCallAt = now;
-        _burstEvaluated++;
-        string reason = PatchRoles_KnightStyle.NorseGateReason(knight);
-        if (reason == "norse-ok") _burstPassed++;
-        else
-        {
-            _burstBlocked++;
-            if (_burstBlockReasons.Count < 6) _burstBlockReasons.Add(reason);
-            // 即时行（10s 限频）：点亮图腾的当下就能看到第一个被拦骑士的原因；
-            // 汇总行在下次征召 burst 开始时补出完整画面。
-            if (Time.unscaledTime - _lastImmediateBlockLog > 10f)
-            {
-                _lastImmediateBlockLog = Time.unscaledTime;
-                LogInfo("shield-wall knight blocked now: reason=" + reason
-                    + " (burst so far evaluated=" + _burstEvaluated + ")");
-            }
-        }
-    }
-
-    private static float _lastImmediateBlockLog = -10f;
 
     // ============================================================
     // prefab 解析（精确路径 + 窄目录兜底，30s 限频）
@@ -485,6 +446,97 @@ public static class Knight_CanJoinFormation_ShieldWallTotem_Patch
         {
             KingdomEnhancedPlugin.Instance?.LogSource.LogError(
                 "[ShieldWallTotem/knight-filter] " + e);
+        }
+    }
+}
+
+internal static class ShieldWallTotemPolling
+{
+    private static readonly ShieldWallPollCache Cache = new();
+    [ThreadStatic] private static int _canPayDepth;
+
+    private static float Now()
+    {
+#if IL2CPP
+        return Il2CppFastRead.UnscaledTimeNow();
+#else
+        return Time.unscaledTime;
+#endif
+    }
+
+    private static bool IsLive(UnityEngine.Object obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(obj);
+#else
+        return obj != null;
+#endif
+    }
+
+    private static IntPtr CurrentWorld()
+    {
+        Managers managers = Managers.Inst;
+        if (!IsLive(managers)) return IntPtr.Zero;
+        World world = managers.world;
+        return IsLive(world) ? world.Pointer : IntPtr.Zero;
+    }
+
+    [HarmonyPatch(typeof(PayableShieldWallActivator), "IsPayable")]
+    private static class IsPayablePatch
+    {
+        [HarmonyPrefix]
+        private static bool Prefix(PayableShieldWallActivator __instance, ref bool __result)
+        {
+            if (ModConfig.Enabled?.Value != true || !IsLive(__instance) || _canPayDepth > 0)
+                return true;
+            if (!Cache.TryGet(__instance.Pointer, CurrentWorld(), Now(), out bool cached))
+                return true;
+            __result = cached;
+            return false;
+        }
+
+        [HarmonyPostfix]
+        private static void Postfix(PayableShieldWallActivator __instance, bool __result, bool __runOriginal)
+        {
+            // Cache hits also run postfixes. Only a real evaluation can renew the TTL.
+            if (__runOriginal && ModConfig.Enabled?.Value == true && IsLive(__instance))
+                Cache.Store(__instance.Pointer, CurrentWorld(), Now(), __result);
+        }
+    }
+
+    [HarmonyPatch(typeof(PayableShieldWallActivator), nameof(PayableShieldWallActivator.CanPay))]
+    private static class CanPayPatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix() => _canPayDepth++;
+
+        [HarmonyFinalizer]
+        private static void Finalizer()
+        {
+            if (_canPayDepth > 0)
+                _canPayDepth--;
+        }
+    }
+
+    [HarmonyPatch(typeof(PayableShieldWallActivator), nameof(PayableShieldWallActivator.Pay))]
+    private static class PayPatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(PayableShieldWallActivator __instance)
+        {
+            if (!ReferenceEquals(__instance, null))
+                Cache.Invalidate(__instance.Pointer);
+        }
+    }
+
+    [HarmonyPatch(typeof(PayableShieldWallActivator), "OnDisable")]
+    private static class OnDisablePatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix(PayableShieldWallActivator __instance)
+        {
+            if (!ReferenceEquals(__instance, null))
+                Cache.Invalidate(__instance.Pointer);
         }
     }
 }

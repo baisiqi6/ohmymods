@@ -3,12 +3,24 @@ using System.Collections.Generic;
 
 namespace KingdomEnhancedMod;
 
+internal enum CarrierKind : byte
+{
+    Unknown = 0,
+    Peasant = 1,
+    Worker = 2,
+    Archer = 3,
+    Farmer = 4,
+    Knight = 5,
+    Berserker = 6,
+    JavelinThrower = 7
+}
+
 internal static class ToolAssignmentPolicy
 {
     internal const int MinimumCarrierCount = 32;
     internal const int MaximumScore = 10000;
 
-    internal readonly record struct Candidate(float X, bool GlobalRange, bool NeedsWallPenalty = false);
+    internal readonly record struct Candidate(float X, bool GlobalRange, bool NeedsWallPenalty = false, string Tag = null);
     internal readonly record struct Carrier(float X, float SpotRange, float StateChangePenalty = 0f, bool WallExempt = false);
     internal readonly record struct Assignment(
         int[] Targets, int CandidateCount, int EligibleCount, int CanPickupCalls, int FallbackScoreCalls, int DangerCount);
@@ -70,6 +82,20 @@ internal static class ToolAssignmentPolicy
 
     internal static bool IsGlobalRange(string tag) => tag == "PapyrusScroll";
 
+    internal static bool CanKindEverPickupTag(CarrierKind kind, string tag) => kind switch
+    {
+        CarrierKind.Archer => tag == "NpcShield",
+        CarrierKind.Farmer => tag == "PapyrusScroll",
+        CarrierKind.Knight => tag == "Armor",
+        CarrierKind.Berserker => tag == "BerserkerLeaderTool",
+        CarrierKind.JavelinThrower => tag == "Javelin",
+        CarrierKind.Worker => tag is "NpcShield" or "BerserkerTool" or "PapyrusScroll",
+        CarrierKind.Peasant => tag is not ("Bread" or "Cat" or "Crown"),
+        _ => true
+    };
+
+    private static int KindBit(CarrierKind kind) => 1 << (int)kind;
+
     internal static bool TryAssign(
         int carrierCount,
         int droppableCount,
@@ -81,19 +107,44 @@ internal static class ToolAssignmentPolicy
         Func<int, int, bool> isTargeting,
         Func<int, int, int> fallbackScore,
         Func<int, int, Func<int, int, int>, int[]> solve,
-        out Assignment assignment)
+        out Assignment assignment,
+        CarrierKind[] carrierKinds = null)
     {
         assignment = default;
         if (!ShouldReplace(carrierCount))
             return false;
+
+        bool filterKinds = carrierKinds != null && carrierKinds.Length == carrierCount;
+        int presentMask = 0;
+        int wantedMask = 0;
+        if (filterKinds)
+        {
+            for (int i = 0; i < carrierCount; i++)
+                presentMask |= KindBit(carrierKinds[i]);
+        }
 
         var candidates = new List<(int Index, Candidate Drop)>();
         for (int i = 0; i < droppableCount; i++)
         {
             if (!readDroppable(i, out Candidate? candidate))
                 return false;
-            if (candidate is Candidate drop)
-                candidates.Add((i, drop));
+            if (candidate is not Candidate drop)
+                continue;
+
+            if (filterKinds)
+            {
+                int compatibleMask = 0;
+                for (CarrierKind kind = CarrierKind.Unknown; kind <= CarrierKind.JavelinThrower; kind++)
+                {
+                    int bit = KindBit(kind);
+                    if ((presentMask & bit) != 0 && CanKindEverPickupTag(kind, drop.Tag))
+                        compatibleMask |= bit;
+                }
+                if (compatibleMask == 0)
+                    continue;
+                wantedMask |= compatibleMask;
+            }
+            candidates.Add((i, drop));
         }
 
         // -1 denotes the null target that the registrar applies to an unassigned carrier.
@@ -128,6 +179,8 @@ internal static class ToolAssignmentPolicy
         var unordered = new List<int>();
         for (int i = 0; i < carriers.Length; i++)
         {
+            if (filterKinds && (wantedMask & KindBit(carrierKinds[i])) == 0)
+                continue;
             if (!readCarrier(i, anyCandidateNeedsWallPenalty, out Carrier carrier))
                 return false;
 
@@ -207,6 +260,9 @@ internal static class ToolAssignmentPolicy
 
             void ScoreIfInRange(int carrierIndex, float dx)
             {
+                if (filterKinds && !CanKindEverPickupTag(carrierKinds[carrierIndex], drop.Tag))
+                    return;
+
                 Carrier carrier = carriers[carrierIndex];
                 // Keep unordered comparisons eligible, as in the native distance gate.
                 if (!drop.GlobalRange && dx > carrier.SpotRange)

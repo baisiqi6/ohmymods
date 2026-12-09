@@ -20,7 +20,8 @@ internal static class Program
             NonLocalAndUnorderedRanges, FloatBoundaries, InvalidSnapshots, PopulationBoundary,
             DenseFallback, CompetingTools, RandomizedFullMatrix, NearestCarrierPrunes,
             DangerIntervals, FiniteScoringFormula, NonFiniteScoreFallback, PigeonholeTopK, OutsideWallsCutoff,
-            NightWallSafetyThresholdRetention
+            NightWallSafetyThresholdRetention, EgyptCarrierPrefilter, IncompatibleCarrierKinds,
+            CarrierTagCompatibility, UnknownCarrierKind, MixedCarrierKinds
         };
         foreach (Action test in tests)
         {
@@ -481,6 +482,114 @@ internal static class Program
         fixture.CheckAgainstFullMatrix();
     }
 
+    private static void EgyptCarrierPrefilter()
+    {
+        CarrierKind[] kinds = Enumerable.Repeat(CarrierKind.Archer, 78)
+            .Concat(Enumerable.Repeat(CarrierKind.Farmer, 36))
+            .Concat(Enumerable.Repeat(CarrierKind.Knight, 10))
+            .Concat(Enumerable.Repeat(CarrierKind.JavelinThrower, 9))
+            .Concat(Enumerable.Repeat(CarrierKind.Worker, 9))
+            .Concat(Enumerable.Repeat(CarrierKind.Berserker, 7)).ToArray();
+        Drop[] drops = Enumerable.Repeat(new Drop("Cat", 134), 24)
+            .Concat(Enumerable.Repeat(new Drop("Bread", 134), 7))
+            .Concat(Enumerable.Repeat(new Drop("Bow", 134), 4))
+            .Concat(Enumerable.Repeat(new Drop("Hammer", 134), 4))
+            .Concat(Enumerable.Repeat(new Drop("Katana", 134), 4))
+            .Concat(new[] { new Drop("BerserkerTool", 133.25f), new Drop("BerserkerTool", 134.25f) }).ToArray();
+        var fixture = new Fixture(Enumerable.Range(0, kinds.Length).Select(i => (Carrier?)new Carrier(i, 500)).ToArray(), drops)
+        {
+            CarrierKinds = kinds,
+            CanPickup = (carrier, drop) => carrier is >= 133 and < 142 && drop >= 43
+        };
+
+        Assignment result = fixture.Apply();
+        Check(result.CandidateCount == 2 && fixture.CarrierReads == 9, "Egypt snapshot reads only nine workers for two tools");
+        Check(result.CanPickupCalls is > 0 and <= 18
+            && fixture.PickupReads.All(pair => pair.Carrier is >= 133 and < 142 && pair.Drop >= 43),
+            "only worker and BerserkerTool pairs reach pickup checks");
+        long cost = fixture.CheckAgainstFullMatrix();
+        Console.WriteLine($"  Egypt CarrierReads={fixture.CarrierReads}/149, CanPickupCalls={result.CanPickupCalls}, full-matrix cost={cost}");
+    }
+
+    private static void IncompatibleCarrierKinds()
+    {
+        Drop[] drops = Enumerable.Repeat(new Drop("Cat", 0), 24)
+            .Concat(Enumerable.Repeat(new Drop("Bread", 0), 7))
+            .Concat(Enumerable.Repeat(new Drop("Bow", 0), 4)).ToArray();
+        var fixture = new Fixture(Residents(), drops)
+        {
+            CarrierKinds = Enumerable.Repeat(CarrierKind.Archer, 32).ToArray(),
+            DangersValid = false,
+            CanPickup = (_, _) => false
+        };
+
+        Assignment result = fixture.Apply();
+        Check(result.CandidateCount == 0 && result.Targets.All(target => target == -1),
+            "incompatible tools leave every target clear");
+        Check(fixture.DangerReads == 0 && fixture.CarrierReads == 0 && fixture.PickupReads.Count == 0,
+            "incompatible tools skip danger, carrier, and pickup reads");
+        Console.WriteLine($"  Incompatible DangerReads={fixture.DangerReads}, CarrierReads={fixture.CarrierReads}, CanPickupCalls={result.CanPickupCalls}");
+    }
+
+    private static void CarrierTagCompatibility()
+    {
+        var cases = new (CarrierKind Kind, string[] Allowed, string[] Rejected)[]
+        {
+            (CarrierKind.Archer, new[] { "NpcShield" }, new[] { "Bow", "Armor" }),
+            (CarrierKind.Farmer, new[] { "PapyrusScroll" }, new[] { "Scythe", "NpcShield" }),
+            (CarrierKind.Knight, new[] { "Armor" }, new[] { "Sword", "NpcShield" }),
+            (CarrierKind.Berserker, new[] { "BerserkerLeaderTool" }, new[] { "BerserkerTool", "Armor" }),
+            (CarrierKind.JavelinThrower, new[] { "Javelin" }, new[] { "Bow", "NpcShield" }),
+            (CarrierKind.Worker, new[] { "NpcShield", "BerserkerTool", "PapyrusScroll" }, new[] { "Hammer", "BerserkerLeaderTool" }),
+            (CarrierKind.Peasant, new[] { "Bow", "Hammer", "Katana", "Javelin", "CustomTool", null },
+                new[] { "Bread", "Cat", "Crown" })
+        };
+        foreach (var (kind, allowed, rejected) in cases)
+        {
+            foreach (string tag in allowed)
+                Check(CanKindEverPickupTag(kind, tag), $"{kind} must keep {tag ?? "null"}");
+            foreach (string tag in rejected)
+                Check(!CanKindEverPickupTag(kind, tag), $"{kind} must reject {tag}");
+        }
+    }
+
+    private static void UnknownCarrierKind()
+    {
+        CarrierKind[] kinds = Enumerable.Repeat(CarrierKind.Knight, 32).ToArray();
+        kinds[31] = CarrierKind.Unknown;
+        var fixture = new Fixture(Residents(), new[] { new Drop("FutureTool", 31) })
+        {
+            CarrierKinds = kinds,
+            CanPickup = (carrier, _) => carrier == 31
+        };
+
+        Assignment result = fixture.Apply();
+        Check(CanKindEverPickupTag(CarrierKind.Unknown, null) && CanKindEverPickupTag(CarrierKind.Unknown, "Cat"),
+            "unknown kind defers to native even for missing tags and known exclusions of other kinds");
+        Check(fixture.CarrierReads == 1 && fixture.PickupReads.SequenceEqual(new[] { (31, 0) })
+            && result.Targets[31] == 0, "unknown carrier reads and receives a future tool");
+    }
+
+    private static void MixedCarrierKinds()
+    {
+        Carrier?[] carriers = Residents();
+        carriers[1] = new Carrier(1, float.NaN);
+        CarrierKind[] kinds = Enumerable.Repeat(CarrierKind.Archer, 32).ToArray();
+        kinds[2] = CarrierKind.Worker;
+        var fixture = new Fixture(carriers, new[] { new Drop("NpcShield", float.NaN), new Drop("BerserkerTool", 0),
+            new Drop("BerserkerTool", float.NaN) })
+        {
+            CarrierKinds = kinds,
+            CanPickup = (carrier, drop) => drop == 0 || carrier == 2
+        };
+
+        fixture.Apply();
+        Check(fixture.PickupReads.SequenceEqual(new[] { (2, 1) }),
+            "finite drop skips incompatible sorted and unordered carriers");
+        Check(fixture.ScoreReads.Count == 33 && fixture.ScoreReads.All(pair => pair.Drop == 0 || pair.Carrier == 2),
+            "nonfinite drop skips incompatible carriers before native fallback");
+    }
+
     private static Carrier?[] Residents(int count = 32)
         => Enumerable.Range(0, count).Select(i => (Carrier?)new Carrier(i, 2)).ToArray();
 
@@ -498,6 +607,7 @@ internal static class Program
         private readonly Drop[] _drops;
         public bool DangersValid = true;
         public bool KingdomSafe = true;
+        public CarrierKind[] CarrierKinds;
         public float[] EnemyXs = Array.Empty<float>();
         public float[] PortalXs = Array.Empty<float>();
         public float[] SpawnerXs = Array.Empty<float>();
@@ -527,7 +637,7 @@ internal static class Program
         public bool TryApply(out Assignment result)
         {
             if (!TryAssign(_carriers.Length, _drops.Length, ReadDrop, ReadDangerSnapshot, ReadWalls, ReadCarrier,
-                ReadPickup, ReadTargeting, ReadNativeScore, Solve, out result))
+                ReadPickup, ReadTargeting, ReadNativeScore, Solve, out result, CarrierKinds))
                 return false;
             Targets = result.Targets;
             return true;
@@ -643,7 +753,7 @@ internal static class Program
                 return true;
             if (!drop.X.HasValue)
                 return false;
-            candidate = new Candidate(drop.X.Value, IsGlobalRange(drop.Tag));
+            candidate = new Candidate(drop.X.Value, IsGlobalRange(drop.Tag), Tag: drop.Tag);
             return true;
         }
 

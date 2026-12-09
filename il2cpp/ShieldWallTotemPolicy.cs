@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+
 namespace KingdomEnhancedMod;
 
 internal static class ShieldWallTotemPolicy
@@ -13,5 +16,62 @@ internal static class ShieldWallTotemPolicy
 #else
         return biomeIndex == EgyptBiomeIndex;
 #endif
+    }
+}
+
+internal sealed class ShieldWallPollCache
+{
+    internal const float DefaultTtlSeconds = 0.25f;
+    private const int MaxEntries = 16;
+
+    private readonly record struct Entry(float RecordedAt, bool Result);
+
+    private readonly Dictionary<IntPtr, Entry> _entries = new(MaxEntries);
+    private IntPtr _world;
+
+    internal bool TryGet(IntPtr activator, IntPtr world, float now, out bool result)
+    {
+        result = false;
+        if (activator == IntPtr.Zero || !float.IsFinite(now))
+            return false;
+
+        UseWorld(world);
+        if (!_entries.TryGetValue(activator, out Entry entry))
+            return false;
+
+        if (now < entry.RecordedAt || now - entry.RecordedAt >= DefaultTtlSeconds)
+        {
+            Invalidate(activator);
+            return false;
+        }
+
+        result = entry.Result;
+        return true;
+    }
+
+    internal void Store(IntPtr activator, IntPtr world, float now, bool result)
+    {
+        if (activator == IntPtr.Zero || !float.IsFinite(now))
+            return;
+
+        UseWorld(world);
+        if (_entries.Count >= MaxEntries && !_entries.ContainsKey(activator))
+            _entries.Clear();
+        _entries[activator] = new Entry(now, result);
+    }
+
+    internal void Invalidate(IntPtr activator) => _entries.Remove(activator);
+
+    internal void Clear()
+    {
+        _entries.Clear();
+        _world = IntPtr.Zero;
+    }
+
+    private void UseWorld(IntPtr world)
+    {
+        if (_world == world) return;
+        _entries.Clear();
+        _world = world;
     }
 }
