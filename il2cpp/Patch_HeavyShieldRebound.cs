@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-#if ANDROID
+#if ANDROID && IL2CPP
 #if KTC_GAME_248 || KTC_GAME_250
 using PauseMotionRoutine = Il2Cpp.Troll._PauseMotion_d__117;
 #else

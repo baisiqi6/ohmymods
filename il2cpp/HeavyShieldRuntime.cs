@@ -802,7 +802,10 @@ internal static class HeavyShieldRuntime
         // Native Character.OnPreDamageInspired zeroes this request before HP damage.
         // Read the same native condition; let its callback and side effects run.
         if (e.Character.IsInspired()) return false;
-        var result = e.Policy.EvaluateHit(AndroidUnityCompat.UnscaledSeconds());
+        double now;
+        try { now = AndroidUnityCompat.UnscaledSeconds(); }
+        catch { now = double.NaN; }
+        var result = e.Policy.EvaluateHit(now);
         if (result == HeavyShieldBlockPolicy.HitResult.PassThrough) return false;
         // The life policy has committed this block. Persistence/visual feedback may
         // suspend later protection, but must never give this damage back to native.
@@ -826,6 +829,7 @@ internal static class HeavyShieldRuntime
                 result == HeavyShieldBlockPolicy.HitResult.ShieldBroken ? HeavyShieldAction.Break : HeavyShieldAction.Block);
         }
         catch { }
+        try { HeavyShieldActorVisuals.NotifySuccessfulBlock(e.Carrier, handle.Life); } catch { }
         return true;
     }
     private static void Retire(Entry e)
