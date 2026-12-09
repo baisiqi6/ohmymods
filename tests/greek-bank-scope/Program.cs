@@ -139,6 +139,69 @@ static class Program
             Harness.False(result, "claim result false");
         });
 
+        // -------------------------------------------------------------- payout
+        const int payout = 5;
+        Harness.Test("banker shortens the native payout wait once", () =>
+        {
+            Banker banker = Fixture.BuildGreek().AddBanker();
+            var fsm = new StateMachine { Current = payout, _waitUntilTime = 1.15f };
+            banker._fsm = fsm;
+            Time.time = 1f;
+
+            PatchEconomy_Banker.Update_Postfix(banker);
+            Harness.Eq(1.045f, fsm._waitUntilTime, "0.15s payout delay shortened to 0.045s");
+
+            Time.time = 1.01f;
+            PatchEconomy_Banker.Update_Postfix(banker);
+            Harness.Eq(1.045f, fsm._waitUntilTime, "later update does not extend the deadline");
+        });
+
+        Harness.Test("banker shortens a payout wait at the inclusive upper bound", () =>
+        {
+            Banker banker = Fixture.BuildGreek().AddBanker();
+            var fsm = new StateMachine { Current = payout, _waitUntilTime = 0.16f };
+            banker._fsm = fsm;
+
+            PatchEconomy_Banker.Update_Postfix(banker);
+            Harness.Eq(0.045f, fsm._waitUntilTime, "0.16s payout delay shortened");
+        });
+
+        foreach (var (label, state, queued, enabled, deadline) in new[]
+        {
+            ("already at target", payout, false, true, 0.045f),
+            ("below target", payout, false, true, 0.03f),
+            ("above the native payout window", payout, false, true, 0.161f),
+            ("idle state", 1, false, true, 0.15f),
+            ("queued state transition", payout, true, true, 0.15f),
+            ("NaN deadline", payout, false, true, float.NaN),
+            ("positive infinite deadline", payout, false, true, float.PositiveInfinity),
+            ("negative infinite deadline", payout, false, true, float.NegativeInfinity),
+            ("disabled mod", payout, false, false, 0.15f),
+        })
+        {
+            Harness.Test("banker preserves the wait with " + label, () =>
+            {
+                Banker banker = Fixture.BuildGreek().AddBanker();
+                var fsm = new StateMachine { Current = state, _executeQueuedState = queued, _waitUntilTime = deadline };
+                banker._fsm = fsm;
+                ModConfig.Enabled.Value = enabled;
+
+                PatchEconomy_Banker.Update_Postfix(banker);
+                Harness.Eq(BitConverter.SingleToInt32Bits(deadline),
+                    BitConverter.SingleToInt32Bits(fsm._waitUntilTime), "deadline bits");
+            });
+        }
+
+        Harness.Test("banker preserves the payout wait on a stale layer", () =>
+        {
+            Banker stale = Fixture.BuildGreek(sceneHandle: 1).AddBanker();
+            stale._fsm = new StateMachine { Current = payout, _waitUntilTime = 0.15f };
+            Fixture.BuildGreek(sceneHandle: 2).AddBanker();
+
+            PatchEconomy_Banker.Update_Postfix(stale);
+            Harness.Eq(0.15f, stale._fsm._waitUntilTime, "stale banker deadline");
+        });
+
         // -------------------------------------------------------------- ledger
         Harness.Test("greek primes once and native daily interest staged once", () =>
         {

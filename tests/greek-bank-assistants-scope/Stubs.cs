@@ -1096,6 +1096,7 @@ public class StateMachine
     public int Current;
     public int _queuedState;
     public bool _executeQueuedState;
+    public float _waitUntilTime;
     public int GoToStateCalls;
 
     public void GoToState(int state)

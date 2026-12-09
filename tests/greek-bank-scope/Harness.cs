@@ -558,7 +558,7 @@ sealed class Fixture
         Harness.Eq(1.95f, banker.walkSpeed, label + " walk");
         Harness.Eq(3.6f, banker.runSpeed, label + " run");
         Harness.Eq(ExpectedDomainWander, banker.wanderRange, label + " wander");
-        Harness.Eq(100, banker.playerMaxCoins, label + " maxCoins");
+        Harness.Eq(200, banker.playerMaxCoins, label + " maxCoins");
         Harness.Eq(1f, banker._coinScanner._interval, label + " scanner.interval");
     }
 }
