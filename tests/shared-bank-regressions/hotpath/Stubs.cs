@@ -716,6 +716,7 @@ public class StateMachine
     public Knight.State Current;
     public int _queuedState;
     public bool _executeQueuedState;
+    public float _waitUntilTime;
     public int GoToStateCalls;
 
     public void GoToState(int state)

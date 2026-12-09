@@ -97,7 +97,10 @@ public static class PatchEconomy_Banker
     internal static Action<Banker> OnBankerDestroyed = null;
     internal static Func<Banker[]> ActiveBankersProvider = null;
 
-    private const int ENHANCED_PLAYER_PAYOUT_TARGET = 100;
+    private const int ENHANCED_PLAYER_PAYOUT_TARGET = 200;
+    private const int StatePayout = 5;
+    private const float EnhancedPayoutInterval = 0.045f;
+    private const float MaxNativePayoutWait = 0.16f;
     // 增强收币阈值：原生容量×1，收满再回库；原为0.5，半容量即回库。
     private const float ENHANCED_COIN_GATHER_TARGET_PERCENTAGE = 1f;
     // 活动半径上限（Issue 100 起只作上限）：实际取 min(此值, 域内最小距离-epsilon)。
@@ -1532,6 +1535,26 @@ public static class PatchEconomy_Banker
         // 客机（无 world auth）仍保留本地行为与视觉，只禁经济写入。
         if (!LiveOnUpdate(__instance) || !GreekBankScope.IsCurrentBanker(__instance)) return;
 
+        StateMachine fsm = __instance._fsm;
+        if (fsm != null && !fsm._executeQueuedState)
+        {
+#if IL2CPP
+            int state = Il2CppFastRead.KnightState(fsm);
+#else
+            int state = (int)fsm.Current;
+#endif
+            if (state == StatePayout)
+            {
+#if IL2CPP
+                float now = Il2CppFastRead.TimeNow();
+#else
+                float now = Time.time;
+#endif
+                if (ShouldShortenPayoutWait(fsm._waitUntilTime - now))
+                    fsm._waitUntilTime = now + EnhancedPayoutInterval;
+            }
+        }
+
         // 在原生协程实际改变余额的帧之后观察，避免 IEnumerator 方法
         // postfix 只在“取得迭代器”时运行而回滚真实存入/提款。
         SaveCanonicalLedger(__instance);
@@ -1601,6 +1624,9 @@ public static class PatchEconomy_Banker
             KingdomEnhancedPlugin.Instance?.LogSource.LogError(e);
         }
     }
+
+    private static bool ShouldShortenPayoutWait(float remaining)
+        => float.IsFinite(remaining) && remaining > EnhancedPayoutInterval && remaining <= MaxNativePayoutWait;
 
     [HarmonyPatch(typeof(Banker), nameof(Banker.ClaimCoins))]
     [HarmonyPrefix]
