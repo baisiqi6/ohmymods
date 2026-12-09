@@ -81,6 +81,10 @@ public static class PatchDivine_FriendlyTroll
 
     private static readonly Dictionary<int, Squid> ActiveSquids = new();
     private static readonly Dictionary<int, FriendlyEntry> ActiveFriendlies = new();
+    private static readonly List<int> StaleFriendlyIds = new();
+    private static bool _staleFriendlyIdsInUse;
+    [ThreadStatic] private static Troll[] _chargeCallers;
+    [ThreadStatic] private static int _chargeCallerDepth;
     private static readonly Dictionary<IntPtr, FriendlyEntry> FriendlyByFsm = new();
     private static readonly Dictionary<int, FriendlyMovementProfile> FriendlyMovementProfiles = new();
     private static readonly Dictionary<int, TrollState> TrollStates = new();
@@ -1147,6 +1151,15 @@ public static class PatchDivine_FriendlyTroll
         return left != null && right != null && left.Pointer == right.Pointer;
     }
 
+    private static bool MatchesPriorityQuery(Troll troll, float position, float range,
+        TargetCacher.SearchConditionDelegate condition, TargetCacher.SearchConditionDelegate ignore)
+    {
+        return !(Mathf.Abs(troll.transform.position.x - position) > 0.01f
+            || Mathf.Abs(troll.chargeRange - range) > 0.01f
+            || !SameDelegate(condition, troll.TargetPrioritySearchConditionDelegate)
+            || !SameDelegate(ignore, troll.TargetIgnoreSearchConditionDelegate));
+    }
+
     private static Troll FindCallingCounterTroll(float position, float range,
         TargetCacher.SearchConditionDelegate condition,
         TargetCacher.SearchConditionDelegate ignore)
@@ -1160,11 +1173,7 @@ public static class PatchDivine_FriendlyTroll
 
             try
             {
-                if (Mathf.Abs(troll.transform.position.x - position) > 0.01f
-                    || Mathf.Abs(troll.chargeRange - range) > 0.01f
-                    || !SameDelegate(condition, troll.TargetPrioritySearchConditionDelegate)
-                    || !SameDelegate(ignore, troll.TargetIgnoreSearchConditionDelegate))
-                    continue;
+                if (!MatchesPriorityQuery(troll, position, range, condition, ignore)) continue;
                 return troll;
             }
             catch (Exception exception)
@@ -1513,8 +1522,60 @@ public static class PatchDivine_FriendlyTroll
         [HarmonyPostfix]
         private static void Postfix(Troll __instance, bool newAuthorityState)
         {
+#if IL2CPP
+            try
+            {
+                // Check the wrapper without invoking Unity equality on an unverified native receiver.
+                if (__instance is null) return;
+                IntPtr pointer = __instance.Pointer;
+                if (pointer == IntPtr.Zero) return;
+
+                IntPtr expectedClass = Il2CppClassPointerStore<Troll>.NativeClassPtr;
+                if (expectedClass == IntPtr.Zero)
+                {
+                    System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Troll).TypeHandle);
+                    expectedClass = Il2CppClassPointerStore<Troll>.NativeClassPtr;
+                }
+                if (expectedClass == IntPtr.Zero) return;
+
+                IntPtr actualClass = IL2CPP.il2cpp_object_get_class(pointer);
+                if (actualClass == IntPtr.Zero || (actualClass != expectedClass
+                    && !IL2CPP.il2cpp_class_is_assignable_from(expectedClass, actualClass))) return;
+            }
+            catch (Exception e)
+            {
+                TryLogErrorOnce("Troll authority change native class check failed", e);
+                return;
+            }
+#endif
             if (ModConfig.Enabled.Value && newAuthorityState)
                 DesignateFromStableIdentity(__instance);
+        }
+    }
+
+    [HarmonyPatch(typeof(Troll), "FindPriorityChargeTarget")]
+    private static class ChargeCallerPatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix(Troll __instance, out int __state)
+        {
+            __state = 0;
+            _chargeCallers ??= new Troll[4];
+            if (_chargeCallerDepth == _chargeCallers.Length)
+                Array.Resize(ref _chargeCallers, _chargeCallerDepth * 2);
+            _chargeCallers[_chargeCallerDepth++] = __instance;
+            __state = _chargeCallerDepth;
+        }
+
+        [HarmonyFinalizer]
+        private static Exception Finalizer(Exception __exception, int __state)
+        {
+            if (__state != 0)
+            {
+                _chargeCallerDepth = __state - 1;
+                _chargeCallers[_chargeCallerDepth] = null;
+            }
+            return __exception;
         }
     }
 
@@ -1528,17 +1589,31 @@ public static class PatchDivine_FriendlyTroll
             out TargetInjectionState __state)
         {
             __state = null;
-            if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth
+            if (ActiveFriendlies.Count == 0 || !ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth
                 || ActiveCounterTrolls.Count == 0)
                 return;
 
+            bool useSharedStale = false;
             try
             {
-                Troll troll = FindCallingCounterTroll(pos, range,
-                    conditionDelegate, ignoreDelegate);
-                if (troll == null) return;
-
-                TrollState trollState = GetTrollState(troll);
+                Troll troll;
+                TrollState trollState;
+                if (_chargeCallerDepth != 0)
+                {
+                    troll = _chargeCallers[_chargeCallerDepth - 1];
+                    if (troll == null
+                        || !ActiveCounterTrolls.TryGetValue(troll.GetInstanceID(), out trollState)
+                        || !trollState.Active || !trollState.HasDesignation || !trollState.Designated
+                        || trollState.Troll == null || trollState.Troll.Pointer != troll.Pointer
+                        || !IsUsable(troll) || troll.Type != EnemyType.TrollWeak
+                        || !MatchesPriorityQuery(troll, pos, range, conditionDelegate, ignoreDelegate)) return;
+                }
+                else
+                {
+                    troll = FindCallingCounterTroll(pos, range, conditionDelegate, ignoreDelegate);
+                    if (troll == null) return;
+                    trollState = GetTrollState(troll);
+                }
                 if (LoggedTargetQueries.Add(trollState.IdentityHash))
                 {
                     KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
@@ -1547,11 +1622,9 @@ public static class PatchDivine_FriendlyTroll
                         + $"activeFriendlies={ActiveFriendlies.Count}.");
                 }
 
-                if (ActiveFriendlies.Count == 0) return;
-
-                var state = new TargetInjectionState { Cache = __instance };
-                __state = state;
-                var stale = new List<int>();
+                useSharedStale = !_staleFriendlyIdsInUse;
+                if (useSharedStale) _staleFriendlyIdsInUse = true;
+                var stale = useSharedStale ? StaleFriendlyIds : new List<int>();
                 foreach (KeyValuePair<int, FriendlyEntry> pair in ActiveFriendlies)
                 {
                     FriendlyEntry entry = pair.Value;
@@ -1564,14 +1637,15 @@ public static class PatchDivine_FriendlyTroll
                         continue;
                     }
 
-                    if (FriendlyTrollDisguise.IsProtected(entry.Troll)
-                        || Mathf.Abs(entry.Troll.transform.position.x - pos) > range
+                    if (Mathf.Abs(entry.Troll.transform.position.x - pos) > range
+                        || FriendlyTrollDisguise.IsProtected(entry.Troll)
                         || !damageable.IsDamagedBy(troll.damageSource)
                         || __instance._trollPriorityTargets.Contains(damageable))
                         continue;
 
+                    __state ??= new TargetInjectionState { Cache = __instance };
                     __instance.RegisterPriorityTarget(damageable);
-                    state.Injected.Add(damageable);
+                    __state.Injected.Add(damageable);
                 }
 
                 foreach (int id in stale)
@@ -1579,14 +1653,14 @@ public static class PatchDivine_FriendlyTroll
                     if (ActiveFriendlies.TryGetValue(id, out FriendlyEntry entry))
                         RemoveFriendlyEntry(id, entry);
                 }
-                if (state.Injected.Count == 0) return;
+                if (__state == null) return;
 
                 if (LoggedTargetInjections.Add(trollState.IdentityHash))
                 {
                     KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
                         $"[FriendlyTrollDiag] stage=friendly-injected net={trollState.NetId} "
                         + $"hash=0x{trollState.IdentityHash:X8} "
-                        + $"targets={state.Injected.Count}.");
+                        + $"targets={__state.Injected.Count}.");
                 }
             }
             catch (Exception exception)
@@ -1594,6 +1668,14 @@ public static class PatchDivine_FriendlyTroll
                 RestoreTargets(__state);
                 __state = null;
                 LogErrorOnce("friendly priority injection failed", exception);
+            }
+            finally
+            {
+                if (useSharedStale)
+                {
+                    StaleFriendlyIds.Clear();
+                    _staleFriendlyIdsInUse = false;
+                }
             }
         }
 

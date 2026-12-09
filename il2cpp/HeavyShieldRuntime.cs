@@ -19,6 +19,7 @@ internal static class HeavyShieldRuntime
         internal Archer Carrier;
         internal Character Character;
         internal Damageable Damage;
+        internal IntPtr DamagePtr;
         internal Mover Mover;
         internal Embarkee Embarkee;
         internal TargetCacher Targets;
@@ -37,6 +38,7 @@ internal static class HeavyShieldRuntime
         internal NativeFields NativeBefore, NativeWrite;
         internal bool NativeOwned;
         internal CombatTargetToken TargetLife;
+        internal CombatTargetLifeMarker TargetMarker;
         internal Il2CppReferenceArray<GameObject> Enemies;
         internal int EnemyCount;
     }
@@ -86,6 +88,18 @@ internal static class HeavyShieldRuntime
         }
     }
     private static readonly Dictionary<int, Entry> Entries = new(4);
+    private static readonly HashSet<IntPtr> TrackedDamageablePtrs = new();
+    internal static bool HasActiveEntries => Entries.Count > 0;
+    internal static bool IsTrackedDamageable(Damageable target)
+        => target != null && TrackedDamageablePtrs.Contains(target.Pointer);
+
+    private static void RemoveEntry(int id)
+    {
+        if (!Entries.Remove(id, out var entry)) return;
+        foreach (var row in Entries.Values)
+            if (row.DamagePtr == entry.DamagePtr) return;
+        TrackedDamageablePtrs.Remove(entry.DamagePtr);
+    }
     private static readonly List<Entry> Scratch = new(4);
     private static readonly List<Entry> CurrentRoster = new(4);
     private static readonly List<HeavyShieldBannerCandidate> BannerCandidates = new(4);
@@ -95,7 +109,6 @@ internal static class HeavyShieldRuntime
     private static int _activityLand = -1;
     private static readonly HashSet<string> ThreatFaults = new();
     private static bool _logged;
-#if ANDROID
     /// <summary>
     /// Android 2.4 player 未编译 <c>Animator.GetFloat(string)</c> 的 ICall（pinned native 注册名
     /// <c>UnityEngine.Animator::GetFloatString_Injected</c> = 0/1）；int 重载
@@ -103,7 +116,6 @@ internal static class HeavyShieldRuntime
     /// 在 Unity 托管层本即 StringToHash(参数名) + GetFloat(int)，参数语义相同。
     /// </summary>
     private static readonly int SpeedHash = Animator.StringToHash("Speed");
-#endif
     [ThreadStatic] private static int _carrierMutationDepth;
     [ThreadStatic] private static HeavyShieldIngressStack<NativeDemoteCapture> _nativeDemotes;
     private static HeavyShieldIngressStack<NativeDemoteCapture> NativeDemotes => _nativeDemotes ??= new();
@@ -136,14 +148,22 @@ internal static class HeavyShieldRuntime
         get
         {
             try { return ModConfig.Enabled?.Value == true && ModConfig.HeavyShieldEnabled?.Value == true
+#if IL2CPP
+                && !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth() && ProgramDirector.IsMainSceneActive()
+#else
                 && !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth && ProgramDirector.IsMainSceneActive()
+#endif
                 && Managers.Inst?.world?.gameLayer != null; }
             catch { return false; }
         }
     }
     internal static bool Playing
     {
+#if IL2CPP
+        get { try { return Enabled && Il2CppFastRead.TimeScale() > 0f && Managers.Inst.game.state == Game.State.Playing; } catch { return false; } }
+#else
         get { try { return Enabled && Time.timeScale > 0f && Managers.Inst.game.state == Game.State.Playing; } catch { return false; } }
+#endif
     }
     internal static bool Advancing
     {
@@ -198,7 +218,11 @@ internal static class HeavyShieldRuntime
     {
         try
         {
+#if IL2CPP
+            return Il2CppFastRead.IsLive(carrier) && carrier.gameObject != null && careerLife > 0
+#else
             return carrier != null && carrier.gameObject != null && careerLife > 0
+#endif
                 && Entries.TryGetValue(carrier.gameObject.GetInstanceID(), out var e)
                 && Ptr(e.Carrier) == Ptr(carrier) && e.Career.Life == careerLife && SameRoot(e, allowInactive)
                 && HeavyShieldIdentity.ValidateCareer(e.Career)
@@ -288,7 +312,9 @@ internal static class HeavyShieldRuntime
             e.EnabledBefore = carrier.enabled;
             e.EmbarkBefore = e.Embarkee != null && e.Embarkee.enabled;
             e.MoveBefore = new(e.Mover); e.NativeBefore = new(carrier);
+            e.DamagePtr = e.Damage.Pointer;
             Entries.Add(handle.GoId, e); // fence precedes native OnDisable + mod fanout
+            TrackedDamageablePtrs.Add(e.DamagePtr);
             e.EnabledWrite = true;
             try { MutateCarrier(() => carrier.enabled = false); }
             finally
@@ -333,7 +359,7 @@ internal static class HeavyShieldRuntime
         if (!Entries.TryGetValue(handle.GoId, out var e)) return true;
         if (e.Career != handle || e.RepairUncertain) return false;
         if (!ReturnBorrowed(e, true)) return false; // ended original life is safe only with its exact managed stamp
-        Entries.Remove(handle.GoId); return true;
+        RemoveEntry(handle.GoId); return true;
     }
     private static bool ReturnBorrowed(Entry e, bool allowInactive = false)
     {
@@ -401,7 +427,7 @@ internal static class HeavyShieldRuntime
                 if (old.RepairUncertain)
                 {
                     old.RepairUncertain = false;
-                    if (BorrowedReturned(old)) Entries.Remove(old.Career.GoId);
+                    if (BorrowedReturned(old)) RemoveEntry(old.Career.GoId);
                 }
             _activityWorld = world; _activityLand = land; _activityCampaign = campaign;
             _activitySession = HeavyShieldIdentity.Current;
@@ -416,7 +442,11 @@ internal static class HeavyShieldRuntime
                 if (e.RepairUncertain && TryReleaseEndedRepairLife(e)) continue;
                 if (!HasNativeSourceLife(e.Carrier, e.Career.Life, false))
                 { e.Attached = false; HeavyShieldActorVisuals.Suspend(e.Carrier, e.Career.Life); continue; }
+#if IL2CPP
+                if (Il2CppFastRead.DamageableIsDead(e.Damage)) { ObserveNativeDeath(e.Damage); continue; }
+#else
                 if (e.Damage.isDead) { ObserveNativeDeath(e.Damage); continue; }
+#endif
                 if (!e.Attached) continue;
                 if (e.Carrier.enabled || !Stopped(e.Carrier.behaviour) || !CleanCarrier(e.Carrier)) { DetachCarrier(e.Career); continue; }
                 if (!HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, e.Career.Life))
@@ -437,7 +467,10 @@ internal static class HeavyShieldRuntime
         }
         HeavyShieldBanner.Tick(campaign, world, BannerCandidates, advancing);
         HeavyShieldRepair.Tick(world, CurrentRoster, advancing);
-        if (!advancing) return;
+        if (!advancing || CurrentRoster.Count == 0) return;
+        var kingdom = Managers.Inst?.kingdom;
+        var left = ReadGuardAnchor(kingdom, Side.Left);
+        var right = ReadGuardAnchor(kingdom, Side.Right);
         foreach (var e in CurrentRoster)
         {
             try
@@ -446,7 +479,7 @@ internal static class HeavyShieldRuntime
                 { e.RepairWearPending = false; Wear(e); }
                 if (e.RepairUncertain)
                 { Move(e, e.Carrier.transform.position.x, 0f); continue; }
-                if (IsMaintenanceEligible(e)) Drive(e);
+                if (IsMaintenanceEligible(e)) Drive(e, left, right);
             }
             catch (Exception ex) { Log("driver held: " + ex.GetType().Name); e.Attached = false; }
         }
@@ -454,7 +487,15 @@ internal static class HeavyShieldRuntime
     private static bool SameActivityOwner(in HeavyShieldCampaignToken campaign)
         => campaign.Guid == _activityCampaign.Guid && campaign.Global == _activityCampaign.Global
             && campaign.Campaign == _activityCampaign.Campaign && campaign.OwnerGeneration == _activityCampaign.OwnerGeneration;
-    private static void Drive(Entry e)
+    // Keep a failing side lookup in the existing per-driver fault path. In particular,
+    // a shield on a repair order does not depend on either guard anchor.
+    private static (float X, Exception Fault) ReadGuardAnchor(Kingdom kingdom, Side side)
+    {
+        try { return (kingdom.GetGuardPosition(side).Value, null); }
+        catch (Exception ex) { return (float.NaN, ex); }
+    }
+
+    private static void Drive(Entry e, (float X, Exception Fault) left, (float X, Exception Fault) right)
     {
         float now = Time.time, x = e.Carrier.transform.position.x;
         int homeFacing = e.Career.Side == HeavyShieldQuota.Side.Left ? -1 : 1;
@@ -472,15 +513,16 @@ internal static class HeavyShieldRuntime
             return;
         }
         SetFacing(e, homeFacing);
-        var anchor = Managers.Inst.kingdom.GetGuardPosition(homeFacing < 0 ? Side.Left : Side.Right);
-        if (!float.IsFinite(anchor.Value)) return;
+        var anchor = homeFacing < 0 ? left : right;
+        if (anchor.Fault != null) throw anchor.Fault;
+        if (!float.IsFinite(anchor.X)) return;
         int seat = 0;
         foreach (var other in Entries.Values)
             if (other.Attached && other.Career.Side == e.Career.Side && other.Career.GoId < e.Career.GoId
                 && other.Career.World == e.Career.World && other.Career.Land == e.Career.Land
                 && other.Career.CampaignGuid == e.Career.CampaignGuid && SameRoot(other)
                 && HeavyShieldIdentity.ValidateCareer(other.Career)) ++seat;
-        float home = anchor.Value - homeFacing * (0.25f + seat * 0.5f);
+        float home = anchor.X - homeFacing * (0.25f + seat * 0.5f);
         float travelSpeed = Math.Max(.1f, e.Carrier.walkSpeed);
         bool inBanner = HeavyShieldBanner.TryGetOrder(e.Career.Receipt, e.Career.Life, out var banner);
         if (inBanner)
@@ -679,8 +721,8 @@ internal static class HeavyShieldRuntime
                 && entry.Career.World == completion.World && !entry.RepairUncertain
                 && HasNativeSourceLife(entry.Carrier, entry.Career.Life, false)
                 && HeavyShieldIdentity.TryGetCombatState(entry.Career, out var combat)
-                && combat.Durability == 40 && !combat.PendingBreak && !combat.RetirementUnknown
-                && entry.Policy.Durability == 40 && !entry.Policy.PendingBreak && !entry.Policy.RetirementUnknown;
+                && combat.Durability == HeavyShieldDurabilityMigration.Maximum && !combat.PendingBreak && !combat.RetirementUnknown
+                && entry.Policy.Durability == HeavyShieldDurabilityMigration.Maximum && !entry.Policy.PendingBreak && !entry.Policy.RetirementUnknown;
             if (!settled && entry != null) entry.RepairUncertain = true;
             return settled;
         }
@@ -694,13 +736,12 @@ internal static class HeavyShieldRuntime
         // feeds zero while paused. Actual 2.4 interop independently confirms GetFloat/rigidbody.
         // ActualSpeed in the reference is moveSpeed*multiplier, not physical motion evidence.
         // Only the current carrier root's finite physical velocity may replace a failed sample.
-#if ANDROID
-        // The string overload's ICall (Animator::GetFloatString_Injected) is absent in this player; the
-        // cached int hash routes through the available GetFloat(int) hollow path with the same parameter.
-        try { if (e.Carrier._animator != null && e.Carrier._animator.enabled) speed = e.Carrier._animator.GetFloat(SpeedHash); } catch { }
-#else
-        try { if (e.Carrier._animator != null && e.Carrier._animator.enabled) speed = e.Carrier._animator.GetFloat("Speed"); } catch { }
-#endif
+        try
+        {
+            var animator = e.Carrier._animator;
+            if (animator != null && animator.enabled) speed = animator.GetFloat(SpeedHash);
+        }
+        catch { }
         if (!float.IsFinite(speed))
         {
             try
@@ -752,25 +793,40 @@ internal static class HeavyShieldRuntime
             catch { } // one partially faulted native hit is never retried
         }
     }
-    internal static bool TryBlock(in HeavyShieldCareerHandle handle, bool arrow, float vx, float sourceX)
+    internal static bool TryBlock(in HeavyShieldCareerHandle handle)
     {
         if (!Playing || !HeavyShieldIdentity.ValidateCareer(handle) || !TryEntry(handle, out var e) || !e.Attached || e.Carrier.enabled
             || e.RepairUncertain
             || !HasNativeSourceLife(e.Carrier, handle.Life, false)
-            || !HeavyShieldActorVisuals.GuardReady(e.Carrier, handle.Life)) return false;
-        float defenderX = e.Carrier.transform.position.x;
-        if (arrow)
-        {
-            if (!HeavyShieldDirection.ArrowFront(vx, e.Facing)) return false;
-            sourceX = defenderX + e.Facing; // already-proved velocity direction, not shooter position
-        }
-        var result = e.Policy.EvaluateHit(new(true, true, sourceX, defenderX, e.Facing));
+            || !HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, handle.Life)) return false;
+        // Native Character.OnPreDamageInspired zeroes this request before HP damage.
+        // Read the same native condition; let its callback and side effects run.
+        if (e.Character.IsInspired()) return false;
+        var result = e.Policy.EvaluateHit(AndroidUnityCompat.UnscaledSeconds());
         if (result == HeavyShieldBlockPolicy.HitResult.PassThrough) return false;
-        Wear(e);
-        if (!Persist(e)) { e.Attached = false; HeavyShieldActorVisuals.Suspend(e.Carrier, handle.Life); }
-        HeavyShieldActorVisuals.Trigger(e.Carrier, handle.Life,
-            result == HeavyShieldBlockPolicy.HitResult.ShieldBroken ? HeavyShieldAction.Break : HeavyShieldAction.Block);
-        HeavyShieldActorVisuals.NotifySuccessfulBlock(e.Carrier, handle.Life);
+        // The life policy has committed this block. Persistence/visual feedback may
+        // suspend later protection, but must never give this damage back to native.
+        try
+        {
+            if (!Persist(e))
+            {
+                e.Attached = false;
+                HeavyShieldActorVisuals.Suspend(e.Carrier, handle.Life);
+            }
+        }
+        catch
+        {
+            e.Attached = false;
+            try { HeavyShieldActorVisuals.Suspend(e.Carrier, handle.Life); } catch { }
+        }
+        try { Wear(e); } catch { }
+        try
+        {
+            HeavyShieldActorVisuals.Trigger(e.Carrier, handle.Life,
+                result == HeavyShieldBlockPolicy.HitResult.ShieldBroken ? HeavyShieldAction.Break : HeavyShieldAction.Block);
+        }
+        catch { }
+        try { HeavyShieldActorVisuals.NotifySuccessfulBlock(e.Carrier, handle.Life); } catch { }
         return true;
     }
     private static void Retire(Entry e)
@@ -850,11 +906,15 @@ internal static class HeavyShieldRuntime
     private static bool OriginalSourceLife(Entry e, in CombatTargetToken life, out bool ended)
     {
         ended = false;
-        if (e.Carrier.gameObject.Pointer != life.GoPointer || e.Carrier.gameObject.GetInstanceID() != life.GoId
+        var root = e.Carrier.gameObject;
+        if (root == null || root.Pointer != life.GoPointer || root.GetInstanceID() != life.GoId
             || Ptr(e.Damage) != life.Damageable || life.Life == 0) return false;
-        var marker = e.Carrier.gameObject.GetComponent<CombatTargetLifeMarker>();
+        var marker = e.TargetMarker;
+        var markerRoot = marker != null && marker.Pointer != IntPtr.Zero ? marker.gameObject : null;
+        if (markerRoot == null || markerRoot.Pointer != life.GoPointer)
+            e.TargetMarker = marker = root.GetComponent<CombatTargetLifeMarker>();
         if (marker == null || !marker.enabled || !marker.Observing) return false;
-        if (!e.Carrier.gameObject.activeInHierarchy)
+        if (!root.activeInHierarchy)
         { ended = true; return marker.Life == 0 && marker.LastObservedLife == life.Life; }
         // A current new life is an ended old source, but cannot authorize reads/writes on the new life.
         ended = marker.Life != life.Life;
@@ -916,7 +976,7 @@ internal static class HeavyShieldRuntime
             if (root == null || !Entries.TryGetValue(root.GetInstanceID(), out var e) || root.Pointer != e.Career.Root) return;
             if (!e.Demoting && e.Damage.isDead) { ObserveNativeDeath(e.Damage); return; }
             bool held = HoldsNativeDemoteProof(root);
-            if (ReturnBorrowed(e) && !held && !e.RepairUncertain) Entries.Remove(e.Career.GoId);
+            if (ReturnBorrowed(e) && !held && !e.RepairUncertain) RemoveEntry(e.Career.GoId);
             // Uncertain repair credentials survive this BEFORE notification. The actual
             // native inactive/marker proof in AfterNativePoolDespawn may end their scope.
         }
@@ -957,7 +1017,7 @@ internal static class HeavyShieldRuntime
             }
             HeavyShieldRepair.EndConfirmedCareer(e.Career);
             e.RepairUncertain = false; e.Attached = false;
-            Entries.Remove(e.Career.GoId);
+            RemoveEntry(e.Career.GoId);
             return true;
         }
         catch { return false; }
@@ -969,7 +1029,7 @@ internal static class HeavyShieldRuntime
         e.Attached = false;
         HeavyShieldActorVisuals.Unregister(e.Carrier, e.Career.Life);
         if (e.TargetOwned) { e.Targets.DeregisterPriorityTarget(e.Damage); e.TargetOwned = false; }
-        Entries.Remove(e.Career.GoId);
+        RemoveEntry(e.Career.GoId);
     }
     private static bool Persist(Entry e)
         => !e.RepairUncertain && HeavyShieldIdentity.UpdateCombatState(e.Career, new(e.Policy.Durability, e.Policy.PendingBreak, e.Policy.RetirementUnknown));
@@ -1025,9 +1085,18 @@ internal static class HeavyShieldRuntime
     private static bool InWorld(GameObject root)
     {
         var layer = Managers.Inst?.world?.gameLayer;
-        return root != null && root.activeInHierarchy && layer != null && layer.gameObject != null
-            && layer.gameObject.activeInHierarchy && root.scene.handle == layer.gameObject.scene.handle
-            && root.transform.IsChildOf(layer);
+        if (root == null || !root.activeInHierarchy || layer == null) return false;
+#if !ANDROID && IL2CPP
+        if (!OptionalQoLScope.TryGetLayerSceneInfo(layer, out int sceneHandle) || root.scene.handle != sceneHandle) return false;
+#else
+        // Android and the standalone runtime fixture do not expose the desktop scope cache.
+        var layerObject = layer.gameObject;
+        if (layerObject == null || !layerObject.activeInHierarchy || root.scene.handle != layerObject.scene.handle) return false;
+#endif
+        Transform t = root.transform;
+        if (t == null) return false;
+        Transform p = t.parent;
+        return (p != null && p.Pointer == layer.Pointer) || t.IsChildOf(layer);
     }
     private static void Log(string message)
     { if (_logged) return; _logged = true; try { KingdomEnhancedPlugin.Instance?.LogSource?.LogWarning("[HeavyShieldRuntime] " + message); } catch { } }

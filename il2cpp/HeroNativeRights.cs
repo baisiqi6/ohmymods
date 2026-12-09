@@ -12,7 +12,7 @@ using HarmonyLib;
 
 // Bind the typed MoveNext hooks to the explicitly selected interop version.
 #if ANDROID
-#if KTC_GAME_243
+#if KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250
 using SaveRoutine = Il2Cpp.GlobalSaveData._Save_d__92;
 using DeleteCampaignRoutine = Il2Cpp.GlobalSaveData.__TryDeleteCampaign_d__94;
 using DeleteChallengeRoutine = Il2Cpp.GlobalSaveData.__TryDeleteChallenge_d__97;
@@ -22,7 +22,7 @@ using DeleteCampaignRoutine = Il2Cpp.GlobalSaveData.__TryDeleteCampaign_d__91;
 using DeleteChallengeRoutine = Il2Cpp.GlobalSaveData.__TryDeleteChallenge_d__94;
 #endif
 #else
-#if KTC_GAME_243
+#if KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250
 using SaveRoutine = GlobalSaveData._Save_d__92;
 using DeleteCampaignRoutine = GlobalSaveData.__TryDeleteCampaign_d__94;
 using DeleteChallengeRoutine = GlobalSaveData.__TryDeleteChallenge_d__97;

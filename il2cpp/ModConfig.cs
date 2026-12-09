@@ -9,6 +9,8 @@ namespace KingdomEnhancedMod;
 /// </summary>
 public static class ModConfig
 {
+    internal const int DefaultNativeGemChestBonus = 4;
+    internal const int MaxNativeGemChestBonus = 10;
     internal const int DefaultBeggarSpawnIntervalSeconds = 120;
     internal const int DefaultBeggarCampCapacity = 4;
 
@@ -17,6 +19,7 @@ public static class ModConfig
 
     public static ConfigEntry<bool> Enabled;
     public static ConfigEntry<bool> InfiniteMoney;
+    public static ConfigEntry<int> NativeGemChestBonus;
     public static ConfigEntry<bool> InfiniteSteedStamina;
     public static ConfigEntry<int> SpeedMultiplier;
     public static ConfigEntry<bool> FastBuild;
@@ -49,7 +52,13 @@ public static class ModConfig
     public static ConfigEntry<float> EnemyCountMultiplier;
     public static ConfigEntry<float> EnemyTimelineSpeed;
     public static ConfigEntry<float> StaffCooldownMultiplier;
+    public static ConfigEntry<float> FlailOfAnubisCooldownMultiplier;
+    public static ConfigEntry<float> OtherArtefactCooldownMultiplier;
+    public static ConfigEntry<int> FlailOfAnubisWarriorCount;
+    public static ConfigEntry<int> FlailOfAnubisGreeceSquadCount;
+    public static ConfigEntry<int> FlailOfAnubisNorseSquadCount;
     public static ConfigEntry<float> SteedCooldownMultiplier;
+    public static ConfigEntry<bool> AutoTaxCollectionEnabled;
     public static ConfigEntry<bool> AutoRestockWorkersEnabled, AutoRestockArchersEnabled,
         AutoRestockNinjasEnabled, AutoRestockBerserkersEnabled, AutoRestockPeasantsEnabled;
     public static ConfigEntry<bool> AutoRestockFarmersEnabled, AutoRestockCatapultBarrelsEnabled, AutoRestockFireTowerAmmoEnabled;
@@ -66,9 +75,13 @@ public static class ModConfig
 
         InfiniteMoney = config.Bind("Economy", "InfiniteMoney", false,
             "无限金币：开启后玩家金币用不完");
+        NativeGemChestBonus = config.Bind("Economy", "NativeGemChestBonus", DefaultNativeGemChestBonus,
+            new ConfigDescription(
+                "所有世界：开启未开的原生宝石箱时额外掉落的钻石数量（0关闭）；排除希腊坐骑岛自定义箱与金币箱",
+                new AcceptableValueRange<int>(0, MaxNativeGemChestBonus)));
 
         HoldPurchaseEnabled = config.Bind("Convenience", "HoldPurchaseEnabled", false,
-            "所有世界：起初正常投币，长按后加速；工具店、火枪店、火药桶和火塔弹药支持续买，其余单次价格≥7金币仅加速当前一笔；关闭保留原版操作");
+            "所有世界：起初正常投币，长按后加速；工具店（含标枪店）、火枪店、火药桶、火塔弹药和造船零件支持续买，其余单次价格≥7金币仅加速当前一笔；关闭保留原版操作");
         DenseThicketsEnabled = config.Bind("Convenience", "DenseThicketsEnabled", false,
             "所有世界：灌木生长间距减半；关闭后额外灌木快速枯萎，清理完成前不能重新开启");
         FastForestRecedeEnabled = config.Bind("Convenience", "FastForestRecedeEnabled", false,
@@ -112,17 +125,19 @@ public static class ModConfig
         HermesHeadwearEnabled.SettingChanged += OnHermesHeadwearSettingsChanged;
         Enabled.SettingChanged += OnHermesHeadwearSettingsChanged;
 
+        AutoTaxCollectionEnabled = config.Bind("QualityOfLife", "AutoTaxCollectionEnabled", true,
+            "所有世界·单机：居民持币达到钱包容量的75%（向上取整）时，由金币变动事件触发上门收税");
         AutoRestockWorkersEnabled = config.Bind("AutoRestock", "WorkersEnabled", false, "税收官从金库自动购买工匠锤子");
         AutoRestockArchersEnabled = config.Bind("AutoRestock", "ArchersEnabled", false, "税收官从金库自动购买弓箭手道具");
         AutoRestockNinjasEnabled = config.Bind("AutoRestock", "NinjasEnabled", false, "税收官从金库自动购买忍者道具");
         AutoRestockBerserkersEnabled = config.Bind("AutoRestock", "BerserkersEnabled", false, "税收官从金库自动购买狂战士药水");
         AutoRestockPeasantsEnabled = config.Bind("AutoRestock", "PeasantsEnabled", false,
             "无业村民不足时，税收官全天从金库到面包房购买面包，按原生流程吸引流浪者吃面包入籍");
-        AutoRestockFarmersEnabled = config.Bind("AutoRestock", "FarmersEnabled", false, "希腊世界：农民不足时，税收官从金库购买镰刀");
-        AutoRestockCatapultBarrelsEnabled = config.Bind("AutoRestock", "CatapultBarrelsEnabled", false, "希腊世界：税收官从金库为已有投石车采购火药桶");
-        AutoRestockFireTowerAmmoEnabled = config.Bind("AutoRestock", "FireTowerAmmoEnabled", false, "希腊世界：税收官从金库为已有希腊火焰塔补充弹药");
+        AutoRestockFarmersEnabled = config.Bind("AutoRestock", "FarmersEnabled", false, "所有世界：农民不足时，税收官从金库购买镰刀");
+        AutoRestockCatapultBarrelsEnabled = config.Bind("AutoRestock", "CatapultBarrelsEnabled", false, "所有世界：税收官从金库为已有投石车采购火药桶");
+        AutoRestockFireTowerAmmoEnabled = config.Bind("AutoRestock", "FireTowerAmmoEnabled", false, "所有世界：税收官从金库为已有希腊火焰塔补充弹药");
         AutoRestockMusketeersEnabled = config.Bind("AutoRestock", "MusketeersEnabled", false,
-            "希腊单机：启用火铳铺后，税收官按目标人数从金库自动采购火枪；每把8金币，手动价仍为4金币");
+            "所有世界·单机：启用火铳铺后，税收官按目标人数从金库自动采购火枪；每把8金币，手动价仍为4金币");
         var targetDescription = new ConfigDescription("职业目标：现有人数、店内待领道具与在途采购合计，店满等待；全天从金库按店价的2倍采购",
             new AcceptableValueRange<int>(1, 200));
         AutoRestockWorkersTarget = config.Bind("AutoRestock", "WorkersTarget", 15, targetDescription);
@@ -203,6 +218,22 @@ public static class ModConfig
         StaffCooldownMultiplier = config.Bind("Cooldown", "StaffCooldownMultiplier", 0.375f,
             "神器权杖CD倍率（0.2=最短，为原版1/5；1.0=原版30秒）");
 
+        FlailOfAnubisCooldownMultiplier = config.Bind("Cooldown", "FlailOfAnubisCooldownMultiplier", 1.0f,
+            "埃及阿努比斯连枷CD倍率（0.2=最短，为原版1/5；1.0=原版60秒）");
+
+        OtherArtefactCooldownMultiplier = config.Bind("Cooldown", "OtherArtefactCooldownMultiplier", 1.0f,
+            "其他神器CD倍率（0.2=最短，为原版1/5；1.0=原版；统一作用于拉神法杖/亡灵书/弓/铁匠锤/美杜莎盾/雷神锤/海拉之首）");
+
+        FlailOfAnubisWarriorCount = config.Bind("Artefact", "FlailOfAnubisWarriorCount", AnubisFlailPolicy.OriginalWarriorCount,
+            new ConfigDescription("埃及阿努比斯连枷原生阿努比斯战士数量（0-16，原生4名）",
+                new AcceptableValueRange<int>(AnubisFlailPolicy.MinWarriorCount, AnubisFlailPolicy.MaxWarriorCount)));
+        FlailOfAnubisGreeceSquadCount = config.Bind("Artefact", "FlailOfAnubisGreeceSquadCount", AnubisFlailPolicy.DefaultGreeceSquadCount,
+            new ConfigDescription("埃及阿努比斯连枷补招希腊亡灵小队数（0-4队，每队1队长+4弓手）",
+                new AcceptableValueRange<int>(AnubisFlailPolicy.MinSquadCount, AnubisFlailPolicy.MaxSquadCount)));
+        FlailOfAnubisNorseSquadCount = config.Bind("Artefact", "FlailOfAnubisNorseSquadCount", AnubisFlailPolicy.DefaultNorseSquadCount,
+            new ConfigDescription("埃及阿努比斯连枷补招北欧亡灵小队数（0-4队，每队1队长+4弓手）",
+                new AcceptableValueRange<int>(AnubisFlailPolicy.MinSquadCount, AnubisFlailPolicy.MaxSquadCount)));
+
         // 坐骑默认 1.0（原版）：各坐骑原生 CD 不同（prefab 序列化值），倍率统一乘在原生值上。
         SteedCooldownMultiplier = config.Bind("Cooldown", "SteedCooldownMultiplier", 1.0f,
             "坐骑技能CD倍率（0.2=最短，为原生1/5；1.0=原生）");
@@ -222,9 +253,14 @@ public static class ModConfig
 
         // CD 倍率改动 → 对在场实例重跑 profile（InfiniteMoney 同款接线模式）。
         // 面板滑块在主线程（OnGUI）触发；事件低频，patch 侧 FindObjectsOfType 全量扫可接受。
-        // 两个 patch 本身都有读取点前缀（每次使用时重算），此处仅让字段即时一致并留日志，
+        // 这些 patch 本身都有读取点前缀（每次使用时重算），此处仅让字段即时一致并留日志，
         // 正确性不依赖本回调。
         StaffCooldownMultiplier.SettingChanged += PatchDivine_HermesStaff.OnStaffCooldownMultiplierChanged;
+        FlailOfAnubisCooldownMultiplier.SettingChanged += PatchDivine_AnubisFlail.OnSettingsChanged;
+        FlailOfAnubisWarriorCount.SettingChanged += PatchDivine_AnubisFlail.OnSettingsChanged;
+        Enabled.SettingChanged += PatchDivine_AnubisFlail.OnSettingsChanged;
+        OtherArtefactCooldownMultiplier.SettingChanged += PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged;
+        Enabled.SettingChanged += PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged;
         SteedCooldownMultiplier.SettingChanged += PatchRide_SteedCooldown.OnMultiplierChanged;
     }
 

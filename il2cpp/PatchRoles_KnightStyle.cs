@@ -9,14 +9,14 @@ namespace KingdomEnhancedMod;
 
 /// <summary>
 /// 骑士随机风格（knight-style-026 + norse-squad-027）：招募骑士（Armor 转职）时，
-/// 每个骑士固定为 中世纪/死亡之地/幕府/希腊/北境 五种形象之一
+/// 每个骑士固定为中世纪/死亡之地/幕府/希腊/北境/埃及之一（旧版本不提供埃及风格）
 /// （纯外观，不动战斗数值）；其随从士兵（跟随骑士的 Archer，原生
 /// ConvertToSoldier 已把它们换成当前世界的士兵控制器）覆盖为"骑士风格对应"的
 /// 士兵控制器。北境风格额外联动 PatchRoles_NorseSquad：随从转化为真北境弓箭手
 /// 预制体（带盾组件的近战/盾墙原生逻辑）并程序化装盾，见该文件。
 /// 缩放（坑11：只动 y）：骑士按风格查表（中世纪 0.896/死地 1.05/幕府 0.95/
-/// 希腊 0.9/北境 1.15，Strip 恒回 1）；中世纪随从 1.064、北境随从 1.15
-/// （其余含北境 1.0，无骑士/骑士无风格时回 1）。
+/// 希腊 0.9/北境 1.15/埃及 1.05，Strip 恒回 1）；中世纪随从 1.064、北境随从 1.15
+/// （其余 1.0，无骑士/骑士无风格时回 1）。
 ///
 /// 机制要点：
 /// - 转职入口：Character.Promote(DroppableTool, IUnitController) postfix，
@@ -67,6 +67,7 @@ namespace KingdomEnhancedMod;
 ///   取代 Reviewer MF-1 时代的"只解析不消费"特殊字段；北境款含 attack/defend/
 ///   getshield/retreat 全套近战 clip，其他风格族没有——北境随从的近战/盾墙
 ///   表现来自真北境弓箭手预制体的 NpcShieldUser 组件，士兵皮只管外观）。
+///   2.4.8 新增 knight_egypt / archer_soldier_male_egypt，仅复用常规表现。
 ///   可用风格池只影响新分配；已有身份保持原类型。
 /// - Archer._knight : Knight（私有，interop 已暴露）——随从联动反向归属用
 ///   （PatchRoles_Crossbowman.cs:687 同字段先例）。不枚举 Knight._archers：
@@ -79,19 +80,21 @@ namespace KingdomEnhancedMod;
 public static class PatchRoles_KnightStyle
 {
     // ---- 常量 ----
-    private const int StyleCount = 5;
+    private const int StyleCount = 6;
     private const int MedievalStyleIndex = 0; // 随从缩放特判用（中世纪随从 1.064）
     private const int DeadlandsStyleIndex = 1; // 死地随从"无标记弩手化"包特判用
     internal const int NorseStyleIndex = 4;   // 北境风格（PatchRoles_NorseSquad 联动判定用）
+    internal const int EgyptStyleIndex = 5;
+    private const int EgyptBiomeIndex = 6; // 2.4.0 / 2.4.3 的 BiomeHolder interop 没有此常量。
     private const float IntegrityIntervalSeconds = 5f;
     private const float AssetRetryIntervalSeconds = 30f;
 
     // 每风格骑士 y 缩放（坑11：只动 y），index 对齐 StyleNames：
     // 中世纪 0.70×32/25=0.896（2026-09-29 站高 0.70 校准）/ 死地 1.05 / 幕府 0.95 /
-    // 希腊 0.9 / 北境 1.15（原"希腊特例"泛化为表驱动；死地/北境 1.05/1.15 由用户拍板定稿）
-    private static readonly float[] KnightStyleScaleY = { 0.70f * 32f / 25f, 1.05f, 0.95f, 0.9f, 1.15f };
+    // 希腊 0.9 / 北境 1.15 / 埃及 1.05（埃及立姿 21px，与死地一致）。
+    private static readonly float[] KnightStyleScaleY = { 0.70f * 32f / 25f, 1.05f, 0.95f, 0.9f, 1.15f, 1.05f };
     // 中世纪风格的随从士兵 y 缩放：0.70×32/20×0.95=1.064（素材立姿 20px；2026-09-30
-    // 身高再降 5%；其余风格含北境 1.0，用户可从身高认出中世纪队）
+    // 身高再降 5%；用户可从身高认出中世纪队）
     private const float FollowerMedievalScaleY = 0.70f * 32f / 20f * 0.95f;
     private const float FollowerNorseScaleY = 1.15f; // 用户拍板：北境骑士与其随从同步 1.15
 
@@ -99,17 +102,18 @@ public static class PatchRoles_KnightStyle
     private const uint FnvPrime = 16777619u;
     private const uint DesignationSchema = 0x4B535431u; // "KST1"，与 FriendlyTroll 的 schema 区分
 
-    // 风格表：index 0..4 = 中世纪/死亡之地/幕府（bamboo）/希腊/北境
-    private static readonly string[] StyleNames = { "medieval", "deadlands", "shogun", "greece", "norse" };
+    // 风格表：index 0..5 = 中世纪/死亡之地/幕府（bamboo）/希腊/北境/埃及
+    private static readonly string[] StyleNames = { "medieval", "deadlands", "shogun", "greece", "norse", "egypt" };
     private static readonly string[] KnightControllerNames =
-        { "knight", "knight_deadlands", "knight_bamboo", "knight_greece", "knight_norselands" };
+        { "knight", "knight_deadlands", "knight_bamboo", "knight_greece", "knight_norselands", "knight_egypt" };
     private static readonly string[] SoldierControllerNames =
-        { "archer_soldier", "archer_soldier_deadlands", "archer_soldier_bamboo", "archer_soldier_greece", "archer_soldier_norselands" };
+        { "archer_soldier", "archer_soldier_deadlands", "archer_soldier_bamboo", "archer_soldier_greece", "archer_soldier_norselands", "archer_soldier_male_egypt" };
 
     // ---- 每骑士状态（instanceID 键控，范式同 FriendlyTroll TrollState）----
     private sealed class KnightStyleState
     {
         internal Knight Knight;
+        internal IntPtr KnightPointer;
         internal int StyleIndex = -1;
         internal bool HasStyle;
         internal RuntimeAnimatorController NativeKnightController; // 首次覆盖前缓存，Strip 恢复用
@@ -119,6 +123,7 @@ public static class PatchRoles_KnightStyle
     }
 
     private static readonly Dictionary<int, KnightStyleState> States = new();
+    private static readonly Dictionary<IntPtr, KnightStyleState> StatesByKnightPointer = new();
 
     // ---- 惰性静态资产（解析一次；未解析全时按间隔重试）----
     private static readonly RuntimeAnimatorController[] KnightControllers = new RuntimeAnimatorController[StyleCount];
@@ -181,38 +186,34 @@ public static class PatchRoles_KnightStyle
         return _poolBuilt && AvailableStyles.Count > 0;
     }
 
+    internal static bool IsStyleAvailable(int styleIndex)
+    {
+        return (uint)styleIndex < StyleCount && AvailableStyles.Contains(styleIndex);
+    }
+
     /// <summary>
-    /// 解析五套骑士 + 五套士兵控制器。先查已加载资产（FindObjectsOfTypeAll），
-    /// 仍缺走一次 Resources.LoadAll("") 兜底（强制全量加载，Crossbowman 同款）。
-    /// 未解析全时按 AssetRetryIntervalSeconds 重试（LoadAll 是穷举，正常首试即全中；
-    /// 重试只兜"资产随世界内容渐进加载"的边角）。解析失败只影响对应风格
+    /// 解析本版本的骑士与士兵控制器。先查已加载资产，再查各 biome 的换皮表。
+    /// 北境骑士从换皮 prefab 的根 Animator 解析，未命中再加载确切的 prefab 路径。
+    /// 未解析全时按 AssetRetryIntervalSeconds 重试，只影响对应风格
     /// （BuildAvailablePool 收缩）；北境款解析失败则北境小队功能随风格池收缩
     /// 一起停用（PatchRoles_NorseSquad 依赖 NorseStyleIndex 在池内）。
     /// </summary>
     private static void EnsureStyleAssets()
     {
         if (_assetsComplete) return;
-        if (Time.time < _nextAssetRetryAt && _poolBuilt) return;
+        if (Time.time < _nextAssetRetryAt) return;
         _nextAssetRetryAt = Time.time + AssetRetryIntervalSeconds;
         try
         {
             ResolveFromSet(Resources.FindObjectsOfTypeAll<RuntimeAnimatorController>());
             ResolveFromBiomeSwapPools();
-            if (HasMissingControllers())
-                ResolveFromSet(Resources.LoadAll<RuntimeAnimatorController>(""));
+            ResolveNorseKnightFromPrefabSwapPool(BiomeHolder.Inst);
             BuildAvailablePool();
         }
         catch (Exception e)
         {
             LogErrorOnce("style asset resolution failed", e);
         }
-    }
-
-    private static bool HasMissingControllers()
-    {
-        for (int i = 0; i < StyleCount; i++)
-            if (KnightControllers[i] == null || SoldierControllers[i] == null) return true;
-        return false;
     }
 
     private static void ResolveFromSet(RuntimeAnimatorController[] set)
@@ -237,7 +238,7 @@ public static class PatchRoles_KnightStyle
     /// <summary>
     /// 跨世界风格的控制器通常不是独立的 Resources 根对象，而是挂在对应
     /// BiomeData 的 animatorSwapPool 中。希腊世界只加载当前 biome 时，单靠
-    /// FindObjectsOfTypeAll/Resources.LoadAll 会漏掉死地、幕府和北境控制器，
+    /// FindObjectsOfTypeAll 会漏掉死地、幕府和北境控制器，
     /// 于是错误地把风格池收缩成 3/5。BiomeHolder 保留了各 biome 的预加载
     /// swap 表，优先从那里按原生基座控制器取出对应的 AnimatorOverrideController，
     /// 不实例化、不修改原资源；未准备好时下次 30 秒重试。
@@ -249,22 +250,16 @@ public static class PatchRoles_KnightStyle
             BiomeHolder holder = BiomeHolder.Inst;
             if (holder == null || holder.biomePathStrings == null) return;
 
-#if ANDROID
-            // The first ResolveFromSet in the same synchronous EnsureStyleAssets
-            // call just filled the base slots; two more full FindAll scans are
-            // redundant. The exact original-name checks below stay in place.
             RuntimeAnimatorController baseKnight = KnightControllers[0];
+            if (baseKnight == null) baseKnight = FindControllerByName("knight");
             RuntimeAnimatorController baseSoldier = SoldierControllers[0];
-#else
-            RuntimeAnimatorController baseKnight = FindControllerByName("knight");
-            RuntimeAnimatorController baseSoldier = FindControllerByName("archer_soldier");
-#endif
+            if (baseSoldier == null) baseSoldier = FindControllerByName("archer_soldier");
             // index 0 is the base medieval controller; the other styles come from
             // their native biome swap tables (Bamboo=1, Deadlands=2, Norse=3,
-            // Greece=5).
+            // Greece=5, Egypt=6).
             int[] sourceBiomeByStyle = { 0, BiomeHolder.DeadlandsBiomeIndex,
                 BiomeHolder.BambooBiomeIndex, BiomeHolder.GreeceBiomeIndex,
-                BiomeHolder.NorselandsBiomeIndex };
+                BiomeHolder.NorselandsBiomeIndex, EgyptBiomeIndex };
 
             for (int style = 1; style < StyleCount; style++)
             {
@@ -302,9 +297,6 @@ public static class PatchRoles_KnightStyle
                         SoldierControllers[style] = entry.swap;
                 }
             }
-#if ANDROID
-            ResolveNorseKnightFromPrefabSwapPool(holder);
-#endif
         }
         catch (Exception e)
         {
@@ -312,54 +304,75 @@ public static class PatchRoles_KnightStyle
         }
     }
 
-#if ANDROID
     /// <summary>
     /// Norselands registers its knight through BiomeData.swapData.prefabSwapPool
     /// (base "Knight" prefab -> Knight_norselands prefab); its animatorSwapPool
     /// has no base-knight entry, so the loop above can never fill the Norse slot.
     /// Read the swapped prefab root Animator controller only when the slot is
-    /// still empty, matching the exact base Knight instance. No instantiation,
-    /// pool registration, or name-based prefab guessing.
+    /// still empty. Prefer the exact base Knight instance, then its original
+    /// prefab name, then the verified Norselands prefab resource path.
     /// </summary>
     private static void ResolveNorseKnightFromPrefabSwapPool(BiomeHolder holder)
     {
         if (KnightControllers[NorseStyleIndex] != null) return;
-        if (holder == null || holder.biomePathStrings == null) return;
-        int norseIndex = BiomeHolder.NorselandsBiomeIndex;
-        if (norseIndex < 0 || norseIndex >= holder.biomePathStrings.Length) return;
-        string norsePath = holder.biomePathStrings[norseIndex];
-        if (string.IsNullOrEmpty(norsePath)) return;
-
-        // The preload table can be lightweight; the full BiomeData carries the
-        // prefab table (same reason the animator loop reloads the full asset).
-        BiomeData norseBiomeData = Resources.Load<BiomeData>(norsePath);
-        if (norseBiomeData == null || norseBiomeData.swapData == null) return;
-        var prefabSwapPool = norseBiomeData.swapData.prefabSwapPool;
-        if (prefabSwapPool == null) return;
-
-        Managers managers = Managers.Inst;
-        Holder characterHolder = managers != null ? managers.holder : null;
-        if (characterHolder == null) return;
-        Character baseKnight = characterHolder.GetCharacterByTag("Knight");
-        if (baseKnight == null || baseKnight.gameObject == null) return;
-
-        GameObject baseKnightGO = baseKnight.gameObject;
-        for (int i = 0; i < prefabSwapPool.Count; i++)
+        try
         {
-            var swap = prefabSwapPool[i];
-            if (swap == null || swap.original == null || swap.swap == null) continue;
-            if (swap.original != baseKnightGO) continue;
-            Animator animator = swap.swap.GetComponent<Animator>();
-            if (animator == null) return;
-            RuntimeAnimatorController controller = animator.runtimeAnimatorController;
-            if (controller == null) return;
-            if (controller.name != KnightControllerNames[NorseStyleIndex]) return;
-            KnightControllers[NorseStyleIndex] = controller;
-            return;
+            int norseIndex = BiomeHolder.NorselandsBiomeIndex;
+            var biomePaths = holder != null ? holder.biomePathStrings : null;
+            if (biomePaths != null && norseIndex >= 0 && norseIndex < biomePaths.Length)
+            {
+                string norsePath = biomePaths[norseIndex];
+                // The full BiomeData carries the prefab table even when the preload is lightweight.
+                BiomeData data = !string.IsNullOrEmpty(norsePath) ? Resources.Load<BiomeData>(norsePath) : null;
+                BiomeSwapData swapData = data != null ? data.swapData : null;
+                var prefabSwapPool = swapData != null ? swapData.prefabSwapPool : null;
+                if (prefabSwapPool != null)
+                {
+                    Managers managers = Managers.Inst;
+                    Holder characterHolder = managers != null ? managers.holder : null;
+                    Character baseKnight = characterHolder != null ? characterHolder.GetCharacterByTag("Knight") : null;
+                    GameObject baseKnightGO = baseKnight != null ? baseKnight.gameObject : null;
+
+                    RuntimeAnimatorController namedMatch = null;
+                    for (int i = 0; i < prefabSwapPool.Count; i++)
+                    {
+                        var swap = prefabSwapPool[i];
+                        if (swap == null || swap.original == null || swap.swap == null) continue;
+                        bool exactMatch = baseKnightGO != null && swap.original == baseKnightGO;
+                        if (!exactMatch && (namedMatch != null || swap.original.name != "Knight")) continue;
+                        RuntimeAnimatorController controller = GetNorseKnightController(swap.swap);
+                        if (controller == null) continue;
+                        if (exactMatch)
+                        {
+                            KnightControllers[NorseStyleIndex] = controller;
+                            return;
+                        }
+                        namedMatch = controller;
+                    }
+                    if (namedMatch != null)
+                    {
+                        KnightControllers[NorseStyleIndex] = namedMatch;
+                        return;
+                    }
+                }
+            }
+
+            GameObject prefab = Resources.Load<GameObject>("Prefabs/Characters/Norselands/Knight_norselands");
+            KnightControllers[NorseStyleIndex] = GetNorseKnightController(prefab);
+        }
+        catch (Exception e)
+        {
+            LogErrorOnce("norse knight prefab resolution failed", e);
         }
     }
 
-#endif
+    private static RuntimeAnimatorController GetNorseKnightController(GameObject prefab)
+    {
+        Animator animator = prefab != null ? prefab.GetComponent<Animator>() : null;
+        RuntimeAnimatorController controller = animator != null ? animator.runtimeAnimatorController : null;
+        return controller != null && controller.name == KnightControllerNames[NorseStyleIndex] ? controller : null;
+    }
+
     private static RuntimeAnimatorController FindControllerByName(string name)
     {
         RuntimeAnimatorController[] all = Resources.FindObjectsOfTypeAll<RuntimeAnimatorController>();
@@ -376,9 +389,14 @@ public static class PatchRoles_KnightStyle
     /// </summary>
     private static void BuildAvailablePool()
     {
+        BiomeHolder holder = BiomeHolder.Inst;
+        var biomePaths = holder != null ? holder.biomePathStrings : null;
+        // Only a known, populated biome table can confirm that this version lacks Egypt.
+        int expectedStyles = biomePaths != null && biomePaths.Length > 0 && EgyptBiomeIndex >= biomePaths.Length
+            ? EgyptStyleIndex : StyleCount;
         AvailableStyles.Clear();
         var missing = new System.Text.StringBuilder();
-        for (int i = 0; i < StyleCount; i++)
+        for (int i = 0; i < expectedStyles; i++)
         {
             if (KnightControllers[i] != null && SoldierControllers[i] != null)
             {
@@ -390,7 +408,7 @@ public static class PatchRoles_KnightStyle
         }
         _poolBuilt = true;
 
-        if (AvailableStyles.Count == StyleCount)
+        if (AvailableStyles.Count == expectedStyles)
         {
             _assetsComplete = true;
             LogResolutionOnce();
@@ -412,7 +430,7 @@ public static class PatchRoles_KnightStyle
             _loggedPoolShrunk = true;
             LogWarning("partial controller resolution (missing: " + missing
                 + "); style pool shrunk to " + AvailableStyles.Count
-                + "/" + StyleCount + ", hash remapped uniformly");
+                + "/" + expectedStyles + ", hash remapped uniformly");
         }
         LogResolutionOnce();
     }
@@ -457,6 +475,28 @@ public static class PatchRoles_KnightStyle
             if (KnightControllers[i] != null && controller.Pointer == KnightControllers[i].Pointer)
                 return true;
         return false;
+    }
+
+    private static bool IsCurrentWorldNativeKnightController(RuntimeAnimatorController controller)
+    {
+        int biomeIndex = -1;
+        try
+        {
+            BiomeHolder holder = BiomeHolder.Inst;
+            if (holder != null) biomeIndex = holder.BiomeIndex;
+        }
+        catch { return false; }
+
+        int nativeStyle = -1;
+        if (biomeIndex == 0) nativeStyle = MedievalStyleIndex;
+        else if (biomeIndex == BiomeHolder.BambooBiomeIndex) nativeStyle = 2;
+        else if (biomeIndex == BiomeHolder.DeadlandsBiomeIndex) nativeStyle = DeadlandsStyleIndex;
+        else if (biomeIndex == BiomeHolder.NorselandsBiomeIndex) nativeStyle = NorseStyleIndex;
+        else if (biomeIndex == BiomeHolder.GreeceBiomeIndex) nativeStyle = 3;
+        else if (biomeIndex == EgyptBiomeIndex) nativeStyle = EgyptStyleIndex;
+        if (nativeStyle < 0) return false;
+        RuntimeAnimatorController nativeController = KnightControllers[nativeStyle];
+        return nativeController != null && controller.Pointer == nativeController.Pointer;
     }
 
     // ============================================================
@@ -588,12 +628,13 @@ public static class PatchRoles_KnightStyle
         RuntimeAnimatorController target = KnightControllers[styleIndex];
         if (animator != null && target != null)
         {
-            // 首次覆盖前缓存原生控制器（Strip 恢复用）。绝不能把风格控制器自身
-            // 缓存成"原生"（重入/异常路径下当前可能已是风格控制器）。
+            // 首次覆盖前缓存原生控制器（Strip 恢复用）。所有已知世界的原生骑士控制器都
+            // 在风格表中，只在首次接管且控制器匹配当前世界原生皮肤时缓存，避免把上一生命换皮当基线。
             if (!state.NativeControllerCached)
             {
                 RuntimeAnimatorController current = animator.runtimeAnimatorController;
-                if (current != null && !IsStyleKnightController(current))
+                if (current != null && (!IsStyleKnightController(current)
+                    || (!state.HasStyle && IsCurrentWorldNativeKnightController(current))))
                 {
                     state.NativeKnightController = current;
                     state.NativeControllerCached = true;
@@ -651,24 +692,43 @@ public static class PatchRoles_KnightStyle
 
     private static KnightStyleState GetStyleState(Knight knight, int id)
     {
-        if (!States.TryGetValue(id, out KnightStyleState state))
+        IntPtr pointer = knight.Pointer;
+        if (States.TryGetValue(id, out KnightStyleState state))
         {
-            state = new KnightStyleState { Knight = knight };
-            States[id] = state;
-            return state;
+            if (state.KnightPointer == pointer)
+            {
+                state.Knight = knight;
+                return state;
+            }
+
+            RemoveStylePointer(state);
+            if (state.Knight != null)
+            {
+                // instanceID 被 Unity 复用给了不同对象：旧记录不可信，重置。
+                // 缩放守卫残留由本对象的 ApplyScale（按同 ID 重新注册/注销）自然收敛。
+                state = null;
+            }
         }
 
-        if (state.Knight != null && state.Knight.Pointer != knight.Pointer)
+        if (state == null)
         {
-            // instanceID 被 Unity 复用给了不同对象：旧记录不可信，重置。
-            // 缩放守卫残留由本对象的 ApplyScale（按同 ID 重新注册/注销）自然收敛。
-            state = new KnightStyleState { Knight = knight };
+            state = new KnightStyleState();
             States[id] = state;
-            return state;
         }
 
         state.Knight = knight;
+        state.KnightPointer = pointer;
+        if (pointer != IntPtr.Zero)
+            StatesByKnightPointer[pointer] = state;
         return state;
+    }
+
+    private static void RemoveStylePointer(KnightStyleState state)
+    {
+        if (state.KnightPointer != IntPtr.Zero
+            && StatesByKnightPointer.TryGetValue(state.KnightPointer, out KnightStyleState indexed)
+            && ReferenceEquals(indexed, state))
+            StatesByKnightPointer.Remove(state.KnightPointer);
     }
 
     private static Animator GetKnightAnimator(Knight knight)
@@ -825,6 +885,7 @@ public static class PatchRoles_KnightStyle
         finally
         {
             States.Remove(id);
+            RemoveStylePointer(state);
         }
     }
 
@@ -877,6 +938,7 @@ public static class PatchRoles_KnightStyle
             catch { }
         }
         States.Clear();
+        StatesByKnightPointer.Clear();
 
         // 随从诊断基线复位：新世界的计数从零开始，首轮即可输出一次
         _followerDiagHasBaseline = false;
@@ -1298,14 +1360,24 @@ public static class PatchRoles_KnightStyle
 
     internal static bool IsNorseStyleKnight(Knight knight)
     {
+        if (States.Count == 0 || ReferenceEquals(knight, null)) return false;
         try
         {
-            if (knight == null || knight.gameObject == null) return false;
-            if (!States.TryGetValue(knight.gameObject.GetInstanceID(),
-                out KnightStyleState state) || !state.HasStyle
-                || state.NeedsRederive || state.Knight == null
-                || state.Knight.Pointer != knight.Pointer) return false;
-            return state.StyleIndex == NorseStyleIndex;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(knight)) return false;
+#else
+            if (knight == null) return false;
+#endif
+            IntPtr pointer = knight.Pointer;
+            return pointer != IntPtr.Zero
+                && StatesByKnightPointer.TryGetValue(pointer, out KnightStyleState state)
+                && state.HasStyle && !state.NeedsRederive && state.StyleIndex == NorseStyleIndex
+                && state.KnightPointer == pointer
+#if IL2CPP
+                && Il2CppFastRead.IsLive(state.Knight);
+#else
+                && state.Knight != null;
+#endif
         }
         catch
         {
@@ -1561,7 +1633,7 @@ public static class PatchRoles_KnightStyle
                 diagSkippedFamily, diagSkippedOther, diagSampleX, diagSampleController,
                 "med:" + diagStyleTargets[0] + " dead:" + diagStyleTargets[1]
                 + " shog:" + diagStyleTargets[2] + " gree:" + diagStyleTargets[3]
-                + " norse:" + diagStyleTargets[4],
+                + " norse:" + diagStyleTargets[4] + " egypt:" + diagStyleTargets[5],
                 BuildTopControllerNames(diagCurrentNames));
         }
         catch (Exception e)
@@ -1682,12 +1754,15 @@ public static class Character_Promote_KnightStyle_Patch
 [HarmonyPatch(typeof(Knight), "OnEnable")]
 public static class Knight_OnEnable_KnightStyleRederive_Patch
 {
+    internal static Action<Knight> OnKnightEnabled = null;
+
     [HarmonyPostfix]
     private static void Postfix(Knight __instance)
     {
         if (__instance == null) return;
         try
         {
+            OnKnightEnabled?.Invoke(__instance);
             KnightIdentityRuntime.OnEnable(__instance);
             PatchRoles_KnightStyle.OnKnightActivated(__instance);
         }

@@ -20,6 +20,8 @@ internal static class SquadFollowGuard
         internal bool ClampLogged, Confirmed, Station, StationLogged;
         internal Mover StationMover;
         internal float StationX, StationFacing;
+        internal Coatsink.Common.Haglet CachedBehaviour;
+        internal IntPtr CachedBehaviourPtr;
     }
     private static readonly Dictionary<IntPtr, Lease> Ledger = new();
     private static readonly List<Lease> Snapshot = new();
@@ -36,20 +38,130 @@ internal static class SquadFollowGuard
         catch { }
     }
     private static void Error(Exception e) => Info("error", "guard failed safely: " + e.GetType().Name);
-    private static bool Same(UnityEngine.Object a, UnityEngine.Object b) => a != null && b != null && a.Pointer == b.Pointer;
-    private static bool Active(Component c) => c != null && c.gameObject != null && c.gameObject.activeInHierarchy;
+    private static bool Live(UnityEngine.Object obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(obj);
+#else
+        return obj != null;
+#endif
+    }
+    private static Vector3 Position(Transform transform)
+    {
+#if IL2CPP
+        return Il2CppFastRead.Position(transform);
+#else
+        return transform.position;
+#endif
+    }
+    private static Vector3 LocalScale(Transform transform)
+    {
+#if IL2CPP
+        return Il2CppFastRead.LocalScale(transform);
+#else
+        return transform.localScale;
+#endif
+    }
+    private static float TimeScale()
+    {
+#if IL2CPP
+        return Il2CppFastRead.TimeScale();
+#else
+        return Time.timeScale;
+#endif
+    }
+    private static bool HasWorldAuth()
+    {
+#if IL2CPP
+        return Il2CppFastRead.HasWorldAuth();
+#else
+        return NetworkBigBoss.HasWorldAuth;
+#endif
+    }
+#if IL2CPP
+    private static int _worldFrame;
+    private static Managers _frameManagers;
+    private static World _checkedWorld;
+    private static Transform _checkedLayer;
+#endif
+    private static Managers CurrentManagers()
+    {
+#if IL2CPP
+        int frame = Il2CppFastRead.FrameCount();
+        // Use the live singleton backing field to notice a same-frame manager swap.
+        // Fall back to the native getter when it still needs to resolve the singleton.
+        var managers = Managers._Inst;
+        if (!Live(managers)) managers = Managers.Inst;
+        if (frame <= 0 || _worldFrame != frame || !Same(managers, _frameManagers))
+        {
+            _frameManagers = managers;
+            _worldFrame = frame;
+            _checkedWorld = null;
+            _checkedLayer = null;
+        }
+        return managers;
+#else
+        return Managers.Inst;
+#endif
+    }
+    private static Kingdom CurrentKingdom()
+    {
+        var managers = CurrentManagers();
+#if IL2CPP
+        return Live(managers) ? managers.kingdom : null;
+#else
+        return managers != null ? managers.kingdom : null;
+#endif
+    }
+    private static bool Same(UnityEngine.Object a, UnityEngine.Object b) => Live(a) && Live(b) && a.Pointer == b.Pointer;
+    private static bool Active(Component c)
+    {
+        if (!Live(c)) return false;
+        var go = c.gameObject;
+#if IL2CPP
+        return Live(go) && Il2CppFastRead.ActiveInHierarchy(go);
+#else
+        return Live(go) && go.activeInHierarchy;
+#endif
+    }
     private static bool TryCurrentWorld(out World world, out Transform layer)
     {
-        var managers = Managers.Inst;
+        var managers = CurrentManagers();
+#if IL2CPP
+        world = Live(managers) ? managers.world : null;
+#else
         world = managers != null ? managers.world : null;
-        layer = world != null ? world.gameLayer : null;
-        return world != null && world.gameObject != null && layer != null && layer.gameObject != null;
+#endif
+        layer = Live(world) ? world.gameLayer : null;
+#if IL2CPP
+        // Re-read the two owning fields so a gameLayer replacement cannot reuse the snapshot.
+        if (_worldFrame > 0 && Same(world, _checkedWorld) && Same(layer, _checkedLayer)) return true;
+#endif
+        bool valid = Live(world) && Live(world.gameObject) && Live(layer) && Live(layer.gameObject);
+#if IL2CPP
+        if (valid && _worldFrame > 0)
+        {
+            _checkedWorld = world;
+            _checkedLayer = layer;
+        }
+#endif
+        return valid;
     }
-    private static bool InLayer(Component actor, Transform layer) => actor != null && layer != null &&
-        actor.transform != null && actor.transform.IsChildOf(layer);
-    private static bool CurrentWorld(Lease l) => TryCurrentWorld(out var world, out var layer) &&
-        Same(world, l.World) && Same(layer, l.Layer) && InLayer(l.Archer, layer) &&
-        InLayer(l.Knight, layer) && InLayer(l.Mover, layer);
+    private static bool InLayer(Component actor, Transform layer) => Live(actor) && InLayer(actor.transform, layer);
+    private static bool InLayer(Transform t, Transform layer)
+    {
+        if (!Live(t) || !Live(layer)) return false;
+        var p = t.parent;
+        return (Live(p) && p.Pointer == layer.Pointer) || t.IsChildOf(layer);
+    }
+    private static bool CurrentWorld(Lease l, World world, Transform layer)
+    {
+        if (!Same(world, l.World) || !Same(layer, l.Layer)) return false;
+        var archer = Live(l.Archer) ? l.Archer.transform : null;
+        if (!InLayer(archer, layer) || !InLayer(l.Knight, layer)) return false;
+        var mover = Live(l.Mover) ? l.Mover.transform : null;
+        return Same(archer, mover) || InLayer(mover, layer);
+    }
     private static bool Suppressed(IntPtr key, World world, Transform layer)
     {
         if (!SuppressedObservers.TryGetValue(key, out var scope)) return false;
@@ -59,55 +171,132 @@ internal static class SquadFollowGuard
     }
     private static void RefuseObservation(Lease l)
     {
-        if (l.Mover == null) return;
+        if (!Live(l.Mover)) return;
         // If an old actor survives/reparents into the current layer without a new native goal,
         // refuse automatic rebasing there too. This stores no old Original or actor reference.
         if (TryCurrentWorld(out var world, out var layer) && InLayer(l.Archer, layer) && InLayer(l.Mover, layer))
             SuppressedObservers[l.Key] = (world, layer);
         else SuppressedObservers[l.Key] = (l.World, l.Layer);
     }
-    private static bool FreeCharacter(Character c) => c != null && !c.inert && !c.grabbed && !c.isStationary;
-    private static bool BoatTask(Embarkee e) => e != null && (e.IsEmbarked || e.IsTargetingEmbarkable || e.EmbarkableTarget != null);
-    private static bool LiveKnight(Knight k) => Active(k) && k._damageable != null && !k._damageable.isDead;
-    private static bool FreeArcher(Archer a) => Active(a) && !HeavyShieldIdentity.IsKnownCareerRoot(a.gameObject) && a._damageable != null && !a._damageable.isDead &&
-        FreeCharacter(a._character) && a._mover != null && !a.ShouldPlayerControl() &&
-        a._guardSlot == null && !a.inGuardSlot && a.transform.position.y <= 2.5f &&
-        a.GetFormation() == null && !BoatTask(a._embarkee);
+#if IL2CPP
+    private static bool InGuardSlot(Archer a) => Il2CppFastRead.ArcherInGuardSlot(a);
+    private static bool IsDead(Damageable d) => Il2CppFastRead.DamageableIsDead(d);
+    private static bool IsInert(Character c) => Il2CppFastRead.CharacterInert(c);
+    private static bool IsGrabbed(Character c) => Il2CppFastRead.CharacterGrabbed(c);
+    private static bool IsStationary(Character c) => Il2CppFastRead.CharacterStationary(c);
+    private static bool IsCharging(Knight k) => Il2CppFastRead.KnightIsCharging(k);
+    private static bool IsRetreating(Knight k) => Il2CppFastRead.KnightIsRetreating(k);
+    private static Side KnightSide(Knight k) => Il2CppFastRead.KnightSide(k);
+    private static int KnightState(Knight k) => Il2CppFastRead.KnightState(k._fsm);
+    private static Mover.GoalMode GoalMode(Mover m) => Il2CppFastRead.MoverGoalMode(m);
+    private static bool MovingToGoal(Mover m) => Il2CppFastRead.MoverMovingToGoal(m);
+    private static bool IsDaytime(Kingdom k) => Il2CppFastRead.KingdomIsDaytime(k);
+    private static float BorderSideIntact(Kingdom k, Side side) => Il2CppFastRead.BorderSideIntact(k, side);
+#else
+    private static bool InGuardSlot(Archer a) => a.inGuardSlot;
+    private static bool IsDead(Damageable d) => d.isDead;
+    private static bool IsInert(Character c) => c.inert;
+    private static bool IsGrabbed(Character c) => c.grabbed;
+    private static bool IsStationary(Character c) => c.isStationary;
+    private static bool IsCharging(Knight k) => k.isCharging;
+    private static bool IsRetreating(Knight k) => k.isRetreating;
+    private static Side KnightSide(Knight k) => k.side;
+    private static int KnightState(Knight k) => k._fsm.Current;
+    private static Mover.GoalMode GoalMode(Mover m) => m.goalMode;
+    private static bool MovingToGoal(Mover m) => m.movingToGoal;
+    private static bool IsDaytime(Kingdom k) => k.isDaytime;
+    private static float BorderSideIntact(Kingdom k, Side side) => k.GetBorderSideIntact(side);
+#endif
+    private static bool FreeCharacter(Character c) => Live(c) && !IsInert(c) && !IsGrabbed(c) && !IsStationary(c);
+    private static bool BoatTask(Embarkee e)
+    {
+#if IL2CPP
+        return Live(e) && (Il2CppFastRead.EmbarkeeIsEmbarked(e) || e.IsTargetingEmbarkable || Live(e.EmbarkableTarget));
+#else
+        return e != null && (e.IsEmbarked || e.IsTargetingEmbarkable || e.EmbarkableTarget != null);
+#endif
+    }
+    private static bool LiveKnight(Knight k) => Active(k) && Live(k._damageable) && !IsDead(k._damageable);
+#if IL2CPP
+    private static bool FreeArcher(Archer a) => Active(a) && !InGuardSlot(a) && !Live(a._guardSlot) &&
+        Live(a._mover) && Live(a._damageable) && !IsDead(a._damageable) && FreeCharacter(a._character) &&
+        !a.ShouldPlayerControl() && Position(a.transform).y <= 2.5f && !Live(a.GetFormation())
+        && !HeavyShieldIdentity.IsKnownCareerRoot(a.gameObject) && !BoatTask(a._embarkee);
     private static bool AvailableKnight(Knight k) => LiveKnight(k) && FreeCharacter(k._character) &&
-        k._mover != null &&
+        Live(k._mover) && !k._beingControlled && !k.ShouldPlayerControl() && !Live(k.GetFormation()) &&
+        !Live(k.helPuzzlePillar) && !BoatTask(k._embarkee);
+#else
+    private static bool FreeArcher(Archer a) => Active(a) && !InGuardSlot(a) && a._guardSlot == null &&
+        Live(a._mover) && Live(a._damageable) && !IsDead(a._damageable) && FreeCharacter(a._character) &&
+        !a.ShouldPlayerControl() && Position(a.transform).y <= 2.5f && a.GetFormation() == null
+        && !HeavyShieldIdentity.IsKnownCareerRoot(a.gameObject) && !BoatTask(a._embarkee);
+    private static bool AvailableKnight(Knight k) => LiveKnight(k) && FreeCharacter(k._character) &&
+        Live(k._mover) &&
         !k._beingControlled && !k.ShouldPlayerControl() && k.GetFormation() == null &&
-        k.helPuzzlePillar == null && !BoatTask(k._embarkee);
-    private static bool FreeKnight(Knight k) => AvailableKnight(k) && !k.isCharging && !k._shouldCharge;
-    private static int State(Archer a)
+        !Live(k.helPuzzlePillar) && !BoatTask(k._embarkee);
+#endif
+    private static bool FreeKnight(Knight k) => AvailableKnight(k) && !IsCharging(k) && !k._shouldCharge;
+    private static int State(Archer a, Lease lease = null)
     {
-        if (a.behaviour == null) return -1;
-        var h = a.behaviour.Cast<Coatsink.Common.Haglet>();
+        var behaviour = a.behaviour;
+        if (behaviour == null)
+        {
+            if (lease != null)
+            {
+                lease.CachedBehaviourPtr = IntPtr.Zero;
+                lease.CachedBehaviour = null;
+            }
+            return -1;
+        }
+        Coatsink.Common.Haglet h;
+        if (lease == null) h = behaviour.Cast<Coatsink.Common.Haglet>();
+        else
+        {
+            IntPtr pointer = behaviour.Pointer;
+            if (lease.CachedBehaviourPtr != pointer)
+            {
+                lease.CachedBehaviour = behaviour.Cast<Coatsink.Common.Haglet>();
+                lease.CachedBehaviourPtr = pointer;
+            }
+            h = lease.CachedBehaviour;
+        }
+#if IL2CPP
+        return h != null && Il2CppFastRead.HagletStarted(h) ? Il2CppFastRead.HagletLatestGoto(h) : -1;
+#else
         return h != null && h.started ? h.latestGoto : -1;
+#endif
     }
-    private static bool Follows(Archer a) => FreeArcher(a) && LiveKnight(a._knight) && State(a) == 2;
-    private static bool WallTask(Archer a, Kingdom kingdom)
+    private static bool Follows(Archer a, Lease lease = null)
     {
-        if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth || kingdom == null || kingdom.isDaytime ||
-            !Follows(a) || !FreeKnight(a._knight)) return false;
-        var k = a._knight;
-        return k._fsm != null && (k._fsm.Current == Knight.State.Stand || k._fsm.Current == Knight.State.GoToWall) &&
-            (k.side == Side.Left || k.side == Side.Right);
+#if IL2CPP
+        // A non-Follow2 haglet cannot own this tuple, including by day.
+        return Live(a) && State(a, lease) == 2 && FreeArcher(a) && LiveKnight(a._knight);
+#else
+        return FreeArcher(a) && LiveKnight(a._knight) && State(a, lease) == 2;
+#endif
     }
-    private static bool WallFollower(Archer a, Kingdom kingdom, bool confirmed)
+    private static bool WallFollower(Knight k, Kingdom kingdom, bool confirmed)
     {
-        if (!WallTask(a, kingdom)) return false;
+        if (IsCharging(k) || k._shouldCharge || k._fsm == null) return false;
+        var state = KnightState(k);
+        var side = KnightSide(k);
+        if ((state != Knight.State.Stand && state != Knight.State.GoToWall) ||
+            (side != Side.Left && side != Side.Right)) return false;
         // Once confirmed, a defensive dash can cross the wall without turning into an expedition.
         // GoToWall is explicit home defense, including native isRetreating and save/load outside the wall.
-        if (confirmed || a._knight._fsm.Current == Knight.State.GoToWall) return true;
-        float depth = (kingdom.GetBorderSideIntact(a._knight.side) - a._knight.transform.position.x) * (float)a._knight.side;
+        if (confirmed || state == Knight.State.GoToWall) return true;
+        float depth = (BorderSideIntact(kingdom, side) - Position(k.transform).x) * (float)side;
         return float.IsFinite(depth) && depth >= -.5f && depth <= 15f;
     }
     internal static bool IsWallFollower(Archer a, Kingdom kingdom)
     {
         try
         {
-            bool confirmed = a != null && a._mover != null && Ledger.TryGetValue(a._mover.Pointer, out var l) && l.Confirmed && Owns(l);
-            return WallFollower(a, kingdom, confirmed) && a._mover._pauseTimeout <= 0;
+            if (!ModConfig.Enabled.Value || !HasWorldAuth() || !Live(kingdom) || IsDaytime(kingdom)) return false;
+            Lease lease = null;
+            bool confirmed = Live(a) && Live(a._mover) && Ledger.TryGetValue(a._mover.Pointer, out lease) && lease.Confirmed && Owns(lease);
+            return Follows(a, lease) && AvailableKnight(a._knight)
+                && WallFollower(a._knight, kingdom, confirmed) && a._mover._pauseTimeout <= 0;
         }
         catch (Exception e) { Error(e); return false; }
     }
@@ -115,8 +304,8 @@ internal static class SquadFollowGuard
     {
         try
         {
-            return ModConfig.Enabled.Value && NetworkBigBoss.HasWorldAuth && FreeArcher(a) &&
-                a._knight == null && a._mover._pauseTimeout <= 0 && a.ShouldGoToWall() && State(a) == 8;
+            return ModConfig.Enabled.Value && HasWorldAuth() && FreeArcher(a) &&
+                !Live(a._knight) && a._mover._pauseTimeout <= 0 && a.ShouldGoToWall() && State(a) == 8;
         }
         catch (Exception e) { Error(e); return false; }
     }
@@ -124,18 +313,26 @@ internal static class SquadFollowGuard
     {
         try
         {
-            return ModConfig.Enabled.Value && NetworkBigBoss.HasWorldAuth && FreeKnight(k) && !k.isRetreating &&
-                k._fsm != null && k._fsm.Current == Knight.State.Assemble && k._mover._pauseTimeout <= 0;
+            return ModConfig.Enabled.Value && HasWorldAuth() && FreeKnight(k) && !IsRetreating(k) &&
+                k._fsm != null && KnightState(k) == Knight.State.Assemble && k._mover._pauseTimeout <= 0;
         }
         catch (Exception e) { Error(e); return false; }
     }
     private static bool TryOffset(Knight k, GameObject goal, Kingdom kingdom, float original, out float adjusted)
     {
         adjusted = original;
-        float x = goal.transform.position.x, facing = goal.transform.localScale.x;
-        float wall = kingdom.GetBorderSideIntact(k.side), sign = (float)k.side;
+        float x = Position(goal.transform).x, facing = LocalScale(goal.transform).x;
+        float wall = BorderSideIntact(kingdom, KnightSide(k)), sign = (float)KnightSide(k);
+#if IL2CPP
+        float pullback = Il2CppFastRead.FollowerAnchorPullback(k);
+#else
         float pullback = PatchRoles_KnightStyle.GetFollowerAnchorPullback(k);
+#endif
+#if IL2CPP
+        if (!float.IsFinite(x) || !float.IsFinite(facing) || MathF.Abs(facing) < .01f ||
+#else
         if (!float.IsFinite(x) || !float.IsFinite(facing) || Mathf.Abs(facing) < .01f ||
+#endif
             !float.IsFinite(wall) || !float.IsFinite(pullback) || pullback <= 0) return false;
         float anchor = x + original * facing;
         if (!float.IsFinite(anchor)) return false;
@@ -151,19 +348,22 @@ internal static class SquadFollowGuard
             // 高于通用天花板，避免与 6.5 设计对同一锚点交叉钳制——其天花板即
             // 自身设计深度；普通随从 4.2 下限 + 5.0 天花板 = 射击带内。
             // 只在夜间守墙租约通道内生效（墙外/白天/任务切换均在调用前判掉）。
+#if IL2CPP
+            float ceiling = Il2CppFastRead.MaxF(pullback, PatchRoles_ArcherNightBand.Cap - 2f);
+#else
             float ceiling = Mathf.Max(pullback, PatchRoles_ArcherNightBand.Cap - 2f);
+#endif
             if (depth > ceiling) adjusted = (wall - sign * ceiling - x) / facing;
         }
         return float.IsFinite(adjusted);
     }
-    private static bool ChargeTask(Archer a) => ModConfig.Enabled.Value && NetworkBigBoss.HasWorldAuth &&
-        Follows(a) && AvailableKnight(a._knight) && a._knight.isCharging && !a._knight._shouldCharge &&
-        a._knight._fsm != null && a._knight._fsm.Current == Knight.State.Charge;
+    private static bool ChargeTask(Knight k) => IsCharging(k) && !k._shouldCharge &&
+        k._fsm != null && KnightState(k) == Knight.State.Charge;
 
-    private static bool TryStationOffset(Lease l, out float adjusted)
+    private static bool TryStationOffset(Lease l, bool available, out float adjusted)
     {
         adjusted = l.Original;
-        if (!ChargeTask(l.Archer)) { l.Station = false; return false; }
+        if (!available) { l.Station = false; return false; }
         var k = l.Knight;
         var leaderMover = k._mover;
         if (l.Station)
@@ -171,43 +371,59 @@ internal static class SquadFollowGuard
             // A new native Position goal, including a same-position reissue with movingToGoal=true,
             // must finish its own travel before we capture again. Block.Stop keeps the old position.
             bool sameGoal = Same(leaderMover, l.StationMover) && leaderMover._goalPosition == l.StationX &&
-                !leaderMover.movingToGoal && (leaderMover.goalMode == Mover.GoalMode.Position ||
-                (leaderMover.goalMode == Mover.GoalMode.Off && leaderMover._moveSpeed == 0));
+                !MovingToGoal(leaderMover) && (GoalMode(leaderMover) == Mover.GoalMode.Position ||
+                (GoalMode(leaderMover) == Mover.GoalMode.Off && leaderMover._moveSpeed == 0));
             if (!sameGoal) l.Station = false;
         }
         if (!l.Station)
         {
-            float goalX = leaderMover._goalPosition, x = k.transform.position.x, facing = k.transform.localScale.x;
+            float goalX = leaderMover._goalPosition, x = Position(k.transform).x, facing = LocalScale(k.transform).x;
             // movingToGoal=false alone is also true for an en-route Block/Stop. Require the actual
             // native Position goal and its arrival tolerance, shared by portal and serpent Charge.
-            if (leaderMover.goalMode != Mover.GoalMode.Position || leaderMover.movingToGoal ||
+            if (GoalMode(leaderMover) != Mover.GoalMode.Position || MovingToGoal(leaderMover) ||
                 leaderMover._pauseTimeout > 0 || !float.IsFinite(goalX) || !float.IsFinite(x) ||
+#if IL2CPP
+                MathF.Abs(x - goalX) > .0625f || !float.IsFinite(facing) || MathF.Abs(facing) < .01f) return false;
+#else
                 Mathf.Abs(x - goalX) > .0625f || !float.IsFinite(facing) || Mathf.Abs(facing) < .01f) return false;
+#endif
             l.Station = true;
             l.StationLogged = false;
             l.StationMover = leaderMover;
             l.StationX = goalX;
             l.StationFacing = facing;
         }
-        float currentX = k.transform.position.x, currentFacing = k.transform.localScale.x;
+        float currentX = Position(k.transform).x, currentFacing = LocalScale(k.transform).x;
         float target = l.StationX + l.Original * l.StationFacing;
+#if IL2CPP
+        if (!float.IsFinite(currentX) || !float.IsFinite(currentFacing) || MathF.Abs(currentFacing) < .01f ||
+#else
         if (!float.IsFinite(currentX) || !float.IsFinite(currentFacing) || Mathf.Abs(currentFacing) < .01f ||
+#endif
             !float.IsFinite(target)) { l.Station = false; return false; }
         adjusted = (target - currentX) / currentFacing;
         if (!float.IsFinite(adjusted)) { l.Station = false; return false; }
         return true;
     }
-    private static bool TryDefenseOffset(Lease l, Kingdom kingdom, out float adjusted)
+    private static bool TryDefenseOffset(Lease l, Kingdom kingdom, out float adjusted, out bool follows)
     {
-        if (TryStationOffset(l, out adjusted)) { l.Confirmed = false; return true; }
-        l.Confirmed = WallFollower(l.Archer, kingdom, l.Confirmed);
+        // Both callers have already verified authority. Keep Follow2 separate
+        // from the defense gate so a disabled/daytime lease can stay dormant.
+        follows = Follows(l.Archer, l);
+        bool candidate = ModConfig.Enabled.Value && follows;
+        bool station = candidate && ChargeTask(l.Knight) && AvailableKnight(l.Knight);
+        if (TryStationOffset(l, station, out adjusted)) { l.Confirmed = false; return true; }
+        // Daytime still validates Follow2 above, but needs no leader formation/boat checks.
+        l.Confirmed = candidate && Live(kingdom) && !IsDaytime(kingdom)
+            && !IsCharging(l.Knight) && !l.Knight._shouldCharge
+            && AvailableKnight(l.Knight) && WallFollower(l.Knight, kingdom, l.Confirmed);
         return l.Confirmed && TryOffset(l.Knight, l.Goal, kingdom, l.Original, out adjusted);
     }
     internal static void AdjustAnchor(Mover mover, GameObject goal, float speed, ref float offset, Mover.OffsetMode mode)
     {
         try
         {
-            if (mover == null || !TryCurrentWorld(out var world, out var layer)) return;
+            if (!Live(mover) || !TryCurrentWorld(out var world, out var layer)) return;
             SuppressedObservers.Remove(mover.Pointer); // An explicit native SetGoal is a new authorized baseline.
             Ledger.TryGetValue(mover.Pointer, out var prior);
             bool owned = prior != null && Owns(prior);
@@ -215,15 +431,15 @@ internal static class SquadFollowGuard
             bool reassert = sameTask && offset == prior.Written && speed == prior.Speed;
             float original = reassert ? prior.Original : offset;
             Ledger.Remove(mover.Pointer); // Every non-exact native argument supplies a fresh baseline.
-            if (reassert && NetworkBigBoss.HasWorldAuth)
+            if (reassert && HasWorldAuth())
             {
-                if (mover._pauseTimeout > 0 || Time.timeScale <= 0) { Ledger[prior.Key] = prior; return; }
+                if (mover._pauseTimeout > 0 || TimeScale() <= 0) { Ledger[prior.Key] = prior; return; }
                 offset = original;
             }
-            if (!NetworkBigBoss.HasWorldAuth || goal == null || mode != Mover.OffsetMode.Formation ||
+            if (!HasWorldAuth() || !Live(goal) || mode != Mover.OffsetMode.Formation ||
                 !float.IsFinite(original) || !float.IsFinite(speed) || speed <= 0) return;
             var a = mover.GetComponent<Archer>();
-            var kingdom = Managers.Inst != null ? Managers.Inst.kingdom : null;
+            var kingdom = CurrentKingdom();
             if (!Follows(a) || !Same(a._mover, mover) || !Same(a._knight.gameObject, goal) ||
                 !InLayer(a, layer) || !InLayer(a._knight, layer) || !InLayer(mover, layer)) return;
             var lease = new Lease { Key = mover.Pointer, Archer = a, Knight = a._knight, Mover = mover, Goal = goal,
@@ -232,7 +448,7 @@ internal static class SquadFollowGuard
                 StationX = sameTask ? prior.StationX : 0, StationFacing = sameTask ? prior.StationFacing : 0,
                 StationLogged = sameTask && prior.StationLogged };
             float adjusted = original;
-            if (mover._pauseTimeout <= 0 && Time.timeScale > 0 && !TryDefenseOffset(lease, kingdom, out adjusted))
+            if (mover._pauseTimeout <= 0 && TimeScale() > 0 && !TryDefenseOffset(lease, kingdom, out adjusted, out _))
                 adjusted = original;
             lease.Written = adjusted;
             Ledger[mover.Pointer] = lease;
@@ -248,7 +464,7 @@ internal static class SquadFollowGuard
         Lease lease = null;
         try
         {
-            if (!NetworkBigBoss.HasWorldAuth || archer == null || archer._mover == null) return;
+            if (!HasWorldAuth() || !Live(archer) || !Live(archer._mover)) return;
             var mover = archer._mover;
             if (!TryCurrentWorld(out var world, out var layer)) return;
             // Even an invalid old receipt belongs to its original ownership reconciliation path.
@@ -256,7 +472,7 @@ internal static class SquadFollowGuard
             if (Ledger.ContainsKey(mover.Pointer) || Suppressed(mover.Pointer, world, layer) ||
                 !Follows(archer) || !Same(mover.GetComponent<Archer>(), archer) ||
                 !InLayer(archer, layer) || !InLayer(archer._knight, layer) || !InLayer(mover, layer) ||
-                mover.goalMode != Mover.GoalMode.Object || mover._goalOffsetMode != Mover.OffsetMode.Formation ||
+                GoalMode(mover) != Mover.GoalMode.Object || mover._goalOffsetMode != Mover.OffsetMode.Formation ||
                 !Same(mover._goalObject, archer._knight.gameObject) ||
                 !float.IsFinite(mover._goalOffset) || !float.IsFinite(mover._goalSpeed) || mover._goalSpeed <= 0) return;
             lease = new Lease { Key = mover.Pointer, Archer = archer, Knight = archer._knight, Mover = mover,
@@ -275,25 +491,26 @@ internal static class SquadFollowGuard
     {
         if (l.ClampLogged || ClampLogCount >= 8 || l.Original == l.Written) return;
         var k = l.Knight;
-        float x = l.Goal.transform.position.x, facing = l.Goal.transform.localScale.x;
+        float x = Position(l.Goal.transform).x, facing = LocalScale(l.Goal.transform).x;
         float wall = kingdom.GetBorderSideIntact(k.side);
         // Reserve diagnostics for actual leader excursions, once per leader, so four initial
         // follower spacing adjustments cannot consume the useful natural-night evidence budget.
         if ((wall - x) * (float)k.side >= 0 || !LoggedClampLeaders.Add(k.Pointer)) return;
         l.ClampLogged = true;
-        Info("clamp-" + ClampLogCount++, $"defense clamp leader={k.Pointer} leaderX={x:F2} facing={facing:F2} archerX={l.Archer.transform.position.x:F2} nativeX={x + l.Original * facing:F2} clampedX={x + l.Written * facing:F2} wall={wall:F2} state={k._fsm.Current} retreat={k.isRetreating}");
+        Info("clamp-" + ClampLogCount++, $"defense clamp leader={k.Pointer} leaderX={x:F2} facing={facing:F2} archerX={Position(l.Archer.transform).x:F2} nativeX={x + l.Original * facing:F2} clampedX={x + l.Written * facing:F2} wall={wall:F2} state={k._fsm.Current} retreat={k.isRetreating}");
     }
     private static void LogStation(Lease l)
     {
         if (l.StationLogged || StationLogCount >= 4) return;
         l.StationLogged = true;
-        Info("station-" + StationLogCount++, $"charge station leader={l.Knight.Pointer} stationX={l.StationX:F2} stationFacing={l.StationFacing:F2} targetX={l.StationX + l.Original * l.StationFacing:F2} leaderX={l.Knight.transform.position.x:F2} state={l.Knight._fsm.Current}");
+        Info("station-" + StationLogCount++, $"charge station leader={l.Knight.Pointer} stationX={l.StationX:F2} stationFacing={l.StationFacing:F2} targetX={l.StationX + l.Original * l.StationFacing:F2} leaderX={Position(l.Knight.transform).x:F2} state={l.Knight._fsm.Current}");
     }
     private static bool Current(Lease l) => Ledger.TryGetValue(l.Key, out var current) && ReferenceEquals(current, l);
     private static void Forget(Lease l) { if (Current(l)) Ledger.Remove(l.Key); }
-    private static bool Owns(Lease l) => CurrentWorld(l) && l.Archer != null && Same(l.Archer._mover, l.Mover) &&
-        Same(l.Archer._knight, l.Knight) && l.Knight != null && Same(l.Knight.gameObject, l.Goal) &&
-        l.Mover.goalMode == Mover.GoalMode.Object && Same(l.Mover._goalObject, l.Goal) &&
+    private static bool Owns(Lease l) => TryCurrentWorld(out var world, out var layer) && Owns(l, world, layer);
+    private static bool Owns(Lease l, World world, Transform layer) => CurrentWorld(l, world, layer) && Live(l.Archer) && Same(l.Archer._mover, l.Mover) &&
+        Same(l.Archer._knight, l.Knight) && Live(l.Knight) && Same(l.Knight.gameObject, l.Goal) &&
+        GoalMode(l.Mover) == Mover.GoalMode.Object && Same(l.Mover._goalObject, l.Goal) &&
         l.Mover._goalOffsetMode == Mover.OffsetMode.Formation &&
         float.IsFinite(l.Mover._goalOffset) && float.IsFinite(l.Mover._goalSpeed) &&
         l.Mover._goalOffset == l.Written && l.Mover._goalSpeed == l.Speed;
@@ -302,12 +519,12 @@ internal static class SquadFollowGuard
         if (!TryCurrentWorld(out _, out _)) return; // A temporarily unavailable scope cannot authorize restoration or retirement.
         Forget(l);
         // A field write preserves the native Wait, pause, and any callbacks associated with SetGoal.
-        if (NetworkBigBoss.HasWorldAuth && Owns(l)) l.Mover._goalOffset = l.Original;
+        if (HasWorldAuth() && Owns(l)) l.Mover._goalOffset = l.Original;
     }
     private static void UpdateLease(Lease l)
     {
-        if (!TryCurrentWorld(out _, out _)) return; // Keep pending ownership while loading temporarily hides the scope.
-        if (!NetworkBigBoss.HasWorldAuth || !Owns(l))
+        if (!TryCurrentWorld(out var world, out var layer)) return; // Keep pending ownership while loading temporarily hides the scope.
+        if (!HasWorldAuth() || !Owns(l, world, layer))
         {
             // An automatic roster seed must not undo the external-writer/authority protection
             // on a later pass. Only a new native SetGoal or world Clear permits adoption again.
@@ -315,15 +532,15 @@ internal static class SquadFollowGuard
             Forget(l);
             return;
         }
-        if (Time.timeScale <= 0 || l.Mover._pauseTimeout > 0) return;
-        var kingdom = Managers.Inst != null ? Managers.Inst.kingdom : null;
-        if (!TryDefenseOffset(l, kingdom, out float adjusted))
+        if (l.Mover._pauseTimeout > 0 || TimeScale() <= 0) return;
+        var kingdom = CurrentKingdom();
+        if (!TryDefenseOffset(l, kingdom, out float adjusted, out bool follows))
         {
             l.Mover._goalOffset = l.Original;
             l.Written = l.Original;
             l.Confirmed = false;
             // Retain a dormant exact tuple while native Follow2 continues through day/night or leader missions.
-            if (!Follows(l.Archer)) Forget(l);
+            if (!follows) Forget(l);
             return;
         }
         l.Mover._goalOffset = adjusted;
@@ -335,10 +552,11 @@ internal static class SquadFollowGuard
     // Exactly one dictionary lookup for this mover; no scene scan or SetGoal on the frame path.
     internal static void BeforeMoverUpdate(Mover mover)
     {
+        if (Ledger.Count == 0 || ReferenceEquals(mover, null)) return;
         Lease lease = null;
         try
         {
-            if (mover == null || !Ledger.TryGetValue(mover.Pointer, out lease)) return;
+            if (!Ledger.TryGetValue(mover.Pointer, out lease) || !Live(mover)) return;
             UpdateLease(lease);
         }
         catch (Exception e)
@@ -372,6 +590,7 @@ internal static class SquadFollowGuard
     // those exact current-world receipts so loading does not promote our written clamp to Original.
     internal static void BeginWorld(World incomingWorld)
     {
+        InvalidateWorldSnapshot();
         try
         {
             if (!TryCurrentWorld(out var world, out var layer) || !Same(incomingWorld, world))
@@ -384,11 +603,11 @@ internal static class SquadFollowGuard
                 try
                 {
                     bool sameScope = Same(lease.World, world) && Same(lease.Layer, layer);
-                    bool live = Active(lease.Archer) && lease.Archer._damageable != null && !lease.Archer._damageable.isDead &&
+                    bool live = Active(lease.Archer) && Live(lease.Archer._damageable) && !IsDead(lease.Archer._damageable) &&
                         LiveKnight(lease.Knight) && Active(lease.Mover);
                     if (sameScope && live && Owns(lease)) continue;
                     // This is a refusal marker only, never a saved baseline or a way to revive old receipts.
-                    if (lease.Mover != null && (sameScope || InLayer(lease.Archer, layer)))
+                    if (Live(lease.Mover) && (sameScope || InLayer(lease.Archer, layer)))
                         SuppressedObservers[lease.Key] = (world, layer);
                     Forget(lease); // No writes into current or departing-world actors during a boundary.
                 }
@@ -402,8 +621,19 @@ internal static class SquadFollowGuard
         }
         catch (Exception e) { Error(e); } // Unavailable identity is deferred, never guessed or destructively cleared.
     }
+    private static void InvalidateWorldSnapshot()
+    {
+#if IL2CPP
+        _worldFrame = 0;
+        _frameManagers = null;
+        _checkedWorld = null;
+        _checkedLayer = null;
+        Il2CppFastRead.InvalidateFrameCache();
+#endif
+    }
     internal static void Clear()
     {
+        InvalidateWorldSnapshot();
         // World teardown drops receipts only; never write into actors of the departing world.
         Ledger.Clear();
         SuppressedObservers.Clear();

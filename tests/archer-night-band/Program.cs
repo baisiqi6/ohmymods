@@ -165,6 +165,64 @@ internal static class Program
 
     private static void Main()
     {
+        Test("day crowd spread excludes boarding archers from goals and overlap pairs", () =>
+        {
+            Managers.Inst.director.currentTime = 12f;
+            var (embarked, embarkedMover) = NewArcher(Side.Right, 80f);
+            var (targeting, targetingMover) = NewArcher(Side.Right, 80f);
+            var (targetOnly, targetMover) = NewArcher(Side.Right, 80f);
+            var (ordinary, ordinaryMover) = NewArcher(Side.Right, 80f);
+            ordinary.WallDuty = false;
+            embarked._embarkee.IsEmbarked = true;
+            targeting._embarkee.IsTargetingEmbarkable = true;
+            targetOnly._embarkee.EmbarkableTarget = new object();
+            var spread = typeof(PatchWorld_DefenseSpacing)
+                .GetMethod("DayCrowdSpread", BindingFlags.Static | BindingFlags.NonPublic);
+            var boardingCrowd = new[] { embarked, targeting, targetOnly, ordinary };
+            spread.Invoke(null, new object[] { Managers.Inst.kingdom, boardingCrowd, boardingCrowd.Length });
+            Eq(0, embarkedMover.NativeFloatGoals, "embarked archer keeps boarding goal");
+            Eq(0, targetingMover.NativeFloatGoals, "targeting flag keeps boarding goal");
+            Eq(0, targetMover.NativeFloatGoals, "target reference alone keeps boarding goal");
+            Eq(0, ordinaryMover.NativeFloatGoals, "boarding units do not crowd an ordinary archer");
+
+            var (neighbor, neighborMover) = NewArcher(Side.Right, 80f);
+            neighbor.WallDuty = false;
+            neighbor._embarkee = null;
+            var mixedCrowd = new[] { embarked, targeting, targetOnly, ordinary, neighbor };
+            spread.Invoke(null, new object[] { Managers.Inst.kingdom, mixedCrowd, mixedCrowd.Length });
+            Eq(1, ordinaryMover.NativeFloatGoals, "ordinary crowded archer still spreads");
+            Eq(1, neighborMover.NativeFloatGoals, "ordinary archer without Embarkee still spreads");
+            Eq(0, embarkedMover.NativeFloatGoals + targetingMover.NativeFloatGoals + targetMover.NativeFloatGoals,
+                "boarding units remain excluded when two ordinary archers overlap");
+        });
+
+        Test("day crowd spread preserves retreat goals", () =>
+        {
+            Managers.Inst.director.currentTime = 12f;
+            var spread = typeof(PatchWorld_DefenseSpacing)
+                .GetMethod("DayCrowdSpread", BindingFlags.Static | BindingFlags.NonPublic);
+
+            void Verify(string reason, bool isSafe, bool wallDuty, float returnTime, int neighborGoals)
+            {
+                var kingdom = Managers.Inst.kingdom;
+                kingdom.isSafe = isSafe;
+                var (archer, mover) = NewArcher(Side.Right, 80f);
+                var (neighbor, neighborMover) = NewArcher(Side.Right, 80f);
+                archer.WallDuty = wallDuty;
+                archer.returnToWallTime = returnTime;
+                neighbor.WallDuty = false;
+                var crowd = new[] { archer, neighbor };
+                spread.Invoke(null, new object[] { kingdom, crowd, crowd.Length });
+                Eq(0, mover.NativeFloatGoals, reason);
+                Eq(neighborGoals, neighborMover.NativeFloatGoals, "neighbor spreads only if safe");
+            }
+
+            Verify("unsafe kingdom", false, false, 23f, 0);
+            Verify("native wall duty", true, true, 23f, 1);
+            Verify("exact return time", true, false, 12f, 1);
+            Verify("immediate recall", true, false, -100f, 1);
+        });
+
         // ================= A. 模块级 =================
 
         Test("deep right-side guard goal lands deterministically in the shooting band", () =>
@@ -650,6 +708,55 @@ internal static class Program
             Sweep(Managers.Inst.kingdom, b);
             Eq(1, n.NativeFloatGoals, "upper bound goal");
             Eq(93f, n.Goal, "upper bound wall-7");
+        });
+
+        foreach (var (side, x, goalX) in new[]
+        {
+            (Side.Right, 130f, 95f),
+            (Side.Left, -130f, -95f),
+            (Side.Right, 130f, 100f), // The wall line is also a valid return target.
+        })
+        {
+            Test($"parked sweep preserves the {side} running return goal at {goalX}", () =>
+            {
+                Night();
+                var (archer, mover) = NewArcher(side, x);
+                mover.SetGoal(goalX, archer.runSpeed);
+
+                Sweep(Managers.Inst.kingdom, archer);
+
+                Eq(1, mover.NativeFloatGoals, "sweep did not reissue the goal");
+                Eq(goalX, mover.Goal, "return goal preserved");
+                Eq(archer.runSpeed, mover.Speed, "running speed preserved");
+            });
+        }
+
+        Test("parked sweep replaces an active goal outside the wall", () =>
+        {
+            Night();
+            var (archer, mover) = NewArcher(Side.Right, 130f);
+            mover.SetGoal(115f, archer.walkSpeed);
+
+            Sweep(Managers.Inst.kingdom, archer);
+
+            Eq(2, mover.NativeFloatGoals, "sweep issued one correction");
+            Eq(95f, mover.Goal, "corrected to wall-5");
+            Eq(archer.walkSpeed, mover.Speed, "walks to the fallback goal");
+        });
+
+        Test("parked sweep replaces a stopped return goal", () =>
+        {
+            Night();
+            var (archer, mover) = NewArcher(Side.Right, 130f);
+            mover.SetGoal(95f, archer.runSpeed);
+            mover._movingToGoal.value = false;
+            UnityEngine.Random.NextFraction = 1f;
+
+            Sweep(Managers.Inst.kingdom, archer);
+
+            Eq(2, mover.NativeFloatGoals, "sweep issued one correction");
+            Eq(93f, mover.Goal, "corrected to wall-7");
+            Eq(archer.walkSpeed, mover.Speed, "walks to the fallback goal");
         });
 
         Test("parked sweep skips towers, in-band archers and keeps both alternate channels", () =>

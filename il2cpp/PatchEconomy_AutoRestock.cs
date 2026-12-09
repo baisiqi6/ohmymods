@@ -17,8 +17,7 @@ namespace KingdomEnhancedMod
     /// 旧店的 slots/_items/maxItems 门只作用于真正的 PayableShop；弹药目标只走
     /// 原生 Payable 门（CanPay/Currency/forceBlock/选中/玩家占用/网络）并由
     /// SiegeAmmoCounts 计数，付款前不碰弹药字段、不造池。
-    /// 仅在当前希腊世界生效：Tick/订单上下文/扣款最终口都有 GreekBankScope 闸门，
-    /// 其他世界只释放本地 reservation 并把摘要显示为“仅希腊世界生效”。
+    /// 当前世界就绪且总开关开启时生效：Tick/订单上下文/扣款最终口都有 GreekBankScope 闸门。
     /// </summary>
     internal static class PatchEconomy_AutoRestock
     {
@@ -153,7 +152,12 @@ namespace KingdomEnhancedMod
                     for (int r = 0; r < RoleCount; r++) { _summary[r] = "已关闭"; _summaryKey[r] = null; }
                     return;
                 }
-                if (Time.timeScale <= 0f || managers.game == null
+#if IL2CPP
+                float timeScale = Il2CppFastRead.TimeScale();
+#else
+                float timeScale = Time.timeScale;
+#endif
+                if (timeScale <= 0f || managers.game == null
                     || managers.game.state != Game.State.Playing) return;
                 if (taxTick)
                 {
@@ -175,7 +179,12 @@ namespace KingdomEnhancedMod
                     }
                 }
                 if (!AnyReady()) return;
-                StepOrders(banker, managers, kingdom, world, Time.time);
+#if IL2CPP
+                float now = Il2CppFastRead.TimeNow();
+#else
+                float now = Time.time;
+#endif
+                StepOrders(banker, managers, kingdom, world, now);
                 if (!taxTick) return;
                 long settings = _lastSettings;
                 bool settingsChanged = false;
@@ -192,9 +201,9 @@ namespace KingdomEnhancedMod
                     || _lastSettings != settings || _lastBalance != banker._stashedCoins;
                 // A blocked shop may finish construction or player payment without a roster event.
                 // Retry only cached candidate targets; no actor/scene/registrar enumeration.
-                if (changed || Time.time >= _nextScanTime)
+                if (changed || now >= _nextScanTime)
                 {
-                    _nextScanTime = Time.time + ScanInterval;
+                    _nextScanTime = now + ScanInterval;
                     ScanAndAssign(banker, managers);
                     _needsPlan = false;
                     _lastVersion = countsVersion;
@@ -230,7 +239,7 @@ namespace KingdomEnhancedMod
         internal static string GetSummary(int role)
         {
             if (role < 0 || role >= RoleCount) return string.Empty;
-            // scope 判定优先于缓存：非希腊世界/加载中/关闭时给出世界说明，
+            // scope 判定优先于缓存：加载中或关闭时给出状态说明，
             // 绝不复述旧世界的订单状态（否则切世界后会看到假进度）。
             switch (GreekBankScope.Current())
             {
@@ -238,12 +247,12 @@ namespace KingdomEnhancedMod
                     return "世界加载中";
                 case GreekBankScope.Scope.Inactive:
                     return ModConfig.Enabled != null && ModConfig.Enabled.Value
-                        ? "仅希腊世界生效" : "已关闭";
+                        ? "当前世界未就绪" : "已关闭";
             }
             return _summary[role] ?? (RoleEnabled(role) ? "初始化中" : "已关闭");
         }
 
-        /// <summary>丢弃旧世界的摘要文字，回到希腊后由 UpdateSummaries 重建。</summary>
+        /// <summary>丢弃旧世界的摘要文字，世界就绪后由 UpdateSummaries 重建。</summary>
         private static void ClearSummaryState()
         {
             for (int r = 0; r < RoleCount; r++)
@@ -672,7 +681,7 @@ namespace KingdomEnhancedMod
         private static bool OrderContextValid(Order o, Banker banker, Kingdom kingdom,
             World world)
         {
-            if (!GreekBankScope.IsActive) return false; // 非希腊世界：任何订单上下文都不再有效
+            if (!GreekBankScope.IsActive) return false; // 作用域未激活时不处理订单
             if (!ModConfig.Enabled.Value || !RoleEnabled(o.Role) || !RoleReady(o.Role)) return false;
             if (Time.timeScale <= 0f || !NetworkBigBoss.HasWorldAuth) return false;
             if (!BankerInCurrentWorld(banker, world)
@@ -738,7 +747,7 @@ namespace KingdomEnhancedMod
 
         private static void FinalizePurchase(Order o, Banker banker, int orderIndex)
         {
-            // 扣款最终口的入口闸门：非希腊世界/加载中立即取消，不做任何计数或付款准备。
+            // 扣款最终口的入口闸门：关闭或加载中立即取消，不做任何计数或付款准备。
             // TrySpendForAutoRestock 自身也要求“希腊 + 当前权威本体”双闸门。
             if (!GreekBankScope.IsActive)
             {

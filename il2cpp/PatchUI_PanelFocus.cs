@@ -152,12 +152,25 @@ internal static class PatchUI_PanelFocus
             // game 判空先于 Menu.IsMenuShown：主场景外 Menu.Inst getter 会 FindObjectOfType 场景扫描，
             // 且 IsMenuShown 第二支无 InstExists 保护（标题界面每帧 NRE→吞进 catch 还耗日志预算）。
             // 第六条件（v3.2）：菜单尝试期（0.5s 内）让路给原生菜单路径，不抢先冻结。
+#if IL2CPP
+            if (!Engaged && shown && Il2CppFastRead.IsLive(game) && Playable(game) && !Menu.IsMenuShown
+#else
             if (!Engaged && shown && game != null && Playable(game) && !Menu.IsMenuShown
+#endif
                 && MenuAttemptSettled()
+#if IL2CPP
+                && Il2CppFastRead.HasWorldAuth() && !Il2CppFastRead.IsClientPresent()
+                && Il2CppFastRead.TimeScale() > 0f)
+#else
                 && NetworkBigBoss.HasWorldAuth && !NetworkBigBoss.IsClientPresent
                 && Time.timeScale > 0f)
+#endif
             {
+#if IL2CPP
+                _pts = Il2CppFastRead.TimeScale();
+#else
                 _pts = Time.timeScale;
+#endif
                 Time.timeScale = 0f;
                 Engaged = true;
                 Info("engaged: timeScale " + _pts.ToString("0.###") + " -> 0, input gate "
@@ -165,9 +178,17 @@ internal static class PatchUI_PanelFocus
             }
 
             // Disengage：无条件评估，不门任何开关（总开关关闭时的恢复也走这里）。
+#if IL2CPP
+            if (Engaged && (!shown || !Il2CppFastRead.IsLive(game) || !Playable(game)))
+#else
             if (Engaged && (!shown || game == null || !Playable(game)))
+#endif
             {
+#if IL2CPP
+                if (Il2CppFastRead.IsLive(game) && Playable(game) && Il2CppFastRead.TimeScale() == 0f)
+#else
                 if (game != null && Playable(game) && Time.timeScale == 0f)
+#endif
                     Time.timeScale = Mathf.Approximately(_pts, 0f) ? 1f : _pts;
                 // 离开可玩态 / game==null / 原生已动 ts：只清标志，不写时标。
                 Engaged = false;
@@ -189,7 +210,11 @@ internal static class PatchUI_PanelFocus
     /// <summary>状态门 G：开门沿/每帧闸/关面板菜单收尾三处共用（P0-1）。</summary>
     private static bool PanelMenuGate(Game game)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(game)) return false;
+#else
         if (game == null) return false;
+#endif
         Game.State state = game.state;
         if (state != Game.State.Playing && state != Game.State.NetworkClientPlaying
             && state != Game.State.Menu)
@@ -200,7 +225,11 @@ internal static class PatchUI_PanelFocus
     /// <summary>第六条件的 attempt 结算：无 attempt 或已过 0.5s 认领窗。</summary>
     private static bool MenuAttemptSettled()
         => !_menuAttemptArmed
+#if IL2CPP
+           || Il2CppFastRead.UnscaledTimeNow() - _menuOpenAttemptAt >= MenuClaimWindowSeconds;
+#else
            || Time.unscaledTime - _menuOpenAttemptAt >= MenuClaimWindowSeconds;
+#endif
 
     private static void MenuWorkOnOpenEdge(Game game)
     {
@@ -465,7 +494,11 @@ internal static class PatchUI_PanelFocus
         try
         {
             Managers managers = Managers.Inst;
+#if IL2CPP
+            return Il2CppFastRead.IsLive(managers) ? managers.game : null;
+#else
             return managers != null ? managers.game : null;
+#endif
         }
         catch
         {

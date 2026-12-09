@@ -33,6 +33,10 @@ using System;
 using UnityEngine;
 using HarmonyLib;
 namespace KingdomEnhancedMod;
+internal static class HeavyShieldIdentity
+{
+    internal static bool IsKnownCareerRoot(GameObject root) => false;
+}
 internal static class PatchWorld_DefenseSpacing
 {
     private static readonly System.Collections.Generic.Dictionary<int,int> _moverUnitType = new();
@@ -57,6 +61,8 @@ internal static class PatchWorld_DefenseSpacing
         string sweep = Block(Find("    private static void NightParkedFollowerSweep("));
         string clamp = Block(Find("    internal static int ClampGuardDepthIndex("));
         string depthPass = Block(Find("    private static void DepthClampPass("));
+        int dayCrowd = Find("    private static void DayCrowdSpread(");
+        string crowdSpread = source[Find("    private static bool _loggedDayCrowdSpread;")..dayCrowd] + Block(dayCrowd);
         int depthClamp = Find("    private const float DepthClampRange");
         string depthClampLine = source[depthClamp..(Find(";", depthClamp) + 1)];
         int attribute = Find("[HarmonyPatch(typeof(Mover), nameof(Mover.SetGoal), new[] { typeof(float), typeof(float) })]");
@@ -82,9 +88,8 @@ internal static class PatchWorld_DefenseSpacing
     private static bool KnightDayAssembleSpread(Mover mover, float goal, float speed) => true;
     private static Knight[] ScanKnights() => System.Array.Empty<Knight>();
     private static void ToggleFriendlyCollision(Archer[] archers, Knight[] knights) { }
-    private static void DayCrowdSpread(Kingdom kingdom, Archer[] archers, int count) { }
     private static void ScanNightArcherLineup(Kingdom kingdom, Archer[] archers) { }
-""" + "\n" + spread + "\n\n" + mirror + "\n\n" + sweep + "\n\n" + clamp + "\n\n" + depthPass + "\n}\n" + hook + "\n");
+""" + "\n" + spread + "\n\n" + mirror + "\n\n" + sweep + "\n\n" + clamp + "\n\n" + depthPass + "\n\n" + crowdSpread + "\n}\n" + hook + "\n");
         break;
     }
     case "follow":

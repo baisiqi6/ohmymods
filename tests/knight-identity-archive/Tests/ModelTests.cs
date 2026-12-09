@@ -10,17 +10,17 @@ namespace KnightIdentityArchiveTests
         {
             Console.WriteLine("Model (receipt / snapshot / retention / capacity / restore)");
 
-            Case.Run("model.receiptRejectsEmptyGuidAndStyleOutside0To4", () =>
+            Case.Run("model.receiptRejectsEmptyGuidAndStyleOutside0To5", () =>
             {
-                for (int style = 0; style <= 4; style++)
+                for (int style = 0; style <= 5; style++)
                 {
                     Check.True(new KnightIdentityReceipt(Build.Seed(1), style).IsValid, "style " + style + " must be valid");
                 }
                 Check.False(new KnightIdentityReceipt(Guid.Empty, 0).IsValid, "empty GUID rejected");
                 Check.False(new KnightIdentityReceipt(Build.Seed(1), -1).IsValid, "style -1 rejected");
-                Check.False(new KnightIdentityReceipt(Build.Seed(1), 5).IsValid, "style 5 rejected");
+                Check.False(new KnightIdentityReceipt(Build.Seed(1), 6).IsValid, "style 6 rejected");
                 Check.False(KnightIdentityReceipt.IsValidStyle(int.MaxValue), "style int.MaxValue rejected");
-                Check.Equal(5, KnightIdentityReceipt.StyleCount, "style space is 0..4");
+                Check.Equal(6, KnightIdentityReceipt.StyleCount, "style space is 0..5");
             });
 
             Case.Run("model.snapshotRejectsBadHashDuplicateKeyDuplicateGuidAndLongIds", () =>
@@ -43,7 +43,7 @@ namespace KnightIdentityArchiveTests
                 Check.True(KnightIdentitySnapshot.TryCreate(KnightIdentityFingerprint.KindLegacy, hash, stamp, new[] { Build.E(new string('x', 256), 1, 0) }, out _, out _), "256-char uniqueID allowed");
 
                 Check.False(KnightIdentitySnapshot.TryCreate(KnightIdentityFingerprint.KindLegacy, hash, stamp, new[] { new KnightIdentitySnapshotEntry("k1", new KnightIdentityReceipt(Guid.Empty, 0)) }, out _, out _), "empty receipt GUID rejected");
-                Check.False(KnightIdentitySnapshot.TryCreate(KnightIdentityFingerprint.KindLegacy, hash, stamp, new[] { new KnightIdentitySnapshotEntry("k1", new KnightIdentityReceipt(Build.Seed(1), 5)) }, out _, out _), "receipt style 5 rejected");
+                Check.False(KnightIdentitySnapshot.TryCreate(KnightIdentityFingerprint.KindLegacy, hash, stamp, new[] { new KnightIdentitySnapshotEntry("k1", new KnightIdentityReceipt(Build.Seed(1), 6)) }, out _, out _), "receipt style 6 rejected");
                 Check.False(KnightIdentitySnapshot.TryCreate(KnightIdentityFingerprint.KindLegacy, hash, stamp, new[] { new KnightIdentitySnapshotEntry(null, new KnightIdentityReceipt(Build.Seed(1), 0)) }, out _, out _), "null uniqueID rejected");
             });
 
@@ -60,7 +60,7 @@ namespace KnightIdentityArchiveTests
 
             Case.Run("model.snapshotHashIsBindingEvenWhenItCountsAreRebalanced", () =>
             {
-                int[] counts = { 100, 0, 0, 0, 0 };
+                int[] counts = { 100, 0, 0, 0, 0, 0 };
                 int pickedForNewRecruit = KnightIdentityBalance.ChooseLeast(counts, new[] { 0, 1, 2 }, 0);
                 Check.True(pickedForNewRecruit <= 2, "new recruit must respect available resource types");
 

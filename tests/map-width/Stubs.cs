@@ -302,6 +302,13 @@ internal class Level : UnityEngine.MonoBehaviour
 
 namespace KingdomEnhancedMod
 {
+#if !ANDROID
+    internal static class PalaceCourtArea
+    {
+        internal static bool SuppressGeneralMapWidth(LevelLayout layout) => false;
+    }
+#endif
+
     internal sealed class ConfigEntry<T>
     {
         internal T Value;

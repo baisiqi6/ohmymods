@@ -30,6 +30,26 @@ public class Holder
     public Dictionary<string, Character> tagCharacterPairs = new Dictionary<string, Character>();
 }
 
+public class BiomeHolder
+{
+    public const int DeadlandsBiomeIndex = 2;
+    public static BiomeHolder Inst;
+    public string[] biomePathStrings;
+    public BiomeSwapData DeadlandsPreload;
+    public BiomeSwapData GetBiomeSwapDataForIndex(int index) => index == DeadlandsBiomeIndex ? DeadlandsPreload : null;
+}
+
+public class BiomeData : UnityEngine.Object
+{
+    public BiomeSwapData swapData;
+}
+
+public class BiomeSwapData
+{
+    public List<AnimatorSwapData> animatorSwapPool = new();
+    public class AnimatorSwapData { public RuntimeAnimatorController swap; }
+}
+
 public interface IUnitController { }
 
 public class DroppableTool : UnityEngine.Component
@@ -123,6 +143,20 @@ public class ArrowAttack : UnityEngine.Object
     /// <summary>只为 HeroArcherArrowVisuals 编译面存在（[HarmonyPatch(typeof(ArrowAttack), "FireArrowInternal")]）；
     /// 本套件不执行英雄发射作用域。</summary>
     public void FireArrowInternal(GameObject source) { }
+
+    // 原生弹道参照：此处只模拟非标枪的避障选择，标枪由测试验证交回原逻辑。
+    internal Vector2 BestShotInternal(Vector2 targetPos, Vector2 arrowPosition, float gravity,
+        bool forceHighShot, bool isBoostedShot
+#if KTC_GAME_248
+        , bool isJavelinShot
+#endif
+        )
+    {
+        float magnitude = isBoostedShot ? _boostedShotMagnitude : _shotMagnitude;
+        bool solved = Util.ComputeTrajectoryAngle(targetPos, magnitude, out Vector2 low, out Vector2 high, gravity);
+        return Vector2.ClampMagnitude((solved && !forceHighShot && !Util.ParabolaCast() ? low : high) * magnitude,
+            magnitude);
+    }
 }
 
 /// <summary>原生 Arrow：弩矢本体（KEM 弩矢=原生 Arrow 克隆，非 Bolt 类）。弩手 slice 只读写
@@ -199,8 +233,31 @@ public class Wall : UnityEngine.Component
 /// </summary>
 public static class Util
 {
+    internal static bool WallBlocksLowShot;
+    internal static int ParabolaCastCalls;
+    internal static int ComputeCalls;
+    internal static bool ComputeThrows;
+    internal static Vector2? LowShotOverride;
+
+    internal static bool ParabolaCast()
+    {
+        ParabolaCastCalls++;
+        return WallBlocksLowShot;
+    }
+
+    internal static void Reset()
+    {
+        WallBlocksLowShot = false;
+        ParabolaCastCalls = 0;
+        ComputeCalls = 0;
+        ComputeThrows = false;
+        LowShotOverride = null;
+    }
+
     public static bool ComputeTrajectoryAngle(Vector2 target, float force, out Vector2 lowShot, out Vector2 highShot, float gravity = -1f)
     {
+        ComputeCalls++;
+        if (ComputeThrows) throw new InvalidOperationException("stub: trajectory solve threw");
         float num = force * force;
         float num2 = num * num;
         float num3 = ((gravity == -1f) ? (-Physics2D.gravity.y) : (-gravity));
@@ -215,7 +272,7 @@ public static class Util
             return false;
         }
         float num5 = Mathf.Sqrt(num4);
-        lowShot = new Vector2(num3 * x, num - num5).normalized;
+        lowShot = LowShotOverride ?? new Vector2(num3 * x, num - num5).normalized;
         highShot = new Vector2(num3 * x, num + num5).normalized;
         return true;
     }
@@ -231,7 +288,7 @@ namespace KingdomEnhancedMod
     {
         public sealed class BoolConfig { public bool Value = true; }
         public sealed class FloatConfig { public float Value = .25f; }
-        public static readonly BoolConfig Enabled = new BoolConfig();
+        public static BoolConfig Enabled = new BoolConfig();
         public static readonly FloatConfig CrossbowRecruitmentRatio = new FloatConfig();
     }
 

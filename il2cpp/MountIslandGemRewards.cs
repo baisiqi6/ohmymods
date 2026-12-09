@@ -184,7 +184,11 @@ internal static partial class MountIslandGemRewards
         if (enabled != _lastEnabled) { _lastEnabled = enabled; WakeTick(); }
         if (!_tickPending) return;
         if (!_scene.HasValue) { _tickPending = false; return; }
+#if IL2CPP
+        float now = Il2CppFastRead.UnscaledTimeNow();
+#else
         float now = Time.unscaledTime;
+#endif
         if (now < _nextTickAt) return;
         _nextTickAt = now + .5f; // Read-only first-GUID/readiness wait; native Prepare wakes it immediately.
         try

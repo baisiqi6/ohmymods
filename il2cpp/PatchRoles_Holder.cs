@@ -17,7 +17,7 @@ namespace KingdomEnhancedMod;
 /// - BiomeHolder.Inst : BiomeHolder（静态）/ BiomeIndex : int —— 存在
 /// - BiomeData.biomeSpecificAssets : BiomeSpecificAssets —— 存在
 /// - BiomeSpecificAssets.uniqueCharacters : List&lt;Character&gt;（Il2CppSystem）—— 存在
-/// - Resources.LoadAll&lt;Character&gt;("") 返回 Il2CppArrayBase&lt;Character&gt;（原 Character[]）—— 类型变化
+/// - Resources.LoadAll&lt;Character&gt;(path) 返回 Il2CppArrayBase&lt;Character&gt;（原 Character[]）—— 类型变化
 /// </summary>
 [HarmonyPatch(typeof(Holder))]
 public static class Holder_InitializeTagCharacterPairs_Patch
@@ -85,22 +85,26 @@ public static class Holder_InitializeTagCharacterPairs_Patch
     }
 
     /// <summary>
-    /// 把 Holder.tagCharacterPairs[tag] 替换为北境 prefab。2.4.0 用
-    /// Resources.LoadAll（返回 Il2CppArrayBase&lt;Character&gt;）扫子目录资源。
+    /// 把 Holder.tagCharacterPairs[tag] 替换为北境 prefab，未命中精确路径时查角色目录。
     /// </summary>
     private static void ReplaceCharacterWithNorselands(Holder holder, string tag, string prefabName)
     {
         try
         {
-            var allChars = Resources.LoadAll<Character>("");
-            Character norselandsChar = null;
-            for (int i = 0; i < allChars.Length; i++)
+            GameObject prefab = Resources.Load<GameObject>("Prefabs/Characters/Norselands/" + prefabName);
+            Character norselandsChar = prefab != null ? prefab.GetComponent<Character>() : null;
+            if (norselandsChar == null || norselandsChar.gameObject.name != prefabName)
             {
-                var c = allChars[i];
-                if (c != null && c.gameObject.name == prefabName)
+                norselandsChar = null;
+                var allChars = Resources.LoadAll<Character>("Prefabs/Characters");
+                for (int i = 0; allChars != null && i < allChars.Length; i++)
                 {
-                    norselandsChar = c;
-                    break;
+                    var c = allChars[i];
+                    if (c != null && c.gameObject.name == prefabName)
+                    {
+                        norselandsChar = c;
+                        break;
+                    }
                 }
             }
 

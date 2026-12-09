@@ -1,7 +1,7 @@
 {
   "project": "ohmymods",
   "harness_root": "docs/project-harness",
-  "updated_at": "2026-10-30",
+  "updated_at": "2026-11-23",
   "items": [
     {
       "id": "identity-hardening-20260920",
@@ -2817,16 +2817,16 @@
       }
     },
     {
-      "id": "shield-block-gem-fx-313",
-      "title": "Issue313 盾卫全身蓝紫格挡晶光",
+      "id": "windows-save-diagnostics-318",
+      "title": "Windows 保存失败最小诊断与安全懒人包",
       "status": "todo",
-      "phase": "implementation",
+      "phase": "diagnostics",
       "priority": "p1",
       "owner": null,
       "human_gate_required": true,
-      "plan_path": "docs/project-harness/tasks/issue-313/plan.md",
-      "artifact_path": "docs/project-harness/tasks/issue-313/plan.md",
-      "acceptance": "Use the plan acceptance criteria as source of truth: docs/project-harness/tasks/issue-313/plan.md",
+      "plan_path": "docs/project-harness/tasks/issue-318/plan.md",
+      "artifact_path": "docs/project-harness/tasks/issue-318/plan.md",
+      "acceptance": "Use the plan acceptance criteria as source of truth: docs/project-harness/tasks/issue-318/plan.md",
       "blocked_by": [],
       "blocked_reason": "",
       "dependencies": [],
@@ -2836,30 +2836,168 @@
         "reason": null
       },
       "selected_in_session": null,
-      "updated_at": "2026-10-30T20:22:16Z",
+      "updated_at": "2026-10-31T14:33:27Z",
       "workflow": {
         "status": "todo",
         "branch": null,
-        "updated_at": "2026-10-30T20:22:16Z"
+        "updated_at": "2026-10-31T14:33:27Z"
       },
       "artifacts": {
-        "plan": "docs/project-harness/tasks/issue-313/plan.md"
+        "plan": "docs/project-harness/tasks/issue-318/plan.md"
       },
       "verification": "",
       "review": {},
       "split_operation": {
         "contract_version": 1,
-        "operation_id": "e1202888-aaa3-4d25-b4d3-d2e4908aa466",
+        "operation_id": "5b14bf44-70a9-4502-8636-edbc64bc8ef9",
         "operation_kind": "task.create",
         "workspace_id": "ohmymods",
         "target_kind": "checklist_task",
-        "target_id": "shield-block-gem-fx-313",
+        "target_id": "windows-save-diagnostics-318",
         "source_kind": null,
         "source_id": null,
-        "input_fingerprint": "2e8fa8d5d9433cd18149774663d927f4614ea725d0fe60c14f90165f47566d1e",
-        "before_fingerprint": "a1f8c36f10e30d1f9bd7da13df6106ed85f1323c57231b373506186cd291e48c",
-        "after_fingerprint": "941cf1d71488e5b5d53bda1fa829511890af490b63306f70e92dc848e87efdf5",
-        "files_applied_at": "2026-10-30T20:22:16Z"
+        "input_fingerprint": "d3cdd36c170e72bf6956272fc58c212368ec33d990df0a40a74a3c80690f0922",
+        "before_fingerprint": "3a1ae8174ea949edcad4f760c86908b941227b2362057fbf6aa642d2584d60af",
+        "after_fingerprint": "75592f8476c8246d2013d8addbb5b4897021bb459ff65195edded2eff9a74bad",
+        "files_applied_at": "2026-10-31T14:33:27Z"
+      }
+    },
+    {
+      "id": "heavy-shield-combat-311",
+      "title": "Issue311 宝石盾卫自然秒限耗与原生格挡反弹",
+      "status": "todo",
+      "phase": "implementation",
+      "priority": "p1",
+      "owner": null,
+      "human_gate_required": true,
+      "plan_path": "docs/project-harness/tasks/issue-311/plan.md",
+      "artifact_path": "docs/project-harness/tasks/issue-311/plan.md",
+      "acceptance": "Use the plan acceptance criteria as source of truth: docs/project-harness/tasks/issue-311/plan.md",
+      "blocked_by": [],
+      "blocked_reason": "",
+      "dependencies": [],
+      "handoff": {
+        "from": null,
+        "to": null,
+        "reason": null
+      },
+      "selected_in_session": null,
+      "updated_at": "2026-11-02T13:34:47Z",
+      "workflow": {
+        "status": "todo",
+        "branch": null,
+        "updated_at": "2026-11-02T13:34:47Z"
+      },
+      "artifacts": {
+        "plan": "docs/project-harness/tasks/issue-311/plan.md"
+      },
+      "verification": "",
+      "review": {},
+      "split_operation": {
+        "contract_version": 1,
+        "operation_id": "81ec8cbe-7044-48ee-afbc-1dd4d57f6ab3",
+        "operation_kind": "task.create",
+        "workspace_id": "ohmymods",
+        "target_kind": "checklist_task",
+        "target_id": "heavy-shield-combat-311",
+        "source_kind": null,
+        "source_id": null,
+        "input_fingerprint": "3318baa59d8df64d3a864fca9a58f6e0ffbe6f8eb4e1f68b5e539c22d6fc5ca9",
+        "before_fingerprint": "23714d819df1820a5009541bf0594344ce43b16ed06bbb2203bd9e645d49c90b",
+        "after_fingerprint": "c89ade76c00215ac3c470cbe1c8ff5dd66792eb9f3174f811c2263d92657cfb3",
+        "files_applied_at": "2026-11-02T13:34:47Z"
+      }
+    },
+    {
+      "id": "android-embedded-startup-323",
+      "title": "内嵌资源测试包联网冷启动",
+      "status": "todo",
+      "phase": "todo",
+      "priority": "p1",
+      "owner": null,
+      "human_gate_required": true,
+      "plan_path": "docs/project-harness/tasks/issue-323/plan.md",
+      "artifact_path": "docs/project-harness/tasks/issue-323/plan.md",
+      "acceptance": "Use the plan acceptance criteria as source of truth: docs/project-harness/tasks/issue-323/plan.md",
+      "blocked_by": [],
+      "blocked_reason": "",
+      "dependencies": [],
+      "handoff": {
+        "from": null,
+        "to": null,
+        "reason": null
+      },
+      "selected_in_session": null,
+      "updated_at": "2026-11-23T07:51:46Z",
+      "workflow": {
+        "status": "todo",
+        "branch": null,
+        "updated_at": "2026-11-23T07:51:46Z"
+      },
+      "artifacts": {
+        "plan": "docs/project-harness/tasks/issue-323/plan.md"
+      },
+      "verification": "",
+      "review": {},
+      "split_operation": {
+        "contract_version": 1,
+        "operation_id": "caa576d9-7987-4b18-a7e4-319de8c4681c",
+        "operation_kind": "task.create",
+        "workspace_id": "ohmymods",
+        "target_kind": "checklist_task",
+        "target_id": "android-embedded-startup-323",
+        "source_kind": null,
+        "source_id": null,
+        "input_fingerprint": "46ebecc74e27f46a3a4c5fcaef955018a6546c7f6894387d676efb374cbf2452",
+        "before_fingerprint": "7114058a0d5c0591273a82ee2ef654f0fe7c47dd455796d83cb4d83265aa8fbf",
+        "after_fingerprint": "039ad5beedb34597c9360a11f98da5cc0acf16b8763f03b9a69b5d7ffb9e3c67",
+        "files_applied_at": "2026-11-23T07:51:46Z"
+      }
+    },
+    {
+      "id": "android-native-pause-327",
+      "title": "Android原生菜单不暂停定位",
+      "status": "todo",
+      "phase": "todo",
+      "priority": "p1",
+      "owner": null,
+      "human_gate_required": true,
+      "plan_path": "docs/project-harness/tasks/issue-327/plan.md",
+      "artifact_path": "docs/project-harness/tasks/issue-327/plan.md",
+      "acceptance": "Use the plan acceptance criteria as source of truth: docs/project-harness/tasks/issue-327/plan.md",
+      "blocked_by": [],
+      "blocked_reason": "",
+      "dependencies": [],
+      "handoff": {
+        "from": null,
+        "to": null,
+        "reason": null
+      },
+      "selected_in_session": null,
+      "updated_at": "2026-11-23T08:59:53Z",
+      "workflow": {
+        "status": "todo",
+        "branch": null,
+        "updated_at": "2026-11-23T08:59:53Z"
+      },
+      "artifacts": {
+        "plan": "docs/project-harness/tasks/issue-327/plan.md"
+      },
+      "verification": "",
+      "review": {},
+      "split_operation": {
+        "contract_version": 1,
+        "operation_id": "579d8bc1-87b7-4d03-b52e-34ef948daad6",
+        "operation_kind": "task.create",
+        "workspace_id": "ohmymods",
+        "target_kind": "checklist_task",
+        "target_id": "android-native-pause-327",
+        "source_kind": null,
+        "source_id": null,
+        "input_fingerprint": "2c0ab54f63ea5f9c20f458d643159773a89f43988c263284a2a1ae352b9ae637",
+        "before_fingerprint": "a2bd9ec2f78a863f0323b05492744a687d7ff38391d28d45e7248b49e953cecf",
+        "after_fingerprint": "6229096894c22dbc92f930ae77db85d5a216c5ca0497dd8c025d51bf3365db46",
+        "files_applied_at": "2026-11-23T08:59:53Z"
       }
     }
   ]

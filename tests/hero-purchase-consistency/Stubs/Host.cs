@@ -44,6 +44,36 @@ namespace HarmonyLib
 
 namespace KingdomEnhancedMod
 {
+    // The purchase suite exercises the payable lifecycle with available presentation assets.
+    internal enum ShopV2Kind { Hero }
+
+    internal static class ShopV2Art
+    {
+        internal static bool TryGet(ShopV2Kind kind, int frame, out UnityEngine.Sprite sprite)
+        {
+            sprite = new UnityEngine.Sprite();
+            return true;
+        }
+    }
+
+    internal sealed class ShopV2Visuals
+    {
+        internal static ShopV2Visuals Bind(UnityEngine.GameObject root, UnityEngine.SpriteRenderer renderer,
+            ShopV2Kind kind) => new ShopV2Visuals();
+        internal void TickMerchant(float now) { }
+        internal void TickHero(int leftState, int rightState, float now) { }
+        internal void Clear() { }
+    }
+
+    internal sealed class CustomShopLighting
+    {
+        internal CustomShopLighting(string owner) { }
+        internal string Status => "ready";
+        internal bool Attach(UnityEngine.Transform root, int biome) => true;
+        internal void Tick(bool allowed) { }
+        internal void Dispose() { }
+    }
+
     internal sealed class ConfigEntryBool
     {
         internal bool Value;

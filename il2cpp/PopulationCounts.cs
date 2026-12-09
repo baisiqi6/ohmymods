@@ -9,7 +9,9 @@ internal static class PopulationCounts
 {
     internal const int WorkerRole = 0, ArcherRole = 1, FarmerRole = 2, PikemanRole = 3;
     internal const int NinjaRole = 4, BerserkerRole = 5, PeasantRole = 6, BeggarRole = 7;
-    internal const int MusketeerRole = 8, FollowerRole = 9, SquireRole = 10, CrossbowmanRole = 11, HeavyShieldRole = 12, RoleCount = 13, KnightRole = 13, StyleCount = 5;
+    internal const int MusketeerRole = 8, FollowerRole = 9, SquireRole = 10, CrossbowmanRole = 11, HeavyShieldRole = 12;
+    internal const int JavelinThrowerRole = 13;
+    internal const int RoleCount = 14, KnightRole = 14, StyleCount = 6;
     private const int MaxFailures = 3, DelayedRebuilds = 2;
 
     private sealed class Entry
@@ -68,18 +70,34 @@ internal static class PopulationCounts
         if (now < _retryAfter) return false;
         try
         {
+#if IL2CPP
+            Kingdom kingdom = Il2CppFastRead.IsLive(managers) ? managers.kingdom : null;
+            World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+            Game game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
+            Transform layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+            if (!Il2CppFastRead.IsLive(kingdom) || !Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(game) || !Il2CppFastRead.IsLive(layer))
+#else
             Kingdom kingdom = managers != null ? managers.kingdom : null;
             World world = managers != null ? managers.world : null;
             Game game = managers != null ? managers.game : null;
             Transform layer = world != null ? world.gameLayer : null;
             if (kingdom == null || world == null || game == null || layer == null)
+#endif
             { ClearUnavailableContext(); return false; }
 
             IntPtr kingdomPtr = kingdom.Pointer, worldPtr = world.Pointer, layerPtr = layer.Pointer;
+#if IL2CPP
+            int scene = Il2CppFastRead.SceneHandle(layer.gameObject);
+#else
             int scene = layer.gameObject.scene.handle;
+#endif
             bool sameContext = _hasContext && kingdomPtr == _kingdom && worldPtr == _world
                 && layerPtr == _layer && scene == _scene;
+#if IL2CPP
+            Game.State state = Il2CppFastRead.GameState(game);
+#else
             Game.State state = game.state;
+#endif
             bool pausedInKnownWorld = state == Game.State.Menu && sameContext;
             if (state != Game.State.Playing && state != Game.State.NetworkClientPlaying && !pausedInKnownWorld)
             { ClearUnavailableContext(); return false; }
@@ -92,7 +110,11 @@ internal static class PopulationCounts
             }
             // Native Character.OnEnable registers the kingdom roster only with world authority.
             // A client's empty/incomplete roster is not a trustworthy zero population.
+#if IL2CPP
+            if (!Il2CppFastRead.HasWorldAuth())
+#else
             if (!NetworkBigBoss.HasWorldAuth)
+#endif
             {
                 if (!ClientUnavailable)
                 {
@@ -199,6 +221,8 @@ internal static class PopulationCounts
         if (go.GetComponent<Worker>() != null) return WorkerRole;
         if (go.GetComponent<Beggar>() != null) return BeggarRole;
         if (go.GetComponent<Peasant>() != null) return PeasantRole;
+        // Older versions do not define this tag or its interop type. Read the tag directly.
+        if (go.tag == "JavelinThrower") return JavelinThrowerRole;
         return -1;
     }
 
@@ -210,12 +234,25 @@ internal static class PopulationCounts
         {
             Character character = entry.Character;
             GameObject go = entry.Object;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(character) || !Il2CppFastRead.IsLive(go) || character.Pointer != entry.CharacterPtr
+#else
             if (character == null || go == null || character.Pointer != entry.CharacterPtr
+#endif
                 || go.Pointer != entry.ObjectPtr || go.GetInstanceID() != entry.ObjectId) continue;
+#if IL2CPP
+            if (!Il2CppFastRead.ActiveInHierarchy(go) || Il2CppFastRead.SceneHandle(go) != _scene || !go.transform.IsChildOf(layer)) continue;
+#else
             if (!go.activeInHierarchy || go.scene.handle != _scene || !go.transform.IsChildOf(layer)) continue;
+#endif
             // Missing liveness data must not turn an incompletely initialized profession into a false zero.
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(entry.Damageable)) throw new InvalidOperationException("Population damageable is not ready");
+            if (Il2CppFastRead.DamageableIsDead(entry.Damageable)) continue;
+#else
             if (entry.Damageable == null) throw new InvalidOperationException("Population damageable is not ready");
             if (entry.Damageable.isDead) continue;
+#endif
             if (entry.Role != KnightRole)
             {
                 // AddCharacter can precede promotion/load identity binding. Recheck the cached
@@ -229,7 +266,11 @@ internal static class PopulationCounts
                     // 互斥：火枪手 IsAvailableForJob 已排除骑士队，此处只是防御性定序）。
                     if (HeavyShieldIdentity.IsKnownCareerRoot(go)) role = HeavyShieldRole;
                     else if (MusketeerIdentity.IsUnit(entry.Archer)) role = MusketeerRole;
+#if IL2CPP
+                    else if (Il2CppFastRead.IsLive(entry.Archer) && Il2CppFastRead.IsLive(entry.Archer._knight)) role = FollowerRole;
+#else
                     else if (entry.Archer != null && entry.Archer._knight != null) role = FollowerRole;
+#endif
                     // 弩手拆行（2026-09-24 用户需求）：自由弓箭手里的弩手单独计数，玩家可
                     // 区分猎人与弩手（也服务于夜间箭道上墙问题的现场分辨）。随从弩手仍计入
                     // 骑士随从行，保持该行语义不变。
@@ -239,7 +280,11 @@ internal static class PopulationCounts
                 continue;
             }
             Knights++;
+#if IL2CPP
+            if (Il2CppFastRead.IsLive(entry.Knight) && PatchRoles_KnightStyle.TryGetResolvedStyleIndex(entry.Knight, out int style)
+#else
             if (entry.Knight != null && PatchRoles_KnightStyle.TryGetResolvedStyleIndex(entry.Knight, out int style)
+#endif
                 && (uint)style < StyleCount) Styles[style]++;
             else UnknownKnights++;
         }

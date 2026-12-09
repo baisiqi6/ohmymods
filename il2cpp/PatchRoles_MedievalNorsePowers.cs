@@ -50,6 +50,9 @@ internal static class PatchRoles_MedievalNorsePowers
     internal sealed class KnightPowerState
     {
         internal Knight Knight;
+#if IL2CPP
+        internal IntPtr KnightPointer;
+#endif
         internal bool BaseCaptured;
 
         // 中世纪（Awake 捕获的序列化基线）
@@ -71,6 +74,9 @@ internal static class PatchRoles_MedievalNorsePowers
     }
 
     private static readonly Dictionary<int, KnightPowerState> States = new();
+#if IL2CPP
+    private static readonly HashSet<IntPtr> PendingReconcile = new();
+#endif
     // ApplyData postfix 反查：自身钱包指针 → 骑士状态键（instanceID）
     private static readonly Dictionary<IntPtr, int> WalletOwners = new();
     private static readonly List<int> PruneBuffer = new(); // 复用缓冲，无逐轮分配
@@ -125,7 +131,12 @@ internal static class PatchRoles_MedievalNorsePowers
         {
             // 新骑士，或 instanceID 被 Unity 复用给了不同实例：旧记录不可信，重建
             //（基线随 Awake 重新捕获；池复用同实例同指针 → 命中保留分支，基线不丢）
+#if IL2CPP
+            if (state != null) PendingReconcile.Remove(state.KnightPointer);
+            state = new KnightPowerState { Knight = knight, KnightPointer = knight.Pointer };
+#else
             state = new KnightPowerState { Knight = knight };
+#endif
             States[id] = state;
         }
         else
@@ -234,6 +245,10 @@ internal static class PatchRoles_MedievalNorsePowers
             RestoreRangeBoost(knight, state);
             RestoreWalletToBaseline(knight, state);
             HideArc(state);
+#if IL2CPP
+            if (!state.RangeBoostApplied && !state.WalletBoostApplied)
+                PendingReconcile.Remove(state.KnightPointer);
+#endif
         }
         catch (Exception e)
         {
@@ -247,7 +262,11 @@ internal static class PatchRoles_MedievalNorsePowers
 
     internal static void Reconcile(Knight knight)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(knight) || !Il2CppFastRead.IsLive(knight.gameObject)) return;
+#else
         if (knight == null || knight.gameObject == null) return;
+#endif
         try
         {
             KnightPowerState state = GetState(knight);
@@ -263,12 +282,37 @@ internal static class PatchRoles_MedievalNorsePowers
             ApplyRangeBoost(knight, state, wantRange);
             ApplyWalletBoost(knight, state, wantWallet);
             if (!wantRange) HideArc(state); // 风格丢失/关模组：收起活动剑风
+#if IL2CPP
+            if (!state.RangeBoostApplied && !state.WalletBoostApplied)
+                PendingReconcile.Remove(state.KnightPointer);
+#endif
         }
         catch (Exception e)
         {
             LogErrorOnce("reconcile failed", e);
         }
     }
+
+#if IL2CPP
+    internal static void ReconcileOnUpdate(Knight knight)
+    {
+        if (!Il2CppFastRead.IsLive(knight)) return;
+        if (!PendingReconcile.Contains(knight.Pointer))
+        {
+            int style = ModConfig.Enabled.Value ? Il2CppFastRead.KnightStyle(knight) : -1;
+            if (style != MedievalStyleIndex && style != NorseStyleIndex)
+            {
+                // Reconcile also registers late/replaced own wallets for the ApplyData hook.
+                // Skip the instance-ID read only if that registration already exists or is unnecessary.
+                Wallet own = knight._originalWallet;
+                if (!Il2CppFastRead.IsLive(own)) return;
+                if (WalletOwners.TryGetValue(own.Pointer, out int id) && States.TryGetValue(id, out var state)
+                    && state.KnightPointer == knight.Pointer) return;
+            }
+        }
+        Reconcile(knight);
+    }
+#endif
 
     // ============================================================
     // A. 中世纪：劈砍范围 ×1.5 + 命中盒正向延伸 + 扫描器覆盖
@@ -278,6 +322,9 @@ internal static class PatchRoles_MedievalNorsePowers
     {
         if (want && !state.RangeBoostApplied)
         {
+#if IL2CPP
+            PendingReconcile.Add(state.KnightPointer);
+#endif
             state.RangeBoostApplied = true; // retain cleanup ownership if a native setter throws
             float boosted = state.BaseSlashRange * SlashRangeMultiplier;
             knight._slashRange = boosted;
@@ -406,6 +453,9 @@ internal static class PatchRoles_MedievalNorsePowers
 
         if (want)
         {
+#if IL2CPP
+            PendingReconcile.Add(state.KnightPointer);
+#endif
             state.WalletNeedsBaselineReset = true;
             WriteWalletTargets(knight, own, state, true);
             if (!state.WalletBoostApplied)
@@ -707,7 +757,11 @@ internal static class PatchRoles_MedievalNorsePowers
     {
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(behaviour) || behaviour.Age < 0f) return;
+#else
             if (behaviour == null || behaviour.Age < 0f) return;
+#endif
             if (!ModConfig.Enabled.Value || behaviour.State == null
                 || !PatchRoles_KnightStyle.TryGetResolvedStyleIndex(behaviour.State.Knight, out int style)
                 || style != MedievalStyleIndex)
@@ -717,7 +771,11 @@ internal static class PatchRoles_MedievalNorsePowers
             }
             LineRenderer lr = behaviour.Renderer;
             if (lr == null) { HideArc(behaviour.State); return; }
+#if IL2CPP
+            behaviour.Age += Il2CppFastRead.DeltaTime();
+#else
             behaviour.Age += Time.deltaTime;
+#endif
             float t = behaviour.Age / ArcDuration;
             if (t >= 1f)
             {
@@ -793,7 +851,11 @@ internal static class PatchRoles_MedievalNorsePowers
             try
             {
                 Knight knight = pair.Value.Knight;
+#if IL2CPP
+                if (Il2CppFastRead.IsLive(knight) && Il2CppFastRead.IsLive(knight.gameObject)) continue;
+#else
                 if (knight != null && knight.gameObject != null) continue;
+#endif
             }
             catch { }
             PruneBuffer.Add(pair.Key);
@@ -802,6 +864,9 @@ internal static class PatchRoles_MedievalNorsePowers
         for (int i = 0; i < PruneBuffer.Count; i++)
         {
             int id = PruneBuffer[i];
+#if IL2CPP
+            if (States.TryGetValue(id, out var retired)) PendingReconcile.Remove(retired.KnightPointer);
+#endif
             States.Remove(id);
             foreach (KeyValuePair<IntPtr, int> walletPair in WalletOwners)
                 if (walletPair.Value == id) WalletPruneBuffer.Add(walletPair.Key);
@@ -894,8 +959,12 @@ public static class Knight_Update_MedievalNorsePowers_Patch
     [HarmonyPostfix]
     private static void Postfix(Knight __instance)
     {
+#if IL2CPP
+        try { PatchRoles_MedievalNorsePowers.ReconcileOnUpdate(__instance); }
+#else
         if (__instance == null) return;
         try { PatchRoles_MedievalNorsePowers.Reconcile(__instance); }
+#endif
         catch (Exception e) { PatchRoles_MedievalNorsePowers.LogHookError("update", e); }
     }
 }

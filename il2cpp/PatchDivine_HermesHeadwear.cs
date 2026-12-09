@@ -185,7 +185,11 @@ internal static class PatchDivine_HermesHeadwear
 
         try
         {
+#if IL2CPP
+            float now = Il2CppFastRead.TimeNow();
+#else
             float now = Time.time;
+#endif
             ReconcileConfig();
             UpdateSendGate();
             ProcessVisualRetries(now);
@@ -1203,7 +1207,11 @@ internal static class PatchDivine_HermesHeadwear
                 try
                 {
                     GameObject owner = SafeGameObject(troll);
+#if IL2CPP
+                    active = owner != null && Il2CppFastRead.ActiveInHierarchy(owner);
+#else
                     active = owner != null && owner.activeInHierarchy;
+#endif
                 }
                 catch (Exception e)
                 {

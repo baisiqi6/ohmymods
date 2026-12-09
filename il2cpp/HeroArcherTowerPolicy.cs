@@ -55,18 +55,31 @@ internal static class HeroArcherTowerPolicy
     {
         try
         {
-            if (!HeroArcherRuntime.Enabled) { Releases.Clear(); return; }
-            if (archer == null || archer.gameObject == null) return;
-            int id = archer.gameObject.GetInstanceID();
+            if (Releases.Count != 0 && !HeroArcherRuntime.Enabled) { Releases.Clear(); return; }
+            if (ReferenceEquals(archer, null)) return;
+            if (!HeroRecruitment.IsPurchased(archer))
+            {
+                // Only a previously released actor can own a retry receipt.
+                foreach (var pair in Releases)
+                {
+                    if (pair.Value.Actor != archer.Pointer) continue;
+                    Releases.Remove(pair.Key);
+                    break;
+                }
+                return;
+            }
+            if (!HeroArcherRuntime.Enabled) return;
+            var root = archer.gameObject;
+            if (root == null) return;
+            int id = root.GetInstanceID();
             if (id == 0) return;
-            if (!IsProtected(archer)) { Releases.Remove(id); return; }
             GuardSlot slot = archer._guardSlot;
             if (slot == null && !archer.inGuardSlot) { Releases.Remove(id); return; }
             // A stale actor-side pointer is not authority to evict somebody else's occupant.
             if (slot != null && slot.archer != null && slot.archer.Pointer != archer.Pointer) return;
             IntPtr slotKey = slot != null ? slot.Pointer : IntPtr.Zero;
             if (!Releases.TryGetValue(id, out var release)
-                || release.Actor != archer.Pointer || release.Root != archer.gameObject.Pointer || release.Slot != slotKey)
+                || release.Actor != archer.Pointer || release.Root != root.Pointer || release.Slot != slotKey)
             {
                 if (Releases.Count >= MaxTrackedReleases)
                 {
@@ -76,7 +89,7 @@ internal static class HeroArcherTowerPolicy
                     foreach (int expired in Expired) Releases.Remove(expired);
                 }
                 if (!Releases.ContainsKey(id) && Releases.Count >= MaxTrackedReleases) return;
-                release = new() { Owner = archer, Actor = archer.Pointer, Root = archer.gameObject.Pointer, Slot = slotKey };
+                release = new() { Owner = archer, Actor = archer.Pointer, Root = root.Pointer, Slot = slotKey };
                 Releases[id] = release;
             }
             if (release.Busy || release.Attempts >= MaxAttempts || Time.unscaledTime < release.RetryAt) return;

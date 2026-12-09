@@ -5,7 +5,7 @@ using KingdomEnhancedMod;
 namespace KnightStylePanelTests
 {
     /// <summary>
-    /// 功能 B（面板）：步进器守恒与剩余池、应用时剩余归希腊、重派保留式/全重洗、GUID 保留、
+    /// 功能 B（面板）：步进器守恒与剩余池、应用时剩余归世界原生风格、重派保留式/全重洗、GUID 保留、
     /// 全或无、联机/客机/资源池门槛、绘制冒烟。
     /// </summary>
     internal static class PanelTests
@@ -16,6 +16,8 @@ namespace KnightStylePanelTests
             ReassignRespectsQuotasAndRerollsAll();
             PanelRefreshCountsAndGates();
             PanelApplyFoldsPoolIntoGreeceAndStylesEveryone();
+            PanelApplyUsesNativeStyleOrAvailableFallback();
+            PanelRejectsUnavailableTargetsAndOnlySpreadsToAvailableRows();
             PanelAssignmentIsAllOrNothing();
             PanelDrawSectionSmoke();
             PanelNoBindingBlocksApplyWithReason();
@@ -50,7 +52,7 @@ namespace KnightStylePanelTests
                 Check.False(core.CanAdd(2), "no + when the pool is empty");
                 Check.Equal(10, Total(core), "total conserved while taking");
 
-                core.Reset(10, new[] { 2, 2, 2, 2, 2 });
+                core.Reset(10, new[] { 2, 2, 2, 2, 2, 0 });
                 Check.Equal(0, core.Pool, "balanced start");
                 Check.True(core.Remove(0), "release one from row 0");
                 Check.True(core.Remove(0), "release another from row 0");
@@ -65,16 +67,18 @@ namespace KnightStylePanelTests
                 Check.Equal(5, core.Pool, "fresh pool");
                 int[] targets = core.ApplyTargets(out int folded);
                 Check.Equal(5, folded, "all pool folds into greece");
-                Check.SequenceEqual(new[] { 1, 1, 0, 5, 0 }, targets, "folded targets");
+                Check.SequenceEqual(new[] { 1, 1, 0, 5, 0, 0 }, targets, "folded targets");
                 Check.Equal(7, Sum(targets), "targets sum equals the knight count");
                 Check.Equal(5, core.Pool, "folding does not mutate the pending state");
+                Check.SequenceEqual(targets, core.ApplyTargets(-1, out _), "negative default falls back to Greece");
+                Check.SequenceEqual(targets, core.ApplyTargets(6, out _), "out-of-range default falls back to Greece");
                 core.SetTargets(targets);
                 Check.Equal(0, core.Pool, "applied state shows an empty pool");
-                Check.SequenceEqual(new[] { 1, 1, 0, 5, 0 }, core.CopyTargets(), "applied targets visible");
+                Check.SequenceEqual(new[] { 1, 1, 0, 5, 0, 0 }, core.CopyTargets(), "applied targets visible");
 
                 // 非法输入：重派必须拒绝（面板会捕获并提示，不产生半应用）
                 bool threw = false;
-                try { KnightStylePanelCore.Reassign(new[] { 0, 0 }, new[] { 1, 1, 1, 1, 1 }, false, Knights.Entropy(1u)); }
+                try { KnightStylePanelCore.Reassign(new[] { 0, 0 }, new[] { 1, 1, 1, 1, 1, 0 }, false, Knights.Entropy(1u)); }
                 catch (ArgumentException) { threw = true; }
                 Check.True(threw, "targets that do not sum to the roster are rejected");
             });
@@ -94,7 +98,7 @@ namespace KnightStylePanelTests
                     Guid[] before = ReceiptIds(units);
 
                     int[] current = { 0, 0, 1, 2 };
-                    int[] targets = { 0, 1, 1, 1, 1 }; // 中世纪配额 0：该行已被清空，两名旧中世纪必须改派
+                    int[] targets = { 0, 1, 1, 1, 0, 1 }; // 中世纪配额 0：该行已被清空，两名旧中世纪必须改派
                     int[] styles = KnightStylePanelCore.Reassign(current, targets, false, Knights.Entropy(7u));
                     Check.SequenceEqual(targets, Knights.CountStyles(styles), "assignments match the targets");
                     Check.Equal(1, styles[2], "confirmed deadlands knight keeps its style (quota allows)");
@@ -113,7 +117,7 @@ namespace KnightStylePanelTests
 
                     // 全部重洗：忽略现有分配，所有骑士参与随机；GUID 依旧保留
                     int[] current2 = { 3, 3, 1, 4 };
-                    int[] targets2 = { 1, 0, 1, 1, 1 };
+                    int[] targets2 = { 1, 0, 1, 1, 0, 1 };
                     int[] rerolled = KnightStylePanelCore.Reassign(current2, targets2, true, Knights.Entropy(11u));
                     Check.SequenceEqual(targets2, Knights.CountStyles(rerolled), "reroll matches the targets");
                     Check.True(KnightIdentityRuntime.TryPanelAssignAll(Knights.ArrayOf(units), rerolled, out _), "reroll applied");
@@ -216,18 +220,104 @@ namespace KnightStylePanelTests
 
                     int[] counts = Knights.CountStyles(units, out int missing);
                     Check.Equal(0, missing, "every knight has a receipt after apply");
-                    Check.SequenceEqual(new[] { 0, 1, 0, 3, 0 }, counts, "applied counts match the folded targets");
+                    Check.SequenceEqual(new[] { 0, 1, 0, 3, 0, 0 }, counts, "applied counts match the folded targets");
                     Check.Same(before[0], ReceiptId(units[0]), "reassigned medieval guid preserved");
                     Check.Same(before[1], ReceiptId(units[1]), "second reassigned medieval guid preserved");
                     Check.Same(before[2], ReceiptId(units[2]), "confirmed deadlands guid preserved");
 
                     Check.Equal(4, PatchRoles_KnightStyle.Restyled.Count, "restyle path used for every knight");
                     Check.Equal(0, PatchRoles_KnightStyle.Unknown(units), "no knight is left without a resolved style");
-                    Check.True(Logged("apply: knights=4 reroll=off before=2/1/0/0/0 after=0/1/0/3/0 pool->greece=3 rebaseline=none"),
+                    Check.True(Logged("apply: knights=4 reroll=off before=2/1/0/0/0/0 after=0/1/0/3/0/0 pool->greece=3 rebaseline=none"),
                         "apply log | " + Log.Dump());
                     Check.False(KnightIdentityRuntime.PanelRebaselineArmed, "a resolved context needs no rebaseline");
                 }
             });
+        }
+
+        private static void PanelApplyUsesNativeStyleOrAvailableFallback()
+        {
+            foreach (var (biome, expected, key, unavailable) in new[]
+            {
+                (0, 0, "medieval", Array.Empty<int>()), (1, 2, "shogun", Array.Empty<int>()),
+                (2, 1, "deadlands", Array.Empty<int>()), (3, 4, "norse", Array.Empty<int>()),
+                (5, 3, "greece", Array.Empty<int>()), (6, 5, "egypt", Array.Empty<int>()),
+                (4, 3, "greece", Array.Empty<int>()), (-1, 3, "greece", Array.Empty<int>()),
+                (6, 3, "greece", new[] { 5 }), (6, 1, "deadlands", new[] { 0, 3, 5 }),
+            })
+            {
+                Case.Run("panel_native_style_biome_" + biome + "_uses_" + key, () =>
+                {
+                    using (Fixture f = new Fixture())
+                    {
+                        BiomeHolder.Inst = new BiomeHolder { BiomeIndex = biome };
+                        PatchRoles_KnightStyle.UnavailableStyles.UnionWith(unavailable);
+                        KnightUnit unit = Knights.Loaded(23500, 1)[0];
+                        UnitScanCache.TestKnights = new[] { unit.Knight };
+                        KnightStylePanel.Refresh();
+                        KnightStylePanel.Apply();
+                        Check.True(KnightIdentityRuntime.TryGetReceipt(unit.Knight, out var receipt), "knight assigned");
+                        Check.Equal(expected, receipt.Style, "receipt uses the native or fallback style");
+                        Check.True(Logged("pool->" + key + "=1"), "log identifies the folded style");
+                    }
+                });
+            }
+        }
+
+        private static void PanelRejectsUnavailableTargetsAndOnlySpreadsToAvailableRows()
+        {
+            Case.Run("unavailable_rows_block_plus_are_skipped_by_spread_and_reject_stale_positive_targets", () =>
+            {
+                using (Fixture f = new Fixture())
+                {
+                    BiomeHolder.Inst = new BiomeHolder { BiomeIndex = 6 };
+                    var units = Knights.Loaded(23600, 6);
+                    UnitScanCache.TestKnights = Knights.ArrayOf(units);
+                    KnightStylePanel.Refresh();
+                    UnityEngine.GUI.Click = (rect, text) => text == "+" && rect.y == 234f;
+                    DrawPanel();
+                    Check.Equal(1, KnightStylePanel.Session.Target(5), "sixth plus works with Egypt assets");
+                    Check.True(KnightStylePanel.Session.Remove(5), "return the assigned knight to the pool");
+                    PatchRoles_KnightStyle.UnavailableStyles.Add(5);
+                    DrawPanel();
+                    Check.Equal(0, KnightStylePanel.Session.Target(5), "unavailable Egypt plus is disabled");
+                    Check.Equal(6, KnightStylePanel.Session.Pool, "disabled plus does not consume pool");
+
+                    UnityEngine.GUI.Click = (_, text) => text == "均分剩余";
+                    DrawPanel();
+                    Check.SequenceEqual(new[] { 2, 1, 1, 1, 1, 0 }, KnightStylePanel.Session.CopyTargets(),
+                        "only the five available rows share six knights");
+
+                    // A previously valid positive target can become unavailable before the click.
+                    PatchRoles_KnightStyle.UnavailableStyles.Add(0);
+                    KnightStylePanel.Apply();
+                    Check.True(KnightStylePanel.Status?.Contains("中世纪") == true, "status explains which target cannot be applied");
+                    Check.False(KnightIdentityRuntime.TryGetReceipt(units[0].Knight, out _), "no receipt written");
+                    Check.Equal(0, PatchRoles_KnightStyle.Restyled.Count, "no visual writes");
+                    Check.False(KnightIdentityRuntime.PanelRevisionArmed, "no save revision armed");
+                }
+            });
+            Case.Run("all_assets_unavailable_after_refresh_leave_pool_untouched", () =>
+            {
+                using (Fixture f = new Fixture())
+                {
+                    UnitScanCache.TestKnights = Knights.ArrayOf(Knights.Loaded(23700, 2));
+                    KnightStylePanel.Refresh();
+                    PatchRoles_KnightStyle.UnavailableStyles.UnionWith(new[] { 0, 1, 2, 3, 4, 5 });
+                    UnityEngine.GUI.Click = (_, text) => text == "均分剩余";
+                    DrawPanel();
+                    Check.Equal(2, KnightStylePanel.Session.Pool, "no available row leaves the pool unchanged");
+                    KnightStylePanel.Apply();
+                    Check.True(KnightStylePanel.Status?.Contains("希腊") == true, "unavailable fallback also fails closed");
+                    Check.Equal(0, PatchRoles_KnightStyle.Restyled.Count, "no restyle");
+                }
+            });
+        }
+
+        private static void DrawPanel()
+        {
+            var style = new UnityEngine.GUIStyle();
+            float y = 0;
+            KnightStylePanel.DrawSection(ref y, 900f, style, style, style, style, style, style);
         }
 
         private static void PanelAssignmentIsAllOrNothing()
@@ -283,7 +373,7 @@ namespace KnightStylePanelTests
                     UnityEngine.GUIStyle style = new UnityEngine.GUIStyle();
                     float y = 0f;
                     KnightStylePanel.DrawSection(ref y, 900f, style, style, style, style, style, style);
-                    Check.True(y > 300f, "section advanced the cursor");
+                    Check.Equal(402f, y, "six rows, footer and padding advance the cursor");
 
                     KnightStylePanel.SetPreview(0, new UnityEngine.Texture2D(24, 24));
                     float y2 = 0f;

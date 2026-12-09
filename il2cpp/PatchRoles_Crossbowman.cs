@@ -28,9 +28,8 @@ internal enum CrossbowRecomputeState
 ///
 /// 弩矢观感（用户实锤"与普通弓箭手无区别"后的改造定稿；2026-09-21 方案E更新）：
 /// - 平直快弹：初速 ×2（射程包络 32，索敌钳在 12 → 12 步内用 32 步的力气打）；
-/// - 平直机制改为「穿墙 + 低弹道强制」（CrossbowmanBoltWallPierce.cs）：弩矢与墙
-///   碰撞互相忽略，且 BestShotInternal prefix 对克隆 SO 跳过 ParabolaCast 墙挡判定、
-///   强制低弹道解——墙后射击天然平直，不再靠出膛点前移避挡（旧 2.5 前移方案废弃）；
+/// - 弩矢 prefab 排除 Obstacles 碰撞。BestShotInternal 仅在克隆 SO 与屏蔽校验同时
+///   命中时跳过障碍物避让，优先取低解；无解或显式要求高抛仍按原生规则选高解。
 /// - 常显 0.25s 光痕拖尾（_alwaysDrawTrail + _notPerfectTrailLength）+ 0.85 醒目体型，
 ///   与普通箭一眼区分。
 ///
@@ -101,8 +100,7 @@ public static class PatchRoles_Crossbowman
     internal const float BoltVisualScale = 0.85f;          // 弩矢醒目化（原 0.65 缩小观感弱）；连带碰撞体等比缩放，快弹判定影响可忽略
     // 出膛点（方案E，2026-09-21）：原生 _arrowOriginOffset 默认 (0.15,0.5)。旧方案
     // 前移 2.5 步让出膛点≈墙沿、靠位置避 ParabolaCast 的墙挡——已废弃：新机制=
-    // 弩矢穿墙（CrossbowmanBoltWallPierce 组件 → HeroArcherWallPierce.Apply）+
-    // BestShotInternal 低弹道强制（同文件 prefix 跳过 ParabolaCast 墙挡判定），
+    // 弩矢 prefab 屏蔽 Obstacles，经回读验证后 BestShotInternal 才跳过障碍物避让，
     // 墙后射击天然平直，与出膛点位置解耦。回调到小前移 (0.6,0.7)：出膛观感贴近
     // 弩手本体，不再依赖与墙的距离关系。ArrowAttack.FireArrow（ArrowAttack.cs:60）
     // 按目标方向符号侧移 x，正值=朝目标前方。
@@ -124,14 +122,18 @@ public static class PatchRoles_Crossbowman
     // 同步池 id 分配：自建独立计数器（不 import PatchRoles_Castle 的私有分配器）。
     // 起点 31000：Castle 分配器从 30000 单调递增且不查占用，多次岛跳 Init 重建后
     // 会爬进 30130+ 段（单进程约 11-19 次重建即到 30132）；31000 起给它留约 1000
-    // 次重建余量，整类碰撞风险消除。银行助手（30120..30127）/幽灵骑士（30130..30131）
+    // 次重建余量，整类碰撞风险消除。银行助手（30120..30128）/亡灵小队保留段
     // 保留段跳过逻辑原样保留作防御。
     private const int SyncIdStart = 31000;
     private const int SyncIdMax = 31999;
     private const int BankAssistantSyncIdMin = 30120;
-    private const int BankAssistantSyncIdMax = 30127;
+    private const int BankAssistantSyncIdMax = 30128;
     private const int GhostSquadSyncIdMin = 30130;
+#if ANDROID
     private const int GhostSquadSyncIdMax = 30131;
+#else
+    private const int GhostSquadSyncIdMax = 30137;
+#endif
 
     // ---- 进程级状态 ----
     private static int _bowPromoteCount;        // 弓转职计数：跨岛延续、完整退出重置（狂战士进阶序列同款惯例）
@@ -388,11 +390,6 @@ public static class PatchRoles_Crossbowman
             boltArrow._notPerfectTrailLength = BoltTrailLength;
             // 重力保持原生：弹道形状由 SO 参数决定（见下方克隆段），prefab 侧只做外观。
             ApplyBoltSprite(boltArrow);
-            // 弩矢穿墙件（方案E）：克隆成功即挂——不放进 ApplyBoltSprite 的换皮成功
-            // 分支，降级无 sprite 模式同样必须穿墙。池 Spawn 激活 → OnEnable →
-            // HeroArcherWallPierce.Apply；池回收 → OnDisable → Restore（先于下一次
-            // 复用归还墙碰撞）。实现与低弹道 prefix 同在 CrossbowmanBoltWallPierce.cs。
-            CrossbowmanBoltWallPierce.EnsureOn(boltArrow);
 
             // 3) 克隆 ArrowAttack SO（禁止改原资产——全体弓箭手共享，改了就全弓生效）
             ArrowAttack clonedSO = UnityEngine.Object.Instantiate(baseSO) as ArrowAttack;
@@ -409,10 +406,7 @@ public static class PatchRoles_Crossbowman
             //   shootRange/扫描器钳在 12——12 步内目标用 32 步的力气打，又平又快；
             //   Archer.cs:1116 推进判断读 SO Range → 12 步内站桩狙击不冒进（旧行为）。
             //   _boosted 同乘保持原生比例。
-            // - 出膛点 (0.6,0.7)（方案E，2026-09-21）：平直不再靠出膛点前移避墙——
-            //   弩矢穿墙件（CrossbowmanBoltWallPierce，克隆成功即挂）+ BestShotInternal
-            //   低弹道强制 prefix 已让墙后场景走低解；出膛点只保留小前移的观感
-            //   （快弹+穿墙+低解三管齐下）。
+            // - 出膛点 (0.6,0.7) 只保留小前移的观感，不靠出膛点位置避墙。
             clonedSO._shotMagnitude *= ShotMagnitudeMultiplier;
             clonedSO._boostedShotMagnitude *= ShotMagnitudeMultiplier;
             clonedSO._arrowOriginOffset = BoltOriginOffset;
@@ -422,6 +416,9 @@ public static class PatchRoles_Crossbowman
             ResolveDeadlandsController();
 
             // 5) 同步池注册（PoolManager.Init 会清掉运行时池；Init postfix 幂等重注册）
+            // SO 克隆成功后、池发布前设置专属 prefab，降级无 sprite 同样配置。
+            // 配置失败仍保留弩手，BestShotInternal 门禁会继续走原生避障。
+            CrossbowmanBoltWallPierce.ConfigureObstacleExclusion(boltArrow);
             _crossbowBoltPrefab = boltGo;
             _crossbowAttackSO = clonedSO;
             _assetsReady = true;
@@ -441,8 +438,8 @@ public static class PatchRoles_Crossbowman
     }
 
     /// <summary>
-    /// 克隆 SO（KEM_CrossbowAttack）的 native 指针：BestShotInternal 低弹道强制 prefix
-    /// 的唯一资格门（见 CrossbowmanBoltWallPierce）——与 ApplySquadCrossbowPackage 的
+    /// 克隆 SO（KEM_CrossbowAttack）的 native 指针：BestShotInternal 的 SO 资格门
+    /// （见 CrossbowmanBoltWallPierce），与 ApplySquadCrossbowPackage 的
     /// SO 判重同源。资产未构建/已销毁 → IntPtr.Zero（永不命中，全部原生 SO 一律走原生
     /// BestShotInternal）。指针读取失败也按未构建处理（fail-closed 到原生行为）。
     /// </summary>
@@ -451,6 +448,15 @@ public static class PatchRoles_Crossbowman
         get
         {
             try { return _crossbowAttackSO != null ? _crossbowAttackSO.Pointer : IntPtr.Zero; }
+            catch (Exception) { return IntPtr.Zero; }
+        }
+    }
+
+    internal static IntPtr ClonedBoltPrefabPointer
+    {
+        get
+        {
+            try { return _crossbowBoltPrefab != null ? _crossbowBoltPrefab.Pointer : IntPtr.Zero; }
             catch (Exception) { return IntPtr.Zero; }
         }
     }
@@ -494,18 +500,26 @@ public static class PatchRoles_Crossbowman
     {
         try
         {
-            var bolts = Resources.LoadAll<Bolt>("");
-            if (bolts == null) return;
-            for (int i = 0; i < bolts.Length; i++)
+            GameObject prefab = Resources.Load<GameObject>("Prefabs/Objects/BallistaBolt");
+            Bolt nativeBolt = prefab != null ? prefab.GetComponent<Bolt>() : null;
+            Sprite sprite = GetBoltSprite(nativeBolt);
+            if (sprite == null)
             {
-                Bolt bolt = bolts[i];
-                if (bolt == null || bolt.gameObject == null) continue;
-                if (bolt.gameObject.name.IndexOf("Bolt", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                SpriteRenderer renderer = bolt.GetComponent<SpriteRenderer>();
-                if (renderer == null || renderer.sprite == null) continue;
+                var bolts = Resources.LoadAll<Bolt>("Prefabs/Objects");
+                for (int i = 0; bolts != null && i < bolts.Length; i++)
+                {
+                    Bolt bolt = bolts[i];
+                    if (bolt == null || bolt.gameObject == null) continue;
+                    if (bolt.gameObject.name.IndexOf("Bolt", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    sprite = GetBoltSprite(bolt);
+                    if (sprite != null) break;
+                }
+            }
+            if (sprite != null)
+            {
                 SpriteRenderer target = boltArrow.GetComponent<SpriteRenderer>();
                 if (target == null) return; // 无外观可换：保留原样
-                target.sprite = renderer.sprite;
+                target.sprite = sprite;
                 // 弩炮弹矢原生 sprite 比箭大：只换皮会渲染成超大箭。
                 // The cached template stays neutral across worlds. Only successfully
                 // reskinned runtime clones receive the Greek visual compensation.
@@ -527,9 +541,15 @@ public static class PatchRoles_Crossbowman
         }
     }
 
+    private static Sprite GetBoltSprite(Bolt bolt)
+    {
+        SpriteRenderer renderer = bolt != null ? bolt.GetComponent<SpriteRenderer>() : null;
+        return renderer != null ? renderer.sprite : null;
+    }
+
     /// <summary>
-    /// 死地动画控制器解析（先例：PatchEconomy_BankAssistants.TryResolveControllers）：
-    /// FindObjectsOfTypeAll 按名匹配 + LoadAll 兜底。解析失败只缺皮肤。
+    /// 先按名匹配已加载的控制器，再查死地 biome 的 animatorSwapPool。
+    /// 解析失败只缺皮肤。
     /// </summary>
     private static void ResolveDeadlandsController()
     {
@@ -548,12 +568,17 @@ public static class PatchRoles_Crossbowman
             }
             if (found == null)
             {
-                var loaded = Resources.LoadAll<RuntimeAnimatorController>("");
-                if (loaded != null)
+                BiomeHolder holder = BiomeHolder.Inst;
+                if (holder != null)
                 {
-                    for (int i = 0; i < loaded.Length; i++)
+                    int index = BiomeHolder.DeadlandsBiomeIndex;
+                    found = FindDeadlandsSwapController(holder.GetBiomeSwapDataForIndex(index));
+                    var paths = holder.biomePathStrings;
+                    if (found == null && paths != null && index >= 0 && index < paths.Length)
                     {
-                        if (loaded[i] != null && loaded[i].name == SoldierControllerName) { found = loaded[i]; break; }
+                        string path = paths[index];
+                        BiomeData data = !string.IsNullOrEmpty(path) ? Resources.Load<BiomeData>(path) : null;
+                        if (data != null) found = FindDeadlandsSwapController(data.swapData);
                     }
                 }
             }
@@ -568,6 +593,19 @@ public static class PatchRoles_Crossbowman
         {
             KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Crossbowman/controller] " + e);
         }
+    }
+
+    private static RuntimeAnimatorController FindDeadlandsSwapController(BiomeSwapData swapData)
+    {
+        var swaps = swapData != null ? swapData.animatorSwapPool : null;
+        for (int i = 0; swaps != null && i < swaps.Count; i++)
+        {
+            var entry = swaps[i];
+            if (entry == null) continue;
+            RuntimeAnimatorController candidate = entry.swap;
+            if (candidate != null && candidate.name == SoldierControllerName) return candidate;
+        }
+        return null;
     }
 
     // ============================================================

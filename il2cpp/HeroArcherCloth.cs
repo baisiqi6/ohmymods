@@ -473,7 +473,13 @@ internal static class HeroArcherCloth
 
     private static void ClearVertices(Il2CppStructArray<Vector3> vertices)
     {
+#if IL2CPP
+        vertices.AsSpan().Clear();
+        GC.KeepAlive(vertices); // The borrowed span does not own the IL2CPP array handle.
+#else
+        // Managed fixtures link this file against an indexer-only array double.
         for (int i = 0; i < vertices.Length; i++) vertices[i] = Vector3.zero;
+#endif
     }
 
     private static Il2CppStructArray<Color> BuildColors(int index)

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);IL2CPP</DefineConstants>
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../hero-archer/cloth-view/UnityStubs.cs" Link="Boundary/UnityStubs.cs" />
+    <Compile Include="../../../../il2cpp/HeroArcherCloth.cs" Link="Production/HeroArcherCloth.cs" />
+    <Compile Include="../../../../il2cpp/HeroArcherClothPhysics.cs" Link="Production/HeroArcherClothPhysics.cs" />
+    <Compile Include="../../../../il2cpp/HeroArcherScarfGeometry.cs" Link="Production/HeroArcherScarfGeometry.cs" />
+  </ItemGroup>
+</Project>

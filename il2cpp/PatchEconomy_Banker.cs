@@ -11,6 +11,8 @@ using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
 namespace KingdomEnhancedMod;
 
+internal enum TaxBankDepositOutcome { NotApplied = 0, Applied = 1, Indeterminate = 2 }
+
 /// <summary>
 /// 金币哥布林专用一币取款结果。三态语义：NotApplied=确定未扣（可结束/重选）、
 /// Applied=已提交（之后的展示/落盘故障不改变经济结论，绝不重扣或回退成未扣）、
@@ -91,6 +93,10 @@ internal readonly struct CourierBankDebit
 [HarmonyPatch(typeof(Banker))]
 public static class PatchEconomy_Banker
 {
+    internal static Action<Banker> OnBankerObserved = null;
+    internal static Action<Banker> OnBankerDestroyed = null;
+    internal static Func<Banker[]> ActiveBankersProvider = null;
+
     private const int ENHANCED_PLAYER_PAYOUT_TARGET = 100;
     // 增强收币阈值：原生容量×1，收满再回库；原为0.5，半容量即回库。
     private const float ENHANCED_COIN_GATHER_TARGET_PERCENTAGE = 1f;
@@ -142,9 +148,17 @@ public static class PatchEconomy_Banker
             identity = default;
             try
             {
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(component)) return false;
+#else
                 if (component == null) return false;
+#endif
                 GameObject owner = component.gameObject;
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(owner)) return false;
+#else
                 if (owner == null) return false;
+#endif
                 identity = new ObjectIdentity(component.Pointer, component.GetInstanceID(),
                     owner.Pointer, owner.GetInstanceID());
                 return true;
@@ -231,11 +245,21 @@ public static class PatchEconomy_Banker
             try
             {
                 Managers managers = Managers.Inst;
+#if IL2CPP
+                World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+                Transform layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+                if (!Il2CppFastRead.IsLive(layer) || !Il2CppFastRead.IsLive(layer.gameObject)) return false;
+#else
                 World world = managers != null ? managers.world : null;
                 Transform layer = world != null ? world.gameLayer : null;
                 if (layer == null || layer.gameObject == null) return false;
+#endif
                 identity = new WorldIdentity(world.Pointer, layer.Pointer,
+#if IL2CPP
+                    Il2CppFastRead.SceneHandle(layer.gameObject));
+#else
                     layer.gameObject.scene.handle);
+#endif
                 return true;
             }
             catch
@@ -449,9 +473,15 @@ public static class PatchEconomy_Banker
     private static void ApplyWanderForDomain(Banker banker, WorkProfile profile)
     {
         Managers managers = Managers.Inst;
+#if IL2CPP
+        Kingdom kingdom = Il2CppFastRead.IsLive(managers) ? managers.kingdom : null;
+        float campfire = Il2CppFastRead.IsLive(kingdom) ? kingdom.campfirePosition : float.NaN;
+        if (!Il2CppFastRead.IsLive(kingdom)
+#else
         Kingdom kingdom = managers != null ? managers.kingdom : null;
         float campfire = kingdom != null ? kingdom.campfirePosition : float.NaN;
         if (kingdom == null
+#endif
             || !MainBankerFixedDomain.TryGetDomain(out float left, out float right)
             || !MainBankerFixedDomain.IsFinite(campfire))
         {
@@ -463,9 +493,15 @@ public static class PatchEconomy_Banker
             return;
         }
 
+#if IL2CPP
+        float minDistance = Il2CppFastRead.MinF(campfire - left, right - campfire);
+        float desired = Il2CppFastRead.MinF(ENHANCED_WANDER_RANGE,
+            Il2CppFastRead.MaxF(0f, minDistance - WANDER_DOMAIN_EPSILON));
+#else
         float minDistance = Mathf.Min(campfire - left, right - campfire);
         float desired = Mathf.Min(ENHANCED_WANDER_RANGE,
             Mathf.Max(0f, minDistance - WANDER_DOMAIN_EPSILON));
+#endif
         Claim(ref profile.WanderRange, banker.wanderRange, desired);
         banker.wanderRange = desired;
     }
@@ -478,7 +514,11 @@ public static class PatchEconomy_Banker
     /// </summary>
     private static bool ConfigureScannerForDomain(Banker banker, WorkProfile profile)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(banker) || profile == null) return false;
+#else
         if (banker == null || profile == null) return false;
+#endif
         Scanner scanner = banker._coinScanner;
         if (!MainBankerFixedDomain.TryGetDomain(out float left, out float right))
             return FailClosedScanner(profile, banker, scanner);
@@ -487,8 +527,13 @@ public static class PatchEconomy_Banker
         float scale;
         try
         {
+#if IL2CPP
+            x = Il2CppFastRead.Position(banker.transform).x;
+            scale = Il2CppFastRead.LocalScale(banker.transform).x;
+#else
             x = banker.transform.position.x;
             scale = banker.transform.localScale.x;
+#endif
         }
         catch
         {
@@ -498,7 +543,11 @@ public static class PatchEconomy_Banker
             || !MainBankerFixedDomain.IsInside(x, left, right))
             return FailClosedScanner(profile, banker, scanner);
 
+#if IL2CPP
+        float magnitude = MathF.Abs(scale);
+#else
         float magnitude = Mathf.Abs(scale);
+#endif
         bool facesRight = scale >= 0f;
         float forward = (facesRight ? right - x : x - left) / magnitude;
         float behind = (facesRight ? x - left : right - x) / magnitude;
@@ -506,7 +555,11 @@ public static class PatchEconomy_Banker
             || forward < 0f || behind < 0f)
             return FailClosedScanner(profile, banker, scanner);
 
+#if IL2CPP
+        float scanRange = Il2CppFastRead.MaxF(forward, behind);
+#else
         float scanRange = Mathf.Max(forward, behind);
+#endif
         Claim(ref profile.CoinScanRange, banker.coinScanRange, scanRange);
         banker.coinScanRange = scanRange;
         WriteScannerValues(profile, scanner, forward, behind, 1f);
@@ -859,6 +912,155 @@ public static class PatchEconomy_Banker
         return accepted;
     }
 
+    internal static TaxBankDepositOutcome TryDepositOneForTax(Banker banker)
+    {
+        if (!GreekBankScope.IsAuthorityBanker(banker) || !TryPrimeSharedLedger(banker))
+            return TaxBankDepositOutcome.NotApplied;
+
+        int before;
+        try { before = Math.Max(0, banker._stashedCoins); }
+        catch (Exception e)
+        {
+            LogTaxDepositFailure("pre-write read", e);
+            return TaxBankDepositOutcome.NotApplied;
+        }
+        if (before == int.MaxValue) return TaxBankDepositOutcome.NotApplied;
+        int updated = before + 1;
+
+        Exception writeError = null;
+        try
+        {
+            banker._stashedCoins = updated;
+            _primedCaptured = false;
+        }
+        catch (Exception e)
+        {
+            // An interop setter can throw after writing. Do not reuse an old capture proof.
+            _primedCaptured = false;
+            writeError = e;
+        }
+
+        int actual;
+        try { actual = banker._stashedCoins; }
+        catch (Exception e)
+        {
+            LogTaxDepositFailure("write readback", e);
+            return TaxBankDepositOutcome.Indeterminate;
+        }
+        if (writeError != null) LogTaxDepositFailure("native write", writeError);
+        if (actual == before) return TaxBankDepositOutcome.NotApplied;
+        if (actual != updated) return TaxBankDepositOutcome.Indeterminate;
+
+        ObserveConfirmedDeposit(banker, updated, "Tax");
+        return TaxBankDepositOutcome.Applied;
+    }
+
+    /// <summary>Credit the current treasury up to its native integer capacity in one synchronous write.</summary>
+    internal static int DepositFromPlayerMailbox(Banker banker, int requestedCoins)
+    {
+        int accepted = DepositFromPlayerMailbox(banker, requestedCoins, out int updated, out _);
+        if (accepted != 0) ObservePlayerMailboxDeposit(banker, updated);
+        return accepted;
+    }
+
+    // The native receipt settles the wallet before publishing the credit to ledger and stats.
+    internal static int DepositFromPlayerMailbox(Banker banker, int requestedCoins, out int updated,
+        out bool indeterminate)
+    {
+        updated = 0;
+        indeterminate = false;
+        if (requestedCoins <= 0 || !GreekBankScope.IsAuthorityBanker(banker)
+            || !TryPrimeSharedLedger(banker)) return 0;
+
+        int before;
+        try { before = banker._stashedCoins; }
+        catch (Exception e)
+        {
+            LogDepositFailure("Mailbox", "pre-write read", e);
+            return 0;
+        }
+        if (before < 0 || requestedCoins > int.MaxValue - before) return 0;
+        int accepted = requestedCoins;
+        updated = before + accepted;
+        return TryWriteMailboxBalance(banker, before, updated, out indeterminate) ? accepted : 0;
+    }
+
+    // Only reverse an unpublished credit when the caller verified the wallet never changed.
+    internal static bool TryReversePlayerMailboxDeposit(Banker banker, int creditedBalance, int accepted)
+    {
+        if (accepted <= 0 || accepted > creditedBalance || !GreekBankScope.IsAuthorityBanker(banker)) return false;
+        try { if (banker._stashedCoins != creditedBalance) return false; }
+        catch (Exception e)
+        {
+            LogDepositFailure("Mailbox", "reversal pre-write read", e);
+            return false;
+        }
+        return TryWriteMailboxBalance(banker, creditedBalance, creditedBalance - accepted, out _);
+    }
+
+    internal static void ObservePlayerMailboxDeposit(Banker banker, int updated)
+        => ObserveConfirmedDeposit(banker, updated, "Mailbox");
+
+    private static bool TryWriteMailboxBalance(Banker banker, int before, int updated, out bool indeterminate)
+    {
+        indeterminate = false;
+        _primedCaptured = false;
+        try { banker._stashedCoins = updated; }
+        catch (Exception e) { LogDepositFailure("Mailbox", "native write", e); }
+
+        // A setter exception can occur after the assignment. Only a matching readback confirms it.
+        int actual;
+        try { actual = banker._stashedCoins; }
+        catch (Exception e)
+        {
+            indeterminate = true;
+            LogDepositFailure("Mailbox", "write readback", e);
+            return false;
+        }
+        indeterminate = actual != before && actual != updated;
+        return actual == updated;
+    }
+
+    // These are observers of a confirmed commit, never part of its outcome.
+    private static void ObserveConfirmedDeposit(Banker banker, int updated, string source)
+    {
+        try
+        {
+            if (SharedBankNative.Observe(banker, _primedOwner, _primedAccount, updated))
+                _lastObservedStash = updated;
+        }
+        catch (Exception e) { LogDepositFailure(source, "ledger observation", e); }
+
+        try
+        {
+            var kingdom = Managers.Inst?.kingdom;
+            Castle castle = kingdom != null ? kingdom.castle : null;
+            if (castle != null) castle.SetStash(updated);
+        }
+        catch (Exception e) { LogDepositFailure(source, "castle refresh", e); }
+
+        try { Managers.Inst?.stats?.SetMax(Stat.BiggestStash, updated); }
+        catch (Exception e) { LogDepositFailure(source, "largest stash stat", e); }
+        try
+        {
+            var managers = Managers.Inst;
+            if (managers != null && managers.director != null && managers.director.CurrentSeason == Season.Autumn)
+                managers.stats?.SetMax(Stat.BiggestWinterStash, updated);
+        }
+        catch (Exception e) { LogDepositFailure(source, "winter stash stat", e); }
+        try { Managers.Inst?.stats?.SetStat(Stat.CoinsInBank, updated, false); }
+        catch (Exception e) { LogDepositFailure(source, "balance stat", e); }
+    }
+
+    private static void LogTaxDepositFailure(string stage, Exception error)
+        => LogDepositFailure("Tax", stage, error);
+
+    private static void LogDepositFailure(string source, string stage, Exception error)
+    {
+        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogError("[Economy] " + source + " " + stage + ": " + error); }
+        catch (Exception) { /* Diagnostics must not obscure the economic outcome. */ }
+    }
+
     /// <summary>One synchronous procurement debit; native shop PerformPay records CoinsSpent.</summary>
     internal static bool TrySpendForAutoRestock(Banker banker, int amount)
     {
@@ -1136,6 +1338,7 @@ public static class PatchEconomy_Banker
     [HarmonyPrefix]
     public static bool OnDestroy_Prefix(Banker __instance)
     {
+        OnBankerDestroyed?.Invoke(__instance);
         if (__instance == null) return true;
         try
         {
@@ -1189,13 +1392,14 @@ public static class PatchEconomy_Banker
     public static void Awake_Postfix(Banker __instance)
     {
         SharedBankNative.BankLifecycleChanged();
-        if (GreekBankScope.Current() == GreekBankScope.Scope.Inactive) return;
         // Harmony still runs postfixes when our Prefix deliberately skips native Awake.
         // Never attach the coordinator to a duplicate that is already scheduled for
         // destruction, or it can replace the canonical Banker in the static runtime state.
         if (__instance == null || __instance.gameObject == null
             || IsSkippedDuplicate(__instance))
             return;
+        OnBankerObserved?.Invoke(__instance);
+        if (GreekBankScope.Current() == GreekBankScope.Scope.Inactive) return;
         try
         {
             if (ObjectIdentity.TryGet(__instance, out ObjectIdentity identity))
@@ -1214,6 +1418,24 @@ public static class PatchEconomy_Banker
         }
     }
 
+    internal static bool LiveOnUpdate(UnityEngine.Object obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(obj);
+#else
+        return obj != null;
+#endif
+    }
+
+    private static int UpdateFrameCount()
+    {
+#if IL2CPP
+        return Il2CppFastRead.FrameCount();
+#else
+        return Time.frameCount;
+#endif
+    }
+
     // === Update - 观测入账 / 工作参数 / 银行家数量控制 ===
 
     // Existing panel tick also services disabled native Bankers (e.g. clients).
@@ -1222,14 +1444,20 @@ public static class PatchEconomy_Banker
         GreekBankScope.Scope scope = GreekBankScope.Current();
         if (scope == GreekBankScope.Scope.Active)
         {
-            if (_knownBankers.Count == 0 || Time.frameCount < _nextLateBindFrame) return;
-            _nextLateBindFrame = Time.frameCount + 30;
+            if (_knownBankers.Count == 0) return;
+            int frame = UpdateFrameCount();
+            if (frame < _nextLateBindFrame) return;
+            _nextLateBindFrame = frame + 30;
             _profileKeys.Clear();
             _profileKeys.AddRange(_knownBankers.Keys);
             foreach (ObjectIdentity key in _profileKeys)
             {
                 Banker owner = _knownBankers[key];
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(owner)) { _knownBankers.Remove(key); continue; }
+#else
                 if (owner == null) { _knownBankers.Remove(key); continue; }
+#endif
                 if (!ObjectIdentity.TryGet(owner, out ObjectIdentity actual)) continue;
                 if (!actual.Equals(key)) { _knownBankers.Remove(key); continue; }
                 if (!GreekBankScope.IsCurrentBanker(owner)) continue;
@@ -1249,7 +1477,11 @@ public static class PatchEconomy_Banker
         {
             if (!_workProfiles.TryGetValue(key, out WorkProfile profile)) continue;
             Banker owner = profile.Owner;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(owner)) { _workProfiles.Remove(key); continue; }
+#else
             if (owner == null) { _workProfiles.Remove(key); continue; }
+#endif
             if (!ObjectIdentity.TryGet(owner, out ObjectIdentity actual)) continue;
             if (!actual.Equals(key)) { _workProfiles.Remove(key); continue; }
             RestoreWorkProfile(owner);
@@ -1265,8 +1497,8 @@ public static class PatchEconomy_Banker
     public static void Update_Prefix(Banker __instance)
     {
         Managers managers = Managers.Inst;
-        if (managers == null || managers.game == null || managers.game.state != Game.State.Playing
-            || __instance == null) return;
+        if (!LiveOnUpdate(managers) || !LiveOnUpdate(managers.game) || managers.game.state != Game.State.Playing
+            || !LiveOnUpdate(__instance)) return;
         if (_needsReprime || !IsPrimedFor(__instance))
             TryPrimeSharedLedger(__instance);
     }
@@ -1275,6 +1507,7 @@ public static class PatchEconomy_Banker
     [HarmonyPostfix]
     public static void Update_Postfix(Banker __instance)
     {
+        OnBankerObserved?.Invoke(__instance);
         GreekBankScope.Scope scope = GreekBankScope.Current();
         if (scope != GreekBankScope.Scope.Active)
         {
@@ -1297,14 +1530,14 @@ public static class PatchEconomy_Banker
 
         // 行为增强同样要求“当前层的本体”：旧层残留/身份未就绪时不改、不记、不扫。
         // 客机（无 world auth）仍保留本地行为与视觉，只禁经济写入。
-        if (!GreekBankScope.IsCurrentBanker(__instance)) return;
+        if (!LiveOnUpdate(__instance) || !GreekBankScope.IsCurrentBanker(__instance)) return;
 
         // 在原生协程实际改变余额的帧之后观察，避免 IEnumerator 方法
         // postfix 只在“取得迭代器”时运行而回滚真实存入/提款。
         SaveCanonicalLedger(__instance);
         FlushSharedLedger(false);
 
-        int frame = Time.frameCount;
+        int frame = UpdateFrameCount();
         if (frame - _bankerCheckFrame < 120) return;
         _bankerCheckFrame = frame;
 
@@ -1323,7 +1556,8 @@ public static class PatchEconomy_Banker
             if (!PatchEconomy_BankAssistants.IsBound(__instance))
                 PatchEconomy_BankAssistants.EnsureForMainBanker(__instance);
 
-            var allBankers = UnityEngine.Object.FindObjectsOfType<Banker>();
+            System.Collections.Generic.IEnumerable<Banker> allBankers = ActiveBankersProvider != null
+                ? ActiveBankersProvider() : UnityEngine.Object.FindObjectsOfType<Banker>();
             int count = 0;
             bool hasOriginal = false;
             // 只统计/清理当前层的银行家：旧世界正在销毁的实例不属于本世界，
@@ -1564,14 +1798,14 @@ public static class Banker_FixedDomain_Patch
     public static void Prefix(Banker __instance)
     {
         Managers managers = Managers.Inst;
-        if (managers == null || managers.game == null
+        if (!PatchEconomy_Banker.LiveOnUpdate(managers) || !PatchEconomy_Banker.LiveOnUpdate(managers.game)
             || managers.game.state != Game.State.Playing) return;
         if (GreekBankScope.Current() != GreekBankScope.Scope.Active) return;
 
         // prepare：捕获只读；不因客机无 worldAuth 而跳过，也不影响任何权威门。
         MainBankerFixedDomain.Maintain(managers);
 
-        if (__instance == null || __instance.gameObject == null) return;
+        if (!PatchEconomy_Banker.LiveOnUpdate(__instance) || !PatchEconomy_Banker.LiveOnUpdate(__instance.gameObject)) return;
         if (!GreekBankScope.IsCurrentBanker(__instance)) return;
 
         // profile：本体按已发布域代数各自刷新（首个拿到发布的调用方不再独占信号）。

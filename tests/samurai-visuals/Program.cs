@@ -1,5 +1,6 @@
 using System.Reflection;
 using KingdomEnhancedMod;
+using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
 internal static class Program
 {
@@ -163,8 +164,85 @@ internal static class Program
   foreach(var b in GameObject.All.ToArray().Where(g=>g.activeInHierarchy).SelectMany(g=>g.Components.ToArray()).OfType<MonoBehaviour>().Where(b=>b.enabled&&!b.Destroyed))
    b.GetType().GetMethod("LateUpdate",BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Instance)?.Invoke(b,null);
  }
+ static Sprite LargeAtlasPose(bool rotated, out Texture2D atlas)
+ {
+  atlas = new Texture2D(512, 512, TextureFormat.RGBA32, false) { SimulateUnreadable = true };
+  int tileWidth = rotated ? 4 : 8, tileHeight = rotated ? 8 : 4;
+  var min = new Vector2(250f / 512, (512f - tileHeight) / 512);
+  var max = new Vector2((250f + tileWidth) / 512, 1);
+  var pose = RectMeshSprite(atlas, new Rect(0, 0, 8, 4), new Vector2(0, 0), 8, min, max, rotated);
+  if (rotated)
+   pose.uv = new[] { new Vector2(min.x, max.y), min, new Vector2(max.x, min.y), max };
+  for (int y = 0; y < tileHeight; y++)
+   for (int x = 0; x < tileWidth; x++)
+    atlas.Pixels[(512 - tileHeight + y) * 512 + 250 + x] = new Color32(7, 9, 11, (byte)(1 + y * 16 + x));
+  return pose;
+ }
+ static void LargeAtlasCrop(bool rotated)
+ {
+  var pose = LargeAtlasPose(rotated, out var atlas);
+  var sentinel = new RenderTexture(1, 1);
+  RenderTexture.active = sentinel;
+  var (knight, renderer) = MakeKnight(pose);
+  Begin(knight);
+  Tick(0);
+  var pixels = Ghosts(renderer).Single().sprite.texture.Pixels;
+  Check(pixels.Length == 32, "output keeps the source pose dimensions");
+  for (int y = 0; y < 4; y++)
+   for (int x = 0; x < 8; x++)
+   {
+    int expected = rotated ? 1 + (7 - x) * 16 + y : 1 + y * 16 + x;
+    Check(IsWhite(pixels[y * 8 + x], (byte)expected), $"golden alpha at {x},{y}");
+   }
+  Check(RenderTexture.LastTemporaryWidth == (rotated ? 6 : 10)
+    && RenderTexture.LastTemporaryHeight == (rotated ? 9 : 5), "crop uses padded, edge-clipped UV dimensions");
+  Check(ReferenceEquals(RenderTexture.active, sentinel) && RenderTexture.TemporaryGets == 1
+    && RenderTexture.TemporaryReleases == 1 && RenderTexture.DestroyedCount == 1, "temporary RT returned and active restored");
+  Check(Cache("WhiteAtlases").Count == 0 && Graphics.Blits == 1, "one GPU crop and no atlas cache entry");
+  Check(Texture2D.Created == 3 && Texture2D.DestroyedCount == 1, "staging texture destroyed");
+  Clear(knight);
+  Method("DestroyWhiteCache").Invoke(null, null);
+  Check(Texture2D.DestroyedCount == 2 && !atlas.Destroyed, "pose texture released and source atlas kept");
+ }
+ static void FailedLargeAtlasCrop(bool blitFails)
+ {
+  var pose = LargeAtlasPose(false, out _);
+  Graphics.BlitThrows = blitFails;
+  Texture2D.ReadPixelsThrows = !blitFails;
+  var sentinel = new RenderTexture(1, 1);
+  RenderTexture.active = sentinel;
+  var (knight, renderer) = MakeKnight(pose);
+  Begin(knight);
+  Tick(0);
+  Check(ReferenceEquals(Ghosts(renderer).Single().sprite, pose), "degradation uses the source pose");
+  Check(KingdomEnhancedPlugin.Instance.LogSource.Lines.Any(line => line.Contains("atlas-alpha-unavailable")), "readback failure logged");
+  Check(RenderTexture.LastTemporaryWidth == 10 && RenderTexture.LastTemporaryHeight == 5, "failed crop used patch dimensions");
+  Check(ReferenceEquals(RenderTexture.active, sentinel) && RenderTexture.TemporaryReleases == 1
+    && RenderTexture.DestroyedCount == 1, "failed crop returned the temporary RT and restored active");
+  Check(Texture2D.Created - Texture2D.DestroyedCount == 1 && Cache("WhiteAtlases").Count == 0, "only source texture remains");
+  Begin(knight);
+  Tick(.05f);
+  Tick(.05f);
+  Check(Graphics.Blits == 1 && Cache("WhiteSprites").Count == 1, "failed crop is cached");
+ }
+
  static void Main()
  {
+  Test("Visual registration failure can be retried on the first dash", () =>
+  {
+   ClassInjector.FailRegistration = true;
+   try
+   {
+    Check(!(bool)Method("TryWarmDriverRegistration").Invoke(null, null), "warm-up reports a failed registration");
+    Check(!(bool)Production.GetField("_driverRegistered", StaticFlags).GetValue(null), "failed warm-up leaves registration pending");
+   }
+   finally { ClassInjector.FailRegistration = false; }
+   var (knight, _) = MakeKnight();
+   Check(Begin(knight) != null, "lazy registration recovers when the first dash starts");
+   Check(ClassInjector.RegisterCalls == 2, "registration retried once");
+   Check((bool)Method("TryWarmDriverRegistration").Invoke(null, null) && ClassInjector.RegisterCalls == 2,
+    "successful registration is retained");
+  });
   Test("One dash allocates the eight-slot ghost trail and one body overlay",()=>{var(k,s)=MakeKnight();var token=Begin(k);Check(token!=null,"visual token allocated");Tick(0);Check(Renderers(s).Length<=9,"at most nine visual renderers (8 ghosts + body, 2026-09-25 user ruling)");Check(Ghosts(s).Length>=1,"initial pose ghost visible");Check(Bodies(s).Length==1,"body flash visible");});
   Test("Silhouettes write white into their own instanced material without source mutation",()=>{var(k,s)=MakeKnight();var original=s.sharedMaterial;s.color=new Color(.3f,.4f,.5f,.8f);var block=new MaterialPropertyBlock();int key=Shader.PropertyToID("_Overlay");block.SetColor(key,new Color(.2f,.1f,.4f));s.SetPropertyBlock(block);Begin(k);Tick(0);var rs=Renderers(s);foreach(var r in rs){Check(!ReferenceEquals(original,r.sharedMaterial),"ghost owns its material instance");}
 // 2026-09-25 用户裁定（八道白光）：全部 8 槽统一 recipe C（标准白配方，已实机验证可见）。
@@ -354,6 +432,10 @@ Check(g0!=null,"ghost slot exists");Check(ReferenceEquals(original,s.sharedMater
    Begin(k);Tick(.05f);Tick(.05f);
    Check(Texture2D.Created==created&&Graphics.Blits==blits,"failed pose is not retried every frame");
   });
+  Test("Large GPU atlas packs upright poses into a padded sub-rect", () => LargeAtlasCrop(false));
+  Test("Large GPU atlas preserves 90-degree packed poses pixel for pixel", () => LargeAtlasCrop(true));
+  Test("Large atlas Blit failure releases temporary resources and caches degradation", () => FailedLargeAtlasCrop(true));
+  Test("Large atlas ReadPixels failure releases temporary resources and caches degradation", () => FailedLargeAtlasCrop(false));
   Test("Atlas displacement: a known block lands at pivot-relative pixel offsets",()=>{
    var atlas=new Texture2D(64,64,TextureFormat.RGBA32,false);
    for(int y=40;y<45;y++)for(int x=30;x<35;x++)atlas.Pixels[y*64+x]=new Color32(200,10,10,255);

@@ -135,7 +135,6 @@ static class Harness
     private static readonly Type AssistantsType = typeof(PatchEconomy_BankAssistants);
     private static readonly Type CoordinatorType = typeof(BankAssistantCoordinator);
     private static readonly Type RestockType = typeof(PatchEconomy_AutoRestock);
-    private static readonly Type AnimationType = typeof(PositionSync_BankAssistantAnimation_Patch);
     private static readonly Type ScopeType = typeof(GreekBankScope);
 
     private static readonly FieldInfo AssistantsField =
@@ -151,6 +150,10 @@ static class Harness
         UnityEngine.Object.Destroyed.Clear();
         UnityEngine.Object.DestroyListener = null;
         UnityEngine.Resources.Assets.Clear();
+        UnityEngine.Resources.Prefabs.Clear();
+        UnityEngine.Resources.BiomeAssets.Clear();
+        UnityEngine.Resources.BiomeLoadCalls = 0;
+        UnityEngine.Resources.FindCalls = 0;
         AnimatorOverrideController.ThrowOnRuntimeControllerGet = false;
         PlayerPrefs.ResetAll();
         Pool.ByPrefab.Clear();
@@ -205,12 +208,17 @@ static class Harness
         SetStatic(typeof(SharedBankNative), "_bankSerial", 0);
 
         SetStatic(AssistantsType, "_allBankerPrefabs", null);
+        SetStatic(AssistantsType, "_bankerPrefab", null);
         SetStatic(AssistantsType, "_registeredCoordinatorType", false);
         SetStatic(AssistantsType, "_loggedControllerSet", false);
         SetStatic(AssistantsType, "_nextControllerResolveAt", 0f);
         SetStatic(AssistantsType, "_lastControllerFailure", null);
+        SetStatic(AssistantsType, "_prefabsBiomeIndex", -1);
+        SetStatic(AssistantsType, "_expectedActiveSlots", 0);
         ClearArrayStatic(AssistantsType, "Prefabs");
         ClearArrayStatic(AssistantsType, "Pools");
+        ClearArrayStatic(AssistantsType, "OwnedPoolPointers");
+        ClearArrayStatic(AssistantsType, "OwnedPrefabNames");
         ClearArrayStatic(AssistantsType, "GreekVisualScaleY");
 
         SetStatic(CoordinatorType, "_cleanupPending", false);
@@ -286,8 +294,7 @@ static class Harness
         SetStatic(RestockType, "_countsReady", false);
         SetStatic(RestockType, "_faultLoggedWorld", false);
 
-        ClearStatic(AnimationType, "LastPositions");
-        ClearStatic(AnimationType, "LastTimes");
+        BankAssistantClientAnimation.Clear();
 
         // 传送表现（真实 production 类）与共享 FX 池的确定性隔离：结束所有槽（取消
         // 自有句柄并归还捕获的 enabled），再把池里残留的活动 effect 推进到寿命终点

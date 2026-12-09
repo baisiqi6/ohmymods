@@ -2,15 +2,10 @@
 
   <!-- 原生边界替身测试（本机 net8.0 控制台）：把生产文件编进来跑真实分支——
        ../../il2cpp/PatchRoles_Crossbowman.cs（EnsureAssets 资产构建 + BoltOriginOffset +
-       克隆 SO 指针门来源）、../../il2cpp/CrossbowmanBoltWallPierce.cs（穿墙注入组件 +
-       BestShotInternal 低弹道 prefix 主体）、../../il2cpp/HeroArcherWallPierce.cs（被复用的
-       逐箭 owned-pair 账本 Apply/Restore）、../../il2cpp/HeroArcherArrowVisuals.cs（账本容量
-       常量与 ResetArrow 前缀归还入口的生产来源——弩手 slice 与英雄 slice 共享这两个文件）。
-       Unity/游戏 API 换成可观察替身（UnityStubs.cs / GameStubs.cs）：GameObject.SetActive 按
-       组件序派发 OnEnable/OnDisable 消息（镜像 Unity 语义），GO 停用即清除该 GO 碰撞体的
-       Physics2D pair 状态（镜像 Unity「停用即丢 ignore 状态」的引擎行为，生产 IsEngineCleared
-       的判据来源）；Physics2D.IgnoreCollision 全量记账并维护对称 pair 状态表。真实 interop API
-       面由主 il2cpp Debug 构建负责（对 E 盘 2.4 interop 编译，0W0E 门）；这里负责行为。
+       克隆 SO 与 prefab 指针来源）、../../il2cpp/CrossbowmanBoltWallPierce.cs（prefab 层屏蔽 +
+       BestShotInternal 低弹道 prefix）。共编 HeroArcherWallPierce.cs 和 HeroArcherArrowVisuals.cs
+       以守住英雄两钩子、账本及资源边界。Unity/游戏 API 使用可观察替身；本套件使用 2.4.8
+       的六参数签名以验证标枪参数传递。真实 interop 编译及运行时行为由平台验收核验。
 
        资源模式（EmbeddedResource 的 LogicalName 与生产/英雄套件契约一致）：
          默认                        = 仓库内真实 ArtemisArrow.png（gold 模式；HeroArcherArrowVisuals
@@ -26,6 +21,7 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);KTC_GAME_248</DefineConstants>
     <AssemblyName>CrossbowmanWallPierce.StubTests</AssemblyName>
     <RootNamespace>KingdomEnhancedMod</RootNamespace>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>

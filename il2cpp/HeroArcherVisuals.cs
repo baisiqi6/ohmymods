@@ -113,6 +113,11 @@ internal static class HeroArcherVisuals
         internal int GoId;
         internal int Life;
         internal GameObject Root;
+#if IL2CPP
+        internal GameObject RefObject, NativeObject;
+        internal Transform RefTransform, RootTransform, RootParentTransform;
+        internal int OwnLayer = -1;
+#endif
         internal SpriteRenderer Own;
         internal SpriteRenderer Native;
         internal bool HidNative;
@@ -266,17 +271,29 @@ internal static class HeroArcherVisuals
             if (state.Own == null) throw new InvalidOperationException("sprite renderer missing");
 
             // 挂进原生 renderer 之下：局部零偏移/单位缩放 → 位置、朝向、父链缩放全继承。
-            state.Root.transform.SetParent(anchor, false);
-            state.Root.transform.localPosition = Vector3.zero;
-            state.Root.transform.localRotation = Quaternion.identity;
-            state.Root.transform.localScale = Vector3.one;
+            Transform root = state.Root.transform;
+            root.SetParent(anchor, false);
+            root.localPosition = new Vector3(0f, 0f, 0f);
+            root.localRotation = Quaternion.identity;
+            root.localScale = new Vector3(1f, 1f, 1f);
+#if IL2CPP
+            state.RefTransform = archer.transform;
+            state.RefObject = archer.gameObject;
+            state.NativeObject = native.gameObject;
+            state.RootTransform = root;
+            state.RootParentTransform = anchor;
+#endif
 
             CopyRendererLook(state);
 
             // 驱动必须真正注入成功（缺驱动 = 帧不会推进，属于半套状态）：失败即整块回滚。
-            state.Cloth = HeroArcherCloth.Create(state.Root.transform.parent, state.Own);
+            state.Cloth = HeroArcherCloth.Create(anchor, state.Own);
             if (state.Cloth == null) throw new InvalidOperationException("cloth unavailable");
+#if IL2CPP
+            state.LastWorldX = Il2CppFastRead.Position(state.RefTransform).x;
+#else
             state.LastWorldX = archer.transform.position.x;
+#endif
             if (!ApplyVisualScale(state)) { Rollback(state); return; }
 
             EnsureDriverRegistered();
@@ -323,8 +340,15 @@ internal static class HeroArcherVisuals
         {
         }
 
-        Transform body;
         HeroArcherCloth.Handle cloth = state.Cloth;
+#if IL2CPP
+        try
+        {
+            if (!ApplyFastHeroDepth(gameLayer, state.RootTransform, cloth?.RootTransform)) return false;
+        }
+        catch (Exception) { return false; }
+#else
+        Transform body;
         try
         {
             body = state.Root != null ? state.Root.transform : null;
@@ -335,6 +359,7 @@ internal static class HeroArcherVisuals
         }
         if (!HeroVisualPriority.ApplyHeroDepth(gameLayer, body, cloth != null ? cloth.RootTransform : null))
             return false;
+#endif
 
         if (cloth != null)
         {
@@ -342,8 +367,13 @@ internal static class HeroArcherVisuals
             {
                 SpriteRenderer own = state.Own;
                 if (own == null) return false;
+#if IL2CPP
+                int layer = Il2CppFastRead.RendererSortingLayerID(own);
+                int order = Il2CppFastRead.RendererSortingOrder(own);
+#else
                 int layer = own.sortingLayerID;
                 int order = own.sortingOrder;
+#endif
                 MeshRenderer[] renderers = cloth.Renderers;
                 if (renderers == null) return false;
                 for (int i = 0; i < renderers.Length; i++)
@@ -488,19 +518,77 @@ internal static class HeroArcherVisuals
         }
     }
 
+#if IL2CPP
+    private static bool ApplyFastHeroDepth(Transform layer, Transform body, Transform cloth)
+    {
+        if (!Il2CppFastRead.IsLive(layer) || !Il2CppFastRead.IsLive(body)) return false;
+        IntPtr layerPtr = layer.m_CachedPtr;
+        if (layerPtr == IntPtr.Zero) return false;
+        Transform.get_localToWorldMatrix_Injected(layerPtr, out Matrix4x4 matrix);
+        // Same depth-basis gate as HeroVisualPriority; one injected read replaces TransformPoint boxing.
+        const float tolerance = 0.001f;
+        if (!(Math.Abs(matrix.m02) <= tolerance && Math.Abs(matrix.m12) <= tolerance
+            && Math.Abs(matrix.m20) <= tolerance && Math.Abs(matrix.m21) <= tolerance
+            && Math.Abs(matrix.m22 - 1f) <= tolerance)
+            || !float.IsFinite(matrix.m03) || !float.IsFinite(matrix.m13)
+            || !float.IsFinite(matrix.m00) || !float.IsFinite(matrix.m01)
+            || !float.IsFinite(matrix.m10) || !float.IsFinite(matrix.m11)) return false;
+        float plane = matrix.m23 + HeroVisualPriority.HeroPlaneLocalZ * matrix.m22;
+        Vector3 bodyOld = Il2CppFastRead.Position(body);
+        bool hasCloth = Il2CppFastRead.IsLive(cloth);
+        Vector3 clothOld = hasCloth ? Il2CppFastRead.Position(cloth) : default;
+        if (!float.IsFinite(plane) || !FinitePosition(bodyOld) || !FinitePosition(clothOld)) return false;
+
+        float clothDepth = plane + HeroVisualPriority.ClothBackOffset;
+        bool moveBody = bodyOld.z != plane, moveCloth = hasCloth && clothOld.z != clothDepth;
+        try
+        {
+            if (moveBody) SetDepth(body, bodyOld, plane);
+            if (moveCloth) SetDepth(cloth, clothOld, clothDepth);
+            return true;
+        }
+        catch (Exception)
+        {
+            if (moveBody)
+                try { SetDepth(body, bodyOld, bodyOld.z); } catch (Exception) { }
+            if (moveCloth)
+                try { SetDepth(cloth, clothOld, clothOld.z); } catch (Exception) { }
+            return false;
+        }
+    }
+
+    private static bool FinitePosition(Vector3 v) => float.IsFinite(v.x) && float.IsFinite(v.y) && float.IsFinite(v.z);
+
+    private static void SetDepth(Transform target, Vector3 position, float depth)
+    {
+        var value = new Vector3(position.x, position.y, depth);
+        IntPtr ptr = target.m_CachedPtr;
+        if (ptr != IntPtr.Zero) Transform.set_position_Injected(ptr, ref value);
+        else target.position = value;
+    }
+#endif
+
     /// <summary>
     /// 布料与深度表现（每帧一次）：原生风 4Hz 采样平滑 → 本地速度喂布 → Tick（必须恰好一次）→
     /// 重断言绝对 0.9 缩放与共享英雄深度（Cloth.Tick/ApplyFlip 每帧会重写这两处）。
     /// </summary>
     private static void TickPresentation(VisualState state)
     {
+#if IL2CPP
+        float dt = Il2CppFastRead.DeltaTime();
+        Vector3 worldPosition = Il2CppFastRead.Position(state.RefTransform);
+        float parentX = Il2CppFastRead.LossyScale(state.RootParentTransform).x;
+#else
         float dt = Time.deltaTime;
+        Vector3 worldPosition = state.Ref.transform.position;
+        float parentX = state.Root.transform.parent.lossyScale.x;
+#endif
         // 单次动作访问跟踪（有界诊断 + Prepare 有效窗口测量）：必须在本帧原生采样之后。
         TrackNativeVisit(state, dt);
-        float worldX = state.Ref.transform.position.x;
+        float worldX = worldPosition.x;
         float velocity = dt > 0f ? (worldX - state.LastWorldX) / dt : 0f;
         state.LastWorldX = worldX;
-        float localVelocity = HeroArcherClothMath.LocalVelocityXFromWorld(velocity, state.Root.transform.parent.lossyScale.x);
+        float localVelocity = HeroArcherClothMath.LocalVelocityXFromWorld(velocity, parentX);
         float now = Now();
         if (now >= state.NextWindSample)
         {
@@ -508,18 +596,25 @@ internal static class HeroArcherVisuals
             try
             {
                 var world = Managers.Inst != null ? Managers.Inst.world : null;
-                float raw = world != null ? world.WindSpeedCapped(state.Ref.transform.position) : 0f;
+                float raw = world != null ? world.WindSpeedCapped(worldPosition) : 0f;
                 if (!float.IsFinite(raw)) raw = 0f;
                 float mapped = raw / (1f + Mathf.Abs(raw)); // Visual strength only, not meters/second.
                 state.WindDrive += (mapped - state.WindDrive) * .4f;
             }
             catch { state.WindDrive = 0f; }
         }
-        float windDirection = state.Root.transform.parent.lossyScale.x < 0 ? -1f : 1f;
-        if (state.Own.flipX) windDirection = -windDirection;
-        HeroArcherCloth.Reorient(state.Cloth, state.Root.transform.parent.lossyScale.x);
+        float windDirection = parentX < 0 ? -1f : 1f;
+#if IL2CPP
+        bool ownFlipX = Il2CppFastRead.SpriteFlipX(state.Own);
+        bool ownEnabled = Il2CppFastRead.RendererEnabled(state.Own);
+#else
+        bool ownFlipX = state.Own.flipX;
+        bool ownEnabled = state.Own.enabled;
+#endif
+        if (ownFlipX) windDirection = -windDirection;
+        HeroArcherCloth.Reorient(state.Cloth, parentX);
         HeroArcherCloth.SetWind(state.Cloth, state.WindDrive * windDirection);
-        HeroArcherCloth.Tick(state.Cloth, dt, localVelocity, state.Own.enabled);
+        HeroArcherCloth.Tick(state.Cloth, dt, localVelocity, ownEnabled);
         // Tick/Reorient/ApplyFlip 每帧把 cloth root 重写回全尺寸：之后统一重断言绝对 0.9
         // （不乘当前 scale，重复调用幂等；flip 符号按 reference.flipX 重取，z 保持 1 不动深度）。
         if (!ApplyVisualScale(state)) { RemoveByKey(state.GoId, "scale"); return; }
@@ -651,14 +746,26 @@ internal static class HeroArcherVisuals
         try
         {
             Archer archer = state.Ref;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(state.RefObject)
+                || !Il2CppFastRead.ActiveInHierarchy(state.RefObject)
+                || !Il2CppFastRead.IsLive(state.RefTransform) || !Il2CppFastRead.IsLive(state.RootTransform)
+                || !Il2CppFastRead.IsLive(state.RootParentTransform)) return false;
+#else
             if (archer == null || archer.gameObject == null) return false;
             if (!archer.gameObject.activeInHierarchy) return false;
             if (SafeGoId(archer) != state.GoId) return false;
+#endif
             if (SafePointer(archer) != state.Pointer) return false;
             int life = HeroArcherRuntime.CurrentActorLife(archer);
             if (life == 0 || life != state.Life) return false;
             if (!HeroArcherRuntime.IsHero(archer)) return false;
+#if IL2CPP
+            return Il2CppFastRead.IsLive(state.Native) && Il2CppFastRead.IsLive(state.Own)
+                && Il2CppFastRead.IsLive(state.NativeObject) && Il2CppFastRead.IsLive(state.Root);
+#else
             return state.Native != null && state.Own != null && state.Own.gameObject != null;
+#endif
         }
         catch (Exception)
         {
@@ -684,14 +791,50 @@ internal static class HeroArcherVisuals
     {
         SpriteRenderer native = state.Native;
         SpriteRenderer own = state.Own;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(native) || !Il2CppFastRead.IsLive(own)) return;
+#else
         if (native == null || own == null) return;
+#endif
         try
         {
             // 原生隐藏（SetHideStatus / 石化清理等）时英雄一并隐藏；原生恢复可见时跟着恢复。
+#if IL2CPP
+            bool nativeEnabled = Il2CppFastRead.RendererEnabled(native);
 #if ANDROID
             // Android 2.4：我们的隐藏写在共享 enabled 上。HidNative 表示当前不可见是我们写下的，
             // 此时不能把它当成「原生隐藏」而把自有 renderer 也关掉；其余情况仍跟随 native.enabled
             // （原生可见性 / SetHideStatus）。
+            own.enabled = state.HidNative || nativeEnabled;
+#else
+            own.enabled = nativeEnabled;
+#endif
+            own.sortingLayerID = Il2CppFastRead.RendererSortingLayerID(native);
+            own.sortingOrder = Il2CppFastRead.RendererSortingOrder(native);
+            own.flipX = Il2CppFastRead.SpriteFlipX(native);
+#if !ANDROID
+            own.flipY = Il2CppFastRead.SpriteFlipY(native);
+#endif
+            IntPtr nativePtr = native.m_CachedPtr, ownPtr = own.m_CachedPtr;
+            if (nativePtr != IntPtr.Zero && ownPtr != IntPtr.Zero)
+            {
+                SpriteRenderer.get_color_Injected(nativePtr, out Color color);
+                SpriteRenderer.set_color_Injected(ownPtr, ref color);
+            }
+            else own.color = native.color;
+            GameObject ownObject = state.Root;
+            GameObject nativeObject = state.NativeObject;
+            if (Il2CppFastRead.IsLive(ownObject) && Il2CppFastRead.IsLive(nativeObject))
+            {
+                int layer = Il2CppFastRead.GameObjectLayer(nativeObject);
+                if (state.OwnLayer != layer)
+                {
+                    ownObject.layer = layer;
+                    state.OwnLayer = layer;
+                }
+            }
+#else
+#if ANDROID
             own.enabled = state.HidNative || native.enabled;
 #else
             own.enabled = native.enabled;
@@ -699,10 +842,7 @@ internal static class HeroArcherVisuals
             own.sortingLayerID = native.sortingLayerID;
             own.sortingOrder = native.sortingOrder;
             own.flipX = native.flipX;
-#if ANDROID
-            // Android 2.4 的 UnityEngine.SpriteRenderer 没有 flipY getter（缺失 ICall）；
-            // 自有新 sprite 初始为未翻转，跳过这一个读取，其余同 try 内的颜色/层与后续材质完整复制。
-#else
+#if !ANDROID
             own.flipY = native.flipY;
 #endif
             own.color = native.color;
@@ -713,6 +853,7 @@ internal static class HeroArcherVisuals
             {
                 ownObject.layer = nativeObject.layer;
             }
+#endif
         }
         catch (Exception e)
         {
@@ -1120,14 +1261,24 @@ internal static class HeroArcherVisuals
     {
         try
         {
+#if IL2CPP
+            Transform body = state.RootTransform;
+            if (!Il2CppFastRead.IsLive(body)) return false;
+#else
             Transform body = state.Root != null ? state.Root.transform : null;
             if (body == null) return false;
+#endif
             body.localScale = new Vector3(HeroArcherMotion.VisualScale, HeroArcherMotion.VisualScale, 1f);
 
             HeroArcherCloth.Handle cloth = state.Cloth;
             if (cloth == null || cloth.RootTransform == null) return false;
+#if IL2CPP
+            bool flip = Il2CppFastRead.IsLive(state.Own) && Il2CppFastRead.SpriteFlipX(state.Own);
+            Vector3 origin = Il2CppFastRead.LocalPosition(body);
+#else
             bool flip = state.Own != null && state.Own.flipX;
-            Vector3 origin = body.localPosition; // Cloth 的 reference 即自有 body root：localPosition 同源
+            Vector3 origin = body.localPosition;
+#endif
             (float x, float y) anchor = HeroArcherMotion.ClothRootLocal(origin.x, origin.y, flip);
             // Leisure artwork has a fixed shoulder/neck line. Its 0..15 sheet indices
             // must never be interpreted as the native 31-pose atlas indices.
@@ -1361,13 +1512,21 @@ internal static class HeroArcherVisuals
 
     private static float Now()
     {
+#if IL2CPP
+        try { return Il2CppFastRead.TimeNow(); }
+#else
         try { return Time.time; }
+#endif
         catch (Exception) { return 0f; }
     }
 
     private static int FrameCount()
     {
+#if IL2CPP
+        try { return Il2CppFastRead.FrameCount(); }
+#else
         try { return Time.frameCount; }
+#endif
         catch (Exception) { return int.MinValue; }   // 取不到帧号：不做去重，宁可多跑一次也不停帧
     }
 

@@ -3,5 +3,6 @@
   <ItemGroup>
     <Compile Include="../../il2cpp/GreekScaleScope.cs" Link="Production/GreekScaleScope.cs" />
     <Compile Include="../../il2cpp/PatchRoles_ScaleAdjustments.cs" Link="Production/PatchRoles_ScaleAdjustments.cs" />
+    <Compile Include="../../il2cpp/PatchRoles_EgyptSummonScale.cs" Link="Production/PatchRoles_EgyptSummonScale.cs" />
   </ItemGroup>
 </Project>

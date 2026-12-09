@@ -137,7 +137,14 @@ namespace UnityEngine
     public class Transform : Component
     {
         public Vector3 localScale = new Vector3(1f, 1f, 1f);
-        public bool IsChildOf(Transform parent) => true;
+        public Vector3 localPosition;
+        public Transform parent;
+        public bool IsChildOf(Transform ancestor)
+        {
+            for (Transform current = this; current != null; current = current.parent)
+                if (current == ancestor) return true;
+            return false;
+        }
     }
 
     public class WaitForSeconds { public WaitForSeconds(float seconds) { } }
@@ -146,6 +153,7 @@ namespace UnityEngine
 
     public static class Resources
     {
+        public static T Load<T>(string path) => default;
         public static T[] LoadAll<T>(string path) => Array.Empty<T>();
     }
 }
@@ -209,10 +217,11 @@ public class NpcShieldUser : UnityEngine.Behaviour
     public int shieldEnabledRpcIndex;
     public UnityEngine.WaitForSeconds regenWait;
     public Shield shield;
+    public int ShieldEquipCalls;
     public void Awake() { }
     public void BeginRegisteringRPCs() { }
     public bool HasShield() => false;
-    public void SetShieldEnabled(bool enabled, int value) { }
+    public void SetShieldEnabled(bool enabled, int value) { if (enabled) ShieldEquipCalls++; }
 }
 
 namespace KingdomEnhancedMod

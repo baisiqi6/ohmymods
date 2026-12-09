@@ -119,13 +119,13 @@ internal static class Program
             AddPool(norselands, 28665, 80, "sleipnir.spit");
             AddPool(norselands, 28666, 78, "kelpie.summer");
             AddPool(norselands, 24301, 76, "kelpie.winter");
-            Resources.Items["biomepools.norselands"] = new BiomeObjectPools("norselands", norselands.ToArray());
+            Resources.Items["Object Pools/biomepools.norselands"] = new BiomeObjectPools("norselands", norselands.ToArray());
         }
         if (!scenario.MissingPoolCollections.Contains("deadlands"))
         {
             AddPool(deadlands, 24297, 57, "golem.spit");
             AddPool(deadlands, 24298, 55, "beetle.spit");
-            Resources.Items["biomepools.deadlands"] = new BiomeObjectPools("deadlands", deadlands.ToArray());
+            Resources.Items["Object Pools/biomepools.deadlands"] = new BiomeObjectPools("deadlands", deadlands.ToArray());
         }
         SyncPoolsById = bySync;
 

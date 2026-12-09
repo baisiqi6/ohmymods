@@ -1003,3 +1003,32 @@ Mod连续hold使用该邻关系作保守有限上限，entry另核fast保留或f
 PoolManager.Init 仅在 scene loaded 条件成立时 InitPools；OnLevelLoaded 的 cachedPools.Count 非零分支会跳过 InitPools。自定义模板准备与向该缓存注册是两个职责，不能用外层 Init 返回、Holder 存在或任意非空池表代替原生池完成证据。OnDisable→ResetPools也可能调用InitPools，完成回调须结合实际生命周期解释。N9阶段仅有ApplyToScene时Count=9与Norse1/Bank8源码候选；N12现已完整采到同PM OnLevelLoaded入口9池为银行助手8个30120..30127及Archer_norselands30000，随后Apply仍同PM/Count9。N12入口诊断成立，缺Init回调仍unknown，静态分支合同不代独立运行分支遥测，raw-key不代实际swap-key。后续N13已在原writer交接处修复：仅以原生InitPools正常返回记录同一PM定义完成，World只消费，active/当前Managers校验阻止teardown写入；未强制初始化。当前c1e43自然Init入口0、native返回109、自定义后118，九名池具备，船池命中/三次FastSpawn非空，进入Playing8。此例私有OnLevel新callee仍改变异常边界，诊断枚举上限及mode-schema聚合false保留，不能升级成无额外detour兼容、完整根因或全部玩法验收。详见 [G20入口边界](../tasks/issue-262/verification.md#g20-boat-upstream-pool-phase)和 [N13修复验证](../tasks/issue-262/verification.md#g20-native-definitions-fix)。
 
 Android ps的NAME不是PID存活证明：独立用例中同PID3654由包名暂变成 `<pre-initialized>`。观察器须在同一checked表区分“包名未就绪”“绑定PID缺失”“身份未知”；pending-name不归属fresh日志，不新增启动或宽限。自有QEMU停止和回收由同一Popen owner协调，成功wait后不再额外要求退出收尾阶段的argv/ps消失；身份异常不向陌生PID发信号，原失败回执不追改。这些是诊断控制器规则，不能代替游戏兼容验收。
+
+### Windows 2.4.8 / Unity 6000.3.8f1 / Metadata v39 升级坑点（Issue #339，2026-12-05）
+
+适用 Windows `2.4.8`（BuildId `27119675`，Unity `6000.3.8f1`，IL2CPP Metadata `v39`，`BepInEx 6.0.0-be.793+dbc82f0`）：
+
+- **BepInEx `be.793` 内置 `Cpp2IL` 空属性 NRE**：`Haglet-Assembly-CSharp-02.dll` 存在 getter/setter 均被裁剪的属性，上游 `Cpp2IL@558ddd9` 在 `Il2CppPropertyDefinition.get_RawPropertyType()` 触发 NRE 导致 interop 生成中断；需合入上游 PR `#548` 空安全补丁重编 `Cpp2IL.Core.dll` 与 `LibCpp2IL.dll`（`net6.0`）后即可完整生成 139 个 interop DLL。`Haglet-Assembly-CSharp-02.dll` 仅含 246 个 Haglet 内部类，不需加入主 `.csproj` 引用。
+- **Unity `6000.3.8f1` 编译差异**：`UnityEngine.CoreModule.dll` 新增导出 0 构造函数的公共 `System.Runtime.CompilerServices.NullableContextAttribute`（触发 `CS0656`），需在 `Net6NullableAttribute.cs` 补齐 `internal sealed class NullableContextAttribute(byte)`；`Scene.handle` 返回 `SceneHandle` 且同时提供 `int`/`uint` 隐式转换，赋给 `long` 会报 `CS0457`，需显式 `(int)scene.handle`。
+- **2.4.8 符号与布局实测变化**：`Knight._Slash_d__168 -> _Slash_d__169`、`Troll._PauseMotion_d__114 -> _PauseMotion_d__117`、`Il2Cppmscorlib` 中 `Dictionary<,>.get_Item` 原生 token `100676033 -> 100676116`（`0x06003214`）；其余 10 处 `_d__` 状态机（含 `GlobalSaveData` 92/94/97、`Archer._Shoot_d__225`、`MapTimelineMenu._BaseShowRoutine_d__76`、`IslandSaveData.__TryLoad_d__54`、`Filer.DotNetAgent._SaveFileToDisk_d__10`）均未变。`global::Rendering` 新增 `heatHazeCaptureExcludeMask` 落在 `0x2C` 原对齐空洞，实测 `reflectionMask`（`0x28`）与 `renderReflections`（`0x93`）偏移不变。
+- **2.4.8 MSVC COMDAT 原生地址折叠（Pitfall #41）**：全量 277 个 Hook 目标二进制审计证实 4 处折叠——
+  1. `Mover.SetSpeedToGoal`（RVA `0x684A20`，x9）与**值类型** `UnityEngine.TextCore.FaceInfo.set_meanLine` 折叠，不可 detour（值类型传栈指针会触发原生崩溃），玩家移速仅挂单槽 `Mover.SetSpeed` 两重载；
+  2. `BoltData.get_ShootForce`（RVA `0x510D20`，6B，x14）与 `ItemOfPower.get_ItemCooldown` 及**值类型** `PerformanceDataRecord.get_GpuFrameTime` 折叠且已被内联进 `Bolt.Launch`，须改为单槽 `Bolt.get_ShootForce`（RVA `0x94C7C0`，覆盖 `Ballista.Update` 与 `Ballista.TrackTarget`）+ 单槽 `Bolt.Launch`（RVA `0x94C060`）临时借用还原；
+  3. `HermesStaff.CanActivate`（RVA `0x793300`，x7，与 `ArtemisBow`/`MedusaShield`/`StaffOfRa` 等引用类型折叠）与 `Troll.HandleAuthorityChange`（RVA `0x4D8850`，x23，全部引用类型）入口必须以 `Il2CppClassPointerStore<T>.NativeClassPtr` + `il2cpp_object_get_class` / `il2cpp_class_is_assignable_from` 校验真实原生类型，且用 `is null` 避免在未校验对象上调用 `UnityEngine.Object.op_Equality`。
+- **顶层 `using` 别名与 Android 共享源**：被 `android/OhMyMods.AndroidProbe.csproj` 直接引用的共享文件，其顶层 `using Alias = ...` 无法通过 `global using Il2Cpp` 解析，必须为 `#if ANDROID` 显式加 `Il2Cpp.` 前缀。
+
+### 2026-12-05 性能瘦身、原生宝箱与 PowerShell 5.1 部署坑点（Issues #345 / #348 / #350）
+
+适用 IL2CPP Desktop（Mac `2.4.0` / Windows `2.4.3` / Windows `2.4.8`）及 Android 共享源码：
+
+- **禁止空根 `Resources.LoadAll("")`（Issue #345）**：IL2CPP 2.4.x 下空路径扫描全部 Resources 资源会在运行期触发 `3–4s` 主线程尖刺（实测 `KnightStyle` `4.23s`、`Crossbowman` `3.17s`）。已知资源必须改用精确路径 `Resources.Load<T>("Prefabs/...")` 或最小子目录，且失败后须加时间冷却（如 30s），禁止在高频路径重复扫描。
+- **禁止为少量自有对象挂全场景高频 Harmony hook 或 `FindObjectsOfType`（Issue #348）**：
+  - 仅作用于少量自有 prefab（如 8 个银行助手）的本地视觉逻辑，应直接放入该 prefab 自带的 `MonoBehaviour.LateUpdate()`，严禁挂全局 `[HarmonyPatch(typeof(PositionSync), nameof(PositionSync.Update))]` 拖累全场景 600+ 实体；删除任何 Harmony Patch 类时必须全仓排查 `android/Patch_ProfessionCombatHooks.cs` 显式注册表（`throwOnError: true`），避免 Android 启动崩溃。
+  - 1 帧延迟队列以 `gameObject.GetInstanceID()` 为键同时缓存组件引用并复用静态 ready 列表，禁止在 `Update()` 中调用 `FindObjectsOfType<T>()` 或每帧 `new List<int>()`。
+  - `OnGUI` 宿主应把 `Event.current.type != EventType.Repaint` 和目标岛短路放在 `GUI.color` 读写之前，且对 `Managers`/`Game` 等 `UnityEngine.Object` 判空必须用显式 `== null`（不用绕过 Unity fake-null 重载的 `?.`）。
+- **`Chest._SpillCurrency_d__26.MoveNext` 1 颗箱直入 `state 3` 边界（Issue #350，Mac `2.4.0` `0xae02bc` + Win `2.4.8` 实证）**：
+  - `state 1` 计算 `_numToDrop_5__2 = RoundToInt(currencyAmount * incomeMultiplier)` 并清零 `currencyAmount` 后立即执行首颗掉落；若掉完首颗剩余 `< 1`（即 `nativeTotal <= 1`），ARM64 `0xae08c4` 直接回跳进入 `APEmpty` + `state 3` 淡出，完全不经过 `state 2`。
+  - 因此若要给原生宝石箱叠加固定额外掉落而不受 `incomeMultiplier` 影响，不能只依赖 `state 2` Postfix：对 `nativeTotal <= 1` 须在 `state 1` Prefix 最小化暂设 `currencyAmount` 以进入掉落循环（被跳过或抛异常时在 `Postfix`/`Finalizer` 还原原值），再由 `Postfix` 精准补齐 `_numToDrop_5__2` 差额；同时按名前缀 `KEM.MountIslandGems.v1/` 排除 #298 坐骑岛自定义箱。
+- **Windows PowerShell 5.1 原子替换与 Unity 存档离线修补**：
+  - PowerShell 5.1 调用 `[System.IO.File]::Replace($tmp, $dst, $null)` 会把 `$null` 绑定为空串触发 `ArgumentException`，第三参必须传 `[NullString]::Value`。
+  - 禁止用 PowerShell 5.1 `ConvertFrom-Json | ConvertTo-Json` 重写 Unity GZip 存档（有深层截断与浮点/数组漂移风险）；确需一次性修补存档时，应先备份并校验原始 SHA-256，在解压后的原始 UTF-8 JSON 中按唯一对象锚点做精确子串替换，再校验除目标整数字段外全文件零差异以及 .NET `GZipStream` 回读无误。

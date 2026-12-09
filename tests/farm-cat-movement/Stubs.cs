@@ -23,7 +23,8 @@ namespace UnityEngine
   readonly List<Component> components=new();public Transform transform;public bool activeInHierarchy=true;public TestScene scene=new();
   public GameObject(){transform=new Transform{gameObject=this};}
   public T AddComponent<T>() where T:Component,new(){var c=new T{gameObject=this};components.Add(c);return c;}
-  public T GetComponent<T>() where T:class=>components.OfType<T>().FirstOrDefault();public bool CompareTag(string tag)=>name==tag;public void SetActive(bool active){activeInHierarchy=active;}
+  public int ComponentReads;
+  public T GetComponent<T>() where T:class{ComponentReads++;return components.OfType<T>().FirstOrDefault();}public bool CompareTag(string tag)=>name==tag;public void SetActive(bool active){activeInHierarchy=active;}
  }
  public class Transform:Component
  {
@@ -38,10 +39,14 @@ namespace UnityEngine
  public class Rigidbody2D:Component{public Vector2 velocity;public Vector2 linearVelocity=>velocity;}
  public class Collider2D:Component{public bool Throw;public Bounds Value=new(){extents=new(.25f)};public Bounds bounds{get{if(Throw)throw new Exception("bounds unreadable");return Value;}}}
  public static class Mathf{public static float Clamp(float value,float min,float max)=>value<min?min:value>max?max:value;public static bool Approximately(float a,float b)=>MathF.Abs(a-b)<.00001f;public static float Abs(float value)=>MathF.Abs(value);}
- public static class Time{public static float time=100,fixedTime=100,timeScale=1;}
+ public static class Time{public static float time=100,timeScale=1;}
  public static class Random{public static float Fraction=.5f;public static float Range(float min,float max)=>min+(max-min)*Fraction;}
  public struct Color{public static Color white=>new();}public struct Quaternion{public static Quaternion identity=>new();}public class WaitForSeconds{public WaitForSeconds(float value){}}
- public static class Resources{public static T Load<T>(string path)where T:class=>null;}
+ public static class Resources
+ {
+  public static Func<string,Object> LoadOverride;
+  public static T Load<T>(string path) where T:class=>LoadOverride?.Invoke(path) as T;
+ }
 }
 public enum Side{Left=-1,Right=1}
 public class Game{public enum State{Playing,Menu,Loading}public State state=State.Playing;}
@@ -89,9 +94,9 @@ public class Cat:UnityEngine.MonoBehaviour
  public enum State{Roaming=0,Fleeing=1,Following=2,FarmCating=3,Grabbed=4}
  public bool domesticated,playingWithCoin,Sleeping;public Farmhouse farmHouse;public Cat followingPlayer;public Mover mover;public StateMachine fsm;public Droppable playCoin;
  public bool ThrowReset,ThrowPlay;public Action OnReset,OnPlay;public int ResetCalls,PlayCalls,Catches;public Action NewActivity;
- public float PlayStamp,MouseStamp;public bool ThrowPlayGet,ThrowMouseGet,ThrowPlaySet,ThrowMouseSet,CommitPlayThrow,CommitMouseThrow;public int PlayWrites,MouseWrites;public Action OnPlayRead,OnMouseRead,OnPlayStamp,OnMouseStamp;
- public float nextPlayWithCoinTime{get{OnPlayRead?.Invoke();if(ThrowPlayGet)throw new Exception("play timer getter");return PlayStamp;}set{PlayWrites++;if(ThrowPlaySet)throw new Exception("play timer setter");PlayStamp=value;OnPlayStamp?.Invoke();if(CommitPlayThrow)throw new Exception("play committed then threw");}}
- public float nextCatchMouseTime{get{OnMouseRead?.Invoke();if(ThrowMouseGet)throw new Exception("mouse timer getter");return MouseStamp;}set{MouseWrites++;if(ThrowMouseSet)throw new Exception("mouse timer setter");MouseStamp=value;OnMouseStamp?.Invoke();if(CommitMouseThrow)throw new Exception("mouse committed then threw");}}
+ public float PlayStamp,MouseStamp;public int PlayWrites,MouseWrites;
+ public float nextPlayWithCoinTime{get=>PlayStamp;set{PlayWrites++;PlayStamp=value;}}
+ public float nextCatchMouseTime{get=>MouseStamp;set{MouseWrites++;MouseStamp=value;}}
  public void SetColor(UnityEngine.Color color){}
  public void OnEnable(){}public void OnDisable(){}public void Update(){fsm.Update();fsm.StepCoroutine();}
  public void ResetPlayCoin(){ResetCalls++;Mover.Trace.Add("ResetCoin");OnReset?.Invoke();if(ThrowReset)throw new Exception("cleanup failure");if(playCoin!=null)playCoin.Subscribed=false;playCoin=null;}
@@ -109,7 +114,7 @@ public class Cat:UnityEngine.MonoBehaviour
  }
 }
 public static class NetworkBigBoss{public static bool HasWorldAuth=true,IsOnline;}
-public class BiomeHolder{public static BiomeHolder Inst=new();public static int GreeceBiomeIndex=5,NorselandsBiomeIndex=3;public int BiomeIndex=5;public string[] biomePathStrings=new string[6];}
+public class BiomeHolder{public static BiomeHolder Inst=new();public static int GreeceBiomeIndex=5,NorselandsBiomeIndex=3;public int Reads;private int biomeIndex=5;public int BiomeIndex{get{Reads++;return biomeIndex;}set=>biomeIndex=value;}public string[] biomePathStrings=new string[6];}
 public class Holder{public Cat catPrefab;}
 public class BiomeData:UnityEngine.Object{public BiomeAssets biomeSpecificAssets;public BiomeSwapData swapData;}
 public class BiomeAssets{public List<Character> uniqueCharacters=new();}public class Character:UnityEngine.Component{}
@@ -126,6 +131,10 @@ namespace KingdomEnhancedMod
 {
  public static class ModConfig{public class Setting{public bool Value=true;}public static Setting Enabled=new();}
  public class KingdomEnhancedPlugin{public static KingdomEnhancedPlugin Instance=new();public Log LogSource=new();public class Log{public bool Throw;public List<string> Lines=new();public void LogInfo(object text){if(Throw)throw new Exception("logger failure");Lines.Add(text.ToString());}public void LogWarning(object text)=>LogInfo(text);public void LogError(object text)=>LogInfo(text);}}
- public static class GreekScaleScope{public static void ApplyY(UnityEngine.Transform t,float y){t.localScale=new(t.localScale.x,y,t.localScale.z);}}
+ public static class GreekScaleScope
+ {
+  public static void ApplyY(UnityEngine.Transform t,float y){t.localScale=new(t.localScale.x,y,t.localScale.z);}
+  public static void Register(Mover mover,float y){}
+ }
  public static class ScaleRegistryHolder{public static void Register(Mover mover,float y){}}
 }

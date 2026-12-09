@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Reflection;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using KingdomEnhancedMod;
 using UnityEngine;
 using static Harness;
@@ -44,9 +45,9 @@ static class Program
             Eq((int)PickUpPolicy.OnlyClaimer, (int)coin.pickUpPolicy, "exclusive policy applied");
             return coin;
         }
-        internal void ForeignExit()
+        internal void Disable()
         {
-            BiomeHolder.Inst.BiomeIndex = 1;
+            ModConfig.Enabled.Value = false;
             CoordinatorUpdate(C);
         }
     }
@@ -58,7 +59,7 @@ static class Program
     }
 
     /// <summary>
-    /// 真实池路径 fixture：走生产 EnsurePools/EnsureEightActors 与原生式 SpawnGO 克隆
+    /// 真实池路径 fixture：走生产 EnsurePools/EnsureActors 与原生式 SpawnGO 克隆
     /// （HideAndDontSave 标志、DontSave 过滤、_activeCache 登记），覆盖 issue-81 的
     /// 丢槽回认、目标回池与失权迁移；除槽位引用外不手写任何生产状态。
     /// atlasReady=false（默认，stub 图集未就绪）→ 只登记原四槽；true → 全八槽。
@@ -84,7 +85,7 @@ static class Program
             BankAssistantCoordinator.AttachTo(B);
             RegisterBankerControllers();
             PatchEconomy_BankAssistants.EnsurePools(B, F.Pools);
-            Invoke("EnsureEightActors", F.Layer);
+            Invoke("EnsureActors", F.Layer);
             Slots = atlasReady ? 8 : 4;
             Original = Enumerable.Range(0, Slots)
                 .Select(i => GetField<GameObject>(Assistant(i), "Actor")).ToArray();
@@ -107,6 +108,32 @@ static class Program
         internal int SameActors() => Enumerable.Range(0, Slots)
             .Count(i => GetField<GameObject>(Assistant(i), "Actor") == Original[i]);
         internal int PoolActive() => Pools.Sum(p => p._activeCache.Count);
+    }
+
+    static void AttachAndSpawn(Banker banker)
+    {
+        var coordinator = banker.gameObject.AddComponent<BankAssistantCoordinator>();
+        BankAssistantCoordinator.AttachTo(banker);
+        CoordinatorUpdate(coordinator);
+    }
+
+    static RuntimeAnimatorController ControllerAt(int slot)
+        => PrefabAt(slot)?.GetComponent<Animator>().runtimeAnimatorController;
+
+    static void ProvideBiomeSwap(params RuntimeAnimatorController[] controllers)
+    {
+        var swap = new BiomeSwapData();
+        for (int i = 0; i < controllers.Length; i++)
+            swap.animatorSwapPool.Add(new BiomeSwapData.AnimatorSwapData { original = controllers[i] });
+        BiomeHolder.Inst.biomePreloadData =
+            new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<BiomeSwapData>(new[] { swap });
+    }
+
+    static BiomeData ControllerAsset(string name)
+    {
+        var swap = new BiomeSwapData();
+        swap.animatorSwapPool.Add(new BiomeSwapData.AnimatorSwapData { swap = new RuntimeAnimatorController(name) });
+        return new BiomeData { swapData = swap };
     }
 
     // ---- trip-target / gap-wait observables ----
@@ -155,10 +182,13 @@ static class Program
         CoordinatorUpdate(coordinator);
     }
 
-#if ANDROID
     static GameObject PrefabAt(int index)
-        => (GameObject)((Array)GetStatic(typeof(PatchEconomy_BankAssistants), "Prefabs")).GetValue(index);
+        => PatchEconomy_BankAssistants.GetPrefab(index);
 
+    static int LogCount(System.Collections.Generic.IEnumerable<string> lines, string fragment)
+        => lines.Count(line => line != null && line.Contains(fragment));
+
+#if ANDROID
     static string ControllerFailure()
         => (string)GetStatic(typeof(PatchEconomy_BankAssistants), "_lastControllerFailure");
 
@@ -177,15 +207,6 @@ static class Program
         True(Fixture.SeedNative(banker, 100), "bank account seeded");
         sourceAnimator = banker.gameObject.AddComponent<Animator>();
         return banker;
-    }
-
-    static void ProvideBiomeSwap(params RuntimeAnimatorController[] controllers)
-    {
-        var swap = new BiomeSwapData();
-        for (int i = 0; i < controllers.Length; i++)
-            swap.animatorSwapPool.Add(new BiomeSwapData.AnimatorSwapData { original = controllers[i] });
-        BiomeHolder.Inst.biomePreloadData =
-            new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<BiomeSwapData>(new[] { swap });
     }
 
     /// <summary>
@@ -276,23 +297,81 @@ static class Program
         Animator.ThrowOnUpdateModeGet = false;
     }
 
-    static int LogCount(System.Collections.Generic.IEnumerable<string> lines, string fragment)
-        => lines.Count(line => line != null && line.Contains(fragment));
 #endif
 
     static int Main()
     {
-        Test("idle assistants survive unknown receipt and are removed in foreign world", () =>
+        Test("no Harmony patch targets PositionSync", () =>
+        {
+            False(typeof(PatchEconomy_BankAssistants).Assembly.GetTypes().Any(type =>
+                type.GetCustomAttributesData().Any(patch => patch.AttributeType == typeof(HarmonyLib.HarmonyPatch)
+                    && patch.ConstructorArguments.Any(arg => Equals(arg.Value, typeof(PositionSync))))),
+                "PositionSync is not globally patched");
+        });
+        Test("assistant LateUpdate samples enabled clients and forgets pooled lives", () =>
+        {
+            var f = Fixture.BuildGreek();
+            var actor = Sim.NewActor("KEM_BankAssistant_0_test", f.Layer);
+            var animator = actor.AddComponent<Animator>();
+            var lifecycle = actor.AddComponent<BankAssistantVisualLifecycle>();
+            int speed = Animator.StringToHash("Speed");
+            animator.SetFloat(speed, 9f);
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(9f, animator.Floats[speed], "host speed is untouched");
+
+            NetworkBigBoss.HasWorldAuth = false;
+            True(GreekBankScope.IsActive, "Greek client scope is active");
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(0f, animator.Floats[speed], "first sample is stationary");
+            Time.unscaledTime = 0.5f;
+            actor.transform.position = new Vector3(-3f, 4f, 0f);
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(6f, animator.Floats[speed], "speed is absolute X travel divided by unscaled elapsed time");
+
+            ModConfig.Enabled.Value = false;
+            Time.unscaledTime = 1f;
+            actor.transform.position = new Vector3(30f, 4f, 0f);
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(6f, animator.Floats[speed], "with the mod disabled speed is untouched");
+
+            InvokeInstance(lifecycle, "OnDisable");
+            ModConfig.Enabled.Value = true;
+            InvokeInstance(lifecycle, "OnEnable");
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(0f, animator.Floats[speed], "reused actor starts without a teleport spike");
+        });
+        Test("assistant animation keeps sampling while authority cleanup is pending", () =>
+        {
+            var e = new Env();
+            var animator = e.Actor.GetComponent<Animator>();
+            var lifecycle = e.Actor.AddComponent<BankAssistantVisualLifecycle>();
+            int speed = Animator.StringToHash("Speed");
+            NetworkBigBoss.HasWorldAuth = false;
+            InvokeInstance(lifecycle, "LateUpdate");
+
+            Time.unscaledTime = 0.5f;
+            e.Actor.transform.position = new Vector3(2f, 0f, 0f);
+            CoordinatorUpdate(e.C);
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(0f, animator.Floats[speed], "authority loss clears old samples");
+
+            Time.unscaledTime = 1f;
+            e.Actor.transform.position = new Vector3(3f, 0f, 0f);
+            CoordinatorUpdate(e.C);
+            InvokeInstance(lifecycle, "LateUpdate");
+            Eq(2f, animator.Floats[speed], "pending cleanup does not erase fresh client samples");
+        });
+        Test("idle assistants survive unknown receipt and are removed on disable", () =>
         {
             var e = new Env(); BiomeHolder.Inst = null; CoordinatorUpdate(e.C);
             True(GetField<GameObject>(e.Helper, "Actor") == e.Actor, "idle actor retained");
-            BiomeHolder.Inst = new BiomeHolder { BiomeIndex = 1 };
+            ModConfig.Enabled.Value = false;
             BankAssistantCoordinator.TickPendingCleanup(); Eq(1, Pool.DespawnCalls);
         });
-        Test("idle authority-loss keeps cleanup responsibility until foreign authority returns", () =>
+        Test("idle authority-loss keeps cleanup responsibility until authority returns with the mod disabled", () =>
         {
             var e = new Env(); NetworkBigBoss.HasWorldAuth = false; CoordinatorUpdate(e.C);
-            BiomeHolder.Inst.BiomeIndex = 1; BankAssistantCoordinator.TickPendingCleanup();
+            ModConfig.Enabled.Value = false; BankAssistantCoordinator.TickPendingCleanup();
             True(e.Actor.Alive, "client cannot despawn"); Eq(0, Pool.DespawnCalls);
             True(GetField<GameObject>(e.Helper, "Actor") == e.Actor, "idle owner retained");
             NetworkBigBoss.HasWorldAuth = true; BankAssistantCoordinator.TickPendingCleanup();
@@ -306,11 +385,11 @@ static class Program
             False((bool)GetStatic(typeof(BankAssistantCoordinator), "_cleanupPending"), "dead native records cleared locally");
             Eq(0, Pool.DespawnCalls);
         });
-        Test("foreign exit restores target before despawning assistant; no second credit", () =>
+        Test("disable restores target before despawning assistant; no second credit", () =>
         {
             var e = new Env(); var coin = e.Claim();
             SetField(e.Helper, "CarriedCoins", 4);
-            e.ForeignExit(); Restored(coin);
+            e.Disable(); Restored(coin);
             Eq(100, e.B._stashedCoins); Eq(0, PlayerPrefs.SetIntCalls);
             Eq(1, Pool.DespawnCalls); Eq(-1, BankAssistantCoordinator.GetStashedCoinsForPanel());
         });
@@ -329,10 +408,10 @@ static class Program
             True(Mathf.Abs(e.Actor.transform.position.x - 8f) <= 2.01f,
                 "actor lands within the approach distance of the coin X");
         });
-        Test("foreign exit restores sweep and target claims with their owner retained", () =>
+        Test("disable restores sweep and target claims with their owner retained", () =>
         {
             var e = new Env(); var target = e.Claim(); var sweep = e.Claim(true);
-            e.ForeignExit(); Restored(target); Restored(sweep);
+            e.Disable(); Restored(target); Restored(sweep);
             Eq(1, sweep.ClearClaimCalls); Eq(1, Pool.DespawnCalls);
         });
         Test("authority loss sends no claim RPC; regained authority restores both claims", () =>
@@ -352,20 +431,20 @@ static class Program
             var e = new Env(); var coin = e.Claim(); int rpc = coin.PolicyRpcCalls;
             BiomeHolder.Inst = null; CoordinatorUpdate(e.C);
             Eq(rpc, coin.PolicyRpcCalls); True(e.Actor.Alive, "unknown preserves actor");
-            BiomeHolder.Inst = new BiomeHolder { BiomeIndex = 1 };
+            ModConfig.Enabled.Value = false;
             BankAssistantCoordinator.TickPendingCleanup(); Restored(coin);
         });
         Test("failed final policy RPC retains receipt and retries before actor cleanup", () =>
         {
             var e = new Env(); var coin = e.Claim(); coin.FailPolicyRpc = 1;
-            e.ForeignExit(); True(e.Actor.Alive, "actor retained until RPC succeeds");
+            e.Disable(); True(e.Actor.Alive, "actor retained until RPC succeeds");
             True(GetField<DroppableCurrency>(e.Helper, "Target") == coin, "target receipt retained");
             BankAssistantCoordinator.TickPendingCleanup(); Restored(coin); Eq(1, Pool.DespawnCalls);
         });
         Test("failed current-layer read is deferred rather than treated as old scene", () =>
         {
             var e = new Env(); var coin = e.Claim(); coin.transform.FailChildReads = 1;
-            e.ForeignExit(); True(e.Actor.Alive, "transient read retained owner");
+            e.Disable(); True(e.Actor.Alive, "transient read retained owner");
             True(GetField<DroppableCurrency>(e.Helper, "Target") == coin, "read fault retained receipt");
             BankAssistantCoordinator.TickPendingCleanup(); Restored(coin);
         });
@@ -374,7 +453,7 @@ static class Program
             var e = new Env(); var coin = e.Claim(); int rpc = coin.PolicyRpcCalls;
             Sim.SceneHandle = 9; var old = Sim.NewLayer("old");
             coin.transform.Parent = old.transform; coin.gameObject.scene = old.scene;
-            e.ForeignExit(); Eq(rpc, coin.PolicyRpcCalls); Eq(0, coin.ClearClaimCalls);
+            e.Disable(); Eq(rpc, coin.PolicyRpcCalls); Eq(0, coin.ClearClaimCalls);
         });
         Test("current coin owned by old-layer actor is restored without actor RPC", () =>
         {
@@ -382,23 +461,23 @@ static class Program
             var sync = e.Actor.GetComponent<PositionSync>(); int sends = sync.SendCalls;
             Sim.SceneHandle = 9; var old = Sim.NewLayer("old");
             e.Actor.transform.Parent = old.transform; e.Actor.scene = old.scene;
-            e.ForeignExit(); Restored(coin); Eq(sends, sync.SendCalls); Eq(0, Pool.DespawnCalls);
+            e.Disable(); Restored(coin); Eq(sends, sync.SendCalls); Eq(0, Pool.DespawnCalls);
         });
         Test("external ownership and policy survive cleanup", () =>
         {
             var e = new Env(); var coin = e.Claim(); int rpc = coin.PolicyRpcCalls;
             var other = Sim.NewActor("nativeClaimer", e.F.Layer);
             coin.friendlyClaimer = other; coin.pickUpPolicy = PickUpPolicy.Nobody;
-            e.ForeignExit(); True(coin.friendlyClaimer == other, "external claimer kept");
+            e.Disable(); True(coin.friendlyClaimer == other, "external claimer kept");
             Eq((int)PickUpPolicy.Nobody, (int)coin.pickUpPolicy); Eq(rpc, coin.PolicyRpcCalls);
         });
-        Test("foreign and old-layer coins cannot acquire new assistant claims", () =>
+        Test("disabled and old-layer coins cannot acquire new assistant claims", () =>
         {
             var e = new Env(); var coin = e.F.AddCoin(8f);
-            BiomeHolder.Inst.BiomeIndex = 1;
-            False((bool)Invoke("TryAssign", e.Helper, coin), "foreign target rejected");
-            False((bool)Invoke("TryClaimSweepCoin", e.Helper, coin), "foreign sweep rejected");
-            BiomeHolder.Inst.BiomeIndex = BiomeHolder.GreeceBiomeIndex;
+            ModConfig.Enabled.Value = false;
+            False((bool)Invoke("TryAssign", e.Helper, coin), "target rejected while disabled");
+            False((bool)Invoke("TryClaimSweepCoin", e.Helper, coin), "sweep rejected while disabled");
+            ModConfig.Enabled.Value = true;
             coin.transform.Parent = Sim.NewLayer("other").transform;
             False((bool)Invoke("TryAssign", e.Helper, coin), "old layer rejected");
             Eq(0, coin.ClaimCalls); Eq(0, PlayerPrefs.SetIntCalls);
@@ -411,10 +490,10 @@ static class Program
             True(BankAssistantCoordinator.MainBanker == e.B, "canonical reference retained");
             True(other.GetComponent<BankAssistantCoordinator>() == null, "no foreign coordinator injected");
         });
-        Test("foreign destroy retires the account actor without any legacy PP write", () =>
+        Test("destroy while disabled retires the account actor without any legacy PP write", () =>
         {
             var e = new Env(); PatchEconomy_Banker.FinaliseEmerge_Prefix(e.B);
-            BiomeHolder.Inst.BiomeIndex = 1; e.B._stashedCoins = 17;
+            ModConfig.Enabled.Value = false; e.B._stashedCoins = 17;
             PatchEconomy_Banker.OnDestroy_Prefix(e.B);
             // 新契约：退休读取同一 actor 的末次准确值并更新 R3 Live（旧 PP 全局键已不存在）。
             Eq(17, BankLive(), "retire keeps the actor's last accurate read");
@@ -422,12 +501,11 @@ static class Program
         });
         Test("disabled banker's same-world reentry keeps the account prime and observes the delta", () =>
         {
-            // bank-native R2 有意变更：biome 翻转不再吊销 prime（旧 SuspendPrimeProof 已删除），
-            // 同 world 的 actor delta 会被观察进 R3 Live；希腊 scope 只闸经济入口。
+            // 总开关只关闭经济入口，同一个本体的原生变动仍由账本观察。
             var e = new Env(); PatchEconomy_Banker.FinaliseEmerge_Prefix(e.B);
-            BiomeHolder.Inst.BiomeIndex = 1; e.B.enabled = false;
+            ModConfig.Enabled.Value = false; e.B.enabled = false;
             PatchEconomy_Banker.TickOwnedProfiles(); e.B._stashedCoins = 17;
-            BiomeHolder.Inst.BiomeIndex = BiomeHolder.GreeceBiomeIndex;
+            ModConfig.Enabled.Value = true;
             PatchEconomy_Banker.Update_Prefix(e.B); Eq(17, e.B._stashedCoins, "same-world delta kept");
             e.B._stashedCoins += 5; PatchEconomy_Banker.Update_Postfix(e.B);
             Eq(22, BankLive(), "ledger follows the observed delta");
@@ -442,7 +520,7 @@ static class Program
             PatchEconomy_Banker.TickOwnedProfiles();
             True(b.GetComponent<BankAssistantCoordinator>() != null, "late-ready bound without native Update");
             Eq(1.95f, b.walkSpeed); Eq(0, PlayerPrefs.SetIntCalls);
-            BiomeHolder.Inst.BiomeIndex = 1; PatchEconomy_Banker.TickOwnedProfiles();
+            ModConfig.Enabled.Value = false; PatchEconomy_Banker.TickOwnedProfiles();
             Eq(Fixture.NativeWalk, b.walkSpeed, "disabled owner's original value restored");
         });
         Test("an empty snapshot keeps a carried collector waiting one bounded gap, then homes it", () =>
@@ -612,19 +690,19 @@ static class Program
             ScanTick(e.C);
             True(WaitDeadline(e.Helper) > 0f, "waiting again after re-enable");
 
-            BiomeHolder.Inst.BiomeIndex = 1;
+            ModConfig.Enabled.Value = false;
             CoordinatorUpdate(e.C);
-            Eq(0f, WaitDeadline(e.Helper), "world exit drops the gap");
-            Eq(2, Pool.DespawnCalls, "world exit despawns the scoped actor");
+            Eq(0f, WaitDeadline(e.Helper), "disabling drops the gap");
+            Eq(2, Pool.DespawnCalls, "disabling despawns the scoped actor");
 
-            BiomeHolder.Inst.BiomeIndex = BiomeHolder.GreeceBiomeIndex;
+            ModConfig.Enabled.Value = true;
             var third = Sim.NewActor("KEM_BankAssistant_0_third", e.F.Layer);
             SetField(e.Helper, "Actor", third);
             SetField(e.Helper, "Animator", third.AddComponent<Animator>());
             SetField(e.Helper, "PositionSync", third.AddComponent<PositionSync>());
             RegisterPooled(third);
             CoordinatorUpdate(e.C); // 同上：本用例只驱动 gap 生命周期
-            True(GetField<GameObject>(e.Helper, "Actor") == third, "fresh actor takes over after the world round trip");
+            True(GetField<GameObject>(e.Helper, "Actor") == third, "fresh actor takes over after the second re-enable");
             SetField(e.Helper, "CarriedCoins", 5);
             ActivateCollector(0);
             ScanTick(e.C);
@@ -632,7 +710,7 @@ static class Program
             GapIsFresh(e.Helper, "the new trip times its own bounded gap");
             Eq(0, PlayerPrefs.SetIntCalls);
         });
-        Test("a pending gap leaves native bank sync and other worlds untouched", () =>
+        Test("a pending gap leaves native bank sync untouched and ends on disable", () =>
         {
             var e = new Env();
             SetField(e.Helper, "CarriedCoins", 5);
@@ -652,12 +730,12 @@ static class Program
             Eq(107, BankLive(), "native ledger sync is unaffected by a pending gap");
             Eq(107, e.B._stashedCoins);
 
-            BiomeHolder.Inst.BiomeIndex = 1;
+            ModConfig.Enabled.Value = false;
             CoordinatorUpdate(e.C);
             Eq(107, e.B._stashedCoins);
             Eq(0, pending.ClaimCalls);
             Eq(0, pending.PolicyRpcCalls);
-            Eq(0f, WaitDeadline(e.Helper), "the gap never carries into another world");
+            Eq(0f, WaitDeadline(e.Helper), "the gap never carries across disable");
         });
         Test("offline approach teleport plays both ends, hides, and resumes only after the reveal", () =>
         {
@@ -793,7 +871,7 @@ static class Program
             Eq(0, CoinCourierTeleportFx.ActiveCount, "own handles cancelled");
             Eq(0, Pool.DespawnCalls, "client-side loss cannot destroy the synced actor");
         });
-        Test("leaving the Greek world cancels the window and restores visibility before the pool return", () =>
+        Test("disabling the mod cancels the window and restores visibility before the pool return", () =>
         {
             var e = new Env();
             var renderer = e.Actor.AddComponent<SpriteRenderer>();
@@ -802,7 +880,7 @@ static class Program
             True((bool)Invoke("TryAssign", e.Helper, coin), "jump");
             False(renderer.enabled, "hidden");
 
-            BiomeHolder.Inst.BiomeIndex = 1;
+            ModConfig.Enabled.Value = false;
             CoordinatorUpdate(e.C);
             True(renderer.enabled, "restored in the old life before any despawn");
             False(BankAssistantTeleportVisuals.IsWaiting(0), "wait dropped");
@@ -828,7 +906,7 @@ static class Program
             False(renderer.enabled, "the lease cancels residuals but must not rewrite the renderer");
             Eq(0, CoinCourierTeleportFx.ActiveCount, "residual pair cancelled by the lease");
         });
-        Test("a world exit after the reveal cancels the residual stripes", () =>
+        Test("disable after the reveal cancels the residual stripes", () =>
         {
             var e = new Env();
             var renderer = e.Actor.AddComponent<SpriteRenderer>();
@@ -840,9 +918,9 @@ static class Program
             True(renderer.enabled, "revealed");
             Eq(2, CoinCourierTeleportFx.ActiveCount, "stripes in the residual window");
 
-            BiomeHolder.Inst.BiomeIndex = 1;
+            ModConfig.Enabled.Value = false;
             CoordinatorUpdate(e.C);
-            Eq(0, CoinCourierTeleportFx.ActiveCount, "residual pair cancelled on world exit");
+            Eq(0, CoinCourierTeleportFx.ActiveCount, "residual pair cancelled on disable");
             Eq(1, Pool.DespawnCalls, "scoped actor despawned");
         });
         Test("an approach jump with no real displacement plays no teleport FX", () =>
@@ -949,7 +1027,7 @@ static class Program
             Eq(100, e.B._stashedCoins, "no second credit");
             Eq(0, PlayerPrefs.SetIntCalls, "no ledger write");
 
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             Eq(4, e.PoolActive(), "pool active members stay four");
             Eq(4, Pool.SpawnGoCalls, "no replacement spawn");
         });
@@ -958,7 +1036,7 @@ static class Program
             var e = new PoolEnv();
             e.DepartTarget();
             Invoke("DropStaleWorldState", e.F.Layer);
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             Eq(4, e.SameActors(), "the four slot actors survive the target departure");
             Eq(4, e.PoolActive(), "owned pool actor count");
             Eq(4, Pool.SpawnGoCalls, "no second four");
@@ -968,11 +1046,11 @@ static class Program
         {
             var e = new PoolEnv();
             Invoke("ResetAll", true, false, false);
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             Eq(4, e.SameActors(), "the same hidden actors are re-adopted from the owned pools");
             Eq(4, Pool.SpawnGoCalls, "no replacement spawn while the owned pool has the actors");
             Eq(4, e.PoolActive(), "pool active members stay four");
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             Eq(4, e.SameActors(), "a redundant ensure neither re-adopts nor replaces");
             Eq(4, Pool.SpawnGoCalls, "the redundant ensure spawns nothing");
             Eq(4, e.PoolActive(), "at most one slot actor per owned pool");
@@ -1005,7 +1083,7 @@ static class Program
             e.Pools[0]._activeCache.Add(surplus);
             SetField(Assistant(0), "Actor", null);   // 丢槽：同池两只合法同名对象
 
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             True(GetField<GameObject>(Assistant(0), "Actor") == null, "ambiguous slot stays empty");
             Eq(4, Pool.SpawnGoCalls, "no fifth actor while two candidates exist");
             Eq(5, e.PoolActive(), "existing pool members untouched, no brute cleanup");
@@ -1018,7 +1096,7 @@ static class Program
             e.Pools[0].prefab = Sim.NewActor("KEM_BankAssistant_0_hijacked", e.F.Layer);
             SetField(Assistant(0), "Actor", null);
 
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             True(GetField<GameObject>(Assistant(0), "Actor") == null, "unverifiable slot stays empty");
             Eq(4, Pool.SpawnGoCalls, "no spawn on an unverifiable pool");
             True(KingdomEnhancedPlugin.Instance.LogSource.Infos.Any(m =>
@@ -1034,7 +1112,7 @@ static class Program
             e.Original[0].scene = oldLayer.scene;
             int sends = e.Original[0].GetComponent<PositionSync>().SendCalls;
 
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             True(e.Original[0].Alive, "stale actor is left alone");
             Eq(sends, e.Original[0].GetComponent<PositionSync>().SendCalls,
                 "no position RPC to the old actor");
@@ -1053,7 +1131,7 @@ static class Program
             e.Pools[0]._activeCache.Add(dead);
             UnityEngine.Object.Destroy(dead);
 
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             Eq(4, e.SameActors(), "the four live actors are still adopted past the destroyed entry");
             Eq(4, Pool.SpawnGoCalls, "the destroyed member causes no extra spawn");
         });
@@ -1063,7 +1141,7 @@ static class Program
             e.Pools[0]._activeCache = null;
             SetField(Assistant(0), "Actor", null);
 
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             True(GetField<GameObject>(Assistant(0), "Actor") == null, "unreadable collection blocks the slot");
             Eq(4, Pool.SpawnGoCalls, "no spawn when the pool collection is unreadable");
             True(KingdomEnhancedPlugin.Instance.LogSource.Infos.Any(m =>
@@ -1077,7 +1155,7 @@ static class Program
             e.Pools[0]._activeCache.Add(stray);
             SetField(Assistant(0), "Actor", null);
 
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             True(GetField<GameObject>(Assistant(0), "Actor") == null,
                 "a same-world member without PositionSync blocks the slot");
             Eq(4, Pool.SpawnGoCalls, "no spawn while an unverifiable member exists");
@@ -1090,7 +1168,7 @@ static class Program
             Pool.ByInstance[misnamed] = e.Pools[0];
             e.Pools[0]._activeCache.Add(misnamed);
 
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             True(GetField<GameObject>(Assistant(0), "Actor") == null, "a wrong-slot-name member blocks the slot");
             Eq(4, Pool.SpawnGoCalls, "no spawn for a misnamed member either");
             Eq(5, e.PoolActive(), "existing pool members untouched, no brute cleanup");
@@ -1101,7 +1179,7 @@ static class Program
             e.Original[0].transform.FailChildReads = 1; // 候选成员读取抛异常
             SetField(Assistant(0), "Actor", null);
 
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             True(GetField<GameObject>(Assistant(0), "Actor") == null, "read fault blocks the slot");
             Eq(4, Pool.SpawnGoCalls, "no spawn after a native read fault");
             True(KingdomEnhancedPlugin.Instance.LogSource.Infos.Any(m =>
@@ -1115,7 +1193,7 @@ static class Program
             ClearArrayStatic(typeof(PatchEconomy_BankAssistants), "Pools");
             SetField(Assistant(0), "Actor", null);
 
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             True(GetField<GameObject>(Assistant(0), "Actor") == null,
                 "a missing registered pool blocks the slot");
             Eq(4, Pool.SpawnGoCalls, "no spawn through a different map");
@@ -1132,7 +1210,7 @@ static class Program
             SetField(Assistant(0), "UncreditedCoins", 5);
             SetField(Assistant(0), "CarriedCoins", 2);
 
-            Invoke("EnsureEightActors", e.F.Layer);
+            Invoke("EnsureActors", e.F.Layer);
             True(GetField<DroppableCurrency>(Assistant(0), "Target") == coin, "target receipt retained");
             Eq(5, GetField<int>(Assistant(0), "UncreditedCoins"), "uncredited responsibility retained");
             Eq(2, GetField<int>(Assistant(0), "CarriedCoins"), "carried coins retained");
@@ -1408,7 +1486,145 @@ static class Program
             Eq(1, coin.ClaimCalls, "no re-claim inside the fresh maturity window");
             True(RoundKindOf(0) == BankAssistantCoinOriginKind.None, "an empty-handed trip releases the owner");
         });
-        Test("eight-slot wiring: templates, pool ids and the fx cap follow the roster", () =>
+        Test("current native banker excluded in every full roster; atlas always uses the base clock", () =>
+        {
+            string[] names = { "banker", "banker_bamboo", "banker_deadlands",
+                "banker_norselands", "banker_greece", "banker_egypt" };
+            int[] biomes = { 0, 1, 2, 3, 5, 6, 4 };
+            for (int world = 0; world < biomes.Length; world++)
+            {
+                ResetStatics();
+                var f = Fixture.BuildForeign(biomeIndex: biomes[world]);
+                string main = names[world < names.Length ? world : 0];
+                var controllers = names.Select(name => new RuntimeAnimatorController(name)).ToArray();
+                BiomeHolder.Inst.biomePathStrings = new Il2CppArrayBase<string>(7);
+                BankAssistantAtlasVisuals.Available = true;
+                Banker banker = f.AddBanker();
+                banker.gameObject.AddComponent<Animator>().runtimeAnimatorController =
+                    controllers[Array.IndexOf(names, main)];
+                AttachAndSpawn(banker);
+                int[] nativeSlots = { 0, 1, 2, 3, 8 };
+                var others = controllers.Where(c => c.name != main).ToArray();
+                Eq(9, Pool.SpawnGoCalls, "all nine assistants in biome " + biomes[world]);
+                Eq(9, f.Pools.cachedSyncIdPoolPairs.Count, "nine registered pools");
+                Eq(9, Enumerable.Range(0, 9).Select(i => PatchEconomy_BankAssistants.HomeOffsets[i]).Distinct().Count(),
+                    "nine distinct home positions");
+                for (int i = 0; i < 9; i++)
+                    Eq(30120 + i, PatchEconomy_BankAssistants.GetPoolSyncId(i), "fixed sync ID");
+                for (int i = 0; i < nativeSlots.Length; i++)
+                    True(ControllerAt(nativeSlots[i]) == others[i], "native slot " + nativeSlots[i] + " excludes " + main);
+                for (int i = 4; i <= 7; i++)
+                    True(ControllerAt(i) == controllers[0], "atlas slot " + i + " has the exact base clock");
+                True(banker.GetComponent<Animator>().runtimeAnimatorController.name == main, "native banker unchanged");
+                PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(GetField<GameObject>(Assistant(8), "Actor"));
+                Eq(0, BankAssistantAtlasVisuals.TickCalls, "slot eight is not an atlas actor");
+                Eq(1, LogCount(KingdomEnhancedPlugin.Instance.LogSource.Infos,
+                    "Authority spawned deterministic 9-assistant pool"), "full roster ready");
+                Eq(0, UnityEngine.Resources.BiomeLoadCalls, "complete loaded graph needs no asset fallback");
+                if (biomes[world] == 5)
+                {
+                    float[] scales = (float[])GetStatic(typeof(PatchEconomy_BankAssistants), "GreekVisualScaleY");
+                    Eq(1.075f, scales[8], "Egypt controller has the calibrated Greek height");
+                }
+            }
+        });
+        Test("Greek to Egypt rebuilds templates immediately and fills a missing controller from BiomeData", () =>
+        {
+            var greek = Fixture.BuildGreek();
+            BankAssistantAtlasVisuals.Available = true;
+            RegisterBankerControllers();
+            string[] paths = { null, null, null, null, null, "greece-full", "egypt-full" };
+            BiomeHolder.Inst.biomePathStrings = new Il2CppArrayBase<string>(paths);
+            UnityEngine.Resources.BiomeAssets["egypt-full"] = () => ControllerAsset("banker_egypt");
+            Banker main = greek.AddBanker();
+            AttachAndSpawn(main);
+            var old = Enumerable.Range(0, 9).Select(PrefabAt).ToArray();
+            EqStr("banker_egypt", ControllerAt(8)?.name, "Greece loads the missing Egyptian override");
+            Eq(2, UnityEngine.Resources.BiomeLoadCalls, "both full asset paths visited on a miss");
+
+            var egypt = Fixture.BuildForeign(biomeIndex: 6);
+            egypt.Pools = greek.Pools;
+            Managers.Inst.pools = egypt.Pools; // Deliberately retain native pool dictionaries.
+            BiomeHolder.Inst.biomePathStrings = new Il2CppArrayBase<string>(paths);
+            UnityEngine.Resources.BiomeAssets["greece-full"] = () => ControllerAsset("banker_greece");
+            CoordinatorUpdate(main.GetComponent<BankAssistantCoordinator>());
+            True(PrefabAt(8) == old[8], "stale banker cannot build the new world's templates");
+            int spawns = Pool.SpawnGoCalls;
+            AttachAndSpawn(egypt.AddBanker());
+            Eq(spawns + 9, Pool.SpawnGoCalls, "all nine replacements spawn in the reused manager");
+            True(old.All(p => p == null), "all old templates destroyed");
+            EqStr("banker_greece", ControllerAt(8)?.name, "Egypt has Greece rather than Egypt in slot eight");
+            Eq(9, egypt.Pools.cachedSyncIdPoolPairs.Count, "no stale or duplicate sync registrations");
+            Eq(9, egypt.Pools.cachedNamePoolPairs.Count, "stale names retired");
+            Eq(9, egypt.Pools.cachedPools.Count, "old pool definitions retired");
+            for (int i = 0; i < 9; i++)
+                True(egypt.Pools.cachedSyncIdPoolPairs[(short)(30120 + i)].prefab == PrefabAt(i),
+                    "reused sync ID points to the new template in slot " + i);
+        });
+        Test("destroyed old templates still release owned sync IDs across a reused pool manager", () =>
+        {
+            var greek = Fixture.BuildGreek();
+            RegisterBankerControllers();
+            string[] paths = { null, null, null, null, null, "greece-full", "egypt-full" };
+            BiomeHolder.Inst.biomePathStrings = new Il2CppArrayBase<string>(paths);
+            UnityEngine.Resources.BiomeAssets["egypt-full"] = () => ControllerAsset("banker_egypt");
+            BankAssistantAtlasVisuals.Available = true;
+            Banker main = greek.AddBanker();
+            AttachAndSpawn(main);
+            var old = Enumerable.Range(0, 9).Select(PrefabAt).ToArray();
+            // Simulate Unity fake-null on the old prefabs before switching worlds on a reused manager.
+            for (int i = 0; i < old.Length; i++) UnityEngine.Object.Destroy(old[i]);
+            True(old.All(p => p == null), "old prefabs became Unity fake-null");
+
+            var egypt = Fixture.BuildForeign(biomeIndex: 6);
+            egypt.Pools = greek.Pools;
+            Managers.Inst.pools = egypt.Pools;
+            BiomeHolder.Inst.biomePathStrings = new Il2CppArrayBase<string>(paths);
+            UnityEngine.Resources.BiomeAssets["greece-full"] = () => ControllerAsset("banker_greece");
+            int spawns = Pool.SpawnGoCalls;
+            AttachAndSpawn(egypt.AddBanker());
+            Eq(spawns + 9, Pool.SpawnGoCalls, "all nine replacements spawn after fake-null retirement");
+            Eq(9, egypt.Pools.cachedSyncIdPoolPairs.Count, "no leaked fake-null sync entries");
+            for (int i = 0; i < 9; i++)
+                True(egypt.Pools.cachedSyncIdPoolPairs[(short)(30120 + i)].prefab == PrefabAt(i),
+                    "sync ID re-bound to live replacement in slot " + i);
+            Eq(0, LogCount(KingdomEnhancedPlugin.Instance.LogSource.Errors, "Refusing syncID"),
+                "no syncID collision error after retiring fake-null owned templates");
+        });
+        Test("the same name does not give a foreign definition ownership of a reserved sync ID", () =>
+        {
+            var f = Fixture.BuildGreek();
+            RegisterBankerControllers();
+            var foreign = f.Pools.CreatePoolFor(new GameObject("KEM_BankAssistant_0_banker"));
+            f.Pools.cachedSyncIdPoolPairs[30120] = foreign;
+            Banker banker = f.AddBanker();
+            AttachAndSpawn(banker);
+            True(f.Pools.cachedSyncIdPoolPairs[30120] == foreign, "foreign registration left intact");
+            True(PatchEconomy_BankAssistants.GetRegisteredPool(0) == null, "foreign pool not adopted");
+            True(GetField<GameObject>(Assistant(0), "Actor") == null, "no spawn for the conflicting ID");
+            Eq(3, Pool.SpawnGoCalls, "other native slots still spawn");
+        });
+        Test("absent path metadata can recognize Egypt from the swap table", () =>
+        {
+            var f = Fixture.BuildGreek();
+            RegisterBankerControllers();
+            ProvideBiomeSwap(new RuntimeAnimatorController("banker_egypt"));
+            BankAssistantAtlasVisuals.Available = true;
+            AttachAndSpawn(f.AddBanker());
+            EqStr("banker_egypt", ControllerAt(8)?.name, "explicitly loaded Egypt enables the ninth slot");
+        });
+        Test("a legacy path table takes precedence over an incidental Egypt controller", () =>
+        {
+            var f = Fixture.BuildGreek();
+            RegisterBankerControllers();
+            ProvideBiomeSwap(new RuntimeAnimatorController("banker_egypt"));
+            BiomeHolder.Inst.biomePathStrings = new Il2CppArrayBase<string>(6);
+            BankAssistantAtlasVisuals.Available = true;
+            AttachAndSpawn(f.AddBanker());
+            Eq(8, Pool.SpawnGoCalls, "the older game still spawns only eight");
+            True(PrefabAt(8) == null, "no Egypt slot on the older game");
+        });
+        Test("legacy roster leaves slot eight empty without rescanning after retry cooldown", () =>
         {
             var e = new PoolEnv(atlasReady: true);
             Eq(8, Pool.SpawnGoCalls, "all eight templates spawn");
@@ -1422,7 +1638,24 @@ static class Program
             float[] scales = (float[])GetStatic(typeof(PatchEconomy_BankAssistants), "GreekVisualScaleY");
             Eq(1.0f, scales[4], "new slots keep the frozen 1.0 visual scale");
             Eq(1.0f, scales[7], "new slots keep the frozen 1.0 visual scale");
-            Eq(18, CoinCourierTeleportFx.MaxConcurrent, "8 assistants x 2 ends + the courier's 2 ends");
+            True(PrefabAt(8) == null, "obsolete versions leave slot eight empty");
+            False(e.F.Pools.cachedSyncIdPoolPairs.ContainsKey(30128), "no ninth registration");
+            int finds = UnityEngine.Resources.FindCalls;
+            Advance(2.1f);
+            PatchEconomy_BankAssistants.EnsurePools(e.B, e.F.Pools);
+            Eq(finds, UnityEngine.Resources.FindCalls, "slot eight does not force a new scan");
+            Eq(1, LogCount(KingdomEnhancedPlugin.Instance.LogSource.Infos,
+                "Authority spawned deterministic 8-assistant pool"), "legacy roster ready");
+            // Verify the inactive ninth slot is skipped completely during per-frame coordinator updates.
+            SetField(Assistant(8), "WaitDeadline", 77f);
+            var coord = e.B.GetComponent<BankAssistantCoordinator>();
+            for (int step = 0; step < 5; step++)
+            {
+                Advance(0.2f);
+                CoordinatorUpdate(coord);
+            }
+            Eq(77f, GetField<float>(Assistant(8), "WaitDeadline"),
+                "per-frame EnsureActors skips inactive slot eight completely on legacy versions");
         });
         Test("fixed assistant heights ignore the source banker scale and survive a full rebuild", () =>
         {
@@ -1461,7 +1694,7 @@ static class Program
             var hostActor = e.Original[4];
             PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(hostActor);
             Eq(1, BankAssistantAtlasVisuals.TickCalls, "the host slot is driven");
-            Eq(4, BankAssistantAtlasVisuals.LastSlot, "slot index is passed through");
+            Eq(4, BankAssistantAtlasVisuals.LastTickSlot, "slot index is passed through");
             True(BankAssistantAtlasVisuals.LastAllowLeisure, "an idle host slot allows leisure");
 
             SetStaticField(typeof(BankAssistantCoordinator), "ActiveCollector",
@@ -1479,7 +1712,7 @@ static class Program
             var clientActor = c.Original[4];
             PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(clientActor);
             Eq(1, BankAssistantAtlasVisuals.TickCalls, "a client pool member drives the atlas");
-            Eq(4, BankAssistantAtlasVisuals.LastSlot, "client slot index passed through");
+            Eq(4, BankAssistantAtlasVisuals.LastTickSlot, "client slot index passed through");
             False(BankAssistantAtlasVisuals.LastAllowLeisure, "clients never claim leisure");
 
             int ticks = BankAssistantAtlasVisuals.TickCalls;
@@ -1541,7 +1774,7 @@ static class Program
             ScanTick(p.C, 1.2f);
             Eq(101, p.B._stashedCoins, "the policy life still matures on its original clock");
         });
-        Test("a valid-header policy packet outside Greece never creates a source entry", () =>
+        Test("a valid-header policy packet with the mod disabled never creates a source entry", () =>
         {
             var e = new Env();
             var monarch = e.F.AddPlayer(-2f);
@@ -1549,9 +1782,9 @@ static class Program
             BankAssistantCoinOrigin.MarkKnownPlayer(coin, monarch);
             Eq(1, OriginSnapshot().Count, "the Greek-scope record exists");
 
-            // 非希腊当前世界（layer/scene 与希腊相同，只有 biome 不同）：完整 header 包
+            // 禁用时，即使当前层不变，完整 header 包
             // 仍不得登记——清掉已有自有记录且不建新 Entry。
-            BiomeHolder.Inst.BiomeIndex = 1;
+            ModConfig.Enabled.Value = false;
             ByteBuffer.Available = 21;
             ByteBuffer.Index = 0;
             ByteBuffer.Buffer[0] = 1;
@@ -1562,7 +1795,7 @@ static class Program
             ByteBuffer.Available -= 21;
             Droppable_ReceivePolicyRPC_CoinOrigin_Patch.Postfix(coin, foreignState);
             Eq(0, OriginSnapshot().Count,
-                "outside Greece the packet registers nothing and drops its own old record");
+                "with the mod disabled the packet registers nothing and drops its own old record");
             True(BankAssistantCoinOrigin.KindOf(coin, out _) == BankAssistantCoinOriginKind.None,
                 "no known owner leaks from the foreign packet");
 
@@ -1575,10 +1808,10 @@ static class Program
             ByteBuffer.Index += 21;
             ByteBuffer.Available -= 21;
             Droppable_ReceivePolicyRPC_CoinOrigin_Patch.Postfix(fresh, freshState);
-            Eq(0, OriginSnapshot().Count, "a fresh foreign coin never gets an entry");
+            Eq(0, OriginSnapshot().Count, "a fresh coin never gets an entry while disabled");
 
-            // 回希腊：同一完整包仍按原路径登记具体君主。
-            BiomeHolder.Inst.BiomeIndex = BiomeHolder.GreeceBiomeIndex;
+            // 重新启用后，同一完整包仍按原路径登记具体君主。
+            ModConfig.Enabled.Value = true;
             ByteBuffer.Available = 21;
             ByteBuffer.Index = 0;
             ByteBuffer.Buffer[0] = 1;
@@ -1676,19 +1909,19 @@ static class Program
             True(RoundKindOf(0) == BankAssistantCoinOriginKind.None, "the finished known slot is released");
             True(RoundKindOf(1) == BankAssistantCoinOriginKind.UnknownPlayer, "another slot owns the unknown round");
         });
-        Test("foreign worlds never grow the origin table", () =>
+        Test("disabling the mod stops growth of the origin table", () =>
         {
             var e = new Env();
-            BiomeHolder.Inst.BiomeIndex = 1;                  // 非希腊
+            ModConfig.Enabled.Value = false;
             for (int i = 0; i < 16; i++)
             {
                 var coin = e.F.AddCoin(6f + i * 0.1f);
                 Droppable_OnEnable_CoinOrigin_Patch.Postfix(coin);
                 Droppable_OnDisable_CoinOrigin_Patch.Prefix(coin);
             }
-            Eq(0, OriginSnapshot().Count, "no tombstone entries are created outside Greece");
+            Eq(0, OriginSnapshot().Count, "no tombstone entries are created with the mod disabled");
 
-            BiomeHolder.Inst.BiomeIndex = BiomeHolder.GreeceBiomeIndex;
+            ModConfig.Enabled.Value = true;
             var greekCoin = e.F.AddCoin(9f);
             Droppable_OnEnable_CoinOrigin_Patch.Postfix(greekCoin);
             Eq(1, OriginSnapshot().Count, "the current Greek world still tracks generations");
@@ -1967,6 +2200,83 @@ static class Program
                 True(PrefabAt(i) != null, "slot " + i + " resolves after recovery");
         });
 #endif
+        Test("tax lease precedes restock without overlap; confirmed tax credit survives observer failure", () =>
+        {
+            var e = new PoolEnv(atlasReady: true);
+            var player = new GameObject("player round").AddComponent<Player>();
+            SetField(Assistant(6), "RoundKind", BankAssistantCoinOriginKind.KnownPlayer);
+            SetField(Assistant(6), "PlayerRoundOwner", player);
+            SetField(Assistant(7), "RoundKind", BankAssistantCoinOriginKind.UnknownPlayer);
+            var active = (bool[])GetStatic(typeof(BankAssistantCoordinator), "ActiveCollector");
+            active[6] = active[7] = true;
+            SetField(Assistant(6), "WaitDeadline", Time.time + 4f);
+            SetField(Assistant(7), "WaitDeadline", Time.time + 4f);
+
+            True(BankAssistantCoordinator.TryReserveForTax(3, out int first, out var actor), "tax lease first");
+            Advance(0.1f);
+            CoordinatorUpdate(e.C);
+            True(BankAssistantCoordinator.TryReserveForRestock(out int restock, out var restockActor),
+                "restock tries on next frame");
+            True(restock != first, "restock never double-leases the first tax slot");
+            True(BankAssistantCoordinator.TryReserveForTax(3, out int second, out var actor2), "second tax lease");
+            True(BankAssistantCoordinator.TryReserveForTax(3, out int third, out var actor3), "third tax lease");
+            False(BankAssistantCoordinator.TryReserveForTax(3, out _, out _), "fourth tax lease denied");
+            True(BankAssistantCoordinator.TryReserveForRestock(out int restock2, out _), "second restock lease");
+            False(BankAssistantCoordinator.TryReserveForRestock(out _, out _), "third restock lease denied");
+            int[] leased = { first, second, third, restock, restock2 };
+            Eq(5, leased.Distinct().Count(), "five unique slots");
+            True(leased.All(i => i < 6), "known and unknown player rounds both protected");
+            True(RoundOwnerOf(6) == player && ActiveCollector(6) && ActiveCollector(7), "player rounds retained");
+            int free = Enumerable.Range(0, 6).Single(i => !leased.Contains(i));
+            True((bool)Invoke("IsFreeSlot", Assistant(free)), "sixth non-player slot stays available");
+            True(BankAssistantCoordinator.TaxReservationValid(first, actor)
+                && BankAssistantCoordinator.TaxReservationValid(second, actor2)
+                && BankAssistantCoordinator.TaxReservationValid(third, actor3), "all tax leases valid");
+            BankAssistantCoordinator.ReleaseRestockAssistant(first, actor, true);
+            BankAssistantCoordinator.ReleaseTaxAssistant(restock, restockActor, true);
+            True(BankAssistantCoordinator.TaxReservationValid(first, actor)
+                && BankAssistantCoordinator.RestockReservationValid(restock, restockActor), "release cannot clear the other lease");
+            BankAssistantCoordinator.ReleaseTaxAssistant(first, actor, false);
+            BankAssistantCoordinator.ReleaseTaxAssistant(second, actor2, false);
+            BankAssistantCoordinator.ReleaseTaxAssistant(third, actor3, false);
+
+            NetworkBigBoss.HasWorldAuth = false;
+            Eq((int)TaxBankDepositOutcome.NotApplied, (int)PatchEconomy_Banker.TryDepositOneForTax(e.B), "no authority");
+            Eq(100, e.B._stashedCoins, "no write on refusal");
+            NetworkBigBoss.HasWorldAuth = true;
+            Eq((int)TaxBankDepositOutcome.Applied, (int)PatchEconomy_Banker.TryDepositOneForTax(e.B), "normal credit");
+            Eq(101, e.B._stashedCoins, "normal credit writes one coin");
+
+            // Claim/prime identity verification does not consult _state after a receipt has
+            // been established; the subsequent real Observe dereferences it and throws.
+            object state = GetStatic(typeof(SharedBankNative), "_state");
+            try
+            {
+                SetStatic(typeof(SharedBankNative), "_state", null);
+                Eq((int)TaxBankDepositOutcome.Applied, (int)PatchEconomy_Banker.TryDepositOneForTax(e.B),
+                    "observation failure after native write is still Applied");
+                Eq(102, e.B._stashedCoins, "observer fault does not undo or double credit");
+                Eq(1, KingdomEnhancedPlugin.Instance.LogSource.Errors
+                    .Count(line => line.Contains("Tax ledger observation", StringComparison.Ordinal)),
+                    "fault injection reached the real ledger observer");
+                Eq(102, e.F.Kingdom.castle.StashCalls.Last(), "castle refresh survives observer exception");
+                Eq(102, e.F.Stats.StatCalls[Stat.CoinsInBank], "stats refresh survives observer exception");
+            }
+            finally { SetStatic(typeof(SharedBankNative), "_state", state); }
+            e.B._stashedCoins = int.MaxValue;
+            Eq((int)TaxBankDepositOutcome.NotApplied, (int)PatchEconomy_Banker.TryDepositOneForTax(e.B), "full bank");
+            Eq(int.MaxValue, e.B._stashedCoins, "no overflow");
+
+            // Breached outer wall (Borders = ±25) must not widen safe tax interior beyond intact walls (±10).
+            e.F.Kingdom.Borders[Side.Left] = -25f;
+            e.F.Kingdom.Borders[Side.Right] = 25f;
+            e.F.Kingdom.IntactBorders[Side.Left] = -10f;
+            e.F.Kingdom.IntactBorders[Side.Right] = 10f;
+            True(BankAssistantCoordinator.TryGetWallInterior(e.F.Kingdom, out float taxLeft, out float taxRight),
+                "intact wall interior readable");
+            True(Math.Abs(taxLeft - (-9.75f)) < 0.001f && Math.Abs(taxRight - 9.75f) < 0.001f,
+                "tax interior tracks intact walls instead of breached outer border");
+        });
         return Finish();
     }
 }

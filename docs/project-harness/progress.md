@@ -1,3 +1,78 @@
+## 2026-12-05 — 双 2.4.8 副本隔离、弩手低抛、Wave 1/2 瘦身与全世界原生宝石箱 +4（PR #341–#351）
+
+- **基线与发布状态**：`origin/release/v9.5.13` 推进至 `c34a018`，Windows 统一 2.4.8 Release 产物（`b7e14a5f...`，`9,242,624 B`）已部署并校验至隔离双副本 `E:\ohmymods-248-pharaoh` 与 `E:\ohmymods-248-greece`（通过副本根 `ohmymods-local-saves.txt` 将存档隔离至各自 `UserSaves\`，不互通且零触碰 Steam 正式目录；旧 `2.4.3` 副本已退役）。
+- **已合入 PR 汇总**：
+  - **PR #341 / #342 / #344**（Issue #339 阶段 2）：opt-in 独立 `UserSaves\` 重定向、大地图 `MapWidth` 森林连续节奏修复、扩宽岛城墙散射恢复与北境工匠前盾 Z 轴遮挡修复。
+  - **PR #346**（Issue #343，`d916206`）：`KEM_CrossbowBolt` 排除 `Obstacles` 碰撞层并恢复低抛直飞弹道（4 平台构建 + 独立 `gpt-6.2-astra high` `APPROVE`）。
+  - **PR #347**（Issue #345，`f321fcb`，Wave 1）：清零全仓 13 个生产文件共 19 处空根 `Resources.LoadAll("")`（根治 3–4s 主线程帧尖刺），全平台启用 `ResolveNorseKnightFromPrefabSwapPool` 并补 `KnightAssetRegression` 与 30s 失败重试冷却。
+  - **PR #349**（Issue #348，`94109d1`，Wave 2）：移除挂在全场景 600+ 实体的全局 `PositionSync.Update` Harmony hook（并同步清理 `android/Patch_ProfessionCombatHooks.cs` 注册项），将客户端 8 助手速度采样并入 `BankAssistantVisualLifecycle.LateUpdate()`；移除 `ScaleRegistryHolder.Update()` 中的 `FindObjectsOfType<NpcShieldUser>()` 与每帧 `List` 分配；`Patch_PalaceReturnGate` 增加非 Land 12 短路并前移 `OnGUI` `Repaint`/`TryView` 判定消除原生 `GUI.color` 往返与每 10s 日志刷屏；`Patch_MountIslandFreshObserver` 静默非扩展岛误报 `[Error]` 且保持状态机与 `!postOk`/getter 异常报错不变（12 套回归测试 + 三端 Release `0W/0E` + `gpt-6.2-astra high` `APPROVE`）。
+  - **PR #351**（Issue #350，`c34a018`）：新增全世界原生宝石箱固定加成 `Economy/NativeGemChestBonus`（默认 `4`，范围 `0..10`，F5 面板「王国」滑条可调）；Hook `Chest._SpillCurrency_d__26.MoveNext` 零存档污染、排除金币箱与 #298 希腊坐骑岛 7 颗箱，并覆盖 1 颗箱 / 低倍率归零直入 `state 3` 边界（`tests/gem-chest-bonus` 22/22 + `tests/mount-island-gems` 78/78 + 三端 Release `0W/0E`）。同步对玩家当前埃及 1 岛存档 `E:\ohmymods-248-pharaoh\UserSaves\global-v35` 做带备份的 1 字节精准补贴（`Player 1` `WalletData.currency.Gems` `2 → 6`）。
+- **验证边界**：主机单测、三端 Release 编译、Astra 独立代码/安装关口审查与双副本二进制哈希校验均已留证（`.local/tasks/win248-deploy-pr351-20261205/install/install-receipt.json`）；埃及副本 Wave 2 运行日志实证 0 `[Error]` 且旧刷屏已消失，后续全流程长局游玩与 Android 真机验收仍独立记录。
+
+## 2026-12-05 — #339 Windows 2.4.8（Pharaoh Lands / Unity 6000.3.8f1 + Metadata v39）阶段 1 底座升级
+
+- **目标与边界**：完成 `ohmymods`（`il2cpp/`）对官方新 DLC 基线 **Windows 2.4.8**（BuildId `27119675`，Unity `6000.3.8f1`，IL2CPP Metadata `v39`）的底座适配与 4 处实测原生 RVA 地址折叠（Pitfall #41）修复，同时保持 `2.4.0`（Mac）、`2.4.3`（Windows）与 Android 源码兼容。本轮为 **阶段 1（底座升级）**，Pharaoh Lands（`Egypt` biome）新机制适配延至阶段 2；未改动 Steam 正式目录、未触碰旧 `2.4.3` 测试副本、实存档事前已备份且启动前后 SHA256 保持一致。
+- **底座与源码改动（15 个源码/配置文档文件，分支 `feat/win248-pharaoh-stage1-339`）**：
+  - `BepInEx 6.0.0-be.793+dbc82f0` + `SamboyCoding/Cpp2IL@558ddd9` 上游 PR `#548` 空属性补丁在独立 `2.4.8` 测试副本上跑通 Metadata `v39` 解析并生成全部 139 个 interop DLL（核验 `Haglet-Assembly-CSharp-02.dll` 仅含 246 个 Haglet 内部类、零引用冲突；`global::Rendering` 因 `heatHazeCaptureExcludeMask` 填补 `0x2C` 对齐空洞，`reflectionMask=0x28` 与 `renderReflections=0x93` 保持不变）。
+  - `ProjectSettings.shared.props` 显式支持互斥三版本 `GameInteropVersion=2.4.0/2.4.3/2.4.8`（1:1 对应无宏 / `KTC_GAME_243` / `KTC_GAME_248`）；`Net6NullableAttribute.cs` 补齐 `NullableContextAttribute(byte)` 消除 Unity `6000.3.8f1` `UnityEngine.CoreModule` 空桩引起的 107 处 `CS0656`；`Patch_PalaceVisitClock.cs` 显式 `(int)directorScene.handle` 消除 `SceneHandle -> long` `CS0457`。
+  - 5 个 2.4.3 宏文件（`CoinCourierPersistence(.Hooks)`、`HeroNativeRights`、`PatchShared_ScanCache`、`SharedBankNative`）扩展至 `KTC_GAME_243 || KTC_GAME_248`；`PatchRoles_DeadlandsPowers`（`Knight._Slash_d__169`）与 `Patch_HeavyShieldRebound`（`Troll._PauseMotion_d__117`）按版本+`ANDROID` 绑定状态机；`HeavyShieldNativeKeyReader` 在 `KTC_GAME_248` 锁定 `Dictionary<,>.get_Item` token `100676116`。
+  - **Pitfall #41 原生 RVA 地址折叠修复**（全量 277 个 Hook 目标针对 `2.4.8` `GameAssembly.dll` 核验）：`PatchWorld_Mover` 移除与值类型 `FaceInfo.set_meanLine` 折叠（x9）的 `Mover.SetSpeedToGoal`；`PatchWorld_BallistaBolt` 移除折叠（x14，含 `ItemOfPower.get_ItemCooldown` 与值类型 `PerformanceDataRecord.get_GpuFrameTime`）且在 `Bolt.Launch` 内联的 `BoltData.get_ShootForce`，改为单槽 `Bolt.get_ShootForce` Postfix + 单槽 `Bolt.Launch` 临时借用/Finalizer 还原（`_launchDepth` 防非内联平台双重乘算）；`PatchDivine_HermesStaff`（`CanActivate` x7，含 `StaffOfRa`）与 `PatchDivine_FriendlyTroll`（`HandleAuthorityChange` x23）入口增加 `#if IL2CPP` 原生类型归属守卫。
+- **审查与验证（分层留证）**：
+  - 实现委派 Codex `gpt-6.2-sol high`，事后独立只读对抗审查 Codex `gpt-6.2-astra high`（两项 P1：`Ballista.Update` 直调 `Bolt.get_ShootForce` 绕过 `TrackTarget`、以及 `ANDROID` 顶层别名缺 `Il2Cpp.` 前缀，均已一手复核并修复）。
+  - 编译与静态核验：`2.4.8 Release`、`2.4.8 Debug`、`2.4.3 Release`、`2.4.0 Release` 全部 `NoDeploy` **`0W0E`**；负向 `2.4.9` 校验如期失败；已编译 `2.4.8` DLL 369 个 Patch 类 / 522 条 Hook 绑定零缺失零参数名失配；6 组受影响回归全绿（`native-key` 109、`friendly-troll-friendlyfire` 26、`heavy-shield-runtime` 1,663、`knight-powers` 31、`perf-hotpath-275` 全组、`windows243-release` 7/0）。
+  - Windows `2.4.8` 独立副本受控无头启动冒烟：`KingdomEnhancedMod v11.1.0` 加载并完成全部 Harmony/ClassInjector/Palace/ModPanel 注册、`Chainloader startup complete` 后平稳运行 6s、`KingdomEnhancedMod.cfg` 正常生成、`Player.log` 零真实异常、实存档哈希零改动。**边界说明**：本轮实机仅覆盖冷启动加载与主界面冒烟，旧世界（希腊等）交互式游玩、保存读档往返、Android 真机编译与 Mac 2.4.8 迁移尚待后续分别验证；Issue #339 保持开放。
+
+## 2026-12-02 — #275 批次 1C+1D 实机 ABBA/安装/全栈剖面与批次 1E+1F 纯 Mod 瘦身收尾 PR
+
+- **PR #331（批次 1C+1D + 武士首冲冰冻根治）已合并（`3acf465`）并完成 Windows 2.4.3 4 臂串行 ABBA 实测与安装**：
+  - 同快照 Day-101 希腊夜战（35.0s DXGI、0 丢事件 / 0 丢缓冲、36/36 全程前台、0 新增 Error，对比已装 `#330`）：均帧率 `24.41 → 27.60 FPS`（`+13.1%`，两臂 `29.34/25.85` 严格高于基线 `23.59/25.23`）、均帧时 `41.02 → 36.38 ms`（`-4.63 ms`）、P50 `37.20 → 33.80 ms`、P90 `57.86 → 49.83 ms`、P95 `66.80 → 57.53 ms`、P99 `84.47 → 71.18 ms`、Max `124.56 → 89.00 ms`、`>50 ms` 占比 `17.1% → 9.9%`（`-42.2%`）、`>70 ms` 占比 `3.8% → 1.1%`（`-70.8%`）、**`>100 ms` 冻帧 `4.0 → 0`（`-100%`）**。
+  - 武士首冲冰冻根治确证：`#330` 两臂仍出现 `samuraiCut=1` `281 ms` / `300 ms` 战斗冻帧；`#331` 双驱动在启动期完成预注册（日志第 18–19 行）且 `whiten-baked 41×32` 局部回读正常，两臂各 7 次冲锋全程 **0 次 `samuraiCut=1` 慢帧**。
+  - 经独立安装关口审查（`gpt-6.2-astra high`，`01a236c1…`，修正 `-EncodedCommand` 长度超限并锁定 catalog SHA 后通过）及用户授权，已备份 `#330` 至 `E:\ohmymods-backups\perf275-batch1cd-20261202-ac0e36190f` 并将 `#331`（DLL `e4b54e7b…` / catalog `10cbd159…`）部署至独立测试副本（`-CheckOnly` 通过，未动 Steam 目录）。
+- **已装 `#331` 12s 夜战峰值（0–12s）全栈 CPU+CLR 剖面**（271 帧 / 11,475 样本 / 17,794 零歧义 CLR 区间）：`FindObjectsOfType` 已彻底清零（`0/11,475`）；但残余 Mod+IL2CPP 仍占 `14.76 ms/f`（34.9%）且触发全游戏 `262/262`（100%）Boehm GC 标记；原版占 `27.58 ms/f`（`Physics2D` 13.11 ms + `Behaviour/AI` 9.54 ms + 动画 2.62 ms + 渲染 1.69 ms）。
+- **本轮交付批次 1E+1F（分支 `codex/perf-275-batch1ef`，PR 待合入）**：针对 `#331` 全栈剖面剩余前 9 组纯 Mod 热路径与 GC 来源完成零原版侵入优化（`PatchDivine_FriendlyTroll` O(1) 调用者栈 + 延迟注入状态分配 + 距离前置、`HeavyShieldRuntime/Combat` 统一 `SpeedHash` + `InWorld` 缓存/父节点快路径 + 空意图/未追踪目标早退、`SquadFollowGuard` 单次世界解析 + 父节点快路径 + 同根去重、`PatchCombatChaseGuard` 夜间无过滤快返 + 上下文复用、`GreekScaleScope` 稳态 Y 快路径与未登记先查表、`PatchRoles_DeadlandsPowers` 按需读 `shoot` + 零 `UnitRef` 动画钩子 + 加速观察者集合、`PatchArcher_Options` 延后 `gameObject` 读取、`PatchRoles_SamuraiPowerDash` 所属骑士前置、`FarmCatMovement` 本地状态前置与父节点快路径、`HeroArcherCloth` 原生 `AsSpan().Clear()` 整段清零）。
+- **审查与验证**：方案预审（`gpt-6.2-astra high`，`01a236d8…`，9 条 P1 全量吸收）、Worker 实现（`gpt-6.2-sol high`，`01a236e2…`）+ Operator 补两处微收口、全新会话事后独立复审（`gpt-6.2-astra high`，`01a236f7…`，**`APPROVE`，无 P0/P1**）。Mac IL2CPP Release NoDeploy（`TreatWarningsAsErrors=true`）**0W0E**，AndroidProbe Release **0E**（1 既有无关 warning），9 套关联 C# 回归全绿（含 `PerfHotpath275` 16 组、`HeavyShieldRuntime` 1,663 断言、`FarmCatMovement` 104、`GreekScaleScope` 88、`ExpeditionFollow` 200、`FriendlyTrollDisguise` 48、`HeroArcherClothView` 38、`ArcherScope` 27、`SamuraiMotion` 116）。批次 1E+1F 尚未做 Windows 2.4.3 实机 ABBA 与安装，Issue #275 继续开放；详情见 [唯一任务计划](tasks/issue-275/plan.md)。
+
+## 2026-12-02 — #275 批次 1A+1B 实机 ABBA 验收与批次 1C+1D+武士首冲优化 PR
+
+- **PR #330（批次 1A+1B）已合并（`03e5ec1`）并完成 Windows 2.4.3 同快照 4 臂串行 ABBA 实测**（第 101 天希腊夜战、35.0s DXGI、0 丢事件 / 0 丢缓冲）：均帧率 `22.73 → 26.70 FPS`（`+17.5%`）、均帧时 `44.00 → 37.60 ms`（`-6.41 ms`）、P50 `39.68 → 34.32 ms`、P90 `61.53 → 51.00 ms`、P95 `68.53 → 60.50 ms`、`>50 ms` 慢帧 `170.5 → 102.5`（`-39.9%`）、`>70 ms` 卡顿帧 `35.5 → 18.5`（`-47.9%`），前 5s 高压波次 `58.9 → 44.7 ms`（`-14.2 ms / +31.8% FPS`），0 新增 Error。经用户授权已备份 `#324` 并将 `#330` Win243 构建（`ac0e3619…`）部署至独立测试副本（`-CheckOnly` 通过，未动 Steam 目录）。实测同时抓出全 4 轮均发生的 `samuraiCut=1` 300–325 ms + 123 ms 首冲单帧冰冻（根因：战斗中懒执行 `ClassInjector.RegisterTypeInIl2Cpp` + `SamuraiDashVisuals.AlphaFromGpu` 整张 2048/4096 图集同步 `ReadPixels`）。
+- **本轮交付批次 1C + 1D + 武士首冲冰冻根治（分支 `codex/perf-275-batch1cd`，PR 待合入）**：① `OptionalQoLScope`/`ArcherOptionsScope` 正向逐帧缓存（`#if !ANDROID`，`android/OptionalQoLScope.cs` 零改动，`Kingdom.OnDisable` + `Managers.OnLevelLoaded` + `TryGetContext` 世界变更失效）；② `HeavyShieldShopShell` 缓存 0.5s `BowUsable` 与 `!AnyBusy()` `HeaderMatches` 并在循环外提升共享禁用门（保留全部入场/在途/结算活查），`HeavyShieldRuntime` 缓存 `TargetMarker`（保留 `gameLayer` 活查）；③ 新增统一事件驱动 `WorldEntityRegistry` 复用既有安全 Hook 与原生 `Kingdom` 名单替换全部 7 处热态 `FindObjectsOfType`（骑士/弓手/银行家 `Update_Postfix`/弩手标记/城墙/巨蛇/箭矢计数，零新增原生 detour，`Kingdom.OnDisable` 统一清理）；④ 武士双驱动启动期故障隔离预注册 + 大图集（`>65536 px`）紧凑 UV 子区域 GPU Blit 回读。
+- **审查与验证**：方案预审（`gpt-6.2-astra high`，`01a23637…`，7 条 P1 全采纳）、Worker 实现（`gpt-6.2-sol high`，`01a23678…`）与独立复审（`gpt-6.2-astra high`，`01a23691…`，R1 5 条 P1 中 4 条已修并在 R2 清零；余 1 条合成同帧无 `OnDisable` 换世界调 `IsActive` 边缘反例已加 `Kingdom.OnDisable` 失效并由 Operator 裁决不往 `IsActive` 热路径回插 `Managers.Inst.world` 跨界读）。Mac Release NoDeploy（`TreatWarningsAsErrors=true`）0W0E，AndroidProbe Release 0E（1 既有 warning），9 套关联 C# 回归全绿（含 `perf-hotpath-275` 13 组与 `samurai-visuals` 36/36）。本轮批次 1C+1D 尚未做 Windows 2.4.3 实机 ABBA 与安装，Issue #275 继续开放；详情见 [唯一任务计划](tasks/issue-275/plan.md)。
+
+## 2026-12-02 — #275 高人口整帧总账与 Mod 热路径跨界瘦身（批次 1A + 1B，PR #330 已合入）
+
+基于现行基线 `#324` 完整带栈 + CLR 追踪（`current-find-callers/u3`，265 帧 / 11,671 样本，均值 45.21 ms）摊平整帧 100% 互斥主线程时间：原版游戏 + Unity 引擎合计 23.79 ms（54.0%，含物理 10.03 ms、原版角色/AI 10.13 ms、动画 2.02 ms、渲染 1.26 ms），而 Mod 代码及其发起的 IL2CPP/Unity/GC/全场扫描跨界税高达 20.25 ms（46.0%，纯 C# 逻辑仅 1.77 ms），且占 `>50 ms` 慢帧增量的 70.6%（全游戏 338/338 Boehm GC 标记与 209/209 `FindObjectsOfType` 均在 Mod 栈下触发）。据此定下「第一阶段 Mod 跨界/Tick/实时注册表瘦身 → 第二阶段干净基线上重测物理多核与多核/原生接管 1D 索敌」两阶段路线图，见 [唯一任务计划](tasks/issue-275/plan.md)。
+
+本轮先交付批次 1A + 1B（覆盖现行 ~12.1 ms/f 直接 CPU 与 >45% Boehm GC 热点）：`PatchDivine_FriendlyTroll` 将 `ActiveFriendlies.Count == 0` 提前至 `FindCallingCounterTroll` 前；`PatchRoles_DeadlandsPowers` 在 `UnitRef` 缓存 `_mover`/`_animator` 指针消除稳态每帧 `GetInstanceID()` 并加 `ByMover`/`ByAnimatorGo` 空表快路径（保留非攻击动画恢复）；`HeroRecruitment` + `HeroArcherTowerPolicy` + `HeroArcherRuntime` 增设 `CandidatesByArcher`/`CandidatesByRoot`/`_actorsByPtr` 二级索引、席位 `Owner` 空保护与 0.5s 观测复用（接入生产 `DespawnPatch` 防池复用沿用旧 `Life`、`OnEnable` 不再为普通弓手占用 512 生命名额）；`PatchArcher_Options` 提前零冷却与单倍早退；`GreekScaleScope` 增设 `ByMoverPointer` 快拒未登记 mover、消除同链重复 `Inspect` 与稳态 200 次 `GetComponent<Embarkee>()`（绝不缓存空值，同步更新 `android/tests/Program.cs` 冻结哈希 `02b0f026…`）；`SquadFollowGuard` 缓存 `Haglet` 并合并 `TryDefenseOffset` 重复评估；`PatchCombatChaseGuard` 补空表/暂停/无修改早退与扫描器指针缓存。
+
+实施前方案预审（`gpt-6.2-astra high`，会话 `01a235b2…`，7 条 P1 全量采纳）、Codex Worker 实现（`gpt-6.2-sol high`，会话 `01a235bb…`）与实施后独立复审（`gpt-6.2-astra high`，会话 `01a235d6…`，修复 2 条 P1 后 `APPROVE`）均已核验实际模型事件。Mac IL2CPP Release 无部署构建（`TreatWarningsAsErrors=true`）0W0E；19 组关联回归全绿（含新增源码链接 `tests/perf-hotpath-275`、`friendly-troll-friendlyfire` 26、`greek-scale-scope` 88、`greek-scale-adapters` 24、`native-scale-ownership`/`timing`、`farm-cats` 22、`greek-civilian-height` 23、`currency-bag-viewport` 49、`expedition-follow` 200、`knight-powers` 31、`hero-recruitment` 667、`hero-tower-policy` 35、`archer-scope` 27、`deadlands-follower-capture` 22、`hero-archer/combat` 146、`hero-archer/greek` 85、`archer-options/combat` 89）；存量 `hero-purchase-consistency/Proof.csproj` 因未触碰的 `HeroShop.cs` 缺替身未编过单列。**本轮未安装、未动正常存档，Windows 2.4.3 实机帧率/GC A/B 实测与 Android 实机测试均未执行**，Issue #275 继续开放，待 PR 合并与实机 A/B 后推进批次 1C/1D。
+
+## 2026-11-23 — #327 Android原生菜单暂停调查与输入对照
+
+教程后菜单仍timeScale1。主Mod208源无显式timeScale/state写入；当前平板基包比用户原始FullDLC多pp/hh/cd层，pp内libmod有固定1/3写入候选，但执行因果未证。v3归属为libmod+13d30c；v4一次启动遇新的无归属B落点即UNKNOWN，未读未知code/未执行计划菜单case，已正常保存退出、精确清诊断，仅原主6d480/config保持。v5工具8507692c已106pure tests，SOURCE_ONLY未独审/未部署，保留备用。
+
+优先回到用户原始上传包4b40…的输入实验，保持同core/Main/4B本地资源启动修复。现有helper仅增补精确profile与唯一ELF语义映射，旧ef575路径保持；独立source审查APPROVE、15测试通过。真实私有候选970d050b…已产出，22147资源CRC/size保持，production仅主6d480，签名/16KiB对齐/完整ZIP CRC通过，实际manifest/Application/20组件/12权限与原始输入一致，未重新带pp/hh/cd。具体候选已过独立安装关口并干净安装，设备base SHA970d…/自动production唯一Main6d480已读回，小浮球展开关闭、基础移动/招募/工具购买/建造可操作。用户于客户端2026-11-23自然游玩回报，新包在教程中也能正常暂停，符合原版行为；此为玩家行为观察，不冒充v1时标采样、教程完成或二次冷启动通过。新包未加入任何诊断或暂停补丁，Root保持停止设备输入；停止为已消失症状追加诊断/补丁；独立Kimi/max决策APPROVE有限收尾。新包教程后原路径与二次冷启动仍待验，精确SDK执行因果未证。缺该层不证明官方clean或无remote下载，结论限定包与fresh数据整组变化。当前组合的本次菜单行为按用户自然游玩验收通过；PR #328待正常合并后才有限关闭#327，不宣称全部Android验收或managed done，服务端record pending。见[唯一任务计划](tasks/issue-327/plan.md)。
+
+## 2026-11-23 — #323 Android内嵌资源测试包联网冷启动
+
+固定Android2.4.0/code23485私有本体在联网时误入外部PAD资源等待；已在打包阶段将启动状态机一条分支接回原离线继续点，保留getter、原INTERNET权限与全部原资源，不新增运行时hook/ready伪造/扫描重试。helper只接受冻结APK/native/metadata及原指令；12项host正反例、独立源码审查、真实native仅4B与其余entry CRC/size保持、签名/16KiB对齐均通过。
+
+私有候选 `94b41bea…` 已fresh安装测试平板，携唯一既有主DLL `6d480d05…`，首次自动部署1项，无手动DLL/config/runtime复制。真实WiFi+VPN下首启与二次cold start均进入世界，浮球中文面板、日历开关、基本移动/保存已验；二次约19秒main、21秒InitPools，无重复部署，用户配置与本轮保存SHA保持，Melon主日志无Exception，但Unity系统logcat每轮各6条GhostHint/GetGhost NRE及Ghost池缺失已登记[#325](https://github.com/baisiqi6/ohmymods/issues/325)待查，未定因，不宣称全系统无异常。第三方APKVision更新弹窗仍需取消，既有loader warnings保留；全职业/长时/多人/DLC未全验，升级留档不支持。
+
+受管create-files/validator通过，operation `caa576d9-7987-4b18-a7e4-319de8c4681c`；仅file半边，record待精确提交部署后同步。PR #326已合并 `5ab6f663`，#323仅代码启动范围关闭；服务端record/assignment仍pending，主Operator已回读确认缺精确部署/有效入口。原生菜单暂停另#327调查，用户新增当前仍在教程且时间不前进的线索，先教程前后对照，未加暂停补丁。不将本轮实测视为全量Android移植验收。见[唯一任务计划](tasks/issue-323/plan.md)。
+
+## 2026-10-30 — #311 宝石盾卫90耐久、自然秒限耗与原生格挡反弹（源码交付）
+
+按用户确认，每life有效格挡的实际扣耗至少间隔1自然秒，间隔内仍挡伤反弹；上限90，旧v1–v4先验证再比例迁移到schema5，破盾/购买/身份/unknown保持。复用原生本次pause恢复速度，基准×1.2；伤害Finalizer与碰撞Postfix共同证明归属，修掉独审发现的同Troll子pause误借，原3红例已转绿。A/B最终独审均APPROVE；Root相关13组通过，runtime1601断言，独立原56断言旧源3红/新源全绿，Mac/Win net6/net8 NoDeploy编译均0W0E，Android实际编译0E/1既有warning、host平台6断言通过。[PR #312](https://github.com/baisiqi6/ohmymods/pull/312) 已提交供合并审查；未合并、未安装、未操作正常档，游戏和设备体验仍待对应平台验证。详见[tasks/issue-311/verification.md](tasks/issue-311/verification.md)。
+
+重要任务已通过Coordinate受管file入口登记 `heavy-shield-combat-311`，operation `81ec8cbe-7044-48ee-afbc-1dd4d57f6ab3`；合并部署后沿同operation补record侧，当前未宣称managed done。保留schema5旧DLL不回读与配对备份边界；本轮不正式发版或递增版本。
+## 2026-11-01 · #318 银行账户误选修复，准备代码 PR
+
+新诊断资料确认英雄6/6通过、银行 save-account 首拒；实际原生挑战目录按ID查找，银行却按 enum-1 索引。已改为原生当前对象的全目录唯一匹配与分区校验，不改余额/购买档案或清除保护。Root相关回归50项、独立20项通过；Win243闭包0W0E、IL仅Account及38资源保持。旧hotpath桩错误与Mac离线依赖缺口单列，未做游戏/正常安装。见[根因与修复记录](tasks/issue-318/account-selection-fix.md)；PR、合并、发行和玩家复测分别记账。
+
+## 2026-10-31 · #318 Windows 保存失败诊断懒人包
+
+独立诊断候选 `11.1.0-win-save-diag318-r1` 已准备，基于公开 Windows11.1.0 闭包，保留原保存保护与购买记录语义。源审、0W0E 构建、IL/资源核对及 PS5.1 合成测试18/18通过；完整519项 ZIP 在Mac/Windows逐项核对，包内首次/重复CheckOnly以假数据通过，玩家70个原件内容/mtime保持。没有启动真实游戏、确认根因、更新公开发行或创建修复PR；用户转交玩家复现后继续定位。Issue318开放，受管任务仅create-files、record待后续，见[候选记录](tasks/issue-318/diagnostic-candidate.md)。
+
 ## 2026-10-30 — #313 盾卫蓝紫格挡晶光（源码交付）
 
 按用户确认的概念B实现原人物同形palette短闪和3个贴身像素亮点，0.28自然秒退光、0.45秒接收间隔，不刷新起点/叠亮；原两图1018帧alpha/轮廓/脸型/脚线保持。触发责任位于真实Runtime.TryBlock唯一成功出口，恢复旧PendingBreak只保留姿势不发新受击；异常FX不取消格挡。自有renderer、有限2槽缓存与关闭生命周期均隔离于本体，修掉Unity pivot单位错误、负scale双镜像和独审两处cleanup P2。
@@ -2466,3 +2541,11 @@ PR229发布后仅进展文档追加段冲突；已保留主线与Android两端�
 - 2026-10-21 Android #232/#262 N11增量：私有0.0.5以单次dladdr代全maps遍历，删除旧预检和重复地址检查；Root0W0E/17地址ABI host，未变67复用、controller37/parser启动28通过。实际模块/RVA及两个target安装成立，无entry/九池身份；单条日志快照2秒超时令局部facts未合并，raw保留，不定挂死。F后读未执行；严格owner TERM→KILL/wait-9与独立八项完整metadata/资源交还另证，旧postflight失败保留。正常计划fbbe4a7d受管登记/镜像、其他184rows/168plans保持；仅接受有限安装和物理事实，产品Main未变、Pool目标与根因未知。继续修只读snapshot阶段预算/错误交接，详见[同一记录](tasks/issue-262/verification.md#g20-boat-upstream-pool-phase)。
 
 - 2026-10-21 Android #232/#262 N12入口诊断：保持Main2e55/cfg16b/F35fae与私有0.0.5 c58；修正单次日志读取固定2秒上限及错误交接后，新的受控单例完整采到同PM的OnLevelLoaded入口9池：银行助手8个30120..30127、北境Archer30000；随后Apply同PM/Count9、raw-prefab-key缺entry，仍同Boat NRE/Loading。入口diagnosticGoal/entryFactsValid=true，仅该诊断目标；无InitPools entry继续unknown，不把静态Count分支当运行分支证明，也不宣称实际swap-key或完整根因。原生加载/玩法/手机仍未验。后读F一致仅READ，严格owned TERM/wait0，Root八项bytes/完整metadata和自身AVD/端口保持；独审接受入口身份与物理事实。旧ADB1490消失后明确一次同SDK前台nodaemon重获86762，身份重新冻结并增量审查；中断消失的W4由同4bb3提交恢复为W5，原始失败保留。新正常plan cea19dc6受管登记/独立镜像、其他184行168计划保持/validator0；产品未改，PR263 Draft、232/262 OPEN。下一阶段收拢提前注册writer，先闭合保存/网络/晚到资产/重建依赖，不加forceInit或下游补池。详见[本次现场与边界](tasks/issue-262/verification.md#g20-boat-upstream-pool-phase)。
+
+## 2026-11-02 盾卫全向伤害保护（#320，PR#312增量）
+
+用户明确取消方向/普通来源限制，90耐久与每life自然1秒限耗统一覆盖公共伤害入口；原生鼓舞免伤保留、可选反弹凭据仍精确绑定来源。Root13组相关回归与Mac240/Win243 net8/net6真实interop NoDeploy构建通过，独立v2审查APPROVE；原生静态入口和实际游戏体验边界分开。未安装/未实机/未发版，Issue未合并前保持开放；详见tasks/issue-320/plan.md和verification.md。
+
+盾卫#320累计收口：任务分支已纳入#319银行存档修复（3af7ec6），新累计树四NoDeploy产品0W0E、275资源一致、actual-product banner43与账户选择18通过；盾卫v2 source未变。清单冲突经原operation受控重放保留两边122任务、状态todo，validator0warnings；不代表PR已合并/已安装。
+
+盾卫#320最终v3更正：原生证据推翻IsDamagedBy可否定长入口伤害的假设，已删门并纠正host桩，留非盾卫false-mask真扣血控制与旧v2红→v3绿。重新Root13组通过（runtime1663/全向67/原pause82），Mac/Win net8/net6四NoDeploy0W0E、五产物Cecil核v3/no-mask+Inspired与资源保持；独立增量实现APPROVE。v2批准被hold后按新证据修正，不再将旧绿当完整覆盖。银行/清单基线未变，尚未安装/实机/合并PR。

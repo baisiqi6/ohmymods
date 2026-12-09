@@ -421,7 +421,7 @@ internal static class CoinCourierTeleportBodyBox
 internal static class CoinCourierTeleportFx
 {
     // 8 助手双端（16 组）+ 哥布林双端（2 组）= 18 组（issue-104）。满时复用最旧活动组。
-    internal const int MaxConcurrent = 18;     // effect 组上限
+    internal const int MaxConcurrent = 20;     // effect 组上限
     internal const float LifetimeSeconds = 0.32f;
 
     /// <summary>旧 Begin 形状（3/5/6 参）不带显形锚点时的默认值（税收助手的显形窗口）。</summary>
@@ -1036,7 +1036,11 @@ internal static class CoinCourierTeleportFx
     }
 
     /// <summary>调用方驱动的薄包装：按 Time.frameCount 去重，同帧多次调用只推进一次。</summary>
+#if IL2CPP
+    internal static void Tick(float gameDelta) => TickForFrame(gameDelta, Il2CppFastRead.FrameCount());
+#else
     internal static void Tick(float gameDelta) => TickForFrame(gameDelta, Time.frameCount);
+#endif
 
     /// <summary>纯核心：显式帧号去重；非正/非有限增量（暂停、卡帧值）忽略且不消费该帧。</summary>
     internal static void TickForFrame(float gameDelta, int frameId)

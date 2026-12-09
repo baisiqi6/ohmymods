@@ -74,7 +74,7 @@ public static class PatchRoles_Castle
     private static readonly string BERSERKER_SHOP_MARKER = "MyMod_BerserkerShop";
     private static int _nextPoolSyncId = 30000;
     private const int BANK_ASSISTANT_SYNC_ID_MIN = 30120;
-    private const int BANK_ASSISTANT_SYNC_ID_MAX = 30127;
+    private const int BANK_ASSISTANT_SYNC_ID_MAX = 30128;
     private static Il2CppArrayBase<DroppableTool> _allToolsCache;
     private static ShopPlanner _initializedShopPlanner;
 
@@ -466,7 +466,12 @@ public static class PatchRoles_Castle
             // Cerberus' two Norselands-behaviour clone pools do not depend on
             // Holder tags and must be registered on host and clients even when
             // PoolManager.Init runs before Holder.InitializeTagCharacterPairs.
-            if (plan.Greece) PatchDivine_GhostSquads.EnsurePools();
+#if !ANDROID
+            if (plan.Greece || BiomeHolder.Inst.BiomeIndex == WorldShopPlan.EgyptBiomeIndex)
+#else
+            if (plan.Greece)
+#endif
+                PatchDivine_GhostSquads.EnsurePools();
 
             // Holder 未就绪（Init 早于 Holder.InitializeTagCharacterPairs）时静默跳过——
             // 角色池由 Holder postfix 补注册（ReRegisterModPools 幂等），避免时序噪音错误。
@@ -601,7 +606,7 @@ public static class PatchRoles_Castle
             }
 
             pool.sync = true;
-            // 30120..30127 are deterministic bank-assistant pools. This allocator
+            // 30120..30128 are deterministic bank-assistant pools. This allocator
             // survives repeated PoolManager.Init rebuilds, so it must explicitly
             // skip that reserved interval instead of eventually colliding with it.
             if (_nextPoolSyncId >= BANK_ASSISTANT_SYNC_ID_MIN
@@ -627,18 +632,23 @@ public static class PatchRoles_Castle
     }
 
     /// <summary>
-    /// 用 LoadAll 查找 DroppableTool（返回 Il2CppArrayBase&lt;DroppableTool&gt;）。
+    /// 优先加载确切的工具 prefab，未命中再从 Objects 目录查找。
     /// </summary>
     private static DroppableTool LoadDroppableTool(string name)
     {
-        if (_allToolsCache == null)
-            _allToolsCache = Resources.LoadAll<DroppableTool>("");
-        for (int i = 0; i < _allToolsCache.Length; i++)
+        const string directory = "Prefabs/Objects";
+        GameObject prefab = Resources.Load<GameObject>(directory + "/" + name);
+        DroppableTool direct = prefab != null ? prefab.GetComponent<DroppableTool>() : null;
+        if (direct != null && direct.gameObject.name == name) return direct;
+
+        _allToolsCache ??= Resources.LoadAll<DroppableTool>(directory);
+        for (int i = 0; _allToolsCache != null && i < _allToolsCache.Length; i++)
         {
             var t = _allToolsCache[i];
             if (t != null && t.gameObject.name == name) return t;
         }
-        KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Roles] LoadDroppableTool: " + name + " not found in " + _allToolsCache.Length + " tools");
+        int count = _allToolsCache != null ? _allToolsCache.Length : 0;
+        KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Roles] LoadDroppableTool: " + name + " not found in " + count + " tools");
         return null;
     }
 }

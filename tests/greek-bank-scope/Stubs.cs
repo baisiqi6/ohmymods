@@ -889,7 +889,7 @@ public static class NetworkBigBoss
 public class BiomeHolder
 {
     public static BiomeHolder Inst = new BiomeHolder();
-    public const int GreeceBiomeIndex = 3;
+    public const int GreeceBiomeIndex = 5;
 
     private int _biomeIndex = GreeceBiomeIndex;
     public bool FailRead;

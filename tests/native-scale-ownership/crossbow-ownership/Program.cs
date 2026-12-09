@@ -53,6 +53,7 @@ static class Tests
  static void Seed(Archer a,float y){Scope.ApplyY(a.transform,y);ScaleRegistryHolder.Register(a._mover,y);}
  static void Main()
  {
+  KnightAssetRegression.Run((name, action) => Case(name, action));
   Case("real Fire-SO same-life disable Convert and reopen preserves crossbow scale",()=>{var(a,p)=Create();var m=Apply(a,p);a.ActiveArrowAttack=a._fireArrowAttack;CrossbowmanLifecycle.OnArcherDisablePrefix(a);a.gameObject.activeInHierarchy=false;a._knight=null;Convert(a);True(m.Selected&&!m.Active&&!m.Residue,"same-life selection retained");Registered(a,1.15f);a.ActiveArrowAttack=a._arrowAttack;a.gameObject.activeInHierarchy=true;CrossbowmanLifecycle.OnArcherEnablePrefix(a,p);CrossbowmanLifecycle.OnArcherEnablePostfix(a,p);Mover_Update_Patch.Mover_Update_Postfix(a._mover);Scope.MaintainRegisteredY();True(CrossbowmanLifecycle.IsCrossbowman(a),"real execution eligibility resumes");Registered(a,1.15f);});
   Case("real Active career and new wrapper both preserve its request",()=>{var(a,p)=Create();var m=Apply(a,p);a.ActiveArrowAttack=a._fireArrowAttack;int writes=a.transform.Writes;Convert(a);GuardOnly(a,1);Equal(writes,a.transform.Writes,"Active no new scale write");True(m.Active&&m.Selected,"flags unchanged");Registered(a,1.15f);});
   Case("unreturned Residue blocks only new scale action",()=>{var(a,p)=Create();var m=Apply(a,p);m.Selected=false;m.Active=false;m.Residue=true;a.ActiveArrowAttack=a._fireArrowAttack;int writes=a.transform.Writes;Convert(a);Equal(writes,a.transform.Writes,"Residue scale preserved");True(m.Residue,"responsibility not erased");Registered(a,1.15f);Equal(1,PatchRoles_Crossbowman.RestoreCalls,"old cleanup still reached");});
@@ -63,6 +64,16 @@ static class Tests
   Case("pending cleanup without Knight retains ownership",()=>{var(a,p)=Create();var m=Apply(a,p);m.Selected=false;m.Active=false;m.Residue=true;m.PendingPoolHandoff=true;a.ActiveArrowAttack=a._fireArrowAttack;a._knight=null;Convert(a);Registered(a,1.15f);True(m.PendingPoolHandoff&&m.Residue,"no proven Knight assignment");});
   Case("pending marker with Selected true cannot hand off scale",()=>{var(a,p)=Create();var m=Apply(a,p);CrossbowmanLifecycle.OnArcherDisablePrefix(a);m.Residue=true;m.PendingPoolHandoff=true;a.ActiveArrowAttack=a._fireArrowAttack;Style(a,0);Convert(a,false);Registered(a,1.15f);True(m.Selected&&m.Residue,"selection blocks handoff");});
   Case("ordinary no-marker follower and leave restore are preserved",()=>{var(a,p)=Create();Style(a,0);Convert(a,false);Registered(a,1.064f);a._knight=null;Convert(a);Equal(1,a.transform.localScale.y,"ordinary leave restored");True(!ScaleRegistryHolder.TryGet(a._mover,out _),"ordinary lease cancelled");True(a.GetComponent<CrossbowmanMarker>()==null,"guard adds no marker");});
+  Case("Egypt follower receives only the soldier skin and ordinary scale",()=>
+  {
+   var(a,_)=Create();Style(a,0);Convert(a,false);Registered(a,1.064f);
+   Style(a,PatchRoles_KnightStyle.EgyptStyleIndex);Convert(a,false);
+   True(a._animator.runtimeAnimatorController.name=="archer_soldier_male_egypt","Egypt skin applied");
+   True(ReferenceEquals(a.soldierAnimator,a._animator.runtimeAnimatorController),"native soldier field uses the same skin");
+   Equal(1f,a.transform.localScale.y,"native Y restored");
+   True(!ScaleRegistryHolder.TryGet(a._mover,out _),"no scale override retained");
+   True(a.ActiveArrowAttack==a._arrowAttack && PatchRoles_Crossbowman.ApplyCalls==0 && !a.Package,"ordinary attack retained");
+  });
   Case("unregistered marker type defers new scale without changing registration",()=>{var(a,p)=Create();Seed(a,1.15f);typeof(CrossbowmanLifecycle).GetField("_markerRegistered",Static).SetValue(null,true);ClassInjector.MarkerRegistered=false;int writes=a.transform.Writes;Convert(a);Equal(writes,a.transform.Writes,"unregistered zero new scale write");Registered(a,1.15f);});
   Case("marker type getter failure defers new scale",()=>{var(a,p)=Create();Seed(a,1.15f);ClassInjector.FailMarkerRead=true;int writes=a.transform.Writes;Convert(a);Equal(writes,a.transform.Writes,"type failure zero scale write");ClassInjector.FailMarkerRead=false;Registered(a,1.15f);},true);
   Case("component getter failure defers new scale",()=>{var(a,p)=Create();Seed(a,1.15f);a.gameObject.FailComponentRead=typeof(CrossbowmanMarker);int writes=a.transform.Writes;Convert(a);Equal(writes,a.transform.Writes,"component failure zero scale write");a.gameObject.FailComponentRead=null;Registered(a,1.15f);},true);

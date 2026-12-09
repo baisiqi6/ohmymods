@@ -308,10 +308,26 @@ namespace UnityEngine
     public static class Resources
     {
         public static readonly List<Object> Assets = new List<Object>();
+        public static readonly Dictionary<string, GameObject> Prefabs = new(StringComparer.OrdinalIgnoreCase);
+        public static readonly Dictionary<string, Func<BiomeData>> BiomeAssets = new();
+        public static int BiomeLoadCalls;
         public static int FindCalls;
 
+        public static T Load<T>(string path) where T : Object
+        {
+            if (typeof(T) == typeof(BiomeData))
+            {
+                BiomeLoadCalls++;
+                return BiomeAssets.TryGetValue(path, out var load) ? load() as T : null;
+            }
+            return Prefabs.TryGetValue(path, out GameObject prefab) ? prefab as T : null;
+        }
+
         public static Il2CppArrayBase<T> LoadAll<T>(string path) where T : Object
-            => new Il2CppArrayBase<T>(Assets.OfType<T>().Where(item => !Object.IsNull(item)).ToArray());
+            => new Il2CppArrayBase<T>(Prefabs
+                .Where(pair => pair.Key.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase))
+                .Select(pair => pair.Value.GetComponent<Banker>())
+                .OfType<T>().Where(item => !Object.IsNull(item)).ToArray());
 
         public static Il2CppArrayBase<T> FindObjectsOfTypeAll<T>() where T : Object
         {
@@ -533,6 +549,8 @@ namespace UnityEngine
 
     public class Shader : Object
     {
+        public static readonly Dictionary<string, Func<BiomeData>> BiomeAssets = new();
+        public static int BiomeLoadCalls;
         public static int FindCalls;
         public static Shader Find(string shaderName) { FindCalls++; return new Shader { name = shaderName }; }
     }
@@ -1134,10 +1152,13 @@ public class Kingdom : Object
     public Func<Vector3, Player> CrownFinder;
     public OrderedWalls _orderedWalls = new OrderedWalls();
     public readonly Dictionary<Side, float> Borders = new Dictionary<Side, float>();
+    public readonly Dictionary<Side, float> IntactBorders = new Dictionary<Side, float>();
     public readonly Dictionary<Side, List<Wall>> WallsBySide = new Dictionary<Side, List<Wall>>();
     public readonly Dictionary<Side, Dictionary<int, Wall>> WallByIndex = new Dictionary<Side, Dictionary<int, Wall>>();
 
     public float GetBorderSide(Side side) => Borders.TryGetValue(side, out float value) ? value : 0f;
+    public float GetBorderSideIntact(Side side)
+        => IntactBorders.TryGetValue(side, out float value) ? value : GetBorderSide(side);
 
     public Wall GetWall(Side side, int index)
     {
@@ -1253,7 +1274,10 @@ public class PoolManager : Behaviour
     public Pool CreatePoolFor(GameObject prefab)
     {
         CreateCalls++;
-        Pool pool = new Pool { gameObject = gameObject, prefab = prefab };
+        var root = new GameObject("Pool " + prefab.name);
+        root.transform.Parent = transform;
+        Pool pool = root.AddComponent<Pool>();
+        pool.prefab = prefab;
         Pool.ByPrefab[prefab] = pool;
         return pool;
     }
@@ -1305,7 +1329,12 @@ public class BiomeData : Object
 public class BiomeHolder
 {
     public static BiomeHolder Inst = new BiomeHolder();
-    public const int GreeceBiomeIndex = 3;
+    public const int OakAndBirchBiomeIndex = 0;
+    public const int BambooBiomeIndex = 1;
+    public const int DeadlandsBiomeIndex = 2;
+    public const int NorselandsBiomeIndex = 3;
+    public const int GreeceBiomeIndex = 5;
+    public Il2CppArrayBase<string> biomePathStrings;
 
     private int _biomeIndex = GreeceBiomeIndex;
     public bool FailRead;

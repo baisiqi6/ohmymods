@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="Checks.cs" />
+    <Compile Include="HeavyShieldCases.cs" />
+    <ProjectReference Include="Batch1EF/FarmCatFixture.csproj" Aliases="FarmCatFixture" />
+    <ProjectReference Include="Batch1EF/Cloth/ClothFixture.csproj" Aliases="ClothFixture" />
+    <ProjectReference Include="../heavy-shield-shop-runtime/Tests.csproj" Aliases="ShieldShopFixture" />
+    <ProjectReference Include="../heavy-shield-runtime/RuntimeTests.csproj" Aliases="ShieldRuntimeFixture" />
+    <ProjectReference Include="Batch1CD/Batch1CD.csproj" />
+    <ProjectReference Include="Troll/Troll.csproj" />
+    <ProjectReference Include="Deadlands/Deadlands.csproj" />
+    <ProjectReference Include="Recruitment/Recruitment.csproj" />
+    <ProjectReference Include="Runtime/Runtime.csproj" />
+    <ProjectReference Include="Cadence/Cadence.csproj" />
+    <ProjectReference Include="Scale/Scale.csproj" />
+    <ProjectReference Include="Follow/Follow.csproj" />
+    <ProjectReference Include="Chase/Chase.csproj" />
+    <ProjectReference Include="Spatial/Spatial.csproj" />
+  </ItemGroup>
+</Project>

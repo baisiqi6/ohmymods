@@ -92,6 +92,15 @@ internal static partial class Program
   Test("Dormant day-night-day-night follows without repeated native goals",()=>{
    var(k,a,m)=Pair();Follow(k,m);Managers.Inst.kingdom.isDaytime=true;Tick(m);Near(-1,m._goalOffset,"day baseline");Managers.Inst.kingdom.isDaytime=false;Near(95.8f,Tick(m),"second night reacquires");Eq(1,m.ObjectCalls,"no follow restart across cycle");
   });
+  Test("Daytime broken Follow2 retires the dormant lease",()=>{
+   var(k,a,m)=Pair();var wait=Follow(k,m);
+   Managers.Inst.kingdom.isDaytime=true;Behaviour(a).latestGoto=8;Tick(m);
+   Near(-1,m._goalOffset,"restore original while leaving Follow2 during the day");
+   Managers.Inst.kingdom.isDaytime=false;Behaviour(a).latestGoto=2;Tick(m);
+   Near(-1,m._goalOffset,"old receipt cannot become active at dusk");
+   Check(ReferenceEquals(wait,m.LastWait),"guard never restarts the native goal");
+   Follow(k,m);Near(95.8f,Tick(m),"fresh SetGoal can acquire a new receipt");
+  });
   Test("Departure clears confirmation before outside Stand",()=>{
    var(k,a,m)=Pair();Follow(k,m);k.isCharging=true;k.transform.position=new(140);Tick(m);k.isCharging=false;Tick(m);Near(-1,m._goalOffset,"arbitrary outside Stand cannot inherit old defense confirmation");k._fsm.Current=Knight.State.GoToWall;Near(95.8f,Tick(m),"explicit home return reacquires");
   });

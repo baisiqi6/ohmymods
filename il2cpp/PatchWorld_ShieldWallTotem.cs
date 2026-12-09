@@ -5,9 +5,9 @@ using UnityEngine;
 namespace KingdomEnhancedMod;
 
 /// <summary>
-/// 盾墙雕像移植希腊（shieldwall-totem-028）。
+/// 北境盾墙图腾移植希腊（shieldwall-totem-028）与 PC 埃及（#383）。
 ///
-/// 需求：希腊世界激活北境的盾墙玩法——城墙旗帜旁出现可交互图腾（1 币），
+/// 需求：在移植世界激活北境的盾墙玩法——城墙旗帜旁出现可交互图腾（1 币），
 /// 付费后拉一支持盾武士队在墙外结阵并冲锋清怪（原生 Active Shield Wall）。
 /// 兵源 = 北境随从（PatchRoles_NorseSquad 转化的带盾弓箭手）。
 ///
@@ -19,7 +19,7 @@ namespace KingdomEnhancedMod;
 /// - Kingdom.cs:1953-1975：TrySpawnShieldWall（private）硬门
 ///   BiomeIndex != 3 return null（仅北境）；方法体 = Instantiate(active/passive
 ///   ShieldWallPrefab, position, identity, world.gameLayer) → SetSide →
-///   StartRecruiting → shieldWalls[side] = formation。绕法 = prefix：希腊 biome
+///   StartRecruiting → shieldWalls[side] = formation。绕法 = prefix：移植 biome
 ///   托管侧复刻方法体（去掉 biome 门）并 return false，其他 biome return true
 ///   放行原生（本文件 C 节）。这同时解锁三条原生路径：付费
 ///   （TrySpawnActiveShieldWall）、被动墙（CheckShouldSpawnShieldWall）、读档重建。
@@ -30,8 +30,8 @@ namespace KingdomEnhancedMod;
 /// - 返修实锤（2026-08-30 实机日志）：LoadAll&lt;PayableShieldWallActivator&gt; 按
 ///   根组件类型找不到图腾（"totem prefab not resolved"）——图腾是
 ///   border_norselands（北境 PayableBorder 换皮变体）的子物体，非独立根
-///   prefab。解析改为 LoadAll&lt;PayableBorder&gt; 找北境旗帜候选 → 取其
-///   GetComponentInChildren(true) 子组件（见 ResolveTotemPrefab）；挂载时
+///   prefab。解析先加载北境旗帜 → 取其 GetComponentInChildren(true) 子组件
+///   （见 ResolveTotemPrefab）；挂载时
 ///   Instantiate 该子物体的 gameObject（不克隆整个 border 再摘子物体）。
 /// - 付费语义：付一次拉一队（非开关），墙存活期间 IsPayable 恒 false 不可再付，
 ///   墙自毁后恢复可付；价格/冷却/交互全部原生继承。
@@ -40,32 +40,31 @@ namespace KingdomEnhancedMod;
 /// HasShield()（Archer.cs:748）——NorseSquad 转化的北境随从带 NpcShieldUser 且
 /// 程序化装盾，合格兵源。原生 Knight.CanJoinFormation 对盾墙没有盾/风格门，
 /// 会按高生命排序优先拉走普通骑士，而其普通无盾随从随后被 Archer 门拒绝，形成
-/// “非北境骑士单独守家”。本补丁在希腊盾墙候选阶段只允许北境风格骑士；其余
+/// “非北境骑士单独守家”。本补丁在移植盾墙候选阶段只允许北境风格骑士；其余
 /// Archer/Worker 仍走原生 HasShield 门，Recruit/盾牌姿态/Rush 生命周期不改。
 ///
 /// 已知风险（任务书 §9，验收观察项）：
 /// - shieldWalls[side] 判活依赖 Unity fake-null 在 Il2CppInterop 下的行为待实测
 ///   （若 fake-null 失效表现为墙自毁后图腾仍不可付——不处理，观察）。
-/// - 图腾/编队用北境美术（无希腊变体，用户已知情）。
+/// - 图腾/编队沿用北境美术。
 /// - 联机语义待实测（图腾双端注册 974/975 / Formation 同步）；单机优先：
 ///   prefix/postfix 无 HasWorldAuth 门（Setup/Pay 原生自带权威端逻辑）。
 /// </summary>
 public static class PatchWorld_ShieldWallTotem
 {
     // 名字匹配统一小写比较（资产名大小写惯例不作假设，日志仍打原始名）
-    private const string TotemNameMatchLower = "activeshieldwalltotem";
     private const string BorderNameMatchLower = "border";
     private const string NorseNameMatchLower = "norselands";
     private const string ActiveFormationNamePart = "ActiveShieldWallFormation";
     private const string PassiveFormationNamePart = "PassiveShieldWallFormation";
-    private const float PrefabRetryIntervalSeconds = 30f; // LoadAll 兜底限频（穷举重，NorseSquad 先例）
+    private const float PrefabRetryIntervalSeconds = 30f; // 资源查找兜底限频
 
     // ---- 惰性缓存（Resources 资产引用跨场景稳定，NorseSquad/FarmCats 先例）----
     private static PayableShieldWallActivator _totemPrefab;
     private static Formation _activeFormationPrefab;   // 仅 Kingdom 字段为 null 时的兜底
     private static Formation _passiveFormationPrefab;  // 仅 Kingdom 字段为 null 时的兜底
 
-    // ---- 各自独立的 LoadAll 重试窗口（互不阻塞：图腾解析失败不得静默吞掉一次付费）----
+    // ---- 各自独立的资源重试窗口（互不阻塞：图腾解析失败不得静默吞掉一次付费）----
     private static float _nextTotemRetryAt;
     private static float _nextActiveFormationRetryAt;
     private static float _nextPassiveFormationRetryAt;
@@ -77,35 +76,28 @@ public static class PatchWorld_ShieldWallTotem
     private static bool _loggedActiveFallback;
     private static bool _loggedPassiveFallback;
     private static bool _loggedNoFormationPrefab;
-    // 候选诊断（2026-09-23 用户报告"点亮守家图腾时旁边北境骑士未入墙、墙全工匠"）：
-    // 图腾征召会连续调用 CanJoinFormation（每骑士一次），把 2s 窗口内的连续过滤调用
-    // 视为一次征召 burst；下一次调用距上次 >2s 时先输出上一个 burst 的汇总再重置。
-    // 汇总=评估数/放行数/拦截数+拦截原因样本（≤6 条，KnightStyle.NorseGateReason）。
-    private static float _burstLastCallAt = -10f;
-    private static int _burstEvaluated, _burstPassed, _burstBlocked;
-    private static readonly System.Collections.Generic.List<string> _burstBlockReasons =
-        new System.Collections.Generic.List<string>();
-
     private static void LogInfo(string message)
     {
         KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[ShieldWallTotem] " + message);
     }
 
     // ============================================================
-    // B. PayableBorder.Setup postfix：希腊补挂 totem（放置）
+    // B. PayableBorder.Setup postfix：移植世界补挂 totem（放置）
     // ============================================================
 
     /// <summary>
-    /// 希腊 biome 且该旗帜尚无 activator（幂等）→ 解析 totem prefab →
+    /// 移植 biome 且该旗帜尚无 activator（幂等）→ 解析 totem prefab →
     /// Instantiate 为 border 子物体（worldPositionStays=false 继承 prefab 局部
     /// 坐标，与原生北境 border 预制体层级结构一致）→ activator.Setup(side)
     /// （原生网络注册 974/975 + payable 状态机）。
     /// </summary>
     internal static void HandleBorderSetup(PayableBorder border, Side side)
     {
-        // 仅希腊 biome（原生北境自带 totem，级联自处理；其他 biome 零影响）
-        if (BiomeHolder.Inst == null
-            || BiomeHolder.Inst.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return;
+        // 原生北境自带 totem，级联自处理；只有移植 biome 才补挂。
+        BiomeHolder biomeHolder = BiomeHolder.Inst;
+        if (biomeHolder == null) return;
+        int biomeIndex = biomeHolder.BiomeIndex;
+        if (!ShieldWallTotemPolicy.IsSupportedBiome(biomeIndex, BiomeHolder.GreeceBiomeIndex)) return;
         if (border == null || border.gameObject == null) return;
 
         // 幂等关键：已有 activator（本旗帜重复 Setup / 原生自带的情形）直接早退
@@ -156,7 +148,7 @@ public static class PatchWorld_ShieldWallTotem
         if (!logged)
         {
             if (side == Side.Left) _loggedTotemLeft = true; else _loggedTotemRight = true;
-            LogInfo("totem attached to " + side + " border banner");
+            LogInfo("totem attached to " + side + " border banner; biome=" + biomeIndex);
         }
     }
 
@@ -165,20 +157,20 @@ public static class PatchWorld_ShieldWallTotem
     // ============================================================
 
     /// <summary>
-    /// 希腊 biome 托管侧复刻原生方法体（Kingdom.cs:1953-1975 逐字，仅去掉
+    /// 移植 biome 在托管侧复刻原生方法体（Kingdom.cs:1953-1975 逐字，仅去掉
     /// biome 门）：Instantiate(prefab, position, identity, world.gameLayer) →
     /// SetSide → StartRecruiting → shieldWalls[side]=formation，return false。
     /// 其他 biome return true 放行原生（零影响）。prefab 双兜底：Kingdom 字段
-    /// （activeShieldWallPrefab/passiveShieldWallPrefab，希腊场景可能未序列化）
-    /// → Resources.LoadAll 按名；双兜底都 null → LogError 一次 + return true
+    /// （activeShieldWallPrefab/passiveShieldWallPrefab，移植场景可能未序列化）
+    /// → Resources 精确路径或窄目录；均未命中 → LogError 一次 + return true
     /// （放行原生 = 原生因 biome 门 return null，付费静默失败，降级可接受）。
     /// </summary>
     internal static bool HandleTrySpawnShieldWall(Kingdom kingdom, Vector3 position,
         Side side, Formation.FormationType type, ref Formation result)
     {
-        // 只在希腊 biome 改道；其他 biome（含原生北境）零影响放行原生
+        // 只在移植 biome 改道；其他 biome（含原生北境）放行原生。
         if (BiomeHolder.Inst == null
-            || BiomeHolder.Inst.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return true;
+            || !ShieldWallTotemPolicy.IsSupportedBiome(BiomeHolder.Inst.BiomeIndex, BiomeHolder.GreeceBiomeIndex)) return true;
         if (kingdom == null) return true;
 
         // ---- 原生方法体逐字复刻（去掉首项 biome 门）----
@@ -206,8 +198,7 @@ public static class PatchWorld_ShieldWallTotem
                 _loggedNoFormationPrefab = true;
                 KingdomEnhancedPlugin.Instance?.LogSource.LogError(
                     "[ShieldWallTotem] shield wall prefab unresolvable (Kingdom field + "
-                    + "Resources fallback both null); falling through to native (returns "
-                    + "null in greece) — payment will silently fail");
+                    + "Resources fallback both null); falling through to native");
             }
             return true;
         }
@@ -230,62 +221,32 @@ public static class PatchWorld_ShieldWallTotem
     }
 
     /// <summary>
-    /// 希腊移植盾墙只接受北境风格骑士。原生 Knight 对所有骑士都返回可加入，
+    /// 移植盾墙只接受北境风格骑士。原生 Knight 对所有骑士都返回可加入，
     /// 但普通骑士的无盾随从随后会被 Archer.CanJoinFormation 拒绝；在候选入口
     /// 收紧骑士类型即可让原生 Formation 继续完整负责排序、招募和回收。
     /// </summary>
     internal static void FilterShieldWallKnight(
         Knight knight, Formation.FormationType type, ref bool result)
     {
-        if (!result || knight == null || BiomeHolder.Inst == null
-            || BiomeHolder.Inst.BiomeIndex != BiomeHolder.GreeceBiomeIndex)
+        if (!result || (type != Formation.FormationType.ActiveShieldWall
+            && type != Formation.FormationType.PassiveShieldWall) || ReferenceEquals(knight, null))
             return;
-        if (type != Formation.FormationType.ActiveShieldWall
-            && type != Formation.FormationType.PassiveShieldWall)
+
+#if IL2CPP
+        int biomeIndex = Il2CppFastRead.BiomeIndex();
+#else
+        BiomeHolder biomeHolder = BiomeHolder.Inst;
+        int biomeIndex = biomeHolder != null ? biomeHolder.BiomeIndex : -1;
+#endif
+        if (biomeIndex < 0 || !ShieldWallTotemPolicy.IsSupportedBiome(biomeIndex, BiomeHolder.GreeceBiomeIndex))
             return;
-        RecordCandidate(knight);
         if (PatchRoles_KnightStyle.IsNorseStyleKnight(knight)) return;
 
         result = false;
     }
 
-    private static void RecordCandidate(Knight knight)
-    {
-        float now = Time.unscaledTime;
-        if (now - _burstLastCallAt > 2f)
-        {
-            if (_burstEvaluated > 0)
-                LogInfo("shield-wall recruitment burst: evaluated=" + _burstEvaluated
-                    + " passed=" + _burstPassed + " blocked=" + _burstBlocked
-                    + (_burstBlockReasons.Count > 0
-                        ? " blockReasons=" + string.Join(",", _burstBlockReasons.ToArray())
-                        : ""));
-            _burstEvaluated = _burstPassed = _burstBlocked = 0;
-            _burstBlockReasons.Clear();
-        }
-        _burstLastCallAt = now;
-        _burstEvaluated++;
-        string reason = PatchRoles_KnightStyle.NorseGateReason(knight);
-        if (reason == "norse-ok") _burstPassed++;
-        else
-        {
-            _burstBlocked++;
-            if (_burstBlockReasons.Count < 6) _burstBlockReasons.Add(reason);
-            // 即时行（10s 限频）：点亮图腾的当下就能看到第一个被拦骑士的原因；
-            // 汇总行在下次征召 burst 开始时补出完整画面。
-            if (Time.unscaledTime - _lastImmediateBlockLog > 10f)
-            {
-                _lastImmediateBlockLog = Time.unscaledTime;
-                LogInfo("shield-wall knight blocked now: reason=" + reason
-                    + " (burst so far evaluated=" + _burstEvaluated + ")");
-            }
-        }
-    }
-
-    private static float _lastImmediateBlockLog = -10f;
-
     // ============================================================
-    // prefab 解析（Resources.LoadAll + 30s 限频，NorseSquad 先例）
+    // prefab 解析（精确路径 + 窄目录兜底，30s 限频）
     // ============================================================
 
     /// <summary>
@@ -294,14 +255,8 @@ public static class PatchWorld_ShieldWallTotem
     /// LoadAll&lt;PayableShieldWallActivator&gt; 按根组件类型找不到图腾：图腾是
     /// border_norselands（北境 PayableBorder 换皮变体）的子物体，不是独立根
     /// 资产。改为从北境旗帜 prefab 取子组件：
-    /// - 主路径：LoadAll&lt;PayableBorder&gt; 名含 "border" 且 "norselands" 的候选
-    ///   逐个试 GetComponentInChildren&lt;PayableShieldWallActivator&gt;(true)（含
-    ///   inactive 子物体——图腾在旗帜 prefab 里可能被序列化为默认隐藏），命中
-    ///   即缓存该子物体上的 activator 组件引用（Resources 资产引用跨场景稳定，
-    ///   NorseSquad 先例）；
-    /// - 兜底：LoadAll&lt;GameObject&gt; 名含 "activeshieldwalltotem" 或
-    ///   "border_norselands"（LoadAll 只返回根资产：前者理论命中独立 totem
-    ///   prefab——若存在；后者命中北境旗帜 prefab 根），同 GetComponentInChildren。
+    /// - 主路径：精确加载 Border_norselands，查找子物体上的 activator（含 inactive）。
+    /// - 兜底：仅在北境建筑目录按原名称规则筛选 PayableBorder，再查找子物体。
     /// Instantiate 策略（最简可靠，见 HandleBorderSetup）：挂载时 Instantiate 该
     /// totem 子物体的 gameObject——不克隆整个 border prefab 再摘子物体（那会
     /// 触发北境旗帜全套 Awake/OnEnable 副作用再销毁，多风险零收益）。
@@ -314,9 +269,20 @@ public static class PatchWorld_ShieldWallTotem
         _nextTotemRetryAt = Time.time + PrefabRetryIntervalSeconds;
         try
         {
-            // ---- 主路径：北境旗帜 prefab（border_norselands）的 totem 子物体 ----
-            var borders = Resources.LoadAll<PayableBorder>("");
-            for (int i = 0; i < borders.Length; i++)
+            const string directory = "Prefabs/Buildings and Interactive/Norselands";
+            GameObject prefab = Resources.Load<GameObject>(directory + "/Border_norselands");
+            PayableShieldWallActivator direct =
+                prefab != null ? prefab.GetComponentInChildren<PayableShieldWallActivator>(true) : null;
+            if (direct != null && direct.gameObject != null)
+            {
+                _totemPrefab = direct;
+                LogInfo("resolved totem prefab: border '" + prefab.name
+                    + "' child '" + direct.gameObject.name + "'");
+                return _totemPrefab;
+            }
+
+            var borders = Resources.LoadAll<PayableBorder>(directory);
+            for (int i = 0; borders != null && i < borders.Length; i++)
             {
                 PayableBorder candidate = borders[i];
                 if (candidate == null || candidate.gameObject == null) continue;
@@ -334,26 +300,6 @@ public static class PatchWorld_ShieldWallTotem
                     + "' child '" + activator.gameObject.name + "'");
                 return _totemPrefab;
             }
-
-            // ---- 兜底：LoadAll<GameObject> 按名（独立 totem prefab 或北境旗帜根）----
-            var objects = Resources.LoadAll<GameObject>("");
-            for (int i = 0; i < objects.Length; i++)
-            {
-                GameObject candidate = objects[i];
-                if (candidate == null) continue;
-                string lower = candidate.name.ToLowerInvariant();
-                if (!lower.Contains(TotemNameMatchLower)
-                    && !lower.Contains(BorderNameMatchLower + "_" + NorseNameMatchLower)) continue;
-
-                PayableShieldWallActivator activator =
-                    candidate.GetComponentInChildren<PayableShieldWallActivator>(true);
-                if (activator == null || activator.gameObject == null) continue;
-
-                _totemPrefab = activator;
-                LogInfo("resolved totem prefab (fallback): object '" + candidate.name
-                    + "' child '" + activator.gameObject.name + "'");
-                return _totemPrefab;
-            }
         }
         catch (Exception e)
         {
@@ -366,8 +312,7 @@ public static class PatchWorld_ShieldWallTotem
     /// <summary>
     /// 编队 prefab 兜底解析（任务书实锤 4）：希腊场景 Kingdom 的
     /// activeShieldWallPrefab/passiveShieldWallPrefab 可能为 null（场景序列化
-    /// grep 不可验），null 时 Resources.LoadAll&lt;Formation&gt; 按资产名
-    /// （"ActiveShieldWallFormation"/"PassiveShieldWallFormation"）赋给本地使用。
+    /// grep 不可验），null 时精确加载对应的 Formation prefab，未命中才扫 Objects 目录。
     /// 命中时一次性 LogWarning 提示走了兜底。
     /// </summary>
     private static Formation ResolveFormationPrefab(bool active)
@@ -383,13 +328,24 @@ public static class PatchWorld_ShieldWallTotem
         string namePart = active ? ActiveFormationNamePart : PassiveFormationNamePart;
         try
         {
-            var all = Resources.LoadAll<Formation>("");
-            for (int i = 0; i < all.Length; i++)
+            GameObject prefab = Resources.Load<GameObject>(active
+                ? "Prefabs/Objects/ActiveShieldWallFormation"
+                : "Prefabs/Objects/PassiveShieldWallFormation");
+            Formation candidate = prefab != null ? prefab.GetComponent<Formation>() : null;
+            if (candidate == null)
             {
-                Formation candidate = all[i];
-                if (candidate == null || candidate.gameObject == null) continue;
-                if (!candidate.gameObject.name.Contains(namePart)) continue;
-
+                var all = Resources.LoadAll<Formation>("Prefabs/Objects");
+                for (int i = 0; all != null && i < all.Length; i++)
+                {
+                    Formation item = all[i];
+                    if (item == null || item.gameObject == null) continue;
+                    if (!item.gameObject.name.Contains(namePart)) continue;
+                    candidate = item;
+                    break;
+                }
+            }
+            if (candidate != null)
+            {
                 if (active) _activeFormationPrefab = candidate;
                 else _passiveFormationPrefab = candidate;
 
@@ -400,10 +356,9 @@ public static class PatchWorld_ShieldWallTotem
                     else _loggedPassiveFallback = true;
                     KingdomEnhancedPlugin.Instance?.LogSource.LogWarning(
                         "[ShieldWallTotem] kingdom." + (active ? "active" : "passive")
-                        + "ShieldWallPrefab was null in greece scene; resolved via "
+                        + "ShieldWallPrefab was null; resolved via "
                         + "Resources fallback: " + candidate.gameObject.name);
                 }
-                break;
             }
         }
         catch (Exception e)
@@ -417,8 +372,8 @@ public static class PatchWorld_ShieldWallTotem
 
 /// <summary>
 /// 放置宿主：PayableBorder.Setup(Side) postfix。原生级联
-/// GetComponentInChildren&lt;PayableShieldWallActivator&gt;()?.Setup(side) 对希腊
-/// border_greece（无 totem 子物体）是 no-op——postfix 在此之后补挂。Setup 为
+/// GetComponentInChildren&lt;PayableShieldWallActivator&gt;()?.Setup(side) 在旗帜无
+/// totem 子物体时是 no-op——postfix 在移植 biome 补挂。Setup 为
 /// public（nameof 可用）。逻辑与门控在 PatchWorld_ShieldWallTotem.HandleBorderSetup。
 /// </summary>
 [HarmonyPatch(typeof(PayableBorder), nameof(PayableBorder.Setup))]
@@ -443,7 +398,7 @@ public static class PayableBorder_Setup_ShieldWallTotem_Patch
 /// <summary>
 /// biome 门绕过宿主：Kingdom.TrySpawnShieldWall prefix（原生 private，
 /// 字符串名补丁——PatchWorld_Level.GenerateInternal 同款先例）。原生硬门
-/// BiomeIndex != 3 return null；prefix 仅在希腊 biome 托管侧复刻方法体并
+/// BiomeIndex != 3 return null；prefix 仅在移植 biome 托管侧复刻方法体并
 /// return false，其他 biome return true 零影响。这同时解锁付费/被动墙/读档
 /// 重建三条原生调用路径（都汇聚到本方法）。单机语义优先：无 HasWorldAuth 门
 /// （原生 Setup/Pay 自带权威端逻辑）；联机待实测（类注释已知边界）。
@@ -471,7 +426,7 @@ public static class Kingdom_TrySpawnShieldWall_ShieldWallTotem_Patch
 }
 
 /// <summary>
-/// 修正希腊守家图腾的骑士候选：只改盾墙两种 FormationType，普通集结、冲锋、
+/// 收紧移植盾墙的骑士候选：只改盾墙两种 FormationType，普通集结、冲锋、
 /// 船队和原生北境完全不受影响。Postfix 只会把 true 收紧为 false。
 /// </summary>
 [HarmonyPatch(typeof(Knight), nameof(Knight.CanJoinFormation))]
@@ -491,6 +446,97 @@ public static class Knight_CanJoinFormation_ShieldWallTotem_Patch
         {
             KingdomEnhancedPlugin.Instance?.LogSource.LogError(
                 "[ShieldWallTotem/knight-filter] " + e);
+        }
+    }
+}
+
+internal static class ShieldWallTotemPolling
+{
+    private static readonly ShieldWallPollCache Cache = new();
+    [ThreadStatic] private static int _canPayDepth;
+
+    private static float Now()
+    {
+#if IL2CPP
+        return Il2CppFastRead.UnscaledTimeNow();
+#else
+        return Time.unscaledTime;
+#endif
+    }
+
+    private static bool IsLive(UnityEngine.Object obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(obj);
+#else
+        return obj != null;
+#endif
+    }
+
+    private static IntPtr CurrentWorld()
+    {
+        Managers managers = Managers.Inst;
+        if (!IsLive(managers)) return IntPtr.Zero;
+        World world = managers.world;
+        return IsLive(world) ? world.Pointer : IntPtr.Zero;
+    }
+
+    [HarmonyPatch(typeof(PayableShieldWallActivator), "IsPayable")]
+    private static class IsPayablePatch
+    {
+        [HarmonyPrefix]
+        private static bool Prefix(PayableShieldWallActivator __instance, ref bool __result)
+        {
+            if (ModConfig.Enabled?.Value != true || !IsLive(__instance) || _canPayDepth > 0)
+                return true;
+            if (!Cache.TryGet(__instance.Pointer, CurrentWorld(), Now(), out bool cached))
+                return true;
+            __result = cached;
+            return false;
+        }
+
+        [HarmonyPostfix]
+        private static void Postfix(PayableShieldWallActivator __instance, bool __result, bool __runOriginal)
+        {
+            // Cache hits also run postfixes. Only a real evaluation can renew the TTL.
+            if (__runOriginal && ModConfig.Enabled?.Value == true && IsLive(__instance))
+                Cache.Store(__instance.Pointer, CurrentWorld(), Now(), __result);
+        }
+    }
+
+    [HarmonyPatch(typeof(PayableShieldWallActivator), nameof(PayableShieldWallActivator.CanPay))]
+    private static class CanPayPatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix() => _canPayDepth++;
+
+        [HarmonyFinalizer]
+        private static void Finalizer()
+        {
+            if (_canPayDepth > 0)
+                _canPayDepth--;
+        }
+    }
+
+    [HarmonyPatch(typeof(PayableShieldWallActivator), nameof(PayableShieldWallActivator.Pay))]
+    private static class PayPatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(PayableShieldWallActivator __instance)
+        {
+            if (!ReferenceEquals(__instance, null))
+                Cache.Invalidate(__instance.Pointer);
+        }
+    }
+
+    [HarmonyPatch(typeof(PayableShieldWallActivator), "OnDisable")]
+    private static class OnDisablePatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix(PayableShieldWallActivator __instance)
+        {
+            if (!ReferenceEquals(__instance, null))
+                Cache.Invalidate(__instance.Pointer);
         }
     }
 }

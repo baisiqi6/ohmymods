@@ -16,7 +16,7 @@ namespace UnityEngine
   static int nextId;
   public int Id=Interlocked.Increment(ref nextId), ComponentReads;
   public bool activeInHierarchy=true;
-  public string name="Peasant";
+  public string name="Peasant", tag="Untagged";
   public Scene scene=new(){handle=10};
   public Transform transform;
   readonly List<Component> components=new();
@@ -50,6 +50,13 @@ namespace UnityEngine
   public GUIStyle(){}public GUIStyle(GUIStyle other){FontChain=other.FontChain;}
  }
  public class GUISkin {public GUIStyle label=new(){FontChain=new object()};}
+ public class GUIContent
+ {
+  public static int CreatedCount,TextSetCount;
+  private string _text;
+  public GUIContent(string text){CreatedCount++;_text=text;}
+  public string text {get=>_text;set{TextSetCount++;_text=value;}}
+ }
  public static class Screen {public static int width=1280,height=720;}
  public static class Mathf {public static float Min(float a,float b)=>MathF.Min(a,b);public static float Max(float a,float b)=>MathF.Max(a,b);public static float Clamp(float x,float a,float b)=>Math.Clamp(x,a,b);}
  public static class GUI
@@ -57,7 +64,10 @@ namespace UnityEngine
   public static GUISkin skin=new();public static Color color,contentColor,backgroundColor;
   public static Matrix4x4 matrix=new(){sx=1,sy=1};public static bool enabled,changed;public static int depth;
   public static bool ThrowLabel;public static readonly List<(Rect Rect,string Text,GUIStyle Style,Matrix4x4 Matrix)> Labels=new();
-  public static void Label(Rect r,string text,GUIStyle style){if(ThrowLabel)throw new InvalidOperationException("injected GUI fault");Labels.Add((r,text,style,matrix));}
+  public static int StringLabelCalls;
+  public static void Label(Rect r,string text,GUIStyle style){StringLabelCalls++;RecordLabel(r,text,style);}
+  public static void Label(Rect r,GUIContent content,GUIStyle style)=>RecordLabel(r,content.text,style);
+  private static void RecordLabel(Rect r,string text,GUIStyle style){if(ThrowLabel)throw new InvalidOperationException("injected GUI fault");Labels.Add((r,text,style,matrix));}
  }
 }
 

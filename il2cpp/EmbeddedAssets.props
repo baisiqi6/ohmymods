@@ -25,6 +25,8 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MusketeerGun.png" LogicalName="KingdomEnhancedMod.MusketeerGun.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MusketeerBullet.png" LogicalName="KingdomEnhancedMod.MusketeerBullet.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/CoinCourierBAtlas.png" LogicalName="KingdomEnhancedMod.CoinCourierBAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmMailboxAtlas.png" LogicalName="KingdomEnhancedMod.FarmMailboxAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPigeonAtlas.png" LogicalName="KingdomEnhancedMod.FarmPigeonAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/BankAssistantClerk.png" LogicalName="KingdomEnhancedMod.BankAssistantClerk.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/BankAssistantCaravan.png" LogicalName="KingdomEnhancedMod.BankAssistantCaravan.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/BankAssistantSteward.png" LogicalName="KingdomEnhancedMod.BankAssistantSteward.png" />
@@ -34,6 +36,7 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KnightStylePreview2.png" LogicalName="KingdomEnhancedMod.KnightStylePreview2.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KnightStylePreview3.png" LogicalName="KingdomEnhancedMod.KnightStylePreview3.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KnightStylePreview4.png" LogicalName="KingdomEnhancedMod.KnightStylePreview4.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KnightStylePreview5.png" LogicalName="KingdomEnhancedMod.KnightStylePreview5.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapExtensionIsland.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIsland.png" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapExtensionIslandCrescent.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIslandCrescent.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapRainbowPony.png" LogicalName="KingdomEnhancedMod.KEM_MapRainbowPony.png" />

@@ -2,7 +2,7 @@
     <!-- 跨架构配置：Debug/BIE6_IL2CPP/Release → net6.0 + IL2CPP 宏；BIE6_Mono → netstandard2.1 + MONO 宏
          （抄自 KingdomMod/ProjectSettings.shared.props，去掉了 MinVer 版本号机制） -->
     <PropertyGroup>
-        <!-- Explicit game interop version; never auto-detected. Supported: 2.4.0 (default), 2.4.3. -->
+        <!-- Explicit game interop version; never auto-detected. Supported: 2.4.0 (default), 2.4.3, 2.4.8, 2.5.0. -->
         <GameInteropVersion Condition="'$(GameInteropVersion)' == ''">2.4.0</GameInteropVersion>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
@@ -28,19 +28,34 @@
     <PropertyGroup Condition="'$(GameInteropVersion)' == '2.4.3'">
         <DefineConstants>$(DefineConstants);KTC_GAME_243</DefineConstants>
     </PropertyGroup>
+    <PropertyGroup Condition="'$(GameInteropVersion)' == '2.4.8'">
+        <DefineConstants>$(DefineConstants);KTC_GAME_248</DefineConstants>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(GameInteropVersion)' == '2.5.0'">
+        <DefineConstants>$(DefineConstants);KTC_GAME_250</DefineConstants>
+    </PropertyGroup>
 
     <!-- 版本与配置宏在 CoreCompile 前按最终属性校验。GameInteropVersion 若在 Import 之后被 wrapper
-         赋值，上面的 KTC_GAME_243 条件组已经错过，不能只靠求值顺序保证。 -->
+         赋值，上面的版本宏条件组已经错过，不能只靠求值顺序保证。 -->
     <Target Name="KTCValidateGameInteropVersion" BeforeTargets="CoreCompile">
         <PropertyGroup>
             <_KTCNormalizedDefines>;$(DefineConstants.Replace(',', ';').Replace(' ', ''));</_KTCNormalizedDefines>
         </PropertyGroup>
-        <Error Condition="'$(GameInteropVersion)' != '2.4.0' and '$(GameInteropVersion)' != '2.4.3'"
-               Text="Unsupported GameInteropVersion '$(GameInteropVersion)'. Supported values: 2.4.0, 2.4.3." />
+        <Error Condition="'$(GameInteropVersion)' != '2.4.0' and '$(GameInteropVersion)' != '2.4.3' and '$(GameInteropVersion)' != '2.4.8' and '$(GameInteropVersion)' != '2.5.0'"
+               Text="Unsupported GameInteropVersion '$(GameInteropVersion)'. Supported values: 2.4.0, 2.4.3, 2.4.8, 2.5.0." />
         <Error Condition="'$(GameInteropVersion)' == '2.4.3' and !$(_KTCNormalizedDefines.Contains(';KTC_GAME_243;'))"
                Text="GameInteropVersion 2.4.3 requires the KTC_GAME_243 compile symbol, but DefineConstants is '$(DefineConstants)'. Set GameInteropVersion before importing ProjectSettings.shared.props, or pass it on the MSBuild command line." />
-        <Error Condition="'$(GameInteropVersion)' == '2.4.0' and $(_KTCNormalizedDefines.Contains(';KTC_GAME_243;'))"
-               Text="GameInteropVersion 2.4.0 must not define KTC_GAME_243, but DefineConstants is '$(DefineConstants)'." />
+        <Error Condition="'$(GameInteropVersion)' == '2.4.8' and !$(_KTCNormalizedDefines.Contains(';KTC_GAME_248;'))"
+               Text="GameInteropVersion 2.4.8 requires the KTC_GAME_248 compile symbol, but DefineConstants is '$(DefineConstants)'. Set GameInteropVersion before importing ProjectSettings.shared.props, or pass it on the MSBuild command line." />
+        <Error Condition="'$(GameInteropVersion)' == '2.5.0' and !$(_KTCNormalizedDefines.Contains(';KTC_GAME_250;'))"
+               Text="GameInteropVersion 2.5.0 requires the KTC_GAME_250 compile symbol, but DefineConstants is '$(DefineConstants)'. Set GameInteropVersion before importing ProjectSettings.shared.props, or pass it on the MSBuild command line." />
+        <Error Condition="'$(GameInteropVersion)' != '2.4.3' and $(_KTCNormalizedDefines.Contains(';KTC_GAME_243;'))"
+               Text="GameInteropVersion $(GameInteropVersion) must not define KTC_GAME_243, but DefineConstants is '$(DefineConstants)'." />
+        <Error Condition="'$(GameInteropVersion)' != '2.4.8' and $(_KTCNormalizedDefines.Contains(';KTC_GAME_248;'))"
+               Text="GameInteropVersion $(GameInteropVersion) must not define KTC_GAME_248, but DefineConstants is '$(DefineConstants)'." />
+        <Error Condition="'$(GameInteropVersion)' != '2.5.0' and $(_KTCNormalizedDefines.Contains(';KTC_GAME_250;'))"
+               Text="GameInteropVersion $(GameInteropVersion) must not define KTC_GAME_250, but DefineConstants is '$(DefineConstants)'." />
         <Error Condition="'$(Configuration)' == 'Release' and '$(Optimize)' != 'true'"
                Text="Release must set Optimize=true; got '$(Optimize)'." />
         <Error Condition="'$(Configuration)' == 'Release' and !$(_KTCNormalizedDefines.Contains(';IL2CPP;'))"

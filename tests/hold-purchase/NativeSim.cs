@@ -326,6 +326,24 @@ internal sealed class Env
         Managers.payables.All.Add(ammo); return ammo;
     }
 
+    internal Wharf AddWharf(int parts)
+    {
+        const float x = 30f;
+        NewTransform(x, Layer, out GameObject go);
+        go.Scene = Layer.gameObject.Scene;
+        var wharf = new Wharf
+        {
+            Price = 2,
+            PayPointX = x,
+            Pointer = Ptr(0x60000 + _nextId * 0x10),
+            AfterPerformPay = hooked => PatchPlayer_HoldPurchase.OnPerformPay(hooked)
+        };
+        for (int i = 0; i < parts; i++) wharf._availableParts.Add(i);
+        go.Attach(wharf);
+        Managers.payables.All.Add(wharf);
+        return wharf;
+    }
+
     /// <summary>Generic PayableComponent shop (no native shop tag, no FireTower owner).</summary>
     internal PayableComponent AddComponentShop(string tag, float x, int price, int limit)
     {

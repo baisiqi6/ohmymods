@@ -22,11 +22,19 @@ public class RectOffset {public RectOffset(int a,int b,int c,int d){}}
 public class Font {public string name="native";} public class GUIStyleState {public Color textColor;}
 public class GUIStyle {public int fontSize=20;public FontStyle fontStyle;public TextAnchor alignment;public RectOffset padding,margin;public bool wordWrap,richText;public TextClipping clipping;public GUIStyleState normal=new();public object FontChain=new();public GUIStyle(){}public GUIStyle(GUIStyle s){FontChain=s.FontChain;}}
 public class GUISkin {public GUIStyle label=new();public Font font=new();}
+public class GUIContent {
+public static int CreatedCount,TextSetCount;
+private string _text;
+public GUIContent(string text){CreatedCount++;_text=text;}
+public string text {get=>_text;set{TextSetCount++;_text=value;}}
+}
 public static class GUI {
 public static GUISkin skin=new(); public static Color color,contentColor,backgroundColor;public static Matrix4x4 matrix;public static bool enabled,changed;public static int depth;
 public record Drawn(Rect Rect,string Text,int FontSize,object FontChain,float Scale);
-public static List<Drawn> Labels=new();public static string ThrowOnText;
-public static void Label(Rect r,string text,GUIStyle style){if(text==ThrowOnText)throw new Exception("GUI label fault");Labels.Add(new(r,text,style.fontSize,style.FontChain,matrix.scale));}
+public static List<Drawn> Labels=new();public static string ThrowOnText;public static int StringLabelCalls;
+public static void Label(Rect r,string text,GUIStyle style){StringLabelCalls++;RecordLabel(r,text,style);}
+public static void Label(Rect r,GUIContent content,GUIStyle style)=>RecordLabel(r,content.text,style);
+private static void RecordLabel(Rect r,string text,GUIStyle style){if(text==ThrowOnText)throw new Exception("GUI label fault");Labels.Add(new(r,text,style.fontSize,style.FontChain,matrix.scale));}
 }
 public enum TextureFormat {RGBA32} public enum HideFlags {HideAndDontSave} public enum TextureWrapMode {Clamp} public enum FilterMode {Point}
 public class Texture2D:Object {public HideFlags hideFlags;public TextureWrapMode wrapMode;public FilterMode filterMode;public int width,height;public Color[] Pixels;public Texture2D(int w,int h,TextureFormat f,bool m){width=w;height=h;}public void SetPixels(Color[] p){Pixels=p;}public void Apply(bool a,bool b){}}

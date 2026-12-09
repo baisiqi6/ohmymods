@@ -30,12 +30,12 @@ namespace UnityEngine
  }
  public class Transform:Component{public Vector3 position,localScale=Vector3.one;}
  public struct Vector3{public float x,y,z;public Vector3(float x,float y=0,float z=0){this.x=x;this.y=y;this.z=z;}public static Vector3 one=>new(1,1,1);}
- public static class Mathf{public static float Abs(float a)=>MathF.Abs(a);public static float Min(float a,float b)=>MathF.Min(a,b);public static float Max(float a,float b)=>MathF.Max(a,b);public static bool Approximately(float a,float b)=>MathF.Abs(a-b)<.00001f;public static float Sign(float a)=>a<0?-1:1;}
+ public static class Mathf{public static int FloorToInt(float a)=>(int)MathF.Floor(a);public static float Abs(float a)=>MathF.Abs(a);public static float Min(float a,float b)=>MathF.Min(a,b);public static float Max(float a,float b)=>MathF.Max(a,b);public static bool Approximately(float a,float b)=>MathF.Abs(a-b)<.00001f;public static float Sign(float a)=>a<0?-1:1;}
  // sweep 的生产式 Random.Range(DepthClampRange - 2f, DepthClampRange) 由 NextFraction
  // 取两界值，验证目标始终落在 ≤Cap 带内。
  public static class Random{public static float NextFraction=0f;public static float Range(float min,float max)=>min+(max-min)*NextFraction;}
  // 深度钳制 pass（archerband 抽取真身）读 3s 节拍时钟；测试按需推进。
- public static class Time{public static float unscaledTime;}
+ public static class Time{public static float unscaledTime,time;}
 }
 public enum Side{Neutral=0,Left=-1,Right=1}
 public class Character:UnityEngine.Component{public bool inert,grabbed,isStationary;}
@@ -43,11 +43,14 @@ public class Damageable:UnityEngine.Component{public bool isDead;}
 public class Formation:UnityEngine.Component{public bool IsShieldWall;}
 public class GuardSlot{}
 public class Embarkee{public bool IsEmbarked,IsTargetingEmbarkable;public object EmbarkableTarget;}
+public struct FloatRange{public float min,max;}
 public class Knight:UnityEngine.MonoBehaviour{public Side side=Side.Right;}
 public class Archer:UnityEngine.MonoBehaviour
 {
  public Side _guardSide=Side.Right;public Knight _knight;public bool inGuardSlot;public GuardSlot _guardSlot;
  public Character _character;public Damageable _damageable;public Embarkee _embarkee=new();public Mover _mover;
+ public FloatRange borderHuntRange;
+ public float returnToWallTime=23f;
  public Formation Formation;public Coatsink.Common.Haglet behaviour=new(){latestGoto=8};
  public int _guardDepth;public float _minDistanceFromWall=1,_unitSpacingAtWall=1,_guardRandomOffset,walkSpeed=2,runSpeed=6,knightFollowDistance=1;
  // 身份/门旗（生产谓词在替身里按旗取值）。
@@ -60,22 +63,27 @@ public class Director{public float currentTime=20f;}
 public class Kingdom:UnityEngine.MonoBehaviour
 {
  public float Left=-100f,Right=100f;
+ public bool isSafe=true;
  public List<Archer> Archers=new();
  public float GetBorderSideIntact(Side side)=>side==Side.Left?Left:Right;
+ public float GetBorderSide(Side side)=>GetBorderSideIntact(side);
 }
 public class Managers{public static Managers Inst=new();public Kingdom kingdom=new GameObjectHolder().Kingdom;public Director director=new();private class GameObjectHolder{public Kingdom Kingdom=new UnityEngine.GameObject().AddComponent<Kingdom>();}}
 public static class NetworkBigBoss{public static bool HasWorldAuth=true;}
 public class Mover:UnityEngine.Component
 {
  public enum OffsetMode{Distance,Formation,Strict}
+ public enum GoalMode{Off,Position,Object}
  public delegate bool FloatPrefixDelegate(Mover mover,float goal,ref float speed);
  public static FloatPrefixDelegate FloatIntercept;
  public int NativeFloatGoals,ObjectGoals;public float Goal,Speed;
+ public GoalMode goalMode;public float _goalPosition;public Coatsink.Common.HagletValue<bool> _movingToGoal=new();
  public UnityEngine.GameObject ObjectGoal;public float ObjectSpeed,ObjectOffset;public OffsetMode ObjectMode;
  public void SetGoal(float goal,float speed)
  {
   if(FloatIntercept!=null&&!FloatIntercept(this,goal,ref speed))return; // 前缀改写：由嵌套调用落点
   NativeFloatGoals++;Goal=goal;Speed=speed;
+  goalMode=GoalMode.Position;_goalPosition=goal;_movingToGoal.value=true;
  }
  public void SetGoal(UnityEngine.GameObject goal,float speed,float offset=0,OffsetMode mode=OffsetMode.Distance)
  { ObjectGoals++;ObjectGoal=goal;ObjectSpeed=speed;ObjectOffset=offset;ObjectMode=mode; }
@@ -83,6 +91,7 @@ public class Mover:UnityEngine.Component
 namespace Coatsink.Common
 {
  public class Haglet:UnityEngine.Object{public int latestGoto=2;public bool started=true;}
+ public class HagletValue<T>{public T value;}
 }
 namespace KingdomEnhancedMod
 {
@@ -90,6 +99,7 @@ namespace KingdomEnhancedMod
  // 身份谓词按替身旗取值（生产实现各有真实来源，本套件不重复它们）。
  public static class PatchRoles_Crossbowman{public static bool IsCrossbowman(Archer a)=>a!=null&&a.Crossbow;}
  public static class MusketeerIdentity{public static bool IsUnit(Archer a)=>a!=null&&a.Musketeer;}
+ public static class HeavyShieldIdentity{public static bool IsKnownCareerRoot(UnityEngine.GameObject go)=>false;}
  // 深度钳制 pass（archerband 抽取真身）读取的共享扫描缓存：本套件用可设数组替身。
  public static class UnitScanCache{public static Archer[] Archers;public static Archer[] GetArchers(float maxAgeSec=3f)=>Archers;}
  public static class HeroArcherRuntime{public static bool IsHero(Archer a)=>a!=null&&a.Hero;}

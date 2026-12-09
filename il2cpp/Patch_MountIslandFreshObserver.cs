@@ -135,11 +135,13 @@ namespace KingdomEnhancedMod
                     case MountIslandRequestEntryAction.SealInitial:
                         {
                             // state 0 = 新请求边界：撤旧 envelope/票据（R5 next-state0 语义）。
-                            if (!TryBuildEnvelope(instance, out MountIslandRequestEnvelope envelope, out detail))
+                            if (!TryBuildEnvelope(instance, out MountIslandRequestEnvelope envelope, out detail,
+                                    out bool outOfExtensionScope))
                             {
                                 if (Gate.Generation == prefixGeneration) Gate.Revoke();
                                 EntryTracker.ObserveGeneration(Gate.Generation);
-                                LogError("state 0 envelope not sealed; this request stays Unknown: " + detail);
+                                if (!outOfExtensionScope)
+                                    LogError("state 0 envelope not sealed; this request stays Unknown: " + detail);
                                 return false;
                             }
                             if (!Gate.TrySealEnvelope(envelope))
@@ -171,15 +173,17 @@ namespace KingdomEnhancedMod
                     case MountIslandRequestEntryAction.SealNewGeneration:
                         {
                             // PC1 合法复用/restart：在 Native 原执行之前读取当前前像并封印新代次。
-                            if (!TryBuildEnvelope(instance, out MountIslandRequestEnvelope envelope, out detail))
+                            if (!TryBuildEnvelope(instance, out MountIslandRequestEnvelope envelope, out detail,
+                                    out bool outOfExtensionScope))
                             {
                                 MountIslandRouteFence fence = EvaluateAttempt(instance, snapshotOk: true,
                                     prefixGeneration: prefixGeneration);
                                 MountIslandAdapterRouteFence.ApplyRevocation(Gate, fence);
                                 if (MountIslandAdapterRouteFence.CanRevoke(fence)) EntryTracker.Clear();
                                 else EntryTracker.ObserveGeneration(Gate.Generation);
-                                LogError("state 1 new request envelope not sealed (fence=" + fence
-                                    + ", preState=" + input.PreState + "): " + detail);
+                                if (!outOfExtensionScope)
+                                    LogError("state 1 new request envelope not sealed (fence=" + fence
+                                        + ", preState=" + input.PreState + "): " + detail);
                                 return false;
                             }
                             if (!Gate.TrySealEnvelope(envelope))
@@ -367,9 +371,11 @@ namespace KingdomEnhancedMod
                 {
                     MountIslandAdapterRouteFence.ApplyRevocation(Gate, fence);
                     if (MountIslandAdapterRouteFence.CanRevoke(fence)) EntryTracker.Clear();
-                    LogError("advance Abort (mutated/skipped/invalid postState/no envelope; preState="
-                        + observation.PreState + " postState=" + (postOk ? postState.ToString() : "read-fault")
-                        + " fence=" + fence + ")");
+                    if (fence != MountIslandRouteFence.NoEnvelope || !observation.SnapshotReadOk || !postOk
+                        || (observation.RequestChallengeId == 0 && MountIslandSplitPolicy.IsExtensionLand(observation.RequestLand)))
+                        LogError("advance Abort (mutated/skipped/invalid postState/no envelope; preState="
+                            + observation.PreState + " postState=" + (postOk ? postState.ToString() : "read-fault")
+                            + " fence=" + fence + ")");
                     return;
                 }
 
@@ -928,10 +934,11 @@ internal static void OnAborted(IslandSaveData.__TryLoad_d__54 instance, MoveNext
         }
 
         private static bool TryBuildEnvelope(IslandSaveData.__TryLoad_d__54 instance,
-            out MountIslandRequestEnvelope envelope, out string detail)
+            out MountIslandRequestEnvelope envelope, out string detail, out bool outOfExtensionScope)
         {
             envelope = default;
             detail = "unreadable";
+            outOfExtensionScope = false;
             // Spend at entry even if a getter faults or this request fails scope. A retry cannot reacquire it.
             MountIslandDeparturePreimage departure = Departures.TakePending();
             try
@@ -939,8 +946,8 @@ internal static void OnAborted(IslandSaveData.__TryLoad_d__54 instance, MoveNext
                 int campaignIndex = instance.campaignIndex;
                 int challengeId = instance.challengeId;
                 int land = instance.land;
-                if (challengeId != 0) { detail = "challenge != 0"; return false; }
-                if (!MountIslandSplitPolicy.IsExtensionLand(land)) { detail = "not extension land " + land; return false; }
+                if (challengeId != 0) { detail = "challenge != 0"; outOfExtensionScope = true; return false; }
+                if (!MountIslandSplitPolicy.IsExtensionLand(land)) { detail = "not extension land " + land; outOfExtensionScope = true; return false; }
                 GlobalSaveData global = GlobalSaveData.loaded;
                 if (global == null) { detail = "loaded global missing"; return false; }
                 if (global.InChallenge) { detail = "in-challenge"; return false; }

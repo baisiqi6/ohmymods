@@ -18,6 +18,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Use the production-linked KnightStyle fixture without replacing the panel's UI double. -->
+    <ProjectReference Include="../native-scale-ownership/crossbow-ownership/Ownership.csproj" Aliases="KnightAssetFixture" />
     <Compile Include="../../il2cpp/KnightStylePanel.cs" Link="Production/KnightStylePanel.cs" />
     <Compile Include="../../il2cpp/KnightIdentityRuntime.cs" Link="Production/KnightIdentityRuntime.cs" />
     <Compile Include="../../il2cpp/KnightIdentityArchive.cs" Link="Production/KnightIdentityArchive.cs" />

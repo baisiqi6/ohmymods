@@ -245,9 +245,9 @@ internal static class SamuraiChoreoMotion
     /// </summary>
     internal static bool Yields(Mover mover)
     {
-        if (mover == null || TripsByMover.Count == 0) return false;
+        if (TripsByMover.Count == 0 || ReferenceEquals(mover, null)) return false;
         if (!TripsByMover.TryGetValue(mover.Pointer.ToInt64(), out Trip trip) || trip == null) return false;
-        if (trip.Closed) return false;
+        if (trip.Closed || mover == null) return false;
         string why;
         try { why = InvalidClause(trip, trip.Owner); }
         catch { why = "invalid-read"; }
@@ -706,16 +706,25 @@ internal static class SamuraiChoreoMotion
     // 注入驱动器与日志
     // ---------------------------------------------------------------------------------------
 
+    private static void RegisterDriver()
+    {
+        if (_driverRegistered) return;
+        if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(SamuraiChoreoDriver)))
+            ClassInjector.RegisterTypeInIl2Cpp(typeof(SamuraiChoreoDriver));
+        _driverRegistered = true;
+    }
+
+    internal static bool TryWarmDriverRegistration()
+    {
+        try { RegisterDriver(); return true; }
+        catch { return false; }
+    }
+
     private static bool EnsureDriver(Knight knight)
     {
         try
         {
-            if (!_driverRegistered)
-            {
-                if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(SamuraiChoreoDriver)))
-                    ClassInjector.RegisterTypeInIl2Cpp(typeof(SamuraiChoreoDriver));
-                _driverRegistered = true;
-            }
+            RegisterDriver();
             SamuraiChoreoDriver driver = knight.gameObject.GetComponent<SamuraiChoreoDriver>();
             if (driver == null) driver = knight.gameObject.AddComponent<SamuraiChoreoDriver>();
             if (driver == null) { LogOnce("driver-null", null); return false; }

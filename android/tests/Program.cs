@@ -1060,8 +1060,8 @@ internal static class MenuChecks
         Checks.Check(menus["MobileVegetationMenu.cs"].Contains("panel.Toggle(\"农舍猫补给\"")
             && menus["MobileVegetationMenu.cs"].Contains("panel.Toggle(\"森林快速消退\"")
             && menus["MobileVegetationMenu.cs"].Contains("panel.Toggle(\"普通鹿数量\"")
-            && menus["MobileVegetationMenu.cs"].Contains("仅希腊普通鹿"),
-            "the vegetation page presents the three switches with the Greek-only deer scope");
+            && menus["MobileVegetationMenu.cs"].Contains("所有世界普通鹿：目标与补充 ×2；关闭不回收已有动物。"),
+            "the vegetation page presents the three switches with the all-world 2x deer scope");
         Checks.Check(menus["MobileVegetationMenu.cs"].Contains("panel.Toggle(\"密灌木\"")
             && menus["MobileVegetationMenu.cs"].Contains("间距减半")
             && menus["MobileVegetationMenu.cs"].Contains("关闭只回收额外实例")
@@ -1338,6 +1338,8 @@ internal static class ArtifactChecks
                 && BodyCallsMethod(pe, reader, definition, "OnDisablePrefix", "Prefix", "KingdomEnhancedMod.Droppable_OnDisable_PetGuard_Patch"),
                 "disable aggregate calls the two original shared lifecycle handlers");
         }
+
+        CheckBoardingRegistrations(pe, reader);
 
         var hold = FindType(reader, "KingdomEnhancedMod", "PatchPlayer_HoldPurchase");
         Checks.Check(!hold.IsNil, "artifact contains linked PatchPlayer_HoldPurchase");
@@ -2118,14 +2120,14 @@ internal static class ArtifactChecks
             { "android/CalendarSnapshot.cs", "0ece4765f9a5311707f1a9bf0d61c491846cd8e17327ac4d09773c37eb0fdb8e" },
             { "android/FloatInput.cs", "de1dfaf27d5d32334d9dc4a69b2f28523789f963698b23e3396a328e9d08d8e0" },
             { "android/FloatLayout.cs", "1d71b17a7593657c974077fe05436aaecdf35d8e463a8f9600f847a7b5f3390c" },
-            { "android/GlobalAliases.cs", "92f7a6997223c2874aae8a596d69f0f52cfac1da8f01b0bdce47c29c32e417d1" },
+            { "android/GlobalAliases.cs", "1285e209a5e659ba5a2358dba32113670e92a7eef11d7cf7aa9b69a323a7fee3" },
             { "android/HoldBridges.cs", "982ad14e89afc8337a9b30b51dd0ccdddbeee9b7e3a1c21acf326fdec457c916" },
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
             { "android/MobileModPanel.cs", "abcd27cf65bc76658e7fdaa304d33a1ddd59c01bb5250062a59f8a2d34cbe09b" },
             { "android/MobilePlayerMenu.cs", "ab58a667ba0cc4b06cfffb97f157fb435eab0c7e7c71bae3b2d87f05d31a7329" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
-            { "android/MobileVegetationMenu.cs", "40e6be0dda5313a61f01f98e1829422290612ede0b948b8d21c4549a58890e66" },
+            { "android/MobileVegetationMenu.cs", "8d0cc7d6a078c280935d1e079136ba89e4aafc7c9fed2fe0fc2666d1a68da363" },
             { "android/MobileWorldMenu.cs", "a23ceff974d91a8a58ecfe06051b4b008ca7f383551c64230531abf768713bcd" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "606f8de3db5c408f7f28d2c6008ca449d56fc534bb72503e51c6166139bd03af" },
             { "android/PatchUI_MobileProfessionMenu.cs", "31f37e8b0d2d5eba57ea98fd263012585f274eb2e20a632ce77613d51e854ca1" },
@@ -2142,14 +2144,14 @@ internal static class ArtifactChecks
             { "android/tests/MelonPreferencesStub.cs", "43cb64d622d4b1827aff0229902a732d209b188400f628d088fde099337e38d2" },
             { "il2cpp/BoatCapacityProfile.cs", "02d43c64922667e6e1f2d834bf29f28f8fbc683878dc27db1430abed4c11c2f2" },
             { "il2cpp/FarmCatMovement.cs", "02e37276ae1fd5ac697ef6b71c4cf5bd79f642981a4f3958667dde525be2a2a4" },
-            { "il2cpp/GreekScaleScope.cs", "566688d4dafa6db503e11b8d46751ccd7dfe7fa67bb5f456124fc8e21ab2be1c" },
+            { "il2cpp/GreekScaleScope.cs", "02b0f02623997217d969b9a6524615de3ca69b633c2eb6b6e6ce28e54ea11953" },
             { "il2cpp/ImGuiCompat.cs", "7fa6ac341f5a7cafe7b8d133b1d7f2bb7ba1df83442b9dca66d25f08f3687638" },
-            { "il2cpp/MapWidthPlanner.cs", "3790b85fef8f36c822cec3d845a1ff90fb0a2dbcfaa295169966cc2ad036aa20" },
-            { "il2cpp/MapWidthTerrain.cs", "2b562fb4592e5eebfbfb1ff9d82e09c234258456148ec995a4909ea55d22db2d" },
+            { "il2cpp/MapWidthPlanner.cs", "a90c1ad6543b4f84cf612c0bb624da03c407f560691b6e9b3d6d701ee3ec06b4" },
+            { "il2cpp/MapWidthTerrain.cs", "b4d7ca44d850451eb844006a43b696292ccdacbb36920eb6424721bf0281072e" },
             { "il2cpp/ModPanelControls.cs", "803ebeddb7e1df414f1c00045cd0bc0d9b18765d8f1b467d164f277d30f9b904" },
             { "il2cpp/ModPanelStyles.cs", "c4de8ec78a4c35a57a0afde3ba80db41e80a1cbff63b27afcd825fd0795a79c5" },
             { "il2cpp/PatchWorld_Construction.cs", "5ac44db39daf30e1e8ae4a5c73005ab212571e49424cee72215ce665c576ad79" },
-            { "il2cpp/PatchWorld_DeerPopulation.cs", "60ddae20a9dc96cadb769d607eed313bd3cd6c1eb8a6239bbf4165e96452aed2" },
+            { "il2cpp/PatchWorld_DeerPopulation.cs", "837ea46e7d354b73e612adbf75f863f49e7f4849626aae6d4e1de38e2d748887" },
             { "il2cpp/PatchWorld_FarmCats.cs", "d73a8b40ad60901bf1505731fae2baae867fc9c0b0f9f2fafffdd06868e30d2f" },
             { "il2cpp/PatchWorld_FastForestRecede.cs", "1b51c0aa24daec749d23647f82aecb789e1b36b7439497eff2bd93dbb40d3193" },
             { "il2cpp/PatchWorld_Level.cs", "90f9f724db0d0f9353775f4284ed09d6d1782c125c5ad028e83b843b55e1315e" },
@@ -2549,6 +2551,33 @@ internal static class ArtifactChecks
         }
         Checks.Check(FindType(reader, "KingdomEnhancedMod", "SpecialTowerRebuild").IsNil,
             "layout does not pull in special-tower rebuild/payment logic");
+    }
+
+    private static void CheckBoardingRegistrations(PEReader pe, MetadataReader reader)
+    {
+        var installer = FindType(reader, "KingdomEnhancedMod", "AndroidProfessionCombatHooks");
+        Checks.Check(!installer.IsNil, "artifact contains the profession hook installer");
+        if (installer.IsNil) return;
+
+        var resolve = reader.GetTypeDefinition(installer).GetMethods().FirstOrDefault(handle =>
+            reader.GetString(reader.GetMethodDefinition(handle).Name) == "ResolveOwners");
+        Checks.Check(!resolve.IsNil, "profession hook installer resolves its owners");
+        if (resolve.IsNil) return;
+
+        int address = reader.GetMethodDefinition(resolve).RelativeVirtualAddress;
+        var instructions = IlInstructionReader.Read(pe.GetMethodBody(address).GetILBytes(),
+            "AndroidProfessionCombatHooks::ResolveOwners");
+        var ownerNames = instructions.Where(i => i.OpCode == System.Reflection.Emit.OpCodes.Ldstr)
+            .Select(i => reader.GetUserString(MetadataTokens.UserStringHandle(i.OperandToken & 0x00FFFFFF)))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (string policy in new[] { "HeavyShieldCareerExclusion", "HeroBoardingPolicy" })
+        {
+            var owner = FindType(reader, "KingdomEnhancedMod", policy);
+            Checks.Check(!owner.IsNil && reader.GetTypeDefinition(owner).GetNestedTypes()
+                    .Any(nested => reader.GetString(reader.GetTypeDefinition(nested).Name) == "CanEmbarkPatch")
+                && ownerNames.Contains("KingdomEnhancedMod." + policy + "+CanEmbarkPatch"),
+                policy + " CanEmbarkPatch is linked and registered on Android");
+        }
     }
 
     private static void CheckHandlers(MetadataReader reader, TypeDefinitionHandle type, Dictionary<string, int> required, MethodAttributes expectedAccess, string accessLabel)

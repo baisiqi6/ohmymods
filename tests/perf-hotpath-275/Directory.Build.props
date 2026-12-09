@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- Each fixture has independent Unity doubles. Build them in-process,
+         including on hosts where MSBuild node IPC is unavailable. -->
+    <BuildInParallel>false</BuildInParallel>
+    <UseSharedCompilation>false</UseSharedCompilation>
+  </PropertyGroup>
+</Project>

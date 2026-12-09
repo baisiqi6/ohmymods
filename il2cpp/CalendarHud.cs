@@ -28,6 +28,9 @@ internal static class CalendarHud
     private static string _dayText = "", _hourText = "", _seasonText = "", _nextText = "";
     private static string _bankText = "—";
     private static string _wallText = "未生效";
+    private static readonly CachedLabel DayLabel = new(), HourLabel = new(), SeasonLabel = new(),
+        BankLabel = new(), NextLabel = new(), BankCaptionLabel = new(), GemValueLabel = new(),
+        GemCaptionLabel = new(), WallValueLabel = new(), WallCaptionLabel = new();
 
     private static bool Enabled => ModConfig.Enabled != null && ModConfig.Enabled.Value
         && ModConfig.ShowCalendarHud != null && ModConfig.ShowCalendarHud.Value;
@@ -37,16 +40,31 @@ internal static class CalendarHud
         if (!Enabled) { Clear(); return; }
         try
         {
-            if (Time.unscaledTime < _retryAfter) return;
+            if (UnscaledTimeNow() < _retryAfter) return;
             Managers managers = Managers.Inst;
+#if IL2CPP
+            World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+            Director director = Il2CppFastRead.IsLive(managers) ? managers.director : null;
+            Game game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
+            Transform scene = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+#else
             World world = managers != null ? managers.world : null;
             Director director = managers != null ? managers.director : null;
             Game game = managers != null ? managers.game : null;
             Transform scene = world != null ? world.gameLayer : null;
+#endif
             // Game has explicit loading/menu states; a title-screen director can still exist.
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(scene) || !Il2CppFastRead.IsLive(director) || !Il2CppFastRead.IsLive(game))
+#else
             if (world == null || scene == null || director == null || game == null)
+#endif
             { Clear(); return; }
+#if IL2CPP
+            Game.State state = Il2CppFastRead.GameState(game);
+#else
             Game.State state = game.state;
+#endif
             bool pausedInKnownWorld = state == Game.State.Menu && _valid
                 && _world == world.Pointer && _scene == scene.Pointer && _director == director.Pointer;
             if (state != Game.State.Playing && state != Game.State.NetworkClientPlaying && !pausedInKnownWorld)
@@ -56,7 +74,7 @@ internal static class CalendarHud
                 Clear();
                 _world = world.Pointer; _scene = scene.Pointer; _director = director.Pointer;
             }
-            float now = Time.unscaledTime;
+            float now = UnscaledTimeNow();
             if (now < _nextRead) return;
             _nextRead = now + 0.5f;
             // Same source as the main panel; sampled only by this half-second cache, never during Draw.
@@ -77,7 +95,7 @@ internal static class CalendarHud
                 ? SeasonName(_snapshot.NextSeason) + " 第 " + _snapshot.NextSeasonDay + " 天开始"
                 : "下一季未定";
         }
-        catch (Exception ex) { Clear(); _retryAfter = Time.unscaledTime + 1f; LogOnce(ex); }
+        catch (Exception ex) { Clear(); _retryAfter = UnscaledTimeNow() + 1f; LogOnce(ex); }
     }
 
     private static void Clear()
@@ -90,100 +108,211 @@ internal static class CalendarHud
         PatchUI_CalendarGems.Clear();
     }
 
+    private static float UnscaledTimeNow()
+    {
+#if IL2CPP
+        return Il2CppFastRead.UnscaledTimeNow();
+#else
+        return Time.unscaledTime;
+#endif
+    }
+
     internal static void Draw()
     {
-        if (!Enabled || !_valid || Event.current == null || Event.current.type != EventType.Repaint) return;
+        if (!Enabled || !_valid) return;
+        Event ev = Event.current;
+#if IL2CPP
+        if (ReferenceEquals(ev, null) || Il2CppFastRead.EventTypeOf(ev) != EventType.Repaint) return;
+#else
+        if (ReferenceEquals(ev, null) || ev.type != EventType.Repaint) return;
+#endif
         GUISkin savedSkin = GUI.skin;
+#if IL2CPP
+        Color savedColor = Il2CppFastRead.GuiColor, savedContent = Il2CppFastRead.GuiContentColor, savedBackground = Il2CppFastRead.GuiBackgroundColor;
+        Matrix4x4 savedMatrix = Il2CppFastRead.GuiMatrix;
+        bool savedEnabled = Il2CppFastRead.GuiEnabled, savedChanged = Il2CppFastRead.GuiChanged;
+#else
         Color savedColor = GUI.color, savedContent = GUI.contentColor, savedBackground = GUI.backgroundColor;
         Matrix4x4 savedMatrix = GUI.matrix;
         bool savedEnabled = GUI.enabled, savedChanged = GUI.changed;
+#endif
         int savedDepth = GUI.depth;
         try
         {
             EnsureResources();
+#if IL2CPP
+            Il2CppFastRead.GuiColor = Il2CppFastRead.GuiContentColor = Il2CppFastRead.GuiBackgroundColor = Il2CppFastRead.ColorWhite;
+            Il2CppFastRead.GuiEnabled = true;
+#else
             GUI.color = GUI.contentColor = GUI.backgroundColor = Color.white;
             GUI.enabled = true;
+#endif
             GUI.depth = -20;
             // Other worlds retain the calendar without the Greek treasury extension.
             bool showBank = GreekBankScope.IsActive;
             float width = showBank ? Width : 650f;
-            float scale = Mathf.Clamp(Mathf.Min(Screen.width / 1280f, Screen.height / 720f), 0.45f, 2f);
-            scale = Mathf.Min(scale, Mathf.Max(1f, Screen.width - 24f) / width);
-            float x = Mathf.Round((Screen.width / scale - width) * 0.5f);
+#if IL2CPP
+            int screenWidth = Il2CppFastRead.ScreenWidth(), screenHeight = Il2CppFastRead.ScreenHeight();
+#else
+            int screenWidth = Screen.width, screenHeight = Screen.height;
+#endif
+#if IL2CPP
+            float scale = Il2CppFastRead.ClampF(Il2CppFastRead.MinF(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f);
+            scale = Il2CppFastRead.MinF(scale, Il2CppFastRead.MaxF(1f, screenWidth - 24f) / width);
+            float x = MathF.Round((screenWidth / scale - width) * 0.5f);
+#else
+            float scale = Mathf.Clamp(Mathf.Min(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f);
+            scale = Mathf.Min(scale, Mathf.Max(1f, screenWidth - 24f) / width);
+            float x = Mathf.Round((screenWidth / scale - width) * 0.5f);
+#endif
             const float y = 12f;
+#if IL2CPP
+            Il2CppFastRead.GuiMatrix = Il2CppFastRead.ScaleMatrix(scale);
+#else
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
+#endif
             // Floating overlay: no panel frame, no background, no divider — just text, icons, track.
             // Row 1 (primary, ~18px): day | clock+hour | current season | separator | coin+balance.
-            Label(x + 14, y + 6, 96, 22, _dayText, _large, Gold);
+            Label(x + 14, y + 6, 96, 22, DayLabel, _dayText, _large, Gold);
             Icon(4, x + 112, y + 7, 16, Muted);
-            Label(x + 134, y + 6, 50, 22, _hourText, _number, Ivory);
+            Label(x + 134, y + 6, 50, 22, HourLabel, _hourText, _number, Ivory);
             int season = SeasonIndex(_snapshot.CurrentSeason);
             Color currentColor = season >= 0 ? SeasonColors[season] : Muted;
             if (season >= 0) Icon(season, x + 196, y + 8, 16, currentColor);
-            Label(x + 218, y + 6, 158, 22, _seasonText, _number, currentColor);
+            Label(x + 218, y + 6, 158, 22, SeasonLabel, _seasonText, _number, currentColor);
             if (showBank)
             {
                 Icon(6, x + 400, y + 8, 16, Gold);
-                Label(x + 424, y + 6, 114, 22, _bankText, _number, Gold);
+                Label(x + 424, y + 6, 114, 22, BankLabel, _bankText, _number, Gold);
             }
             // Row 2 (secondary, ~12px): next season | progress track | bank caption.
-            Label(x + 14, y + 31, 205, 20, _nextText, _small, Ivory);
+            Label(x + 14, y + 31, 205, 20, NextLabel, _nextText, _small, Ivory);
             Line(x + 236, y + 39, 136, 3, new Color(1, 1, 1, 0.12f));
             if (_snapshot.HasNextSeason)
+#if IL2CPP
+                Line(x + 236, y + 39, 136 * Il2CppFastRead.Clamp01F(_snapshot.Progress), 3, currentColor);
+#else
                 Line(x + 236, y + 39, 136 * Mathf.Clamp01(_snapshot.Progress), 3, currentColor);
-            if (showBank) Label(x + 400, y + 31, 132, 20, "主城金库", _small, Muted);
+#endif
+            if (showBank) Label(x + 400, y + 31, 132, 20, BankCaptionLabel, "主城金库", _small, Muted);
             // 储存钻石独立于主城金库：共享战役库存只显示一次，不合计本机钱包。
             float gemX = x + width - 264f;
             Icon(7, gemX, y + 8, 16, GemTint);
-            Label(gemX + 24, y + 6, 108, 22, PatchUI_CalendarGems.ValueText, _number, GemTint);
-            Label(gemX, y + 31, 132, 20, PatchUI_CalendarGems.CaptionText, _small, Ivory);
+            Label(gemX + 24, y + 6, 108, 22, GemValueLabel, PatchUI_CalendarGems.ValueText, _number, GemTint);
+            Label(gemX, y + 31, 132, 20, GemCaptionLabel, PatchUI_CalendarGems.CaptionText, _small, Ivory);
             // issue-86 外墙耐久列：值在上行、标题在下行，占用原日历右侧新增的 132px 列。
             float wallX = x + width - 132f;
-            Label(wallX + 14, y + 6, 104, 22, _wallText, _number, Gold);
-            Label(wallX + 14, y + 31, 104, 20, "外墙耐久上限", _small, Muted);
+            Label(wallX + 14, y + 6, 104, 22, WallValueLabel, _wallText, _number, Gold);
+            Label(wallX + 14, y + 31, 104, 20, WallCaptionLabel, "外墙耐久上限", _small, Muted);
         }
-        catch (Exception ex) { _valid = false; _retryAfter = Time.unscaledTime + 1f; LogOnce(ex); }
+        catch (Exception ex) { _valid = false; _retryAfter = UnscaledTimeNow() + 1f; LogOnce(ex); }
         finally
         {
+#if IL2CPP
+            GUI.skin = savedSkin; Il2CppFastRead.GuiColor = savedColor; Il2CppFastRead.GuiContentColor = savedContent;
+            Il2CppFastRead.GuiBackgroundColor = savedBackground; Il2CppFastRead.GuiMatrix = savedMatrix;
+            Il2CppFastRead.GuiEnabled = savedEnabled; Il2CppFastRead.GuiChanged = savedChanged; GUI.depth = savedDepth;
+#else
             GUI.skin = savedSkin; GUI.color = savedColor; GUI.contentColor = savedContent;
             GUI.backgroundColor = savedBackground; GUI.matrix = savedMatrix;
             GUI.enabled = savedEnabled; GUI.changed = savedChanged; GUI.depth = savedDepth;
+#endif
         }
     }
 
-    private static void Label(float x, float y, float w, float h, string text, GUIStyle style, Color color)
+    private sealed class CachedLabel
+    {
+        private string _text;
+        private GUIContent _content;
+        internal float Units { get; private set; }
+
+        internal GUIContent Resolve(string text)
+        {
+            text ??= "";
+            if (_content != null && ReferenceEquals(_text, text)) return _content;
+            if (_content == null || !string.Equals(_text, text, StringComparison.Ordinal))
+            {
+                float units = 0f;
+                foreach (char c in text) units += c > 127 ? 1f : c == ' ' ? 0.3f : 0.65f;
+                if (_content == null) _content = new GUIContent(text);
+                else _content.text = text;
+                Units = units;
+            }
+            // Tick can produce an equal string instance. Remember it for future repaints.
+            _text = text;
+            return _content;
+        }
+    }
+
+    private static void Label(float x, float y, float w, float h, CachedLabel slot, string text, GUIStyle style, Color color)
     {
         if (w <= 0 || h <= 0) return;
+        GUIContent content = slot.Resolve(text);
+#if IL2CPP
+        Il2CppFastRead.GuiContentColor = color;
+#else
         GUI.contentColor = color;
+#endif
         // Keep unusually long reign dates and bank balances inside their own columns without allocating styles.
+#if IL2CPP
+        int originalSize = Il2CppFastRead.StyleFontSize(style);
+        Il2CppFastRead.SetStyleFontSize(style, Math.Min(originalSize, Math.Max(10, (int)MathF.Floor((w - 4f) / Il2CppFastRead.MaxF(1f, slot.Units)))));
+#else
         int originalSize = style.fontSize;
-        float units = 0f;
-        foreach (char c in text) units += c > 127 ? 1f : c == ' ' ? 0.3f : 0.65f;
-        style.fontSize = Mathf.Min(originalSize, Mathf.Max(10, Mathf.FloorToInt((w - 4f) / Mathf.Max(1f, units))));
+        style.fontSize = Mathf.Min(originalSize, Mathf.Max(10, Mathf.FloorToInt((w - 4f) / Mathf.Max(1f, slot.Units))));
+#endif
         try
         {
             // 1px dark shadow pass first for contrast on any background.
+#if IL2CPP
+            Il2CppFastRead.GuiContentColor = new Color(0f, 0f, 0f, 0.55f);
+#else
             GUI.contentColor = new Color(0f, 0f, 0f, 0.55f);
-            GUI.Label(new Rect(x + 1, y + 1, w, h), text, style);
+#endif
+            GUI.Label(new Rect(x + 1, y + 1, w, h), content, style);
+#if IL2CPP
+            Il2CppFastRead.GuiContentColor = color;
+#else
             GUI.contentColor = color;
-            GUI.Label(new Rect(x, y, w, h), text, style);
+#endif
+            GUI.Label(new Rect(x, y, w, h), content, style);
         }
+#if IL2CPP
+        finally { Il2CppFastRead.SetStyleFontSize(style, originalSize); Il2CppFastRead.GuiContentColor = Il2CppFastRead.ColorWhite; }
+#else
         finally { style.fontSize = originalSize; GUI.contentColor = Color.white; }
+#endif
     }
 
     private static void Line(float x, float y, float w, float h, Color color)
     {
         if (w <= 0 || h <= 0) return;
+#if IL2CPP
+        Il2CppFastRead.GuiColor = color;
+#else
         GUI.color = color;
+#endif
         ImGuiCompat.DrawTexture(new Rect(x, y, w, h), _white);
+#if IL2CPP
+        Il2CppFastRead.GuiColor = Il2CppFastRead.ColorWhite;
+#else
         GUI.color = Color.white;
+#endif
     }
 
     private static void Icon(int index, float x, float y, float size, Color tint)
     {
+#if IL2CPP
+        Il2CppFastRead.GuiColor = tint;
+#else
         GUI.color = tint;
+#endif
         ImGuiCompat.DrawTexture(new Rect(x, y, size, size), Icons[index]);
+#if IL2CPP
+        Il2CppFastRead.GuiColor = Il2CppFastRead.ColorWhite;
+#else
         GUI.color = Color.white;
+#endif
     }
 
     private static int SeasonIndex(Season season) => season switch

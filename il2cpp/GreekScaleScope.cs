@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+#if IL2CPP
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes;
+#endif
 
 namespace KingdomEnhancedMod;
 
@@ -10,7 +14,8 @@ internal static class GreekScaleScope
     private enum Scope { Unknown, Inactive, Active }
     private enum Liveness { Alive, Missing, Deferred }
     // Default requests remain Greek-only. Wallet visuals are the only all-world owners.
-    private enum RequestScope { GreekOnly, EnabledAllWorlds }
+    private enum RequestScope { GreekOnly, EgyptOnly, EnabledAllWorlds }
+    private const int EgyptBiomeIndex = 6;
     private readonly record struct Identity(IntPtr Pointer, int Id, IntPtr ObjectPointer, int ObjectId);
     private sealed class Request
     {
@@ -27,6 +32,10 @@ internal static class GreekScaleScope
         internal IntPtr MoverPointer;
         internal int MoverId;
         internal Mover Mover;
+#if IL2CPP
+        internal IntPtr EngineMoverPointer;
+#endif
+        internal Embarkee Embarkee;
         internal int NextLateRetryFrame;
         internal PendingWrite? Pending;
     }
@@ -37,9 +46,11 @@ internal static class GreekScaleScope
     }
 
     private static readonly Dictionary<Identity, Request> Requests = new();
+    private static readonly Dictionary<IntPtr, Request> ByMoverPointer = new();
     private static readonly List<Request> LateSnapshot = new();
     private static bool _maintainingRegisteredY;
     private static Scope _lastGreekScope = Scope.Unknown;
+    private static Scope _lastEgyptScope = Scope.Unknown;
     private static Scope _lastEnabledScope = Scope.Unknown;
     private static int _nextPruneFrame;
     private static int _nextRetryFrame;
@@ -50,6 +61,9 @@ internal static class GreekScaleScope
 
     private static Scope CurrentScope(RequestScope requestScope)
     {
+#if ANDROID
+        if (requestScope == RequestScope.EgyptOnly) return Scope.Inactive;
+#endif
         try
         {
             if (ModConfig.Enabled == null) return Scope.Unknown;
@@ -57,10 +71,18 @@ internal static class GreekScaleScope
             // All-world ownership follows the mod switch only; loading worlds keep
             // their retained ownership while the switch is unknown.
             if (requestScope == RequestScope.EnabledAllWorlds) return Scope.Active;
+#if IL2CPP
+            int index = Il2CppFastRead.BiomeIndex();
+#else
             var biome = BiomeHolder.Inst;
-            if (biome == null) return Scope.Unknown;
+            if (ReferenceEquals(biome, null)) return Scope.Unknown;
             int index = biome.BiomeIndex;
+#endif
             if (index < 0) return Scope.Unknown;
+#if !ANDROID
+            if (requestScope == RequestScope.EgyptOnly)
+                return index == EgyptBiomeIndex && index != BiomeHolder.GreeceBiomeIndex ? Scope.Active : Scope.Inactive;
+#endif
             return index == BiomeHolder.GreeceBiomeIndex ? Scope.Active : Scope.Inactive;
         }
         catch (Exception e) { ReportFailure(e); return Scope.Unknown; }
@@ -90,9 +112,9 @@ internal static class GreekScaleScope
         try
         {
             // Scene-invalid objects are shared resource assets, not runtime clones.
-            if (target == null || target.Pointer == IntPtr.Zero || target.gameObject == null
-                || !target.gameObject.scene.IsValid()) return Liveness.Missing;
+            if (target == null || target.Pointer == IntPtr.Zero) return Liveness.Missing;
             var go = target.gameObject;
+            if (go == null || !go.scene.IsValid()) return Liveness.Missing;
             key = new Identity(target.Pointer, target.GetInstanceID(), go.Pointer, go.GetInstanceID());
             return Liveness.Alive;
         }
@@ -119,12 +141,24 @@ internal static class GreekScaleScope
 
     public static void ApplyY(Transform target, float y)
     {
-        var request = Get(target, RequestScope.GreekOnly);
+#if IL2CPP
+        // Knight style commits/strips pass through these scale lifecycle calls.
+        Il2CppFastRead.InvalidateKnightStyles();
+#endif
+        ApplyY(target, y, RequestScope.GreekOnly);
+    }
+
+    public static void ApplyYEgypt(Transform target, float y)
+        => ApplyY(target, y, RequestScope.EgyptOnly);
+
+    private static void ApplyY(Transform target, float y, RequestScope requestScope)
+    {
+        var request = Get(target, requestScope);
         if (request == null) return;
         request.Desired.y = y;
         request.Axes |= 2;
         request.NativeBaselineAxes &= ~2;
-        Reconcile(request, CurrentScope(RequestScope.GreekOnly));
+        Reconcile(request, CurrentScope(requestScope));
     }
 
     public static void ApplyScale(Transform target, Vector3 scale)
@@ -200,9 +234,28 @@ internal static class GreekScaleScope
 
     private static void RemoveIfFinished(Request request)
     {
-        if (request.Axes == 0 && request.Owned == 0 && request.Pending == null
-            && Requests.TryGetValue(request.Key, out var current) && ReferenceEquals(current, request))
-            Requests.Remove(request.Key);
+        if (request.Axes == 0 && request.Owned == 0 && request.Pending == null)
+            RemoveRequest(request);
+    }
+
+    private static void RemoveRequest(Request request)
+    {
+        if (!Requests.TryGetValue(request.Key, out var current) || !ReferenceEquals(current, request)) return;
+        Requests.Remove(request.Key);
+        UnbindMover(request);
+    }
+
+    private static void UnbindMover(Request request)
+    {
+        if (ByMoverPointer.TryGetValue(request.MoverPointer, out var current) && ReferenceEquals(current, request))
+            ByMoverPointer.Remove(request.MoverPointer);
+        request.MoverPointer = IntPtr.Zero;
+        request.MoverId = 0;
+        request.Mover = null;
+#if IL2CPP
+        request.EngineMoverPointer = IntPtr.Zero;
+#endif
+        request.Embarkee = null;
     }
 
     /// <summary>
@@ -234,23 +287,41 @@ internal static class GreekScaleScope
     // Register is deliberately deferred: Worker historically writes 1.175 at enable,
     // then its existing Mover guard uses 1.2. Keep that sequence unchanged.
     internal static void Register(Mover mover, float y)
+        => Register(mover, y, RequestScope.GreekOnly);
+
+    internal static void RegisterEgypt(Mover mover, float y)
+        => Register(mover, y, RequestScope.EgyptOnly);
+
+    private static void Register(Mover mover, float y, RequestScope requestScope)
     {
-        if (mover == null) return;
-        var request = Get(mover.transform, RequestScope.GreekOnly);
+        if (mover == null || mover.Pointer == IntPtr.Zero) return;
+        var request = Get(mover.transform, requestScope);
         if (request == null) return;
+        IntPtr pointer = mover.Pointer;
+        int id = mover.GetInstanceID();
+        if (request.MoverPointer != pointer || request.MoverId != id)
+        {
+            UnbindMover(request);
+            if (ByMoverPointer.TryGetValue(pointer, out var old)) UnbindMover(old);
+        }
         request.Desired.y = y;
         request.Axes |= 2;
-        request.MoverPointer = mover.Pointer;
-        request.MoverId = mover.GetInstanceID();
+        request.MoverPointer = pointer;
+        request.MoverId = id;
         request.Mover = mover;
+#if IL2CPP
+        request.EngineMoverPointer = mover.m_CachedPtr;
+#endif
+        ByMoverPointer[pointer] = request;
         request.NextLateRetryFrame = 0;
-        if (CurrentScope(RequestScope.GreekOnly) != Scope.Active) Reconcile(request, CurrentScope(RequestScope.GreekOnly));
+        Scope scope = CurrentScope(requestScope);
+        if (scope != Scope.Active) Reconcile(request, scope);
     }
 
     internal static bool TryGet(Mover mover, out float y)
     {
         y = 1f;
-        if (!IsActive || !Find(mover, out var request)) return false;
+        if (!Find(mover, out var request) || CurrentScope(request.Scope) != Scope.Active) return false;
         y = request.Desired.y;
         return true;
     }
@@ -260,38 +331,97 @@ internal static class GreekScaleScope
         request = null;
         try
         {
-            return mover != null && Identify(mover.transform, out var key)
-                && Requests.TryGetValue(key, out request)
-                && request.MoverPointer == mover.Pointer && request.MoverId == mover.GetInstanceID();
+            return mover != null && ByMoverPointer.TryGetValue(mover.Pointer, out request)
+                && request.MoverId == mover.GetInstanceID()
+                && Identify(mover.transform, out var key) && key == request.Key;
         }
         catch (Exception e) { ReportFailure(e); _pending = true; return false; }
     }
 
     internal static void Maintain(Mover mover)
     {
-        if (Find(mover, out var request)) Reconcile(request, CurrentScope(RequestScope.GreekOnly));
+        if (ReferenceEquals(mover, null) || ByMoverPointer.Count == 0) return;
+        Scope scope;
+        try
+        {
+            if (!ByMoverPointer.TryGetValue(mover.Pointer, out var req)) return;
+            scope = CurrentScope(req.Scope);
+            if (scope == Scope.Unknown || (scope == Scope.Inactive && req.Owned == 0 && req.Pending == null)) return;
+            if (scope == Scope.Active
+                && req.Axes == 2 && (req.Owned & 2) != 0 && req.Pending == null
+                && req.Written.y == req.Desired.y && IsRegisteredMover(mover, req))
+            {
+                if (HasExpectedY(req)) return;
+            }
+        }
+        catch (Exception e) { ReportFailure(e); _pending = true; return; }
+        if (Find(mover, out var request)) Reconcile(request, scope, identityVerified: true);
+    }
+
+    private static bool IsRegisteredMover(Mover mover, Request request)
+    {
+#if IL2CPP
+        // The receipt retains request.Mover (keeping its IL2CPP handle alive), so matching
+        // both the IL2CPP object pointer and live Unity engine pointer proves identity without boxing ID.
+        if (mover.Pointer == request.MoverPointer && request.EngineMoverPointer != IntPtr.Zero
+            && mover.m_CachedPtr == request.EngineMoverPointer) return true;
+#endif
+        return request.MoverId == mover.GetInstanceID();
+    }
+
+    private static bool HasExpectedY(Request request)
+    {
+        Transform target = request.Target;
+        if (ReferenceEquals(target, null) || target.Pointer != request.Key.Pointer) return false;
+#if IL2CPP
+        // Unity 6's generated value-returning getter boxes; its native out overload
+        // shares the same transform read. Leave unusual wrappers to Unity's liveness check.
+        IntPtr enginePointer = target.m_CachedPtr;
+        if (enginePointer != IntPtr.Zero)
+        {
+            Transform.get_localScale_Injected(enginePointer, out var scale);
+            return scale.y == request.Desired.y;
+        }
+#endif
+        return target != null && target.localScale.y == request.Desired.y;
     }
 
     /// <summary>Repairs late native facing writes on registered, active actor roots only.</summary>
     internal static void MaintainRegisteredY()
     {
-        if (_maintainingRegisteredY || CurrentScope(RequestScope.GreekOnly) != Scope.Active) return;
+        if (_maintainingRegisteredY || ByMoverPointer.Count == 0) return;
+        Scope greek = CurrentScope(RequestScope.GreekOnly);
+        Scope egypt = CurrentScope(RequestScope.EgyptOnly);
+        if (greek != Scope.Active && egypt != Scope.Active) return;
         _maintainingRegisteredY = true;
         try
         {
             // Setters may reenter an adapter and change Requests. Reuse storage and
             // validate each snapshot entry again; a replacement request is a new lease.
-            foreach (var request in Requests.Values)
-                if (request.MoverPointer != IntPtr.Zero) LateSnapshot.Add(request);
+            foreach (var request in ByMoverPointer.Values)
+            {
+                if (request.MoverPointer == IntPtr.Zero) continue;
+                bool active = request.Scope switch
+                {
+                    RequestScope.GreekOnly => greek == Scope.Active,
+                    RequestScope.EgyptOnly => egypt == Scope.Active,
+                    _ => false
+                };
+                if (active) LateSnapshot.Add(request);
+            }
+            int frame = LateSnapshot.Count != 0 ? Time.frameCount : 0;
             for (int i = 0; i < LateSnapshot.Count; i++)
             {
                 Request request = LateSnapshot[i];
                 if (!Requests.TryGetValue(request.Key, out var current) || !ReferenceEquals(current, request)
                     || request.Axes != 2 || (request.Owned & ~2) != 0
                     || (request.Pending != null && (request.Pending.Value.Owned & ~2) != 0)
-                    || Time.frameCount < request.NextLateRetryFrame) continue;
+                    || frame < request.NextLateRetryFrame) continue;
                 try
                 {
+                    // An unchanged receipt needs no native identity or Embarkee lookup.
+                    if ((request.Owned & 2) != 0 && request.Pending == null && request.Written.y == request.Desired.y
+                        && HasExpectedY(request)) continue;
                     Mover mover = request.Mover;
                     if (mover == null || mover.Pointer != request.MoverPointer
                         || mover.GetInstanceID() != request.MoverId) continue;
@@ -303,19 +433,30 @@ internal static class GreekScaleScope
                     }
                     if (life != Liveness.Alive || targetKey != request.Key
                         || !request.Target.gameObject.activeInHierarchy || !mover.enabled) continue;
-                    life = Inspect(mover.transform, out var moverKey);
-                    if (life == Liveness.Deferred)
+                    var moverTransform = mover.transform;
+                    if (moverTransform == null) continue;
+                    if (moverTransform.Pointer != targetKey.Pointer)
                     {
-                        DeferLate(request);
-                        continue;
+                        life = Inspect(moverTransform, out var moverKey);
+                        if (life == Liveness.Deferred) DeferLate(request);
+                        if (life != Liveness.Alive || moverKey != request.Key) continue;
                     }
-                    if (life != Liveness.Alive || moverKey != request.Key) continue;
-                    Embarkee embarkee = mover.GetComponent<Embarkee>();
+                    var embarkee = request.Embarkee;
+                    if (!IsOnRoot(embarkee, targetKey.ObjectPointer))
+                    {
+                        request.Embarkee = null; // A miss is never authoritative on a later frame.
+                        embarkee = mover.GetComponent<Embarkee>();
+                        if (embarkee != null)
+                        {
+                            if (!IsOnRoot(embarkee, targetKey.ObjectPointer)) continue;
+                            request.Embarkee = embarkee;
+                        }
+                    }
                     if (embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable)) continue;
                     // Recheck scope at the write boundary after native getters. X/Z
                     // remain the values read by the existing ownership transaction.
-                    if (CurrentScope(RequestScope.GreekOnly) != Scope.Active) continue;
-                    if (!Reconcile(request, Scope.Active)) DeferLate(request);
+                    if (CurrentScope(request.Scope) != Scope.Active) continue;
+                    ReconcileCoreVerified(request, Scope.Active);
                 }
                 catch (Exception e) { ReportFailure(e); DeferLate(request); }
             }
@@ -327,6 +468,13 @@ internal static class GreekScaleScope
         }
     }
 
+    private static bool IsOnRoot(Embarkee embarkee, IntPtr rootPointer)
+    {
+        if (embarkee == null) return false;
+        var root = embarkee.gameObject;
+        return root != null && root.Pointer == rootPointer;
+    }
+
     private static void DeferLate(Request request)
     {
         request.NextLateRetryFrame = Time.frameCount + 30;
@@ -336,20 +484,20 @@ internal static class GreekScaleScope
     internal static void Unregister(Mover mover)
     {
         if (!Find(mover, out var request)) return;
-        request.MoverPointer = IntPtr.Zero;
-        request.MoverId = 0;
-        request.Mover = null;
+        UnbindMover(request);
     }
 
     /// <summary>Explicit removal cancels the request; scope suspension retains it.</summary>
     public static void Restore(Transform target)
     {
+#if IL2CPP
+        // Knight style commits/strips pass through these scale lifecycle calls.
+        Il2CppFastRead.InvalidateKnightStyles();
+#endif
         if (!Identify(target, out var key) || !Requests.TryGetValue(key, out var request)) return;
         request.Axes = 0;
-        request.MoverPointer = IntPtr.Zero;
-        request.MoverId = 0;
-        request.Mover = null;
-        if (Reconcile(request, Scope.Inactive)) Requests.Remove(key);
+        UnbindMover(request);
+        if (Reconcile(request, Scope.Inactive)) RemoveRequest(request);
     }
 
     public static Vector3 NativeScale(Transform target)
@@ -391,13 +539,13 @@ internal static class GreekScaleScope
         request.Pending = null;
     }
 
-    private static bool Reconcile(Request request, Scope scope)
+    private static bool Reconcile(Request request, Scope scope, bool identityVerified = false)
     {
         try
         {
             if (request.OneShot) return ReconcileOneShot(request, scope);
             if (scope == Scope.Unknown) return true; // Loading is not evidence that ownership ended.
-            return ReconcileCore(request, scope);
+            return identityVerified ? ReconcileCoreVerified(request, scope) : ReconcileCore(request, scope);
         }
         catch (Exception e) { ReportFailure(e); _pending = true; return false; } // Native teardown/write faults retry on the existing Tick.
     }
@@ -458,6 +606,11 @@ internal static class GreekScaleScope
         Liveness life = Inspect(request.Target, out var key);
         if (life == Liveness.Deferred) { _pending = true; return false; }
         if (life != Liveness.Alive || key != request.Key) return true;
+        return ReconcileCoreVerified(request, scope);
+    }
+
+    private static bool ReconcileCoreVerified(Request request, Scope scope)
+    {
         Vector3 current = request.Target.localScale;
         // An interop setter can commit and then throw; resolve its uncertain transaction
         // before computing another baseline. A failed read leaves this evidence intact.
@@ -493,7 +646,13 @@ internal static class GreekScaleScope
             if (!_loggedWrite && scope == Scope.Active)
             {
                 _loggedWrite = true;
-                KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[ScaleScope] Greek scale applied; first target="
+                string scopeName = request.Scope switch
+                {
+                    RequestScope.GreekOnly => "Greek",
+                    RequestScope.EgyptOnly => "Egypt",
+                    _ => "All-world"
+                };
+                KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[ScaleScope] " + scopeName + " scale applied; first target="
                     + request.Target.gameObject.name + " nativeY=" + write.Original.y + " targetY=" + write.Result.y);
             }
         }
@@ -508,35 +667,652 @@ internal static class GreekScaleScope
         ScaleRegistryHolder.RetryPendingCreation();
 #endif
         Scope greek = CurrentScope(RequestScope.GreekOnly);
+        Scope egypt = CurrentScope(RequestScope.EgyptOnly);
         Scope enabled = CurrentScope(RequestScope.EnabledAllWorlds);
         bool greekChanged = greek != _lastGreekScope;
+        bool egyptChanged = egypt != _lastEgyptScope;
         bool enabledChanged = enabled != _lastEnabledScope;
-        bool prune = Time.frameCount >= _nextPruneFrame;
-        bool retry = _pending && (prune || Time.frameCount >= _nextRetryFrame);
-        if (!greekChanged && !enabledChanged && !prune && !retry) return;
+#if IL2CPP
+        int frame = Il2CppFastRead.FrameCount();
+#else
+        int frame = Time.frameCount;
+#endif
+        bool prune = frame >= _nextPruneFrame;
+        bool retry = _pending && (prune || frame >= _nextRetryFrame);
+        if (!greekChanged && !egyptChanged && !enabledChanged && !prune && !retry) return;
         // A persistently inaccessible wrapper must not turn this into an every-frame
         // registry traversal. Scope changes remain immediate; failed work backs off.
         _pending = false;
-        _nextRetryFrame = Time.frameCount + 30;
+        _nextRetryFrame = frame + 30;
         _lastGreekScope = greek;
+        _lastEgyptScope = egypt;
         _lastEnabledScope = enabled;
-        if (prune) _nextPruneFrame = Time.frameCount + 300;
-        var dead = new List<Identity>();
+        if (prune) _nextPruneFrame = frame + 300;
+        var dead = new List<Request>();
         foreach (var pair in Requests)
         {
             Request request = pair.Value;
-            bool allWorlds = request.Scope == RequestScope.EnabledAllWorlds;
-            Scope scope = allWorlds ? enabled : greek;
+            var (scope, changed) = request.Scope switch
+            {
+                RequestScope.EgyptOnly => (egypt, egyptChanged),
+                RequestScope.EnabledAllWorlds => (enabled, enabledChanged),
+                _ => (greek, greekChanged)
+            };
             Liveness life = Inspect(request.Target, out var key);
-            if (life == Liveness.Missing || (life == Liveness.Alive && key != pair.Key)) dead.Add(pair.Key);
+            if (life == Liveness.Missing || (life == Liveness.Alive && key != pair.Key)) dead.Add(request);
             else if (life == Liveness.Deferred) _pending = true;
-            else if ((allWorlds ? enabledChanged : greekChanged) || retry)
+            else if (changed || retry)
             {
                 if (Reconcile(request, scope) && scope != Scope.Unknown && request.Axes == 0
                     && request.Owned == 0 && request.Pending == null)
-                    dead.Add(pair.Key);
+                    dead.Add(request);
             }
         }
-        foreach (var key in dead) Requests.Remove(key);
+        foreach (var request in dead) RemoveRequest(request);
     }
 }
+
+#if IL2CPP
+// These Unity 6 getters are zero-argument engine internal calls. Resolving the
+// same entries avoids boxing their return values and keeps each read live.
+internal static unsafe class UnityTimeRead
+{
+    private static readonly delegate* unmanaged[Cdecl]<float> ScaledTime =
+        (delegate* unmanaged[Cdecl]<float>)Resolve("UnityEngine.Time::get_time()");
+    private static readonly delegate* unmanaged[Cdecl]<float> Scale =
+        (delegate* unmanaged[Cdecl]<float>)Resolve("UnityEngine.Time::get_timeScale()");
+
+    internal static float TimeNow() => ScaledTime != null ? ScaledTime() : Time.time;
+    internal static float TimeScale() => Scale != null ? Scale() : Time.timeScale;
+
+    internal static IntPtr Resolve(string name)
+    {
+        try { return Il2CppInterop.Runtime.IL2CPP.il2cpp_resolve_icall(name); }
+        catch { return IntPtr.Zero; }
+    }
+}
+
+internal static unsafe class Il2CppFastRead
+{
+    private static readonly delegate* unmanaged[Cdecl]<float> UnscaledTime =
+        (delegate* unmanaged[Cdecl]<float>)UnityTimeRead.Resolve("UnityEngine.Time::get_unscaledTime()");
+    private static readonly delegate* unmanaged[Cdecl]<float> Delta =
+        (delegate* unmanaged[Cdecl]<float>)UnityTimeRead.Resolve("UnityEngine.Time::get_deltaTime()");
+    private static readonly delegate* unmanaged[Cdecl]<int> Frame =
+        (delegate* unmanaged[Cdecl]<int>)UnityTimeRead.Resolve("UnityEngine.Time::get_frameCount()");
+    private static readonly delegate* unmanaged[Cdecl]<int> Width =
+        (delegate* unmanaged[Cdecl]<int>)UnityTimeRead.Resolve("UnityEngine.Screen::get_width()");
+    private static readonly delegate* unmanaged[Cdecl]<int> Height =
+        (delegate* unmanaged[Cdecl]<int>)UnityTimeRead.Resolve("UnityEngine.Screen::get_height()");
+    private static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> Active =
+        (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.GameObject::get_activeInHierarchy_Injected");
+
+    internal static float TimeNow() => UnityTimeRead.TimeNow();
+    internal static float UnscaledTimeNow() => UnscaledTime != null ? UnscaledTime() : Time.unscaledTime;
+    internal static float DeltaTime() => Delta != null ? Delta() : Time.deltaTime;
+    internal static float TimeScale() => UnityTimeRead.TimeScale();
+    internal static int FrameCount() => Frame != null ? Frame() : Time.frameCount;
+    internal static int ScreenWidth() => Width != null ? Width() : Screen.width;
+    internal static int ScreenHeight() => Height != null ? Height() : Screen.height;
+
+    // Keep optional icalls lazy and retain the original binding when a runtime does not export one.
+    private static class FrameInputCalls
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<float> UnscaledDelta =
+            (delegate* unmanaged[Cdecl]<float>)UnityTimeRead.Resolve("UnityEngine.Time::get_unscaledDeltaTime");
+        internal static readonly delegate* unmanaged[Cdecl]<int, byte> Key =
+            (delegate* unmanaged[Cdecl]<int, byte>)UnityTimeRead.Resolve("UnityEngine.Input::GetKeyInt");
+        internal static readonly delegate* unmanaged[Cdecl]<int, byte> KeyDown =
+            (delegate* unmanaged[Cdecl]<int, byte>)UnityTimeRead.Resolve("UnityEngine.Input::GetKeyDownInt");
+    }
+
+    private static class RendererReadCalls
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> Enabled =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.Renderer::get_enabled_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int> SortingLayerID =
+            (delegate* unmanaged[Cdecl]<IntPtr, int>)UnityTimeRead.Resolve("UnityEngine.Renderer::get_sortingLayerID_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int> SortingOrder =
+            (delegate* unmanaged[Cdecl]<IntPtr, int>)UnityTimeRead.Resolve("UnityEngine.Renderer::get_sortingOrder_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> FlipX =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.SpriteRenderer::get_flipX_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> FlipY =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.SpriteRenderer::get_flipY_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int> Layer =
+            (delegate* unmanaged[Cdecl]<IntPtr, int>)UnityTimeRead.Resolve("UnityEngine.GameObject::get_layer_Injected");
+    }
+
+    internal static bool RendererEnabled(Renderer renderer)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        return RendererReadCalls.Enabled != null && ptr != IntPtr.Zero
+            ? RendererReadCalls.Enabled(ptr) != 0 : renderer.enabled;
+    }
+
+    internal static int RendererSortingLayerID(Renderer renderer)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        return RendererReadCalls.SortingLayerID != null && ptr != IntPtr.Zero
+            ? RendererReadCalls.SortingLayerID(ptr) : renderer.sortingLayerID;
+    }
+
+    internal static int RendererSortingOrder(Renderer renderer)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        return RendererReadCalls.SortingOrder != null && ptr != IntPtr.Zero
+            ? RendererReadCalls.SortingOrder(ptr) : renderer.sortingOrder;
+    }
+
+    internal static bool SpriteFlipX(SpriteRenderer renderer)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        return RendererReadCalls.FlipX != null && ptr != IntPtr.Zero
+            ? RendererReadCalls.FlipX(ptr) != 0 : renderer.flipX;
+    }
+
+#if !ANDROID
+    internal static bool SpriteFlipY(SpriteRenderer renderer)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        return RendererReadCalls.FlipY != null && ptr != IntPtr.Zero
+            ? RendererReadCalls.FlipY(ptr) != 0 : renderer.flipY;
+    }
+#endif
+
+    internal static int GameObjectLayer(GameObject obj)
+    {
+        IntPtr ptr = obj.m_CachedPtr;
+        return RendererReadCalls.Layer != null && ptr != IntPtr.Zero
+            ? RendererReadCalls.Layer(ptr) : obj.layer;
+    }
+
+    internal static float UnscaledDeltaTimeNow() => FrameInputCalls.UnscaledDelta != null
+        ? FrameInputCalls.UnscaledDelta() : Time.unscaledDeltaTime;
+    internal static bool GetKey(KeyCode key) => FrameInputCalls.Key != null
+        ? FrameInputCalls.Key((int)key) != 0 : Input.GetKey(key);
+    internal static bool GetKeyDown(KeyCode key) => FrameInputCalls.KeyDown != null
+        ? FrameInputCalls.KeyDown((int)key) != 0 : Input.GetKeyDown(key);
+
+    private static class GuiCalls
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<byte> GetEnabled =
+            (delegate* unmanaged[Cdecl]<byte>)UnityTimeRead.Resolve("UnityEngine.GUI::get_enabled");
+        internal static readonly delegate* unmanaged[Cdecl]<byte, void> SetEnabled =
+            (delegate* unmanaged[Cdecl]<byte, void>)UnityTimeRead.Resolve("UnityEngine.GUI::set_enabled");
+        internal static readonly delegate* unmanaged[Cdecl]<byte> GetChanged =
+            (delegate* unmanaged[Cdecl]<byte>)UnityTimeRead.Resolve("UnityEngine.GUI::get_changed");
+        internal static readonly delegate* unmanaged[Cdecl]<byte, void> SetChanged =
+            (delegate* unmanaged[Cdecl]<byte, void>)UnityTimeRead.Resolve("UnityEngine.GUI::set_changed");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, EventType> EventType =
+            (delegate* unmanaged[Cdecl]<IntPtr, EventType>)UnityTimeRead.Resolve("UnityEngine.Event::get_type_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int> GetFontSize =
+            (delegate* unmanaged[Cdecl]<IntPtr, int>)UnityTimeRead.Resolve("UnityEngine.GUIStyle::get_fontSize_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int, void> SetFontSize =
+            (delegate* unmanaged[Cdecl]<IntPtr, int, void>)UnityTimeRead.Resolve("UnityEngine.GUIStyle::set_fontSize_Injected");
+    }
+
+    internal static EventType EventTypeOf(Event ev)
+    {
+        var ptr = ev.m_Ptr;
+        return ptr != IntPtr.Zero && GuiCalls.EventType != null ? GuiCalls.EventType(ptr) : ev.type;
+    }
+    internal static int StyleFontSize(GUIStyle style)
+    {
+        var ptr = style.m_Ptr;
+        return ptr != IntPtr.Zero && GuiCalls.GetFontSize != null ? GuiCalls.GetFontSize(ptr) : style.fontSize;
+    }
+    internal static void SetStyleFontSize(GUIStyle style, int size)
+    {
+        var ptr = style.m_Ptr;
+        if (ptr != IntPtr.Zero && GuiCalls.SetFontSize != null) GuiCalls.SetFontSize(ptr, size);
+        else style.fontSize = size;
+    }
+    internal static Color GuiColor
+    {
+        get { GUI.get_color_Injected(out var color); return color; }
+        set { GUI.set_color_Injected(ref value); }
+    }
+    internal static Color GuiContentColor
+    {
+        get { GUI.get_contentColor_Injected(out var color); return color; }
+        set { GUI.set_contentColor_Injected(ref value); }
+    }
+    internal static Color GuiBackgroundColor
+    {
+        get { GUI.get_backgroundColor_Injected(out var color); return color; }
+        set { GUI.set_backgroundColor_Injected(ref value); }
+    }
+    internal static Matrix4x4 GuiMatrix
+    {
+        get { GUIClip.GetMatrix_Injected(out var matrix); return matrix; }
+        set { GUIClip.SetMatrix_Injected(ref value); }
+    }
+    internal static bool GuiEnabled
+    {
+        get => GuiCalls.GetEnabled != null ? GuiCalls.GetEnabled() != 0 : GUI.enabled;
+        set
+        {
+            if (GuiCalls.SetEnabled != null) GuiCalls.SetEnabled(value ? (byte)1 : (byte)0);
+            else GUI.enabled = value;
+        }
+    }
+    internal static bool GuiChanged
+    {
+        // Some Unity players only export the GUI icalls, not GUIUtility.Get/SetChanged.
+        get => GuiCalls.GetChanged != null ? GuiCalls.GetChanged() != 0 : GUI.changed;
+        set
+        {
+            if (GuiCalls.SetChanged != null) GuiCalls.SetChanged(value ? (byte)1 : (byte)0);
+            else GUI.changed = value;
+        }
+    }
+
+    internal static Color ColorWhite => new Color(1f, 1f, 1f, 1f);
+    internal static Matrix4x4 ScaleMatrix(float scale) =>
+        new Matrix4x4 { m00 = scale, m11 = scale, m22 = 1f, m33 = 1f };
+    internal static float ClampF(float value, float min, float max) =>
+        value < min ? min : value > max ? max : value;
+    internal static float Clamp01F(float value) => ClampF(value, 0f, 1f);
+    // Match Mathf's ordered comparisons even for NaN and signed zero.
+    internal static float MinF(float a, float b) => a < b ? a : b;
+    internal static float MaxF(float a, float b) => a > b ? a : b;
+    internal static bool ApproximatelyF(float a, float b) =>
+        MathF.Abs(b - a) < MaxF(1e-6f * MaxF(MathF.Abs(a), MathF.Abs(b)), 8f * Mathf.Epsilon);
+
+    internal static bool ArcherInGuardSlot(Archer archer) => archer._inGuardSlot_k__BackingField;
+    internal static bool KnightIsCharging(Knight knight) => knight._isCharging_k__BackingField;
+    internal static bool KnightIsRetreating(Knight knight) => knight._isRetreating_k__BackingField;
+    internal static Side KnightSide(Knight knight) => knight._side_k__BackingField;
+    internal static int KnightState(StateMachine state) => state._Current_k__BackingField;
+    internal static bool CharacterInert(Character character) => character._inert_k__BackingField;
+    internal static bool CharacterGrabbed(Character character) => character._grabbed_k__BackingField;
+    internal static bool CharacterStationary(Character character) => character._isStationary_k__BackingField;
+    internal static bool DamageableIsDead(Damageable damageable) => damageable._isDead_k__BackingField;
+    internal static bool EmbarkeeIsEmbarked(Embarkee embarkee) => embarkee._IsEmbarked_k__BackingField;
+    internal static Mover.GoalMode MoverGoalMode(Mover mover) => mover._goalMode_k__BackingField;
+
+    // Generated generic field getters route through PointerToValueGeneric, which can
+    // value-box an inline primitive. Read only the known fields of these closed classes.
+    private static (IntPtr Class, int Offset) InlineField<T>(string name)
+    {
+        try
+        {
+            IntPtr type = Il2CppClassPointerStore<T>.NativeClassPtr;
+            if (type == IntPtr.Zero) return (IntPtr.Zero, -1);
+            IntPtr field = IL2CPP.il2cpp_class_get_field_from_name(type, name);
+            return field == IntPtr.Zero
+                ? (IntPtr.Zero, -1)
+                : (type, checked((int)IL2CPP.il2cpp_field_get_offset(field)));
+        }
+        catch { return (IntPtr.Zero, -1); }
+    }
+
+    private static bool TryReadInline<T>(Il2CppObjectBase obj, int offset, out T value) where T : struct
+    {
+        value = default;
+        if (offset <= 0 || ReferenceEquals(obj, null)) return false;
+        IntPtr ptr = obj.Pointer;
+        if (ptr == IntPtr.Zero) return false;
+        value = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<T>((byte*)ptr + offset);
+        GC.KeepAlive(obj);
+        return true;
+    }
+
+    private static class HagletField<T> where T : struct
+    {
+        private static readonly (IntPtr Class, int Offset) Value = InlineField<Coatsink.Common.HagletValue<T>>("_value");
+        private static readonly IntPtr BaseGetter = ResolveGetter();
+        [ThreadStatic] private static IntPtr _checkedClass;
+        [ThreadStatic] private static bool _inheritsGetter;
+
+        private static IntPtr ResolveGetter()
+        {
+            try
+            {
+                return Value.Class == IntPtr.Zero ? IntPtr.Zero :
+                    IL2CPP.il2cpp_class_get_method_from_name(Value.Class, "get_value", 0);
+            }
+            catch { return IntPtr.Zero; }
+        }
+
+        internal static bool TryRead(Coatsink.Common.HagletValue<T> obj, out T value)
+        {
+            value = default;
+            if (Value.Offset <= 0 || ReferenceEquals(obj, null)) return false;
+            IntPtr ptr = obj.Pointer;
+            if (ptr == IntPtr.Zero) return false;
+            IntPtr actualClass = IL2CPP.il2cpp_object_get_class(ptr);
+            if (actualClass == IntPtr.Zero) return false;
+            if (actualClass != Value.Class)
+            {
+                // Native gameplay dispatches through value. A subclass can only
+                // use the inline field when it inherits that exact implementation.
+                if (actualClass != _checkedClass)
+                {
+                    _inheritsGetter = BaseGetter != IntPtr.Zero
+                        && IL2CPP.il2cpp_object_get_virtual_method(ptr, BaseGetter) == BaseGetter;
+                    _checkedClass = actualClass;
+                }
+                if (!_inheritsGetter) return false;
+            }
+            value = System.Runtime.CompilerServices.Unsafe.ReadUnaligned<T>((byte*)ptr + Value.Offset);
+            GC.KeepAlive(obj);
+            return true;
+        }
+    }
+
+    internal static bool MoverMovingToGoal(Mover mover)
+    {
+        var moving = mover._movingToGoal;
+        return HagletField<bool>.TryRead(moving, out bool value) ? value : mover.movingToGoal;
+    }
+    internal static bool KingdomIsDaytime(Kingdom kingdom) => kingdom._isDaytime_k__BackingField;
+    internal static int HagletLatestGoto(Coatsink.Common.Haglet haglet)
+    {
+        var latest = haglet._latestGoto;
+        return HagletField<int>.TryRead(latest, out int value) ? value : haglet.latestGoto;
+    }
+    internal static bool HagletStarted(Coatsink.Common.Haglet haglet)
+    {
+        var state = haglet._state;
+        return (HagletField<Coatsink.Common.Haglet.State>.TryRead(state, out var value)
+            && value == Coatsink.Common.Haglet.State.Started)
+            || haglet.started;
+    }
+
+    internal static bool IsLive(UnityEngine.Object obj) =>
+        !ReferenceEquals(obj, null) && (obj.m_CachedPtr != IntPtr.Zero || obj != null);
+
+    internal static bool ActiveInHierarchy(GameObject obj)
+    {
+        IntPtr ptr = obj.m_CachedPtr;
+        return Active != null && ptr != IntPtr.Zero ? Active(ptr) != 0 : obj.activeInHierarchy;
+    }
+
+    internal static int SceneHandle(GameObject obj)
+    {
+        IntPtr ptr = obj.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return obj.scene.handle;
+        GameObject.get_scene_Injected(ptr, out var scene);
+#if KTC_GAME_248 || KTC_GAME_250
+        return scene.m_Handle.m_Value.m_Data;
+#else
+        return scene.m_Handle;
+#endif
+    }
+
+    internal static Vector3 Position(Transform t)
+    {
+        IntPtr ptr = t.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return t.position;
+        Transform.get_position_Injected(ptr, out Vector3 position);
+        return position;
+    }
+
+    internal static Vector3 LocalScale(Transform t)
+    {
+        IntPtr ptr = t.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return t.localScale;
+        Transform.get_localScale_Injected(ptr, out Vector3 scale);
+        return scale;
+    }
+
+    internal static Vector3 LocalPosition(Transform t)
+    {
+        IntPtr ptr = t.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return t.localPosition;
+#if KTC_GAME_250
+        // The 2.5 interop lane can target more than one generated assembly.
+        if (TransformReads.LocalPosition == null) return t.localPosition;
+        Vector3 position = default;
+        TransformReads.LocalPosition(ptr, &position);
+#else
+        Transform.get_localPosition_Injected(ptr, out Vector3 position);
+#endif
+        return position;
+    }
+
+    internal static Vector3 LossyScale(Transform t)
+    {
+        IntPtr ptr = t.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return t.lossyScale;
+#if KTC_GAME_250
+        if (TransformReads.LossyScale == null) return t.lossyScale;
+        Vector3 scale = default;
+        TransformReads.LossyScale(ptr, &scale);
+#else
+        Transform.get_lossyScale_Injected(ptr, out Vector3 scale);
+#endif
+        return scale;
+    }
+
+#if KTC_GAME_250
+    private static class TransformReads
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> LocalPosition =
+            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::get_localPosition_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> LossyScale =
+            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::get_lossyScale_Injected");
+    }
+#endif
+
+    private static int _authFrame, _onlineFrame, _presentFrame, _caughtUpFrame, _biomeFrame;
+    private static bool _authority, _online, _clientPresent, _clientCaughtUp;
+    private readonly record struct NetworkStamp(IntPtr Boss, IntPtr Router, IntPtr Connection, int Flags);
+    private static NetworkStamp _authSource, _onlineSource, _presentSource, _caughtUpSource;
+    private static (IntPtr Holder, IntPtr Campaign, int Override, int Host, int Saved, NetworkStamp Network) _biomeSource;
+    private static int _biomeIndex;
+
+    private static NetworkStamp NetworkSource()
+    {
+        var network = NetworkBigBoss.Instance;
+        if (!IsLive(network)) return default;
+        var router = network._activeNetRouter;
+        if (!IsLive(router)) return new NetworkStamp(network.Pointer, IntPtr.Zero, IntPtr.Zero, 0);
+        // Join/leave can change role flags without replacing the router or waiting for another frame.
+        int flags = (router.isHost ? 1 : 0) | (router.isClient ? 2 : 0)
+            | (router.host_hasClientConnected ? 4 : 0) | (router.host_hasClientCaughtUp ? 8 : 0)
+            | (router.client_hasCaughtUp ? 16 : 0);
+        return new NetworkStamp(network.Pointer, router.Pointer, router.connection?.Pointer ?? IntPtr.Zero, flags);
+    }
+
+    internal static bool HasWorldAuth()
+    {
+        int frame = FrameCount();
+        if (frame <= 0) return NetworkBigBoss.HasWorldAuth;
+        var source = NetworkSource();
+        if (_authFrame == frame && _authSource == source) return _authority;
+        bool value = NetworkBigBoss.HasWorldAuth;
+        _authSource = source;
+        _authFrame = frame;
+        return _authority = value;
+    }
+
+    internal static bool IsOnline()
+    {
+        int frame = FrameCount();
+        if (frame <= 0) return NetworkBigBoss.IsOnline;
+        var source = NetworkSource();
+        if (_onlineFrame == frame && _onlineSource == source) return _online;
+        bool value = NetworkBigBoss.IsOnline;
+        _onlineSource = source;
+        _onlineFrame = frame;
+        return _online = value;
+    }
+
+    internal static bool IsClientPresent()
+    {
+        int frame = FrameCount();
+        if (frame <= 0) return NetworkBigBoss.IsClientPresent;
+        var source = NetworkSource();
+        if (_presentFrame == frame && _presentSource == source) return _clientPresent;
+        bool value = NetworkBigBoss.IsClientPresent;
+        _presentSource = source;
+        _presentFrame = frame;
+        return _clientPresent = value;
+    }
+
+    internal static bool HasClientCaughtUp()
+    {
+        int frame = FrameCount();
+        if (frame <= 0) return NetworkBigBoss.HasClientCaughtUp;
+        var source = NetworkSource();
+        if (_caughtUpFrame == frame && _caughtUpSource == source) return _clientCaughtUp;
+        bool value = NetworkBigBoss.HasClientCaughtUp;
+        _caughtUpSource = source;
+        _caughtUpFrame = frame;
+        return _clientCaughtUp = value;
+    }
+
+    private static int _gameStateFrame, _savingFrame, _borderFrame;
+    private static IntPtr _gameStateSource, _borderSource, _borderData;
+    private static Game.State _gameState;
+    private static bool _saving, _leftBorderRead, _rightBorderRead;
+    private static int _leftBorderStamp, _rightBorderStamp;
+    private static float _leftBorder, _rightBorder;
+
+    private static class BorderFields
+    {
+        internal static readonly int Left = InlineField<Sided<float>>("left").Offset;
+        internal static readonly int Right = InlineField<Sided<float>>("right").Offset;
+    }
+
+    // Observation only. Callers that gate an actual save or state transition read the live getter.
+    internal static Game.State GameState(Game game)
+    {
+        int frame = FrameCount();
+        if (frame <= 0) return game.state;
+        var source = game.Pointer;
+        if (_gameStateFrame == frame && _gameStateSource == source) return _gameState;
+        var value = game.state;
+        _gameStateSource = source;
+        _gameStateFrame = frame;
+        return _gameState = value;
+    }
+
+    internal static bool IsSavingGame()
+    {
+        int frame = FrameCount();
+        if (frame <= 0) return IslandSaveData.isSavingGame;
+        if (_savingFrame == frame) return _saving;
+        bool value = IslandSaveData.isSavingGame;
+        _savingFrame = frame;
+        return _saving = value;
+    }
+
+    internal static float BorderSideIntact(Kingdom kingdom, Side side)
+    {
+        int frame = FrameCount();
+        if (frame <= 0 || (side != Side.Left && side != Side.Right))
+            return kingdom.GetBorderSideIntact(side);
+        // A wall can fall or finish during this frame. Never persist a follow lease
+        // based on the previous border simply because the frame number did not change.
+        var borders = kingdom.borderIntact;
+        bool left = side == Side.Left;
+        if (!TryReadInline(borders, left ? BorderFields.Left : BorderFields.Right, out float border))
+            return kingdom.GetBorderSideIntact(side);
+        int stamp = BitConverter.SingleToInt32Bits(border);
+        var source = kingdom.Pointer;
+        var data = borders.Pointer;
+        if (_borderFrame != frame || _borderSource != source || _borderData != data)
+        {
+            _borderSource = source;
+            _borderData = data;
+            _borderFrame = frame;
+            _leftBorderRead = _rightBorderRead = false;
+        }
+        if (left)
+        {
+            if (!_leftBorderRead || _leftBorderStamp != stamp)
+            {
+                _leftBorder = kingdom.GetBorderSideIntact(side);
+                _leftBorderStamp = stamp;
+                _leftBorderRead = true;
+            }
+            return _leftBorder;
+        }
+        if (!_rightBorderRead || _rightBorderStamp != stamp)
+        {
+            _rightBorder = kingdom.GetBorderSideIntact(side);
+            _rightBorderStamp = stamp;
+            _rightBorderRead = true;
+        }
+        return _rightBorder;
+    }
+
+    internal static int BiomeIndex()
+    {
+        var holder = BiomeHolder.Inst;
+        if (!IsLive(holder)) return -1;
+        int frame = FrameCount();
+        if (frame <= 0) return holder.BiomeIndex;
+        // These live fields key the snapshot, but do not interpret the native getter.
+        // In particular, a router can exist in a solo session.
+        var campaign = CampaignSaveData.current;
+        var source = (holder.Pointer, campaign?.Pointer ?? IntPtr.Zero,
+            holder.biomeIndexOverride, holder.hostNewBiomeIndex, campaign?.biomeIndex ?? -1, NetworkSource());
+        if (_biomeFrame == frame && _biomeSource == source) return _biomeIndex;
+        int index = holder.BiomeIndex;
+        if (index >= 0)
+        {
+            _biomeSource = source;
+            _biomeIndex = index;
+            _biomeFrame = frame;
+        }
+        return index;
+    }
+
+    private static int _styleFrame;
+    private static readonly Dictionary<(IntPtr Wrapper, IntPtr Engine), int> KnightStyles = new();
+    private static readonly Dictionary<(IntPtr Wrapper, IntPtr Engine), float> FollowerPullbacks = new();
+
+    private static bool TryKnightFrameKey(Knight knight, out (IntPtr, IntPtr) key)
+    {
+        key = default;
+        int frame = FrameCount();
+        IntPtr engine = knight.m_CachedPtr;
+        if (frame <= 0 || engine == IntPtr.Zero) return false;
+        if (_styleFrame != frame)
+        {
+            KnightStyles.Clear();
+            FollowerPullbacks.Clear();
+            _styleFrame = frame;
+        }
+        key = (knight.Pointer, engine);
+        return true;
+    }
+
+    internal static int KnightStyle(Knight knight)
+    {
+        if (!IsLive(knight)) return -1;
+        if (!TryKnightFrameKey(knight, out var key))
+            return PatchRoles_KnightStyle.TryGetResolvedStyleIndex(knight, out int current) ? current : -1;
+        if (KnightStyles.TryGetValue(key, out int style)) return style;
+        if (!PatchRoles_KnightStyle.TryGetResolvedStyleIndex(knight, out style)) return -1;
+        KnightStyles[key] = style;
+        return style;
+    }
+
+    internal static float FollowerAnchorPullback(Knight knight)
+    {
+        // The follow policy has its own legacy fallback; do not derive it from the style gate above.
+        if (!TryKnightFrameKey(knight, out var key))
+            return PatchRoles_KnightStyle.GetFollowerAnchorPullback(knight);
+        if (FollowerPullbacks.TryGetValue(key, out float pullback)) return pullback;
+        pullback = PatchRoles_KnightStyle.GetFollowerAnchorPullback(knight);
+        FollowerPullbacks[key] = pullback;
+        return pullback;
+    }
+
+    internal static void InvalidateKnightStyles() => _styleFrame = 0;
+
+    internal static void InvalidateFrameCache()
+    {
+        _authFrame = _onlineFrame = _presentFrame = _caughtUpFrame = _biomeFrame = 0;
+        _gameStateFrame = _savingFrame = _borderFrame = 0;
+        _gameStateSource = _borderSource = _borderData = IntPtr.Zero;
+        _leftBorderRead = _rightBorderRead = false;
+        InvalidateKnightStyles();
+    }
+}
+#endif

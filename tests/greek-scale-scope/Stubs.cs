@@ -28,14 +28,19 @@ namespace UnityEngine
  }
  public class Transform:Component
  {
-  Vector3 scale=new(1,1,1);public int Writes;public bool FailWrite,CommitBeforeFailure;public int FailReads;
-  public Vector3 localScale{get{if(FailReads-->0)throw new InvalidOperationException("read fault");return scale;}set{if(FailWrite){FailWrite=false;if(CommitBeforeFailure){scale=value;Writes++;}throw new InvalidOperationException("write fault");}scale=value;Writes++;}}
+  Vector3 scale=new(1,1,1);public int Reads,Writes;public bool FailWrite,CommitBeforeFailure;public int FailReads;
+  public Vector3 localScale{get{Reads++;if(FailReads-->0)throw new InvalidOperationException("read fault");return scale;}set{if(FailWrite){FailWrite=false;if(CommitBeforeFailure){scale=value;Writes++;}throw new InvalidOperationException("write fault");}scale=value;Writes++;}}
  }
  public class Animator {public bool Fisher;public bool GetBool(int key)=>Fisher;}
  public static class Time{public static int frameCount;}
 }
 namespace Il2CppSystem{public class Object{}}
 public class Mover:UnityEngine.Component{public bool enabled=true;}
+public class WarriorGhostLeader : UnityEngine.Component
+{
+ public Mover _mover;
+ public void OnEnable() {}
+}
 public class Embarkee:UnityEngine.Component{public bool IsEmbarked,IsTargetingEmbarkable;}
 public class Ninja:UnityEngine.Component
 {

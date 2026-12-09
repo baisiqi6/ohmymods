@@ -195,8 +195,13 @@ internal static class MusketeerIdentity
     {
         try
         {
+#if IL2CPP
+            if (_lastTickFrame == Il2CppFastRead.FrameCount()) return;
+            _lastTickFrame = Il2CppFastRead.FrameCount();
+#else
             if (_lastTickFrame == Time.frameCount) return;
             _lastTickFrame = Time.frameCount;
+#endif
             // Lost authority (online / no world / no biome) leaves the selected state untouched.
             if (!MusketeerAccess.TrackAllowed) return;
             if (!TryContext(out string contextKey, out long world)) return;
@@ -213,13 +218,22 @@ internal static class MusketeerIdentity
             if (state.Ready && state.DefenseAttempts > 0 && !GunPromotionInProgress
                 && !state.CompensationPending
                 && (!MusketeerAccess.Enabled || MusketeerAccess.Playing)
+#if IL2CPP
+                && Il2CppFastRead.FrameCount() > state.DefenseBindFrame)
+#else
                 && Time.frameCount > state.DefenseBindFrame)
+#endif
             {
                 state.DefenseAttempts--;
                 if (MusketeerDefense.RedistributeAfterBindings()) state.DefenseAttempts = 0;
             }
+#if IL2CPP
+            if (Il2CppFastRead.UnscaledTimeNow() < _nextSweep) return;
+            _nextSweep = Il2CppFastRead.UnscaledTimeNow() + SweepInterval;
+#else
             if (Time.unscaledTime < _nextSweep) return;
             _nextSweep = Time.unscaledTime + SweepInterval;
+#endif
             Sweep();
         }
         catch (Exception e) { Log("tick", e); }

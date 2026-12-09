@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS0649;CS0169</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Checks.cs" Link="Checks.cs" />
+    <Compile Include="../../../il2cpp/PatchDivine_FriendlyTroll.cs" Link="Production/PatchDivine_FriendlyTroll.cs" />
+    <Compile Include="../../friendly-troll-friendlyfire/Doubles/GameStubs.cs" Link="Boundary/%(Filename)%(Extension)" />
+    <Compile Include="../../friendly-troll-friendlyfire/Harness/Harness.cs" Link="Boundary/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

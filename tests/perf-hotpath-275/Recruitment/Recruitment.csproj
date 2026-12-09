@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS0649;CS0169</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Checks.cs" Link="Checks.cs" />
+    <Compile Include="../../../il2cpp/HeroRecruitment.cs" Link="Production/HeroRecruitment.cs" />
+    <Compile Include="../../../il2cpp/HeroArcherTowerPolicy.cs" Link="Production/HeroArcherTowerPolicy.cs" />
+    <Compile Include="../../heavy-shield-boundary/DisabledHeavyShieldApis.cs" Link="Boundary/DisabledHeavyShieldApis.cs" />
+    <Compile Include="../../../il2cpp/HeroRecruitmentArchive.cs" Link="Production/HeroRecruitmentArchive.cs" />
+    <Compile Include="../../../il2cpp/HeroRecruitmentContext.cs" Link="Production/HeroRecruitmentContext.cs" />
+    <Compile Include="../../../il2cpp/HeroRecruitmentFingerprint.cs" Link="Production/HeroRecruitmentFingerprint.cs" />
+    <Compile Include="../../../il2cpp/PatchPerf_CanonicalHashBuffer.cs" Link="Production/PatchPerf_CanonicalHashBuffer.cs" />
+    <Compile Include="../../../il2cpp/HeroNativeRights.cs" Link="Production/HeroNativeRights.cs" />
+  </ItemGroup>
+</Project>

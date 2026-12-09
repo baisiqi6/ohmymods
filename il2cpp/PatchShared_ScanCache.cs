@@ -9,14 +9,16 @@ namespace KingdomEnhancedMod;
 /// StyleFollowersByLookup：Archer）、Crossbowman（5s IntegrityPass：
 /// CrossbowmanMarker）、SerpentLeash（10s：WorldEatingSerpent）——巡检拍同帧
 /// 叠加时一场多次全场景扫描，实测 avg 6.7-7.0ms 但 max 37-56ms（顿挫）。
-/// 本缓存把每类扫描统一为"每 maxAge 窗口至多真扫一次"：
+/// Desktop supplies active snapshots from WorldEntityRegistry through the optional providers.
+/// Isolated builds and unavailable providers retain the native query.
+/// 本缓存把每类查询统一为"每 maxAge 窗口至多刷新一次"：
 /// - 过期（Time.time 距上次真扫 &gt; maxAgeSec）才重扫，未过期直接返回缓存数组；
 /// - 帧内节流天然成立：同一帧内 Time.time 不变，即使 maxAgeSec=0（强制刷新）
 ///   的重复调用也只真扫一次，其余全部命中缓存；
 /// - 多消费者（如 DefenseSpacing 与 KnightStyle 的 Archer/Knight 扫描）在窗口
 ///   内共享同一份数组，同帧叠加退化为一次。
 ///
-/// 保守原则（行为语义零变化）：返回的永远是某次真实 FindObjectsOfType 的结果，
+/// 保守原则（行为语义零变化）：返回最近一次活动对象查询的结果，并保留原生 InstanceID 顺序，
 /// 只是"扫描年龄"最大等于各消费者原来的巡检节奏（Archer/Knight 3s、marker 5s、
 /// 蛇 10s——新鲜度等价于原节奏，核查结论见各消费点注释）。数组按引用共享：
 /// 所有消费方只读迭代（逐项判 null/activeInHierarchy），无人改写数组内容；
@@ -45,6 +47,11 @@ namespace KingdomEnhancedMod;
 /// </summary>
 internal static class UnitScanCache
 {
+    internal static Func<Archer[]> ArchersProvider = null;
+    internal static Func<Knight[]> KnightsProvider = null;
+    internal static Func<CrossbowmanMarker[]> CrossbowmanMarkersProvider = null;
+    internal static Func<WorldEatingSerpent[]> SerpentsProvider = null;
+
     // ---- 每类型：缓存数组 + 上次真扫的 Time.time ----
     // 初始 NegativeInfinity 保证首次 Get 必扫；maxAgeSec=0 时同帧重复 Get
     // 因 Time.time 不变（差值 0 <= 0）也命中缓存，帧内节流成立。
@@ -68,11 +75,61 @@ internal static class UnitScanCache
     {
         float now = Time.time;
         if (now - _archersScannedAt <= maxAgeSec) return _archers;
-        _archers = UnityEngine.Object.FindObjectsOfType<Archer>();
+        var archers = ArchersProvider?.Invoke();
+        if (archers == null)
+        {
+#if (KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+            if (!TryFindArchersByInstanceId(out archers))
+                archers = UnityEngine.Object.FindObjectsOfType<Archer>();
+#else
+            archers = UnityEngine.Object.FindObjectsOfType<Archer>();
+#endif
+        }
+        _archers = archers;
         _archersScannedAt = now;
         LogActiveOnce();
         return _archers;
     }
+
+#if (KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+    private static bool TryFindArchersByInstanceId(out Archer[] archers)
+    {
+        archers = null;
+        try
+        {
+            Archer[] matches = UnityEngine.Object.FindObjectsByType<Archer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            if (matches is null) return false;
+            if (matches.Length == 0)
+            {
+                archers = matches;
+                return true;
+            }
+
+            var instanceIds = new int[matches.Length];
+            for (int i = 0; i < matches.Length; i++)
+            {
+                Archer archer = matches[i];
+                if (archer is null) return false;
+                instanceIds[i] = archer.GetInstanceID();
+                if (instanceIds[i] == 0) return false;
+            }
+
+            // Match Unity's signed InstanceID order without sorting unmatched objects.
+            Array.Sort(instanceIds, matches);
+            for (int i = 1; i < instanceIds.Length; i++)
+                if (instanceIds[i - 1] == instanceIds[i])
+                    return false;
+
+            archers = matches;
+            return true;
+        }
+        catch (Exception)
+        {
+            // Keep the original query and its exception behavior on failed attempts.
+            return false;
+        }
+    }
+#endif
 
     /// <summary>
     /// 场上全体 Knight（默认 3s 窗口：DefenseSpacing 3s 拍与 KnightStyle 5s 拍
@@ -83,7 +140,7 @@ internal static class UnitScanCache
     {
         float now = Time.time;
         if (now - _knightsScannedAt <= maxAgeSec) return _knights;
-        _knights = UnityEngine.Object.FindObjectsOfType<Knight>();
+        _knights = KnightsProvider?.Invoke() ?? (Knight[])UnityEngine.Object.FindObjectsOfType<Knight>();
         _knightsScannedAt = now;
         LogActiveOnce();
         return _knights;
@@ -98,7 +155,7 @@ internal static class UnitScanCache
     {
         float now = Time.time;
         if (now - _crossbowmanMarkersScannedAt <= maxAgeSec) return _crossbowmanMarkers;
-        _crossbowmanMarkers = UnityEngine.Object.FindObjectsOfType<CrossbowmanMarker>();
+        _crossbowmanMarkers = CrossbowmanMarkersProvider?.Invoke() ?? (CrossbowmanMarker[])UnityEngine.Object.FindObjectsOfType<CrossbowmanMarker>();
         _crossbowmanMarkersScannedAt = now;
         LogActiveOnce();
         return _crossbowmanMarkers;
@@ -112,7 +169,7 @@ internal static class UnitScanCache
     {
         float now = Time.time;
         if (now - _serpentsScannedAt <= maxAgeSec) return _serpents;
-        _serpents = UnityEngine.Object.FindObjectsOfType<WorldEatingSerpent>();
+        _serpents = SerpentsProvider?.Invoke() ?? (WorldEatingSerpent[])UnityEngine.Object.FindObjectsOfType<WorldEatingSerpent>();
         _serpentsScannedAt = now;
         LogActiveOnce();
         return _serpents;

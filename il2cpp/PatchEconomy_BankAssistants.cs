@@ -8,18 +8,18 @@ using UnityEngine;
 namespace KingdomEnhancedMod;
 
 /// <summary>
-/// Greece bank assistants.
+/// Bank assistants for the current world.
 ///
 /// Security/integrity boundary:
 /// - the only real Banker remains Kingdom.banker (and therefore the only NetID 903);
 /// - assistant prefabs are constructed from rendering/animation data and contain only
 ///   SpriteRenderer, Animator, Rigidbody2D and PositionSync;
 /// - only world-authority scans, claims, despawns coins and calls the atomic deposit entry;
-/// - peers receive the four deterministic synced-pool objects and PositionSync updates only.
+/// - peers receive the deterministic synced-pool objects and PositionSync updates only.
 ///
 /// World boundary: every entry point (creation, fixed-pool registration, Update,
 /// claims, pickups and restock reservations) is gated by GreekBankScope — the current
-/// world only. Leaving Greece/loading/disabled freezes procurement, releases local
+/// world only. Disabling the mod freezes procurement and releases local
 /// reservations and drops this mod's actor/claim references; native rollback is applied
 /// only to objects still inside the current gameLayer, so nothing from an unloaded
 /// scene can receive an RPC or a write while another world is active.
@@ -60,54 +60,55 @@ public static class PatchEconomy_BankAssistants
 
     // Fixed IDs are deliberately outside the native pools and the existing 30000+
     // cross-biome role sequence. Both peers register these in the same fixed order.
-    // 30120..30127: four original native-banker assistants plus four original-skin
-    // assistants (issue-89). Castle/Crossbowman allocator reservations follow this range.
+    // 30120..30128: native slots 0..3 and 8, custom atlas slots 4..7.
+    // Castle/Crossbowman allocator reservations follow this range.
     private static readonly short[] PoolSyncIds =
-        { 30120, 30121, 30122, 30123, 30124, 30125, 30126, 30127 };
-    private static readonly string[] ControllerNames =
+        { 30120, 30121, 30122, 30123, 30124, 30125, 30126, 30127, 30128 };
+
+    private const int EgyptBiomeIndex = 6; // Not exposed by the 2.4.0/2.4.3 interop.
+    private const int BaseControllerIndex = 0;
+    private const int EgyptControllerIndex = 5;
+    private static readonly (int Biome, string Name)[] NativeControllers =
     {
-        "banker",
-        "banker_bamboo",
-        "banker_deadlands",
-        "banker_norselands"
+        (BiomeHolder.OakAndBirchBiomeIndex, "banker"),
+        (BiomeHolder.BambooBiomeIndex, "banker_bamboo"),
+        (BiomeHolder.DeadlandsBiomeIndex, "banker_deadlands"),
+        (BiomeHolder.NorselandsBiomeIndex, "banker_norselands"),
+        (BiomeHolder.GreeceBiomeIndex, "banker_greece"),
+        (EgyptBiomeIndex, "banker_egypt")
     };
-    // Slot display names only; the four new slots reuse the base banker Animator clock
-    // (native controller resolution still covers exactly the four original names) and
-    // have their root sprite overwritten by BankAssistantAtlasVisuals on slots 4..7.
-    private static readonly string[] VisualNames =
-    {
-        "banker",
-        "banker_bamboo",
-        "banker_deadlands",
-        "banker_norselands",
-        "banker_eastern",
-        "banker_desert",
-        "banker_royal",
-        "banker_dwarf"
-    };
-    internal const int OriginalSlotCount = 4;
-    // 原四居家位置保留；新四为明确不重叠的新位（issue-89）。
+    private static readonly string[] AtlasNames =
+        { "banker_eastern", "banker_desert", "banker_royal", "banker_dwarf" };
+
     internal static readonly float[] HomeOffsets =
-        { -1.65f, -0.75f, 1.05f, 1.95f, -2.55f, -1.20f, 0.15f, 2.85f };
-    internal const int AssistantSlotCount = 8;
+        { -1.65f, -0.75f, 1.05f, 1.95f, -2.55f, -1.20f, 0.15f, 2.85f, 1.50f };
+    internal const int AssistantSlotCount = 9;
+
+    internal static bool IsAtlasSlot(int slot)
+        => slot >= BankAssistantAtlasVisuals.FirstSlot && slot <= BankAssistantAtlasVisuals.LastSlot;
+
+    internal static int ExpectedActiveSlotCount => _expectedActiveSlots;
 
     private static readonly GameObject[] Prefabs = new GameObject[AssistantSlotCount];
-    // Fixed per-slot Greek heights. Slots 0/2 are 0.70 stand-height targets derived from
-    // their native art (24px / 19px at PPU 32); slot 3 keeps its frozen 1.2 contract value
-    // and slots 1/4..7 the frozen 1.0 (their atlas PPU owns the height). The live banker's
-    // own scale no longer selects any slot value, so assistant height cannot depend on the
-    // creation order/size of the main banker; the prefab keeps only the neutral native scale.
+    // Greek calibration follows the controller, independent of slot and source banker height.
     private static readonly float[] GreekVisualScaleY = new float[AssistantSlotCount];
     private static readonly Pool[] Pools = new Pool[AssistantSlotCount];
+    private static readonly IntPtr[] OwnedPoolPointers = new IntPtr[AssistantSlotCount];
+    private static readonly IntPtr[] RegisteredPoolManagers = new IntPtr[AssistantSlotCount];
+    private static readonly IntPtr[] RegisteredSyncPairs = new IntPtr[AssistantSlotCount];
+    private static readonly string[] OwnedPrefabNames = new string[AssistantSlotCount];
+    private static Banker _bankerPrefab;
     private static Il2CppArrayBase<Banker> _allBankerPrefabs;
     private static bool _registeredCoordinatorType;
+    private static int _prefabsBiomeIndex = -1;
+    private static int _expectedActiveSlots;
     private static bool _loggedControllerSet;
     private static float _nextControllerResolveAt;
     private static string _lastControllerFailure;
 
     public static void EnsureForMainBanker(Banker banker)
     {
-        // 唯一世界判定：只有当前世界明确为希腊时才创建/绑定助手与固定池。
+        // 唯一世界判定：当前世界明确就绪才创建/绑定助手与固定池。
         if (!GreekBankScope.IsCurrentBanker(banker)) return;
 
         EnsureInjectedTypes();
@@ -123,7 +124,7 @@ public static class PatchEconomy_BankAssistants
     }
 
     /// <summary>
-    /// 供 Banker.Update 低频重试：当前希腊本体是否已经绑定协调器。Awake 可能早于
+    /// 供 Banker.Update 低频重试：当前世界本体是否已经绑定协调器。Awake 可能早于
     /// 当前世界/层就绪，那时 EnsureForMainBanker 会被身份闸门挡下。
     /// 纯静态判定，不做 GetComponent（协调器类型注入前不能查组件）。
     /// </summary>
@@ -161,6 +162,11 @@ public static class PatchEconomy_BankAssistants
     internal static void EnsurePreparedPools(PoolManager poolManager)
     {
         if (poolManager == null || !GreekBankScope.IsActive) return;
+        for (int i = 0; i < RegisteredPoolManagers.Length; i++)
+        {
+            RegisteredPoolManagers[i] = IntPtr.Zero;
+            RegisteredSyncPairs[i] = IntPtr.Zero;
+        }
         EnsureInjectedTypes();
         Banker source = BankAssistantCoordinator.HasMainBanker
             ? BankAssistantCoordinator.MainBanker
@@ -178,52 +184,73 @@ public static class PatchEconomy_BankAssistants
         _registeredCoordinatorType = true;
     }
 
-    internal static bool IsAssistantPositionSync(PositionSync positionSync)
-    {
-        return positionSync != null && positionSync.gameObject != null
-            && positionSync.gameObject.name.StartsWith(ASSISTANT_PREFIX, StringComparison.Ordinal);
-    }
-
     internal static void EnsurePools(Banker banker, PoolManager poolManager)
     {
-        // 固定 synced pool 只属于希腊世界：其他世界不得把本 mod 的池塞进原生池表。
-        if (!GreekBankScope.IsActive || banker == null || poolManager == null) return;
+        // 仅在当前世界明确就绪时注册固定同步池。
+        if (!GreekBankScope.IsActive || !BankAssistantHotRead.Live(banker) || !BankAssistantHotRead.Live(poolManager)) return;
 
-        EnsurePrefabs(banker);
 #if ANDROID
+        // A biome change may retire native registrations as well as create them.
         if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(poolManager)) return;
+#endif
+        EnsurePrefabs(banker, poolManager);
+        IntPtr managerPtr = poolManager.Pointer;
+        var bySyncId = poolManager.cachedSyncIdPoolPairs;
+#if IL2CPP
+        IntPtr syncPairsPtr = !ReferenceEquals(bySyncId, null) ? bySyncId.Pointer : IntPtr.Zero;
+#else
+        IntPtr syncPairsPtr = !ReferenceEquals(bySyncId, null)
+            ? (IntPtr)System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(bySyncId)
+            : IntPtr.Zero;
 #endif
         for (int i = 0; i < Prefabs.Length; i++)
         {
             GameObject prefab = Prefabs[i];
-            if (prefab == null) continue;
+            if (!BankAssistantHotRead.Live(prefab)) continue;
 
             short syncId = PoolSyncIds[i];
+            Pool existingPool = Pools[i];
+            if (RegisteredPoolManagers[i] == managerPtr
+                && RegisteredSyncPairs[i] == syncPairsPtr
+                && BankAssistantHotRead.Live(existingPool)
+                && existingPool.Pointer == OwnedPoolPointers[i]
+                && BankAssistantHotRead.Live(existingPool.prefab)
+                && existingPool.prefab.Pointer == prefab.Pointer
+                && existingPool.syncID == syncId)
+                continue;
+
             Pool byId = null;
-            if (poolManager.cachedSyncIdPoolPairs != null
-                && poolManager.cachedSyncIdPoolPairs.ContainsKey(syncId))
+#if IL2CPP
+            if (!ReferenceEquals(bySyncId, null) && bySyncId.TryGetValue(syncId, out byId))
             {
-                byId = poolManager.cachedSyncIdPoolPairs[syncId];
-                if (byId == null || byId.prefab == null
-                    || byId.prefab.name != prefab.name)
+#else
+            if (bySyncId != null
+                && bySyncId.ContainsKey(syncId))
+            {
+                byId = bySyncId[syncId];
+#endif
+                if (!BankAssistantHotRead.Live(byId) || !BankAssistantHotRead.Live(byId.prefab)
+                    || byId.prefab.Pointer != prefab.Pointer)
                 {
-                    string conflict = byId != null && byId.prefab != null
+                    string conflict = BankAssistantHotRead.Live(byId) && BankAssistantHotRead.Live(byId.prefab)
                         ? byId.prefab.name : "<null>";
                     KingdomEnhancedPlugin.Instance?.LogSource.LogError(
                         "[BankAssistants] Refusing syncID " + syncId
                         + ": already owned by " + conflict);
                     Pools[i] = null;
+                    RegisteredPoolManagers[i] = IntPtr.Zero;
+                    RegisteredSyncPairs[i] = IntPtr.Zero;
                     continue;
                 }
             }
 
             Pool pool = byId ?? Pool.GetPoolFromPrefabAsset(prefab);
-            if (pool == null)
+            if (!BankAssistantHotRead.Live(pool))
             {
                 DestroyOrphanPools(poolManager, prefab);
                 pool = poolManager.CreatePoolFor(prefab);
             }
-            if (pool == null)
+            if (!BankAssistantHotRead.Live(pool))
             {
                 KingdomEnhancedPlugin.Instance?.LogSource.LogError(
                     "[BankAssistants] CreatePoolFor failed: " + prefab.name);
@@ -238,21 +265,52 @@ public static class PatchEconomy_BankAssistants
 
             if (poolManager.cachedPools != null && !poolManager.cachedPools.Contains(pool))
                 poolManager.cachedPools.Add(pool);
+            string prefabName = prefab.name;
             if (poolManager.cachedNamePoolPairs != null)
-                poolManager.cachedNamePoolPairs[prefab.name] = pool;
-            if (poolManager.cachedSyncIdPoolPairs != null)
-                poolManager.cachedSyncIdPoolPairs[syncId] = pool;
+                poolManager.cachedNamePoolPairs[prefabName] = pool;
+            if (!ReferenceEquals(bySyncId, null))
+                bySyncId[syncId] = pool;
 
             Pools[i] = pool;
+            OwnedPoolPointers[i] = pool.Pointer;
+            RegisteredPoolManagers[i] = managerPtr;
+            RegisteredSyncPairs[i] = syncPairsPtr;
+            OwnedPrefabNames[i] = prefabName;
         }
     }
 
-    private static void EnsurePrefabs(Banker banker)
+    private static void EnsurePrefabs(Banker banker, PoolManager poolManager)
     {
-        bool allReady = true;
-        for (int i = 0; i < Prefabs.Length; i++)
-            allReady &= Prefabs[i] != null;
-        if (allReady) return;
+        BiomeHolder holder = BiomeHolder.Inst;
+#if IL2CPP
+        int currentBiome = Il2CppFastRead.BiomeIndex();
+#else
+        int currentBiome = holder != null ? holder.BiomeIndex : -1;
+#endif
+        if (currentBiome < 0) return;
+        if (_prefabsBiomeIndex != currentBiome)
+        {
+            for (int i = 0; i < Prefabs.Length; i++)
+                RetirePrefabSlot(i, poolManager);
+            ClearPoolHandles();
+            _loggedControllerSet = false;
+            _lastControllerFailure = null;
+            _nextControllerResolveAt = 0f;
+            _expectedActiveSlots = 0;
+            _prefabsBiomeIndex = currentBiome;
+        }
+
+        var paths = holder.biomePathStrings;
+        bool? hasEgypt = HasEgyptBiome(paths?.Length ?? 0, currentBiome);
+        int expected = hasEgypt.HasValue
+            ? SlotCountFor(hasEgypt.Value) : _expectedActiveSlots;
+        if (expected > 0 && expected == _expectedActiveSlots)
+        {
+            bool allReady = true;
+            for (int i = 0; i < expected; i++)
+                allReady &= BankAssistantHotRead.Live(Prefabs[i]);
+            if (allReady) return;
+        }
 
         // EnsurePools is called from Update. Retry later if the biome asset graph is
         // still loading, but never rescan resources or repeat the same error per frame.
@@ -261,31 +319,38 @@ public static class PatchEconomy_BankAssistants
 
         Animator sourceAnimator = banker.GetComponent<Animator>();
         SpriteRenderer sourceRenderer = banker.GetComponent<SpriteRenderer>();
-        if (!TryResolveControllers(sourceAnimator, out RuntimeAnimatorController[] controllers))
+        if (!TryResolveControllers(sourceAnimator, holder, currentBiome, hasEgypt,
+                out RuntimeAnimatorController[] controllers, out int excluded, out bool resolvedEgypt))
             return;
 
-        // 新四槽（4..7）的图集由视觉 lane 的冻结 API 同步预检：四张 atlas 未全部
-        // 就绪时不登记新模板（2 秒后重试），也绝不退回原生 banker 皮肤冒充新外观。
-        bool newVisualsReady = BankAssistantAtlasVisuals.EnsureAssets();
-
-        for (int i = 0; i < Prefabs.Length; i++)
+        _expectedActiveSlots = SlotCountFor(resolvedEgypt);
+        if (!resolvedEgypt) RetirePrefabSlot(AssistantSlotCount - 1, poolManager);
+        // 图集未全部就绪时只登记原生模板，不拿原生皮肤代替自绘槽。
+        bool atlasReady = BankAssistantAtlasVisuals.EnsureAssets();
+        int native = 0;
+        for (int i = 0; i < _expectedActiveSlots; i++)
         {
-            if (Prefabs[i] != null) continue;
-            if (i >= OriginalSlotCount && !newVisualsReady) continue;
+            bool atlas = IsAtlasSlot(i);
+            if (!atlas)
+                while (!IsNativeAssistant(native, excluded, resolvedEgypt)) native++;
+            int controllerIndex = atlas ? BaseControllerIndex : native++;
+            if (Prefabs[i] != null || (atlas && !atlasReady)) continue;
 
-            // 原四槽各用自己的原生 controller；新四复用基础 banker 时钟，显示由
-            // BankAssistantAtlasVisuals 覆写根 sprite（native controller 解析仍只认原四名）。
-            RuntimeAnimatorController controller = i < OriginalSlotCount ? controllers[i] : controllers[0];
-            GameObject prefab = new GameObject(ASSISTANT_PREFIX + i + "_" + VisualNames[i]);
+            RuntimeAnimatorController controller = controllers[controllerIndex];
+            string visualName = atlas ? AtlasNames[i - BankAssistantAtlasVisuals.FirstSlot]
+                : NativeControllers[controllerIndex].Name;
+            GameObject prefab = new GameObject(ASSISTANT_PREFIX + i + "_" + visualName);
             prefab.SetActive(false);
             prefab.hideFlags = HideFlags.HideAndDontSave;
             prefab.layer = banker.gameObject.layer;
-            // 0.70 站高校准（2026-09-29）：八槽全部固定取值，槽 0/2 由原生素材 24px/19px 折算，
-            // 不再读取源 banker 的 localScale.y（主银行家自身高度与创建时序都不得影响助手站高）。
-            GreekVisualScaleY[i] = i == 0 ? 0.70f * 32f / 24f
-                : i == 2 ? 0.70f * 32f / 19f
-                : i == 3 ? 1.2f
-                : 1.0f;
+            GreekVisualScaleY[i] = visualName switch
+            {
+                "banker" => 0.70f * 32f / 24f,
+                "banker_deadlands" => 0.70f * 32f / 19f,
+                "banker_norselands" => 1.2f,
+                "banker_egypt" => 1.075f,
+                _ => 1.0f
+            };
             prefab.transform.localScale = GreekScaleScope.NativeScale(banker.transform);
 
             SpriteRenderer renderer = prefab.AddComponent<SpriteRenderer>();
@@ -303,8 +368,6 @@ public static class PatchEconomy_BankAssistants
             }
 
             Animator animator = prefab.AddComponent<Animator>();
-            // Use the controller selected above; controllers[] only covers the four native
-            // names, so indexing it for slots 4..7 would be out of range.
             animator.runtimeAnimatorController = controller;
 #if ANDROID
             // Android 2.4 的 Animator avatar/applyRootMotion setter 与 updateMode getter
@@ -352,20 +415,78 @@ public static class PatchEconomy_BankAssistants
         }
     }
 
-    private static bool TryResolveControllers(Animator sourceAnimator,
-        out RuntimeAnimatorController[] resolved)
+    private static void RetirePrefabSlot(int slot, PoolManager poolManager)
     {
-        resolved = new RuntimeAnimatorController[ControllerNames.Length];
+        GameObject prefab = Prefabs[slot];
+        IntPtr ownedPoolPtr = OwnedPoolPointers[slot];
+        string ownedName = prefab != null ? prefab.name : OwnedPrefabNames[slot];
+        short syncId = PoolSyncIds[slot];
+        // The manager may survive the world switch (and the old prefab may already be Unity fake-null).
+        // Unlink only the pool proven to belong to this slot's previous registration, never a foreign ID owner.
+        if (poolManager != null && poolManager.cachedSyncIdPoolPairs != null
+            && poolManager.cachedSyncIdPoolPairs.TryGetValue(syncId, out Pool pool))
+        {
+            bool ownedByPrefab = prefab != null && pool != null && pool.prefab != null
+                && pool.prefab.Pointer == prefab.Pointer;
+            bool ownedByPool = ownedPoolPtr != IntPtr.Zero && !ReferenceEquals(pool, null)
+                && pool.Pointer == ownedPoolPtr;
+            if (ownedByPrefab || ownedByPool)
+            {
+                poolManager.cachedSyncIdPoolPairs.Remove(syncId);
+                if (poolManager.cachedNamePoolPairs != null && !string.IsNullOrEmpty(ownedName)
+                    && poolManager.cachedNamePoolPairs.TryGetValue(ownedName, out Pool named)
+                    && !ReferenceEquals(named, null)
+                    && ((!ReferenceEquals(pool, null) && named.Pointer == pool.Pointer)
+                        || (ownedPoolPtr != IntPtr.Zero && named.Pointer == ownedPoolPtr)))
+                    poolManager.cachedNamePoolPairs.Remove(ownedName);
+                if (!ReferenceEquals(pool, null))
+                {
+                    poolManager.cachedPools?.Remove(pool);
+                    if (pool != null) UnityEngine.Object.Destroy(pool.gameObject);
+                }
+            }
+        }
+        if (prefab != null)
+            UnityEngine.Object.Destroy(prefab);
+        Prefabs[slot] = null;
+        Pools[slot] = null;
+        OwnedPoolPointers[slot] = IntPtr.Zero;
+        RegisteredPoolManagers[slot] = IntPtr.Zero;
+        RegisteredSyncPairs[slot] = IntPtr.Zero;
+        OwnedPrefabNames[slot] = null;
+    }
+
+    private static int SlotCountFor(bool hasEgypt) => hasEgypt ? AssistantSlotCount : AssistantSlotCount - 1;
+
+    // Without path metadata, the current Egypt biome proves support. Otherwise
+    // defer the answer until the loaded controller/swap graph has been scanned.
+    private static bool? HasEgyptBiome(int biomePathCount, int currentBiome)
+        => biomePathCount > 0 ? biomePathCount > EgyptBiomeIndex
+            : currentBiome == EgyptBiomeIndex ? true : null;
+
+    private static bool IsNativeAssistant(int index, int excluded, bool hasEgypt)
+        => index != excluded && (hasEgypt || index != EgyptControllerIndex);
+
+    private static bool NeedsController(int index, int excluded, bool hasEgypt)
+        => index == BaseControllerIndex || IsNativeAssistant(index, excluded, hasEgypt);
+
+    private static bool TryResolveControllers(Animator sourceAnimator, BiomeHolder holder,
+        int currentBiome, bool? knownEgypt, out RuntimeAnimatorController[] resolved,
+        out int excluded, out bool hasEgypt)
+    {
+        resolved = new RuntimeAnimatorController[NativeControllers.Length];
+        excluded = BaseControllerIndex; // 80s and any other unmapped world use the base exclusion.
+        hasEgypt = knownEgypt.GetValueOrDefault();
 #if ANDROID
         // avatar getter 可用但 setter 缺失：源 bank 使用 avatar 时无法复制，必须在
         // 任何资源查询/成功日志之前 fail closed，且复用同一去重失败 owner。
         if (!AndroidSourceAvatarSupported(sourceAnimator)) return false;
 #endif
-        bool ambiguous = false;
+        int ambiguousNames = 0;
 
         RuntimeAnimatorController liveController = sourceAnimator != null
             ? sourceAnimator.runtimeAnimatorController : null;
-        ConsiderController(liveController, resolved, ref ambiguous);
+        ConsiderController(liveController, resolved, ref ambiguousNames);
 #if ANDROID
         // 当前 Android 2.4 运行时无法解析
         // AnimatorOverrideController.runtimeAnimatorController 底层 getter（MissingICall）。
@@ -376,28 +497,24 @@ public static class PatchEconomy_BankAssistants
 #if !ANDROID
         AnimatorOverrideController liveOverride = liveController as AnimatorOverrideController;
         if (liveOverride != null)
-            ConsiderController(liveOverride.runtimeAnimatorController, resolved, ref ambiguous);
+            ConsiderController(liveOverride.runtimeAnimatorController, resolved, ref ambiguousNames);
 #endif
 
         // These preload entries are the authoritative biome asset graph. Unlike
         // Resources.LoadAll(""), they retain direct references to animator overrides
         // that do not live in a Resources folder.
-        BiomeHolder holder = BiomeHolder.Inst;
-        if (holder != null)
+        if (holder.biomePreloadData != null)
         {
-            if (holder.biomePreloadData != null)
+            for (int i = 0; i < holder.biomePreloadData.Length; i++)
+                GatherSwapControllers(holder.biomePreloadData[i], resolved, ref ambiguousNames);
+        }
+        if (holder.biomeData != null)
+        {
+            for (int i = 0; i < holder.biomeData.Length; i++)
             {
-                for (int i = 0; i < holder.biomePreloadData.Length; i++)
-                    GatherSwapControllers(holder.biomePreloadData[i], resolved, ref ambiguous);
-            }
-            if (holder.biomeData != null)
-            {
-                for (int i = 0; i < holder.biomeData.Length; i++)
-                {
-                    BiomeData data = holder.biomeData[i];
-                    if (data != null)
-                        GatherSwapControllers(data.swapData, resolved, ref ambiguous);
-                }
+                BiomeData data = holder.biomeData[i];
+                if (data != null)
+                    GatherSwapControllers(data.swapData, resolved, ref ambiguousNames);
             }
         }
 
@@ -405,36 +522,66 @@ public static class PatchEconomy_BankAssistants
         // preload tables without assuming a Resources path.
         var loadedControllers = Resources.FindObjectsOfTypeAll<RuntimeAnimatorController>();
         for (int i = 0; i < loadedControllers.Length; i++)
-            ConsiderController(loadedControllers[i], resolved, ref ambiguous);
+            ConsiderController(loadedControllers[i], resolved, ref ambiguousNames);
 #if !ANDROID
         var loadedOverrides = Resources.FindObjectsOfTypeAll<AnimatorOverrideController>();
         for (int i = 0; i < loadedOverrides.Length; i++)
         {
-            ConsiderController(loadedOverrides[i], resolved, ref ambiguous);
-            ConsiderController(loadedOverrides[i]?.runtimeAnimatorController, resolved, ref ambiguous);
+            ConsiderController(loadedOverrides[i], resolved, ref ambiguousNames);
+            ConsiderController(loadedOverrides[i]?.runtimeAnimatorController, resolved, ref ambiguousNames);
         }
 #endif
 
-        bool complete = !ambiguous;
+        hasEgypt = knownEgypt ?? (resolved[EgyptControllerIndex] != null);
+        for (int i = 0; i < NativeControllers.Length; i++)
+        {
+            if (NativeControllers[i].Biome == currentBiome && (hasEgypt || i != EgyptControllerIndex))
+            {
+                excluded = i;
+                break;
+            }
+        }
+
+        // Preload tables can omit animator overrides. Load the full swap tables only
+        // if a required clock/skin is still missing, and consider all entries for ambiguity.
+        var paths = holder.biomePathStrings;
+        if (paths != null)
+        {
+            for (int i = 0; i < resolved.Length; i++)
+            {
+                if (!NeedsController(i, excluded, hasEgypt) || resolved[i] != null) continue;
+                for (int j = 0; j < paths.Length; j++)
+                {
+                    string path = paths[j];
+                    if (string.IsNullOrEmpty(path)) continue;
+                    BiomeData data = Resources.Load<BiomeData>(path);
+                    if (data != null)
+                        GatherSwapControllers(data.swapData, resolved, ref ambiguousNames);
+                }
+                break;
+            }
+        }
+
+        bool ambiguous = false;
         string missing = "";
         bool duplicateInstance = false;
         var ids = new HashSet<int>();
         for (int i = 0; i < resolved.Length; i++)
         {
+            if (!NeedsController(i, excluded, hasEgypt)) continue;
+            ambiguous |= (ambiguousNames & (1 << i)) != 0;
             RuntimeAnimatorController controller = resolved[i];
             if (controller == null)
             {
-                complete = false;
-                missing += (missing.Length == 0 ? "" : ",") + ControllerNames[i];
+                missing += (missing.Length == 0 ? "" : ",") + NativeControllers[i].Name;
             }
             else if (!ids.Add(controller.GetInstanceID()))
             {
-                complete = false;
                 duplicateInstance = true;
             }
         }
 
-        if (!complete)
+        if (ambiguous || duplicateInstance || missing.Length != 0)
         {
             string failure = "missing=" + (missing.Length == 0 ? "none" : missing)
                 + "; ambiguousNames=" + ambiguous
@@ -458,9 +605,9 @@ public static class PatchEconomy_BankAssistants
         {
             _loggedControllerSet = true;
             KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
-                "[BankAssistants] Resolved unique banker controllers: banker, banker_bamboo, banker_deadlands, banker_norselands");
+                "[BankAssistants] Resolved unique banker controllers for biome " + currentBiome);
         }
-        return complete;
+        return true;
     }
 #if ANDROID
     /// <summary>
@@ -486,31 +633,31 @@ public static class PatchEconomy_BankAssistants
 #endif
 
     private static void GatherSwapControllers(BiomeSwapData swapData,
-        RuntimeAnimatorController[] resolved, ref bool ambiguous)
+        RuntimeAnimatorController[] resolved, ref int ambiguousNames)
     {
         if (swapData == null || swapData.animatorSwapPool == null) return;
         for (int i = 0; i < swapData.animatorSwapPool.Count; i++)
         {
             BiomeSwapData.AnimatorSwapData item = swapData.animatorSwapPool[i];
             if (item == null) continue;
-            ConsiderController(item.original, resolved, ref ambiguous);
-            ConsiderController(item.swap, resolved, ref ambiguous);
+            ConsiderController(item.original, resolved, ref ambiguousNames);
+            ConsiderController(item.swap, resolved, ref ambiguousNames);
         }
     }
 
     private static void ConsiderController(RuntimeAnimatorController candidate,
-        RuntimeAnimatorController[] resolved, ref bool ambiguous)
+        RuntimeAnimatorController[] resolved, ref int ambiguousNames)
     {
         if (candidate == null) return;
-        for (int i = 0; i < ControllerNames.Length; i++)
+        for (int i = 0; i < NativeControllers.Length; i++)
         {
-            if (!string.Equals(candidate.name, ControllerNames[i],
+            if (!string.Equals(candidate.name, NativeControllers[i].Name,
                     StringComparison.OrdinalIgnoreCase)) continue;
             if (resolved[i] == null)
                 resolved[i] = candidate;
             else if (resolved[i].GetInstanceID() != candidate.GetInstanceID())
             {
-                ambiguous = true;
+                ambiguousNames |= 1 << i;
             }
             return;
         }
@@ -518,9 +665,18 @@ public static class PatchEconomy_BankAssistants
 
     private static Banker FindBankerPrefab()
     {
-        if (_allBankerPrefabs == null) _allBankerPrefabs = Resources.LoadAll<Banker>("");
+        if (_bankerPrefab != null) return _bankerPrefab;
+        GameObject prefab = Resources.Load<GameObject>("Prefabs/Characters/Banker");
+        Banker direct = prefab != null ? prefab.GetComponent<Banker>() : null;
+        if (direct != null && string.Equals(direct.gameObject.name, "Banker", StringComparison.OrdinalIgnoreCase))
+        {
+            _bankerPrefab = direct;
+            return _bankerPrefab;
+        }
+
+        _allBankerPrefabs ??= Resources.LoadAll<Banker>("Prefabs/Characters");
         Banker fallback = null;
-        for (int i = 0; i < _allBankerPrefabs.Length; i++)
+        for (int i = 0; _allBankerPrefabs != null && i < _allBankerPrefabs.Length; i++)
         {
             Banker candidate = _allBankerPrefabs[i];
             if (candidate == null) continue;
@@ -576,19 +732,20 @@ public static class PatchEconomy_BankAssistants
     /// <summary>槽位名（KEM_BankAssistant_&lt;slot&gt;_…）→ 槽下标；非本 mod 演员 -1。</summary>
     internal static int SlotOfAssistant(GameObject actor)
     {
-        if (actor == null) return -1;
+        if (!BankAssistantHotRead.Live(actor)) return -1;
         string actorName;
         try { actorName = actor.name; } catch (Exception) { return -1; }
         if (actorName == null || !actorName.StartsWith(ASSISTANT_PREFIX, StringComparison.Ordinal))
             return -1;
-        for (int i = 0; i < AssistantSlotCount; i++)
-            if (actorName.StartsWith(ASSISTANT_PREFIX + i + "_", StringComparison.Ordinal)) return i;
-        return -1;
+        int prefixLength = ASSISTANT_PREFIX.Length;
+        if (actorName.Length < prefixLength + 2 || actorName[prefixLength + 1] != '_') return -1;
+        int slot = actorName[prefixLength] - '0';
+        return (uint)slot < AssistantSlotCount ? slot : -1;
     }
 
     /// <summary>
     /// BankAssistantVisualLifecycle.LateUpdate 的桥：只有新四槽（4..7）且对象通过
-    /// 只读视觉资格（当前 Greek 世界/当前 layer/活动/非模板/名字精确指向该槽/被本槽
+    /// 只读视觉资格（有效世界/当前 layer/活动/非模板/名字精确指向该槽/被本槽
     /// 当前注册 pool 的 _activeCache 实际拥有）才驱动视觉 lane。该资格与协调器的
     /// authority 槽无关：客户端网络池 spawn 没有本地槽回填也能换上新皮肤。
     /// allowLeisure 仍由协调器按 authority 工作态计算，客户端恒 false（不碰经济）。
@@ -596,12 +753,17 @@ public static class PatchEconomy_BankAssistants
     internal static void TickAssistantAtlasVisuals(GameObject actor)
     {
         int slot = SlotOfAssistant(actor);
-        if (slot < OriginalSlotCount) return;
+        if (!IsAtlasSlot(slot)) return;
         if (!GreekBankScope.IsActive) return;
         if (!SafeInCurrentLayer(actor)) return;
         if (!IsAtlasVisualActor(slot, actor)) return;
+#if IL2CPP
+        BankAssistantAtlasVisuals.TickInCurrentLayer(
+            actor, slot, BankAssistantCoordinator.AllowLeisure(slot, actor));
+#else
         BankAssistantAtlasVisuals.Tick(
             actor, slot, BankAssistantCoordinator.AllowLeisure(slot, actor));
+#endif
     }
 
     /// <summary>
@@ -611,22 +773,27 @@ public static class PatchEconomy_BankAssistants
     /// </summary>
     private static bool IsAtlasVisualActor(int slot, GameObject actor)
     {
-        if (actor == null || slot < 0 || slot >= AssistantSlotCount) return false;
-        if (!actor.activeInHierarchy) return false;
+        if (!BankAssistantHotRead.Live(actor) || slot < 0 || slot >= AssistantSlotCount) return false;
+        if (!BankAssistantHotRead.Active(actor)) return false;
         GameObject prefab = GetPrefab(slot);
-        if (prefab == null || actor.Pointer == prefab.Pointer) return false;
+        if (!BankAssistantHotRead.Live(prefab) || actor.Pointer == prefab.Pointer) return false;
         try
         {
             Pool pool = GetRegisteredPool(slot);
-            if (pool == null) pool = Pool.GetPoolFromPrefabAsset(prefab);
-            if (pool == null || pool.prefab == null || pool.prefab.Pointer != prefab.Pointer)
+            if (!BankAssistantHotRead.Live(pool)) pool = Pool.GetPoolFromPrefabAsset(prefab);
+            if (!BankAssistantHotRead.Live(pool) || !BankAssistantHotRead.Live(pool.prefab) || pool.prefab.Pointer != prefab.Pointer)
                 return false;
             var members = pool._activeCache;
             if (members == null) return false;
-            for (int i = 0; i < members.Count; i++)
+#if IL2CPP
+            int count = members._size;
+#else
+            int count = members.Count;
+#endif
+            for (int i = 0; i < count; i++)
             {
                 GameObject member = members[i];
-                if (member != null && member.Pointer == actor.Pointer) return true;
+                if (BankAssistantHotRead.Live(member) && member.Pointer == actor.Pointer) return true;
             }
             return false;
         }
@@ -635,14 +802,19 @@ public static class PatchEconomy_BankAssistants
 
     private static bool SafeInCurrentLayer(GameObject candidate)
     {
-        if (candidate == null) return false;
+        if (!BankAssistantHotRead.Live(candidate)) return false;
         try { return GreekBankScope.IsInCurrentLayer(candidate); }
         catch (Exception) { return false; }
     }
 
     internal static void ClearPoolHandles()
     {
-        for (int i = 0; i < Pools.Length; i++) Pools[i] = null;
+        for (int i = 0; i < Pools.Length; i++)
+        {
+            Pools[i] = null;
+            RegisteredPoolManagers[i] = IntPtr.Zero;
+            RegisteredSyncPairs[i] = IntPtr.Zero;
+        }
     }
 }
 
@@ -696,6 +868,8 @@ public class BankAssistantCoordinator : MonoBehaviour
         public bool PatrolRight;
         public float PatrolResumeAt;
         public bool RestockReserved;
+        public bool TaxReserved;
+        public bool IsLeased => RestockReserved || TaxReserved;
         // 断流等待 deadline（Time.time，>0 表示正在等下一枚成熟币）。首次断流建立，后续
         // 扫描不续期；新目标/新成功拾取/回家/借用/换世界/整表重置一律清零，防止残留。
         public float WaitDeadline;
@@ -715,7 +889,8 @@ public class BankAssistantCoordinator : MonoBehaviour
         new AssistantState(0), new AssistantState(1),
         new AssistantState(2), new AssistantState(3),
         new AssistantState(4), new AssistantState(5),
-        new AssistantState(6), new AssistantState(7)
+        new AssistantState(6), new AssistantState(7),
+        new AssistantState(8)
     };
     private static readonly Dictionary<int, ObservedCoin> Observed = new();
     private static readonly Dictionary<int, int> Claims = new();
@@ -743,6 +918,10 @@ public class BankAssistantCoordinator : MonoBehaviour
     private static readonly HashSet<int> TriedThisChain = new();
     private static int _nextCollectorIndex;
     private static int _nextRestockAssistant;
+    private static int _nextTaxAssistant;
+
+    internal static Action<Banker, Managers, bool> TaxCollectionTickHook = null;
+    internal static Action<bool> TaxCollectionResetHook = null;
     // 顺吸认领会同时占据多枚币，各自原始拾取策略必须按币记录，不能用单槽
     // OriginalPolicy 覆盖（否则回滚会把错误策略还原到别的币上）。
     private static readonly Dictionary<int, PickUpPolicy> SweepPolicies = new();
@@ -838,10 +1017,8 @@ public class BankAssistantCoordinator : MonoBehaviour
     /// Player/layer/scene/header 双向登记，成功才登记 KnownPlayer；其余路径只把
     /// “曾经的具体君主”降为自有 UnknownPlayer，绝不清原生 dropper。
     ///
-    /// world 边界与 Drop7/lifecycle 入口一致：登记新来源只在当前希腊世界发生。
-    /// `GreekBankScope.IsInCurrentLayer` 本身不查 biome，若只依赖它，其他世界的
-    /// 完整 policy 包（Player/币仍在各自 current layer）会为币新建来源 Entry。
-    /// 非希腊时只清已有自有记录（Clear 的 RemoveExisting 分支），绝不 GetOrCreate。
+    /// world 边界与 Drop7/lifecycle 入口一致：只有作用域激活且币属于当前层才登记。
+    /// 未激活时只清已有自有记录（Clear 的 RemoveExisting 分支），绝不 GetOrCreate。
     /// </summary>
     internal static void HandlePolicyRpcOrigin(Droppable droppable, bool hasHeader)
     {
@@ -1140,10 +1317,10 @@ public class BankAssistantCoordinator : MonoBehaviour
     /// </summary>
     internal static bool IsCurrentAtlasActor(int slot, GameObject actor)
     {
-        if (_instance == null || _cleanupPending || actor == null) return false;
+        if (!BankAssistantHotRead.Live(_instance) || _cleanupPending || !BankAssistantHotRead.Live(actor)) return false;
         if (slot < 0 || slot >= Assistants.Length) return false;
         AssistantState helper = Assistants[slot];
-        return helper.Actor != null && helper.Actor.Pointer == actor.Pointer;
+        return BankAssistantHotRead.Live(helper.Actor) && helper.Actor.Pointer == actor.Pointer;
     }
 
     /// <summary>
@@ -1153,17 +1330,17 @@ public class BankAssistantCoordinator : MonoBehaviour
     internal static bool AllowLeisure(int slot, GameObject actor)
     {
         if (!IsCurrentAtlasActor(slot, actor)) return false;
-        if (!NetworkBigBoss.HasWorldAuth) return false;
+        if (!BankAssistantHotRead.HasWorldAuth()) return false;
         AssistantState helper = Assistants[slot];
-        return helper.Target == null && !helper.RestockReserved && helper.WaitDeadline <= 0f
+        return !BankAssistantHotRead.Live(helper.Target) && !helper.IsLeased && helper.WaitDeadline <= 0f
             && !ActiveCollector[slot] && helper.RoundKind == BankAssistantCoinOriginKind.None;
     }
 
     /// <summary>
     /// 面板只读直查主银行家存款（2026-08-30 需求2，ModPanel.OnGUI 每帧调用）。
-    /// 零分配、直字段读（先例 PatchEconomy_Banker L261/293）；当前不是希腊世界、
+    /// 零分配、直字段读（先例 PatchEconomy_Banker L261/293）；当前银行作用域未激活、
     /// _mainBanker 未就绪、或引用已属旧层/旧场景时一律返回 -1——绝不在 OnGUI 里触发
-    /// 查找/解析，银行家解析交给现有 AttachTo 链。其他世界由 HUD 侧隐藏自定义银行栏。
+    /// 查找/解析，银行家解析交给现有 AttachTo 链。
     /// </summary>
     internal static int GetStashedCoinsForPanel()
     {
@@ -1189,31 +1366,70 @@ public class BankAssistantCoordinator : MonoBehaviour
     /// 不调用 RestockContextReady，避免递归。
     /// </summary>
     internal static bool IsCurrentRestockBanker(Banker banker)
+        => IsCurrentBoundBanker(banker, requirePlaying: true);
+
+    internal static bool IsCurrentTaxBanker(Banker banker)
+        => !NetworkBigBoss.IsOnline && IsCurrentBoundBanker(banker, requirePlaying: false);
+
+    private static bool IsCurrentBoundBanker(Banker banker, bool requirePlaying)
     {
         try
         {
-            // 希腊 scope + world auth + 本体身份/当前 gameLayer/scene 一次验证；
+            // 有效世界 scope + world auth + 本体身份/当前 gameLayer/scene 一次验证；
             // 其他世界与其他世界的银行家一律不是采购主体。
-            if (!GreekBankScope.IsAuthorityBanker(banker) || Time.timeScale <= 0f) return false;
+#if IL2CPP
+            if (!GreekBankScope.IsAuthorityBanker(banker) || (requirePlaying && Il2CppFastRead.TimeScale() <= 0f)) return false;
+#else
+            if (!GreekBankScope.IsAuthorityBanker(banker) || (requirePlaying && Time.timeScale <= 0f)) return false;
+#endif
             BankAssistantCoordinator coordinator = _instance;
             Banker main = _mainBanker;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(coordinator) || !Il2CppFastRead.IsLive(main)) return false;
+#else
             if (coordinator == null || main == null) return false;
+#endif
             if (banker.Pointer != main.Pointer) return false;
             GameObject coordinatorGO = coordinator.gameObject;
             GameObject bankerGO = banker.gameObject;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(coordinatorGO) || !Il2CppFastRead.IsLive(bankerGO)
+#else
             if (coordinatorGO == null || bankerGO == null
+#endif
                 || coordinatorGO.Pointer != bankerGO.Pointer) return false;
+#if IL2CPP
+            if (!Il2CppFastRead.ActiveInHierarchy(bankerGO)) return false;
+#else
             if (!bankerGO.activeInHierarchy) return false;
+#endif
             var m = Managers.Inst;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(m) || !Il2CppFastRead.IsLive(m.world) || !Il2CppFastRead.IsLive(m.world.gameLayer)
+                || !Il2CppFastRead.IsLive(m.kingdom) || !Il2CppFastRead.IsLive(m.game)
+#else
             if (m == null || m.world == null || m.world.gameLayer == null
                 || m.kingdom == null || m.game == null
-                || m.game.state != Game.State.Playing) return false;
+#endif
+                || (requirePlaying && m.game.state != Game.State.Playing)) return false;
             Transform layer = m.world.gameLayer;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(layer) || !Il2CppFastRead.IsLive(layer.gameObject) || !Il2CppFastRead.ActiveInHierarchy(layer.gameObject)
+#else
             if (layer == null || layer.gameObject == null || !layer.gameObject.activeInHierarchy
+#endif
                 || !bankerGO.transform.IsChildOf(layer)
+#if IL2CPP
+                || Il2CppFastRead.SceneHandle(bankerGO) != Il2CppFastRead.SceneHandle(layer.gameObject)) return false;
+#else
                 || bankerGO.scene.handle != layer.gameObject.scene.handle) return false;
+#endif
             Banker nativeKingdomBanker = m.kingdom.banker;
+#if IL2CPP
+            if (Il2CppFastRead.IsLive(nativeKingdomBanker)
+#else
             if (nativeKingdomBanker != null
+#endif
                 && nativeKingdomBanker.Pointer != banker.Pointer) return false;
             return true;
         }
@@ -1229,20 +1445,36 @@ public class BankAssistantCoordinator : MonoBehaviour
         if (!IsCurrentRestockBanker(_mainBanker)) return false;
         // 谓词已验证 Managers/world/gameLayer 非空且 Playing。
         layer = Managers.Inst.world.gameLayer;
+#if IL2CPP
+        return Il2CppFastRead.IsLive(layer) && Il2CppFastRead.IsLive(layer.gameObject) && Il2CppFastRead.ActiveInHierarchy(layer.gameObject);
+#else
         return layer != null && layer.gameObject != null && layer.gameObject.activeInHierarchy;
+#endif
     }
 
     internal static bool RestockReservationValid(int index, GameObject actor)
     {
         if (index < 0 || index >= Assistants.Length || !RestockContextReady(out var layer)) return false;
         var helper = Assistants[index];
-        return helper.RestockReserved && actor != null && helper.Actor != null
+#if IL2CPP
+        return helper.RestockReserved && !helper.TaxReserved && Il2CppFastRead.IsLive(actor) && Il2CppFastRead.IsLive(helper.Actor)
+            && actor.Pointer == helper.Actor.Pointer && Il2CppFastRead.ActiveInHierarchy(actor)
+            && Il2CppFastRead.SceneHandle(actor) == Il2CppFastRead.SceneHandle(layer.gameObject) && actor.transform.IsChildOf(layer)
+            && !Il2CppFastRead.IsLive(helper.Target) && !ActiveCollector[index]
+#else
+        return helper.RestockReserved && !helper.TaxReserved && actor != null && helper.Actor != null
             && actor.Pointer == helper.Actor.Pointer && actor.activeInHierarchy
             && actor.scene.handle == layer.gameObject.scene.handle && actor.transform.IsChildOf(layer)
             && helper.Target == null && !ActiveCollector[index]
+#endif
             && helper.RoundKind == BankAssistantCoinOriginKind.None
+#if IL2CPP
+            && (!Il2CppFastRead.IsOnline() || (Il2CppFastRead.HasClientCaughtUp()
+                && Il2CppFastRead.IsLive(helper.PositionSync) && helper.PositionSync.parentHeaderRef != null));
+#else
             && (!NetworkBigBoss.IsOnline || (NetworkBigBoss.HasClientCaughtUp
                 && helper.PositionSync != null && helper.PositionSync.parentHeaderRef != null));
+#endif
     }
 
     internal static bool TryReserveForRestock(out int index, out GameObject actor)
@@ -1263,16 +1495,33 @@ public class BankAssistantCoordinator : MonoBehaviour
             if (helper.RoundKind == BankAssistantCoinOriginKind.KnownPlayer
                 || helper.RoundKind == BankAssistantCoinOriginKind.UnknownPlayer) continue;
             var candidate = helper.Actor;
-            if (helper.RestockReserved || candidate == null || !candidate.activeInHierarchy
+#if IL2CPP
+            if (helper.IsLeased || !Il2CppFastRead.IsLive(candidate) || !Il2CppFastRead.ActiveInHierarchy(candidate)
+                || Il2CppFastRead.SceneHandle(candidate) != Il2CppFastRead.SceneHandle(layer.gameObject) || !candidate.transform.IsChildOf(layer)
+                || (Il2CppFastRead.IsOnline() && (!Il2CppFastRead.HasClientCaughtUp()
+                    || !Il2CppFastRead.IsLive(helper.PositionSync) || helper.PositionSync.parentHeaderRef == null))) continue;
+            if (pass == 0 && (ActiveCollector[i] || Il2CppFastRead.IsLive(helper.Target))) continue;
+            if (Il2CppFastRead.IsLive(helper.Target)) ReleaseTarget(helper);
+#else
+            if (helper.IsLeased || candidate == null || !candidate.activeInHierarchy
                 || candidate.scene.handle != layer.gameObject.scene.handle || !candidate.transform.IsChildOf(layer)
                 || (NetworkBigBoss.IsOnline && (!NetworkBigBoss.HasClientCaughtUp
                     || helper.PositionSync == null || helper.PositionSync.parentHeaderRef == null))) continue;
             if (pass == 0 && (ActiveCollector[i] || helper.Target != null)) continue;
             if (helper.Target != null) ReleaseTarget(helper);
+#endif
             if (helper.CarriedCoins > 0 || helper.UncreditedCoins > 0) TeleportHomeAndDeposit(helper);
+#if IL2CPP
+            if (helper.UncreditedCoins != 0 || helper.CarriedCoins != 0 || Il2CppFastRead.IsLive(helper.Target)) continue;
+#else
             if (helper.UncreditedCoins != 0 || helper.CarriedCoins != 0 || helper.Target != null) continue;
+#endif
             if (!RestockContextReady(out var currentLayer) || currentLayer.Pointer != layer.Pointer
+#if IL2CPP
+                || !Il2CppFastRead.IsLive(helper.Actor) || helper.Actor.Pointer != candidate.Pointer || !Il2CppFastRead.ActiveInHierarchy(candidate)) return false;
+#else
                 || helper.Actor == null || helper.Actor.Pointer != candidate.Pointer || !candidate.activeInHierarchy) return false;
+#endif
             ActiveCollector[i] = false;
             helper.Moving = false;
             SetAnimationSpeed(helper, 0f);
@@ -1293,25 +1542,38 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     internal static bool PlaceRestockAssistant(int index, GameObject actor, Vector3 position, float faceX)
     {
-        if (!RestockReservationValid(index, actor) || !float.IsFinite(position.x)
-            || !float.IsFinite(position.y) || !float.IsFinite(position.z) || !float.IsFinite(faceX)) return false;
+        return RestockReservationValid(index, actor) && PlaceLeasedAssistant(index, actor, position, faceX)
+            && RestockReservationValid(index, actor);
+    }
+
+    internal static bool MoveRestockAssistant(int index, GameObject actor, float targetX,
+        float speed, float deltaTime, out bool arrived)
+    {
+        arrived = false;
+        return RestockReservationValid(index, actor)
+            && MoveLeasedAssistant(index, actor, targetX, speed, deltaTime, out arrived)
+            && RestockReservationValid(index, actor);
+    }
+
+    private static bool PlaceLeasedAssistant(int index, GameObject actor, Vector3 position, float faceX)
+    {
+        if (!float.IsFinite(position.x) || !float.IsFinite(position.y)
+            || !float.IsFinite(position.z) || !float.IsFinite(faceX)) return false;
         var helper = Assistants[index];
         actor.transform.position = position;
         FaceTowards(actor.transform, faceX);
         SetAnimationSpeed(helper, 0f);
         SendFullPosition(helper);
-        return RestockReservationValid(index, actor);
+        return true;
     }
 
-    // Only the exact leased actor may move here; normal collection/patrol skips this lease.
-    // X-only motion keeps the actor's ground Y/Z, including shops on raised scenery.
-    internal static bool MoveRestockAssistant(int index, GameObject actor, float targetX,
+    // X-only motion keeps the actor's ground Y/Z, including raised scenery.
+    private static bool MoveLeasedAssistant(int index, GameObject actor, float targetX,
         float speed, float deltaTime, out bool arrived)
     {
         arrived = false;
-        if (!RestockReservationValid(index, actor) || !float.IsFinite(targetX)
-            || !float.IsFinite(speed) || speed <= 0f || !float.IsFinite(deltaTime)
-            || deltaTime < 0f || !float.IsFinite(speed * deltaTime)) return false;
+        if (!float.IsFinite(targetX) || !float.IsFinite(speed) || speed <= 0f
+            || !float.IsFinite(deltaTime) || deltaTime < 0f || !float.IsFinite(speed * deltaTime)) return false;
         var helper = Assistants[index];
         Transform actorT = actor.transform;
         Vector3 position = actorT.position;
@@ -1324,7 +1586,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         helper.Moving = !arrived;
         SetAnimationSpeed(helper, arrived ? 0f : speed);
         SendFullPosition(helper);
-        return RestockReservationValid(index, actor);
+        return true;
     }
 
     internal static void ReleaseRestockAssistant(int index, GameObject actor, bool returnHome)
@@ -1336,6 +1598,123 @@ public class BankAssistantCoordinator : MonoBehaviour
         try { canReturn = returnHome && RestockReservationValid(index, actor); }
         catch { } // Invalid native context must still relinquish the local lease.
         finally { helper.RestockReserved = false; helper.Moving = false; helper.WaitDeadline = 0f; }
+        if (canReturn) TeleportHomeAndDeposit(helper);
+    }
+
+    internal static bool TryGetWallInterior(Kingdom kingdom, out float left, out float right)
+    {
+        left = right = float.NaN;
+        if (kingdom == null) return false;
+        try
+        {
+            // Use intact walls so a breached outer wall never counts as safe night interior.
+            left = kingdom.GetBorderSideIntact(Side.Left) + WALL_MARGIN;
+            right = kingdom.GetBorderSideIntact(Side.Right) - WALL_MARGIN;
+            if (!float.IsFinite(left) || !float.IsFinite(right) || left > right)
+            {
+                left = kingdom.campfirePosition;
+                right = kingdom.campfirePosition;
+            }
+            return float.IsFinite(left) && float.IsFinite(right) && left <= right;
+        }
+        catch (Exception) { return false; }
+    }
+
+    internal static bool TryReserveForTax(int maxConcurrent, out int index, out GameObject actor)
+    {
+        index = -1; actor = null;
+        if (_cleanupPending || NetworkBigBoss.IsOnline || !RestockContextReady(out var layer)) return false;
+        int reserved = 0;
+        foreach (var helper in Assistants) if (helper.TaxReserved) reserved++;
+        if (reserved >= maxConcurrent) return false;
+
+        for (int pass = 0; pass < 2; pass++)
+        for (int offset = 0; offset < Assistants.Length; offset++)
+        {
+            int i = (_nextTaxAssistant + offset) % Assistants.Length;
+            var helper = Assistants[i];
+            if (helper.IsLeased) continue;
+            if (pass == 0)
+            {
+                if (ActiveCollector[i] || helper.Target != null
+                    || helper.RoundKind != BankAssistantCoinOriginKind.None) continue;
+            }
+            else if (helper.RoundKind != BankAssistantCoinOriginKind.Farm) continue;
+
+            GameObject candidate = helper.Actor;
+            if (candidate == null || !candidate.activeInHierarchy
+                || candidate.scene.handle != layer.gameObject.scene.handle
+                || !candidate.transform.IsChildOf(layer)) continue;
+
+            if (helper.Target != null && !ReleaseTarget(helper)) return false;
+            if (helper.CarriedCoins > 0 || helper.UncreditedCoins > 0) TeleportHomeAndDeposit(helper);
+            if (helper.CarriedCoins != 0 || helper.UncreditedCoins != 0 || helper.Target != null) continue;
+            if (NetworkBigBoss.IsOnline || !RestockContextReady(out var currentLayer)
+                || currentLayer.Pointer != layer.Pointer || helper.Actor == null
+                || helper.Actor.Pointer != candidate.Pointer || !candidate.activeInHierarchy) return false;
+
+            SetAnimationSpeed(helper, 0f);
+            // A native renderer restore can throw. Publish the lease only after
+            // this fallible handoff so the caller never loses an unreturned slot.
+            BankAssistantTeleportVisuals.ValidateSlot(
+                i, candidate, true, _cleanupPending, GreekBankScope.IsInCurrentLayer(candidate));
+            helper.TaxReserved = true;
+            ActiveCollector[i] = false;
+            helper.Moving = false;
+            helper.WaitDeadline = 0f;
+            ReleaseRound(helper);
+            index = i; actor = candidate; _nextTaxAssistant = (i + 1) % Assistants.Length;
+            return true;
+        }
+        return false;
+    }
+
+    internal static bool TaxReservationValid(int index, GameObject actor)
+    {
+        if (index < 0 || index >= Assistants.Length || _cleanupPending
+            || !IsCurrentTaxBanker(_mainBanker)) return false;
+        var helper = Assistants[index];
+        return helper.TaxReserved && !helper.RestockReserved && actor != null && helper.Actor != null
+            && actor.Pointer == helper.Actor.Pointer && actor.activeInHierarchy
+            && GreekBankScope.IsInCurrentLayer(actor)
+            && !ActiveCollector[index] && helper.Target == null
+            && helper.RoundKind == BankAssistantCoinOriginKind.None;
+    }
+
+    internal static bool PlaceTaxAssistant(int index, GameObject actor, Vector3 position, float faceX)
+        => TaxReservationValid(index, actor) && PlaceLeasedAssistant(index, actor, position, faceX)
+            && TaxReservationValid(index, actor);
+
+    internal static bool MoveTaxAssistant(int index, GameObject actor, float targetX,
+        float speed, float deltaTime, out bool arrived)
+    {
+        arrived = false;
+        return TaxReservationValid(index, actor)
+            && MoveLeasedAssistant(index, actor, targetX, speed, deltaTime, out arrived)
+            && TaxReservationValid(index, actor);
+    }
+
+    internal static bool FaceTaxAssistant(int index, GameObject actor, float faceX)
+    {
+        if (!TaxReservationValid(index, actor) || !float.IsFinite(faceX)) return false;
+        FaceTowards(actor.transform, faceX);
+        var helper = Assistants[index];
+        helper.Moving = false;
+        SetAnimationSpeed(helper, 0f);
+        return true;
+    }
+
+    internal static void ReleaseTaxAssistant(int index, GameObject actor, bool returnHome)
+    {
+        if (index < 0 || index >= Assistants.Length || ReferenceEquals(actor, null)) return;
+        var helper = Assistants[index];
+        if (!helper.TaxReserved || ReferenceEquals(helper.Actor, null)
+            || (!ReferenceEquals(helper.Actor, actor) && (helper.Actor == null || actor == null
+                || helper.Actor.Pointer != actor.Pointer))) return;
+        bool canReturn = false;
+        try { canReturn = returnHome && TaxReservationValid(index, actor); }
+        catch { } // Invalid native context must still relinquish the local lease.
+        finally { helper.TaxReserved = false; helper.Moving = false; helper.WaitDeadline = 0f; }
         if (canReturn) TeleportHomeAndDeposit(helper);
     }
 
@@ -1364,7 +1743,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     public static void HandlePoolRebuild(PoolManager poolManager)
     {
-        // 直接入口的 scope 闸门：非希腊世界不 flush、不回收、不注册（池句柄已由
+        // 直接入口的 scope 闸门：加载中或禁用时不 flush、不回收、不注册（池句柄已由
         // PatchEconomy_BankAssistants.HandlePoolManagerRebuilt 无条件失效）。
         if (!GreekBankScope.IsActive) return;
 
@@ -1373,17 +1752,22 @@ public class BankAssistantCoordinator : MonoBehaviour
 
         FlushUncreditedCoins();
         ResetAll(releaseClaims: NetworkBigBoss.HasWorldAuth, destroyActors: true, syncDespawn: false);
-        PatchEconomy_BankAssistants.EnsurePools(_mainBanker, poolManager);
+        if (HasMainBanker)
+            PatchEconomy_BankAssistants.EnsurePools(_mainBanker, poolManager);
     }
 
     private void Update()
     {
-        if (_instance != this || _mainBanker == null) return;
+#if IL2CPP
+        if (!BankAssistantHotRead.Live(_instance) || _instance.Pointer != Pointer || !BankAssistantHotRead.Live(_mainBanker)) return;
+#else
+        if (_instance != this || !BankAssistantHotRead.Live(_mainBanker)) return;
+#endif
         TickPendingCleanup();
         if (_cleanupPending) return;
 
         // 唯一世界判定。Unknown（加载中/读取异常）冻结但保留一切 receipt：加载图可能
-        // 还不完整，此时回收会丢认领、把旧对象当新对象。已知非希腊（其他世界/关闭）
+        // 还不完整，此时回收会丢认领、把旧对象当新对象。关闭总开关时
         // 才回收本 mod 的本地状态，且不再像旧实现那样直接 return 让助手/认领/采购单残留。
         GreekBankScope.Scope scope = GreekBankScope.Current();
         if (scope == GreekBankScope.Scope.Unknown)
@@ -1398,14 +1782,14 @@ public class BankAssistantCoordinator : MonoBehaviour
         }
 
         Managers managers = Managers.Inst;
-        PoolManager poolManager = managers != null ? managers.pools : null;
+        PoolManager poolManager = BankAssistantHotRead.Live(managers) ? managers.pools : null;
         // Both peers must keep retrying deterministic fixed-pool registration after
         // a late controller load. Clients stop immediately afterwards and never
         // spawn assistants, claim currency or touch the ledger.
-        if (poolManager != null)
+        if (BankAssistantHotRead.Live(poolManager) && HasMainBanker)
             PatchEconomy_BankAssistants.EnsurePools(_mainBanker, poolManager);
 
-        bool authority = NetworkBigBoss.HasWorldAuth;
+        bool authority = BankAssistantHotRead.HasWorldAuth();
         if (!authority)
         {
             if (_hadAuthority)
@@ -1417,28 +1801,47 @@ public class BankAssistantCoordinator : MonoBehaviour
             return;
         }
         _hadAuthority = true;
-        if (Mathf.Approximately(Time.timeScale, 0f)) return;
+        float timeScale = BankAssistantHotRead.TimeScale();
+#if IL2CPP
+        if (timeScale <= 0f || Il2CppFastRead.ApproximatelyF(timeScale, 0f)
+#else
+        if (timeScale <= 0f || Mathf.Approximately(timeScale, 0f)
+#endif
+            || !BankAssistantHotRead.Live(managers?.game) || managers.game.state != Game.State.Playing)
+        {
+            TaxCollectionTickHook?.Invoke(_mainBanker, managers, false);
+            return;
+        }
 
-        // 经济动作前再验证“当前希腊权威本体”（换岛加载中、本体身份失效时本帧不动，
+        // 经济动作前再验证“当前世界权威本体”（换岛加载中、本体身份失效时本帧不动，
         // 绝不对旧层对象发 RPC、绝不向旧银行家入账）。
-        if (!GreekBankScope.IsAuthorityBanker(_mainBanker)) return;
-        if (managers.game == null || managers.game.state != Game.State.Playing) return;
-        if (poolManager == null || managers.world == null || managers.world.gameLayer == null
-            || managers.kingdom == null) return;
+        if (!GreekBankScope.IsAuthorityBanker(_mainBanker) || !BankAssistantHotRead.Live(poolManager)
+            || !BankAssistantHotRead.Live(managers.world) || !BankAssistantHotRead.Live(managers.world.gameLayer) || !BankAssistantHotRead.Live(managers.kingdom))
+        {
+            TaxCollectionResetHook?.Invoke(false);
+            return;
+        }
 
         // 换岛/场景卸载后旧 actor 引用必须在本帧工作前丢弃，避免向新世界发送旧对象 RPC。
-        DropStaleWorldState(managers.world.gameLayer);
+        var gameLayer = managers.world.gameLayer;
+        bool actorsValidated = DropStaleWorldState(gameLayer);
         if (_cleanupPending) return;
-        EnsureEightActors(managers.world.gameLayer);
+#if IL2CPP
+        EnsureActorsCore(gameLayer, actorsValidated);
+#else
+        EnsureActors(gameLayer);
+#endif
         // 传送表现 chokepoint：在全部生命周期门之后、任何消费者（借出/扫描/移动）之前，
-        // 用统一谓词推进/失效 8 个槽（deadline 到点显形；清理中/已借出/离层/指针不符
+        // 用统一谓词推进/失效所有槽（deadline 到点显形；清理中/已借出/离层/指针不符
         // → 取消本人的两端 FX 并归还捕获的 enabled）。
         UpdateTeleportPresentations();
-        PatchEconomy_AutoRestock.Tick(_mainBanker, managers, Time.time >= _nextScanAt);
+        bool isScanTick = BankAssistantHotRead.TimeNow() >= _nextScanAt;
+        PatchEconomy_AutoRestock.Tick(_mainBanker, managers, isScanTick);
+        TaxCollectionTickHook?.Invoke(_mainBanker, managers, isScanTick);
 
-        if (Time.time >= _nextScanAt)
+        if (isScanTick)
         {
-            _nextScanAt = Time.time + SCAN_INTERVAL;
+            _nextScanAt = BankAssistantHotRead.TimeNow() + SCAN_INTERVAL;
             ScanAndDispatch(managers);
         }
         if (_cleanupPending) return;
@@ -1448,7 +1851,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     /// <summary>
     /// 传送表现的中央 chokepoint（每权威帧一次，见 Update 中的唯一调用点）：
-    /// deadline 到点显形；硬失效（actor null/指针不符/失活/离层/RestockReserved/
+    /// deadline 到点显形；硬失效（actor null/指针不符/失活/离层/IsLeased/
     /// _cleanupPending）立即取消+归还，等待相与残影相都覆盖。无记录时不产生任何
     /// 额外原生读取；移动/巡逻循环只读 IsWaiting 谓词。
     /// </summary>
@@ -1460,19 +1863,19 @@ public class BankAssistantCoordinator : MonoBehaviour
             AssistantState helper = Assistants[i];
             bool layerValid = helper.Actor != null && GreekBankScope.IsInCurrentLayer(helper.Actor);
             BankAssistantTeleportVisuals.ValidateSlot(
-                i, helper.Actor, helper.RestockReserved, _cleanupPending, layerValid);
+                i, helper.Actor, helper.IsLeased, _cleanupPending, layerValid);
         }
     }
 
     /// <summary>
-    /// 已知离开希腊世界 / 关闭总开关：冻结并清理本 mod 的本地状态。
+    /// 关闭总开关：冻结并清理本 mod 的本地状态。
     /// - 停采购：PatchEconomy_AutoRestock.Reset(false) 只释放本地 reservation，
     ///   不回家瞬移、不向旧 actor 发位置 RPC；
     /// - 释放本地 reservation、清本 mod 助手与 claim 记账；
     /// - 原生回滚（恢复拾取策略、清友好认领、池回收）只在“仍持有 world auth 且对象仍属
     ///   当前 world/gameLayer”时执行：客机不能替主机发认领/回收 RPC；旧场景对象更不碰，
     ///   只丢引用，绝不把旧 actor 的状态带进新世界；
-    /// - 不向任何银行家入账：入账口本身已按希腊 scope + 权威身份闸门。
+    /// - 不向任何银行家入账：入账口本身已按银行 scope + 权威身份闸门。
     /// CarriedCoins 只是“拾取时已入账”的视觉/容量计数，不当作待存真实币；
     /// UncreditedCoins 保留原语义（失败补记），此处不凭空增加也不当作已入账。
     /// </summary>
@@ -1486,9 +1889,15 @@ public class BankAssistantCoordinator : MonoBehaviour
     {
         if (GreekBankScope.Current() == GreekBankScope.Scope.Unknown) return false;
         Managers m = Managers.Inst;
+#if IL2CPP
+        return Il2CppFastRead.IsLive(m) && Il2CppFastRead.IsLive(m.world) && Il2CppFastRead.IsLive(m.world.gameLayer)
+            && Il2CppFastRead.IsLive(m.world.gameLayer.gameObject) && Il2CppFastRead.ActiveInHierarchy(m.world.gameLayer.gameObject)
+            && Il2CppFastRead.IsLive(m.game) && (m.game.state == Game.State.Playing
+#else
         return m != null && m.world != null && m.world.gameLayer != null
             && m.world.gameLayer.gameObject != null && m.world.gameLayer.gameObject.activeInHierarchy
             && m.game != null && (m.game.state == Game.State.Playing
+#endif
                 || m.game.state == Game.State.NetworkClientPlaying || m.game.state == Game.State.Menu);
     }
 
@@ -1497,8 +1906,11 @@ public class BankAssistantCoordinator : MonoBehaviour
     internal static void TickPendingCleanup()
     {
         if (!_cleanupPending) return;
-        bool foreign = GreekBankScope.Current() == GreekBankScope.Scope.Inactive;
-        ResetAll(true, _cleanupDestroyActors || foreign, _cleanupSyncDespawn || foreign);
+        GreekBankScope.Scope scope = GreekBankScope.Current();
+        bool disabled = scope == GreekBankScope.Scope.Inactive;
+        // A client in an active world can still animate actors during deferred cleanup.
+        if (scope != GreekBankScope.Scope.Active) BankAssistantClientAnimation.Clear();
+        RunCleanup(_cleanupDestroyActors || disabled, _cleanupSyncDespawn || disabled);
     }
 
     private static bool TryRestoreClaim(DroppableCurrency coin, GameObject actor, PickUpPolicy original)
@@ -1562,34 +1974,40 @@ public class BankAssistantCoordinator : MonoBehaviour
     /// “仍可读且明确不在当前 gameLayer/scene？”：读取异常=未知，保留回执不算离层
     /// （TryRestoreClaim 失败同样保留回执并置 _cleanupPending，由延迟清理重试）。
     /// </summary>
-    private static void DropStaleWorldState(Transform gameLayer)
+    private static bool DropStaleWorldState(Transform gameLayer)
     {
         foreach (var helper in Assistants)
         {
-            if (helper.Actor != null && (!helper.Actor.activeInHierarchy
+            if (BankAssistantHotRead.Live(helper.Actor) && (!BankAssistantHotRead.Active(helper.Actor)
                     || !GreekBankScope.IsInCurrentLayer(helper.Actor)))
             {
                 ResetAll(true, false);
-                return;
+                return false;
             }
         }
         // 目标失效局部处理同样是窄读取：只把“仍可读且明确不在当前 gameLayer/scene”
         // 当作已离层；任何读取异常保留回执（未知 ≠ 已离层），交扫描/延迟清理重试。
+        bool actorsValidated = true;
         foreach (var helper in Assistants)
         {
             DroppableCurrency target = helper.Target;
-            if (target == null) continue; // 已销毁/fake-null：交扫描路径释放
+            if (!BankAssistantHotRead.Live(target)) continue; // 已销毁/fake-null：交扫描路径释放
             bool departed;
             try
             {
-                if (target.gameObject == null) continue;
-                if (gameLayer == null || gameLayer.gameObject == null) return;
+                if (!BankAssistantHotRead.Live(target.gameObject)) continue;
+                if (!BankAssistantHotRead.Live(gameLayer) || !BankAssistantHotRead.Live(gameLayer.gameObject)) return false;
                 departed = !target.transform.IsChildOf(gameLayer)
                     || target.gameObject.scene.handle != gameLayer.gameObject.scene.handle;
             }
             catch { continue; }
-            if (departed) ReleaseTarget(helper);
+            if (departed)
+            {
+                actorsValidated = false; // Native claim release may call back into actor/pool state.
+                ReleaseTarget(helper);
+            }
         }
+        return actorsValidated;
     }
 
     /// <summary>
@@ -1627,7 +2045,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         }
         else
         {
-            // 失权/非希腊/旧层：只丢本地引用，不向其他世界的对象发 RPC、不入账。
+            // 失权/作用域未激活/旧层：只丢本地引用，不向其他世界的对象发 RPC、不入账。
             ResetAll(releaseClaims: false, destroyActors: false);
         }
         _instance = null;
@@ -1635,16 +2053,30 @@ public class BankAssistantCoordinator : MonoBehaviour
         _loggedReady = false;
     }
 
-    private static void EnsureEightActors(Transform gameLayer)
+#if IL2CPP
+    private static void EnsureActorsCore(Transform gameLayer, bool actorsValidated)
+#else
+    private static void EnsureActors(Transform gameLayer)
+#endif
     {
         // issue-81：丢槽回认只从本槽已登记的自有同步池 _activeCache 取候选（全局
         // FindObjectsOfType 不保证返回 DontSave 对象，隐藏的旧演员因此丢槽后不可回认，
         // 每轮重绑都会再造一批）。回认/补建逐槽处理：恰好一个合法候选才接管；身份或
         // 读取不确定、出现多候选时该槽本帧既不接管也不补建（fail-closed，绝不“选第一只”）。
-        for (int i = 0; i < Assistants.Length; i++)
+        int activeLimit = PatchEconomy_BankAssistants.ExpectedActiveSlotCount;
+        if (activeLimit <= 0) return;
+        if (activeLimit > Assistants.Length) activeLimit = Assistants.Length;
+        for (int i = 0; i < activeLimit; i++)
         {
             AssistantState helper = Assistants[i];
+#if IL2CPP
+            if (BankAssistantHotRead.Live(helper.Actor)
+                && (actorsValidated || GreekBankScope.IsInCurrentLayer(helper.Actor))) continue;
+            // Spawning/adoption/claim release can call native code. Recheck later slots after any change.
+            actorsValidated = false;
+#else
             if (helper.Actor != null && GreekBankScope.IsInCurrentLayer(helper.Actor)) continue;
+#endif
 
             // 旧场景/已销毁的 actor 引用：只丢本地记账，绝不触碰旧对象。
             if (helper.Actor != null)
@@ -1663,6 +2095,7 @@ public class BankAssistantCoordinator : MonoBehaviour
             helper.CarriedCoins = 0;
             helper.UncreditedCoins = 0;
             helper.RestockReserved = false;
+            helper.TaxReserved = false;
             helper.WaitDeadline = 0f;
             ReleaseRound(helper);
             BankAssistantTeleportVisuals.EndSlot(i);
@@ -1705,13 +2138,13 @@ public class BankAssistantCoordinator : MonoBehaviour
         if (!_loggedReady)
         {
             int ready = 0;
-            for (int i = 0; i < Assistants.Length; i++)
+            for (int i = 0; i < activeLimit; i++)
                 if (Assistants[i].Actor != null) ready++;
-            if (ready == Assistants.Length)
+            if (ready == activeLimit)
             {
                 _loggedReady = true;
                 KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
-                    "[BankAssistants] Authority spawned deterministic 8-assistant pool");
+                    "[BankAssistants] Authority spawned deterministic " + activeLimit + "-assistant pool");
             }
         }
     }
@@ -2032,7 +2465,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         for (int i = 0; i < Assistants.Length; i++)
         {
             AssistantState helper = Assistants[i];
-            if (helper.RestockReserved) continue;
+            if (helper.IsLeased) continue;
             if (helper.RoundKind != BankAssistantCoinOriginKind.None) ActiveCollector[i] = true;
             if (helper.Target != null || !ActiveCollector[i]) continue;
             TryChainNextTarget(helper);
@@ -2251,7 +2684,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     private static bool IsFreeSlot(AssistantState helper)
     {
-        return helper != null && !helper.RestockReserved
+        return helper != null && !helper.IsLeased
             && helper.RoundKind == BankAssistantCoinOriginKind.None
             && helper.Target == null && !ActiveCollector[helper.Index]
             && helper.Actor != null && helper.Actor.activeInHierarchy
@@ -2332,7 +2765,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         if (_cleanupPending || !GreekBankScope.IsAuthorityBanker(_mainBanker)
             || helper == null || !GreekBankScope.IsInCurrentLayer(helper.Actor)
             || !GreekBankScope.IsInCurrentLayer(coin) || helper.Target != null) return false;
-        if (helper.RestockReserved || helper.Actor == null || coin == null) return false;
+        if (helper.IsLeased || helper.Actor == null || coin == null) return false;
         if (NetworkBigBoss.IsOnline
             && (!NetworkBigBoss.HasClientCaughtUp || helper.PositionSync == null
                 || helper.PositionSync.parentHeaderRef == null
@@ -2449,10 +2882,18 @@ public class BankAssistantCoordinator : MonoBehaviour
     private static bool HasCloserUnclaimed(AssistantState helper)
     {
         DroppableCurrency target = helper.Target;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(helper.Actor) || target == null || target.gameObject == null) return false;
+#else
         if (helper.Actor == null || target == null || target.gameObject == null) return false;
+#endif
         int targetId = target.gameObject.GetInstanceID();
         float actorX = helper.Actor.transform.position.x;
+#if IL2CPP
+        float targetDistance = MathF.Abs(target.transform.position.x - actorX);
+#else
         float targetDistance = Mathf.Abs(target.transform.position.x - actorX);
+#endif
         for (int i = 0; i < MatureBuffer.Count; i++)
         {
             DroppableCurrency candidate = MatureBuffer[i] != null ? MatureBuffer[i].Coin : null;
@@ -2460,7 +2901,11 @@ public class BankAssistantCoordinator : MonoBehaviour
             int candidateId = candidate.gameObject.GetInstanceID();
             if (candidateId == targetId) continue;
             if (!IsWorkCompatible(helper, candidate)) continue;
+#if IL2CPP
+            if (MathF.Abs(candidate.transform.position.x - actorX) < targetDistance) return true;
+#else
             if (Mathf.Abs(candidate.transform.position.x - actorX) < targetDistance) return true;
+#endif
         }
         return false;
     }
@@ -2472,7 +2917,7 @@ public class BankAssistantCoordinator : MonoBehaviour
     // 奔跑，无停顿帧。
     private static bool TryChainNextTarget(AssistantState helper)
     {
-        if (helper.RestockReserved) return false;
+        if (helper.IsLeased) return false;
         if (TripComplete(helper))
         {
             ClearWaitDeadline(helper);
@@ -2506,11 +2951,11 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     private static void UpdateMovingAssistants()
     {
-        float step = ASSISTANT_RUN_SPEED * Time.deltaTime;
+        float step = ASSISTANT_RUN_SPEED * BankAssistantHotRead.DeltaTime();
         for (int i = 0; i < Assistants.Length; i++)
         {
             AssistantState helper = Assistants[i];
-            if (helper.RestockReserved || helper.Actor == null || helper.Target == null) continue;
+            if (helper.IsLeased || !BankAssistantHotRead.Live(helper.Actor) || !BankAssistantHotRead.Live(helper.Target)) continue;
             // 传送显形窗口内只读等待：不推进、不扫吸、不拾取；认领/目标/账目原样保留。
             if (BankAssistantTeleportVisuals.IsWaiting(i)) continue;
             if (!IsValidOwnedTarget(helper))
@@ -2519,8 +2964,8 @@ public class BankAssistantCoordinator : MonoBehaviour
                 continue;
             }
 
-            Vector3 current = helper.Actor.transform.position;
-            Vector3 target = helper.Target.transform.position;
+            Vector3 current = BankAssistantHotRead.Position(helper.Actor.transform);
+            Vector3 target = BankAssistantHotRead.Position(helper.Target.transform);
             target.y = current.y;
             target.z = current.z;
             FaceTowards(helper.Actor.transform, target.x);
@@ -2530,13 +2975,21 @@ public class BankAssistantCoordinator : MonoBehaviour
             // Claims 中，天然跳过）。结算路径与目标币完全一致，一路跑一路吸。
             SweepNearbyCoins(helper);
             if (_cleanupPending) return;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(helper.Actor) || !Il2CppFastRead.IsLive(helper.Target)) continue;
+#else
             if (helper.Actor == null || helper.Target == null) continue;
+#endif
 
-            current = helper.Actor.transform.position;
-            target = helper.Target.transform.position;
+            current = BankAssistantHotRead.Position(helper.Actor.transform);
+            target = BankAssistantHotRead.Position(helper.Target.transform);
             target.y = current.y;
             target.z = current.z;
+#if IL2CPP
+            if (MathF.Abs(current.x - target.x) > PICKUP_DISTANCE) continue;
+#else
             if (Mathf.Abs(current.x - target.x) > PICKUP_DISTANCE) continue;
+#endif
 
             DroppableCurrency collected = helper.Target;
             int id = collected.gameObject.GetInstanceID();
@@ -2552,13 +3005,21 @@ public class BankAssistantCoordinator : MonoBehaviour
             // followed by pool despawn, so the economic and physical totals cannot diverge.
             collected.SetFake(true);
             collected.pickedUp = true;
+#if IL2CPP
+            if (Il2CppFastRead.IsOnline()) collected.SyncPickedUpAndFake();
+#else
             if (NetworkBigBoss.IsOnline) collected.SyncPickedUpAndFake();
+#endif
             int accepted = PatchEconomy_Banker.DepositFromAssistant(_mainBanker, 1);
             if (accepted != 1)
             {
                 collected.pickedUp = false;
                 collected.SetFake(false);
+#if IL2CPP
+                if (Il2CppFastRead.IsOnline()) collected.SyncPickedUpAndFake();
+#else
                 if (NetworkBigBoss.IsOnline) collected.SyncPickedUpAndFake();
+#endif
                 ReleaseTarget(helper);
                 continue;
             }
@@ -2595,13 +3056,17 @@ public class BankAssistantCoordinator : MonoBehaviour
     // CarriedCoins++ 路径；结算后同样接链式补位。快照为空时直接跳过。
     private static void SweepNearbyCoins(AssistantState helper)
     {
-        if (helper.Actor == null || MatureBuffer.Count == 0) return;
-        float actorX = helper.Actor.transform.position.x;
+        if (!BankAssistantHotRead.Live(helper.Actor) || MatureBuffer.Count == 0) return;
+        float actorX = BankAssistantHotRead.Position(helper.Actor.transform).x;
         for (int i = 0; i < MatureBuffer.Count; i++)
         {
             DroppableCurrency coin = MatureBuffer[i] != null ? MatureBuffer[i].Coin : null;
-            if (coin == null || coin.gameObject == null || !coin.isActiveAndEnabled) continue;
+            if (!BankAssistantHotRead.Live(coin) || !BankAssistantHotRead.Live(coin.gameObject) || !coin.isActiveAndEnabled) continue;
+#if IL2CPP
+            if (MathF.Abs(BankAssistantHotRead.Position(coin.transform).x - actorX) > SWEEP_RADIUS) continue;
+#else
             if (Mathf.Abs(coin.transform.position.x - actorX) > SWEEP_RADIUS) continue;
+#endif
 
             int id = coin.gameObject.GetInstanceID();
             if (Claims.ContainsKey(id)) continue;
@@ -2651,7 +3116,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         if (_cleanupPending || !GreekBankScope.IsAuthorityBanker(_mainBanker)
             || helper == null || !GreekBankScope.IsInCurrentLayer(helper.Actor)
             || !GreekBankScope.IsInCurrentLayer(coin)) return false;
-        if (helper.RestockReserved || helper.Actor == null || coin == null) return false;
+        if (helper.IsLeased || helper.Actor == null || coin == null) return false;
         if (NetworkBigBoss.IsOnline
             && (!NetworkBigBoss.HasClientCaughtUp || helper.PositionSync == null
                 || helper.PositionSync.parentHeaderRef == null
@@ -2692,27 +3157,27 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     private static void UpdateIdlePatrols(Kingdom kingdom)
     {
-        if (!NetworkBigBoss.HasWorldAuth || kingdom == null) return;
+        if (!BankAssistantHotRead.HasWorldAuth() || !BankAssistantHotRead.Live(kingdom)) return;
         GetWallInterior(kingdom, out float wallLeft, out float wallRight);
-        float step = ASSISTANT_PATROL_SPEED * Time.deltaTime;
+        float step = ASSISTANT_PATROL_SPEED * BankAssistantHotRead.DeltaTime();
 
         for (int i = 0; i < Assistants.Length; i++)
         {
             AssistantState helper = Assistants[i];
-            if (helper.RestockReserved || ActiveCollector[i] || helper.Target != null || helper.Actor == null
-                || !helper.Actor.activeInHierarchy) continue;
+            if (helper.IsLeased || ActiveCollector[i] || BankAssistantHotRead.Live(helper.Target) || !BankAssistantHotRead.Live(helper.Actor)
+                || !BankAssistantHotRead.Active(helper.Actor)) continue;
             // 等待判断必须在墙内 clamp（写 position + SendFullPosition）之前：
             // 显形窗口内禁止任何位置写入/巡逻推进。
             if (BankAssistantTeleportVisuals.IsWaiting(i)) continue;
 
-            float center = Mathf.Clamp(kingdom.campfirePosition + HomeOffsets[i],
+            float center = ClampF(kingdom.campfirePosition + HomeOffsets[i],
                 wallLeft, wallRight);
-            float laneLeft = Mathf.Clamp(center - PATROL_HALF_WIDTH, wallLeft, wallRight);
-            float laneRight = Mathf.Clamp(center + PATROL_HALF_WIDTH, wallLeft, wallRight);
+            float laneLeft = ClampF(center - PATROL_HALF_WIDTH, wallLeft, wallRight);
+            float laneRight = ClampF(center + PATROL_HALF_WIDTH, wallLeft, wallRight);
 
-            Vector3 position = helper.Actor.transform.position;
-            float clampedX = Mathf.Clamp(position.x, wallLeft, wallRight);
-            if (!Mathf.Approximately(position.x, clampedX))
+            Vector3 position = BankAssistantHotRead.Position(helper.Actor.transform);
+            float clampedX = ClampF(position.x, wallLeft, wallRight);
+            if (!ApproxF(position.x, clampedX))
             {
                 position.x = clampedX;
                 helper.Actor.transform.position = position;
@@ -2726,7 +3191,7 @@ public class BankAssistantCoordinator : MonoBehaviour
                 continue;
             }
 
-            if (Time.time < helper.PatrolResumeAt)
+            if (BankAssistantHotRead.TimeNow() < helper.PatrolResumeAt)
             {
                 helper.Moving = false;
                 SetAnimationSpeed(helper, 0f);
@@ -2734,23 +3199,32 @@ public class BankAssistantCoordinator : MonoBehaviour
             }
 
             float targetX = helper.PatrolRight ? laneRight : laneLeft;
-            if (Mathf.Abs(position.x - targetX) <= 0.02f)
+            if (MathF.Abs(position.x - targetX) <= 0.02f)
             {
                 helper.PatrolRight = !helper.PatrolRight;
-                helper.PatrolResumeAt = Time.time + PatrolPauseSeconds(i);
+                helper.PatrolResumeAt = BankAssistantHotRead.TimeNow() + PatrolPauseSeconds(i);
                 helper.Moving = false;
                 SetAnimationSpeed(helper, 0f);
                 continue;
             }
 
             FaceTowards(helper.Actor.transform, targetX);
-            position.x = Mathf.Clamp(
-                Mathf.MoveTowards(position.x, targetX, step), wallLeft, wallRight);
+            position.x = ClampF(
+                MoveTowardsF(position.x, targetX, step), wallLeft, wallRight);
             helper.Actor.transform.position = position;
             helper.Moving = true;
             SetAnimationSpeed(helper, ASSISTANT_PATROL_SPEED);
         }
     }
+
+    private static float ClampF(float value, float min, float max) =>
+        value < min ? min : (value > max ? max : value);
+
+    private static bool ApproxF(float a, float b) =>
+        MathF.Abs(b - a) < MathF.Max(1e-6f * MathF.Max(MathF.Abs(a), MathF.Abs(b)), 8f * float.Epsilon);
+
+    private static float MoveTowardsF(float current, float target, float maxDelta) =>
+        MathF.Abs(target - current) <= maxDelta ? target : current + (target > current ? maxDelta : -maxDelta);
 
     private static float PatrolPauseSeconds(int index)
     {
@@ -2771,7 +3245,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     private static bool CanCommitPickup(AssistantState helper, DroppableCurrency coin)
     {
-        // 结算（含 SetFake/入账）只在希腊世界权威侧发生；其他世界一律拒绝。
+        // 结算（含 SetFake/入账）只在有效世界的权威侧发生。
         if (!GreekBankScope.IsActive || !NetworkBigBoss.HasWorldAuth
             || helper == null || helper.Actor == null
             || coin == null || coin.gameObject == null || !coin.isActiveAndEnabled
@@ -2815,7 +3289,11 @@ public class BankAssistantCoordinator : MonoBehaviour
     private static bool IsValidOwnedTarget(AssistantState helper)
     {
         DroppableCurrency coin = helper.Target;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(coin) || !Il2CppFastRead.IsLive(coin.gameObject) || !coin.isActiveAndEnabled) return false;
+#else
         if (coin == null || coin.gameObject == null || !coin.isActiveAndEnabled) return false;
+#endif
         int id = coin.gameObject.GetInstanceID();
         if (!Claims.TryGetValue(id, out int owner) || owner != helper.Index) return false;
         if (coin.friendlyClaimer != helper.Actor) return false;
@@ -2901,11 +3379,20 @@ public class BankAssistantCoordinator : MonoBehaviour
     {
         // 演员已消失/失活时没有可等待的收集者：保持原“立即收工”语义（扫描侧本就
         // 会把这类活跃收集者移出集合，这里覆盖 count<=0 的 CleanupNoCandidates 路径）。
+#if IL2CPP
+        if (helper == null || !Il2CppFastRead.IsLive(helper.Actor) || !Il2CppFastRead.ActiveInHierarchy(helper.Actor)
+#else
         if (helper == null || helper.Actor == null || !helper.Actor.activeInHierarchy
+#endif
             || helper.CarriedCoins <= 0 || TripComplete(helper)) return false;
         if (helper.WaitDeadline <= 0f)
+#if IL2CPP
+            helper.WaitDeadline = Il2CppFastRead.TimeNow() + WAIT_GAP_SECONDS;
+        return Il2CppFastRead.TimeNow() < helper.WaitDeadline;
+#else
             helper.WaitDeadline = Time.time + WAIT_GAP_SECONDS;
         return Time.time < helper.WaitDeadline;
+#endif
     }
 
     private static void ClearWaitDeadline(AssistantState helper)
@@ -2929,15 +3416,20 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     private static void FaceTowards(Transform actor, float targetX)
     {
+#if IL2CPP
+        Vector3 scale = Il2CppFastRead.LocalScale(actor);
+        float sign = targetX >= Il2CppFastRead.Position(actor).x ? 1f : -1f;
+#else
         Vector3 scale = actor.localScale;
         float sign = targetX >= actor.position.x ? 1f : -1f;
+#endif
         scale.x = Mathf.Max(0.01f, Mathf.Abs(scale.x)) * sign;
         actor.localScale = scale;
     }
 
     private static void SetAnimationSpeed(AssistantState helper, float speed)
     {
-        if (helper.Animator != null) helper.Animator.SetFloat(SpeedParameter, speed);
+        if (BankAssistantHotRead.Live(helper.Animator)) helper.Animator.SetFloat(SpeedParameter, speed);
     }
 
     private static void SendFullPosition(AssistantState helper)
@@ -2948,14 +3440,22 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     private static void ResetAll(bool releaseClaims, bool destroyActors, bool syncDespawn = false)
     {
+        BankAssistantClientAnimation.Clear();
+        RunCleanup(destroyActors, syncDespawn);
+    }
+
+    private static void RunCleanup(bool destroyActors, bool syncDespawn)
+    {
+        TaxCollectionResetHook?.Invoke(false);
         PatchEconomy_AutoRestock.Reset(false);
         AutoRestockCounts.Reset();
-        // RestockReserved 与断流 deadline 都必须在失权/上下文未知的提前 return 之前清掉：
+        // 两类租约与断流 deadline 都必须在失权/上下文未知的提前 return 之前清掉：
         // 残留 deadline 会把下一次收集当成同一趟等待。传送表现同纪律：提前 return 前
         // 取消并归还，绝不把隐藏状态带进任何延迟清理。
         foreach (var helper in Assistants)
         {
             helper.RestockReserved = false;
+            helper.TaxReserved = false;
             helper.WaitDeadline = 0f;
             ReleaseRound(helper);
             BankAssistantTeleportVisuals.EndSlot(helper.Index);
@@ -3004,6 +3504,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         }
         for (int i = 0; i < ActiveCollector.Length; i++) ActiveCollector[i] = false;
         _nextCollectorIndex = 0;
+        _nextTaxAssistant = 0;
         PendingPlayerBuffer.Clear();
         Claims.Clear(); Observed.Clear(); SeenThisScan.Clear(); MatureBuffer.Clear();
         RemovalBuffer.Clear(); SweepPolicies.Clear(); SweepCoins.Clear();
@@ -3223,7 +3724,7 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
         if (gameObject != null)
         {
             GreekScaleScope.Restore(transform);
-            PositionSync_BankAssistantAnimation_Patch.Forget(gameObject.GetInstanceID());
+            BankAssistantClientAnimation.Forget(gameObject.GetInstanceID());
             // 传送表现按当前 instanceId 清槽并归还 enabled：旧 hidden 绝不带到新 life。
             BankAssistantTeleportVisuals.Forget(gameObject.GetInstanceID());
             // 新四槽的 atlas 显示状态同纪律：旧 life 的 sprite/相位不带进复用实例。
@@ -3234,55 +3735,126 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
     /// <summary>
     /// 新四槽（4..7）的 atlas 显示桥：仅当本对象确实是 coordinator 该槽当前 actor
     /// 时调用冻结 API；视觉 lane 每帧比较实际 sprite 后覆写（native Animator 每帧
-    /// 重写根 sprite，只缓存自有帧会漏回写）。原四槽保持原生，不进入此路径。
+    /// 重写根 sprite，只缓存自有帧会漏回写）。原生槽（0..3 和 8）不进入此路径。
     /// </summary>
     private void LateUpdate()
     {
-        PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(gameObject);
+        GameObject actor = gameObject;
+        if (!BankAssistantHotRead.Live(actor)) return;
+        BankAssistantClientAnimation.Tick(actor);
+        PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(actor);
     }
 }
 
-/// <summary>
-/// PositionSync does not drive animation when a lightweight assistant has no Mover.
-/// This local visual-only postfix derives Speed from received position deltas on clients;
-/// authority animation is driven directly by the coordinator.
-/// </summary>
-[HarmonyPatch(typeof(PositionSync), nameof(PositionSync.Update))]
-public static class PositionSync_BankAssistantAnimation_Patch
+/// <summary>Client visual speed for lightweight assistants without a Mover.</summary>
+internal static class BankAssistantClientAnimation
 {
-    private static readonly Dictionary<int, Vector3> LastPositions = new();
-    private static readonly Dictionary<int, float> LastTimes = new();
-    private static readonly int SpeedParameter = Animator.StringToHash("Speed");
-
-    public static void Forget(int instanceId)
+    private struct Sample
     {
-        LastPositions.Remove(instanceId);
-        LastTimes.Remove(instanceId);
+        public Vector3 Position;
+        public float Time;
+        public Animator Animator;
     }
 
-    [HarmonyPostfix]
-    public static void Postfix(PositionSync __instance)
-    {
-        // 纯本地视觉补间，只作用于本 mod 的助手 actor（只可能在希腊世界存在）；
-        // 不因无主机权限关闭，但离开希腊后不再驱动旧对象。
-        if (!GreekBankScope.IsActive || NetworkBigBoss.HasWorldAuth
-            || !PatchEconomy_BankAssistants.IsAssistantPositionSync(__instance)) return;
+    private static readonly Dictionary<int, Sample> Samples = new();
+    private static readonly int SpeedParameter = Animator.StringToHash("Speed");
 
-        GameObject actor = __instance.gameObject;
-        int id = actor.GetInstanceID();
+    internal static void Tick(GameObject actor)
+    {
+#if IL2CPP
+        if (Il2CppFastRead.HasWorldAuth() || !Il2CppFastRead.IsLive(actor) || !GreekBankScope.IsActive) return;
+        Vector3 position = Il2CppFastRead.Position(actor.transform);
+        float now = Il2CppFastRead.UnscaledTimeNow();
+#else
+        if (!GreekBankScope.IsActive || NetworkBigBoss.HasWorldAuth || actor == null) return;
         Vector3 position = actor.transform.position;
         float now = Time.unscaledTime;
-        float speed = 0f;
-        if (LastPositions.TryGetValue(id, out Vector3 lastPosition)
-            && LastTimes.TryGetValue(id, out float lastTime))
-        {
-            float elapsed = now - lastTime;
-            if (elapsed > 0.0001f) speed = Mathf.Abs(position.x - lastPosition.x) / elapsed;
-        }
-        LastPositions[id] = position;
-        LastTimes[id] = now;
-
-        Animator animator = actor.GetComponent<Animator>();
+#endif
+        int id = actor.GetInstanceID();
+        bool hasSample = Samples.TryGetValue(id, out Sample sample);
+        float elapsed = now - sample.Time;
+        float speed = hasSample && elapsed > 0.0001f ? Mathf.Abs(position.x - sample.Position.x) / elapsed : 0f;
+        Animator animator = sample.Animator != null ? sample.Animator : actor.GetComponent<Animator>();
+        Samples[id] = new Sample { Position = position, Time = now, Animator = animator };
         if (animator != null) animator.SetFloat(SpeedParameter, speed);
+    }
+
+    internal static void Forget(int instanceId) => Samples.Remove(instanceId);
+    internal static void Clear() => Samples.Clear();
+}
+
+
+internal static class BankAssistantHotRead
+{
+    internal static bool Live(UnityEngine.Object obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(obj);
+#else
+        return obj != null;
+#endif
+    }
+
+    internal static bool Active(GameObject obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.ActiveInHierarchy(obj);
+#else
+        return obj.activeInHierarchy;
+#endif
+    }
+
+    internal static Vector3 Position(Transform transform)
+    {
+#if IL2CPP
+        return Il2CppFastRead.Position(transform);
+#else
+        return transform.position;
+#endif
+    }
+
+    internal static float TimeNow()
+    {
+#if IL2CPP
+        return Il2CppFastRead.TimeNow();
+#else
+        return Time.time;
+#endif
+    }
+
+    internal static float DeltaTime()
+    {
+#if IL2CPP
+        return Il2CppFastRead.DeltaTime();
+#else
+        return Time.deltaTime;
+#endif
+    }
+
+    internal static float TimeScale()
+    {
+#if IL2CPP
+        return Il2CppFastRead.TimeScale();
+#else
+        return Time.timeScale;
+#endif
+    }
+
+    internal static bool HasWorldAuth()
+    {
+#if IL2CPP
+        return Il2CppFastRead.HasWorldAuth();
+#else
+        return NetworkBigBoss.HasWorldAuth;
+#endif
+    }
+
+    internal static bool IsOnline()
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsOnline();
+#else
+        return NetworkBigBoss.IsOnline;
+#endif
     }
 }

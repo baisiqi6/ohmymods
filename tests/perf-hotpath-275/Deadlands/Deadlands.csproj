@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS0649;CS0169</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Checks.cs" Link="Checks.cs" />
+    <Compile Include="../../../il2cpp/PatchRoles_DeadlandsPowers.cs" Link="Production/PatchRoles_DeadlandsPowers.cs" />
+  </ItemGroup>
+</Project>

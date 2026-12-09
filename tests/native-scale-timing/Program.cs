@@ -31,11 +31,39 @@ internal static class Program
             ForeignWorld);
         Case("ordinary Peasant stays native with the mod disabled and restores when disabled",
             ModDisabled);
+        Case("Norse Worker front shield moves in front without changing X or Y", NorseShieldDepth);
+        Case("already negative front shield depth is preserved on enable", NegativeShieldDepth);
+        Case("front shield references to prefab assets are never moved", UnownedShieldDepth);
+        Case("non-Norse front shield depth is never moved", NonNorseShieldDepth);
+        Case("disabled mod leaves front shield depth native", DisabledShieldDepth);
+        Case("delayed shield path also corrects depth before checking RPC readiness", DelayedShieldDepth);
+        Case("both Worker hooks correct an already-equipped front shield restored from save", RestoredShieldDepth);
+        Case("shield queue equips ready users without a scene scan and drains ineligible entries", ShieldQueueTiming);
+        Case("native landing shield setter skips only bare components while enabled", LandingShieldSetter);
 
         Console.WriteLine(_failures == 0
             ? "native-scale-timing: ALL PASS — " + _checks + " checks"
             : "native-scale-timing: " + _failures + " case(s) FAILED");
         return _failures == 0 ? 0 : 1;
+    }
+
+    private static void LandingShieldSetter()
+    {
+        var patch = typeof(Worker_OnEnable_Patch).Assembly.GetType(
+            "KingdomEnhancedMod.NpcShieldUser_SetShieldEnabled_Patch");
+        var prefix = patch?.GetMethod("Prefix", System.Reflection.BindingFlags.Static
+            | System.Reflection.BindingFlags.NonPublic);
+        True(prefix != null, "shield setter prefix is present");
+        var bare = new GameObject().AddComponent<KingdomEnhancedMod.NpcShieldUser>();
+        var native = new GameObject().AddComponent<KingdomEnhancedMod.NpcShieldUser>();
+        native.shield = native.gameObject.AddComponent<Shield>();
+        bool RunsNative(KingdomEnhancedMod.NpcShieldUser user) => (bool)prefix.Invoke(null, new object[] { user });
+        True(!RunsNative(bare), "bare pickup component cannot receive native landing shield");
+        True(RunsNative(native), "prefab with a shield keeps the native setter");
+        True(RunsNative(null), "null instance keeps native behavior");
+        ModConfig.Enabled.Value = false;
+        try { True(RunsNative(bare), "disabled mod keeps native behavior"); }
+        finally { ModConfig.Enabled.Value = true; }
     }
 
     private static void OrdinaryGreekPeasant()
@@ -126,6 +154,118 @@ internal static class Program
         Equal(1.0f, mover.transform.localScale.y, "OFF restores the native Y");
     }
 
+    private static void NorseShieldDepth()
+    {
+        var (worker, shield) = WorkerWithShield();
+        NetworkBigBoss.HasWorldAuth = false;
+        Worker_OnEnable_Patch.OnEnable_Postfix(worker);
+        Equal(-0.001f, shield.localPosition.z, "Norse front shield is moved in front");
+        Equal(-0.094f, shield.localPosition.x, "native X unchanged");
+        Equal(0.188f, shield.localPosition.y, "native Y unchanged");
+    }
+
+    private static void NegativeShieldDepth()
+    {
+        var (worker, shield) = WorkerWithShield(z: -0.002f);
+        Worker_OnEnable_Patch.OnEnable_Postfix(worker);
+        Worker_OnEnable_Patch.TryEquipShieldAfterRegistration(worker);
+        Equal(-0.002f, shield.localPosition.z, "already negative depth is unchanged");
+    }
+
+    private static void UnownedShieldDepth()
+    {
+        var (worker, shield) = WorkerWithShield();
+        shield.parent = null;
+        Worker_OnEnable_Patch.OnEnable_Postfix(worker);
+        Worker_OnEnable_Patch.TryEquipShieldAfterRegistration(worker);
+        Equal(0f, shield.localPosition.z, "uncoupled prefab asset is not modified");
+    }
+
+    private static void NonNorseShieldDepth()
+    {
+        var (worker, shield) = WorkerWithShield("Worker(Clone)");
+        Worker_OnEnable_Patch.OnEnable_Postfix(worker);
+        Worker_OnEnable_Patch.TryEquipShieldAfterRegistration(worker);
+        Equal(0f, shield.localPosition.z, "non-Norse depth is unchanged");
+    }
+
+    private static void DisabledShieldDepth()
+    {
+        var (worker, shield) = WorkerWithShield();
+        ModConfig.Enabled.Value = false;
+        Worker_OnEnable_Patch.OnEnable_Postfix(worker);
+        Worker_OnEnable_Patch.TryEquipShieldAfterRegistration(worker);
+        Equal(0f, shield.localPosition.z, "mod disabled leaves native depth untouched");
+    }
+
+    private static void DelayedShieldDepth()
+    {
+        var (worker, shield) = WorkerWithShield();
+        Worker_OnEnable_Patch.TryEquipShieldAfterRegistration(worker);
+        Equal(-0.001f, shield.localPosition.z, "unregistered worker gets the visual fix without equipment RPC");
+    }
+
+    private static void RestoredShieldDepth()
+    {
+        var (worker, shield) = WorkerWithShield(hasShieldOnLoad: true);
+        True(worker.GetComponent<KingdomEnhancedMod.NpcShieldUser>().HasShield(), "fixture restores HasShield true");
+        Worker_OnEnable_Patch.OnEnable_Postfix(worker);
+        Equal(-0.001f, shield.localPosition.z, "on-enable corrects the equipped shield");
+
+        shield.localPosition.z = 0f;
+        Worker_OnEnable_Patch.TryEquipShieldAfterRegistration(worker);
+        Equal(-0.001f, shield.localPosition.z, "delayed path corrects depth before HasShield early return");
+    }
+
+    private static void ShieldQueueTiming()
+    {
+        var (worker, _) = WorkerWithShield();
+        var user = worker.GetComponent<KingdomEnhancedMod.NpcShieldUser>();
+        user.character = worker;
+        user.damageable = worker.gameObject.AddComponent<Damageable>();
+        user.parentHeaderRef = new CRPCHeader();
+        Time.frameCount = 10;
+        ScaleRegistryHolder.QueueShieldEquip(user);
+        var update = typeof(ScaleRegistryHolder).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic)
+            .CreateDelegate<Action>(ScaleRegistryHolder.Instance);
+        update();
+        Equal(0, user.ShieldEquipCalls, "no equip on the enqueue frame");
+        Time.frameCount++;
+        update();
+        Equal(1, user.ShieldEquipCalls, "registered user equips on the ready frame");
+
+        user.enabled = false;
+        ScaleRegistryHolder.QueueShieldEquip(user);
+        Time.frameCount++;
+        update();
+        user.enabled = true;
+        update();
+        Equal(1, user.ShieldEquipCalls, "inactive entry drained without equipping");
+
+        NetworkBigBoss.HasWorldAuth = false;
+        ScaleRegistryHolder.QueueShieldEquip(user);
+        Time.frameCount++;
+        update();
+        NetworkBigBoss.HasWorldAuth = true;
+        update();
+        Equal(1, user.ShieldEquipCalls, "non-authority entry drained without equipping");
+    }
+
+    private static (Worker, Transform) WorkerWithShield(string name = "Worker_norselands(Clone)", float z = 0f,
+        bool hasShieldOnLoad = false)
+    {
+        var go = new GameObject(name);
+        var worker = go.AddComponent<Worker>();
+        go.AddComponent<Mover>();
+        var shieldUser = go.AddComponent<KingdomEnhancedMod.NpcShieldUser>();
+        shieldUser.HasShieldOnLoad = hasShieldOnLoad;
+        shieldUser.shield = new GameObject("shield").AddComponent<Shield>();
+        var shieldTransform = shieldUser.shield.transform;
+        shieldTransform.parent = worker.transform;
+        shieldTransform.localPosition = new Vector3(-0.094f, 0.188f, z);
+        return (worker, shieldTransform);
+    }
+
     private static void Enter(Peasant peasant) =>
         Peasant_OnEnable_Patch.Peasant_OnEnable_Postfix(peasant);
 
@@ -165,6 +305,7 @@ internal static class Program
         var requests = (IDictionary)typeof(Scope).GetField("Requests", Static).GetValue(null);
         requests.Clear();
         ModConfig.Enabled.Value = true;
+        NetworkBigBoss.HasWorldAuth = true;
         BiomeHolder.Inst = new BiomeHolder();
     }
 
@@ -181,5 +322,16 @@ internal static class Program
         _checks++;
         if (!value) throw new InvalidOperationException(label);
         Console.WriteLine("  ok " + label);
+    }
+}
+
+namespace KingdomEnhancedMod
+{
+    // Linked Worker patches bind to this test double in their own namespace. The shared
+    // global stub stays unchanged and still provides the other component behavior.
+    public sealed class NpcShieldUser : global::NpcShieldUser
+    {
+        public bool HasShieldOnLoad;
+        public new bool HasShield() => HasShieldOnLoad;
     }
 }

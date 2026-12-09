@@ -750,6 +750,7 @@ public static class PatchWorld_DefenseSpacing
     //   - _knight 非空：骑士随从的编队位由原生跟队目标（Archer.cs:486
     //     SetGoal(knight.gameObject, ..., Formation)）统一管理，重掷会与
     //     编队目标打架（走一半被拉回队），不碰；
+    //   - 正在登船或已上船：目标由登船流程管理，也不计入地面重叠；
     //   - inGuardSlot / y>2.5：塔守位是原生指派的固定岗——实测塔守位 x
     //     本就落在墙外带、且单位在塔高度（见 MirrorNightArcherGoal 的
     //     误伤记录"箭塔弓箭手在天上走"），重掷会让塔上弓箭手在空中横走。
@@ -777,6 +778,16 @@ public static class PatchWorld_DefenseSpacing
 
     private static void DayCrowdSpread(Kingdom kingdom, Archer[] archers, int count)
     {
+        static bool ShouldSkipDayCrowdSpread(Archer archer)
+        {
+            if (archer == null) return true;
+            var root = archer.gameObject;
+            if (root == null || !root.activeInHierarchy || HeavyShieldIdentity.IsKnownCareerRoot(root)) return true;
+            var embarkee = archer._embarkee;
+            return embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable
+                || embarkee.EmbarkableTarget != null);
+        }
+
         try
         {
             // 白天窗口：director 非空且非夜间（夜间 = t>=17.5 || t<=5.5）
@@ -784,6 +795,7 @@ public static class PatchWorld_DefenseSpacing
             if (director == null) return;
             float t = director.currentTime;
             if (t >= 17.5f || t <= 5.5f) return; // 夜间：本节不跑
+            if (!kingdom.isSafe) return;
 
             // 预取 active 单位与位置到托管数组（interop 封送 O(n) 化：
             // transform.position 每次访问都过封送层，pairwise 探测必须在
@@ -791,9 +803,7 @@ public static class PatchWorld_DefenseSpacing
             int n = 0;
             for (int i = 0; i < count; i++)
             {
-                Archer probe = archers[i];
-                if (probe == null || probe.gameObject == null
-                    || !probe.gameObject.activeInHierarchy || HeavyShieldIdentity.IsKnownCareerRoot(probe.gameObject)) continue;
+                if (ShouldSkipDayCrowdSpread(archers[i])) continue;
                 n++;
             }
             if (n < 2) return;
@@ -803,8 +813,7 @@ public static class PatchWorld_DefenseSpacing
             for (int i = 0; i < count && fill < n; i++)
             {
                 Archer archer = archers[i];
-                if (archer == null || archer.gameObject == null
-                    || !archer.gameObject.activeInHierarchy || HeavyShieldIdentity.IsKnownCareerRoot(archer.gameObject)) continue;
+                if (ShouldSkipDayCrowdSpread(archer)) continue;
                 active[fill] = archer;
                 positions[fill] = archer.transform.position;
                 fill++;
@@ -873,6 +882,7 @@ public static class PatchWorld_DefenseSpacing
                 if (archer._knight != null) continue;  // 随从：编队位原生管理
                 if (archer.inGuardSlot) continue;      // 塔位：原生固定岗
                 if (positions[i].y > 2.5f) continue;   // 塔上高度
+                if (archer.ShouldGoToWall() || t >= archer.returnToWallTime) continue;
 
                 int id = archer.gameObject.GetInstanceID();
                 if (_daySpreadNextRollAt.TryGetValue(id, out float nextAt)
@@ -1027,6 +1037,16 @@ public static class PatchWorld_DefenseSpacing
                 if (sideSign == 0f) continue;
                 float wall = kingdom.GetBorderSideIntact(side);
                 if ((wall - x) * sideSign >= -0.5f) continue; // 墙内或墙线上
+
+                // 已在回墙途中：保留当前目标和速度，不用步行兜底覆盖。
+                Mover mover = archer._mover;
+                if (mover == null) continue;
+                var moving = mover._movingToGoal;
+                if (moving != null && moving.value && mover.goalMode == Mover.GoalMode.Position)
+                {
+                    float goalX = mover._goalPosition;
+                    if (float.IsFinite(goalX) && (wall - goalX) * sideSign >= 0f) continue;
+                }
 
                 // 深处重定位：不下发原地钳位（瞬移），改发墙内 Cap−2..Cap 步
                 // （射击带后沿内；旧 8~18 深位是本 MOD 自产品且 α′ 拦不到，

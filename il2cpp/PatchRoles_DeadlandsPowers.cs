@@ -4,6 +4,20 @@ using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
 
+#if ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
+using SlashRoutine = Il2Cpp.Knight._Slash_d__169;
+#else
+using SlashRoutine = Il2Cpp.Knight._Slash_d__168;
+#endif
+#else
+#if KTC_GAME_248 || KTC_GAME_250
+using SlashRoutine = Knight._Slash_d__169;
+#else
+using SlashRoutine = Knight._Slash_d__168;
+#endif
+#endif
+
 namespace KingdomEnhancedMod;
 
 /// <summary>
@@ -40,7 +54,32 @@ public static class PatchRoles_DeadlandsPowers
         catch { return false; }
     }
 
-    internal static bool GameplayActive() => ConfigEnabled() && NetworkBigBoss.HasWorldAuth;
+    internal static bool GameplayActive()
+    {
+#if IL2CPP
+        return ConfigEnabled() && Il2CppFastRead.HasWorldAuth();
+#else
+        return ConfigEnabled() && NetworkBigBoss.HasWorldAuth;
+#endif
+    }
+
+    internal static bool Live(UnityEngine.Object obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(obj);
+#else
+        return obj != null;
+#endif
+    }
+
+    internal static float DeltaTime()
+    {
+#if IL2CPP
+        return Il2CppFastRead.DeltaTime();
+#else
+        return Time.deltaTime;
+#endif
+    }
 
     // ============================================================
     // 资格判定（每调用重算）
@@ -48,16 +87,23 @@ public static class PatchRoles_DeadlandsPowers
 
     internal static bool IsDeadlandsKnight(Knight knight)
     {
-        return knight != null
+        return Live(knight)
             && PatchRoles_KnightStyle.TryGetResolvedStyleIndex(knight, out int style)
             && style == DeadlandsStyleIndex;
     }
 
+    internal static bool IsDeadlandsKnightOnUpdate(Knight knight)
+    {
+#if IL2CPP
+        return Il2CppFastRead.KnightStyle(knight) == DeadlandsStyleIndex;
+#else
+        return IsDeadlandsKnight(knight);
+#endif
+    }
+
     internal static bool IsDeadlandsFollower(Archer archer)
     {
-        if (archer == null) return false;
-        Knight knight = archer._knight;
-        return knight != null && IsDeadlandsKnight(knight);
+        return Live(archer) && IsDeadlandsKnight(archer._knight);
     }
 
     // ============================================================
@@ -72,6 +118,7 @@ public static class PatchRoles_DeadlandsPowers
         internal Archer Archer;
         internal IntPtr UnitPtr;
         internal IntPtr? MoverKey;
+        internal IntPtr AnimPtr;
         internal int? AnimKey;
         internal IntPtr ShootKey;
         internal Coatsink.Common.Haglet Shoot;
@@ -80,41 +127,39 @@ public static class PatchRoles_DeadlandsPowers
     private static readonly Dictionary<IntPtr, UnitRef> ByUnit = new();
     internal static readonly Dictionary<IntPtr, UnitRef> ByMover = new();
     internal static readonly Dictionary<int, UnitRef> ByAnimatorGo = new();
+    private static readonly HashSet<IntPtr> BoostedObserverGoPtrs = new();
 
     private static void AttachKeys(UnitRef u, Mover mover, Animator animator)
     {
-        if (mover != null)
+        IntPtr? moverKey = Live(mover) ? mover.Pointer : null;
+        if (u.MoverKey != moverKey)
         {
-            IntPtr p = mover.Pointer;
-            if (u.MoverKey != p)
-            {
-                if (u.MoverKey.HasValue
-                    && ByMover.TryGetValue(u.MoverKey.Value, out UnitRef old) && old.UnitPtr == u.UnitPtr)
-                    ByMover.Remove(u.MoverKey.Value);
-                u.MoverKey = p;
-            }
-            if (!ByMover.TryGetValue(p, out UnitRef cur) || cur.UnitPtr != u.UnitPtr) ByMover[p] = u;
+            if (u.MoverKey.HasValue && ByMover.TryGetValue(u.MoverKey.Value, out var old) && ReferenceEquals(old, u))
+                ByMover.Remove(u.MoverKey.Value);
+            u.MoverKey = moverKey;
+            if (moverKey.HasValue) ByMover[moverKey.Value] = u;
         }
-        if (animator != null && animator.gameObject != null)
+        IntPtr animPtr = Live(animator) ? animator.Pointer : IntPtr.Zero;
+        if (u.AnimPtr != animPtr || (animPtr != IntPtr.Zero && !u.AnimKey.HasValue))
         {
-            int id = animator.gameObject.GetInstanceID();
-            if (u.AnimKey != id)
-            {
-                if (u.AnimKey.HasValue
-                    && ByAnimatorGo.TryGetValue(u.AnimKey.Value, out UnitRef old) && old.UnitPtr == u.UnitPtr)
-                    ByAnimatorGo.Remove(u.AnimKey.Value);
-                u.AnimKey = id;
-            }
-            if (!ByAnimatorGo.TryGetValue(id, out UnitRef cur) || cur.UnitPtr != u.UnitPtr) ByAnimatorGo[id] = u;
+            var go = animPtr != IntPtr.Zero ? animator.gameObject : null;
+            int? animKey = go != null ? go.GetInstanceID() : null;
+            if (u.AnimKey.HasValue && ByAnimatorGo.TryGetValue(u.AnimKey.Value, out var old) && ReferenceEquals(old, u))
+                ByAnimatorGo.Remove(u.AnimKey.Value);
+            u.AnimPtr = animPtr;
+            u.AnimKey = animKey;
+            if (animKey.HasValue) ByAnimatorGo[animKey.Value] = u;
         }
     }
 
     internal static void Register(Knight knight)
     {
-        if (knight == null || knight.gameObject == null) return;
+        if (!Live(knight)) return;
         IntPtr p = knight.Pointer;
-        if (!ByUnit.TryGetValue(p, out UnitRef u) || u.Knight != knight)
+        if (!ByUnit.TryGetValue(p, out UnitRef u) || !SameUnit(u.Knight, knight))
         {
+            if (!Live(knight.gameObject)) return;
+            if (u != null) AttachKeys(u, null, null);
             u = new UnitRef { Knight = knight, UnitPtr = p };
             ByUnit[p] = u;
         }
@@ -123,26 +168,64 @@ public static class PatchRoles_DeadlandsPowers
 
     internal static void Register(Archer archer)
     {
-        if (archer == null || archer.gameObject == null) return;
+        if (ReferenceEquals(archer, null)) return;
         IntPtr p = archer.Pointer;
-        if (!ByUnit.TryGetValue(p, out UnitRef u) || u.Archer != archer)
+        if (!ByUnit.TryGetValue(p, out UnitRef u)
+            || (!ReferenceEquals(u.Archer, archer) && !SameUnit(u.Archer, archer)))
         {
+            if (!Live(archer) || !Live(archer.gameObject)) return;
+            if (u != null) AttachKeys(u, null, null);
             u = new UnitRef { Archer = archer, UnitPtr = p };
             ByUnit[p] = u;
         }
         AttachKeys(u, archer._mover, archer._animator);
-        var shoot = archer.shoot;
-        IntPtr shootKey = shoot != null ? shoot.Pointer : IntPtr.Zero;
-        if (u.ShootKey != shootKey)
+    }
+
+    private static bool SameUnit(UnityEngine.Object a, UnityEngine.Object b)
+    {
+#if IL2CPP
+        return Live(a) && Live(b) && a.Pointer == b.Pointer;
+#else
+        return a == b;
+#endif
+    }
+
+    internal static void UnbindOtherKnight(Knight knight)
+    {
+        if (!ByUnit.ContainsKey(knight.Pointer)) return;
+        // Style changes relinquish speed/animation keys, not a live Slash iterator's reentry guard.
+        if (Live(knight._animator)) ForceRestoreObserver(knight._animator.gameObject);
+        Unregister(knight.Pointer, knight.gameObject);
+    }
+
+    internal static void UnbindIdleArcher(Archer archer)
+    {
+        if (ByUnit.ContainsKey(archer.Pointer)) OnArcherDisabled(archer);
+    }
+
+    internal static void BindRecruitedArcher(Archer archer)
+    {
+        // Recruitment can run between Archer.Update and the next movement or attack.
+        try
         {
-            u.ShootKey = shootKey;
-            u.Shoot = shoot != null ? shoot.Cast<Coatsink.Common.Haglet>() : null;
+            if (!Live(archer)) return;
+            if (!IsDeadlandsKnight(archer._knight)) UnbindIdleArcher(archer);
+            else if (GameplayActive()) Register(archer);
         }
+        catch (Exception e) { LogOnce("archer recruit binding failed", e); }
     }
 
     internal static bool IsShooting(Archer archer)
     {
-        return ByUnit.TryGetValue(archer.Pointer, out UnitRef u) && u.Shoot != null && u.Shoot.started;
+        if (!ByUnit.TryGetValue(archer.Pointer, out UnitRef u)) return false;
+        var shoot = archer.shoot;
+        IntPtr shootKey = shoot != null ? shoot.Pointer : IntPtr.Zero;
+        if (u.ShootKey != shootKey)
+        {
+            u.Shoot = shoot != null ? shoot.Cast<Coatsink.Common.Haglet>() : null;
+            u.ShootKey = shootKey;
+        }
+        return u.Shoot != null && u.Shoot.started;
     }
 
     private static void Unregister(IntPtr unitPtr, GameObject go)
@@ -152,12 +235,7 @@ public static class PatchRoles_DeadlandsPowers
             ForceRestoreObserver(go);
             if (!ByUnit.TryGetValue(unitPtr, out UnitRef u)) return;
             ByUnit.Remove(unitPtr);
-            if (u.MoverKey.HasValue
-                && ByMover.TryGetValue(u.MoverKey.Value, out UnitRef m) && m.UnitPtr == unitPtr)
-                ByMover.Remove(u.MoverKey.Value);
-            if (u.AnimKey.HasValue
-                && ByAnimatorGo.TryGetValue(u.AnimKey.Value, out UnitRef a) && a.UnitPtr == unitPtr)
-                ByAnimatorGo.Remove(u.AnimKey.Value);
+            AttachKeys(u, null, null);
         }
         catch (Exception e)
         {
@@ -167,6 +245,9 @@ public static class PatchRoles_DeadlandsPowers
 
     internal static void OnKnightDisabled(Knight knight)
     {
+#if IL2CPP
+        Il2CppFastRead.InvalidateKnightStyles();
+#endif
         if (knight == null) return;
         try
         {
@@ -198,11 +279,11 @@ public static class PatchRoles_DeadlandsPowers
     internal sealed class SlashLease
     {
         internal readonly IntPtr KnightPtr;
-        internal readonly Knight._Slash_d__168 Iterator;
+        internal readonly SlashRoutine Iterator;
         internal float Heartbeat;
         internal bool Retired;
 
-        internal SlashLease(IntPtr knightPtr, Knight._Slash_d__168 iterator)
+        internal SlashLease(IntPtr knightPtr, SlashRoutine iterator)
         {
             KnightPtr = knightPtr;
             Iterator = iterator;
@@ -246,17 +327,28 @@ public static class PatchRoles_DeadlandsPowers
         try
         {
             Animator a = o.Animator;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(a) || !ConfigEnabled()
+                || (Il2CppFastRead.IsLive(o.Knight) && !IsDeadlandsKnight(o.Knight))
+                || (Il2CppFastRead.IsLive(o.Archer) && !IsDeadlandsFollower(o.Archer))
+                || Il2CppFastRead.TimeNow() >= o.Deadline)
+#else
             if (a == null || !ConfigEnabled()
                 || (o.Knight != null && !IsDeadlandsKnight(o.Knight))
                 || (o.Archer != null && !IsDeadlandsFollower(o.Archer))
                 || Time.time >= o.Deadline)
+#endif
             {
                 RestoreObserver(o);
                 return;
             }
             if (!o.Captured)
             {
+#if IL2CPP
+                if (Il2CppFastRead.TimeNow() - o.TriggerTime > AnimCaptureSeconds)
+#else
                 if (Time.time - o.TriggerTime > AnimCaptureSeconds)
+#endif
                 {
                     RestoreObserver(o); // 未切换状态：不白加速非攻击动画
                     return;
@@ -280,23 +372,31 @@ public static class PatchRoles_DeadlandsPowers
         }
     }
 
-    private static void RestoreObserver(DeadlandsAnimObserver o)
+    private static void RestoreObserver(DeadlandsAnimObserver o) => RestoreObserverCore(o, destroying: false);
+
+    internal static void ObserverDestroyed(DeadlandsAnimObserver o)
+    {
+        if (o.BoostedGoPtr != IntPtr.Zero) RestoreObserverCore(o, destroying: true);
+    }
+
+    private static void RestoreObserverCore(DeadlandsAnimObserver o, bool destroying)
     {
         try
         {
-            if (o != null && o.Animator != null && o.Animator.speed == o.BoostedSpeed)
+            if (ReferenceEquals(o, null) || (!destroying && o == null)) return;
+            var animator = o.Animator;
+            if (animator != null && animator.speed == o.BoostedSpeed)
             {
                 // issue-79 只读取证：已有 speed 写点，前后各读一次（原行为不变）。
-                float captureBefore = o.Animator.speed;
-                o.Animator.speed = o.OriginalSpeed;
-                DeadlandsFollowerCapture.OnAnimatorSpeedWrite(o.Animator, o, 0, captureBefore, o.OriginalSpeed, true);
+                float captureBefore = animator.speed;
+                animator.speed = o.OriginalSpeed;
+                DeadlandsFollowerCapture.OnAnimatorSpeedWrite(animator, o, 0, captureBefore, o.OriginalSpeed, true);
             }
-            if (o != null)
-            {
-                o.Boosting = false;
-                o.Captured = false;
-                o.enabled = false;
-            }
+            o.Boosting = false;
+            o.Captured = false;
+            if (!destroying) o.enabled = false;
+            BoostedObserverGoPtrs.Remove(o.BoostedGoPtr);
+            o.BoostedGoPtr = IntPtr.Zero;
         }
         catch (Exception e)
         {
@@ -306,9 +406,10 @@ public static class PatchRoles_DeadlandsPowers
 
     private static void ForceRestoreObserver(GameObject go)
     {
-        if (go == null) return;
+        if (BoostedObserverGoPtrs.Count == 0 || go == null) return;
         try
         {
+            if (!BoostedObserverGoPtrs.Contains(go.Pointer)) return;
             EnsureObserverRegistered();
             DeadlandsAnimObserver o = go.GetComponent<DeadlandsAnimObserver>();
             if (o != null) RestoreObserver(o);
@@ -322,6 +423,9 @@ public static class PatchRoles_DeadlandsPowers
     /// <summary>加速入口（三个触发钩子共用）：Animator 正速 ×2；已加速时只刷新
     /// 捕获窗/截止（原速沿用首建时保存值）。非攻击触发 → 立即恢复。</summary>
     internal static void HandleAnimTrigger(Animator animator, int animTrigger, UnitRef owner)
+        => HandleAnimTrigger(animator, animTrigger, owner?.Knight, owner?.Archer);
+
+    internal static void HandleAnimTrigger(Animator animator, int animTrigger, Knight knight, Archer archer)
     {
         if (!ConfigEnabled() || animator == null) return;
         try
@@ -333,9 +437,9 @@ public static class PatchRoles_DeadlandsPowers
                 ForceRestoreObserver(animator.gameObject);
                 return;
             }
-            if (owner == null) return;
-            if (owner.Knight != null && !IsDeadlandsKnight(owner.Knight)) return;
-            if (owner.Archer != null && !IsDeadlandsFollower(owner.Archer)) return;
+            if (knight == null && archer == null) return;
+            if (knight != null && !IsDeadlandsKnight(knight)) return;
+            if (archer != null && !IsDeadlandsFollower(archer)) return;
 
             float speed = animator.speed;
             if (speed <= 0f) return; // 暂停/冻结保持
@@ -353,8 +457,8 @@ public static class PatchRoles_DeadlandsPowers
             if (!o.Boosting)
             {
                 o.Animator = animator;
-                o.Knight = owner.Knight;
-                o.Archer = owner.Archer;
+                o.Knight = knight;
+                o.Archer = archer;
                 o.OriginalSpeed = speed;
                 o.BoostedSpeed = speed * 2f;
                 if (!_loggedFirstBoost)
@@ -365,6 +469,8 @@ public static class PatchRoles_DeadlandsPowers
                 }
             }
             o.Boosting = true;
+            o.BoostedGoPtr = go.Pointer;
+            BoostedObserverGoPtrs.Add(o.BoostedGoPtr);
             o.enabled = true;
             o.Captured = false;
             o.AttackStateHash = 0;
@@ -421,12 +527,15 @@ public sealed class DeadlandsAnimObserver : MonoBehaviour
     internal int AttackStateHash;
     internal bool Captured;
     internal bool Boosting;
+    internal IntPtr BoostedGoPtr;
     internal float TriggerTime;
     internal float Deadline;
 
     public DeadlandsAnimObserver(IntPtr pointer) : base(pointer) { }
 
     private void Update() => PatchRoles_DeadlandsPowers.ObserverTick(this);
+
+    private void OnDestroy() => PatchRoles_DeadlandsPowers.ObserverDestroyed(this);
 }
 
 // ============================================================
@@ -440,12 +549,17 @@ public static class Knight_Update_DeadlandsCadence_Patch
     [HarmonyPrefix]
     private static void Prefix(Knight __instance)
     {
-        if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
+        if (!PatchRoles_DeadlandsPowers.Live(__instance)) return;
         try
         {
+            if (!PatchRoles_DeadlandsPowers.IsDeadlandsKnightOnUpdate(__instance))
+            {
+                PatchRoles_DeadlandsPowers.UnbindOtherKnight(__instance);
+                return;
+            }
+            if (!PatchRoles_DeadlandsPowers.GameplayActive()) return;
             PatchRoles_DeadlandsPowers.Register(__instance);
-            if (PatchRoles_DeadlandsPowers.IsDeadlandsKnight(__instance) && __instance._cooldown > 0f)
-                __instance._cooldown -= Time.deltaTime;
+            if (__instance._cooldown > 0f) __instance._cooldown -= PatchRoles_DeadlandsPowers.DeltaTime();
         }
         catch (Exception e)
         {
@@ -466,16 +580,21 @@ public static class Archer_Update_DeadlandsCadence_Patch
     [HarmonyPrefix]
     private static void Prefix(Archer __instance)
     {
-        if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
+        if (ReferenceEquals(__instance, null)) return;
         try
         {
+            var knight = __instance._knight;
+            if (!PatchRoles_DeadlandsPowers.IsDeadlandsKnightOnUpdate(knight))
+            {
+                PatchRoles_DeadlandsPowers.UnbindIdleArcher(__instance);
+                return;
+            }
+            if (!PatchRoles_DeadlandsPowers.Live(__instance) || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
             PatchRoles_DeadlandsPowers.Register(__instance);
-            if (__instance._knight == null) return;
-            if (!PatchRoles_DeadlandsPowers.IsDeadlandsFollower(__instance)) return;
             if (PlayerControlled(__instance)) return;
             if (PatchRoles_DeadlandsPowers.IsShooting(__instance)) return;
             if (__instance._cooldown > 0f)
-                __instance._cooldown -= Time.deltaTime;
+                __instance._cooldown -= PatchRoles_DeadlandsPowers.DeltaTime();
         }
         catch (Exception e)
         {
@@ -492,6 +611,21 @@ public static class Archer_Update_DeadlandsCadence_Patch
             return true; // 无法判定时保守跳过衰减
         }
     }
+}
+
+[HarmonyPatch(typeof(Archer), "SetKnight")]
+internal static class Archer_SetKnight_DeadlandsBinding_Patch
+{
+    [HarmonyPostfix]
+    private static void Postfix(Archer __instance) => PatchRoles_DeadlandsPowers.BindRecruitedArcher(__instance);
+}
+
+// Native AssignJob may inline SetKnight.
+[HarmonyPatch(typeof(Archer), "AssignJob")]
+internal static class Archer_AssignJob_DeadlandsBinding_Patch
+{
+    [HarmonyPostfix]
+    private static void Postfix(Archer __instance) => PatchRoles_DeadlandsPowers.BindRecruitedArcher(__instance);
 }
 
 // ============================================================
@@ -546,7 +680,7 @@ public static class Archer_ShootCoroutine_DeadlandsInterval_Patch
 }
 
 // ============================================================
-// Knight._Slash_d__168.MoveNext：
+// SlashRoutine.MoveNext：
 // prefix：已终止枚举器直接 false；state==0 注册/接管，活跃 owner 每调用心跳。
 // 接管先将旧 owner 标为终止，迟到 MoveNext 不得恢复共享 _hitObjects 写入。
 // postfix 用 __state 检查本次 lease 是否在原生调用中被禁用/接管。
@@ -554,11 +688,11 @@ public static class Archer_ShootCoroutine_DeadlandsInterval_Patch
 // _hitObjects 去重不变；精确 2x 受帧率/守卫门限制，有界）
 // ============================================================
 
-[HarmonyPatch(typeof(Knight._Slash_d__168), "MoveNext")]
+[HarmonyPatch(typeof(SlashRoutine), "MoveNext")]
 public static class Knight_SlashCoroutine_Deadlands_Patch
 {
     [HarmonyPrefix]
-    private static bool Prefix(ref bool __result, Knight._Slash_d__168 __instance,
+    private static bool Prefix(ref bool __result, SlashRoutine __instance,
         out PatchRoles_DeadlandsPowers.SlashLease __state)
     {
         __state = null;
@@ -625,7 +759,7 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
     private static bool _loggedOverlap;
 
     [HarmonyPostfix]
-    private static void Postfix(ref bool __result, Knight._Slash_d__168 __instance,
+    private static void Postfix(ref bool __result, SlashRoutine __instance,
         PatchRoles_DeadlandsPowers.SlashLease __state)
     {
         try
@@ -687,21 +821,36 @@ public static class Mover_Update_DeadlandsSpeed_Patch
         // Resolve owned wall-follow offsets before this prefix temporarily boosts
         // goal speed. The guard compares the unmodified native writer tuple.
         SquadFollowGuard.BeforeMoverUpdate(__instance);
-        if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
+        if (PatchRoles_DeadlandsPowers.ByMover.Count == 0 || ReferenceEquals(__instance, null)) return;
         try
         {
             if (!PatchRoles_DeadlandsPowers.ByMover.TryGetValue(__instance.Pointer,
                 out PatchRoles_DeadlandsPowers.UnitRef unit)) return;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(__instance) || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
+            if (Il2CppFastRead.IsLive(unit.Knight))
+#else
+            if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
             if (unit.Knight != null)
+#endif
             {
                 if (!PatchRoles_DeadlandsPowers.IsDeadlandsKnight(unit.Knight)) return;
             }
-            else if (unit.Archer == null || !PatchRoles_DeadlandsPowers.IsDeadlandsFollower(unit.Archer))
+#if IL2CPP
+            else if (!Il2CppFastRead.IsLive(unit.Archer) || !Il2CppFastRead.IsLive(unit.Archer._knight)
+#else
+            else if (unit.Archer == null || unit.Archer._knight == null
+#endif
+                || !PatchRoles_DeadlandsPowers.IsDeadlandsFollower(unit.Archer))
             {
                 return;
             }
             __state = new PatchRoles_DeadlandsPowers.MoverBoost(true, __instance.Pointer,
+#if IL2CPP
+                __instance._goalSpeed, __instance._moveSpeed, Il2CppFastRead.MoverGoalMode(__instance));
+#else
                 __instance._goalSpeed, __instance._moveSpeed, __instance.goalMode);
+#endif
             __instance._goalSpeed *= PatchRoles_DeadlandsPowers.MoveScale;
             __instance._moveSpeed *= PatchRoles_DeadlandsPowers.MoveScale;
         }
@@ -717,11 +866,19 @@ public static class Mover_Update_DeadlandsSpeed_Patch
         if (!__state.Applied) return;
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(__instance) || __instance.Pointer != __state.MoverPtr) return;
+#else
             if (__instance == null || __instance.Pointer != __state.MoverPtr) return;
+#endif
             if (__instance._goalSpeed != __state.GoalSpeed * PatchRoles_DeadlandsPowers.MoveScale)
                 return; // 回调写了新目标速度：两个原值都不碰
             __instance._goalSpeed = __state.GoalSpeed;
+#if IL2CPP
+            if (Il2CppFastRead.MoverGoalMode(__instance) == __state.GoalMode)
+#else
             if (__instance.goalMode == __state.GoalMode)
+#endif
                 __instance._moveSpeed /= PatchRoles_DeadlandsPowers.MoveScale;
             else if (__instance._moveSpeed == __state.MoveSpeed * PatchRoles_DeadlandsPowers.MoveScale)
                 __instance._moveSpeed = __state.MoveSpeed;
@@ -729,6 +886,7 @@ public static class Mover_Update_DeadlandsSpeed_Patch
             // Restore that unchanged temporary value, preserving distinct callback writes.
             // goalMode 变化（SetSpeed 等回调直写 _moveSpeed）：除回会污染，保持原样
         }
+
         catch (Exception e)
         {
             PatchRoles_DeadlandsPowers.LogOnce("mover finalizer failed", e);
@@ -752,9 +910,11 @@ public static class AnimationSync_Trigger_DeadlandsAnim_Patch
         try
         {
             PatchRoles_DeadlandsPowers.UnitRef unit = null;
-            if (animator.gameObject != null)
-                PatchRoles_DeadlandsPowers.ByAnimatorGo.TryGetValue(
-                    animator.gameObject.GetInstanceID(), out unit);
+            if (PatchRoles_DeadlandsPowers.ByAnimatorGo.Count > 0)
+            {
+                var go = animator.gameObject;
+                if (go != null) PatchRoles_DeadlandsPowers.ByAnimatorGo.TryGetValue(go.GetInstanceID(), out unit);
+            }
             PatchRoles_DeadlandsPowers.HandleAnimTrigger(animator, animTrigger, unit);
         }
         catch (Exception e)
@@ -773,8 +933,7 @@ public static class Knight_SetAnimation_DeadlandsAnim_Patch
         if (__instance == null || !PatchRoles_DeadlandsPowers.ConfigEnabled()) return;
         try
         {
-            var unit = new PatchRoles_DeadlandsPowers.UnitRef { Knight = __instance, UnitPtr = __instance.Pointer };
-            PatchRoles_DeadlandsPowers.HandleAnimTrigger(__instance._animator, animCode, unit);
+            PatchRoles_DeadlandsPowers.HandleAnimTrigger(__instance._animator, animCode, __instance, null);
         }
         catch (Exception e)
         {
@@ -792,8 +951,7 @@ public static class Archer_SetAnimation_DeadlandsAnim_Patch
         if (__instance == null || !PatchRoles_DeadlandsPowers.ConfigEnabled()) return;
         try
         {
-            var unit = new PatchRoles_DeadlandsPowers.UnitRef { Archer = __instance, UnitPtr = __instance.Pointer };
-            PatchRoles_DeadlandsPowers.HandleAnimTrigger(__instance._animator, animCode, unit);
+            PatchRoles_DeadlandsPowers.HandleAnimTrigger(__instance._animator, animCode, null, __instance);
         }
         catch (Exception e)
         {

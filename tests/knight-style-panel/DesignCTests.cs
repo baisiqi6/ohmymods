@@ -36,7 +36,7 @@ namespace KnightStylePanelTests
                     string contextKey = Sidecar.ContextKey(4);
                     Check.True(KnightIdentityContexts.TryGetBinding(contextKey, out _, out bool unresolved, out _) && unresolved, "binding is unresolved");
 
-                    // 面板路径：刷新（读数）→ 设置目标 [1,1,0,0,1] → 应用 → 挂设计 C pending
+                    // 面板路径：刷新（读数）→ 设置目标 [1,1,0,0,0,1] → 应用 → 挂设计 C pending
                     UnitScanCache.TestKnights = Knights.ArrayOf(units);
                     KnightStylePanel.ResetForTests();
                     KnightStylePanel.Refresh();
@@ -45,13 +45,13 @@ namespace KnightStylePanelTests
                     Check.True(KnightStylePanel.HasContextBinding, "the panel sees the load binding");
                     Check.True(KnightStylePanel.ContextUnresolved, "the panel sees the unresolved context (arming precondition)");
                     Check.Equal(contextKey, KnightStylePanel.ContextKey, "panel context matches the island key");
-                    Check.True(KnightStylePanel.Session.Add(0) && KnightStylePanel.Session.Add(1) && KnightStylePanel.Session.Add(4),
-                        "spread the pool over styles 0/1/4");
+                    Check.True(KnightStylePanel.Session.Add(0) && KnightStylePanel.Session.Add(1) && KnightStylePanel.Session.Add(5),
+                        "spread the pool over styles 0/1/5");
                     Check.Equal(0, KnightStylePanel.Session.Pool, "pool emptied by the user");
                     KnightStylePanel.Apply();
                     Check.True(KnightStylePanel.Status != null && KnightStylePanel.Status.IndexOf("下一次原生保存", StringComparison.Ordinal) >= 0,
                         "the panel tells the user the write happens on the next save | " + KnightStylePanel.Status);
-                    Check.True(Log.Saw("apply: knights=3 reroll=off before=0/0/0/0/0 after=1/1/0/0/1 pool->greece=0 rebaseline=armed"),
+                    Check.True(Log.Saw("apply: knights=3 reroll=off before=0/0/0/0/0/0 after=1/1/0/0/0/1 pool->greece=0 rebaseline=armed"),
                         "panel apply log with the armed rebaseline | " + Log.Dump());
                     Check.True(KnightIdentityRuntime.PanelRebaselineArmed, "design C pending armed by the panel");
 
@@ -61,7 +61,7 @@ namespace KnightStylePanelTests
                         Check.True(KnightIdentityRuntime.TryGetReceipt(units[i].Knight, out KnightIdentityReceipt applied), "applied receipt " + i);
                         styles[i] = applied.Style;
                     }
-                    Check.SequenceEqual(new[] { 1, 1, 0, 0, 1 }, Knights.CountStyles(styles), "applied counts match the targets");
+                    Check.SequenceEqual(new[] { 1, 1, 0, 0, 0, 1 }, Knights.CountStyles(styles), "applied counts match the targets");
 
                     // apply 时点的装载形态 JSON 会被原生清空/Decay：写入绝不能用它（死 hash）
                     island.objects = null;

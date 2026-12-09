@@ -717,16 +717,28 @@ internal static class PatchWorld_OptionalVegetation
     {
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(record.World) || !Il2CppFastRead.IsLive(record.Grass) || !Il2CppFastRead.IsLive(record.Thicket)) return Liveness.Gone;
+#else
             if (record.World == null || record.Grass == null || record.Thicket == null) return Liveness.Gone;
+#endif
             if (record.World.Pointer != record.WorldPointer) return Liveness.Gone;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(current)) return Liveness.Deferred; // 关卡切换中：无法核对，保留所有权
+#else
             if (current == null) return Liveness.Deferred; // 关卡切换中：无法核对，保留所有权
+#endif
             if (current.Pointer != record.WorldPointer) return Liveness.Gone; // 已换 world：旧对象不再触碰
             if (record.Grass.Pointer != record.GrassPointer || record.Grass.GetInstanceID() != record.GrassId)
                 return Liveness.Gone;
             if (record.Thicket.Pointer != record.ThicketPointer || record.Thicket.GetInstanceID() != record.ThicketId)
                 return Liveness.Gone;
             GameObject live = record.Grass._thicket;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(live)) return Liveness.Gone; // 原生已回收
+#else
             if (live == null) return Liveness.Gone; // 原生已回收
+#endif
             if (live.Pointer != record.ThicketPointer) return Liveness.Gone; // 已被新的灌木替换
             return Liveness.Alive;
         }
@@ -742,12 +754,20 @@ internal static class PatchWorld_OptionalVegetation
         if (record.Dead) return false; // 已死登记永不再回收（只由 RestoreOwnedColors 处理颜色）
         if (record.State == ThicketState.Extra)
         {
+#if IL2CPP
+            if (Il2CppFastRead.TimeNow() < record.NextAttempt) return false;
+#else
             if (Time.time < record.NextAttempt) return false;
+#endif
             if (!CanWriteWorld(record, current)) return false;
             StartFade(record);
             return true;
         }
+#if IL2CPP
+        float elapsed = Il2CppFastRead.TimeNow() - record.FadeStart;
+#else
         float elapsed = Time.time - record.FadeStart;
+#endif
 #if !ANDROID
         // PC：存在 SpriteRendererFX 的实例先等原生 FX 淡完；FX 不可用时与 Android 一样走凭据 fallback。
         if (record.FxFade)
@@ -766,7 +786,11 @@ internal static class PatchWorld_OptionalVegetation
             }
             RestoreOwnedColors(record);
         }
+#if IL2CPP
+        if (Il2CppFastRead.TimeNow() < record.NextAttempt) return false;
+#else
         if (Time.time < record.NextAttempt) return false;
+#endif
         if (!CanWriteWorld(record, current)) return false;
         IssueRemoval(record);
         return true;
@@ -777,14 +801,26 @@ internal static class PatchWorld_OptionalVegetation
     {
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.HasWorldAuth()) return false; // authority 未知时保留所有权，等回来后继续
+            if (!Il2CppFastRead.IsLive(current) || current.Pointer != record.WorldPointer) return false;
+            GameObject layer = Il2CppFastRead.IsLive(current.gameLayer) ? current.gameLayer.gameObject : null;
+#else
             if (!NetworkBigBoss.HasWorldAuth) return false; // authority 未知时保留所有权，等回来后继续
             if (current == null || current.Pointer != record.WorldPointer) return false;
             GameObject layer = current.gameLayer != null ? current.gameLayer.gameObject : null;
+#endif
             GameObject grassObject = record.Grass.gameObject;
             GameObject thicketObject = record.Thicket;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(layer) || !Il2CppFastRead.IsLive(grassObject) || !Il2CppFastRead.IsLive(thicketObject)) return false;
+            return Il2CppFastRead.SceneHandle(grassObject) == Il2CppFastRead.SceneHandle(layer)
+                && Il2CppFastRead.SceneHandle(thicketObject) == Il2CppFastRead.SceneHandle(layer);
+#else
             if (layer == null || grassObject == null || thicketObject == null) return false;
             return grassObject.scene.handle == layer.scene.handle
                 && thicketObject.scene.handle == layer.scene.handle;
+#endif
         }
         catch (Exception error)
         {
@@ -796,7 +832,11 @@ internal static class PatchWorld_OptionalVegetation
     private static void StartFade(ExtraThicket record)
     {
         record.State = ThicketState.Fading;
+#if IL2CPP
+        record.FadeStart = Il2CppFastRead.TimeNow();
+#else
         record.FadeStart = Time.time;
+#endif
 #if ANDROID
         // Android 兼容：FX 支路已裁剪（该支路不产生颜色凭据），无条件走凭据驱动的 fallback。
         CaptureSprites(record);
@@ -907,7 +947,11 @@ internal static class PatchWorld_OptionalVegetation
         Color[] attempted = record.Attempted;
         bool[] intent = record.PendingIntent;
 #endif
+#if IL2CPP
+        float amount = Il2CppFastRead.Clamp01F(progress);
+#else
         float amount = Mathf.Clamp01(progress);
+#endif
         for (int i = 0; i < sprites.Length && i < colors.Length; i++)
         {
             SpriteRenderer sprite = sprites[i];
@@ -1187,7 +1231,11 @@ internal static class PatchWorld_OptionalVegetation
         try
         {
             Managers managers = Managers.Inst;
+#if IL2CPP
+            return Il2CppFastRead.IsLive(managers) ? managers.world : null;
+#else
             return managers != null ? managers.world : null;
+#endif
         }
         catch (Exception error)
         {
@@ -1199,7 +1247,11 @@ internal static class PatchWorld_OptionalVegetation
     private static bool IsCurrentWorld(World world)
     {
         World current = CurrentWorld();
+#if IL2CPP
+        return current != null && Il2CppFastRead.IsLive(world) && current.Pointer == world.Pointer;
+#else
         return current != null && world != null && current.Pointer == world.Pointer;
+#endif
     }
 
     private static void Info(string message)

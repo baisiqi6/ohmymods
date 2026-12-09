@@ -24,6 +24,7 @@ namespace KingdomEnhancedMod;
 /// </summary>
 public static class PatchPerformance_NightVolley
 {
+    internal static Func<int> ActiveArrowCountProvider = null;
     private const float SampleInterval = 15f;
     private const int ArrowLogThreshold = 30;
     private const float SlowFrameMs = 25f;
@@ -220,8 +221,7 @@ public static class PatchPerformance_NightVolley
         if (avgMs <= 0f) return;
         if (!IsNightWindow()) return;
 
-        Arrow[] arrows = UnityEngine.Object.FindObjectsOfType<Arrow>();
-        int arrowCount = arrows != null ? arrows.Length : 0;
+        int arrowCount = ActiveArrowCountProvider?.Invoke() ?? (UnityEngine.Object.FindObjectsOfType<Arrow>()?.Length ?? 0);
         if (arrowCount < ArrowLogThreshold && maxMs < SlowFrameMs) return;
 
         float timeOfDay = Managers.Inst != null && Managers.Inst.director != null
