@@ -1404,7 +1404,7 @@ internal static class PalaceDestinationAdmission
     private const long MaxPrecheckTotalBytes = 320L * 1024 * 1024;
     private const string TerrainSourcePrefix = "KingdomEnhancedMod.KEM_PalaceCourt/";
     private const long TerrainSourceMaxBytes = 256L * 1024;
-    private const int TerrainSourceWidth = 64;
+    private const int TerrainSourceWidth = 128;
     private const int TerrainSourceHeight = 32;
 
     private static bool TryBuildProfileResourceContracts(out List<PalaceResourceContract> contracts, out string reason)
@@ -1420,9 +1420,7 @@ internal static class PalaceDestinationAdmission
             if (depthReason.Length != 0) { reason = "r7:" + depthReason; contracts = null; return false; }
             if (!PalaceWorldExpansion.TryDescribeActorsResourceContract(contracts, out string actorsReason))
             { reason = "actors:" + actorsReason; contracts = null; return false; }
-            contracts.Add(new PalaceResourceContract(TerrainSourcePrefix + "ground/brick-surface.png", null,
-                TerrainSourceWidth, TerrainSourceHeight, TerrainSourceMaxBytes, "terrain-source"));
-            contracts.Add(new PalaceResourceContract(TerrainSourcePrefix + "ground/stone-bank.png", null,
+            contracts.Add(new PalaceResourceContract(TerrainSourcePrefix + "ground/quay-tile-v3.png", null,
                 TerrainSourceWidth, TerrainSourceHeight, TerrainSourceMaxBytes, "terrain-source"));
             if (contracts.Count > MaxPrecheckResources)
             { reason = "contract-count:" + contracts.Count; contracts = null; return false; }
