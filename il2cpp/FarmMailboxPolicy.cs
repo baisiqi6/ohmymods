@@ -20,10 +20,73 @@ internal static class FarmMailboxPolicy
     internal const float MailboxPerchOffsetY = 35f / 32f;
     internal const float MailboxHorizontalOffset = 2.6f;
     internal const float GroundRoamHalfWidth = 1.15f;
-    internal const float IdleCycle = 6 * 0.24f;
-    internal const float PeckCycle = 6 * 0.14f;
-    internal const float FlutterCycle = 6 * 0.11f;
-    internal const float EmptyFlightCycle = 6 * 0.085f;
+    internal const float TransferFlutterSeconds = 0.66f;
+
+    private readonly struct FrameBeat
+    {
+        internal readonly int Frame;
+        internal readonly float Duration;
+
+        internal FrameBeat(int frame, float duration)
+        {
+            Frame = frame;
+            Duration = duration;
+        }
+    }
+
+    // Dynamic non-uniform ("动静结合") timelines with keyframe reuse:
+    // calm rests hold ~1.5-2.5 FPS while blinks, pecks, and wingbeats snap at 10-15 FPS.
+    private static readonly FrameBeat[] IdleTimeline =
+    {
+        new(0, 0.85f), new(1, 0.45f), new(0, 0.65f), new(2, 0.10f),
+        new(3, 0.60f), new(4, 0.38f), new(5, 0.32f), new(0, 0.50f),
+    };
+    private static readonly FrameBeat[] WalkTimeline =
+    {
+        new(6, 0.085f), new(7, 0.11f), new(8, 0.125f), new(9, 0.08f),
+        new(10, 0.085f), new(11, 0.11f), new(12, 0.125f), new(13, 0.08f),
+    };
+    private static readonly FrameBeat[] PeckTimeline =
+    {
+        new(14, 0.10f), new(15, 0.075f), new(16, 0.08f), new(17, 0.075f),
+        new(16, 0.09f), new(15, 0.075f), new(16, 0.11f), new(18, 0.24f), new(19, 0.30f),
+    };
+    private static readonly FrameBeat[] FlutterTimeline =
+    {
+        new(20, 0.18f),
+        new(21, 0.08f), new(22, 0.10f), new(23, 0.09f),
+        new(21, 0.075f), new(22, 0.10f), new(23, 0.09f),
+        new(21, 0.09f), new(23, 0.11f),
+        new(24, 0.18f), new(25, 0.28f),
+    };
+    private static readonly FrameBeat[] SunbatheBreathTimeline =
+    {
+        new(28, 0.68f), new(29, 0.72f), new(28, 0.65f), new(29, 0.72f),
+        new(30, 0.50f), new(31, 0.65f),
+    };
+    private static readonly FrameBeat[] FlyEmptyTimeline =
+    {
+        new(32, 0.07f), new(33, 0.065f), new(34, 0.07f), new(35, 0.085f), new(36, 0.105f), new(37, 0.08f),
+    };
+    private static readonly FrameBeat[] FlyLoadedTimeline =
+    {
+        new(38, 0.08f), new(39, 0.075f), new(40, 0.08f), new(41, 0.095f), new(42, 0.115f), new(43, 0.09f),
+    };
+
+    internal static readonly float IdleCycle = SumDuration(IdleTimeline);
+    private static readonly float WalkTimelineDuration = SumDuration(WalkTimeline);
+    internal static readonly float PeckCycle = SumDuration(PeckTimeline);
+    internal static readonly float FlutterCycle = SumDuration(FlutterTimeline);
+    private static readonly float SunbatheBreathDuration = SumDuration(SunbatheBreathTimeline);
+    internal static readonly float EmptyFlightCycle = SumDuration(FlyEmptyTimeline);
+    private static readonly float FlyLoadedTimelineDuration = SumDuration(FlyLoadedTimeline);
+
+    private static float SumDuration(FrameBeat[] timeline)
+    {
+        float sum = 0f;
+        for (int i = 0; i < timeline.Length; i++) sum += timeline[i].Duration;
+        return sum;
+    }
 
     internal static bool IsEligibleFarmhouse(int level, bool isStable) => level >= 2 || isStable;
 
@@ -78,15 +141,15 @@ internal static class FarmMailboxPolicy
 
     internal static int ResolvePigeonFrame(FarmPigeonAction action, float elapsed, float totalDuration)
     {
-        var (start, count, step) = action switch
+        int start = action switch
         {
-            FarmPigeonAction.Walk => (6, 8, 0.105f),
-            FarmPigeonAction.Peck => (14, 6, 0.14f),
-            FarmPigeonAction.Flutter => (20, 6, 0.11f),
-            FarmPigeonAction.Sunbathe => (26, 6, 0.36f),
-            FarmPigeonAction.FlyEmpty => (32, 6, 0.085f),
-            FarmPigeonAction.FlyLoaded => (38, 6, 0.095f),
-            _ => (0, 6, 0.24f),
+            FarmPigeonAction.Walk => 6,
+            FarmPigeonAction.Peck => 14,
+            FarmPigeonAction.Flutter => 20,
+            FarmPigeonAction.Sunbathe => 26,
+            FarmPigeonAction.FlyEmpty => 32,
+            FarmPigeonAction.FlyLoaded => 38,
+            _ => 0,
         };
 
         if (!float.IsFinite(elapsed) || elapsed < 0f
@@ -94,18 +157,37 @@ internal static class FarmMailboxPolicy
 
         if (action == FarmPigeonAction.Sunbathe)
         {
-            if (elapsed < 0.22f || (totalDuration > 0f && elapsed >= totalDuration - 0.18f)) return start;
-            if (elapsed < 0.48f) return start + 1;
-            return 28 + LoopFrame(elapsed - 0.48f, step, 4);
+            if (elapsed < 0.22f || (totalDuration > 0f && elapsed >= totalDuration - 0.18f)) return 26;
+            if (elapsed < 0.54f) return 27;
+            return SampleTimeline(SunbatheBreathTimeline, SunbatheBreathDuration, elapsed - 0.54f);
         }
+
+        var (timeline, period) = action switch
+        {
+            FarmPigeonAction.Walk => (WalkTimeline, WalkTimelineDuration),
+            FarmPigeonAction.Peck => (PeckTimeline, PeckCycle),
+            FarmPigeonAction.Flutter => (FlutterTimeline, FlutterCycle),
+            FarmPigeonAction.FlyEmpty => (FlyEmptyTimeline, EmptyFlightCycle),
+            FarmPigeonAction.FlyLoaded => (FlyLoadedTimeline, FlyLoadedTimelineDuration),
+            _ => (IdleTimeline, IdleCycle),
+        };
 
         // A positive clip duration holds the frame that was showing immediately before its end.
         if (totalDuration > 0f && elapsed >= totalDuration) elapsed = MathF.BitDecrement(totalDuration);
-        return start + LoopFrame(elapsed, step, count);
+        return SampleTimeline(timeline, period, elapsed);
     }
 
-    private static int LoopFrame(float elapsed, float step, int count)
-        => Math.Min(count - 1, (int)((elapsed % (step * count)) / step));
+    private static int SampleTimeline(FrameBeat[] timeline, float period, float elapsed)
+    {
+        float local = elapsed % period;
+        float acc = 0f;
+        for (int i = 0; i < timeline.Length; i++)
+        {
+            acc += timeline[i].Duration;
+            if (local < acc) return timeline[i].Frame;
+        }
+        return timeline[timeline.Length - 1].Frame;
+    }
 }
 
 internal sealed class FarmMailboxPaymentReceipt
@@ -301,7 +383,7 @@ internal sealed class FarmMailboxActorState
         else if (choice < 0.76f)
             StartGround(PigeonGroundActivity.Flutter, FarmMailboxPolicy.FlutterCycle);
         else if (choice < 0.88f)
-            StartGround(PigeonGroundActivity.Sunbathe, 2.6f + 1.6f * NextRandom());
+            StartGround(PigeonGroundActivity.Sunbathe, 4.2f + 2.4f * NextRandom());
         else
             StartGround(PigeonGroundActivity.Idle, FarmMailboxPolicy.IdleCycle);
     }
@@ -319,9 +401,9 @@ internal sealed class FarmMailboxActorState
                 Hop(_mailboxX, PerchY, t, _startX == _mailboxX && _startY == PerchY ? 0.11f : 0.33f);
                 break;
             case FarmMailboxPhase.Transferring:
-                if (_elapsed < FarmMailboxPolicy.FlutterCycle) Animate(FarmPigeonAction.Flutter);
+                if (_elapsed < FarmMailboxPolicy.TransferFlutterSeconds) Animate(FarmPigeonAction.Flutter);
                 else PigeonFrame = FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Idle,
-                    _elapsed - FarmMailboxPolicy.FlutterCycle, 0f);
+                    _elapsed - FarmMailboxPolicy.TransferFlutterSeconds, 0f);
                 break;
             case FarmMailboxPhase.OutboundFlight:
                 PigeonX = Lerp(_mailboxX, FlightX, t);
