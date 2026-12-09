@@ -241,7 +241,7 @@ internal static class KnightStylePanel
     private const int StyleCount = KnightStylePanelCore.StyleCount;
     private const float RowHeight = 36f;
     private const float RowControlHeight = 30f;
-    private const float PreviewSize = 26f;
+    private const float PreviewWidth = 44f, PreviewHeight = 30f;
 
     private static readonly string[] StyleNames = { "中世纪", "死地", "幕府", "希腊", "北境", "埃及" };
     private static readonly string[] StyleKeys = { "medieval", "deadlands", "shogun", "greece", "norse", "egypt" };
@@ -284,43 +284,6 @@ internal static class KnightStylePanel
     {
         if ((uint)style >= StyleCount) return;
         Previews[style] = texture;
-    }
-
-    // ---- 嵌入资源预览（LogicalName=KingdomEnhancedMod.KnightStylePreview{N}.png）----
-    private static bool _embeddedPreviewsTried;
-
-    private static void TryLoadEmbeddedPreviews()
-    {
-        if (_embeddedPreviewsTried) return;
-        _embeddedPreviewsTried = true;
-        try
-        {
-            var assembly = typeof(KnightStylePanel).Assembly;
-            for (int style = 0; style < StyleCount; style++)
-            {
-                // 已被 SetPreview 挂过的（测试注入）不覆盖
-                if (Previews[style] != null) continue;
-                using var stream = assembly.GetManifestResourceStream(
-                    "KingdomEnhancedMod.KnightStylePreview" + style + ".png");
-                if (stream == null || stream.Length <= 0 || stream.Length > 65536) continue;
-                using var bytes = new System.IO.MemoryStream();
-                stream.CopyTo(bytes);
-                var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                if (!ImageConversion.LoadImage(texture, bytes.ToArray(), false))
-                {
-                    UnityEngine.Object.Destroy(texture);
-                    continue;
-                }
-                texture.filterMode = FilterMode.Point;
-                texture.wrapMode = TextureWrapMode.Clamp;
-                Previews[style] = texture;
-            }
-        }
-        catch (Exception e)
-        {
-            KnightPanelLog.WarnOnce("preview-embed-" + e.GetType().Name,
-                "embedded knight preview unavailable: " + e.GetType().Name);
-        }
     }
 
     /// <summary>ModPanel 分区可见性通知：打开（false→true）时安排一次刷新（会话内不做实时跟随）。</summary>
@@ -414,8 +377,8 @@ internal static class KnightStylePanel
             {
                 float rowY = y + rowsTop + style * RowHeight;
                 float controlY = rowY + (RowHeight - RowControlHeight) / 2f;
-                DrawPreview(style, new Rect(18f, rowY + (RowHeight - PreviewSize) / 2f, PreviewSize, PreviewSize));
-                GUI.Label(new Rect(52f, controlY, 150f, RowControlHeight), StyleNames[style], label);
+                DrawPreview(style, new Rect(18f, rowY + (RowHeight - PreviewHeight) / 2f, PreviewWidth, PreviewHeight));
+                GUI.Label(new Rect(70f, controlY, 150f, RowControlHeight), StyleNames[style], label);
 
                 bool previous = GUI.enabled;
                 GUI.enabled = previous && !sectionDisabled && Core.CanRemove(style);
@@ -462,10 +425,11 @@ internal static class KnightStylePanel
 
     private static void DrawPreview(int style, Rect rect)
     {
-        TryLoadEmbeddedPreviews();
-        Texture2D texture = Previews[style];
-        if (texture == null) texture = Placeholder(style);
-        ImGuiCompat.DrawTexture(rect, texture);
+        Texture2D texture = Previews[style] ?? RolePortraitCache.GetKnightPreview(style) ?? Placeholder(style);
+        if (texture == null) return;
+        var draw = RolePortraitLayout.FitUniformHeight(texture.width, texture.height,
+            rect.x, rect.y, rect.width, rect.height, 28f);
+        ImGuiCompat.DrawTexture(new Rect(draw.X, draw.Y, draw.Width, draw.Height), texture);
     }
 
     private static Texture2D Placeholder(int style)

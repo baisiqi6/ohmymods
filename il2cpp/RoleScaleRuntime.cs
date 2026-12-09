@@ -138,6 +138,57 @@ internal static class RoleScaleRuntime
         return Counts.TryGetValue(key, out int count) ? count : 0;
     }
 
+    internal static bool TryGetSampleSprite(string key, out Sprite sprite, out bool confirmedStanding)
+    {
+        const int poseCandidates = 8;
+        int sampled = 0;
+        sprite = null;
+        confirmedStanding = false;
+        foreach (Unit unit in Units.Values)
+        {
+            if (unit.Entry?.Key != key) continue;
+            try
+            {
+                if (unit.Root == null || !unit.Root.activeInHierarchy || unit.Target == null
+                    || unit.Target.GetInstanceID() != unit.Id
+                    || (!ReferenceEquals(unit.Actor, null) && unit.Actor == null)) continue;
+                Damageable damageable = unit.Root.GetComponent<Damageable>();
+                if (damageable != null && damageable.isDead) continue;
+                Sprite candidate = RolePortraitCache.FindSprite(unit.Root, live: true);
+                if (candidate == null) continue;
+                string pose = candidate.name;
+                if (IsTransientPose(pose)) continue;
+                if (!string.IsNullOrEmpty(pose) && (pose.Contains("idle", StringComparison.OrdinalIgnoreCase)
+                    || pose.Contains("stand", StringComparison.OrdinalIgnoreCase)))
+                {
+                    sprite = candidate;
+                    confirmedStanding = true;
+                    return true;
+                }
+                sprite ??= candidate;
+                if (++sampled >= poseCandidates) break;
+            }
+            catch (Exception e) { ReportNativeFailure(e); }
+        }
+        return sprite != null;
+    }
+
+    private static bool IsTransientPose(string pose) =>
+        !string.IsNullOrEmpty(pose) && (
+            pose.Contains("slash", StringComparison.OrdinalIgnoreCase)
+            || pose.Contains("attack", StringComparison.OrdinalIgnoreCase)
+            || pose.Contains("die", StringComparison.OrdinalIgnoreCase)
+            || pose.Contains("death", StringComparison.OrdinalIgnoreCase)
+            || pose.Contains("dead", StringComparison.OrdinalIgnoreCase)
+            || pose.Contains("hurt", StringComparison.OrdinalIgnoreCase)
+            || pose.Contains("hit", StringComparison.OrdinalIgnoreCase)
+            || pose.Contains("jump", StringComparison.OrdinalIgnoreCase)
+            || pose.Contains("fall", StringComparison.OrdinalIgnoreCase)
+            || pose.Contains("swim", StringComparison.OrdinalIgnoreCase)
+            || pose.Contains("sleep", StringComparison.OrdinalIgnoreCase)
+            || pose.Contains("smoke", StringComparison.OrdinalIgnoreCase)
+            || pose.Contains("vanish", StringComparison.OrdinalIgnoreCase));
+
     internal static float DefaultY(RoleScaleEntry entry, int biome) =>
         LiveDefaults.TryGetValue(entry.Key, out float y) ? y : entry.DefaultForWorld(biome);
 

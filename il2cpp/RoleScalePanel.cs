@@ -27,10 +27,12 @@ internal static class RoleScalePanel
         RoleScaleRuntime.RefreshCounts();
         DrawToolbar(ref y, width, styles);
         int biome = RoleScaleRuntime.CurrentBiome();
+        bool repaint = Il2CppFastRead.EventTypeOf(Event.current) == EventType.Repaint;
+        if (repaint) RolePortraitCache.BeginFrame(Il2CppFastRead.FrameCount());
         foreach (var entry in RoleScaleCatalog.Entries)
         {
             if (!Visible(entry, biome)) continue;
-            DrawRow(y, width, entry, biome, styles);
+            DrawRow(y, width, entry, biome, styles, repaint);
             y += RowHeight + ModPanelLayout.CardGap;
         }
     }
@@ -90,24 +92,31 @@ internal static class RoleScalePanel
         y = toolbarBottom + ModPanelLayout.CardGap;
     }
 
-    private static void DrawRow(float y, float width, RoleScaleEntry entry, int biome, ModPanelStyles styles)
+    private static void DrawRow(float y, float width, RoleScaleEntry entry, int biome, ModPanelStyles styles, bool repaint)
     {
-        const float padding = 12f, gap = ModPanelLayout.GapX, headerHeight = 32f;
+        const float padding = 12f, gap = ModPanelLayout.GapX, headerHeight = 32f, portraitWidth = 58f;
+        float contentX = padding + portraitWidth + gap;
         bool custom = RoleScaleRuntime.TryGet(entry.Key, out float value);
         if (!custom) value = RoleScaleRuntime.DefaultY(entry, biome);
+        int count = RoleScaleRuntime.Count(entry.Key);
         string valueText = (custom ? "自定义 " : "默认 ") + value.ToString("0.000", CultureInfo.InvariantCulture);
-        string countText = "场上 " + RoleScaleRuntime.Count(entry.Key);
+        string countText = "场上 " + count;
         GUIStyle valueStyle = custom ? styles.ValueOn : styles.Value;
         float resetWidth = Width(styles.Button, "重置");
         float valueWidth = Width(valueStyle, valueText);
         float countWidth = Width(styles.MutedLabel, countText);
         float resetX = width - padding - resetWidth;
         float valueX = resetX - gap - valueWidth;
-        float titleWidth = Math.Max(40f, Math.Min(Width(styles.NarrowLabel, entry.Name), valueX - countWidth - padding - 2f * gap));
+        float titleWidth = Math.Max(40f, Math.Min(Width(styles.NarrowLabel, entry.Name), valueX - contentX - countWidth - 2f * gap));
 
         GUI.Box(new Rect(0, y, width, RowHeight), GUIContent.none, styles.Card);
-        GUI.Label(new Rect(padding, y + 5f, titleWidth, headerHeight), entry.Name, styles.NarrowLabel);
-        GUI.Label(new Rect(padding + titleWidth + gap, y + 5f, countWidth, headerHeight), countText, styles.MutedLabel);
+        const float portraitHeight = 52f;
+        float portraitY = y + (RowHeight - portraitHeight) / 2f;
+        GUI.Box(new Rect(padding, portraitY, portraitWidth, portraitHeight), GUIContent.none, styles.Card);
+        RolePortraitCache.Draw(entry.Key, biome, count > 0, repaint, new Rect(padding + 2f, portraitY + 2f, portraitWidth - 4f, portraitHeight - 4f));
+
+        GUI.Label(new Rect(contentX, y + 5f, titleWidth, headerHeight), entry.Name, styles.NarrowLabel);
+        GUI.Label(new Rect(contentX + titleWidth + gap, y + 5f, countWidth, headerHeight), countText, styles.MutedLabel);
         GUI.Box(new Rect(valueX, y + 5f, valueWidth, headerHeight), valueText, valueStyle);
         bool reset = Button(new Rect(resetX, y + 5f, resetWidth, headerHeight), "重置", styles.Button, custom);
 
@@ -115,10 +124,10 @@ internal static class RoleScalePanel
         float controlY = y + 42f;
         float minWidth = Width(styles.MutedLabel, "0.50x", 6f);
         float maxWidth = Width(styles.MutedLabel, "1.60x", 6f);
-        float minusX = padding + minWidth + gap;
+        float minusX = contentX + minWidth + gap;
         float plusX = width - padding - maxWidth - gap - adjustWidth;
         float sliderX = minusX + adjustWidth + gap;
-        GUI.Label(new Rect(padding, controlY, minWidth, controlHeight), "0.50x", styles.MutedLabel);
+        GUI.Label(new Rect(contentX, controlY, minWidth, controlHeight), "0.50x", styles.MutedLabel);
         bool minus = GUI.Button(new Rect(minusX, controlY, adjustWidth, controlHeight), "−", styles.Button);
         float slider = Slider(new Rect(sliderX, controlY + 4f, plusX - gap - sliderX, 24f), value, out bool dragged);
         bool plus = GUI.Button(new Rect(plusX, controlY, adjustWidth, controlHeight), "+", styles.Button);

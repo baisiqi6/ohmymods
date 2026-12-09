@@ -78,45 +78,27 @@ namespace UnityEngine
         }
     }
 
-    /// <summary>UI 侧最小面：面板只创建 1x1 占位纹理与 24x24 预览（真实帧由 SetPreview 注入）。</summary>
+    /// <summary>UI 侧最小面：面板创建占位纹理，测试通过 SetPreview 注入预览。</summary>
     internal enum HideFlags
     {
         None = 0,
         HideAndDontSave = 61,
     }
 
-    internal enum FilterMode { Point = 0, Bilinear = 1, Trilinear = 2 }
-    internal enum TextureWrapMode { Repeat = 0, Clamp = 1 }
-    internal enum TextureFormat { RGBA32 = 4 }
-    internal static class ImageConversion
-    {
-        // 面板嵌入预览加载用；桩环境无真实解码器——返回 false 走占位回退。
-        internal static bool LoadImage(Texture2D tex, byte[] data, bool markNonReadable) => false;
-    }
-
     internal class Texture : Object
     {
         internal HideFlags hideFlags;
-        internal FilterMode filterMode;
-        internal TextureWrapMode wrapMode;
     }
 
     internal sealed class Texture2D : Texture
     {
-        internal readonly int Width;
-        internal readonly int Height;
+        internal readonly int width;
+        internal readonly int height;
 
         internal Texture2D(int width, int height)
         {
-            Width = width;
-            Height = height;
-        }
-
-        // 对齐真实 interop 的 4 参构造与 ImageConversion（面板嵌入预览加载路径用）。
-        internal Texture2D(int width, int height, TextureFormat format, bool linear)
-        {
-            Width = width;
-            Height = height;
+            this.width = width;
+            this.height = height;
         }
 
         internal void SetPixel(int x, int y, Color color)
@@ -840,8 +822,16 @@ namespace KingdomEnhancedMod
     /// <summary>GUI 纹理绘制 stub（生产 ImGuiCompat 在游戏内以 GUI.Box 背景绘制纹理）。</summary>
     internal static class ImGuiCompat
     {
+        internal static System.Action<UnityEngine.Rect, UnityEngine.Texture2D> ObserveTexture;
+
         internal static void DrawTexture(UnityEngine.Rect rect, UnityEngine.Texture2D texture)
         {
+            ObserveTexture?.Invoke(rect, texture);
         }
+    }
+
+    internal static class RolePortraitCache
+    {
+        internal static UnityEngine.Texture2D GetKnightPreview(int style) => null;
     }
 }
