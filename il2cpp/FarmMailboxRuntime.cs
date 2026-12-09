@@ -272,7 +272,7 @@ internal static class FarmMailboxRuntime
             Postbox = _postbox,
             Anchor = anchor,
             Style = style,
-            Actor = new FarmMailboxActorState(x, y, unchecked((uint)BitConverter.SingleToInt32Bits(x - campX))),
+            Actor = new FarmMailboxActorState(x, y, unchecked((uint)BitConverter.SingleToInt32Bits(x - campX)), style),
             BoxFrame = FarmMailboxVisuals.Mailbox(style, 0),
             PigeonFrame = FarmMailboxVisuals.Pigeon(style, 0),
         };
