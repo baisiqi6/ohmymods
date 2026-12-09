@@ -327,7 +327,7 @@ public class ModPanel : MonoBehaviour
         CategoryPopulation => 3,
         CategoryWorld => 3,
         CategoryCombat => 3,
-        CategoryArtefacts => 3,
+        CategoryArtefacts => 7,
         CategoryAutoRestock => 9,
         CategoryConvenience => 6,
         CategoryArchers => 3,
@@ -383,17 +383,29 @@ public class ModPanel : MonoBehaviour
                     "使用时生效 · 原生冷却因坐骑而异。");
                 break;
             case CategoryArtefacts:
+                FloatSlider(ref y, width, "其他神器冷却", ModConfig.OtherArtefactCooldownMultiplier, 0.2f, 1f, percent: true,
+                    "所有世界 · 统一作用于拉神法杖、亡灵书、阿耳忒弥斯之弓、铁匠锤、美杜莎之盾、雷神之锤与海拉之首；使用时生效。");
+                FloatSlider(ref y, width, "阿努比斯连枷冷却", ModConfig.FlailOfAnubisCooldownMultiplier,
+                    0.2f, 1f, percent: true,
+                    "当前 " + (60f * ModConfig.FlailOfAnubisCooldownMultiplier.Value).ToString("0.##") + " 秒 / 原生 60 秒 · 使用时生效。",
+                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
+                IntegerSlider(ref y, width, "连枷 · 阿努比斯战士", ModConfig.FlailOfAnubisWarriorCount, 0, 16, "名",
+                    "原生 4 名（25 秒） · 设为 0 可不召唤阿努比斯战士；使用时生效。",
+                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
+                IntegerSlider(ref y, width, "连枷 · 希腊亡灵小队", ModConfig.FlailOfAnubisGreeceSquadCount, 0, 4, "队",
+                    "每队 1 队长 + 4 弓手（当前 " + (ModConfig.FlailOfAnubisGreeceSquadCount.Value * 5)
+                    + " 人），边界驻守 60 秒；设为 0 关闭。",
+                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
+                IntegerSlider(ref y, width, "连枷 · 北欧亡灵小队", ModConfig.FlailOfAnubisNorseSquadCount, 0, 4, "队",
+                    "每队 1 队长 + 4 弓手（当前 " + (ModConfig.FlailOfAnubisNorseSquadCount.Value * 5)
+                    + " 人），跟随君主 30 秒；设为 0 关闭。",
+                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
                 FloatSlider(ref y, width, "法杖神器冷却", ModConfig.StaffCooldownMultiplier, 0.2f, 1, true,
                     "当前 " + (30f * ModConfig.StaffCooldownMultiplier.Value).ToString("0.##") + " 秒 / 原生 30 秒 · 使用时生效。",
                     blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
                 Toggle(ref y, width, "法杖轮换头饰", ModConfig.HermesHeadwearEnabled,
                     "新转化按累计 " + ModConfig.HermesHeadwearChancePercent.Value + "% 配额轮流戴44款头饰（30%即每10只3只）；戴头饰免主动选敌，仍可受范围伤害；已有外观保持。",
                     blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
-                FloatSlider(ref y, width, "阿努比斯连枷冷却", ModConfig.FlailOfAnubisCooldownMultiplier,
-                    0.2f, 1f, percent: true,
-                    "当前 " + (60f * ModConfig.FlailOfAnubisCooldownMultiplier.Value).ToString("0.##")
-                    + " 秒 / 原生 60 秒 · 使用时生效；开启 Mod 时补招 2 队希腊（60秒驻守）+ 2 队北欧（30秒）亡灵小队。",
-                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
                 break;
             case CategoryAutoRestock:
                 RestockControl(ref y, width, "工匠", 0, ModConfig.AutoRestockWorkersEnabled, ModConfig.AutoRestockWorkersTarget);
@@ -628,14 +640,15 @@ public class ModPanel : MonoBehaviour
     }
 
     private static void IntegerSlider(ref float y, float width, string title, ConfigEntry<int> config,
-        int min, int max, string unit, string help)
+        int min, int max, string unit, string help, bool blocked = false, string blockedBadge = GreeceOnlyBadge)
     {
-        Card(y, width, title, config.Value + " " + unit, help);
+        using var disabled = new BlockedControlScope(blocked);
+        Card(y, width, title, blocked ? blockedBadge : config.Value + " " + unit, help);
         float raw = Slider(y, width, config.Value, min, max, min + unit, max + unit, out bool interacted);
 #if IL2CPP
-        if (interacted && !Il2CppFastRead.ApproximatelyF(raw, config.Value))
+        if (!blocked && interacted && !Il2CppFastRead.ApproximatelyF(raw, config.Value))
 #else
-        if (interacted && !Mathf.Approximately(raw, config.Value))
+        if (!blocked && interacted && !Mathf.Approximately(raw, config.Value))
 #endif
         {
 #if IL2CPP

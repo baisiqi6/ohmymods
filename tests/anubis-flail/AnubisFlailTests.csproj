@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../il2cpp/PatchDivine_AnubisFlail.cs" Link="PatchDivine_AnubisFlail.cs" />
+    <Compile Include="../../il2cpp/PatchDivine_OtherArtefactCooldown.cs" Link="PatchDivine_OtherArtefactCooldown.cs" />
     <Compile Include="../../il2cpp/WorldShopPlan.cs" Link="WorldShopPlan.cs" />
   </ItemGroup>
 </Project>
