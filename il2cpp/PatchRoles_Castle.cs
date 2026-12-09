@@ -466,7 +466,12 @@ public static class PatchRoles_Castle
             // Cerberus' two Norselands-behaviour clone pools do not depend on
             // Holder tags and must be registered on host and clients even when
             // PoolManager.Init runs before Holder.InitializeTagCharacterPairs.
-            if (plan.Greece) PatchDivine_GhostSquads.EnsurePools();
+#if !ANDROID
+            if (plan.Greece || BiomeHolder.Inst.BiomeIndex == WorldShopPlan.EgyptBiomeIndex)
+#else
+            if (plan.Greece)
+#endif
+                PatchDivine_GhostSquads.EnsurePools();
 
             // Holder 未就绪（Init 早于 Holder.InitializeTagCharacterPairs）时静默跳过——
             // 角色池由 Holder postfix 补注册（ReRegisterModPools 幂等），避免时序噪音错误。

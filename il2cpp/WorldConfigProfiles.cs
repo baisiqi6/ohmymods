@@ -50,6 +50,7 @@ internal struct WorldConfigSnapshot
     public float EnemyCountMultiplier { get; set; }
     public float EnemyTimelineSpeed { get; set; }
     public float StaffCooldownMultiplier { get; set; }
+    public float FlailOfAnubisCooldownMultiplier { get; set; }
     public float SteedCooldownMultiplier { get; set; }
     public bool AutoTaxCollectionEnabled { get; set; }
     public bool AutoRestockWorkersEnabled { get; set; }
@@ -99,6 +100,7 @@ internal static class WorldConfigPresets
             EnemyCountMultiplier = 1f,
             EnemyTimelineSpeed = 1f,
             StaffCooldownMultiplier = 1f,
+            FlailOfAnubisCooldownMultiplier = 1f,
             SteedCooldownMultiplier = 1f,
             AutoTaxCollectionEnabled = true,
             AutoRestockWorkersTarget = 15,
@@ -181,6 +183,8 @@ internal static class WorldConfigPresets
         raw.EnemyCountMultiplier = FiniteClamp(raw.EnemyCountMultiplier, 1f, 5f, preset.EnemyCountMultiplier);
         raw.EnemyTimelineSpeed = FiniteClamp(raw.EnemyTimelineSpeed, 1f, 5f, preset.EnemyTimelineSpeed);
         raw.StaffCooldownMultiplier = FiniteClamp(raw.StaffCooldownMultiplier, 0.2f, 1f, preset.StaffCooldownMultiplier);
+        raw.FlailOfAnubisCooldownMultiplier = FiniteClamp(
+            raw.FlailOfAnubisCooldownMultiplier, 0.2f, 1f, preset.FlailOfAnubisCooldownMultiplier);
         raw.SteedCooldownMultiplier = FiniteClamp(raw.SteedCooldownMultiplier, 0.2f, 1f, preset.SteedCooldownMultiplier);
         raw.AutoRestockWorkersTarget = Math.Clamp(raw.AutoRestockWorkersTarget, 1, 200);
         raw.AutoRestockArchersTarget = Math.Clamp(raw.AutoRestockArchersTarget, 1, 200);
@@ -199,6 +203,7 @@ internal static class WorldConfigPresets
             raw.HermesHeadwearEnabled = false;
             raw.AutoRestockFireTowerAmmoEnabled = false;
         }
+        if (biomeIndex != WorldConfigProfiles.EgyptBiomeIndex) raw.FlailOfAnubisCooldownMultiplier = 1f;
         return raw;
     }
 
@@ -391,6 +396,9 @@ internal static partial class WorldConfigProfiles
     internal static bool IsGreeceOnlyBlockedForBiome(int activeBiome)
         => activeBiome >= 0 && activeBiome != GreeceBiomeIndex;
 
+    internal static bool IsEgyptOnlyBlockedForBiome(int activeBiome)
+        => activeBiome >= 0 && activeBiome != EgyptBiomeIndex;
+
     internal static int ResolveActiveBiome(bool inWorldContext, int rawBiomeIndex)
         => inWorldContext && rawBiomeIndex >= 0 ? rawBiomeIndex : NoActiveBiome;
 }
@@ -409,6 +417,7 @@ internal static partial class WorldConfigProfiles
 
     internal static string PanelSubtitleText { get; private set; } = FormatPanelSubtitle(NoActiveBiome);
     internal static bool IsGreeceOnlyBlocked => IsGreeceOnlyBlockedForBiome(_activeBiome);
+    internal static bool IsEgyptOnlyBlocked => IsEgyptOnlyBlockedForBiome(_activeBiome);
 
     internal static void Initialize(ConfigFile config)
     {
@@ -555,7 +564,7 @@ internal static partial class WorldConfigProfiles
         try
         {
             // Preserve these two global controls (notably one-shot ladder cleanup)
-            // without serializing the active world's 57 live settings to the cfg.
+            // without serializing the active world's 58 live settings to the cfg.
             var global = new ConfigFile(_config.ConfigFilePath, false,
                 BepInEx.MetadataHelper.GetMetadata(typeof(KingdomEnhancedPlugin)))
             {
@@ -635,6 +644,7 @@ internal static partial class WorldConfigProfiles
         EnemyCountMultiplier = ModConfig.EnemyCountMultiplier.Value,
         EnemyTimelineSpeed = ModConfig.EnemyTimelineSpeed.Value,
         StaffCooldownMultiplier = ModConfig.StaffCooldownMultiplier.Value,
+        FlailOfAnubisCooldownMultiplier = ModConfig.FlailOfAnubisCooldownMultiplier.Value,
         SteedCooldownMultiplier = ModConfig.SteedCooldownMultiplier.Value,
         AutoTaxCollectionEnabled = ModConfig.AutoTaxCollectionEnabled.Value,
         AutoRestockWorkersEnabled = ModConfig.AutoRestockWorkersEnabled.Value,
@@ -701,6 +711,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.EnemyCountMultiplier.Value = profile.EnemyCountMultiplier;
             ModConfig.EnemyTimelineSpeed.Value = profile.EnemyTimelineSpeed;
             ModConfig.StaffCooldownMultiplier.Value = profile.StaffCooldownMultiplier;
+            ModConfig.FlailOfAnubisCooldownMultiplier.Value = profile.FlailOfAnubisCooldownMultiplier;
             ModConfig.SteedCooldownMultiplier.Value = profile.SteedCooldownMultiplier;
             ModConfig.AutoTaxCollectionEnabled.Value = profile.AutoTaxCollectionEnabled;
             ModConfig.AutoRestockWorkersEnabled.Value = profile.AutoRestockWorkersEnabled;
