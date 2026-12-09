@@ -128,7 +128,11 @@ namespace KingdomEnhancedMod
                     ClearSummaryState();
                     return;
                 }
+#if IL2CPP
+                if (!ModConfig.Enabled.Value || !Il2CppFastRead.HasWorldAuth())
+#else
                 if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth)
+#endif
                 {
                     Reset(false);
                     AutoRestockCounts.Reset();
@@ -139,8 +143,14 @@ namespace KingdomEnhancedMod
                 }
                 World world = managers?.world;
                 Kingdom kingdom = managers?.kingdom;
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(world.gameLayer)
+                    || !Il2CppFastRead.IsLive(kingdom) || !Il2CppFastRead.IsLive(banker)
+                    || !BankerInCurrentWorld(banker, world))
+#else
                 if (world == null || world.gameLayer == null || kingdom == null
                     || banker == null || !BankerInCurrentWorld(banker, world))
+#endif
                 { Reset(false); AutoRestockCounts.Reset(); return; }
                 DetectWorldChange(world);
                 if (!AnyRoleEnabled())
@@ -153,12 +163,12 @@ namespace KingdomEnhancedMod
                     return;
                 }
 #if IL2CPP
-                float timeScale = Il2CppFastRead.TimeScale();
+                if (Il2CppFastRead.TimeScale() <= 0f || !Il2CppFastRead.IsLive(managers.game)
+                    || Il2CppFastRead.GameState(managers.game) != Game.State.Playing) return;
 #else
-                float timeScale = Time.timeScale;
-#endif
-                if (timeScale <= 0f || managers.game == null
+                if (Time.timeScale <= 0f || managers.game == null
                     || managers.game.state != Game.State.Playing) return;
+#endif
                 if (taxTick)
                 {
                     // 两类计数各自独立就绪：弹药-only 时职业缓存即使不可用也不阻断弹药。
@@ -683,25 +693,44 @@ namespace KingdomEnhancedMod
         {
             if (!GreekBankScope.IsActive) return false; // 作用域未激活时不处理订单
             if (!ModConfig.Enabled.Value || !RoleEnabled(o.Role) || !RoleReady(o.Role)) return false;
+#if IL2CPP
+            if (Il2CppFastRead.TimeScale() <= 0f || !Il2CppFastRead.HasWorldAuth()) return false;
+#else
             if (Time.timeScale <= 0f || !NetworkBigBoss.HasWorldAuth) return false;
+#endif
             if (!BankerInCurrentWorld(banker, world)
                 || !BankAssistantCoordinator.IsCurrentRestockBanker(banker)) return false;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(o.Assistant) || !Il2CppFastRead.IsLive(o.TargetGO)) return false;
+#else
             if (o.Assistant == null || o.TargetGO == null) return false;
+#endif
             if (!BankAssistantCoordinator.RestockReservationValid(o.AssistantIndex,
                     o.Assistant)) return false;
             // Once at the counter, never emit/pay after external displacement.
             if (o.Phase != Phase.Approach)
             {
-                float distance = Mathf.Abs(o.Assistant.transform.position.x - o.ArrivalX);
+#if IL2CPP
+                float distance = MathF.Abs(Il2CppFastRead.Position(o.Assistant.transform).x - o.ArrivalX);
+#else
+                float distance = MathF.Abs(o.Assistant.transform.position.x - o.ArrivalX);
+#endif
                 if (!float.IsFinite(distance) || distance > 0.02f) return false;
             }
             if (o.TargetGO.Pointer != o.TargetPtr
                 || o.TargetGO.GetInstanceID() != o.TargetInstanceId) return false;
             Payable target = o.Target;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(target) || !Il2CppFastRead.BehaviourEnabled(target)
+                || !Il2CppFastRead.ActiveInHierarchy(o.TargetGO)) return false;
+            if (Il2CppFastRead.IsLive(o.Shop) && !Il2CppFastRead.BehaviourEnabled(o.Shop)) return false;
+            float targetX = Il2CppFastRead.Position(o.TargetGO.transform).x;
+#else
             if (target == null || !target.enabled || !o.TargetGO.activeInHierarchy) return false;
             if (o.Shop != null && !o.Shop.enabled) return false;
             float targetX = o.TargetGO.transform.position.x;
-            if (!float.IsFinite(targetX) || Mathf.Abs(targetX - o.TargetX) > 0.02f) return false;
+#endif
+            if (!float.IsFinite(targetX) || MathF.Abs(targetX - o.TargetX) > 0.02f) return false;
             // 原价变化：取消，下一轮重读价再买。
             if (target.Price != o.NativePrice || !o.TargetGO.transform.IsChildOf(world.gameLayer)) return false;
             if (!RefreshRoleCounts(o.Role, false)) return false;

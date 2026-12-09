@@ -504,6 +504,8 @@ internal static class HeroRecruitment
         return candidate != null;
     }
 
+    private static readonly List<IntPtr> CandidateRemovals = new();
+
     internal static void Tick()
     {
         try
@@ -551,7 +553,7 @@ internal static class HeroRecruitment
                     if (seat.Owner.Embarkee == null && state.Ready && ReferenceEquals(state, _current))
                         BorrowEmbarkee(seat.Owner);
                 }
-            var remove = new List<IntPtr>();
+            CandidateRemovals.Clear();
             foreach (var pair in Candidates)
             {
                 var candidate = pair.Value;
@@ -559,13 +561,13 @@ internal static class HeroRecruitment
                 // hand it back before the record can be retired.
 #if IL2CPP
                 if (candidate.Embarkee != null && !HasSeat(candidate)) TryReturnEmbarkee(candidate);
-                if (!ValidOwner(candidate) || (Il2CppFastRead.TimeNow() - candidate.Seen > 10f && !HasSeat(candidate))) remove.Add(pair.Key);
+                if (!ValidOwner(candidate) || (Il2CppFastRead.TimeNow() - candidate.Seen > 10f && !HasSeat(candidate))) CandidateRemovals.Add(pair.Key);
 #else
                 if (candidate.Embarkee != null && !HasSeat(candidate)) TryReturnEmbarkee(candidate);
-                if (!ValidOwner(candidate) || (Time.time - candidate.Seen > 10f && !HasSeat(candidate))) remove.Add(pair.Key);
+                if (!ValidOwner(candidate) || (Time.time - candidate.Seen > 10f && !HasSeat(candidate))) CandidateRemovals.Add(pair.Key);
 #endif
             }
-            foreach (var key in remove)
+            foreach (var key in CandidateRemovals)
                 if (Candidates.TryGetValue(key, out var pending)) RetireCandidate(pending);
         }
         catch (Exception e) { Log("tick", e); }
@@ -894,14 +896,19 @@ internal static class HeroRecruitment
         try
         {
             if (!HeroArcherNetwork.AllowsLocalHero) return false;
-            if (!fresh && _contextFrame == Time.frameCount) { contextKey = _contextKey; world = _contextWorld; return contextKey != null && world != 0; }
+#if IL2CPP
+            int frame = Il2CppFastRead.FrameCount();
+#else
+            int frame = Time.frameCount;
+#endif
+            if (!fresh && _contextFrame == frame) { contextKey = _contextKey; world = _contextWorld; return contextKey != null && world != 0; }
             var global = GlobalSaveData.loaded; var campaign = CampaignSaveData.current;
-            var island = campaign != null ? campaign.CurrentIsland : null;
+            var island = campaign?.CurrentIsland;
             if (global == null || island == null) return false;
             world = WorldKey();
             bool valid = world != 0 && TryIslandSlot(campaign, island, out int islandSlot)
                 && TryContextKey(global.currentCampaign, global.currentChallenge, islandSlot, out contextKey);
-            if (valid) { _contextKey = contextKey; _contextWorld = world; _contextFrame = Time.frameCount; }
+            if (valid) { _contextKey = contextKey; _contextWorld = world; _contextFrame = frame; }
             return valid;
         }
         catch { return false; }
@@ -920,22 +927,45 @@ internal static class HeroRecruitment
     // Stable context identity for one island lineage. The runtime creation ticks of the loaded
     // island are deliberately excluded: the game recreates them per load and only the stable
     // file/campaign/challenge/slot identity survives, which is what the v2 epochs are keyed on.
+    private static (string File, int Campaign, int Challenge, int Slot, string Key) _lastContextKey;
+
     private static bool TryContextKey(int campaign, int challenge, int islandSlot, out string contextKey)
     {
         contextKey = null;
         try
         {
             if (islandSlot < 0) return false;
+#if IL2CPP
+            string file = Il2CppFastRead.GlobalSaveFilename(_lastContextKey.File);
+#else
             string file = GlobalSaveData.filename;
+#endif
             if (string.IsNullOrEmpty(file) || file.Length > 256) return false;
-            contextKey = HeroRecruitmentArchive.ContextKey(file, campaign, challenge, islandSlot);
+            var cached = _lastContextKey;
+            if (cached.Campaign == campaign && cached.Challenge == challenge && cached.Slot == islandSlot
+                && string.Equals(cached.File, file, StringComparison.Ordinal))
+                contextKey = cached.Key;
+            else
+            {
+                contextKey = HeroRecruitmentArchive.ContextKey(file, campaign, challenge, islandSlot);
+                _lastContextKey = (file, campaign, challenge, islandSlot, contextKey);
+            }
             return true;
         }
         catch { return false; }
     }
     private static long WorldKey()
     {
-        try { var layer = Managers.Inst?.world?.gameLayer; return layer != null && layer.gameObject.activeInHierarchy ? layer.Pointer.ToInt64() : 0; }
+        try
+        {
+            var layer = Managers.Inst?.world?.gameLayer;
+#if IL2CPP
+            return Il2CppFastRead.IsLive(layer) && Il2CppFastRead.ActiveInHierarchy(layer.gameObject)
+                ? layer.Pointer.ToInt64() : 0;
+#else
+            return layer != null && layer.gameObject.activeInHierarchy ? layer.Pointer.ToInt64() : 0;
+#endif
+        }
         catch { return 0; }
     }
     private static void Log(string key, Exception error)

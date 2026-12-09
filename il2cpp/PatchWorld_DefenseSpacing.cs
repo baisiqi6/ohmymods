@@ -776,23 +776,50 @@ public static class PatchWorld_DefenseSpacing
         _crowdBucketPool = new System.Collections.Generic.List<System.Collections.Generic.List<int>>();
     private static int _crowdBucketCursor;
 
+    private static bool LiveArcherRoot(Archer archer)
+    {
+        if (!Live(archer)) return false;
+        var root = archer.gameObject;
+        return Live(root) && Active(root);
+    }
+
+#if IL2CPP
+    private static bool Live(UnityEngine.Object value) => Il2CppFastRead.IsLive(value);
+    private static bool Active(GameObject value) => Il2CppFastRead.ActiveInHierarchy(value);
+    private static Vector3 Position(Transform value) => Il2CppFastRead.Position(value);
+    private static bool InGuardSlot(Archer value) => Il2CppFastRead.ArcherInGuardSlot(value);
+    private static bool IsEmbarked(Embarkee value) => Il2CppFastRead.EmbarkeeIsEmbarked(value);
+    private static float Border(Kingdom value, Side side) => Il2CppFastRead.BorderSideIntact(value, side);
+    private static float UnscaledTime() => Il2CppFastRead.UnscaledTimeNow();
+    private static float ScaledTime() => Il2CppFastRead.TimeNow();
+#else
+    private static bool Live(UnityEngine.Object value) => value != null;
+    private static bool Active(GameObject value) => value.activeInHierarchy;
+    private static Vector3 Position(Transform value) => value.position;
+    private static bool InGuardSlot(Archer value) => value.inGuardSlot;
+    private static bool IsEmbarked(Embarkee value) => value.IsEmbarked;
+    private static float Border(Kingdom value, Side side) => value.GetBorderSideIntact(side);
+    private static float UnscaledTime() => Time.unscaledTime;
+    private static float ScaledTime() => Time.time;
+#endif
+
     private static void DayCrowdSpread(Kingdom kingdom, Archer[] archers, int count)
     {
         static bool ShouldSkipDayCrowdSpread(Archer archer)
         {
-            if (archer == null) return true;
+            if (!Live(archer)) return true;
             var root = archer.gameObject;
-            if (root == null || !root.activeInHierarchy || HeavyShieldIdentity.IsKnownCareerRoot(root)) return true;
+            if (!Live(root) || !Active(root) || HeavyShieldIdentity.IsKnownCareerRoot(root)) return true;
             var embarkee = archer._embarkee;
-            return embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable
+            return Live(embarkee) && (IsEmbarked(embarkee) || embarkee.IsTargetingEmbarkable
                 || embarkee.EmbarkableTarget != null);
         }
 
         try
         {
             // 白天窗口：director 非空且非夜间（夜间 = t>=17.5 || t<=5.5）
-            Director director = Managers.Inst != null ? Managers.Inst.director : null;
-            if (director == null) return;
+            Director director = Live(Managers.Inst) ? Managers.Inst.director : null;
+            if (!Live(director)) return;
             float t = director.currentTime;
             if (t >= 17.5f || t <= 5.5f) return; // 夜间：本节不跑
             if (!kingdom.isSafe) return;
@@ -815,7 +842,7 @@ public static class PatchWorld_DefenseSpacing
                 Archer archer = archers[i];
                 if (ShouldSkipDayCrowdSpread(archer)) continue;
                 active[fill] = archer;
-                positions[fill] = archer.transform.position;
+                positions[fill] = Position(archer.transform);
                 fill++;
             }
 
@@ -832,8 +859,8 @@ public static class PatchWorld_DefenseSpacing
             for (int i = 0; i < n; i++)
             {
                 Vector3 a = positions[i];
-                int cellX = Mathf.FloorToInt(a.x / CrowdOverlapDx);
-                int cellY = Mathf.FloorToInt(a.y / CrowdOverlapDy);
+                int cellX = (int)MathF.Floor(a.x / CrowdOverlapDx);
+                int cellY = (int)MathF.Floor(a.y / CrowdOverlapDy);
                 for (int dxCell = -1; dxCell <= 1; dxCell++)
                 {
                     for (int dyCell = -1; dyCell <= 1; dyCell++)
@@ -873,14 +900,14 @@ public static class PatchWorld_DefenseSpacing
             if (crowdedPairs == 0) return;
 
             // 对 overlapCount>0 的弓箭手重掷原生狩猎位（跳过项见节注释）。
-            float now = Time.time;
+            float now = ScaledTime();
             int rerolled = 0;
             for (int i = 0; i < n; i++)
             {
                 if (overlapCount[i] <= 0) continue;
                 Archer archer = active[i];
-                if (archer._knight != null) continue;  // 随从：编队位原生管理
-                if (archer.inGuardSlot) continue;      // 塔位：原生固定岗
+                if (Live(archer._knight)) continue;  // 随从：编队位原生管理
+                if (InGuardSlot(archer)) continue;      // 塔位：原生固定岗
                 if (positions[i].y > 2.5f) continue;   // 塔上高度
                 if (archer.ShouldGoToWall() || t >= archer.returnToWallTime) continue;
 
@@ -894,8 +921,8 @@ public static class PatchWorld_DefenseSpacing
                     // _guardSide 中性（实测常见）：按近墙侧归属（同
                     // NightParkedFollowerSweep 的位置判定）。
                     float x = positions[i].x;
-                    side = Mathf.Abs(x - kingdom.GetBorderSideIntact(Side.Left))
-                        <= Mathf.Abs(x - kingdom.GetBorderSideIntact(Side.Right))
+                    side = MathF.Abs(x - Border(kingdom, Side.Left))
+                        <= MathF.Abs(x - Border(kingdom, Side.Right))
                         ? Side.Left : Side.Right;
                 }
                 float sideSign = (float)side;
@@ -972,26 +999,25 @@ public static class PatchWorld_DefenseSpacing
     {
         try
         {
-            Director director = Managers.Inst != null ? Managers.Inst.director : null;
-            if (director == null) return;
+            Director director = Live(Managers.Inst) ? Managers.Inst.director : null;
+            if (!Live(director)) return;
             float t = director.currentTime;
             if (!(t >= 17.5f || t <= 5.5f)) return; // 非夜间
 
             for (int i = 0; i < archers.Length; i++)
             {
                 Archer archer = archers[i];
-                if (archer == null || archer.gameObject == null
-                    || !archer.gameObject.activeInHierarchy) continue;
+                if (!LiveArcherRoot(archer)) continue;
 
                 Knight knight = archer._knight;
-                if (knight != null && knight.gameObject != null)
+                if (Live(knight) && Live(knight.gameObject))
                 {
                     if (!SquadFollowGuard.IsWallFollower(archer, kingdom)) continue;
                     // Part 1: actual wall defender only; expeditions and higher-priority missions retain native goals.
                     float knightSide = (float)knight.side;
                     if (knightSide == 0f) continue;
-                    float followerDepth = (kingdom.GetBorderSideIntact(knight.side)
-                        - archer.transform.position.x) * knightSide;
+                    float followerDepth = (Border(kingdom, knight.side)
+                        - Position(archer.transform).x) * knightSide;
                     if (followerDepth >= -0.5f) continue; // 墙内或墙线上，不动
 
                     if (!_loggedNightRegoal)
@@ -999,7 +1025,7 @@ public static class PatchWorld_DefenseSpacing
                         _loggedNightRegoal = true;
                         KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
                             "[DefenseSpacing] night parked follower re-goaled: x="
-                            + archer.transform.position.x.ToString("F1"));
+                            + Position(archer.transform).x.ToString("F1"));
                     }
                     // 原生跟队目标重发（与 Archer.cs:486 完全同参）；随后的
                     // NightFollowerAnchorPrefix 仅调整守墙偏移，保留持续跟踪骑士的 Object 目标。
@@ -1020,29 +1046,34 @@ public static class PatchWorld_DefenseSpacing
                 // 塔位弓箭手跳过（同 MirrorNightArcherGoal 的两道防线：实测
                 // 日志 re-located deep: x=130.8 疑似同因——塔守位在墙外窄
                 // 带/塔高度，不属于墙外滞留，重定位会让塔上弓箭手在天上走）。
-                if (archer.inGuardSlot) continue;
-                if (archer.transform.position.y > 2.5f) continue; // 塔上高度
+                if (InGuardSlot(archer)) continue;
+                var position = Position(archer.transform);
+                if (position.y > 2.5f) continue; // 塔上高度
 
                 Side side = archer._guardSide;
-                float x = archer.transform.position.x;
+                float x = position.x;
                 if (side != Side.Left && side != Side.Right)
                 {
                     // _guardSide 中性（实测常见）：按与两侧墙距离近的一侧。
-                    float wallLeft = kingdom.GetBorderSideIntact(Side.Left);
-                    float wallRight = kingdom.GetBorderSideIntact(Side.Right);
-                    side = Mathf.Abs(x - wallLeft) <= Mathf.Abs(x - wallRight)
+                    float wallLeft = Border(kingdom, Side.Left);
+                    float wallRight = Border(kingdom, Side.Right);
+                    side = MathF.Abs(x - wallLeft) <= MathF.Abs(x - wallRight)
                         ? Side.Left : Side.Right;
                 }
                 float sideSign = (float)side;
                 if (sideSign == 0f) continue;
-                float wall = kingdom.GetBorderSideIntact(side);
+                float wall = Border(kingdom, side);
                 if ((wall - x) * sideSign >= -0.5f) continue; // 墙内或墙线上
 
                 // 已在回墙途中：保留当前目标和速度，不用步行兜底覆盖。
                 Mover mover = archer._mover;
-                if (mover == null) continue;
+                if (!Live(mover)) continue;
+#if IL2CPP
+                if (Il2CppFastRead.MoverMovingToGoal(mover) && Il2CppFastRead.MoverGoalMode(mover) == Mover.GoalMode.Position)
+#else
                 var moving = mover._movingToGoal;
                 if (moving != null && moving.value && mover.goalMode == Mover.GoalMode.Position)
+#endif
                 {
                     float goalX = mover._goalPosition;
                     if (float.IsFinite(goalX) && (wall - goalX) * sideSign >= 0f) continue;
@@ -1140,16 +1171,19 @@ public static class PatchWorld_DefenseSpacing
 
     private static void DepthClampPass()
     {
+#if !ANDROID && BIE
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
         try
         {
-            float now = Time.unscaledTime;
+            float now = UnscaledTime();
             if (now < _nextDepthClampAt) return;
             _nextDepthClampAt = now + 3f;
             // Release our own temporary follower offsets before day/night, empty-world or config gates.
             SquadFollowGuard.Reconcile();
 
-            Kingdom kingdom = Managers.Inst != null ? Managers.Inst.kingdom : null;
-            if (kingdom == null) return;
+            Kingdom kingdom = Live(Managers.Inst) ? Managers.Inst.kingdom : null;
+            if (!Live(kingdom)) return;
             if (!_loggedHeartbeat)
             {
                 _loggedHeartbeat = true;
@@ -1204,8 +1238,7 @@ public static class PatchWorld_DefenseSpacing
             for (int i = 0; i < count; i++)
             {
                 Archer archer = archers[i];
-                if (archer == null || archer.gameObject == null
-                    || !archer.gameObject.activeInHierarchy) continue;
+                if (!LiveArcherRoot(archer)) continue;
                 // Follow2 can set its one persistent Object goal before the load-time
                 // ledger clear. Seed that current intent from this existing cached pass.
                 SquadFollowGuard.ObserveCurrentFollow(archer);
@@ -1250,7 +1283,7 @@ public static class PatchWorld_DefenseSpacing
                 for (int i = 0; i < count && sampled < 3; i++)
                 {
                     Archer archer = archers[i];
-                    if (archer == null || archer.gameObject == null) continue;
+                    if (!Live(archer) || !Live(archer.gameObject)) continue;
                     if (sample.Length > 0) sample.Append(" | ");
                     sample.Append("d=").Append(archer._guardDepth)
                         .Append(" s=").Append(archer._unitSpacingAtWall.ToString("F2"))
@@ -1270,6 +1303,9 @@ public static class PatchWorld_DefenseSpacing
         {
             KingdomEnhancedPlugin.Instance?.LogSource.LogError("[DefenseSpacing/depth] " + e);
         }
+#if !ANDROID && BIE
+        finally { PatchDiag_FrameWatch.RecordPeriodic("defense-spacing", t0); }
+#endif
     }
 }
 

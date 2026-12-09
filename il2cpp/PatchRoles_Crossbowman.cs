@@ -877,6 +877,9 @@ public static class PatchRoles_Crossbowman
     /// </summary>
     private static void IntegrityPass()
     {
+#if !ANDROID && BIE
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
         try
         {
             // 配置关：不强化、只解除（registry 含 inactive；不依赖扫描缓存与 5s 窗口）。
@@ -900,6 +903,9 @@ public static class PatchRoles_Crossbowman
         {
             KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Crossbowman/integrity] " + e);
         }
+#if !ANDROID && BIE
+        finally { PatchDiag_FrameWatch.RecordPeriodic("crossbowman", t0); }
+#endif
     }
 
     // ============================================================

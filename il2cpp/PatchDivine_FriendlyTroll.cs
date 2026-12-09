@@ -191,15 +191,23 @@ public static class PatchDivine_FriendlyTroll
 
         Managers managers = Managers.Inst;
 
+#if IL2CPP
+        if (!Il2CppFastRead.HasWorldAuth())
+#else
         if (!NetworkBigBoss.HasWorldAuth)
+#endif
         {
             ClearPursuitSteering(false);
             RestoreAllOwnedBoulderBits();
             return;
         }
 
-        if (managers?.world == null
-            || managers.world.Pointer != _pursuitWorldPointer)
+        var world = managers?.world;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(world) || world.Pointer != _pursuitWorldPointer)
+#else
+        if (world == null || world.Pointer != _pursuitWorldPointer)
+#endif
         {
             ClearPursuitSteering(false);
             RestoreAllOwnedBoulderBits();
@@ -217,12 +225,17 @@ public static class PatchDivine_FriendlyTroll
         // 同 world 暂停（F5/Esc：game 瞬时 null、state 非 Playing 或 timeScale=0）
         // 不是所有权结束：保留 owned 位4与责任，只停止新维护；恢复 Playing 后
         // 即使尚未到下一个 0.25s tick，已撤的位4也必须仍然保持被保护状态。
-        if (managers.game == null || managers.game.state != Game.State.Playing
-            || Time.timeScale <= 0f)
-            return;
-
-        if (Time.time < _nextPursuitTickAt) return;
-        _nextPursuitTickAt = Time.time + PursuitTickInterval;
+        var game = managers.game;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(game) || Il2CppFastRead.GameState(game) != Game.State.Playing
+            || Il2CppFastRead.TimeScale() <= 0f) return;
+        float now = Il2CppFastRead.TimeNow();
+#else
+        if (game == null || game.state != Game.State.Playing || Time.timeScale <= 0f) return;
+        float now = Time.time;
+#endif
+        if (now < _nextPursuitTickAt) return;
+        _nextPursuitTickAt = now + PursuitTickInterval;
         // Lifecycle hooks intentionally use public OnDisable only. Objects can still
         // disappear without a callback during scene teardown, so prune stale entries
         // lazily before consuming either registry.
@@ -285,10 +298,17 @@ public static class PatchDivine_FriendlyTroll
     {
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(coordinator) || !Il2CppFastRead.IsLive(_pursuitCoordinator)
+                || coordinator.Pointer != _pursuitCoordinator.Pointer) return false;
+            var root = coordinator.gameObject;
+            return Il2CppFastRead.IsLive(root) && Il2CppFastRead.ActiveInHierarchy(root);
+#else
             return coordinator != null && _pursuitCoordinator != null
                 && coordinator.Pointer == _pursuitCoordinator.Pointer
                 && coordinator.gameObject != null
                 && coordinator.gameObject.activeInHierarchy;
+#endif
         }
         catch
         {

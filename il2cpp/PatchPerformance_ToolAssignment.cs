@@ -173,6 +173,9 @@ internal static class PatchPerformance_ToolAssignment
         finally
         {
             _insideReplacement = false;
+#if !ANDROID && BIE
+            PatchDiag_FrameWatch.RecordPeriodic("tool-assignment", startTimestamp);
+#endif
         }
     }
 

@@ -391,6 +391,9 @@ internal static partial class CoinCourierPersistence
         }
         var bound = new GlobalBinding { GlobalPtr = loaded.Pointer };
         _bound = bound;
+#if IL2CPP
+        _orderStamp = default;
+#endif
 
         PrefsSaveData prefs = null;
         try { prefs = loaded.prefs; } catch (Exception) { }
@@ -494,17 +497,41 @@ internal static partial class CoinCourierPersistence
         RebuildOrder(bound, loaded.campaigns, null);
     }
 
+#if IL2CPP
+    private static (IntPtr Global, IntPtr List, int Version, int Size) _orderStamp;
+#endif
+
     private static void RebuildOrder(GlobalBinding bound,
         Il2CppSystem.Collections.Generic.List<CampaignSaveData> campaigns,
         Dictionary<int, CoinCourierCampaignRecord> recordsBySlot)
     {
         int count;
+#if IL2CPP
+        (IntPtr Global, IntPtr List, int Version, int Size) stamp;
+        try
+        {
+            stamp = campaigns == null ? default : (bound.GlobalPtr, campaigns.Pointer, campaigns._version, campaigns._size);
+        }
+        catch (Exception) { Close(bound, "campaigns-read"); return; }
+        if (recordsBySlot == null && stamp.List != IntPtr.Zero && _orderStamp == stamp) return;
+        _orderStamp = default;
+        count = stamp.Size;
+        bool complete = true;
+#else
         try { count = campaigns == null ? 0 : campaigns.Count; } catch (Exception) { Close(bound, "campaigns-read"); return; }
+#endif
         SyncScratch.Clear();
         for (int i = 0; i < count; i++)
         {
             CampaignSaveData campaign;
-            try { campaign = campaigns[i]; } catch (Exception) { continue; }
+            try { campaign = campaigns[i]; }
+            catch (Exception)
+            {
+#if IL2CPP
+                complete = false;
+#endif
+                continue;
+            }
             if (campaign == null || campaign.Pointer == IntPtr.Zero) continue;
             IntPtr pointer = campaign.Pointer;
             SyncScratch.Add(pointer);
@@ -530,6 +557,9 @@ internal static partial class CoinCourierPersistence
                 dead.Detached = true;
             }
         }
+#if IL2CPP
+        if (complete) _orderStamp = stamp;
+#endif
     }
 
     private static bool TryCreateBinding(GlobalBinding bound, CampaignSaveData campaign, int slot,

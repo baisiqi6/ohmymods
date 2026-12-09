@@ -661,12 +661,13 @@ internal static class HeavyShieldPersistence
                 && s.Global == owner.Global && s.OwnerGeneration == owner.Generation
                 && loaded != null && loaded.Pointer == owner.Global
                 && prefs != null && prefs.Pointer == owner.Prefs && prefs.contents != null
-                && owner.ExpectedRaw != null && prefs.contents.ContainsKey(HeavyShieldSaveSchema.Key)
+                && owner.ExpectedRaw != null
 #if ANDROID
                 // Android keeps the 2.4 managed comparison: the native key reader (#206 / PR207) is
                 // neither compiled nor bound on Android, so its ABI is unverified there and the
                 // native fast path is NOT silently ported. PC (else branch) uses the reviewed real
                 // reader; both answer the same fixed-key equality question.
+                && prefs.contents.ContainsKey(HeavyShieldSaveSchema.Key)
                 && prefs.contents[HeavyShieldSaveSchema.Key] == owner.ExpectedRaw;
 #else
                 && HeavyShieldNativeKeyReader.EqualsCurrent(prefs.contents, owner.ExpectedRaw);
@@ -725,6 +726,9 @@ internal static class HeavyShieldPersistence
     {
         var owner = new GlobalBinding { Global = loaded.Pointer, Generation = ++_nextGeneration };
         _global = owner;
+#if IL2CPP
+        _campaignStamp = default;
+#endif
         try
         {
             var prefs = loaded.prefs;
@@ -750,18 +754,32 @@ internal static class HeavyShieldPersistence
         catch { owner.Closed = true; owner.KeyRead = HeavyShieldNativeKeyRead.Failed; }
     }
 
+    private static readonly HashSet<IntPtr> PresentCampaigns = new();
+    private static readonly List<IntPtr> RemovedCampaigns = new();
+#if IL2CPP
+    private static (IntPtr Global, IntPtr List, int Version, int Size) _campaignStamp;
+#endif
+
     private static void SyncCampaigns(GlobalSaveData loaded, bool initial = false)
     {
         var owner = _global;
         if (owner == null || owner.Closed || loaded == null || loaded.Pointer != owner.Global) return;
-        var present = new HashSet<IntPtr>();
         var campaigns = loaded.campaigns;
         if (campaigns == null) { owner.Closed = true; return; }
-        for (int i = 0; i < campaigns.Count; i++)
+#if IL2CPP
+        var stamp = (owner.Global, List: campaigns.Pointer, Version: campaigns._version, Size: campaigns._size);
+        if (!initial && _campaignStamp == stamp) return;
+        _campaignStamp = default;
+        int count = stamp.Size;
+#else
+        int count = campaigns.Count;
+#endif
+        PresentCampaigns.Clear();
+        for (int i = 0; i < count; i++)
         {
             var native = campaigns[i];
             if (native == null || native.Pointer == IntPtr.Zero) continue;
-            present.Add(native.Pointer);
+            PresentCampaigns.Add(native.Pointer);
             if (owner.Sessions.TryGetValue(native.Pointer, out var existing))
             { existing.Slot = i; continue; }
             HeavyShieldSavedCampaign saved = null;
@@ -784,11 +802,14 @@ internal static class HeavyShieldPersistence
 
             if (saved != null) owner.LoadedByNative[native.Pointer] = saved;
         }
-        var removed = new List<IntPtr>();
+        RemovedCampaigns.Clear();
         foreach (var pointer in owner.Sessions.Keys)
-            if (!present.Contains(pointer)) removed.Add(pointer);
-        foreach (var pointer in removed)
+            if (!PresentCampaigns.Contains(pointer)) RemovedCampaigns.Add(pointer);
+        foreach (var pointer in RemovedCampaigns)
         { owner.Sessions.Remove(pointer); owner.LoadedByNative.Remove(pointer); }
+#if IL2CPP
+        _campaignStamp = stamp;
+#endif
     }
 
     private static HeavyShieldIdentity.Session ReplaceIslandSession(GlobalBinding owner,

@@ -562,7 +562,11 @@ internal static class CoinCourierRuntime
         {
             try
             {
+#if IL2CPP
+                Game.State state = Il2CppFastRead.GameState(managers.game);
+#else
                 Game.State state = managers.game.state;
+#endif
                 playing = state == Game.State.Playing;
                 menu = state == Game.State.Menu;
             }
@@ -587,7 +591,11 @@ internal static class CoinCourierRuntime
         try { hasAuth = NetworkBigBoss.HasWorldAuth; } catch (Exception) { hasAuth = false; }
         try { online = NetworkBigBoss.IsOnline; } catch (Exception) { online = true; }
 #endif
+#if IL2CPP
+        try { saving = Il2CppFastRead.IsSavingGame(); } catch (Exception) { saving = true; }
+#else
         try { saving = IslandSaveData.isSavingGame; } catch (Exception) { saving = true; }
+#endif
         bool paused = !timeScaleOk || menu;
         bool bound = _state != null;
         bool ready = false;

@@ -1758,6 +1758,9 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     private void Update()
     {
+#if !ANDROID && BIE
+        using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.Bank);
+#endif
 #if IL2CPP
         if (!BankAssistantHotRead.Live(_instance) || _instance.Pointer != Pointer || !BankAssistantHotRead.Live(_mainBanker)) return;
 #else
@@ -1807,7 +1810,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 #else
         if (timeScale <= 0f || Mathf.Approximately(timeScale, 0f)
 #endif
-            || !BankAssistantHotRead.Live(managers?.game) || managers.game.state != Game.State.Playing)
+            || !BankAssistantHotRead.Live(managers?.game) || ReadGameState(managers.game) != Game.State.Playing)
         {
             TaxCollectionTickHook?.Invoke(_mainBanker, managers, false);
             return;
@@ -1885,6 +1888,15 @@ public class BankAssistantCoordinator : MonoBehaviour
         _hadAuthority = false;
     }
 
+    private static Game.State ReadGameState(Game game)
+    {
+#if IL2CPP
+        return Il2CppFastRead.GameState(game);
+#else
+        return game.state;
+#endif
+    }
+
     private static bool CleanupContextReady()
     {
         if (GreekBankScope.Current() == GreekBankScope.Scope.Unknown) return false;
@@ -1892,13 +1904,15 @@ public class BankAssistantCoordinator : MonoBehaviour
 #if IL2CPP
         return Il2CppFastRead.IsLive(m) && Il2CppFastRead.IsLive(m.world) && Il2CppFastRead.IsLive(m.world.gameLayer)
             && Il2CppFastRead.IsLive(m.world.gameLayer.gameObject) && Il2CppFastRead.ActiveInHierarchy(m.world.gameLayer.gameObject)
-            && Il2CppFastRead.IsLive(m.game) && (m.game.state == Game.State.Playing
+            && Il2CppFastRead.IsLive(m.game) && ReadyState(ReadGameState(m.game));
 #else
         return m != null && m.world != null && m.world.gameLayer != null
             && m.world.gameLayer.gameObject != null && m.world.gameLayer.gameObject.activeInHierarchy
-            && m.game != null && (m.game.state == Game.State.Playing
+            && m.game != null && ReadyState(ReadGameState(m.game));
 #endif
-                || m.game.state == Game.State.NetworkClientPlaying || m.game.state == Game.State.Menu);
+
+        static bool ReadyState(Game.State state) => state == Game.State.Playing
+            || state == Game.State.NetworkClientPlaying || state == Game.State.Menu;
     }
 
     // Also called by the existing panel update, so disabled/destroyed coordinators

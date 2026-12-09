@@ -17,6 +17,12 @@ internal static class PatchEconomy_MerchantSpeed
     private static (IntPtr Ground, float Width, IntPtr Config, float Baseline, int Difficulty, float Multiplier)?
         _lastWidthObservation;
 
+#if IL2CPP
+    private readonly record struct WidthKey(IntPtr Ground, IntPtr GroundEngine, float GroundWidth,
+        IntPtr LevelGround, IntPtr Config, float Baseline, IntPtr Campaign, int DifficultyLevel, float MaxMultiplier);
+    private static (WidthKey Key, float Multiplier)? _merchantWidth, _sharedWidth;
+#endif
+
     private enum MoverSpeedField { None, Goal, FreeMove }
 
     private struct TrackedSpeed
@@ -96,7 +102,11 @@ internal static class PatchEconomy_MerchantSpeed
     {
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(merchant)) return;
+#else
             if (merchant == null) return;
+#endif
 
             bool enabled = ReadEnabled();
             float islandMultiplier = enabled ? ReadIslandMultiplier() : 1f;
@@ -115,7 +125,12 @@ internal static class PatchEconomy_MerchantSpeed
     {
         try
         {
-            if ((multiplier <= 1f && claims.Count == 0) || actor == null) return;
+            if (multiplier <= 1f && claims.Count == 0) return;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(actor)) return;
+#else
+            if (actor == null) return;
+#endif
             var key = Identity(actor);
             if (key.Pointer == IntPtr.Zero) return;
 
@@ -189,11 +204,16 @@ internal static class PatchEconomy_MerchantSpeed
         in SpeedClaim claim, float target, out float current)
     {
         current = 0f;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(mover)) return MoverSpeedField.None;
+        var goalMode = Il2CppFastRead.MoverGoalMode(mover);
+#else
         if (mover == null) return MoverSpeedField.None;
-
+        var goalMode = mover.goalMode;
+#endif
         // A foreign walkSpeed change can supply a new baseline while the Mover still holds our old value.
         float previousOwned = claim.Active ? claim.LastAppliedSpeed : previous;
-        if (mover.goalMode != Mover.GoalMode.Off)
+        if (goalMode != Mover.GoalMode.Off)
         {
             current = mover._goalSpeed;
             if (MerchantSpeedPolicy.ShouldSyncMoverGoalSpeed(true, current, previous, original, target)
@@ -282,8 +302,13 @@ internal static class PatchEconomy_MerchantSpeed
         if (islandMultiplier <= 1f) return 1f;
         try
         {
+#if IL2CPP
+            bool authority = Il2CppFastRead.HasWorldAuth();
+#else
+            bool authority = NetworkBigBoss.HasWorldAuth;
+#endif
             return MerchantSpeedPolicy.ResolveMerchantTargetMultiplier(enabled,
-                NetworkBigBoss.HasWorldAuth, ProgramDirector.IsClient, islandMultiplier);
+                authority, ProgramDirector.IsClient, islandMultiplier);
         }
         catch (Exception e) { LogOnce("world authority", e); return 1f; }
     }
@@ -300,20 +325,34 @@ internal static class PatchEconomy_MerchantSpeed
         {
             if (!Managers.InstExists) return 1f;
             var managers = Managers.Inst;
-            if (managers == null) return 1f;
+            if (!Live(managers)) return 1f;
 
             var ground = World.GroundCollider;
             var levelGround = ReadLevelGround(managers.level);
-            IntPtr groundPtr = ground != null ? ground.Pointer : IntPtr.Zero;
-            bool aligned = ground != null
-                ? (levelGround == null || groundPtr == levelGround.Pointer)
-                : levelGround == null;
-            float groundWidth = ground != null ? ground.size.x : 0f;
+            IntPtr groundPtr = Live(ground) ? ground.Pointer : IntPtr.Zero;
+            IntPtr levelGroundPtr = Live(levelGround) ? levelGround.Pointer : IntPtr.Zero;
+            bool aligned = levelGroundPtr == IntPtr.Zero || levelGroundPtr == groundPtr;
+            var game = managers.game;
+            LevelConfig config = Live(game) ? game.currentLevelConfig : null;
+            IntPtr configPtr = Live(config) ? config.Pointer : IntPtr.Zero;
+            float baseline = configPtr != IntPtr.Zero ? config.minLevelWidth : 0f;
+#if IL2CPP
+            float groundWidth = groundPtr != IntPtr.Zero ? Il2CppFastRead.BoxColliderSize(ground).x : 0f;
+            var campaign = CampaignSaveData.current;
+            var key = new WidthKey(groundPtr, groundPtr != IntPtr.Zero ? ground.m_CachedPtr : IntPtr.Zero,
+                groundWidth, levelGroundPtr, configPtr, baseline, campaign?.Pointer ?? IntPtr.Zero,
+                campaign != null ? (int)campaign.difficultyLevel : -1, maxMultiplier);
+            ref var cache = ref (logMerchantObservation ? ref _merchantWidth : ref _sharedWidth);
+            if (cache.HasValue && cache.Value.Key == key) return cache.Value.Multiplier;
+            cache = null;
+#else
+            float groundWidth = groundPtr != IntPtr.Zero ? ground.size.x : 0f;
+#endif
             float left = 0f, right = 0f, margin = 0f;
             if (aligned && (!float.IsFinite(groundWidth) || groundWidth <= 0f))
             {
                 var world = managers.world;
-                var bounds = world != null ? world.worldBounds : null;
+                var bounds = Live(world) ? world.worldBounds : null;
                 if (bounds != null)
                 {
                     left = bounds.left;
@@ -323,46 +362,67 @@ internal static class PatchEconomy_MerchantSpeed
             }
 
             float width = MerchantSpeedPolicy.ResolveActualIslandWidth(groundWidth, left, right, margin);
-            var game = managers.game;
-            LevelConfig config = game != null ? game.currentLevelConfig : null;
-            float baseline = config != null ? config.minLevelWidth : 0f;
-            int difficulty = aligned && config != null ? ReadDifficultyAddition() : 0;
+            int difficulty = 0;
+#if IL2CPP
+            bool readDifficulty = aligned && configPtr != IntPtr.Zero && TryReadDifficultyAddition(out difficulty);
+#else
+            if (aligned && configPtr != IntPtr.Zero) TryReadDifficultyAddition(out difficulty);
+#endif
             float multiplier = aligned
                 ? MerchantSpeedPolicy.ComputeWidthMultiplier(width, baseline, difficulty, maxMultiplier) : 1f;
-            if (!logMerchantObservation) return multiplier;
-
-            var observation = (groundPtr, MathF.Round(width),
-                config != null ? config.Pointer : IntPtr.Zero, baseline, difficulty, multiplier);
-            if (!_lastWidthObservation.HasValue || !_lastWidthObservation.Value.Equals(observation))
+#if IL2CPP
+            // Provisional loading bounds can change in place before the level has its ground.
+            if (aligned && levelGroundPtr != IntPtr.Zero && key.GroundEngine != IntPtr.Zero
+                && configPtr != IntPtr.Zero && baseline > 0f && float.IsFinite(groundWidth) && groundWidth > 0f
+                && readDifficulty)
+                cache = (key, multiplier);
+#endif
+            if (logMerchantObservation)
             {
-                _lastWidthObservation = observation;
-                KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
-                    $"[MerchantSpeed] island={width:0.#} baseline={baseline:0.#}+{difficulty} multiplier={multiplier:0.###}");
+                var observation = (groundPtr, MathF.Round(width), configPtr, baseline, difficulty, multiplier);
+                if (!_lastWidthObservation.HasValue || !_lastWidthObservation.Value.Equals(observation))
+                {
+                    _lastWidthObservation = observation;
+                    KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
+                        $"[MerchantSpeed] island={width:0.#} baseline={baseline:0.#}+{difficulty} multiplier={multiplier:0.###}");
+                }
             }
             return multiplier;
         }
         catch (Exception e) { LogOnce("island width", e); return 1f; }
     }
 
+    private static bool Live(UnityEngine.Object value)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(value);
+#else
+        return value != null;
+#endif
+    }
+
     private static BoxCollider2D ReadLevelGround(Level level)
     {
-        if (level == null) return null;
+        if (!Live(level)) return null;
         try { return level.GroundCollider; }
         catch (Exception) { return null; }
     }
 
-    private static int ReadDifficultyAddition()
+    private static bool TryReadDifficultyAddition(out int addition)
     {
+        addition = 0;
         try
         {
             var biome = BiomeHolder.Inst;
             var campaign = CampaignSaveData.current;
-            if (biome == null || campaign == null) return 0;
+            if (biome == null || campaign == null) return false;
             var levels = biome.difficultyLevels;
-            return levels != null && levels.TryGetValue(campaign.difficultyLevel, out DifficultyData diff)
-                && diff != null ? diff.levelSizeAddition : 0;
+            if (levels == null || !levels.TryGetValue(campaign.difficultyLevel, out DifficultyData diff)
+                || diff == null) return false;
+            addition = diff.levelSizeAddition;
+            return true;
         }
-        catch (Exception e) { LogOnce("difficulty bonus", e); return 0; }
+        catch (Exception e) { LogOnce("difficulty bonus", e); return false; }
     }
 
     private static void LogOnce(string operation, Exception exception)

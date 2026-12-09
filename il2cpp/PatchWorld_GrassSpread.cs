@@ -27,21 +27,35 @@ internal static class PatchWorld_GrassSpread
         {
             DrainPending();
             bool enabled = ModConfig.Enabled != null && ModConfig.Enabled.Value;
-            if (!enabled || !NetworkBigBoss.HasWorldAuth || !Managers.InstExists) return;
-
+#if IL2CPP
+            if (!enabled || !Il2CppFastRead.HasWorldAuth() || !Managers.InstExists) return;
             var world = Managers.Inst?.world;
-            if (world == null || world.IsWinter) return; // Egypt drought uses the same native flag.
+            if (!Il2CppFastRead.IsLive(world) || world.IsWinter) return;
+#else
+            if (!enabled || !NetworkBigBoss.HasWorldAuth || !Managers.InstExists) return;
+            var world = Managers.Inst?.world;
+            if (world == null || world.IsWinter) return;
+#endif
 
             int state = __instance.__1__state;
             if (state != 0 && state != 1 && state != 2) return;
             var grass = __instance.__4__this;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(grass)) return;
+#else
             if (grass == null) return;
+#endif
 
             bool loopTick = state == 1 || state == 2;
             int stage = loopTick ? grass._stage : 0;
             int stageMax = loopTick ? Grass.STAGE_MAX : 0;
+#if IL2CPP
+            bool hasLeftPatch = loopTick && stage >= stageMax && Il2CppFastRead.IsLive(grass._leftPatch);
+            bool hasRightPatch = hasLeftPatch && Il2CppFastRead.IsLive(grass._rightPatch);
+#else
             bool hasLeftPatch = loopTick && stage >= stageMax && grass._leftPatch != null;
             bool hasRightPatch = hasLeftPatch && grass._rightPatch != null;
+#endif
             if (!GrassSpreadPolicy.IsSpreadTick(state, stage, stageMax, hasLeftPatch, hasRightPatch))
                 return; // Mature interior grass keeps the native wait and skips width and lease work.
 
@@ -115,7 +129,11 @@ internal static class PatchWorld_GrassSpread
     private static float ReadMultiplier(IntPtr world)
     {
         if (world == IntPtr.Zero) return 1f;
+#if IL2CPP
+        float now = Il2CppFastRead.UnscaledTimeNow();
+#else
         float now = Time.unscaledTime;
+#endif
         bool sameWorld = _cachedWidth.World == world;
         if (sameWorld && now >= _cachedWidth.ReadAt && now - _cachedWidth.ReadAt < WidthRefreshSeconds)
             return _cachedWidth.Multiplier;

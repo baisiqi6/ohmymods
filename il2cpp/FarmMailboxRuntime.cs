@@ -123,7 +123,11 @@ internal static class FarmMailboxRuntime
         }
 
         bool playing = state == Game.State.Playing && Il2CppFastRead.TimeScale() > 0f;
+#if IL2CPP
+        bool saving = _saveDepth != 0 || Il2CppFastRead.IsSavingGame();
+#else
         bool saving = _saveDepth != 0 || IslandSaveData.isSavingGame;
+#endif
         float dt = playing ? Il2CppFastRead.DeltaTime() : 0f;
         PruneSlots(checkSnapshot: false);
         if (Farms.Count == 0) _bankerReady = false;

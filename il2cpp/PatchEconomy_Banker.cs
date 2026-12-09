@@ -1495,13 +1495,21 @@ public static class PatchEconomy_Banker
     // This adds a managed prefix to the already patched Banker.Update target.
     // Re-entry must prime before native work; initial loading keeps its existing
     // OpenCastleDoor/FinaliseEmerge/DayStart priming points.
+    internal static bool PlayingOnUpdate(Game game)
+    {
+#if IL2CPP
+        return LiveOnUpdate(game) && Il2CppFastRead.GameState(game) == Game.State.Playing;
+#else
+        return LiveOnUpdate(game) && game.state == Game.State.Playing;
+#endif
+    }
+
     [HarmonyPatch(typeof(Banker), nameof(Banker.Update))]
     [HarmonyPrefix]
     public static void Update_Prefix(Banker __instance)
     {
         Managers managers = Managers.Inst;
-        if (!LiveOnUpdate(managers) || !LiveOnUpdate(managers.game) || managers.game.state != Game.State.Playing
-            || !LiveOnUpdate(__instance)) return;
+        if (!LiveOnUpdate(managers) || !PlayingOnUpdate(managers.game) || !LiveOnUpdate(__instance)) return;
         if (_needsReprime || !IsPrimedFor(__instance))
             TryPrimeSharedLedger(__instance);
     }
@@ -1824,8 +1832,7 @@ public static class Banker_FixedDomain_Patch
     public static void Prefix(Banker __instance)
     {
         Managers managers = Managers.Inst;
-        if (!PatchEconomy_Banker.LiveOnUpdate(managers) || !PatchEconomy_Banker.LiveOnUpdate(managers.game)
-            || managers.game.state != Game.State.Playing) return;
+        if (!PatchEconomy_Banker.LiveOnUpdate(managers) || !PatchEconomy_Banker.PlayingOnUpdate(managers.game)) return;
         if (GreekBankScope.Current() != GreekBankScope.Scope.Active) return;
 
         // prepare：捕获只读；不因客机无 worldAuth 而跳过，也不影响任何权威门。
@@ -1847,11 +1854,19 @@ public static class Banker_FixedDomain_Patch
             Mover mover = __instance._mover;
             if (fsm == null || mover == null) return;
 
+#if IL2CPP
+            int current = Il2CppFastRead.KnightState(fsm);
+#else
             int current = (int)fsm.Current;
+#endif
             if (current != StateGrabCoin && current != StateIdle) return; // 财务状态不动
             if (fsm._executeQueuedState) return;                          // 已排队切换：让原生消费
-            if (!mover.movingToGoal) return;                              // 只处理正在执行的 goal
-            if (mover.goalMode != Mover.GoalMode.Position) return;        // 只认位置型 goal
+#if IL2CPP
+            if (!Il2CppFastRead.MoverMovingToGoal(mover)
+                || Il2CppFastRead.MoverGoalMode(mover) != Mover.GoalMode.Position) return;
+#else
+            if (!mover.movingToGoal || mover.goalMode != Mover.GoalMode.Position) return;
+#endif
 
             float goal = mover._goalPosition;
             if (!MainBankerFixedDomain.IsFinite(goal)) return;            // 读不到目标不动作

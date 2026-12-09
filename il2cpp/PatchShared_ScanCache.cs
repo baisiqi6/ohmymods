@@ -64,6 +64,15 @@ internal static class UnitScanCache
     private static WorldEatingSerpent[] _serpents = Array.Empty<WorldEatingSerpent>();
     private static float _serpentsScannedAt = float.NegativeInfinity;
 
+    private static float ScaledTime()
+    {
+#if IL2CPP
+        return Il2CppFastRead.TimeNow();
+#else
+        return Time.time;
+#endif
+    }
+
     private static bool _loggedActive;
 
     /// <summary>
@@ -73,7 +82,7 @@ internal static class UnitScanCache
     /// </summary>
     internal static Archer[] GetArchers(float maxAgeSec = 3f)
     {
-        float now = Time.time;
+        float now = ScaledTime();
         if (now - _archersScannedAt <= maxAgeSec) return _archers;
         var archers = ArchersProvider?.Invoke();
         if (archers == null)
@@ -92,6 +101,8 @@ internal static class UnitScanCache
     }
 
 #if (KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+    private static int[] _archerInstanceIds = Array.Empty<int>();
+
     private static bool TryFindArchersByInstanceId(out Archer[] archers)
     {
         archers = null;
@@ -105,7 +116,9 @@ internal static class UnitScanCache
                 return true;
             }
 
-            var instanceIds = new int[matches.Length];
+            if (_archerInstanceIds.Length < matches.Length)
+                _archerInstanceIds = new int[matches.Length];
+            var instanceIds = _archerInstanceIds;
             for (int i = 0; i < matches.Length; i++)
             {
                 Archer archer = matches[i];
@@ -115,8 +128,8 @@ internal static class UnitScanCache
             }
 
             // Match Unity's signed InstanceID order without sorting unmatched objects.
-            Array.Sort(instanceIds, matches);
-            for (int i = 1; i < instanceIds.Length; i++)
+            Array.Sort(instanceIds, matches, 0, matches.Length);
+            for (int i = 1; i < matches.Length; i++)
                 if (instanceIds[i - 1] == instanceIds[i])
                     return false;
 
@@ -138,7 +151,7 @@ internal static class UnitScanCache
     /// </summary>
     internal static Knight[] GetKnights(float maxAgeSec = 3f)
     {
-        float now = Time.time;
+        float now = ScaledTime();
         if (now - _knightsScannedAt <= maxAgeSec) return _knights;
         _knights = KnightsProvider?.Invoke() ?? (Knight[])UnityEngine.Object.FindObjectsOfType<Knight>();
         _knightsScannedAt = now;
@@ -153,7 +166,7 @@ internal static class UnitScanCache
     /// </summary>
     internal static CrossbowmanMarker[] GetCrossbowmanMarkers(float maxAgeSec = 5f)
     {
-        float now = Time.time;
+        float now = ScaledTime();
         if (now - _crossbowmanMarkersScannedAt <= maxAgeSec) return _crossbowmanMarkers;
         _crossbowmanMarkers = CrossbowmanMarkersProvider?.Invoke() ?? (CrossbowmanMarker[])UnityEngine.Object.FindObjectsOfType<CrossbowmanMarker>();
         _crossbowmanMarkersScannedAt = now;
@@ -167,7 +180,7 @@ internal static class UnitScanCache
     /// </summary>
     internal static WorldEatingSerpent[] GetSerpents(float maxAgeSec = 10f)
     {
-        float now = Time.time;
+        float now = ScaledTime();
         if (now - _serpentsScannedAt <= maxAgeSec) return _serpents;
         _serpents = SerpentsProvider?.Invoke() ?? (WorldEatingSerpent[])UnityEngine.Object.FindObjectsOfType<WorldEatingSerpent>();
         _serpentsScannedAt = now;

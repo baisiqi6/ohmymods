@@ -66,7 +66,7 @@ namespace UnityEngine
     }
 }
 
-internal sealed class Managers
+internal sealed class Managers : UnityEngine.Object
 {
     internal static Managers Inst { get; set; }
     internal static bool InstExists => Inst != null;
@@ -75,7 +75,7 @@ internal sealed class Managers
     internal Game game { get; set; }
 }
 
-internal sealed class World
+internal sealed class World : UnityEngine.Object
 {
     internal static UnityEngine.BoxCollider2D GroundCollider { get; set; }
     internal static float WorldBoundsMargin { get; set; }
@@ -88,12 +88,12 @@ internal sealed class Sided<T>
     internal T right { get; set; }
 }
 
-internal sealed class Level
+internal sealed class Level : UnityEngine.Object
 {
     internal UnityEngine.BoxCollider2D GroundCollider { get; set; }
 }
 
-internal sealed class Game
+internal sealed class Game : UnityEngine.Object
 {
     internal LevelConfig currentLevelConfig { get; set; }
 }

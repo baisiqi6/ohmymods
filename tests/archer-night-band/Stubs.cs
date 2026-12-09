@@ -42,7 +42,7 @@ public class Character:UnityEngine.Component{public bool inert,grabbed,isStation
 public class Damageable:UnityEngine.Component{public bool isDead;}
 public class Formation:UnityEngine.Component{public bool IsShieldWall;}
 public class GuardSlot{}
-public class Embarkee{public bool IsEmbarked,IsTargetingEmbarkable;public object EmbarkableTarget;}
+public class Embarkee:UnityEngine.Object{public bool IsEmbarked,IsTargetingEmbarkable;public object EmbarkableTarget;}
 public struct FloatRange{public float min,max;}
 public class Knight:UnityEngine.MonoBehaviour{public Side side=Side.Right;}
 public class Archer:UnityEngine.MonoBehaviour
@@ -59,7 +59,7 @@ public class Archer:UnityEngine.MonoBehaviour
  public bool ShouldGoToWall()=>WallDuty;
  public Formation GetFormation()=>Formation;
 }
-public class Director{public float currentTime=20f;}
+public class Director:UnityEngine.Object{public float currentTime=20f;}
 public class Kingdom:UnityEngine.MonoBehaviour
 {
  public float Left=-100f,Right=100f;
@@ -68,7 +68,7 @@ public class Kingdom:UnityEngine.MonoBehaviour
  public float GetBorderSideIntact(Side side)=>side==Side.Left?Left:Right;
  public float GetBorderSide(Side side)=>GetBorderSideIntact(side);
 }
-public class Managers{public static Managers Inst=new();public Kingdom kingdom=new GameObjectHolder().Kingdom;public Director director=new();private class GameObjectHolder{public Kingdom Kingdom=new UnityEngine.GameObject().AddComponent<Kingdom>();}}
+public class Managers:UnityEngine.Object{public static Managers Inst=new();public Kingdom kingdom=new GameObjectHolder().Kingdom;public Director director=new();private class GameObjectHolder{public Kingdom Kingdom=new UnityEngine.GameObject().AddComponent<Kingdom>();}}
 public static class NetworkBigBoss{public static bool HasWorldAuth=true;}
 public class Mover:UnityEngine.Component
 {
