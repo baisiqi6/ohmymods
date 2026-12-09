@@ -77,40 +77,56 @@ Check(receipt.Consume(1, true, 2) && receipt.WasConsumedBy(1) && !receipt.Consum
 receipt.Reset();
 Check(receipt.TryArm(2) && receipt.Consume(2, true, 2), "receipt reusable");
 
-var actions = new (FarmPigeonAction Action, int Start, int Count, float Step)[]
+var actions = new (FarmPigeonAction Action, int Start, int Count, (int Frame, float Duration)[] Beats)[]
 {
-    (FarmPigeonAction.Idle, 0, 6, 0.24f),
-    (FarmPigeonAction.Walk, 6, 8, 0.105f),
-    (FarmPigeonAction.Peck, 14, 6, 0.14f),
-    (FarmPigeonAction.Flutter, 20, 6, 0.11f),
-    (FarmPigeonAction.Sunbathe, 26, 6, 0f),
-    (FarmPigeonAction.FlyEmpty, 32, 6, 0.085f),
-    (FarmPigeonAction.FlyLoaded, 38, 6, 0.095f),
+    (FarmPigeonAction.Idle, 0, 6, new[] { (0, 0.85f), (1, 0.45f), (0, 0.65f), (2, 0.10f), (3, 0.60f), (4, 0.38f), (5, 0.32f), (0, 0.50f) }),
+    (FarmPigeonAction.Walk, 6, 8, new[] { (6, 0.085f), (7, 0.11f), (8, 0.125f), (9, 0.08f), (10, 0.085f), (11, 0.11f), (12, 0.125f), (13, 0.08f) }),
+    (FarmPigeonAction.Peck, 14, 6, new[] { (14, 0.10f), (15, 0.075f), (16, 0.08f), (17, 0.075f), (16, 0.09f), (15, 0.075f), (16, 0.11f), (18, 0.24f), (19, 0.30f) }),
+    (FarmPigeonAction.Flutter, 20, 6, new[] { (20, 0.18f), (21, 0.08f), (22, 0.10f), (23, 0.09f), (21, 0.075f), (22, 0.10f), (23, 0.09f), (21, 0.09f), (23, 0.11f), (24, 0.18f), (25, 0.28f) }),
+    (FarmPigeonAction.Sunbathe, 26, 6, Array.Empty<(int, float)>()),
+    (FarmPigeonAction.FlyEmpty, 32, 6, new[] { (32, 0.07f), (33, 0.065f), (34, 0.07f), (35, 0.085f), (36, 0.105f), (37, 0.08f) }),
+    (FarmPigeonAction.FlyLoaded, 38, 6, new[] { (38, 0.08f), (39, 0.075f), (40, 0.08f), (41, 0.095f), (42, 0.115f), (43, 0.09f) }),
 };
-foreach (var (action, start, count, step) in actions)
+foreach (var (action, start, count, beats) in actions)
 {
     foreach (float invalid in new[] { float.NaN, float.NegativeInfinity, float.PositiveInfinity, -1f })
     {
         Check(FarmMailboxPolicy.ResolvePigeonFrame(action, invalid, 4f) == start, "invalid elapsed");
         Check(FarmMailboxPolicy.ResolvePigeonFrame(action, 1f, invalid) == start, "invalid duration");
     }
-    if (step == 0f) continue;
-    for (int frame = 0; frame < count; frame++)
+    if (beats.Length == 0) continue;
+    float period = 0f;
+    foreach (var (_, dur) in beats) period += dur;
+    float cursor = 0f;
+    var seenFrames = new HashSet<int>();
+    foreach (var (expectedFrame, dur) in beats)
     {
-        float middle = (frame + 0.5f) * step;
-        Check(FarmMailboxPolicy.ResolvePigeonFrame(action, middle, 4f) == start + frame, "authored frame");
-        Check(FarmMailboxPolicy.ResolvePigeonFrame(action, middle + count * step, 4f) == start + frame,
-            "animation cycles");
+        float middle = cursor + dur * 0.5f;
+        Check(FarmMailboxPolicy.ResolvePigeonFrame(action, middle, period * 3f) == expectedFrame,
+            $"authored beat {action}@{middle:F3}");
+        Check(FarmMailboxPolicy.ResolvePigeonFrame(action, middle + period, period * 3f) == expectedFrame,
+            $"animation cycles {action}@{middle + period:F3}");
+        seenFrames.Add(expectedFrame);
+        cursor += dur;
     }
+    Check(seenFrames.Count == count, $"all {count} keyframes visited for {action}");
     int largeFrame = FarmMailboxPolicy.ResolvePigeonFrame(action, float.MaxValue, float.MaxValue);
     Check(largeFrame >= start && largeFrame < start + count, "large elapsed stays within action");
-    Check(FarmMailboxPolicy.ResolvePigeonFrame(action, 5f, count * step) == start + count - 1, "finite pose holds");
+    Check(FarmMailboxPolicy.ResolvePigeonFrame(action, period + 5f, period) == beats[^1].Frame, "finite pose holds last beat");
 }
-int Sun(float elapsed) => FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Sunbathe, elapsed, 4f);
-Check(Sun(0.1f) == 26 && Sun(0.3f) == 27, "sunbathe sit and settle");
-Check(Sun(0.55f) == 28 && Sun(0.95f) == 29 && Sun(1.30f) == 30 && Sun(1.68f) == 31
-    && Sun(2.01f) == 28, "sunbathe breathing cycles");
-Check(Sun(3.81f) >= 28 && Sun(3.83f) == 26 && Sun(4f) == 26, "sunbathe standing transition");
+Check(FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.FlyEmpty,
+    FarmMailboxPolicy.EmptyFlightCycle, FarmMailboxPolicy.EmptyFlightCycle) == 37, "EmptyFlightCycle holds final beat");
+Check(FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Flutter,
+    FarmMailboxPolicy.FlutterCycle, FarmMailboxPolicy.FlutterCycle) == 25, "FlutterCycle holds final beat");
+Check(FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Peck,
+    FarmMailboxPolicy.PeckCycle, FarmMailboxPolicy.PeckCycle) == 19, "PeckCycle holds final beat");
+Check(FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Idle,
+    FarmMailboxPolicy.IdleCycle, FarmMailboxPolicy.IdleCycle) == 0, "IdleCycle holds final beat");
+int Sun(float elapsed) => FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Sunbathe, elapsed, 6f);
+Check(Sun(0.10f) == 26 && Sun(0.35f) == 27, "sunbathe sit and settle");
+Check(Sun(0.70f) == 28 && Sun(1.40f) == 29 && Sun(2.10f) == 28 && Sun(2.80f) == 29
+    && Sun(3.50f) == 30 && Sun(4.00f) == 31 && Sun(4.70f) == 28, "sunbathe slow non-uniform breathing cycles");
+Check(Sun(5.81f) >= 28 && Sun(5.83f) == 26 && Sun(6f) == 26, "sunbathe standing transition");
 
 var actor = new FarmMailboxActorState(10f, 2f, 123u);
 var activities = new HashSet<PigeonGroundActivity>();
