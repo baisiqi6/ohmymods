@@ -131,6 +131,8 @@ internal static class MusketeerAtlas
     /// <see cref="MusketeerCombat.TryComputeMuzzle"/> 的枪口本地偏移共用同一常量，所见与出膛严格一致。
     /// </summary>
     internal const float AppearanceScale = 0.9f;
+    internal static Func<float> ScaleMultiplierProvider = null;
+    internal static float CurrentAppearanceScale => AppearanceScale * (ScaleMultiplierProvider?.Invoke() ?? 1f);
 
     internal const int IdleFirstFrame = 0;
     internal const int WalkFirstFrame = 12;

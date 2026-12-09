@@ -56,6 +56,9 @@ public class KingdomEnhancedPlugin :
             // 配置（BepInConfig，替代 UMM Settings）
             ModConfig.Init(Config);
             WorldConfigProfiles.Initialize(Config);
+#if !ANDROID
+            RoleScaleRuntime.Initialize(Config);
+#endif
             OptionalQoLScope.FrameTokenProvider = static () => UnityEngine.Time.frameCount;
             Managers_OnLevelLoaded_MainBankerFixedDomain_Patch.OnLevelLoaded = OptionalQoLScope.InvalidateFrameCache;
             WorldEntityRegistry.Install();

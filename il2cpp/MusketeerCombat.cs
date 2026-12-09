@@ -1433,8 +1433,8 @@ internal static class MusketeerCombat
             bool flip = native != null && native.flipX;
             float artSign = flip ? -1f : 1f;
             // 与自有 sprite 的 localScale 同一常量：枪口随 0.9 外观缩放一起收，方向规则不变。
-            Vector3 local = new Vector3(localX * artSign * MusketeerAtlas.AppearanceScale,
-                localY * MusketeerAtlas.AppearanceScale, 0f);
+            float scale = MusketeerAtlas.CurrentAppearanceScale;
+            Vector3 local = new Vector3(localX * artSign * scale, localY * scale, 0f);
             Vector3 world = root.TransformPoint(local);
             if (!float.IsFinite(world.x) || !float.IsFinite(world.y)) return false;
 

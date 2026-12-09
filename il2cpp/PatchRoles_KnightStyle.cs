@@ -745,6 +745,9 @@ public static class PatchRoles_KnightStyle
         }
     }
 
+    internal static Action<Knight, int> KnightScaleApplied = null;
+    internal static Action<Archer> FollowerScaleApplied = null;
+
     /// <summary>
     /// 骑士缩放（坑11：只动 y，x 是朝向符号）：按风格查 KnightStyleScaleY 表
     /// （中世纪 0.70×32/25=0.896/死地 1.05/幕府 0.95/希腊 0.9/北境 1.15）。y≠1 注册 ScaleRegistry 每帧
@@ -762,6 +765,7 @@ public static class PatchRoles_KnightStyle
             if (mover == null) mover = knight.GetComponent<Mover>();
             if (targetY != 1f) ScaleRegistryHolder.Register(mover, targetY);
             else ScaleRegistryHolder.Unregister(mover);
+            KnightScaleApplied?.Invoke(knight, styleIndex);
         }
         catch (Exception e)
         {
@@ -785,6 +789,7 @@ public static class PatchRoles_KnightStyle
             if (mover == null) mover = archer.GetComponent<Mover>();
             if (targetY != 1f) ScaleRegistryHolder.Register(mover, targetY);
             else ScaleRegistryHolder.Unregister(mover);
+            FollowerScaleApplied?.Invoke(archer);
         }
         catch (Exception e)
         {

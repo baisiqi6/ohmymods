@@ -26,7 +26,16 @@ public class ModPanel : MonoBehaviour
     private const int CategoryArchers = 7;
     private const int CategoryKnights = 8;
     private const int CategoryModRoles = 9;
-    private static readonly string[] Categories = { "王国", "人口", "世界", "战斗", "神器", "自动补货", "便捷", "弓箭", "骑士", "MOD角色" };
+#if !ANDROID
+    private const int CategoryRoleScales = 10;
+#endif
+    private static readonly string[] Categories =
+    {
+        "王国", "人口", "世界", "战斗", "神器", "自动补货", "便捷", "弓箭", "骑士", "MOD角色",
+#if !ANDROID
+        "缩放"
+#endif
+    };
 
     public ModPanel(IntPtr ptr) : base(ptr) { }
 
@@ -92,6 +101,9 @@ public class ModPanel : MonoBehaviour
         PatchRoles_Hermit.Tick();
         PatchRoles_PetGuard.Tick();
         GreekScaleScope.Tick();
+#if !ANDROID
+        RoleScaleRuntime.Tick();
+#endif
         PatchEconomy_Banker.TickOwnedProfiles();
         BankAssistantCoordinator.TickPendingCleanup();
         PatchPlayer_HoldPurchase.Tick();
@@ -357,6 +369,9 @@ public class ModPanel : MonoBehaviour
         CategoryArchers => 3,
         CategoryKnights => 5, // 风格分配区按四张基础卡估算，另加诊断卡。
         CategoryModRoles => 10, // 含招募点与国库状态块。
+#if !ANDROID
+        CategoryRoleScales => RoleScalePanel.EstimateCards(),
+#endif
         _ => 3
     };
 
@@ -477,6 +492,11 @@ public class ModPanel : MonoBehaviour
                 if (GUI.Button(new Rect(22, captureY, 220, 31), "开始记录（8秒）", _button))
                     DeadlandsFollowerCapture.ArmFromPanel();
                 break;
+#if !ANDROID
+            case CategoryRoleScales:
+                RoleScalePanel.Draw(ref y, width, _styles);
+                break;
+#endif
             case CategoryModRoles:
                 CrossbowRatioSlider(ref y, width);
                 Toggle(ref y, width, "火铳铺", ModConfig.MusketeerEnabled,

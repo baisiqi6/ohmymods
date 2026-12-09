@@ -148,6 +148,7 @@ internal static class CoinCourierVisuals
     /// </summary>
     internal const float AppearanceScaleX = 0.625f;
     internal const float AppearanceScaleY = AppearanceScaleX * 1.05f;
+    internal static Func<float> ScaleMultiplierProvider = null;
 
     private const int AtlasWidth = CoinCourierPoseTable.AtlasColumns * CoinCourierPoseTable.CellPixels;
     private const int AtlasHeight = CoinCourierPoseTable.AtlasRows * CoinCourierPoseTable.CellPixels;
@@ -182,7 +183,8 @@ internal static class CoinCourierVisuals
             Transform transform = root.transform;
             transform.SetParent(parent, false);
             transform.localPosition = Vector3.zero;
-            transform.localScale = new Vector3(AppearanceScaleX, AppearanceScaleY, 1f);
+            float multiplier = ScaleMultiplierProvider?.Invoke() ?? 1f;
+            transform.localScale = new Vector3(AppearanceScaleX * multiplier, AppearanceScaleY * multiplier, 1f);
             SpriteRenderer renderer = root.AddComponent<SpriteRenderer>();
             if (renderer == null)
             {
@@ -223,9 +225,9 @@ internal static class CoinCourierVisuals
         {
             view.Transform.position = worldPosition;
             // 每帧绝对赋值（含朝向镜像）：不累乘、不依赖旧 scale，Z 恒 1。
-            view.Transform.localScale = facingRight
-                ? new Vector3(AppearanceScaleX, AppearanceScaleY, 1f)
-                : new Vector3(-AppearanceScaleX, AppearanceScaleY, 1f);
+            float multiplier = ScaleMultiplierProvider?.Invoke() ?? 1f;
+            float facingX = facingRight ? AppearanceScaleX : -AppearanceScaleX;
+            view.Transform.localScale = new Vector3(facingX * multiplier, AppearanceScaleY * multiplier, 1f);
             view.Renderer.enabled = visible;
             if (!visible)
             {

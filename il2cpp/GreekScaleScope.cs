@@ -13,7 +13,7 @@ internal static class GreekScaleScope
 {
     private enum Scope { Unknown, Inactive, Active }
     private enum Liveness { Alive, Missing, Deferred }
-    // Default requests remain Greek-only. Wallet visuals are the only all-world owners.
+    // Wallets hold all-world requests directly. Actor overrides keep their historical scope.
     private enum RequestScope { GreekOnly, EgyptOnly, EnabledAllWorlds }
     private const int EgyptBiomeIndex = 6;
     private readonly record struct Identity(IntPtr Pointer, int Id, IntPtr ObjectPointer, int ObjectId);
@@ -24,6 +24,12 @@ internal static class GreekScaleScope
         internal RequestScope Scope;
         internal Vector3 Desired, Original, Written;
         internal int Axes, Owned;
+        internal bool HasCustomRoleY;
+        internal float CustomRoleY;
+        internal bool CustomRoleMoverOnly;
+        internal RequestScope EffectiveScope => HasCustomRoleY ? RequestScope.EnabledAllWorlds : Scope;
+        internal int EffectiveAxes => HasCustomRoleY ? 2 : Axes;
+        internal float EffectiveY => HasCustomRoleY ? CustomRoleY : Desired.y;
         internal Vector3 NativeBaseline;
         internal int NativeBaselineAxes;
         // Wallet coins use a one-shot correction: no lease survives success.
@@ -47,8 +53,13 @@ internal static class GreekScaleScope
 
     private static readonly Dictionary<Identity, Request> Requests = new();
     private static readonly Dictionary<IntPtr, Request> ByMoverPointer = new();
+    private static readonly Dictionary<IntPtr, Request> CustomMovers = new();
     private static readonly List<Request> LateSnapshot = new();
     private static bool _maintainingRegisteredY;
+#if IL2CPP && !ANDROID
+    private static bool _customDriverPending;
+    private static int _nextCustomDriverRetryFrame;
+#endif
     private static Scope _lastGreekScope = Scope.Unknown;
     private static Scope _lastEgyptScope = Scope.Unknown;
     private static Scope _lastEnabledScope = Scope.Unknown;
@@ -131,6 +142,12 @@ internal static class GreekScaleScope
         }
         else if (request.Scope != requestScope)
         {
+            if (request.HasCustomRoleY && request.Axes == 0 && requestScope != RequestScope.EnabledAllWorlds)
+            {
+                // A custom-only actor has no historical scope until its first calibration.
+                request.Scope = requestScope;
+                return request;
+            }
             // A transform owns exactly one scope. Never let an unrelated caller
             // silently widen or narrow an existing lease.
             ReportScopeConflict(target);
@@ -158,8 +175,80 @@ internal static class GreekScaleScope
         request.Desired.y = y;
         request.Axes |= 2;
         request.NativeBaselineAxes &= ~2;
-        Reconcile(request, CurrentScope(requestScope));
+        Reconcile(request, CurrentScope(request.EffectiveScope));
     }
+
+    internal static void ApplyCustomRoleY(Transform target, Mover mover, float y)
+    {
+        if (!float.IsFinite(y) || !Identify(target, out var key)) return;
+        if (!Requests.TryGetValue(key, out var request))
+        {
+            request = new Request { Target = target, Key = key, Scope = RequestScope.GreekOnly };
+            Requests.Add(key, request);
+        }
+        else if (request.Scope == RequestScope.EnabledAllWorlds || request.OneShot
+            || ((request.Axes | request.Owned | (request.Pending?.Owned ?? 0)) & ~2) != 0)
+        {
+            ReportScopeConflict(target);
+            return;
+        }
+
+        request.HasCustomRoleY = true;
+        request.CustomRoleY = y;
+        try
+        {
+            if (mover != null && mover.Pointer != IntPtr.Zero && mover.transform?.Pointer == key.Pointer)
+            {
+                bool customOnly = request.MoverPointer != mover.Pointer || request.CustomRoleMoverOnly;
+                BindMover(request, mover);
+                request.CustomRoleMoverOnly = customOnly;
+            }
+            else if (request.MoverPointer != IntPtr.Zero)
+            {
+                CustomMovers[request.MoverPointer] = request;
+            }
+        }
+        catch (Exception e) { ReportFailure(e); }
+#if IL2CPP && !ANDROID
+        if (ScaleRegistryHolder.Instance == null)
+        {
+            _customDriverPending = true;
+            EnsureCustomRoleDriver();
+        }
+#endif
+        Reconcile(request, CurrentScope(request.EffectiveScope), identityVerified: true);
+    }
+
+    internal static void ClearCustomRoleY(Transform target)
+    {
+        if (!Identify(target, out var key) || !Requests.TryGetValue(key, out var request)
+            || !request.HasCustomRoleY) return;
+        request.HasCustomRoleY = false;
+        if (request.MoverPointer != IntPtr.Zero
+            && CustomMovers.TryGetValue(request.MoverPointer, out var customEntry)
+            && ReferenceEquals(customEntry, request))
+            CustomMovers.Remove(request.MoverPointer);
+        if (request.CustomRoleMoverOnly) UnbindMover(request);
+        Scope scope = request.Axes == 0 ? Scope.Inactive : CurrentScope(request.Scope);
+        if (Reconcile(request, scope, identityVerified: true)) RemoveIfFinished(request);
+    }
+
+#if IL2CPP && !ANDROID
+    private static void EnsureCustomRoleDriver()
+    {
+        if (!_customDriverPending || Time.frameCount < _nextCustomDriverRetryFrame) return;
+        try
+        {
+            ScaleRegistryHolder.EnsureCreated();
+            _customDriverPending = false;
+        }
+        catch (Exception e)
+        {
+            _nextCustomDriverRetryFrame = Time.frameCount + 30;
+            ReportFailure(e);
+        }
+    }
+#endif
 
     public static void ApplyScale(Transform target, Vector3 scale)
         => ApplyScale(target, scale, RequestScope.GreekOnly, false, default);
@@ -234,7 +323,7 @@ internal static class GreekScaleScope
 
     private static void RemoveIfFinished(Request request)
     {
-        if (request.Axes == 0 && request.Owned == 0 && request.Pending == null)
+        if (request.EffectiveAxes == 0 && request.Owned == 0 && request.Pending == null)
             RemoveRequest(request);
     }
 
@@ -249,9 +338,12 @@ internal static class GreekScaleScope
     {
         if (ByMoverPointer.TryGetValue(request.MoverPointer, out var current) && ReferenceEquals(current, request))
             ByMoverPointer.Remove(request.MoverPointer);
+        if (CustomMovers.TryGetValue(request.MoverPointer, out var custom) && ReferenceEquals(custom, request))
+            CustomMovers.Remove(request.MoverPointer);
         request.MoverPointer = IntPtr.Zero;
         request.MoverId = 0;
         request.Mover = null;
+        request.CustomRoleMoverOnly = false;
 #if IL2CPP
         request.EngineMoverPointer = IntPtr.Zero;
 #endif
@@ -297,6 +389,14 @@ internal static class GreekScaleScope
         if (mover == null || mover.Pointer == IntPtr.Zero) return;
         var request = Get(mover.transform, requestScope);
         if (request == null) return;
+        BindMover(request, mover, y);
+        request.CustomRoleMoverOnly = false;
+        Scope scope = CurrentScope(request.EffectiveScope);
+        if (scope != Scope.Active) Reconcile(request, scope);
+    }
+
+    private static void BindMover(Request request, Mover mover, float? calibration = null)
+    {
         IntPtr pointer = mover.Pointer;
         int id = mover.GetInstanceID();
         if (request.MoverPointer != pointer || request.MoverId != id)
@@ -304,8 +404,11 @@ internal static class GreekScaleScope
             UnbindMover(request);
             if (ByMoverPointer.TryGetValue(pointer, out var old)) UnbindMover(old);
         }
-        request.Desired.y = y;
-        request.Axes |= 2;
+        if (calibration.HasValue)
+        {
+            request.Desired.y = calibration.Value;
+            request.Axes |= 2;
+        }
         request.MoverPointer = pointer;
         request.MoverId = id;
         request.Mover = mover;
@@ -313,16 +416,15 @@ internal static class GreekScaleScope
         request.EngineMoverPointer = mover.m_CachedPtr;
 #endif
         ByMoverPointer[pointer] = request;
+        if (request.HasCustomRoleY) CustomMovers[pointer] = request;
         request.NextLateRetryFrame = 0;
-        Scope scope = CurrentScope(requestScope);
-        if (scope != Scope.Active) Reconcile(request, scope);
     }
 
     internal static bool TryGet(Mover mover, out float y)
     {
         y = 1f;
-        if (!Find(mover, out var request) || CurrentScope(request.Scope) != Scope.Active) return false;
-        y = request.Desired.y;
+        if (!Find(mover, out var request) || CurrentScope(request.EffectiveScope) != Scope.Active) return false;
+        y = request.EffectiveY;
         return true;
     }
 
@@ -345,11 +447,11 @@ internal static class GreekScaleScope
         try
         {
             if (!ByMoverPointer.TryGetValue(mover.Pointer, out var req)) return;
-            scope = CurrentScope(req.Scope);
+            scope = CurrentScope(req.EffectiveScope);
             if (scope == Scope.Unknown || (scope == Scope.Inactive && req.Owned == 0 && req.Pending == null)) return;
             if (scope == Scope.Active
-                && req.Axes == 2 && (req.Owned & 2) != 0 && req.Pending == null
-                && req.Written.y == req.Desired.y && IsRegisteredMover(mover, req))
+                && req.EffectiveAxes == 2 && (req.Owned & 2) != 0 && req.Pending == null
+                && req.Written.y == req.EffectiveY && IsRegisteredMover(mover, req))
             {
                 if (HasExpectedY(req)) return;
             }
@@ -380,10 +482,10 @@ internal static class GreekScaleScope
         if (enginePointer != IntPtr.Zero)
         {
             Transform.get_localScale_Injected(enginePointer, out var scale);
-            return scale.y == request.Desired.y;
+            return scale.y == request.EffectiveY;
         }
 #endif
-        return target != null && target.localScale.y == request.Desired.y;
+        return target != null && target.localScale.y == request.EffectiveY;
     }
 
     /// <summary>Repairs late native facing writes on registered, active actor roots only.</summary>
@@ -392,19 +494,23 @@ internal static class GreekScaleScope
         if (_maintainingRegisteredY || ByMoverPointer.Count == 0) return;
         Scope greek = CurrentScope(RequestScope.GreekOnly);
         Scope egypt = CurrentScope(RequestScope.EgyptOnly);
-        if (greek != Scope.Active && egypt != Scope.Active) return;
+        Scope custom = CustomMovers.Count != 0 ? CurrentScope(RequestScope.EnabledAllWorlds) : Scope.Inactive;
+        bool scanAll = greek == Scope.Active || egypt == Scope.Active;
+        if (!scanAll && custom != Scope.Active) return;
         _maintainingRegisteredY = true;
         try
         {
             // Setters may reenter an adapter and change Requests. Reuse storage and
             // validate each snapshot entry again; a replacement request is a new lease.
-            foreach (var request in ByMoverPointer.Values)
+            var source = scanAll ? ByMoverPointer : CustomMovers;
+            foreach (var request in source.Values)
             {
                 if (request.MoverPointer == IntPtr.Zero) continue;
-                bool active = request.Scope switch
+                bool active = request.EffectiveScope switch
                 {
                     RequestScope.GreekOnly => greek == Scope.Active,
                     RequestScope.EgyptOnly => egypt == Scope.Active,
+                    RequestScope.EnabledAllWorlds => request.HasCustomRoleY && custom == Scope.Active,
                     _ => false
                 };
                 if (active) LateSnapshot.Add(request);
@@ -414,13 +520,13 @@ internal static class GreekScaleScope
             {
                 Request request = LateSnapshot[i];
                 if (!Requests.TryGetValue(request.Key, out var current) || !ReferenceEquals(current, request)
-                    || request.Axes != 2 || (request.Owned & ~2) != 0
+                    || request.EffectiveAxes != 2 || (request.Owned & ~2) != 0
                     || (request.Pending != null && (request.Pending.Value.Owned & ~2) != 0)
                     || frame < request.NextLateRetryFrame) continue;
                 try
                 {
                     // An unchanged receipt needs no native identity or Embarkee lookup.
-                    if ((request.Owned & 2) != 0 && request.Pending == null && request.Written.y == request.Desired.y
+                    if ((request.Owned & 2) != 0 && request.Pending == null && request.Written.y == request.EffectiveY
                         && HasExpectedY(request)) continue;
                     Mover mover = request.Mover;
                     if (mover == null || mover.Pointer != request.MoverPointer
@@ -455,7 +561,7 @@ internal static class GreekScaleScope
                     if (embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable)) continue;
                     // Recheck scope at the write boundary after native getters. X/Z
                     // remain the values read by the existing ownership transaction.
-                    if (CurrentScope(request.Scope) != Scope.Active) continue;
+                    if (CurrentScope(request.EffectiveScope) != Scope.Active) continue;
                     ReconcileCoreVerified(request, Scope.Active);
                 }
                 catch (Exception e) { ReportFailure(e); DeferLate(request); }
@@ -496,6 +602,14 @@ internal static class GreekScaleScope
 #endif
         if (!Identify(target, out var key) || !Requests.TryGetValue(key, out var request)) return;
         request.Axes = 0;
+        if (request.HasCustomRoleY)
+        {
+            // A legacy role transition releases its calibration, while the live
+            // role override remains until the new classification is known.
+            request.NativeBaselineAxes = 0;
+            request.CustomRoleMoverOnly = true;
+            return;
+        }
         UnbindMover(request);
         if (Reconcile(request, Scope.Inactive)) RemoveRequest(request);
     }
@@ -620,14 +734,14 @@ internal static class GreekScaleScope
         for (int axis = 0; axis < 3; axis++)
         {
             int bit = 1 << axis;
-            if (scope == Scope.Active && (request.Axes & bit) != 0)
+            if (scope == Scope.Active && (request.EffectiveAxes & bit) != 0)
             {
                 // Preserve the original before our first write, including across native
                 // Mover resets. Never assume that original is one.
                 if ((write.Owned & bit) == 0)
                     write.Original[axis] = (request.NativeBaselineAxes & bit) != 0
                         ? request.NativeBaseline[axis] : current[axis];
-                write.Result[axis] = request.Desired[axis];
+                write.Result[axis] = axis == 1 ? request.EffectiveY : request.Desired[axis];
                 write.Written[axis] = write.Result[axis];
                 write.Owned |= bit;
             }
@@ -646,7 +760,7 @@ internal static class GreekScaleScope
             if (!_loggedWrite && scope == Scope.Active)
             {
                 _loggedWrite = true;
-                string scopeName = request.Scope switch
+                string scopeName = request.EffectiveScope switch
                 {
                     RequestScope.GreekOnly => "Greek",
                     RequestScope.EgyptOnly => "Egypt",
@@ -665,6 +779,9 @@ internal static class GreekScaleScope
     {
 #if !ANDROID
         ScaleRegistryHolder.RetryPendingCreation();
+#endif
+#if IL2CPP && !ANDROID
+        EnsureCustomRoleDriver();
 #endif
         Scope greek = CurrentScope(RequestScope.GreekOnly);
         Scope egypt = CurrentScope(RequestScope.EgyptOnly);
@@ -692,7 +809,7 @@ internal static class GreekScaleScope
         foreach (var pair in Requests)
         {
             Request request = pair.Value;
-            var (scope, changed) = request.Scope switch
+            var (scope, changed) = request.EffectiveScope switch
             {
                 RequestScope.EgyptOnly => (egypt, egyptChanged),
                 RequestScope.EnabledAllWorlds => (enabled, enabledChanged),
@@ -703,7 +820,7 @@ internal static class GreekScaleScope
             else if (life == Liveness.Deferred) _pending = true;
             else if (changed || retry)
             {
-                if (Reconcile(request, scope) && scope != Scope.Unknown && request.Axes == 0
+                if (Reconcile(request, scope) && scope != Scope.Unknown && request.EffectiveAxes == 0
                     && request.Owned == 0 && request.Pending == null)
                     dead.Add(request);
             }
