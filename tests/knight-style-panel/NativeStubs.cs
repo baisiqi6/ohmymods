@@ -164,11 +164,24 @@ namespace UnityEngine
 
     internal sealed class GUIStyle
     {
+        internal float CalcHeight(GUIContent content, float width)
+        {
+            int charsPerLine = Math.Max(1, (int)(width / 10f));
+            int lines = 0;
+            foreach (string line in content.text.Split('\n'))
+                lines += Math.Max(1, (line.Length + charsPerLine - 1) / charsPerLine);
+            return 22f * lines;
+        }
+
+        internal (float x, float y) CalcSize(GUIContent content) => (content.text.Length * 10f, 22f);
     }
 
     internal sealed class GUIContent
     {
-        internal static readonly GUIContent none = new GUIContent();
+        internal static readonly GUIContent none = new GUIContent(string.Empty);
+        internal string text;
+
+        internal GUIContent(string text) => this.text = text;
     }
 
     internal static class GUI
