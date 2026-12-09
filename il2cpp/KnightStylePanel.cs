@@ -239,8 +239,8 @@ internal sealed class KnightStylePanelCore
 internal static class KnightStylePanel
 {
     private const int StyleCount = KnightStylePanelCore.StyleCount;
-    private const float RowHeight = 32f;
-    private const float SectionHeight = 390f;
+    private const float RowHeight = 36f;
+    private const float RowControlHeight = 30f;
     private const float PreviewSize = 26f;
 
     private static readonly string[] StyleNames = { "中世纪", "死地", "幕府", "希腊", "北境", "埃及" };
@@ -255,6 +255,7 @@ internal static class KnightStylePanel
 
     private static readonly KnightStylePanelCore Core = new KnightStylePanelCore();
     private static readonly Texture2D[] Previews = new Texture2D[StyleCount];
+    private static GUIContent _measureContent;
     private static Texture2D[] _placeholders;
     private static bool _sectionVisible, _needsRefresh = true, _refreshed, _allReroll;
     private static bool _hasBinding, _contextUnresolved = true;
@@ -360,6 +361,39 @@ internal static class KnightStylePanel
         bool sectionDisabled = !host || online;
         bool ready = !sectionDisabled && _refreshed && _blocked == null;
 
+        string badge = _refreshed ? "已确认 " + ConfirmedTotal() + " / 骑士 " + _scanKnights : "未就绪";
+        var badgeSize = valueBox.CalcSize(MeasureContent(badge));
+        float maxBadgeWidth = Math.Max(140f, width * 0.48f);
+        float badgeWidth = Math.Min(maxBadgeWidth, Math.Max(210f, MathF.Ceiling(badgeSize.x + 24f)));
+        float badgeHeight = Math.Max(32f, MathF.Ceiling(badgeSize.y + 4f));
+        float textWidth = width - 32f;
+        int defaultStyle = ResolveCurrentDefaultStyle();
+        string subtitle = "六行 + 剩余池 = 本岛可分配骑士（tag=Knight）；+ 仅池内可取、− 仅本行有数可退。点「应用」时剩余全部归入"
+            + StyleNames[defaultStyle] + "。";
+        float subtitleHeight = MeasureHeight(muted, subtitle, textWidth, 28f);
+
+        string pool = "剩余名额  " + Core.Pool.ToString(CultureInfo.InvariantCulture);
+        // HUD 骑士计数节奏与面板会话刷新不同，短暂不一致时提示计数时差。
+        if (_hudKnights >= 0 && _hudKnights != _scanKnights)
+            pool += "     HUD 骑士计数 " + _hudKnights.ToString(CultureInfo.InvariantCulture) + "（刷新时差）";
+        float poolWidth = width - 36f;
+        float poolHeight = MeasureHeight(muted, pool, poolWidth, 28f);
+
+        string footer;
+        if (!host) footer = "客机不可用：身份与表现由主机同步。";
+        else if (online) footer = "联机模式暂不开放（单机/本地主机专用）。";
+        else if (_blocked != null) footer = _blocked;
+        else if (_status != null) footer = _status;
+        else footer = "应用后立即生效并复用既有风格表现；写入发生在下一次原生保存（保存前退出=本会话内有效）。";
+        float footerHeight = MeasureHeight(muted, footer, textWidth, 44f);
+
+        float subtitleTop = 10f + badgeHeight + 8f;
+        float rowsTop = subtitleTop + subtitleHeight + 6f;
+        float poolTop = rowsTop + StyleCount * RowHeight + 2f;
+        float actionsTop = poolTop + poolHeight + 4f;
+        float footerTop = actionsTop + RowControlHeight + 8f;
+        float sectionHeight = footerTop + footerHeight + 8f;
+
         bool savedEnabled = GUI.enabled;
         Color savedColor = GUI.color;
         try
@@ -369,64 +403,45 @@ internal static class KnightStylePanel
                 GUI.enabled = false;
                 GUI.color = new Color(0.62f, 0.62f, 0.62f, 1f);
             }
-            GUI.Box(new Rect(0f, y, width, SectionHeight), GUIContent.none, card);
+            GUI.Box(new Rect(0f, y, width, sectionHeight), GUIContent.none, card);
 
-            GUI.Label(new Rect(14f, y + 8f, width - 250f, 32f), "骑士风格分配", label);
-            GUI.Box(new Rect(width - 224f, y + 10f, 210f, 30f),
-                _refreshed ? "已确认 " + ConfirmedTotal() + " / 骑士 " + _scanKnights : "未就绪", valueBox);
-            int defaultStyle = ResolveCurrentDefaultStyle();
-            GUI.Label(new Rect(16f, y + 40f, width - 32f, 26f),
-                "六行 + 剩余池 = 本岛可分配骑士（tag=Knight）；+ 仅池内可取、− 仅本行有数可退。点「应用」时剩余全部归入"
-                + StyleNames[defaultStyle] + "。",
-                muted);
+            GUI.Label(new Rect(14f, y + 8f, width - badgeWidth - 40f, 34f), "骑士风格分配", label);
+            GUI.Box(new Rect(width - 14f - badgeWidth, y + 10f, badgeWidth, badgeHeight), badge, valueBox);
+            GUI.Label(new Rect(16f, y + subtitleTop, textWidth, subtitleHeight), subtitle, muted);
 
             float xMinus = width - 188f, xCount = width - 152f, xPlus = width - 82f;
-            float ry = y + 72f;
             for (int style = 0; style < StyleCount; style++)
             {
-                DrawPreview(style, new Rect(18f, ry + 3f, PreviewSize, PreviewSize));
-                GUI.Label(new Rect(52f, ry + 2f, 150f, 26f), StyleNames[style], label);
+                float rowY = y + rowsTop + style * RowHeight;
+                float controlY = rowY + (RowHeight - RowControlHeight) / 2f;
+                DrawPreview(style, new Rect(18f, rowY + (RowHeight - PreviewSize) / 2f, PreviewSize, PreviewSize));
+                GUI.Label(new Rect(52f, controlY, 150f, RowControlHeight), StyleNames[style], label);
 
                 bool previous = GUI.enabled;
                 GUI.enabled = previous && !sectionDisabled && Core.CanRemove(style);
-                if (GUI.Button(new Rect(xMinus, ry + 2f, 30f, 26f), "−", button)) Core.Remove(style);
+                if (GUI.Button(new Rect(xMinus, controlY, 30f, RowControlHeight), "−", button)) Core.Remove(style);
                 GUI.enabled = previous;
-                GUI.Box(new Rect(xCount, ry + 2f, 64f, 26f), Core.Target(style).ToString(CultureInfo.InvariantCulture), valueBox);
+                GUI.Box(new Rect(xCount, controlY, 64f, RowControlHeight), Core.Target(style).ToString(CultureInfo.InvariantCulture), valueBox);
                 GUI.enabled = previous && !sectionDisabled && Core.CanAdd(style) && PatchRoles_KnightStyle.IsStyleAvailable(style);
-                if (GUI.Button(new Rect(xPlus, ry + 2f, 30f, 26f), "+", button)) Core.Add(style);
+                if (GUI.Button(new Rect(xPlus, controlY, 30f, RowControlHeight), "+", button)) Core.Add(style);
                 GUI.enabled = previous;
-
-                ry += RowHeight;
             }
 
-            string pool = "剩余名额  " + Core.Pool.ToString(CultureInfo.InvariantCulture);
-            // 2026-09-24：HUD 骑士行已不含侍从（侍从独立行）；此脚注只解释刷新时差导致的
-            // 短暂差 1（面板会话刷新 vs HUD 1 秒节奏、TryVerifyPanelKnight 未就绪的真骑士）。
-            if (_hudKnights >= 0 && _hudKnights != _scanKnights)
-                pool += "     HUD 骑士计数 " + _hudKnights.ToString(CultureInfo.InvariantCulture) + "（刷新时差）";
-            GUI.Label(new Rect(18f, ry + 2f, width - 36f, 26f), pool, muted);
-            ry += 32f;
+            GUI.Label(new Rect(18f, y + poolTop, poolWidth, poolHeight), pool, muted);
 
+            float actionsY = y + actionsTop;
             bool previousEnabled = GUI.enabled;
             GUI.enabled = previousEnabled && ready && Core.Pool > 0;
-            if (GUI.Button(new Rect(18f, ry, 130f, 30f), "均分剩余", button))
+            if (GUI.Button(new Rect(18f, actionsY, 130f, RowControlHeight), "均分剩余", button))
                 Core.SpreadEvenly(PatchRoles_KnightStyle.IsStyleAvailable);
             GUI.enabled = previousEnabled && ready;
-            if (GUI.Button(new Rect(156f, ry, 170f, 30f), _allReroll ? "全部重洗：开" : "全部重洗：关",
+            if (GUI.Button(new Rect(156f, actionsY, 170f, RowControlHeight), _allReroll ? "全部重洗：开" : "全部重洗：关",
                     _allReroll ? activeButton : button)) _allReroll = !_allReroll;
-            if (GUI.Button(new Rect(width - 132f, ry, 114f, 30f), "应用", activeButton)) Apply();
+            if (GUI.Button(new Rect(width - 132f, actionsY, 114f, RowControlHeight), "应用", activeButton)) Apply();
             GUI.enabled = previousEnabled;
-            ry += 38f;
 
-            string footer;
-            if (!host) footer = "客机不可用：身份与表现由主机同步。";
-            else if (online) footer = "联机模式暂不开放（单机/本地主机专用）。";
-            else if (_blocked != null) footer = _blocked;
-            else if (_status != null) footer = _status;
-            else footer = "应用后立即生效并复用既有风格表现；写入发生在下一次原生保存（保存前退出=本会话内有效）。";
-            GUI.Label(new Rect(16f, ry, width - 32f, 46f), footer, muted);
-
-            y += SectionHeight + 12f;
+            GUI.Label(new Rect(16f, y + footerTop, textWidth, footerHeight), footer, muted);
+            y += sectionHeight + 12f;
         }
         finally
         {
@@ -434,6 +449,16 @@ internal static class KnightStylePanel
             GUI.color = savedColor;
         }
     }
+
+    private static GUIContent MeasureContent(string text)
+    {
+        if (_measureContent == null) _measureContent = new GUIContent(text);
+        else _measureContent.text = text;
+        return _measureContent;
+    }
+
+    private static float MeasureHeight(GUIStyle style, string text, float width, float minHeight)
+        => Math.Max(minHeight, MathF.Ceiling(style.CalcHeight(MeasureContent(text), width) + 4f));
 
     private static void DrawPreview(int style, Rect rect)
     {

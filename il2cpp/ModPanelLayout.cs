@@ -1,0 +1,139 @@
+using System;
+#if !ANDROID && !MOD_PANEL_LAYOUT_GEOMETRY_ONLY
+using UnityEngine;
+#endif
+
+namespace KingdomEnhancedMod;
+
+internal static class ModPanelLayout
+{
+    internal const float PanelMargin = 24f;
+    internal const float MinTabWidth = 148f;
+    internal const float TabHeight = 40f;
+    internal const float GapX = 8f;
+    internal const float GapY = 8f;
+    internal const float MinCardHeight = 122f;
+    internal const float CardGap = 12f;
+
+    internal readonly struct TabGrid
+    {
+        private readonly int _tabCount, _maxRowSize, _largerRows;
+        private readonly float _top, _tabWidth;
+
+        internal float ViewportTop { get; }
+
+        internal TabGrid(float panelWidth, float topY, int tabCount)
+        {
+            _tabCount = tabCount;
+            _top = topY;
+            _maxRowSize = _largerRows = 0;
+            _tabWidth = 0f;
+            ViewportTop = topY + 12f;
+            if (tabCount <= 0) return;
+
+            float availableWidth = Math.Max(0f, panelWidth - 2f * PanelMargin);
+            int maxCols = Math.Clamp((int)MathF.Floor((availableWidth + GapX) / (MinTabWidth + GapX)), 1, tabCount);
+            int rows = 1 + (tabCount - 1) / maxCols;
+            _maxRowSize = 1 + (tabCount - 1) / rows;
+            _largerRows = tabCount % rows;
+            _tabWidth = (availableWidth - GapX * (_maxRowSize - 1)) / _maxRowSize;
+            ViewportTop = topY + rows * TabHeight + (rows - 1) * GapY + 12f;
+        }
+
+        internal (float X, float Y, float Width, float Height) TabRect(int index)
+        {
+            if (index < 0 || index >= _tabCount) throw new ArgumentOutOfRangeException(nameof(index));
+
+            int row = index / _maxRowSize;
+            int col = index % _maxRowSize;
+            int largerRowTabs = _largerRows * _maxRowSize;
+            if (_largerRows > 0 && index >= largerRowTabs)
+            {
+                int offset = index - largerRowTabs;
+                int rowSize = _maxRowSize - 1;
+                row = _largerRows + offset / rowSize;
+                col = offset % rowSize;
+            }
+
+            return (PanelMargin + col * (_tabWidth + GapX), _top + row * (TabHeight + GapY), _tabWidth, TabHeight);
+        }
+    }
+
+    internal static float BadgeWidth(float cardWidth, float measuredWidth)
+    {
+        float maxWidth = cardWidth * 0.44f;
+        return Math.Clamp(measuredWidth + 24f, Math.Min(162f, maxWidth), maxWidth);
+    }
+
+    internal readonly struct CardRows
+    {
+        internal readonly float ControlTop, HelpTop, Height;
+
+        internal CardRows(float titleHeight, float badgeHeight, float statusHeight, float helpHeight)
+        {
+            ControlTop = Math.Max(51f, Math.Max(10f + titleHeight, 12f + badgeHeight) + 7f);
+            HelpTop = ControlTop + Math.Max(37f, statusHeight + 8f);
+            Height = Math.Max(MinCardHeight, HelpTop + helpHeight + 6f);
+        }
+    }
+
+#if !ANDROID && !MOD_PANEL_LAYOUT_GEOMETRY_ONLY
+    private static GUIContent _measureContent;
+    private static GUIStyle _wrappedValueSource;
+    private static GUIStyle _wrappedValue;
+
+    private static GUIContent MeasureContent(string text)
+    {
+        if (_measureContent == null) _measureContent = new GUIContent(text);
+        else _measureContent.text = text;
+        return _measureContent;
+    }
+
+    internal static Vector2 MeasureTextSize(GUIStyle style, string text)
+        => ModPanelStyles.MeasureSize(style, MeasureContent(text));
+
+    internal static float MeasureTextHeight(GUIStyle style, string text, float width, float minHeight)
+        => Math.Max(minHeight, MathF.Ceiling(style.CalcHeight(MeasureContent(text), width) + 4f));
+
+    // Advances the card cursor and returns the position of the controls within this card.
+    internal static float DrawWideCard(ref float y, float width, string title, string value, string help,
+        ModPanelStyles styles, string inlineStatus = null)
+    {
+        const float statusX = 190f;
+        float statusWidth = width - 208f;
+        float helpWidth = width - 32f;
+        float helpHeight = MeasureTextHeight(styles.MutedLabel, help, helpWidth, 28f);
+        float statusHeight = string.IsNullOrEmpty(inlineStatus) ? 0f
+            : MeasureTextHeight(styles.MutedLabel, inlineStatus, statusWidth, 31f);
+
+        Vector2 valueSize = MeasureTextSize(styles.Value, value);
+        float valueWidth = BadgeWidth(width, valueSize.x);
+        float titleWidth = width - valueWidth - 46f;
+        float titleHeight = MeasureTextHeight(styles.NarrowLabel, title, titleWidth, 34f);
+        float valueHeight = Math.Max(32f, MathF.Ceiling(valueSize.y + 4f));
+        GUIStyle valueStyle = styles.Value;
+        if (valueSize.x > valueWidth)
+        {
+            // When the width cap is reached, grow vertically while keeping room for the title.
+            if (_wrappedValue == null || !ReferenceEquals(_wrappedValueSource, styles.Value))
+            {
+                _wrappedValueSource = styles.Value;
+                _wrappedValue = new GUIStyle(styles.Value) { wordWrap = true };
+            }
+            valueStyle = _wrappedValue;
+            valueHeight = MeasureTextHeight(valueStyle, value, valueWidth, valueHeight);
+        }
+
+        var rows = new CardRows(titleHeight, valueHeight, statusHeight, helpHeight);
+        float controlY = y + rows.ControlTop;
+        GUI.Box(new Rect(0f, y, width, rows.Height), GUIContent.none, styles.Card);
+        GUI.Label(new Rect(14f, y + 10f, titleWidth, titleHeight), title, styles.NarrowLabel);
+        GUI.Box(new Rect(width - valueWidth - 18f, y + 12f, valueWidth, valueHeight), value, valueStyle);
+        if (statusHeight > 0f)
+            GUI.Label(new Rect(statusX, controlY, statusWidth, statusHeight), inlineStatus, styles.MutedLabel);
+        GUI.Label(new Rect(16f, y + rows.HelpTop, helpWidth, helpHeight), help, styles.MutedLabel);
+        y += rows.Height + CardGap;
+        return controlY;
+    }
+#endif
+}

@@ -273,11 +273,21 @@ namespace KnightStylePanelTests
                     var units = Knights.Loaded(23600, 6);
                     UnitScanCache.TestKnights = Knights.ArrayOf(units);
                     KnightStylePanel.Refresh();
-                    UnityEngine.GUI.Click = (rect, text) => text == "+" && rect.y == 234f;
+                    int plusRows = 0;
+                    float lastPlusY = 0f;
+                    UnityEngine.GUI.Click = (rect, text) =>
+                    {
+                        if (text != "+") return false;
+                        Check.Equal(30f, rect.height, "stepper reserves the full text height");
+                        if (plusRows > 0) Check.Equal(36f, rect.y - lastPlusY, "steppers are spaced one row apart");
+                        lastPlusY = rect.y;
+                        return ++plusRows == 6;
+                    };
                     DrawPanel();
                     Check.Equal(1, KnightStylePanel.Session.Target(5), "sixth plus works with Egypt assets");
                     Check.True(KnightStylePanel.Session.Remove(5), "return the assigned knight to the pool");
                     PatchRoles_KnightStyle.UnavailableStyles.Add(5);
+                    UnityEngine.GUI.Click = (rect, text) => text == "+" && rect.y == lastPlusY;
                     DrawPanel();
                     Check.Equal(0, KnightStylePanel.Session.Target(5), "unavailable Egypt plus is disabled");
                     Check.Equal(6, KnightStylePanel.Session.Pool, "disabled plus does not consume pool");
@@ -373,12 +383,16 @@ namespace KnightStylePanelTests
                     UnityEngine.GUIStyle style = new UnityEngine.GUIStyle();
                     float y = 0f;
                     KnightStylePanel.DrawSection(ref y, 900f, style, style, style, style, style, style);
-                    Check.Equal(402f, y, "six rows, footer and padding advance the cursor");
+                    Check.True(y >= 436f, "six roomier rows, footer and padding advance the cursor");
 
                     KnightStylePanel.SetPreview(0, new UnityEngine.Texture2D(24, 24));
                     float y2 = 0f;
                     KnightStylePanel.DrawSection(ref y2, 900f, style, style, style, style, style, style);
                     Check.Equal(y, y2, "preview swap does not change the layout");
+
+                    float narrowY = 0f;
+                    KnightStylePanel.DrawSection(ref narrowY, 460f, style, style, style, style, style, style);
+                    Check.True(narrowY > y, "wrapped subtitle grows the section before the next card");
                 }
             });
         }
