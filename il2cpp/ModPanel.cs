@@ -74,6 +74,9 @@ public class ModPanel : MonoBehaviour
         try { WorldConfigProfiles.Tick(); } catch { }
         PatchUI_PanelFocus.Tick();
         PatchDiag_FrameWatch.Tick();
+#if IL2CPP && !ANDROID
+        FarmCatMovement.Tick();
+#endif
         // 外墙工匠持久驱动（issue-86）：不按面板开关或游戏状态过滤；世界/权限/异常与限流日志由 runtime 自理。
 #if IL2CPP
         WallEngineerRuntime.Tick(Managers.Inst, Il2CppFastRead.TimeNow());
