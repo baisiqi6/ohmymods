@@ -1268,7 +1268,8 @@ internal static class HeroArcherVisuals
             Transform body = state.Root != null ? state.Root.transform : null;
             if (body == null) return false;
 #endif
-            body.localScale = new Vector3(HeroArcherMotion.VisualScale, HeroArcherMotion.VisualScale, 1f);
+            float scale = HeroArcherMotion.CurrentVisualScale;
+            body.localScale = new Vector3(scale, scale, 1f);
 
             HeroArcherCloth.Handle cloth = state.Cloth;
             if (cloth == null || cloth.RootTransform == null) return false;
@@ -1283,11 +1284,11 @@ internal static class HeroArcherVisuals
             // Leisure artwork has a fixed shoulder/neck line. Its 0..15 sheet indices
             // must never be interpreted as the native 31-pose atlas indices.
             float lift = (state.LastLeisureFrame >= 0 ? 0 : HeroArcherPoseAtlas.TorsoLiftPixels(state.LastFrame))
-                * HeroArcherMotion.VisualScale / HeroArcherPoseAtlas.PixelsPerUnit;
+                * scale / HeroArcherPoseAtlas.PixelsPerUnit;
             cloth.RootTransform.localPosition = new Vector3(anchor.x, anchor.y + lift, origin.z);
             cloth.RootTransform.localScale = new Vector3(
-                flip ? -HeroArcherMotion.VisualScale : HeroArcherMotion.VisualScale,
-                HeroArcherMotion.VisualScale,
+                flip ? -scale : scale,
+                scale,
                 1f);
             return true;
         }
