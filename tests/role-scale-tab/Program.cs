@@ -23,6 +23,39 @@ static void World(int index)
 static void Custom(Mover mover, float y) =>
     GreekScaleScope.ApplyCustomRoleY(mover.transform, mover, y);
 
+Check("portrait alpha bounds use bottom-up rows and a strict threshold", () =>
+{
+    byte[] alpha = new byte[24];
+    alpha[0] = 10;
+    alpha[1 * 6 + 2] = 11;
+    alpha[2 * 6 + 4] = 255;
+    Equal((2, 1, 3, 2), RolePortraitLayout.FindAlphaBounds(alpha, 6, 4));
+    Equal((4, 2, 1, 1), RolePortraitLayout.FindAlphaBounds(alpha, 6, 4, 11));
+    Equal((0, 0, 0, 0), RolePortraitLayout.FindAlphaBounds(alpha, 6, 4, 255));
+    Equal((0, 0, 0, 0), RolePortraitLayout.FindAlphaBounds(alpha, 6, 5));
+});
+Check("portrait fit preserves aspect ratio and keeps wide portraits grounded", () =>
+{
+    Equal((22f, 28f, 20f, 40f), RolePortraitLayout.FitUniformHeight(12, 24, 10, 20, 44, 48, 40));
+    Equal((12f, 28f, 40f, 40f), RolePortraitLayout.FitUniformHeight(30, 30, 10, 20, 44, 48, 40));
+    Equal((10f, 46f, 44f, 22f), RolePortraitLayout.FitUniformHeight(80, 40, 10, 20, 44, 48, 40));
+});
+Check("hero shoulder keeps its horizontal anchor at nondefault heights", () =>
+{
+    var normal = HeroArcherMotion.ClothRootLocal(0, 0, false);
+    try
+    {
+        HeroArcherMotion.ScaleMultiplierProvider = () => 1.5f;
+        var facingRight = HeroArcherMotion.ClothRootLocal(0, 0, false);
+        var facingLeft = HeroArcherMotion.ClothRootLocal(0, 0, true);
+        Equal(normal.X, facingRight.X);
+        Equal(-normal.X, facingLeft.X);
+        Equal(normal.Y * 1.5f, facingRight.Y);
+        Equal(facingRight.Y, facingLeft.Y);
+    }
+    finally { HeroArcherMotion.ScaleMultiplierProvider = null; }
+});
+
 Check("all-world Y, facing and depth preserved, custom-only reset", () =>
 {
     World(1);

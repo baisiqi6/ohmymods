@@ -184,7 +184,7 @@ internal static class CoinCourierVisuals
             transform.SetParent(parent, false);
             transform.localPosition = Vector3.zero;
             float multiplier = ScaleMultiplierProvider?.Invoke() ?? 1f;
-            transform.localScale = new Vector3(AppearanceScaleX * multiplier, AppearanceScaleY * multiplier, 1f);
+            transform.localScale = new Vector3(AppearanceScaleX, AppearanceScaleY * multiplier, 1f);
             SpriteRenderer renderer = root.AddComponent<SpriteRenderer>();
             if (renderer == null)
             {
@@ -227,7 +227,7 @@ internal static class CoinCourierVisuals
             // 每帧绝对赋值（含朝向镜像）：不累乘、不依赖旧 scale，Z 恒 1。
             float multiplier = ScaleMultiplierProvider?.Invoke() ?? 1f;
             float facingX = facingRight ? AppearanceScaleX : -AppearanceScaleX;
-            view.Transform.localScale = new Vector3(facingX * multiplier, AppearanceScaleY * multiplier, 1f);
+            view.Transform.localScale = new Vector3(facingX, AppearanceScaleY * multiplier, 1f);
             view.Renderer.enabled = visible;
             if (!visible)
             {

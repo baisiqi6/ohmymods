@@ -20,7 +20,7 @@ internal static class HeroArcherMotion
     /// 0.70×32/24×0.95 ≈ 0.886667（最高站姿 = 0.665；普通/休闲立姿 23px ≈ 0.637292）。</summary>
     internal const float VisualScale = 0.70f * 32f / 24f * 0.95f;
     internal static Func<float> ScaleMultiplierProvider = null;
-    internal static float CurrentVisualScale => VisualScale * (ScaleMultiplierProvider?.Invoke() ?? 1f);
+    internal static float CurrentVisualScaleY => VisualScale * (ScaleMultiplierProvider?.Invoke() ?? 1f);
 
     /// <summary>布料像素→单位换算，与 HeroArcherClothMath.PixelsPerUnit 同源规则（1px = 1/32）。</summary>
     internal const float ClothPixelsPerUnit = 32f;
@@ -56,9 +56,8 @@ internal static class HeroArcherMotion
     /// </summary>
     internal static (float X, float Y) ClothRootLocal(float originX, float originY, bool flipX)
     {
-        float scale = CurrentVisualScale;
-        float offsetX = (flipX ? -ShoulderOffsetPixelsX : ShoulderOffsetPixelsX) / ClothPixelsPerUnit * scale;
-        float offsetY = ShoulderHeightPixels / ClothPixelsPerUnit * scale;
+        float offsetX = (flipX ? -ShoulderOffsetPixelsX : ShoulderOffsetPixelsX) / ClothPixelsPerUnit * VisualScale;
+        float offsetY = ShoulderHeightPixels / ClothPixelsPerUnit * CurrentVisualScaleY;
         return (originX + offsetX, originY + offsetY);
     }
 }

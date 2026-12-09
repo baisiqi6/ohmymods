@@ -71,7 +71,7 @@ internal static class MusketeerVisuals
         internal SpriteRenderer Own;
         internal SpriteRenderer Native;
         internal bool HidNative;
-        internal float AppliedScale;
+        internal float AppliedScaleY;
         internal int LastFrame = -1;
         internal int LastLeisureFrame = -1;
         internal int LeisureFrame = -1;
@@ -380,9 +380,9 @@ internal static class MusketeerVisuals
             state.Root.transform.SetParent(anchor, false);
             state.Root.transform.localPosition = Vector3.zero;
             state.Root.transform.localRotation = Quaternion.identity;
-            // 外观统一 0.9（XY；Z 保持 1 不动深度）：绝对值赋值，绝不逐次自乘。
-            state.AppliedScale = MusketeerAtlas.CurrentAppearanceScale;
-            state.Root.transform.localScale = new Vector3(state.AppliedScale, state.AppliedScale, 1f);
+            // 自有外观宽度固定，角色倍率只作用于高度。
+            state.AppliedScaleY = MusketeerAtlas.CurrentAppearanceScaleY;
+            state.Root.transform.localScale = new Vector3(MusketeerAtlas.AppearanceScale, state.AppliedScaleY, 1f);
 
             CopyRendererLook(state);
             Visuals[goId] = state;
@@ -427,17 +427,17 @@ internal static class MusketeerVisuals
             if (frame == _lastSyncedFrame) return;
             _lastSyncedFrame = frame;
 
-            float scale = MusketeerAtlas.CurrentAppearanceScale;
+            float scaleY = MusketeerAtlas.CurrentAppearanceScaleY;
             Scratch.Clear();
             foreach (KeyValuePair<int, VisualState> pair in Visuals) Scratch.Add(pair.Key);
             for (int i = 0; i < Scratch.Count; i++)
             {
                 if (!Visuals.TryGetValue(Scratch[i], out VisualState state)) continue;
                 if (!Valid(state)) { RemoveByKey(state.GoId); continue; }
-                if (state.AppliedScale != scale)
+                if (state.AppliedScaleY != scaleY)
                 {
-                    state.Root.transform.localScale = new Vector3(scale, scale, 1f);
-                    state.AppliedScale = scale;
+                    state.Root.transform.localScale = new Vector3(MusketeerAtlas.AppearanceScale, scaleY, 1f);
+                    state.AppliedScaleY = scaleY;
                 }
                 CopyRendererLook(state);
                 ApplyNativePose(state);

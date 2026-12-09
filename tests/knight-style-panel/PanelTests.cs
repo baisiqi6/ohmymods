@@ -385,9 +385,25 @@ namespace KnightStylePanelTests
                     KnightStylePanel.DrawSection(ref y, 900f, style, style, style, style, style, style);
                     Check.True(y >= 436f, "six roomier rows, footer and padding advance the cursor");
 
-                    KnightStylePanel.SetPreview(0, new UnityEngine.Texture2D(24, 24));
+                    for (int i = 0; i < 6; i++)
+                        KnightStylePanel.SetPreview(i, new UnityEngine.Texture2D(8 + i * 4, 16 + i * 2));
                     float y2 = 0f;
-                    KnightStylePanel.DrawSection(ref y2, 900f, style, style, style, style, style, style);
+                    int drawn = 0;
+                    float previousBottom = 0f;
+                    ImGuiCompat.ObserveTexture = (rect, texture) =>
+                    {
+                        Check.Equal(28f, rect.height, "same visible standing height");
+                        Check.True(Math.Abs(rect.width / rect.height - (float)texture.width / texture.height) < .0001f,
+                            "preview keeps its source aspect ratio");
+                        Check.True(Math.Abs(rect.x + rect.width / 2f - 40f) < .0001f, "centered in the 44px slot");
+                        float bottom = rect.y + rect.height;
+                        if (drawn > 0) Check.Equal(36f, bottom - previousBottom, "same foot line within each row");
+                        previousBottom = bottom;
+                        drawn++;
+                    };
+                    try { KnightStylePanel.DrawSection(ref y2, 900f, style, style, style, style, style, style); }
+                    finally { ImGuiCompat.ObserveTexture = null; }
+                    Check.Equal(6, drawn, "all six previews are drawn");
                     Check.Equal(y, y2, "preview swap does not change the layout");
 
                     float narrowY = 0f;

@@ -8,6 +8,9 @@
   <ItemGroup>
     <Compile Include="../../il2cpp/GreekScaleScope.cs" Link="Production/GreekScaleScope.cs" />
     <Compile Include="../../il2cpp/RoleScaleCatalog.cs" Link="Production/RoleScaleCatalog.cs" />
+    <Compile Include="../../il2cpp/RolePortraitLayout.cs" Link="Production/RolePortraitLayout.cs" />
+    <Compile Include="../../il2cpp/HeroArcherMotion.cs" Link="Production/HeroArcherMotion.cs" />
+    <Compile Include="../../il2cpp/HeroArcherAnimation.cs" Link="Production/HeroArcherAnimation.cs" />
     <Compile Include="../greek-scale-scope/Stubs.cs" Link="ScaleStubs.cs" />
   </ItemGroup>
 </Project>

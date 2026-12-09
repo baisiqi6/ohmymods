@@ -126,13 +126,13 @@ internal static class MusketeerAtlas
     internal const float PivotPixelY = 2f;
 
     /// <summary>
-    /// 自有外观统一缩放（XY = 0.9、Z = 1；以既有脚点 pivot 为锚，绝对值赋值，绝不逐次自乘）：
+    /// 自有外观基准缩放（XY = 0.9、Z = 1），以既有脚点 pivot 为锚，角色倍率只作用于 Y。
     /// <see cref="MusketeerVisuals"/> 的 KEM_MusketeerSprite localScale 与
     /// <see cref="MusketeerCombat.TryComputeMuzzle"/> 的枪口本地偏移共用同一常量，所见与出膛严格一致。
     /// </summary>
     internal const float AppearanceScale = 0.9f;
     internal static Func<float> ScaleMultiplierProvider = null;
-    internal static float CurrentAppearanceScale => AppearanceScale * (ScaleMultiplierProvider?.Invoke() ?? 1f);
+    internal static float CurrentAppearanceScaleY => AppearanceScale * (ScaleMultiplierProvider?.Invoke() ?? 1f);
 
     internal const int IdleFirstFrame = 0;
     internal const int WalkFirstFrame = 12;
