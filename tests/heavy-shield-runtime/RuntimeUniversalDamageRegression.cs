@@ -129,8 +129,8 @@ internal static class RuntimeUniversalDamageRegression
             "false-mask Ogre long entry must block and charge instead of leaking HP");
         var trollGo=Source("witness owner",6);var troll=trollGo.AddComponent<Troll>();
         troll.Type=EnemyType.TrollWeak;trollGo.AddComponent<Damageable>();
-        HeavyShieldCombat.ObserveTrollIntent(troll,f.Damage);
-        using(var outer=HeavyShieldCombat.EnterTroll(troll,f.Damage))
+        HeavyShieldCombat.ObserveCollisionIntent(troll,f.Damage);
+        using(var outer=HeavyShieldCombat.EnterCollision(troll,f.Damage))
         {
             foreach(var kind in new[]{(DamageSource)(1<<25),DamageSource.Fire|DamageSource.Ogre})
             {
@@ -138,7 +138,7 @@ internal static class RuntimeUniversalDamageRegression
                 check(f.Damage.NativeCalls==0 && f.Damage.Health==health && Wear(f)==89,
                     "false-mask unknown/combined kinds and null source share charge window: "+kind);
             }
-            check(outer is HeavyShieldTrollScope scope && !scope.Blocked,
+            check(outer is HeavyShieldCollisionScope scope && !scope.Blocked,
                 "false-mask foreign kinds cannot acquire an outer Troll witness");
         }
         f.Damage.Allowed=true;f.Damage.ReceiveDamage(2,Source("other source",10),DamageSource.Fire);
@@ -223,13 +223,13 @@ internal static class RuntimeUniversalDamageRegression
         {
             using var f=new Fixture();Prepare(f);Guard(f);
             var go=Source("ordinary troll",6);var troll=go.AddComponent<Troll>();troll.Type=EnemyType.TrollWeak;go.AddComponent<Damageable>();
-            HeavyShieldCombat.ObserveTrollIntent(troll,f.Damage);
-            using var outer=HeavyShieldCombat.EnterTroll(troll,f.Damage);
+            HeavyShieldCombat.ObserveCollisionIntent(troll,f.Damage);
+            using var outer=HeavyShieldCombat.EnterCollision(troll,f.Damage);
             var source=Source(portal?"portal":"different troll",7);
             if(!portal) { source.AddComponent<Troll>().Type=EnemyType.TrollWeak;source.AddComponent<Damageable>(); }
             f.Damage.ReceiveDamage(1,source,portal?DamageSource.Ogre:DamageSource.Troll);
             check(f.Damage.NativeHits==0,"foreign source still protected");
-            check(outer is HeavyShieldTrollScope scope && !scope.Blocked,"foreign source cannot acquire outer witness");
+            check(outer is HeavyShieldCollisionScope scope && !scope.Blocked,"foreign source cannot acquire outer witness");
         }
     }
     static void PersistenceFailure(Action<bool,string> check)

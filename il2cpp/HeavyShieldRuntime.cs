@@ -26,6 +26,7 @@ internal static class HeavyShieldRuntime
         internal HeavyShieldCareerHandle Career;
         internal HeavyShieldBlockPolicy Policy = new();
         internal bool EnabledBefore, EnabledWrite, EmbarkBefore, EmbarkWrite, TargetOwned, Attached;
+        internal bool GrabbableBefore, GrabbableWrite, RecoveryDetachPending;
         internal bool Demoting, ExitConfirmed;
         internal bool ThreatKnown, Threatened, RepairUncertain, RepairWearPending;
         internal double LastThreatAt;
@@ -108,7 +109,7 @@ internal static class HeavyShieldRuntime
     private static long _activityWorld;
     private static int _activityLand = -1;
     private static readonly HashSet<string> ThreatFaults = new();
-    private static bool _logged;
+    private static readonly HashSet<string> LoggedFaults = new();
     /// <summary>
     /// Android 2.4 player 未编译 <c>Animator.GetFloat(string)</c> 的 ICall（pinned native 注册名
     /// <c>UnityEngine.Animator::GetFloatString_Injected</c> = 0/1）；int 重载
@@ -153,7 +154,7 @@ internal static class HeavyShieldRuntime
 #else
                 && !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth && ProgramDirector.IsMainSceneActive()
 #endif
-                && Managers.Inst?.world?.gameLayer != null; }
+                && CurrentLayer() != null; }
             catch { return false; }
         }
     }
@@ -326,6 +327,9 @@ internal static class HeavyShieldRuntime
                 || !OriginalSourceLife(e, e.TargetLife, out bool ended) || ended)
                 throw new InvalidOperationException("carrier life changed during suspension");
             if (e.Embarkee != null && e.EmbarkBefore) { e.EmbarkWrite = true; MutateCarrier(() => e.Embarkee.enabled = false); }
+            e.GrabbableBefore = e.Character.grabbable;
+            e.GrabbableWrite = true;
+            MutateCarrier(() => e.Character.grabbable = false);
             if (!Playing || carrier.enabled || !Stopped(carrier.behaviour) || !Stopped(carrier.shoot) || !Stopped(carrier.attack)
                 || !CleanCarrier(carrier) || !SameRoot(e) || !HeavyShieldIdentity.ValidateCareer(handle)
                 || !OriginalSourceLife(e, e.TargetLife, out ended) || ended) throw new InvalidOperationException("native suspension unconfirmed");
@@ -384,6 +388,12 @@ internal static class HeavyShieldRuntime
                 e.MoveOwned = false;
             }
             if (e.NativeOwned) { e.NativeBefore.Restore(e.Carrier, e.NativeWrite); e.NativeOwned = false; }
+            if (e.GrabbableWrite)
+            {
+                if (e.Character == null) return false;
+                MutateCarrier(() => e.Character.grabbable = e.GrabbableBefore);
+                e.GrabbableWrite = false;
+            }
             // Enable resumes by native Reset+Start, after our target registration has been returned.
             if (e.EmbarkWrite && e.Embarkee != null && !e.Embarkee.enabled)
             { MutateCarrier(() => e.Embarkee.enabled = e.EmbarkBefore); e.EmbarkWrite = false; }
@@ -447,8 +457,15 @@ internal static class HeavyShieldRuntime
 #else
                 if (e.Damage.isDead) { ObserveNativeDeath(e.Damage); continue; }
 #endif
+                if (e.RecoveryDetachPending)
+                {
+                    if (!e.RepairUncertain && !e.Policy.PendingBreak && !e.Policy.RetirementUnknown && !e.Demoting)
+                        DetachCarrier(e.Career);
+                    continue;
+                }
                 if (!e.Attached) continue;
                 if (e.Carrier.enabled || !Stopped(e.Carrier.behaviour) || !CleanCarrier(e.Carrier)) { DetachCarrier(e.Career); continue; }
+                if (e.Character.grabbable) MutateCarrier(() => e.Character.grabbable = false);
                 if (!HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, e.Career.Life))
                 {
                     e.Attached = false; e.Policy.EndBash();
@@ -458,17 +475,18 @@ internal static class HeavyShieldRuntime
                 if (e.Policy.PendingBreak) { if (advancing) Retire(e); continue; }
                 if (e.Career.World != world || e.Career.Land != land || !IsMaintenanceEligible(e)) continue;
                 if (advancing) RefreshThreats(e, false);
-                CurrentRoster.Add(e);
                 BannerCandidates.Add(new(e.Career.Receipt, e.Career.Life,
                     e.Career.Side == HeavyShieldQuota.Side.Left ? -1 : 1, e.Carrier.transform.position.x,
                     !e.Policy.BashActive && !HeavyShieldRepair.IsQueued(e.Career.Receipt, e.Career.Life)));
+                CurrentRoster.Add(e);
             }
-            catch (Exception ex) { Log("driver held: " + ex.GetType().Name); e.Attached = false; }
+            catch (Exception ex) { RecoverDriver(e, ex); }
         }
         HeavyShieldBanner.Tick(campaign, world, BannerCandidates, advancing);
         HeavyShieldRepair.Tick(world, CurrentRoster, advancing);
         if (!advancing || CurrentRoster.Count == 0) return;
-        var kingdom = Managers.Inst?.kingdom;
+        var managers = Managers.Inst;
+        var kingdom = managers != null ? managers.kingdom : null;
         var left = ReadGuardAnchor(kingdom, Side.Left);
         var right = ReadGuardAnchor(kingdom, Side.Right);
         foreach (var e in CurrentRoster)
@@ -481,8 +499,22 @@ internal static class HeavyShieldRuntime
                 { Move(e, e.Carrier.transform.position.x, 0f); continue; }
                 if (IsMaintenanceEligible(e)) Drive(e, left, right);
             }
-            catch (Exception ex) { Log("driver held: " + ex.GetType().Name); e.Attached = false; }
+            catch (Exception ex) { RecoverDriver(e, ex); }
         }
+    }
+    private static void RecoverDriver(Entry e, Exception fault)
+    {
+        Log("driver held: " + fault.GetType().Name);
+        // Pending break before Demote keeps this live entry so the next Tick still runs Retire.
+        if (e.Policy.PendingBreak && !e.Policy.RetirementUnknown && !e.Demoting) return;
+        // An issued/uncertain retirement or uncertain repair must keep its original credential.
+        if (!e.RepairUncertain && !e.Policy.RetirementUnknown && !e.Demoting)
+        {
+            if (DetachCarrier(e.Career)) return;
+            e.RecoveryDetachPending = true;
+        }
+        e.Attached = false;
+        HeavyShieldActorVisuals.Suspend(e.Carrier, e.Career.Life);
     }
     private static bool SameActivityOwner(in HeavyShieldCampaignToken campaign)
         => campaign.Guid == _activityCampaign.Guid && campaign.Global == _activityCampaign.Global
@@ -534,14 +566,16 @@ internal static class HeavyShieldRuntime
         }
         GameObject closest = null;
         float nearest = 3f;
+        bool bashTargetInRange = false;
         int count = Math.Min(e.EnemyCount, e.Enemies?.Length ?? 0);
         for (int i = 0; i < count; i++)
         {
             GameObject target = e.Enemies[i];
-            if (!IsOrdinaryEnemy(target, false)) continue;
+            if (!TryGetGroundEnemy(target, out var type)) continue;
             float dx = (target.transform.position.x - x) * e.Facing;
-            if (dx > 0f && dx < nearest && Math.Abs(target.transform.position.y - e.Carrier.transform.position.y) < 1.5f)
-            { closest = target; nearest = dx; }
+            if (!(dx > 0f && dx < 3f && Math.Abs(target.transform.position.y - e.Carrier.transform.position.y) < 1.5f)) continue;
+            if (dx < nearest) { closest = target; nearest = dx; }
+            if (!bashTargetInRange && dx <= .9f) bashTargetInRange = IsBashTarget(target, type);
         }
         bool guard = inBanner || closest != null || Math.Abs(home - x) < 0.15f;
         bool motionKnown = TryActualMotion(e, out HeavyShieldStance backMotion);
@@ -563,7 +597,7 @@ internal static class HeavyShieldRuntime
             if (guard && !ready) HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, HeavyShieldAction.Equip);
             else if (!guard && ready) HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, HeavyShieldAction.Stow);
         }
-        if (closest != null && nearest <= 0.9f && ready && presentation && e.Policy.TryBeginBash(now))
+        if (bashTargetInRange && ready && presentation && e.Policy.TryBeginBash(now))
         {
             if (!HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, HeavyShieldAction.Bash)) e.Policy.EndBash();
             Move(e, x, 0); return;
@@ -748,7 +782,7 @@ internal static class HeavyShieldRuntime
             {
                 var body = e.Mover.rigidbody;
                 var root = e.Carrier.gameObject;
-                var bodyRoot = body?.gameObject;
+                var bodyRoot = body != null ? body.gameObject : null;
                 if (bodyRoot == null || root == null || bodyRoot.Pointer != root.Pointer
                     || bodyRoot.GetInstanceID() != root.GetInstanceID()) return false;
                 speed = body.velocity.x;
@@ -768,7 +802,9 @@ internal static class HeavyShieldRuntime
     private static void Move(Entry e, float goal, float speed)
     {
         if (!HasNativeSourceLife(e.Carrier, e.Career.Life, false)) throw new InvalidOperationException("native mover life unconfirmed");
-        if (e.MoveOwned && !e.MoveWrite.Matches(e.Mover)) throw new InvalidOperationException("mover taken by another owner");
+        if (e.MoveOwned && !e.MoveWrite.Matches(e.Mover)
+            && (e.Mover.goalMode != Mover.GoalMode.Off || e.Mover._goalSpeed != 0f || !CleanCarrier(e.Carrier)))
+            throw new InvalidOperationException("mover taken by another owner");
         e.Mover.SetGoalNoHaglet(goal, speed);
         e.Mover.SetFacingMode(e.Facing < 0 ? Mover.FacingMode.Left : Mover.FacingMode.Right, null);
         e.MoveWrite = new(e.Mover); e.MoveOwned = true;
@@ -782,7 +818,8 @@ internal static class HeavyShieldRuntime
             {
                 var root = e.Enemies[i];
                 if (!Playing || !HasNativeSourceLife(e.Carrier, e.Career.Life, false)
-                    || !HeavyShieldActorVisuals.GuardReady(e.Carrier, e.Career.Life) || !IsOrdinaryEnemy(root, false)) continue;
+                    || !HeavyShieldActorVisuals.GuardReady(e.Carrier, e.Career.Life)
+                    || !TryGetGroundEnemy(root, out var type) || !IsBashTarget(root, type)) continue;
                 Vector3 delta = root.transform.position - e.Carrier.transform.position;
                 if (delta.x * e.Facing < 0f || Math.Abs(delta.x) > 1.2f || Math.Abs(delta.y) > 1.5f) continue;
                 var damage = root.GetComponent<Damageable>();
@@ -996,7 +1033,7 @@ internal static class HeavyShieldRuntime
         catch { }
     }
     private static bool BorrowedReturned(Entry e) => !e.MoveOwned && !e.NativeOwned && !e.TargetOwned
-        && !e.EnabledWrite && !e.EmbarkWrite;
+        && !e.EnabledWrite && !e.EmbarkWrite && !e.GrabbableWrite;
     private static bool TryReleaseEndedRepairLife(Entry e)
     {
         if (!e.RepairUncertain || !BorrowedReturned(e)) return false;
@@ -1011,8 +1048,8 @@ internal static class HeavyShieldRuntime
                 // Inactive after an observation gap also sets ended=true, but has no
                 // exact last-life receipt. Only an independently observed positive
                 // replacement life can authorize dropping the old credential here.
-                var root = e.Carrier?.gameObject;
-                var marker = root?.GetComponent<CombatTargetLifeMarker>();
+                var root = e.Carrier != null ? e.Carrier.gameObject : null;
+                var marker = root != null ? root.GetComponent<CombatTargetLifeMarker>() : null;
                 if (root == null || root.Pointer != e.TargetLife.GoPointer
                     || root.GetInstanceID() != e.TargetLife.GoId || !root.activeInHierarchy
                     || marker == null || !marker.enabled || !marker.Observing
@@ -1038,20 +1075,31 @@ internal static class HeavyShieldRuntime
         => !e.RepairUncertain && HeavyShieldIdentity.UpdateCombatState(e.Career, new(e.Policy.Durability, e.Policy.PendingBreak, e.Policy.RetirementUnknown));
     private static void Wear(Entry e)
     { HeavyShieldActorVisuals.SetWear(e.Carrier, e.Career.Life, (HeavyShieldWear)HeavyShieldDurabilityMigration.WearBand(e.Policy.Durability)); }
-    internal static bool IsOrdinaryEnemy(GameObject root, bool arrowOwner)
+    internal const int LurkerEnemyType = 14; // The named enum member starts in 2.4.8.
+    private static bool TryGetGroundEnemy(GameObject root, out EnemyType type)
     {
+        type = default;
         try
         {
             if (!InWorld(root)) return false;
             var enemy = root.GetComponent<Enemy>(); var damage = root.GetComponent<Damageable>();
             if (enemy == null || damage == null || !damage.enabled || damage.isDead) return false;
-            if (arrowOwner) return root.GetComponent<GreedArcher>() != null && enemy.Type == EnemyType.Archer;
-            return (root.GetComponent<Troll>() != null && (enemy.Type == EnemyType.TrollWeak
-                || enemy.Type == EnemyType.TrollMedium || enemy.Type == EnemyType.ToughTroll))
-                || (root.GetComponent<GreedArcher>() != null && enemy.Type == EnemyType.Archer);
+            type = enemy.Type;
+            return type != EnemyType.Object && type != EnemyType.Squid;
         }
         catch { return false; }
     }
+    private static bool IsBashTarget(GameObject root, EnemyType type)
+    {
+        if ((int)type == LurkerEnemyType) return true;
+#if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+        if (root.GetComponent<AnubisWarriorEnemy>() != null) return true;
+#endif
+        return IsOrdinaryTroll(type) && root.GetComponent<Troll>() != null
+            || type == EnemyType.Archer && root.GetComponent<GreedArcher>() != null;
+    }
+    internal static bool IsOrdinaryTroll(EnemyType type)
+        => type == EnemyType.TrollWeak || type == EnemyType.TrollMedium || type == EnemyType.ToughTroll;
     private static bool CarrierComponentsValid(Archer a)
     {
         return a._character != null && a._damageable != null && a._mover != null && a.persistent != null
@@ -1079,15 +1127,21 @@ internal static class HeavyShieldRuntime
     { e = null; return Entries.TryGetValue(handle.GoId, out e) && e.Career == handle && SameRoot(e); }
     private static bool SameRoot(Entry e, bool allowInactive = false)
     {
-        try { var go = e.Carrier?.gameObject; var layer = Managers.Inst?.world?.gameLayer;
+        try { var go = e.Carrier != null ? e.Carrier.gameObject : null; var layer = CurrentLayer();
             return (allowInactive ? go != null : InWorld(go)) && layer != null && go.Pointer == e.Career.Root && go.GetInstanceID() == e.Career.GoId
                 && layer.Pointer.ToInt64() == e.Career.World && e.Career.Life > 0; }
         catch { return false; }
     }
     private static IntPtr Ptr(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase value) => value?.Pointer ?? IntPtr.Zero;
-    private static bool InWorld(GameObject root)
+    private static Transform CurrentLayer()
     {
-        var layer = Managers.Inst?.world?.gameLayer;
+        var managers = Managers.Inst;
+        var world = managers != null ? managers.world : null;
+        return world != null ? world.gameLayer : null;
+    }
+    internal static bool InWorld(GameObject root)
+    {
+        var layer = CurrentLayer();
         if (root == null || !root.activeInHierarchy || layer == null) return false;
 #if !ANDROID && IL2CPP
         if (!OptionalQoLScope.TryGetLayerSceneInfo(layer, out int sceneHandle) || root.scene.handle != sceneHandle) return false;
@@ -1102,5 +1156,12 @@ internal static class HeavyShieldRuntime
         return (p != null && p.Pointer == layer.Pointer) || t.IsChildOf(layer);
     }
     private static void Log(string message)
-    { if (_logged) return; _logged = true; try { KingdomEnhancedPlugin.Instance?.LogSource?.LogWarning("[HeavyShieldRuntime] " + message); } catch { } }
+    {
+        if (LoggedFaults.Count >= 16) return;
+        int separator = message.IndexOf(':');
+        string key = separator >= 0 ? message.Substring(0, separator) : message;
+        if (!LoggedFaults.Add(key)) return;
+        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogWarning("[HeavyShieldRuntime] " + message); }
+        catch { }
+    }
 }

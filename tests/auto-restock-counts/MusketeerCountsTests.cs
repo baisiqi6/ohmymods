@@ -4,6 +4,18 @@ internal static class MusketeerCountsTests
 {
     internal static void Run()
     {
+        Test.Run("heavy_shield_career_is_not_bow_coverage", () =>
+        {
+            var e = new Env();
+            e.MakeCharacter("Archer");
+            HeavyShieldIdentity.CareerRoot = e.MakeCharacter("Archer").gameObject;
+            try
+            {
+                Test.Assert(e.R(), "ready");
+                Test.Eq(AutoRestockCounts.LiveCount(1), 1, "only the ordinary archer counts toward coverage");
+            }
+            finally { HeavyShieldIdentity.CareerRoot = null; }
+        });
         Test.Run("musketeer_identity_late_bind_and_release_reclassifies_exact_actor", () =>
         {
             var e = new Env(); var c = e.MakeCharacter("Archer"); var a = c.GetComponent<Archer>();

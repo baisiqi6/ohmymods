@@ -34,9 +34,53 @@ internal static class RuntimeReboundRegression
         TwoSequentialImpactsSameFrame();
         RearProtected();
         SpecialTroll();
+#if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+        LurkerCollision();
+#endif
         FailureCases();
         Console.WriteLine("PASS HeavyShield rebound boundary: right/left replace, failures preserve native pause");
     }
+
+#if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+    private static void LurkerCollision()
+    {
+        var aim = typeof(HeavyShieldLurkerIntent).GetMethod("Prefix", Hidden);
+        var impact = typeof(HeavyShieldLurkerImpact).GetMethod("Prefix", Hidden);
+        var rebound = typeof(HeavyShieldLurkerImpact).GetMethod("Postfix", Hidden);
+        foreach (var (recordIntent, matchingDamage, freshPause) in new[]
+            { (true, true, true), (false, true, true), (true, false, true), (true, true, false) })
+        {
+            using var f = new Fixture();
+            Prepare(f, "Lurker collision");
+            var root = new GameObject("Lurker");
+            root.transform.SetParent(Managers.Inst.world.gameLayer, false);
+            root.transform.position = new(5.5f, 0);
+            root.AddComponent<Damageable>();
+            var lurker = root.AddComponent<Lurker>();
+            lurker.Type = (EnemyType)14;
+            lurker.knightBounceForce = new(2, 3);
+            if (recordIntent)
+            {
+                object[] args = { lurker, f.Damage, null };
+                aim.Invoke(null, args);
+                ((IDisposable)args[2]).Dispose();
+            }
+            var pause = new Lurker._PauseMotion_d__123
+            { __4__this = lurker, __1__state = 1, duration = 1f / 15f, velocityAfter = new(2, 3) };
+            if (!freshPause) lurker._pauseMotion = pause;
+            object[] collision = { lurker, f.Damage, null };
+            impact.Invoke(null, collision);
+            using var witness = (IDisposable)collision[2];
+            f.Damage.ReceiveDamage(1, root, matchingDamage ? lurker.damageSource : DamageSource.GreedProjectile);
+            Check(f.Damage.NativeHits == 0, "collision and projectile damage stay blocked");
+            lurker._pauseMotion = pause;
+            rebound.Invoke(null, collision);
+            float expectedX = recordIntent && matchingDamage && freshPause ? 2.4f : 2f;
+            Check(Math.Abs(pause.velocityAfter.x - expectedX) < .0001f,
+                "Lurker rebound rewrites only the fresh pause from a witnessed shield block");
+        }
+    }
+#endif
 
     private static void PositiveRight()
     {
@@ -141,8 +185,8 @@ internal static class RuntimeReboundRegression
         Prepare(f, "late block");
         var troll = TrollAt(5.5f);
         troll.knightBounceForce = new Vector2(2f, 3f);
-        HeavyShieldCombat.ObserveTrollIntent(troll, f.Damage);
-        using var scope = HeavyShieldCombat.EnterTroll(troll, f.Damage);
+        HeavyShieldCombat.ObserveCollisionIntent(troll, f.Damage);
+        using var scope = HeavyShieldCombat.EnterCollision(troll, f.Damage);
         InvokePostfix(troll, f.Damage, scope); // Normal return without a block ends this receipt.
         f.Damage.ReceiveDamage(1, troll.gameObject, DamageSource.Troll);
         var pause = NativePause(troll);
@@ -189,13 +233,13 @@ internal static class RuntimeReboundRegression
         Prepare(f, "nested");
         var troll = TrollAt(5.5f);
         troll.knightBounceForce = new Vector2(2f, 3f);
-        HeavyShieldCombat.ObserveTrollIntent(troll, f.Damage);
-        var outer = HeavyShieldCombat.EnterTroll(troll, f.Damage);
+        HeavyShieldCombat.ObserveCollisionIntent(troll, f.Damage);
+        var outer = HeavyShieldCombat.EnterCollision(troll, f.Damage);
         f.Damage.ReceiveDamage(1, troll.gameObject, DamageSource.Troll);
         Check(f.Damage.NativeHits == 0, "nested outer block holds");
         var pause1 = NativePause(troll);
-        HeavyShieldCombat.ObserveTrollIntent(troll, f.Damage);
-        var inner = HeavyShieldCombat.EnterTroll(troll, f.Damage);
+        HeavyShieldCombat.ObserveCollisionIntent(troll, f.Damage);
+        var inner = HeavyShieldCombat.EnterCollision(troll, f.Damage);
         f.Damage.ReceiveDamage(1, troll.gameObject, DamageSource.Troll);
         Check(f.Damage.NativeHits == 0, "nested inner block holds");
         var pause2 = NativePause(troll);
@@ -300,12 +344,10 @@ internal static class RuntimeReboundRegression
             using var f = new Fixture();
             Prepare(f, "arrow");
             var troll = TrollAt(5.5f);
-            HeavyShieldCombat.ObserveTrollIntent(troll, f.Damage);
-            var outer = HeavyShieldCombat.EnterTroll(troll, f.Damage);
-            var arrow = ArrowFrom(-2f);
-            using (var hit = HeavyShieldCombat.EnterArrowHit(arrow))
-            using (var damage = HeavyShieldCombat.EnterArrowDamage(arrow, f.Damage))
-                f.Damage.ReceiveDamage(1, arrow.archer, DamageSource.GreedProjectile);
+            HeavyShieldCombat.ObserveCollisionIntent(troll, f.Damage);
+            var outer = HeavyShieldCombat.EnterCollision(troll, f.Damage);
+            var shooter = new GameObject("enemy archer");
+            f.Damage.ReceiveDamage(1, shooter, DamageSource.GreedProjectile);
             Check(f.Damage.NativeHits == 0, "arrow block is still a block");
             var pause = NativePause(troll);
             using (outer)
@@ -322,8 +364,8 @@ internal static class RuntimeReboundRegression
             var troll = TrollAt(5.5f);
             var old = NativePause(troll);
             old.VectorWrites = 0;
-            HeavyShieldCombat.ObserveTrollIntent(troll, f.Damage);
-            var state = HeavyShieldCombat.EnterTroll(troll, f.Damage);
+            HeavyShieldCombat.ObserveCollisionIntent(troll, f.Damage);
+            var state = HeavyShieldCombat.EnterCollision(troll, f.Damage);
             f.Damage.ReceiveDamage(1, troll.gameObject, DamageSource.Troll);
             Check(f.Damage.NativeHits == 0, "old-pause block holds");
             using (state)
@@ -404,7 +446,7 @@ internal static class RuntimeReboundRegression
 
     }
 
-    private static void NoChange(string label, Action<Troll, Troll._PauseMotion_d__114> mutate, bool expectBlock = true)
+    private static void NoChange(string label, Action<Troll, TrollPauseMotion> mutate, bool expectBlock = true)
     {
         using var f = new Fixture();
         Prepare(f, label);
@@ -466,33 +508,17 @@ internal static class RuntimeReboundRegression
         return troll;
     }
 
-    private static Arrow ArrowFrom(float vx)
+    private static TrollPauseMotion BlockingImpact(Fixture f, Troll troll, out IDisposable state)
     {
-        var owner = new GameObject("enemy archer");
-        owner.transform.SetParent(Managers.Inst.world.gameLayer, false);
-        var enemy = owner.AddComponent<GreedArcher>();
-        enemy.Type = EnemyType.Archer;
-        owner.AddComponent<Damageable>();
-        var go = new GameObject("arrow");
-        go.transform.SetParent(Managers.Inst.world.gameLayer, false);
-        var arrow = go.AddComponent<Arrow>();
-        arrow._rigidbody = go.AddComponent<Rigidbody2D>();
-        arrow._rigidbody.velocity = new Vector2(vx, 0f);
-        arrow.archer = owner;
-        return arrow;
-    }
-
-    private static Troll._PauseMotion_d__114 BlockingImpact(Fixture f, Troll troll, out IDisposable state)
-    {
-        HeavyShieldCombat.ObserveTrollIntent(troll, f.Damage);
-        state = HeavyShieldCombat.EnterTroll(troll, f.Damage);
+        HeavyShieldCombat.ObserveCollisionIntent(troll, f.Damage);
+        state = HeavyShieldCombat.EnterCollision(troll, f.Damage);
         f.Damage.ReceiveDamage(1, troll.gameObject, DamageSource.Troll);
         return NativePause(troll);
     }
 
-    private static Troll._PauseMotion_d__114 NativePause(Troll troll)
+    private static TrollPauseMotion NativePause(Troll troll)
     {
-        var pause = new Troll._PauseMotion_d__114
+        var pause = new TrollPauseMotion
         {
             __4__this = troll,
             __1__state = 1,
@@ -511,7 +537,7 @@ internal static class RuntimeReboundRegression
         return true;
     }
 
-    private static void Expect(Troll._PauseMotion_d__114 pause, float x, float y, string label)
+    private static void Expect(TrollPauseMotion pause, float x, float y, string label)
         => Check(Near(pause.velocityAfter.x, x) && Near(pause.velocityAfter.y, y),
             label + $" (got {pause.velocityAfter.x}, {pause.velocityAfter.y}; expected {x}, {y})");
 

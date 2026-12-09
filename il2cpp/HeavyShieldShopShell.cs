@@ -40,6 +40,7 @@ internal static class HeavyShieldShopShell
     private static float _retryAt, _cleanupRetryAt, _nextBowCheck, _nextHeaderCheck;
     private static bool _bowUsableCached, _headerOkCached;
     private static string _retryReason = "error", _stage = "idle", _status = "等待领地就绪";
+    private static string _lastPlacementSkip;
     private static DroppableTool _bowPrefab, _paidBow;
     private static Pool _bowPool;
     private static PoolManager _pools;
@@ -228,9 +229,9 @@ internal static class HeavyShieldShopShell
         RegisterTypes();
         _stage = "resolve-shop-layers";
         var atlas = CurrentShopAtlas();
-        bool greek = atlas == HeavyShieldAtlasId.GreekShopLayers;
+        bool useV2 = atlas == HeavyShieldAtlasId.GreekShopLayers;
         Sprite rear, fixtures = null, merchant, front;
-        if (greek)
+        if (useV2)
         {
             if (!ShopV2Art.TryGet(ShopV2Kind.Shield, 0, out rear)
                 || !ShopV2Art.TryGet(ShopV2Kind.Shield, 2, out merchant)
@@ -250,21 +251,31 @@ internal static class HeavyShieldShopShell
         }
         if (!HeavyShieldArt.TryGetPaidShieldSprite(out _)) { _status = "盾具素材尚未就绪"; return; }
         var payables = Managers.Inst.payables;
-        float halfWidth = greek ? 2f : Math.Max(1.5f, HeavyShieldArtLayout.ShopCellWidth / HeavyShieldArtLayout.ShopPixelsPerUnit * .5f);
+        float halfWidth = useV2 ? 2f : Math.Max(1.5f, HeavyShieldArtLayout.ShopCellWidth / HeavyShieldArtLayout.ShopPixelsPerUnit * .5f);
         _stage = "find-position";
         // Native adapter supplies real payable and blocker intervals to the latest exclusion-provider contract.
-        if (!HeroShopPlacementNative.Find(payables, kingdom.GetBorderSideIntact(Side.Left),
-            kingdom.GetBorderSideIntact(Side.Right), halfWidth, out float position))
-        { _status = "领地中段暂时没有盾具店空位"; return; }
+        float left = kingdom.GetBorderSideIntact(Side.Left);
+        float right = kingdom.GetBorderSideIntact(Side.Right);
+        if (!HeroShopPlacementNative.Find(payables, left, right, halfWidth, out float position))
+        {
+            _status = "领地中段暂时没有盾具店空位";
+            LogPlacementSkip(left, right, halfWidth);
+            return;
+        }
         _stage = "ground-reference";
         if (!TryNativeGroundAnchor(layer, out float groundY, out var nativeRenderer))
-        { _status = "等待原生商店地面参照"; return; }
+        {
+            _status = "等待原生商店地面参照";
+            LogPlacementSkip(left, right, halfWidth);
+            return;
+        }
+        _lastPlacementSkip = null;
         _kingdom = kingdom; _layer = layer; _shopAtlas = atlas; _postbox = NetworkPostbox.Instance;
         _shopLife = checked(_shopLife + 1);
         _object = new GameObject("KEM_HeavyShieldShop"); _object.SetActive(false);
         _object.transform.SetParent(layer, false);
         _object.transform.position = new Vector3(position, groundY, nativeRenderer.transform.position.z);
-        if (greek)
+        if (useV2)
         {
             var renderer = _object.AddComponent<SpriteRenderer>(); renderer.sprite = rear;
             renderer.sortingOrder = nativeRenderer.sortingOrder; renderer.sortingLayerID = nativeRenderer.sortingLayerID;
@@ -293,7 +304,7 @@ internal static class HeavyShieldShopShell
         for (int i = 0; i < _points.Length; i++) CreatePoint(i, halfWidth);
         if (!HeaderMatches()) throw new InvalidOperationException("native registration failed");
         _lighting = new CustomShopLighting("HeavyShieldShop");
-        if (!_lighting.Attach(_object.transform, BiomeHolder.Inst?.BiomeIndex ?? -1)) Log("lighting: " + _lighting.Status);
+        if (!_lighting.Attach(_object.transform, CurrentBiomeIndex())) Log("lighting: " + _lighting.Status);
         _stage = "activate"; _object.SetActive(true);
         _headerOkCached = true;
         _nextHeaderCheck = Time.unscaledTime + .5f;
@@ -356,11 +367,17 @@ internal static class HeavyShieldShopShell
         if (_points != null) foreach (var point in _points) if (point != null && point.Payment.Busy) return true;
         return false;
     }
+    private static bool IsPlaying()
+    {
+        var managers = Managers.Inst;
+        var game = managers != null ? managers.game : null;
+        return game != null && game.state == Game.State.Playing;
+    }
     private static bool CanStart(Point point, Player player)
     {
         if (player == null || !player.hasLocalAuthority || point.Disabled || _economyFault || _retiring || _menuSuspended
             || CustomShopStocks.Shield.Pending || _object == null || !_object.activeInHierarchy || IslandSaveData.isSavingGame
-            || Managers.Inst?.game == null || Managers.Inst.game.state != Game.State.Playing
+            || !IsPlaying()
             || !HeavyShieldRuntime.CarrierPreflightReady || !HeaderMatches() || !BowUsable() || AnyBusy()) return false;
         if (!TryContext(out var kingdom, out var layer) || _kingdom == null || _layer == null
             || kingdom.Pointer != _kingdom.Pointer || layer.Pointer != _layer.Pointer) return false;
@@ -431,10 +448,12 @@ internal static class HeavyShieldShopShell
             {
                 var payer = point.Payer;
                 var managers = Managers.Inst;
+                var world = managers != null ? managers.world : null;
+                var layer = world != null ? world.gameLayer : null;
                 if (payer == null || payer.Pointer.ToInt64() != failed.Payer || !payer.hasLocalAuthority
                     || _shopLife != failed.ShopLife || point.Payable == null || point.Payable.Pointer.ToInt64() != failed.Payable
                     || _layer == null || _layer.Pointer.ToInt64() != failed.World || _kingdom == null || _kingdom.Pointer.ToInt64() != failed.Kingdom
-                    || managers?.world?.gameLayer == null || managers.world.gameLayer.Pointer.ToInt64() != failed.World
+                    || layer == null || layer.Pointer.ToInt64() != failed.World
                     || managers.kingdom == null || managers.kingdom.Pointer.ToInt64() != failed.Kingdom
                     || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth)
                 { failed.HoldUnknown("failed-start-owner-context-changed"); continue; }
@@ -541,7 +560,7 @@ internal static class HeavyShieldShopShell
             || !HeavyShieldRuntime.CarrierPreflightReady || !_bowUsableCached || AnyBusy();
         for (int i = 0; i < _points.Length; i++)
         {
-            var point = _points[i]; if (point?.Payable == null) continue;
+            var point = _points[i]; if (point == null || point.Payable == null) continue;
             // Started stays usable for native completion even while the shop waits to retire.
             point.Payable.forceBlockPayment = point.Payment.Busy ? !CanPay(i, _shopLife, point.Payer)
                 : globalBlocked || !HeavyShieldIdentity.CanReservePurchase(point.Payment.Kind) || point.Disabled;
@@ -704,10 +723,23 @@ internal static class HeavyShieldShopShell
         }
         finally { _clearing = false; }
     }
-    private static HeavyShieldAtlasId CurrentShopAtlas()
+    private static void LogPlacementSkip(float left, float right, float halfWidth)
+    {
+        if (_lastPlacementSkip == _stage) return;
+        _lastPlacementSkip = _stage;
+        Log($"create skipped stage={_stage} biome={CurrentBiomeIndex()} left={left} right={right} halfWidth={halfWidth}");
+    }
+    private static int CurrentBiomeIndex()
     {
         var biome = BiomeHolder.Inst;
-        return biome != null && biome.BiomeIndex == BiomeHolder.GreeceBiomeIndex ? HeavyShieldAtlasId.GreekShopLayers : HeavyShieldAtlasId.ShopLayers;
+        return biome != null ? biome.BiomeIndex : -1;
+    }
+    private static HeavyShieldAtlasId CurrentShopAtlas()
+    {
+        const int EgyptBiomeIndex = 6; // Same index as GreekScaleScope.
+        int biome = CurrentBiomeIndex();
+        return biome == BiomeHolder.GreeceBiomeIndex || biome == EgyptBiomeIndex
+            ? HeavyShieldAtlasId.GreekShopLayers : HeavyShieldAtlasId.ShopLayers;
     }
     private static bool TrySequenceFrame(HeavyShieldAtlasId atlas, string sequence, int offset, out int frame)
         => HeavyShieldArtLayout.TryGetSequenceFrame(atlas, sequence, offset, out frame);
@@ -768,7 +800,7 @@ internal static class HeavyShieldShopShell
         var view = HeavyShieldIdentity.GetQuotaView();
         int fixture = !view.MoldUnlocked ? 0 : view.Unknown || view.ShopOccupied
             || (view.LeftOccupied >= view.LeftLimit && view.RightOccupied >= view.RightLimit) ? 5 : 4;
-        if (!view.MoldUnlocked && _points != null && _points[0]?.Payer != null && !_points[0].Payment.Latched)
+        if (!view.MoldUnlocked && _points != null && _points[0] != null && _points[0].Payer != null && !_points[0].Payment.Latched)
             fixture = Math.Clamp(_points[0].Payer._floatingCurrency?.Count ?? 0, 0, 3);
         if (fixture != _fixturesFrame && TrySequenceFrame(_shopAtlas, "fixtures", fixture, out int fixtures) && TryLayerSprite(_shopAtlas, fixtures, out var image))
         { _renderers[1].sprite = image; _fixturesFrame = fixture; }
@@ -794,8 +826,11 @@ internal static class HeavyShieldShopShell
         _bowUsableCached = BowUsable();
         if (_bowUsableCached) return;
         _bowPrefab = null; _bowPool = null; _pools = null; _bowPrefabId = 0;
-        var pools = Managers.Inst?.pools; var pool = pools?.GetPoolByPrefabName("ToolBow");
-        var prefab = pool?.prefab; var tool = prefab?.GetComponent<DroppableTool>();
+        var managers = Managers.Inst;
+        var pools = managers != null ? managers.pools : null;
+        var pool = pools != null ? pools.GetPoolByPrefabName("ToolBow") : null;
+        var prefab = pool != null ? pool.prefab : null;
+        var tool = prefab != null ? prefab.GetComponent<DroppableTool>() : null;
         if (tool == null || prefab.name != "ToolBow" || prefab.tag != "Bow" || _layer == null || prefab.transform.IsChildOf(_layer)) return;
         var persistent = tool.GetComponent<Persistent>();
         if (persistent == null || !persistent.persistObject || string.IsNullOrEmpty(persistent.path)) return;
@@ -805,9 +840,11 @@ internal static class HeavyShieldShopShell
     }
     private static bool BowUsable()
     {
+        var managers = Managers.Inst;
+        var pools = managers != null ? managers.pools : null;
         if (_bowPrefab == null || _bowPool == null || _bowPool._activeCache == null || _bowPool._activeCache.Count > 4096
-            || _pools == null || _layer == null || Managers.Inst?.pools == null
-            || Managers.Inst.pools.Pointer != _pools.Pointer || _bowPrefab.gameObject == null || _bowPrefab.gameObject.GetInstanceID() != _bowPrefabId
+            || _pools == null || _layer == null || pools == null
+            || pools.Pointer != _pools.Pointer || _bowPrefab.gameObject == null || _bowPrefab.gameObject.GetInstanceID() != _bowPrefabId
             || _bowPrefab.gameObject.name != "ToolBow" || _bowPrefab.gameObject.tag != "Bow" || _bowPrefab.transform.IsChildOf(_layer)) return false;
         var pool = _pools.GetPoolByPrefabName("ToolBow"); var persistent = _bowPrefab.GetComponent<Persistent>();
         return pool != null && pool.Pointer == _bowPool.Pointer && pool.prefab != null && pool.prefab.Pointer == _bowPrefab.gameObject.Pointer
@@ -822,7 +859,10 @@ internal static class HeavyShieldShopShell
         _paidBow = bow; ReconcilePaidBow();
     }
     internal static bool IsStockParked(DroppableTool bow)
-        => bow != null && bow.GetComponent<HeavyShieldPaidBowVisual>()?.IsParked() == true;
+    {
+        var marker = bow != null ? bow.GetComponent<HeavyShieldPaidBowVisual>() : null;
+        return marker != null && marker.IsParked();
+    }
     internal static void SetStockParked(DroppableTool bow, bool parked)
     {
         if (bow == null || !HeavyShieldIdentity.TryGetPaidBow(bow, out var handle))
@@ -840,7 +880,7 @@ internal static class HeavyShieldShopShell
     private static void ReconcilePaidBow()
     {
         if (_paidBow == null || _object == null || _layer == null || IslandSaveData.isSavingGame
-            || Managers.Inst?.game == null || Managers.Inst.game.state != Game.State.Playing) return;
+            || !IsPlaying()) return;
         if (!HeavyShieldIdentity.TryGetPaidBow(_paidBow, out var handle) || !HeavyShieldIdentity.ValidateCareer(in handle)) { _paidBow = null; return; }
         if (_paidBow.gameObject == null || _paidBow.transform == null || !_paidBow.transform.IsChildOf(_layer)
             || _paidBow.pickedUp || _paidBow.friendlyClaimer != null || _paidBow.enemyClaimer != null) return;

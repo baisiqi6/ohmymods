@@ -289,7 +289,8 @@ internal static class PatchEconomy_TaxCollection
 
     private static bool HasTaxableProfession(Character c)
     {
-        if (c.GetComponent<Knight>() != null || c.GetComponent<Beggar>() != null
+        if (HeavyShieldIdentity.IsKnownCareerRoot(c.gameObject)
+            || c.GetComponent<Knight>() != null || c.GetComponent<Beggar>() != null
             || c.GetComponent<Worker>() != null
             || c.GetComponent<Berserker>() != null || c.GetComponent<Player>() != null
             || c.GetComponent<Banker>() != null) return false;

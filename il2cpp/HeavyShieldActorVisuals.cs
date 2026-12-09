@@ -656,22 +656,31 @@ internal static class HeavyShieldActorVisuals
     {
         try
         {
-            var root = state.Carrier?.gameObject; var world = Managers.Inst?.world?.gameLayer;
+            var root = state.Carrier != null ? state.Carrier.gameObject : null;
+            var managers = Managers.Inst;
+            var currentWorld = managers != null ? managers.world : null;
+            var world = currentWorld != null ? currentWorld.gameLayer : null;
             var native = state.Native;
-            return root != null && (allowInactive || root.activeInHierarchy) && world != null
+            if (!(root != null && (allowInactive || root.activeInHierarchy) && world != null
                 && root.Pointer == state.Career.Root && root.GetInstanceID() == state.Career.GoId
                 && state.Career.Life == state.Life && world.Pointer.ToInt64() == state.Career.World
                 && root.scene.handle == state.Scene && HeavyShieldIdentity.ValidateCareer(state.Career)
                 && HeavyShieldRuntime.HasNativeSourceLife(state.Carrier, state.Life, allowInactive)
                 && native != null && native.Pointer == state.NativePointer && native.GetInstanceID() == state.NativeId
-                && native.transform.IsChildOf(root.transform) && FindNative(state.Carrier)?.Pointer == state.NativePointer;
+                && native.transform.IsChildOf(root.transform))) return false;
+            var current = FindNative(state.Carrier);
+            return current != null && current.Pointer == state.NativePointer;
         }
         catch { return false; }
     }
 
     private static int Id(Archer actor)
     {
-        try { return actor?.gameObject != null ? actor.gameObject.GetInstanceID() : 0; }
+        try
+        {
+            var root = actor != null ? actor.gameObject : null;
+            return root != null ? root.GetInstanceID() : 0;
+        }
         catch (Exception) { return 0; }
     }
     private static IntPtr Pointer(Archer actor)

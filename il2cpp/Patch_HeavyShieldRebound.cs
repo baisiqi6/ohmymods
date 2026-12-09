@@ -17,17 +17,15 @@ using PauseMotionRoutine = Troll._PauseMotion_d__114;
 
 namespace KingdomEnhancedMod;
 
-// One Troll.ApplyCollisionDamage call's positive block witness. The ingress stack's
-// top frame wins, so a nested arrow/special/inactive frame can never mark or consume
-// an outer Troll scope. The scope is reference-based; no global ledger, clock or queue.
-internal sealed class HeavyShieldTrollScope : IDisposable
+// One ApplyCollisionDamage call's positive block witness. The current collision frame
+// and the exact damage source and target must all match before it can mark or consume.
+internal sealed class HeavyShieldCollisionScope : IDisposable
 {
-    internal readonly Troll Source;
+    internal readonly Enemy Source;
     internal readonly IntPtr OldPause;
     internal readonly bool OldPauseKnown;
     internal HeavyShieldCombat.Impact Impact;
-    internal HeavyShieldCampaignToken Campaign;
-    internal bool Active;
+    internal readonly HeavyShieldCampaignToken Campaign;
     internal bool Blocked;
     internal bool Consumed;
     internal int BlockDirection;
@@ -37,19 +35,35 @@ internal sealed class HeavyShieldTrollScope : IDisposable
     private bool _closed;
     private IDisposable _frame;
 
-    internal HeavyShieldTrollScope(Troll source, IntPtr oldPause, bool oldPauseKnown)
-    { Source = source; OldPause = oldPause; OldPauseKnown = oldPauseKnown; }
+    internal HeavyShieldCollisionScope(Enemy source, in HeavyShieldCampaignToken campaign)
+    {
+        Source = source;
+        Campaign = campaign;
+        try
+        {
+            OldPause = ReadPausePointer();
+            OldPauseKnown = true;
+        }
+        catch { }
+    }
 
-    internal void Bind(in HeavyShieldCombat.Impact impact, bool active, in HeavyShieldCampaignToken campaign)
-    { Impact = impact; Active = active; Campaign = campaign; }
+    internal void Attach(in HeavyShieldCombat.Impact impact, IDisposable frame)
+    { Impact = impact; _frame = frame; }
 
-    internal void Attach(IDisposable frame) => _frame = frame;
+    private IntPtr ReadPausePointer()
+    {
+        if (Source is Troll troll && troll != null) return troll._pauseMotion?.Pointer ?? IntPtr.Zero;
+#if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+        if (Source is Lurker lurker && lurker != null) return lurker._pauseMotion?.Pointer ?? IntPtr.Zero;
+#endif
+        throw new InvalidOperationException("missing collision source");
+    }
 
     // Called only after HeavyShieldRuntime.TryBlock returned true in HeavyShieldCombat.TryBlock.
     // Wear is deliberately not evidence: a rate-limited block that charges no durability still marks.
     internal void MarkBlocked(float relativeX)
     {
-        if (!Active || _closed || Consumed || !float.IsFinite(relativeX) || relativeX == 0f) return;
+        if (_closed || Consumed || !float.IsFinite(relativeX) || relativeX == 0f) return;
         BlockDirection = Math.Sign(relativeX);
         Blocked = true;
     }
@@ -59,15 +73,13 @@ internal sealed class HeavyShieldTrollScope : IDisposable
     // after this return boundary can belong to the enclosing native collision tail.
     internal void RecordDamageReturn(bool completedNormally)
     {
-        if (!Active || _closed || Consumed) return;
+        if (_closed || Consumed) return;
         if (!completedNormally || _damageReturnFailed)
         { _damageReturnFailed = true; _damageReturnKnown = false; return; }
         if (!Blocked) return;
         try
         {
-            if (Source == null) throw new InvalidOperationException("missing collision source");
-            var pause = Source._pauseMotion;
-            DamageReturnPause = pause?.Pointer ?? IntPtr.Zero;
+            DamageReturnPause = ReadPausePointer();
             _damageReturnKnown = true; // Known null is distinct from a failed observation.
         }
         catch { _damageReturnFailed = true; _damageReturnKnown = false; }
@@ -79,7 +91,7 @@ internal sealed class HeavyShieldTrollScope : IDisposable
     {
         if (_closed || Consumed) return false;
         Consumed = true;
-        return Active && Blocked;
+        return Blocked;
     }
 
     public void Dispose()
@@ -101,79 +113,74 @@ internal static class HeavyShieldRebound
     private const float Strength = 1.2f;
     private static readonly float NativeDuration = 1f / 15f;
 
-    internal static void Apply(HeavyShieldTrollScope scope, Troll troll, Damageable target)
+    internal static void Apply(HeavyShieldCollisionScope scope, Enemy source, Damageable target)
     {
         if (scope == null || !scope.TryConsumeBlocked()) return;
         try
         {
-            if (!TryPrepare(scope, troll, target, out var pause, out int away, out var force)) return;
-            var scale = troll.transform.localScale;
-            // Native shape is Vector2.Scale(knightBounceForce, localScale.xy). The explicit
-            // 1.2 is a config multiplier, not a second multiply of the native 0.8 * velocity.
-            float x = force.x * scale.x * Strength;
-            float y = force.y * scale.y * Strength;
-            if (!float.IsFinite(x) || x == 0f || !float.IsFinite(y)) return;
-            // Keep the native signed vector. Unknown/inward configuration skips feedback.
-            if (Math.Sign(x) != away) return;
-            pause.velocityAfter = new Vector2(x, y);
+            if (!TryPrepare(scope, source, target, out int away)) return;
+            if (source is Troll troll && HeavyShieldRuntime.IsOrdinaryTroll(troll.Type))
+            {
+                var current = troll._pauseMotion;
+                if (current == null || !IsNewPause(scope, current.Pointer)) return;
+                var pause = current.TryCast<PauseMotionRoutine>();
+                if (pause == null || pause.__4__this == null || pause.__4__this.Pointer != troll.Pointer
+                    || pause.__1__state != 1 || pause.duration != NativeDuration) return;
+                if (TryVelocity(troll, troll.knightBounceForce, pause.velocityAfter, away, out var velocity))
+                    pause.velocityAfter = velocity;
+            }
+#if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+            else if (source is Lurker lurker && (int)lurker.Type == HeavyShieldRuntime.LurkerEnemyType)
+            {
+                var current = lurker._pauseMotion;
+                if (current == null || !IsNewPause(scope, current.Pointer)) return;
+                var pause = current.TryCast<Lurker._PauseMotion_d__123>();
+                if (pause == null || pause.__4__this == null || pause.__4__this.Pointer != lurker.Pointer
+                    || pause.__1__state != 1 || !float.IsFinite(pause.duration) || pause.duration <= 0f) return;
+                if (TryVelocity(lurker, lurker.knightBounceForce, pause.velocityAfter, away, out var velocity))
+                    pause.velocityAfter = velocity;
+            }
+#endif
         }
         catch { }
     }
 
-    private static bool TryPrepare(HeavyShieldTrollScope scope, Troll troll, Damageable target,
-        out PauseMotionRoutine pause, out int away, out Vector2 force)
+    private static bool IsNewPause(HeavyShieldCollisionScope scope, IntPtr pointer)
+        => pointer != scope.OldPause && pointer != scope.DamageReturnPause;
+
+    private static bool TryVelocity(Enemy source, Vector2 force, Vector2 nativeVelocity, int away, out Vector2 velocity)
     {
-        pause = null;
-        away = 0;
-        force = default;
-        var impact = scope.Impact;
-        if (troll == null || target == null || !scope.Active || !scope.OldPauseKnown) return false;
-        if (!HeavyShieldRuntime.Playing) return false;
-        if (!HeavyShieldIdentity.ValidateCampaign(scope.Campaign)) return false;
-        if (!HeavyShieldIdentity.ValidateCareer(impact.Career)) return false;
-        if (scope.Source == null || scope.Source.Pointer != troll.Pointer) return false;
-        if (impact.Arrow || impact.Kind != DamageSource.Troll) return false;
-        if (scope.Source == null || scope.Source.Pointer != troll.Pointer
-            || troll.gameObject.Pointer != impact.Source.Pointer || target.Pointer != impact.Target.Pointer) return false;
-        if (!HeavyShieldRuntime.TryGetCareer(target, out var career) || career != impact.Career) return false;
-        if (!IsOrdinaryTroll(troll)) return false;
-        if (!CombatTargetLife.TryResolve(target, out var targetLife)
-            || !CombatTargetToken.Matches(targetLife, impact.TargetLife)) return false;
-        var sourceDamage = troll.GetComponent<Damageable>();
-        if (sourceDamage == null || !CombatTargetLife.TryResolve(sourceDamage, out var sourceLife)
-            || !CombatTargetToken.Matches(sourceLife, impact.SourceLife)) return false;
-
-        float sourceX = troll.transform.position.x;
-        float targetX = target.transform.position.x;
-        float relativeX = sourceX - targetX;
-        if (!float.IsFinite(sourceX) || !float.IsFinite(targetX)
-            || !float.IsFinite(relativeX) || relativeX == 0f) return false;
-        int relative = Math.Sign(relativeX);
-        if (relative != scope.BlockDirection) return false;
-        away = relative;
-
-        var current = troll._pauseMotion;
-        if (!scope.DamageReturnKnown || current == null || current.Pointer == scope.OldPause
-            || current.Pointer == scope.DamageReturnPause) return false;
-        pause = current.TryCast<PauseMotionRoutine>();
-        if (pause == null) return false;
-        var owner = pause.__4__this;
-        if (owner == null || owner.Pointer != troll.Pointer) return false;
-        if (pause.__1__state != 1) return false;
-        float duration = pause.duration;
-        if (!float.IsFinite(duration) || duration != NativeDuration) return false;
-        var after = pause.velocityAfter;
-        if (!float.IsFinite(after.x) || !float.IsFinite(after.y)) return false;
-
-        force = troll.knightBounceForce;
-        return float.IsFinite(force.x) && float.IsFinite(force.y);
+        velocity = default;
+        if (!float.IsFinite(nativeVelocity.x) || !float.IsFinite(nativeVelocity.y)) return false;
+        var scale = source.transform.localScale;
+        float x = force.x * scale.x * Strength;
+        float y = force.y * scale.y * Strength;
+        if (!float.IsFinite(x) || x == 0f || !float.IsFinite(y) || Math.Sign(x) != away) return false;
+        velocity = new Vector2(x, y);
+        return true;
     }
 
-    private static bool IsOrdinaryTroll(Troll troll)
+    private static bool TryPrepare(HeavyShieldCollisionScope scope, Enemy source, Damageable target, out int away)
     {
-        if (!HeavyShieldRuntime.IsOrdinaryEnemy(troll.gameObject, false)) return false;
-        var enemy = troll.gameObject.GetComponent<Enemy>();
-        return enemy != null && (enemy.Type == EnemyType.TrollWeak
-            || enemy.Type == EnemyType.TrollMedium || enemy.Type == EnemyType.ToughTroll);
+        away = 0;
+        var impact = scope.Impact;
+        if (source == null || target == null || !scope.OldPauseKnown || !scope.DamageReturnKnown
+            || !HeavyShieldRuntime.Playing || !HeavyShieldIdentity.ValidateCampaign(scope.Campaign)
+            || !HeavyShieldIdentity.ValidateCareer(impact.Career)
+            || scope.Source == null || scope.Source.Pointer != source.Pointer
+            || source.gameObject.Pointer != impact.Source.Pointer || target.Pointer != impact.Target.Pointer
+            || !HeavyShieldRuntime.InWorld(source.gameObject)
+            || !HeavyShieldRuntime.TryGetCareer(target, out var career) || career != impact.Career
+            || !CombatTargetLife.TryResolve(target, out var targetLife)
+            || !CombatTargetToken.Matches(targetLife, impact.TargetLife)) return false;
+        var sourceDamage = source.GetComponent<Damageable>();
+        if (sourceDamage == null || sourceDamage.isDead || !sourceDamage.enabled
+            || !CombatTargetLife.TryResolve(sourceDamage, out var sourceLife)
+            || !CombatTargetToken.Matches(sourceLife, impact.SourceLife)) return false;
+
+        float relativeX = source.transform.position.x - target.transform.position.x;
+        if (!float.IsFinite(relativeX) || relativeX == 0f) return false;
+        away = Math.Sign(relativeX);
+        return away == scope.BlockDirection;
     }
 }

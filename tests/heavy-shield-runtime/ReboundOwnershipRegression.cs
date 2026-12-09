@@ -20,7 +20,7 @@ internal static class ReboundOwnershipRegression
     sealed class ControlledTailFault : Exception { }
     sealed class Invocation
     {
-        internal Troll._PauseMotion_d__114 Created;
+        internal TrollPauseMotion Created;
         internal bool PostfixRan;
         internal Exception Fault;
     }
@@ -136,7 +136,7 @@ internal static class ReboundOwnershipRegression
         using var target = new Fixture();
         Prepare(target);
         var troll = TrollAt(5.5f);
-        HeavyShieldCombat.ObserveTrollIntent(troll, target.Damage);
+        HeavyShieldCombat.ObserveCollisionIntent(troll, target.Damage);
         object[] prefixArguments = { troll, target.Damage, null };
         Prefix.Invoke(null, prefixArguments);
         using var scope = (IDisposable)prefixArguments[2];
@@ -159,12 +159,12 @@ internal static class ReboundOwnershipRegression
             "unknown or exceptional damage return stays rejected after a later successful observation");
     }
 
-    // Calls the production Harmony hook methods and its real EnterTroll/EnterDamage,
+    // Calls the production Harmony hook methods and its real EnterCollision/EnterDamage,
     // TryBlock, policy, life, career and rebound implementation. Only the unavailable
     // native method body is modeled, like the project's existing boundary regression.
     static Invocation Impact(Troll troll, Damageable target, bool issueIntent, bool failAfterPause)
     {
-        if (issueIntent) HeavyShieldCombat.ObserveTrollIntent(troll, target);
+        if (issueIntent) HeavyShieldCombat.ObserveCollisionIntent(troll, target);
         object[] prefixArguments = { troll, target, null };
         Prefix.Invoke(null, prefixArguments);
         var state = (IDisposable)prefixArguments[2];
@@ -213,9 +213,9 @@ internal static class ReboundOwnershipRegression
         return troll;
     }
 
-    static Troll._PauseMotion_d__114 NativePause(Troll troll)
+    static TrollPauseMotion NativePause(Troll troll)
     {
-        var pause = new Troll._PauseMotion_d__114 { __4__this = troll, __1__state = 1,
+        var pause = new TrollPauseMotion { __4__this = troll, __1__state = 1,
             duration = 1f / 15f, velocityAfter = new Vector2(2.5f, 3.5f) };
         pause.VectorWrites = 0;
         troll._pauseMotion = pause;

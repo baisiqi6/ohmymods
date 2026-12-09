@@ -265,6 +265,24 @@ static class Program
             Eq(1, e.M.kingdom.RosterEnumerations, "dawn retries the queue only");
         });
 
+        Test("paid heavy shield career is excluded from tax seed and wallet events", () =>
+        {
+            var e = new Env();
+            var shield = e.Citizen(1, coins: 8, capacity: 9);
+            var hunter = e.Citizen(2);
+            HeavyShieldIdentity.CareerRoot = shield.gameObject;
+            try
+            {
+                e.Frames(1);
+                shield.wallet.SetCurrency(CurrencyType.Coins, 9);
+                e.Until(() => hunter.wallet.Balance == 1, "ordinary archer remains taxable");
+                e.Frames(90);
+                Eq(1, Reservations, "only ordinary archer was visited");
+                Eq(9, shield.wallet.Balance, "shield wallet untouched");
+            }
+            finally { HeavyShieldIdentity.CareerRoot = null; }
+        });
+
         Test("only one tax collector for one hunter; each coin is conserved and visual only", () =>
         {
             var e = new Env();
