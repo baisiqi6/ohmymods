@@ -212,7 +212,7 @@ internal static class Program
         {
             ForeignWorldDuringRestore(); InterruptedWithdrawal(); StockRelocation(); BambooLightRegression();
             NativeLightRegression(); FixedPricesAndReadonly(); GemPhases(); Cancellation(); InvalidReceipts();
-            MoreTests(); VisualBorrowing(); BilateralPresentation(); FailedStartedTests();
+            MoreTests(); VisualBorrowing(); BilateralPresentation(); FailedStartedTests(); EgyptianShopPlacement();
 #if ANDROID
             AndroidSharedPixelConsumer();
 #endif
@@ -220,6 +220,41 @@ internal static class Program
             return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+    }
+    private static void EgyptianShopPlacement()
+    {
+        Setup();
+        HeavyShieldShopShell.Tick(false);
+        BiomeHolder.Inst = new() { BiomeIndex = 6 };
+        var kingdom = Managers.Inst.kingdom;
+        var payables = Managers.Inst.payables.Items;
+        var ground = payables.Single(p => p is PayableShop);
+        var log = KingdomEnhancedPlugin.Instance.LogSource.Infos;
+        log.Clear();
+        kingdom.Left = -1;
+        kingdom.Right = 1;
+        void Retry()
+        {
+            Time.unscaledTime += 6f;
+            HeavyShieldShopShell.Tick(true);
+        }
+        Retry();
+        Retry();
+        Check(log.Count(s => s.Contains("create skipped stage=find-position biome=6 left=-1 right=1 halfWidth=2")) == 1,
+            "Egypt V2 sizing is logged once when finding a position fails");
+        kingdom.Left = -20;
+        kingdom.Right = 20;
+        payables.Remove(ground);
+        Retry();
+        Retry();
+        Check(log.Count(s => s.Contains("create skipped stage=ground-reference biome=6 left=-20 right=20 halfWidth=2")) == 1,
+            "new ground-reference reason is logged once");
+        payables.Add(ground);
+        Retry();
+        var atlas = typeof(HeavyShieldShopShell).GetField("_shopAtlas", BindingFlags.NonPublic | BindingFlags.Static);
+        Check((HeavyShieldAtlasId)atlas.GetValue(null) == HeavyShieldAtlasId.GreekShopLayers
+            && NetworkPostbox.Instance.SemiStaticObjects.Count == 5,
+            "Egypt creates the V2 shield shop after native ground becomes available");
     }
     private static void BambooLightRegression()
     {

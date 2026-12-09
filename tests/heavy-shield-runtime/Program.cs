@@ -22,15 +22,9 @@ void Guard(Fixture f) {HeavyShieldRuntime.Tick();for(int i=0;i<8;i++)Step(f);Che
 HeavyShieldSavedCombatState State(Fixture f){Check(HeavyShieldRuntime.CaptureCombat(f.Handle,out var s),"capture exact career");return s;}
 void AdvanceNaturalSecond(){Time.unscaledTime+=1f;Time.unscaledTimeAsDouble+=1d;}
 void HitTroll(Fixture f, Troll troll, DamageSource kind=DamageSource.Troll, int amount=1)
-{ AdvanceNaturalSecond();HeavyShieldCombat.ObserveTrollIntent(troll,f.Damage);using var scope=HeavyShieldCombat.EnterTroll(troll,f.Damage);
+{ AdvanceNaturalSecond();HeavyShieldCombat.ObserveCollisionIntent(troll,f.Damage);using var scope=HeavyShieldCombat.EnterCollision(troll,f.Damage);
   f.Damage.ReceiveDamage(amount,troll.gameObject,kind); }
-void HitArrow(Fixture f, Arrow arrow, DamageSource? overrideKind=null)
-{ AdvanceNaturalSecond();using var flight=HeavyShieldCombat.EnterArrowHit(arrow);using var impact=HeavyShieldCombat.EnterArrowDamage(arrow,f.Damage);
-    f.Damage.ReceiveDamage(1,arrow.archer,overrideKind??arrow._damageSource);}
 Troll TrollAt(float x) {var go=new GameObject("troll");go.transform.SetParent(Managers.Inst.world.gameLayer,false);go.transform.position=new(x,0);var troll=go.AddComponent<Troll>();troll.Type=EnemyType.TrollWeak;go.AddComponent<Damageable>();return troll;}
-Arrow ArrowFrom(float vx)
-{var owner=new GameObject("enemy archer");owner.transform.SetParent(Managers.Inst.world.gameLayer,false);var enemy=owner.AddComponent<GreedArcher>();enemy.Type=EnemyType.Archer;owner.AddComponent<Damageable>();
-    var go=new GameObject("arrow");go.transform.SetParent(Managers.Inst.world.gameLayer,false);var arrow=go.AddComponent<Arrow>();arrow._rigidbody=go.AddComponent<Rigidbody2D>();arrow._rigidbody.velocity=new(vx,0);arrow.archer=owner;return arrow;}
 Character PeasantResult() {var go=new GameObject("native peasant");go.transform.SetParent(Managers.Inst.world.gameLayer,false);go.AddComponent<Peasant>();return go.AddComponent<Character>();}
 void NativePool(GameObject root) {HeavyShieldIntegration.BeforePoolDespawn(root,0);root.SetActive(false);HeavyShieldIntegration.AfterPoolDespawn(root,0);}
 
@@ -91,6 +85,17 @@ ReboundOwnershipRegression.Run(Check);
         $"Android property-block skip logs once: infos={KingdomEnhancedPlugin.Instance.LogSource.Infos}");
 #endif
 }
+foreach (bool originallyGrabbable in new[] { false, true })
+{
+    using var f = new Fixture();
+    f.Archer._character.grabbable = originallyGrabbable;
+    Check(f.Attach(new(3, false, false)) && !f.Archer._character.grabbable, "attach prevents native grabs");
+    f.Archer._character.grabbable = true;
+    HeavyShieldRuntime.Tick();
+    Check(!f.Archer._character.grabbable, "tick reverses the native timed grab reset");
+    Check(HeavyShieldRuntime.DetachCarrier(f.Handle) && f.Archer._character.grabbable == originallyGrabbable,
+        "detach restores the original grab flag");
+}
 #if ANDROID
 Console.WriteLine($"PASS Android flipY contract: {checks} assertions");
 #else
@@ -101,8 +106,12 @@ void NoAttempt(Fixture f,HeavyShieldRuntime.AttachResult expected,string label,H
     int saves=HeavyShieldIdentity.Saved.Count,disables=f.Archer.NativeDisables,enables=f.Archer.NativeEnables;
     var native=new HeavyShieldRuntime.NativeFields(f.Archer);var move=new HeavyShieldRuntime.MoverFields(f.Archer._mover);
     bool archer=f.Archer.enabled,embark=f.Archer.Embarkee.enabled,off=f.Archer._spriteRenderer.forceRenderingOff;
+    bool grabbable=f.Archer._character.grabbable;
+    int grabWrites=f.Archer._character.GrabbableWrites;
     var receipt=handle??f.Handle;var wear=new HeavyShieldSavedCombatState(1,false,false);
     Check(HeavyShieldRuntime.TryAttachCarrier(f.Archer,receipt,wear)==expected,label+" result");
+    Check(f.Archer._character.grabbable==grabbable&&f.Archer._character.GrabbableWrites==grabWrites,
+        label+" no grab flag write");
     Check(writes==NativeBoundaryWrites.Count&&entries==entryRows.Count&&markers==GameObject.LifeAdds&&components==f.Go.Components.Count,label+" zero engine writes/entries/markers/components");
     Check(native.Equals(new HeavyShieldRuntime.NativeFields(f.Archer))&&move.Matches(f.Archer._mover)
         &&archer==f.Archer.enabled&&embark==f.Archer.Embarkee.enabled&&off==f.Archer._spriteRenderer.forceRenderingOff,label+" native fields unchanged");
@@ -173,63 +182,39 @@ using(var f=new Fixture())
 }
 using(var f=new Fixture())
 {
-    Check(f.Attach(new(20,false,false)),"arrow test attach");Guard(f);
-    var off=ArrowFrom(-2);int markerAdds=GameObject.LifeAdds,bodyReads=off.BodyReads;ModConfig.HeavyShieldEnabled.Value=false;
-    using(var hit=HeavyShieldCombat.EnterArrowHit(off)){Check(!HeavyShieldCombat.TryBlock(f.Damage,1,off.archer,DamageSource.GreedProjectile),"default off native pass");}
-    Check(GameObject.LifeAdds==markerAdds&&off.BodyReads==bodyReads&&off.gameObject.GetComponent<CombatTargetLifeMarker>()==null,"default off zero marker/native body reads");
-    ModConfig.HeavyShieldEnabled.Value=true;
-    var arrow=ArrowFrom(-2);arrow.archer.transform.position=new(-100,0); // shooter position is intentionally rear
-    using(var hit=HeavyShieldCombat.EnterArrowHit(arrow))
-    {
-        arrow._rigidbody.velocity=new(0,0); // native HitObject changes velocity before TryDamage
-        using(var child=HeavyShieldCombat.EnterArrowDamage(arrow,f.Damage))f.Damage.ReceiveDamage(1,arrow.archer,DamageSource.GreedProjectile);
-    }
-    Check(State(f).Durability==19&&f.Damage.NativeHits==0,"arrow protected despite rear owner and later zero velocity");
-    arrow._rigidbody.velocity=new(2,0);HitArrow(f,arrow);Check(State(f).Durability==18&&f.Damage.NativeHits==0,"rear arrow protected");
-    arrow._rigidbody.velocity=new(-2,0);HitArrow(f,arrow,DamageSource.Fire);Check(State(f).Durability==17,"arrow scope Fire protected");
-    using(var hit=HeavyShieldCombat.EnterArrowHit(arrow))
-    using(var child=HeavyShieldCombat.EnterArrowDamage(arrow,f.Damage))
-    using(var disabled=HeavyShieldCombat.EnterArrowDamage(new Arrow(),f.Damage))
-        f.Damage.ReceiveDamage(1,arrow.archer,DamageSource.GreedProjectile);
-    Check(State(f).Durability==17,"invalid nested child does not remove target protection");
-    using(var hit=HeavyShieldCombat.EnterArrowHit(arrow))
-    using(var child=HeavyShieldCombat.EnterArrowDamage(arrow,f.Damage))
-    using(var disabledHit=HeavyShieldCombat.EnterArrowHit(new Arrow()))
-        f.Damage.ReceiveDamage(1,arrow.archer,DamageSource.GreedProjectile);
-    Check(State(f).Durability==17,"invalid nested HitObject does not remove target protection");
-    using(var hit=HeavyShieldCombat.EnterArrowHit(arrow))
-    using(var child=HeavyShieldCombat.EnterArrowDamage(arrow,f.Damage))
-    using(var intent=HeavyShieldCombat.EnterTrollIntent(null,f.Damage))
-        f.Damage.ReceiveDamage(1,arrow.archer,DamageSource.GreedProjectile);
-    Check(State(f).Durability==17,"nested non-impact intent does not remove target protection");
-    using(var hit=HeavyShieldCombat.EnterArrowHit(arrow))
-    {arrow.gameObject.SetActive(false);arrow.gameObject.SetActive(true);using var child=HeavyShieldCombat.EnterArrowDamage(arrow,f.Damage);
-        f.Damage.ReceiveDamage(1,arrow.archer,DamageSource.GreedProjectile);}
-    Check(State(f).Durability==17,"pooled projectile life does not remove target protection");
-    using(var hit=HeavyShieldCombat.EnterArrowHit(arrow))
-    using(var child=HeavyShieldCombat.EnterArrowDamage(arrow,f.Damage))
-    {arrow.archer.SetActive(false);arrow.archer.SetActive(true);f.Damage.ReceiveDamage(1,arrow.archer,DamageSource.GreedProjectile);}
-    Check(State(f).Durability==17,"pooled shooter life does not remove target protection");
-    Check(!HeavyShieldCombat.InNativeDamageStack,"native flight/impact/damage stack restored");
-    object[] prefixArgs={arrow,null};
-    typeof(HeavyShieldArrowHit).GetMethod("Prefix",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,prefixArgs);
-    var exception=new ApplicationException("native throw");
-    var returned=typeof(HeavyShieldArrowHit).GetMethod("Finalizer",BindingFlags.NonPublic|BindingFlags.Static)
-        .Invoke(null,new object[]{exception,prefixArgs[1]});
-    Check(ReferenceEquals(returned,exception)&&!HeavyShieldCombat.InNativeDamageStack,"actual hook finalizer returns original exception and closes flight/mask");
-    object[] damageArgs={f.Damage,1,arrow.archer,DamageSource.GreedProjectile,null};
+    Check(f.Attach(new(20,false,false)),"projectile test attach");Guard(f);
+    var shooter = new GameObject("enemy archer");
+    shooter.transform.position = new(-100, 0);
+    int markerAdds = GameObject.LifeAdds;
+    ModConfig.HeavyShieldEnabled.Value = false;
+    f.Damage.ReceiveDamage(1, shooter, DamageSource.GreedProjectile);
+    Check(f.Damage.NativeHits == 1 && State(f).Durability == 20, "disabled shield lets projectile damage run natively");
+    ModConfig.HeavyShieldEnabled.Value = true;
+    int nativeHits = f.Damage.NativeHits;
+    f.Damage.ReceiveDamage(1, shooter, DamageSource.GreedProjectile);
+    Check(State(f).Durability == 19 && f.Damage.NativeHits == nativeHits, "projectile from behind is blocked");
+    AdvanceNaturalSecond();
+    f.Damage.ReceiveDamage(1, null, DamageSource.Arrow);
+    Check(State(f).Durability == 18 && f.Damage.NativeHits == nativeHits, "projectile with no shooter is blocked");
+    using (HeavyShieldCombat.EnterCollisionIntent(null, f.Damage))
+        f.Damage.ReceiveDamage(1, shooter, DamageSource.GreedProjectile);
+    Check(State(f).Durability == 18 && f.Damage.NativeHits == nativeHits
+        && GameObject.LifeAdds == markerAdds && !HeavyShieldCombat.InNativeDamageStack,
+        "projectile block shares the wear window, allocates no life marker, and closes damage scope");
+    var exception = new ApplicationException("native throw");
+    object[] damageArgs = { f.Damage, 1, shooter, DamageSource.GreedProjectile, null };
     typeof(HeavyShieldReceiveDamage).GetMethod("Prefix",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,damageArgs);
-    returned=typeof(HeavyShieldReceiveDamage).GetMethod("Finalizer",BindingFlags.NonPublic|BindingFlags.Static)
-        .Invoke(null,new object[]{f.Damage,exception,damageArgs[4]});
+    var returned = typeof(HeavyShieldReceiveDamage).GetMethod("Finalizer",BindingFlags.NonPublic|BindingFlags.Static)
+        .Invoke(null,new object[]{f.Damage, shooter, DamageSource.GreedProjectile, exception, damageArgs[4]});
     Check(ReferenceEquals(returned,exception)&&!HeavyShieldCombat.InNativeDamageStack,"four-arg hook finalizer returns original exception and closes damage stack");
 }
 using(var f=new Fixture())
 {
     Check(f.Attach(new(1,false,false)),"break/death attach");Guard(f);var troll=TrollAt(5.5f);
     int before=Character.Demotes,exit=HeavyShieldIdentity.Exits;
-    using(var incoming=HeavyShieldCombat.EnterTroll(troll,f.Damage)) { } // no saved intent, not trusted
-    HeavyShieldCombat.ObserveTrollIntent(troll,f.Damage);
-    using(var incoming=HeavyShieldCombat.EnterTroll(troll,f.Damage))
+    using(var incoming=HeavyShieldCombat.EnterCollision(troll,f.Damage)) { } // no saved intent, not trusted
+    HeavyShieldCombat.ObserveCollisionIntent(troll,f.Damage);
+    using(var incoming=HeavyShieldCombat.EnterCollision(troll,f.Damage))
     {f.Damage.ReceiveDamage(1,troll.gameObject,DamageSource.Troll);HeavyShieldRuntime.Tick();Check(Character.Demotes==before,"deferred retire outside ingress");}
     Check(State(f).PendingBreak&&State(f).Durability==0,"third lifetime hit saves pending break");
     f.Damage.Health=1;f.Damage.ReceiveDamage(2,troll.gameObject,DamageSource.Fire);HeavyShieldRuntime.Tick();
@@ -253,7 +238,15 @@ using(var f=new Fixture())
     f.Archer._character.DemoteResult=()=>{HeavyShieldIntegration.BeforePoolDespawn(f.Go,0);f.Go.SetActive(false);HeavyShieldIntegration.AfterPoolDespawn(f.Go,0);
         Check(!HeavyShieldIdentity.Unresolved.Contains(f.Handle.Receipt),"own pool postfix retains Soldier until whole native return");return c;};int exit=HeavyShieldIdentity.Exits;for(int i=0;i<5;i++)Step(f);
     Check(HeavyShieldIdentity.Exits==exit+1&&!HeavyShieldRuntime.IsControlled(f.Archer),"exact Peasant and terminal old root release claim");
-    Check(f.Archer.enabled&&f.Archer.Embarkee.enabled,"old source returned enabled states before pool reuse");
+    Check(f.Archer.enabled&&f.Archer.Embarkee.enabled&&f.Archer._character.grabbable,
+        "demote returns enabled states and the original grab flag before pool reuse");
+}
+using (var f = new Fixture())
+{
+    Check(f.Attach(new(3, false, false)), "pool grab restore attach");
+    NativePool(f.Go);
+    Check(f.Archer._character.grabbable && !HeavyShieldRuntime.IsControlled(f.Archer),
+        "pool return restores original grab flag before the next life");
 }
 using(var f=new Fixture())
 {
@@ -269,17 +262,25 @@ using(var f=new Fixture())
 {
     Check(f.Attach(new(3,false,false)),"intent generation attach");Guard(f);var troll=TrollAt(5.5f);
     HitTroll(f,troll);Check(State(f).Durability==2,"initial intent valid");
-    var intents=(Dictionary<int,HeavyShieldCombat.Impact>)typeof(HeavyShieldCombat).GetField("TrollIntents",BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);
+    var intents=(Dictionary<int,HeavyShieldCombat.Impact>)typeof(HeavyShieldCombat).GetField("CollisionIntents",BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);
     for(int i=0;i<64;i++)intents[100000+i]=default;
     HeavyShieldIdentity.Generation++;HitTroll(f,troll);
     Check(State(f).Durability==1&&intents.Count==0,"exact campaign owner generation resets stale cap and accepts new intent");
 }
+foreach (bool persistenceThrows in new[] { false, true })
 using(var f=new Fixture())
 {
-    Check(f.Attach(new(0,true,false)),"pre-demote receipt failure attach");HeavyShieldIdentity.FailUpdate=true;int attempts=Character.Demotes;
-    for(int i=0;i<5;i++)Step(f);
-    Check(Character.Demotes==attempts&&State(f).RetirementUnknown&&!HeavyShieldRuntime.CarrierPreflightReady,"failed unknown receipt prevents Demote and freezes economy");
-    HeavyShieldIdentity.FailUpdate=false;
+    Check(f.Attach(new(0,true,false)),"pre-demote receipt failure attach");
+    HeavyShieldIdentity.ThrowCombatUpdate=persistenceThrows;
+    HeavyShieldIdentity.FailUpdate=!persistenceThrows;
+    int attempts=Character.Demotes;
+    try
+    {
+        for(int i=0;i<5;i++)Step(f);
+        Check(Character.Demotes==attempts&&State(f).RetirementUnknown&&!HeavyShieldRuntime.CarrierPreflightReady,
+            $"failed unknown receipt prevents Demote and freezes economy (throws={persistenceThrows})");
+    }
+    finally { HeavyShieldIdentity.FailUpdate=HeavyShieldIdentity.ThrowCombatUpdate=false; }
 }
 using(var f=new Fixture())
 {
@@ -288,6 +289,48 @@ using(var f=new Fixture())
     Check(HeavyShieldRuntime.IsControlled(f.Archer)&&!HeavyShieldRuntime.IsCarrierActive(f.Handle),"owned but unattached is not active");
     Check(!f.Archer.enabled,"failed detach never resumes native over own target registration");Managers.Inst.targetCache.FailDeregister=false;
     Check(HeavyShieldRuntime.DetachCarrier(f.Handle)&&f.Archer.enabled,"retry returns exact original fields");
+}
+foreach (bool faultBeforeDrive in new[] { true, false })
+using (var f = new Fixture())
+{
+    Check(f.Attach(new(3, false, false)), "driver fault recovery attach");
+    try
+    {
+        f.Archer._character.GrabbableReadFault = faultBeforeDrive;
+        Managers.Inst.kingdom.GuardPositionFault = !faultBeforeDrive;
+        HeavyShieldRuntime.Tick();
+    }
+    finally
+    {
+        f.Archer._character.GrabbableReadFault = false;
+        Managers.Inst.kingdom.GuardPositionFault = false;
+    }
+    Check(!HeavyShieldRuntime.IsControlled(f.Archer) && f.Archer.enabled && f.Archer.Embarkee.enabled
+        && f.Archer._character.grabbable && HeavyShieldRuntime.CarrierPreflightReady,
+        $"tick releases borrowed fields and shop preflight after fault before drive={faultBeforeDrive}");
+    Check(f.Attach(HeavyShieldIdentity.Saved[f.Handle.Receipt]) && HeavyShieldRuntime.IsCarrierActive(f.Handle),
+        "saved career can attach again on the original live carrier");
+}
+using (var f = new Fixture())
+{
+    Check(f.Attach(new(3, false, false)), "mover stop recovery attach");
+    f.Go.transform.position = new(3.5f, 0f);
+    HeavyShieldRuntime.Tick();
+    var mover = f.Archer._mover;
+    mover.Stop();
+    HeavyShieldRuntime.Tick();
+    Check(HeavyShieldRuntime.IsCarrierActive(f.Handle) && mover.goalMode == Mover.GoalMode.Position
+        && mover._goalPosition == 4.75f && mover._goalSpeed == 1f, "native stop resumes the same shield target");
+    mover.SetGoalNoHaglet(17f, 2f);
+    HeavyShieldRuntime.Tick();
+    Check(!HeavyShieldRuntime.IsControlled(f.Archer) && mover._goalPosition == 17f && mover._goalSpeed == 2f,
+        "foreign moving goal is preserved during safe detach");
+}
+{
+    var runtimeWarnings = KingdomEnhancedPlugin.Instance.LogSource.WarningMessages;
+    Check(runtimeWarnings.Count(message => message.StartsWith("[HeavyShieldRuntime] detach pending:")) == 1
+        && runtimeWarnings.Count(message => message.StartsWith("[HeavyShieldRuntime] driver held:")) == 1,
+        "detach warning and repeated driver faults each log once by key");
 }
 using(var f=new Fixture())
 {
@@ -472,6 +515,44 @@ var visualRows=(System.Collections.IDictionary)typeof(HeavyShieldActorVisuals).G
 SpriteRenderer Own(Fixture f) {var row=visualRows[f.Handle.GoId];return (SpriteRenderer)row.GetType().GetField("Own",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(row);}
 GameObject VisualRoot(Fixture f)=>Own(f).gameObject;
 HeavyShieldPoseMachine Pose(Fixture f) {var row=visualRows[f.Handle.GoId];return (HeavyShieldPoseMachine)row.GetType().GetField("Pose",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(row);}
+foreach (var type in new[] { EnemyType.Knight, EnemyType.Crusher, EnemyType.Stealer, EnemyType.Ogre, EnemyType.Boss,
+    EnemyType.Object, EnemyType.Squid, (EnemyType)14
+#if KTC_GAME_248 || KTC_GAME_250
+    , EnemyType.KillerBoss // Model an Anubis component with a non-bashable generic enemy type.
+#endif
+    })
+using (var f = new Fixture())
+{
+    Check(f.Attach(new(3, false, false)), "ground threat attach");
+    Guard(f);
+    var enemy = new GameObject(type.ToString());
+    enemy.transform.SetParent(Managers.Inst.world.gameLayer, false);
+    enemy.transform.position = new(5.25f, 0);
+    bool expectsBash = (int)type == 14;
+#if KTC_GAME_248 || KTC_GAME_250
+    bool anubis = type == EnemyType.KillerBoss;
+    (anubis ? enemy.AddComponent<AnubisWarriorEnemy>() : enemy.AddComponent<Enemy>()).Type = type;
+    expectsBash |= anubis;
+#else
+    enemy.AddComponent<Enemy>().Type = type;
+#endif
+    var damage = enemy.AddComponent<Damageable>();
+    f.Archer._enemyScanner.Rows = new[] { enemy };
+    Time.time += 1;
+    HeavyShieldRuntime.Tick();
+    if (expectsBash)
+    {
+        Check(Pose(f).Action == HeavyShieldAction.Bash, $"{type} triggers a leap bash");
+        Step(f);
+        Check(damage.NativeHits == 1, $"{type} receives the leap bash impact");
+    }
+    else
+    {
+        bool ignored = type == EnemyType.Object || type == EnemyType.Squid;
+        Check(f.Archer._mover._goalPosition == (ignored ? 4.75f : 5.25f - .7f) && Pose(f).Action != HeavyShieldAction.Bash,
+            $"{type} respects ground threat positioning and bash eligibility");
+    }
+}
 
 
 // New art contract: the original integer is retained, including a pending zero, and every
@@ -504,7 +585,7 @@ using(var f=new Fixture())
     Check(f.Attach(new(90,false,false)),"natural-second runtime attach");Guard(f);
     var troll=TrollAt(5.5f);
     void RawHit()
-    { HeavyShieldCombat.ObserveTrollIntent(troll,f.Damage);using var scope=HeavyShieldCombat.EnterTroll(troll,f.Damage);
+    { HeavyShieldCombat.ObserveCollisionIntent(troll,f.Damage);using var scope=HeavyShieldCombat.EnterCollision(troll,f.Damage);
       f.Damage.ReceiveDamage(1,troll.gameObject,DamageSource.Troll); }
     double first=Time.unscaledTimeAsDouble;float firstFloat=Time.unscaledTime;
     RawHit();Check(State(f).Durability==89,"first runtime valid sample charges one");
@@ -941,6 +1022,47 @@ RuntimeGaitRegression.Run(Check);
 RuntimeMaintenanceRegression.Run(Check);
 RuntimeLifecycleRegression.Run(Check);
 RuntimeReboundRegression.Run(Check);
+
+Managers.Inst.world.gameLayer = new GameObject("driver recovery retry world").transform;
+using (var f = new Fixture())
+{
+    Check(f.Attach(new(3, false, false)), "recovery-retry attach");
+    f.Archer._character.GrabbableReadFault = true;
+    Managers.Inst.targetCache.FailDeregister = true;
+    HeavyShieldRuntime.Tick();
+    Check(entryRows.Contains(f.Handle.GoId) && !HeavyShieldRuntime.IsCarrierActive(f.Handle)
+        && !HeavyShieldRuntime.CarrierPreflightReady, "failed recovery detach keeps pending entry");
+    f.Archer._character.GrabbableReadFault = false;
+    Managers.Inst.targetCache.FailDeregister = false;
+    HeavyShieldRuntime.Tick();
+    Check(!entryRows.Contains(f.Handle.GoId) && f.Archer.enabled && f.Archer._character.grabbable
+        && HeavyShieldRuntime.CarrierPreflightReady, "subsequent Tick retries detach and reopens shop");
+}
+using (var f = new Fixture())
+{
+    Check(f.Attach(new(0, true, false)), "pending-break fault attach");
+    var successor = new GameObject("peasant");
+    successor.transform.SetParent(Managers.Inst.world.gameLayer, false);
+    successor.AddComponent<Peasant>();
+    var peasant = successor.AddComponent<Character>();
+    f.Archer._character.DemoteResult = () =>
+    {
+        HeavyShieldIntegration.BeforePoolDespawn(f.Go, 0);
+        f.Go.SetActive(false);
+        HeavyShieldIntegration.AfterPoolDespawn(f.Go, 0);
+        return peasant;
+    };
+    int demotes = Character.Demotes, exits = HeavyShieldIdentity.Exits;
+    f.Archer._character.GrabbableReadFault = true;
+    HeavyShieldRuntime.Tick();
+    Check(entryRows.Contains(f.Handle.GoId) && !f.Archer.enabled && Character.Demotes == demotes
+        && HeavyShieldIdentity.Exits == exits, "pending-break transient fault keeps retirement entry");
+    f.Archer._character.GrabbableReadFault = false;
+    for (int i = 0; i < 5; i++) Step(f);
+    Check(Character.Demotes == demotes + 1 && HeavyShieldIdentity.Exits == exits + 1
+        && !entryRows.Contains(f.Handle.GoId) && f.Archer.enabled && f.Archer._character.grabbable
+        && HeavyShieldRuntime.CarrierPreflightReady, "pending-break completes single demote after fault clears");
+}
 
 Console.WriteLine($"PASS HeavyShield production runtime/combat/life/visuals: {checks} assertions");
 

@@ -431,7 +431,14 @@ namespace KingdomEnhancedMod
     public class KingdomEnhancedPlugin
     {
         public static KingdomEnhancedPlugin Instance = new(); public Logger LogSource = new();
-        public class Logger { public int Errors; public void LogInfo(string message) { } public void LogWarning(string message) { } public void LogError(string message) { Errors++; } }
+        public class Logger
+        {
+            public int Errors;
+            public readonly List<string> Infos = new();
+            public void LogInfo(string message) { Infos.Add(message); }
+            public void LogWarning(string message) { }
+            public void LogError(string message) { Errors++; }
+        }
     }
     internal static class HeavyShieldIdentity
     {

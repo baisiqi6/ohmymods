@@ -363,7 +363,7 @@ internal static class AutoRestockCounts
             if (go.GetComponent<Berserker>() != null) return RoleBerserker;
             if (go.GetComponent<Ninja>() != null) return RoleNinja;       // 含 _isFisher 白天样式
             var archer = go.GetComponent<Archer>();
-            if (archer != null) return MusketeerIdentity.IsUnit(archer) ? -1 : RoleArcher;
+            if (archer != null) return MusketeerIdentity.IsUnit(archer) || HeavyShieldIdentity.IsKnownCareerRoot(go) ? -1 : RoleArcher;
             if (go.GetComponent<Worker>() != null) return RoleWorker;
             // 农夫先于 Peasant 判定：持镰刀的农民即使模型残留 Peasant 组件也只计农夫，不混入无业村民。
             if (go.GetComponent<Farmer>() != null) return RoleFarmer;

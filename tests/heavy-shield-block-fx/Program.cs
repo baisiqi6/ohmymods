@@ -85,8 +85,8 @@ bool Trigger(FxFixture f, HeavyShieldAction action)
         return HeavyShieldActorVisuals.Trigger(f.Archer, f.Handle.Life, action);
     f.Enemy.transform.position = new Vector3(f.Go.transform.position.x + .3f, f.Go.transform.position.y);
     int nativeHits = f.Damage.NativeHits;
-    HeavyShieldCombat.ObserveTrollIntent(f.Enemy, f.Damage);
-    using var scope = HeavyShieldCombat.EnterTroll(f.Enemy, f.Damage);
+    HeavyShieldCombat.ObserveCollisionIntent(f.Enemy, f.Damage);
+    using var scope = HeavyShieldCombat.EnterCollision(f.Enemy, f.Damage);
     f.Damage.ReceiveDamage(1, f.Enemy.gameObject, DamageSource.Troll);
     return f.Damage.NativeHits == nativeHits;
 }

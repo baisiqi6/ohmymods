@@ -265,6 +265,11 @@ static class Scanner
 
 namespace KingdomEnhancedMod
 {
+    static class HeavyShieldIdentity
+    {
+        internal static GameObject CareerRoot;
+        internal static bool IsKnownCareerRoot(GameObject root) => root == CareerRoot;
+    }
     sealed class ToggleEntry { public bool Value = true; }
     static class ModConfig { public static ToggleEntry Enabled = new(), AutoTaxCollectionEnabled = new(); }
     static class GreekBankScope

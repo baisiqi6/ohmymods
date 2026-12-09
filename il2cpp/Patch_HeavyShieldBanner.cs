@@ -291,7 +291,8 @@ internal static class HeavyShieldBanner
     private static int LocalIndex(Player player)
     {
         if (player == null || !player.hasLocalAuthority) return -1;
-        var kingdom = Managers.Inst?.kingdom;
+        var managers = Managers.Inst;
+        var kingdom = managers != null ? managers.kingdom : null;
         if (kingdom == null) return -1;
         if (kingdom.playerOne != null && kingdom.playerOne.Pointer == player.Pointer) return 0;
         if (kingdom.playerTwo != null && kingdom.playerTwo.Pointer == player.Pointer) return 1;
@@ -304,7 +305,9 @@ internal static class HeavyShieldBanner
         Formation formation = capture.Formation;
         var session = HeavyShieldIdentity.Current;
         if (session == null || session.Land < 0) { ContextUnavailable(); return false; }
-        var layer = Managers.Inst?.world?.gameLayer;
+        var managers = Managers.Inst;
+        var world = managers != null ? managers.world : null;
+        var layer = world != null ? world.gameLayer : null;
         return HeavyShieldRuntime.Enabled && layer != null && layer.Pointer.ToInt64() == _world
             && ReferenceEquals(session, _session) && session.Land == _land && session.World == _world
             && capture.Request.World == _world && HeavyShieldIdentity.ValidateCampaign(_campaign)

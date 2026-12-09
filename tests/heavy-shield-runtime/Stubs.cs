@@ -1,5 +1,10 @@
 // Synthetic native boundary only: tests execute the linked production runtime/combat/visual/life code.
 // These objects cannot qualify live game behavior or replace actual interop compilation.
+#if KTC_GAME_248 || KTC_GAME_250
+global using TrollPauseMotion = Troll._PauseMotion_d__117;
+#else
+global using TrollPauseMotion = Troll._PauseMotion_d__114;
+#endif
 using System.Reflection;
 using KingdomEnhancedMod;
 internal static class NativeBoundaryWrites { internal static int Count; }
@@ -152,14 +157,16 @@ namespace Coatsink.Common { public class IHaglet : Il2CppInterop.Runtime.Interop
     public class Haglet : IHaglet {public bool stopped,completed,executing;} }
 #endif
 public enum Side {Left=-1,Right=1}
-public enum EnemyType {TrollWeak,TrollMedium,ToughTroll,Archer=12,Boss=5}
+public enum EnemyType {TrollWeak,TrollMedium,ToughTroll,Ogre,Squid,Boss,KillerBoss,Stealer,BossWithStealer,GauntletBoss,Crusher,Knight,Archer,Object}
 [Flags] public enum DamageSource { Troll=1, Arrow=2, BoulderFriendly=4, BoulderEnemy=8, Knight=16, Ogre=32, Bolt=64, PlayerSteed=128, Pike=256, Fire=512, Stealer=1024, Boar=2048, Trap=4096, Crusher=8192, Fleet=16384, GreedProjectile=32768, SerpentAttack=65536 }
 public static class NetworkBigBoss { public static bool HasWorldAuth=true,IsOnline; }
 public static class ProgramDirector {public static bool Main=true;public static bool IsMainSceneActive()=>Main;}
 public class Game {public enum State {Playing,Other} public State state;}
 public class World {public UnityEngine.Transform gameLayer=new UnityEngine.GameObject("world").transform;}
 public class Managers { public static Managers Inst=new();public World world=new();public Game game=new();public TargetCacher targetCache=new();public Kingdom kingdom=new(); }
-public class Kingdom {public Player playerOne,playerTwo;public float Home=5;public KeyValuePair<Side,float> GetGuardPosition(Side s)=>new(s,Home*(int)s);}
+public class Kingdom {public Player playerOne,playerTwo;public float Home=5;public bool GuardPositionFault;
+    public KeyValuePair<Side,float> GetGuardPosition(Side s)=>GuardPositionFault
+        ? throw new InvalidOperationException("guard anchor unavailable") : new(s,Home*(int)s);}
 public class TargetCacher { public List<Damageable> _trollPriorityTargets=new();public bool FailDeregister;public int Writes;
     public void RegisterPriorityTarget(Damageable d){NativeBoundaryWrites.Count++;Writes++;if(!_trollPriorityTargets.Contains(d))_trollPriorityTargets.Add(d);}
     public void DeregisterPriorityTarget(Damageable d){NativeBoundaryWrites.Count++;Writes++;if(FailDeregister)throw new Exception("target release failed");_trollPriorityTargets.Remove(d);} }
@@ -173,12 +180,21 @@ public class Mover : UnityEngine.Behaviour
     public UnityEngine.Rigidbody2D rigidbody {get{BodyReads++;if(BodyReadFails)throw new Exception("body unavailable");return Body;}}
     public void SetGoalNoHaglet(float x,float s){NativeBoundaryWrites.Count++;CommandWrites++;_goalPosition=x;_goalSpeed=s;goalMode=GoalMode.Position;_goalObject=null;}
     public void SetFacingMode(FacingMode f,UnityEngine.GameObject g){NativeBoundaryWrites.Count++;CommandWrites++;facingMode=f;facingTarget=g;}
+    public void Stop(){goalMode=GoalMode.Off;_goalSpeed=0f;}
 }
 public class Persistent : UnityEngine.Behaviour {}
 public class Embarkee : UnityEngine.Behaviour {public bool IsEmbarked,IsTargetingEmbarkable;public static Action MutationCheck;
     public override bool enabled {get=>base.enabled;set{MutationCheck?.Invoke();base.enabled=value;}} }
 public class Peasant : UnityEngine.Component {}
 public class Character : UnityEngine.Behaviour {public bool grabbed;public UnityEngine.Color outfitColor=new(1),outfitSecondaryColor=new(2);
+    private bool _grabbable=true;
+    public bool GrabbableReadFault;
+    public int GrabbableWrites;
+    public bool grabbable
+    {
+        get => GrabbableReadFault ? throw new InvalidOperationException("grab flag unavailable") : _grabbable;
+        set { GrabbableWrites++; _grabbable=value; }
+    }
     public float _inspiredUntil;public int InspiredDamageCallbacks;
     public bool IsInspired()=>UnityEngine.Time.time<_inspiredUntil;
     public void OnPreDamageInspired(ref int damage,UnityEngine.GameObject source,DamageSource kind){InspiredDamageCallbacks++;if(UnityEngine.Time.time<_inspiredUntil)damage=0;}
@@ -208,7 +224,7 @@ public class Damageable : UnityEngine.Behaviour
             AfterReceive?.Invoke();
         }
         catch (Exception ex) { fault = ex; throw; }
-        finally { Finalizer.Invoke(null, new object[] { this, fault, args[4] }); }
+        finally { Finalizer.Invoke(null, new object[] { this, source, kind, fault, args[4] }); }
     }
 }
 public class ArrowAttack : UnityEngine.Object {}
@@ -271,9 +287,13 @@ public class Troll : Enemy
     public void ApplyCollisionDamage(Damageable d){}
     public void OnPush(UnityEngine.Vector2 v){PushCalls++;}
     public Il2CppSystem.Collections.IEnumerator PauseMotion(float duration,UnityEngine.Vector2 after)
-    {PauseCalls++;return new _PauseMotion_d__114{__4__this=this,duration=duration,velocityAfter=after};}
+    {PauseCalls++;return new TrollPauseMotion{__4__this=this,duration=duration,velocityAfter=after};}
     public void StartCoroutine(Il2CppSystem.Collections.IEnumerator e){CoroutineCalls++;}
+#if KTC_GAME_248 || KTC_GAME_250
+    public class _PauseMotion_d__117 : Il2CppSystem.Collections.IEnumerator
+#else
     public class _PauseMotion_d__114 : Il2CppSystem.Collections.IEnumerator
+#endif
     {
         public int __1__state;
         public Troll __4__this;
@@ -284,9 +304,25 @@ public class Troll : Enemy
         {get=>_velocityAfter;set{_velocityAfter=value;VectorWrites++;}}
     }
 }
+#if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+public class AnubisWarriorEnemy : Enemy {}
+public class Lurker : Enemy
+{
+    public DamageSource damageSource = DamageSource.Troll;
+    public UnityEngine.Vector2 knightBounceForce;
+    public Il2CppSystem.Collections.IEnumerator _pauseMotion;
+    public void TryDamage(Damageable target) {}
+    public void ApplyCollisionDamage(Damageable target) {}
+    public class _PauseMotion_d__123 : Il2CppSystem.Collections.IEnumerator
+    {
+        public int __1__state;
+        public Lurker __4__this;
+        public float duration;
+        public UnityEngine.Vector2 velocityAfter;
+    }
+}
+#endif
 public class GreedArcher : Enemy {}
-public class Arrow : UnityEngine.Component {private UnityEngine.Rigidbody2D _body;public int BodyReads;public UnityEngine.Rigidbody2D _rigidbody {get{BodyReads++;return _body;}set=>_body=value;}public UnityEngine.GameObject archer;public DamageSource _damageSource=DamageSource.GreedProjectile;
-    public void HitObject(UnityEngine.GameObject g,bool water){}public bool TryDamage(Damageable d)=>true;}
 namespace HarmonyLib
 {
     public class HarmonyPatch : Attribute {public HarmonyPatch(){}public HarmonyPatch(Type type,string method){}}
@@ -304,8 +340,11 @@ namespace HarmonyLib
     public class Harmony
     {public static bool Installed=true;public static Patches GetPatchInfo(MethodBase m)
         {if(!Installed||m==null)return null;Type t=m.DeclaringType==typeof(Damageable)?typeof(HeavyShieldReceiveDamage)
-            :m.DeclaringType==typeof(Character)?typeof(HeavyShieldNativeDemote):m.DeclaringType==typeof(Troll)?(m.Name=="TryDamage"?typeof(HeavyShieldTrollIntent):typeof(HeavyShieldTrollImpact))
-            :(m.Name=="HitObject"?typeof(HeavyShieldArrowHit):typeof(HeavyShieldArrowDamage));
+            :m.DeclaringType==typeof(Character)?typeof(HeavyShieldNativeDemote)
+#if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+            :m.DeclaringType==typeof(Lurker)?(m.Name=="TryDamage"?typeof(HeavyShieldLurkerIntent):typeof(HeavyShieldLurkerImpact))
+#endif
+            :(m.Name=="TryDamage"?typeof(HeavyShieldTrollIntent):typeof(HeavyShieldTrollImpact));
             var p=new List<Patch>();p.Add(new(){PatchMethod=t.GetMethod("Prefix",BindingFlags.NonPublic|BindingFlags.Static)});
             var finals=new List<Patch>();var f=t.GetMethod("Finalizer",BindingFlags.NonPublic|BindingFlags.Static);if(f!=null)finals.Add(new(){PatchMethod=f});
             var posts=new List<Patch>();var after=t.GetMethod("Postfix",BindingFlags.NonPublic|BindingFlags.Static);if(after!=null)posts.Add(new(){PatchMethod=after});return new Patches(p,finals,posts);} }
@@ -314,7 +353,8 @@ namespace KingdomEnhancedMod
 {
     internal class BoolConfig {internal bool Value=true;}
     internal static class ModConfig {internal static BoolConfig Enabled=new(),HeavyShieldEnabled=new();}
-    internal class Logger {internal int Warnings,Infos;internal void LogWarning(string s){Warnings++;}internal void LogInfo(string s){Infos++;} }
+    internal class Logger {internal int Warnings,Infos;internal List<string> WarningMessages=new();
+        internal void LogWarning(string s){Warnings++;WarningMessages.Add(s);}internal void LogInfo(string s){Infos++;} }
     internal class KingdomEnhancedPlugin {internal static KingdomEnhancedPlugin Instance=new();internal Logger LogSource=new();}
     internal static class HeavyShieldArt
     {

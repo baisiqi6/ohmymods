@@ -47,12 +47,6 @@ internal sealed class HeavyShieldIngressStack<T>
 #if !HEAVY_SHIELD_COMBAT_CORE_ONLY
 internal static class HeavyShieldCombat
 {
-    private sealed class FlightScope : IDisposable
-    {
-        private IDisposable _flight, _mask;
-        internal FlightScope(IDisposable flight, IDisposable mask) { _flight = flight; _mask = mask; }
-        public void Dispose() { _mask?.Dispose(); _mask = null; _flight?.Dispose(); _flight = null; }
-    }
     internal sealed class DamageScope : IDisposable
     {
         private bool _closed;
@@ -66,136 +60,88 @@ internal static class HeavyShieldCombat
         internal readonly DamageSource Kind;
         internal readonly CombatTargetToken TargetLife, SourceLife;
         internal readonly HeavyShieldCareerHandle Career;
-        internal readonly float VelocityX;
-        internal readonly bool Arrow;
-        // Null unless this frame came from a Troll.ApplyCollisionDamage prefix. The
-        // reference makes a successful block visible to exactly that frame's postfix.
-        internal readonly HeavyShieldTrollScope Witness;
+        // Only a confirmed collision frame carries a rebound witness.
+        internal readonly HeavyShieldCollisionScope Witness;
         internal Impact(Damageable target, GameObject source, DamageSource kind,
             CombatTargetToken targetLife, CombatTargetToken sourceLife,
-            HeavyShieldCareerHandle career, bool arrow, float velocityX,
-            HeavyShieldTrollScope witness = null)
+            HeavyShieldCareerHandle career, HeavyShieldCollisionScope witness = null)
         { Target = target; Source = source; Kind = kind; TargetLife = targetLife; SourceLife = sourceLife;
-          Career = career; Arrow = arrow; VelocityX = velocityX; Witness = witness; }
-        internal Impact WithWitness(HeavyShieldTrollScope witness)
-            => new(Target, Source, Kind, TargetLife, SourceLife, Career, Arrow, VelocityX, witness);
-    }
-    internal readonly struct Flight
-    {
-        internal readonly IntPtr Arrow;
-        internal readonly CombatTargetToken Life;
-        internal readonly float Vx;
-        internal Flight(IntPtr arrow, CombatTargetToken life, float vx) { Arrow = arrow; Life = life; Vx = vx; }
+          Career = career; Witness = witness; }
+        internal Impact WithWitness(HeavyShieldCollisionScope witness)
+            => new(Target, Source, Kind, TargetLife, SourceLife, Career, witness);
     }
     [ThreadStatic] private static HeavyShieldIngressStack<Impact> _impacts;
-    [ThreadStatic] private static HeavyShieldIngressStack<Flight> _flights;
     [ThreadStatic] private static int _damageDepth;
-    private static readonly Dictionary<int, Impact> TrollIntents = new();
+    private static readonly Dictionary<int, Impact> CollisionIntents = new();
     private static long _intentWorld, _intentGeneration;
     private static string _intentCampaign;
     private static HeavyShieldIngressStack<Impact> Impacts => _impacts ??= new();
-    private static HeavyShieldIngressStack<Flight> Flights => _flights ??= new();
-    internal static bool InNativeDamageStack => _damageDepth != 0 || Impacts.Depth != 0 || Flights.Depth != 0;
+    internal static bool InNativeDamageStack => _damageDepth != 0 || Impacts.Depth != 0;
     internal static DamageScope EnterDamage() => new();
-    internal static IDisposable EnterTrollIntent(Troll troll, Damageable target)
-    { ObserveTrollIntent(troll, target); return Impacts.Push(default, false); }
+    internal static IDisposable EnterCollisionIntent(Enemy enemy, Damageable target)
+    {
+        ObserveCollisionIntent(enemy, target);
+        return Impacts.Push(default, false);
+    }
 
-    internal static void ObserveTrollIntent(Troll troll, Damageable target)
+    internal static void ObserveCollisionIntent(Enemy enemy, Damageable target)
     {
         try
         {
-            if (!HeavyShieldRuntime.HasActiveEntries && TrollIntents.Count == 0) return;
-            if (TrollIntents.Count == 0 && !HeavyShieldRuntime.IsTrackedDamageable(target)) return;
-            int id = troll != null ? troll.gameObject.GetInstanceID() : 0;
+            if (!HeavyShieldRuntime.HasActiveEntries && CollisionIntents.Count == 0) return;
+            if (CollisionIntents.Count == 0 && !HeavyShieldRuntime.IsTrackedDamageable(target)) return;
+            int id = enemy != null ? enemy.gameObject.GetInstanceID() : 0;
             if (id == 0) return;
-            TrollIntents.Remove(id);
+            CollisionIntents.Remove(id);
             if (!HeavyShieldRuntime.Playing || !ResetIntentContext()) return;
-            if (TrollIntents.Count >= 64 || !TryImpact(target, troll.gameObject, troll.damageSource, false, 0, out var impact)) return;
-            TrollIntents[id] = impact;
+            if (CollisionIntents.Count >= 64 || !TryImpact(target, enemy, out var impact)) return;
+            CollisionIntents[id] = impact;
         }
         catch { }
     }
-    internal static IDisposable EnterTroll(Troll troll, Damageable target)
+
+    internal static IDisposable EnterCollision(Enemy enemy, Damageable target)
     {
-        Impact value = default;
-        bool active = false;
-        HeavyShieldCampaignToken campaign = default;
         try
         {
-            int id = troll.gameObject.GetInstanceID();
-            active = HeavyShieldRuntime.Playing && ResetIntentContext() && TrollIntents.TryGetValue(id, out var intent)
-                && TryImpact(target, troll.gameObject, troll.damageSource, false, 0, out value)
-                && SameImpact(intent, value);
-            if (active) HeavyShieldIdentity.TryGetCampaign(out campaign);
-            TrollIntents.Remove(id);
-        }
-        catch { }
-        if (!active) return Impacts.Push(default, false);
-        IntPtr oldPause = IntPtr.Zero;
-        bool oldPauseKnown = false;
-        try { var pause = troll._pauseMotion; oldPause = pause?.Pointer ?? IntPtr.Zero; oldPauseKnown = true; }
-        catch { }
-        var scope = new HeavyShieldTrollScope(troll, oldPause, oldPauseKnown);
-        value = value.WithWitness(scope);
-        scope.Bind(value, true, campaign);
-        scope.Attach(Impacts.Push(value, true));
-        return scope;
-    }
-    internal static IDisposable EnterArrowHit(Arrow arrow)
-    {
-        Flight flight = default;
-        bool active = false;
-        try
-        {
-            if (!HeavyShieldRuntime.Playing || arrow == null || arrow._damageSource != DamageSource.GreedProjectile
-                || !HeavyShieldRuntime.IsOrdinaryEnemy(arrow.archer, true))
-                return new FlightScope(Flights.Push(default, false), Impacts.Push(default, false));
-            // Projectile life is separate from the shooter life. The marker has no Update/save interface.
-            // Arrow prefabs need not have Damageable, so the root marker proves life directly.
-            var marker = arrow.gameObject.GetComponent<CombatTargetLifeMarker>();
-            if (marker == null && CombatTargetLife.EnsureRegistered()) marker = arrow.gameObject.AddComponent<CombatTargetLifeMarker>();
-            float vx = arrow._rigidbody.velocity.x;
-            if (marker != null && marker.enabled && marker.Observing && arrow.gameObject.activeInHierarchy
-                && float.IsFinite(vx) && vx != 0f)
+            int id = enemy.gameObject.GetInstanceID();
+            if (HeavyShieldRuntime.Playing && ResetIntentContext()
+                && CollisionIntents.Remove(id, out var intent) && TryImpact(target, enemy, out var impact)
+                && SameImpact(intent, impact) && HeavyShieldIdentity.TryGetCampaign(out var campaign))
             {
-                var token = new CombatTargetToken { GoPointer = arrow.gameObject.Pointer,
-                    GoId = arrow.gameObject.GetInstanceID(), Damageable = arrow.Pointer, Life = marker.EnsureLife() };
-                flight = new Flight(arrow.Pointer, token, vx);
-                active = token.Life > 0;
+                var scope = new HeavyShieldCollisionScope(enemy, campaign);
+                impact = impact.WithWitness(scope);
+                scope.Attach(impact, Impacts.Push(impact, true));
+                return scope;
             }
+            CollisionIntents.Remove(id);
         }
         catch { }
-        var scope = Flights.Push(flight, active);
-        return new FlightScope(scope, Impacts.Push(default, false)); // HitObject alone is never a direct-damage receipt
+        return Impacts.Push(default, false);
     }
-    internal static IDisposable EnterArrowDamage(Arrow arrow, Damageable target)
-    {
-        Impact value = default;
-        bool active = false;
-        try
-        {
-            var marker = arrow.gameObject.GetComponent<CombatTargetLifeMarker>();
-            active = Flights.TryPeek(out var flight) && flight.Arrow == arrow.Pointer && marker != null
-                && marker.enabled && marker.Observing && marker.Life == flight.Life.Life
-                && arrow.gameObject.Pointer == flight.Life.GoPointer && arrow.gameObject.GetInstanceID() == flight.Life.GoId
-                && TryImpact(target, arrow.archer, arrow._damageSource, true, flight.Vx, out value);
-        }
-        catch { }
-        return Impacts.Push(value, active);
-    }
-    private static bool TryImpact(Damageable target, GameObject source, DamageSource kind,
-        bool arrow, float vx, out Impact value)
+
+    private static bool TryImpact(Damageable target, Enemy enemy, out Impact value)
     {
         value = default;
-        if (!HeavyShieldRuntime.Playing || target == null || source == null || !source.activeInHierarchy
+        if (!HeavyShieldRuntime.Playing || target == null || enemy == null) return false;
+        var source = enemy.gameObject;
+        if (!HeavyShieldRuntime.InWorld(source)
             || !HeavyShieldRuntime.TryGetCareer(target, out var career)
-            || !HeavyShieldIdentity.ValidateCareer(career) || !HeavyShieldRuntime.IsOrdinaryEnemy(source, arrow)) return false;
-        if (arrow ? kind != DamageSource.GreedProjectile : kind != DamageSource.Troll) return false;
+            || !HeavyShieldIdentity.ValidateCareer(career)) return false;
+        DamageSource kind;
+        if (enemy is Troll troll && HeavyShieldRuntime.IsOrdinaryTroll(troll.Type)
+            && troll.damageSource == DamageSource.Troll)
+            kind = DamageSource.Troll;
+#if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+        else if (enemy is Lurker lurker && (int)lurker.Type == HeavyShieldRuntime.LurkerEnemyType)
+            kind = lurker.damageSource;
+#endif
+        else return false;
         var sourceDamage = source.GetComponent<Damageable>();
         if (sourceDamage == null || sourceDamage.isDead || !sourceDamage.enabled
             || !CombatTargetLife.TryResolve(sourceDamage, out var sourceLife)
             || !CombatTargetLife.TryResolve(target, out var targetLife)) return false;
-        value = new Impact(target, source, kind, targetLife, sourceLife, career, arrow, vx);
+        value = new Impact(target, source, kind, targetLife, sourceLife, career);
         return true;
     }
     private static bool SameImpact(in Impact a, in Impact b)
@@ -204,11 +150,11 @@ internal static class HeavyShieldCombat
 
     private static bool ResetIntentContext()
     {
-        if (!HeavyShieldIdentity.TryGetCampaign(out var campaign)) { TrollIntents.Clear(); return false; }
+        if (!HeavyShieldIdentity.TryGetCampaign(out var campaign)) { CollisionIntents.Clear(); return false; }
         long world = Managers.Inst.world.gameLayer.Pointer.ToInt64();
         if (world != _intentWorld || campaign.OwnerGeneration != _intentGeneration || campaign.Guid != _intentCampaign)
         {
-            TrollIntents.Clear(); _intentWorld = world; _intentGeneration = campaign.OwnerGeneration; _intentCampaign = campaign.Guid;
+            CollisionIntents.Clear(); _intentWorld = world; _intentGeneration = campaign.OwnerGeneration; _intentCampaign = campaign.Guid;
         }
         return true;
     }
@@ -228,25 +174,25 @@ internal static class HeavyShieldCombat
         catch { return false; }
 
         // Protection belongs to the target life, independent of the ingress stack,
-        // source type, location or animation. Only optional Troll feedback needs a
+        // source type, location or animation. Only optional collision feedback needs a
         // real top-frame witness with exact current source and target life proofs.
         try
         {
-            if (source != null && Impacts.TryPeek(out var ticket) && ticket.Witness != null && !ticket.Arrow
+            if (source != null && Impacts.TryPeek(out var ticket) && ticket.Witness != null
                 && ticket.Target.Pointer == target.Pointer && ticket.Source.Pointer == source.Pointer && ticket.Kind == kind
-                && TryImpact(target, source, kind, false, 0f, out var current) && SameImpact(ticket, current))
+                && TryImpact(target, ticket.Witness.Source, out var current) && SameImpact(ticket, current))
                 ticket.Witness.MarkBlocked(source.transform.position.x - target.transform.position.x);
         }
         catch { } // feedback can never revoke the committed block
         return true;
     }
-    internal static void ObserveDamageEnd(Damageable target, bool completedNormally)
+    internal static void ObserveDamageEnd(Damageable target, GameObject source, DamageSource kind, bool completedNormally)
     {
         try { HeavyShieldRuntime.ObserveNativeDeath(target); } catch { }
         try
         {
-            if (target != null && Impacts.TryPeek(out var ticket) && ticket.Target != null
-                && ticket.Target.Pointer == target.Pointer)
+            if (target != null && source != null && Impacts.TryPeek(out var ticket)
+                && ticket.Target.Pointer == target.Pointer && ticket.Source.Pointer == source.Pointer && ticket.Kind == kind)
                 ticket.Witness?.RecordDamageReturn(completedNormally);
         }
         catch { }

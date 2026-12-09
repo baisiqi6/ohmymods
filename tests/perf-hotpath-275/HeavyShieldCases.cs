@@ -150,7 +150,7 @@ internal static class HeavyShieldCases
         Type fixtureType = assembly.GetType("Fixture", true);
         Type stateType = assembly.GetType("KingdomEnhancedMod.HeavyShieldSavedCombatState", true);
         Type stanceType = assembly.GetType("KingdomEnhancedMod.HeavyShieldStance", true);
-        var intents = (IDictionary)Field(combat, "TrollIntents", Static).GetValue(null);
+        var intents = (IDictionary)Field(combat, "CollisionIntents", Static).GetValue(null);
         var generation = Field(identity, "Generation", Static);
         long previousGeneration = (long)generation.GetValue(null);
 
@@ -164,7 +164,7 @@ internal static class HeavyShieldCases
             return troll;
         }
 
-        void Aim(Runtime.Troll troll, Runtime.Damageable target) => Call(combat, "ObserveTrollIntent", troll, target);
+        void Aim(Runtime.Troll troll, Runtime.Damageable target) => Call(combat, "ObserveCollisionIntent", troll, target);
         var first = MakeTroll(out var firstRoot);
         var second = MakeTroll(out var secondRoot);
         var unrelated = new RuntimeRoot().AddComponent<Runtime.Damageable>();
