@@ -48,6 +48,15 @@ internal static class HeavyShieldSnapshotFingerprint
     // JSON must be an object without duplicate top-level properties. Everything invalid
     // throws FormatException; callers already treat that as fail-closed.
     internal static string Hash(string guid, int challenge, int land, string rawIslandJson)
+        => Hash(guid, challenge, land, rawIslandJson, projectLandZero: false);
+
+    // Cold-load compatibility for an exact land normalization. Keep the real
+    // slot in the hash domain, projecting only its top-level JSON land value.
+    internal static string HashProjectedLandZero(string guid, int challenge, int land, string rawIslandJson)
+        => land > 0 ? Hash(guid, challenge, land, rawIslandJson, projectLandZero: true) : null;
+
+    private static string Hash(string guid, int challenge, int land, string rawIslandJson,
+        bool projectLandZero)
     {
         if (guid == null || !Guid.TryParseExact(guid, "D", out var parsed)
             || guid != parsed.ToString("D"))
@@ -64,6 +73,7 @@ internal static class HeavyShieldSnapshotFingerprint
                 throw new FormatException("island object required");
             using var stream = new MemoryStream();
             var names = new HashSet<string>(StringComparer.Ordinal);
+            bool projected = false;
             using (var writer = new Utf8JsonWriter(stream))
             {
                 writer.WriteStartObject();
@@ -73,10 +83,18 @@ internal static class HeavyShieldSnapshotFingerprint
                     // Exactly the three island play-time clocks may still advance between the
                     // island snapshot and the global write; everything else participates.
                     if (property.Name is "playTimeDays" or "lastPlayedTimeDays" or "_islandTimePlayed") continue;
-                    property.WriteTo(writer);
+                    if (projectLandZero && property.Name == "land"
+                        && property.Value.ValueKind == JsonValueKind.Number
+                        && property.Value.TryGetInt32(out int nativeLand) && nativeLand == land)
+                    {
+                        writer.WriteNumber("land", 0);
+                        projected = true;
+                    }
+                    else property.WriteTo(writer);
                 }
                 writer.WriteEndObject();
             }
+            if (projectLandZero && !projected) return null;
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             hash.AppendData(Encoding.UTF8.GetBytes(Domain + "\n" + guid + "\n"
                 + challenge.ToString(CultureInfo.InvariantCulture) + "\n"

@@ -55,6 +55,7 @@ internal static class HeavyShieldPersistence
         internal string Guid;
         internal HeavyShieldNativeKeyRead KeyRead;
         internal string KeyRaw;
+        internal bool KeyPreflighted;
         internal bool CurrentMissing;
         internal bool IncludesCurrent;
         internal bool KeepBlocked;
@@ -66,10 +67,13 @@ internal static class HeavyShieldPersistence
 
     internal sealed class GenerationCapture
     {
-        internal IntPtr Campaign, Island;
-        internal long World;
-        internal int Land, Challenge;
-        internal bool WasNew, Closed;
+        internal IntPtr Global, Prefs, Campaign, Island;
+        internal long World, OwnerGeneration;
+        internal int Slot = -1, CampaignSlot = -1, Land, Challenge;
+        internal bool WasNew, Closed, KeyPresent, OwnerKeyPreflighted;
+        internal string KeyRaw, OwnerExpectedRaw;
+        internal long Epoch;
+        internal HeavyShieldIdentity.Session Origin;
     }
 
     internal sealed class CreateCapture
@@ -113,7 +117,7 @@ internal static class HeavyShieldPersistence
     }
 
     private static GlobalBinding _global;
-    private static long _nextGeneration;
+    private static long _nextGeneration, _nextGenerationEpoch;
     private static SaveCapture _save;
     private static LoadCapture _load;
     private static CreateCapture _create;
@@ -280,6 +284,22 @@ internal static class HeavyShieldPersistence
         return scope;
     }
 
+    private static bool MatchesSaveIslandLand(SaveCapture scope, IslandSaveData island)
+    {
+        int land = island.land;
+        if (land == scope.Land) return true;
+        // Native can leave the generated object's land at 0 until cold load.
+        // Only the original pointer in its verified campaign slot gets this exception.
+        var session = scope.Session;
+        if (scope.Land <= 0 || land != 0 || session == null
+            || session.GenerationIsland == IntPtr.Zero || island.Pointer != session.GenerationIsland)
+            return false;
+        var campaign = CampaignSaveData.current;
+        return campaign != null && campaign.Pointer == scope.Campaign
+            && HeavyShieldEnrollment.TryUniqueSlot(campaign, island, out int uniqueSlot)
+            && uniqueSlot == scope.Land;
+    }
+
     internal static void ObserveNativeId(SaveCapture scope, Persistent exactRoot, string nativeId)
     {
         if (scope == null || scope.Closed || !ReferenceEquals(_save, scope)
@@ -287,7 +307,7 @@ internal static class HeavyShieldPersistence
         try
         {
             var island = IslandSaveData.CurrentlySavingIsland;
-            if (island == null || !IslandSaveData.isSavingGame || island.land != scope.Land
+            if (island == null || !IslandSaveData.isSavingGame || !MatchesSaveIslandLand(scope, island)
                 || string.IsNullOrEmpty(nativeId)
                 || nativeId.Length > HeavyShieldSaveSchema.MaxNativeIdLength) return;
             if (scope.Island == IntPtr.Zero) scope.Island = island.Pointer;
@@ -320,7 +340,7 @@ internal static class HeavyShieldPersistence
             var saving = IslandSaveData.CurrentlySavingIsland;
             if (saving == null || saving.Pointer != exactIsland.Pointer
                 || scope.Island != IntPtr.Zero && scope.Island != exactIsland.Pointer
-                || exactIsland.land != scope.Land) { scope.Conflict = true; return; }
+                || !MatchesSaveIslandLand(scope, exactIsland)) { scope.Conflict = true; return; }
             scope.Island = exactIsland.Pointer;
             scope.IslandObject = exactIsland;
             scope.MarkerSeen = true;
@@ -349,7 +369,10 @@ internal static class HeavyShieldPersistence
                 || !ReferenceEquals(HeavyShieldIdentity.Current, s))
             { Freeze(s, recoverableCapture: true); return; }
             var island = scope.IslandObject;
+            // Re-check the same land/slot proof at finalization. A field drift
+            // after the marker cannot stage a snapshot under another land.
             if (island == null || island.Pointer != scope.Island
+                || scope.Land != s.Land || !MatchesSaveIslandLand(scope, island)
                 || island.objects == null) { Freeze(s, recoverableCapture: true); return; }
             var currentlySaving = IslandSaveData.CurrentlySavingIsland;
             if (currentlySaving != null && currentlySaving.Pointer != scope.Island)
@@ -394,14 +417,15 @@ internal static class HeavyShieldPersistence
             bool hasRecord = FindIsland(FindCampaign(owner.Staged, s.Guid), s.Challenge, exactIsland.land) != null;
             if (s.Land >= 0 && (s.Land != exactIsland.land || hasRecord || s.Claims.Count == 0))
                 s = ReplaceIslandSession(owner, s, exactIsland.land);
+            s.GenerationIsland = IntPtr.Zero;
             s.Land = exactIsland.land;
             s.World = WorldKey();
             scope.Island = exactIsland.Pointer; scope.Session = s;
             string raw = JsonUtility.ToJson(exactIsland, false);
             string hash = HeavyShieldSaveCodec.SnapshotHash(s.Guid, s.Challenge, s.Land, raw);
             string canonicalHash = HeavyShieldSnapshotFingerprint.Hash(s.Guid, s.Challenge, s.Land, raw);
-            var result = ResolveBoundIsland(owner, s, hash, canonicalHash, out var campaign, out var saved,
-                out var sourcePhase);
+            var result = ResolveBoundIsland(owner, s, hash, canonicalHash, exactIsland, raw,
+                out var campaign, out var saved, out var sourcePhase);
             scope.SourcePhase = sourcePhase;
 
             scope.Saved = saved;
@@ -583,20 +607,82 @@ internal static class HeavyShieldPersistence
     internal static GenerationCapture BeginNativeGeneration(CampaignSaveData exactCampaign)
     {
         var scope = new GenerationCapture();
+        // Every Begin invalidates any older live scope for closure ordering.
+        scope.Epoch = ++_nextGenerationEpoch;
         try
         {
-            if (exactCampaign == null || exactCampaign.CurrentIsland == null) return scope;
+            if (exactCampaign == null || exactCampaign.Pointer == IntPtr.Zero
+                || exactCampaign.CurrentIsland == null) return scope;
+            var loaded = GlobalSaveData._loaded;
+            var prefs = loaded?.prefs;
+            if (loaded == null || loaded.Pointer == IntPtr.Zero || prefs == null
+                || prefs.Pointer == IntPtr.Zero || prefs.contents == null
+                || loaded.currentCampaign < 0 || loaded.currentCampaign >= loaded.campaigns.Count) return scope;
+            // Native identity is the non-zero pointer, never managed reference
+            // identity: IL2CPP may hand out distinct wrappers for one object.
+            var member = loaded.campaigns[loaded.currentCampaign];
+            if (member == null || member.Pointer == IntPtr.Zero
+                || member.Pointer != exactCampaign.Pointer) return scope;
             var island = exactCampaign.CurrentIsland;
-            scope.Campaign = exactCampaign.Pointer;
-            scope.Island = island.Pointer;
+            if (island.Pointer == IntPtr.Zero) return scope;
+            if (!HeavyShieldEnrollment.TryUniqueSlot(exactCampaign, island, out int slot)) return scope;
+            if (island.land != 0 && island.land != slot) return scope;
+            bool keyPresent = prefs.contents.TryGetValue(HeavyShieldSaveSchema.Key, out string keyRaw);
+            if (keyPresent && keyRaw == null) return scope;
+            var owner = _global;
+            if (owner != null && owner.Global == loaded.Pointer)
+            {
+                if (owner.Closed || owner.Prefs != prefs.Pointer
+                    || owner.ExpectedRaw != (keyPresent ? keyRaw : null)) return scope;
+                scope.OwnerGeneration = owner.Generation;
+                scope.OwnerExpectedRaw = owner.ExpectedRaw;
+                scope.OwnerKeyPreflighted = owner.KeyPreflighted;
+                if (owner.Sessions.TryGetValue(exactCampaign.Pointer, out var bound))
+                    scope.Origin = bound;
+            }
+            else if (owner != null && owner.Prefs == prefs.Pointer) return scope;
+            scope.Global = loaded.Pointer; scope.Prefs = prefs.Pointer;
+            scope.Campaign = exactCampaign.Pointer; scope.Island = island.Pointer;
+            scope.CampaignSlot = loaded.currentCampaign; scope.Slot = slot;
             scope.Land = island.land;
             scope.WasNew = island.isNew && island.playTimeDays == 0.0;
-            scope.World = WorldKey();
-            var loaded = GlobalSaveData._loaded;
-            scope.Challenge = loaded == null ? -1 : loaded.currentChallenge;
+            scope.World = WorldKey(); scope.Challenge = loaded.currentChallenge;
+            scope.KeyPresent = keyPresent; scope.KeyRaw = keyRaw;
         }
         catch { }
         return scope;
+    }
+
+    // Pure native read used by both the prefix and the post-Tick second gate.
+    // It never installs, syncs, writes or marks any session.
+    private static bool GenerationScopeExact(GenerationCapture scope, CampaignSaveData exactCampaign,
+        GlobalSaveData loaded, PrefsSaveData prefs, Game game, out IslandSaveData island)
+    {
+        island = null;
+        if (loaded == null || prefs == null || game == null) return false;
+        if (loaded.Pointer != scope.Global || prefs.Pointer != scope.Prefs
+            || prefs.contents == null) return false;
+        if (loaded.currentCampaign != scope.CampaignSlot || loaded.currentCampaign < 0
+            || loaded.currentCampaign >= loaded.campaigns.Count) return false;
+        var member = loaded.campaigns[loaded.currentCampaign];
+        if (member == null || member.Pointer == IntPtr.Zero
+            || member.Pointer != scope.Campaign) return false;
+        if (exactCampaign == null || exactCampaign.Pointer != scope.Campaign) return false;
+        island = exactCampaign.CurrentIsland;
+        if (island == null || island.Pointer != scope.Island) return false;
+        if (!HeavyShieldEnrollment.TryUniqueSlot(exactCampaign, island, out int slot)
+            || slot != scope.Slot) return false;
+        if (island.land != 0 && island.land != scope.Slot) return false;
+        if (loaded.currentChallenge != scope.Challenge) return false;
+        if (scope.World == 0 || WorldKey() != scope.World || game.currentLand != scope.Slot) return false;
+        return true;
+    }
+
+    private static bool GenerationKeyExact(PrefsSaveData prefs, GenerationCapture scope)
+    {
+        if (prefs == null || prefs.contents == null) return false;
+        bool present = prefs.contents.TryGetValue(HeavyShieldSaveSchema.Key, out string raw);
+        return present == scope.KeyPresent && (!present || raw == scope.KeyRaw);
     }
 
     internal static void EndNativeGeneration(GenerationCapture scope,
@@ -604,47 +690,137 @@ internal static class HeavyShieldPersistence
     {
         if (scope == null || scope.Closed) return;
         scope.Closed = true;
-        if (!normalReturn || !scope.WasNew || exactCampaign == null
+        // Nested/reverse closure: only the newest live generation may commit.
+        if (scope.Epoch != _nextGenerationEpoch) return;
+        if (!normalReturn || !scope.WasNew || scope.Slot < 0 || scope.CampaignSlot < 0
+            || exactCampaign == null || exactCampaign.Pointer == IntPtr.Zero
             || exactCampaign.Pointer != scope.Campaign) return;
+        HeavyShieldIdentity.Session s = null;
         try
         {
+            // ---- Pure native read phase: no TickBinding / Install / mutation ----
+            var loaded = GlobalSaveData._loaded;
+            var prefs = loaded?.prefs;
+            var game = Managers.Inst?.game;
+            if (!GenerationScopeExact(scope, exactCampaign, loaded, prefs, game,
+                    out var island)) return;
+            var owner = _global;
+            if (scope.Origin != null
+                && (!ReferenceEquals(HeavyShieldIdentity.Current, scope.Origin)
+                    || owner == null || owner.Closed || owner.Global != scope.Global
+                    || owner.Prefs != scope.Prefs
+                    || !GenerationOriginExact(owner, scope.Origin, scope.Origin)))
+                return; // Current or owner.Sessions member replaced before Tick
+            bool firstPreflight = false;
+            if (scope.OwnerGeneration != 0)
+            {
+                if (owner == null || owner.Closed || owner.Global != scope.Global
+                    || owner.Prefs != scope.Prefs || owner.Generation != scope.OwnerGeneration)
+                    return;
+                bool sameKey = owner.ExpectedRaw == scope.OwnerExpectedRaw
+                    && owner.KeyPreflighted == scope.OwnerKeyPreflighted;
+                // The only accepted key transition is this same owner's first
+                // ConfirmedMissing -> owned PreflightKeyWrite (0 -> 1).
+                firstPreflight = !sameKey && !scope.OwnerKeyPreflighted && !scope.KeyPresent
+                    && scope.OwnerExpectedRaw == null && owner.KeyPreflighted
+                    && prefs.contents.TryGetValue(HeavyShieldSaveSchema.Key, out string transitionRaw)
+                    && transitionRaw != null && owner.ExpectedRaw == transitionRaw
+                    && owner.KeyRead == HeavyShieldNativeKeyRead.ConfirmedMissing;
+                if (!sameKey && !firstPreflight) return;
+            }
+            else if (owner != null && owner.Global == scope.Global)
+            {
+                // Prefix had no owner for this Global: only the same Global/Prefs
+                // first binding is acceptable, with a coherent preimage.
+                if (owner.Closed || owner.Prefs != scope.Prefs
+                    || owner.ExpectedRaw != (scope.KeyPresent ? scope.KeyRaw : null)) return;
+            }
+            if (!GenerationKeyExact(prefs, scope) && !firstPreflight) return;
+
+            // ---- Existing binding, then a second full identity/key gate ----
             TickBinding();
-            var s = HeavyShieldIdentity.Current;
-            var island = exactCampaign.CurrentIsland;
-            if (s == null || s.Campaign != scope.Campaign || island == null
-                || island.Pointer != scope.Island || island.land != scope.Land
-                || WorldKey() != scope.World || s.Challenge != scope.Challenge) return;
-            // A previously staged known island never becomes fresh through isNew.
-            var record = FindCampaign(_global.Staged, s.Guid);
-            if (record != null && record.Islands.Exists(x => x.Land == scope.Land && x.Challenge == scope.Challenge))
+            s = HeavyShieldIdentity.Current;
+            owner = _global;
+            if (s == null || owner == null || owner.Closed) return;
+            bool scoped = s.Campaign == scope.Campaign && s.Slot == scope.CampaignSlot;
+            if (!scoped) return; // never touch an unrelated/new session
+            var origin = scope.Origin ?? s;
+            if (!ReferenceEquals(s, origin)) return; // never mutate a foreign replacement
+            loaded = GlobalSaveData._loaded;
+            prefs = loaded?.prefs;
+            game = Managers.Inst?.game;
+            if (s.Global != scope.Global || s.Challenge != scope.Challenge
+                || owner.Global != scope.Global || owner.Prefs != scope.Prefs)
             { s.Unknown = true; return; }
-            if (s.Land != scope.Land) s = ReplaceIslandSession(_global, s, scope.Land);
-            s.Land = scope.Land; s.World = scope.World;
-            var entitlement = FindCampaign(_global.Prepared, s.Guid)
-                ?? (_global.LoadedByNative.TryGetValue(s.Campaign, out var nativeRecord) ? nativeRecord : null);
+            if (scope.OwnerGeneration != 0 && owner.Generation != scope.OwnerGeneration)
+                return; // new owner lifecycle: no foreign Unknown, no mutation
+            if (!GenerationScopeExact(scope, exactCampaign, loaded, prefs, game, out island))
+            { s.Unknown = true; return; }
+            bool nowPresent = prefs.contents.TryGetValue(HeavyShieldSaveSchema.Key, out string nowRaw);
+            if (nowPresent)
+            {
+                // Own preflight may have inserted the first key from a
+                // ConfirmedMissing binding; that is not an external edit.
+                bool keyOwnerCoherent = owner.ExpectedRaw != null && nowRaw == owner.ExpectedRaw
+                    && (owner.KeyRead == HeavyShieldNativeKeyRead.Present
+                        || (owner.KeyRead == HeavyShieldNativeKeyRead.ConfirmedMissing
+                            && owner.KeyPreflighted));
+                if (!keyOwnerCoherent) { s.Unknown = true; return; }
+                if (nowRaw != scope.KeyRaw)
+                {
+                    // Only a real preflight write authorized by this owner may
+                    // change the raw preimage; external edits never qualify.
+                    bool authorized = !scope.OwnerKeyPreflighted && owner.KeyPreflighted
+                        && nowRaw == owner.ExpectedRaw;
+                    if (!authorized) { s.Unknown = true; return; }
+                }
+            }
+            else if (scope.KeyPresent || owner.KeyRead != HeavyShieldNativeKeyRead.ConfirmedMissing
+                || owner.ExpectedRaw != null || owner.KeyPreflighted)
+            { s.Unknown = true; return; }
+            // Same-target re-generation is only a fresh candidate. An armed
+            // responsibility must be checked before any known-row quarantine:
+            // a pure return preserves Unknown, every valid lease and the row.
+            bool sameTarget = s.Land == scope.Slot;
+            if (sameTarget && (s.Claims.Count != 0 || s.Pending.Count != 0
+                || s.Completed.Count != 0 || s.Quota.OccupiedTotal != 0
+                || s.Quota.ShopOccupied || s.Quota.MoldPending || s.Quota.UpgradePending))
+            { return; }
+            // A previously staged known island never becomes fresh through isNew.
+            var record = FindCampaign(owner.Staged, s.Guid);
+            if (record != null && record.Islands.Exists(x => x.Land == scope.Slot && x.Challenge == scope.Challenge))
+            { s.Unknown = true; return; }
+            // Prepare the prospective session off to the side. Enrollment and
+            // quota work cannot touch the installed session on failure.
+            HeavyShieldIdentity.Session next = BuildIslandSession(s, scope.Slot);
+            next.World = scope.World;
+            if (scope.Slot > 0 && island.land == 0) next.GenerationIsland = scope.Island;
+            var entitlement = FindCampaign(owner.Prepared, s.Guid)
+                ?? (owner.LoadedByNative.TryGetValue(s.Campaign, out var nativeRecord) ? nativeRecord : null);
             if (entitlement != null)
             {
-                s.MoldReceipt = entitlement.MoldReceipt;
-                s.LeftExtraReceipt = entitlement.LeftExtraReceipt;
-                s.RightExtraReceipt = entitlement.RightExtraReceipt;
+                next.MoldReceipt = entitlement.MoldReceipt;
+                next.LeftExtraReceipt = entitlement.LeftExtraReceipt;
+                next.RightExtraReceipt = entitlement.RightExtraReceipt;
             }
-            if (!s.Quota.BeginVerifiedRestore(s.MoldReceipt != null,
-                    s.LeftExtraReceipt != null, s.RightExtraReceipt != null)
-                || !s.Quota.FinishVerifiedRestore(true)) { s.Unknown = true; return; }
+            if (!next.Quota.BeginVerifiedRestore(next.MoldReceipt != null,
+                    next.LeftExtraReceipt != null, next.RightExtraReceipt != null)
+                || !next.Quota.FinishVerifiedRestore(true)) { s.Unknown = true; return; }
             // Verified generation success point: a provably unpaid campaign now
             // registers its other already-visited baselines before the first Gem.
             // The new island itself stays owned by this generation boundary.
-            if (!TryEnrollGenerationBaseline(s, island, exactCampaign))
-            {
-                // Active first-connect responsibility could not be discharged:
-                // keep the first purchase closed until a correct lifecycle.
-                s.Unknown = true;
-                return;
-            }
-            s.Unknown = false;
-            s.Phase = HeavyShieldIdentityPhase.Allocated;
+            if (!TryEnrollGenerationBaseline(next, island, exactCampaign, scope.Slot, origin))
+            { s.Unknown = true; return; }
+            try { owner.Sessions[s.Campaign] = next; HeavyShieldIdentity.Install(next); }
+            catch { owner.Closed = true; FreezeAll(owner); return; }
+            next.Unknown = false;
+            next.Phase = HeavyShieldIdentityPhase.Allocated;
         }
-        catch { }
+        catch
+        {
+            if (s != null && s.Campaign == scope.Campaign && s.Slot == scope.CampaignSlot)
+                s.Unknown = true;
+        }
     }
 
     // Before the first payment, prove this native Prefs dictionary can hold and
@@ -812,10 +988,9 @@ internal static class HeavyShieldPersistence
 #endif
     }
 
-    private static HeavyShieldIdentity.Session ReplaceIslandSession(GlobalBinding owner,
-        HeavyShieldIdentity.Session old, int land)
-    {
-        var next = new HeavyShieldIdentity.Session
+    private static HeavyShieldIdentity.Session BuildIslandSession(HeavyShieldIdentity.Session old,
+        int land)
+        => new HeavyShieldIdentity.Session
         {
             Global = old.Global, Campaign = old.Campaign,
             OwnerGeneration = old.OwnerGeneration, Slot = old.Slot,
@@ -824,6 +999,11 @@ internal static class HeavyShieldPersistence
             MoldReceipt = old.MoldReceipt, LeftExtraReceipt = old.LeftExtraReceipt,
             RightExtraReceipt = old.RightExtraReceipt,
         };
+
+    private static HeavyShieldIdentity.Session ReplaceIslandSession(GlobalBinding owner,
+        HeavyShieldIdentity.Session old, int land)
+    {
+        var next = BuildIslandSession(old, land);
         owner.Sessions[old.Campaign] = next;
         HeavyShieldIdentity.Install(next);
         return next;
@@ -898,7 +1078,9 @@ internal static class HeavyShieldPersistence
         var contents = prefs.contents;
         bool found = contents.ContainsKey(HeavyShieldSaveSchema.Key);
         string old = found ? contents[HeavyShieldSaveSchema.Key] : null;
-        if (owner.ExpectedRaw != null && (!found || old != owner.ExpectedRaw))
+        // A first Prepare may create a missing key, but may not adopt or
+        // overwrite a key that appeared outside this owner's write boundary.
+        if (found != (owner.ExpectedRaw != null) || old != owner.ExpectedRaw)
         { reason = "key-changed"; return false; }
         try
         {
@@ -930,9 +1112,9 @@ internal static class HeavyShieldPersistence
             try
             {
                 var root = claim.RootObject;
-                var archer = root?.GetComponent<Archer>();
-                if (root == null || !root.activeInHierarchy || archer == null
-                    || !HeavyShieldIdentity.ValidateCareer(claim.Handle))
+                if (root == null || !root.activeInHierarchy) { Freeze(s); return; }
+                var archer = root.GetComponent<Archer>();
+                if (archer == null || !HeavyShieldIdentity.ValidateCareer(claim.Handle))
                 { Freeze(s); return; }
                 var result = HeavyShieldRuntime.TryAttachCarrier(archer, claim.Handle, claim.Combat);
                 if (result == HeavyShieldRuntime.AttachResult.Deferred)
@@ -994,8 +1176,9 @@ internal static class HeavyShieldPersistence
     // A newer staged island masks startup even when unprepared/mismatched;
     // only a matching successfully prepared version can restore as Staged.
     private static HeavyShieldSnapshotResolution ResolveBoundIsland(GlobalBinding owner,
-        HeavyShieldIdentity.Session s, string hash, string canonicalHash, out HeavyShieldSavedCampaign campaign,
-        out HeavyShieldSavedIsland island, out HeavyShieldIdentityPhase sourcePhase)
+        HeavyShieldIdentity.Session s, string hash, string canonicalHash, IslandSaveData exactIsland,
+        string raw, out HeavyShieldSavedCampaign campaign, out HeavyShieldSavedIsland island,
+        out HeavyShieldIdentityPhase sourcePhase)
     {
         campaign = FindCampaign(owner.Prepared, s.Guid);
         island = null;
@@ -1052,6 +1235,15 @@ internal static class HeavyShieldPersistence
                     && (island.SnapshotHash == hash
                         || HeavyShieldNativeLoadProof.TryMatch(GlobalSaveData._loaded, owner.OriginalRaw,
                             s.Slot, s.Guid, s.Challenge, s.Land, island.SnapshotHash, canonicalHash));
+            if (!exact && island.HashKind == HeavyShieldSnapshotFingerprint.CanonicalKind
+                && s.Land > 0 && exactIsland.land == s.Land)
+            {
+                // A raw0 first save is hashed under the real slot's domain.
+                // Cold-load normalization changes only the JSON land field.
+                string projected = HeavyShieldSnapshotFingerprint.HashProjectedLandZero(
+                    s.Guid, s.Challenge, s.Land, raw);
+                exact = projected != null && island.SnapshotHash == projected;
+            }
             return exact ? HeavyShieldSnapshotResolution.Exact : HeavyShieldSnapshotResolution.Unknown;
         }
         catch { return HeavyShieldSnapshotResolution.Unknown; }
@@ -1196,7 +1388,8 @@ internal static class HeavyShieldPersistence
                 Global = owner.Global, Prefs = owner.Prefs, Campaign = s.Campaign,
                 Island = island.Pointer, OwnerGeneration = owner.Generation,
                 World = s.World, Land = s.Land, Challenge = s.Challenge, Slot = s.Slot,
-                Guid = s.Guid, KeyRead = owner.KeyRead, KeyRaw = raw, CurrentMissing = currentMissing,
+                Guid = s.Guid, KeyRead = owner.KeyRead, KeyRaw = raw,
+                KeyPreflighted = owner.KeyPreflighted, CurrentMissing = currentMissing,
                 IncludesCurrent = candidate.IncludesCurrent, KeepBlocked = keepBlocked,
                 RequireCurrentSlot = true, AllowUnpaidLegacyUpgrade = allowLegacyUpgrade,
                 CampaignCopiesDigest = copiesDigest,
@@ -1210,11 +1403,31 @@ internal static class HeavyShieldPersistence
     private static bool TryCommitEnrollment(LoadCapture scope)
         => scope != null && CommitEnrollmentToken(_global, scope.Session, scope.Enrollment);
 
+    private static bool MatchesConfirmedMissingEnrollmentKey(GlobalBinding owner, bool found, string raw)
+        => owner.KeyRead == HeavyShieldNativeKeyRead.ConfirmedMissing
+            && (owner.KeyPreflighted
+                ? found && owner.ExpectedRaw != null && raw == owner.ExpectedRaw
+                : !found && owner.ExpectedRaw == null);
+
     // Shared commit gate for both first-connect boundaries (native island pop and
     // verified new generation). The frozen rows are applied to a clone; the staged
     // state is assigned once, only if every condition still holds.
+    private static bool GenerationOriginExact(GlobalBinding owner,
+        HeavyShieldIdentity.Session draft, HeavyShieldIdentity.Session origin)
+    {
+        if (owner == null || draft == null || origin == null) return false;
+        if (!ReferenceEquals(HeavyShieldIdentity.Current, origin)) return false;
+        if (!owner.Sessions.TryGetValue(origin.Campaign, out var installed)
+            || !ReferenceEquals(installed, origin)) return false;
+        if (origin.Global != owner.Global || origin.OwnerGeneration != owner.Generation)
+            return false;
+        return draft.Global == origin.Global && draft.Campaign == origin.Campaign
+            && draft.OwnerGeneration == origin.OwnerGeneration && draft.Guid == origin.Guid
+            && draft.Slot == origin.Slot && draft.Challenge == origin.Challenge;
+    }
+
     private static bool CommitEnrollmentToken(GlobalBinding owner, HeavyShieldIdentity.Session s,
-        EnrollmentCapture token)
+        EnrollmentCapture token, HeavyShieldIdentity.Session originSession = null)
     {
         try
         {
@@ -1222,15 +1435,24 @@ internal static class HeavyShieldPersistence
             if (owner.Generation != token.OwnerGeneration || owner.Global != token.Global
                 || owner.Prefs != token.Prefs) return false;
             var loaded = GlobalSaveData._loaded;
-            if (loaded == null || loaded.Pointer != token.Global
-                || !ReferenceEquals(HeavyShieldIdentity.Current, s)) return false;
+            if (loaded == null || loaded.Pointer != token.Global) return false;
+            if (originSession == null)
+            {
+                if (!ReferenceEquals(HeavyShieldIdentity.Current, s)) return false;
+            }
+            else if (!GenerationOriginExact(owner, s, originSession)) return false;
             var prefs = loaded.prefs;
             if (prefs == null || prefs.Pointer != token.Prefs || prefs.contents == null) return false;
             bool found = prefs.contents.ContainsKey(HeavyShieldSaveSchema.Key);
             if (token.KeyRead == HeavyShieldNativeKeyRead.Present)
             { if (!found || prefs.contents[HeavyShieldSaveSchema.Key] != token.KeyRaw) return false; }
             else if (token.KeyRead == HeavyShieldNativeKeyRead.ConfirmedMissing)
-            { if (found) return false; }
+            {
+                string raw = found ? prefs.contents[HeavyShieldSaveSchema.Key] : null;
+                if (owner.KeyPreflighted != token.KeyPreflighted || owner.ExpectedRaw != token.KeyRaw
+                    || raw != token.KeyRaw || !MatchesConfirmedMissingEnrollmentKey(owner, found, raw))
+                    return false;
+            }
             else return false;
             if (s.Campaign != token.Campaign || s.Guid != token.Guid || s.Slot != token.Slot
                 || s.Challenge != token.Challenge || s.Land != token.Land) return false;
@@ -1249,9 +1471,20 @@ internal static class HeavyShieldPersistence
             if (campaign == null || game == null || campaign.Pointer != token.Campaign
                 || campaign.CurrentIsland == null || campaign.CurrentIsland.Pointer != token.Island
                 || game.currentLand != token.Land) return false;
-            if (HeavyShieldEnrollment.TryCurrentSlot(campaign, campaign.CurrentIsland, out int currentSlot))
-            { if (currentSlot != token.Land) return false; }
-            else if (token.RequireCurrentSlot) return false;
+            if (token.RequireCurrentSlot)
+            {
+                if (!HeavyShieldEnrollment.TryCurrentSlot(campaign, campaign.CurrentIsland, out int currentSlot)
+                    || currentSlot != token.Land) return false;
+            }
+            else
+            {
+                // Generation token: the unique member position is the authority;
+                // raw land0 and the normalized own slot are both acceptable.
+                if (!HeavyShieldEnrollment.TryUniqueSlot(campaign, campaign.CurrentIsland, out int currentSlot)
+                    || currentSlot != token.Land) return false;
+                int currentLand = campaign.CurrentIsland.land;
+                if (currentLand != 0 && currentLand != token.Land) return false;
+            }
             if (!HeavyShieldEnrollment.TryVerifyRows(campaign, campaign.CurrentIsland, s.Guid,
                     s.Challenge, token.Rows, out _)) return false;
             if (!HeavyShieldSaveCodec.TrySerialize(owner.Staged, out string json, out _)
@@ -1275,12 +1508,20 @@ internal static class HeavyShieldPersistence
     // caller keeps the first purchase closed until a correct lifecycle completes
     // the responsibility. The outer catch never reports success.
     private static bool TryEnrollGenerationBaseline(HeavyShieldIdentity.Session s,
-        IslandSaveData island, CampaignSaveData campaign)
+        IslandSaveData island, CampaignSaveData campaign, int generationSlot,
+        HeavyShieldIdentity.Session origin)
     {
         try
         {
             var owner = _global;
-            if (owner == null || owner.Closed || s == null || island == null || campaign == null) return false;
+            if (owner == null || owner.Closed || s == null || island == null || campaign == null
+                || generationSlot < 0 || s.Land != generationSlot
+                || !GenerationOriginExact(owner, s, origin)) return false;
+            // The generation token is the only caller allowed to treat the
+            // unique member position as authority while the land field is raw.
+            if (!HeavyShieldEnrollment.TryUniqueSlot(campaign, island, out int slot)
+                || slot != generationSlot
+                || (island.land != 0 && island.land != generationSlot)) return false;
             if (s.StageFault || s.CaptureFaultRecoverable
                 || s.Pending.Count != 0 || s.Completed.Count != 0) return false;
             // An explicit legitimate paid record belongs to the original rules.
@@ -1291,7 +1532,7 @@ internal static class HeavyShieldPersistence
                 && HasLegacyRows(copies);
             string copiesDigest = allowLegacyUpgrade ? CopiesDigest(copies) : null;
             var outcome = HeavyShieldEnrollment.TryFreezeRows(campaign, island, s.Guid, s.Challenge,
-                copies, out var candidate, out _, allowLegacyUpgrade);
+                copies, out var candidate, out _, allowLegacyUpgrade, generationSlot);
             if (outcome == HeavyShieldEnrollment.Outcome.NoEnrollmentNeeded) return true;
             if (outcome != HeavyShieldEnrollment.Outcome.Frozen
                 || candidate == null || candidate.Rows.Count == 0) return false;
@@ -1305,20 +1546,19 @@ internal static class HeavyShieldPersistence
             string raw = found ? prefs.contents[HeavyShieldSaveSchema.Key] : null;
             if (owner.KeyRead == HeavyShieldNativeKeyRead.Present)
             { if (owner.ExpectedRaw == null || !found || raw != owner.ExpectedRaw) return false; }
-            else if (owner.KeyRead == HeavyShieldNativeKeyRead.ConfirmedMissing)
-            { if (found || owner.ExpectedRaw != null || owner.KeyPreflighted) return false; }
-            else return false;
+            else if (!MatchesConfirmedMissingEnrollmentKey(owner, found, raw)) return false;
             var token = new EnrollmentCapture
             {
                 Global = owner.Global, Prefs = owner.Prefs, Campaign = s.Campaign,
                 Island = island.Pointer, OwnerGeneration = owner.Generation,
                 World = s.World, Land = s.Land, Challenge = s.Challenge, Slot = s.Slot,
-                Guid = s.Guid, KeyRead = owner.KeyRead, KeyRaw = raw, CurrentMissing = true,
+                Guid = s.Guid, KeyRead = owner.KeyRead, KeyRaw = raw,
+                KeyPreflighted = owner.KeyPreflighted, CurrentMissing = true,
                 RequireCurrentSlot = false, AllowUnpaidLegacyUpgrade = allowLegacyUpgrade,
                 CampaignCopiesDigest = copiesDigest,
             };
             token.Rows.AddRange(candidate.Rows);
-            return CommitEnrollmentToken(owner, s, token);
+            return CommitEnrollmentToken(owner, s, token, origin);
         }
         catch { return false; }
     }
