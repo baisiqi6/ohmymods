@@ -7,7 +7,7 @@ var cases = new Action[]
 {
     GreecePreset, EgyptPreset, UniversalPresets, ProfileIsolation, PersistenceAndRecovery,
     LiveStorePreservesBackup, MissingMainAndUnsupportedVersion, PartialOverlay, NumericSanitization, NonGreeceEnforcement,
-    PanelGatingAndSubtitle, FailedWriteCleansTemp
+    FlailCooldownSanitization, PanelGatingAndSubtitle, FailedWriteCleansTemp
 };
 int failures = 0;
 foreach (var test in cases)
@@ -49,6 +49,7 @@ static WorldConfigSnapshot Universal() => new()
     EnemyCountMultiplier = 1f,
     EnemyTimelineSpeed = 1f,
     StaffCooldownMultiplier = 1f,
+    FlailOfAnubisCooldownMultiplier = 1f,
     SteedCooldownMultiplier = 1f,
     AutoTaxCollectionEnabled = true,
     AutoRestockWorkersTarget = 15,
@@ -112,7 +113,9 @@ static void ProfileIsolation() => WithPath(path =>
     var egypt = store.GetOrCreate(6, out created);
     Equal(true, created);
     Equal(15, egypt.AutoRestockArchersTarget);
+    Equal(1f, egypt.FlailOfAnubisCooldownMultiplier);
     egypt.SpeedMultiplier = 5;
+    egypt.FlailOfAnubisCooldownMultiplier = 0.5f;
     Equal(true, store.Update(6, egypt));
     Equal(false, store.Update(6, egypt));
 
@@ -120,6 +123,10 @@ static void ProfileIsolation() => WithPath(path =>
     Equal(false, created);
     Equal(4, greece.SpeedMultiplier);
     Snapshot(egypt, store.GetOrCreate(6, out _));
+    Equal(true, store.Save());
+    var reloaded = new WorldConfigProfileStore(path);
+    Equal(0.5f, reloaded.GetOrCreate(6, out _).FlailOfAnubisCooldownMultiplier);
+    Equal(1f, reloaded.GetOrCreate(5, out _).FlailOfAnubisCooldownMultiplier);
 });
 
 static void PersistenceAndRecovery() => WithPath(path =>
@@ -135,7 +142,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(57, fields);
+        Equal(58, fields);
         Equal(3, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetInt32());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -223,6 +230,7 @@ static void PartialOverlay() => WithPath(path =>
     Equal(false, egypt.CoinCourierEnabled);
     Equal(7, egypt.BeggarCampCapacity);
     Equal(3, egypt.SpeedMultiplier);
+    Equal(1f, egypt.FlailOfAnubisCooldownMultiplier);
     Snapshot(Universal(), store.GetOrCreate(0, out created));
     Equal(true, created);
 });
@@ -253,6 +261,7 @@ static void NumericSanitization()
         MapSizeMultiplier = 2f, TowerSpotMultiplier = 4f, WallSpotMultiplier = 1f,
         EnemyCountMultiplier = 5f, EnemyTimelineSpeed = 1f,
         StaffCooldownMultiplier = 0.2f, SteedCooldownMultiplier = 1f,
+        FlailOfAnubisCooldownMultiplier = 1f,
         AutoRestockWorkersTarget = 200, AutoRestockArchersTarget = 1, AutoRestockNinjasTarget = 200,
         AutoRestockBerserkersTarget = 1, AutoRestockPeasantsTarget = 1, AutoRestockFarmersTarget = 200,
         AutoRestockCatapultBarrelsTarget = 1, AutoRestockFireTowerAmmoTarget = 200, AutoRestockMusketeersTarget = 200
@@ -281,20 +290,41 @@ static void NonGreeceEnforcement()
     }
 }
 
+static void FlailCooldownSanitization()
+{
+    var raw = WorldConfigPresets.CreateDefaultForBiome(6);
+    foreach (var (value, expected) in new[]
+    {
+        (float.NaN, 1f), (float.PositiveInfinity, 1f), (float.NegativeInfinity, 1f),
+        (0.1f, 0.2f), (1.2f, 1f), (0.5f, 0.5f)
+    })
+    {
+        raw.FlailOfAnubisCooldownMultiplier = value;
+        Equal(expected, WorldConfigPresets.SanitizeForBiome(raw, 6).FlailOfAnubisCooldownMultiplier);
+    }
+
+    raw.FlailOfAnubisCooldownMultiplier = 0.5f;
+    foreach (int biome in new[] { 0, 1, 2, 3, 4, 5, 99 })
+        Equal(1f, WorldConfigPresets.SanitizeForBiome(raw, biome).FlailOfAnubisCooldownMultiplier);
+}
+
 static void PanelGatingAndSubtitle()
 {
     string[] names = { "经典", "幕府", "死地", "北欧", "八十年代", "希腊", "埃及" };
     string[] keys = { "classic", "shogun", "deadlands", "norselands", "k80s", "greece", "egypt" };
     Equal(false, WorldConfigProfiles.IsGreeceOnlyBlockedForBiome(-1));
+    Equal(false, WorldConfigProfiles.IsEgyptOnlyBlockedForBiome(-1));
     Equal("未进入世界", WorldConfigProfiles.BiomeDisplayName(-1));
     Equal("当前世界配置：未进入世界（全局默认）", WorldConfigProfiles.FormatPanelSubtitle(-1));
     for (int biome = 0; biome < names.Length; biome++)
     {
         Equal(biome != 5, WorldConfigProfiles.IsGreeceOnlyBlockedForBiome(biome));
+        Equal(biome != 6, WorldConfigProfiles.IsEgyptOnlyBlockedForBiome(biome));
         Equal(keys[biome], WorldConfigProfiles.BiomeKey(biome));
         Equal("当前世界配置：" + names[biome] + "（独立记忆）", WorldConfigProfiles.FormatPanelSubtitle(biome));
     }
     Equal(true, WorldConfigProfiles.IsGreeceOnlyBlockedForBiome(99));
+    Equal(true, WorldConfigProfiles.IsEgyptOnlyBlockedForBiome(99));
     Equal("biome_99", WorldConfigProfiles.BiomeKey(99));
     Equal("当前世界配置：世界 #99（独立记忆）", WorldConfigProfiles.FormatPanelSubtitle(99));
 
@@ -326,7 +356,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(57, properties.Length);
+    Equal(58, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);

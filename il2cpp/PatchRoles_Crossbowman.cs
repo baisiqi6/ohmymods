@@ -122,14 +122,18 @@ public static class PatchRoles_Crossbowman
     // 同步池 id 分配：自建独立计数器（不 import PatchRoles_Castle 的私有分配器）。
     // 起点 31000：Castle 分配器从 30000 单调递增且不查占用，多次岛跳 Init 重建后
     // 会爬进 30130+ 段（单进程约 11-19 次重建即到 30132）；31000 起给它留约 1000
-    // 次重建余量，整类碰撞风险消除。银行助手（30120..30128）/幽灵骑士（30130..30131）
+    // 次重建余量，整类碰撞风险消除。银行助手（30120..30128）/亡灵小队保留段
     // 保留段跳过逻辑原样保留作防御。
     private const int SyncIdStart = 31000;
     private const int SyncIdMax = 31999;
     private const int BankAssistantSyncIdMin = 30120;
     private const int BankAssistantSyncIdMax = 30128;
     private const int GhostSquadSyncIdMin = 30130;
+#if ANDROID
     private const int GhostSquadSyncIdMax = 30131;
+#else
+    private const int GhostSquadSyncIdMax = 30137;
+#endif
 
     // ---- 进程级状态 ----
     private static int _bowPromoteCount;        // 弓转职计数：跨岛延续、完整退出重置（狂战士进阶序列同款惯例）

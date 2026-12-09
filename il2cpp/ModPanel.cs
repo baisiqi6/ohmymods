@@ -16,7 +16,17 @@ public class ModPanel : MonoBehaviour
     private static Vector2 _scroll;
     private static float _measuredContentHeight; // DrawControls 上一帧实际累计高度（一帧收敛）
     private static int _category;
-    private static readonly string[] Categories = { "王国", "人口", "世界", "战斗", "自动补货", "便捷", "弓箭", "骑士", "MOD角色" };
+    private const int CategoryKingdom = 0;
+    private const int CategoryPopulation = 1;
+    private const int CategoryWorld = 2;
+    private const int CategoryCombat = 3;
+    private const int CategoryArtefacts = 4;
+    private const int CategoryAutoRestock = 5;
+    private const int CategoryConvenience = 6;
+    private const int CategoryArchers = 7;
+    private const int CategoryKnights = 8;
+    private const int CategoryModRoles = 9;
+    private static readonly string[] Categories = { "王国", "人口", "世界", "战斗", "神器", "自动补货", "便捷", "弓箭", "骑士", "MOD角色" };
     private const float CardHeight = 122f;
 
     public ModPanel(IntPtr ptr) : base(ptr) { }
@@ -294,7 +304,7 @@ public class ModPanel : MonoBehaviour
         Rect content = new Rect(0, 0, width - 74, Mathf.Max(viewHeight, contentHeight));
 #endif
         _scroll = GUI.BeginScrollView(viewport, _scroll, content, false, true);
-        KnightStylePanel.SetSectionVisible(_category == 7); // 打开分区时刷新一次（不做实时跟随）
+        KnightStylePanel.SetSectionVisible(_category == CategoryKnights); // 打开分区时刷新一次（不做实时跟随）
         float drawn;
         try { drawn = DrawControls(content.width); }
         finally { GUI.EndScrollView(); }
@@ -311,18 +321,26 @@ public class ModPanel : MonoBehaviour
     }
 
     // 首帧下限估算（真实高度由实测接管后此项不再决定滚动范围）。
-    private static int EstimateCards()
+    private static int EstimateCards() => _category switch
     {
-        return _category == 7 ? 4
-            : (_category == 4 ? 9 : (_category == 3 ? 5 : (_category == 5 ? 6
-            : (_category == 6 ? 3 : (_category == 8 ? 8 : (_category == 0 ? 6 : 3))))));
-    }
+        CategoryKingdom => 6,
+        CategoryPopulation => 3,
+        CategoryWorld => 3,
+        CategoryCombat => 3,
+        CategoryArtefacts => 3,
+        CategoryAutoRestock => 9,
+        CategoryConvenience => 6,
+        CategoryArchers => 3,
+        CategoryKnights => 4,
+        CategoryModRoles => 8,
+        _ => 3
+    };
 
     private static void DrawControls(float width, ref float y)
     {
         switch (_category)
         {
-            case 0:
+            case CategoryKingdom:
                 Toggle(ref y, width, "启用增强 Mod", ModConfig.Enabled, "关闭玩法修改；面板本身与自动暂停不受此开关影响。");
                 Toggle(ref y, width, "无限金币", ModConfig.InfiniteMoney, "立即生效 · 君主支付不再消耗金币。");
                 IntegerSlider(ref y, width, "原生宝石箱加成", ModConfig.NativeGemChestBonus,
@@ -335,7 +353,7 @@ public class ModPanel : MonoBehaviour
                     "10名工匠×2，20名及以上×3；新增耐久需维修填满。");
                 y += CardHeight + 12;
                 break;
-            case 1:
+            case CategoryPopulation:
                 Toggle(ref y, width, "常驻职业与骑士人数", ModConfig.ShowPopulationHud,
                     "单机/主机左上角显示本岛存活人数、六世界骑士和两类弹药数量；客机暂无可靠统计。");
                 IntegerSlider(ref y, width, "乞丐刷新间隔", ModConfig.BeggarSpawnIntervalSeconds, 1, 120, "秒",
@@ -343,7 +361,7 @@ public class ModPanel : MonoBehaviour
                 IntegerSlider(ref y, width, "每座乞丐帐篷上限", ModConfig.BeggarCampCapacity, 1, 20, "人",
                     "仅影响后续补员 · 调低或重新读档都不会删除已有乞丐。");
                 break;
-            case 2:
+            case CategoryWorld:
                 Toggle(ref y, width, "常驻时间与银行", ModConfig.ShowCalendarHud,
                     "显示总天数、整点、季节进度和银行金币。");
                 FloatSlider(ref y, width, "地图大小", ModConfig.MapSizeMultiplier, 1, 5, false,
@@ -356,21 +374,28 @@ public class ModPanel : MonoBehaviour
                     "实验 · 希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加，彩虹小马新获取需活动资格。",
                     blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
                 break;
-            case 3:
+            case CategoryCombat:
                 FloatSlider(ref y, width, "每波怪物数量", ModConfig.EnemyCountMultiplier, 1, 5, false,
                     "后续怪物波次生成时生效。");
                 FloatSlider(ref y, width, "怪物时间线推进", ModConfig.EnemyTimelineSpeed, 1, 5, false,
                     "后续进攻计算时生效 · 倍率越高，敌军成长越快。");
+                FloatSlider(ref y, width, "坐骑技能冷却", ModConfig.SteedCooldownMultiplier, 0.2f, 1, true,
+                    "使用时生效 · 原生冷却因坐骑而异。");
+                break;
+            case CategoryArtefacts:
                 FloatSlider(ref y, width, "法杖神器冷却", ModConfig.StaffCooldownMultiplier, 0.2f, 1, true,
                     "当前 " + (30f * ModConfig.StaffCooldownMultiplier.Value).ToString("0.##") + " 秒 / 原生 30 秒 · 使用时生效。",
                     blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
                 Toggle(ref y, width, "法杖轮换头饰", ModConfig.HermesHeadwearEnabled,
                     "新转化按累计 " + ModConfig.HermesHeadwearChancePercent.Value + "% 配额轮流戴44款头饰（30%即每10只3只）；戴头饰免主动选敌，仍可受范围伤害；已有外观保持。",
                     blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
-                FloatSlider(ref y, width, "坐骑技能冷却", ModConfig.SteedCooldownMultiplier, 0.2f, 1, true,
-                    "使用时生效 · 原生冷却因坐骑而异。");
+                FloatSlider(ref y, width, "阿努比斯连枷冷却", ModConfig.FlailOfAnubisCooldownMultiplier,
+                    0.2f, 1f, percent: true,
+                    "当前 " + (60f * ModConfig.FlailOfAnubisCooldownMultiplier.Value).ToString("0.##")
+                    + " 秒 / 原生 60 秒 · 使用时生效；开启 Mod 时补招 2 队希腊（60秒驻守）+ 2 队北欧（30秒）亡灵小队。",
+                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
                 break;
-            case 4:
+            case CategoryAutoRestock:
                 RestockControl(ref y, width, "工匠", 0, ModConfig.AutoRestockWorkersEnabled, ModConfig.AutoRestockWorkersTarget);
                 RestockControl(ref y, width, "弓箭手", 1, ModConfig.AutoRestockArchersEnabled, ModConfig.AutoRestockArchersTarget);
                 RestockControl(ref y, width, "火枪手 · 火枪", 8, ModConfig.AutoRestockMusketeersEnabled, ModConfig.AutoRestockMusketeersTarget);
@@ -382,7 +407,7 @@ public class ModPanel : MonoBehaviour
                 RestockControl(ref y, width, "希腊火焰塔 · 弹药", 7, ModConfig.AutoRestockFireTowerAmmoEnabled,
                     ModConfig.AutoRestockFireTowerAmmoTarget, blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
                 break;
-            case 5:
+            case CategoryConvenience:
                 Toggle(ref y, width, "坐骑无限体力", ModConfig.InfiniteSteedStamina,
                     "所有世界 · 本机控制的坐骑奔跑与滑翔不耗体力；关闭恢复自然消耗，技能冷却不变。");
                 Toggle(ref y, width, "长按连续购买", ModConfig.HoldPurchaseEnabled,
@@ -395,7 +420,7 @@ public class ModPanel : MonoBehaviour
                 Toggle(ref y, width, "自动上门收税", ModConfig.AutoTaxCollectionEnabled,
                     "所有世界·单机：猎人、农夫持币达到容量的75%（向上取整）时，金币变动会触发收税。最多3位税收官上门逐枚收取并顺路连收；白天可去墙外安全区，不收长矛兵/渔夫与骑士护盾币。");
                 break;
-            case 6:
+            case CategoryArchers:
                 ModConfig.ArcherVolleyCount.Value = (int)ArcherControl(ref y, width, "中世纪随从散射", ModConfig.ArcherScatterEnabled,
 #if IL2CPP
                     Math.Clamp(ModConfig.ArcherVolleyCount.Value, 1, 3), 1, 3, 1, Math.Clamp(ModConfig.ArcherVolleyCount.Value, 1, 3) + " 支 / 发",
@@ -409,7 +434,7 @@ public class ModPanel : MonoBehaviour
                 Toggle(ref y, width, "希腊随从火矢爆发", ModConfig.ArcherImpactEnabled,
                     "随从火矢以半径 0.25、一次 1 点范围伤害替代灼烧；直击不叠加，同轮散射去重。关闭恢复原版。");
                 break;
-            case 7:
+            case CategoryKnights:
                 KnightStylePanel.DrawSection(ref y, width, _card, _label, _muted, _value, _button, _activeTab);
                 // 临时诊断（issue-79 第一切片）：只 Arm 一次 8 秒只读记录，不修改配置、不改玩法。
                 Card(y, width, "记录附近死地随从（临时）", DeadlandsFollowerCapture.StatusText, DeadlandsFollowerCapture.HelpText);
@@ -417,7 +442,7 @@ public class ModPanel : MonoBehaviour
                     DeadlandsFollowerCapture.ArmFromPanel();
                 y += CardHeight + 12;
                 break;
-            case 8:
+            case CategoryModRoles:
                 CrossbowRatioSlider(ref y, width);
                 Toggle(ref y, width, "火铳铺", ModConfig.MusketeerEnabled,
                     "所有世界·单机：4金币买枪转职，不上塔；举旗另带最多4名火枪手，白天猎鹿、不伤小动物。关闭保留职业记录。");
@@ -516,7 +541,7 @@ public class ModPanel : MonoBehaviour
     private static void RestockControl(ref float y, float width, string title, int role,
         ConfigEntry<bool> enabled, ConfigEntry<int> target, bool blocked = false)
     {
-        using var disabled = new GreeceControlScope(blocked);
+        using var disabled = new BlockedControlScope(blocked);
         Card(y, width, title + "自动补货", blocked ? GreeceOnlyBadge : "目标 " + target.Value + (role == 6 || role == 7 ? " 份" : " 人"),
             "双倍金库付款 · " + PatchEconomy_AutoRestock.GetSummary(role));
         if (GUI.Button(new Rect(22, y + 51, 104, 31), enabled.Value ? "已开启" : "已关闭",
@@ -560,12 +585,13 @@ public class ModPanel : MonoBehaviour
         => ModPanelControls.DrawWideCard(0f, y, width, CardHeight, title, value, help, _styles, 1f);
 
     private const string GreeceOnlyBadge = "仅希腊可用";
+    private const string EgyptOnlyBadge = "仅埃及可用";
 
-    private readonly struct GreeceControlScope : IDisposable
+    private readonly struct BlockedControlScope : IDisposable
     {
         private readonly bool _blocked, _previousEnabled;
 
-        internal GreeceControlScope(bool blocked)
+        internal BlockedControlScope(bool blocked)
         {
             _blocked = blocked;
             _previousEnabled = false;
@@ -591,10 +617,10 @@ public class ModPanel : MonoBehaviour
     }
 
     private static void Toggle(ref float y, float width, string title, ConfigEntry<bool> config, string help,
-        bool blocked = false)
+        bool blocked = false, string blockedBadge = GreeceOnlyBadge)
     {
-        using var disabled = new GreeceControlScope(blocked);
-        Card(y, width, title, blocked ? GreeceOnlyBadge : config.Value ? "已开启" : "已关闭", help);
+        using var disabled = new BlockedControlScope(blocked);
+        Card(y, width, title, blocked ? blockedBadge : config.Value ? "已开启" : "已关闭", help);
         if (GUI.Button(new Rect(22, y + 51, 156, 31), config.Value ? "点击关闭" : "点击开启",
                 config.Value ? _activeTab : _button) && !blocked)
             config.Value = !config.Value;
@@ -638,11 +664,11 @@ public class ModPanel : MonoBehaviour
     }
 
     private static void FloatSlider(ref float y, float width, string title, ConfigEntry<float> config,
-        float min, float max, bool percent, string help, bool blocked = false)
+        float min, float max, bool percent, string help, bool blocked = false, string blockedBadge = GreeceOnlyBadge)
     {
-        using var disabled = new GreeceControlScope(blocked);
+        using var disabled = new BlockedControlScope(blocked);
         string value = percent ? PercentText(config.Value) : config.Value.ToString("0.##") + " 倍";
-        Card(y, width, title, blocked ? GreeceOnlyBadge : value, help);
+        Card(y, width, title, blocked ? blockedBadge : value, help);
         float raw = Slider(y, width, config.Value, min, max,
             percent ? PercentText(min) : min + "倍", percent ? PercentText(max) : max + "倍", out bool interacted);
         // In particular, the existing 0.375 CD remains untouched on open/Layout/Repaint.

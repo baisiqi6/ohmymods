@@ -1,5 +1,8 @@
 using System;
 using System.Collections;
+#if !ANDROID
+using System.Collections.Generic;
+#endif
 using BepInEx.Unity.IL2CPP.Utils.Collections;
 using HarmonyLib;
 using UnityEngine;
@@ -23,11 +26,15 @@ public static class PatchDivine_GhostSquads
     private const float OriginalCerberusCooldownSeconds = 30f;
     private const float EnhancedCerberusCooldownSeconds = 22.5f;
     internal const int SyncIdMin = 30130;
+#if ANDROID
     internal const int SyncIdMax = 30131;
+#else
+    internal const int SyncIdMax = 30137;
+#endif
 
     private const int NorseLeaderSyncId = 30130;
     private const int NorseArcherSyncId = 30131;
-    private const int NorseGhostDurationSeconds = 30;
+    internal const int NorseGhostDurationSeconds = 30;
     private const string GreeceLeaderName = "Warrior_Ghost_Leader_Greece";
     private const string GreeceArcherName = "Warrior_Ghost_Greece";
     private const string NorseLeaderName = "Warrior_Ghost_Leader_norselands";
@@ -42,10 +49,42 @@ public static class PatchDivine_GhostSquads
     private static bool _loggedReady;
     private static bool _loggedFailure;
 
+#if !ANDROID
+    private const int GreeceLeaderSyncId = 30132;
+    private const int GreeceArcherSyncId = 30133;
+    private const int GhostArrowSyncId = 30134;
+    private const int FireArrowSyncId = 30135;
+    private const int SlingBulletSyncId = 30136;
+    private const int FireSlingBulletSyncId = 30137;
+    private const string GreeceSummonLeaderName = "KEM_Warrior_Ghost_Leader_Greece_EgyptSummon";
+    private const string GreeceSummonArcherName = "KEM_Warrior_Ghost_Greece_EgyptSummon";
+
+    private static WarriorGhostGreece _greeceArcher;
+    private static WarriorGhostLeaderGreece _greeceSummonLeader;
+    private static WarriorGhostGreece _greeceSummonArcher;
+    private static bool _loggedEgyptReady;
+#endif
+
     internal static void EnsurePools()
     {
         if (!ModConfig.Enabled.Value) return;
-        if (BiomeHolder.Inst == null || BiomeHolder.Inst.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return;
+        if (BiomeHolder.Inst == null) return;
+        int biomeIndex = BiomeHolder.Inst.BiomeIndex;
+#if !ANDROID
+        if (biomeIndex == WorldShopPlan.EgyptBiomeIndex)
+        {
+            try
+            {
+                EnsureEgyptPools();
+            }
+            catch (Exception e)
+            {
+                LogFailure("Egypt pool setup failed", e);
+            }
+            return;
+        }
+#endif
+        if (biomeIndex != BiomeHolder.GreeceBiomeIndex) return;
 
         try
         {
@@ -71,9 +110,182 @@ public static class PatchDivine_GhostSquads
         }
     }
 
+#if !ANDROID
+    private static void EnsureEgyptPools()
+    {
+        PoolManager pools = Managers.Inst != null ? Managers.Inst.pools : null;
+        if (pools == null || !EnsureNorseSummonPrefabs() || !EnsureGreeceSummonPrefabs()) return;
+
+        // Attack descriptors point to the original projectile assets.
+        foreach (var (prefab, syncId) in EgyptProjectiles())
+        {
+            if (prefab == null) continue;
+            Pool existing = Pool.GetPoolFromPrefabAsset(prefab);
+            if (existing != null && existing.syncID != syncId)
+            {
+                if (!IsEgyptProjectileReady(pools, prefab, syncId))
+                {
+                    LogFailure("projectile pool '" + prefab.name + "' has incompatible sync state (sync="
+                        + existing.sync + ", syncID=" + existing.syncID + ")", null);
+                    return;
+                }
+                continue;
+            }
+            if (!EnsureSyncedPool(pools, prefab, syncId, prefab.name)) return;
+        }
+
+        if (!EnsureSyncedPool(pools, _norseSummonLeader.gameObject, NorseLeaderSyncId, NorseSummonLeaderName)
+            || !EnsureSyncedPool(pools, _norseSummonArcher.gameObject, NorseArcherSyncId, NorseSummonArcherName)
+            || !EnsureSyncedPool(pools, _greeceSummonLeader.gameObject, GreeceLeaderSyncId, GreeceSummonLeaderName)
+            || !EnsureSyncedPool(pools, _greeceSummonArcher.gameObject, GreeceArcherSyncId, GreeceSummonArcherName))
+            return;
+
+        if (!_loggedEgyptReady && EgyptPoolsReady())
+        {
+            _loggedEgyptReady = true;
+            KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
+                "[GhostSquads] Egypt supplemental ghost and projectile pools ready (syncIDs=30130..30137)");
+        }
+    }
+
+    private static bool EnsureGreeceSummonPrefabs()
+    {
+        if (_greeceSummonLeader != null && _greeceSummonArcher != null && _greeceArcher != null) return true;
+
+        var sourceLeader = FindGreecePrefab<WarriorGhostLeaderGreece>(GreeceLeaderName);
+        var sourceArcher = FindGreecePrefab<WarriorGhostGreece>(GreeceArcherName);
+        if (sourceLeader == null || sourceArcher == null)
+        {
+            LogFailure("exact Greece ghost prefabs were not found", null);
+            return false;
+        }
+
+        GameObject inactiveRoot = new GameObject("KEM_EgyptGhostSquadPrefabStaging");
+        inactiveRoot.SetActive(false);
+        try
+        {
+            GameObject leaderGo = UnityEngine.Object.Instantiate(sourceLeader.gameObject, inactiveRoot.transform, false);
+            GameObject archerGo = UnityEngine.Object.Instantiate(sourceArcher.gameObject, inactiveRoot.transform, false);
+            var leader = leaderGo != null ? leaderGo.GetComponent<WarriorGhostLeaderGreece>() : null;
+            var archer = archerGo != null ? archerGo.GetComponent<WarriorGhostGreece>() : null;
+            if (leader == null || archer == null)
+            {
+                LogFailure("cloned prefabs did not preserve Greece behaviour components", null);
+                return false;
+            }
+
+            leaderGo.SetActive(false);
+            archerGo.SetActive(false);
+            leaderGo.name = GreeceSummonLeaderName;
+            archerGo.name = GreeceSummonArcherName;
+            leaderGo.transform.SetParent(null, false);
+            archerGo.transform.SetParent(null, false);
+            UnityEngine.Object.DontDestroyOnLoad(leaderGo);
+            UnityEngine.Object.DontDestroyOnLoad(archerGo);
+            _greeceArcher = sourceArcher;
+            _greeceSummonLeader = leader;
+            _greeceSummonArcher = archer;
+            return true;
+        }
+        finally
+        {
+            UnityEngine.Object.Destroy(inactiveRoot);
+        }
+    }
+
+    private static T FindGreecePrefab<T>(string name) where T : Component
+    {
+        const string directory = "Prefabs/Characters/Greece";
+        GameObject prefab = Resources.Load<GameObject>(directory + "/" + name);
+        T direct = prefab != null ? prefab.GetComponent<T>() : null;
+        if (direct != null && direct.gameObject.name == name) return direct;
+
+        T found = null;
+        foreach (T candidate in Resources.LoadAll<T>(directory))
+        {
+            if (candidate == null || candidate.gameObject == null || candidate.gameObject.name != name) continue;
+            if (found != null) return null;
+            found = candidate;
+        }
+        return found;
+    }
+
+    private static GameObject ResolveArrowGameObject(Arrow arrow)
+        => arrow != null ? arrow.gameObject : null;
+
+    private static GameObject ResolveAttackProjectilePrefab(ArrowAttack attack)
+        => attack != null ? ResolveArrowGameObject(attack._arrowPrefab) : null;
+
+    private static IEnumerable<(GameObject Prefab, int SyncId)> EgyptProjectiles()
+    {
+        GameObject ghostArrow = ResolveAttackProjectilePrefab(_norseArcher._arrowAttack);
+        if (ghostArrow == null) ghostArrow = ResolveArrowGameObject(_norseArcher._arrowPrefab);
+        yield return (ghostArrow, GhostArrowSyncId);
+        yield return (ResolveAttackProjectilePrefab(_norseArcher._fireArrowAttack), FireArrowSyncId);
+        yield return (ResolveAttackProjectilePrefab(_greeceArcher._arrowAttack), SlingBulletSyncId);
+        yield return (ResolveAttackProjectilePrefab(_greeceArcher._fireArrowAttack), FireSlingBulletSyncId);
+    }
+
+    internal static bool EgyptPoolsReady()
+    {
+        PoolManager pools = Managers.Inst != null ? Managers.Inst.pools : null;
+        if (pools == null || _norseArcher == null || _greeceArcher == null
+            || !TryGetEgyptSquadPrefabs(out var greeceLeader, out var greeceArcher, out var norseLeader, out var norseArcher))
+            return false;
+
+        if (!IsOwnPoolReady(pools, norseLeader.gameObject, NorseLeaderSyncId)
+            || !IsOwnPoolReady(pools, norseArcher.gameObject, NorseArcherSyncId)
+            || !IsOwnPoolReady(pools, greeceLeader.gameObject, GreeceLeaderSyncId)
+            || !IsOwnPoolReady(pools, greeceArcher.gameObject, GreeceArcherSyncId))
+            return false;
+
+        foreach (var (prefab, syncId) in EgyptProjectiles())
+        {
+            if (prefab != null && !IsEgyptProjectileReady(pools, prefab, syncId)) return false;
+        }
+
+        // In 2.5.1 the legacy Greece arrow reference is the same Ghost Arrow asset.
+        GameObject fallback = ResolveArrowGameObject(_greeceArcher._arrowPrefab);
+        return fallback == null || IsEgyptProjectileReady(pools, fallback, GhostArrowSyncId);
+    }
+
+    private static bool IsEgyptProjectileReady(PoolManager manager, GameObject prefab, int syncId)
+    {
+        Pool pool = Pool.GetPoolFromPrefabAsset(prefab);
+        if (pool == null || pool.prefab != prefab) return false;
+        if (pool.syncID == syncId) return IsOwnPoolReady(manager, prefab, syncId);
+        return pool.sync
+            && manager.cachedPools != null && manager.cachedPools.Contains(pool)
+            && manager.cachedSyncIdPoolPairs != null && manager.cachedSyncIdPoolPairs.ContainsKey(pool.syncID)
+            && manager.cachedSyncIdPoolPairs[pool.syncID] == pool;
+    }
+
+    private static bool IsOwnPoolReady(PoolManager manager, GameObject prefab, int syncId)
+    {
+        Pool pool = Pool.GetPoolFromPrefabAsset(prefab);
+        return pool != null && pool.prefab == prefab && pool.sync && pool.syncID == syncId
+            && manager.cachedPools != null && manager.cachedPools.Contains(pool)
+            && manager.cachedNamePoolPairs != null && manager.cachedNamePoolPairs.ContainsKey(prefab.name)
+            && manager.cachedNamePoolPairs[prefab.name] == pool
+            && manager.cachedSyncIdPoolPairs != null && manager.cachedSyncIdPoolPairs.ContainsKey(syncId)
+            && manager.cachedSyncIdPoolPairs[syncId] == pool;
+    }
+
+    internal static bool TryGetEgyptSquadPrefabs(
+        out WarriorGhostLeader greeceLeader, out WarriorGhost greeceArcher,
+        out WarriorGhostLeader norseLeader, out WarriorGhost norseArcher)
+    {
+        greeceLeader = _greeceSummonLeader;
+        greeceArcher = _greeceSummonArcher;
+        norseLeader = _norseSummonLeader;
+        norseArcher = _norseSummonArcher;
+        return greeceLeader != null && greeceArcher != null && norseLeader != null && norseArcher != null;
+    }
+#endif
+
     private static bool EnsureNorseSummonPrefabs()
     {
-        if (_norseSummonLeader != null && _norseSummonArcher != null) return true;
+        if (_norseSummonLeader != null && _norseSummonArcher != null && _norseArcher != null) return true;
 
         FindSourcePrefabs();
         if (_norseLeader == null || _norseArcher == null)
