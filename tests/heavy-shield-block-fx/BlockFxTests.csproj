@@ -17,6 +17,7 @@
     <Compile Include="$(RepoRoot)/il2cpp/AndroidUnityCompat.cs" Link="Production/AndroidUnityCompat.cs" />
     <Compile Include="$(RepoRoot)/il2cpp/HeavyShieldCombat.cs" Link="Production/HeavyShieldCombat.cs" />
     <Compile Include="$(RepoRoot)/il2cpp/HeavyShieldNativeHooks.cs" Link="Production/HeavyShieldNativeHooks.cs" />
+    <Compile Include="$(RepoRoot)/il2cpp/Patch_HeavyShieldRebound.cs" Link="Production/Patch_HeavyShieldRebound.cs" />
     <Compile Include="$(RepoRoot)/il2cpp/PatchPerf_HeavyShieldHookQuery.cs" Link="Production/PatchPerf_HeavyShieldHookQuery.cs" />
     <Compile Include="$(RepoRoot)/il2cpp/HeavyShieldIntegration.cs" Link="Production/HeavyShieldIntegration.cs" />
     <Compile Include="$(RepoRoot)/il2cpp/HeavyShieldBlockPolicy.cs" Link="Production/HeavyShieldBlockPolicy.cs" />
