@@ -1,8 +1,6 @@
 using System;
 using System.Collections;
-#if !ANDROID
 using System.Collections.Generic;
-#endif
 using BepInEx.Unity.IL2CPP.Utils.Collections;
 using HarmonyLib;
 using UnityEngine;
@@ -42,8 +40,6 @@ public static class PatchDivine_GhostSquads
     private const string NorseSummonLeaderName = "KEM_Warrior_Ghost_Leader_Norse_CerberusSummon";
     private const string NorseSummonArcherName = "KEM_Warrior_Ghost_Norse_CerberusSummon";
 
-    private static WarriorGhostLeader _norseLeader;
-    private static WarriorGhost _norseArcher;
     private static WarriorGhostLeader _norseSummonLeader;
     private static WarriorGhost _norseSummonArcher;
     private static bool _loggedReady;
@@ -59,7 +55,6 @@ public static class PatchDivine_GhostSquads
     private const string GreeceSummonLeaderName = "KEM_Warrior_Ghost_Leader_Greece_EgyptSummon";
     private const string GreeceSummonArcherName = "KEM_Warrior_Ghost_Greece_EgyptSummon";
 
-    private static WarriorGhostGreece _greeceArcher;
     private static WarriorGhostLeaderGreece _greeceSummonLeader;
     private static WarriorGhostGreece _greeceSummonArcher;
     private static bool _loggedEgyptReady;
@@ -97,11 +92,15 @@ public static class PatchDivine_GhostSquads
             bool archerReady = EnsureSyncedPool(pools, _norseSummonArcher.gameObject,
                 NorseArcherSyncId, "ghost-archer:norse-native-behaviour");
 
-            if (leaderReady && archerReady && !_loggedReady)
+            if (leaderReady && archerReady && PoolsReady(pools))
             {
-                _loggedReady = true;
-                KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
-                    "[GhostSquads] Norse native-behaviour pools ready (syncIDs=30130/30131, duration=30s)");
+                _loggedFailure = false;
+                if (!_loggedReady)
+                {
+                    _loggedReady = true;
+                    KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
+                        "[GhostSquads] Norse native-behaviour pools ready (syncIDs=30130/30131, duration=30s)");
+                }
             }
         }
         catch (Exception e)
@@ -140,7 +139,10 @@ public static class PatchDivine_GhostSquads
             || !EnsureSyncedPool(pools, _greeceSummonArcher.gameObject, GreeceArcherSyncId, GreeceSummonArcherName))
             return;
 
-        if (!_loggedEgyptReady && EgyptPoolsReady())
+        if (!EgyptPoolsReady()) return;
+
+        _loggedFailure = false;
+        if (!_loggedEgyptReady)
         {
             _loggedEgyptReady = true;
             KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
@@ -150,47 +152,15 @@ public static class PatchDivine_GhostSquads
 
     private static bool EnsureGreeceSummonPrefabs()
     {
-        if (_greeceSummonLeader != null && _greeceSummonArcher != null && _greeceArcher != null) return true;
+        if (_greeceSummonLeader != null && _greeceSummonArcher != null) return true;
 
-        var sourceLeader = FindGreecePrefab<WarriorGhostLeaderGreece>(GreeceLeaderName);
-        var sourceArcher = FindGreecePrefab<WarriorGhostGreece>(GreeceArcherName);
-        if (sourceLeader == null || sourceArcher == null)
-        {
-            LogFailure("exact Greece ghost prefabs were not found", null);
-            return false;
-        }
-
-        GameObject inactiveRoot = new GameObject("KEM_EgyptGhostSquadPrefabStaging");
-        inactiveRoot.SetActive(false);
-        try
-        {
-            GameObject leaderGo = UnityEngine.Object.Instantiate(sourceLeader.gameObject, inactiveRoot.transform, false);
-            GameObject archerGo = UnityEngine.Object.Instantiate(sourceArcher.gameObject, inactiveRoot.transform, false);
-            var leader = leaderGo != null ? leaderGo.GetComponent<WarriorGhostLeaderGreece>() : null;
-            var archer = archerGo != null ? archerGo.GetComponent<WarriorGhostGreece>() : null;
-            if (leader == null || archer == null)
-            {
-                LogFailure("cloned prefabs did not preserve Greece behaviour components", null);
-                return false;
-            }
-
-            leaderGo.SetActive(false);
-            archerGo.SetActive(false);
-            leaderGo.name = GreeceSummonLeaderName;
-            archerGo.name = GreeceSummonArcherName;
-            leaderGo.transform.SetParent(null, false);
-            archerGo.transform.SetParent(null, false);
-            UnityEngine.Object.DontDestroyOnLoad(leaderGo);
-            UnityEngine.Object.DontDestroyOnLoad(archerGo);
-            _greeceArcher = sourceArcher;
-            _greeceSummonLeader = leader;
-            _greeceSummonArcher = archer;
-            return true;
-        }
-        finally
-        {
-            UnityEngine.Object.Destroy(inactiveRoot);
-        }
+        if (_greeceSummonLeader == null)
+            _greeceSummonLeader = CloneSummonPrefab(
+                FindGreecePrefab<WarriorGhostLeaderGreece>(GreeceLeaderName), GreeceSummonLeaderName);
+        if (_greeceSummonArcher == null)
+            _greeceSummonArcher = CloneSummonPrefab(
+                FindGreecePrefab<WarriorGhostGreece>(GreeceArcherName), GreeceSummonArcherName);
+        return _greeceSummonLeader != null && _greeceSummonArcher != null;
     }
 
     private static T FindGreecePrefab<T>(string name) where T : Component
@@ -218,18 +188,18 @@ public static class PatchDivine_GhostSquads
 
     private static IEnumerable<(GameObject Prefab, int SyncId)> EgyptProjectiles()
     {
-        GameObject ghostArrow = ResolveAttackProjectilePrefab(_norseArcher._arrowAttack);
-        if (ghostArrow == null) ghostArrow = ResolveArrowGameObject(_norseArcher._arrowPrefab);
+        GameObject ghostArrow = ResolveAttackProjectilePrefab(_norseSummonArcher._arrowAttack);
+        if (ghostArrow == null) ghostArrow = ResolveArrowGameObject(_norseSummonArcher._arrowPrefab);
         yield return (ghostArrow, GhostArrowSyncId);
-        yield return (ResolveAttackProjectilePrefab(_norseArcher._fireArrowAttack), FireArrowSyncId);
-        yield return (ResolveAttackProjectilePrefab(_greeceArcher._arrowAttack), SlingBulletSyncId);
-        yield return (ResolveAttackProjectilePrefab(_greeceArcher._fireArrowAttack), FireSlingBulletSyncId);
+        yield return (ResolveAttackProjectilePrefab(_norseSummonArcher._fireArrowAttack), FireArrowSyncId);
+        yield return (ResolveAttackProjectilePrefab(_greeceSummonArcher._arrowAttack), SlingBulletSyncId);
+        yield return (ResolveAttackProjectilePrefab(_greeceSummonArcher._fireArrowAttack), FireSlingBulletSyncId);
     }
 
     internal static bool EgyptPoolsReady()
     {
         PoolManager pools = Managers.Inst != null ? Managers.Inst.pools : null;
-        if (pools == null || _norseArcher == null || _greeceArcher == null
+        if (pools == null
             || !TryGetEgyptSquadPrefabs(out var greeceLeader, out var greeceArcher, out var norseLeader, out var norseArcher))
             return false;
 
@@ -245,7 +215,7 @@ public static class PatchDivine_GhostSquads
         }
 
         // In 2.5.1 the legacy Greece arrow reference is the same Ghost Arrow asset.
-        GameObject fallback = ResolveArrowGameObject(_greeceArcher._arrowPrefab);
+        GameObject fallback = ResolveArrowGameObject(_greeceSummonArcher._arrowPrefab);
         return fallback == null || IsEgyptProjectileReady(pools, fallback, GhostArrowSyncId);
     }
 
@@ -258,17 +228,6 @@ public static class PatchDivine_GhostSquads
             && manager.cachedPools != null && manager.cachedPools.Contains(pool)
             && manager.cachedSyncIdPoolPairs != null && manager.cachedSyncIdPoolPairs.ContainsKey(pool.syncID)
             && manager.cachedSyncIdPoolPairs[pool.syncID] == pool;
-    }
-
-    private static bool IsOwnPoolReady(PoolManager manager, GameObject prefab, int syncId)
-    {
-        Pool pool = Pool.GetPoolFromPrefabAsset(prefab);
-        return pool != null && pool.prefab == prefab && pool.sync && pool.syncID == syncId
-            && manager.cachedPools != null && manager.cachedPools.Contains(pool)
-            && manager.cachedNamePoolPairs != null && manager.cachedNamePoolPairs.ContainsKey(prefab.name)
-            && manager.cachedNamePoolPairs[prefab.name] == pool
-            && manager.cachedSyncIdPoolPairs != null && manager.cachedSyncIdPoolPairs.ContainsKey(syncId)
-            && manager.cachedSyncIdPoolPairs[syncId] == pool;
     }
 
     internal static bool TryGetEgyptSquadPrefabs(
@@ -285,51 +244,44 @@ public static class PatchDivine_GhostSquads
 
     private static bool EnsureNorseSummonPrefabs()
     {
-        if (_norseSummonLeader != null && _norseSummonArcher != null && _norseArcher != null) return true;
+        if (_norseSummonLeader != null && _norseSummonArcher != null) return true;
 
-        FindSourcePrefabs();
-        if (_norseLeader == null || _norseArcher == null)
+        if (_norseSummonLeader == null)
+            _norseSummonLeader = CloneSummonPrefab(
+                FindNorsePrefab<WarriorGhostLeader, WarriorGhostLeaderGreece>(NorseLeaderName),
+                NorseSummonLeaderName, leader => leader.TryCast<WarriorGhostLeaderGreece>() == null);
+        if (_norseSummonArcher == null)
+            _norseSummonArcher = CloneSummonPrefab(
+                FindNorsePrefab<WarriorGhost, WarriorGhostGreece>(NorseArcherName),
+                NorseSummonArcherName, archer => archer.TryCast<WarriorGhostGreece>() == null);
+        return _norseSummonLeader != null && _norseSummonArcher != null;
+    }
+
+    private static T CloneSummonPrefab<T>(T source, string name, Func<T, bool> validate = null) where T : Component
+    {
+        if (source == null)
         {
-            LogFailure("unique exact Norselands ghost prefabs were not found", null);
-            return false;
+            LogFailure("exact ghost source prefab for '" + name + "' was not found", null);
+            return null;
         }
 
         GameObject inactiveRoot = new GameObject("KEM_GhostSquadPrefabStaging");
         inactiveRoot.SetActive(false);
         try
         {
-            GameObject leaderGo = UnityEngine.Object.Instantiate(
-                _norseLeader.gameObject, inactiveRoot.transform, false);
-            GameObject archerGo = UnityEngine.Object.Instantiate(
-                _norseArcher.gameObject, inactiveRoot.transform, false);
-            if (leaderGo == null || archerGo == null)
+            GameObject clone = UnityEngine.Object.Instantiate(source.gameObject, inactiveRoot.transform, false);
+            T summon = clone != null ? clone.GetComponent<T>() : null;
+            if (summon == null || (validate != null && !validate(summon)))
             {
-                LogFailure("inactive Norselands prefab clone returned null", null);
-                return false;
+                LogFailure("clone '" + name + "' did not preserve its ghost behaviour component", null);
+                return null;
             }
 
-            leaderGo.SetActive(false);
-            archerGo.SetActive(false);
-            leaderGo.name = NorseSummonLeaderName;
-            archerGo.name = NorseSummonArcherName;
-
-            WarriorGhostLeader summonLeader = leaderGo.GetComponent<WarriorGhostLeader>();
-            WarriorGhost summonArcher = archerGo.GetComponent<WarriorGhost>();
-            if (summonLeader == null || summonArcher == null
-                || summonLeader.TryCast<WarriorGhostLeaderGreece>() != null
-                || summonArcher.TryCast<WarriorGhostGreece>() != null)
-            {
-                LogFailure("cloned prefabs did not preserve Norselands behaviour components", null);
-                return false;
-            }
-
-            leaderGo.transform.SetParent(null, false);
-            archerGo.transform.SetParent(null, false);
-            UnityEngine.Object.DontDestroyOnLoad(leaderGo);
-            UnityEngine.Object.DontDestroyOnLoad(archerGo);
-            _norseSummonLeader = summonLeader;
-            _norseSummonArcher = summonArcher;
-            return true;
+            clone.SetActive(false);
+            clone.name = name;
+            clone.transform.SetParent(null, false);
+            UnityEngine.Object.DontDestroyOnLoad(clone);
+            return summon;
         }
         finally
         {
@@ -337,90 +289,82 @@ public static class PatchDivine_GhostSquads
         }
     }
 
-    private static void FindSourcePrefabs()
+    private static T FindNorsePrefab<T, TGreece>(string name) where T : Component where TGreece : Component
     {
         const string directory = "Prefabs/Characters";
-        const string norseDirectory = directory + "/Norselands/";
-        if (_norseLeader == null)
-        {
-            GameObject prefab = Resources.Load<GameObject>(norseDirectory + NorseLeaderName);
-            WarriorGhostLeader direct = prefab != null ? prefab.GetComponent<WarriorGhostLeader>() : null;
-            if (direct != null && direct.gameObject.name == NorseLeaderName
-                && direct.TryCast<WarriorGhostLeaderGreece>() == null)
-            {
-                _norseLeader = direct;
-            }
-            else
-            {
-                WarriorGhostLeader norse = null;
-                int norseMatches = 0;
-                var leaders = Resources.LoadAll<WarriorGhostLeader>(directory);
-                for (int i = 0; leaders != null && i < leaders.Length; i++)
-                {
-                    WarriorGhostLeader leader = leaders[i];
-                    if (leader == null || leader.gameObject == null) continue;
-                    if (leader.gameObject.name == NorseLeaderName
-                        && leader.TryCast<WarriorGhostLeaderGreece>() == null)
-                    {
-                        norse = leader;
-                        norseMatches++;
-                    }
-                }
-                _norseLeader = norseMatches == 1 ? norse : null;
-            }
-        }
+        GameObject prefab = Resources.Load<GameObject>(directory + "/Norselands/" + name);
+        T direct = prefab != null ? prefab.GetComponent<T>() : null;
+        if (direct != null && direct.gameObject.name == name && direct.TryCast<TGreece>() == null) return direct;
 
-        if (_norseArcher == null)
+        T found = null;
+        var candidates = Resources.LoadAll<T>(directory);
+        for (int i = 0; candidates != null && i < candidates.Length; i++)
         {
-            GameObject prefab = Resources.Load<GameObject>(norseDirectory + NorseArcherName);
-            WarriorGhost direct = prefab != null ? prefab.GetComponent<WarriorGhost>() : null;
-            if (direct != null && direct.gameObject.name == NorseArcherName
-                && direct.TryCast<WarriorGhostGreece>() == null)
-            {
-                _norseArcher = direct;
-            }
-            else
-            {
-                WarriorGhost norse = null;
-                int norseMatches = 0;
-                var archers = Resources.LoadAll<WarriorGhost>(directory);
-                for (int i = 0; archers != null && i < archers.Length; i++)
-                {
-                    WarriorGhost archer = archers[i];
-                    if (archer == null || archer.gameObject == null) continue;
-                    if (archer.gameObject.name == NorseArcherName
-                        && archer.TryCast<WarriorGhostGreece>() == null)
-                    {
-                        norse = archer;
-                        norseMatches++;
-                    }
-                }
-                _norseArcher = norseMatches == 1 ? norse : null;
-            }
+            T candidate = candidates[i];
+            if (candidate == null || candidate.gameObject == null || candidate.gameObject.name != name
+                || candidate.TryCast<TGreece>() != null) continue;
+            if (found != null) return null;
+            found = candidate;
         }
+        return found;
     }
 
     private static bool EnsureSyncedPool(PoolManager manager, GameObject prefab, int syncId, string label)
     {
-        if (manager.cachedSyncIdPoolPairs != null && manager.cachedSyncIdPoolPairs.ContainsKey(syncId))
+        if (manager.cachedSyncIdPoolPairs != null && manager.cachedSyncIdPoolPairs.TryGetValue(syncId, out Pool byId))
         {
-            Pool byId = manager.cachedSyncIdPoolPairs[syncId];
-            if (byId == null || byId.prefab != prefab)
+            if (byId == null)
             {
-                LogFailure("syncID " + syncId + " is already owned by another prefab", null);
+                manager.cachedSyncIdPoolPairs.Remove(syncId);
+            }
+            else if (byId.prefab != null && byId.prefab != prefab)
+            {
+                LogFailure(label + " syncID " + syncId + " is already owned by " + DescribePool(byId), null);
                 return false;
             }
         }
 
         Pool pool = Pool.GetPoolFromPrefabAsset(prefab);
+        Pool[] physicalPools = pool == null ? manager.GetComponentsInChildren<Pool>(true) : null;
+        if (manager.cachedNamePoolPairs != null
+            && manager.cachedNamePoolPairs.TryGetValue(prefab.name, out Pool byName)
+            && byName != null && byName != pool
+            && !(physicalPools != null && (byName.prefab == prefab || (byName.prefab == null && byName.sync && byName.syncID == syncId))
+                && ContainsPool(physicalPools, byName)))
+        {
+            LogFailure(label + " prefab name '" + prefab.name + "' is already mapped to " + DescribePool(byName), null);
+            return false;
+        }
+
         if (pool == null)
         {
-            Pool[] physicalPools = manager.GetComponentsInChildren<Pool>();
-            for (int i = 0; i < physicalPools.Length; i++)
+            if (physicalPools != null)
             {
-                Pool old = physicalPools[i];
-                if (old != null && old.prefab == prefab)
+                for (int i = 0; i < physicalPools.Length; i++)
+                {
+                    Pool existing = physicalPools[i];
+                    if (existing != null && existing.prefab != null && existing.prefab != prefab
+                        && existing.sync && existing.syncID == syncId)
+                    {
+                        LogFailure(label + " syncID " + syncId + " is already owned by " + DescribePool(existing), null);
+                        return false;
+                    }
+                }
+
+                foreach (Pool old in physicalPools)
+                {
+                    if (old == null || (old.prefab != prefab && !(old.prefab == null && old.sync && old.syncID == syncId)))
+                        continue;
+
+                    // OnDisable removes the prefab lookup. Run it before CreatePoolFor writes the replacement.
+                    if (old.gameObject.activeSelf) old.gameObject.SetActive(false);
+                    manager.cachedPools?.Remove(old);
+                    RemoveIfMapped(manager.cachedNamePoolPairs, prefab.name, old);
+                    RemoveIfMapped(manager.cachedSyncIdPoolPairs, syncId, old);
+                    if (old.syncID != syncId)
+                        RemoveIfMapped(manager.cachedSyncIdPoolPairs, (int)old.syncID, old);
                     UnityEngine.Object.Destroy(old.gameObject);
+                }
             }
 
             pool = manager.CreatePoolFor(prefab);
@@ -442,28 +386,46 @@ public static class PatchDivine_GhostSquads
         if (manager.cachedPools != null && !manager.cachedPools.Contains(pool))
             manager.cachedPools.Add(pool);
         if (manager.cachedNamePoolPairs != null)
-        {
-            if (manager.cachedNamePoolPairs.ContainsKey(prefab.name)
-                && manager.cachedNamePoolPairs[prefab.name] != pool)
-            {
-                LogFailure(label + " prefab name is already mapped to another pool", null);
-                return false;
-            }
             manager.cachedNamePoolPairs[prefab.name] = pool;
-        }
         if (manager.cachedSyncIdPoolPairs != null)
             manager.cachedSyncIdPoolPairs[syncId] = pool;
         return true;
     }
 
-    private static bool PoolsReady()
+    private static string DescribePool(Pool pool)
+        => "pool '" + pool.gameObject.name + "' (prefab '" + (pool.prefab != null ? pool.prefab.name : "<missing>") + "')";
+
+    private static bool ContainsPool(Pool[] pools, Pool target)
     {
-        if (_norseSummonLeader == null || _norseSummonArcher == null) return false;
-        Pool leaderPool = Pool.GetPoolFromPrefabAsset(_norseSummonLeader.gameObject);
-        Pool archerPool = Pool.GetPoolFromPrefabAsset(_norseSummonArcher.gameObject);
-        return leaderPool != null && leaderPool.sync && leaderPool.syncID == NorseLeaderSyncId
-            && archerPool != null && archerPool.sync && archerPool.syncID == NorseArcherSyncId;
+        for (int i = 0; i < pools.Length; i++)
+        {
+            if (pools[i] == target) return true;
+        }
+        return false;
     }
+
+    private static void RemoveIfMapped<TKey>(
+        Il2CppSystem.Collections.Generic.Dictionary<TKey, Pool> pairs, TKey key, Pool old)
+    {
+        if (pairs != null && pairs.TryGetValue(key, out Pool existing) && (existing == null || existing == old))
+            pairs.Remove(key);
+    }
+
+    private static bool IsOwnPoolReady(PoolManager manager, GameObject prefab, int syncId)
+    {
+        Pool pool = Pool.GetPoolFromPrefabAsset(prefab);
+        return pool != null && pool.prefab == prefab && pool.sync && pool.syncID == syncId
+            && manager.cachedPools != null && manager.cachedPools.Contains(pool)
+            && manager.cachedNamePoolPairs != null && manager.cachedNamePoolPairs.ContainsKey(prefab.name)
+            && manager.cachedNamePoolPairs[prefab.name] == pool
+            && manager.cachedSyncIdPoolPairs != null && manager.cachedSyncIdPoolPairs.ContainsKey(syncId)
+            && manager.cachedSyncIdPoolPairs[syncId] == pool;
+    }
+
+    private static bool PoolsReady(PoolManager manager)
+        => manager != null && _norseSummonLeader != null && _norseSummonArcher != null
+            && IsOwnPoolReady(manager, _norseSummonLeader.gameObject, NorseLeaderSyncId)
+            && IsOwnPoolReady(manager, _norseSummonArcher.gameObject, NorseArcherSyncId);
 
     internal static void AfterActivate(SummonGhostSteedAbility ability)
     {
@@ -489,7 +451,8 @@ public static class PatchDivine_GhostSquads
         }
 
         EnsurePools();
-        if (!PoolsReady())
+        PoolManager pools = Managers.Inst != null ? Managers.Inst.pools : null;
+        if (!PoolsReady(pools))
         {
             LogFailure("supplement pools were not ready at activation", null);
             return;
