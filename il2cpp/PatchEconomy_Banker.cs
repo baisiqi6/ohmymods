@@ -153,17 +153,17 @@ public static class PatchEconomy_Banker
             {
 #if IL2CPP
                 if (!Il2CppFastRead.IsLive(component)) return false;
+                IntPtr ownerPointer = Il2CppFastRead.ComponentGameObjectObjectPtr(component);
+                if (ownerPointer == IntPtr.Zero) return false;
+                identity = new ObjectIdentity(component.Pointer, Il2CppFastRead.InstanceId(component),
+                    ownerPointer, Il2CppFastRead.ComponentGameObjectInstanceId(component));
 #else
                 if (component == null) return false;
-#endif
                 GameObject owner = component.gameObject;
-#if IL2CPP
-                if (!Il2CppFastRead.IsLive(owner)) return false;
-#else
                 if (owner == null) return false;
-#endif
                 identity = new ObjectIdentity(component.Pointer, component.GetInstanceID(),
                     owner.Pointer, owner.GetInstanceID());
+#endif
                 return true;
             }
             catch

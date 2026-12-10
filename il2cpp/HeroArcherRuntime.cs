@@ -412,7 +412,7 @@ internal static class HeroArcherRuntime
             bool indexedLive = known && MatchesEngine(indexed, archer);
             GameObject root = indexedLive ? indexed.Root : archer.gameObject;
             if (!Il2CppFastRead.IsLive(root)) return;
-            int goId = indexedLive ? indexed.GoId : root.GetInstanceID();
+            int goId = indexedLive ? indexed.GoId : Il2CppFastRead.InstanceId(root);
 #else
             int goId = SafeGoId(archer);
 #endif
@@ -918,7 +918,7 @@ internal static class HeroArcherRuntime
         if (!Il2CppFastRead.IsLive(archer) || archer.Pointer != state.Pointer) return false;
         if (MatchesEngine(state, archer)) { root = state.Root; return true; }
         root = archer.gameObject;
-        return Il2CppFastRead.IsLive(root) && root.GetInstanceID() == state.GoId;
+        return Il2CppFastRead.IsLive(root) && Il2CppFastRead.InstanceId(root) == state.GoId;
     }
 
     private static bool TryIndexedActor(Archer archer, out ActorState state)
@@ -941,9 +941,7 @@ internal static class HeroArcherRuntime
         }
         else
         {
-            var root = archer.gameObject;
-            if (!Il2CppFastRead.IsLive(root)) return false;
-            goId = root.GetInstanceID();
+            goId = Il2CppFastRead.ComponentGameObjectInstanceId(archer);
             pointer = archer.Pointer;
         }
         if (goId == 0 || pointer == IntPtr.Zero) return false;
@@ -957,8 +955,10 @@ internal static class HeroArcherRuntime
 #if IL2CPP
         if (TryIndexedActor(archer, out var indexed))
             return indexed.Life != 0 && indexed.Life == CurrentLife(indexed.GoId, indexed.Pointer) ? indexed : null;
-#endif
+        if (!Il2CppFastRead.IsLive(archer)) return null;
+#else
         if (archer == null || archer.gameObject == null) return null;
+#endif
         int goId = SafeGoId(archer);
         if (goId == 0 || !_actors.TryGetValue(goId, out ActorState state)) return null;
         // 用 native 指针核对（interop 包装实例不保证同一引用），指针为 0 时按不同对象处理。
@@ -1099,11 +1099,12 @@ internal static class HeroArcherRuntime
         // Mobile supplies its own scope, with its own world gates.
         if (!OptionalQoLScope.IsCurrent(archer)) return false;
 #else
-        var world = Managers.Inst?.world;
+        var world = Il2CppFastRead.ManagersInst()?.world;
         var layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
         if (!OptionalQoLScope.TryGetLayerSceneInfo(layer, out int scene)
             || Il2CppFastRead.SceneHandle(root) != scene
-            || !Il2CppFastRead.TransformIsChildOf(transform ?? archer.transform, layer)) return false;
+            || !(ReferenceEquals(transform, null) ? Il2CppFastRead.ComponentIsInLayer(archer, layer)
+                : Il2CppFastRead.TransformIsInLayer(transform, layer))) return false;
 #endif
         if (PatchRoles_Crossbowman.IsCrossbowman(archer)) return false;
 #if ANDROID
@@ -1198,7 +1199,11 @@ internal static class HeroArcherRuntime
 
     private static int SafeGoId(Archer archer)
     {
+#if IL2CPP
+        try { return Il2CppFastRead.ComponentGameObjectInstanceId(archer); }
+#else
         try { return archer.gameObject.GetInstanceID(); }
+#endif
         catch (Exception) { return 0; }
     }
 
@@ -1212,11 +1217,12 @@ internal static class HeroArcherRuntime
     {
         try
         {
-            Managers managers = Managers.Inst;
 #if IL2CPP
+            Managers managers = Il2CppFastRead.ManagersInst();
             World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
             Transform layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
 #else
+            Managers managers = Managers.Inst;
             World world = managers != null ? managers.world : null;
             Transform layer = world != null ? world.gameLayer : null;
 #endif

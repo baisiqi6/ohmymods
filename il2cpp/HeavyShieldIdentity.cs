@@ -290,7 +290,11 @@ internal static class HeavyShieldIdentity
     internal static bool TryGetPaidBow(DroppableTool bow, out HeavyShieldCareerHandle handle)
     {
         handle = default;
+#if IL2CPP
+        if (!TryGetRootClaim(bow, out var claim)
+#else
         if (bow == null || bow.gameObject == null || !TryGetRootClaim(bow.gameObject, out var claim)
+#endif
             || claim.Phase != HeavyShieldSavedClaimPhase.PaidTool) return false;
         handle = claim.Handle;
         return ValidateCareer(handle);
@@ -299,7 +303,11 @@ internal static class HeavyShieldIdentity
     internal static bool TryGetSoldier(Archer carrier, out HeavyShieldCareerHandle handle)
     {
         handle = default;
+#if IL2CPP
+        if (!TryGetRootClaim(carrier, out var claim)
+#else
         if (carrier == null || carrier.gameObject == null || !TryGetRootClaim(carrier.gameObject, out var claim)
+#endif
             || claim.Phase != HeavyShieldSavedClaimPhase.Soldier) return false;
         handle = claim.Handle;
         return ValidateCareer(handle);
@@ -307,6 +315,23 @@ internal static class HeavyShieldIdentity
 
     internal static bool IsKnownCareerRoot(GameObject root)
         => TryGetRootClaim(root, out var claim) && ValidateCareer(claim.Handle);
+
+#if IL2CPP
+    internal static bool IsKnownCareerRoot(Component owner)
+        => TryGetRootClaim(owner, out var claim) && ValidateCareer(claim.Handle);
+
+    private static bool TryGetRootClaim(Component owner, out Claim claim)
+    {
+        claim = null;
+        var session = _current;
+        if (session == null || RootClaims.Count == 0 || !Il2CppFastRead.IsLive(owner)) return false;
+        IntPtr root = Il2CppFastRead.ComponentGameObjectObjectPtr(owner);
+        return root != IntPtr.Zero && RootClaims.TryGetValue(root, out var receipt)
+            && session.Claims.TryGetValue(receipt, out claim) && claim.Handle.Root == root
+            && claim.Handle.World == session.World && claim.Handle.Land == session.Land
+            && claim.Handle.GoId == Il2CppFastRead.ComponentGameObjectInstanceId(owner);
+    }
+#endif
 
     internal static bool CanNativePickup(Peasant peasant, DroppableTool tool)
     {
@@ -332,7 +357,11 @@ internal static class HeavyShieldIdentity
         try
         {
             var root = claim.RootObject;
+#if IL2CPP
+            return Il2CppFastRead.IsLive(root) && Il2CppFastRead.InstanceId(root) == handle.GoId;
+#else
             return root != null && root.GetInstanceID() == handle.GoId;
+#endif
         }
         catch { return false; }
     }
@@ -613,10 +642,24 @@ internal static class HeavyShieldIdentity
             if (ModConfig.Enabled == null || !ModConfig.Enabled.Value
                 || ModConfig.HeavyShieldEnabled == null || !ModConfig.HeavyShieldEnabled.Value
                 || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth
-                || IslandSaveData.isSavingGame || !Game.SavingEnabled || Time.timeScale <= 0f)
+                || IslandSaveData.isSavingGame || !Game.SavingEnabled
+#if IL2CPP
+                || Il2CppFastRead.TimeScale() <= 0f)
+#else
+                || Time.timeScale <= 0f)
+#endif
                 return false;
             var loaded = GlobalSaveData._loaded;
             var current = CampaignSaveData.current;
+#if IL2CPP
+            var managers = Il2CppFastRead.ManagersInst();
+            if (loaded == null || loaded.Pointer != s.Global || current == null || current.Pointer != s.Campaign
+                || loaded.currentCampaign != s.Slot || loaded.currentChallenge != s.Challenge) return false;
+            var game = managers?.game;
+            if (!Il2CppFastRead.IsLive(game) || game.state != Game.State.Playing || game.currentLand != s.Land) return false;
+            var layer = managers?.world?.gameLayer;
+            return Il2CppFastRead.IsLive(layer) && layer.Pointer.ToInt64() == s.World;
+#else
             var managers = Managers.Inst;
             return loaded != null && loaded.Pointer == s.Global
                 && current != null && current.Pointer == s.Campaign
@@ -625,6 +668,7 @@ internal static class HeavyShieldIdentity
                 && managers.game.currentLand == s.Land
                 && managers.world?.gameLayer != null
                 && managers.world.gameLayer.Pointer.ToInt64() == s.World;
+#endif
         }
         catch { return false; }
     }

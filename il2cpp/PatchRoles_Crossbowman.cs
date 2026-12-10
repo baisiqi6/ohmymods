@@ -180,7 +180,7 @@ public static class PatchRoles_Crossbowman
     internal static void OnBowPromoted(Character result)
     {
         if (result == null || result.gameObject == null) return;
-        if (HeavyShieldIdentity.ShieldPromotionInProgress || HeavyShieldIdentity.IsKnownCareerRoot(result.gameObject)
+        if (HeavyShieldIdentity.ShieldPromotionInProgress || IsShieldCareer(result)
             || HeavyShieldPersistence.ShieldLoadInProgress) return;
         if (MusketeerIdentity.GunPromotionInProgress || MusketeerIdentity.IsMarked(result.gameObject)) return;
         Archer archer = result.GetComponent<Archer>();
@@ -825,7 +825,7 @@ public static class PatchRoles_Crossbowman
             {
                 Archer a = archers[i];
                 if (a == null || a.gameObject == null || !a.gameObject.activeInHierarchy) continue;
-                if (HeavyShieldIdentity.IsKnownCareerRoot(a.gameObject)) continue;
+                if (IsShieldCareer(a)) continue;
                 if (MusketeerIdentity.IsUnit(a)) continue;
                 if (HeroRecruitment.IsPurchased(a)) continue;
                 // 骑士小队成员（关系随存档恢复）：跳过——不进比例分母、不可被选中；
@@ -921,6 +921,13 @@ public static class PatchRoles_Crossbowman
     /// 必须带有效身份（Active）。
     /// </summary>
     internal static bool IsCrossbowman(Archer archer) => CrossbowmanLifecycle.IsCrossbowman(archer);
+
+    internal static bool IsShieldCareer(Component owner)
+#if IL2CPP
+        => HeavyShieldIdentity.IsKnownCareerRoot(owner);
+#else
+        => owner != null && HeavyShieldIdentity.IsKnownCareerRoot(owner.gameObject);
+#endif
 
     internal static void LogKnightExclusionOnce()
     {
@@ -1266,7 +1273,7 @@ public static class Archer_OnEnable_CrossbowmanLifecycle_Patch
         // OnEnable writes the new life; borrowed component toggles do not.
         if (HeavyShieldRuntime.CarrierMutationInProgress
             || (!HeavyShieldIntegration.InPoolSpawn && (HeavyShieldPersistence.ShieldLoadInProgress
-                || (__instance != null && HeavyShieldIdentity.IsKnownCareerRoot(__instance.gameObject))))) return;
+                || (PatchRoles_Crossbowman.IsShieldCareer(__instance))))) return;
         PatchRoles_Crossbowman.OnArcherEnablePrefix(__instance);
     }
 
@@ -1274,7 +1281,7 @@ public static class Archer_OnEnable_CrossbowmanLifecycle_Patch
     private static void Postfix(Archer __instance)
     {
         if (HeavyShieldRuntime.CarrierMutationInProgress || HeavyShieldPersistence.ShieldLoadInProgress
-            || (__instance != null && HeavyShieldIdentity.IsKnownCareerRoot(__instance.gameObject))) return;
+            || (PatchRoles_Crossbowman.IsShieldCareer(__instance))) return;
         PatchRoles_Crossbowman.OnArcherEnablePostfix(__instance);
     }
 }

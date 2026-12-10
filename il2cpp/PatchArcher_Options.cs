@@ -549,8 +549,14 @@ internal static class PatchArcher_Options
         try
         {
             Arrow arrow = lease.Arrow;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(arrow)) return true;
+            var root = arrow.gameObject;
+            if (!Il2CppFastRead.IsLive(root) || !Il2CppFastRead.ActiveSelf(root)) return true;
+#else
             if (arrow == null || arrow.gameObject == null) return true;   // 已销毁
             if (!arrow.gameObject.activeSelf) return true;                 // 池回收 / despawn（确证，先判以免多一次字段读）
+#endif
             if (arrow._hasHit) return true;                               // 已命中
             return false;                                                 // 仍视为 live：继续占 budget
         }
@@ -878,7 +884,7 @@ internal static class PatchArcher_Options
             {
                 Archer archer = receipt.Archer;
 #if IL2CPP
-                if (!Il2CppFastRead.IsLive(archer) || archer.gameObject == null)
+                if (!Il2CppFastRead.IsLive(archer) || Il2CppFastRead.ComponentGameObjectObjectPtr(archer) == IntPtr.Zero)
 #else
                 if (archer == null || archer.gameObject == null)
 #endif
@@ -887,7 +893,11 @@ internal static class PatchArcher_Options
                     ScratchPointers.RemoveAt(i);
                     continue;
                 }
+#if IL2CPP
+                if (archer.Pointer != receipt.ArcherPtr || Il2CppFastRead.ComponentGameObjectInstanceId(archer) != receipt.InstanceId)
+#else
                 if (archer.Pointer != receipt.ArcherPtr || archer.gameObject.GetInstanceID() != receipt.InstanceId)
+#endif
                 {
                     Receipts.Remove(receipt.ArcherPtr);          // 指针/身份已变：旧字段不可达
                     ScratchPointers.RemoveAt(i);
@@ -1071,7 +1081,7 @@ internal static class PatchArcher_Options
         if (!ArcherOptionsScope.IsActive) return false;
 #if IL2CPP
         if (!Il2CppFastRead.HasWorldAuth()) return false;
-        return UnityTimeRead.TimeScale() > 0f;
+        return Il2CppFastRead.TimeScale() > 0f;
 #else
         if (!NetworkBigBoss.HasWorldAuth) return false;
         return Time.timeScale > 0f;
@@ -1083,9 +1093,6 @@ internal static class PatchArcher_Options
     {
         internal readonly Archer Owner;
         internal readonly IntPtr EnginePtr;
-        internal GameObject Root;
-        internal Transform Transform;
-        internal IntPtr DirectLayer, DirectLayerHandle;
         internal IntPtr ShootPtr;
         internal Coatsink.Common.Haglet Shoot;
 
@@ -1093,7 +1100,6 @@ internal static class PatchArcher_Options
         {
             Owner = owner;
             EnginePtr = owner.m_CachedPtr;
-            Root = owner.gameObject;
         }
     }
 
@@ -1118,29 +1124,6 @@ internal static class PatchArcher_Options
         return cache;
     }
 
-    private static bool IsCurrentForCadence(Archer archer, UpdateCache cache)
-    {
-        var world = Managers.Inst?.world;
-        var layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
-        if (!Il2CppFastRead.IsLive(layer)) return false;
-        if (!Il2CppFastRead.IsLive(cache.Transform)) cache.Transform = archer.transform;
-        IntPtr parentHandle = Il2CppFastRead.TransformParentHandle(cache.Transform);
-        if (parentHandle != IntPtr.Zero && parentHandle == cache.DirectLayerHandle
-            && cache.DirectLayer == layer.Pointer)
-            return OptionalQoLScope.TryGetLayerSceneInfo(layer, out _);
-
-        // A changed or unavailable handle proves nothing. Resolve the live
-        // managed parent and repeat the original scene and hierarchy gates.
-        cache.DirectLayer = cache.DirectLayerHandle = IntPtr.Zero;
-        var parent = cache.Transform?.parent;
-        if (!ArcherOptionsScope.IsCurrent(archer)) return false;
-        if (parentHandle != IntPtr.Zero && Il2CppFastRead.IsLive(parent) && parent.Pointer == layer.Pointer)
-        {
-            cache.DirectLayer = layer.Pointer;
-            cache.DirectLayerHandle = parentHandle;
-        }
-        return true;
-    }
 #elif BIE && !ANDROID
     internal static void ClearUpdateCaches() { }
 #endif
@@ -1149,20 +1132,7 @@ internal static class PatchArcher_Options
     private static bool CadenceTarget(Archer archer, bool requireIdleShoot = false)
     {
 #if IL2CPP
-        if (!Il2CppFastRead.IsLive(archer)) return false;
-#if BIE && !ANDROID
-        var cache = GetUpdateCache(archer);
-        if (!Il2CppFastRead.IsLive(cache.Root))
-        {
-            cache.Root = archer.gameObject;
-            cache.Transform = null;
-            cache.DirectLayer = cache.DirectLayerHandle = IntPtr.Zero;
-        }
-        var root = cache.Root;
-#else
-        var root = archer.gameObject;
-#endif
-        if (!Il2CppFastRead.IsLive(root) || !Il2CppFastRead.ActiveInHierarchy(root)) return false;
+        if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.ComponentActiveInHierarchy(archer)) return false;
 #else
         if (archer == null || archer.gameObject == null || !archer.gameObject.activeInHierarchy) return false;
 #endif
@@ -1184,8 +1154,10 @@ internal static class PatchArcher_Options
         if (damageable == null || damageable.isDead) return false;
 #endif
 #if IL2CPP && BIE && !ANDROID
-        if (!IsCurrentForCadence(archer, cache)) return false;
-        if (requireIdleShoot && ShootCoroutineRunning(archer, cache)) return false;
+        // Observe the live scene and hierarchy before and after native Update. The
+        // previous direct-parent handle shortcut cannot establish a current scene.
+        if (!ArcherOptionsScope.IsCurrent(archer)) return false;
+        if (requireIdleShoot && ShootCoroutineRunning(archer, GetUpdateCache(archer))) return false;
         return !PlayerControlled(archer);
 #else
         if (PlayerControlled(archer) || !ArcherOptionsScope.IsCurrent(archer)) return false;

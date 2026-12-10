@@ -1036,7 +1036,9 @@ internal static class CoinCourierTeleportFx
     }
 
     /// <summary>调用方驱动的薄包装：按 Time.frameCount 去重，同帧多次调用只推进一次。</summary>
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+    internal static void Tick(float gameDelta) => TickForFrame(gameDelta, FrameWorldContext.FrameCount);
+#elif IL2CPP
     internal static void Tick(float gameDelta) => TickForFrame(gameDelta, Il2CppFastRead.FrameCount());
 #else
     internal static void Tick(float gameDelta) => TickForFrame(gameDelta, Time.frameCount);
@@ -1115,7 +1117,11 @@ internal static class CoinCourierTeleportFx
         for (int i = 0; i < slot.Dashes.Length; i++)
         {
             Dash dash = slot.Dashes[i];
+#if IL2CPP && !ANDROID
+            if (dash == null || !Il2CppFastRead.IsLive(dash.Line)) continue;
+#else
             if (dash == null || dash.Line == null) continue;
+#endif
             StripeSpec spec = StripeSpecs[i];
 
             float lengthFactor;

@@ -25,6 +25,7 @@ switch (mode)
     case "retreat":
     {
         string method = Block(Find("    internal static bool DayAssembleSpreadPrefix("));
+        string role = Block(Find("    private static T MoverRole<T>("));
         int attribute = Find("[HarmonyPatch(typeof(Mover), nameof(Mover.SetGoal), new[] { typeof(float), typeof(float) })]");
         int declaration = Find("public static class Mover_DefenseSpacing_DayAssemble_Spread_Patch", attribute);
         string hook = source[attribute..declaration] + Block(declaration);
@@ -43,11 +44,12 @@ internal static class PatchWorld_DefenseSpacing
     private static bool _inSetGoalRedirect = false;
     public static int KnightBranches, ArcherBranches;
     public static float BranchGoal, BranchSpeed;
-    private static bool KnightDayAssembleSpread(Mover mover, float goal, float speed)
+    private static bool Live(UnityEngine.Object value) => value != null;
+    private static bool KnightDayAssembleSpread(Knight knight, Mover mover, float goal, float speed)
     { KnightBranches++; BranchGoal = goal; BranchSpeed = speed; return true; }
-    private static bool MirrorNightArcherGoal(Mover mover, float goal, float speed)
+    private static bool MirrorNightArcherGoal(Archer archer, Mover mover, float goal, float speed)
     { ArcherBranches++; BranchGoal = goal; BranchSpeed = speed; return true; }
-""" + "\n" + method + "\n}\n" + hook + "\n");
+""" + "\n" + method + "\n" + role + "\n}\n" + hook + "\n");
         break;
     }
     case "archerband":
@@ -57,6 +59,7 @@ internal static class PatchWorld_DefenseSpacing
         // (all verbatim), with the knight day branch and the pass's unrelated
         // helpers stubbed and the archer-band module compiled for real by the suite.
         string spread = Block(Find("    internal static bool DayAssembleSpreadPrefix("));
+        string role = Block(Find("    private static T MoverRole<T>("));
         string mirror = Block(Find("    private static bool MirrorNightArcherGoal("));
         string sweep = Block(Find("    private static void NightParkedFollowerSweep("));
         string clamp = Block(Find("    internal static int ClampGuardDepthIndex("));
@@ -85,11 +88,11 @@ internal static class PatchWorld_DefenseSpacing
     private static float _nextDepthClampAt;
     private static bool _loggedDepthClamp;
     private static bool _loggedHeartbeat;
-    private static bool KnightDayAssembleSpread(Mover mover, float goal, float speed) => true;
+    private static bool KnightDayAssembleSpread(Knight knight, Mover mover, float goal, float speed) => true;
     private static Knight[] ScanKnights() => System.Array.Empty<Knight>();
     private static void ToggleFriendlyCollision(Archer[] archers, Knight[] knights) { }
     private static void ScanNightArcherLineup(Kingdom kingdom, Archer[] archers) { }
-""" + "\n" + spread + "\n\n" + mirror + "\n\n" + sweep + "\n\n" + clamp + "\n\n" + depthPass + "\n\n" + crowdSpread + "\n}\n" + hook + "\n");
+""" + "\n" + spread + "\n\n" + role + "\n\n" + mirror + "\n\n" + sweep + "\n\n" + clamp + "\n\n" + depthPass + "\n\n" + crowdSpread + "\n}\n" + hook + "\n");
         break;
     }
     case "follow":

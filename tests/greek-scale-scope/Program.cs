@@ -65,6 +65,16 @@ static class Program
   Test("paused disabled Mover restores",()=>{var m=New();Y(m,1.2f);ModConfig.Enabled.Value=false;Scope.Maintain(m);Eq(.8f,m.transform.localScale.y);});
   Test("native active Mover reset does not replace original baseline",()=>{var m=New();Y(m,1.2f);m.transform.localScale=new(1,1,1);Scope.Maintain(m);Eq(1.2f,m.transform.localScale.y);World(1);Eq(.8f,m.transform.localScale.y);Eq(1,m.transform.localScale.x);});
   Test("external y survives restoration",()=>{var m=New();Y(m,1.2f);m.transform.localScale=new(-1,1.4f,2);Scope.Restore(m.transform);Eq(1.4f,m.transform.localScale.y);Eq(2,m.transform.localScale.z);});
+  Test("late drift reuses the inspected root and preserves embark transitions",()=>{
+   var m=New();var t=m.transform;var go=m.gameObject;Y(m,1.2f);
+   t.localScale=new(-1,1,2);t.GameObjectReads=0;
+   Scope.MaintainRegisteredY();Vector(new(-1,1.2f,2),t.localScale);
+   Eq(1,t.GameObjectReads,"read the target's owner once");
+   var embarkee=go.AddComponent<Embarkee>();embarkee.IsTargetingEmbarkable=true;
+   t.localScale=new(-1,1,2);Scope.MaintainRegisteredY();Eq(1,t.localScale.y);
+   embarkee.IsTargetingEmbarkable=false;
+   Scope.MaintainRegisteredY();Vector(new(-1,1.2f,2),t.localScale);
+  });
   Test("external changed native baseline captured on reentry",()=>{var m=New();Y(m,1.2f);World(1);m.transform.localScale=new(-1,1.4f,2);World(3);World(1);Eq(1.4f,m.transform.localScale.y);});
   Test("ApplyY does not compound or recapture custom scale",()=>{var m=New();for(int i=0;i<100;i++)Y(m,1.2f);World(1);Eq(.8f,m.transform.localScale.y);});
   Test("style swap original retained and fisher exactly one",()=>{var m=New();var n=m.gameObject.AddComponent<Ninja>();Hook(typeof(NinjaStyleScale_Patch),"OnStyleSwap_Postfix",n,0);Hook(typeof(NinjaStyleScale_Patch),"OnStyleSwap_Postfix",n,1);Scope.Maintain(m);Eq(1,m.transform.localScale.y);World(1);Eq(.8f,m.transform.localScale.y);});

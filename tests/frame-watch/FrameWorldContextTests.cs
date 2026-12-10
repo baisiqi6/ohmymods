@@ -217,8 +217,10 @@ internal static class Il2CppFastRead
 {
     internal static int TestFrame = 24;
     internal static bool FailScene;
+    internal static Managers ManagersInst() => Managers.Inst;
     internal static int FrameCount() => TestFrame;
     internal static int BiomeIndex() => 5;
+    internal static bool KingdomHasBorderLoaded(Kingdom kingdom) => kingdom.HasBorderLoaded;
     internal static Game.State GameState(Game game) => game.state;
     internal static bool IsOnline() => NetworkBigBoss.IsOnline;
     internal static bool HasWorldAuth() => NetworkBigBoss.HasWorldAuth;

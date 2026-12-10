@@ -133,7 +133,12 @@ internal static partial class MountIslandGemRewards
     private static bool TryScene(out Scene scene)
     {
         scene = default;
-        var global = GlobalSaveData.loaded; var campaign = CampaignSaveData.current; var managers = Managers.Inst;
+        var global = GlobalSaveData.loaded; var campaign = CampaignSaveData.current;
+#if IL2CPP
+        var managers = Il2CppFastRead.ManagersInst();
+#else
+        var managers = Managers.Inst;
+#endif
         var game = managers?.game; var world = managers?.world; var level = managers?.level; var layer = world?.gameLayer;
         if (global == null || campaign == null || game == null || world == null || level == null || layer == null
             || game.currentLevelConfig == null
@@ -184,7 +189,9 @@ internal static partial class MountIslandGemRewards
         if (enabled != _lastEnabled) { _lastEnabled = enabled; WakeTick(); }
         if (!_tickPending) return;
         if (!_scene.HasValue) { _tickPending = false; return; }
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        float now = FrameWorldContext.UnscaledTime;
+#elif IL2CPP
         float now = Il2CppFastRead.UnscaledTimeNow();
 #else
         float now = Time.unscaledTime;
@@ -199,7 +206,11 @@ internal static partial class MountIslandGemRewards
             if (!TryOwner(false, out var owner)) return;
             if (_state.StagedIssued(owner.Guid, owner.Land)) { ObserveRestored(owner); _tickPending = false; return; }
             if (!_state.CanIssue(owner.Guid, owner.Land)) { _tickPending = false; return; }
+#if IL2CPP
+            var managers = Il2CppFastRead.ManagersInst();
+#else
             var managers = Managers.Inst;
+#endif
             if (Inspected.Add(owner))
             {
                 if (Inspected.Count > 128) { _state.Freeze("scene-bound"); _tickPending = false; Note("scene-bound"); return; }
@@ -269,16 +280,32 @@ internal static partial class MountIslandGemRewards
     {
         owner = default;
         if (!_scene.HasValue || !TryScene(out var scene) || _scene.Value != scene || Level.isGenerating) return false;
-        var global = GlobalSaveData.loaded; var campaign = CampaignSaveData.current; var managers = Managers.Inst;
+        var global = GlobalSaveData.loaded; var campaign = CampaignSaveData.current;
+#if IL2CPP
+        var managers = Il2CppFastRead.ManagersInst();
+#else
+        var managers = Managers.Inst;
+#endif
         var game = managers?.game; var world = managers?.world; var level = managers?.level; var layer = world?.gameLayer;
+#if IL2CPP
+        var biome = Il2CppFastRead.BiomeHolderInst();
+#endif
         if (global == null || global.Pointer != _global || global.prefs == null || global.prefs.Pointer != _prefs
             || campaign == null
             || global.InChallenge || global.currentChallenge != 0 || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth
+#if IL2CPP
+            || !Il2CppFastRead.IsLive(biome) || biome.BiomeIndex != BiomeHolder.GreeceBiomeIndex
+#else
             || BiomeHolder.Inst == null || BiomeHolder.Inst.BiomeIndex != BiomeHolder.GreeceBiomeIndex
+#endif
             || game == null || world == null || level == null || layer == null || level.GroundCollider == null
             || World.GroundCollider == null || level.GroundCollider.Pointer != World.GroundCollider.Pointer
             || !MountIslandGemRewardState.TryPlan(game.currentLand, out _, out _)
+#if IL2CPP
+            || (spawning && (game.state != Game.State.Playing || Il2CppFastRead.TimeScale() <= 0f || IslandSaveData.isSavingGame))) return false;
+#else
             || (spawning && (game.state != Game.State.Playing || Time.timeScale <= 0f || IslandSaveData.isSavingGame))) return false;
+#endif
         if (!TryReadDurableGuid(global, campaign, out string guid, out int slot)
             || slot != global.currentCampaign) return false;
         owner = new MountIslandGemOwner(global.Pointer, campaign.Pointer, game.Pointer, world.Pointer,

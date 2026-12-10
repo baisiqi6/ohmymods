@@ -530,6 +530,13 @@ internal static class CoinCourierRuntime
         }
     }
 
+    private static float GameTimeNow()
+#if IL2CPP
+        => Il2CppFastRead.TimeNow();
+#else
+        => Time.time;
+#endif
+
     private static float GameDelta()
     {
         try
@@ -564,7 +571,11 @@ internal static class CoinCourierRuntime
         bool context = Il2CppFastRead.IsLive(FrameWorldContext.Game) && Il2CppFastRead.IsLive(world)
             && Il2CppFastRead.IsLive(kingdom) && Il2CppFastRead.IsLive(layer);
 #else
+#if IL2CPP
+        Managers managers = Il2CppFastRead.ManagersInst();
+#else
         Managers managers = Managers.Inst;
+#endif
         bool context = TryContext(managers, out Kingdom kingdom, out Transform layer);
         World world = context ? managers.world : null;
 #endif
@@ -662,14 +673,19 @@ internal static class CoinCourierRuntime
         kingdom = null;
         layer = null;
 #if IL2CPP
-        if (!Il2CppFastRead.IsLive(managers) || !Il2CppFastRead.IsLive(managers.game) || managers.world == null
-            || !Il2CppFastRead.IsLive(managers.kingdom) || managers.world.gameLayer == null) return false;
+        if (!Il2CppFastRead.IsLive(managers) || !Il2CppFastRead.IsLive(managers.game)) return false;
+        World world = managers.world;
+        Kingdom currentKingdom = managers.kingdom;
+        Transform currentLayer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+        if (!Il2CppFastRead.IsLive(currentKingdom) || !Il2CppFastRead.IsLive(currentLayer)) return false;
+        kingdom = currentKingdom;
+        layer = currentLayer;
 #else
         if (managers == null || managers.game == null || managers.world == null
             || managers.kingdom == null || managers.world.gameLayer == null) return false;
-#endif
         kingdom = managers.kingdom;
         layer = managers.world.gameLayer;
+#endif
         return true;
     }
 
@@ -687,9 +703,9 @@ internal static class CoinCourierRuntime
         // 按 ViewRetrySeconds 节奏有界重试，绝不做每帧的创建尝试。
         if (S.View != null && !ViewAlive())
         {
-            if (Time.time < _viewRetryAt) return false;
+            if (GameTimeNow() < _viewRetryAt) return false;
             if (TryReplaceView(layer)) return true;
-            _viewRetryAt = Time.time + ViewRetrySeconds;
+            _viewRetryAt = GameTimeNow() + ViewRetrySeconds;
             return false;
         }
         if (S.View != null) return true;
@@ -818,7 +834,7 @@ internal static class CoinCourierRuntime
 #if IL2CPP
         float now = Il2CppFastRead.TimeNow();
 #else
-        float now = Time.time;
+        float now = GameTimeNow();
 #endif
         if (now >= S.CheckAt)
         {
@@ -1000,7 +1016,7 @@ internal static class CoinCourierRuntime
     private static void EndCollect()
     {
         EnterWait();
-        S.CheckAt = Time.time;   // 立刻尝试起跳离场
+        S.CheckAt = GameTimeNow();   // 立刻尝试起跳离场
     }
 
     private static void TickCollect(CoinCourierPurse purse, Kingdom kingdom, float delta)
@@ -1025,13 +1041,13 @@ internal static class CoinCourierRuntime
 #if IL2CPP
                 _collectBlockedUntil = Il2CppFastRead.TimeNow() + CoinCourierTiming.BankRetrySeconds;
 #else
-                _collectBlockedUntil = Time.time + CoinCourierTiming.BankRetrySeconds;
+                _collectBlockedUntil = GameTimeNow() + CoinCourierTiming.BankRetrySeconds;
 #endif
             else
 #if IL2CPP
                 _collectBlockedUntil = Il2CppFastRead.TimeNow() + CoinCourierTiming.WaitCheckSeconds;
 #else
-                _collectBlockedUntil = Time.time + CoinCourierTiming.WaitCheckSeconds;
+                _collectBlockedUntil = GameTimeNow() + CoinCourierTiming.WaitCheckSeconds;
 #endif
             EndCollect();
             return;
@@ -1049,7 +1065,7 @@ internal static class CoinCourierRuntime
     {
         int coins = purse.AvailableCoins;
         if (coins <= 0) return false;
-        if (!CoinCourierTargeting.TrySelect(coins, Time.time, _lastServedSide, MaxCoinsPerVisit,
+        if (!CoinCourierTargeting.TrySelect(coins, GameTimeNow(), _lastServedSide, MaxCoinsPerVisit,
                 NextEligibleAt, out Knight target, out CoinCourierRules.VisitPlan plan)) return false;
         if (target == null || plan.LifeId == 0 || plan.CoinsToSend <= 0) return false;
         if (plan.Side != -1 && plan.Side != 1) return false;   // 无有效朝向：不猜落点
@@ -1077,7 +1093,7 @@ internal static class CoinCourierRuntime
         S.AbortVisit = false;
         S.TargetX = targetX;
         S.LandingX = landingX;
-        S.VisitDeadlineAt = Time.time + CoinCourierTiming.VisitDeadlineSeconds;
+        S.VisitDeadlineAt = GameTimeNow() + CoinCourierTiming.VisitDeadlineSeconds;
         S.VisitMoved = 0f;
         S.GroundY = groundY;
         S.Facing = targetX >= S.Position.x ? 1 : -1;
@@ -1163,7 +1179,7 @@ internal static class CoinCourierRuntime
         S.Facing = 1;
         S.Visible = true;
         EnterWait();
-        S.CheckAt = Time.time + CoinCourierTiming.ArrivalPauseSeconds;
+        S.CheckAt = GameTimeNow() + CoinCourierTiming.ArrivalPauseSeconds;
     }
 
     private static void TickFall(float delta)
@@ -1197,7 +1213,7 @@ internal static class CoinCourierRuntime
 #if IL2CPP
         if (Il2CppFastRead.TimeNow() >= S.VisitDeadlineAt)
 #else
-        if (Time.time >= S.VisitDeadlineAt)
+        if (GameTimeNow() >= S.VisitDeadlineAt)
 #endif
         {
             DepartHome("deadline");
@@ -1256,7 +1272,7 @@ internal static class CoinCourierRuntime
 #if IL2CPP
                 || EnemyNear(S.Position) || Il2CppFastRead.TimeNow() >= S.VisitDeadlineAt)
 #else
-                || EnemyNear(S.Position) || Time.time >= S.VisitDeadlineAt)
+                || EnemyNear(S.Position) || GameTimeNow() >= S.VisitDeadlineAt)
 #endif
             {
                 S.StopDeliver = true;   // 目标失效/朝向改变/配额或钱包不允/敌近/超时：携余币回银行
@@ -1379,7 +1395,7 @@ internal static class CoinCourierRuntime
         // 与已经完成的即时显形并不对齐（人先出现、线随后淡入），不是"即时峰值 burst"。
         BeginTeleportFx(S.Position, CoinCourierTeleportDirection.Arrival);
         EnterWait();
-        S.CheckAt = Time.time + CoinCourierTiming.ArrivalPauseSeconds;
+        S.CheckAt = GameTimeNow() + CoinCourierTiming.ArrivalPauseSeconds;
         LogOnce("cancelled-" + reason, "visit cancelled: " + reason);
     }
 
@@ -1501,11 +1517,11 @@ internal static class CoinCourierRuntime
     private static void CooldownTarget(long life, float seconds)
     {
         if (life == 0) return;
-        if (!CoinCourierRules.TryNextEligibleAt(Time.time, seconds, out float readyAt)) return;
+        if (!CoinCourierRules.TryNextEligibleAt(GameTimeNow(), seconds, out float readyAt)) return;
         // 只延后不提前：已有的更长冷却（访问完成）绝不被取消路径缩短。
         if (NextEligibleAt.TryGetValue(life, out float current) && current >= readyAt) return;
         NextEligibleAt[life] = readyAt;
-        if (NextEligibleAt.Count > CoinCourierTiming.NextEligibleCapacity) PruneEligible(Time.time);
+        if (NextEligibleAt.Count > CoinCourierTiming.NextEligibleCapacity) PruneEligible(GameTimeNow());
     }
 
     private static void PruneEligible(float now)

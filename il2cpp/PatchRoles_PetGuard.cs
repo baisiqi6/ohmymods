@@ -205,13 +205,14 @@ public static class PatchRoles_PetGuard
         int scene = FrameWorldContext.SceneHandle(layer);
         Game.State state = FrameWorldContext.State;
 #else
-        Managers managers = Managers.Inst;
 #if IL2CPP
+        Managers managers = Il2CppFastRead.ManagersInst();
         World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
         Game game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
         Transform layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
         if (!Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(game) || !Il2CppFastRead.IsLive(layer)) return false;
 #else
+        Managers managers = Managers.Inst;
         World world = managers != null ? managers.world : null;
         Game game = managers != null ? managers.game : null;
         Transform layer = world != null ? world.gameLayer : null;
@@ -219,7 +220,7 @@ public static class PatchRoles_PetGuard
 #endif
         IntPtr worldPtr = world.Pointer, layerPtr = layer.Pointer;
 #if IL2CPP
-        int scene = Il2CppFastRead.SceneHandle(layer.gameObject);
+        int scene = Il2CppFastRead.ComponentSceneHandle(layer);
 #else
         int scene = layer.gameObject.scene.handle;
 #endif
@@ -245,9 +246,11 @@ public static class PatchRoles_PetGuard
         if (!hasScope) return true;
         GameObject go = receipt.Object;
 #if IL2CPP
-        bool inScope = Il2CppFastRead.SceneHandle(go) == scope.Scene && go.transform.IsChildOf(scope.Layer);
+        int scene = Il2CppFastRead.SceneHandle(go);
+        bool inScope = scene == scope.Scene && Il2CppFastRead.ComponentIsInLayer(receipt.Droppable, scope.Layer);
 #else
-        bool inScope = go.scene.handle == scope.Scene && go.transform.IsChildOf(scope.Layer);
+        int scene = go.scene.handle;
+        bool inScope = scene == scope.Scene && go.transform.IsChildOf(scope.Layer);
 #endif
         if (receipt.Bound)
         {
@@ -258,11 +261,7 @@ public static class PatchRoles_PetGuard
         {
 #if !ANDROID
             // Pool enable can precede parenting. A different loaded scene is already outside this world.
-#if IL2CPP
-            if (Il2CppFastRead.SceneHandle(go) != scope.Scene) return false;
-#else
-            if (go.scene.handle != scope.Scene) return false;
-#endif
+            if (scene != scope.Scene) return false;
 #else
             // ANDROID：scene 不同不是离开世界的证明（池可能在跨 scene parent 之前 enable）；不早退。
             // 未 inScope 只保留真实 identity receipt 且零 policy 写，首次真实 scene+layer 相符才 Bound。
@@ -368,13 +367,22 @@ public static class PatchRoles_PetGuard
     /// <summary>返回 false 表示存在条件性失败/延后，调用方保持 pending 并按节拍重试。</summary>
     private static bool RecallStolenPets()
     {
+        CampaignSaveData save = CampaignSaveData.current;
+#if IL2CPP
+        Managers managers = Il2CppFastRead.ManagersInst();
+        if (!Il2CppFastRead.IsLive(managers)) return false;
+        Kingdom kingdom = managers.kingdom;
+        Holder holder = managers.holder;
+        if (!Il2CppFastRead.IsLive(kingdom) || !Il2CppFastRead.IsLive(holder) || save == null) return false;
+        if (!Il2CppFastRead.IsLive(kingdom.playerOne)) return false;
+#else
         Managers managers = Managers.Inst;
         Kingdom kingdom = managers != null ? managers.kingdom : null;
         Holder holder = managers != null ? managers.holder : null;
-        CampaignSaveData save = CampaignSaveData.current;
         if (kingdom == null || holder == null || save == null) return false;
-        // SpawnNearP1 原生读 playerOne.transform（同款前置）；缺失保持 pending，条件恢复后重试。
         if (kingdom.playerOne == null) return false;
+#endif
+        // SpawnNearP1 原生读 playerOne.transform（同款前置）；缺失保持 pending，条件恢复后重试。
         // 狗/隐士两半互相隔离：一半失败不吞掉另一半的找回。
         bool dogs, hermits;
         try { dogs = RecallDogs(save, kingdom, holder); }
@@ -498,10 +506,19 @@ public static class PatchRoles_PetGuard
         return droppable != null && dog != null && go != null
 #endif
             && droppable.Pointer == receipt.DroppablePtr && dog.Pointer == receipt.DogPtr
-            && go.Pointer == receipt.ObjectPtr && droppable.GetInstanceID() == receipt.DroppableId
+            && go.Pointer == receipt.ObjectPtr
+#if IL2CPP
+            && Il2CppFastRead.InstanceId(droppable) == receipt.DroppableId
+            && Il2CppFastRead.InstanceId(dog) == receipt.DogId
+            && Il2CppFastRead.InstanceId(go) == receipt.ObjectId
+            && Il2CppFastRead.ComponentGameObjectObjectPtr(droppable) == receipt.ObjectPtr
+            && Il2CppFastRead.ComponentGameObjectObjectPtr(dog) == receipt.ObjectPtr;
+#else
+            && droppable.GetInstanceID() == receipt.DroppableId
             && dog.GetInstanceID() == receipt.DogId && go.GetInstanceID() == receipt.ObjectId
             && droppable.gameObject != null && droppable.gameObject.Pointer == receipt.ObjectPtr
             && dog.gameObject != null && dog.gameObject.Pointer == receipt.ObjectPtr;
+#endif
     }
 
     private static void LogFailure(Exception ex)

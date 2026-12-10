@@ -116,7 +116,11 @@ internal static class RoleScaleRuntime
 
     internal static void Tick()
     {
+#if BIE && IL2CPP
+        int frame = FrameWorldContext.FrameCount;
+#else
         int frame = Il2CppFastRead.FrameCount();
+#endif
         if (SavePending && frame >= _nextSaveFrame) Save();
         if (Units.Count == 0 || frame < _nextPruneFrame) return;
         _nextPruneFrame = frame + 600;
@@ -154,11 +158,11 @@ internal static class RoleScaleRuntime
             if (unit.Entry?.Key != key) continue;
             try
             {
-                if (unit.Root == null || !unit.Root.activeInHierarchy || unit.Target == null
-                    || unit.Target.GetInstanceID() != unit.Id
-                    || (!ReferenceEquals(unit.Actor, null) && unit.Actor == null)) continue;
-                Damageable damageable = unit.Root.GetComponent<Damageable>();
-                if (damageable != null && damageable.isDead) continue;
+                if (!Il2CppFastRead.IsLive(unit.Root) || !Il2CppFastRead.ActiveInHierarchy(unit.Root)
+                    || !Il2CppFastRead.IsLive(unit.Target) || Il2CppFastRead.InstanceId(unit.Target) != unit.Id
+                    || (!ReferenceEquals(unit.Actor, null) && !Il2CppFastRead.IsLive(unit.Actor))) continue;
+                Damageable damageable = Il2CppFastRead.ComponentLookupOnRoot<Damageable>(unit.Target);
+                if (Il2CppFastRead.IsLive(damageable) && Il2CppFastRead.DamageableIsDead(damageable)) continue;
                 Sprite candidate = RolePortraitCache.FindSprite(unit.Root, live: true);
                 if (candidate == null) continue;
                 string pose = candidate.name;
@@ -285,15 +289,16 @@ internal static class RoleScaleRuntime
             Unit unit = pair.Value;
             try
             {
-                if (unit.Target == null || unit.Root == null || unit.Target.GetInstanceID() != unit.Id)
+                if (!Il2CppFastRead.IsLive(unit.Target) || !Il2CppFastRead.IsLive(unit.Root)
+                    || Il2CppFastRead.InstanceId(unit.Target) != unit.Id)
                 {
                     Retired.Add(pair.Key);
                     continue;
                 }
                 // Some remote actors and mod-controlled carriers disable the
                 // native controller while the rendered root remains active.
-                if (!unit.Root.activeInHierarchy
-                    || (!ReferenceEquals(unit.Actor, null) && unit.Actor == null))
+                if (!Il2CppFastRead.ActiveInHierarchy(unit.Root)
+                    || (!ReferenceEquals(unit.Actor, null) && !Il2CppFastRead.IsLive(unit.Actor)))
                 {
                     if (unit.OverrideApplied) GreekScaleScope.ClearCustomRoleY(unit.Target);
                     Retired.Add(pair.Key);
@@ -308,7 +313,7 @@ internal static class RoleScaleRuntime
                     if (!unit.OverrideApplied && entry.Group != RoleScaleGroup.ModArt && entry.Key != HeavyShieldKey
                         && !LiveDefaults.ContainsKey(entry.Key))
                     {
-                        float y = unit.Target.localScale.y;
+                        float y = Il2CppFastRead.LocalScale(unit.Target).y;
                         if (float.IsFinite(y) && y > 0f) LiveDefaults.Add(entry.Key, y);
                     }
                 }
@@ -325,7 +330,7 @@ internal static class RoleScaleRuntime
         unit.Entry = entry;
         if (entry != null && entry.Group != RoleScaleGroup.ModArt && _store.TryGet(entry.Key, out float y))
         {
-            if (unit.Mover == null) unit.Mover = unit.Root.GetComponent<Mover>();
+            if (!Il2CppFastRead.IsLive(unit.Mover)) unit.Mover = unit.Root.GetComponent<Mover>();
             GreekScaleScope.ApplyCustomRoleY(unit.Target, unit.Mover, y);
             unit.OverrideApplied = true;
         }
@@ -386,12 +391,12 @@ internal static class RoleScaleRuntime
         return RoleScaleCatalog.Find(VariantKey("archer", RoleScaleCatalog.WorldKey(biome)));
     }
 
-    private static bool IsHeavyShield(Archer archer) => !archer.enabled && HeavyShieldRuntime.IsControlled(archer);
+    private static bool IsHeavyShield(Archer archer) => !Il2CppFastRead.BehaviourEnabled(archer) && HeavyShieldRuntime.IsControlled(archer);
 
     private static string VariantKey(string role, string variant) => variant == null ? null : role + "." + variant;
     private static string NativeStyle(string world) => world == "europe" ? "medieval" : world;
     private static string ResolvedStyle(Knight knight) =>
-        knight != null && PatchRoles_KnightStyle.TryGetResolvedStyleIndex(knight, out int index)
+        Il2CppFastRead.IsLive(knight) && PatchRoles_KnightStyle.TryGetResolvedStyleIndex(knight, out int index)
             ? KnightStyles[index] : null;
 
     private static bool HasName(GameObject root, string text) =>

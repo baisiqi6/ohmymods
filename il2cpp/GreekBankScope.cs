@@ -78,10 +78,23 @@ internal static class GreekBankScope
         try
         {
             if (!Live(banker) || !IsActive) return false;
+#if IL2CPP
+            if (ReferenceEquals(owner, null) && ReferenceEquals(transform, null))
+            {
+                if (!Il2CppFastRead.ComponentActiveInHierarchy(banker) || !IsInCurrentLayer(banker)) return false;
+            }
+            else
+            {
+                owner ??= banker.gameObject;
+                if (!Live(owner) || !ActiveInHierarchy(owner) || !IsInCurrentLayer(owner, transform ?? banker.transform))
+                    return false;
+            }
+#else
             owner ??= banker.gameObject;
             if (!Live(owner) || !ActiveInHierarchy(owner)) return false;
             if (!IsInCurrentLayer(owner, transform ?? banker.transform)) return false;
-            Managers managers = Managers.Inst;
+#endif
+            Managers managers = ReadManagers();
             Kingdom kingdom = Live(managers) ? managers.kingdom : null;
             if (!Live(kingdom)) return false;
             Banker native = kingdom.banker;
@@ -124,14 +137,33 @@ internal static class GreekBankScope
     internal static bool IsInCurrentLayer(Component component)
     {
         if (!Live(component)) return false;
+#if IL2CPP
+        try
+        {
+            return Il2CppFastRead.ComponentGameObjectPtr(component) != IntPtr.Zero
+                && TryActiveLayer(out var layer, out var root)
+                && Il2CppFastRead.ComponentIsInLayer(component, layer)
+                && Il2CppFastRead.ComponentSceneHandle(component) == LayerSceneHandle(root);
+        }
+#else
         try { return InLayer(component.gameObject, component.transform); }
+#endif
         catch (Exception e) { ReportFailure(e); return false; }
     }
 
     internal static bool IsInCurrentLayer(GameObject gameObject)
     {
         if (!Live(gameObject)) return false;
+#if IL2CPP
+        try
+        {
+            return TryActiveLayer(out var layer, out var root)
+                && Il2CppFastRead.GameObjectIsInLayer(gameObject, layer)
+                && Il2CppFastRead.SceneHandle(gameObject) == LayerSceneHandle(root);
+        }
+#else
         try { return InLayer(gameObject, gameObject.transform); }
+#endif
         catch (Exception e) { ReportFailure(e); return false; }
     }
 
@@ -144,19 +176,26 @@ internal static class GreekBankScope
     private static bool InLayer(GameObject owner, Transform self)
     {
         if (!Live(owner) || !Live(self)) return false;
-        Managers managers = Managers.Inst;
+#if IL2CPP
+        return TryActiveLayer(out var layer, out var layerObject)
+            && Il2CppFastRead.TransformIsInLayer(self, layer)
+            && Il2CppFastRead.SceneHandle(owner) == LayerSceneHandle(layerObject);
+#else
+        Managers managers = ReadManagers();
         World world = Live(managers) ? managers.world : null;
         Transform layer = Live(world) ? world.gameLayer : null;
-#if IL2CPP
-        if (!Live(layer)) return false;
-        var layerObject = LayerRoot(layer);
-        if (!Live(layerObject) || !Il2CppFastRead.ActiveInHierarchy(layerObject)) return false;
-        if (!Il2CppFastRead.TransformIsChildOf(self, layer)) return false;
-        return Il2CppFastRead.SceneHandle(owner) == LayerSceneHandle(layerObject);
-#else
         if (!Live(layer) || !Live(layer.gameObject) || !layer.gameObject.activeInHierarchy) return false;
         if (!self.IsChildOf(layer)) return false;
         return owner.scene.handle == layer.gameObject.scene.handle;
+#endif
+    }
+
+    private static Managers ReadManagers()
+    {
+#if IL2CPP
+        return Il2CppFastRead.ManagersInst();
+#else
+        return Managers.Inst;
 #endif
     }
 
@@ -170,6 +209,15 @@ internal static class GreekBankScope
     }
 
 #if IL2CPP
+    private static bool TryActiveLayer(out Transform layer, out GameObject root)
+    {
+        Managers managers = ReadManagers();
+        World world = Live(managers) ? managers.world : null;
+        layer = Live(world) ? world.gameLayer : null;
+        root = LayerRoot(layer);
+        return Live(root) && ActiveInHierarchy(root);
+    }
+
     private static int _layerFrame, _layerScene;
     private static (IntPtr Wrapper, IntPtr Engine) _layerObject;
     private static int LayerSceneHandle(GameObject layer)

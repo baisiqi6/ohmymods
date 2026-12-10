@@ -258,7 +258,7 @@ internal static class HeroRecruitment
                     && old.GoId == character.gameObject.GetInstanceID() && old.World == WorldKey()
                     && character._damageable != null && !character._damageable.isDead)
                 {
-                    old.Seen = Time.time;
+                    old.Seen = RecruitmentTime();
                     BindActor(old, pointer);
                     return;
                 }
@@ -360,7 +360,7 @@ internal static class HeroRecruitment
     internal static bool HasFallenSeat(int side)
     {
         return (side == -1 || side == 1) && _current != null && _current.Ready
-            && _contextFrame == Time.frameCount && _contextKey == _current.ContextKey
+            && _contextFrame == RecruitmentFrame() && _contextKey == _current.ContextKey
             && _contextWorld == _current.World
             && (_current.FallenSeatMask & (side < 0 ? 1 : 2)) != 0;
     }
@@ -374,7 +374,7 @@ internal static class HeroRecruitment
         {
             if (_load != null || _current == null || !_current.Ready || !HeroArcherNetwork.AllowsLocalHero
                 || GlobalSaveData.loaded == null || CampaignSaveData.current?.CurrentIsland == null
-                || _contextFrame != Time.frameCount || _contextKey != _current.ContextKey
+                || _contextFrame != RecruitmentFrame() || _contextKey != _current.ContextKey
                 || _contextWorld != _current.World || WorldKey() != _current.World) return HeroShopSeatState.Unavailable;
 
             var purchased = _current.Seats.Find(x => x.Receipt.Side == side);
@@ -384,9 +384,10 @@ internal static class HeroRecruitment
 
             if (!HeroArcherRuntime.Enabled || !_current.HasBaseline || _current.ReadOnly || _current.Unresolved
                 || _current.Seats.Any(x => !ValidOwner(x.Owner))) return HeroShopSeatState.Unavailable;
+            float now = RecruitmentTime();
             foreach (var candidate in Candidates.Values)
             {
-                if (candidate.World != _current.World || Time.time - candidate.Seen > 3f || !ValidOwner(candidate)
+                if (candidate.World != _current.World || now - candidate.Seen > 3f || !ValidOwner(candidate)
                     || _current.Seats.Any(x => ReferenceEquals(x.Owner, candidate))) continue;
                 var archer = candidate.Actor;
                 if (archer == null) continue;
@@ -397,6 +398,28 @@ internal static class HeroRecruitment
         }
         catch { }
         return HeroShopSeatState.Unavailable;
+    }
+
+    private static int RecruitmentFrame()
+    {
+#if BIE && IL2CPP && !ANDROID
+        return FrameWorldContext.FrameCount;
+#elif IL2CPP
+        return Il2CppFastRead.FrameCount();
+#else
+        return Time.frameCount;
+#endif
+    }
+
+    private static float RecruitmentTime()
+    {
+#if BIE && IL2CPP && !ANDROID
+        return FrameWorldContext.TimeNow;
+#elif IL2CPP
+        return Il2CppFastRead.TimeNow();
+#else
+        return Time.time;
+#endif
     }
 
     internal static string StatusText => GetStatusText();
@@ -556,13 +579,7 @@ internal static class HeroRecruitment
         try
         {
             if (_load != null) return;
-#if BIE && IL2CPP && !ANDROID
-            int frame = FrameWorldContext.FrameCount;
-#elif IL2CPP
-            int frame = Il2CppFastRead.FrameCount();
-#else
-            int frame = Time.frameCount;
-#endif
+            int frame = RecruitmentFrame();
             if (_lastTickFrame == frame) return;
             _lastTickFrame = frame;
             if (!TryContext(out string contextKey, out long world, observeFrame: true)) return;
@@ -603,18 +620,14 @@ internal static class HeroRecruitment
                         BorrowEmbarkee(seat.Owner);
                 }
             CandidateRemovals.Clear();
+            float scaledNow = RecruitmentTime();
             foreach (var pair in Candidates)
             {
                 var candidate = pair.Value;
                 // A settled seat still needs its borrowed embarkee; an owner without a seat must
                 // hand it back before the record can be retired.
-#if IL2CPP
                 if (candidate.Embarkee != null && !HasSeat(candidate)) TryReturnEmbarkee(candidate);
-                if (!ValidOwner(candidate) || (Il2CppFastRead.TimeNow() - candidate.Seen > 10f && !HasSeat(candidate))) CandidateRemovals.Add(pair.Key);
-#else
-                if (candidate.Embarkee != null && !HasSeat(candidate)) TryReturnEmbarkee(candidate);
-                if (!ValidOwner(candidate) || (Time.time - candidate.Seen > 10f && !HasSeat(candidate))) CandidateRemovals.Add(pair.Key);
-#endif
+                if (!ValidOwner(candidate) || (scaledNow - candidate.Seen > 10f && !HasSeat(candidate))) CandidateRemovals.Add(pair.Key);
             }
             foreach (var key in CandidateRemovals)
                 if (Candidates.TryGetValue(key, out var pending)) RetireCandidate(pending);
@@ -622,7 +635,13 @@ internal static class HeroRecruitment
         catch (Exception e) { Log("tick", e); }
     }
 
-    private static bool HasSeat(Candidate owner) => Islands.Values.Any(x => x.Seats.Any(s => ReferenceEquals(s.Owner, owner)));
+    private static bool HasSeat(Candidate owner)
+    {
+        foreach (var island in Islands.Values)
+            foreach (var seat in island.Seats)
+                if (ReferenceEquals(seat.Owner, owner)) return true;
+        return false;
+    }
 
     private static Candidate GetCandidate(Archer actor, bool seen)
     {
@@ -676,11 +695,12 @@ internal static class HeroRecruitment
         var candidate = new Candidate
         {
             Character = character, Pointer = character.Pointer, Root = root.Pointer,
-            GoId = root.GetInstanceID(),
 #if IL2CPP && (BIE || ANDROID)
+            GoId = Il2CppFastRead.InstanceId(root),
             RootObject = root, RootEngine = root.m_CachedPtr,
             Life = ++_nextLife, World = WorldKey(), Seen = Il2CppFastRead.TimeNow()
 #else
+            GoId = root.GetInstanceID(),
             Life = ++_nextLife, World = WorldKey(), Seen = Time.time
 #endif
         };
@@ -699,11 +719,23 @@ internal static class HeroRecruitment
         if (owner.RootEngine != IntPtr.Zero && !ReferenceEquals(owner.RootObject, null)
             && owner.RootObject.m_CachedPtr == owner.RootEngine && root.m_CachedPtr == owner.RootEngine)
             return true;
+        return Il2CppFastRead.InstanceId(root) == owner.GoId;
 #else
-        if (root == null || root.Pointer != owner.Root) return false;
+        return root != null && root.Pointer == owner.Root && root.GetInstanceID() == owner.GoId;
 #endif
-        return root.GetInstanceID() == owner.GoId;
     }
+
+#if IL2CPP && (BIE || ANDROID)
+    private static bool MatchesCandidateComponent(Candidate owner, Component actor)
+    {
+        if (owner.GoId == 0 || Il2CppFastRead.ComponentGameObjectObjectPtr(actor) != owner.Root) return false;
+        if (owner.RootEngine != IntPtr.Zero && !ReferenceEquals(owner.RootObject, null)
+            && owner.RootObject.m_CachedPtr == owner.RootEngine
+            && Il2CppFastRead.ComponentGameObjectPtr(actor) == owner.RootEngine)
+            return true;
+        return Il2CppFastRead.ComponentGameObjectInstanceId(actor) == owner.GoId;
+    }
+#endif
 
     private static bool ValidOwner(Candidate owner)
     {
@@ -711,18 +743,19 @@ internal static class HeroRecruitment
         {
 #if IL2CPP && (BIE || ANDROID)
             return owner != null && Il2CppFastRead.IsLive(owner.Character)
+                && owner.Character.Pointer == owner.Pointer && MatchesCandidateComponent(owner, owner.Character)
 #else
             return owner != null && owner.Character != null
-#endif
                 && owner.Character.Pointer == owner.Pointer && owner.GoId != 0
                 && MatchesCandidateRoot(owner, owner.Character.gameObject)
+#endif
                 && Candidates.TryGetValue(owner.Pointer, out var live) && ReferenceEquals(live, owner) && live.Life == owner.Life;
         }
         catch { return false; }
     }
 #if IL2CPP && (BIE || ANDROID)
     private static bool Matches(Candidate owner, Archer actor) => ValidOwner(owner) && Il2CppFastRead.IsLive(actor)
-        && MatchesCandidateRoot(owner, actor.gameObject);
+        && MatchesCandidateComponent(owner, actor);
 #else
     private static bool Matches(Candidate owner, Archer actor) => ValidOwner(owner) && actor != null && actor.gameObject != null
         && owner.Root == actor.gameObject.Pointer && owner.GoId == actor.gameObject.GetInstanceID();
@@ -731,7 +764,18 @@ internal static class HeroRecruitment
         && actor.gameObject != null && owner.Root == actor.gameObject.Pointer && owner.GoId == actor.gameObject.GetInstanceID();
     private static bool MatchesRoot(Candidate owner, Persistent root) => ValidOwner(owner) && root != null && root.gameObject != null
         && owner.Root == root.gameObject.Pointer && owner.GoId == root.gameObject.GetInstanceID();
-    private static bool IsDead(Seat seat) { try { return seat.Damage == null || seat.Damage.isDead; } catch { return true; } }
+    private static bool IsDead(Seat seat)
+    {
+        try
+        {
+#if IL2CPP
+            return !Il2CppFastRead.IsLive(seat.Damage) || Il2CppFastRead.DamageableIsDead(seat.Damage);
+#else
+            return seat.Damage == null || seat.Damage.isDead;
+#endif
+        }
+        catch { return true; }
+    }
 
     private static bool Bind(Seat seat, Candidate candidate, bool loading = false)
     {
@@ -1080,11 +1124,12 @@ internal static class HeroRecruitment
     {
         try
         {
-            var layer = Managers.Inst?.world?.gameLayer;
 #if IL2CPP
-            return Il2CppFastRead.IsLive(layer) && Il2CppFastRead.ActiveInHierarchy(layer.gameObject)
+            var layer = Il2CppFastRead.ManagersInst()?.world?.gameLayer;
+            return Il2CppFastRead.IsLive(layer) && Il2CppFastRead.ComponentActiveInHierarchy(layer)
                 ? layer.Pointer.ToInt64() : 0;
 #else
+            var layer = Managers.Inst?.world?.gameLayer;
             return layer != null && layer.gameObject.activeInHierarchy ? layer.Pointer.ToInt64() : 0;
 #endif
         }

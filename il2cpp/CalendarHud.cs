@@ -56,19 +56,18 @@ internal static class CalendarHud
             Director director = FrameWorldContext.Director;
             Game game = FrameWorldContext.Game;
             Transform scene = FrameWorldContext.Layer;
-#else
-            Managers managers = Managers.Inst;
-#if IL2CPP
+#elif IL2CPP
+            Managers managers = Il2CppFastRead.ManagersInst();
             World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
             Director director = Il2CppFastRead.IsLive(managers) ? managers.director : null;
             Game game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
             Transform scene = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
 #else
+            Managers managers = Managers.Inst;
             World world = managers != null ? managers.world : null;
             Director director = managers != null ? managers.director : null;
             Game game = managers != null ? managers.game : null;
             Transform scene = world != null ? world.gameLayer : null;
-#endif
 #endif
             // Game has explicit loading/menu states; a title-screen director can still exist.
 #if IL2CPP

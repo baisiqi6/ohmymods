@@ -290,12 +290,22 @@ internal static class MusketeerIdentity
     {
         try
         {
-            if (actor == null || actor.gameObject == null) return false;
             var state = _current;
             if (state == null || !state.Ready) return false;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(actor)) return false;
+            IntPtr root = Il2CppFastRead.ComponentGameObjectObjectPtr(actor);
+            if (root == IntPtr.Zero || !Bound.TryGetValue(root, out var career) || career == null) return false;
+#else
+            if (actor == null || actor.gameObject == null) return false;
             if (!Bound.TryGetValue(actor.gameObject.Pointer, out var career) || career == null) return false;
+#endif
             if (!ReferenceEquals(career.State, state) || career.Kind != MusketeerCareer.KindUnit) return false;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(career.Archer) || career.Archer.Pointer != actor.Pointer) return false;
+#else
             if (career.Archer == null || career.Archer.Pointer != actor.Pointer) return false;
+#endif
             return Exposed(career);
         }
         catch { return false; }
@@ -383,7 +393,11 @@ internal static class MusketeerIdentity
             int added = 0;
             foreach (var career in state.Careers)
             {
+#if IL2CPP
+                if (career.Kind != MusketeerCareer.KindUnit || !Il2CppFastRead.IsLive(career.Archer)) continue;
+#else
                 if (career.Kind != MusketeerCareer.KindUnit || career.Archer == null) continue;
+#endif
                 if (!ReferenceEquals(career.State, state) || !Exposed(career)) continue;
                 destination.Add(career.Archer);
                 if (++added >= MaxRecords) break;
@@ -403,7 +417,11 @@ internal static class MusketeerIdentity
             int added = 0;
             foreach (var career in state.Careers)
             {
+#if IL2CPP
+                if (career.Kind != MusketeerCareer.KindGun || !Il2CppFastRead.IsLive(career.Tool)) continue;
+#else
                 if (career.Kind != MusketeerCareer.KindGun || career.Tool == null) continue;
+#endif
                 if (!ReferenceEquals(career.State, state) || !Exposed(career)) continue;
                 destination.Add(career.Tool);
                 if (++added >= MaxRecords) break;
@@ -537,8 +555,15 @@ internal static class MusketeerIdentity
     {
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(tool)) return MusketeerCareer.NoStockSlot;
+            IntPtr root = Il2CppFastRead.ComponentGameObjectObjectPtr(tool);
+            if (root == IntPtr.Zero || !TryGetBoundRoot(root, out var career)
+                || career.Kind != MusketeerCareer.KindGun) return MusketeerCareer.NoStockSlot;
+#else
             if (tool == null || tool.gameObject == null) return MusketeerCareer.NoStockSlot;
             if (!TryGetBound(tool.gameObject, out var career) || career.Kind != MusketeerCareer.KindGun) return MusketeerCareer.NoStockSlot;
+#endif
             return career.StockSlot;
         }
         catch { return MusketeerCareer.NoStockSlot; }
@@ -581,9 +606,14 @@ internal static class MusketeerIdentity
     {
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(tool) || Il2CppFastRead.ComponentGameObjectPtr(tool) == IntPtr.Zero) return true;
+            if (Il2CppFastRead.DroppablePickedUp(tool)) return true;
+            if (Il2CppFastRead.IsLive(tool.enemyClaimer)) return true;
+#else
             if (tool == null || tool.gameObject == null) return true;
-            if (tool.pickedUp) return true;
-            if (tool.enemyClaimer != null) return true;
+            if (tool.pickedUp || tool.enemyClaimer != null) return true;
+#endif
             return false;
         }
         catch { return true; }
@@ -599,7 +629,6 @@ internal static class MusketeerIdentity
             if (career.Slot == null || !ValidBinding(career)) return false;
             if (!MusketeerAccess.TrackAllowed) return false;
             var tool = career.Tool;
-            if (tool == null || tool.gameObject == null) return false;
             return MusketeerAccess.InWorld(tool);
         }
         catch { return false; }
@@ -1003,10 +1032,25 @@ internal static class MusketeerIdentity
         career = null;
         try
         {
-            if (root == null || !MusketeerAccess.TrackAllowed) return false;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(root)) return false;
+#else
+            if (root == null) return false;
+#endif
+            return TryGetBoundRoot(root.Pointer, out career);
+        }
+        catch { career = null; return false; }
+    }
+
+    private static bool TryGetBoundRoot(IntPtr root, out Career career)
+    {
+        career = null;
+        try
+        {
+            if (!MusketeerAccess.TrackAllowed) return false;
             var state = _current;
             if (state == null || !state.Ready) return false;
-            if (!Bound.TryGetValue(root.Pointer, out career) || career == null) return false;
+            if (!Bound.TryGetValue(root, out career) || career == null) return false;
             if (!ReferenceEquals(career.State, state)) { career = null; return false; }
             if (!ActiveBinding(career)) { career = null; return false; }
             return true;
@@ -1085,10 +1129,16 @@ internal static class MusketeerIdentity
             if (career.Slot.Life != career.Life || career.Slot.GoId != career.GoId) return false;
             if (career.Slot.World != 0 && career.State != null && career.State.World != 0 && career.Slot.World != career.State.World) return false;
             if (!Bound.TryGetValue(career.Slot.Pointer, out var live) || !ReferenceEquals(live, career)) return false;
+#if IL2CPP
+            Component owner = BindingComponent(career);
+            if (!Il2CppFastRead.IsLive(owner)
+                || Il2CppFastRead.ComponentGameObjectObjectPtr(owner) != career.Slot.Pointer) return false;
+            return Il2CppFastRead.ComponentGameObjectInstanceId(owner) == career.GoId;
+#else
             var go = GameObjectOf(career);
             if (go == null || go.Pointer != career.Slot.Pointer) return false;
-            if (go.GetInstanceID() != career.GoId) return false;
-            return true;
+            return go.GetInstanceID() == career.GoId;
+#endif
         }
         catch { return false; }
     }
@@ -1422,8 +1472,13 @@ internal static class MusketeerIdentity
     {
         try
         {
+#if IL2CPP
+            var layer = MusketeerAccess.World;
+            return Il2CppFastRead.IsLive(layer) && Il2CppFastRead.ComponentActiveInHierarchy(layer) ? layer.Pointer.ToInt64() : 0;
+#else
             var layer = Managers.Inst?.world?.gameLayer;
             return layer != null && layer.gameObject.activeInHierarchy ? layer.Pointer.ToInt64() : 0;
+#endif
         }
         catch { return 0; }
     }
@@ -1503,9 +1558,13 @@ internal static class MusketeerIdentity
     private static bool Exposed(Career career)
     {
         if (!MusketeerAccess.TrackAllowed) return false;
+#if IL2CPP
+        return ValidBinding(career) && MusketeerAccess.InWorld(BindingComponent(career));
+#else
         if (!ActiveBinding(career)) return false;
         var go = GameObjectOf(career);
         return go != null && MusketeerAccess.InWorld(go);
+#endif
     }
 
     private static bool ActiveBinding(Career career)
@@ -1513,8 +1572,12 @@ internal static class MusketeerIdentity
         if (!ValidBinding(career)) return false;
         try
         {
+#if IL2CPP
+            return Il2CppFastRead.ComponentActiveInHierarchy(BindingComponent(career));
+#else
             var go = GameObjectOf(career);
             return go != null && go.activeInHierarchy;
+#endif
         }
         catch { return false; }
     }
@@ -1526,9 +1589,18 @@ internal static class MusketeerIdentity
         return career.Tool != null ? career.Tool.gameObject : null;
     }
 
+#if IL2CPP
+    private static Component BindingComponent(Career career) =>
+        career.Kind == MusketeerCareer.KindUnit ? (Component)career.Character : career.Tool;
+#endif
+
     private static int SafeInstanceId(GameObject root)
     {
+#if IL2CPP
+        try { return Il2CppFastRead.InstanceId(root); } catch { return 0; }
+#else
         try { return root.GetInstanceID(); } catch { return 0; }
+#endif
     }
 
     private static void LogBindCanary()

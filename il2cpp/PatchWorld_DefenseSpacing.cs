@@ -236,8 +236,7 @@ public static class PatchWorld_DefenseSpacing
     // compact wall slot by PatchRoles_SamuraiNightFormation.TryTakeRedirect
     // (night-gated; state/permission/lease gates inside).  This prefix owns the
     // _inSetGoalRedirect guard and the post-Adjust speed, exactly like the day spread.
-    private static readonly System.Collections.Generic.Dictionary<int, int> _moverUnitType =
-        new System.Collections.Generic.Dictionary<int, int>();
+    private static readonly System.Collections.Generic.Dictionary<int, int> _moverUnitType = new();
     private static bool _loggedDaySpread;
     private static readonly System.Collections.Generic.Dictionary<int, int> _dayIndexLeft =
         new System.Collections.Generic.Dictionary<int, int>();
@@ -262,22 +261,35 @@ public static class PatchWorld_DefenseSpacing
     {
         try
         {
-            if (!ModConfig.Enabled.Value || mover == null) return true;
+            if (!ModConfig.Enabled.Value || !Live(mover)) return true;
+#if IL2CPP
+            if (HeavyShieldIdentity.IsKnownCareerRoot(mover)) return true;
+#else
             if (HeavyShieldIdentity.IsKnownCareerRoot(mover.gameObject)) return true;
+#endif
             if (_inSetGoalRedirect) return true; // our own redirected call
 
-            // Fast path: cached unit-type verdict per mover instance.  Pooled
-            // movers keep their components, so the verdict never flips.
+            // A pooled mover keeps its role type. Resolve the live component only
+            // once per call instead of invoking GetComponent again in each branch.
+#if IL2CPP
+            int id = Il2CppFastRead.InstanceId(mover);
+#else
             int id = mover.GetInstanceID();
-            if (!_moverUnitType.TryGetValue(id, out int unitType))
+#endif
+            Knight knight = null;
+            Archer archer = null;
+            bool cached = _moverUnitType.TryGetValue(id, out int unitType);
+            if (!cached || unitType == 1)
+                knight = MoverRole<Knight>(mover);
+            if ((!cached && !Live(knight)) || unitType == 2)
+                archer = MoverRole<Archer>(mover);
+            if (!cached)
             {
-                if (mover.GetComponent<Knight>() != null) unitType = 1;
-                else if (mover.GetComponent<Archer>() != null) unitType = 2;
+                unitType = Live(knight) ? 1 : Live(archer) ? 2 : 0;
                 _moverUnitType[id] = unitType;
             }
             if (unitType == 1)
             {
-                Knight knight = mover.GetComponent<Knight>();
                 SamuraiRetreatSpeed.Adjust(knight, mover, ref speed);
                 // 夜间武士贴墙紧凑列队（brief v3 P1-C）：仅当这是一次「原生守位目标」的
                 // 下发（夜门/GoToWall 状态/权限/租约都在 TryTakeRedirect 内）时改写为
@@ -291,9 +303,9 @@ public static class PatchWorld_DefenseSpacing
                     finally { _inSetGoalRedirect = false; }
                     return false;
                 }
-                return KnightDayAssembleSpread(mover, goal, speed);
+                return KnightDayAssembleSpread(knight, mover, goal, speed);
             }
-            if (unitType == 2) return MirrorNightArcherGoal(mover, goal, speed);
+            if (unitType == 2) return MirrorNightArcherGoal(archer, mover, goal, speed);
             return true;
         }
         catch (Exception e)
@@ -304,18 +316,42 @@ public static class PatchWorld_DefenseSpacing
         }
     }
 
+    private static T MoverRole<T>(Mover mover) where T : Component
+    {
+#if IL2CPP
+        return Il2CppFastRead.ComponentLookupOnRoot<T>(mover);
+#else
+        return mover.GetComponent<T>();
+#endif
+    }
+
+    private static bool IsDaytime(Kingdom value)
+    {
+#if IL2CPP
+        return Il2CppFastRead.KingdomIsDaytime(value);
+#else
+        return value.isDaytime;
+#endif
+    }
+
     /// <summary>
     /// Knight branch of the SetGoal(float,float) prefix: the daytime
     /// Assemble spread (see the section comment for grounds).
     /// </summary>
-    private static bool KnightDayAssembleSpread(Mover mover, float goal, float speed)
+    private static bool KnightDayAssembleSpread(Knight knight, Mover mover, float goal, float speed)
     {
-        Kingdom kingdom = Managers.Inst != null ? Managers.Inst.kingdom : null;
-        if (kingdom == null || !kingdom.isDaytime) return true;
+        var managers = CurrentManagers();
+        Kingdom kingdom = Live(managers) ? managers.kingdom : null;
+        if (!Live(kingdom) || !IsDaytime(kingdom)) return true;
 
-        Knight knight = mover.GetComponent<Knight>();
+#if IL2CPP
+        if (Il2CppFastRead.ComponentGameObjectPtr(knight) == IntPtr.Zero || !SquadFollowGuard.IsDayAssemblingKnight(knight)) return true;
+        Side knightSide = Il2CppFastRead.KnightSide(knight);
+#else
         if (knight == null || knight.gameObject == null || !SquadFollowGuard.IsDayAssemblingKnight(knight)) return true;
-        float side = (float)knight.side;
+        Side knightSide = knight.side;
+#endif
+        float side = (float)knightSide;
         if (side == 0f) return true;
 
         // dayZone mirrors Assemble's own target (Knight.cs): banner.x +
@@ -325,14 +361,19 @@ public static class PatchWorld_DefenseSpacing
         try
         {
             PayableBorder banner = kingdom.borderBanner != null
-                ? kingdom.borderBanner[knight.side] : null;
+                ? kingdom.borderBanner[knightSide] : null;
+#if IL2CPP
+            dayZone = Il2CppFastRead.ComponentTransformPtr(banner) != IntPtr.Zero
+                ? Il2CppFastRead.ComponentPosition(banner).x + side * 3f
+#else
             dayZone = banner != null && banner.transform != null
                 ? banner.transform.position.x + side * 3f
-                : kingdom.GetBorderSide(knight.side) + side * 4f;
+#endif
+                : kingdom.GetBorderSide(knightSide) + side * 4f;
         }
         catch
         {
-            dayZone = kingdom.GetBorderSide(knight.side) + side * 4f;
+            dayZone = kingdom.GetBorderSide(knightSide) + side * 4f;
         }
 
         // Only intercept the Assemble walk: |goal - dayZone| <= 1.6 (the
@@ -346,8 +387,12 @@ public static class PatchWorld_DefenseSpacing
         // cannot give each knight its own strolling depth — the index
         // does.  ~10 knights per side at 1.2 spacing = ~12-unit band.
         System.Collections.Generic.Dictionary<int, int> indexes =
-            knight.side == Side.Left ? _dayIndexLeft : _dayIndexRight;
+            knightSide == Side.Left ? _dayIndexLeft : _dayIndexRight;
+#if IL2CPP
+        int knightId = Il2CppFastRead.ComponentGameObjectInstanceId(knight);
+#else
         int knightId = knight.gameObject.GetInstanceID();
+#endif
         if (!indexes.TryGetValue(knightId, out int dayIndex))
         {
             dayIndex = indexes.Count;
@@ -386,9 +431,8 @@ public static class PatchWorld_DefenseSpacing
     /// matches: daytime hunting goals and night chase/coin goals farther
     /// outside are untouched.
     /// </summary>
-    private static bool MirrorNightArcherGoal(Mover mover, float goal, float speed)
+    private static bool MirrorNightArcherGoal(Archer crossbow, Mover mover, float goal, float speed)
     {
-        Archer crossbow = mover.GetComponent<Archer>();
         if (PatchRoles_CrossbowDefense.TryGetNightGoal(crossbow, goal, out float crossbowGoal))
         {
             _inSetGoalRedirect = true;
@@ -398,7 +442,7 @@ public static class PatchWorld_DefenseSpacing
         }
         // Crossbow movement outside its wall-defense state remains native (flee,
         // embark, formation, player control); never fall through into generic mirroring.
-        if (crossbow != null && PatchRoles_Crossbowman.IsCrossbowman(crossbow)) return true;
+        if (Live(crossbow) && PatchRoles_Crossbowman.IsCrossbowman(crossbow)) return true;
         // α′ 射击带前挪 + 安全走廊（archer-night-band brief v2/安全走廊）：自由弓手
         // 走廊外守位目标（浅位击杀带 < Floor→[3,4)；深位 > Cap→[6,7]）改写到安全
         // 走廊内——门链/确定性散布/遥测全在 PatchRoles_ArcherNightBand.TryTakeRedirect
@@ -412,10 +456,11 @@ public static class PatchWorld_DefenseSpacing
             return false;
         }
         if (!SquadFollowGuard.IsOrdinaryWallArcher(crossbow)) return true;
-        Kingdom kingdom = Managers.Inst != null ? Managers.Inst.kingdom : null;
-        if (kingdom == null) return true;
-        Director director = Managers.Inst.director;
-        if (director == null) return true;
+        var managers = CurrentManagers();
+        Kingdom kingdom = Live(managers) ? managers.kingdom : null;
+        if (!Live(kingdom)) return true;
+        Director director = managers.director;
+        if (!Live(director)) return true;
         float t = director.currentTime;
         if (!(t >= 17.5f || t <= 5.5f)) return true; // 白天狩猎目标不碰
 
@@ -424,7 +469,7 @@ public static class PatchWorld_DefenseSpacing
             Side side = MirrorSides[i];
             float sign = (float)side;
             if (sign == 0f) continue;
-            float wall = kingdom.GetBorderSideIntact(side);
+            float wall = Border(kingdom, side);
             float depth = (wall - goal) * sign;
             if (depth <= -2.5f || depth > -0.2f) continue; // 不在墙外窄带
 
@@ -432,16 +477,20 @@ public static class PatchWorld_DefenseSpacing
             // 守位 x 本就落在墙外窄带（日志 goal mirrored: 131.05->126.63
             // 即塔位），镜像把塔上弓箭手的目标改写成墙内地面 x，mover 驱动
             // 其在塔高度横走）。两道防线：a) 守位状态；b) 塔上高度。
-            Archer archer = mover.GetComponent<Archer>();
-            if (archer != null && archer.inGuardSlot) return true;
+            Archer archer = crossbow;
+            if (Live(archer) && InGuardSlot(archer)) return true;
+#if IL2CPP
+            if (Il2CppFastRead.ComponentPosition(mover).y > 2.5f) return true;
+#else
             if (mover.transform.position.y > 2.5f) return true; // 塔上高度，地面单位 y 通常 <2
+#endif
 
             // 盾墙成员豁免（shieldwall-totem 侦查 §7：Active 盾墙的集结/冲锋目标
             // 原生就在墙外窄带，镜像会把结阵武士的目标改写进墙内致阵型解体）。
             // 判据精确 GetFormation()+IsShieldWall——不用 IsInFormation()（过宽，
             // 骑士队/玩家队也命中）。
-            Formation shieldWall = archer != null ? archer.GetFormation() : null;
-            if (shieldWall != null && shieldWall.IsShieldWall) return true;
+            Formation shieldWall = Live(archer) ? archer.GetFormation() : null;
+            if (Live(shieldWall) && shieldWall.IsShieldWall) return true;
 
             // 镜像到安全走廊（≥Floor）：旧式 0.5+|depth| ∈ 0.7..3.0 恰落在
             // archer-night-band 新击杀带 [0,3)，故抬到 Floor+|depth|×0.5 ∈
@@ -784,6 +833,7 @@ public static class PatchWorld_DefenseSpacing
     }
 
 #if IL2CPP
+    private static Managers CurrentManagers() => Il2CppFastRead.ManagersInst();
     private static bool Live(UnityEngine.Object value) => Il2CppFastRead.IsLive(value);
     private static bool Active(GameObject value) => Il2CppFastRead.ActiveInHierarchy(value);
     private static Vector3 Position(Transform value) => Il2CppFastRead.Position(value);
@@ -793,6 +843,7 @@ public static class PatchWorld_DefenseSpacing
     private static float UnscaledTime() => Il2CppFastRead.UnscaledTimeNow();
     private static float ScaledTime() => Il2CppFastRead.TimeNow();
 #else
+    private static Managers CurrentManagers() => Managers.Inst;
     private static bool Live(UnityEngine.Object value) => value != null;
     private static bool Active(GameObject value) => value.activeInHierarchy;
     private static Vector3 Position(Transform value) => value.position;

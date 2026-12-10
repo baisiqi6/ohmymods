@@ -281,13 +281,14 @@ public static class PatchEconomy_BankAssistants
 
     private static void EnsurePrefabs(Banker banker, PoolManager poolManager)
     {
-        BiomeHolder holder = BiomeHolder.Inst;
 #if IL2CPP
+        BiomeHolder holder = Il2CppFastRead.BiomeHolderInst();
         int currentBiome = Il2CppFastRead.BiomeIndex();
 #else
+        BiomeHolder holder = BiomeHolder.Inst;
         int currentBiome = holder != null ? holder.BiomeIndex : -1;
 #endif
-        if (currentBiome < 0) return;
+        if (currentBiome < 0 || !BankAssistantHotRead.Live(holder)) return;
         if (_prefabsBiomeIndex != currentBiome)
         {
             for (int i = 0; i < Prefabs.Length; i++)
@@ -314,8 +315,8 @@ public static class PatchEconomy_BankAssistants
 
         // EnsurePools is called from Update. Retry later if the biome asset graph is
         // still loading, but never rescan resources or repeat the same error per frame.
-        if (Time.unscaledTime < _nextControllerResolveAt) return;
-        _nextControllerResolveAt = Time.unscaledTime + 2f;
+        if (BankAssistantHotRead.UnscaledTime() < _nextControllerResolveAt) return;
+        _nextControllerResolveAt = BankAssistantHotRead.UnscaledTime() + 2f;
 
         Animator sourceAnimator = banker.GetComponent<Animator>();
         SpriteRenderer sourceRenderer = banker.GetComponent<SpriteRenderer>();
@@ -758,9 +759,8 @@ public static class PatchEconomy_BankAssistants
     /// authority 槽无关：客户端网络池 spawn 没有本地槽回填也能换上新皮肤。
     /// allowLeisure 仍由协调器按 authority 工作态计算，客户端恒 false（不碰经济）。
     /// </summary>
-    internal static void TickAssistantAtlasVisuals(GameObject actor, Transform actorTransform)
+    internal static void TickAssistantAtlasVisuals(GameObject actor, Transform actorTransform, int slot)
     {
-        int slot = SlotOfAssistant(actor);
         if (!IsAtlasSlot(slot)) return;
         if (!GreekBankScope.IsActive) return;
         if (!GreekBankScope.IsInCurrentLayer(actor, actorTransform)) return;
@@ -795,13 +795,22 @@ public static class PatchEconomy_BankAssistants
             if (members == null) return false;
 #if IL2CPP
             int count = members._size;
+            int version = members._version;
+            var items = members._items;
+            if (ReferenceEquals(items, null) || count <= 0 || items.Length < count) return false;
 #else
             int count = members.Count;
 #endif
             for (int i = 0; i < count; i++)
             {
+#if IL2CPP
+                GameObject member = items[i];
+                if (BankAssistantHotRead.Live(member) && member.Pointer == actor.Pointer)
+                    return members._version == version && members._size == count;
+#else
                 GameObject member = members[i];
                 if (BankAssistantHotRead.Live(member) && member.Pointer == actor.Pointer) return true;
+#endif
             }
             return false;
         }
@@ -1398,7 +1407,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         => IsCurrentBoundBanker(banker, requirePlaying: true);
 
     internal static bool IsCurrentTaxBanker(Banker banker)
-        => !NetworkBigBoss.IsOnline && IsCurrentBoundBanker(banker, requirePlaying: false);
+        => !BankAssistantHotRead.IsOnline() && IsCurrentBoundBanker(banker, requirePlaying: false);
 
     private static bool IsCurrentBoundBanker(Banker banker, bool requirePlaying)
     {
@@ -1817,7 +1826,7 @@ public class BankAssistantCoordinator : MonoBehaviour
             return;
         }
 
-        Managers managers = Managers.Inst;
+        Managers managers = BankAssistantHotRead.Managers();
         PoolManager poolManager = BankAssistantHotRead.Live(managers) ? managers.pools : null;
         // Both peers must keep retrying deterministic fixed-pool registration after
         // a late controller load. Clients stop immediately afterwards and never
@@ -1933,10 +1942,10 @@ public class BankAssistantCoordinator : MonoBehaviour
     private static bool CleanupContextReady()
     {
         if (GreekBankScope.Current() == GreekBankScope.Scope.Unknown) return false;
-        Managers m = Managers.Inst;
+        Managers m = BankAssistantHotRead.Managers();
 #if IL2CPP
-        return Il2CppFastRead.IsLive(m) && Il2CppFastRead.IsLive(m.world) && Il2CppFastRead.IsLive(m.world.gameLayer)
-            && Il2CppFastRead.IsLive(m.world.gameLayer.gameObject) && Il2CppFastRead.ActiveInHierarchy(m.world.gameLayer.gameObject)
+        return Il2CppFastRead.IsLive(m) && Il2CppFastRead.IsLive(m.world)
+            && Il2CppFastRead.ComponentActiveInHierarchy(m.world.gameLayer)
             && Il2CppFastRead.IsLive(m.game) && ReadyState(ReadGameState(m.game));
 #else
         return m != null && m.world != null && m.world.gameLayer != null
@@ -2042,15 +2051,18 @@ public class BankAssistantCoordinator : MonoBehaviour
             bool departed;
             try
             {
+#if IL2CPP
+                if (Il2CppFastRead.ComponentGameObjectPtr(target) == IntPtr.Zero) continue;
+#else
                 var targetObject = target.gameObject;
                 if (!BankAssistantHotRead.Live(targetObject)) continue;
+#endif
                 var layerObject = GreekBankScope.LayerRoot(gameLayer);
                 if (!BankAssistantHotRead.Live(layerObject)) return false;
 #if IL2CPP
-                var targetTransform = target.transform;
-                if (!Il2CppFastRead.IsLive(targetTransform)) continue; // No proof of departure.
-                departed = !Il2CppFastRead.TransformIsChildOf(targetTransform, gameLayer)
-                    || Il2CppFastRead.SceneHandle(targetObject) != Il2CppFastRead.SceneHandle(layerObject);
+                if (Il2CppFastRead.ComponentTransformPtr(target) == IntPtr.Zero) continue; // No proof of departure.
+                departed = !Il2CppFastRead.ComponentIsInLayer(target, gameLayer)
+                    || Il2CppFastRead.ComponentSceneHandle(target) != Il2CppFastRead.SceneHandle(layerObject);
 #else
                 departed = !target.transform.IsChildOf(gameLayer) || targetObject.scene.handle != layerObject.scene.handle;
 #endif
@@ -2134,11 +2146,11 @@ public class BankAssistantCoordinator : MonoBehaviour
 #endif
 
             // 旧场景/已销毁的 actor 引用：只丢本地记账，绝不触碰旧对象。
-            if (helper.Actor != null)
+            if (BankAssistantHotRead.Live(helper.Actor))
             {
                 ForgetTargetLocally(helper);
             }
-            else if (helper.Target != null && !ReleaseTarget(helper))
+            else if (BankAssistantHotRead.Live(helper.Target) && !ReleaseTarget(helper))
             {
                 // 未结责任释放失败（含读取不确定）：停本轮 ensure，保留 target/receipt，
                 // 不清 Actor/Uncredited，也不继续接管或补建；延迟清理会重试。
@@ -3020,7 +3032,7 @@ public class BankAssistantCoordinator : MonoBehaviour
             }
 
             Vector3 current = BankAssistantHotRead.Position(helper.ActorTransform);
-            Vector3 target = BankAssistantHotRead.Position(helper.Target.transform);
+            Vector3 target = BankAssistantHotRead.Position(helper.Target);
             target.y = current.y;
             target.z = current.z;
             FaceTowards(helper.ActorTransform, target.x);
@@ -3037,7 +3049,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 #endif
 
             current = BankAssistantHotRead.Position(helper.ActorTransform);
-            target = BankAssistantHotRead.Position(helper.Target.transform);
+            target = BankAssistantHotRead.Position(helper.Target);
             target.y = current.y;
             target.z = current.z;
 #if IL2CPP
@@ -3283,7 +3295,11 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     private static float PatrolPauseSeconds(int index)
     {
+#if IL2CPP
+        return 2f + Math.Clamp(index, 0, Assistants.Length - 1);
+#else
         return 2f + Mathf.Clamp(index, 0, Assistants.Length - 1);
+#endif
     }
 
     private static void GetWallInterior(Kingdom kingdom, out float left, out float right)
@@ -3345,13 +3361,22 @@ public class BankAssistantCoordinator : MonoBehaviour
     {
         DroppableCurrency coin = helper.Target;
 #if IL2CPP
-        if (!Il2CppFastRead.IsLive(coin) || !Il2CppFastRead.IsLive(coin.gameObject) || !coin.isActiveAndEnabled) return false;
+        if (Il2CppFastRead.ComponentGameObjectPtr(coin) == IntPtr.Zero
+            || !Il2CppFastRead.BehaviourActiveAndEnabled(coin)) return false;
+        int id = Il2CppFastRead.ComponentGameObjectInstanceId(coin);
+        if (id == 0) return false;
 #else
         if (coin == null || coin.gameObject == null || !coin.isActiveAndEnabled) return false;
-#endif
         int id = coin.gameObject.GetInstanceID();
+#endif
         if (!Claims.TryGetValue(id, out int owner) || owner != helper.Index) return false;
+#if IL2CPP
+        GameObject claimer = coin.friendlyClaimer;
+        if (!BankAssistantHotRead.Live(claimer) || !BankAssistantHotRead.Live(helper.Actor)
+            || claimer.Pointer != helper.Actor.Pointer) return false;
+#else
         if (coin.friendlyClaimer != helper.Actor) return false;
+#endif
         // 同轮兼容门同样决定目标是否仍属本轮（来源换代/降级即释放，不跨 owner 拾取）。
         return IsWorkCompatible(helper, coin);
     }
@@ -3364,8 +3389,8 @@ public class BankAssistantCoordinator : MonoBehaviour
         if (coin != null && coin.gameObject != null) Claims.Remove(coin.gameObject.GetInstanceID());
         helper.Target = null;
         helper.Moving = false;
-        if (helper.Actor != null && GreekBankScope.IsInCurrentLayer(helper.Actor, helper.ActorTransform)) SetAnimationSpeed(helper, 0f);
-        helper.PatrolResumeAt = Time.time + PatrolPauseSeconds(helper.Index);
+        if (BankAssistantHotRead.Live(helper.Actor) && GreekBankScope.IsInCurrentLayer(helper.Actor, helper.ActorTransform)) SetAnimationSpeed(helper, 0f);
+        helper.PatrolResumeAt = BankAssistantHotRead.TimeNow() + PatrolPauseSeconds(helper.Index);
         return true;
     }
 
@@ -3529,22 +3554,22 @@ public class BankAssistantCoordinator : MonoBehaviour
         _cleanupDestroyActors |= destroyActors;
         _cleanupSyncDespawn |= syncDespawn;
         // Never discard live claim ownership merely because auth/biome is temporarily unknown.
-        bool authority = NetworkBigBoss.HasWorldAuth;
+        bool authority = BankAssistantHotRead.HasWorldAuth();
         bool ready = CleanupContextReady();
         bool ownsNative = false;
-        foreach (var helper in Assistants) ownsNative |= helper.Target != null || helper.Actor != null;
-        foreach (var coin in SweepCoins.Values) ownsNative |= coin != null;
+        foreach (var helper in Assistants) ownsNative |= BankAssistantHotRead.Live(helper.Target) || BankAssistantHotRead.Live(helper.Actor);
+        foreach (var coin in SweepCoins.Values) ownsNative |= BankAssistantHotRead.Live(coin);
         // Idle actors still belong to this cleanup operation. Do not forget them
         // while loading or on a client; once every native object is gone, clearing
         // only these local records is safe even without authority.
         if (ownsNative && (!authority || !ready)) return;
         bool released = RollbackOwnedClaimPolicies();
         foreach (var helper in Assistants)
-            if (helper.Target != null && !ReleaseTarget(helper)) released = false;
+            if (BankAssistantHotRead.Live(helper.Target) && !ReleaseTarget(helper)) released = false;
         if (!released) return;
         foreach (var helper in Assistants)
         {
-            bool current = helper.Actor != null && GreekBankScope.IsInCurrentLayer(helper.Actor, helper.ActorTransform);
+            bool current = BankAssistantHotRead.Live(helper.Actor) && GreekBankScope.IsInCurrentLayer(helper.Actor, helper.ActorTransform);
             if (_cleanupDestroyActors && current && authority && ready)
             {
                 if (NetworkBigBoss.IsOnline && (!NetworkBigBoss.HasClientCaughtUp
@@ -3564,7 +3589,7 @@ public class BankAssistantCoordinator : MonoBehaviour
             helper.UncreditedCoins = 0;
             helper.Moving = false;
             helper.PatrolRight = (helper.Index & 1) == 0;
-            helper.PatrolResumeAt = Time.time + PatrolPauseSeconds(helper.Index);
+            helper.PatrolResumeAt = BankAssistantHotRead.TimeNow() + PatrolPauseSeconds(helper.Index);
             ReleaseRound(helper);
         }
         for (int i = 0; i < ActiveCollector.Length; i++) ActiveCollector[i] = false;
@@ -3780,6 +3805,7 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
     private GameObject _actor;
     private Transform _actorTransform;
     private int _actorId;
+    private int _actorSlot = -1;
 
     public BankAssistantVisualLifecycle(IntPtr ptr) : base(ptr) { }
 
@@ -3787,7 +3813,10 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
     {
         _actor = gameObject;
         _actorTransform = transform;
-        _actorId = _actor.GetInstanceID();
+        _actorId = BankAssistantHotRead.InstanceId(_actor);
+        // The pool clones this mod's slot-named prefab, and no actor path renames it.
+        // Re-read the slot after every activation and still prove live pool membership each frame.
+        _actorSlot = PatchEconomy_BankAssistants.SlotOfAssistant(_actor);
         PatchEconomy_BankAssistants.ApplyAssistantScale(_actor);
     }
 
@@ -3805,6 +3834,7 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
         _actor = null;
         _actorTransform = null;
         _actorId = 0;
+        _actorSlot = -1;
     }
 
     /// <summary>
@@ -3820,7 +3850,7 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
         var actor = _actor;
         if (!BankAssistantHotRead.Live(actor)) return;
         BankAssistantClientAnimation.Tick(actor, _actorTransform, _actorId);
-        PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(actor, _actorTransform);
+        PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(actor, _actorTransform, _actorSlot);
     }
 }
 
@@ -3868,6 +3898,24 @@ internal static class BankAssistantClientAnimation
 
 internal static class BankAssistantHotRead
 {
+    internal static Managers Managers()
+    {
+#if IL2CPP
+        return Il2CppFastRead.ManagersInst();
+#else
+        return global::Managers.Inst;
+#endif
+    }
+
+    internal static int InstanceId(UnityEngine.Object obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.InstanceId(obj);
+#else
+        return obj.GetInstanceID();
+#endif
+    }
+
     internal static bool Live(UnityEngine.Object obj)
     {
 #if IL2CPP
@@ -3895,6 +3943,15 @@ internal static class BankAssistantHotRead
 #endif
     }
 
+    internal static Vector3 Position(Component component)
+    {
+#if IL2CPP
+        return Il2CppFastRead.ComponentPosition(component);
+#else
+        return component.transform.position;
+#endif
+    }
+
     internal static void SetPosition(Transform transform, Vector3 position)
     {
 #if IL2CPP
@@ -3910,6 +3967,15 @@ internal static class BankAssistantHotRead
         return Il2CppFastRead.TimeNow();
 #else
         return Time.time;
+#endif
+    }
+
+    internal static float UnscaledTime()
+    {
+#if IL2CPP
+        return Il2CppFastRead.UnscaledTimeNow();
+#else
+        return Time.unscaledTime;
 #endif
     }
 

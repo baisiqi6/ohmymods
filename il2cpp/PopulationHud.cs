@@ -41,6 +41,8 @@ internal static class PopulationHud
                     || (ModConfig.AutoRestockFireTowerAmmoEnabled != null && ModConfig.AutoRestockFireTowerAmmoEnabled.Value)));
 #if BIE && IL2CPP && !ANDROID
             var managers = enabled || ammoDemand ? FrameWorldContext.Managers : null;
+#elif IL2CPP
+            var managers = enabled || ammoDemand ? Il2CppFastRead.ManagersInst() : null;
 #else
             var managers = enabled || ammoDemand ? Managers.Inst : null;
 #endif

@@ -47,9 +47,7 @@ internal static class PatchRoles_GreekFire
     private static bool Live(Component c)
     {
 #if IL2CPP
-        if (!Il2CppFastRead.IsLive(c)) return false;
-        var owner = c.gameObject;
-        return Il2CppFastRead.IsLive(owner) && Il2CppFastRead.ActiveInHierarchy(owner);
+        return Il2CppFastRead.ComponentActiveInHierarchy(c);
 #else
         return c != null && c.gameObject != null && c.gameObject.activeInHierarchy;
 #endif
@@ -62,12 +60,17 @@ internal static class PatchRoles_GreekFire
         return ModConfig.Enabled.Value && NetworkBigBoss.HasWorldAuth && Time.timeScale > 0;
 #endif
     }
-    private static bool Eligible(Knight k) => Enabled() && Live(k) && k.enabled &&
+    private static bool Eligible(Knight k) => Enabled() && Live(k) &&
+#if IL2CPP
+        Il2CppFastRead.BehaviourEnabled(k) &&
+#else
+        k.enabled &&
+#endif
         PatchRoles_KnightStyle.TryGetResolvedStyleIndex(k, out int style) && style == 3 &&
 #if IL2CPP
         Il2CppFastRead.IsLive(k._character) && !Il2CppFastRead.CharacterInert(k._character) && !Il2CppFastRead.CharacterGrabbed(k._character) && !k._harmless &&
         Il2CppFastRead.IsLive(k._damageable) && !Il2CppFastRead.DamageableIsDead(k._damageable) &&
-        k._embarkee != null && !Il2CppFastRead.EmbarkeeIsEmbarked(k._embarkee);
+        Il2CppFastRead.IsLive(k._embarkee) && !Il2CppFastRead.EmbarkeeIsEmbarked(k._embarkee);
 #else
         k._character != null && !k._character.inert && !k._character.grabbed && !k._harmless &&
         k._damageable != null && !k._damageable.isDead &&
@@ -238,7 +241,12 @@ internal static class PatchRoles_GreekFire
             if (knownOwner) id = state.Id;
             else
             {
+#if IL2CPP
+                id = Il2CppFastRead.ComponentGameObjectInstanceId(knight);
+                if (id == 0) return;
+#else
                 id = knight.gameObject.GetInstanceID();
+#endif
                 if (!States.TryGetValue(id, out state) || !Same(state.Knight, knight)
 #if IL2CPP
                     || (state.EnginePointer != IntPtr.Zero && state.EnginePointer != knight.m_CachedPtr)

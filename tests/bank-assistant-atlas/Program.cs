@@ -45,6 +45,9 @@ internal static class Program
 #endif
         Test("asset prevalidation fails closed without embedded resources", EnsureAssetsFailClosed);
         Test("tick writes the atlas frame from the native state clock", TickWritesNativeFrame);
+#if IL2CPP
+        Test("steady atlas ticks do not invoke the boxed actor identity getter", TickActorIdentityFastRead);
+#endif
         Test("tick repairs a native sprite overwrite and stays idempotent", TickRepairsOverwriteAndIdempotent);
         Test("tick never touches enabled, transform, or animator", TickWritesNothingElse);
         Test("tick ignores slots outside 4..7", TickIgnoresForeignSlots);
@@ -81,6 +84,19 @@ internal static class Program
     }
 
     // ------------------------------------------------------------------ harness
+
+#if IL2CPP
+    private static void TickActorIdentityFastRead()
+    {
+        InstallAtlases();
+        GameObject actor = MakeActor();
+        SetNative(actor, "Idle", 0f, 1f, 0f);
+        BankAssistantAtlasVisuals.Tick(actor, 4, false);
+        UnityEngine.Object.ManagedInstanceIdReads = 0;
+        BankAssistantAtlasVisuals.Tick(actor, 4, false);
+        Equal(0, UnityEngine.Object.ManagedInstanceIdReads, "atlas actor identity bypasses generated getter");
+    }
+#endif
 
     private static void Test(string name, Action body)
     {

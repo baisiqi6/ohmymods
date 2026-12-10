@@ -153,9 +153,18 @@ internal static class PatchRoles_MedievalNorsePowers
 
     private static KnightPowerState GetState(Knight knight)
     {
+#if IL2CPP
+        int id = Il2CppFastRead.ComponentGameObjectInstanceId(knight);
+        if (id == 0) throw new InvalidOperationException("Knight root unavailable");
+#else
         int id = knight.gameObject.GetInstanceID();
+#endif
         if (!States.TryGetValue(id, out KnightPowerState state)
+#if IL2CPP
+            || !Il2CppFastRead.IsLive(state.Knight)
+#else
             || state.Knight == null
+#endif
             || state.Knight.Pointer != knight.Pointer
 #if IL2CPP && !ANDROID && BIE
             || (state.KnightEnginePointer != IntPtr.Zero && state.KnightEnginePointer != knight.m_CachedPtr)
@@ -192,7 +201,11 @@ internal static class PatchRoles_MedievalNorsePowers
         try
         {
             Wallet own = knight._originalWallet;
+#if IL2CPP
+            if (Il2CppFastRead.IsLive(own) && (!WalletOwners.TryGetValue(own.Pointer, out int ownerId) || ownerId != id))
+#else
             if (own != null && (!WalletOwners.TryGetValue(own.Pointer, out int ownerId) || ownerId != id))
+#endif
                 WalletOwners[own.Pointer] = id;
         }
         catch (Exception e)
@@ -206,9 +219,14 @@ internal static class PatchRoles_MedievalNorsePowers
     {
         try
         {
+#if IL2CPP
+            IntPtr owner = Il2CppFastRead.ComponentGameObjectPtr(wallet);
+            return owner != IntPtr.Zero && owner == Il2CppFastRead.ComponentGameObjectPtr(knight);
+#else
             return wallet.gameObject != null
                 && knight.gameObject != null
                 && wallet.gameObject.GetInstanceID() == knight.gameObject.GetInstanceID();
+#endif
         }
         catch
         {
@@ -306,7 +324,7 @@ internal static class PatchRoles_MedievalNorsePowers
     internal static void Reconcile(Knight knight)
     {
 #if IL2CPP
-        if (!Il2CppFastRead.IsLive(knight) || !Il2CppFastRead.IsLive(knight.gameObject)) return;
+        if (Il2CppFastRead.ComponentGameObjectPtr(knight) == IntPtr.Zero) return;
 #else
         if (knight == null || knight.gameObject == null) return;
 #endif

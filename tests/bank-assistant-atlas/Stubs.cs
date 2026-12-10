@@ -45,7 +45,13 @@ namespace UnityEngine
         public static int InstanceIdSeq = 1000;
         public readonly int InstanceId = ++InstanceIdSeq;
         public int InstanceIdOverride;
-        public int GetInstanceID() => InstanceIdOverride != 0 ? InstanceIdOverride : InstanceId;
+        public int ReadInstanceId() => InstanceIdOverride != 0 ? InstanceIdOverride : InstanceId;
+        public static int ManagedInstanceIdReads;
+        public int GetInstanceID()
+        {
+            ManagedInstanceIdReads++;
+            return ReadInstanceId();
+        }
 
         public static void Destroy(Object target)
         {
@@ -464,7 +470,16 @@ namespace UnityEngine
         public int shortNameHash;
         public float normalizedTime;
         public float length;
+#if IL2CPP
+        public int m_Name => shortNameHash;
+        public float m_NormalizedTime => normalizedTime;
+        public float m_Length => length;
+#endif
     }
+
+#if IL2CPP
+    public enum StateInfoIndex { CurrentState }
+#endif
 
     public class Animator : Behaviour
     {
@@ -496,6 +511,9 @@ namespace UnityEngine
         }
 
         public AnimatorStateInfo GetCurrentAnimatorStateInfo(int layer) => State;
+#if IL2CPP
+        public void GetAnimatorStateInfo(int layer, StateInfoIndex index, out AnimatorStateInfo state) => state = State;
+#endif
 
         public static void ResetCounters()
         {
@@ -511,7 +529,7 @@ public static class IslandSaveData
     public static bool isSavingGame;
 }
 
-public sealed class Game
+public sealed class Game : UnityEngine.Object
 {
     public enum State { Menu = 0, Playing = 1, NetworkClientPlaying = 2 }
     public State state = State.Playing;
@@ -554,6 +572,23 @@ public sealed class KingdomEnhancedPlugin
 
 namespace KingdomEnhancedMod
 {
+#if IL2CPP
+    internal static class Il2CppFastRead
+    {
+        internal static bool IsLive(UnityEngine.Object obj) => obj != null;
+        internal static int InstanceId(UnityEngine.Object obj) => obj.ReadInstanceId();
+        internal static Managers ManagersInst() => Managers.Inst;
+        internal static bool IsSavingGame() => IslandSaveData.isSavingGame;
+        internal static Game.State GameState(Game game) => game.state;
+        internal static float TimeScale() => Time.timeScale;
+        internal static float DeltaTime() => Time.deltaTime;
+        internal static bool HasWorldAuth() => NetworkBigBoss.HasWorldAuth;
+        internal static float AnimatorGetFloat(Animator animator, int parameter) => animator.GetFloat(parameter);
+        internal static Vector3 ComponentLossyScale(Component component) => component.transform.lossyScale;
+        internal static bool TryGetCurrentAnimatorStateInfo(Animator animator, int layer, out AnimatorStateInfo state)
+        { state = animator.State; return IsLive(animator); }
+    }
+#endif
     /// <summary>只读 scope doubles：当前希腊作用域 + 当前 layer/场景/活动判定（层内布尔由测试设置）。</summary>
     public static class GreekBankScope
     {

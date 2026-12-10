@@ -959,15 +959,27 @@ internal static partial class CoinCourierPersistence
         {
             if (NetworkBigBoss.IsOnline) return CoinCourierAvailabilityInfo.Of(CoinCourierAvailability.Online);
             if (!NetworkBigBoss.HasWorldAuth) return CoinCourierAvailabilityInfo.Of(CoinCourierAvailability.NoAuthority);
+#if IL2CPP
+            Managers managers = Il2CppFastRead.ManagersInst();
+            Game game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
+            World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+            if (!Il2CppFastRead.IsLive(game) || !Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(world.gameLayer))
+                return CoinCourierAvailabilityInfo.Of(CoinCourierAvailability.WorldUnavailable);
+#else
             Managers managers = Managers.Inst;
             Game game = managers != null ? managers.game : null;
             if (game == null || managers.world == null || managers.world.gameLayer == null)
                 return CoinCourierAvailabilityInfo.Of(CoinCourierAvailability.WorldUnavailable);
+#endif
             if (game.state != Game.State.Playing)
                 return CoinCourierAvailabilityInfo.Of(game.state == Game.State.Menu
                     ? CoinCourierAvailability.Menu
                     : CoinCourierAvailability.Loading);
+#if IL2CPP
+            if (Il2CppFastRead.TimeScale() <= 0f) return CoinCourierAvailabilityInfo.Of(CoinCourierAvailability.Paused);
+#else
             if (Time.timeScale <= 0f) return CoinCourierAvailabilityInfo.Of(CoinCourierAvailability.Paused);
+#endif
             if (IslandSaveData.isSavingGame)
                 return new CoinCourierAvailabilityInfo(CoinCourierAvailability.Saving, "island-saving");
             if (!Game.SavingEnabled)

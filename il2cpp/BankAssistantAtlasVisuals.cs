@@ -173,7 +173,7 @@ internal static class BankAssistantAtlasVisuals
             Sprite[] sprites = _sprites != null ? _sprites[slot - FirstSlot] : null;
             if (sprites == null) return;
 
-            int instanceId = actor.GetInstanceID();
+            int instanceId = ActorId(actor);
             if (instanceId == 0) return;
             if (!States.TryGetValue(instanceId, out ActorState state) || state.Pointer != actor.Pointer)
             {
@@ -233,7 +233,13 @@ internal static class BankAssistantAtlasVisuals
                 return;
             }
             // 始终比较 renderer 的真实当前 sprite：原生 Animator 本帧可能刚写回原生帧。
+#if IL2CPP
+            Sprite current = renderer.sprite;
+            if (!Live(current) || Il2CppFastRead.InstanceId(current) != Il2CppFastRead.InstanceId(desired))
+                renderer.sprite = desired;
+#else
             if (renderer.sprite != desired) renderer.sprite = desired;
+#endif
             // 每 style 至多一行首用回执（max 4/进程）：区分"解码已装入缓存"与"确实提交过
             // renderer"，仅到 renderer 赋值为止，不代表实机可见性或玩法验收。
             if (FirstApplyLogged.Add(slot - FirstSlot))
@@ -255,7 +261,7 @@ internal static class BankAssistantAtlasVisuals
         if (!Live(actor)) return;
         try
         {
-            int instanceId = actor.GetInstanceID();
+            int instanceId = ActorId(actor);
             if (instanceId == 0) return;
             if (States.TryGetValue(instanceId, out ActorState state) && state.Pointer == actor.Pointer)
                 States.Remove(instanceId);
@@ -269,8 +275,8 @@ internal static class BankAssistantAtlasVisuals
 #if IL2CPP
     private static Game.State? AtlasState()
     {
-        var game = Managers.Inst?.game;
-        return ReferenceEquals(game, null) ? null : Il2CppFastRead.GameState(game);
+        var game = Il2CppFastRead.ManagersInst()?.game;
+        return Live(game) ? Il2CppFastRead.GameState(game) : null;
     }
 #endif
     private static bool IsFrozen()
@@ -307,7 +313,7 @@ internal static class BankAssistantAtlasVisuals
         try
         {
 #if IL2CPP
-            animator.GetAnimatorStateInfo(0, StateInfoIndex.CurrentState, out AnimatorStateInfo info);
+            if (!Il2CppFastRead.TryGetCurrentAnimatorStateInfo(animator, 0, out var info)) return false;
             hash = info.m_Name;
             normalizedTime = info.m_NormalizedTime;
             clipLength = info.m_Length;
@@ -347,7 +353,11 @@ internal static class BankAssistantAtlasVisuals
     {
         float stridePx = action == BankAssistantAtlasAction.Walk
             ? style.WalkStridePixels : style.RunStridePixels;
+#if IL2CPP
+        float lossyX = Il2CppFastRead.ComponentLossyScale(renderer).x;
+#else
         float lossyX = renderer.transform.lossyScale.x;
+#endif
         if (!float.IsFinite(stridePx) || stridePx <= 0f
             || !float.IsFinite(style.PixelsPerUnit) || style.PixelsPerUnit <= 0f
             || !float.IsFinite(lossyX) || lossyX == 0f)
@@ -361,7 +371,11 @@ internal static class BankAssistantAtlasVisuals
 
         // 速度/timeScale/dt 都先在原始 float 上验有限正，归一与 cap 全程 double：
         // 客户端 (double)speed/(double)scale 不会在极端 float 组合下先溢出成 inf。
+#if IL2CPP
+        float speed = Il2CppFastRead.AnimatorGetFloat(state.Animator, HashSpeed);
+#else
         float speed = state.Animator.GetFloat(HashSpeed);
+#endif
         float scale = TimeScale();
         float dt = DeltaTime();
         bool advance = !BankAssistantTeleportVisuals.IsWaiting(slot)
@@ -394,6 +408,15 @@ internal static class BankAssistantAtlasVisuals
         return Il2CppFastRead.IsLive(obj);
 #else
         return obj != null;
+#endif
+    }
+
+    private static int ActorId(GameObject actor)
+    {
+#if IL2CPP
+        return Il2CppFastRead.InstanceId(actor);
+#else
+        return actor.GetInstanceID();
 #endif
     }
 

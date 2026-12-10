@@ -261,15 +261,12 @@ public static class PatchPlayer_HoldPurchase
             {
 #if IL2CPP
                 if (!Il2CppFastRead.IsLive(component)) return false;
-                GameObject go = component.gameObject;
-                if (!Il2CppFastRead.IsLive(go)) return false;
-                Managers managers = Managers.Inst;
+                if (Il2CppFastRead.ComponentGameObjectObjectPtr(component) == IntPtr.Zero) return false;
+                Managers managers = Il2CppFastRead.ManagersInst();
                 World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
                 Transform layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
-                if (!Il2CppFastRead.IsLive(layer)) return false;
-                Transform self = component.transform;
-                if (!Il2CppFastRead.IsLive(self) || !self.IsChildOf(layer)) return false;
-                context = new Context(world.Pointer, layer.Pointer, Il2CppFastRead.SceneHandle(go));
+                if (!Il2CppFastRead.ComponentIsInLayer(component, layer)) return false;
+                context = new Context(world.Pointer, layer.Pointer, Il2CppFastRead.ComponentSceneHandle(component));
 #else
                 if (component == null) return false;
                 GameObject go = component.gameObject;
@@ -395,8 +392,13 @@ public static class PatchPlayer_HoldPurchase
                     // A bound single-acceleration session is pruned by the same live
                     // object/instance/scope/Price/Currency identity the frame hook uses.
                     // Before Bind (Shop still null) the session is left alone.
+#if IL2CPP
+                    || (session.SingleAcceleration && Il2CppFastRead.IsLive(session.Shop)
+                        && !SingleAccelerationEligible(session))
+#else
                     || (session.SingleAcceleration && session.Shop != null
                         && !SingleAccelerationEligible(session))
+#endif
 #if BIE && IL2CPP && !ANDROID
                     || (session.AwaitingReceipt && FrameWorldContext.UnscaledTime > session.AwaitDeadline))
 #elif IL2CPP
@@ -985,7 +987,11 @@ public static class PatchPlayer_HoldPurchase
         try
         {
             Player player = session.Player;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(player) || Il2CppFastRead.ComponentGameObjectObjectPtr(player) == IntPtr.Zero) return false;
+#else
             if (player == null || player.gameObject == null) return false;
+#endif
             if (player.Pointer != key) return false;
             if (!player.hasLocalAuthority || player.TunnelInput) return false;
             if (!OptionalQoLScope.IsCurrent(player)) return false;
@@ -1207,11 +1213,17 @@ public static class PatchPlayer_HoldPurchase
         try
         {
             Payable shop = session.Shop;
+#if IL2CPP
+            return Il2CppFastRead.IsLive(shop) && Il2CppFastRead.ComponentActiveInHierarchy(shop)
+                && shop.Pointer == session.ShopPtr
+                && Il2CppFastRead.ComponentGameObjectInstanceId(shop) == session.ShopInstanceId;
+#else
             if (shop == null) return false;
             GameObject go = shop.gameObject;
             return go != null && go.activeInHierarchy
                 && shop.Pointer == session.ShopPtr
                 && go.GetInstanceID() == session.ShopInstanceId;
+#endif
         }
         catch
         {

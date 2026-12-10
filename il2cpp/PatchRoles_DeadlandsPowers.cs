@@ -157,8 +157,13 @@ public static partial class PatchRoles_DeadlandsPowers
         IntPtr animPtr = Live(animator) ? animator.Pointer : IntPtr.Zero;
         if (u.AnimPtr != animPtr || (animPtr != IntPtr.Zero && !u.AnimKey.HasValue))
         {
+#if IL2CPP
+            int rootId = Il2CppFastRead.ComponentGameObjectInstanceId(animator);
+            int? animKey = rootId != 0 ? rootId : null;
+#else
             var go = animPtr != IntPtr.Zero ? animator.gameObject : null;
             int? animKey = go != null ? go.GetInstanceID() : null;
+#endif
             if (u.AnimKey.HasValue && ByAnimatorGo.TryGetValue(u.AnimKey.Value, out var old) && ReferenceEquals(old, u))
                 ByAnimatorGo.Remove(u.AnimKey.Value);
             u.AnimPtr = animPtr;
@@ -173,7 +178,11 @@ public static partial class PatchRoles_DeadlandsPowers
         IntPtr p = knight.Pointer;
         if (!ByUnit.TryGetValue(p, out UnitRef u) || !SameUnit(u.Knight, knight))
         {
+#if IL2CPP
+            if (Il2CppFastRead.ComponentGameObjectPtr(knight) == IntPtr.Zero) return;
+#else
             if (!Live(knight.gameObject)) return;
+#endif
             if (u != null) AttachKeys(u, null, null);
             u = new UnitRef { Knight = knight, UnitPtr = p };
             ByUnit[p] = u;
@@ -188,7 +197,11 @@ public static partial class PatchRoles_DeadlandsPowers
         if (!ByUnit.TryGetValue(p, out UnitRef u)
             || (!ReferenceEquals(u.Archer, archer) && !SameUnit(u.Archer, archer)))
         {
+#if IL2CPP
+            if (Il2CppFastRead.ComponentGameObjectPtr(archer) == IntPtr.Zero) return;
+#else
             if (!Live(archer) || !Live(archer.gameObject)) return;
+#endif
             if (u != null) AttachKeys(u, null, null);
             u = new UnitRef { Archer = archer, UnitPtr = p };
             ByUnit[p] = u;
