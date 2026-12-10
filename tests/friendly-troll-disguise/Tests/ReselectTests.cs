@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using KingdomEnhancedMod;
 
 namespace FriendlyTrollDisguiseTests
@@ -10,6 +11,42 @@ namespace FriendlyTrollDisguiseTests
     /// </summary>
     internal static class ReselectTests
     {
+        internal static void RunPresence()
+        {
+            Case.Run("presence excludes unrelated targets while a friendly root is active", () =>
+            {
+                var ordinary = Fixture.Target(6f);
+                Check.Equal(false, FriendlyTrollDisguisePresence.CanRuleOutFriendlies(ordinary), "incomplete tracking falls through");
+                var patch = typeof(FriendlyTrollDisguisePresence).GetNestedType("AwakePatch", BindingFlags.NonPublic);
+                const BindingFlags methods = BindingFlags.NonPublic | BindingFlags.Static;
+                Check.Equal(true, (bool)patch.GetMethod("Prepare", methods).Invoke(null, null), "prepare starts tracking");
+                Check.Equal(true, FriendlyTrollDisguisePresence.CanRuleOutFriendlies(ordinary), "no known roots");
+
+                var friendly = Fixture.Friendly(1, maskRenderer: true, x: 4f);
+                patch.GetMethod("Before", methods).Invoke(null, new object[] { friendly.Troll });
+                var cache = new TargetCacher();
+                cache._trollPriorityTargets.Add(ordinary);
+                int authReads = NetworkBigBoss.Reads;
+                Check.Same(ordinary, ReselectPriority(cache, ordinary, 0f, 10f), "non-friendly root returns unchanged");
+                Check.Equal(authReads, NetworkBigBoss.Reads, "active friendlies must not cause an authority read for ordinary results");
+                Check.Equal(false, FriendlyTrollDisguisePresence.CanRuleOutFriendlies(new Damageable()), "unknown root is inconclusive");
+                Check.Equal(false, FriendlyTrollDisguisePresence.CanRuleOutFriendlies(friendly.Damageable), "same root retains full check");
+                Check.Same(ordinary, ReselectPriority(cache, friendly.Damageable, 0f, 10f), "same-root disguise still reselects");
+                Il2CppFastRead.ThrowOnNetworkStamp = true;
+                try
+                {
+                    Check.Same(ordinary, ReselectPriority(cache, friendly.Damageable, 0f, 10f),
+                        "failed router stamp falls back to native authority");
+                }
+                finally { Il2CppFastRead.ThrowOnNetworkStamp = false; }
+
+                friendly.Troll.gameObject.activeInHierarchy = false;
+                Check.Equal(false, FriendlyTrollDisguisePresence.CanRuleOutFriendlies(friendly.Damageable), "pooled roots remain known");
+                friendly.Troll.gameObject.GetComponent<FriendlyTrollDisguisePresence>().OnDestroy();
+                Check.Equal(true, FriendlyTrollDisguisePresence.CanRuleOutFriendlies(friendly.Damageable), "destroyed marker releases its root");
+            });
+        }
+
         private static Damageable ReselectPriority(TargetCacher cache, Damageable nativeResult,
             float pos, float range,
             TargetCacher.SearchConditionDelegate condition = null,

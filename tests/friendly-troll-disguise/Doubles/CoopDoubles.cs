@@ -22,7 +22,35 @@ namespace KingdomEnhancedMod
 
     public static class NetworkBigBoss
     {
-        public static bool HasWorldAuth;
+        private static bool _hasWorldAuth;
+        internal static int Reads;
+        public static bool HasWorldAuth
+        {
+            get { Reads++; return _hasWorldAuth; }
+            set { _hasWorldAuth = value; }
+        }
+    }
+
+    internal static class Il2CppFastRead
+    {
+        internal readonly struct NetworkStamp { }
+        internal static bool ThrowOnNetworkStamp;
+        internal static int FrameCount() => 1;
+        internal static NetworkStamp NetworkSource() =>
+            ThrowOnNetworkStamp ? throw new InvalidOperationException("router stamp unavailable") : default;
+        internal static bool HasWorldAuth(int frame, NetworkStamp source) => NetworkBigBoss.HasWorldAuth;
+        internal static IntPtr ComponentGameObjectObjectPtr(Component component) =>
+            component.gameObject?.Pointer ?? IntPtr.Zero;
+    }
+
+    internal enum FrameWatchBucket { TrollTarget }
+    internal static class PatchDiag_FrameWatch
+    {
+        internal readonly struct Probe : IDisposable
+        {
+            internal Probe(FrameWatchBucket bucket) { }
+            public void Dispose() { }
+        }
     }
 
     /// <summary>
@@ -67,5 +95,13 @@ namespace KingdomEnhancedMod
             if (Throw) throw new InvalidOperationException("headwear query boom");
             return DisguiseHeadwear;
         }
+    }
+}
+
+namespace Il2CppInterop.Runtime.Injection
+{
+    internal static class ClassInjector
+    {
+        internal static void RegisterTypeInIl2Cpp<T>() { }
     }
 }

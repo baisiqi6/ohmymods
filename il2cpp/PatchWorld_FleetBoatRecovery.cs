@@ -460,6 +460,9 @@ public sealed class FleetBoatBerthCoordinator : MonoBehaviour
 
     private void Update()
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
         if (!_pending || _instance != this || Time.unscaledTime < _nextPollAt) return;
         _nextPollAt = Time.unscaledTime + PollInterval;
 

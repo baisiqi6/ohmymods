@@ -112,8 +112,12 @@ public static class PatchDivine_FriendlyTroll
     {
         try
         {
+#if IL2CPP
+            return Il2CppFastRead.ComponentActiveInHierarchy(component);
+#else
             return component != null && component.gameObject != null
                 && component.gameObject.activeInHierarchy;
+#endif
         }
         catch
         {
@@ -187,6 +191,9 @@ public static class PatchDivine_FriendlyTroll
 
     internal static void TickPursuit(FriendlyTrollPursuitCoordinator coordinator)
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
+#endif
         if (!IsCurrentPursuitCoordinator(coordinator)) return;
 
         Managers managers = Managers.Inst;
@@ -323,7 +330,12 @@ public static class PatchDivine_FriendlyTroll
         mover = null;
         if (state == null || !state.Active || !state.HasDesignation
             || !state.Designated || !IsUsable(troll)
-            || troll.Type != EnemyType.TrollWeak || !troll.enabled
+            || troll.Type != EnemyType.TrollWeak
+#if IL2CPP
+            || !Il2CppFastRead.BehaviourEnabled(troll)
+#else
+            || !troll.enabled
+#endif
             || troll.loot != null
             || troll.shouldRetreat || troll.IsDespawning
             || troll._unitController != null || troll._shouldCharge)
@@ -331,7 +343,7 @@ public static class PatchDivine_FriendlyTroll
 
         Damageable damageable = troll.damageable;
         Petrifiable petrifiable = troll._petrifiable;
-        if (damageable == null || damageable.isDead || damageable.invulnerable
+        if (!IsLiveDamageable(damageable) || damageable.invulnerable
             || petrifiable == null || petrifiable.IsPetrified)
             return false;
 
@@ -368,8 +380,7 @@ public static class PatchDivine_FriendlyTroll
         Damageable damageable = friendly.Damageable;
         try
         {
-            return damageable != null && damageable.gameObject != null
-                && damageable.gameObject.activeInHierarchy && !damageable.isDead
+            return IsUsable(damageable) && IsLiveDamageable(damageable)
                 && damageable.IsDamagedBy(troll.damageSource);
         }
         catch
@@ -1168,22 +1179,41 @@ public static class PatchDivine_FriendlyTroll
     private static bool SameDelegate(TargetCacher.SearchConditionDelegate left,
         TargetCacher.SearchConditionDelegate right)
     {
-        return left != null && right != null && left.Pointer == right.Pointer;
+        return left is not null && right is not null && left.Pointer != IntPtr.Zero && left.Pointer == right.Pointer;
     }
 
     private static bool MatchesPriorityQuery(Troll troll, float position, float range,
         TargetCacher.SearchConditionDelegate condition, TargetCacher.SearchConditionDelegate ignore)
     {
-        return !(Mathf.Abs(troll.transform.position.x - position) > 0.01f
+        return !(Mathf.Abs(TargetX(troll) - position) > 0.01f
             || Mathf.Abs(troll.chargeRange - range) > 0.01f
             || !SameDelegate(condition, troll.TargetPrioritySearchConditionDelegate)
             || !SameDelegate(ignore, troll.TargetIgnoreSearchConditionDelegate));
+    }
+
+    private static float TargetX(Component component)
+    {
+#if IL2CPP
+        return Il2CppFastRead.ComponentPosition(component).x;
+#else
+        return component.transform.position.x;
+#endif
+    }
+
+    private static bool IsLiveDamageable(Damageable damageable)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(damageable) && !Il2CppFastRead.DamageableIsDead(damageable);
+#else
+        return damageable != null && !damageable.isDead;
+#endif
     }
 
     private static Troll FindCallingCounterTroll(float position, float range,
         TargetCacher.SearchConditionDelegate condition,
         TargetCacher.SearchConditionDelegate ignore)
     {
+        if (condition is null || ignore is null) return null;
         foreach (TrollState state in ActiveCounterTrolls.Values)
         {
             Troll troll = state.Troll;
@@ -1579,6 +1609,9 @@ public static class PatchDivine_FriendlyTroll
         [HarmonyPrefix]
         private static void Prefix(Troll __instance, out int __state)
         {
+#if !ANDROID && BIE
+            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
+#endif
             __state = 0;
             _chargeCallers ??= new Troll[4];
             if (_chargeCallerDepth == _chargeCallers.Length)
@@ -1590,6 +1623,9 @@ public static class PatchDivine_FriendlyTroll
         [HarmonyFinalizer]
         private static Exception Finalizer(Exception __exception, int __state)
         {
+#if !ANDROID && BIE
+            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
+#endif
             if (__state != 0)
             {
                 _chargeCallerDepth = __state - 1;
@@ -1608,10 +1644,18 @@ public static class PatchDivine_FriendlyTroll
             TargetCacher.SearchConditionDelegate ignoreDelegate,
             out TargetInjectionState __state)
         {
+#if !ANDROID && BIE
+            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
+#endif
             __state = null;
-            if (ActiveFriendlies.Count == 0 || !ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth
-                || ActiveCounterTrolls.Count == 0)
-                return;
+            if (ActiveFriendlies.Count == 0 || ActiveCounterTrolls.Count == 0
+                || conditionDelegate is null || ignoreDelegate is null
+                || !ModConfig.Enabled.Value) return;
+#if IL2CPP
+            if (!FriendlyTrollDisguise.HasWorldAuthForTargeting()) return;
+#else
+            if (!NetworkBigBoss.HasWorldAuth) return;
+#endif
 
             bool useSharedStale = false;
             try
@@ -1621,17 +1665,28 @@ public static class PatchDivine_FriendlyTroll
                 if (_chargeCallerDepth != 0)
                 {
                     troll = _chargeCallers[_chargeCallerDepth - 1];
+#if IL2CPP
+                    if (!Il2CppFastRead.IsLive(troll)
+                        || !ActiveCounterTrolls.TryGetValue(Il2CppFastRead.InstanceId(troll), out trollState)
+                        || !trollState.Active || !trollState.HasDesignation || !trollState.Designated
+                        || !Il2CppFastRead.IsLive(trollState.Troll) || trollState.Troll.Pointer != troll.Pointer
+#else
                     if (troll == null
                         || !ActiveCounterTrolls.TryGetValue(troll.GetInstanceID(), out trollState)
                         || !trollState.Active || !trollState.HasDesignation || !trollState.Designated
                         || trollState.Troll == null || trollState.Troll.Pointer != troll.Pointer
+#endif
                         || !IsUsable(troll) || troll.Type != EnemyType.TrollWeak
                         || !MatchesPriorityQuery(troll, pos, range, conditionDelegate, ignoreDelegate)) return;
                 }
                 else
                 {
                     troll = FindCallingCounterTroll(pos, range, conditionDelegate, ignoreDelegate);
+#if IL2CPP
+                    if (!Il2CppFastRead.IsLive(troll)) return;
+#else
                     if (troll == null) return;
+#endif
                     trollState = GetTrollState(troll);
                 }
                 if (LoggedTargetQueries.Add(trollState.IdentityHash))
@@ -1651,13 +1706,13 @@ public static class PatchDivine_FriendlyTroll
                     if (entry.ReleasePending || entry.RemovalDue) continue;
 
                     Damageable damageable = entry.Damageable;
-                    if (!IsUsable(entry.Troll) || damageable == null || damageable.isDead)
+                    if (!IsUsable(entry.Troll) || !IsLiveDamageable(damageable))
                     {
                         stale.Add(pair.Key);
                         continue;
                     }
 
-                    if (Mathf.Abs(entry.Troll.transform.position.x - pos) > range
+                    if (Mathf.Abs(TargetX(entry.Troll) - pos) > range
                         || FriendlyTrollDisguise.IsProtected(entry.Troll)
                         || !damageable.IsDamagedBy(troll.damageSource)
                         || __instance._trollPriorityTargets.Contains(damageable))
@@ -1703,6 +1758,9 @@ public static class PatchDivine_FriendlyTroll
         private static Exception Finalizer(Exception __exception,
             TargetInjectionState __state)
         {
+#if !ANDROID && BIE
+            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
+#endif
             RestoreTargets(__state);
             return __exception;
         }
@@ -1711,6 +1769,9 @@ public static class PatchDivine_FriendlyTroll
         [HarmonyPostfix]
         private static void Postfix(TargetInjectionState __state)
         {
+#if !ANDROID && BIE
+            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
+#endif
             RestoreTargets(__state);
         }
     }

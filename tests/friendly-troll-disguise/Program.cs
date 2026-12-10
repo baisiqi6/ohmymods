@@ -11,6 +11,7 @@ namespace FriendlyTrollDisguiseTests
 
             IsProtectedTests.Run();
             ReselectTests.Run();
+            ReselectTests.RunPresence();
 
             Console.WriteLine();
             Console.WriteLine("total: passed=" + Case.Passed + " failed=" + Case.Failed);

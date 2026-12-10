@@ -281,6 +281,9 @@ internal static class SamuraiChoreoMotion
     /// <summary>驱动器 FixedUpdate 的唯一入口（每物理步一次）。异常即按 token 身份退役该次行程。</summary>
     internal static void FixedStep(GameObject owner)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
         Trip trip = null;
         try
         {
