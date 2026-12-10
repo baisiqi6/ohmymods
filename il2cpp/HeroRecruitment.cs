@@ -24,6 +24,10 @@ internal static class HeroRecruitment
         internal IntPtr Pointer;
         internal IntPtr Root;
         internal int GoId;
+#if IL2CPP && (BIE || ANDROID)
+        internal GameObject RootObject;
+        internal IntPtr RootEngine;
+#endif
         internal long Life;
         internal long World;
         internal float Seen;
@@ -200,7 +204,7 @@ internal static class HeroRecruitment
                 if (now >= existing.Seen && now - existing.Seen < 0.5f) return;
             }
 #if IL2CPP
-            if (!Il2CppFastRead.IsLive(archer.gameObject) || !OptionalQoLScope.IsCurrent(archer)) return;
+            if (!Il2CppFastRead.IsLive(archer) || !OptionalQoLScope.IsCurrent(archer)) return;
 #else
             if (archer.gameObject == null || !OptionalQoLScope.IsCurrent(archer)) return;
 #endif
@@ -577,7 +581,11 @@ internal static class HeroRecruitment
 
     private static Candidate GetCandidate(Archer actor, bool seen)
     {
+#if IL2CPP && (BIE || ANDROID)
+        if (!Il2CppFastRead.IsLive(actor)) return null;
+#else
         if (actor == null) return null;
+#endif
         var candidate = GetCandidate(actor.GetComponent<Character>(), seen);
         if (candidate != null) BindActor(candidate, actor.Pointer);
         return candidate;
@@ -597,21 +605,39 @@ internal static class HeroRecruitment
 
     private static Candidate GetCandidate(Character character, bool seen)
     {
+#if IL2CPP && (BIE || ANDROID)
+        if (!Il2CppFastRead.IsLive(character) || character.Pointer == IntPtr.Zero) return null;
+        var root = character.gameObject;
+        if (!Il2CppFastRead.IsLive(root)) return null;
+#else
         if (character == null || character.gameObject == null || character.Pointer == IntPtr.Zero) return null;
+        var root = character.gameObject;
+#endif
         if (Candidates.TryGetValue(character.Pointer, out var existing))
         {
-            if (existing.Root == character.gameObject.Pointer && existing.GoId == character.gameObject.GetInstanceID()
-                && ValidOwner(existing))
-            { if (seen) existing.Seen = Time.time; return existing; }
+            if (MatchesCandidateRoot(existing, root) && ValidOwner(existing))
+            {
+#if IL2CPP && (BIE || ANDROID)
+                if (seen) existing.Seen = Il2CppFastRead.TimeNow();
+#else
+                if (seen) existing.Seen = Time.time;
+#endif
+                return existing;
+            }
             UnbindSeatsFor(existing);
             if (!RetireCandidate(existing)) return null;
         }
         if (Candidates.Count >= MaxCandidates) return null;
         var candidate = new Candidate
         {
-            Character = character, Pointer = character.Pointer, Root = character.gameObject.Pointer,
-            GoId = character.gameObject.GetInstanceID(),
+            Character = character, Pointer = character.Pointer, Root = root.Pointer,
+            GoId = root.GetInstanceID(),
+#if IL2CPP && (BIE || ANDROID)
+            RootObject = root, RootEngine = root.m_CachedPtr,
+            Life = ++_nextLife, World = WorldKey(), Seen = Il2CppFastRead.TimeNow()
+#else
             Life = ++_nextLife, World = WorldKey(), Seen = Time.time
+#endif
         };
         Candidates[character.Pointer] = candidate;
         if (candidate.Root != IntPtr.Zero) CandidatesByRoot[candidate.Root] = candidate;
@@ -619,19 +645,43 @@ internal static class HeroRecruitment
         return candidate;
     }
 
+    private static bool MatchesCandidateRoot(Candidate owner, GameObject root)
+    {
+#if IL2CPP && (BIE || ANDROID)
+        if (!Il2CppFastRead.IsLive(root) || root.Pointer != owner.Root || owner.GoId == 0) return false;
+        // Retaining the original wrapper keeps its managed IL2CPP object alive. The live
+        // engine pointer also distinguishes native destruction from pool disable/enable.
+        if (owner.RootEngine != IntPtr.Zero && !ReferenceEquals(owner.RootObject, null)
+            && owner.RootObject.m_CachedPtr == owner.RootEngine && root.m_CachedPtr == owner.RootEngine)
+            return true;
+#else
+        if (root == null || root.Pointer != owner.Root) return false;
+#endif
+        return root.GetInstanceID() == owner.GoId;
+    }
+
     private static bool ValidOwner(Candidate owner)
     {
         try
         {
-            return owner != null && owner.Character != null && owner.Character.gameObject != null
-                && owner.Character.Pointer == owner.Pointer && owner.Character.gameObject.Pointer == owner.Root
-                && owner.GoId != 0 && owner.Character.gameObject.GetInstanceID() == owner.GoId
+#if IL2CPP && (BIE || ANDROID)
+            return owner != null && Il2CppFastRead.IsLive(owner.Character)
+#else
+            return owner != null && owner.Character != null
+#endif
+                && owner.Character.Pointer == owner.Pointer && owner.GoId != 0
+                && MatchesCandidateRoot(owner, owner.Character.gameObject)
                 && Candidates.TryGetValue(owner.Pointer, out var live) && ReferenceEquals(live, owner) && live.Life == owner.Life;
         }
         catch { return false; }
     }
+#if IL2CPP && (BIE || ANDROID)
+    private static bool Matches(Candidate owner, Archer actor) => ValidOwner(owner) && Il2CppFastRead.IsLive(actor)
+        && MatchesCandidateRoot(owner, actor.gameObject);
+#else
     private static bool Matches(Candidate owner, Archer actor) => ValidOwner(owner) && actor != null && actor.gameObject != null
         && owner.Root == actor.gameObject.Pointer && owner.GoId == actor.gameObject.GetInstanceID();
+#endif
     private static bool Matches(Candidate owner, Character actor) => ValidOwner(owner) && actor != null && owner.Pointer == actor.Pointer
         && actor.gameObject != null && owner.Root == actor.gameObject.Pointer && owner.GoId == actor.gameObject.GetInstanceID();
     private static bool MatchesRoot(Candidate owner, Persistent root) => ValidOwner(owner) && root != null && root.gameObject != null

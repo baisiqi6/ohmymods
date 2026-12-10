@@ -74,6 +74,9 @@ public class KingdomEnhancedPlugin :
 
             // 全程序集 [HarmonyPatch] 自动注册
             var harmony = new HarmonyLib.Harmony(MyPluginInfo.PLUGIN_GUID);
+#if BIE && !ANDROID
+            EntityUpdateDispatch.Initialize(harmony);
+#endif
             PalacePlayable.InstallOnce(harmony);
             harmony.PatchAll(typeof(KingdomEnhancedPlugin).Assembly);
 

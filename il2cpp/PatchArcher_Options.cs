@@ -923,6 +923,9 @@ internal static class PatchArcher_Options
         {
             if (archer == null || archer.gameObject == null) return;
             IntPtr pointer = archer.Pointer;
+#if IL2CPP && BIE && !ANDROID
+            UpdateCaches.Remove(pointer);
+#endif
             ActiveBorrows.Remove(pointer);                       // 旧协程已死：清掉重入标记
             CadenceReceipt receipt;
             if (!Receipts.TryGetValue(pointer, out receipt)) return;
@@ -1075,16 +1078,87 @@ internal static class PatchArcher_Options
 #endif
     }
 
+#if IL2CPP && BIE && !ANDROID
+    private sealed class UpdateCache
+    {
+        internal readonly Archer Owner;
+        internal readonly IntPtr EnginePtr;
+        internal Transform Transform;
+        internal IntPtr DirectLayer;
+        internal IntPtr ShootPtr;
+        internal Coatsink.Common.Haglet Shoot;
+
+        internal UpdateCache(Archer owner)
+        {
+            Owner = owner;
+            EnginePtr = owner.m_CachedPtr;
+        }
+    }
+
+    private static readonly Dictionary<IntPtr, UpdateCache> UpdateCaches = new();
+
+    internal static void ClearUpdateCaches() => UpdateCaches.Clear();
+
+    internal static void ForgetUpdateCache(Archer archer)
+    {
+        if (!ReferenceEquals(archer, null)) UpdateCaches.Remove(archer.Pointer);
+    }
+
+    private static UpdateCache GetUpdateCache(Archer archer)
+    {
+        IntPtr pointer = archer.Pointer;
+        if (!UpdateCaches.TryGetValue(pointer, out var cache)
+            || cache.EnginePtr == IntPtr.Zero || cache.EnginePtr != archer.m_CachedPtr)
+        {
+            cache = new UpdateCache(archer);
+            UpdateCaches[pointer] = cache;
+        }
+        return cache;
+    }
+
+    private static bool IsCurrentForCadence(Archer archer, UpdateCache cache)
+    {
+        var world = Managers.Inst?.world;
+        var layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+        if (!Il2CppFastRead.IsLive(layer)) return false;
+        if (!Il2CppFastRead.IsLive(cache.Transform)) cache.Transform = archer.transform;
+        var parent = cache.Transform?.parent;
+        if (Il2CppFastRead.IsLive(parent) && parent.Pointer == layer.Pointer)
+        {
+            // Verify the direct edge even between Update prefix and postfix. A direct child
+            // shares its parent's scene, so a stable edge needs no ancestor walk or actor scene.
+            if (cache.DirectLayer == layer.Pointer)
+                return OptionalQoLScope.TryGetLayerSceneInfo(layer, out _);
+            if (!ArcherOptionsScope.IsCurrent(archer)) return false;
+            cache.DirectLayer = layer.Pointer;
+            return true;
+        }
+
+        // Nested actors can be moved by an ancestor that never invokes an Archer lifecycle hook.
+        // Do not reuse a positive direct-child result there (boats, pools and detached roots).
+        cache.DirectLayer = IntPtr.Zero;
+        return ArcherOptionsScope.IsCurrent(archer);
+    }
+#elif BIE && !ANDROID
+    internal static void ClearUpdateCaches() { }
+#endif
+
     /// <summary>调用期 cadence 资格：当前世界存活、远程兵种、非玩家控制、非 inert/grabbed/dead。</summary>
-    private static bool CadenceTarget(Archer archer)
+    private static bool CadenceTarget(Archer archer, bool requireIdleShoot = false)
     {
 #if IL2CPP
-        if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(archer.gameObject) || !Il2CppFastRead.ActiveInHierarchy(archer.gameObject)) return false;
+        if (!Il2CppFastRead.IsLive(archer)) return false;
+        var root = archer.gameObject;
+        if (!Il2CppFastRead.IsLive(root) || !Il2CppFastRead.ActiveInHierarchy(root)) return false;
 #else
         if (archer == null || archer.gameObject == null || !archer.gameObject.activeInHierarchy) return false;
 #endif
         if (MusketeerIdentity.IsUnit(archer)) return false;
+#if IL2CPP && BIE && !ANDROID
+        if (!Il2CppFastRead.BehaviourEnabled(archer)) return false;
+#else
         if (!archer.enabled) return false;
+#endif
         if (!Ranged(archer)) return false;
         Character character = archer._character;
 #if IL2CPP
@@ -1096,16 +1170,19 @@ internal static class PatchArcher_Options
         Damageable damageable = archer._damageable;
         if (damageable == null || damageable.isDead) return false;
 #endif
-        if (PlayerControlled(archer)) return false;
-        return ArcherOptionsScope.IsCurrent(archer);
+#if IL2CPP && BIE && !ANDROID
+        var cache = GetUpdateCache(archer);
+        if (!IsCurrentForCadence(archer, cache)) return false;
+        if (requireIdleShoot && ShootCoroutineRunning(archer, cache)) return false;
+        return !PlayerControlled(archer);
+#else
+        if (PlayerControlled(archer) || !ArcherOptionsScope.IsCurrent(archer)) return false;
+        return !requireIdleShoot || !ShootCoroutineRunning(archer);
+#endif
     }
 
     /// <summary>计时器资格：cadence 资格 + 射击协程未运行（_cooldown=5f 是协程哨兵，不能加速）。</summary>
-    private static bool TimerTarget(Archer archer)
-    {
-        if (!CadenceTarget(archer)) return false;
-        return !ShootCoroutineRunning(archer);
-    }
+    private static bool TimerTarget(Archer archer) => CadenceTarget(archer, requireIdleShoot: true);
 
     /// <summary>当前与目标攻击模式都必须为 Ranged（近战冷却不得被加速）。</summary>
     private static bool Ranged(Archer archer)
@@ -1126,14 +1203,28 @@ internal static class PatchArcher_Options
     }
 
     /// <summary>射击协程是否运行中（协程哨兵）；无法判定时保守视为运行中。</summary>
-    private static bool ShootCoroutineRunning(Archer archer)
+    private static bool ShootCoroutineRunning(Archer archer
+#if IL2CPP && BIE && !ANDROID
+        , UpdateCache cache
+#endif
+    )
     {
         try
         {
             var shoot = archer.shoot;
+#if IL2CPP && BIE && !ANDROID
+            IntPtr shootPtr = ReferenceEquals(shoot, null) ? IntPtr.Zero : shoot.Pointer;
+            if (cache.ShootPtr != shootPtr)
+            {
+                cache.Shoot = shootPtr != IntPtr.Zero ? shoot.Cast<Coatsink.Common.Haglet>() : null;
+                cache.ShootPtr = shootPtr;
+            }
+            return cache.Shoot != null && Il2CppFastRead.HagletStarted(cache.Shoot);
+#else
             if (shoot == null) return false;
             Coatsink.Common.Haglet haglet = shoot.Cast<Coatsink.Common.Haglet>();
             return haglet != null && haglet.started;
+#endif
         }
         catch (Exception) { return true; }
     }
@@ -1269,6 +1360,7 @@ internal static class Archer_OnEnable_RateLifetime_Patch
 /// 计时器观测：Prefix 高优先（先于 DL 与本帧 native 自减）快照，Postfix 低优先读回；
 /// Finalizer 清快照（异常路径不折算，也不吞异常）。
 /// </summary>
+#if !BIE || ANDROID
 [HarmonyPatch(typeof(Archer), "Update")]
 internal static class Archer_Update_RateCadence_Patch
 {
@@ -1276,9 +1368,6 @@ internal static class Archer_Update_RateCadence_Patch
     [HarmonyPrefix]
     private static void Prefix(Archer __instance)
     {
-#if !ANDROID && BIE
-        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd);
-#endif
         PatchArcher_Options.OnArcherObserved?.Invoke(__instance);
         HeroArcherCombat.Observe(__instance);           // 英雄身份/选主观察（既有 Update prefix，不额外扫描）
         PatchArcher_Options.OnArcherUpdateEnter(__instance);
@@ -1288,21 +1377,16 @@ internal static class Archer_Update_RateCadence_Patch
     [HarmonyPostfix]
     private static void Postfix(Archer __instance)
     {
-#if !ANDROID && BIE
-        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd);
-#endif
         PatchArcher_Options.OnArcherUpdateExit(__instance);
     }
 
     [HarmonyFinalizer]
     private static void Finalizer(Archer __instance, Exception __exception)
     {
-#if !ANDROID && BIE
-        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd);
-#endif
         PatchArcher_Options.OnArcherUpdateFailed(__instance, __exception);
     }
 }
+#endif
 
 /// <summary>
 /// 调用期临时 cadence：与既有 Deadlands interval 补丁共用同一 native 目标

@@ -13,7 +13,7 @@ internal static class PatchRoles_GreekFire
     {
         internal Knight Knight;
 #if IL2CPP
-        internal IntPtr Pointer;
+        internal IntPtr Pointer, EnginePointer;
 #endif
         internal int Id;
         internal float NextTryAt, NextCheck;
@@ -21,7 +21,13 @@ internal static class PatchRoles_GreekFire
     }
     private static readonly Dictionary<int, OwnerState> States = new();
 #if IL2CPP
-    private static readonly HashSet<IntPtr> TrackedOwners = new();
+    private static readonly Dictionary<IntPtr, OwnerState> StatesByPtr = new();
+
+    private static void RemovePointer(OwnerState state)
+    {
+        if (StatesByPtr.TryGetValue(state.Pointer, out var owner) && ReferenceEquals(owner, state))
+            StatesByPtr.Remove(state.Pointer);
+    }
 #endif
     private static readonly HashSet<string> Logged = new();
     private static BuffData Original, Clone;
@@ -208,25 +214,50 @@ internal static class PatchRoles_GreekFire
     {
         try
         {
+            OwnerState state = null;
+            bool knownOwner = false;
 #if IL2CPP
+            if (ReferenceEquals(knight, null)) return;
+            IntPtr pointer = knight.Pointer;
+            knownOwner = StatesByPtr.TryGetValue(pointer, out state) &&
+                state.EnginePointer != IntPtr.Zero && state.EnginePointer == knight.m_CachedPtr;
+            if (knownOwner)
+            {
+                if (state.Casting) return;
+                float time = Il2CppFastRead.TimeNow();
+                // No boxed Unity liveness, authority or instance-ID checks between polls.
+                if (time < state.NextCheck || time < state.NextTryAt) return;
+            }
             if (!Il2CppFastRead.IsLive(knight)) return;
             // Existing owners must still honor their poll/cooldown when restyled.
             if (!ModConfig.Enabled.Value) return;
-            if (!TrackedOwners.Contains(knight.Pointer) && Il2CppFastRead.KnightStyle(knight) != 3) return;
+            if (state == null && Il2CppFastRead.KnightStyle(knight) != 3) return;
 #endif
             if (!Enabled() || !Live(knight)) return;
-            int id = knight.gameObject.GetInstanceID();
-            if (!States.TryGetValue(id, out var state) || !Same(state.Knight, knight))
+            int id;
+            if (knownOwner) id = state.Id;
+            else
             {
-                if (!Eligible(knight)) return;
+                id = knight.gameObject.GetInstanceID();
+                if (!States.TryGetValue(id, out state) || !Same(state.Knight, knight)
 #if IL2CPP
-                if (state != null) TrackedOwners.Remove(state.Pointer);
-                state = new OwnerState { Knight = knight, Id = id, Pointer = knight.Pointer };
-                TrackedOwners.Add(state.Pointer);
-#else
-                state = new OwnerState { Knight = knight, Id = id };
+                    || (state.EnginePointer != IntPtr.Zero && state.EnginePointer != knight.m_CachedPtr)
 #endif
-                States[id] = state;
+                    )
+                {
+                    if (!Eligible(knight)) return;
+#if IL2CPP
+                    if (state != null) RemovePointer(state);
+                    state = new OwnerState { Knight = knight, Id = id, Pointer = pointer };
+                    StatesByPtr[pointer] = state;
+#else
+                    state = new OwnerState { Knight = knight, Id = id };
+#endif
+                    States[id] = state;
+                }
+#if IL2CPP
+                state.EnginePointer = knight.m_CachedPtr;
+#endif
             }
 #if IL2CPP
             float now = Il2CppFastRead.TimeNow();
@@ -278,31 +309,34 @@ internal static class PatchRoles_GreekFire
 
     internal static void OnKnightDisabled(Knight knight)
     {
+#if IL2CPP
+        // OnDisable precedes native pool callbacks, including teardown of a dying Unity object.
+        if (ReferenceEquals(knight, null) || !StatesByPtr.TryGetValue(knight.Pointer, out var state)) return;
+        IntPtr engine = knight.m_CachedPtr;
+        if (engine != IntPtr.Zero && state.EnginePointer != IntPtr.Zero && engine != state.EnginePointer) return;
+        if (Current(state)) States.Remove(state.Id);
+        RemovePointer(state);
+#else
         if (knight == null || knight.gameObject == null) return;
         int id = knight.gameObject.GetInstanceID();
         if (States.TryGetValue(id, out var state) && Same(state.Knight, knight))
-        {
             States.Remove(id);
-#if IL2CPP
-            TrackedOwners.Remove(state.Pointer);
 #endif
-        }
         // Leave shared FireAttacks to native Buffable cleanup; it may belong to the original artifact.
     }
 }
 
+#if ANDROID || !BIE
 [HarmonyPatch(typeof(Knight), "Update")]
 internal static class Knight_Update_GreekFire_Patch
 {
     [HarmonyPostfix]
     private static void Postfix(Knight __instance)
     {
-#if !ANDROID && BIE
-        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd);
-#endif
         PatchRoles_GreekFire.OnKnightUpdate(__instance);
     }
 }
+#endif
 
 [HarmonyPatch(typeof(Knight), "OnDisable")]
 internal static class Knight_OnDisable_GreekFire_Patch

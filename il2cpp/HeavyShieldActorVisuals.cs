@@ -589,11 +589,25 @@ internal static class HeavyShieldActorVisuals
     private static void CopyLook(Visual state)
     {
         SpriteRenderer native = state.Native, own = state.Own;
+#if IL2CPP && !ANDROID
+        int sortingLayer = Il2CppFastRead.RendererSortingLayerID(native);
+        if (Il2CppFastRead.RendererSortingLayerID(own) != sortingLayer)
+            Il2CppFastRead.RendererSetSortingLayerID(own, sortingLayer);
+        int order = Il2CppFastRead.RendererSortingOrder(native);
+        if (Il2CppFastRead.RendererSortingOrder(own) != order) Il2CppFastRead.RendererSetSortingOrder(own, order);
+        Transform nativeTransform = native.transform;
+        Transform ownTransform = own.transform;
+#else
         own.sortingLayerID = native.sortingLayerID;
         own.sortingOrder = native.sortingOrder;
+#endif
         // Art PPU already gives a 0.7 standing body. Cancel only inherited XY magnitude on our child;
         // never resize the native actor/Mover/colliders or move the native foot/pivot.
+#if IL2CPP && !ANDROID
+        Vector3 inherited = Il2CppFastRead.LossyScale(nativeTransform);
+#else
         Vector3 inherited = native.transform.lossyScale;
+#endif
         if (!float.IsFinite(inherited.x) || !float.IsFinite(inherited.y) || inherited.x == 0f || inherited.y == 0f)
             throw new InvalidOperationException("unknown native sprite scale");
         float inverseX = 1f / Math.Abs(inherited.x), inverseY = 1f / Math.Abs(inherited.y);
@@ -604,13 +618,44 @@ internal static class HeavyShieldActorVisuals
         // native feet, colliders, Mover goals and forces remain under their owner.
         var offset = HeavyShieldLeapBash.Sample(state.Pose.Action == HeavyShieldAction.Bash,
             state.Pose.Elapsed, state.Facing);
+#if IL2CPP && !ANDROID
+        Vector3 anchor = Il2CppFastRead.Position(nativeTransform);
+        Vector3 position = new Vector3(anchor.x + offset.X, anchor.y + offset.Y, anchor.z);
+        Vector3 current = Il2CppFastRead.Position(ownTransform);
+        if (current.x != position.x || current.y != position.y || current.z != position.z)
+            Il2CppFastRead.TransformSetPosition(ownTransform, position);
+#else
         Vector3 anchor = native.transform.position;
         own.transform.position = new Vector3(anchor.x + offset.X, anchor.y + offset.Y, anchor.z);
+#endif
         float scaleY = ScaleMultiplierProvider?.Invoke() ?? 1f;
         if (!float.IsFinite(scaleY) || scaleY <= 0f) scaleY = 1f;
+#if IL2CPP && !ANDROID
+        Vector3 scale = new Vector3(inverseX, inverseY * scaleY, 1f);
+        Vector3 currentScale = Il2CppFastRead.LocalScale(ownTransform);
+        if (currentScale.x != scale.x || currentScale.y != scale.y || currentScale.z != scale.z)
+            Il2CppFastRead.TransformSetLocalScale(ownTransform, scale);
+        float scaleX = Il2CppFastRead.LossyScale(ownTransform).x;
+#else
         own.transform.localScale = new Vector3(inverseX, inverseY * scaleY, 1f);
         float scaleX = own.transform.lossyScale.x;
+#endif
         if (!float.IsFinite(scaleX) || scaleX == 0f) throw new InvalidOperationException("unknown world sprite facing");
+#if IL2CPP && !ANDROID
+        // Compensate the native Mover's mirrored parent chain exactly once.
+        bool flipX = (state.Facing < 0) != (scaleX < 0f);
+        if (Il2CppFastRead.SpriteFlipX(own) != flipX) Il2CppFastRead.SpriteSetFlipX(own, flipX);
+        bool flipY = Il2CppFastRead.SpriteFlipY(native);
+        if (Il2CppFastRead.SpriteFlipY(own) != flipY) Il2CppFastRead.SpriteSetFlipY(own, flipY);
+        Color color = Il2CppFastRead.SpriteColor(native);
+        Color currentColor = Il2CppFastRead.SpriteColor(own);
+        if (currentColor.r != color.r || currentColor.g != color.g || currentColor.b != color.b || currentColor.a != color.a)
+            Il2CppFastRead.SpriteSetColor(own, color);
+        GameObject ownObject = state.Root;
+        int layer = Il2CppFastRead.GameObjectLayer(native.gameObject);
+        if (Il2CppFastRead.GameObjectLayer(ownObject) != layer) Il2CppFastRead.GameObjectSetLayer(ownObject, layer);
+        Il2CppFastRead.CopySharedMaterialIfChanged(native, own);
+#else
         own.flipX = (state.Facing < 0) != (scaleX < 0f); // compensate the native Mover's mirrored parent chain exactly once
 #if ANDROID
         // Android 2.4 的 UnityEngine.SpriteRenderer 没有 flipY getter（缺失 ICall）；
@@ -621,6 +666,7 @@ internal static class HeavyShieldActorVisuals
         own.color = native.color;
         own.gameObject.layer = native.gameObject.layer;
         if (native.sharedMaterial != null) own.sharedMaterial = native.sharedMaterial;
+#endif
 #if ANDROID
         // Android 2.4 没有 UnityEngine.Renderer 的 Internal_GetPropertyBlock / Internal_SetPropertyBlock
         // ICall（metadata 无方法定义，libil2cpp.so 无对应名称串），无法复制每实例 MaterialPropertyBlock

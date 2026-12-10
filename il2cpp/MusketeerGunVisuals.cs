@@ -21,6 +21,10 @@ internal static class MusketeerGunVisuals
         internal int Id;
         internal SpriteRenderer Native, View;
         internal GameObject Child;
+#if IL2CPP && !ANDROID
+        internal IntPtr ToolEnginePointer;
+        internal Transform ViewTransform;
+#endif
         internal bool Owned, Original, Parked;
         internal int Seen;
     }
@@ -54,6 +58,22 @@ internal static class MusketeerGunVisuals
             MusketeerIdentity.CopyGuns(Guns);
             foreach (var tool in Guns)
             {
+#if IL2CPP && !ANDROID
+                if (!Il2CppFastRead.IsLive(tool)) continue;
+                GameObject root = tool.gameObject;
+                if (!Il2CppFastRead.IsLive(root) || !MusketeerAccess.InWorld(root)) continue;
+                IntPtr key = tool.Pointer;
+                IntPtr engine = tool.m_CachedPtr;
+                if (Entries.TryGetValue(key, out var entry) &&
+                    (engine != IntPtr.Zero && entry.ToolEnginePointer != IntPtr.Zero
+                        ? engine != entry.ToolEnginePointer : entry.Id != root.GetInstanceID()))
+                {
+                    if (!Release(entry)) continue;
+                    Entries.Remove(key);
+                    entry = null;
+                }
+                if (entry == null && (entry = CreateEntry(tool)) == null) continue;
+#else
 #if IL2CPP
                 if (!Il2CppFastRead.IsLive(tool) || !Il2CppFastRead.IsLive(tool.gameObject) || !MusketeerAccess.InWorld(tool)) continue;
 #else
@@ -66,8 +86,22 @@ internal static class MusketeerGunVisuals
                     Entries.Remove(key);
                 }
                 if (!Entries.TryGetValue(key, out var entry) && (entry = CreateEntry(tool)) == null) continue;
+#endif
                 entry.Seen = _frame;
                 bool visible = !tool.pickedUp && !tool.IsFake() && Live(entry.Native) && NativeRenderable(entry);
+#if IL2CPP && !ANDROID
+                SetViewEnabled(entry.View, visible && !entry.Parked);
+                if (!visible) { Restore(entry); continue; }
+                CopyViewLook(entry, tool);
+                bool hidden = Il2CppFastRead.RendererForceRenderingOff(entry.Native);
+                if (!entry.Owned)
+                {
+                    if (hidden) { SetViewEnabled(entry.View, false); continue; } // another owner
+                    entry.Original = false;
+                    entry.Owned = true;
+                }
+                if (!hidden) Il2CppFastRead.RendererSetForceRenderingOff(entry.Native, true);
+#else
                 if (Live(entry.View)) entry.View.enabled = visible && !entry.Parked;
                 if (!visible) { Restore(entry); continue; }
                 entry.Child.transform.localPosition = new Vector3(0f, 0f, -0.001f);
@@ -87,6 +121,7 @@ internal static class MusketeerGunVisuals
                 // PC 原式：entry.Native.forceRenderingOff = true。
                 // Android 2.4：写共享 enabled 并读回确认，未生效抛异常（Sync 外层既有 catch）。
                 AndroidUnityCompat.Hide(entry.Native);
+#endif
             }
         }
         Remove.Clear();
@@ -108,8 +143,41 @@ internal static class MusketeerGunVisuals
         // renderer），IsHidden 在 PC 上逐字等价、Android 上读共享 enabled。
         var entry = new Entry { Tool = tool, Id = tool.gameObject.GetInstanceID(), Native = native,
             Child = child, View = view, Original = AndroidUnityCompat.IsHidden(native) };
+#if IL2CPP && !ANDROID
+        entry.ToolEnginePointer = tool.m_CachedPtr;
+        entry.ViewTransform = child.transform;
+#endif
         Entries.Add(tool.Pointer, entry); return entry;
     }
+
+#if IL2CPP && !ANDROID
+    private static void SetViewEnabled(SpriteRenderer view, bool enabled)
+    {
+        if (Il2CppFastRead.IsLive(view) && Il2CppFastRead.RendererEnabled(view) != enabled)
+            Il2CppFastRead.RendererSetEnabled(view, enabled);
+    }
+
+    private static void CopyViewLook(Entry entry, DroppableTool tool)
+    {
+        Transform target = entry.ViewTransform;
+        Vector3 position = Il2CppFastRead.LocalPosition(target);
+        if (position.x != 0f || position.y != 0f || position.z != -0.001f)
+            Il2CppFastRead.TransformSetLocalPosition(target, new Vector3(0f, 0f, -0.001f));
+
+        var own = entry.View;
+        var native = entry.Native;
+        bool onRack = MusketeerShop.TryGetRackSorting(tool, out int rackLayer, out int rackOrder);
+        int layer = onRack ? rackLayer : Il2CppFastRead.RendererSortingLayerID(native);
+        int order = onRack ? rackOrder : Il2CppFastRead.RendererSortingOrder(native);
+        if (Il2CppFastRead.RendererSortingLayerID(own) != layer) Il2CppFastRead.RendererSetSortingLayerID(own, layer);
+        if (Il2CppFastRead.RendererSortingOrder(own) != order) Il2CppFastRead.RendererSetSortingOrder(own, order);
+        Il2CppFastRead.CopySharedMaterialIfChanged(native, own);
+        Color color = Il2CppFastRead.SpriteColor(native);
+        Color current = Il2CppFastRead.SpriteColor(own);
+        if (current.r != color.r || current.g != color.g || current.b != color.b || current.a != color.a)
+            Il2CppFastRead.SpriteSetColor(own, color);
+    }
+#endif
     /// <summary>
     /// PC original: <c>entry.Native.enabled</c>（游戏自己的 renderer 开关）。
     /// Android 2.4：<see cref="AndroidUnityCompat.Hide"/> 写的就是同一个共享 <c>Renderer.enabled</c>
@@ -120,6 +188,8 @@ internal static class MusketeerGunVisuals
     {
 #if ANDROID
         return entry.Owned || entry.Native.enabled;
+#elif IL2CPP
+        return Il2CppFastRead.RendererEnabled(entry.Native);
 #else
         return entry.Native.enabled;
 #endif

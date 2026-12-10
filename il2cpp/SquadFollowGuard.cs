@@ -24,6 +24,16 @@ internal static class SquadFollowGuard
         internal IntPtr CachedBehaviourPtr;
     }
     private static readonly Dictionary<IntPtr, Lease> Ledger = new();
+    internal static bool HasActiveLeases => Ledger.Count != 0;
+
+    private static void RecordLease(IntPtr key, Lease lease)
+    {
+        bool wasEmpty = Ledger.Count == 0;
+        Ledger[key] = lease;
+#if BIE && !ANDROID
+        if (wasEmpty) EntityUpdateDispatch.NotifyMoverDemand();
+#endif
+    }
     private static readonly List<Lease> Snapshot = new();
     private static readonly HashSet<string> Logged = new();
     private static bool Reconciling;
@@ -433,7 +443,7 @@ internal static class SquadFollowGuard
             Ledger.Remove(mover.Pointer); // Every non-exact native argument supplies a fresh baseline.
             if (reassert && HasWorldAuth())
             {
-                if (mover._pauseTimeout > 0 || TimeScale() <= 0) { Ledger[prior.Key] = prior; return; }
+                if (mover._pauseTimeout > 0 || TimeScale() <= 0) { RecordLease(prior.Key, prior); return; }
                 offset = original;
             }
             if (!HasWorldAuth() || !Live(goal) || mode != Mover.OffsetMode.Formation ||
@@ -451,7 +461,7 @@ internal static class SquadFollowGuard
             if (mover._pauseTimeout <= 0 && TimeScale() > 0 && !TryDefenseOffset(lease, kingdom, out adjusted, out _))
                 adjusted = original;
             lease.Written = adjusted;
-            Ledger[mover.Pointer] = lease;
+            RecordLease(mover.Pointer, lease);
             offset = adjusted; // Observe unchanged daytime/deep targets too: Follow2 need not call SetGoal again at dusk.
             if (lease.Station) LogStation(lease);
             else if (lease.Confirmed) LogClamp(lease, kingdom);
@@ -478,7 +488,7 @@ internal static class SquadFollowGuard
             lease = new Lease { Key = mover.Pointer, Archer = archer, Knight = archer._knight, Mover = mover,
                 Goal = mover._goalObject, World = world, Layer = layer,
                 Original = mover._goalOffset, Written = mover._goalOffset, Speed = mover._goalSpeed };
-            Ledger.Add(lease.Key, lease);
+            RecordLease(lease.Key, lease);
             UpdateLease(lease); // Field-only adjustment; keeps the current native Wait and pause.
         }
         catch (Exception e)
