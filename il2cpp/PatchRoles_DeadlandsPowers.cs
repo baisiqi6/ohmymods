@@ -27,7 +27,7 @@ namespace KingdomEnhancedMod;
 /// 无持久字段污染。玩法钩子门控 配置开 + 世界权威；恢复路径不受配置门。
 /// 细节/限制见 DEADLANDS-RESULT.md。
 /// </summary>
-public static class PatchRoles_DeadlandsPowers
+public static partial class PatchRoles_DeadlandsPowers
 {
     internal const int DeadlandsStyleIndex = 1;
     internal const float MoveScale = 1.5f;
@@ -125,6 +125,18 @@ public static class PatchRoles_DeadlandsPowers
     }
 
     private static readonly Dictionary<IntPtr, UnitRef> ByUnit = new();
+#if BIE && !ANDROID
+    private static readonly HashSet<IntPtr> ActiveDeadlandsKnights = new();
+
+    // The style writer can run between Knight.Update and Archer.Update (including promotion
+    // and panel restyle). Observe it too, so an archer need not wait for the knight's next frame.
+    internal static void ObserveKnightStyle(Knight knight, int style)
+    {
+        if (ReferenceEquals(knight, null)) return;
+        if (style == DeadlandsStyleIndex) ActiveDeadlandsKnights.Add(knight.Pointer);
+        else ActiveDeadlandsKnights.Remove(knight.Pointer);
+    }
+#endif
     internal static readonly Dictionary<IntPtr, UnitRef> ByMover = new();
     internal static readonly Dictionary<int, UnitRef> ByAnimatorGo = new();
     private static readonly HashSet<IntPtr> BoostedObserverGoPtrs = new();
@@ -138,6 +150,9 @@ public static class PatchRoles_DeadlandsPowers
                 ByMover.Remove(u.MoverKey.Value);
             u.MoverKey = moverKey;
             if (moverKey.HasValue) ByMover[moverKey.Value] = u;
+#if BIE && !ANDROID
+            EntityUpdateDispatch.NotifyMoverDemand();
+#endif
         }
         IntPtr animPtr = Live(animator) ? animator.Pointer : IntPtr.Zero;
         if (u.AnimPtr != animPtr || (animPtr != IntPtr.Zero && !u.AnimKey.HasValue))
@@ -248,7 +263,11 @@ public static class PatchRoles_DeadlandsPowers
 #if IL2CPP
         Il2CppFastRead.InvalidateKnightStyles();
 #endif
-        if (knight == null) return;
+        if (ReferenceEquals(knight, null)) return;
+#if BIE && !ANDROID
+        ActiveDeadlandsKnights.Remove(knight.Pointer);
+#endif
+        if (!Live(knight)) return;
         try
         {
             if (ActiveSlash.TryGetValue(knight.Pointer, out SlashLease lease)) RetireSlash(lease);
@@ -543,19 +562,19 @@ public sealed class DeadlandsAnimObserver : MonoBehaviour
 // 先于原方法执行，避免减到本帧新建的冷却）
 // ============================================================
 
-[HarmonyPatch(typeof(Knight), "Update")]
-public static class Knight_Update_DeadlandsCadence_Patch
+public static partial class PatchRoles_DeadlandsPowers
 {
-    [HarmonyPrefix]
-    private static void Prefix(Knight __instance)
+    internal static void KnightUpdatePrefix(Knight __instance)
     {
-#if !ANDROID && BIE
-        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd);
-#endif
         if (!PatchRoles_DeadlandsPowers.Live(__instance)) return;
         try
         {
-            if (!PatchRoles_DeadlandsPowers.IsDeadlandsKnightOnUpdate(__instance))
+            bool deadlands = IsDeadlandsKnightOnUpdate(__instance);
+#if BIE && !ANDROID
+            if (deadlands) ActiveDeadlandsKnights.Add(__instance.Pointer);
+            else if (ActiveDeadlandsKnights.Count != 0) ActiveDeadlandsKnights.Remove(__instance.Pointer);
+#endif
+            if (!deadlands)
             {
                 PatchRoles_DeadlandsPowers.UnbindOtherKnight(__instance);
                 return;
@@ -569,22 +588,11 @@ public static class Knight_Update_DeadlandsCadence_Patch
             PatchRoles_DeadlandsPowers.LogOnce("knight update prefix failed", e);
         }
     }
-}
 
-// ============================================================
-// Archer.Update prefix：注册 + 门控额外衰减——ShouldPlayerControl() 或
-// shoot.started（协程运行期 _cooldown=5f 哨兵）时跳过；终段射击冷却只在
-// 协程结束后享受 ×2 衰减
-// ============================================================
-
-[HarmonyPatch(typeof(Archer), "Update")]
-public static class Archer_Update_DeadlandsCadence_Patch
-{
-    [HarmonyPrefix]
-    private static void Prefix(Archer __instance)
+    internal static void ArcherUpdatePrefix(Archer __instance)
     {
-#if !ANDROID && BIE
-        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd);
+#if BIE && !ANDROID
+        if (ActiveDeadlandsKnights.Count == 0 && ByUnit.Count == 0) return;
 #endif
         if (ReferenceEquals(__instance, null)) return;
         try
@@ -618,6 +626,22 @@ public static class Archer_Update_DeadlandsCadence_Patch
         }
     }
 }
+
+#if !BIE || ANDROID
+[HarmonyPatch(typeof(Knight), "Update")]
+public static class Knight_Update_DeadlandsCadence_Patch
+{
+    [HarmonyPrefix]
+    private static void Prefix(Knight __instance) => PatchRoles_DeadlandsPowers.KnightUpdatePrefix(__instance);
+}
+
+[HarmonyPatch(typeof(Archer), "Update")]
+public static class Archer_Update_DeadlandsCadence_Patch
+{
+    [HarmonyPrefix]
+    private static void Prefix(Archer __instance) => PatchRoles_DeadlandsPowers.ArcherUpdatePrefix(__instance);
+}
+#endif
 
 [HarmonyPatch(typeof(Archer), "SetKnight")]
 internal static class Archer_SetKnight_DeadlandsBinding_Patch
@@ -817,19 +841,11 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
 // _multiplier 原生 buff 乘法天然复合，无漂移。
 // ============================================================
 
-[HarmonyPatch(typeof(Mover), "Update")]
-public static class Mover_Update_DeadlandsSpeed_Patch
+public static partial class PatchRoles_DeadlandsPowers
 {
-    [HarmonyPrefix]
-    private static void Prefix(ref PatchRoles_DeadlandsPowers.MoverBoost __state, Mover __instance)
+    internal static void BeforeMoverUpdate(ref MoverBoost __state, Mover __instance)
     {
-#if !ANDROID && BIE
-        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
-#endif
         __state = default;
-        // Resolve owned wall-follow offsets before this prefix temporarily boosts
-        // goal speed. The guard compares the unmodified native writer tuple.
-        SquadFollowGuard.BeforeMoverUpdate(__instance);
         if (PatchRoles_DeadlandsPowers.ByMover.Count == 0 || ReferenceEquals(__instance, null)) return;
         try
         {
@@ -869,12 +885,8 @@ public static class Mover_Update_DeadlandsSpeed_Patch
         }
     }
 
-    [HarmonyFinalizer]
-    private static void Finalizer(PatchRoles_DeadlandsPowers.MoverBoost __state, Exception __exception, Mover __instance)
+    internal static void RestoreMoverBoost(MoverBoost __state, Mover __instance)
     {
-#if !ANDROID && BIE
-        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
-#endif
         if (!__state.Applied) return;
         try
         {
@@ -905,6 +917,23 @@ public static class Mover_Update_DeadlandsSpeed_Patch
         }
     }
 }
+
+#if !BIE || ANDROID
+[HarmonyPatch(typeof(Mover), "Update")]
+public static class Mover_Update_DeadlandsSpeed_Patch
+{
+    [HarmonyPrefix]
+    private static void Prefix(ref PatchRoles_DeadlandsPowers.MoverBoost __state, Mover __instance)
+    {
+        SquadFollowGuard.BeforeMoverUpdate(__instance);
+        PatchRoles_DeadlandsPowers.BeforeMoverUpdate(ref __state, __instance);
+    }
+
+    [HarmonyFinalizer]
+    private static void Finalizer(PatchRoles_DeadlandsPowers.MoverBoost __state, Exception __exception, Mover __instance)
+        => PatchRoles_DeadlandsPowers.RestoreMoverBoost(__state, __instance);
+}
+#endif
 
 // ============================================================
 // 动画触发钩子 ×3：权威发送路径 SetAndSendAnimationTrigger（按 animator GO id
@@ -995,6 +1024,10 @@ public static class Archer_OnDisable_DeadlandsCleanup_Patch
     {
         // issue-79 只读取证：单点通知（自身隔离异常、不写盘），绝不改变原清理的行为与异常传播。
         DeadlandsFollowerCapture.NotifyDisabled(__instance);
+#if IL2CPP && BIE && !ANDROID
+        try { PatchArcher_Options.ForgetUpdateCache(__instance); }
+        catch (Exception e) { PatchRoles_DeadlandsPowers.LogOnce("archer cadence cache cleanup failed", e); }
+#endif
         try { PatchRoles_DeadlandsPowers.OnArcherDisabled(__instance); }
         catch (Exception e) { PatchRoles_DeadlandsPowers.LogOnce("archer disable cleanup failed", e); }
     }

@@ -210,11 +210,7 @@ internal static class GreekScaleScope
         }
         catch (Exception e) { ReportFailure(e); }
 #if IL2CPP && !ANDROID
-        if (ScaleRegistryHolder.Instance == null)
-        {
-            _customDriverPending = true;
-            EnsureCustomRoleDriver();
-        }
+        RequireLateScaleDriver();
 #endif
         Reconcile(request, CurrentScope(request.EffectiveScope), identityVerified: true);
     }
@@ -234,9 +230,16 @@ internal static class GreekScaleScope
     }
 
 #if IL2CPP && !ANDROID
+    private static void RequireLateScaleDriver()
+    {
+        if (ScaleRegistryHolder.Instance != null) return;
+        _customDriverPending = true;
+        EnsureCustomRoleDriver();
+    }
+
     private static void EnsureCustomRoleDriver()
     {
-        if (!_customDriverPending || Time.frameCount < _nextCustomDriverRetryFrame) return;
+        if (!_customDriverPending || Il2CppFastRead.FrameCount() < _nextCustomDriverRetryFrame) return;
         try
         {
             ScaleRegistryHolder.EnsureCreated();
@@ -244,7 +247,7 @@ internal static class GreekScaleScope
         }
         catch (Exception e)
         {
-            _nextCustomDriverRetryFrame = Time.frameCount + 30;
+            _nextCustomDriverRetryFrame = Il2CppFastRead.FrameCount() + 30;
             ReportFailure(e);
         }
     }
@@ -382,7 +385,14 @@ internal static class GreekScaleScope
         => Register(mover, y, RequestScope.GreekOnly);
 
     internal static void RegisterEgypt(Mover mover, float y)
-        => Register(mover, y, RequestScope.EgyptOnly);
+    {
+        Register(mover, y, RequestScope.EgyptOnly);
+#if IL2CPP && !ANDROID
+        // Anubis registers directly instead of going through ScaleRegistryHolder.Register.
+        // Egypt-only sessions must still get the existing LateUpdate driver.
+        if (mover != null) RequireLateScaleDriver();
+#endif
+    }
 
     private static void Register(Mover mover, float y, RequestScope requestScope)
     {
@@ -515,7 +525,7 @@ internal static class GreekScaleScope
                 };
                 if (active) LateSnapshot.Add(request);
             }
-            int frame = LateSnapshot.Count != 0 ? Time.frameCount : 0;
+            int frame = LateSnapshot.Count != 0 ? CurrentFrame() : 0;
             for (int i = 0; i < LateSnapshot.Count; i++)
             {
                 Request request = LateSnapshot[i];
@@ -583,8 +593,17 @@ internal static class GreekScaleScope
 
     private static void DeferLate(Request request)
     {
-        request.NextLateRetryFrame = Time.frameCount + 30;
+        request.NextLateRetryFrame = CurrentFrame() + 30;
         _pending = true;
+    }
+
+    private static int CurrentFrame()
+    {
+#if IL2CPP
+        return Il2CppFastRead.FrameCount();
+#else
+        return Time.frameCount;
+#endif
     }
 
     internal static void Unregister(Mover mover)
@@ -899,6 +918,105 @@ internal static unsafe class Il2CppFastRead
             (delegate* unmanaged[Cdecl]<IntPtr, int>)UnityTimeRead.Resolve("UnityEngine.GameObject::get_layer_Injected");
     }
 
+#if !ANDROID
+    private static class RendererVisibilityCalls
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> ForceRenderingOff =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.Renderer::get_forceRenderingOff_Injected");
+    }
+
+    internal static bool RendererForceRenderingOff(Renderer renderer)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        return RendererVisibilityCalls.ForceRenderingOff != null && ptr != IntPtr.Zero
+            ? RendererVisibilityCalls.ForceRenderingOff(ptr) != 0 : renderer.forceRenderingOff;
+    }
+
+    internal static void RendererSetForceRenderingOff(Renderer renderer, bool value)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        if (ptr != IntPtr.Zero) Renderer.set_forceRenderingOff_Injected(ptr, value);
+        else renderer.forceRenderingOff = value;
+    }
+
+    internal static void CopySharedMaterialIfChanged(Renderer source, Renderer target)
+    {
+        var material = source.sharedMaterial;
+        if (!IsLive(material)) return;
+        var current = target.sharedMaterial;
+        if (ReferenceEquals(current, material)) return;
+        IntPtr ptr = material.m_CachedPtr;
+        if (ptr == IntPtr.Zero ? current != material : ReferenceEquals(current, null) || current.m_CachedPtr != ptr)
+            target.sharedMaterial = material;
+    }
+#endif
+
+    internal static Color SpriteColor(SpriteRenderer renderer)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return renderer.color;
+        SpriteRenderer.get_color_Injected(ptr, out Color color);
+        return color;
+    }
+
+    internal static void SpriteSetColor(SpriteRenderer renderer, Color value)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        if (ptr != IntPtr.Zero) SpriteRenderer.set_color_Injected(ptr, ref value);
+        else renderer.color = value;
+    }
+
+    internal static void RendererSetEnabled(Renderer renderer, bool value)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        if (ptr != IntPtr.Zero) Renderer.set_enabled_Injected(ptr, value);
+        else renderer.enabled = value;
+    }
+
+    internal static void RendererSetSortingLayerID(Renderer renderer, int value)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        if (ptr != IntPtr.Zero) Renderer.set_sortingLayerID_Injected(ptr, value);
+        else renderer.sortingLayerID = value;
+    }
+
+    internal static void RendererSetSortingOrder(Renderer renderer, int value)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        if (ptr != IntPtr.Zero) Renderer.set_sortingOrder_Injected(ptr, value);
+        else renderer.sortingOrder = value;
+    }
+
+    internal static void SpriteSetFlipX(SpriteRenderer renderer, bool value)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        if (ptr != IntPtr.Zero) SpriteRenderer.set_flipX_Injected(ptr, value);
+        else renderer.flipX = value;
+    }
+
+#if !ANDROID
+    internal static void SpriteSetFlipY(SpriteRenderer renderer, bool value)
+    {
+        IntPtr ptr = renderer.m_CachedPtr;
+        if (ptr != IntPtr.Zero) SpriteRenderer.set_flipY_Injected(ptr, value);
+        else renderer.flipY = value;
+    }
+#endif
+
+    internal static void GameObjectSetLayer(GameObject obj, int value)
+    {
+        IntPtr ptr = obj.m_CachedPtr;
+        if (ptr != IntPtr.Zero) GameObject.set_layer_Injected(ptr, value);
+        else obj.layer = value;
+    }
+
+    internal static void MeshSetBounds(Mesh mesh, Bounds value)
+    {
+        IntPtr ptr = mesh.m_CachedPtr;
+        if (ptr != IntPtr.Zero) Mesh.set_bounds_Injected(ptr, ref value);
+        else mesh.bounds = value;
+    }
+
     internal static bool RendererEnabled(Renderer renderer)
     {
         IntPtr ptr = renderer.m_CachedPtr;
@@ -1132,9 +1250,12 @@ internal static unsafe class Il2CppFastRead
     internal static bool HagletStarted(Coatsink.Common.Haglet haglet)
     {
         var state = haglet._state;
-        return (HagletField<Coatsink.Common.Haglet.State>.TryRead(state, out var value)
-            && value == Coatsink.Common.Haglet.State.Started)
-            || haglet.started;
+        if (HagletField<Coatsink.Common.Haglet.State>.TryRead(state, out var value))
+        {
+            if (value == Coatsink.Common.Haglet.State.Started) return true;
+            if (value == Coatsink.Common.Haglet.State.Stopped || value == Coatsink.Common.Haglet.State.Completed) return false;
+        }
+        return haglet.started;
     }
 
     internal static bool IsLive(UnityEngine.Object obj) =>
@@ -1203,6 +1324,32 @@ internal static unsafe class Il2CppFastRead
         return scale;
     }
 
+    internal static void TransformSetPosition(Transform t, Vector3 value)
+    {
+        IntPtr ptr = t.m_CachedPtr;
+        if (ptr != IntPtr.Zero) Transform.set_position_Injected(ptr, ref value);
+        else t.position = value;
+    }
+
+    internal static void TransformSetLocalScale(Transform t, Vector3 value)
+    {
+        IntPtr ptr = t.m_CachedPtr;
+        if (ptr != IntPtr.Zero) Transform.set_localScale_Injected(ptr, ref value);
+        else t.localScale = value;
+    }
+
+    internal static void TransformSetLocalPosition(Transform t, Vector3 value)
+    {
+        IntPtr ptr = t.m_CachedPtr;
+#if KTC_GAME_250
+        if (ptr != IntPtr.Zero && TransformReads.SetLocalPosition != null)
+            TransformReads.SetLocalPosition(ptr, &value);
+#else
+        if (ptr != IntPtr.Zero) Transform.set_localPosition_Injected(ptr, ref value);
+#endif
+        else t.localPosition = value;
+    }
+
 #if KTC_GAME_250
     private static class TransformReads
     {
@@ -1210,6 +1357,8 @@ internal static unsafe class Il2CppFastRead
             (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::get_localPosition_Injected");
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> LossyScale =
             (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::get_lossyScale_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> SetLocalPosition =
+            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::set_localPosition_Injected");
     }
 #endif
 
@@ -1421,7 +1570,13 @@ internal static unsafe class Il2CppFastRead
         return pullback;
     }
 
-    internal static void InvalidateKnightStyles() => _styleFrame = 0;
+    internal static uint KnightStyleRevision { get; private set; }
+
+    internal static void InvalidateKnightStyles()
+    {
+        _styleFrame = 0;
+        KnightStyleRevision++;
+    }
 
     internal static void InvalidateFrameCache()
     {

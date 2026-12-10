@@ -49,6 +49,8 @@ namespace KingdomEnhancedMod;
 internal static class HeroArcherCloth
 {
     internal const int ChainCount = 2;
+    private const int FaceCount = (HeroArcherClothChain.NodeCount - 1) * HeroArcherScarfGeometry.FacesPerSegment;
+    private const int RasterCapacity = FaceCount * HeroArcherScarfGeometry.RowsPerFace;
 
     /// <summary>肩部相对 sprite pivot 的偏移（像素；pivot 在脚，肩高 14px、中轴后 5px）。</summary>
     private const float ShoulderOffsetPixelsX = -5f;
@@ -113,6 +115,14 @@ internal static class HeroArcherCloth
         internal int[][] RasterRows = new int[ChainCount][];
         internal int[][] RasterLeft = new int[ChainCount][];
         internal int[][] RasterRight = new int[ChainCount][];
+        internal int[][] RasterCounts = new int[ChainCount][];
+#if IL2CPP
+        internal int[][] PrevRows = new int[ChainCount][];
+        internal int[][] PrevLeft = new int[ChainCount][];
+        internal int[][] PrevRight = new int[ChainCount][];
+        internal int[][] PrevCounts = new int[ChainCount][];
+        internal bool[] HasUploadedMesh = new bool[ChainCount];
+#endif
         internal float WindClock;
         internal float LastOrientation;
         internal bool AppliedSecondarySortingOrder;
@@ -132,7 +142,7 @@ internal static class HeroArcherCloth
     {
         try
         {
-            if (parent == null || reference == null) return null;
+            if (!IsLive(parent) || !IsLive(reference)) return null;
 
             Vector3 referenceLocal;
             int sortingLayer;
@@ -143,13 +153,13 @@ internal static class HeroArcherCloth
             try
             {
                 Transform referenceTransform = reference.transform;
-                if (referenceTransform == null) return null;
+                if (!IsLive(referenceTransform)) return null;
+#if IL2CPP && (BIE || ANDROID)
+                referenceLocal = Il2CppFastRead.LocalPosition(referenceTransform);
+#else
                 referenceLocal = referenceTransform.localPosition;
-                sortingLayer = reference.sortingLayerID;
-                sortingOrder = reference.sortingOrder;
-                goLayer = reference.gameObject.layer;
-                flipX = reference.flipX;
-                referenceColor = reference.color;
+#endif
+                ReadReference(reference, out referenceColor, out sortingLayer, out sortingOrder, out goLayer, out flipX);
             }
             catch (Exception)
             {
@@ -214,11 +224,16 @@ internal static class HeroArcherCloth
 
                     Il2CppStructArray<Vector3> vertices = new Il2CppStructArray<Vector3>(HeroArcherScarfGeometry.VertexCount);
                     handle.Vertices[c] = vertices;
-                    int runCapacity = (HeroArcherClothChain.NodeCount - 1)
-                        * HeroArcherScarfGeometry.FacesPerSegment * HeroArcherScarfGeometry.RowsPerFace;
-                    handle.RasterRows[c] = new int[runCapacity];
-                    handle.RasterLeft[c] = new int[runCapacity];
-                    handle.RasterRight[c] = new int[runCapacity];
+                    handle.RasterRows[c] = new int[RasterCapacity];
+                    handle.RasterLeft[c] = new int[RasterCapacity];
+                    handle.RasterRight[c] = new int[RasterCapacity];
+                    handle.RasterCounts[c] = new int[FaceCount];
+#if IL2CPP
+                    handle.PrevRows[c] = new int[RasterCapacity];
+                    handle.PrevLeft[c] = new int[RasterCapacity];
+                    handle.PrevRight[c] = new int[RasterCapacity];
+                    handle.PrevCounts[c] = new int[FaceCount];
+#endif
                     mesh.vertices = vertices; // 空网格会拒绝 colors/triangles：先喂顶点
 #if ANDROID
                     // 保留基准顶点色数组（rgb=调色板像素色、alpha=1）；ApplyAlpha 只在 alpha 变化时
@@ -230,7 +245,7 @@ internal static class HeroArcherCloth
                     mesh.colors = BuildColors(c);
 #endif
                     mesh.triangles = BuildTriangles();
-                    mesh.bounds = new Bounds(new Vector3(0f, -0.4f, 0f), new Vector3(3f, 3f, 1f)); // 固定包围盒：无逐帧 RecalculateBounds
+                    SetBounds(mesh, new Bounds(new Vector3(0f, -0.4f, 0f), new Vector3(3f, 3f, 1f)));
 
                     filter.sharedMesh = mesh;
                     renderer.sharedMaterial = material;
@@ -277,7 +292,7 @@ internal static class HeroArcherCloth
         try
         {
             SpriteRenderer reference = handle.Reference;
-            if (handle.Root == null || reference == null)
+            if (!IsLive(handle.Root) || !IsLive(reference))
             {
                 Destroy(handle);
                 return;
@@ -291,18 +306,12 @@ internal static class HeroArcherCloth
 
             Color color;
             int sortingLayer;
-            int sortingOrder;
-            int secondarySortingOrder;
+            int referenceOrder;
             int goLayer;
             bool flipX;
             try
             {
-                color = reference.color;
-                sortingLayer = reference.sortingLayerID;
-                sortingOrder = reference.sortingOrder - PrimarySortingOffset;
-                secondarySortingOrder = reference.sortingOrder - SecondarySortingOffset;
-                goLayer = reference.gameObject.layer;
-                flipX = reference.flipX;
+                ReadReference(reference, out color, out sortingLayer, out referenceOrder, out goLayer, out flipX);
             }
             catch (Exception)
             {
@@ -330,7 +339,7 @@ internal static class HeroArcherCloth
 
             bool meshesValid = WriteMesh(handle, 0) & WriteMesh(handle, 1);
             ApplyAlpha(handle, color.a);
-            ApplySorting(handle, sortingLayer, sortingOrder, secondarySortingOrder);
+            ApplySorting(handle, sortingLayer, referenceOrder - PrimarySortingOffset, referenceOrder - SecondarySortingOffset);
             ApplyLayer(handle, goLayer);
             ApplyFlip(handle, flipX);
             SetVisible(handle, meshesValid);
@@ -348,8 +357,12 @@ internal static class HeroArcherCloth
     /// </summary>
     internal static void Reorient(Handle handle, float parentScaleX)
     {
-        if (handle == null || !HeroArcherClothMath.IsFinite(parentScaleX) || Math.Abs(parentScaleX)<1e-5f || handle.Reference==null) return;
+        if (handle == null || !HeroArcherClothMath.IsFinite(parentScaleX) || Math.Abs(parentScaleX)<1e-5f || !IsLive(handle.Reference)) return;
+#if IL2CPP && (BIE || ANDROID)
+        bool flip=Il2CppFastRead.SpriteFlipX(handle.Reference);
+#else
         bool flip=handle.Reference.flipX;
+#endif
         float orientation=parentScaleX*(flip?-1f:1f);
         float old=handle.LastOrientation;
         if (old!=0f && old*orientation<0f)
@@ -400,6 +413,14 @@ internal static class HeroArcherCloth
                 handle.RasterRows[c] = null;
                 handle.RasterLeft[c] = null;
                 handle.RasterRight[c] = null;
+                handle.RasterCounts[c] = null;
+#if IL2CPP
+                handle.PrevRows[c] = null;
+                handle.PrevLeft[c] = null;
+                handle.PrevRight[c] = null;
+                handle.PrevCounts[c] = null;
+                handle.HasUploadedMesh[c] = false;
+#endif
 #if ANDROID
                 handle.Colors[c] = null;
 #endif
@@ -423,52 +444,101 @@ internal static class HeroArcherCloth
         HeroArcherClothChain chain = handle.Chains[index];
         Il2CppStructArray<Vector3> vertices = handle.Vertices[index];
         int[] rows = handle.RasterRows[index], left = handle.RasterLeft[index], right = handle.RasterRight[index];
-        if (chain == null || vertices == null || rows == null || left == null || right == null) return false;
-        ClearVertices(vertices);
-        float minX = float.PositiveInfinity, minY = float.PositiveInfinity;
-        float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity;
+        int[] counts = handle.RasterCounts[index];
+        if (chain == null || vertices == null || rows == null || left == null || right == null || counts == null) return false;
+#if IL2CPP
+        int[] prevRows = handle.PrevRows[index], prevLeft = handle.PrevLeft[index], prevRight = handle.PrevRight[index];
+        int[] prevCounts = handle.PrevCounts[index];
+        bool dirty = !handle.HasUploadedMesh[index];
+#endif
         for (int segment = 0; segment < HeroArcherClothChain.NodeCount - 1; segment++)
         {
             if (!HeroArcherScarfGeometry.TrySegment(chain.PointsX, chain.PointsY, segment, index, handle.WindClock, out var band,
                 attachmentBridge: index == 1))
-                return ClearInvalidMesh(handle.Meshes[index], vertices);
+                return ClearInvalidMesh(handle, index);
             for (int face = 0; face < HeroArcherScarfGeometry.FacesPerSegment; face++)
             {
                 int faceIndex = segment * HeroArcherScarfGeometry.FacesPerSegment + face;
                 int slot = faceIndex * HeroArcherScarfGeometry.RowsPerFace;
                 if (!HeroArcherScarfGeometry.TryRasterFace(band, face, rows, left, right, slot, out int count))
-                    return ClearInvalidMesh(handle.Meshes[index], vertices);
-                for (int run = 0; run < count; run++)
-                {
-                    int cell = slot + run;
-                    float x0 = left[cell] / HeroArcherClothMath.PixelsPerUnit;
-                    float x1 = right[cell] / HeroArcherClothMath.PixelsPerUnit;
-                    float y0 = rows[cell] / HeroArcherClothMath.PixelsPerUnit;
-                    float y1 = (rows[cell] + 1) / HeroArcherClothMath.PixelsPerUnit;
-                    int start = cell * 4;
-                    vertices[start] = new Vector3(x0, y0, 0f);
-                    vertices[start + 1] = new Vector3(x1, y0, 0f);
-                    vertices[start + 2] = new Vector3(x0, y1, 0f);
-                    vertices[start + 3] = new Vector3(x1, y1, 0f);
-                    if (x0 < minX) minX = x0;
-                    if (x1 > maxX) maxX = x1;
-                    if (y0 < minY) minY = y0;
-                    if (y1 > maxY) maxY = y1;
-                }
+                    return ClearInvalidMesh(handle, index);
+                counts[faceIndex] = count;
+#if IL2CPP
+                // Fixed slots past count are not part of the silhouette; they are always zero in the mesh.
+                if (!dirty)
+                    dirty = count != prevCounts[faceIndex]
+                        || !rows.AsSpan(slot, count).SequenceEqual(prevRows.AsSpan(slot, count))
+                        || !left.AsSpan(slot, count).SequenceEqual(prevLeft.AsSpan(slot, count))
+                        || !right.AsSpan(slot, count).SequenceEqual(prevRight.AsSpan(slot, count));
+#endif
+            }
+        }
+
+#if IL2CPP
+        if (!dirty) return true;
+        Span<Vector3> output = vertices.AsSpan();
+        output.Clear();
+#else
+        // Managed fixtures link this file against an indexer-only array double.
+        var output = vertices;
+        ClearVertices(vertices);
+#endif
+        float minX = float.PositiveInfinity, minY = float.PositiveInfinity;
+        float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity;
+        for (int face = 0; face < FaceCount; face++)
+        {
+            int slot = face * HeroArcherScarfGeometry.RowsPerFace;
+            for (int run = 0; run < counts[face]; run++)
+            {
+                int cell = slot + run;
+                float x0 = left[cell] / HeroArcherClothMath.PixelsPerUnit;
+                float x1 = right[cell] / HeroArcherClothMath.PixelsPerUnit;
+                float y0 = rows[cell] / HeroArcherClothMath.PixelsPerUnit;
+                float y1 = (rows[cell] + 1) / HeroArcherClothMath.PixelsPerUnit;
+                int start = cell * 4;
+                output[start] = new Vector3(x0, y0, 0f);
+                output[start + 1] = new Vector3(x1, y0, 0f);
+                output[start + 2] = new Vector3(x0, y1, 0f);
+                output[start + 3] = new Vector3(x1, y1, 0f);
+                if (x0 < minX) minX = x0;
+                if (x1 > maxX) maxX = x1;
+                if (y0 < minY) minY = y0;
+                if (y1 > maxY) maxY = y1;
             }
         }
         Mesh mesh = handle.Meshes[index];
-        mesh.vertices = vertices;
-        mesh.bounds = new Bounds(new Vector3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, 0f),
-            new Vector3(maxX - minX, maxY - minY, 1f));
+        mesh.vertices = vertices; // Keeps the IL2CPP handle alive through its borrowed span above.
+        SetBounds(mesh, new Bounds(new Vector3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, 0f),
+            new Vector3(maxX - minX, maxY - minY, 1f)));
+#if IL2CPP
+        rows.AsSpan().CopyTo(prevRows);
+        left.AsSpan().CopyTo(prevLeft);
+        right.AsSpan().CopyTo(prevRight);
+        counts.AsSpan().CopyTo(prevCounts);
+        handle.HasUploadedMesh[index] = true;
+#endif
         return true;
     }
 
-    private static bool ClearInvalidMesh(Mesh mesh, Il2CppStructArray<Vector3> vertices)
+    private static bool ClearInvalidMesh(Handle handle, int index)
     {
+#if IL2CPP
+        handle.HasUploadedMesh[index] = false;
+#endif
+        var mesh = handle.Meshes[index];
+        var vertices = handle.Vertices[index];
         ClearVertices(vertices);
-        if (mesh != null) mesh.vertices = vertices;
+        if (IsLive(mesh)) mesh.vertices = vertices;
         return false;
+    }
+
+    private static void SetBounds(Mesh mesh, Bounds bounds)
+    {
+#if IL2CPP && (BIE || ANDROID)
+        Il2CppFastRead.MeshSetBounds(mesh, bounds);
+#else
+        mesh.bounds = bounds;
+#endif
     }
 
     private static void ClearVertices(Il2CppStructArray<Vector3> vertices)
@@ -522,6 +592,33 @@ internal static class HeroArcherCloth
     // reference 同步（只读原生，只在变化时写自有对象）
     // ============================================================
 
+    private static bool IsLive(UnityEngine.Object obj)
+    {
+#if IL2CPP && (BIE || ANDROID)
+        return Il2CppFastRead.IsLive(obj);
+#else
+        return obj != null;
+#endif
+    }
+
+    private static void ReadReference(SpriteRenderer reference, out Color color, out int sortingLayer,
+        out int sortingOrder, out int goLayer, out bool flipX)
+    {
+#if IL2CPP && (BIE || ANDROID)
+        color = Il2CppFastRead.SpriteColor(reference);
+        sortingLayer = Il2CppFastRead.RendererSortingLayerID(reference);
+        sortingOrder = Il2CppFastRead.RendererSortingOrder(reference);
+        goLayer = Il2CppFastRead.GameObjectLayer(reference.gameObject);
+        flipX = Il2CppFastRead.SpriteFlipX(reference);
+#else
+        color = reference.color;
+        sortingLayer = reference.sortingLayerID;
+        sortingOrder = reference.sortingOrder;
+        goLayer = reference.gameObject.layer;
+        flipX = reference.flipX;
+#endif
+    }
+
     private static void ApplyAlpha(Handle handle, float alpha)
     {
         if (!HeroArcherClothMath.IsFinite(alpha)) return;
@@ -536,7 +633,7 @@ internal static class HeroArcherCloth
         {
             Il2CppStructArray<Color> colors = handle.Colors[c];
             Mesh mesh = handle.Meshes[c];
-            if (colors == null || mesh == null) continue;
+            if (colors == null || !IsLive(mesh)) continue;
             for (int i = 0; i < colors.Length; i++)
             {
                 Color color = colors[i];
@@ -551,7 +648,7 @@ internal static class HeroArcherCloth
         for (int c = 0; c < ChainCount; c++)
         {
             MeshRenderer renderer = handle.Renderers[c];
-            if (renderer != null) renderer.SetPropertyBlock(Tint);
+            if (IsLive(renderer)) renderer.SetPropertyBlock(Tint);
         }
 #endif
     }
@@ -566,9 +663,14 @@ internal static class HeroArcherCloth
         for (int c = 0; c < ChainCount; c++)
         {
             MeshRenderer renderer = handle.Renderers[c];
-            if (renderer == null) continue;
+            if (!IsLive(renderer)) continue;
+#if IL2CPP && (BIE || ANDROID)
+            Il2CppFastRead.RendererSetSortingLayerID(renderer, sortingLayer);
+            Il2CppFastRead.RendererSetSortingOrder(renderer, c == 0 ? primarySortingOrder : secondarySortingOrder);
+#else
             renderer.sortingLayerID = sortingLayer;
             renderer.sortingOrder = c == 0 ? primarySortingOrder : secondarySortingOrder;
+#endif
         }
     }
 
@@ -577,12 +679,23 @@ internal static class HeroArcherCloth
         if (handle.AppliedGoLayer == goLayer) return;
         handle.AppliedGoLayer = goLayer;
         GameObject root = handle.Root;
-        if (root != null) root.layer = goLayer;
+        if (IsLive(root)) SetLayer(root, goLayer);
         for (int c = 0; c < ChainCount; c++)
         {
             MeshRenderer renderer = handle.Renderers[c];
-            if (renderer != null && renderer.gameObject != null) renderer.gameObject.layer = goLayer;
+            if (!IsLive(renderer)) continue;
+            var go = renderer.gameObject;
+            if (IsLive(go)) SetLayer(go, goLayer);
         }
+    }
+
+    private static void SetLayer(GameObject go, int layer)
+    {
+#if IL2CPP && (BIE || ANDROID)
+        Il2CppFastRead.GameObjectSetLayer(go, layer);
+#else
+        go.layer = layer;
+#endif
     }
 
     private static void ApplyFlip(Handle handle, bool flipX)
@@ -590,11 +703,18 @@ internal static class HeroArcherCloth
         if (handle.AppliedFlipX == flipX) return;
         handle.AppliedFlipX = flipX;
         Transform rootTransform = handle.RootTransform;
-        if (rootTransform != null)
+        if (IsLive(rootTransform))
         {
+#if IL2CPP && (BIE || ANDROID)
+            Il2CppFastRead.TransformSetLocalScale(rootTransform, flipX ? new Vector3(-1f, 1f, 1f) : Vector3.one);
+            Vector3 origin = Il2CppFastRead.LocalPosition(handle.Reference.transform);
+            Il2CppFastRead.TransformSetLocalPosition(rootTransform,
+                new Vector3(origin.x + (flipX ? -ShoulderOffsetPixelsX : ShoulderOffsetPixelsX) / 32f, origin.y + ShoulderOffsetPixelsY / 32f, origin.z));
+#else
             rootTransform.localScale = flipX ? new Vector3(-1f, 1f, 1f) : Vector3.one;
             Vector3 origin = handle.Reference.transform.localPosition;
             rootTransform.localPosition = new Vector3(origin.x + (flipX ? -ShoulderOffsetPixelsX : ShoulderOffsetPixelsX) / 32f, origin.y + ShoulderOffsetPixelsY / 32f, origin.z);
+#endif
         }
     }
 
@@ -605,7 +725,12 @@ internal static class HeroArcherCloth
         for (int c = 0; c < ChainCount; c++)
         {
             MeshRenderer renderer = handle.Renderers[c];
-            if (renderer != null) renderer.enabled = visible;
+            if (!IsLive(renderer)) continue;
+#if IL2CPP && (BIE || ANDROID)
+            Il2CppFastRead.RendererSetEnabled(renderer, visible);
+#else
+            renderer.enabled = visible;
+#endif
         }
     }
 
@@ -682,7 +807,7 @@ internal static class HeroArcherCloth
 
     private static void DestroyOwn(UnityEngine.Object target)
     {
-        if (target == null) return;
+        if (!IsLive(target)) return;
         try
         {
             UnityEngine.Object.Destroy(target);

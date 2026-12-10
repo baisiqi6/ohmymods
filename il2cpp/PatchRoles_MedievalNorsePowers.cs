@@ -30,7 +30,8 @@ namespace KingdomEnhancedMod;
 /// - Wallet.Persistent_IBehaviour_ApplyData 原生直写 _currencyAmount 无 clamp：
 ///   不补 SetCurrency（防任意抬容量）；ApplyData postfix 对自身钱包重算目标
 ///   （容量 = max(目标, Coins)，绝不写币数）。
-/// - 节奏：事件 + 主机 Knight.Update 逐帧幂等收敛（关模组也走恢复路径）+
+/// - 节奏：事件 + 主机 Knight.Update 幂等收敛（已收敛对象每 0.25s 复核身份，
+///   设置/风格变动即时失效，北境钱包动态值仍逐帧维护，关模组也走恢复路径）+
 ///   双端 2s 巡检（UnitScanCache 共享缓存）；日志一次性去重。
 /// </summary>
 internal static class PatchRoles_MedievalNorsePowers
@@ -52,6 +53,11 @@ internal static class PatchRoles_MedievalNorsePowers
         internal Knight Knight;
 #if IL2CPP
         internal IntPtr KnightPointer;
+#endif
+#if IL2CPP && !ANDROID && BIE
+        internal IntPtr KnightEnginePointer, WalletPointer, WalletEnginePointer;
+        internal uint ConfigRevision, StyleRevision;
+        internal float NextUpdateCheck;
 #endif
         internal bool BaseCaptured;
 
@@ -76,6 +82,29 @@ internal static class PatchRoles_MedievalNorsePowers
     private static readonly Dictionary<int, KnightPowerState> States = new();
 #if IL2CPP
     private static readonly HashSet<IntPtr> PendingReconcile = new();
+#endif
+#if IL2CPP && !ANDROID && BIE
+    private const float UpdateRefreshSeconds = .25f;
+    private static readonly Dictionary<IntPtr, KnightPowerState> StatesByPtr = new();
+    private static bool _lastEnabled;
+    private static uint _configRevision;
+
+    private static uint GetConfigRevision()
+    {
+        bool enabled = ModConfig.Enabled.Value;
+        if (enabled != _lastEnabled)
+        {
+            _lastEnabled = enabled;
+            unchecked { _configRevision++; }
+        }
+        return _configRevision;
+    }
+
+    private static void RemovePointer(KnightPowerState state)
+    {
+        if (StatesByPtr.TryGetValue(state.KnightPointer, out var owner) && ReferenceEquals(owner, state))
+            StatesByPtr.Remove(state.KnightPointer);
+    }
 #endif
     // ApplyData postfix 反查：自身钱包指针 → 骑士状态键（instanceID）
     private static readonly Dictionary<IntPtr, int> WalletOwners = new();
@@ -127,13 +156,24 @@ internal static class PatchRoles_MedievalNorsePowers
         int id = knight.gameObject.GetInstanceID();
         if (!States.TryGetValue(id, out KnightPowerState state)
             || state.Knight == null
-            || state.Knight.Pointer != knight.Pointer)
+            || state.Knight.Pointer != knight.Pointer
+#if IL2CPP && !ANDROID && BIE
+            || (state.KnightEnginePointer != IntPtr.Zero && state.KnightEnginePointer != knight.m_CachedPtr)
+#endif
+            )
         {
             // 新骑士，或 instanceID 被 Unity 复用给了不同实例：旧记录不可信，重建
             //（基线随 Awake 重新捕获；池复用同实例同指针 → 命中保留分支，基线不丢）
 #if IL2CPP
             if (state != null) PendingReconcile.Remove(state.KnightPointer);
+#if !ANDROID && BIE
+            if (state != null) RemovePointer(state);
+#endif
             state = new KnightPowerState { Knight = knight, KnightPointer = knight.Pointer };
+#if !ANDROID && BIE
+            state.KnightEnginePointer = knight.m_CachedPtr;
+            StatesByPtr[state.KnightPointer] = state;
+#endif
 #else
             state = new KnightPowerState { Knight = knight };
 #endif
@@ -242,6 +282,9 @@ internal static class PatchRoles_MedievalNorsePowers
         try
         {
             KnightPowerState state = GetState(knight);
+#if IL2CPP && !ANDROID && BIE
+            state.NextUpdateCheck = 0f;
+#endif
             RestoreRangeBoost(knight, state);
             RestoreWalletToBaseline(knight, state);
             HideArc(state);
@@ -272,6 +315,11 @@ internal static class PatchRoles_MedievalNorsePowers
             KnightPowerState state = GetState(knight);
             if (!state.BaseCaptured) return;
 
+#if IL2CPP && !ANDROID && BIE
+            state.NextUpdateCheck = 0f;
+            uint configRevision = GetConfigRevision();
+            uint styleRevision = Il2CppFastRead.KnightStyleRevision;
+#endif
             int style = -1;
             bool hasStyle = ModConfig.Enabled.Value
                 && PatchRoles_KnightStyle.TryGetResolvedStyleIndex(knight, out style);
@@ -286,6 +334,25 @@ internal static class PatchRoles_MedievalNorsePowers
             if (!state.RangeBoostApplied && !state.WalletBoostApplied)
                 PendingReconcile.Remove(state.KnightPointer);
 #endif
+#if IL2CPP && !ANDROID && BIE
+            if ((wantRange || wantWallet) && wantRange == state.RangeBoostApplied && wantWallet == state.WalletBoostApplied)
+            {
+                Wallet own = knight._originalWallet;
+                IntPtr walletEngine = ReferenceEquals(own, null) ? IntPtr.Zero : own.m_CachedPtr;
+                // A missing wallet can become registered later. Do not cache an unknown
+                // native identity or a wallet whose ownership could not be validated.
+                if ((ReferenceEquals(own, null) || walletEngine != IntPtr.Zero)
+                    && (!wantWallet || (walletEngine != IntPtr.Zero && OwnsWallet(knight, own))))
+                {
+                    state.KnightEnginePointer = knight.m_CachedPtr;
+                    state.WalletEnginePointer = walletEngine;
+                    state.WalletPointer = ReferenceEquals(own, null) ? IntPtr.Zero : own.Pointer;
+                    state.ConfigRevision = configRevision;
+                    state.StyleRevision = styleRevision;
+                    state.NextUpdateCheck = Il2CppFastRead.TimeNow() + UpdateRefreshSeconds;
+                }
+            }
+#endif
         }
         catch (Exception e)
         {
@@ -293,24 +360,58 @@ internal static class PatchRoles_MedievalNorsePowers
         }
     }
 
-#if IL2CPP
     internal static void ReconcileOnUpdate(Knight knight)
     {
-        if (!Il2CppFastRead.IsLive(knight)) return;
-        if (!PendingReconcile.Contains(knight.Pointer))
+        try
         {
-            int style = ModConfig.Enabled.Value ? Il2CppFastRead.KnightStyle(knight) : -1;
-            if (style != MedievalStyleIndex && style != NorseStyleIndex)
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(knight)) return;
+            IntPtr pointer = knight.Pointer;
+#if !ANDROID && BIE
+            if (StatesByPtr.TryGetValue(pointer, out var cached) && TryFastUpdate(knight, cached)) return;
+#endif
+            if (!PendingReconcile.Contains(pointer))
             {
-                // Reconcile also registers late/replaced own wallets for the ApplyData hook.
-                // Skip the instance-ID read only if that registration already exists or is unnecessary.
-                Wallet own = knight._originalWallet;
-                if (!Il2CppFastRead.IsLive(own)) return;
-                if (WalletOwners.TryGetValue(own.Pointer, out int id) && States.TryGetValue(id, out var state)
-                    && state.KnightPointer == knight.Pointer) return;
+                int style = ModConfig.Enabled.Value ? Il2CppFastRead.KnightStyle(knight) : -1;
+                if (style != MedievalStyleIndex && style != NorseStyleIndex)
+                {
+                    // Reconcile also registers late/replaced own wallets for the ApplyData hook.
+                    // Skip the instance-ID read only if that registration already exists or is unnecessary.
+                    Wallet own = knight._originalWallet;
+                    if (!Il2CppFastRead.IsLive(own)) return;
+                    if (WalletOwners.TryGetValue(own.Pointer, out int id) && States.TryGetValue(id, out var state)
+                        && state.KnightPointer == pointer) return;
+                }
             }
+#else
+            if (knight == null) return;
+#endif
+            Reconcile(knight);
         }
-        Reconcile(knight);
+        catch (Exception e) { LogHookError("update", e); }
+    }
+
+#if IL2CPP && !ANDROID && BIE
+    private static bool TryFastUpdate(Knight knight, KnightPowerState state)
+    {
+        if (state.NextUpdateCheck == 0f || state.KnightEnginePointer == IntPtr.Zero
+            || state.KnightEnginePointer != knight.m_CachedPtr
+            || state.ConfigRevision != GetConfigRevision()
+            || state.StyleRevision != Il2CppFastRead.KnightStyleRevision
+            || !(Il2CppFastRead.TimeNow() < state.NextUpdateCheck)) return false;
+
+        Wallet own = knight._originalWallet;
+        if (ReferenceEquals(own, null))
+            return state.WalletEnginePointer == IntPtr.Zero;
+        IntPtr engine = own.m_CachedPtr;
+        if (engine == IntPtr.Zero || engine != state.WalletEnginePointer || own.Pointer != state.WalletPointer
+            || !WalletOwners.TryGetValue(state.WalletPointer, out int id) || !States.TryGetValue(id, out var owner)
+            || !ReferenceEquals(owner, state)) return false;
+
+        // Currency can move every frame (including an overfilled wallet shrinking
+        // as it spends). Keep the original target/CanGrabCoins reconciliation cadence.
+        if (state.WalletBoostApplied) WriteWalletTargets(knight, own, state, true);
+        return true;
     }
 #endif
 
@@ -865,7 +966,13 @@ internal static class PatchRoles_MedievalNorsePowers
         {
             int id = PruneBuffer[i];
 #if IL2CPP
-            if (States.TryGetValue(id, out var retired)) PendingReconcile.Remove(retired.KnightPointer);
+            if (States.TryGetValue(id, out var retired))
+            {
+                PendingReconcile.Remove(retired.KnightPointer);
+#if !ANDROID && BIE
+                RemovePointer(retired);
+#endif
+            }
 #endif
             States.Remove(id);
             foreach (KeyValuePair<IntPtr, int> walletPair in WalletOwners)
@@ -951,26 +1058,16 @@ public static class Knight_OnDisable_MedievalNorsePowers_Patch
     }
 }
 
+#if ANDROID || !BIE
 /// <summary>主机/单机逐帧幂等收敛（客户端 Knight.Update 原生禁用，由巡检/事件覆盖）。
 /// 关模组不早退——恢复路径必须在 Update 上可达。</summary>
 [HarmonyPatch(typeof(Knight), "Update")]
 public static class Knight_Update_MedievalNorsePowers_Patch
 {
     [HarmonyPostfix]
-    private static void Postfix(Knight __instance)
-    {
-#if !ANDROID && BIE
-        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd);
-#endif
-#if IL2CPP
-        try { PatchRoles_MedievalNorsePowers.ReconcileOnUpdate(__instance); }
-#else
-        if (__instance == null) return;
-        try { PatchRoles_MedievalNorsePowers.Reconcile(__instance); }
-#endif
-        catch (Exception e) { PatchRoles_MedievalNorsePowers.LogHookError("update", e); }
-    }
+    private static void Postfix(Knight __instance) => PatchRoles_MedievalNorsePowers.ReconcileOnUpdate(__instance);
 }
+#endif
 
 /// <summary>原生判定为 false 时的中世纪放宽（仅 Enabled+世界权威+style 0+强化已生效）。</summary>
 [HarmonyPatch(typeof(Knight), "ShouldSlash")]

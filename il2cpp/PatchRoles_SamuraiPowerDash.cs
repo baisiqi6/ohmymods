@@ -133,6 +133,12 @@ internal static class PatchRoles_SamuraiPowerDash
 #endif
     }
 
+    internal static void OnKnightUpdatePrefix(Knight knight)
+    {
+        OnKnightObserved?.Invoke(knight);
+        BeforeNativeUpdate(knight);
+    }
+
     internal static void BeforeNativeUpdate(Knight knight)
     {
         try
@@ -509,25 +515,14 @@ internal static class PatchRoles_SamuraiPowerDash
     }
 }
 
+#if ANDROID || !BIE
 [HarmonyPatch(typeof(Knight), "Update")]
 internal static class Knight_Update_SamuraiPowerDash_Patch
 {
-    private static void Prefix(Knight __instance)
-    {
-#if !ANDROID && BIE
-        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd);
-#endif
-        PatchRoles_SamuraiPowerDash.OnKnightObserved?.Invoke(__instance);
-        PatchRoles_SamuraiPowerDash.BeforeNativeUpdate(__instance);
-    }
-    private static void Postfix(Knight __instance)
-    {
-#if !ANDROID && BIE
-        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd);
-#endif
-        PatchRoles_SamuraiPowerDash.Tick(__instance);
-    }
+    private static void Prefix(Knight __instance) => PatchRoles_SamuraiPowerDash.OnKnightUpdatePrefix(__instance);
+    private static void Postfix(Knight __instance) => PatchRoles_SamuraiPowerDash.Tick(__instance);
 }
+#endif
 
 [HarmonyPatch(typeof(Knight), "OnDisable")]
 internal static class Knight_OnDisable_SamuraiPowerDash_Patch

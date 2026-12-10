@@ -55,9 +55,12 @@ internal static class HeroArcherTowerPolicy
     {
         try
         {
-            if (Releases.Count != 0 && !HeroArcherRuntime.Enabled) { Releases.Clear(); return; }
+            bool hasReleases = Releases.Count != 0;
+            if (hasReleases && !HeroArcherRuntime.Enabled) { Releases.Clear(); return; }
             if (ReferenceEquals(archer, null)) return;
-            if (!HeroRecruitment.IsPurchased(archer))
+            bool purchased = HeroRecruitment.IsPurchased(archer);
+            if (!hasReleases && !purchased) return;
+            if (!purchased)
             {
                 // Only a previously released actor can own a retry receipt.
                 foreach (var pair in Releases)

@@ -387,9 +387,17 @@ internal static class HeroArcherVisuals
                 for (int i = 0; i < renderers.Length; i++)
                 {
                     MeshRenderer renderer = renderers[i];
+#if IL2CPP && !ANDROID
+                    if (!Il2CppFastRead.IsLive(renderer)) return false;
+                    if (Il2CppFastRead.RendererSortingLayerID(renderer) != layer)
+                        Il2CppFastRead.RendererSetSortingLayerID(renderer, layer);
+                    if (Il2CppFastRead.RendererSortingOrder(renderer) != order)
+                        Il2CppFastRead.RendererSetSortingOrder(renderer, order);
+#else
                     if (renderer == null) return false;
                     renderer.sortingLayerID = layer;   // 与自有 body 相同：同队列按深度排序，不再用旧 -1/-2
                     renderer.sortingOrder = order;
+#endif
                 }
                 return true;
             }
@@ -807,22 +815,37 @@ internal static class HeroArcherVisuals
         try
         {
             // 原生隐藏（SetHideStatus / 石化清理等）时英雄一并隐藏；原生恢复可见时跟着恢复。
-#if IL2CPP
+#if IL2CPP && !ANDROID
             bool nativeEnabled = Il2CppFastRead.RendererEnabled(native);
-#if ANDROID
+            if (Il2CppFastRead.RendererEnabled(own) != nativeEnabled)
+                Il2CppFastRead.RendererSetEnabled(own, nativeEnabled);
+            int layer = Il2CppFastRead.RendererSortingLayerID(native);
+            int order = Il2CppFastRead.RendererSortingOrder(native);
+            if (Il2CppFastRead.RendererSortingLayerID(own) != layer)
+                Il2CppFastRead.RendererSetSortingLayerID(own, layer);
+            if (Il2CppFastRead.RendererSortingOrder(own) != order)
+                Il2CppFastRead.RendererSetSortingOrder(own, order);
+            bool flipX = Il2CppFastRead.SpriteFlipX(native), flipY = Il2CppFastRead.SpriteFlipY(native);
+            if (Il2CppFastRead.SpriteFlipX(own) != flipX) Il2CppFastRead.SpriteSetFlipX(own, flipX);
+            if (Il2CppFastRead.SpriteFlipY(own) != flipY) Il2CppFastRead.SpriteSetFlipY(own, flipY);
+            Color color = Il2CppFastRead.SpriteColor(native), current = Il2CppFastRead.SpriteColor(own);
+            if (current.r != color.r || current.g != color.g || current.b != color.b || current.a != color.a)
+                Il2CppFastRead.SpriteSetColor(own, color);
+            if (Il2CppFastRead.IsLive(state.Root) && Il2CppFastRead.IsLive(state.NativeObject))
+            {
+                int objectLayer = Il2CppFastRead.GameObjectLayer(state.NativeObject);
+                if (Il2CppFastRead.GameObjectLayer(state.Root) != objectLayer)
+                    Il2CppFastRead.GameObjectSetLayer(state.Root, objectLayer);
+            }
+#elif IL2CPP
+            bool nativeEnabled = Il2CppFastRead.RendererEnabled(native);
             // Android 2.4：我们的隐藏写在共享 enabled 上。HidNative 表示当前不可见是我们写下的，
             // 此时不能把它当成「原生隐藏」而把自有 renderer 也关掉；其余情况仍跟随 native.enabled
             // （原生可见性 / SetHideStatus）。
             own.enabled = state.HidNative || nativeEnabled;
-#else
-            own.enabled = nativeEnabled;
-#endif
             own.sortingLayerID = Il2CppFastRead.RendererSortingLayerID(native);
             own.sortingOrder = Il2CppFastRead.RendererSortingOrder(native);
             own.flipX = Il2CppFastRead.SpriteFlipX(native);
-#if !ANDROID
-            own.flipY = Il2CppFastRead.SpriteFlipY(native);
-#endif
             IntPtr nativePtr = native.m_CachedPtr, ownPtr = own.m_CachedPtr;
             if (nativePtr != IntPtr.Zero && ownPtr != IntPtr.Zero)
             {
@@ -870,8 +893,12 @@ internal static class HeroArcherVisuals
         }
         try
         {
+#if IL2CPP && !ANDROID
+            Il2CppFastRead.CopySharedMaterialIfChanged(native, own);
+#else
             Material shared = native.sharedMaterial;
             if (shared != null) own.sharedMaterial = shared;
+#endif
         }
         catch (Exception)
         {
@@ -910,7 +937,11 @@ internal static class HeroArcherVisuals
     {
         SpriteRenderer native = state.Native;
         SpriteRenderer own = state.Own;
+#if IL2CPP && !ANDROID
+        if (!Il2CppFastRead.IsLive(native) || !Il2CppFastRead.IsLive(own)) return;
+#else
         if (native == null || own == null) return;
+#endif
 
         HeroArcherNativeAction previousAction = state.LastAction;
         float previousNt = state.LastNt;
@@ -939,10 +970,15 @@ internal static class HeroArcherVisuals
         bool nativeForceOff;
         try
         {
+#if IL2CPP && !ANDROID
+            nativeEnabled = Il2CppFastRead.RendererEnabled(native);
+            nativeForceOff = Il2CppFastRead.RendererForceRenderingOff(native);
+#else
             nativeEnabled = native.enabled;
             // PC 原表达式为 native.forceRenderingOff；Android 2.4 无该 ICall，映射为共享 enabled 的
             // 「不可见」判定（诊断字段 forceoff 在 Android 上即该共享隐藏位，见 ReportNativeEvent）。
             nativeForceOff = AndroidUnityCompat.IsHidden(native);
+#endif
         }
         catch (Exception)
         {
@@ -978,7 +1014,11 @@ internal static class HeroArcherVisuals
             try
             {
                 state.HidNative = true; // Record responsibility before a setter can partly apply then throw.
+#if IL2CPP && !ANDROID
+                Il2CppFastRead.RendererSetForceRenderingOff(native, true);
+#else
                 AndroidUnityCompat.Hide(native);
+#endif
             }
             catch (Exception)
             {
@@ -1034,7 +1074,11 @@ internal static class HeroArcherVisuals
         {
             try
             {
+#if IL2CPP && !ANDROID
+                if (!Il2CppFastRead.RendererEnabled(own)) Il2CppFastRead.RendererSetEnabled(own, true);
+#else
                 own.enabled = true;
+#endif
             }
             catch (Exception)
             {
@@ -1045,7 +1089,12 @@ internal static class HeroArcherVisuals
 
         if (!show)
         {
+#if IL2CPP && !ANDROID
+            try { if (Il2CppFastRead.RendererEnabled(own)) Il2CppFastRead.RendererSetEnabled(own, false); }
+            catch (Exception) { }
+#else
             try { own.enabled = false; } catch (Exception) { }   // 原生 enabled=false（SetHideStatus）→ 跟随隐藏，绝不强行显示
+#endif
             state.LastAction = sample.Action;
             // 只有「需要让原生显现」的挂起才归还隐藏；原生本就不可见（NativeHidden）时保留凭据，
             // 避免原生短暂不可见期间来回抢/放造成闪烁。
@@ -1254,7 +1303,11 @@ internal static class HeroArcherVisuals
 
     private static Animator ReadAnimator(Archer archer)
     {
+#if IL2CPP && !ANDROID
+        try { return Il2CppFastRead.IsLive(archer) ? archer._animator : null; }
+#else
         try { return archer != null ? archer._animator : null; }
+#endif
         catch (Exception) { return null; }
     }
 
@@ -1277,10 +1330,18 @@ internal static class HeroArcherVisuals
             if (body == null) return false;
 #endif
             float scaleY = HeroArcherMotion.CurrentVisualScaleY;
+#if IL2CPP && !ANDROID
+            SetLocalScaleIfChanged(body, new Vector3(HeroArcherMotion.VisualScale, scaleY, 1f));
+#else
             body.localScale = new Vector3(HeroArcherMotion.VisualScale, scaleY, 1f);
+#endif
 
             HeroArcherCloth.Handle cloth = state.Cloth;
+#if IL2CPP && !ANDROID
+            if (cloth == null || !Il2CppFastRead.IsLive(cloth.RootTransform)) return false;
+#else
             if (cloth == null || cloth.RootTransform == null) return false;
+#endif
 #if IL2CPP
             bool flip = Il2CppFastRead.IsLive(state.Own) && Il2CppFastRead.SpriteFlipX(state.Own);
             Vector3 origin = Il2CppFastRead.LocalPosition(body);
@@ -1293,11 +1354,25 @@ internal static class HeroArcherVisuals
             // must never be interpreted as the native 31-pose atlas indices.
             float lift = (state.LastLeisureFrame >= 0 ? 0 : HeroArcherPoseAtlas.TorsoLiftPixels(state.LastFrame))
                 * scaleY / HeroArcherPoseAtlas.PixelsPerUnit;
+#if IL2CPP && !ANDROID
+            Transform clothRoot = cloth.RootTransform;
+            Vector3 oldPosition = Il2CppFastRead.LocalPosition(clothRoot);
+            float y = anchor.y + lift;
+            // ApplyHeroPlane owns final world Z. Do not reset it only to set it again
+            // when the parent basis proves local Z cannot affect world XY.
+            if (oldPosition.x != anchor.x || oldPosition.y != y
+                || (oldPosition.z != origin.z
+                    && !(float.IsFinite(oldPosition.z) && float.IsFinite(origin.z) && IndependentDepth(clothRoot))))
+                Il2CppFastRead.TransformSetLocalPosition(clothRoot, new Vector3(anchor.x, y, origin.z));
+            SetLocalScaleIfChanged(clothRoot, new Vector3(
+                flip ? -HeroArcherMotion.VisualScale : HeroArcherMotion.VisualScale, scaleY, 1f));
+#else
             cloth.RootTransform.localPosition = new Vector3(anchor.x, anchor.y + lift, origin.z);
             cloth.RootTransform.localScale = new Vector3(
                 flip ? -HeroArcherMotion.VisualScale : HeroArcherMotion.VisualScale,
                 scaleY,
                 1f);
+#endif
             return true;
         }
         catch (Exception)
@@ -1305,6 +1380,26 @@ internal static class HeroArcherVisuals
             return false; // Caller removes the entire owned visual if any scale write fails.
         }
     }
+
+#if IL2CPP && !ANDROID
+    private static void SetLocalScaleIfChanged(Transform target, Vector3 scale)
+    {
+        Vector3 current = Il2CppFastRead.LocalScale(target);
+        if (current.x != scale.x || current.y != scale.y || current.z != scale.z)
+            Il2CppFastRead.TransformSetLocalScale(target, scale);
+    }
+
+    private static bool IndependentDepth(Transform target)
+    {
+        Transform parent = target.parent;
+        if (!Il2CppFastRead.IsLive(parent)) return false;
+        IntPtr ptr = parent.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return false;
+        Transform.get_localToWorldMatrix_Injected(ptr, out Matrix4x4 matrix);
+        return matrix.m02 == 0f && matrix.m12 == 0f && matrix.m20 == 0f && matrix.m21 == 0f
+            && float.IsFinite(matrix.m22) && matrix.m22 != 0f;
+    }
+#endif
 
     private static SpriteRenderer FindNativeRenderer(Archer archer)
     {

@@ -708,9 +708,38 @@ internal static class MusketeerVisuals
     {
         SpriteRenderer native = state.Native;
         SpriteRenderer own = state.Own;
+#if IL2CPP && !ANDROID
+        if (!Il2CppFastRead.IsLive(native) || !Il2CppFastRead.IsLive(own)) return;
+#else
         if (native == null || own == null) return;
+#endif
         try
         {
+#if IL2CPP && !ANDROID
+            bool enabled = state.HidNative || Il2CppFastRead.RendererEnabled(native);
+            if (Il2CppFastRead.RendererEnabled(own) != enabled) Il2CppFastRead.RendererSetEnabled(own, enabled);
+            int sortingLayer = Il2CppFastRead.RendererSortingLayerID(native);
+            if (Il2CppFastRead.RendererSortingLayerID(own) != sortingLayer)
+                Il2CppFastRead.RendererSetSortingLayerID(own, sortingLayer);
+            int order = Il2CppFastRead.RendererSortingOrder(native);
+            if (Il2CppFastRead.RendererSortingOrder(own) != order) Il2CppFastRead.RendererSetSortingOrder(own, order);
+            bool flipX = Il2CppFastRead.SpriteFlipX(native);
+            if (Il2CppFastRead.SpriteFlipX(own) != flipX) Il2CppFastRead.SpriteSetFlipX(own, flipX);
+            bool flipY = Il2CppFastRead.SpriteFlipY(native);
+            if (Il2CppFastRead.SpriteFlipY(own) != flipY) Il2CppFastRead.SpriteSetFlipY(own, flipY);
+            Color color = Il2CppFastRead.SpriteColor(native);
+            Color current = Il2CppFastRead.SpriteColor(own);
+            if (current.r != color.r || current.g != color.g || current.b != color.b || current.a != color.a)
+                Il2CppFastRead.SpriteSetColor(own, color);
+            GameObject ownObject = state.Root;
+            GameObject nativeObject = native.gameObject;
+            if (Il2CppFastRead.IsLive(ownObject) && Il2CppFastRead.IsLive(nativeObject))
+            {
+                int layer = Il2CppFastRead.GameObjectLayer(nativeObject);
+                if (Il2CppFastRead.GameObjectLayer(ownObject) != layer)
+                    Il2CppFastRead.GameObjectSetLayer(ownObject, layer);
+            }
+#else
             // PC 原式：own.enabled = native.enabled（原生隐藏时跟随，恢复时跟着恢复）。
             // Android 2.4：我们的隐藏写在共享 enabled 上，原生 enabled=false 可能正是我们刚写下的
             // 隐藏，不能因此关掉自有 renderer；HidNative 表示隐藏是我们写的。PC 下 HidNative 时
@@ -730,6 +759,7 @@ internal static class MusketeerVisuals
             GameObject nativeObject = native.gameObject;
             if (ownObject != null && nativeObject != null && ownObject.layer != nativeObject.layer)
                 ownObject.layer = nativeObject.layer;
+#endif
         }
         catch (Exception)
         {
@@ -737,8 +767,12 @@ internal static class MusketeerVisuals
         }
         try
         {
+#if IL2CPP && !ANDROID
+            Il2CppFastRead.CopySharedMaterialIfChanged(native, own);
+#else
             Material shared = native.sharedMaterial;
             if (shared != null) own.sharedMaterial = shared;
+#endif
         }
         catch (Exception)
         {

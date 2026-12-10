@@ -168,7 +168,13 @@ namespace UnityEngine
 
     public sealed class Mesh : Object
     {
-        public Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3> vertices;
+        private Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3> _vertices;
+        public int VertexWrites;
+        public Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3> vertices
+        {
+            get => _vertices;
+            set { _vertices = value; VertexWrites++; }
+        }
         private Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Color> _colors;
         /// <summary>mesh.colors 提交次数（Android 断言：alpha 只在变化时重新提交同一数组）。</summary>
         public int ColorWrites;
@@ -178,7 +184,13 @@ namespace UnityEngine
             set { _colors = value; ColorWrites++; }
         }
         public Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<int> triangles;
-        public Bounds bounds;
+        private Bounds _bounds;
+        public int BoundsWrites;
+        public Bounds bounds
+        {
+            get => _bounds;
+            set { _bounds = value; BoundsWrites++; }
+        }
         public bool dynamic;
 
         public void MarkDynamic() => dynamic = true;

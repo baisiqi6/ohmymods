@@ -8,7 +8,7 @@ namespace KingdomEnhancedMod;
 
 /// <summary>
 /// Existing registry API and shield queue. Scale ownership lives in GreekScaleScope;
-/// Mover may skip native scale writes while paused, so its postfix also restores scope exits.
+/// LateUpdate repairs active mover scales; GreekScaleScope.Tick handles scope transitions.
 /// </summary>
 public class ScaleRegistryHolder : MonoBehaviour
 {
@@ -564,6 +564,7 @@ public static class NpcShieldUser_RPCRegistration_Patch
     }
 }
 
+#if !BIE || ANDROID
 [HarmonyPatch(typeof(Mover))]
 public static class Mover_Update_Patch
 {
@@ -571,12 +572,10 @@ public static class Mover_Update_Patch
     [HarmonyPostfix]
     public static void Mover_Update_Postfix(Mover __instance)
     {
-#if !ANDROID && BIE
-        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
-#endif
         GreekScaleScope.Maintain(__instance);
     }
 }
+#endif
 
 [HarmonyPatch(typeof(WarriorPeasant))]
 public static class WarriorPeasant_OnEnable_Patch

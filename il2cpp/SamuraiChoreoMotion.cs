@@ -23,7 +23,7 @@ namespace KingdomEnhancedMod;
 /// - 到达以实际坐标判定（容差 0.0625，与原生 Mover.PositionEpsilon 同级）：出程实际到点
 ///   才转腿，返程实际到点才完成；腿窗口到期或连续无进展（受阻）都结束整次动作交还原生，
 ///   不用时限冒充到达、不强行第二腿（对旧 out-deadline 转身行为的有意修正）。
-/// - Mover.Update 消费让位由 <see cref="Mover_Update_SamuraiChoreo_Patch"/> 的窄 prefix
+/// - Mover.Update 消费让位由 <see cref="BeforeMoverUpdate"/> 的窄门
 ///   承担：只有行程自己的 Mover 指针被跳过；Knight.Update 从不被压制。
 ///
 /// 有意保留的既有契约：触发门/距离 7/速度 18/白色残影/姿态恢复保持不变；触发冷却自
@@ -119,6 +119,7 @@ internal static class SamuraiChoreoMotion
 
     /// <summary>仅诊断用：当前在跑的行程数。</summary>
     internal static int ActiveCount => TripsByOwner.Count;
+    internal static bool HasActiveYields => TripsByMover.Count != 0;
 
     /// <summary>身份校验后的活动行程（实例号复用/owner 不符时为 null）。</summary>
     internal static Trip ActiveTrip(Knight knight)
@@ -228,6 +229,9 @@ internal static class SamuraiChoreoMotion
             catch (Exception e) { LogOnce("start-facing", e); }
             TripsByOwner[knight.gameObject.GetInstanceID()] = trip;
             TripsByMover[mover.Pointer.ToInt64()] = trip;
+#if BIE && !ANDROID
+            EntityUpdateDispatch.NotifyMoverDemand();
+#endif
             return true;
         }
         catch (Exception e)
@@ -235,6 +239,25 @@ internal static class SamuraiChoreoMotion
             LogOnce("start", e);
             if (trip != null) Close(trip, "start-failed");
             return false;
+        }
+    }
+
+    // Replay only the two native timers when skipping Mover.Update. Motion and animation
+    // remain owned by the active choreo trip.
+    internal static bool BeforeMoverUpdate(Mover mover)
+    {
+        try
+        {
+            if (!Yields(mover)) return true;
+            if (mover._pauseTimeout > 0f) mover._pauseTimeout -= Time.deltaTime;
+            if (mover._multiplierTimeout > 0f) mover._multiplierTimeout -= Time.deltaTime;
+            else mover._multiplier = 1f;
+            return false;
+        }
+        catch (Exception e)
+        {
+            LogPrefixFailure(e);
+            return true;
         }
     }
 
@@ -817,43 +840,12 @@ internal sealed class SamuraiChoreoDriver : MonoBehaviour
     private void FixedUpdate() => SamuraiChoreoMotion.FixedStep(gameObject);
 }
 
-/// <summary>
-/// 窄消费让位 prefix（2026-09-27 审查钉死）：只有当 __instance 指针属于当前行程才返回 false。
-/// Harmony 语义（写准确，防未来误判）：
-/// 1) 返回 false 会跳过【原方法，以及后续会影响原执行的 prefix】——执行顺序由 Harmony 排序
-///    决定而非注册先后，简单只读 prefix 仍可能照常运行；本文件不对未知其它 patch 作全局保证。
-/// 2) postfix/finalizer 不受跳过影响、照常执行——因此 PatchRoles_Worker 的
-///    Mover_Update_Patch（postfix: GreekScaleScope.Maintain，未注册缩放的武士为 no-op）与
-///    Mover_Update_DeadlandsSpeed_Patch 的 finalizer（其武士分支拒绝 → __state.Applied=false
-///    时 no-op）都不会被本 prefix 的错误前提破坏。Priority.Last 保证 DeadlandsSpeed 的
-///    prefix（void 返回，先跑）已经把 __state 判定完毕。
-/// 被跳过的 Mover.Update 只回放它开头的两条计时语义（真实 2.4 反编译：_pauseTimeout 按
-/// Time.deltaTime 衰减；_multiplierTimeout>0 时衰减，否则 _multiplier=1）——这是被跳过函数的
-/// 时间账务，不是重申 goal，也不复制移动/朝向/动画逻辑。PowerSlash 期间 Speed 冻结（跳过
-/// Mover.Update 的结构后果）是已审接受偏差，本 prefix 不补写 Speed。
-/// </summary>
+#if !BIE || ANDROID
 [HarmonyPatch(typeof(Mover), "Update")]
 internal static class Mover_Update_SamuraiChoreo_Patch
 {
     [HarmonyPrefix]
     [HarmonyPriority(Priority.Last)]
-    private static bool Prefix(Mover __instance)
-    {
-#if !ANDROID && BIE
-        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
-#endif
-        try
-        {
-            if (!SamuraiChoreoMotion.Yields(__instance)) return true;
-            if (__instance._pauseTimeout > 0f) __instance._pauseTimeout -= Time.deltaTime;
-            if (__instance._multiplierTimeout > 0f) __instance._multiplierTimeout -= Time.deltaTime;
-            else __instance._multiplier = 1f;
-            return false;
-        }
-        catch (Exception e)
-        {
-            SamuraiChoreoMotion.LogPrefixFailure(e);
-            return true;
-        }
-    }
+    private static bool Prefix(Mover __instance) => SamuraiChoreoMotion.BeforeMoverUpdate(__instance);
 }
+#endif
