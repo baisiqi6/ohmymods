@@ -2,7 +2,7 @@ using System.Collections;
 using KingdomEnhancedMod;
 namespace HarmonyLib
 {
- [AttributeUsage(AttributeTargets.Class|AttributeTargets.Method,AllowMultiple=true)]public class HarmonyPatch:Attribute{public HarmonyPatch(Type type,string name){}public HarmonyPatch(Type type){} }
+ [AttributeUsage(AttributeTargets.Class|AttributeTargets.Method,AllowMultiple=true)]public class HarmonyPatch:Attribute{public HarmonyPatch(Type type,string name){}public HarmonyPatch(Type type,string name,Type[] args){}public HarmonyPatch(Type type){} }
  public class HarmonyPostfix:Attribute{}public class HarmonyPrefix:Attribute{}
 }
 namespace UnityEngine
@@ -14,6 +14,7 @@ namespace UnityEngine
   public static bool operator ==(Object a,Object b)=>ReferenceEquals(a,b)||((a is null||a.Destroyed)&&(b is null||b.Destroyed));public static bool operator !=(Object a,Object b)=>!(a==b);
   public override bool Equals(object obj)=>ReferenceEquals(this,obj);public override int GetHashCode()=>Pointer.GetHashCode();
   public static void Destroy(Object obj){obj.Destroyed=true;}
+  public static GameObject Instantiate(GameObject prefab,Vector3 pos,Quaternion rot,Transform layer)=>Pool.SpawnExact(prefab,pos,rot,layer);
   public static T[] FindObjectsOfType<T>(){Scene.Scans++;if(typeof(T)==typeof(Cat))return Scene.Cats.Where(x=>x.gameObject.activeInHierarchy).Cast<T>().ToArray();if(typeof(T)==typeof(Farmhouse))return Scene.Farms.Where(x=>x.gameObject.activeInHierarchy).Cast<T>().ToArray();throw new Exception("unexpected scene scan");}
  }
  public class Component:Object{public GameObject gameObject;public Transform transform=>gameObject.transform;public bool enabled=true;public bool isActiveAndEnabled=>enabled&&gameObject.activeInHierarchy;public T GetComponent<T>() where T:class=>gameObject.GetComponent<T>();}
@@ -33,10 +34,10 @@ namespace UnityEngine
  }
  public class TestScene{public int handle=1;public bool Valid=true;public bool IsValid()=>Valid;}
  public struct Vector3{public float x,y,z;public Vector3(float x,float y=0,float z=0){this.x=x;this.y=y;this.z=z;}public static Vector3 one=>new(1,1,1);}
- public struct Vector2{public float x,y;public Vector2(float x,float y=0){this.x=x;this.y=y;}}
+ public struct Vector2{public static Vector2 zero=>default;public float x,y;public Vector2(float x,float y=0){this.x=x;this.y=y;}}
  public struct Bounds{public Vector3 extents;}
  public struct Rect{public float xMin,xMax;public Rect(float min,float max){xMin=min;xMax=max;}}
- public class Rigidbody2D:Component{public Vector2 velocity;public Vector2 linearVelocity=>velocity;}
+ public class Rigidbody2D:Component{public Vector2 velocity,position;public Vector2 linearVelocity=>velocity;}
  public class Collider2D:Component{public bool Throw;public Bounds Value=new(){extents=new(.25f)};public Bounds bounds{get{if(Throw)throw new Exception("bounds unreadable");return Value;}}}
  public static class Mathf{public static float Clamp(float value,float min,float max)=>value<min?min:value>max?max:value;public static bool Approximately(float a,float b)=>MathF.Abs(a-b)<.00001f;public static float Abs(float value)=>MathF.Abs(value);}
  public static class Time{public static float time=100,timeScale=1;}
@@ -46,14 +47,20 @@ namespace UnityEngine
  {
   public static Func<string,Object> LoadOverride;
   public static T Load<T>(string path) where T:class=>LoadOverride?.Invoke(path) as T;
+  public static T[] LoadAll<T>(string path) where T:class=>Array.Empty<T>();
  }
 }
 public enum Side{Left=-1,Right=1}
-public class Game{public enum State{Playing,Menu,Loading}public State state=State.Playing;}
+public class Game:UnityEngine.Object{public enum State{Playing,Menu,Loading}public State state=State.Playing;}
 public class IslandSaveData{public static bool isSavingGame;public static IslandSaveData CurrentlySavingIsland;}
-public class Managers{public static Managers Inst;public World world;public Kingdom kingdom;public Game game=new();public Holder holder=new();}
+public class Managers{public static Managers Inst;public World world;public Kingdom kingdom;public Game game=new();public Holder holder=new();public PoolManager pools=new();}
 public class World:UnityEngine.MonoBehaviour{public UnityEngine.Transform gameLayer;public void OnLevelLoaded(){}}
-public class Kingdom:UnityEngine.MonoBehaviour{public float Left=-30,Right=30;public float GetBorderSideIntact(Side side)=>side==Side.Left?Left:Right;}
+public class Sided<T>{public T left,right;}
+public class Kingdom:UnityEngine.MonoBehaviour
+{
+ public Sided<UnityEngine.GameObject> intactWall=new(){left=new(),right=new()};
+ public float Left=-30,Right=30;public float GetBorderSideIntact(Side side)=>side==Side.Left?Left:Right;
+}
 public class Farmhouse:UnityEngine.MonoBehaviour{public List<Farmland> farmlands=new();}
 public class Farmland:UnityEngine.Component{public Farmhouse farmhouse;}
 public class GAPS:UnityEngine.Component{public UnityEngine.Rect Region;public bool Throw;public Action OnRead;public UnityEngine.Rect GetRegion(){OnRead?.Invoke();if(Throw)throw new Exception("GAPS unreadable");return Region;}}
@@ -66,8 +73,20 @@ public class Mover:UnityEngine.Component
  public static float PositionEpsilon=.0625f;public GoalMode goalMode;public UnityEngine.GameObject _goalObject;public float _goalPosition,_goalSpeed,_goalOffset,_pauseTimeout;public OffsetMode _goalOffsetMode;
  public UnityEngine.Rigidbody2D rigidbody;public bool movingToGoal;public int SetCalls,Stops;public bool ThrowSet,ThrowStop;public Action OnSet;
  public bool IsPaused()=>_pauseTimeout>0;
- public object SetGoal(float goal,float speed){SetCalls++;OnSet?.Invoke();if(ThrowSet)throw new Exception("set failure");goalMode=GoalMode.Position;_goalPosition=goal;_goalSpeed=speed;_goalObject=null;movingToGoal=true;return new object();}
- public void ObjectGoal(UnityEngine.GameObject goal,float speed,float offset=.2f,OffsetMode mode=OffsetMode.Distance){goalMode=GoalMode.Object;_goalObject=goal;_goalSpeed=speed;_goalOffset=offset;_goalOffsetMode=mode;movingToGoal=true;}
+ public Coatsink.Common.Wait SetGoal(float goal,float speed)
+ {
+  if(!Mover_PositionGoal_FarmCat_Patch.Prefix(this,ref goal))return null;
+  SetCalls++;OnSet?.Invoke();if(ThrowSet)throw new Exception("set failure");
+  goalMode=GoalMode.Position;_goalPosition=goal;_goalSpeed=speed;_goalObject=null;movingToGoal=true;return Coatsink.Common.Wait.Native;
+ }
+ public int NativeObjectCalls;
+ public Coatsink.Common.Wait SetGoal(UnityEngine.GameObject goal,float speed,float offset=.2f,OffsetMode mode=OffsetMode.Distance)
+ {
+  Coatsink.Common.Wait wait=null;
+  if(!Mover_ObjectGoal_FarmCat_Patch.Prefix(this,goal,speed,offset,mode,ref wait))return wait;
+  NativeObjectCalls++;goalMode=GoalMode.Object;_goalObject=goal;_goalSpeed=speed;_goalOffset=offset;_goalOffsetMode=mode;movingToGoal=true;
+  return Coatsink.Common.Wait.Native;
+ }
  public void Stop(){Stops++;Trace.Add("Stop");if(ThrowStop)throw new Exception("stop failure");goalMode=GoalMode.Off;movingToGoal=false;}
  public static List<string> Trace=new();
 }
@@ -98,7 +117,9 @@ public class Cat:UnityEngine.MonoBehaviour
  public float nextPlayWithCoinTime{get=>PlayStamp;set{PlayWrites++;PlayStamp=value;}}
  public float nextCatchMouseTime{get=>MouseStamp;set{MouseWrites++;MouseStamp=value;}}
  public void SetColor(UnityEngine.Color color){}
- public void OnEnable(){}public void OnDisable(){}public void Update(){fsm.Update();fsm.StepCoroutine();}
+ public void OnEnable(){}public void OnDisable(){}
+ public bool ShouldFlee(){bool result=false;return Cat_ShouldFlee_FarmCat_Patch.Prefix(this,ref result)||result;}
+ public void Update(){fsm.Update();fsm.StepCoroutine();}
  public void ResetPlayCoin(){ResetCalls++;Mover.Trace.Add("ResetCoin");OnReset?.Invoke();if(ThrowReset)throw new Exception("cleanup failure");if(playCoin!=null)playCoin.Subscribed=false;playCoin=null;}
  public void OnAnimPlayWithCoin(){PlayCalls++;Mover.Trace.Add("EndPlay");OnPlay?.Invoke();if(ThrowPlay)throw new Exception("end play failure");if(NetworkBigBoss.HasWorldAuth)playingWithCoin=false;}
  public void OnChangeState(int oldState,int newState){mover.Stop();if(oldState==3&&playCoin!=null){ResetPlayCoin();return;}if(oldState==3)Sleeping=false;}
@@ -120,10 +141,22 @@ public class BiomeData:UnityEngine.Object{public BiomeAssets biomeSpecificAssets
 public class BiomeAssets{public List<Character> uniqueCharacters=new();}public class Character:UnityEngine.Component{}
 public class BiomeSwapData{public List<PrefabSwapData> prefabSwapPool=new();}public class PrefabSwapData{public UnityEngine.GameObject swap;}
 public static class Scene{public static List<Cat> Cats=new();public static List<Farmhouse> Farms=new();public static List<IEnumerator> Routines=new();public static int Scans;}
-public static class Pool
+public class Persistent:UnityEngine.Component{public string path;}
+public class PoolManager
 {
- public static int Spawned;public static T SpawnOrInstantiate<T>(T prefab,UnityEngine.Vector3 position,UnityEngine.Quaternion rot,UnityEngine.Transform layer)where T:Cat
- {Spawned++;var cat=Fixture.MakeCat(null,position.x,layer);cat.transform.position=position;Scene.Cats.Add(cat);return (T)cat;}
+ readonly Dictionary<UnityEngine.GameObject,Pool> _pools=new();
+ public Pool GetPoolByPrefabName(string name)=>_pools.Values.FirstOrDefault(p=>p.prefab.name==name);
+ public Pool GetExact(UnityEngine.GameObject go)=>_pools.TryGetValue(go,out var pool)?pool:null;
+ public Pool CreatePoolFor(UnityEngine.GameObject go)=>_pools[go]=new Pool{prefab=go};
+}
+public class Pool
+{
+ public UnityEngine.GameObject prefab;
+ public static Pool GetPoolFromPrefabAsset(UnityEngine.GameObject go)=>Managers.Inst.pools.GetExact(go);
+ public UnityEngine.GameObject FastSpawn(UnityEngine.Vector3 position,UnityEngine.Quaternion rot,UnityEngine.Transform layer)=>SpawnExact(prefab,position,rot,layer);
+ public static int Spawned;
+ public static UnityEngine.GameObject SpawnExact(UnityEngine.GameObject prefab,UnityEngine.Vector3 position,UnityEngine.Quaternion rot,UnityEngine.Transform layer)
+ {Spawned++;var cat=Fixture.MakeCat(null,position.x,layer);cat.transform.position=position;Scene.Cats.Add(cat);return cat.gameObject;}
  public static void DespawnOrDestroy(UnityEngine.GameObject go){go.SetActive(false);if(go.GetComponent<Cat>() is Cat c)Cat_OnDisable_FarmMovement_Patch.Prefix(c);}
 }
 namespace BepInEx.Unity.IL2CPP.Utils.Collections{public static class Extensions{public static IEnumerator WrapToIl2Cpp(this IEnumerator source)=>source;}}
@@ -138,3 +171,5 @@ namespace KingdomEnhancedMod
  }
  public static class ScaleRegistryHolder{public static void Register(Mover mover,float y){}}
 }
+
+namespace Coatsink.Common{public sealed class Wait{public static readonly Wait Native=new();}}

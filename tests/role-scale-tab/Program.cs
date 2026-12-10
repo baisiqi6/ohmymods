@@ -243,6 +243,11 @@ Check("catalog contains each group and honors world visibility", () =>
     Equal(true, RoleScaleCatalog.Find("worker.norse").IsVisible(6));
     Equal(false, RoleScaleCatalog.Find("worker.egypt").IsVisible(5));
     Equal(true, RoleScaleCatalog.Find("pet.cat_norse").IsVisible(5));
+    Equal(true, RoleScaleCatalog.Find("pet.cat_norse").IsVisible(6));
+    Equal(1f, RoleScaleCatalog.Find("pet.cat_norse").DefaultForWorld(6));
+    Equal(false, RoleScaleCatalog.Find("pet.cat_egypt").IsVisible(5));
+    Equal(1.25f, RoleScaleCatalog.Find("pet.cat_egypt").DefaultForWorld(5));
+    Equal(1f, RoleScaleCatalog.Find("pet.cat_egypt").DefaultForWorld(6));
     Equal(.775f, RoleScaleCatalog.Find("summon.anubis_egypt").DefaultY);
     Equal(1f, RoleScaleCatalog.Find("pet.dog").DefaultForWorld(0));
     Equal(1.3f, RoleScaleCatalog.Find("pet.dog").DefaultForWorld(5));

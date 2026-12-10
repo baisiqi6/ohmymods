@@ -16,6 +16,7 @@ namespace UnityEngine
   public static int SceneScans;
   public static T[] FindObjectsOfType<T>(){SceneScans++;if(typeof(T)==typeof(Cat))return Scene.Cats.Where(c=>c!=null&&c.gameObject.activeInHierarchy).Cast<T>().ToArray();if(typeof(T)==typeof(Farmhouse))return Scene.Farms.Where(f=>f!=null&&f.gameObject.activeInHierarchy).Cast<T>().ToArray();Forbidden++;throw new Exception("Unexpected scene scan type");}
   public static void Destroy(Object obj){obj.PendingDestroy=true;}
+  public static GameObject Instantiate(GameObject prefab,Vector3 pos,Quaternion rot,Transform layer){Pool.Instantiates++;return Pool.SpawnExact(prefab,pos);}
  }
  public class Component:Object{public GameObject gameObject;public Transform transform=>gameObject.transform;public bool enabled=true;public T GetComponent<T>() where T:class=>gameObject.GetComponent<T>();}
  public class MonoBehaviour:Component{public void StartCoroutine(System.Collections.IEnumerator routine){Scene.Routines.Add(routine);}}
@@ -41,7 +42,9 @@ namespace UnityEngine
  public static class Resources
  {
   public static Func<string,Object> LoadOverride;
+  public static Func<string, Object[]> LoadAllOverride;
   public static T Load<T>(string path) where T:class=>LoadOverride?.Invoke(path) as T;
+  public static T[] LoadAll<T>(string path) where T:class=>LoadAllOverride?.Invoke(path).OfType<T>().ToArray()??Array.Empty<T>();
  }
 }
 namespace Coatsink.Common
@@ -51,7 +54,7 @@ namespace Coatsink.Common
  public class Wait{public readonly object Identity=new();}
 }
 public enum Side{Left=-1,Right=1}
-public class StateMachine{public int Current=Knight.State.Stand;}
+public class StateMachine{public int Current=Knight.State.Stand;public bool _executeQueuedState;}
 public class Character:UnityEngine.Component{public bool inert,grabbed,isStationary;}
 public class Damageable:UnityEngine.Component{public bool isDead;}
 public class Formation{}
@@ -73,7 +76,7 @@ public class Archer:UnityEngine.MonoBehaviour
  public bool IsGrabbed()=>_character?.grabbed??false;public bool HasEmbarkableTarget()=>_embarkee?.EmbarkableTarget!=null;public bool IsInFormation()=>Formation!=null;
 }
 public class Kingdom:UnityEngine.MonoBehaviour{public bool isDaytime;public float Left=-100,Right=100;public float GetBorderSideIntact(Side side)=>side==Side.Left?Left:Right;}
-public class Managers{public static Managers Inst=new();public Holder holder=new();public Kingdom kingdom=new GameObjectHolder().Kingdom;private class GameObjectHolder{public Kingdom Kingdom=new UnityEngine.GameObject().AddComponent<Kingdom>();}}
+public class Managers{public static Managers Inst=new();public Holder holder=new();public PoolManager pools=new();public Kingdom kingdom=new GameObjectHolder().Kingdom;private class GameObjectHolder{public Kingdom Kingdom=new UnityEngine.GameObject().AddComponent<Kingdom>();}}
 public static class NetworkBigBoss{public static bool HasWorldAuth=true,IsOnline;}
 public class Mover:UnityEngine.Component
 {
@@ -93,20 +96,64 @@ public class Holder{public Cat catPrefab;}
 public class World:UnityEngine.MonoBehaviour{public UnityEngine.Transform gameLayer=new UnityEngine.GameObject().transform;public void OnLevelLoaded(){}}
 public class Farmhouse:UnityEngine.MonoBehaviour{}
 public class Droppable:UnityEngine.Component{public bool pickedUp;}
-public class Cat:UnityEngine.MonoBehaviour{public bool domesticated;public Farmhouse farmHouse;public object followingPlayer;public void SetColor(UnityEngine.Color color){}}
+public class Persistent:UnityEngine.Component{public string path;}
+public class Cat:UnityEngine.MonoBehaviour
+{
+ public enum State{Roaming=0,Fleeing=1,Following=2,FarmCating=3,Grabbed=4}
+ public bool domesticated,playingWithCoin;
+ public Farmhouse farmHouse;
+ public object followingPlayer;
+ public Droppable playCoin;
+ public StateMachine fsm=new(){Current=(int)State.FarmCating};
+ public void SetColor(UnityEngine.Color color){}
+}
 public class BiomeHolder{public static BiomeHolder Inst=new();public static int GreeceBiomeIndex=5,NorselandsBiomeIndex=4;public int BiomeIndex=5;public string[] biomePathStrings=new string[6];}
 public class BiomeData:UnityEngine.Object{public BiomeAssets biomeSpecificAssets;public BiomeSwapData swapData;}
 public class BiomeAssets{public List<Character> uniqueCharacters=new();}
 public class BiomeSwapData{public List<PrefabSwapData> prefabSwapPool=new();}
 public class PrefabSwapData{public UnityEngine.GameObject swap;}
 public static class Scene{public static readonly List<Cat> Cats=new();public static readonly List<Farmhouse> Farms=new();public static readonly List<System.Collections.IEnumerator> Routines=new();}
-public static class Pool
+public class PoolManager
 {
- public static readonly List<UnityEngine.GameObject> Retired=new();public static bool Deferred,ThrowRetire;public static int Spawned;public static Action<UnityEngine.GameObject> RetireOverride;
- public static readonly List<Cat> SpawnedPrefabs = new();
+ public readonly Dictionary<UnityEngine.GameObject,Pool> Pools=new();
+ public bool RefuseCreate;
+ public Pool GetPoolByPrefabName(string name)=>Pools.Values.FirstOrDefault(p=>p.prefab.name==name);
+ public Pool CreatePoolFor(UnityEngine.GameObject prefab)=>RefuseCreate?null:Pools[prefab]=new Pool{prefab=prefab};
+}
+public class Pool
+{
+ public static readonly List<UnityEngine.GameObject> Retired=new();
+ public static bool Deferred,ThrowRetire;
+ public static int Spawned,FastSpawns,SwapSpawns,Instantiates;
+ public static Action<UnityEngine.GameObject> RetireOverride,AfterActivation;
+ public static Func<UnityEngine.GameObject,UnityEngine.GameObject> Swap;
+ public static Func<UnityEngine.GameObject,bool> RejectSpawn;
+ public static readonly List<Cat> SpawnedPrefabs=new();
+ public UnityEngine.GameObject prefab;
+ public static Pool GetPoolFromPrefabAsset(UnityEngine.GameObject go)=>Managers.Inst.pools.Pools.TryGetValue(go,out var pool)?pool:null;
  public static void DespawnOrDestroy(UnityEngine.GameObject go){Retired.Add(go);if(RetireOverride!=null){RetireOverride(go);return;}if(ThrowRetire)throw new InvalidOperationException("Injected native retire failure");if(Deferred)UnityEngine.Object.Destroy(go);else go.SetActive(false);}
- public static T SpawnOrInstantiate<T>(T prefab,UnityEngine.Vector3 pos,UnityEngine.Quaternion rot,UnityEngine.Transform layer) where T:Cat
- {Spawned++;SpawnedPrefabs.Add(prefab);var go=new UnityEngine.GameObject();go.transform.position=pos;go.transform.localScale=prefab.transform.localScale;var cat=go.AddComponent<Cat>();Scene.Cats.Add(cat);return (T)cat;}
+ public UnityEngine.GameObject FastSpawn(UnityEngine.Vector3 pos,UnityEngine.Quaternion rot,UnityEngine.Transform layer)
+ {
+  FastSpawns++;
+  if(RejectSpawn?.Invoke(prefab)==true)return null;
+  return SpawnExact(prefab,pos);
+ }
+ public static UnityEngine.GameObject SpawnGO(UnityEngine.GameObject prefab,UnityEngine.Vector3 pos)
+ {
+  SwapSpawns++;
+  return SpawnExact(Swap?.Invoke(prefab)??prefab,pos);
+ }
+ public static UnityEngine.GameObject SpawnExact(UnityEngine.GameObject prefab,UnityEngine.Vector3 pos)
+ {
+  Spawned++;SpawnedPrefabs.Add(prefab.GetComponent<Cat>());
+  var go=new UnityEngine.GameObject{name=prefab.name};go.transform.position=pos;go.transform.localScale=prefab.transform.localScale;
+  var cat=go.AddComponent<Cat>();go.AddComponent<Droppable>();
+  var path=prefab.GetComponent<Persistent>()?.path;
+  if(path!=null)go.AddComponent<Persistent>().path="stale pooled path";
+  Scene.Cats.Add(cat);
+  AfterActivation?.Invoke(go);
+  return go;
+ }
 }
 namespace BepInEx.Unity.IL2CPP.Utils.Collections{public static class Extensions{public static System.Collections.IEnumerator WrapToIl2Cpp(this System.Collections.IEnumerator source)=>source;}}
 namespace KingdomEnhancedMod{public static class ScaleRegistryHolder{public static void Register(Mover mover,float scale)=>GreekScaleScope.Register(mover,scale);public static void RetryPendingCreation(){}}}

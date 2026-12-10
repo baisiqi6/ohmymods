@@ -75,6 +75,10 @@ public static class PatchRoles_Castle
     private static int _nextPoolSyncId = 30000;
     private const int BANK_ASSISTANT_SYNC_ID_MIN = 30120;
     private const int BANK_ASSISTANT_SYNC_ID_MAX = 30128;
+    // Stable across PoolManager rebuilds and independent of Holder readiness or
+    // which of the breeds already has a native synchronized pool.
+    private const int NorseCatSyncId = 30138, EgyptCatSyncId = 30139;
+    private const int CrossbowSyncIdMin = 31000, CrossbowSyncIdMax = 31999;
     private static Il2CppArrayBase<DroppableTool> _allToolsCache;
     private static ShopPlanner _initializedShopPlanner;
 
@@ -459,6 +463,7 @@ public static class PatchRoles_Castle
             // Holder 就绪/prefab 解析/池已存在三重幂等门，未就绪静默跳过。
             PatchRoles_NorseSquad.EnsureNorseArcherPool();
 
+            PatchWorld_FarmCats.EnsureCatPools(RegisterFarmCatPool);
             if (BiomeHolder.Inst == null) return;
             var plan = WorldShopPlan.Get(BiomeHolder.Inst.BiomeIndex, BiomeHolder.GreeceBiomeIndex);
             if (!plan.Any) return;
@@ -580,7 +585,11 @@ public static class PatchRoles_Castle
             {
                 if (p != null && p.prefab == prefab && Pool.GetPoolFromPrefabAsset(prefab) == null)
                 {
-                    UnityEngine.Object.Destroy(p.gameObject);
+                    var orphan = p.gameObject;
+                    // OnDisable removes native index keys without checking their owner.
+                    // Run it before CreatePoolFor registers the replacement.
+                    orphan.SetActive(false);
+                    UnityEngine.Object.Destroy(orphan);
                 }
             }
         }
@@ -594,42 +603,82 @@ public static class PatchRoles_Castle
     /// 创建并注册 sync 池。2.4.0 的 cachedPools/cachedNamePoolPairs/cachedSyncIdPoolPairs
     /// 均为公开属性，直接读写（原反射 SetValue）。
     /// </summary>
-    private static void RegisterSyncedPool(PoolManager pm, GameObject prefab, string label)
+    internal static Pool RegisterFarmCatPool(GameObject prefab)
+    {
+        var pm = Managers.Inst?.pools;
+        if (pm == null || prefab == null) return null;
+#if ANDROID
+        if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(pm)) return null;
+#endif
+        int reservedId = prefab.name.Equals(PatchWorld_FarmCats.EgyptCatName, StringComparison.OrdinalIgnoreCase)
+            ? EgyptCatSyncId : NorseCatSyncId;
+        var pool = Pool.GetPoolFromPrefabAsset(prefab);
+        if (pool == null || pool.prefab != prefab) pool = pm.GetPoolByPrefabName(prefab.name);
+        if (pool != null && pool.prefab != prefab) return null;
+        if (pool == null) DestroyOrphanPools(pm, prefab);
+        return RegisterSyncedPool(pm, prefab, prefab.name, reservedId, pool);
+    }
+
+    private static Pool RegisterSyncedPool(PoolManager pm, GameObject prefab, string label,
+        int reservedId = -1, Pool existing = null)
     {
         try
         {
-            Pool pool = pm.CreatePoolFor(prefab);
-            if (pool == null)
+            var sync = pm.cachedSyncIdPoolPairs;
+            var names = pm.cachedNamePoolPairs;
+            var pools = pm.cachedPools;
+            if (sync == null || names == null || pools == null) return null;
+            string name = prefab.name;
+            if (names.TryGetValue(name, out var named) && (named == null || named.prefab != prefab)) return null;
+            if (existing == null) existing = named;
+
+            int id = reservedId;
+            if (existing != null && existing.sync && sync.TryGetValue(existing.syncID, out var owner) && owner == existing)
             {
-                KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Roles] RegisterSyncedPool: CreatePoolFor returned null for " + label);
-                return;
+                if (!pools.Contains(existing)) pools.Add(existing);
+                if (!names.ContainsKey(name)) names.Add(name, existing);
+                return existing;
+            }
+            if (id < 0)
+            {
+                while (_nextPoolSyncId <= short.MaxValue
+                    && (IsReservedSyncId(_nextPoolSyncId) || sync.ContainsKey(_nextPoolSyncId)))
+                    _nextPoolSyncId++;
+                if (_nextPoolSyncId > short.MaxValue)
+                {
+                    KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Roles] no free syncID for " + label);
+                    return null;
+                }
+                id = _nextPoolSyncId++;
+            }
+            else if (sync.TryGetValue(id, out var conflict) && (existing == null || conflict != existing))
+            {
+                KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Roles] reserved syncID already in use for " + label);
+                return null;
             }
 
+            Pool pool = existing != null ? existing : pm.CreatePoolFor(prefab);
+            if (pool == null || pool.prefab != prefab) return null;
             pool.sync = true;
-            // 30120..30128 are deterministic bank-assistant pools. This allocator
-            // survives repeated PoolManager.Init rebuilds, so it must explicitly
-            // skip that reserved interval instead of eventually colliding with it.
-            if (_nextPoolSyncId >= BANK_ASSISTANT_SYNC_ID_MIN
-                && _nextPoolSyncId <= BANK_ASSISTANT_SYNC_ID_MAX)
-                _nextPoolSyncId = BANK_ASSISTANT_SYNC_ID_MAX + 1;
-            if (_nextPoolSyncId >= PatchDivine_GhostSquads.SyncIdMin
-                && _nextPoolSyncId <= PatchDivine_GhostSquads.SyncIdMax)
-                _nextPoolSyncId = PatchDivine_GhostSquads.SyncIdMax + 1;
-            pool.syncID = (short)_nextPoolSyncId++;
+            pool.syncID = (short)id;
+            if (!pools.Contains(pool)) pools.Add(pool);
+            if (!names.ContainsKey(name)) names.Add(name, pool);
+            if (!sync.ContainsKey(id)) sync.Add(id, pool);
 
-            if (pm.cachedPools != null && !pm.cachedPools.Contains(pool)) pm.cachedPools.Add(pool);
-            if (pm.cachedNamePoolPairs != null && !pm.cachedNamePoolPairs.ContainsKey(pool.prefab.name))
-                pm.cachedNamePoolPairs.Add(pool.prefab.name, pool);
-            if (pm.cachedSyncIdPoolPairs != null && !pm.cachedSyncIdPoolPairs.ContainsKey(pool.syncID))
-                pm.cachedSyncIdPoolPairs.Add(pool.syncID, pool);
-
-            KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[Roles] Registered synced pool for " + label + " (syncID=" + pool.syncID + ")");
+            KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[Roles] Registered synced pool for " + label + " (syncID=" + id + ")");
+            return pool;
         }
         catch (Exception e)
         {
             KingdomEnhancedPlugin.Instance?.LogSource.LogError(e);
+            return null;
         }
     }
+
+    private static bool IsReservedSyncId(int id)
+        => id is >= BANK_ASSISTANT_SYNC_ID_MIN and <= BANK_ASSISTANT_SYNC_ID_MAX
+            or >= PatchDivine_GhostSquads.SyncIdMin and <= EgyptCatSyncId
+            or >= CrossbowSyncIdMin and <= CrossbowSyncIdMax;
 
     /// <summary>
     /// 优先加载确切的工具 prefab，未命中再从 Objects 目录查找。
