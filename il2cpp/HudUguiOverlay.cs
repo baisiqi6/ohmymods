@@ -154,7 +154,7 @@ internal static class HudUguiOverlay
         _canvas = _root.AddComponent<Canvas>();
         _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         _canvas.sortingOrder = 100;
-        _canvas.pixelPerfect = false;
+        _canvas.pixelPerfect = true;
         _calendar = new View(_root.transform, "CalendarRoot");
         _population = new View(_root.transform, "PopulationRoot");
         try { KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[HUD] uGUI overlay active; font=" + (_font != null ? _font.name : "null")); }
@@ -214,7 +214,9 @@ internal static class HudUguiOverlay
         {
             internal RectTransform Bounds;
             internal Text Text;
+            internal Shadow Shadow;
             internal RectMask2D Clip;
+            internal float ShadowPx;
         }
         private readonly RectTransform _rect;
         private readonly GameObject _object;
@@ -223,7 +225,7 @@ internal static class HudUguiOverlay
         private int _textCount, _imageCount;
         private long _version = -1;
         private bool _shown;
-        private float _scale;
+        private float _scale = 1f;
 
         internal View(Transform parent, string name)
         {
@@ -260,27 +262,30 @@ internal static class HudUguiOverlay
         internal void Begin(float scale)
         {
             _textCount = _imageCount = 0;
-            if (_scale == scale) return;
-            _rect.localScale = new Vector3(scale, scale, 1f);
-            _scale = scale;
+            // Keep localScale at 1 so uGUI Text rasterizes glyphs at native screen pixel size
+            // instead of bilinearly upscaling small bitmap glyphs on high-DPI displays.
+            _scale = scale > 0f && float.IsFinite(scale) ? scale : 1f;
         }
 
         internal void Label(float x, float y, float width, float height, string value, int size, Color tint)
         {
+            if (width <= 0f || height <= 0f) return;
             value ??= "";
+            int pixelSize = Math.Max(1, (int)MathF.Round(size * _scale));
             bool needRequest = false;
             foreach (char c in value)
             {
                 if (char.IsWhiteSpace(c)) continue;
-                if (!VerifiedGlyphs.Contains(((long)size << 16) | c)) { needRequest = true; break; }
+                if (!VerifiedGlyphs.Contains(((long)pixelSize << 16) | c)) { needRequest = true; break; }
             }
             if (needRequest)
             {
-                RequestSkinCharacters(_font, value, size);
+                if (VerifiedGlyphs.Count > 2048) VerifiedGlyphs.Clear();
+                RequestSkinCharacters(_font, value, pixelSize);
                 foreach (char c in value)
                 {
                     if (char.IsWhiteSpace(c)) continue;
-                    if (!VerifyGlyph(_font, c, size))
+                    if (!VerifyGlyph(_font, c, pixelSize))
                         throw new InvalidOperationException("HUD skin font cannot render a label.");
                 }
             }
@@ -298,19 +303,28 @@ internal static class HudUguiOverlay
                 text.raycastTarget = false;
                 var shadow = rect.gameObject.AddComponent<Shadow>();
                 shadow.effectColor = new Color(0f, 0f, 0f, 0.55f);
-                shadow.effectDistance = new Vector2(1f, -1f);
                 shadow.useGraphicAlpha = false;
-                _labels.Add(new LabelElements { Bounds = bounds, Text = text });
+                _labels.Add(new LabelElements { Bounds = bounds, Text = text, Shadow = shadow });
             }
             var label = _labels[_textCount++];
-            Place(label.Bounds, x, y, width + 1f, height + 1f);
-            label.Text.rectTransform.sizeDelta = new Vector2(width, height);
-            label.Text.fontSize = size;
+            float px = MathF.Round(x * _scale);
+            float py = MathF.Round(y * _scale);
+            float pw = MathF.Max(1f, MathF.Round(width * _scale));
+            float ph = MathF.Max(1f, MathF.Round(height * _scale));
+            float shadowPx = MathF.Max(1f, MathF.Round(_scale));
+            Place(label.Bounds, px, py, pw + shadowPx, ph + shadowPx);
+            label.Text.rectTransform.sizeDelta = new Vector2(pw, ph);
+            label.Text.fontSize = pixelSize;
             label.Text.color = tint;
             label.Text.text = value;
+            if (label.ShadowPx != shadowPx)
+            {
+                label.Shadow.effectDistance = new Vector2(shadowPx, -shadowPx);
+                label.ShadowPx = shadowPx;
+            }
             // The ordinary single-line labels need no mask. An overflowing value (for
             // example, an unusually long population count) keeps the IMGUI column clip.
-            bool overflow = label.Text.preferredWidth > width;
+            bool overflow = label.Text.preferredWidth > pw;
             if (overflow && ReferenceEquals(label.Clip, null))
                 label.Clip = label.Bounds.gameObject.AddComponent<RectMask2D>();
             if (!ReferenceEquals(label.Clip, null) && Il2CppFastRead.BehaviourEnabled(label.Clip) != overflow)
@@ -330,7 +344,11 @@ internal static class HudUguiOverlay
                 _images.Add(image);
             }
             var graphic = _images[_imageCount++];
-            Place(graphic.rectTransform, x, y, width, height);
+            float px = MathF.Round(x * _scale);
+            float py = MathF.Round(y * _scale);
+            float pw = MathF.Max(1f, MathF.Round(width * _scale));
+            float ph = MathF.Max(1f, MathF.Round(height * _scale));
+            Place(graphic.rectTransform, px, py, pw, ph);
             graphic.texture = texture;
             graphic.color = tint;
             graphic.gameObject.SetActive(true);
