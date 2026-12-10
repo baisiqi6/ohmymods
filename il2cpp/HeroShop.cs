@@ -462,7 +462,7 @@ internal static class HeroShop
             Playing = playing,
             Menu = menu,
             SameWorld = sameWorld,
-            HeaderOk = contextRead && sameWorld && HeaderMatches(),
+            HeaderOk = contextRead && sameWorld && HeaderMatches(useSnapshot),
             SceneAlive = sceneAlive,
         };
     }
@@ -731,8 +731,15 @@ internal static class HeroShop
         return false;
     }
 
-    private static bool HeaderMatches()
+#if BIE && IL2CPP && !ANDROID
+    private static Il2CppFastRead.SemiCrpcStamp _registration;
+#endif
+
+    private static bool HeaderMatches(bool observeFrame = false)
     {
+#if BIE && IL2CPP && !ANDROID
+        return Il2CppFastRead.SemiCrpcHeaderMatches(ref _registration, _postbox, _header, _object, _payable, observeFrame);
+#else
         if (_postbox == null) return false;
         var postbox = NetworkPostbox.Instance;
         if (postbox == null || _postbox.Pointer != postbox.Pointer || _header == null) return false;
@@ -755,6 +762,7 @@ internal static class HeroShop
             && found != null && found.Pointer == _header.Pointer
             && _postbox.SemiStaticObjects.TryGetValue(id, out var indexed)
             && indexed != null && indexed.Pointer == _header.Pointer;
+#endif
     }
 
     private static void OnTransactionStarted(Player player)
@@ -894,6 +902,7 @@ internal static class HeroShop
     // No scene scan, no renderer/material mutation; bounded to four selection snapshots.
     private static void ObserveVisualSelection()
     {
+        if (_visualSnapshots >= 4) return;
         try
         {
 #if IL2CPP
@@ -904,7 +913,7 @@ internal static class HeroShop
             int selection = (Pending(_kingdom.playerOne) ? 1 : 0) | (Pending(_kingdom.playerTwo) ? 2 : 0);
             if (selection == _visualSelection) return;
             _visualSelection = selection;
-            if (selection == 0 || _visualSnapshots >= 4) return;
+            if (selection == 0) return;
             _visualSnapshots++;
             Log("visual-selection=" + selection + " snapshot=" + _visualSnapshots);
             DescribeRenderers("shop", _object, 14);

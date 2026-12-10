@@ -474,7 +474,11 @@ internal sealed class CustomShopLighting : IDisposable
             if (!StillOwnsProp()) return;
 
             bool lightsOn;
+#if IL2CPP
+            try { lightsOn = Blender.ShouldLightsBeOn(Il2CppFastRead.GameObjectPosition(_prop)); }
+#else
             try { lightsOn = Blender.ShouldLightsBeOn(_prop.transform.position); }
+#endif
             catch (Exception e)
             {
                 _policy.SampleFailed(now, "sample-failed:" + e.Message);
@@ -503,7 +507,19 @@ internal sealed class CustomShopLighting : IDisposable
 #else
         if (_prop == null) return false;
 #endif
+#if IL2CPP
+        bool ownerChanged = Il2CppFastRead.InstanceId(_prop) != _propInstanceId;
+        if (!ownerChanged)
+        {
+            var transform = _prop.transform;
+            ownerChanged = Il2CppFastRead.TryTransformParentObjectPtr(transform, out var parent)
+                ? parent != (_owner?.Pointer ?? IntPtr.Zero)
+                : transform.parent != _owner;
+        }
+        if (ownerChanged)
+#else
         if (_prop.GetInstanceID() != _propInstanceId || _prop.transform.parent != _owner)
+#endif
         {
             // Another owner adopted this prop. Never follow it with a sample or write.
             _prop = null; _propInstanceId = 0; _owner = null;

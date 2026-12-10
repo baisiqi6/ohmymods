@@ -1402,6 +1402,9 @@ internal static unsafe class Il2CppFastRead
     internal static bool DamageableIsDead(Damageable damageable) => damageable._isDead_k__BackingField;
     internal static bool EmbarkeeIsEmbarked(Embarkee embarkee) => embarkee._IsEmbarked_k__BackingField;
     internal static bool KingdomHasBorderLoaded(Kingdom kingdom) => kingdom._hasBorderLoaded;
+    internal static bool PoppingObjectsToScene() => IslandSaveData._poppingObjectsToScene_k__BackingField;
+    internal static int CurrentLand(Game game) => game._currentLand_k__BackingField;
+    internal static Portal.State PortalState(Portal portal) => portal._state_k__BackingField;
     // Native pickedUp dispatches through HagletValue<bool>.value rather than
     // reading a Boolean from Droppable. Preserve virtual overrides and null behavior.
     internal static bool DroppablePickedUp(Droppable item)
@@ -1554,6 +1557,102 @@ internal static unsafe class Il2CppFastRead
         var holder = BiomeHolder.inst;
         return IsLive(holder) ? holder : BiomeHolder.Inst;
     }
+
+    private static bool IsLiveNative(Il2CppObjectBase obj) => obj != null && !obj.WasCollected;
+
+    internal static NetworkPostbox NetworkPostboxInst()
+    {
+        var postbox = NetworkPostbox._inst;
+        if (!IsLiveNative(postbox)) postbox = NetworkPostbox.Instance;
+        return IsLiveNative(postbox) ? postbox : null;
+    }
+
+#if BIE && !ANDROID
+    internal readonly record struct SemiCrpcStamp(IntPtr Postbox, IntPtr Header, IntPtr Object, IntPtr Engine,
+        IntPtr Lookup, int LookupVersion, int LookupCount,
+        IntPtr SemiStatic, int SemiStaticVersion, int SemiStaticCount,
+        IntPtr Dynamic, int DynamicVersion, int DynamicCount,
+        IntPtr Methods, int MethodCount, int NetId, CRPCType Type);
+
+    // Only cache a successful lookup. Parent and referenced object are live checks on
+    // every call, including on a cache hit. These tables can change within a frame.
+    internal static bool SemiCrpcHeaderMatches(ref SemiCrpcStamp previous, NetworkPostbox postbox,
+        CRPCHeader header, GameObject root, Payable payable, bool observeFrame, bool requireSemiStatic = false)
+    {
+        if (!IsLiveNative(postbox) || !IsLive(root) || !IsLive(payable) || !IsLiveNative(header)
+            || NetworkPostboxInst()?.Pointer != postbox.Pointer
+            || payable.parentHeaderRef?.Pointer != header.Pointer)
+        {
+            previous = default;
+            return false;
+        }
+
+        var referenced = header.referencedGO;
+        var methods = header.RemoteMethodList;
+        var lookup = postbox.MasterSemiCRPCHLookup;
+        var index = postbox.SemiStaticObjects;
+        if (!IsLive(referenced) || referenced.Pointer != root.Pointer
+            || methods == null || methods._size < 3 || lookup == null || index == null)
+        {
+            previous = default;
+            return false;
+        }
+
+        SemiCrpcStamp current = default;
+        if (observeFrame)
+        {
+            var dynamicObjects = postbox.DynamicObjects;
+            // SemiStaticObjects is the ID index used for these registrations. Retain
+            // DynamicObjects in the stamp as well so either table's rebuild expires it.
+            if (dynamicObjects != null && root.m_CachedPtr != IntPtr.Zero)
+            {
+                current = new SemiCrpcStamp(postbox.Pointer, header.Pointer, root.Pointer, root.m_CachedPtr,
+                    lookup.Pointer, lookup._version, lookup._count, index.Pointer, index._version, index._count,
+                    dynamicObjects.Pointer, dynamicObjects._version, dynamicObjects._count,
+                    methods.Pointer, methods._size, header.netID, header.headerType);
+                if (current == previous && (!requireSemiStatic || current.Type == CRPCType.SemiStatic)) return true;
+            }
+            previous = default;
+        }
+
+        short id = header.NetID;
+        bool matches = id != 0 && (!requireSemiStatic || header.HeaderType == CRPCType.SemiStatic)
+            && lookup.TryGetValue(root, out var found) && found?.Pointer == header.Pointer
+            && index.TryGetValue(id, out var indexed) && indexed?.Pointer == header.Pointer;
+        if (!matches) previous = default;
+        else if (current.Dynamic != IntPtr.Zero && unchecked((short)current.NetId) == id
+            && (!requireSemiStatic || current.Type == CRPCType.SemiStatic)
+            && DictionaryStampCheck<GameObject>.Supports(root, header)
+            && DictionaryStampCheck<short>.Supports(id, header))
+            previous = current;
+        return matches;
+    }
+
+    // Dictionary version semantics vary by runtime. Probe real native dictionaries
+    // once per closed key type, without mutating the postbox or a game's registrations.
+    private static class DictionaryStampCheck<TKey>
+    {
+        private static bool? _supported;
+
+        internal static bool Supports(TKey key, CRPCHeader value)
+        {
+            if (_supported.HasValue) return _supported.Value;
+            try
+            {
+                var probe = new Il2CppSystem.Collections.Generic.Dictionary<TKey, CRPCHeader>();
+                var empty = (probe._version, probe._count);
+                probe.Add(key, value);
+                var added = (probe._version, probe._count);
+                probe[key] = null;
+                var replaced = (probe._version, probe._count);
+                bool removed = probe.Remove(key);
+                return (_supported = empty != added && added != replaced && removed
+                    && replaced != (probe._version, probe._count)).Value;
+            }
+            catch { _supported = false; return false; }
+        }
+    }
+#endif
 
     private readonly struct NativeUnityRef
     {
@@ -1855,10 +1954,37 @@ internal static unsafe class Il2CppFastRead
 #if KTC_GAME_248 || KTC_GAME_250
         internal static readonly delegate* unmanaged[Cdecl]<void*, byte> Valid =
             (delegate* unmanaged[Cdecl]<void*, byte>)UnityTimeRead.Resolve("UnityEngine.SceneManagement.Scene::IsValidInternal_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<void*, byte> Loaded =
+            (delegate* unmanaged[Cdecl]<void*, byte>)UnityTimeRead.Resolve("UnityEngine.SceneManagement.Scene::GetIsLoadedInternal_Injected");
 #else
         internal static readonly delegate* unmanaged[Cdecl]<int, byte> Valid =
-            (delegate* unmanaged[Cdecl]<int, byte>)UnityTimeRead.Resolve("UnityEngine.SceneManagement.Scene::IsValidInternal(System.Int32)");
+            (delegate* unmanaged[Cdecl]<int, byte>)ResolveSceneCall("IsValidInternal");
+        internal static readonly delegate* unmanaged[Cdecl]<int, byte> Loaded =
+            (delegate* unmanaged[Cdecl]<int, byte>)ResolveSceneCall("GetIsLoadedInternal");
+
+        private static IntPtr ResolveSceneCall(string method)
+        {
+            const string scene = "UnityEngine.SceneManagement.Scene::";
+            IntPtr call = UnityTimeRead.Resolve(scene + method + "(System.Int32)");
+            return call != IntPtr.Zero ? call : UnityTimeRead.Resolve(scene + method);
+        }
 #endif
+    }
+
+    internal static bool IsMainSceneActive()
+    {
+#if !ANDROID
+        if (SceneCall.Valid != null && SceneCall.Loaded != null)
+        {
+            var scene = ProgramDirector.mainSceneRef;
+#if KTC_GAME_248 || KTC_GAME_250
+            return SceneCall.Valid(&scene.m_Handle) != 0 && SceneCall.Loaded(&scene.m_Handle) != 0;
+#else
+            return SceneCall.Valid(scene.m_Handle) != 0 && SceneCall.Loaded(scene.m_Handle) != 0;
+#endif
+        }
+#endif
+        return ProgramDirector.IsMainSceneActive();
     }
 
     private static UnityEngine.SceneManagement.Scene ReadScene(IntPtr ptr)
@@ -2105,14 +2231,15 @@ internal static unsafe class Il2CppFastRead
 
     private static int _authFrame, _onlineFrame, _presentFrame, _caughtUpFrame, _biomeFrame;
     private static bool _authority, _online, _clientPresent, _clientCaughtUp;
-    private readonly record struct NetworkStamp(IntPtr Boss, IntPtr Router, IntPtr Connection, int Flags);
+    internal readonly record struct NetworkStamp(IntPtr Boss, IntPtr Router, IntPtr Connection, int Flags);
     private static NetworkStamp _authSource, _onlineSource, _presentSource, _caughtUpSource;
     private static (IntPtr Holder, IntPtr Campaign, int Override, int Host, int Saved, NetworkStamp Network) _biomeSource;
     private static int _biomeIndex;
 
-    private static NetworkStamp NetworkSource()
+    internal static NetworkStamp NetworkSource()
     {
-        var network = NetworkBigBoss.Instance;
+        var network = NetworkBigBoss._inst;
+        if (!IsLive(network)) network = NetworkBigBoss.Instance;
         if (!IsLive(network)) return default;
         var router = network._activeNetRouter;
         if (!IsLive(router)) return new NetworkStamp(network.Pointer, IntPtr.Zero, IntPtr.Zero, 0);
@@ -2123,11 +2250,11 @@ internal static unsafe class Il2CppFastRead
         return new NetworkStamp(network.Pointer, router.Pointer, router.connection?.Pointer ?? IntPtr.Zero, flags);
     }
 
-    internal static bool HasWorldAuth()
+    internal static bool HasWorldAuth() => HasWorldAuth(FrameCount(), NetworkSource());
+
+    internal static bool HasWorldAuth(int frame, NetworkStamp source)
     {
-        int frame = FrameCount();
         if (frame <= 0) return NetworkBigBoss.HasWorldAuth;
-        var source = NetworkSource();
         if (_authFrame == frame && _authSource == source) return _authority;
         bool value = NetworkBigBoss.HasWorldAuth;
         _authSource = source;
@@ -2135,11 +2262,11 @@ internal static unsafe class Il2CppFastRead
         return _authority = value;
     }
 
-    internal static bool IsOnline()
+    internal static bool IsOnline() => IsOnline(FrameCount(), NetworkSource());
+
+    internal static bool IsOnline(int frame, NetworkStamp source)
     {
-        int frame = FrameCount();
         if (frame <= 0) return NetworkBigBoss.IsOnline;
-        var source = NetworkSource();
         if (_onlineFrame == frame && _onlineSource == source) return _online;
         bool value = NetworkBigBoss.IsOnline;
         _onlineSource = source;
@@ -2171,10 +2298,10 @@ internal static unsafe class Il2CppFastRead
         return _clientCaughtUp = value;
     }
 
-    private static int _gameStateFrame, _savingFrame, _borderFrame;
+    private static int _gameStateFrame, _borderFrame;
     private static IntPtr _gameStateSource, _borderSource, _borderData;
     private static Game.State _gameState;
-    private static bool _saving, _leftBorderRead, _rightBorderRead;
+    private static bool _leftBorderRead, _rightBorderRead;
     private static int _leftBorderStamp, _rightBorderStamp;
     private static float _leftBorder, _rightBorder;
 
@@ -2197,14 +2324,13 @@ internal static unsafe class Il2CppFastRead
         return _gameState = value;
     }
 
-    internal static bool IsSavingGame()
+    internal static bool IsSavingGame() => IslandSaveData.isSavingGame;
+
+    internal static float BankBorderSide(Kingdom kingdom, Side side)
     {
-        int frame = FrameCount();
-        if (frame <= 0) return IslandSaveData.isSavingGame;
-        if (_savingFrame == frame) return _saving;
-        bool value = IslandSaveData.isSavingGame;
-        _savingFrame = frame;
-        return _saving = value;
+        // The ordinary border and intact border are independent Sided<float> values.
+        return TryReadInline(kingdom.border, side == Side.Left ? BorderFields.Left : BorderFields.Right, out float border)
+            ? border : kingdom.GetBorderSide(side);
     }
 
     internal static float BorderSideIntact(Kingdom kingdom, Side side)
@@ -2247,17 +2373,18 @@ internal static unsafe class Il2CppFastRead
         return _rightBorder;
     }
 
-    internal static int BiomeIndex()
+    internal static int BiomeIndex() => BiomeIndex(FrameCount(), NetworkSource());
+
+    internal static int BiomeIndex(int frame, NetworkStamp network)
     {
         var holder = BiomeHolderInst();
         if (!IsLive(holder)) return -1;
-        int frame = FrameCount();
         if (frame <= 0) return holder.BiomeIndex;
         // These live fields key the snapshot, but do not interpret the native getter.
         // In particular, a router can exist in a solo session.
         var campaign = CampaignSaveData.current;
         var source = (holder.Pointer, campaign?.Pointer ?? IntPtr.Zero,
-            holder.biomeIndexOverride, holder.hostNewBiomeIndex, campaign?.biomeIndex ?? -1, NetworkSource());
+            holder.biomeIndexOverride, holder.hostNewBiomeIndex, campaign?.biomeIndex ?? -1, network);
         if (_biomeFrame == frame && _biomeSource == source) return _biomeIndex;
         int index = holder.BiomeIndex;
         if (index >= 0)
@@ -2314,7 +2441,7 @@ internal static unsafe class Il2CppFastRead
     internal static void InvalidateFrameCache()
     {
         _authFrame = _onlineFrame = _presentFrame = _caughtUpFrame = _biomeFrame = 0;
-        _gameStateFrame = _savingFrame = _borderFrame = 0;
+        _gameStateFrame = _borderFrame = 0;
         _gameStateSource = _borderSource = _borderData = IntPtr.Zero;
         _leftBorderRead = _rightBorderRead = false;
         InvalidateKnightStyles();

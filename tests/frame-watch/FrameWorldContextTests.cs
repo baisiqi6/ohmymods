@@ -21,10 +21,15 @@ internal static class FrameWorldContextTests
         using (FrameWorldContext.Capture())
             Check(first.gameLayer.RootReads == 1, "another frame with the same layer reuses its root");
         Il2CppFastRead.TestFrame = 24;
+        int networkReads = Il2CppFastRead.NetworkReads;
+        int sceneReads = Il2CppFastRead.MainSceneReads;
         FrameWorldContext.SaveStamp before;
         using (FrameWorldContext.Capture())
         {
             Check(FrameWorldContext.Frame == 24, "capture exposes its frame");
+            Check(Il2CppFastRead.NetworkReads == networkReads + 1, "capture shares one native network stamp");
+            Check(FrameWorldContext.IsMainSceneActive && FrameWorldContext.IsMainSceneActive
+                && Il2CppFastRead.MainSceneReads == sceneReads + 1, "scene consumers share one observation");
             Check(FrameWorldContext.Director == null && FrameWorldContext.State == Game.State.Playing,
                 "one unreadable manager does not poison unrelated fields");
             Check(FrameWorldContext.TryGetSave(out var save), "exact save observation");
@@ -181,8 +186,8 @@ internal sealed class NativeList : UnityEngine.Object
 {
     internal int _size = 1;
     internal int _version => 1;
-    internal IslandSaveData Item0;
-    internal IslandSaveData this[int index] => index == 0 ? Item0 : null;
+    internal IslandSaveData[] _items = new IslandSaveData[1];
+    internal IslandSaveData Item0 { get => _items[0]; set => _items[0] = value; }
 }
 internal sealed class CampaignSaveData : UnityEngine.Object
 {
@@ -219,7 +224,14 @@ internal static class Il2CppFastRead
     internal static bool FailScene;
     internal static Managers ManagersInst() => Managers.Inst;
     internal static int FrameCount() => TestFrame;
+    internal readonly record struct NetworkStamp;
+    internal static int NetworkReads, MainSceneReads;
+    internal static NetworkStamp NetworkSource() { NetworkReads++; return default; }
     internal static int BiomeIndex() => 5;
+    internal static int BiomeIndex(int frame, NetworkStamp source) => BiomeIndex();
+    internal static bool IsOnline(int frame, NetworkStamp source) => IsOnline();
+    internal static bool HasWorldAuth(int frame, NetworkStamp source) => HasWorldAuth();
+    internal static bool IsMainSceneActive() { MainSceneReads++; return true; }
     internal static bool KingdomHasBorderLoaded(Kingdom kingdom) => kingdom.HasBorderLoaded;
     internal static Game.State GameState(Game game) => game.state;
     internal static bool IsOnline() => NetworkBigBoss.IsOnline;

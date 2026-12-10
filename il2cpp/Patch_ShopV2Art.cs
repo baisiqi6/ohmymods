@@ -33,8 +33,8 @@
 //   * Tick 只在 Active 路径调用；Keep/Menu 保持原样；Clear 只在既有事务取消/注销成功后调用
 //     （Shield 的 HasUnsettledNativeTransaction 提前 return 时必须保留 binding）。
 
-#if !SHOP_V2_CORE_ONLY
 using System;
+#if !SHOP_V2_CORE_ONLY
 using System.IO;
 using System.Reflection;
 using UnityEngine;
@@ -267,22 +267,28 @@ internal static class ShopV2NichePolicy
     internal static ShopV2NicheState[] Project(bool ready, bool unknown, bool mold, bool leftExtra, bool rightExtra, int leftOccupied, int rightOccupied)
     {
         var states = new ShopV2NicheState[Niches];
+        Project(states, ready, unknown, mold, leftExtra, rightExtra, leftOccupied, rightOccupied);
+        return states;
+    }
+
+    internal static void Project(Span<ShopV2NicheState> states, bool ready, bool unknown, bool mold,
+        bool leftExtra, bool rightExtra, int leftOccupied, int rightOccupied)
+    {
         if (!ready || unknown)
         {
             Fill(states, ShopV2NicheState.Unknown);
-            return states;
+            return;
         }
         if (!mold)
         {
             Fill(states, ShopV2NicheState.Locked);
-            return states;
+            return;
         }
         ProjectSide(states, 0, leftExtra, leftOccupied);
         ProjectSide(states, 2, rightExtra, rightOccupied);
-        return states;
     }
 
-    private static void ProjectSide(ShopV2NicheState[] states, int firstNiche, bool extra, int occupied)
+    private static void ProjectSide(Span<ShopV2NicheState> states, int firstNiche, bool extra, int occupied)
     {
         if (occupied < 0 || occupied > MaxSeatsPerSide || occupied > Limit(extra))
         {
@@ -295,7 +301,7 @@ internal static class ShopV2NichePolicy
             : occupied >= MaxSeatsPerSide ? ShopV2NicheState.Occupied : ShopV2NicheState.Available;
     }
 
-    private static void Fill(ShopV2NicheState[] states, ShopV2NicheState value)
+    private static void Fill(Span<ShopV2NicheState> states, ShopV2NicheState value)
     {
         for (int i = 0; i < states.Length; i++) states[i] = value;
     }
@@ -602,7 +608,8 @@ internal sealed class ShopV2Visuals
     {
         if (Unavailable()) return;
         if (_states.Length != ShopV2NichePolicy.Niches) { WarnUsage(); return; }
-        var states = ShopV2NichePolicy.Project(ready, unknown, mold, leftExtra, rightExtra, leftOccupied, rightOccupied);
+        Span<ShopV2NicheState> states = stackalloc ShopV2NicheState[ShopV2NichePolicy.Niches];
+        ShopV2NichePolicy.Project(states, ready, unknown, mold, leftExtra, rightExtra, leftOccupied, rightOccupied);
         for (int niche = 0; niche < states.Length; niche++)
         {
             var state = states[niche];
@@ -613,7 +620,11 @@ internal sealed class ShopV2Visuals
     private void SetState(int index, int cell, bool visible)
     {
         var renderer = _states[index];
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(renderer)) return;
+#else
         if (renderer == null) return;
+#endif
         if (visible)
         {
             if (_stateCells[index] != cell)
@@ -622,12 +633,14 @@ internal sealed class ShopV2Visuals
                 renderer.sprite = sprite;
                 _stateCells[index] = cell;
             }
-            if (!renderer.enabled) renderer.enabled = true;
         }
-        else if (renderer.enabled)
-        {
-            renderer.enabled = false; // available = 透明叠层，无需绘制
-        }
+        // available = 透明叠层，无需绘制
+#if IL2CPP
+        if (Il2CppFastRead.RendererEnabled(renderer) != visible)
+            Il2CppFastRead.RendererSetEnabled(renderer, visible);
+#else
+        if (renderer.enabled != visible) renderer.enabled = visible;
+#endif
     }
 
     /// <summary>只销毁自己创建的子层；图集/纹理属于 ShopV2Art 的不可变缓存，永不在此销毁。</summary>
@@ -649,7 +662,12 @@ internal sealed class ShopV2Visuals
         _merchantCell = -1;
     }
 
-    private bool Unavailable() => _cleared || _root == null || _front == null;
+    private bool Unavailable()
+#if IL2CPP
+        => _cleared || !Il2CppFastRead.IsLive(_root) || !Il2CppFastRead.IsLive(_front);
+#else
+        => _cleared || _root == null || _front == null;
+#endif
 
     private static void DestroyQuietly(GameObject target)
     {

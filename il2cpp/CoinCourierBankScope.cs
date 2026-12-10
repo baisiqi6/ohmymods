@@ -66,26 +66,40 @@ internal static class CoinCourierBankScope
                 reason = CoinCourierBankReason.NoWorldAuthority;
                 return false;
             }
+#if IL2CPP
+            if (Il2CppFastRead.BiomeIndex() < 0)
+#else
             BiomeHolder biome = BiomeHolder.Inst;
             if (biome == null || biome.BiomeIndex < 0)
+#endif
             {
                 reason = CoinCourierBankReason.UnknownBiome;
                 return false;
             }
+#if IL2CPP
+            Managers managers = Il2CppFastRead.ManagersInst();
+            if (!Live(managers) || !Live(managers.game) || managers.game.state != Game.State.Playing
+                || !Live(managers.world) || !Live(managers.kingdom))
+#else
             Managers managers = Managers.Inst;
             if (managers == null || managers.game == null || managers.game.state != Game.State.Playing
                 || managers.world == null || managers.kingdom == null)
+#endif
             {
                 reason = CoinCourierBankReason.NotPlaying;
                 return false;
             }
-            if (kingdom == null || kingdom.Pointer != managers.kingdom.Pointer)
+            if (!Live(kingdom) || kingdom.Pointer != managers.kingdom.Pointer)
             {
                 reason = CoinCourierBankReason.NativeConflict;
                 return false;
             }
 
+#if IL2CPP
+            NetworkPostbox postbox = Il2CppFastRead.NetworkPostboxInst();
+#else
             NetworkPostbox postbox = NetworkPostbox.Instance;
+#endif
             if (postbox == null)
             {
                 reason = CoinCourierBankReason.PostboxMissing;
@@ -105,13 +119,13 @@ internal static class CoinCourierBankScope
                 return false;
             }
             GameObject referenced = header.referencedGO;
-            if (referenced == null)
+            if (!Live(referenced))
             {
                 reason = CoinCourierBankReason.EntryMismatch;
                 return false;
             }
             Banker candidate = referenced.GetComponent<Banker>();
-            if (candidate == null)
+            if (!Live(candidate))
             {
                 reason = CoinCourierBankReason.EntryMismatch;
                 return false;
@@ -120,12 +134,20 @@ internal static class CoinCourierBankScope
             // 且登记 GO 就是本体自己的 GO——不接受任意传入对象。
             CRPCHeader parent = candidate.parentHeaderRef;
             if (parent == null || parent.Pointer != header.Pointer
+#if IL2CPP
+                || Il2CppFastRead.ComponentGameObjectObjectPtr(candidate) != referenced.Pointer)
+#else
                 || candidate.gameObject == null || candidate.gameObject.Pointer != referenced.Pointer)
+#endif
             {
                 reason = CoinCourierBankReason.EntryMismatch;
                 return false;
             }
+#if IL2CPP
+            if (!Il2CppFastRead.BehaviourEnabled(candidate) || !Il2CppFastRead.ActiveInHierarchy(referenced))
+#else
             if (!candidate.enabled || !referenced.activeInHierarchy)
+#endif
             {
                 reason = CoinCourierBankReason.BankerUnavailable;
                 return false;
@@ -136,7 +158,7 @@ internal static class CoinCourierBankScope
                 return false;
             }
             Banker native = managers.kingdom.banker;
-            if (native != null && native.Pointer != candidate.Pointer)
+            if (Live(native) && native.Pointer != candidate.Pointer)
             {
                 reason = CoinCourierBankReason.NativeConflict;
                 return false;
@@ -156,6 +178,15 @@ internal static class CoinCourierBankScope
             }
             return false;
         }
+    }
+
+    private static bool Live(UnityEngine.Object obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(obj);
+#else
+        return obj != null;
+#endif
     }
 
     /// <summary>

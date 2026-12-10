@@ -17,6 +17,9 @@ internal static class FarmMailboxRuntime
 
     private sealed class MailboxSlot
     {
+#if BIE && IL2CPP && !ANDROID
+        internal Il2CppFastRead.SemiCrpcStamp Registration;
+#endif
         internal Farmhouse Farm;
         internal Kingdom Kingdom;
         internal NetworkPostbox Postbox;
@@ -194,7 +197,7 @@ internal static class FarmMailboxRuntime
             world = FrameWorldContext.World;
             kingdom = FrameWorldContext.Kingdom;
             layer = FrameWorldContext.Layer;
-            postbox = NetworkPostbox.Instance;
+            postbox = Il2CppFastRead.NetworkPostboxInst();
             return Live(kingdom) && FrameWorldContext.LayerActive(layer) && postbox != null;
         }
 #endif
@@ -213,7 +216,7 @@ internal static class FarmMailboxRuntime
         world = managers.world;
         kingdom = managers.kingdom;
         layer = Live(world) ? world.gameLayer : null;
-        postbox = NetworkPostbox.Instance;
+        postbox = Il2CppFastRead.NetworkPostboxInst();
 #if BIE && IL2CPP && !ANDROID
         var root = FrameWorldContext.LiveLayerRoot(layer);
 #else
@@ -249,8 +252,8 @@ internal static class FarmMailboxRuntime
         for (int i = 0; i < count; i++)
         {
             Farmhouse farm = _farmSnapshot[i];
-            if (farm != null && Farms.TryGetValue(farm.Pointer, out MailboxSlot slot))
-                slot.Seen = Eligible(farm) && HeaderMatches(slot);
+            if (Live(farm) && Farms.TryGetValue(farm.Pointer, out MailboxSlot slot))
+                slot.Seen = Eligible(farm) && HeaderMatches(slot, observeFrame: true);
         }
         PruneSlots(checkSnapshot: true);
         try
@@ -258,7 +261,7 @@ internal static class FarmMailboxRuntime
             for (int i = 0; i < count; i++)
             {
                 Farmhouse farm = _farmSnapshot[i];
-                if (farm != null && !Farms.ContainsKey(farm.Pointer) && Eligible(farm))
+                if (Live(farm) && !Farms.ContainsKey(farm.Pointer) && Eligible(farm))
                     Create(farm);
             }
         }
@@ -478,8 +481,11 @@ internal static class FarmMailboxRuntime
         }
     }
 
-    private static bool HeaderMatches(MailboxSlot slot)
+    private static bool HeaderMatches(MailboxSlot slot, bool observeFrame = false)
     {
+#if BIE && IL2CPP && !ANDROID
+        return Il2CppFastRead.SemiCrpcHeaderMatches(ref slot.Registration, slot.Postbox, slot.Header, slot.Root, slot.Payable, observeFrame, requireSemiStatic: true);
+#else
         if (!Same(slot.Postbox, NetworkPostbox.Instance) || slot.Header == null
             || slot.Root == null || slot.Payable == null || !Same(slot.Payable.parentHeaderRef, slot.Header)
             || !Same(slot.Header.referencedGO, slot.Root) || slot.Header.NetID == 0
@@ -488,6 +494,7 @@ internal static class FarmMailboxRuntime
 
         return slot.Postbox.MasterSemiCRPCHLookup.TryGetValue(slot.Root, out var found) && Same(found, slot.Header)
             && slot.Postbox.SemiStaticObjects.TryGetValue(slot.Header.NetID, out var indexed) && Same(indexed, slot.Header);
+#endif
     }
 
     internal static Il2CppSystem.Action<Player> PayCallback(IntPtr owner)

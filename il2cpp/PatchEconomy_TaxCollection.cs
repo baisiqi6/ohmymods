@@ -78,6 +78,10 @@ internal static class PatchEconomy_TaxCollection
     private static readonly List<long> Claims = new(MaxConcurrentCollectors);
     private static readonly List<float> CollectorXs = new(MaxConcurrentCollectors);
     private static readonly HashSet<string> Warnings = new();
+#if IL2CPP && !ANDROID
+    private static readonly List<Portal> PortalRoster = new();
+    private static (IntPtr Set, int Version, int Count) _portalStamp;
+#endif
 
     private static WorldKey _world;
     private static Transform _layer;
@@ -107,7 +111,11 @@ internal static class PatchEconomy_TaxCollection
     private static void TickCore(Banker banker, Managers managers)
     {
         if (!GreekBankScope.IsActive || ModConfig.Enabled == null || !ModConfig.Enabled.Value
+#if IL2CPP
+            || !Il2CppFastRead.HasWorldAuth() || Il2CppFastRead.IsOnline()
+#else
             || !NetworkBigBoss.HasWorldAuth || NetworkBigBoss.IsOnline
+#endif
             || !BankAssistantCoordinator.IsCurrentTaxBanker(banker)
             || !TryGetWorld(banker, managers, out WorldKey world, out Transform layer))
         {
@@ -122,7 +130,7 @@ internal static class PatchEconomy_TaxCollection
         }
         if (ModConfig.AutoTaxCollectionEnabled == null || !ModConfig.AutoTaxCollectionEnabled.Value)
         {
-            if (_readyActive || _layer != null) Reset(true);
+            if (_readyActive || Live(_layer)) Reset(true);
             return;
         }
         _layer = layer;
@@ -133,9 +141,15 @@ internal static class PatchEconomy_TaxCollection
             return;
         }
         _readyActive = true;
+#if IL2CPP
+        float delta = Il2CppFastRead.DeltaTime();
+        if (Il2CppFastRead.TimeScale() <= 0f || !float.IsFinite(delta) || delta <= 0f) return;
+        float now = Il2CppFastRead.TimeNow();
+#else
         float delta = Time.deltaTime;
         if (Time.timeScale <= 0f || !float.IsFinite(delta) || delta <= 0f) return;
         float now = Time.time;
+#endif
         if (!_seeded) SeedReadyCitizens(managers.kingdom, now);
         TaxCoinFlight.Tick(delta);
         if (Sessions.Count == 0 && (_bankFaulted || ReadyCitizens.Count == 0 || (!_dispatchDirty && now < _nextRetryAt)))
@@ -214,11 +228,26 @@ internal static class PatchEconomy_TaxCollection
     private static bool TryGetWorld(Banker banker, Managers managers, out WorldKey world, out Transform layer)
     {
         world = default;
-        layer = managers?.world?.gameLayer;
-        if (layer == null || layer.gameObject == null || managers.kingdom == null
-            || managers.game == null || banker == null) return false;
-        world = new WorldKey(managers.game.Pointer, managers.world.Pointer, layer.Pointer,
-            managers.kingdom.Pointer, banker.Pointer, managers.game.currentLand, layer.gameObject.scene.handle);
+        var nativeWorld = managers?.world;
+        var kingdom = managers?.kingdom;
+        var game = managers?.game;
+        layer = nativeWorld?.gameLayer;
+        if (!Live(layer) || !Live(kingdom) || !Live(game) || !Live(banker)) return false;
+#if BIE && IL2CPP && !ANDROID
+        var root = FrameWorldContext.LiveLayerRoot(layer);
+#else
+        var root = layer.gameObject;
+#endif
+        if (!Live(root)) return false;
+#if IL2CPP
+        int land = Il2CppFastRead.CurrentLand(game);
+        int scene = Il2CppFastRead.SceneHandle(root);
+#else
+        int land = game.currentLand;
+        int scene = root.scene.handle;
+#endif
+        world = new WorldKey(game.Pointer, nativeWorld.Pointer, layer.Pointer,
+            kingdom.Pointer, banker.Pointer, land, scene);
         return world.Game != IntPtr.Zero && world.World != IntPtr.Zero && world.Layer != IntPtr.Zero
             && world.Kingdom != IntPtr.Zero && world.Banker != IntPtr.Zero;
     }
@@ -233,8 +262,13 @@ internal static class PatchEconomy_TaxCollection
 
         var director = managers.director;
         var enemies = managers.enemies;
-        bool outsideDaytime = director != null && enemies != null && IsDaytimeSafeForOutside(
-            kingdom.isDaytime, director.IsNight, director.currentTime, enemies.isRedMoon, enemies.isDarkness);
+        bool outsideDaytime = Live(director) && Live(enemies) && IsDaytimeSafeForOutside(
+#if IL2CPP
+            Il2CppFastRead.KingdomIsDaytime(kingdom),
+#else
+            kingdom.isDaytime,
+#endif
+            director.IsNight, director.currentTime, enemies.isRedMoon, enemies.isDarkness);
         float leftPortal = float.NegativeInfinity, rightPortal = float.PositiveInfinity;
         if (outsideDaytime)
         {
@@ -242,10 +276,18 @@ internal static class PatchEconomy_TaxCollection
             if (portals == null) outsideDaytime = false;
             else
             {
+#if IL2CPP && !ANDROID
+                foreach (Portal portal in ObservePortals(portals))
+#else
                 foreach (Portal portal in portals)
+#endif
                 {
-                    if (portal == null || portal.state == Portal.State.Destroyed) continue;
-                    float x = portal.transform.position.x;
+#if IL2CPP
+                    if (!Live(portal) || Il2CppFastRead.PortalState(portal) == Portal.State.Destroyed) continue;
+#else
+                    if (!Live(portal) || portal.state == Portal.State.Destroyed) continue;
+#endif
+                    float x = Position(portal).x;
                     if (!float.IsFinite(x)) { outsideDaytime = false; break; }
                     if (x < left && x > leftPortal) leftPortal = x;
                     if (x > right && x < rightPortal) rightPortal = x;
@@ -255,6 +297,76 @@ internal static class PatchEconomy_TaxCollection
         safety = new Safety(left, right, campfire, outsideDaytime,
             float.IsFinite(leftPortal), leftPortal, float.IsFinite(rightPortal), rightPortal);
         return true;
+    }
+
+#if IL2CPP && !ANDROID
+    private static List<Portal> ObservePortals(Il2CppSystem.Collections.Generic.HashSet<Portal> source)
+    {
+        (IntPtr Set, int Version, int Count) stamp = default;
+        if (PortalStampCheck.Supported)
+        {
+            stamp = (source.Pointer, source._version, source._count);
+            if (stamp == _portalStamp) return PortalRoster;
+        }
+
+        _portalStamp = default;
+        PortalRoster.Clear();
+        foreach (Portal portal in source) PortalRoster.Add(portal);
+        _portalStamp = stamp;
+        return PortalRoster;
+    }
+
+    private static class PortalStampCheck
+    {
+        internal static readonly bool Supported = Probe();
+
+        private static bool Probe()
+        {
+            try
+            {
+                // Use a scratch set and a null key so the probe needs no game objects.
+                var probe = new Il2CppSystem.Collections.Generic.HashSet<Portal>();
+                int emptyVersion = probe._version;
+                if (probe._count != 0 || !probe.Add(null)) return false;
+                int addedVersion = probe._version;
+                if (addedVersion == emptyVersion || probe._count != 1 || !probe.Remove(null)) return false;
+                int removedVersion = probe._version;
+                if (removedVersion == addedVersion || probe._count != 0 || !probe.Add(null)) return false;
+                int beforeClear = probe._version;
+                if (beforeClear == removedVersion || probe._count != 1) return false;
+                probe.Clear();
+                return probe._version != beforeClear && probe._count == 0;
+            }
+            catch { return false; }
+        }
+    }
+#endif
+
+    private static bool Live(UnityEngine.Object value)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(value);
+#else
+        return value != null;
+#endif
+    }
+
+    private static Vector3 Position(Component component)
+    {
+#if IL2CPP
+        return Il2CppFastRead.ComponentPosition(component);
+#else
+        return component.transform.position;
+#endif
+    }
+
+    private static Vector3 Position(GameObject obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.GameObjectPosition(obj);
+#else
+        return obj.transform.position;
+#endif
     }
 
     private static bool SafeAt(Vector3 point, Safety safety)
@@ -283,9 +395,16 @@ internal static class PatchEconomy_TaxCollection
     }
 
     private static bool LiveCitizen(Character c)
+#if IL2CPP
+        => Live(c) && Il2CppFastRead.ComponentActiveInHierarchy(c)
+            && !Il2CppFastRead.CharacterGrabbed(c) && !Il2CppFastRead.CharacterInert(c)
+            && GreekBankScope.IsInCurrentLayer(c)
+            && (!Live(c._damageable) || !Il2CppFastRead.DamageableIsDead(c._damageable));
+#else
         => c != null && c.gameObject != null && c.gameObject.activeInHierarchy
             && !c.grabbed && !c.inert && GreekBankScope.IsInCurrentLayer(c)
             && (c._damageable == null || !c._damageable.isDead);
+#endif
 
     private static bool HasTaxableProfession(Character c)
     {
@@ -373,7 +492,7 @@ internal static class PatchEconomy_TaxCollection
                     continue;
                 }
                 if (IsBoarding(entry.Actor) || now < entry.RetryAt) continue;
-                Vector3 point = entry.Actor.transform.position;
+                Vector3 point = Position(entry.Actor);
                 if (!SafeAt(point, safety)) continue;
                 bool inside = safety.Inside(point.x);
                 Candidates.Add(new CitizenCandidate(id.ToInt64(), point.x, coins, capacity,
@@ -394,7 +513,7 @@ internal static class PatchEconomy_TaxCollection
         foreach (TaxSession session in Sessions)
         {
             if (session.TargetId != 0) Claims.Add(session.TargetId);
-            if (session.Actor != null) CollectorXs.Add(session.Actor.transform.position.x);
+            if (session.Actor != null) CollectorXs.Add(Position(session.Actor).x);
         }
     }
 
@@ -410,7 +529,7 @@ internal static class PatchEconomy_TaxCollection
         wallet = entry.Wallet;
         if (!IsWalletTaxableReady(wallet.Coins, wallet.TotalCapacity, wallet.payTaxesAbove, wallet._payingTaxes)
             || !EligibleRole(target)) return false;
-        point = target.transform.position;
+        point = Position(target);
         return SafeAt(point, safety);
     }
 
@@ -430,7 +549,7 @@ internal static class PatchEconomy_TaxCollection
             try
             {
                 var session = new TaxSession(index, actor);
-                Vector3 position = actor.transform.position;
+                Vector3 position = Position(actor);
                 if (MathF.Abs(position.x - point.x) > TeleportThreshold)
                 {
                     position.x = safety.EntryX(point.x);
@@ -458,7 +577,7 @@ internal static class PatchEconomy_TaxCollection
 
     private static bool Advance(TaxSession session, Banker banker, Safety safety, float delta, float now)
     {
-        Vector3 position = session.Actor.transform.position;
+        Vector3 position = Position(session.Actor);
         if (session.Phase == Phase.Departing)
         {
             session.MovementElapsed += delta;
@@ -478,7 +597,7 @@ internal static class PatchEconomy_TaxCollection
             FinishTarget(session, safety, position, now);
             return true;
         }
-        Vector3 targetPoint = target.transform.position;
+        Vector3 targetPoint = Position(target);
         if (!SafeAt(targetPoint, safety) || !SafeAt(position, safety))
         {
             DeferTargetRetry(session, now);
@@ -723,6 +842,10 @@ internal static class PatchEconomy_TaxCollection
         _seeded = _dispatchDirty = _bankFaulted = false;
         for (int i = Sessions.Count - 1; i >= 0; i--) EndSession(i, returnHome);
         TaxCoinFlight.Clear();
+#if IL2CPP && !ANDROID
+        _portalStamp = default;
+        PortalRoster.Clear();
+#endif
         DestroyVisual(_probe);
         _probe = null;
         _layer = null;
@@ -828,25 +951,39 @@ internal static class PatchEconomy_TaxCollection
                 try
                 {
                     slot.Elapsed += delta;
-                    if (slot.Elapsed >= Lifetime || slot.View == null)
+                    if (slot.Elapsed >= Lifetime || !Live(slot.View))
                     {
                         Recycle(slot);
                         continue;
                     }
-                    if (slot.Target != null)
+                    if (Live(slot.Target))
                     {
                         try
                         {
+#if IL2CPP
+                            if (Il2CppFastRead.ComponentActiveInHierarchy(slot.Target))
+                                slot.End = Il2CppFastRead.Position(slot.Target) + new Vector3(0f, BagHeight, 0f);
+#else
                             if (slot.Target.gameObject.activeInHierarchy)
                                 slot.End = slot.Target.position + new Vector3(0f, BagHeight, 0f);
+#endif
                             else slot.Target = null;
                         }
                         catch (Exception) { slot.Target = null; } // Continue towards the last known endpoint.
                     }
                     float t = slot.Elapsed / Lifetime;
+#if IL2CPP
+                    // Active flights have 0 < t < 1, matching Lerp's clamped interior.
+                    Vector3 from = slot.From, end = slot.End;
+                    Vector3 point = new(from.x + (end.x - from.x) * t,
+                        from.y + (end.y - from.y) * t, from.z + (end.z - from.z) * t);
+                    point.y += ArcHeight * 4f * t * (1f - t);
+                    Il2CppFastRead.TransformSetPosition(slot.View.transform, point);
+#else
                     Vector3 point = Vector3.Lerp(slot.From, slot.End, t);
                     point.y += ArcHeight * 4f * t * (1f - t);
                     slot.View.transform.position = point;
+#endif
                 }
                 catch (Exception e)
                 {

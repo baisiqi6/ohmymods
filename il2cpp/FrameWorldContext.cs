@@ -33,6 +33,7 @@ internal static class FrameWorldContext
         internal Game.State State;
         internal float Time, Unscaled, Delta, Scale;
         internal bool Online, Authority, Saving;
+        internal bool? MainSceneActive;
         internal SaveObservation Save;
     }
 
@@ -61,6 +62,7 @@ internal static class FrameWorldContext
         try
         {
             int frame = Il2CppFastRead.FrameCount();
+            var network = Il2CppFastRead.NetworkSource();
             var managers = Read(static () => Live(Il2CppFastRead.ManagersInst()));
             var world = Read(managers, static m => Live(m.world));
             var layer = Read(world, static w => Live(w.gameLayer));
@@ -81,15 +83,15 @@ internal static class FrameWorldContext
                 Layer = layer,
                 LayerActive = layerActive,
                 SceneHandle = Read(root, static r => (int?)Il2CppFastRead.SceneHandle(r)),
-                Biome = Read(Il2CppFastRead.BiomeIndex, -1),
+                Biome = Read((frame, network), static key => Il2CppFastRead.BiomeIndex(key.frame, key.network), -1),
                 BorderLoaded = Read(kingdom, Il2CppFastRead.KingdomHasBorderLoaded),
                 State = Read(game, Il2CppFastRead.GameState, Game.State.Quitting),
                 Time = Read(Il2CppFastRead.TimeNow),
                 Unscaled = Read(Il2CppFastRead.UnscaledTimeNow),
                 Delta = Read(Il2CppFastRead.DeltaTime),
                 Scale = Read(Il2CppFastRead.TimeScale),
-                Online = Read(Il2CppFastRead.IsOnline, true),
-                Authority = Read(Il2CppFastRead.HasWorldAuth),
+                Online = Read((frame, network), static key => Il2CppFastRead.IsOnline(key.frame, key.network), true),
+                Authority = Read((frame, network), static key => Il2CppFastRead.HasWorldAuth(key.frame, key.network)),
                 Saving = Read(Il2CppFastRead.IsSavingGame, true),
                 Save = CaptureSave(world, layer, layerActive)
             };
@@ -116,7 +118,9 @@ internal static class FrameWorldContext
             var islands = campaign._islands;
             int land = campaign.currentLand;
             if (islands == null || land < 0 || land >= islands._size) return default;
-            var island = islands[land];
+            var items = islands._items;
+            if (items == null || land >= items.Length) return default;
+            var island = items[land];
             if (island == null) return default;
             var catalog = global.campaigns;
             var challenges = global.challenges;
@@ -189,6 +193,11 @@ internal static class FrameWorldContext
         try { return value != null ? read(value) : fallback; } catch { return fallback; }
     }
 
+    private static TResult Read<T, TResult>((int frame, T network) key, Func<(int frame, T network), TResult> read, TResult fallback = default) where T : struct
+    {
+        try { return read(key); } catch { return fallback; }
+    }
+
     internal static bool Uses(Managers managers) => _captured && Il2CppFastRead.IsLive(managers)
         && _snapshot.Managers?.Pointer == managers.Pointer;
 
@@ -208,6 +217,14 @@ internal static class FrameWorldContext
     internal static Game.State State => _captured ? _snapshot.State : Read(Game, static g => g.state, Game.State.Quitting);
     internal static bool IsOnline => _captured ? _snapshot.Online : Read(static () => NetworkBigBoss.IsOnline, true);
     internal static bool HasWorldAuth => _captured ? _snapshot.Authority : Read(static () => NetworkBigBoss.HasWorldAuth);
+    internal static bool IsMainSceneActive
+    {
+        get
+        {
+            if (!_captured) return Il2CppFastRead.IsMainSceneActive();
+            return _snapshot.MainSceneActive ??= Il2CppFastRead.IsMainSceneActive();
+        }
+    }
     internal static bool IsSavingGame => _captured ? _snapshot.Saving : Read(static () => IslandSaveData.isSavingGame, true);
 
     internal static bool TryGetArcherContext(out IntPtr world, out IntPtr layer, out int scene)

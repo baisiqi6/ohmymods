@@ -362,10 +362,16 @@ namespace KingdomEnhancedMod
         private static bool BankerInCurrentWorld(Banker banker, World world)
         {
             Transform layer = world.gameLayer;
+#if IL2CPP
+            return Il2CppFastRead.IsLive(banker) && Il2CppFastRead.IsLive(layer)
+                && Il2CppFastRead.ComponentIsInLayer(banker, layer)
+                && Il2CppFastRead.ComponentSceneHandle(banker) == Il2CppFastRead.ComponentSceneHandle(layer);
+#else
             if (!Alive(banker) || layer == null) return false;
             Transform t = banker.transform;
             return t != null && t.IsChildOf(layer)
                 && banker.gameObject.scene.handle == layer.gameObject.scene.handle;
+#endif
         }
 
         private static bool NetworkReady()
@@ -376,15 +382,20 @@ namespace KingdomEnhancedMod
 
         private static void DetectWorldChange(World world)
         {
-            int handle = world.gameLayer.gameObject.scene.handle;
-            if (_worldPtr == world.Pointer && _layerPtr == world.gameLayer.Pointer && _sceneHandle == handle) return;
+            Transform layer = world.gameLayer;
+#if IL2CPP
+            int handle = Il2CppFastRead.ComponentSceneHandle(layer);
+#else
+            int handle = layer.gameObject.scene.handle;
+#endif
+            if (_worldPtr == world.Pointer && _layerPtr == layer.Pointer && _sceneHandle == handle) return;
             // Release local reservation flags without teleporting old-world actors.
             Reset(false);
             AutoRestockCounts.Reset();
             _countsReady = false;
             _ammoReady = false;
             _musketeerReady = false;
-            _layerPtr = world.gameLayer.Pointer;
+            _layerPtr = layer.Pointer;
             _faultedTargets.Clear();
             Array.Clear(_retryAfter, 0, RoleCount);
             Array.Clear(_blockReason, 0, RoleCount);
@@ -657,7 +668,12 @@ namespace KingdomEnhancedMod
             bool valid = false;
             try
             {
-                float delta = Time.deltaTime; // Scaled actual frame time; pause does not accrue travel.
+                // Scaled actual frame time; pause does not accrue travel.
+#if IL2CPP
+                float delta = Il2CppFastRead.DeltaTime();
+#else
+                float delta = Time.deltaTime;
+#endif
                 valid = BankerInCurrentWorld(banker, world)
                     && BankAssistantCoordinator.IsCurrentRestockBanker(banker)
                     && float.IsFinite(delta) && delta >= 0f;

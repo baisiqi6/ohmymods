@@ -1478,15 +1478,27 @@ internal static class CoinCourierRuntime
         try
         {
             EnsureProbe();
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(S.Probe)) return false;
+            Il2CppFastRead.TransformSetPosition(S.Probe, point);
+            Vector3 scale = Il2CppFastRead.LocalScale(S.Probe);
+            if (scale.x != 1f || scale.y != 1f || scale.z != 1f)
+                Il2CppFastRead.TransformSetLocalScale(S.Probe, new Vector3(1f, 1f, 1f));
+#else
             if (S.Probe == null) return false;
             S.Probe.position = point;
             S.Probe.localScale = Vector3.one;
+#endif
             if (_enemyMask == 0) _enemyMask = LayerMask.GetMask("Enemies");
             if (_enemyMask == 0) return false;
             // 与武士冲刺同一已验证 API：局部矩形扫描，绝不全场遍历。
             GameObject closest = Scanner.ScanClosest(S.Probe, CoinCourierTiming.ThreatRadius, _enemyMask,
                 null, CoinCourierTiming.ThreatRadius, 1f, true);
+#if IL2CPP
+            near = Il2CppFastRead.IsLive(closest);
+#else
             near = closest != null;
+#endif
             return true;
         }
         catch (Exception e)
@@ -1498,7 +1510,11 @@ internal static class CoinCourierRuntime
 
     private static void EnsureProbe()
     {
+#if IL2CPP
+        if (Il2CppFastRead.IsLive(S.Probe)) return;
+#else
         if (S.Probe != null) return;
+#endif
         try
         {
             Transform parent = S.Layer;
@@ -1539,7 +1555,11 @@ internal static class CoinCourierRuntime
 
     private static float LayerZ()
     {
+#if IL2CPP
+        try { return Il2CppFastRead.IsLive(S.Layer) ? Il2CppFastRead.Position(S.Layer).z : 0f; }
+#else
         try { return S.Layer != null ? S.Layer.position.z : 0f; }
+#endif
         catch (Exception) { return 0f; }
     }
 
