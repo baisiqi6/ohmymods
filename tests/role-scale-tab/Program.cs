@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using KingdomEnhancedMod;
 using UnityEngine;
 
@@ -22,6 +23,30 @@ static void World(int index)
 }
 static void Custom(Mover mover, float y) =>
     GreekScaleScope.ApplyCustomRoleY(mover.transform, mover, y);
+
+Check("role-scale Harmony patches target only native game types", () =>
+{
+    const string relativePath = "il2cpp/RoleScaleRuntime.cs";
+    var directory = new DirectoryInfo(AppContext.BaseDirectory);
+    while (directory != null && !File.Exists(Path.Combine(directory.FullName, relativePath)))
+        directory = directory.Parent;
+    if (directory == null) throw new FileNotFoundException(relativePath);
+
+    var nativeTargets = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Worker", "Peasant", "WarriorPeasant", "Farmer", "Archer", "Pikeman", "Ninja", "Berserker",
+        "Knight", "WarriorGhostLeader", "WarriorGhost", "Banker", "Hermit", "Dog", "Cat", "Deer",
+        "ShadufWorker", "JavelinThrower", "Managers",
+    };
+    string source = File.ReadAllText(Path.Combine(directory.FullName, relativePath));
+    var patches = Regex.Matches(source, @"\bHarmonyPatch(?:Attribute)?\s*\(\s*typeof\s*\(\s*([^)]*)\)");
+    if (patches.Count == 0) throw new Exception($"No typed Harmony patches found in {relativePath}");
+
+    var unexpected = patches.Select(patch => patch.Groups[1].Value.Trim())
+        .Where(target => !nativeTargets.Contains(target)).Distinct().ToArray();
+    if (unexpected.Length > 0)
+        throw new Exception($"Non-native Harmony targets in {relativePath}: {string.Join(", ", unexpected)}");
+});
 
 Check("portrait alpha bounds use bottom-up rows and a strict threshold", () =>
 {

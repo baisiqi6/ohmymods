@@ -13,6 +13,8 @@ namespace KingdomEnhancedMod;
 // Four paid, exact island careers at most. No scene enumeration or replacement character creation.
 internal static class HeavyShieldRuntime
 {
+    internal static Action<Archer> RoleScaleChanged = null;
+
     internal enum AttachResult { Deferred, Attached, Failed }
     internal sealed class Entry
     {
@@ -269,6 +271,13 @@ internal static class HeavyShieldRuntime
     internal static bool AttachCarrier(Archer carrier, in HeavyShieldCareerHandle handle, in HeavyShieldSavedCombatState restored)
         => TryAttachCarrier(carrier, handle, restored) == AttachResult.Attached;
     internal static AttachResult TryAttachCarrier(Archer carrier, in HeavyShieldCareerHandle handle, in HeavyShieldSavedCombatState restored)
+    {
+        AttachResult result = TryAttachCarrierCore(carrier, handle, restored);
+        RoleScaleChanged?.Invoke(carrier);
+        return result;
+    }
+
+    private static AttachResult TryAttachCarrierCore(Archer carrier, in HeavyShieldCareerHandle handle, in HeavyShieldSavedCombatState restored)
     {
         bool attempted = false;
         try

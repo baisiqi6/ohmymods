@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
 using HarmonyLib;
 using BepInEx.Configuration;
 using UnityEngine;
@@ -46,11 +45,17 @@ internal static class RoleScaleRuntime
             KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[RoleScales] Load failed: " + _store.LoadError.Message);
 
         PatchRoles_KnightStyle.KnightScaleApplied = TrackKnightStyle;
-        PatchRoles_KnightStyle.FollowerScaleApplied = TrackFollower;
+        PatchRoles_KnightStyle.FollowerScaleApplied = TrackArcher;
         PatchEconomy_BankAssistants.AssistantScaleApplied = TrackAssistant;
+        CrossbowmanLifecycle.RoleScaleChanged = TrackArcher;
+        PatchRoles_Crossbowman.SquadCrossbowChanged = TrackArcher;
+        HeroArcherVisuals.RoleScaleChanged = TrackArcher;
+        MusketeerVisuals.RoleScaleChanged = TrackArcher;
+        HeavyShieldRuntime.RoleScaleChanged = TrackArcher;
         HeroArcherMotion.ScaleMultiplierProvider = static () => Multiplier(HeroKey);
         MusketeerAtlas.ScaleMultiplierProvider = static () => Multiplier(MusketeerKey);
         CoinCourierVisuals.ScaleMultiplierProvider = static () => Multiplier(CourierKey);
+        HeavyShieldActorVisuals.ScaleMultiplierProvider = static () => Multiplier(HeavyShieldKey);
         _courierViewAlive = AccessTools.DeclaredMethod(typeof(CoinCourierRuntime), "ViewAlive")
             ?.CreateDelegate<Func<bool>>();
     }
@@ -219,7 +224,7 @@ internal static class RoleScaleRuntime
     private static void TrackKnightStyle(Knight knight, int style) =>
         Track(knight, (uint)style < KnightStyles.Length ? KnightStyles[style] : null);
 
-    private static void TrackFollower(Archer archer) => Track(archer);
+    private static void TrackArcher(Archer archer) => Track(archer);
 
     private static void TrackAssistant(GameObject root, string actorName)
     {
@@ -601,56 +606,8 @@ internal static class RoleScaleHooks
     [HarmonyPostfix, HarmonyPriority(Priority.Last)]
     private static void ArcherHunter(Archer __instance) => RoleScaleRuntime.Track(__instance);
 
-    [HarmonyPatch(typeof(CrossbowmanLifecycle), nameof(CrossbowmanLifecycle.Apply))]
-    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
-    private static void CrossbowAssigned(Archer __0) => RoleScaleRuntime.Track(__0);
-
-    [HarmonyPatch(typeof(CrossbowmanLifecycle), nameof(CrossbowmanLifecycle.Strip))]
-    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
-    private static void CrossbowStripped(Archer __0) => RoleScaleRuntime.Track(__0);
-
-    [HarmonyPatch(typeof(PatchRoles_Crossbowman), nameof(PatchRoles_Crossbowman.ApplySquadCrossbowPackage))]
-    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
-    private static void DeadlandsFollowerAssigned(Archer __0) => RoleScaleRuntime.Track(__0);
-
-    [HarmonyPatch(typeof(HeroArcherVisuals), nameof(HeroArcherVisuals.Apply))]
-    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
-    private static void HeroAssigned(Archer __0) => RoleScaleRuntime.Track(__0);
-
-    [HarmonyPatch(typeof(MusketeerVisuals), nameof(MusketeerVisuals.Apply))]
-    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
-    private static void MusketeerAssigned(Archer __0) => RoleScaleRuntime.Track(__0);
-
-    [HarmonyPatch(typeof(HeavyShieldRuntime), nameof(HeavyShieldRuntime.TryAttachCarrier))]
-    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
-    private static void HeavyShieldAssigned(Archer __0) => RoleScaleRuntime.Track(__0);
-
     [HarmonyPatch(typeof(Managers), nameof(Managers.OnLevelLoaded))]
     [HarmonyPostfix, HarmonyPriority(Priority.Last)]
     private static void WorldLoaded() => RoleScaleRuntime.RefreshWorld();
-}
-
-[HarmonyPatch(typeof(HeavyShieldActorVisuals), "CopyLook")]
-internal static class RoleScaleHeavyShieldVisualPatch
-{
-    [HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> KeepCustomY(IEnumerable<CodeInstruction> instructions)
-    {
-        MethodInfo setter = AccessTools.PropertySetter(typeof(Transform), nameof(Transform.localScale));
-        MethodInfo scale = AccessTools.DeclaredMethod(typeof(RoleScaleHeavyShieldVisualPatch), nameof(ApplyY));
-        foreach (var code in instructions)
-        {
-            // CopyLook deliberately cancels inherited root scale on the shield's own
-            // sprite. Carry the role Y through that existing absolute assignment.
-            if (code.Calls(setter)) yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Call, scale);
-            yield return code;
-        }
-    }
-
-    private static Vector3 ApplyY(Vector3 value)
-    {
-        value.y *= RoleScaleRuntime.Multiplier(RoleScaleRuntime.HeavyShieldKey);
-        return value;
-    }
 }
 #endif
