@@ -502,8 +502,15 @@ internal static class CoinCourierShop
             + " home=" + home.ToString("F2", CultureInfo.InvariantCulture);
     }
 
-    private static bool HeaderMatches()
+#if BIE && IL2CPP && !ANDROID
+    private static Il2CppFastRead.SemiCrpcStamp _registration;
+#endif
+
+    private static bool HeaderMatches(bool observeFrame = false)
     {
+#if BIE && IL2CPP && !ANDROID
+        return Il2CppFastRead.SemiCrpcHeaderMatches(ref _registration, _postbox, _header, _object, _payable, observeFrame);
+#else
         if (_postbox == null || NetworkPostbox.Instance == null || _postbox.Pointer != NetworkPostbox.Instance.Pointer
             || _header == null || _object == null || _payable == null
             || _payable.parentHeaderRef == null || _payable.parentHeaderRef.Pointer != _header.Pointer
@@ -513,6 +520,7 @@ internal static class CoinCourierShop
             && found != null && found.Pointer == _header.Pointer
             && _postbox.SemiStaticObjects.TryGetValue(_header.NetID, out var indexed)
             && indexed != null && indexed.Pointer == _header.Pointer;
+#endif
     }
 
     private static void OnTransactionStarted(Player player)
@@ -678,9 +686,17 @@ internal static class CoinCourierShop
 
     private static bool Pending(Player player)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(player) || !player.hasLocalAuthority || !Il2CppFastRead.IsLive(_payable)) return false;
+        var selected = player.selectedPayable;
+        if (Il2CppFastRead.IsLive(selected) && selected.Pointer == _payable.Pointer) return true;
+        var completing = player._completingPayable;
+        return Il2CppFastRead.IsLive(completing) && completing.Pointer == _payable.Pointer;
+#else
         if (player == null || !player.hasLocalAuthority || _payable == null) return false;
         return (player.selectedPayable != null && player.selectedPayable.Pointer == _payable.Pointer)
             || (player._completingPayable != null && player._completingPayable.Pointer == _payable.Pointer);
+#endif
     }
 
     private static HeroShopRetention.Probe Observe(out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
@@ -718,7 +734,7 @@ internal static class CoinCourierShop
             Playing = playing,
             Menu = menu,
             SameWorld = sameWorld,
-            HeaderOk = contextRead && sameWorld && HeaderMatches(),
+            HeaderOk = contextRead && sameWorld && HeaderMatches(useSnapshot),
             SceneAlive = sceneAlive,
         };
     }

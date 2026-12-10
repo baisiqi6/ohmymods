@@ -230,7 +230,7 @@ internal static partial class MusketeerShop
             Playing = playing,
             Menu = menu,
             SameWorld = sameWorld,
-            HeaderOk = contextRead && sameWorld && HeaderMatches(),
+            HeaderOk = contextRead && sameWorld && HeaderMatches(useSnapshot),
             SceneAlive = sceneAlive,
         };
     }
@@ -511,8 +511,15 @@ internal static partial class MusketeerShop
         return false;
     }
 
-    private static bool HeaderMatches()
+#if BIE && IL2CPP && !ANDROID
+    private static Il2CppFastRead.SemiCrpcStamp _registration;
+#endif
+
+    private static bool HeaderMatches(bool observeFrame = false)
     {
+#if BIE && IL2CPP && !ANDROID
+        return Il2CppFastRead.SemiCrpcHeaderMatches(ref _registration, _postbox, _header, _object, _payable, observeFrame);
+#else
         if (_postbox == null) return false;
         var postbox = NetworkPostbox.Instance;
         if (postbox == null || _postbox.Pointer != postbox.Pointer || _header == null) return false;
@@ -535,6 +542,7 @@ internal static partial class MusketeerShop
             && found != null && found.Pointer == _header.Pointer
             && _postbox.SemiStaticObjects.TryGetValue(id, out var indexed)
             && indexed != null && indexed.Pointer == _header.Pointer;
+#endif
     }
 
     private static void OnTransactionStarted(Player player)
@@ -899,12 +907,25 @@ internal static partial class MusketeerShop
         try
         {
             var prefab = _bowPrefab;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(prefab) || string.IsNullOrEmpty(name)) return 0;
+            var prefabRoot = Il2CppFastRead.ComponentGameObjectObjectPtr(prefab);
+            if (prefabRoot == IntPtr.Zero) return 0;
+            var managers = Il2CppFastRead.ManagersInst();
+            var pools = Il2CppFastRead.IsLive(managers) ? managers.pools : null;
+            if (!Il2CppFastRead.IsLive(pools)) return 0;
+            var pool = pools.GetPoolByPrefabName(name);
+            if (!Il2CppFastRead.IsLive(pool)) return 0;
+            var poolPrefab = pool.prefab;
+            return Il2CppFastRead.IsLive(poolPrefab) && poolPrefab.Pointer == prefabRoot ? pool.Pointer.ToInt64() : 0;
+#else
             if (prefab == null || prefab.gameObject == null || string.IsNullOrEmpty(name)) return 0;
             var pools = Managers.Inst != null ? Managers.Inst.pools : null;
             if (pools == null) return 0;
             var pool = pools.GetPoolByPrefabName(name);
             if (pool == null || pool.prefab == null) return 0;
             return pool.prefab.Pointer == prefab.gameObject.Pointer ? pool.Pointer.ToInt64() : 0;
+#endif
         }
         catch { return 0; }
     }
@@ -1133,9 +1154,15 @@ internal static partial class MusketeerShop
         if (Time.unscaledTime < _nextSiteCheck || IslandSaveData.isSavingGame || Time.timeScale <= 0f) return false;
         _nextSiteCheck = Time.unscaledTime + .5f;
 #endif
+#if IL2CPP
+        float left = Il2CppFastRead.BorderSideIntact(_kingdom, Side.Left), right = Il2CppFastRead.BorderSideIntact(_kingdom, Side.Right);
+        float shopX = Il2CppFastRead.GameObjectPosition(_object).x;
+#else
         float left = _kingdom.GetBorderSideIntact(Side.Left), right = _kingdom.GetBorderSideIntact(Side.Right);
+        float shopX = _object.transform.position.x;
+#endif
         if (!float.IsFinite(left) || !float.IsFinite(right) || left > right) return false;
-        if (HeroShopPlacement.Inside(left, right, _object.transform.position.x + MusketeerShopRules.LayoutCenterX,
+        if (HeroShopPlacement.Inside(left, right, shopX + MusketeerShopRules.LayoutCenterX,
             MusketeerShopRules.HalfWidth)) return false;
         Clear("territory-contracted"); _retryAt = 0f; return true;
     }
@@ -1156,6 +1183,7 @@ internal static partial class MusketeerShop
     /// consumes the log budget; everything else emits at most one line per 60s, 12 per session.</summary>
     private static void DumpRackGate(in HeroShopRetention.Probe retention)
     {
+        if (RackDiag.Lines >= MusketeerRackDiagPolicy.SessionBudget) return;
         try
         {
             var state = MusketeerIdentity.Current;

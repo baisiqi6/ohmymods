@@ -487,3 +487,20 @@ internal sealed class ShopGateState : ICoinCourierCampaignState
     public bool Ready => Availability.Kind == CoinCourierAvailability.Ready;
     public bool TryRecordRecruitment() => true;
 }
+
+// Native lighting has its own regression suite. This fixture models the shop's
+// ownership of the optional attachment while exercising the real shop code.
+internal sealed class CustomShopLighting : IDisposable
+{
+    internal CustomShopLighting(string context) { }
+    internal string Status => "available";
+    internal bool Attach(Transform owner, int biome) => true;
+    internal void Tick(bool canReadWorld) { }
+    public void Dispose() { }
+}
+
+internal sealed class BiomeHolder
+{
+    internal static BiomeHolder Inst { get; } = new();
+    internal int BiomeIndex => 0;
+}

@@ -32,7 +32,11 @@ internal static class FarmMailboxVisuals
         internal Sprite Get(int style, int frame)
         {
             int index = style * _columns + frame;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(_texture) || _frames == null || !Il2CppFastRead.IsLive(_frames[index])) Load();
+#else
             if (_texture == null || _frames == null || _frames[index] == null) Load();
+#endif
             return _frames[index];
         }
 
@@ -220,18 +224,34 @@ internal static class FarmMailboxVisuals
                 if (!coin.Active) continue;
                 coin.Age += dt;
                 if (coin.Age < 0f) continue;
+#if IL2CPP
+                if (coin.Age >= CoinFlightSeconds || !Il2CppFastRead.IsLive(coin.Renderer)
+                    || !Il2CppFastRead.IsLive(coin.Transform))
+                {
+                    if (Il2CppFastRead.IsLive(coin.Renderer)) Il2CppFastRead.RendererSetEnabled(coin.Renderer, false);
+#else
                 if (coin.Age >= CoinFlightSeconds || coin.Renderer == null || coin.Transform == null)
                 {
                     if (coin.Renderer != null) coin.Renderer.enabled = false;
+#endif
                     coin.Active = false;
                     _activeCoinCount--;
                     continue;
                 }
                 float t = coin.Age / CoinFlightSeconds;
+#if IL2CPP
+                Vector3 from = coin.Start, end = coin.End;
+                Vector3 position = new(from.x + (end.x - from.x) * t,
+                    from.y + (end.y - from.y) * t, from.z + (end.z - from.z) * t);
+                position.y += 4f * coin.Arc * t * (1f - t);
+                Il2CppFastRead.TransformSetPosition(coin.Transform, position);
+                if (!Il2CppFastRead.RendererEnabled(coin.Renderer)) Il2CppFastRead.RendererSetEnabled(coin.Renderer, true);
+#else
                 Vector3 position = Vector3.LerpUnclamped(coin.Start, coin.End, t);
                 position.y += 4f * coin.Arc * t * (1f - t);
                 coin.Transform.position = position;
                 if (!coin.Renderer.enabled) coin.Renderer.enabled = true;
+#endif
             }
         }
         if (_activePopupCount == 0) return;

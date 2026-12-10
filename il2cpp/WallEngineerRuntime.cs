@@ -535,7 +535,11 @@ internal static class WallEngineerRuntime
             return;
         }
 
+#if BIE && IL2CPP && !ANDROID
+        if (!LoadedTupleValid(observeFrame: captured))
+#else
         if (!LoadedTupleValid())
+#endif
         {
             if (!sameApplied)
                 SetStatus(true, true, false, 0, 0, WallEngineerUnavailableReason.Loading);
@@ -1534,7 +1538,11 @@ internal static class WallEngineerRuntime
 
     private static bool SafePopping()
     {
+#if IL2CPP
+        try { return Il2CppFastRead.PoppingObjectsToScene(); } catch { return true; }
+#else
         try { return IslandSaveData.poppingObjectsToScene; } catch { return true; }
+#endif
     }
 
     private static bool SafeIsIntact(Wall wall)

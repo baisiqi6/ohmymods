@@ -515,7 +515,11 @@ internal static partial class WorldConfigProfiles
         if (_mainSceneCached && _mainSceneSource == source
             && (_mainSceneActive || (frame > 0 && unchecked((uint)(frame - _mainSceneCheckedFrame)) < 10u)))
             return _mainSceneActive;
+#if BIE && !ANDROID
+        _mainSceneActive = captured ? FrameWorldContext.IsMainSceneActive : Il2CppFastRead.IsMainSceneActive();
+#else
         _mainSceneActive = ProgramDirector.IsMainSceneActive();
+#endif
         _mainSceneSource = source;
         _mainSceneCheckedFrame = frame;
         _mainSceneCached = true;

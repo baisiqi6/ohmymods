@@ -11,6 +11,9 @@ internal static class HeavyShieldShopShell
 {
     private sealed class Point
     {
+#if BIE && IL2CPP && !ANDROID
+        internal Il2CppFastRead.SemiCrpcStamp Registration;
+#endif
         internal readonly HeavyShieldShopPayment Payment;
         internal GameObject Object;
         internal PayableComponent Payable;
@@ -37,8 +40,12 @@ internal static class HeavyShieldShopShell
     private static long _shopLife;
     private static int _merchantFrame = -1, _fixturesFrame = -1;
     private static bool _registered, _clearing, _retiring, _menuSuspended, _failureLogged, _economyFault;
-    private static float _retryAt, _cleanupRetryAt, _nextBowCheck, _nextHeaderCheck;
-    private static bool _bowUsableCached, _headerOkCached;
+    private static float _retryAt, _cleanupRetryAt, _nextBowCheck;
+    private static bool _bowUsableCached;
+#if !BIE || !IL2CPP || ANDROID
+    private static float _nextHeaderCheck;
+    private static bool _headerOkCached;
+#endif
     private static string _retryReason = "error", _stage = "idle", _status = "等待领地就绪";
     private static string _lastPlacementSkip;
     private static DroppableTool _bowPrefab, _paidBow;
@@ -170,7 +177,7 @@ internal static class HeavyShieldShopShell
 #endif
             HasShop = hasShop, SameScene = context, Playing = context && state == Game.State.Playing,
             Menu = context && state == Game.State.Menu, SameWorld = sameWorld,
-            HeaderOk = sameWorld && ObserveHeader(),
+            HeaderOk = sameWorld && ObserveHeader(useSnapshot),
 #if IL2CPP
             SceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object) && Il2CppFastRead.IsLive(_layer) && ShopLayerActive(_layer, useSnapshot)
 #else
@@ -178,8 +185,11 @@ internal static class HeavyShieldShopShell
 #endif
         };
     }
-    private static bool ObserveHeader()
+    private static bool ObserveHeader(bool observeFrame)
     {
+#if BIE && IL2CPP && !ANDROID
+        return HeaderMatches(observeFrame);
+#else
         var postbox = NetworkPostbox.Instance;
 #if IL2CPP
         float now = Il2CppFastRead.UnscaledTimeNow();
@@ -193,6 +203,7 @@ internal static class HeavyShieldShopShell
         _headerOkCached = HeaderMatches();
         _nextHeaderCheck = now + .5f;
         return _headerOkCached;
+#endif
     }
     private static bool TryContext(out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
     {
@@ -361,8 +372,10 @@ internal static class HeavyShieldShopShell
         _lighting = new CustomShopLighting("HeavyShieldShop");
         if (!_lighting.Attach(_object.transform, CurrentBiomeIndex())) Log("lighting: " + _lighting.Status);
         _stage = "activate"; _object.SetActive(true);
+#if !BIE || !IL2CPP || ANDROID
         _headerOkCached = true;
         _nextHeaderCheck = Time.unscaledTime + .5f;
+#endif
         MaintainBowPrefab(); UpdatePaymentGates(); UpdateVisuals();
         _status = HeavyShieldIdentity.StatusText; _stage = "ready";
         Log("native shop ready points=5 x=" + position.ToString("F2") + " y=" + groundY.ToString("F4"));
@@ -619,6 +632,9 @@ internal static class HeavyShieldShopShell
         if (_points == null) return;
         bool globalBlocked = _economyFault || _retiring || _menuSuspended || ShopSaving()
             || !HeavyShieldRuntime.CarrierPreflightReady || !_bowUsableCached || AnyBusy();
+#if IL2CPP
+        var reservationSession = globalBlocked ? null : HeavyShieldIdentity.ObservePurchaseGates();
+#endif
         for (int i = 0; i < _points.Length; i++)
         {
             var point = _points[i];
@@ -629,7 +645,11 @@ internal static class HeavyShieldShopShell
 #endif
             // Started stays usable for native completion even while the shop waits to retire.
             bool blocked = point.Payment.Busy ? !CanPay(i, _shopLife, point.Payer)
+#if IL2CPP
+                : !HeavyShieldIdentity.CanReservePurchase(reservationSession, point.Payment.Kind) || point.Disabled;
+#else
                 : globalBlocked || !HeavyShieldIdentity.CanReservePurchase(point.Payment.Kind) || point.Disabled;
+#endif
             if (point.Payable.forceBlockPayment != blocked) point.Payable.forceBlockPayment = blocked;
         }
     }
@@ -737,8 +757,11 @@ internal static class HeavyShieldShopShell
     {
         if (_clearing) return;
         _clearing = true; _retiring = true; _retryReason = reason;
-        _bowUsableCached = _headerOkCached = false;
+        _bowUsableCached = false;
+#if !BIE || !IL2CPP || ANDROID
+        _headerOkCached = false;
         _nextHeaderCheck = 0f;
+#endif
         try
         {
             CancelPendingTransactions();
@@ -830,14 +853,17 @@ internal static class HeavyShieldShopShell
         }
         return false;
     }
-    private static bool HeaderMatches()
+    private static bool HeaderMatches(bool observeFrame = false)
     {
         if (_points == null || _points.Length != Kinds.Length) return false;
-        foreach (var point in _points) if (!PointHeaderMatches(point)) return false;
+        foreach (var point in _points) if (!PointHeaderMatches(point, observeFrame)) return false;
         return true;
     }
-    private static bool PointHeaderMatches(Point point)
+    private static bool PointHeaderMatches(Point point, bool observeFrame = false)
     {
+#if BIE && IL2CPP && !ANDROID
+        return point != null && Il2CppFastRead.SemiCrpcHeaderMatches(ref point.Registration, _postbox, point.Header, point.Object, point.Payable, observeFrame);
+#else
         if (_postbox == null || NetworkPostbox.Instance == null || _postbox.Pointer != NetworkPostbox.Instance.Pointer
             || point == null || point.Header == null || point.Object == null || point.Payable == null
             || point.Payable.parentHeaderRef == null || point.Payable.parentHeaderRef.Pointer != point.Header.Pointer
@@ -845,6 +871,7 @@ internal static class HeavyShieldShopShell
             || point.Header.NetID == 0 || point.Header.RemoteMethodList == null || point.Header.RemoteMethodList.Count < 3) return false;
         return _postbox.MasterSemiCRPCHLookup.TryGetValue(point.Object, out var found) && found != null && found.Pointer == point.Header.Pointer
             && _postbox.SemiStaticObjects.TryGetValue(point.Header.NetID, out var indexed) && indexed != null && indexed.Pointer == point.Header.Pointer;
+#endif
     }
     private static void UpdateVisuals()
     {

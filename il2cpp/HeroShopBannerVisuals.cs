@@ -20,8 +20,14 @@ internal static class HeroShopBannerVisuals
     {
         try
         {
+#if IL2CPP
+            if (_failed || !Il2CppFastRead.IsLive(shop) || !Il2CppFastRead.IsLive(shopRenderer)
+                || !Il2CppFastRead.ActiveInHierarchy(shop)) return;
+            if (!Il2CppFastRead.IsLive(_root) || _root.Pointer != shop.Pointer)
+#else
             if (shop == null || shopRenderer == null || !shop.activeInHierarchy || _failed) return;
             if (_root == null || _root.Pointer != shop.Pointer)
+#endif
             {
                 Clear();
                 if (!Load()) { _failed = true; Warn("banner artwork unavailable"); return; }
@@ -29,14 +35,21 @@ internal static class HeroShopBannerVisuals
                 _left = Create(shopRenderer, "KEM_HeroSeat_Left", -36f / 32f);
                 _right = Create(shopRenderer, "KEM_HeroSeat_Right", 30f / 32f);
             }
-            if (Time.unscaledTime >= _nextUpdate)
+#if BIE && IL2CPP && !ANDROID
+            float unscaled = FrameWorldContext.UnscaledTime, now = FrameWorldContext.TimeNow;
+#elif IL2CPP
+            float unscaled = Il2CppFastRead.UnscaledTimeNow(), now = Il2CppFastRead.TimeNow();
+#else
+            float unscaled = Time.unscaledTime, now = Time.time;
+#endif
+            if (unscaled >= _nextUpdate)
             {
-                _nextUpdate = Time.unscaledTime + 0.25f;
-                Sample(-1, ref _leftState, ref _leftReveal);
-                Sample(1, ref _rightState, ref _rightReveal);
+                _nextUpdate = unscaled + 0.25f;
+                Sample(-1, now, ref _leftState, ref _leftReveal);
+                Sample(1, now, ref _rightState, ref _rightReveal);
             }
-            Render(_left, _leftState, _leftReveal, ref _leftFrame);
-            Render(_right, _rightState, _rightReveal, ref _rightFrame);
+            Render(_left, _leftState, _leftReveal, now, ref _leftFrame);
+            Render(_right, _rightState, _rightReveal, now, ref _rightFrame);
         }
         catch (Exception e) { Clear(); _failed = true; Warn(e.GetType().Name); }
     }
@@ -68,24 +81,42 @@ internal static class HeroShopBannerVisuals
         return fallen ? 4 : state == HeroShopSeatState.Available ? 1 : 0;
     }
 
-    private static void Sample(int side, ref int previous, ref float reveal)
+    private static void Sample(int side, float now, ref int previous, ref float reveal)
     {
         int current = VisualState(HeroRecruitment.GetShopSeatState(side), HeroRecruitment.HasFallenSeat(side));
         if (current == previous) return;
-        if (current == 2 || current == 3) reveal = Time.time;
+        if (current == 2 || current == 3) reveal = now;
         previous = current;
     }
 
-    private static void Render(SpriteRenderer renderer, int state, float reveal, ref int previousFrame)
+    private static void Render(SpriteRenderer renderer, int state, float reveal, float now, ref int previousFrame)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(renderer)) throw new InvalidOperationException("shop banner destroyed");
+        if (Il2CppFastRead.RendererEnabled(renderer) != (state >= 2))
+            Il2CppFastRead.RendererSetEnabled(renderer, state >= 2);
+#else
         if (renderer == null) throw new InvalidOperationException("shop banner destroyed");
         renderer.enabled = state >= 2;
+#endif
         if (state < 2) { previousFrame = -1; return; }
-        int frame = state == 2 ? (int)(Time.time / 0.22f) % 4 : 0;
+        int frame = state == 2 ? (int)(now / 0.22f) % 4 : 0;
         int index = frame * 5 + state;
         if (index != previousFrame) { renderer.sprite = _sprites[index]; previousFrame = index; }
-        float y = state == 2 || state == 3 ? Mathf.Lerp(0.05f, 1f, Mathf.SmoothStep(0f, 1f, (Time.time - reveal) / 0.6f)) : 1f;
+#if IL2CPP
+        float y = 1f;
+        if (state == 2 || state == 3)
+        {
+            float progress = (now - reveal) / 0.6f;
+            if (!(progress >= 1f)) y = Mathf.Lerp(0.05f, 1f, Mathf.SmoothStep(0f, 1f, progress));
+        }
+        var current = Il2CppFastRead.ComponentLocalScale(renderer);
+        if (current.x != 1f || current.y != y || current.z != 1f)
+            Il2CppFastRead.TransformSetLocalScale(renderer.transform, new Vector3(1f, y, 1f));
+#else
+        float y = state == 2 || state == 3 ? Mathf.Lerp(0.05f, 1f, Mathf.SmoothStep(0f, 1f, (now - reveal) / 0.6f)) : 1f;
         renderer.transform.localScale = new Vector3(1f, y, 1f);
+#endif
     }
 
     internal static void Clear()

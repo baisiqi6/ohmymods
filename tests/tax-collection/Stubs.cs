@@ -27,6 +27,13 @@ namespace UnityEngine
         }
     }
 
+    public class Component : Object
+    {
+        protected Component(GameObject root) { gameObject = root; }
+        public readonly GameObject gameObject;
+        public Transform transform => gameObject.transform;
+    }
+
     public struct Vector3
     {
         public float x, y, z;
@@ -172,16 +179,13 @@ class Wallet : UnityEngine.Object
     }
 }
 class Damageable { public bool isDead; }
-class Character : UnityEngine.Object
+class Character : Component
 {
-    public readonly GameObject gameObject;
-    public Transform transform => gameObject.transform;
     public bool grabbed, inert;
     public Damageable _damageable = new();
     public Wallet wallet;
-    public Character(GameObject go)
+    public Character(GameObject go) : base(go)
     {
-        gameObject = go;
         wallet = new Wallet { gameObject = go };
         go.Put(this);
     }
@@ -220,11 +224,11 @@ class Kingdom : UnityEngine.Object
     public bool isDaytime = true;
     public float Left = -10f, Right = 10f;
 }
-class Portal
+class Portal : Component
 {
+    public Portal() : base(new GameObject("portal")) { }
     public enum State { Idle, Destroyed }
     public State state;
-    public readonly Transform transform = new GameObject("portal").transform;
 }
 class World : UnityEngine.Object
 {
@@ -236,8 +240,8 @@ class Game : UnityEngine.Object
     public State state = State.Playing;
     public int currentLand;
 }
-class Director { public bool IsNight; public float currentTime = 12f; }
-class EnemyManager { public bool isRedMoon, isDarkness; }
+class Director : UnityEngine.Object { public bool IsNight; public float currentTime = 12f; }
+class EnemyManager : UnityEngine.Object { public bool isRedMoon, isDarkness; }
 class Managers
 {
     public static Managers Inst;

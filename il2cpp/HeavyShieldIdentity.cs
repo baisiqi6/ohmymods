@@ -85,10 +85,22 @@ internal static class HeavyShieldIdentity
     internal static bool CanReservePurchase(HeavyShieldPurchaseKind kind)
     {
         Session s = _current;
-        if (!HeavyShieldKeyGate.CanAdvertise(ReadyForMoney(s), s?.KeyReady ?? false)
-            || !HeavyShieldPersistence.IsNativeKeyCurrent(s)
-            || HeavyShieldPersistence.CampaignRestorePending(s)) return false;
-        return kind switch
+        return CanAdvertisePurchase(s) && CanReservePurchase(s, kind);
+    }
+
+    private static bool CanAdvertisePurchase(Session s)
+        => HeavyShieldKeyGate.CanAdvertise(ReadyForMoney(s), s?.KeyReady ?? false)
+            && HeavyShieldPersistence.IsNativeKeyCurrent(s)
+            && !HeavyShieldPersistence.CampaignRestorePending(s);
+
+    internal static Session ObservePurchaseGates()
+    {
+        Session s = _current;
+        return CanAdvertisePurchase(s) ? s : null;
+    }
+
+    internal static bool CanReservePurchase(Session s, HeavyShieldPurchaseKind kind)
+        => s != null && (kind switch
         {
             HeavyShieldPurchaseKind.Mold => s.Quota.CanBuyMold,
             HeavyShieldPurchaseKind.ExtraLeft => s.Quota.CanBuyUpgrade(HeavyShieldQuota.Side.Left),
@@ -96,8 +108,7 @@ internal static class HeavyShieldIdentity
             HeavyShieldPurchaseKind.ShieldLeft => s.Quota.CanReservePayment(HeavyShieldQuota.Side.Left),
             HeavyShieldPurchaseKind.ShieldRight => s.Quota.CanReservePayment(HeavyShieldQuota.Side.Right),
             _ => false,
-        };
-    }
+        });
 
     internal static HeavyShieldQuotaView GetQuotaView()
     {
