@@ -186,7 +186,7 @@ internal static class CoinCourierShop
             {
                 HideMarker();
 #if IL2CPP
-                if (!Cleanup.Due(Il2CppFastRead.UnscaledTimeNow())) return;
+                if (!Cleanup.Due(ShopUnscaledTime())) return;
 #else
                 if (!Cleanup.Due(Time.unscaledTime)) return;
 #endif
@@ -197,7 +197,7 @@ internal static class CoinCourierShop
             {
                 HideMarker();
 #if IL2CPP
-                if (Il2CppFastRead.UnscaledTimeNow() >= _retireAt)
+                if (ShopUnscaledTime() >= _retireAt)
 #else
                 if (Time.unscaledTime >= _retireAt)
 #endif
@@ -205,7 +205,7 @@ internal static class CoinCourierShop
 #if IL2CPP
                     if (Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerOne : null)
                         || Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerTwo : null))
-                        _retireAt = Il2CppFastRead.UnscaledTimeNow() + 0.5f;   // 等原生收尾，绝不在事务中途销毁
+                        _retireAt = ShopUnscaledTime() + 0.5f;   // 等原生收尾，绝不在事务中途销毁
 #else
                     if (Pending(_kingdom != null ? _kingdom.playerOne : null)
                         || Pending(_kingdom != null ? _kingdom.playerTwo : null))
@@ -216,7 +216,7 @@ internal static class CoinCourierShop
                 }
                 return;
             }
-            var probe = Observe(out var kingdom, out var layer);
+            var probe = Observe(out var kingdom, out var layer, useSnapshot: true);
             switch (HeroShopRetention.Decide(in probe))
             {
                 case HeroShopRetention.Outcome.ClearFeatureDisabled:
@@ -244,17 +244,17 @@ internal static class CoinCourierShop
                 case HeroShopRetention.Outcome.Keep:
                     // 普通 Menu 暂停：商店上下文保留、新付款禁止；不主动取消进行中的原生事务。
                     // 文案由 StatusText 的 Runtime 投影即时回答，不写创建历史。
-                    if (_payable != null) _payable.forceBlockPayment = true;
+                    if (_payable != null) SetPaymentBlocked(true);
                     return;
                 case HeroShopRetention.Outcome.Create:
                     // 时标 0（原生菜单/面板兜底暂停）、保存中或重试未到时只等：不创建，也不覆盖
                     // 上次实际结果（投影按读取时的上下文呈现）。
 #if IL2CPP
-                    if (Il2CppFastRead.TimeScale() <= 0f || IslandSaveData.isSavingGame
-                        || Il2CppFastRead.UnscaledTimeNow() < _retryAt) return;
-                    _retryAt = Il2CppFastRead.UnscaledTimeNow() + 5f;
+                    if (ShopTimeScale() <= 0f || ShopSaving()
+                        || ShopUnscaledTime() < _retryAt) return;
+                    _retryAt = ShopUnscaledTime() + 5f;
 #else
-                    if (Time.timeScale <= 0f || IslandSaveData.isSavingGame
+                    if (Time.timeScale <= 0f || ShopSaving()
                         || Time.unscaledTime < _retryAt) return;
                     _retryAt = Time.unscaledTime + 5f;
 #endif
@@ -276,11 +276,11 @@ internal static class CoinCourierShop
             // 这次失败属于当前上下文：清场后记录并重新附上来源，面板不得隐藏已观察失败。
             _status = "招募点创建失败（" + _createStage + "）";
 #if IL2CPP
-            _retryAt = Il2CppFastRead.UnscaledTimeNow() + 10f;
+            _retryAt = ShopUnscaledTime() + 10f;
 #else
             _retryAt = Time.unscaledTime + 10f;
 #endif
-            try { if (TryContext(out Kingdom kingdom, out Transform layer)) MarkAttempt(kingdom, layer); }
+            try { if (TryContext(out Kingdom kingdom, out Transform layer, useSnapshot: true)) MarkAttempt(kingdom, layer); }
             catch (Exception) { }
         }
     }
@@ -293,7 +293,7 @@ internal static class CoinCourierShop
             Clear("unbound");
             return;
         }
-        bool saving = IslandSaveData.isSavingGame;
+        bool saving = ShopSaving();
 #if IL2CPP
         if (saving && (Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerOne : null)
             || Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerTwo : null)))
@@ -314,12 +314,15 @@ internal static class CoinCourierShop
         if (!Pending(_kingdom != null ? _kingdom.playerOne : null)
             && !Pending(_kingdom != null ? _kingdom.playerTwo : null))
 #endif
-            _payable.Price = CoinCourierRuntime.RecruitPrice;
-        _payable.forceBlockPayment = !CanPurchase();
+        {
+            int price = CoinCourierRuntime.RecruitPrice;
+            if (_payable.Price != price) _payable.Price = price;
+        }
+        SetPaymentBlocked(!CanPurchase(observeFrame: true));
         if (!saving && CoinCourierRuntime.RecruitmentOwned)
         {
             // 招募完成：先禁付，等原生事务收尾后再延迟销毁招募点（角色由运行时接管）。
-            _payable.forceBlockPayment = true;
+            SetPaymentBlocked(true);
             BeginRetire();
         }
         RenderMarker();
@@ -328,28 +331,36 @@ internal static class CoinCourierShop
     private static void HideMarker()
     {
         if (_marker == null) return;
-        CoinCourierVisuals.Render(_marker, new Vector3(_anchorX, _anchorY, 0f), true,
+        CoinCourierRuntime.RenderView(_marker, new Vector3(_anchorX, _anchorY, 0f), true,
             CoinCourierPose.Idle, 0f, false);
     }
 
     private static void RenderMarker()
     {
+#if BIE && IL2CPP && !ANDROID
+        if (_marker == null || !Il2CppFastRead.IsLive(_object)
+            || !Il2CppFastRead.ActiveInHierarchy(_object)) return;
+        float phase = FrameWorldContext.TimeNow;
+#else
         if (_marker == null || _object == null || !_object.activeInHierarchy) return;
         float phase = Time.time;
+#endif
         CoinCourierPose pose = phase % 4f < 2f ? CoinCourierPose.Idle : CoinCourierPose.Leisure;
         bool facingRight = _kingdom == null || _anchorX <= _kingdom.campfirePosition;
         float z = _layer != null ? _layer.position.z : 0f;
-        CoinCourierVisuals.Render(_marker, new Vector3(_anchorX, _anchorY, z), facingRight, pose, phase, true);
+        CoinCourierRuntime.RenderView(_marker, new Vector3(_anchorX, _anchorY, z), facingRight, pose, phase, true);
     }
 
-    internal static bool CanPurchase()
+    internal static bool CanPurchase() => CanPurchase(observeFrame: false);
+
+    private static bool CanPurchase(bool observeFrame)
     {
         try
         {
             if (_clearing || _object == null || _payable == null || _owner == null) return false;
-            if (IslandSaveData.isSavingGame) return false;
+            if ((observeFrame ? ShopSaving() : IslandSaveData.isSavingGame)) return false;
             if (!CoinCourierRuntime.CanOpenRecruitment()) return false;
-            return HeroShopRetention.CanServe(Observe(out _, out _));
+            return HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame));
         }
         catch
         {
@@ -672,21 +683,21 @@ internal static class CoinCourierShop
             || (player._completingPayable != null && player._completingPayable.Pointer == _payable.Pointer);
     }
 
-    private static HeroShopRetention.Probe Observe(out Kingdom kingdom, out Transform layer)
+    private static HeroShopRetention.Probe Observe(out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
     {
 #if IL2CPP
         bool hasShop = Il2CppFastRead.IsLive(_object) || Il2CppFastRead.IsLive(_kingdom);
-        bool contextRead = TryContext(out kingdom, out layer);
+        bool contextRead = TryContext(out kingdom, out layer, useSnapshot);
         bool sameWorld = contextRead && hasShop && Il2CppFastRead.IsLive(_object) && Il2CppFastRead.IsLive(_kingdom) && Il2CppFastRead.IsLive(_layer)
             && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
-        Game.State gameState = contextRead ? Il2CppFastRead.GameState(Managers.Inst.game) : default;
+        Game.State gameState = contextRead ? ShopState(useSnapshot) : default;
         bool playing = contextRead && gameState == Game.State.Playing;
         bool menu = contextRead && gameState == Game.State.Menu;
         bool sceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object)
-            && Il2CppFastRead.IsLive(_layer) && Il2CppFastRead.ActiveInHierarchy(_layer.gameObject);
+            && Il2CppFastRead.IsLive(_layer) && ShopLayerActive(_layer, useSnapshot);
 #else
         bool hasShop = _object != null || _kingdom != null;
-        bool contextRead = TryContext(out kingdom, out layer);
+        bool contextRead = TryContext(out kingdom, out layer, useSnapshot);
         bool sameWorld = contextRead && hasShop && _object != null && _kingdom != null && _layer != null
             && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
         bool playing = contextRead && Managers.Inst.game.state == Game.State.Playing;
@@ -698,7 +709,7 @@ internal static class CoinCourierShop
         {
             FeatureEnabled = CoinCourierRuntime.FeatureEnabled,
 #if IL2CPP
-            Offline = !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth(),
+            Offline = ShopOffline(useSnapshot),
 #else
             Offline = !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth,
 #endif
@@ -712,14 +723,18 @@ internal static class CoinCourierShop
         };
     }
 
-    private static bool TryContext(out Kingdom kingdom, out Transform layer)
+    private static bool TryContext(out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
     {
         kingdom = null;
         layer = null;
 #if IL2CPP
-        if (!CoinCourierRuntime.FeatureEnabled || Il2CppFastRead.IsOnline() || !Il2CppFastRead.HasWorldAuth()) return false;
+        if (!CoinCourierRuntime.FeatureEnabled || !ShopOffline(useSnapshot)) return false;
 #else
         if (!CoinCourierRuntime.FeatureEnabled || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return false;
+#endif
+#if BIE && IL2CPP && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0)
+            return FrameWorldContext.TryGetShopContext(out kingdom, out layer);
 #endif
         Managers managers = Managers.Inst;
 #if IL2CPP
@@ -733,6 +748,70 @@ internal static class CoinCourierShop
         layer = managers.world.gameLayer;
         return true;
     }
+
+#if IL2CPP
+    private static Game.State ShopState(bool useSnapshot)
+    {
+#if BIE && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.State;
+        return Managers.Inst.game.state;
+#else
+        return Il2CppFastRead.GameState(Managers.Inst.game);
+#endif
+    }
+
+    private static bool ShopLayerActive(Transform layer, bool useSnapshot)
+    {
+#if BIE && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.LayerActive(layer);
+#endif
+        return Il2CppFastRead.ActiveInHierarchy(layer.gameObject);
+    }
+
+    private static bool ShopOffline(bool useSnapshot)
+    {
+#if BIE && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0) return !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth;
+        return !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth;
+#else
+        return !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth();
+#endif
+    }
+
+    private static float ShopUnscaledTime()
+    {
+#if BIE && !ANDROID
+        return FrameWorldContext.UnscaledTime;
+#else
+        return Il2CppFastRead.UnscaledTimeNow();
+#endif
+    }
+
+    private static float ShopTimeScale()
+    {
+#if BIE && !ANDROID
+        return FrameWorldContext.TimeScale;
+#else
+        return Il2CppFastRead.TimeScale();
+#endif
+    }
+
+#endif
+
+    private static bool ShopSaving()
+    {
+#if BIE && IL2CPP && !ANDROID
+        return FrameWorldContext.IsSavingGame;
+#else
+        return IslandSaveData.isSavingGame;
+#endif
+    }
+
+    private static void SetPaymentBlocked(bool blocked)
+    {
+        if (_payable.forceBlockPayment != blocked) _payable.forceBlockPayment = blocked;
+    }
+
 
     private static void Log(string message)
     {

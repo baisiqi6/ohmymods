@@ -402,13 +402,20 @@ internal static class PatchArcher_GreekImpact
     }
 
     /// <summary>world 变化（Tick 尚未跑）时先撤旧账：旧 ticket/lease 立即失效，再绑定新 context。</summary>
-    private static bool EnsureContextFresh()
+    private static bool EnsureContextFresh(bool observeFrame = false)
     {
         try
         {
             IntPtr world, layer; int scene;
+#if BIE && IL2CPP && !ANDROID
+            bool available = observeFrame ? FrameWorldContext.TryGetArcherContext(out world, out layer, out scene)
+                : ArcherOptionsScope.TryGetContext(out world, out layer, out scene);
+            if (!available)
+            {
+#else
             if (!ArcherOptionsScope.TryGetContext(out world, out layer, out scene))
             {
+#endif
                 if (HasState) ReleaseAll();
                 ContextSet = false;
                 return false;
@@ -547,7 +554,7 @@ internal static class PatchArcher_GreekImpact
                 if (HasState) ReleaseAll();
                 return;
             }
-            if (!EnsureContextFresh())
+            if (!EnsureContextFresh(observeFrame: true))
             {
                 if (HasState) ReleaseAll();
                 return;
@@ -593,7 +600,9 @@ internal static class PatchArcher_GreekImpact
     /// <summary>有界清理：轮转扫描固定数量 lease/volley，退役已销毁/回池/命中/超期条目。</summary>
     private static void Sweep()
     {
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        float now = FrameWorldContext.TimeNow;
+#elif IL2CPP
         float now = Il2CppFastRead.TimeNow();
 #else
         float now = Time.time;

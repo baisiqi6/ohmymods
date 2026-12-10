@@ -534,7 +534,10 @@ internal static class CoinCourierRuntime
     {
         try
         {
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+            if (FrameWorldContext.TimeScale <= 0f) return 0f;
+            float delta = FrameWorldContext.DeltaTime;
+#elif IL2CPP
             if (Il2CppFastRead.TimeScale() <= 0f) return 0f;
             float delta = Il2CppFastRead.DeltaTime();
 #else
@@ -554,15 +557,26 @@ internal static class CoinCourierRuntime
     private static void TickCore(float delta)
     {
         CoinCourierShop.Tick();
+#if BIE && IL2CPP && !ANDROID
+        World world = FrameWorldContext.World;
+        Kingdom kingdom = FrameWorldContext.Kingdom;
+        Transform layer = FrameWorldContext.Layer;
+        bool context = Il2CppFastRead.IsLive(FrameWorldContext.Game) && Il2CppFastRead.IsLive(world)
+            && Il2CppFastRead.IsLive(kingdom) && Il2CppFastRead.IsLive(layer);
+#else
         Managers managers = Managers.Inst;
         bool context = TryContext(managers, out Kingdom kingdom, out Transform layer);
+        World world = context ? managers.world : null;
+#endif
         bool playing = false;
         bool menu = false;
         if (context)
         {
             try
             {
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+                Game.State state = FrameWorldContext.State;
+#elif IL2CPP
                 Game.State state = Il2CppFastRead.GameState(managers.game);
 #else
                 Game.State state = managers.game.state;
@@ -576,13 +590,17 @@ internal static class CoinCourierRuntime
         }
         // 场景身份：驻留场景必须仍属同一 world/layer——暂停中的世界替换也是硬失效，立即清场。
         bool sceneIdentity = S.View == null
-            || (context && _worldPtr == managers.world.Pointer && _layerPtr == layer.Pointer);
+            || (context && _worldPtr == world.Pointer && _layerPtr == layer.Pointer);
         bool worldValid = context && (playing || menu) && sceneIdentity;
         bool timeScaleOk;
         bool hasAuth;
         bool online;
         bool saving;
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        try { timeScaleOk = FrameWorldContext.TimeScale > 0f; } catch { timeScaleOk = false; }
+        try { hasAuth = FrameWorldContext.HasWorldAuth; } catch { hasAuth = false; }
+        try { online = FrameWorldContext.IsOnline; } catch { online = true; }
+#elif IL2CPP
         try { timeScaleOk = Il2CppFastRead.TimeScale() > 0f; } catch (Exception) { timeScaleOk = false; }
         try { hasAuth = Il2CppFastRead.HasWorldAuth(); } catch (Exception) { hasAuth = false; }
         try { online = Il2CppFastRead.IsOnline(); } catch (Exception) { online = true; }
@@ -591,7 +609,9 @@ internal static class CoinCourierRuntime
         try { hasAuth = NetworkBigBoss.HasWorldAuth; } catch (Exception) { hasAuth = false; }
         try { online = NetworkBigBoss.IsOnline; } catch (Exception) { online = true; }
 #endif
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        try { saving = FrameWorldContext.IsSavingGame; } catch { saving = true; }
+#elif IL2CPP
         try { saving = Il2CppFastRead.IsSavingGame(); } catch (Exception) { saving = true; }
 #else
         try { saving = IslandSaveData.isSavingGame; } catch (Exception) { saving = true; }
@@ -616,7 +636,7 @@ internal static class CoinCourierRuntime
             ClearScene("purse-missing");
             return;
         }
-        if (!EnsureScene(managers, kingdom, layer)) return;
+        if (!EnsureScene(world.Pointer, kingdom, layer)) return;
         TickBehavior(purse, kingdom, delta);
         RenderCurrent();
     }
@@ -653,9 +673,8 @@ internal static class CoinCourierRuntime
         return true;
     }
 
-    private static bool EnsureScene(Managers managers, Kingdom kingdom, Transform layer)
+    private static bool EnsureScene(IntPtr world, Kingdom kingdom, Transform layer)
     {
-        IntPtr world = managers.world.Pointer;
         IntPtr layerPtr = layer.Pointer;
 
         // 世界/层换代才是硬失效：沿用原有的整场清理，随后走下面的完整初始化。
@@ -718,7 +737,11 @@ internal static class CoinCourierRuntime
     {
         CoinCourierView view = S.View;
         if (view == null || view.Destroyed) return false;
+#if IL2CPP
+        try { return Il2CppFastRead.IsLive(view.Root) && Il2CppFastRead.IsLive(view.Transform) && Il2CppFastRead.IsLive(view.Renderer); }
+#else
         try { return view.Root != null && view.Transform != null && view.Renderer != null; }
+#endif
         catch (Exception) { return false; }
     }
 
@@ -1590,7 +1613,42 @@ internal static class CoinCourierRuntime
         if (S.View == null || !ViewAlive()) return;   // 原生后台已回收：不动死对象，等 EnsureScene 的正常替换
         float phase = S.Elapsed;
         CoinCourierPose pose = PoseFor(S.Phase, ref phase);
-        CoinCourierVisuals.Render(S.View, S.Position, S.Facing >= 0, pose, phase, S.Visible);
+        RenderView(S.View, S.Position, S.Facing >= 0, pose, phase, S.Visible);
+    }
+
+    internal static void RenderView(CoinCourierView view, Vector3 position, bool facingRight,
+        CoinCourierPose pose, float phase, bool visible)
+    {
+#if IL2CPP
+        // Keep the leisure coin's independent, phase-driven animation and the original
+        // render path's asset recovery. Only bypass work when the owned output already matches.
+        try
+        {
+            if (view == null || view.Destroyed) return;
+            if ((!visible || pose != CoinCourierPose.Leisure) && Il2CppFastRead.IsLive(view.Transform)
+                && Il2CppFastRead.IsLive(view.Renderer) && Il2CppFastRead.RendererEnabled(view.Renderer) == visible)
+            {
+                var coin = view.LeisureCoin?.Renderer;
+                float x = facingRight ? CoinCourierVisuals.AppearanceScaleX : -CoinCourierVisuals.AppearanceScaleX;
+                float y = CoinCourierVisuals.AppearanceScaleY * (CoinCourierVisuals.ScaleMultiplierProvider?.Invoke() ?? 1f);
+                Vector3 scale = Il2CppFastRead.LocalScale(view.Transform);
+                Vector3 current = Il2CppFastRead.Position(view.Transform);
+                if (current.x == position.x && current.y == position.y && current.z == position.z
+                    && scale.x == x && scale.y == y && scale.z == 1f
+                    && (!Il2CppFastRead.IsLive(coin) || !Il2CppFastRead.RendererEnabled(coin)))
+                {
+                    if (!visible) return;
+                    if (view.LastSpriteFrame == CoinCourierPoseTable.FrameIndex(pose, phase))
+                    {
+                        var sprite = view.Renderer.sprite;
+                        if (Il2CppFastRead.IsLive(sprite) && Il2CppFastRead.IsLive(sprite.texture)) return;
+                    }
+                }
+            }
+        }
+        catch { /* The existing render owner handles resource recovery and diagnostics. */ }
+#endif
+        CoinCourierVisuals.Render(view, position, facingRight, pose, phase, visible);
     }
 
     private static CoinCourierPose PoseFor(CoinCourierPhase phase, ref float phaseSeconds)

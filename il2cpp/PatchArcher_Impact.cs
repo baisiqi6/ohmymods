@@ -194,9 +194,16 @@ internal static class PatchArcher_Impact
     // ============================================================
 
     /// <summary>核对当前可信 world/layer/scene 并绑定到池；身份变化立即释放旧池。</summary>
-    private static bool TryBindCurrentContext()
+    private static bool TryBindCurrentContext(bool observeFrame = false)
     {
+#if BIE && IL2CPP && !ANDROID
+        bool available = observeFrame
+            ? FrameWorldContext.TryGetArcherContext(out IntPtr world, out IntPtr layer, out int scene)
+            : ArcherOptionsScope.TryGetContext(out world, out layer, out scene);
+        if (!available) return false;
+#else
         if (!ArcherOptionsScope.TryGetContext(out IntPtr world, out IntPtr layer, out int scene)) return false;
+#endif
         if (ContextSet && (world != ContextWorld || layer != ContextLayer || scene != ContextScene))
             ReleaseAll(); // scope 仍为 true 也照样释放：绝不让旧世界资源存活
         ContextWorld = world;
@@ -345,7 +352,7 @@ internal static class PatchArcher_Impact
                 return;
             }
             ReleaseOriginSlots(-1);        // 任一来源被关：只清该来源的 pending/active 特效
-            if (!TryBindCurrentContext())
+            if (!TryBindCurrentContext(observeFrame: true))
             {
                 ReleaseAll();              // 无世界/换世界：整池释放（两个来源都不留旧世界资源）
                 return;
@@ -358,7 +365,9 @@ internal static class PatchArcher_Impact
             return;
         }
 
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        float now = FrameWorldContext.TimeNow;
+#elif IL2CPP
         float now = Il2CppFastRead.TimeNow();
 #else
         float now = Time.time;
@@ -378,7 +387,7 @@ internal static class PatchArcher_Impact
                 FinishSlot(i);  // 作者动画走完（alpha 已到 0）：隐藏并保留资源供复用
                 continue;
             }
-            try { Pose(slot, elapsed); }
+            try { Pose(slot, elapsed, now); }
             catch (Exception e)
             {
                 ReleaseSlot(i);
@@ -676,14 +685,14 @@ internal static class PatchArcher_Impact
     /// float 运算顺序不变）。量化结果与上次上传一致时跳过 mesh.vertices 上传（原生数组
     /// 继续复用）；新建/复用槽先置 dirty 强制上传，绝不漏首帧。无托管数组、无 Mesh 分配。
     /// </summary>
-    private static void WriteVertices(Slot slot, int layer, float drift)
+    private static void WriteVertices(Slot slot, int layer, float drift, float now = 0f)
     {
         float[] baseXY = slot.BaseXY[layer];
         Il2CppStructArray<Vector3> vertices = slot.Vertices[layer];
         float[] uploadedX = slot.UploadedX[layer];
         float[] uploadedY = slot.UploadedY[layer];
         bool changed = slot.VertexDirty[layer];
-        if (drift != 0f) EnsureNoise(Time.time * PerlinRate);
+        if (drift != 0f) EnsureNoise(now * PerlinRate);
         float[] noiseX = NoiseOffsetX, noiseY = NoiseOffsetY;
         for (int i = 0; i < VertexCount; i++)
         {
@@ -725,7 +734,7 @@ internal static class PatchArcher_Impact
     }
 
     /// <summary>逐帧更新量化顶点（未变不上传）+ 缩放/材质色；无分配。</summary>
-    private static void Pose(Slot slot, float elapsed)
+    private static void Pose(Slot slot, float elapsed, float now)
     {
         for (int layer = 0; layer < LayerCount; layer++)
         {
@@ -741,7 +750,7 @@ internal static class PatchArcher_Impact
                 continue; // 作者 animator：超过自身 duration 即停写
             }
 
-            WriteVertices(slot, layer, (1f - t) * Drift * PixelSize);
+            WriteVertices(slot, layer, (1f - t) * Drift * PixelSize, now);
 
             float grow = t < GrowEnd ? t : GrowEnd;
             grow = EaseOutQuad(grow);
@@ -755,7 +764,14 @@ internal static class PatchArcher_Impact
 
             // 作者：localScale = (size, size, 1) 后整向量 ×= reduction。
             float scale = size * reduction;
+#if IL2CPP
+            var transform = slot.Transforms[layer];
+            Vector3 oldScale = Il2CppFastRead.LocalScale(transform);
+            if (oldScale.x != scale || oldScale.y != scale || oldScale.z != reduction)
+                Il2CppFastRead.TransformSetLocalScale(transform, new Vector3(scale, scale, reduction));
+#else
             slot.Transforms[layer].localScale = new Vector3(scale, scale, reduction);
+#endif
 
             Color color = slot.LayerColor[layer];
             color.r *= brightness;

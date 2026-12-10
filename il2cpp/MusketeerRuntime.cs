@@ -195,12 +195,28 @@ internal static class MusketeerRuntime
     /// <summary>ModPanel.Update 每帧调用（必须在 MusketeerIdentity.Tick 之后）。异常绝不外抛。</summary>
     internal static void Tick()
     {
+#if BIE && IL2CPP && !ANDROID
+        bool enabled = MusketeerIdentity.TrackAllowedForTick && ModConfig.Enabled?.Value == true
+            && ModConfig.MusketeerEnabled?.Value == true;
+        bool playing = enabled && FrameWorldContext.TimeScale > 0f && FrameWorldContext.State == Game.State.Playing;
+#else
         bool playing = MusketeerAccess.Playing;
-        try { Reconcile(); }
+#endif
+#if BIE && IL2CPP && !ANDROID
+        try { Reconcile(enabled); }
+#else
+        try { Reconcile(MusketeerAccess.Enabled); }
+#endif
         catch (Exception e) { Once("tick", "reconcile failed; musketeer package left as-is: " + e.GetType().Name); }
-        try { EvictSlotted(); }
+#if BIE && IL2CPP && !ANDROID
+        try { EvictSlotted(FrameWorldContext.Frame >= 0 ? enabled : MusketeerAccess.Enabled); }
+#else
+        try { EvictSlotted(MusketeerAccess.Enabled); }
+#endif
         catch (Exception e) { Once("evict", "slot eviction failed; native slot stays until retry: " + e.GetType().Name); }
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        try { MusketeerCombat.Tick(FrameWorldContext.DeltaTime, playing); }
+#elif IL2CPP
         try { MusketeerCombat.Tick(Il2CppFastRead.DeltaTime(), playing); }
 #else
         try { MusketeerCombat.Tick(Time.deltaTime, playing); }
@@ -341,9 +357,9 @@ internal static class MusketeerRuntime
     // 每帧对账：装包 / 自愈 / 归还
     // ============================================================
 
-    private static void Reconcile()
+    private static void Reconcile(bool enabled)
     {
-        if (!MusketeerAccess.Enabled)
+        if (!enabled)
         {
             MusketeerCombat.DespawnAll();
             for (int i = 0; i < Active.Count; i++)
@@ -1002,9 +1018,9 @@ internal static class MusketeerRuntime
     // 岗位门（骑士/塔位）：只挡这两个岗位；已在槽位 → 原生 ExitGuardSlot 收口
     // ============================================================
 
-    private static void EvictSlotted()
+    private static void EvictSlotted(bool enabled)
     {
-        if (!MusketeerAccess.Enabled) return;
+        if (!enabled) return;
         for (int i = 0; i < Active.Count; i++)
         {
             MusketeerUnit unit = Active[i];

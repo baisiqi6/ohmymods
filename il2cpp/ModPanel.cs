@@ -86,13 +86,22 @@ public class ModPanel : MonoBehaviour
         else if (_shown && Input.GetKeyDown(KeyCode.Escape))
 #endif
             _shown = false;
+#if BIE && IL2CPP && !ANDROID
+        // Focus can open the native menu or change the time scale synchronously.
+        PatchUI_PanelFocus.Tick();
+        using var context = FrameWorldContext.Capture();
+        try { WorldConfigProfiles.Tick(); } catch { }
+#else
         try { WorldConfigProfiles.Tick(); } catch { }
         PatchUI_PanelFocus.Tick();
+#endif
 #if IL2CPP && !ANDROID
         FarmCatMovement.Tick();
 #endif
         // 外墙工匠持久驱动（issue-86）：不按面板开关或游戏状态过滤；世界/权限/异常与限流日志由 runtime 自理。
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        WallEngineerRuntime.Tick(FrameWorldContext.Managers, FrameWorldContext.TimeNow);
+#elif IL2CPP
         WallEngineerRuntime.Tick(Managers.Inst, Il2CppFastRead.TimeNow());
 #else
         WallEngineerRuntime.Tick(Managers.Inst, Time.time);
@@ -101,6 +110,9 @@ public class ModPanel : MonoBehaviour
         catch { /* CalendarHud backs off internally; input toggles have already been handled. */ }
         try { PopulationHud.Tick(); }
         catch { /* Counts are an independent read-only overlay; settings shortcuts remain available. */ }
+#if BIE && !ANDROID
+        HudUguiOverlay.Sync();
+#endif
         PatchRoles_Hermit.Tick();
         PatchRoles_PetGuard.Tick();
         GreekScaleScope.Tick();
@@ -119,7 +131,9 @@ public class ModPanel : MonoBehaviour
         try { CoinCourierPersistence.Tick(); CoinCourierRuntime.Tick(); }
         catch { /* 可选角色：不得拖垮面板与其他系统 */ }
         // 共享传送 FX 的集中 Tick（哥布林关闭时税收助手等调用方仍能播放）；内部按帧去重。
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        try { CoinCourierTeleportFx.Tick(FrameWorldContext.DeltaTime); }
+#elif IL2CPP
         try { CoinCourierTeleportFx.Tick(Il2CppFastRead.DeltaTime()); }
 #else
         try { CoinCourierTeleportFx.Tick(Time.deltaTime); }
@@ -141,6 +155,9 @@ public class ModPanel : MonoBehaviour
 
     private void OnDestroy()
     {
+#if BIE && !ANDROID
+        HudUguiOverlay.Destroy();
+#endif
         HeavyShieldNativeKeyReader.ReleaseNativeResources();
 #if !ANDROID
         MountIslandGemRewards.Clear();
@@ -201,17 +218,23 @@ public class ModPanel : MonoBehaviour
 #else
             if (!ReferenceEquals(ev, null) && ev.type != EventType.Repaint) return;
 #endif
-            {
-#if !ANDROID && BIE
-                using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Cal);
+#if BIE && !ANDROID
+            HudUguiOverlay.TryCaptureSkinFont();
+            if (!HudUguiOverlay.IsActive)
 #endif
-                CalendarHud.Draw();
-            }
             {
+                {
 #if !ANDROID && BIE
-                using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Pop);
+                    using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Cal);
 #endif
-                PopulationHud.Draw();
+                    CalendarHud.Draw();
+                }
+                {
+#if !ANDROID && BIE
+                    using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Pop);
+#endif
+                    PopulationHud.Draw();
+                }
             }
 #if !ANDROID
             FarmMailboxRuntime.DrawPopups();

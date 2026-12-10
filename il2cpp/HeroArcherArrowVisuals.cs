@@ -507,9 +507,17 @@ internal static class HeroArcherArrowVisuals
     /// </summary>
     internal static void Tick()
     {
+#if BIE && IL2CPP && !ANDROID
+        float now = FrameWorldContext.UnscaledTime;
+#else
         float now = Now();
+#endif
         bool enabled;
+        #if BIE && IL2CPP && !ANDROID
+        try { enabled = HeroArcherRuntime.EnabledForTick; }
+#else
         try { enabled = HeroArcherRuntime.Enabled; }
+#endif
         catch (Exception) { enabled = false; }
         bool hasWorld = false;
         IntPtr world = IntPtr.Zero;
@@ -517,7 +525,11 @@ internal static class HeroArcherArrowVisuals
         int scene = 0;
         try
         {
+#if BIE && IL2CPP && !ANDROID
+            hasWorld = FrameWorldContext.TryGetArcherContext(out world, out layer, out scene)
+#else
             hasWorld = ArcherOptionsScope.TryGetContext(out world, out layer, out scene)
+#endif
                 && world != IntPtr.Zero && layer != IntPtr.Zero;
         }
         catch (Exception) { hasWorld = false; }
@@ -537,7 +549,11 @@ internal static class HeroArcherArrowVisuals
                     continue;
                 }
                 bool despawned = false;
+#if BIE && IL2CPP && !ANDROID
+                try { despawned = !Il2CppFastRead.ActiveSelf(receipt.Renderer.gameObject); }
+#else
                 try { despawned = !receipt.Renderer.gameObject.activeSelf; }
+#endif
                 catch (Exception) { Backoff(i); continue; }           // 读不到激活状态 = 未知：保留外观 + 退避重试
                 if (despawned || !enabled || !hasWorld
                     || receipt.WorldPtr != world || receipt.LayerPtr != layer || receipt.SceneHandle != scene)

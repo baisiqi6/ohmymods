@@ -127,35 +127,89 @@ internal static class HeavyShieldPersistence
     internal static bool SerializationInProgress
         => _save != null || _load != null || _create != null || _prepare != null;
 
+#if BIE && IL2CPP && !ANDROID
+    private static FrameWorldContext.SaveStamp _bindingStamp;
+    private static HeavyShieldIdentity.Session _bindingSession;
+#endif
+
     internal static void TickBinding()
     {
         try
         {
+#if BIE && IL2CPP && !ANDROID
+            bool captured = FrameWorldContext.TryGetSave(out var save);
+            var loaded = captured ? save.Global : GlobalSaveData._loaded;
+#else
             var loaded = GlobalSaveData._loaded;
+#endif
             if (loaded == null) { HeavyShieldIdentity.Install(null); return; }
             if (_global == null || _global.Global != loaded.Pointer) BindGlobal(loaded);
-            SyncCampaigns(loaded);
-            var current = CampaignSaveData.current;
-            if (_global == null || _global.Closed || current == null
-                || !_global.Sessions.TryGetValue(current.Pointer, out var session)
-                || session.Slot != loaded.currentCampaign
-                || session.Challenge != loaded.currentChallenge)
-            { HeavyShieldIdentity.Install(null); return; }
-            if (session.Land >= 0 && WorldKey() != 0)
+            HeavyShieldIdentity.Session session;
+            long world;
+#if BIE && IL2CPP && !ANDROID
+            if (captured) world = save.Stamp.Layer.ToInt64();
+            else
+#endif
+                world = WorldKey();
+#if BIE && IL2CPP && !ANDROID
+            if (captured && !SerializationInProgress && _global != null && !_global.Closed
+                && _bindingSession != null && ReferenceEquals(HeavyShieldIdentity.Current, _bindingSession)
+                && _bindingStamp == save.Stamp && _bindingSession.Slot == save.Stamp.Slot
+                && _bindingSession.Challenge == save.Stamp.Challenge
+                && (_bindingSession.Land < 0 || _bindingSession.World == world)
+                && _bindingSession.Pending.Count == 0)
             {
-                if (session.World != WorldKey() && !CustomShopStocks.Shield.ReleaseAll()) return;
-                session.World = WorldKey();
+                session = _bindingSession;
             }
-            HeavyShieldIdentity.Install(session);
+            else
+#endif
+            {
+#if BIE && IL2CPP && !ANDROID
+                _bindingSession = null;
+#endif
+                SyncCampaigns(loaded);
+#if BIE && IL2CPP && !ANDROID
+                var current = captured ? save.Campaign : CampaignSaveData.current;
+                int slot = captured ? save.Stamp.Slot : loaded.currentCampaign;
+                int challenge = captured ? save.Stamp.Challenge : loaded.currentChallenge;
+#else
+                var current = CampaignSaveData.current;
+                int slot = loaded.currentCampaign, challenge = loaded.currentChallenge;
+#endif
+                if (_global == null || _global.Closed || current == null
+                    || !_global.Sessions.TryGetValue(current.Pointer, out session)
+                    || session.Slot != slot || session.Challenge != challenge)
+                { HeavyShieldIdentity.Install(null); return; }
+                if (session.Land >= 0 && world != 0)
+                {
+                    if (session.World != world && !CustomShopStocks.Shield.ReleaseAll()) return;
+                    session.World = world;
+                }
+                HeavyShieldIdentity.Install(session);
+#if BIE && IL2CPP && !ANDROID
+                if (captured) { _bindingStamp = save.Stamp; _bindingSession = session; }
+#endif
+            }
+            // Key ownership and activation retries are live work, including on a binding hit.
             if (session.KeyReady && !IsNativeKeyCurrent(session)) Freeze(session);
-            if (_load == null) ActivateBoundSoldiers(session);
+            if (_load == null && session.Claims.Count != 0) ActivateBoundSoldiers(session);
             HeavyShieldIdentity.PrimeNativeKeyBeforePayment();
         }
-        catch { HeavyShieldIdentity.Install(null); }
+        catch
+        {
+#if BIE && IL2CPP && !ANDROID
+            _bindingSession = null;
+#endif
+            HeavyShieldIdentity.Install(null);
+        }
     }
 
     internal static void BeforeCampaignMutation(GlobalSaveData exactGlobal)
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _bindingSession = null;
+#endif
         try
         {
             if (exactGlobal != null && GlobalSaveData._loaded != null
@@ -166,6 +220,10 @@ internal static class HeavyShieldPersistence
 
     internal static void AfterCampaignCreated(GlobalSaveData exactGlobal, CampaignSaveData exactCreated)
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _bindingSession = null;
+#endif
         try
         {
             if (exactGlobal == null || exactCreated == null || GlobalSaveData._loaded == null
@@ -182,6 +240,10 @@ internal static class HeavyShieldPersistence
 
     internal static void PrepareNativePrefs(PrefsSaveData exactPrefs)
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _bindingSession = null;
+#endif
         try
         {
             var owner = _global;
@@ -195,6 +257,10 @@ internal static class HeavyShieldPersistence
 
     internal static PrepareCapture BeginNativePrefsPrepare(PrefsSaveData exactPrefs)
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _bindingSession = null;
+#endif
         var scope = new PrepareCapture { Previous = _prepare };
         _prepare = scope;
         try
@@ -254,6 +320,10 @@ internal static class HeavyShieldPersistence
 
     internal static SaveCapture BeginNativeIslandSave(int campaignSlot, int land, int challenge)
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _bindingSession = null;
+#endif
         var scope = new SaveCapture { Previous = _save, Slot = campaignSlot, Land = land, Challenge = challenge };
         _save = scope;
         try
@@ -400,6 +470,10 @@ internal static class HeavyShieldPersistence
 
     internal static LoadCapture BeginNativeIslandLoad(IslandSaveData exactIsland)
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _bindingSession = null;
+#endif
         var scope = new LoadCapture { Previous = _load };
 
         _load = scope;
@@ -606,6 +680,10 @@ internal static class HeavyShieldPersistence
 
     internal static GenerationCapture BeginNativeGeneration(CampaignSaveData exactCampaign)
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _bindingSession = null;
+#endif
         var scope = new GenerationCapture();
         // Every Begin invalidates any older live scope for closure ordering.
         scope.Epoch = ++_nextGenerationEpoch;

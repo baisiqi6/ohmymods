@@ -95,13 +95,13 @@ internal static partial class MusketeerShop
             if (_retiring)
             {
 #if IL2CPP
-                if (Il2CppFastRead.UnscaledTimeNow() >= _cleanupRetryAt) Clear(_retryReason);
+                if (ShopUnscaledTime() >= _cleanupRetryAt) Clear(_retryReason);
 #else
                 if (Time.unscaledTime >= _cleanupRetryAt) Clear(_retryReason);
 #endif
                 return;
             }
-            var probe = Observe(out var kingdom, out var layer);
+            var probe = Observe(out var kingdom, out var layer, useSnapshot: true);
             switch (HeroShopRetention.Decide(in probe))
             {
                 // Real losses still clean immediately: the feature flag, the single-player world
@@ -136,14 +136,14 @@ internal static partial class MusketeerShop
                     MaintainRackLayout();
                     if (_menuSuspended) { _menuSuspended = false; Log("resume: retained same shop"); }
 #if IL2CPP
-                    _v2?.TickMerchant(Il2CppFastRead.TimeNow());
+                    _v2?.TickMerchant(ShopTime());
 #else
                     _v2?.TickMerchant(Time.time);
 #endif
-                    bool canPurchase = CanPurchase();
-                    _payable.forceBlockPayment = !canPurchase;
+                    bool canPurchase = CanPurchase(observeFrame: true);
+                    SetPaymentBlocked(!canPurchase);
                     if (!canPurchase) DumpRackGate(in probe);
-                    _status = BowReady() ? MusketeerIdentity.StatusText : "火铳铺：等待原生弓具（未收费）";
+                    _status = BowReady() ? MusketeerIdentity.GetStatusText(observeFrame: true) : "火铳铺：等待原生弓具（未收费）";
                     return;
                 }
                 // Native Menu pause: the same shop, body, banners and
@@ -151,9 +151,9 @@ internal static partial class MusketeerShop
                 case HeroShopRetention.Outcome.Keep:
                 {
 #if IL2CPP
-                    if (Il2CppFastRead.IsLive(_payable)) _payable.forceBlockPayment = true;
+                    if (Il2CppFastRead.IsLive(_payable)) SetPaymentBlocked(true);
 #else
-                    if (_payable != null) _payable.forceBlockPayment = true;
+                    if (_payable != null) SetPaymentBlocked(true);
 #endif
                     if (!_menuSuspended)
                     {
@@ -166,10 +166,10 @@ internal static partial class MusketeerShop
                 }
                 case HeroShopRetention.Outcome.Create:
 #if IL2CPP
-                    if (Il2CppFastRead.UnscaledTimeNow() < _retryAt || IslandSaveData.isSavingGame) return;
-                    _retryAt = Il2CppFastRead.UnscaledTimeNow() + 5f;
+                    if (ShopUnscaledTime() < _retryAt || ShopSaving()) return;
+                    _retryAt = ShopUnscaledTime() + 5f;
 #else
-                    if (Time.unscaledTime < _retryAt || IslandSaveData.isSavingGame) return;
+                    if (Time.unscaledTime < _retryAt || ShopSaving()) return;
                     _retryAt = Time.unscaledTime + 5f;
 #endif
                     Create(kingdom, layer);
@@ -184,7 +184,7 @@ internal static partial class MusketeerShop
             if (!_loggedFailure) { Log("unavailable stage=" + _createStage + ": " + e); _loggedFailure = true; }
             Clear("error");
 #if IL2CPP
-            _retryAt = Il2CppFastRead.UnscaledTimeNow() + 10f;
+            _retryAt = ShopUnscaledTime() + 10f;
 #else
             _retryAt = Time.unscaledTime + 10f;
 #endif
@@ -193,14 +193,14 @@ internal static partial class MusketeerShop
 
     /// <summary>Reads what this frame observed. Also the single source of the payment gate:
     /// a MOD shop may serve a payment only in the Active outcome.</summary>
-    private static HeroShopRetention.Probe Observe(out Kingdom kingdom, out Transform layer)
+    private static HeroShopRetention.Probe Observe(out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
     {
 #if IL2CPP
         bool hasShop = Il2CppFastRead.IsLive(_object) || Il2CppFastRead.IsLive(_kingdom);
 #else
         bool hasShop = _object != null || _kingdom != null;
 #endif
-        bool contextRead = TryContext(out kingdom, out layer);
+        bool contextRead = TryContext(out kingdom, out layer, useSnapshot);
 #if IL2CPP
         bool sameWorld = contextRead && hasShop && Il2CppFastRead.IsLive(_object) && Il2CppFastRead.IsLive(_kingdom) && Il2CppFastRead.IsLive(_layer)
 #else
@@ -208,10 +208,10 @@ internal static partial class MusketeerShop
 #endif
             && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
 #if IL2CPP
-        Game.State gameState = contextRead ? Il2CppFastRead.GameState(Managers.Inst.game) : default;
+        Game.State gameState = contextRead ? ShopState(useSnapshot) : default;
         bool playing = contextRead && gameState == Game.State.Playing;
         bool menu = contextRead && gameState == Game.State.Menu;
-        bool sceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object) && Il2CppFastRead.IsLive(_layer) && Il2CppFastRead.ActiveInHierarchy(_layer.gameObject);
+        bool sceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object) && Il2CppFastRead.IsLive(_layer) && ShopLayerActive(_layer, useSnapshot);
 #else
         bool playing = contextRead && Managers.Inst.game.state == Game.State.Playing;
         bool menu = contextRead && Managers.Inst.game.state == Game.State.Menu;
@@ -221,7 +221,7 @@ internal static partial class MusketeerShop
         {
             FeatureEnabled = ModConfig.Enabled.Value && ModConfig.MusketeerEnabled.Value,
 #if IL2CPP
-            Offline = !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth(),
+            Offline = ShopOffline(useSnapshot),
 #else
             Offline = !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth,
 #endif
@@ -237,14 +237,18 @@ internal static partial class MusketeerShop
 
     /// <summary>Same-scene world context: the current single-player kingdom and its GameLayer.
     /// A native Menu pause keeps both readable, so retention must not depend on Game.State.</summary>
-    private static bool TryContext(out Kingdom kingdom, out Transform layer)
+    private static bool TryContext(out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
     {
         kingdom = null; layer = null;
         if (!ModConfig.Enabled.Value || !ModConfig.MusketeerEnabled.Value
 #if IL2CPP
-            || Il2CppFastRead.IsOnline() || !Il2CppFastRead.HasWorldAuth()) return false;
+            || !ShopOffline(useSnapshot)) return false;
 #else
             || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return false;
+#endif
+#if BIE && IL2CPP && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0)
+            return FrameWorldContext.TryGetShopContext(out kingdom, out layer);
 #endif
         var managers = Managers.Inst;
 #if IL2CPP
@@ -258,7 +262,73 @@ internal static partial class MusketeerShop
         return true;
     }
 
-    internal static bool CanPurchase()
+#if IL2CPP
+    private static Game.State ShopState(bool useSnapshot)
+    {
+#if BIE && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.State;
+        return Managers.Inst.game.state;
+#else
+        return Il2CppFastRead.GameState(Managers.Inst.game);
+#endif
+    }
+
+    private static bool ShopLayerActive(Transform layer, bool useSnapshot)
+    {
+#if BIE && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.LayerActive(layer);
+#endif
+        return Il2CppFastRead.ActiveInHierarchy(layer.gameObject);
+    }
+
+    private static bool ShopOffline(bool useSnapshot)
+    {
+#if BIE && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0) return !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth;
+        return !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth;
+#else
+        return !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth();
+#endif
+    }
+
+    private static float ShopUnscaledTime()
+    {
+#if BIE && !ANDROID
+        return FrameWorldContext.UnscaledTime;
+#else
+        return Il2CppFastRead.UnscaledTimeNow();
+#endif
+    }
+
+    private static float ShopTime()
+    {
+#if BIE && !ANDROID
+        return FrameWorldContext.TimeNow;
+#else
+        return Il2CppFastRead.TimeNow();
+#endif
+    }
+
+#endif
+
+    private static bool ShopSaving()
+    {
+#if BIE && IL2CPP && !ANDROID
+        return FrameWorldContext.IsSavingGame;
+#else
+        return IslandSaveData.isSavingGame;
+#endif
+    }
+
+    private static void SetPaymentBlocked(bool blocked)
+    {
+        if (_payable.forceBlockPayment != blocked) _payable.forceBlockPayment = blocked;
+    }
+
+
+    internal static bool CanPurchase() => CanPurchase(observeFrame: false);
+
+    private static bool CanPurchase(bool observeFrame)
     {
         try
         {
@@ -267,8 +337,8 @@ internal static partial class MusketeerShop
             // native Bow prefab must still be exact before any coin may be accepted: an
             // unavailable asset blocks payment up front instead of taking and refunding 4 coins.
             if (_clearing || _retiring || _object == null || _payable == null || _owner == null
-                || IslandSaveData.isSavingGame || !_rackLayoutReady || !MusketeerIdentity.CanPurchase || RackCount() >= 3) return false;
-            if (!HeroShopRetention.CanServe(Observe(out _, out _))) return false;
+                || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame) || !_rackLayoutReady || !MusketeerIdentity.CanPurchaseObserved(observeFrame) || RackCount(observeFrame) >= 3) return false;
+            if (!HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame))) return false;
             return BowReady();
         }
         catch { return false; }
@@ -892,34 +962,35 @@ internal static partial class MusketeerShop
     }
     // A claimed gun is physically on the rack until pickup and occupies its slot; only an
     // unclaimed gun without a placed receipt is a real anomaly and keeps the shop locked.
-    private static int RackCount()
+    private static int RackCount(bool observeFrame = false)
     {
-        if (!ReadRackItems()) return MusketeerShopRules.RackCapacity;
+        if (!ReadRackItems(observeFrame)) return MusketeerShopRules.RackCapacity;
         foreach (var item in RackItems)
             if (item.Unclaimed && !RackLayout.IsPlaced(item)) return MusketeerShopRules.RackCapacity;
         return RackItems.Count;
     }
 
-    private static bool RackContextReady()
+    private static bool RackContextReady(bool observeFrame = false)
     {
-        if (_clearing || _retiring || _object == null || _layer == null || IslandSaveData.isSavingGame
-            || Time.timeScale <= 0f || !HeroShopRetention.CanServe(Observe(out _, out _))) return false;
+        if (_clearing || _retiring || _object == null || _layer == null
+            || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame)
+            || Time.timeScale <= 0f || !HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame))) return false;
         var state = MusketeerIdentity.Current;
         if (state == null || !state.Ready || state.ReadOnly || state.Unresolved || !state.HasBaseline
             || state.Epoch == null || state.StockRestores.Count != 0) return false;
         // Match the manual shop's existing state gates, not automatic population coverage.
         // An unrelated unbound historical unit must neither trigger native roster reads here
         // nor newly lock manual purchases. TryContext uses Identity's existing per-frame cache.
-        return MusketeerIdentity.TryContext(out string context, out long world)
+        return MusketeerIdentity.TryContext(out string context, out long world, observeFrame: observeFrame)
             && context == state.ContextKey && world == state.World;
     }
 
     // Read only the already-bound identity registry; no scene/resource discovery and no writes
     // until every slot has been checked for duplicate/invalid metadata.
-    private static bool ReadRackItems()
+    private static bool ReadRackItems(bool observeFrame = false)
     {
         RackItems.Clear(); SlotNumbers.Clear();
-        if (!RackContextReady()) return false;
+        if (!RackContextReady(observeFrame)) return false;
         var state = MusketeerIdentity.Current;
         if (state == null) return false;
         int occupied = 0;
@@ -1004,7 +1075,7 @@ internal static partial class MusketeerShop
     {
         if (Time.unscaledTime < _nextRackLayoutAt) return;
         _nextRackLayoutAt = Time.unscaledTime + 0.5f;
-        try { _rackLayoutReady = ReadRackItems() && RackLayout.Reconcile(true, RackItems); }
+        try { _rackLayoutReady = ReadRackItems(observeFrame: true) && RackLayout.Reconcile(true, RackItems); }
         catch { _rackLayoutReady = false; } // do not destroy a paid gun or clear its identity on a layout read failure
     }
 
@@ -1033,7 +1104,7 @@ internal static partial class MusketeerShop
                 Unresolved = state != null && state.Unresolved,
                 Baseline = state != null && state.HasBaseline,
                 Epoch = state != null && state.Epoch != null,
-                Context = state != null && MusketeerIdentity.TryContext(out string key, out long world)
+                Context = state != null && MusketeerIdentity.TryContext(out string key, out long world, observeFrame: true)
                     && key == state.ContextKey && world == state.World,
                 LayoutReady = _rackLayoutReady,
                 StockRestores = state != null ? state.StockRestores.Count : 0,

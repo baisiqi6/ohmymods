@@ -150,9 +150,32 @@ internal static class HeroRecruitment
     private static int _sourceCampaign, _sourceChallenge, _sourceSlot = -1, _sourceCatalog = -1;
     private static bool _sourceValid, _sourceProven;
 
-    private static bool TrySourceIdentity(out IntPtr global, out IntPtr owner, out int islandSlot)
+#if BIE && IL2CPP && !ANDROID
+    private static FrameWorldContext.SaveStamp _sourceStamp;
+    private static (FrameWorldContext.SaveStamp Stamp, string Key) _observedContext;
+#endif
+
+    private static bool TrySourceIdentity(out IntPtr global, out IntPtr owner, out int islandSlot, bool observeFrame = false)
     {
         global = IntPtr.Zero; owner = IntPtr.Zero; islandSlot = -1;
+#if BIE && IL2CPP && !ANDROID
+        if (observeFrame && FrameWorldContext.TryGetSave(out var save))
+        {
+            if (!_sourceProven || save.Stamp.Challenge != 0 || _sourceStamp != save.Stamp
+                || _sourceCatalog != HeroNativeRights.CatalogGeneration)
+            {
+                _sourceStamp = save.Stamp;
+                _sourceValid = false; // this path publishes its own proof
+                _sourceCatalog = HeroNativeRights.CatalogGeneration;
+                _sourceProven = TryIslandSlot(save.Campaign, save.Island, out _sourceSlot)
+                    && HeroNativeRights.TrySourceIdentity(_sourceSlot, out _, out _sourceOwner);
+            }
+            if (!_sourceProven) return false;
+            global = save.Stamp.Global; owner = _sourceOwner; islandSlot = _sourceSlot;
+            return true;
+        }
+        _sourceStamp = default;
+#endif
         var value = GlobalSaveData._loaded;
         var campaign = CampaignSaveData.current;
         var island = campaign != null ? campaign.CurrentIsland : null;
@@ -326,9 +349,12 @@ internal static class HeroRecruitment
         return 0;
     }
 
-    internal static bool CanPurchase
+    internal static bool CanPurchase => CanPurchaseObserved(false);
+
+    internal static bool CanPurchaseObserved(bool observeFrame)
     {
-        get { try { return FindPurchase(out _, out _); } catch { return false; } }
+        try { return FindPurchase(out _, out _, observeFrame: observeFrame); }
+        catch { return false; }
     }
 
     internal static bool HasFallenSeat(int side)
@@ -373,23 +399,31 @@ internal static class HeroRecruitment
         return HeroShopSeatState.Unavailable;
     }
 
-    internal static string StatusText
+    internal static string StatusText => GetStatusText();
+
+    internal static string GetStatusText(bool observeFrame = false)
     {
-        get
+        try
         {
-            try
-            {
-                if (!HeroArcherRuntime.Enabled) return "英雄商店已关闭或联机不可用";
-                if (_current == null || !_current.Ready) return "等待岛屿存档上下文";
-                if (_current.Seats.Any(x => x.Owner == null)) return "英雄身份待恢复，名额保留";
-                if (_current.Unresolved) return "英雄附加档历史待确认，暂停招募";
-                if (!_current.HasBaseline) return "等待原生存档加载确认";
-                if (_current.ReadOnly) return "英雄附加档只读，暂停招募";
-                if (_current.Seats.Count >= 2) return "左右英雄名额已满";
-                return FindPurchase(out _, out _) ? "8 金币训练英雄弓手" : "等待空侧的普通弓箭手";
-            }
-            catch { return "英雄招募暂不可用"; }
+            if (!RecruitmentEnabled(observeFrame)) return "英雄商店已关闭或联机不可用";
+            if (_current == null || !_current.Ready) return "等待岛屿存档上下文";
+            if (_current.Seats.Any(x => x.Owner == null)) return "英雄身份待恢复，名额保留";
+            if (_current.Unresolved) return "英雄附加档历史待确认，暂停招募";
+            if (!_current.HasBaseline) return "等待原生存档加载确认";
+            if (_current.ReadOnly) return "英雄附加档只读，暂停招募";
+            if (_current.Seats.Count >= 2) return "左右英雄名额已满";
+            return FindPurchase(out _, out _, observeFrame: observeFrame)
+                ? "8 金币训练英雄弓手" : "等待空侧的普通弓箭手";
         }
+        catch { return "英雄招募暂不可用"; }
+    }
+
+    private static bool RecruitmentEnabled(bool observeFrame)
+    {
+#if BIE && IL2CPP && !ANDROID
+        if (observeFrame) return HeroArcherRuntime.EnabledForTick;
+#endif
+        return HeroArcherRuntime.Enabled;
     }
 
     // Read-only diagnostics for the panel and tests: context, resolved epoch, match kind and seat
@@ -478,18 +512,25 @@ internal static class HeroRecruitment
         }
     }
 
-    private static bool FindPurchase(out Candidate candidate, out int side, bool fresh = false)
+    private static bool FindPurchase(out Candidate candidate, out int side, bool fresh = false, bool observeFrame = false)
     {
         candidate = null; side = 0;
-        if (!HeroArcherRuntime.Enabled || _load != null || _current == null || !_current.Ready || !_current.HasBaseline || _current.ReadOnly || _current.Unresolved || _current.Seats.Count >= 2
+        if (!RecruitmentEnabled(observeFrame) || _load != null || _current == null || !_current.Ready || !_current.HasBaseline || _current.ReadOnly || _current.Unresolved || _current.Seats.Count >= 2
             || _current.Seats.Any(x => x.Owner == null)) return false;
-        if (!TryContext(out string contextKey, out long world, fresh) || contextKey != _current.ContextKey || world != _current.World) return false;
-        if (!fresh && Time.unscaledTime < _candidateCacheUntil)
+        if (!TryContext(out string contextKey, out long world, fresh, observeFrame) || contextKey != _current.ContextKey || world != _current.World) return false;
+#if BIE && IL2CPP && !ANDROID
+        float unscaled = observeFrame ? FrameWorldContext.UnscaledTime : Il2CppFastRead.UnscaledTimeNow();
+        float now = observeFrame ? FrameWorldContext.TimeNow : Il2CppFastRead.TimeNow();
+#else
+        float unscaled = Time.unscaledTime;
+        float now = Time.time;
+#endif
+        if (!fresh && unscaled < _candidateCacheUntil)
         {
             if (_cachedCandidate == null) return false;
             var cached = _cachedCandidate;
             var a = ValidOwner(cached) ? cached.Actor : null;
-            if (cached.World == world && a != null && Time.time - cached.Seen <= 3f
+            if (cached.World == world && a != null && now - cached.Seen <= 3f
                 && !_current.Seats.Any(x => x.Receipt.Side == _cachedSide || ReferenceEquals(x.Owner, cached))
                 && Math.Sign((float)a.side) == _cachedSide && HeroArcherRuntime.IsRecruitable(a))
             { candidate = cached; side = _cachedSide; return true; }
@@ -497,14 +538,14 @@ internal static class HeroRecruitment
         // Bounded cached registry only, stop at first eligible actor. Final payment always forces a fresh check.
         foreach (var entry in Candidates.Values)
         {
-            if (entry.World != world || !ValidOwner(entry) || Time.time - entry.Seen > 3f) continue;
+            if (entry.World != world || !ValidOwner(entry) || now - entry.Seen > 3f) continue;
             var actor = entry.Actor;
             if (actor == null || !HeroArcherRuntime.IsRecruitable(actor)) continue;
             int s = (float)actor.side < 0 ? -1 : (float)actor.side > 0 ? 1 : 0;
             if (s == 0 || _current.Seats.Any(x => x.Receipt.Side == s || ReferenceEquals(x.Owner, entry))) continue;
             candidate = entry; side = s; break;
         }
-        _cachedCandidate = candidate; _cachedSide = side; _candidateCacheUntil = Time.unscaledTime + 0.25f;
+        _cachedCandidate = candidate; _cachedSide = side; _candidateCacheUntil = unscaled + 0.25f;
         return candidate != null;
     }
 
@@ -515,15 +556,17 @@ internal static class HeroRecruitment
         try
         {
             if (_load != null) return;
-#if IL2CPP
-            if (_lastTickFrame == Il2CppFastRead.FrameCount()) return;
-            _lastTickFrame = Il2CppFastRead.FrameCount();
+#if BIE && IL2CPP && !ANDROID
+            int frame = FrameWorldContext.FrameCount;
+#elif IL2CPP
+            int frame = Il2CppFastRead.FrameCount();
 #else
-            if (_lastTickFrame == Time.frameCount) return;
-            _lastTickFrame = Time.frameCount;
+            int frame = Time.frameCount;
 #endif
-            if (!TryContext(out string contextKey, out long world)) return;
-            bool sourceProven = TrySourceIdentity(out IntPtr srcGlobal, out IntPtr srcOwner, out int srcSlot);
+            if (_lastTickFrame == frame) return;
+            _lastTickFrame = frame;
+            if (!TryContext(out string contextKey, out long world, observeFrame: true)) return;
+            bool sourceProven = TrySourceIdentity(out IntPtr srcGlobal, out IntPtr srcOwner, out int srcSlot, observeFrame: true);
             if (_current == null || _current.ContextKey != contextKey || _current.World != world
                 || (sourceProven && !SameSource(_current, srcGlobal, srcOwner, srcSlot)))
             {
@@ -538,13 +581,15 @@ internal static class HeroRecruitment
                 }
                 next.World = world; _current = next;
             }
-#if IL2CPP
-            if (Il2CppFastRead.UnscaledTimeNow() < _nextSweep) return;
-            _nextSweep = Il2CppFastRead.UnscaledTimeNow() + 2f;
+#if BIE && IL2CPP && !ANDROID
+            float now = FrameWorldContext.UnscaledTime;
+#elif IL2CPP
+            float now = Il2CppFastRead.UnscaledTimeNow();
 #else
-            if (Time.unscaledTime < _nextSweep) return;
-            _nextSweep = Time.unscaledTime + 2f;
+            float now = Time.unscaledTime;
 #endif
+            if (now < _nextSweep) return;
+            _nextSweep = now + 2f;
             // Only our two owned seats are inspected. A disappeared owner reserves its paid seat.
             foreach (var state in Islands.Values)
                 for (int i = state.Seats.Count - 1; i >= 0; i--)
@@ -940,11 +985,37 @@ internal static class HeroRecruitment
         return state;
     }
 
-    private static bool TryContext(out string contextKey, out long world, bool fresh = false)
+    private static bool TryContext(out string contextKey, out long world, bool fresh = false, bool observeFrame = false)
     {
         contextKey = null; world = 0;
         try
         {
+#if BIE && IL2CPP && !ANDROID
+            if (observeFrame && FrameWorldContext.Frame >= 0)
+            {
+                if (!FrameWorldContext.HasWorldAuth || FrameWorldContext.IsOnline) return false;
+            }
+            else if (!HeroArcherNetwork.AllowsLocalHero) return false;
+            int frame = FrameWorldContext.FrameCount;
+            if (!fresh && observeFrame && FrameWorldContext.TryGetSave(out var save))
+            {
+                world = save.Stamp.LayerActive ? save.Stamp.Layer.ToInt64() : 0;
+                if (world == 0) return false;
+                if (_observedContext.Stamp == save.Stamp && _observedContext.Key != null
+                    && _current != null && _load == null && _save == null)
+                {
+                    contextKey = _observedContext.Key;
+                    _contextKey = contextKey; _contextWorld = world; _contextFrame = frame;
+                    return true;
+                }
+                if (!TryIslandSlot(save.Campaign, save.Island, out int observedSlot)
+                    || !TryContextKey(save.Stamp.Slot, save.Stamp.Challenge, observedSlot, out contextKey))
+                    return false;
+                _observedContext = (save.Stamp, contextKey);
+                _contextKey = contextKey; _contextWorld = world; _contextFrame = frame;
+                return true;
+            }
+#else
             if (!HeroArcherNetwork.AllowsLocalHero) return false;
 #if IL2CPP
             int frame = Il2CppFastRead.FrameCount();
@@ -952,6 +1023,7 @@ internal static class HeroRecruitment
             int frame = Time.frameCount;
 #endif
             if (!fresh && _contextFrame == frame) { contextKey = _contextKey; world = _contextWorld; return contextKey != null && world != 0; }
+#endif
             var global = GlobalSaveData.loaded; var campaign = CampaignSaveData.current;
             var island = campaign?.CurrentIsland;
             if (global == null || island == null) return false;
@@ -1682,7 +1754,12 @@ internal static class HeroRecruitment
     internal static class VirginPatch
     {
         [HarmonyPrefix] private static void Before(CampaignSaveData __instance, out VirginCapture __state)
-        { __state = new(); try { __state.Begin(__instance); } catch (Exception e) { Log("virgin-before", e); } }
+        {
+#if BIE && IL2CPP && !ANDROID
+            FrameWorldContext.InvalidateSave();
+#endif
+            __state = new(); try { __state.Begin(__instance); } catch (Exception e) { Log("virgin-before", e); }
+        }
         [HarmonyPostfix] private static void After(CampaignSaveData __instance, VirginCapture __state)
         { try { __state?.Complete(__instance); } catch (Exception e) { Log("virgin-after", e); } }
     }
@@ -1732,6 +1809,9 @@ internal static class HeroRecruitment
     {
         [HarmonyPrefix] private static void Before(int __0, int __1, int __2, out SaveCapture __state)
         {
+#if BIE && IL2CPP && !ANDROID
+            FrameWorldContext.InvalidateSave();
+#endif
             try { HeroShop.CancelPendingTransactions(); } catch (Exception e) { Log("save-cancel-payment", e); }
             __state = new() { Previous = _save, Campaign = __0, Land = __1, Challenge = __2 };
             __state.FreezeSource();
@@ -1771,6 +1851,9 @@ internal static class HeroRecruitment
     {
         [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Before(IslandSaveData __instance, out LoadCapture __state)
         {
+#if BIE && IL2CPP && !ANDROID
+            FrameWorldContext.InvalidateSave();
+#endif
             __state = new() { Previous = _load }; _load = __state;
             try { __state.Begin(__instance); } catch (Exception e) { __state.Conflict = true; Log("load", e); }
         }

@@ -1267,6 +1267,18 @@ internal static unsafe class Il2CppFastRead
         return Active != null && ptr != IntPtr.Zero ? Active(ptr) != 0 : obj.activeInHierarchy;
     }
 
+    private static class ActiveSelfCall
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> Read =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.GameObject::get_activeSelf_Injected");
+    }
+
+    internal static bool ActiveSelf(GameObject obj)
+    {
+        IntPtr ptr = obj.m_CachedPtr;
+        return ptr != IntPtr.Zero && ActiveSelfCall.Read != null ? ActiveSelfCall.Read(ptr) != 0 : obj.activeSelf;
+    }
+
     internal static int SceneHandle(GameObject obj)
     {
         IntPtr ptr = obj.m_CachedPtr;

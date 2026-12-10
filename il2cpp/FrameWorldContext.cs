@@ -1,0 +1,215 @@
+#if BIE && IL2CPP && !ANDROID
+using System;
+using UnityEngine;
+
+namespace KingdomEnhancedMod;
+
+/// <summary>Observations shared by the synchronous ModPanel.Update driver.</summary>
+internal static class FrameWorldContext
+{
+    // Unity runs the driver synchronously on its main thread. Keeping the active scope
+    // thread-local also prevents a native save worker from consuming a main-thread snapshot.
+    [ThreadStatic] private static Snapshot _snapshot;
+    [ThreadStatic] private static bool _captured;
+    private static int _saveRevision;
+    private static string _filename;
+
+    private struct Snapshot
+    {
+        internal int Frame;
+        internal Managers Managers;
+        internal World World;
+        internal Game Game;
+        internal Kingdom Kingdom;
+        internal Director Director;
+        internal PayableManager Payables;
+        internal Transform Layer;
+        internal bool LayerActive, BorderLoaded;
+        internal int? SceneHandle;
+        internal int Biome;
+        internal Game.State State;
+        internal float Time, Unscaled, Delta, Scale;
+        internal bool Online, Authority, Saving;
+        internal SaveObservation Save;
+    }
+
+    internal readonly record struct SaveStamp(IntPtr Global, IntPtr Prefs, IntPtr Campaign, IntPtr NativeCampaign, IntPtr Island,
+        IntPtr World, IntPtr Layer, bool LayerActive, int Slot, int Challenge, int Land, string Filename,
+        IntPtr Catalog, int CatalogCount, int CatalogVersion,
+        IntPtr Challenges, int ChallengeCount, int ChallengeVersion,
+        IntPtr Islands, int IslandCount, int IslandVersion, int Revision);
+
+    internal readonly record struct SaveObservation(GlobalSaveData Global, CampaignSaveData Campaign,
+        IslandSaveData Island, SaveStamp Stamp);
+
+    internal readonly struct UpdateScope : IDisposable
+    {
+        public void Dispose()
+        {
+            _captured = false;
+            _snapshot = default;
+        }
+    }
+
+    internal static UpdateScope Capture()
+    {
+        _captured = false;
+        _snapshot = default;
+        try
+        {
+            int frame = Il2CppFastRead.FrameCount();
+            var managers = Read(static () => Live(global::Managers.Inst));
+            var world = Read(managers, static m => Live(m.world));
+            var layer = Read(world, static w => Live(w.gameLayer));
+            var root = Read(layer, static t => Live(t.gameObject));
+            var game = Read(managers, static m => Live(m.game));
+            var kingdom = Read(managers, static m => Live(m.kingdom));
+            bool layerActive = Read(root, Il2CppFastRead.ActiveInHierarchy);
+            _snapshot = new Snapshot
+            {
+                Frame = frame,
+                Managers = managers,
+                World = world,
+                Game = game,
+                Kingdom = kingdom,
+                Director = Read(managers, static m => Live(m.director)),
+                Payables = Read(managers, static m => Live(m.payables)),
+                Layer = layer,
+                LayerActive = layerActive,
+                SceneHandle = Read(root, static r => (int?)Il2CppFastRead.SceneHandle(r)),
+                Biome = Read(static () =>
+                {
+                    var holder = BiomeHolder.Inst;
+                    return Il2CppFastRead.IsLive(holder) ? holder.BiomeIndex : -1;
+                }, -1),
+                BorderLoaded = Read(kingdom, static k => k.HasBorderLoaded),
+                State = Read(game, static g => g.state, Game.State.Quitting),
+                Time = Read(Il2CppFastRead.TimeNow),
+                Unscaled = Read(Il2CppFastRead.UnscaledTimeNow),
+                Delta = Read(Il2CppFastRead.DeltaTime),
+                Scale = Read(Il2CppFastRead.TimeScale),
+                Online = Read(static () => NetworkBigBoss.IsOnline, true),
+                Authority = Read(static () => NetworkBigBoss.HasWorldAuth),
+                Saving = Read(static () => IslandSaveData.isSavingGame, true),
+                Save = CaptureSave(world, layer, layerActive)
+            };
+            _captured = true;
+        }
+        catch
+        {
+            // An unavailable frame clock or a type initialization failure leaves reads live.
+            _snapshot = default;
+        }
+
+        return default;
+    }
+
+    private static SaveObservation CaptureSave(World world, Transform layer, bool layerActive)
+    {
+        var global = Read(static () => GlobalSaveData._loaded);
+        var campaign = Read(global, static _ => CampaignSaveData.current);
+        // Save metadata is one proof. A partially read catalog must never enable a cache hit.
+        // Read _islands directly by currentLand; campaign.CurrentIsland mutates empty slots via TryExpandIslandsArray.
+        try
+        {
+            if (global == null || campaign == null) return default;
+            var islands = campaign._islands;
+            int land = campaign.currentLand;
+            if (islands == null || land < 0 || land >= islands._size) return default;
+            var island = islands[land];
+            if (island == null) return default;
+            var catalog = global.campaigns;
+            var challenges = global.challenges;
+            _filename = Il2CppFastRead.GlobalSaveFilename(_filename);
+            var stamp = new SaveStamp(global.Pointer, global.prefs?.Pointer ?? IntPtr.Zero, campaign.Pointer,
+                global.GetCurrentCampaign()?.Pointer ?? IntPtr.Zero, island.Pointer,
+                world?.Pointer ?? IntPtr.Zero, layer?.Pointer ?? IntPtr.Zero, layerActive,
+                global._currentCampaign, global._currentChallenge, island.land, _filename,
+                catalog?.Pointer ?? IntPtr.Zero, catalog?._size ?? -1, catalog?._version ?? -1,
+                challenges?.Pointer ?? IntPtr.Zero, challenges?._size ?? -1, challenges?._version ?? -1,
+                islands?.Pointer ?? IntPtr.Zero, islands?._size ?? -1, islands?._version ?? -1,
+                System.Threading.Volatile.Read(ref _saveRevision));
+            return new SaveObservation(global, campaign, island, stamp);
+        }
+        catch { return default; }
+    }
+
+    // Native save/load callbacks can run reentrantly during Update. Subsequent observations then
+    // use immediate reads, and persistent identities must be resolved again on the next capture.
+    internal static void InvalidateSave()
+    {
+        System.Threading.Interlocked.Increment(ref _saveRevision);
+        _captured = false;
+        _snapshot = default;
+    }
+
+    internal static bool TryGetSave(out SaveObservation save)
+    {
+        save = _captured ? _snapshot.Save : default;
+        return save.Stamp.Global != IntPtr.Zero && save.Stamp.Campaign != IntPtr.Zero
+            && save.Stamp.Island != IntPtr.Zero && save.Stamp.Catalog != IntPtr.Zero
+            && save.Stamp.Revision == System.Threading.Volatile.Read(ref _saveRevision);
+    }
+
+    private static T Live<T>(T value) where T : UnityEngine.Object
+        => Il2CppFastRead.IsLive(value) ? value : null;
+
+    private static TResult Read<TResult>(Func<TResult> read, TResult fallback = default)
+    {
+        try { return read(); } catch { return fallback; }
+    }
+
+    private static TResult Read<T, TResult>(T value, Func<T, TResult> read, TResult fallback = default) where T : class
+    {
+        try { return value != null ? read(value) : fallback; } catch { return fallback; }
+    }
+
+    internal static int Frame => _captured ? _snapshot.Frame : -1;
+    internal static int FrameCount => _captured ? _snapshot.Frame : Il2CppFastRead.FrameCount();
+    internal static float TimeNow => _captured ? _snapshot.Time : Il2CppFastRead.TimeNow();
+    internal static float UnscaledTime => _captured ? _snapshot.Unscaled : Il2CppFastRead.UnscaledTimeNow();
+    internal static float DeltaTime => _captured ? _snapshot.Delta : Il2CppFastRead.DeltaTime();
+    internal static float TimeScale => _captured ? _snapshot.Scale : Il2CppFastRead.TimeScale();
+    internal static Managers Managers => _captured ? _snapshot.Managers : Read(static () => Live(global::Managers.Inst));
+    internal static World World => _captured ? _snapshot.World : Read(Managers, static m => Live(m.world));
+    internal static Game Game => _captured ? _snapshot.Game : Read(Managers, static m => Live(m.game));
+    internal static Kingdom Kingdom => _captured ? _snapshot.Kingdom : Read(Managers, static m => Live(m.kingdom));
+    internal static Director Director => _captured ? _snapshot.Director : Read(Managers, static m => Live(m.director));
+    internal static Transform Layer => _captured ? _snapshot.Layer : Read(World, static w => Live(w.gameLayer));
+    internal static int Biome => _captured ? _snapshot.Biome : Il2CppFastRead.BiomeIndex();
+    internal static Game.State State => _captured ? _snapshot.State : Read(Game, static g => g.state, Game.State.Quitting);
+    internal static bool IsOnline => _captured ? _snapshot.Online : Read(static () => NetworkBigBoss.IsOnline, true);
+    internal static bool HasWorldAuth => _captured ? _snapshot.Authority : Read(static () => NetworkBigBoss.HasWorldAuth);
+    internal static bool IsSavingGame => _captured ? _snapshot.Saving : Read(static () => IslandSaveData.isSavingGame, true);
+
+    internal static bool TryGetArcherContext(out IntPtr world, out IntPtr layer, out int scene)
+    {
+        if (!_captured || !_snapshot.SceneHandle.HasValue)
+            return ArcherOptionsScope.TryGetContext(out world, out layer, out scene);
+        world = _snapshot.World?.Pointer ?? IntPtr.Zero;
+        layer = _snapshot.Layer?.Pointer ?? IntPtr.Zero;
+        scene = _snapshot.SceneHandle.Value;
+        return world != IntPtr.Zero && layer != IntPtr.Zero && _snapshot.LayerActive && ArcherOptionsScope.IsActive;
+    }
+
+    internal static bool TryGetShopContext(out Kingdom kingdom, out Transform layer)
+    {
+        kingdom = _snapshot.Kingdom;
+        layer = _snapshot.Layer;
+        return !ReferenceEquals(_snapshot.Game, null) && !ReferenceEquals(_snapshot.Payables, null)
+            && !ReferenceEquals(kingdom, null) && !ReferenceEquals(layer, null) && _snapshot.BorderLoaded;
+    }
+
+    internal static bool LayerActive(Transform layer)
+    {
+        if (!Il2CppFastRead.IsLive(layer)) return false;
+        if (_captured && _snapshot.Layer?.Pointer == layer.Pointer) return _snapshot.LayerActive;
+        var root = layer.gameObject;
+        return Il2CppFastRead.IsLive(root) && Il2CppFastRead.ActiveInHierarchy(root);
+    }
+
+    internal static int SceneHandle(Transform layer)
+        => _captured && _snapshot.SceneHandle is int scene && _snapshot.Layer?.Pointer == layer?.Pointer
+            ? scene : Il2CppFastRead.SceneHandle(layer.gameObject);
+}
+#endif

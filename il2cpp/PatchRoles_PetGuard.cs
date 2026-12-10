@@ -155,7 +155,9 @@ public static class PatchRoles_PetGuard
     private static void TickReceipts()
     {
         bool enabled = IsEnabled();
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        bool authority = FrameWorldContext.HasWorldAuth;
+#elif IL2CPP
         bool authority = Il2CppFastRead.HasWorldAuth();
 #else
         bool authority = NetworkBigBoss.HasWorldAuth;
@@ -163,7 +165,9 @@ public static class PatchRoles_PetGuard
         bool hasScope = TryScope(out Scope scope);
         bool changed = enabled != _lastEnabled || authority != _lastAuthority || hasScope != _lastHasScope
             || (hasScope && (scope.WorldPtr != _lastWorld || scope.LayerPtr != _lastLayer || scope.Scene != _lastScene));
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        float now = FrameWorldContext.UnscaledTime;
+#elif IL2CPP
         float now = Il2CppFastRead.UnscaledTimeNow();
 #else
         float now = Time.unscaledTime;
@@ -192,6 +196,15 @@ public static class PatchRoles_PetGuard
     private static bool TryScope(out Scope scope)
     {
         scope = default;
+#if BIE && IL2CPP && !ANDROID
+        var world = FrameWorldContext.World;
+        var game = FrameWorldContext.Game;
+        var layer = FrameWorldContext.Layer;
+        if (!Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(game) || !Il2CppFastRead.IsLive(layer)) return false;
+        IntPtr worldPtr = world.Pointer, layerPtr = layer.Pointer;
+        int scene = FrameWorldContext.SceneHandle(layer);
+        Game.State state = FrameWorldContext.State;
+#else
         Managers managers = Managers.Inst;
 #if IL2CPP
         World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
@@ -211,6 +224,7 @@ public static class PatchRoles_PetGuard
         int scene = layer.gameObject.scene.handle;
 #endif
         Game.State state = game.state;
+#endif
         bool knownPause = state == Game.State.Menu && worldPtr == _lastWorld
             && layerPtr == _lastLayer && scene == _lastScene;
         if (state != Game.State.Playing && state != Game.State.NetworkClientPlaying && !knownPause) return false;
@@ -310,7 +324,9 @@ public static class PatchRoles_PetGuard
     // LogDeferredOnce 不在 Android 编译（无 SpawnNearP1/SetupDog/SetDogStatus/SetHermitStatus 调用）。
     private static void TickRecall()
     {
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        if (!IsEnabled() || !FrameWorldContext.HasWorldAuth)
+#elif IL2CPP
         if (!IsEnabled() || !Il2CppFastRead.HasWorldAuth())
 #else
         if (!IsEnabled() || !NetworkBigBoss.HasWorldAuth)
@@ -335,7 +351,11 @@ public static class PatchRoles_PetGuard
         if (!fresh && !_recallPending) return;
         // fresh（开启/接管/换世界/加载完成）立即执行；未完成的条件性失败/延后按 0.5s 节拍重试，
         // 不逐帧扫描、也不因一次失败就此关闭（原缺陷：armed 置位但未完成却不再触发）。
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        float now = FrameWorldContext.UnscaledTime;
+        if (!fresh && now < _nextRecallAttempt) return;
+        _nextRecallAttempt = now + RecallRetryInterval;
+#elif IL2CPP
         if (!fresh && Il2CppFastRead.UnscaledTimeNow() < _nextRecallAttempt) return;
         _nextRecallAttempt = Il2CppFastRead.UnscaledTimeNow() + RecallRetryInterval;
 #else
