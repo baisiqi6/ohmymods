@@ -614,7 +614,12 @@ internal static class HeavyShieldShopShell
             || !HeavyShieldRuntime.CarrierPreflightReady || !_bowUsableCached || AnyBusy();
         for (int i = 0; i < _points.Length; i++)
         {
-            var point = _points[i]; if (point == null || point.Payable == null) continue;
+            var point = _points[i];
+#if IL2CPP
+            if (point == null || !Il2CppFastRead.IsLive(point.Payable)) continue;
+#else
+            if (point == null || point.Payable == null) continue;
+#endif
             // Started stays usable for native completion even while the shop waits to retire.
             bool blocked = point.Payment.Busy ? !CanPay(i, _shopLife, point.Payer)
                 : globalBlocked || !HeavyShieldIdentity.CanReservePurchase(point.Payment.Kind) || point.Disabled;

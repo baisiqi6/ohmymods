@@ -23,7 +23,8 @@ internal static class MusketeerGunVisuals
         internal GameObject Child;
 #if IL2CPP && !ANDROID
         internal IntPtr ToolEnginePointer;
-        internal Transform ViewTransform;
+        internal GameObject ToolRoot;
+        internal Transform ToolTransform, ViewTransform;
 #endif
         internal bool Owned, Original, Parked;
         internal int Seen;
@@ -60,19 +61,22 @@ internal static class MusketeerGunVisuals
             {
 #if IL2CPP && !ANDROID
                 if (!Il2CppFastRead.IsLive(tool)) continue;
-                GameObject root = tool.gameObject;
-                if (!Il2CppFastRead.IsLive(root) || !MusketeerAccess.InWorld(root)) continue;
                 IntPtr key = tool.Pointer;
                 IntPtr engine = tool.m_CachedPtr;
-                if (Entries.TryGetValue(key, out var entry) &&
-                    (engine != IntPtr.Zero && entry.ToolEnginePointer != IntPtr.Zero
+                Entries.TryGetValue(key, out var entry);
+                bool cached = engine != IntPtr.Zero && entry?.ToolEnginePointer == engine
+                    && Il2CppFastRead.IsLive(entry.ToolRoot) && Il2CppFastRead.IsLive(entry.ToolTransform);
+                GameObject root = cached ? entry.ToolRoot : tool.gameObject;
+                Transform transform = cached ? entry.ToolTransform : tool.transform;
+                if (!MusketeerAccess.InWorld(root, transform)) continue;
+                if (!cached && entry != null && (engine != IntPtr.Zero && entry.ToolEnginePointer != IntPtr.Zero
                         ? engine != entry.ToolEnginePointer : entry.Id != root.GetInstanceID()))
                 {
                     if (!Release(entry)) continue;
                     Entries.Remove(key);
                     entry = null;
                 }
-                if (entry == null && (entry = CreateEntry(tool)) == null) continue;
+                if (entry == null && (entry = CreateEntry(tool, root, transform)) == null) continue;
 #else
 #if IL2CPP
                 if (!Il2CppFastRead.IsLive(tool) || !Il2CppFastRead.IsLive(tool.gameObject) || !MusketeerAccess.InWorld(tool)) continue;
@@ -129,22 +133,27 @@ internal static class MusketeerGunVisuals
             if (!enabled || (!pair.Value.Parked && pair.Value.Seen != _frame)) { if (Release(pair.Value)) Remove.Add(pair.Key); }
         foreach (var key in Remove) Entries.Remove(key);
     }
-    private static Entry CreateEntry(DroppableTool tool)
+    private static Entry CreateEntry(DroppableTool tool, GameObject root = null, Transform transform = null)
     {
-        if (tool == null || tool.gameObject == null || !Load()) return null;
+        if (!Live(tool)) return null;
+        root ??= tool.gameObject;
+        if (!Live(root) || !Load()) return null;
+        transform ??= tool.transform;
         var native = tool.GetComponent<SpriteRenderer>();
         // PC 原式：native == null || native.forceRenderingOff（已隐藏 → 不接管）。
         // Android 2.4：IsHidden 读共享 enabled。
-        if (native == null || AndroidUnityCompat.IsHidden(native)) return null;
+        if (!Live(native) || AndroidUnityCompat.IsHidden(native)) return null;
         var child = new GameObject("KEM_MusketeerGunView");
-        child.transform.SetParent(tool.transform, false);
+        child.transform.SetParent(transform, false);
         var view = child.AddComponent<SpriteRenderer>(); view.sprite = _sprite;
         // PC 原式：Original = native.forceRenderingOff；这里正常分支恒为 false（上面已拒绝隐藏的
         // renderer），IsHidden 在 PC 上逐字等价、Android 上读共享 enabled。
-        var entry = new Entry { Tool = tool, Id = tool.gameObject.GetInstanceID(), Native = native,
+        var entry = new Entry { Tool = tool, Id = root.GetInstanceID(), Native = native,
             Child = child, View = view, Original = AndroidUnityCompat.IsHidden(native) };
 #if IL2CPP && !ANDROID
         entry.ToolEnginePointer = tool.m_CachedPtr;
+        entry.ToolRoot = root;
+        entry.ToolTransform = transform;
         entry.ViewTransform = child.transform;
 #endif
         Entries.Add(tool.Pointer, entry); return entry;

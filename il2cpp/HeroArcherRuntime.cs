@@ -282,6 +282,11 @@ internal static class HeroArcherRuntime
     private sealed class ActorState
     {
         internal Archer Ref;
+#if IL2CPP
+        internal GameObject Root;
+        internal Transform Transform;
+        internal IntPtr EnginePointer;
+#endif
         internal IntPtr Pointer;
         internal int GoId;
         internal int Life;
@@ -360,7 +365,12 @@ internal static class HeroArcherRuntime
             if (state == null || !state.Hero || !_core.IsHero(state.GoId)) return false;
             if (state.Side != SideKey(archer)) return false;
             if (state.World != CurrentWorldKey()) return false;
+#if IL2CPP
+            return MatchesEngine(state, archer)
+                ? ImmediateEligible(archer, state.Root, state.Transform) : ImmediateEligible(archer);
+#else
             return ImmediateEligible(archer);
+#endif
         }
         catch (Exception)
         {
@@ -398,7 +408,14 @@ internal static class HeroArcherRuntime
             bool known = _actorsByPtr.TryGetValue(pointer, out var indexed);
             if (!known && !HeroRecruitment.IsPurchased(archer)) return;
             if (!Enabled) return;
+#if IL2CPP
+            bool indexedLive = known && MatchesEngine(indexed, archer);
+            GameObject root = indexedLive ? indexed.Root : archer.gameObject;
+            if (!Il2CppFastRead.IsLive(root)) return;
+            int goId = indexedLive ? indexed.GoId : root.GetInstanceID();
+#else
             int goId = SafeGoId(archer);
+#endif
             if (goId == 0) return;
             if (known && indexed.GoId != goId && !HeroRecruitment.IsPurchased(archer)) return;
             int side = SideKey(archer);
@@ -452,9 +469,17 @@ internal static class HeroArcherRuntime
 
             state.Ref = archer;
             state.LastSeen = Now();
+#if IL2CPP
+            state.EnginePointer = archer.m_CachedPtr;
+            state.Root = root;
+            if (!indexedLive || !Il2CppFastRead.IsLive(state.Transform)) state.Transform = root.transform;
+            state.Alive = Alive(archer, root);
+            bool eligible = state.Alive && !state.RangeBlocked && HeroRecruitment.IsPurchased(archer)
+                && ImmediateEligible(archer, root, state.Transform);
+#else
             state.Alive = Alive(archer);
-
             bool eligible = state.Alive && !state.RangeBlocked && HeroRecruitment.IsPurchased(archer) && ImmediateEligible(archer);
+#endif
             // 资格在两次 Tick 之间失效（换 role/上船/被玩家控制/换 side）：先归还我们的射程与视觉，
             // 再让 core 更新行——绝不留在英雄位上（core 的撤销不带归还责任）。
             if (state.Hero && !eligible) RetireHero(state, "role-change");
@@ -505,6 +530,11 @@ internal static class HeroArcherRuntime
             {
                 state.Ref = archer;
                 BindActorPointer(state, pointer);
+#if IL2CPP
+                state.EnginePointer = archer.m_CachedPtr;
+                state.Root = archer.gameObject;
+                state.Transform = state.Root?.transform;
+#endif
                 state.Life = entry.Life;
                 state.LastSeen = Now();
             }
@@ -551,7 +581,7 @@ internal static class HeroArcherRuntime
 
                 Archer archer = state.Ref;
 #if IL2CPP
-                if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(archer.gameObject) || SafePointer(archer) != state.Pointer)
+                if (!TryActorRoot(state, archer, out var root))
 #else
                 if (archer == null || archer.gameObject == null || SafePointer(archer) != state.Pointer)
 #endif
@@ -560,7 +590,7 @@ internal static class HeroArcherRuntime
                     continue;
                 }
 #if IL2CPP
-                if (!Il2CppFastRead.ActiveInHierarchy(archer.gameObject) || !Il2CppFastRead.BehaviourEnabled(archer))
+                if (!Il2CppFastRead.ActiveInHierarchy(root) || !Il2CppFastRead.BehaviourEnabled(archer))
 #else
                 if (!archer.gameObject.activeInHierarchy || !archer.enabled)
 #endif
@@ -593,14 +623,23 @@ internal static class HeroArcherRuntime
                     continue;
                 }
 
+#if IL2CPP
+                bool alive = Alive(archer, root);
+#else
                 bool alive = Alive(archer);
+#endif
                 if (!alive)
                 {
                     Forget(state, "dead");
                     continue;
                 }
 
+#if IL2CPP
+                bool eligible = !state.RangeBlocked && HeroRecruitment.IsPurchased(archer)
+                    && ImmediateEligible(archer, root, state.Transform);
+#else
                 bool eligible = !state.RangeBlocked && HeroRecruitment.IsPurchased(archer) && ImmediateEligible(archer);
+#endif
                 if (state.Hero)
                 {
                     if (!_core.TryGetClaim(goId, out HeroRangeClaim claim))
@@ -609,7 +648,8 @@ internal static class HeroArcherRuntime
                         RetireHero(state, "claim-missing");
                         continue;
                     }
-                    float current = archer.shootRange;
+                    float original = archer.shootRange;
+                    float current = original;
                     if (!HeroRangeClaim.TryReassert(ref current, claim))
                     {
                         // 第三方写了别的值：尊重对方，放弃回执并撤销英雄位；本 life 不再参选（防抖动）。
@@ -617,7 +657,7 @@ internal static class HeroArcherRuntime
                         state.RangeBlocked = true;
                         continue;
                     }
-                    if (!HeroRangeClaim.Same(current, archer.shootRange)) archer.shootRange = current;
+                    if (!HeroRangeClaim.Same(current, original)) archer.shootRange = current;
                     if (!HeroArcherRange.Tick(archer)) { RetireHero(state, "projectile-range-lost"); state.RangeBlocked = true; continue; }
 
                     if (!eligible)
@@ -650,7 +690,11 @@ internal static class HeroArcherRuntime
             for (int i = 0; i < count && _visualsRetryCount < 2; i++)
             {
                 if (!_actors.TryGetValue(_scratch[i], out ActorState state)) continue;
+#if IL2CPP
+                if (!state.Hero || !TryActorRoot(state, state.Ref, out _)) continue;
+#else
                 if (!state.Hero || state.Ref == null || state.Ref.gameObject == null) continue;
+#endif
                 if (now < state.VisualRetryAt) continue;
                 if (HeroArcherVisuals.HasVisual(state.Ref)) continue;
                 if (HeroArcherVisuals.AtlasUnavailable) break;
@@ -863,8 +907,57 @@ internal static class HeroArcherRuntime
         if (pointer != IntPtr.Zero) _actorsByPtr[pointer] = state;
     }
 
+#if IL2CPP
+    private static bool MatchesEngine(ActorState state, Archer archer) =>
+        state.EnginePointer != IntPtr.Zero && archer.m_CachedPtr == state.EnginePointer
+        && Il2CppFastRead.IsLive(state.Root);
+
+    private static bool TryActorRoot(ActorState state, Archer archer, out GameObject root)
+    {
+        root = null;
+        if (!Il2CppFastRead.IsLive(archer) || archer.Pointer != state.Pointer) return false;
+        if (MatchesEngine(state, archer)) { root = state.Root; return true; }
+        root = archer.gameObject;
+        return Il2CppFastRead.IsLive(root) && root.GetInstanceID() == state.GoId;
+    }
+
+    private static bool TryIndexedActor(Archer archer, out ActorState state)
+    {
+        state = null;
+        return !ReferenceEquals(archer, null) && archer.m_CachedPtr != IntPtr.Zero
+            && _actorsByPtr.TryGetValue(archer.Pointer, out state) && MatchesEngine(state, archer);
+    }
+
+    internal static bool TryGetActorIdentity(Archer archer, out int goId, out IntPtr pointer, out int life)
+    {
+        goId = 0;
+        pointer = IntPtr.Zero;
+        life = 0;
+        if (!Il2CppFastRead.IsLive(archer)) return false;
+        if (TryIndexedActor(archer, out var state))
+        {
+            goId = state.GoId;
+            pointer = state.Pointer;
+        }
+        else
+        {
+            var root = archer.gameObject;
+            if (!Il2CppFastRead.IsLive(root)) return false;
+            goId = root.GetInstanceID();
+            pointer = archer.Pointer;
+        }
+        if (goId == 0 || pointer == IntPtr.Zero) return false;
+        life = CurrentLife(goId, pointer);
+        return true;
+    }
+#endif
+
     private static ActorState Find(Archer archer)
     {
+#if IL2CPP
+        if (TryIndexedActor(archer, out var indexed))
+            return indexed.Life != 0 && indexed.Life == CurrentLife(indexed.GoId, indexed.Pointer) ? indexed : null;
+#endif
         if (archer == null || archer.gameObject == null) return null;
         int goId = SafeGoId(archer);
         if (goId == 0 || !_actors.TryGetValue(goId, out ActorState state)) return null;
@@ -881,12 +974,16 @@ internal static class HeroArcherRuntime
     {
         try
         {
+#if IL2CPP
+            return TryGetActorIdentity(archer, out _, out _, out int life) ? life : 0;
+#else
             if (archer == null || archer.gameObject == null) return 0;
             int goId = SafeGoId(archer);
             if (goId == 0) return 0;
             IntPtr pointer = SafePointer(archer);
             if (pointer == IntPtr.Zero) return 0;
             return CurrentLife(goId, pointer);
+#endif
         }
         catch (Exception)
         {
@@ -978,6 +1075,51 @@ internal static class HeroArcherRuntime
         return false;
     }
 
+#if IL2CPP
+    private static bool ImmediateEligible(Archer archer, GameObject root = null, Transform transform = null)
+    {
+        if (!Il2CppFastRead.IsLive(archer)) return false;
+        root ??= archer.gameObject;
+        if (!Il2CppFastRead.IsLive(root) || !Il2CppFastRead.ActiveInHierarchy(root)) return false;
+        if (HeavyShieldIdentity.ShieldPromotionInProgress || HeavyShieldPersistence.ShieldLoadInProgress
+            || HeavyShieldIdentity.IsKnownCareerRoot(root) || MusketeerIdentity.IsUnit(archer)) return false;
+        if (!Il2CppFastRead.BehaviourEnabled(archer) || archer.harmless || SideKey(archer) == 0) return false;
+        if (archer._attackMode != Archer.AttackMode.Ranged
+            || archer._desiredAttackMode != Archer.AttackMode.Ranged) return false;
+        Character character = archer._character;
+        if (!Il2CppFastRead.IsLive(character) || Il2CppFastRead.CharacterInert(character)
+            || Il2CppFastRead.CharacterGrabbed(character)) return false;
+        Damageable damageable = archer._damageable;
+        if (!Il2CppFastRead.IsLive(damageable) || Il2CppFastRead.DamageableIsDead(damageable)) return false;
+        Embarkee embarkee = archer._embarkee;
+        if (Il2CppFastRead.IsLive(embarkee) && Il2CppFastRead.EmbarkeeIsEmbarked(embarkee)) return false;
+        if (archer.ShouldPlayerControl() || Il2CppFastRead.ArcherInGuardSlot(archer)
+            || Il2CppFastRead.IsLive(archer._guardSlot)) return false;
+#if ANDROID
+        // Mobile supplies its own scope, with its own world gates.
+        if (!OptionalQoLScope.IsCurrent(archer)) return false;
+#else
+        var world = Managers.Inst?.world;
+        var layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+        if (!OptionalQoLScope.TryGetLayerSceneInfo(layer, out int scene)
+            || Il2CppFastRead.SceneHandle(root) != scene
+            || !Il2CppFastRead.TransformIsChildOf(transform ?? archer.transform, layer)) return false;
+#endif
+        if (PatchRoles_Crossbowman.IsCrossbowman(archer)) return false;
+#if ANDROID
+        return PatchRoles_NorseSquad.TryGetNorseArcherIdentity(archer, out bool isNorse) && !isNorse;
+#else
+        return !PatchRoles_NorseSquad.IsNorseArcherInstance(archer);
+#endif
+    }
+
+    private static bool Alive(Archer archer, GameObject root)
+    {
+        if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(root)) return false;
+        Damageable damageable = archer._damageable;
+        return Il2CppFastRead.IsLive(damageable) && !Il2CppFastRead.DamageableIsDead(damageable);
+    }
+#else
     private static bool ImmediateEligible(Archer archer)
     {
         if (archer == null || archer.gameObject == null || !archer.gameObject.activeInHierarchy) return false;
@@ -1012,6 +1154,8 @@ internal static class HeroArcherRuntime
         Damageable damageable = archer._damageable;
         return damageable != null && !damageable.isDead;
     }
+
+#endif
 
     /// <summary>本次射击目标：Enemies 层敌方 Damageable；野生动物/友好巨魔排除。</summary>
     private static bool CombatTarget(GameObject target)
@@ -1076,14 +1220,22 @@ internal static class HeroArcherRuntime
             World world = managers != null ? managers.world : null;
             Transform layer = world != null ? world.gameLayer : null;
 #endif
+#if IL2CPP
+            return Il2CppFastRead.IsLive(layer) ? layer.Pointer.ToInt64() : 0L;
+#else
             return layer != null ? layer.Pointer.ToInt64() : 0L;
+#endif
         }
         catch (Exception) { return 0L; }
     }
 
     private static float Now()
     {
+#if IL2CPP
+        try { return Il2CppFastRead.TimeNow(); }
+#else
         try { return Time.time; }
+#endif
         catch (Exception) { return 0f; }
     }
 

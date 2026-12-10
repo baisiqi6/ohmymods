@@ -52,21 +52,42 @@ internal static class FarmCatMovement
 
     internal static void Disabled(Cat cat) { if (!ReferenceEquals(cat, null)) Lives.Remove(cat.Pointer); }
 
-    private static bool CanPatrol()
+    private static bool CanPatrol(bool observeFrame = false)
     {
-        try { return ModConfig.Enabled?.Value == true && TimeScale() is > 0f and < float.PositiveInfinity
-            && !IsOnline() && HasWorldAuth() && !IsSavingGame() && IslandSaveData.CurrentlySavingIsland == null; }
+        try
+        {
+#if BIE && IL2CPP && !ANDROID
+            if (observeFrame && FrameWorldContext.Frame >= 0)
+                return ModConfig.Enabled?.Value == true && FrameWorldContext.TimeScale is > 0f and < float.PositiveInfinity
+                    && !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth && !FrameWorldContext.IsSavingGame
+                    && ReferenceEquals(IslandSaveData.CurrentlySavingIsland, null);
+#endif
+            return ModConfig.Enabled?.Value == true && TimeScale() is > 0f and < float.PositiveInfinity
+                && !IsOnline() && HasWorldAuth() && !IsSavingGame() && IslandSaveData.CurrentlySavingIsland == null;
+        }
         catch (Exception) { return false; }
     }
 
-    private static bool Context(out Kingdom kingdom, out Transform layer, out int scene)
+    private static bool Context(out Kingdom kingdom, out Transform layer, out int scene, bool observeFrame = false)
     {
         kingdom = null; layer = null; scene = 0;
         try
         {
+#if BIE && IL2CPP && !ANDROID
+            if (observeFrame && FrameWorldContext.Frame >= 0)
+            {
+                if (FrameWorldContext.State != Game.State.Playing
+                    || !PatchWorld_FarmCats.IsSupportedBiome(FrameWorldContext.Biome, BiomeHolder.GreeceBiomeIndex)) return false;
+                kingdom = FrameWorldContext.Kingdom;
+                layer = FrameWorldContext.Layer;
+                if (!IsLive(kingdom) || !IsLive(layer)) return false;
+                scene = FrameWorldContext.SceneHandle(layer);
+                return true;
+            }
+#endif
             var managers = Managers.Inst;
             var game = managers?.game;
-            if (game == null || GameState(game) != Game.State.Playing
+            if (!IsLive(game) || GameState(game) != Game.State.Playing
                 || !PatchWorld_FarmCats.IsSupportedBiome(BiomeIndex(), BiomeHolder.GreeceBiomeIndex)) return false;
             kingdom = managers.kingdom;
             layer = managers.world?.gameLayer;
@@ -83,9 +104,13 @@ internal static class FarmCatMovement
     internal static void Tick()
     {
         if (Lives.Count == 0) return;
+#if BIE && IL2CPP
+        float now = FrameWorldContext.TimeNow;
+#else
         float now = TimeNow();
+#endif
         if (now < _nextContextProbe) return;
-        if (!CanPatrol()) { ResetTracking(); return; }
+        if (!CanPatrol(observeFrame: true)) { ResetTracking(); return; }
 
         Life first = null, second = null;
         foreach (Life life in Lives.Values)
@@ -95,7 +120,7 @@ internal static class FarmCatMovement
             else if (second == null || life.NextCheck < second.NextCheck) second = life;
         }
         if (first == null) return;
-        if (!Context(out var kingdom, out var layer, out int scene))
+        if (!Context(out var kingdom, out var layer, out int scene, observeFrame: true))
         {
             _nextContextProbe = now + CheckInterval; ResetTracking(); return;
         }
@@ -151,7 +176,12 @@ internal static class FarmCatMovement
     }
 
     private static bool InWorld(GameObject obj, Transform transform, Transform layer, int scene)
-        => IsLive(obj) && IsLive(transform) && ActiveInHierarchy(obj) && SceneHandle(obj) == scene && transform.IsChildOf(layer);
+        => IsLive(obj) && IsLive(transform) && ActiveInHierarchy(obj) && SceneHandle(obj) == scene
+#if IL2CPP
+            && TransformIsChildOf(transform, layer);
+#else
+            && transform.IsChildOf(layer);
+#endif
 
     private static float Margin(GameObject obj)
     {
@@ -258,7 +288,12 @@ internal static class FarmCatMovement
             if (!IsLive(cat)) { Disabled(cat); return; }
             var farm = cat.farmHouse;
             tracking &= Pointer(life.Farm) == Pointer(farm);
-            if (!cat.enabled || !cat.domesticated || IsLive(cat.followingPlayer) || !IsLive(farm) || !Bind(life, farm)
+#if IL2CPP
+            if (!BehaviourEnabled(cat) || !cat.domesticated
+#else
+            if (!cat.enabled || !cat.domesticated
+#endif
+                || IsLive(cat.followingPlayer) || !IsLive(farm) || !Bind(life, farm)
                 || !InWorld(life.Object, life.Transform, layer, scene) || !InWorld(life.FarmObject, life.FarmTransform, layer, scene)
                 || !UnitX(life.Transform) || !UnitX(life.FarmTransform) || life.Droppable.pickedUp
                 || (IsLive(life.Embarkee) && (EmbarkeeIsEmbarked(life.Embarkee) || IsLive(life.Embarkee.EmbarkableTarget)))) return;
@@ -266,7 +301,12 @@ internal static class FarmCatMovement
             var fsm = life.Fsm;
             if (KnightState(fsm) != FarmState || fsm._executeQueuedState || !fsm._shouldRunCallbacks
                 || fsm._owner?.Pointer != cat.Pointer
-                || !mover.enabled || mover._pauseTimeout > 0f || !MoverMovingToGoal(mover)) return;
+#if IL2CPP
+                || !BehaviourEnabled(mover)
+#else
+                || !mover.enabled
+#endif
+                || mover._pauseTimeout > 0f || !MoverMovingToGoal(mover)) return;
 
             Goal goal = ReadGoal(mover, out GameObject target);
             float x = Position(life.Transform).x;
@@ -280,7 +320,13 @@ internal static class FarmCatMovement
                 var coin = cat.playCoin;
                 var transform = IsLive(target) ? target.transform : null;
                 float offset = goal.Offset;
-                invalid = !IsLive(coin) || coin.pickedUp || !coin.isActiveAndEnabled || Pointer(coin.gameObject) != goal.Object
+                invalid = !IsLive(coin) || coin.pickedUp
+#if IL2CPP
+                    || !BehaviourActiveAndEnabled(coin)
+#else
+                    || !coin.isActiveAndEnabled
+#endif
+                    || Pointer(coin.gameObject) != goal.Object
                     || !InWorld(target, transform, layer, scene);
                 pointToCheck = invalid ? x : Position(transform).x;
                 destination = goal.OffsetMode switch

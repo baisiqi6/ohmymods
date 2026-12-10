@@ -4,6 +4,8 @@ using UnityEngine;
 #if IL2CPP
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using UnityEngine.Rendering;
 #endif
 
 namespace KingdomEnhancedMod;
@@ -491,8 +493,7 @@ internal static class GreekScaleScope
         IntPtr enginePointer = target.m_CachedPtr;
         if (enginePointer != IntPtr.Zero)
         {
-            Transform.get_localScale_Injected(enginePointer, out var scale);
-            return scale.y == request.EffectiveY;
+            return Il2CppFastRead.LocalScale(target).y == request.EffectiveY;
         }
 #endif
         return target != null && target.localScale.y == request.EffectiveY;
@@ -912,15 +913,45 @@ internal static unsafe class Il2CppFastRead
             (delegate* unmanaged[Cdecl]<IntPtr, int>)UnityTimeRead.Resolve("UnityEngine.Renderer::get_sortingOrder_Injected");
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> FlipX =
             (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.SpriteRenderer::get_flipX_Injected");
+#if !ANDROID
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> FlipY =
             (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.SpriteRenderer::get_flipY_Injected");
+#endif
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int> Layer =
             (delegate* unmanaged[Cdecl]<IntPtr, int>)UnityTimeRead.Resolve("UnityEngine.GameObject::get_layer_Injected");
+    }
+
+    private static class RenderWrites
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Color*, void> Color =
+            (delegate* unmanaged[Cdecl]<IntPtr, Color*, void>)UnityTimeRead.Resolve("UnityEngine.SpriteRenderer::get_color_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr> SharedMaterial =
+            (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)UnityTimeRead.Resolve("UnityEngine.Renderer::GetSharedMaterial_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr> Sprite =
+            (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)UnityTimeRead.Resolve("UnityEngine.SpriteRenderer::get_sprite_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte, void> SetEnabled =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)UnityTimeRead.Resolve("UnityEngine.Renderer::set_enabled_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int, void> SetSortingLayerID =
+            (delegate* unmanaged[Cdecl]<IntPtr, int, void>)UnityTimeRead.Resolve("UnityEngine.Renderer::set_sortingLayerID_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int, void> SetSortingOrder =
+            (delegate* unmanaged[Cdecl]<IntPtr, int, void>)UnityTimeRead.Resolve("UnityEngine.Renderer::set_sortingOrder_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte, void> SetFlipX =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)UnityTimeRead.Resolve("UnityEngine.SpriteRenderer::set_flipX_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int, void> SetLayer =
+            (delegate* unmanaged[Cdecl]<IntPtr, int, void>)UnityTimeRead.Resolve("UnityEngine.GameObject::set_layer_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Color*, void> SetColor =
+            (delegate* unmanaged[Cdecl]<IntPtr, Color*, void>)UnityTimeRead.Resolve("UnityEngine.SpriteRenderer::set_color_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Bounds*, void> SetBounds =
+            (delegate* unmanaged[Cdecl]<IntPtr, Bounds*, void>)UnityTimeRead.Resolve("UnityEngine.Mesh::set_bounds_Injected");
     }
 
 #if !ANDROID
     private static class RendererVisibilityCalls
     {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte, void> SetForceRenderingOff =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)UnityTimeRead.Resolve("UnityEngine.Renderer::set_forceRenderingOff_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte, void> SetFlipY =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)UnityTimeRead.Resolve("UnityEngine.SpriteRenderer::set_flipY_Injected");
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> ForceRenderingOff =
             (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.Renderer::get_forceRenderingOff_Injected");
     }
@@ -934,13 +965,18 @@ internal static unsafe class Il2CppFastRead
 
     internal static void RendererSetForceRenderingOff(Renderer renderer, bool value)
     {
+        if (ReferenceEquals(renderer, null)) return;
         IntPtr ptr = renderer.m_CachedPtr;
-        if (ptr != IntPtr.Zero) Renderer.set_forceRenderingOff_Injected(ptr, value);
-        else renderer.forceRenderingOff = value;
+        if (ptr == IntPtr.Zero) { if (IsLive(renderer)) renderer.forceRenderingOff = value; return; }
+        if (RendererVisibilityCalls.SetForceRenderingOff != null) RendererVisibilityCalls.SetForceRenderingOff(ptr, BoolByte(value));
+        else Renderer.set_forceRenderingOff_Injected(ptr, value);
     }
 
     internal static void CopySharedMaterialIfChanged(Renderer source, Renderer target)
     {
+        if (!IsLive(source) || !IsLive(target)) return;
+        IntPtr sourceHandle = RendererSharedMaterialHandle(source);
+        if (sourceHandle != IntPtr.Zero && sourceHandle == RendererSharedMaterialHandle(target)) return;
         var material = source.sharedMaterial;
         if (!IsLive(material)) return;
         var current = target.sharedMaterial;
@@ -951,71 +987,164 @@ internal static unsafe class Il2CppFastRead
     }
 #endif
 
+    private static byte BoolByte(bool value) => value ? (byte)1 : (byte)0;
+
+    // Unity 6 returns GC handles here, not Unity object pointers. Compare only handles
+    // from the same getter; never use them as the receiver of another native call.
+    internal static IntPtr RendererSharedMaterialHandle(Renderer renderer)
+    {
+        IntPtr ptr = ReferenceEquals(renderer, null) ? IntPtr.Zero : renderer.m_CachedPtr;
+        return ptr != IntPtr.Zero && RenderWrites.SharedMaterial != null
+            ? RenderWrites.SharedMaterial(ptr) : IntPtr.Zero;
+    }
+
+    internal static IntPtr SpriteRendererSpriteHandle(SpriteRenderer renderer)
+    {
+        IntPtr ptr = ReferenceEquals(renderer, null) ? IntPtr.Zero : renderer.m_CachedPtr;
+        return ptr != IntPtr.Zero && RenderWrites.Sprite != null ? RenderWrites.Sprite(ptr) : IntPtr.Zero;
+    }
+
     internal static Color SpriteColor(SpriteRenderer renderer)
     {
+        if (ReferenceEquals(renderer, null)) return default;
         IntPtr ptr = renderer.m_CachedPtr;
-        if (ptr == IntPtr.Zero) return renderer.color;
-        SpriteRenderer.get_color_Injected(ptr, out Color color);
+        if (ptr == IntPtr.Zero) return IsLive(renderer) ? renderer.color : default;
+        Color color = default;
+        if (RenderWrites.Color != null) RenderWrites.Color(ptr, &color);
+        else SpriteRenderer.get_color_Injected(ptr, out color);
         return color;
     }
 
     internal static void SpriteSetColor(SpriteRenderer renderer, Color value)
     {
+        if (ReferenceEquals(renderer, null)) return;
         IntPtr ptr = renderer.m_CachedPtr;
-        if (ptr != IntPtr.Zero) SpriteRenderer.set_color_Injected(ptr, ref value);
-        else renderer.color = value;
+        if (ptr == IntPtr.Zero) { if (IsLive(renderer)) renderer.color = value; return; }
+        if (RenderWrites.SetColor != null) RenderWrites.SetColor(ptr, &value);
+        else SpriteRenderer.set_color_Injected(ptr, ref value);
     }
 
     internal static void RendererSetEnabled(Renderer renderer, bool value)
     {
+        if (ReferenceEquals(renderer, null)) return;
         IntPtr ptr = renderer.m_CachedPtr;
-        if (ptr != IntPtr.Zero) Renderer.set_enabled_Injected(ptr, value);
-        else renderer.enabled = value;
+        if (ptr == IntPtr.Zero) { if (IsLive(renderer)) renderer.enabled = value; return; }
+        if (RenderWrites.SetEnabled != null) RenderWrites.SetEnabled(ptr, BoolByte(value));
+        else Renderer.set_enabled_Injected(ptr, value);
     }
 
     internal static void RendererSetSortingLayerID(Renderer renderer, int value)
     {
+        if (ReferenceEquals(renderer, null)) return;
         IntPtr ptr = renderer.m_CachedPtr;
-        if (ptr != IntPtr.Zero) Renderer.set_sortingLayerID_Injected(ptr, value);
-        else renderer.sortingLayerID = value;
+        if (ptr == IntPtr.Zero) { if (IsLive(renderer)) renderer.sortingLayerID = value; return; }
+        if (RenderWrites.SetSortingLayerID != null) RenderWrites.SetSortingLayerID(ptr, value);
+        else Renderer.set_sortingLayerID_Injected(ptr, value);
     }
 
     internal static void RendererSetSortingOrder(Renderer renderer, int value)
     {
+        if (ReferenceEquals(renderer, null)) return;
         IntPtr ptr = renderer.m_CachedPtr;
-        if (ptr != IntPtr.Zero) Renderer.set_sortingOrder_Injected(ptr, value);
-        else renderer.sortingOrder = value;
+        if (ptr == IntPtr.Zero) { if (IsLive(renderer)) renderer.sortingOrder = value; return; }
+        if (RenderWrites.SetSortingOrder != null) RenderWrites.SetSortingOrder(ptr, value);
+        else Renderer.set_sortingOrder_Injected(ptr, value);
     }
 
     internal static void SpriteSetFlipX(SpriteRenderer renderer, bool value)
     {
+        if (ReferenceEquals(renderer, null)) return;
         IntPtr ptr = renderer.m_CachedPtr;
-        if (ptr != IntPtr.Zero) SpriteRenderer.set_flipX_Injected(ptr, value);
-        else renderer.flipX = value;
+        if (ptr == IntPtr.Zero) { if (IsLive(renderer)) renderer.flipX = value; return; }
+        if (RenderWrites.SetFlipX != null) RenderWrites.SetFlipX(ptr, BoolByte(value));
+        else SpriteRenderer.set_flipX_Injected(ptr, value);
     }
 
 #if !ANDROID
     internal static void SpriteSetFlipY(SpriteRenderer renderer, bool value)
     {
+        if (ReferenceEquals(renderer, null)) return;
         IntPtr ptr = renderer.m_CachedPtr;
-        if (ptr != IntPtr.Zero) SpriteRenderer.set_flipY_Injected(ptr, value);
-        else renderer.flipY = value;
+        if (ptr == IntPtr.Zero) { if (IsLive(renderer)) renderer.flipY = value; return; }
+        if (RendererVisibilityCalls.SetFlipY != null) RendererVisibilityCalls.SetFlipY(ptr, BoolByte(value));
+        else SpriteRenderer.set_flipY_Injected(ptr, value);
     }
 #endif
 
     internal static void GameObjectSetLayer(GameObject obj, int value)
     {
+        if (ReferenceEquals(obj, null)) return;
         IntPtr ptr = obj.m_CachedPtr;
-        if (ptr != IntPtr.Zero) GameObject.set_layer_Injected(ptr, value);
-        else obj.layer = value;
+        if (ptr == IntPtr.Zero) { if (IsLive(obj)) obj.layer = value; return; }
+        if (RenderWrites.SetLayer != null) RenderWrites.SetLayer(ptr, value);
+        else GameObject.set_layer_Injected(ptr, value);
     }
 
     internal static void MeshSetBounds(Mesh mesh, Bounds value)
     {
+        if (ReferenceEquals(mesh, null)) return;
         IntPtr ptr = mesh.m_CachedPtr;
-        if (ptr != IntPtr.Zero) Mesh.set_bounds_Injected(ptr, ref value);
-        else mesh.bounds = value;
+        if (ptr == IntPtr.Zero) { if (IsLive(mesh)) mesh.bounds = value; return; }
+        if (RenderWrites.SetBounds != null) RenderWrites.SetBounds(ptr, &value);
+        else Mesh.set_bounds_Injected(ptr, ref value);
     }
+
+    private static class MeshCalls
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> CanAccess =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.Mesh::get_canAccess_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, VertexAttribute, VertexAttributeFormat, int, IntPtr, int, int, int, MeshUpdateFlags, void> SetArray =
+            (delegate* unmanaged[Cdecl]<IntPtr, VertexAttribute, VertexAttributeFormat, int, IntPtr, int, int, int, MeshUpdateFlags, void>)
+                UnityTimeRead.Resolve("UnityEngine.Mesh::SetArrayForChannelImpl_Injected");
+    }
+
+    // Same channel, array range and flags as Mesh.vertices / Mesh.colors. Only
+    // fully initialized arrays reach native code, and the IL2CPP array is rooted through the call.
+    private static bool TrySetMeshArray(Mesh mesh, Il2CppObjectBase values, int length, VertexAttribute channel, int dimension)
+    {
+        if (MeshCalls.CanAccess == null || MeshCalls.SetArray == null || ReferenceEquals(mesh, null) || values == null) return false;
+        IntPtr ptr = mesh.m_CachedPtr;
+        if (ptr == IntPtr.Zero || MeshCalls.CanAccess(ptr) == 0) return false;
+        MeshCalls.SetArray(ptr, channel, VertexAttributeFormat.Float32, dimension, values.Pointer, length, 0, length, MeshUpdateFlags.Default);
+        GC.KeepAlive(values);
+        return true;
+    }
+
+    internal static void MeshSetVertices(Mesh mesh, Il2CppStructArray<Vector3> values)
+    {
+        if (!TrySetMeshArray(mesh, values, values?.Length ?? 0, VertexAttribute.Position, 3)) mesh.vertices = values;
+    }
+
+#if ANDROID
+    internal static void MeshSetColors(Mesh mesh, Il2CppStructArray<Color> values)
+    {
+        if (!TrySetMeshArray(mesh, values, values?.Length ?? 0, VertexAttribute.Color, 4)) mesh.colors = values;
+    }
+#else
+    private static class PropertyBlockCalls
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int, Color*, void> SetColor =
+            (delegate* unmanaged[Cdecl]<IntPtr, int, Color*, void>)UnityTimeRead.Resolve("UnityEngine.MaterialPropertyBlock::SetColorImpl_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr, void> Apply =
+            (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, void>)UnityTimeRead.Resolve("UnityEngine.Renderer::Internal_SetPropertyBlock_Injected");
+    }
+
+    internal static void PropertyBlockSetColor(MaterialPropertyBlock block, int property, Color color)
+    {
+        IntPtr ptr = block.m_Ptr;
+        if (ptr != IntPtr.Zero && PropertyBlockCalls.SetColor != null) PropertyBlockCalls.SetColor(ptr, property, &color);
+        else block.SetColor(property, color);
+        GC.KeepAlive(block);
+    }
+
+    internal static void RendererSetPropertyBlock(Renderer renderer, MaterialPropertyBlock block)
+    {
+        IntPtr ptr = renderer.m_CachedPtr, blockPtr = block.m_Ptr;
+        if (ptr != IntPtr.Zero && blockPtr != IntPtr.Zero && PropertyBlockCalls.Apply != null) PropertyBlockCalls.Apply(ptr, blockPtr);
+        else renderer.SetPropertyBlock(block);
+        GC.KeepAlive(block);
+    }
+#endif
 
     internal static bool RendererEnabled(Renderer renderer)
     {
@@ -1070,6 +1199,22 @@ internal static unsafe class Il2CppFastRead
 
     private static class GuiCalls
     {
+        internal static readonly delegate* unmanaged[Cdecl]<Color*, void> GetColor =
+            (delegate* unmanaged[Cdecl]<Color*, void>)UnityTimeRead.Resolve("UnityEngine.GUI::get_color_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<Color*, void> SetColor =
+            (delegate* unmanaged[Cdecl]<Color*, void>)UnityTimeRead.Resolve("UnityEngine.GUI::set_color_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<Color*, void> GetContentColor =
+            (delegate* unmanaged[Cdecl]<Color*, void>)UnityTimeRead.Resolve("UnityEngine.GUI::get_contentColor_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<Color*, void> SetContentColor =
+            (delegate* unmanaged[Cdecl]<Color*, void>)UnityTimeRead.Resolve("UnityEngine.GUI::set_contentColor_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<Color*, void> GetBackgroundColor =
+            (delegate* unmanaged[Cdecl]<Color*, void>)UnityTimeRead.Resolve("UnityEngine.GUI::get_backgroundColor_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<Color*, void> SetBackgroundColor =
+            (delegate* unmanaged[Cdecl]<Color*, void>)UnityTimeRead.Resolve("UnityEngine.GUI::set_backgroundColor_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<Matrix4x4*, void> GetMatrix =
+            (delegate* unmanaged[Cdecl]<Matrix4x4*, void>)UnityTimeRead.Resolve("UnityEngine.GUIClip::GetMatrix_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<Matrix4x4*, void> SetMatrix =
+            (delegate* unmanaged[Cdecl]<Matrix4x4*, void>)UnityTimeRead.Resolve("UnityEngine.GUIClip::SetMatrix_Injected");
         internal static readonly delegate* unmanaged[Cdecl]<byte> GetEnabled =
             (delegate* unmanaged[Cdecl]<byte>)UnityTimeRead.Resolve("UnityEngine.GUI::get_enabled");
         internal static readonly delegate* unmanaged[Cdecl]<byte, void> SetEnabled =
@@ -1104,23 +1249,63 @@ internal static unsafe class Il2CppFastRead
     }
     internal static Color GuiColor
     {
-        get { GUI.get_color_Injected(out var color); return color; }
-        set { GUI.set_color_Injected(ref value); }
+        get
+        {
+            Color value = default;
+            if (GuiCalls.GetColor != null) GuiCalls.GetColor(&value);
+            else GUI.get_color_Injected(out value);
+            return value;
+        }
+        set
+        {
+            if (GuiCalls.SetColor != null) GuiCalls.SetColor(&value);
+            else GUI.set_color_Injected(ref value);
+        }
     }
     internal static Color GuiContentColor
     {
-        get { GUI.get_contentColor_Injected(out var color); return color; }
-        set { GUI.set_contentColor_Injected(ref value); }
+        get
+        {
+            Color value = default;
+            if (GuiCalls.GetContentColor != null) GuiCalls.GetContentColor(&value);
+            else GUI.get_contentColor_Injected(out value);
+            return value;
+        }
+        set
+        {
+            if (GuiCalls.SetContentColor != null) GuiCalls.SetContentColor(&value);
+            else GUI.set_contentColor_Injected(ref value);
+        }
     }
     internal static Color GuiBackgroundColor
     {
-        get { GUI.get_backgroundColor_Injected(out var color); return color; }
-        set { GUI.set_backgroundColor_Injected(ref value); }
+        get
+        {
+            Color value = default;
+            if (GuiCalls.GetBackgroundColor != null) GuiCalls.GetBackgroundColor(&value);
+            else GUI.get_backgroundColor_Injected(out value);
+            return value;
+        }
+        set
+        {
+            if (GuiCalls.SetBackgroundColor != null) GuiCalls.SetBackgroundColor(&value);
+            else GUI.set_backgroundColor_Injected(ref value);
+        }
     }
     internal static Matrix4x4 GuiMatrix
     {
-        get { GUIClip.GetMatrix_Injected(out var matrix); return matrix; }
-        set { GUIClip.SetMatrix_Injected(ref value); }
+        get
+        {
+            Matrix4x4 value = default;
+            if (GuiCalls.GetMatrix != null) GuiCalls.GetMatrix(&value);
+            else GUIClip.GetMatrix_Injected(out value);
+            return value;
+        }
+        set
+        {
+            if (GuiCalls.SetMatrix != null) GuiCalls.SetMatrix(&value);
+            else GUIClip.SetMatrix_Injected(ref value);
+        }
     }
     internal static bool GuiEnabled
     {
@@ -1279,11 +1464,44 @@ internal static unsafe class Il2CppFastRead
         return ptr != IntPtr.Zero && ActiveSelfCall.Read != null ? ActiveSelfCall.Read(ptr) != 0 : obj.activeSelf;
     }
 
+    private static class TransformCalls
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> Position =
+            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::get_position_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> LocalScale =
+            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::get_localScale_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> LocalPosition =
+            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::get_localPosition_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> LossyScale =
+            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::get_lossyScale_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> SetPosition =
+            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::set_position_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> SetLocalScale =
+            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::set_localScale_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> SetLocalPosition =
+            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::set_localPosition_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Matrix4x4*, void> Matrix =
+            (delegate* unmanaged[Cdecl]<IntPtr, Matrix4x4*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::get_localToWorldMatrix_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr> Parent =
+            (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)UnityTimeRead.Resolve("UnityEngine.Transform::GetParent_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr, byte> IsChildOf =
+            (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.Transform::IsChildOf_Injected");
+    }
+
+    private static class SceneCall
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, UnityEngine.SceneManagement.Scene*, void> Read =
+            (delegate* unmanaged[Cdecl]<IntPtr, UnityEngine.SceneManagement.Scene*, void>)UnityTimeRead.Resolve("UnityEngine.GameObject::get_scene_Injected");
+    }
+
     internal static int SceneHandle(GameObject obj)
     {
+        if (ReferenceEquals(obj, null)) return default;
         IntPtr ptr = obj.m_CachedPtr;
-        if (ptr == IntPtr.Zero) return obj.scene.handle;
-        GameObject.get_scene_Injected(ptr, out var scene);
+        if (ptr == IntPtr.Zero) return IsLive(obj) ? obj.scene.handle : default;
+        UnityEngine.SceneManagement.Scene scene = default;
+        if (SceneCall.Read != null) SceneCall.Read(ptr, &scene);
+        else GameObject.get_scene_Injected(ptr, out scene);
 #if KTC_GAME_248 || KTC_GAME_250
         return scene.m_Handle.m_Value.m_Data;
 #else
@@ -1293,86 +1511,142 @@ internal static unsafe class Il2CppFastRead
 
     internal static Vector3 Position(Transform t)
     {
+        if (ReferenceEquals(t, null)) return default;
         IntPtr ptr = t.m_CachedPtr;
-        if (ptr == IntPtr.Zero) return t.position;
-        Transform.get_position_Injected(ptr, out Vector3 position);
-        return position;
+        if (ptr == IntPtr.Zero) return IsLive(t) ? t.position : default;
+        Vector3 value = default;
+        if (TransformCalls.Position != null) TransformCalls.Position(ptr, &value);
+        else Transform.get_position_Injected(ptr, out value);
+        return value;
     }
 
     internal static Vector3 LocalScale(Transform t)
     {
+        if (ReferenceEquals(t, null)) return default;
         IntPtr ptr = t.m_CachedPtr;
-        if (ptr == IntPtr.Zero) return t.localScale;
-        Transform.get_localScale_Injected(ptr, out Vector3 scale);
-        return scale;
+        if (ptr == IntPtr.Zero) return IsLive(t) ? t.localScale : default;
+        Vector3 value = default;
+        if (TransformCalls.LocalScale != null) TransformCalls.LocalScale(ptr, &value);
+        else Transform.get_localScale_Injected(ptr, out value);
+        return value;
     }
 
     internal static Vector3 LocalPosition(Transform t)
     {
+        if (ReferenceEquals(t, null)) return default;
         IntPtr ptr = t.m_CachedPtr;
-        if (ptr == IntPtr.Zero) return t.localPosition;
+        if (ptr == IntPtr.Zero) return IsLive(t) ? t.localPosition : default;
+        Vector3 value = default;
+        if (TransformCalls.LocalPosition != null) TransformCalls.LocalPosition(ptr, &value);
 #if KTC_GAME_250
-        // The 2.5 interop lane can target more than one generated assembly.
-        if (TransformReads.LocalPosition == null) return t.localPosition;
-        Vector3 position = default;
-        TransformReads.LocalPosition(ptr, &position);
+        else return t.localPosition; // This lane also supports older generated 2.5 references.
 #else
-        Transform.get_localPosition_Injected(ptr, out Vector3 position);
+        else Transform.get_localPosition_Injected(ptr, out value);
 #endif
-        return position;
+        return value;
     }
 
     internal static Vector3 LossyScale(Transform t)
     {
+        if (ReferenceEquals(t, null)) return default;
         IntPtr ptr = t.m_CachedPtr;
-        if (ptr == IntPtr.Zero) return t.lossyScale;
+        if (ptr == IntPtr.Zero) return IsLive(t) ? t.lossyScale : default;
+        Vector3 value = default;
+        if (TransformCalls.LossyScale != null) TransformCalls.LossyScale(ptr, &value);
 #if KTC_GAME_250
-        if (TransformReads.LossyScale == null) return t.lossyScale;
-        Vector3 scale = default;
-        TransformReads.LossyScale(ptr, &scale);
+        else return t.lossyScale; // This lane also supports older generated 2.5 references.
 #else
-        Transform.get_lossyScale_Injected(ptr, out Vector3 scale);
+        else Transform.get_lossyScale_Injected(ptr, out value);
 #endif
-        return scale;
+        return value;
     }
 
     internal static void TransformSetPosition(Transform t, Vector3 value)
     {
+        if (ReferenceEquals(t, null)) return;
         IntPtr ptr = t.m_CachedPtr;
-        if (ptr != IntPtr.Zero) Transform.set_position_Injected(ptr, ref value);
-        else t.position = value;
+        if (ptr == IntPtr.Zero) { if (IsLive(t)) t.position = value; return; }
+        if (TransformCalls.SetPosition != null) TransformCalls.SetPosition(ptr, &value);
+        else Transform.set_position_Injected(ptr, ref value);
     }
 
     internal static void TransformSetLocalScale(Transform t, Vector3 value)
     {
+        if (ReferenceEquals(t, null)) return;
         IntPtr ptr = t.m_CachedPtr;
-        if (ptr != IntPtr.Zero) Transform.set_localScale_Injected(ptr, ref value);
-        else t.localScale = value;
+        if (ptr == IntPtr.Zero) { if (IsLive(t)) t.localScale = value; return; }
+        if (TransformCalls.SetLocalScale != null) TransformCalls.SetLocalScale(ptr, &value);
+        else Transform.set_localScale_Injected(ptr, ref value);
     }
 
     internal static void TransformSetLocalPosition(Transform t, Vector3 value)
     {
+        if (ReferenceEquals(t, null)) return;
         IntPtr ptr = t.m_CachedPtr;
+        if (ptr == IntPtr.Zero) { if (IsLive(t)) t.localPosition = value; return; }
+        if (TransformCalls.SetLocalPosition != null) TransformCalls.SetLocalPosition(ptr, &value);
 #if KTC_GAME_250
-        if (ptr != IntPtr.Zero && TransformReads.SetLocalPosition != null)
-            TransformReads.SetLocalPosition(ptr, &value);
-#else
-        if (ptr != IntPtr.Zero) Transform.set_localPosition_Injected(ptr, ref value);
-#endif
         else t.localPosition = value;
+#else
+        else Transform.set_localPosition_Injected(ptr, ref value);
+#endif
     }
 
-#if KTC_GAME_250
-    private static class TransformReads
+    internal static bool TransformIsChildOf(Transform child, Transform parent)
     {
-        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> LocalPosition =
-            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::get_localPosition_Injected");
-        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> LossyScale =
-            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::get_lossyScale_Injected");
-        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void> SetLocalPosition =
-            (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Transform::set_localPosition_Injected");
+        if (!IsLive(child) || !IsLive(parent)) return false;
+        IntPtr childPtr = child.m_CachedPtr, parentPtr = parent.m_CachedPtr;
+        return childPtr != IntPtr.Zero && parentPtr != IntPtr.Zero && TransformCalls.IsChildOf != null
+            ? TransformCalls.IsChildOf(childPtr, parentPtr) != 0 : child.IsChildOf(parent);
     }
-#endif
+
+    internal static IntPtr TransformParentHandle(Transform child)
+    {
+        IntPtr ptr = ReferenceEquals(child, null) ? IntPtr.Zero : child.m_CachedPtr;
+        return ptr != IntPtr.Zero && TransformCalls.Parent != null ? TransformCalls.Parent(ptr) : IntPtr.Zero;
+    }
+
+    internal static Matrix4x4 LocalToWorldMatrix(Transform t)
+    {
+        if (ReferenceEquals(t, null)) return default;
+        IntPtr ptr = t.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return IsLive(t) ? t.localToWorldMatrix : default;
+        Matrix4x4 value = default;
+        if (TransformCalls.Matrix != null) TransformCalls.Matrix(ptr, &value);
+        else Transform.get_localToWorldMatrix_Injected(ptr, out value);
+        return value;
+    }
+
+    private static class AnimatorCall
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int, float, void> SetFloat =
+            (delegate* unmanaged[Cdecl]<IntPtr, int, float, void>)UnityTimeRead.Resolve("UnityEngine.Animator::SetFloatID_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int, int, AnimatorStateInfo*, void> Read =
+            (delegate* unmanaged[Cdecl]<IntPtr, int, int, AnimatorStateInfo*, void>)UnityTimeRead.Resolve("UnityEngine.Animator::GetAnimatorStateInfo_Injected");
+    }
+
+    internal static void AnimatorSetFloat(Animator animator, int parameter, float value)
+    {
+        if (!IsLive(animator)) return;
+        IntPtr ptr = animator.m_CachedPtr;
+        if (ptr != IntPtr.Zero && AnimatorCall.SetFloat != null) AnimatorCall.SetFloat(ptr, parameter, value);
+        else animator.SetFloat(parameter, value);
+    }
+
+    internal static bool TryGetCurrentAnimatorStateInfo(Animator animator, int layer, out AnimatorStateInfo state)
+    {
+        state = default;
+        if (!IsLive(animator)) return false;
+        IntPtr ptr = animator.m_CachedPtr;
+        if (ptr != IntPtr.Zero && AnimatorCall.Read != null)
+        {
+            AnimatorStateInfo value = default;
+            AnimatorCall.Read(ptr, layer, (int)StateInfoIndex.CurrentState, &value);
+            state = value;
+        }
+        else state = animator.GetCurrentAnimatorStateInfo(layer);
+        return true;
+    }
 
     private static int _authFrame, _onlineFrame, _presentFrame, _caughtUpFrame, _biomeFrame;
     private static bool _authority, _online, _clientPresent, _clientCaughtUp;
@@ -1621,20 +1895,34 @@ internal static unsafe class Il2CppFastRead
             ? BehaviourReads.ActiveAndEnabled(ptr) != 0 : behaviour.isActiveAndEnabled;
     }
 
+    private static class ColliderCalls
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Bounds*, void> Bounds =
+            (delegate* unmanaged[Cdecl]<IntPtr, Bounds*, void>)UnityTimeRead.Resolve("UnityEngine.Collider2D::get_bounds_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Vector2*, void> Size =
+            (delegate* unmanaged[Cdecl]<IntPtr, Vector2*, void>)UnityTimeRead.Resolve("UnityEngine.BoxCollider2D::get_size_Injected");
+    }
+
     internal static Bounds ColliderBounds(Collider2D collider)
     {
+        if (ReferenceEquals(collider, null)) return default;
         IntPtr ptr = collider.m_CachedPtr;
-        if (ptr == IntPtr.Zero) return collider.bounds;
-        Collider2D.get_bounds_Injected(ptr, out Bounds bounds);
-        return bounds;
+        if (ptr == IntPtr.Zero) return IsLive(collider) ? collider.bounds : default;
+        Bounds value = default;
+        if (ColliderCalls.Bounds != null) ColliderCalls.Bounds(ptr, &value);
+        else Collider2D.get_bounds_Injected(ptr, out value);
+        return value;
     }
 
     internal static Vector2 BoxColliderSize(BoxCollider2D collider)
     {
+        if (ReferenceEquals(collider, null)) return default;
         IntPtr ptr = collider.m_CachedPtr;
-        if (ptr == IntPtr.Zero) return collider.size;
-        BoxCollider2D.get_size_Injected(ptr, out Vector2 size);
-        return size;
+        if (ptr == IntPtr.Zero) return IsLive(collider) ? collider.size : default;
+        Vector2 value = default;
+        if (ColliderCalls.Size != null) ColliderCalls.Size(ptr, &value);
+        else BoxCollider2D.get_size_Injected(ptr, out value);
+        return value;
     }
 
     internal static Mover PlayerMover(Player player) => player._mover_k__BackingField;

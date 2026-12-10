@@ -193,7 +193,14 @@ internal static class SiegeAmmoCounts
         if (now < _retryAfter) return IsReady;
         try
         {
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+            bool observed = !force && FrameWorldContext.Uses(managers);
+            Kingdom kingdom = observed ? FrameWorldContext.Kingdom : Il2CppFastRead.IsLive(managers) ? managers.kingdom : null;
+            World world = observed ? FrameWorldContext.World : Il2CppFastRead.IsLive(managers) ? managers.world : null;
+            Game game = observed ? FrameWorldContext.Game : Il2CppFastRead.IsLive(managers) ? managers.game : null;
+            Transform layer = observed ? FrameWorldContext.Layer : Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+            if (!Il2CppFastRead.IsLive(kingdom) || !Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(game) || !Il2CppFastRead.IsLive(layer))
+#elif IL2CPP
             Kingdom kingdom = Il2CppFastRead.IsLive(managers) ? managers.kingdom : null;
             World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
             Game game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
@@ -209,14 +216,21 @@ internal static class SiegeAmmoCounts
             { ClearUnavailableContext(); return false; }
 
             IntPtr kingdomPtr = kingdom.Pointer, worldPtr = world.Pointer, layerPtr = layer.Pointer;
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+            int scene = observed ? FrameWorldContext.SceneHandle(layer)
+                : FrameWorldContext.LiveSceneHandle(layer);
+#elif IL2CPP
             int scene = Il2CppFastRead.SceneHandle(layer.gameObject);
 #else
             int scene = layer.gameObject.scene.handle;
 #endif
             bool sameContext = _hasContext && kingdomPtr == _kingdom && worldPtr == _world
                 && layerPtr == _layer && scene == _scene;
+#if BIE && IL2CPP && !ANDROID
+            Game.State state = observed ? FrameWorldContext.State : game.state;
+#else
             Game.State state = game.state;
+#endif
             bool pausedInKnownWorld = state == Game.State.Menu && sameContext;
             if (state != Game.State.Playing && state != Game.State.NetworkClientPlaying && !pausedInKnownWorld)
             { ClearUnavailableContext(); return false; }
@@ -231,7 +245,9 @@ internal static class SiegeAmmoCounts
             _gameLayer = layer;
 
             // 客户端没有权威弹药值：空/不完整读数不是可信的 0
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+            if (!(observed ? FrameWorldContext.HasWorldAuth : Il2CppFastRead.HasWorldAuth()))
+#elif IL2CPP
             if (!Il2CppFastRead.HasWorldAuth())
 #else
             if (!NetworkBigBoss.HasWorldAuth)

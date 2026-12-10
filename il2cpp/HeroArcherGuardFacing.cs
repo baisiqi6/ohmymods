@@ -176,12 +176,18 @@ internal static class HeroArcherGuardFacing
     {
         try
         {
+#if IL2CPP
+            if (!HeroArcherRuntime.TryGetActorIdentity(archer, out int goId, out IntPtr pointer, out int life)) return;
+            Mover mover = archer._mover;
+            if (!Il2CppFastRead.IsLive(mover)) return;
+#else
             if (archer == null || archer.gameObject == null) return;
             Mover mover = archer._mover;
             if (mover == null) return;
 
             if (!TryKey(archer, out int goId, out IntPtr pointer)) return;
             int life = SafeLife(archer);
+#endif
             if (life <= 0) return;   // 未登记/未知生命：不接管
 
             Receipt receipt = GetOrCreate(goId, pointer, life, archer);
@@ -270,18 +276,31 @@ internal static class HeroArcherGuardFacing
         want = Mover.FacingMode.Ahead;
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.BehaviourActiveAndEnabled(archer)) return false;
+            var managers = Managers.Inst;
+            Director director = Il2CppFastRead.IsLive(managers) ? managers.director : null;
+            // The native IsNight property remains the source of truth (not a guessed time range).
+            if (!Il2CppFastRead.IsLive(director) || !director.IsNight)
+#else
             if (!archer.gameObject.activeInHierarchy || !archer.enabled) return false;
 
             // 1) 实际原生夜间（同 NightVolley 读取口径；本机 2.4 实测 t≈20.0 仍 isNight=False）。
             Director director = Managers.Inst != null ? Managers.Inst.director : null;
             if (director == null || !director.IsNight)
+#endif
             {
                 ClearLease(receipt);            // 白天：释放并作废租约（下一夜重新学习）
                 return false;
             }
 
+#if IL2CPP
+            Kingdom kingdom = managers.kingdom;
+            if (!Il2CppFastRead.IsLive(kingdom)) return false;
+#else
             Kingdom kingdom = Managers.Inst != null ? Managers.Inst.kingdom : null;
             if (kingdom == null) return false;  // 世界未知：挂起（保留租约）
+#endif
 
             if (!HeroArcherRuntime.IsHero(archer))
             {
@@ -290,14 +309,29 @@ internal static class HeroArcherGuardFacing
             }
 
             // 2) 任务/资格门（挂起：保留租约，条件恢复即重新断言）
+#if IL2CPP
+            if (Il2CppFastRead.IsLive(archer._knight) || Il2CppFastRead.IsLive(archer.GetFormation())) return false;
+            if (archer.ShouldPlayerControl()) return false;
+            if (Il2CppFastRead.ArcherInGuardSlot(archer) || Il2CppFastRead.IsLive(archer._guardSlot)) return false;
+            Embarkee embarkee = archer._embarkee;
+            if (Il2CppFastRead.IsLive(embarkee)
+                && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee) || Il2CppFastRead.IsLive(embarkee.EmbarkableTarget))) return false;
+#else
             if (archer._knight != null || archer.GetFormation() != null) return false;
             if (archer.ShouldPlayerControl()) return false;
             if (archer.inGuardSlot || archer._guardSlot != null) return false;
             Embarkee embarkee = archer._embarkee;
             if (embarkee != null && (embarkee.IsEmbarked || embarkee.EmbarkableTarget != null)) return false;
+#endif
             if (ShootRunning(archer)) return false;
             if (mover._pauseTimeout > 0f) return false;
+#if IL2CPP
+            if (Il2CppFastRead.IsLive(archer._huntingTarget)) return false;
+            var goalMode = Il2CppFastRead.MoverGoalMode(mover);
+#else
             if (archer._huntingTarget != null) return false;
+            var goalMode = mover.goalMode;
+#endif
 
             // 3) goto 白名单：只有 8（城墙态，可学习守位目标）与 1（已知 8→1 停留）允许持有。
             if (!TryBehaviourGoto(archer, out int state)) return false;   // 未启动/未知：挂起
@@ -308,17 +342,21 @@ internal static class HeroArcherGuardFacing
             }
 
             // 4) 目标模式：Object 跟随（追人/上船/弱点）一律释放。
-            if (mover.goalMode == Mover.GoalMode.Object)
+            if (goalMode == Mover.GoalMode.Object)
             {
                 ClearLease(receipt);
                 return false;
             }
 
+#if IL2CPP
+            float x = Il2CppFastRead.Position(archer.transform).x;
+#else
             float x = archer.transform.position.x;
+#endif
             float goalX = mover._goalPosition;
             if (!float.IsFinite(x) || !float.IsFinite(goalX)) return false;
 
-            if (state == NativeWallGoto && mover.goalMode == Mover.GoalMode.Position)
+            if (state == NativeWallGoto && goalMode == Mover.GoalMode.Position)
             {
                 // 学习/刷新守位目标：唯一证据 = 原生城墙态 + 原生下发的 Position 目标。
                 Side learnSide = ResolveSide(archer, kingdom, x);
@@ -336,15 +374,15 @@ internal static class HeroArcherGuardFacing
             }
 
             // 5) 守位点未变：Position 模式下原生给了别的目的地 → 不再是原守位点。
-            if (mover.goalMode == Mover.GoalMode.Position
-                && Mathf.Abs(goalX - receipt.GuardGoalX) > ArriveEpsilon)
+            if (goalMode == Mover.GoalMode.Position
+                && Math.Abs(goalX - receipt.GuardGoalX) > ArriveEpsilon)
             {
                 ClearLease(receipt);
                 return false;
             }
 
             // 6) 仍停在该守位点上（挂起：保留租约，回到点上即恢复）。
-            if (Mathf.Abs(x - receipt.GuardGoalX) > ArriveEpsilon) return false;
+            if (Math.Abs(x - receipt.GuardGoalX) > ArriveEpsilon) return false;
             if (MovingToGoal(mover)) return false;
 
             Side side = receipt.GuardSide;

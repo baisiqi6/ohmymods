@@ -11,6 +11,9 @@ internal static class FrameWorldContext
     // thread-local also prevents a native save worker from consuming a main-thread snapshot.
     [ThreadStatic] private static Snapshot _snapshot;
     [ThreadStatic] private static bool _captured;
+    [ThreadStatic] private static Transform _rootLayer;
+    [ThreadStatic] private static IntPtr _rootLayerEnginePtr;
+    [ThreadStatic] private static GameObject _layerRoot;
     private static int _saveRevision;
     private static string _filename;
 
@@ -61,7 +64,8 @@ internal static class FrameWorldContext
             var managers = Read(static () => Live(global::Managers.Inst));
             var world = Read(managers, static m => Live(m.world));
             var layer = Read(world, static w => Live(w.gameLayer));
-            var root = Read(layer, static t => Live(t.gameObject));
+            var root = Read(layer, LiveLayerRoot);
+            if (ReferenceEquals(layer, null)) ClearLayerRoot();
             var game = Read(managers, static m => Live(m.game));
             var kingdom = Read(managers, static m => Live(m.kingdom));
             bool layerActive = Read(root, Il2CppFastRead.ActiveInHierarchy);
@@ -77,20 +81,16 @@ internal static class FrameWorldContext
                 Layer = layer,
                 LayerActive = layerActive,
                 SceneHandle = Read(root, static r => (int?)Il2CppFastRead.SceneHandle(r)),
-                Biome = Read(static () =>
-                {
-                    var holder = BiomeHolder.Inst;
-                    return Il2CppFastRead.IsLive(holder) ? holder.BiomeIndex : -1;
-                }, -1),
+                Biome = Read(Il2CppFastRead.BiomeIndex, -1),
                 BorderLoaded = Read(kingdom, static k => k.HasBorderLoaded),
-                State = Read(game, static g => g.state, Game.State.Quitting),
+                State = Read(game, Il2CppFastRead.GameState, Game.State.Quitting),
                 Time = Read(Il2CppFastRead.TimeNow),
                 Unscaled = Read(Il2CppFastRead.UnscaledTimeNow),
                 Delta = Read(Il2CppFastRead.DeltaTime),
                 Scale = Read(Il2CppFastRead.TimeScale),
-                Online = Read(static () => NetworkBigBoss.IsOnline, true),
-                Authority = Read(static () => NetworkBigBoss.HasWorldAuth),
-                Saving = Read(static () => IslandSaveData.isSavingGame, true),
+                Online = Read(Il2CppFastRead.IsOnline, true),
+                Authority = Read(Il2CppFastRead.HasWorldAuth),
+                Saving = Read(Il2CppFastRead.IsSavingGame, true),
                 Save = CaptureSave(world, layer, layerActive)
             };
             _captured = true;
@@ -151,6 +151,31 @@ internal static class FrameWorldContext
             && save.Stamp.Revision == System.Threading.Volatile.Read(ref _saveRevision);
     }
 
+    internal static GameObject LiveLayerRoot(Transform layer)
+    {
+        if (!Il2CppFastRead.IsLive(layer)) return null;
+        IntPtr engine = layer.m_CachedPtr;
+        if (engine != IntPtr.Zero && engine == _rootLayerEnginePtr
+            && _rootLayer?.Pointer == layer.Pointer && Il2CppFastRead.IsLive(_layerRoot))
+            return _layerRoot;
+        ClearLayerRoot();
+        var root = Live(layer.gameObject);
+        if (engine != IntPtr.Zero && !ReferenceEquals(root, null))
+        {
+            _rootLayer = layer;
+            _rootLayerEnginePtr = engine;
+            _layerRoot = root;
+        }
+        return root;
+    }
+
+    private static void ClearLayerRoot()
+    {
+        _rootLayer = null;
+        _rootLayerEnginePtr = IntPtr.Zero;
+        _layerRoot = null;
+    }
+
     private static T Live<T>(T value) where T : UnityEngine.Object
         => Il2CppFastRead.IsLive(value) ? value : null;
 
@@ -163,6 +188,9 @@ internal static class FrameWorldContext
     {
         try { return value != null ? read(value) : fallback; } catch { return fallback; }
     }
+
+    internal static bool Uses(Managers managers) => _captured && Il2CppFastRead.IsLive(managers)
+        && _snapshot.Managers?.Pointer == managers.Pointer;
 
     internal static int Frame => _captured ? _snapshot.Frame : -1;
     internal static int FrameCount => _captured ? _snapshot.Frame : Il2CppFastRead.FrameCount();
@@ -204,12 +232,19 @@ internal static class FrameWorldContext
     {
         if (!Il2CppFastRead.IsLive(layer)) return false;
         if (_captured && _snapshot.Layer?.Pointer == layer.Pointer) return _snapshot.LayerActive;
-        var root = layer.gameObject;
+        var root = LiveLayerRoot(layer);
         return Il2CppFastRead.IsLive(root) && Il2CppFastRead.ActiveInHierarchy(root);
     }
 
     internal static int SceneHandle(Transform layer)
         => _captured && _snapshot.SceneHandle is int scene && _snapshot.Layer?.Pointer == layer?.Pointer
-            ? scene : Il2CppFastRead.SceneHandle(layer.gameObject);
+            ? scene : LiveSceneHandle(layer);
+
+    internal static int LiveSceneHandle(Transform layer)
+    {
+        var root = LiveLayerRoot(layer);
+        if (!Il2CppFastRead.IsLive(root)) throw new InvalidOperationException("World layer root is unavailable");
+        return Il2CppFastRead.SceneHandle(root);
+    }
 }
 #endif

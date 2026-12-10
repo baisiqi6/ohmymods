@@ -43,6 +43,38 @@ internal static class PatchRoles_SamuraiPowerDash
     /// <summary>仅诊断用（FrameWatch 记行时才遍历）：当前在跑的编舞式往返数。</summary>
     internal static int ActiveCutLeases => SamuraiChoreoMotion.ActiveCount;
 
+#if IL2CPP
+    private readonly record struct KnightRoot(Knight Owner, IntPtr Engine, GameObject Root, int Id);
+    private static readonly Dictionary<IntPtr, KnightRoot> KnightRoots = new();
+
+    private static GameObject RootOf(Knight knight, out KnightRoot identity)
+    {
+        IntPtr engine = knight.m_CachedPtr;
+        IntPtr key = knight.Pointer;
+        if (engine != IntPtr.Zero && KnightRoots.TryGetValue(key, out identity)
+            && identity.Engine == engine && Il2CppFastRead.IsLive(identity.Root)) return identity.Root;
+        var root = knight.gameObject;
+        identity = new KnightRoot(knight, engine, root, 0);
+        return root;
+    }
+
+    private static bool TryKnightId(Knight knight, out int id)
+    {
+        id = 0;
+        if (!Il2CppFastRead.IsLive(knight)) return false;
+        var root = RootOf(knight, out var identity);
+        if (!Il2CppFastRead.IsLive(root)) return false;
+        id = identity.Id;
+        if (id != 0) return true;
+        id = root.GetInstanceID();
+        // Bound the cache even if another mod suppresses the lifecycle callback.
+        if (KnightRoots.Count >= 256) KnightRoots.Clear();
+        if (id != 0 && identity.Engine != IntPtr.Zero)
+            KnightRoots[knight.Pointer] = identity with { Id = id };
+        return id != 0;
+    }
+#endif
+
     private sealed class ActorState
     {
         internal Knight Owner;
@@ -75,8 +107,8 @@ internal static class PatchRoles_SamuraiPowerDash
     {
 #if IL2CPP
         if (!ModConfig.Enabled.Value || !Il2CppFastRead.IsLive(k) || Il2CppFastRead.KnightStyle(k) != 2
-            || !Il2CppFastRead.HasWorldAuth() || !k.enabled) return false;
-        var owner = k.gameObject;
+            || !Il2CppFastRead.HasWorldAuth() || !Il2CppFastRead.BehaviourEnabled(k)) return false;
+        var owner = RootOf(k, out _);
         if (!Il2CppFastRead.IsLive(owner) || !Il2CppFastRead.ActiveInHierarchy(owner)) return false;
 #else
 #if IL2CPP
@@ -94,11 +126,16 @@ internal static class PatchRoles_SamuraiPowerDash
 #else
         if (k.ShouldPlayerControl() || k._beingControlled || k.isRetreating || k.isCharging ||
 #endif
+#if IL2CPP
+            k._shouldCharge || Il2CppFastRead.IsLive(k.GetFormation()) || Il2CppFastRead.IsLive(k.helPuzzlePillar) || k._harmless)
+#else
             k._shouldCharge || k.GetFormation() != null || k.helPuzzlePillar != null || k._harmless)
+#endif
             return false;
         var embarkee = k._embarkee;
 #if IL2CPP
-        if (embarkee != null && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee) || embarkee.IsTargetingEmbarkable || embarkee.EmbarkableTarget != null))
+        if (Il2CppFastRead.IsLive(embarkee) && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee)
+            || embarkee.IsTargetingEmbarkable || Il2CppFastRead.IsLive(embarkee.EmbarkableTarget)))
 #else
         if (embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable || embarkee.EmbarkableTarget != null))
 #endif
@@ -146,19 +183,23 @@ internal static class PatchRoles_SamuraiPowerDash
             // Queue immediately before the native Update consumes it. Never retain/cancel a
             // queued state across frames or overwrite a goal belonging to another system.
 #if IL2CPP
-            if (Actors.Count == 0) return; // No owner can have a queued night-wall handoff.
-#endif
-#if IL2CPP
-            if (!Eligible(knight) || !NightGuard(knight) || Il2CppFastRead.TimeScale() <= 0 ||
-                knight._mover._pauseTimeout > 0 || Il2CppFastRead.MoverGoalMode(knight._mover) != Mover.GoalMode.Off ||
+            if (Actors.Count == 0 || !Il2CppFastRead.IsLive(knight)) return; // No owner can have a queued night-wall handoff.
+            // Eligibility comes first for ordinary knights. The slow identity read seeds
+            // the cache only when a samurai potentially owns a handoff.
+            if (!Eligible(knight) || !TryKnightId(knight, out int id) || !Actors.TryGetValue(id, out var a)
+                || !NightGuard(knight) || Il2CppFastRead.TimeScale() <= 0
+                || knight._mover._pauseTimeout > 0 || Il2CppFastRead.MoverGoalMode(knight._mover) != Mover.GoalMode.Off
+                || !Same(a.Owner, knight) || !Same(a.ObservedMover, knight._mover) || a.Motion != null
+                || (SamuraiChoreoMotion.ActiveCount != 0 && SamuraiChoreoMotion.ActiveTrip(knight) != null)
+                || !ValidFollower(knight, a.Follower) || Distance(a) <= FollowLeash) return;
 #else
             if (!Eligible(knight) || !NightGuard(knight) || Time.timeScale <= 0 ||
                 knight._mover._pauseTimeout > 0 || knight._mover.goalMode != Mover.GoalMode.Off ||
-#endif
                 !Actors.TryGetValue(knight.gameObject.GetInstanceID(), out var a) ||
                 !Same(a.Owner, knight) || !Same(a.ObservedMover, knight._mover) || a.Motion != null ||
                 SamuraiChoreoMotion.ActiveTrip(knight) != null ||  // 行程存续时不排队：夜墙交接等它结束
                 !ValidFollower(knight, a.Follower) || Distance(a) <= FollowLeash) return;
+#endif
             knight._fsm.GoToState(Knight.State.GoToWall);
             if (Logged.Add("night-wall-queue"))
                 KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[SamuraiDash/night-wall-queue] x=" +
@@ -363,15 +404,11 @@ internal static class PatchRoles_SamuraiPowerDash
         // Keep cleanup reachable for old leases and recycled instance IDs, even after restyling.
         if (Actors.Count == 0 && SamuraiChoreoMotion.ActiveCount == 0
             && (!ModConfig.Enabled.Value || Il2CppFastRead.KnightStyle(knight) != 2)) return;
-        if (!Il2CppFastRead.IsLive(knight.gameObject)) return;
-#else
-#if IL2CPP
-        if (!Il2CppFastRead.IsLive(knight) || knight.gameObject == null) return;
+        if (!TryKnightId(knight, out int id)) return;
 #else
         if (knight == null || knight.gameObject == null) return;
-#endif
-#endif
         int id = knight.gameObject.GetInstanceID();
+#endif
         Actors.TryGetValue(id, out ActorState a);
         try
         {
@@ -385,7 +422,7 @@ internal static class PatchRoles_SamuraiPowerDash
             }
             // 行程由注入的固定步驱动器推进；Knight.Update 这里只做硬失效/看门狗收尾，行程存续时
             // 不再进入触发/走位逻辑（复用实例号上的旧行程也在这一步被收掉）。
-            if (SamuraiChoreoMotion.HasTrip(knight))
+            if (SamuraiChoreoMotion.ActiveCount != 0 && SamuraiChoreoMotion.HasTrip(knight))
             {
                 SamuraiChoreoMotion.PerFrame(knight);
                 return;
@@ -499,8 +536,15 @@ internal static class PatchRoles_SamuraiPowerDash
 
     internal static void OnKnightDisabled(Knight knight)
     {
+#if IL2CPP
+        if (ReferenceEquals(knight, null)) return;
+        bool known = TryKnightId(knight, out int id);
+        KnightRoots.Remove(knight.Pointer);
+        if (!known) return;
+#else
         if (knight == null || knight.gameObject == null) return;
         int id = knight.gameObject.GetInstanceID();
+#endif
         // Unity stops a disabled owner's coroutines without running their finally, so the trip's
         // close happens here too: effects, visuals and the driver all belong to this knight.
         SamuraiChoreoMotion.CloseActive(knight, "on-disable");

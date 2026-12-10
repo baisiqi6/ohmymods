@@ -118,6 +118,10 @@ internal static class HeroArcherVisuals
 #if IL2CPP
         internal GameObject RefObject, NativeObject;
         internal Transform RefTransform, RootTransform, RootParentTransform;
+#if !ANDROID
+        internal Transform DepthParent;
+        internal IntPtr DepthParentHandle;
+#endif
         internal int OwnLayer = -1;
 #endif
         internal SpriteRenderer Own;
@@ -341,8 +345,14 @@ internal static class HeroArcherVisuals
         Transform gameLayer = null;
         try
         {
+#if IL2CPP
+            var managers = Managers.Inst;
+            var world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+            gameLayer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+#else
             var world = Managers.Inst != null ? Managers.Inst.world : null;
             gameLayer = world != null ? world.gameLayer : null;
+#endif
         }
         catch (Exception)
         {
@@ -374,11 +384,12 @@ internal static class HeroArcherVisuals
             try
             {
                 SpriteRenderer own = state.Own;
-                if (own == null) return false;
 #if IL2CPP
+                if (!Il2CppFastRead.IsLive(own)) return false;
                 int layer = Il2CppFastRead.RendererSortingLayerID(own);
                 int order = Il2CppFastRead.RendererSortingOrder(own);
 #else
+                if (own == null) return false;
                 int layer = own.sortingLayerID;
                 int order = own.sortingOrder;
 #endif
@@ -540,7 +551,7 @@ internal static class HeroArcherVisuals
         if (!Il2CppFastRead.IsLive(layer) || !Il2CppFastRead.IsLive(body)) return false;
         IntPtr layerPtr = layer.m_CachedPtr;
         if (layerPtr == IntPtr.Zero) return false;
-        Transform.get_localToWorldMatrix_Injected(layerPtr, out Matrix4x4 matrix);
+        Matrix4x4 matrix = Il2CppFastRead.LocalToWorldMatrix(layer);
         // Same depth-basis gate as HeroVisualPriority; one injected read replaces TransformPoint boxing.
         const float tolerance = 0.001f;
         if (!(Math.Abs(matrix.m02) <= tolerance && Math.Abs(matrix.m12) <= tolerance
@@ -577,10 +588,7 @@ internal static class HeroArcherVisuals
 
     private static void SetDepth(Transform target, Vector3 position, float depth)
     {
-        var value = new Vector3(position.x, position.y, depth);
-        IntPtr ptr = target.m_CachedPtr;
-        if (ptr != IntPtr.Zero) Transform.set_position_Injected(ptr, ref value);
-        else target.position = value;
+        Il2CppFastRead.TransformSetPosition(target, new Vector3(position.x, position.y, depth));
     }
 #endif
 
@@ -1362,7 +1370,7 @@ internal static class HeroArcherVisuals
             // when the parent basis proves local Z cannot affect world XY.
             if (oldPosition.x != anchor.x || oldPosition.y != y
                 || (oldPosition.z != origin.z
-                    && !(float.IsFinite(oldPosition.z) && float.IsFinite(origin.z) && IndependentDepth(clothRoot))))
+                    && !(float.IsFinite(oldPosition.z) && float.IsFinite(origin.z) && IndependentDepth(state, clothRoot))))
                 Il2CppFastRead.TransformSetLocalPosition(clothRoot, new Vector3(anchor.x, y, origin.z));
             SetLocalScaleIfChanged(clothRoot, new Vector3(
                 flip ? -HeroArcherMotion.VisualScale : HeroArcherMotion.VisualScale, scaleY, 1f));
@@ -1389,13 +1397,17 @@ internal static class HeroArcherVisuals
             Il2CppFastRead.TransformSetLocalScale(target, scale);
     }
 
-    private static bool IndependentDepth(Transform target)
+    private static bool IndependentDepth(VisualState state, Transform target)
     {
-        Transform parent = target.parent;
-        if (!Il2CppFastRead.IsLive(parent)) return false;
-        IntPtr ptr = parent.m_CachedPtr;
-        if (ptr == IntPtr.Zero) return false;
-        Transform.get_localToWorldMatrix_Injected(ptr, out Matrix4x4 matrix);
+        IntPtr handle = Il2CppFastRead.TransformParentHandle(target);
+        if (handle == IntPtr.Zero || handle != state.DepthParentHandle || !Il2CppFastRead.IsLive(state.DepthParent))
+        {
+            state.DepthParent = target.parent;
+            state.DepthParentHandle = handle;
+        }
+        Transform parent = state.DepthParent;
+        if (!Il2CppFastRead.IsLive(parent) || parent.m_CachedPtr == IntPtr.Zero) return false;
+        Matrix4x4 matrix = Il2CppFastRead.LocalToWorldMatrix(parent);
         return matrix.m02 == 0f && matrix.m12 == 0f && matrix.m20 == 0f && matrix.m21 == 0f
             && float.IsFinite(matrix.m22) && matrix.m22 != 0f;
     }
@@ -1429,6 +1441,24 @@ internal static class HeroArcherVisuals
     {
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(archer) || !HeroArcherRuntime.IsHero(archer)
+                || !Il2CppFastRead.BehaviourEnabled(archer) || archer.harmless) return false;
+            var kingdom = Managers.Inst?.kingdom;
+            if (!Il2CppFastRead.IsLive(kingdom) || !Il2CppFastRead.KingdomIsDaytime(kingdom)) return false;
+            if (Il2CppFastRead.IsLive(archer._shootingTarget) || Il2CppFastRead.IsLive(archer._huntingTarget)) return false;
+            if (Il2CppFastRead.IsLive(archer._knight) || Il2CppFastRead.IsLive(archer.GetFormation())
+                || Il2CppFastRead.IsLive(archer._guardSlot) || Il2CppFastRead.ArcherInGuardSlot(archer)) return false;
+            if (archer.ShouldPlayerControl()) return false;
+            Character character = archer._character;
+            if (!Il2CppFastRead.IsLive(character) || Il2CppFastRead.CharacterInert(character)
+                || Il2CppFastRead.CharacterGrabbed(character) || Il2CppFastRead.CharacterStationary(character)) return false;
+            Damageable damageable = archer._damageable;
+            if (!Il2CppFastRead.IsLive(damageable) || Il2CppFastRead.DamageableIsDead(damageable)) return false;
+            Embarkee embarkee = archer._embarkee;
+            if (Il2CppFastRead.IsLive(embarkee)
+                && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee) || Il2CppFastRead.IsLive(embarkee.EmbarkableTarget))) return false;
+#else
             if (archer == null || !HeroArcherRuntime.IsHero(archer)
                 || !archer.enabled || archer.harmless) return false;
             if (Managers.Inst?.kingdom?.isDaytime != true) return false;
@@ -1442,6 +1472,7 @@ internal static class HeroArcherVisuals
             if (damageable == null || damageable.isDead) return false;
             Embarkee embarkee = archer._embarkee;
             if (embarkee != null && (embarkee.IsEmbarked || embarkee.EmbarkableTarget != null)) return false;
+#endif
             return true;
         }
         catch (Exception) { return false; }
@@ -1451,9 +1482,16 @@ internal static class HeroArcherVisuals
     {
         try
         {
+#if IL2CPP
+            if (Il2CppFastRead.TimeScale() <= 0f || Il2CppFastRead.IsSavingGame()) return 0f;
+            var game = Managers.Inst?.game;
+            return Il2CppFastRead.IsLive(game) && Il2CppFastRead.GameState(game) == Game.State.Playing
+                ? Il2CppFastRead.DeltaTime() : 0f;
+#else
             if (Time.timeScale <= 0f || IslandSaveData.isSavingGame
                 || Managers.Inst?.game?.state != Game.State.Playing) return 0f;
             return Time.deltaTime;
+#endif
         }
         catch (Exception) { return 0f; }
     }

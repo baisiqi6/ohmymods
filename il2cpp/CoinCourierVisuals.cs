@@ -109,6 +109,18 @@ internal sealed class CoinCourierView
     internal SpriteRenderer Renderer;
     internal int LastSpriteFrame = -1;
     internal bool Destroyed;
+#if IL2CPP
+    internal SpriteProof BodySprite, CoinSprite;
+
+    // Handle is an opaque Unity GC handle from SpriteRenderer.get_sprite_Injected.
+    // Retain the observed sprite and texture to check native liveness without getters.
+    internal struct SpriteProof
+    {
+        internal IntPtr Handle;
+        internal Sprite Sprite;
+        internal Texture2D Texture;
+    }
+#endif
 
     /// <summary>休闲金币装饰（惰性创建的自有子对象）；仅 Leisure 可见时使用，见 <see cref="CoinCourierLeisureCoin"/>。</summary>
     internal CoinCourierLeisureCoin.Child LeisureCoin;
@@ -223,40 +235,148 @@ internal static class CoinCourierVisuals
         if (view == null || view.Destroyed) return;
         try
         {
+#if !IL2CPP
             view.Transform.position = worldPosition;
-            // 每帧绝对赋值（含朝向镜像）：不累乘、不依赖旧 scale，Z 恒 1。
+#endif
             float multiplier = ScaleMultiplierProvider?.Invoke() ?? 1f;
             float facingX = facingRight ? AppearanceScaleX : -AppearanceScaleX;
-            view.Transform.localScale = new Vector3(facingX, AppearanceScaleY * multiplier, 1f);
+            Vector3 scale = new Vector3(facingX, AppearanceScaleY * multiplier, 1f);
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(view.Transform) || !Il2CppFastRead.IsLive(view.Renderer))
+            {
+                HideDecoration(view);
+                return;
+            }
+            if (!SameVector(Il2CppFastRead.Position(view.Transform), worldPosition))
+                Il2CppFastRead.TransformSetPosition(view.Transform, worldPosition);
+            SetLocalScaleIfChanged(view.Transform, scale);
+            SetEnabledIfChanged(view.Renderer, visible);
+#else
+            view.Transform.localScale = scale;
             view.Renderer.enabled = visible;
+#endif
             if (!visible)
             {
-                CoinCourierLeisureCoin.Hide(view);
+                HideDecoration(view);
                 return;
             }
             int frame = CoinCourierPoseTable.FrameIndex(pose, phaseSeconds);
             // 同帧去重只跳过"确实还可用"的已提交帧：已提交切图（或其原生纹理）被卸载时，
             // 同帧也必须重新取帧，不能靠旧帧号绕过恢复（SpriteFor 负责有界重建）。
+#if IL2CPP
+            if (frame != view.LastSpriteFrame || !ObserveSprite(view.Renderer, ref view.BodySprite))
+#else
             if (frame != view.LastSpriteFrame || !SpriteUsable(view.Renderer.sprite))
+#endif
             {
                 Sprite sprite = SpriteFor(frame);
                 if (sprite == null)
                 {
-                    CoinCourierLeisureCoin.Hide(view);
+                    HideDecoration(view);
                     return;
                 }
                 view.Renderer.sprite = sprite;
                 view.LastSpriteFrame = frame;
+#if IL2CPP
+                view.BodySprite = default;
+                ObserveSprite(view.Renderer, ref view.BodySprite);
+#endif
             }
+#if IL2CPP
+            if (RenderDecorationIfReady(view, pose, phaseSeconds)) return;
+#endif
             CoinCourierLeisureCoin.Render(view, pose, phaseSeconds);
         }
         catch (Exception e)
         {
             // 父 Transform/身体 renderer 任意一步抛出：上一帧的休闲金币必须立刻让位，再告警。
-            CoinCourierLeisureCoin.Hide(view);
+            HideDecoration(view);
             WarnOnce("render failed: " + e.GetType().Name);
         }
     }
+
+    private static void HideDecoration(CoinCourierView view)
+    {
+#if IL2CPP
+        try
+        {
+            var renderer = view.LeisureCoin?.Renderer;
+            if (Il2CppFastRead.IsLive(renderer))
+            {
+                SetEnabledIfChanged(renderer, false);
+                return;
+            }
+        }
+        catch { /* Retain the child-root fallback of the original hide path. */ }
+#endif
+        CoinCourierLeisureCoin.Hide(view);
+    }
+
+#if IL2CPP
+    private static bool ObserveSprite(SpriteRenderer renderer, ref CoinCourierView.SpriteProof proof)
+    {
+        IntPtr handle = Il2CppFastRead.SpriteRendererSpriteHandle(renderer);
+        if (handle != IntPtr.Zero && handle == proof.Handle
+            && Il2CppFastRead.IsLive(proof.Sprite) && Il2CppFastRead.IsLive(proof.Texture)) return true;
+        var sprite = renderer.sprite;
+        Texture2D texture = null;
+        try { if (Il2CppFastRead.IsLive(sprite)) texture = sprite.texture; }
+        catch { /* An unreadable texture goes through the existing asset recovery. */ }
+        if (!Il2CppFastRead.IsLive(texture))
+        {
+            proof = default;
+            return false;
+        }
+        proof = new CoinCourierView.SpriteProof { Handle = handle, Sprite = sprite, Texture = texture };
+        return true;
+    }
+
+    private static bool SameVector(Vector3 a, Vector3 b) => a.x == b.x && a.y == b.y && a.z == b.z;
+
+    private static void SetLocalScaleIfChanged(Transform transform, Vector3 scale)
+    {
+        if (!SameVector(Il2CppFastRead.LocalScale(transform), scale))
+            Il2CppFastRead.TransformSetLocalScale(transform, scale);
+    }
+
+    private static void SetEnabledIfChanged(Renderer renderer, bool enabled)
+    {
+        if (Il2CppFastRead.RendererEnabled(renderer) != enabled)
+            Il2CppFastRead.RendererSetEnabled(renderer, enabled);
+    }
+
+    private static bool RenderDecorationIfReady(CoinCourierView view, CoinCourierPose pose, float phase)
+    {
+        if (!CoinCourierLeisureCoin.TrySample(pose, phase, out var sample))
+        {
+            HideDecoration(view);
+            return true;
+        }
+        var child = view.LeisureCoin;
+        if (child == null) return false; // Original path owns creation.
+        if (child.Failed) return true;
+        var transform = child.Transform;
+        var renderer = child.Renderer;
+        if (!Il2CppFastRead.IsLive(transform) || !Il2CppFastRead.IsLive(renderer)
+            || !Il2CppFastRead.IsLive(child.Root)) return false;
+        try
+        {
+            if (sample.Visible && !ObserveSprite(renderer, ref view.CoinSprite)) return false; // Original recovery.
+            Vector3 position = new Vector3(sample.X, sample.Y, 0f);
+            if (!SameVector(Il2CppFastRead.LocalPosition(transform), position))
+                Il2CppFastRead.TransformSetLocalPosition(transform, position);
+            SetLocalScaleIfChanged(transform, new Vector3(sample.WidthScale, 1f, 1f));
+            int layer = Il2CppFastRead.RendererSortingLayerID(view.Renderer);
+            int order = Il2CppFastRead.RendererSortingOrder(view.Renderer) + 1;
+            if (Il2CppFastRead.RendererSortingLayerID(renderer) != layer) Il2CppFastRead.RendererSetSortingLayerID(renderer, layer);
+            if (Il2CppFastRead.RendererSortingOrder(renderer) != order) Il2CppFastRead.RendererSetSortingOrder(renderer, order);
+            if (sample.Visible && !Il2CppFastRead.ActiveSelf(child.Root)) child.Root.SetActive(true);
+            SetEnabledIfChanged(renderer, sample.Visible);
+            return true;
+        }
+        catch { return false; } // Original render owns fault retirement and diagnostics.
+    }
+#endif
 
     /// <summary>显式销毁（幂等）：销毁自有 GameObject 并移出登记表。</summary>
     internal static void Destroy(CoinCourierView view)
@@ -269,6 +389,9 @@ internal static class CoinCourierVisuals
         view.Root = null;
         view.Transform = null;
         view.Renderer = null;
+#if IL2CPP
+        view.BodySprite = view.CoinSprite = default;
+#endif
         if (root != null) DestroyQuietly(root);
     }
 

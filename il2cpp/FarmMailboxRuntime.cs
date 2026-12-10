@@ -210,7 +210,12 @@ internal static class FarmMailboxRuntime
         kingdom = managers.kingdom;
         layer = Live(world) ? world.gameLayer : null;
         postbox = NetworkPostbox.Instance;
-        return Live(kingdom) && Live(layer) && Il2CppFastRead.ActiveInHierarchy(layer.gameObject) && postbox != null;
+#if BIE && IL2CPP && !ANDROID
+        var root = FrameWorldContext.LiveLayerRoot(layer);
+#else
+        var root = Live(layer) ? layer.gameObject : null;
+#endif
+        return Live(kingdom) && Live(root) && Il2CppFastRead.ActiveInHierarchy(root) && postbox != null;
     }
 
     private static bool Live(UnityEngine.Object value)
@@ -417,8 +422,13 @@ internal static class FarmMailboxRuntime
             slot.BoxRenderer.sprite = box;
             slot.BoxFrame = box;
         }
+#if IL2CPP
+        if (Il2CppFastRead.RendererEnabled(slot.PigeonRenderer) != actor.PigeonVisible)
+            Il2CppFastRead.RendererSetEnabled(slot.PigeonRenderer, actor.PigeonVisible);
+#else
         if (slot.PigeonRenderer.enabled != actor.PigeonVisible)
             slot.PigeonRenderer.enabled = actor.PigeonVisible;
+#endif
         if (!actor.PigeonVisible) return;
 
         Sprite pigeon = FarmMailboxVisuals.Pigeon(slot.Style, actor.PigeonFrame);
@@ -430,19 +440,31 @@ internal static class FarmMailboxRuntime
         bool facingRight = actor.FacingRight;
         if (slot.LastFacingRight != facingRight)
         {
+#if IL2CPP
+            Il2CppFastRead.SpriteSetFlipX(slot.PigeonRenderer, !facingRight);
+#else
             slot.PigeonRenderer.flipX = !facingRight;
+#endif
             slot.LastFacingRight = facingRight;
         }
         float alpha = actor.PigeonAlpha;
         if (slot.LastAlpha != alpha)
         {
+#if IL2CPP
+            Il2CppFastRead.SpriteSetColor(slot.PigeonRenderer, new Color(1f, 1f, 1f, alpha));
+#else
             slot.PigeonRenderer.color = new Color(1f, 1f, 1f, alpha);
+#endif
             slot.LastAlpha = alpha;
         }
         float x = actor.PigeonX, y = actor.PigeonY;
         if (slot.LastPigeonX != x || slot.LastPigeonY != y)
         {
+#if IL2CPP
+            Il2CppFastRead.TransformSetPosition(slot.PigeonTransform, new Vector3(x, y, slot.Anchor.z));
+#else
             slot.PigeonTransform.position = new Vector3(x, y, slot.Anchor.z);
+#endif
             slot.LastPigeonX = x;
             slot.LastPigeonY = y;
         }

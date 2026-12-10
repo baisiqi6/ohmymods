@@ -33,10 +33,31 @@ internal static class MusketeerAccess
     internal static bool InWorld(GameObject root)
     {
 #if IL2CPP
-        try { var layer = World; return Il2CppFastRead.IsLive(root) && Il2CppFastRead.ActiveInHierarchy(root) && Il2CppFastRead.IsLive(layer) && Il2CppFastRead.IsLive(layer.gameObject) && Il2CppFastRead.ActiveInHierarchy(layer.gameObject) && Il2CppFastRead.SceneHandle(root) == Il2CppFastRead.SceneHandle(layer.gameObject) && root.transform.IsChildOf(layer); }
+        return InWorld(root, null);
 #else
         try { var layer = World; return root != null && root.activeInHierarchy && layer != null && layer.gameObject != null && layer.gameObject.activeInHierarchy && root.scene.handle == layer.gameObject.scene.handle && root.transform.IsChildOf(layer); }
+        catch { return false; }
 #endif
+    }
+
+#if IL2CPP
+    internal static bool InWorld(GameObject root, Transform transform)
+    {
+        try
+        {
+            if (!Il2CppFastRead.IsLive(root) || !Il2CppFastRead.ActiveInHierarchy(root)) return false;
+            var layer = World;
+            if (!Il2CppFastRead.IsLive(layer)) return false;
+#if BIE && !ANDROID
+            var layerObject = FrameWorldContext.LiveLayerRoot(layer);
+#else
+            var layerObject = layer.gameObject;
+#endif
+            return Il2CppFastRead.IsLive(layerObject) && Il2CppFastRead.ActiveInHierarchy(layerObject)
+                && Il2CppFastRead.SceneHandle(root) == Il2CppFastRead.SceneHandle(layerObject)
+                && Il2CppFastRead.TransformIsChildOf(transform ?? root.transform, layer);
+        }
         catch { return false; }
     }
+#endif
 }

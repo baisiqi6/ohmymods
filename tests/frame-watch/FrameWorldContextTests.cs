@@ -15,6 +15,12 @@ internal static class FrameWorldContextTests
         GlobalSaveData._loaded = new();
 
         Check(ReferenceEquals(FrameWorldContext.Layer, first.gameLayer), "uncaptured reads are live");
+        using (FrameWorldContext.Capture())
+            Check(first.gameLayer.RootReads == 1, "first capture resolves the layer root");
+        Il2CppFastRead.TestFrame++;
+        using (FrameWorldContext.Capture())
+            Check(first.gameLayer.RootReads == 1, "another frame with the same layer reuses its root");
+        Il2CppFastRead.TestFrame = 24;
         FrameWorldContext.SaveStamp before;
         using (FrameWorldContext.Capture())
         {
@@ -35,6 +41,7 @@ internal static class FrameWorldContextTests
 
         using (FrameWorldContext.Capture())
         {
+            Check(second.gameLayer.RootReads == 1, "replacement layer resolves its own root");
             Check(FrameWorldContext.TryGetSave(out var save) && before != save.Stamp,
                 "replacing world/layer invalidates an unchanged save catalog");
             before = save.Stamp;
@@ -83,6 +90,11 @@ internal static class FrameWorldContextTests
         }
         Managers.Inst.FailDirector = false;
 
+        // A different native layer behind the same wrapper must not reuse the old root.
+        second.gameLayer.ReplaceEngineObject();
+        using (FrameWorldContext.Capture())
+            Check(second.gameLayer.RootReads == 2, "changed layer engine pointer invalidates its root");
+
         // The native reads are host substitutes. Exercise the production scope and its dirty key
         // over a stable world once the static method-group delegates and generic call sites are warm.
         Sample();
@@ -113,10 +125,22 @@ namespace UnityEngine
     {
         private static int _next;
         internal IntPtr Pointer { get; } = new(++_next);
+        internal IntPtr m_CachedPtr { get; set; }
+        internal Object() => m_CachedPtr = Pointer;
     }
 
     internal sealed class GameObject : Object { }
-    internal sealed class Transform : Object { internal GameObject gameObject { get; } = new(); }
+    internal sealed class Transform : Object
+    {
+        private GameObject _root = new();
+        internal int RootReads;
+        internal GameObject gameObject { get { RootReads++; return _root; } }
+        internal void ReplaceEngineObject()
+        {
+            _root = new();
+            m_CachedPtr = _root.Pointer;
+        }
+    }
 }
 
 internal sealed class Managers : UnityEngine.Object
@@ -195,6 +219,10 @@ internal static class Il2CppFastRead
     internal static bool FailScene;
     internal static int FrameCount() => TestFrame;
     internal static int BiomeIndex() => 5;
+    internal static Game.State GameState(Game game) => game.state;
+    internal static bool IsOnline() => NetworkBigBoss.IsOnline;
+    internal static bool HasWorldAuth() => NetworkBigBoss.HasWorldAuth;
+    internal static bool IsSavingGame() => IslandSaveData.isSavingGame;
 
     internal static bool IsLive(UnityEngine.Object value) => value != null;
     internal static bool ActiveInHierarchy(GameObject value) => true;

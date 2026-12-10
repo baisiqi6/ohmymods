@@ -117,6 +117,7 @@ internal static class PatchUI_PanelFocus
     internal static void Tick()
     {
         bool shown = ModPanel.IsShown;
+        if (!shown && !_lastShown && !_cursorForcedByUs && !Engaged && !HasPendingMenuResponsibility()) return;
         bool openEdge = shown && !_lastShown;
         _lastShown = shown;
 
