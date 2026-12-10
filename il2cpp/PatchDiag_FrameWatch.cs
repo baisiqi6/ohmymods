@@ -1,8 +1,9 @@
 using System;
-#if !FRAME_WATCH_HOST
-using System.Diagnostics;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+#if !FRAME_WATCH_HOST
+using System.Diagnostics;
 using UnityEngine;
 #if IL2CPP
 using Il2CppInterop.Runtime;
@@ -12,7 +13,7 @@ using Il2CppInterop.Runtime;
 namespace KingdomEnhancedMod;
 
 #if !FRAME_WATCH_HOST
-/// <summary>Bounded frame timing and GC observations. Only emitted log lines allocate.</summary>
+/// <summary>Bounded frame timing and GC observations with opt-in single-frame census samples.</summary>
 internal static class PatchDiag_FrameWatch
 {
     private const int WarmupFrames = 600, MaxLines = 16, MaxSummaries = 24;
@@ -23,6 +24,11 @@ internal static class PatchDiag_FrameWatch
     private static int _lastGen0, _lastGen1, _sampleGen0, _sampleGen1;
     private static long _sampleClr;
     private static int _sampleFrame = -1;
+    private const int MaxMoverCensuses = 4;
+    private static int _moverCensuses, _moverCensusFrame;
+    private static bool _moverCensusRequested;
+    private static FrameWatchMoverCensus _moverCensus;
+    [ThreadStatic] internal static bool MoverCensusFrameActive;
     // Tick enables probes on the Unity player-loop thread only.
     [ThreadStatic] private static bool _probeActive;
 #if IL2CPP
@@ -112,6 +118,64 @@ internal static class PatchDiag_FrameWatch
     }
 
     internal static void RecordPeriodic(string tag, long start) => Record(FrameWatchSection.Periodic, start, tag);
+
+    internal static void RecordFixedStep()
+    {
+        if (_probeActive) Window.RecordFixedStep();
+    }
+
+    internal static bool RecordingCounters => _probeActive;
+    internal static ref FrameWatchScaleLateStats ScaleLateInterval => ref Window.ScaleLateInterval;
+
+    internal static void ObserveMoverCensus(Mover mover)
+    {
+        try
+        {
+            int frame = FrameCount();
+            if (frame != _moverCensusFrame)
+            {
+                if (frame > _moverCensusFrame)
+                {
+                    MoverCensusFrameActive = false;
+                    _moverCensus = null;
+                }
+                return;
+            }
+            var root = mover.gameObject;
+            if (root != null) _moverCensus.Observe(mover.Pointer, root.name);
+        }
+        catch { /* Census reads must not affect Mover.Update. */ }
+    }
+
+    internal static void FlushMoverCensusIfReady()
+    {
+        if (!MoverCensusFrameActive && !_moverCensusRequested) return;
+        try
+        {
+            int frame = FrameCount();
+            if (MoverCensusFrameActive && frame >= _moverCensusFrame)
+            {
+                MoverCensusFrameActive = false;
+                var census = _moverCensus;
+                _moverCensus = null;
+                KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(census.Format());
+            }
+            if (_moverCensusRequested)
+            {
+                _moverCensusRequested = false;
+                // Arm after Update so callbacks earlier than ModPanel.Update count on the next frame.
+                _moverCensus = new FrameWatchMoverCensus();
+                _moverCensusFrame = frame + 1;
+                _moverCensuses++;
+                MoverCensusFrameActive = true;
+            }
+        }
+        catch
+        {
+            _moverCensusRequested = MoverCensusFrameActive = false;
+            _moverCensus = null;
+        }
+    }
 
     internal static void Tick()
     {
@@ -246,15 +310,28 @@ internal static class PatchDiag_FrameWatch
         var peak = Window.Peaks;
         ReadBoehmSummary(out long heap, out int collections);
         double avg = 1000d * Window.Seconds / Window.Frames;
+        double frames = Window.Frames;
         string line = string.Create(CultureInfo.InvariantCulture,
-            $"[FrameWatch] summary window={Window.Seconds:0.0}s frames={Window.Frames} avg={avg:0.0}ms ({1000d / avg:0}fps) p99={p99 * 1000f:0.0}ms low1={low1:0}fps max={Window.MaxSeconds * 1000f:0.0}ms gc0={Window.Gc0} gc1={Window.Gc1} modAvg={Ms(Window.ModTicks) / Window.Frames:0.0}ms modMax={Ms(Window.ModMax):0.0}ms (upd={Ms(peak.Update):0.0} late={Ms(peak.LateUpdate):0.0} gui={Ms(peak.Gui):0.0} bank={Ms(peak.Bank):0.0} coro={Ms(peak.Periodic):0.0}) clrMB={MiB(Window.ClrBytes):0.0} boehmMB={MiB(Window.BoehmBytes):0.0} boehmGc={collections} boehmDrops={Window.BoehmDrops} boehmHeapMB={MiB(heap):0.0}");
+            $"[FrameWatch] summary window={Window.Seconds:0.0}s frames={Window.Frames} avg={avg:0.0}ms ({1000d / avg:0}fps) p99={p99 * 1000f:0.0}ms low1={low1:0}fps max={Window.MaxSeconds * 1000f:0.0}ms gc0={Window.Gc0} gc1={Window.Gc1} modAvg={Ms(Window.ModTicks) / frames:0.0}ms modMax={Ms(Window.ModMax):0.0}ms (upd={Ms(peak.Update):0.0} late={Ms(peak.LateUpdate):0.0} gui={Ms(peak.Gui):0.0} bank={Ms(peak.Bank):0.0} coro={Ms(peak.Periodic):0.0}) clrMB={MiB(Window.ClrBytes):0.0} boehmMB={MiB(Window.BoehmBytes):0.0} boehmGc={collections} boehmDrops={Window.BoehmDrops} boehmHeapMB={MiB(heap):0.0} fixedSteps/f={Window.FixedSteps / frames:0.00}");
         var (mod, detour) = FormatBreakdown();
+        var scale = Window.ScaleLate;
+        int compReady = 0, objLinkReady = 0, instIdOff = 0;
+#if IL2CPP && !ANDROID && BIE
+        compReady = Il2CppFastRead.ComponentLookupReadyState;
+        objLinkReady = Il2CppFastRead.ObjectLinksReadyState;
+        instIdOff = Il2CppFastRead.InstanceIdOffsetState;
+#endif
+        string scaleDiag = string.Create(CultureInfo.InvariantCulture,
+            $"[FrameWatch] scaleLateDiag snap/f={scale.Snap / frames:0.00} fastHit/f={scale.FastHit / frames:0.00} drifted/f={scale.Drifted / frames:0.00} inspectFast/f={scale.InspectFast / frames:0.00} inspectSlow/f={scale.InspectSlow / frames:0.00} embarkLookup/f={scale.EmbarkLookup / frames:0.00} fullReconcile/f={scale.FullReconcile / frames:0.00} compReady={compReady} objLinkReady={objLinkReady} instIdOff={instIdOff}");
+        if (_moverCensuses < MaxMoverCensuses && Window.Bucket(FrameWatchBucket.MoverUpd).Calls > 500L * Window.Frames)
+            _moverCensusRequested = true;
         _summaries++;
         Window.Reset();
         var log = KingdomEnhancedPlugin.Instance?.LogSource;
         log?.LogInfo(line);
         log?.LogInfo(mod);
         log?.LogInfo(detour);
+        log?.LogInfo(scaleDiag);
     }
 
     private static (string Mod, string Detour) FormatBreakdown()
@@ -279,6 +356,10 @@ internal static class PatchDiag_FrameWatch
         AppendBucket(builder, "knightUpd", FrameWatchBucket.KnightUpd);
         AppendBucket(builder, "archerUpd", FrameWatchBucket.ArcherUpd);
         AppendBucket(builder, "spatial", FrameWatchBucket.Spatial);
+        AppendBucket(builder, "troll", FrameWatchBucket.TrollTarget);
+        AppendBucket(builder, "chase", FrameWatchBucket.ChaseGuard);
+        AppendBucket(builder, "shoot", FrameWatchBucket.ArcherShoot);
+        AppendBucket(builder, "otherUpd", FrameWatchBucket.OtherUpd);
         var totals = Window.ComputeBreakdownSummary((long)(Window.Seconds * Stopwatch.Frequency));
         AppendBucket(builder, "detourSum", totals.DetourSum);
         builder.Append(CultureInfo.InvariantCulture,
@@ -330,7 +411,7 @@ internal enum FrameWatchBucket
 {
     Upd = 0, Hero = 1, Musk = 2, Gun = 3, Cal = 4, Pop = 5, Bank = 6, BankLate = 7,
     ScaleLate = 8, ShieldLate = 9, MoverUpd = 10, MoverSet = 11, KnightUpd = 12,
-    ArcherUpd = 13, Spatial = 14, Count = 15
+    ArcherUpd = 13, Spatial = 14, TrollTarget, ChaseGuard, ArcherShoot, OtherUpd, Count
 }
 
 internal struct BucketStats
@@ -353,6 +434,73 @@ internal struct FrameWatchTiming
     internal long Total => Update + LateUpdate + Gui + Bank + Periodic;
 }
 
+internal struct FrameWatchScaleLateStats
+{
+    internal long Snap, FastHit, Drifted, InspectFast, InspectSlow, EmbarkLookup, FullReconcile;
+
+    internal void Add(in FrameWatchScaleLateStats interval)
+    {
+        Snap += interval.Snap;
+        FastHit += interval.FastHit;
+        Drifted += interval.Drifted;
+        InspectFast += interval.InspectFast;
+        InspectSlow += interval.InspectSlow;
+        EmbarkLookup += interval.EmbarkLookup;
+        FullReconcile += interval.FullReconcile;
+    }
+}
+
+internal sealed class FrameWatchMoverCensus
+{
+    private readonly HashSet<IntPtr> _movers = new();
+    private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
+
+    internal void Observe(IntPtr mover, string name)
+    {
+        if (mover == IntPtr.Zero || !_movers.Add(mover)) return;
+        string prefix = NamePrefix(name);
+        _counts.TryGetValue(prefix, out int count);
+        _counts[prefix] = count + 1;
+    }
+
+    private static string NamePrefix(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "?";
+        int clone = name.IndexOf("(Clone)", StringComparison.Ordinal);
+        var prefix = (clone >= 0 ? name.AsSpan(0, clone) : name.AsSpan()).Trim();
+        // Object pools also suffix names with "(42)" or a trailing sequence number.
+        int end = prefix.Length;
+        int digits = end > 0 && prefix[end - 1] == ')' ? end - 1 : end;
+        int start = digits;
+        while (start > 0 && prefix[start - 1] is >= '0' and <= '9') start--;
+        if (start < digits)
+        {
+            if (digits == end) prefix = prefix[..start];
+            else if (start > 0 && prefix[start - 1] == '(') prefix = prefix[..(start - 1)];
+        }
+        prefix = prefix.TrimEnd(" _-".AsSpan());
+        return prefix.IsEmpty ? "?" : prefix.ToString();
+    }
+
+    internal string Format()
+    {
+        var sorted = new List<KeyValuePair<string, int>>(_counts);
+        sorted.Sort(static (a, b) =>
+        {
+            int order = b.Value.CompareTo(a.Value);
+            return order == 0 ? StringComparer.Ordinal.Compare(a.Key, b.Key) : order;
+        });
+        var line = new StringBuilder().Append(CultureInfo.InvariantCulture,
+            $"[FrameWatch] mover-census total={_movers.Count} top=[");
+        for (int i = 0; i < Math.Min(12, sorted.Count); i++)
+        {
+            if (i != 0) line.Append(", ");
+            line.Append(CultureInfo.InvariantCulture, $"{sorted[i].Key}:{sorted[i].Value}");
+        }
+        return line.Append(']').ToString();
+    }
+}
+
 internal sealed class FrameWatchWindow
 {
     private const int SummaryCapacity = 2048, SlowLimit = 8;
@@ -362,6 +510,7 @@ internal sealed class FrameWatchWindow
     // Match the global allocation counters' Tick-to-Tick interval, including
     // callbacks that Unity runs before the following ModPanel.Update.
     private readonly BucketStats[] _intervalBuckets = new BucketStats[(int)FrameWatchBucket.Count];
+    private long _intervalFixedSteps;
     private (long Ticks, long ClrBytes, long BoehmBytes) _bucketChildren;
 
     private struct Frame
@@ -377,6 +526,8 @@ internal sealed class FrameWatchWindow
     private int _slowLines;
     internal int Frames, Gc0, Gc1, BoehmDrops;
     internal long ModTicks, ModMax, ClrBytes, BoehmBytes;
+    internal long FixedSteps;
+    internal FrameWatchScaleLateStats ScaleLate, ScaleLateInterval;
     internal double Seconds;
     internal float MaxSeconds;
     internal FrameWatchTiming Peaks;
@@ -439,6 +590,8 @@ internal sealed class FrameWatchWindow
 
     internal BucketStats Bucket(FrameWatchBucket bucket) => _buckets[(int)bucket];
 
+    internal void RecordFixedStep() => _intervalFixedSteps++;
+
     internal (long TopLevelTicks, long TopLevelClr, long TopLevelBoehm, BucketStats DetourSum,
         long UnattributedTicks, long UnattributedClr, long UnattributedBoehm) ComputeBreakdownSummary(long frameTicks)
     {
@@ -459,6 +612,8 @@ internal sealed class FrameWatchWindow
     {
         Array.Clear(_intervalBuckets);
         _bucketChildren = default;
+        _intervalFixedSteps = 0;
+        ScaleLateInterval = default;
     }
 
     internal bool Finish(int frame, float dt, long clr, long boehmDelta, int gc0, int gc1,
@@ -482,6 +637,8 @@ internal sealed class FrameWatchWindow
 
         for (int i = 0; i < _buckets.Length; i++)
             _buckets[i].Add(_intervalBuckets[i]);
+        FixedSteps += _intervalFixedSteps;
+        ScaleLate.Add(ScaleLateInterval);
         DiscardBucketInterval();
 
         KeepTail(dt, Frames++);
@@ -520,6 +677,8 @@ internal sealed class FrameWatchWindow
     {
         Frames = Gc0 = Gc1 = BoehmDrops = _slowLines = 0;
         ModTicks = ModMax = ClrBytes = BoehmBytes = 0;
+        FixedSteps = 0;
+        ScaleLate = default;
         Seconds = MaxSeconds = 0;
         Peaks = default;
         Array.Clear(_buckets);

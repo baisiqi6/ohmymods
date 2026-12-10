@@ -3,6 +3,9 @@ using System.Collections.Generic;
 
 namespace UnityEngine
 {
+    public enum FindObjectsInactive { Include }
+    public enum FindObjectsSortMode { None }
+
     /// <summary>
     /// 最小 Unity 替身。语义照 Il2CppInterop 代理：<c>Pointer</c> 存在、销毁后
     /// <c>gameObject</c>/<c>transform</c>/<c>GetComponent</c> 返回 null（不抛），
@@ -52,6 +55,9 @@ namespace UnityEngine
             Destroyed = true;
         }
 
+        public static T[] FindObjectsByType<T>(FindObjectsInactive inactive, FindObjectsSortMode sort) =>
+            Array.Empty<T>();
+
         public static bool operator ==(Object left, Object right)
         {
             return ReferenceEquals(left, right);
@@ -89,7 +95,10 @@ namespace UnityEngine
 
     public class MonoBehaviour : Component
     {
+        public MonoBehaviour() { }
+        public MonoBehaviour(IntPtr pointer) { }
         public bool enabled = true;
+        public bool isActiveAndEnabled => enabled && gameObject.activeInHierarchy;
     }
 
     public sealed class Transform : Component
@@ -131,9 +140,11 @@ namespace UnityEngine
 
         internal Transform Transform;
 
-        public T AddComponent<T>() where T : Component, new()
+        public T AddComponent<T>() where T : Component
         {
-            var component = new T();
+            var component = typeof(T).GetConstructor(Type.EmptyTypes) == null
+                ? (T)Activator.CreateInstance(typeof(T), IntPtr.Zero)
+                : Activator.CreateInstance<T>();
             component.Attach(this);
             _components.Add(component);
             return component;

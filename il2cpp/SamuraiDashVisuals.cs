@@ -763,6 +763,9 @@ private static float GhostOpacity(int rankFromNewest)
     }
     internal static void Tick()
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
         if (Owners.Count == 0) return;
         Retire.Clear();
         foreach (var pair in Owners)

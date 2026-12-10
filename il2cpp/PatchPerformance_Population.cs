@@ -327,6 +327,9 @@ public sealed class PopulationPerformanceCoordinator : MonoBehaviour
 
     private void Update()
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
 #if ANDROID
         // ANDROID：身份判定用纯托管 ReferenceEquals，先于任何 Unity/原生比较；随后才是故障/OFF 纯托管门。
         if (!ReferenceEquals(_instance, this)) return;

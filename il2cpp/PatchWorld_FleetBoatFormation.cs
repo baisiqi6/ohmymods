@@ -2282,6 +2282,9 @@ public sealed class FleetBoatFormationCoordinator : MonoBehaviour
 
     private void Update()
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
         PatchWorld_FleetBoatFormation.TickCoordinator(this);
     }
 

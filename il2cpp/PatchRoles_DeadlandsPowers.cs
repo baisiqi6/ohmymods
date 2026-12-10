@@ -360,6 +360,9 @@ public static partial class PatchRoles_DeadlandsPowers
 
     internal static void ObserverTick(DeadlandsAnimObserver o)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);
+#endif
         try
         {
             Animator a = o.Animator;
@@ -689,6 +692,9 @@ public static class Archer_ShootCoroutine_DeadlandsInterval_Patch
     [HarmonyPrefix]
     private static void Prefix(ref PatchRoles_DeadlandsPowers.ShootBoost __state, Archer._Shoot_d__225 __instance)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);
+#endif
         __state = default;
         if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
         try
@@ -710,6 +716,9 @@ public static class Archer_ShootCoroutine_DeadlandsInterval_Patch
     [HarmonyFinalizer]
     private static void Finalizer(PatchRoles_DeadlandsPowers.ShootBoost __state, Exception __exception, Archer._Shoot_d__225 __instance)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);
+#endif
         if (!__state.Applied) return;
         try
         {
@@ -744,6 +753,9 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
     private static bool Prefix(ref bool __result, SlashRoutine __instance,
         out PatchRoles_DeadlandsPowers.SlashLease __state)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);
+#endif
         __state = null;
         try
         {
@@ -811,6 +823,9 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
     private static void Postfix(ref bool __result, SlashRoutine __instance,
         PatchRoles_DeadlandsPowers.SlashLease __state)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);
+#endif
         try
         {
             if (__state != null && __state.Retired)
@@ -841,6 +856,9 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
     private static Exception Finalizer(Exception __exception,
         PatchRoles_DeadlandsPowers.SlashLease __state)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);
+#endif
         if (__exception != null && __state != null)
         {
             try

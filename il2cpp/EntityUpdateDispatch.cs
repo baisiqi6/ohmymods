@@ -118,6 +118,8 @@ internal static class EntityUpdateDispatch
     private static bool MoverPrefix(Mover __instance, out MoverState __state)
     {
 #if !ANDROID && BIE
+        if (PatchDiag_FrameWatch.MoverCensusFrameActive)
+            PatchDiag_FrameWatch.ObserveMoverCensus(__instance);
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
 #endif
         __state = default;

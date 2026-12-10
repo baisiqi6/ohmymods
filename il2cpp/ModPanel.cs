@@ -173,6 +173,10 @@ public class ModPanel : MonoBehaviour
 
     private static bool _faultLogged;
 
+#if !ANDROID && BIE
+    private void FixedUpdate() => PatchDiag_FrameWatch.RecordFixedStep();
+#endif
+
     private void LateUpdate()
     {
 #if !ANDROID
@@ -202,6 +206,9 @@ public class ModPanel : MonoBehaviour
         }
         catch { }
         DeadlandsFollowerCapture.SampleLate(IsShown);   // issue-79 临时只读录制（非 Armed/Recording 时只布尔早退）
+#if !ANDROID && BIE
+        PatchDiag_FrameWatch.FlushMoverCensusIfReady();
+#endif
     }
 
     private void OnGUI()

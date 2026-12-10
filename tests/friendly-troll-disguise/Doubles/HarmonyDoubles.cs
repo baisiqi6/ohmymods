@@ -66,6 +66,9 @@ namespace HarmonyLib
     {
     }
 
+    public sealed class HarmonyPrepare : Attribute { }
+    public sealed class HarmonyPrefix : Attribute { }
+
     [AttributeUsage(AttributeTargets.Method)]
     public sealed class HarmonyPriority : Attribute
     {

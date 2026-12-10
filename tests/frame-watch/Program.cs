@@ -61,20 +61,28 @@ breakdown.MarkActive(600, true);
 breakdown.Record(600, FrameWatchSection.LateUpdate, 90);
 breakdown.Record(600, FrameWatchSection.Gui, 95);
 breakdown.Record(600, FrameWatchSection.Update, 100);
-breakdown.Finish(601, .01f, 1500, 700, 0, 0, out _, out _);
+breakdown.RecordFixedStep();
+breakdown.RecordFixedStep();
+breakdown.ScaleLateInterval.Snap = 9;
+breakdown.ScaleLateInterval.FastHit = 8;
+breakdown.Finish(601, .01f, 2500, 1500, 0, 0, out _, out _);
+Check(breakdown.FixedSteps == 2 && breakdown.ScaleLate.Snap == 9 && breakdown.ScaleLate.FastHit == 8,
+    "fixed steps and scale counters enter the same interval as bucket timings");
 var update = breakdown.Bucket(FrameWatchBucket.Upd);
 Check(update.Calls == 2 && update.Ticks == 30 && update.ClrBytes == 100 && update.BoehmBytes == 50,
     "bucket accumulates calls and ticks and clamps each negative heap delta");
-var totals = breakdown.ComputeBreakdownSummary(200);
-Check(totals.TopLevelTicks == 135 && totals.TopLevelClr == 1150 && totals.TopLevelBoehm == 575 &&
-    totals.DetourSum.Calls == 5 && totals.DetourSum.Ticks == 60 &&
-    totals.DetourSum.ClrBytes == 600 && totals.DetourSum.BoehmBytes == 300,
-    "top level counts the 15 exclusive buckets once and excludes existing parent timings");
-Check(totals.UnattributedTicks == 65 && totals.UnattributedClr == 350 && totals.UnattributedBoehm == 125,
+var totals = breakdown.ComputeBreakdownSummary(300);
+Check(totals.TopLevelTicks == 201 && totals.TopLevelClr == 1810 && totals.TopLevelBoehm == 905 &&
+    totals.DetourSum.Calls == 9 && totals.DetourSum.Ticks == 126 &&
+    totals.DetourSum.ClrBytes == 1260 && totals.DetourSum.BoehmBytes == 630,
+    "top level counts the 19 exclusive buckets once and excludes existing parent timings");
+Check(totals.UnattributedTicks == 99 && totals.UnattributedClr == 690 && totals.UnattributedBoehm == 595,
     "unattributed subtracts top-level ticks and bytes from the frame totals");
 
 breakdown.MarkActive(601, false);
 breakdown.RecordBucket(FrameWatchBucket.Spatial, 100, 100, 100);
+breakdown.RecordFixedStep();
+breakdown.ScaleLateInterval.Drifted = 10;
 breakdown.Finish(602, .01f, 0, 0, 0, 0, out _, out _);
 breakdown.MarkActive(602, true);
 breakdown.RecordBucket(FrameWatchBucket.Spatial, 100, 100, 100);
@@ -82,14 +90,15 @@ breakdown.Finish(603, float.NaN, 0, 0, 0, 0, out _, out _);
 breakdown.MarkActive(603, true);
 breakdown.Finish(604, .01f, 0, 0, 0, 0, out _, out _);
 Check(breakdown.Bucket(FrameWatchBucket.Spatial).Calls == 1, "paused and invalid intervals cannot leak into the next sample");
+Check(breakdown.FixedSteps == 2 && breakdown.ScaleLate.Drifted == 0, "discarded intervals cannot leak new counters");
 
 breakdown.RecordBucket(FrameWatchBucket.Spatial, 100, 100, 100);
 breakdown.MarkActive(604, true);
 breakdown.Finish(605, .01f, 0, -1, 0, 0, out _, out _);
 totals = breakdown.ComputeBreakdownSummary(200);
-Check(totals.UnattributedTicks == 0 && totals.UnattributedClr == 250 && totals.UnattributedBoehm == 25,
+Check(totals.UnattributedTicks == 0 && totals.UnattributedClr == 590 && totals.UnattributedBoehm == 495,
     "unattributed timing clamps to zero when measured scopes exceed the frame time");
-breakdown.RecordBucket(FrameWatchBucket.Spatial, 100, 500, 500);
+breakdown.RecordBucket(FrameWatchBucket.Spatial, 100, 600, 500);
 breakdown.MarkActive(605, true);
 breakdown.Finish(606, .01f, 0, -1, 0, 0, out _, out _);
 totals = breakdown.ComputeBreakdownSummary(400);
@@ -97,6 +106,7 @@ Check(totals.UnattributedClr == 0 && totals.UnattributedBoehm == 0,
     "unattributed heap deltas clamp to zero when per-probe growth exceeds frame growth");
 breakdown.RecordBucket(FrameWatchBucket.Upd, 100, 100, 100);
 breakdown.Reset();
+Check(breakdown.FixedSteps == 0 && breakdown.ScaleLate.Snap == 0, "summary resets new counters");
 breakdown.MarkActive(606, true);
 breakdown.Finish(607, .01f, 0, 0, 0, 0, out _, out _);
 for (int bucket = 0; bucket < (int)FrameWatchBucket.Count; bucket++)
@@ -133,6 +143,9 @@ static void Sample(FrameWatchWindow window, int start)
         window.MarkActive(frame, true);
         window.Record(frame, FrameWatchSection.Update, frame);
         window.Record(frame, FrameWatchSection.Periodic, 8, "pass");
+        window.RecordFixedStep();
+        window.ScaleLateInterval.Snap++;
+        window.ScaleLateInterval.InspectFast++;
         var parent = window.BeginBucket();
         var child = window.BeginBucket();
         window.EndBucket(FrameWatchBucket.Spatial, 2, 1, 2, child);
@@ -144,5 +157,18 @@ Sample(window, 2000);
 long before = GC.GetAllocatedBytesForCurrentThread();
 Sample(window, 12000);
 Check(GC.GetAllocatedBytesForCurrentThread() == before, "steady-state recording and sampling allocate zero bytes");
+
+var census = new FrameWatchMoverCensus();
+census.Observe(new IntPtr(1), "Greece Archer(Clone)");
+census.Observe(new IntPtr(2), "Greece Archer (7)(Clone)");
+census.Observe(new IntPtr(3), "Greece Archer_12");
+census.Observe(new IntPtr(3), "Duplicate");
+census.Observe(IntPtr.Zero, "Invalid");
+for (int i = 0; i < 12; i++)
+    census.Observe(new IntPtr(i + 4), $"Type{(char)('A' + i)}");
+string censusLine = census.Format();
+Check(censusLine.StartsWith("[FrameWatch] mover-census total=15 top=[Greece Archer:3, TypeA:1", StringComparison.Ordinal) &&
+    censusLine.EndsWith("TypeK:1]", StringComparison.Ordinal), "name suffixes, unique movers, deterministic top 12");
+
 FrameWorldContextTests.Run();
 Console.WriteLine("FrameWatch and frame context: all checks passed");

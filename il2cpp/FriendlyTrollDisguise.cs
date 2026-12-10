@@ -97,7 +97,11 @@ internal static class FriendlyTrollDisguise
 
         try
         {
+#if IL2CPP
+            if (!HasWorldAuthForTargeting()) return nativeResult;
+#else
             if (!NetworkBigBoss.HasWorldAuth) return nativeResult;
+#endif
             if (!IsProtectedDamageable(nativeResult)) return nativeResult;
         }
         catch
@@ -139,6 +143,25 @@ internal static class FriendlyTrollDisguise
             return null;
         }
     }
+
+#if IL2CPP
+    internal static bool HasWorldAuthForTargeting()
+    {
+        int frame;
+        Il2CppFastRead.NetworkStamp source;
+        try
+        {
+            frame = Il2CppFastRead.FrameCount();
+            source = Il2CppFastRead.NetworkSource();
+        }
+        catch
+        {
+            // The cache key reads router fields that the original getter may not need.
+            return NetworkBigBoss.HasWorldAuth;
+        }
+        return Il2CppFastRead.HasWorldAuth(frame, source);
+    }
+#endif
 
     /// <summary>
     /// 原生面具路径：索引 0..5、renderer enabled + active、且 renderer 确实挂在本 troll 下
@@ -214,6 +237,9 @@ internal static class FriendlyTrollDisguise
             TargetCacher.SearchConditionDelegate conditionDelegate,
             TargetCacher.SearchConditionDelegate ignoreDelegate, ref Damageable __result)
         {
+#if !ANDROID && BIE
+            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
+#endif
             __result = ReselectClosestTarget(__instance, __result, pos, range,
                 conditionDelegate, ignoreDelegate, false);
         }
@@ -228,6 +254,9 @@ internal static class FriendlyTrollDisguise
         private static void Postfix(TargetCacher __instance, float pos, float range,
             TargetCacher.SearchConditionDelegate conditionDelegate, ref Damageable __result)
         {
+#if !ANDROID && BIE
+            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
+#endif
             __result = ReselectClosestTarget(__instance, __result, pos, range,
                 conditionDelegate, null, true);
         }
@@ -235,15 +264,12 @@ internal static class FriendlyTrollDisguise
 }
 
 #if BIE
-// Track active roots independently of pursuit and authority. Awake also runs on
-// an already-active root if a FriendlyTroll is added at runtime. The marker's
-// enable/disable callbacks cover pool reuse and scene activation/deactivation.
-// All tracking lives in static Pointer-keyed tables so .NET wrapper GC between
-// OnEnable and OnDisable/OnDestroy can never leak active counts.
+// Track active and pooled roots independently of pursuit and authority. Awake
+// also registers FriendlyTroll components added to an already-active root.
+// Pointer-keyed entries survive wrapper GC and are removed when the marker dies.
 public sealed class FriendlyTrollDisguisePresence : MonoBehaviour
 {
     private static readonly System.Collections.Generic.HashSet<IntPtr> Roots = new();
-    private static readonly System.Collections.Generic.HashSet<IntPtr> ActiveMarkers = new();
     private static readonly System.Collections.Generic.Dictionary<IntPtr, IntPtr> MarkerToRoot = new();
     private static bool _setupAttempted, _ready;
 
@@ -251,35 +277,26 @@ public sealed class FriendlyTrollDisguisePresence : MonoBehaviour
 
     internal static bool CanRuleOutFriendlies(Damageable target)
     {
-        if (!_ready || ActiveMarkers.Count != 0) return false;
+        if (!_ready) return false;
         if (Roots.Count == 0) return true;
         try
         {
-            // A pooled root can become active before its marker's OnEnable runs.
-            // In that window a result from that root still needs the full check.
-            var root = target.gameObject;
-            return !ReferenceEquals(root, null) && !Roots.Contains(root.Pointer);
+            // Keep pooled and active friendlies on the full check, including other
+            // Damageable components attached to the same GameObject.
+#if IL2CPP
+            IntPtr rootPtr = Il2CppFastRead.ComponentGameObjectObjectPtr(target);
+#else
+            IntPtr rootPtr = target.gameObject?.Pointer ?? IntPtr.Zero;
+#endif
+            return rootPtr != IntPtr.Zero && !Roots.Contains(rootPtr);
         }
         catch { return false; }
-    }
-
-    public void OnEnable()
-    {
-        IntPtr ptr = Pointer;
-        if (ptr != IntPtr.Zero) ActiveMarkers.Add(ptr);
-    }
-
-    public void OnDisable()
-    {
-        IntPtr ptr = Pointer;
-        if (ptr != IntPtr.Zero) ActiveMarkers.Remove(ptr);
     }
 
     public void OnDestroy()
     {
         IntPtr ptr = Pointer;
         if (ptr == IntPtr.Zero) return;
-        ActiveMarkers.Remove(ptr);
         if (MarkerToRoot.Remove(ptr, out IntPtr rootPtr)) Roots.Remove(rootPtr);
     }
 
@@ -293,7 +310,6 @@ public sealed class FriendlyTrollDisguisePresence : MonoBehaviour
         if (marker == null) throw new InvalidOperationException("Friendly troll presence marker unavailable");
         IntPtr markerPtr = marker.Pointer;
         MarkerToRoot[markerPtr] = rootPtr;
-        if (marker.isActiveAndEnabled) ActiveMarkers.Add(markerPtr);
     }
 
     [HarmonyPatch(typeof(FriendlyTroll), nameof(FriendlyTroll.Awake))]

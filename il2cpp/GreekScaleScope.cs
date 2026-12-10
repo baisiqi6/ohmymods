@@ -122,7 +122,8 @@ internal static class GreekScaleScope
     private static Liveness Inspect(Transform target, out Identity key)
         => Inspect(target, out key, false, out _);
 
-    private static Liveness Inspect(Transform target, out Identity key, bool readActive, out bool active)
+    private static Liveness Inspect(Transform target, out Identity key, bool readActive, out bool active,
+        bool measureLate = false)
     {
         key = default;
         active = false;
@@ -134,16 +135,25 @@ internal static class GreekScaleScope
             if (Il2CppFastRead.TryReadComponentRoot(target, readActive,
                 out var goPtr, out int goId, out bool validScene, out active))
             {
+#if !ANDROID && BIE
+                if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.InspectFast++;
+#endif
                 if (!validScene) return Liveness.Missing;
                 key = new Identity(target.Pointer, Il2CppFastRead.InstanceId(target), goPtr, goId);
                 return Liveness.Alive;
             }
+#if !ANDROID && BIE
+            if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.InspectSlow++;
+#endif
             var go = target.gameObject;
             if (!Il2CppFastRead.IsLive(go) || !go.scene.IsValid()) return Liveness.Missing;
             key = new Identity(target.Pointer, Il2CppFastRead.InstanceId(target), go.Pointer, Il2CppFastRead.InstanceId(go));
             active = readActive && Il2CppFastRead.ActiveInHierarchy(go);
 #else
             if (target == null || target.Pointer == IntPtr.Zero) return Liveness.Missing;
+#if !ANDROID && BIE
+            if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.InspectSlow++;
+#endif
             var go = target.gameObject;
             if (go == null || !go.scene.IsValid()) return Liveness.Missing;
             key = new Identity(target.Pointer, target.GetInstanceID(), go.Pointer, go.GetInstanceID());
@@ -529,6 +539,10 @@ internal static class GreekScaleScope
         bool scanAll = greek == Scope.Active || egypt == Scope.Active;
         if (!scanAll && custom != Scope.Active) return;
         _maintainingRegisteredY = true;
+        bool measureLate = false;
+#if !ANDROID && BIE
+        measureLate = PatchDiag_FrameWatch.RecordingCounters;
+#endif
         try
         {
             // Setters may reenter an adapter and change Requests. Reuse storage and
@@ -546,6 +560,9 @@ internal static class GreekScaleScope
                 };
                 if (active) LateSnapshot.Add(request);
             }
+#if !ANDROID && BIE
+            if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.Snap += LateSnapshot.Count;
+#endif
             int frame = LateSnapshot.Count != 0 ? CurrentFrame() : 0;
             for (int i = 0; i < LateSnapshot.Count; i++)
             {
@@ -558,7 +575,13 @@ internal static class GreekScaleScope
                 {
                     // An unchanged receipt needs no native identity or Embarkee lookup.
                     if ((request.Owned & 2) != 0 && request.Pending == null && request.Written.y == request.EffectiveY
-                        && HasExpectedY(request)) continue;
+                        && HasExpectedY(request))
+                    {
+#if !ANDROID && BIE
+                        if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.FastHit++;
+#endif
+                        continue;
+                    }
                     Mover mover = request.Mover;
 #if IL2CPP
                     if (!Il2CppFastRead.IsLive(mover) || mover.Pointer != request.MoverPointer
@@ -567,7 +590,7 @@ internal static class GreekScaleScope
                     if (mover == null || mover.Pointer != request.MoverPointer
                         || mover.GetInstanceID() != request.MoverId) continue;
 #endif
-                    Liveness life = Inspect(request.Target, out var targetKey, true, out bool active);
+                    Liveness life = Inspect(request.Target, out var targetKey, true, out bool active, measureLate);
                     if (life == Liveness.Deferred)
                     {
                         DeferLate(request);
@@ -592,6 +615,9 @@ internal static class GreekScaleScope
                     if (!IsOnRoot(embarkee, targetKey.ObjectPointer))
                     {
                         request.Embarkee = null; // A miss is never authoritative on a later frame.
+#if !ANDROID && BIE
+                        if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.EmbarkLookup++;
+#endif
 #if IL2CPP
                         embarkee = Il2CppFastRead.ComponentLookupOnRoot<Embarkee>(mover);
                         if (Il2CppFastRead.IsLive(embarkee))
@@ -613,7 +639,7 @@ internal static class GreekScaleScope
                     // Recheck scope at the write boundary after native getters. X/Z
                     // remain the values read by the existing ownership transaction.
                     if (CurrentScope(request.EffectiveScope) != Scope.Active) continue;
-                    ReconcileLateY(request);
+                    ReconcileLateY(request, measureLate);
                 }
                 catch (Exception e) { ReportFailure(e); DeferLate(request); }
             }
@@ -625,13 +651,16 @@ internal static class GreekScaleScope
         }
     }
 
-    private static void ReconcileLateY(Request request)
+    private static void ReconcileLateY(Request request, bool measureLate)
     {
         // Normal animator drift is a repeat write against an already committed Y
         // lease. Do not enter the per-axis transaction (the interop Vector3 indexer
         // boxes each get). First ownership and uncertain writes still use the full ledger.
         if (request.Owned != 2 || request.Pending != null || request.Written.y != request.EffectiveY)
         {
+#if !ANDROID && BIE
+            if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.FullReconcile++;
+#endif
             ReconcileCoreVerified(request, Scope.Active);
             return;
         }
@@ -641,6 +670,9 @@ internal static class GreekScaleScope
         Vector3 value = request.Target.localScale;
 #endif
         if (value.y == request.Written.y) return;
+#if !ANDROID && BIE
+        if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.Drifted++;
+#endif
         value.y = request.Written.y;
         request.Pending = new PendingWrite { Result = value, Original = request.Original,
             Written = request.Written, Owned = request.Owned };
@@ -1597,6 +1629,11 @@ internal static unsafe class Il2CppFastRead
     // A direct read is enabled only after Unity's own getter agrees on the
     // first live object. Zero cached pointers always take the original path.
     private static int _instanceIdOffset; // 0 unchecked, -1 unavailable/checking, >0 verified
+#if !ANDROID && BIE
+    internal static int ComponentLookupReadyState => System.Threading.Volatile.Read(ref ComponentLookup<Embarkee>.State);
+    internal static int ObjectLinksReadyState => System.Threading.Volatile.Read(ref ObjectLinks.State);
+    internal static int InstanceIdOffsetState => System.Threading.Volatile.Read(ref _instanceIdOffset);
+#endif
     private static class InstanceIdCall
     {
         internal static readonly delegate* unmanaged[Cdecl]<int> Offset =

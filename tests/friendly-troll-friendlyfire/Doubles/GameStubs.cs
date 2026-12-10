@@ -416,7 +416,13 @@ namespace KingdomEnhancedMod
 
     public static class NetworkBigBoss
     {
-        public static bool HasWorldAuth;
+        private static bool _hasWorldAuth;
+        internal static int HasWorldAuthReads;
+        public static bool HasWorldAuth
+        {
+            get { HasWorldAuthReads++; return _hasWorldAuth; }
+            set { _hasWorldAuth = value; }
+        }
         public static bool IsClientPresent;
         public static bool HasClientCaughtUp;
     }

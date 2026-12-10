@@ -49,6 +49,8 @@ public sealed class FriendlyTroll : MonoBehaviour
 
     /// <summary>模拟原生字段读取失败（interop 包装层抛错）：资格判定必须回退 false。</summary>
     public bool ThrowOnMaskRead;
+
+    public void Awake() { }
 }
 
 public sealed class Damageable : MonoBehaviour

@@ -1017,6 +1017,9 @@ public class KnightWindArcBehaviour : MonoBehaviour
 
     private void Update()
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
         PatchRoles_MedievalNorsePowers.TickArc(this);
     }
 

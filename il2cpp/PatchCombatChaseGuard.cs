@@ -560,24 +560,42 @@ internal static class PatchCombatChaseGuard
     private static class ScannerRefreshPatch
     {
         [HarmonyPostfix] private static void Postfix(Scanner __instance)
-        { try { Filter(__instance); } catch (Exception e) { Error(e); } }
+        {
+#if !ANDROID && BIE
+            using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ChaseGuard);
+#endif
+            try { Filter(__instance); } catch (Exception e) { Error(e); }
+        }
     }
     [HarmonyPatch(typeof(Berserker), nameof(Berserker.Update))]
     private static class BerserkerUpdatePatch
     {
         [HarmonyPrefix] private static void Prefix(Berserker __instance, out ActorState __state)
         {
+#if !ANDROID && BIE
+            using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ChaseGuard);
+#endif
             __state = null;
             try { __state = TickBerserker(__instance, false, null); } catch (Exception e) { Error(e); }
         }
         [HarmonyPostfix] private static void Postfix(Berserker __instance, ActorState __state)
-        { try { TickBerserker(__instance, true, __state); } catch (Exception e) { Error(e); } }
+        {
+#if !ANDROID && BIE
+            using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ChaseGuard);
+#endif
+            try { TickBerserker(__instance, true, __state); } catch (Exception e) { Error(e); }
+        }
     }
     [HarmonyPatch(typeof(Ninja), nameof(Ninja.Update))]
     private static class NinjaUpdatePatch
     {
         [HarmonyPostfix] private static void Postfix(Ninja __instance)
-        { try { TickNinja(__instance); } catch (Exception e) { Error(e); } }
+        {
+#if !ANDROID && BIE
+            using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ChaseGuard);
+#endif
+            try { TickNinja(__instance); } catch (Exception e) { Error(e); }
+        }
     }
     [HarmonyPatch(typeof(Berserker), nameof(Berserker.OnEnable))]
     private static class BerserkerEnablePatch

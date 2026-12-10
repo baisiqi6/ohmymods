@@ -1312,7 +1312,12 @@ internal static class ArrowAttack_FireArrowInternal_Scatter_Patch
 {
     [HarmonyPostfix]
     private static void Postfix(ArrowAttack __instance, GameObject source, Vector3 arrowPosition, bool isPerfectShot, Vector2 shootForce)
-        => PatchArcher_Options.OnArrowSpawnedByAttack(__instance, source, arrowPosition, isPerfectShot, shootForce);
+    {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);
+#endif
+        PatchArcher_Options.OnArrowSpawnedByAttack(__instance, source, arrowPosition, isPerfectShot, shootForce);
+    }
 }
 
 [HarmonyPatch(typeof(Arrow), "OnEnable")]
@@ -1384,6 +1389,9 @@ internal static class Archer_ShootCoroutine_OptionsCadence_Patch
     [HarmonyPrefix]
     private static void Prefix(ref PatchArcher_Options.CadenceBorrow __state, Archer._Shoot_d__225 __instance)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);
+#endif
         PatchArcher_Options.OnShootMoveNextEnter(__instance, ref __state);
         PatchArcher_Options.PublishPrepareWindow(__instance);
     }
@@ -1391,5 +1399,10 @@ internal static class Archer_ShootCoroutine_OptionsCadence_Patch
     [HarmonyPriority(Priority.First)]
     [HarmonyFinalizer]
     private static void Finalizer(PatchArcher_Options.CadenceBorrow __state, Exception __exception, Archer._Shoot_d__225 __instance)
-        => PatchArcher_Options.OnShootMoveNextExit(__state, __instance);
+    {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);
+#endif
+        PatchArcher_Options.OnShootMoveNextExit(__state, __instance);
+    }
 }
