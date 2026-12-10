@@ -39,21 +39,21 @@ namespace UnityEngine
 {
     public class Object : Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase { public virtual int GetInstanceID()=>Pointer.ToInt32();public static void Destroy(Object o) { if(o is GameObject g){g.SetActive(false);g.SendMessage("OnDestroy");} else if(o is Texture2D t)t.Destroyed=true; else if(o is Sprite s)s.Destroyed=true; } }
     public class Component : Object { public GameObject gameObject; public Transform transform=>gameObject.transform;
-        public T GetComponentInChildren<T>() where T:Component=>gameObject.GetComponent<T>(); public T GetComponent<T>() where T:Component=>gameObject.GetComponent<T>(); }
+        public T GetComponentInChildren<T>() where T:Component { if(typeof(T)==typeof(SpriteRenderer)) GameObject.SpriteHierarchyLookups++; return gameObject.GetComponent<T>(); } public T GetComponent<T>() where T:Component=>gameObject.GetComponent<T>(); }
     public class Behaviour : Component { protected bool On=true;public int EnabledWrites;public bool isActiveAndEnabled=>enabled&&gameObject!=null&&gameObject.activeInHierarchy;
         public virtual bool enabled {get=>On;set{NativeBoundaryWrites.Count++;EnabledWrites++;bool changed=On!=value;On=value;
             if(changed&&gameObject?.activeInHierarchy==true)GameObject.Message(this,value?"OnEnable":"OnDisable");}} }
     public class MonoBehaviour : Behaviour { public MonoBehaviour(){} public MonoBehaviour(IntPtr p){Pointer=p;} }
     public class GameObject : Object
     {
-        private static int NextId; public static int LifeAdds,Created; private int Id=++NextId; public string name; public int layer; public bool activeInHierarchy=true;
+        private static int NextId; public static int LifeAdds,Created,SpriteHierarchyLookups,SpriteRootLookups; private int Id=++NextId; public string name; public int layer; public bool activeInHierarchy=true;
         public Transform transform; public Scene scene; public Dictionary<Type,Component> Components=new();
         public GameObject(string n="root"){NativeBoundaryWrites.Count++;Created++;name=n;transform=new Transform{gameObject=this};}
         public override int GetInstanceID()=>Id;
         public T AddComponent<T>() where T:Component
         { NativeBoundaryWrites.Count++;var ctor=typeof(T).GetConstructor(new[]{typeof(IntPtr)}); T c=(T)(ctor!=null?ctor.Invoke(new object[]{(IntPtr)(Id+10000)}):Activator.CreateInstance(typeof(T)));
           c.gameObject=this;Components[typeof(T)]=c;if(typeof(T)==typeof(CombatTargetLifeMarker))LifeAdds++;Message(c,"OnEnable");return c; }
-        public T GetComponent<T>() where T:Component=>Components.Values.OfType<T>().FirstOrDefault();
+        public T GetComponent<T>() where T:Component { if(typeof(T)==typeof(SpriteRenderer)) SpriteRootLookups++; return Components.Values.OfType<T>().FirstOrDefault(); }
         public void SetActive(bool active) {NativeBoundaryWrites.Count++;activeInHierarchy=active;foreach(var c in Components.Values.ToArray())if(c is not Behaviour b||b.enabled)Message(c,active?"OnEnable":"OnDisable");}
         public void SendMessage(string name){foreach(var c in Components.Values.ToArray())Message(c,name);}
         internal static void Message(Component c,string name)=>c.GetType().GetMethod(name,BindingFlags.NonPublic|BindingFlags.Instance)?.Invoke(c,null);

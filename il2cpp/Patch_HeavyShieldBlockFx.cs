@@ -231,8 +231,14 @@ internal sealed class HeavyShieldBlockFx
         try { alpha = _pulse.Sample(AndroidUnityCompat.UnscaledSeconds(), HeavyShieldRuntime.Advancing); }
         catch (Exception) { _pulse.Cancel(); alpha = 0f; }
         if (alpha <= 0f) { HideLayer(); return; }
-        if (_own == null || _own.sprite == null || _body == null) { HideLayer(); return; }
+        if (!Live(_own) || !Live(_body)) { HideLayer(); return; }
+        Sprite source = _own.sprite;
+        if (!Live(source)) { HideLayer(); return; }
+#if IL2CPP && !ANDROID
+        Color sourceColor = Il2CppFastRead.SpriteColor(_own);
+#else
         Color sourceColor = _own.color;
+#endif
         float sourceAlpha = sourceColor.a;
         if (!(sourceAlpha > 0f) || !IsFinite(sourceAlpha)
             || !IsFinite(sourceColor.r) || !IsFinite(sourceColor.g) || !IsFinite(sourceColor.b))
@@ -242,11 +248,10 @@ internal sealed class HeavyShieldBlockFx
             PrepareCore(_own, frame);
             if (_closed) { HideLayer(); return; }
         }
-        Sprite source = _own.sprite;
         if (!EnsureSlot(source)) { HideLayer(); return; }
         if (!EnsureSpark(source, _slot.Key.Density)) { FailClosed("spark unavailable"); return; }
         Sprite frameSprite = GetFrameSprite(_slot, source, frame);
-        if (frameSprite == null) { FailClosed("frame sprite unavailable"); return; }
+        if (!Live(frameSprite)) { FailClosed("frame sprite unavailable"); return; }
         if (_frame != frame || !ReferenceEquals(_body.sprite, frameSprite))
         { _body.sprite = frameSprite; _frame = frame; }
         ApplyLook(_own);
@@ -258,17 +263,17 @@ internal sealed class HeavyShieldBlockFx
             _layerOn = true; // Cleanup owns even a partially enabled layer.
             _root.SetActive(true);
         }
-        _body.color = color;
+        SetColor(_body, color);
         for (int i = 0; i < _sparks.Length; i++)
         {
             var spark = _sparks[i];
-            if (spark == null) continue;
+            if (!Live(spark)) continue;
             if (!ReferenceEquals(spark.sprite, _sparkSprite)) spark.sprite = _sparkSprite;
-            spark.color = color;
-            if (!spark.enabled) spark.enabled = true;
+            SetColor(spark, color);
+            SetEnabled(spark, true);
         }
         PlaceSparks(_own);
-        if (!_body.enabled) _body.enabled = true;
+        SetEnabled(_body, true);
         _layerOn = true;
     }
 
@@ -282,10 +287,10 @@ internal sealed class HeavyShieldBlockFx
     {
         if (!force && !_layerOn) return;
         _layerOn = true; // Retain cleanup responsibility until root deactivation succeeds.
-        try { if (_body != null) _body.enabled = false; } catch (Exception) { }
+        try { if (Live(_body)) SetEnabled(_body, false); } catch (Exception) { }
         if (_sparks != null) for (int i = 0; i < _sparks.Length; i++)
         {
-            try { if (_sparks[i] != null) _sparks[i].enabled = false; } catch (Exception) { }
+            try { if (Live(_sparks[i])) SetEnabled(_sparks[i], false); } catch (Exception) { }
         }
         try
         {
@@ -482,11 +487,16 @@ internal sealed class HeavyShieldBlockFx
 
     private void PlaceSparks(SpriteRenderer own)
     {
+#if IL2CPP && !ANDROID
+        bool flipX = Il2CppFastRead.SpriteFlipX(own);
+        bool flipY = Il2CppFastRead.SpriteFlipY(own);
+#else
         bool flipX = own.flipX;
 #if ANDROID
         bool flipY = false;
 #else
         bool flipY = own.flipY;
+#endif
 #endif
         for (int i = 0; i < SparkCount; i++)
         {
@@ -539,6 +549,17 @@ internal sealed class HeavyShieldBlockFx
 
     private void ApplyLook(SpriteRenderer own)
     {
+#if IL2CPP && !ANDROID
+        if (!Live(own)) return;
+        int order = Il2CppFastRead.RendererSortingOrder(own);
+        if (order < int.MaxValue) order++;
+        int sortingLayer = Il2CppFastRead.RendererSortingLayerID(own);
+        int layer = Il2CppFastRead.ComponentGameObjectLayer(own);
+        bool flipX = Il2CppFastRead.SpriteFlipX(own), flipY = Il2CppFastRead.SpriteFlipY(own);
+        ApplyRendererLook(_body, own, order, sortingLayer, layer, flipX, flipY);
+        if (_sparks != null)
+            for (int i = 0; i < _sparks.Length; i++) ApplyRendererLook(_sparks[i], own, order, sortingLayer, layer, flipX, flipY);
+#else
         if (own == null) return;
         int order = own.sortingOrder == int.MaxValue ? int.MaxValue : own.sortingOrder + 1;
         int layer = own.gameObject.layer;
@@ -568,7 +589,37 @@ internal sealed class HeavyShieldBlockFx
             spark.flipY = own.flipY;
 #endif
         }
+#endif
     }
+
+#if IL2CPP && !ANDROID
+    private static void ApplyRendererLook(SpriteRenderer target, SpriteRenderer source, int order, int sortingLayer, int layer, bool flipX, bool flipY)
+    {
+        if (!Live(target)) return;
+        if (Il2CppFastRead.RendererSortingLayerID(target) != sortingLayer)
+            Il2CppFastRead.RendererSetSortingLayerID(target, sortingLayer);
+        if (Il2CppFastRead.RendererSortingOrder(target) != order)
+            Il2CppFastRead.RendererSetSortingOrder(target, order);
+        Il2CppFastRead.ComponentSetGameObjectLayer(target, layer);
+        Il2CppFastRead.CopySharedMaterialIfChanged(source, target);
+        if (Il2CppFastRead.SpriteFlipX(target) != flipX) Il2CppFastRead.SpriteSetFlipX(target, flipX);
+        if (Il2CppFastRead.SpriteFlipY(target) != flipY) Il2CppFastRead.SpriteSetFlipY(target, flipY);
+    }
+
+    private static bool Live(UnityEngine.Object value) => Il2CppFastRead.IsLive(value);
+    private static void SetEnabled(Renderer value, bool enabled)
+    {
+        if (Il2CppFastRead.RendererEnabled(value) != enabled) Il2CppFastRead.RendererSetEnabled(value, enabled);
+    }
+    private static void SetColor(SpriteRenderer value, Color color) => Il2CppFastRead.SpriteSetColor(value, color);
+#else
+    private static bool Live(UnityEngine.Object value) => value != null;
+    private static void SetEnabled(Renderer value, bool enabled)
+    {
+        if (!enabled || !value.enabled) value.enabled = enabled;
+    }
+    private static void SetColor(SpriteRenderer value, Color color) => value.color = color;
+#endif
 
     private void ReleaseSlot()
     {

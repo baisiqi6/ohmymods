@@ -789,9 +789,20 @@ using(var f=new Fixture())
 }
 using(var f=new Fixture())
 {
+    Check(f.Attach(new(1,false,false)),"steady renderer proof attach");
+    int hierarchyLookups=GameObject.SpriteHierarchyLookups, rootLookups=GameObject.SpriteRootLookups;
+    HeavyShieldActorVisuals.Tick(f.Handle.GoId);
+    Check(GameObject.SpriteRootLookups==rootLookups+1&&GameObject.SpriteHierarchyLookups==hierarchyLookups,
+        "steady LateUpdate proves the root renderer once and does not scan children");
+    for(int i=0;i<8;i++) Step(f);
+    Check(HeavyShieldActorVisuals.HasQualifiedVisual(f.Archer,f.Handle.Life)&&GameObject.SpriteHierarchyLookups==hierarchyLookups,
+        "steady Update/LateUpdate never scans descendants of a root renderer");
+}
+using(var f=new Fixture())
+{
     Check(f.Attach(new(1,false,false)),"native renderer replacement attach");f.Go.transform.position=new(3.5f,0);HeavyShieldRuntime.Tick();
     var original=f.Archer._spriteRenderer;var own=Own(f);var root=VisualRoot(f);int count=visualRows.Count;
-    var replacement=f.Go.AddComponent<SpriteRenderer>();f.Archer._spriteRenderer=replacement;
+    var replacement=f.Go.AddComponent<SpriteRenderer>();
     Check(HeavyShieldActorVisuals.HasVisual(f.Archer,f.Handle.Life)&&!HeavyShieldActorVisuals.HasQualifiedVisual(f.Archer,f.Handle.Life)
         &&!HeavyShieldRuntime.IsCarrierActive(f.Handle),"actual native renderer identity replacement fails readonly qualification");
     for(int i=0;i<6;i++)Step(f);

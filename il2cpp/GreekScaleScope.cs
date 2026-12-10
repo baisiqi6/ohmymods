@@ -613,7 +613,7 @@ internal static class GreekScaleScope
                     // Recheck scope at the write boundary after native getters. X/Z
                     // remain the values read by the existing ownership transaction.
                     if (CurrentScope(request.EffectiveScope) != Scope.Active) continue;
-                    ReconcileCoreVerified(request, Scope.Active);
+                    ReconcileLateY(request);
                 }
                 catch (Exception e) { ReportFailure(e); DeferLate(request); }
             }
@@ -625,10 +625,38 @@ internal static class GreekScaleScope
         }
     }
 
+    private static void ReconcileLateY(Request request)
+    {
+        // Normal animator drift is a repeat write against an already committed Y
+        // lease. Do not enter the per-axis transaction (the interop Vector3 indexer
+        // boxes each get). First ownership and uncertain writes still use the full ledger.
+        if (request.Owned != 2 || request.Pending != null || request.Written.y != request.EffectiveY)
+        {
+            ReconcileCoreVerified(request, Scope.Active);
+            return;
+        }
+#if IL2CPP
+        Vector3 value = Il2CppFastRead.LocalScale(request.Target);
+#else
+        Vector3 value = request.Target.localScale;
+#endif
+        if (value.y == request.Written.y) return;
+        value.y = request.Written.y;
+        request.Pending = new PendingWrite { Result = value, Original = request.Original,
+            Written = request.Written, Owned = request.Owned };
+#if IL2CPP
+        Il2CppFastRead.TransformSetLocalScale(request.Target, value);
+#else
+        request.Target.localScale = value;
+#endif
+        request.Pending = null;
+    }
+
     private static bool IsOnRoot(Embarkee embarkee, IntPtr rootPointer)
     {
 #if IL2CPP
-        return rootPointer != IntPtr.Zero && Il2CppFastRead.ComponentGameObjectObjectPtr(embarkee) == rootPointer;
+        return Il2CppFastRead.IsLive(embarkee) && rootPointer != IntPtr.Zero
+            && Il2CppFastRead.ComponentGameObjectObjectPtr(embarkee) == rootPointer;
 #else
         if (embarkee == null) return false;
         var root = embarkee.gameObject;
@@ -1006,13 +1034,21 @@ internal static unsafe class Il2CppFastRead
             (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)UnityTimeRead.Resolve("UnityEngine.SpriteRenderer::set_flipY_Injected");
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> ForceRenderingOff =
             (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.Renderer::get_forceRenderingOff_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> LegacyForceRenderingOff =
+            ForceRenderingOff != null ? null : (delegate* unmanaged[Cdecl]<IntPtr, byte>)
+                UnityTimeRead.Resolve("UnityEngine.Renderer::get_forceRenderingOff");
     }
 
     internal static bool RendererForceRenderingOff(Renderer renderer)
     {
+        if (!IsLive(renderer)) return false;
         IntPtr ptr = renderer.m_CachedPtr;
-        return RendererVisibilityCalls.ForceRenderingOff != null && ptr != IntPtr.Zero
-            ? RendererVisibilityCalls.ForceRenderingOff(ptr) != 0 : renderer.forceRenderingOff;
+        if (ptr != IntPtr.Zero && RendererVisibilityCalls.ForceRenderingOff != null)
+            return RendererVisibilityCalls.ForceRenderingOff(ptr) != 0;
+        if (RendererVisibilityCalls.LegacyForceRenderingOff == null) return renderer.forceRenderingOff;
+        bool result = RendererVisibilityCalls.LegacyForceRenderingOff(renderer.Pointer) != 0;
+        GC.KeepAlive(renderer);
+        return result;
     }
 
     internal static void RendererSetForceRenderingOff(Renderer renderer, bool value)
@@ -1173,12 +1209,46 @@ internal static unsafe class Il2CppFastRead
         if (!TrySetMeshArray(mesh, values, values?.Length ?? 0, VertexAttribute.Color, 4)) mesh.colors = values;
     }
 #else
+    private static class UnscaledDoubleCall
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<double> Read =
+            (delegate* unmanaged[Cdecl]<double>)UnityTimeRead.Resolve("UnityEngine.Time::get_unscaledTimeAsDouble");
+    }
+
+    internal static double UnscaledSeconds() =>
+        UnscaledDoubleCall.Read != null ? UnscaledDoubleCall.Read() : Time.unscaledTimeAsDouble;
+
     private static class PropertyBlockCalls
     {
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int, Color*, void> SetColor =
             (delegate* unmanaged[Cdecl]<IntPtr, int, Color*, void>)UnityTimeRead.Resolve("UnityEngine.MaterialPropertyBlock::SetColorImpl_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, byte> Has =
+            (delegate* unmanaged[Cdecl]<IntPtr, byte>)UnityTimeRead.Resolve("UnityEngine.Renderer::HasPropertyBlock_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr, void> Read =
+            (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, void>)UnityTimeRead.Resolve("UnityEngine.Renderer::Internal_GetPropertyBlock_Injected");
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr, void> Apply =
             (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, void>)UnityTimeRead.Resolve("UnityEngine.Renderer::Internal_SetPropertyBlock_Injected");
+    }
+
+    internal static void CopyPropertyBlock(Renderer source, Renderer target, MaterialPropertyBlock block)
+    {
+        IntPtr from = source.m_CachedPtr, to = target.m_CachedPtr, buffer = block.m_Ptr;
+        if (from != IntPtr.Zero && to != IntPtr.Zero && buffer != IntPtr.Zero
+            && PropertyBlockCalls.Read != null && PropertyBlockCalls.Apply != null)
+        {
+            // Preserve external blocks and clear a stale target block when the source loses it.
+            if (PropertyBlockCalls.Has == null || PropertyBlockCalls.Has(from) != 0 || PropertyBlockCalls.Has(to) != 0)
+            {
+                PropertyBlockCalls.Read(from, buffer);
+                PropertyBlockCalls.Apply(to, buffer);
+            }
+            GC.KeepAlive(source);
+            GC.KeepAlive(target);
+            GC.KeepAlive(block);
+            return;
+        }
+        source.GetPropertyBlock(block);
+        target.SetPropertyBlock(block);
     }
 
     internal static void PropertyBlockSetColor(MaterialPropertyBlock block, int property, Color color)
@@ -1509,6 +1579,18 @@ internal static unsafe class Il2CppFastRead
         return haglet.started;
     }
 
+    // Disassembly-verified: get_stopped/get_completed read _state.value and
+    // get_executing checks execParams.contexts != None (0). Reading them inline
+    // avoids boxing three booleans per Haglet check in HeavyShieldRuntime.Tick.
+    internal static bool HagletStoppedAndIdle(Coatsink.Common.Haglet haglet)
+    {
+        if (haglet == null) return false;
+        if (HagletField<Coatsink.Common.Haglet.State>.TryRead(haglet._state, out var value))
+            return (value == Coatsink.Common.Haglet.State.Stopped || value == Coatsink.Common.Haglet.State.Completed)
+                && haglet.execParams.contexts == Coatsink.Common.Haglet.ExecContext.None;
+        return (haglet.stopped || haglet.completed) && !haglet.executing;
+    }
+
     internal static bool IsLive(UnityEngine.Object obj) =>
         !ReferenceEquals(obj, null) && (obj.m_CachedPtr != IntPtr.Zero || obj != null);
 
@@ -1535,10 +1617,13 @@ internal static unsafe class Il2CppFastRead
         }
 
         int expected = obj.GetInstanceID();
-        if (offset == 0 && System.Threading.Interlocked.CompareExchange(ref _instanceIdOffset, -1, 0) == 0
-            && InstanceIdCall.Offset != null)
+        if (offset == 0 && System.Threading.Interlocked.CompareExchange(ref _instanceIdOffset, -1, 0) == 0)
         {
-            int candidate = InstanceIdCall.Offset();
+#if ANDROID
+            int candidate = InstanceIdCall.Offset != null ? InstanceIdCall.Offset() : 0;
+#else
+            int candidate = InstanceIdCall.Offset != null ? InstanceIdCall.Offset() : UnityEngine.Object.OffsetOfInstanceIDInCPlusPlusObject;
+#endif
             if (candidate > 0 && candidate < 256 && candidate % sizeof(int) == 0
                 && expected != 0 && obj.m_CachedPtr == ptr && *(int*)((byte*)ptr + candidate) == expected)
                 System.Threading.Volatile.Write(ref _instanceIdOffset, candidate);
@@ -1746,6 +1831,26 @@ internal static unsafe class Il2CppFastRead
         return IsLive(root) ? root.m_CachedPtr : IntPtr.Zero;
     }
 
+    internal static int ComponentGameObjectLayer(Component component)
+    {
+        if (RendererReadCalls.Layer != null && TryComponentLink(component, false, out var root))
+            return RendererReadCalls.Layer(root.Engine);
+        var obj = ManagedGameObject(component);
+        return IsLive(obj) ? GameObjectLayer(obj) : 0;
+    }
+
+    internal static void ComponentSetGameObjectLayer(Component component, int value)
+    {
+        if (RenderWrites.SetLayer != null && RendererReadCalls.Layer != null
+            && TryComponentLink(component, false, out var root))
+        {
+            if (RendererReadCalls.Layer(root.Engine) != value) RenderWrites.SetLayer(root.Engine, value);
+            return;
+        }
+        var obj = ManagedGameObject(component);
+        if (IsLive(obj) && GameObjectLayer(obj) != value) GameObjectSetLayer(obj, value);
+    }
+
     internal static IntPtr ComponentGameObjectObjectPtr(Component component)
     {
         if (TryComponentLink(component, false, out var link)) return link.Object;
@@ -1787,6 +1892,23 @@ internal static unsafe class Il2CppFastRead
             return id;
         }
         return InstanceId(ManagedGameObject(component));
+    }
+
+    internal static bool TryComponentGameObjectIdentity(Component component, out IntPtr pointer, out int id)
+    {
+        int offset = System.Threading.Volatile.Read(ref _instanceIdOffset);
+        if (offset > 0 && TryComponentLink(component, false, out var root))
+        {
+            pointer = root.Object;
+            id = *(int*)((byte*)root.Engine + offset);
+            GC.KeepAlive(component);
+            return id != 0;
+        }
+        var obj = ManagedGameObject(component);
+        bool live = IsLive(obj);
+        pointer = live ? obj.Pointer : IntPtr.Zero;
+        id = live ? InstanceId(obj) : 0;
+        return id != 0;
     }
 
     internal static bool ComponentActiveInHierarchy(Component component)
@@ -1854,9 +1976,16 @@ internal static unsafe class Il2CppFastRead
 
     private static class ComponentLookup<T> where T : Component
     {
-        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr> Read =
-            (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr>)UnityTimeRead.Resolve(
-                "UnityEngine.GameObject::GetComponent_Injected(System.IntPtr,System.Type)");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr> Read = Resolve();
+        private static delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr> Resolve()
+        {
+            // Unlike GetComponent, TryGetComponent does not create a missing-component
+            // placeholder on a miss. Keep the proof live: an Embarkee can be added later.
+            const string method = "UnityEngine.GameObject::TryGetComponentInternal_Injected";
+            IntPtr call = UnityTimeRead.Resolve(method + "(System.IntPtr,System.Type)");
+            if (call == IntPtr.Zero) call = UnityTimeRead.Resolve(method);
+            return (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr>)call;
+        }
         internal static readonly Il2CppSystem.Type Type = ResolveType();
         internal static int State;
 
@@ -1869,31 +1998,45 @@ internal static unsafe class Il2CppFastRead
 
     internal static T ComponentLookupOnRoot<T>(Component component) where T : Component
     {
-        // A null result is never cached: adding a component to an already live
-        // actor remains visible. Use the same GameObject GetComponent(Type) ICall.
-        if (TryComponentLink(component, false, out var root) && ComponentLookup<T>.Read != null
-            && !ReferenceEquals(ComponentLookup<T>.Type, null) && ComponentLookupReady<T>(component, root.Engine))
-        {
-            var type = ComponentLookup<T>.Type;
-            IntPtr handle = ComponentLookup<T>.Read(root.Engine, type.Pointer);
-            GC.KeepAlive(type);
-            GC.KeepAlive(component);
-            if (handle == IntPtr.Zero) return null;
-            if (ObjectLinks.TryDecode(handle, out var link))
-                return Il2CppInterop.Runtime.Runtime.Il2CppObjectPool.Get<T>(link.Object);
-        }
+        if (TryComponentLink(component, false, out var root)
+            && TryLookupComponent(root.Engine, component, null, out T result)) return result;
         return IsLive(component) ? component.GetComponent<T>() : null;
     }
 
-    private static bool ComponentLookupReady<T>(Component component, IntPtr root) where T : Component
+    internal static T GameObjectLookup<T>(GameObject root) where T : Component
+    {
+        if (!IsLive(root)) return null;
+        return TryLookupComponent(root.m_CachedPtr, null, root, out T result) ? result : root.GetComponent<T>();
+    }
+
+    private static bool TryLookupComponent<T>(IntPtr root, Component witness, GameObject obj, out T result) where T : Component
+    {
+        result = null;
+        var type = ComponentLookup<T>.Type;
+        if (root == IntPtr.Zero || ComponentLookup<T>.Read == null || ReferenceEquals(type, null)
+            || !ComponentLookupReady<T>(witness, obj, root)) return false;
+        IntPtr handle = ComponentLookup<T>.Read(root, type.Pointer);
+        GC.KeepAlive(type);
+        GC.KeepAlive(witness);
+        GC.KeepAlive(obj);
+        if (handle == IntPtr.Zero) return true;
+        if (!ObjectLinks.TryDecode(handle, out var link)) return false;
+        result = Il2CppInterop.Runtime.Runtime.Il2CppObjectPool.Get<T>(link.Object);
+        return true;
+    }
+
+    private static bool ComponentLookupReady<T>(Component component, GameObject obj, IntPtr root) where T : Component
     {
         int state = System.Threading.Volatile.Read(ref ComponentLookup<T>.State);
         if (state != 0) return state > 0;
+#if ANDROID
+        return false; // Desktop's tagged object handles are not an Android ABI.
+#else
         if (System.Threading.Interlocked.CompareExchange(ref ComponentLookup<T>.State, -1, 0) != 0) return false;
-        // Check the lookup ABI against a known positive result, even when the
-        // requested component is absent on the first actor.
         try
         {
+            component ??= obj.transform;
+            if (!IsLive(component) || !ObjectLinks.Ready(component, component.m_CachedPtr)) return false;
             var type = Il2CppType.Of<Transform>();
             var expected = component.transform;
             bool match = ObjectLinks.Matches(ComponentLookup<T>.Read(root, type.Pointer), expected);
@@ -1903,6 +2046,7 @@ internal static unsafe class Il2CppFastRead
             return true;
         }
         catch { return false; }
+#endif
     }
 
     internal static bool ActiveInHierarchy(GameObject obj)
@@ -2178,6 +2322,37 @@ internal static unsafe class Il2CppFastRead
         return true;
     }
 
+    internal static Vector3 TransformPoint(Transform transform, Vector3 local)
+    {
+        IntPtr ptr = transform.m_CachedPtr;
+        if (ptr == IntPtr.Zero) return transform.TransformPoint(local);
+        Transform.TransformPoint_Injected(ptr, ref local, out Vector3 world);
+        return world;
+    }
+
+    internal static Transform ReadTransformParent(Transform child, Transform cached)
+    {
+        if (TryTransformParentObjectPtr(child, out IntPtr parent))
+        {
+            if (parent == IntPtr.Zero) return null;
+            if (IsLive(cached) && cached.Pointer == parent) return cached;
+        }
+        return child.parent;
+    }
+
+    internal static bool TryReadRendererContent(SpriteRenderer renderer, out bool hasContent)
+    {
+        hasContent = false;
+        if (RenderWrites.Sprite == null || RenderWrites.SharedMaterial == null
+            || !IsLive(renderer) || renderer.m_CachedPtr == IntPtr.Zero
+            || !ObjectLinks.Ready(renderer, renderer.m_CachedPtr)) return false;
+        IntPtr sprite = SpriteRendererSpriteHandle(renderer), material = RendererSharedMaterialHandle(renderer);
+        if (sprite == IntPtr.Zero || material == IntPtr.Zero) return true;
+        if (!ObjectLinks.TryDecode(sprite, out _) || !ObjectLinks.TryDecode(material, out _)) return false;
+        hasContent = true;
+        return true;
+    }
+
     internal static Matrix4x4 LocalToWorldMatrix(Transform t)
     {
         if (ReferenceEquals(t, null)) return default;
@@ -2225,6 +2400,9 @@ internal static unsafe class Il2CppFastRead
             AnimatorCall.Read(ptr, layer, (int)StateInfoIndex.CurrentState, &value);
             state = value;
         }
+#if !ANDROID
+        else if (ptr != IntPtr.Zero) Animator.GetAnimatorStateInfo_Injected(ptr, layer, StateInfoIndex.CurrentState, out state);
+#endif
         else state = animator.GetCurrentAnimatorStateInfo(layer);
         return true;
     }

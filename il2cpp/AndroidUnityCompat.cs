@@ -1,7 +1,7 @@
 // Shared UnityEngine visibility/time boundary for features whose PC path uses members that the
 // Android 2.4 player did not ship: Renderer.forceRenderingOff (no metadata method, no ICall),
 // Renderer.Get/SetPropertyBlock (no matching native registration) and Time.unscaledTimeAsDouble.
-// The PC branch keeps the original expressions verbatim; every Android deviation is explicit.
+// The desktop fast reads preserve the original predicates; every Android deviation is explicit.
 using System;
 using UnityEngine;
 
@@ -18,6 +18,8 @@ internal static class AndroidUnityCompat
     {
 #if ANDROID
         return r != null && r.enabled;
+#elif IL2CPP
+        return Il2CppFastRead.IsLive(r) && Il2CppFastRead.RendererEnabled(r) && !Il2CppFastRead.RendererForceRenderingOff(r);
 #else
         return r != null && r.enabled && !r.forceRenderingOff;
 #endif
@@ -32,6 +34,8 @@ internal static class AndroidUnityCompat
     {
 #if ANDROID
         return r != null && !r.enabled;
+#elif IL2CPP
+        return Il2CppFastRead.IsLive(r) && Il2CppFastRead.RendererForceRenderingOff(r);
 #else
         return r != null && r.forceRenderingOff;
 #endif
@@ -75,6 +79,8 @@ internal static class AndroidUnityCompat
     {
 #if ANDROID
         return r != null && !r.enabled;
+#elif IL2CPP
+        return Il2CppFastRead.IsLive(r) && Il2CppFastRead.RendererEnabled(r) && Il2CppFastRead.RendererForceRenderingOff(r);
 #else
         return r != null && r.enabled && r.forceRenderingOff;
 #endif
@@ -89,6 +95,8 @@ internal static class AndroidUnityCompat
     {
 #if ANDROID
         return r != null && (r.enabled || ourHide);
+#elif IL2CPP
+        return Il2CppFastRead.IsLive(r) && Il2CppFastRead.RendererEnabled(r) && (!Il2CppFastRead.RendererForceRenderingOff(r) || ourHide);
 #else
         return r != null && r.enabled && (!r.forceRenderingOff || ourHide);
 #endif
@@ -103,6 +111,8 @@ internal static class AndroidUnityCompat
     {
 #if ANDROID
         return (double)Time.unscaledTime;
+#elif IL2CPP
+        return Il2CppFastRead.UnscaledSeconds();
 #else
         return Time.unscaledTimeAsDouble;
 #endif

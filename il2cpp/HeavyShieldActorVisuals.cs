@@ -2,8 +2,8 @@
 // carrier life and send stance/action/wear changes. No spawn/promotion/damage hooks,
 // scene scans, native Animator writes, or currency/network operations live here.
 using System;
-#if !HEAVY_SHIELD_VISUALS_CORE_ONLY
 using System.Collections.Generic;
+#if !HEAVY_SHIELD_VISUALS_CORE_ONLY
 using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
 #endif
@@ -44,7 +44,7 @@ internal sealed class HeavyShieldPoseMachine
 
     internal void SetStance(HeavyShieldStance stance)
     {
-        if (!Enum.IsDefined(typeof(HeavyShieldStance), stance) || Stance == stance) return;
+        if ((uint)stance > (uint)HeavyShieldStance.Advance || Stance == stance) return;
         if (!IsMovingStance(Stance) || !IsMovingStance(stance)) Gait.ResetPhase();
         Stance = stance;
         if (Action == HeavyShieldAction.None) Elapsed = 0f;
@@ -52,7 +52,7 @@ internal sealed class HeavyShieldPoseMachine
 
     internal void SetWear(HeavyShieldWear wear)
     {
-        if (Enum.IsDefined(typeof(HeavyShieldWear), wear)) Wear = wear;
+        if ((uint)wear <= (uint)HeavyShieldWear.Half) Wear = wear;
     }
 
     internal static bool IsPresentationAction(HeavyShieldAction action)
@@ -71,7 +71,7 @@ internal sealed class HeavyShieldPoseMachine
     // Called with a read-only native motion sample. Edges, not steady moving conditions, trigger clips.
     internal void SetPresentation(HeavyShieldStance stance, bool threatened, bool motionKnown)
     {
-        if (!Enum.IsDefined(typeof(HeavyShieldStance), stance)) return;
+        if ((uint)stance > (uint)HeavyShieldStance.Advance) return;
         var before = Stance;
         bool still = stance == HeavyShieldStance.BackIdle || stance == HeavyShieldStance.GuardIdle;
         if (threatened || !motionKnown || !still) InterruptLeisure();
@@ -98,7 +98,7 @@ internal sealed class HeavyShieldPoseMachine
     /// <summary>Called once per actual game event, never from a steady per-frame condition.</summary>
     internal bool Trigger(HeavyShieldAction action)
     {
-        if (!Enum.IsDefined(typeof(HeavyShieldAction), action) || action == HeavyShieldAction.None
+        if ((uint)action > (uint)HeavyShieldAction.RestExit || action == HeavyShieldAction.None
             || Action == HeavyShieldAction.Break) return false;
         Action = action;
         Elapsed = 0f;
@@ -180,6 +180,20 @@ internal sealed class HeavyShieldPoseMachine
 
     internal static float SequenceDuration(in HeavyShieldSequence seq) => Math.Max(1, seq.Count) / SafeFrameRate(seq.Fps);
 
+    // Build wear keys once. Both pose advancement and frame selection use these in LateUpdate.
+    private static readonly Dictionary<string, string[]> WearNames = BuildWearNames();
+    private static Dictionary<string, string[]> BuildWearNames()
+    {
+        var keys = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (string name in new[] {
+            "back_idle", "back_walk", "back_run", "guard_idle", "defense_advance",
+            "equip", "stow", "block", "bash", "walk_start", "walk_start_alt",
+            "walk_stop", "walk_stop_alt", "run_start", "run_stop", "relax_idle",
+            "rest_enter", "rest_idle", "rest_exit" })
+            keys.Add(name, new[] { "worn_" + name, "critical_" + name, "half_" + name });
+        return keys;
+    }
+
     private bool TrySequence(out HeavyShieldSequence seq)
     {
         string name = Action switch
@@ -196,11 +210,12 @@ internal sealed class HeavyShieldPoseMachine
                 HeavyShieldStance.BackRun => "back_run", HeavyShieldStance.GuardIdle => "guard_idle",
                 HeavyShieldStance.Advance => "defense_advance", _ => null }
         };
-        string prefix = Wear switch { HeavyShieldWear.Worn => "worn_", HeavyShieldWear.Critical => "critical_",
-            HeavyShieldWear.Half => "half_", _ => "" };
         seq = default;
-        return name != null && HeavyShieldArtLayout.TryGetSequence(HeavyShieldAtlasId.Soldier,
-            Action == HeavyShieldAction.Break ? name : prefix + name, out seq) && seq.Count > 0;
+        if (name == null) return false;
+        if (Action != HeavyShieldAction.Break && Wear != HeavyShieldWear.Intact
+            && WearNames.TryGetValue(name, out var names))
+            name = names[(int)Wear - 1];
+        return HeavyShieldArtLayout.TryGetSequence(HeavyShieldAtlasId.Soldier, name, out seq) && seq.Count > 0;
     }
 }
 
@@ -219,6 +234,11 @@ internal static class HeavyShieldActorVisuals
         internal int GoId;
         internal long Life;
         internal SpriteRenderer Native;
+        internal GameObject CarrierGameObject, NativeGameObject;
+        internal Transform CarrierTransform, NativeTransform, OwnTransform;
+#if IL2CPP && !ANDROID
+        internal Transform MotionParent;
+#endif
         internal SpriteRenderer Own;
         internal GameObject Root;
         internal int RootId;
@@ -271,21 +291,26 @@ internal static class HeavyShieldActorVisuals
 
         if (!HeavyShieldIdentity.TryGetSoldier(carrier, out var career) || career.Life != life
             || !HeavyShieldIdentity.ValidateCareer(career)) return false;
+        var carrierObject = carrier.gameObject;
+        var nativeTransform = native.transform;
         var state = new Visual { Carrier = carrier, Pointer = pointer, GoId = id, Life = life, Native = native,
-            Career = career, NativePointer = native.Pointer, NativeId = native.GetInstanceID(), Scene = carrier.gameObject.scene.handle,
+            CarrierGameObject = carrierObject, CarrierTransform = carrierObject.transform,
+            NativeGameObject = native.gameObject, NativeTransform = nativeTransform,
+            Career = career, NativePointer = native.Pointer, NativeId = ObjectId(native), Scene = Scene(carrierObject),
             Facing = career.Side == HeavyShieldQuota.Side.Left ? -1 : 1 };
         state.Pose.Gait.ResetPhase(); // Every new visual/life starts with no borrowed motion baseline.
         try
         {
             state.Root = new GameObject("KEM_HeavyShieldBody");
             state.RootId = state.Root.GetInstanceID();
-            state.Root.transform.SetParent(native.transform, false);
-            state.Root.transform.localPosition = Vector3.zero;
-            state.Root.transform.localRotation = Quaternion.identity;
-            state.Root.transform.localScale = Vector3.one;
+            state.OwnTransform = state.Root.transform;
+            state.OwnTransform.SetParent(state.NativeTransform, false);
+            state.OwnTransform.localPosition = Vector3.zero;
+            state.OwnTransform.localRotation = Quaternion.identity;
+            state.OwnTransform.localScale = Vector3.one;
             state.Own = state.Root.AddComponent<SpriteRenderer>();
             if (state.Own == null) throw new InvalidOperationException("owned renderer absent");
-            state.Own.enabled = false;
+            SetRenderEnabled(state.Own, false);
             state.Own.sprite = first;
             CopyLook(state);
             var driver = state.Root.AddComponent<HeavyShieldVisualDriver>();
@@ -317,29 +342,37 @@ internal static class HeavyShieldActorVisuals
     }
 
     internal static bool HasVisual(Archer carrier, long life)
-        => carrier != null && Active.TryGetValue(Id(carrier), out var state) && Same(state, carrier, life);
+        => TryState(carrier, life, out _);
 
     // Execution qualification is separate from the ledger used by teardown.
     internal static bool HasQualifiedVisual(Archer carrier, long life)
         => TryState(carrier, life, out var state) && Qualified(state);
-    private static bool Qualified(Visual state)
+    private static bool Qualified(Visual state, bool visibilityVerified = false)
     {
         try
         {
-            return state.Initialized && !state.Suspended && VisibilityProof(state, false)
-                && state.Root != null && state.Root.activeInHierarchy && state.Own != null && state.Own.enabled
-                && !AndroidUnityCompat.IsHidden(state.Own) && state.Own.gameObject.Pointer == state.Root.Pointer
-                && state.Own.sprite != null && state.Own.sharedMaterial != null && state.LastFrame >= 0
+            return state.Initialized && !state.Suspended && (visibilityVerified || VisibilityProof(state, false))
+                && Live(state.Root) && ActiveInHierarchy(state.Root) && Live(state.Own) && RenderEnabled(state.Own)
+                && !AndroidUnityCompat.IsHidden(state.Own) && RootPointer(state.Own) == state.Root.Pointer
+                && HasContent(state.Own) && state.LastFrame >= 0
                 && state.HidNative && AndroidUnityCompat.HideProof(state.Native);
         }
         catch { return false; }
     }
 
+    private static bool HasContent(SpriteRenderer renderer)
+    {
+#if IL2CPP && !ANDROID
+        if (Il2CppFastRead.TryReadRendererContent(renderer, out bool hasContent)) return hasContent;
+#endif
+        return Live(renderer.sprite) && Live(renderer.sharedMaterial);
+    }
+
     internal static bool GuardReady(Archer carrier, long life)
-        => TryState(carrier, life, out var state) && Qualified(state)
+        => TryState(carrier, life, out var state)
             && (state.Pose.Stance == HeavyShieldStance.GuardIdle || state.Pose.Stance == HeavyShieldStance.Advance)
             && state.Pose.Action != HeavyShieldAction.Equip && state.Pose.Action != HeavyShieldAction.Stow
-            && state.Pose.Action != HeavyShieldAction.Break;
+            && state.Pose.Action != HeavyShieldAction.Break && Qualified(state);
 
     internal static bool TryPose(Archer carrier, long life, out HeavyShieldAction action, out float elapsed)
     {
@@ -364,7 +397,7 @@ internal static class HeavyShieldActorVisuals
             state.Pose.Gait.InvalidateBaseline();
             state.Suspended = true;
             HideFx(state);
-            if (state.Own != null) state.Own.enabled = false;
+            if (Live(state.Own)) SetRenderEnabled(state.Own, false);
         }
     }
 
@@ -428,8 +461,7 @@ internal static class HeavyShieldActorVisuals
     internal static void Tick(int id)
     {
         if (!Active.TryGetValue(id, out var state)) return;
-        if (!Same(state, state.Carrier, state.Life) || !VisibilityProof(state, false) || state.Root == null || state.Own == null || state.Native == null
-            || state.Carrier.gameObject == null || !state.Carrier.gameObject.activeInHierarchy)
+        if (!VisibilityProof(state, false) || !Live(state.Root) || !Live(state.Own))
         {
             Remove(id);
             return;
@@ -437,19 +469,24 @@ internal static class HeavyShieldActorVisuals
         try
         {
             bool wasInitialized = state.Initialized;
-            if (state.Suspended) { state.Own.enabled = false; HideFx(state); return; }
+            if (state.Suspended) { SetRenderEnabled(state.Own, false); HideFx(state); return; }
             // Initialize one complete safe frame during Register. Later invalidation cannot be silently repaired by LateUpdate.
-            if (state.Initialized && !Qualified(state)) { state.Suspended = true; state.Own.enabled = false; HideFx(state); return; }
-            state.Pose.Tick(Time.deltaTime, SampleMotion(state, HeavyShieldRuntime.Playing));
+            if (state.Initialized && !Qualified(state, visibilityVerified: true)) { state.Suspended = true; SetRenderEnabled(state.Own, false); HideFx(state); return; }
+#if IL2CPP && !ANDROID
+            float delta = Il2CppFastRead.DeltaTime();
+#else
+            float delta = Time.deltaTime;
+#endif
+            state.Pose.Tick(delta, SampleMotion(state, HeavyShieldRuntime.Playing));
             bool nativeVisible = AndroidUnityCompat.NativeVisible(state.Native, state.HidNative);
             if (!nativeVisible)
             {
-                state.Own.enabled = false;
+                SetRenderEnabled(state.Own, false);
                 HideFx(state);
                 return;
             }
             if (!state.Pose.TryFrame(out int frame)
-                || !HeavyShieldArt.TryGetSoldierSprite(frame, out Sprite sprite) || sprite == null)
+                || !HeavyShieldArt.TryGetSoldierSprite(frame, out Sprite sprite) || !Live(sprite))
             {
                 Remove(id);
                 return;
@@ -458,7 +495,7 @@ internal static class HeavyShieldActorVisuals
             if (state.LastFrame != frame) { state.Own.sprite = sprite; state.LastFrame = frame; }
             if (!state.HidNative)
             {
-                if (AndroidUnityCompat.IsHidden(state.Native)) { state.Own.enabled = false; HideFx(state); return; }
+                if (AndroidUnityCompat.IsHidden(state.Native)) { SetRenderEnabled(state.Own, false); HideFx(state); return; }
                 state.HidNative = true; // record obligation before setter can partially succeed
                 AndroidUnityCompat.Hide(state.Native);
             }
@@ -470,7 +507,7 @@ internal static class HeavyShieldActorVisuals
                 Remove(id);
                 return;
             }
-            state.Own.enabled = true;
+            SetRenderEnabled(state.Own, true);
             bool firstQualifiedTick = !wasInitialized;
             state.Initialized = true;
             if (state.Fx != null)
@@ -511,19 +548,18 @@ internal static class HeavyShieldActorVisuals
     private static bool TryState(Archer carrier, long life, out Visual state)
     {
         state = null;
-        return carrier != null && life > 0 && Active.TryGetValue(Id(carrier), out state)
-            && Same(state, carrier, life);
+        return life > 0 && Active.TryGetValue(Id(carrier), out state) && Same(state, carrier, life, idVerified: true);
     }
 
-    private static bool Same(Visual state, Archer carrier, long life)
-        => state != null && carrier != null && state.Life == life && state.Pointer == Pointer(carrier)
-            && state.GoId == Id(carrier);
+    private static bool Same(Visual state, Archer carrier, long life, bool idVerified = false)
+        => state != null && Live(carrier) && state.Life == life && state.Pointer == carrier.Pointer
+            && (idVerified || state.GoId == Id(carrier));
 
     private static bool Remove(int id)
     {
         if (!Active.TryGetValue(id, out var state)) return true;
         state.Pose.Gait.InvalidateBaseline(); // A retained visibility-return credential cannot retain stride debt.
-        try { if (state.Own != null) state.Own.enabled = false; }
+        try { if (Live(state.Own)) SetRenderEnabled(state.Own, false); }
         catch (Exception) { }
         try { state.Fx?.Dispose(); } catch (Exception) { }
         state.Fx = null;
@@ -538,20 +574,31 @@ internal static class HeavyShieldActorVisuals
     {
         // The carrier is the physical root. The owned body is moved separately by
         // Bash, and must never feed its display leap back into locomotion.
-        var root = state.Carrier.transform;
+        var root = state.CarrierTransform;
+#if IL2CPP && !ANDROID
+        var parent = state.MotionParent = Il2CppFastRead.ReadTransformParent(root, state.MotionParent);
+        Vector3 position = Il2CppFastRead.Position(root), local = Il2CppFastRead.LocalPosition(root);
+        int frame = Il2CppFastRead.FrameCount();
+#else
         var parent = root.parent;
         Vector3 position = root.position, local = root.localPosition;
+        int frame = Time.frameCount;
+#endif
         var gait = state.Pose.Gait;
         Vector3 anchor = position;
         if (gait.HasBaseline)
         {
             var previous = new Vector3(gait.PreviousLocalX, gait.PreviousLocalY, gait.PreviousLocalZ);
+#if IL2CPP && !ANDROID
+            anchor = Live(parent) ? Il2CppFastRead.TransformPoint(parent, previous) : previous;
+#else
             anchor = parent != null ? parent.TransformPoint(previous) : previous;
+#endif
         }
         return new HeavyShieldGaitSample
         {
-            Frame = Time.frameCount, UnscaledTime = AndroidUnityCompat.UnscaledSeconds(),
-            ParentId = parent != null ? parent.GetInstanceID() : 0,
+            Frame = frame, UnscaledTime = AndroidUnityCompat.UnscaledSeconds(),
+            ParentId = Live(parent) ? ObjectId(parent) : 0,
             Facing = state.Facing, Playing = playing,
             LocalX = local.x, LocalY = local.y, LocalZ = local.z,
             WorldX = position.x, WorldY = position.y, AnchorX = anchor.x, AnchorY = anchor.y
@@ -595,8 +642,8 @@ internal static class HeavyShieldActorVisuals
             Il2CppFastRead.RendererSetSortingLayerID(own, sortingLayer);
         int order = Il2CppFastRead.RendererSortingOrder(native);
         if (Il2CppFastRead.RendererSortingOrder(own) != order) Il2CppFastRead.RendererSetSortingOrder(own, order);
-        Transform nativeTransform = native.transform;
-        Transform ownTransform = own.transform;
+        Transform nativeTransform = state.NativeTransform;
+        Transform ownTransform = state.OwnTransform;
 #else
         own.sortingLayerID = native.sortingLayerID;
         own.sortingOrder = native.sortingOrder;
@@ -652,7 +699,7 @@ internal static class HeavyShieldActorVisuals
         if (currentColor.r != color.r || currentColor.g != color.g || currentColor.b != color.b || currentColor.a != color.a)
             Il2CppFastRead.SpriteSetColor(own, color);
         GameObject ownObject = state.Root;
-        int layer = Il2CppFastRead.GameObjectLayer(native.gameObject);
+        int layer = Il2CppFastRead.GameObjectLayer(state.NativeGameObject);
         if (Il2CppFastRead.GameObjectLayer(ownObject) != layer) Il2CppFastRead.GameObjectSetLayer(ownObject, layer);
         Il2CppFastRead.CopySharedMaterialIfChanged(native, own);
 #else
@@ -683,6 +730,8 @@ internal static class HeavyShieldActorVisuals
             }
             catch { }
         }
+#elif IL2CPP
+        Il2CppFastRead.CopyPropertyBlock(native, own, PropertyBlock);
 #else
         native.GetPropertyBlock(PropertyBlock);
         own.SetPropertyBlock(PropertyBlock);
@@ -706,33 +755,73 @@ internal static class HeavyShieldActorVisuals
     {
         try
         {
-            var root = state.Carrier != null ? state.Carrier.gameObject : null;
-            var managers = Managers.Inst;
-            var currentWorld = managers != null ? managers.world : null;
-            var world = currentWorld != null ? currentWorld.gameLayer : null;
+            var root = state.CarrierGameObject;
             var native = state.Native;
-            if (!(root != null && (allowInactive || root.activeInHierarchy) && world != null
-                && root.Pointer == state.Career.Root && root.GetInstanceID() == state.Career.GoId
-                && state.Career.Life == state.Life && world.Pointer.ToInt64() == state.Career.World
-                && root.scene.handle == state.Scene && HeavyShieldIdentity.ValidateCareer(state.Career)
-                && HeavyShieldRuntime.HasNativeSourceLife(state.Carrier, state.Life, allowInactive)
-                && native != null && native.Pointer == state.NativePointer && native.GetInstanceID() == state.NativeId
-                && native.transform.IsChildOf(root.transform))) return false;
-            var current = FindNative(state.Carrier);
-            return current != null && current.Pointer == state.NativePointer;
+            if (!Live(state.Carrier) || state.Carrier.Pointer != state.Pointer
+                || !Live(root) || RootPointer(state.Carrier) != root.Pointer
+                || root.Pointer != state.Career.Root || ObjectId(root) != state.Career.GoId
+                || (!allowInactive && !ActiveInHierarchy(root)) || state.Career.Life != state.Life
+                || Scene(root) != state.Scene || !Live(native) || native.Pointer != state.NativePointer
+                || ObjectId(native) != state.NativeId || !Live(state.NativeGameObject)
+                || RootPointer(native) != state.NativeGameObject.Pointer
+                || !ChildOf(state.NativeTransform, state.CarrierTransform)
+                || !HeavyShieldRuntime.HasNativeSourceLife(state.Carrier, state.Career, allowInactive))
+                return false;
+
+            // Root renderers are preferred unconditionally by FindNative. Re-prove that
+            // slot without visiting the hierarchy, including replacement while the old
+            // renderer remains live. For a child renderer the original ordering/active
+            // rules still apply (an earlier sibling can become eligible without reparenting).
+            var current = state.NativeGameObject.Pointer == root.Pointer
+#if IL2CPP && !ANDROID
+                ? Il2CppFastRead.GameObjectLookup<SpriteRenderer>(root)
+#else
+                ? root.GetComponent<SpriteRenderer>()
+#endif
+                : FindNative(state.Carrier);
+            return Live(current) && current.Pointer == state.NativePointer;
         }
         catch { return false; }
     }
 
-    private static int Id(Archer actor)
+    private static int Id(Component actor)
     {
         try
         {
+#if IL2CPP && !ANDROID
+            return Live(actor) ? Il2CppFastRead.ComponentGameObjectInstanceId(actor) : 0;
+#else
             var root = actor != null ? actor.gameObject : null;
             return root != null ? root.GetInstanceID() : 0;
+#endif
         }
         catch (Exception) { return 0; }
     }
+
+    internal static int DriverRootId(Component driver) => Id(driver);
+
+#if IL2CPP && !ANDROID
+    private static bool Live(UnityEngine.Object value) => Il2CppFastRead.IsLive(value);
+    private static int ObjectId(UnityEngine.Object value) => Il2CppFastRead.InstanceId(value);
+    private static bool ActiveInHierarchy(GameObject value) => Il2CppFastRead.ActiveInHierarchy(value);
+    private static IntPtr RootPointer(Component value) => Il2CppFastRead.ComponentGameObjectObjectPtr(value);
+    private static int Scene(GameObject value) => Il2CppFastRead.SceneHandle(value);
+    private static bool ChildOf(Transform child, Transform parent) => Il2CppFastRead.TransformIsChildOf(child, parent);
+    private static bool RenderEnabled(Renderer renderer) => Il2CppFastRead.RendererEnabled(renderer);
+    private static void SetRenderEnabled(Renderer renderer, bool enabled)
+    {
+        if (RenderEnabled(renderer) != enabled) Il2CppFastRead.RendererSetEnabled(renderer, enabled);
+    }
+#else
+    private static bool Live(UnityEngine.Object value) => value != null;
+    private static int ObjectId(UnityEngine.Object value) => value.GetInstanceID();
+    private static bool ActiveInHierarchy(GameObject value) => value.activeInHierarchy;
+    private static IntPtr RootPointer(Component value) => value.gameObject.Pointer;
+    private static int Scene(GameObject value) => value.scene.handle;
+    private static bool ChildOf(Transform child, Transform parent) => child.IsChildOf(parent);
+    private static bool RenderEnabled(Renderer renderer) => renderer.enabled;
+    private static void SetRenderEnabled(Renderer renderer, bool enabled) => renderer.enabled = enabled;
+#endif
     private static IntPtr Pointer(Archer actor)
     {
         try { return actor != null ? actor.Pointer : IntPtr.Zero; }
@@ -760,7 +849,7 @@ internal sealed class HeavyShieldVisualDriver : MonoBehaviour
 #if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ShieldLate);
 #endif
-        try { HeavyShieldActorVisuals.TickRoot(gameObject.GetInstanceID()); }
+        try { HeavyShieldActorVisuals.TickRoot(HeavyShieldActorVisuals.DriverRootId(this)); }
         catch (Exception) { }
     }
     private void OnDisable()
