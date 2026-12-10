@@ -31,7 +31,8 @@ namespace UnityEngine
  public struct Vector3
  {
   public float x,y,z;public Vector3(float x,float y,float z){this.x=x;this.y=y;this.z=z;}
-  public float this[int i]{get=>i==0?x:i==1?y:z;set{if(i==0)x=value;else if(i==1)y=value;else z=value;}}
+  public static int IndexerCalls;
+  public float this[int i]{get{IndexerCalls++;return i==0?x:i==1?y:z;}set{IndexerCalls++;if(i==0)x=value;else if(i==1)y=value;else z=value;}}
  }
  public class Transform:Component
  {

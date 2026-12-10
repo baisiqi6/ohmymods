@@ -249,6 +249,13 @@ internal static class MusketeerRuntime
         return unit != null && unit.Applied && !unit.ClaimLost && !unit.PendingDestroy && MusketeerAccess.Enabled;
     }
 
+#if IL2CPP && !ANDROID
+    // Visuals already proved the same live GO ID and Archer pointer for this sample.
+    internal static bool IsArmedMusketeer(Archer archer, int verifiedGoId)
+        => Table.TryGetValue(new MusketeerUnitKey(archer.Pointer, verifiedGoId), out var unit)
+            && unit.Applied && !unit.ClaimLost && !unit.PendingDestroy && MusketeerAccess.Enabled;
+#endif
+
     /// <summary>面板只读状态（无副作用；异常安全）。</summary>
     internal static string StatusText
     {
@@ -392,7 +399,7 @@ internal static class MusketeerRuntime
             }
             Archer archer = unit.Archer;
 #if IL2CPP
-            if (!Il2CppFastRead.IsLive(archer) || !SameActor(unit, archer) || !IsMusketeer(archer))
+            if (!SameActor(unit, archer) || !IsMusketeer(archer))
 #else
             if (archer == null || archer.gameObject == null || !SameActor(unit, archer) || !IsMusketeer(archer))
 #endif
@@ -1049,7 +1056,7 @@ internal static class MusketeerRuntime
             if (unit == null || unit.Released || !unit.Applied || unit.ClaimLost) continue;
             Archer archer = unit.Archer;
 #if IL2CPP
-            if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(archer.gameObject) || !SameActor(unit, archer)) continue;
+            if (!SameActor(unit, archer)) continue;
 #else
             if (archer == null || archer.gameObject == null || !SameActor(unit, archer)) continue;
 #endif

@@ -72,6 +72,10 @@ internal static class MusketeerVisuals
         internal GameObject Root;
         internal SpriteRenderer Own;
         internal SpriteRenderer Native;
+#if IL2CPP && !ANDROID
+        internal GameObject NativeObject;
+        internal Transform OwnTransform;
+#endif
         internal bool HidNative;
         internal float AppliedScaleY;
         internal int LastFrame = -1;
@@ -134,10 +138,9 @@ internal static class MusketeerVisuals
     {
         try
         {
-            if (archer == null || archer.gameObject == null) return false;
             int goId = SafeGoId(archer);
-            return goId != 0 && Visuals.TryGetValue(goId, out VisualState state) && SameObject(state, archer)
-                && !state.Detached && state.Own != null && state.Root != null;
+            return goId != 0 && Visuals.TryGetValue(goId, out VisualState state) && SafePointer(archer) == state.Pointer
+                && !state.Detached && Live(state.Own) && Live(state.Root);
         }
         catch (Exception)
         {
@@ -385,6 +388,10 @@ internal static class MusketeerVisuals
             state.Own = state.Root.AddComponent<SpriteRenderer>();
             if (state.Own == null) throw new InvalidOperationException("sprite renderer missing");
 
+#if IL2CPP && !ANDROID
+            state.NativeObject = native.gameObject;
+            state.OwnTransform = state.Root.transform;
+#endif
             state.Root.transform.SetParent(anchor, false);
             state.Root.transform.localPosition = Vector3.zero;
             state.Root.transform.localRotation = Quaternion.identity;
@@ -436,6 +443,8 @@ internal static class MusketeerVisuals
             _lastSyncedFrame = frame;
 
             float scaleY = MusketeerAtlas.CurrentAppearanceScaleY;
+            double now = NowSeconds();
+            float delta = DeltaSeconds(), leisureDelta = LeisureDelta(delta);
             Scratch.Clear();
             foreach (KeyValuePair<int, VisualState> pair in Visuals) Scratch.Add(pair.Key);
             for (int i = 0; i < Scratch.Count; i++)
@@ -444,11 +453,15 @@ internal static class MusketeerVisuals
                 if (!Valid(state)) { RemoveByKey(state.GoId); continue; }
                 if (state.AppliedScaleY != scaleY)
                 {
+#if IL2CPP && !ANDROID
+                    Il2CppFastRead.TransformSetLocalScale(state.OwnTransform, new Vector3(MusketeerAtlas.AppearanceScale, scaleY, 1f));
+#else
                     state.Root.transform.localScale = new Vector3(MusketeerAtlas.AppearanceScale, scaleY, 1f);
+#endif
                     state.AppliedScaleY = scaleY;
                 }
                 CopyRendererLook(state);
-                ApplyNativePose(state);
+                ApplyNativePose(state, now, delta, leisureDelta);
             }
         }
         catch (Exception)
@@ -499,17 +512,17 @@ internal static class MusketeerVisuals
     // 原生采样与接管决策
     // ============================================================
 
-    private static void ApplyNativePose(VisualState state)
+    private static void ApplyNativePose(VisualState state, double now, float delta, float leisureDelta)
     {
         SpriteRenderer native = state.Native;
         SpriteRenderer own = state.Own;
-        if (native == null || own == null) return;
+        if (!Live(native) || !Live(own)) return;
 
         bool nativeEnabled;
         bool nativeForceOff;
         try
         {
-            nativeEnabled = native.enabled;
+            nativeEnabled = RenderEnabled(native);
             // PC 原式：native.forceRenderingOff。Android 2.4 无该成员，IsHidden 读共享 enabled。
             nativeForceOff = AndroidUnityCompat.IsHidden(native);
         }
@@ -519,21 +532,30 @@ internal static class MusketeerVisuals
         }
 
         MusketeerMotion motion = MusketeerMotion.Unknown;
-        double now = NowSeconds();
-        float delta = DeltaSeconds();
         bool aiming = false;
         bool readable = false;
         bool hasAnimator = false;
         try
         {
-            Animator animator = state.Ref != null ? state.Ref._animator : null;
+            Animator animator = Live(state.Ref) ? state.Ref._animator : null;
+#if IL2CPP && !ANDROID
+            hasAnimator = Live(animator) && Il2CppFastRead.BehaviourActiveAndEnabled(animator);
+#else
             hasAnimator = animator != null && animator.isActiveAndEnabled;
+#endif
             if (hasAnimator)
             {
+#if IL2CPP && !ANDROID
+                Il2CppFastRead.TryGetCurrentAnimatorStateInfo(animator, 0, out AnimatorStateInfo info);
+                int hash = info.m_Name;
+                float normalizedTime = info.m_NormalizedTime;
+                float clipLength = info.m_Length;
+#else
                 AnimatorStateInfo info = animator.GetCurrentAnimatorStateInfo(0);
                 int hash = info.shortNameHash;
                 float normalizedTime = info.normalizedTime;
                 float clipLength = info.length;
+#endif
                 motion = ClassifyNativeState(hash);
                 state.NativeStateHash = hash;
                 state.NativeNormalizedTime = normalizedTime;
@@ -567,7 +589,7 @@ internal static class MusketeerVisuals
         bool show = frame >= 0 && !nativeHidden && reason == MusketeerVisualFallback.None;
 
         state.LeisureFrame = state.Leisure != null
-            ? state.Leisure.Tick(LeisureDelta(), _leisureSprites != null && show
+            ? state.Leisure.Tick(leisureDelta, _leisureSprites != null && show
                 && motion == MusketeerMotion.Idle && state.Animation.CurrentAction == MusketeerAction.Idle
                 && !aiming && LeisureEligible(state.Ref)) : -1;
 
@@ -594,9 +616,13 @@ internal static class MusketeerVisuals
     {
         try
         {
-            Character character = state.Ref != null ? state.Ref._character : null;
-            if (character == null) return false;      // 读不到：不接管
+            Character character = Live(state.Ref) ? state.Ref._character : null;
+            if (!Live(character)) return false;      // 读不到：不接管
+#if IL2CPP && !ANDROID
+            return !Il2CppFastRead.CharacterInert(character) && !Il2CppFastRead.CharacterGrabbed(character);
+#else
             return !character.inert && !character.grabbed;
+#endif
         }
         catch (Exception)
         {
@@ -608,13 +634,13 @@ internal static class MusketeerVisuals
     {
         SpriteRenderer own = state.Own;
         SpriteRenderer native = state.Native;
-        if (own == null) return;
+        if (!Live(own)) return;
 
         bool show = frame >= 0;
         if (show)
         {
             Sprite sprite = _sprites != null && frame < _sprites.Length ? _sprites[frame] : null;
-            if (sprite == null)
+            if (!Live(sprite))
             {
                 show = false;
                 reason = MusketeerVisualFallback.SpriteUnavailable;
@@ -656,7 +682,7 @@ internal static class MusketeerVisuals
 
         if (show)
         {
-            try { own.enabled = true; }
+            try { SetRenderEnabled(own, true); }
             catch (Exception)
             {
                 show = false;
@@ -666,7 +692,7 @@ internal static class MusketeerVisuals
 
         if (!show)
         {
-            try { own.enabled = false; } catch (Exception) { }
+            try { SetRenderEnabled(own, false); } catch (Exception) { }
             // 原生本就不可见（NativeHidden）时保留隐藏凭据，避免原生短暂不可见期间来回抢/放。
             if (reason != MusketeerVisualFallback.NativeHidden) ReleaseNativeHide(state);
         }
@@ -690,9 +716,9 @@ internal static class MusketeerVisuals
     {
         try
         {
-            if (archer == null || archer.gameObject == null) return false;
+            if (!Live(archer)) return false;
             GameObject target = archer._shootingTarget;
-            return MusketeerFoeFilter.IsValidShotTarget(archer, target);
+            return Live(target) && MusketeerFoeFilter.IsValidShotTarget(archer, target);
         }
         catch (Exception)
         {
@@ -732,7 +758,7 @@ internal static class MusketeerVisuals
             if (current.r != color.r || current.g != color.g || current.b != color.b || current.a != color.a)
                 Il2CppFastRead.SpriteSetColor(own, color);
             GameObject ownObject = state.Root;
-            GameObject nativeObject = native.gameObject;
+            GameObject nativeObject = state.NativeObject;
             if (Il2CppFastRead.IsLive(ownObject) && Il2CppFastRead.IsLive(nativeObject))
             {
                 int layer = Il2CppFastRead.GameObjectLayer(nativeObject);
@@ -796,8 +822,12 @@ internal static class MusketeerVisuals
 #else
         try
         {
+#if IL2CPP
+            Il2CppFastRead.CopyPropertyBlock(native, own, PropertyBlock);
+#else
             native.GetPropertyBlock(PropertyBlock);
             own.SetPropertyBlock(PropertyBlock);
+#endif
         }
         catch (Exception)
         {
@@ -811,11 +841,16 @@ internal static class MusketeerVisuals
         {
             if (state.Detached) return false;   // 旧 life 已退场：绝不代表当前 life
             Archer archer = state.Ref;
-            if (archer == null || archer.gameObject == null) return false;
             if (SafeGoId(archer) != state.GoId) return false;
             if (SafePointer(archer) != state.Pointer) return false;
-            if (!MusketeerRuntime.IsMusketeer(archer) || !MusketeerRuntime.IsArmedMusketeer(archer)) return false;
-            return state.Native != null && state.Own != null && state.Root != null;
+            if (!MusketeerRuntime.IsMusketeer(archer)
+#if IL2CPP && !ANDROID
+                || !MusketeerRuntime.IsArmedMusketeer(archer, state.GoId)
+#else
+                || !MusketeerRuntime.IsArmedMusketeer(archer)
+#endif
+                ) return false;
+            return Live(state.Native) && Live(state.Own) && Live(state.Root);
         }
         catch (Exception)
         {
@@ -854,7 +889,7 @@ internal static class MusketeerVisuals
     /// <summary>只归还「我们写过的」原生渲染隐藏（CAS：凭据 HidNative，PC 只写回 false）。</summary>
     private static bool ReleaseNativeHide(VisualState state)
     {
-        if (!state.HidNative || state.Native == null)
+        if (!state.HidNative || !Live(state.Native))
         {
             state.HidNative = false;
             return true;
@@ -863,8 +898,7 @@ internal static class MusketeerVisuals
         try
         {
             Archer archer = state.Ref;
-            reachable = archer != null && archer.gameObject != null
-                && SafeGoId(archer) == state.GoId && SafePointer(archer) == state.Pointer;
+            reachable = SafeGoId(archer) == state.GoId && SafePointer(archer) == state.Pointer;
         }
         catch (Exception)
         {
@@ -931,32 +965,60 @@ internal static class MusketeerVisuals
     {
         try
         {
+#if IL2CPP && !ANDROID
+            if (!Live(archer) || !Il2CppFastRead.ComponentActiveInHierarchy(archer)
+                || !Il2CppFastRead.BehaviourEnabled(archer) || archer.harmless) return false;
+#else
             if (archer == null || archer.gameObject == null || !archer.gameObject.activeInHierarchy
                 || !archer.enabled || archer.harmless) return false;
+#endif
             if (!MusketeerRuntime.IsMusketeer(archer) || !MusketeerRuntime.IsArmedMusketeer(archer)) return false;
+#if IL2CPP && !ANDROID
+            var kingdom = Il2CppFastRead.ManagersInst()?.kingdom;
+            if (!Live(kingdom) || !Il2CppFastRead.KingdomIsDaytime(kingdom)) return false;
+            if (Live(archer._shootingTarget) || Live(archer._huntingTarget)) return false;
+            if (Live(archer._knight) || Live(archer.GetFormation())
+                || Live(archer._guardSlot) || Il2CppFastRead.ArcherInGuardSlot(archer)) return false;
+#else
             if (Managers.Inst?.kingdom?.isDaytime != true) return false;
             if (archer._shootingTarget != null || archer._huntingTarget != null) return false;
             if (archer._knight != null || archer.GetFormation() != null
                 || archer._guardSlot != null || archer.inGuardSlot) return false;
+#endif
             if (archer.ShouldPlayerControl()) return false;
             Character character = archer._character;
+#if IL2CPP && !ANDROID
+            if (!Live(character) || Il2CppFastRead.CharacterInert(character) || Il2CppFastRead.CharacterGrabbed(character)
+                || Il2CppFastRead.CharacterStationary(character)) return false;
+            Damageable damageable = archer._damageable;
+            if (!Live(damageable) || Il2CppFastRead.DamageableIsDead(damageable)) return false;
+            Embarkee embarkee = archer._embarkee;
+            if (Live(embarkee) && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee) || Live(embarkee.EmbarkableTarget))) return false;
+#else
             if (character == null || character.inert || character.grabbed || character.isStationary) return false;
             Damageable damageable = archer._damageable;
             if (damageable == null || damageable.isDead) return false;
             Embarkee embarkee = archer._embarkee;
             if (embarkee != null && (embarkee.IsEmbarked || embarkee.EmbarkableTarget != null)) return false;
+#endif
             return true;
         }
         catch (Exception) { return false; }
     }
 
-    private static float LeisureDelta()
+    private static float LeisureDelta(float delta)
     {
         try
         {
+#if IL2CPP && !ANDROID
+            var game = Il2CppFastRead.ManagersInst()?.game;
+            if (Il2CppFastRead.TimeScale() <= 0f || Il2CppFastRead.IsSavingGame()
+                || !Live(game) || Il2CppFastRead.GameState(game) != Game.State.Playing) return 0f;
+#else
             if (Time.timeScale <= 0f || IslandSaveData.isSavingGame
                 || Managers.Inst?.game?.state != Game.State.Playing) return 0f;
-            return Time.deltaTime;
+#endif
+            return delta;
         }
         catch (Exception) { return 0f; }
     }
@@ -1090,9 +1152,29 @@ internal static class MusketeerVisuals
         }
     }
 
+#if IL2CPP && !ANDROID
+    private static bool Live(UnityEngine.Object value) => Il2CppFastRead.IsLive(value);
+    private static bool RenderEnabled(Renderer value) => Il2CppFastRead.RendererEnabled(value);
+    private static void SetRenderEnabled(Renderer value, bool enabled)
+    {
+        if (RenderEnabled(value) != enabled) Il2CppFastRead.RendererSetEnabled(value, enabled);
+    }
+#else
+    private static bool Live(UnityEngine.Object value) => value != null;
+    private static bool RenderEnabled(Renderer value) => value.enabled;
+    private static void SetRenderEnabled(Renderer value, bool enabled) => value.enabled = enabled;
+#endif
+
     private static int SafeGoId(Archer archer)
     {
-        try { return archer.gameObject != null ? archer.gameObject.GetInstanceID() : 0; }
+        try
+        {
+#if IL2CPP && !ANDROID
+            return Live(archer) ? Il2CppFastRead.ComponentGameObjectInstanceId(archer) : 0;
+#else
+            return archer != null && archer.gameObject != null ? archer.gameObject.GetInstanceID() : 0;
+#endif
+        }
         catch (Exception) { return 0; }
     }
 
@@ -1104,19 +1186,31 @@ internal static class MusketeerVisuals
 
     private static double NowSeconds()
     {
+#if IL2CPP && !ANDROID
+        try { return Il2CppFastRead.TimeNow(); }
+#else
         try { return Time.time; }
+#endif
         catch (Exception) { return 0d; }
     }
 
     private static float DeltaSeconds()
     {
+#if IL2CPP && !ANDROID
+        try { return Il2CppFastRead.DeltaTime(); }
+#else
         try { return Time.deltaTime; }
+#endif
         catch (Exception) { return 0f; }
     }
 
     private static int FrameCount()
     {
+#if IL2CPP && !ANDROID
+        try { return Il2CppFastRead.FrameCount(); }
+#else
         try { return Time.frameCount; }
+#endif
         catch (Exception) { return int.MinValue; }
     }
 

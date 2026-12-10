@@ -75,6 +75,19 @@ static class Program
    embarkee.IsTargetingEmbarkable=false;
    Scope.MaintainRegisteredY();Vector(new(-1,1.2f,2),t.localScale);
   });
+  Test("steady animator drift does not call the interop Vector3 indexer",()=>{
+   var m=New();var target=m.transform;Y(m,1.2f);
+   Vector3.IndexerCalls=0;
+   for(int frame=0;frame<20;frame++){
+    target.localScale=new(frame%2==0?-1:1,1,2);
+    Scope.MaintainRegisteredY();
+    Eq(1.2f,target.localScale.y);
+    Eq(frame%2==0?-1:1,target.localScale.x);
+    Eq(2,target.localScale.z);
+   }
+   Eq(0,Vector3.IndexerCalls,"interop indexer calls");
+   World(1);Eq(.8f,target.localScale.y,"first native baseline");
+  });
   Test("external changed native baseline captured on reentry",()=>{var m=New();Y(m,1.2f);World(1);m.transform.localScale=new(-1,1.4f,2);World(3);World(1);Eq(1.4f,m.transform.localScale.y);});
   Test("ApplyY does not compound or recapture custom scale",()=>{var m=New();for(int i=0;i<100;i++)Y(m,1.2f);World(1);Eq(.8f,m.transform.localScale.y);});
   Test("style swap original retained and fisher exactly one",()=>{var m=New();var n=m.gameObject.AddComponent<Ninja>();Hook(typeof(NinjaStyleScale_Patch),"OnStyleSwap_Postfix",n,0);Hook(typeof(NinjaStyleScale_Patch),"OnStyleSwap_Postfix",n,1);Scope.Maintain(m);Eq(1,m.transform.localScale.y);World(1);Eq(.8f,m.transform.localScale.y);});

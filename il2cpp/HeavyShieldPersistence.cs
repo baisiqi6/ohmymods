@@ -910,21 +910,22 @@ internal static class HeavyShieldPersistence
         {
             var loaded = GlobalSaveData._loaded;
             var prefs = loaded?.prefs;
+            var contents = prefs?.contents;
             return s != null && owner != null && !owner.Closed
                 && owner.KeyRead != HeavyShieldNativeKeyRead.Failed
                 && s.Global == owner.Global && s.OwnerGeneration == owner.Generation
                 && loaded != null && loaded.Pointer == owner.Global
-                && prefs != null && prefs.Pointer == owner.Prefs && prefs.contents != null
+                && prefs != null && prefs.Pointer == owner.Prefs && contents != null
                 && owner.ExpectedRaw != null
 #if ANDROID
                 // Android keeps the 2.4 managed comparison: the native key reader (#206 / PR207) is
                 // neither compiled nor bound on Android, so its ABI is unverified there and the
                 // native fast path is NOT silently ported. PC (else branch) uses the reviewed real
                 // reader; both answer the same fixed-key equality question.
-                && prefs.contents.ContainsKey(HeavyShieldSaveSchema.Key)
-                && prefs.contents[HeavyShieldSaveSchema.Key] == owner.ExpectedRaw;
+                && contents.ContainsKey(HeavyShieldSaveSchema.Key)
+                && contents[HeavyShieldSaveSchema.Key] == owner.ExpectedRaw;
 #else
-                && HeavyShieldNativeKeyReader.EqualsCurrent(prefs.contents, owner.ExpectedRaw);
+                && HeavyShieldNativeKeyReader.EqualsCurrent(contents, owner.ExpectedRaw);
 #endif
         }
         catch { return false; }
@@ -1186,7 +1187,7 @@ internal static class HeavyShieldPersistence
             if (claim.NativeDeathProven || claim.NativeDemotionProven
                 || ((claim.Combat.RetirementUnknown || claim.Combat.PendingBreak) && !claim.InitialActivationPending)
                 || HeavyShieldRuntime.IsCarrierActive(claim.Handle)) continue;
-            if (Time.time < claim.NextActivationAt) continue;
+            if (HeavyShieldRuntime.Clock < claim.NextActivationAt) continue;
             try
             {
                 var root = claim.RootObject;
@@ -1196,7 +1197,7 @@ internal static class HeavyShieldPersistence
                 { Freeze(s); return; }
                 var result = HeavyShieldRuntime.TryAttachCarrier(archer, claim.Handle, claim.Combat);
                 if (result == HeavyShieldRuntime.AttachResult.Deferred)
-                { claim.NextActivationAt = Time.time + 0.2f; continue; }
+                { claim.NextActivationAt = HeavyShieldRuntime.Clock + 0.2f; continue; }
                 claim.InitialActivationPending = false;
                 claim.NextActivationAt = 0f;
                 if (result != HeavyShieldRuntime.AttachResult.Attached) { Freeze(s); return; }

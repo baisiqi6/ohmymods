@@ -47,7 +47,7 @@ internal static class HeavyShieldRepair
 
         // Even paused/save frames observe real invalidation. A moved site discards ordinary
         // work once; neither missing observations nor relocation release an unknown result.
-        Policy.Tick(Time.time, advancing, world, site.Life,
+        Policy.Tick(HeavyShieldRuntime.Clock, advancing, world, site.Life,
             rosterValid && siteValid && !relocated, Subjects);
         if (!rosterValid) return;
         for (int i = 0; i < entries.Count; i++)
@@ -169,8 +169,12 @@ internal static class HeavyShieldRepair
         x = y = 0;
         try
         {
+#if IL2CPP && !ANDROID
+            if (!Il2CppFastRead.IsLive(entry.Carrier)) return false;
+#else
             if (entry.Carrier == null) return false;
-            var position = entry.Carrier.transform.position;
+#endif
+            var position = HeavyShieldRuntime.Position(entry.Carrier);
             x = position.x; y = position.y;
             return float.IsFinite(x) && float.IsFinite(y);
         }

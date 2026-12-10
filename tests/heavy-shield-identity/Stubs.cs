@@ -181,6 +181,7 @@ namespace KingdomEnhancedMod
     }
     internal static class HeavyShieldRuntime
     {
+        internal static float Clock => UnityEngine.Time.time;
         internal enum AttachResult { Deferred, Attached, Failed }
         internal static bool DeferAttach = false;
         internal static int AttachAttempts;

@@ -1131,9 +1131,8 @@ internal static class MusketeerIdentity
             if (!Bound.TryGetValue(career.Slot.Pointer, out var live) || !ReferenceEquals(live, career)) return false;
 #if IL2CPP
             Component owner = BindingComponent(career);
-            if (!Il2CppFastRead.IsLive(owner)
-                || Il2CppFastRead.ComponentGameObjectObjectPtr(owner) != career.Slot.Pointer) return false;
-            return Il2CppFastRead.ComponentGameObjectInstanceId(owner) == career.GoId;
+            return Il2CppFastRead.TryComponentGameObjectIdentity(owner, out IntPtr root, out int id)
+                && root == career.Slot.Pointer && id == career.GoId;
 #else
             var go = GameObjectOf(career);
             if (go == null || go.Pointer != career.Slot.Pointer) return false;
