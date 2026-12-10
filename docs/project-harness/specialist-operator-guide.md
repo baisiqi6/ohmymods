@@ -7,7 +7,7 @@
 - **你拥有什么**：本任务对应的 GitHub Issue、独立 worktree（`/Users/Admin/projects/ohmymods-wt/<slug>`）、独立任务分支（从 `origin/release/v9.5.13` 切出）、以及从侦查 → 实现 → 自测/全量构建 → 独立红队审查 → `commit / push / 开 PR` 的完整端到端所有权。
 - **严禁事项（防止并发会话互相踩踏）**：
   1. **只读主目录**：绝不修改 `/Users/Admin/projects/ohmymods`（只作 `git fetch` / `git worktree add` 与只读参考）。
-  2. **绝不私自 merge 或部署 Windows**：合并 PR、关闭 Issue、部署到 Windows 2.5.1 测试副本（`E:\ohmymods-251-pharaoh` / `E:\ohmymods-251-greece`）与清理共享测试环境一律由 `ohmymods-总控` 串行执行，避免并行会话互相覆盖 DLL 或污染存档。
+  2. **绝不私自 merge 或部署 Windows**：合并 PR、关闭 Issue、部署到 Windows 2.5.1 双副本（`E:\ohmymods-251-pharaoh` / `E:\ohmymods-251-greece`，遵循 [runbook.md](runbook.md#windows-251-双副本蓝绿滚动部署ab-rolling-deploy2026-12-10-定案) 的「按进程路径精确判活、只更空闲槽不打断在玩局」蓝绿滚动部署规范）与清理共享测试环境一律由 `ohmymods-总控` 串行执行，避免并行会话互相覆盖 DLL 或污染存档。
   3. **绝不触碰 Steam 正式目录**（`D:\Steam\steamapps\common\Kingdom Two Crowns`）、绝不修改 `AGENTS.md`、绝不推送发版 tag。
   4. **共享热点文件修改前先报备**：凡计划修改 `il2cpp/ModPanel.cs`、`il2cpp/ModPanelControls.cs`、`il2cpp/ModPanelStyles.cs`、`il2cpp/ModConfig.cs`、`il2cpp/GreekScaleScope.cs`、`il2cpp/FrameWorldContext.cs`、`il2cpp/Main.cs` 或 `il2cpp/PatchDiag_FrameWatch.cs`（统计口径默认禁动），须先用原生 `send_message` 通知 `ohmymods-总控` 核对有无并行冲突。
   5. **硬技术红线**：严禁对本插件自有托管 C# 方法新增 `[HarmonyPatch]`（#425 Mac ARM64 NRE）；禁止改写 `PatchDiag_FrameWatch.cs` 统计口径；池复用本地初始化优先 `OnEnable` 且禁止在 `OnEnable` 直接发 RPC；单位缩放只动 `y` 轴；跨 biome 角色/工具/特效必须审计完整对象池依赖链（见 `patch-patterns.md` 坑 18）。
