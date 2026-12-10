@@ -14,6 +14,7 @@ namespace KingdomEnhancedMod;
 internal static class FarmMailboxRuntime
 {
     private const float FarmScanInterval = 1f;
+    internal static Func<int, float> ScaleMultiplierProvider;
 
     private sealed class MailboxSlot
     {
@@ -39,6 +40,7 @@ internal static class FarmMailboxRuntime
         internal Sprite BoxFrame;
         internal Sprite PigeonFrame;
         internal bool? LastFacingRight;
+        internal float LastScaleY = float.NaN;
         internal float LastAlpha = float.NaN, LastPigeonX = float.NaN, LastPigeonY = float.NaN;
         internal Vector3 Anchor;
         internal int Style;
@@ -107,6 +109,16 @@ internal static class FarmMailboxRuntime
         }
     }
 
+    internal static int CountLiveSpecies(bool albatross)
+    {
+        int count = 0;
+        foreach (MailboxSlot slot in Farms.Values)
+            if (!slot.Retiring && !slot.Retired && Live(slot.Root)
+                && FarmMailboxPolicy.IsAlbatrossStyle(slot.Style) == albatross)
+                count++;
+        return count;
+    }
+
     private static void TickCore()
     {
         if (!TryContext(out World world, out Kingdom kingdom, out Transform layer,
@@ -172,6 +184,7 @@ internal static class FarmMailboxRuntime
                 slot.Actor.Tick(dt);
                 Render(slot);
             }
+            else SyncScale(slot);
 
             bool blocked = !playing || saving || !_bankerReady || !slot.Actor.IsAcceptingPayment || slot.WalletFault;
             if (slot.Payable.forceBlockPayment != blocked) slot.Payable.forceBlockPayment = blocked;
@@ -424,8 +437,23 @@ internal static class FarmMailboxRuntime
         renderer.sortingOrder = (reference != null ? reference.sortingOrder : 0) + orderOffset;
     }
 
+    private static void SyncScale(MailboxSlot slot)
+    {
+        float scaleY = FarmMailboxPolicy.SanitizeScaleY(ScaleMultiplierProvider?.Invoke(slot.Style) ?? 1f);
+        if (slot.LastScaleY == scaleY) return;
+        // This child owns its unit X/Z scale. Render flips the sprite, not the transform.
+        var scale = new Vector3(1f, scaleY, 1f);
+#if IL2CPP
+        Il2CppFastRead.TransformSetLocalScale(slot.PigeonTransform, scale);
+#else
+        slot.PigeonTransform.localScale = scale;
+#endif
+        slot.LastScaleY = scaleY;
+    }
+
     private static void Render(MailboxSlot slot)
     {
+        SyncScale(slot);
         var actor = slot.Actor;
         Sprite box = FarmMailboxVisuals.Mailbox(slot.Style, actor.MailboxVisualState);
         if (!ReferenceEquals(slot.BoxFrame, box))

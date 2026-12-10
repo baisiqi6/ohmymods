@@ -13,6 +13,8 @@ internal static class RoleScaleRuntime
     internal const string HeroKey = "mod.hero_archer";
     internal const string MusketeerKey = "mod.musketeer";
     internal const string CourierKey = "mod.coin_courier";
+    internal const string FarmPigeonKey = "mod.farm_pigeon";
+    internal const string FarmAlbatrossKey = "mod.farm_albatross";
     internal const string HeavyShieldKey = "mod.heavy_shield";
 
     private sealed class Unit
@@ -55,6 +57,8 @@ internal static class RoleScaleRuntime
         HeroArcherMotion.ScaleMultiplierProvider = static () => Multiplier(HeroKey);
         MusketeerAtlas.ScaleMultiplierProvider = static () => Multiplier(MusketeerKey);
         CoinCourierVisuals.ScaleMultiplierProvider = static () => Multiplier(CourierKey);
+        FarmMailboxRuntime.ScaleMultiplierProvider = static style =>
+            Multiplier(FarmMailboxPolicy.IsAlbatrossStyle(style) ? FarmAlbatrossKey : FarmPigeonKey);
         HeavyShieldActorVisuals.ScaleMultiplierProvider = static () => Multiplier(HeavyShieldKey);
         _courierViewAlive = AccessTools.DeclaredMethod(typeof(CoinCourierRuntime), "ViewAlive")
             ?.CreateDelegate<Func<bool>>();
@@ -144,6 +148,8 @@ internal static class RoleScaleRuntime
     internal static int Count(string key)
     {
         if (key == CourierKey) return _courierViewAlive?.Invoke() == true ? 1 : 0;
+        if (key == FarmPigeonKey) return FarmMailboxRuntime.CountLiveSpecies(albatross: false);
+        if (key == FarmAlbatrossKey) return FarmMailboxRuntime.CountLiveSpecies(albatross: true);
         return Counts.TryGetValue(key, out int count) ? count : 0;
     }
 
@@ -166,7 +172,7 @@ internal static class RoleScaleRuntime
                 Sprite candidate = RolePortraitCache.FindSprite(unit.Root, live: true);
                 if (candidate == null) continue;
                 string pose = candidate.name;
-                if (IsTransientPose(pose)) continue;
+                if (RolePortraitLayout.IsTransientPose(pose)) continue;
                 if (!string.IsNullOrEmpty(pose) && (pose.Contains("idle", StringComparison.OrdinalIgnoreCase)
                     || pose.Contains("stand", StringComparison.OrdinalIgnoreCase)))
                 {
@@ -181,22 +187,6 @@ internal static class RoleScaleRuntime
         }
         return sprite != null;
     }
-
-    private static bool IsTransientPose(string pose) =>
-        !string.IsNullOrEmpty(pose) && (
-            pose.Contains("slash", StringComparison.OrdinalIgnoreCase)
-            || pose.Contains("attack", StringComparison.OrdinalIgnoreCase)
-            || pose.Contains("die", StringComparison.OrdinalIgnoreCase)
-            || pose.Contains("death", StringComparison.OrdinalIgnoreCase)
-            || pose.Contains("dead", StringComparison.OrdinalIgnoreCase)
-            || pose.Contains("hurt", StringComparison.OrdinalIgnoreCase)
-            || pose.Contains("hit", StringComparison.OrdinalIgnoreCase)
-            || pose.Contains("jump", StringComparison.OrdinalIgnoreCase)
-            || pose.Contains("fall", StringComparison.OrdinalIgnoreCase)
-            || pose.Contains("swim", StringComparison.OrdinalIgnoreCase)
-            || pose.Contains("sleep", StringComparison.OrdinalIgnoreCase)
-            || pose.Contains("smoke", StringComparison.OrdinalIgnoreCase)
-            || pose.Contains("vanish", StringComparison.OrdinalIgnoreCase));
 
     internal static float DefaultY(RoleScaleEntry entry, int biome) =>
         LiveDefaults.TryGetValue(entry.Key, out float y) ? y : entry.DefaultForWorld(biome);
@@ -363,11 +353,12 @@ internal static class RoleScaleRuntime
             Berserker => unit.Root.CompareTag("BerserkerLeader") || HasName(unit.Root, "Leader")
                 ? "berserker.leader" : "berserker.normal",
             Knight knight => VariantKey("knight", knightStyle ?? ResolvedStyle(knight) ?? NativeStyle(world)),
-            WarriorGhostLeader or WarriorGhost => GhostRole(unit.Root),
+            WarriorGhostLeader => GhostLeaderRole(unit.Root),
+            WarriorGhost => GhostArcherRole(unit.Root),
             Banker => VariantKey("banker", world),
             Hermit hermit => HermitRole(hermit.Type),
             Dog => "pet.dog",
-            Cat => HasName(unit.Root, "Cat_egypt") ? "pet.cat_egypt" : "pet.cat_norse",
+            Cat cat => CatRole(cat, unit.Root, world, unit.Entry),
             Deer => "animal.deer",
             _ => unit.Variant
         };
@@ -402,12 +393,41 @@ internal static class RoleScaleRuntime
     private static bool HasName(GameObject root, string text) =>
         root.name.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0;
 
-    private static string GhostRole(GameObject root)
+    private static string GhostLeaderRole(GameObject root)
     {
         if (HasName(root, "Anubis_Warrior_egypt")) return "summon.anubis_egypt";
-        if (HasName(root, "Greece")) return "summon.ghost_greece";
-        return HasName(root, "Norse") ? "summon.ghost_norse" : null;
+        if (HasName(root, "Greece")) return "summon.ghost_knight_greece";
+        return HasName(root, "Norse") ? "summon.ghost_knight_norse" : null;
     }
+
+    private static string GhostArcherRole(GameObject root) =>
+        HasName(root, "Greece") ? "summon.ghost_archer_greece"
+        : HasName(root, "Norse") ? "summon.ghost_archer_norse" : null;
+
+    private static string CatRole(Cat cat, GameObject root, string world, RoleScaleEntry previous)
+    {
+        string name = root.name;
+        if (HasMarker(name, "Cat_egypt")) return "pet.cat_egypt";
+        if (HasMarker(name, "Cat_norse")) return "pet.cat_norse";
+
+        // Farm spawning can rename the root after native OnEnable.
+        Animator animator = cat.animator;
+        RuntimeAnimatorController controller = Il2CppFastRead.IsLive(animator) ? animator.runtimeAnimatorController : null;
+        name = Il2CppFastRead.IsLive(controller) ? controller.name : null;
+        if (HasMarker(name, "egypt")) return "pet.cat_egypt";
+        if (HasMarker(name, "norse")) return "pet.cat_norse";
+
+        Sprite sprite = RolePortraitCache.FindSprite(root, live: true);
+        name = Il2CppFastRead.IsLive(sprite) ? sprite.name : null;
+        if (HasMarker(name, "egypt")) return "pet.cat_egypt";
+        if (HasMarker(name, "norse")) return "pet.cat_norse";
+
+        if (previous?.Key is "pet.cat_egypt" or "pet.cat_norse") return previous.Key;
+        return world == "egypt" ? "pet.cat_egypt" : "pet.cat_norse";
+    }
+
+    private static bool HasMarker(string name, string marker) =>
+        name?.Contains(marker, StringComparison.OrdinalIgnoreCase) == true;
 
     private static string HermitRole(Hermit.HermitType type) => type switch
     {

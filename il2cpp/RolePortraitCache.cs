@@ -114,7 +114,7 @@ internal static class RolePortraitCache
             }
             if (entry.Texture == null && _gpuReads < GpuReadsPerFrame)
             {
-                Sprite prefab = FindSprite(ResolvePrefab(key, biome));
+                Sprite prefab = FindPrefabSprite(key, biome);
                 if (prefab != live)
                 {
                     entry.Texture = TryExtract(prefab);
@@ -144,6 +144,10 @@ internal static class RolePortraitCache
             MusketeerAtlas.CellWidth, MusketeerAtlas.CellHeight, MusketeerAtlas.Rows),
         RoleScaleRuntime.CourierKey => EmbeddedFrame(CoinCourierVisuals.ResourceName,
             CoinCourierPoseTable.CellPixels, CoinCourierPoseTable.CellPixels, CoinCourierPoseTable.AtlasRows),
+        RoleScaleRuntime.FarmPigeonKey => EmbeddedFrame("KingdomEnhancedMod.FarmPigeonAtlas.png",
+            FarmMailboxPolicy.PigeonCellWidth, FarmMailboxPolicy.PigeonCellHeight, FarmMailboxPolicy.StyleCount, row: 0),
+        RoleScaleRuntime.FarmAlbatrossKey => EmbeddedFrame("KingdomEnhancedMod.FarmPigeonAtlas.png",
+            FarmMailboxPolicy.PigeonCellWidth, FarmMailboxPolicy.PigeonCellHeight, FarmMailboxPolicy.StyleCount, row: 1),
         RoleScaleRuntime.HeavyShieldKey => EmbeddedFrame(HeavyShieldArtLayout.SoldierResource,
             HeavyShieldArtLayout.SoldierCellWidth, HeavyShieldArtLayout.SoldierCellHeight, HeavyShieldArtLayout.SoldierRows),
         "assistant.shogun" => AssistantFrame(0),
@@ -160,9 +164,10 @@ internal static class RolePortraitCache
             BankAssistantAtlasMetadata.Rows);
     }
 
-    private static Texture2D EmbeddedFrame(string resource, int cellWidth = 0, int cellHeight = 0, int rows = 1)
+    private static Texture2D EmbeddedFrame(string resource, int cellWidth = 0, int cellHeight = 0, int rows = 1, int row = 0)
     {
-        if (Embedded.TryGetValue(resource, out Texture2D portrait)) return portrait;
+        string cacheKey = row == 0 ? resource : resource + "#" + row;
+        if (Embedded.TryGetValue(cacheKey, out Texture2D portrait)) return portrait;
 
         Texture2D sheet = null;
         try
@@ -177,10 +182,10 @@ internal static class RolePortraitCache
                 {
                     int width = cellWidth == 0 ? sheet.width : cellWidth;
                     int height = cellHeight == 0 ? sheet.height : cellHeight;
-                    // Frame zero is the top-left cell, but Unity reads pixel rows from the bottom.
-                    if (width <= sheet.width && height * rows == sheet.height)
+                    // Frame zero is the leftmost cell of the style row. Unity reads rows bottom-up.
+                    if ((uint)row < (uint)rows && width <= sheet.width && height * rows == sheet.height)
                     {
-                        Color[] frame = sheet.GetPixels(0, (rows - 1) * height, width, height);
+                        Color[] frame = sheet.GetPixels(0, (rows - 1 - row) * height, width, height);
                         var pixels = new Color32[frame.Length];
                         for (int i = 0; i < frame.Length; i++) pixels[i] = frame[i];
                         portrait = Crop(pixels, width, height);
@@ -190,22 +195,223 @@ internal static class RolePortraitCache
         }
         catch (Exception e) { ReportFailure(e); }
         finally { if (sheet != null) UnityEngine.Object.Destroy(sheet); }
-        Embedded[resource] = portrait;
+        Embedded[cacheKey] = portrait;
         return portrait;
     }
 
-    internal static Sprite FindSprite(GameObject root, bool live = false)
+    internal static Sprite FindSprite(GameObject root, bool live = false) =>
+        FindBodyRenderer(root, live, needSprite: true)?.sprite;
+
+    private static SpriteRenderer FindBodyRenderer(GameObject root, bool live, bool needSprite)
     {
-        if (root == null) return null;
-        SpriteRenderer main = root.GetComponent<SpriteRenderer>();
-        if (main != null && main.enabled && main.sprite != null) return main.sprite;
+        if (!Il2CppFastRead.IsLive(root)) return null;
+#if KTC_GAME_248 || KTC_GAME_250
+        ShadufWorker shaduf = root.GetComponentInChildren<ShadufWorker>(!live);
+        if (Il2CppFastRead.IsLive(shaduf))
+        {
+            Animator animator = shaduf._animator;
+            // The rig includes the irrigation lever. Never search outside the worker's animator branch.
+            return Il2CppFastRead.IsLive(animator)
+                ? FindBodyInChildren(animator.gameObject, live, needSprite) : null;
+        }
+#endif
+        SpriteRenderer renderer = root.GetComponent<Character>()?.spriteFX?.Renderer;
+        if (IsBodyRenderer(renderer, live, needSprite)) return renderer;
+        renderer = root.GetComponent<WarriorGhostLeader>()?._spriteFX?.Renderer;
+        if (IsBodyRenderer(renderer, live, needSprite)) return renderer;
+        renderer = root.GetComponent<Archer>()?._spriteRenderer;
+        if (IsBodyRenderer(renderer, live, needSprite)) return renderer;
+        renderer = root.GetComponent<SpriteRenderer>();
+        return IsBodyRenderer(renderer, live, needSprite) ? renderer : FindBodyInChildren(root, live, needSprite);
+    }
+
+    private static SpriteRenderer FindBodyInChildren(GameObject root, bool live, bool needSprite)
+    {
         var renderers = root.GetComponentsInChildren<SpriteRenderer>(!live);
         for (int i = 0; renderers != null && i < renderers.Length; i++)
         {
             SpriteRenderer renderer = renderers[i];
-            if (renderer != null && renderer.enabled && renderer.sprite != null) return renderer.sprite;
+            if (IsBodyRenderer(renderer, live, needSprite)) return renderer;
         }
         return null;
+    }
+
+    private static bool IsBodyRenderer(SpriteRenderer renderer, bool live, bool needSprite)
+    {
+        if (!Il2CppFastRead.IsLive(renderer) || (live && !Il2CppFastRead.RendererEnabled(renderer))) return false;
+        string name = renderer.name;
+        if (IsPropOrFxRenderer(name) || (!live && needSprite && HasMarker(name, "slash"))) return false;
+        Sprite sprite = renderer.sprite;
+        if (!Il2CppFastRead.IsLive(sprite)) return !needSprite;
+        string spriteName = sprite.name;
+        return !IsPropOrFxSprite(spriteName) && (live || !needSprite || !HasMarker(spriteName, "slash"));
+    }
+
+    private static bool IsPropOrFxRenderer(string name) =>
+        (HasMarker(name, "shaduf") && !HasMarker(name, "worker"))
+        || IsPropOrFxSprite(name);
+
+    private static bool IsPropOrFxSprite(string name) =>
+        HasMarker(name, "lever") || HasMarker(name, "beam") || HasMarker(name, "bucket")
+        || HasMarker(name, "water") || HasMarker(name, "splash") || HasMarker(name, "shadow")
+        || HasMarker(name, "glow") || HasMarker(name, "outline") || HasMarker(name, "indicator")
+        || HasMarker(name, "coin");
+
+    private static bool HasMarker(string name, string marker) =>
+        name?.Contains(marker, StringComparison.OrdinalIgnoreCase) == true;
+
+    private static Sprite FindPrefabSprite(string key, int biome)
+    {
+        int styleIndex = key switch
+        {
+            "follower.medieval" => KnightStylePanelCore.MedievalStyle,
+            "follower.deadlands" or "crossbowman" => KnightStylePanelCore.DeadlandsStyle,
+            "follower.shogun" => KnightStylePanelCore.ShogunStyle,
+            "follower.greece" => KnightStylePanelCore.GreeceStyle,
+            "follower.norse" => KnightStylePanelCore.NorseStyle,
+            "follower.egypt" => KnightStylePanelCore.EgyptStyle,
+            _ => -1
+        };
+        if (styleIndex >= 0)
+        {
+            RuntimeAnimatorController controller = PatchRoles_KnightStyle.GetSoldierController(styleIndex);
+            GameObject reference = Resources.Load<GameObject>(CharacterPath + "Archer");
+            if (!Il2CppFastRead.IsLive(reference)) reference = ResolvePrefab("archer", biome);
+            if (!Il2CppFastRead.IsLive(controller) && key == "crossbowman")
+            {
+                var loaded = Resources.FindObjectsOfTypeAll<RuntimeAnimatorController>();
+                for (int i = 0; i < loaded.Length; i++)
+                {
+                    RuntimeAnimatorController candidate = loaded[i];
+                    if (!Il2CppFastRead.IsLive(candidate) || candidate.name != "archer_soldier_deadlands") continue;
+                    controller = candidate;
+                    break;
+                }
+            }
+            Sprite soldier = SampleIdleSprite(controller, reference, key);
+            if (Il2CppFastRead.IsLive(soldier) || key != "follower.norse") return soldier;
+            // This native prefab has the correct soldier look even without the style table.
+            GameObject norse = Resources.Load<GameObject>(CharacterPath + "Norselands/Archer_Soldier_norselands");
+            return FindSprite(norse) ?? SampleIdleSprite(ControllerOf(FindAnimator(norse)), norse, key);
+        }
+
+        GameObject prefab = ResolvePrefab(key, biome);
+        if (!Il2CppFastRead.IsLive(prefab)) return null;
+        Sprite sprite = FindSprite(prefab);
+        if (Il2CppFastRead.IsLive(sprite))
+        {
+            if (key is not ("ninja.attack" or "ninja.fisher")) return sprite;
+            Ninja ninja = prefab.GetComponent<Ninja>();
+            bool fisher = key == "ninja.fisher";
+            string pose = sprite.name;
+            if (Il2CppFastRead.IsLive(ninja) && ninja._isFisher == fisher
+                && (fisher || !HasMarker(pose, "fish")) && !RolePortraitLayout.IsTransientPose(pose)) return sprite;
+        }
+        return SampleIdleSprite(ControllerOf(FindAnimator(prefab)), prefab, key);
+    }
+
+    private static Animator FindAnimator(GameObject root)
+    {
+        if (!Il2CppFastRead.IsLive(root)) return null;
+#if KTC_GAME_248 || KTC_GAME_250
+        ShadufWorker shaduf = root.GetComponentInChildren<ShadufWorker>(true);
+        if (Il2CppFastRead.IsLive(shaduf))
+            return shaduf._animator;
+#endif
+        Animator animator = root.GetComponent<WarriorGhostLeader>()?._animator
+            ?? root.GetComponent<WarriorGhost>()?._animator
+            ?? root.GetComponent<Cat>()?.animator
+            ?? root.GetComponent<Ninja>()?._animator
+            ?? root.GetComponent<Archer>()?._animator;
+        return Il2CppFastRead.IsLive(animator) ? animator : root.GetComponentInChildren<Animator>(true);
+    }
+
+    private static RuntimeAnimatorController ControllerOf(Animator animator) =>
+        Il2CppFastRead.IsLive(animator) ? animator.runtimeAnimatorController : null;
+
+    private static Sprite SampleIdleSprite(RuntimeAnimatorController controller, GameObject referenceRoot, string key)
+    {
+        if (!Il2CppFastRead.IsLive(controller)) return null;
+        AnimationClip clip = PickIdleClip(controller, key);
+        if (!Il2CppFastRead.IsLive(clip)) return null;
+
+        Animator animator = FindAnimator(referenceRoot);
+        SpriteRenderer body = FindBodyRenderer(referenceRoot, live: false, needSprite: false);
+        var path = new List<string>();
+        if (Il2CppFastRead.IsLive(body) && Il2CppFastRead.IsLive(referenceRoot)
+            && (!Il2CppFastRead.IsLive(animator) || !TryGetPath(body.transform, animator.transform, path)))
+            TryGetPath(body.transform, referenceRoot.transform, path);
+
+        GameObject scratchRoot = null;
+        try
+        {
+            // Recreate the binding path only. Never instantiate a gameplay prefab or run its callbacks.
+            scratchRoot = new GameObject("KEM_PortraitSample") { hideFlags = HideFlags.HideAndDontSave };
+            Transform target = scratchRoot.transform;
+            for (int i = path.Count - 1; i >= 0; i--)
+            {
+                var child = new GameObject(path[i]) { hideFlags = HideFlags.HideAndDontSave };
+                child.transform.SetParent(target, false);
+                target = child.transform;
+            }
+
+            Sprite sampled = SampleAt(scratchRoot, target.gameObject, clip);
+            // Some overrides place their sprite binding on the animator root.
+            return sampled ?? (path.Count == 0 ? null : SampleAt(scratchRoot, scratchRoot, clip));
+        }
+        finally
+        {
+            if (Il2CppFastRead.IsLive(scratchRoot)) UnityEngine.Object.Destroy(scratchRoot);
+        }
+    }
+
+    private static Sprite SampleAt(GameObject scratchRoot, GameObject target, AnimationClip clip)
+    {
+        SpriteRenderer renderer = target.AddComponent<SpriteRenderer>();
+        // Destroy is deferred, so keep the scratch renderer invisible even if the clip animates enabled.
+        Il2CppFastRead.RendererSetForceRenderingOff(renderer, true);
+        clip.SampleAnimation(scratchRoot, 0f);
+        Sprite sprite = renderer.sprite;
+        if (!Il2CppFastRead.IsLive(sprite)) return null;
+        string name = sprite.name;
+        return !IsPropOrFxSprite(name) && !HasMarker(name, "slash") ? sprite : null;
+    }
+
+    private static bool TryGetPath(Transform target, Transform root, List<string> path)
+    {
+        for (Transform current = target; Il2CppFastRead.IsLive(current); current = current.parent)
+        {
+            if (current.Pointer == root.Pointer) return true;
+            path.Add(current.name);
+        }
+        path.Clear();
+        return false;
+    }
+
+    private static AnimationClip PickIdleClip(RuntimeAnimatorController controller, string key)
+    {
+        // Resolve against the base binding when the biome provides a soldier override.
+        // Sampling the original clip would render the base medieval look.
+        var overrides = controller.TryCast<AnimatorOverrideController>();
+        RuntimeAnimatorController baseController = Il2CppFastRead.IsLive(overrides) ? overrides.runtimeAnimatorController : null;
+        bool useOverrides = Il2CppFastRead.IsLive(baseController);
+        var clips = (useOverrides ? baseController : controller).animationClips;
+        AnimationClip best = null;
+        int bestScore = 0;
+        for (int i = 0; clips != null && i < clips.Length; i++)
+        {
+            AnimationClip original = clips[i];
+            if (!Il2CppFastRead.IsLive(original)) continue;
+            AnimationClip clip = useOverrides ? overrides[original] : original;
+            if (!Il2CppFastRead.IsLive(clip)) clip = original;
+            string name = clip.name;
+            bool overridden = clip.Pointer != original.Pointer;
+            int score = RolePortraitLayout.ScorePortraitClip(key, name, original.name, overridden);
+            if (score <= bestScore) continue;
+            bestScore = score;
+            best = clip;
+        }
+        return best;
     }
 
     private static GameObject ResolvePrefab(string key, int biome)
@@ -217,13 +423,13 @@ internal static class RolePortraitCache
         switch (key)
         {
             case "pet.dog": return holder?.dogPrefab?.gameObject;
-            case "pet.cat_norse": return holder?.catPrefab?.gameObject
-                ?? Resources.Load<GameObject>(CharacterPath + "Norselands/Cat_norselands");
-            case "pet.cat_egypt": return Resources.Load<GameObject>(CharacterPath + "Norselands/Cat_egypt");
+            case "pet.cat_norse": return FindCatPrefab(holder, egypt: false);
+            case "pet.cat_egypt": return FindCatPrefab(holder, egypt: true);
             case "animal.deer": return Resources.Load<GameObject>(biome == 1 ? "Prefabs/Wildlife/Deer_bamboo" : "Prefabs/Wildlife/Deer");
-            case "follower.norse": return Resources.Load<GameObject>(CharacterPath + "Norselands/Archer_Soldier_norselands");
-            case "summon.ghost_greece": return Resources.Load<GameObject>(CharacterPath + "Greece/Warrior_Ghost_Greece");
-            case "summon.ghost_norse": return Resources.Load<GameObject>(CharacterPath + "Norselands/Warrior_Ghost_norselands");
+            case "summon.ghost_knight_greece": return FindGhostPrefab<WarriorGhostLeader>("Greece/Warrior_Ghost_Leader_Greece", "Greece");
+            case "summon.ghost_archer_greece": return FindGhostPrefab<WarriorGhost>("Greece/Warrior_Ghost_Greece", "Greece");
+            case "summon.ghost_knight_norse": return FindGhostPrefab<WarriorGhostLeader>("Norselands/Warrior_Ghost_Leader_norselands", "Norse");
+            case "summon.ghost_archer_norse": return FindGhostPrefab<WarriorGhost>("Norselands/Warrior_Ghost_norselands", "Norse");
             case "summon.anubis_egypt": return Resources.Load<GameObject>(CharacterPath + "Egypt/Anubis_Warrior_egypt");
         }
 
@@ -235,10 +441,8 @@ internal static class RolePortraitCache
             "worker" => "Worker",
             "peasant" => "Peasant",
             "farmer" => "Farmer",
-            // Follower looks come from the soldier animator override on a live Archer.
             "archer" => "Archer",
             "banker" or "assistant" => "Banker",
-            "crossbowman" => "Crossbowman",
             "pikeman" => "Pikeman",
             "shaduf" => "ShadufWorker",
             "javelin" => "JavelinThrower",
@@ -257,6 +461,16 @@ internal static class RolePortraitCache
         if (holder != null && holder.tagCharacterPairs != null
             && holder.tagCharacterPairs.TryGetValue(tag, out Character character) && character != null)
             prefab = character.gameObject;
+
+#if KTC_GAME_248 || KTC_GAME_250
+        if (key == "shaduf.egypt")
+        {
+            GameObject shaduf = FindBiomePrefab(6, "ShadufWorker");
+            if (Il2CppFastRead.IsLive(shaduf)) return shaduf;
+            if (Il2CppFastRead.IsLive(prefab)) return prefab;
+            return FindLoadedRoot<ShadufWorker>(static (_, _) => true);
+        }
+#endif
 
         if (requestedBiome >= 0)
         {
@@ -281,12 +495,65 @@ internal static class RolePortraitCache
             };
             prefab = Resources.Load<GameObject>(CharacterPath + path);
         }
-        if (role == "ninja" && (prefab == null || prefab.GetComponent<Ninja>()?._isFisher != (variant == "fisher")))
-            return null;
-        // The base Ninja prefab's serialized sprite is a slash frame.
-        if (role == "ninja" && FindSprite(prefab)?.name.IndexOf("slash", StringComparison.OrdinalIgnoreCase) >= 0)
-            return null;
         return prefab;
+    }
+
+    private static GameObject FindGhostPrefab<T>(string path, string world) where T : Component
+    {
+        GameObject prefab = Resources.Load<GameObject>(CharacterPath + path);
+        return Il2CppFastRead.IsLive(prefab) ? prefab
+            : FindLoadedRoot<T>((_, root) =>
+            {
+                string name = root.name;
+                return HasMarker(name, world) && !HasMarker(name, "Anubis");
+            });
+    }
+
+    private static GameObject FindCatPrefab(Holder holder, bool egypt)
+    {
+        GameObject root = Resources.Load<GameObject>(CharacterPath
+            + (egypt ? "Norselands/Cat_egypt" : "Norselands/Cat_norselands"));
+        if (CatMatches(root?.GetComponent<Cat>(), root, egypt)) return root;
+
+        root = FindBiomePrefab(egypt ? 6 : 3, "Cat");
+        if (CatMatches(root?.GetComponent<Cat>(), root, egypt)) return root;
+
+        Cat cat = holder?.catPrefab;
+        root = Il2CppFastRead.IsLive(cat) ? cat.gameObject : null;
+        if (CatMatches(cat, root, egypt)) return root;
+        return FindLoadedRoot<Cat>((candidate, candidateRoot) => CatMatches(candidate, candidateRoot, egypt));
+    }
+
+    private static bool CatMatches(Cat cat, GameObject root, bool egypt)
+    {
+        if (!Il2CppFastRead.IsLive(cat) || !Il2CppFastRead.IsLive(root)) return false;
+        RuntimeAnimatorController controller = ControllerOf(cat.animator);
+        string controllerName = Il2CppFastRead.IsLive(controller) ? controller.name : null;
+        string rootName = root.name;
+        bool rootEgypt = HasMarker(rootName, "egypt"), rootNorse = HasMarker(rootName, "norse");
+        bool controllerEgypt = HasMarker(controllerName, "egypt");
+        if (egypt) return rootEgypt || (!rootNorse && controllerEgypt);
+        if (rootEgypt || controllerEgypt) return false;
+        if (rootNorse || HasMarker(controllerName, "norse") || !root.scene.IsValid()) return true;
+        // An opaque live name may be a renamed farm cat. Do not guess its breed for the cache.
+        Sprite sprite = FindSprite(root, live: true);
+        return Il2CppFastRead.IsLive(sprite) && HasMarker(sprite.name, "norse") && !HasMarker(sprite.name, "egypt");
+    }
+
+    private static GameObject FindLoadedRoot<T>(Func<T, GameObject, bool> matches) where T : Component
+    {
+        var candidates = Resources.FindObjectsOfTypeAll<T>();
+        GameObject instance = null;
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            T candidate = candidates[i];
+            if (!Il2CppFastRead.IsLive(candidate)) continue;
+            GameObject root = candidate.gameObject;
+            if (!Il2CppFastRead.IsLive(root) || !matches(candidate, root)) continue;
+            if (!root.scene.IsValid()) return root;
+            instance ??= root;
+        }
+        return instance;
     }
 
     private static GameObject FindHermitPrefab(Holder holder, string key)

@@ -191,6 +191,13 @@ public static class PatchRoles_KnightStyle
         return (uint)styleIndex < StyleCount && AvailableStyles.Contains(styleIndex);
     }
 
+    internal static RuntimeAnimatorController GetSoldierController(int styleIndex)
+    {
+        if ((uint)styleIndex >= StyleCount) return null;
+        if (SoldierControllers[styleIndex] == null) EnsureStyleAssets();
+        return SoldierControllers[styleIndex];
+    }
+
     /// <summary>
     /// 解析本版本的骑士与士兵控制器。先查已加载资产，再查各 biome 的换皮表。
     /// 北境骑士从换皮 prefab 的根 Animator 解析，未命中再加载确切的 prefab 路径。

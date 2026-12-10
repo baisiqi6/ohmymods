@@ -1,4 +1,5 @@
 using KingdomEnhancedMod;
+using System.Text.RegularExpressions;
 
 static void Check(bool condition, string message)
 {
@@ -7,6 +8,35 @@ static void Check(bool condition, string message)
 
 static void Near(float expected, float actual, string message)
     => Check(MathF.Abs(expected - actual) <= 0.001f, $"{message}: expected {expected}, got {actual}");
+
+static string ReadSource(string path)
+{
+    var directory = new DirectoryInfo(AppContext.BaseDirectory);
+    while (directory != null && !File.Exists(Path.Combine(directory.FullName, path)))
+        directory = directory.Parent;
+    return File.ReadAllText(Path.Combine((directory ?? throw new FileNotFoundException(path)).FullName, path));
+}
+
+Check(!FarmMailboxPolicy.IsAlbatrossStyle(0)
+    && FarmMailboxPolicy.IsAlbatrossStyle(1) && FarmMailboxPolicy.IsAlbatrossStyle(2), "mailbox species by style");
+Near(1.35f, FarmMailboxPolicy.SanitizeScaleY(1.35f), "valid scale preserved");
+foreach (float invalid in new[] { 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+    Near(1f, FarmMailboxPolicy.SanitizeScaleY(invalid), "invalid scale falls back to unit Y");
+string mailboxRuntime = ReadSource("il2cpp/FarmMailboxRuntime.cs");
+string scaleRuntime = ReadSource("il2cpp/RoleScaleRuntime.cs");
+Check(Regex.IsMatch(mailboxRuntime, @"!slot\.Retiring && !slot\.Retired && Live\(slot\.Root\)\s*&& FarmMailboxPolicy\.IsAlbatrossStyle\(slot\.Style\) == albatross"),
+    "count only live non-retiring slots of the requested species");
+Check(scaleRuntime.Contains("CountLiveSpecies(albatross: false)") && scaleRuntime.Contains("CountLiveSpecies(albatross: true)"),
+    "both species count routes are registered");
+Check(scaleRuntime.Contains("FarmMailboxPolicy.IsAlbatrossStyle(style) ? FarmAlbatrossKey : FarmPigeonKey"),
+    "mailbox scale provider routes by species");
+Check(Regex.IsMatch(mailboxRuntime, @"slot\.Actor\.Tick\(dt\);\s*Render\(slot\);\s*\}\s*else SyncScale\(slot\);"),
+    "pause syncs scale without advancing the actor");
+Check(Regex.IsMatch(mailboxRuntime, @"private static void Render\(MailboxSlot slot\)\s*\{\s*SyncScale\(slot\);"),
+    "render syncs scale at creation and before visibility early-out");
+Check(Regex.IsMatch(mailboxRuntime, @"if \(slot\.LastScaleY == scaleY\) return;[\s\S]*?new Vector3\(1f, scaleY, 1f\)[\s\S]*?TransformSetLocalScale\(slot\.PigeonTransform, scale\)[\s\S]*?slot\.LastScaleY = scaleY;"),
+    "only changed Y triggers one bird transform write");
+Console.WriteLine("PASS mailbox pigeon/albatross routing, live-count guards and paused scale sync");
 
 for (int level = 0; level <= 3; level++)
 {
