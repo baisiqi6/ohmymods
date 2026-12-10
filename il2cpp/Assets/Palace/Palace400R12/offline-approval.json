@@ -4,7 +4,7 @@
   "nativeAccepted": false,
   "approvedUTC": "2026-10-23T16:56:54.469539+00:00",
   "layoutSHA256": "b6f783791d9039001ebb95b00bfa6e294b9e90628504b0ecf9e3662f0f517cda",
-  "registrySemanticSHA256": "1d2fbc13f246ce60c02fe8834291433134889490c70a9dbc71d266fc4d7a65eb",
+  "registrySemanticSHA256": "639f34396ea07fb21a8b3a3b208667719a8086562bb90452ff1087e61658eec2",
   "assetSHA256": {
     "cargo-granary": "49ba0389c3839d92235d3c789eacbcbbee45e3a7127db1cb781e9aa0cbce9c70",
     "central-palace-gate": "81e76d439b6bd331b77190cbb3a7f96385f8660403955329d0c97a15bd3baf64",
@@ -35,7 +35,7 @@
     "palace-west-wing-court": "50b49ce56d4b1f01a60519de7263f63cec93226c783f655751e4ca6e925206af",
     "theatre-front-seats": "10ec01206f3ff1ca9d8875c0e38207a8bfcc0c2fcc3e03fbcfea2b5ae4f357d2",
     "well-quarter-bookshop": "ff3220f211693342d22b341680e44e142031d1d23f993c3b2b889a50a7797150",
-    "well-quarter-house-shop": "a8513a94a0fdad526d8eb7a23c4e238d9118c4d8d148ed0c32df477dba5946c7",
+    "well-quarter-house-shop": "9f1ee1141af4c18f587a7440616fa6b6c9026d73aa0684da3209c1eea3076cfa",
     "well-quarter-draw-well": "b96be78b5eb05315d319330c105507b022dbe0e7dcaca6ca208fe9beee3024e9",
     "well-quarter-residential-gate": "cd5d7d6d3f70253087030b6c3f911f236323a285ab2b448683d588762dd2ca0d",
     "nursery-trellis-court": "963b3d00b9488c389313d6414bba943d591404713efcc0c632b2bee7be37711e",
@@ -129,6 +129,9 @@
     {
       "path": "review/GLM-production-data-disposition.md",
       "SHA256": "1d78458aa920316fd8a8c1c10472f18d0ca2294ba3c0adf8357f00f543c6900f"
+    },
+    {
+      "note": "2026-12-09 用户第二关通过风格 B 井坊店铺（Issue #403），替换 R12 原图；非 Astra 图审"
     }
   ],
   "reviewPathsAreAuthoringEvidenceNotRuntimeDependencies": true,

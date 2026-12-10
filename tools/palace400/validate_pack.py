@@ -52,6 +52,7 @@ def validate(root,require_offline_ready=False):
     if digest(root/'palette.json')!=registry['paletteSHA256']:raise ValueError('Palette pin mismatch')
     palette=json.loads((root/'palette.json').read_text())
     allowed_colours={tuple(c) for c in palette['rgb']}
+    allowed_colours.update(tuple(c) for c in palette.get('styleB', {}).get('rgb', []))
     if layout['worldDomain']!=[-200,200] or layout['pixelsPerUnitDesign']!=32:raise ValueError('Wrong physical design domain')
     if layout['designStreetReferenceY']!=224 or layout['designXAxis']['gateAxisPixelX']!=6420:raise ValueError('Wrong R12 design origin')
     assets=registry['assets'];byid={a['id']:a for a in assets}
