@@ -1,0 +1,58 @@
+Kingdom Enhanced Mod 11.4.0 — Windows 2.5.1 x64 (Unity 6000.3.8f1)
+
+本批在上一正式版 v11.3.0 基础上新增 F5 独立「缩放」标签页（80 项按世界细粒度立绘滑块）与多行自适应面板、农场 54 帧信鸽+信天翁双物种、跨世界纯增量举旗后排、农舍猫卡跑修复与希腊/埃及双品种混养、主城银行家 200 金币高速取款、重盾宝石格挡特效，并合入 Wave A~B6 六轮深度 IL2CPP 帧率与 GC 优化，按整批最高变更类型递增一次 MINOR 为 11.4.0。
+仅适用于 Windows 2.5.1 x64（Unity 6000.3.8f1 / Metadata v39，沿用 2.5.0 interop 编译线）；不含游戏本体。Mac ARM64 仍使用 v11.0.0，Windows 2.4.3 仍使用 v11.1.0，Windows 2.4.0 保留历史 v10.8.35，Android 不随本批发布。
+
+一、核心新增与玩法升级
+1. F5 面板自适应多行布局 + 全新「缩放」标签页（PC 端第 11 大分区，80 项实时滑块）：
+   - F5 顶部标签栏升级为自适应多行排列，卡片与分区内容按需动态伸缩，解决以往标签过窄与个别功能栏显示不全的问题。
+   - 新增「缩放」独立分区，按角色实际所属世界与外观变体细粒度划分 80 项（覆盖基础职业、远程防线、特殊职业、骑士、召唤与 NPC、MOD 原创 6 大分组），仅调整 Y 轴（0.50x~1.60x，步进 0.025），拖动滑块即时全图生效并自动持久化到 BepInEx\config\KingdomEnhancedMod.RoleScales.json。
+   - 全条目与「骑士」页统一配备等高站姿游戏实景立绘：包含农场信鸽 / 信天翁独立滑块、亡灵骑士与亡灵随从弓手拆分为独立滑块；将水车工匠更名为「灌溉工」并修复立绘；修复希腊/中世纪/死地/幕府随从灰块立绘，并区分埃及与北欧/希腊农场猫立绘。
+2. 农场邮递鸟 54 帧升级（信鸽 + 信天翁双物种与静谧节奏）：
+   - 在原 3 款造型基础上保留 1 款皇家皮邮包大肥鸽、升级 2 款为信天翁形象，每款扩展至 54 帧动画，新增前移啄食、用喙理毛、舒展伸懒腰与信天翁滑翔飞姿；
+   - 地面行动改为更自然的静谧休闲节奏（含 5~12 秒休息缓冲），告别高频机械切动作。
+3. 跨世界纯增量举旗编队（希腊 + 埃及均适用）：
+   - 由原改写式改为纯增量后排：完整保留原版 Formations 阵型、编队增益（currentFormationBuffs）、坐骑/神器换装重载（ReloadFormation）以及希腊多船（FleetBoat）扩展；
+   - 在原版队伍末尾按固定顺位追加：火枪手（最多 3 名）→ 弩手（最多 3 名）→ 英雄弓箭手（每侧最多 1 名），缺员自然收紧不留大空白；站在原生弓手位中的英雄会自动迁入尾槽释放原位。
+4. 农舍猫卡跑/越界修复 + 希腊/埃及双品种混养：
+   - 修复农舍猫因追币、遇怪逃跑、破墙回退以及撞到 Layer 0 空气墙导致的跑出农舍范围与原地无限卡跑（单侧缺墙钳制 + 对齐原生 0.0625 到达阈值 + 约 1.25 秒脱困自愈）。
+   - 希腊与埃及农舍均改为 2 只埃及猫 + 2 只北欧猫双品种混养（埃及旧纯埃及 4 猫存档读取约 5 秒开始检查，优先保留受保护的原生/跟随/持握/玩币中的猫，受阻时可能暂留 3+1 并延后在后续读档收口至 2+2；同步池 ID 固定且隔离重建）。
+5. 主城银行家单次取款提速扩容：
+   - 主城银行家每次吐币目标上限提升至最多 200 金币，吐币间隔缩短至 0.045 秒，与扩容钱袋配合大幅减少等待时间。
+6. 宝石盾卫宝石格挡特效与专项修复：
+   - 重盾成功格挡时触发蓝宝石 / 紫水晶闪光与受击火花特效；
+   - 修复重盾被抓免疫、埃及潜伏者与商店适配、首访 land==0 岛屿首次存档与冷读绑定以及异常恢复保护。
+7. 埃及体验细节修复：
+   - 修复埃及阿努比斯连枷召唤亡灵小队时因预制体卸载自冲突与延迟 Pool.OnDisable 误驱逐导致不出队的问题，并将阿努比斯战士默认缩放微调为 0.775；
+   - 排除潜伏在树上的埃及潜伏者（Lurker），避免弓箭手黄昏/平时误判敌情过早回撤。
+
+二、六轮底层帧率与 GC 优化（Wave A + B2-A/B + B3 + B4 + B5 + B6）
+- 合并高频实体 Update 调度、引入共享每帧世界上下文（FrameWorldContext）与跨四端自校验的零装箱 C++ ICall 直连原语，消除大量 IL2CPP 托管/Boehm 装箱。
+- 常驻人口与日历 HUD 迁移至原生像素字号 uGUI（不再经 localScale 放大，字体清晰锐利且零每帧 OnGUI 垃圾分配）。
+- 彻底清理银行助手、缩放维护（scaleLate）、宝石盾卫（shieldLate / HeavyShieldRuntime）与火枪手视觉热路径：
+  * Windows 2.5.1 埃及后期存档 30 秒稳态白天窗口实测约 77 FPS，银行助手桶 Boehm 堆正增量采样由 3.6~6.0 MB 降至 0.67 MB；
+  * Windows 2.5.1 希腊扩展岛 30 秒实机对比窗口中，整窗 Boehm 堆正增量采样由 266 MB 降至 59~65 MB、Boehm GC 次数由 12 次降至 2~4 次；重盾与火枪视觉监控桶 Boehm 正增量分别由 16.95 MB / 8.41 MB 压至 0.06 MB / 0.004~0.03 MB，所有已监控 Mod 桶合计耗时压至 2.8~3.3 ms/帧。
+
+三、安装与升级说明（务必先备份）
+1. 完全退出游戏，先备份当前实际生效的存档与同一时间点的 Mod 配置：
+   - 标准 Steam 安装：备份原生存档目录 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\
+   - 独立隔离副本（根目录含 ohmymods-local-saves.txt）：先确认标记文件指向的实际目录（通常为副本内 UserSaves\），将该实际存档目录与 ohmymods-local-saves.txt 一并备份；
+   - 若装过旧版 Mod，同时备份游戏目录下的 BepInEx\config\（含 KingdomEnhancedMod.cfg、KingdomEnhancedMod.RoleScales.json、ModSave\ 与 world-profiles.v1.json），确保存档与 Mod 数据时间点一致。
+2. 按你的当前状态选择升级方式：
+   - 【已装 v11.3.0 / v11.2.0 且游戏已升级到 2.5.1】
+     * 若之前就在 2.5.1 跑过 v11.3.0 或 v11.2.0：直接将本包解压覆盖到游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，已有 world-profiles.v1.json、缩放设置与存档均保留。
+     * 若刚从游戏 2.5.0 升到 2.5.1：请先删除旧的 BepInEx\interop\ 与 BepInEx\cache\，再解压本包覆盖，让 BepInEx 首启自动为 2.5.1 重新生成 interop。
+   - 【从 2.4.0 / 2.4.3 (v11.1.0) / 2.4.8 旧版 Mod 升级】
+     请先通过 Steam 将游戏本体更新至 2.5.1，再删除旧的 BepInEx\core\、BepInEx\interop\、BepInEx\cache\、BepInEx\unity-libs\、dotnet\、winhttp.dll、doorstop_config.ini，并务必删除或移走旧的 BepInEx\config\BepInEx.cfg（旧版曾在其中锁定 Unity 6000.0.66 运行库，保留会阻断 2.5.1 首启生成 interop）；仅保留 BepInEx\config\KingdomEnhancedMod.cfg、KingdomEnhancedMod.RoleScales.json（如有）与 BepInEx\config\KingdomEnhancedMod\，再将本包全部文件解压覆盖到游戏根目录。若此前仅存在旧版 KingdomEnhancedMod.cfg 而尚无 world-profiles.v1.json，首次进入某个世界时会按该世界默认预设生成配置档，请在首次进入世界后按 F5 核对总开关及常用项。覆盖后请直接通过 Steam 或 KingdomTwoCrowns.exe 启动，勿继续使用旧版 v11.1.0 的 .cmd 启动器。
+   - 【全新安装】
+     将完整包 KingdomEnhancedMod_v11.4.0_Windows251_x64.zip 内全部文件解压到游戏根目录（与 KingdomTwoCrowns.exe 同级，勿多套一层文件夹），随后通过 Steam 或 KingdomTwoCrowns.exe 启动。
+3. 启动游戏：首次为 2.5.1 生成 BepInEx\interop\ 时预计需等待约 30~60 秒（视电脑配置而定，黑屏/短暂卡顿属正常现象），第二次启动即恢复正常速度。日志应显示 Plugin KingdomEnhancedMod v11.4.0 build=11.4.0。
+4. 完整包内置匹配的 BepInEx 6.0.0-be.793、Doorstop、CoreCLR 6.0.7、Unity 6000.3.8f1 运行库（含离线 6000.3.8.zip）与 KingdomEnhancedMod.dll；不包含游戏本体、个人配置、ModSave、预打包 interop 或任何存档。
+
+四、验证与已知边界
+- 已完成基于 Windows 2.5.1 真实 interop（139 DLL）的 Release 清洁构建（0 警告 0 错误）、Mac 2.4.0 / Win 2.4.3 / Win 2.4.8 / Win 2.5.1 / Android 全 5 路目标编译回归、核心单元测试矩阵（缩放/举旗/农舍猫/重盾/火枪/信箱/帧率观测）以及发版关口独立只读对抗审查。
+- 已在 Windows 2.5.1 独立副本完成埃及后期存档与希腊扩展岛 11 号存档的单机实机加载与帧率验证。
+- 未验边界与后续预告：
+  * 农舍猫 #444 的双品种混养与防卡跑行为已完成桌面+Android 自动化回归与独立盲审，玩家实机长期观察随本版同步展开；
+  * 希腊 500 宽大岛（11 号扩展岛）第 106 天夜晚极端高人口场景（768 个活跃 Mover）中未入表黑箱耗时（含友好巨魔目标查询与原生大群体开销）已定位方向并排入下一轮 Wave B7 专项优化；
+  * Steam 联机双人模式、经典/幕府/死地/北欧长期实玩、Windows 2.5.0 复测与 Steam 首启现场生成 interop 属持续观察范围，不以本批发版宣称覆盖全部未验边界。

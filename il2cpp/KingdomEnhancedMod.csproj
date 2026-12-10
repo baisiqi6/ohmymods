@@ -11,7 +11,7 @@
         <RootNamespace>KingdomEnhancedMod</RootNamespace>
         <Configurations>Debug;Release;BIE6_IL2CPP;BIE6_Mono</Configurations>
         <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-        <Version>11.3.0</Version>
+        <Version>11.4.0</Version>
         <GameInteropDir Condition="'$(GameInteropDir)'==''">E:\Kingdom.Two.Crowns.Call.of.Olympus\Kingdom.Two.Crowns.Build.22992091\BepInEx\interop</GameInteropDir>
         <!-- BepInEx/Harmony/Il2CppInterop core 引用根；默认保留 Windows 开发机路径，Mac 构建可覆盖。 -->
         <KTCModDevLibsDir Condition="'$(KTCModDevLibsDir)'==''">E:\mod-dev\KingdomMod\deps\KTC-ModDevLibs\BIE6_IL2CPP</KTCModDevLibsDir>
