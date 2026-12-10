@@ -13,7 +13,7 @@
 > **2026-10-08 用户授权（正常 Git 交付）**：Agent 完成必要审查与验证后，可自行 commit、push 并创建或更新 PR，无需逐次请求用户授权；只提交本任务拥有的改动，使用独立任务分支。此条替代原先“未获用户明确授权不要 commit”的限制。`merge`、正式发版、写入 Steam 正式目录与修改 `AGENTS.md` 仍须用户明确授权；申请合并 PR 时默认一并确认清理本次任务临时 worktree 与已合入本地分支。
 
 **现行 Operator 与模型路由（2026-12-01，对齐全局 Operator 规则）**：
-- **唯一顶层 Operator**：**Antigravity（Gemini）桌面端**（`ohmymods-总控`、`ohmymods-移动端适配`、`ohmymods-游戏Bug修复`、`ohmymods-游戏素材制作` 4 个常驻会话），由用户直接交互或 Antigravity 一方原生能力（原生定时/内置工作流）驱动；严禁将 Antigravity 注册到 Coordinate / MultiNexus / Discord Bot，也不配置外部程序反向调用或反代 Antigravity。
+- **唯一顶层 Operator**：**Antigravity（Gemini）桌面端**（4 个常驻领域会话 + `ohmymods-总控` 按需通过 `ConversationService/CreateConversation` 开辟的**独立专项功能/修 Bug 会话**），由用户直接交互或 Antigravity 一方原生能力（原生定时/内置工作流）驱动；严禁将 Antigravity 注册到 Coordinate / MultiNexus / Discord Bot，也不配置外部程序反向调用或反代 Antigravity。按需专项会话的完整工具链、并发防踩踏红线、5 路构建与结项回执标准见 [专项 AGY Operator 执行手册](specialist-operator-guide.md)（合并与 Windows 部署统一由 `ohmymods-总控` 串行收口，会话保留与归档由用户自行决定）。
 - **默认实现 Worker**：**Codex（GPT）**（独立 worktree，`--sandbox workspace-write`）。满足任一触发线即默认派单，不由 Operator 硬包代码：① 改动 ≥ 3 个代码/测试文件或单次核心逻辑 > 50 行；② 涉及并发/锁/对象池/存档恢复/状态机/跨模块接口；③ 需要系统性回归或反例测试矩阵。查状态、读日志、纯文档/配置与 ≤ 2 文件 / ≤ 50 行的清晰小修可由 Operator 直接完成。
 - **默认独立只读 Reviewer**：**Codex `gpt-6.2-astra` `high`**（独立新会话，`--sandbox read-only --model gpt-6.2-astra -c model_reasoning_effort="high"`，严禁复用 Worker 会话）；高风险改动或需要异构双审时补充 **OMP `zhipu-coding-plan/glm-5.4` `--thinking=max`**（严格只读 `--no-tools --tools=read,grep,glob --approval-mode=always-ask --no-context-files --no-skills --no-rules`）。
 - **取消旧分时路由与小步盖章仪式**：不再按北京时间分时段切换 Kimi / DeepSeek / 内置 subagent，不再要求对每个小决策事前外派 Kimi 盖章；独立对抗审查聚焦于**重大方案/架构选择、行为契约/存档/跨平台/性能高风险改动、以及发版/安装/回滚关口**。调用外部 CLI 前仍按 `invoke-coding-agents` 现场核验版本与实际模型事件，不静默换模型。
