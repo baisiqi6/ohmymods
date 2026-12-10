@@ -463,54 +463,61 @@ internal sealed class CustomShopLighting : IDisposable
 #else
             if (_policy.Phase != CustomShopLightPhase.Attached || _prop == null) return;
 #endif
-            if (_prop.GetInstanceID() != _propInstanceId || _prop.transform.parent != _owner)
-            {
-                // Another owner adopted/replaced this prop; no subsequent sample or
-                // active write may follow it into that owner's hierarchy.
-                _prop = null; _propInstanceId = 0; _owner = null;
-                _policy.MarkAttachAborted("light-owner-changed"); LogFault(); return;
-            }
-#if IL2CPP
-            if (!Il2CppFastRead.IsLive(_owner))
+#if BIE && IL2CPP && !ANDROID
+            float now = FrameWorldContext.TimeNow;
+#elif IL2CPP
+            float now = Il2CppFastRead.TimeNow();
 #else
-            if (_owner == null)
+            float now = Time.time;
 #endif
-            {
-                // owner 根已被销毁而 Root 未 Dispose：有界可见，不重建、不逐帧日志。
-                Fault("owner-lost");
-                return;
-            }
-#if IL2CPP
-            var op = _policy.Tick(Il2CppFastRead.TimeNow(), canReadWorld);
-#else
-            var op = _policy.Tick(Time.time, canReadWorld);
-#endif
-            if (op != CustomShopLightTickOp.SampleWorld) return;
+            if (_policy.Tick(now, canReadWorld) != CustomShopLightTickOp.SampleWorld) return;
+            if (!StillOwnsProp()) return;
 
             bool lightsOn;
             try { lightsOn = Blender.ShouldLightsBeOn(_prop.transform.position); }
             catch (Exception e)
             {
-#if IL2CPP
-                _policy.SampleFailed(Il2CppFastRead.TimeNow(), "sample-failed:" + e.Message);
-#else
-                _policy.SampleFailed(Time.time, "sample-failed:" + e.Message);
-#endif
+                _policy.SampleFailed(now, "sample-failed:" + e.Message);
                 LogFault();
                 return;
             }
+            // The sampler is native. Re-check identity before the only write this helper owns.
+            if (!StillOwnsProp()) return;
+            _policy.ApplySample(now, lightsOn);
 #if IL2CPP
-            _policy.ApplySample(Il2CppFastRead.TimeNow(), lightsOn);
-            if (Il2CppFastRead.IsLive(_prop) && _prop.activeSelf != lightsOn) _prop.SetActive(lightsOn);
+            if (Il2CppFastRead.ActiveSelf(_prop) != lightsOn) _prop.SetActive(lightsOn);
 #else
-            _policy.ApplySample(Time.time, lightsOn);
-            if (_prop != null && _prop.activeSelf != lightsOn) _prop.SetActive(lightsOn);
+            if (_prop.activeSelf != lightsOn) _prop.SetActive(lightsOn);
 #endif
         }
         catch (Exception e)
         {
             Fault("tick-exception:" + e.Message);
         }
+    }
+
+    private bool StillOwnsProp()
+    {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(_prop)) return false;
+#else
+        if (_prop == null) return false;
+#endif
+        if (_prop.GetInstanceID() != _propInstanceId || _prop.transform.parent != _owner)
+        {
+            // Another owner adopted this prop. Never follow it with a sample or write.
+            _prop = null; _propInstanceId = 0; _owner = null;
+            _policy.MarkAttachAborted("light-owner-changed");
+            LogFault();
+            return false;
+        }
+#if IL2CPP
+        if (Il2CppFastRead.IsLive(_owner)) return true;
+#else
+        if (_owner != null) return true;
+#endif
+        Fault("owner-lost");
+        return false;
     }
 
     /// <summary>清退：销毁自己创建、仍归本 owner 的 prop；幂等；绝不触碰新 owner 的灯。</summary>

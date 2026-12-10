@@ -96,7 +96,9 @@ public static class PatchRoles_Hermit
             // 与「宠物与隐士防抓」子开关相与：子开关关闭时回到原版抓走逻辑（receipt 照常还原 Original）。
             bool enabled = ModConfig.Enabled != null && ModConfig.Enabled.Value
                 && ModConfig.PetGuardEnabled != null && ModConfig.PetGuardEnabled.Value;
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+            bool authority = FrameWorldContext.HasWorldAuth;
+#elif IL2CPP
             bool authority = Il2CppFastRead.HasWorldAuth();
 #else
             bool authority = NetworkBigBoss.HasWorldAuth;
@@ -104,7 +106,9 @@ public static class PatchRoles_Hermit
             bool hasScope = TryScope(out Scope scope);
             bool changed = enabled != _lastEnabled || authority != _lastAuthority || hasScope != _lastHasScope
                 || (hasScope && (scope.WorldPtr != _lastWorld || scope.LayerPtr != _lastLayer || scope.Scene != _lastScene));
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+            float now = FrameWorldContext.UnscaledTime;
+#elif IL2CPP
             float now = Il2CppFastRead.UnscaledTimeNow();
 #else
             float now = Time.unscaledTime;
@@ -135,6 +139,15 @@ public static class PatchRoles_Hermit
     private static bool TryScope(out Scope scope)
     {
         scope = default;
+#if BIE && IL2CPP && !ANDROID
+        var world = FrameWorldContext.World;
+        var game = FrameWorldContext.Game;
+        var layer = FrameWorldContext.Layer;
+        if (!Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(game) || !Il2CppFastRead.IsLive(layer)) return false;
+        IntPtr worldPtr = world.Pointer, layerPtr = layer.Pointer;
+        int scene = FrameWorldContext.SceneHandle(layer);
+        Game.State state = FrameWorldContext.State;
+#else
         Managers managers = Managers.Inst;
 #if IL2CPP
         World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
@@ -154,6 +167,7 @@ public static class PatchRoles_Hermit
         int scene = layer.gameObject.scene.handle;
 #endif
         Game.State state = game.state;
+#endif
         bool knownPause = state == Game.State.Menu && worldPtr == _lastWorld
             && layerPtr == _lastLayer && scene == _lastScene;
         if (state != Game.State.Playing && state != Game.State.NetworkClientPlaying && !knownPause) return false;

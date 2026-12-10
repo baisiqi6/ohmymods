@@ -32,6 +32,15 @@ internal static class CalendarHud
         BankLabel = new(), NextLabel = new(), BankCaptionLabel = new(), GemValueLabel = new(),
         GemCaptionLabel = new(), WallValueLabel = new(), WallCaptionLabel = new();
 
+    internal static bool Visible => Enabled && _valid;
+    internal static long Version { get; private set; }
+    private readonly record struct VisualState(string Day, string Hour, string Season, string Next,
+        string Bank, string Gems, string Wall, Season CurrentSeason, bool HasNext, float Progress);
+    private static VisualState _visual;
+#if BIE && !ANDROID
+    private static bool _showBank;
+#endif
+
     private static bool Enabled => ModConfig.Enabled != null && ModConfig.Enabled.Value
         && ModConfig.ShowCalendarHud != null && ModConfig.ShowCalendarHud.Value;
 
@@ -40,7 +49,14 @@ internal static class CalendarHud
         if (!Enabled) { Clear(); return; }
         try
         {
-            if (UnscaledTimeNow() < _retryAfter) return;
+            float now = UnscaledTimeNow();
+            if (now < _retryAfter) return;
+#if BIE && IL2CPP && !ANDROID
+            World world = FrameWorldContext.World;
+            Director director = FrameWorldContext.Director;
+            Game game = FrameWorldContext.Game;
+            Transform scene = FrameWorldContext.Layer;
+#else
             Managers managers = Managers.Inst;
 #if IL2CPP
             World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
@@ -53,6 +69,7 @@ internal static class CalendarHud
             Game game = managers != null ? managers.game : null;
             Transform scene = world != null ? world.gameLayer : null;
 #endif
+#endif
             // Game has explicit loading/menu states; a title-screen director can still exist.
 #if IL2CPP
             if (!Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(scene) || !Il2CppFastRead.IsLive(director) || !Il2CppFastRead.IsLive(game))
@@ -60,7 +77,9 @@ internal static class CalendarHud
             if (world == null || scene == null || director == null || game == null)
 #endif
             { Clear(); return; }
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+            Game.State state = FrameWorldContext.State;
+#elif IL2CPP
             Game.State state = Il2CppFastRead.GameState(game);
 #else
             Game.State state = game.state;
@@ -74,26 +93,50 @@ internal static class CalendarHud
                 Clear();
                 _world = world.Pointer; _scene = scene.Pointer; _director = director.Pointer;
             }
-            float now = UnscaledTimeNow();
+#if BIE && IL2CPP && !ANDROID
+            bool showBank = FrameWorldContext.Biome >= 0;
+            if (_showBank != showBank) Version++;
+            _showBank = showBank;
+#endif
             if (now < _nextRead) return;
             _nextRead = now + 0.5f;
             // Same source as the main panel; sampled only by this half-second cache, never during Draw.
-            int stashed = GreekBankScope.IsActive
+#if !(BIE && IL2CPP && !ANDROID)
+            bool showBank = GreekBankScope.IsActive;
+#if BIE && !ANDROID
+            if (_showBank != showBank) Version++;
+            _showBank = showBank;
+#endif
+#endif
+            int stashed = showBank
                 ? BankAssistantCoordinator.GetStashedCoinsForPanel() : -1;
             // The coin icon plus the 主城金库 caption already identify the currency; keep the bare number.
             _bankText = stashed < 0 ? "—" : stashed.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
             // issue-199：当前战役储存钻石与日期共用半秒采样，Draw 不读存档/钱包。
+#if BIE && IL2CPP && !ANDROID
+            PatchUI_CalendarGems.Refresh(FrameWorldContext.Kingdom, scene);
+#else
             PatchUI_CalendarGems.Refresh(managers.kingdom, scene);
+#endif
             // issue-86：与 F5 面板同源同格式；Draw 只读本缓存，不查游戏状态。
             _wallText = FormatWallStatus(WallEngineerRuntime.Status);
-            _valid = CalendarReader.TryRead(director, out _snapshot);
-            if (!_valid) return;
+            if (!CalendarReader.TryRead(director, out _snapshot))
+            {
+                _valid = false;
+                return;
+            }
             _dayText = "第 " + _snapshot.TotalDay + " 天";
             _hourText = _snapshot.Hour + " 点";
             _seasonText = SeasonName(_snapshot.CurrentSeason) + " 第 " + _snapshot.SeasonDay + " 天";
             _nextText = _snapshot.HasNextSeason
                 ? SeasonName(_snapshot.NextSeason) + " 第 " + _snapshot.NextSeasonDay + " 天开始"
                 : "下一季未定";
+            var visual = new VisualState(_dayText, _hourText, _seasonText, _nextText,
+                _bankText, PatchUI_CalendarGems.ValueText, _wallText, _snapshot.CurrentSeason,
+                _snapshot.HasNextSeason, _snapshot.Progress);
+            if (!_valid || visual != _visual) Version++;
+            _visual = visual;
+            _valid = true;
         }
         catch (Exception ex) { Clear(); _retryAfter = UnscaledTimeNow() + 1f; LogOnce(ex); }
     }
@@ -110,7 +153,9 @@ internal static class CalendarHud
 
     private static float UnscaledTimeNow()
     {
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        return FrameWorldContext.UnscaledTime;
+#elif IL2CPP
         return Il2CppFastRead.UnscaledTimeNow();
 #else
         return Time.unscaledTime;
@@ -148,62 +193,12 @@ internal static class CalendarHud
             GUI.enabled = true;
 #endif
             GUI.depth = -20;
-            // Other worlds retain the calendar without the Greek treasury extension.
-            bool showBank = GreekBankScope.IsActive;
-            float width = showBank ? Width : 650f;
 #if IL2CPP
             int screenWidth = Il2CppFastRead.ScreenWidth(), screenHeight = Il2CppFastRead.ScreenHeight();
 #else
             int screenWidth = Screen.width, screenHeight = Screen.height;
 #endif
-#if IL2CPP
-            float scale = Il2CppFastRead.ClampF(Il2CppFastRead.MinF(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f);
-            scale = Il2CppFastRead.MinF(scale, Il2CppFastRead.MaxF(1f, screenWidth - 24f) / width);
-            float x = MathF.Round((screenWidth / scale - width) * 0.5f);
-#else
-            float scale = Mathf.Clamp(Mathf.Min(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f);
-            scale = Mathf.Min(scale, Mathf.Max(1f, screenWidth - 24f) / width);
-            float x = Mathf.Round((screenWidth / scale - width) * 0.5f);
-#endif
-            const float y = 12f;
-#if IL2CPP
-            Il2CppFastRead.GuiMatrix = Il2CppFastRead.ScaleMatrix(scale);
-#else
-            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
-#endif
-            // Floating overlay: no panel frame, no background, no divider — just text, icons, track.
-            // Row 1 (primary, ~18px): day | clock+hour | current season | separator | coin+balance.
-            Label(x + 14, y + 6, 96, 22, DayLabel, _dayText, _large, Gold);
-            Icon(4, x + 112, y + 7, 16, Muted);
-            Label(x + 134, y + 6, 50, 22, HourLabel, _hourText, _number, Ivory);
-            int season = SeasonIndex(_snapshot.CurrentSeason);
-            Color currentColor = season >= 0 ? SeasonColors[season] : Muted;
-            if (season >= 0) Icon(season, x + 196, y + 8, 16, currentColor);
-            Label(x + 218, y + 6, 158, 22, SeasonLabel, _seasonText, _number, currentColor);
-            if (showBank)
-            {
-                Icon(6, x + 400, y + 8, 16, Gold);
-                Label(x + 424, y + 6, 114, 22, BankLabel, _bankText, _number, Gold);
-            }
-            // Row 2 (secondary, ~12px): next season | progress track | bank caption.
-            Label(x + 14, y + 31, 205, 20, NextLabel, _nextText, _small, Ivory);
-            Line(x + 236, y + 39, 136, 3, new Color(1, 1, 1, 0.12f));
-            if (_snapshot.HasNextSeason)
-#if IL2CPP
-                Line(x + 236, y + 39, 136 * Il2CppFastRead.Clamp01F(_snapshot.Progress), 3, currentColor);
-#else
-                Line(x + 236, y + 39, 136 * Mathf.Clamp01(_snapshot.Progress), 3, currentColor);
-#endif
-            if (showBank) Label(x + 400, y + 31, 132, 20, BankCaptionLabel, "主城金库", _small, Muted);
-            // 储存钻石独立于主城金库：共享战役库存只显示一次，不合计本机钱包。
-            float gemX = x + width - 264f;
-            Icon(7, gemX, y + 8, 16, GemTint);
-            Label(gemX + 24, y + 6, 108, 22, GemValueLabel, PatchUI_CalendarGems.ValueText, _number, GemTint);
-            Label(gemX, y + 31, 132, 20, GemCaptionLabel, PatchUI_CalendarGems.CaptionText, _small, Ivory);
-            // issue-86 外墙耐久列：值在上行、标题在下行，占用原日历右侧新增的 132px 列。
-            float wallX = x + width - 132f;
-            Label(wallX + 14, y + 6, 104, 22, WallValueLabel, _wallText, _number, Gold);
-            Label(wallX + 14, y + 31, 104, 20, WallCaptionLabel, "外墙耐久上限", _small, Muted);
+            Paint(screenWidth, screenHeight, GreekBankScope.IsActive);
         }
         catch (Exception ex) { _valid = false; _retryAfter = UnscaledTimeNow() + 1f; LogOnce(ex); }
         finally
@@ -220,6 +215,106 @@ internal static class CalendarHud
         }
     }
 
+#if BIE && !ANDROID
+    internal static void PaintOverlay(HudUguiOverlay.View view, int screenWidth, int screenHeight)
+    {
+        EnsureTextures();
+        Paint(screenWidth, screenHeight, _showBank, view);
+    }
+#endif
+
+    private static void Paint(int screenWidth, int screenHeight, bool showBank
+#if BIE && !ANDROID
+        , HudUguiOverlay.View view = null
+#endif
+        )
+    {
+        float width = showBank ? Width : 650f;
+        float scale = Math.Min(Math.Clamp(Math.Min(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f),
+            Math.Max(1f, screenWidth - 24f) / width);
+        float x = MathF.Round((screenWidth / scale - width) * 0.5f);
+        const float y = 12f;
+#if BIE && !ANDROID
+        if (view != null) view.Begin(scale);
+        else
+#endif
+#if IL2CPP
+            Il2CppFastRead.GuiMatrix = Il2CppFastRead.ScaleMatrix(scale);
+#else
+            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
+#endif
+        // Floating overlay: no panel frame, no background, no divider — just text, icons, track.
+        // Row 1 (primary, ~18px): day | clock+hour | current season | separator | coin+balance.
+        Text(x + 14, y + 6, 96, 22, DayLabel, _dayText, _large, 18, Gold);
+        Picture(4, x + 112, y + 7, 16, Muted);
+        Text(x + 134, y + 6, 50, 22, HourLabel, _hourText, _number, 17, Ivory);
+        int season = SeasonIndex(_snapshot.CurrentSeason);
+        Color currentColor = season >= 0 ? SeasonColors[season] : Muted;
+        if (season >= 0) Picture(season, x + 196, y + 8, 16, currentColor);
+        Text(x + 218, y + 6, 158, 22, SeasonLabel, _seasonText, _number, 17, currentColor);
+        if (showBank)
+        {
+            Picture(6, x + 400, y + 8, 16, Gold);
+            Text(x + 424, y + 6, 114, 22, BankLabel, _bankText, _number, 17, Gold);
+        }
+        // Row 2 (secondary, ~12px): next season | progress track | bank caption.
+        Text(x + 14, y + 31, 205, 20, NextLabel, _nextText, _small, 12, Ivory);
+        Bar(x + 236, y + 39, 136, 3, new Color(1, 1, 1, 0.12f));
+        if (_snapshot.HasNextSeason)
+            Bar(x + 236, y + 39, 136 * Math.Clamp(_snapshot.Progress, 0f, 1f), 3, currentColor);
+        if (showBank) Text(x + 400, y + 31, 132, 20, BankCaptionLabel, "主城金库", _small, 12, Muted);
+        // 储存钻石独立于主城金库：共享战役库存只显示一次，不合计本机钱包。
+        float gemX = x + width - 264f;
+        Picture(7, gemX, y + 8, 16, GemTint);
+        Text(gemX + 24, y + 6, 108, 22, GemValueLabel, PatchUI_CalendarGems.ValueText, _number, 17, GemTint);
+        Text(gemX, y + 31, 132, 20, GemCaptionLabel, PatchUI_CalendarGems.CaptionText, _small, 12, Ivory);
+        // issue-86 外墙耐久列：值在上行、标题在下行，占用原日历右侧新增的 132px 列。
+        float wallX = x + width - 132f;
+        Text(wallX + 14, y + 6, 104, 22, WallValueLabel, _wallText, _number, 17, Gold);
+        Text(wallX + 14, y + 31, 104, 20, WallCaptionLabel, "外墙耐久上限", _small, 12, Muted);
+#if BIE && !ANDROID
+        view?.End();
+#endif
+
+        void Text(float left, float top, float w, float h, CachedLabel label, string text, GUIStyle style, int size, Color color)
+        {
+#if BIE && !ANDROID
+            if (view != null)
+            {
+                view.Label(left, top, w, h, text, FitSize(size, w, TextUnits(text)), color);
+                return;
+            }
+#endif
+            Label(left, top, w, h, label, text, style, color);
+        }
+
+        void Picture(int index, float left, float top, float size, Color tint)
+        {
+#if BIE && !ANDROID
+            if (view != null) { view.Image(left, top, size, size, Icons[index], tint); return; }
+#endif
+            Icon(index, left, top, size, tint);
+        }
+
+        void Bar(float left, float top, float w, float h, Color tint)
+        {
+#if BIE && !ANDROID
+            if (view != null) { view.Image(left, top, w, h, _white, tint); return; }
+#endif
+            Line(left, top, w, h, tint);
+        }
+    }
+
+    private static float TextUnits(string text)
+    {
+        float units = 0f;
+        foreach (char c in text) units += c > 127 ? 1f : c == ' ' ? 0.3f : 0.65f;
+        return units;
+    }
+
+    private static int FitSize(int size, float width, float units)
+        => Math.Min(size, Math.Max(10, (int)MathF.Floor((width - 4f) / Math.Max(1f, units))));
+
     private sealed class CachedLabel
     {
         private string _text;
@@ -232,11 +327,9 @@ internal static class CalendarHud
             if (_content != null && ReferenceEquals(_text, text)) return _content;
             if (_content == null || !string.Equals(_text, text, StringComparison.Ordinal))
             {
-                float units = 0f;
-                foreach (char c in text) units += c > 127 ? 1f : c == ' ' ? 0.3f : 0.65f;
                 if (_content == null) _content = new GUIContent(text);
                 else _content.text = text;
-                Units = units;
+                Units = TextUnits(text);
             }
             // Tick can produce an equal string instance. Remember it for future repaints.
             _text = text;
@@ -256,10 +349,10 @@ internal static class CalendarHud
         // Keep unusually long reign dates and bank balances inside their own columns without allocating styles.
 #if IL2CPP
         int originalSize = Il2CppFastRead.StyleFontSize(style);
-        Il2CppFastRead.SetStyleFontSize(style, Math.Min(originalSize, Math.Max(10, (int)MathF.Floor((w - 4f) / Il2CppFastRead.MaxF(1f, slot.Units)))));
+        Il2CppFastRead.SetStyleFontSize(style, FitSize(originalSize, w, slot.Units));
 #else
         int originalSize = style.fontSize;
-        style.fontSize = Mathf.Min(originalSize, Mathf.Max(10, Mathf.FloorToInt((w - 4f) / Mathf.Max(1f, slot.Units))));
+        style.fontSize = FitSize(originalSize, w, slot.Units);
 #endif
         try
         {
@@ -329,9 +422,9 @@ internal static class CalendarHud
     internal static string FormatWallStatus(WallEngineerStatus status)
         => WallEngineerStatusText.Format(status);
 
-    private static void EnsureResources()
+    private static void EnsureTextures()
     {
-        bool ready = _white != null && _large != null && _number != null && _small != null;
+        bool ready = _white != null;
         for (int i = 0; i < Icons.Length; i++) ready &= Icons[i] != null;
         if (ready) return;
         // Unity may destroy hidden resources during a reload. Recreate as one bounded cache.
@@ -345,6 +438,12 @@ internal static class CalendarHud
             Icons[i] = MakeTexture(16, 16, (u, v) =>
                 IconShape(index, u, v) ? new Color(1, 1, 1, 1) : new Color(0, 0, 0, 0));
         }
+    }
+
+    private static void EnsureResources()
+    {
+        EnsureTextures();
+        if (_large != null && _number != null && _small != null) return;
         _large = TextStyle(18, FontStyle.Normal);
         _number = TextStyle(17, FontStyle.Normal);
         _small = TextStyle(12, FontStyle.Normal);

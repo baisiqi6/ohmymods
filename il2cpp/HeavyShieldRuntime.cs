@@ -416,8 +416,18 @@ internal static class HeavyShieldRuntime
     {
         Scratch.Clear(); Scratch.AddRange(Entries.Values);
         CurrentRoster.Clear(); BannerCandidates.Clear();
+#if BIE && IL2CPP && !ANDROID
+        bool enabled = FrameWorldContext.Frame < 0 ? Enabled
+            : ModConfig.Enabled?.Value == true && ModConfig.HeavyShieldEnabled?.Value == true
+                && !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth
+                && ProgramDirector.IsMainSceneActive() && Il2CppFastRead.IsLive(FrameWorldContext.Layer);
+        bool advancing = enabled && FrameWorldContext.TimeScale > 0f
+            && FrameWorldContext.State == Game.State.Playing && !HeavyShieldIntegration.SerializationInProgress;
+        if (!enabled)
+#else
         bool advancing = Advancing;
         if (!Enabled)
+#endif
         {
             HeavyShieldBanner.Reset();
             // A configuration switch is not proof of a new owner or an ended life.
@@ -434,7 +444,12 @@ internal static class HeavyShieldRuntime
                 { e.Attached = false; HeavyShieldActorVisuals.Suspend(e.Carrier, e.Career.Life); }
             return;
         }
+#if BIE && IL2CPP && !ANDROID
+        long world = FrameWorldContext.Layer?.Pointer.ToInt64() ?? 0;
+        if (world == 0) return;
+#else
         long world = Managers.Inst.world.gameLayer.Pointer.ToInt64();
+#endif
         int land = HeavyShieldIdentity.Current.Land;
         if (world != _activityWorld || land != _activityLand || !SameActivityOwner(campaign)
             || !ReferenceEquals(_activitySession, HeavyShieldIdentity.Current))
@@ -494,8 +509,12 @@ internal static class HeavyShieldRuntime
         HeavyShieldBanner.Tick(campaign, world, BannerCandidates, advancing);
         HeavyShieldRepair.Tick(world, CurrentRoster, advancing);
         if (!advancing || CurrentRoster.Count == 0) return;
+#if BIE && IL2CPP && !ANDROID
+        var kingdom = FrameWorldContext.Kingdom;
+#else
         var managers = Managers.Inst;
         var kingdom = managers != null ? managers.kingdom : null;
+#endif
         var left = ReadGuardAnchor(kingdom, Side.Left);
         var right = ReadGuardAnchor(kingdom, Side.Right);
         foreach (var e in CurrentRoster)

@@ -336,13 +336,13 @@ internal static class HeroShop
             if (_retiring)
             {
 #if IL2CPP
-                if (Il2CppFastRead.UnscaledTimeNow() >= _cleanupRetryAt) Clear(_retryReason);
+                if (ShopUnscaledTime() >= _cleanupRetryAt) Clear(_retryReason);
 #else
                 if (Time.unscaledTime >= _cleanupRetryAt) Clear(_retryReason);
 #endif
                 return;
             }
-            var probe = Observe(out var kingdom, out var layer);
+            var probe = Observe(out var kingdom, out var layer, useSnapshot: true);
             switch (HeroShopRetention.Decide(in probe))
             {
                 // Real losses still clean immediately: the feature flag, the single-player world
@@ -374,8 +374,8 @@ internal static class HeroShop
                     if (_menuSuspended) { _menuSuspended = false; Log("resume: retained same shop"); }
                     _lighting?.Tick(true);
                     UpdateV2Visuals();
-                    _payable.forceBlockPayment = !CanPurchase();
-                    _status = HeroRecruitment.StatusText;
+                    SetPaymentBlocked(!CanPurchase(observeFrame: true));
+                    _status = HeroRecruitment.GetStatusText(observeFrame: true);
                     return;
                 }
                 // Native Menu pause: the same shop, body, banners and
@@ -383,9 +383,9 @@ internal static class HeroShop
                 case HeroShopRetention.Outcome.Keep:
                 {
 #if IL2CPP
-                    if (Il2CppFastRead.IsLive(_payable)) _payable.forceBlockPayment = true;
+                    if (Il2CppFastRead.IsLive(_payable)) SetPaymentBlocked(true);
 #else
-                    if (_payable != null) _payable.forceBlockPayment = true;
+                    if (_payable != null) SetPaymentBlocked(true);
 #endif
                     if (!_menuSuspended)
                     {
@@ -398,10 +398,10 @@ internal static class HeroShop
                 }
                 case HeroShopRetention.Outcome.Create:
 #if IL2CPP
-                    if (Il2CppFastRead.UnscaledTimeNow() < _retryAt || IslandSaveData.isSavingGame) return;
-                    _retryAt = Il2CppFastRead.UnscaledTimeNow() + 5f;
+                    if (ShopUnscaledTime() < _retryAt || ShopSaving()) return;
+                    _retryAt = ShopUnscaledTime() + 5f;
 #else
-                    if (Time.unscaledTime < _retryAt || IslandSaveData.isSavingGame) return;
+                    if (Time.unscaledTime < _retryAt || ShopSaving()) return;
                     _retryAt = Time.unscaledTime + 5f;
 #endif
                     Create(kingdom, layer);
@@ -416,7 +416,7 @@ internal static class HeroShop
             if (!_loggedFailure) { Log("unavailable stage=" + _createStage + ": " + e); _loggedFailure = true; }
             Clear("error");
 #if IL2CPP
-            _retryAt = Il2CppFastRead.UnscaledTimeNow() + 10f;
+            _retryAt = ShopUnscaledTime() + 10f;
 #else
             _retryAt = Time.unscaledTime + 10f;
 #endif
@@ -425,14 +425,14 @@ internal static class HeroShop
 
     /// <summary>Reads what this frame observed. Also the single source of the payment gate:
     /// a MOD shop may serve a payment only in the Active outcome.</summary>
-    private static HeroShopRetention.Probe Observe(out Kingdom kingdom, out Transform layer)
+    private static HeroShopRetention.Probe Observe(out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
     {
 #if IL2CPP
         bool hasShop = Il2CppFastRead.IsLive(_object) || Il2CppFastRead.IsLive(_kingdom);
 #else
         bool hasShop = _object != null || _kingdom != null;
 #endif
-        bool contextRead = TryContext(out kingdom, out layer);
+        bool contextRead = TryContext(out kingdom, out layer, useSnapshot);
 #if IL2CPP
         bool sameWorld = contextRead && hasShop && Il2CppFastRead.IsLive(_object) && Il2CppFastRead.IsLive(_kingdom) && Il2CppFastRead.IsLive(_layer)
 #else
@@ -440,10 +440,10 @@ internal static class HeroShop
 #endif
             && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
 #if IL2CPP
-        Game.State gameState = contextRead ? Il2CppFastRead.GameState(Managers.Inst.game) : default;
+        Game.State gameState = contextRead ? ShopState(useSnapshot) : default;
         bool playing = contextRead && gameState == Game.State.Playing;
         bool menu = contextRead && gameState == Game.State.Menu;
-        bool sceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object) && Il2CppFastRead.IsLive(_layer) && Il2CppFastRead.ActiveInHierarchy(_layer.gameObject);
+        bool sceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object) && Il2CppFastRead.IsLive(_layer) && ShopLayerActive(_layer, useSnapshot);
 #else
         bool playing = contextRead && Managers.Inst.game.state == Game.State.Playing;
         bool menu = contextRead && Managers.Inst.game.state == Game.State.Menu;
@@ -453,7 +453,7 @@ internal static class HeroShop
         {
             FeatureEnabled = ModConfig.Enabled.Value && ModConfig.HeroArcherEnabled.Value,
 #if IL2CPP
-            Offline = !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth(),
+            Offline = ShopOffline(useSnapshot),
 #else
             Offline = !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth,
 #endif
@@ -469,14 +469,18 @@ internal static class HeroShop
 
     /// <summary>Same-scene world context: the current single-player kingdom and its GameLayer.
     /// A native Menu pause keeps both readable, so retention must not depend on Game.State.</summary>
-    private static bool TryContext(out Kingdom kingdom, out Transform layer)
+    private static bool TryContext(out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
     {
         kingdom = null; layer = null;
         if (!ModConfig.Enabled.Value || !ModConfig.HeroArcherEnabled.Value
 #if IL2CPP
-            || Il2CppFastRead.IsOnline() || !Il2CppFastRead.HasWorldAuth()) return false;
+            || !ShopOffline(useSnapshot)) return false;
 #else
             || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return false;
+#endif
+#if BIE && IL2CPP && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0)
+            return FrameWorldContext.TryGetShopContext(out kingdom, out layer);
 #endif
         var managers = Managers.Inst;
 #if IL2CPP
@@ -490,15 +494,72 @@ internal static class HeroShop
         return true;
     }
 
-    internal static bool CanPurchase()
+#if IL2CPP
+    private static Game.State ShopState(bool useSnapshot)
+    {
+#if BIE && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.State;
+        return Managers.Inst.game.state;
+#else
+        return Il2CppFastRead.GameState(Managers.Inst.game);
+#endif
+    }
+
+    private static bool ShopLayerActive(Transform layer, bool useSnapshot)
+    {
+#if BIE && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.LayerActive(layer);
+#endif
+        return Il2CppFastRead.ActiveInHierarchy(layer.gameObject);
+    }
+
+    private static bool ShopOffline(bool useSnapshot)
+    {
+#if BIE && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0) return !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth;
+        return !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth;
+#else
+        return !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth();
+#endif
+    }
+
+    private static float ShopUnscaledTime()
+    {
+#if BIE && !ANDROID
+        return FrameWorldContext.UnscaledTime;
+#else
+        return Il2CppFastRead.UnscaledTimeNow();
+#endif
+    }
+
+#endif
+
+    private static bool ShopSaving()
+    {
+#if BIE && IL2CPP && !ANDROID
+        return FrameWorldContext.IsSavingGame;
+#else
+        return IslandSaveData.isSavingGame;
+#endif
+    }
+
+    private static void SetPaymentBlocked(bool blocked)
+    {
+        if (_payable.forceBlockPayment != blocked) _payable.forceBlockPayment = blocked;
+    }
+
+
+    internal static bool CanPurchase() => CanPurchase(observeFrame: false);
+
+    private static bool CanPurchase(bool observeFrame)
     {
         try
         {
             // Payment is served only in the policy's Active outcome: same world, playing, valid
             // header. A Menu pause retains the shop but never re-enables payment.
             if (_clearing || _retiring || _object == null || _payable == null || _owner == null
-                || IslandSaveData.isSavingGame || !HeroRecruitment.CanPurchase) return false;
-            return HeroShopRetention.CanServe(Observe(out _, out _));
+                || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame) || !HeroRecruitment.CanPurchaseObserved(observeFrame)) return false;
+            return HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame));
         }
         catch { return false; }
     }

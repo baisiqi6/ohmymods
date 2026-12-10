@@ -374,7 +374,9 @@ public static class PatchPlayer_HoldPurchase
             }
 
             if (ModPanel.IsShown || !FeatureOn() || !OptionalQoLScope.IsActive
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+                || FrameWorldContext.TimeScale <= 0f)
+#elif IL2CPP
                 || Il2CppFastRead.TimeScale() <= 0f)
 #else
                 || Time.timeScale <= 0f)
@@ -395,7 +397,9 @@ public static class PatchPlayer_HoldPurchase
                     // Before Bind (Shop still null) the session is left alone.
                     || (session.SingleAcceleration && session.Shop != null
                         && !SingleAccelerationEligible(session))
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+                    || (session.AwaitingReceipt && FrameWorldContext.UnscaledTime > session.AwaitDeadline))
+#elif IL2CPP
                     || (session.AwaitingReceipt && Il2CppFastRead.UnscaledTimeNow() > session.AwaitDeadline))
 #else
                     || (session.AwaitingReceipt && Time.unscaledTime > session.AwaitDeadline))

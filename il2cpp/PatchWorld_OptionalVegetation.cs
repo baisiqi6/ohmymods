@@ -176,6 +176,12 @@ internal static class PatchWorld_OptionalVegetation
     private static bool _cleanupPending;
     private static bool _denseConfigSeen;
 
+#if BIE && IL2CPP && !ANDROID
+    private static IntPtr _lastReclaimWorld;
+    private static bool _lastReclaimDense;
+    private static float _nextReclaimAudit;
+#endif
+
     // ------------------------------------------------------------------ 面板契约
 
     /// <summary>回收期：仍有本 mod 额外实例未完成回收时拒绝再次开启（unknown 时保守为真）。</summary>
@@ -280,7 +286,23 @@ internal static class PatchWorld_OptionalVegetation
                 }
                 return;
             }
-            Reclaim(CurrentWorld());
+#if BIE && IL2CPP && !ANDROID
+            World world = FrameWorldContext.World;
+            bool dense = Il2CppFastRead.IsLive(world) && !_cleanupPending && _denseConfigSeen
+                && OptionalQoLScope.IsActive && FrameWorldContext.HasWorldAuth;
+            IntPtr worldPointer = world?.Pointer ?? IntPtr.Zero;
+            float now = FrameWorldContext.UnscaledTime;
+            bool steady = worldPointer == _lastReclaimWorld && dense == _lastReclaimDense;
+            if (steady && dense && Pending.Count == 0 && _pendingColorCount == 0
+                && now < _nextReclaimAudit) return;
+            _lastReclaimWorld = worldPointer;
+            _lastReclaimDense = dense;
+            Reclaim(world, dense);
+            _nextReclaimAudit = now + 0.25f;
+#else
+            World world = CurrentWorld();
+            Reclaim(world, world != null && DenseRequested(world));
+#endif
         }
         catch (Exception error)
         {
@@ -671,9 +693,8 @@ internal static class PatchWorld_OptionalVegetation
 
     // ------------------------------------------------------------------ 回收推进
 
-    private static void Reclaim(World current)
+    private static void Reclaim(World current, bool dense)
     {
-        bool dense = current != null && DenseRequested(current);
         CompactRecords();
         int actions = 0;
         int scanned = 0;

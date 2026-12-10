@@ -154,11 +154,21 @@ internal sealed class CustomShopStocks
     internal bool CheckContext(bool enabled)
     {
         if (!Pending) return true;
+#if BIE && IL2CPP && !ANDROID
+        var layer = FrameWorldContext.Layer;
+        var game = FrameWorldContext.Game;
+        Game.State state = FrameWorldContext.State;
+        if (!enabled || FrameWorldContext.IsOnline || !FrameWorldContext.HasWorldAuth
+            || !Il2CppFastRead.IsLive(_layer) || !Il2CppFastRead.IsLive(layer)
+            || layer.Pointer != _layer.Pointer || !Il2CppFastRead.IsLive(game)
+            || (state != Game.State.Playing && state != Game.State.Menu && state != Game.State.Loading))
+#else
         var game = Managers.Inst?.game;
         if (!enabled || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth
             || _layer == null || Managers.Inst?.world?.gameLayer == null
             || Managers.Inst.world.gameLayer.Pointer != _layer.Pointer || game == null
             || (game.state != Game.State.Playing && game.state != Game.State.Menu && game.state != Game.State.Loading))
+#endif
             return ReleaseAll();
         return true;
     }

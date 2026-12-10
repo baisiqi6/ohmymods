@@ -334,6 +334,22 @@ internal static class HeroArcherRuntime
     /// 当前 live 身份是否英雄：配置与世界范围可用 + 注册表 live 身份（pointer/GOID/life）+ side/world 仍一致
     /// + **即时资格**（现算，绝不只看注册表标志）。战斗 slice 的资格前提。
     /// </summary>
+#if BIE && IL2CPP && !ANDROID
+    internal static bool EnabledForTick
+    {
+        get
+        {
+            try
+            {
+                if (FrameWorldContext.Frame < 0) return Enabled;
+                return ModConfig.HeroArcherEnabled?.Value == true && ArcherOptionsScope.IsActive
+                    && FrameWorldContext.HasWorldAuth && !FrameWorldContext.IsOnline;
+            }
+            catch { return false; }
+        }
+    }
+#endif
+
     internal static bool IsHero(Archer archer)
     {
         try
@@ -507,14 +523,23 @@ internal static class HeroArcherRuntime
             HeroArcherRange.RetryCleanup();
             HeroArcherMovement.RetryCleanup();   // 关闭状态下也要先把移动提速的 pending 归还服务完
             HeroArcherGuardFacing.Tick();
+#if BIE && IL2CPP && !ANDROID
+            if (!EnabledForTick)
+#else
             if (!Enabled)
+#endif
             {
                 if (_actors.Count > 0 || _core.TrackedCount > 0) ClearInternal("disabled");
                 return;
             }
 
+#if BIE && IL2CPP && !ANDROID
+            float now = FrameWorldContext.TimeNow;
+            long liveWorld = FrameWorldContext.Layer?.Pointer.ToInt64() ?? 0;
+#else
             float now = Now();
             long liveWorld = CurrentWorldKey();
+#endif
             _scratch.Clear();
             foreach (KeyValuePair<int, ActorState> pair in _actors) _scratch.Add(pair.Key);
 
@@ -535,7 +560,7 @@ internal static class HeroArcherRuntime
                     continue;
                 }
 #if IL2CPP
-                if (!Il2CppFastRead.ActiveInHierarchy(archer.gameObject) || !archer.enabled)
+                if (!Il2CppFastRead.ActiveInHierarchy(archer.gameObject) || !Il2CppFastRead.BehaviourEnabled(archer))
 #else
                 if (!archer.gameObject.activeInHierarchy || !archer.enabled)
 #endif

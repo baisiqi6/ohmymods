@@ -397,8 +397,15 @@ internal static class WallEngineerRuntime
     private static void TickCore(Managers managers, float now)
     {
         bool enabled = EnabledNow();
+#if BIE && IL2CPP && !ANDROID
+        // A direct caller can supply its own manager. Only the driver uses its captured context.
+        bool captured = FrameWorldContext.Frame >= 0 && ReferenceEquals(managers, FrameWorldContext.Managers);
+        bool authority = captured ? FrameWorldContext.HasWorldAuth : SafeAuthority();
+        bool online = captured ? FrameWorldContext.IsOnline : SafeOnline();
+#else
         bool authority = SafeAuthority();
         bool online = SafeOnline();
+#endif
 
         if (!enabled)
         {
@@ -421,14 +428,24 @@ internal static class WallEngineerRuntime
             SetStatus(true, authority, false, 0, 0, WallEngineerUnavailableReason.Loading);
             return;
         }
+#if BIE && IL2CPP && !ANDROID
+        Kingdom kingdom = captured ? FrameWorldContext.Kingdom : managers.kingdom;
+        World world = captured ? FrameWorldContext.World : managers.world;
+        Game game = captured ? FrameWorldContext.Game : managers.game;
+        Transform layer = captured ? FrameWorldContext.Layer : (Il2CppFastRead.IsLive(world) ? world.gameLayer : null);
+#else
         Kingdom kingdom = managers.kingdom;
         World world = managers.world;
         Game game = managers.game;
 #if IL2CPP
         Transform layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
-        if (!Il2CppFastRead.IsLive(kingdom) || !Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(game) || !Il2CppFastRead.IsLive(layer))
 #else
         Transform layer = world != null ? world.gameLayer : null;
+#endif
+#endif
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(kingdom) || !Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(game) || !Il2CppFastRead.IsLive(layer))
+#else
         if (kingdom == null || world == null || game == null || layer == null)
 #endif
         {
@@ -437,7 +454,9 @@ internal static class WallEngineerRuntime
         }
 
         IntPtr kingdomPtr = Ptr(kingdom), worldPtr = Ptr(world), layerPtr = Ptr(layer);
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        int scene = captured ? FrameWorldContext.SceneHandle(layer) : Il2CppFastRead.SceneHandle(layer.gameObject);
+#elif IL2CPP
         int scene = Il2CppFastRead.SceneHandle(layer.gameObject);
 #else
         int scene = layer.gameObject.scene.handle;
@@ -469,14 +488,19 @@ internal static class WallEngineerRuntime
             return;
         }
 
+#if BIE && IL2CPP && !ANDROID
+        Game.State state = captured ? FrameWorldContext.State : game.state;
+        bool loadedTuple = LoadedTupleValid(observeFrame: captured);
+#else
         Game.State state = game.state;
         bool loadedTuple = LoadedTupleValid();
+#endif
         bool sameApplied = _appliedValid && loadedTuple && _appliedK == kingdomPtr && _appliedW == worldPtr
             && _appliedL == layerPtr && _appliedScene == scene;
 
         // Failed returns are finished before any load gate: release-only, original kingdom, never a
         // new application. Cadence-limited inside the helper.
-        if (state == Game.State.Playing && Writable() && now >= _retryAfter)
+        if (state == Game.State.Playing && now >= _retryAfter && Writable())
             ReleaseRetainedOwners(now);
 
         if (!authority)
@@ -525,13 +549,17 @@ internal static class WallEngineerRuntime
         Maintain(kingdom, now);
     }
 
-    private static bool LoadedTupleValid()
+    private static bool LoadedTupleValid(bool observeFrame = false)
     {
         if (!_loadCompleted || !_loadedValid || _loadedIslandPtr == IntPtr.Zero) return false;
         if (_kingdomPtr != _loadedK || _worldPtr != _loadedW || _layerPtr != _loadedL || _scene != _loadedScene)
             return false;
         try
         {
+#if BIE && IL2CPP && !ANDROID
+            if (observeFrame && FrameWorldContext.TryGetSave(out var save))
+                return save.Stamp.Campaign == _loadedCampaignPtr && save.Stamp.Island == _loadedIslandPtr;
+#endif
             CampaignSaveData current = CampaignSaveData.current;
             return current != null && Ptr(current) == _loadedCampaignPtr && Ptr(current.CurrentIsland) == _loadedIslandPtr;
         }

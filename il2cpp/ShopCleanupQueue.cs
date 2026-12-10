@@ -198,7 +198,7 @@ internal static class ShopCleanupQueue
         bool completed = false;
         try
         {
-            WorldIdentity world = CaptureWorldIdentity();
+            WorldIdentity world = CaptureWorldIdentity(observeFrame: true);
             if (world.Valid && !SameWorld(world, _lastWorld))
             {
                 // 换 world/planner：槽位计数属于上一个世界，不能跨世界复用（观察不到时不清）。
@@ -848,11 +848,21 @@ internal static class ShopCleanupQueue
     // 世界/槽位/计数辅助
     // ============================================================
 
-    private static WorldIdentity CaptureWorldIdentity()
+    private static WorldIdentity CaptureWorldIdentity(bool observeFrame = false)
     {
         var identity = new WorldIdentity();
         try
         {
+#if BIE && IL2CPP && !ANDROID
+            bool captured = observeFrame && FrameWorldContext.Frame >= 0;
+            Managers managers = captured ? FrameWorldContext.Managers : Managers.Inst;
+            if (!Il2CppFastRead.IsLive(managers)) return identity;
+            World world = captured ? FrameWorldContext.World : managers.world;
+            Transform layer = captured ? FrameWorldContext.Layer : world?.gameLayer;
+            ShopPlanner planner = managers.shopPlanner;
+            if (!Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(layer)
+                || !Il2CppFastRead.IsLive(layer.gameObject) || !Il2CppFastRead.IsLive(planner)) return identity;
+#else
             Managers managers = Managers.Inst;
             if (managers == null) return identity;
 
@@ -860,10 +870,15 @@ internal static class ShopCleanupQueue
             Transform layer = world != null ? world.gameLayer : null;
             ShopPlanner planner = managers.shopPlanner;
             if (world == null || layer == null || layer.gameObject == null || planner == null) return identity;
+#endif
 
             identity.World = world.Pointer;
             identity.Layer = layer.Pointer;
+#if BIE && IL2CPP && !ANDROID
+            identity.LayerScene = captured ? FrameWorldContext.SceneHandle(layer) : Il2CppFastRead.SceneHandle(layer.gameObject);
+#else
             identity.LayerScene = layer.gameObject.scene.handle;
+#endif
             identity.Planner = planner.Pointer;
             identity.Valid = identity.World != IntPtr.Zero && identity.Layer != IntPtr.Zero
                 && identity.Planner != IntPtr.Zero;
@@ -921,7 +936,11 @@ internal static class ShopCleanupQueue
 
     private static float Now()
     {
+#if BIE && IL2CPP && !ANDROID
+        try { return FrameWorldContext.UnscaledTime; }
+#else
         try { return Time.unscaledTime; }
+#endif
         catch (Exception) { return 0f; }
     }
 

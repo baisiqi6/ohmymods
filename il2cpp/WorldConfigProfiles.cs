@@ -491,18 +491,28 @@ internal static partial class WorldConfigProfiles
     private static bool IsMainSceneActiveCached(bool fromGameplayLoad)
     {
 #if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        bool captured = !fromGameplayLoad && FrameWorldContext.Frame >= 0;
+        var managers = captured ? FrameWorldContext.Managers : Managers.Inst;
+        bool managersLive = Il2CppFastRead.IsLive(managers);
+        if (!managersLive && !fromGameplayLoad) _inGameplayLoad = false;
+        var world = captured ? FrameWorldContext.World : (managersLive ? managers.world : null);
+        var game = captured ? FrameWorldContext.Game : (managersLive ? managers.game : null);
+        int frame = captured ? FrameWorldContext.FrameCount : Il2CppFastRead.FrameCount();
+#else
         var managers = Managers.Inst;
         bool managersLive = Il2CppFastRead.IsLive(managers);
         if (!managersLive && !fromGameplayLoad) _inGameplayLoad = false;
         var world = managersLive ? managers.world : null;
         var game = managersLive ? managers.game : null;
+        int frame = Il2CppFastRead.FrameCount();
+#endif
         IntPtr managersPtr = managersLive ? managers.Pointer : IntPtr.Zero;
         IntPtr worldPtr = Il2CppFastRead.IsLive(world) ? world.Pointer : IntPtr.Zero;
         IntPtr gamePtr = Il2CppFastRead.IsLive(game) ? game.Pointer : IntPtr.Zero;
         int sceneHandle = managersLive && Il2CppFastRead.IsLive(managers.gameObject)
             ? Il2CppFastRead.SceneHandle(managers.gameObject) : 0;
         var source = (managersPtr, worldPtr, gamePtr, sceneHandle);
-        int frame = Il2CppFastRead.FrameCount();
         if (_mainSceneCached && _mainSceneSource == source
             && (_mainSceneActive || (frame > 0 && unchecked((uint)(frame - _mainSceneCheckedFrame)) < 10u)))
             return _mainSceneActive;
@@ -526,7 +536,9 @@ internal static partial class WorldConfigProfiles
         int rawBiome = NoActiveBiome;
         if (inWorld)
         {
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+            rawBiome = fromGameplayLoad ? Il2CppFastRead.BiomeIndex() : FrameWorldContext.Biome;
+#elif IL2CPP
             rawBiome = Il2CppFastRead.BiomeIndex();
 #else
             var holder = BiomeHolder.Inst;

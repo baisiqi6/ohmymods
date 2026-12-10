@@ -76,7 +76,7 @@ internal static class FarmMailboxRuntime
                 if (slot.Retiring || slot.Payable == null) continue;
                 try
                 {
-                    slot.Payable.forceBlockPayment = true;
+                    if (!slot.Payable.forceBlockPayment) slot.Payable.forceBlockPayment = true;
                     CancelPending(slot);
                 }
                 catch (Exception e) { Warn("cancel before save", e); }
@@ -107,7 +107,7 @@ internal static class FarmMailboxRuntime
     private static void TickCore()
     {
         if (!TryContext(out World world, out Kingdom kingdom, out Transform layer,
-                out NetworkPostbox postbox, out Game.State state))
+                out NetworkPostbox postbox, out Game.State state, observeFrame: true))
         {
             Clear("context-lost");
             return;
@@ -122,6 +122,11 @@ internal static class FarmMailboxRuntime
             _postbox = postbox;
         }
 
+#if BIE && IL2CPP && !ANDROID
+        bool playing = state == Game.State.Playing && FrameWorldContext.TimeScale > 0f;
+        bool saving = _saveDepth != 0 || FrameWorldContext.IsSavingGame;
+        float dt = playing ? FrameWorldContext.DeltaTime : 0f;
+#else
         bool playing = state == Game.State.Playing && Il2CppFastRead.TimeScale() > 0f;
 #if IL2CPP
         bool saving = _saveDepth != 0 || Il2CppFastRead.IsSavingGame();
@@ -129,10 +134,15 @@ internal static class FarmMailboxRuntime
         bool saving = _saveDepth != 0 || IslandSaveData.isSavingGame;
 #endif
         float dt = playing ? Il2CppFastRead.DeltaTime() : 0f;
+#endif
         PruneSlots(checkSnapshot: false);
         if (Farms.Count == 0) _bankerReady = false;
 
+#if BIE && IL2CPP && !ANDROID
+        float now = FrameWorldContext.UnscaledTime;
+#else
         float now = Il2CppFastRead.UnscaledTimeNow();
+#endif
         if (playing && !saving && now >= _nextScan)
         {
             _nextScan = now + FarmScanInterval;
@@ -167,13 +177,27 @@ internal static class FarmMailboxRuntime
     }
 
     private static bool TryContext(out World world, out Kingdom kingdom, out Transform layer,
-        out NetworkPostbox postbox, out Game.State state)
+        out NetworkPostbox postbox, out Game.State state, bool observeFrame = false)
     {
         world = null;
         kingdom = null;
         layer = null;
         postbox = null;
         state = default;
+#if BIE && IL2CPP && !ANDROID
+        if (observeFrame && FrameWorldContext.Frame >= 0)
+        {
+            if (ModConfig.Enabled?.Value != true || FrameWorldContext.IsOnline || !FrameWorldContext.HasWorldAuth)
+                return false;
+            state = FrameWorldContext.State;
+            if (state != Game.State.Playing && state != Game.State.Menu) return false;
+            world = FrameWorldContext.World;
+            kingdom = FrameWorldContext.Kingdom;
+            layer = FrameWorldContext.Layer;
+            postbox = NetworkPostbox.Instance;
+            return Live(kingdom) && FrameWorldContext.LayerActive(layer) && postbox != null;
+        }
+#endif
         if (ModConfig.Enabled?.Value != true || Il2CppFastRead.IsOnline() || !Il2CppFastRead.HasWorldAuth())
             return false;
         Managers managers = Managers.Inst;

@@ -144,4 +144,5 @@ Sample(window, 2000);
 long before = GC.GetAllocatedBytesForCurrentThread();
 Sample(window, 12000);
 Check(GC.GetAllocatedBytesForCurrentThread() == before, "steady-state recording and sampling allocate zero bytes");
-Console.WriteLine("FrameWatch: all checks passed");
+FrameWorldContextTests.Run();
+Console.WriteLine("FrameWatch and frame context: all checks passed");

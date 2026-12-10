@@ -24,6 +24,9 @@ internal static class PopulationHud
     private static bool _valid, _clientUnavailable, _snapshotLogged, _faultLogged;
     private static float _retryAfter, _tickRetryAfter;
 
+    internal static bool Visible => Enabled && _valid;
+    internal static long Version { get; private set; }
+
     private static bool Enabled => ModConfig.Enabled != null && ModConfig.Enabled.Value
         && ModConfig.ShowPopulationHud != null && ModConfig.ShowPopulationHud.Value;
 
@@ -36,14 +39,21 @@ internal static class PopulationHud
             bool ammoDemand = enabled || (ModConfig.Enabled != null && ModConfig.Enabled.Value
                 && ((ModConfig.AutoRestockCatapultBarrelsEnabled != null && ModConfig.AutoRestockCatapultBarrelsEnabled.Value)
                     || (ModConfig.AutoRestockFireTowerAmmoEnabled != null && ModConfig.AutoRestockFireTowerAmmoEnabled.Value)));
+#if BIE && IL2CPP && !ANDROID
+            var managers = enabled || ammoDemand ? FrameWorldContext.Managers : null;
+#else
             var managers = enabled || ammoDemand ? Managers.Inst : null;
-            bool ammoReady = SiegeAmmoCounts.Refresh(managers, ammoDemand, UnscaledTimeNow());
+#endif
+            float now = UnscaledTimeNow();
+            bool ammoReady = SiegeAmmoCounts.Refresh(managers, ammoDemand, now);
             int barrels = ammoReady ? SiegeAmmoCounts.Count(6) : -1;
             int fireAmmo = ammoReady ? SiegeAmmoCounts.Count(7) : -1;
-            if (_barrels != barrels) { _barrels = barrels; _barrelsText = barrels >= 0 ? "火药桶  " + barrels : "火药桶  —"; }
-            if (_fireAmmo != fireAmmo) { _fireAmmo = fireAmmo; _fireAmmoText = fireAmmo >= 0 ? "希腊火弹药  " + fireAmmo : "希腊火弹药  —"; }
-            bool ready = PopulationCounts.Refresh(enabled ? managers : null, enabled, UnscaledTimeNow());
-            _clientUnavailable = enabled && PopulationCounts.ClientUnavailable;
+            if (_barrels != barrels) { Version++; _barrels = barrels; _barrelsText = barrels >= 0 ? "火药桶  " + barrels : "火药桶  —"; }
+            if (_fireAmmo != fireAmmo) { Version++; _fireAmmo = fireAmmo; _fireAmmoText = fireAmmo >= 0 ? "希腊火弹药  " + fireAmmo : "希腊火弹药  —"; }
+            bool ready = PopulationCounts.Refresh(enabled ? managers : null, enabled, now);
+            bool clientUnavailable = enabled && PopulationCounts.ClientUnavailable;
+            if (clientUnavailable != _clientUnavailable) Version++;
+            _clientUnavailable = clientUnavailable;
             _valid = enabled && (ready || _clientUnavailable);
             if (_clientUnavailable) return;
             // 弩手初始化状态（2026-09-29）：等待重算窗口显示状态文本（真实计数还没意义），
@@ -51,6 +61,7 @@ internal static class PopulationHud
             // 数字缓存 Version 不因状态前进，否则"等待重算"会永远退不掉。
             CrossbowRecomputeState crossbowState = PatchRoles_Crossbowman.RecomputeState;
             if (!_valid || (_version == PopulationCounts.Version && _crossbowState == crossbowState)) return;
+            Version++;
             _version = PopulationCounts.Version;
             _crossbowState = crossbowState;
             for (int i = 0; i < RoleText.Length; i++) RoleText[i] = RoleLine(i, crossbowState);
@@ -69,7 +80,9 @@ internal static class PopulationHud
 
     private static float UnscaledTimeNow()
     {
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+        return FrameWorldContext.UnscaledTime;
+#elif IL2CPP
         return Il2CppFastRead.UnscaledTimeNow();
 #else
         return Time.unscaledTime;
@@ -112,34 +125,7 @@ internal static class PopulationHud
 #else
             int screenWidth = Screen.width, screenHeight = Screen.height;
 #endif
-#if IL2CPP
-            float scale = Il2CppFastRead.ClampF(Il2CppFastRead.MinF(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f);
-            scale = Il2CppFastRead.MinF(scale, Il2CppFastRead.MaxF(1f, screenWidth - 24f) / (Width + 16f));
-            Il2CppFastRead.GuiMatrix = Il2CppFastRead.ScaleMatrix(scale);
-#else
-            float scale = Mathf.Clamp(Mathf.Min(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f);
-            scale = Mathf.Min(scale, Mathf.Max(1f, screenWidth - 24f) / (Width + 16f));
-            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
-#endif
-            const float x = 16f, y = 76f;
-            Label(x, 54f, TitleLabel, "本岛人数", Gold);
-            if (_clientUnavailable)
-            {
-                Label(x, y, ClientLabel, "联机客机人数暂不可用", Ivory, Width);
-                return;
-            }
-            for (int i = 0; i < RoleText.Length; i++)
-                Label(x + (i % 2) * 165f, y + (i / 2) * Row, RoleLabels[i], RoleText[i], Ivory);
-            int roleRows = (RoleText.Length + 1) / 2;
-            Label(x, y + roleRows * Row + 6f, KnightsLabel, _knightsText, Gold);
-            for (int i = 0; i < StyleText.Length; i++)
-                if (!string.IsNullOrEmpty(StyleText[i]))
-                    Label(x + (i % 2) * 165f, y + (roleRows + 1) * Row + 6f + (i / 2) * Row, StyleLabels[i], StyleText[i], Ivory);
-            int styleEntries = string.IsNullOrEmpty(StyleText[PopulationCounts.StyleCount])
-                ? PopulationCounts.StyleCount : StyleText.Length;
-            float ammoY = y + (roleRows + 1 + (styleEntries + 1) / 2) * Row + 12f;
-            Label(x, ammoY, BarrelsLabel, _barrelsText, Ivory);
-            Label(x + 165f, ammoY, FireAmmoLabel, _fireAmmoText, Ivory);
+            Paint(screenWidth, screenHeight);
         }
         catch (Exception ex) { _style = null; _retryAfter = UnscaledTimeNow() + 1f; LogOnce(ex); }
         finally
@@ -153,6 +139,63 @@ internal static class PopulationHud
             GUI.backgroundColor = savedBackground; GUI.matrix = savedMatrix;
             GUI.enabled = savedEnabled; GUI.changed = savedChanged; GUI.depth = savedDepth;
 #endif
+        }
+    }
+
+#if BIE && !ANDROID
+    internal static void PaintOverlay(HudUguiOverlay.View view, int screenWidth, int screenHeight)
+        => Paint(screenWidth, screenHeight, view);
+#endif
+
+    private static void Paint(int screenWidth, int screenHeight
+#if BIE && !ANDROID
+        , HudUguiOverlay.View view = null
+#endif
+        )
+    {
+        float scale = Math.Min(Math.Clamp(Math.Min(screenWidth / 1280f, screenHeight / 720f), 0.45f, 2f),
+            Math.Max(1f, screenWidth - 24f) / (Width + 16f));
+#if BIE && !ANDROID
+        if (view != null) view.Begin(scale);
+        else
+#endif
+#if IL2CPP
+            Il2CppFastRead.GuiMatrix = Il2CppFastRead.ScaleMatrix(scale);
+#else
+            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
+#endif
+        const float x = 16f, y = 76f;
+        Text(x, 54f, TitleLabel, "本岛人数", Gold);
+        if (_clientUnavailable)
+        {
+            Text(x, y, ClientLabel, "联机客机人数暂不可用", Ivory, Width);
+#if BIE && !ANDROID
+            view?.End();
+#endif
+            return;
+        }
+        for (int i = 0; i < RoleText.Length; i++)
+            Text(x + (i % 2) * 165f, y + (i / 2) * Row, RoleLabels[i], RoleText[i], Ivory);
+        int roleRows = (RoleText.Length + 1) / 2;
+        Text(x, y + roleRows * Row + 6f, KnightsLabel, _knightsText, Gold);
+        for (int i = 0; i < StyleText.Length; i++)
+            if (!string.IsNullOrEmpty(StyleText[i]))
+                Text(x + (i % 2) * 165f, y + (roleRows + 1) * Row + 6f + (i / 2) * Row, StyleLabels[i], StyleText[i], Ivory);
+        int styleEntries = string.IsNullOrEmpty(StyleText[PopulationCounts.StyleCount])
+            ? PopulationCounts.StyleCount : StyleText.Length;
+        float ammoY = y + (roleRows + 1 + (styleEntries + 1) / 2) * Row + 12f;
+        Text(x, ammoY, BarrelsLabel, _barrelsText, Ivory);
+        Text(x + 165f, ammoY, FireAmmoLabel, _fireAmmoText, Ivory);
+#if BIE && !ANDROID
+        view?.End();
+#endif
+
+        void Text(float x, float y, CachedLabel slot, string text, Color color, float width = 161f)
+        {
+#if BIE && !ANDROID
+            if (view != null) { view.Label(x, y, width, Row, text, 15, color); return; }
+#endif
+            Label(x, y, slot, text, color, width);
         }
     }
 

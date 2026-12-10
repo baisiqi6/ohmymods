@@ -1444,11 +1444,23 @@ public static class PatchEconomy_Banker
     // Existing panel tick also services disabled native Bankers (e.g. clients).
     internal static void TickOwnedProfiles()
     {
+#if BIE && IL2CPP && !ANDROID
+        var enabled = ModConfig.Enabled;
+        GreekBankScope.Scope scope = FrameWorldContext.Frame < 0 ? GreekBankScope.Current()
+            : enabled == null ? GreekBankScope.Scope.Unknown
+            : !enabled.Value ? GreekBankScope.Scope.Inactive
+            : FrameWorldContext.Biome >= 0 ? GreekBankScope.Scope.Active : GreekBankScope.Scope.Unknown;
+#else
         GreekBankScope.Scope scope = GreekBankScope.Current();
+#endif
         if (scope == GreekBankScope.Scope.Active)
         {
             if (_knownBankers.Count == 0) return;
+#if BIE && IL2CPP && !ANDROID
+            int frame = FrameWorldContext.FrameCount;
+#else
             int frame = UpdateFrameCount();
+#endif
             if (frame < _nextLateBindFrame) return;
             _nextLateBindFrame = frame + 30;
             _profileKeys.Clear();

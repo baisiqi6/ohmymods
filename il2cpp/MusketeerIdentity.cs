@@ -157,6 +157,9 @@ internal static class MusketeerIdentity
     private static int _contextFrame = -1;
     private static string _contextKey;
     private static long _contextWorld;
+#if BIE && IL2CPP && !ANDROID
+    private static (FrameWorldContext.SaveStamp Stamp, string Key, long World) _observedContext;
+#endif
     private static int _promotionDepth;
     private static bool _bindCanary;
 
@@ -191,20 +194,48 @@ internal static class MusketeerIdentity
     // outermost one finishes.
     internal static bool GunPromotionInProgress => _promotionDepth > 0;
 
+#if BIE && IL2CPP && !ANDROID
+    internal static bool TrackAllowedForTick
+    {
+        get
+        {
+            try
+            {
+                if (FrameWorldContext.Frame < 0) return MusketeerAccess.TrackAllowed;
+                return !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth
+                    && Il2CppFastRead.IsLive(FrameWorldContext.Layer) && FrameWorldContext.Biome >= 0;
+            }
+            catch { return false; }
+        }
+    }
+#endif
+
+#if BIE && IL2CPP && !ANDROID
+    internal static bool PlayingForTick => TrackAllowedForTick && ModConfig.Enabled?.Value == true
+        && ModConfig.MusketeerEnabled?.Value == true && FrameWorldContext.TimeScale > 0f
+        && FrameWorldContext.State == Game.State.Playing;
+#endif
+
     internal static void Tick()
     {
         try
         {
-#if IL2CPP
-            if (_lastTickFrame == Il2CppFastRead.FrameCount()) return;
-            _lastTickFrame = Il2CppFastRead.FrameCount();
+#if BIE && IL2CPP && !ANDROID
+            int frame = FrameWorldContext.FrameCount;
+#elif IL2CPP
+            int frame = Il2CppFastRead.FrameCount();
 #else
-            if (_lastTickFrame == Time.frameCount) return;
-            _lastTickFrame = Time.frameCount;
+            int frame = Time.frameCount;
 #endif
+            if (_lastTickFrame == frame) return;
+            _lastTickFrame = frame;
             // Lost authority (online / no world / no biome) leaves the selected state untouched.
+#if BIE && IL2CPP && !ANDROID
+            if (!TrackAllowedForTick) return;
+#else
             if (!MusketeerAccess.TrackAllowed) return;
-            if (!TryContext(out string contextKey, out long world)) return;
+#endif
+            if (!TryContext(out string contextKey, out long world, observeFrame: true)) return;
             var state = EnsureState(contextKey, world);
             if (state == null) return;
             // A stable save context can retain its state across runtime world replacement.
@@ -218,22 +249,20 @@ internal static class MusketeerIdentity
             if (state.Ready && state.DefenseAttempts > 0 && !GunPromotionInProgress
                 && !state.CompensationPending
                 && (!MusketeerAccess.Enabled || MusketeerAccess.Playing)
-#if IL2CPP
-                && Il2CppFastRead.FrameCount() > state.DefenseBindFrame)
-#else
-                && Time.frameCount > state.DefenseBindFrame)
-#endif
+                && frame > state.DefenseBindFrame)
             {
                 state.DefenseAttempts--;
                 if (MusketeerDefense.RedistributeAfterBindings()) state.DefenseAttempts = 0;
             }
-#if IL2CPP
-            if (Il2CppFastRead.UnscaledTimeNow() < _nextSweep) return;
-            _nextSweep = Il2CppFastRead.UnscaledTimeNow() + SweepInterval;
+#if BIE && IL2CPP && !ANDROID
+            float now = FrameWorldContext.UnscaledTime;
+#elif IL2CPP
+            float now = Il2CppFastRead.UnscaledTimeNow();
 #else
-            if (Time.unscaledTime < _nextSweep) return;
-            _nextSweep = Time.unscaledTime + SweepInterval;
+            float now = Time.unscaledTime;
 #endif
+            if (now < _nextSweep) return;
+            _nextSweep = now + SweepInterval;
             Sweep();
         }
         catch (Exception e) { Log("tick", e); }
@@ -385,22 +414,26 @@ internal static class MusketeerIdentity
 
     // Shop gate: a proven context, a writable archive and a running game. The authoritative
     // disk check happens in TryRegisterPaidGun; ReadOnly/Unresolved mirror load/write failures.
-    internal static bool CanPurchase
+    internal static bool CanPurchase => CanPurchaseObserved(false);
+
+    internal static bool CanPurchaseObserved(bool observeFrame)
     {
-        get
+        try
         {
-            try
-            {
-                if (!MusketeerAccess.Playing || MusketeerNativeSave.RejectEndpointUnavailable) return false;
-                var state = _current;
-                if (MusketeerNativeSave.AnyLegacyCompensationPending || state == null || !state.Ready || state.ReadOnly || state.Unresolved || state.CompensationPending || !state.HasBaseline || state.Epoch == null) return false;
-                if (state.StockRestores.Count > 0) return false;   // failed rack restore: retry before selling
-                if (state.Careers.Count >= MaxRecords) return false;
-                if (_contextKey == null || _contextKey != state.ContextKey) return false;
-                return true;
-            }
-            catch { return false; }
+#if BIE && IL2CPP && !ANDROID
+            bool playing = observeFrame && FrameWorldContext.Frame >= 0 ? PlayingForTick : MusketeerAccess.Playing;
+#else
+            bool playing = MusketeerAccess.Playing;
+#endif
+            if (!playing || MusketeerNativeSave.RejectEndpointUnavailable) return false;
+            var state = _current;
+            if (MusketeerNativeSave.AnyLegacyCompensationPending || state == null || !state.Ready || state.ReadOnly
+                || state.Unresolved || state.CompensationPending || !state.HasBaseline || state.Epoch == null) return false;
+            if (state.StockRestores.Count > 0) return false; // failed rack restore: retry before selling
+            if (state.Careers.Count >= MaxRecords) return false;
+            return _contextKey != null && _contextKey == state.ContextKey;
         }
+        catch { return false; }
     }
 
     internal static bool HasUnresolved
@@ -416,26 +449,38 @@ internal static class MusketeerIdentity
         }
     }
 
-    internal static string StatusText
+    private static int _statusCount;
+    private static string _statusReady;
+    internal static string StatusText => GetStatusText();
+
+    internal static string GetStatusText(bool observeFrame = false)
     {
-        get
+        try
         {
-            try
+#if BIE && IL2CPP && !ANDROID
+            bool allowed = observeFrame ? TrackAllowedForTick : MusketeerAccess.TrackAllowed;
+#else
+            bool allowed = MusketeerAccess.TrackAllowed;
+#endif
+            if (!allowed) return "火铳手身份：联机或非权威世界，暂停识别";
+            if (MusketeerNativeSave.RejectEndpointUnavailable) return "火铳手同步保存接口不可用，暂停购买";
+            if (MusketeerNativeSave.AnyLegacyCompensationPending) return MusketeerLegacyCompensationRuntime.StatusText;
+            var state = _current;
+            if (state == null || !state.Ready) return "火铳手身份：等待岛屿存档上下文";
+            if (state.CompensationPending) return MusketeerLegacyCompensationRuntime.StatusText;
+            if (state.Unresolved) return "火铳手附加档历史待确认，暂停购买";
+            if (state.StockRestores.Count > 0) return "火铳手货架枪物理待恢复，暂停购买";
+            if (state.ReadOnly) return "火铳手附加档只读，暂停购买";
+            if (!state.HasBaseline || state.Epoch == null) return "火铳手身份：等待原生存档加载确认";
+            int count = state.Careers.Count;
+            if (count != _statusCount || _statusReady == null)
             {
-                if (!MusketeerAccess.TrackAllowed) return "火铳手身份：联机或非权威世界，暂停识别";
-                if (MusketeerNativeSave.RejectEndpointUnavailable) return "火铳手同步保存接口不可用，暂停购买";
-                if (MusketeerNativeSave.AnyLegacyCompensationPending) return MusketeerLegacyCompensationRuntime.StatusText;
-                var state = _current;
-                if (state == null || !state.Ready) return "火铳手身份：等待岛屿存档上下文";
-                if (state.CompensationPending) return MusketeerLegacyCompensationRuntime.StatusText;
-                if (state.Unresolved) return "火铳手附加档历史待确认，暂停购买";
-                if (state.StockRestores.Count > 0) return "火铳手货架枪物理待恢复，暂停购买";
-                if (state.ReadOnly) return "火铳手附加档只读，暂停购买";
-                if (!state.HasBaseline || state.Epoch == null) return "火铳手身份：等待原生存档加载确认";
-                return "火铳手身份跟踪正常（已购 " + state.Careers.Count + " 名/把）";
+                _statusReady = "火铳手身份跟踪正常（已购 " + count + " 名/把）";
+                _statusCount = count;
             }
-            catch { return "火铳手身份暂不可用"; }
+            return _statusReady;
         }
+        catch { return "火铳手身份暂不可用"; }
     }
 
     // The shop calls this once per native ToolBow it spawned, before the gun can be picked up.
@@ -837,6 +882,10 @@ internal static class MusketeerIdentity
 
     internal static void InvalidateContextCache()
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _observedContext = default;
+#endif
         _contextFrame = -1; _lastTickFrame = -1;
     }
 
@@ -1196,6 +1245,10 @@ internal static class MusketeerIdentity
         int slot, long world, string contextKey)
     {
         if (global == null || owner == null || island == null || string.IsNullOrEmpty(contextKey)) return;
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _observedContext = default;
+#endif
         _generation = new GenerationWitness
         {
             Global = global.Pointer,
@@ -1214,6 +1267,10 @@ internal static class MusketeerIdentity
     // must not survive it, even when that load later fails. Loads of other islands leave it alone.
     internal static void RevokeGenerationWitnessForLoad(IslandSaveData island)
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _observedContext = default;
+#endif
         var witness = _generation;
         if (witness == null || island == null) return;
         if (island.Pointer == witness.Island
@@ -1243,14 +1300,37 @@ internal static class MusketeerIdentity
 
     private static void DropCachedContext()
     {
+#if BIE && IL2CPP && !ANDROID
+        _observedContext = default;
+#endif
         _contextKey = null; _contextWorld = 0; _contextFrame = -1;
     }
 
-    internal static bool TryContext(out string contextKey, out long world, bool fresh = false)
+    internal static bool TryContext(out string contextKey, out long world, bool fresh = false, bool observeFrame = false)
     {
         contextKey = null; world = 0;
         try
         {
+#if BIE && IL2CPP && !ANDROID
+            if (!(observeFrame ? TrackAllowedForTick : MusketeerAccess.TrackAllowed)) return false;
+            int frame = FrameWorldContext.FrameCount;
+            bool hasSave = FrameWorldContext.TryGetSave(out var save);
+            bool captured = !fresh && observeFrame && hasSave;
+            // A challenge proof depends on uniqueness across mutable challengeId fields,
+            // and a generated placeholder depends on a live witness. Keep both on the full path.
+            bool steady = captured && save.Stamp.Prefs != IntPtr.Zero
+                && save.Stamp.Challenge == 0 && save.Stamp.LayerActive
+                && save.Stamp.NativeCampaign == save.Stamp.Campaign && _generation == null
+                && _current != null && _current.Ready && !_current.GenerationPending
+                && _current.DefenseAttempts == 0 && !_current.CompensationPending
+                && _current.StockRestores.Count == 0;
+            if (steady && _observedContext.Stamp == save.Stamp && _observedContext.Key != null)
+            {
+                contextKey = _observedContext.Key; world = _observedContext.World;
+                _contextKey = contextKey; _contextWorld = world; _contextFrame = frame;
+                return true;
+            }
+#else
             if (!MusketeerAccess.TrackAllowed) return false;
 #if IL2CPP
             int frame = Il2CppFastRead.FrameCount();
@@ -1258,6 +1338,7 @@ internal static class MusketeerIdentity
             int frame = Time.frameCount;
 #endif
             if (!fresh && _contextFrame == frame) { contextKey = _contextKey; world = _contextWorld; return contextKey != null && world != 0; }
+#endif
             var global = GlobalSaveData.loaded;
             long currentWorld = WorldKey();
             var owner = CatalogOwner(global, global != null ? global.currentCampaign : -1, global != null ? global.currentChallenge : -1);
@@ -1294,6 +1375,12 @@ internal static class MusketeerIdentity
             contextKey = key;
             world = currentWorld;
             _contextKey = contextKey; _contextWorld = world; _contextFrame = frame;
+#if BIE && IL2CPP && !ANDROID
+            if (captured && save.Stamp.Global == global.Pointer && save.Stamp.Campaign == owner.Pointer
+                && save.Stamp.Island == island.Pointer && save.Stamp.Layer.ToInt64() == world
+                && save.Stamp.Slot == global.currentCampaign && save.Stamp.Challenge == global.currentChallenge)
+                _observedContext = (save.Stamp, contextKey, world);
+#endif
             return true;
         }
         catch { DropCachedContext(); return false; }

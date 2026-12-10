@@ -174,6 +174,10 @@ internal static partial class CoinCourierPersistence
     }
 
     private static GlobalBinding _bound;
+#if BIE && IL2CPP && !ANDROID
+    private static FrameWorldContext.SaveStamp _runtimeStamp;
+    private static CampaignBinding _runtimeBinding;
+#endif
     private static readonly List<IntPtr> SyncScratch = new List<IntPtr>();
     private static readonly List<IntPtr> SyncRemovals = new List<IntPtr>();
 
@@ -187,11 +191,29 @@ internal static partial class CoinCourierPersistence
     {
         try
         {
+#if BIE && IL2CPP && !ANDROID
+            bool captured = FrameWorldContext.TryGetSave(out var save);
+            GlobalSaveData loaded = captured ? save.Global : GlobalSaveData._loaded;
+            if (captured && _bound != null && !_bound.Closed && _scope == null
+                && _runtimeStamp == save.Stamp && _runtimeBinding != null && !_runtimeBinding.Detached
+                && ReferenceEquals(CoinCourierRuntime.State, _runtimeBinding)) return;
+            _runtimeBinding = null;
+#else
             GlobalSaveData loaded = GlobalSaveData._loaded;
+#endif
             if (loaded == null) return;
             if (_bound == null || _bound.GlobalPtr != loaded.Pointer) BindGlobal(loaded);
             SyncOrder();
-            BindRuntimeForCurrent();
+            var binding = BindRuntimeForCurrent();
+#if BIE && IL2CPP && !ANDROID
+            if (captured && binding != null && binding.CampaignPtr == save.Stamp.Campaign
+                && save.Stamp.Challenge == 0
+                && _orderStamp == (save.Stamp.Global, save.Stamp.Catalog, save.Stamp.CatalogVersion, save.Stamp.CatalogCount))
+            {
+                _runtimeStamp = save.Stamp;
+                _runtimeBinding = binding;
+            }
+#endif
         }
         catch (Exception e)
         {
@@ -206,6 +228,10 @@ internal static partial class CoinCourierPersistence
     /// </summary>
     internal static void EnsureBoundFromApplyToScene(CampaignSaveData applied)
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _runtimeBinding = null;
+#endif
         try
         {
             GlobalSaveData loaded = GlobalSaveData._loaded;
@@ -230,6 +256,10 @@ internal static partial class CoinCourierPersistence
 
     internal static SaveScope BeginIslandSave(int campaign, int land, int challenge)
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _runtimeBinding = null;
+#endif
         SaveScope scope = null;
         try
         {
@@ -305,6 +335,10 @@ internal static partial class CoinCourierPersistence
     /// <summary>PrefsSaveData.PrepareBeforeSave prefix：只按幸存原生对象重排 staged，绝不采样 live。</summary>
     internal static void ObservePrepare(PrefsSaveData prefs)
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _runtimeBinding = null;
+#endif
         try
         {
             GlobalBinding bound = _bound;
@@ -326,6 +360,10 @@ internal static partial class CoinCourierPersistence
     /// </summary>
     internal static void ObserveCampaignMutation(GlobalSaveData instance)
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _runtimeBinding = null;
+#endif
         try
         {
             if (instance == null) return;
@@ -363,6 +401,10 @@ internal static partial class CoinCourierPersistence
     /// <summary>CreateNewCampaign postfix：新实例（原生总是 new）在下次同步拿到全新 Guid。</summary>
     internal static void ObserveCampaignCreated(GlobalSaveData instance, CampaignSaveData result)
     {
+#if BIE && IL2CPP && !ANDROID
+        FrameWorldContext.InvalidateSave();
+        _runtimeBinding = null;
+#endif
         try
         {
             if (instance == null || result == null) return;
@@ -544,6 +586,11 @@ internal static partial class CoinCourierPersistence
             if (!TryCreateBinding(bound, campaign, i, recordsBySlot, out CampaignBinding created)) return;
             bound.ByCampaign[pointer] = created;
         }
+#if IL2CPP
+        // A failed read does not prove the campaign was removed. Leave the catalog stamp
+        // unpublished so the next Tick retries without dropping that campaign's live purse.
+        if (!complete) return;
+#endif
         SyncRemovals.Clear();
         foreach (KeyValuePair<IntPtr, CampaignBinding> pair in bound.ByCampaign)
         {
@@ -558,7 +605,7 @@ internal static partial class CoinCourierPersistence
             }
         }
 #if IL2CPP
-        if (complete) _orderStamp = stamp;
+        _orderStamp = stamp;
 #endif
     }
 
@@ -616,11 +663,11 @@ internal static partial class CoinCourierPersistence
         }
     }
 
-    private static void BindRuntimeForCurrent()
+    private static CampaignBinding BindRuntimeForCurrent()
     {
         CampaignBinding current = ResolveCurrentBinding();
-        if (current == null) return;
-        if (!ReferenceEquals(CoinCourierRuntime.State, current)) CoinCourierRuntime.Bind(current);
+        if (current != null && !ReferenceEquals(CoinCourierRuntime.State, current)) CoinCourierRuntime.Bind(current);
+        return current;
     }
 
     private static CampaignBinding ResolveCurrentBinding()
