@@ -10,18 +10,37 @@ internal static class Program
  static void Check(bool b,string why){if(!b)throw new Exception(why);}static void Eq<T>(T expected,T actual,string why){if(!EqualityComparer<T>.Default.Equals(expected,actual))throw new Exception($"{why}: expected {expected}, got {actual}");}
  static void Test(string name,Action body)
  {
-  foreach(var field in Defaults)field.Key.SetValue(null,field.Value);Scene.Cats.Clear();Scene.Farms.Clear();Scene.Routines.Clear();Pool.Retired.Clear();Pool.Spawned=0;Pool.Deferred=Pool.ThrowRetire=false;Pool.RetireOverride=null;
+  foreach(var field in Defaults)field.Key.SetValue(null,field.Value);Scene.Cats.Clear();Scene.Farms.Clear();Scene.Routines.Clear();Pool.Retired.Clear();Pool.Spawned=Pool.FastSpawns=Pool.SwapSpawns=Pool.Instantiates=0;Pool.Deferred=Pool.ThrowRetire=false;Pool.RetireOverride=Pool.AfterActivation=null;Pool.Swap=null;Pool.RejectSpawn=null;
   ModConfig.Enabled.Value=true;NetworkBigBoss.HasWorldAuth=true;NetworkBigBoss.IsOnline=false;Managers.Inst=new();BiomeHolder.Inst=new();
-  Managers.Inst.holder.catPrefab=new GameObject().AddComponent<Cat>();UnityEngine.Object.SceneScans=UnityEngine.Object.Forbidden=0;KingdomEnhancedPlugin.Instance.LogSource.Throw=false;KingdomEnhancedPlugin.Instance.LogSource.Lines.Clear();
-  Resources.LoadOverride = null;
+  Managers.Inst.holder.catPrefab=Prefab("Cat_norselands");UnityEngine.Object.SceneScans=UnityEngine.Object.Forbidden=0;KingdomEnhancedPlugin.Instance.LogSource.Throw=false;KingdomEnhancedPlugin.Instance.LogSource.Lines.Clear();
+  Resources.LoadOverride = null;Resources.LoadAllOverride=null;
   Pool.SpawnedPrefabs.Clear();
   try{body();Eq(0,UnityEngine.Object.Forbidden,"no new scene query types");passed++;Console.WriteLine("PASS "+name);}catch(Exception e){failed++;Console.WriteLine("FAIL "+name+": "+e.GetBaseException().Message);}
  }
  static Farmhouse Farm(bool listed=true){var farm=new GameObject().AddComponent<Farmhouse>();if(listed)Scene.Farms.Add(farm);return farm;}
  static Cat Cat(Farmhouse farm,bool mod=true,bool domestic=true)
  {var go=new GameObject{name=mod?"KEM_FarmCat_old_save":"NativeCat"};var cat=go.AddComponent<Cat>();cat.farmHouse=farm;cat.domesticated=domestic;go.AddComponent<Droppable>();Scene.Cats.Add(cat);return cat;}
+ static Cat Prefab(string name)
+ {
+  var root=new GameObject{name=name};
+  root.AddComponent<Persistent>().path="Prefabs/Characters/Norselands/"+name;
+  return root.AddComponent<Cat>();
+ }
+ static Cat EgyptPrefab()
+ {
+  var egypt=Prefab("Cat_egypt");
+  Resources.LoadOverride=path=>path==EgyptCatPath?egypt.gameObject:null;
+  return egypt;
+ }
+ static Cat[] LegacyEgypt(Farmhouse farm,int count=4,bool mod=true)
+ {
+  var cats=Cats(farm,count,mod);
+  foreach(var cat in cats)cat.gameObject.AddComponent<Persistent>().path=EgyptCatPath;
+  return cats;
+ }
  static Cat[] Cats(Farmhouse farm,int count,bool mod=true)=>Enumerable.Range(0,count).Select(_=>Cat(farm,mod)).ToArray();
  static int Alive(Farmhouse farm)=>Scene.Cats.Count(c=>c.gameObject.activeInHierarchy&&c.domesticated&&c.farmHouse==farm);
+ static int AliveBreed(Farmhouse farm,string breed)=>Scene.Cats.Count(c=>c.gameObject.activeInHierarchy&&c.domesticated&&c.farmHouse==farm&&PatchWorld_FarmCats.BreedOf(c.gameObject)==breed);
  static World World()=>new GameObject().AddComponent<World>();
  static void Stock(World world)=>Production.GetMethod("StockFarmCats",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{world});
  static bool Retire(Cat cat,Farmhouse farm)=>Retire(cat,farm,out _);
@@ -64,24 +83,22 @@ internal static class Program
    scale.Invoke(null,new object[]{equal});Check(GreekScaleScope.TryGet(mover,out var desired)&&desired==1.25f,"target equality still registers guard");
   });
 #if !ANDROID
-  Test("Egypt stocks four native-size cats from its resource prefab",()=>{
-   BiomeHolder.Inst.BiomeIndex=6;
+  foreach (var biome in new[]{5,6}) Test("Native prefab identity survives balanced stocking in biome "+biome,()=>{
+   BiomeHolder.Inst.BiomeIndex=biome;
    GreekScaleScope.Tick();
-   var prefab=new GameObject{name="Cat_egypt"}.AddComponent<Cat>();
-   int loads=0;
-   Resources.LoadOverride=path=>{Eq(EgyptCatPath,path,"Egypt resource path");loads++;return prefab.gameObject;};
+   var egypt=EgyptPrefab();
    var farm=Farm();
+   Pool.Swap=_=>egypt.gameObject; // native SpawnGO would turn the entire population Egyptian
    Stock(World());
-   Eq(1,loads,"one resource load");
-   Eq(4,Alive(farm),"four domesticated farm cats");
-   Eq(4,Pool.SpawnedPrefabs.Count,"four pool requests");
-   Check(Pool.SpawnedPrefabs.All(p=>p==prefab),"native Egypt prefab passed to pool");
-   Check(Scene.Cats.All(c=>c.transform.localScale.y==1f),"native y scale");
-   Check(KingdomEnhancedPlugin.Instance.LogSource.Lines.Any(l=>l.Contains("(egypt prefab, biome=6)")),"Egypt stock summary");
-
-   BiomeHolder.Inst.BiomeIndex=5;
-   GreekScaleScope.Tick();
-   Check(Scene.Cats.All(c=>c.transform.localScale.y==1f),"no deferred Greek scale request for Egypt cats");
+   Eq(4,Pool.FastSpawns,"exact FastSpawn calls");
+   Eq(0,Pool.SwapSpawns,"biome swap path not entered");
+   Eq(0,Pool.Instantiates,"no fallback when pools are available");
+   Eq(4,Alive(farm),"four cats");
+   Eq(2,Pool.SpawnedPrefabs.Count(p=>p==egypt),"two Egypt prefab requests");
+   Eq(2,Pool.SpawnedPrefabs.Count(p=>p==Managers.Inst.holder.catPrefab),"two Norse prefab requests");
+   Eq(2,Scene.Cats.Count(c=>c.gameObject.name.StartsWith("KEM_FarmCat_Cat_egypt_")),"Egypt identity");
+   Eq(2,Scene.Cats.Count(c=>c.gameObject.name.StartsWith("KEM_FarmCat_Cat_norselands_")),"Norse identity");
+   Check(Scene.Cats.All(c=>c.transform.localScale.y==(biome==5?1.25f:1f)),"world-specific scale");
   });
   Test("Egypt retires only marked surplus and preserves native cats",()=>{
    BiomeHolder.Inst.BiomeIndex=6;
@@ -98,34 +115,166 @@ internal static class Program
    Check(Pool.Retired.All(go=>go.name.StartsWith("KEM_FarmCat")),"only marked cats retired");
    Check(native.All(c=>c.gameObject.activeInHierarchy)&&wild.gameObject.activeInHierarchy,"native tame and wild cats survive");
   });
-  Test("Egypt retries the missing resource and caches only the native Egypt prefab",()=>{
+  Test("Old single-breed managed Egypt save migrates to 2+2 in one bounded pass",()=>{
    BiomeHolder.Inst.BiomeIndex=6;
+   EgyptPrefab();
+   var farm=Farm();
+   var old=LegacyEgypt(farm);
+   Pool.AfterActivation=_=>Eq(4,Alive(farm),"staged replacement does not bind before retirement");
+   Pool.RetireOverride=go=>{Eq(4,Alive(farm),"pre-retirement cap");go.SetActive(false);Eq(3,Alive(farm),"one slot freed");};
+   Stock(World());
+   Eq(4,Alive(farm),"four active after migration");
+   Eq(2,old.Count(c=>c.gameObject.activeInHierarchy),"two legacy cats retained");
+   Eq(2,Pool.Retired.Count,"two retired");
+   Eq(2,Pool.Spawned,"two exact Norse replacements");
+   Check(Pool.SpawnedPrefabs.All(p=>p==Managers.Inst.holder.catPrefab),"swapping did not erase Norse breed");
+   Stock(World());
+   Eq(2,Pool.Retired.Count,"new load is idempotent");
+   Eq(2,Pool.Spawned,"no additional replacement");
+  });
+  foreach(string protection in new[]{"native","rescued","holding","following","following state","grabbed","coin","queued grab"})
+   Test("Migration preserves "+protection+" cats",()=>{
+    BiomeHolder.Inst.BiomeIndex=6;
+    EgyptPrefab();
+    var farm=Farm();
+    var cats=LegacyEgypt(farm);
+    var cat=cats[3];
+    switch(protection)
+    {
+     case "native":cat.gameObject.name="Cat_egypt";break;
+     case "rescued":PatchWorld_FarmCats.ProtectReturnedCat(cat);break;
+     case "holding":cat.GetComponent<Droppable>().pickedUp=true;break;
+     case "following":cat.followingPlayer=new object();break;
+     case "following state":cat.fsm.Current=(int)global::Cat.State.Following;break;
+     case "grabbed":cat.fsm.Current=(int)global::Cat.State.Grabbed;break;
+     case "coin":cat.playingWithCoin=true;break;
+     case "queued grab":cat.fsm._executeQueuedState=true;break;
+    }
+    Stock(World());
+    Check(cat.gameObject.activeInHierarchy&&!Pool.Retired.Contains(cat.gameObject),"protected cat never retired");
+    Eq(4,Alive(farm),"four remain");
+    Eq(2,Pool.Retired.Count,"safe alternatives exchanged");
+   });
+  Test("A full protected legacy farm is untouched",()=>{
+   EgyptPrefab();var farm=Farm();var cats=LegacyEgypt(farm);
+   foreach(var cat in cats)cat.GetComponent<Droppable>().pickedUp=true;
+   Stock(World());
+   Eq(4,Alive(farm),"protected farm unchanged");
+   Eq(0,Pool.Retired.Count,"none retired");
+   Eq(0,Pool.Spawned,"none created");
+  });
+  Test("Failure to stage a replacement leaves the original four cats intact",()=>{
+   EgyptPrefab();var farm=Farm();LegacyEgypt(farm);
+   Pool.RejectSpawn=p=>p==Managers.Inst.holder.catPrefab.gameObject;
+   Stock(World());
+   Eq(4,Alive(farm),"failed stage does not reduce population");
+   Eq(0,Pool.Retired.Count,"no source cat lost");
+  });
+  Test("A temporarily protected 3+1 farm balances on the next load",()=>{
+   EgyptPrefab();var farm=Farm();var cats=LegacyEgypt(farm);
+   for(int i=0;i<3;i++)cats[i].playCoin=new GameObject().AddComponent<Droppable>();
+   Stock(World());
+   Eq(1,Pool.Spawned,"one eligible cat exchanged");
+   Eq(3,AliveBreed(farm,PatchWorld_FarmCats.EgyptCatName),"protected majority remains");
+   Eq(1,AliveBreed(farm,PatchWorld_FarmCats.NorseCatName),"one minority cat");
+   Check(cats.Take(3).All(c=>c.gameObject.activeInHierarchy),"coin-playing cats survived");
+   foreach(var cat in cats)cat.playCoin=null;
+   Stock(World());
+   Eq(2,Pool.Spawned,"only one more replacement needed");
+   Eq(2,AliveBreed(farm,PatchWorld_FarmCats.EgyptCatName),"two Egypt cats left");
+   Eq(2,AliveBreed(farm,PatchWorld_FarmCats.NorseCatName),"two Norse cats");
+   Eq(4,Alive(farm),"population unchanged on reload");
+   Stock(World());
+   Eq(2,Pool.Retired.Count,"balanced reload is idempotent");
+   Eq(2,Pool.Spawned,"no further spawns");
+  });
+  Test("Three managed Egypt cats are filled and balanced on the same load",()=>{
+   EgyptPrefab();var farm=Farm();var cats=LegacyEgypt(farm,3);
+   var activationCounts=new List<int>();
+   Pool.AfterActivation=_=>activationCounts.Add(Alive(farm));
+   Stock(World());
+   Eq("3,4",string.Join(",",activationCounts),"fill first, then stage the replacement unbound");
+   Eq(1,Pool.Retired.Count,"only one majority cat exchanged");
+   Check(cats.Any(c=>c.gameObject==Pool.Retired[0]),"only a legacy Egypt cat retired");
+   Eq(2,AliveBreed(farm,PatchWorld_FarmCats.EgyptCatName),"two Egypt cats");
+   Eq(2,AliveBreed(farm,PatchWorld_FarmCats.NorseCatName),"two Norse cats");
+   Eq(4,Alive(farm),"four cats remain");
+  });
+  Test("Three native Egypt cats and a managed Norse cat remain 3+1",()=>{
+   EgyptPrefab();var farm=Farm();var native=LegacyEgypt(farm,3,mod:false);
+   var norse=Cat(farm);
+   norse.gameObject.name="KEM_FarmCat_Cat_norselands_0.0";
+   Stock(World());
+   Eq(0,Pool.Retired.Count,"neither the native majority nor the managed minority is retired");
+   Eq(0,Pool.Spawned,"no replacement attempted");
+   Check(native.All(c=>c.gameObject.activeInHierarchy)&&norse.gameObject.activeInHierarchy,"all four survive");
+   Eq(3,AliveBreed(farm,PatchWorld_FarmCats.EgyptCatName),"three native Egypt cats");
+   Eq(1,AliveBreed(farm,PatchWorld_FarmCats.NorseCatName),"one Norse cat");
+  });
+  Test("Explicit breed names win over stale pooled paths, with case-insensitive legacy fallback",()=>{
+   var cat=Cat(Farm());var persistent=cat.gameObject.AddComponent<Persistent>();
+   persistent.path=EgyptCatPath.ToUpperInvariant();
+   Eq("Cat_egypt",PatchWorld_FarmCats.BreedOf(cat.gameObject),"legacy marker uses saved path");
+   cat.gameObject.name="KEM_FarmCat_Cat_norselands_0.0";
+   Eq("Cat_norselands",PatchWorld_FarmCats.BreedOf(cat.gameObject),"explicit Norse identity wins");
+  });
+  Test("Subdirectory lookup can resolve the optional Egypt prefab",()=>{
+   var egypt=Prefab("Cat_egypt");var farm=Farm();
+   Resources.LoadAllOverride=path=>new UnityEngine.Object[]{egypt.gameObject};
+   Stock(World());
+   Eq(2,Pool.SpawnedPrefabs.Count(p=>p==egypt),"by-name fallback found exact Egypt prefab");
+   Eq(4,Alive(farm),"four total");
+  });
+  Test("Instantiation is a fallback only when the exact pool is unavailable",()=>{
+   var egypt=EgyptPrefab();var farm=Farm();
+   Managers.Inst.pools.RefuseCreate=true;
+   Stock(World());
+   Eq(4,Pool.Instantiates,"no pool available");
+   Eq(0,Pool.SwapSpawns,"still bypasses biome swap");
+   Eq(2,Pool.SpawnedPrefabs.Count(p=>p==egypt),"fallback keeps both breeds");
+   Eq(4,Alive(farm),"all four bound");
+  });
+  Test("Typed paths restore both prefabs through the name cache without swap",()=>{
+   var egypt=EgyptPrefab();
    var norse=Managers.Inst.holder.catPrefab;
-   var egypt=new GameObject().AddComponent<Cat>();
    var farm=Farm();
    Stock(World());
+   var saved=Scene.Cats.Select(c=> (c.gameObject.name, c.GetComponent<Persistent>().path)).ToArray();
+   Scene.Cats.Clear();
+   Managers.Inst.pools=new PoolManager(); // native definitions rebuild
+   int registrations=0;
+   PatchWorld_FarmCats.EnsureCatPools(prefab=>{registrations++;return Managers.Inst.pools.CreatePoolFor(prefab);});
+   Eq(2,registrations,"both exact assets registered again");
+   foreach(var (name,path) in saved)
+   {
+    var asset=path==EgyptCatPath?egypt.gameObject:norse.gameObject;
+    Eq(asset.GetComponent<Persistent>().path,path,"saved path from exact asset");
+    var pool=Managers.Inst.pools.GetPoolByPrefabName(asset.name);
+    Check(pool!=null&&pool.prefab==asset,"native save name resolves correct pool");
+    if(path==EgyptCatPath)Check(name.StartsWith("KEM_FarmCat_Cat_egypt_"),"Egypt marker retained");
+   }
+   Eq(2,saved.Count(item=>item.path==EgyptCatPath),"two distinct Egyptian saves");
+  });
+  Test("Pooled release clears the mod marker and old farm before native reuse",()=>{
+   EgyptPrefab();var farm=Farm();Stock(World());
+   var cat=Scene.Cats.First(c=>PatchWorld_FarmCats.BreedOf(c.gameObject)=="Cat_egypt");
+   var prefab=Pool.SpawnedPrefabs.First(p=>p.gameObject.name=="Cat_egypt");
+   var pool=Pool.GetPoolFromPrefabAsset(prefab.gameObject);
+   cat.gameObject.SetActive(false);
+   PatchWorld_FarmCats.ResetPooledCat(pool,cat.gameObject);
+   Eq("Cat_egypt",cat.gameObject.name,"native breed name retained");
+   Check(cat.farmHouse==null&&!cat.domesticated,"no previous farm on reuse");
+  });
+  Test("Egypt missing asset falls back silently to native-scale Norse cats",()=>{
+   BiomeHolder.Inst.BiomeIndex=6;
+   var farm=Farm();Stock(World());
    Eq(4,Alive(farm),"fallback fills the farm");
-   Eq(4,Pool.SpawnedPrefabs.Count,"four fallback spawns");
-   Check(Pool.SpawnedPrefabs.All(p=>p==norse),"fallback uses Holder.catPrefab");
-   Check(Scene.Cats.All(c=>c.transform.localScale.y==1f),"Egypt fallback keeps native y scale");
-   Check(KingdomEnhancedPlugin.Instance.LogSource.Lines.Any(l=>l.Contains("(norse-fallback prefab, biome=6)")),"fallback stock summary");
-   Stock(World());
-   Eq(1,KingdomEnhancedPlugin.Instance.LogSource.Lines.Count(l=>l.Contains("Egypt cat prefab not resolved")),"fallback warning is logged once");
-
-   int loads=0;
-   Resources.LoadOverride=path=>{Eq(EgyptCatPath,path,"retry resource path");loads++;return egypt.gameObject;};
-   var nextFarm=Farm();
-   Stock(World());
-   var thirdFarm=Farm();
-   Stock(World());
-   Eq(4,Alive(nextFarm),"next world fills the farm");
-   Eq(4,Alive(thirdFarm),"cached resource fills another farm");
-   Eq(1,loads,"successful lookup cached across worlds");
-   Eq(12,Pool.SpawnedPrefabs.Count,"four fallback and eight native spawns");
-   Check(Pool.SpawnedPrefabs.Skip(4).All(p=>p==egypt),"fallback did not occupy the Egypt cache");
+   Check(Pool.SpawnedPrefabs.All(p=>p==Managers.Inst.holder.catPrefab),"fallback uses Holder.catPrefab");
+   Check(Scene.Cats.All(c=>c.transform.localScale.y==1f),"native Egypt scale");
+   Check(!KingdomEnhancedPlugin.Instance.LogSource.Lines.Any(x=>x.Contains("unavailable")||x.Contains("not resolved")),"no missing optional asset warning");
   });
 #endif
-  Test("Greece uses the Holder prefab and applies its Greek scale",()=>{
+  Test("Greece without Egypt assets uses the Holder prefab and applies Greek scale",()=>{
    GreekScaleScope.Tick();
    var fullFarm=Farm();
    var existing=Cats(fullFarm,4);
@@ -134,7 +283,11 @@ internal static class Program
    int loads=0;
    Resources.LoadOverride=path=>{loads++;return null;};
    Stock(World());
-   Eq(0,loads,"Greek Holder path does not load Egypt resources");
+#if ANDROID
+   Eq(0,loads,"Android does not resolve the Egypt asset");
+#else
+   Eq(1,loads,"optional Egypt asset probed once this stock");
+#endif
    Eq(4,Alive(emptyFarm),"Greek farm is filled");
    Eq(4,Pool.SpawnedPrefabs.Count,"four Greek pool requests");
    Check(Pool.SpawnedPrefabs.All(p=>p==norse),"Greek pool receives the Holder prefab");

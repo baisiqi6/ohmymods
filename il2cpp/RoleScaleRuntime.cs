@@ -406,14 +406,14 @@ internal static class RoleScaleRuntime
 
     private static string CatRole(Cat cat, GameObject root, string world, RoleScaleEntry previous)
     {
-        string name = root.name;
-        if (HasMarker(name, "Cat_egypt")) return "pet.cat_egypt";
-        if (HasMarker(name, "Cat_norse")) return "pet.cat_norse";
+        string breed = PatchWorld_FarmCats.BreedOf(root);
+        if (breed == PatchWorld_FarmCats.EgyptCatName) return "pet.cat_egypt";
+        if (breed == PatchWorld_FarmCats.NorseCatName) return "pet.cat_norse";
 
         // Farm spawning can rename the root after native OnEnable.
         Animator animator = cat.animator;
         RuntimeAnimatorController controller = Il2CppFastRead.IsLive(animator) ? animator.runtimeAnimatorController : null;
-        name = Il2CppFastRead.IsLive(controller) ? controller.name : null;
+        string name = Il2CppFastRead.IsLive(controller) ? controller.name : null;
         if (HasMarker(name, "egypt")) return "pet.cat_egypt";
         if (HasMarker(name, "norse")) return "pet.cat_norse";
 

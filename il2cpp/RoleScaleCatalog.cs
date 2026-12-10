@@ -179,8 +179,8 @@ internal static class RoleScaleCatalog
         Add("hermit.knight", "隐士 · 骑士塔", npcs, all, 1.05f);
         Add("hermit.fire", "隐士 · 火焰", npcs, all, 1.25f);
         Add("pet.dog", "狗", npcs, all, 1.3f);
-        Add("pet.cat_egypt", "农场猫 · 埃及", npcs, egypt);
-        Add("pet.cat_norse", "农场猫 · 北欧/希腊", npcs, norse | greece, 1.25f);
+        Add("pet.cat_egypt", "农场猫 · 埃及", npcs, egypt, 1.25f);
+        Add("pet.cat_norse", "农场猫 · 北欧/希腊", npcs, norse | greece | egypt, 1.25f);
         Add("animal.deer", "鹿", npcs, all, .55f);
         Add("mod.hero_archer", "英雄弓箭手", art);
         Add("mod.musketeer", "火枪手", art);
