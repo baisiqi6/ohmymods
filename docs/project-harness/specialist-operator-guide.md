@@ -15,17 +15,21 @@
 
 ## 2. 必读上下文（按需精读）
 
-1. [根因修复与审查准则](../development/root-cause-repair-and-review.md)：先找状态写入责任与原生根因，禁止只靠下游补偿兜底。
-2. [协作协议](collaboration-protocol.md)：Worker 触发线、5 项防绕圈契约、重大关口独立审查与裁决权原则。
-3. [业务逻辑地图](game-logic-map/)（尤其是 `patch-patterns.md`）与 [runbook](runbook.md)。
-4. `game-source/Assembly-CSharp-2.1.0/` 只读参考，不可代替当前版本（2.4.0 / 2.5.1）实证。
+1. [全仓模块索引](module-index.md)：一页纸鸟瞰 `il2cpp/` 383 个源码文件的子系统入口、共享枢纽与对应 `tests/` 套件，先看此表再定位目标代码。
+2. [根因修复与审查准则](../development/root-cause-repair-and-review.md)：先找状态写入责任与原生根因，禁止只靠下游补偿兜底。
+3. [协作协议](collaboration-protocol.md)：Worker 触发线、5 项防绕圈契约、重大关口独立审查与裁决权原则。
+4. [业务逻辑地图](game-logic-map/)（尤其是 `patch-patterns.md`）与 [runbook](runbook.md)。
+5. `game-source/Assembly-CSharp-2.1.0/` 只读参考，不可代替当前版本（2.4.0 / 2.5.1）实证。
 
 ## 3. 本机工具链与 5 路 Release 构建速查
 
 - **.NET 8 SDK**：`/Users/Admin/projects/ohmymods/.local/toolchains/dotnet/dotnet`
 - **离线 NuGet 环境变量**（避免构建时外网超时）：
   `RestoreSources=/Users/Admin/.nuget/packages RestoreIgnoreFailedSources=true NuGetAudit=false`
-- **IL2CPP 反编译核验（`ilspycmd`）**：
+- **游戏原生 interop 纯文本镜像（强烈优先使用，毫秒级 `rg` / `read_file` / `diff`，免反复启动 `ilspycmd`）**：
+  - Windows 2.5.1 `Assembly-CSharp`（1,569 类）：`/Users/Admin/projects/ohmymods/.local/decompiled/win-251/Assembly-CSharp/<TypeName>.cs`
+  - Mac ARM64 2.4.0 `Assembly-CSharp`（1,476 类）：`/Users/Admin/projects/ohmymods/.local/decompiled/mac-240/Assembly-CSharp/<TypeName>.cs`
+- **按需单类反编译（`ilspycmd`，仅在需查 `win-243` / `win-248` / `Android` 或其他 Unity DLL 时使用）**：
   ```bash
   DOTNET_ROOT=/Users/Admin/projects/ohmymods/.local/toolchains/dotnet DOTNET_ROLL_FORWARD=Major \
     /Users/Admin/.dotnet/tools/ilspycmd <interop-dll> -t <TypeName>
@@ -50,7 +54,7 @@
 
 ## 4. 标准端到端执行流
 
-1. **一手侦查**：先用 `ilspycmd` 核对当前 `win-251` / `mac240` interop 与现有源码；若遇到用户未拍板的重大产品/契约分歧，直接在当前会话向用户提问或发 `send_message` 给总控对齐，绝不瞎猜。
+1. **一手侦查（彻底且聚焦）**：先读 [module-index.md](module-index.md) 锁定目标文件，并优先直接检索本地 `.local/decompiled/{win-251,mac-240}/Assembly-CSharp/` 纯文本镜像做完整依赖链与跨版本 ABI 核验（保持彻底严谨、绝不偷工减料；避免逐类反复启动 `ilspycmd` 或在无关职业/旧历史回执上发散）。若遇到用户未拍板的重大产品/契约分歧，直接在当前会话向用户提问或发 `send_message` 给总控对齐，绝不瞎猜。
 2. **隔离工作树**：`git -C /Users/Admin/projects/ohmymods fetch origin release/v9.5.13`，从最新 `origin/release/v9.5.13` 建独立 worktree 与分支。
 3. **实现与自测**：满足触发线（≥3 文件、>50 行、涉及状态机/对象池/存档/跨模块接口、或需补回归测试）即委派 Codex `gpt-6.2-sol high` 实现（附 5 项防绕圈契约）；**绝不轻信 Worker 摘要**，Operator 必须逐行核对 `git diff` 并亲跑回归测试 + 5 路 Release 构建。
 4. **独立对抗审查**：涉及行为契约、编队/对象池、存档、身份、跨平台或性能改动时，强制启动独立新会话 `gpt-6.2-astra high`（`--sandbox read-only`）盲审（不注入 Operator 辩护叙事），回盘一手事实裁决每一条发现。
