@@ -18,6 +18,10 @@ public static class ChaseCases
         Check.Reads("empty scanner roster / timeScale", 0, Time.ScaleReads);
         b.enemyScanner = scanner;
         PatchCombatChaseGuard.TickBerserker(b, false);
+        Time.ScaleReads = 0;
+        PatchCombatChaseGuard.Filter(new Scanner());
+        PatchCombatChaseGuard.Filter(new Scanner { Pointer = scanner.Pointer, Destroyed = true });
+        Check.Reads("untracked or destroyed scanners / timeScale", 0, Time.ScaleReads);
         scanner.ObserverReads = 0;
         for (int i = 0; i < 160; i++) PatchCombatChaseGuard.TickBerserker(b, false);
         int bindReads = scanner.ObserverReads;

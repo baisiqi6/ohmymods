@@ -170,5 +170,14 @@ string censusLine = census.Format();
 Check(censusLine.StartsWith("[FrameWatch] mover-census total=15 top=[Greece Archer:3, TypeA:1", StringComparison.Ordinal) &&
     censusLine.EndsWith("TypeK:1]", StringComparison.Ordinal), "name suffixes, unique movers, deterministic top 12");
 
+var pooledCensus = new FrameWatchMoverCensus();
+pooledCensus.Observe(new IntPtr(1), "Archer P100 [1F7]");
+pooledCensus.Observe(new IntPtr(2), "Archer [2ab]");
+pooledCensus.Observe(new IntPtr(3), "Deer P");
+pooledCensus.Observe(new IntPtr(4), "Troll_friendly P");
+pooledCensus.Observe(new IntPtr(5), "Archer [XYZ]");
+Check(pooledCensus.Format() == "[FrameWatch] mover-census total=5 top=[Archer:2, Archer [XYZ]:1, Deer:1, Troll_friendly:1]",
+    "pool and hexadecimal instance tags are stripped without changing non-hex labels");
+
 FrameWorldContextTests.Run();
 Console.WriteLine("FrameWatch and frame context: all checks passed");

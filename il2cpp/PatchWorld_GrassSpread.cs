@@ -22,6 +22,9 @@ internal static class PatchWorld_GrassSpread
     [HarmonyPrefix]
     internal static void Prefix(Grass._GrassUpdate_d__25 __instance, out IntervalLease __state)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
         __state = default;
         try
         {
@@ -89,6 +92,9 @@ internal static class PatchWorld_GrassSpread
     [HarmonyFinalizer]
     internal static Exception Finalizer(Exception __exception, IntervalLease __state)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
         Release(__state);
         return __exception;
     }
