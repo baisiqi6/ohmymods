@@ -7,7 +7,7 @@ using UnityEngine;
 
 internal static class PipelineTests
 {
-    private const int RowLength = 4;
+    private const int RowLength = 3;
     private const int FirstArcherRead = 3;   // Baseline24: FleetBoat, Gap, Gap, then the bow line
 
     internal static void Run()
@@ -186,7 +186,7 @@ internal static class PipelineTests
                     int[] map = BaselineSeatMap(boats, true);
                     for (int seat = 0; seat < RowLength; seat++)
                     {
-                        Check.Equal(seat >= RowLength - muskets,
+                        Check.Equal(seat >= RowLength - Math.Min(muskets, RowLength),
                             Fixture.Formation.units[RowSeat(boats, seat)] != null,
                             "row occupancy seat=" + seat + " boats=" + boats + " muskets=" + muskets);
                     }
@@ -225,7 +225,7 @@ internal static class PipelineTests
                     float[] noRow = SnapshotPositions();
                     int[] noMap = BaselineSeatMap(boats, false);
 
-                    Check.Equal(withRow.Length, noRow.Length + RowLength, "row adds exactly four seats");
+                    Check.Equal(withRow.Length, noRow.Length + RowLength, "row adds exactly three seats");
                     for (int i = FirstArcherRead; i < Fixture.Baseline24.Length; i++)
                     {
                         Check.Near(Frontward(noRow[noMap[i]], side), Frontward(withRow[withMap[i]], side), 1e-4,
@@ -254,7 +254,7 @@ internal static class PipelineTests
             }
         });
 
-        Case.Run("an unfilled row pulls the bow line toward the fleet and stays one step away", () =>
+        Case.Run("an unfilled row anchors the bow line and stays one step away", () =>
         {
             foreach (Side side in new[] { Side.Right, Side.Left })
             {
@@ -275,8 +275,8 @@ internal static class PipelineTests
                             "row step is written to the Squire entry");
 
                         float archer1 = Frontward(withRow[withMap[FirstArcherRead]], side);
-                        Check.Near(baselineArcher1 - (RowLength - muskets) * rowStep, archer1, 1e-4,
-                            "missing seats pull the bow line toward the fleet (side=" + side
+                        Check.Near(baselineArcher1, archer1, 1e-4,
+                            "missing seats leave the bow line anchored (side=" + side
                             + ", boats=" + boats + ", muskets=" + muskets + ")");
                         if (muskets == 0) continue;
                         float nearest = Frontward(withRow[RowSeat(boats, RowLength - 1)], side);
@@ -375,7 +375,7 @@ internal static class PipelineTests
                     float step = Fixture.Formation.UnitSpacing[(int)Formation.UnitTypes.Squire];
                     Check.Near(Fixture.Spacing24[(int)Formation.UnitTypes.Archer], step, 1e-6,
                         "both rows share the archer step");
-                    Check.Equal(4, PatchRoles_Crossbowman.SeatedReconciles,
+                    Check.Equal(3, PatchRoles_Crossbowman.SeatedReconciles,
                         "career reconcile ran once per confirmed crossbow seat");
                 }
             }
@@ -388,8 +388,7 @@ internal static class PipelineTests
                 foreach (int boats in new[] { 0, 1, 4 })
                 {
                     // Reference: the same activation with the cross row reserved but empty and no
-                    // musk row, so the fleet spacing/closure semantics match exactly. Each filled
-                    // row then shifts the bow line one row toward the fleet and vice versa.
+                    // musk row. The bow line is anchored while the fleet moves back by both filled rows.
                     Activate(boats, 0, side, featureOn: false, crossbows: 0, crossIdentity: false);
                     float[] crossOnly = SnapshotPositions();
                     int[] refMap = BaselineSeatMap2(boats, false, true);
@@ -399,19 +398,19 @@ internal static class PipelineTests
                     float[] withRows = SnapshotPositions();
                     int[] withMap = BaselineSeatMap2(boats, true, true);
 
-                    Check.Equal(withRows.Length, crossOnly.Length + RowLength, "the musk row adds four seats");
+                    Check.Equal(withRows.Length, crossOnly.Length + RowLength, "the musk row adds three seats");
                     for (int i = FirstArcherRead; i < Fixture.Baseline24.Length; i++)
                     {
-                        Check.Near(Frontward(crossOnly[refMap[i]], side) + RowLength * step,
+                        Check.Near(Frontward(crossOnly[refMap[i]], side),
                             Frontward(withRows[withMap[i]], side), 1e-4,
                             "filled rows keep the bow line relative distances (side=" + side
                             + ", boats=" + boats + ", slot=" + i + ")");
                     }
                     for (int i = 0; i < FirstArcherRead; i++)
                     {
-                        Check.Near(Frontward(crossOnly[refMap[i]], side) - RowLength * step,
+                        Check.Near(Frontward(crossOnly[refMap[i]], side) - 2 * RowLength * step,
                             Frontward(withRows[withMap[i]], side), 1e-4,
-                            "fleet block moves back one row (side=" + side + ", boats=" + boats + ")");
+                            "fleet block moves back by both rows (side=" + side + ", boats=" + boats + ")");
                     }
 
                     float archer1 = Frontward(withRows[withMap[FirstArcherRead]], side);
@@ -453,8 +452,7 @@ internal static class PipelineTests
             float archer1b = Fixture.Formation.GetXPosForIndex(BaselineSeatMap2(0, true, true)[3]);
             float nearestCrossB = Fixture.Formation.GetXPosForIndex(CrossSeat(0, RowLength - 1));
             float step2 = Fixture.Spacing24[(int)Formation.UnitTypes.Archer];
-            Check.Near(RowLength * step2, archer1 - archer1b, 1e-4,
-                "an empty reserved musk row pulls the bow line back by its four steps");
+            Check.Near(archer1, archer1b, 1e-4, "an empty musk row leaves the bow line anchored");
             Check.Near(step2, archer1b - nearestCrossB, 1e-4,
                 "the crossbow row still bows up one step behind the compacted bow line");
         });
@@ -518,6 +516,7 @@ internal static class PipelineTests
             guard._guardSlot = new GuardSlot();
             Archer live = Fixture.AddCrossbowman(6f);
             Archer hero = Fixture.AddCrossbowman(8f);
+            HeroArcherRuntime.Enabled = true;
             HeroArcherRuntime.Heroes.Add(hero);
             Archer grabbed = Fixture.AddCrossbowman(3f);
             grabbed._character.grabbed = true;
@@ -526,7 +525,7 @@ internal static class PipelineTests
             CrossbowmanLifecycle.IdentityEnabled = true;
             Fixture.Player.ActivateFormation();
 
-            int crossStart = CrossStart(0);
+            int crossStart = CrossStart(0) + 1;   // hero reservation before the cross row
             Check.Equal(1, CountOccupied(crossStart, RowLength), "only the free crossbowman joined");
             Check.True(Fixture.Formation.units[crossStart + RowLength - 1] is Archer, "bow-side cross seat first");
             Check.True(ReferenceEquals(Fixture.Formation.units[crossStart + RowLength - 1], live),
@@ -538,7 +537,7 @@ internal static class PipelineTests
             Check.Equal(1, PatchRoles_Crossbowman.SeatedReconciles, "one confirmed seat, one reconcile");
         });
 
-        Case.Run("nearest-first order and the four-seat cap hold for the cross row", () =>
+        Case.Run("nearest-first order and the three-seat cap hold for the cross row", () =>
         {
             Fixture.Reset(0f);
             var far = Fixture.AddCrossbowman(40f);
@@ -557,8 +556,8 @@ internal static class PipelineTests
             Check.True(ReferenceEquals(Fixture.Formation.units[rowSlot - 2], near4)
                 || ReferenceEquals(Fixture.Formation.units[rowSlot - 2], near3)
                 || ReferenceEquals(Fixture.Formation.units[rowSlot - 2], near2), "third nearest next");
-            Check.Equal(4, CountOccupied(crossStart, RowLength), "four seats filled");
-            Check.True(far.GetFormation() == null, "farther crossbowman stays outside (cap 4)");
+            Check.Equal(3, CountOccupied(crossStart, RowLength), "three seats filled");
+            Check.True(far.GetFormation() == null, "farther crossbowman stays outside (cap 3)");
             Check.True(tooFar.GetFormation() == null, "farthest crossbowman stays outside");
         });
 
@@ -603,9 +602,9 @@ internal static class PipelineTests
             {
                 if (Fixture.Formation.units[CrossSeat(1, seat)] is Archer archer) crossMembers.Add(archer);
             }
-            Check.Equal(4, crossMembers.Count, "cross row full");
+            Check.Equal(3, crossMembers.Count, "cross row full");
             int muskBefore = CountOccupied(MuskSeat2(1, 0), RowLength);
-            Check.Equal(4, muskBefore, "musk row full");
+            Check.Equal(3, muskBefore, "musk row full");
 
             CrossbowmanLifecycle.IdentityEnabled = false;
             Fixture.Tick();
@@ -826,13 +825,12 @@ internal static class PipelineTests
             Archer second = Fixture.AddMusketeer(2f);
 
             Il2CppStructArray<Formation.UnitTypes>.ResetSetAttempts();
-            // Target cell (musk row index 9) is written at attempt 10; the next write fails and every
-            // restore attempt keeps throwing, so the target stays open while the receipt owns it.
-            Il2CppStructArray<Formation.UnitTypes>.FailRestoreFromAttempt = 11;
+            int target = RowSeat(0, RowLength - 2);   // the next slot after the occupied bow-side seat
+            Il2CppStructArray<Formation.UnitTypes>.FailRestoreFromAttempt = target + 2;
             Fixture.Tick();
 
             Check.Equal(1, CountOccupied(RowStart(0), RowLength), "no second member");
-            Check.Equal(Formation.UnitTypes.Archer, Fixture.Formation.unitTypes[RowSeat(0, 2)],
+            Check.Equal(Formation.UnitTypes.Archer, Fixture.Formation.unitTypes[target],
                 "dirty target seat left open");
 
             Archer ordinary = Fixture.AddArcher(1f);
@@ -845,7 +843,7 @@ internal static class PipelineTests
 
             Il2CppStructArray<Formation.UnitTypes>.FailRestoreFromAttempt = 0;
             Fixture.Tick();
-            Check.Equal(Formation.UnitTypes.Squire, Fixture.Formation.unitTypes[RowSeat(0, 2)],
+            Check.Equal(Formation.UnitTypes.Squire, Fixture.Formation.unitTypes[target],
                 "receipt restored the cell");
             Check.Equal(2, CountOccupied(RowStart(0), RowLength), "the waiting musketeer took the seat afterwards");
 
@@ -1009,16 +1007,16 @@ internal static class PipelineTests
             for (int i = 0; i < 4; i++) musketeers.Add(Fixture.AddMusketeer(20f + i * 2f));
             Fixture.Player.ActivateFormation();
             int rowStart = RowStart(0);
-            Check.Equal(4, CountOccupied(rowStart, RowLength), "row full");
+            Check.Equal(3, CountOccupied(rowStart, RowLength), "row full");
 
             Archer spare = Fixture.AddMusketeer(2f);
             Archer dying = musketeers[0];              // first recruit took the bow-side row seat
             dying._damageable.isDead = true;
             Fixture.Formation.UnregisterUnit(dying);   // native death path
-            Check.Equal(3, CountOccupied(rowStart, RowLength), "seat freed");
+            Check.Equal(2, CountOccupied(rowStart, RowLength), "seat freed");
 
             Fixture.Tick();
-            Check.Equal(4, CountOccupied(rowStart, RowLength), "seat refilled");
+            Check.Equal(3, CountOccupied(rowStart, RowLength), "seat refilled");
             Check.True(ReferenceEquals(spare.GetFormation(), Fixture.Formation), "the spare took the seat");
         });
     }
@@ -1032,7 +1030,7 @@ internal static class PipelineTests
             int rowStart = RowStart(1);
             int length = Fixture.Formation.unitTypes.Length;
             List<Archer> members = RowMembers(1);
-            Check.Equal(4, members.Count, "row full");
+            Check.Equal(3, members.Count, "row full");
 
             ModConfig.MusketeerEnabled.Value = false;
             Fixture.Tick();
@@ -1076,10 +1074,9 @@ internal static class PipelineTests
             Activate(0, 0);
             Formation formation = Fixture.Formation;
             Formation other = Fixture.Create<Formation>(Fixture.Root, 0f);
-            int foreignSeat = RowSeat(0, 3);
-            int partialSeat = RowSeat(0, 2);
-            int pooledSeat = RowSeat(0, 1);
-            int memberSeat = RowSeat(0, 0);
+            int foreignSeat = RowSeat(0, 2);
+            int partialSeat = RowSeat(0, 1);
+            int pooledSeat = RowSeat(0, 0);
 
             Archer foreign = Fixture.AddMusketeer(1f);      // bow-side seat: different owner
             foreign.BindForTests(other);
@@ -1092,10 +1089,6 @@ internal static class PipelineTests
             Archer pooled = Fixture.AddArcher(1f);          // pooled new life (unmarked, unbound)
             formation.units[pooledSeat] = pooled;
 
-            Archer member = Fixture.AddMusketeer(1f);       // legitimate member
-            member.BindForTests(formation);
-            formation.units[memberSeat] = member;
-
             Fixture.Tick();
 
             Check.True(formation.units[foreignSeat] == null, "foreign reference dropped");
@@ -1104,7 +1097,11 @@ internal static class PipelineTests
             Check.Equal(0, partial.OnLeaveCalls, "no captured lease: reference drop only, never OnLeave");
             Check.True(formation.units[pooledSeat] == null, "pooled new-life reference dropped");
             Check.Equal(0, pooled.OnLeaveCalls, "never OnLeave a pooled new life");
-            Check.True(ReferenceEquals(formation.units[memberSeat], member), "legitimate member kept");
+            Archer member = Fixture.AddMusketeer(1f);
+            Fixture.Tick();
+            Check.True(ReferenceEquals(formation.units[foreignSeat], member), "cleared seat refilled");
+            Fixture.Tick();
+            Check.True(ReferenceEquals(formation.units[foreignSeat], member), "legitimate member kept");
             Check.Equal(0, member.OnLeaveCalls, "member untouched");
         });
     }

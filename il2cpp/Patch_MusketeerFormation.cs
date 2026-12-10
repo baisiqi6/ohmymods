@@ -6,29 +6,8 @@ using UnityEngine;
 namespace KingdomEnhancedMod;
 
 /// <summary>
-/// Musketeer half of the banner back row (Player.ActivateFormation / FormationType.PlayerFormation).
-///
-/// The composite formation layout (native order + up to four Squire-typed musketeer row slots
-/// inserted before the bow line + the expanded fleet-boat slots) is owned by
-/// <see cref="PatchWorld_FleetBoatFormation"/>: that file is the only writer of the live
-/// unitTypes/units/UnitSpacing/startOffset arrays, the only owner of the per-formation
-/// profile/coordinator, and the only restorer of the native baseline. This file owns what is
-/// musketeer-specific:
-///
-///  * the candidate policy for the four row slots (identity + native free-archer gates, nearest
-///    first, at most four, missing slots simply stay empty), and
-///  * the guard that keeps marked musketeers out of the native bow slots while a row is reserved,
-///    so ordinary archers keep their native four slots and musketeers never displace them (the
-///    reverse is inherent: an empty row slot is Squire-typed, which no native IFormationUnit type
-///    table matches); the guard also refuses every other Archer for that formation while a
-///    directed transaction is armed or while a temporary-type restore is still owed, because the
-///    reserved seat is open during those windows.
-///
-/// <see cref="MusketeerFormationLayout"/> is the pure planning half (array in, array out) so the
-/// composite order, the row placement and the directed-recruit transaction are unit-testable
-/// without the game assembly. Neither half creates, teleports or re-stats a unit: joining always
-/// goes through the native Archer.TryRecruit, and every other lifecycle (movement, enemy
-/// targeting, death, banner furl, pool reuse) stays native.
+/// Selects musketeers for the additive banner rows and guards native Archer recruitment.
+/// The formation owner controls layout and directed transactions; each join stays native.
 /// </summary>
 internal static class PatchMusketeerFormation
 {
@@ -51,6 +30,8 @@ internal static class PatchMusketeerFormation
     internal const int DirectedMusketeerFamily = 0;
     /// <summary>Crossbow row family id shared with the owner's transaction (1 = crossbow).</summary>
     internal const int DirectedCrossbowFamily = 1;
+
+    internal const int DirectedHeroFamily = 2;
 
     private static bool TryCurrentWorldPointers(out IntPtr world, out IntPtr root)
     {
@@ -88,14 +69,18 @@ internal static class PatchMusketeerFormation
         }
     }
 
-    /// <summary>Row feature gate used by the directed bypass (same predicate the row maintenance uses).</summary>
-    private static bool DirectedFeaturePlaying(int family)
+    /// <summary>Row feature gate used by directed recruitment and maintenance.</summary>
+    internal static bool DirectedFeaturePlaying(int family)
     {
         try
         {
-            return family == DirectedCrossbowFamily
-                ? PatchCrossbowFormation.Playing
-                : MusketeerAccess.Playing;
+            return family switch
+            {
+                DirectedMusketeerFamily => MusketeerAccess.Playing,
+                DirectedCrossbowFamily => PatchCrossbowFormation.Playing,
+                DirectedHeroFamily => PatchHeroBannerFormation.Playing,
+                _ => false
+            };
         }
         catch
         {
@@ -170,15 +155,18 @@ internal static class PatchMusketeerFormation
             if (!MusketeerAccess.InWorld(archer)) return false;
             if (!TryCurrentWorldPointers(out IntPtr world, out IntPtr root)
                 || world != _directedWorld || root != _directedWorldRoot) return false;
-            if (_directedFamily == DirectedCrossbowFamily)
+            return _directedFamily switch
             {
-                return CrossbowmanLifecycle.MatchesFormationLife(archer, _directedLife)
-                    && CrossbowmanLifecycle.IsCrossbowman(archer)
-                    && !MusketeerIdentity.IsUnit(archer);
-            }
-            return MusketeerRuntime.MatchesBindingLease(archer, _directedLife)
-                && MusketeerIdentity.IsUnit(archer)
-                && !CrossbowmanLifecycle.IsCrossbowman(archer);
+                DirectedMusketeerFamily => MusketeerRuntime.MatchesBindingLease(archer, _directedLife)
+                    && MusketeerIdentity.IsUnit(archer) && !CrossbowmanLifecycle.IsCrossbowman(archer)
+                    && !HeroArcherRuntime.IsHero(archer),
+                DirectedCrossbowFamily => CrossbowmanLifecycle.MatchesFormationLife(archer, _directedLife)
+                    && CrossbowmanLifecycle.IsCrossbowman(archer) && !MusketeerIdentity.IsUnit(archer)
+                    && !HeroArcherRuntime.IsHero(archer),
+                DirectedHeroFamily => HeroArcherRuntime.MatchesFormationLife(archer, _directedLife)
+                    && PatchHeroBannerFormation.HasRowIdentity(archer, formation.side),
+                _ => false
+            };
         }
         catch
         {
@@ -201,10 +189,9 @@ internal static class PatchMusketeerFormation
     /// Native-free-archer gate for one rear slot. Everything native reserves for another job or
     /// lifecycle is left untouched: knight followers, tower/guard posts, embarked or boarding
     /// units, grabbed/inert/hidden units, play-controlled units, dead units, units already in a
-    /// formation and heroes. Any unknown state is a rejection (fail closed). Shared verbatim by
-    /// the musketeer and the crossbow rows so both rows can never disagree about who is free.
+    /// formation. Any unknown state is a rejection. Shared by all three rows.
     /// </summary>
-    internal static bool IsFreeForRearRow(Archer archer)
+    internal static bool IsFreeForRearRowBase(Archer archer)
     {
         try
         {
@@ -223,7 +210,6 @@ internal static class PatchMusketeerFormation
             if (character == null || character.inert || character.grabbed) return false;
             Damageable damageable = archer._damageable;
             if (damageable == null || damageable.isDead) return false;
-            if (HeroArcherRuntime.IsHero(archer)) return false;           // hero keeps its own slot
             return true;
         }
         catch
@@ -231,6 +217,9 @@ internal static class PatchMusketeerFormation
             return false;
         }
     }
+
+    internal static bool IsFreeForRearRow(Archer archer)
+        => IsFreeForRearRowBase(archer) && !HeroArcherRuntime.IsHero(archer);
 
     /// <summary>
     /// Musketeer row gate: live paid career on top of the shared native-free gate. A crossbowman
@@ -325,6 +314,7 @@ internal static class PatchMusketeerFormation
             // is checked before both (IsCrossbowman reads the global switch live and is
             // fail-closed itself).
             if (CrossbowmanLifecycle.IsCrossbowman(archer)) return true;
+            if (HeroArcherRuntime.IsHero(archer)) return true;
             if (PatchWorld_FleetBoatFormation.HasDirtyRowTypes(formation)) return true;
             if (HasActiveDirectedTransaction(formation)) return true;
             if (!MusketeerAccess.Enabled) return false;
@@ -424,114 +414,115 @@ internal sealed class RearRowNearestFirst : IComparer<Archer>
 /// </summary>
 internal static class MusketeerFormationLayout
 {
-    /// <summary>Seats per rear row. Musketeer and crossbow rows share the shape.</summary>
-    internal const int RowSeats = 4;
+    internal const int RowSeats = 3;
+    internal const int HeroSeats = 1;
 
-    /// <summary>
-    /// Legacy entry (musketeer row only): delegates to the two-row planner with no crossbow row.
-    /// Kept so the existing pure-layout tests and any external single-row caller keep compiling.
-    /// </summary>
     internal static bool TryCompose(Formation.UnitTypes[] baselineTypes, int boatCount,
         bool musketeerRow, out Formation.UnitTypes[] types, out int[] boatSlots,
         out int[] musketeerSlots, out int rowLength)
-    {
-        return TryCompose(baselineTypes, boatCount, musketeerRow, false,
-            out types, out boatSlots, out musketeerSlots, out _, out rowLength);
-    }
+        => TryCompose(baselineTypes, boatCount, musketeerRow, false, false,
+            out types, out boatSlots, out musketeerSlots, out _, out _, out rowLength);
 
-    /// <summary>
-    /// Builds the composite array. The requested rear rows are inserted immediately before the
-    /// first native Archer slot (so after the two authoring gaps) and typed Squire: no native
-    /// IFormationUnit type table and no recruit path matches Squire, and — unlike Gap — an empty
-    /// Squire slot does not count in Formation.GetXPosForIndex (game-source Formation.cs:319-332),
-    /// so an unfilled row compacts toward the fleet block under the native "empty non-Gap slot"
-    /// rule instead of pushing the bow line away. The caller compensates startOffset by exactly
-    /// rowLength row steps: a full row leaves every archer-down slot at its old coordinate while
-    /// the fleet block moves back by the row length, and the nearest row member is then exactly one
-    /// row step from the bow line.
-    /// Order is array-index low → high; the native side mirrors it, so physically the crossbow row
-    /// ends up behind the musketeer row and both behind the bow line (user order: foot → gap →
-    /// archers → musketeers → crossbowmen). The crossbow row is written first because it sits
-    /// farther back; when the musketeer row is absent the crossbow row degrades to sit directly
-    /// behind the bow line.
-    /// Returns false only for a structurally unusable baseline; a requested row that the baseline
-    /// cannot carry (no archer slot) yields rowLength 0 with the remaining plan intact.
-    /// </summary>
     internal static bool TryCompose(Formation.UnitTypes[] baselineTypes, int boatCount,
         bool musketeerRow, bool crossbowRow, out Formation.UnitTypes[] types, out int[] boatSlots,
         out int[] musketeerSlots, out int[] crossbowSlots, out int rowLength)
+        => TryCompose(baselineTypes, boatCount, musketeerRow, crossbowRow, false,
+            out types, out boatSlots, out musketeerSlots, out crossbowSlots, out _, out rowLength);
+
+    /// <summary>
+    /// Lower indices are farther back. Land-only formations put every additive seat behind
+    /// the entire native layout. Greece keeps its offshore boat block behind the land rows.
+    /// </summary>
+    internal static bool TryCompose(Formation.UnitTypes[] baselineTypes, int boatCount,
+        bool musketeerRow, bool crossbowRow, bool heroRow, out Formation.UnitTypes[] types,
+        out int[] boatSlots, out int[] musketeerSlots, out int[] crossbowSlots,
+        out int[] heroSlots, out int rowLength)
     {
         types = null;
         boatSlots = Array.Empty<int>();
         musketeerSlots = Array.Empty<int>();
         crossbowSlots = Array.Empty<int>();
+        heroSlots = Array.Empty<int>();
         rowLength = 0;
-        if (baselineTypes == null || baselineTypes.Length == 0 || boatCount < 0) return false;
+        if (baselineTypes == null || baselineTypes.Length == 0) return false;
 
         int fleetSlot = -1;
-        int fleetSlots = 0;
-        int archerSlots = 0;
+        int firstArcher = -1;
         for (int i = 0; i < baselineTypes.Length; i++)
         {
             if (baselineTypes[i] == Formation.UnitTypes.FleetBoat)
             {
+                if (fleetSlot >= 0 || boatCount < 0) return false;
                 fleetSlot = i;
-                fleetSlots++;
             }
-            else if (baselineTypes[i] == Formation.UnitTypes.Archer)
+            else if (firstArcher < 0 && baselineTypes[i] == Formation.UnitTypes.Archer)
             {
-                archerSlots++;
+                firstArcher = i;
             }
         }
-        if (fleetSlots != 1) return false;
 
-        int musketeerRowLength = musketeerRow && archerSlots > 0 ? RowSeats : 0;
-        int crossbowRowLength = crossbowRow && archerSlots > 0 ? RowSeats : 0;
-        rowLength = musketeerRowLength + crossbowRowLength;
-        int added = Math.Max(0, boatCount - 1);
-        int length = baselineTypes.Length + added + rowLength;
-        types = new Formation.UnitTypes[length];
-        boatSlots = boatCount > 0 ? new int[boatCount] : Array.Empty<int>();
-        musketeerSlots = musketeerRowLength > 0 ? new int[musketeerRowLength] : Array.Empty<int>();
-        crossbowSlots = crossbowRowLength > 0 ? new int[crossbowRowLength] : Array.Empty<int>();
+        int insertion = 0;
+        if (fleetSlot >= 0)
+        {
+            insertion = firstArcher;
+            if (insertion < 0)
+            {
+                insertion = fleetSlot + 1;
+                while (insertion < baselineTypes.Length && baselineTypes[insertion] == Formation.UnitTypes.Gap)
+                    insertion++;
+            }
+            if (boatCount > 0) boatSlots = new int[boatCount];
+        }
+
+        if (musketeerRow) musketeerSlots = new int[RowSeats];
+        if (crossbowRow) crossbowSlots = new int[RowSeats];
+        if (heroRow) heroSlots = new int[HeroSeats];
+        rowLength = musketeerSlots.Length + crossbowSlots.Length + heroSlots.Length;
+        types = new Formation.UnitTypes[baselineTypes.Length + Math.Max(0, boatSlots.Length - 1) + rowLength];
 
         int write = 0;
-        bool rowsWritten = false;
-        for (int read = 0; read < baselineTypes.Length; read++)
+        for (int read = 0; read <= baselineTypes.Length; read++)
         {
-            Formation.UnitTypes type = baselineTypes[read];
-            if (rowLength > 0 && !rowsWritten && type == Formation.UnitTypes.Archer)
+            if (read == insertion)
             {
-                rowsWritten = true;
-                for (int row = 0; row < crossbowRowLength; row++)
-                {
-                    crossbowSlots[row] = write;
-                    types[write++] = Formation.UnitTypes.Squire;
-                }
-                for (int row = 0; row < musketeerRowLength; row++)
-                {
-                    musketeerSlots[row] = write;
-                    types[write++] = Formation.UnitTypes.Squire;
-                }
+                WriteRow(types, heroSlots, ref write);
+                WriteRow(types, crossbowSlots, ref write);
+                WriteRow(types, musketeerSlots, ref write);
             }
+            if (read == baselineTypes.Length) break;
             if (read != fleetSlot)
             {
-                types[write++] = type;
-                continue;
+                types[write++] = baselineTypes[read];
             }
-            if (boatCount == 0)
+            else if (boatSlots.Length == 0)
             {
                 types[write++] = Formation.UnitTypes.Gap;
-                continue;
             }
-            for (int boat = 0; boat < boatCount; boat++)
+            else
             {
-                boatSlots[boat] = write;
-                types[write++] = Formation.UnitTypes.FleetBoat;
+                for (int i = 0; i < boatSlots.Length; i++)
+                {
+                    boatSlots[i] = write;
+                    types[write++] = Formation.UnitTypes.FleetBoat;
+                }
             }
         }
-        return write == length;
+        return true;
     }
+
+    private static void WriteRow(Formation.UnitTypes[] types, int[] slots, ref int write)
+    {
+        for (int i = 0; i < slots.Length; i++)
+        {
+            slots[i] = write;
+            types[write++] = Formation.UnitTypes.Squire;
+        }
+    }
+
+    internal static float ComputeTailStartOffset(float baselineStartOffset, float rowSpacing, int occupiedAdditive)
+        => occupiedAdditive > 0 && float.IsFinite(rowSpacing) && rowSpacing > 0f
+            ? baselineStartOffset - occupiedAdditive * rowSpacing
+            : baselineStartOffset;
 
     /// <summary>
     /// Temporary unitTypes for one directed recruit. The reserved target slot advertises Archer

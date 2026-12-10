@@ -47,16 +47,16 @@ namespace MusketeerFormationTests
                 Check.True(MusketeerFormationLayout.TryCompose(baseline, 3, true,
                     out Formation.UnitTypes[] types, out int[] boats, out int[] musketeers, out int row),
                     "compose");
-                Check.Equal(4, row, "row length");
-                Check.Sequence(new[] { 3, 4, 5, 6 }, musketeers, "row slots follow the boat block");
+                Check.Equal(3, row, "row length");
+                Check.Sequence(new[] { 3, 4, 5 }, musketeers, "row slots follow the boat block");
                 Check.Sequence(new[] { 0, 1, 2 }, boats, "boat slots");
-                Check.Equal(15, types.Length, "composite length");
+                Check.Equal(14, types.Length, "composite length");
                 Check.Sequence(new[]
                 {
                     Formation.UnitTypes.FleetBoat, Formation.UnitTypes.FleetBoat,
                     Formation.UnitTypes.FleetBoat,
                     Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
-                    Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
+                    Formation.UnitTypes.Squire,
                     Formation.UnitTypes.Archer, Formation.UnitTypes.Archer,
                     Formation.UnitTypes.Archer, Formation.UnitTypes.Archer,
                     Formation.UnitTypes.Pikemen, Formation.UnitTypes.Pikemen,
@@ -69,16 +69,16 @@ namespace MusketeerFormationTests
                 Check.True(MusketeerFormationLayout.TryCompose(RealBaseline, 2, true,
                     out Formation.UnitTypes[] types, out int[] boats, out int[] musketeers, out int row),
                     "compose");
-                Check.Equal(4, row, "row length");
-                Check.Sequence(new[] { 4, 5, 6, 7 }, musketeers, "row slots between the gaps and the bow line");
+                Check.Equal(3, row, "row length");
+                Check.Sequence(new[] { 4, 5, 6 }, musketeers, "row slots between the gaps and the bow line");
                 Check.Sequence(new[] { 0, 1 }, boats, "boat slots");
-                Check.Equal(17, types.Length, "composite length");
+                Check.Equal(16, types.Length, "composite length");
                 Check.Sequence(new[]
                 {
                     Formation.UnitTypes.FleetBoat, Formation.UnitTypes.FleetBoat,
                     Formation.UnitTypes.Gap, Formation.UnitTypes.Gap,
                     Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
-                    Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
+                    Formation.UnitTypes.Squire,
                     Formation.UnitTypes.Archer, Formation.UnitTypes.Archer,
                     Formation.UnitTypes.Archer, Formation.UnitTypes.Archer,
                     Formation.UnitTypes.Gap,
@@ -97,15 +97,15 @@ namespace MusketeerFormationTests
                 Check.True(MusketeerFormationLayout.TryCompose(baseline, 0, true,
                     out Formation.UnitTypes[] types, out int[] boats, out int[] musketeers, out int row),
                     "compose");
-                Check.Equal(4, row, "row length");
+                Check.Equal(3, row, "row length");
                 Check.Equal(0, boats.Length, "no boat slots");
-                Check.Sequence(new[] { 1, 2, 3, 4 }, musketeers, "row slots after the closed fleet seat");
-                Check.Equal(7, types.Length, "composite length");
+                Check.Sequence(new[] { 1, 2, 3 }, musketeers, "row slots after the closed fleet seat");
+                Check.Equal(6, types.Length, "composite length");
                 Check.Sequence(new[]
                 {
                     Formation.UnitTypes.Gap,
                     Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
-                    Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
+                    Formation.UnitTypes.Squire,
                     Formation.UnitTypes.Archer, Formation.UnitTypes.Pikemen
                 }, types, "closed fleet seat order");
             });
@@ -130,7 +130,7 @@ namespace MusketeerFormationTests
                 }, types, "fleet only order");
             });
 
-            Case.Run("baseline without an archer slot skips the row but keeps the fleet plan", () =>
+            Case.Run("baseline without an archer slot inserts after the fleet block", () =>
             {
                 var baseline = new[]
                 {
@@ -140,12 +140,14 @@ namespace MusketeerFormationTests
                 Check.True(MusketeerFormationLayout.TryCompose(baseline, 1, true,
                     out Formation.UnitTypes[] types, out int[] boats, out int[] musketeers, out int row),
                     "compose");
-                Check.Equal(0, row, "row skipped");
-                Check.Equal(0, musketeers.Length, "no row slots");
+                Check.Equal(3, row, "rear seats reserved");
+                Check.Sequence(new[] { 1, 2, 3 }, musketeers, "rear seats");
                 Check.Sequence(new[] { 0 }, boats, "boat slots");
                 Check.Sequence(new[]
                 {
-                    Formation.UnitTypes.FleetBoat, Formation.UnitTypes.Pikemen, Formation.UnitTypes.Pikemen
+                    Formation.UnitTypes.FleetBoat,
+                    Formation.UnitTypes.Squire, Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
+                    Formation.UnitTypes.Pikemen, Formation.UnitTypes.Pikemen
                 }, types, "baseline order");
             });
 
@@ -155,10 +157,10 @@ namespace MusketeerFormationTests
                     out _, out _, out _, out _), "null baseline");
                 Check.False(MusketeerFormationLayout.TryCompose(new Formation.UnitTypes[0], 0, true,
                     out _, out _, out _, out _), "empty baseline");
-                Check.False(MusketeerFormationLayout.TryCompose(new[]
+                Check.True(MusketeerFormationLayout.TryCompose(new[]
                 {
                     Formation.UnitTypes.Archer, Formation.UnitTypes.Archer
-                }, 0, true, out _, out _, out _, out _), "missing fleet seat");
+                }, 0, true, out _, out _, out _, out _), "fleet seat optional");
                 Check.False(MusketeerFormationLayout.TryCompose(new[]
                 {
                     Formation.UnitTypes.FleetBoat, Formation.UnitTypes.FleetBoat, Formation.UnitTypes.Archer
@@ -167,6 +169,43 @@ namespace MusketeerFormationTests
                 {
                     Formation.UnitTypes.FleetBoat, Formation.UnitTypes.Archer
                 }, -1, true, out _, out _, out _, out _), "negative boats");
+            });
+
+            Case.Run("all additive families preserve authored land slot order", () =>
+            {
+                var native = new[] { Formation.UnitTypes.Pikemen, Formation.UnitTypes.Knight };
+                Check.True(MusketeerFormationLayout.TryCompose(native, -1, true, true, true,
+                    out Formation.UnitTypes[] types, out int[] boats, out int[] musketeers,
+                    out int[] crossbows, out int[] hero, out int length), "no fleet means no boat count restriction");
+                Check.Equal(7, length, "seven additive slots");
+                Check.Equal(0, boats.Length, "boatless world");
+                Check.Sequence(new[] { 0 }, hero, "hero rear seat");
+                Check.Sequence(new[] { 1, 2, 3 }, crossbows, "crossbow row");
+                Check.Sequence(new[] { 4, 5, 6 }, musketeers, "musketeer row");
+                for (int i = 0; i < 7; i++) Check.Equal(Formation.UnitTypes.Squire, types[i], "rear seat type");
+                Check.Equal(Formation.UnitTypes.Pikemen, types[7], "native pikeman");
+                Check.Equal(Formation.UnitTypes.Knight, types[8], "native knight");
+            });
+
+            Case.Run("Greece without native archers inserts after all trailing fleet gaps", () =>
+            {
+                var native = new[] { Formation.UnitTypes.FleetBoat, Formation.UnitTypes.Gap,
+                    Formation.UnitTypes.Gap, Formation.UnitTypes.Knight };
+                Check.True(MusketeerFormationLayout.TryCompose(native, 2, false, false, true,
+                    out Formation.UnitTypes[] types, out int[] boats, out _, out _, out int[] hero, out int length),
+                    "one rear seat");
+                Check.Equal(1, length, "hero only");
+                Check.Sequence(new[] { 0, 1 }, boats, "expanded boats");
+                Check.Sequence(new[] { 4 }, hero, "hero follows native fleet gaps");
+                Check.Equal(Formation.UnitTypes.Knight, types[5], "land slot remains ahead");
+            });
+
+            Case.Run("invalid spacing or zero occupancy keeps the authored origin", () =>
+            {
+                foreach (float spacing in new[] { float.NaN, float.PositiveInfinity, 0f, -1f })
+                    Check.Equal(2f, MusketeerFormationLayout.ComputeTailStartOffset(2f, spacing, 7), "invalid spacing");
+                Check.Equal(2f, MusketeerFormationLayout.ComputeTailStartOffset(2f, 0.25f, 0), "unoccupied");
+                Check.Equal(0.25f, MusketeerFormationLayout.ComputeTailStartOffset(2f, 0.25f, 7), "full rows");
             });
 
             Case.Run("compose never mutates the baseline array", () =>
@@ -257,10 +296,9 @@ namespace MusketeerFormationTests
                 }
             });
 
-            Case.Run("an unfilled row compacts toward the fleet and stays one step off the bow line", () =>
+            Case.Run("an unfilled row keeps the native anchor and stays one step off the bow line", () =>
             {
                 float rowStep = RealSpacing[(int)Formation.UnitTypes.Archer];
-                float fleetShift = RowLength * rowStep;
 
                 foreach (int boats in new[] { 0, 1, 2, 4 })
                 {
@@ -289,15 +327,16 @@ namespace MusketeerFormationTests
                             for (int filled = 0; filled < count; filled++)
                                 occupied[seats[RowLength - 1 - filled]] = true;   // production fill: bow side first
 
+                            float offset = MusketeerFormationLayout.ComputeTailStartOffset(0f, rowStep, count);
                             float archer1 = Frontward(NativeX(typesWith, occupied, spacingWith,
-                                -fleetShift, left, Mapped(FirstArcherRead, boats, true)), left);
-                            Check.Near(baselineArcher1 - (RowLength - count) * rowStep, archer1, 1e-4,
-                                "missing seats pull the bow line toward the fleet (left=" + left
+                                offset, left, Mapped(FirstArcherRead, boats, true)), left);
+                            Check.Near(baselineArcher1, archer1, 1e-4,
+                                "missing seats preserve the native anchor (left=" + left
                                 + ", boats=" + boats + ", count=" + count + ")");
                             if (count == 0) continue;
 
                             float nearest = Frontward(NativeX(typesWith, occupied, spacingWith,
-                                -fleetShift, left, seats[RowLength - 1]), left);
+                                offset, left, seats[RowLength - 1]), left);
                             Check.Near(rowStep, archer1 - nearest, 1e-4,
                                 "nearest musketeer stays one step from the bow line (left=" + left
                                 + ", boats=" + boats + ", count=" + count + ")");
@@ -305,9 +344,9 @@ namespace MusketeerFormationTests
                             {
                                 int seat = RowLength - 1 - filled;
                                 float gap = Frontward(NativeX(typesWith, occupied, spacingWith,
-                                    -fleetShift, left, seats[seat + 1]), left)
+                                    offset, left, seats[seat + 1]), left)
                                     - Frontward(NativeX(typesWith, occupied, spacingWith,
-                                        -fleetShift, left, seats[seat]), left);
+                                        offset, left, seats[seat]), left);
                                 Check.Near(rowStep, gap, 1e-4,
                                     "filled musketeers keep the row step (left=" + left
                                     + ", boats=" + boats + ", count=" + count + ")");
@@ -320,7 +359,6 @@ namespace MusketeerFormationTests
             Case.Run("any row occupancy keeps the nearest musketeer one row step from the bow line", () =>
             {
                 float rowStep = RealSpacing[(int)Formation.UnitTypes.Archer];
-                float fleetShift = RowLength * rowStep;
 
                 foreach (int boats in new[] { 0, 1, 2, 4 })
                 {
@@ -356,15 +394,16 @@ namespace MusketeerFormationTests
                                 nearest = seat;
                             }
 
+                            float offset = MusketeerFormationLayout.ComputeTailStartOffset(0f, rowStep, count);
                             float archer1 = Frontward(NativeX(types, occupied, spacing,
-                                -fleetShift, left, Mapped(FirstArcherRead, boats, true)), left);
+                                offset, left, Mapped(FirstArcherRead, boats, true)), left);
                             float nearestX = Frontward(NativeX(types, occupied, spacing,
-                                -fleetShift, left, seats[nearest]), left);
+                                offset, left, seats[nearest]), left);
                             Check.Near(rowStep, archer1 - nearestX, 1e-4,
                                 "one row step for any occupancy (left=" + left + ", boats=" + boats
                                 + ", subset=" + subset + ")");
-                            Check.Near(baselineArcher1 - (RowLength - count) * rowStep, archer1, 1e-4,
-                                "bow line shift counts occupied seats only (left=" + left
+                            Check.Near(baselineArcher1, archer1, 1e-4,
+                                "native anchor holds for every subset (left=" + left
                                 + ", boats=" + boats + ", subset=" + subset + ")");
                         }
                     }

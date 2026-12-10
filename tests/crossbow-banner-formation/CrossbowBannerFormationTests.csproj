@@ -22,6 +22,7 @@
   <ItemGroup>
     <Compile Remove="integration/**" />
     <Compile Include="../../il2cpp/Patch_MusketeerFormation.cs" Link="Production/Patch_MusketeerFormation.cs" />
+    <Compile Include="../../il2cpp/Patch_HeroBannerFormation.cs" Link="Production/Patch_HeroBannerFormation.cs" />
     <Compile Include="../../il2cpp/Patch_CrossbowFormation.cs" Link="Production/Patch_CrossbowFormation.cs" />
   </ItemGroup>
 

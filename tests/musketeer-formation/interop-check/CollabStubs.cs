@@ -11,6 +11,7 @@ namespace KingdomEnhancedMod
     /// <summary>Real: il2cpp/MusketeerAccess.cs (TrackAllowed + config + offline authority).</summary>
     internal static class MusketeerAccess
     {
+        internal static bool TrackAllowed => throw new NotSupportedException();
         internal static bool Enabled => throw new NotSupportedException();
         internal static bool Playing => throw new NotSupportedException();
         internal static bool InWorld(Component component) => throw new NotSupportedException();
@@ -32,17 +33,25 @@ namespace KingdomEnhancedMod
     internal sealed class Game
     {
         internal enum State { Menu, Playing }
+        internal State state => throw new NotSupportedException();
     }
 
     internal sealed class World
     {
+        internal IntPtr Pointer => throw new NotSupportedException();
         internal Transform gameLayer => throw new NotSupportedException();
     }
 
     internal sealed class Managers
     {
         internal static Managers Inst => throw new NotSupportedException();
+        internal Game game => throw new NotSupportedException();
         internal World world => throw new NotSupportedException();
+    }
+
+    internal static class MusketeerRuntime
+    {
+        internal static bool MatchesBindingLease(Archer archer, long lease) => throw new NotSupportedException();
     }
 
     /// <summary>Real: il2cpp/MusketeerIdentity.cs (bounded career registry reads).</summary>
@@ -52,9 +61,19 @@ namespace KingdomEnhancedMod
         internal static void CopyUnits(List<Archer> destination) => throw new NotSupportedException();
     }
 
+    internal static class ModConfig
+    {
+        internal sealed class Flag { internal bool Value => throw new NotSupportedException(); }
+        internal static Flag Enabled => throw new NotSupportedException();
+    }
+
     /// <summary>Real: il2cpp/HeroArcherRuntime.cs (live hero identity).</summary>
     internal static class HeroArcherRuntime
     {
+        internal static bool Enabled => throw new NotSupportedException();
+        internal static bool MatchesFormationLife(Archer archer, long life) => throw new NotSupportedException();
+        internal static int SideKeyOf(Archer archer) => throw new NotSupportedException();
+        internal static int CopyActiveHeroes(List<Archer> output) => throw new NotSupportedException();
         internal static bool IsHero(Archer archer) => throw new NotSupportedException();
     }
 

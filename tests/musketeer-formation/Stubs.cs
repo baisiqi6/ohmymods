@@ -131,6 +131,8 @@ public class Archer : UnityEngine.Behaviour
     public bool TryRecruit(Formation formation) => false;
 }
 
+public enum Side { Left = -1, Right = 1 }
+
 public class Formation : UnityEngine.Behaviour
 {
     public enum FormationType
@@ -159,6 +161,7 @@ public class Formation : UnityEngine.Behaviour
         Total
     }
 
+    public Side side;
     public FormationType formationType;
 
     public FormationType GetFormationType => formationType;
@@ -219,8 +222,15 @@ namespace KingdomEnhancedMod
         }
     }
 
+    internal static class ModConfig
+    {
+        internal sealed class Flag { internal bool Value = true; }
+        internal static Flag Enabled = new();
+    }
+
     internal static class MusketeerAccess
     {
+        internal static bool TrackAllowed => NetworkBigBoss.HasWorldAuth && !NetworkBigBoss.IsOnline;
         internal static bool Enabled = true;
         internal static bool InWorldResult = true;
 
@@ -234,9 +244,28 @@ namespace KingdomEnhancedMod
 
     internal static class HeroArcherRuntime
     {
+        internal static bool Enabled = true;
         internal static readonly HashSet<Archer> Heroes = new();
+        internal static readonly Dictionary<Archer, Side> Sides = new();
+        internal static readonly Dictionary<Archer, long> Lives = new();
 
-        internal static bool IsHero(Archer archer) => archer != null && Heroes.Contains(archer);
+        internal static bool IsHero(Archer archer) => Enabled && archer != null && Heroes.Contains(archer);
+
+        internal static long FormationLife(Archer archer)
+            => archer != null && Lives.TryGetValue(archer, out long value) ? value : 0L;
+
+        internal static bool MatchesFormationLife(Archer archer, long life)
+            => life > 0L && FormationLife(archer) == life;
+
+        internal static int SideKeyOf(Archer archer)
+            => Sides.TryGetValue(archer, out Side side) ? (int)side : 0;
+
+        internal static int CopyActiveHeroes(List<Archer> output)
+        {
+            output.Clear();
+            output.AddRange(Heroes);
+            return output.Count;
+        }
     }
 
     // 生产版是 il2cpp/CrossbowmanLifecycle.cs 的身份读者（marker 组件 + 即时读全局 Mod 开关，

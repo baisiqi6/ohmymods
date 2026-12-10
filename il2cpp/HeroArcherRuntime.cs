@@ -301,8 +301,11 @@ internal static class HeroArcherRuntime
         internal float VisualRetryAt;
     }
 
+    private static long _formationLifeCounter;
+
     private struct LifeEntry
     {
+        internal long FormationLife;
         internal IntPtr Pointer;
         internal int Life;
     }
@@ -516,15 +519,13 @@ internal static class HeroArcherRuntime
             if (known && _lives.TryGetValue(goId, out LifeEntry entry) && entry.Pointer == pointer)
             {
                 entry.Life++;
-                _lives[goId] = entry;
             }
             else
             {
-                entry = default;
-                entry.Pointer = pointer;
-                entry.Life = 1;
-                _lives[goId] = entry;
+                entry = new LifeEntry { Pointer = pointer, Life = 1 };
             }
+            entry.FormationLife = NextFormationLife();
+            _lives[goId] = entry;
 
             if (tracked)
             {
@@ -559,7 +560,7 @@ internal static class HeroArcherRuntime
             if (!Enabled)
 #endif
             {
-                if (_actors.Count > 0 || _core.TrackedCount > 0) ClearInternal("disabled");
+                if (_actors.Count > 0 || _core.TrackedCount > 0) ClearInternal("disabled", retainFormationLives: true);
                 return;
             }
 
@@ -741,7 +742,7 @@ internal static class HeroArcherRuntime
     // 内部实现
     // ============================================================
 
-    private static void ClearInternal(string reason)
+    private static void ClearInternal(string reason, bool retainFormationLives = false)
     {
         _scratch.Clear();
         foreach (var pair in _actors) _scratch.Add(pair.Key);
@@ -754,9 +755,25 @@ internal static class HeroArcherRuntime
             if (!RestoreClaim(state, reason)) continue;
             _actors.Remove(state.GoId);
             RemoveActorPointer(state);
-            _lives.Remove(state.GoId);
+            // Disabling hero effects can coincide with an unfinished native formation leave.
+            // Keep its physical life proof; the old effects life and claims still end here.
+            if (retainFormationLives && _lives.TryGetValue(state.GoId, out LifeEntry entry)
+                && entry.Pointer == state.Pointer)
+            {
+                entry.Life = 0;
+                _lives[state.GoId] = entry;
+            }
+            else
+            {
+                _lives.Remove(state.GoId);
+            }
         }
-        if (_actors.Count == 0) { _actorsByPtr.Clear(); _lives.Clear(); _core.Clear(); }
+        if (_actors.Count == 0)
+        {
+            _actorsByPtr.Clear();
+            if (!retainFormationLives) _lives.Clear();
+            _core.Clear();
+        }
         HeroArcherRange.Clear();
         HeroArcherMovement.Clear();
         HeroArcherGuardFacing.Clear();
@@ -991,6 +1008,44 @@ internal static class HeroArcherRuntime
         }
     }
 
+    private static long NextFormationLife()
+    {
+        if (_formationLifeCounter == long.MaxValue) return -1L;
+        return ++_formationLifeCounter;
+    }
+
+    internal static long FormationLife(Archer archer)
+    {
+        try
+        {
+            if (archer == null) return 0L;
+            int goId = SafeGoId(archer);
+            IntPtr pointer = SafePointer(archer);
+            return goId != 0 && pointer != IntPtr.Zero
+                && _lives.TryGetValue(goId, out LifeEntry entry) && entry.Pointer == pointer
+                ? entry.FormationLife : 0L;
+        }
+        catch { return 0L; }
+    }
+
+    internal static bool MatchesFormationLife(Archer archer, long life)
+        => life > 0L && FormationLife(archer) == life;
+
+    internal static int SideKeyOf(Archer archer) => SideKey(archer);
+
+    internal static int CopyActiveHeroes(List<Archer> output)
+    {
+        if (output == null) return 0;
+        output.Clear();
+        foreach (ActorState state in _actors.Values)
+        {
+            if (!state.Hero || state.Ref == null) continue;
+            output.Add(state.Ref);
+            if (output.Count == 2) break;
+        }
+        return output.Count;
+    }
+
     private static int CurrentLife(int goId, IntPtr pointer)
     {
         if (_lives.TryGetValue(goId, out LifeEntry entry) && entry.Pointer == pointer) return entry.Life;
@@ -1005,8 +1060,16 @@ internal static class HeroArcherRuntime
     private static int EnsureLife(int goId, IntPtr pointer)
     {
         if (goId == 0 || pointer == IntPtr.Zero) return 0;
-        if (_lives.TryGetValue(goId, out LifeEntry entry) && entry.Pointer == pointer) return entry.Life;
-        if (_lives.Count >= HeroArcherCore.MaxTrackedActors)
+        if (_lives.TryGetValue(goId, out LifeEntry entry) && entry.Pointer == pointer)
+        {
+            if (entry.Life == 0)
+            {
+                entry.Life = 1;
+                _lives[goId] = entry;
+            }
+            return entry.Life;
+        }
+        if (_lives.Count >= HeroArcherCore.MaxTrackedActors && !_lives.ContainsKey(goId))
         {
             LogOnce(ref _capacityLogged, "life ledger full (" + HeroArcherCore.MaxTrackedActors + "), ignoring new archers");
             return 0;
@@ -1014,6 +1077,7 @@ internal static class HeroArcherRuntime
         entry = default;
         entry.Pointer = pointer;
         entry.Life = 1;
+        entry.FormationLife = NextFormationLife();
         _lives[goId] = entry;
         return 1;
     }

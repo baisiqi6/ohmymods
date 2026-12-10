@@ -307,6 +307,7 @@ public class Formation : UnityEngine.Behaviour
         bool TryRecruit(Formation formation);
         void FormationDestroy();
         void OnLeaveFormation();
+        Formation GetFormation();
         void OnFormationInspire();
         void OnFormationRush();
         void OnFormationRushEnd();
@@ -579,6 +580,7 @@ public class Pikeman : UnityEngine.Behaviour, Formation.IFormationUnit
     public GameObject GetGO => gameObject;
     public Formation.UnitTypes[] GetFormationUnitTypes() => new[] { Formation.UnitTypes.Pikemen };
     public bool CanJoinFormation(Formation.FormationType formationType, Side formationSide) => true;
+    public Formation GetFormation() => null;
     public bool TryRecruit(Formation formation) => formation.RegisterUnit(this);
     public void FormationDestroy() { }
     public void OnLeaveFormation() { }
@@ -675,6 +677,8 @@ public class FleetBoat : UnityEngine.Behaviour, Formation.IFormationUnit
     public bool CanJoinFormation(Formation.FormationType formationType, Side formationSide)
         => nativeCanJoin && formationType == Formation.FormationType.PlayerFormation;
 
+    public Formation GetFormation() => _currentFormation;
+
     public bool TryRecruit(Formation formation)
     {
         if (!CanJoinFormation(formation.GetFormationType, formation.side)) return false;
@@ -752,9 +756,28 @@ namespace KingdomEnhancedMod
 
     internal static class HeroArcherRuntime
     {
+        internal static bool Enabled;
         internal static readonly HashSet<Archer> Heroes = new();
+        internal static readonly Dictionary<Archer, Side> Sides = new();
+        internal static readonly Dictionary<Archer, long> Lives = new();
 
-        internal static bool IsHero(Archer archer) => archer != null && Heroes.Contains(archer);
+        internal static bool IsHero(Archer archer) => Enabled && archer != null && Heroes.Contains(archer);
+
+        internal static long FormationLife(Archer archer)
+            => archer != null && Lives.TryGetValue(archer, out long value) ? value : 0L;
+
+        internal static bool MatchesFormationLife(Archer archer, long life)
+            => life > 0L && FormationLife(archer) == life;
+
+        internal static int SideKeyOf(Archer archer)
+            => Sides.TryGetValue(archer, out Side side) ? (int)side : 0;
+
+        internal static int CopyActiveHeroes(List<Archer> output)
+        {
+            output.Clear();
+            output.AddRange(Heroes);
+            return output.Count;
+        }
     }
 
     /// <summary>

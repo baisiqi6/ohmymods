@@ -5,8 +5,8 @@ using UnityEngine;
 namespace KingdomEnhancedMod;
 
 /// <summary>
-/// Crossbow half of the banner rear rows (2026-10-03 user ruling): the native 2-coin banner
-/// activation also carries at most four crossbowmen as their own rear row
+/// Crossbow policy of the banner rear rows (2026-10-03 user ruling): the native 2-coin banner
+/// activation also carries at most three crossbowmen as their own rear row
 /// (foot → native gap → archers → musketeers → crossbowmen). The composite layout, the live
 /// unitTypes/units/UnitSpacing/startOffset arrays, the per-formation profile and the directed
 /// recruit transaction stay owned by <see cref="PatchWorld_FleetBoatFormation"/> — this file owns
@@ -17,7 +17,7 @@ namespace KingdomEnhancedMod;
 ///    musketeer count), and
 ///  * the candidate policy for the crossbow row: live crossbow identity (never a component guess,
 ///    never a paid musketeer career) on top of the same native-free gates the musketeer row uses,
-///    nearest first, at most four.
+///    nearest first, at most three.
 ///
 /// Candidates come from the bounded owned registry in <see cref="CrossbowmanLifecycle"/> (the
 /// instances that ever received the crossbow package), never from a scene scan, never from
