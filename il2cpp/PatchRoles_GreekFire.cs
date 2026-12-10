@@ -295,7 +295,13 @@ internal static class PatchRoles_GreekFire
 internal static class Knight_Update_GreekFire_Patch
 {
     [HarmonyPostfix]
-    private static void Postfix(Knight __instance) => PatchRoles_GreekFire.OnKnightUpdate(__instance);
+    private static void Postfix(Knight __instance)
+    {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd);
+#endif
+        PatchRoles_GreekFire.OnKnightUpdate(__instance);
+    }
 }
 
 [HarmonyPatch(typeof(Knight), "OnDisable")]

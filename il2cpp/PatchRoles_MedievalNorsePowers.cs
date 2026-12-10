@@ -959,6 +959,9 @@ public static class Knight_Update_MedievalNorsePowers_Patch
     [HarmonyPostfix]
     private static void Postfix(Knight __instance)
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd);
+#endif
 #if IL2CPP
         try { PatchRoles_MedievalNorsePowers.ReconcileOnUpdate(__instance); }
 #else

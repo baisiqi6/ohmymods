@@ -1344,6 +1344,9 @@ public static class Mover_DefenseSpacing_DayAssemble_Spread_Patch
     [HarmonyPrefix]
     private static bool Prefix(Mover __instance, float goal, ref float speed)
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
+#endif
         return PatchWorld_DefenseSpacing.DayAssembleSpreadPrefix(__instance, goal, ref speed);
     }
 }
@@ -1362,6 +1365,9 @@ public static class Mover_DefenseSpacing_NightFollowerAnchor_Patch
     private static bool Prefix(Mover __instance, GameObject goal, float speed,
         ref float offset, Mover.OffsetMode offsetMode)
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
+#endif
         return PatchWorld_DefenseSpacing.NightFollowerAnchorPrefix(
             __instance, goal, speed, ref offset, offsetMode);
     }

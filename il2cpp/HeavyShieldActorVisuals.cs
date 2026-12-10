@@ -711,6 +711,9 @@ internal sealed class HeavyShieldVisualDriver : MonoBehaviour
     public HeavyShieldVisualDriver(IntPtr pointer) : base(pointer) { }
     private void LateUpdate()
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ShieldLate);
+#endif
         try { HeavyShieldActorVisuals.TickRoot(gameObject.GetInstanceID()); }
         catch (Exception) { }
     }

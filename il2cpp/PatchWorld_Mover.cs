@@ -44,6 +44,9 @@ public static class PatchWorld_Mover
 
     private static void ScalePlayerSpeed(Mover __instance, ref float moveSpeed)
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
+#endif
         if (!ModConfig.Enabled.Value || ModConfig.SpeedMultiplier.Value <= 1) return;
         if (moveSpeed <= 0f) return;
 

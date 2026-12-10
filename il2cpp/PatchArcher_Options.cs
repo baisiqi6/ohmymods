@@ -1276,6 +1276,9 @@ internal static class Archer_Update_RateCadence_Patch
     [HarmonyPrefix]
     private static void Prefix(Archer __instance)
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd);
+#endif
         PatchArcher_Options.OnArcherObserved?.Invoke(__instance);
         HeroArcherCombat.Observe(__instance);           // 英雄身份/选主观察（既有 Update prefix，不额外扫描）
         PatchArcher_Options.OnArcherUpdateEnter(__instance);
@@ -1283,10 +1286,22 @@ internal static class Archer_Update_RateCadence_Patch
 
     [HarmonyPriority(Priority.Last)]
     [HarmonyPostfix]
-    private static void Postfix(Archer __instance) => PatchArcher_Options.OnArcherUpdateExit(__instance);
+    private static void Postfix(Archer __instance)
+    {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd);
+#endif
+        PatchArcher_Options.OnArcherUpdateExit(__instance);
+    }
 
     [HarmonyFinalizer]
-    private static void Finalizer(Archer __instance, Exception __exception) => PatchArcher_Options.OnArcherUpdateFailed(__instance, __exception);
+    private static void Finalizer(Archer __instance, Exception __exception)
+    {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd);
+#endif
+        PatchArcher_Options.OnArcherUpdateFailed(__instance, __exception);
+    }
 }
 
 /// <summary>

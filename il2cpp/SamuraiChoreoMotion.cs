@@ -839,6 +839,9 @@ internal static class Mover_Update_SamuraiChoreo_Patch
     [HarmonyPriority(Priority.Last)]
     private static bool Prefix(Mover __instance)
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
+#endif
         try
         {
             if (!SamuraiChoreoMotion.Yields(__instance)) return true;
