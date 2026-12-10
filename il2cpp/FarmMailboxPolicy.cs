@@ -125,6 +125,7 @@ internal static class FarmMailboxPolicy
     internal static bool IsEligibleFarmhouse(int level, bool isStable) => level >= 2 || isStable;
 
     internal static bool IsAlbatrossStyle(int style) => style == 1 || style == 2;
+    internal static float SanitizeScaleY(float scaleY) => float.IsFinite(scaleY) && scaleY > 0f ? scaleY : 1f;
 
     internal static bool CanStartDeposit(bool modEnabled, bool offlineAuthority, bool playing, bool saving,
         bool bankerReady, FarmMailboxPhase phase, int walletCoins)

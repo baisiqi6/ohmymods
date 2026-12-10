@@ -24,28 +24,27 @@ static void World(int index)
 static void Custom(Mover mover, float y) =>
     GreekScaleScope.ApplyCustomRoleY(mover.transform, mover, y);
 
-Check("role-scale Harmony patches target only native game types", () =>
+static string ReadSource(string relativePath)
 {
-    const string relativePath = "il2cpp/RoleScaleRuntime.cs";
     var directory = new DirectoryInfo(AppContext.BaseDirectory);
     while (directory != null && !File.Exists(Path.Combine(directory.FullName, relativePath)))
         directory = directory.Parent;
     if (directory == null) throw new FileNotFoundException(relativePath);
+    return File.ReadAllText(Path.Combine(directory.FullName, relativePath));
+}
 
+Check("role-scale Harmony patches target only native game types", () =>
+{
     var nativeTargets = new HashSet<string>(StringComparer.Ordinal)
     {
         "Worker", "Peasant", "WarriorPeasant", "Farmer", "Archer", "Pikeman", "Ninja", "Berserker",
         "Knight", "WarriorGhostLeader", "WarriorGhost", "Banker", "Hermit", "Dog", "Cat", "Deer",
         "ShadufWorker", "JavelinThrower", "Managers",
     };
-    string source = File.ReadAllText(Path.Combine(directory.FullName, relativePath));
+    string source = ReadSource("il2cpp/RoleScaleRuntime.cs");
     var patches = Regex.Matches(source, @"\bHarmonyPatch(?:Attribute)?\s*\(\s*typeof\s*\(\s*([^)]*)\)");
-    if (patches.Count == 0) throw new Exception($"No typed Harmony patches found in {relativePath}");
-
-    var unexpected = patches.Select(patch => patch.Groups[1].Value.Trim())
-        .Where(target => !nativeTargets.Contains(target)).Distinct().ToArray();
-    if (unexpected.Length > 0)
-        throw new Exception($"Non-native Harmony targets in {relativePath}: {string.Join(", ", unexpected)}");
+    Equal(true, nativeTargets.SetEquals(patches.Select(patch => patch.Groups[1].Value.Trim())));
+    Equal(patches.Count, Regex.Matches(source, @"\bHarmonyPatch(?:Attribute)?\s*\(").Count);
 });
 
 Check("portrait alpha bounds use bottom-up rows and a strict threshold", () =>
@@ -64,6 +63,52 @@ Check("portrait fit preserves aspect ratio and keeps wide portraits grounded", (
     Equal((22f, 28f, 20f, 40f), RolePortraitLayout.FitUniformHeight(12, 24, 10, 20, 44, 48, 40));
     Equal((12f, 28f, 40f, 40f), RolePortraitLayout.FitUniformHeight(30, 30, 10, 20, 44, 48, 40));
     Equal((10f, 46f, 44f, 22f), RolePortraitLayout.FitUniformHeight(80, 40, 10, 20, 44, 48, 40));
+});
+Check("portrait transient poses respect word and camel-case boundaries", () =>
+{
+    foreach (string pose in new[]
+    {
+        null, "", "archer_soldier_idle", "archer_soldier_idle_deadlands",
+        "archer_soldier_deadlands_0", "white_cat", "waterfall_bg", "CatHitch",
+    })
+        if (RolePortraitLayout.IsTransientPose(pose))
+            throw new Exception($"Unexpected transient pose: '{pose}'");
+
+    foreach (string pose in new[]
+    {
+        "archer_die_0", "KnightDie", "knight_death", "ghost_dead_1", "cat_hit_0", "CatHit",
+        "cat_sleep_01_norselands", "ninja_slash", "ninja_attacking", "KnightDieBack", "white_cat_hit",
+    })
+        if (!RolePortraitLayout.IsTransientPose(pose))
+            throw new Exception($"Expected transient pose: '{pose}'");
+});
+Check("portrait clip scoring prefers clean role-specific standing clips", () =>
+{
+    static int Score(string key, string clip) => RolePortraitLayout.ScorePortraitClip(key, clip, null, false);
+    const string fisher = "ninja.fisher";
+    Equal(10, Score(fisher, "fisher_idle"));
+    Equal(8, Score(fisher, "fisher_fishing_idle"));
+    Equal(6, Score(fisher, "fisher"));
+    Equal(4, Score(fisher, "idle"));
+    foreach (string clip in new[]
+    {
+        null, "", "ninja_fisher_transition", "fisher_ninja_transition", "Fisher_Transition",
+        "fisher_fishing_catch", "fisher_fishing_throw", "fisher_run", "fisher_hit_0",
+    })
+        if (Score(fisher, clip) != 0)
+            throw new Exception($"Expected portrait clip to be skipped: '{clip}'");
+    Equal(0, RolePortraitLayout.ScorePortraitClip(fisher, "fisher_run", "run", overridden: true));
+    Equal(true, Score("ninja.attack", "ninja_idle") > 0);
+    Equal(0, Score("ninja.attack", "merchant_ninja_idle_bamboo"));
+    Equal(0, Score("ninja.attack", "fisher_idle"));
+
+    foreach (string key in new[] { "follower.deadlands", "crossbowman" })
+    {
+        Equal(5, RolePortraitLayout.ScorePortraitClip(key, "archer_soldier_idle_deadlands",
+            "archer_soldier_idle", overridden: true));
+        Equal(5, RolePortraitLayout.ScorePortraitClip(key, "archer_soldier_deadlands_0",
+            "archer_soldier_idle", overridden: true));
+    }
 });
 Check("hero shoulder keeps its horizontal anchor at nondefault heights", () =>
 {
@@ -192,8 +237,8 @@ Check("wallet and non-actor axes are protected", () =>
 });
 Check("catalog contains each group and honors world visibility", () =>
 {
-    Equal(76, RoleScaleCatalog.Entries.Count);
-    Equal(76, RoleScaleCatalog.Entries.Select(row => row.Key).Distinct().Count());
+    Equal(80, RoleScaleCatalog.Entries.Count);
+    Equal(80, RoleScaleCatalog.Entries.Select(row => row.Key).Distinct().Count());
     Equal(6, RoleScaleCatalog.Entries.Select(row => row.Group).Distinct().Count());
     Equal(true, RoleScaleCatalog.Find("worker.norse").IsVisible(6));
     Equal(false, RoleScaleCatalog.Find("worker.egypt").IsVisible(5));
@@ -201,6 +246,69 @@ Check("catalog contains each group and honors world visibility", () =>
     Equal(.775f, RoleScaleCatalog.Find("summon.anubis_egypt").DefaultY);
     Equal(1f, RoleScaleCatalog.Find("pet.dog").DefaultForWorld(0));
     Equal(1.3f, RoleScaleCatalog.Find("pet.dog").DefaultForWorld(5));
+});
+Check("mailbox birds and split ghost roles have independent catalog entries", () =>
+{
+    foreach (var (key, label, group) in new[]
+    {
+        ("mod.farm_pigeon", "农场信鸽", RoleScaleGroup.ModArt),
+        ("mod.farm_albatross", "农场信天翁", RoleScaleGroup.ModArt),
+        ("summon.ghost_knight_greece", "亡灵骑士 · 希腊", RoleScaleGroup.SummonsNpcs),
+        ("summon.ghost_archer_greece", "亡灵随从弓手 · 希腊", RoleScaleGroup.SummonsNpcs),
+        ("summon.ghost_knight_norse", "亡灵骑士 · 北欧", RoleScaleGroup.SummonsNpcs),
+        ("summon.ghost_archer_norse", "亡灵随从弓手 · 北欧", RoleScaleGroup.SummonsNpcs),
+    })
+    {
+        var entry = RoleScaleCatalog.Find(key);
+        Equal(label, entry.Name);
+        Equal(group, entry.Group);
+        Equal(1f, entry.DefaultY);
+        foreach (int biome in new[] { 0, 1, 2, 3, 5, 6 }) Equal(true, entry.IsVisible(biome));
+    }
+    Equal(null, RoleScaleCatalog.Find("summon.ghost_greece"));
+    Equal(null, RoleScaleCatalog.Find("summon.ghost_norse"));
+});
+Check("follower and shaduf labels retain their scale and world contracts", () =>
+{
+    foreach (var (style, label, y) in new[]
+    {
+        ("medieval", "中世纪", .70f * 32f / 20f * .95f), ("deadlands", "死地", 1.15f),
+        ("shogun", "幕府", 1f), ("greece", "希腊", 1f), ("norse", "北欧", 1.15f), ("egypt", "埃及", 1f),
+    })
+    {
+        var entry = RoleScaleCatalog.Find("follower." + style);
+        Equal("骑士随从弓手 · " + label, entry.Name);
+        Equal(RoleScaleGroup.Knights, entry.Group);
+        Equal(y, entry.DefaultY);
+    }
+    var shaduf = RoleScaleCatalog.Find("shaduf.egypt");
+    Equal("灌溉工 · 埃及", shaduf.Name);
+    Equal(RoleScaleGroup.Basic, shaduf.Group);
+    Equal(1f, shaduf.DefaultY);
+    Equal(true, shaduf.IsVisible(6));
+    Equal(false, shaduf.IsVisible(5));
+});
+Check("ghost dispatch preserves leader priority and Anubis precedence", () =>
+{
+    string runtime = ReadSource("il2cpp/RoleScaleRuntime.cs");
+    Equal(true, Regex.IsMatch(runtime, @"WarriorGhostLeader\s*=>\s*GhostLeaderRole\(unit\.Root\),\s*WarriorGhost\s*=>\s*GhostArcherRole\(unit\.Root\)"));
+    Equal(true, Regex.IsMatch(runtime, """GhostLeaderRole\(GameObject root\)\s*\{\s*if \(HasName\(root, "Anubis_Warrior_egypt"\)\) return "summon\.anubis_egypt";"""));
+});
+Check("portrait fallback uses isolated animation sampling and keeps ghost and cat variants separate", () =>
+{
+    string source = ReadSource("il2cpp/RolePortraitCache.cs");
+    Equal(false, Regex.IsMatch(source, @"\bInstantiate\s*(?:<|\()"));
+    Equal(true, source.Contains("clip.SampleAnimation(scratchRoot, 0f)"));
+    Equal(true, source.Contains("UnityEngine.Object.Destroy(scratchRoot)"));
+    Equal(true, source.Contains("PatchRoles_KnightStyle.GetSoldierController(styleIndex)"));
+    Equal(true, source.Contains("FindCatPrefab(holder, egypt: false)"));
+    Equal(true, source.Contains("FindCatPrefab(holder, egypt: true)"));
+    foreach (string path in new[]
+    {
+        "Greece/Warrior_Ghost_Leader_Greece", "Greece/Warrior_Ghost_Greece",
+        "Norselands/Warrior_Ghost_Leader_norselands", "Norselands/Warrior_Ghost_norselands",
+    })
+        Equal(true, source.Contains(path));
 });
 Check("slider clamps and rounds on the 0.025 grid", () =>
 {
@@ -253,6 +361,63 @@ Check("loading ignores invalid entries and reset-all persists", () =>
         Equal(true, store.ResetAll());
         store.Save();
         Equal(false, new RoleScaleStore(path).HasOverrides);
+    }
+    finally { Directory.Delete(dir, recursive: true); }
+});
+Check("legacy ghost scales fan out and save only after an edit", () =>
+{
+    string dir = Directory.CreateTempSubdirectory("role-scale-ghost-").FullName;
+    try
+    {
+        string path = Path.Combine(dir, RoleScaleStore.FileName);
+        void Expect(RoleScaleStore store, string key, float expected)
+        {
+            Equal(true, store.TryGet(key, out float y));
+            Equal(expected, y);
+        }
+
+        const string legacy = """{"summon.ghost_greece":1.132,"summon.ghost_norse":9}""";
+        File.WriteAllText(path, legacy);
+        var store = new RoleScaleStore(path);
+        Expect(store, "summon.ghost_knight_greece", 1.125f);
+        Expect(store, "summon.ghost_archer_greece", 1.125f);
+        Expect(store, "summon.ghost_knight_norse", 1.6f);
+        Expect(store, "summon.ghost_archer_norse", 1.6f);
+        Equal(false, store.Dirty);
+        store.Save();
+        Equal(legacy, File.ReadAllText(path));
+        Equal(true, store.Set("mod.farm_pigeon", 1.2f));
+        store.Save();
+        using var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        Equal(false, saved.RootElement.TryGetProperty("summon.ghost_greece", out _));
+        Equal(false, saved.RootElement.TryGetProperty("summon.ghost_norse", out _));
+        Expect(new RoleScaleStore(path), "summon.ghost_archer_norse", 1.6f);
+
+        foreach (string json in new[]
+        {
+            """{"summon.ghost_knight_greece":1.4,"summon.ghost_greece":-1,"summon.ghost_norse":1.1,"summon.ghost_archer_norse":0.9}""",
+            """{"summon.ghost_greece":-1,"summon.ghost_knight_greece":1.4,"summon.ghost_archer_norse":0.9,"summon.ghost_norse":1.1}""",
+        })
+        {
+            File.WriteAllText(path, json);
+            store = new RoleScaleStore(path);
+            Expect(store, "summon.ghost_knight_greece", 1.4f);
+            Expect(store, "summon.ghost_archer_greece", .5f);
+            Expect(store, "summon.ghost_knight_norse", 1.1f);
+            Expect(store, "summon.ghost_archer_norse", .9f);
+            Equal(false, store.Dirty);
+        }
+
+        File.WriteAllText(path, """{"summon.ghost_greece":"NaN","summon.ghost_norse":1e80,"summon.ghost_knight_greece":1.4}""");
+        store = new RoleScaleStore(path);
+        Equal(null, store.LoadError);
+        Expect(store, "summon.ghost_knight_greece", 1.4f);
+        Equal(false, store.TryGet("summon.ghost_archer_greece", out _));
+        Equal(false, store.TryGet("summon.ghost_knight_norse", out _));
+        Equal(false, store.TryGet("summon.ghost_archer_norse", out _));
+        Equal(true, store.Reset("summon.ghost_knight_greece"));
+        store.Save();
+        Equal("{}", File.ReadAllText(path));
     }
     finally { Directory.Delete(dir, recursive: true); }
 });

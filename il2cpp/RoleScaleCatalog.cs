@@ -123,7 +123,7 @@ internal static class RoleScaleCatalog
         }
 
         AddWorlds("worker", "工匠", basic);
-        Add("shaduf.egypt", "水车工匠 · 埃及", basic, egypt);
+        Add("shaduf.egypt", "灌溉工 · 埃及", basic, egypt);
         AddWorlds("peasant", "平民", basic);
         AddWorlds("farmer", "农民", basic);
         AddWorlds("archer", "弓箭手", ranged);
@@ -153,12 +153,14 @@ internal static class RoleScaleCatalog
                 "deadlands" => 1.15f, _ => 1f
             };
             Add("knight." + style, "骑士 · " + label, knights, all, knightY);
-            Add("follower." + style, "随从 · " + label, knights, all, followerY);
+            Add("follower." + style, "骑士随从弓手 · " + label, knights, all, followerY);
         }
 
         Add("summon.anubis_egypt", "阿努比斯战士 · 埃及", npcs, egypt, .775f);
-        Add("summon.ghost_greece", "亡灵小队 · 希腊", npcs, all);
-        Add("summon.ghost_norse", "亡灵小队 · 北欧", npcs, all);
+        Add("summon.ghost_knight_greece", "亡灵骑士 · 希腊", npcs, all);
+        Add("summon.ghost_archer_greece", "亡灵随从弓手 · 希腊", npcs, all);
+        Add("summon.ghost_knight_norse", "亡灵骑士 · 北欧", npcs, all);
+        Add("summon.ghost_archer_norse", "亡灵随从弓手 · 北欧", npcs, all);
         AddWorlds("banker", "银行家", npcs);
         foreach (var (world, label, mask) in Worlds)
         {
@@ -183,6 +185,8 @@ internal static class RoleScaleCatalog
         Add("mod.hero_archer", "英雄弓箭手", art);
         Add("mod.musketeer", "火枪手", art);
         Add("mod.coin_courier", "金币哥布林", art);
+        Add("mod.farm_pigeon", "农场信鸽", art);
+        Add("mod.farm_albatross", "农场信天翁", art);
         return entries;
     }
 }
@@ -204,12 +208,27 @@ internal sealed class RoleScaleStore
             using var input = File.OpenRead(path);
             using var json = JsonDocument.Parse(input);
             if (json.RootElement.ValueKind != JsonValueKind.Object) return;
+            float? ghostGreece = null, ghostNorse = null;
             foreach (var property in json.RootElement.EnumerateObject())
             {
-                if (RoleScaleCatalog.Find(property.Name) != null
-                    && property.Value.ValueKind == JsonValueKind.Number
-                    && property.Value.TryGetSingle(out float y) && float.IsFinite(y))
-                    _values[property.Name] = RoleScaleCatalog.Normalize(y);
+                if (property.Value.ValueKind != JsonValueKind.Number
+                    || !property.Value.TryGetSingle(out float y) || !float.IsFinite(y)) continue;
+                string key = property.Name;
+                y = RoleScaleCatalog.Normalize(y);
+                if (key == "summon.ghost_greece") ghostGreece = y;
+                else if (key == "summon.ghost_norse") ghostNorse = y;
+                else if (RoleScaleCatalog.Find(key) != null) _values[key] = y;
+            }
+            // Apply the old squad value only after reading all explicit role values.
+            if (ghostGreece is float greece)
+            {
+                _values.TryAdd("summon.ghost_knight_greece", greece);
+                _values.TryAdd("summon.ghost_archer_greece", greece);
+            }
+            if (ghostNorse is float norse)
+            {
+                _values.TryAdd("summon.ghost_knight_norse", norse);
+                _values.TryAdd("summon.ghost_archer_norse", norse);
             }
         }
         catch (FileNotFoundException) { }
