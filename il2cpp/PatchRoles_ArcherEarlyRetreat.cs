@@ -192,11 +192,39 @@ internal static class PatchRoles_ArcherEarlyRetreat
 
                 var damageable = enemy.damageable;
                 if (Live(damageable) && IsDead(damageable)) continue;
+                if (IsTreeLurker(enemy)) continue;
                 AccumulateEnemyThreat(ref snapshot, Position(enemy.transform).x, leftWall, rightWall, campfire);
             }
             catch (Exception e) { LogOnce("read enemy", e); }
         }
         return snapshot;
+    }
+
+    private static bool IsTreeLurker(Enemy enemy)
+    {
+#if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+#if IL2CPP
+        var lurker = enemy.TryCast<Lurker>();
+#else
+        var lurker = enemy as Lurker;
+#endif
+        if (!Live(lurker)) return false;
+        if (lurker.isInTree) return true;
+
+        var behaviour = lurker._behaviour;
+        if (behaviour == null) return false;
+#if IL2CPP
+        var haglet = behaviour.TryCast<Coatsink.Common.Haglet>();
+#else
+        var haglet = behaviour as Coatsink.Common.Haglet;
+#endif
+        if (haglet == null) return false;
+
+        int state = haglet.latestGoto;
+        return state == Lurker.LurkInTree || state == Lurker.ClimbTree || state == Lurker.GoToTree;
+#else
+        return false;
+#endif
     }
 
     private static (bool Recalled, bool Released) UpdateArcher(Archer archer, in DuskSchedule dusk,

@@ -28,6 +28,16 @@ namespace BepInEx.Unity.IL2CPP.Utils.Collections
     }
 }
 
+namespace Coatsink.Common
+{
+    public interface IHaglet { }
+
+    public class Haglet : IHaglet
+    {
+        public int latestGoto;
+    }
+}
+
 namespace UnityEngine
 {
     public class Object
@@ -140,6 +150,17 @@ public class Enemy : MonoBehaviour
     public bool IsDespawning;
     public UnityEngine.Object loot;
     public Damageable damageable = new();
+}
+
+public class Lurker : Enemy
+{
+    public bool isInTree;
+    public Coatsink.Common.IHaglet _behaviour;
+    public static int GoToTree => 1024;
+    public static int ClimbTree => 2048;
+    public static int LurkInTree => 4096;
+    public static int Chase => 1;
+    public static int Charge => 8;
 }
 
 public class Damageable : UnityEngine.Object { public bool isDead; }

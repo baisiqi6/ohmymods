@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using Coatsink.Common;
 using KingdomEnhancedMod;
 using UnityEngine;
 using static KingdomEnhancedMod.ArcherEarlyRetreatPolicy;
@@ -240,6 +241,82 @@ internal static class Program
             Equal(-100f, archer.returnToWallTime, "a fresh hunter also recalls at 00:05");
         });
 
+        foreach (var (name, inTree, state) in new[]
+        {
+            ("isInTree", true, Lurker.Chase),
+            ("LurkInTree", false, Lurker.LurkInTree),
+            ("ClimbTree", false, Lurker.ClimbTree),
+            ("GoToTree", false, Lurker.GoToTree)
+        })
+        {
+            Test($"Lurker {name} does not recall an archer during the day", () =>
+            {
+                LoadWorld();
+                Archer archer = AddArcher();
+                AddEnemy(125f, new Lurker { isInTree = inTree, _behaviour = new Haglet { latestGoto = state } });
+                Tick();
+                Equal(19.5f, archer.returnToWallTime);
+            });
+
+            Test($"Lurker {name} does not hold an archer recalled overnight", () =>
+            {
+                LoadWorld();
+                Managers.Inst.director.currentTime = 22f;
+                Archer archer = AddArcher();
+                Enemy enemy = AddEnemy(130f);
+                AddEnemy(125f, new Lurker { isInTree = inTree, _behaviour = new Haglet { latestGoto = state } });
+                Tick();
+                Equal(-100f, archer.returnToWallTime);
+
+                Managers.Inst.director.currentTime = 6f;
+                enemy.shouldRetreat = true;
+                Tick();
+                Equal(19.5f, archer.returnToWallTime);
+            });
+        }
+
+        foreach (var (transition, start, inTree, next) in new (string, int?, bool, int)[]
+        {
+            ("Chase to GoToTree", Lurker.Chase, false, Lurker.GoToTree),
+            ("Charge to ClimbTree", Lurker.Charge, false, Lurker.ClimbTree),
+            ("null behaviour to LurkInTree", null, false, Lurker.LurkInTree),
+            ("Chase to isInTree", Lurker.Chase, true, Lurker.Chase)
+        })
+        {
+            Test($"Lurker {transition} releases its same-side recall on the next tick", () =>
+            {
+                LoadWorld();
+                Archer right = AddArcher();
+                Archer left = AddArcher(Side.Left, -100f);
+                Haglet behaviour = start.HasValue ? new Haglet { latestGoto = start.Value } : null;
+                Lurker lurker = AddEnemy(125f, new Lurker { _behaviour = behaviour });
+                Tick();
+                Equal(-100f, right.returnToWallTime, "ground Lurker recalls its own side");
+                Equal(19.5f, left.returnToWallTime, "opposite side keeps its dusk schedule");
+
+                behaviour ??= new Haglet();
+                behaviour.latestGoto = next;
+                lurker._behaviour = behaviour;
+                lurker.isInTree = inTree;
+                Tick();
+                Equal(19.5f, right.returnToWallTime, "returning to the tree releases the recall");
+            });
+        }
+
+        Test("a same-side ground enemy recalls an archer even with a tree Lurker present", () =>
+        {
+            LoadWorld();
+            Archer archer = AddArcher();
+            AddEnemy(125f, new Lurker { isInTree = true });
+            Enemy enemy = AddEnemy(130f);
+            Tick();
+            Equal(-100f, archer.returnToWallTime);
+
+            Managers.Inst.enemies._enemies.Remove(enemy);
+            Tick();
+            Equal(19.5f, archer.returnToWallTime, "only the tree Lurker remains");
+        });
+
         foreach (var (name, removeThreat) in new (string, Action<Enemy>)[]
         {
             ("death", e => e.damageable.isDead = true),
@@ -466,9 +543,10 @@ internal static class Program
         return archer;
     }
 
-    private static Enemy AddEnemy(float x)
+    private static Enemy AddEnemy(float x) => AddEnemy(x, new Enemy());
+
+    private static T AddEnemy<T>(float x, T enemy) where T : Enemy
     {
-        var enemy = new Enemy();
         enemy.transform.position = new Vector3(x);
         Managers.Inst.enemies._enemies.Add(enemy);
         return enemy;
