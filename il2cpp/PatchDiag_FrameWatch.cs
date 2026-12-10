@@ -2,6 +2,7 @@ using System;
 #if !FRAME_WATCH_HOST
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using UnityEngine;
 #if IL2CPP
 using Il2CppInterop.Runtime;
@@ -22,6 +23,8 @@ internal static class PatchDiag_FrameWatch
     private static int _lastGen0, _lastGen1, _sampleGen0, _sampleGen1;
     private static long _sampleClr;
     private static int _sampleFrame = -1;
+    // Tick enables probes on the Unity player-loop thread only.
+    [ThreadStatic] private static bool _probeActive;
 #if IL2CPP
     private static bool _boehmUnavailable, _hasBoehmUsed, _hasBoehmGc, _boehmActive;
     private static long _sampleBoehm;
@@ -54,6 +57,45 @@ internal static class PatchDiag_FrameWatch
         }
     }
 
+    internal readonly struct Probe : IDisposable
+    {
+        private readonly FrameWatchBucket _bucket;
+        private readonly long _start, _clr;
+#if IL2CPP
+        private readonly long _boehm;
+#endif
+        private readonly (long Ticks, long ClrBytes, long BoehmBytes) _siblings;
+
+        internal Probe(FrameWatchBucket bucket)
+        {
+            if (!_probeActive)
+            {
+                this = default;
+                return;
+            }
+            _bucket = bucket;
+            _clr = GC.GetAllocatedBytesForCurrentThread();
+#if IL2CPP
+            _boehm = ReadBoehmUsed();
+#endif
+            _siblings = Window.BeginBucket();
+            _start = Stopwatch.GetTimestamp();
+        }
+
+        public void Dispose()
+        {
+            if (_start == 0) return;
+            long ticks = Stopwatch.GetTimestamp() - _start;
+            long clrDelta = GC.GetAllocatedBytesForCurrentThread() - _clr;
+            long boehmDelta = 0;
+#if IL2CPP
+            long used = ReadBoehmUsed();
+            if (!_boehmUnavailable) boehmDelta = used - _boehm;
+#endif
+            Window.EndBucket(_bucket, ticks, clrDelta, boehmDelta, _siblings);
+        }
+    }
+
     private static void Record(FrameWatchSection section, long start, string tag = null)
     {
         if (_summaries >= MaxSummaries) return;
@@ -73,6 +115,7 @@ internal static class PatchDiag_FrameWatch
 
     internal static void Tick()
     {
+        _probeActive = false;
         try
         {
             if (_lines >= MaxLines && _summaries >= MaxSummaries) return;
@@ -94,7 +137,8 @@ internal static class PatchDiag_FrameWatch
                 int gc1 = consecutive ? Math.Max(0, gen1 - _sampleGen1) : 0;
                 if (!consecutive) boehmDelta = 0;
                 bool sampled = Window.Finish(frame, dt, clrDelta, boehmDelta, gc0, gc1, out var timing, out bool slow);
-                SyncBoehmPauseState(TimeScale() > 0f && !ModPanel.IsShown);
+                bool activeNow = TimeScale() > 0f && !ModPanel.IsShown;
+                SyncBoehmPauseState(activeNow);
                 _sampleFrame = frame;
                 _sampleClr = clr;
                 _sampleGen0 = gen0;
@@ -102,11 +146,14 @@ internal static class PatchDiag_FrameWatch
                 if (sampled && slow)
                     LogSlow(frame - 1, dt, timing, clrDelta, boehmDelta, gc0, gc1);
                 if (sampled && Window.Ready) LogSummary();
+                _probeActive = activeNow && _summaries < MaxSummaries;
             }
             if (_lines < MaxLines && dt >= 0.1f) LogHitch(dt, frame);
         }
         catch
         {
+            Window.DiscardBucketInterval();
+            _probeActive = false;
             // Diagnostics are fail-soft.
         }
     }
@@ -114,21 +161,29 @@ internal static class PatchDiag_FrameWatch
     private static long ReadBoehmDelta()
     {
 #if IL2CPP
+        long used = ReadBoehmUsed();
         if (!_boehmUnavailable)
         {
-            try
-            {
-                long used = IL2CPP.il2cpp_gc_get_used_size();
-                long delta = _hasBoehmUsed ? used - _sampleBoehm : 0;
-                _sampleBoehm = used;
-                _hasBoehmUsed = true;
-                return delta;
-            }
-            catch { _boehmUnavailable = true; }
+            long delta = _hasBoehmUsed ? used - _sampleBoehm : 0;
+            _sampleBoehm = used;
+            _hasBoehmUsed = true;
+            return delta;
         }
 #endif
         return 0;
     }
+
+#if IL2CPP
+    private static long ReadBoehmUsed()
+    {
+        if (!_boehmUnavailable)
+        {
+            try { return IL2CPP.il2cpp_gc_get_used_size(); }
+            catch { _boehmUnavailable = true; }
+        }
+        return 0;
+    }
+#endif
 
     private static void SyncBoehmPauseState(bool activeNow)
     {
@@ -193,9 +248,51 @@ internal static class PatchDiag_FrameWatch
         double avg = 1000d * Window.Seconds / Window.Frames;
         string line = string.Create(CultureInfo.InvariantCulture,
             $"[FrameWatch] summary window={Window.Seconds:0.0}s frames={Window.Frames} avg={avg:0.0}ms ({1000d / avg:0}fps) p99={p99 * 1000f:0.0}ms low1={low1:0}fps max={Window.MaxSeconds * 1000f:0.0}ms gc0={Window.Gc0} gc1={Window.Gc1} modAvg={Ms(Window.ModTicks) / Window.Frames:0.0}ms modMax={Ms(Window.ModMax):0.0}ms (upd={Ms(peak.Update):0.0} late={Ms(peak.LateUpdate):0.0} gui={Ms(peak.Gui):0.0} bank={Ms(peak.Bank):0.0} coro={Ms(peak.Periodic):0.0}) clrMB={MiB(Window.ClrBytes):0.0} boehmMB={MiB(Window.BoehmBytes):0.0} boehmGc={collections} boehmDrops={Window.BoehmDrops} boehmHeapMB={MiB(heap):0.0}");
+        var (mod, detour) = FormatBreakdown();
         _summaries++;
         Window.Reset();
-        KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(line);
+        var log = KingdomEnhancedPlugin.Instance?.LogSource;
+        log?.LogInfo(line);
+        log?.LogInfo(mod);
+        log?.LogInfo(detour);
+    }
+
+    private static (string Mod, string Detour) FormatBreakdown()
+    {
+        const string units = " [calls/f,ms/f,clrMB,boehmMB]";
+        var builder = new StringBuilder(512).Append("[FrameWatch] breakdown-mod").Append(units);
+        AppendBucket(builder, "upd", FrameWatchBucket.Upd);
+        AppendBucket(builder, "hero", FrameWatchBucket.Hero);
+        AppendBucket(builder, "musk", FrameWatchBucket.Musk);
+        AppendBucket(builder, "gun", FrameWatchBucket.Gun);
+        AppendBucket(builder, "cal", FrameWatchBucket.Cal);
+        AppendBucket(builder, "pop", FrameWatchBucket.Pop);
+        AppendBucket(builder, "bank", FrameWatchBucket.Bank);
+        AppendBucket(builder, "bankLate", FrameWatchBucket.BankLate);
+        AppendBucket(builder, "scaleLate", FrameWatchBucket.ScaleLate);
+        AppendBucket(builder, "shieldLate", FrameWatchBucket.ShieldLate);
+        string mod = builder.ToString();
+
+        builder.Clear().Append("[FrameWatch] breakdown-detour").Append(units);
+        AppendBucket(builder, "moverUpd", FrameWatchBucket.MoverUpd);
+        AppendBucket(builder, "moverSet", FrameWatchBucket.MoverSet);
+        AppendBucket(builder, "knightUpd", FrameWatchBucket.KnightUpd);
+        AppendBucket(builder, "archerUpd", FrameWatchBucket.ArcherUpd);
+        AppendBucket(builder, "spatial", FrameWatchBucket.Spatial);
+        var totals = Window.ComputeBreakdownSummary((long)(Window.Seconds * Stopwatch.Frequency));
+        AppendBucket(builder, "detourSum", totals.DetourSum);
+        builder.Append(CultureInfo.InvariantCulture,
+            $" unattributed=-/{Ms(totals.UnattributedTicks) / Window.Frames:0.000}/{MiB(totals.UnattributedClr):0.000}/{MiB(totals.UnattributedBoehm):0.000}");
+        return (mod, builder.ToString());
+    }
+
+    private static void AppendBucket(StringBuilder builder, string name, FrameWatchBucket bucket) =>
+        AppendBucket(builder, name, Window.Bucket(bucket));
+
+    private static void AppendBucket(StringBuilder builder, string name, BucketStats stats)
+    {
+        builder.Append(CultureInfo.InvariantCulture,
+            $" {name}={(double)stats.Calls / Window.Frames:0.00}/{Ms(stats.Ticks) / Window.Frames:0.000}/{MiB(stats.ClrBytes):0.000}/{MiB(stats.BoehmBytes):0.000}");
     }
 
     private static void LogHitch(float dt, int frame)
@@ -229,6 +326,26 @@ internal static class PatchDiag_FrameWatch
 
 internal enum FrameWatchSection { Update, LateUpdate, Gui, Bank, Periodic }
 
+internal enum FrameWatchBucket
+{
+    Upd = 0, Hero = 1, Musk = 2, Gun = 3, Cal = 4, Pop = 5, Bank = 6, BankLate = 7,
+    ScaleLate = 8, ShieldLate = 9, MoverUpd = 10, MoverSet = 11, KnightUpd = 12,
+    ArcherUpd = 13, Spatial = 14, Count = 15
+}
+
+internal struct BucketStats
+{
+    internal long Calls, Ticks, ClrBytes, BoehmBytes;
+
+    internal void Add(in BucketStats stats)
+    {
+        Calls += stats.Calls;
+        Ticks += stats.Ticks;
+        ClrBytes += stats.ClrBytes;
+        BoehmBytes += stats.BoehmBytes;
+    }
+}
+
 internal struct FrameWatchTiming
 {
     internal long Update, LateUpdate, Gui, Bank, Periodic, LongestPeriodic;
@@ -241,6 +358,11 @@ internal sealed class FrameWatchWindow
     private const int SummaryCapacity = 2048, SlowLimit = 8;
     private readonly float[] _samples = new float[SummaryCapacity];
     private readonly float[] _sorted = new float[SummaryCapacity];
+    private readonly BucketStats[] _buckets = new BucketStats[(int)FrameWatchBucket.Count];
+    // Match the global allocation counters' Tick-to-Tick interval, including
+    // callbacks that Unity runs before the following ModPanel.Update.
+    private readonly BucketStats[] _intervalBuckets = new BucketStats[(int)FrameWatchBucket.Count];
+    private (long Ticks, long ClrBytes, long BoehmBytes) _bucketChildren;
 
     private struct Frame
     {
@@ -289,16 +411,78 @@ internal sealed class FrameWatchWindow
         }
     }
 
+    internal (long Ticks, long ClrBytes, long BoehmBytes) BeginBucket()
+    {
+        var siblings = _bucketChildren;
+        _bucketChildren = default;
+        return siblings;
+    }
+
+    internal void EndBucket(FrameWatchBucket bucket, long ticks, long clrDelta, long boehmDelta,
+        (long Ticks, long ClrBytes, long BoehmBytes) siblings)
+    {
+        // Charge nested and reentrant work to the innermost bucket. Keep raw
+        // child deltas here so a collection inside a child is removed from its parent.
+        RecordBucket(bucket, ticks - _bucketChildren.Ticks,
+            clrDelta - _bucketChildren.ClrBytes, boehmDelta - _bucketChildren.BoehmBytes);
+        _bucketChildren = (siblings.Ticks + ticks, siblings.ClrBytes + clrDelta, siblings.BoehmBytes + boehmDelta);
+    }
+
+    internal void RecordBucket(FrameWatchBucket bucket, long ticks, long clrDelta, long boehmDelta)
+    {
+        ref BucketStats stats = ref _intervalBuckets[(int)bucket];
+        stats.Calls++;
+        stats.Ticks += ticks;
+        stats.ClrBytes += Math.Max(0, clrDelta);
+        stats.BoehmBytes += Math.Max(0, boehmDelta);
+    }
+
+    internal BucketStats Bucket(FrameWatchBucket bucket) => _buckets[(int)bucket];
+
+    internal (long TopLevelTicks, long TopLevelClr, long TopLevelBoehm, BucketStats DetourSum,
+        long UnattributedTicks, long UnattributedClr, long UnattributedBoehm) ComputeBreakdownSummary(long frameTicks)
+    {
+        BucketStats topLevel = default, detourSum = default;
+        for (int i = 0; i < (int)FrameWatchBucket.MoverUpd; i++)
+            topLevel.Add(_buckets[i]);
+        for (int i = (int)FrameWatchBucket.MoverUpd; i < _buckets.Length; i++)
+            detourSum.Add(_buckets[i]);
+        topLevel.Add(detourSum);
+
+        return (topLevel.Ticks, topLevel.ClrBytes, topLevel.BoehmBytes, detourSum,
+            Math.Max(0, frameTicks - topLevel.Ticks),
+            Math.Max(0, ClrBytes - topLevel.ClrBytes),
+            Math.Max(0, BoehmBytes - topLevel.BoehmBytes));
+    }
+
+    internal void DiscardBucketInterval()
+    {
+        Array.Clear(_intervalBuckets);
+        _bucketChildren = default;
+    }
+
     internal bool Finish(int frame, float dt, long clr, long boehmDelta, int gc0, int gc1,
         out FrameWatchTiming timing, out bool slow)
     {
         ref Frame previous = ref _pending[(frame - 1) & 1];
         timing = default;
         slow = false;
-        if (previous.Number != frame - 1 || !previous.Active) return false;
+        if (previous.Number != frame - 1 || !previous.Active)
+        {
+            DiscardBucketInterval();
+            return false;
+        }
         timing = previous.Timing;
         previous = default;
-        if (dt <= 0f || !float.IsFinite(dt)) return false;
+        if (dt <= 0f || !float.IsFinite(dt))
+        {
+            DiscardBucketInterval();
+            return false;
+        }
+
+        for (int i = 0; i < _buckets.Length; i++)
+            _buckets[i].Add(_intervalBuckets[i]);
+        DiscardBucketInterval();
 
         KeepTail(dt, Frames++);
         Seconds += dt;
@@ -338,6 +522,8 @@ internal sealed class FrameWatchWindow
         ModTicks = ModMax = ClrBytes = BoehmBytes = 0;
         Seconds = MaxSeconds = 0;
         Peaks = default;
+        Array.Clear(_buckets);
+        DiscardBucketInterval();
     }
 
     // 72 fps already exceeds 2048 frames in 30s. Keep the actual slow tail in a min heap

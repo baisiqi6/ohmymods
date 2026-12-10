@@ -1768,6 +1768,7 @@ public class BankAssistantCoordinator : MonoBehaviour
     {
 #if !ANDROID && BIE
         using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.Bank);
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Bank);
 #endif
 #if IL2CPP
         if (!BankAssistantHotRead.Live(_instance) || _instance.Pointer != Pointer || !BankAssistantHotRead.Live(_mainBanker)) return;
@@ -3761,6 +3762,9 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
     /// </summary>
     private void LateUpdate()
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.BankLate);
+#endif
         GameObject actor = gameObject;
         if (!BankAssistantHotRead.Live(actor)) return;
         BankAssistantClientAnimation.Tick(actor);

@@ -82,17 +82,17 @@ public class ScaleRegistryHolder : MonoBehaviour
 
     public static bool TryGet(Mover mover, out float y) => GreekScaleScope.TryGet(mover, out y);
 
-#if PALACE_PAID_CAPTURE_DIAGNOSTICS && !ANDROID
     private void LateUpdate()
     {
-        GreekScaleScope.MaintainRegisteredY();
-        // Read-only diagnostic metadata after MaintainRegisteredY returns normally; no exception handler.
-        // This branch exists only in the diagnostic build; normal PC/Android keep the original method below.
-        PalaceAdultBodyMetrics.ObserveAfterRegisteredY();
-    }
-#else
-    private void LateUpdate() => GreekScaleScope.MaintainRegisteredY();
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ScaleLate);
 #endif
+        GreekScaleScope.MaintainRegisteredY();
+#if PALACE_PAID_CAPTURE_DIAGNOSTICS && !ANDROID
+        // Read-only diagnostic metadata after MaintainRegisteredY returns normally; no exception handler.
+        PalaceAdultBodyMetrics.ObserveAfterRegisteredY();
+#endif
+    }
 
     public static void QueueShieldEquip(NpcShieldUser shieldUser)
     {
@@ -571,6 +571,9 @@ public static class Mover_Update_Patch
     [HarmonyPostfix]
     public static void Mover_Update_Postfix(Mover __instance)
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
+#endif
         GreekScaleScope.Maintain(__instance);
     }
 }

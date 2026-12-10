@@ -549,6 +549,9 @@ public static class Knight_Update_DeadlandsCadence_Patch
     [HarmonyPrefix]
     private static void Prefix(Knight __instance)
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd);
+#endif
         if (!PatchRoles_DeadlandsPowers.Live(__instance)) return;
         try
         {
@@ -580,6 +583,9 @@ public static class Archer_Update_DeadlandsCadence_Patch
     [HarmonyPrefix]
     private static void Prefix(Archer __instance)
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd);
+#endif
         if (ReferenceEquals(__instance, null)) return;
         try
         {
@@ -817,6 +823,9 @@ public static class Mover_Update_DeadlandsSpeed_Patch
     [HarmonyPrefix]
     private static void Prefix(ref PatchRoles_DeadlandsPowers.MoverBoost __state, Mover __instance)
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
+#endif
         __state = default;
         // Resolve owned wall-follow offsets before this prefix temporarily boosts
         // goal speed. The guard compares the unmodified native writer tuple.
@@ -863,6 +872,9 @@ public static class Mover_Update_DeadlandsSpeed_Patch
     [HarmonyFinalizer]
     private static void Finalizer(PatchRoles_DeadlandsPowers.MoverBoost __state, Exception __exception, Mover __instance)
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
+#endif
         if (!__state.Applied) return;
         try
         {

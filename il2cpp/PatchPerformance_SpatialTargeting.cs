@@ -129,7 +129,10 @@ internal static class PatchPerformance_SpatialTargeting
         [HarmonyPrefix]
         internal static void Prefix(out bool __state)
         {
-            // No interop work at scope entry. State pairs this invocation with its Finalizer.
+#if !ANDROID && BIE
+            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Spatial);
+#endif
+            // State pairs this invocation with its Finalizer.
             _activePassDepth++;
             __state = true;
         }
@@ -137,6 +140,9 @@ internal static class PatchPerformance_SpatialTargeting
         [HarmonyFinalizer]
         internal static Exception Finalizer(Exception __exception, bool __state)
         {
+#if !ANDROID && BIE
+            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Spatial);
+#endif
             if (__state && --_activePassDepth == 0)
             {
                 PriorityTargetChannel.EndPass();
@@ -374,6 +380,9 @@ internal static class PatchPerformance_SpatialTargeting
         [HarmonyPriority(Priority.High)]
         internal static void Prefix(TargetCacher __instance)
         {
+#if !ANDROID && BIE
+            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Spatial);
+#endif
             _baseCountBeforeInject = int.MaxValue;
             _versionBeforeInject = 0;
             _preInjectListPointer = IntPtr.Zero;
@@ -394,6 +403,9 @@ internal static class PatchPerformance_SpatialTargeting
         [HarmonyFinalizer]
         internal static Exception Finalizer(Exception __exception)
         {
+#if !ANDROID && BIE
+            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Spatial);
+#endif
             _baseCountBeforeInject = int.MaxValue;
             _versionBeforeInject = 0;
             _preInjectListPointer = IntPtr.Zero;
@@ -425,6 +437,9 @@ internal static class PatchPerformance_SpatialTargeting
         TargetCacher.SearchConditionDelegate condition, TargetCacher.SearchConditionDelegate ignore,
         bool low, ref Damageable result)
     {
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Spatial);
+#endif
         var channel = low ? LowPriorityTargetChannel : PriorityTargetChannel;
         try
         {
@@ -531,6 +546,9 @@ internal static class PatchPerformance_SpatialTargeting
         [HarmonyPrefix]
         internal static bool Prefix(Troll __instance, ref bool __result)
         {
+#if !ANDROID && BIE
+            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Spatial);
+#endif
             var channel = DroppableChannel;
             try
             {

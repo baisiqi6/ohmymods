@@ -56,6 +56,9 @@ public class ModPanel : MonoBehaviour
         PatchDiag_FrameWatch.Tick();
         using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.Update);
 #endif
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Upd);
+#endif
         // Shortcuts first so a HUD failure can never swallow F5/Ctrl+F10/Esc handling.
 #if IL2CPP
         bool ctrl = Il2CppFastRead.GetKey(KeyCode.LeftControl) || Il2CppFastRead.GetKey(KeyCode.RightControl);
@@ -159,8 +162,28 @@ public class ModPanel : MonoBehaviour
         using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.LateUpdate);
 #endif
         // Read the native Animator after its update; the optional hero driver shares the same frame guard.
-        HeroArcherVisuals.Sync("panel-late");
-        try { MusketeerVisuals.Sync(); MusketeerGunVisuals.Sync(); } catch { }
+        {
+#if !ANDROID && BIE
+            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Hero);
+#endif
+            HeroArcherVisuals.Sync("panel-late");
+        }
+        try
+        {
+            {
+#if !ANDROID && BIE
+                using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Musk);
+#endif
+                MusketeerVisuals.Sync();
+            }
+            {
+#if !ANDROID && BIE
+                using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Gun);
+#endif
+                MusketeerGunVisuals.Sync();
+            }
+        }
+        catch { }
         DeadlandsFollowerCapture.SampleLate(IsShown);   // issue-79 临时只读录制（非 Armed/Recording 时只布尔早退）
     }
 
@@ -178,8 +201,18 @@ public class ModPanel : MonoBehaviour
 #else
             if (!ReferenceEquals(ev, null) && ev.type != EventType.Repaint) return;
 #endif
-            CalendarHud.Draw();
-            PopulationHud.Draw();
+            {
+#if !ANDROID && BIE
+                using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Cal);
+#endif
+                CalendarHud.Draw();
+            }
+            {
+#if !ANDROID && BIE
+                using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Pop);
+#endif
+                PopulationHud.Draw();
+            }
 #if !ANDROID
             FarmMailboxRuntime.DrawPopups();
 #endif
