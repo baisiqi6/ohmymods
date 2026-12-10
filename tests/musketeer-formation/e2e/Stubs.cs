@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using KingdomEnhancedMod;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
 namespace HarmonyLib
@@ -231,6 +232,15 @@ public class FSM
     public int Current;
 }
 
+#if KTC_GAME_250
+public enum BuffType { MountSpeed, ExtraJavelin, Weapon, Steed }
+
+public class BuffData
+{
+    public BuffType BuffType;
+}
+#endif
+
 public class Formation : UnityEngine.Behaviour
 {
     public enum FormationType
@@ -255,6 +265,9 @@ public class Formation : UnityEngine.Behaviour
         Worker,
         AnyShieldedUnit,
         FleetBoat,
+#if KTC_GAME_250
+        JavelinThrower,
+#endif
         Total
     }
 
@@ -266,6 +279,7 @@ public class Formation : UnityEngine.Behaviour
         bool TryRecruit(Formation formation);
         void FormationDestroy();
         void OnLeaveFormation();
+        Formation GetFormation();
         void OnFormationInspire();
         void OnFormationRush();
         void OnFormationRushEnd();
@@ -281,6 +295,77 @@ public class Formation : UnityEngine.Behaviour
 
     /// <summary>Test knob: consume one scripted throw at the start of the native unregister body.</summary>
     public int ThrowOnUnregister;
+
+#if KTC_GAME_250
+    public Il2CppStructArray<UnitTypes> originalUnitTypes;
+    public List<BuffData> currentFormationBuffs = new();
+    internal Func<(UnitTypes[] Types, List<BuffData> Buffs)> NativeFormation;
+    internal Action PopulateNativeUnits;
+    internal Action BeforeNativeReload;
+    internal bool DelayReload;
+    internal bool RecruitmentPending;
+
+    public (UnitTypes[] Types, List<BuffData> Buffs) GetUnitTypesAndBuff() =>
+        NativeFormation != null ? NativeFormation() : (CopyOriginalTypes(), new());
+
+    private UnitTypes[] CopyOriginalTypes()
+    {
+        var types = new UnitTypes[originalUnitTypes.Length];
+        for (int i = 0; i < types.Length; i++) types[i] = originalUnitTypes[i];
+        return types;
+    }
+
+    public void StartRecruiting()
+    {
+        Harness.ProductionHooks.FormationRebuild(this, false, () =>
+        {
+            var (types, buffs) = GetUnitTypesAndBuff();
+            unitTypes = new Il2CppStructArray<UnitTypes>(types.Length);
+            units = new Il2CppReferenceArray<IFormationUnit>(types.Length);
+            for (int i = 0; i < types.Length; i++) unitTypes[i] = types[i];
+            currentFormationBuffs = buffs;
+            PopulateNativeUnits?.Invoke();
+            for (int i = 0; i < units.Length; i++)
+                if (units[i] is Archer archer)
+                    foreach (BuffData buff in buffs)
+                        if (buff != null) archer.ActivateBuff(buff);
+        });
+    }
+
+    public void ReloadFormation()
+    {
+        Harness.ProductionHooks.FormationRebuild(this, true, () =>
+        {
+            BeforeNativeReload?.Invoke();
+            RemoveFormationBuffs();
+            for (int i = 0; i < units.Length; i++)
+                if (units[i] != null) UnregisterUnit(units[i]);
+            StartRecruitingDelayed();
+        });
+    }
+
+    internal void RemoveFormationBuffs()
+    {
+        for (int i = 0; i < units.Length; i++)
+            if (units[i] is Archer archer)
+                foreach (BuffData buff in currentFormationBuffs)
+                    if (buff != null) archer.DeactivateBuff(buff.BuffType);
+        currentFormationBuffs.Clear();
+    }
+
+    public void StartRecruitingDelayed()
+    {
+        if (DelayReload) RecruitmentPending = true;
+        else StartRecruiting();
+    }
+
+    internal void ResumeRecruitment()
+    {
+        if (!enabled || !RecruitmentPending) return;
+        RecruitmentPending = false;
+        StartRecruiting();
+    }
+#endif
 
     public FormationType GetFormationType => formationType;
 
@@ -426,6 +511,12 @@ public class Archer : UnityEngine.Behaviour, Formation.IFormationUnit
 
     private Formation _formation;
 
+#if KTC_GAME_250
+    public readonly List<BuffType> ActiveBuffs = new();
+    public void ActivateBuff(BuffData buff) => ActiveBuffs.Add(buff.BuffType);
+    public void DeactivateBuff(BuffType buff) => ActiveBuffs.Remove(buff);
+#endif
+
     // Script knobs (test-only failure injection).
     public bool ThrowOnConvertToSoldier;
     public bool ReturnFalseAfterRegister;
@@ -434,6 +525,8 @@ public class Archer : UnityEngine.Behaviour, Formation.IFormationUnit
     public Action<Formation> ReplaceArraysOnRecruit;
     public int ConvertToSoldierCalls;
     public int OnLeaveCalls;
+    public int FormationUpdates;
+    public bool IsSoldier;
     /// <summary>Runs inside the native ConvertToSoldier callback window (test injection).</summary>
     public Action<Archer> OnConvertedToSoldierCallback;
 
@@ -470,6 +563,7 @@ public class Archer : UnityEngine.Behaviour, Formation.IFormationUnit
     public void ConvertToSoldier()
     {
         ConvertToSoldierCalls++;
+        IsSoldier = true;
         if (OnConvertedToSoldierCallback != null) OnConvertedToSoldierCallback(this);
         if (ThrowOnConvertToSoldier) throw new InvalidOperationException("scripted ConvertToSoldier failure");
     }
@@ -483,13 +577,14 @@ public class Archer : UnityEngine.Behaviour, Formation.IFormationUnit
         }
         _formation = null;
         OnLeaveCalls++;
+        IsSoldier = false;
     }
 
     public void FormationDestroy() { }
     public void OnFormationInspire() { }
     public void OnFormationRush() { }
     public void OnFormationRushEnd() { }
-    public void OnFormationUpdate() { }
+    public void OnFormationUpdate() => FormationUpdates++;
 
     /// <summary>Test helper: bind to a formation without going through RegisterUnit.</summary>
     public void BindForTests(Formation formation) => _formation = formation;
@@ -500,6 +595,7 @@ public class Pikeman : UnityEngine.Behaviour, Formation.IFormationUnit
     public GameObject GetGO => gameObject;
     public Formation.UnitTypes[] GetFormationUnitTypes() => new[] { Formation.UnitTypes.Pikemen };
     public bool CanJoinFormation(Formation.FormationType formationType, Side formationSide) => true;
+    public Formation GetFormation() => null;
     public bool TryRecruit(Formation formation) => formation.RegisterUnit(this);
     public void FormationDestroy() { }
     public void OnLeaveFormation() { }
@@ -521,16 +617,23 @@ public class Player : UnityEngine.Behaviour
     internal void ActivateBody()
     {
         _formation.enabled = true;
+        _formation.side = Util.SideApproximately(transform.position.x);
+#if KTC_GAME_250
+        _formation.StartRecruiting();
+#endif
         if (ThrowInActivateBody > 0)
         {
             ThrowInActivateBody--;
             throw new InvalidOperationException("scripted native ActivateFormation failure");
         }
-        _formation.side = Util.SideApproximately(transform.position.x);
     }
 
     public void DeactivateFormation()
     {
+#if KTC_GAME_250
+        _formation.RecruitmentPending = false;
+        _formation.RemoveFormationBuffs();
+#endif
         _formation.enabled = false;
         _formation.OnDisable();
     }
@@ -595,6 +698,8 @@ public class FleetBoat : UnityEngine.Behaviour, Formation.IFormationUnit
 
     public bool CanJoinFormation(Formation.FormationType formationType, Side formationSide)
         => nativeCanJoin && formationType == Formation.FormationType.PlayerFormation;
+
+    public Formation GetFormation() => _currentFormation;
 
     public bool TryRecruit(Formation formation)
     {
@@ -673,9 +778,28 @@ namespace KingdomEnhancedMod
 
     internal static class HeroArcherRuntime
     {
+        internal static bool Enabled;
         internal static readonly HashSet<Archer> Heroes = new();
+        internal static readonly Dictionary<Archer, Side> Sides = new();
+        internal static readonly Dictionary<Archer, long> Lives = new();
 
-        internal static bool IsHero(Archer archer) => archer != null && Heroes.Contains(archer);
+        internal static bool IsHero(Archer archer) => Enabled && archer != null && Heroes.Contains(archer);
+
+        internal static long FormationLife(Archer archer)
+            => archer != null && Lives.TryGetValue(archer, out long value) ? value : 0L;
+
+        internal static bool MatchesFormationLife(Archer archer, long life)
+            => life > 0L && FormationLife(archer) == life;
+
+        internal static int SideKeyOf(Archer archer)
+            => Sides.TryGetValue(archer, out Side side) ? (int)side : 0;
+
+        internal static int CopyActiveHeroes(List<Archer> output)
+        {
+            output.Clear();
+            output.AddRange(Heroes);
+            return output.Count;
+        }
     }
 
     /// <summary>

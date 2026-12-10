@@ -32,8 +32,8 @@ internal static class Program
             Fixture.Player.ActivateFormation();
 
             int crossStart = CrossRowStart();
-            Check.Equal(1, CountOccupied(crossStart, 4), "one directed crossbow seat");
-            Check.True(ReferenceEquals(Fixture.Formation.units[crossStart + 3], cross), "bow-side seat first");
+            Check.Equal(1, CountOccupied(crossStart, 3), "one directed crossbow seat");
+            Check.True(ReferenceEquals(Fixture.Formation.units[crossStart + 2], cross), "bow-side seat first");
             Check.True(ReferenceEquals(cross.GetFormation(), Fixture.Formation), "bound to the formation");
             Check.True(ReferenceEquals(cross.ActiveArrowAttack, PatchRoles_Crossbowman.AttackSo),
                 "the fire action would read the cloned crossbow SO");
@@ -64,7 +64,7 @@ internal static class Program
             Archer cross = Fixture.AddCrossbowman(2f);
             Fixture.Player.ActivateFormation();
             int start = CrossRowStart();
-            Check.Equal(1, CountOccupied(start, 4), "row armed");
+            Check.Equal(1, CountOccupied(start, 3), "row armed");
 
             Fixture.Formation.UnregisterUnit(cross);
 
@@ -77,7 +77,7 @@ internal static class Program
             Check.True(animator.runtimeAnimatorController == PatchRoles_Crossbowman.Deadlands,
                 "ConvertToHunter postfix restored the crossbow skin after the native swap");
             Check.Equal(1, PatchRoles_Crossbowman.HunterPostfixes, "hunter postfix ran once");
-            Check.Equal(0, CountOccupied(start, 4), "seat released");
+            Check.Equal(0, CountOccupied(start, 3), "seat released");
             // Night duty gate: production QualifyNightDefender requires GetFormation()==null;
             // CrossbowDefense source is unchanged and only needs the released binding.
             Check.True(CrossbowmanLifecycle.IsCrossbowman(cross) && cross.GetFormation() == null,
@@ -96,7 +96,7 @@ internal static class Program
 
             Fixture.Player.ActivateFormation();
 
-            Check.Equal(1, CountOccupied(CrossRowStart(), 4), "joined");
+            Check.Equal(1, CountOccupied(CrossRowStart(), 3), "joined");
             Check.True(ReferenceEquals(cross.ActiveArrowAttack, fire),
                 "OnSeated reconcile must not reset an active fire buff back to the base package");
             Check.Near(9f, cross._shootIntervalRangeFormation.x, 1e-4, "buff/formation interval untouched");
@@ -129,7 +129,7 @@ internal static class Program
             Check.True(attempted, "callback window exercised");
             Check.False(allowed, "a same-pointer new life never inherits the armed bypass");
             Check.True(CrossbowmanLifecycle.FormationLife(cross) != firstLife, "life rotated in the callback");
-            Check.Equal(0, CountOccupied(CrossRowStart(), 4), "the stale seat reference was cleared");
+            Check.Equal(0, CountOccupied(CrossRowStart(), 3), "the stale seat reference was cleared");
             Check.Equal(0, cross.OnLeaveCalls, "never OnLeave a different life");
             Check.True(ReferenceEquals(cross.GetFormation(), Fixture.Formation),
                 "only this owner's stale array reference was dropped; the new life's binding is untouched");
@@ -146,7 +146,7 @@ internal static class Program
             Check.Equal(0, PatchRoles_Crossbowman.SeatedReconciles,
                 "a foreign actor never claims the seat as an accepted success");
             Check.Equal(0, cross.OnLeaveCalls, "never a native leave into another world");
-            Check.Equal(0, CountOccupied(CrossRowStart(), 4), "the stale array reference was CAS-dropped");
+            Check.Equal(0, CountOccupied(CrossRowStart(), 3), "the stale array reference was CAS-dropped");
             Check.True(ReferenceEquals(cross.GetFormation(), Fixture.Formation),
                 "the same-life binding is kept as debt");
 
@@ -243,9 +243,9 @@ internal static class Program
             Fixture.Player.ActivateFormation();
 
             int start = CrossRowStart();
-            Check.Equal(Fixture.Baseline24.Length + 4, Fixture.Formation.unitTypes.Length,
+            Check.Equal(Fixture.Baseline24.Length + 3, Fixture.Formation.unitTypes.Length,
                 "cross row reserved without any crossbowman");
-            for (int seat = 0; seat < 4; seat++)
+            for (int seat = 0; seat < 3; seat++)
             {
                 Check.Equal(Formation.UnitTypes.Squire, Fixture.Formation.unitTypes[start + seat],
                     "empty seat stays Squire (no phantom Gap)");
@@ -254,15 +254,15 @@ internal static class Program
 
             Archer late = Fixture.AddCrossbowman(4f);   // new promotion / load recompute finished
             Fixture.Tick();
-            Check.Equal(1, CountOccupied(start, 4), "the existing 0.5s maintenance adds the new crossbowman");
-            Check.True(ReferenceEquals(Fixture.Formation.units[start + 3], late), "bow-side seat first");
+            Check.Equal(1, CountOccupied(start, 3), "the existing 0.5s maintenance adds the new crossbowman");
+            Check.True(ReferenceEquals(Fixture.Formation.units[start + 2], late), "bow-side seat first");
 
             Fixture.AddCrossbowman(5f);
             Fixture.AddCrossbowman(6f);
             Fixture.AddCrossbowman(7f);
             Fixture.AddCrossbowman(8f);
             Fixture.Tick();
-            Check.Equal(4, CountOccupied(start, 4), "four-seat cap holds");
+            Check.Equal(3, CountOccupied(start, 3), "three-seat cap holds");
         });
 
         Case.Run("ordinary archer and musketeer flows are unchanged beside the cross row", () =>
@@ -274,7 +274,7 @@ internal static class Program
             Fixture.Player.ActivateFormation();
 
             Check.True(ReferenceEquals(musketeer.GetFormation(), Fixture.Formation), "musketeer joined its row");
-            Check.True(Fixture.Formation.units[CrossRowStart() + 3] == null, "cross row empty without candidates");
+            Check.True(Fixture.Formation.units[CrossRowStart() + 2] == null, "cross row empty without candidates");
             Check.True(plain.TryRecruit(Fixture.Formation), "ordinary archer keeps a native bow seat");
             Check.Near(4f, plain.transform.position.x, 1f, "fixture sanity");
         });

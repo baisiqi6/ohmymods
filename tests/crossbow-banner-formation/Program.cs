@@ -28,7 +28,7 @@ namespace CrossbowBannerFormationTests
 
         // ---- layout ----------------------------------------------------------
 
-        private const int RowSeats = 4;
+        private const int RowSeats = 3;
         private const int FirstArcherRead = 3;   // FleetBoat, Gap, Gap, then the bow line
 
         private static readonly Formation.UnitTypes[] RealBaseline =
@@ -54,15 +54,14 @@ namespace CrossbowBannerFormationTests
                 Check.True(MusketeerFormationLayout.TryCompose(RealBaseline, 1, true, true,
                     out Formation.UnitTypes[] types, out int[] boats, out int[] musketeers,
                     out int[] crossbows, out int rowLength), "compose");
-                Check.Equal(8, rowLength, "two rows");
+                Check.Equal(6, rowLength, "two rows");
                 Check.Sequence(new[] { 0 }, boats, "boat slots");
-                Check.Sequence(new[] { 3, 4, 5, 6 }, crossbows, "crossbow slots lead the row block");
-                Check.Sequence(new[] { 7, 8, 9, 10 }, musketeers, "musketeer slots sit behind them");
-                Check.Equal(20, types.Length, "composite length");
+                Check.Sequence(new[] { 3, 4, 5 }, crossbows, "crossbow slots lead the row block");
+                Check.Sequence(new[] { 6, 7, 8 }, musketeers, "musketeer slots sit behind them");
+                Check.Equal(18, types.Length, "composite length");
                 Check.Sequence(new[]
                 {
                     Formation.UnitTypes.FleetBoat, Formation.UnitTypes.Gap, Formation.UnitTypes.Gap,
-                    Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
                     Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
                     Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
                     Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
@@ -79,15 +78,15 @@ namespace CrossbowBannerFormationTests
                 Check.True(MusketeerFormationLayout.TryCompose(RealBaseline, 2, false, true,
                     out Formation.UnitTypes[] crossTypes, out _, out int[] musketeers,
                     out int[] crossbows, out int crossRow), "cross only");
-                Check.Equal(4, crossRow, "cross row length");
-                Check.Sequence(new[] { 4, 5, 6, 7 }, crossbows, "cross row after the two boats and gaps");
+                Check.Equal(3, crossRow, "cross row length");
+                Check.Sequence(new[] { 4, 5, 6 }, crossbows, "cross row after the two boats and gaps");
                 Check.Equal(0, musketeers.Length, "no musk row");
                 Check.Sequence(new[]
                 {
                     Formation.UnitTypes.FleetBoat, Formation.UnitTypes.FleetBoat,
                     Formation.UnitTypes.Gap, Formation.UnitTypes.Gap,
                     Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
-                    Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
+                    Formation.UnitTypes.Squire,
                     Formation.UnitTypes.Archer, Formation.UnitTypes.Archer,
                     Formation.UnitTypes.Archer, Formation.UnitTypes.Archer,
                     Formation.UnitTypes.Gap,
@@ -98,8 +97,8 @@ namespace CrossbowBannerFormationTests
                 Check.True(MusketeerFormationLayout.TryCompose(RealBaseline, 2, true, false,
                     out Formation.UnitTypes[] muskTypes, out _, out int[] muskSlots,
                     out int[] noCross, out int muskRow), "musk only");
-                Check.Equal(4, muskRow, "musk row length");
-                Check.Sequence(new[] { 4, 5, 6, 7 }, muskSlots, "legacy musk slot layout is unchanged");
+                Check.Equal(3, muskRow, "musk row length");
+                Check.Sequence(new[] { 4, 5, 6 }, muskSlots, "legacy musk slot layout is unchanged");
                 Check.Equal(0, noCross.Length, "no cross row");
                 Check.Equal(crossTypes.Length, muskTypes.Length, "same composite length");
             });
@@ -109,14 +108,13 @@ namespace CrossbowBannerFormationTests
                 Check.True(MusketeerFormationLayout.TryCompose(RealBaseline, 0, true, true,
                     out Formation.UnitTypes[] types, out int[] boats, out _, out int[] crossbows, out int rowLength),
                     "compose");
-                Check.Equal(8, rowLength, "two rows");
+                Check.Equal(6, rowLength, "two rows");
                 Check.Equal(0, boats.Length, "no boat slots");
-                Check.Sequence(new[] { 3, 4, 5, 6 }, crossbows, "cross row starts after the closed fleet seat");
+                Check.Sequence(new[] { 3, 4, 5 }, crossbows, "cross row starts after the closed fleet seat");
                 Check.Sequence(new[]
                 {
                     Formation.UnitTypes.Gap,
                     Formation.UnitTypes.Gap, Formation.UnitTypes.Gap,
-                    Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
                     Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
                     Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
                     Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
@@ -128,7 +126,7 @@ namespace CrossbowBannerFormationTests
                 }, types, "closed-fleet order");
             });
 
-            Case.Run("a baseline without an archer slot skips both rows but keeps the fleet plan", () =>
+            Case.Run("a baseline without an archer slot seats both rows after the fleet", () =>
             {
                 var baseline = new[]
                 {
@@ -138,12 +136,15 @@ namespace CrossbowBannerFormationTests
                 Check.True(MusketeerFormationLayout.TryCompose(baseline, 1, true, true,
                     out Formation.UnitTypes[] types, out _, out int[] musketeers, out int[] crossbows,
                     out int rowLength), "compose");
-                Check.Equal(0, rowLength, "rows skipped");
-                Check.Equal(0, musketeers.Length, "no musk row");
-                Check.Equal(0, crossbows.Length, "no cross row");
+                Check.Equal(6, rowLength, "both rows reserved");
+                Check.Equal(3, musketeers.Length, "musk row");
+                Check.Equal(3, crossbows.Length, "cross row");
                 Check.Sequence(new[]
                 {
-                    Formation.UnitTypes.FleetBoat, Formation.UnitTypes.Pikemen, Formation.UnitTypes.Pikemen
+                    Formation.UnitTypes.FleetBoat,
+                    Formation.UnitTypes.Squire, Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
+                    Formation.UnitTypes.Squire, Formation.UnitTypes.Squire, Formation.UnitTypes.Squire,
+                    Formation.UnitTypes.Pikemen, Formation.UnitTypes.Pikemen
                 }, types, "baseline order");
             });
 
@@ -154,10 +155,10 @@ namespace CrossbowBannerFormationTests
                     out _, out _, out _, out _, out _), "null baseline");
                 Check.False(MusketeerFormationLayout.TryCompose(new Formation.UnitTypes[0], 0, true, true,
                     out _, out _, out _, out _, out _), "empty baseline");
-                Check.False(MusketeerFormationLayout.TryCompose(new[]
+                Check.True(MusketeerFormationLayout.TryCompose(new[]
                 {
                     Formation.UnitTypes.Archer, Formation.UnitTypes.Archer
-                }, 0, true, true, out _, out _, out _, out _, out _), "missing fleet seat");
+                }, 0, true, true, out _, out _, out _, out _, out _), "fleet seat optional");
                 Check.False(MusketeerFormationLayout.TryCompose(RealBaseline, -1, true, true,
                     out _, out _, out _, out _, out _), "negative boats");
                 Check.True(MusketeerFormationLayout.TryCompose(RealBaseline, 2, true, true,
@@ -203,7 +204,7 @@ namespace CrossbowBannerFormationTests
                         float nearestCross = Frontward(NativeX(types, occupied, spacing, -shift, left,
                             crossSlots[RowSeats - 1]), left);
                         Check.Near(step, archer1 - nearestMusk, 1e-4, "musk row one step off the bow line");
-                        Check.Near(4 * step, nearestMusk - nearestCross, 1e-4,
+                        Check.Near(3 * step, nearestMusk - nearestCross, 1e-4,
                             "cross row one row behind the musk row");
                     }
                 }
@@ -230,12 +231,13 @@ namespace CrossbowBannerFormationTests
                         for (int filled = 0; filled < count; filled++)
                             occupied[crossSlots[RowSeats - 1 - filled]] = true;   // bow side first
 
-                        float archer1 = NativeX(types, occupied, spacing, -rowLength * step, false,
+                        float offset = MusketeerFormationLayout.ComputeTailStartOffset(0f, step, RowSeats + count);
+                        float archer1 = NativeX(types, occupied, spacing, offset, false,
                             Mapped(FirstArcherRead, boats, rowLength));
-                        Check.Near(baselineArcher1 - (RowSeats - count) * step, archer1, 1e-4,
-                            "missing cross seats pull the bow line back (boats=" + boats + ", count=" + count + ")");
+                        Check.Near(baselineArcher1, archer1, 1e-4,
+                            "missing cross seats keep the bow line anchored (boats=" + boats + ", count=" + count + ")");
                         if (count == 0) continue;
-                        float nearest = NativeX(types, occupied, spacing, -rowLength * step, false,
+                        float nearest = NativeX(types, occupied, spacing, offset, false,
                             crossSlots[RowSeats - 1]);
                         // The musketeer row is fully occupied ahead of the crossbow row, so the
                         // bow-side crossbow seat sits one musk row plus one step off the bow line.
@@ -244,9 +246,9 @@ namespace CrossbowBannerFormationTests
                         for (int filled = 1; filled < count; filled++)
                         {
                             int seat = RowSeats - 1 - filled;
-                            float rowStep = NativeX(types, occupied, spacing, -rowLength * step, false,
+                            float rowStep = NativeX(types, occupied, spacing, offset, false,
                                 crossSlots[seat + 1])
-                                - NativeX(types, occupied, spacing, -rowLength * step, false,
+                                - NativeX(types, occupied, spacing, offset, false,
                                     crossSlots[seat]);
                             Check.Near(step, rowStep, 1e-4,
                                 "filled cross seats keep the row step (count=" + count + ")");
@@ -261,7 +263,7 @@ namespace CrossbowBannerFormationTests
                 Check.True(MusketeerFormationLayout.TryCompose(RealBaseline, 0, false, true,
                     out Formation.UnitTypes[] types, out _, out _, out int[] crossSlots, out int rowLength),
                     "compose");
-                Check.Equal(4, rowLength, "single row");
+                Check.Equal(3, rowLength, "single row");
                 var occupied = new bool[types.Length];
                 for (int i = 0; i < occupied.Length; i++) occupied[i] = true;
                 float[] spacing = ExpandedSpacing(RealSpacing, 0, rowLength);
@@ -391,7 +393,7 @@ namespace CrossbowBannerFormationTests
 
         private static void CandidateCollection()
         {
-            Case.Run("collect returns nearest-first, capped at four, registry-only", () =>
+            Case.Run("collect returns nearest-first, capped at three, registry-only", () =>
             {
                 Fixture.Reset();
                 CrossbowmanLifecycle.IdentityEnabled = true;
@@ -405,10 +407,10 @@ namespace CrossbowBannerFormationTests
                 Archer unmarked = Fixture.NewArcher(3f, marked: false);
 
                 var output = new List<Archer>();
-                Check.Equal(4, PatchCrossbowFormation.Collect(formation, 4, output), "collect four");
+                Check.Equal(3, PatchCrossbowFormation.Collect(formation, 4, output), "collect three");
                 Check.True(output[0] == near1, "nearest first");
-                Check.True(output.IndexOf(near2) >= 0 && output.IndexOf(near3) >= 0 && output.IndexOf(near4) >= 0,
-                    "four nearest taken");
+                Check.True(output.Contains(near2) && output.Contains(near3) && !output.Contains(near4),
+                    "three nearest taken");
                 Check.False(output.Contains(far), "farther candidate dropped");
                 Check.False(output.Contains(tooFar), "farthest candidate dropped");
                 Check.False(output.Contains(unmarked), "unregistered archer never returned");

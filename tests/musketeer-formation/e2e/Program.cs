@@ -5,6 +5,7 @@ internal static class Program
     private static int Main()
     {
         PipelineTests.Run();
+        AdditiveBannerTests.Run();
 
         Console.WriteLine();
         Console.WriteLine("passed=" + Case.Passed + " failed=" + Case.Failed);

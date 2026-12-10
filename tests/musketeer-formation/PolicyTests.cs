@@ -21,7 +21,7 @@ namespace MusketeerFormationTests
                 MusketeerAccess.Enabled = false;
                 Check.True(PatchMusketeerFormation.ShouldBlockNativeRecruit(shield, formation), "shield kept out with musketeer disabled");
                 Check.False(PatchMusketeerFormation.ShouldBlockNativeRecruit(ordinary, formation), "ordinary archer stays native");
-                PatchMusketeerFormation.BeginDirected(shield, formation);
+                PatchMusketeerFormation.BeginDirected(shield, formation, PatchMusketeerFormation.DirectedMusketeerFamily, 1L);
                 Check.True(PatchMusketeerFormation.ShouldBlockNativeRecruit(shield, formation), "directed request cannot borrow shield career");
                 PatchMusketeerFormation.EndDirected();
                 HeavyShieldIdentity.Reset();
@@ -172,7 +172,7 @@ namespace MusketeerFormationTests
                 Check.Sequence(new[] { near, closer }, output, "nearest first");
             });
 
-            Case.Run("row capacity hard caps at four", () =>
+            Case.Run("row capacity hard caps at three", () =>
             {
                 Fixture.Reset();
                 Formation formation = Fixture.NewFormation(0f);

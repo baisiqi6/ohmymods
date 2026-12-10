@@ -119,6 +119,26 @@ namespace Harness
             if (result is Exception rethrow) throw rethrow;
         }
 
+#if KTC_GAME_250
+        internal static void FormationRebuild(Formation formation, bool reload, Action body)
+        {
+            string patch = reload ? "FormationReloadFormationPatch" : "FormationStartRecruitingPatch";
+            object[] args = { formation };
+            Exception failure = Invoke(Hook(FleetPatch, patch, "Prefix"), args);
+            if (failure == null)
+            {
+                try { body(); }
+                catch (Exception e) { failure = e; }
+                if (!reload && failure == null)
+                    failure = Invoke(Hook(FleetPatch, patch, "Postfix"), args);
+            }
+            if (reload)
+                failure = (Exception)Hook(FleetPatch, patch, "Finalizer")
+                    .Invoke(null, new object[] { failure, formation });
+            if (failure != null) throw failure;
+        }
+#endif
+
         internal static object UnregisterUnitPrefix(Formation formation, Formation.IFormationUnit unit)
         {
             if (_unregisterPrefix == null)
@@ -184,7 +204,10 @@ namespace Harness
             MusketeerAccess.InWorldResult = true;
             MusketeerIdentity.Units.Clear();
             MusketeerIdentity.MarkedEnabled = true;
+            HeroArcherRuntime.Enabled = false;
             HeroArcherRuntime.Heroes.Clear();
+            HeroArcherRuntime.Sides.Clear();
+            HeroArcherRuntime.Lives.Clear();
             CrossbowmanLifecycle.Reset();
             PatchRoles_Crossbowman.SeatedReconciles = 0;
             PatchRoles_Crossbowman.AfterSeatedReconcile = null;
@@ -235,6 +258,9 @@ namespace Harness
         {
             formation.unitTypes = new Il2CppStructArray<Formation.UnitTypes>(Baseline24.Length);
             for (int i = 0; i < Baseline24.Length; i++) formation.unitTypes[i] = Baseline24[i];
+#if KTC_GAME_250
+            formation.originalUnitTypes = formation.unitTypes;
+#endif
             formation.units = new Il2CppReferenceArray<Formation.IFormationUnit>(Baseline24.Length);
             formation.UnitSpacing = new Il2CppStructArray<float>(Spacing24.Length);
             for (int i = 0; i < Spacing24.Length; i++) formation.UnitSpacing[i] = Spacing24[i];
@@ -255,6 +281,16 @@ namespace Harness
             Archer archer = Create<Archer>(Root, x);
             CrossbowmanLifecycle.Crossbowmen.Add(archer);
             CrossbowmanLifecycle.ArmNewLife(archer);   // an established career life exists
+            return archer;
+        }
+
+        internal static Archer AddHero(float x, Side side)
+        {
+            HeroArcherRuntime.Enabled = true;
+            Archer archer = AddArcher(x);
+            HeroArcherRuntime.Heroes.Add(archer);
+            HeroArcherRuntime.Sides.Add(archer, side);
+            HeroArcherRuntime.Lives.Add(archer, 1L);
             return archer;
         }
 

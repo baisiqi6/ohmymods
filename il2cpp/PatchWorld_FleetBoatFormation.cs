@@ -8,8 +8,8 @@ using UnityEngine;
 namespace KingdomEnhancedMod;
 
 /// <summary>
-/// Expands the player's one native FleetBoat formation slot to the usable boats on the
-/// activated banner side. FleetBoat recruitment and all subsequent behavior stay native.
+/// Owns additive PlayerFormation layouts, including the optional Greek fleet block.
+/// Units join and leave through the native formation lifecycle.
 /// </summary>
 public static class PatchWorld_FleetBoatFormation
 {
@@ -17,10 +17,10 @@ public static class PatchWorld_FleetBoatFormation
     private const float MultiBoatSpacing = 1f;
     private const float MaintenanceInterval = 0.5f;
 
-    // Rear-row families sharing the one directed transaction: 0 = musketeer row, 1 = crossbow row.
-    private const int MusketeerFamily = 0;
-    private const int CrossbowFamily = 1;
-    private const int FamilyCount = 2;
+    private const int MusketeerFamily = PatchMusketeerFormation.DirectedMusketeerFamily;
+    private const int CrossbowFamily = PatchMusketeerFormation.DirectedCrossbowFamily;
+    private const int HeroFamily = PatchMusketeerFormation.DirectedHeroFamily;
+    private const int FamilyCount = 3;
 
     private sealed class FormationProfile
     {
@@ -37,10 +37,18 @@ public static class PatchWorld_FleetBoatFormation
         internal int[] ReservedSlots = Array.Empty<int>();
         internal int[] MusketeerSlots = Array.Empty<int>();
         internal int[] CrossbowSlots = Array.Empty<int>();
-        internal bool MusketeerRow;
-        internal bool CrossbowRow;
+        internal int[] HeroSlots = Array.Empty<int>();
+        internal float RowSpacing;
+        internal IntPtr ExpandedUnitsPointer;
+#if KTC_GAME_248 || KTC_GAME_250
+        internal bool PreparingNativeRebuild;
+        internal bool AwaitingNativeReload;
+        internal int RowStart;
+        internal (int Id, long Lease)[] RowSeatLives = Array.Empty<(int, long)>();
+#endif
         internal readonly List<MusketeerRollback> PendingRollbacks = new();
         internal bool Expanded;
+        internal bool NeedsBaselineRestore;
         internal float NextMaintenanceAt;
     }
 
@@ -57,6 +65,13 @@ public static class PatchWorld_FleetBoatFormation
         internal int GameObjectInstanceId;
         internal long Lease;
         internal Archer SeatlessActor;
+#if KTC_GAME_248 || KTC_GAME_250
+        internal FleetBoat SeatlessBoat;
+        internal Il2CppReferenceArray<Formation.IFormationUnit> RebuildUnits;
+        internal int RebuildSlot;
+        internal bool HalfJoined;
+        internal List<BuffType> RebuildBuffTypes;
+#endif
         internal IntPtr TypesPointer;
         internal Formation.UnitTypes[] TypesBefore;
         internal Formation.UnitTypes[] TypesWritten;
@@ -68,22 +83,35 @@ public static class PatchWorld_FleetBoatFormation
         internal Side RequestedSide;
         internal readonly List<FleetBoat> Candidates = new(MaxFleetBoats);
         internal bool Expanded;
+#if KTC_GAME_248 || KTC_GAME_250
+        internal Formation ActivatingFormation;
+        internal ActivationState PreviousActivation;
+#endif
     }
+
+#if KTC_GAME_248 || KTC_GAME_250
+    private static ActivationState _activateState;
+    private static int _activateFormationDepth;
+#endif
 
     private sealed class UnregisterState
     {
         internal FormationProfile Profile;
         internal int Slot = -1;
+        internal bool Additive;
+        internal IntPtr UnitsPointer;
     }
 
     private static readonly Dictionary<int, FormationProfile> Profiles = new();
     private static readonly Dictionary<int, FormationProfile> ProfilesByGameObject = new();
     private static readonly HashSet<string> LoggedFailures = new();
     private static readonly HashSet<string> LoggedInfo = new();
-    private static readonly List<Archer> MusketeerCandidates =
-        new(PatchMusketeerFormation.MaxMusketeers);
-    private static readonly List<Archer> CrossbowCandidates =
-        new(PatchCrossbowFormation.MaxCrossbows);
+    private static readonly List<Archer>[] RowCandidates =
+    {
+        new(PatchMusketeerFormation.MaxMusketeers),
+        new(PatchCrossbowFormation.MaxCrossbows),
+        new(PatchHeroBannerFormation.MaxHeroes)
+    };
     private static bool _coordinatorRegistered;
     private static bool _unregisterCanaryLogged;
     private static bool _disableCanaryLogged;
@@ -146,21 +174,17 @@ public static class PatchWorld_FleetBoatFormation
     }
 
     private static bool TryCaptureProfile(Formation formation, World world,
-        Transform sceneRoot, out FormationProfile profile)
+        Transform sceneRoot, out FormationProfile profile, bool refresh = false)
     {
         profile = null;
         try
         {
             int id = formation.GetInstanceID();
-            if (Profiles.TryGetValue(id, out FormationProfile existing))
+            TryGetMatchingProfile(formation, out FormationProfile existing);
+            if (!refresh && existing != null)
             {
-                if (existing.Formation != null
-                    && existing.FormationPointer == formation.Pointer)
-                {
-                    profile = existing;
-                    return true;
-                }
-                RemoveProfile(existing);
+                profile = existing;
+                return true;
             }
 
             Il2CppStructArray<Formation.UnitTypes> types = formation.unitTypes;
@@ -168,7 +192,7 @@ public static class PatchWorld_FleetBoatFormation
             Il2CppReferenceArray<Formation.IFormationUnit> units = formation.units;
             if (types == null || spacing == null || units == null
                 || types.Length == 0 || types.Length != units.Length
-                || spacing.Length <= (int)Formation.UnitTypes.FleetBoat)
+                || spacing.Length <= (int)Formation.UnitTypes.Squire)
             {
                 return false;
             }
@@ -183,7 +207,9 @@ public static class PatchWorld_FleetBoatFormation
                 fleetSlot = i;
                 fleetSlots++;
             }
-            if (fleetSlots != 1) return false;
+            if (fleetSlots > 1
+                || (fleetSlots == 1 && spacing.Length <= (int)Formation.UnitTypes.FleetBoat))
+                return false;
 
             var baselineSpacing = new float[spacing.Length];
             for (int i = 0; i < spacing.Length; i++) baselineSpacing[i] = spacing[i];
@@ -202,6 +228,9 @@ public static class PatchWorld_FleetBoatFormation
                 BaselineStartOffset = formation.startOffset,
                 NextMaintenanceAt = Time.unscaledTime + MaintenanceInterval
             };
+            if (existing != null && existing.WorldPointer == profile.WorldPointer
+                && existing.SceneRootPointer == profile.SceneRootPointer)
+                profile.PendingRollbacks.AddRange(existing.PendingRollbacks);
             Profiles[id] = profile;
             ProfilesByGameObject[profile.GameObjectInstanceId] = profile;
             return true;
@@ -244,28 +273,45 @@ public static class PatchWorld_FleetBoatFormation
                 return false;
             }
 
-            var types = new Il2CppStructArray<Formation.UnitTypes>(profile.BaselineTypes.Length);
-            for (int i = 0; i < profile.BaselineTypes.Length; i++)
-                types[i] = profile.BaselineTypes[i];
+            if (profile.NeedsBaselineRestore && formation.units.Pointer == profile.ExpandedUnitsPointer)
+            {
+                var types = new Il2CppStructArray<Formation.UnitTypes>(profile.BaselineTypes.Length);
+                for (int i = 0; i < profile.BaselineTypes.Length; i++)
+                    types[i] = profile.BaselineTypes[i];
 
-            var spacing = new Il2CppStructArray<float>(profile.BaselineSpacing.Length);
-            for (int i = 0; i < profile.BaselineSpacing.Length; i++)
-                spacing[i] = profile.BaselineSpacing[i];
-
-            var units = new Il2CppReferenceArray<Formation.IFormationUnit>(types.Length);
-            // All four assignments are synchronous. Assign the empty units first so native
-            // code can never observe a shorter type array paired with longer live unit data.
-            formation.units = units;
-            formation.unitTypes = types;
-            formation.UnitSpacing = spacing;
-            formation.startOffset = profile.BaselineStartOffset;
+                var spacing = CopyBaselineSpacing(profile);
+                var units = new Il2CppReferenceArray<Formation.IFormationUnit>(types.Length);
+                formation.units = units;
+                formation.unitTypes = types;
+                formation.UnitSpacing = spacing;
+                formation.startOffset = profile.BaselineStartOffset;
+            }
             profile.ReservedSlots = Array.Empty<int>();
             profile.MusketeerSlots = Array.Empty<int>();
             profile.CrossbowSlots = Array.Empty<int>();
-            profile.MusketeerRow = false;
-            profile.CrossbowRow = false;
+            profile.HeroSlots = Array.Empty<int>();
+#if KTC_GAME_248 || KTC_GAME_250
+            // A furl can occur while the replacement arrays are already empty but a native
+            // rebuild leave is still owed. Retire the layout now and service that exact actor
+            // debt once the scene is lawful again, even with the formation disabled.
+            for (int i = profile.PendingRollbacks.Count - 1; i >= 0; i--)
+            {
+                MusketeerRollback pending = profile.PendingRollbacks[i];
+                if (pending.RebuildUnits == null)
+                {
+                    profile.PendingRollbacks.RemoveAt(i);
+                    continue;
+                }
+                pending.Slot = -1;
+                pending.TypesPointer = IntPtr.Zero;
+                pending.TypesBefore = null;
+                pending.TypesWritten = null;
+            }
+#else
             profile.PendingRollbacks.Clear();
+#endif
             profile.Expanded = false;
+            profile.NeedsBaselineRestore = false;
             return true;
         }
         catch (Exception e)
@@ -278,7 +324,18 @@ public static class PatchWorld_FleetBoatFormation
     private static void RestoreOldInactiveProfile(Formation formation)
     {
         if (!TryGetMatchingProfile(formation, out FormationProfile profile)) return;
-        if (TryRestoreBaseline(profile, true)) RemoveProfile(profile);
+        if (TryRetireInactiveProfile(profile, true)) RemoveProfile(profile);
+    }
+
+    private static bool TryRetireInactiveProfile(FormationProfile profile, bool requireInactive)
+    {
+        if (!TryRestoreBaseline(profile, requireInactive)) return false;
+        if (!IsCurrentScene(profile)) return true;
+        if (LawfulActorLeaveWindow(profile)) RetryPendingMusketeerRollbacks(profile);
+#if KTC_GAME_248 || KTC_GAME_250
+        else RetryFleetRebuildRollbacks(profile);
+#endif
+        return profile.PendingRollbacks.Count == 0;
     }
 
     private static void PruneStaleProfiles()
@@ -391,67 +448,70 @@ public static class PatchWorld_FleetBoatFormation
     }
 
     private static bool TryExpand(FormationProfile profile, int count, bool musketeerRow,
-        bool crossbowRow)
+        bool crossbowRow, bool heroRow)
     {
         try
         {
-            // A row slot's per-step distance is the Squire entry written below (one archer step),
-            // so the nearest row member is exactly one normal queue step from the bow line whatever
-            // the fleet block looks like. A non-positive/non-finite value would collapse the rows
-            // onto the bow line: fail closed and keep the fleet-only layout instead.
-            float rowSpacing = profile.BaselineSpacing[(int)Formation.UnitTypes.Archer];
-            bool rowUsable = (musketeerRow || crossbowRow)
-                && float.IsFinite(rowSpacing) && rowSpacing > 0f;
-            if ((musketeerRow || crossbowRow) && !rowUsable)
-                LogInfoOnce("row-spacing-unusable", "rear rows skipped: Archer spacing is not usable");
+            float rowSpacing = RearRowSpacing(profile.BaselineSpacing);
+            bool rowUsable = rowSpacing > 0f;
+            if ((musketeerRow || crossbowRow || heroRow) && !rowUsable)
+                LogInfoOnce("row-spacing-unusable", "rear rows skipped: no usable land unit spacing");
+
+            Formation formation = profile.Formation;
+            Il2CppReferenceArray<Formation.IFormationUnit> existingUnits = formation.units;
+            if (existingUnits == null || existingUnits.Length != profile.BaselineTypes.Length) return false;
+            int fleetSlot = profile.BaselineFleetSlot;
+            if (fleetSlot >= 0 && existingUnits[fleetSlot] != null)
+                count = Math.Min(MaxFleetBoats, count + 1);
 
             if (!MusketeerFormationLayout.TryCompose(profile.BaselineTypes, count,
-                    musketeerRow && rowUsable, crossbowRow && rowUsable,
+                    musketeerRow && rowUsable, crossbowRow && rowUsable, heroRow && rowUsable,
                     out Formation.UnitTypes[] plannedTypes, out int[] boatSlots,
-                    out int[] musketeerSlots, out int[] crossbowSlots, out int rowLength))
-            {
+                    out int[] musketeerSlots, out int[] crossbowSlots, out int[] heroSlots, out int rowLength))
                 return false;
-            }
+            if (fleetSlot < 0 && rowLength == 0) return false;
 
             var types = new Il2CppStructArray<Formation.UnitTypes>(plannedTypes.Length);
             for (int i = 0; i < plannedTypes.Length; i++) types[i] = plannedTypes[i];
             var units = new Il2CppReferenceArray<Formation.IFormationUnit>(plannedTypes.Length);
 
-            var spacing = new Il2CppStructArray<float>(profile.BaselineSpacing.Length);
-            for (int i = 0; i < profile.BaselineSpacing.Length; i++)
-                spacing[i] = profile.BaselineSpacing[i];
-            if (count >= 2)
+            int rowStart = heroSlots.Length > 0 ? heroSlots[0]
+                : crossbowSlots.Length > 0 ? crossbowSlots[0]
+                : musketeerSlots.Length > 0 ? musketeerSlots[0] : -1;
+            int write = 0;
+            for (int read = 0; read < existingUnits.Length; read++)
+            {
+                if (write == rowStart) write += rowLength;
+                units[write] = existingUnits[read];
+                write += read == fleetSlot ? Math.Max(1, boatSlots.Length) : 1;
+            }
+
+            var spacing = CopyBaselineSpacing(profile);
+            if (boatSlots.Length >= 2)
                 spacing[(int)Formation.UnitTypes.FleetBoat] = MultiBoatSpacing;
-            // Row seats advertise Squire; that entry is the row step, so an occupied seat counts
-            // exactly one archer step (empty row seats count nothing — native compaction rule).
             if (rowLength > 0)
                 spacing[(int)Formation.UnitTypes.Squire] = rowSpacing;
 
-            profile.Formation.units = units;
-            profile.Formation.unitTypes = types;
-            profile.Formation.UnitSpacing = spacing;
-            // Shift the origin by exactly the new rows' steps: with full rows every archer-down
-            // slot keeps its old coordinate and the fleet block moves back by the rows; unfilled
-            // rows compact toward the fleet block (see layout planner).
-            profile.Formation.startOffset = profile.BaselineStartOffset - rowLength * rowSpacing;
+            profile.NeedsBaselineRestore = true;
+            profile.ExpandedUnitsPointer = units.Pointer;
+            formation.units = units;
+            formation.unitTypes = types;
+            formation.UnitSpacing = spacing;
             profile.ReservedSlots = boatSlots;
             profile.MusketeerSlots = musketeerSlots;
             profile.CrossbowSlots = crossbowSlots;
-            profile.MusketeerRow = musketeerSlots.Length > 0;
-            profile.CrossbowRow = crossbowSlots.Length > 0;
+            profile.HeroSlots = heroSlots;
+#if KTC_GAME_248 || KTC_GAME_250
+            profile.RowStart = rowStart;
+            profile.RowSeatLives = new (int, long)[rowLength];
+#endif
+            profile.RowSpacing = rowSpacing;
             profile.Expanded = true;
             profile.NextMaintenanceAt = Time.unscaledTime + MaintenanceInterval;
-            if (profile.MusketeerRow || profile.CrossbowRow)
-            {
-                LogInfoOnce("row-reserved", "rear rows reserved: musketeers="
-                    + (profile.MusketeerRow ? MusketeerFormationLayout.RowSeats : 0)
-                    + " crossbows="
-                    + (profile.CrossbowRow ? MusketeerFormationLayout.RowSeats : 0));
-            }
-            else if (rowUsable)
-            {
-                LogInfoOnce("row-no-archer-slot", "rear rows skipped: baseline has no archer slot");
-            }
+            SyncAdditiveStartOffset(profile);
+            if (rowLength > 0)
+                LogInfoOnce("row-reserved", "rear rows reserved: musketeers=" + musketeerSlots.Length
+                    + " crossbows=" + crossbowSlots.Length + " heroes=" + heroSlots.Length);
             return true;
         }
         catch (Exception e)
@@ -462,13 +522,58 @@ public static class PatchWorld_FleetBoatFormation
         }
     }
 
+    private static Il2CppStructArray<float> CopyBaselineSpacing(FormationProfile profile)
+    {
+        var spacing = new Il2CppStructArray<float>(profile.BaselineSpacing.Length);
+        for (int i = 0; i < profile.BaselineSpacing.Length; i++)
+            spacing[i] = profile.BaselineSpacing[i];
+        return spacing;
+    }
+
+    private static float RearRowSpacing(float[] spacing)
+    {
+        float step = PositiveSpacing(spacing, Formation.UnitTypes.Archer);
+#if KTC_GAME_248 || KTC_GAME_250
+        if (step == 0f) step = PositiveSpacing(spacing, Formation.UnitTypes.JavelinThrower);
+#endif
+        if (step == 0f) step = PositiveSpacing(spacing, Formation.UnitTypes.Pikemen);
+        if (step == 0f) step = PositiveSpacing(spacing, Formation.UnitTypes.Knight);
+        return step;
+    }
+
+    private static float PositiveSpacing(float[] spacing, Formation.UnitTypes type)
+    {
+        int index = (int)type;
+        if (index >= spacing.Length) return 0f;
+        float step = spacing[index];
+        return float.IsFinite(step) && step > 0f ? step : 0f;
+    }
+
+    private static void SyncAdditiveStartOffset(FormationProfile profile)
+    {
+        if (profile == null || !profile.Expanded || profile.Formation == null) return;
+        Il2CppReferenceArray<Formation.IFormationUnit> units = profile.Formation.units;
+        if (units == null || units.Pointer != profile.ExpandedUnitsPointer) return;
+
+        int occupied = 0;
+        for (int family = 0; family < FamilyCount; family++)
+        {
+            int[] slots = RowSlots(profile, family);
+            for (int i = 0; i < slots.Length; i++)
+                if (slots[i] < units.Length && units[slots[i]] != null) occupied++;
+        }
+        float offset = MusketeerFormationLayout.ComputeTailStartOffset(
+            profile.BaselineStartOffset, profile.RowSpacing, occupied);
+        if (profile.Formation.startOffset != offset) profile.Formation.startOffset = offset;
+    }
+
     /// <summary>True while this exact formation has a live reserved musketeer row.</summary>
     internal static bool HasMusketeerRow(Formation formation)
     {
         try
         {
             return TryGetMatchingProfile(formation, out FormationProfile profile)
-                && profile.Expanded && profile.MusketeerRow;
+                && profile.Expanded && RowReserved(profile, MusketeerFamily);
         }
         catch
         {
@@ -482,7 +587,7 @@ public static class PatchWorld_FleetBoatFormation
         try
         {
             return TryGetMatchingProfile(formation, out FormationProfile profile)
-                && profile.Expanded && profile.CrossbowRow;
+                && profile.Expanded && RowReserved(profile, CrossbowFamily);
         }
         catch
         {
@@ -490,13 +595,48 @@ public static class PatchWorld_FleetBoatFormation
         }
     }
 
-    private static int[] RowSlots(FormationProfile profile, int family)
-        => family == CrossbowFamily ? profile.CrossbowSlots : profile.MusketeerSlots;
+    private static int[] RowSlots(FormationProfile profile, int family) => family switch
+    {
+        MusketeerFamily => profile.MusketeerSlots,
+        CrossbowFamily => profile.CrossbowSlots,
+        HeroFamily => profile.HeroSlots,
+        _ => Array.Empty<int>()
+    };
 
     private static bool RowReserved(FormationProfile profile, int family)
-        => family == CrossbowFamily ? profile.CrossbowRow : profile.MusketeerRow;
+        => RowSlots(profile, family).Length > 0;
 
-    private static string FamilyName(int family) => family == CrossbowFamily ? "crossbow" : "musketeer";
+    private static bool RowRequested(int family) => family switch
+    {
+        MusketeerFamily => PatchMusketeerFormation.RowRequested,
+        CrossbowFamily => PatchCrossbowFormation.RowRequested,
+        HeroFamily => PatchHeroBannerFormation.RowRequested,
+        _ => false
+    };
+
+    private static bool IsEligible(Archer archer, Formation formation, int family) => family switch
+    {
+        MusketeerFamily => PatchMusketeerFormation.IsEligible(archer),
+        CrossbowFamily => PatchCrossbowFormation.IsEligible(archer),
+        HeroFamily => PatchHeroBannerFormation.IsEligible(archer, formation.side),
+        _ => false
+    };
+
+    private static int Collect(Formation formation, int free, List<Archer> output, int family) => family switch
+    {
+        MusketeerFamily => PatchMusketeerFormation.Collect(formation, free, output),
+        CrossbowFamily => PatchCrossbowFormation.Collect(formation, free, output),
+        HeroFamily => PatchHeroBannerFormation.Collect(formation, free, output),
+        _ => 0
+    };
+
+    private static string FamilyName(int family) => family switch
+    {
+        MusketeerFamily => "musketeer",
+        CrossbowFamily => "crossbow",
+        HeroFamily => "hero",
+        _ => "unknown"
+    };
 
     private static int CountFreeRowSlots(FormationProfile profile, int family)
     {
@@ -521,9 +661,7 @@ public static class PatchWorld_FleetBoatFormation
     }
 
     // Fill from the bow side of the row (highest slot index) so occupied members always line up
-    // adjacent to the next line ahead and empty seats stay on the fleet side; an empty Squire row
-    // slot does not count in the native position accumulation, so an unfilled row compacts the bow
-    // line toward the fleet block by the missing steps instead of leaving a hole (see the planner).
+    // adjacent to the next line ahead. Empty Squire slots consume no spacing.
     private static int NextFreeRowSlot(FormationProfile profile, int family)
     {
         try
@@ -544,13 +682,13 @@ public static class PatchWorld_FleetBoatFormation
 
     /// <summary>
     /// Maintenance half of both rear rows. Runs on the activation postfix and on the existing
-    /// half-second coordinator pass, and does exactly three bounded things:
+    /// half-second coordinator pass and only touches the tracked seats and hero roster:
     ///  * retries receipts left by a directed recruit that could not be fully unwound,
     ///  * cleans only the reserved seats (a member whose feature was switched off, died or lost
     ///    its identity is released through native UnregisterUnit; a seat holding an archer that
     ///    already belongs to another formation, an unmarked non-member or a stale/destroyed
     ///    source only loses this array's reference and is never sent through OnLeave),
-    ///  * tops the rows back up while their features are on.
+    ///  * releases newly promoted heroes from other slots, then tops up the rows.
     /// Authority loss and scene changes never write here; the existing inactive+empty baseline
     /// restore stays the only path for those states.
     /// </summary>
@@ -558,13 +696,19 @@ public static class PatchWorld_FleetBoatFormation
     {
         try
         {
-            if (profile == null || !profile.Expanded
-                || (!profile.MusketeerRow && !profile.CrossbowRow)) return;
+            if (profile == null) return;
             Formation formation = profile.Formation;
             if (formation == null || !formation.enabled || !IsCurrentScene(profile)) return;
-            if (!LiveRearRowWorld) return;
+            if (!LiveRearRowWorld)
+            {
+#if KTC_GAME_248 || KTC_GAME_250
+                RetryFleetRebuildRollbacks(profile);
+#endif
+                return;
+            }
 
             RetryPendingMusketeerRollbacks(profile);
+            if (!profile.Expanded) return;
 
             Il2CppReferenceArray<Formation.IFormationUnit> units = formation.units;
             if (units != null)
@@ -582,13 +726,60 @@ public static class PatchWorld_FleetBoatFormation
                 }
             }
 
-            TopUpRow(profile, MusketeerFamily);
-            TopUpRow(profile, CrossbowFamily);
+            ReleaseMisplacedHeroesFromNativeSlots(profile);
+            for (int family = 0; family < FamilyCount; family++)
+                TopUpRow(profile, family);
+            SyncAdditiveStartOffset(profile);
         }
         catch (Exception e)
         {
             LogFailureOnce("row-reconcile", e);
         }
+    }
+
+    private static void ReleaseMisplacedHeroesFromNativeSlots(FormationProfile profile)
+    {
+        if (!PatchHeroBannerFormation.Playing || !LawfulActorLeaveWindow(profile)) return;
+        Formation formation = profile.Formation;
+        List<Archer> heroes = RowCandidates[HeroFamily];
+        try
+        {
+            HeroArcherRuntime.CopyActiveHeroes(heroes);
+            for (int i = 0; i < heroes.Count; i++)
+            {
+                try
+                {
+                    Archer hero = heroes[i];
+                    if (!HeroArcherRuntime.IsHero(hero) || MusketeerIdentity.IsUnit(hero)
+                        || CrossbowmanLifecycle.IsCrossbowman(hero) || !MusketeerAccess.InWorld(hero))
+                        continue;
+
+                    int id = SafeInstanceId(hero);
+                    Il2CppReferenceArray<Formation.IFormationUnit> units = formation.units;
+                    if (id == 0 || units == null || !ArcherOwnsFormation(hero, profile)
+                        || FindSlot(units, profile.HeroSlots, id) >= 0 || !LawfulActorLeaveWindow(profile))
+                        continue;
+
+                    // Use the registered IL2CPP interface wrapper, not the Archer component.
+                    // This array is searched only for an active hero bound outside its own row.
+                    for (int slot = 0; slot < units.Length; slot++)
+                    {
+                        Formation.IFormationUnit unit = units[slot];
+                        GameObject root = unit?.GetGO;
+                        if (root == null || root.GetInstanceID() != id) continue;
+                        formation.UnregisterUnit(unit);
+#if KTC_GAME_248 || KTC_GAME_250
+                        Formation owner = hero.GetFormation();
+                        if (owner == null || owner.Pointer != formation.Pointer)
+                            DeactivateFormationBuffs(formation, hero);
+#endif
+                        break;
+                    }
+                }
+                catch (Exception e) { LogFailureOnce("hero-native-seat", e); }
+            }
+        }
+        finally { heroes.Clear(); }
     }
 
     /// <summary>
@@ -623,11 +814,11 @@ public static class PatchWorld_FleetBoatFormation
     /// clearing (global off must be able to return the debt). Anything outside this window keeps
     /// the receipt.
     /// </summary>
-    private static bool LawfulActorLeaveWindow(FormationProfile profile)
+    private static bool LawfulActorLeaveWindow(FormationProfile profile, bool fleet = false)
     {
         try
         {
-            if (!NetworkBigBoss.HasWorldAuth || NetworkBigBoss.IsOnline) return false;
+            if (!NetworkBigBoss.HasWorldAuth || (!fleet && NetworkBigBoss.IsOnline)) return false;
             if (Time.timeScale <= 0f) return false;
             Managers managers = Managers.Inst;
             if (managers == null || managers.game == null
@@ -664,24 +855,20 @@ public static class PatchWorld_FleetBoatFormation
     /// identity registry no longer marks it (the seat belongs to the career, not to a ghost).
     /// Family decides which switch and which identity reader apply; both are fail-closed readers.
     /// </summary>
-    private static bool ShouldReleaseRowSeat(Archer archer, int family)
+    private static bool ShouldReleaseRowSeat(Archer archer, Formation formation, int family)
     {
         try
         {
             if (archer == null) return true;
-            if (family == CrossbowFamily)
-            {
-                if (ModConfig.Enabled == null || !ModConfig.Enabled.Value) return true;
-            }
-            else if (MusketeerFeatureOff)
-            {
-                return true;
-            }
             Damageable damageable = archer._damageable;
             if (damageable == null || damageable.isDead) return true;
-            return family == CrossbowFamily
-                ? !CrossbowmanLifecycle.IsCrossbowman(archer)
-                : !MusketeerIdentity.IsUnit(archer);
+            return family switch
+            {
+                MusketeerFamily => MusketeerFeatureOff || !MusketeerIdentity.IsUnit(archer),
+                CrossbowFamily => ModConfig.Enabled?.Value != true || !CrossbowmanLifecycle.IsCrossbowman(archer),
+                HeroFamily => !RowRequested(family) || !PatchHeroBannerFormation.HasRowIdentity(archer, formation.side),
+                _ => false
+            };
         }
         catch
         {
@@ -718,7 +905,7 @@ public static class PatchWorld_FleetBoatFormation
             if (gameObject == null)
                 return TryDropRowSeatReference(profile, units, slot, 0);
             int instanceId = gameObject.GetInstanceID();
-            if (expectedInstanceId > 0 && instanceId != expectedInstanceId) return true;   // seat reused: not ours
+            if (expectedInstanceId != 0 && instanceId != expectedInstanceId) return true;   // seat reused: not ours
             if (!gameObject.activeInHierarchy)
                 return TryDropRowSeatReference(profile, units, slot, instanceId);
             if (!gameObject.TryGetComponent<Archer>(out Archer archer) || archer == null)
@@ -728,6 +915,10 @@ public static class PatchWorld_FleetBoatFormation
             if (!MusketeerAccess.InWorld(archer))
                 return TryDropRowSeatReference(profile, units, slot, instanceId);
 
+#if KTC_GAME_248 || KTC_GAME_250
+            if (capturedLease <= 0L)
+                capturedLease = CapturedRowLife(profile, slot, instanceId);
+#endif
             Formation current = archer.GetFormation();
             if (current != null)
             {
@@ -738,7 +929,7 @@ public static class PatchWorld_FleetBoatFormation
                 // array's stale reference, never the new life's membership.
                 if (capturedLease > 0L && !SameRowLife(archer, capturedLease, family))
                     return TryDropRowSeatReference(profile, units, slot, instanceId);
-                if (!ShouldReleaseRowSeat(archer, family)) return true;                     // legitimate member
+                if (!ShouldReleaseRowSeat(archer, formation, family)) return true;                     // legitimate member
             }
             else if (!SameRowLife(archer, capturedLease, family))
             {
@@ -753,7 +944,12 @@ public static class PatchWorld_FleetBoatFormation
             if (!LawfulActorLeaveWindow(profile)) return false;
             formation.UnregisterUnit(occupant);     // native leave: clears the seat + OnLeaveFormation
             Il2CppReferenceArray<Formation.IFormationUnit> after = formation.units;
-            return after == null || slot >= after.Length || after[slot] == null;
+            bool cleared = after == null || slot >= after.Length || after[slot] == null;
+#if KTC_GAME_248 || KTC_GAME_250
+            if (cleared && archer.GetFormation() == null && SameRowLife(archer, capturedLease, family))
+                DeactivateFormationBuffs(formation, archer);
+#endif
+            return cleared;
         }
         catch (Exception e)
         {
@@ -778,7 +974,7 @@ public static class PatchWorld_FleetBoatFormation
             if (slot < 0 || slot >= current.Length) return true;
             Formation.IFormationUnit occupant = current[slot];
             if (occupant == null) return true;
-            if (instanceId > 0)
+            if (instanceId != 0)
             {
                 GameObject gameObject = occupant.GetGO;
                 if (gameObject == null || gameObject.GetInstanceID() != instanceId) return true;
@@ -862,6 +1058,10 @@ public static class PatchWorld_FleetBoatFormation
                     pending.GameObjectInstanceId, pending.Lease);
             if (resolved && pending.SeatlessActor != null)
                 resolved = TryFinishSeatlessLeave(profile, pending);
+#if KTC_GAME_248 || KTC_GAME_250
+            if (resolved && pending.SeatlessBoat != null)
+                resolved = TryFinishRebuildBoatLeave(profile, pending);
+#endif
             if (resolved) profile.PendingRollbacks.RemoveAt(i);
         }
     }
@@ -895,9 +1095,13 @@ public static class PatchWorld_FleetBoatFormation
     {
         try
         {
-            return family == CrossbowFamily
-                ? CrossbowmanLifecycle.FormationLife(archer)
-                : MusketeerRuntime.BindingLease(archer);
+            return family switch
+            {
+                MusketeerFamily => MusketeerRuntime.BindingLease(archer),
+                CrossbowFamily => CrossbowmanLifecycle.FormationLife(archer),
+                HeroFamily => HeroArcherRuntime.FormationLife(archer),
+                _ => 0L
+            };
         }
         catch
         {
@@ -917,9 +1121,13 @@ public static class PatchWorld_FleetBoatFormation
         try
         {
             if (capturedLease <= 0L) return false;
-            return family == CrossbowFamily
-                ? CrossbowmanLifecycle.MatchesFormationLife(archer, capturedLease)
-                : MusketeerRuntime.MatchesBindingLease(archer, capturedLease);
+            return family switch
+            {
+                MusketeerFamily => MusketeerRuntime.MatchesBindingLease(archer, capturedLease),
+                CrossbowFamily => CrossbowmanLifecycle.MatchesFormationLife(archer, capturedLease),
+                HeroFamily => HeroArcherRuntime.MatchesFormationLife(archer, capturedLease),
+                _ => false
+            };
         }
         catch
         {
@@ -940,7 +1148,7 @@ public static class PatchWorld_FleetBoatFormation
         {
             Formation formation = profile != null ? profile.Formation : null;
             Il2CppReferenceArray<Formation.IFormationUnit> units = formation != null ? formation.units : null;
-            if (units == null || instanceId <= 0 || slot < 0 || slot >= units.Length) return false;
+            if (units == null || instanceId == 0 || slot < 0 || slot >= units.Length) return false;
             Formation.IFormationUnit occupant = units[slot];
             if (occupant == null) return false;
             GameObject gameObject = occupant.GetGO;
@@ -989,11 +1197,31 @@ public static class PatchWorld_FleetBoatFormation
             if (!SameRowLife(archer, pending.Lease, pending.Family)) return true;   // different/unknown life: never OnLeave
             if (!MusketeerAccess.InWorld(archer)) return false;              // temporarily foreign: keep the debt
             if (!PatchMusketeerFormation.IsDirectedActorLive(archer)) return false;  // not provably live: keep it
-            if (AnyManagedSeatHolds(profile, pending.GameObjectInstanceId)) return true;   // seated again: keep the member
             Formation current = archer.GetFormation();
-            if (current == null || current.Pointer != formation.Pointer) return true;  // already free / foreign
+            if (current != null && current.Pointer != formation.Pointer) return true;
+#if KTC_GAME_248 || KTC_GAME_250
+            if (pending.RebuildUnits != null)
+            {
+                Formation.IFormationUnit oldOccupant = GetRebuildOccupant(pending);
+                if (current == null && !pending.HalfJoined) return true;
+                if (oldOccupant != null && formation.units?.Pointer == pending.RebuildUnits.Pointer)
+                {
+                    formation.UnregisterUnit(oldOccupant);
+                    bool cleared = GetRebuildOccupant(pending) == null;
+                    if (cleared) RemoveDeferredRebuildBuffs(archer, pending);
+                    return cleared;
+                }
+            }
+            else if (current == null) return true;
+#else
+            if (current == null) return true;
+#endif
+            if (AnyManagedSeatHolds(profile, pending.GameObjectInstanceId)) return true;
             archer.OnLeaveFormation();
             Formation after = archer.GetFormation();
+#if KTC_GAME_248 || KTC_GAME_250
+            if (after == null) RemoveDeferredRebuildBuffs(archer, pending);
+#endif
             return after == null || after.Pointer != formation.Pointer;
         }
         catch (Exception e)
@@ -1010,7 +1238,7 @@ public static class PatchWorld_FleetBoatFormation
         {
             Formation formation = profile != null ? profile.Formation : null;
             Il2CppReferenceArray<Formation.IFormationUnit> units = formation != null ? formation.units : null;
-            if (units == null || instanceId <= 0) return false;
+            if (units == null || instanceId == 0) return false;
             for (int i = 0; i < units.Length; i++)
             {
                 Formation.IFormationUnit occupant = units[i];
@@ -1045,21 +1273,13 @@ public static class PatchWorld_FleetBoatFormation
 
             int free = CountFreeRowSlots(profile, family);
             if (free <= 0) return;
-            List<Archer> candidates = family == CrossbowFamily ? CrossbowCandidates : MusketeerCandidates;
-            int collected = family == CrossbowFamily
-                ? PatchCrossbowFormation.Collect(formation, free, CrossbowCandidates)
-                : PatchMusketeerFormation.Collect(formation, free, MusketeerCandidates);
-            if (collected <= 0) return;
+            List<Archer> candidates = RowCandidates[family];
+            if (Collect(formation, free, candidates, family) <= 0) return;
 
             for (int i = 0; i < candidates.Count; i++)
             {
                 Archer archer = candidates[i];
-                // Re-check right before the native recruit below mutates unit state; the earlier
-                // pass was only the selection snapshot.
-                bool eligible = family == CrossbowFamily
-                    ? PatchCrossbowFormation.IsEligible(archer)
-                    : PatchMusketeerFormation.IsEligible(archer);
-                if (!eligible) continue;
+                if (!IsEligible(archer, formation, family)) continue;
                 if (!TryDirectedRecruit(profile, family, archer)) continue;
                 if (--free <= 0) break;
             }
@@ -1076,7 +1296,7 @@ public static class PatchWorld_FleetBoatFormation
     /// disabled musketeer feature can never stop the crossbow row (and vice versa).
     /// </summary>
     private static bool PlayingFor(int family)
-        => family == CrossbowFamily ? PatchCrossbowFormation.Playing : MusketeerAccess.Playing;
+        => PatchMusketeerFormation.DirectedFeaturePlaying(family);
 
     /// <summary>
     /// One directed native recruit into a reserved row seat. The target seat is advertised as
@@ -1166,6 +1386,11 @@ public static class PatchWorld_FleetBoatFormation
                 if (family == CrossbowFamily) PatchCrossbowFormation.OnSeated(archer);
                 if (DirectedSeatJoined(profile, family, slot, archer, lease))
                 {
+#if KTC_GAME_248 || KTC_GAME_250
+                    profile.RowSeatLives[slot - profile.RowStart] = (SafeInstanceId(archer), lease);
+                    ApplyFormationBuffs(formation, archer);
+#endif
+                    SyncAdditiveStartOffset(profile);
                     LogInfoOnce("row-recruit", FamilyName(family) + " joined the rear row");
                     if (failure != null) LogFailureOnce(FamilyName(family) + "-recruit", failure);
                     return true;
@@ -1279,14 +1504,15 @@ public static class PatchWorld_FleetBoatFormation
             if (seated == null || seated.GetInstanceID() != SafeInstanceId(archer)) return false;
             Formation current = archer.GetFormation();
             if (current == null || current.Pointer != formation.Pointer) return false;
-            // Row identity gate after the join, with the two careers mutually exclusive.
-            if (family == CrossbowFamily)
+            return family switch
             {
-                return CrossbowmanLifecycle.IsCrossbowman(archer)
-                    && !MusketeerIdentity.IsUnit(archer);
-            }
-            return MusketeerIdentity.IsUnit(archer)
-                && !CrossbowmanLifecycle.IsCrossbowman(archer);
+                MusketeerFamily => MusketeerIdentity.IsUnit(archer)
+                    && !CrossbowmanLifecycle.IsCrossbowman(archer) && !HeroArcherRuntime.IsHero(archer),
+                CrossbowFamily => CrossbowmanLifecycle.IsCrossbowman(archer)
+                    && !MusketeerIdentity.IsUnit(archer) && !HeroArcherRuntime.IsHero(archer),
+                HeroFamily => PatchHeroBannerFormation.HasRowIdentity(archer, formation.side),
+                _ => false
+            };
         }
         catch
         {
@@ -1396,7 +1622,7 @@ public static class PatchWorld_FleetBoatFormation
 
         if (!profile.Formation.enabled && AllUnitsEmpty(profile.Formation))
         {
-            if (TryRestoreBaseline(profile, true))
+            if (TryRetireInactiveProfile(profile, true))
                 RemoveProfile(profile);
             return;
         }
@@ -1407,29 +1633,71 @@ public static class PatchWorld_FleetBoatFormation
         ReconcileRearRows(profile);
     }
 
-    private static int FindReservedSlot(FormationProfile profile,
-        Formation.IFormationUnit unit)
+    private static int FindSlot(Il2CppReferenceArray<Formation.IFormationUnit> units,
+        int[] slots, int unitId)
     {
-        if (profile == null || unit == null || profile.Formation == null) return -1;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            int slot = slots[i];
+            if (slot >= units.Length || units[slot] == null) continue;
+            GameObject registered = units[slot].GetGO;
+            if (registered != null && registered.GetInstanceID() == unitId) return slot;
+        }
+        return -1;
+    }
+
+    private static void ExpandForActivation(FormationProfile profile, Kingdom kingdom,
+        Transform sceneRoot, Side requestedSide, ActivationState state)
+    {
+        Formation formation = profile.Formation;
+        if (profile.BaselineFleetSlot >= 0)
+        {
+            if (!TryBuildCandidates(null, formation, kingdom, sceneRoot, requestedSide, state.Candidates))
+                return;
+            FleetGreekSquads.Select(formation, sceneRoot, requestedSide, state.Candidates);
+        }
+
+        if (!TryExpand(profile, state.Candidates.Count, RowRequested(MusketeerFamily),
+                RowRequested(CrossbowFamily), RowRequested(HeroFamily)))
+        {
+            FleetGreekSquads.Release(formation);
+            return;
+        }
+        state.Profile = profile;
+        state.RequestedSide = requestedSide;
+        state.Expanded = true;
+    }
+
+    private static void CompleteActivation(ActivationState state)
+    {
+        if (state == null || !state.Expanded || state.Profile == null) return;
+        FormationProfile profile = state.Profile;
         try
         {
-            GameObject unitObject = unit.GetGO;
-            if (unitObject == null) return -1;
-            int unitId = unitObject.GetInstanceID();
-            Il2CppReferenceArray<Formation.IFormationUnit> units = profile.Formation.units;
-            if (units == null) return -1;
+            Formation formation = profile.Formation;
+            if (!NetworkBigBoss.HasWorldAuth || !IsCurrentScene(profile)
+                || formation == null || !formation.enabled || formation.side != state.RequestedSide)
+                return;
 
-            for (int i = 0; i < profile.ReservedSlots.Length; i++)
+            for (int i = 0; i < state.Candidates.Count; i++)
             {
-                int slot = profile.ReservedSlots[i];
-                if (slot < 0 || slot >= units.Length || units[slot] == null) continue;
-                GameObject registeredObject = units[slot].GetGO;
-                if (registeredObject != null && registeredObject.GetInstanceID() == unitId)
-                    return slot;
+                FleetBoat boat = state.Candidates[i];
+                if (!IsCandidateStillValid(boat, formation, profile, state.RequestedSide)) continue;
+                try { boat.TryRecruit(formation); }
+                catch (Exception e) { LogFailureOnce("try-recruit", e); }
             }
+            ReconcileRearRows(profile);
+            SyncAdditiveStartOffset(profile);
         }
-        catch { }
-        return -1;
+        catch (Exception e)
+        {
+            LogFailureOnce("activate-postfix", e);
+        }
+        finally
+        {
+            if (profile.BaselineFleetSlot >= 0) FleetGreekSquads.Complete(profile.Formation);
+            ConvertEmptyReservedSlotsToGaps(profile);
+        }
     }
 
     [HarmonyPatch(typeof(Player), nameof(Player.ActivateFormation))]
@@ -1442,57 +1710,39 @@ public static class PatchWorld_FleetBoatFormation
             if (__instance == null || __instance._formation == null) return;
 
             Formation formation = __instance._formation;
-            // Cleanup must remain available even while the mod is disabled or this peer lacks
-            // authority. It only runs after the old formation is inactive and completely empty.
             PruneStaleProfiles();
             RestoreOldInactiveProfile(formation);
 
             try
             {
-                if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth
-                    || formation.enabled
-                    || formation.GetFormationType != Formation.FormationType.PlayerFormation
-                    || !AllUnitsEmpty(formation))
-                {
+                if (formation.enabled || formation.GetFormationType != Formation.FormationType.PlayerFormation)
                     return;
-                }
+
+                Side requestedSide = Util.SideApproximately(__instance.transform.position.x);
+#if KTC_GAME_248 || KTC_GAME_250
+                __state.ActivatingFormation = formation;
+                __state.PreviousActivation = _activateState;
+                __state.RequestedSide = requestedSide;
+                _activateState = __state;
+                _activateFormationDepth++;
+#else
+                if (ModConfig.Enabled?.Value != true || !NetworkBigBoss.HasWorldAuth
+                    || !AllUnitsEmpty(formation))
+                    return;
 
                 Managers managers = Managers.Inst;
-                Kingdom kingdom = managers?.kingdom;
                 World world = managers?.world;
                 Transform sceneRoot = world?.gameLayer;
                 if (managers?.game == null || managers.game.state != Game.State.Playing
-                    || kingdom == null || world == null || sceneRoot == null
-                    || __instance.gameObject == null || __instance.transform == null
-                    || !__instance.transform.IsChildOf(sceneRoot))
-                {
+                    || sceneRoot == null || !__instance.transform.IsChildOf(sceneRoot))
                     return;
-                }
 
-                if (!TryCaptureProfile(formation, world, sceneRoot,
-                        out FormationProfile profile)
+                if (!TryCaptureProfile(formation, world, sceneRoot, out FormationProfile profile)
                     || profile.Expanded || !TryEnsureCoordinator(formation))
-                {
                     return;
-                }
 
-                Side requestedSide = Util.SideApproximately(__instance.transform.position.x);
-                if (!TryBuildCandidates(__instance, formation, kingdom, sceneRoot,
-                        requestedSide, __state.Candidates))
-                {
-                    return;
-                }
-
-                FleetGreekSquads.Select(formation, sceneRoot, requestedSide, __state.Candidates);
-                if (!TryExpand(profile, __state.Candidates.Count,
-                        PatchMusketeerFormation.RowRequested, PatchCrossbowFormation.RowRequested))
-                {
-                    FleetGreekSquads.Release(formation);
-                    return;
-                }
-                __state.Profile = profile;
-                __state.RequestedSide = requestedSide;
-                __state.Expanded = true;
+                ExpandForActivation(profile, managers.kingdom, sceneRoot, requestedSide, __state);
+#endif
             }
             catch (Exception e)
             {
@@ -1504,46 +1754,20 @@ public static class PatchWorld_FleetBoatFormation
         [HarmonyPostfix]
         private static void Postfix(Player __instance, ActivationState __state)
         {
-            if (__state == null || !__state.Expanded || __state.Profile == null) return;
-            FormationProfile profile = __state.Profile;
-            try
-            {
-                Formation formation = profile.Formation;
-                if (!NetworkBigBoss.HasWorldAuth || !IsCurrentScene(profile)
-                    || formation == null || !formation.enabled
-                    || formation.side != __state.RequestedSide)
-                {
-                    return;
-                }
-
-                for (int i = 0; i < __state.Candidates.Count; i++)
-                {
-                    FleetBoat boat = __state.Candidates[i];
-                    if (!IsCandidateStillValid(boat, formation, profile,
-                            __state.RequestedSide))
-                    {
-                        continue;
-                    }
-                    try { boat.TryRecruit(formation); }
-                    catch (Exception e) { LogFailureOnce("try-recruit", e); }
-                }
-
-                ReconcileRearRows(profile);
-            }
-            catch (Exception e)
-            {
-                LogFailureOnce("activate-postfix", e);
-            }
-            finally
-            {
-                FleetGreekSquads.Complete(profile.Formation);
-                ConvertEmptyReservedSlotsToGaps(profile);
-            }
+#if KTC_GAME_248 || KTC_GAME_250
+            try { CompleteActivation(__state); }
+            finally { ExitActivation(__state); }
+#else
+            CompleteActivation(__state);
+#endif
         }
 
         [HarmonyFinalizer]
         private static Exception Finalizer(Exception __exception, ActivationState __state)
         {
+#if KTC_GAME_248 || KTC_GAME_250
+            ExitActivation(__state);
+#endif
             if (__exception != null && __state != null && __state.Expanded && __state.Profile != null)
             {
                 // Native exceptions skip Postfix. End pending reservations even when the
@@ -1556,6 +1780,401 @@ public static class PatchWorld_FleetBoatFormation
         }
     }
 
+#if KTC_GAME_248 || KTC_GAME_250
+    private static void ApplyFormationBuffs(Formation formation, Archer archer)
+    {
+        var buffs = formation?.currentFormationBuffs;
+        if (buffs == null) return;
+        for (int i = 0; i < buffs.Count; i++)
+        {
+            try
+            {
+                BuffData buff = buffs[i];
+                if (buff != null) archer.ActivateBuff(buff);
+            }
+            catch (Exception e) { LogFailureOnce("row-buff-apply", e); }
+        }
+    }
+
+    private static void DeactivateFormationBuffs(Formation formation, Archer archer)
+    {
+        var buffs = formation?.currentFormationBuffs;
+        if (buffs == null) return;
+        for (int i = 0; i < buffs.Count; i++)
+        {
+            try
+            {
+                BuffData buff = buffs[i];
+                if (buff != null) archer.DeactivateBuff(buff.BuffType);
+            }
+            catch (Exception e) { LogFailureOnce("row-buff-remove", e); }
+        }
+    }
+
+    private static List<BuffType> CaptureRebuildBuffTypes(Formation formation)
+    {
+        var buffs = formation.currentFormationBuffs;
+        List<BuffType> types = null;
+        if (buffs == null) return null;
+        for (int i = 0; i < buffs.Count; i++)
+        {
+            try
+            {
+                BuffData buff = buffs[i];
+                if (buff != null) (types ??= new List<BuffType>(buffs.Count)).Add(buff.BuffType);
+            }
+            catch (Exception e) { LogFailureOnce("row-buff-remove", e); }
+        }
+        return types;
+    }
+
+    private static void RemoveDeferredRebuildBuffs(Archer archer, MusketeerRollback pending)
+    {
+        if (pending.RebuildBuffTypes == null || archer.GetFormation() != null
+            || !SameRowLife(archer, pending.Lease, pending.Family)) return;
+        foreach (BuffType type in pending.RebuildBuffTypes)
+        {
+            try { archer.DeactivateBuff(type); }
+            catch (Exception e) { LogFailureOnce("row-buff-remove", e); }
+        }
+    }
+
+    private static long CapturedRowLife(FormationProfile profile, int slot, int id)
+    {
+        int index = slot - profile.RowStart;
+        if (index < 0 || index >= profile.RowSeatLives.Length) return 0L;
+        var life = profile.RowSeatLives[index];
+        return life.Id == id ? life.Lease : 0L;
+    }
+
+    private static void ExitActivation(ActivationState state)
+    {
+        if (state == null || !ReferenceEquals(_activateState, state)) return;
+        _activateState = state.PreviousActivation;
+        _activateFormationDepth--;
+    }
+
+    private static void SanitizeSeatsBeforeNativeReload(FormationProfile profile)
+    {
+        for (int family = 0; family < FamilyCount; family++)
+        {
+            int[] slots = RowSlots(profile, family);
+            for (int i = 0; i < slots.Length; i++)
+                ReleaseBeforeNativeRebuild(profile, slots[i], family, beforeNativeReload: true);
+        }
+        for (int i = 0; i < profile.ReservedSlots.Length; i++)
+            ReleaseBeforeNativeRebuild(profile, profile.ReservedSlots[i], -1, beforeNativeReload: true);
+    }
+
+    private static void PrepareProfileForNativeRebuild(Formation formation)
+    {
+        if (formation == null || formation.GetFormationType != Formation.FormationType.PlayerFormation
+            || !TryGetMatchingProfile(formation, out FormationProfile profile) || !profile.Expanded
+            || profile.PreparingNativeRebuild)
+            return;
+
+        profile.PreparingNativeRebuild = true;
+        try
+        {
+            for (int family = 0; family < FamilyCount; family++)
+            {
+                int[] slots = RowSlots(profile, family);
+                for (int i = 0; i < slots.Length; i++)
+                    ReleaseBeforeNativeRebuild(profile, slots[i], family);
+            }
+            for (int i = 0; i < profile.ReservedSlots.Length; i++)
+                ReleaseBeforeNativeRebuild(profile, profile.ReservedSlots[i], -1);
+
+            // Seat indices in these receipts refer to the outgoing array. The release above
+            // carried any unfinished native leave forward with its exact actor and old seat.
+            for (int i = 0; i < profile.PendingRollbacks.Count; i++)
+                profile.PendingRollbacks[i].Slot = -1;
+            DropRebuildTypeReceipts(profile);
+
+            formation.UnitSpacing = CopyBaselineSpacing(profile);
+            formation.startOffset = profile.BaselineStartOffset;
+            profile.Expanded = false;
+        }
+        finally
+        {
+            profile.PreparingNativeRebuild = false;
+            if (profile.BaselineFleetSlot >= 0) FleetGreekSquads.Release(formation);
+        }
+    }
+
+    private static void DropRebuildTypeReceipts(FormationProfile profile)
+    {
+        for (int i = profile.PendingRollbacks.Count - 1; i >= 0; i--)
+        {
+            MusketeerRollback pending = profile.PendingRollbacks[i];
+            if (pending.TypesBefore != null && TryRestoreDirectedTypes(profile, pending.TypesPointer,
+                    pending.TypesBefore, pending.TypesWritten, pending.TypesBefore.Length))
+            {
+                pending.TypesPointer = IntPtr.Zero;
+                pending.TypesBefore = null;
+                pending.TypesWritten = null;
+            }
+            if (pending.Slot < 0 && pending.TypesBefore == null && pending.SeatlessBoat == null
+                && (pending.SeatlessActor == null || pending.Lease <= 0L))
+                profile.PendingRollbacks.RemoveAt(i);
+        }
+    }
+
+    private static Formation.IFormationUnit GetRebuildOccupant(MusketeerRollback pending)
+    {
+        Formation.IFormationUnit unit = pending.RebuildUnits[pending.RebuildSlot];
+        GameObject root = unit?.GetGO;
+        return root != null && root.GetInstanceID() == pending.GameObjectInstanceId ? unit : null;
+    }
+
+    private static bool TryFinishRebuildBoatLeave(FormationProfile profile, MusketeerRollback pending)
+    {
+        FleetBoat boat = pending.SeatlessBoat;
+        Formation formation = profile.Formation;
+        if (boat == null || boat.gameObject == null
+            || boat.gameObject.GetInstanceID() != pending.GameObjectInstanceId
+            || boat._currentFormation == null || boat._currentFormation.Pointer != profile.FormationPointer)
+            return true;
+        if (!LawfulActorLeaveWindow(profile, fleet: true) || boat.transform == null
+            || !boat.transform.IsChildOf(Managers.Inst.world.gameLayer))
+            return false;
+
+        try
+        {
+            if (formation.units?.Pointer == pending.RebuildUnits.Pointer)
+            {
+                Formation.IFormationUnit unit = GetRebuildOccupant(pending);
+                if (unit != null) formation.UnregisterUnit(unit);
+                else boat.OnLeaveFormation();
+            }
+            else
+            {
+                if (AnyManagedSeatHolds(profile, pending.GameObjectInstanceId)) return true;
+                boat.OnLeaveFormation();
+            }
+            return boat._currentFormation == null || boat._currentFormation.Pointer != formation.Pointer;
+        }
+        catch (Exception e)
+        {
+            LogFailureOnce("boat-native-rebuild", e);
+            return false;
+        }
+    }
+
+    private static void RetryFleetRebuildRollbacks(FormationProfile profile)
+    {
+        if (profile.PendingRollbacks.Count == 0 || !LawfulActorLeaveWindow(profile, fleet: true)) return;
+        for (int i = profile.PendingRollbacks.Count - 1; i >= 0; i--)
+        {
+            MusketeerRollback pending = profile.PendingRollbacks[i];
+            if (pending.SeatlessBoat != null && TryFinishRebuildBoatLeave(profile, pending))
+                profile.PendingRollbacks.RemoveAt(i);
+        }
+    }
+
+    private static void ReleaseBeforeNativeRebuild(FormationProfile profile, int slot, int family,
+        bool beforeNativeReload = false)
+    {
+        try
+        {
+            Formation formation = profile.Formation;
+            Il2CppReferenceArray<Formation.IFormationUnit> units = formation.units;
+            if (units == null || units.Pointer != profile.ExpandedUnitsPointer
+                || slot >= units.Length || units[slot] == null) return;
+            Formation.IFormationUnit unit = units[slot];
+            GameObject root = unit.GetGO;
+            int id = root != null ? root.GetInstanceID() : 0;
+            if (root == null || !root.activeInHierarchy)
+            {
+                TryDropRowSeatReference(profile, units, slot, id);
+                return;
+            }
+
+            Formation owner = unit.GetFormation();
+            bool foreign = owner != null && owner.Pointer != formation.Pointer;
+            if (family < 0)
+            {
+                if (!foreign && owner != null && root.TryGetComponent<FleetBoat>(out FleetBoat boat)
+                    && boat != null && MusketeerAccess.InWorld(boat))
+                {
+                    if (beforeNativeReload) return;    // native owns bound boats during teardown
+                    var pending = new MusketeerRollback
+                    {
+                        Family = family, GameObjectInstanceId = id,
+                        RebuildUnits = units, RebuildSlot = slot, SeatlessBoat = boat
+                    };
+                    if (!TryFinishRebuildBoatLeave(profile, pending)) profile.PendingRollbacks.Add(pending);
+                    return;
+                }
+            }
+            else if (!foreign && root.TryGetComponent<Archer>(out Archer archer)
+                && archer != null && MusketeerAccess.InWorld(archer))
+            {
+                MusketeerRollback oldSeat = profile.PendingRollbacks.Find(receipt =>
+                    receipt.Slot == slot && receipt.Family == family
+                    && receipt.GameObjectInstanceId == id && receipt.Lease > 0L);
+                long lease = oldSeat?.Lease ?? CapturedRowLife(profile, slot, id);
+                bool halfJoined = owner == null && oldSeat != null;
+                if ((owner != null || halfJoined) && SameRowLife(archer, lease, family))
+                {
+                    if (beforeNativeReload && !halfJoined)
+                    {
+                        // Native must see bound rear archers when it removes the active buffs.
+                        // Keep their life proof in case native unregister fails after this.
+                        profile.RowSeatLives[slot - profile.RowStart] = (id, lease);
+                        return;
+                    }
+
+                    var pending = new MusketeerRollback
+                    {
+                        Family = family, GameObjectInstanceId = id, RebuildUnits = units,
+                        RebuildSlot = slot, SeatlessActor = archer, Lease = lease, HalfJoined = halfJoined
+                    };
+                    try
+                    {
+                        if (LawfulActorLeaveWindow(profile))
+                        {
+                            formation.UnregisterUnit(unit);
+                            if (archer.GetFormation() == null && GetRebuildOccupant(pending) == null
+                                && SameRowLife(archer, lease, family))
+                                DeactivateFormationBuffs(formation, archer);
+                        }
+                    }
+                    finally
+                    {
+                        bool halfStillSeated = halfJoined && GetRebuildOccupant(pending) != null;
+                        bool stillBound = ArcherOwnsFormation(archer, profile);
+                        if (SameRowLife(archer, lease, family) && (stillBound || halfStillSeated))
+                        {
+                            if (stillBound) pending.RebuildBuffTypes = CaptureRebuildBuffTypes(formation);
+                            profile.PendingRollbacks.Add(pending);
+                        }
+                        if (beforeNativeReload && halfStillSeated)
+                            TryDropRowSeatReference(profile, units, slot, id);
+                    }
+                    return;
+                }
+            }
+
+            // Vanilla reload can visit the outgoing array. Foreign and recycled actors
+            // must never receive a leave through this formation's stale reference.
+            TryDropRowSeatReference(profile, units, slot, id);
+        }
+        catch (Exception e)
+        {
+            LogFailureOnce("row-native-rebuild", e);
+        }
+    }
+
+    private static void PrepareNativeRebuild(Formation formation)
+    {
+        try { PrepareProfileForNativeRebuild(formation); }
+        catch (Exception e) { LogFailureOnce("native-rebuild-prefix", e); }
+    }
+
+    [HarmonyPatch(typeof(Formation), nameof(Formation.ReloadFormation))]
+    private static class FormationReloadFormationPatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix(Formation __instance)
+        {
+            try
+            {
+                if (!TryGetMatchingProfile(__instance, out FormationProfile profile)
+                    || !profile.Expanded || profile.PreparingNativeRebuild)
+                    return;
+
+                SanitizeSeatsBeforeNativeReload(profile);
+                DropRebuildTypeReceipts(profile);
+                for (int i = 0; i < profile.PendingRollbacks.Count; i++)
+                    profile.PendingRollbacks[i].Slot = -1;
+                profile.AwaitingNativeReload = true;
+            }
+            catch (Exception e) { LogFailureOnce("reload-prefix", e); }
+        }
+
+        [HarmonyFinalizer]
+        private static Exception Finalizer(Exception __exception, Formation __instance)
+        {
+            try
+            {
+                if (TryGetMatchingProfile(__instance, out FormationProfile profile) && profile.AwaitingNativeReload)
+                {
+                    profile.AwaitingNativeReload = false;
+                    PrepareProfileForNativeRebuild(__instance);
+                }
+            }
+            catch (Exception e) { LogFailureOnce("reload-finalizer", e); }
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch(typeof(Formation), nameof(Formation.StartRecruiting))]
+    private static class FormationStartRecruitingPatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix(Formation __instance)
+        {
+            if (TryGetMatchingProfile(__instance, out FormationProfile profile))
+                profile.AwaitingNativeReload = false;
+            PrepareNativeRebuild(__instance);
+        }
+
+        [HarmonyPostfix]
+        private static void Postfix(Formation __instance)
+        {
+            try
+            {
+                if (__instance == null || !__instance.enabled
+                    || __instance.GetFormationType != Formation.FormationType.PlayerFormation)
+                    return;
+                if (TryGetMatchingProfile(__instance, out FormationProfile oldProfile))
+                {
+                    if (oldProfile.PreparingNativeRebuild || oldProfile.Expanded) return;
+                    // Native StartRecruiting has replaced the array. The old baseline can no
+                    // longer be restored, but any same-life actor debt still needs maintenance.
+                    oldProfile.NeedsBaselineRestore = false;
+                    DropRebuildTypeReceipts(oldProfile);
+                    if (LiveRearRowWorld && IsCurrentScene(oldProfile))
+                        RetryPendingMusketeerRollbacks(oldProfile);
+                    else RetryFleetRebuildRollbacks(oldProfile);
+                }
+
+                Managers managers = Managers.Inst;
+                World world = managers?.world;
+                Transform sceneRoot = world?.gameLayer;
+                if (ModConfig.Enabled?.Value != true || !NetworkBigBoss.HasWorldAuth
+                    || managers?.game == null || managers.game.state != Game.State.Playing || sceneRoot == null
+                    || __instance.transform == null || !__instance.transform.IsChildOf(sceneRoot))
+                    return;
+                if (!TryCaptureProfile(__instance, world, sceneRoot, out FormationProfile profile, refresh: true)
+                    || !TryEnsureCoordinator(__instance))
+                    return;
+
+                ActivationState activation = _activateFormationDepth > 0 ? _activateState : null;
+                if (activation?.ActivatingFormation == null
+                    || activation.ActivatingFormation.Pointer != __instance.Pointer)
+                    activation = null;
+                Side side = activation != null ? activation.RequestedSide : __instance.side;
+                if (side != Side.Left && side != Side.Right) side = __instance.side;
+                if (side != Side.Left && side != Side.Right) return;
+
+                ActivationState state = activation ?? new ActivationState();
+                state.Candidates.Clear();
+                state.Profile = null;
+                state.Expanded = false;
+                ExpandForActivation(profile, managers.kingdom, sceneRoot, side, state);
+                if (activation == null) CompleteActivation(state);
+            }
+            catch (Exception e)
+            {
+                FleetGreekSquads.Release(__instance);
+                LogFailureOnce("start-recruiting-postfix", e);
+            }
+        }
+    }
+#endif
+
     [HarmonyPatch(typeof(Formation), nameof(Formation.UnregisterUnit))]
     private static class FormationUnregisterUnitPatch
     {
@@ -1566,8 +2185,33 @@ public static class PatchWorld_FleetBoatFormation
             __state = null;
             if (!TryGetMatchingProfile(__instance, out FormationProfile profile)
                 || !profile.Expanded) return;
-            int slot = FindReservedSlot(profile, __0);
-            if (slot >= 0) __state = new UnregisterState { Profile = profile, Slot = slot };
+#if KTC_GAME_248 || KTC_GAME_250
+            if (profile.AwaitingNativeReload || profile.PreparingNativeRebuild) return;
+#endif
+            try
+            {
+                GameObject root = __0?.GetGO;
+                Il2CppReferenceArray<Formation.IFormationUnit> units = __instance.units;
+                if (root == null || units == null) return;
+                int id = root.GetInstanceID();
+                int slot = FindSlot(units, profile.ReservedSlots, id);
+                if (slot >= 0)
+                {
+                    __state = new UnregisterState { Profile = profile, Slot = slot, UnitsPointer = units.Pointer };
+                    return;
+                }
+                for (int family = 0; family < FamilyCount; family++)
+                {
+                    slot = FindSlot(units, RowSlots(profile, family), id);
+                    if (slot < 0) continue;
+                    __state = new UnregisterState
+                    {
+                        Profile = profile, Slot = slot, Additive = true, UnitsPointer = units.Pointer
+                    };
+                    return;
+                }
+            }
+            catch (Exception e) { LogFailureOnce("unregister-prefix", e); }
         }
 
         [HarmonyPostfix]
@@ -1578,14 +2222,20 @@ public static class PatchWorld_FleetBoatFormation
             {
                 Formation formation = __state.Profile.Formation;
                 if (formation == null || formation.units == null || formation.unitTypes == null
+                    || formation.units.Pointer != __state.UnitsPointer
                     || __state.Slot >= formation.units.Length
                     || __state.Slot >= formation.unitTypes.Length
-                    || formation.units[__state.Slot] != null
-                    || formation.unitTypes[__state.Slot] != Formation.UnitTypes.FleetBoat)
+                    || formation.units[__state.Slot] != null)
                 {
                     return;
                 }
 
+                if (__state.Additive)
+                {
+                    SyncAdditiveStartOffset(__state.Profile);
+                    return;
+                }
+                if (formation.unitTypes[__state.Slot] != Formation.UnitTypes.FleetBoat) return;
                 formation.unitTypes[__state.Slot] = Formation.UnitTypes.Gap;
                 if (!_unregisterCanaryLogged)
                 {
@@ -1609,7 +2259,7 @@ public static class PatchWorld_FleetBoatFormation
         {
             if (!TryGetMatchingProfile(__instance, out FormationProfile profile)
                 || !AllUnitsEmpty(__instance)) return;
-            if (!TryRestoreBaseline(profile, false)) return;
+            if (!TryRetireInactiveProfile(profile, false)) return;
 
             RemoveProfile(profile);
             if (!_disableCanaryLogged)

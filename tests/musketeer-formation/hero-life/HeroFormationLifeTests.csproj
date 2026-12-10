@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../il2cpp/HeroArcherRuntime.cs" />
+    <Compile Include="../../../il2cpp/HeroArcherMovement.cs" />
+    <Compile Include="../../../il2cpp/HeroArcherNetwork.cs" />
+    <Compile Include="../../perf-hotpath-275/Runtime/Stubs.cs" />
+    <Compile Include="../../hero-archer/runtime/RecruitmentBoundary.cs" />
+    <Compile Include="../../hero-archer/runtime/RangeBoundary.cs" />
+    <Compile Include="../../musketeer-boundary/MusketeerIdentityStub.cs" />
+    <Compile Include="../../heavy-shield-boundary/DisabledHeavyShieldApis.cs" />
+  </ItemGroup>
+</Project>
