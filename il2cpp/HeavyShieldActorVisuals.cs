@@ -210,6 +210,8 @@ internal sealed class HeavyShieldPoseMachine
 /// registered actor. Native forceRenderingOff is returned only while our recorded write remains.</summary>
 internal static class HeavyShieldActorVisuals
 {
+    internal static Func<float> ScaleMultiplierProvider = null;
+
     private sealed class Visual
     {
         internal Archer Carrier;
@@ -604,7 +606,9 @@ internal static class HeavyShieldActorVisuals
             state.Pose.Elapsed, state.Facing);
         Vector3 anchor = native.transform.position;
         own.transform.position = new Vector3(anchor.x + offset.X, anchor.y + offset.Y, anchor.z);
-        own.transform.localScale = new Vector3(inverseX, inverseY, 1f);
+        float scaleY = ScaleMultiplierProvider?.Invoke() ?? 1f;
+        if (!float.IsFinite(scaleY) || scaleY <= 0f) scaleY = 1f;
+        own.transform.localScale = new Vector3(inverseX, inverseY * scaleY, 1f);
         float scaleX = own.transform.lossyScale.x;
         if (!float.IsFinite(scaleX) || scaleX == 0f) throw new InvalidOperationException("unknown world sprite facing");
         own.flipX = (state.Facing < 0) != (scaleX < 0f); // compensate the native Mover's mirrored parent chain exactly once

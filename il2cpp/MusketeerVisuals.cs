@@ -50,6 +50,8 @@ internal enum MusketeerVisualFallback
 
 internal static class MusketeerVisuals
 {
+    internal static Action<Archer> RoleScaleChanged = null;
+
     private const string ResourceName = "KingdomEnhancedMod.MusketeerAtlas.png";
     private const string LeisureResourceName = "KingdomEnhancedMod.MusketeerLeisure.png";
     private const int AtlasWidth = MusketeerAtlas.Columns * MusketeerAtlas.CellWidth;    // 672
@@ -325,6 +327,12 @@ internal static class MusketeerVisuals
 
     /// <summary>为火铳手建立自有视觉（幂等）。全部步骤"先就绪、后隐藏"：任一步失败原版外观保持。</summary>
     internal static void Apply(Archer archer)
+    {
+        ApplyCore(archer);
+        RoleScaleChanged?.Invoke(archer);
+    }
+
+    private static void ApplyCore(Archer archer)
     {
         if (archer == null || archer.gameObject == null) return;
         int goId = SafeGoId(archer);

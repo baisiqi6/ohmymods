@@ -88,6 +88,8 @@ internal enum CrossbowRecomputeState
 /// </summary>
 public static class PatchRoles_Crossbowman
 {
+    internal static Action<Archer> SquadCrossbowChanged = null;
+
     // ---- 数值定稿（Operator 裁决，勿改） ----
     // 弩手包数值（射程 12 / y 缩放 1.15 / 冷却 ×2）单一来源在 CrossbowmanLifecycle
     // （身份与战斗包生命周期归它管，含随从包复用）；本文件不再各自定义一份。
@@ -1006,6 +1008,12 @@ public static class PatchRoles_Crossbowman
     /// （SO 指针判重防 ×4/×8 叠加，同 Apply 的 already 判据）。
     /// </summary>
     internal static void ApplySquadCrossbowPackage(Archer archer)
+    {
+        ApplySquadCrossbowPackageCore(archer);
+        SquadCrossbowChanged?.Invoke(archer);
+    }
+
+    private static void ApplySquadCrossbowPackageCore(Archer archer)
     {
         if (archer == null || archer.gameObject == null) return;
         try

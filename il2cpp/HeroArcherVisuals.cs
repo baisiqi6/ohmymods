@@ -68,6 +68,8 @@ namespace KingdomEnhancedMod;
 
 internal static class HeroArcherVisuals
 {
+    internal static Action<Archer> RoleScaleChanged = null;
+
     private const string ResourceName = "KingdomEnhancedMod.HeroArcherAtlas.png";
     private const string LeisureResourceName = "KingdomEnhancedMod.HeroArcherLeisure.png";
     // 尺寸/网格/锚点全部来自新布局（HeroArcherPoseAtlas，31 帧 8×4）；不再引用旧 HeroArcherAtlas。
@@ -210,6 +212,12 @@ internal static class HeroArcherVisuals
     /// 资源/原生 renderer/挂点/精灵/驱动任一步失败 → 原版外观保持，原生 renderer 绝不被我们关掉。
     /// </summary>
     internal static void Apply(Archer archer)
+    {
+        ApplyCore(archer);
+        RoleScaleChanged?.Invoke(archer);
+    }
+
+    private static void ApplyCore(Archer archer)
     {
         if (archer == null || archer.gameObject == null) return;
         int goId = SafeGoId(archer);

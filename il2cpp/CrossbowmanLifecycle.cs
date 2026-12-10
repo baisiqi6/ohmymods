@@ -45,6 +45,8 @@ namespace KingdomEnhancedMod;
 /// </summary>
 internal static class CrossbowmanLifecycle
 {
+    internal static Action<Archer> RoleScaleChanged = null;
+
     // ---- 数值单一来源（宿主补丁与随从包共用） ----
     internal const float ShootRange = 12f;         // 基础弓 8
     internal const float ScaleY = 1.15f;           // 本体 y 缩放（坑11：只动 y，x 是朝向符号）
@@ -370,6 +372,13 @@ internal static class CrossbowmanLifecycle
     /// </summary>
     internal static bool Apply(Archer archer, in CrossbowmanProfile profile)
     {
+        bool applied = ApplyCore(archer, profile);
+        RoleScaleChanged?.Invoke(archer);
+        return applied;
+    }
+
+    private static bool ApplyCore(Archer archer, in CrossbowmanProfile profile)
+    {
         if (archer == null || archer.gameObject == null) return false;
         if (profile.Attack == null) return false; // 关键资产缺失：绝不半套（宿主负责日志去重）
         CrossbowmanMarker marker = null;
@@ -467,6 +476,12 @@ internal static class CrossbowmanLifecycle
     /// - 每步核代次：同步重入（更新的 life）后立即让出，不覆盖新状态。
     /// </summary>
     internal static void Strip(Archer archer, in CrossbowmanProfile profile)
+    {
+        StripCore(archer, profile);
+        RoleScaleChanged?.Invoke(archer);
+    }
+
+    private static void StripCore(Archer archer, in CrossbowmanProfile profile)
     {
         if (archer == null || archer.gameObject == null) return;
         try
