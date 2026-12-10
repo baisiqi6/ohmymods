@@ -16,14 +16,16 @@ internal static class FarmMailboxVisuals
     {
         private readonly string _name;
         private readonly int _columns;
+        private readonly int _cellWidth;
         private readonly int _cellHeight;
         private Texture2D _texture;
         private Sprite[] _frames;
 
-        internal Atlas(string name, int columns, int cellHeight)
+        internal Atlas(string name, int columns, int cellWidth, int cellHeight)
         {
             _name = name;
             _columns = columns;
+            _cellWidth = cellWidth;
             _cellHeight = cellHeight;
         }
 
@@ -36,7 +38,6 @@ internal static class FarmMailboxVisuals
 
         private void Load()
         {
-            const int width = 44;
             const int rows = FarmMailboxPolicy.StyleCount;
             if (_frames != null)
             {
@@ -62,7 +63,7 @@ internal static class FarmMailboxVisuals
             try
             {
                 if (!ImageConversion.LoadImage(texture, bytes, false)
-                    || texture.width != _columns * width || texture.height != rows * _cellHeight)
+                    || texture.width != _columns * _cellWidth || texture.height != rows * _cellHeight)
                     throw new InvalidOperationException("Invalid embedded atlas " + _name);
 
                 texture.filterMode = FilterMode.Point;
@@ -70,7 +71,7 @@ internal static class FarmMailboxVisuals
                 for (int row = 0; row < rows; row++)
                 for (int column = 0; column < _columns; column++)
                 {
-                    var rect = new Rect(column * width, (rows - 1 - row) * _cellHeight, width, _cellHeight);
+                    var rect = new Rect(column * _cellWidth, (rows - 1 - row) * _cellHeight, _cellWidth, _cellHeight);
                     Sprite sprite = Sprite.Create(texture, rect, new Vector2(0.5f, 0f),
                         PixelsPerUnit, 0u, SpriteMeshType.FullRect);
                     if (sprite == null) throw new InvalidOperationException("Could not slice " + _name);
@@ -107,9 +108,9 @@ internal static class FarmMailboxVisuals
         internal float Age;
     }
 
-    private static readonly Atlas Mailboxes = new("KingdomEnhancedMod.FarmMailboxAtlas.png", 3, 44);
+    private static readonly Atlas Mailboxes = new("KingdomEnhancedMod.FarmMailboxAtlas.png", 3, 44, 44);
     private static readonly Atlas Pigeons = new("KingdomEnhancedMod.FarmPigeonAtlas.png",
-        FarmMailboxPolicy.PigeonFramesPerStyle, 40);
+        FarmMailboxPolicy.PigeonFramesPerStyle, FarmMailboxPolicy.PigeonCellWidth, FarmMailboxPolicy.PigeonCellHeight);
     private static readonly CoinFlight[] Coins = new CoinFlight[16];
     private static readonly Popup[] Popups = new Popup[4];
     private static Texture2D _coinTexture;

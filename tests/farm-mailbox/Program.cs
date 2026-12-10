@@ -77,6 +77,13 @@ Check(receipt.Consume(1, true, 2) && receipt.WasConsumedBy(1) && !receipt.Consum
 receipt.Reset();
 Check(receipt.TryArm(2) && receipt.Consume(2, true, 2), "receipt reusable");
 
+Check(FarmMailboxPolicy.PigeonFramesPerStyle == 54, "pigeon atlas has 54 frames per style");
+Check(FarmMailboxPolicy.PigeonCellWidth == 56 && FarmMailboxPolicy.PigeonCellHeight == 40, "pigeon atlas cell size");
+Near(5f, FarmMailboxPolicy.MinRestBufferSeconds, "minimum rest buffer");
+Near(12f, FarmMailboxPolicy.MaxRestBufferSeconds, "maximum rest buffer");
+Near(1.24f, FarmMailboxPolicy.PreenCycle, "preen cycle duration");
+Near(1.53f, FarmMailboxPolicy.StretchCycle, "stretch cycle duration");
+
 var actions = new (FarmPigeonAction Action, int Start, int Count, (int Frame, float Duration)[] Beats)[]
 {
     (FarmPigeonAction.Idle, 0, 6, new[] { (0, 0.85f), (1, 0.45f), (0, 0.65f), (2, 0.10f), (3, 0.60f), (4, 0.38f), (5, 0.32f), (0, 0.50f) }),
@@ -86,34 +93,80 @@ var actions = new (FarmPigeonAction Action, int Start, int Count, (int Frame, fl
     (FarmPigeonAction.Sunbathe, 26, 6, Array.Empty<(int, float)>()),
     (FarmPigeonAction.FlyEmpty, 32, 6, new[] { (32, 0.07f), (33, 0.065f), (34, 0.07f), (35, 0.085f), (36, 0.105f), (37, 0.08f) }),
     (FarmPigeonAction.FlyLoaded, 38, 6, new[] { (38, 0.08f), (39, 0.075f), (40, 0.08f), (41, 0.095f), (42, 0.115f), (43, 0.09f) }),
+    (FarmPigeonAction.Preen, 44, 4, new[] { (44, 0.18f), (45, 0.13f), (46, 0.13f), (45, 0.13f),
+        (46, 0.13f), (45, 0.13f), (44, 0.15f), (47, 0.26f) }),
+    (FarmPigeonAction.Stretch, 48, 6, new[] { (48, 0.24f), (49, 0.15f), (50, 0.48f), (51, 0.09f),
+        (52, 0.09f), (51, 0.08f), (52, 0.08f), (51, 0.10f), (53, 0.22f) }),
 };
-foreach (var (action, start, count, beats) in actions)
+var albatrossBeats = new Dictionary<FarmPigeonAction, (int Frame, float Duration)[]>
 {
-    foreach (float invalid in new[] { float.NaN, float.NegativeInfinity, float.PositiveInfinity, -1f })
+    [FarmPigeonAction.Walk] = new[] { (6, 0.11f), (7, 0.13f), (8, 0.145f), (9, 0.10f),
+        (10, 0.11f), (11, 0.13f), (12, 0.145f), (13, 0.10f) },
+    [FarmPigeonAction.FlyEmpty] = new[] { (32, 0.08f), (33, 0.08f), (34, 0.09f), (35, 0.24f),
+        (36, 0.24f), (35, 0.22f), (36, 0.21f), (37, 0.09f) },
+    [FarmPigeonAction.FlyLoaded] = new[] { (38, 0.09f), (39, 0.085f), (40, 0.095f), (41, 0.26f),
+        (42, 0.26f), (41, 0.24f), (42, 0.24f), (43, 0.10f) },
+};
+Check(actions.Length == 9 && actions.Select(a => a.Action).ToHashSet().SetEquals(Enum.GetValues<FarmPigeonAction>())
+    && actions.SelectMany(a => Enumerable.Range(a.Start, a.Count)).SequenceEqual(Enumerable.Range(0, 54)),
+    "nine action ranges cover all 54 atlas frames");
+for (int style = 0; style < FarmMailboxPolicy.StyleCount; style++)
+{
+    bool albatross = style != 0;
+    Check(FarmMailboxPolicy.IsAlbatrossStyle(style) == albatross, $"species for style {style}");
+    foreach (var (action, start, count, pigeonBeats) in actions)
     {
-        Check(FarmMailboxPolicy.ResolvePigeonFrame(action, invalid, 4f) == start, "invalid elapsed");
-        Check(FarmMailboxPolicy.ResolvePigeonFrame(action, 1f, invalid) == start, "invalid duration");
+        int Sample(float elapsed, float duration) => FarmMailboxPolicy.ResolvePigeonFrame(action, elapsed, duration, style);
+        foreach (float invalid in new[] { float.NaN, float.NegativeInfinity, float.PositiveInfinity, -1f })
+        {
+            Check(Sample(invalid, 4f) == start, "invalid elapsed");
+            Check(Sample(1f, invalid) == start, "invalid duration");
+        }
+        int largeFrame = Sample(float.MaxValue, float.MaxValue);
+        Check(largeFrame >= start && largeFrame < start + count, "large elapsed stays within action");
+        var beats = albatross && albatrossBeats.TryGetValue(action, out var alternate) ? alternate : pigeonBeats;
+        if (beats.Length == 0) continue;
+        float period = 0f;
+        foreach (var (_, dur) in beats) period += dur;
+        float cursor = 0f;
+        var seenFrames = new HashSet<int>();
+        foreach (var (expectedFrame, dur) in beats)
+        {
+            float middle = cursor + dur * 0.5f;
+            Check(Sample(cursor + 0.001f, period * 3f) == expectedFrame
+                && Sample(cursor + dur - 0.001f, period * 3f) == expectedFrame,
+                $"authored beat style {style} {action}@{middle:F3}");
+            Check(Sample(middle + period, period * 3f) == expectedFrame,
+                $"animation cycles style {style} {action}@{middle + period:F3}");
+            seenFrames.Add(expectedFrame);
+            cursor += dur;
+        }
+        Check(seenFrames.SetEquals(Enumerable.Range(start, count)), $"all {count} keyframes visited for {action}");
+        Check(Sample(period + 5f, period) == beats[^1].Frame, "finite pose holds last beat");
+
+        if (action is FarmPigeonAction.FlyEmpty or FarmPigeonAction.FlyLoaded)
+        {
+            int glideSamples = 0;
+            const int samples = 1000;
+            for (int i = 0; i < samples; i++)
+            {
+                int frame = Sample((i + 0.5f) * period / samples, period);
+                if (frame == start + 3 || frame == start + 4) glideSamples++;
+            }
+            Check(albatross ? glideSamples > 650 : glideSamples < 650,
+                $"style {style} {action} glide share: {(float)glideSamples / samples:P1}");
+        }
     }
-    if (beats.Length == 0) continue;
-    float period = 0f;
-    foreach (var (_, dur) in beats) period += dur;
-    float cursor = 0f;
-    var seenFrames = new HashSet<int>();
-    foreach (var (expectedFrame, dur) in beats)
-    {
-        float middle = cursor + dur * 0.5f;
-        Check(FarmMailboxPolicy.ResolvePigeonFrame(action, middle, period * 3f) == expectedFrame,
-            $"authored beat {action}@{middle:F3}");
-        Check(FarmMailboxPolicy.ResolvePigeonFrame(action, middle + period, period * 3f) == expectedFrame,
-            $"animation cycles {action}@{middle + period:F3}");
-        seenFrames.Add(expectedFrame);
-        cursor += dur;
-    }
-    Check(seenFrames.Count == count, $"all {count} keyframes visited for {action}");
-    int largeFrame = FarmMailboxPolicy.ResolvePigeonFrame(action, float.MaxValue, float.MaxValue);
-    Check(largeFrame >= start && largeFrame < start + count, "large elapsed stays within action");
-    Check(FarmMailboxPolicy.ResolvePigeonFrame(action, period + 5f, period) == beats[^1].Frame, "finite pose holds last beat");
+    int Sun(float elapsed) => FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Sunbathe, elapsed, 6f, style);
+    Check(Sun(0.10f) == 26 && Sun(0.35f) == 27, "sunbathe sit and settle");
+    Check(Sun(0.70f) == 28 && Sun(1.40f) == 29 && Sun(2.10f) == 28 && Sun(2.80f) == 29
+        && Sun(3.50f) == 30 && Sun(4.00f) == 31 && Sun(4.70f) == 28, "sunbathe slow non-uniform breathing cycles");
+    Check(Sun(5.81f) >= 28 && Sun(5.83f) == 26 && Sun(6f) == 26, "sunbathe standing transition");
 }
+Check(FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Walk, 0.10f, 1f) == 7
+    && FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Walk, 0.10f, 1f, 0) == 7
+    && FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Walk, 0.10f, 1f, 1) == 6
+    && FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Walk, 0.10f, 1f, 2) == 6, "species-specific walking beats");
 Check(FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.FlyEmpty,
     FarmMailboxPolicy.EmptyFlightCycle, FarmMailboxPolicy.EmptyFlightCycle) == 37, "EmptyFlightCycle holds final beat");
 Check(FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Flutter,
@@ -122,74 +175,223 @@ Check(FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Peck,
     FarmMailboxPolicy.PeckCycle, FarmMailboxPolicy.PeckCycle) == 19, "PeckCycle holds final beat");
 Check(FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Idle,
     FarmMailboxPolicy.IdleCycle, FarmMailboxPolicy.IdleCycle) == 0, "IdleCycle holds final beat");
-int Sun(float elapsed) => FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Sunbathe, elapsed, 6f);
-Check(Sun(0.10f) == 26 && Sun(0.35f) == 27, "sunbathe sit and settle");
-Check(Sun(0.70f) == 28 && Sun(1.40f) == 29 && Sun(2.10f) == 28 && Sun(2.80f) == 29
-    && Sun(3.50f) == 30 && Sun(4.00f) == 31 && Sun(4.70f) == 28, "sunbathe slow non-uniform breathing cycles");
-Check(Sun(5.81f) >= 28 && Sun(5.83f) == 26 && Sun(6f) == 26, "sunbathe standing transition");
 
-var actor = new FarmMailboxActorState(10f, 2f, 123u);
-var activities = new HashSet<PigeonGroundActivity>();
-for (int i = 0; i < 24000; i++)
+static float CheckGroundActivities(int style, uint seed)
 {
-    activities.Add(actor.GroundActivity);
-    float x = actor.PigeonX;
-    actor.Tick(0.025f);
-    Check(actor.Phase == FarmMailboxPhase.IdleReady && actor.IsAcceptingPayment && actor.MailboxVisualState == 0,
-        "daily activities remain open");
-    Check(MathF.Abs(actor.PigeonX - 10f) <= FarmMailboxPolicy.GroundRoamHalfWidth + 0.001f, "roaming bounds");
-    if (actor.GroundActivity == PigeonGroundActivity.Walk)
+    const float dt = 0.025f;
+    const int ticks = 144000;
+    const float mailboxX = 10f, groundY = 2f;
+    float speed = style == 0 ? 0.60f : 0.45f;
+    float left = mailboxX - FarmMailboxPolicy.GroundRoamHalfWidth;
+    float right = mailboxX + FarmMailboxPolicy.GroundRoamHalfWidth;
+    var actor = new FarmMailboxActorState(mailboxX, groundY, seed, style);
+    var activities = new HashSet<PigeonGroundActivity>();
+    var forageLengths = new HashSet<int>();
+    int restTicks = 0, activityTicks = 0, stepsInBout = 0, edgeTurns = 0;
+    bool forcedIdle = false;
+    float activityStartX = mailboxX;
+    Check(actor.GroundActivity == PigeonGroundActivity.Idle, "spawn starts idle");
+    for (int i = 0; i < ticks; i++)
     {
-        Near(2f, actor.PigeonY, "walk stays on the ground");
-        Check(MathF.Abs(actor.PigeonX - x) <= 0.016f, "constant walking speed");
-    }
-}
-Check(activities.SetEquals(Enum.GetValues<PigeonGroundActivity>()), "all daily activities appear");
-float recallX = actor.PigeonX;
-float recallY = actor.PigeonY;
-Check(actor.BeginDelivery(10f, 2f, -60f) && !actor.BeginDelivery(10f, 2f, -60f), "begin one delivery");
-Near(recallX, actor.PigeonX, "recall preserves initial x");
-Near(recallY, actor.PigeonY, "recall preserves initial y");
-Check(actor.Phase == FarmMailboxPhase.RecallToBox && actor.MailboxVisualState == 1, "recall raises flag");
-var snapshot = (actor.Phase, actor.PigeonX, actor.PigeonY, actor.PigeonFrame, actor.PigeonAlpha);
-foreach (float dt in new[] { 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
-{
-    actor.Tick(dt);
-    Check(snapshot == (actor.Phase, actor.PigeonX, actor.PigeonY, actor.PigeonFrame, actor.PigeonAlpha), "frozen tick");
-}
-actor.Tick(0.2f);
-Check(actor.PigeonFrame is >= 32 and <= 37, "recall wingbeat");
-actor.Tick(0.221f);
-float perch = 2f + FarmMailboxPolicy.MailboxPerchOffsetY;
-Near(perch, actor.PigeonY, "transfer perch");
-Check(actor.Phase == FarmMailboxPhase.Transferring && actor.PigeonFrame is >= 20 and <= 25, "transfer flutter");
-actor.Tick(0.7f);
-Check(actor.Phase == FarmMailboxPhase.Transferring && actor.PigeonFrame is >= 0 and <= 5, "transfer anticipation");
-actor.Tick(0.2f);
-Check(actor.Phase == FarmMailboxPhase.OutboundFlight && !actor.FacingRight
-    && actor.PigeonFrame is >= 38 and <= 43 && actor.MailboxVisualState == 1, "loaded flight toward camp");
-actor.Tick(1.2f);
-Check(actor.Phase == FarmMailboxPhase.OutboundFlight && actor.PigeonAlpha is > 0f and < 1f, "outbound fade");
-actor.Tick(0.15f);
-Check(actor.Phase == FarmMailboxPhase.AwayCooldown && actor.MailboxVisualState == 2
-    && !actor.PigeonVisible && !actor.IsAcceptingPayment && actor.PigeonAlpha == 0f, "away lock");
-actor.Tick(FarmMailboxPolicy.ComputeAwayCooldownSeconds(70f) + 0.1f);
-Check(actor.Phase == FarmMailboxPhase.ReturningFlight && actor.FacingRight
-    && actor.PigeonFrame is >= 32 and <= 37 && actor.PigeonAlpha is > 0f and < 1f
-    && !actor.IsAcceptingPayment && actor.MailboxVisualState == 2, "return fade and lock");
-actor.Tick(1.15f);
-Check(actor.Phase == FarmMailboxPhase.IdleReady && actor.GroundActivity == PigeonGroundActivity.PerchIdle
-    && actor.MailboxVisualState == 0 && actor.IsAcceptingPayment && actor.PigeonAlpha == 1f, "landing unlocks");
-Near(10f, actor.PigeonX, "landing x");
-Near(perch, actor.PigeonY, "landing y");
-actor.Tick(1.36f);
-Near(2f, actor.PigeonY, "post-delivery hop down");
-Check(actor.BeginDelivery(10f, 2f, 150f), "repeat deposit");
-actor.Tick(FarmMailboxPolicy.RecallDurationSeconds + FarmMailboxPolicy.TransferDurationSeconds + 17.98f);
-Check(actor.Phase == FarmMailboxPhase.ReturningFlight && !actor.FacingRight, "large tick carries across phases");
-actor.Tick(0.03f);
-Check(actor.IsAcceptingPayment, "max round trip ends at 18 seconds");
-actor.Tick(float.MaxValue);
-Check(actor.IsAcceptingPayment && actor.PigeonFrame is >= 0 and <= 43, "large ground tick stays bounded");
+        PigeonGroundActivity previous = actor.GroundActivity;
+        activities.Add(previous);
+        if (previous is PigeonGroundActivity.Idle or PigeonGroundActivity.PerchIdle or PigeonGroundActivity.Sunbathe)
+            restTicks++;
+        float x = actor.PigeonX;
+        bool facingRight = actor.FacingRight;
+        actor.Tick(dt);
+        PigeonGroundActivity current = actor.GroundActivity;
+        Check(actor.Phase == FarmMailboxPhase.IdleReady && actor.IsAcceptingPayment && actor.MailboxVisualState == 0,
+            "daily activities remain open");
+        Check(MathF.Abs(actor.PigeonX - mailboxX) <= FarmMailboxPolicy.GroundRoamHalfWidth + 0.001f, "roaming bounds");
+        Check(actor.PigeonFrame is >= 0 and < FarmMailboxPolicy.PigeonFramesPerStyle, "ground frame stays in atlas");
+        Check(current switch
+        {
+            PigeonGroundActivity.Peck => actor.PigeonFrame is >= 14 and <= 19,
+            PigeonGroundActivity.Preen => actor.PigeonFrame is >= 44 and <= 47,
+            PigeonGroundActivity.Stretch => actor.PigeonFrame is >= 48 and <= 53,
+            _ => true,
+        }, "ground pose uses its activity timeline");
+        if (current is PigeonGroundActivity.Walk or PigeonGroundActivity.ForageStep)
+        {
+            Check(actor.PigeonY == groundY, "walk stays on the ground");
+            Check(actor.PigeonFrame is >= 6 and <= 13, "ground movement uses walking frames");
+            Check(MathF.Abs(actor.PigeonX - x) <= 0.016f, "constant walking speed cap");
+            if (previous == current)
+            {
+                float expected = (actor.FacingRight ? speed : -speed) * dt;
+                Check(MathF.Abs(actor.PigeonX - x - expected) < 0.0001f, "species walking speed per tick");
+            }
+        }
+        if (current == PigeonGroundActivity.ForageStep || previous == PigeonGroundActivity.ForageStep)
+            Check(actor.PigeonY == groundY && actor.PigeonX >= left && actor.PigeonX <= right,
+                "forage step remains on the ground inside the roam band");
+        if (previous == current)
+        {
+            activityTicks++;
+            continue;
+        }
 
-Console.WriteLine("PASS farm mailbox policy, payment receipt, 44-frame animation and delivery lifecycle");
+        float sampledDuration = activityTicks * dt;
+        bool finishedActive = previous is PigeonGroundActivity.Walk or PigeonGroundActivity.Flutter
+                or PigeonGroundActivity.Preen or PigeonGroundActivity.Stretch or PigeonGroundActivity.HopToGround
+            || (previous == PigeonGroundActivity.Peck && current != PigeonGroundActivity.ForageStep);
+        if (finishedActive) Check(current == PigeonGroundActivity.Idle, $"{previous} must end in idle, got {current}");
+        if ((previous == PigeonGroundActivity.Idle && forcedIdle) || previous == PigeonGroundActivity.PerchIdle)
+            Check(sampledDuration >= FarmMailboxPolicy.MinRestBufferSeconds - 0.06f
+                && sampledDuration <= FarmMailboxPolicy.MaxRestBufferSeconds + 0.06f,
+                $"style {style} {previous} rest duration: {sampledDuration:F3}s");
+        if (previous == PigeonGroundActivity.HopToPerch)
+            Check(current == PigeonGroundActivity.PerchIdle, "perch hop leads to rest");
+        if (previous == PigeonGroundActivity.PerchIdle)
+            Check(current == PigeonGroundActivity.HopToGround, "perch rest leads to hop down");
+        if (previous == PigeonGroundActivity.Peck)
+        {
+            Check(MathF.Abs(sampledDuration - FarmMailboxPolicy.PeckCycle) < 2f * dt, "each peck lasts one cycle");
+            if (current == PigeonGroundActivity.Idle)
+            {
+                Check(stepsInBout is 1 or 2, "every forage bout takes one or two steps");
+                forageLengths.Add(stepsInBout);
+                stepsInBout = 0;
+            }
+        }
+        if (current == PigeonGroundActivity.ForageStep)
+        {
+            Check(previous == PigeonGroundActivity.Peck, "forage steps start after a peck");
+            stepsInBout++;
+            if ((facingRight ? right - x : x - left) < 0.20f)
+            {
+                Check(actor.FacingRight != facingRight, "forage turns away from the roam edge");
+                edgeTurns++;
+            }
+        }
+        if (previous == PigeonGroundActivity.ForageStep)
+        {
+            Check(current == PigeonGroundActivity.Peck && actor.PigeonFrame is >= 14 and <= 19,
+                "forage step ends at the next peck");
+            float distance = MathF.Abs(actor.PigeonX - activityStartX);
+            Check(distance >= 0.24f - speed * dt - 0.001f && distance <= 0.48f + 0.001f,
+                $"one short horizontal step, accounting for sampling gap: {distance:F3}");
+        }
+        forcedIdle = finishedActive;
+        activityStartX = actor.PigeonX;
+        activityTicks = 0;
+    }
+    Check(activities.Count == 11 && activities.SetEquals(Enum.GetValues<PigeonGroundActivity>()), "all daily activities appear");
+    Check(forageLengths.Count == 2 && edgeTurns > 0, "both forage lengths and the edge turn were exercised");
+    float restShare = (float)restTicks / ticks;
+    Check(restShare is >= 0.70f and <= 0.82f, $"style {style} seed {seed} resting share: {restShare:P2}");
+    return restShare;
+}
+
+static void CheckDeliveryLifecycle(int style)
+{
+    var actor = style == 0 ? new FarmMailboxActorState(10f, 2f, 123u) : new FarmMailboxActorState(10f, 2f, 123u, style);
+    for (int i = 0; i < 24000; i++) actor.Tick(0.025f);
+    float recallX = actor.PigeonX;
+    float recallY = actor.PigeonY;
+    Check(actor.BeginDelivery(10f, 2f, -60f) && !actor.BeginDelivery(10f, 2f, -60f), "begin one delivery");
+    Near(recallX, actor.PigeonX, "recall preserves initial x");
+    Near(recallY, actor.PigeonY, "recall preserves initial y");
+    Check(actor.Phase == FarmMailboxPhase.RecallToBox && actor.MailboxVisualState == 1, "recall raises flag");
+    var snapshot = (actor.Phase, actor.PigeonX, actor.PigeonY, actor.PigeonFrame, actor.PigeonAlpha);
+    foreach (float dt in new[] { 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+    {
+        actor.Tick(dt);
+        Check(snapshot == (actor.Phase, actor.PigeonX, actor.PigeonY, actor.PigeonFrame, actor.PigeonAlpha), "frozen tick");
+    }
+    actor.Tick(0.2f);
+    Check(actor.PigeonFrame is >= 32 and <= 37, "recall wingbeat");
+    actor.Tick(0.221f);
+    float perch = 2f + FarmMailboxPolicy.MailboxPerchOffsetY;
+    Near(perch, actor.PigeonY, "transfer perch");
+    Check(actor.Phase == FarmMailboxPhase.Transferring && actor.PigeonFrame is >= 20 and <= 25, "transfer flutter");
+    actor.Tick(0.7f);
+    Check(actor.Phase == FarmMailboxPhase.Transferring && actor.PigeonFrame is >= 0 and <= 5, "transfer anticipation");
+    actor.Tick(0.2f);
+    Check(actor.Phase == FarmMailboxPhase.OutboundFlight && !actor.FacingRight
+        && actor.PigeonFrame is >= 38 and <= 43 && actor.MailboxVisualState == 1, "loaded flight toward camp");
+    actor.Tick(1.2f);
+    Check(actor.Phase == FarmMailboxPhase.OutboundFlight && actor.PigeonAlpha is > 0f and < 1f, "outbound fade");
+    actor.Tick(0.15f);
+    Check(actor.Phase == FarmMailboxPhase.AwayCooldown && actor.MailboxVisualState == 2
+        && !actor.PigeonVisible && !actor.IsAcceptingPayment && actor.PigeonAlpha == 0f, "away lock");
+    actor.Tick(FarmMailboxPolicy.ComputeAwayCooldownSeconds(70f) + 0.1f);
+    Check(actor.Phase == FarmMailboxPhase.ReturningFlight && actor.FacingRight
+        && actor.PigeonFrame is >= 32 and <= 37 && actor.PigeonAlpha is > 0f and < 1f
+        && !actor.IsAcceptingPayment && actor.MailboxVisualState == 2, "return fade and lock");
+    actor.Tick(1.15f);
+    Check(actor.Phase == FarmMailboxPhase.IdleReady && actor.GroundActivity == PigeonGroundActivity.PerchIdle
+        && actor.MailboxVisualState == 0 && actor.IsAcceptingPayment && actor.PigeonAlpha == 1f, "landing unlocks");
+    Near(10f, actor.PigeonX, "landing x");
+    Near(perch, actor.PigeonY, "landing y");
+    actor.Tick(1.36f);
+    Near(2f, actor.PigeonY, "post-delivery hop down");
+    Check(actor.BeginDelivery(10f, 2f, 150f), "repeat deposit");
+    actor.Tick(FarmMailboxPolicy.RecallDurationSeconds + FarmMailboxPolicy.TransferDurationSeconds + 17.98f);
+    Check(actor.Phase == FarmMailboxPhase.ReturningFlight && !actor.FacingRight, "large tick carries across phases");
+    actor.Tick(0.03f);
+    Check(actor.IsAcceptingPayment, "max round trip ends at 18 seconds");
+    actor.Tick(float.MaxValue);
+    Check(actor.IsAcceptingPayment && actor.PigeonFrame is >= 0 and <= 53, "large ground tick stays bounded");
+}
+
+static void CheckInterruptedForageDelivery(int style)
+{
+    const float dt = 0.005f;
+    var actor = new FarmMailboxActorState(10f, 2f, 123u, style);
+    // A fresh forage bout always overwrites the counter. Inspect it at recall entry to catch a missing reset.
+    var pending = typeof(FarmMailboxActorState).GetField("_foragePecksRemaining",
+        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+    int PendingPecks() => (int)pending.GetValue(actor)!;
+    for (int i = 0; i < 48000 && (actor.GroundActivity != PigeonGroundActivity.ForageStep || PendingPecks() == 0); i++)
+        actor.Tick(dt);
+    Check(actor.GroundActivity == PigeonGroundActivity.ForageStep && PendingPecks() > 0,
+        "delivery interrupts a moving forage bout with a pending peck");
+    Check(actor.BeginDelivery(10f, 2f, 80f) && PendingPecks() == 0, "recall clears pending forage immediately");
+
+    var recallFrames = new HashSet<int>();
+    var outboundFrames = new HashSet<int>();
+    var returnFrames = new HashSet<int>();
+    foreach (var (phase, frames) in new[] { (FarmMailboxPhase.RecallToBox, recallFrames),
+        (FarmMailboxPhase.OutboundFlight, outboundFrames), (FarmMailboxPhase.ReturningFlight, returnFrames) })
+    {
+        int ticks = 0;
+        while (actor.Phase != phase && !actor.IsAcceptingPayment && ticks++ < 4000) actor.Tick(dt);
+        Check(actor.Phase == phase, $"style {style} reaches {phase} after forage interruption");
+        int phaseSamples = 0, glideSamples = 0;
+        while (actor.Phase == phase && ticks++ < 4000)
+        {
+            int frame = actor.PigeonFrame;
+            frames.Add(frame);
+            phaseSamples++;
+            if (phase == FarmMailboxPhase.OutboundFlight ? frame is 41 or 42 : frame is 35 or 36)
+                glideSamples++;
+            actor.Tick(dt);
+        }
+        Check(actor.Phase != phase, $"style {style} finishes {phase}");
+        if (phase != FarmMailboxPhase.RecallToBox)
+        {
+            float glideShare = (float)glideSamples / phaseSamples;
+            Check(style == 0 ? glideShare < 0.65f : glideShare > 0.65f,
+                $"style {style} {phase} uses its flight cadence: {glideShare:P1} gliding");
+        }
+    }
+    Check(recallFrames.SetEquals(Enumerable.Range(32, 6)), "short recall hop sweeps every pigeon wingbeat frame");
+    Check(outboundFrames.Contains(41) && outboundFrames.Contains(42), $"style {style} outbound glide frames");
+    Check(returnFrames.Contains(35) && returnFrames.Contains(36), $"style {style} returning glide frames");
+    Check(actor.IsAcceptingPayment && actor.GroundActivity == PigeonGroundActivity.PerchIdle && PendingPecks() == 0,
+        "delivery lands without resuming the interrupted forage");
+}
+
+for (int style = 0; style < FarmMailboxPolicy.StyleCount; style++)
+{
+    float[] restShares = new[] { 123u, 456u, 789u }.Select(seed => CheckGroundActivities(style, seed)).ToArray();
+    float meanRestShare = restShares.Average();
+    Check(meanRestShare is >= 0.70f and <= 0.80f, $"style {style} aggregate resting share: {meanRestShare:P2}");
+    CheckDeliveryLifecycle(style);
+    CheckInterruptedForageDelivery(style);
+    Console.WriteLine($"PASS style {style}: 11 ground activities, {restShares.Min():P1}–{restShares.Max():P1} (avg {meanRestShare:P1}) resting, delivery lifecycle");
+}
+
+Console.WriteLine("PASS farm mailbox policy, payment receipt, 54-frame animation and delivery lifecycle");

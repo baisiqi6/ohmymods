@@ -2,15 +2,19 @@ using System;
 
 namespace KingdomEnhancedMod;
 
-internal enum FarmPigeonAction { Idle, Walk, Peck, Flutter, Sunbathe, FlyEmpty, FlyLoaded }
+internal enum FarmPigeonAction { Idle, Walk, Peck, Flutter, Sunbathe, FlyEmpty, FlyLoaded, Preen, Stretch }
 internal enum FarmMailboxPhase { IdleReady, RecallToBox, Transferring, OutboundFlight, AwayCooldown, ReturningFlight }
-internal enum PigeonGroundActivity { Idle, Walk, Peck, Flutter, Sunbathe, PerchIdle, HopToPerch, HopToGround }
+internal enum PigeonGroundActivity { Idle, Walk, Peck, ForageStep, Flutter, Sunbathe, Preen, Stretch, PerchIdle, HopToPerch, HopToGround }
 
 internal static class FarmMailboxPolicy
 {
     internal const int PostageCoins = 2;
     internal const int StyleCount = 3;
-    internal const int PigeonFramesPerStyle = 44;
+    internal const int PigeonFramesPerStyle = 54;
+    internal const int PigeonCellWidth = 56;
+    internal const int PigeonCellHeight = 40;
+    internal const float MinRestBufferSeconds = 5f;
+    internal const float MaxRestBufferSeconds = 12f;
     internal const float MinRoundTripSeconds = 8f;
     internal const float MaxRoundTripSeconds = 18f;
     internal const float RecallDurationSeconds = 0.42f;
@@ -72,6 +76,31 @@ internal static class FarmMailboxPolicy
     {
         new(38, 0.08f), new(39, 0.075f), new(40, 0.08f), new(41, 0.095f), new(42, 0.115f), new(43, 0.09f),
     };
+    private static readonly FrameBeat[] PreenTimeline =
+    {
+        new(44, 0.18f), new(45, 0.13f), new(46, 0.13f), new(45, 0.13f),
+        new(46, 0.13f), new(45, 0.13f), new(44, 0.15f), new(47, 0.26f),
+    };
+    private static readonly FrameBeat[] StretchTimeline =
+    {
+        new(48, 0.24f), new(49, 0.15f), new(50, 0.48f), new(51, 0.09f), new(52, 0.09f),
+        new(51, 0.08f), new(52, 0.08f), new(51, 0.10f), new(53, 0.22f),
+    };
+    private static readonly FrameBeat[] AlbatrossWalkTimeline =
+    {
+        new(6, 0.11f), new(7, 0.13f), new(8, 0.145f), new(9, 0.10f),
+        new(10, 0.11f), new(11, 0.13f), new(12, 0.145f), new(13, 0.10f),
+    };
+    private static readonly FrameBeat[] AlbatrossFlyEmptyTimeline =
+    {
+        new(32, 0.08f), new(33, 0.08f), new(34, 0.09f), new(35, 0.24f),
+        new(36, 0.24f), new(35, 0.22f), new(36, 0.21f), new(37, 0.09f),
+    };
+    private static readonly FrameBeat[] AlbatrossFlyLoadedTimeline =
+    {
+        new(38, 0.09f), new(39, 0.085f), new(40, 0.095f), new(41, 0.26f),
+        new(42, 0.26f), new(41, 0.24f), new(42, 0.24f), new(43, 0.10f),
+    };
 
     internal static readonly float IdleCycle = SumDuration(IdleTimeline);
     private static readonly float WalkTimelineDuration = SumDuration(WalkTimeline);
@@ -80,6 +109,11 @@ internal static class FarmMailboxPolicy
     private static readonly float SunbatheBreathDuration = SumDuration(SunbatheBreathTimeline);
     internal static readonly float EmptyFlightCycle = SumDuration(FlyEmptyTimeline);
     private static readonly float FlyLoadedTimelineDuration = SumDuration(FlyLoadedTimeline);
+    internal static readonly float PreenCycle = SumDuration(PreenTimeline);
+    internal static readonly float StretchCycle = SumDuration(StretchTimeline);
+    private static readonly float AlbatrossWalkCycle = SumDuration(AlbatrossWalkTimeline);
+    private static readonly float AlbatrossEmptyFlightCycle = SumDuration(AlbatrossFlyEmptyTimeline);
+    private static readonly float AlbatrossLoadedFlightCycle = SumDuration(AlbatrossFlyLoadedTimeline);
 
     private static float SumDuration(FrameBeat[] timeline)
     {
@@ -89,6 +123,8 @@ internal static class FarmMailboxPolicy
     }
 
     internal static bool IsEligibleFarmhouse(int level, bool isStable) => level >= 2 || isStable;
+
+    internal static bool IsAlbatrossStyle(int style) => style == 1 || style == 2;
 
     internal static bool CanStartDeposit(bool modEnabled, bool offlineAuthority, bool playing, bool saving,
         bool bankerReady, FarmMailboxPhase phase, int walletCoins)
@@ -139,7 +175,7 @@ internal static class FarmMailboxPolicy
         => depositedCoins < 8 ? Math.Max(0, depositedCoins)
             : Math.Clamp(8 + (int)MathF.Log2(depositedCoins), 8, 16);
 
-    internal static int ResolvePigeonFrame(FarmPigeonAction action, float elapsed, float totalDuration)
+    internal static int ResolvePigeonFrame(FarmPigeonAction action, float elapsed, float totalDuration, int style = 0)
     {
         int start = action switch
         {
@@ -149,6 +185,8 @@ internal static class FarmMailboxPolicy
             FarmPigeonAction.Sunbathe => 26,
             FarmPigeonAction.FlyEmpty => 32,
             FarmPigeonAction.FlyLoaded => 38,
+            FarmPigeonAction.Preen => 44,
+            FarmPigeonAction.Stretch => 48,
             _ => 0,
         };
 
@@ -162,13 +200,19 @@ internal static class FarmMailboxPolicy
             return SampleTimeline(SunbatheBreathTimeline, SunbatheBreathDuration, elapsed - 0.54f);
         }
 
+        bool albatross = IsAlbatrossStyle(style);
         var (timeline, period) = action switch
         {
+            FarmPigeonAction.Walk when albatross => (AlbatrossWalkTimeline, AlbatrossWalkCycle),
             FarmPigeonAction.Walk => (WalkTimeline, WalkTimelineDuration),
             FarmPigeonAction.Peck => (PeckTimeline, PeckCycle),
             FarmPigeonAction.Flutter => (FlutterTimeline, FlutterCycle),
+            FarmPigeonAction.FlyEmpty when albatross => (AlbatrossFlyEmptyTimeline, AlbatrossEmptyFlightCycle),
             FarmPigeonAction.FlyEmpty => (FlyEmptyTimeline, EmptyFlightCycle),
+            FarmPigeonAction.FlyLoaded when albatross => (AlbatrossFlyLoadedTimeline, AlbatrossLoadedFlightCycle),
             FarmPigeonAction.FlyLoaded => (FlyLoadedTimeline, FlyLoadedTimelineDuration),
+            FarmPigeonAction.Preen => (PreenTimeline, PreenCycle),
+            FarmPigeonAction.Stretch => (StretchTimeline, StretchCycle),
             _ => (IdleTimeline, IdleCycle),
         };
 
@@ -222,10 +266,12 @@ internal sealed class FarmMailboxPaymentReceipt
 internal sealed class FarmMailboxActorState
 {
     private const float HopSeconds = 0.35f;
-    private const float WalkSpeed = 0.60f;
+    private const float MinForageStep = 0.24f;
+    private const float MaxForageStep = 0.48f;
     private const float FlightDistance = 6.5f;
     private const float FlightHeight = 5.2f;
 
+    private readonly int _style;
     private uint _random;
     private float _mailboxX;
     private float _mailboxY;
@@ -236,6 +282,7 @@ internal sealed class FarmMailboxActorState
     private float _walkTarget;
     private float _awayDuration;
     private int _campDirection;
+    private int _foragePecksRemaining;
 
     internal FarmMailboxPhase Phase { get; private set; }
     internal int MailboxVisualState => Phase switch
@@ -256,9 +303,11 @@ internal sealed class FarmMailboxActorState
     private float PerchY => _mailboxY + FarmMailboxPolicy.MailboxPerchOffsetY;
     private float FlightX => _mailboxX + _campDirection * FlightDistance;
     private float FlightY => _mailboxY + FlightHeight;
+    private float CurrentWalkSpeed => FarmMailboxPolicy.IsAlbatrossStyle(_style) ? 0.45f : 0.60f;
 
-    internal FarmMailboxActorState(float mailboxX, float mailboxY, uint seed)
+    internal FarmMailboxActorState(float mailboxX, float mailboxY, uint seed, int style = 0)
     {
+        _style = style;
         _random = seed != 0 ? seed : 0xA341316Cu;
         _mailboxX = PigeonX = mailboxX;
         _mailboxY = PigeonY = mailboxY;
@@ -269,6 +318,7 @@ internal sealed class FarmMailboxActorState
     internal bool BeginDelivery(float mailboxX, float mailboxY, float campfireX)
     {
         if (!IsAcceptingPayment || !float.IsFinite(mailboxX) || !float.IsFinite(mailboxY)) return false;
+        _foragePecksRemaining = 0;
         _mailboxX = mailboxX;
         _mailboxY = mailboxY;
         _campDirection = !float.IsFinite(campfireX) || campfireX >= mailboxX ? 1 : -1;
@@ -353,39 +403,74 @@ internal sealed class FarmMailboxActorState
         switch (GroundActivity)
         {
             case PigeonGroundActivity.HopToPerch:
-                StartGround(PigeonGroundActivity.PerchIdle, FarmMailboxPolicy.IdleCycle * (1f + NextRandom()));
+                StartGround(PigeonGroundActivity.PerchIdle, NextRestDuration());
                 return;
             case PigeonGroundActivity.PerchIdle:
                 StartGround(PigeonGroundActivity.HopToGround, HopSeconds);
                 return;
+            case PigeonGroundActivity.Peck when _foragePecksRemaining > 0:
+                _foragePecksRemaining--;
+                StartForageStep();
+                return;
+            case PigeonGroundActivity.ForageStep:
+                StartGround(PigeonGroundActivity.Peck, FarmMailboxPolicy.PeckCycle);
+                return;
+            case PigeonGroundActivity.Walk:
+            case PigeonGroundActivity.Peck:
+            case PigeonGroundActivity.Flutter:
+            case PigeonGroundActivity.Preen:
+            case PigeonGroundActivity.Stretch:
             case PigeonGroundActivity.HopToGround:
-                StartGround(PigeonGroundActivity.Idle, FarmMailboxPolicy.IdleCycle);
+                StartGround(PigeonGroundActivity.Idle, NextRestDuration());
                 return;
         }
 
+        // Balanced ground variety after each calm rest; steady-state resting stays ~76-79%.
         float choice = NextRandom();
-        if (choice < 0.14f)
+        if (choice < 0.07f)
         {
             Face(_mailboxX);
             StartGround(PigeonGroundActivity.HopToPerch, HopSeconds);
         }
-        else if (choice < 0.43f)
+        else if (choice < 0.14f)
+            StartGround(PigeonGroundActivity.Sunbathe, 5.0f + 4.0f * NextRandom());
+        else if (choice < 0.34f)
         {
             float width = FarmMailboxPolicy.GroundRoamHalfWidth;
             _walkTarget = _mailboxX + (2f * NextRandom() - 1f) * width;
             if (MathF.Abs(_walkTarget - PigeonX) < 0.25f)
                 _walkTarget = _mailboxX + (PigeonX >= _mailboxX ? -width : width);
             Face(_walkTarget);
-            StartGround(PigeonGroundActivity.Walk, MathF.Abs(_walkTarget - PigeonX) / WalkSpeed);
+            StartGround(PigeonGroundActivity.Walk, MathF.Abs(_walkTarget - PigeonX) / CurrentWalkSpeed);
         }
-        else if (choice < 0.65f)
-            StartGround(PigeonGroundActivity.Peck, FarmMailboxPolicy.PeckCycle * (NextRandom() < 0.65f ? 1f : 2f));
+        else if (choice < 0.62f)
+        {
+            _foragePecksRemaining = NextRandom() < 0.45f ? 1 : 2;
+            StartGround(PigeonGroundActivity.Peck, FarmMailboxPolicy.PeckCycle);
+        }
         else if (choice < 0.76f)
-            StartGround(PigeonGroundActivity.Flutter, FarmMailboxPolicy.FlutterCycle);
-        else if (choice < 0.88f)
-            StartGround(PigeonGroundActivity.Sunbathe, 4.2f + 2.4f * NextRandom());
+            StartGround(PigeonGroundActivity.Preen, FarmMailboxPolicy.PreenCycle * (NextRandom() < 0.5f ? 1f : 2f));
+        else if (choice < 0.90f)
+            StartGround(PigeonGroundActivity.Stretch, FarmMailboxPolicy.StretchCycle);
         else
-            StartGround(PigeonGroundActivity.Idle, FarmMailboxPolicy.IdleCycle);
+            StartGround(PigeonGroundActivity.Flutter, FarmMailboxPolicy.FlutterCycle);
+    }
+
+    private float NextRestDuration() => FarmMailboxPolicy.MinRestBufferSeconds
+        + (FarmMailboxPolicy.MaxRestBufferSeconds - FarmMailboxPolicy.MinRestBufferSeconds)
+            * MathF.Min(NextRandom(), NextRandom());
+
+    private void StartForageStep()
+    {
+        float left = _mailboxX - FarmMailboxPolicy.GroundRoamHalfWidth;
+        float right = _mailboxX + FarmMailboxPolicy.GroundRoamHalfWidth;
+        float direction = FacingRight ? 1f : -1f;
+        // Turn before the minimum step would be clipped, including when less than 0.20 units remain.
+        if ((FacingRight ? right - PigeonX : PigeonX - left) < MinForageStep) direction = -direction;
+        float distance = Lerp(MinForageStep, MaxForageStep, NextRandom());
+        _walkTarget = Math.Clamp(PigeonX + direction * distance, left, right);
+        Face(_walkTarget);
+        StartGround(PigeonGroundActivity.ForageStep, MathF.Abs(_walkTarget - PigeonX) / CurrentWalkSpeed);
     }
 
     private void UpdatePose()
@@ -403,7 +488,7 @@ internal sealed class FarmMailboxActorState
             case FarmMailboxPhase.Transferring:
                 if (_elapsed < FarmMailboxPolicy.TransferFlutterSeconds) Animate(FarmPigeonAction.Flutter);
                 else PigeonFrame = FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.Idle,
-                    _elapsed - FarmMailboxPolicy.TransferFlutterSeconds, 0f);
+                    _elapsed - FarmMailboxPolicy.TransferFlutterSeconds, 0f, _style);
                 break;
             case FarmMailboxPhase.OutboundFlight:
                 PigeonX = Lerp(_mailboxX, FlightX, t);
@@ -428,6 +513,7 @@ internal sealed class FarmMailboxActorState
         switch (GroundActivity)
         {
             case PigeonGroundActivity.Walk:
+            case PigeonGroundActivity.ForageStep:
                 PigeonX = Lerp(_startX, _walkTarget, t);
                 Animate(FarmPigeonAction.Walk);
                 break;
@@ -439,6 +525,12 @@ internal sealed class FarmMailboxActorState
                 break;
             case PigeonGroundActivity.Sunbathe:
                 Animate(FarmPigeonAction.Sunbathe);
+                break;
+            case PigeonGroundActivity.Preen:
+                Animate(FarmPigeonAction.Preen);
+                break;
+            case PigeonGroundActivity.Stretch:
+                Animate(FarmPigeonAction.Stretch);
                 break;
             case PigeonGroundActivity.HopToPerch:
                 Hop(_mailboxX, PerchY, t, 0.26f);
@@ -458,11 +550,11 @@ internal sealed class FarmMailboxActorState
         PigeonX = Lerp(_startX, targetX, eased);
         PigeonY = Lerp(_startY, targetY, eased) + 4f * arc * t * (1f - t);
         PigeonFrame = FarmMailboxPolicy.ResolvePigeonFrame(FarmPigeonAction.FlyEmpty,
-            t * FarmMailboxPolicy.EmptyFlightCycle, FarmMailboxPolicy.EmptyFlightCycle);
+            t * FarmMailboxPolicy.EmptyFlightCycle, FarmMailboxPolicy.EmptyFlightCycle, style: 0);
     }
 
     private void Animate(FarmPigeonAction action)
-        => PigeonFrame = FarmMailboxPolicy.ResolvePigeonFrame(action, _elapsed, _duration);
+        => PigeonFrame = FarmMailboxPolicy.ResolvePigeonFrame(action, _elapsed, _duration, _style);
 
     private void Face(float x)
     {
