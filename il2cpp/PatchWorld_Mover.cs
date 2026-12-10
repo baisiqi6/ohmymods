@@ -53,7 +53,7 @@ public static class PatchWorld_Mover
         try
         {
 #if IL2CPP
-            var kingdom = Managers.Inst?.kingdom;
+            var kingdom = Il2CppFastRead.ManagersInst()?.kingdom;
             var first = Il2CppFastRead.IsLive(kingdom) ? kingdom.playerOne : null;
             var second = Il2CppFastRead.IsLive(kingdom) ? kingdom.playerTwo : null;
             bool hasFirst = Il2CppFastRead.IsLive(first);
@@ -65,7 +65,7 @@ public static class PatchWorld_Mover
                     && (!hasSecond || Il2CppFastRead.PlayerMover(second)?.Pointer != pointer))
                     return;
             }
-            else if (!Il2CppFastRead.IsLive(__instance.GetComponent<Player>())) return;
+            else if (!Il2CppFastRead.IsLive(Il2CppFastRead.ComponentLookupOnRoot<Player>(__instance))) return;
             moveSpeed = Il2CppFastRead.MinF(moveSpeed * ModConfig.SpeedMultiplier.Value, MaxSpeedCap);
 #else
             Player player = __instance.GetComponent<Player>();

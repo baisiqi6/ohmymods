@@ -85,14 +85,22 @@ internal static class FarmCatMovement
                 return true;
             }
 #endif
+#if IL2CPP
+            var managers = ManagersInst();
+#else
             var managers = Managers.Inst;
+#endif
             var game = managers?.game;
             if (!IsLive(game) || GameState(game) != Game.State.Playing
                 || !PatchWorld_FarmCats.IsSupportedBiome(BiomeIndex(), BiomeHolder.GreeceBiomeIndex)) return false;
             kingdom = managers.kingdom;
             layer = managers.world?.gameLayer;
             if (!IsLive(kingdom) || !IsLive(layer)) return false;
+#if IL2CPP
+            scene = ComponentSceneHandle(layer);
+#else
             scene = SceneHandle(layer.gameObject);
+#endif
             return true;
         }
         catch (Exception) { return false; }
@@ -295,7 +303,12 @@ internal static class FarmCatMovement
 #endif
                 || IsLive(cat.followingPlayer) || !IsLive(farm) || !Bind(life, farm)
                 || !InWorld(life.Object, life.Transform, layer, scene) || !InWorld(life.FarmObject, life.FarmTransform, layer, scene)
-                || !UnitX(life.Transform) || !UnitX(life.FarmTransform) || life.Droppable.pickedUp
+                || !UnitX(life.Transform) || !UnitX(life.FarmTransform)
+#if IL2CPP
+                || DroppablePickedUp(life.Droppable)
+#else
+                || life.Droppable.pickedUp
+#endif
                 || (IsLive(life.Embarkee) && (EmbarkeeIsEmbarked(life.Embarkee) || IsLive(life.Embarkee.EmbarkableTarget)))) return;
             var mover = life.Mover;
             var fsm = life.Fsm;
@@ -392,7 +405,12 @@ internal static class FarmCatMovement
     }
 
     private static bool CanFinishRecovery(Life life, Goal goal)
-        => Owns(life) && CanPatrol() && Managers.Inst?.game?.state == Game.State.Playing
+        => Owns(life) && CanPatrol()
+#if IL2CPP
+            && ManagersInst()?.game?.state == Game.State.Playing
+#else
+            && Managers.Inst?.game?.state == Game.State.Playing
+#endif
             && !life.Fsm._executeQueuedState && KnightState(life.Fsm) == FarmState
             && Pointer(life.Cat.farmHouse) == Pointer(life.Farm)
             && MoverMovingToGoal(life.Mover) && ReadGoal(life.Mover, out _) == goal;

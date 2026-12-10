@@ -376,7 +376,11 @@ internal static class PatchArcher_Impact
         {
             Slot slot = Slots[i];
             if (slot.Born < 0f) continue;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(slot.Root))
+#else
             if (slot.Root == null)
+#endif
             {
                 ReleaseSlot(i); // 宿主场景卸载带走了自建根对象：槽退回未建状态，下次重建
                 continue;

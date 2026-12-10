@@ -250,11 +250,12 @@ internal static partial class MusketeerShop
         if (useSnapshot && FrameWorldContext.Frame >= 0)
             return FrameWorldContext.TryGetShopContext(out kingdom, out layer);
 #endif
-        var managers = Managers.Inst;
 #if IL2CPP
+        var managers = Il2CppFastRead.ManagersInst();
         if (!Il2CppFastRead.IsLive(managers) || !Il2CppFastRead.IsLive(managers.game) || !Il2CppFastRead.IsLive(managers.world) || !Il2CppFastRead.IsLive(managers.payables)
             || !Il2CppFastRead.IsLive(managers.kingdom) || !managers.kingdom.HasBorderLoaded || !Il2CppFastRead.IsLive(managers.world.gameLayer)) return false;
 #else
+        var managers = Managers.Inst;
         if (managers == null || managers.game == null || managers.world == null || managers.payables == null
             || managers.kingdom == null || !managers.kingdom.HasBorderLoaded || managers.world.gameLayer == null) return false;
 #endif
@@ -267,9 +268,9 @@ internal static partial class MusketeerShop
     {
 #if BIE && !ANDROID
         if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.State;
-        return Managers.Inst.game.state;
+        return Il2CppFastRead.ManagersInst().game.state;
 #else
-        return Il2CppFastRead.GameState(Managers.Inst.game);
+        return Il2CppFastRead.GameState(Il2CppFastRead.ManagersInst().game);
 #endif
     }
 
@@ -278,7 +279,7 @@ internal static partial class MusketeerShop
 #if BIE && !ANDROID
         if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.LayerActive(layer);
 #endif
-        return Il2CppFastRead.ActiveInHierarchy(layer.gameObject);
+        return Il2CppFastRead.ComponentActiveInHierarchy(layer);
     }
 
     private static bool ShopOffline(bool useSnapshot)
@@ -291,15 +292,6 @@ internal static partial class MusketeerShop
 #endif
     }
 
-    private static float ShopUnscaledTime()
-    {
-#if BIE && !ANDROID
-        return FrameWorldContext.UnscaledTime;
-#else
-        return Il2CppFastRead.UnscaledTimeNow();
-#endif
-    }
-
     private static float ShopTime()
     {
 #if BIE && !ANDROID
@@ -308,8 +300,18 @@ internal static partial class MusketeerShop
         return Il2CppFastRead.TimeNow();
 #endif
     }
-
 #endif
+
+    private static float ShopUnscaledTime()
+    {
+#if BIE && IL2CPP && !ANDROID
+        return FrameWorldContext.UnscaledTime;
+#elif IL2CPP
+        return Il2CppFastRead.UnscaledTimeNow();
+#else
+        return Time.unscaledTime;
+#endif
+    }
 
     private static bool ShopSaving()
     {
@@ -336,8 +338,15 @@ internal static partial class MusketeerShop
             // header. A Menu pause retains the shop but never re-enables payment. The cached
             // native Bow prefab must still be exact before any coin may be accepted: an
             // unavailable asset blocks payment up front instead of taking and refunding 4 coins.
+#if IL2CPP
+            if (_clearing || _retiring || !Il2CppFastRead.IsLive(_object)
+                || !Il2CppFastRead.IsLive(_payable) || !Il2CppFastRead.IsLive(_owner)
+                || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame)
+#else
             if (_clearing || _retiring || _object == null || _payable == null || _owner == null
-                || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame) || !_rackLayoutReady || !MusketeerIdentity.CanPurchaseObserved(observeFrame) || RackCount(observeFrame) >= 3) return false;
+                || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame)
+#endif
+                || !_rackLayoutReady || !MusketeerIdentity.CanPurchaseObserved(observeFrame) || RackCount(observeFrame) >= 3) return false;
             if (!HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame))) return false;
             return BowReady();
         }
@@ -504,14 +513,27 @@ internal static partial class MusketeerShop
 
     private static bool HeaderMatches()
     {
-        if (_postbox == null || NetworkPostbox.Instance == null || _postbox.Pointer != NetworkPostbox.Instance.Pointer
-            || _header == null || _object == null || _payable == null
-            || _payable.parentHeaderRef == null || _payable.parentHeaderRef.Pointer != _header.Pointer
-            || _header.referencedGO == null || _header.referencedGO.Pointer != _object.Pointer
-            || _header.NetID == 0 || _header.RemoteMethodList == null || _header.RemoteMethodList.Count < 3) return false;
+        if (_postbox == null) return false;
+        var postbox = NetworkPostbox.Instance;
+        if (postbox == null || _postbox.Pointer != postbox.Pointer || _header == null) return false;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(_object) || !Il2CppFastRead.IsLive(_payable)) return false;
+#else
+        if (_object == null || _payable == null) return false;
+#endif
+        var parent = _payable.parentHeaderRef;
+        if (parent == null || parent.Pointer != _header.Pointer) return false;
+        var referenced = _header.referencedGO;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(referenced) || referenced.Pointer != _object.Pointer) return false;
+#else
+        if (referenced == null || referenced.Pointer != _object.Pointer) return false;
+#endif
+        var id = _header.NetID;
+        if (id == 0 || _header.RemoteMethodList == null || _header.RemoteMethodList.Count < 3) return false;
         return _postbox.MasterSemiCRPCHLookup.TryGetValue(_object, out var found)
             && found != null && found.Pointer == _header.Pointer
-            && _postbox.SemiStaticObjects.TryGetValue(_header.NetID, out var indexed)
+            && _postbox.SemiStaticObjects.TryGetValue(id, out var indexed)
             && indexed != null && indexed.Pointer == _header.Pointer;
     }
 
@@ -752,28 +774,31 @@ internal static partial class MusketeerShop
         {
             if (ReadBowContext(out var context) && BowUsable(in context)) return;
             if (BowCache.HasBinding || _bowPrefab != null) InvalidateBowCache("stale");
-            if (!BowCache.TryBeginAttempt(Time.unscaledTime)) return;
+            if (!BowCache.TryBeginAttempt(ShopUnscaledTime())) return;
             if (!TryDiscoverBow(out string reason))
             {
-                if (Time.unscaledTime >= _bowLogAt)
+                float now = ShopUnscaledTime();
+                if (now >= _bowLogAt)
                 {
-                    _bowLogAt = Time.unscaledTime + BowLogIntervalSeconds;
+                    _bowLogAt = now + BowLogIntervalSeconds;
                     Log("native bow prefab unavailable (" + reason + "); payment stays blocked");
                 }
                 return;
             }
-            if (Time.unscaledTime >= _bowLogAt)
+            float observedAt = ShopUnscaledTime();
+            if (observedAt >= _bowLogAt)
             {
-                _bowLogAt = Time.unscaledTime + BowLogIntervalSeconds;
+                _bowLogAt = observedAt + BowLogIntervalSeconds;
                 Log("native bow prefab cached name=" + BowCache.PrefabName + " captures=" + _bowCaptures);
             }
         }
         catch (Exception e)
         {
             InvalidateBowCache("error");
-            if (Time.unscaledTime >= _bowLogAt)
+            float now = ShopUnscaledTime();
+            if (now >= _bowLogAt)
             {
-                _bowLogAt = Time.unscaledTime + BowLogIntervalSeconds;
+                _bowLogAt = now + BowLogIntervalSeconds;
                 Log("bow cache maintenance failed: " + e.GetType().Name);
             }
         }
@@ -802,9 +827,16 @@ internal static partial class MusketeerShop
     {
         pointer = 0;
         goId = 0;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(prefab)) return false;
+        pointer = Il2CppFastRead.ComponentGameObjectObjectPtr(prefab).ToInt64();
+        if (pointer == 0) return false;
+        goId = Il2CppFastRead.ComponentGameObjectInstanceId(prefab);
+#else
         if (prefab == null || prefab.gameObject == null) return false;
         pointer = prefab.gameObject.Pointer.ToInt64();
         goId = prefab.gameObject.GetInstanceID();
+#endif
         return pointer != 0;
     }
 
@@ -813,9 +845,10 @@ internal static partial class MusketeerShop
         if (!BowCache.HasBinding && _bowPrefab == null) return;
         BowCache.Invalidate();
         _bowPrefab = null;
-        if (Time.unscaledTime >= _bowLogAt)
+        float now = ShopUnscaledTime();
+        if (now >= _bowLogAt)
         {
-            _bowLogAt = Time.unscaledTime + BowLogIntervalSeconds;
+            _bowLogAt = now + BowLogIntervalSeconds;
             Log("bow cache invalidated reason=" + reason);
         }
     }
@@ -827,18 +860,31 @@ internal static partial class MusketeerShop
         context = default;
         try
         {
+#if IL2CPP
+            var managers = Il2CppFastRead.ManagersInst();
+            var pools = managers?.pools;
+            var world = managers?.world;
+            var layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+            var biome = Il2CppFastRead.BiomeHolderInst();
+            if (!Il2CppFastRead.IsLive(pools) || !Il2CppFastRead.IsLive(layer) || !Il2CppFastRead.IsLive(biome)) return false;
+            int biomeIndex = Il2CppFastRead.BiomeIndex();
+            if (biomeIndex < 0) return false;
+#else
             var managers = Managers.Inst;
             var pools = managers != null ? managers.pools : null;
             var world = managers != null ? managers.world : null;
             var biome = BiomeHolder.Inst;
             if (pools == null || world == null || world.gameLayer == null || biome == null || biome.BiomeIndex < 0) return false;
+            var layer = world.gameLayer;
+            int biomeIndex = biome.BiomeIndex;
+#endif
             context = new MusketeerBowCachePolicy.Context
             {
                 WorldReady = true,
                 PoolManager = pools.Pointer.ToInt64(),
-                World = world.gameLayer.Pointer.ToInt64(),
+                World = layer.Pointer.ToInt64(),
                 Biome = biome.Pointer.ToInt64(),
-                BiomeIndex = biome.BiomeIndex,
+                BiomeIndex = biomeIndex,
             };
             return true;
         }
@@ -972,9 +1018,15 @@ internal static partial class MusketeerShop
 
     private static bool RackContextReady(bool observeFrame = false)
     {
+#if IL2CPP
+        if (_clearing || _retiring || !Il2CppFastRead.IsLive(_object) || !Il2CppFastRead.IsLive(_layer)
+            || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame)
+            || Il2CppFastRead.TimeScale() <= 0f || !HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame))) return false;
+#else
         if (_clearing || _retiring || _object == null || _layer == null
             || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame)
             || Time.timeScale <= 0f || !HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame))) return false;
+#endif
         var state = MusketeerIdentity.Current;
         if (state == null || !state.Ready || state.ReadOnly || state.Unresolved || !state.HasBaseline
             || state.Epoch == null || state.StockRestores.Count != 0) return false;
@@ -1005,9 +1057,15 @@ internal static partial class MusketeerShop
             occupied |= 1 << career.StockSlot;
             if (!MusketeerIdentity.StockClaimProven(career)) return false;
             var gun = career.Tool;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(gun) || Il2CppFastRead.ComponentGameObjectPtr(gun) == IntPtr.Zero) return false;
+            var stamp = new MusketeerRackLayout.Stamp(career, state, career.Life, gun.Pointer.ToInt64(),
+                Il2CppFastRead.ComponentGameObjectInstanceId(gun), Il2CppFastRead.InstanceId(_object), _layer.Pointer.ToInt64());
+#else
             if (gun == null || gun.gameObject == null) return false;
             var stamp = new MusketeerRackLayout.Stamp(career, state, career.Life, gun.Pointer.ToInt64(),
                 gun.gameObject.GetInstanceID(), _object.GetInstanceID(), _layer.Pointer.ToInt64());
+#endif
             int slot = career.StockSlot;
             var item = RackItemCache[slot];
             if (item == null)
@@ -1019,7 +1077,12 @@ internal static partial class MusketeerShop
                 RackItemCache[slot] = item;
             }
             item.Identity = stamp;
+#if IL2CPP
+            item.Unclaimed = !Il2CppFastRead.IsLive(gun.friendlyClaimer) && !Il2CppFastRead.IsLive(gun.enemyClaimer)
+                && !Il2CppFastRead.DroppablePickedUp(gun);
+#else
             item.Unclaimed = gun.friendlyClaimer == null && gun.enemyClaimer == null && !gun.pickedUp;
+#endif
             RackItems.Add(item);
             SlotNumbers.Add(slot);
         }
@@ -1062,8 +1125,14 @@ internal static partial class MusketeerShop
             && Mathf.Abs(actual.z - target.z) < 0.001f;
     private static bool WithdrawOutsideTerritory()
     {
+#if IL2CPP
+        float now = ShopUnscaledTime();
+        if (now < _nextSiteCheck || IslandSaveData.isSavingGame || Il2CppFastRead.TimeScale() <= 0f) return false;
+        _nextSiteCheck = now + .5f;
+#else
         if (Time.unscaledTime < _nextSiteCheck || IslandSaveData.isSavingGame || Time.timeScale <= 0f) return false;
         _nextSiteCheck = Time.unscaledTime + .5f;
+#endif
         float left = _kingdom.GetBorderSideIntact(Side.Left), right = _kingdom.GetBorderSideIntact(Side.Right);
         if (!float.IsFinite(left) || !float.IsFinite(right) || left > right) return false;
         if (HeroShopPlacement.Inside(left, right, _object.transform.position.x + MusketeerShopRules.LayoutCenterX,
@@ -1073,8 +1142,9 @@ internal static partial class MusketeerShop
 
     private static void MaintainRackLayout()
     {
-        if (Time.unscaledTime < _nextRackLayoutAt) return;
-        _nextRackLayoutAt = Time.unscaledTime + 0.5f;
+        float now = ShopUnscaledTime();
+        if (now < _nextRackLayoutAt) return;
+        _nextRackLayoutAt = now + 0.5f;
         try { _rackLayoutReady = ReadRackItems(observeFrame: true) && RackLayout.Reconcile(true, RackItems); }
         catch { _rackLayoutReady = false; } // do not destroy a paid gun or clear its identity on a layout read failure
     }
@@ -1093,10 +1163,17 @@ internal static partial class MusketeerShop
             {
                 Clearing = _clearing,
                 Retiring = _retiring,
+#if IL2CPP
+                Shop = Il2CppFastRead.IsLive(_object),
+                Layer = Il2CppFastRead.IsLive(_layer),
+                Saving = IslandSaveData.isSavingGame,
+                TimescaleOk = Il2CppFastRead.TimeScale() > 0f,
+#else
                 Shop = _object != null,
                 Layer = _layer != null,
                 Saving = IslandSaveData.isSavingGame,
                 TimescaleOk = Time.timeScale > 0f,
+#endif
                 Retention = HeroShopRetention.CanServe(in retention),
                 State = state != null,
                 Ready = state != null && state.Ready,
@@ -1117,7 +1194,7 @@ internal static partial class MusketeerShop
             // it is filled only for a line that is actually granted; a residual claim always makes
             // the rack read fail closed, which the rack-incomplete clause reports from the snapshot.
             if (!MusketeerShopRules.ShouldDumpRackGate(in gate)) return;
-            if (!RackDiag.TryBegin(Time.unscaledTime)) return;
+            if (!RackDiag.TryBegin(ShopUnscaledTime())) return;
             gate.ResidualSlots = MusketeerIdentity.ResidualStockClaims(state);
             Log(MusketeerShopRules.DescribeRackGate(in gate));
         }
@@ -1143,14 +1220,25 @@ internal static partial class MusketeerShop
     internal static bool TryGetRackSorting(DroppableTool gun, out int layer, out int order)
     {
         layer = order = 0;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(_renderer) || !IsRackGun(gun)) return false;
+        layer = Il2CppFastRead.RendererSortingLayerID(_renderer);
+        order = Math.Min(32767, Il2CppFastRead.RendererSortingOrder(_renderer) + 1);
+#else
         if (_renderer == null || !IsRackGun(gun)) return false;
         layer = _renderer.sortingLayerID; order = Math.Min(32767, _renderer.sortingOrder + 1);
+#endif
         return true;
     }
     internal static bool IsRackGun(DroppableTool gun)
     {
+#if IL2CPP
+        try { return Il2CppFastRead.IsLive(gun) && !Il2CppFastRead.DroppablePickedUp(gun) && MusketeerAccess.InWorld(gun)
+                && MusketeerIdentity.StockSlot(gun) >= 0; }
+#else
         try { return gun != null && !gun.pickedUp && MusketeerAccess.InWorld(gun)
                 && MusketeerIdentity.StockSlot(gun) >= 0; }
+#endif
         catch { return false; }
     }
     private static bool TryCreateGun(out string reason)

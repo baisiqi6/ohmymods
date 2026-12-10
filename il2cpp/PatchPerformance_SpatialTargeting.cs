@@ -222,37 +222,44 @@ internal static class PatchPerformance_SpatialTargeting
                 _listPointer = snapshot.Pointer;
                 int baseEnd = _trackMutations && baseCountLimit >= 0 && baseCountLimit < snapshot.Count
                     ? baseCountLimit : snapshot.Count;
-                Index.Reserve(baseEnd);
-                for (int i = 0; i < snapshot.Count; i++)
+#if IL2CPP
+                // For reference types the interop array indexer dereferences the
+                // slot and wraps the object. Unlike List<T>.get_Item, it doesn't invoke IL2CPP.
+                var items = list._items;
+                if (ReferenceEquals(items, null) || items.Length < snapshot.Count) return false;
+#endif
+                _querying = true;
+                try
                 {
-                    T item = list[i];
-#if IL2CPP
-                    if (!Il2CppFastRead.IsLive(item)) continue;
-#else
-                    if (item == null) continue;
-#endif
-                    if (i < baseEnd)
-                    {
-                        // Include even skipped NaN entries to distinguish base removals from overlay removals.
-                        if (_trackMutations) _basePointers.Add(item.Pointer);
-#if IL2CPP
-                        float x = Il2CppFastRead.Position(item.transform).x;
-#else
-                        float x = item.transform.position.x;
-#endif
-                        if (!float.IsNaN(x)) Index.Add(new(x, i, item));
-                    }
-                    else
+                    Index.Reserve(baseEnd);
+                    for (int i = 0; i < snapshot.Count; i++)
                     {
 #if IL2CPP
-                        float x = Il2CppFastRead.Position(item.transform).x;
+                        T item = items[i];
+                        if (!Il2CppFastRead.IsLive(item)) continue;
+                        float x = Il2CppFastRead.ComponentPosition(item).x;
 #else
+                        T item = list[i];
+                        if (item == null) continue;
                         float x = item.transform.position.x;
 #endif
-                        if (!float.IsNaN(x)) Overlay.Add(new(x, i, item));
+                        if (i < baseEnd)
+                        {
+                            // Include even skipped NaN entries to distinguish base removals from overlay removals.
+                            if (_trackMutations) _basePointers.Add(item.Pointer);
+                            if (!float.IsNaN(x)) Index.Add(new(x, i, item));
+                        }
+                        else if (!float.IsNaN(x)) Overlay.Add(new(x, i, item));
                     }
+                    var after = Read(list);
+                    if (after.Pointer != snapshot.Pointer || after.Version != snapshot.Version || after.Count != snapshot.Count)
+                    {
+                        ClearEntries();
+                        return false;
+                    }
+                    Index.Sort();
                 }
-                Index.Sort();
+                finally { _querying = false; }
                 _trackedVersion = snapshot.Version;
                 _trackedCount = _nextOrderTag = snapshot.Count;
                 _valid = true;
@@ -295,10 +302,14 @@ internal static class PatchPerformance_SpatialTargeting
             if (add)
             {
                 int order = _nextOrderTag++;
+#if IL2CPP
+                if (Il2CppFastRead.IsLive(obj))
+#else
                 if (obj != null)
+#endif
                 {
 #if IL2CPP
-                    float x = Il2CppFastRead.Position(obj.transform).x;
+                    float x = Il2CppFastRead.ComponentPosition(obj).x;
 #else
                     float x = obj.transform.position.x;
 #endif
@@ -307,7 +318,11 @@ internal static class PatchPerformance_SpatialTargeting
             }
             else
             {
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(obj) || _basePointers.Contains(obj.Pointer))
+#else
                 if (obj == null || _basePointers.Contains(obj.Pointer))
+#endif
                 {
                     Invalidate();
                     return;
@@ -554,18 +569,31 @@ internal static class PatchPerformance_SpatialTargeting
             {
                 if (!Active) return true;
                 var behaviour = __instance._behaviour;
+#if IL2CPP
+                var managers = Il2CppFastRead.ManagersInst();
+                if (ReferenceEquals(behaviour, null) || !Il2CppFastRead.IsLive(managers)) return true;
+#else
                 var managers = Managers.Inst;
                 if (behaviour == null || managers == null) return true;
+#endif
                 var registrar = managers.dropManager;
                 var buffer = Troll.sharedTargetToolBuffer;
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(registrar) || ReferenceEquals(buffer, null)) return true;
+#else
                 if (registrar == null || buffer == null) return true;
+#endif
                 if (behaviour.arg0 == Troll.Birthing)
                 {
                     __result = false;
                     return false;
                 }
 
+#if IL2CPP
+                float pos = Il2CppFastRead.ComponentPosition(__instance).x, range = __instance.lootRange;
+#else
                 float pos = __instance.transform.position.x, range = __instance.lootRange;
+#endif
                 if (float.IsNaN(pos) || float.IsNaN(range) || range < 0f)
                 {
                     __result = false;
@@ -587,13 +615,32 @@ internal static class PatchPerformance_SpatialTargeting
 
                     Droppable best = null;
                     int bestOrigIdx = int.MaxValue;
+#if IL2CPP
+                    IntPtr trollGameObject = IntPtr.Zero;
+#else
                     GameObject trollGameObject = null;
+#endif
                     bool readGameObject = false;
                     for (int i = lo; i < hi; i++)
                     {
                         var entry = channel.Index[i];
                         if (entry.OriginalIndex >= bestOrigIdx || !(MathF.Abs(entry.X - pos) <= range)) continue;
                         Droppable item = entry.Item;
+#if IL2CPP
+                        if (!Il2CppFastRead.IsLive(item) || item._fake || !item.CanBePickedUpByEnemy()) continue;
+                        var claimer = item.enemyClaimer;
+                        if (Il2CppFastRead.IsLive(claimer))
+                        {
+                            if (!readGameObject)
+                            {
+                                trollGameObject = Il2CppFastRead.ComponentGameObjectPtr(__instance);
+                                readGameObject = true;
+                            }
+                            IntPtr claimerPtr = claimer.m_CachedPtr;
+                            if (claimerPtr != IntPtr.Zero && trollGameObject != IntPtr.Zero
+                                ? claimerPtr != trollGameObject : claimer != __instance.gameObject) continue;
+                        }
+#else
                         if (item == null || item._fake || !item.CanBePickedUpByEnemy()) continue;
                         var claimer = item.enemyClaimer;
                         if (claimer != null)
@@ -605,13 +652,18 @@ internal static class PatchPerformance_SpatialTargeting
                             }
                             if (claimer != trollGameObject) continue;
                         }
+#endif
 
                         if (!__instance.DroppableSearchCondition(item)) continue;
                         best = item;
                         bestOrigIdx = entry.OriginalIndex;
                     }
 
+#if IL2CPP
+                    if (Il2CppFastRead.IsLive(best))
+#else
                     if (best != null)
+#endif
                     {
                         __instance._targetLoot = best;
                         __result = true;

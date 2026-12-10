@@ -44,33 +44,9 @@ internal static class PatchRoles_SamuraiPowerDash
     internal static int ActiveCutLeases => SamuraiChoreoMotion.ActiveCount;
 
 #if IL2CPP
-    private readonly record struct KnightRoot(Knight Owner, IntPtr Engine, GameObject Root, int Id);
-    private static readonly Dictionary<IntPtr, KnightRoot> KnightRoots = new();
-
-    private static GameObject RootOf(Knight knight, out KnightRoot identity)
-    {
-        IntPtr engine = knight.m_CachedPtr;
-        IntPtr key = knight.Pointer;
-        if (engine != IntPtr.Zero && KnightRoots.TryGetValue(key, out identity)
-            && identity.Engine == engine && Il2CppFastRead.IsLive(identity.Root)) return identity.Root;
-        var root = knight.gameObject;
-        identity = new KnightRoot(knight, engine, root, 0);
-        return root;
-    }
-
     private static bool TryKnightId(Knight knight, out int id)
     {
-        id = 0;
-        if (!Il2CppFastRead.IsLive(knight)) return false;
-        var root = RootOf(knight, out var identity);
-        if (!Il2CppFastRead.IsLive(root)) return false;
-        id = identity.Id;
-        if (id != 0) return true;
-        id = root.GetInstanceID();
-        // Bound the cache even if another mod suppresses the lifecycle callback.
-        if (KnightRoots.Count >= 256) KnightRoots.Clear();
-        if (id != 0 && identity.Engine != IntPtr.Zero)
-            KnightRoots[knight.Pointer] = identity with { Id = id };
+        id = Il2CppFastRead.ComponentGameObjectInstanceId(knight);
         return id != 0;
     }
 #endif
@@ -108,16 +84,10 @@ internal static class PatchRoles_SamuraiPowerDash
 #if IL2CPP
         if (!ModConfig.Enabled.Value || !Il2CppFastRead.IsLive(k) || Il2CppFastRead.KnightStyle(k) != 2
             || !Il2CppFastRead.HasWorldAuth() || !Il2CppFastRead.BehaviourEnabled(k)) return false;
-        var owner = RootOf(k, out _);
-        if (!Il2CppFastRead.IsLive(owner) || !Il2CppFastRead.ActiveInHierarchy(owner)) return false;
-#else
-#if IL2CPP
-        if (!Il2CppFastRead.IsLive(k) || !k.enabled || !Il2CppFastRead.IsLive(k.gameObject) || !Il2CppFastRead.ActiveInHierarchy(k.gameObject) ||
-            !ModConfig.Enabled.Value || !Il2CppFastRead.HasWorldAuth() ||
+        if (!Il2CppFastRead.ComponentActiveInHierarchy(k)) return false;
 #else
         if (k == null || !k.enabled || k.gameObject == null || !k.gameObject.activeInHierarchy ||
             !ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth ||
-#endif
             !PatchRoles_KnightStyle.TryGetResolvedStyleIndex(k, out int style) || style != 2)
             return false;
 #endif
@@ -135,7 +105,7 @@ internal static class PatchRoles_SamuraiPowerDash
         var embarkee = k._embarkee;
 #if IL2CPP
         if (Il2CppFastRead.IsLive(embarkee) && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee)
-            || embarkee.IsTargetingEmbarkable || Il2CppFastRead.IsLive(embarkee.EmbarkableTarget)))
+            || Il2CppFastRead.EmbarkeeTargetingEmbarkable(embarkee) || Il2CppFastRead.IsLive(embarkee.EmbarkableTarget)))
 #else
         if (embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable || embarkee.EmbarkableTarget != null))
 #endif
@@ -158,13 +128,14 @@ internal static class PatchRoles_SamuraiPowerDash
 
     private static bool NightGuard(Knight k)
     {
-        var managers = Managers.Inst;
 #if IL2CPP
+        var managers = Il2CppFastRead.ManagersInst();
         if (!Il2CppFastRead.IsLive(managers) || !Il2CppFastRead.IsLive(managers.kingdom) || Il2CppFastRead.KingdomIsDaytime(managers.kingdom))
             return false;
         int state = Il2CppFastRead.KnightState(k._fsm);
         return state == Knight.State.Stand || state == Knight.State.GoToWall;
 #else
+        var managers = Managers.Inst;
         return managers != null && managers.kingdom != null && !managers.kingdom.isDaytime &&
             (k._fsm.Current == Knight.State.Stand || k._fsm.Current == Knight.State.GoToWall);
 #endif
@@ -204,7 +175,7 @@ internal static class PatchRoles_SamuraiPowerDash
             if (Logged.Add("night-wall-queue"))
                 KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[SamuraiDash/night-wall-queue] x=" +
 #if IL2CPP
-                    Il2CppFastRead.Position(knight.transform).x + " follower=" + Il2CppFastRead.Position(a.Follower.transform).x +
+                    Il2CppFastRead.ComponentPosition(knight).x + " follower=" + Il2CppFastRead.ComponentPosition(a.Follower).x +
                     " goal=" + Il2CppFastRead.MoverGoalMode(knight._mover) + " state=" + knight._fsm.Current);
 #else
                     knight.transform.position.x + " follower=" + a.Follower.transform.position.x +
@@ -216,22 +187,25 @@ internal static class PatchRoles_SamuraiPowerDash
 
     private static bool ValidFollower(Knight k, Archer a)
     {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(a) && Same(a._knight, k) && Il2CppFastRead.ComponentActiveInHierarchy(a)
+            && Il2CppFastRead.IsLive(a._damageable) && !Il2CppFastRead.DamageableIsDead(a._damageable);
+#else
         if (a == null || !Same(a._knight, k)) return false;
         var go = a.gameObject;
         return go != null && go.activeInHierarchy && a._damageable != null && !a._damageable.isDead;
+#endif
     }
 
     private static float Distance(ActorState a)
     {
 #if IL2CPP
-        float x = Il2CppFastRead.Position(a.Owner.transform).x;
+        float x = Il2CppFastRead.ComponentPosition(a.Owner).x;
+        float target = Il2CppFastRead.ComponentGameObjectPtr(a.Follower) != IntPtr.Zero
+            ? Il2CppFastRead.ComponentPosition(a.Follower).x
 #else
         float x = a.Owner.transform.position.x;
-#endif
         float target = a.Follower != null && a.Follower.gameObject != null
-#if IL2CPP
-            ? Il2CppFastRead.Position(a.Follower.transform).x
-#else
             ? a.Follower.transform.position.x
 #endif
             : PatchRoles_SamuraiNightFormation.HomeXOf(a.Owner);
@@ -350,17 +324,18 @@ internal static class PatchRoles_SamuraiPowerDash
     private static float StationX(ActorState a)
     {
 #if IL2CPP
-        float x = Il2CppFastRead.Position(a.Owner.transform).x;
+        float x = Il2CppFastRead.ComponentPosition(a.Owner).x;
 #else
         float x = a.Owner.transform.position.x;
 #endif
         // The walk's station: the follower's station while one is live; otherwise the night
         // formation slot or the native guard anchor -- the walk never loses its way home just
         // because the follower died.
-        float target = a.Follower != null && a.Follower.gameObject != null
 #if IL2CPP
-            ? Il2CppFastRead.Position(a.Follower.transform).x
+        float target = Il2CppFastRead.ComponentGameObjectPtr(a.Follower) != IntPtr.Zero
+            ? Il2CppFastRead.ComponentPosition(a.Follower).x
 #else
+        float target = a.Follower != null && a.Follower.gameObject != null
             ? a.Follower.transform.position.x
 #endif
             : PatchRoles_SamuraiNightFormation.HomeXOf(a.Owner);
@@ -387,13 +362,17 @@ internal static class PatchRoles_SamuraiPowerDash
     {
         if (!ValidMotion(m)) { Finish(m); return; }
         var a = m.Actor;
+#if IL2CPP
+        float now = Il2CppFastRead.TimeNow();
+#else
         float now = Time.time;
+#endif
         if (Distance(a) <= ReturnStop) { LogWalk("walk-done", m); Finish(m); return; }
         if (now >= m.NextGoal)
         {
             m.NextGoal = now + ScanInterval;
             float target = StationX(a);
-            if (Mathf.Abs(target - m.GoalX) > .25f) Goal(m, target, a.Owner._runSpeed);
+            if (MathF.Abs(target - m.GoalX) > .25f) Goal(m, target, a.Owner._runSpeed);
         }
     }
 
@@ -481,11 +460,12 @@ internal static class PatchRoles_SamuraiPowerDash
 #else
             Damageable enemy = target != null ? target.GetComponent<Damageable>() : null;
 #endif
-            bool valid = enemy != null && enemy.IsDamagedBy(DamageSource.Knight);
 #if IL2CPP
-            float dx = valid ? Il2CppFastRead.Position(target.transform).x - Il2CppFastRead.Position(knight.transform).x : 0f;
+            bool valid = Il2CppFastRead.IsLive(enemy) && enemy.IsDamagedBy(DamageSource.Knight);
+            float dx = valid ? Il2CppFastRead.GameObjectPosition(target).x - Il2CppFastRead.ComponentPosition(knight).x : 0f;
             if (!valid || MathF.Abs(dx) < 1.5f || MathF.Abs(dx) > TriggerRange)
 #else
+            bool valid = enemy != null && enemy.IsDamagedBy(DamageSource.Knight);
             float dx = valid ? target.transform.position.x - knight.transform.position.x : 0f;
             if (!valid || Mathf.Abs(dx) < 1.5f || Mathf.Abs(dx) > TriggerRange)
 #endif
@@ -526,9 +506,14 @@ internal static class PatchRoles_SamuraiPowerDash
     {
         try
         {
+#if IL2CPP
+            if (!TryKnightId(knight, out int id)) return false;
+#else
             if (knight == null || knight.gameObject == null) return false;
+            int id = knight.gameObject.GetInstanceID();
+#endif
             if (SamuraiChoreoMotion.IsChoreoActive(knight)) return true;
-            return Actors.TryGetValue(knight.gameObject.GetInstanceID(), out ActorState a) &&
+            return Actors.TryGetValue(id, out ActorState a) &&
                 Same(a.Owner, knight) && a.Motion != null;
         }
         catch (Exception e) { Log("has-motion", e); return true; }
@@ -537,10 +522,7 @@ internal static class PatchRoles_SamuraiPowerDash
     internal static void OnKnightDisabled(Knight knight)
     {
 #if IL2CPP
-        if (ReferenceEquals(knight, null)) return;
-        bool known = TryKnightId(knight, out int id);
-        KnightRoots.Remove(knight.Pointer);
-        if (!known) return;
+        if (!TryKnightId(knight, out int id)) return;
 #else
         if (knight == null || knight.gameObject == null) return;
         int id = knight.gameObject.GetInstanceID();

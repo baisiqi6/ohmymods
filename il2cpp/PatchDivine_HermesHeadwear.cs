@@ -185,7 +185,9 @@ internal static class PatchDivine_HermesHeadwear
 
         try
         {
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+            float now = FrameWorldContext.TimeNow;
+#elif IL2CPP
             float now = Il2CppFastRead.TimeNow();
 #else
             float now = Time.time;
@@ -902,7 +904,11 @@ internal static class PatchDivine_HermesHeadwear
             if (now < state.NextApplyAt) continue;
 
             FriendlyTroll troll = state.Troll;
+#if IL2CPP
+            if (Il2CppFastRead.ComponentGameObjectObjectPtr(troll) == IntPtr.Zero)
+#else
             if (troll == null || SafeGameObject(troll) == null)
+#endif
             {
                 state.InVisualQueue = false;
                 VisualQueue.RemoveAt(i);
@@ -1164,8 +1170,13 @@ internal static class PatchDivine_HermesHeadwear
                     bool live;
                     try
                     {
+#if IL2CPP
+                        live = Il2CppFastRead.ComponentGameObjectObjectPtr(troll) != IntPtr.Zero
+                            && GreekBankScope.IsInCurrentLayer(troll);
+#else
                         live = troll != null && SafeGameObject(troll) != null
                             && GreekBankScope.IsInCurrentLayer(troll);
+#endif
                     }
                     catch (Exception e)
                     {
@@ -1206,10 +1217,10 @@ internal static class PatchDivine_HermesHeadwear
                 bool active;
                 try
                 {
-                    GameObject owner = SafeGameObject(troll);
 #if IL2CPP
-                    active = owner != null && Il2CppFastRead.ActiveInHierarchy(owner);
+                    active = Il2CppFastRead.ComponentActiveInHierarchy(troll);
 #else
+                    GameObject owner = SafeGameObject(troll);
                     active = owner != null && owner.activeInHierarchy;
 #endif
                 }
@@ -1345,9 +1356,15 @@ internal static class PatchDivine_HermesHeadwear
     {
         try
         {
+#if IL2CPP
+            Managers managers = Il2CppFastRead.ManagersInst();
+            World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+            return Il2CppFastRead.IsLive(world) ? world.Pointer : IntPtr.Zero;
+#else
             Managers managers = Managers.Inst;
             World world = managers != null ? managers.world : null;
             return world != null ? world.Pointer : IntPtr.Zero;
+#endif
         }
         catch (Exception e)
         {
@@ -1788,7 +1805,11 @@ internal static class PatchDivine_HermesHeadwear
     {
         try
         {
+#if IL2CPP
+            return Il2CppFastRead.HasWorldAuth();
+#else
             return NetworkBigBoss.HasWorldAuth;
+#endif
         }
         catch (Exception e)
         {
@@ -1801,7 +1822,11 @@ internal static class PatchDivine_HermesHeadwear
     {
         try
         {
+#if IL2CPP
+            return Il2CppFastRead.IsOnline();
+#else
             return NetworkBigBoss.IsOnline;
+#endif
         }
         catch (Exception e)
         {
@@ -1814,7 +1839,11 @@ internal static class PatchDivine_HermesHeadwear
     {
         try
         {
+#if IL2CPP
+            return Il2CppFastRead.IsClientPresent();
+#else
             return NetworkBigBoss.IsClientPresent;
+#endif
         }
         catch (Exception e)
         {
@@ -1827,7 +1856,11 @@ internal static class PatchDivine_HermesHeadwear
     {
         try
         {
+#if IL2CPP
+            return Il2CppFastRead.HasClientCaughtUp();
+#else
             return NetworkBigBoss.HasClientCaughtUp;
+#endif
         }
         catch (Exception e)
         {
@@ -1866,10 +1899,18 @@ internal static class PatchDivine_HermesHeadwear
 
     private static int SafeInstanceId(GameObject gameObject)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(gameObject)) return 0;
+#else
         if (gameObject == null) return 0;
+#endif
         try
         {
+#if IL2CPP
+            return Il2CppFastRead.InstanceId(gameObject);
+#else
             return gameObject.GetInstanceID();
+#endif
         }
         catch (Exception e)
         {

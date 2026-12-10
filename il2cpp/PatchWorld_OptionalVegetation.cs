@@ -301,7 +301,11 @@ internal static class PatchWorld_OptionalVegetation
             _nextReclaimAudit = now + 0.25f;
 #else
             World world = CurrentWorld();
+#if IL2CPP
+            Reclaim(world, Il2CppFastRead.IsLive(world) && DenseRequested(world));
+#else
             Reclaim(world, world != null && DenseRequested(world));
+#endif
 #endif
         }
         catch (Exception error)
@@ -750,10 +754,17 @@ internal static class PatchWorld_OptionalVegetation
             if (current == null) return Liveness.Deferred; // 关卡切换中：无法核对，保留所有权
 #endif
             if (current.Pointer != record.WorldPointer) return Liveness.Gone; // 已换 world：旧对象不再触碰
+#if IL2CPP
+            if (record.Grass.Pointer != record.GrassPointer || Il2CppFastRead.InstanceId(record.Grass) != record.GrassId)
+                return Liveness.Gone;
+            if (record.Thicket.Pointer != record.ThicketPointer || Il2CppFastRead.InstanceId(record.Thicket) != record.ThicketId)
+                return Liveness.Gone;
+#else
             if (record.Grass.Pointer != record.GrassPointer || record.Grass.GetInstanceID() != record.GrassId)
                 return Liveness.Gone;
             if (record.Thicket.Pointer != record.ThicketPointer || record.Thicket.GetInstanceID() != record.ThicketId)
                 return Liveness.Gone;
+#endif
             GameObject live = record.Grass._thicket;
 #if IL2CPP
             if (!Il2CppFastRead.IsLive(live)) return Liveness.Gone; // 原生已回收
@@ -825,19 +836,19 @@ internal static class PatchWorld_OptionalVegetation
 #if IL2CPP
             if (!Il2CppFastRead.HasWorldAuth()) return false; // authority 未知时保留所有权，等回来后继续
             if (!Il2CppFastRead.IsLive(current) || current.Pointer != record.WorldPointer) return false;
-            GameObject layer = Il2CppFastRead.IsLive(current.gameLayer) ? current.gameLayer.gameObject : null;
+            Transform layer = current.gameLayer;
+            if (Il2CppFastRead.ComponentGameObjectObjectPtr(layer) == IntPtr.Zero
+                || Il2CppFastRead.ComponentGameObjectObjectPtr(record.Grass) == IntPtr.Zero
+                || !Il2CppFastRead.IsLive(record.Thicket)) return false;
+            int scene = Il2CppFastRead.ComponentSceneHandle(layer);
+            return Il2CppFastRead.ComponentSceneHandle(record.Grass) == scene
+                && Il2CppFastRead.SceneHandle(record.Thicket) == scene;
 #else
             if (!NetworkBigBoss.HasWorldAuth) return false; // authority 未知时保留所有权，等回来后继续
             if (current == null || current.Pointer != record.WorldPointer) return false;
             GameObject layer = current.gameLayer != null ? current.gameLayer.gameObject : null;
-#endif
             GameObject grassObject = record.Grass.gameObject;
             GameObject thicketObject = record.Thicket;
-#if IL2CPP
-            if (!Il2CppFastRead.IsLive(layer) || !Il2CppFastRead.IsLive(grassObject) || !Il2CppFastRead.IsLive(thicketObject)) return false;
-            return Il2CppFastRead.SceneHandle(grassObject) == Il2CppFastRead.SceneHandle(layer)
-                && Il2CppFastRead.SceneHandle(thicketObject) == Il2CppFastRead.SceneHandle(layer);
-#else
             if (layer == null || grassObject == null || thicketObject == null) return false;
             return grassObject.scene.handle == layer.scene.handle
                 && thicketObject.scene.handle == layer.scene.handle;
@@ -1251,10 +1262,11 @@ internal static class PatchWorld_OptionalVegetation
     {
         try
         {
-            Managers managers = Managers.Inst;
 #if IL2CPP
+            Managers managers = Il2CppFastRead.ManagersInst();
             return Il2CppFastRead.IsLive(managers) ? managers.world : null;
 #else
+            Managers managers = Managers.Inst;
             return managers != null ? managers.world : null;
 #endif
         }
@@ -1269,7 +1281,7 @@ internal static class PatchWorld_OptionalVegetation
     {
         World current = CurrentWorld();
 #if IL2CPP
-        return current != null && Il2CppFastRead.IsLive(world) && current.Pointer == world.Pointer;
+        return Il2CppFastRead.IsLive(current) && Il2CppFastRead.IsLive(world) && current.Pointer == world.Pointer;
 #else
         return current != null && world != null && current.Pointer == world.Pointer;
 #endif

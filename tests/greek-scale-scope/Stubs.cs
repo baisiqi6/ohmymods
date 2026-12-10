@@ -12,7 +12,14 @@ namespace UnityEngine
   public Object(){Pointer=(IntPtr)Id;}
   public int GetInstanceID(){if(++IdCalls==FailIdAtCall)throw new InvalidOperationException("identity transient");if(Invalid)throw new InvalidOperationException("destroyed");return Id;}
  }
- public class Component:Object {public GameObject gameObject; public Transform transform=>gameObject.transform;public T GetComponent<T>()where T:Component=>gameObject.GetComponent<T>();}
+ public class Component:Object
+ {
+  GameObject owner;
+  public int GameObjectReads;
+  public GameObject gameObject { get { GameObjectReads++; return owner; } set => owner=value; }
+  public Transform transform=>gameObject.transform;
+  public T GetComponent<T>()where T:Component=>gameObject.GetComponent<T>();
+ }
  public class GameObject:Object
  {
   public string name; public bool activeInHierarchy=true; public Scene scene=new(){valid=true};public Transform transform;readonly List<Component> components=new();

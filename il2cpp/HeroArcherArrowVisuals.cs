@@ -540,7 +540,13 @@ internal static class HeroArcherArrowVisuals
             if (receipt == null || receipt.NextRetry > now) continue;
             try
             {
-                if (receipt.Renderer == null || receipt.Renderer.gameObject == null)
+#if IL2CPP
+                var root = Il2CppFastRead.IsLive(receipt.Renderer) ? receipt.Renderer.gameObject : null;
+                if (!Il2CppFastRead.IsLive(root))
+#else
+                var root = receipt.Renderer != null ? receipt.Renderer.gameObject : null;
+                if (root == null)
+#endif
                 {
                     // 箭/renderer 已销毁：外观侧无处可写（视为了结），但碰撞账本可能还活着——
                     // 照样过归还缝合点，绝不因为视觉侧消失就丢掉仍活动的物理 pair。
@@ -549,10 +555,10 @@ internal static class HeroArcherArrowVisuals
                     continue;
                 }
                 bool despawned = false;
-#if BIE && IL2CPP && !ANDROID
-                try { despawned = !Il2CppFastRead.ActiveSelf(receipt.Renderer.gameObject); }
+#if IL2CPP
+                try { despawned = !Il2CppFastRead.ActiveSelf(root); }
 #else
-                try { despawned = !receipt.Renderer.gameObject.activeSelf; }
+                try { despawned = !root.activeSelf; }
 #endif
                 catch (Exception) { Backoff(i); continue; }           // 读不到激活状态 = 未知：保留外观 + 退避重试
                 if (despawned || !enabled || !hasWorld
@@ -868,12 +874,20 @@ internal static class HeroArcherArrowVisuals
     /// <summary>每次写外观前复核回执原身份（renderer 指针 → 其 GO 指针 + GO InstanceID）。</summary>
     private static OwnerCheck CheckOwner(Receipt receipt)
     {
+#if !IL2CPP
         if (receipt.Renderer == null || receipt.Renderer.gameObject == null) return OwnerCheck.Different;
+#endif
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(receipt.Renderer) || receipt.Renderer.Pointer != receipt.RendererPtr) return OwnerCheck.Different;
+            if (Il2CppFastRead.ComponentGameObjectObjectPtr(receipt.Renderer) != receipt.GoPtr) return OwnerCheck.Different;
+            if (Il2CppFastRead.ComponentGameObjectInstanceId(receipt.Renderer) != receipt.GoId) return OwnerCheck.Different;
+#else
             if (receipt.Renderer.Pointer != receipt.RendererPtr) return OwnerCheck.Different;
             if (receipt.Renderer.gameObject.Pointer != receipt.GoPtr) return OwnerCheck.Different;
             if (receipt.Renderer.gameObject.GetInstanceID() != receipt.GoId) return OwnerCheck.Different;
+#endif
             return OwnerCheck.Match;
         }
         catch (Exception) { return OwnerCheck.Unknown; }
@@ -940,11 +954,19 @@ internal static class HeroArcherArrowVisuals
     {
         goPtr = IntPtr.Zero;
         goId = 0;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(gameObject)) return false;
+#else
         if (gameObject == null) return false;
+#endif
         try
         {
             goPtr = gameObject.Pointer;
+#if IL2CPP
+            goId = Il2CppFastRead.InstanceId(gameObject);
+#else
             goId = gameObject.GetInstanceID();
+#endif
             return goPtr != IntPtr.Zero && goId != 0;
         }
         catch (Exception) { return false; }
@@ -955,7 +977,11 @@ internal static class HeroArcherArrowVisuals
     {
         try
         {
+#if IL2CPP
+            return Il2CppFastRead.IsLive(gameObject) && gameObject.Pointer == goPtr && Il2CppFastRead.InstanceId(gameObject) == goId;
+#else
             return gameObject != null && gameObject.Pointer == goPtr && gameObject.GetInstanceID() == goId;
+#endif
         }
         catch (Exception) { return false; }
     }

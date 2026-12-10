@@ -493,14 +493,14 @@ internal static partial class WorldConfigProfiles
 #if IL2CPP
 #if BIE && IL2CPP && !ANDROID
         bool captured = !fromGameplayLoad && FrameWorldContext.Frame >= 0;
-        var managers = captured ? FrameWorldContext.Managers : Managers.Inst;
+        var managers = captured ? FrameWorldContext.Managers : Il2CppFastRead.ManagersInst();
         bool managersLive = Il2CppFastRead.IsLive(managers);
         if (!managersLive && !fromGameplayLoad) _inGameplayLoad = false;
         var world = captured ? FrameWorldContext.World : (managersLive ? managers.world : null);
         var game = captured ? FrameWorldContext.Game : (managersLive ? managers.game : null);
         int frame = captured ? FrameWorldContext.FrameCount : Il2CppFastRead.FrameCount();
 #else
-        var managers = Managers.Inst;
+        var managers = Il2CppFastRead.ManagersInst();
         bool managersLive = Il2CppFastRead.IsLive(managers);
         if (!managersLive && !fromGameplayLoad) _inGameplayLoad = false;
         var world = managersLive ? managers.world : null;
@@ -510,8 +510,7 @@ internal static partial class WorldConfigProfiles
         IntPtr managersPtr = managersLive ? managers.Pointer : IntPtr.Zero;
         IntPtr worldPtr = Il2CppFastRead.IsLive(world) ? world.Pointer : IntPtr.Zero;
         IntPtr gamePtr = Il2CppFastRead.IsLive(game) ? game.Pointer : IntPtr.Zero;
-        int sceneHandle = managersLive && Il2CppFastRead.IsLive(managers.gameObject)
-            ? Il2CppFastRead.SceneHandle(managers.gameObject) : 0;
+        int sceneHandle = managersLive ? Il2CppFastRead.ComponentSceneHandle(managers) : 0;
         var source = (managersPtr, worldPtr, gamePtr, sceneHandle);
         if (_mainSceneCached && _mainSceneSource == source
             && (_mainSceneActive || (frame > 0 && unchecked((uint)(frame - _mainSceneCheckedFrame)) < 10u)))

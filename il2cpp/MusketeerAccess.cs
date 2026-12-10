@@ -4,7 +4,21 @@ namespace KingdomEnhancedMod;
 
 internal static class MusketeerAccess
 {
-    internal static Transform World { get { try { return Managers.Inst?.world?.gameLayer; } catch { return null; } } }
+    internal static Transform World
+    {
+        get
+        {
+            try
+            {
+#if IL2CPP
+                return Il2CppFastRead.ManagersInst()?.world?.gameLayer;
+#else
+                return Managers.Inst?.world?.gameLayer;
+#endif
+            }
+            catch { return null; }
+        }
+    }
     internal static bool TrackAllowed
     {
 #if IL2CPP
@@ -20,12 +34,29 @@ internal static class MusketeerAccess
             try
             {
                 if (!Enabled || !(Il2CppFastRead.TimeScale() > 0f)) return false;
-                var game = Managers.Inst.game;
+                var game = Il2CppFastRead.ManagersInst()?.game;
                 return Il2CppFastRead.IsLive(game) && game.state == Game.State.Playing;
             }
             catch { return false; }
         } }
-    internal static bool InWorld(Component component) { try { return Il2CppFastRead.IsLive(component) && InWorld(component.gameObject); } catch { return false; } }
+    internal static bool InWorld(Component component)
+    {
+        try
+        {
+            if (!Il2CppFastRead.IsLive(component) || !Il2CppFastRead.ComponentActiveInHierarchy(component)) return false;
+            var layer = World;
+            if (!Il2CppFastRead.IsLive(layer)) return false;
+#if BIE && !ANDROID
+            var layerObject = FrameWorldContext.LiveLayerRoot(layer);
+#else
+            var layerObject = layer.gameObject;
+#endif
+            return Il2CppFastRead.IsLive(layerObject) && Il2CppFastRead.ActiveInHierarchy(layerObject)
+                && Il2CppFastRead.ComponentSceneHandle(component) == Il2CppFastRead.SceneHandle(layerObject)
+                && Il2CppFastRead.ComponentIsInLayer(component, layer);
+        }
+        catch { return false; }
+    }
 #else
     internal static bool Playing { get { try { return Enabled && Time.timeScale > 0f && Managers.Inst.game != null && Managers.Inst.game.state == Game.State.Playing; } catch { return false; } } }
     internal static bool InWorld(Component component) { try { return component != null && InWorld(component.gameObject); } catch { return false; } }
@@ -55,7 +86,8 @@ internal static class MusketeerAccess
 #endif
             return Il2CppFastRead.IsLive(layerObject) && Il2CppFastRead.ActiveInHierarchy(layerObject)
                 && Il2CppFastRead.SceneHandle(root) == Il2CppFastRead.SceneHandle(layerObject)
-                && Il2CppFastRead.TransformIsChildOf(transform ?? root.transform, layer);
+                && (ReferenceEquals(transform, null) ? Il2CppFastRead.GameObjectIsInLayer(root, layer)
+                    : Il2CppFastRead.TransformIsInLayer(transform, layer));
         }
         catch { return false; }
     }

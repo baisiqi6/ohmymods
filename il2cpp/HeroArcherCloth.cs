@@ -109,6 +109,7 @@ internal static class HeroArcherCloth
         internal Mesh[] Meshes = new Mesh[ChainCount];
         internal MeshFilter[] Filters = new MeshFilter[ChainCount];
         internal MeshRenderer[] Renderers = new MeshRenderer[ChainCount];
+        internal GameObject[] ChainObjects = new GameObject[ChainCount];
         internal Il2CppStructArray<Vector3>[] Vertices = new Il2CppStructArray<Vector3>[ChainCount];
 #if ANDROID
         /// <summary>建 chain 时的基准顶点色（rgb=调色板像素色、alpha=1）；alpha 变化只原地写 alpha 通道。</summary>
@@ -212,6 +213,7 @@ internal static class HeroArcherCloth
                     int sortingOffset = c == 0 ? PrimarySortingOffset : SecondarySortingOffset;
 
                     GameObject chainObject = new GameObject(ChainName);
+                    handle.ChainObjects[c] = chainObject;
                     Transform chainTransform = chainObject.transform;
                     chainTransform.SetParent(rootTransform, false);
                     chainTransform.localPosition = new Vector3(
@@ -418,6 +420,7 @@ internal static class HeroArcherCloth
                 handle.Meshes[c] = null;
                 handle.Filters[c] = null;
                 handle.Renderers[c] = null;
+                handle.ChainObjects[c] = null;
                 handle.Vertices[c] = null;
                 handle.RasterRows[c] = null;
                 handle.RasterLeft[c] = null;
@@ -715,7 +718,7 @@ internal static class HeroArcherCloth
         {
             MeshRenderer renderer = handle.Renderers[c];
             if (!IsLive(renderer)) continue;
-            var go = renderer.gameObject;
+            var go = handle.ChainObjects[c]; // An owned renderer cannot move to a different GameObject.
             if (IsLive(go)) SetLayer(go, goLayer);
         }
     }

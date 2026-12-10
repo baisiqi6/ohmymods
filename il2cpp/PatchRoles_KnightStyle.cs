@@ -1330,11 +1330,18 @@ public static class PatchRoles_KnightStyle
     {
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(knight)) return DefaultFollowerAnchorPullback;
+            int id = Il2CppFastRead.ComponentGameObjectInstanceId(knight);
+            if (id == 0 || !States.TryGetValue(id, out KnightStyleState state) || !state.HasStyle)
+                return DefaultFollowerAnchorPullback;
+#else
             if (knight == null || knight.gameObject == null)
                 return DefaultFollowerAnchorPullback;
             if (!States.TryGetValue(knight.gameObject.GetInstanceID(),
                 out KnightStyleState state) || !state.HasStyle)
                 return DefaultFollowerAnchorPullback;
+#endif
             return state.StyleIndex == DeadlandsStyleIndex
                 ? DeadlandsFollowerAnchorPullback
                 : DefaultFollowerAnchorPullback;
@@ -1405,6 +1412,14 @@ public static class PatchRoles_KnightStyle
         styleIndex = -1;
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(knight) || StatesByKnightPointer.Count == 0) return false;
+            IntPtr pointer = knight.Pointer;
+            if (!StatesByKnightPointer.TryGetValue(pointer, out KnightStyleState state)
+                || !state.HasStyle || state.NeedsRederive || state.KnightPointer != pointer
+                || !Il2CppFastRead.IsLive(state.Knight)
+                || state.Knight.m_CachedPtr != knight.m_CachedPtr) return false;
+#else
             if (knight == null || knight.gameObject == null) return false;
             if (!States.TryGetValue(knight.gameObject.GetInstanceID(), out KnightStyleState state)
                 || !state.HasStyle) return false;
@@ -1412,6 +1427,7 @@ public static class PatchRoles_KnightStyle
             // let a stale style record authorize a different Knight instance.
             if (state.Knight == null || state.Knight.Pointer != knight.Pointer
                 || state.NeedsRederive) return false;
+#endif
             styleIndex = state.StyleIndex;
             return styleIndex >= 0 && styleIndex < StyleCount;
         }

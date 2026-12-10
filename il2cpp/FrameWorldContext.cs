@@ -61,7 +61,7 @@ internal static class FrameWorldContext
         try
         {
             int frame = Il2CppFastRead.FrameCount();
-            var managers = Read(static () => Live(global::Managers.Inst));
+            var managers = Read(static () => Live(Il2CppFastRead.ManagersInst()));
             var world = Read(managers, static m => Live(m.world));
             var layer = Read(world, static w => Live(w.gameLayer));
             var root = Read(layer, LiveLayerRoot);
@@ -82,7 +82,7 @@ internal static class FrameWorldContext
                 LayerActive = layerActive,
                 SceneHandle = Read(root, static r => (int?)Il2CppFastRead.SceneHandle(r)),
                 Biome = Read(Il2CppFastRead.BiomeIndex, -1),
-                BorderLoaded = Read(kingdom, static k => k.HasBorderLoaded),
+                BorderLoaded = Read(kingdom, Il2CppFastRead.KingdomHasBorderLoaded),
                 State = Read(game, Il2CppFastRead.GameState, Game.State.Quitting),
                 Time = Read(Il2CppFastRead.TimeNow),
                 Unscaled = Read(Il2CppFastRead.UnscaledTimeNow),
@@ -198,7 +198,7 @@ internal static class FrameWorldContext
     internal static float UnscaledTime => _captured ? _snapshot.Unscaled : Il2CppFastRead.UnscaledTimeNow();
     internal static float DeltaTime => _captured ? _snapshot.Delta : Il2CppFastRead.DeltaTime();
     internal static float TimeScale => _captured ? _snapshot.Scale : Il2CppFastRead.TimeScale();
-    internal static Managers Managers => _captured ? _snapshot.Managers : Read(static () => Live(global::Managers.Inst));
+    internal static Managers Managers => _captured ? _snapshot.Managers : Read(static () => Live(Il2CppFastRead.ManagersInst()));
     internal static World World => _captured ? _snapshot.World : Read(Managers, static m => Live(m.world));
     internal static Game Game => _captured ? _snapshot.Game : Read(Managers, static m => Live(m.game));
     internal static Kingdom Kingdom => _captured ? _snapshot.Kingdom : Read(Managers, static m => Live(m.kingdom));

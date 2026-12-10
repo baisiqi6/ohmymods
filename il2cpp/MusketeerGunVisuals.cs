@@ -70,7 +70,7 @@ internal static class MusketeerGunVisuals
                 Transform transform = cached ? entry.ToolTransform : tool.transform;
                 if (!MusketeerAccess.InWorld(root, transform)) continue;
                 if (!cached && entry != null && (engine != IntPtr.Zero && entry.ToolEnginePointer != IntPtr.Zero
-                        ? engine != entry.ToolEnginePointer : entry.Id != root.GetInstanceID()))
+                        ? engine != entry.ToolEnginePointer : entry.Id != Il2CppFastRead.InstanceId(root)))
                 {
                     if (!Release(entry)) continue;
                     Entries.Remove(key);
@@ -79,7 +79,7 @@ internal static class MusketeerGunVisuals
                 if (entry == null && (entry = CreateEntry(tool, root, transform)) == null) continue;
 #else
 #if IL2CPP
-                if (!Il2CppFastRead.IsLive(tool) || !Il2CppFastRead.IsLive(tool.gameObject) || !MusketeerAccess.InWorld(tool)) continue;
+                if (!MusketeerAccess.InWorld(tool)) continue;
 #else
                 if (tool == null || tool.gameObject == null || !MusketeerAccess.InWorld(tool)) continue;
 #endif
@@ -92,7 +92,12 @@ internal static class MusketeerGunVisuals
                 if (!Entries.TryGetValue(key, out var entry) && (entry = CreateEntry(tool)) == null) continue;
 #endif
                 entry.Seen = _frame;
+#if IL2CPP
+                bool visible = !Il2CppFastRead.DroppablePickedUp(tool) && !Il2CppFastRead.DroppableIsFake(tool)
+                    && Live(entry.Native) && NativeRenderable(entry);
+#else
                 bool visible = !tool.pickedUp && !tool.IsFake() && Live(entry.Native) && NativeRenderable(entry);
+#endif
 #if IL2CPP && !ANDROID
                 SetViewEnabled(entry.View, visible && !entry.Parked);
                 if (!visible) { Restore(entry); continue; }

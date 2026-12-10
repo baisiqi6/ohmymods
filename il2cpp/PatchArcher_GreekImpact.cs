@@ -615,7 +615,7 @@ internal static class PatchArcher_GreekImpact
             if (lease == null || !lease.Active) continue;
             Arrow arrow = lease.Arrow;
 #if IL2CPP
-            bool stale = !Il2CppFastRead.IsLive(arrow) || arrow.gameObject == null || !Il2CppFastRead.ActiveInHierarchy(arrow.gameObject)
+            bool stale = !Il2CppFastRead.ComponentActiveInHierarchy(arrow)
 #else
             bool stale = arrow == null || arrow.gameObject == null || !arrow.gameObject.activeInHierarchy
 #endif

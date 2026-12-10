@@ -206,11 +206,12 @@ internal static class HeavyShieldShopShell
         if (useSnapshot && FrameWorldContext.Frame >= 0)
             return FrameWorldContext.TryGetShopContext(out kingdom, out layer);
 #endif
-        var managers = Managers.Inst;
 #if IL2CPP
+        var managers = Il2CppFastRead.ManagersInst();
         if (!Il2CppFastRead.IsLive(managers) || !Il2CppFastRead.IsLive(managers.game) || !Il2CppFastRead.IsLive(managers.world) || !Il2CppFastRead.IsLive(managers.payables)
             || !Il2CppFastRead.IsLive(managers.kingdom) || !managers.kingdom.HasBorderLoaded || !Il2CppFastRead.IsLive(managers.world.gameLayer)) return false;
 #else
+        var managers = Managers.Inst;
         if (managers == null || managers.game == null || managers.world == null || managers.payables == null
             || managers.kingdom == null || !managers.kingdom.HasBorderLoaded || managers.world.gameLayer == null) return false;
 #endif
@@ -222,9 +223,9 @@ internal static class HeavyShieldShopShell
     {
 #if BIE && !ANDROID
         if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.State;
-        return Managers.Inst.game.state;
+        return Il2CppFastRead.ManagersInst().game.state;
 #else
-        return Il2CppFastRead.GameState(Managers.Inst.game);
+        return Il2CppFastRead.GameState(Il2CppFastRead.ManagersInst().game);
 #endif
     }
 
@@ -233,7 +234,7 @@ internal static class HeavyShieldShopShell
 #if BIE && !ANDROID
         if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.LayerActive(layer);
 #endif
-        return Il2CppFastRead.ActiveInHierarchy(layer.gameObject);
+        return Il2CppFastRead.ComponentActiveInHierarchy(layer);
     }
 
     private static bool ShopOffline(bool useSnapshot)
@@ -423,9 +424,15 @@ internal static class HeavyShieldShopShell
     }
     private static bool IsPlaying()
     {
+#if IL2CPP
+        var managers = Il2CppFastRead.ManagersInst();
+        var game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
+        return Il2CppFastRead.IsLive(game) && game.state == Game.State.Playing;
+#else
         var managers = Managers.Inst;
         var game = managers != null ? managers.game : null;
         return game != null && game.state == Game.State.Playing;
+#endif
     }
     private static bool CanStart(Point point, Player player)
     {
@@ -666,19 +673,20 @@ internal static class HeavyShieldShopShell
         if (_points == null) return;
         foreach (var point in _points)
         {
-            if (point == null || point.Payment.FailedStart != null || !point.Payment.Busy || point.Payment.Unknown || point.Payer == null) continue;
+            if (point == null || point.Payment.FailedStart != null || !point.Payment.Busy || point.Payment.Unknown
+                || !Live(point.Payer)) continue;
             try
             {
                 var payer = point.Payer;
                 bool empty = payer._floatingCurrency != null && payer._floatingCurrency.Count == 0;
-                bool cleared = payer._completingPayable == null;
+                bool cleared = !Live(payer._completingPayable);
                 bool settled = payer._payState != Player.PayState.Completed && payer._payState != Player.PayState.Cancelling
                     && payer._payState != Player.PayState.Transaction;
                 // Native release-button cancellation also goes through DropFloatingCurrency before None.
                 if (point.Payment.Armed && !point.Payment.CancellationRequested && empty && cleared && settled)
                 {
                     var lease = point.Payment.Lease;
-                    if (point.Disabled || point.Payable == null || point.Payable.forceBlockPayment
+                    if (point.Disabled || !Live(point.Payable) || point.Payable.forceBlockPayment
                         || point.Payable.Price != point.Payment.Price
                         || point.Payable.Currency != point.Payment.Currency || !PointHeaderMatches(point)
                         || !HeavyShieldIdentity.ValidatePurchase(in lease))
@@ -690,7 +698,7 @@ internal static class HeavyShieldShopShell
                 }
                 if (point.Payment.CancellationRequested && !point.Payment.CancellationConfirmed && empty && settled)
                     point.Payment.ObserveUnpaidCancellation(true, true, ConfirmUnpaidCancellation, HoldUnknown);
-                if (point.Payment.ObserveSettled(Time.frameCount, empty, cleared, settled)) point.Payer = null;
+                if (point.Payment.ObserveSettled(FrameCountNow(), empty, cleared, settled)) point.Payer = null;
             }
             catch { point.Payment.LatchUnknown("native-settlement-observation-unknown", HoldUnknown); }
         }
@@ -860,7 +868,7 @@ internal static class HeavyShieldShopShell
         var view = HeavyShieldIdentity.GetQuotaView();
         int fixture = !view.MoldUnlocked ? 0 : view.Unknown || view.ShopOccupied
             || (view.LeftOccupied >= view.LeftLimit && view.RightOccupied >= view.RightLimit) ? 5 : 4;
-        if (!view.MoldUnlocked && _points != null && _points[0] != null && _points[0].Payer != null && !_points[0].Payment.Latched)
+        if (!view.MoldUnlocked && _points != null && _points[0] != null && Live(_points[0].Payer) && !_points[0].Payment.Latched)
             fixture = Math.Clamp(_points[0].Payer._floatingCurrency?.Count ?? 0, 0, 3);
         if (fixture != _fixturesFrame && TrySequenceFrame(_shopAtlas, "fixtures", fixture, out int fixtures) && TryLayerSprite(_shopAtlas, fixtures, out var image))
         { _renderers[1].sprite = image; _fixturesFrame = fixture; }
@@ -939,11 +947,17 @@ internal static class HeavyShieldShopShell
     }
     private static void ReconcilePaidBow()
     {
-        if (_paidBow == null || _object == null || _layer == null || IslandSaveData.isSavingGame
+        if (!Live(_paidBow) || !Live(_object) || !Live(_layer) || IslandSaveData.isSavingGame
             || !IsPlaying()) return;
         if (!HeavyShieldIdentity.TryGetPaidBow(_paidBow, out var handle) || !HeavyShieldIdentity.ValidateCareer(in handle)) { _paidBow = null; return; }
+#if IL2CPP
+        if (Il2CppFastRead.ComponentGameObjectObjectPtr(_paidBow) == IntPtr.Zero
+            || !Il2CppFastRead.ComponentIsInLayer(_paidBow, _layer) || Il2CppFastRead.DroppablePickedUp(_paidBow)
+            || _paidBow.friendlyClaimer != null || _paidBow.enemyClaimer != null) return;
+#else
         if (_paidBow.gameObject == null || _paidBow.transform == null || !_paidBow.transform.IsChildOf(_layer)
             || _paidBow.pickedUp || _paidBow.friendlyClaimer != null || _paidBow.enemyClaimer != null) return;
+#endif
         RegisterTypes();
         var marker = _paidBow.GetComponent<HeavyShieldPaidBowVisual>();
         if (marker == null) marker = _paidBow.gameObject.AddComponent<HeavyShieldPaidBowVisual>();
@@ -960,8 +974,14 @@ internal static class HeavyShieldShopShell
     }
     private static bool WithdrawOutsideTerritory()
     {
-        if (Time.unscaledTime < _nextSiteCheck || IslandSaveData.isSavingGame || Time.timeScale <= 0f) return false;
-        _nextSiteCheck = Time.unscaledTime + .5f;
+#if IL2CPP
+        float now = ShopUnscaledTime();
+        if (now < _nextSiteCheck || IslandSaveData.isSavingGame || Il2CppFastRead.TimeScale() <= 0f) return false;
+#else
+        float now = Time.unscaledTime;
+        if (now < _nextSiteCheck || IslandSaveData.isSavingGame || Time.timeScale <= 0f) return false;
+#endif
+        _nextSiteCheck = now + .5f;
         float left = _kingdom.GetBorderSideIntact(Side.Left), right = _kingdom.GetBorderSideIntact(Side.Right);
         if (!float.IsFinite(left) || !float.IsFinite(right) || left > right) return false;
         float width = _shopAtlas == HeavyShieldAtlasId.GreekShopLayers ? 2f
@@ -969,6 +989,22 @@ internal static class HeavyShieldShopShell
         if (HeroShopPlacement.Inside(left, right, _object.transform.position.x, width)) return false;
         Clear("territory-contracted"); _retryAt = 0f; return true;
     }
+    private static bool Live(UnityEngine.Object obj)
+#if IL2CPP
+        => Il2CppFastRead.IsLive(obj);
+#else
+        => obj != null;
+#endif
+
+    private static int FrameCountNow()
+#if BIE && IL2CPP && !ANDROID
+        => FrameWorldContext.FrameCount;
+#elif IL2CPP
+        => Il2CppFastRead.FrameCount();
+#else
+        => Time.frameCount;
+#endif
+
     private static void Log(string message)
     {
         try { KingdomEnhancedPlugin.Instance?.LogSource?.LogInfo("[HeavyShieldShop] " + message); } catch { }

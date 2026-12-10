@@ -230,11 +230,11 @@ internal static class MusketeerRuntime
         try
         {
 #if IL2CPP
-            if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(archer.gameObject)) return false;
+            return MusketeerIdentity.IsUnit(archer);
 #else
             if (archer == null || archer.gameObject == null) return false;
-#endif
             return MusketeerIdentity.IsUnit(archer);
+#endif
         }
         catch (Exception)
         {
@@ -276,7 +276,7 @@ internal static class MusketeerRuntime
         MusketeerUnit unit = Find(archer);
         if (unit == null || !unit.Applied || unit.ClaimLost) return false;
         float now;
-        try { now = Time.time; }
+        try { now = ShotTime(); }
         catch (Exception) { return false; }
         return now >= unit.NextEligibleShotTime;
     }
@@ -290,7 +290,7 @@ internal static class MusketeerRuntime
         MusketeerUnit unit = Find(archer);
         if (unit == null || !unit.Applied) return 0f;
         float now;
-        try { now = Time.time; }
+        try { now = ShotTime(); }
         catch (Exception) { return 0f; }
         float deadline = MusketeerCadence.GateDeadline(now, unit.GateSeconds);
         unit.NextEligibleShotTime = deadline;
@@ -317,8 +317,17 @@ internal static class MusketeerRuntime
     {
         MusketeerUnit unit = Find(archer);
         if (unit == null) return;
-        unit.LastShotTime = Time.time;
+        unit.LastShotTime = ShotTime();
         unit.NextEligibleShotTime = nextEligibleShotTime;
+    }
+
+    private static float ShotTime()
+    {
+#if IL2CPP
+        return Il2CppFastRead.TimeNow();
+#else
+        return Time.time;
+#endif
     }
 
     /// <summary>整体卸载/换世界：归还全部字段、销毁自有克隆与弹丸池、清空表（身份由 identity 模块负责）。</summary>
@@ -383,7 +392,7 @@ internal static class MusketeerRuntime
             }
             Archer archer = unit.Archer;
 #if IL2CPP
-            if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(archer.gameObject) || !SameActor(unit, archer) || !IsMusketeer(archer))
+            if (!Il2CppFastRead.IsLive(archer) || !SameActor(unit, archer) || !IsMusketeer(archer))
 #else
             if (archer == null || archer.gameObject == null || !SameActor(unit, archer) || !IsMusketeer(archer))
 #endif
@@ -408,7 +417,7 @@ internal static class MusketeerRuntime
         {
             Archer archer = Scratch[i];
 #if IL2CPP
-            if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.IsLive(archer.gameObject)) continue;
+            if (!Il2CppFastRead.IsLive(archer)) continue;
 #else
             if (archer == null || archer.gameObject == null) continue;
 #endif
@@ -452,6 +461,17 @@ internal static class MusketeerRuntime
         {
             ArrowAttack baseAttack = unit.BaseAttack;
             ArrowAttack clone = unit.Clone;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(clone) || !Il2CppFastRead.IsLive(baseAttack)) return;
+
+            ArrowAttack current = archer._arrowAttack;
+            if (!Il2CppFastRead.IsLive(current)) return;
+            ArrowAttack activeNow = archer.ActiveArrowAttack;
+            // Do not overwrite the native fire-arrow owner's live redirect.
+            ArrowAttack fire = archer._fireArrowAttack;
+            bool activeLive = Il2CppFastRead.IsLive(activeNow);
+            if (activeLive && Il2CppFastRead.IsLive(fire) && activeNow.Pointer == fire.Pointer) return;
+#else
             if (clone == null || baseAttack == null) return;
 
             ArrowAttack current = archer._arrowAttack;
@@ -459,10 +479,12 @@ internal static class MusketeerRuntime
             ArrowAttack activeNow = archer.ActiveArrowAttack;
             // 火矢 buff（_fireArrowAttack）期间绝不改写 ActiveArrowAttack（原生 buff 拥有该字段）。
             ArrowAttack fire = archer._fireArrowAttack;
-            if (activeNow != null && fire != null && activeNow.Pointer == fire.Pointer) return;
+            bool activeLive = activeNow != null;
+            if (activeLive && fire != null && activeNow.Pointer == fire.Pointer) return;
+#endif
             if (current.Pointer == clone.Pointer)
             {
-                if (activeNow == null || activeNow.Pointer != clone.Pointer) archer.ActiveArrowAttack = clone;
+                if (!activeLive || activeNow.Pointer != clone.Pointer) archer.ActiveArrowAttack = clone;
                 return;
             }
             if (current.Pointer == baseAttack.Pointer && unit.AttackRedirected)
@@ -1235,7 +1257,11 @@ internal static class MusketeerRuntime
         try
         {
             Transform world = MusketeerAccess.World;
+#if IL2CPP
+            return Il2CppFastRead.ComponentGameObjectInstanceId(world);
+#else
             return world != null && world.gameObject != null ? world.gameObject.GetInstanceID() : 0;
+#endif
         }
         catch (Exception)
         {
@@ -1247,11 +1273,19 @@ internal static class MusketeerRuntime
     {
         pointer = IntPtr.Zero;
         goId = 0;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(archer)) return false;
+#else
         if (archer == null || archer.gameObject == null) return false;
+#endif
         try
         {
             pointer = archer.Pointer;
+#if IL2CPP
+            goId = Il2CppFastRead.ComponentGameObjectInstanceId(archer);
+#else
             goId = archer.gameObject.GetInstanceID();
+#endif
         }
         catch (Exception)
         {

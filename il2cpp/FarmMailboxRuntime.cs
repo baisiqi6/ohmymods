@@ -200,7 +200,11 @@ internal static class FarmMailboxRuntime
 #endif
         if (ModConfig.Enabled?.Value != true || Il2CppFastRead.IsOnline() || !Il2CppFastRead.HasWorldAuth())
             return false;
+#if IL2CPP
+        Managers managers = Il2CppFastRead.ManagersInst();
+#else
         Managers managers = Managers.Inst;
+#endif
         if (!Live(managers)) return false;
         Game game = managers.game;
         if (!Live(game)) return false;
@@ -265,7 +269,11 @@ internal static class FarmMailboxRuntime
     }
 
     private static bool Eligible(Farmhouse farm)
+#if IL2CPP
+        => Il2CppFastRead.ComponentActiveInHierarchy(farm) && Il2CppFastRead.ComponentIsInLayer(farm, _layer)
+#else
         => farm != null && farm.gameObject.activeInHierarchy && farm.transform.IsChildOf(_layer)
+#endif
             && FarmMailboxPolicy.IsEligibleFarmhouse(farm.level, farm.isStable);
 
     private static void PruneSlots(bool checkSnapshot)
@@ -633,7 +641,7 @@ internal static class FarmMailboxRuntime
     {
         Player payer = slot.Payer;
         if (slot.Receipt.Payer == 0) return;
-        if (payer != null && payer._payState != Player.PayState.None
+        if (Live(payer) && payer._payState != Player.PayState.None
             && (Same(payer._completingPayable, slot.Payable) || Same(payer.selectedPayable, slot.Payable)))
         {
             if (slot.Receipt.WasConsumedBy(payer.Pointer.ToInt64())) return;

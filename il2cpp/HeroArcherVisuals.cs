@@ -120,7 +120,7 @@ internal static class HeroArcherVisuals
         internal Transform RefTransform, RootTransform, RootParentTransform;
 #if !ANDROID
         internal Transform DepthParent;
-        internal IntPtr DepthParentHandle;
+        internal IntPtr DepthParentObject;
 #endif
         internal int OwnLayer = -1;
 #endif
@@ -346,7 +346,7 @@ internal static class HeroArcherVisuals
         try
         {
 #if IL2CPP
-            var managers = Managers.Inst;
+            var managers = Il2CppFastRead.ManagersInst();
             var world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
             gameLayer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
 #else
@@ -619,8 +619,13 @@ internal static class HeroArcherVisuals
             state.NextWindSample = now + .25f;
             try
             {
+#if IL2CPP
+                var world = Il2CppFastRead.ManagersInst()?.world;
+                float raw = Il2CppFastRead.IsLive(world) ? world.WindSpeedCapped(worldPosition) : 0f;
+#else
                 var world = Managers.Inst != null ? Managers.Inst.world : null;
                 float raw = world != null ? world.WindSpeedCapped(worldPosition) : 0f;
+#endif
                 if (!float.IsFinite(raw)) raw = 0f;
                 float mapped = raw / (1f + Mathf.Abs(raw)); // Visual strength only, not meters/second.
                 state.WindDrive += (mapped - state.WindDrive) * .4f;
@@ -1399,11 +1404,11 @@ internal static class HeroArcherVisuals
 
     private static bool IndependentDepth(VisualState state, Transform target)
     {
-        IntPtr handle = Il2CppFastRead.TransformParentHandle(target);
-        if (handle == IntPtr.Zero || handle != state.DepthParentHandle || !Il2CppFastRead.IsLive(state.DepthParent))
+        bool verified = Il2CppFastRead.TryTransformParentObjectPtr(target, out IntPtr parentObject);
+        if (!verified || parentObject != state.DepthParentObject || !Il2CppFastRead.IsLive(state.DepthParent))
         {
-            state.DepthParent = target.parent;
-            state.DepthParentHandle = handle;
+            state.DepthParent = verified && parentObject == IntPtr.Zero ? null : target.parent;
+            state.DepthParentObject = verified ? parentObject : IntPtr.Zero;
         }
         Transform parent = state.DepthParent;
         if (!Il2CppFastRead.IsLive(parent) || parent.m_CachedPtr == IntPtr.Zero) return false;
@@ -1444,7 +1449,7 @@ internal static class HeroArcherVisuals
 #if IL2CPP
             if (!Il2CppFastRead.IsLive(archer) || !HeroArcherRuntime.IsHero(archer)
                 || !Il2CppFastRead.BehaviourEnabled(archer) || archer.harmless) return false;
-            var kingdom = Managers.Inst?.kingdom;
+            var kingdom = Il2CppFastRead.ManagersInst()?.kingdom;
             if (!Il2CppFastRead.IsLive(kingdom) || !Il2CppFastRead.KingdomIsDaytime(kingdom)) return false;
             if (Il2CppFastRead.IsLive(archer._shootingTarget) || Il2CppFastRead.IsLive(archer._huntingTarget)) return false;
             if (Il2CppFastRead.IsLive(archer._knight) || Il2CppFastRead.IsLive(archer.GetFormation())
@@ -1484,7 +1489,7 @@ internal static class HeroArcherVisuals
         {
 #if IL2CPP
             if (Il2CppFastRead.TimeScale() <= 0f || Il2CppFastRead.IsSavingGame()) return 0f;
-            var game = Managers.Inst?.game;
+            var game = Il2CppFastRead.ManagersInst()?.game;
             return Il2CppFastRead.IsLive(game) && Il2CppFastRead.GameState(game) == Game.State.Playing
                 ? Il2CppFastRead.DeltaTime() : 0f;
 #else
@@ -1642,7 +1647,11 @@ internal static class HeroArcherVisuals
 
     private static int SafeGoId(Archer archer)
     {
+#if IL2CPP
+        try { return Il2CppFastRead.ComponentGameObjectInstanceId(archer); }
+#else
         try { return archer.gameObject != null ? archer.gameObject.GetInstanceID() : 0; }
+#endif
         catch (Exception) { return 0; }
     }
 

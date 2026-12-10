@@ -148,13 +148,14 @@ public static class PatchRoles_Hermit
         int scene = FrameWorldContext.SceneHandle(layer);
         Game.State state = FrameWorldContext.State;
 #else
-        Managers managers = Managers.Inst;
 #if IL2CPP
+        Managers managers = Il2CppFastRead.ManagersInst();
         World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
         Game game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
         Transform layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
         if (!Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(game) || !Il2CppFastRead.IsLive(layer)) return false;
 #else
+        Managers managers = Managers.Inst;
         World world = managers != null ? managers.world : null;
         Game game = managers != null ? managers.game : null;
         Transform layer = world != null ? world.gameLayer : null;
@@ -162,7 +163,7 @@ public static class PatchRoles_Hermit
 #endif
         IntPtr worldPtr = world.Pointer, layerPtr = layer.Pointer;
 #if IL2CPP
-        int scene = Il2CppFastRead.SceneHandle(layer.gameObject);
+        int scene = Il2CppFastRead.ComponentSceneHandle(layer);
 #else
         int scene = layer.gameObject.scene.handle;
 #endif
@@ -188,9 +189,11 @@ public static class PatchRoles_Hermit
         if (!hasScope) return true;
         GameObject go = receipt.Object;
 #if IL2CPP
-        bool inScope = Il2CppFastRead.SceneHandle(go) == scope.Scene && go.transform.IsChildOf(scope.Layer);
+        int scene = Il2CppFastRead.SceneHandle(go);
+        bool inScope = scene == scope.Scene && Il2CppFastRead.ComponentIsInLayer(receipt.Droppable, scope.Layer);
 #else
-        bool inScope = go.scene.handle == scope.Scene && go.transform.IsChildOf(scope.Layer);
+        int scene = go.scene.handle;
+        bool inScope = scene == scope.Scene && go.transform.IsChildOf(scope.Layer);
 #endif
         if (receipt.Bound)
         {
@@ -201,11 +204,7 @@ public static class PatchRoles_Hermit
         {
 #if !ANDROID
             // Pool enable can precede parenting. A different loaded scene is already outside this world.
-#if IL2CPP
-            if (Il2CppFastRead.SceneHandle(go) != scope.Scene) return false;
-#else
-            if (go.scene.handle != scope.Scene) return false;
-#endif
+            if (scene != scope.Scene) return false;
 #else
             // ANDROID：scene 不同不是离开世界的证明（池可能在跨 scene parent 之前 enable）；不早退。
             // 未 inScope 只保留真实 identity receipt 且零 policy 写，首次真实 scene+layer 相符才 Bound。
@@ -254,10 +253,19 @@ public static class PatchRoles_Hermit
         return droppable != null && hermit != null && go != null
 #endif
             && droppable.Pointer == receipt.DroppablePtr && hermit.Pointer == receipt.HermitPtr
-            && go.Pointer == receipt.ObjectPtr && droppable.GetInstanceID() == receipt.DroppableId
+            && go.Pointer == receipt.ObjectPtr
+#if IL2CPP
+            && Il2CppFastRead.InstanceId(droppable) == receipt.DroppableId
+            && Il2CppFastRead.InstanceId(hermit) == receipt.HermitId
+            && Il2CppFastRead.InstanceId(go) == receipt.ObjectId
+            && Il2CppFastRead.ComponentGameObjectObjectPtr(droppable) == receipt.ObjectPtr
+            && Il2CppFastRead.ComponentGameObjectObjectPtr(hermit) == receipt.ObjectPtr;
+#else
+            && droppable.GetInstanceID() == receipt.DroppableId
             && hermit.GetInstanceID() == receipt.HermitId && go.GetInstanceID() == receipt.ObjectId
             && droppable.gameObject != null && droppable.gameObject.Pointer == receipt.ObjectPtr
             && hermit.gameObject != null && hermit.gameObject.Pointer == receipt.ObjectPtr;
+#endif
     }
 
     private static void LogFailure(Exception ex)

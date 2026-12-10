@@ -482,11 +482,12 @@ internal static class HeroShop
         if (useSnapshot && FrameWorldContext.Frame >= 0)
             return FrameWorldContext.TryGetShopContext(out kingdom, out layer);
 #endif
-        var managers = Managers.Inst;
 #if IL2CPP
+        var managers = Il2CppFastRead.ManagersInst();
         if (!Il2CppFastRead.IsLive(managers) || !Il2CppFastRead.IsLive(managers.game) || !Il2CppFastRead.IsLive(managers.world) || !Il2CppFastRead.IsLive(managers.payables)
             || !Il2CppFastRead.IsLive(managers.kingdom) || !managers.kingdom.HasBorderLoaded || !Il2CppFastRead.IsLive(managers.world.gameLayer)) return false;
 #else
+        var managers = Managers.Inst;
         if (managers == null || managers.game == null || managers.world == null || managers.payables == null
             || managers.kingdom == null || !managers.kingdom.HasBorderLoaded || managers.world.gameLayer == null) return false;
 #endif
@@ -499,9 +500,9 @@ internal static class HeroShop
     {
 #if BIE && !ANDROID
         if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.State;
-        return Managers.Inst.game.state;
+        return Il2CppFastRead.ManagersInst().game.state;
 #else
-        return Il2CppFastRead.GameState(Managers.Inst.game);
+        return Il2CppFastRead.GameState(Il2CppFastRead.ManagersInst().game);
 #endif
     }
 
@@ -510,7 +511,7 @@ internal static class HeroShop
 #if BIE && !ANDROID
         if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.LayerActive(layer);
 #endif
-        return Il2CppFastRead.ActiveInHierarchy(layer.gameObject);
+        return Il2CppFastRead.ComponentActiveInHierarchy(layer);
     }
 
     private static bool ShopOffline(bool useSnapshot)
@@ -557,8 +558,15 @@ internal static class HeroShop
         {
             // Payment is served only in the policy's Active outcome: same world, playing, valid
             // header. A Menu pause retains the shop but never re-enables payment.
+#if IL2CPP
+            if (_clearing || _retiring || !Il2CppFastRead.IsLive(_object)
+                || !Il2CppFastRead.IsLive(_payable) || !Il2CppFastRead.IsLive(_owner)
+                || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame)
+#else
             if (_clearing || _retiring || _object == null || _payable == null || _owner == null
-                || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame) || !HeroRecruitment.CanPurchaseObserved(observeFrame)) return false;
+                || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame)
+#endif
+                || !HeroRecruitment.CanPurchaseObserved(observeFrame)) return false;
             return HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame));
         }
         catch { return false; }
@@ -725,14 +733,27 @@ internal static class HeroShop
 
     private static bool HeaderMatches()
     {
-        if (_postbox == null || NetworkPostbox.Instance == null || _postbox.Pointer != NetworkPostbox.Instance.Pointer
-            || _header == null || _object == null || _payable == null
-            || _payable.parentHeaderRef == null || _payable.parentHeaderRef.Pointer != _header.Pointer
-            || _header.referencedGO == null || _header.referencedGO.Pointer != _object.Pointer
-            || _header.NetID == 0 || _header.RemoteMethodList == null || _header.RemoteMethodList.Count < 3) return false;
+        if (_postbox == null) return false;
+        var postbox = NetworkPostbox.Instance;
+        if (postbox == null || _postbox.Pointer != postbox.Pointer || _header == null) return false;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(_object) || !Il2CppFastRead.IsLive(_payable)) return false;
+#else
+        if (_object == null || _payable == null) return false;
+#endif
+        var parent = _payable.parentHeaderRef;
+        if (parent == null || parent.Pointer != _header.Pointer) return false;
+        var referenced = _header.referencedGO;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(referenced) || referenced.Pointer != _object.Pointer) return false;
+#else
+        if (referenced == null || referenced.Pointer != _object.Pointer) return false;
+#endif
+        var id = _header.NetID;
+        if (id == 0 || _header.RemoteMethodList == null || _header.RemoteMethodList.Count < 3) return false;
         return _postbox.MasterSemiCRPCHLookup.TryGetValue(_object, out var found)
             && found != null && found.Pointer == _header.Pointer
-            && _postbox.SemiStaticObjects.TryGetValue(_header.NetID, out var indexed)
+            && _postbox.SemiStaticObjects.TryGetValue(id, out var indexed)
             && indexed != null && indexed.Pointer == _header.Pointer;
     }
 
@@ -950,15 +971,25 @@ internal static class HeroShop
     private static void UpdateV2Visuals()
     {
         if (_v2 == null) return;
-        _v2.TickMerchant(Time.time);
+#if BIE && IL2CPP && !ANDROID
+        float time = FrameWorldContext.TimeNow;
+        float unscaled = FrameWorldContext.UnscaledTime;
+#elif IL2CPP
+        float time = Il2CppFastRead.TimeNow();
+        float unscaled = Il2CppFastRead.UnscaledTimeNow();
+#else
+        float time = Time.time;
+        float unscaled = Time.unscaledTime;
+#endif
+        _v2.TickMerchant(time);
         // Keep the existing read-only seat sampling cadence; the recruitment owner supplies context.
-        if (Time.unscaledTime >= _nextV2StateAt)
+        if (unscaled >= _nextV2StateAt)
         {
-            _nextV2StateAt = Time.unscaledTime + .25f;
+            _nextV2StateAt = unscaled + .25f;
             _leftV2State = HeroShopBannerVisuals.VisualState(HeroRecruitment.GetShopSeatState(-1), HeroRecruitment.HasFallenSeat(-1));
             _rightV2State = HeroShopBannerVisuals.VisualState(HeroRecruitment.GetShopSeatState(1), HeroRecruitment.HasFallenSeat(1));
         }
-        _v2.TickHero(_leftV2State, _rightV2State, Time.time);
+        _v2.TickHero(_leftV2State, _rightV2State, time);
     }
 
     private static bool LoadArt()

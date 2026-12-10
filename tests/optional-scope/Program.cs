@@ -1,6 +1,14 @@
 using KingdomEnhancedMod;
 using UnityEngine;
 public class BiomeHolder { public static BiomeHolder Inst; public int BiomeIndex; }
+namespace KingdomEnhancedMod
+{
+    // The shared payment simulator is compiled, but this scope fixture has no shop.
+    internal static partial class MusketeerShop
+    {
+        internal static void NotifyPaymentRejected(Player player) => throw new InvalidOperationException("Unexpected payment in scope fixture");
+    }
+}
 internal class Program
 {
     static int checks;

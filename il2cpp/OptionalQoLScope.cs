@@ -75,11 +75,11 @@ internal static class OptionalQoLScope
             return true;
         }
 
-        var layerObject = layer.gameObject;
 #if IL2CPP && (BIE6 || ANDROID)
-        if (!Il2CppFastRead.IsLive(layerObject) || !Il2CppFastRead.ActiveInHierarchy(layerObject)) return false;
-        sceneHandle = Il2CppFastRead.SceneHandle(layerObject);
+        if (!Il2CppFastRead.ComponentActiveInHierarchy(layer)) return false;
+        sceneHandle = Il2CppFastRead.ComponentSceneHandle(layer);
 #else
+        var layerObject = layer.gameObject;
         if (layerObject == null || !layerObject.activeInHierarchy) return false;
         sceneHandle = layerObject.scene.handle;
 #endif
@@ -99,23 +99,20 @@ internal static class OptionalQoLScope
         {
 #if IL2CPP && (BIE6 || ANDROID)
             if (!Il2CppFastRead.IsLive(component)) return false;
+            var managers = Il2CppFastRead.ManagersInst();
+            var world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+            var layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+            return Il2CppFastRead.ComponentActiveInHierarchy(component)
+                && TryGetLayerSceneInfo(layer, out int sceneHandle)
+                && Il2CppFastRead.ComponentSceneHandle(component) == sceneHandle
+                && Il2CppFastRead.ComponentIsInLayer(component, layer);
 #else
             if (component == null) return false;
-#endif
             var go = component.gameObject;
-#if IL2CPP && (BIE6 || ANDROID)
-            var world = Il2CppFastRead.IsLive(Managers.Inst) ? Managers.Inst.world : null;
-            var layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
-            return Il2CppFastRead.IsLive(go) && Il2CppFastRead.ActiveInHierarchy(go)
-#else
             var world = Managers.Inst != null ? Managers.Inst.world : null;
             var layer = world != null ? world.gameLayer : null;
             return go != null && go.activeInHierarchy
-#endif
                 && TryGetLayerSceneInfo(layer, out int sceneHandle)
-#if IL2CPP && (BIE6 || ANDROID)
-                && Il2CppFastRead.SceneHandle(go) == sceneHandle && component.transform.IsChildOf(layer);
-#else
                 && go.scene.handle == sceneHandle && component.transform.IsChildOf(layer);
 #endif
         }
