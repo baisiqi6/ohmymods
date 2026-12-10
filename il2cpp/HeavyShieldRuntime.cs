@@ -412,6 +412,39 @@ internal static class HeavyShieldRuntime
         }
         catch (Exception ex) { Log("detach pending: " + ex.GetType().Name); return false; }
     }
+#if BIE && IL2CPP && !ANDROID
+    private static bool MainSceneForTick()
+    {
+#if !KTC_GAME_243 && !KTC_GAME_248 && !KTC_GAME_250
+        // Mac arm64 2.4.0 GameAssembly: ProgramDirector.IsMainSceneActive is
+        // mainSceneRef.IsValid() && mainSceneRef.isLoaded, with no other predicates.
+        if (Entries.Count == 0 && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+                == System.Runtime.InteropServices.Architecture.Arm64 && OperatingSystem.IsMacOS()
+            && TryReadMacMainScene(out bool loaded)) return loaded;
+#endif
+        return ProgramDirector.IsMainSceneActive();
+    }
+
+#if !KTC_GAME_243 && !KTC_GAME_248 && !KTC_GAME_250
+    private static unsafe class MacSceneCalls
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<int, byte> Valid =
+            (delegate* unmanaged[Cdecl]<int, byte>)UnityTimeRead.Resolve("UnityEngine.SceneManagement.Scene::IsValidInternal");
+        internal static readonly delegate* unmanaged[Cdecl]<int, byte> Loaded =
+            (delegate* unmanaged[Cdecl]<int, byte>)UnityTimeRead.Resolve("UnityEngine.SceneManagement.Scene::GetIsLoadedInternal");
+    }
+
+    private static unsafe bool TryReadMacMainScene(out bool loaded)
+    {
+        loaded = false;
+        if (MacSceneCalls.Valid == null || MacSceneCalls.Loaded == null) return false;
+        int handle = ProgramDirector.mainSceneRef.m_Handle;
+        loaded = MacSceneCalls.Valid(handle) != 0 && MacSceneCalls.Loaded(handle) != 0;
+        return true;
+    }
+#endif
+#endif
+
     internal static void Tick()
     {
         Scratch.Clear(); Scratch.AddRange(Entries.Values);
@@ -420,7 +453,7 @@ internal static class HeavyShieldRuntime
         bool enabled = FrameWorldContext.Frame < 0 ? Enabled
             : ModConfig.Enabled?.Value == true && ModConfig.HeavyShieldEnabled?.Value == true
                 && !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth
-                && ProgramDirector.IsMainSceneActive() && Il2CppFastRead.IsLive(FrameWorldContext.Layer);
+                && Il2CppFastRead.IsLive(FrameWorldContext.Layer) && MainSceneForTick();
         bool advancing = enabled && FrameWorldContext.TimeScale > 0f
             && FrameWorldContext.State == Game.State.Playing && !HeavyShieldIntegration.SerializationInProgress;
         if (!enabled)

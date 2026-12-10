@@ -73,14 +73,14 @@ internal static class GreekBankScope
     /// 纯本地身份闸门：有效世界 scope + 传入 banker 是当前 gameLayer/scene 里的活本体。
     /// 不要求主机权限——本地行为/视觉在客机上照常生效。
     /// </summary>
-    internal static bool IsCurrentBanker(Banker banker)
+    internal static bool IsCurrentBanker(Banker banker, GameObject owner = null, Transform transform = null)
     {
         try
         {
             if (!Live(banker) || !IsActive) return false;
-            GameObject owner = banker.gameObject;
+            owner ??= banker.gameObject;
             if (!Live(owner) || !ActiveInHierarchy(owner)) return false;
-            if (!IsInCurrentLayer(banker)) return false;
+            if (!IsInCurrentLayer(owner, transform ?? banker.transform)) return false;
             Managers managers = Managers.Inst;
             Kingdom kingdom = Live(managers) ? managers.kingdom : null;
             if (!Live(kingdom)) return false;
@@ -99,14 +99,14 @@ internal static class GreekBankScope
     /// <paramref name="banker"/> 为 null、在异层/旧场景、非活动对象，或 kingdom.banker
     /// 指向别的实例时一律拒绝。
     /// </summary>
-    internal static bool IsAuthorityBanker(Banker banker)
+    internal static bool IsAuthorityBanker(Banker banker, GameObject owner = null, Transform transform = null)
     {
         try
         {
 #if IL2CPP
-            return Il2CppFastRead.HasWorldAuth() && IsCurrentBanker(banker);
+            return Il2CppFastRead.HasWorldAuth() && IsCurrentBanker(banker, owner, transform);
 #else
-            return NetworkBigBoss.HasWorldAuth && IsCurrentBanker(banker);
+            return NetworkBigBoss.HasWorldAuth && IsCurrentBanker(banker, owner, transform);
 #endif
         }
         catch (Exception e)
@@ -135,6 +135,12 @@ internal static class GreekBankScope
         catch (Exception e) { ReportFailure(e); return false; }
     }
 
+    internal static bool IsInCurrentLayer(GameObject owner, Transform self)
+    {
+        try { return InLayer(owner, self); }
+        catch (Exception e) { ReportFailure(e); return false; }
+    }
+
     private static bool InLayer(GameObject owner, Transform self)
     {
         if (!Live(owner) || !Live(self)) return false;
@@ -143,15 +149,23 @@ internal static class GreekBankScope
         Transform layer = Live(world) ? world.gameLayer : null;
 #if IL2CPP
         if (!Live(layer)) return false;
-        var layerObject = layer.gameObject;
+        var layerObject = LayerRoot(layer);
         if (!Live(layerObject) || !Il2CppFastRead.ActiveInHierarchy(layerObject)) return false;
-        var parent = self.parent;
-        if (!(Live(parent) && parent.Pointer == layer.Pointer) && !self.IsChildOf(layer)) return false;
+        if (!Il2CppFastRead.TransformIsChildOf(self, layer)) return false;
         return Il2CppFastRead.SceneHandle(owner) == LayerSceneHandle(layerObject);
 #else
         if (!Live(layer) || !Live(layer.gameObject) || !layer.gameObject.activeInHierarchy) return false;
         if (!self.IsChildOf(layer)) return false;
         return owner.scene.handle == layer.gameObject.scene.handle;
+#endif
+    }
+
+    internal static GameObject LayerRoot(Transform layer)
+    {
+#if BIE && IL2CPP && !ANDROID
+        return FrameWorldContext.LiveLayerRoot(layer);
+#else
+        return Live(layer) ? layer.gameObject : null;
 #endif
     }
 

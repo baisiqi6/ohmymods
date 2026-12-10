@@ -240,7 +240,11 @@ public static partial class PatchRoles_DeadlandsPowers
             u.Shoot = shoot != null ? shoot.Cast<Coatsink.Common.Haglet>() : null;
             u.ShootKey = shootKey;
         }
+#if IL2CPP
+        return u.Shoot != null && Il2CppFastRead.HagletStarted(u.Shoot);
+#else
         return u.Shoot != null && u.Shoot.started;
+#endif
     }
 
     private static void Unregister(IntPtr unitPtr, GameObject go)
@@ -581,7 +585,8 @@ public static partial class PatchRoles_DeadlandsPowers
             }
             if (!PatchRoles_DeadlandsPowers.GameplayActive()) return;
             PatchRoles_DeadlandsPowers.Register(__instance);
-            if (__instance._cooldown > 0f) __instance._cooldown -= PatchRoles_DeadlandsPowers.DeltaTime();
+            float cooldown = __instance._cooldown;
+            if (cooldown > 0f) __instance._cooldown = cooldown - PatchRoles_DeadlandsPowers.DeltaTime();
         }
         catch (Exception e)
         {
@@ -607,8 +612,9 @@ public static partial class PatchRoles_DeadlandsPowers
             PatchRoles_DeadlandsPowers.Register(__instance);
             if (PlayerControlled(__instance)) return;
             if (PatchRoles_DeadlandsPowers.IsShooting(__instance)) return;
-            if (__instance._cooldown > 0f)
-                __instance._cooldown -= PatchRoles_DeadlandsPowers.DeltaTime();
+            float cooldown = __instance._cooldown;
+            if (cooldown > 0f)
+                __instance._cooldown = cooldown - PatchRoles_DeadlandsPowers.DeltaTime();
         }
         catch (Exception e)
         {
@@ -853,23 +859,25 @@ public static partial class PatchRoles_DeadlandsPowers
                 out PatchRoles_DeadlandsPowers.UnitRef unit)) return;
 #if IL2CPP
             if (!Il2CppFastRead.IsLive(__instance) || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
-            if (Il2CppFastRead.IsLive(unit.Knight))
+            Knight knight = unit.Knight;
+            if (!Il2CppFastRead.IsLive(knight))
+            {
+                if (!Il2CppFastRead.IsLive(unit.Archer)) return;
+                knight = unit.Archer._knight;
+            }
+            if (!PatchRoles_DeadlandsPowers.IsDeadlandsKnightOnUpdate(knight)) return;
 #else
             if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
             if (unit.Knight != null)
-#endif
             {
                 if (!PatchRoles_DeadlandsPowers.IsDeadlandsKnight(unit.Knight)) return;
             }
-#if IL2CPP
-            else if (!Il2CppFastRead.IsLive(unit.Archer) || !Il2CppFastRead.IsLive(unit.Archer._knight)
-#else
             else if (unit.Archer == null || unit.Archer._knight == null
-#endif
                 || !PatchRoles_DeadlandsPowers.IsDeadlandsFollower(unit.Archer))
             {
                 return;
             }
+#endif
             __state = new PatchRoles_DeadlandsPowers.MoverBoost(true, __instance.Pointer,
 #if IL2CPP
                 __instance._goalSpeed, __instance._moveSpeed, Il2CppFastRead.MoverGoalMode(__instance));

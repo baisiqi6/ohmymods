@@ -856,9 +856,17 @@ internal static class HeroShop
 
     private static bool Pending(Player player)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(player) || !player.hasLocalAuthority || !Il2CppFastRead.IsLive(_payable)) return false;
+        var selected = player.selectedPayable;
+        if (Il2CppFastRead.IsLive(selected) && selected.Pointer == _payable.Pointer) return true;
+        var completing = player._completingPayable;
+        return Il2CppFastRead.IsLive(completing) && completing.Pointer == _payable.Pointer;
+#else
         if (player == null || !player.hasLocalAuthority || _payable == null) return false;
         return (player.selectedPayable != null && player.selectedPayable.Pointer == _payable.Pointer)
             || (player._completingPayable != null && player._completingPayable.Pointer == _payable.Pointer);
+#endif
     }
 
     // Event-only diagnostic: inspect our shop and the selecting player's own hierarchy.

@@ -1083,8 +1083,9 @@ internal static class PatchArcher_Options
     {
         internal readonly Archer Owner;
         internal readonly IntPtr EnginePtr;
+        internal GameObject Root;
         internal Transform Transform;
-        internal IntPtr DirectLayer;
+        internal IntPtr DirectLayer, DirectLayerHandle;
         internal IntPtr ShootPtr;
         internal Coatsink.Common.Haglet Shoot;
 
@@ -1092,6 +1093,7 @@ internal static class PatchArcher_Options
         {
             Owner = owner;
             EnginePtr = owner.m_CachedPtr;
+            Root = owner.gameObject;
         }
     }
 
@@ -1122,22 +1124,22 @@ internal static class PatchArcher_Options
         var layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
         if (!Il2CppFastRead.IsLive(layer)) return false;
         if (!Il2CppFastRead.IsLive(cache.Transform)) cache.Transform = archer.transform;
-        var parent = cache.Transform?.parent;
-        if (Il2CppFastRead.IsLive(parent) && parent.Pointer == layer.Pointer)
-        {
-            // Verify the direct edge even between Update prefix and postfix. A direct child
-            // shares its parent's scene, so a stable edge needs no ancestor walk or actor scene.
-            if (cache.DirectLayer == layer.Pointer)
-                return OptionalQoLScope.TryGetLayerSceneInfo(layer, out _);
-            if (!ArcherOptionsScope.IsCurrent(archer)) return false;
-            cache.DirectLayer = layer.Pointer;
-            return true;
-        }
+        IntPtr parentHandle = Il2CppFastRead.TransformParentHandle(cache.Transform);
+        if (parentHandle != IntPtr.Zero && parentHandle == cache.DirectLayerHandle
+            && cache.DirectLayer == layer.Pointer)
+            return OptionalQoLScope.TryGetLayerSceneInfo(layer, out _);
 
-        // Nested actors can be moved by an ancestor that never invokes an Archer lifecycle hook.
-        // Do not reuse a positive direct-child result there (boats, pools and detached roots).
-        cache.DirectLayer = IntPtr.Zero;
-        return ArcherOptionsScope.IsCurrent(archer);
+        // A changed or unavailable handle proves nothing. Resolve the live
+        // managed parent and repeat the original scene and hierarchy gates.
+        cache.DirectLayer = cache.DirectLayerHandle = IntPtr.Zero;
+        var parent = cache.Transform?.parent;
+        if (!ArcherOptionsScope.IsCurrent(archer)) return false;
+        if (parentHandle != IntPtr.Zero && Il2CppFastRead.IsLive(parent) && parent.Pointer == layer.Pointer)
+        {
+            cache.DirectLayer = layer.Pointer;
+            cache.DirectLayerHandle = parentHandle;
+        }
+        return true;
     }
 #elif BIE && !ANDROID
     internal static void ClearUpdateCaches() { }
@@ -1148,7 +1150,18 @@ internal static class PatchArcher_Options
     {
 #if IL2CPP
         if (!Il2CppFastRead.IsLive(archer)) return false;
+#if BIE && !ANDROID
+        var cache = GetUpdateCache(archer);
+        if (!Il2CppFastRead.IsLive(cache.Root))
+        {
+            cache.Root = archer.gameObject;
+            cache.Transform = null;
+            cache.DirectLayer = cache.DirectLayerHandle = IntPtr.Zero;
+        }
+        var root = cache.Root;
+#else
         var root = archer.gameObject;
+#endif
         if (!Il2CppFastRead.IsLive(root) || !Il2CppFastRead.ActiveInHierarchy(root)) return false;
 #else
         if (archer == null || archer.gameObject == null || !archer.gameObject.activeInHierarchy) return false;
@@ -1171,7 +1184,6 @@ internal static class PatchArcher_Options
         if (damageable == null || damageable.isDead) return false;
 #endif
 #if IL2CPP && BIE && !ANDROID
-        var cache = GetUpdateCache(archer);
         if (!IsCurrentForCadence(archer, cache)) return false;
         if (requireIdleShoot && ShootCoroutineRunning(archer, cache)) return false;
         return !PlayerControlled(archer);

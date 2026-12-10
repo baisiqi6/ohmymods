@@ -103,6 +103,8 @@ internal static class HeroArcherCloth
         internal GameObject Root;
         internal Transform RootTransform;
         internal SpriteRenderer Reference;
+        internal GameObject ReferenceObject;
+        internal Transform ReferenceTransform;
         internal HeroArcherClothChain[] Chains = new HeroArcherClothChain[ChainCount];
         internal Mesh[] Meshes = new Mesh[ChainCount];
         internal MeshFilter[] Filters = new MeshFilter[ChainCount];
@@ -144,6 +146,8 @@ internal static class HeroArcherCloth
         {
             if (!IsLive(parent) || !IsLive(reference)) return null;
 
+            Transform referenceTransform;
+            GameObject referenceObject;
             Vector3 referenceLocal;
             int sortingLayer;
             int sortingOrder;
@@ -152,14 +156,15 @@ internal static class HeroArcherCloth
             Color referenceColor;
             try
             {
-                Transform referenceTransform = reference.transform;
-                if (!IsLive(referenceTransform)) return null;
+                referenceTransform = reference.transform;
+                referenceObject = reference.gameObject;
+                if (!IsLive(referenceTransform) || !IsLive(referenceObject)) return null;
 #if IL2CPP && (BIE || ANDROID)
                 referenceLocal = Il2CppFastRead.LocalPosition(referenceTransform);
 #else
                 referenceLocal = referenceTransform.localPosition;
 #endif
-                ReadReference(reference, out referenceColor, out sortingLayer, out sortingOrder, out goLayer, out flipX);
+                ReadReference(reference, referenceObject, out referenceColor, out sortingLayer, out sortingOrder, out goLayer, out flipX);
             }
             catch (Exception)
             {
@@ -175,6 +180,8 @@ internal static class HeroArcherCloth
 
             Handle handle = new Handle();
             handle.Reference = reference;
+            handle.ReferenceObject = referenceObject;
+            handle.ReferenceTransform = referenceTransform;
             // 地面在肩部 local -14/32；各链减去自身锚点偏移得到链 local 地面。
             handle.Chains[0] = new HeroArcherClothChain(
                 PrimaryLengthPixels / HeroArcherClothMath.PixelsPerUnit, PrimaryPhase, PrimaryDragScale, PrimaryWindScale,
@@ -292,7 +299,7 @@ internal static class HeroArcherCloth
         try
         {
             SpriteRenderer reference = handle.Reference;
-            if (!IsLive(handle.Root) || !IsLive(reference))
+            if (!IsLive(handle.Root) || !IsLive(reference) || !IsLive(handle.ReferenceObject))
             {
                 Destroy(handle);
                 return;
@@ -311,7 +318,7 @@ internal static class HeroArcherCloth
             bool flipX;
             try
             {
-                ReadReference(reference, out color, out sortingLayer, out referenceOrder, out goLayer, out flipX);
+                ReadReference(reference, handle.ReferenceObject, out color, out sortingLayer, out referenceOrder, out goLayer, out flipX);
             }
             catch (Exception)
             {
@@ -403,6 +410,8 @@ internal static class HeroArcherCloth
             handle.Root = null;
             handle.RootTransform = null;
             handle.Reference = null;
+            handle.ReferenceObject = null;
+            handle.ReferenceTransform = null;
             for (int c = 0; c < ChainCount; c++)
             {
                 Mesh mesh = handle.Meshes[c];
@@ -507,7 +516,11 @@ internal static class HeroArcherCloth
             }
         }
         Mesh mesh = handle.Meshes[index];
-        mesh.vertices = vertices; // Keeps the IL2CPP handle alive through its borrowed span above.
+#if IL2CPP && (BIE || ANDROID)
+        Il2CppFastRead.MeshSetVertices(mesh, vertices);
+#else
+        mesh.vertices = vertices;
+#endif
         SetBounds(mesh, new Bounds(new Vector3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, 0f),
             new Vector3(maxX - minX, maxY - minY, 1f)));
 #if IL2CPP
@@ -528,7 +541,14 @@ internal static class HeroArcherCloth
         var mesh = handle.Meshes[index];
         var vertices = handle.Vertices[index];
         ClearVertices(vertices);
-        if (IsLive(mesh)) mesh.vertices = vertices;
+        if (IsLive(mesh))
+        {
+#if IL2CPP && (BIE || ANDROID)
+            Il2CppFastRead.MeshSetVertices(mesh, vertices);
+#else
+            mesh.vertices = vertices;
+#endif
+        }
         return false;
     }
 
@@ -601,20 +621,20 @@ internal static class HeroArcherCloth
 #endif
     }
 
-    private static void ReadReference(SpriteRenderer reference, out Color color, out int sortingLayer,
+    private static void ReadReference(SpriteRenderer reference, GameObject root, out Color color, out int sortingLayer,
         out int sortingOrder, out int goLayer, out bool flipX)
     {
 #if IL2CPP && (BIE || ANDROID)
         color = Il2CppFastRead.SpriteColor(reference);
         sortingLayer = Il2CppFastRead.RendererSortingLayerID(reference);
         sortingOrder = Il2CppFastRead.RendererSortingOrder(reference);
-        goLayer = Il2CppFastRead.GameObjectLayer(reference.gameObject);
+        goLayer = Il2CppFastRead.GameObjectLayer(root);
         flipX = Il2CppFastRead.SpriteFlipX(reference);
 #else
         color = reference.color;
         sortingLayer = reference.sortingLayerID;
         sortingOrder = reference.sortingOrder;
-        goLayer = reference.gameObject.layer;
+        goLayer = root.layer;
         flipX = reference.flipX;
 #endif
     }
@@ -640,15 +660,26 @@ internal static class HeroArcherCloth
                 color.a = alpha;
                 colors[i] = color;
             }
-            mesh.colors = colors;
+            Il2CppFastRead.MeshSetColors(mesh, colors);
         }
 #else
-        Tint.SetColor(ColorProperty, new Color(1f, 1f, 1f, alpha));
-        Tint.SetColor(RendererColorProperty, new Color(1f, 1f, 1f, alpha));
+        var tint = new Color(1f, 1f, 1f, alpha);
+#if IL2CPP && BIE
+        Il2CppFastRead.PropertyBlockSetColor(Tint, ColorProperty, tint);
+        Il2CppFastRead.PropertyBlockSetColor(Tint, RendererColorProperty, tint);
+#else
+        Tint.SetColor(ColorProperty, tint);
+        Tint.SetColor(RendererColorProperty, tint);
+#endif
         for (int c = 0; c < ChainCount; c++)
         {
             MeshRenderer renderer = handle.Renderers[c];
-            if (IsLive(renderer)) renderer.SetPropertyBlock(Tint);
+            if (!IsLive(renderer)) continue;
+#if IL2CPP && BIE
+            Il2CppFastRead.RendererSetPropertyBlock(renderer, Tint);
+#else
+            renderer.SetPropertyBlock(Tint);
+#endif
         }
 #endif
     }
@@ -707,12 +738,12 @@ internal static class HeroArcherCloth
         {
 #if IL2CPP && (BIE || ANDROID)
             Il2CppFastRead.TransformSetLocalScale(rootTransform, flipX ? new Vector3(-1f, 1f, 1f) : Vector3.one);
-            Vector3 origin = Il2CppFastRead.LocalPosition(handle.Reference.transform);
+            Vector3 origin = Il2CppFastRead.LocalPosition(handle.ReferenceTransform);
             Il2CppFastRead.TransformSetLocalPosition(rootTransform,
                 new Vector3(origin.x + (flipX ? -ShoulderOffsetPixelsX : ShoulderOffsetPixelsX) / 32f, origin.y + ShoulderOffsetPixelsY / 32f, origin.z));
 #else
             rootTransform.localScale = flipX ? new Vector3(-1f, 1f, 1f) : Vector3.one;
-            Vector3 origin = handle.Reference.transform.localPosition;
+            Vector3 origin = handle.ReferenceTransform.localPosition;
             rootTransform.localPosition = new Vector3(origin.x + (flipX ? -ShoulderOffsetPixelsX : ShoulderOffsetPixelsX) / 32f, origin.y + ShoulderOffsetPixelsY / 32f, origin.z);
 #endif
         }

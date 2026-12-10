@@ -1619,35 +1619,6 @@ internal static class CoinCourierRuntime
     internal static void RenderView(CoinCourierView view, Vector3 position, bool facingRight,
         CoinCourierPose pose, float phase, bool visible)
     {
-#if IL2CPP
-        // Keep the leisure coin's independent, phase-driven animation and the original
-        // render path's asset recovery. Only bypass work when the owned output already matches.
-        try
-        {
-            if (view == null || view.Destroyed) return;
-            if ((!visible || pose != CoinCourierPose.Leisure) && Il2CppFastRead.IsLive(view.Transform)
-                && Il2CppFastRead.IsLive(view.Renderer) && Il2CppFastRead.RendererEnabled(view.Renderer) == visible)
-            {
-                var coin = view.LeisureCoin?.Renderer;
-                float x = facingRight ? CoinCourierVisuals.AppearanceScaleX : -CoinCourierVisuals.AppearanceScaleX;
-                float y = CoinCourierVisuals.AppearanceScaleY * (CoinCourierVisuals.ScaleMultiplierProvider?.Invoke() ?? 1f);
-                Vector3 scale = Il2CppFastRead.LocalScale(view.Transform);
-                Vector3 current = Il2CppFastRead.Position(view.Transform);
-                if (current.x == position.x && current.y == position.y && current.z == position.z
-                    && scale.x == x && scale.y == y && scale.z == 1f
-                    && (!Il2CppFastRead.IsLive(coin) || !Il2CppFastRead.RendererEnabled(coin)))
-                {
-                    if (!visible) return;
-                    if (view.LastSpriteFrame == CoinCourierPoseTable.FrameIndex(pose, phase))
-                    {
-                        var sprite = view.Renderer.sprite;
-                        if (Il2CppFastRead.IsLive(sprite) && Il2CppFastRead.IsLive(sprite.texture)) return;
-                    }
-                }
-            }
-        }
-        catch { /* The existing render owner handles resource recovery and diagnostics. */ }
-#endif
         CoinCourierVisuals.Render(view, position, facingRight, pose, phase, visible);
     }
 

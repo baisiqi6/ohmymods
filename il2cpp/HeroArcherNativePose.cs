@@ -400,19 +400,33 @@ internal static class HeroArcherNativeSampler
     /// </summary>
     internal static HeroArcherNativePoseSample Sample(Animator animator, float prepareWindowSeconds = 0f)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(animator)) return HeroArcherNativePoseSample.Failed(HeroArcherNativeFallback.NoAnimator);
+#else
         if (animator == null) return HeroArcherNativePoseSample.Failed(HeroArcherNativeFallback.NoAnimator);
+#endif
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.BehaviourActiveAndEnabled(animator))
+#else
             if (!animator.isActiveAndEnabled)
+#endif
                 return HeroArcherNativePoseSample.Failed(HeroArcherNativeFallback.AnimatorDisabled);
             if (!TryGetHashes(out HeroArcherNativeStateHashes hashes))
                 return HeroArcherNativePoseSample.Failed(HeroArcherNativeFallback.Unreadable);
 
+#if IL2CPP
+            if (!Il2CppFastRead.TryGetCurrentAnimatorStateInfo(animator, Layer, out var chosen))
+                return HeroArcherNativePoseSample.Failed(HeroArcherNativeFallback.Unreadable);
+            int hash = chosen.m_Name;
+            float normalizedTime = chosen.m_NormalizedTime;
+#else
             AnimatorStateInfo chosen = animator.GetCurrentAnimatorStateInfo(Layer);
-
             int hash = chosen.shortNameHash;
-            HeroArcherNativeAction action = HeroArcherNativePose.ResolveAction(hash, in hashes);
             float normalizedTime = chosen.normalizedTime;
+#endif
+            HeroArcherNativeAction action = HeroArcherNativePose.ResolveAction(hash, in hashes);
             if (!float.IsFinite(normalizedTime))
                 return HeroArcherNativePoseSample.Failed(HeroArcherNativeFallback.Unreadable);
             float clipLength = ReadClipLength(in chosen);
@@ -433,7 +447,11 @@ internal static class HeroArcherNativeSampler
     {
         try
         {
+#if IL2CPP
+            float length = state.m_Length;
+#else
             float length = state.length;
+#endif
             return float.IsFinite(length) && length > 0f ? length : 0f;
         }
         catch (Exception)

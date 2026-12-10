@@ -22,6 +22,10 @@ internal static class PopulationCounts
         internal Knight Knight;
         internal Archer Archer;
         internal IntPtr CharacterPtr, ObjectPtr;
+#if IL2CPP
+        internal Transform Transform;
+        internal IntPtr ObjectEnginePtr;
+#endif
         internal int ObjectId, Role;
     }
 
@@ -70,7 +74,14 @@ internal static class PopulationCounts
         if (now < _retryAfter) return false;
         try
         {
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+            bool observed = FrameWorldContext.Uses(managers);
+            Kingdom kingdom = observed ? FrameWorldContext.Kingdom : Il2CppFastRead.IsLive(managers) ? managers.kingdom : null;
+            World world = observed ? FrameWorldContext.World : Il2CppFastRead.IsLive(managers) ? managers.world : null;
+            Game game = observed ? FrameWorldContext.Game : Il2CppFastRead.IsLive(managers) ? managers.game : null;
+            Transform layer = observed ? FrameWorldContext.Layer : Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+            if (!Il2CppFastRead.IsLive(kingdom) || !Il2CppFastRead.IsLive(world) || !Il2CppFastRead.IsLive(game) || !Il2CppFastRead.IsLive(layer))
+#elif IL2CPP
             Kingdom kingdom = Il2CppFastRead.IsLive(managers) ? managers.kingdom : null;
             World world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
             Game game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
@@ -86,14 +97,19 @@ internal static class PopulationCounts
             { ClearUnavailableContext(); return false; }
 
             IntPtr kingdomPtr = kingdom.Pointer, worldPtr = world.Pointer, layerPtr = layer.Pointer;
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+            int scene = observed ? FrameWorldContext.SceneHandle(layer)
+                : FrameWorldContext.LiveSceneHandle(layer);
+#elif IL2CPP
             int scene = Il2CppFastRead.SceneHandle(layer.gameObject);
 #else
             int scene = layer.gameObject.scene.handle;
 #endif
             bool sameContext = _hasContext && kingdomPtr == _kingdom && worldPtr == _world
                 && layerPtr == _layer && scene == _scene;
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+            Game.State state = observed ? FrameWorldContext.State : Il2CppFastRead.GameState(game);
+#elif IL2CPP
             Game.State state = Il2CppFastRead.GameState(game);
 #else
             Game.State state = game.state;
@@ -110,7 +126,9 @@ internal static class PopulationCounts
             }
             // Native Character.OnEnable registers the kingdom roster only with world authority.
             // A client's empty/incomplete roster is not a trustworthy zero population.
-#if IL2CPP
+#if BIE && IL2CPP && !ANDROID
+            if (!(observed ? FrameWorldContext.HasWorldAuth : Il2CppFastRead.HasWorldAuth()))
+#elif IL2CPP
             if (!Il2CppFastRead.HasWorldAuth())
 #else
             if (!NetworkBigBoss.HasWorldAuth)
@@ -202,7 +220,13 @@ internal static class PopulationCounts
             {
                 Character = character, Object = go, Damageable = damageable, Knight = knight,
                 Archer = role == ArcherRole ? go.GetComponent<Archer>() : null,
-                CharacterPtr = pointer, ObjectPtr = objectPtr, ObjectId = go.GetInstanceID(), Role = role
+                CharacterPtr = pointer, ObjectPtr = objectPtr,
+#if IL2CPP
+                Transform = go.transform, ObjectEnginePtr = go.m_CachedPtr,
+                ObjectId = go.m_CachedPtr == IntPtr.Zero ? go.GetInstanceID() : 0, Role = role
+#else
+                ObjectId = go.GetInstanceID(), Role = role
+#endif
             });
         }
     }
@@ -236,13 +260,14 @@ internal static class PopulationCounts
             GameObject go = entry.Object;
 #if IL2CPP
             if (!Il2CppFastRead.IsLive(character) || !Il2CppFastRead.IsLive(go) || character.Pointer != entry.CharacterPtr
+                || go.Pointer != entry.ObjectPtr
+                || (entry.ObjectEnginePtr != IntPtr.Zero
+                    ? go.m_CachedPtr != entry.ObjectEnginePtr : go.GetInstanceID() != entry.ObjectId)) continue;
+            if (!Il2CppFastRead.ActiveInHierarchy(go) || Il2CppFastRead.SceneHandle(go) != _scene
+                || !Il2CppFastRead.TransformIsChildOf(entry.Transform, layer)) continue;
 #else
             if (character == null || go == null || character.Pointer != entry.CharacterPtr
-#endif
                 || go.Pointer != entry.ObjectPtr || go.GetInstanceID() != entry.ObjectId) continue;
-#if IL2CPP
-            if (!Il2CppFastRead.ActiveInHierarchy(go) || Il2CppFastRead.SceneHandle(go) != _scene || !go.transform.IsChildOf(layer)) continue;
-#else
             if (!go.activeInHierarchy || go.scene.handle != _scene || !go.transform.IsChildOf(layer)) continue;
 #endif
             // Missing liveness data must not turn an incompletely initialized profession into a false zero.
