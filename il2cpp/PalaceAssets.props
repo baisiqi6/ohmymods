@@ -5,6 +5,7 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/Palace/PalaceCourt/far-scenery.png" LogicalName="KingdomEnhancedMod.KEM_PalaceCourt/far-scenery.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/Palace/PalaceCourt/ground/brick-surface.png" LogicalName="KingdomEnhancedMod.KEM_PalaceCourt/ground/brick-surface.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/Palace/PalaceCourt/ground/stone-bank.png" LogicalName="KingdomEnhancedMod.KEM_PalaceCourt/ground/stone-bank.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/Palace/PalaceCourt/ground/quay-tile-v3.png" LogicalName="KingdomEnhancedMod.KEM_PalaceCourt/ground/quay-tile-v3.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/Palace/PalaceCourt/lotus/lotus-flower.png" LogicalName="KingdomEnhancedMod.KEM_PalaceCourt/lotus/lotus-flower.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/Palace/PalaceCourt/lotus/lotus-leaf.png" LogicalName="KingdomEnhancedMod.KEM_PalaceCourt/lotus/lotus-leaf.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/Palace/PalaceCourt/return/idle.png" LogicalName="KingdomEnhancedMod.KEM_PalaceCourt/return/idle.png" />
