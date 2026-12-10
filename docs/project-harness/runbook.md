@@ -31,6 +31,30 @@ C:/Users/ADMIN/dotnet8/dotnet.exe build -c Debug
 只做编译验证时应覆盖/清空 `BepInExPluginsPath`，部署则只复制到独立测试副本。
 日志在 `<测试副本>/BepInEx/LogOutput.log`。首次启动可能只生成 interop；退出后第二次启动再确认插件加载。
 
+### Windows 2.5.1 双副本蓝绿滚动部署（A/B Rolling Deploy，2026-12-10 定案）
+
+现役 Windows 2.5.1 实测使用两份**物理、进程、存档与配置完全隔离**的独立副本（绝不触碰 Steam 正式目录 `D:/Steam/steamapps/common/Kingdom Two Crowns`）：
+
+| 槽位 | 路径 | 独立隔离边界 |
+|---|---|---|
+| **埃及槽（pharaoh）** | `E:\ohmymods-251-pharaoh` | 独立 `BepInEx\plugins\KingdomEnhancedMod.dll`、`ohmymods-local-saves.txt → UserSaves`、`BepInEx\config\`、`BepInEx\LogOutput.log` |
+| **希腊槽（greece）** | `E:\ohmymods-251-greece` | 同上，与埃及槽完全隔离，互不共享锁、配置或存档 |
+
+**无感滚动部署规则（不打断玩家在玩局）**：
+1. **按进程路径精确判活（严禁用全局 `tasklist` 一刀切拦双槽）**：
+   ```powershell
+   Get-CimInstance Win32_Process -Filter "Name='KingdomTwoCrowns.exe'" | ForEach-Object { "$($_.ProcessId)|$($_.ExecutablePath)" }
+   ```
+   仅把 `ExecutablePath` 落在某副本目录前缀下的那个槽视为运行中；另一空闲槽的 DLL 未被锁定，即使改动同时对双世界生效，也可安全热更且对在玩局 0 影响。
+2. **先备份再原子替换 + SHA-256 校验**：
+   - 运行中的槽：**跳过不打断**，保留其现有版本；
+   - 空闲的槽：备份现网 DLL 至 `E:\ohmymods-backups\deploy-<sha>-<ts>\` → 写入 `.new` 并 `fsync` → `os.replace` 原子替换 → 读回核对 SHA-256。
+3. **显式报账，切局补齐**：
+   - 每次滚动部署必须明确汇报双槽状态（例：`greece = 已更至 SHA xxx`，`pharaoh = 运行中暂留 SHA yyy，待退出后补齐`），杜绝测试版本混淆；
+   - 玩家退出在玩槽或切换到另一槽后，立刻 2 秒补齐滞后槽到同一 SHA。
+4. **串行归口**：Windows 2.5.1 部署（含滚动单槽更新）仍由 `ohmymods-总控` 或经总控协调的单一部署入口串行执行，防止多个并行专项会话同时写同一空闲槽。
+5. **远端通道**：优先直连 SSH `ssh -T -o ConnectTimeout=15 -o IPQoS=none personal-win-pc`；直连受阻时自动回退已授权跳板 `-J kook-hermes-admin`；Windows 远端 Python 路径 `C:\Users\ADMIN\scoop\apps\python\current\python.exe`（输出务必 `sys.stdout.reconfigure(encoding="utf-8", errors="replace")`）。
+
 ### Mono 自用线
 
 Mono 只在用户明确要求维护或任务直接修改 Mono 源码时构建。在仓库根使用 Framework 4.7.2
