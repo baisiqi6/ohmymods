@@ -85,7 +85,6 @@ public static class PatchDivine_FriendlyTroll
     private static bool _staleFriendlyIdsInUse;
     [ThreadStatic] private static Troll[] _chargeCallers;
     [ThreadStatic] private static int _chargeCallerDepth;
-    private static readonly Dictionary<IntPtr, FriendlyEntry> FriendlyByFsm = new();
     private static readonly Dictionary<int, FriendlyMovementProfile> FriendlyMovementProfiles = new();
     private static readonly Dictionary<int, TrollState> TrollStates = new();
     private static readonly Dictionary<int, TrollState> ActiveCounterTrolls = new();
@@ -747,7 +746,6 @@ public static class PatchDivine_FriendlyTroll
         EnsureFriendlyDamageSubscription(entry);
 
         StateMachine fsm = friendly._fsm;
-        if (fsm != null) FriendlyByFsm[fsm.Pointer] = entry;
         if (ModConfig.Enabled.Value && NetworkBigBoss.HasWorldAuth
             && entry.Damageable != null && fsm != null
             && LoggedFriendlyRegistrations.Add(id))
@@ -756,7 +754,6 @@ public static class PatchDivine_FriendlyTroll
                 $"[FriendlyTrollDiag] stage=friendly-active id={id} "
                 + $"fsm=0x{fsm.Pointer.ToInt64():X} hp={entry.Damageable.hitPoints}.");
         }
-        if (FriendlyByFsm.Count > 64) PruneFriendlyRegistries();
     }
 
     private static bool SameNativeComponent(Component left, Component right)
@@ -883,13 +880,6 @@ public static class PatchDivine_FriendlyTroll
 
         UnsubscribeFriendlyDamage(entry);
         ActiveFriendlies.Remove(id);
-
-        var staleFsms = new List<IntPtr>();
-        foreach (KeyValuePair<IntPtr, FriendlyEntry> pair in FriendlyByFsm)
-        {
-            if (ReferenceEquals(pair.Value, entry)) staleFsms.Add(pair.Key);
-        }
-        foreach (IntPtr pointer in staleFsms) FriendlyByFsm.Remove(pointer);
         return true;
     }
 
@@ -958,22 +948,6 @@ public static class PatchDivine_FriendlyTroll
                 RemoveFriendlyEntry(id, entry);
         }
 
-        var staleFsms = new List<IntPtr>();
-        foreach (KeyValuePair<IntPtr, FriendlyEntry> pair in FriendlyByFsm)
-        {
-            FriendlyEntry entry = pair.Value;
-            try
-            {
-                if (!IsUsable(entry.Troll) || entry.Troll._fsm == null
-                    || entry.Troll._fsm.Pointer != pair.Key)
-                    staleFsms.Add(pair.Key);
-            }
-            catch
-            {
-                staleFsms.Add(pair.Key);
-            }
-        }
-        foreach (IntPtr pointer in staleFsms) FriendlyByFsm.Remove(pointer);
     }
 
     private static void PruneTrollRegistries()
@@ -1001,8 +975,6 @@ public static class PatchDivine_FriendlyTroll
             if (ActiveFriendlies.TryGetValue(id, out FriendlyEntry entry)
                 && (entry.Troll == null || entry.Troll.Pointer == friendly.Pointer))
                 RemoveFriendlyEntry(id, entry);
-            StateMachine fsm = friendly._fsm;
-            if (fsm != null) FriendlyByFsm.Remove(fsm.Pointer);
         }
         catch (Exception exception)
         {
@@ -1309,37 +1281,31 @@ public static class PatchDivine_FriendlyTroll
         }
     }
 
-    [HarmonyPatch(typeof(StateMachine), nameof(StateMachine.StepCoroutine))]
-    private static class FriendlyStateMachineStepPatch
+    [HarmonyPatch(typeof(FriendlyTroll), nameof(FriendlyTroll.Update))]
+    private static class FriendlyTrollUpdatePatch
     {
         [HarmonyPrefix]
-        private static void Prefix(StateMachine __instance,
+        private static void Prefix(FriendlyTroll __instance,
             out SquidFilterState __state)
         {
+#if !ANDROID && BIE
+            using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
+#endif
             __state = null;
             try
             {
-                if (__instance == null
-                    || !FriendlyByFsm.TryGetValue(__instance.Pointer,
-                        out FriendlyEntry friendlyEntry))
-                    return;
-
-                FriendlyTroll friendly = friendlyEntry.Troll;
-                if (!IsUsable(friendly) || friendly._fsm == null
-                    || friendly._fsm.Pointer != __instance.Pointer)
-                {
-                    FriendlyByFsm.Remove(__instance.Pointer);
-                    return;
-                }
-
-                RegisterFriendly(friendly);
-                ApplyOrRestoreMovementProfile(friendly);
+                if (!IsUsable(__instance) || __instance._fsm == null) return;
+                RegisterFriendly(__instance);
+                ApplyOrRestoreMovementProfile(__instance);
                 if (!ModConfig.Enabled.Value) return;
 
-                Damageable existingTarget = friendly._target;
-                if (existingTarget != null
-                    && existingTarget.GetComponent<Squid>() != null)
-                    friendly._target = null;
+                Damageable existingTarget = __instance._target;
+#if IL2CPP
+                if (Il2CppFastRead.IsLive(Il2CppFastRead.ComponentLookupOnRoot<Squid>(existingTarget)))
+#else
+                if (existingTarget != null && existingTarget.GetComponent<Squid>() != null)
+#endif
+                    __instance._target = null;
 
                 if (ActiveSquids.Count == 0) return;
                 EnemyManager manager = Managers.Inst?.enemies;
@@ -1377,6 +1343,9 @@ public static class PatchDivine_FriendlyTroll
         private static Exception Finalizer(Exception __exception,
             SquidFilterState __state)
         {
+#if !ANDROID && BIE
+            using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
+#endif
             RestoreSquids(__state);
             return __exception;
         }
@@ -1384,6 +1353,9 @@ public static class PatchDivine_FriendlyTroll
         [HarmonyPostfix]
         private static void Postfix(SquidFilterState __state)
         {
+#if !ANDROID && BIE
+            using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
+#endif
             RestoreSquids(__state);
         }
     }

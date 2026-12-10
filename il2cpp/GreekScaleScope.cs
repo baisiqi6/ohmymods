@@ -1786,21 +1786,38 @@ internal static unsafe class Il2CppFastRead
     {
         internal static readonly int CachedPtrOffset = InlineField<UnityEngine.Object>("m_CachedPtr").Offset;
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr> ComponentTransform =
-            (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)UnityTimeRead.Resolve("UnityEngine.Component::get_transform_Injected(System.IntPtr)");
+            Resolve("UnityEngine.Component::get_transform_Injected");
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr> ComponentGameObject =
-            (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)UnityTimeRead.Resolve("UnityEngine.Component::get_gameObject_Injected(System.IntPtr)");
+            Resolve("UnityEngine.Component::get_gameObject_Injected");
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr> GameObjectTransform =
-            (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)UnityTimeRead.Resolve("UnityEngine.GameObject::get_transform_Injected(System.IntPtr)");
-        internal static int State; // 0 unchecked, -1 unavailable/checking, 1 verified
+            Resolve("UnityEngine.GameObject::get_transform_Injected");
+        internal static int State; // 0 unchecked, -1 unavailable/checking, 1 verified odd, 2 verified even slots
+
+        private static delegate* unmanaged[Cdecl]<IntPtr, IntPtr> Resolve(string method)
+        {
+            IntPtr call = UnityTimeRead.Resolve(method + "(System.IntPtr)");
+            if (call == IntPtr.Zero) call = UnityTimeRead.Resolve(method);
+            return (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)call;
+        }
 
         // Unity 6 Object.MarshalledUnityObject / GCHandle native code distinguishes
-        // odd GC handles from even managed reference slots. Do not send the latter
-        // to il2cpp_gchandle_get_target or dereference them ourselves.
+        // odd GC handles from even managed reference slots.
+        private static IntPtr ReadTarget(IntPtr handle, bool allowEven, out bool usedEven)
+        {
+            usedEven = false;
+            long address = handle.ToInt64();
+            if ((address & 1) != 0) return IL2CPP.il2cpp_gchandle_get_target(handle);
+            if (!allowEven || (ulong)address < 0x10000UL || (address & (IntPtr.Size - 1)) != 0)
+                return IntPtr.Zero;
+            usedEven = true;
+            return *(IntPtr*)handle;
+        }
+
         internal static bool TryDecode(IntPtr handle, out NativeUnityRef result)
         {
             result = default;
-            if ((handle.ToInt64() & 1) == 0) return false;
-            IntPtr obj = IL2CPP.il2cpp_gchandle_get_target(handle);
+            if (handle == IntPtr.Zero) return false;
+            IntPtr obj = ReadTarget(handle, System.Threading.Volatile.Read(ref State) >= 2, out _);
             if (obj == IntPtr.Zero) return false;
             IntPtr engine = *(IntPtr*)((byte*)obj + CachedPtrOffset);
             if (engine == IntPtr.Zero) return false;
@@ -1808,13 +1825,19 @@ internal static unsafe class Il2CppFastRead
             return true;
         }
 
-        internal static bool Matches(IntPtr handle, UnityEngine.Object expected)
+        internal static bool Matches(IntPtr handle, UnityEngine.Object expected) =>
+            Matches(handle, expected, allowEven: System.Threading.Volatile.Read(ref State) >= 2, out _);
+
+        internal static bool Matches(IntPtr handle, UnityEngine.Object expected, bool allowEven, out bool usedEven)
         {
             // Prove object identity before accepting its native object address.
-            if (ReferenceEquals(expected, null) || (handle.ToInt64() & 1) == 0) return false;
-            IntPtr obj = IL2CPP.il2cpp_gchandle_get_target(handle);
-            return obj != IntPtr.Zero && obj == expected.Pointer && expected.m_CachedPtr != IntPtr.Zero
-                && *(IntPtr*)((byte*)obj + CachedPtrOffset) == expected.m_CachedPtr;
+            usedEven = false;
+            if (handle == IntPtr.Zero || ReferenceEquals(expected, null)) return false;
+            IntPtr engine = expected.m_CachedPtr;
+            if (engine == IntPtr.Zero) return false;
+            IntPtr obj = ReadTarget(handle, allowEven, out usedEven);
+            return obj != IntPtr.Zero && obj == expected.Pointer
+                && *(IntPtr*)((byte*)obj + CachedPtrOffset) == engine;
         }
 
         internal static bool Ready(Component component, IntPtr ptr)
@@ -1834,11 +1857,11 @@ internal static unsafe class Il2CppFastRead
                 var expectedObject = component.gameObject;
                 var expectedTransform = component.transform;
                 if (!IsLive(expectedObject) || !IsLive(expectedTransform)
-                    || !Matches(ComponentGameObject(ptr), expectedObject)
-                    || !Matches(ComponentTransform(ptr), expectedTransform)
-                    || !Matches(GameObjectTransform(expectedObject.m_CachedPtr), expectedTransform))
+                    || !Matches(ComponentGameObject(ptr), expectedObject, allowEven: true, out bool even1)
+                    || !Matches(ComponentTransform(ptr), expectedTransform, allowEven: true, out bool even2)
+                    || !Matches(GameObjectTransform(expectedObject.m_CachedPtr), expectedTransform, allowEven: true, out bool even3))
                     return false;
-                System.Threading.Volatile.Write(ref State, 1);
+                System.Threading.Volatile.Write(ref State, even1 || even2 || even3 ? 2 : 1);
                 return true;
             }
             catch { return false; }

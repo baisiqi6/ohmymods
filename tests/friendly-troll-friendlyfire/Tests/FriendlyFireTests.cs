@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using KingdomEnhancedMod;
 using UnityEngine;
 
@@ -66,6 +67,53 @@ namespace FriendlyTrollFriendlyFireTests
                 SameInstanceIdNewTrollReplacesPendingRemovalInSameRegister);
             Case.Run("init boundary survives throwing log sink",
                 InitBoundarySurvivesThrowingLogSink);
+            Case.Run("friendly Update excludes Squid and Postfix restores the candidates",
+                () => FriendlyUpdateFiltersSquid(nativeThrows: false));
+            Case.Run("friendly Update Finalizer restores Squid when the original throws",
+                () => FriendlyUpdateFiltersSquid(nativeThrows: true));
+        }
+
+        private static void FriendlyUpdateFiltersSquid(bool nativeThrows)
+        {
+            const BindingFlags nested = BindingFlags.NonPublic;
+            const BindingFlags method = BindingFlags.Static | BindingFlags.NonPublic;
+            var production = typeof(PatchDivine_FriendlyTroll);
+            var patch = production.GetNestedType("FriendlyTrollUpdatePatch", nested);
+            Check.True(patch != null, "FriendlyTroll.Update patch exists");
+            var enable = production.GetNestedType("SquidOnEnablePatch", nested).GetMethod("Postfix", method);
+            var friendly = Fixture.Friendly().Troll;
+            friendly._fsm = Fixture.NewObject().AddComponent<StateMachine>();
+            var squidObject = Fixture.NewObject();
+            var squid = squidObject.AddComponent<Squid>();
+            var secondSquid = Fixture.NewObject().AddComponent<Squid>();
+            var untouched = Fixture.NewObject().AddComponent<Squid>();
+            friendly._target = squidObject.AddComponent<Damageable>();
+            var enemies = Managers.Inst.enemies.AllEnemies;
+            foreach (var active in new[] { squid, secondSquid })
+            {
+                enable.Invoke(null, new object[] { active });
+                enemies.Add(active);
+            }
+            enemies.Add(untouched);
+
+            var args = new object[] { friendly, null };
+            patch.GetMethod("Prefix", method).Invoke(null, args);
+            var state = args[1];
+            Check.True(friendly._target == null, "existing Squid target cleared before Update");
+            Check.Equal(1, enemies.Count, "both registered Squid removed throughout Update");
+            Check.True(enemies.Contains(untouched), "unregistered candidate stays in AllEnemies");
+
+            var exception = nativeThrows ? new InvalidOperationException("native Update failed") : null;
+            if (!nativeThrows)
+            {
+                patch.GetMethod("Postfix", method).Invoke(null, new[] { state });
+                Check.Equal(3, enemies.Count, "Postfix restores the candidates");
+            }
+            var result = patch.GetMethod("Finalizer", method).Invoke(null, new[] { exception, state });
+            Check.True(ReferenceEquals(exception, result), "Finalizer preserves the original result or exception");
+            Check.Equal(3, enemies.Count, "restore is complete and idempotent");
+            Check.True(enemies.Contains(squid) && enemies.Contains(secondSquid) && enemies.Contains(untouched),
+                "AllEnemies contains every original candidate");
         }
 
         /// <summary>

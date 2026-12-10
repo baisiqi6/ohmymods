@@ -645,21 +645,37 @@ internal static class FarmCatMovement
 internal static class Mover_PositionGoal_FarmCat_Patch
 {
     [HarmonyPrefix] internal static bool Prefix(Mover __instance, ref float __0)
-        => FarmCatMovement.PositionGoal(__instance, ref __0);
+    {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
+#endif
+        return FarmCatMovement.PositionGoal(__instance, ref __0);
+    }
 }
 
 [HarmonyPatch(typeof(Mover), nameof(Mover.SetGoal), new[] { typeof(GameObject), typeof(float), typeof(float), typeof(Mover.OffsetMode) })]
 internal static class Mover_ObjectGoal_FarmCat_Patch
 {
     [HarmonyPrefix] internal static bool Prefix(Mover __instance, GameObject __0, float __1, float __2,
-        Mover.OffsetMode __3, ref Wait __result) => FarmCatMovement.ObjectGoal(__instance, __0, __1, __2, __3, ref __result);
+        Mover.OffsetMode __3, ref Wait __result)
+    {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
+#endif
+        return FarmCatMovement.ObjectGoal(__instance, __0, __1, __2, __3, ref __result);
+    }
 }
 
 [HarmonyPatch(typeof(Cat), nameof(Cat.ShouldFlee))]
 internal static class Cat_ShouldFlee_FarmCat_Patch
 {
     [HarmonyPrefix] internal static bool Prefix(Cat __instance, ref bool __result)
-        => FarmCatMovement.ShouldFlee(__instance, ref __result);
+    {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
+        return FarmCatMovement.ShouldFlee(__instance, ref __result);
+    }
 }
 
 #if IL2CPP
@@ -690,5 +706,10 @@ internal static class Cat_Update_FarmMovement_Patch
     [HarmonyPostfix]
 #endif
     internal static void Postfix(Cat __instance, bool __runOriginal)
-        => FarmCatMovement.Updated(__instance, __runOriginal);
+    {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
+        FarmCatMovement.Updated(__instance, __runOriginal);
+    }
 }

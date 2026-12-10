@@ -168,6 +168,9 @@ internal static class WallEngineersPatches
         [HarmonyPostfix]
         private static void After(Worker __instance, ref bool __result)
         {
+#if !ANDROID && BIE
+            using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
             if (!__result) return;
             try
             {

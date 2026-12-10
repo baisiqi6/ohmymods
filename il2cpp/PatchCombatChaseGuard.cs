@@ -69,11 +69,12 @@ internal static class PatchCombatChaseGuard
         world = null; root = null; kingdom = null;
         if (!unpaused && TimeScale() <= 0f) return false; // Pause preserves the current plan without moving or filtering.
         if (!ModConfig.Enabled.Value || !HasWorldAuth()) { Clear(); return false; }
-        var managers = Managers.Inst;
 #if IL2CPP
+        var managers = Il2CppFastRead.ManagersInst();
         var game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
         if (!Il2CppFastRead.IsLive(game) || Il2CppFastRead.GameState(game) != Game.State.Playing)
 #else
+        var managers = Managers.Inst;
         var game = managers != null ? managers.game : null;
         if (game == null || game.state != Game.State.Playing)
 #endif
@@ -90,23 +91,49 @@ internal static class PatchCombatChaseGuard
         return true;
     }
 
-    private static bool Live(Component actor, Transform root) => Live(actor, root, out _);
+    private static bool Live(Component actor, Transform root)
+    {
+#if IL2CPP
+        return Present(actor) && actor.Pointer != IntPtr.Zero
+            && Il2CppFastRead.ComponentActiveInHierarchy(actor) && Il2CppFastRead.ComponentIsInLayer(actor, root);
+#else
+        return Live(actor, root, out _);
+#endif
+    }
 
-    private static bool Live(Component actor, Transform root, out Transform actorTransform)
+    private static bool Live(Component actor, Transform root, out Transform actorTransform,
+        Transform cachedTransform = null)
     {
         actorTransform = null;
         if (!Present(actor) || actor.Pointer == IntPtr.Zero) return false;
+#if IL2CPP
+        if (!Il2CppFastRead.ComponentActiveInHierarchy(actor)) return false;
+        if (Il2CppFastRead.IsLive(cachedTransform)
+            && Il2CppFastRead.ComponentTransformObjectPtr(actor) == cachedTransform.Pointer)
+        {
+            actorTransform = cachedTransform;
+            return InRoot(actorTransform, root);
+        }
+        if (!Il2CppFastRead.ComponentIsInLayer(actor, root)) return false;
+        actorTransform = actor.transform;
+        return Il2CppFastRead.IsLive(actorTransform);
+#else
         var go = actor.gameObject;
         if (!Present(go) || !IsActive(go)) return false;
         actorTransform = actor.transform;
         if (!Present(actorTransform)) return false;
         return InRoot(actorTransform, root);
+#endif
     }
 
     private static bool InRoot(Transform transform, Transform root)
     {
+#if IL2CPP
+        return Il2CppFastRead.TransformIsInLayer(transform, root);
+#else
         var parent = transform.parent;
         return (Present(parent) && parent.Pointer == root.Pointer) || transform.IsChildOf(root);
+#endif
     }
 
     private static bool Autonomous(ActorState state)
@@ -170,15 +197,18 @@ internal static class PatchCombatChaseGuard
 
     private static ActorState Ensure(Component actor, Berserker b, Ninja n, out Transform root, out Kingdom kingdom)
     {
-        if (!Context(out var world, out root, out kingdom) || !Live(actor, root, out var actorTransform)) return null;
-        if (Actors.TryGetValue(actor.Pointer, out var state) &&
+        if (!Context(out var world, out root, out kingdom) || !Present(actor)) return null;
+        IntPtr actorKey = actor.Pointer;
+        Actors.TryGetValue(actorKey, out var state);
+        if (!Live(actor, root, out var actorTransform, state?.ActorTransform)) return null;
+        if (state != null &&
             (!MatchesActor(state, actor) || state.WorldKey != world.Pointer || state.RootKey != root.Pointer
                 || !Same(state.ActorTransform, actorTransform)))
         { Forget(state); state = null; }
         if (state == null)
         {
             state = new ActorState { Actor = actor, ActorTransform = actorTransform, Berserker = b, Ninja = n,
-                ActorKey = actor.Pointer, WorldKey = world.Pointer, RootKey = root.Pointer };
+                ActorKey = actorKey, WorldKey = world.Pointer, RootKey = root.Pointer };
 #if IL2CPP
             state.EnginePtr = actor.m_CachedPtr;
             if (state.EnginePtr == IntPtr.Zero)
@@ -218,7 +248,9 @@ internal static class PatchCombatChaseGuard
         Bind(state, range, rangeKey);
     }
 
-    private static IntPtr ScannerKey(Scanner scanner) => scanner != null ? scanner.Pointer : IntPtr.Zero;
+    private static IntPtr ScannerKey(Scanner scanner) => Present(scanner) ? scanner.Pointer : IntPtr.Zero;
+
+    private static bool Present(Scanner scanner) => scanner != null;
 
     private static bool Owns(ActorState state, Scanner scanner, Transform actorTransform)
     {
@@ -372,16 +404,23 @@ internal static class PatchCombatChaseGuard
     private static bool DawnRetreat(GameObject target, bool daytime, Transform root)
     {
         if (!daytime || !Present(target)) return false;
+#if IL2CPP
+        var enemy = Il2CppFastRead.GameObjectLookup<Enemy>(target);
+#else
         var enemy = target.GetComponent<Enemy>();
+#endif
         if (!Present(enemy)) enemy = target.GetComponentInParent<Enemy>();
         return Present(enemy) && Live(enemy, root) && enemy.shouldRetreat;
     }
 
     internal static void Filter(Scanner scanner)
     {
-        if (Scanners.Count == 0 || scanner == null || !Scanners.TryGetValue(scanner.Pointer, out var state) || state.Filtering) return;
+        if (Scanners.Count == 0 || ReferenceEquals(scanner, null) ||
+            !Scanners.TryGetValue(scanner.Pointer, out var state) || state.Filtering) return;
+        if (!Present(scanner)) return;
         if (TimeScale() <= 0f) return; // Context's false result on pause must not retire actor state.
-        if (!Context(out var world, out var root, out var kingdom, unpaused: true) || !Live(state.Actor, root, out var actorTransform) ||
+        if (!Context(out var world, out var root, out var kingdom, unpaused: true) ||
+            !Live(state.Actor, root, out var actorTransform, state.ActorTransform) ||
             state.WorldKey != world.Pointer || state.RootKey != root.Pointer ||
             !MatchesActor(state, state.Actor) || !Same(state.ActorTransform, actorTransform))
         { Forget(state); return; }
@@ -443,7 +482,8 @@ internal static class PatchCombatChaseGuard
             // Predicate reads complete before the first mutation, so exceptions cannot half-compact a cache.
             if (!Context(out var currentWorld, out var currentRoot, out _) ||
                 currentWorld.Pointer != state.WorldKey || currentRoot.Pointer != state.RootKey ||
-                !Live(state.Actor, currentRoot, out var currentTransform) || !Same(state.ActorTransform, currentTransform) ||
+                !Live(state.Actor, currentRoot, out var currentTransform, state.ActorTransform) ||
+                !Same(state.ActorTransform, currentTransform) ||
                 !Autonomous(state) || !Owns(state, scanner, currentTransform) ||
                 !MatchesActor(state, state.Actor) || scanner._filtered == null ||
                 scanner._filtered.Pointer != values.Pointer || scanner._numFiltered != original ||
@@ -468,16 +508,9 @@ internal static class PatchCombatChaseGuard
             || !Actors.TryGetValue(before.ActorKey, out var current) || !ReferenceEquals(current, before))
             return Ensure(actor, actor, null, out root, out kingdom);
 
-#if IL2CPP
-        // A live component with the same native identity keeps its transform.
         // Activity and ancestry must still be read after the original Update.
-        var transform = before.ActorTransform;
-        var go = actor.gameObject;
-        if (!Present(transform) || !Present(go) || !IsActive(go) || !InRoot(transform, root)) return null;
-#else
-        if (!Live(actor, root, out var transform)) return null;
+        if (!Live(actor, root, out var transform, before.ActorTransform)) return null;
         if (!Same(before.ActorTransform, transform)) return Ensure(actor, actor, null, out root, out kingdom);
-#endif
 
         var scanner = actor.enemyScanner;
         IntPtr key = ScannerKey(scanner);
@@ -536,7 +569,6 @@ internal static class PatchCombatChaseGuard
 
 #if IL2CPP
     private static bool Present(UnityEngine.Object value) => Il2CppFastRead.IsLive(value);
-    private static bool IsActive(GameObject value) => Il2CppFastRead.ActiveInHierarchy(value);
     private static bool Enabled(MonoBehaviour value) => Il2CppFastRead.BehaviourEnabled(value);
     private static float PositionX(Transform value) => Il2CppFastRead.Position(value).x;
     private static int BerserkerState(Berserker actor) => Il2CppFastRead.KnightState(actor.fsm);

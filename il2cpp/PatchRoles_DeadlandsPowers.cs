@@ -986,6 +986,9 @@ public static class AnimationSync_Trigger_DeadlandsAnim_Patch
     [HarmonyPrefix]
     private static void Prefix(Animator animator, int animTrigger)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
         if (!PatchRoles_DeadlandsPowers.ConfigEnabled() || animator == null) return;
         try
         {
@@ -1010,6 +1013,9 @@ public static class Knight_SetAnimation_DeadlandsAnim_Patch
     [HarmonyPrefix]
     private static void Prefix(Knight __instance, int animCode)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
         if (__instance == null || !PatchRoles_DeadlandsPowers.ConfigEnabled()) return;
         try
         {
@@ -1028,6 +1034,9 @@ public static class Archer_SetAnimation_DeadlandsAnim_Patch
     [HarmonyPrefix]
     private static void Prefix(Archer __instance, int animCode)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
         if (__instance == null || !PatchRoles_DeadlandsPowers.ConfigEnabled()) return;
         try
         {

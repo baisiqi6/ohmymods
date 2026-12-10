@@ -385,14 +385,28 @@ internal static class PopulationController_Update_DeerPopulation_Patch
 {
     [HarmonyPrefix]
     internal static void Prefix(PopulationController __instance, out PatchWorld_DeerPopulation.Lease __state)
-        => PatchWorld_DeerPopulation.Begin(__instance, out __state);
+    {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
+        PatchWorld_DeerPopulation.Begin(__instance, out __state);
+    }
 
     [HarmonyPostfix]
-    internal static void Postfix(PatchWorld_DeerPopulation.Lease __state) => PatchWorld_DeerPopulation.Restore(__state);
+    internal static void Postfix(PatchWorld_DeerPopulation.Lease __state)
+    {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
+        PatchWorld_DeerPopulation.Restore(__state);
+    }
 
     [HarmonyFinalizer]
     internal static Exception Finalizer(Exception __exception, PatchWorld_DeerPopulation.Lease __state)
     {
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
+#endif
         PatchWorld_DeerPopulation.Restore(__state);
         return __exception;
     }

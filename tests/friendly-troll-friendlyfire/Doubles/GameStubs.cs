@@ -292,6 +292,8 @@ public sealed class FriendlyTroll : MonoBehaviour
     public float _maxAttackDistance;
     public Damageable _target;
 
+    public void Update() { }
+
     public void Init()
     {
     }

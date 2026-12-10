@@ -468,12 +468,26 @@ internal sealed class FrameWatchMoverCensus
         if (string.IsNullOrWhiteSpace(name)) return "?";
         int clone = name.IndexOf("(Clone)", StringComparison.Ordinal);
         var prefix = (clone >= 0 ? name.AsSpan(0, clone) : name.AsSpan()).Trim();
+        if (!prefix.IsEmpty && prefix[^1] == ']')
+        {
+            int tag = prefix.LastIndexOf('[');
+            if (tag > 0 && prefix[tag - 1] == ' ' && tag < prefix.Length - 2)
+            {
+                var hex = prefix[(tag + 1)..^1];
+                int i = 0;
+                while (i < hex.Length && hex[i] is (>= '0' and <= '9') or (>= 'A' and <= 'F') or (>= 'a' and <= 'f'))
+                    i++;
+                if (i == hex.Length) prefix = prefix[..(tag - 1)].TrimEnd();
+            }
+        }
         // Object pools also suffix names with "(42)" or a trailing sequence number.
         int end = prefix.Length;
         int digits = end > 0 && prefix[end - 1] == ')' ? end - 1 : end;
         int start = digits;
         while (start > 0 && prefix[start - 1] is >= '0' and <= '9') start--;
-        if (start < digits)
+        if (digits == end && start >= 2 && prefix[start - 1] == 'P' && prefix[start - 2] == ' ')
+            prefix = prefix[..(start - 2)];
+        else if (start < digits)
         {
             if (digits == end) prefix = prefix[..start];
             else if (start > 0 && prefix[start - 1] == '(') prefix = prefix[..(start - 1)];

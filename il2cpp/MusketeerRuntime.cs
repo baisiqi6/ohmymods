@@ -1399,6 +1399,9 @@ internal static class MusketeerRuntime
         [HarmonyPostfix]
         internal static void After(Archer __instance, ref bool __result)
         {
+#if !ANDROID && BIE
+            using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);
+#endif
             try { ReselectGroundTarget(__instance, ref __result); }
             catch (Exception) { }
         }
