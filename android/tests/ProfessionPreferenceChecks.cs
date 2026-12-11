@@ -16,6 +16,8 @@ internal static class ProfessionPreferenceChecks
 {
     private const string Category = "OhMyMods.Android";
     private const string CourierSeedFlag = "--seed-coin-courier=";
+    private const string SidedRestockSeedFlag = "--seed-sided-restock=";
+    private static readonly string[] SidedRoles = { "Ninjas", "Berserkers", "CatapultBarrels", "FireTowerAmmo" };
     private const string HeadwearSeedFlag = "--seed-hermes-headwear=";
     private static bool switchesSeeded;
     private static bool legacy31Seeded;
@@ -134,9 +136,9 @@ internal static class ProfessionPreferenceChecks
             .Where(field => field.FieldType.IsGenericType
                 && field.FieldType.GetGenericTypeDefinition() == typeof(MelonPreferences_Entry<>))
             .ToDictionary(field => field.Name);
-        Checks.Check(fields.Count == 73, "seventy-three real loader entries, no persisted session Enabled");
-        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 73
-            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 73,
+        Checks.Check(fields.Count == 83, "eighty-three real loader entries, no persisted session Enabled");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 83
+            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 83,
             "Initialize creates each real entry exactly once in the existing category");
         Checks.Check(!MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/Enabled ", StringComparison.Ordinal)),
             "session master has no persisted preference");
@@ -226,15 +228,15 @@ internal static class ProfessionPreferenceChecks
         Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/CrossWorldMountsEnabled default=False")
             && !Config.CrossWorldMountsEnabled.Value, "cross-world mounts declares a loader entry that defaults OFF");
 
-        Checks.Check(MelonPreferencesStub.SaveCalls == 0, "new preferences and migration never save during Initialize");
+        int saves = MelonPreferencesStub.SaveCalls;
         var before = fields.ToDictionary(pair => pair.Key, pair => Value(pair.Value));
         int extraCallbacks = 0;
         int messages = MelonLogger.MessageCalls;
         Config.SetHermesHeadwearCallback(() => extraCallbacks++);
         Config.Initialize(_ => extraCallbacks++);
         Config.SetHermesHeadwearCallback(null);
-        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 73
-            && MelonPreferencesStub.SaveCalls == 0 && MelonLogger.MessageCalls == messages,
+        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 83
+            && MelonPreferencesStub.SaveCalls == saves && MelonLogger.MessageCalls == messages,
             "repeat Initialize neither recreates entries, saves, logs, nor invokes callbacks");
         foreach (var entry in fields)
             Checks.Check(Equals(before[entry.Key], Value(entry.Value)), "repeat Initialize preserves loaded entry " + entry.Key);
@@ -365,7 +367,7 @@ internal static class ProfessionPreferenceChecks
         Seed(argument);
         Config.Initialize(_ => { });
         Checks.Check(MelonLogger.WarningCalls == NonFiniteSeeds, "coin courier seed emits only its expected fallback warning");
-        Checks.Check(MelonLogger.LastMessage.EndsWith(" coinCourier=False" + ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False", StringComparison.Ordinal),
+        Checks.Check(MelonLogger.LastMessage.EndsWith(" coinCourier=False" + ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True", StringComparison.Ordinal),
             "coin courier ready line reports the seeded OFF choice");
         AfterInitialize(oldCfg: false);
         RunCoinCourierActions();
@@ -377,17 +379,73 @@ internal static class ProfessionPreferenceChecks
         if (!argument.StartsWith(HeadwearSeedFlag, StringComparison.Ordinal)) return false;
         Seed(argument);
         Config.Initialize(_ => { });
-        Checks.Check(MelonLogger.LastMessage.EndsWith(ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False", StringComparison.Ordinal),
+        Checks.Check(MelonLogger.LastMessage.EndsWith(ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True", StringComparison.Ordinal),
             "Hermes headwear ready line reports the clamped seed");
         AfterInitialize(oldCfg: false);
         return true;
+    }
+
+    internal static void RunPopulationHudActions()
+    {
+        foreach (bool expected in new[] { false, true })
+        {
+            int saves = MelonPreferencesStub.SaveCalls;
+            int messages = MelonLogger.MessageCalls;
+            Checks.Check(Config.ToggleShowPopulationHud() == expected && Config.ShowPopulationHud.Value == expected,
+                "population HUD toggle writes and returns " + expected);
+            Checks.Check(MelonLogger.LastMessage == "ANDROID_POPULATION_HUD_TOGGLE enabled=" + expected
+                && MelonLogger.MessageCalls == messages + 1 && MelonPreferencesStub.SaveCalls == saves + 1,
+                "population HUD toggle logs and saves once");
+        }
+    }
+
+    internal static bool RunSidedRestockSeedCase(string argument)
+    {
+        if (!argument.StartsWith(SidedRestockSeedFlag, StringComparison.Ordinal)) return false;
+        bool migrated = argument == SidedRestockSeedFlag + "already-migrated";
+        int[] legacy = { 37, -1, 201, 42 };
+        for (int i = 0; i < SidedRoles.Length; i++)
+            MelonPreferencesStub.Seed(Category, SidedRoles[i] + "Target", legacy[i]);
+        MelonPreferencesStub.Seed(Category, "NinjasLeftTarget", 23);
+        MelonPreferencesStub.Seed(Category, "FireTowerAmmoRightTarget", 0);
+        MelonPreferencesStub.Seed(Category, "SidedTargetsMigrated", migrated);
+        MelonPreferencesStub.Seed(Category, "ShowPopulationHud", false);
+        Config.Initialize(_ => { });
+        Checks.Check(!Config.ShowPopulationHud.Value && MelonLogger.LastMessage.EndsWith(" populationHud=False", StringComparison.Ordinal),
+            "saved HUD preference is honored and reported");
+        int[] expected = migrated ? new[] { 23, 15, 15, 15, 15, 15, 15, 0 }
+            : new[] { 23, 37, 0, 0, 200, 200, 42, 0 };
+        CheckSidedTargets(expected, migrated ? 0 : 1);
+        return true;
+    }
+
+    internal static void CheckSidedTargets(int[] expected, int expectedSaves)
+    {
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/ShowPopulationHud default=True"),
+            "population HUD declares a default-ON preference");
+        Checks.Check(Config.SidedTargetsMigrated.Value
+            && MelonPreferencesStub.CreatedEntries.Contains(Category + "/SidedTargetsMigrated default=False"),
+            "sided target migration uses a persisted one-time marker");
+        int i = 0;
+        foreach (string role in SidedRoles)
+        foreach (string side in new[] { "Left", "Right" })
+        {
+            string key = role + side + "Target";
+            var field = typeof(Config).GetField("AutoRestock" + key, BindingFlags.NonPublic | BindingFlags.Static);
+            Checks.Check(field != null && field.FieldType == typeof(MelonPreferences_Entry<int>)
+                && MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + key + " default=15"),
+                "sided target is a real integer preference defaulting to 15: " + key);
+            Checks.Check(field != null && Equals(Value(field), expected[i++]), "sided target loaded value: " + key);
+        }
+        Checks.Check(MelonPreferencesStub.SaveCalls == expectedSaves, "sided migration save count is " + expectedSaves);
     }
 
     internal static void RunColdStartSeedCases()
     {
         // Initialize is deliberately one-shot. Each seed gets a fresh AdapterTests host.
         var arguments = CourierSeeds.Select(seed => CourierSeedFlag + seed.Name)
-            .Concat(HeadwearSeeds.Select(seed => HeadwearSeedFlag + seed.Name));
+            .Concat(HeadwearSeeds.Select(seed => HeadwearSeedFlag + seed.Name))
+            .Concat(new[] { SidedRestockSeedFlag + "legacy", SidedRestockSeedFlag + "already-migrated" });
         foreach (string argument in arguments)
         {
             string executable = Environment.ProcessPath;

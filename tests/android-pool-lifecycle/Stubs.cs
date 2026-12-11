@@ -1,3 +1,5 @@
+global using Managers = Il2Cpp.Managers;
+
 using System;
 using System.Collections.Generic;
 
@@ -45,10 +47,9 @@ namespace KingdomEnhancedMod
         public void OnLevelLoaded() { }
     }
 
-    internal sealed class Managers
+    internal sealed class Holder
     {
-        public static Managers Inst;
-        public PoolManager pools;
+        public readonly Dictionary<string, object> tagCharacterPairs = new();
     }
 
     internal sealed class ConfigEntry
@@ -92,16 +93,53 @@ namespace KingdomEnhancedMod
         public static void EnsurePreparedPools(PoolManager pm) { Calls++; }
     }
 
-    internal static class TestTotals
+    internal static class CrossWorldMountDependencies
     {
-        public static int Writes =>
-            PatchRoles_NorseSquad.Calls + PatchRoles_Crossbowman.Calls + PatchEconomy_BankAssistants.Calls;
+        public static int Calls;
+        public static void OnPoolsRebuilt() { Calls++; }
+    }
 
-        public static void Reset()
+    internal static class PatchRoles_Castle
+    {
+        public static int ReRegisterCalls, EnsureCharacterCalls;
+        public static void ReRegisterModPools() { ReRegisterCalls++; }
+        public static void EnsurePoolForCharacter(string character)
         {
-            PatchRoles_NorseSquad.Calls = 0;
-            PatchRoles_Crossbowman.Calls = 0;
-            PatchEconomy_BankAssistants.Calls = 0;
+            if (character != "Peasant") throw new ArgumentException(nameof(character));
+            EnsureCharacterCalls++;
         }
+    }
+
+    internal static class WorkerPrefabPoolWarmup_Patch
+    {
+        public static int Calls;
+        public static void EnsureAlternateWorkerPools(Holder holder) { Calls++; }
+    }
+
+#if KTC_GAME_248 || KTC_GAME_250
+    internal static class PatchDivine_GhostSquads
+    {
+        public static int Calls;
+        public static void EnsurePools() { Calls++; }
+    }
+#endif
+}
+
+namespace Il2Cpp
+{
+    using KingdomEnhancedMod;
+
+    internal sealed class Managers
+    {
+        public static Managers Inst;
+        public PoolManager pools;
+        public Holder holder;
+    }
+
+    internal sealed class BiomeHolder
+    {
+        public static BiomeHolder Inst;
+        public const int GreeceBiomeIndex = 5;
+        public int BiomeIndex;
     }
 }

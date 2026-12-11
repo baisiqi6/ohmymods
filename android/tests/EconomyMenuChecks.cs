@@ -13,6 +13,7 @@ namespace OhMyMods.AndroidProbe.Tests
     {
         private const string Category = "OhMyMods.Android";
         private static bool seeded;
+        internal static bool TargetsSeeded => seeded;
         internal static int ExpectedGemChestBonus => seeded ? 10 : 4;
         internal static bool ExpectedAutoTax => !seeded;
         private static readonly int[] Loaded = { 0, 201, 17, -8, 199, 200, 1, 42, int.MaxValue };
@@ -62,8 +63,9 @@ namespace OhMyMods.AndroidProbe.Tests
                 Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + row.Key + "Target default=15"),
                     "real economy integer PC key/default: " + row.Key);
                 Checks.Check(row.Enabled().Value == (seeded && i % 2 == 0), "economy loaded boolean: " + row.Key);
-                Checks.Check(row.Target().Value == (seeded ? Math.Clamp(Loaded[i], 1, 200) : 15),
-                    "economy default or bounded real loaded value: " + row.Key);
+                bool sided = SidedTargets(row.Role).Length != 0;
+                int expected = seeded ? (sided ? Loaded[i] : Math.Clamp(Loaded[i], 1, 200)) : 15;
+                Checks.Check(row.Target().Value == expected, "economy default or loaded value: " + row.Key);
             }
             Checks.Check(!ReferenceEquals(Config.MusketeerEnabled, Config.AutoRestockMusketeersEnabled),
                 "career switch and automatic musketeer restock are distinct entries");
@@ -76,44 +78,42 @@ namespace OhMyMods.AndroidProbe.Tests
             int saves = MelonPreferencesStub.SaveCalls, messages = MelonLogger.MessageCalls;
             KingdomEnhancedMod.PatchEconomy_AutoRestock.Reads.Clear();
             MobileEconomyMenu.Draw(panel, 560f, 1f);
-            Checks.Check(panel.Rows.Count == 20, "gem chest bonus and auto tax precede the nine economy restock pairs");
-            if (panel.Rows.Count != 20) return;
+            Checks.Check(panel.Rows.Count == 24, "gem chest bonus and auto tax precede nine restock toggles and thirteen targets");
+            if (panel.Rows.Count != 24) return;
             Checks.Check(before.SequenceEqual(Snapshot()) && MelonPreferencesStub.SaveCalls == saves
                 && MelonLogger.MessageCalls == messages, "drawing the economy page neither normalizes nor saves/logs values");
-            Checks.Check(KingdomEnhancedMod.PatchEconomy_AutoRestock.Reads.SequenceEqual(Rows.Select(row => row.Role)),
-                "PC role order feeds the existing summary reader");
+            var expectedSummaryReads = Rows.SelectMany(row => SidedTargets(row.Role).Length == 0
+                ? new[] { (row.Role, -1) } : new[] { (row.Role, -1), (row.Role, 0), (row.Role, 1) });
+            Checks.Check(KingdomEnhancedMod.PatchEconomy_AutoRestock.Reads.SequenceEqual(expectedSummaryReads),
+                "PC role order and left/right order feed the existing summary reader");
             CheckGemChestBonus(panel.Rows[0]);
             CheckAutoTax(panel.Rows[1]);
-            for (int i = 0; i < Rows.Length; i++)
+            int index = 2;
+            foreach (var expected in Rows)
             {
-                var expected = Rows[i];
-                var toggle = panel.Rows[2 + i * 2];
-                var quantity = panel.Rows[3 + i * 2];
+                var toggle = panel.Rows[index++];
                 string unit = expected.Role == 6 || expected.Role == 7 ? "份" : "人";
                 Checks.Check(toggle.Kind == "toggle" && toggle.Title == expected.Title + "自动补货"
-                    && toggle.BoolValue == expected.Enabled().Value,
-                    "economy toggle title and order: " + expected.Key);
-                Checks.Check(quantity.Kind == "quantity" && quantity.Title == expected.Title + "目标（" + unit + "）"
-                    && quantity.Value == expected.Target().Value, "economy quantity unit/value: " + expected.Key);
-                Checks.Check(toggle.Help == "双倍金库付款 · summary:" + expected.Role && quantity.Help == toggle.Help,
-                    "economy PC help passes through its cached summary: " + expected.Key);
+                    && toggle.BoolValue == expected.Enabled().Value, "economy toggle title and order: " + expected.Key);
+                string summary = "双倍金库付款 · summary:" + expected.Role;
+                Checks.Check(toggle.Help == summary, "economy toggle uses the role summary: " + expected.Key);
 
                 bool old = expected.Enabled().Value;
                 before = Snapshot(); saves = MelonPreferencesStub.SaveCalls; messages = MelonLogger.MessageCalls;
                 toggle.Action();
-                var changed = Snapshot();
-                Checks.Check(expected.Enabled().Value == !old && Changed(before, changed) == 1,
+                Checks.Check(expected.Enabled().Value == !old && Changed(before, Snapshot()) == 1,
                     "toggle writes only its real entry: " + expected.Key);
                 Checks.Check(MelonPreferencesStub.SaveCalls == saves + 1 && MelonLogger.MessageCalls == messages + 1,
                     "toggle saves/logs once: " + expected.Key);
 
-                expected.Target().Value = 37;
-                CheckAction(quantity.Increment, expected.Target, 38, 1, expected.Key + " plus");
-                CheckAction(quantity.Decrement, expected.Target, 37, 1, expected.Key + " minus");
-                expected.Target().Value = 1;
-                CheckAction(quantity.Decrement, expected.Target, 1, 0, expected.Key + " minimum");
-                expected.Target().Value = 200;
-                CheckAction(quantity.Increment, expected.Target, 200, 0, expected.Key + " maximum");
+                var sided = SidedTargets(expected.Role);
+                if (sided.Length == 0)
+                    CheckTarget(panel.Rows[index++], expected.Target, expected.Title, unit, summary, expected.Role, -1);
+                else
+                {
+                    CheckTarget(panel.Rows[index++], sided[0], expected.Title + "左", unit, summary + ":0", expected.Role, 0);
+                    CheckTarget(panel.Rows[index++], sided[1], expected.Title + "右", unit, summary + ":1", expected.Role, 1);
+                }
             }
             // An action cached by a rendered row must follow the current field, not an old entry/value.
             var first = panel.Rows[3];
@@ -123,6 +123,34 @@ namespace OhMyMods.AndroidProbe.Tests
             Checks.Check(Config.AutoRestockWorkersTarget.Value == 100 && original.Value == 200,
                 "cached quantity action reads the current preference field");
             Config.AutoRestockWorkersTarget = original;
+        }
+
+        private static Func<MelonPreferences_Entry<int>>[] SidedTargets(int role) => role switch
+        {
+            2 => new Func<MelonPreferences_Entry<int>>[] { () => Config.AutoRestockNinjasLeftTarget, () => Config.AutoRestockNinjasRightTarget },
+            3 => new Func<MelonPreferences_Entry<int>>[] { () => Config.AutoRestockBerserkersLeftTarget, () => Config.AutoRestockBerserkersRightTarget },
+            6 => new Func<MelonPreferences_Entry<int>>[] { () => Config.AutoRestockCatapultBarrelsLeftTarget, () => Config.AutoRestockCatapultBarrelsRightTarget },
+            7 => new Func<MelonPreferences_Entry<int>>[] { () => Config.AutoRestockFireTowerAmmoLeftTarget, () => Config.AutoRestockFireTowerAmmoRightTarget },
+            _ => Array.Empty<Func<MelonPreferences_Entry<int>>>()
+        };
+
+        private static void CheckTarget(MobileModPanel.RecordedRow row, Func<MelonPreferences_Entry<int>> entry,
+            string title, string unit, string help, int role, int side)
+        {
+            Checks.Check(row.Kind == "quantity" && row.Title == title + "目标（" + unit + "）"
+                && row.Value == entry().Value && row.Help == help, "economy quantity title, value and help: " + title);
+            int min = side < 0 ? 1 : 0;
+            string sideLabel = side < 0 ? "" : side == 0 ? " side=left" : " side=right";
+            string receipt = "ANDROID_ECONOMY_AUTORESTOCK role=" + role + sideLabel + " target=";
+            entry().Value = 37;
+            CheckAction(row.Increment, entry, 38, 1, title + " plus");
+            Checks.Check(MelonLogger.LastMessage == receipt + "38", "quantity plus logs role and target: " + title);
+            CheckAction(row.Decrement, entry, 37, 1, title + " minus");
+            Checks.Check(MelonLogger.LastMessage == receipt + "37", "quantity minus logs role and target: " + title);
+            entry().Value = min;
+            CheckAction(row.Decrement, entry, min, 0, title + " minimum");
+            entry().Value = 200;
+            CheckAction(row.Increment, entry, 200, 0, title + " maximum");
         }
 
         private static void CheckGemChestBonus(MobileModPanel.RecordedRow row)
@@ -239,7 +267,14 @@ namespace KingdomEnhancedMod
 {
     internal static class PatchEconomy_AutoRestock
     {
-        internal static readonly List<int> Reads = new();
-        internal static string GetSummary(int role) { Reads.Add(role); return "summary:" + role; }
+        internal static readonly List<(int Role, int Side)> Reads = new();
+
+        internal static string GetSummary(int role) => GetSummary(role, -1);
+
+        internal static string GetSummary(int role, int side)
+        {
+            Reads.Add((role, side));
+            return side < 0 ? "summary:" + role : "summary:" + role + ":" + side;
+        }
     }
 }

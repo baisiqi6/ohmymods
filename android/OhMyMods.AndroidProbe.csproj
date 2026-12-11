@@ -72,6 +72,7 @@
     <Compile Include="TouchClaims.cs" />
     <Compile Include="MobileCalendar.cs" />
     <Compile Include="PatchUI_MobileCalendarHud.cs" />
+    <Compile Include="PatchUI_MobilePopulationHud.cs" />
     <Compile Include="CalendarSnapshot.cs" />
     <Compile Include="MobilePopulation.cs" />
 
