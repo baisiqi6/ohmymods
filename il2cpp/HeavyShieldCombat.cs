@@ -132,7 +132,7 @@ internal static class HeavyShieldCombat
         if (enemy is Troll troll && HeavyShieldRuntime.IsOrdinaryTroll(troll.Type)
             && troll.damageSource == DamageSource.Troll)
             kind = DamageSource.Troll;
-#if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         else if (enemy is Lurker lurker && (int)lurker.Type == HeavyShieldRuntime.LurkerEnemyType)
             kind = lurker.damageSource;
 #endif

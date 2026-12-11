@@ -1,6 +1,6 @@
 // Scenario checks for the actual android/PatchDivine_StaffCooldown.cs (linked into this
 // project) against the minimal typed doubles in Stubs.cs, plus the real MobilePlayerMenu rows
-// and the real MobilePlayerConfig cycle driven through captured UnityEngine GUI calls. The host
+// and the real MobilePlayerConfig cycle driven through the panel's registered callback. The host
 // models only the recorded native consumption shapes — MoveNext state 0 schedules
 // Time + borrowed _itemCooldown + additive term; CanCancel compares remaining > _itemCooldown —
 // and never reimplements the Prefix/End algorithm. Assertions count actual getter/setter/cleanup
@@ -11,6 +11,7 @@
 // this is Unity/Harmony/IL2CPP runtime or native proof.
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Cooldown = KingdomEnhancedMod.PatchDivine_StaffCooldown;
 using Config = KingdomEnhancedMod.ModConfig;
 using HermesStaff = Il2Cpp.HermesStaff;
@@ -37,6 +38,7 @@ internal static class Program
 {
     private static int Main()
     {
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         Console.WriteLine("StaffTests: staff base cooldown per-call borrow + Player menu scenarios (host doubles)");
         Config.Initialize(static _ => { });
         KingdomEnhancedMod.KingdomEnhancedPlugin.Initialize();
@@ -59,7 +61,7 @@ internal static class Program
         ExternalDifferentWriteKept();
         ExternalSameValueWrite();
         NanAppliedValue();
-        MenuRowsAndBack();
+        StaffCooldownMenuRow();
 
         Console.WriteLine("staff tests: " + StaffChecks.Passed + " passed / " + StaffChecks.Failed + " failed");
         return StaffChecks.Failed == 0 ? 0 : 1;
@@ -368,58 +370,28 @@ internal static class Program
             "the NaN cleanup is visible in the log");
     }
 
-    private static void MenuRowsAndBack()
+    private static void StaffCooldownMenuRow()
     {
-        Config.Enabled.Value = true;
-        Config.StaffCooldownMultiplier.Value = 1f; // earlier scenarios left a non-default multiplier
-        var layout = ProbeTicker.Layout;
-        layout.Resize(1280f, 720f);
-        layout.PlayerPage = true;
-        layout.Expanded = true;
-        StaffChecks.Check(Math.Abs(layout.PanelHeight - 562f) < 1e-4f, "player page panel height is 562 (six rows, Back ends at 552)");
-
-        var labelStyle = new UnityEngine.GUIStyle();
-        var titleStyle = new UnityEngine.GUIStyle();
-        var buttonStyle = new UnityEngine.GUIStyle();
-        UnityEngine.GUI.Reset();
-        OhMyMods.AndroidProbe.MobilePlayerMenu.Draw(100f, 50f, 1f, labelStyle, titleStyle, buttonStyle);
-
-        UnityEngine.GUI.Record Row(string prefix)
-            => UnityEngine.GUI.Records.Find(record => record.IsButton && record.Text.StartsWith(prefix, StringComparison.Ordinal));
-        UnityEngine.GUI.Record speed = Row("Speed: ");
-        UnityEngine.GUI.Record stamina = Row("Stamina: ");
-        UnityEngine.GUI.Record hold = Row("Hold purchase: ");
-        UnityEngine.GUI.Record steed = Row("Cooldown: ");
-        UnityEngine.GUI.Record staff = Row("Staff base cooldown: ");
-        UnityEngine.GUI.Record back = Row("Back");
-        StaffChecks.Check(speed != null && speed.Rect.Y == 148f, "speed row stays at y=98");
-        StaffChecks.Check(stamina != null && stamina.Rect.Y == 226f, "stamina row stays at y=176");
-        StaffChecks.Check(hold != null && hold.Rect.Y == 304f, "hold row stays at y=254");
-        StaffChecks.Check(steed != null && steed.Rect.Y == 382f, "steed cooldown row stays at y=332");
-        StaffChecks.Check(staff != null && staff.Rect.Y == 460f && staff.Rect.X == 116f && staff.Rect.Width == 248f && staff.Rect.Height == 64f,
-            "the staff base cooldown row sits at y=410 with the shipped 248x64 geometry");
-        StaffChecks.Check(staff.Text == "Staff base cooldown: 1x", "the staff row states the product wording with the current multiplier");
-        StaffChecks.Check(back != null && back.Rect.Y == 538f, "Back moved to y=488");
-
-        // Scripted click on the staff row runs the real config cycle once (one save, one log).
+        const string title = "法杖神器冷却";
+        Config.StaffCooldownMultiplier.Value = 1f;
+        var panel = new MobileModPanel();
         int saves = MelonPreferencesStub.SaveCalls;
-        float before = Config.StaffCooldownMultiplier.Value;
-        UnityEngine.GUI.Reset();
-        UnityEngine.GUI.ClickText = "Staff base cooldown: 1x";
-        OhMyMods.AndroidProbe.MobilePlayerMenu.Draw(100f, 50f, 1f, labelStyle, titleStyle, buttonStyle);
-        StaffChecks.Check(before == 1f && Config.StaffCooldownMultiplier.Value == 0.8f,
-            "clicking the staff row advances the real cycle 1->0.8");
-        StaffChecks.Check(MelonPreferencesStub.SaveCalls == saves + 1, "the staff row click saves exactly once");
-        StaffChecks.Check(MelonLogger.LastMessage == "ANDROID_PLAYER_STAFF_COOLDOWN multiplier=0.8", "the click logs the staff multiplier");
+        int messages = MelonLogger.MessageCalls;
+        MobilePlayerMenu.Draw(panel, 320f, 1f);
+        var staff = panel.Steps.Find(row => row.Title == title);
+        StaffChecks.Check(staff.Value == "1x" && staff.Tap != null, "the 法杖神器冷却 step shows 1x and registers a tap");
+        StaffChecks.Check(Config.StaffCooldownMultiplier.Value == 1f && MelonPreferencesStub.SaveCalls == saves
+            && MelonLogger.MessageCalls == messages, "drawing the staff row has no config side effects");
 
-        UnityEngine.GUI.Reset();
-        UnityEngine.GUI.ClickText = "Back";
-        OhMyMods.AndroidProbe.MobilePlayerMenu.Draw(100f, 50f, 1f, labelStyle, titleStyle, buttonStyle);
-        StaffChecks.Check(layout.PlayerPage == false, "Back leaves the Player page");
-        StaffChecks.Check(Config.StaffCooldownMultiplier.Value == 0.8f && MelonPreferencesStub.SaveCalls == saves + 1,
-            "Back does not cycle or save anything");
-        layout.PlayerPage = false;
-        UnityEngine.GUI.Reset();
+        staff.Tap?.Invoke();
+        StaffChecks.Check(Config.StaffCooldownMultiplier.Value == 0.8f, "tapping the staff row cycles from 1 to 0.8");
+        StaffChecks.Check(MelonPreferencesStub.SaveCalls == saves + 1, "the staff row tap saves exactly once");
+        StaffChecks.Check(MelonLogger.MessageCalls == messages + 1
+            && MelonLogger.LastMessage == "ANDROID_PLAYER_STAFF_COOLDOWN multiplier=0.8", "the tap logs the staff multiplier once");
+
+        panel.Steps.Clear();
+        MobilePlayerMenu.Draw(panel, 320f, 1f);
+        StaffChecks.Check(panel.Steps.Find(row => row.Title == title).Value == "0.8x", "the staff row shows 0.8x after the tap");
     }
 
     private sealed class ThrowingToStringException : Exception

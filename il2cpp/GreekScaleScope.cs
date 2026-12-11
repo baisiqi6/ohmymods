@@ -74,7 +74,7 @@ internal static class GreekScaleScope
 
     private static Scope CurrentScope(RequestScope requestScope)
     {
-#if ANDROID
+#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
         if (requestScope == RequestScope.EgyptOnly) return Scope.Inactive;
 #endif
         try
@@ -92,7 +92,7 @@ internal static class GreekScaleScope
             int index = biome.BiomeIndex;
 #endif
             if (index < 0) return Scope.Unknown;
-#if !ANDROID
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
             if (requestScope == RequestScope.EgyptOnly)
                 return index == EgyptBiomeIndex && index != BiomeHolder.GreeceBiomeIndex ? Scope.Active : Scope.Inactive;
 #endif

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Android probe mod (Unity 6000.0.61f1, Il2CppInterop 1.5.1, LemonLoader MelonLoader net6).
+  <!-- Android probe mod (Il2CppInterop 1.5.1, LemonLoader MelonLoader net6).
        The game interop and loader runtime assemblies are referenced from external directories
        supplied on the command line; nothing is downloaded, installed, deployed or copied into
        the output (Private=false). Missing directories or missing UnityEngine.UI.dll /
@@ -8,6 +8,7 @@
        error.
 
          dotnet build -c Release ^
+           -p:GameInteropVersion=2.4.0 ^
            -p:GameInteropDir=<dir with Assembly-CSharp.dll and the UnityEngine.* / Il2Cpp*.dll interop assemblies> ^
            -p:LoaderRuntimeDir=<dir with MelonLoader.dll, 0Harmony.dll, Il2CppInterop.Runtime.dll> ^
            -p:SupportModuleDir=<dir with the loader's SupportModules\Il2Cpp.dll (MonoEnumeratorWrapper)>
@@ -25,7 +26,9 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
+    <GameInteropVersion Condition="'$(GameInteropVersion)' == ''">2.4.0</GameInteropVersion>
     <DefineConstants>ANDROID;IL2CPP</DefineConstants>
+    <DefineConstants Condition="'$(GameInteropVersion)' == '2.4.5'">$(DefineConstants);KTC_GAME_248</DefineConstants>
     <EnableDefaultItems>false</EnableDefaultItems>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
@@ -322,6 +325,17 @@
     <EmbeddedResource Include="../il2cpp/Assets/BankAssistantSteward.png" LogicalName="KingdomEnhancedMod.BankAssistantSteward.png" />
     <EmbeddedResource Include="../il2cpp/Assets/BankAssistantVaultkeeper.png" LogicalName="KingdomEnhancedMod.BankAssistantVaultkeeper.png" />
   </ItemGroup>
+
+  <Target Name="ValidateAndroidGameInteropVersion" BeforeTargets="CoreCompile">
+    <Error Condition="'$(GameInteropVersion)' != '2.4.0' and '$(GameInteropVersion)' != '2.4.5'"
+           Text="Unsupported Android GameInteropVersion '$(GameInteropVersion)'. Supported values: 2.4.0, 2.4.5." />
+    <Error Condition="'$(GameInteropVersion)' == '2.4.5' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(^|[;,])\s*KTC_GAME_248\s*([;,]|$)'))"
+           Text="Android GameInteropVersion 2.4.5 requires KTC_GAME_248 in DefineConstants." />
+    <Error Condition="'$(GameInteropVersion)' == '2.4.5' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(^|[;,])\s*KTC_GAME_(243|250)\s*([;,]|$)'))"
+           Text="Android GameInteropVersion 2.4.5 must not define conflicting KTC_GAME_243 or KTC_GAME_250." />
+    <Error Condition="'$(GameInteropVersion)' == '2.4.0' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(^|[;,])\s*KTC_GAME_(243|248|250)\s*([;,]|$)'))"
+           Text="Android GameInteropVersion 2.4.0 must not define KTC_GAME_243, KTC_GAME_248, or KTC_GAME_250." />
+  </Target>
 
   <Target Name="ValidateAndroidDependencyDirs" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(GameInteropDir)' == ''"

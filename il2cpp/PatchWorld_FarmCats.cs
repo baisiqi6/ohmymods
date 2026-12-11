@@ -23,7 +23,7 @@ public static class PatchWorld_FarmCats
     private static IntPtr _stockedWorld, _stockedLayer;
     private static bool _loggedOnlineSkip, _loggedNoPrefab;
     private static Cat _norseCatPrefab;
-#if !ANDROID
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
     private static Cat _egyptCatPrefab;
 #endif
     private static Func<GameObject, Pool> _registerSyncedPool;
@@ -32,7 +32,7 @@ public static class PatchWorld_FarmCats
     {
         if (biomeIndex < 0) return false;
         if (biomeIndex == greeceBiomeIndex) return true;
-#if ANDROID
+#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
         return false;
 #else
         return biomeIndex == EgyptBiomeIndex;
@@ -440,7 +440,7 @@ public static class PatchWorld_FarmCats
 
     private static Cat ResolveEgyptCatPrefab()
     {
-#if ANDROID
+#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
         return null;
 #else
         return _egyptCatPrefab != null ? _egyptCatPrefab : _egyptCatPrefab = LoadCat(EgyptCatName, EgyptCatResourcePath);
@@ -465,7 +465,7 @@ public static class PatchWorld_FarmCats
         var prefab = pool?.prefab;
         if (prefab == null || clone == null || clone.activeInHierarchy) return;
         bool isFarmCat = prefab == _norseCatPrefab?.gameObject;
-#if !ANDROID
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
         isFarmCat |= prefab == _egyptCatPrefab?.gameObject;
 #endif
         if (!isFarmCat || !HasMarker(clone)) return;

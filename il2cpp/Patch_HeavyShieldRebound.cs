@@ -53,7 +53,7 @@ internal sealed class HeavyShieldCollisionScope : IDisposable
     private IntPtr ReadPausePointer()
     {
         if (Source is Troll troll && troll != null) return troll._pauseMotion?.Pointer ?? IntPtr.Zero;
-#if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         if (Source is Lurker lurker && lurker != null) return lurker._pauseMotion?.Pointer ?? IntPtr.Zero;
 #endif
         throw new InvalidOperationException("missing collision source");
@@ -129,7 +129,7 @@ internal static class HeavyShieldRebound
                 if (TryVelocity(troll, troll.knightBounceForce, pause.velocityAfter, away, out var velocity))
                     pause.velocityAfter = velocity;
             }
-#if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
             else if (source is Lurker lurker && (int)lurker.Type == HeavyShieldRuntime.LurkerEnemyType)
             {
                 var current = lurker._pauseMotion;
