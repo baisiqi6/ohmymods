@@ -38,12 +38,14 @@ EXharness 链接是可选 skill 入口，优先读取已安装的同名 skill；
 ## 协作与交付
 
 - **顶层 Operator 与单向边界（2026-12-01）**：**Antigravity（Gemini）为本项目唯一顶层 Operator**，由用户直接交互或 Antigravity 一方原生能力（如原生定时/内置工作流）驱动；严禁将 Antigravity 注册到 Coordinate / MultiNexus / Discord Bot，也不配置外部程序反向调用或反代 Antigravity。项目根目录 `~/projects/ohmymods` 仅作只读入口，任何代码/文档修改与外部 Worker `--cd` 一律在独立 worktree 中执行。
-  | Desktop 常驻会话 | 职责范围 | 历史归档会话（只读参考） |
+  | Desktop 常驻/可复用会话 | 职责范围 | 历史归档会话（只读参考） |
   |---|---|---|
   | `ohmymods-总控` | 跨专项集成、真实冲突处理、发布协调、Windows 性能主线 | `codex://threads/01a11c5e-77ca-7c93-a4c5-102ff7b0c36b` |
-  | `ohmymods-移动端适配` | Android 移植、打包、平板与真机联调 | `codex://threads/01a0fd6b-1268-76e3-8dbe-3a629687badb` |
+  | `ohmymods-移动端适配` | Android 移植、平板与真机联调 | `codex://threads/01a0fd6b-1268-76e3-8dbe-3a629687badb` |
+  | `[Release] ohmymods 发布与内测 (PC & Android)` | PC 正式发版打包与 Windows 发布镜像、Android 私有内测包与公开纯 Mod 发布 | — |
   | `ohmymods-游戏Bug修复` | Windows/Mac 玩法 Bug 根因诊断与修复 | `codex://threads/01a100f5-3b29-7b92-9fdc-4095b6330f29` |
   | `ohmymods-游戏素材制作` | 商店/角色/宫廷素材与动画帧制作及接入核验 | `codex://threads/01a0fe54-f871-7c52-be0c-a578d8f1fcbf` |
+- **专项会话优先复用（2026-12-11）**：总控派发专项任务前，先经 `ConversationService/ListConversations` 核对同领域、已空闲（`RUN_STATE_IDLE`）且未归档的专项会话，优先直接复用（按需经 `UpdateConversation` 更名并以 `send_message` 派发新任务卡，复用其领域上下文与排错记忆）；仅当相近会话正忙或领域无关时新开会话，细则见 [专项 Operator 执行手册](docs/project-harness/specialist-operator-guide.md)。
 - Mac 与 Windows 是平级维护者；任务先在 GitHub Issue 对齐目标、基线和范围，平台验收分别记录。一端通过不能代替另一端通过。
 - Operator 先侦查与分解，符合协作协议触发线的实现默认在独立 worktree 委派 **Codex（GPT）Worker** 并附 5 项防绕圈契约。跨 slice 契约由 Operator 先定；worker 只建自己的 `Patch_XXX.cs`，不改 `Main.cs/build.bat`，Operator 统一注册。任务书注明源码、契约、白名单、验收、语法约束与禁止项。
 - 独立只读对抗审查默认使用 **Codex `gpt-6.2-astra` `high`**（高风险或需异构双审时补充 **OMP `zhipu-coding-plan/glm-5.4` `max`**）；重大方案、涉及行为契约/存档/身份/对象池/跨平台/性能的高风险改动，以及安装/正式发版/tag/计划回滚关口强制过审并核验实际模型事件（仅紧急止损适用窄豁免），不锚定审查者也不盲从结论，详情见协作协议。
