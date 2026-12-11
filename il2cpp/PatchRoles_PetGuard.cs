@@ -27,9 +27,8 @@ namespace KingdomEnhancedMod;
 /// 船上狗还原窗口：Dog.DoJumpOnBoat 会把 CurrentEnemyPolicy 置 Nobody 并把狗挂到
 /// Boat.body 下；关闭开关时不回写 Original，等离船后的 Tick 或原生 OnDisable 重置接管。
 ///
-/// Android（#if ANDROID）构建不含召回段：找回触发/重试与 RecallDogs/RecallHermits 及召回
-/// 专属字段、HermitType 表、LogDeferredOnce 整体由 #if !ANDROID 隔离，只保留 Droppable
-/// 生命周期 receipt 防抓；自动找回/跨岛召回是后续依赖组，Android 不得出现其调用。
+/// Android 2.4.0 与 2.4.5 共用防抓 receipt、自动找回与跨岛重试，
+/// 由 Probe 的 Update 驱动，并通过 Il2CppFastRead 读取 authority 与世界上下文。
 ///
 /// 2.4.0 签名验证（game-source/Assembly-CSharp decompile + interop dump）：
 /// CampaignSaveData.SetDogStatus/GetDogStatus/SetHermitStatus/GetHermitStatus/CurrentLand/
@@ -61,24 +60,22 @@ public static class PatchRoles_PetGuard
 
     private static readonly Dictionary<IntPtr, Receipt> Tracked = new();
     private static readonly List<IntPtr> Work = new();
-#if !ANDROID
     private static readonly Hermit.HermitType[] HermitTypes =
     {
         Hermit.HermitType.Horse, Hermit.HermitType.Horn, Hermit.HermitType.Ballista,
         Hermit.HermitType.Baker, Hermit.HermitType.Knight, Hermit.HermitType.Persephone,
         Hermit.HermitType.Fire
-    };
+#if KTC_GAME_248 || KTC_GAME_250
+        , Hermit.HermitType.Demolisher
 #endif
+    };
 
     private static bool _dirty, _lastEnabled, _lastAuthority, _lastHasScope, _loggedProtection, _loggedFailure;
-#if !ANDROID
     private static bool _loggedDeferred;
-#endif
     private static IntPtr _lastWorld, _lastLayer;
     private static int _lastScene;
     private static float _nextCheck;
 
-#if !ANDROID
     // 找回触发：开关或 authority 丢失后重新武装；离开可用上下文（Loading）后再回到
     // Playing/暂停的同一世界，或世界世代变化（读档/换岛）时执行一次。
     // 条件性失败/延后（playerOne 缺失、状态读取或生成异常、同 id 实例仍场）保持 _recallPending，
@@ -89,7 +86,6 @@ public static class PatchRoles_PetGuard
     private static int _recallScene;
     private static float _nextRecallAttempt;
     private const float RecallRetryInterval = 0.5f;
-#endif
 
     private static bool IsEnabled()
         => ModConfig.Enabled != null && ModConfig.Enabled.Value
@@ -145,11 +141,8 @@ public static class PatchRoles_PetGuard
             try { TickReceipts(); }
             catch (Exception ex) { LogFailure(ex); }
         }
-#if !ANDROID
-        // ANDROID 不编译召回段：本组只交付防抓，调用 Tick 不会 spawn/save（无召回镜像）。
         try { TickRecall(); }
         catch (Exception ex) { LogFailure(ex); }
-#endif
     }
 
     private static void TickReceipts()
@@ -318,9 +311,6 @@ public static class PatchRoles_PetGuard
         return false;
     }
 
-#if !ANDROID
-    // 召回段整体隔离：TickRecall/RecallStolenPets/RecallDogs/RecallHermits/HasDog/HasHermit/
-    // LogDeferredOnce 不在 Android 编译（无 SpawnNearP1/SetupDog/SetDogStatus/SetHermitStatus 调用）。
     private static void TickRecall()
     {
 #if BIE && IL2CPP && !ANDROID
@@ -439,6 +429,8 @@ public static class PatchRoles_PetGuard
         for (int i = 0; i < HermitTypes.Length; i++)
         {
             Hermit.HermitType type = HermitTypes[i];
+            int index = (int)type;
+            if (index < 0 || index >= prefabs.Length) continue;
             try
             {
                 Hermit.HermitStatus status = save.GetHermitStatus(type);
@@ -450,7 +442,7 @@ public static class PatchRoles_PetGuard
                     complete = false;
                     continue;
                 }
-                Hermit prefab = prefabs[(int)type];
+                Hermit prefab = prefabs[index];
                 if (prefab == null) { complete = false; continue; }
                 Hermit hermit = CampaignSaveData.SpawnNearP1<Hermit>(prefab, 1, CampaignSaveData.CarryForwardToolType.None);
                 if (hermit == null) { complete = false; continue; }
@@ -496,7 +488,6 @@ public static class PatchRoles_PetGuard
         try { KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[PetGuard] " + reason); }
         catch { }
     }
-#endif
 
     private static bool SameIdentity(Receipt receipt, Droppable droppable, Dog dog, GameObject go)
     {

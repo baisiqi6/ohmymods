@@ -1,7 +1,6 @@
 // Issue #194 Android 保护 host 场景检查：直接驱动薄 handler（AndroidPetProtectionHooks）与两份
 // 共享生产源（PatchRoles_PetGuard.cs / PatchRoles_Hermit.cs）的 ANDROID 预处理输出。
-// 只覆盖保护控制流（plan「验证」第 2 条矩阵）、Android 未 Bound 修复与双组件唯一 Dog receipt
-// 归属两类场景；召回不在此列（生产源里已由 #if !ANDROID 隔离，替身也没有任何召回 API）。
+// 覆盖保护、召回、Android 未 Bound 修复与双组件唯一 Dog receipt 归属。
 // Tick 顺序与 Probe 相同：HermitPolicy.Tick() → Policy.Tick()。
 // host 只证控制流，不冒充 native/Unity/Harmony 运行证据。
 using System;
@@ -47,6 +46,7 @@ static class Program
         ResetType(typeof(Policy));
         ResetType(typeof(HermitPolicy));
         Managers.Inst = new Managers();
+        CampaignSaveData.current = null;
         NetworkBigBoss.HasWorldAuth = true;
         ModConfig.PetGuardEnabled = new ModConfig.Setting<bool>(true);
         Time.unscaledTime = 0;
@@ -97,6 +97,66 @@ static class Program
         var bodyGo = new GameObject();
         bodyGo.transform.parent = boatGo.transform;
         return bodyGo.transform;
+    }
+
+    const int RecallDogId = 1;
+    const Hermit.HermitType RecallHermitType = Hermit.HermitType.Baker;
+    static readonly Color RecallDogColor = new Color(.2f, .4f, .6f, 1f);
+
+    static CampaignSaveData PrepareRecall(int currentLand,
+        Dog.DogPosition dogPosition = Dog.DogPosition.Stolen,
+        Hermit.HermitPosition hermitPosition = Hermit.HermitPosition.Stolen)
+    {
+        var save = new CampaignSaveData { CurrentLand = currentLand };
+        CampaignSaveData.current = save;
+        save.DogStatuses[RecallDogId] = new Dog.DogStatus
+        {
+            position = dogPosition, type = Dog.DogType.WolfPup, color = RecallDogColor,
+            preferedPlayer = 2, land = currentLand - 1
+        };
+        save.HermitStatuses[(int)RecallHermitType] = new Hermit.HermitStatus
+        {
+            position = hermitPosition, player = 2, land = currentLand - 1
+        };
+        var prefab = new GameObject().AddComponent<Hermit>();
+        prefab.Type = RecallHermitType;
+        Managers.Inst.holder.hermits[(int)RecallHermitType] = prefab;
+        return save;
+    }
+
+    static void CheckRecall(CampaignSaveData save)
+    {
+        Eq(2, save.SpawnedPrefabs.Count, "one spawn per stolen actor");
+        Eq(Managers.Inst.holder.wolfPupPrefab, save.SpawnedPrefabs.OfType<Dog>().Single(), "wolf pup prefab");
+        Eq(Managers.Inst.holder.hermits[(int)RecallHermitType], save.SpawnedPrefabs.OfType<Hermit>().Single(), "matching hermit prefab");
+        var dog = Managers.Inst.kingdom.dogs.Single();
+        Eq(RecallDogId, dog.DogId, "spawned dog uses its saved ID");
+        Eq(RecallDogColor, dog.color, "spawned dog keeps its saved color");
+        Eq(Managers.Inst.world.gameLayer, dog.transform.parent, "dog spawned in the current world");
+        var hermit = Managers.Inst.kingdom.hermits.Single();
+        Eq(RecallHermitType, hermit.Type, "spawned hermit uses its saved type");
+        Eq(Managers.Inst.world.gameLayer, hermit.transform.parent, "hermit spawned in the current world");
+        var dogStatus = save.DogStatuses[RecallDogId];
+        Eq(Dog.DogPosition.Roaming, dogStatus.position, "dog saved as Roaming");
+        Eq(save.CurrentLand, dogStatus.land, "dog saved to current land");
+        Eq(Dog.DogType.WolfPup, dogStatus.type, "dog save keeps its type");
+        Eq(RecallDogColor, dogStatus.color, "dog save keeps its color");
+        Eq(2, dogStatus.preferedPlayer, "dog save keeps its preferred player");
+        var hermitStatus = save.HermitStatuses[(int)RecallHermitType];
+        Eq(Hermit.HermitPosition.Roaming, hermitStatus.position, "hermit saved as Roaming");
+        Eq(save.CurrentLand, hermitStatus.land, "hermit saved to current land");
+        Eq(2, hermitStatus.player, "hermit save keeps its player");
+        Eq(1, save.DogWrites, "exactly one dog status write");
+        Eq(1, save.HermitWrites, "exactly one hermit status write");
+    }
+
+    static void CheckNoRecall(CampaignSaveData save, Dog.DogPosition dogPosition, Hermit.HermitPosition hermitPosition)
+    {
+        Eq(0, save.SpawnedPrefabs.Count, "no recall spawns");
+        Eq(0, save.DogWrites, "no dog status write");
+        Eq(0, save.HermitWrites, "no hermit status write");
+        Eq(dogPosition, save.DogStatuses[RecallDogId].position, "dog status stays intact");
+        Eq(hermitPosition, save.HermitStatuses[(int)RecallHermitType].position, "hermit status stays intact");
     }
 
     static void Main()
@@ -525,30 +585,71 @@ static class Program
             Eq(2, d.EnemyWrites, "one protection write for the reused generation");
         });
 
-        Test("Android build has no recall surface: no recall members, no spawn/save APIs, Tick stays protection-only", () =>
+        Test("Switching protection on recalls stolen pets to the current island, then a new world recalls again", () =>
         {
-            var t = typeof(Policy);
-            foreach (string name in new[]
-            {
-                "_recallArmed", "_recallStale", "_recallPending", "_recallWorld", "_recallLayer", "_recallScene",
-                "_nextRecallAttempt", "RecallRetryInterval", "HermitTypes", "_loggedDeferred",
-                "TickRecall", "RecallStolenPets", "RecallDogs", "RecallHermits", "HasDog", "HasHermit", "LogDeferredOnce"
-            })
-                Eq(0, t.GetMember(name, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly).Length, "absent: " + name);
-            foreach (string name in new[]
-            {
-                "OnEnabled", "OnDisabled", "Tick", "TickReceipts", "Process", "TryScope", "SameIdentity", "Aboard", "LogFailure", "IsEnabled"
-            })
-                Check(t.GetMember(name, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly).Length > 0, "present: " + name);
-            var types = t.Assembly.GetTypes();
-            foreach (string name in new[] { "SetupDog", "SpawnNearP1", "SetDogStatus", "SetHermitStatus", "GetDogStatus", "GetHermitStatus" })
-                Eq(0, types.SelectMany(x => x.GetMethods(BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)).Count(m => m.Name == name), "no member " + name);
-            foreach (string fullName in new[] { "Il2CppSystem.Nullable`1", "Il2Cpp.CampaignSaveData", "Il2Cpp.Holder", "Il2Cpp.Kingdom", "Il2Cpp.DogType", "Il2Cpp.DogPosition", "Il2Cpp.HermitType", "Il2Cpp.HermitPosition" })
-                Eq(0, types.Count(x => x.FullName == fullName), "no type " + fullName);
-            var d = NewDog();
-            Enable(d); Tick(.5f);
-            Eq(1, d.EnemyWrites, "Tick only performs the protection write");
-            Eq(0, Log.Info.Count(l => l.Contains("recovered")), "no recall/recovery log line");
+            var first = PrepareRecall(3);
+            ModConfig.PetGuardEnabled.Value = false;
+            Tick(0f);
+            CheckNoRecall(first, Dog.DogPosition.Stolen, Hermit.HermitPosition.Stolen);
+            ModConfig.PetGuardEnabled.Value = true;
+            Tick(.1f);
+            CheckRecall(first);
+            Tick(.7f);
+            CheckRecall(first);
+
+            Managers.Inst.world = new World();
+            Managers.Inst.kingdom = new Kingdom();
+            var next = PrepareRecall(4);
+            Tick(.8f);
+            CheckRecall(next);
+        });
+
+        Test("A live same-ID dog and same-type hermit defer recall until they leave and the retry is due", () =>
+        {
+            var save = PrepareRecall(3);
+            var kingdom = Managers.Inst.kingdom;
+            var dog = NewDog().GetComponent<Dog>();
+            dog.SetupDog(RecallDogId);
+            kingdom.dogs.Add(dog);
+            var hermit = NewHermit().GetComponent<Hermit>();
+            hermit.Type = RecallHermitType;
+            kingdom.hermits.Add(hermit);
+
+            Tick(0f);
+            CheckNoRecall(save, Dog.DogPosition.Stolen, Hermit.HermitPosition.Stolen);
+            kingdom.dogs.Remove(dog);
+            kingdom.hermits.Remove(hermit);
+            Tick(.25f);
+            CheckNoRecall(save, Dog.DogPosition.Stolen, Hermit.HermitPosition.Stolen);
+            Tick(.51f);
+            CheckRecall(save);
+        });
+
+        Test("Protection off leaves stolen pets untouched across ticks", () =>
+        {
+            var save = PrepareRecall(3);
+            ModConfig.PetGuardEnabled.Value = false;
+            Tick(0f);
+            Tick(.51f);
+            CheckNoRecall(save, Dog.DogPosition.Stolen, Hermit.HermitPosition.Stolen);
+        });
+
+        Test("Non-stolen pets are skipped even when their saved land differs", () =>
+        {
+            var save = PrepareRecall(3, Dog.DogPosition.Roaming, Hermit.HermitPosition.Locked);
+            Tick(0f);
+            Tick(.51f);
+            CheckNoRecall(save, Dog.DogPosition.Roaming, Hermit.HermitPosition.Locked);
+        });
+
+        Test("A network client leaves stolen pets untouched", () =>
+        {
+            var save = PrepareRecall(3);
+            NetworkBigBoss.HasWorldAuth = false;
+            Managers.Inst.game.state = Game.State.NetworkClientPlaying;
+            Tick(0f);
+            Tick(.51f);
+            CheckNoRecall(save, Dog.DogPosition.Stolen, Hermit.HermitPosition.Stolen);
         });
 
         Console.WriteLine($"RESULT: {passed} passed, {failed} failed, {assertions} checks");

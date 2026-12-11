@@ -327,7 +327,7 @@ internal static class ModConfig
     internal static void TogglePetGuard()
     {
         PetGuardEnabled.Value = !PetGuardEnabled.Value;
-        MelonLogger.Msg("ANDROID_PET_PROTECTION enabled=" + PetGuardEnabled.Value + " recovery=false");
+        MelonLogger.Msg("ANDROID_PET_PROTECTION enabled=" + PetGuardEnabled.Value + " recovery=true");
         Save();
     }
 

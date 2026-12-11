@@ -78,7 +78,7 @@ public static class PatchRoles_Castle
     // Stable across PoolManager rebuilds and independent of Holder readiness or
     // which of the breeds already has a native synchronized pool.
     private const int NorseCatSyncId = 30138, EgyptCatSyncId = 30139;
-#if !ANDROID
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
     private const int EgyptKnightSquadSyncIdMin = 30140, EgyptKnightSquadSyncIdMax = 30149;
 #endif
     private const int CrossbowSyncIdMin = 31000, CrossbowSyncIdMax = 31999;
@@ -213,7 +213,7 @@ public static class PatchRoles_Castle
         if (!plan.Any) return;
 
         if (plan.Ninja) EnsureNinjaShops(castle);
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_250 || (ANDROID && KTC_GAME_248)
         if (plan.Javelin) PatchRoles_Javelin.EnsureJavelinShop(castle, _initializedShopPlanner);
 #endif
         if (!plan.Berserker) return;
@@ -468,7 +468,7 @@ public static class PatchRoles_Castle
             // PoolManager 重建后立即恢复；EnsureNorseArcherPool 内部自带
             // Holder 就绪/prefab 解析/池已存在三重幂等门，未就绪静默跳过。
             PatchRoles_NorseSquad.EnsureNorseArcherPool();
-#if !ANDROID && BIE
+#if (!ANDROID && BIE) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
             PatchRoles_EgyptKnightSquad.EnsurePools();
 #endif
 
@@ -486,7 +486,7 @@ public static class PatchRoles_Castle
                 PatchDivine_GhostSquads.EnsurePools();
 
             if (!plan.Any) return;
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_250 || (ANDROID && KTC_GAME_248)
             if (plan.Javelin) PatchRoles_Javelin.EnsureRuntimePools(Managers.Inst != null ? Managers.Inst.holder : null);
 #endif
 
@@ -631,11 +631,14 @@ public static class PatchRoles_Castle
         return RegisterSyncedPool(pm, prefab, prefab.name, reservedId, pool);
     }
 
-#if !ANDROID
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
     internal static Pool EnsureEgyptKnightSquadPool(GameObject prefab, short syncId, int capacity, bool expendable)
     {
         var pm = Managers.Inst?.pools;
         if (pm == null || prefab == null) return null;
+#if ANDROID
+        if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(pm)) return null;
+#endif
         var pool = pm.GetPoolByPrefabName(prefab.name);
         if (pool != null && (pool.prefab != prefab || (pool.sync && pool.syncID != syncId))) return null;
         if (pool == null) DestroyOrphanPools(pm, prefab);
@@ -713,7 +716,7 @@ public static class PatchRoles_Castle
     private static bool IsReservedSyncId(int id)
         => id is >= BANK_ASSISTANT_SYNC_ID_MIN and <= BANK_ASSISTANT_SYNC_ID_MAX
             or >= PatchDivine_GhostSquads.SyncIdMin and <= EgyptCatSyncId
-#if !ANDROID
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
             or >= EgyptKnightSquadSyncIdMin and <= EgyptKnightSquadSyncIdMax
 #endif
             or >= CrossbowSyncIdMin and <= CrossbowSyncIdMax;

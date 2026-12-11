@@ -413,8 +413,8 @@ internal static class Program
         Config.TogglePetGuard();
         Checks.Check(Config.PetGuardEnabled.Value, "protection toggles ON");
         Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == saves + 1, "protection ON saves once");
-        Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_PET_PROTECTION enabled=True recovery=false",
-            "the log distinguishes protection from the pending recovery port");
+        Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_PET_PROTECTION enabled=True recovery=true",
+            "the log reflects both protection and automatic recovery");
         Config.TogglePetGuard();
         Checks.Check(!Config.PetGuardEnabled.Value, "protection toggles OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == saves + 2, "protection OFF saves once");
@@ -1159,8 +1159,8 @@ internal static class MenuChecks
             "the original five PC-named settings remain on the player page through Step/Toggle");
         Checks.Check(menus["MobilePlayerMenu.cs"].Contains("panel.Toggle(\"宠物与隐士防抓\"")
             && menus["MobilePlayerMenu.cs"].Contains("ModConfig.TogglePetGuard")
-            && menus["MobilePlayerMenu.cs"].Contains("自动找回尚待接入"),
-            "protection reuses the common Toggle and honestly describes the recovery dependency");
+            && menus["MobilePlayerMenu.cs"].Contains("自动找回被抓狗与隐士"),
+            "protection reuses the common Toggle and describes automatic recall");
         string playerMenu = menus["MobilePlayerMenu.cs"];
         int previousRow = playerMenu.IndexOf("panel.Step(\"神器参数增强\"", StringComparison.Ordinal);
         foreach (var (control, title, setting, actions) in new[]
@@ -1505,13 +1505,11 @@ internal static class ArtifactChecks
         if (!pet.IsNil)
         {
             var definition = reader.GetTypeDefinition(pet);
-            var forbidden = new HashSet<string> { "TickRecall", "RecallStolenPets", "RecallDogs", "RecallHermits", "HasDog", "HasHermit", "LogDeferredOnce" };
-            Checks.Check(definition.GetMethods().All(h => !forbidden.Contains(reader.GetString(reader.GetMethodDefinition(h).Name))),
-                "Android excludes all private recovery helpers");
-            Checks.Check(definition.GetFields().All(h => !reader.GetString(reader.GetFieldDefinition(h).Name).StartsWith("_recall", StringComparison.Ordinal)),
-                "Android carries no recovery state fields");
-            Checks.Check(!BodyCallsMethod(pe, reader, definition, "Tick", "TickRecall", "KingdomEnhancedMod.PatchRoles_PetGuard"),
-                "protection Tick has no automatic recovery call");
+            var methods = definition.GetMethods().Select(h => reader.GetString(reader.GetMethodDefinition(h).Name)).ToHashSet();
+            foreach (string helper in new[] { "RecallStolenPets", "RecallDogs", "RecallHermits" })
+                Checks.Check(methods.Contains(helper), "Android PetGuard links " + helper);
+            Checks.Check(BodyCallsMethod(pe, reader, definition, "Tick", "TickRecall", "KingdomEnhancedMod.PatchRoles_PetGuard"),
+                "protection Tick drives automatic recall");
         }
         if (!aggregate.IsNil)
         {
@@ -2258,7 +2256,7 @@ internal static class ArtifactChecks
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
             { "android/MobileModPanel.cs", "369ec57f5b43f265a98f8ec6cded1d9dc81c337ee652f4b4bd1bfae309f71e2f" },
-            { "android/MobilePlayerMenu.cs", "37933cd57c5d8049da2c66912431245916aaa23c081444d06b1f3b1618cd9036" },
+            { "android/MobilePlayerMenu.cs", "96ed3bc708f9df97e83fb117bbf7ed4f66409ef1b747317ff8cab6aa25d9179a" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "76fcfa9a2201e9ef86ec9945e4a5d2f6d5478c3d5c774c873630c20d4eeb8c2e" },
@@ -2279,8 +2277,8 @@ internal static class ArtifactChecks
             { "android/tests/population-android/Program.cs", "99b2f857fbdd6aed635def5db2a601d87b5ec7ed3377c68e67a710a02412a667" },
             { "android/PatchUI_MobileCalendarHud.cs", "bd2de1b93492901e8cad72af54c370361cee5f3b29e695c3c1721484247f7086" },
             { "android/tests/pet-protection/PetProtectionTests.csproj", "493391e9c4c3f71c00e4cc58bcfa6d20cb48f577bfd91183f7a70ab9f730b3b4" },
-            { "android/tests/pet-protection/Stubs.cs", "4f07f68897a42ba9ae04ceef24c0dcd946b413c020d9a088d974ef8c06700c88" },
-            { "android/tests/pet-protection/Program.cs", "a92406354c94db37f8ea1f85a20b7f228d9d72fb06609d56fe4bed79a0a2e6da" },
+            { "android/tests/pet-protection/Stubs.cs", "270e3ef8f09628f9b919fd030b08949cc174fec80eb066d7367ea24d4d6bcce7" },
+            { "android/tests/pet-protection/Program.cs", "a201fa3ea6d6687a1739de3dddf9495e736fa9880213347ae014ea45f6a083fc" },
             { "android/tests/combat-parameters/CombatParameterTests.csproj", "358fc51817d916686b13badfcdb75524662543e4fe0dd79a332edbcfe97a7b0c" },
             { "android/tests/combat-parameters/Stubs.cs", "adee57d465df5c4fcf792f20e912929c6a9deec74a8616e6c19e5754d1f0445c" },
             { "android/tests/combat-parameters/Program.cs", "97d87e1733d7a333d2c6120ab3d0caf3fe7f03a862df071869fce69ec1b714d1" },
@@ -2681,7 +2679,7 @@ internal static class ArtifactChecks
         var registration = FindNestedType(reader, installer, "Registration");
         var registrationConstructor = registration.IsNil ? default : reader.GetTypeDefinition(registration)
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
-        int expectedOwnerCount = hasLurkerHooks ? 317 : 308;
+        int expectedOwnerCount = hasLurkerHooks ? 323 : 312;
         Checks.Check(!registrationConstructor.IsNil && instructions.Count(i => i.OpCode == OpCodes.Newobj
                 && i.OperandToken == MetadataTokens.GetToken(registrationConstructor)) == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
@@ -2878,6 +2876,12 @@ internal static class ArtifactChecks
             ("MapMountIcons_ClusterEnable_Patch", 1, false),
             ("MapMountIcons_MenuDisable_Patch", 1, false),
             ("MapMountIcons_MenuTick_Patch", 1, false),
+            ("PatchRoles_DogRecall", 1, false),
+            ("Text_set_font_StaticBestFit", 1, false),
+            ("Text_set_resizeTextForBestFit_StaticBestFit", 1, false),
+            ("Text_OnEnable_StaticBestFit", 1, false),
+            ("Boat_JavelinCapacity_Patch", 1, true),
+            ("PatchRoles_EgyptKnightSquad+Hooks", 18, true),
         })
         {
             bool shouldRegister = !newInteropOnly || hasLurkerHooks;
@@ -2900,13 +2904,16 @@ internal static class ArtifactChecks
                 2 => OpCodes.Ldc_I4_2,
                 3 => OpCodes.Ldc_I4_3,
                 7 => OpCodes.Ldc_I4_7,
+                18 => OpCodes.Ldc_I4_S,
                 _ => throw new ArgumentOutOfRangeException(nameof(expectedTargets))
             };
             Checks.Check(!registrationConstructor.IsNil && constructor + 1 < instructions.Count
                 && instructions[constructor].OpCode == OpCodes.Newobj
                 && instructions[constructor].OperandToken == MetadataTokens.GetToken(registrationConstructor)
                 && instructions[constructor + 1].OpCode == OpCodes.Stelem
-                && instructions[constructor - 1].OpCode == targetCountOpcode,
+                && instructions[constructor - 1].OpCode == targetCountOpcode
+                && (targetCountOpcode != OpCodes.Ldc_I4_S
+                    || (sbyte)il[instructions[constructor - 1].OperandOffset] == expectedTargets),
                 hook + " declares exactly " + expectedTargets + " expected Harmony targets");
         }
         CheckHeroicBiomeICalls(pe, reader);
@@ -3006,6 +3013,7 @@ internal static class ArtifactChecks
             "ProbeTicker.OnDestroy clears farm mailbox state");
         CheckCoinCourierArtifact(pe, reader, probe, probeTicker);
         CheckM2F1Artifact(pe, reader);
+        CheckM2F2Artifact(pe, reader, hasLurkerHooks);
         var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
         var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
         Checks.Check(!taxCoinFlight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(taxCoinFlight))
@@ -3125,6 +3133,43 @@ internal static class ArtifactChecks
             members.UnionWith(BodyReferencedMembers(pe, reader, definition));
             foreach (var nested in definition.GetNestedTypes()) CollectMembers(nested, members);
         }
+    }
+
+    private static void CheckM2F2Artifact(PEReader pe, MetadataReader reader, bool hasLurkerHooks)
+    {
+        const string mod = "KingdomEnhancedMod";
+        foreach (string name in new[] { "PatchRoles_DogRecall", "StaticBestFitPolicy", "StaticBestFitPatch" })
+            Checks.Check(!FindType(reader, mod, name).IsNil, "Android artifact links " + name);
+
+        var squad = FindType(reader, mod, "PatchRoles_EgyptKnightSquad");
+        if (!hasLurkerHooks)
+        {
+            Checks.Check(FindType(reader, mod, "Boat_JavelinCapacity_Patch").IsNil,
+                "Android 2.4.0 excludes the Javelin boat hook");
+            Checks.Check(FindNestedType(reader, squad, "Hooks").IsNil,
+                "Android 2.4.0 excludes the Egypt knight squad hooks");
+            return;
+        }
+
+        foreach (var (owner, method, target, callee) in new[]
+        {
+            ("PatchRoles_Javelin", "EnsureSyncedPool", "AndroidProfessionPoolLifecycle", "CanRegisterCustomPools"),
+            ("PatchRoles_Castle", "EnsureEgyptKnightSquadPool", "AndroidProfessionPoolLifecycle", "CanRegisterCustomPools"),
+            ("PatchRoles_Castle", "ReRegisterModPools", "PatchRoles_EgyptKnightSquad", "EnsurePools"),
+            ("PatchRoles_Castle", "ReRegisterModPools", "PatchRoles_Javelin", "EnsureRuntimePools"),
+            ("PatchRoles_KnightStyle", "ApplyKnightStyle", "PatchRoles_EgyptKnightSquad", "OnKnightStyleApplied"),
+            ("PatchRoles_KnightStyle", "StripKnight", "PatchRoles_EgyptKnightSquad", "OnKnightStripped"),
+            ("PatchRoles_KnightStyle", "IntegrityPass", "PatchRoles_EgyptKnightSquad", "PatrolPass"),
+        })
+        {
+            var type = FindType(reader, mod, owner);
+            Checks.Check(!type.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(type),
+                method, callee, mod + "." + target), owner + "." + method + " calls " + target + "." + callee);
+        }
+
+        Checks.Check(!squad.IsNil && FindType(reader, mod, "RoleScaleRuntime").IsNil
+            && !reader.TypeReferences.Any(h => TypeName(reader, h) == mod + ".RoleScaleRuntime"),
+            "Android Egypt knight squads have no RoleScaleRuntime dependency");
     }
 
     private static void CheckM2F1Artifact(PEReader pe, MetadataReader reader)

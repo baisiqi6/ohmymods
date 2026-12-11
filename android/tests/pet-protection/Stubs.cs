@@ -6,16 +6,14 @@
 // UnityEngine.* 保持原名）。生产侧实际 interop 构建由 android 工程另证一层；本工程只证
 // ANDROID 预处理下的控制流。
 //
-// 最小替身边界（只含共享保护路径成员；有界 native 事实，不复制生产算法，不冒充 native）：
+// 最小替身边界（保护与召回所需成员；有界 native 事实，不复制生产算法，不冒充 native）：
 //   - Droppable.OnDisable 按 Droppable-OnDisable.asm.txt：先调用 +0x30 可选 callback
 //     （0x2323670-0x2323688 blr），返回后才把 +0xf4 保存值写回 CurrentEnemyPolicy+0x4c
 //     （0x232368c-0x232369c）。替身按同一顺序建模：callback 抛错时 reset 语句未到达，
 //     不伪造 reset 成功；同段 +0x110 清零字段名称未绑定，不建模。
 //   - Droppable.OnEnable（128B FDE）本体未读全：替身不建模任何启停重置，生产 postfix 只在其后。
 //   - CurrentEnemyPolicy 的读/写注入是 host fault（不是 native 事实）：写未发生不记为成功写。
-//   - 不提供召回 API/类型：没有 SpawnNearP1 / SetupDog / SetDogStatus / SetHermitStatus /
-//     GetDogStatus / DogType / DogPosition / HermitType / HermitPosition / CampaignSaveData /
-//     Holder / Kingdom / Il2CppSystem，误保留的召回代码在 ANDROID 预处理下直接编译失败。
+//   - 召回替身记录生成请求和存档写入；状态判断和重试均由共享生产源执行。
 //   - ModConfig / KingdomEnhancedPlugin 镜像 android/MobilePlayerConfig.cs 与 HoldBridges.cs
 //     的真实形状（会话开关只读；Instance 未接线为 null；LogSource 提供 LogInfo/LogWarning）。
 global using Il2Cpp;
@@ -61,6 +59,7 @@ namespace UnityEngine
     }
 
     public struct Scene { public int handle; }
+    public readonly record struct Color(float R, float G, float B, float A);
 
     public class GameObject : Object
     {
@@ -95,6 +94,15 @@ namespace UnityEngine
     public static class Time { public static float unscaledTime; }
 }
 
+namespace Il2CppSystem
+{
+    public readonly struct Nullable<T> where T : struct
+    {
+        public T Value { get; }
+        public Nullable(T value) => Value = value;
+    }
+}
+
 namespace Il2Cpp
 {
     public enum PickUpPolicy { Anybody = 0, AnybodyExceptDropper = 1, OnlyClaimer = 2, AnyPlayer = 3, Nobody = 4, Blocked = 5, EnemyOnly = 6, WorkerOnly = 7 }
@@ -125,8 +133,97 @@ namespace Il2Cpp
         }
     }
 
-    public class Dog : UnityEngine.Component { }
-    public class Hermit : UnityEngine.Component { }
+    public class Dog : UnityEngine.Component
+    {
+        public enum DogType { Dog, WolfPup }
+        public enum DogPosition { Locked, Roaming, Stolen }
+        public struct DogStatus
+        {
+            public DogPosition position;
+            public DogType type;
+            public UnityEngine.Color color;
+            public int preferedPlayer, land;
+        }
+
+        public int DogId { get; private set; } = -1;
+        public UnityEngine.Color color;
+        public void SetupDog(int id) => DogId = id;
+    }
+
+    public class Hermit : UnityEngine.Component
+    {
+        public enum HermitType { Horse, Horn, Ballista, Baker, Knight, Persephone, Fire, Demolisher }
+        public enum HermitPosition { Locked, Roaming, Stolen }
+        public struct HermitStatus
+        {
+            public HermitPosition position;
+            public int player, land;
+        }
+
+        public HermitType Type;
+    }
+
+    public class Holder : UnityEngine.Object
+    {
+        public Dog dogPrefab = new UnityEngine.GameObject().AddComponent<Dog>();
+        public Dog wolfPupPrefab = new UnityEngine.GameObject().AddComponent<Dog>();
+        public Hermit[] hermits = new Hermit[(int)Hermit.HermitType.Demolisher];
+    }
+
+    public class Kingdom : UnityEngine.Object
+    {
+        public UnityEngine.GameObject playerOne = new UnityEngine.GameObject();
+        public readonly List<Dog> dogs = new List<Dog>();
+        public readonly List<Hermit> hermits = new List<Hermit>();
+    }
+
+    public class CampaignSaveData
+    {
+        public enum CarryForwardToolType { None }
+
+        public static CampaignSaveData current;
+        public int CurrentLand;
+        public readonly Dog.DogStatus[] DogStatuses = new Dog.DogStatus[2];
+        public readonly Hermit.HermitStatus[] HermitStatuses = new Hermit.HermitStatus[Enum.GetValues<Hermit.HermitType>().Length];
+        public readonly List<UnityEngine.Component> SpawnedPrefabs = new List<UnityEngine.Component>();
+        public int DogWrites, HermitWrites;
+
+        public Dog.DogStatus[] GetDogStatus() => DogStatuses;
+        public Hermit.HermitStatus GetHermitStatus(Hermit.HermitType type) => HermitStatuses[(int)type];
+
+        public void SetDogStatus(Dog.DogPosition position, int land, Il2CppSystem.Nullable<UnityEngine.Color> color,
+            Il2CppSystem.Nullable<Dog.DogType> type, int preferedPlayer, int dogId)
+        {
+            DogWrites++;
+            DogStatuses[dogId] = new Dog.DogStatus
+            {
+                position = position, land = land, color = color.Value, type = type.Value, preferedPlayer = preferedPlayer
+            };
+        }
+
+        public void SetHermitStatus(Hermit.HermitType type, Hermit.HermitPosition position, int player, int land)
+        {
+            HermitWrites++;
+            HermitStatuses[(int)type] = new Hermit.HermitStatus { position = position, player = player, land = land };
+        }
+
+        public static T SpawnNearP1<T>(T prefab, int player, CarryForwardToolType tool)
+            where T : UnityEngine.Component, new()
+        {
+            current.SpawnedPrefabs.Add(prefab);
+            var go = new UnityEngine.GameObject();
+            go.transform.parent = Managers.Inst.world.gameLayer;
+            var actor = go.AddComponent<T>();
+            if (actor is Dog dog) Managers.Inst.kingdom.dogs.Add(dog);
+            if (actor is Hermit hermit && prefab is Hermit hermitPrefab)
+            {
+                hermit.Type = hermitPrefab.Type;
+                Managers.Inst.kingdom.hermits.Add(hermit);
+            }
+            return actor;
+        }
+    }
+
     public class Boat : UnityEngine.Component { }
 
     public class Game : UnityEngine.Object
@@ -142,6 +239,8 @@ namespace Il2Cpp
         public static Managers Inst;
         public World world = new World();
         public Game game = new Game();
+        public Kingdom kingdom = new Kingdom();
+        public Holder holder = new Holder();
     }
 
     public static class NetworkBigBoss { public static bool HasWorldAuth = true; }
