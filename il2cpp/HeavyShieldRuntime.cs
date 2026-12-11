@@ -113,7 +113,7 @@ internal static class HeavyShieldRuntime
     private static readonly HashSet<IntPtr> TrackedDamageablePtrs = new();
     internal static bool HasActiveEntries => Entries.Count > 0;
     internal static bool IsTrackedDamageable(Damageable target)
-        => target != null && TrackedDamageablePtrs.Contains(target.Pointer);
+        => Live(target) && TrackedDamageablePtrs.Contains(target.Pointer);
 
     private static void RemoveEntry(int id)
     {
@@ -125,6 +125,236 @@ internal static class HeavyShieldRuntime
     }
     private static readonly List<Entry> Scratch = new(4);
     private static readonly List<Entry> CurrentRoster = new(4);
+    // Reuse Tick's bounded current-world roster. Membership is a cheap broad phase,
+    // never a credential: an ingress can see a death, break or pool return before Tick.
+    internal static bool HasActiveBarriers => CurrentRoster.Count != 0 && HasActiveEntries;
+    internal const float ShieldFrontClearance = .45f;
+    internal const float OverrunDepth = 1.75f;
+    internal const float MinFrontBounceSpeedX = 2.5f;
+    private const float ProtectedDepth = 2.5f;
+    private const float RearContactFrontReach = .95f;
+    private const float RearVictimMargin = .45f;
+    private const float FrontHeight = 1.5f;
+    private const float NativeStealerBounce = .8f;
+    internal const float StealerBouncePauseSeconds = .35f;
+
+    internal readonly struct FrontContact
+    {
+        internal readonly Entry Barrier;
+        internal readonly GameObject Source;
+        internal readonly Damageable SourceDamage;
+        internal readonly CombatTargetToken SourceLife;
+        internal readonly Rigidbody2D Body;
+        internal readonly float VelocityX;
+        internal readonly Vector3 Position;
+        internal readonly int Facing;
+        internal readonly float FrontX;
+
+        internal FrontContact(Entry barrier, GameObject source, Damageable sourceDamage,
+            in CombatTargetToken life, Rigidbody2D body, float velocityX, Vector3 position, float frontX)
+        {
+            Barrier = barrier; Source = source; SourceDamage = sourceDamage; SourceLife = life;
+            Body = body; VelocityX = velocityX; Position = position; Facing = barrier.Facing; FrontX = frontX;
+        }
+
+        // No intervening callbacks for intent/Drive. After TryBlock, recheck life and
+        // ownership before touching anything that block FX or retirement could have changed.
+        internal void Stop(bool push, bool afterBlock = false)
+        {
+            var position = Position;
+            float velocityX = VelocityX;
+            if (afterBlock)
+            {
+                if (!Playing || !IsFrontBarrier(Barrier) || Barrier.Facing != Facing || !InWorld(Source)
+                    || !IsLiveDamage(SourceDamage) || !CombatTargetLife.TryResolve(SourceDamage, out var current)
+                    || !CombatTargetToken.Matches(current, SourceLife)) return;
+                position = HeavyShieldRuntime.Position(Source);
+                var shield = HeavyShieldRuntime.Position(Barrier.Carrier);
+                if (!Finite(position) || !Finite(shield) || shield.x + Facing * ShieldFrontClearance != FrontX
+                    || !IsFrontZone((position.x - shield.x) * Facing, position.y - shield.y)) return;
+                if (Live(Body)) velocityX = ReadVelocityX(Body);
+            }
+            ClampFront(Source, position, FrontX, Facing);
+            if (!Live(Body) || !float.IsFinite(velocityX)) return;
+            float outward = velocityX * Facing;
+            if (push)
+            {
+                float minimum = MinFrontBounceSpeedX / NativeStealerBounce;
+                if (outward < minimum) WriteVelocityX(Body, Facing * minimum);
+            }
+            else if (outward < 0f) WriteVelocityX(Body, 0f);
+        }
+    }
+
+    private static bool IsLiveDamage(Damageable damage)
+        => Live(damage) && BehaviourEnabled(damage) && !Dead(damage);
+
+    private static bool IsFrontBarrier(Entry e, bool exactSelection = true)
+        => e.Attached && !e.ExitConfirmed && !e.Demoting && !e.RecoveryDetachPending && !e.RepairUncertain
+            && !e.Policy.PendingBreak && !e.Policy.RetirementUnknown && e.Policy.State == HeavyShieldBlockPolicy.LifeState.Guarding
+            && (e.Facing == -1 || e.Facing == 1) && Entries.TryGetValue(e.Career.GoId, out var current) && current == e
+            && IsLiveDamage(e.Damage) && !BehaviourEnabled(e.Carrier) && HasNativeSourceLife(e, false)
+            && HeavyShieldActorVisuals.GuardReady(e.Carrier, e.Career.Life, exactSelection);
+
+    internal static bool Finite(Vector3 p)
+        => float.IsFinite(p.x) && float.IsFinite(p.y) && float.IsFinite(p.z);
+
+    private static bool IsFrontZone(float depth, float relativeY)
+        => float.IsFinite(depth) && depth >= -OverrunDepth && Math.Abs(relativeY) < FrontHeight;
+
+    // Behind the center, zero velocity (including a native pause) is not proof
+    // of direction. A prior successful front stop already puts X at the front.
+    private static bool CameFromFront(float depth, float outwardVelocity) => depth >= 0f || outwardVelocity < 0f;
+
+    private static float ReadVelocityX(Rigidbody2D body)
+#if IL2CPP && !ANDROID
+        => body.linearVelocityX;
+#else
+        => body.linearVelocity.x;
+#endif
+
+    private static void WriteVelocityX(Rigidbody2D body, float vx)
+    {
+#if IL2CPP && !ANDROID
+        body.linearVelocityX = vx;
+#else
+        var v = body.linearVelocity;
+        v.x = vx;
+        body.linearVelocity = v;
+#endif
+    }
+
+    private static bool TryEnemyMotion(GameObject source, out Rigidbody2D body, out float velocityX)
+    {
+        body = Lookup<Rigidbody2D>(source);
+        velocityX = Live(body) ? ReadVelocityX(body) : 0f;
+        return float.IsFinite(velocityX);
+    }
+
+    private static bool TryContact(Entry e, GameObject source, Vector3 position, float shieldX,
+        Rigidbody2D body, float velocityX, out FrontContact contact)
+    {
+        contact = default;
+        float frontX = shieldX + e.Facing * ShieldFrontClearance;
+        if (!float.IsFinite(frontX)) return false;
+        var damage = Lookup<Damageable>(source);
+        if (!IsLiveDamage(damage) || !CombatTargetLife.TryResolve(damage, out var life)) return false;
+        contact = new(e, source, damage, life, body, velocityX, position, frontX);
+        return true;
+    }
+
+    internal static bool TryFrontContact(GameObject source, Damageable target, bool trackedTarget,
+        out FrontContact contact, bool checkInspiration = false)
+        => TryFrontContactCore(source, null, target, trackedTarget, out contact, checkInspiration);
+
+    internal static bool TryFrontContact(Component source, Damageable target, bool trackedTarget,
+        out FrontContact contact, bool checkInspiration = false)
+        => TryFrontContactCore(null, source, target, trackedTarget, out contact, checkInspiration);
+
+    private static bool TryFrontContactCore(GameObject sourceObj, Component sourceComp, Damageable target, bool trackedTarget,
+        out FrontContact contact, bool checkInspiration = false)
+    {
+        contact = default;
+        if (!HasActiveBarriers || !IsLiveDamage(target)) return false;
+        if (sourceObj is not null ? !Live(sourceObj) : !Live(sourceComp)) return false;
+        var sourcePos = sourceObj is not null ? Position(sourceObj) : Position(sourceComp);
+        if (!Finite(sourcePos)) return false;
+        bool? playing = null;
+        // A second shield can itself be in the rear rank. Don't overwrite the
+        // outer shield's original native collision ticket with that inner one.
+        if ((!trackedTarget || CurrentRoster.Count > 1)
+            && TryRearContact(ref sourceObj, sourceComp, sourcePos, target, checkInspiration, ref playing, out contact)) return true;
+        if (!trackedTarget || !Entries.TryGetValue(RootId(target), out var e) || e.DamagePtr != target.Pointer) return false;
+        var shieldPos = Position(e.Carrier);
+        float dx = (sourcePos.x - shieldPos.x) * e.Facing;
+        if (!Finite(shieldPos) || dx > RearContactFrontReach || !IsFrontZone(dx, sourcePos.y - shieldPos.y)) return false;
+        var source = sourceObj ?? sourceComp.gameObject;
+        if (!InWorld(source) || !TryEnemyMotion(source, out var body, out var velocityX) || !CameFromFront(dx, velocityX * e.Facing)
+            || !(playing ?? Playing) || !IsFrontBarrier(e)) return false;
+        return TryContact(e, source, sourcePos, shieldPos.x, body, velocityX, out contact);
+    }
+
+    private static bool TryRearContact(ref GameObject source, Component sourceComp, Vector3 sourcePos, Damageable target,
+        bool checkInspiration, ref bool? playing, out FrontContact contact)
+    {
+        contact = default;
+        var victimPos = Position(target);
+        if (!Finite(victimPos) || Math.Abs(sourcePos.y - victimPos.y) >= FrontHeight) return false;
+        Entry selected = null;
+        float selectedX = 0f, outermost = 0f;
+        Rigidbody2D rearBody = null;
+        float rearVelocityX = 0f;
+        bool motionKnown = false;
+        for (int i = 0; i < CurrentRoster.Count; i++)
+        {
+            var e = CurrentRoster[i];
+            if (e.DamagePtr == target.Pointer) continue;
+            var shieldPos = Position(e.Carrier);
+            if (!Finite(shieldPos)) continue;
+            int facing = e.Facing;
+            float rearDepth = (shieldPos.x - victimPos.x) * facing;
+            float dx = (sourcePos.x - shieldPos.x) * facing;
+            if (!(rearDepth > 0f && rearDepth <= ProtectedDepth) || dx + rearDepth < -RearVictimMargin || dx > RearContactFrontReach
+                || Math.Abs(victimPos.y - shieldPos.y) >= FrontHeight
+                || !IsFrontZone(dx, sourcePos.y - shieldPos.y) || rearDepth <= outermost) continue;
+            if (!motionKnown)
+            {
+                // Buildings, walls and scenery are not rear-rank soldiers.
+                var character = Lookup<Character>(target);
+                if (!Live(character) || !InWorld(target.gameObject) || (checkInspiration && character.IsInspired())) return false;
+                source ??= sourceComp.gameObject;
+                if (!InWorld(source) || !TryEnemyMotion(source, out rearBody, out rearVelocityX)) return false;
+                motionKnown = true;
+            }
+            if (!CameFromFront(dx, rearVelocityX * facing)) continue;
+            if (!(playing ??= Playing)) return false;
+            if (!IsFrontBarrier(e)) continue;
+            selected = e; selectedX = shieldPos.x; outermost = rearDepth;
+        }
+        return selected != null && TryContact(selected, source, sourcePos, selectedX, rearBody, rearVelocityX, out contact);
+    }
+
+    internal static bool IsReboundTarget(Damageable target, in HeavyShieldCareerHandle career)
+        => IsLiveDamage(target) && TryEntry(career, out var e) && e.DamagePtr == target.Pointer
+            && e.Attached && !e.Demoting && !e.ExitConfirmed && !e.RepairUncertain
+            && e.Policy.State == HeavyShieldBlockPolicy.LifeState.Guarding && !BehaviourEnabled(e.Carrier)
+            && HasNativeSourceLife(e, false)
+            && HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, e.Career.Life, exactSelection: true);
+
+    // Rebound keeps its scope's witnessed side even if native code crossed the center
+    // after ReceiveDamage. Only a still-current front wall can authorize repositioning.
+    internal static bool TryReboundFront(Damageable target, int facing, Vector3 source, out float frontX)
+    {
+        frontX = 0f;
+        if (!Entries.TryGetValue(RootId(target), out var e) || e.DamagePtr != target.Pointer
+            || e.Facing != facing || !IsFrontBarrier(e, exactSelection: false)) return false;
+        var shield = Position(e.Carrier);
+        if (!Finite(shield) || !IsFrontZone((source.x - shield.x) * facing, source.y - shield.y)) return false;
+        frontX = shield.x + facing * ShieldFrontClearance;
+        return float.IsFinite(frontX);
+    }
+
+    internal static void ClampFront(GameObject source, Vector3 position, float frontX, int facing)
+    {
+        if (!Finite(position) || !float.IsFinite(frontX) || (position.x - frontX) * facing >= 0f) return;
+        position.x = frontX;
+        var transform = source.transform;
+        if (!Live(transform)) return;
+#if HEAVY_SHIELD_ART_CORE_ONLY || !IL2CPP
+        transform.position = position;
+#else
+        Il2CppFastRead.TransformSetPosition(transform, position);
+#endif
+    }
+
+    internal static Vector3 ReboundScale(Enemy source)
+    {
+#if HEAVY_SHIELD_ART_CORE_ONLY || !IL2CPP
+        return source.transform.localScale;
+#else
+        return Il2CppFastRead.ComponentLocalScale(source);
+#endif
+    }
     private static readonly List<HeavyShieldBannerCandidate> BannerCandidates = new(4);
     private static HeavyShieldCampaignToken _activityCampaign;
     private static HeavyShieldIdentity.Session _activitySession;
@@ -706,13 +936,13 @@ internal static class HeavyShieldRuntime
         if (inBanner)
         {
             SetFacing(e, banner.Facing);
-            if (banner.Hold) { Move(e, x, 0f); return; }
             home = banner.X;
             if (float.IsFinite(banner.Speed) && banner.Speed > 0f) travelSpeed = banner.Speed;
         }
         GameObject closest = null;
         float nearest = 3f;
-        bool bashTargetInRange = false;
+        bool bashTargetInRange = false, holdFront = false;
+        bool? frontReady = null;
         int count = Math.Min(e.EnemyCount, e.Enemies?.Length ?? 0);
         for (int i = 0; i < count; i++)
         {
@@ -720,10 +950,27 @@ internal static class HeavyShieldRuntime
             if (!TryGetGroundEnemy(target, out var type)) continue;
             var targetPosition = Position(target);
             float dx = (targetPosition.x - x) * e.Facing;
-            if (!(dx > 0f && dx < 3f && Math.Abs(targetPosition.y - carrierPosition.y) < 1.5f)) continue;
+            float dy = targetPosition.y - carrierPosition.y;
+            if (!(dx < 3f && Math.Abs(dy) < FrontHeight)) continue;
+            // First contact in front of the center belongs to the native collision path.
+            if (dx <= 0f
+                && IsFrontZone(dx, dy)
+                && (IsOrdinaryTroll(type) || (int)type == LurkerEnemyType || type == EnemyType.Stealer)
+                && Finite(targetPosition) && Finite(carrierPosition)
+                && TryEnemyMotion(target, out var body, out var velocityX)
+                && CameFromFront(dx, velocityX * e.Facing)
+                && (frontReady ??= Playing && IsFrontBarrier(e, exactSelection: false)) == true
+                && TryContact(e, target, targetPosition, x, body, velocityX, out var contact))
+            {
+                contact.Stop(push: false);
+                holdFront = true;
+                dx = ShieldFrontClearance;
+            }
+            if (!(dx > 0f)) continue;
             if (dx < nearest) { closest = target; nearest = dx; }
             if (!bashTargetInRange && dx <= .9f) bashTargetInRange = IsBashTarget(target, type);
         }
+        if (inBanner && banner.Hold) { Move(e, x, 0f); return; }
         bool guard = inBanner || Live(closest) || Math.Abs(home - x) < 0.15f;
         bool motionKnown = TryActualMotion(e, out HeavyShieldStance backMotion);
         bool actuallyMoving = motionKnown && backMotion != HeavyShieldStance.BackIdle;
@@ -755,7 +1002,14 @@ internal static class HeavyShieldRuntime
         }
         float goal = home;
         if (Live(closest) && ready)
-            goal = Math.Clamp(closest.transform.position.x - e.Facing * 0.7f, home - 1f, home + 1f);
+        {
+            float limit = x + e.Facing * (nearest - .7f);
+            goal = Math.Clamp(limit, home - 1f, home + 1f);
+            // The home clamp must not move the goal through a close enemy
+            // or let it pull the shield backward past its current ground.
+            if ((goal - limit) * e.Facing > 0f) goal = (limit - x) * e.Facing > 0f ? limit : x;
+        }
+        if (holdFront || (Live(closest) && nearest <= .7f && (goal - x) * e.Facing > 0f)) goal = x;
         bool moving = Math.Abs(goal - x) > 0.1f;
         HeavyShieldActorVisuals.SetPresentation(e.Carrier, e.Career.Life,
             guard ? (actuallyMoving && ready ? HeavyShieldStance.Advance : HeavyShieldStance.GuardIdle) : backMotion,
@@ -938,7 +1192,7 @@ internal static class HeavyShieldRuntime
                 var body = e.Mover.rigidbody;
                 if (!Live(body) || !Live(e.Root) || RootPointer(body) != e.Root.Pointer
                     || RootPointer(e.Carrier) != e.Root.Pointer || RootId(body) != RootId(e.Carrier)) return false;
-                speed = body.velocity.x;
+                speed = ReadVelocityX(body);
             }
             catch { return false; }
         }
@@ -1229,6 +1483,13 @@ internal static class HeavyShieldRuntime
     private static void Wear(Entry e)
     { HeavyShieldActorVisuals.SetWear(e.Carrier, e.Career.Life, (HeavyShieldWear)HeavyShieldDurabilityMigration.WearBand(e.Policy.Durability)); }
     internal const int LurkerEnemyType = 14; // The named enum member starts in 2.4.8.
+    internal static EnemyType EnemyTypeOf(Enemy enemy)
+#if HEAVY_SHIELD_ART_CORE_ONLY || !IL2CPP
+        => enemy.Type;
+#else
+        => enemy._type; // Generated field load, unlike get_Type's boxed runtime invoke.
+#endif
+
     private static bool TryGetGroundEnemy(GameObject root, out EnemyType type)
     {
         type = default;
@@ -1237,7 +1498,7 @@ internal static class HeavyShieldRuntime
             if (!InWorld(root)) return false;
             var enemy = Lookup<Enemy>(root); var damage = Lookup<Damageable>(root);
             if (!Live(enemy) || !Live(damage) || !BehaviourEnabled(damage) || Dead(damage)) return false;
-            type = enemy.Type;
+            type = EnemyTypeOf(enemy);
             return type != EnemyType.Object && type != EnemyType.Squid;
         }
         catch { return false; }
@@ -1384,32 +1645,39 @@ internal static class HeavyShieldRuntime
     private static bool BehaviourEnabled(Behaviour value) => Il2CppFastRead.BehaviourEnabled(value);
     private static bool ActiveRoot(GameObject root) => Il2CppFastRead.ActiveInHierarchy(root);
     private static int ObjectId(UnityEngine.Object value) => Il2CppFastRead.InstanceId(value);
-    private static int RootId(Component value) => Il2CppFastRead.ComponentGameObjectInstanceId(value);
+    internal static int RootId(Component value) => Il2CppFastRead.ComponentGameObjectInstanceId(value);
     private static IntPtr RootPointer(Component value) => Il2CppFastRead.ComponentGameObjectObjectPtr(value);
     private static IntPtr TransformPointer(Component value) => Il2CppFastRead.ComponentTransformObjectPtr(value);
     private static bool Dead(Damageable value) => Il2CppFastRead.DamageableIsDead(value);
     private static Mover.GoalMode GoalMode(Mover value) => Il2CppFastRead.MoverGoalMode(value);
     private static bool Grabbed(Character value) => Il2CppFastRead.CharacterGrabbed(value);
     private static float ScaleX(Component value) => Il2CppFastRead.ComponentLocalScale(value).x;
-    internal static Vector3 Position(Component value) => Il2CppFastRead.ComponentPosition(value);
-    private static Vector3 Position(GameObject value) => Il2CppFastRead.GameObjectPosition(value);
-    private static T Lookup<T>(GameObject root) where T : Component => Il2CppFastRead.GameObjectLookup<T>(root);
 #else
     internal static float Clock => Time.time;
     private static bool Live(object value) => value is UnityEngine.Object unity ? unity != null : value != null;
     private static bool BehaviourEnabled(Behaviour value) => value.enabled;
     private static bool ActiveRoot(GameObject root) => root.activeInHierarchy;
     private static int ObjectId(UnityEngine.Object value) => value.GetInstanceID();
-    private static int RootId(Component value) => value.gameObject.GetInstanceID();
+    internal static int RootId(Component value) => value.gameObject.GetInstanceID();
     private static IntPtr RootPointer(Component value) => value.gameObject?.Pointer ?? IntPtr.Zero;
     private static IntPtr TransformPointer(Component value) => value.transform.Pointer;
     private static bool Dead(Damageable value) => value.isDead;
     private static Mover.GoalMode GoalMode(Mover value) => value.goalMode;
     private static bool Grabbed(Character value) => value.grabbed;
     private static float ScaleX(Component value) => value.transform.localScale.x;
+#endif
+    internal static bool IsLive(UnityEngine.Object value) => Live(value);
+
+#if HEAVY_SHIELD_ART_CORE_ONLY || !IL2CPP
     internal static Vector3 Position(Component value) => value.transform.position;
     private static Vector3 Position(GameObject value) => value.transform.position;
-    private static T Lookup<T>(GameObject root) where T : Component => root.GetComponent<T>();
+    internal static T Lookup<T>(GameObject root) where T : Component => root.GetComponent<T>();
+    internal static T Lookup<T>(Component root) where T : Component => Live(root) ? root.gameObject.GetComponent<T>() : null;
+#else
+    internal static Vector3 Position(Component value) => Il2CppFastRead.ComponentPosition(value);
+    private static Vector3 Position(GameObject value) => Il2CppFastRead.GameObjectPosition(value);
+    internal static T Lookup<T>(GameObject root) where T : Component => Il2CppFastRead.GameObjectLookup<T>(root);
+    internal static T Lookup<T>(Component root) where T : Component => Il2CppFastRead.ComponentLookupOnRoot<T>(root);
 #endif
     private static void Log(string message)
     {

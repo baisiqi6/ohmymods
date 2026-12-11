@@ -39,7 +39,19 @@ namespace UnityEngine
 {
     public class Object : Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase { public virtual int GetInstanceID()=>Pointer.ToInt32();public static void Destroy(Object o) { if(o is GameObject g){g.SetActive(false);g.SendMessage("OnDestroy");} else if(o is Texture2D t)t.Destroyed=true; else if(o is Sprite s)s.Destroyed=true; } }
     public class Component : Object { public GameObject gameObject; public Transform transform=>gameObject.transform;
-        public T GetComponentInChildren<T>() where T:Component { if(typeof(T)==typeof(SpriteRenderer)) GameObject.SpriteHierarchyLookups++; return gameObject.GetComponent<T>(); } public T GetComponent<T>() where T:Component=>gameObject.GetComponent<T>(); }
+        public T GetComponentInChildren<T>() where T:Component
+        {
+            if(typeof(T)==typeof(SpriteRenderer)) GameObject.SpriteHierarchyLookups++;
+            return Find(transform);
+            static T Find(Transform root)
+            {
+                if(root.GetComponent<T>() is T component) return component;
+                foreach(var child in root.Children)
+                    if(child.gameObject.activeInHierarchy && Find(child) is T match) return match;
+                return null;
+            }
+        }
+        public T GetComponent<T>() where T:Component=>gameObject.GetComponent<T>(); }
     public class Behaviour : Component { protected bool On=true;public int EnabledWrites;public bool isActiveAndEnabled=>enabled&&gameObject!=null&&gameObject.activeInHierarchy;
         public virtual bool enabled {get=>On;set{NativeBoundaryWrites.Count++;EnabledWrites++;bool changed=On!=value;On=value;
             if(changed&&gameObject?.activeInHierarchy==true)GameObject.Message(this,value?"OnEnable":"OnDisable");}} }
@@ -61,11 +73,13 @@ namespace UnityEngine
     // Test geometry supports translation and signed/non-unit scale; rotations are
     // intentionally not simulated. World/local positions must stay consistent.
     public class Transform : Component {public Vector3 localPosition;public Vector3 localScale=Vector3.one;public Quaternion localRotation;public Transform parent;
-        public Vector3 position {get=>parent==null?localPosition:parent.TransformPoint(localPosition);set=>localPosition=parent==null?value:parent.InverseTransformPoint(value);}
+        internal readonly List<Transform> Children=new();
+        public int PositionWrites;
+        public Vector3 position {get=>parent==null?localPosition:parent.TransformPoint(localPosition);set{PositionWrites++;localPosition=parent==null?value:parent.InverseTransformPoint(value);}}
         public Vector3 lossyScale=>parent==null?localScale:new(localScale.x*parent.lossyScale.x,localScale.y*parent.lossyScale.y,localScale.z*parent.lossyScale.z);
         public Vector3 TransformPoint(Vector3 p){var w=position;var s=lossyScale;return new(w.x+p.x*s.x,w.y+p.y*s.y,w.z+p.z*s.z);}
         public Vector3 InverseTransformPoint(Vector3 p){var w=position;var s=lossyScale;return new((p.x-w.x)/s.x,(p.y-w.y)/s.y,(p.z-w.z)/s.z);}
-        public void SetParent(Transform p,bool v){var w=position;parent=p;if(v)position=w;} public bool IsChildOf(Transform t)=>this==t||parent!=null&&parent.IsChildOf(t); }
+        public void SetParent(Transform p,bool v){var w=position;if(parent!=p){parent?.Children.Remove(this);parent=p;p?.Children.Add(this);}if(v)position=w;} public bool IsChildOf(Transform t)=>this==t||parent!=null&&parent.IsChildOf(t); }
     public struct Scene {public int handle;}
     public struct LayerMask { public int value; }
     public struct ContactFilter2D { public LayerMask layerMask; public bool useLayerMask,useTriggers,useDepth,useOutsideDepth,useNormalAngle,useOutsideNormalAngle; }
@@ -141,8 +155,19 @@ namespace UnityEngine
 #endif
         public int sortingLayerID,sortingOrder;public Color color=new(1f,1f,1f,1f);
         public Sprite sprite;public Material sharedMaterial=new(); public void GetPropertyBlock(MaterialPropertyBlock b){}public void SetPropertyBlock(MaterialPropertyBlock b){NativeBoundaryWrites.Count++;} }
+    public class Collider2D : Component
+    {
+        public T GetComponentInParent<T>() where T:Component
+        {
+            for(var node=transform;node!=null;node=node.parent)
+                if(node.GetComponent<T>() is T component)return component;
+            return null;
+        }
+    }
     public class Rigidbody2D : Component {public bool VelocityReadFails;public int VelocityReads;private Vector2 Velocity;
-        public Vector2 velocity {get{VelocityReads++;if(VelocityReadFails)throw new Exception("physical velocity unavailable");return Velocity;}set=>Velocity=value;} }
+        public Vector2 velocity {get{VelocityReads++;if(VelocityReadFails)throw new Exception("physical velocity unavailable");return Velocity;}set=>Velocity=value;}
+        public Vector2 linearVelocity { get => velocity; set => velocity = value; }
+        public float linearVelocityX { get => velocity.x; set => velocity = new(value, velocity.y); } }
     public static class Time {public static float time,deltaTime=.2f,timeScale=1,unscaledTime;public static int frameCount {get;set;}public static bool UnscaledFails;
         private static double Unscaled;
         public static double unscaledTimeAsDouble {get{if(UnscaledFails)throw new Exception("clock unavailable");return Unscaled;}set{Unscaled=value;}}}
@@ -161,7 +186,13 @@ public enum EnemyType {TrollWeak,TrollMedium,ToughTroll,Ogre,Squid,Boss,KillerBo
 [Flags] public enum DamageSource { Troll=1, Arrow=2, BoulderFriendly=4, BoulderEnemy=8, Knight=16, Ogre=32, Bolt=64, PlayerSteed=128, Pike=256, Fire=512, Stealer=1024, Boar=2048, Trap=4096, Crusher=8192, Fleet=16384, GreedProjectile=32768, SerpentAttack=65536 }
 public static class NetworkBigBoss { public static bool HasWorldAuth=true,IsOnline; }
 public static class ProgramDirector {public static bool Main=true;public static bool IsMainSceneActive()=>Main;}
-public class Game {public enum State {Playing,Other} public State state;}
+public class Game
+{
+    public enum State {Playing,Other}
+    public int StateReads;
+    private State _state;
+    public State state { get { StateReads++; return _state; } set => _state = value; }
+}
 public class World {public UnityEngine.Transform gameLayer=new UnityEngine.GameObject("world").transform;}
 public class Managers { public static Managers Inst=new();public World world=new();public Game game=new();public TargetCacher targetCache=new();public Kingdom kingdom=new(); }
 public class Kingdom {public Player playerOne,playerTwo;public float Home=5;public bool GuardPositionFault;
@@ -178,6 +209,9 @@ public class Mover : UnityEngine.Behaviour
     public float ActualSpeed {get{ActualSpeedReads++;if(ActualSpeedFails)throw new Exception("actual speed unavailable");return ActualSpeedValue;}}
     public UnityEngine.Rigidbody2D Body;public bool BodyReadFails;public int BodyReads;
     public UnityEngine.Rigidbody2D rigidbody {get{BodyReads++;if(BodyReadFails)throw new Exception("body unavailable");return Body;}}
+    public int PauseCalls;
+    public float LastPauseTimeout;
+    public void Pause(float timeout) { PauseCalls++; LastPauseTimeout = timeout; }
     public void SetGoalNoHaglet(float x,float s){NativeBoundaryWrites.Count++;CommandWrites++;_goalPosition=x;_goalSpeed=s;goalMode=GoalMode.Position;_goalObject=null;}
     public void SetFacingMode(FacingMode f,UnityEngine.GameObject g){NativeBoundaryWrites.Count++;CommandWrites++;facingMode=f;facingTarget=g;}
     public void Stop(){goalMode=GoalMode.Off;_goalSpeed=0f;}
@@ -203,6 +237,7 @@ public class Character : UnityEngine.Behaviour {public bool grabbed;public Unity
 public class Damageable : UnityEngine.Behaviour
 {
     public bool invulnerable,isDead;public int Health=10,NativeHits,NativeCalls;public bool Allowed=true;
+    public DamageSource? DamagedByMask;
     public int surface;
     public bool IsInBlockingFormation;
     public Action AfterReceive; // Controlled synchronous extension before the real damage Finalizer.
@@ -210,7 +245,7 @@ public class Damageable : UnityEngine.Behaviour
         .GetMethod("Prefix", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
     private static readonly System.Reflection.MethodInfo Finalizer = typeof(HeavyShieldReceiveDamage)
         .GetMethod("Finalizer", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-    public bool IsDamagedBy(DamageSource d)=>Allowed;
+    public bool IsDamagedBy(DamageSource d) => Allowed && (!DamagedByMask.HasValue || (DamagedByMask.Value & d) != 0);
     public void ReceiveDamage(int damage,UnityEngine.GameObject source,DamageSource kind)=>ReceiveDamage(damage,source,kind,new());
     public void ReceiveDamage(int damage,UnityEngine.GameObject source,DamageSource kind,UnityEngine.Vector2 push)
     {
@@ -283,8 +318,14 @@ public class Troll : Enemy
         set => _currentPause = value;
     }
     public int PushCalls,PauseCalls,CoroutineCalls;
-    public void TryDamage(Damageable d){}
-    public void ApplyCollisionDamage(Damageable d){}
+    public Damageable _collidingDamageable;
+    public void TryDamage(Damageable d){_collidingDamageable=d;}
+    public void ApplyCollisionDamage(Damageable d)
+    {
+        if(_collidingDamageable!=d) return;
+        d.ReceiveDamage(1,gameObject,damageSource);
+        _pauseMotion=new TrollPauseMotion{__4__this=this,__1__state=1,duration=1f/15f,velocityAfter=new(2.5f,3.5f),VectorWrites=0};
+    }
     public void OnPush(UnityEngine.Vector2 v){PushCalls++;}
     public Il2CppSystem.Collections.IEnumerator PauseMotion(float duration,UnityEngine.Vector2 after)
     {PauseCalls++;return new TrollPauseMotion{__4__this=this,duration=duration,velocityAfter=after};}
@@ -311,7 +352,8 @@ public class Lurker : Enemy
     public DamageSource damageSource = DamageSource.Troll;
     public UnityEngine.Vector2 knightBounceForce;
     public Il2CppSystem.Collections.IEnumerator _pauseMotion;
-    public void TryDamage(Damageable target) {}
+    public Damageable _collidingDamageable;
+    public void TryDamage(Damageable target) {_collidingDamageable=target;}
     public void ApplyCollisionDamage(Damageable target) {}
     public class _PauseMotion_d__123 : Il2CppSystem.Collections.IEnumerator
     {
@@ -323,6 +365,18 @@ public class Lurker : Enemy
 }
 #endif
 public class GreedArcher : Enemy {}
+public class CrownStealer : Enemy
+{
+    public DamageSource damageSource=DamageSource.Troll;
+    public Damageable _collidingDamageable;
+    public Mover _mover;
+    public void TryDamage(Damageable d){if(d.IsDamagedBy(damageSource))_collidingDamageable=d;}
+    public void OnTriggerEnter2D(UnityEngine.Collider2D other)
+    {
+        var damage=other.GetComponentInParent<Damageable>();
+        if(damage!=null)TryDamage(damage);
+    }
+}
 namespace HarmonyLib
 {
     public class HarmonyPatch : Attribute {public HarmonyPatch(){}public HarmonyPatch(Type type,string method){}}
@@ -341,6 +395,9 @@ namespace HarmonyLib
     {public static bool Installed=true;public static Patches GetPatchInfo(MethodBase m)
         {if(!Installed||m==null)return null;Type t=m.DeclaringType==typeof(Damageable)?typeof(HeavyShieldReceiveDamage)
             :m.DeclaringType==typeof(Character)?typeof(HeavyShieldNativeDemote)
+#if !ANDROID
+            :m.DeclaringType==typeof(CrownStealer)?(m.Name=="TryDamage"?typeof(HeavyShieldStealerIntent):typeof(HeavyShieldStealerTrigger))
+#endif
 #if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
             :m.DeclaringType==typeof(Lurker)?(m.Name=="TryDamage"?typeof(HeavyShieldLurkerIntent):typeof(HeavyShieldLurkerImpact))
 #endif

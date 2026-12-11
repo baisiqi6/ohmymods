@@ -59,7 +59,7 @@ internal static class ReboundOwnershipRegression
         Prepare(outerTarget);
         // Same-side seat 1 is at 4.25; keep the second real runtime career at its
         // assigned home so it equips instead of waiting for movement not simulated here.
-        innerTarget.Go.transform.position = new Vector3(4.25f, 0f);
+        innerTarget.Go.transform.position = new Vector3(4.25f, 2f);
         Prepare(innerTarget);
         var troll = TrollAt(5.5f);
         outerTarget.Damage.surface = outerSurface;
@@ -68,7 +68,11 @@ internal static class ReboundOwnershipRegression
         Invocation inner = null;
         outerTarget.Damage.AfterReceive = () =>
         {
-            inner = Impact(troll, innerTarget.Damage, innerIntent, innerFault);
+            // An independent impact in another height band, not rear interception by the outer wall.
+            var position = troll.transform.position;
+            troll.transform.position = new(position.x, 2f, position.z);
+            try { inner = Impact(troll, innerTarget.Damage, innerIntent, innerFault); }
+            finally { troll.transform.position = position; }
             Console.WriteLine($"TRACE {label}: inner created={inner.Created?.Pointer}, postfix={inner.PostfixRan}, fault={inner.Fault?.GetType().Name ?? "none"}, writes={inner.Created?.VectorWrites}");
             // A ReceiveDamage extension may catch its nested helper's error and return.
             // The normal outer invocation then resumes its native selected branch.
