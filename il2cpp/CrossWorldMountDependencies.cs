@@ -1085,6 +1085,9 @@ internal static class CrossWorldMountDependencies
     {
         try
         {
+#if ANDROID
+            if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(poolManager)) return false;
+#endif
             if (sync && poolManager.cachedSyncIdPoolPairs != null
                 && poolManager.cachedSyncIdPoolPairs.ContainsKey(syncID))
             {

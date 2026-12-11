@@ -1,4 +1,3 @@
-#if !ANDROID
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -775,4 +774,3 @@ internal static partial class MountIslandGemRewards
             KingdomEnhancedPlugin.Instance?.LogSource?.LogWarning("[MountIslandGems] " + key + "; native acceptance remains unverified");
     }
 }
-#endif

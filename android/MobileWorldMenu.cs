@@ -21,6 +21,7 @@ internal static class MobileWorldMenu
     private static readonly Action ToggleKnightRecruitRange = ModConfig.ToggleKnightRecruitRange;
     private static readonly Action ToggleRoleScale = ModConfig.ToggleRoleScale;
     private static readonly Action ToggleWallEngineer = ModConfig.ToggleWallEngineer;
+    private static readonly Action ToggleCrossWorldMounts = ModConfig.ToggleCrossWorldMounts;
 
     internal static void Draw(MobileModPanel panel, float width, float scale)
     {
@@ -44,5 +45,7 @@ internal static class MobileWorldMenu
             "下次启动游戏生效；只调整希腊世界现有角色体型。", ToggleRoleScale);
         panel.Toggle("远距夜袭出发补偿", ModConfig.NightDepartureEnabled.Value,
             "仅之后的普通夜袭排期，最多提前两游戏小时；实际远距效果待验。", ToggleNightDeparture);
+        panel.Toggle("跨世界坐骑", ModConfig.CrossWorldMountsEnabled.Value,
+            "希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加。", ToggleCrossWorldMounts);
     }
 }

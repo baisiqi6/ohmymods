@@ -384,7 +384,11 @@ namespace KingdomEnhancedMod
                 rawTextureWidth = rawTex.width;
                 rawTextureHeight = rawTex.height;
                 Color32[] rawPixels;
+#if ANDROID
+                try { rawPixels = AndroidTexturePixels.ReadOwnedPng(rawTex, rawTextureWidth, rawTextureHeight); }
+#else
                 try { rawPixels = rawTex.GetPixels32(); }
+#endif
                 finally { DestroyQuietly(rawTex); rawTex = null; }     // raw 只用于取像素，立即回收
                 ShorePrep prep = MapExtensionIslandArtVariant.Prepare(physicalLand, rawPixels, rawTextureWidth, rawTextureHeight);
                 if (prep == null)

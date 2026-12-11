@@ -179,6 +179,7 @@ internal static class Program
         ArtefactPreferenceChecks();
         ProfessionPreferenceChecks.RunCoinCourierActions();
         ProfessionPreferenceChecks.RunHermesHeadwearActions();
+        ProfessionPreferenceChecks.RunCrossWorldMountActions();
         if (configOnly)
         {
             Console.WriteLine("config/adapter host only: " + Checks.Passed + " passed / " + Checks.Failed + " failed; product metadata not evaluated");
@@ -475,7 +476,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 71, "all other 71 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 72, "all other 72 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -513,7 +514,7 @@ internal static class Program
         ProfessionPreferenceChecks.AfterInitialize(oldCfg);
         EconomyMenuChecks.AfterInitialize();
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 72, "Initialize creates 72 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 73, "Initialize creates 73 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -589,7 +590,7 @@ internal static class Program
                 + " deerPopulation=False denseThickets=False nightDeparture=False"
                 + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
                 + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled
-                + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix,
+                + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False",
                 "cold-start ready line reports the effective values");
             if (seededEnemyCount == 4.5f && seededEnemyTimeline == 4.5f)
             {
@@ -668,7 +669,7 @@ internal static class Program
         Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_SETTINGS_READY category=OhMyMods.Android speed=1 stamina=False hold=False petGuard=False crownSlowdown=False knightRecruitRange=False roleScaleNextLaunch=False wallEngineers=" + Config.WallEngineerEnabled.Value + " worldLayoutNextLaunch=" + Config.WorldLayoutEnabled.Value + " towerSpots=" + Config.TowerSpotMultiplier.Value + " wallSpots=" + Config.WallSpotMultiplier.Value + " calendar=False enemyCount=1 growth=1 money=False cats=False fastBuild=False cooldown=1 boat=False map=1 staff=1 forestRecede=False deerPopulation=False denseThickets=False nightDeparture=False"
             + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
             + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled
-            + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix,
+            + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False",
             "cold-start ready line reports the effective values");
         Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 0, "reading defaults does not write the cfg");
 
@@ -1197,6 +1198,10 @@ internal static class MenuChecks
             && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleCrownStealerSlowdown")
             && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleKnightRecruitRange"),
             "both parameter settings use the existing common world-page Toggle");
+        Checks.Check(menus["MobileWorldMenu.cs"].Contains("private static readonly Action ToggleCrossWorldMounts = ModConfig.ToggleCrossWorldMounts;")
+            && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"跨世界坐骑\", ModConfig.CrossWorldMountsEnabled.Value,")
+            && menus["MobileWorldMenu.cs"].Contains("\"希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加。\", ToggleCrossWorldMounts);"),
+            "World menu shows the saved cross-world mounts switch and scoped help via the shared Toggle");
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Step(\"希腊角色体型\"")
             && menus["MobileWorldMenu.cs"].Contains("\"下次开启\"") && menus["MobileWorldMenu.cs"].Contains("\"下次关闭\"")
             && menus["MobileWorldMenu.cs"].Contains("下次启动游戏生效") && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleRoleScale"),
@@ -2256,7 +2261,7 @@ internal static class ArtifactChecks
             { "android/MobilePlayerMenu.cs", "37933cd57c5d8049da2c66912431245916aaa23c081444d06b1f3b1618cd9036" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
-            { "android/MobileWorldMenu.cs", "83cf85afc6a4882bbffd137efdd82f929ba9638072754c3f85dbb66ae6a26b34" },
+            { "android/MobileWorldMenu.cs", "76fcfa9a2201e9ef86ec9945e4a5d2f6d5478c3d5c774c873630c20d4eeb8c2e" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "c705e502c345079f778a804dffa38887d90a2e3b2f8f8de54becb69232c2c4a4" },
             { "android/PatchUI_MobileProfessionMenu.cs", "ca40e71f3e43b632861f964736c2c3bd435227ea71391cec78c3e0fb3faca352" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
@@ -2676,7 +2681,7 @@ internal static class ArtifactChecks
         var registration = FindNestedType(reader, installer, "Registration");
         var registrationConstructor = registration.IsNil ? default : reader.GetTypeDefinition(registration)
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
-        int expectedOwnerCount = hasLurkerHooks ? 279 : 270;
+        int expectedOwnerCount = hasLurkerHooks ? 317 : 308;
         Checks.Check(!registrationConstructor.IsNil && instructions.Count(i => i.OpCode == OpCodes.Newobj
                 && i.OperandToken == MetadataTokens.GetToken(registrationConstructor)) == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
@@ -2835,6 +2840,44 @@ internal static class ArtifactChecks
             ("SummonGhostSteedAbility_RemoveActiveGhost_Cooldown_Patch", 1, false),
             ("SummonGhostSteedAbility_UpdateSummonStatus_Teardown_Guard_Patch", 1, false),
             ("SummonGhostSteedAbility_DespawnUnits_Cooldown_Patch", 1, false),
+            ("PatchRide_CrossWorldMount_Scope", 1, false),
+            ("PatchRide_CrossWorldMount_BlockPlaced", 1, false),
+            ("PatchRide_CrossWorldMount_GetBlocks", 1, false),
+            ("PatchRide_CrossWorldMount_AssetsInit", 1, false),
+            ("PatchRide_CrossWorldMount_SteedQuery", 1, false),
+            ("PatchRide_CrossWorldMount_SpawnSteed", 1, false),
+            ("PatchRide_CrossWorldMount_Pay", 1, false),
+            ("PatchRide_CrossWorldMount_PoolInit", 1, false),
+            ("PatchExtensionIsland_ConfigGet", 1, false),
+            ("PatchExtensionIsland_FilePropsRefresh", 1, false),
+            ("PatchExtensionIsland_DefeatGreed", 1, false),
+            ("PatchExtensionIsland_CavePortalStart", 1, false),
+            ("PatchExtensionIsland_CavePortalAwake", 1, false),
+            ("PatchExtensionIsland_CaveStateEnabled", 1, false),
+            ("PatchExtensionIsland_CavePortalActivate", 1, false),
+            ("PatchExtensionIsland_CaveCanBuildBomb", 1, false),
+            ("PatchExtensionIsland_CaveStateChange", 1, false),
+            ("PatchExtensionIsland_BombPurchaseSpawn", 1, false),
+            ("PatchExtensionIsland_ForgeSpawn", 1, false),
+            ("PatchExtensionIsland_LandChanged", 1, false),
+            ("PatchExtensionIsland_BlockCandidates", 1, false),
+            ("PatchExtensionIsland_ProgressionBootstrap", 1, false),
+            ("ExtensionIslandMap_LoadLands_Patch", 1, false),
+            ("ExtensionIslandMap_ClearLands_Patch", 1, false),
+            ("ExtensionIslandMap_UpdateLands_Patch", 1, false),
+            ("ExtensionIslandMap_UpdateLand_Patch", 1, false),
+            ("ExtensionIslandMap_Confirm_Patch", 1, false),
+            ("ExtensionIslandMapResult_BaseShowMoveNext_Patch", 1, false),
+            ("Patch_MountIslandFreshObserver", 1, false),
+            ("MountIslandGemRewards+LevelLoadedPatch", 1, false),
+            ("MountIslandGemRewards+IslandCapturePatch", 1, false),
+            ("MountIslandGemRewards+IslandMarkerPatch", 1, false),
+            ("MountIslandGemRewards+PreparePatch", 1, false),
+            ("MountIslandGemRewards+SpillPatch", 1, false),
+            ("MapMountIcons_UpdateLand_Patch", 1, false),
+            ("MapMountIcons_ClusterEnable_Patch", 1, false),
+            ("MapMountIcons_MenuDisable_Patch", 1, false),
+            ("MapMountIcons_MenuTick_Patch", 1, false),
         })
         {
             bool shouldRegister = !newInteropOnly || hasLurkerHooks;
@@ -2962,6 +3005,7 @@ internal static class ArtifactChecks
                 "OnDestroy", "Clear", "KingdomEnhancedMod.FarmMailboxRuntime"),
             "ProbeTicker.OnDestroy clears farm mailbox state");
         CheckCoinCourierArtifact(pe, reader, probe, probeTicker);
+        CheckM2F1Artifact(pe, reader);
         var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
         var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
         Checks.Check(!taxCoinFlight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(taxCoinFlight))
@@ -3080,6 +3124,74 @@ internal static class ArtifactChecks
             var definition = reader.GetTypeDefinition(handle);
             members.UnionWith(BodyReferencedMembers(pe, reader, definition));
             foreach (var nested in definition.GetNestedTypes()) CollectMembers(nested, members);
+        }
+    }
+
+    private static void CheckM2F1Artifact(PEReader pe, MetadataReader reader)
+    {
+        const string mod = "KingdomEnhancedMod";
+        const string probe = "OhMyMods.AndroidProbe";
+        foreach (string asset in new[]
+        {
+            "KEM_MapExtensionIsland.png",
+            "KEM_MapExtensionIslandCrescent.png",
+            "KEM_MapRainbowPony.png",
+            "KEM_MapSantaReindeer.png",
+            "KEM_MapSpookyhorse.png",
+        })
+        {
+            string name = mod + "." + asset;
+            Checks.Check(reader.ManifestResources.Any(handle =>
+            {
+                var resource = reader.GetManifestResource(handle);
+                return resource.Implementation.IsNil && reader.GetString(resource.Name) == name;
+            }), "Android embeds " + name);
+        }
+
+        CheckCall(mod, "CrossWorldMountDependencies", "EnsureRegisteredPool", "AndroidProfessionPoolLifecycle", "CanRegisterCustomPools");
+        CheckCall(mod, "AndroidProfessionPoolLifecycle", "RegisterPreparedPools", "CrossWorldMountDependencies", "OnPoolsRebuilt");
+        foreach (var (owner, method) in new[] { ("MapCustomIconAssets", "TryDecodeSheet"), ("MapExtensionIslandArt", "TryEnsure") })
+        {
+            CheckCall(mod, owner, method, "AndroidTexturePixels", "ReadOwnedPng");
+            var type = FindType(reader, mod, owner);
+            Checks.Check(!type.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(type))
+                .Contains("UnityEngine.Texture2D::GetPixels32"), owner + " avoids the stripped GetPixels32 ICall");
+        }
+        var mapIcons = FindType(reader, mod, "MapMountIcons");
+        if (!mapIcons.IsNil)
+        {
+            var iconMembers = BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(mapIcons));
+            Checks.Check(!iconMembers.Contains("UnityEngine.Transform::InverseTransformVector")
+                && !iconMembers.Contains("UnityEngine.Canvas::get_pixelRect"),
+                "MapMountIcons avoids stripped Transform.InverseTransformVector and Canvas.pixelRect ICalls");
+        }
+        else Checks.Check(false, "artifact contains linked MapMountIcons");
+
+        var guard = FindType(reader, mod, "ExtensionIslandProgressionGuard");
+        Checks.Check(!guard.IsNil && reader.GetTypeDefinition(guard).GetFields().Any(handle =>
+        {
+            var field = reader.GetFieldDefinition(handle);
+            if (reader.GetString(field.Name) != "_detour") return false;
+            var signature = reader.GetBlobReader(field.Signature);
+            return signature.ReadByte() == 0x06 && WalkElementType(reader, ref signature)
+                == "MelonLoader.NativeUtils.NativeHook`1<UnlockNextLandNative>";
+        }), "ExtensionIslandProgressionGuard owns a MelonLoader NativeHook<UnlockNextLandNative>");
+        Checks.Check(!reader.AssemblyReferences.Any(handle => reader.GetString(reader.GetAssemblyReference(handle).Name)
+                .StartsWith("BepInEx", StringComparison.Ordinal))
+            && !reader.TypeReferences.Any(handle => reader.GetString(reader.GetTypeReference(handle).Namespace)
+                .StartsWith("BepInEx", StringComparison.Ordinal)),
+            "Android artifact has no BepInEx assembly or type references");
+
+        CheckCall(probe, "Probe", "OnUpdate", "MountIslandGemRewards", "Tick");
+        CheckCall(probe, "Probe", "OnDeinitializeMelon", "MountIslandGemRewards", "Clear");
+        CheckCall(probe, "ProbeTicker", "OnDestroy", "MountIslandGemRewards", "Clear");
+        CheckCall(mod, "MusketeerNativeSave", "GatePayload", "MountIslandGemRewards", "CanWriteNativePayload");
+
+        void CheckCall(string ns, string owner, string method, string target, string callee)
+        {
+            var type = FindType(reader, ns, owner);
+            Checks.Check(!type.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(type), method, callee, mod + "." + target),
+                owner + "." + method + " calls " + target + "." + callee);
         }
     }
 
