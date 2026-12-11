@@ -253,7 +253,19 @@
     <Compile Include="../il2cpp/PopulationCounts.cs" Link="Shared/PopulationCounts.cs" />
     <Compile Include="compat/DiagnosticGlobalAliases.cs" Link="Shared/DiagnosticGlobalAliases.cs" />
     <Compile Include="../il2cpp/CoinCourierGround.cs" Link="Shared/CoinCourierGround.cs" />
+    <Compile Include="../il2cpp/CoinCourierCampaignState.cs" Link="Shared/CoinCourierCampaignState.cs" />
+    <Compile Include="../il2cpp/CoinCourierCoinFlight.cs" Link="Shared/CoinCourierCoinFlight.cs" />
+    <Compile Include="../il2cpp/CoinCourierEconomy.cs" Link="Shared/CoinCourierEconomy.cs" />
+    <Compile Include="../il2cpp/CoinCourierLeisureCoin.cs" Link="Shared/CoinCourierLeisureCoin.cs" />
+    <Compile Include="../il2cpp/CoinCourierPersistence.cs" Link="Shared/CoinCourierPersistence.cs" />
     <Compile Include="../il2cpp/CoinCourierPersistence.Hooks.cs" Link="Shared/CoinCourierPersistence.Hooks.cs" />
+    <Compile Include="../il2cpp/CoinCourierPurse.cs" Link="Shared/CoinCourierPurse.cs" />
+    <Compile Include="../il2cpp/CoinCourierRules.cs" Link="Shared/CoinCourierRules.cs" />
+    <Compile Include="../il2cpp/CoinCourierRuntime.cs" Link="Shared/CoinCourierRuntime.cs" />
+    <Compile Include="../il2cpp/CoinCourierSaveData.cs" Link="Shared/CoinCourierSaveData.cs" />
+    <Compile Include="../il2cpp/CoinCourierShop.cs" Link="Shared/CoinCourierShop.cs" />
+    <Compile Include="../il2cpp/CoinCourierTargeting.cs" Link="Shared/CoinCourierTargeting.cs" />
+    <Compile Include="../il2cpp/CoinCourierVisuals.cs" Link="Shared/CoinCourierVisuals.cs" />
     <Compile Include="../il2cpp/FarmMailboxPolicy.cs" Link="Shared/FarmMailboxPolicy.cs" />
     <Compile Include="../il2cpp/FarmMailboxRuntime.cs" Link="Shared/FarmMailboxRuntime.cs" />
     <Compile Include="../il2cpp/FarmMailboxVisuals.cs" Link="Shared/FarmMailboxVisuals.cs" />
@@ -353,6 +365,7 @@
     <EmbeddedResource Include="../il2cpp/Assets/BankAssistantVaultkeeper.png" LogicalName="KingdomEnhancedMod.BankAssistantVaultkeeper.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmMailboxAtlas.png" LogicalName="KingdomEnhancedMod.FarmMailboxAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPigeonAtlas.png" LogicalName="KingdomEnhancedMod.FarmPigeonAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/CoinCourierBAtlas.png" LogicalName="KingdomEnhancedMod.CoinCourierBAtlas.png" />
   </ItemGroup>
 
   <Target Name="ValidateAndroidGameInteropVersion" BeforeTargets="CoreCompile">

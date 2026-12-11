@@ -42,7 +42,7 @@ public sealed class Probe : MelonMod
     throw new InvalidOperationException("Expected " + owner.ExpectedTargets + " targets for " + owner.Owner.FullName);
   }
   LoggerInstance.Msg("ANDROID_PROFESSION_COMBAT_REGISTERED owners="+professionOwners.Length+" sharedSource=true");
-  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax");
+  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier");
   LoggerInstance.Msg("ANDROID_REGISTRATION autoPatchDisabled="+MelonAssembly.HarmonyDontPatchAll);
   if(!MelonAssembly.HarmonyDontPatchAll)throw new InvalidOperationException("Android assembly must disable automatic patch scanning");
   var crownAwake=AccessTools.Method(typeof(Il2Cpp.CrownStealer),"Awake",Type.EmptyTypes)??throw new MissingMethodException("CrownStealer.Awake()");
@@ -298,6 +298,7 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.WorldEntityRegistry.ResetForWorldChange();
   KingdomEnhancedMod.FleetGreekSquads.Clear();
   KingdomEnhancedMod.FarmMailboxRuntime.Clear("deinitialize");
+  try { KingdomEnhancedMod.CoinCourierShop.Clear("deinitialize"); } catch { }
  }
  private void PatchStamina(Type targetType,string name,Type patchType,string before,string after,string finish=null)
  {
@@ -318,6 +319,7 @@ public sealed class Probe : MelonMod
   // Shared coordinator remains the only AutoRestock.Tick driver.
   KingdomEnhancedMod.PatchEconomy_Banker.TickOwnedProfiles();
   KingdomEnhancedMod.BankAssistantCoordinator.TickPendingCleanup();
+  try { KingdomEnhancedMod.CoinCourierPersistence.Tick(); KingdomEnhancedMod.CoinCourierRuntime.Tick(); } catch { }
   KingdomEnhancedMod.CoinCourierTeleportFx.Tick(Time.deltaTime);
   KingdomEnhancedMod.FarmMailboxRuntime.Tick();
   KingdomEnhancedMod.WallEngineerRuntime.Tick(Il2Cpp.Managers.Inst,Time.time);
@@ -385,7 +387,7 @@ public sealed class ProbeTicker : MonoBehaviour
  internal static readonly FloatLayout Layout = new();
  public ProbeTicker(IntPtr ptr) : base(ptr) { }
  public void OnDisable() { CancelGesture(); }
- public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset(); CancelGesture(); panel.Dispose(); inputSurface.Dispose(); KingdomEnhancedMod.FarmMailboxRuntime.Clear("destroy"); }
+ public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset(); CancelGesture(); panel.Dispose(); inputSurface.Dispose(); KingdomEnhancedMod.FarmMailboxRuntime.Clear("destroy"); try { KingdomEnhancedMod.CoinCourierShop.Clear("destroy"); } catch { } }
  public void OnApplicationFocus(bool focused) { if (!focused) CancelGesture(); }
  private void CancelGesture() { panel.CancelGesture(); UiReady=false; FloatInput.Reset(); if (ownControlId!=0 && GUIUtility.hotControl==ownControlId) GUIUtility.hotControl=0; Layout.Cancel(); inputSurface.Hide(); }
  public void OnGUI()

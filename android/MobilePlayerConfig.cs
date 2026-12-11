@@ -66,6 +66,11 @@ internal static class ModConfig
 
     internal static MelonPreferences_Entry<bool> MusketeerEnabled;
     internal static MelonPreferences_Entry<bool> HeavyShieldEnabled;
+    internal static MelonPreferences_Entry<bool> CoinCourierEnabled;
+    internal static MelonPreferences_Entry<int> CoinCourierRecruitPrice;
+    internal static MelonPreferences_Entry<int> CoinCourierPurseCapacity;
+    internal static MelonPreferences_Entry<int> CoinCourierMaxCoinsPerVisit;
+    internal static MelonPreferences_Entry<float> CoinCourierKnightCooldown;
     internal static MelonPreferences_Entry<bool> HeroArcherEnabled;
     internal static MelonPreferences_Entry<float> CrossbowRecruitmentRatio;
     internal static MelonPreferences_Entry<bool> ArcherScatterEnabled;
@@ -157,6 +162,11 @@ internal static class ModConfig
         BeggarSpawnIntervalSeconds = category.CreateEntry<int>("BeggarSpawnIntervalSeconds", DefaultBeggarSpawnIntervalSeconds);
         MusketeerEnabled = category.CreateEntry<bool>("MusketeerEnabled", false);
         HeavyShieldEnabled = category.CreateEntry<bool>("HeavyShieldEnabled", false);
+        CoinCourierEnabled = category.CreateEntry<bool>("CoinCourierEnabled", true);
+        CoinCourierRecruitPrice = category.CreateEntry<int>("CoinCourierRecruitPrice", 8);
+        CoinCourierPurseCapacity = category.CreateEntry<int>("CoinCourierPurseCapacity", 12);
+        CoinCourierMaxCoinsPerVisit = category.CreateEntry<int>("CoinCourierMaxCoinsPerVisit", 4);
+        CoinCourierKnightCooldown = category.CreateEntry<float>("CoinCourierKnightCooldown", 15f);
         HeroArcherEnabled = category.CreateEntry<bool>("HeroArcherEnabled", false);
         CrossbowRecruitmentRatio = category.CreateEntry<float>("CrossbowRecruitmentRatio", CrossbowRatioPolicy.Default);
         ArcherScatterEnabled = category.CreateEntry<bool>("ArcherScatterEnabled", false);
@@ -180,6 +190,16 @@ internal static class ModConfig
         CrossbowRecruitmentRatio.Value = CrossbowRatioPolicy.Normalize(CrossbowRecruitmentRatio.Value);
         ArcherVolleyCount.Value = Math.Clamp(ArcherVolleyCount.Value, 1, 3);
         ArcherRateMultiplier.Value = SanitizeMultiplier("ArcherRateMultiplier", ArcherRateMultiplier.Value, 1f, 2f);
+        CoinCourierRecruitPrice.Value = Math.Clamp(CoinCourierRecruitPrice.Value, 1, 20);
+        CoinCourierPurseCapacity.Value = Math.Clamp(CoinCourierPurseCapacity.Value, 1, 40);
+        CoinCourierMaxCoinsPerVisit.Value = Math.Clamp(CoinCourierMaxCoinsPerVisit.Value, 1, 12);
+        float courierCooldown = CoinCourierKnightCooldown.Value;
+        if (!float.IsFinite(courierCooldown))
+        {
+            MelonLogger.Warning("ANDROID_SETTINGS_WARNING entry=CoinCourierKnightCooldown non-finite value fallback=15");
+            courierCooldown = 15f;
+        }
+        CoinCourierKnightCooldown.Value = Math.Clamp(courierCooldown, 0f, 120f);
 
         AutoRestockWorkersEnabled = category.CreateEntry<bool>("WorkersEnabled", false);
         AutoRestockArchersEnabled = category.CreateEntry<bool>("ArchersEnabled", false);
@@ -252,7 +272,8 @@ internal static class ModConfig
             + " capacity=" + BeggarCampCapacity.Value
             + " interval=" + BeggarSpawnIntervalSeconds.Value
             + " gemChestBonus=" + NativeGemChestBonus.Value
-            + " autoTax=" + AutoTaxCollectionEnabled.Value);
+            + " autoTax=" + AutoTaxCollectionEnabled.Value
+            + " coinCourier=" + CoinCourierEnabled.Value);
     }
 
     // 倍率的加载边界：有限值 clamp 到 [min,max]；NaN/Infinity 是非法外部输入，回 1 并
@@ -391,6 +412,50 @@ internal static class ModConfig
         MelonLogger.Msg(log + " count=" + next);
         Save();
         RefreshArtefact(refresh, log);
+    }
+
+    internal static void ToggleCoinCourier()
+    {
+        CoinCourierEnabled.Value = !CoinCourierEnabled.Value;
+        MelonLogger.Msg("ANDROID_PROFESSION_COIN_COURIER enabled=" + CoinCourierEnabled.Value);
+        Save();
+    }
+
+    internal static void DecrementCoinCourierRecruitPrice() => StepCoinCourierRecruitPrice(-1);
+    internal static void IncrementCoinCourierRecruitPrice() => StepCoinCourierRecruitPrice(1);
+    private static void StepCoinCourierRecruitPrice(int delta)
+        => StepCoinCourierQuantity(CoinCourierRecruitPrice, delta, 20, "ANDROID_PROFESSION_COIN_COURIER_PRICE price=");
+
+    internal static void DecrementCoinCourierPurseCapacity() => StepCoinCourierPurseCapacity(-1);
+    internal static void IncrementCoinCourierPurseCapacity() => StepCoinCourierPurseCapacity(1);
+    private static void StepCoinCourierPurseCapacity(int delta)
+        => StepCoinCourierQuantity(CoinCourierPurseCapacity, delta, 40, "ANDROID_PROFESSION_COIN_COURIER_PURSE capacity=");
+
+    internal static void DecrementCoinCourierMaxCoinsPerVisit() => StepCoinCourierMaxCoinsPerVisit(-1);
+    internal static void IncrementCoinCourierMaxCoinsPerVisit() => StepCoinCourierMaxCoinsPerVisit(1);
+    private static void StepCoinCourierMaxCoinsPerVisit(int delta)
+        => StepCoinCourierQuantity(CoinCourierMaxCoinsPerVisit, delta, 12, "ANDROID_PROFESSION_COIN_COURIER_VISIT_MAX count=");
+
+    private static void StepCoinCourierQuantity(MelonPreferences_Entry<int> entry, int delta, int max, string log)
+    {
+        int next = Math.Clamp(entry.Value + delta, 1, max);
+        if (next == entry.Value) return;
+        entry.Value = next;
+        MelonLogger.Msg(log + next);
+        Save();
+    }
+
+    internal static void CycleCoinCourierKnightCooldown()
+    {
+        float current = CoinCourierKnightCooldown.Value;
+        CoinCourierKnightCooldown.Value = current < 5f ? 5f
+            : current < 10f ? 10f
+            : current < 15f ? 15f
+            : current < 30f ? 30f
+            : current < 60f ? 60f
+            : current < 120f ? 120f : 0f;
+        MelonLogger.Msg(FormattableString.Invariant($"ANDROID_PROFESSION_COIN_COURIER_COOLDOWN seconds={CoinCourierKnightCooldown.Value}"));
+        Save();
     }
 
     private static void RefreshArtefact(Action refresh, string setting)

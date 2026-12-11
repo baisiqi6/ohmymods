@@ -56,6 +56,8 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if (args.Length == 1 && ProfessionPreferenceChecks.RunCoinCourierSeedCase(args[0]))
+            return Checks.Failed == 0 ? 0 : 1;
         Console.WriteLine("AdapterTests: FloatLayout / ModConfig-MelonPreferences / enemy prefix math / artifact metadata");
         int? seededSpeed = null;
         float? seededEnemyCount = null;
@@ -174,11 +176,13 @@ internal static class Program
         EnemyMathChecks.Run();
         EconomyMenuChecks.RunMenu();
         ArtefactPreferenceChecks();
+        ProfessionPreferenceChecks.RunCoinCourierActions();
         if (configOnly)
         {
             Console.WriteLine("config/adapter host only: " + Checks.Passed + " passed / " + Checks.Failed + " failed; product metadata not evaluated");
             return Checks.Failed == 0 ? 0 : 1;
         }
+        ProfessionPreferenceChecks.RunCoinCourierSeedCases();
         ProbeChecks.Run();
         MenuChecks.Run();
         if (artifactArgs.Count < 1)
@@ -469,7 +473,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 64, "all other 64 preference values, including profession, economy and artefact entries, are captured before the wall toggle");
+        Checks.Check(previous.Count == 69, "all other 69 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -507,7 +511,7 @@ internal static class Program
         ProfessionPreferenceChecks.AfterInitialize(oldCfg);
         EconomyMenuChecks.AfterInitialize();
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 65, "Initialize creates 65 real entries, including five artefact entries (no persisted master switch)");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 70, "Initialize creates 70 real entries, including five coin courier entries (no persisted master switch)");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -582,7 +586,7 @@ internal static class Program
                 + " staff=" + expectedStaffCooldown + " forestRecede=" + expectedForest
                 + " deerPopulation=False denseThickets=False nightDeparture=False"
                 + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
-                + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax,
+                + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled,
                 "cold-start ready line reports the effective values");
             if (seededEnemyCount == 4.5f && seededEnemyTimeline == 4.5f)
             {
@@ -660,7 +664,7 @@ internal static class Program
             && !Config.DenseThicketsEnabled.Value && !Config.NightDepartureEnabled.Value, "qol switches, InfiniteMoney, FarmCats, FastBuild, BoatCapacity, FastForestRecede, DeerPopulation and DenseThickets default OFF");
         Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_SETTINGS_READY category=OhMyMods.Android speed=1 stamina=False hold=False petGuard=False crownSlowdown=False knightRecruitRange=False roleScaleNextLaunch=False wallEngineers=" + Config.WallEngineerEnabled.Value + " worldLayoutNextLaunch=" + Config.WorldLayoutEnabled.Value + " towerSpots=" + Config.TowerSpotMultiplier.Value + " wallSpots=" + Config.WallSpotMultiplier.Value + " calendar=False enemyCount=1 growth=1 money=False cats=False fastBuild=False cooldown=1 boat=False map=1 staff=1 forestRecede=False deerPopulation=False denseThickets=False nightDeparture=False"
             + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
-            + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax,
+            + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled,
             "cold-start ready line reports the effective values");
         Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 0, "reading defaults does not write the cfg");
 
@@ -1211,6 +1215,34 @@ internal static class MenuChecks
             "the dense row requests the shared TrySet exactly once and never saves a second time");
         foreach (string file in new[] { "MobileVegetationMenu.cs", "PatchUI_MobileProfessionMenu.cs", "Patch_EconomyAutoRestockMenu.cs" })
             Checks.Check(!menus[file].Contains("\"返回世界\""), file + " has no return-to-world row");
+
+        string profession = menus["PatchUI_MobileProfessionMenu.cs"];
+        int courierPrevious = profession.IndexOf("panel.Info(\"宝石盾卫状态\"", StringComparison.Ordinal);
+        int scatter = profession.IndexOf("panel.Toggle(\"中世纪随从散射\"", StringComparison.Ordinal);
+        foreach (var (control, title, value, actions) in new[]
+        {
+            ("Toggle", "金币哥布林", "ModConfig.CoinCourierEnabled.Value", new[] { "ToggleCoinCourier" }),
+            ("Info", "金币哥布林状态", "CoinCourierRuntime.StatusText", Array.Empty<string>()),
+            ("Quantity", "哥布林招募价（币）", "ModConfig.CoinCourierRecruitPrice.Value", new[] { "DecrementCoinCourierRecruitPrice", "IncrementCoinCourierRecruitPrice" }),
+            ("Quantity", "哥布林钱袋容量（币）", "ModConfig.CoinCourierPurseCapacity.Value", new[] { "DecrementCoinCourierPurseCapacity", "IncrementCoinCourierPurseCapacity" }),
+            ("Quantity", "哥布林每访上限（币）", "ModConfig.CoinCourierMaxCoinsPerVisit.Value", new[] { "DecrementCoinCourierMaxCoinsPerVisit", "IncrementCoinCourierMaxCoinsPerVisit" }),
+            ("Step", "哥布林同骑士间隔", "ModConfig.CoinCourierKnightCooldown.Value.ToString(\"0.#\", CultureInfo.InvariantCulture)", new[] { "CycleCoinCourierKnightCooldown" })
+        })
+        {
+            string call = "panel." + control + "(\"" + title + "\", " + value;
+            int start = profession.IndexOf(call, StringComparison.Ordinal);
+            int end = start < 0 ? -1 : profession.IndexOf(");", start, StringComparison.Ordinal);
+            string row = end < 0 ? "" : profession.Substring(start, end - start);
+            string actionList = string.Join(", ", actions);
+            bool bindings = actions.Length == 0
+                ? row.Contains("CoinCourierShop.StatusText") && row.Contains("CoinCourierRuntime.TreasuryStatusText")
+                : row.EndsWith(actionList, StringComparison.Ordinal)
+                    && row[..^actionList.Length].TrimEnd().EndsWith(",", StringComparison.Ordinal)
+                    && actions.All(action => profession.Contains("static readonly Action " + action + " = ModConfig." + action + ";"));
+            Checks.Check(courierPrevious >= 0 && start > courierPrevious && start < scatter && bindings,
+                title + " follows the previous profession row and binds the shared panel value and actions");
+            if (end >= 0) courierPrevious = end;
+        }
 
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"远距夜袭出发补偿\"") && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleNightDeparture") && !menus["MobileWorldMenu.cs"].Contains("Save("), "night uses the shared Toggle and config's single-save callback");
         // 核对原有 16 个设置各只在一条页面出现一次。
@@ -2216,7 +2248,7 @@ internal static class ArtifactChecks
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "83cf85afc6a4882bbffd137efdd82f929ba9638072754c3f85dbb66ae6a26b34" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "c705e502c345079f778a804dffa38887d90a2e3b2f8f8de54becb69232c2c4a4" },
-            { "android/PatchUI_MobileProfessionMenu.cs", "fce3e6bd3d70d02f8bf053ccf3c151dba312abc354c103f66dda02734658d485" },
+            { "android/PatchUI_MobileProfessionMenu.cs", "ca40e71f3e43b632861f964736c2c3bd435227ea71391cec78c3e0fb3faca352" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
             { "android/PanelGesture.cs", "51071fefbc1a1ab4b8f23ee84bf10925c325d8414400b9ed186af238c136e97b" },
             { "android/PatchDivine_StaffCooldown.cs", "fed3aa92423d4cada13071dde8e04f8a4a2b49c6379220a0bf216b908aa74cda" },
@@ -2634,6 +2666,10 @@ internal static class ArtifactChecks
         var registration = FindNestedType(reader, installer, "Registration");
         var registrationConstructor = registration.IsNil ? default : reader.GetTypeDefinition(registration)
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
+        int expectedOwnerCount = hasLurkerHooks ? 185 : 176;
+        Checks.Check(!registrationConstructor.IsNil && instructions.Count(i => i.OpCode == OpCodes.Newobj
+                && i.OperandToken == MetadataTokens.GetToken(registrationConstructor)) == expectedOwnerCount,
+            "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         foreach (var (hook, expectedTargets, newInteropOnly) in new[]
         {
             ("PatchDivine_OtherArtefactCooldown", 2, false),
@@ -2686,7 +2722,15 @@ internal static class ArtifactChecks
             ("PatchEconomy_MerchantSpeed+MuleDisable", 1, false),
             ("PatchEconomy_GemChestBonus", 1, false),
             ("FarmMailboxRuntime+SavePatch", 1, false),
-            ("WalletSetCurrencyTaxHook", 1, false)
+            ("WalletSetCurrencyTaxHook", 1, false),
+            ("CoinCourierPersistence+IslandSaveScopePatch", 1, false),
+            ("CoinCourierPersistence+IslandCaptureMarkerPatch", 1, false),
+            ("CoinCourierPersistence+PrefsPreparePatch", 1, false),
+            ("CoinCourierPersistence+CampaignCreatePatch", 1, false),
+            ("CoinCourierPersistence+CampaignDeleteAsyncPatch", 1, false),
+            ("CoinCourierPersistence+CampaignDeleteRoutinePatch", 1, false),
+            ("CoinCourierPersistence+ChallengeDeletePatch", 1, false),
+            ("CoinCourierPersistence+ChallengeDeleteRoutinePatch", 1, false)
         })
         {
             bool shouldRegister = !newInteropOnly || hasLurkerHooks;
@@ -2731,9 +2775,13 @@ internal static class ArtifactChecks
         var registry = FindType(reader, "KingdomEnhancedMod", "WorldEntityRegistry");
         var probe = FindType(reader, "OhMyMods.AndroidProbe", "Probe");
         foreach (string helper in new[] { "PatchHeroBannerFormation", "PatchCrossbowFormation", "CurrencyBagViewport", "MerchantSpeedPolicy",
-            "FarmMailboxPolicy", "FarmMailboxVisuals", "TaxCollectionRules" })
+            "FarmMailboxPolicy", "FarmMailboxVisuals", "TaxCollectionRules",
+            "CoinCourierCampaignAccess", "CoinCourierCoinFlight", "CoinCourierEconomy", "CoinCourierLeisureCoin",
+            "CoinCourierPersistence", "CoinCourierPurse", "CoinCourierRules", "CoinCourierRuntime", "CoinCourierSaveCodec",
+            "CoinCourierShop", "CoinCourierShopOwner", "CoinCourierTargeting", "CoinCourierVisuals" })
             Checks.Check(!FindType(reader, "KingdomEnhancedMod", helper).IsNil, "artifact contains linked " + helper);
-        foreach (string atlas in new[] { "KingdomEnhancedMod.FarmMailboxAtlas.png", "KingdomEnhancedMod.FarmPigeonAtlas.png" })
+        foreach (string atlas in new[] { "KingdomEnhancedMod.FarmMailboxAtlas.png", "KingdomEnhancedMod.FarmPigeonAtlas.png",
+            "KingdomEnhancedMod.CoinCourierBAtlas.png" })
             Checks.Check(reader.ManifestResources.Any(handle =>
             {
                 var resource = reader.GetManifestResource(handle);
@@ -2744,7 +2792,10 @@ internal static class ArtifactChecks
             ("OnInitializeMelon", "Install", "PatchEconomy_TaxCollection"),
             ("OnDeinitializeMelon", "Uninstall", "PatchEconomy_TaxCollection"),
             ("OnUpdate", "Tick", "FarmMailboxRuntime"),
-            ("OnDeinitializeMelon", "Clear", "FarmMailboxRuntime")
+            ("OnDeinitializeMelon", "Clear", "FarmMailboxRuntime"),
+            ("OnUpdate", "Tick", "CoinCourierPersistence"),
+            ("OnUpdate", "Tick", "CoinCourierRuntime"),
+            ("OnDeinitializeMelon", "Clear", "CoinCourierShop")
         })
             Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
                     handler, callee, "KingdomEnhancedMod." + owner),
@@ -2756,6 +2807,7 @@ internal static class ArtifactChecks
         Checks.Check(!probeTicker.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probeTicker),
                 "OnDestroy", "Clear", "KingdomEnhancedMod.FarmMailboxRuntime"),
             "ProbeTicker.OnDestroy clears farm mailbox state");
+        CheckCoinCourierArtifact(pe, reader, probe, probeTicker);
         var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
         var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
         Checks.Check(!taxCoinFlight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(taxCoinFlight))
@@ -2819,6 +2871,63 @@ internal static class ArtifactChecks
                 ? " calls the object-identity probe on Android 2.4.5"
                 : " returns false on the unchecked Android 2.4.0 path"));
         }
+    }
+
+    private static void CheckCoinCourierArtifact(PEReader pe, MetadataReader reader,
+        TypeDefinitionHandle probe, TypeDefinitionHandle probeTicker)
+    {
+        const string mod = "KingdomEnhancedMod.";
+        Checks.Check(!probeTicker.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probeTicker),
+                "OnDestroy", "Clear", mod + "CoinCourierShop"),
+            "ProbeTicker.OnDestroy clears the coin courier shop");
+        Checks.Check(!probe.IsNil && !BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
+                "OnUpdate", "Tick", mod + "CoinCourierShop"),
+            "Probe.OnUpdate leaves the shop tick to CoinCourierRuntime");
+
+        var visuals = FindType(reader, "KingdomEnhancedMod", "CoinCourierVisuals");
+        var flight = FindType(reader, "KingdomEnhancedMod", "CoinCourierCoinFlight");
+        if (!visuals.IsNil)
+        {
+            var visualMembers = BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(visuals));
+            Checks.Check(!visualMembers.Contains("UnityEngine.Texture2D::GetPixels32")
+                && !visualMembers.Contains("UnityEngine.Shader::Find"),
+                "Android coin courier visuals avoid stripped texture and shader ICalls");
+            Checks.Check(BodyCallsMethod(pe, reader, reader.GetTypeDefinition(visuals),
+                    "DecodeAtlas", "ReadOwnedPng", mod + "AndroidTexturePixels"),
+                "Android coin courier atlas uses owned PNG pixel readback");
+        }
+        Checks.Check(!flight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(flight))
+                .Contains("UnityEngine.Shader::Find"),
+            "Android coin courier coin flight avoids the stripped Shader.Find ICall");
+
+        var courier = FindType(reader, "KingdomEnhancedMod", "CoinCourierPersistence");
+        foreach (var (hook, handler, callee) in new[]
+        {
+            ("IslandSaveScopePatch", "Prefix", "BeginIslandSave"),
+            ("IslandSaveScopePatch", "Postfix", "EndIslandSave"),
+            ("IslandSaveScopePatch", "Finalizer", "EndIslandSave"),
+            ("IslandCaptureMarkerPatch", "Postfix", "ObserveMarker"),
+            ("PrefsPreparePatch", "Prefix", "ObservePrepare"),
+            ("CampaignCreatePatch", "Prefix", "ObserveCampaignMutation"),
+            ("CampaignCreatePatch", "Postfix", "ObserveCampaignCreated"),
+            ("CampaignDeleteAsyncPatch", "Prefix", "ObserveCampaignMutation"),
+            ("CampaignDeleteRoutinePatch", "Prefix", "ObserveDeleteRoutineState"),
+            ("VirginPatch", "After", "EnsureBoundFromApplyToScene")
+        })
+        {
+            var outer = hook == "VirginPatch" ? FindType(reader, "KingdomEnhancedMod", "MusketeerPersistence") : courier;
+            var owner = FindNestedType(reader, outer, hook);
+            Checks.Check(!owner.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(owner),
+                    handler, callee, mod + "CoinCourierPersistence"),
+                hook + "." + handler + " calls CoinCourierPersistence::" + callee);
+        }
+        var islandScope = FindNestedType(reader, courier, "IslandSaveScopePatch");
+        Checks.Check(!islandScope.IsNil
+            && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(islandScope), "Prefix",
+                "CancelPendingShopTransactions", "IslandSaveScopePatch")
+            && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(islandScope), "CancelPendingShopTransactions",
+                "CancelPendingTransactions", mod + "CoinCourierShop"),
+            "island save cancels pending coin courier shop transactions");
     }
 
     private static TypeDefinitionHandle FindNestedType(MetadataReader reader, TypeDefinitionHandle owner, string name)

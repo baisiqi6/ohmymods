@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using MelonLoader;
 using KingdomEnhancedMod;
 
@@ -24,6 +25,14 @@ internal static class MobileProfessionMenu
     private static readonly Action ToggleMusketeer = FlipMusketeer;
     private static readonly Action ToggleHeroArcher = FlipHeroArcher;
     private static readonly Action ToggleHeavyShield = FlipHeavyShield;
+    private static readonly Action ToggleCoinCourier = ModConfig.ToggleCoinCourier;
+    private static readonly Action DecrementCoinCourierRecruitPrice = ModConfig.DecrementCoinCourierRecruitPrice;
+    private static readonly Action IncrementCoinCourierRecruitPrice = ModConfig.IncrementCoinCourierRecruitPrice;
+    private static readonly Action DecrementCoinCourierPurseCapacity = ModConfig.DecrementCoinCourierPurseCapacity;
+    private static readonly Action IncrementCoinCourierPurseCapacity = ModConfig.IncrementCoinCourierPurseCapacity;
+    private static readonly Action DecrementCoinCourierMaxCoinsPerVisit = ModConfig.DecrementCoinCourierMaxCoinsPerVisit;
+    private static readonly Action IncrementCoinCourierMaxCoinsPerVisit = ModConfig.IncrementCoinCourierMaxCoinsPerVisit;
+    private static readonly Action CycleCoinCourierKnightCooldown = ModConfig.CycleCoinCourierKnightCooldown;
     private static readonly Action ToggleScatter = FlipScatter;
     private static readonly Action CycleVolley = AdvanceVolley;
     private static readonly Action ToggleRate = FlipRate;
@@ -47,6 +56,18 @@ internal static class MobileProfessionMenu
             "所有世界·单机：4宝石解锁盾模，6金币购买盾具；每岛左右各1席，可各花2宝石扩至2席。驻守本岛，不随船，不自动补货。",
             ToggleHeavyShield);
         panel.Info("宝石盾卫状态", HeavyShieldIdentity.StatusText, "");
+        panel.Toggle("金币哥布林", ModConfig.CoinCourierEnabled.Value,
+            "所有世界·单机：城堡左投币招募；从国库逐枚取币，传送补给骑士金币槽，遇敌带余币撤回。未接存档时不可招募、不收费；关闭保留身份与钱袋。",
+            ToggleCoinCourier);
+        panel.Info("金币哥布林状态", CoinCourierRuntime.StatusText, "招募点：" + CoinCourierShop.StatusText + "\n国库：" + CoinCourierRuntime.TreasuryStatusText);
+        panel.Quantity("哥布林招募价（币）", ModConfig.CoinCourierRecruitPrice.Value,
+            "付款开始即冻结当次价格（1-20）；改配置不影响进行中的交易。", DecrementCoinCourierRecruitPrice, IncrementCoinCourierRecruitPrice);
+        panel.Quantity("哥布林钱袋容量（币）", ModConfig.CoinCourierPurseCapacity.Value,
+            "钱袋容量（1-40）；调低不裁剪已有余额，回银行只补到目标容量。", DecrementCoinCourierPurseCapacity, IncrementCoinCourierPurseCapacity);
+        panel.Quantity("哥布林每访上限（币）", ModConfig.CoinCourierMaxCoinsPerVisit.Value,
+            "同一骑士每次访问最多补给枚数（1-12），不是钱袋容量。", DecrementCoinCourierMaxCoinsPerVisit, IncrementCoinCourierMaxCoinsPerVisit);
+        panel.Step("哥布林同骑士间隔", ModConfig.CoinCourierKnightCooldown.Value.ToString("0.#", CultureInfo.InvariantCulture) + " 秒",
+            "同一骑士两次访问的最小间隔（游戏秒，0-120）。", CycleCoinCourierKnightCooldown);
         panel.Toggle("中世纪随从散射", ModConfig.ArcherScatterEnabled.Value,
             "所有世界 · 仅中世纪骑士的弓箭手随从对敌散射；打猎单发，额外箭淡金色，总数含主箭。",
             ToggleScatter);

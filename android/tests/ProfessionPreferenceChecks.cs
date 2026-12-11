@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using MelonLoader;
@@ -13,12 +15,29 @@ namespace OhMyMods.AndroidProbe.Tests;
 internal static class ProfessionPreferenceChecks
 {
     private const string Category = "OhMyMods.Android";
+    private const string CourierSeedFlag = "--seed-coin-courier=";
     private static bool switchesSeeded;
     private static bool legacy31Seeded;
     private static float? ratioSeed;
     private static int? volleySeed;
     private static float? rateSeed;
-    internal static int NonFiniteSeeds => rateSeed.HasValue && !float.IsFinite(rateSeed.Value) ? 1 : 0;
+    private static (bool Enabled, int Price, int Capacity, int VisitMax, float Cooldown)? courierExpected;
+    private static bool courierNonFinite;
+    internal static int NonFiniteSeeds => (rateSeed.HasValue && !float.IsFinite(rateSeed.Value) ? 1 : 0)
+        + (courierNonFinite ? 1 : 0);
+    internal static bool ExpectedCoinCourierEnabled => courierExpected?.Enabled ?? true;
+
+    // Each fixture gives both the on-disk seed and its independently specified load result.
+    private static readonly (string Name, int Price, int Capacity, int VisitMax, float Cooldown,
+        int ExpectedPrice, int ExpectedCapacity, int ExpectedVisitMax, float ExpectedCooldown)[] CourierSeeds =
+    {
+        ("custom", 9, 13, 7, 6.5f, 9, 13, 7, 6.5f),
+        ("low", -10, -12, -4, -0.5f, 1, 1, 1, 0f),
+        ("high", 21, 41, 13, 121f, 20, 40, 12, 120f),
+        ("nan", 8, 12, 4, float.NaN, 8, 12, 4, 15f),
+        ("positive-infinity", 8, 12, 4, float.PositiveInfinity, 8, 12, 4, 15f),
+        ("negative-infinity", 8, 12, 4, float.NegativeInfinity, 8, 12, 4, 15f)
+    };
 
     private static readonly string[] Switches =
     {
@@ -45,6 +64,18 @@ internal static class ProfessionPreferenceChecks
 
     internal static bool Seed(string argument)
     {
+        if (argument.StartsWith(CourierSeedFlag, StringComparison.Ordinal))
+        {
+            var seed = CourierSeeds.Single(item => item.Name == argument.Substring(CourierSeedFlag.Length));
+            MelonPreferencesStub.Seed(Category, "CoinCourierEnabled", false);
+            MelonPreferencesStub.Seed(Category, "CoinCourierRecruitPrice", seed.Price);
+            MelonPreferencesStub.Seed(Category, "CoinCourierPurseCapacity", seed.Capacity);
+            MelonPreferencesStub.Seed(Category, "CoinCourierMaxCoinsPerVisit", seed.VisitMax);
+            MelonPreferencesStub.Seed(Category, "CoinCourierKnightCooldown", seed.Cooldown);
+            courierExpected = (false, seed.ExpectedPrice, seed.ExpectedCapacity, seed.ExpectedVisitMax, seed.ExpectedCooldown);
+            courierNonFinite = !float.IsFinite(seed.Cooldown);
+            return true;
+        }
         if (argument == "--seed-profession-switches")
         {
             switchesSeeded = true;
@@ -84,9 +115,9 @@ internal static class ProfessionPreferenceChecks
             .Where(field => field.FieldType.IsGenericType
                 && field.FieldType.GetGenericTypeDefinition() == typeof(MelonPreferences_Entry<>))
             .ToDictionary(field => field.Name);
-        Checks.Check(fields.Count == 65, "sixty-five real loader entries, no persisted session Enabled");
-        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 65
-            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 65,
+        Checks.Check(fields.Count == 70, "seventy real loader entries, no persisted session Enabled");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 70
+            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 70,
             "Initialize creates each real entry exactly once in the existing category");
         Checks.Check(!MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/Enabled ", StringComparison.Ordinal)),
             "session master has no persisted preference");
@@ -139,17 +170,117 @@ internal static class ProfessionPreferenceChecks
             "rate multiplier is a real float entry default one and a half");
         Checks.Check(Config.ArcherRateMultiplier.Value == rateExpected,
             "actual config load bounds finite rate 1..2 and uses existing fallback one for NaN/Infinity");
-        if (NonFiniteSeeds != 0)
+        if (rateSeed.HasValue && !float.IsFinite(rateSeed.Value) && !courierNonFinite)
             Checks.Check(MelonLogger.LastWarning == "ANDROID_SETTINGS_WARNING entry=ArcherRateMultiplier non-finite value fallback=1",
                 "nonfinite rate uses the existing named warning, not a new sanitizer");
+        foreach (var (name, defaultValue) in new (string, object)[]
+        {
+            ("CoinCourierEnabled", true), ("CoinCourierRecruitPrice", 8), ("CoinCourierPurseCapacity", 12),
+            ("CoinCourierMaxCoinsPerVisit", 4), ("CoinCourierKnightCooldown", 15f)
+        })
+            Checks.Check(fields.TryGetValue(name, out var entry)
+                && entry.FieldType.GetGenericArguments()[0] == defaultValue.GetType()
+                && MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + name + " default=" + defaultValue),
+                "coin courier declares the PC entry name, type and default: " + name);
+        var courier = courierExpected ?? (Enabled: true, Price: 8, Capacity: 12, VisitMax: 4, Cooldown: 15f);
+        Checks.Check(Config.CoinCourierEnabled.Value == courier.Enabled, "coin courier loads the saved switch or default ON");
+        Checks.Check(Config.CoinCourierRecruitPrice.Value == courier.Price, "coin courier loads and bounds recruitment price");
+        Checks.Check(Config.CoinCourierPurseCapacity.Value == courier.Capacity, "coin courier loads and bounds purse capacity");
+        Checks.Check(Config.CoinCourierMaxCoinsPerVisit.Value == courier.VisitMax, "coin courier loads and bounds per-visit coins");
+        Checks.Check(Config.CoinCourierKnightCooldown.Value == courier.Cooldown,
+            "coin courier loads and bounds cooldown, preserving finite in-range fractions");
+        if (courierNonFinite)
+            Checks.Check(MelonLogger.LastWarning == "ANDROID_SETTINGS_WARNING entry=CoinCourierKnightCooldown non-finite value fallback=15",
+                "nonfinite courier cooldown logs its own 15-second fallback");
         Checks.Check(MelonPreferencesStub.SaveCalls == 0, "new preferences and migration never save during Initialize");
         var before = fields.ToDictionary(pair => pair.Key, pair => Value(pair.Value));
         int extraCallbacks = 0;
         Config.Initialize(_ => extraCallbacks++);
-        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 65
+        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 70
             && MelonPreferencesStub.SaveCalls == 0, "repeat Initialize neither recreates entries, saves, nor replaces/applies the original callback");
         foreach (var entry in fields)
             Checks.Check(Equals(before[entry.Key], Value(entry.Value)), "repeat Initialize preserves loaded entry " + entry.Key);
+    }
+
+    internal static void RunCoinCourierActions()
+    {
+        bool enabled = Config.CoinCourierEnabled.Value;
+        CheckWrite(Config.ToggleCoinCourier, Config.CoinCourierEnabled, !enabled, "ANDROID_PROFESSION_COIN_COURIER enabled=" + !enabled);
+        CheckWrite(Config.ToggleCoinCourier, Config.CoinCourierEnabled, enabled, "ANDROID_PROFESSION_COIN_COURIER enabled=" + enabled);
+        CheckQuantity(Config.CoinCourierRecruitPrice, Config.DecrementCoinCourierRecruitPrice, Config.IncrementCoinCourierRecruitPrice,
+            20, "ANDROID_PROFESSION_COIN_COURIER_PRICE price=");
+        CheckQuantity(Config.CoinCourierPurseCapacity, Config.DecrementCoinCourierPurseCapacity, Config.IncrementCoinCourierPurseCapacity,
+            40, "ANDROID_PROFESSION_COIN_COURIER_PURSE capacity=");
+        CheckQuantity(Config.CoinCourierMaxCoinsPerVisit, Config.DecrementCoinCourierMaxCoinsPerVisit, Config.IncrementCoinCourierMaxCoinsPerVisit,
+            12, "ANDROID_PROFESSION_COIN_COURIER_VISIT_MAX count=");
+
+        var cooldown = Config.CoinCourierKnightCooldown;
+        if (courierExpected?.Cooldown == 6.5f)
+            CheckWrite(Config.CycleCoinCourierKnightCooldown, cooldown, 10f, "ANDROID_PROFESSION_COIN_COURIER_COOLDOWN seconds=10");
+        float original = courierExpected?.Cooldown ?? 15f;
+        cooldown.Value = 0f;
+        foreach (float seconds in new[] { 5f, 10f, 15f, 30f, 60f, 120f, 0f })
+            CheckWrite(Config.CycleCoinCourierKnightCooldown, cooldown, seconds,
+                FormattableString.Invariant($"ANDROID_PROFESSION_COIN_COURIER_COOLDOWN seconds={seconds}"));
+        cooldown.Value = original;
+    }
+
+    private static void CheckQuantity(MelonPreferences_Entry<int> entry, Action decrement, Action increment, int max, string receipt)
+    {
+        int original = entry.Value;
+        entry.Value = 1;
+        CheckWrite(decrement, entry, 1, null);
+        CheckWrite(increment, entry, 2, receipt + "2");
+        CheckWrite(decrement, entry, 1, receipt + "1");
+        entry.Value = max;
+        CheckWrite(increment, entry, max, null);
+        CheckWrite(decrement, entry, max - 1, receipt + (max - 1));
+        CheckWrite(increment, entry, max, receipt + max);
+        entry.Value = original;
+    }
+
+    private static void CheckWrite<T>(Action action, MelonPreferences_Entry<T> entry, T expected, string receipt)
+    {
+        int saves = MelonPreferencesStub.SaveCalls;
+        int messages = MelonLogger.MessageCalls;
+        action();
+        int writes = receipt == null ? 0 : 1;
+        Checks.Check(Equals(entry.Value, expected) && MelonPreferencesStub.SaveCalls == saves + writes
+            && MelonLogger.MessageCalls == messages + writes && (receipt == null || MelonLogger.LastMessage == receipt),
+            receipt ?? action.Method.Name + " is a no-op at " + expected);
+    }
+
+    internal static bool RunCoinCourierSeedCase(string argument)
+    {
+        if (!argument.StartsWith(CourierSeedFlag, StringComparison.Ordinal)) return false;
+        Seed(argument);
+        Config.Initialize(_ => { });
+        Checks.Check(MelonLogger.WarningCalls == NonFiniteSeeds, "coin courier seed emits only its expected fallback warning");
+        Checks.Check(MelonLogger.LastMessage.EndsWith(" coinCourier=False", StringComparison.Ordinal),
+            "coin courier ready line reports the seeded OFF choice");
+        AfterInitialize(oldCfg: false);
+        RunCoinCourierActions();
+        return true;
+    }
+
+    internal static void RunCoinCourierSeedCases()
+    {
+        // Initialize is deliberately one-shot. Each seed gets a fresh AdapterTests host.
+        foreach (var seed in CourierSeeds)
+        {
+            string executable = Environment.ProcessPath;
+            var start = new ProcessStartInfo(executable) { UseShellExecute = false, RedirectStandardOutput = true };
+            if (Path.GetFileNameWithoutExtension(executable) == "dotnet")
+                start.ArgumentList.Add(typeof(ProfessionPreferenceChecks).Assembly.Location);
+            start.ArgumentList.Add(CourierSeedFlag + seed.Name);
+            using var process = Process.Start(start);
+            var output = process.StandardOutput.ReadToEndAsync();
+            bool exited = process.WaitForExit(10000);
+            if (!exited) process.Kill(entireProcessTree: true);
+            string report = output.GetAwaiter().GetResult();
+            if (!exited || process.ExitCode != 0) Console.WriteLine(report);
+            Checks.Check(exited && process.ExitCode == 0, "coin courier cold-start fixture passes: " + seed.Name);
+        }
     }
 
     private static object Value(FieldInfo field)

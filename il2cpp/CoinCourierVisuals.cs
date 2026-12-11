@@ -172,8 +172,10 @@ internal static class CoinCourierVisuals
     private static Sprite[] _sprites;
     private static Texture2D _texture;
     private static int _atlasState;
+#if !ANDROID
     private static Material _fallbackMaterial;
     private static bool _materialResolved;
+#endif
 
     internal static int LiveViewCount => Views.Count;
 
@@ -410,10 +412,12 @@ internal static class CoinCourierVisuals
         DestroyAll();
         ReleaseAtlas();
         CoinCourierLeisureCoin.ShutdownModule();
+#if !ANDROID
         Material material = _fallbackMaterial;
         _fallbackMaterial = null;
         _materialResolved = false;
         if (material != null) DestroyQuietly(material);
+#endif
     }
 
     /// <summary>释放共享图集（仅本模块自有对象）：存活者销毁、引用清空、懒加载状态复位；绝不动 view。</summary>
@@ -537,7 +541,11 @@ internal static class CoinCourierVisuals
                 DestroyQuietly(texture);
                 return false;
             }
+#if ANDROID
+            Color32[] pixels = AndroidTexturePixels.ReadOwnedPng(texture, AtlasWidth, AtlasHeight);
+#else
             Color32[] pixels = texture.GetPixels32();
+#endif
             if (pixels == null || pixels.Length != AtlasWidth * AtlasHeight)
             {
                 WarnOnce("atlas pixel read failed");
@@ -612,6 +620,9 @@ internal static class CoinCourierVisuals
 
     private static Material FallbackMaterial()
     {
+#if ANDROID
+        return null; // Shader.Find is stripped; keep SpriteRenderer's default material.
+#else
         if (_materialResolved)
         {
             if (ReferenceEquals(_fallbackMaterial, null)) return null;   // 创建从未成功：保持空，不重试
@@ -629,6 +640,7 @@ internal static class CoinCourierVisuals
             _fallbackMaterial = null;
         }
         return _fallbackMaterial;
+#endif
     }
 
     private static void DestroyQuietly(UnityEngine.Object target)
