@@ -1104,7 +1104,7 @@ public static class Knight_OnDisable_MedievalNorsePowers_Patch
     }
 }
 
-#if ANDROID || !BIE
+#if !BIE && !ANDROID
 /// <summary>主机/单机逐帧幂等收敛（客户端 Knight.Update 原生禁用，由巡检/事件覆盖）。
 /// 关模组不早退——恢复路径必须在 Update 上可达。</summary>
 [HarmonyPatch(typeof(Knight), "Update")]

@@ -15,6 +15,7 @@ public sealed class Probe : MelonMod
 #endif
  public override void OnInitializeMelon()
  {
+  KingdomEnhancedMod.HeavyShieldNativeKeyReader.BindMainThread();
   KingdomEnhancedMod.KingdomEnhancedPlugin.Initialize();
   KingdomEnhancedMod.ModConfig.Initialize(static enabled =>
   {
@@ -35,6 +36,7 @@ public sealed class Probe : MelonMod
   try { KingdomEnhancedMod.SamuraiChoreoMotion.TryWarmDriverRegistration(); } catch (Exception) { }
   try { KingdomEnhancedMod.SamuraiDashVisuals.TryWarmDriverRegistration(); } catch (Exception) { }
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = KingdomEnhancedMod.HeroArcherVisuals.RecordPrepareWindow;
+  KingdomEnhancedMod.EntityUpdateDispatch.Initialize(HarmonyInstance);
   // Paid save/life protection stays installed independently of career toggles and panel visibility.
   // Resolve every exact owner before starting the first class processor; no assembly-wide PatchAll.
   var professionOwners = KingdomEnhancedMod.AndroidProfessionCombatHooks.ResolveOwners();
@@ -45,7 +47,7 @@ public sealed class Probe : MelonMod
     throw new InvalidOperationException("Expected " + owner.ExpectedTargets + " targets for " + owner.Owner.FullName);
   }
   LoggerInstance.Msg("ANDROID_PROFESSION_COMBAT_REGISTERED owners="+professionOwners.Length+" sharedSource=true");
-  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread,defense_spacing,shieldwall_totem,ballista_bolt,special_tower_rebuild,wall_scatter_resume,musketeer_boarding,cross_biome_roles_shops,deadlands_powers,medieval_norse_powers,samurai_powers,cerberus_ghost_squads,cross_world_mounts,extension_island,mount_island,map_custom_icons,pet_dog_recall,static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock"
+  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread,defense_spacing,shieldwall_totem,ballista_bolt,special_tower_rebuild,wall_scatter_resume,musketeer_boarding,cross_biome_roles_shops,deadlands_powers,medieval_norse_powers,samurai_powers,cerberus_ghost_squads,cross_world_mounts,extension_island,mount_island,map_custom_icons,pet_dog_recall,static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key"
 #if KTC_GAME_248 || KTC_GAME_250
    + ",egypt_javelin,egypt_knight_squad"
 #endif
@@ -298,6 +300,8 @@ public sealed class Probe : MelonMod
  }
  public override void OnDeinitializeMelon()
  {
+  KingdomEnhancedMod.EntityUpdateDispatch.ResetForDeinitialize();
+  try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { }
   // Clear platform callbacks, roster caches and transient fleet/mailbox/tax state.
   KingdomEnhancedMod.ModConfig.SetHermesHeadwearCallback(null);
   try { KingdomEnhancedMod.HermesHeadwearVisuals.ClearAll(); } catch { }
@@ -400,7 +404,7 @@ public sealed class ProbeTicker : MonoBehaviour
  internal static readonly FloatLayout Layout = new();
  public ProbeTicker(IntPtr ptr) : base(ptr) { }
  public void OnDisable() { CancelGesture(); }
- public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset(); CancelGesture(); panel.Dispose(); inputSurface.Dispose(); KingdomEnhancedMod.FarmMailboxRuntime.Clear("destroy"); try { KingdomEnhancedMod.CoinCourierShop.Clear("destroy"); } catch { } try { KingdomEnhancedMod.MountIslandGemRewards.Clear(); } catch { } }
+ public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset(); try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { } CancelGesture(); panel.Dispose(); inputSurface.Dispose(); KingdomEnhancedMod.FarmMailboxRuntime.Clear("destroy"); try { KingdomEnhancedMod.CoinCourierShop.Clear("destroy"); } catch { } try { KingdomEnhancedMod.MountIslandGemRewards.Clear(); } catch { } }
  public void OnApplicationFocus(bool focused) { if (!focused) CancelGesture(); }
  private void CancelGesture() { panel.CancelGesture(); UiReady=false; FloatInput.Reset(); if (ownControlId!=0 && GUIUtility.hotControl==ownControlId) GUIUtility.hotControl=0; Layout.Cancel(); inputSurface.Hide(); }
  public void OnGUI()

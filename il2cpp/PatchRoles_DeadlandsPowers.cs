@@ -125,7 +125,7 @@ public static partial class PatchRoles_DeadlandsPowers
     }
 
     private static readonly Dictionary<IntPtr, UnitRef> ByUnit = new();
-#if BIE && !ANDROID
+#if BIE || ANDROID
     private static readonly HashSet<IntPtr> ActiveDeadlandsKnights = new();
 
     // The style writer can run between Knight.Update and Archer.Update (including promotion
@@ -150,7 +150,7 @@ public static partial class PatchRoles_DeadlandsPowers
                 ByMover.Remove(u.MoverKey.Value);
             u.MoverKey = moverKey;
             if (moverKey.HasValue) ByMover[moverKey.Value] = u;
-#if BIE && !ANDROID
+#if BIE || ANDROID
             EntityUpdateDispatch.NotifyMoverDemand();
 #endif
         }
@@ -281,7 +281,7 @@ public static partial class PatchRoles_DeadlandsPowers
         Il2CppFastRead.InvalidateKnightStyles();
 #endif
         if (ReferenceEquals(knight, null)) return;
-#if BIE && !ANDROID
+#if BIE || ANDROID
         ActiveDeadlandsKnights.Remove(knight.Pointer);
 #endif
         if (!Live(knight)) return;
@@ -608,7 +608,7 @@ public static partial class PatchRoles_DeadlandsPowers
         try
         {
             bool deadlands = IsDeadlandsKnightOnUpdate(__instance);
-#if BIE && !ANDROID
+#if BIE || ANDROID
             if (deadlands) ActiveDeadlandsKnights.Add(__instance.Pointer);
             else if (ActiveDeadlandsKnights.Count != 0) ActiveDeadlandsKnights.Remove(__instance.Pointer);
 #endif
@@ -630,7 +630,7 @@ public static partial class PatchRoles_DeadlandsPowers
 
     internal static void ArcherUpdatePrefix(Archer __instance)
     {
-#if BIE && !ANDROID
+#if BIE || ANDROID
         if (ActiveDeadlandsKnights.Count == 0 && ByUnit.Count == 0) return;
 #endif
         if (ReferenceEquals(__instance, null)) return;
@@ -667,7 +667,7 @@ public static partial class PatchRoles_DeadlandsPowers
     }
 }
 
-#if !BIE || ANDROID
+#if !BIE && !ANDROID
 [HarmonyPatch(typeof(Knight), "Update")]
 public static class Knight_Update_DeadlandsCadence_Patch
 {
@@ -975,7 +975,7 @@ public static partial class PatchRoles_DeadlandsPowers
     }
 }
 
-#if !BIE || ANDROID
+#if !BIE && !ANDROID
 [HarmonyPatch(typeof(Mover), "Update")]
 public static class Mover_Update_DeadlandsSpeed_Patch
 {
@@ -1090,7 +1090,7 @@ public static class Archer_OnDisable_DeadlandsCleanup_Patch
     {
         // issue-79 只读取证：单点通知（自身隔离异常、不写盘），绝不改变原清理的行为与异常传播。
         DeadlandsFollowerCapture.NotifyDisabled(__instance);
-#if IL2CPP && BIE && !ANDROID
+#if IL2CPP && (BIE || ANDROID)
         try { PatchArcher_Options.ForgetUpdateCache(__instance); }
         catch (Exception e) { PatchRoles_DeadlandsPowers.LogOnce("archer cadence cache cleanup failed", e); }
 #endif

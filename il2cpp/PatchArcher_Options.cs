@@ -933,7 +933,7 @@ internal static class PatchArcher_Options
         {
             if (archer == null || archer.gameObject == null) return;
             IntPtr pointer = archer.Pointer;
-#if IL2CPP && BIE && !ANDROID
+#if IL2CPP && (BIE || ANDROID)
             UpdateCaches.Remove(pointer);
 #endif
             ActiveBorrows.Remove(pointer);                       // 旧协程已死：清掉重入标记
@@ -1088,7 +1088,7 @@ internal static class PatchArcher_Options
 #endif
     }
 
-#if IL2CPP && BIE && !ANDROID
+#if IL2CPP && (BIE || ANDROID)
     private sealed class UpdateCache
     {
         internal readonly Archer Owner;
@@ -1124,7 +1124,7 @@ internal static class PatchArcher_Options
         return cache;
     }
 
-#elif BIE && !ANDROID
+#elif BIE || ANDROID
     internal static void ClearUpdateCaches() { }
 #endif
 
@@ -1137,7 +1137,7 @@ internal static class PatchArcher_Options
         if (archer == null || archer.gameObject == null || !archer.gameObject.activeInHierarchy) return false;
 #endif
         if (MusketeerIdentity.IsUnit(archer)) return false;
-#if IL2CPP && BIE && !ANDROID
+#if IL2CPP && (BIE || ANDROID)
         if (!Il2CppFastRead.BehaviourEnabled(archer)) return false;
 #else
         if (!archer.enabled) return false;
@@ -1153,7 +1153,7 @@ internal static class PatchArcher_Options
         Damageable damageable = archer._damageable;
         if (damageable == null || damageable.isDead) return false;
 #endif
-#if IL2CPP && BIE && !ANDROID
+#if IL2CPP && (BIE || ANDROID)
         // Observe the live scene and hierarchy before and after native Update. The
         // previous direct-parent handle shortcut cannot establish a current scene.
         if (!ArcherOptionsScope.IsCurrent(archer)) return false;
@@ -1188,7 +1188,7 @@ internal static class PatchArcher_Options
 
     /// <summary>射击协程是否运行中（协程哨兵）；无法判定时保守视为运行中。</summary>
     private static bool ShootCoroutineRunning(Archer archer
-#if IL2CPP && BIE && !ANDROID
+#if IL2CPP && (BIE || ANDROID)
         , UpdateCache cache
 #endif
     )
@@ -1196,7 +1196,7 @@ internal static class PatchArcher_Options
         try
         {
             var shoot = archer.shoot;
-#if IL2CPP && BIE && !ANDROID
+#if IL2CPP && (BIE || ANDROID)
             IntPtr shootPtr = ReferenceEquals(shoot, null) ? IntPtr.Zero : shoot.Pointer;
             if (cache.ShootPtr != shootPtr)
             {
@@ -1349,7 +1349,7 @@ internal static class Archer_OnEnable_RateLifetime_Patch
 /// 计时器观测：Prefix 高优先（先于 DL 与本帧 native 自减）快照，Postfix 低优先读回；
 /// Finalizer 清快照（异常路径不折算，也不吞异常）。
 /// </summary>
-#if !BIE || ANDROID
+#if !BIE && !ANDROID
 [HarmonyPatch(typeof(Archer), "Update")]
 internal static class Archer_Update_RateCadence_Patch
 {

@@ -229,7 +229,7 @@ internal static class SamuraiChoreoMotion
             catch (Exception e) { LogOnce("start-facing", e); }
             TripsByOwner[knight.gameObject.GetInstanceID()] = trip;
             TripsByMover[mover.Pointer.ToInt64()] = trip;
-#if BIE && !ANDROID
+#if BIE || ANDROID
             EntityUpdateDispatch.NotifyMoverDemand();
 #endif
             return true;
@@ -891,7 +891,7 @@ internal sealed class SamuraiChoreoDriver : MonoBehaviour
     private void FixedUpdate() => SamuraiChoreoMotion.FixedStep(gameObject);
 }
 
-#if !BIE || ANDROID
+#if !BIE && !ANDROID
 [HarmonyPatch(typeof(Mover), "Update")]
 internal static class Mover_Update_SamuraiChoreo_Patch
 {
