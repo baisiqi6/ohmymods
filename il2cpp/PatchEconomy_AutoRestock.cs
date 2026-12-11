@@ -35,15 +35,8 @@ namespace KingdomEnhancedMod
         private const int NinjaRightLane = 9, BerserkerRightLane = 10, BarrelRightLane = 11, TowerRightLane = 12;
 
         // The first nine slots retain the role index (left for sided roles).
-        // Android keeps a single island-wide target slider in MobilePlayerConfig, so its
-        // four potentially dual-wing careers stay island-wide while still sharing 3-tier priority.
-#if ANDROID
-        private const int LaneCount = RoleCount;
-        private static bool SidedRole(int role) => false;
-#else
         private const int LaneCount = 13;
         private static bool SidedRole(int role) => role == RoleNinja || role == RoleBerserker || AmmoRole(role);
-#endif
         private static int LaneIndex(int role, int side) => side != SideRight ? role : role switch
         {
             RoleNinja => NinjaRightLane, RoleBerserker => BerserkerRightLane,
@@ -56,17 +49,6 @@ namespace KingdomEnhancedMod
         };
         private static int LaneSide(int lane) => lane >= RoleCount ? SideRight : SidedRole(lane) ? SideLeft : SideAny;
 
-#if ANDROID
-        private static int TierLength(int tier) => tier == 1 ? 2 : tier == 2 ? 2 : 5;
-        private static int TierLane(int tier, int offset) => (tier, offset) switch
-        {
-            (1, 0) => RoleCatapultBarrel, (1, 1) => RoleFireTowerAmmo,
-            (2, 0) => RoleWorker, (2, 1) => RoleFarmer,
-            (3, 0) => RoleMusketeer, (3, 1) => RoleArcher,
-            (3, 2) => RoleNinja, (3, 3) => RoleBerserker,
-            _ => RolePeasant
-        };
-#else
         private static int TierLength(int tier) => tier == 1 ? 4 : tier == 2 ? 2 : 7;
         private static int TierLane(int tier, int offset) => (tier, offset) switch
         {
@@ -78,7 +60,6 @@ namespace KingdomEnhancedMod
             (3, 4) => RoleBerserker, (3, 5) => BerserkerRightLane,
             _ => RolePeasant
         };
-#endif
         private const int MaxOrders = 2;
         private const float ScanInterval = 2f;
         private const float StartDelay = 0.15f;
@@ -404,31 +385,15 @@ namespace KingdomEnhancedMod
                 case RoleWorker: return ModConfig.AutoRestockWorkersTarget.Value;
                 case RoleArcher: return ModConfig.AutoRestockArchersTarget.Value;
                 case RoleNinja:
-#if ANDROID
-                    return ModConfig.AutoRestockNinjasTarget.Value;
-#else
                     return (side == SideLeft ? ModConfig.AutoRestockNinjasLeftTarget : ModConfig.AutoRestockNinjasRightTarget).Value;
-#endif
                 case RoleBerserker:
-#if ANDROID
-                    return ModConfig.AutoRestockBerserkersTarget.Value;
-#else
                     return (side == SideLeft ? ModConfig.AutoRestockBerserkersLeftTarget : ModConfig.AutoRestockBerserkersRightTarget).Value;
-#endif
                 case RolePeasant: return ModConfig.AutoRestockPeasantsTarget.Value;
                 case RoleFarmer: return ModConfig.AutoRestockFarmersTarget.Value;
                 case RoleCatapultBarrel:
-#if ANDROID
-                    return ModConfig.AutoRestockCatapultBarrelsTarget.Value;
-#else
                     return (side == SideLeft ? ModConfig.AutoRestockCatapultBarrelsLeftTarget : ModConfig.AutoRestockCatapultBarrelsRightTarget).Value;
-#endif
                 case RoleFireTowerAmmo:
-#if ANDROID
-                    return ModConfig.AutoRestockFireTowerAmmoTarget.Value;
-#else
                     return (side == SideLeft ? ModConfig.AutoRestockFireTowerAmmoLeftTarget : ModConfig.AutoRestockFireTowerAmmoRightTarget).Value;
-#endif
                 case RoleMusketeer: return ModConfig.AutoRestockMusketeersTarget.Value;
                 default: return 0;
             }

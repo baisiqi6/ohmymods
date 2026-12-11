@@ -57,7 +57,8 @@ internal static class Program
     private static int Main(string[] args)
     {
         if (args.Length == 1 && (ProfessionPreferenceChecks.RunCoinCourierSeedCase(args[0])
-            || ProfessionPreferenceChecks.RunHermesHeadwearSeedCase(args[0])))
+            || ProfessionPreferenceChecks.RunHermesHeadwearSeedCase(args[0])
+            || ProfessionPreferenceChecks.RunSidedRestockSeedCase(args[0])))
             return Checks.Failed == 0 ? 0 : 1;
         Console.WriteLine("AdapterTests: FloatLayout / ModConfig-MelonPreferences / enemy prefix math / artifact metadata");
         int? seededSpeed = null;
@@ -180,6 +181,7 @@ internal static class Program
         ProfessionPreferenceChecks.RunCoinCourierActions();
         ProfessionPreferenceChecks.RunHermesHeadwearActions();
         ProfessionPreferenceChecks.RunCrossWorldMountActions();
+        ProfessionPreferenceChecks.RunPopulationHudActions();
         if (configOnly)
         {
             Console.WriteLine("config/adapter host only: " + Checks.Passed + " passed / " + Checks.Failed + " failed; product metadata not evaluated");
@@ -291,6 +293,7 @@ internal static class Program
 
         // Reinitialize only the host fixture after the other preference checks have finished, to
         // exercise both ends of each load bound without needing separate test invocations.
+        MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "SidedTargetsMigrated", true);
         var initialized = typeof(Config).GetField("initialized", BindingFlags.Static | BindingFlags.NonPublic);
         foreach (var (flail, other, warriors, greece, norse, expectedFlail, expectedOther, expectedWarriors, expectedGreece, expectedNorse, warningEntry) in new[]
         {
@@ -476,7 +479,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 72, "all other 72 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 82, "all other 82 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -513,8 +516,12 @@ internal static class Program
 
         ProfessionPreferenceChecks.AfterInitialize(oldCfg);
         EconomyMenuChecks.AfterInitialize();
+        Checks.Check(Config.ShowPopulationHud.Value, "fresh population HUD defaults on");
+        ProfessionPreferenceChecks.CheckSidedTargets(EconomyMenuChecks.TargetsSeeded
+            ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
+            : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 73, "Initialize creates 73 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 83, "Initialize creates 83 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -539,7 +546,7 @@ internal static class Program
         Checks.Check(!Config.PopulationEnabled.Value && Config.BeggarCampCapacity.Value == 4
             && Config.BeggarSpawnIntervalSeconds.Value == 120,
             "missing population keys default to the PC gate OFF with capacity 4 and interval 120 without save");
-        Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 0, "Initialize never writes the cfg");
+        Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 1, "Initialize saves the new sided migration marker once");
         Checks.Check(applied.Count == 1 && !applied[0], "cold start applies InfiniteMoney=false through the seam exactly once");
         Checks.Check(MelonLoader.MelonLogger.WarningCalls == expectedWarnings, "the load boundary warns exactly once per non-finite seeded multiplier");
 
@@ -581,7 +588,7 @@ internal static class Program
                 "a cfg without the DenseThickets key keeps it OFF at the load boundary (no apply callback, load does not save)");
             Checks.Check(Config.MapSizeMultiplier.Value == expectedMap,
                 "MapSizeMultiplier is " + Describe(expectedMap) + "x after the load boundary (1..5 clamp, non-finite fallback 1)");
-            Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 0, "the load-boundary clamp/fallback does not write the cfg");
+            Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 1, "load-boundary clamps add no saves beyond sided migration");
             Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_SETTINGS_READY category=OhMyMods.Android speed=" + expectedSpeed
                 + " stamina=" + oldCfg + " hold=" + oldCfg + " petGuard=False crownSlowdown=False knightRecruitRange=False roleScaleNextLaunch=" + seedRoleScale + " wallEngineers=" + Config.WallEngineerEnabled.Value + " worldLayoutNextLaunch=" + Config.WorldLayoutEnabled.Value + " towerSpots=" + Config.TowerSpotMultiplier.Value + " wallSpots=" + Config.WallSpotMultiplier.Value + " calendar=" + oldCfg
                 + " enemyCount=" + expectedEnemyCount + " growth=" + expectedEnemyTimeline + " money=False cats=False fastBuild=" + expectedFastBuild
@@ -590,11 +597,11 @@ internal static class Program
                 + " deerPopulation=False denseThickets=False nightDeparture=False"
                 + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
                 + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled
-                + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False",
+                + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True",
                 "cold-start ready line reports the effective values");
             if (seededEnemyCount == 4.5f && seededEnemyTimeline == 4.5f)
             {
-                int fractionalSaves = 0;
+                int fractionalSaves = MelonLoader.MelonPreferencesStub.SaveCalls;
                 Config.CycleEnemyCount();
                 Checks.Check(Config.EnemyCountMultiplier.Value == 5f, "cycling 4.5 steps to 5x instead of 5.5x");
                 Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == ++fractionalSaves, "4.5->5 saves exactly once");
@@ -669,11 +676,12 @@ internal static class Program
         Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_SETTINGS_READY category=OhMyMods.Android speed=1 stamina=False hold=False petGuard=False crownSlowdown=False knightRecruitRange=False roleScaleNextLaunch=False wallEngineers=" + Config.WallEngineerEnabled.Value + " worldLayoutNextLaunch=" + Config.WorldLayoutEnabled.Value + " towerSpots=" + Config.TowerSpotMultiplier.Value + " wallSpots=" + Config.WallSpotMultiplier.Value + " calendar=False enemyCount=1 growth=1 money=False cats=False fastBuild=False cooldown=1 boat=False map=1 staff=1 forestRecede=False deerPopulation=False denseThickets=False nightDeparture=False"
             + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
             + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled
-            + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False",
+            + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True",
             "cold-start ready line reports the effective values");
-        Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 0, "reading defaults does not write the cfg");
+        Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 1, "reading defaults adds no saves beyond sided migration");
 
-        int saves = 0;
+        int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
+        int initialSaves = saves;
         Config.ToggleHold();
         Checks.Check(Config.HoldPurchaseEnabled.Value, "ToggleHold turns it ON");
         Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_PLAYER_HOLD_PURCHASE enabled=True", "ToggleHold logs the switch state");
@@ -826,7 +834,7 @@ internal static class Program
         }
 
         Checks.Check(applied.Count == 3, "the InfiniteMoney seam fires only at Initialize and the two toggles (no subscription or per-frame write)");
-        Checks.Check(saves == 70, "seventy switch actions produced seventy saves");
+        Checks.Check(saves - initialSaves == 70, "seventy switch actions produced seventy saves");
     }
 
     private static float ExpectedMultiplier(float seeded)
@@ -1011,8 +1019,8 @@ internal static class ProbeChecks
         Checks.Check(source.Contains("public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset();"), "wall Reset uses the actual injected component exit");
         Checks.Check(!source.Contains("LogHookCounts(populationApply)"), "combined Apply handlers are logged once after complete wall registration");
         Checks.Check(source.Contains("version=0.0.30 gameplay_features=")
-            && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup\""),
-            "probe reports both M2-F4 gameplay features without a version bump");
+            && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock\""),
+            "probe appends population_hud and sided_restock to the existing 0.0.30 feature list");
         string[] wallHandlers = { "LoadScopePatch", "ApplyToScenePatch", "AddWorkerPatch", "RemoveWorkerPatch", "AddWallPatch", "DestroyWallPatch", "ReplaceWallPatch", "WallDisablePatch", "WallUnsafePatch", "WallDamagePatch", "KingdomDisablePatch", "ShouldFleePatch", "WorkerDisablePatch" };
         foreach (string handler in wallHandlers)
             Checks.Check(source.Split("typeof(KingdomEnhancedMod.WallEngineersPatches." + handler + ")").Length - 1 == 1, "wall handler bound once: " + handler);
@@ -1305,11 +1313,12 @@ internal static class MenuChecks
             "the population log payload keeps the original English roster and Knights line");
         Checks.Check(population.Contains("\"工匠\"") && population.Contains("\"弓箭手\"") && population.Contains("\"农民\"")
             && population.Contains("\"长枪兵\"") && population.Contains("\"忍者\"") && population.Contains("\"狂战士\"")
-            && population.Contains("\"无业村民\"") && population.Contains("\"乞丐\"") && population.Contains("\"骑士\"")
-            && population.Contains("当前岛屿"),
-            "the population panel shows the eight PC Chinese role names and knights");
+            && population.Contains("\"无业村民\"") && population.Contains("\"乞丐\"") && population.Contains("\"火枪手\"") && population.Contains("\"骑士随从\"")
+            && population.Contains("\"侍从\"") && population.Contains("\"弩手\"") && population.Contains("\"宝石盾卫\"")
+            && population.Contains("\"标枪兵\"") && population.Contains("\"骑士\"") && population.Contains("当前岛屿"),
+            "the population panel shows all fourteen PC role names and knights");
         Checks.Check(population.Contains("ProbeTicker.Layout.Expanded && ProbeTicker.Layout.PopulationPage && ProbeTicker.UiReady"),
-            "the population Tick keeps its page gate unchanged");
+            "the expanded population page can demand a refresh independently of the HUD");
         Checks.Check(calendar.Contains("第 {data.TotalDay} 天") && calendar.Contains("{data.Hour} 点")
             && calendar.Contains("春") && calendar.Contains("夏") && calendar.Contains("秋") && calendar.Contains("冬"),
             "the calendar display uses the Chinese date/season strings");
@@ -2258,12 +2267,12 @@ internal static class ArtifactChecks
             { "android/HoldBridges.cs", "982ad14e89afc8337a9b30b51dd0ccdddbeee9b7e3a1c21acf326fdec457c916" },
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
-            { "android/MobileModPanel.cs", "369ec57f5b43f265a98f8ec6cded1d9dc81c337ee652f4b4bd1bfae309f71e2f" },
+            { "android/MobileModPanel.cs", "b277312953145b50c58a9b0fd94964c36e15e33ca653ce6c0f7582786d571b2d" },
             { "android/MobilePlayerMenu.cs", "96ed3bc708f9df97e83fb117bbf7ed4f66409ef1b747317ff8cab6aa25d9179a" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "76fcfa9a2201e9ef86ec9945e4a5d2f6d5478c3d5c774c873630c20d4eeb8c2e" },
-            { "android/Patch_EconomyAutoRestockMenu.cs", "c705e502c345079f778a804dffa38887d90a2e3b2f8f8de54becb69232c2c4a4" },
+            { "android/Patch_EconomyAutoRestockMenu.cs", "ba2b1c16480901029e5f7a8e3f50dfdcd91f13caca2fcbd4fac7f7dc9269fb7f" },
             { "android/PatchUI_MobileProfessionMenu.cs", "ca40e71f3e43b632861f964736c2c3bd435227ea71391cec78c3e0fb3faca352" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
             { "android/PanelGesture.cs", "51071fefbc1a1ab4b8f23ee84bf10925c325d8414400b9ed186af238c136e97b" },
@@ -2274,7 +2283,7 @@ internal static class ArtifactChecks
             { "android/PatchWorld_Mover.cs", "278414cb21ba169e1ca3e32aaca610e7dfd1a5d1ba5695ad7ab3b8d53f62788e" },
             { "android/TouchClaims.cs", "ff41eb50d02792ff8da8d62ed4f4a7c18a3d7ce3eb07d4ce79859c93f5fb140a" },
             { "android/tests/MelonLoggerStub.cs", "1fdb85df4e39b15f2910ecb636be3512bf3d5359f7baee52a6df54c835f4e4c7" },
-            { "android/tests/EconomyMenuChecks.cs", "fcf80cbf6828d54e76e29f6945fffa9dfb9471b9c0edcddc82ddfea6d861efc2" },
+            { "android/tests/EconomyMenuChecks.cs", "fda177ff824833d8410fbf9b5c9c4764111a042c94e6a7e30ac2908ae7ec9916" },
             { "android/tests/MelonPreferencesStub.cs", "43cb64d622d4b1827aff0229902a732d209b188400f628d088fde099337e38d2" },
             { "android/tests/population-android/Stubs.cs", "4acd6fd0dd282c1c2bb51bad36dbda1d53e343cfedd203941efce39923c75cf7" },
             { "android/tests/population-android/Program.cs", "99b2f857fbdd6aed635def5db2a601d87b5ec7ed3377c68e67a710a02412a667" },
@@ -3064,6 +3073,7 @@ internal static class ArtifactChecks
         CheckCoinCourierArtifact(pe, reader, probe, probeTicker);
         CheckM2F1Artifact(pe, reader);
         CheckM2F2Artifact(pe, reader, hasLurkerHooks);
+        CheckM2H1Artifact(pe, reader, probeTicker);
         var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
         var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
         Checks.Check(!taxCoinFlight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(taxCoinFlight))
@@ -3182,6 +3192,52 @@ internal static class ArtifactChecks
             var definition = reader.GetTypeDefinition(handle);
             members.UnionWith(BodyReferencedMembers(pe, reader, definition));
             foreach (var nested in definition.GetNestedTypes()) CollectMembers(nested, members);
+        }
+    }
+
+    private static void CheckM2H1Artifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probeTicker)
+    {
+        var renderer = FindType(reader, "OhMyMods.AndroidProbe", "PatchUI_MobilePopulationHud");
+        Checks.Check(!renderer.IsNil, "the mobile population HUD renderer is linked");
+        if (!renderer.IsNil)
+        {
+            var members = BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(renderer));
+            Checks.Check(members.Contains("UnityEngine.GUI::Label"), "the population renderer draws native labels");
+            var cachedLabel = FindNestedType(reader, renderer, "CachedLabel");
+            Checks.Check(!cachedLabel.IsNil
+                && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(renderer), "DrawLabel", "Resolve", "CachedLabel")
+                && BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(cachedLabel)).Contains("UnityEngine.GUIContent::set_text"),
+                "the population renderer caches one GUIContent per label to avoid per-repaint IL2CPP string allocations");
+            foreach (string stripped in new[]
+            {
+                "UnityEngine.GUI::get_depth", "UnityEngine.GUI::set_depth", "UnityEngine.GUIStyle::set_padding",
+                "UnityEngine.GUIStyle::set_margin", "UnityEngine.GUIStyle::set_clipping",
+                "UnityEngine.GUIStyle::set_richText", "UnityEngine.RectOffset::.ctor"
+            })
+                Checks.Check(!members.Contains(stripped), "the mobile population HUD avoids stripped " + stripped);
+        }
+        Checks.Check(!probeTicker.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probeTicker),
+            "OnGUI", "DrawHud", "OhMyMods.AndroidProbe.MobilePopulation"), "ProbeTicker.OnGUI calls MobilePopulation.DrawHud");
+
+        var restock = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_AutoRestock");
+        Checks.Check(!restock.IsNil && ConstantValue(reader, restock, "LaneCount") == 13,
+            "the Android restock artifact has thirteen lanes");
+        if (restock.IsNil) return;
+        var target = reader.GetTypeDefinition(restock).GetMethods().Select(reader.GetMethodDefinition)
+            .Single(method => reader.GetString(method.Name) == "RoleTarget");
+        var fields = IlInstructionReader.Read(pe.GetMethodBody(target.RelativeVirtualAddress).GetILBytes(), "AutoRestock::RoleTarget")
+            .Where(instruction => instruction.OpCode == OpCodes.Ldsfld
+                && (instruction.OperandToken & 0xFF000000) == 0x04000000)
+            .Select(instruction => reader.GetFieldDefinition(MetadataTokens.FieldDefinitionHandle(instruction.OperandToken & 0x00FFFFFF)))
+            .Where(field => TypeName(reader, field.GetDeclaringType()) == "KingdomEnhancedMod.ModConfig")
+            .Select(field => reader.GetString(field.Name)).ToHashSet();
+        foreach (string role in new[] { "Ninjas", "Berserkers", "CatapultBarrels", "FireTowerAmmo" })
+        {
+            foreach (string side in new[] { "Left", "Right" })
+                Checks.Check(fields.Contains("AutoRestock" + role + side + "Target"),
+                    "Android RoleTarget reads the " + role + " " + side + " preference");
+            Checks.Check(!fields.Contains("AutoRestock" + role + "Target"),
+                "Android RoleTarget does not read the legacy " + role + " preference");
         }
     }
 

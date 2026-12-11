@@ -42,6 +42,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> WallSpotDiagnostics;
     internal static MelonPreferences_Entry<bool> DivineParametersEnabled;
     internal static MelonPreferences_Entry<bool> CalendarEnabled;
+    internal static MelonPreferences_Entry<bool> ShowPopulationHud;
     internal static MelonPreferences_Entry<float> EnemyCountMultiplier;
     internal static MelonPreferences_Entry<float> EnemyTimelineSpeed;
     internal static MelonPreferences_Entry<float> SteedCooldownMultiplier;
@@ -101,6 +102,15 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<int> AutoRestockCatapultBarrelsTarget;
     internal static MelonPreferences_Entry<int> AutoRestockFireTowerAmmoTarget;
     internal static MelonPreferences_Entry<int> AutoRestockMusketeersTarget;
+    internal static MelonPreferences_Entry<int> AutoRestockNinjasLeftTarget;
+    internal static MelonPreferences_Entry<int> AutoRestockNinjasRightTarget;
+    internal static MelonPreferences_Entry<int> AutoRestockBerserkersLeftTarget;
+    internal static MelonPreferences_Entry<int> AutoRestockBerserkersRightTarget;
+    internal static MelonPreferences_Entry<int> AutoRestockCatapultBarrelsLeftTarget;
+    internal static MelonPreferences_Entry<int> AutoRestockCatapultBarrelsRightTarget;
+    internal static MelonPreferences_Entry<int> AutoRestockFireTowerAmmoLeftTarget;
+    internal static MelonPreferences_Entry<int> AutoRestockFireTowerAmmoRightTarget;
+    internal static MelonPreferences_Entry<bool> SidedTargetsMigrated;
     internal static MelonPreferences_Entry<int> NativeGemChestBonus;
     internal static MelonPreferences_Entry<bool> AutoTaxCollectionEnabled;
 
@@ -146,6 +156,7 @@ internal static class ModConfig
         WallSpotDiagnostics = category.CreateEntry<bool>("WallSpotDiagnostics", false);
         DivineParametersEnabled = category.CreateEntry<bool>("DivineParametersEnabled", false);
         CalendarEnabled = category.CreateEntry<bool>("CalendarEnabled", false);
+        ShowPopulationHud = category.CreateEntry<bool>("ShowPopulationHud", true);
         EnemyCountMultiplier = category.CreateEntry<float>("EnemyCountMultiplier", 1f);
         EnemyTimelineSpeed = category.CreateEntry<float>("EnemyTimelineSpeed", 1f);
         SteedCooldownMultiplier = category.CreateEntry<float>("SteedCooldownMultiplier", 1f);
@@ -229,16 +240,29 @@ internal static class ModConfig
         AutoRestockCatapultBarrelsTarget = category.CreateEntry<int>("CatapultBarrelsTarget", 15);
         AutoRestockFireTowerAmmoTarget = category.CreateEntry<int>("FireTowerAmmoTarget", 15);
         AutoRestockMusketeersTarget = category.CreateEntry<int>("MusketeersTarget", 15);
+        AutoRestockNinjasLeftTarget = category.CreateEntry<int>("NinjasLeftTarget", 15);
+        AutoRestockNinjasRightTarget = category.CreateEntry<int>("NinjasRightTarget", 15);
+        AutoRestockBerserkersLeftTarget = category.CreateEntry<int>("BerserkersLeftTarget", 15);
+        AutoRestockBerserkersRightTarget = category.CreateEntry<int>("BerserkersRightTarget", 15);
+        AutoRestockCatapultBarrelsLeftTarget = category.CreateEntry<int>("CatapultBarrelsLeftTarget", 15);
+        AutoRestockCatapultBarrelsRightTarget = category.CreateEntry<int>("CatapultBarrelsRightTarget", 15);
+        AutoRestockFireTowerAmmoLeftTarget = category.CreateEntry<int>("FireTowerAmmoLeftTarget", 15);
+        AutoRestockFireTowerAmmoRightTarget = category.CreateEntry<int>("FireTowerAmmoRightTarget", 15);
+        SidedTargetsMigrated = category.CreateEntry<bool>("SidedTargetsMigrated", false);
 
         AutoRestockWorkersTarget.Value = Math.Clamp(AutoRestockWorkersTarget.Value, 1, 200);
         AutoRestockArchersTarget.Value = Math.Clamp(AutoRestockArchersTarget.Value, 1, 200);
-        AutoRestockNinjasTarget.Value = Math.Clamp(AutoRestockNinjasTarget.Value, 1, 200);
-        AutoRestockBerserkersTarget.Value = Math.Clamp(AutoRestockBerserkersTarget.Value, 1, 200);
         AutoRestockPeasantsTarget.Value = Math.Clamp(AutoRestockPeasantsTarget.Value, 1, 200);
         AutoRestockFarmersTarget.Value = Math.Clamp(AutoRestockFarmersTarget.Value, 1, 200);
-        AutoRestockCatapultBarrelsTarget.Value = Math.Clamp(AutoRestockCatapultBarrelsTarget.Value, 1, 200);
-        AutoRestockFireTowerAmmoTarget.Value = Math.Clamp(AutoRestockFireTowerAmmoTarget.Value, 1, 200);
         AutoRestockMusketeersTarget.Value = Math.Clamp(AutoRestockMusketeersTarget.Value, 1, 200);
+        AutoRestockNinjasLeftTarget.Value = Math.Clamp(AutoRestockNinjasLeftTarget.Value, 0, 200);
+        AutoRestockNinjasRightTarget.Value = Math.Clamp(AutoRestockNinjasRightTarget.Value, 0, 200);
+        AutoRestockBerserkersLeftTarget.Value = Math.Clamp(AutoRestockBerserkersLeftTarget.Value, 0, 200);
+        AutoRestockBerserkersRightTarget.Value = Math.Clamp(AutoRestockBerserkersRightTarget.Value, 0, 200);
+        AutoRestockCatapultBarrelsLeftTarget.Value = Math.Clamp(AutoRestockCatapultBarrelsLeftTarget.Value, 0, 200);
+        AutoRestockCatapultBarrelsRightTarget.Value = Math.Clamp(AutoRestockCatapultBarrelsRightTarget.Value, 0, 200);
+        AutoRestockFireTowerAmmoLeftTarget.Value = Math.Clamp(AutoRestockFireTowerAmmoLeftTarget.Value, 0, 200);
+        AutoRestockFireTowerAmmoRightTarget.Value = Math.Clamp(AutoRestockFireTowerAmmoRightTarget.Value, 0, 200);
 
         FlailOfAnubisCooldownMultiplier.Value = SanitizeMultiplier(nameof(FlailOfAnubisCooldownMultiplier), FlailOfAnubisCooldownMultiplier.Value, 0.2f, 1f);
         OtherArtefactCooldownMultiplier.Value = SanitizeMultiplier(nameof(OtherArtefactCooldownMultiplier), OtherArtefactCooldownMultiplier.Value, 0.2f, 1f);
@@ -253,6 +277,7 @@ internal static class ModConfig
 
         applyInfiniteMoney = moneyApplier;
         applyInfiniteMoney(InfiniteMoney.Value);
+        MigrateSidedRestockTargets();
         MelonLogger.Msg("ANDROID_SETTINGS_READY category=" + CategoryIdentifier
             + " speed=" + SpeedMultiplier.Value
             + " stamina=" + InfiniteSteedStamina.Value
@@ -287,7 +312,27 @@ internal static class ModConfig
             + " coinCourier=" + CoinCourierEnabled.Value
             + " hermesHeadwear=" + HermesHeadwearEnabled.Value
             + " hermesHeadwearChance=" + HermesHeadwearChancePercent.Value
-            + " crossWorldMounts=" + CrossWorldMountsEnabled.Value);
+            + " crossWorldMounts=" + CrossWorldMountsEnabled.Value
+            + " populationHud=" + ShowPopulationHud.Value);
+    }
+
+    private static void MigrateSidedRestockTargets()
+    {
+        if (SidedTargetsMigrated.Value) return;
+        CopyDefault(AutoRestockNinjasTarget, AutoRestockNinjasLeftTarget, AutoRestockNinjasRightTarget);
+        CopyDefault(AutoRestockBerserkersTarget, AutoRestockBerserkersLeftTarget, AutoRestockBerserkersRightTarget);
+        CopyDefault(AutoRestockCatapultBarrelsTarget, AutoRestockCatapultBarrelsLeftTarget, AutoRestockCatapultBarrelsRightTarget);
+        CopyDefault(AutoRestockFireTowerAmmoTarget, AutoRestockFireTowerAmmoLeftTarget, AutoRestockFireTowerAmmoRightTarget);
+        SidedTargetsMigrated.Value = true;
+        Save();
+
+        static void CopyDefault(MelonPreferences_Entry<int> legacy, MelonPreferences_Entry<int> left,
+            MelonPreferences_Entry<int> right)
+        {
+            int value = Math.Clamp(legacy.Value, 0, 200);
+            if (left.Value == 15) left.Value = value;
+            if (right.Value == 15) right.Value = value;
+        }
     }
 
     // 倍率的加载边界：有限值 clamp 到 [min,max]；NaN/Infinity 是非法外部输入，回 1 并
@@ -594,6 +639,15 @@ internal static class ModConfig
     // 人口页三个真实写入点。开关只翻转一次并落盘一次；真正的运行时接管/交还由具体 toggle
     // 事件（MobilePopulation 的点击处理）调用 Coordinator 的对应方法，本文件不复制协调器逻辑，
     // 也不镜像状态：切换失败只记日志，不假装已生效。
+    internal static bool ToggleShowPopulationHud()
+    {
+        bool value = !ShowPopulationHud.Value;
+        ShowPopulationHud.Value = value;
+        MelonLogger.Msg("ANDROID_POPULATION_HUD_TOGGLE enabled=" + value);
+        Save();
+        return value;
+    }
+
     internal static bool TogglePopulation()
     {
         PopulationEnabled.Value = !PopulationEnabled.Value;

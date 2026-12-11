@@ -34,6 +34,7 @@ internal sealed class MobileModPanel
 
     private static readonly string[] NavLabels = { "主页", "玩家", "世界", "职业", "经济", "植被", "生成", "人口" };
     private static readonly Action CalendarToggle = MobileCalendar.Toggle;
+    private static readonly Action PopulationHudToggle = MobilePopulation.ToggleShowPopulationHud;
 
     private readonly List<Hit> hits = new();
     private readonly PanelGesture gesture = new();
@@ -267,6 +268,7 @@ internal sealed class MobileModPanel
         Info(ModPanelControls.PanelSubtitle, "", "");
         Toggle("常驻时间与季节", ModConfig.CalendarEnabled.Value, "顶部显示总天数、整点与季节进度。", CalendarToggle);
         Info("日历状态", MobileCalendar.PanelText, "");
+        Toggle("常驻职业与骑士人数", ModConfig.ShowPopulationHud.Value, MobilePopulation.HudHelp, PopulationHudToggle);
     }
 
     // ---- 事件（唯一 hotControl 手势；GroupEnd 之后只读 physical 鼠标坐标）----
