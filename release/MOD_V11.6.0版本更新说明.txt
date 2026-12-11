@@ -1,0 +1,46 @@
+Kingdom Enhanced Mod 11.6.0 — Windows 2.5.1 x64 (Unity 6000.3.8f1)
+
+本批在上一正式版 v11.5.0 基础上新增 F5「王国」分区全局功能开关「物理多线程加速」（及默认关闭的高级诊断开关 FrameWatchDetailedProbe），并合入 Wave P1–P3 后期与夜战帧率突破优化（完全兼容旧存档与配置），按整批最高变更类型递增一次 MINOR 并使 PATCH 归零，版本号升级为 11.6.0。
+仅适用于 Windows 2.5.1 x64（Unity 6000.3.8f1 / Metadata v39，沿用 2.5.0 interop 编译线）；不含游戏本体。Mac ARM64 仍使用 v11.0.0，Windows 2.4.3 仍使用 v11.1.0，Windows 2.4.0 保留历史 v10.8.35，Android 不随本批公开。
+
+一、本批新增功能与核心性能优化（Wave P1–P3，PR #497）
+1. Box2D 物理多线程加速（F5「王国」分区新增全局开关「物理多线程加速」，默认开启）：
+   - 新增 PatchPerf_Physics2DTuner，在 Windows 2.5.x 下通过 Unity 原生 ICall（UnityEngine.Physics2D::get_jobOptions_Injected / set_jobOptions_Injected）启用 Box2D 多线程物理作业池（UseMultithreading=1、UseConsistencySorting=0、JobWorkerCount=min(5, 最大工作线程)、autoSyncTransforms=false、velocityIterations=4、positionIterations=2）；
+   - 内置 128 字节 canary 边界防护、64 字节结构体布局校验（跳过 2 字节 C++ ABI 对齐填充）与写入后全量回读核验；校验不通过时自动回滚并禁用，确保稳定性；
+   - 作为全局性能配置持久化保存于 BepInEx\config\KingdomEnhancedMod.cfg（[Performance] Physics2DMultithreading = true，跨世界共享，不改动 70 项按世界独立记忆配置档 world-profiles.v1.json）；随「启用增强 Mod」总开关一并生效，在 F5 面板关闭本开关或关闭总开关均可即时对称恢复原版 STOCK 物理参数。
+2. 4 条高频热路径切换为原生 INativeDetour（新增 NativeDetourHelper）：
+   - 将 Mover.Update（按需安装）、Archer.Update、Scanner.Refresh(bool) 与 Troll.FindPriorityChargeTarget 4 条高频热路径由常规托管 Harmony 包装升级为原生 INativeDetour，大幅削减 Il2CppInterop trampoline 调用开销与每帧托管分配。
+3. 重盾卫与税收助手 LateUpdate 热路径瘦身：
+   - 优化 HeavyShieldRuntime、Patch_HeavyShieldRepair 与 PatchEconomy_BankAssistants 的每帧状态校验与缓存复用，显著降低 LateUpdate 托管分配（Windows 2.5.1 希腊 11 岛实测 lateScrCLR 由 3.2–3.5 KB/f 降至 0.46 KB/f，降幅 -86%）。
+4. 诊断探针默认收口（新增全局配置 [Diagnostics] FrameWatchDetailedProbe，默认关闭）：
+   - 逐方法 FrameWatch 详细耗时/分配探针默认关闭（false），日常游玩可额外节省约 0.5–1.0 ms/帧，同时保留每帧 1 次轻量级 Boehm 内存追踪；需要做深度性能分析时可在 KingdomEnhancedMod.cfg 中手动设为 true 开启。
+
+二、Windows 2.5.1 希腊 11 岛大后期实机帧率实测对照
+- 白天常态（约 530 Mover）：41–44 fps → 50 fps；
+- 常规夜战（90–128 贪婪怪）：23 fps（1% Low 13）→ 38–39 fps（1% Low 19–22），帧率提升 +65% ~ +70%，phys2D 物理耗时降低 -69%（14.10 ms → 4.28–4.37 ms）；
+- 116 天极端大怪潮（169 贪婪怪 / 715 Mover）：仍稳定保持 28–35 fps（phys2D 4.85–7.13 ms）。
+
+三、沿用自 v11.5.0 / v11.4.1 / v11.4.0 的核心功能与优化
+- 完整保留 v11.5.0 全部新增玩法与修复（自动补货 5+4 左右翼独立配额与 3 档税收助手优先级调度、70 项按世界独立记忆配置、跨世界埃及标枪店与同步池 127/128/129 及主船 3 席、埃及风格骑士常驻 2 名阿努比斯连枷护卫、F5 缩放页全图可见与立绘兜底、大肥鸽/信天翁与农场信箱接地修复、重盾防越位打后排与强化击退、希腊举旗英雄弓箭手稳定跟队与防上船隔离）以及 Wave A~B10 累计优化、F5 11 大自适应多行分区（80 项按世界细粒度缩放滑块）、农场一键存钱信箱与 54 帧双物种邮递鸟、农舍猫 2+2 双混养、主城银行家 200 金币高速取款、宝石盾卫、十金币天朝宫廷与希腊坐骑探索岛。完整功能与调参请见同版本 MOD_V11.6.0功能与玩法说明.md。
+
+四、安装与升级说明（务必先备份）
+1. 完全退出游戏，先备份当前实际生效的存档与同一时间点的 Mod 配置：
+   - 标准 Steam 安装：备份原生存档目录 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\
+   - 准备首次启用独立副本存档隔离：在创建 ohmymods-local-saves.txt 之前，务必先备份上述原生 Release\ 与同一时间点的 BepInEx\config\（存档重定向由插件加载后的 Harmony 补丁执行；2.5.1 首启可能仅生成 interop，且插件未加载时会继续读写原生 Release\；若标记内容无效或仅含注释/空白，也会自动回退到副本内 UserSaves\）。
+   - 已有独立隔离副本：按最近实际写入时间核对实际生效目录（通常为副本内 UserSaves\ 或标记指定的相对子目录，不确定时请将原生 Release\ 与副本存档目录及 ohmymods-local-saves.txt 一并备份）；升级或切换后先在 BepInEx\LogOutput.log 确认已加载 Plugin KingdomEnhancedMod v11.6.0 build=11.6.0 且日志显示 [LocalSaveRedirect] Redirecting local saves to 目标路径，再进入已有战役。
+   - 若装过旧版 Mod，同时备份游戏目录下的 BepInEx\config\（含 KingdomEnhancedMod.cfg、KingdomEnhancedMod.RoleScales.json、ModSave\ 与 world-profiles.v1.json），确保存档与 Mod 数据时间点一致。
+2. 按你的当前状态选择升级方式：
+   - 【已装 v11.5.0 / v11.4.1 / v11.4.0 / v11.3.0 / v11.2.0 且游戏已升级到 2.5.1】
+     * 若之前就在 2.5.1 跑过 v11.5.0、v11.4.1、v11.4.0、v11.3.0 或 v11.2.0：直接将本包解压覆盖到游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，已有 world-profiles.v1.json、缩放设置与存档均保留，新增的「物理多线程加速」默认开启并自动写入 KingdomEnhancedMod.cfg。
+     * 若刚从游戏 2.5.0 升到 2.5.1：请先删除旧的 BepInEx\interop\ 与 BepInEx\cache\，再解压本包覆盖，让 BepInEx 首启自动为 2.5.1 重新生成 interop。
+   - 【从 2.4.0 / 2.4.3 (v11.1.0) / 2.4.8 旧版 Mod 升级】
+     请先通过 Steam 将游戏本体更新至 2.5.1，再删除旧的 BepInEx\core\、BepInEx\interop\、BepInEx\cache\、BepInEx\unity-libs\、dotnet\、winhttp.dll、doorstop_config.ini，并务必删除或移走旧的 BepInEx\config\BepInEx.cfg（旧版曾在其中锁定 Unity 6000.0.66 运行库，保留会阻断 2.5.1 首启生成 interop）；仅保留 BepInEx\config\KingdomEnhancedMod.cfg、KingdomEnhancedMod.RoleScales.json（如有）与 BepInEx\config\KingdomEnhancedMod\，再将本包全部文件解压覆盖到游戏根目录。若此前仅存在旧版 KingdomEnhancedMod.cfg 而尚无 world-profiles.v1.json，首次进入某个世界时会按该世界默认预设生成配置档，请在首次进入世界后按 F5 核对总开关及常用项。覆盖后请直接通过 Steam 或 KingdomTwoCrowns.exe 启动，勿继续使用旧版 v11.1.0 的 .cmd 启动器。
+   - 【全新安装】
+     将完整包 KingdomEnhancedMod_v11.6.0_Windows251_x64.zip 内全部文件解压到游戏根目录（与 KingdomTwoCrowns.exe 同级，勿多套一层文件夹），随后通过 Steam 或 KingdomTwoCrowns.exe 启动。
+3. 启动游戏：首次为 2.5.1 生成 BepInEx\interop\ 时预计需等待约 30~60 秒（视电脑配置而定，黑屏/短暂卡顿属正常现象），第二次启动即恢复正常速度。日志应显示 Plugin KingdomEnhancedMod v11.6.0 build=11.6.0（启用多线程加速时另输出 [Physics2D] applied P1_FULL）。
+4. 完整包内置匹配的 BepInEx 6.0.0-be.793、Doorstop、CoreCLR 6.0.7、Unity 6000.3.8f1 运行库（含离线 6000.3.8.zip）与 KingdomEnhancedMod.dll；不包含游戏本体、个人配置、ModSave、预打包 interop 或任何存档。
+
+五、验证与已知边界
+- 已完成 6 路 Release 目标构建：桌面 Mac 2.4.0 / Win 2.4.3 / Win 2.4.8 / Win 2.5.1（2.5.0 interop 线）均 0 警告 0 错误，AndroidProbe 2.4.0 / 2.4.5 均 0 错误。
+- 已完成 57 套串行自动化回归测试（48 套独立/xUnit 回归 + 9 套 perf-hotpath-275 活跃子套件，涵盖本批热路径与既有核心模块，全部通过）并经独立只读 gpt-6.2-astra high 发版关口审查；最终发布包经 PE/CLI 元数据精确核验内置 DLL 版本为 11.6.0+<最终合入SHA>。
+- 实机已覆盖 Windows 2.5.1 希腊扩展岛 11 号大后期高人口白天/常规夜战/116 天大怪潮完整采样对照；Steam 联机双人模式、经典/幕府/死地/北欧/埃及全流程长期实玩、Windows 2.5.0 复测与 Steam 首启现场生成 interop 属持续观察范围，不以本批发版宣称覆盖全部未验边界。
