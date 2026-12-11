@@ -228,6 +228,12 @@
     <Compile Include="../il2cpp/PatchRoles_NorseSquad.cs" Link="Shared/PatchRoles_NorseSquad.cs" />
     <Compile Include="../il2cpp/PatchRoles_Worker.cs" Link="Shared/PatchRoles_Worker.cs" />
     <Compile Include="../il2cpp/PatchShared_ScanCache.cs" Link="Shared/PatchShared_ScanCache.cs" />
+    <Compile Include="../il2cpp/WorldEntityRegistry.cs" Link="Shared/WorldEntityRegistry.cs" />
+    <Compile Include="../il2cpp/PatchPerformance_SpatialTargeting.cs" Link="Shared/PatchPerformance_SpatialTargeting.cs" />
+    <Compile Include="../il2cpp/ToolAssignmentPolicy.cs" Link="Shared/ToolAssignmentPolicy.cs" />
+    <Compile Include="../il2cpp/PatchPerformance_ToolAssignment.cs" Link="Shared/PatchPerformance_ToolAssignment.cs" />
+    <Compile Include="../il2cpp/PatchCombatChaseGuard.cs" Link="Shared/PatchCombatChaseGuard.cs" />
+    <Compile Include="../il2cpp/PatchLifecycle_UnloadShieldAudio.cs" Link="Shared/PatchLifecycle_UnloadShieldAudio.cs" />
     <Compile Include="../il2cpp/Patch_HeavyShieldGait.cs" Link="Shared/Patch_HeavyShieldGait.cs" />
     <Compile Include="../il2cpp/Patch_HeavyShieldLeapBash.cs" Link="Shared/Patch_HeavyShieldLeapBash.cs" />
     <Compile Include="../il2cpp/Patch_HeavyShieldSnapshot.cs" Link="Shared/Patch_HeavyShieldSnapshot.cs" />

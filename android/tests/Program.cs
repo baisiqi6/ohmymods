@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -2611,6 +2612,9 @@ internal static class ArtifactChecks
             Checks.Check(linked == hasLurkerHooks && registered == hasLurkerHooks,
                 hook + " link and explicit registration match the Android interop version");
         }
+        var registration = FindNestedType(reader, installer, "Registration");
+        var registrationConstructor = registration.IsNil ? default : reader.GetTypeDefinition(registration)
+            .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         foreach (var (hook, expectedTargets, newInteropOnly) in new[]
         {
             ("PatchDivine_OtherArtefactCooldown", 2, false),
@@ -2623,11 +2627,33 @@ internal static class ArtifactChecks
             ("HelsHead_AnubisFlailTrigger_Patch", 1, true),
             ("HelsHead_AnubisFlailDespawn_Patch", 1, true),
             ("HelsHead_AnubisFlailDisable_Patch", 1, true),
-            ("PatchRoles_EgyptSummonScale", 1, true)
+            ("PatchRoles_EgyptSummonScale", 1, true),
+            ("PatchPerformance_SpatialTargeting+UpdatePass", 1, false),
+            ("PatchPerformance_SpatialTargeting+PriorityQueryPreInject", 1, false),
+            ("PatchPerformance_SpatialTargeting+PriorityQuery", 1, false),
+            ("PatchPerformance_SpatialTargeting+LowPriorityQuery", 1, false),
+            ("PatchPerformance_SpatialTargeting+RegisterPriority", 1, false),
+            ("PatchPerformance_SpatialTargeting+DeregisterPriority", 1, false),
+            ("PatchPerformance_SpatialTargeting+RegisterLowPriority", 1, false),
+            ("PatchPerformance_SpatialTargeting+DeregisterLowPriority", 1, false),
+            ("PatchPerformance_SpatialTargeting+LootQuery", 1, false),
+            ("PatchPerformance_ToolAssignment", 1, false),
+            ("PatchCombatChaseGuard+ScannerRefreshPatch", 1, false),
+            ("PatchCombatChaseGuard+BerserkerUpdatePatch", 1, false),
+            ("PatchCombatChaseGuard+NinjaUpdatePatch", 1, false),
+            ("PatchCombatChaseGuard+BerserkerEnablePatch", 1, false),
+            ("PatchCombatChaseGuard+NinjaEnablePatch", 1, false),
+            ("PatchCombatChaseGuard+BerserkerDisablePatch", 1, false),
+            ("PatchCombatChaseGuard+NinjaDisablePatch", 1, false),
+            ("Managers_PrepareUnload_ShieldAudio_Patch", 1, false),
+            ("Managers_OnLevelLoaded_ShieldAudio_Patch", 1, false),
+            ("NpcShieldUser_SetShieldEnabled_UnloadAudio_Patch", 1, false)
         })
         {
             bool shouldRegister = !newInteropOnly || hasLurkerHooks;
-            bool linked = !FindType(reader, "KingdomEnhancedMod", hook).IsNil;
+            var names = hook.Split('+', 2);
+            var owner = FindType(reader, "KingdomEnhancedMod", names[0]);
+            bool linked = !(names.Length == 1 ? owner : FindNestedType(reader, owner, names[1])).IsNil;
             var positions = Enumerable.Range(0, instructions.Count).Where(i =>
                 instructions[i].OpCode == System.Reflection.Emit.OpCodes.Ldstr &&
                 reader.GetUserString(MetadataTokens.UserStringHandle(instructions[i].OperandToken & 0x00FFFFFF))
@@ -2636,12 +2662,14 @@ internal static class ArtifactChecks
                 && positions.Length == (shouldRegister ? 1 : 0),
                 hook + " link and exact registration match the Android interop version");
             if (!shouldRegister || positions.Length != 1) continue;
-            // ResolveOwners emits GetType followed by the target-count literal and the Registration constructor.
+            // ResolveOwners emits GetType, the target-count literal, and a Registration array element.
             int constructor = positions[0] + 4;
-            Checks.Check(constructor < instructions.Count
-                && instructions[constructor].OpCode == System.Reflection.Emit.OpCodes.Newobj
+            Checks.Check(!registrationConstructor.IsNil && constructor + 1 < instructions.Count
+                && instructions[constructor].OpCode == OpCodes.Newobj
+                && instructions[constructor].OperandToken == MetadataTokens.GetToken(registrationConstructor)
+                && instructions[constructor + 1].OpCode == OpCodes.Stelem
                 && instructions[constructor - 1].OpCode == (expectedTargets == 2
-                    ? System.Reflection.Emit.OpCodes.Ldc_I4_2 : System.Reflection.Emit.OpCodes.Ldc_I4_1),
+                    ? OpCodes.Ldc_I4_2 : OpCodes.Ldc_I4_1),
                 hook + " declares exactly " + expectedTargets + " expected Harmony targets");
         }
         Checks.Check(!ownerNames.Any(name => name.StartsWith("KingdomEnhancedMod.SummonGhostSteedAbility_", StringComparison.Ordinal)),
@@ -2654,6 +2682,58 @@ internal static class ArtifactChecks
                 && ownerNames.Contains("KingdomEnhancedMod." + policy + "+CanEmbarkPatch"),
                 policy + " CanEmbarkPatch is linked and registered on Android");
         }
+
+        var registry = FindType(reader, "KingdomEnhancedMod", "WorldEntityRegistry");
+        var probe = FindType(reader, "OhMyMods.AndroidProbe", "Probe");
+        Checks.Check(!registry.IsNil, "artifact contains linked WorldEntityRegistry");
+        Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
+                "OnInitializeMelon", "Install", "KingdomEnhancedMod.WorldEntityRegistry"),
+            "Probe installs WorldEntityRegistry during initialization");
+        foreach (string excluded in new[] { "EntityUpdateDispatch", "PatchDiag_FrameWatch" })
+            Checks.Check(FindType(reader, "KingdomEnhancedMod", excluded).IsNil,
+                "artifact excludes " + excluded);
+
+        var fastRead = FindType(reader, "KingdomEnhancedMod", "Il2CppFastRead");
+        var objectLinks = FindNestedType(reader, fastRead, "ObjectLinks");
+        foreach (var (owner, methodName) in new[] { (objectLinks, "Ready"), (fastRead, "ComponentLookupReady") })
+        {
+            bool hasExpectedProbe = false;
+            if (!owner.IsNil)
+            {
+                var definition = reader.GetTypeDefinition(owner);
+                if (hasLurkerHooks)
+                {
+                    hasExpectedProbe = BodyCallsTarget(pe, reader, definition, methodName, "ObjectLinks", "Matches");
+                }
+                else
+                {
+                    var method = definition.GetMethods().FirstOrDefault(handle =>
+                        reader.GetString(reader.GetMethodDefinition(handle).Name) == methodName);
+                    if (!method.IsNil)
+                    {
+                        var body = pe.GetMethodBody(reader.GetMethodDefinition(method).RelativeVirtualAddress);
+                        var opCodes = IlInstructionReader.Read(body.GetILBytes(), methodName).Select(i => i.OpCode).ToArray();
+                        // A direct false return may also be preceded by the cached-state check.
+                        hasExpectedProbe = opCodes.SequenceEqual(new[] { OpCodes.Ldc_I4_0, OpCodes.Ret })
+                            || (opCodes.SequenceEqual(new[]
+                        {
+                            OpCodes.Ldsflda, OpCodes.Call, OpCodes.Stloc_0, OpCodes.Ldloc_0, OpCodes.Brfalse_S,
+                            OpCodes.Ldloc_0, OpCodes.Ldc_I4_0, OpCodes.Cgt, OpCodes.Ret, OpCodes.Ldc_I4_0, OpCodes.Ret
+                        }) && BodyCallsTarget(pe, reader, definition, methodName, "System.Threading.Volatile", "Read"));
+                    }
+                }
+            }
+            Checks.Check(hasExpectedProbe, methodName + (hasLurkerHooks
+                ? " calls the object-identity probe on Android 2.4.5"
+                : " returns false on the unchecked Android 2.4.0 path"));
+        }
+    }
+
+    private static TypeDefinitionHandle FindNestedType(MetadataReader reader, TypeDefinitionHandle owner, string name)
+    {
+        if (owner.IsNil) return default;
+        return reader.GetTypeDefinition(owner).GetNestedTypes().FirstOrDefault(handle =>
+            reader.GetString(reader.GetTypeDefinition(handle).Name) == name);
     }
 
     private static void CheckHandlers(MetadataReader reader, TypeDefinitionHandle type, Dictionary<string, int> required, MethodAttributes expectedAccess, string accessLabel)

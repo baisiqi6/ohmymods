@@ -1641,7 +1641,7 @@ internal static unsafe class Il2CppFastRead
     // A direct read is enabled only after Unity's own getter agrees on the
     // first live object. Zero cached pointers always take the original path.
     private static int _instanceIdOffset; // 0 unchecked, -1 unavailable/checking, >0 verified
-#if !ANDROID && BIE
+#if (!ANDROID && BIE) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
     internal static int ComponentLookupReadyState => System.Threading.Volatile.Read(ref ComponentLookup<Embarkee>.State);
     internal static int ObjectLinksReadyState => System.Threading.Volatile.Read(ref ObjectLinks.State);
     internal static int InstanceIdOffsetState => System.Threading.Volatile.Read(ref _instanceIdOffset);
@@ -1856,7 +1856,7 @@ internal static unsafe class Il2CppFastRead
         {
             int state = System.Threading.Volatile.Read(ref State);
             if (state != 0) return state > 0;
-#if ANDROID
+#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
             // The desktop Unity 6 handle tagging is not a contract of the Android player.
             return false;
 #else
@@ -2105,7 +2105,7 @@ internal static unsafe class Il2CppFastRead
     {
         int state = System.Threading.Volatile.Read(ref ComponentLookup<T>.State);
         if (state != 0) return state > 0;
-#if ANDROID
+#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
         return false; // Desktop's tagged object handles are not an Android ABI.
 #else
         if (System.Threading.Interlocked.CompareExchange(ref ComponentLookup<T>.State, -1, 0) != 0) return false;

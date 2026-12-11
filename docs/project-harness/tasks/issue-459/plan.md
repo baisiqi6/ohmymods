@@ -98,3 +98,24 @@
   - 桌面不退化纯编译（`NoDeploy=true`）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**。
   - 共享与对象池生命周期测试：`AnubisFlailTests` (`8/8`)、`ArcherRetreatTests` (`56/0`)、`GhostSquadsPoolTests` (`6/0`)、`GreekScaleScopeRegression` (`100/0`)、`AndroidPoolLifecycleTests` (`19/0`)。
 - **验证边界声明**：本批完成双端编译、离线宿主与共享逻辑回归及独立只读对抗审查；埃及真机实际使用阿努比斯连枷召唤、重进/换岛池重建、其他神器冷却与弓手提前撤退行为待授权推送新 DLL 或 Milestone 3 真机实测。
+- **合并与热替换真机烟测回执**：PR [#462](https://github.com/baisiqi6/ohmymods/pull/462) 已 squash 合入 `release/v9.5.13` @ `1e03547`；基于 `1e03547` 构建的 M2-A 2.4.5 Release DLL（`2d7c08d2…`）在平板 `vivo PA2671`（`400G3EF45T00000`）热替换冷启动（`PID=18291`）通过：确认未被 LemonLoader `refresh` 覆写、`owners=145`（`+11`）、法老之地（`blocks_egyptian`）下 `[GhostSquads] Egypt supplemental ghost and projectile pools ready (syncIDs=30130..30137)` 正常注册、`MelonPreferences.cfg` 63 项全部落盘、零异常（详见 Issue #459 评论 `7607595079`）。
+
+---
+
+## 6. Milestone 2 Batch C（Wave A~B9 性能优化、追击守卫与卸载防崩）执行与验收回执（2026-12-10）
+
+- **前置策略与独立 Worktree**：因总控 Wave B9（PR [#463](https://github.com/baisiqi6/ohmymods/pull/463) @ `fc9dcb3`）已合入且即将开始的 Wave B10 拟调整 `ModPanel.Update` 经济/信箱/商店热点，经与用户及总控对齐前置 M2-C；独立 worktree `/Users/Admin/projects/WorkTrees/ohmymods-android-245-m2c`（分支 `feat/android-245-m2c-perf`，自 `origin/release/v9.5.13` @ `fc9dcb3` 切出），与 Wave B10 零文件重叠。
+- **核心改动（7 个代码/测试文件，未触碰任何冻结源码）**：
+  - 链接 6 个共享源码（`android/OhMyMods.AndroidProbe.csproj`）：`WorldEntityRegistry.cs`、`PatchPerformance_SpatialTargeting.cs`、`ToolAssignmentPolicy.cs`、`PatchPerformance_ToolAssignment.cs`、`PatchCombatChaseGuard.cs`、`PatchLifecycle_UnloadShieldAudio.cs`（不链接 `EntityUpdateDispatch`、`FrameWorldContext`、`PatchDiag_FrameWatch`、`PatchPerformance_NightVolley`、`PatchPoolFix`）。
+  - 在 `android/Patch_ProfessionCombatHooks.cs` 显式注册 20 个全版本 owner（9 个 `SpatialTargeting` + 1 个 `ToolAssignment` + 7 个 `CombatChaseGuard` + 3 个 `UnloadShieldAudio`，均 `expectedTargets: 1`；2.4.5 总 owner 数 `145 -> 165`，2.4.0 `138 -> 158`）。
+  - 在 `il2cpp/WorldEntityRegistry.cs` 为未链接的 4 个桌面专用引用补齐 `#if !ANDROID` 守卫（桌面预处理零变化），并在 `android/Probe.cs` `OnInitializeMelon` / `OnDeinitializeMelon` 接入 `Install()` / `ResetForWorldChange()`；在 `il2cpp/PatchShared_ScanCache.cs` 对 Android 2.4.5 解锁 `FindObjectsByType` 弓手扫描回退。
+  - 在 `il2cpp/GreekScaleScope.cs` 仅改 3 处条件编译：对 Android 2.4.5（`KTC_GAME_248`）放开 `ObjectLinks.Ready` 与 `ComponentLookupReady<T>` 的 Unity 6000 自校验零装箱快路径（保持 Android 2.4.0 返回 `false` 与桌面零变化），并在 `android/Probe.cs` `OnUpdate` 仅当状态变化时打印有界诊断行 `ANDROID_FASTREAD_STATE`（全会话最多 3 行）。
+  - 在 `android/tests/Program.cs` 补充全部 20 个新 owner、嵌套类、目标数、`WorldEntityRegistry::Install` 接线、排除模块与 2.4.5 vs 2.4.0 探针分支 IL 断言。
+- **Worker**：Codex `gpt-6.2-sol`（`high`，会话 `01a262f2-2692-7f63-bac0-f9c7ac5c1c6a`，经 `turn_context` 核验）。
+- **独立只读对抗审查**：Codex `gpt-6.2-astra`（`high`，`sandbox=read-only`，会话 `01a262fc-3004-7f00-aec0-8a802767a91c`，经 `turn_context` 核验），零文件修改，Verdict **`PASS`**，无 P0/P1 findings（已通过 Android 2.4.5 ARM64 `libil2cpp.so` 原生反汇编核实 `ReadTarget` 奇数/偶数句柄解码语义与全部 20 个新增 owner）。
+- **独立验证结果**：
+  - Android Release 构建：`2.4.5`（`5cbbbc6b…`）与 `2.4.0`（`b053048d…`）均 **0 Error、1 既有 CS0169 警告**（`HeavyShieldBanner._nextActivation`）。
+  - Android 全部 8 组宿主测试：`AdapterTests` 2.4.5 **`1615/0`**、2.4.0 **`1610/0`**，`BoatTests` (`55/0`)、`CombatParameterTests` (`27/0`)、`CooldownTests` (`100/0`)、`DivineParameterTests` (`57/0`)、`PetProtectionTests` (`27 passed / 0 failed / 222 checks`)、`PopulationTests` (`106/0`)、`StaffTests` (`63/0`)。
+  - 桌面不退化纯编译（`NoDeploy=true`）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**。
+  - 共享性能回归：`ChaseCases`（PASS，10/10 预算）、`SpatialCases`（PASS，800 目标 + 550 战利品场景）、`ScaleCases`（PASS，6/6 预算）、`ToolAssignmentPerfTests`（`24 passed / 0 failed`）、`GreekScaleScopeRegression`（`100/0`）；注：`tests/perf-hotpath-275/Batch1CD` 与 `Batch1EF` 存在基线既有桩缺失（`WorldConfigProfiles` / `RoleScaleRuntime` / `Fixture.Coin`），非本批改动引入。
+- **验证边界声明**：本批完成双端编译、离线宿主与性能回归及含 ARM64 反汇编在内的独立只读对抗审查；真机热替换冷启动、`owners=165` 运行时挂载、`ANDROID_FASTREAD_STATE` 实机回执及高波次帧耗表现待授权合并并推包真机实测。

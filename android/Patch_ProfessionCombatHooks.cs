@@ -172,6 +172,26 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.HelsHead_AnubisFlailDisable_Patch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptSummonScale", throwOnError: true)),
 #endif
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchPerformance_SpatialTargeting+UpdatePass", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchPerformance_SpatialTargeting+PriorityQueryPreInject", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchPerformance_SpatialTargeting+PriorityQuery", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchPerformance_SpatialTargeting+LowPriorityQuery", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchPerformance_SpatialTargeting+RegisterPriority", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchPerformance_SpatialTargeting+DeregisterPriority", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchPerformance_SpatialTargeting+RegisterLowPriority", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchPerformance_SpatialTargeting+DeregisterLowPriority", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchPerformance_SpatialTargeting+LootQuery", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchPerformance_ToolAssignment", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchCombatChaseGuard+ScannerRefreshPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchCombatChaseGuard+BerserkerUpdatePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchCombatChaseGuard+NinjaUpdatePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchCombatChaseGuard+BerserkerEnablePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchCombatChaseGuard+NinjaEnablePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchCombatChaseGuard+BerserkerDisablePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchCombatChaseGuard+NinjaDisablePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Managers_PrepareUnload_ShieldAudio_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Managers_OnLevelLoaded_ShieldAudio_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.NpcShieldUser_SetShieldEnabled_UnloadAudio_Patch", throwOnError: true), expectedTargets: 1),
         };
     }
 }

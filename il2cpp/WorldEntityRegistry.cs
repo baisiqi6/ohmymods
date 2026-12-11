@@ -9,16 +9,22 @@ namespace KingdomEnhancedMod;
 /// <summary>Main-thread snapshots fed by existing lifecycle hooks and native kingdom rosters.</summary>
 internal static class WorldEntityRegistry
 {
+#if !ANDROID
     private const int MaxArrows = 2048;
+#endif
     private static readonly Dictionary<IntPtr, Banker> Bankers = new();
     private static readonly Dictionary<IntPtr, Knight> Knights = new();
     private static readonly Dictionary<IntPtr, Knight> InactiveKnights = new();
     private static readonly Dictionary<IntPtr, Wall> Walls = new();
+#if !ANDROID
     private static readonly Dictionary<IntPtr, WorldEatingSerpent> Serpents = new();
+#endif
     private static readonly Dictionary<IntPtr, PoolEntry<Archer>> Archers = new();
     private static readonly Dictionary<IntPtr, IntPtr> ArchersByRoot = new();
+#if !ANDROID
     private static readonly Dictionary<IntPtr, PoolEntry<Arrow>> Arrows = new();
     private static readonly Dictionary<IntPtr, IntPtr> ArrowsByRoot = new();
+#endif
     private static IntPtr _seededBankersWorld, _seededKnightsWorld, _seededWallsWorld, _seededArchersWorld;
 
     private readonly struct PoolEntry<T>
@@ -38,20 +44,28 @@ internal static class WorldEntityRegistry
     internal static void Install()
     {
         UnitScanCache.CrossbowmanMarkersProvider = CrossbowmanLifecycle.CopyActiveMarkers;
+#if !ANDROID
         UnitScanCache.SerpentsProvider = SnapshotActiveSerpents;
+#endif
         UnitScanCache.KnightsProvider = SnapshotActiveKnights;
         UnitScanCache.ArchersProvider = SnapshotActiveArchers;
         PatchEconomy_Banker.ActiveBankersProvider = SnapshotActiveBankers;
         HeroArcherWallPierce.ActiveWallsProvider = SnapshotActiveWalls;
+#if !ANDROID
         PatchPerformance_NightVolley.ActiveArrowCountProvider = CountActiveArrows;
 
         PatchWorld_SerpentLeash.OnSerpentEnabled = ObserveSerpent;
+#endif
         PatchEconomy_Banker.OnBankerObserved = ObserveBanker;
         PatchEconomy_Banker.OnBankerDestroyed = RemoveBanker;
         Knight_OnEnable_KnightStyleRederive_Patch.OnKnightEnabled = ObserveKnight;
+#if !ANDROID
         PatchRoles_SamuraiPowerDash.OnKnightObserved = ObserveKnight;
+#endif
         PatchArcher_Options.OnArcherObserved = ObserveArcher;
+#if !ANDROID
         PatchArcher_Options.OnArrowEnabled = ObserveArrow;
+#endif
         HeroRecruitment.DespawnPatch.OnImmediatePoolDespawn = OnImmediatePoolDespawn;
         WallEngineersPatches.OnWallDisabled = RemoveWall;
         WallEngineersPatches.OnKingdomDisabled = ResetForWorldChange;
@@ -59,23 +73,31 @@ internal static class WorldEntityRegistry
 
     internal static void ResetForWorldChange()
     {
+#if !ANDROID
         OptionalQoLScope.InvalidateFrameCache();
+#endif
         Bankers.Clear();
         Knights.Clear();
         InactiveKnights.Clear();
         Walls.Clear();
+#if !ANDROID
         Serpents.Clear();
+#endif
         Archers.Clear();
         ArchersByRoot.Clear();
+#if !ANDROID
         Arrows.Clear();
         ArrowsByRoot.Clear();
+#endif
         _seededBankersWorld = IntPtr.Zero;
         _seededKnightsWorld = IntPtr.Zero;
         _seededWallsWorld = IntPtr.Zero;
         _seededArchersWorld = IntPtr.Zero;
     }
 
+#if !ANDROID
     private static void ObserveSerpent(WorldEatingSerpent serpent) => Observe(Serpents, serpent);
+#endif
     private static void ObserveBanker(Banker banker) => Observe(Bankers, banker);
     private static void ObserveKnight(Knight knight)
     {
@@ -118,11 +140,13 @@ internal static class WorldEntityRegistry
         catch { }
     }
 
+#if !ANDROID
     private static void ObserveArrow(Arrow arrow)
     {
         try { TrackPooled(Arrows, ArrowsByRoot, arrow, MaxArrows); }
         catch { }
     }
+#endif
 
     private static void TrackPooled<T>(Dictionary<IntPtr, PoolEntry<T>> entries,
         Dictionary<IntPtr, IntPtr> byRoot, T entity, int cap = int.MaxValue) where T : Component
@@ -142,9 +166,15 @@ internal static class WorldEntityRegistry
     {
         if (root == null || root.activeInHierarchy) return;
         IntPtr rootPtr = root.Pointer;
+#if ANDROID
+        if (!ArchersByRoot.ContainsKey(rootPtr)) return;
+#else
         if (!ArrowsByRoot.ContainsKey(rootPtr) && !ArchersByRoot.ContainsKey(rootPtr)) return;
+#endif
         int goId = root.GetInstanceID();
+#if !ANDROID
         RemovePooledRoot(Arrows, ArrowsByRoot, rootPtr, goId);
+#endif
         RemovePooledRoot(Archers, ArchersByRoot, rootPtr, goId);
     }
 
@@ -159,6 +189,7 @@ internal static class WorldEntityRegistry
         }
     }
 
+#if !ANDROID
     private static int CountActiveArrows()
     {
         foreach (var pair in Arrows)
@@ -170,6 +201,7 @@ internal static class WorldEntityRegistry
         }
         return Arrows.Count;
     }
+#endif
 
     private static T[] FindActive<T>() where T : Component
         => UnityEngine.Object.FindObjectsOfType<T>();
@@ -219,6 +251,7 @@ internal static class WorldEntityRegistry
         return result;
     }
 
+#if !ANDROID
     private static WorldEatingSerpent[] SnapshotActiveSerpents()
     {
         try
@@ -228,6 +261,7 @@ internal static class WorldEntityRegistry
         }
         catch { return null; } // UnitScanCache can recover with its native query.
     }
+#endif
 
     private static Banker[] SnapshotActiveBankers()
     {
