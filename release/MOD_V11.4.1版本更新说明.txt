@@ -1,0 +1,62 @@
+Kingdom Enhanced Mod 11.4.1 — Windows 2.5.1 x64 (Unity 6000.3.8f1)
+
+本批在上一正式版 v11.4.0 基础上合入 Wave B7~B10 四轮深度 IL2CPP CPU 与 Boehm GC 热路径性能优化及零分配帧率诊断升级（无新增 PC 玩法功能，无存档或配置格式不兼容改动），按整批最高变更类型递增一次 PATCH 为 11.4.1。
+仅适用于 Windows 2.5.1 x64（Unity 6000.3.8f1 / Metadata v39，沿用 2.5.0 interop 编译线）；不含游戏本体。Mac ARM64 仍使用 v11.0.0，Windows 2.4.3 仍使用 v11.1.0，Windows 2.4.0 保留历史 v10.8.35，Android 不随本批发布。
+
+一、Wave B7~B10 四轮深度性能优化与诊断升级
+1. Wave B7（友好巨魔目标查询风暴止血 + 零分配打开 unattributed 黑箱）：
+   - 修复 FriendlyTrollDisguisePresence.CanRuleOutFriendlies 因存在活跃友好巨魔而退化为 false 的问题，对非巨魔目标改用 O(1) Il2CppFastRead.ComponentGameObjectObjectPtr 根表直接短路，消除希腊夜晚每帧上千次穿透到 GetComponent<FriendlyTroll>() 与权限查询的开销；
+   - PatchDivine_FriendlyTroll 接入 Il2CppFastRead，并用纯托管 null 判断替代 Il2CppSystem.Delegate 的 == null 原生比较以消除布尔装箱；
+   - [FrameWatch] 补齐 troll / chase / shoot / otherUpd 四个 detour 分桶（合计 19 桶）、fixedSteps/f、scaleLateDiag 与单帧有界 mover-census 普查。
+   - Windows 2.5.1 希腊扩展岛 L11 实机：troll 分桶压至 0.075~0.144 ms/f，白天帧率由 36 升至 39~41 fps，黄昏由 28 升至 32 fps，Boehm GC 次数由 2~4 次降至 0~1 次。
+2. Wave B8（修复 Unity 6000 ObjectLinks 偶数槽位 + 卸除全局 StepCoroutine 钩子 + 优化 ChaseGuard）：
+   - 根治 Il2CppFastRead.ObjectLinks 在 Unity 6000（2.4.0 / 2.4.3 / 2.4.8 / 2.5.1）全线失效的根因：经三项实物身份自证后支持 Unity 6000 偶数 GCHandle 槽解引用（实机验证 objLinkReady=2 / compReady=1 / inspectSlow=0），解锁全仓 48 个文件 178 处热路径与 ComponentLookup<T> 零装箱快路径；
+   - 将 PatchDivine_FriendlyTroll 原先挂在全图 500~760 个 AI 单位 StateMachine.StepCoroutine 上的全局黑盒钩子，迁移为仅命中活跃友好巨魔的 FriendlyTroll.Update（净增 [HarmonyPatch] 为 0）；
+   - 优化 PatchCombatChaseGuard（未登记扫描器 ReferenceEquals + TryGetValue 零 interop 早退、各热路径接入 Il2CppFastRead）并补齐其余高频入口探针。
+   - Windows 2.5.1 希腊扩展岛 L11 实机：scaleLate 30 秒窗 Boehm 正增量由 7~13.47 MiB 直接降至 0.000 MiB，moverUpd CPU 砍半，白天升至 41~42 fps，夜晚攻城峰值由 20 fps 升至 26 fps。
+3. Wave B9（消除 FriendlyTroll 10MB Boehm 漏水 + Chase/Mover/ScaleLate 削减 + updDiag 分段监控）：
+   - PatchDivine_FriendlyTroll 全面接入 Il2CppFastRead 与 _isInvulnerable 字段直读，并对稳态巨石掩码与无敌观察做短路（写入前仍强制实时复核）；
+   - PatchCombatChaseGuard 增加 scanner._numFiltered <= 0 早退、按帧缓存世界 Context() 并在写入前刷新实时状态、护卫 ShouldPlayerControl() 避免布尔装箱；
+   - SquadFollowGuard 改用 _unitController 与 _currentFormation 字段直读，EntityUpdateDispatch.MoverPostfix 对无 Deadlands 加成单位快速退出；GreekScaleScope 复用已读 LocalScale 与 rootEngine 指针削减重复 ICall；
+   - ModPanel.Update 新增零稳态分配 10 分组 updDiag 分段监控。
+   - Windows 2.5.1 希腊扩展岛 L11 实机：troll 白天 30 秒窗 Boehm 正增量由 10.3 MiB 降至 0.03 MiB、moverUpd 稳态由 2.1 MiB 降至 0.02 MiB、chase 耗时由 1.19~1.42 ms/f 降至 0.65~0.70 ms/f、scaleLate 耗时由 1.93 ms/f 降至 0.94~1.04 ms/f（Boehm 正增量维持 0 MiB）；截至 Wave B9 累计实现 detourSum Boehm -72%、全游戏总 Boehm 下降 35~45%、白天 1% Low 提至 27 fps、夜战峰值 20→26 fps。
+4. Wave B10（针对 updDiag 暴露的五路热点止血）：
+   - 宝石盾卫（HeavyShieldActorVisuals / HeavyShieldRuntime / HeavyShieldShopShell）：子渲染器扫描降频至 15 帧并改用零分配 TryTransformParentObjectPtr 与同帧证明复用（所有写/动作边界仍强制实时精确选区校对）、缓存 Haglet 类型转换、直读 _embarkee、版本失效化 CarrierPreflightReady 帧缓存；
+   - 夜战反制巨魔（PatchDivine_FriendlyTroll）：按条件委托指针建立 O(1) 索引（含延迟绑定队列与冲突降级）消除非反制查询线性扫描、直读 troll._type、池化 TargetInjectionState；
+   - ScaleLate 无 Embarkee 单位（GreekScaleScope）：新增 #if IL2CPP 30 帧负缓存并外提 CurrentScope 查询，消除平民/工匠每帧 43~76 次空转查找；
+   - 赫尔墨斯头饰与英雄弓手（HermesHeadwearVisuals / HeroArcherRuntime）：缓存主体渲染器/Transform/根节点并跳过未变更 Transform/Sprite 写入，外观属性改为 15 帧或变更时刷新；将 ShouldPlayerControl() 置于 _unitController != null 之后；
+   - 草地蔓延（PatchWorld_GrassSpread）：将单例与季节检查延后至 GrassSpreadPolicy.IsSpreadTick 之后，接入 Il2CppFastRead.ManagersInst() 并按帧缓存 world.IsWinter。
+   - Windows 2.5.1 希腊扩展岛 L11 实机（530~800 Movers、4 重盾，14 窗 FrameWatch）：
+     * 白天 W2（493 Movers）峰值达 47 fps（21.1 ms/f）、1% Low 29 fps（Wave B8 为 41~42 / 23，Wave B9 为 39~41 / 23~27）；稳态白天（530 Movers）40~41 fps、1% Low 24~27 fps；
+     * hermes 头饰开销由 0.073 ms/f（30 秒窗 1.5~1.8 MiB Boehm 正增量）压至 0.021 ms/f（30 秒窗 0.008~0.035 MiB，Boehm -98%）；
+     * scaleLate 的 embarkLookup/f 由 43~76/f 压至 1.51~2.54/f（-97%）；
+     * 夜战峰值 1,629 calls/f 窗口实测 troll 耗时 0.186 ms/f、30 秒窗（655 帧）累计 Boehm 正增量 0.016 MiB（注：FrameWatch 对调用数与耗时按帧平均，而 Boehm 按 30 秒采样窗累计正增量统计；Wave B9 夜战不同采样窗曾录得耗时峰值 1.816 ms/f 与另一窗口 Boehm 正增量峰值 24.441 MiB，而本次 B10 实机窗未触发反制巨魔指派与 stage=counter-query 命中，活跃反制巨魔查询路径已由 Wave B10 单元测试覆盖，活跃反制夜战实机待复测）。
+
+二、沿用自 v11.4.0 的功能与体验（无玩法或存档格式改动）
+- 完整保留 v11.4.0 全部玩法与设置：F5 自适应多行 11 大分区（含「缩放」80 项按世界/外观变体细粒度实时滑块与等高立绘、62 项按世界独立记忆配置）、农场一键存钱信箱与 54 帧信鸽/信天翁双物种、希腊/埃及跨世界纯增量举旗后排、农舍猫卡跑/越界修复与希腊/埃及 2+2 双品种混养、主城银行家 200 金币高速取款、宝石盾卫 90 耐久与宝石格挡特效、埃及法老世界增强与连枷亡灵小队、十金币天朝宫廷及希腊坐骑探索岛。完整功能与调参请见同版本 MOD_V11.4.1功能与玩法说明.md。
+
+三、安装与升级说明（务必先备份）
+1. 完全退出游戏，先备份当前实际生效的存档与同一时间点的 Mod 配置：
+   - 标准 Steam 安装：备份原生存档目录 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\
+   - 准备首次启用独立副本存档隔离：在创建 ohmymods-local-saves.txt 之前，务必先备份上述原生 Release\ 与同一时间点的 BepInEx\config\（存档重定向由插件加载后的 Harmony 补丁执行；2.5.1 首启可能仅生成 interop，且插件未加载时会继续读写原生 Release\；若标记内容无效或仅含注释/空白，也会自动回退到副本内 UserSaves\）。
+   - 已有独立隔离副本：按最近实际写入时间核对实际生效目录（通常为副本内 UserSaves\ 或标记指定的相对子目录，不确定时请将原生 Release\ 与副本存档目录及 ohmymods-local-saves.txt 一并备份）；升级或切换后先在 BepInEx\LogOutput.log 确认已加载 Plugin KingdomEnhancedMod v11.4.1 build=11.4.1 且日志显示 [LocalSaveRedirect] Redirecting local saves to 目标路径，再进入已有战役。
+   - 若装过旧版 Mod，同时备份游戏目录下的 BepInEx\config\（含 KingdomEnhancedMod.cfg、KingdomEnhancedMod.RoleScales.json、ModSave\ 与 world-profiles.v1.json），确保存档与 Mod 数据时间点一致。
+2. 按你的当前状态选择升级方式：
+   - 【已装 v11.4.0 / v11.3.0 / v11.2.0 且游戏已升级到 2.5.1】
+     * 若之前就在 2.5.1 跑过 v11.4.0、v11.3.0 或 v11.2.0：直接将本包解压覆盖到游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，已有 world-profiles.v1.json、缩放设置与存档均保留。
+     * 若刚从游戏 2.5.0 升到 2.5.1：请先删除旧的 BepInEx\interop\ 与 BepInEx\cache\，再解压本包覆盖，让 BepInEx 首启自动为 2.5.1 重新生成 interop。
+   - 【从 2.4.0 / 2.4.3 (v11.1.0) / 2.4.8 旧版 Mod 升级】
+     请先通过 Steam 将游戏本体更新至 2.5.1，再删除旧的 BepInEx\core\、BepInEx\interop\、BepInEx\cache\、BepInEx\unity-libs\、dotnet\、winhttp.dll、doorstop_config.ini，并务必删除或移走旧的 BepInEx\config\BepInEx.cfg（旧版曾在其中锁定 Unity 6000.0.66 运行库，保留会阻断 2.5.1 首启生成 interop）；仅保留 BepInEx\config\KingdomEnhancedMod.cfg、KingdomEnhancedMod.RoleScales.json（如有）与 BepInEx\config\KingdomEnhancedMod\，再将本包全部文件解压覆盖到游戏根目录。若此前仅存在旧版 KingdomEnhancedMod.cfg 而尚无 world-profiles.v1.json，首次进入某个世界时会按该世界默认预设生成配置档，请在首次进入世界后按 F5 核对总开关及常用项。覆盖后请直接通过 Steam 或 KingdomTwoCrowns.exe 启动，勿继续使用旧版 v11.1.0 的 .cmd 启动器。
+   - 【全新安装】
+     将完整包 KingdomEnhancedMod_v11.4.1_Windows251_x64.zip 内全部文件解压到游戏根目录（与 KingdomTwoCrowns.exe 同级，勿多套一层文件夹），随后通过 Steam 或 KingdomTwoCrowns.exe 启动。
+3. 启动游戏：首次为 2.5.1 生成 BepInEx\interop\ 时预计需等待约 30~60 秒（视电脑配置而定，黑屏/短暂卡顿属正常现象），第二次启动即恢复正常速度。日志应显示 Plugin KingdomEnhancedMod v11.4.1 build=11.4.1。
+4. 完整包内置匹配的 BepInEx 6.0.0-be.793、Doorstop、CoreCLR 6.0.7、Unity 6000.3.8f1 运行库（含离线 6000.3.8.zip）与 KingdomEnhancedMod.dll；不包含游戏本体、个人配置、ModSave、预打包 interop 或任何存档。
+
+四、验证与已知边界
+- 已完成 6 路 Release 目标构建：桌面 Mac 2.4.0 / Win 2.4.3 / Win 2.4.8 / Win 2.5.1（2.5.0 interop 线）均 0 警告 0 错误，AndroidProbe 2.4.0 / 2.4.5 均 0 错误（仅既有 CS0169 / CS0649 提示）。
+- 已完成 39 套核心单元测试回归：30 套独立/xUnit 套件（含 frame-watch / friendly-troll-* / greek-scale-scope / native-scale-* / role-scale-tab / farm-* / musketeer-* / crossbow-banner-formation / archer-retreat / anubis-flail / android-pool-lifecycle / heavy-shield-* 含 banner-adapter 43 断言实测 v11.4.1 Win 2.5.1 DLL / hermes-headwear* / hero-guard-facing / grass-spread / world-config-profiles / archer-options-combat xUnit 89/89）及 9 套 perf-hotpath-275 活跃子套件全部通过，并经独立只读 gpt-6.2-astra high 发版关口审查。
+- 实机基线已覆盖 Windows 2.5.1 独立副本埃及后期存档与希腊扩展岛 L11 Wave B7~B10 实测验证。
+- 未验边界与持续观察项：
+  * 农舍猫 #444 的双品种混养与防卡跑实机长期观察仍随正式版同步展开；
+  * Wave B10 活跃反制巨魔查询（stage=counter-query）实机夜战样本待补充复测（当前 B10 实机窗无反制巨魔指派，仅覆盖早退热点与单元测试验证）；
+  * Steam 联机双人模式、经典/幕府/死地/北欧长期实玩、Windows 2.5.0 复测与 Steam 首启现场生成 interop 属持续观察范围，不以本批发版宣称覆盖全部未验边界。
