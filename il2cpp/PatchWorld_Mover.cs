@@ -10,12 +10,12 @@ namespace KingdomEnhancedMod;
 /// 实现原理（沿用 Mono 版 Patch_Mover v3 的结论）：
 ///   - 玩家（Player）是 Rewired 输入直接控制，每帧调 Mover.SetSpeed(walkSpeed/runSpeed, direction)
 ///     （不走 SetGoal）；SetSpeed 直接写 _moveSpeed（GoalMode.Off，不走 Lerp）。
-///   - 在两个单槽 SetSpeed 重载前缩放 moveSpeed 参数。
+///   - Win 2.5.1 的 SetSpeed(float, int) 调用 SetSpeed(float)，Win 2.4.3/2.4.8 则内联单参逻辑。
+///     双参 Prefix 设置线程局部守卫并缩放，嵌套单参 Prefix 跳过同一 Mover，Finalizer 恢复外层状态。
 ///   - 2.4.8 的 SetSpeedToGoal 与 FaceInfo.set_meanLine 等方法共享原生地址，
 ///     其中值类型调用会把栈指针传给 Mover detour，因此只挂玩家实际调用的 SetSpeed。
-///   - 只对 Player 生效（单位速度不受影响），speed &lt;= 0 不动，上限 MaxSpeedCap。
-/// IL2CPP 变化：Mono 的 ConditionalWeakTable&lt;Mover,Player&gt; 缓存弃用（Il2Cpp 对象缓存表不可靠），
-///   改为每次 prefix 内联 GetComponent&lt;Player&gt;()（每帧一次，开销可忽略）。
+///   - 仅缩放 Player 的正有限速度，缩放上限为 25f（PlayerSpeedPolicy.MaxSpeedCap）。
+///   - IL2CPP 优先比较已登记玩家的 Mover 原生指针，玩家尚未登记时查询根节点的 Player 组件。
 ///
 /// 2.4.0 签名验证（E:/QQ/.../BepInEx/interop/Assembly-CSharp.dll）：
 ///   - Mover.SetSpeed(float moveSpeed)          存在 ✓ public
@@ -27,28 +27,34 @@ namespace KingdomEnhancedMod;
 ///   `unsafe` 关键字（Cpp2IL 桩方法均带 unsafe），漏报全部方法；实际 Update/SetSpeed 均健在。
 ///   （详见 notes-world.md「Mover 漂移结论」）
 /// </summary>
-[HarmonyPatch(typeof(Mover))]
+[HarmonyPatch(typeof(Mover), nameof(Mover.SetSpeed), new[] { typeof(float) })]
 public static class PatchWorld_Mover
 {
-    private const float MaxSpeedCap = 15f;
-
-    [HarmonyPatch(nameof(Mover.SetSpeed), new[] { typeof(float) })]
     [HarmonyPrefix]
     public static void SetSpeed_Prefix(Mover __instance, ref float moveSpeed)
-        => ScalePlayerSpeed(__instance, ref moveSpeed);
+    {
+        if (PlayerSpeedPolicy.IsInDirCall(MoverKey(__instance))) return;
+        ScalePlayerSpeed(__instance, ref moveSpeed);
+    }
 
-    [HarmonyPatch(nameof(Mover.SetSpeed), new[] { typeof(float), typeof(int) })]
-    [HarmonyPrefix]
-    public static void SetSpeedDir_Prefix(Mover __instance, ref float moveSpeed)
-        => ScalePlayerSpeed(__instance, ref moveSpeed);
+    internal static IntPtr MoverKey(Mover instance)
+    {
+#if IL2CPP
+        return instance is null ? IntPtr.Zero : instance.Pointer;
+#else
+        return instance == null ? IntPtr.Zero : new IntPtr(instance.GetInstanceID());
+#endif
+    }
 
-    private static void ScalePlayerSpeed(Mover __instance, ref float moveSpeed)
+    internal static void ScalePlayerSpeed(Mover __instance, ref float moveSpeed)
     {
 #if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
 #endif
-        if (!ModConfig.Enabled.Value || ModConfig.SpeedMultiplier.Value <= 1) return;
-        if (moveSpeed <= 0f) return;
+        if (!ModConfig.Enabled.Value) return;
+        float multiplier = PlayerSpeedPolicy.EffectiveMultiplier(ModConfig.SpeedMultiplier.Value);
+        if (multiplier <= PlayerSpeedPolicy.MinMultiplier) return;
+        if (moveSpeed <= 0f || float.IsNaN(moveSpeed) || float.IsInfinity(moveSpeed)) return;
 
         try
         {
@@ -66,16 +72,33 @@ public static class PatchWorld_Mover
                     return;
             }
             else if (!Il2CppFastRead.IsLive(Il2CppFastRead.ComponentLookupOnRoot<Player>(__instance))) return;
-            moveSpeed = Il2CppFastRead.MinF(moveSpeed * ModConfig.SpeedMultiplier.Value, MaxSpeedCap);
 #else
             Player player = __instance.GetComponent<Player>();
             if (player == null) return;
-            moveSpeed = Mathf.Min(moveSpeed * ModConfig.SpeedMultiplier.Value, MaxSpeedCap);
 #endif
+            moveSpeed = PlayerSpeedPolicy.ClampScaledSpeed(moveSpeed, multiplier);
         }
         catch (Exception e)
         {
             KingdomEnhancedPlugin.Instance?.LogSource.LogError(e);
         }
+    }
+}
+
+[HarmonyPatch(typeof(Mover), nameof(Mover.SetSpeed), new[] { typeof(float), typeof(int) })]
+internal static class PatchWorld_Mover_WithDirection
+{
+    [HarmonyPrefix]
+    public static void SetSpeedDir_Prefix(Mover __instance, ref float moveSpeed, out PlayerSpeedPolicy.DirCallScope __state)
+    {
+        __state = PlayerSpeedPolicy.EnterDirCall(PatchWorld_Mover.MoverKey(__instance));
+        PatchWorld_Mover.ScalePlayerSpeed(__instance, ref moveSpeed);
+    }
+
+    [HarmonyFinalizer]
+    public static Exception SetSpeedDir_Finalizer(Exception __exception, PlayerSpeedPolicy.DirCallScope __state)
+    {
+        PlayerSpeedPolicy.ExitDirCall(__state);
+        return __exception;
     }
 }

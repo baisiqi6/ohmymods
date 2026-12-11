@@ -13,5 +13,6 @@
     <Compile Include="../../il2cpp/WorldConfigProfiles.cs" Link="WorldConfigProfiles.cs" />
     <Compile Include="../../il2cpp/ModConfig.cs" Link="ModConfig.cs" />
     <Compile Include="../../il2cpp/CrossbowRatioPolicy.cs" Link="CrossbowRatioPolicy.cs" />
+    <Compile Include="../../il2cpp/PlayerSpeedPolicy.cs" Link="PlayerSpeedPolicy.cs" />
   </ItemGroup>
 </Project>

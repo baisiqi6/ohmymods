@@ -37,6 +37,33 @@ internal static class CfgMigrationTests
         Equal(15, ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value, "saved marker protects even an explicit 15");
     }
 
+    internal static void SpeedMultiplierMigration()
+    {
+        var key = ("Player", "SpeedMultiplier");
+        // BepInEx supplies a Single for both the legacy token 4 and the fractional token 1.5.
+        foreach (var (raw, expected, saves) in new[]
+        {
+            (4f, 4f, 0), (1.5f, 1.5f, 0), (2.3f, 2.5f, 1), (99f, 5f, 1), (0f, 1f, 1),
+            (float.NaN, 2f, 1), (float.PositiveInfinity, 2f, 1), (float.NegativeInfinity, 2f, 1)
+        })
+        {
+            foreach (bool autoSave in new[] { true, false })
+            {
+                var persisted = new Dictionary<(string, string), object>
+                {
+                    [key] = raw,
+                    [("AutoRestock", "SidedTargetsMigrated")] = true
+                };
+                var config = new ConfigFile(persisted) { SaveOnConfigSet = autoSave };
+                ModConfig.Init(config);
+                Equal(expected, ModConfig.SpeedMultiplier.Value, $"bound multiplier for {raw}");
+                Equal(autoSave, config.SaveOnConfigSet, $"autosave restored for {raw}");
+                Equal(autoSave ? saves : 0, config.SaveCalls, $"save count for {raw}");
+                Equal(autoSave ? expected : raw, (float)persisted[key], $"persisted multiplier for {raw}");
+            }
+        }
+    }
+
     private static void Equal<T>(T expected, T actual, string detail)
     {
         if (!Equals(expected, actual)) throw new Exception($"{detail}: wanted {expected}, got {actual}");
@@ -52,6 +79,7 @@ namespace BepInEx.Configuration
         private readonly Dictionary<(string, string), object> _persisted;
         private readonly Dictionary<(string, string), Func<object>> _entries = new();
         internal bool SaveOnConfigSet { get; set; } = true;
+        internal int SaveCalls { get; private set; }
         internal ConfigFile(Dictionary<(string, string), object> persisted) => _persisted = persisted;
         internal ConfigEntry<T> Bind<T>(string section, string key, T defaultValue, string description)
             => Bind(section, key, defaultValue, new ConfigDescription(description));
@@ -65,6 +93,7 @@ namespace BepInEx.Configuration
         }
         internal void Save()
         {
+            SaveCalls++;
             foreach (var entry in _entries) _persisted[entry.Key] = entry.Value();
         }
     }
