@@ -480,6 +480,23 @@ internal static class GreekScaleScope
         return true;
     }
 
+    internal static bool HasActiveOwner(Mover mover)
+    {
+        if (ReferenceEquals(mover, null) || ByMoverPointer.Count == 0
+            || !ByMoverPointer.TryGetValue(mover.Pointer, out var request))
+            return false;
+        return CurrentScope(request.EffectiveScope) == Scope.Active
+#if IL2CPP
+            && Il2CppFastRead.IsLive(mover) && IsRegisteredMover(mover, request)
+            && Il2CppFastRead.IsLive(request.Target)
+            && request.Target.Pointer == request.Key.Pointer
+            && Il2CppFastRead.InstanceId(request.Target) == request.Key.Id;
+#else
+            && mover != null && request.MoverId == mover.GetInstanceID()
+            && Identify(mover.transform, out var key) && key == request.Key;
+#endif
+    }
+
     private static bool Find(Mover mover, out Request request)
     {
         request = null;
