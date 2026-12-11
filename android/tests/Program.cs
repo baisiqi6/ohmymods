@@ -2679,12 +2679,14 @@ internal static class ArtifactChecks
         var registration = FindNestedType(reader, installer, "Registration");
         var registrationConstructor = registration.IsNil ? default : reader.GetTypeDefinition(registration)
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
-        int expectedOwnerCount = hasLurkerHooks ? 323 : 312;
+        int expectedOwnerCount = hasLurkerHooks ? 325 : 314;
         Checks.Check(!registrationConstructor.IsNil && instructions.Count(i => i.OpCode == OpCodes.Newobj
                 && i.OperandToken == MetadataTokens.GetToken(registrationConstructor)) == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         foreach (var (hook, expectedTargets, newInteropOnly) in new[]
         {
+            ("HeavyShieldStealerIntent", 1, false),
+            ("HeavyShieldStealerTrigger", 1, false),
             ("PatchDivine_OtherArtefactCooldown", 2, false),
             ("WarriorGhostLeaderGreece_StartDeathCountdown_LeashHold_Patch", 1, false),
             ("WarriorGhostGreece_StartDeathCountdown_LeashHold_Patch", 1, false),

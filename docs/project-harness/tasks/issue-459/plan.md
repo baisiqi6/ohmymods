@@ -307,4 +307,20 @@
   - 桌面不退化纯编译（隔离插件目录）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**。
   - 共享 M2-F2 回归全绿：`pet-guard` `32/0`（154 checks）、`HermitPickupPolicyRegression` `24/0`、`cross-world-javelin` `50/0`、`egypt-knight-squad` 默认与 `KTC_GAME_248` 双模式均 `10/0`、`world-shop-plan` 四路（PC / PC 2.5.0 / Android 2.4.0 / Android 2.4.5）均 `28/0`。
   - 全量传递式精确重载 UnityEngine ICall 扫描：Android 2.4.5 `35` 引用（`32` Native + `3` PureManaged，**`0` 裁剪**）、Android 2.4.0 `14` 引用（`14` Native，**`0` 裁剪**）。
-- **验证边界与后续待办**：至此 **100% 非宫廷 PC 玩法功能与字体/性能修复已全部适配到 Android 2.4.5**；后续待办仅剩（1）接回上游 PR #488 (`6de3f4e`) 留给移动端的 `HeavyShieldStealerIntent`/`HeavyShieldStealerTrigger` 2 个重盾钩子（及待 #470 合入后的英雄战旗登船同步）、（2）平板 Type-C 插回后热替换一次性实机连测 M2-E1 + M2-E2 + M2-F1 + M2-F2、（3）M2-G 宫廷首都（58 份 `Palace*` 源码）评估与移植。
+- **验证边界声明**：本批完成双端编译、全部 Android 8 组宿主测试、共享回归、全量传递式 ICall 扫描及 `gpt-6.2-astra` 独立红队审查（`APPROVE`）；PR [#489](https://github.com/baisiqi6/ohmymods/pull/489) 已 squash 合入 `release/v9.5.13` @ `5d312ac`（worktree 与分支已清理），真机热替换与连测待平板 Type-C 插回后一并实机验证。
+
+### M2-F3（接回上游 PR #488 重盾 Stealer 双钩子）进展（2026-12-11，基于 `5d312ac`）
+- **实现分支与 worktree**：`feat/android-245-heavyshield-stealer-hooks`（独立 worktree `/Users/Admin/projects/WorkTrees/ohmymods-android-245-shield-stealer`，`--base release/v9.5.13`，零触碰并行 PC PR #470 拥有文件）。
+- **核心改动（3 个代码/测试文件 + 本计划文档）**：
+  - `il2cpp/HeavyShieldNativeHooks.cs`：移除 `HeavyShieldStealerIntent`（`CrownStealer.TryDamage(Damageable)`）与 `HeavyShieldStealerTrigger`（`CrownStealer.OnTriggerEnter2D(Collider2D)`）外层 `#if !ANDROID` 守卫；双版 Android interop 均存在唯一且独槽的原生目标（2.4.5 `TryDamage` RVA `0x2E65908` `0x90B` `sharers=1`、`OnTriggerEnter2D` RVA `0x2E65998` `0x2EC` `sharers=1`），桌面 2.4.0/2.5.1 预处理结果零变化。
+  - `android/Patch_ProfessionCombatHooks.cs`：将 `HeavyShieldStealerIntent` 与 `HeavyShieldStealerTrigger` 加入全版本显式 Harmony 注册列表（各 `expectedTargets: 1`；Android 2.4.5 总计 `323 -> 325` owner、Android 2.4.0 `312 -> 314` owner；与 `HeavyShieldNativeHooks.Installed` 8/6 项精准对齐）。
+  - `android/tests/Program.cs`：更新 `325/314` owner 计数与两项新 owner 注册断言。
+- **Worker**：Codex `gpt-6.2-sol`（`high`，会话 `01a26419-0ba1-73f2-abd7-17fac9474905`，经 `turn_context` 核验）；Operator 逐行复核 diff。
+- **独立只读对抗审查**：Codex `gpt-6.2-astra`（`high`，`sandbox=read-only`，会话 `01a2641d-29f6-7a50-b862-a4d0aba2a8d5`，经 `turn_context` 核验），**`APPROVE` — 无 P0/P1**；独立核验双版 `CrownStealer` 目标唯一且无原生地址折叠、`Installed` 与 `325/314` 注册精准对齐、零新增裁剪 ICall、桌面零退化。
+- **独立验证结果（基于 `5d312ac`）**：
+  - Android Release 构建：`2.4.5`（SHA-256 `0bde2dad4a7d8d29d5b8e3b9d86fa0b48a1b75b8e2bfbc44ebad988227f4c64f`）与 `2.4.0`（SHA-256 `321aaca1f4aaebdb18364aa804af48db470ccb6de74ea9c048734d2f965640b0`）均 **0 Error、仅基线既有 2 警告**（`CS0169`/`CS0649`）。
+  - Android `AdapterTests`：2.4.5 **`2264/0`**、2.4.0 **`2249/0`**。
+  - 桌面不退化纯编译（隔离插件目录）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**。
+  - 共享重盾运行时回归：`tests/heavy-shield-runtime/RuntimeTests.csproj` **2040 断言、82 反例断言、0 失败**。
+  - 精确重载传递式 ICall 扫描（`HeavyShield*`）：Android 2.4.5 `41/41`（0 裁剪）、Android 2.4.0 `40/40`（0 裁剪）。
+- **验证边界与后续待办**：本批完成双端编译、`AdapterTests`、重盾运行时回归、传递式 ICall 扫描与 Astra 独立审查（`APPROVE`），实机验证待平板 Type-C 插回后随 M2-E1/E2/F1/F2 一并热替换连测；下一步进入 **M2-G 宫廷都城（58 份 `Palace*` 源码 + `PalaceAssets.props`）移植**。
