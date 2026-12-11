@@ -223,11 +223,13 @@ static class Program
    Scope.ApplyScaleAllWorlds(egypt.transform,new(2,2,2));
    Vector(new(-1,.775f,1.4f),egypt.transform.localScale);
    True(Scope.TryGet(egypt,out var y),"Egypt request still registered");
+   True(Scope.HasActiveOwner(egypt),"HasActiveOwner agrees with active Egypt scope");
    Eq(.775f,y);
    World(3);
    Scope.MaintainRegisteredY();
    Vector(new(-1,1f,1.4f),egypt.transform.localScale);
    Vector(new(-1,1.2f,1.4f),greek.transform.localScale);
+   True(!Scope.HasActiveOwner(egypt),"HasActiveOwner becomes false outside Egypt");
   });
 #else
   Test("Android Egypt scope is inactive even in Egypt",()=>{
