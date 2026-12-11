@@ -614,9 +614,10 @@ internal static class HeroRecruitment
                     var seat = state.Seats[i];
                     if (seat.Owner == null) continue;
                     if (!ValidOwner(seat.Owner)) { Unbind(seat); continue; }
-                    // A seat that lost its borrow (e.g. a native disembark disabled then re-enabled
-                    // the component) is re-borrowed on the current ready island only.
-                    if (seat.Owner.Embarkee == null && state.Ready && ReferenceEquals(state, _current))
+                    // Native enable/disembark can register the component again, even while an
+                    // existing disable receipt is held. The synchronous boarding gates apply
+                    // before this maintenance sweep; here we restore registrar unregistration.
+                    if (state.Ready && ReferenceEquals(state, _current))
                         BorrowEmbarkee(seat.Owner);
                 }
             CandidateRemovals.Clear();
@@ -825,12 +826,24 @@ internal static class HeroRecruitment
     // unit that is a confirmed live purchase of this island/world. Only the registered candidate
     // identity can match, so a pooled or recycled wrapper never protects a bystander. This never
     // writes a field, never Ticks and never touches the registrar.
-    internal static bool IsProtectedEmbarkeeCareer(Embarkee embarkee)
+    internal static bool IsProtectedEmbarkeeCareer(Embarkee embarkee, bool duringLoad = false)
     {
         try
         {
-            if (embarkee == null || embarkee.gameObject == null) return false;
-            return HasPurchasedCareer(embarkee.gameObject.GetComponent<Character>());
+            IslandState current = _current;
+            if (current == null || current.Seats.Count == 0 || embarkee == null) return false;
+            var root = embarkee.gameObject;
+            if (root == null || !BoundRoots.Contains(root.Pointer)) return false;
+            // During native population only a non-conflicting, exact saved binding is known.
+            // A reserved receipt with no matched owner cannot protect a random new Archer.
+            if ((!current.Ready && (!duringLoad || _load?.ProtectsCurrentBindings != true))
+                || current.World == 0 || current.World != WorldKey()) return false;
+            var component = root.GetComponent<Embarkee>();
+            if (component == null || component.Pointer != embarkee.Pointer) return false;
+            var character = root.GetComponent<Character>();
+            foreach (var seat in current.Seats)
+                if (Matches(seat.Owner, character) && !IsDead(seat)) return true;
+            return false;
         }
         catch { return false; }
     }
@@ -844,24 +857,7 @@ internal static class HeroRecruitment
     private static bool BorrowEmbarkee(Candidate owner)
     {
         if (!ValidOwner(owner)) return false;
-        if (owner.Embarkee != null)
-        {
-            try
-            {
-                var held = owner.Embarkee;
-                var current = owner.Character.gameObject.GetComponent<Embarkee>();
-                var nativeOwner = current?._owner?.TryCast<UnityEngine.Component>();
-                return !held.Busy && !held.PendingReturn && held.Life == owner.Life
-                    && current != null && current.Pointer == held.Pointer && current.gameObject != null
-                    && current.gameObject.Pointer == held.Root && nativeOwner != null
-                    && nativeOwner.gameObject != null && nativeOwner.gameObject.Pointer == held.Root
-                    && !current.enabled && !current.IsEmbarked && !current.IsTargetingEmbarkable
-                    && current.EmbarkableTarget == null;
-            }
-            catch { return false; }
-        }
         EmbarkeeClaim claim = null;
-        bool ok = false;
         try
         {
             Character character = owner.Character;
@@ -871,19 +867,26 @@ internal static class HeroRecruitment
                 || nativeOwner == null || nativeOwner.gameObject == null
                 || nativeOwner.gameObject.Pointer != owner.Root || embarkee.IsEmbarked)
             { if (embarkee != null && embarkee.IsEmbarked) Log("borrow-skip-embarked:" + owner.Life, null); return false; }
-            claim = new EmbarkeeClaim
+            var held = owner.Embarkee;
+            if (held != null && (held.Busy || held.PendingReturn || held.Life != owner.Life
+                || held.Pointer != embarkee.Pointer || held.Root != owner.Root || held.GoId != owner.GoId)) return false;
+            if (!embarkee.enabled)
+            {
+                // OnDisable cannot run again for a component already disabled by the game.
+                // Use the same native target cleanup as UnregisterEmbarkee, without claiming
+                // the disable, toggling the component, or touching an already embarked actor.
+                return ClearUnembarkedTarget(embarkee);
+            }
+            claim = held ?? new EmbarkeeClaim
             {
                 Pointer = embarkee.Pointer, Root = owner.Root, GoId = owner.GoId, Life = owner.Life,
-                OriginalEnabled = embarkee.enabled, Owned = false,
+                OriginalEnabled = true, Owned = true,
             };
-            owner.Embarkee = claim;
-            if (!claim.OriginalEnabled) return embarkee.EmbarkableTarget == null;
-            claim.Owned = true;   // publish responsibility before the setter can invoke OnDisable
+            owner.Embarkee = claim;   // publish responsibility before the setter can invoke OnDisable
             claim.Busy = true;
             embarkee.enabled = false;
-            ok = ValidOwner(owner) && ReferenceEquals(owner.Embarkee, claim) && HasSeat(owner)
-                && !embarkee.enabled && !embarkee.IsEmbarked && !embarkee.IsTargetingEmbarkable
-                && embarkee.EmbarkableTarget == null;
+            bool ok = ValidOwner(owner) && ReferenceEquals(owner.Embarkee, claim) && HasSeat(owner)
+                && !embarkee.enabled && ClearUnembarkedTarget(embarkee);
             if (!ok) claim.PendingReturn = true;
             return ok;
         }
@@ -896,6 +899,21 @@ internal static class HeroRecruitment
                 if (claim.PendingReturn) TryReturnEmbarkee(owner);
             }
         }
+    }
+
+    private static bool ClearUnembarkedTarget(Embarkee embarkee)
+    {
+        if (embarkee.IsEmbarked) return false;
+        if (embarkee.EmbarkableTarget != null)
+        {
+#if IL2CPP
+            embarkee.ClearEmbarkableTarget();
+#else
+            // The managed lifecycle harness models only the target storage.
+            embarkee.EmbarkableTarget = null;
+#endif
+        }
+        return !embarkee.IsEmbarked && !embarkee.IsTargetingEmbarkable && embarkee.EmbarkableTarget == null;
     }
 
     // CAS release: only when we still own the disabled write, the same component/root/goId/life is
@@ -1358,6 +1376,7 @@ internal static class HeroRecruitment
         private SourceShape Source;
         private bool Nested;         // a nested load replaced runtime state under this capture
         internal bool Conflict;
+        internal bool ProtectsCurrentBindings => State != null && ReferenceEquals(State, _current) && !Conflict;
 
         // issue-85: frozen facts of one native load. Only a load whose original resolution was
         // unresolved with no epoch/seat can ever adopt a disjoint history, so the freeze is

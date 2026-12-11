@@ -14,7 +14,7 @@ internal static class Program
     static void Main()
     {
         Directory.CreateDirectory(Root);
-        try { ArchiveTests(); RuntimeTests(); SeatDisplayTests(); SlotIdentityTests(); ContextTests(); DisjointPaidHistory(); FailedDisjointLoad(); DisjointHistoryGuards(); DisjointHistoryMutations(); NativeLoadLifecycle(); DisjointHistoryDiskChanges(); DisjointHistoryWriteGuards(); DisjointHistoryReentryAfterWriteFailure(); DisjointHistoryScale(); DisjointHistoryNestedLoad(); DisjointRollbackForward(); Console.WriteLine($"PASS {passed} assertions (synthetic fixtures; production recruitment runtime and archive)"); }
+        try { ArchiveTests(); RuntimeTests(); BoardingLifecycle(); SeatDisplayTests(); SlotIdentityTests(); ContextTests(); DisjointPaidHistory(); FailedDisjointLoad(); DisjointHistoryGuards(); DisjointHistoryMutations(); NativeLoadLifecycle(); DisjointHistoryDiskChanges(); DisjointHistoryWriteGuards(); DisjointHistoryReentryAfterWriteFailure(); DisjointHistoryScale(); DisjointHistoryNestedLoad(); DisjointRollbackForward(); Console.WriteLine($"PASS {passed} assertions (synthetic fixtures; production recruitment runtime and archive)"); }
         finally {Directory.Delete(Root,true);}
     }
     static void ArchiveTests()
@@ -175,6 +175,101 @@ internal static class Program
         if(nativeRecycled)root.activeInHierarchy=false;
         if(postfix)type.GetMethod("After",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new[]{args[2]});
     }
+    static void BoardingLifecycle()
+    {
+        foreach (bool initiallyEnabled in new[] { false, true })
+        {
+            Reset();
+            var hero=Actor(-1);var ordinary=Actor(1);
+            var protectedUnit=hero.a._embarkee;var normalUnit=ordinary.a._embarkee;
+            var boat=new GameObject().Add(new Embarkable());
+            protectedUnit.enabled=initiallyEnabled;
+            HeroRecruitment.Observe(hero.a);
+            Check(HeroRecruitment.TryPurchase(out _),"paid boarding lifecycle fixture");
+            Check(!protectedUnit.enabled,"purchased embarkee initially unavailable");
+
+            // OnEnable can redistribute immediately, before the next recruitment sweep.
+            void Bell(Embarkee e)
+            {
+                if (HeroBoardingPolicy.AssignmentScore(e, 5)>=100000) return;
+                if (!HeroBoardingPolicy.BlocksTarget(e,boat)) e.SetEmbarkableTarget(boat,0);
+                if (!HeroBoardingPolicy.BlocksEmbark(e)) e.Embark();
+            }
+            protectedUnit.Enabling=Bell;
+            protectedUnit.enabled=true;
+            Bell(normalUnit);
+            Check(protectedUnit.EmbarkableTarget==null&&!protectedUnit.IsEmbarked&&normalUnit.IsEmbarked,
+                "synchronous enable and the bell cannot board a hero or block an ordinary archer");
+            Check(HeroBoardingPolicy.AssignmentScore(protectedUnit,5)==100000
+                && HeroBoardingPolicy.AssignmentScore(normalUnit,5)==5,
+                "reassignment rejects the paid archer before taking a slot from a native unit");
+            Check(HeroBoardingPolicy.BlocksTarget(protectedUnit,boat)&&HeroBoardingPolicy.BlocksEmbark(protectedUnit),
+                "direct knight target and embark paths are guarded independently of the registrar");
+            Check(!HeroBoardingPolicy.BlocksTarget(protectedUnit,null),"native null-target cleanup remains legal");
+            Time.frameCount++;Time.unscaledTime+=3;
+            HeroRecruitment.Tick();
+            Check(!protectedUnit.enabled&&HeroRecruitment.IsPurchased(hero.a),"native re-enable is re-borrowed without losing the receipt");
+            hero.c._damageable.Die();
+            Check(protectedUnit.enabled&&!HeroBoardingPolicy.BlocksEmbark(protectedUnit),"release returns this life to the last native enabled value");
+        }
+
+        Reset();
+        var preDisabled=Actor(-1);
+        var disabled=preDisabled.a._embarkee;
+        disabled.enabled=false;
+        HeroRecruitment.Observe(preDisabled.a);
+        Check(HeroRecruitment.TryPurchase(out _),"pre-disabled paid fixture");
+        disabled.EmbarkableTarget=new GameObject().Add(new Embarkable());
+        Time.frameCount++;Time.unscaledTime+=3;
+        HeroRecruitment.Tick();
+        Check(disabled.EmbarkableTarget==null&&!disabled.enabled,"native cleanup clears a stale target on a disabled hero");
+        preDisabled.c._damageable.Die();
+        Check(!disabled.enabled,"never restores a disable it did not own");
+
+        Reset();
+        var saved=Actor(-1);
+        HeroRecruitment.Observe(saved.a);
+        Check(HeroRecruitment.TryPurchase(out _),"saved hero fixture");
+        Save("board-paid",("hero-record",saved.p));
+        Reset(true);
+        var rebound=Actor(-1);
+        var unrelated=Actor(1);
+        var island=CampaignSaveData.current.CurrentIsland;
+        island.Json=Raw("board-paid");island.isNew=false;island.objects=new(new[]{Record("hero-record")});
+        var savedBoat=new GameObject().Add(new Embarkable());
+        var pop=PopBegin(island);
+        Check(!HeroBoardingPolicy.BlocksTarget(rebound.a._embarkee,savedBoat),"unbound receipt never guesses a passenger");
+        ((HeroRecruitment.LoadCapture)pop[1]).Capture(island.objects[0],rebound.p);
+        Check(HeroBoardingPolicy.BlocksTarget(rebound.a._embarkee,savedBoat)
+            &&HeroBoardingPolicy.AssignmentScore(rebound.a._embarkee,5)==100000
+            &&!HeroBoardingPolicy.BlocksTarget(unrelated.a._embarkee,savedBoat),
+            "exact saved binding is protected before load finalization");
+        // Native ApplyData assigns the stored target directly, then calls Embark.
+        rebound.a._embarkee.EmbarkableTarget=savedBoat;
+        if (!HeroBoardingPolicy.BlocksEmbark(rebound.a._embarkee)) rebound.a._embarkee.Embark();
+        Check(HeroBoardingPolicy.AssignmentScore(rebound.a._embarkee,5)==5,
+            "already embarked save data is not forcibly disembarked by the score policy");
+        PopEnd(pop,true);
+        Check(HeroRecruitment.IsPurchased(rebound.a)&&rebound.a._embarkee.IsEmbarked&&rebound.a._embarkee.enabled,
+            "loading keeps a prior real passenger and its paid identity intact");
+        // Desktop's native score asks the Archer eligibility getter before our score postfix.
+        int nativeScore=HeroBoardingPolicy.BlocksCanEmbark(rebound.a)?100000:5;
+        Check(HeroBoardingPolicy.AssignmentScore(rebound.a._embarkee,nativeScore)==5,
+            "a restored passenger survives the next ordinary redistribution");
+        Check(HeroBoardingPolicy.BlocksTarget(rebound.a._embarkee,new GameObject().Add(new Embarkable())),
+            "preserving an old passenger does not permit a new target");
+
+        var demoted=Actor(0,false);
+        var transfer=new HeroRecruitment.ReplacementCapture();
+        transfer.Begin(rebound.c);
+        transfer.Complete(demoted.c);
+        var paidCareer=demoted.c.GetComponent<Embarkee>();
+        Check(HeroBoardingPolicy.AssignmentScore(paidCareer,5)==100000&&HeroBoardingPolicy.BlocksEmbark(paidCareer),
+            "a paid non-Archer successor is protected by career, not appearance or Archer getter");
+        Check(HeroBoardingPolicy.AssignmentScore(unrelated.a._embarkee,5)==5,
+            "the unrelated native unit keeps its score");
+    }
+
     static void RuntimeTests()
     {
         Reset();var a=Actor(-1);var b=Actor(1);HeroRecruitment.Observe(a.a);HeroRecruitment.Observe(b.a);

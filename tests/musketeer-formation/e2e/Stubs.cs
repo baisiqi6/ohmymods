@@ -529,6 +529,7 @@ public class Archer : UnityEngine.Behaviour, Formation.IFormationUnit
     public bool IsSoldier;
     /// <summary>Runs inside the native ConvertToSoldier callback window (test injection).</summary>
     public Action<Archer> OnConvertedToSoldierCallback;
+    public bool CombatSuspended;
 
     public Formation GetFormation() => _formation;
     public bool ShouldPlayerControl() => playerControlled;
@@ -783,7 +784,8 @@ namespace KingdomEnhancedMod
         internal static readonly Dictionary<Archer, Side> Sides = new();
         internal static readonly Dictionary<Archer, long> Lives = new();
 
-        internal static bool IsHero(Archer archer) => Enabled && archer != null && Heroes.Contains(archer);
+        internal static bool IsHero(Archer archer) =>
+            Enabled && archer != null && Heroes.Contains(archer) && !archer.CombatSuspended;
 
         internal static long FormationLife(Archer archer)
             => archer != null && Lives.TryGetValue(archer, out long value) ? value : 0L;
@@ -792,7 +794,7 @@ namespace KingdomEnhancedMod
             => life > 0L && FormationLife(archer) == life;
 
         internal static int SideKeyOf(Archer archer)
-            => Sides.TryGetValue(archer, out Side side) ? (int)side : 0;
+            => Heroes.Contains(archer) && Sides.TryGetValue(archer, out Side side) ? (int)side : 0;
 
         internal static int CopyActiveHeroes(List<Archer> output)
         {

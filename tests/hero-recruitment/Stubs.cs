@@ -58,8 +58,7 @@ namespace UnityEngine
     public static class Time{public static float time=100,unscaledTime=100;public static int frameCount=1;}
     public static class JsonUtility{public static string ToJson(IslandSaveData island,bool pretty)=>island.Json;}
 }
-// issue #153: the embarkee surface production borrows/returns. Minimal storage semantics only —
-// the registrar redistribution model lives in the hero-purchase-consistency harness.
+// Minimal component lifecycle for testing the real borrow and return boundaries.
 public interface IEmbarkeeOwner { IntPtr Pointer { get; } T TryCast<T>() where T : class; }
 public class Embarkable : UnityEngine.Component { }
 public class Embarkee : UnityEngine.Component
@@ -68,9 +67,30 @@ public class Embarkee : UnityEngine.Component
     public Embarkable EmbarkableTarget;
     public bool IsEmbarked;
     public bool IsTargetingEmbarkable => EmbarkableTarget != null;
-    public bool enabled = true;
+    private bool _enabled = true;
+    public Action<Embarkee> Enabling;
+    public bool enabled
+    {
+        get => _enabled;
+        set
+        {
+            if (_enabled == value) return;
+            _enabled = value;
+            if (value) Enabling?.Invoke(this);
+            else if (!IsEmbarked) ClearEmbarkableTarget();
+        }
+    }
+    public void ClearEmbarkableTarget() => EmbarkableTarget = null;
+    public void SetEmbarkableTarget(Embarkable target, int slot) => EmbarkableTarget = target;
+    public void Embark() { if (EmbarkableTarget != null) IsEmbarked = true; }
 }
-public class Archer:UnityEngine.Component { public float side; public bool Recruitable=true; public Damageable _damageable=>GetComponent<Character>()?._damageable; }
+public class Archer:UnityEngine.Component
+{
+    public float side;
+    public bool Recruitable=true;
+    public Damageable _damageable=>GetComponent<Character>()?._damageable;
+    public Embarkee _embarkee=>GetComponent<Embarkee>();
+}
 public class Character:UnityEngine.Component, IEmbarkeeOwner
 {
     public Damageable _damageable;

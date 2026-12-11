@@ -17,9 +17,14 @@ internal static class PatchHeroBannerFormation
     internal static bool Playing =>
         RowRequested && Time.timeScale > 0f && Managers.Inst?.game?.state == Game.State.Playing;
 
+    // Banner ownership follows the paid career, not transient aiming/visual/attack state
+    // during ConvertToSoldier, buff changes, or native teardown and re-recruitment.
+    internal static bool OwnsArcher(Archer archer)
+        => HeroArcherRuntime.Enabled && HeroArcherRuntime.SideKeyOf(archer) != 0;
+
     internal static bool HasRowIdentity(Archer archer, Side formationSide)
     {
-        if (archer == null || !HeroArcherRuntime.IsHero(archer)
+        if (archer == null || !HeroArcherRuntime.Enabled
             || MusketeerIdentity.IsUnit(archer) || CrossbowmanLifecycle.IsCrossbowman(archer))
             return false;
 

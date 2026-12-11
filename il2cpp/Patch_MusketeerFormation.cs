@@ -314,7 +314,7 @@ internal static class PatchMusketeerFormation
             // is checked before both (IsCrossbowman reads the global switch live and is
             // fail-closed itself).
             if (CrossbowmanLifecycle.IsCrossbowman(archer)) return true;
-            if (HeroArcherRuntime.IsHero(archer)) return true;
+            if (PatchHeroBannerFormation.OwnsArcher(archer)) return true;
             if (PatchWorld_FleetBoatFormation.HasDirtyRowTypes(formation)) return true;
             if (HasActiveDirectedTransaction(formation)) return true;
             if (!MusketeerAccess.Enabled) return false;
