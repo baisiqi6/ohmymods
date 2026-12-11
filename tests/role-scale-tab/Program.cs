@@ -249,6 +249,11 @@ Check("catalog contains each group and honors world visibility", () =>
     Equal(1.25f, RoleScaleCatalog.Find("pet.cat_egypt").DefaultForWorld(5));
     Equal(1f, RoleScaleCatalog.Find("pet.cat_egypt").DefaultForWorld(6));
     Equal(.775f, RoleScaleCatalog.Find("summon.anubis_egypt").DefaultY);
+    foreach (int biome in new[] { 0, 1, 2, 3, 5, 6 })
+    {
+        Equal(true, RoleScaleCatalog.Find("javelin.egypt").IsVisible(biome));
+        Equal(true, RoleScaleCatalog.Find("summon.anubis_egypt").IsVisible(biome));
+    }
     Equal(1f, RoleScaleCatalog.Find("pet.dog").DefaultForWorld(0));
     Equal(1.3f, RoleScaleCatalog.Find("pet.dog").DefaultForWorld(5));
 });
@@ -308,6 +313,7 @@ Check("portrait fallback uses isolated animation sampling and keeps ghost and ca
     Equal(true, source.Contains("PatchRoles_KnightStyle.GetSoldierController(styleIndex)"));
     Equal(true, source.Contains("FindCatPrefab(holder, egypt: false)"));
     Equal(true, source.Contains("FindCatPrefab(holder, egypt: true)"));
+    Equal(true, source.Contains("Resources.Load<GameObject>(CharacterPath + \"Egypt/JavelinThrower\")"));
     foreach (string path in new[]
     {
         "Greece/Warrior_Ghost_Leader_Greece", "Greece/Warrior_Ghost_Greece",
