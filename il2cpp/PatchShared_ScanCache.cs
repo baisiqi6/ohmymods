@@ -87,7 +87,7 @@ internal static class UnitScanCache
         var archers = ArchersProvider?.Invoke();
         if (archers == null)
         {
-#if (KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+#if KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250
             if (!TryFindArchersByInstanceId(out archers))
                 archers = UnityEngine.Object.FindObjectsOfType<Archer>();
 #else
@@ -100,7 +100,7 @@ internal static class UnitScanCache
         return _archers;
     }
 
-#if (KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+#if KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250
     private static int[] _archerInstanceIds = Array.Empty<int>();
 
     private static bool TryFindArchersByInstanceId(out Archer[] archers)

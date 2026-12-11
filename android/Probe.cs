@@ -8,6 +8,11 @@ namespace OhMyMods.AndroidProbe;
 public sealed class Probe : MelonMod
 {
  private bool setupAttempted;
+#if KTC_GAME_248 || KTC_GAME_250
+ private int fastReadObjState;
+ private int fastReadCompState;
+ private byte fastReadStateLogs;
+#endif
  public override void OnInitializeMelon()
  {
   KingdomEnhancedMod.KingdomEnhancedPlugin.Initialize();
@@ -23,6 +28,7 @@ public sealed class Probe : MelonMod
    null,
 #endif
    static () => KingdomEnhancedMod.PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged(null, EventArgs.Empty));
+  KingdomEnhancedMod.WorldEntityRegistry.Install();
   KingdomEnhancedMod.CombatTargetLife.Initialize();
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = KingdomEnhancedMod.HeroArcherVisuals.RecordPrepareWindow;
   // Paid save/life protection stays installed independently of career toggles and panel visibility.
@@ -286,6 +292,7 @@ public sealed class Probe : MelonMod
   // Release only this platform's delegate and read-only roster cache, never paid identities or writer roots.
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = null;
   KingdomEnhancedMod.PopulationCounts.Reset();
+  KingdomEnhancedMod.WorldEntityRegistry.ResetForWorldChange();
  }
  private void PatchStamina(Type targetType,string name,Type patchType,string before,string after,string finish=null)
  {
@@ -328,6 +335,20 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.HeavyShieldIntegration.Tick();
   KingdomEnhancedMod.PatchRoles_Crossbowman.Tick();
   KingdomEnhancedMod.ShopCleanupQueue.TickPendingCleanup();
+#if KTC_GAME_248 || KTC_GAME_250
+  if (fastReadStateLogs < 3)
+  {
+   int objState = KingdomEnhancedMod.Il2CppFastRead.ObjectLinksReadyState;
+   int compState = KingdomEnhancedMod.Il2CppFastRead.ComponentLookupReadyState;
+   if (objState != fastReadObjState || compState != fastReadCompState)
+   {
+    fastReadObjState = objState;
+    fastReadCompState = compState;
+    fastReadStateLogs++;
+    LoggerInstance.Msg($"ANDROID_FASTREAD_STATE instanceId={KingdomEnhancedMod.Il2CppFastRead.InstanceIdOffsetState} objectLinks={objState} componentLookup={compState}");
+   }
+  }
+#endif
   if (setupAttempted) return;
   setupAttempted = true;
   try
