@@ -1,7 +1,7 @@
 namespace KingdomEnhancedMod;
 
 /// <summary>
-/// 跨世界扩展商店的静态计划（PC IL2CPP；槽位依据见
+/// 跨世界扩展商店的静态计划（槽位依据见
 /// docs/project-harness/game-logic-map/shop-system.md 与 castle-upgrade.md）。
 ///
 /// 原生商店入队白名单（Mono 2.1.0 已验证；2.4.0 仅枚举值重排，全部按名引用）：
@@ -18,7 +18,7 @@ namespace KingdomEnhancedMod;
 /// 其它 biome 不扩张。狂战士 prefab 的 shopType=Pike，必须经 PayableSidedShop.Awake
 /// 临时改写为 ShieldShop 才会自注册到 12/13；北欧因此不参与改写。
 ///
-/// Android 仅保留既有 Greek 行为，其它 biome 返回 none。
+/// Egypt 需要桌面版或支持 Pharaoh Lands 的 Android interop。
 /// </summary>
 internal static class WorldShopPlan
 {
@@ -47,15 +47,13 @@ internal static class WorldShopPlan
     internal static Plan Get(int biomeIndex, int greeceBiomeIndex)
     {
         if (biomeIndex == greeceBiomeIndex) return new Plan(true, true, true);
-#if ANDROID
-        // Android 线保持既有 Greek-only 行为；扩展世界未在 Android 验收。
-        return default;
-#else
         switch (biomeIndex)
         {
         case EuropeBiomeIndex:
         case DeadLandsBiomeIndex:
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
         case EgyptBiomeIndex:
+#endif
             return new Plan(true, true, false);
         case ShogunBiomeIndex:
             return new Plan(false, true, false);
@@ -64,6 +62,5 @@ internal static class WorldShopPlan
         default:
             return default;
         }
-#endif
     }
 }

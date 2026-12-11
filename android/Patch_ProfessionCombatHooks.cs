@@ -251,6 +251,40 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.WorldEatingSerpent_OnEnable_SerpentLeash_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.World_OnLevelLoaded_SerpentLeashHost_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_GrassSpread", throwOnError: true), expectedTargets: 1),
+
+            // M2-E1: PatchEconomy_Shops retries from the initializer, never from ShopPlanner.Start.
+            new Registration(assembly.GetType("KingdomEnhancedMod.World_DefenseSpacing_Supervisor_Host_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Mover_DefenseSpacing_DayAssemble_Spread_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Mover_DefenseSpacing_NightFollowerAnchor_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PayableBorder_Setup_ShieldWallTotem_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Kingdom_TrySpawnShieldWall_ShieldWallTotem_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_CanJoinFormation_ShieldWallTotem_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ShieldWallTotemPolling+IsPayablePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ShieldWallTotemPolling+CanPayPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ShieldWallTotemPolling+PayPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ShieldWallTotemPolling+OnDisablePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_BallistaBolt+ShootForceGetterPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_BallistaBolt+LaunchPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PoolManager_SpecialTowerRebuild_Init_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.World_SpecialTowerRebuild_Diagnostics_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PayableUpgrade_SpecialTowerRebuild_Gate_Patch", throwOnError: true), expectedTargets: 3),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_WallScatterResume", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.MusketeerBoardingPolicy+CanEmbarkPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.MusketeerBoardingPolicy+TargetPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.MusketeerBoardingPolicy+EmbarkPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.MusketeerBoardingPolicy+DemoteBeforeSavePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Holder_InitializeTagCharacterPairs_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_Shops", throwOnError: true), expectedTargets: 2),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Castle_Queue_Patch", throwOnError: true), expectedTargets: 2),
+            new Registration(assembly.GetType("KingdomEnhancedMod.BerserkerPromotionSequence_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Character_Promote_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_TryRecruitAdditionalFollowers_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.World_OnLevelLoaded_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.NinjaRuntimePoolWarmup_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.World_AddThicket_NinjaHidingSpot_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PayableTree_OnEnable_NinjaHidingSpot_Patch", throwOnError: true), expectedTargets: 1),
+            // Crossbowman's Android implementation keeps native trajectory. The PC owner
+            // depends on collider layer exclusion, which these Android players strip.
         };
     }
 }

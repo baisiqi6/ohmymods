@@ -78,6 +78,12 @@ internal static class AndroidProfessionPoolLifecycle
 #if KTC_GAME_248 || KTC_GAME_250
             PatchDivine_GhostSquads.EnsurePools();
 #endif
+            PatchRoles_Castle.ReRegisterModPools();
+            var holder = Il2Cpp.Managers.Inst?.holder;
+            var biome = Il2Cpp.BiomeHolder.Inst;
+            if (biome != null && biome.BiomeIndex == Il2Cpp.BiomeHolder.GreeceBiomeIndex
+                && holder?.tagCharacterPairs != null && holder.tagCharacterPairs.ContainsKey("Peasant"))
+                PatchRoles_Castle.EnsurePoolForCharacter("Peasant");
         }
         catch (Exception e)
         {

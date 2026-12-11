@@ -1,15 +1,19 @@
 using KingdomEnhancedMod;
 
-// Pure biome policy regression for Issue #383. Compile for PC and with DefineConstants=ANDROID.
+// Compile for PC, Android 2.4.0 (ANDROID), and Android 2.4.5 (ANDROID + KTC_GAME_248).
 internal static class Program
 {
     private static int Main()
     {
-#if ANDROID
-        Console.WriteLine("mode: ANDROID (Greek-only preservation)");
+#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
+        Console.WriteLine("mode: ANDROID 2.4.0 (Greece only)");
         const bool egyptSupported = false;
 #else
+#if ANDROID
+        Console.WriteLine("mode: ANDROID (Greece and Egypt)");
+#else
         Console.WriteLine("mode: PC (Greece and Egypt)");
+#endif
         const bool egyptSupported = true;
 #endif
 

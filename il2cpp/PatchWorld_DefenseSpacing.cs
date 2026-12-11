@@ -290,6 +290,8 @@ public static class PatchWorld_DefenseSpacing
             }
             if (unitType == 1)
             {
+#if !ANDROID
+                // The separate samurai retreat/style hooks are not part of the Android defense batch.
                 SamuraiRetreatSpeed.Adjust(knight, mover, ref speed);
                 // 夜间武士贴墙紧凑列队（brief v3 P1-C）：仅当这是一次「原生守位目标」的
                 // 下发（夜门/GoToWall 状态/权限/租约都在 TryTakeRedirect 内）时改写为
@@ -303,6 +305,7 @@ public static class PatchWorld_DefenseSpacing
                     finally { _inSetGoalRedirect = false; }
                     return false;
                 }
+#endif
                 return KnightDayAssembleSpread(knight, mover, goal, speed);
             }
             if (unitType == 2) return MirrorNightArcherGoal(archer, mover, goal, speed);
@@ -704,8 +707,10 @@ public static class PatchWorld_DefenseSpacing
     // MIRROR in the SetGoal(float,float) prefix host above; the deep
     // relocation sweep below stays as the final fallback.
     private static bool _friendlyCollisionIgnored;
+#if !ANDROID
     private static readonly System.Collections.Generic.List<int> _friendlyCollisionLayers =
         new System.Collections.Generic.List<int>();
+#endif
 
     private static void ToggleFriendlyCollision(Archer[] archers, Knight[] knights)
     {
@@ -713,6 +718,11 @@ public static class PatchWorld_DefenseSpacing
         {
             if (_friendlyCollisionIgnored) return; // 一次性：全局矩阵跨场景存活
 
+#if ANDROID
+            _friendlyCollisionIgnored = true;
+            KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[DefenseSpacing] android: Physics2D.IgnoreLayerCollision is unavailable in this player; skipping friendly layer-collision override");
+            return;
+#else
                 // Sample any active archer this pass (layer names are
                 // prefab-serialized, not code-visible).
                 if (archers == null) return;
@@ -774,6 +784,7 @@ public static class PatchWorld_DefenseSpacing
                 KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
                     "[DefenseSpacing] friendly collision permanently off: layers=["
                     + layersText + "] ignored=[" + pairsText + "]");
+#endif
         }
         catch (Exception e)
         {
