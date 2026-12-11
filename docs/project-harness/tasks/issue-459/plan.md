@@ -399,4 +399,23 @@
   - 桌面不退化纯编译（隔离插件目录）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**。
   - 共享回归 7 套全绿：`heavy-shield-runtime`（`2040` 生产 + `82` 反例 / 0 失败）、`knight-powers`（`32/0`）、`samurai-motion`（`116/0`）、`friendly-troll-disguise`（`49/0`）、`friendly-troll-friendlyfire`（`28/0`）、`bank-assistant-atlas`（`37/0`）、`android-pool-lifecycle`（`113/0`）。
   - 实编译产物精确重载传递式 ICall 扫描（覆盖 Wave P2 + Wave P3）：Android 2.4.5 **`136/136`**（`115` Native + `21` PureManaged，**`0` 裁剪**）、Android 2.4.0 **`132/132`**（`111` Native + `21` PureManaged，**`0` 裁剪**）。
-- **验证边界声明**：本批完成双端编译、全部 Android 8 组宿主测试、7 套共享回归、Wave P2+P3 传递式 ICall 扫描及 Astra 独立审查 + 2 项 P1 修补复验；平板 ARM64 真机挂载与实玩烟测待用户授权合并及热替换至平板验收。
+- **验证边界声明**：本批完成双端编译、全部 Android 8 组宿主测试、7 套共享回归、Wave P2+P3 传递式 ICall 扫描及 Astra 独立审查 + 2 项 P1 修补复验；PR [#501](https://github.com/baisiqi6/ohmymods/pull/501) 已 squash 合入 `release/v9.5.13` @ `761fcc6`（worktree 与分支已清理），并已在平板 `vivo PA2671`（Android 2.4.5 `code 25903`）完成 ARM64 真机烟测通过（327 个 owner 一次挂齐、3 路常驻 ARM64 原始原生 detour `Archer.Update`/`Scanner.Refresh`/`Troll.FindPriorityChargeTarget` 全部挂载且页内偏移与 `cpp2il-out` 一致、埃及第 8～9 天实机全程 `0 Mod Error / 0 Exception`）。
+
+### M2-U1（路线 2 切片 1：骑士风格分配面板 `KnightStylePanel` 接入 Android 悬浮窗「职业」页）进展（2026-12-11，基于 `761fcc6`）
+- **实现分支与 worktree**：`feat/android-245-m2u1-knight-style-panel`（独立 worktree `/Users/Admin/projects/WorkTrees/ohmymods-android-245-m2u1`，`--base release/v9.5.13`）。
+- **核心改动（7 个代码/测试文件 + 本计划文档，零新增 Harmony owner）**：
+  - `il2cpp/KnightStylePanel.cs` & `android/OhMyMods.AndroidProbe.csproj`：将共享 `KnightStylePanel` 接入 Android 构建，桌面专用 `DrawSection`/`DrawPreview`/`Placeholder` 成员归入 `#if !ANDROID`（桌面 2.4.0/2.5.1 预处理逐字节一致）；新增 `#if ANDROID` 外观（`PrepareMobileState`、`MobileDecrementStyle`/`MobileIncrementStyle`/`MobileSpreadEvenly`/`MobileToggleAllReroll`/`MobileApply`/`MobileRefresh`），完整复用 `Online`/`HostAuthority`/`Refresh`/`Apply`/`IsStyleAvailable` 与设计 C rebaseline/revision 持久化语义。
+  - `android/PatchUI_MobileKnightStyleSection.cs`（新建）& `android/PatchUI_MobileProfessionMenu.cs`：在「职业」页末尾以纯 `MobileModPanel.{Info, Quantity, Step, Toggle}` 触控控件渲染六风格步进器、剩余名额、均分剩余、全部重洗、应用与重新扫描按钮；全部动作委托静态预分配，零 `GUI.Button`/`GUI.Box`/`GUI.enabled`/`GUI.color`。
+  - `android/MobileModPanel.cs` & `android/Probe.cs`：同步 `KnightStylePanel.SetSectionVisible` 生命周期（展开/折叠/切页/销毁/卸载）；`gameplay_features` 追加 `knight_style_panel`。
+  - **回应 Astra 2 项真实 P1**：
+    1. 换档同人数防误重派：在 `Probe.FarmCatsWorldLoaded`（`World.OnLevelLoaded`）与 `ProbeTicker.OnGUI` 非 `RunningGame` 出口均调用 `KnightStylePanel.SetSectionVisible(false)`，并在 `KnightStylePanel.MobileApply()` 再次调用 `ReadContext` 核对当前 `contextKey == _contextKey`，不匹配直接拒写并提示重新扫描；
+    2. 同进程卸载停绘门控：在 `Probe` 新增 `internal static volatile bool MelonActive`（`OnInitializeMelon` 置 `true`、`OnDeinitializeMelon` 置 `false`），`ProbeTicker.OnGUI` 检查 `!Probe.MelonActive` 时清可见性、取消手势、隐藏 `inputSurface` 并直接返回。
+  - `android/tests/Program.cs`：更新 `MobileModPanel.cs`/`PatchUI_MobileProfessionMenu.cs` 冻结哈希与 `gameplay_features` 断言，新增 `CheckM2U1Artifact` 锁定 `KnightStylePanelCore`/`KnightStylePanel`/`MobileKnightStyleSection`、省略 `DrawSection`、`SetSectionVisible` 全生命周期接线、`MobileApply -> ReadContext`、零直接 `GUI.*` 控件调用与 `327/316` owner 计数不变。
+- **Worker**：Codex `gpt-6.2-sol`（`high`，会话 `01a265d2-728d-7a92-968b-1d34dd90da7e`，经 rollout `turn_context` 核验）；Operator 精简「剩余名额」文案并落地 Astra 2 项 P1 修复与 IL 锁。
+- **独立只读对抗审查**：Codex `gpt-6.2-astra`（`high`，`sandbox=read-only`，会话 `01a265d9-8caa-7060-9cc7-f6f3545f1d83`，经 rollout `turn_context` 核验），独立确认桌面有效代码逐字节一致、37 项冻结哈希与 `327/316` owner 无变化；命中 2 项真实 P1（换档同人数滞留快照、同进程卸载后 `ProbeTicker.OnGUI` 仍可重新激活），均已最小修补并复验全绿。
+- **独立验证结果（修补后基于 `761fcc6`）**：
+  - Android Release 构建：`2.4.5`（SHA-256 `31930b82ee6a3b20ba1c1d1b29b824cd250c4d2bf75a991ebc6b20824c97ec36`）与 `2.4.0`（SHA-256 `2449b096b19be1c0a7d0bc96f59a0c3052bbfc6da83856ad803f73b59f4a213b`）均 **0 Error、仅 1 条基线既有警告**（`CS0649 FarmMailboxRuntime.ScaleMultiplierProvider`）。
+  - Android 全部 8 组宿主测试全绿：`AdapterTests` 2.4.5 **`2498/0`**、2.4.0 **`2483/0`**，`BoatTests` (`55/0`)、`CombatParameterTests` (`27/0`)、`CooldownTests` (`100/0`)、`DivineParameterTests` (`57/0`)、`PetProtectionTests` (`31 passed / 0 failed / 281 checks`)、`PopulationTests` (`106/0`)、`StaffTests` (`63/0`)。
+  - 桌面不退化纯编译（隔离插件目录）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**；`tests/knight-style-panel` **`44/0`**。
+  - 实编译产物精确重载传递式 ICall 扫描：Android 2.4.5 **`33/33`**（`0` 裁剪）、Android 2.4.0 **`33/33`**（`0` 裁剪）。
+- **验证边界声明**：本批完成双端编译、全部 Android 8 组宿主测试、`knight-style-panel` 回归、传递式 ICall 扫描及 Astra 独立审查 + 2 项 P1 修补复验；平板实机界面与触控实测可随路线 2 后续切片或单独热替换验收。
