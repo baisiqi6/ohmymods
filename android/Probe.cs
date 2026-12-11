@@ -7,6 +7,8 @@ using UnityEngine;
 namespace OhMyMods.AndroidProbe;
 public sealed class Probe : MelonMod
 {
+ private static bool nativeDetoursInitialized;
+ internal static volatile bool MelonActive;
  private bool setupAttempted;
 #if KTC_GAME_248 || KTC_GAME_250
  private int fastReadObjState;
@@ -47,7 +49,17 @@ public sealed class Probe : MelonMod
     throw new InvalidOperationException("Expected " + owner.ExpectedTargets + " targets for " + owner.Owner.FullName);
   }
   LoggerInstance.Msg("ANDROID_PROFESSION_COMBAT_REGISTERED owners="+professionOwners.Length+" sharedSource=true");
-  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread,defense_spacing,shieldwall_totem,ballista_bolt,special_tower_rebuild,wall_scatter_resume,musketeer_boarding,cross_biome_roles_shops,deadlands_powers,medieval_norse_powers,samurai_powers,cerberus_ghost_squads,cross_world_mounts,extension_island,mount_island,map_custom_icons,pet_dog_recall,static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key"
+  if (!nativeDetoursInitialized)
+  {
+   nativeDetoursInitialized = true;
+   KingdomEnhancedMod.NativeDetourHelper.ResolveTargets(
+    KingdomEnhancedMod.EntityUpdateDispatch.MoverTarget, KingdomEnhancedMod.EntityUpdateDispatch.ArcherTarget,
+    KingdomEnhancedMod.PatchCombatChaseGuard.ScannerTarget, KingdomEnhancedMod.PatchDivine_FriendlyTroll.ChargeTarget);
+   KingdomEnhancedMod.EntityUpdateDispatch.InstallNativeDetours();
+   KingdomEnhancedMod.PatchCombatChaseGuard.InstallNativeDetours();
+   KingdomEnhancedMod.PatchDivine_FriendlyTroll.InstallNativeDetours();
+  }
+  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread,defense_spacing,shieldwall_totem,ballista_bolt,special_tower_rebuild,wall_scatter_resume,musketeer_boarding,cross_biome_roles_shops,deadlands_powers,medieval_norse_powers,samurai_powers,cerberus_ghost_squads,cross_world_mounts,extension_island,mount_island,map_custom_icons,pet_dog_recall,static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel"
 #if KTC_GAME_248 || KTC_GAME_250
    + ",egypt_javelin,egypt_knight_squad"
 #endif
@@ -284,9 +296,12 @@ public sealed class Probe : MelonMod
   LoggerInstance.Msg("ANDROID_FARM_CATS_HOOKS_INSTALLED modernOwner=true");
   try { LoggerInstance.Msg($"OHMYMODS_GRAPHICS api={SystemInfo.graphicsDeviceType} device={SystemInfo.graphicsDeviceName} maxTexture={SystemInfo.maxTextureSize}"); }
   catch(Exception ex) { LoggerInstance.Warning("Graphics info unavailable: "+ex.Message); }
+  KingdomEnhancedMod.NativeDetourHelper.AndroidCallbacksEnabled = true;
+  MelonActive = true;
  }
  private static void FarmCatsWorldLoaded(Il2Cpp.World __instance)
  {
+  KingdomEnhancedMod.KnightStylePanel.SetSectionVisible(false);
   KingdomEnhancedMod.FleetGreekSquads.Clear();
   if(KingdomEnhancedMod.ModConfig.Enabled.Value&&KingdomEnhancedMod.ModConfig.FarmCatsEnabled.Value&&__instance!=null)
    KingdomEnhancedMod.PatchWorld_FarmCats.Schedule(__instance);
@@ -300,6 +315,9 @@ public sealed class Probe : MelonMod
  }
  public override void OnDeinitializeMelon()
  {
+  MelonActive = false;
+  KingdomEnhancedMod.KnightStylePanel.SetSectionVisible(false);
+  KingdomEnhancedMod.NativeDetourHelper.AndroidCallbacksEnabled = false;
   KingdomEnhancedMod.EntityUpdateDispatch.ResetForDeinitialize();
   try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { }
   // Clear platform callbacks, roster caches and transient fleet/mailbox/tax state.
@@ -410,7 +428,7 @@ public sealed class ProbeTicker : MonoBehaviour
  public void OnGUI()
  {
   if (renderFailed) return;
-  if (Il2Cpp.ProgramDirector.state!=Il2Cpp.ProgramDirector.State.RunningGame) { CancelGesture(); return; }
+  if (!Probe.MelonActive || Il2Cpp.ProgramDirector.state!=Il2Cpp.ProgramDirector.State.RunningGame) { KingdomEnhancedMod.KnightStylePanel.SetSectionVisible(false); CancelGesture(); return; }
   string stage="color"; Color oldColor=Color.white; var oldMatrix=GUI.matrix;
   var oldSkin=GUI.skin; var oldBackground=GUI.backgroundColor; var oldContent=GUI.contentColor;
   bool oldEnabled=GUI.enabled,oldChanged=GUI.changed;
@@ -455,8 +473,8 @@ public sealed class ProbeTicker : MonoBehaviour
    {
     GUI.color=GUI.backgroundColor=GUI.contentColor=Color.white;
     GUI.enabled=true;
-    panel.Draw(Layout);
    }
+   panel.Draw(Layout);
    stage="input surface"; inputSurface.Sync(gameObject,Layout,UiReady);
   }
   catch (Exception ex) { renderFailed=true; UiReady=false; CancelGesture(); MelonLogger.Error("OHMYMODS_FLOAT_RENDER_FAILED stage="+stage+" "+ex); }

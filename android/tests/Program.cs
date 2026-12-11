@@ -1019,8 +1019,8 @@ internal static class ProbeChecks
         Checks.Check(source.Contains("public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset();"), "wall Reset uses the actual injected component exit");
         Checks.Check(!source.Contains("LogHookCounts(populationApply)"), "combined Apply handlers are logged once after complete wall registration");
         Checks.Check(source.Contains("version=0.0.30 gameplay_features=")
-            && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key\""),
-            "probe appends entity_update_dispatch and heavy_shield_native_key to the existing 0.0.30 feature list");
+            && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel\""),
+            "probe appends knight_style_panel to the existing 0.0.30 feature list");
         string[] wallHandlers = { "LoadScopePatch", "ApplyToScenePatch", "AddWorkerPatch", "RemoveWorkerPatch", "AddWallPatch", "DestroyWallPatch", "ReplaceWallPatch", "WallDisablePatch", "WallUnsafePatch", "WallDamagePatch", "KingdomDisablePatch", "ShouldFleePatch", "WorkerDisablePatch" };
         foreach (string handler in wallHandlers)
             Checks.Check(source.Split("typeof(KingdomEnhancedMod.WallEngineersPatches." + handler + ")").Length - 1 == 1, "wall handler bound once: " + handler);
@@ -2267,13 +2267,13 @@ internal static class ArtifactChecks
             { "android/HoldBridges.cs", "982ad14e89afc8337a9b30b51dd0ccdddbeee9b7e3a1c21acf326fdec457c916" },
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
-            { "android/MobileModPanel.cs", "b277312953145b50c58a9b0fd94964c36e15e33ca653ce6c0f7582786d571b2d" },
+            { "android/MobileModPanel.cs", "4efe938fecb6985932162ab17cba4ef361d4ff3ed698360b07d3deb5986d3cfa" },
             { "android/MobilePlayerMenu.cs", "96ed3bc708f9df97e83fb117bbf7ed4f66409ef1b747317ff8cab6aa25d9179a" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "76fcfa9a2201e9ef86ec9945e4a5d2f6d5478c3d5c774c873630c20d4eeb8c2e" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "ba2b1c16480901029e5f7a8e3f50dfdcd91f13caca2fcbd4fac7f7dc9269fb7f" },
-            { "android/PatchUI_MobileProfessionMenu.cs", "ca40e71f3e43b632861f964736c2c3bd435227ea71391cec78c3e0fb3faca352" },
+            { "android/PatchUI_MobileProfessionMenu.cs", "0c78fbae38be3e488be75ebcd73aba069b2ecab0a9c782a606577b6575ce66fa" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
             { "android/PanelGesture.cs", "51071fefbc1a1ab4b8f23ee84bf10925c325d8414400b9ed186af238c136e97b" },
             { "android/PatchDivine_StaffCooldown.cs", "fed3aa92423d4cada13071dde8e04f8a4a2b49c6379220a0bf216b908aa74cda" },
@@ -2691,15 +2691,13 @@ internal static class ArtifactChecks
         var registration = FindNestedType(reader, installer, "Registration");
         var registrationConstructor = registration.IsNil ? default : reader.GetTypeDefinition(registration)
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
-        int expectedOwnerCount = hasLurkerHooks ? 331 : 320;
-        Checks.Check(!registrationConstructor.IsNil && instructions.Count(i => i.OpCode == OpCodes.Newobj
-                && i.OperandToken == MetadataTokens.GetToken(registrationConstructor)) == expectedOwnerCount,
-            "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
+        int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
+            && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
         foreach (var (hook, expectedTargets, newInteropOnly) in new[]
         {
             ("EntityUpdateDispatch+MoverWorldBoundary", 1, false),
             ("EntityUpdateDispatch+KnightUpdate", 1, false),
-            ("EntityUpdateDispatch+ArcherUpdate", 1, false),
+            ("EntityUpdateDispatch+ArcherCacheBoundary", 1, false),
             ("HeavyShieldStealerIntent", 1, false),
             ("HeavyShieldStealerTrigger", 1, false),
             ("HeavyShieldBanner+ActivateObserver", 1, false),
@@ -2734,7 +2732,6 @@ internal static class ArtifactChecks
             ("PatchPerformance_SpatialTargeting+DeregisterLowPriority", 1, false),
             ("PatchPerformance_SpatialTargeting+LootQuery", 1, false),
             ("PatchPerformance_ToolAssignment", 1, false),
-            ("PatchCombatChaseGuard+ScannerRefreshPatch", 1, false),
             ("PatchCombatChaseGuard+BerserkerUpdatePatch", 1, false),
             ("PatchCombatChaseGuard+NinjaUpdatePatch", 1, false),
             ("PatchCombatChaseGuard+BerserkerEnablePatch", 1, false),
@@ -2784,7 +2781,6 @@ internal static class ArtifactChecks
             ("PatchDivine_FriendlyTroll+EnemyBlueprintInstantiatePatch", 1, false),
             ("PatchDivine_FriendlyTroll+TrollApplyDataPatch", 1, false),
             ("PatchDivine_FriendlyTroll+TrollAuthorityPatch", 1, false),
-            ("PatchDivine_FriendlyTroll+ChargeCallerPatch", 1, false),
             ("PatchDivine_FriendlyTroll+PriorityTargetPatch", 1, false),
             ("FriendlyTrollDisguise+PriorityReselectPatch", 1, false),
             ("FriendlyTrollDisguise+LowPriorityReselectPatch", 1, false),
@@ -3074,6 +3070,8 @@ internal static class ArtifactChecks
         CheckM2F2Artifact(pe, reader, hasLurkerHooks);
         CheckM2H1Artifact(pe, reader, probeTicker);
         CheckM2H2Artifact(pe, reader, probe, probeTicker, hasLurkerHooks, ownerNames);
+        CheckM2PArtifact(pe, reader, probe, ownerNames);
+        CheckM2U1Artifact(pe, reader, probe, probeTicker, hasLurkerHooks, ownerCount);
         var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
         var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
         Checks.Check(!taxCoinFlight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(taxCoinFlight))
@@ -3264,19 +3262,17 @@ internal static class ArtifactChecks
                     method, callee, mod + "." + target),
                 method + " calls " + target + "::" + callee);
 
-        // On Android/LemonLoader, Il2CppDetourMethodPatcher.DetourTo accumulates static
-        // DelegateCache + MonoMod DetourCache entries per Patch/Unpatch cycle; keep Mover
-        // lazy-installed at most once per active Melon lifecycle and clear caches on level load.
+        // Level loads clear caches without cycling any hook on the hot-path targets.
         var moverBoundary = FindNestedType(reader, dispatch, "MoverWorldBoundary");
         Checks.Check(!moverBoundary.IsNil
                 && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(moverBoundary),
                     "Postfix", "ClearUpdateCaches", mod + ".PatchArcher_Options"),
             "MoverWorldBoundary.Postfix clears PatchArcher_Options update caches");
         Checks.Check(!moverBoundary.IsNil
-                && !BodyCallsMethod(pe, reader, reader.GetTypeDefinition(moverBoundary),
-                    "Postfix", "Unpatch", "HarmonyLib.Harmony"),
+                && !BodyCallsTarget(pe, reader, reader.GetTypeDefinition(moverBoundary),
+                    "Postfix", "HarmonyLib.Harmony", "Unpatch"),
             "Android MoverWorldBoundary.Postfix avoids Harmony.Unpatch detour-cache accumulation");
-        Checks.Check(reader.GetTypeDefinition(dispatch).GetMethods()
+        Checks.Check(!dispatch.IsNil && reader.GetTypeDefinition(dispatch).GetMethods()
                 .All(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) != "ReleaseEmptyIl2CppDetour"),
             "Android EntityUpdateDispatch omits ReleaseEmptyIl2CppDetour");
 
@@ -3296,21 +3292,166 @@ internal static class ArtifactChecks
         foreach (var (name, target, method) in new[]
         {
             ("MoverWorldBoundary", "Managers", "OnLevelLoaded"),
-            ("KnightUpdate", "Knight", "Update"),
-            ("ArcherUpdate", "Archer", "Update")
+            ("KnightUpdate", "Knight", "Update")
         })
         {
             var owner = FindNestedType(reader, dispatch, name);
             Checks.Check(!owner.IsNil && HasClassHarmonyPatchTarget(reader, reader.GetTypeDefinition(owner), target, method),
                 name + " targets " + target + "." + method);
         }
-        Checks.Check(!ownerNames.Where(name => name.StartsWith(mod + ".", StringComparison.Ordinal)).Any(name =>
+    }
+
+    private static void CheckM2PArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe,
+        HashSet<string> ownerNames)
+    {
+        const string mod = "KingdomEnhancedMod";
+        const string nativeHook = "MelonLoader.NativeUtils.NativeHook`1";
+        var helper = FindType(reader, mod, "NativeDetourHelper");
+        Checks.Check(!helper.IsNil, "artifact links NativeDetourHelper");
+        var tryInstall = helper.IsNil ? default : reader.GetTypeDefinition(helper).GetMethods().FirstOrDefault(handle =>
+            reader.GetString(reader.GetMethodDefinition(handle).Name) == "TryInstall");
+        Checks.Check(!tryInstall.IsNil && IlInstructionReader.Read(
+                pe.GetMethodBody(reader.GetMethodDefinition(tryInstall).RelativeVirtualAddress).GetILBytes(),
+                "NativeDetourHelper::TryInstall").Any(instruction =>
+        {
+            if (instruction.OpCode != OpCodes.Newobj) return false;
+            var token = MetadataTokens.EntityHandle(instruction.OperandToken);
+            if (token.Kind != HandleKind.MemberReference) return false;
+            var constructor = reader.GetMemberReference((MemberReferenceHandle)token);
+            if (constructor.Parent.Kind != HandleKind.TypeSpecification) return false;
+            var signature = reader.GetBlobReader(reader.GetTypeSpecification((TypeSpecificationHandle)constructor.Parent).Signature);
+            return signature.ReadByte() == 0x15 && signature.ReadByte() == 0x12
+                && TypeName(reader, signature.ReadTypeHandle()) == nativeHook;
+        }), "NativeDetourHelper.TryInstall constructs MelonLoader NativeHook<T>");
+        Checks.Check(!reader.TypeReferences.Any(handle =>
+                TypeName(reader, handle) == "BepInEx.Unity.IL2CPP.Hook.INativeDetour"),
+            "Android artifact omits the BepInEx INativeDetour reference");
+
+        foreach (var (owner, callee) in new[]
+        {
+            ("NativeDetourHelper", "ResolveTargets"),
+            ("EntityUpdateDispatch", "InstallNativeDetours"),
+            ("PatchCombatChaseGuard", "InstallNativeDetours"),
+            ("PatchDivine_FriendlyTroll", "InstallNativeDetours")
+        })
+            Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
+                    "OnInitializeMelon", callee, mod + "." + owner),
+                "Probe.OnInitializeMelon calls " + owner + "::" + callee);
+
+        foreach (string lifecycle in new[] { "OnInitializeMelon", "OnDeinitializeMelon" })
+            Checks.Check(!probe.IsNil && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(probe),
+                    lifecycle, mod + ".NativeDetourHelper", "set_AndroidCallbacksEnabled"),
+                "Probe." + lifecycle + " controls the process-wide hooks' Android callback gate");
+        foreach (var (ownerName, callback) in new[]
+        {
+            ("EntityUpdateDispatch", "RunMoverUpdate"), ("EntityUpdateDispatch", "RunArcherUpdate"),
+            ("PatchCombatChaseGuard", "ScannerRefreshCallback"), ("PatchDivine_FriendlyTroll", "FindPriorityCallback")
+        })
+        {
+            var owner = FindType(reader, mod, ownerName);
+            Checks.Check(!owner.IsNil && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(owner),
+                    callback, mod + ".NativeDetourHelper", "get_AndroidCallbacksEnabled"),
+                ownerName + "::" + callback + " respects the Android callback gate");
+        }
+        // Every native entry must keep an outer catch handler so managed exceptions cannot cross ARM64 native frames.
+        foreach (var (ownerName, callback) in new[]
+        {
+            ("EntityUpdateDispatch", "MoverUpdateCallback"), ("EntityUpdateDispatch", "ArcherUpdateCallback"),
+            ("PatchCombatChaseGuard", "ScannerRefreshCallback"), ("PatchDivine_FriendlyTroll", "FindPriorityCallback")
+        })
+        {
+            var owner = FindType(reader, mod, ownerName);
+            var methodHandle = owner.IsNil ? default : reader.GetTypeDefinition(owner).GetMethods()
+                .FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == callback);
+            Checks.Check(!methodHandle.IsNil && pe.GetMethodBody(reader.GetMethodDefinition(methodHandle).RelativeVirtualAddress)
+                    .ExceptionRegions.Any(region => region.Kind == ExceptionRegionKind.Catch),
+                ownerName + "::" + callback + " has an outer catch boundary for ARM64 native callbacks");
+        }
+        var friendlyTroll = FindType(reader, mod, "PatchDivine_FriendlyTroll");
+        Checks.Check(!friendlyTroll.IsNil && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(friendlyTroll),
+                "FindPriorityCallback", "System.Runtime.InteropServices.Marshal", "WriteIntPtr"),
+            "PatchDivine_FriendlyTroll::FindPriorityCallback clears out target pointer on fail-closed/exception exit");
+
+        foreach (var (outer, retired) in new[]
+        {
+            ("EntityUpdateDispatch", "ArcherUpdate"),
+            ("PatchCombatChaseGuard", "ScannerRefreshPatch"),
+            ("PatchDivine_FriendlyTroll", "ChargeCallerPatch")
+        })
+            Checks.Check(FindNestedType(reader, FindType(reader, mod, outer), retired).IsNil
+                    && !ownerNames.Contains(mod + "." + outer + "+" + retired),
+                "artifact and ResolveOwners omit retired Harmony owner " + outer + "+" + retired);
+
+        var dispatch = FindType(reader, mod, "EntityUpdateDispatch");
+        var boundary = FindNestedType(reader, dispatch, "ArcherCacheBoundary");
+        Checks.Check(!boundary.IsNil && HasClassHarmonyPatchTarget(reader, reader.GetTypeDefinition(boundary),
+                "Il2Cpp.Archer,", "OnDisable"), "ArcherCacheBoundary targets Archer.OnDisable");
+
+        var registeredOwners = ownerNames.Where(name => name.StartsWith(mod + ".", StringComparison.Ordinal)).Select(name =>
         {
             string[] parts = name[(mod.Length + 1)..].Split('+');
             var owner = FindType(reader, mod, parts[0]);
             for (int i = 1; i < parts.Length; i++) owner = FindNestedType(reader, owner, parts[i]);
-            return !owner.IsNil && HasClassHarmonyPatchTarget(reader, reader.GetTypeDefinition(owner), "Il2Cpp.Mover,", "Update");
-        }), "ResolveOwners leaves Mover.Update for on-demand installation");
+            return owner;
+        }).Where(owner => !owner.IsNil).ToArray();
+        foreach (var (type, method) in new[]
+        {
+            ("Mover", "Update"), ("Archer", "Update"), ("Scanner", "Refresh"), ("Troll", "FindPriorityChargeTarget")
+        })
+            Checks.Check(!registeredOwners.Any(owner => HasClassHarmonyPatchTarget(reader,
+                    reader.GetTypeDefinition(owner), "Il2Cpp." + type + ",", method)),
+                "ResolveOwners leaves " + type + "." + method + " to the raw native detour");
+    }
+
+    private static void CheckM2U1Artifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe,
+        TypeDefinitionHandle probeTicker, bool hasLurkerHooks, int ownerCount)
+    {
+        const string mod = "KingdomEnhancedMod";
+        const string android = "OhMyMods.AndroidProbe";
+        const string panelType = mod + ".KnightStylePanel";
+        var panel = FindType(reader, mod, "KnightStylePanel");
+        var section = FindType(reader, android, "MobileKnightStyleSection");
+        Checks.Check(!FindType(reader, mod, "KnightStylePanelCore").IsNil, "Android artifact links KnightStylePanelCore");
+        Checks.Check(!panel.IsNil, "Android artifact links KnightStylePanel");
+        Checks.Check(!section.IsNil, "Android artifact links MobileKnightStyleSection");
+        Checks.Check(!panel.IsNil && !reader.GetTypeDefinition(panel).GetMethods().Any(handle =>
+                reader.GetString(reader.GetMethodDefinition(handle).Name) == "DrawSection"),
+            "Android KnightStylePanel omits desktop DrawSection");
+
+        var profession = FindType(reader, android, "MobileProfessionMenu");
+        Checks.Check(!profession.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(profession),
+                "Draw", "Draw", android + ".MobileKnightStyleSection"),
+            "MobileProfessionMenu.Draw renders MobileKnightStyleSection");
+        var mobilePanel = FindType(reader, android, "MobileModPanel");
+        foreach (string method in new[] { "Draw", "Dispose" })
+            Checks.Check(!mobilePanel.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(mobilePanel),
+                    method, "SetSectionVisible", panelType),
+                "MobileModPanel." + method + " synchronizes KnightStylePanel visibility");
+        foreach (string method in new[] { "OnDeinitializeMelon", "FarmCatsWorldLoaded" })
+            Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
+                    method, "SetSectionVisible", panelType),
+                "Probe." + method + " clears KnightStylePanel visibility");
+        Checks.Check(!probeTicker.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probeTicker),
+                "OnGUI", "SetSectionVisible", panelType),
+            "ProbeTicker.OnGUI clears KnightStylePanel visibility outside active gameplay");
+        Checks.Check(!panel.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(panel),
+                "MobileApply", "ReadContext", panelType),
+            "KnightStylePanel.MobileApply re-checks contextKey before applying");
+
+        if (!section.IsNil)
+        {
+            var definition = reader.GetTypeDefinition(section);
+            var members = BodyReferencedMembers(pe, reader, definition);
+            foreach (var nested in definition.GetNestedTypes())
+                members.UnionWith(BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(nested)));
+            foreach (string member in new[] { "Button", "Box", "set_enabled", "set_color" })
+                Checks.Check(!members.Contains("UnityEngine.GUI::" + member),
+                    "MobileKnightStyleSection avoids direct GUI." + member + " calls");
+        }
+
+        int expectedOwnerCount = hasLurkerHooks ? 329 : 318;
+        Checks.Check(ownerCount == expectedOwnerCount,
+            "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
     }
 
     private static void CheckM2F2Artifact(PEReader pe, MetadataReader reader, bool hasLurkerHooks)

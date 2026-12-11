@@ -121,6 +121,15 @@ internal static class SamuraiChoreoMotion
     internal static int ActiveCount => TripsByOwner.Count;
     internal static bool HasActiveYields => TripsByMover.Count != 0;
 
+#if IL2CPP && (BIE || ANDROID)
+    internal static bool TryGetTrackedMover(IntPtr pointer, out Mover mover)
+    {
+        bool tracked = TripsByMover.TryGetValue(pointer.ToInt64(), out var trip);
+        mover = trip?.Mover;
+        return tracked;
+    }
+#endif
+
     /// <summary>身份校验后的活动行程（实例号复用/owner 不符时为 null）。</summary>
     internal static Trip ActiveTrip(Knight knight)
     {

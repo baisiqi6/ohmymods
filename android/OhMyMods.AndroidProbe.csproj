@@ -61,6 +61,7 @@
     <Compile Include="MobileGenerationMenu.cs" />
     <Compile Include="MobileVegetationMenu.cs" />
     <Compile Include="PatchUI_MobileProfessionMenu.cs" />
+    <Compile Include="PatchUI_MobileKnightStyleSection.cs" />
     <Compile Include="Patch_EconomyAutoRestockMenu.cs" />
     <Compile Include="PatchAndroid_ProfessionPoolLifecycle.cs" />
     <Compile Include="MobileModPanel.cs" />
@@ -250,6 +251,7 @@
     <Compile Include="../il2cpp/PatchRoles_GreekFireAssets.cs" Link="Shared/PatchRoles_GreekFireAssets.cs" />
     <Compile Include="../il2cpp/PatchRoles_HeavyShieldArt.cs" Link="Shared/PatchRoles_HeavyShieldArt.cs" />
     <Compile Include="../il2cpp/PatchRoles_KnightStyle.cs" Link="Shared/PatchRoles_KnightStyle.cs" />
+    <Compile Include="../il2cpp/KnightStylePanel.cs" Link="Shared/KnightStylePanel.cs" />
     <Compile Include="../il2cpp/PatchRoles_Ninja.cs" Link="Shared/PatchRoles_Ninja.cs" />
     <Compile Include="../il2cpp/PatchRoles_NorseSquad.cs" Link="Shared/PatchRoles_NorseSquad.cs" />
     <Compile Include="../il2cpp/PatchRoles_Worker.cs" Link="Shared/PatchRoles_Worker.cs" />
@@ -287,6 +289,7 @@
     <Compile Include="../il2cpp/ShopCleanupQueue.cs" Link="Shared/ShopCleanupQueue.cs" />
     <Compile Include="../il2cpp/SquadFollowGuard.cs" Link="Shared/SquadFollowGuard.cs" />
     <Compile Include="../il2cpp/EntityUpdateDispatch.cs" Link="Shared/EntityUpdateDispatch.cs" />
+    <Compile Include="../il2cpp/NativeDetourHelper.cs" Link="Shared/NativeDetourHelper.cs" />
     <Compile Include="../il2cpp/SquadRosterSnapshot.cs" Link="Shared/SquadRosterSnapshot.cs" />
     <Compile Include="../il2cpp/PopulationCounts.cs" Link="Shared/PopulationCounts.cs" />
     <Compile Include="compat/DiagnosticGlobalAliases.cs" Link="Shared/DiagnosticGlobalAliases.cs" />

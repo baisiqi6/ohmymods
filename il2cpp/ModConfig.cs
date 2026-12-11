@@ -19,6 +19,8 @@ public static class ModConfig
         => PatchDivine_HermesHeadwear.OnSettingsChanged();
 
     public static ConfigEntry<bool> Enabled;
+    public static ConfigEntry<bool> Physics2DMultithreadingEnabled;
+    public static ConfigEntry<bool> FrameWatchDetailedProbe;
     public static ConfigEntry<bool> InfiniteMoney;
     public static ConfigEntry<int> NativeGemChestBonus;
     public static ConfigEntry<bool> InfiniteSteedStamina;
@@ -79,6 +81,10 @@ public static class ModConfig
     {
         Enabled = config.Bind("General", "Enabled", true,
             "总开关：关闭后所有 patch 走原版逻辑");
+        Physics2DMultithreadingEnabled = config.Bind("Performance", "Physics2DMultithreading", true,
+            "Windows 2.5.x：启用 Box2D 多线程物理与碰撞优化（大幅提升后期与夜战帧率）；关闭后即时恢复原版物理设置");
+        FrameWatchDetailedProbe = config.Bind("Diagnostics", "FrameWatchDetailedProbe", false,
+            "高级诊断：开启逐方法 FrameWatch 详细耗时/分配探针（默认关闭以节省约 0.5–1.0 ms/帧）");
 
         InfiniteMoney = config.Bind("Economy", "InfiniteMoney", false,
             "无限金币：开启后玩家金币用不完");

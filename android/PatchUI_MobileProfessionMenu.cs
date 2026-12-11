@@ -80,6 +80,7 @@ internal static class MobileProfessionMenu
         panel.Toggle("希腊随从火矢爆发", ModConfig.ArcherImpactEnabled.Value,
             "随从火矢以半径 0.25、一次 1 点范围伤害替代灼烧；直击不叠加，同轮散射去重。关闭恢复原版。",
             ToggleImpact);
+        MobileKnightStyleSection.Draw(panel);
     }
 
     // ---- 点按动作：唯一写入点。每个动作恰好一次真实 entry 写 + 一次回执 + 一次 Save；

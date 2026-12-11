@@ -239,24 +239,30 @@ internal sealed class KnightStylePanelCore
 internal static class KnightStylePanel
 {
     private const int StyleCount = KnightStylePanelCore.StyleCount;
+#if !ANDROID
     private const float RowHeight = 36f;
     private const float RowControlHeight = 30f;
     private const float PreviewWidth = 44f, PreviewHeight = 30f;
+#endif
 
     private static readonly string[] StyleNames = { "中世纪", "死地", "幕府", "希腊", "北境", "埃及" };
     private static readonly string[] StyleKeys = { "medieval", "deadlands", "shogun", "greece", "norse", "egypt" };
 
+#if !ANDROID
     // 缺预览资产时的纯色占位（SetPreview 可随时替换为真实风格帧）
     private static readonly Color[] PlaceholderColors =
     {
         new Color(0.85f, 0.72f, 0.42f), new Color(0.55f, 0.35f, 0.72f), new Color(0.80f, 0.28f, 0.28f),
         new Color(0.36f, 0.63f, 0.85f), new Color(0.62f, 0.85f, 0.92f), new Color(0.90f, 0.74f, 0.30f),
     };
+#endif
 
     private static readonly KnightStylePanelCore Core = new KnightStylePanelCore();
     private static readonly Texture2D[] Previews = new Texture2D[StyleCount];
+#if !ANDROID
     private static GUIContent _measureContent;
     private static Texture2D[] _placeholders;
+#endif
     private static bool _sectionVisible, _needsRefresh = true, _refreshed, _allReroll;
     private static bool _hasBinding, _contextUnresolved = true;
     private static string _blocked, _status, _contextKey;
@@ -312,6 +318,101 @@ internal static class KnightStylePanel
         for (int i = 0; i < StyleCount; i++) Previews[i] = null;
     }
 
+#if ANDROID
+    internal readonly struct MobileState
+    {
+        internal readonly bool SectionDisabled, Ready, AllReroll;
+        internal readonly int PoolCount;
+        internal readonly string Badge, Subtitle, Pool, Footer;
+
+        internal MobileState(bool sectionDisabled, bool ready, bool allReroll, int poolCount,
+            string badge, string subtitle, string pool, string footer)
+        {
+            SectionDisabled = sectionDisabled;
+            Ready = ready;
+            AllReroll = allReroll;
+            PoolCount = poolCount;
+            Badge = badge;
+            Subtitle = subtitle;
+            Pool = pool;
+            Footer = footer;
+        }
+    }
+
+    internal static MobileState PrepareMobileState()
+    {
+        bool online = Online();
+        bool host = HostAuthority();
+        if (!online && host && _needsRefresh) Refresh();
+        bool sectionDisabled = !host || online;
+        bool ready = !sectionDisabled && _refreshed && _blocked == null;
+
+        string badge = _refreshed ? "已确认 " + ConfirmedTotal() + " / 骑士 " + _scanKnights : "未就绪";
+        int defaultStyle = ResolveCurrentDefaultStyle();
+        string subtitle = "六行 + 剩余池 = 本岛可分配骑士（tag=Knight）；+ 仅池内可取、− 仅本行有数可退。点「应用」时剩余全部归入"
+            + StyleNames[defaultStyle] + "。";
+
+        int poolCount = Core.Pool;
+        string pool = poolCount.ToString(CultureInfo.InvariantCulture);
+        if (_hudKnights >= 0 && _hudKnights != _scanKnights)
+            pool += "（HUD 骑士 " + _hudKnights.ToString(CultureInfo.InvariantCulture) + "，刷新时差）";
+
+        string footer;
+        if (!host) footer = "客机不可用：身份与表现由主机同步。";
+        else if (online) footer = "联机模式暂不开放（单机/本地主机专用）。";
+        else if (_blocked != null) footer = _blocked;
+        else if (_status != null) footer = _status;
+        else footer = "应用后立即生效并复用既有风格表现；写入发生在下一次原生保存（保存前退出=本会话内有效）。";
+
+        return new MobileState(sectionDisabled, ready, _allReroll, poolCount, badge, subtitle, pool, footer);
+    }
+
+    internal static int MobileStyleCount => StyleCount;
+    internal static string MobileStyleName(int style) => StyleNames[style];
+    internal static int MobileStyleTarget(int style) => Core.Target(style);
+    internal static bool MobileIsStyleAvailable(int style) => PatchRoles_KnightStyle.IsStyleAvailable(style);
+
+    internal static void MobileDecrementStyle(int style)
+    {
+        if (!Online() && HostAuthority()) Core.Remove(style);
+    }
+
+    internal static void MobileIncrementStyle(int style)
+    {
+        if (!Online() && HostAuthority() && PatchRoles_KnightStyle.IsStyleAvailable(style)) Core.Add(style);
+    }
+
+    internal static void MobileSpreadEvenly()
+    {
+        if (!Online() && HostAuthority() && _refreshed && _blocked == null && Core.Pool > 0)
+            Core.SpreadEvenly(PatchRoles_KnightStyle.IsStyleAvailable);
+    }
+
+    internal static void MobileToggleAllReroll()
+    {
+        if (!Online() && HostAuthority() && _refreshed && _blocked == null) _allReroll = !_allReroll;
+    }
+
+    internal static void MobileApply()
+    {
+        if (Online() || !HostAuthority() || !_refreshed || _blocked != null) return;
+        ReadContext(out string currentContext, out bool currentBinding, out _);
+        if (!currentBinding || !string.Equals(currentContext, _contextKey, StringComparison.Ordinal))
+        {
+            _status = "当前存档或岛屿已切换，请重新扫描后再应用。";
+            _needsRefresh = true;
+            return;
+        }
+        Apply();
+    }
+
+    internal static void MobileRefresh()
+    {
+        if (!Online() && HostAuthority()) Refresh();
+    }
+
+#endif
+#if !ANDROID
     // ------------------------------------------------------------------ 绘制
 
     internal static void DrawSection(ref float y, float width, GUIStyle card, GUIStyle label, GUIStyle muted,
@@ -453,6 +554,7 @@ internal static class KnightStylePanel
         }
     }
 
+#endif
     // ------------------------------------------------------------------ 刷新与门槛
 
     /// <summary>

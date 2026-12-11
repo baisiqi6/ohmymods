@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+#if IL2CPP && (BIE || ANDROID)
+using System.Runtime.InteropServices;
+#endif
 using HarmonyLib;
 using UnityEngine;
 
@@ -31,6 +34,17 @@ internal static class PatchCombatChaseGuard
 
     private static readonly Dictionary<IntPtr, ActorState> Actors = new();
     private static readonly Dictionary<IntPtr, ActorState> Scanners = new();
+#if IL2CPP && (BIE || ANDROID)
+    private static readonly Dictionary<IntPtr, Scanner> ScannerCache = new();
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void ScannerRefreshNative(IntPtr instance, byte forceRefresh, IntPtr methodInfo);
+
+    internal static readonly NativeDetourHelper.Target ScannerTarget =
+        new(typeof(Scanner), nameof(Scanner.Refresh), typeof(void), typeof(bool));
+    private static ScannerRefreshNative _origScannerRefresh;
+    private static bool _scannerInstallAttempted;
+#endif
     private static IntPtr CurrentWorld, CurrentRoot;
 #if IL2CPP
     private static (int Frame, Il2CppFastRead.NetworkStamp Network, World World, Transform Root, Kingdom Kingdom) ContextStamp;
@@ -57,6 +71,9 @@ internal static class PatchCombatChaseGuard
     internal static void Clear()
     {
         Actors.Clear(); Scanners.Clear();
+#if IL2CPP && (BIE || ANDROID)
+        ScannerCache.Clear();
+#endif
         CurrentWorld = CurrentRoot = IntPtr.Zero;
 #if IL2CPP
         ContextStamp = default;
@@ -214,7 +231,16 @@ internal static class PatchCombatChaseGuard
         if (Actors.TryGetValue(state.ActorKey, out var actor) && ReferenceEquals(actor, state))
             Actors.Remove(state.ActorKey);
         foreach (var key in state.ScannerKeys)
-            if (Scanners.TryGetValue(key, out var owner) && ReferenceEquals(owner, state)) Scanners.Remove(key);
+            UnbindScanner(state, key);
+    }
+
+    private static void UnbindScanner(ActorState state, IntPtr key)
+    {
+        if (!Scanners.TryGetValue(key, out var owner) || !ReferenceEquals(owner, state)) return;
+        Scanners.Remove(key);
+#if IL2CPP && (BIE || ANDROID)
+        ScannerCache.Remove(key);
+#endif
     }
 
     internal static void Release(Component actor)
@@ -229,6 +255,9 @@ internal static class PatchCombatChaseGuard
             || !Same(scanner.observer, state.ActorTransform)) return;
         if (!state.ScannerKeys.Contains(key)) state.ScannerKeys.Add(key);
         Scanners[key] = state;
+#if IL2CPP && (BIE || ANDROID)
+        ScannerCache[key] = scanner;
+#endif
     }
 
     private static ActorState Ensure(Component actor, Berserker b, Ninja n, out Transform root, out Kingdom kingdom)
@@ -270,7 +299,7 @@ internal static class PatchCombatChaseGuard
             {
                 IntPtr key = state.ScannerKeys[i];
                 if (key == frontKey || key == behindKey || key == rangeKey) continue;
-                if (Scanners.TryGetValue(key, out var old) && ReferenceEquals(old, state)) Scanners.Remove(key);
+                UnbindScanner(state, key);
                 state.ScannerKeys.RemoveAt(i);
             }
             state.FrontScannerKey = frontKey;
@@ -458,7 +487,13 @@ internal static class PatchCombatChaseGuard
     internal static void Filter(Scanner scanner)
     {
         if (Scanners.Count == 0 || ReferenceEquals(scanner, null) ||
-            !Scanners.TryGetValue(scanner.Pointer, out var state) || state.Filtering) return;
+            !Scanners.TryGetValue(scanner.Pointer, out var state)) return;
+        Filter(scanner, state);
+    }
+
+    private static void Filter(Scanner scanner, ActorState state)
+    {
+        if (state.Filtering) return;
         if (!Present(scanner)) return;
         if (scanner._numFiltered == 0) return;
         if (TimeScale() <= 0f) return; // Context's false result on pause must not retire actor state.
@@ -469,7 +504,10 @@ internal static class PatchCombatChaseGuard
         { Forget(state); return; }
         if (!Owns(state, scanner, actorTransform))
         {
-            Scanners.Remove(scanner.Pointer); state.ScannerKeys.Remove(scanner.Pointer); return;
+            IntPtr key = scanner.Pointer;
+            UnbindScanner(state, key);
+            state.ScannerKeys.Remove(key);
+            return;
         }
         if (!Autonomous(state)) return;
         var values = scanner._filtered;
@@ -636,6 +674,42 @@ internal static class PatchCombatChaseGuard
     private static bool IsDaytime(Kingdom kingdom) => kingdom.isDaytime;
 #endif
 
+#if IL2CPP && (BIE || ANDROID)
+    internal static void InstallNativeDetours()
+    {
+        if (_scannerInstallAttempted) return;
+        _scannerInstallAttempted = true;
+        NativeDetourHelper.TryInstall<ScannerRefreshNative>(ScannerTarget, ScannerRefreshCallback, out _origScannerRefresh);
+    }
+
+    private static void ScannerRefreshCallback(IntPtr instance, byte forceRefresh, IntPtr methodInfo)
+    {
+#if ANDROID
+        try
+        {
+            if (_origScannerRefresh == null) return;
+            _origScannerRefresh(instance, forceRefresh, methodInfo);
+            if (!NativeDetourHelper.AndroidCallbacksEnabled) return;
+            if (!Scanners.TryGetValue(instance, out var state)) return;
+            Filter(ScannerCache[instance], state);
+        }
+        catch (Exception e)
+        {
+            // Managed exceptions cannot cross the native ARM64 callback boundary.
+            try { Error(e); } catch { }
+        }
+#else
+        _origScannerRefresh(instance, forceRefresh, methodInfo);
+        if (!Scanners.TryGetValue(instance, out var state)) return;
+
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ChaseGuard);
+        try { Filter(ScannerCache[instance], state); }
+        catch (Exception e) { Error(e); }
+#endif
+    }
+#endif
+
+#if !IL2CPP || (!BIE && !ANDROID)
     [HarmonyPatch(typeof(Scanner), nameof(Scanner.Refresh), new Type[] { typeof(bool) })]
     private static class ScannerRefreshPatch
     {
@@ -647,6 +721,7 @@ internal static class PatchCombatChaseGuard
             try { Filter(__instance); } catch (Exception e) { Error(e); }
         }
     }
+#endif
     [HarmonyPatch(typeof(Berserker), nameof(Berserker.Update))]
     private static class BerserkerUpdatePatch
     {

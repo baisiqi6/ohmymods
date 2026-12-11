@@ -93,6 +93,10 @@ public static class PatchEconomy_BankAssistants
     // Greek calibration follows the controller, independent of slot and source banker height.
     private static readonly float[] GreekVisualScaleY = new float[AssistantSlotCount];
     private static readonly Pool[] Pools = new Pool[AssistantSlotCount];
+#if IL2CPP
+    private static readonly (IntPtr ActorPtr, IntPtr PoolPtr, IntPtr PrefabPtr, IntPtr ListPtr, int Version, int Size)[]
+        AtlasVisualProof = new (IntPtr, IntPtr, IntPtr, IntPtr, int, int)[AssistantSlotCount];
+#endif
     private static readonly IntPtr[] OwnedPoolPointers = new IntPtr[AssistantSlotCount];
     private static readonly IntPtr[] RegisteredPoolManagers = new IntPtr[AssistantSlotCount];
     private static readonly IntPtr[] RegisteredSyncPairs = new IntPtr[AssistantSlotCount];
@@ -781,21 +785,28 @@ public static class PatchEconomy_BankAssistants
     /// </summary>
     private static bool IsAtlasVisualActor(int slot, GameObject actor)
     {
-        if (!BankAssistantHotRead.Live(actor) || slot < 0 || slot >= AssistantSlotCount) return false;
-        if (!BankAssistantHotRead.Active(actor)) return false;
-        GameObject prefab = GetPrefab(slot);
-        if (!BankAssistantHotRead.Live(prefab) || actor.Pointer == prefab.Pointer) return false;
+        if ((uint)slot >= AssistantSlotCount) return false;
+#if IL2CPP
+        bool verified = false;
+#endif
         try
         {
+            if (!BankAssistantHotRead.Live(actor) || !BankAssistantHotRead.Active(actor)) return false;
+            GameObject prefab = GetPrefab(slot);
+            if (!BankAssistantHotRead.Live(prefab) || actor.Pointer == prefab.Pointer) return false;
             Pool pool = GetRegisteredPool(slot);
             if (!BankAssistantHotRead.Live(pool)) pool = Pool.GetPoolFromPrefabAsset(prefab);
-            if (!BankAssistantHotRead.Live(pool) || !BankAssistantHotRead.Live(pool.prefab) || pool.prefab.Pointer != prefab.Pointer)
-                return false;
+            if (!BankAssistantHotRead.Live(pool)) return false;
+            var poolPrefab = pool.prefab;
+            if (!BankAssistantHotRead.Live(poolPrefab) || poolPrefab.Pointer != prefab.Pointer) return false;
             var members = pool._activeCache;
             if (members == null) return false;
 #if IL2CPP
             int count = members._size;
             int version = members._version;
+            var proof = (actor.Pointer, pool.Pointer, prefab.Pointer, members.Pointer, version, count);
+            if (AtlasVisualProof[slot] == proof) return verified = true;
+
             var items = members._items;
             if (ReferenceEquals(items, null) || count <= 0 || items.Length < count) return false;
 #else
@@ -805,8 +816,12 @@ public static class PatchEconomy_BankAssistants
             {
 #if IL2CPP
                 GameObject member = items[i];
-                if (BankAssistantHotRead.Live(member) && member.Pointer == actor.Pointer)
-                    return members._version == version && members._size == count;
+                if (BankAssistantHotRead.Live(member) && member.Pointer == proof.Item1)
+                {
+                    if (members._version != version || members._size != count) return false;
+                    AtlasVisualProof[slot] = proof;
+                    return verified = true;
+                }
 #else
                 GameObject member = members[i];
                 if (BankAssistantHotRead.Live(member) && member.Pointer == actor.Pointer) return true;
@@ -815,6 +830,12 @@ public static class PatchEconomy_BankAssistants
             return false;
         }
         catch (Exception) { return false; }
+#if IL2CPP
+        finally
+        {
+            if (!verified) AtlasVisualProof[slot] = default;
+        }
+#endif
     }
 
     private static bool SafeInCurrentLayer(GameObject candidate)
@@ -826,12 +847,20 @@ public static class PatchEconomy_BankAssistants
 
     internal static void ClearPoolHandles()
     {
+        ClearAtlasVisualProof();
         for (int i = 0; i < Pools.Length; i++)
         {
             Pools[i] = null;
             RegisteredPoolManagers[i] = IntPtr.Zero;
             RegisteredSyncPairs[i] = IntPtr.Zero;
         }
+    }
+
+    internal static void ClearAtlasVisualProof()
+    {
+#if IL2CPP
+        Array.Clear(AtlasVisualProof, 0, AtlasVisualProof.Length);
+#endif
     }
 }
 
@@ -3608,6 +3637,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     private static void RunCleanup(bool destroyActors, bool syncDespawn)
     {
+        PatchEconomy_BankAssistants.ClearAtlasVisualProof();
         TaxCollectionResetHook?.Invoke(false);
         PatchEconomy_AutoRestock.Reset(false);
         AutoRestockCounts.Reset();

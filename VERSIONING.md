@@ -73,6 +73,18 @@
 - `csproj` 版本号、DLL 元数据（`11.5.0.0`）、日志 `build=11.5.0`、Git 标签 `v11.5.0`、发布包名 `KingdomEnhancedMod_v11.5.0_Windows251_x64.zip`、manifest、`release/MOD_V11.5.0版本更新说明.txt` 与 `release/MOD_V11.5.0功能与玩法说明.md` 统一使用 `11.5.0`。
 - 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、包体积、SHA256 与 Windows 镜像回执以本批次发版关口实测回执为准。本批已完成桌面 4 路 Release 构建（`mac240`/`win243`/`win248`/`win251` 均 `0W/0E`）、Android 2 路 Release 构建（`2.4.0`/`2.4.5` 均 `0E`）、53 套 PC 核心回归测试（44 套独立/xUnit 回归 + 9 套 `perf-hotpath-275` 活跃子套件，全部通过）及独立 `gpt-6.2-astra` `high` 发版关口审查；正式合入 `release/v9.5.13` 后，封包校验须核验 ZIP 内 `KingdomEnhancedMod.dll` 的 `AssemblyInformationalVersionAttribute` 完整值精确等于 `11.5.0+<最终合入SHA>` 后再生成正式 `manifest`、打标并发布。Steam 联机双人模式、经典/幕府/死地/北欧长期实玩、Windows 2.5.0 复测、Steam 首启现场生成 `interop` 及新增功能在各世界长期实机观察均如实列明，不以发版代替未验边界。
 
+## Windows 2.5.1 x64 11.6.0 批次（2026-12-11）
+
+- 基于 `v11.5.0`（`241ff69`）至 `origin/release/v9.5.13`（`b8a9c6f`）全部已合入改动正式发布 Windows 2.5.1 x64 新版本：核对期间 3 个 Android 专项提交（`#494` M2-F4 / `#495` M2-H1 / `#496` M2-H2）均严格隔离于 `android/`、条件编译扩展或 Android 测试桩同步，PC 端无计划外行为变更；PC 端对外核心变更为 **Wave P1–P3 后期帧率突破与全局性能开关（PR `#497`）**：
+  1. **新增 F5「王国」分区全局开关「物理多线程加速」（`[Performance] Physics2DMultithreading`，默认开启，跨重启持久化于 `KingdomEnhancedMod.cfg`，不改动 70 项按世界独立配置档）**：新增 `PatchPerf_Physics2DTuner.cs`，通过 Unity 原生 `UnityEngine.Physics2D::get_jobOptions_Injected` / `set_jobOptions_Injected` ICall 启用 Box2D 多线程物理作业池（`UseMultithreading=1`、`UseConsistencySorting=0`、`JobWorkerCount=min(5, max)`、`autoSyncTransforms=false`、`velocityIterations=4`、`positionIterations=2`），带 128B canary 防护、64B 结构体布局校验与回读核验，关闭总开关或本开关时即时对称恢复原版 `STOCK` 设置；
+  2. **4 条高频热路径切换为原生 `INativeDetour`（新增 `NativeDetourHelper.cs`）**：覆盖 `Mover.Update`（按需安装）、`Archer.Update`、`Scanner.Refresh(bool)` 与 `Troll.FindPriorityChargeTarget`，削减 Il2CppInterop Harmony trampoline 开销与托管分配；
+  3. **重盾卫与税收助手 `LateUpdate` 热路径分配瘦身**：优化 `HeavyShieldRuntime.cs`、`Patch_HeavyShieldRepair.cs` 与 `PatchEconomy_BankAssistants.cs`，希腊 11 岛实测 `lateScrCLR` 从 `3.2–3.5 KB/f` 降至 `0.46 KB/f`（`-86%`）；
+  4. **新增默认关闭的诊断开关 `[Diagnostics] FrameWatchDetailedProbe`（默认 `false`）**：日常游玩关闭逐方法详细探针以节省约 `0.5–1.0 ms/帧`，保留每帧 1 次轻量级 Boehm 内存追踪与按需开启能力。
+  整批包含向后兼容的新增 F5 功能开关与全局配置项，且无存档/配置不兼容破坏，按最高变更类型递增一次 MINOR 并使 PATCH 归零：`11.5.0` → **`11.6.0`**。
+- 本批只提供 **Windows 2.5.1 x64** 正式包（Unity `6000.3.8f1` / Metadata v39，沿用 `GameInteropVersion=2.5.0` 编译线，内置配套 BepInEx `6.0.0-be.793`、`unity-libs`、`dotnet` 与正式 `KingdomEnhancedMod.dll`，不含游戏本体、个人配置、存档或预打包 `interop`）。Mac ARM64 仍为 `v11.0.0`，Windows 2.4.3 仍为 `v11.1.0`，Windows 2.4.0 保留历史 `v10.8.35`，Android 不随本批公开。
+- `csproj` 版本号、DLL 元数据（`11.6.0.0`）、日志 `build=11.6.0`、Git 标签 `v11.6.0`、发布包名 `KingdomEnhancedMod_v11.6.0_Windows251_x64.zip`、manifest、`release/MOD_V11.6.0版本更新说明.txt` 与 `release/MOD_V11.6.0功能与玩法说明.md` 统一使用 `11.6.0`。
+- 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、包体积、SHA256 与 Windows 镜像回执以本批次发版关口实测回执为准。本批已完成桌面 4 路 Release 构建（`mac240`/`win243`/`win248`/`win251` 均 `0W/0E`）、Android 2 路 Release 构建（`2.4.0`/`2.4.5` 均 `1W/0E`）、57 套串行自动化回归测试（48 套独立/xUnit 回归 + 9 套 `perf-hotpath-275` 活跃子套件，全部通过）及独立 `gpt-6.2-astra` `high` 发版关口审查；实机已覆盖 Windows 2.5.1 希腊扩展岛 11 号后期大岛实测（白天常态 ~530 Mover `41–44 fps → 50 fps`、常规夜战 90–128 贪婪怪 `23 fps (1% Low 13) → 38–39 fps (1% Low 19–22)`、`phys2D` `-69%`、116 天 169 贪婪怪 / 715 Mover 大怪潮稳在 `28–35 fps`）；正式合入 `release/v9.5.13` 后，封包校验须核验 ZIP 内 `KingdomEnhancedMod.dll` 的 `AssemblyInformationalVersionAttribute` 完整值精确等于 `11.6.0+<最终合入SHA>` 后再生成正式 `manifest`、打标并发布。Steam 联机双人模式、经典/幕府/死地/北欧/埃及全流程长期实玩、Windows 2.5.0 复测与 Steam 首启现场生成 `interop` 均如实列明，不以发版代替未验边界。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。

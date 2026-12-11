@@ -26,6 +26,15 @@ internal static class SquadFollowGuard
     private static readonly Dictionary<IntPtr, Lease> Ledger = new();
     internal static bool HasActiveLeases => Ledger.Count != 0;
 
+#if IL2CPP && (BIE || ANDROID)
+    internal static bool TryGetTrackedMover(IntPtr pointer, out Mover mover)
+    {
+        bool tracked = Ledger.TryGetValue(pointer, out var lease);
+        mover = lease?.Mover;
+        return tracked;
+    }
+#endif
+
     private static void RecordLease(IntPtr key, Lease lease)
     {
         bool wasEmpty = Ledger.Count == 0;

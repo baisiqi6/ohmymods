@@ -118,6 +118,9 @@ public static partial class PatchRoles_DeadlandsPowers
         internal Archer Archer;
         internal IntPtr UnitPtr;
         internal IntPtr? MoverKey;
+#if IL2CPP && (BIE || ANDROID)
+        internal Mover Mover;
+#endif
         internal IntPtr AnimPtr;
         internal int? AnimKey;
         internal IntPtr ShootKey;
@@ -141,6 +144,15 @@ public static partial class PatchRoles_DeadlandsPowers
     internal static readonly Dictionary<int, UnitRef> ByAnimatorGo = new();
     private static readonly HashSet<IntPtr> BoostedObserverGoPtrs = new();
 
+#if IL2CPP && (BIE || ANDROID)
+    internal static bool TryGetTrackedMover(IntPtr pointer, out Mover mover)
+    {
+        bool tracked = ByMover.TryGetValue(pointer, out var unit);
+        mover = unit?.Mover;
+        return tracked;
+    }
+#endif
+
     private static void AttachKeys(UnitRef u, Mover mover, Animator animator)
     {
         IntPtr? moverKey = Live(mover) ? mover.Pointer : null;
@@ -149,6 +161,9 @@ public static partial class PatchRoles_DeadlandsPowers
             if (u.MoverKey.HasValue && ByMover.TryGetValue(u.MoverKey.Value, out var old) && ReferenceEquals(old, u))
                 ByMover.Remove(u.MoverKey.Value);
             u.MoverKey = moverKey;
+#if IL2CPP && (BIE || ANDROID)
+            u.Mover = moverKey.HasValue ? mover : null;
+#endif
             if (moverKey.HasValue) ByMover[moverKey.Value] = u;
 #if BIE || ANDROID
             EntityUpdateDispatch.NotifyMoverDemand();
