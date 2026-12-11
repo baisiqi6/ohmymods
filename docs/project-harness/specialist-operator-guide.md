@@ -79,3 +79,11 @@
 5. 侦查起点与并行避让：<核心代码/2.5.1 interop 线索>；<当前其他活跃会话占用的文件清单>。
 6. 交付定义：完成实现 + Operator 逐行 diff 审计 + 回归与 5 路 Release 构建全绿 + 独立 gpt-6.2-astra high 盲审过关 + 推送建 PR（--base release/v9.5.13）+ 向总控发送标准结项回执（严禁自行 merge、关单或部署 Windows）。
 ```
+
+## 6. 专项会话复用与发布/内测约定（2026-12-11）
+
+- **优先复用空闲未归档专项会话**：总控在派发新专项前，先调用 `ConversationService/ListConversations` 检索同领域且 `runState == "RUN_STATE_IDLE"`、未归档的专项会话，优先直接复用（按需经 `UpdateConversation` 调整标题并用原生 `send_message` 投递新任务卡），借既有上下文提速；仅当同类会话正在忙碌或任务领域完全无关时，才调用 `CreateConversation` 新建会话。会话完成交接后仍由用户决定后续复用或手动归档。
+- **PC 正式发版同步 Windows 发布目录**：PC Windows 2.5.1 正式发版合入并发布 GitHub Release 后，同步把同版完整发布件套（ZIP、`.sha256`、更新说明、玩法说明、`RELEASE_MANIFEST`、`SHA256SUMS`）校验镜像一份到 Windows 的 `E:\ohmymods-releases\`。
+- **Android 发布与私下内测合规边界**：
+  - 公开 GitHub Release 与仓库内永远只分发**纯 Mod 产物**（`OhMyMods.AndroidProbe.dll` + SHA-256 + 安装指引），严禁上传、提交或外传游戏本体 APK、游戏资产、去壳包、一体化内测 APK 或签名密钥；
+  - 面向小范围玩家的一体化测试 APK 与长期复用内测签名 keystore 严格输出在本机 gitignored `.local/` 下，打包必带 `--profile development --policy Mods/OhMyMods.AndroidProbe.dll=refresh` + 16KiB `zipalign`，确保玩家后续版本覆盖安装不卸载、不掉档。
