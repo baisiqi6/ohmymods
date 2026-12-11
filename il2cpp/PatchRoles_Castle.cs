@@ -210,6 +210,9 @@ public static class PatchRoles_Castle
         if (!plan.Any) return;
 
         if (plan.Ninja) EnsureNinjaShops(castle);
+#if KTC_GAME_250 && !ANDROID
+        if (plan.Javelin) PatchRoles_Javelin.EnsureJavelinShop(castle, _initializedShopPlanner);
+#endif
         if (!plan.Berserker) return;
 
         if (plan.Greece) EnsureBerserkerToolShopInGreece(castle);
@@ -477,6 +480,9 @@ public static class PatchRoles_Castle
                 PatchDivine_GhostSquads.EnsurePools();
 
             if (!plan.Any) return;
+#if KTC_GAME_250 && !ANDROID
+            if (plan.Javelin) PatchRoles_Javelin.EnsureRuntimePools(Managers.Inst != null ? Managers.Inst.holder : null);
+#endif
 
             // Holder 未就绪（Init 早于 Holder.InitializeTagCharacterPairs）时静默跳过——
             // 角色池由 Holder postfix 补注册（ReRegisterModPools 幂等），避免时序噪音错误。
