@@ -356,6 +356,14 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.MapMountIcons_ClusterEnable_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.MapMountIcons_MenuDisable_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.MapMountIcons_MenuTick_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_DogRecall", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Text_set_font_StaticBestFit", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Text_set_resizeTextForBestFit_StaticBestFit", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Text_OnEnable_StaticBestFit", throwOnError: true), expectedTargets: 1),
+#if KTC_GAME_248 || KTC_GAME_250
+            new Registration(assembly.GetType("KingdomEnhancedMod.Boat_JavelinCapacity_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptKnightSquad+Hooks", throwOnError: true), expectedTargets: 18),
+#endif
         };
     }
 }

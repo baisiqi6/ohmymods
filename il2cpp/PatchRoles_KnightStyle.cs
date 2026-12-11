@@ -670,7 +670,7 @@ public static class PatchRoles_KnightStyle
             // 恢复或主机确认后，渲染与固定收据对齐。
             LogInfo("knight restyled as " + StyleNames[styleIndex]);
         }
-#if !ANDROID && BIE
+#if (!ANDROID && BIE) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
         PatchRoles_EgyptKnightSquad.OnKnightStyleApplied(knight, state.StyleIndex);
 #endif
     }
@@ -901,7 +901,7 @@ public static class PatchRoles_KnightStyle
         {
             States.Remove(id);
             RemoveStylePointer(state);
-#if !ANDROID && BIE
+#if (!ANDROID && BIE) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
             PatchRoles_EgyptKnightSquad.OnKnightStripped(knight);
 #endif
         }
@@ -1055,7 +1055,7 @@ public static class PatchRoles_KnightStyle
             // 普通随从/存量场景）；北境 prefab 无盾 → 幂等装盾（盾门：带盾组件无盾
             // 不能入队）。实现与失败降级见 PatchRoles_NorseSquad.PatrolPass。
             PatchRoles_NorseSquad.PatrolPass();
-#if !ANDROID && BIE
+#if (!ANDROID && BIE) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
             PatchRoles_EgyptKnightSquad.PatrolPass();
 #endif
             KnightIdentityNetwork.Sync(knights);

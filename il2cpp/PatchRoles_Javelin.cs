@@ -1,4 +1,4 @@
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_250 || (ANDROID && KTC_GAME_248)
 using System;
 using HarmonyLib;
 using UnityEngine;
@@ -133,6 +133,9 @@ public static class PatchRoles_Javelin
 
     private static void EnsureSyncedPool(PoolManager poolManager, GameObject prefab, short syncId, string label)
     {
+#if ANDROID
+        if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(poolManager)) return;
+#endif
         var pools = poolManager.cachedPools;
         var names = poolManager.cachedNamePoolPairs;
         var syncIds = poolManager.cachedSyncIdPoolPairs;

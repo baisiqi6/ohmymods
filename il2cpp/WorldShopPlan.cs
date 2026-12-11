@@ -49,7 +49,7 @@ internal static class WorldShopPlan
 
     internal static Plan Get(int biomeIndex, int greeceBiomeIndex)
     {
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_250 || (ANDROID && KTC_GAME_248)
         const bool javelin = true;
 #else
         const bool javelin = false;

@@ -1,5 +1,5 @@
 using System;
-#if BIE && !ANDROID
+#if (BIE && !ANDROID) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
 using System.Collections.Generic;
 using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
@@ -144,7 +144,7 @@ internal static class EgyptKnightSquadPolicy
     }
 }
 
-#if BIE && !ANDROID
+#if (BIE && !ANDROID) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
 internal sealed class EgyptKnightEscortGhostHolder : MonoBehaviour
 {
     public EgyptKnightEscortGhostHolder(IntPtr pointer) : base(pointer) { }
@@ -674,8 +674,10 @@ internal static class PatchRoles_EgyptKnightSquad
                 GreekScaleScope.RegisterEgypt(escort.Mover, PatchRoles_EgyptSummonScale.AnubisWarriorScaleY);
         }
 
+#if !ANDROID
         // 两个 OnEnable 后缀都是 Last，同属一个 Harmony owner。先显式交给缩放面板识别基线。
         RoleScaleRuntime.Track(ghost);
+#endif
         MaintainEscortScale(escort);
     }
 

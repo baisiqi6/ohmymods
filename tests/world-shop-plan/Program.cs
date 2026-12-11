@@ -18,7 +18,7 @@ internal static class Program
 #if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
         Console.WriteLine("mode: ANDROID 2.4.0 (no Egypt)");
 #elif ANDROID
-        Console.WriteLine("mode: ANDROID (Egypt supported)");
+        Console.WriteLine("mode: ANDROID 2.4.5+ (Egypt and cross-world Javelin)");
 #elif KTC_GAME_250
         Console.WriteLine("mode: PC 2.5.0+ (world shop extension with Javelin)");
 #else
@@ -77,7 +77,7 @@ internal static class Program
         foreach (var (biome, greeceIndex) in javelinWorlds)
         {
             var p = WorldShopPlan.Get(biome, greeceIndex);
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_250 || (ANDROID && KTC_GAME_248)
             Check(p.Javelin && p.Any, $"Javelin enabled for biome {biome}, Greece={greeceIndex}");
 #else
             Check(!p.Javelin, $"Javelin disabled for biome {biome}, Greece={greeceIndex}");

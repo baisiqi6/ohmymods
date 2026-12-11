@@ -38,7 +38,7 @@ internal static class MobilePlayerMenu
         panel.Toggle("长按连续购买", ModConfig.HoldPurchaseEnabled.Value,
             "长按后加速续买；支持火药桶与火塔弹药，松开即停。", ToggleHold);
         panel.Toggle("宠物与隐士防抓", ModConfig.PetGuardEnabled.Value,
-            "单机/主机保护狗与隐士；关闭恢复原生拾取。自动找回尚待接入。", TogglePetGuard);
+            "单机/主机保护狗与隐士，开启或换岛自动找回被抓狗与隐士；关闭恢复原生拾取。", TogglePetGuard);
         panel.Step("坐骑技能冷却", ModConfig.SteedCooldownMultiplier.Value + "x",
             "下次技能调用生效；原生冷却因坐骑而异。", CycleSteedCooldown);
         panel.Step("法杖神器冷却", ModConfig.StaffCooldownMultiplier.Value + "x",
