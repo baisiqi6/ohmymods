@@ -285,6 +285,39 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.PayableTree_OnEnable_NinjaHidingSpot_Patch", throwOnError: true), expectedTargets: 1),
             // Crossbowman's Android implementation keeps native trajectory. The PC owner
             // depends on collider layer exclusion, which these Android players strip.
+
+            // M2-E2: biome combat powers and Cerberus squads on both Android interop versions.
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_Update_DeadlandsCadence_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Archer_Update_DeadlandsCadence_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Archer_SetKnight_DeadlandsBinding_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Archer_AssignJob_DeadlandsBinding_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Archer_ShootCoroutine_DeadlandsInterval_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_SlashCoroutine_Deadlands_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Mover_Update_DeadlandsSpeed_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.AnimationSync_Trigger_DeadlandsAnim_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_SetAnimation_DeadlandsAnim_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Archer_SetAnimation_DeadlandsAnim_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_OnDisable_DeadlandsCleanup_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Archer_OnDisable_DeadlandsCleanup_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_Awake_MedievalNorsePowers_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_OnEnable_MedievalNorsePowers_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_OnDisable_MedievalNorsePowers_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_Update_MedievalNorsePowers_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_ShouldSlash_MedievalNorsePowers_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_ActivateStatueBuff_MedievalNorsePowers_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_OnAnimSlash_MedievalNorsePowers_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_ReleaseControl_MedievalNorsePowers_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Wallet_ApplyData_MedievalNorsePowers_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.World_OnLevelLoaded_MedievalNorsePowers_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Mover_Update_SamuraiChoreo_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_ShouldGoToWall_SamuraiNightFormation_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_Update_SamuraiPowerDash_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_OnDisable_SamuraiPowerDash_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Knight_ShouldSlash_SamuraiReturn_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.SummonGhostSteedAbility_ExpandedSquads_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.SummonGhostSteedAbility_RemoveActiveGhost_Cooldown_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.SummonGhostSteedAbility_UpdateSummonStatus_Teardown_Guard_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.SummonGhostSteedAbility_DespawnUnits_Cooldown_Patch", throwOnError: true), expectedTargets: 1),
         };
     }
 }

@@ -3,7 +3,9 @@ using System.Collections;
 using System.Collections.Generic;
 using BepInEx.Unity.IL2CPP.Utils.Collections;
 using HarmonyLib;
+#if !ANDROID
 using Il2CppInterop.Runtime.Injection;
+#endif
 using UnityEngine;
 
 namespace KingdomEnhancedMod;
@@ -41,11 +43,13 @@ internal static class PatchRoles_MedievalNorsePowers
     private const float SlashRangeMultiplier = 1.5f;
     private const float PatrolIntervalSeconds = 2f;
 
+#if !ANDROID
     // ---- 剑风弧线（纯视觉）----
     private const float ArcDuration = 0.2f;          // 任务书允许 0.15-0.25s
     private const int ArcSegments = 12;
     private const float ArcBaseColorAlpha = 0.85f;
     private const int ArcFallbackSortingOrder = 60;
+#endif
 
     // ---- 每骑士状态（instanceID 键控；跨读档/池复用保留，只清已销毁条目）----
     internal sealed class KnightPowerState
@@ -74,9 +78,11 @@ internal static class PatchRoles_MedievalNorsePowers
         internal bool WalletBoostApplied;
         internal bool WalletNeedsBaselineReset;
 
+#if !ANDROID
         // 剑风视觉（自持有子对象，随骑士 GO 销毁；失败时原子清理无孤儿）
         internal GameObject ArcObject;
         internal KnightWindArcBehaviour ArcBehaviour;
+#endif
     }
 
     private static readonly Dictionary<int, KnightPowerState> States = new();
@@ -114,8 +120,10 @@ internal static class PatchRoles_MedievalNorsePowers
     // ---- 协程守卫 / 一次性日志 ----
     private static World _patrolWorld;
     private static readonly HashSet<string> LoggedOnce = new();
+#if !ANDROID
     private static Material _arcFallbackMaterial;
     private static bool _arcTypeRegisterFailed;
+#endif
 
     internal static void LogInfoOnce(string key, string message)
     {
@@ -305,7 +313,9 @@ internal static class PatchRoles_MedievalNorsePowers
 #endif
             RestoreRangeBoost(knight, state);
             RestoreWalletToBaseline(knight, state);
+#if !ANDROID
             HideArc(state);
+#endif
 #if IL2CPP
             if (!state.RangeBoostApplied && !state.WalletBoostApplied)
                 PendingReconcile.Remove(state.KnightPointer);
@@ -347,7 +357,9 @@ internal static class PatchRoles_MedievalNorsePowers
 
             ApplyRangeBoost(knight, state, wantRange);
             ApplyWalletBoost(knight, state, wantWallet);
+#if !ANDROID
             if (!wantRange) HideArc(state); // 风格丢失/关模组：收起活动剑风
+#endif
 #if IL2CPP
             if (!state.RangeBoostApplied && !state.WalletBoostApplied)
                 PendingReconcile.Remove(state.KnightPointer);
@@ -703,6 +715,9 @@ internal static class PatchRoles_MedievalNorsePowers
 
     private static void TriggerArc(Knight knight, KnightPowerState state)
     {
+#if ANDROID
+        EnsureArcBuilt(knight, state);
+#else
         if (state.ArcBehaviour != null)
         {
             KnightWindArcBehaviour behaviour = state.ArcBehaviour;
@@ -720,6 +735,7 @@ internal static class PatchRoles_MedievalNorsePowers
         active.Renderer.endColor = new Color(1f, 1f, 1f, 0f);
         active.Renderer.enabled = true;
         active.gameObject.SetActive(true);
+#endif
     }
 
     /// <summary>
@@ -733,6 +749,10 @@ internal static class PatchRoles_MedievalNorsePowers
     /// </summary>
     private static void EnsureArcBuilt(Knight knight, KnightPowerState state)
     {
+#if ANDROID
+        LogInfoOnce("android-wind-arc-skipped", "android: LineRenderer setup ICalls are unavailable in this player; medieval 1.5x slash range remains active without wind-arc line");
+        return;
+#else
         EnsureArcTypeRegistered();
         if (_arcTypeRegisterFailed) return;
 
@@ -811,8 +831,10 @@ internal static class PatchRoles_MedievalNorsePowers
             state.ArcBehaviour = null;
             LogErrorOnce("arc build failed", e);
         }
+#endif
     }
 
+#if !ANDROID
     private static Material ResolveArcMaterial(Knight knight)
     {
         try
@@ -910,6 +932,7 @@ internal static class PatchRoles_MedievalNorsePowers
             LogErrorOnce("arc tick failed", e);
         }
     }
+#endif
 
     // ============================================================
     // D. 低频巡检（双端；关模组也巡检走恢复路径；共享扫描缓存）
@@ -1003,6 +1026,7 @@ internal static class PatchRoles_MedievalNorsePowers
     }
 }
 
+#if !ANDROID
 /// <summary>
 /// 剑风淡出驱动（状态/渲染器缓存在组件内；见
 /// PatchRoles_MedievalNorsePowers.TickArc）。
@@ -1033,6 +1057,7 @@ public class KnightWindArcBehaviour : MonoBehaviour
         catch { }
     }
 }
+#endif
 
 // ============================================================
 // Harmony 补丁宿主（全部 LogErrorOnce 有界）

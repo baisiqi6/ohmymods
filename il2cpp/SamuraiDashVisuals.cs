@@ -23,6 +23,7 @@ private static float GhostOpacity(int rankFromNewest)
     private static readonly Dictionary<int, OwnerState> Owners = new();
     private static readonly List<int> Retire = new();
     private static readonly HashSet<string> Logged = new();
+#if !ANDROID
     // 2026-09-25 根因 D（残影从未发白）：recipe 2 的 Sprites/Default 是乘法着色器，顶点色 (1,1,1)
     // 是恒等乘——残影此前一直是武士原色的半透明复制。修法=按姿态在 CPU 上把源 sprite 的网格
     // 光栅化成 RGB=255/原 alpha 的白剪影小贴图（真实 2.4 的 bamboo 骑士 sprite 全部打包在
@@ -32,11 +33,14 @@ private static float GhostOpacity(int rankFromNewest)
     // Whitened 收敛，2× 上限时一条一次性日志）。姿态贴图由条目自持、同生共死；图集只缓存
     // alpha 单通道（LRU ≤4 张且 ≤16MiB 字节预算），不含任何全图白化大纹理。
     private const int FullAtlasReadbackMaxPixels = 65536;
+#endif
     private static bool _driverRegistered;
+#if !ANDROID
     private const int MaxWhiteSprites = 64, MaxWhiteAtlases = 4, MaxWhiteAtlasBytes = 16 * 1024 * 1024;
     private static readonly Dictionary<WhiteKey, WhiteSpriteEntry> WhiteSprites = new();
     private static readonly Dictionary<AtlasKey, WhiteAtlasEntry> WhiteAtlases = new();
     private static int WhiteAtlasBytes;
+#endif
     private static SamuraiDashVisualsDriver Driver;
     private static int OverlayId, FlashId;
     private static bool OverlayIdReady;
@@ -58,6 +62,9 @@ private static float GhostOpacity(int rankFromNewest)
         internal Knight Owner;
         internal SpriteRenderer Source, Body;
         internal GameObject Root;
+#if ANDROID
+        internal Material FlashMaterial;
+#endif
         internal Ghost[] Ghosts = new Ghost[GhostSlots];
         internal Token Current;
         internal SamuraiDashDiagnostics.Trace Diagnostics;
@@ -67,6 +74,7 @@ private static float GhostOpacity(int rankFromNewest)
         internal int Samples;
         internal float NextSample, LastX;
     }
+#if !ANDROID
     // 姿态条目自持输出 Sprite 与 Texture2D：销毁必同生共死（无引用计数链）。
     private sealed class WhiteSpriteEntry
     {
@@ -136,6 +144,7 @@ private static float GhostOpacity(int rankFromNewest)
             }
         }
     }
+#endif
     private static bool Same(UnityEngine.Object a, UnityEngine.Object b) => a != null && b != null && a.Pointer == b.Pointer;
     private static bool Valid(Knight owner) => ModConfig.Enabled.Value && owner != null && owner.gameObject != null &&
         owner.gameObject.activeInHierarchy && owner._damageable != null && !owner._damageable.isDead &&
@@ -146,6 +155,7 @@ private static float GhostOpacity(int rankFromNewest)
         try { KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[SamuraiVisuals] " + key + ": " + e.GetType().Name); }
         catch { }
     }
+#if !ANDROID
     // 2026-09-25 审查 P1-2：着色器降级的一次性日志（镜像上面 Logged 门），每级一条、
     // 内容标明降级到了哪级（unlit-texture / source-clone）。
     private static void LogShaderFallback(string level, string detail)
@@ -154,10 +164,12 @@ private static float GhostOpacity(int rankFromNewest)
         try { KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[SamuraiDashVisuals] shader-fallback level=" + level + ": " + detail); }
         catch { }
     }
+#endif
     private static bool SourceReady(SpriteRenderer source) => source != null && source.gameObject != null &&
         source.gameObject.activeInHierarchy && source.enabled && source.sprite != null && source.sharedMaterial != null &&
         source.sharedMaterial.HasProperty(OverlayId);
 
+#if !ANDROID
     // ---- 白剪影烘焙（2026-09-25 根因 D + packed 修正）--------------------------------------
     // 单路径：几何校验 + 逐三角形光栅化。UV 插值天然消化图集偏移/旋转/裁边——不做"rect 区域
     // 整体拷贝"（tight 打包允许邻居像素占据本 sprite rect 的透明角，整拷必串帧）。
@@ -421,8 +433,12 @@ private static float GhostOpacity(int rankFromNewest)
         }
         catch { }
     }
+#endif
     private static Sprite Whitened(Sprite source)
     {
+#if ANDROID
+        return null;
+#else
         if (source == null) return null;
         var key = new WhiteKey(source);
         if (WhiteSprites.TryGetValue(key, out var cached)) { cached.LastUsed = Time.time; return cached.Sprite; }
@@ -463,6 +479,7 @@ private static float GhostOpacity(int rankFromNewest)
         WhiteSprites[key] = entry;
         TrimWhiteSprites(entry);   // 本轮淘汰保护本次产物：绝不销毁在飞自引用
         return baked;
+#endif
     }
 
     private static void RegisterDriver()
@@ -497,6 +514,47 @@ private static float GhostOpacity(int rankFromNewest)
     // 8 槽全部+body 走 recipe 2（C=Sprites/Default 标准材质+原贴图+纯白顶点色，ZWrite 关）
     // = 当前生产路径。A=源材质拷贝+_Overlay 白（旧线上配方）、B=A+Flash 浮点 1+FLASH_ON
     // 关键字，两臂代码保留未调用，仅作历史诊断记录。
+#if ANDROID
+    private static Material CreateAndroidFlashMaterial(SpriteRenderer source)
+    {
+        Material overlay = new Material(source.sharedMaterial);
+        try
+        {
+            overlay.SetColor(OverlayId, Color.white);
+            overlay.SetFloat(FlashId, 1f);
+            overlay.EnableKeyword("FLASH_ON");
+            return overlay;
+        }
+        catch
+        {
+            UnityEngine.Object.Destroy(overlay);
+            throw;
+        }
+    }
+
+    private static void DestroyAndroidFlashMaterial(OwnerState s)
+    {
+        if (s.FlashMaterial == null) return;
+        Material material = s.FlashMaterial;
+        s.FlashMaterial = null;
+        UnityEngine.Object.Destroy(material);
+    }
+
+    private static SpriteRenderer MakeRenderer(GameObject root, SpriteRenderer source, string name, Material sharedFlashMaterial)
+    {
+        var go = new GameObject(name);
+        try
+        {
+            go.transform.SetParent(root.transform, false);
+            go.layer = source.gameObject.layer;
+            var renderer = go.AddComponent<SpriteRenderer>();
+            renderer.enabled = false;
+            renderer.sharedMaterial = sharedFlashMaterial;
+            return renderer;
+        }
+        catch { UnityEngine.Object.Destroy(go); throw; }
+    }
+#else
     private static SpriteRenderer MakeRenderer(GameObject root, SpriteRenderer source, string name, int recipe)
     {
         var go = new GameObject(name);
@@ -547,6 +605,7 @@ private static float GhostOpacity(int rankFromNewest)
         }
         catch { UnityEngine.Object.Destroy(go); throw; }
     }
+#endif
     private static OwnerState Build(Knight owner, SpriteRenderer source)
     {
         var s = new OwnerState { Owner = owner, Source = source };
@@ -555,22 +614,45 @@ private static float GhostOpacity(int rankFromNewest)
             // Unparented scene object with identity transform: every child has an independent frozen world pose.
             // Unlike the small driver this root is not DontDestroyOnLoad.
             s.Root = new GameObject("KEM_SamuraiAfterimages");
+#if ANDROID
+            s.FlashMaterial = CreateAndroidFlashMaterial(source);
+            for (int i = 0; i < GhostSlots; i++)
+                s.Ghosts[i] = new Ghost { Renderer = MakeRenderer(s.Root, source, "Ghost" + i, s.FlashMaterial) };
+            s.Body = MakeRenderer(s.Root, source, "BurstWhite", s.FlashMaterial);
+#else
             for (int i = 0; i < GhostSlots; i++)
                 s.Ghosts[i] = new Ghost { Renderer = MakeRenderer(s.Root, source, "Ghost" + i, 2) };
             s.Body = MakeRenderer(s.Root, source, "BurstWhite", 2);
+#endif
             return s;
         }
-        catch { if (s.Root != null) UnityEngine.Object.Destroy(s.Root); throw; }
+        catch
+        {
+            try { if (s.Root != null) UnityEngine.Object.Destroy(s.Root); }
+            finally
+            {
+#if ANDROID
+                DestroyAndroidFlashMaterial(s);
+#endif
+            }
+            throw;
+        }
     }
     private static void Pose(SpriteRenderer renderer, SpriteRenderer source, bool body)
     {
+#if !ANDROID
         // 2026-09-25 根因 D：用烘焙白剪影 sprite（失败时 Whitened 返回 null → 原 sprite 回退 +
         // 一次性降级日志；绝不把原色回退写成白色成功）。
+#else
+        // Android uses the original sprite with the flash material built above.
+#endif
         renderer.sprite = Whitened(source.sprite) ?? source.sprite;
         // 勿再重指 sharedMaterial：会顶掉 MakeRenderer 实例化材质上的 _Overlay 白色叠加
         //（OwnerState 每武士构建一次，创建时已随源拷贝调色板，材质实例稳定）。
         renderer.flipX = source.flipX;
+#if !ANDROID
         renderer.flipY = source.flipY;
+#endif
         renderer.gameObject.layer = source.gameObject.layer;
         renderer.sortingLayerID = source.sortingLayerID;
         int order = source.sortingOrder;
@@ -613,7 +695,13 @@ private static float GhostOpacity(int rankFromNewest)
     {
         if (Owners.TryGetValue(id, out var current) && ReferenceEquals(current, s)) Owners.Remove(id);
         Hide(s, s.RetireReason ?? "owner-or-renderer-replaced");
-        if (s.Root != null) UnityEngine.Object.Destroy(s.Root);
+        try { if (s.Root != null) UnityEngine.Object.Destroy(s.Root); }
+        finally
+        {
+#if ANDROID
+            DestroyAndroidFlashMaterial(s);
+#endif
+        }
     }
 
     private static void CompleteTailDiagnostic(OwnerState s)
@@ -663,7 +751,11 @@ private static float GhostOpacity(int rankFromNewest)
             {
                 var trail = s.Owner._trail;
                 details += " trailPresent=" + (trail != null);
+#if ANDROID
+                if (trail != null) details += " trailEnabled=" + trail.enabled;
+#else
                 if (trail != null) details += " trailEnabled=" + trail.enabled + " trailEmitting=" + trail.emitting + " trailPoints=" + trail.positionCount;
+#endif
             }
             SamuraiDashDiagnostics.Write(s.Diagnostics, eventName, details);
         }
@@ -756,10 +848,22 @@ private static float GhostOpacity(int rankFromNewest)
         Owners.Clear();
         foreach (var s in snapshot)
         {
-            try { Hide(s, "driver-disabled-or-destroyed"); if (s.Root != null) UnityEngine.Object.Destroy(s.Root); }
+            try
+            {
+                Hide(s, "driver-disabled-or-destroyed");
+                try { if (s.Root != null) UnityEngine.Object.Destroy(s.Root); }
+                finally
+                {
+#if ANDROID
+                    DestroyAndroidFlashMaterial(s);
+#endif
+                }
+            }
             catch (Exception e) { Log("clear-all", e); }
         }
+#if !ANDROID
         DestroyWhiteCache();   // 缓存资源随全部 owner 清理一并释放（下次使用时惰性重建）
+#endif
     }
     internal static void Tick()
     {

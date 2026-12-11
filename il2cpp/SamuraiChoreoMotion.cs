@@ -309,7 +309,15 @@ internal static class SamuraiChoreoMotion
         float distance = Mathf.Sqrt(dx * dx + dy * dy);
         Vector2 size = new Vector2(distance + 2f * HitRadius, 2f * HitRadius);
         float angle = distance > .0001f ? Mathf.Atan2(dy, dx) * Mathf.Rad2Deg : 0f;
+#if ANDROID
+        ContactFilter2D filter = new ContactFilter2D();
+        filter.useTriggers = Physics2D.queriesHitTriggers;
+        filter.useLayerMask = true;
+        filter.layerMask = mask;
+        return Physics2D.OverlapBox(center, size, angle, filter, buffer);
+#else
         return Physics2D.OverlapCapsuleNonAlloc(center, size, CapsuleDirection2D.Horizontal, angle, buffer, mask);
+#endif
     }
 
     // ---------------------------------------------------------------------------------------
@@ -502,7 +510,9 @@ internal static class SamuraiChoreoMotion
         if (!Same(k._mover, trip.Mover)) return "mover";
         Rigidbody2D body = trip.Mover.rigidbody;
         if (!Same(body, trip.Body)) return "body-replaced";
+#if !ANDROID
         if (!body.simulated) return "body-disabled";
+#endif
         Managers managers = Managers.Inst;
         World world = managers != null ? managers.world : null;
         if (world == null || world.Pointer != trip.WorldPtr) return "world";
@@ -603,11 +613,16 @@ internal static class SamuraiChoreoMotion
     // 姿态权威（2026-09-25b 契约原样保留；只是 token 迁到本文件）
     // ---------------------------------------------------------------------------------------
 
+#if !ANDROID
     private static bool TryHasPowerSlash(Animator animator, out bool has)
     {
         try { has = animator.HasState(0, PowerSlashFullPath); return true; }
         catch (Exception e) { LogOnce("pose-probe", e); has = false; return false; }
     }
+#else
+    private static bool IsPowerSlashState(AnimatorStateInfo info)
+        => info.shortNameHash == PowerSlash || info.fullPathHash == PowerSlashFullPath;
+#endif
 
     private static bool TryOpenSlashPose(Trip trip, Knight k)
     {
@@ -619,6 +634,11 @@ internal static class SamuraiChoreoMotion
             if (controller == null) return false;
             long key = controller.Pointer.ToInt64();
             trip.ControllerKey = key;
+#if ANDROID
+            // HasState is stripped. Only cache positive observations from the live controller.
+            trip.PoseKnown = PowerSlashByController.ContainsKey(key);
+            return trip.PoseKnown;
+#else
             if (!PowerSlashByController.TryGetValue(key, out bool known))
             {
                 if (!TryHasPowerSlash(trip.Animator, out known)) return false;
@@ -627,6 +647,7 @@ internal static class SamuraiChoreoMotion
             if (!known) return false;
             trip.PoseKnown = true;
             return true;
+#endif
         }
         catch (Exception e) { LogOnce("pose-open", e); return false; }
     }
@@ -645,11 +666,13 @@ internal static class SamuraiChoreoMotion
         catch (Exception e) { LogOnce("pose-authority", e); return false; }
     }
 
+#if !ANDROID
     private static bool PoseAuthority(Trip trip, Knight k, out Animator animator)
     {
         animator = null;
         return trip != null && trip.PoseKnown && SamePoseTarget(trip, k, out animator);
     }
+#endif
 
     /// <summary>
     /// 单腿姿态起点：从 0 帧重播已验证状态（反斩可见重画，消除“滑回家”的残留姿势）；
@@ -662,6 +685,13 @@ internal static class SamuraiChoreoMotion
         {
             if (!SamePoseTarget(trip, k, out Animator animator)) return;
             animator.ResetTrigger(PowerSlash);
+#if ANDROID
+            if (!trip.PoseKnown && IsPowerSlashState(animator.GetCurrentAnimatorStateInfo(0)))
+            {
+                trip.PoseKnown = true;
+                PowerSlashByController[trip.ControllerKey] = true;
+            }
+#endif
             if (trip.PoseKnown)
             {
                 animator.ResetTrigger(Land);
@@ -682,11 +712,25 @@ internal static class SamuraiChoreoMotion
     {
         try
         {
+#if ANDROID
+            if (!SamePoseTarget(trip, k, out Animator animator)) return;
+#else
             if (!PoseAuthority(trip, k, out Animator animator)) return;
+#endif
             var d = k._damageable;
             if (d == null || d.isDead) return;
             AnimatorStateInfo info = animator.GetCurrentAnimatorStateInfo(0);
             bool inState = info.shortNameHash == PowerSlash || info.fullPathHash == PowerSlashFullPath;
+#if ANDROID
+            // The trigger can already be transitioning before a fixed step observes PowerSlash.
+            // Use GetAnimatorStateInfo(NextState) instead of GetNextAnimatorStateInfo, whose
+            // GetNextAnimatorStateInfoInternal_Injected ICall is stripped from Android libunity.so.
+            if (!inState && trip.LastPlayFrame != Time.frameCount)
+            {
+                animator.GetAnimatorStateInfo(0, StateInfoIndex.NextState, out AnimatorStateInfo nextInfo);
+                inState = IsPowerSlashState(nextInfo);
+            }
+#endif
             if (!inState && trip.LastPlayFrame != Time.frameCount) return;
             animator.SetTrigger(Land);
         }
@@ -776,8 +820,12 @@ internal static class SamuraiChoreoMotion
             string details = "elapsed=" + (Time.time - trip.StartedAt).ToString("0.###") + " present=" + (trail != null);
             if (trail != null)
                 details += " active=" + trail.gameObject.activeInHierarchy + " enabled=" + trail.enabled
+#if !ANDROID
                     + " emitting=" + trail.emitting + " points=" + trail.positionCount
                     + " lifetime=" + trail.time + " width=" + trail.widthMultiplier
+#else
+                    + " lifetime=" + trail.time
+#endif
                     + " layer=" + trail.sortingLayerID + " order=" + trail.sortingOrder;
             SamuraiDashDiagnostics.Write(trip.Diagnostics, eventName, details);
         }

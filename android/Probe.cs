@@ -32,6 +32,8 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.WorldEntityRegistry.Install();
   KingdomEnhancedMod.PatchEconomy_TaxCollection.Install();
   KingdomEnhancedMod.CombatTargetLife.Initialize();
+  try { KingdomEnhancedMod.SamuraiChoreoMotion.TryWarmDriverRegistration(); } catch (Exception) { }
+  try { KingdomEnhancedMod.SamuraiDashVisuals.TryWarmDriverRegistration(); } catch (Exception) { }
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = KingdomEnhancedMod.HeroArcherVisuals.RecordPrepareWindow;
   // Paid save/life protection stays installed independently of career toggles and panel visibility.
   // Resolve every exact owner before starting the first class processor; no assembly-wide PatchAll.
@@ -43,7 +45,7 @@ public sealed class Probe : MelonMod
     throw new InvalidOperationException("Expected " + owner.ExpectedTargets + " targets for " + owner.Owner.FullName);
   }
   LoggerInstance.Msg("ANDROID_PROFESSION_COMBAT_REGISTERED owners="+professionOwners.Length+" sharedSource=true");
-  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread,defense_spacing,shieldwall_totem,ballista_bolt,special_tower_rebuild,wall_scatter_resume,musketeer_boarding,cross_biome_roles_shops");
+  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread,defense_spacing,shieldwall_totem,ballista_bolt,special_tower_rebuild,wall_scatter_resume,musketeer_boarding,cross_biome_roles_shops,deadlands_powers,medieval_norse_powers,samurai_powers,cerberus_ghost_squads");
   LoggerInstance.Msg("ANDROID_REGISTRATION autoPatchDisabled="+MelonAssembly.HarmonyDontPatchAll);
   if(!MelonAssembly.HarmonyDontPatchAll)throw new InvalidOperationException("Android assembly must disable automatic patch scanning");
   var crownAwake=AccessTools.Method(typeof(Il2Cpp.CrownStealer),"Awake",Type.EmptyTypes)??throw new MissingMethodException("CrownStealer.Awake()");
@@ -295,6 +297,7 @@ public sealed class Probe : MelonMod
   // Clear platform callbacks, roster caches and transient fleet/mailbox/tax state.
   KingdomEnhancedMod.ModConfig.SetHermesHeadwearCallback(null);
   try { KingdomEnhancedMod.HermesHeadwearVisuals.ClearAll(); } catch { }
+  try { KingdomEnhancedMod.SamuraiDashVisuals.ClearAll(); } catch { }
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = null;
   KingdomEnhancedMod.PatchEconomy_TaxCollection.Uninstall();
   KingdomEnhancedMod.PopulationCounts.Reset();

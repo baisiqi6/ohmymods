@@ -2676,7 +2676,7 @@ internal static class ArtifactChecks
         var registration = FindNestedType(reader, installer, "Registration");
         var registrationConstructor = registration.IsNil ? default : reader.GetTypeDefinition(registration)
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
-        int expectedOwnerCount = hasLurkerHooks ? 248 : 239;
+        int expectedOwnerCount = hasLurkerHooks ? 279 : 270;
         Checks.Check(!registrationConstructor.IsNil && instructions.Count(i => i.OpCode == OpCodes.Newobj
                 && i.OperandToken == MetadataTokens.GetToken(registrationConstructor)) == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
@@ -2804,6 +2804,37 @@ internal static class ArtifactChecks
             ("NinjaRuntimePoolWarmup_Patch", 1, false),
             ("World_AddThicket_NinjaHidingSpot_Patch", 1, false),
             ("PayableTree_OnEnable_NinjaHidingSpot_Patch", 1, false),
+            ("Knight_Update_DeadlandsCadence_Patch", 1, false),
+            ("Archer_Update_DeadlandsCadence_Patch", 1, false),
+            ("Archer_SetKnight_DeadlandsBinding_Patch", 1, false),
+            ("Archer_AssignJob_DeadlandsBinding_Patch", 1, false),
+            ("Archer_ShootCoroutine_DeadlandsInterval_Patch", 1, false),
+            ("Knight_SlashCoroutine_Deadlands_Patch", 1, false),
+            ("Mover_Update_DeadlandsSpeed_Patch", 1, false),
+            ("AnimationSync_Trigger_DeadlandsAnim_Patch", 1, false),
+            ("Knight_SetAnimation_DeadlandsAnim_Patch", 1, false),
+            ("Archer_SetAnimation_DeadlandsAnim_Patch", 1, false),
+            ("Knight_OnDisable_DeadlandsCleanup_Patch", 1, false),
+            ("Archer_OnDisable_DeadlandsCleanup_Patch", 1, false),
+            ("Knight_Awake_MedievalNorsePowers_Patch", 1, false),
+            ("Knight_OnEnable_MedievalNorsePowers_Patch", 1, false),
+            ("Knight_OnDisable_MedievalNorsePowers_Patch", 1, false),
+            ("Knight_Update_MedievalNorsePowers_Patch", 1, false),
+            ("Knight_ShouldSlash_MedievalNorsePowers_Patch", 1, false),
+            ("Knight_ActivateStatueBuff_MedievalNorsePowers_Patch", 1, false),
+            ("Knight_OnAnimSlash_MedievalNorsePowers_Patch", 1, false),
+            ("Knight_ReleaseControl_MedievalNorsePowers_Patch", 1, false),
+            ("Wallet_ApplyData_MedievalNorsePowers_Patch", 1, false),
+            ("World_OnLevelLoaded_MedievalNorsePowers_Patch", 1, false),
+            ("Mover_Update_SamuraiChoreo_Patch", 1, false),
+            ("Knight_ShouldGoToWall_SamuraiNightFormation_Patch", 1, false),
+            ("Knight_Update_SamuraiPowerDash_Patch", 1, false),
+            ("Knight_OnDisable_SamuraiPowerDash_Patch", 1, false),
+            ("Knight_ShouldSlash_SamuraiReturn_Patch", 1, false),
+            ("SummonGhostSteedAbility_ExpandedSquads_Patch", 1, false),
+            ("SummonGhostSteedAbility_RemoveActiveGhost_Cooldown_Patch", 1, false),
+            ("SummonGhostSteedAbility_UpdateSummonStatus_Teardown_Guard_Patch", 1, false),
+            ("SummonGhostSteedAbility_DespawnUnits_Cooldown_Patch", 1, false),
         })
         {
             bool shouldRegister = !newInteropOnly || hasLurkerHooks;
@@ -2835,8 +2866,7 @@ internal static class ArtifactChecks
                 && instructions[constructor - 1].OpCode == targetCountOpcode,
                 hook + " declares exactly " + expectedTargets + " expected Harmony targets");
         }
-        Checks.Check(!ownerNames.Any(name => name.StartsWith("KingdomEnhancedMod.SummonGhostSteedAbility_", StringComparison.Ordinal)),
-            "M2-A does not register the supplemental Cerberus patches");
+        CheckHeroicBiomeICalls(pe, reader);
         Checks.Check(!ownerNames.Contains("KingdomEnhancedMod.ShopPlanner_Start_WorldShopRetry_Patch"),
             "Android never detours the four-byte ARM64 ShopPlanner.Start tail call");
         Checks.Check(!ownerNames.Contains("KingdomEnhancedMod.ArrowAttack_BestShotInternal_CrossbowmanLowTrajectory_Patch"),
@@ -2890,7 +2920,7 @@ internal static class ArtifactChecks
                 && !members.Contains("UnityEngine.SpriteRenderer::set_flipY"),
                 "Android Hermes headwear visuals avoid the stripped SpriteRenderer flipY ICalls");
         }
-        CheckSerpentRegistryWiring(pe, reader, registry);
+        CheckWorldEntityRegistryWiring(pe, reader, registry);
         foreach (string helper in new[] { "PatchHeroBannerFormation", "PatchCrossbowFormation", "CurrencyBagViewport", "MerchantSpeedPolicy",
             "FarmMailboxPolicy", "FarmMailboxVisuals", "TaxCollectionRules",
             "CoinCourierCampaignAccess", "CoinCourierCoinFlight", "CoinCourierEconomy", "CoinCourierLeisureCoin",
@@ -2916,7 +2946,10 @@ internal static class ArtifactChecks
             ("OnInitializeMelon", "SetHermesHeadwearCallback", "ModConfig"),
             ("OnDeinitializeMelon", "SetHermesHeadwearCallback", "ModConfig"),
             ("OnUpdate", "Tick", "PatchDivine_HermesHeadwear"),
-            ("OnDeinitializeMelon", "ClearAll", "HermesHeadwearVisuals")
+            ("OnDeinitializeMelon", "ClearAll", "HermesHeadwearVisuals"),
+            ("OnInitializeMelon", "TryWarmDriverRegistration", "SamuraiChoreoMotion"),
+            ("OnInitializeMelon", "TryWarmDriverRegistration", "SamuraiDashVisuals"),
+            ("OnDeinitializeMelon", "ClearAll", "SamuraiDashVisuals")
         })
             Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
                     handler, callee, "KingdomEnhancedMod." + owner),
@@ -2994,7 +3027,63 @@ internal static class ArtifactChecks
         }
     }
 
-    private static void CheckSerpentRegistryWiring(PEReader pe, MetadataReader reader, TypeDefinitionHandle registry)
+    private static void CheckHeroicBiomeICalls(PEReader pe, MetadataReader reader)
+    {
+        foreach (var (owner, stripped) in new[]
+        {
+            ("PatchRoles_DeadlandsPowers", new[] { "UnityEngine.Animator::get_speed" }),
+            ("PatchRoles_MedievalNorsePowers", new[] { "UnityEngine.Shader::Find",
+                "UnityEngine.LineRenderer::set_useWorldSpace", "UnityEngine.LineRenderer::set_loop",
+                "UnityEngine.LineRenderer::set_widthMultiplier", "UnityEngine.LineRenderer::set_numCapVertices",
+                "UnityEngine.LineRenderer::set_numCornerVertices", "UnityEngine.LineRenderer::set_positionCount" }),
+            ("SamuraiChoreoMotion", new[] { "UnityEngine.Physics2D::OverlapCapsuleNonAlloc", "UnityEngine.Animator::HasState",
+                "UnityEngine.Animator::GetNextAnimatorStateInfo",
+                "UnityEngine.Rigidbody2D::get_simulated", "UnityEngine.TrailRenderer::get_emitting",
+                "UnityEngine.TrailRenderer::get_positionCount", "UnityEngine.TrailRenderer::get_widthMultiplier" }),
+            ("SamuraiDashVisuals", new[] { "UnityEngine.Texture2D::GetPixels32", "UnityEngine.Graphics::Blit",
+                "UnityEngine.Shader::Find", "UnityEngine.SpriteRenderer::get_flipY", "UnityEngine.SpriteRenderer::set_flipY",
+                "UnityEngine.Texture2D::ReadPixels", "UnityEngine.TrailRenderer::get_emitting",
+                "UnityEngine.TrailRenderer::get_positionCount" })
+        })
+        {
+            var handle = FindType(reader, "KingdomEnhancedMod", owner);
+            Checks.Check(!handle.IsNil, "artifact contains linked " + owner);
+            if (handle.IsNil) continue;
+            var members = new HashSet<string>(StringComparer.Ordinal);
+            CollectMembers(handle, members);
+            foreach (string member in stripped)
+                Checks.Check(!members.Contains(member), owner + " avoids " + member);
+            if (owner == "SamuraiChoreoMotion")
+            {
+                var definition = reader.GetTypeDefinition(handle);
+                Checks.Check(BodyCallsMethod(pe, reader, definition, "LandSlashPose", "SamePoseTarget",
+                        "KingdomEnhancedMod.SamuraiChoreoMotion")
+                    && BodyCallsTarget(pe, reader, definition, "LandSlashPose", "UnityEngine.Animator", "GetCurrentAnimatorStateInfo")
+                    && BodyCallsTarget(pe, reader, definition, "LandSlashPose", "UnityEngine.Animator", "SetTrigger"),
+                    "Android Samurai can exit an observed slash on the same live animator without HasState");
+            }
+            if (owner == "SamuraiDashVisuals")
+            {
+                var definition = reader.GetTypeDefinition(handle);
+                Checks.Check(!members.Any(member => member.StartsWith("UnityEngine.RenderTexture::", StringComparison.Ordinal)),
+                    "SamuraiDashVisuals avoids the GPU readback path");
+                Checks.Check(BodyCallsMethod(pe, reader, definition, "Build", "CreateAndroidFlashMaterial", "KingdomEnhancedMod.SamuraiDashVisuals")
+                    && BodyCallsMethod(pe, reader, definition, "Build", "DestroyAndroidFlashMaterial", "KingdomEnhancedMod.SamuraiDashVisuals")
+                    && BodyCallsMethod(pe, reader, definition, "Remove", "DestroyAndroidFlashMaterial", "KingdomEnhancedMod.SamuraiDashVisuals")
+                    && BodyCallsMethod(pe, reader, definition, "ClearAll", "DestroyAndroidFlashMaterial", "KingdomEnhancedMod.SamuraiDashVisuals"),
+                    "Android Samurai dash visuals share one flash material per owner and destroy it on cleanup and build failure");
+            }
+        }
+
+        void CollectMembers(TypeDefinitionHandle handle, HashSet<string> members)
+        {
+            var definition = reader.GetTypeDefinition(handle);
+            members.UnionWith(BodyReferencedMembers(pe, reader, definition));
+            foreach (var nested in definition.GetNestedTypes()) CollectMembers(nested, members);
+        }
+    }
+
+    private static void CheckWorldEntityRegistryWiring(PEReader pe, MetadataReader reader, TypeDefinitionHandle registry)
     {
         if (registry.IsNil) return;
         var registryType = reader.GetTypeDefinition(registry);
@@ -3008,7 +3097,8 @@ internal static class ArtifactChecks
         foreach (var (method, owner, field) in new[]
         {
             ("ObserveSerpent", "PatchWorld_SerpentLeash", "OnSerpentEnabled"),
-            ("SnapshotActiveSerpents", "UnitScanCache", "SerpentsProvider")
+            ("SnapshotActiveSerpents", "UnitScanCache", "SerpentsProvider"),
+            ("ObserveKnight", "PatchRoles_SamuraiPowerDash", "OnKnightObserved")
         })
         {
             var methodHandle = registryType.GetMethods().FirstOrDefault(handle =>
