@@ -1,0 +1,55 @@
+Kingdom Enhanced Mod 11.5.0 — Windows 2.5.1 x64 (Unity 6000.3.8f1)
+
+本批在上一正式版 v11.4.1 基础上新增 3 项向后兼容玩法功能并合入 3 项关键玩法修复（兼容旧存档与配置自动平滑迁移），按整批最高变更类型递增一次 MINOR 并使 PATCH 归零，版本号升级为 11.5.0。
+仅适用于 Windows 2.5.1 x64（Unity 6000.3.8f1 / Metadata v39，沿用 2.5.0 interop 编译线）；不含游戏本体。Mac ARM64 仍使用 v11.0.0，Windows 2.4.3 仍使用 v11.1.0，Windows 2.4.0 保留历史 v10.8.35，Android 不随本批公开。
+
+一、本批新增功能（3 项）
+1. 自动补货 5+4 左右翼独立配额 + 3 档税收助手优先级调度（#475 / PR #481）：
+   - 9 类自动补货细分为「5 类全岛统一目标（1~200）：工匠、弓箭手、火枪手·火枪、无业村民·面包、农民·镰刀」与「4 类左右翼独立配额（左/右各自 0~200，设为 0 可关闭单侧）：忍者、狂战士、投石车·火药桶、希腊火焰塔·弹药」，共计 13 条补货通道；
+   - 税收助手按 3 档优先级自动调度补货：
+     * T1（弹药最高优先）：左/右投石车火药桶、左/右希腊火焰塔弹药；
+     * T2（基建与经济次优先）：工匠、农民；
+     * T3（战力与人口保底）：火枪手、弓箭手、左/右忍者、左/右狂战士、无业村民；
+   - 按世界独立记忆配置（world-profiles.v1.json）由 62 项平滑扩展至 70 项（新增 8 个左右侧目标字段）：旧世界档与 KingdomEnhancedMod.cfg 升级时自动把原全岛目标迁移到左右两侧（手动置 0 的单侧保持关闭，不丢失已有偏好）。
+2. 埃及标枪兵与标枪商店跨世界移植（#482 / PR #484，2.5.0+）及 F5「缩放」页全局可见（PR #492）：
+   - 在希腊、欧洲（经典）、幕府、死地、北境 5 个非埃及世界升至 3 级城堡（Castle3）后，自动排队建造原生埃及标枪商店（JavelinShop，槽位 16，不覆盖其他商店）；
+   - 完整注册标枪手角色（syncID=127）、标枪工具（syncID=128）与标枪投射物（syncID=129）主客同步对象池，并为主船自动解锁 3 名标枪手乘员席位；
+   - F5「缩放」页将「标枪手 · 埃及」开放为全世界可见，非埃及世界自动使用资源立绘兜底，随时可实时调整体型。
+3. 埃及风格骑士小队常驻 2 名阿努比斯连枷战士护卫（#472 / PR #485）及 F5「缩放」页全局可见（PR #492）：
+   - 六国骑士混编中，每名活跃的埃及风格骑士自动配置常驻 2 名阿努比斯连枷战士护卫（独立对象池 Anubis_Warrior_egypt_KnightEscort，按日记录战损配额、10/12 格战斗牵引与 16 格硬牵引、退守停战并优先跟回骑士内侧，并在骑士换风格/上船/降级/卸载时干净回收）；
+   - F5「缩放」页将「阿努比斯战士 · 埃及」开放为全世界可见，跨世界编入埃及风格骑士时即可直接微调护卫体型。
+
+二、本批重点修复（3 项）
+1. 大肥鸽/信天翁与农场信箱脚不沾地接地修复（#474 / PR #480）：
+   - 统一农场信箱与邮递鸟（大肥鸽与信天翁）的地面探测与草地深度基准，消除不同农舍/地形下的浮空与脚不沾地观感。
+2. 重盾兵抵御怪潮防越位打后排 & 强化击退修复（#471 / PR #488）：
+   - 针对高波次怪潮中贪婪怪/潜伏者/窃贼突破前墙越位打后排问题，引入碰撞帧级格挡实证（HeavyShieldCollisionScope）并强化重盾格挡反弹与击退控制，稳固前排防线。
+3. 希腊举旗英雄弓箭手稳定跟队 & 摇铃/读档防英雄上船隔离修复（#470 / PR #491）：
+   - 补齐 HeroBoardingPolicy 上船评分门（CalculateEmbarkeeScore）与上船目标拦截闸门，结合 HeroRecruitment / HeroArcherTowerPolicy / Patch_HeroBannerFormation 修复，确保已购英雄弓箭手不再在摇铃或读档时被误吸进普通骑士小队或船员席位，并稳定跟随举旗队尾增量槽出征。
+
+三、沿用自 v11.4.1 / v11.4.0 的核心功能与优化
+- 完整保留 Wave A~B10 十轮深度 IL2CPP 帧率与 Boehm GC 性能优化（含 Unity 6000 ObjectLinks 偶数槽零装箱快路径、卸除全局 StepCoroutine 钩子、[FrameWatch] 19 桶与 updDiag 监控）、F5 自适应多行 11 大分区（80 项按世界/变体细粒度缩放滑块、现已扩展为 70 项按世界独立记忆配置）、农场一键存钱信箱与 54 帧双物种邮递鸟、跨世界纯增量举旗后排、农舍猫防卡跑与 2+2 双品种混养、主城银行家 200 金币高速取款、宝石盾卫 90 耐久与宝石格挡特效、十金币天朝宫廷及希腊坐骑探索岛。完整功能与调参请见同版本 MOD_V11.5.0功能与玩法说明.md。
+
+四、安装与升级说明（务必先备份）
+1. 完全退出游戏，先备份当前实际生效的存档与同一时间点的 Mod 配置：
+   - 标准 Steam 安装：备份原生存档目录 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\
+   - 准备首次启用独立副本存档隔离：在创建 ohmymods-local-saves.txt 之前，务必先备份上述原生 Release\ 与同一时间点的 BepInEx\config\（存档重定向由插件加载后的 Harmony 补丁执行；2.5.1 首启可能仅生成 interop，且插件未加载时会继续读写原生 Release\；若标记内容无效或仅含注释/空白，也会自动回退到副本内 UserSaves\）。
+   - 已有独立隔离副本：按最近实际写入时间核对实际生效目录（通常为副本内 UserSaves\ 或标记指定的相对子目录，不确定时请将原生 Release\ 与副本存档目录及 ohmymods-local-saves.txt 一并备份）；升级或切换后先在 BepInEx\LogOutput.log 确认已加载 Plugin KingdomEnhancedMod v11.5.0 build=11.5.0 且日志显示 [LocalSaveRedirect] Redirecting local saves to 目标路径，再进入已有战役。
+   - 若装过旧版 Mod，同时备份游戏目录下的 BepInEx\config\（含 KingdomEnhancedMod.cfg、KingdomEnhancedMod.RoleScales.json、ModSave\ 与 world-profiles.v1.json），确保存档与 Mod 数据时间点一致。
+2. 按你的当前状态选择升级方式：
+   - 【已装 v11.4.1 / v11.4.0 / v11.3.0 / v11.2.0 且游戏已升级到 2.5.1】
+     * 若之前就在 2.5.1 跑过 v11.4.1、v11.4.0、v11.3.0 或 v11.2.0：直接将本包解压覆盖到游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，已有 world-profiles.v1.json（自动平滑升级至 70 项并迁移 4 类左右翼目标）、缩放设置与存档均保留。
+     * 若刚从游戏 2.5.0 升到 2.5.1：请先删除旧的 BepInEx\interop\ 与 BepInEx\cache\，再解压本包覆盖，让 BepInEx 首启自动为 2.5.1 重新生成 interop。
+   - 【从 2.4.0 / 2.4.3 (v11.1.0) / 2.4.8 旧版 Mod 升级】
+     请先通过 Steam 将游戏本体更新至 2.5.1，再删除旧的 BepInEx\core\、BepInEx\interop\、BepInEx\cache\、BepInEx\unity-libs\、dotnet\、winhttp.dll、doorstop_config.ini，并务必删除或移走旧的 BepInEx\config\BepInEx.cfg（旧版曾在其中锁定 Unity 6000.0.66 运行库，保留会阻断 2.5.1 首启生成 interop）；仅保留 BepInEx\config\KingdomEnhancedMod.cfg、KingdomEnhancedMod.RoleScales.json（如有）与 BepInEx\config\KingdomEnhancedMod\，再将本包全部文件解压覆盖到游戏根目录。若此前仅存在旧版 KingdomEnhancedMod.cfg 而尚无 world-profiles.v1.json，首次进入某个世界时会按该世界默认预设生成配置档，请在首次进入世界后按 F5 核对总开关及常用项。覆盖后请直接通过 Steam 或 KingdomTwoCrowns.exe 启动，勿继续使用旧版 v11.1.0 的 .cmd 启动器。
+   - 【全新安装】
+     将完整包 KingdomEnhancedMod_v11.5.0_Windows251_x64.zip 内全部文件解压到游戏根目录（与 KingdomTwoCrowns.exe 同级，勿多套一层文件夹），随后通过 Steam 或 KingdomTwoCrowns.exe 启动。
+3. 启动游戏：首次为 2.5.1 生成 BepInEx\interop\ 时预计需等待约 30~60 秒（视电脑配置而定，黑屏/短暂卡顿属正常现象），第二次启动即恢复正常速度。日志应显示 Plugin KingdomEnhancedMod v11.5.0 build=11.5.0。
+4. 完整包内置匹配的 BepInEx 6.0.0-be.793、Doorstop、CoreCLR 6.0.7、Unity 6000.3.8f1 运行库（含离线 6000.3.8.zip）与 KingdomEnhancedMod.dll；不包含游戏本体、个人配置、ModSave、预打包 interop 或任何存档。
+
+五、验证与已知边界
+- 已完成 6 路 Release 目标构建：桌面 Mac 2.4.0 / Win 2.4.3 / Win 2.4.8 / Win 2.5.1（2.5.0 interop 线）均 0 警告 0 错误，AndroidProbe 2.4.0 / 2.4.5 均 0 错误。
+- 已完成 53 套 PC 自动化回归测试（44 套独立/xUnit 套件 + 9 套 perf-hotpath-275 活跃子套件，全部通过；含自动补货 5+4 左右翼与配置迁移、跨世界标枪店、埃及骑士护卫小队、农场信箱接地、重盾防越位击退、英雄举旗与防上船、F5 缩放页全局立绘与既有性能热路径套件）并经独立只读 gpt-6.2-astra high 发版关口审查；最终发布包经 PE/CLI 元数据精确核验内置 DLL 版本为 11.5.0+<最终合入SHA>。
+- 未验边界与持续观察项：
+  * 本批新增玩法（5+4 左右翼自动补货、跨世界标枪店与埃及骑士护卫）及三项修复在全世界长期多岛跨季实玩中的长程表现将随正式版持续观察；
+  * Steam 联机双人模式、经典/幕府/死地/北欧长期实玩、Windows 2.5.0 复测、Wave B10 活跃反制巨魔夜战样本复测与 Steam 首启现场生成 interop 属持续观察范围，不以本批发版宣称覆盖全部未验边界。

@@ -59,6 +59,20 @@
 - `csproj` 版本号、DLL 元数据（`11.4.1.0`）、日志 `build=11.4.1`、Git 标签 `v11.4.1`、发布包名 `KingdomEnhancedMod_v11.4.1_Windows251_x64.zip`、manifest、`release/MOD_V11.4.1版本更新说明.txt` 与 `release/MOD_V11.4.1功能与玩法说明.md` 统一使用 `11.4.1`。
 - 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、包体积与 SHA256 回执以 Issue #469 发布关口回执为准。本批已完成桌面 4 路 Release 构建（`mac240`/`win243`/`win248`/`win251` 均 `0W/0E`）、Android 2 路 Release 构建（`2.4.0`/`2.4.5` 均 `0E`）、39 套核心回归测试（30 套独立/xUnit 回归 + 9 套 `perf-hotpath-275` 活跃子套件）及独立 `gpt-6.2-astra` `high` 发版关口审查；实机已覆盖 Windows 2.5.1 希腊扩展岛 L11 Wave B7~B10 实测采样（Wave B10 14 窗 FrameWatch：白天 W2 峰值 47 fps / 1% Low 29 fps、`hermes` 30 秒窗 Boehm 正增量 `-98%`、`scaleLate` `embarkLookup/f` `-97%`、夜战峰值 1,629 calls/f 窗口 `troll` 耗时 `0.186 ms/f` / 30 秒窗累计 Boehm 正增量 `0.016 MiB`；注：该轮 B10 日志未命中活跃反制巨魔 `stage=counter-query`，活跃反制夜战查询由 B10 单元测试覆盖、实机活跃反制场景待复测）及 `v11.4.0` 埃及后期存档基线；正式合入 `release/v9.5.13` 后，封包校验须核验 ZIP 内 `KingdomEnhancedMod.dll` 的 `AssemblyInformationalVersionAttribute` 完整值精确等于 `11.4.1+<最终合入SHA>` 后再生成正式 `manifest` 与发布。农舍猫 `#444` 实机双混养验收、Steam 联机双人模式、经典/幕府/死地/北欧长期实玩、Windows 2.5.0 复测与 Steam 首启现场生成 `interop` 均如实列明，不以发版代替未验边界。
 
+## Windows 2.5.1 x64 11.5.0 批次（2026-12-11）
+
+- 基于 `v11.4.1`（`0205ac6`）至 `origin/release/v9.5.13`（`f78c6d5`）全部已合入改动正式发布 Windows 2.5.1 x64 新版本：核对期间 7 个 Android 专项提交（`#477` / `#478` / `#483` / `#486` / `#487` / `#489` / `#490`）与 `AGENTS.md` 文档更新（`#479`）均严格隔离于 `android/`、`#if ANDROID` 条件块或仅对 Android 解除保护包装，PC 端无计划外变动；PC 端对外包含 **3 项向后兼容新功能 + 3 项关键修复**：
+  1. 自动补货 **5+4 左右翼独立配额（9 类拆分 5 项全岛 + 4 项左右翼 0–200 独立目标，按世界独立配置扩展为 70 项并自动迁移旧目标）与 3 档税收助手优先级调度**（`#475` / PR `#481`）；
+  2. **埃及标枪兵与标枪商店跨世界移植**（`2.5.0+` 非埃及 5 个世界升至 3 级城堡自动入队标枪店、注册主客同步对象池 `127/128/129` 并扩充船只 3 名标枪手席位，`#482` / PR `#484`）及 F5「缩放」页全图可见与非埃及立绘兜底（PR `#492`）；
+  3. **埃及风格骑士小队常驻 2 名阿努比斯连枷战士护卫**（独立护卫对象池、按日战损追踪与编队/退守牵引，`#472` / PR `#485`）及 F5「缩放」页全图可见（PR `#492`）；
+  4. **大肥鸽/信天翁与农场信箱脚不沾地接地修复**（统一地面探测与草地深度基准，`#474` / PR `#480`）；
+  5. **重盾兵抵御怪潮防越位打后排与强化击退修复**（碰撞帧级格挡实证 `HeavyShieldCollisionScope` 与强化反弹击退，`#471` / PR `#488`）；
+  6. **希腊举旗英雄弓箭手稳定跟队与摇铃/读档防英雄上船隔离修复**（`HeroBoardingPolicy` 评分门/上船闸门与增量队尾保护，`#470` / PR `#491`）。
+  整批包含多项向后兼容新功能且无存档/配置不兼容破坏，按最高变更类型递增一次 MINOR 并使 PATCH 归零：`11.4.1` → **`11.5.0`**。
+- 本批只提供 **Windows 2.5.1 x64** 正式包（Unity `6000.3.8f1` / Metadata v39，沿用 `GameInteropVersion=2.5.0` 编译线，内置配套 BepInEx `6.0.0-be.793`、`unity-libs`、`dotnet` 与正式 `KingdomEnhancedMod.dll`，不含游戏本体、个人配置、存档或预打包 `interop`）。Mac ARM64 仍为 `v11.0.0`，Windows 2.4.3 仍为 `v11.1.0`，Windows 2.4.0 保留历史 `v10.8.35`，Android 不随本批公开。
+- `csproj` 版本号、DLL 元数据（`11.5.0.0`）、日志 `build=11.5.0`、Git 标签 `v11.5.0`、发布包名 `KingdomEnhancedMod_v11.5.0_Windows251_x64.zip`、manifest、`release/MOD_V11.5.0版本更新说明.txt` 与 `release/MOD_V11.5.0功能与玩法说明.md` 统一使用 `11.5.0`。
+- 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、包体积、SHA256 与 Windows 镜像回执以本批次发版关口实测回执为准。本批已完成桌面 4 路 Release 构建（`mac240`/`win243`/`win248`/`win251` 均 `0W/0E`）、Android 2 路 Release 构建（`2.4.0`/`2.4.5` 均 `0E`）、53 套 PC 核心回归测试（44 套独立/xUnit 回归 + 9 套 `perf-hotpath-275` 活跃子套件，全部通过）及独立 `gpt-6.2-astra` `high` 发版关口审查；正式合入 `release/v9.5.13` 后，封包校验须核验 ZIP 内 `KingdomEnhancedMod.dll` 的 `AssemblyInformationalVersionAttribute` 完整值精确等于 `11.5.0+<最终合入SHA>` 后再生成正式 `manifest`、打标并发布。Steam 联机双人模式、经典/幕府/死地/北欧长期实玩、Windows 2.5.0 复测、Steam 首启现场生成 `interop` 及新增功能在各世界长期实机观察均如实列明，不以发版代替未验边界。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。
