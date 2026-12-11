@@ -1,6 +1,6 @@
 #if BIE || ANDROID
 using System;
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 #else
@@ -18,7 +18,7 @@ using Harmony = HarmonyLib.Harmony;
 internal static class EntityUpdateDispatch
 {
     private static Harmony _harmony;
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void MoverUpdateNative(IntPtr instance, IntPtr methodInfo);
 
@@ -45,12 +45,12 @@ internal static class EntityUpdateDispatch
     {
         if (_harmony != null) return;
         _harmony = harmony;
-#if !IL2CPP || ANDROID || !BIE
+#if !IL2CPP || (!BIE && !ANDROID)
         _moverUpdate = AccessTools.Method(typeof(Mover), "Update", Type.EmptyTypes);
 #endif
         PatchRoles_KnightStyle.KnightScaleApplied += PatchRoles_DeadlandsPowers.ObserveKnightStyle;
 #if ANDROID
-        // Re-arm immediately if Melon was re-registered mid-world with active demand.
+        // An existing process-wide Mover hook stays installed across Melon re-registration.
         NotifyMoverDemand();
 #endif
     }
@@ -61,10 +61,7 @@ internal static class EntityUpdateDispatch
         if (_harmony != null)
             PatchRoles_KnightStyle.KnightScaleApplied -= PatchRoles_DeadlandsPowers.ObserveKnightStyle;
         _harmony = null;
-        _moverUpdate = null;
-        _moverInstalled = false;
-        _loggedInstallFailure = false;
-        _moverDepth = 0;
+        _archerCache.Clear();
         PatchArcher_Options.ClearUpdateCaches();
     }
 #endif
@@ -75,7 +72,7 @@ internal static class EntityUpdateDispatch
     // Demand is raised by the three ownership tables, not by per-frame polling.
     internal static void NotifyMoverDemand()
     {
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
         if (_moverInstallAttempted || !_nativeTargetsResolved || !HasMoverDemand) return;
         _moverInstallAttempted = true;
         NativeDetourHelper.TryInstall<MoverUpdateNative>(MoverTarget, MoverUpdateCallback, out _origMoverUpdate);
@@ -105,7 +102,7 @@ internal static class EntityUpdateDispatch
         private static void Postfix()
         {
             PatchArcher_Options.ClearUpdateCaches();
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
             _archerCache.Clear();
 #elif !ANDROID
             // Current-world receipts may already have been established during loading.
@@ -126,7 +123,7 @@ internal static class EntityUpdateDispatch
         }
     }
 
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
     internal static void InstallNativeDetours()
     {
         if (_nativeTargetsResolved) return;
@@ -148,23 +145,39 @@ internal static class EntityUpdateDispatch
 
     private static void RunMoverUpdate(IntPtr instance, IntPtr methodInfo)
     {
+#if ANDROID
+        if (_origMoverUpdate == null) return; // Attach may have exposed the callback without a trampoline.
+        if (!NativeDetourHelper.AndroidCallbacksEnabled)
+        {
+            _origMoverUpdate(instance, methodInfo);
+            return;
+        }
+#endif
+#if !ANDROID && BIE
         bool census = PatchDiag_FrameWatch.MoverCensusFrameActive;
+#endif
         if (!SquadFollowGuard.TryGetTrackedMover(instance, out var mover)
             && !PatchRoles_DeadlandsPowers.TryGetTrackedMover(instance, out mover)
             && !SamuraiChoreoMotion.TryGetTrackedMover(instance, out mover))
         {
+#if !ANDROID && BIE
             if (PatchDiag_FrameWatch.RecordingCounters) PatchDiag_FrameWatch.RecordMoverUntrackedCall();
             if (census) PatchDiag_FrameWatch.ObserveMoverCensus(new Mover(instance));
+#endif
             _origMoverUpdate(instance, methodInfo);
             return;
         }
 
+#if !ANDROID && BIE
         if (census) PatchDiag_FrameWatch.ObserveMoverCensus(mover);
+#endif
         PatchRoles_DeadlandsPowers.MoverBoost boost = default;
         try
         {
             bool runOriginal;
+#if !ANDROID && BIE
             using (new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd))
+#endif
             {
                 SquadFollowGuard.BeforeMoverUpdate(mover);
                 PatchRoles_DeadlandsPowers.BeforeMoverUpdate(ref boost, mover);
@@ -176,7 +189,9 @@ internal static class EntityUpdateDispatch
         {
             if (boost.Applied)
             {
+#if !ANDROID && BIE
                 using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
+#endif
                 PatchRoles_DeadlandsPowers.RestoreMoverBoost(boost, mover);
             }
         }
@@ -195,12 +210,22 @@ internal static class EntityUpdateDispatch
 
     private static void RunArcherUpdate(IntPtr instance, IntPtr methodInfo)
     {
+#if ANDROID
+        if (_origArcherUpdate == null) return;
+        if (!NativeDetourHelper.AndroidCallbacksEnabled)
+        {
+            _origArcherUpdate(instance, methodInfo);
+            return;
+        }
+#endif
         if (!_archerCache.TryGetValue(instance, out var archer))
             _archerCache.Add(instance, archer = new Archer(instance));
 
         try
         {
+#if !ANDROID && BIE
             using (new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd))
+#endif
             {
                 PatchArcher_Options.OnArcherObserved?.Invoke(archer);
                 HeroArcherCombat.Observe(archer);
@@ -208,12 +233,16 @@ internal static class EntityUpdateDispatch
                 PatchRoles_DeadlandsPowers.ArcherUpdatePrefix(archer);
             }
             _origArcherUpdate(instance, methodInfo);
+#if !ANDROID && BIE
             using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd);
+#endif
             PatchArcher_Options.OnArcherUpdateExit(archer);
         }
         catch (Exception ex)
         {
+#if !ANDROID && BIE
             using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd);
+#endif
             PatchArcher_Options.OnArcherUpdateFailed(archer, ex);
             throw;
         }
@@ -307,7 +336,7 @@ internal static class EntityUpdateDispatch
         }
     }
 
-#if !IL2CPP || ANDROID || !BIE
+#if !IL2CPP || (!BIE && !ANDROID)
     [HarmonyPatch(typeof(Archer), "Update")]
     private static class ArcherUpdate
     {

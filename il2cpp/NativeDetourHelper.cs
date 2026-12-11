@@ -1,9 +1,13 @@
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
 using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.InteropServices;
+#if ANDROID
+using MelonLoader.NativeUtils;
+#else
 using BepInEx.Unity.IL2CPP.Hook;
+#endif
 using HarmonyLib;
 using Il2CppInterop.Common;
 using Il2CppInterop.Runtime;
@@ -20,7 +24,19 @@ internal static unsafe class NativeDetourHelper
     }
 
     private static readonly HashSet<IntPtr> InstalledTargets = new();
+#if ANDROID
+    private static readonly List<(object Detour, Delegate Callback)> Roots = new();
+    private static volatile bool _androidCallbacksEnabled;
+
+    // LemonLoader removes Harmony owners on deinitialization, but these hooks stay attached.
+    internal static bool AndroidCallbacksEnabled
+    {
+        get => _androidCallbacksEnabled;
+        set => _androidCallbacksEnabled = value;
+    }
+#else
     private static readonly List<(INativeDetour Detour, Delegate Callback)> Roots = new();
+#endif
 
     // Check declared IL2CPP method slots once before any of the hooks changes live code.
     internal static void ResolveTargets(params Target[] targets)
@@ -134,7 +150,11 @@ internal static unsafe class NativeDetourHelper
 
         lock (InstalledTargets)
         {
-            INativeDetour detour = null;
+#if ANDROID
+                NativeHook<T> detour = null;
+#else
+                INativeDetour detour = null;
+#endif
             bool reserved = false, applyStarted = false;
             try
             {
@@ -142,6 +162,23 @@ internal static unsafe class NativeDetourHelper
                 if (!reserved)
                     throw new InvalidOperationException($"Native address 0x{address.ToInt64():X} is already reserved.");
 
+#if ANDROID
+                IntPtr callbackPtr = Marshal.GetFunctionPointerForDelegate(callback);
+                if (callbackPtr == IntPtr.Zero)
+                    throw new InvalidOperationException("Managed callback pointer is unavailable.");
+                detour = new NativeHook<T>(address, callbackPtr);
+                Roots.Add((detour, callback));
+                // Attach can modify the entry before reporting failure. Keep the root and reservation thereafter.
+                applyStarted = true;
+                detour.Attach();
+                original = detour.Trampoline;
+                if (!detour.IsHooked || original == null)
+                {
+                    if (detour.IsHooked)
+                        try { detour.Detach(); } catch { }
+                    throw new InvalidOperationException("Detour Attach did not provide an active trampoline.");
+                }
+#else
                 detour = INativeDetour.Create(address, callback);
                 if (detour == null || !detour.IsValid)
                     throw new InvalidOperationException("Detour creation returned an invalid handle.");
@@ -158,6 +195,7 @@ internal static unsafe class NativeDetourHelper
                 detour.Apply();
                 if (!detour.IsApplied)
                     throw new InvalidOperationException("Detour Apply did not commit.");
+#endif
                 try
                 {
                     KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
@@ -168,6 +206,14 @@ internal static unsafe class NativeDetourHelper
             }
             catch (Exception error)
             {
+#if ANDROID
+                if (!applyStarted && reserved) InstalledTargets.Remove(address);
+                else if (original == null && detour != null && detour.TrampolineHandle != IntPtr.Zero)
+                {
+                    try { original = detour.Trampoline ?? Marshal.GetDelegateForFunctionPointer<T>(detour.TrampolineHandle); }
+                    catch { }
+                }
+#else
                 // The backend can throw after patching the entry but before setting IsApplied.
                 // Keep the callback, trampoline and reservation after any Apply attempt.
                 if (!applyStarted)
@@ -179,6 +225,7 @@ internal static unsafe class NativeDetourHelper
                     }
                     catch (Exception cleanupError) { Warn(target, cleanupError); }
                 }
+#endif
 
                 Warn(target, error);
                 return false;
