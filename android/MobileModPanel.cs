@@ -9,12 +9,12 @@ namespace OhMyMods.AndroidProbe;
 /// 公共面板容器（Issue #144）：固定外框 + 唯一 hotControl 手势 + 内容视口滚动 + 中文导航。
 ///
 /// Root ProbeTicker 只调用 Draw(FloatLayout) / CancelGesture() / Dispose()；浮球事件先于面板
-/// 捕获（本类只处理 hotControl==0 且未落在浮球触控方内的 MouseDown）。四个 MobileMenu 与
+/// 捕获（本类只处理 hotControl==0 且未落在浮球触控方内的 MouseDown）。各菜单与
 /// MobilePopulation 只做 presentation，经 Toggle/Step/Info 这一条公共路径登记 tap rect 并绘制。
 ///
 /// 交互契约：
 /// - 卡片不使用 GUI.Button，也不抢 hotControl；固定导航/关闭同手势但不滚动。
-/// - 手势与滚动状态由 PanelGesture 单点持有：任意方向位移达到 10*Scale 后 sticky Moved，
+/// - 手势与滚动状态由 PanelGesture 单点持有：任意方向位移达到 14*Scale 后 sticky Moved，
 ///   拖回原点/水平移动也零动作；End 先按实际抬手位置归账；release 与按下同一 tap rect 且
 ///   未 Moved 才恰好触发一次动作。滚轮/拖拽/帧末收束共用同一 ScrollY。
 /// - 外框、chrome、内容都在 BeginGroup(panelRect) 内绘制（chrome 用 local 0,0,w,h；内容再嵌
@@ -32,19 +32,13 @@ internal sealed class MobileModPanel
     private const int PanelControlHint = 0x4F4D5041;
     private const float WheelStep = 24f; // 每格滚动量（乘以当前 Scale）
 
-    private static readonly string[] NavLabels = { "主页", "玩家", "世界", "生成", "人口" };
+    private static readonly string[] NavLabels = { "主页", "玩家", "世界", "职业", "经济", "植被", "生成", "人口" };
     private static readonly Action CalendarToggle = MobileCalendar.Toggle;
 
     private readonly List<Hit> hits = new();
     private readonly PanelGesture gesture = new();
     private readonly Action[] chips;
     private readonly Action closeAction;
-    private readonly Action openVegetation;
-    private readonly Action closeVegetation;
-    private readonly Action openProfession;
-    private readonly Action closeProfession;
-    private readonly Action openEconomy;
-    private readonly Action closeEconomy;
 
     private ModPanelStyles styles;
     private FloatLayout layout;
@@ -60,23 +54,9 @@ internal sealed class MobileModPanel
 
     internal MobileModPanel()
     {
-        chips = new Action[] { ShowRoot, ShowPlayer, ShowWorld, ShowGeneration, ShowPopulation };
+        chips = new Action[] { ShowRoot, ShowPlayer, ShowWorld, ShowProfession, ShowEconomy, ShowVegetation, ShowGeneration, ShowPopulation };
         closeAction = Close;
-        openVegetation = OpenVegetationPage;
-        closeVegetation = CloseVegetationPage;
-        openProfession = OpenProfessionPage;
-        closeProfession = CloseProfessionPage;
-        openEconomy = OpenEconomyPage;
-        closeEconomy = CloseEconomyPage;
     }
-
-    /// <summary>菜单行内导航（返回世界/进入植被页）用的自有动作；随面板实例缓存，无每帧委托分配。</summary>
-    internal Action OpenVegetation => openVegetation;
-    internal Action CloseVegetation => closeVegetation;
-    internal Action OpenProfession => openProfession;
-    internal Action CloseProfession => closeProfession;
-    internal Action OpenEconomy => openEconomy;
-    internal Action CloseEconomy => closeEconomy;
 
     private struct Hit
     {
@@ -225,21 +205,34 @@ internal sealed class MobileModPanel
                 Ellipsize(styles.CompactTitle, ModPanelControls.PanelTitle, titleWidth), styles.CompactTitle);
         ChromeButton(closeRect, ModPanelControls.CloseLabel, styles.Button, closeAction);
         if (!CanShowContent) return;
-        bool root = !(layout.PlayerPage || layout.WorldPage || layout.GenerationPage || layout.PopulationPage);
+        bool root = !(layout.PlayerPage || layout.WorldPage || layout.ProfessionPage || layout.EconomyPage
+            || layout.VegetationPage || layout.GenerationPage || layout.PopulationPage);
+        int rows = layout.NavRows;
+        int cols = rows == 2 ? 4 : NavLabels.Length;
         float gap = 6f * scale;
-        float chipWidth = (width - pad * 2f - gap * 4f) / 5f;
-        if (chipWidth <= 1f) return;
+        float rowHeight = 42f * scale;
+        float rowGap = 6f * scale;
         float navY = 52f * scale;
-        float navHeight = 40f * scale;
+        float chipWidth = (width - pad * 2f - gap * (cols - 1)) / cols;
+        if (chipWidth <= 1f) return;
         for (int i = 0; i < NavLabels.Length; i++)
         {
-            bool active = i == 0 ? root
-                : i == 1 ? layout.PlayerPage
-                : i == 2 ? layout.WorldPage
-                : i == 3 ? layout.GenerationPage
-                : layout.PopulationPage;
+            int row = i / cols;
+            int col = i % cols;
+            bool active = i switch
+            {
+                0 => root,
+                1 => layout.PlayerPage,
+                2 => layout.WorldPage,
+                3 => layout.ProfessionPage,
+                4 => layout.EconomyPage,
+                5 => layout.VegetationPage,
+                6 => layout.GenerationPage,
+                7 => layout.PopulationPage,
+                _ => false
+            };
             GUIStyle style = active ? styles.NavActiveTab : styles.NavTab;
-            ChromeButton(new Rect(pad + i * (chipWidth + gap), navY, chipWidth, navHeight),
+            ChromeButton(new Rect(pad + col * (chipWidth + gap), navY + row * (rowHeight + rowGap), chipWidth, rowHeight),
                 Ellipsize(style, NavLabels[i], chipWidth), style, chips[i]);
         }
     }
@@ -285,7 +278,7 @@ internal sealed class MobileModPanel
         {
             case EventType.MouseDown:
                 if (e.button != 0 || GUIUtility.hotControl != 0 || !current.HitPanelBody(point.x, point.y)) break;
-                if (gesture.Begin(point.x, point.y, TryHit(point), viewport.Contains(point), 10f * current.Scale))
+                if (gesture.Begin(point.x, point.y, TryHit(point), viewport.Contains(point), 14f * current.Scale))
                 {
                     GUIUtility.hotControl = ownControlId;
                     e.Use();
@@ -323,81 +316,23 @@ internal sealed class MobileModPanel
     private void ShowRoot() => SetPage(0);
     private void ShowPlayer() => SetPage(1);
     private void ShowWorld() => SetPage(2);
-    private void ShowGeneration() => SetPage(3);
-    private void ShowPopulation() => SetPage(4);
+    private void ShowProfession() => SetPage(3);
+    private void ShowEconomy() => SetPage(4);
+    private void ShowVegetation() => SetPage(5);
+    private void ShowGeneration() => SetPage(6);
+    private void ShowPopulation() => SetPage(7);
 
     private void SetPage(int page)
     {
         FloatLayout current = layout;
         if (current == null) return;
-        bool player = page == 1, world = page == 2, generation = page == 3, population = page == 4;
-        bool same = current.PlayerPage == player && current.WorldPage == world
-            && current.GenerationPage == generation && current.PopulationPage == population
-            && !current.VegetationPage && !current.ProfessionPage && !current.EconomyPage;
-        if (same) return;
-        current.PlayerPage = player;
-        current.WorldPage = world;
-        current.GenerationPage = generation;
-        current.PopulationPage = population;
-        current.VegetationPage = false;
-        current.ProfessionPage = false;
-        current.EconomyPage = false;
-        CancelGesture();
-    }
-
-    private void OpenVegetationPage()
-    {
-        FloatLayout current = layout;
-        if (current == null || current.VegetationPage) return;
-        current.VegetationPage = true;
-        current.ProfessionPage = false;
-        current.EconomyPage = false;
-        CancelGesture();
-    }
-
-    private void CloseVegetationPage()
-    {
-        FloatLayout current = layout;
-        if (current == null || !current.VegetationPage) return;
-        current.VegetationPage = false;
-        CancelGesture();
-    }
-
-    private void OpenProfessionPage()
-    {
-        FloatLayout current = layout;
-        if (current == null || current.ProfessionPage) return;
-        current.WorldPage = true;
-        current.VegetationPage = false;
-        current.ProfessionPage = true;
-        current.EconomyPage = false;
-        CancelGesture();
-    }
-
-    private void CloseProfessionPage()
-    {
-        FloatLayout current = layout;
-        if (current == null || !current.ProfessionPage) return;
-        current.ProfessionPage = false;
-        CancelGesture();
-    }
-
-    private void OpenEconomyPage()
-    {
-        FloatLayout current = layout;
-        if (current == null || current.EconomyPage) return;
-        current.WorldPage = true;
-        current.VegetationPage = false;
-        current.ProfessionPage = false;
-        current.EconomyPage = true;
-        CancelGesture();
-    }
-
-    private void CloseEconomyPage()
-    {
-        FloatLayout current = layout;
-        if (current == null || !current.EconomyPage) return;
-        current.EconomyPage = false;
+        current.PlayerPage = page == 1;
+        current.WorldPage = page == 2;
+        current.ProfessionPage = page == 3;
+        current.EconomyPage = page == 4;
+        current.VegetationPage = page == 5;
+        current.GenerationPage = page == 6;
+        current.PopulationPage = page == 7;
         CancelGesture();
     }
 

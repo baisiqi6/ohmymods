@@ -9,7 +9,7 @@ namespace OhMyMods.AndroidProbe;
 /// （left/top = 安全区左上角坐标，right/bottom = 安全区右下角坐标），浮球与面板都被
 /// 限制在安全区内。
 ///
-/// 面板外框固定为 min(320*Scale, 可用宽) x min(480*Scale, 可用高)：页面内容只决定内容
+/// 面板外框固定为 min(560*Scale, 可用宽) x min(620*Scale, 可用高)：页面内容只决定内容
 /// 视口的 scrollMax（ScrollMax），不反向改变外框，因此不存在上一帧 panelRect 镜像/并集遮罩。
 /// </summary>
 internal sealed class FloatLayout
@@ -17,10 +17,10 @@ internal sealed class FloatLayout
     public float Scale => Math.Clamp(Math.Min(Width, Height) / 720f, .35f, 2f);
     public float Diameter => 48 * Scale;
     public float TouchSize => 72 * Scale;
-    // 固定外框上限 min(320*scale, 可用宽) x min(480*scale, 可用高)；可用量按安全区实际剩余，
+    // 固定外框上限 min(560*Scale, 可用宽) x min(620*Scale, 可用高)；可用量按安全区实际剩余，
     // 极小屏允许收缩到 0（不强行撑大越界）。
-    public float PanelWidth => Math.Min(320 * Scale, Math.Max(0, SafeRight - SafeLeft - 8 * Scale));
-    public float PanelHeight => Math.Min(480 * Scale, Math.Max(0, SafeBottom - SafeTop - 8 * Scale));
+    public float PanelWidth => Math.Min(560f * Scale, Math.Max(0f, SafeRight - SafeLeft - 8f * Scale));
+    public float PanelHeight => Math.Min(620f * Scale, Math.Max(0f, SafeBottom - SafeTop - 8f * Scale));
     public float X { get; private set; } = 36;
     public float Y { get; private set; }
     public bool Expanded { get; set; }
@@ -45,7 +45,8 @@ internal sealed class FloatLayout
     // 退化尺寸下 origin 也不越过面板：偏移取 min(raw, 实际面板尺寸)，剩余宽高 >= 0，
     // 保证 viewport 是外框的子集（不承诺 tiny 屏可操作）。
     public float HeaderHeight => 52 * Scale;
-    public float NavHeight => 46 * Scale;
+    public int NavRows => PanelWidth < 460f * Scale ? 2 : 1;
+    public float NavHeight => (NavRows == 2 ? 96f : 48f) * Scale;
     public float ContentX => PanelX + Math.Min(12 * Scale, PanelWidth);
     public float ContentY => PanelY + Math.Min(HeaderHeight + NavHeight, PanelHeight);
     public float ContentWidth => Math.Max(0, PanelWidth - 2 * Math.Min(12 * Scale, PanelWidth));

@@ -321,13 +321,13 @@ internal static class Program
         Checks.Check(Math.Abs(layout.TouchSize - 72f) < 1e-4f, "orb square touch target stays 72");
         Checks.Check(!layout.Expanded, "panel starts collapsed");
         layout.Expanded = true;
-        Checks.Check(Math.Abs(layout.PanelWidth - 320f) < 1e-4f, "panel outer width is the fixed 320*scale");
-        Checks.Check(Math.Abs(layout.PanelHeight - 480f) < 1e-4f, "panel outer height is the fixed 480*scale");
-        Checks.Check(layout.PanelWidth * layout.PanelHeight <= 179200f, "fixed panel area stays within the old 280x640 world-page cap");
+        Checks.Check(layout.PanelWidth == 560f, "panel outer width is the fixed 560*scale");
+        Checks.Check(layout.PanelHeight == 620f, "panel outer height is the fixed 620*scale");
+        Checks.Check(layout.NavRows == 1 && layout.NavHeight == 48f, "wide panel reserves one 48px navigation row");
         // 旧固定页高表已删除：页面 bool 只路由内容，不再改变外框。
         layout.PlayerPage = true; layout.WorldPage = true; layout.GenerationPage = true;
-        layout.PopulationPage = true; layout.VegetationPage = true;
-        Checks.Check(Math.Abs(layout.PanelWidth - 320f) < 1e-4f && Math.Abs(layout.PanelHeight - 480f) < 1e-4f,
+        layout.PopulationPage = true; layout.VegetationPage = true; layout.ProfessionPage = true; layout.EconomyPage = true;
+        Checks.Check(layout.PanelWidth == 560f && layout.PanelHeight == 620f,
             "page flags never resize the fixed outer panel");
         Checks.Check(layout.HitPanel(layout.PanelX + 1f, layout.PanelY + layout.PanelHeight - 1f),
             "touch filter covers the fixed panel bottom edge");
@@ -342,7 +342,15 @@ internal static class Program
         Checks.Check(content - layout.ScrollMax(content) <= layout.ContentHeight + 1e-3f,
             "the last card bottom is reachable at max scroll");
         layout.PlayerPage = false; layout.WorldPage = false; layout.GenerationPage = false;
-        layout.PopulationPage = false; layout.VegetationPage = false;
+        layout.PopulationPage = false; layout.VegetationPage = false; layout.ProfessionPage = false; layout.EconomyPage = false;
+        layout.Resize(1280f, 720f, 0f, 0f, 420f, 720f);
+        Checks.Check(layout.PanelWidth <= 420f, "narrow safe area caps the panel width");
+        Checks.Check(layout.NavRows == 2 && layout.NavHeight == 96f, "narrow panel reserves two 48px navigation rows");
+        Checks.Check(layout.ContentY == layout.PanelY + 148f
+            && layout.ContentX > layout.PanelX && layout.ContentWidth > 0f && layout.ContentHeight > 0f
+            && layout.ContentX + layout.ContentWidth < layout.PanelX + layout.PanelWidth
+            && layout.ContentY + layout.ContentHeight < layout.PanelY + layout.PanelHeight,
+            "narrow viewport starts below both navigation rows and stays strictly inside the panel");
         // 安全区（top-left 绝对边界，与 RootFloatInput 的 nativeScreen.safeArea 转换一致）：
         // 面板被夹进安全区，浮球拖动也夹进安全区。
         layout.Resize(1280f, 720f, 60f, 20f, 1200f, 680f);
@@ -1097,7 +1105,7 @@ internal static class ProbeChecks
     }
 }
 
-// 公共 UI 契约（Issue #144/#146）：四个 MobileMenu 与 MobilePopulation 只做 presentation，
+// 公共 UI 契约（Issue #144/#146）：菜单与 MobilePopulation 只做 presentation，
 // 全部经 MobileModPanel.Toggle/Step/Info 公共路径（无 GUI.Button、无自持坐标与样式）；
 // 16 个设置各只在一条页面上出现一次；导航/页面路由在 MobileModPanel；日历/人口只中文化
 // 展示（Tick/时钟驱动不动）；csproj 的 Compile 列表是实际 source 列表。
@@ -1110,7 +1118,8 @@ internal static class MenuChecks
         Checks.Check(File.Exists(panelPath), "common panel source present");
         if (!File.Exists(panelPath)) return;
         string panel = File.ReadAllText(panelPath);
-        string[] menuFiles = { "MobilePlayerMenu.cs", "MobileWorldMenu.cs", "MobileGenerationMenu.cs", "MobileVegetationMenu.cs" };
+        string[] menuFiles = { "MobilePlayerMenu.cs", "MobileWorldMenu.cs", "MobileGenerationMenu.cs",
+            "MobileVegetationMenu.cs", "PatchUI_MobileProfessionMenu.cs", "Patch_EconomyAutoRestockMenu.cs" };
         var menus = new Dictionary<string, string>();
         foreach (string file in menuFiles)
         {
@@ -1164,9 +1173,12 @@ internal static class MenuChecks
             && menus["MobileWorldMenu.cs"].Contains("panel.Step(\"怪物时间线推进\"")
             && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"无限金币\"")
             && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"快速建造\"")
-            && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"船只额外乘员\"")
-            && menus["MobileWorldMenu.cs"].Contains("panel.OpenVegetation"),
-            "the world page presents its five settings plus the vegetation entry through the panel");
+            && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"船只额外乘员\""),
+            "the world page retains the five existing world settings through the panel");
+        Checks.Check(!menus["MobileWorldMenu.cs"].Contains("\"植被与野生动物\"")
+            && !menus["MobileWorldMenu.cs"].Contains("\"职业与弓弩\"")
+            && !menus["MobileWorldMenu.cs"].Contains("\"经济与自动补货\""),
+            "the world page has no links to the three promoted tabs");
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"皇冠窃贼降速\"")
             && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"骑士小队补员距离\"")
             && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleCrownStealerSlowdown")
@@ -1195,14 +1207,11 @@ internal static class MenuChecks
         Checks.Check(CountOf(menus["MobileVegetationMenu.cs"], "PatchWorld_OptionalVegetation.TrySetDenseThickets(") == 1
             && !menus["MobileVegetationMenu.cs"].Contains("Save("),
             "the dense row requests the shared TrySet exactly once and never saves a second time");
-        Checks.Check(menus["MobileVegetationMenu.cs"].IndexOf("panel.Toggle(\"密灌木\"", StringComparison.Ordinal)
-            < menus["MobileVegetationMenu.cs"].IndexOf("panel.Step(\"返回世界\"", StringComparison.Ordinal),
-            "the dense rows precede the page's final return row");
-        Checks.Check(menus["MobileVegetationMenu.cs"].Contains("panel.CloseVegetation"),
-            "the vegetation back goes through the panel's page action");
+        foreach (string file in new[] { "MobileVegetationMenu.cs", "PatchUI_MobileProfessionMenu.cs", "Patch_EconomyAutoRestockMenu.cs" })
+            Checks.Check(!menus[file].Contains("\"返回世界\""), file + " has no return-to-world row");
 
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"远距夜袭出发补偿\"") && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleNightDeparture") && !menus["MobileWorldMenu.cs"].Contains("Save("), "night uses the shared Toggle and config's single-save callback");
-        // 16 个可用设置各只在一条页面出现一次（植被入口是导航，不计入）。
+        // 核对原有 16 个设置各只在一条页面出现一次。
         string pages = string.Join("\n", menus.Values);
         string[] settings = { "君主移动速度", "坐骑无限体力", "长按连续购买", "坐骑技能冷却", "法杖神器冷却",
             "每波怪物数量", "怪物时间线推进", "无限金币", "快速建造", "船只额外乘员",
@@ -1214,8 +1223,16 @@ internal static class MenuChecks
             "the calendar setting lives on exactly one page (the root)");
 
         // 导航与页面路由在面板；卡片无 GUI.Button；手势/滚动走 PanelGesture 单点生产者。
-        Checks.Check(panel.Contains("\"主页\"") && panel.Contains("\"玩家\"") && panel.Contains("\"世界\"")
-            && panel.Contains("\"生成\"") && panel.Contains("\"人口\""), "the panel carries the Chinese navigation chips");
+        Checks.Check(panel.Contains("NavLabels = { \"主页\", \"玩家\", \"世界\", \"职业\", \"经济\", \"植被\", \"生成\", \"人口\" }"),
+            "the panel carries eight top-level Chinese tabs in order");
+        Checks.Check(!new[] { "OpenVegetation", "OpenProfession", "OpenEconomy", "CloseVegetation", "CloseProfession", "CloseEconomy" }
+            .Any(action => panel.Contains(action)), "the panel has no old nested page actions");
+        Checks.Check(panel.Contains("gesture.Begin(point.x, point.y, TryHit(point), viewport.Contains(point), 14f * current.Scale)"),
+            "panel taps tolerate movement below 14*scale");
+        string stylesSource = File.ReadAllText(Path.Combine(androidRoot, "..", "il2cpp", "ModPanelStyles.cs"));
+        Checks.Check(stylesSource.Contains("const int LabelSize = 22, TitleSize = 30, MutedSize = 17, ValueSize = 21, "
+            + "TabSize = 22, ButtonSize = 19, NavSize = 18, CompactTitleSize = 22;")
+            && panel.Contains("styles.SetScale(current.Scale)"), "the panel keeps the baseline font sizes and scaling");
         Checks.Check(panel.Contains("HitPanelBody") && panel.Contains("viewport.Contains(point)")
             && panel.Contains("gesture.Wheel(") && panel.Contains("gesture.Move(") && panel.Contains("gesture.End("),
             "the panel owns one hit-tested gesture with a shared wheel/drag scroll producer");
@@ -2186,18 +2203,18 @@ internal static class ArtifactChecks
             { "android/AssemblyInfo.cs", "b5a7ade914d9e157d175ae9f7d42f40bb92cb608722875de4cd025ad50e86a14" },
             { "android/CalendarSnapshot.cs", "0ece4765f9a5311707f1a9bf0d61c491846cd8e17327ac4d09773c37eb0fdb8e" },
             { "android/FloatInput.cs", "de1dfaf27d5d32334d9dc4a69b2f28523789f963698b23e3396a328e9d08d8e0" },
-            { "android/FloatLayout.cs", "1d71b17a7593657c974077fe05436aaecdf35d8e463a8f9600f847a7b5f3390c" },
+            { "android/FloatLayout.cs", "6feb91aeb1d80d3dd8ccda39a2a9d72579ce11c5356cf967afcbe597d6aade3a" },
             { "android/GlobalAliases.cs", "1285e209a5e659ba5a2358dba32113670e92a7eef11d7cf7aa9b69a323a7fee3" },
             { "android/HoldBridges.cs", "982ad14e89afc8337a9b30b51dd0ccdddbeee9b7e3a1c21acf326fdec457c916" },
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
-            { "android/MobileModPanel.cs", "abcd27cf65bc76658e7fdaa304d33a1ddd59c01bb5250062a59f8a2d34cbe09b" },
+            { "android/MobileModPanel.cs", "369ec57f5b43f265a98f8ec6cded1d9dc81c337ee652f4b4bd1bfae309f71e2f" },
             { "android/MobilePlayerMenu.cs", "b9cd990c2acc5c89c9bdd44ecacd85366ff13648008b6f138f100f5f1f536ad4" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
-            { "android/MobileVegetationMenu.cs", "8d0cc7d6a078c280935d1e079136ba89e4aafc7c9fed2fe0fc2666d1a68da363" },
-            { "android/MobileWorldMenu.cs", "a23ceff974d91a8a58ecfe06051b4b008ca7f383551c64230531abf768713bcd" },
-            { "android/Patch_EconomyAutoRestockMenu.cs", "606f8de3db5c408f7f28d2c6008ca449d56fc534bb72503e51c6166139bd03af" },
-            { "android/PatchUI_MobileProfessionMenu.cs", "31f37e8b0d2d5eba57ea98fd263012585f274eb2e20a632ce77613d51e854ca1" },
+            { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
+            { "android/MobileWorldMenu.cs", "83cf85afc6a4882bbffd137efdd82f929ba9638072754c3f85dbb66ae6a26b34" },
+            { "android/Patch_EconomyAutoRestockMenu.cs", "a36ccc47959ac7a756ba1dd328b247b437a449a308347c6ffb429d66d11de157" },
+            { "android/PatchUI_MobileProfessionMenu.cs", "fce3e6bd3d70d02f8bf053ccf3c151dba312abc354c103f66dda02734658d485" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
             { "android/PanelGesture.cs", "51071fefbc1a1ab4b8f23ee84bf10925c325d8414400b9ed186af238c136e97b" },
             { "android/PatchDivine_StaffCooldown.cs", "fed3aa92423d4cada13071dde8e04f8a4a2b49c6379220a0bf216b908aa74cda" },
@@ -2207,7 +2224,7 @@ internal static class ArtifactChecks
             { "android/PatchWorld_Mover.cs", "278414cb21ba169e1ca3e32aaca610e7dfd1a5d1ba5695ad7ab3b8d53f62788e" },
             { "android/TouchClaims.cs", "ff41eb50d02792ff8da8d62ed4f4a7c18a3d7ce3eb07d4ce79859c93f5fb140a" },
             { "android/tests/MelonLoggerStub.cs", "1fdb85df4e39b15f2910ecb636be3512bf3d5359f7baee52a6df54c835f4e4c7" },
-            { "android/tests/EconomyMenuChecks.cs", "4e172f2bc012e67148d26ce0f9c5a50f098be4ed8d16451cf000b81ba0744fdd" },
+            { "android/tests/EconomyMenuChecks.cs", "d70e78029b2a80e18495ee1aff27ce5e023af41c42f4b7be67f2f261c0314cb0" },
             { "android/tests/MelonPreferencesStub.cs", "43cb64d622d4b1827aff0229902a732d209b188400f628d088fde099337e38d2" },
             { "android/tests/population-android/Stubs.cs", "4acd6fd0dd282c1c2bb51bad36dbda1d53e343cfedd203941efce39923c75cf7" },
             { "android/tests/population-android/Program.cs", "99b2f857fbdd6aed635def5db2a601d87b5ec7ed3377c68e67a710a02412a667" },

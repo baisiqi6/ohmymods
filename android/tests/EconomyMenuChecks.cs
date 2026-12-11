@@ -63,8 +63,8 @@ namespace OhMyMods.AndroidProbe.Tests
             var before = Snapshot();
             int saves = MelonPreferencesStub.SaveCalls, messages = MelonLogger.MessageCalls;
             KingdomEnhancedMod.PatchEconomy_AutoRestock.Reads.Clear();
-            MobileEconomyMenu.Draw(panel, 320f, 1f);
-            Checks.Check(panel.Rows.Count == 19, "nine toggle/quantity pairs and one return row");
+            MobileEconomyMenu.Draw(panel, 560f, 1f);
+            Checks.Check(panel.Rows.Count == 18, "nine toggle/quantity pairs fill the economy page");
             Checks.Check(before.SequenceEqual(Snapshot()) && MelonPreferencesStub.SaveCalls == saves
                 && MelonLogger.MessageCalls == messages, "drawing the economy page neither normalizes nor saves/logs values");
             Checks.Check(KingdomEnhancedMod.PatchEconomy_AutoRestock.Reads.SequenceEqual(Rows.Select(row => row.Role)),
@@ -100,9 +100,6 @@ namespace OhMyMods.AndroidProbe.Tests
                 expected.Target().Value = 200;
                 CheckAction(quantity.Increment, expected.Target, 200, 0, expected.Key + " maximum");
             }
-            panel.Rows[18].Action();
-            Checks.Check(panel.Closed, "return row invokes the existing parent-world close action");
-
             // An action cached by a rendered row must follow the current field, not an old entry/value.
             var first = panel.Rows[1];
             var original = Config.AutoRestockWorkersTarget;
@@ -150,15 +147,11 @@ namespace OhMyMods.AndroidProbe
             internal Action Action, Decrement, Increment;
         }
         internal readonly List<RecordedRow> Rows = new();
-        internal bool Closed;
-        internal Action CloseEconomy => () => Closed = true;
         internal void Toggle(string title, bool value, string help, Action action)
             => Rows.Add(new RecordedRow { Kind = "toggle", Title = title, Help = help, Action = action, BoolValue = value });
         internal void Quantity(string title, int value, string help, Action decrement, Action increment)
             => Rows.Add(new RecordedRow { Kind = "quantity", Title = title, Help = help, Value = value,
                 Decrement = decrement, Increment = increment });
-        internal void Step(string title, string value, string help, Action action)
-            => Rows.Add(new RecordedRow { Kind = "step", Title = title, Help = help, Action = action });
     }
 }
 

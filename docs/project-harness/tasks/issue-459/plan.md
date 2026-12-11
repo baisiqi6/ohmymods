@@ -119,3 +119,21 @@
   - 桌面不退化纯编译（`NoDeploy=true`）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**。
   - 共享性能回归：`ChaseCases`（PASS，10/10 预算）、`SpatialCases`（PASS，800 目标 + 550 战利品场景）、`ScaleCases`（PASS，6/6 预算）、`ToolAssignmentPerfTests`（`24 passed / 0 failed`）、`GreekScaleScopeRegression`（`100/0`）；注：`tests/perf-hotpath-275/Batch1CD` 与 `Batch1EF` 存在基线既有桩缺失（`WorldConfigProfiles` / `RoleScaleRuntime` / `Fixture.Coin`），非本批改动引入。
 - **验证边界声明**：本批完成双端编译、离线宿主与性能回归及含 ARM64 反汇编在内的独立只读对抗审查；真机热替换冷启动、`owners=165` 运行时挂载、`ANDROID_FASTREAD_STATE` 实机回执及高波次帧耗表现待授权合并并推包真机实测。
+- **合并与热替换真机烟测回执**：PR [#464](https://github.com/baisiqi6/ohmymods/pull/464) 已 squash 合入 `release/v9.5.13` @ `d61bf78`；基于 `d61bf78` 构建的 M2-C 2.4.5 Release DLL（`9097da02…`）在平板 `vivo PA2671`（`400G3EF45T00000`）热替换冷启动（`PID=16107`）通过：`owners=165`（`+20`）、`ANDROID_FASTREAD_STATE instanceId=0 objectLinks=2 componentLookup=0`（首帧通过 Unity 6000.3.8f1 偶数槽位 3 链路实测身份校验）、二次冷启直进第 1 天埃及存档并正常就绪 `[GhostSquads]` 与 `[ScanCache]`、零异常（详见 Issue #459 评论 `7608159015`）。
+
+---
+
+## 7. Milestone 2 UI 专项（悬浮窗扩容与 8 个一级标签页扁平化）执行与验收回执（2026-12-10）
+
+- **背景与独立 Worktree**：响应用户真机手感反馈（原 `320×480 * Scale` 过窄且「植被 / 职业 / 经济」藏于「世界」二级跳转中），独立 worktree `/Users/Admin/projects/WorkTrees/ohmymods-android-245-ui`（分支 `feat/android-mobile-panel-layout`，自 `origin/release/v9.5.13` @ `d61bf78` 切出；纯 `android/` 改动，与总控 Wave B10 零重叠）。
+- **核心改动（8 个文件，净减 64 行，零 `il2cpp/` 改动）**：
+  - `android/FloatLayout.cs`：弹窗外框上限由 `320×480 * Scale` 放大至 **`560×620 * Scale`**（字体大小与 `ModPanelStyles` 完全不变）；新增 `NavRows`（`PanelWidth < 460 * Scale ? 2 : 1`）与自适应 `NavHeight`（`48*Scale` / `96*Scale`）；`MobileUiInputSurface` 自动跟随新几何。
+  - `android/MobileModPanel.cs`：将全部二级子页提升为顶部 **8 个互斥一级标签页**：`主页 | 玩家 | 世界 | 职业 | 经济 | 植被 | 生成 | 人口`（宽屏单行 8 格、窄屏自动 2 行 × 4 格，标签行高 `42*Scale`）；删除全部旧 `Open*`/`Close*` 跳转动作；点击防误判拖拽阈值由 `10*Scale` 调至 `14*Scale`。
+  - `android/MobileWorldMenu.cs`、`MobileVegetationMenu.cs`、`PatchUI_MobileProfessionMenu.cs`、`Patch_EconomyAutoRestockMenu.cs`：移除 3 处「进入」跳转行与 3 处「返回世界」行，全部设置项与配置键零变化。
+  - `android/tests/EconomyMenuChecks.cs`、`android/tests/Program.cs`：同步更新几何、自适应单/双行导航、8 标签契约、字号未变断言及受改动的 7 项冻结源码 SHA-256。
+- **Worker**：Codex `gpt-6.2-sol`（`high`，会话 `01a2630c-ddcd-7162-bdaf-63b09476938d`，经 `turn_context` 核验）。
+- **独立只读审查**：`Gemini 4 Carbon (High)`（`--mode plan --sandbox`，会话 `75b19a77-72fc-4eb7-96dc-42000842fdb0`），零文件修改，Verdict **`PASS`**，无 P0/P1 findings。
+- **独立验证结果**：
+  - Android Release 构建：`2.4.5`（`0f5b2e54…`）与 `2.4.0`（`ba33c7a1…`）均 **0 Error、1 既有 CS0169 警告**（`HeavyShieldBanner._nextActivation`）。
+  - Android 全部 8 组宿主测试全绿：`AdapterTests` 2.4.5 **`1630/0`**、2.4.0 **`1625/0`**，`BoatTests` (`55/0`)、`CombatParameterTests` (`27/0`)、`CooldownTests` (`100/0`)、`DivineParameterTests` (`57/0`)、`PetProtectionTests` (`27 passed / 0 failed / 222 checks`)、`PopulationTests` (`106/0`)、`StaffTests` (`63/0`)。
+- **验证边界声明**：本批完成双版本编译、全部 8 组离线宿主回归与独立只读审查；平板大屏 8 标签单行观感、手指轻点容错与宽屏留白比例待授权合并并热替换真机截图验证。

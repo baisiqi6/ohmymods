@@ -17,7 +17,6 @@ namespace OhMyMods.AndroidProbe;
 /// Tick/Clear/Spawn/重算；火铳铺/英雄驿站状态行直接返回缓存字段，盾卫状态行含既有
 /// native prefs/current world 只读访问——Android 实机触摸、保存与这些 native 读取未验证；
 /// 绘制异常沿用既有 renderFailed→Hide，不在此包装。
-/// 返回世界行只清 ProfessionPage，World 页保持打开。
 /// </summary>
 internal static class MobileProfessionMenu
 {
@@ -60,7 +59,6 @@ internal static class MobileProfessionMenu
         panel.Toggle("希腊随从火矢爆发", ModConfig.ArcherImpactEnabled.Value,
             "随从火矢以半径 0.25、一次 1 点范围伤害替代灼烧；直击不叠加，同轮散射去重。关闭恢复原版。",
             ToggleImpact);
-        panel.Step("返回世界", "←", "回到世界设置。", panel.CloseProfession);
     }
 
     // ---- 点按动作：唯一写入点。每个动作恰好一次真实 entry 写 + 一次回执 + 一次 Save；
