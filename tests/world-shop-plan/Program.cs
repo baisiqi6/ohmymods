@@ -1,7 +1,7 @@
 using KingdomEnhancedMod;
 
 // Pure world/slot plan regression for Issues #255 and #383.
-// Compile twice: default (PC table) and -p:DefineConstants=ANDROID (Greek-only table).
+// Compile for PC, Android 2.4.0 (ANDROID), and Android 2.4.5 (ANDROID + KTC_GAME_248).
 internal static class Program
 {
     private static int _pass;
@@ -15,8 +15,10 @@ internal static class Program
 
     private static int Main()
     {
-#if ANDROID
-        Console.WriteLine("mode: ANDROID (Greek-only preservation)");
+#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
+        Console.WriteLine("mode: ANDROID 2.4.0 (no Egypt)");
+#elif ANDROID
+        Console.WriteLine("mode: ANDROID (Egypt supported)");
 #else
         Console.WriteLine("mode: PC (world shop extension)");
 #endif
@@ -31,13 +33,6 @@ internal static class Program
         Check(greece.Ninja && greece.Berserker && greece.Greece && greece.Any,
             "Greek keeps existing ninja + berserker adaptation");
 
-#if ANDROID
-        foreach (var biome in new[] { 0, 1, 2, 3, 4, 6 })
-        {
-            var p = WorldShopPlan.Get(biome, 5);
-            Check(!p.Any && !p.Greece, "Android: biome " + biome + " stays unexpanded");
-        }
-#else
         var europe = WorldShopPlan.Get(0, 5);
         Check(europe.Ninja && europe.Berserker && !europe.Greece, "Europe: ninja 7/8 + berserker 12/13");
 
@@ -51,8 +46,12 @@ internal static class Program
         Check(norse.Ninja && !norse.Berserker, "Norse: ninja only (native berserker kept)");
 
         var egypt = WorldShopPlan.Get(6, 5);
+#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
+        Check(!egypt.Any && !egypt.Greece, "Android 2.4.0: Egypt stays unexpanded");
+#else
         Check(egypt.Ninja && egypt.Berserker && !egypt.Greece && egypt.Any,
             "Egypt: ninja 7/8 + berserker 12/13 without Greek-only behavior");
+#endif
 
         foreach (var biome in new[] { 4, 7, -1 })
         {
@@ -68,8 +67,6 @@ internal static class Program
         var shiftedToEgypt = WorldShopPlan.Get(6, 6);
         Check(shiftedToEgypt.Ninja && shiftedToEgypt.Berserker && shiftedToEgypt.Greece,
             "Supplied Greece index takes precedence over Egypt's static plan");
-#endif
-
         Console.WriteLine($"RESULT: {_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
     }

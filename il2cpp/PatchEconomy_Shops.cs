@@ -35,6 +35,24 @@ public static class PatchEconomy_Shops
 {
     // === ShopPlanner：完全接管 InitializeShopTypePrefabPairs ===
 
+#if ANDROID
+    // ShopPlanner.Start is a four-byte ARM64 tail call into this initializer.
+    // Hook the initializer instead so the detour cannot overwrite its prologue.
+    [HarmonyPatch(typeof(ShopPlanner), nameof(ShopPlanner.InitializeShopTypePrefabPairs))]
+    [HarmonyPostfix]
+    private static void ShopPlanner_Initialize_AndroidRetry_Postfix(ShopPlanner __instance)
+    {
+        try
+        {
+            PatchRoles_Castle.RetryWorldShopsAfterPlannerStart(__instance);
+        }
+        catch (Exception e)
+        {
+            KingdomEnhancedPlugin.Instance?.LogSource.LogError(e);
+        }
+    }
+#endif
+
     /// <summary>
     /// 完全替换原版初始化：安全写入 + 跨生物群系注册。return false 跳过原版。
     /// </summary>

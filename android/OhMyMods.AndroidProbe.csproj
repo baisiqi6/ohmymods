@@ -244,6 +244,19 @@
     <Compile Include="../il2cpp/PatchWorld_SerpentLeash.cs" Link="Shared/PatchWorld_SerpentLeash.cs" />
     <Compile Include="../il2cpp/GrassSpreadPolicy.cs" Link="Shared/GrassSpreadPolicy.cs" />
     <Compile Include="../il2cpp/PatchWorld_GrassSpread.cs" Link="Shared/PatchWorld_GrassSpread.cs" />
+    <Compile Include="../il2cpp/PatchWorld_DefenseSpacing.cs" Link="Shared/PatchWorld_DefenseSpacing.cs" />
+    <Compile Include="../il2cpp/ShieldWallTotemPolicy.cs" Link="Shared/ShieldWallTotemPolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_ShieldWallTotem.cs" Link="Shared/PatchWorld_ShieldWallTotem.cs" />
+    <Compile Include="../il2cpp/PatchWorld_BallistaBolt.cs" Link="Shared/PatchWorld_BallistaBolt.cs" />
+    <Compile Include="../il2cpp/PatchWorld_SpecialTowerRebuild.cs" Link="Shared/PatchWorld_SpecialTowerRebuild.cs" />
+    <Compile Include="../il2cpp/PatchWorld_WallScatterResume.cs" Link="Shared/PatchWorld_WallScatterResume.cs" />
+    <Compile Include="../il2cpp/Patch_MusketeerBoardingPolicy.cs" Link="Shared/Patch_MusketeerBoardingPolicy.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Holder.cs" Link="Shared/PatchRoles_Holder.cs" />
+    <Compile Include="../il2cpp/PatchEconomy_Shops.cs" Link="Shared/PatchEconomy_Shops.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Berserker.cs" Link="Shared/PatchRoles_Berserker.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Character.cs" Link="Shared/PatchRoles_Character.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Knight.cs" Link="Shared/PatchRoles_Knight.cs" />
+    <Compile Include="../il2cpp/PatchRoles_World.cs" Link="Shared/PatchRoles_World.cs" />
     <Compile Include="../il2cpp/PatchPerformance_SpatialTargeting.cs" Link="Shared/PatchPerformance_SpatialTargeting.cs" />
     <Compile Include="../il2cpp/ToolAssignmentPolicy.cs" Link="Shared/ToolAssignmentPolicy.cs" />
     <Compile Include="../il2cpp/PatchPerformance_ToolAssignment.cs" Link="Shared/PatchPerformance_ToolAssignment.cs" />

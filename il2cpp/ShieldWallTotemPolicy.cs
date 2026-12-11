@@ -11,7 +11,7 @@ internal static class ShieldWallTotemPolicy
     {
         if (biomeIndex < 0) return false;
         if (biomeIndex == greeceBiomeIndex) return true;
-#if ANDROID
+#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
         return false;
 #else
         return biomeIndex == EgyptBiomeIndex;

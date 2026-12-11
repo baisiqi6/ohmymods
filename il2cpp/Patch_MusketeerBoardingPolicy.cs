@@ -1,4 +1,3 @@
-#if !ANDROID
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
@@ -166,6 +165,11 @@ internal static class MusketeerBoardingPolicy
         {
             if (!TryProveKnownUnit(actor, out var career, out var embarkee)) return false;
             if (!embarkee.IsEmbarked) return false;
+#if ANDROID
+            // The strict combat and renderer cleanup is currently desktop-only. Keep the
+            // paid career and save protections if an already-embarked unit is encountered.
+            return false;
+#else
             // B 前冻结（policy-delta 缺陷 2 修复）：career/RootSlot 是可变对象，ReferenceEquals
             // 不是同一 life 的见证。冻结 exact state 引用、Id、life、goId、root/world、own
             // embarkee 指针与 context/epoch；预检读取异常按未知中止（B 尚未调用，中止干净）。
@@ -205,6 +209,7 @@ internal static class MusketeerBoardingPolicy
             MusketeerIdentity.Release(career);   // 含既有 CareerChanged 通知；非 Reserved、不造新 GUID
             MusketeerIdentity.Log("boarding-demoted", null);
             return true;
+#endif
         }
         catch (Exception e) { MusketeerIdentity.Log("boarding-demote-fault", e); return false; }
     }
@@ -278,4 +283,3 @@ internal static class MusketeerBoardingPolicy
             => DemoteConfirmedEmbarkedBeforeSave(__0, __1, __2);
     }
 }
-#endif

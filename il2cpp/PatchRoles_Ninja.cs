@@ -62,6 +62,9 @@ public static class PatchRoles_Ninja
             var managers = Managers.Inst;
             var poolManager = managers != null ? managers.pools : null;
             if (poolManager == null) return;
+#if ANDROID
+            if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(poolManager)) return;
+#endif
 
             Character character = null;
             if (!holder.tagCharacterPairs.TryGetValue("Ninja", out character)
@@ -125,6 +128,9 @@ public static class PatchRoles_Ninja
         string label)
     {
         if (poolManager == null || prefab == null) return;
+#if ANDROID
+        if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(poolManager)) return;
+#endif
 
         // A fixed network ID is safe only if it is either free or already belongs
         // to this exact prefab.  Never replace an unrelated native sync pool.

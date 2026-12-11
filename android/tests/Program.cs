@@ -1730,7 +1730,7 @@ internal static class ArtifactChecks
         // #if ANDROID alias header, the FX-seam cut, the default-off debt-free gate and the
         // three single-save config writers): the shared class surface, the three wrapper types,
         // the typed handler shapes and the real calls into the shared helpers must land in the
-        // artifact, and the Android build must carry no SpriteRendererFX/FadeOut surface.
+        // artifact, without carrying the dense-thicket FX fade path.
         var dense = FindType(reader, "KingdomEnhancedMod", "PatchWorld_OptionalVegetation");
         Checks.Check(!dense.IsNil, "artifact contains the shared PatchWorld_OptionalVegetation");
         if (!dense.IsNil)
@@ -1744,6 +1744,8 @@ internal static class ArtifactChecks
                 && denseMethods.Contains("Tick") && denseMethods.Contains("TrySetDenseThickets")
                 && denseMethods.Contains("get_DenseStatus") && denseMethods.Contains("get_IsCleaning"),
                 "the shared dense surface (hooks, Tick, TrySet and the panel status accessors) lands in the artifact");
+            Checks.Check(!denseMethods.Contains("TryStartFxFade"),
+                "Android dense thickets omit the native FX fade path");
             // Issue #146 color-responsibility fix: the Android receipt carries the per-layer
             // attempted/pending-intent arrays next to BaseColors/Applied and clears them in the
             // same paths (the typed ANDROID host checks the lifecycle; this pins the shipped shape).
@@ -2009,8 +2011,9 @@ internal static class ArtifactChecks
         var memberNames = new HashSet<string>();
         foreach (var handle in reader.MemberReferences) memberNames.Add(reader.GetString(reader.GetMemberReference(handle).Name));
         foreach (string required in RequiredMembers) Checks.Check(memberNames.Contains(required), "references member " + required);
-        Checks.Check(!typeRefs.Contains("Il2Cpp.SpriteRendererFX") && !typeRefs.Contains("Il2Cpp.BaseSpriteFX"),
-            "the Android artifact references no SpriteRendererFX/BaseSpriteFX types (FX seam cut)");
+        // SpecialTowerRebuild uses SpriteRendererFX only to clear the inherited highlight array.
+        Checks.Check(!typeRefs.Contains("Il2Cpp.BaseSpriteFX"),
+            "the Android artifact references no BaseSpriteFX type");
         Checks.Check(!memberNames.Contains("FadeOut"),
             "the Android artifact references no FX FadeOut member");
 
@@ -2634,8 +2637,8 @@ internal static class ArtifactChecks
                 "marker carries no state or new persistence/network interface");
             Checks.Check(SignatureTypes(reader, definition, ".ctor") == "System.IntPtr", "marker retains its native pointer constructor");
         }
-        Checks.Check(FindType(reader, "KingdomEnhancedMod", "SpecialTowerRebuild").IsNil,
-            "layout does not pull in special-tower rebuild/payment logic");
+        Checks.Check(!FindType(reader, "KingdomEnhancedMod", "SpecialTowerRebuild").IsNil,
+            "artifact links special-tower rebuild/payment logic");
     }
 
     private static void CheckProfessionCombatRegistrations(PEReader pe, MetadataReader reader)
@@ -2673,7 +2676,7 @@ internal static class ArtifactChecks
         var registration = FindNestedType(reader, installer, "Registration");
         var registrationConstructor = registration.IsNil ? default : reader.GetTypeDefinition(registration)
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
-        int expectedOwnerCount = hasLurkerHooks ? 218 : 209;
+        int expectedOwnerCount = hasLurkerHooks ? 248 : 239;
         Checks.Check(!registrationConstructor.IsNil && instructions.Count(i => i.OpCode == OpCodes.Newobj
                 && i.OperandToken == MetadataTokens.GetToken(registrationConstructor)) == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
@@ -2771,6 +2774,36 @@ internal static class ArtifactChecks
             ("WorldEatingSerpent_OnEnable_SerpentLeash_Patch", 1, false),
             ("World_OnLevelLoaded_SerpentLeashHost_Patch", 1, false),
             ("PatchWorld_GrassSpread", 1, false),
+            ("World_DefenseSpacing_Supervisor_Host_Patch", 1, false),
+            ("Mover_DefenseSpacing_DayAssemble_Spread_Patch", 1, false),
+            ("Mover_DefenseSpacing_NightFollowerAnchor_Patch", 1, false),
+            ("PayableBorder_Setup_ShieldWallTotem_Patch", 1, false),
+            ("Kingdom_TrySpawnShieldWall_ShieldWallTotem_Patch", 1, false),
+            ("Knight_CanJoinFormation_ShieldWallTotem_Patch", 1, false),
+            ("ShieldWallTotemPolling+IsPayablePatch", 1, false),
+            ("ShieldWallTotemPolling+CanPayPatch", 1, false),
+            ("ShieldWallTotemPolling+PayPatch", 1, false),
+            ("ShieldWallTotemPolling+OnDisablePatch", 1, false),
+            ("PatchWorld_BallistaBolt+ShootForceGetterPatch", 1, false),
+            ("PatchWorld_BallistaBolt+LaunchPatch", 1, false),
+            ("PoolManager_SpecialTowerRebuild_Init_Patch", 1, false),
+            ("World_SpecialTowerRebuild_Diagnostics_Patch", 1, false),
+            ("PayableUpgrade_SpecialTowerRebuild_Gate_Patch", 3, false),
+            ("PatchWorld_WallScatterResume", 1, false),
+            ("MusketeerBoardingPolicy+CanEmbarkPatch", 1, false),
+            ("MusketeerBoardingPolicy+TargetPatch", 1, false),
+            ("MusketeerBoardingPolicy+EmbarkPatch", 1, false),
+            ("MusketeerBoardingPolicy+DemoteBeforeSavePatch", 1, false),
+            ("Holder_InitializeTagCharacterPairs_Patch", 1, false),
+            ("PatchEconomy_Shops", 2, false),
+            ("Castle_Queue_Patch", 2, false),
+            ("BerserkerPromotionSequence_Patch", 1, false),
+            ("Character_Promote_Patch", 1, false),
+            ("Knight_TryRecruitAdditionalFollowers_Patch", 1, false),
+            ("World_OnLevelLoaded_Patch", 1, false),
+            ("NinjaRuntimePoolWarmup_Patch", 1, false),
+            ("World_AddThicket_NinjaHidingSpot_Patch", 1, false),
+            ("PayableTree_OnEnable_NinjaHidingSpot_Patch", 1, false),
         })
         {
             bool shouldRegister = !newInteropOnly || hasLurkerHooks;
@@ -2791,6 +2824,7 @@ internal static class ArtifactChecks
             {
                 1 => OpCodes.Ldc_I4_1,
                 2 => OpCodes.Ldc_I4_2,
+                3 => OpCodes.Ldc_I4_3,
                 7 => OpCodes.Ldc_I4_7,
                 _ => throw new ArgumentOutOfRangeException(nameof(expectedTargets))
             };
@@ -2803,6 +2837,33 @@ internal static class ArtifactChecks
         }
         Checks.Check(!ownerNames.Any(name => name.StartsWith("KingdomEnhancedMod.SummonGhostSteedAbility_", StringComparison.Ordinal)),
             "M2-A does not register the supplemental Cerberus patches");
+        Checks.Check(!ownerNames.Contains("KingdomEnhancedMod.ShopPlanner_Start_WorldShopRetry_Patch"),
+            "Android never detours the four-byte ARM64 ShopPlanner.Start tail call");
+        Checks.Check(!ownerNames.Contains("KingdomEnhancedMod.ArrowAttack_BestShotInternal_CrossbowmanLowTrajectory_Patch"),
+            "Android does not resolve the desktop-only crossbow trajectory owner at startup");
+        var shops = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_Shops");
+        Checks.Check(!shops.IsNil && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(shops),
+                "ShopPlanner_Initialize_AndroidRetry_Postfix", "KingdomEnhancedMod.PatchRoles_Castle", "RetryWorldShopsAfterPlannerStart"),
+            "Android retries world shops from the planner initialization postfix");
+        var defense = FindType(reader, "KingdomEnhancedMod", "PatchWorld_DefenseSpacing");
+        Checks.Check(!defense.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(defense))
+                .Contains("UnityEngine.Physics2D::IgnoreLayerCollision"),
+            "Android defense spacing never calls the stripped IgnoreLayerCollision ICall");
+        var worldRoles = FindType(reader, "KingdomEnhancedMod", "World_OnLevelLoaded_Patch");
+        Checks.Check(!worldRoles.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(worldRoles))
+                .Contains("Il2Cpp.World::get_worldBounds"),
+            "Android Greek grass placement never reads the broken worldBounds marshaling accessor");
+        var poolLifecycle = FindType(reader, "KingdomEnhancedMod", "AndroidProfessionPoolLifecycle");
+        Checks.Check(!poolLifecycle.IsNil && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(poolLifecycle),
+                "RegisterPreparedPools", "KingdomEnhancedMod.PatchRoles_Castle", "ReRegisterModPools"),
+            "Android registers cross-biome mod pools after native pool initialization");
+        var ninja = FindType(reader, "KingdomEnhancedMod", "PatchRoles_Ninja");
+        Checks.Check(!ninja.IsNil
+                && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(ninja),
+                    "EnsureRuntimePools", "KingdomEnhancedMod.AndroidProfessionPoolLifecycle", "CanRegisterCustomPools")
+                && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(ninja),
+                    "EnsurePool", "KingdomEnhancedMod.AndroidProfessionPoolLifecycle", "CanRegisterCustomPools"),
+            "Android gates Ninja runtime pool writes behind native InitPools readiness");
         foreach (string policy in new[] { "HeavyShieldCareerExclusion", "HeroBoardingPolicy" })
         {
             var owner = FindType(reader, "KingdomEnhancedMod", policy);

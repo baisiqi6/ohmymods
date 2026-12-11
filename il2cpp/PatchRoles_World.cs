@@ -40,8 +40,19 @@ public static class World_OnLevelLoaded_Patch
             Grass grassPrefab = Managers.Inst.holder.grassPrefab;
             if (grassPrefab == null) return;
 
+#if ANDROID
+            // The generated Sided<float> accessor does not marshal worldBounds correctly.
+            BoxCollider2D groundCol = World.GroundCollider;
+            if (groundCol == null || groundCol.transform == null) return;
+            float halfWidth = groundCol.size.x / 2f;
+            float centerX = groundCol.transform.position.x;
+            float leftBound = centerX - halfWidth + 8f;
+            float rightBound = centerX + halfWidth - 8f;
+            if (!float.IsFinite(leftBound) || !float.IsFinite(rightBound) || leftBound >= rightBound) return;
+#else
             float leftBound = __instance.worldBounds.left;
             float rightBound = __instance.worldBounds.right;
+#endif
 
             int notGrassableMask = LayerMask.GetMask("NotGrassable");
 
@@ -53,8 +64,12 @@ public static class World_OnLevelLoaded_Patch
                 Vector2 checkMin = new Vector2(x - 2f, 0f);
                 Vector2 checkMax = new Vector2(x + 2f, 1f);
 
+#if ANDROID
+                Collider2D blocker = Physics2D.OverlapArea(checkMin, checkMax, notGrassableMask);
+#else
                 Collider2D blocker = Physics2D.OverlapArea(checkMin, checkMax, notGrassableMask,
                     float.NegativeInfinity, float.PositiveInfinity);
+#endif
                 if (blocker != null) continue;
 
                 Vector3 position = new Vector3(x, 1f, 0f);
