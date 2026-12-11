@@ -28,6 +28,7 @@ public sealed class Probe : MelonMod
    null,
 #endif
    static () => KingdomEnhancedMod.PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged(null, EventArgs.Empty));
+  KingdomEnhancedMod.ModConfig.SetHermesHeadwearCallback(KingdomEnhancedMod.PatchDivine_HermesHeadwear.OnSettingsChanged);
   KingdomEnhancedMod.WorldEntityRegistry.Install();
   KingdomEnhancedMod.PatchEconomy_TaxCollection.Install();
   KingdomEnhancedMod.CombatTargetLife.Initialize();
@@ -42,7 +43,7 @@ public sealed class Probe : MelonMod
     throw new InvalidOperationException("Expected " + owner.ExpectedTargets + " targets for " + owner.Owner.FullName);
   }
   LoggerInstance.Msg("ANDROID_PROFESSION_COMBAT_REGISTERED owners="+professionOwners.Length+" sharedSource=true");
-  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier");
+  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread");
   LoggerInstance.Msg("ANDROID_REGISTRATION autoPatchDisabled="+MelonAssembly.HarmonyDontPatchAll);
   if(!MelonAssembly.HarmonyDontPatchAll)throw new InvalidOperationException("Android assembly must disable automatic patch scanning");
   var crownAwake=AccessTools.Method(typeof(Il2Cpp.CrownStealer),"Awake",Type.EmptyTypes)??throw new MissingMethodException("CrownStealer.Awake()");
@@ -292,6 +293,8 @@ public sealed class Probe : MelonMod
  public override void OnDeinitializeMelon()
  {
   // Clear platform callbacks, roster caches and transient fleet/mailbox/tax state.
+  KingdomEnhancedMod.ModConfig.SetHermesHeadwearCallback(null);
+  try { KingdomEnhancedMod.HermesHeadwearVisuals.ClearAll(); } catch { }
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = null;
   KingdomEnhancedMod.PatchEconomy_TaxCollection.Uninstall();
   KingdomEnhancedMod.PopulationCounts.Reset();
@@ -315,6 +318,7 @@ public sealed class Probe : MelonMod
  }
  public override void OnUpdate()
  {
+  try { KingdomEnhancedMod.PatchDivine_HermesHeadwear.Tick(); } catch { }
   KingdomEnhancedMod.GreekScaleScope.Tick();
   // Shared coordinator remains the only AutoRestock.Tick driver.
   KingdomEnhancedMod.PatchEconomy_Banker.TickOwnedProfiles();

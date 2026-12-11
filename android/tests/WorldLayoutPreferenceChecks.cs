@@ -64,7 +64,7 @@ internal static class WorldLayoutPreferenceChecks
                 || field.Name == "WallSpotDiagnostics") continue;
             original.Add(field, field.FieldType.GetField("Value", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(field.GetValue(null)));
         }
-        Checks.Check(original.Count == 65, "layout controls retain the sixty-five other real preferences, including profession and economy entries");
+        Checks.Check(original.Count == 67, "layout controls retain the sixty-seven other real preferences, including profession and economy entries");
         int saves = MelonPreferencesStub.SaveCalls;
         Config.ToggleWorldLayout();
         Checks.Check(Config.WorldLayoutEnabled.Value == !layoutSeed && MelonPreferencesStub.SaveCalls == ++saves,

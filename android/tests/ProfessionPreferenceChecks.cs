@@ -16,6 +16,7 @@ internal static class ProfessionPreferenceChecks
 {
     private const string Category = "OhMyMods.Android";
     private const string CourierSeedFlag = "--seed-coin-courier=";
+    private const string HeadwearSeedFlag = "--seed-hermes-headwear=";
     private static bool switchesSeeded;
     private static bool legacy31Seeded;
     private static float? ratioSeed;
@@ -23,9 +24,19 @@ internal static class ProfessionPreferenceChecks
     private static float? rateSeed;
     private static (bool Enabled, int Price, int Capacity, int VisitMax, float Cooldown)? courierExpected;
     private static bool courierNonFinite;
+    private static (bool Enabled, int Chance)? headwearExpected;
     internal static int NonFiniteSeeds => (rateSeed.HasValue && !float.IsFinite(rateSeed.Value) ? 1 : 0)
         + (courierNonFinite ? 1 : 0);
     internal static bool ExpectedCoinCourierEnabled => courierExpected?.Enabled ?? true;
+    internal static string ExpectedHermesHeadwearReadySuffix => " hermesHeadwear=" + (headwearExpected?.Enabled ?? true)
+        + " hermesHeadwearChance=" + (headwearExpected?.Chance ?? 30);
+
+    private static readonly (string Name, int Chance, int ExpectedChance)[] HeadwearSeeds =
+    {
+        ("custom", 37, 37),
+        ("low", -1, 0),
+        ("high", 101, 100)
+    };
 
     // Each fixture gives both the on-disk seed and its independently specified load result.
     private static readonly (string Name, int Price, int Capacity, int VisitMax, float Cooldown,
@@ -64,6 +75,14 @@ internal static class ProfessionPreferenceChecks
 
     internal static bool Seed(string argument)
     {
+        if (argument.StartsWith(HeadwearSeedFlag, StringComparison.Ordinal))
+        {
+            var seed = HeadwearSeeds.Single(item => item.Name == argument.Substring(HeadwearSeedFlag.Length));
+            MelonPreferencesStub.Seed(Category, "HermesHeadwearEnabled", false);
+            MelonPreferencesStub.Seed(Category, "HermesHeadwearChancePercent", seed.Chance);
+            headwearExpected = (false, seed.ExpectedChance);
+            return true;
+        }
         if (argument.StartsWith(CourierSeedFlag, StringComparison.Ordinal))
         {
             var seed = CourierSeeds.Single(item => item.Name == argument.Substring(CourierSeedFlag.Length));
@@ -115,9 +134,9 @@ internal static class ProfessionPreferenceChecks
             .Where(field => field.FieldType.IsGenericType
                 && field.FieldType.GetGenericTypeDefinition() == typeof(MelonPreferences_Entry<>))
             .ToDictionary(field => field.Name);
-        Checks.Check(fields.Count == 70, "seventy real loader entries, no persisted session Enabled");
-        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 70
-            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 70,
+        Checks.Check(fields.Count == 72, "seventy-two real loader entries, no persisted session Enabled");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 72
+            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 72,
             "Initialize creates each real entry exactly once in the existing category");
         Checks.Check(!MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/Enabled ", StringComparison.Ordinal)),
             "session master has no persisted preference");
@@ -192,14 +211,95 @@ internal static class ProfessionPreferenceChecks
         if (courierNonFinite)
             Checks.Check(MelonLogger.LastWarning == "ANDROID_SETTINGS_WARNING entry=CoinCourierKnightCooldown non-finite value fallback=15",
                 "nonfinite courier cooldown logs its own 15-second fallback");
+        foreach (var (name, defaultValue) in new (string, object)[]
+        {
+            ("HermesHeadwearEnabled", true), ("HermesHeadwearChancePercent", 30)
+        })
+            Checks.Check(fields.TryGetValue(name, out var entry)
+                && entry.FieldType.GetGenericArguments()[0] == defaultValue.GetType()
+                && MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + name + " default=" + defaultValue),
+                "Hermes headwear declares the PC entry name, type and default: " + name);
+        Checks.Check(Config.HermesHeadwearEnabled.Value == (headwearExpected?.Enabled ?? true),
+            "Hermes headwear loads the saved switch or default ON");
+        Checks.Check(Config.HermesHeadwearChancePercent.Value == (headwearExpected?.Chance ?? 30),
+            "Hermes headwear loads the saved percentage within 0..100, or defaults to 30");
+
         Checks.Check(MelonPreferencesStub.SaveCalls == 0, "new preferences and migration never save during Initialize");
         var before = fields.ToDictionary(pair => pair.Key, pair => Value(pair.Value));
         int extraCallbacks = 0;
+        int messages = MelonLogger.MessageCalls;
+        Config.SetHermesHeadwearCallback(() => extraCallbacks++);
         Config.Initialize(_ => extraCallbacks++);
-        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 70
-            && MelonPreferencesStub.SaveCalls == 0, "repeat Initialize neither recreates entries, saves, nor replaces/applies the original callback");
+        Config.SetHermesHeadwearCallback(null);
+        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 72
+            && MelonPreferencesStub.SaveCalls == 0 && MelonLogger.MessageCalls == messages,
+            "repeat Initialize neither recreates entries, saves, logs, nor invokes callbacks");
         foreach (var entry in fields)
             Checks.Check(Equals(before[entry.Key], Value(entry.Value)), "repeat Initialize preserves loaded entry " + entry.Key);
+    }
+
+    internal static void RunHermesHeadwearActions()
+    {
+        const string toggleLog = "ANDROID_PLAYER_HERMES_HEADWEAR";
+        const string chanceLog = "ANDROID_PLAYER_HERMES_HEADWEAR_CHANCE";
+        var enabled = Config.HermesHeadwearEnabled;
+        var chance = Config.HermesHeadwearChancePercent;
+        bool originalEnabled = enabled.Value;
+        int originalChance = chance.Value;
+        int refreshes = 0;
+        int savedAtRefresh = -1;
+        bool enabledAtRefresh = originalEnabled;
+        int chanceAtRefresh = originalChance;
+        Config.SetHermesHeadwearCallback(() =>
+        {
+            refreshes++;
+            savedAtRefresh = MelonPreferencesStub.SaveCalls;
+            enabledAtRefresh = enabled.Value;
+            chanceAtRefresh = chance.Value;
+        });
+
+        void CheckRefresh<T>(Action action, MelonPreferences_Entry<T> entry, T expected, string receipt)
+        {
+            int previousRefreshes = refreshes;
+            CheckWrite(action, entry, expected, receipt);
+            Checks.Check(receipt == null ? refreshes == previousRefreshes
+                : refreshes == previousRefreshes + 1 && savedAtRefresh == MelonPreferencesStub.SaveCalls
+                    && enabledAtRefresh == enabled.Value && chanceAtRefresh == chance.Value,
+                action.Method.Name + " refreshes exactly once with persisted values only on change");
+        }
+
+        CheckRefresh(Config.ToggleHermesHeadwear, enabled, !originalEnabled, toggleLog + " enabled=" + !originalEnabled);
+        CheckRefresh(Config.ToggleHermesHeadwear, enabled, originalEnabled, toggleLog + " enabled=" + originalEnabled);
+        var decrement = (Action)Config.DecrementHermesHeadwearChance;
+        var increment = (Action)Config.IncrementHermesHeadwearChance;
+        foreach (var (initial, action, expected) in new[]
+        {
+            (37, decrement, 32), (37, increment, 42),
+            (3, decrement, 0), (98, increment, 100),
+            (0, decrement, 0), (100, increment, 100),
+            (0, increment, 5), (100, decrement, 95)
+        })
+        {
+            chance.Value = initial;
+            CheckRefresh(action, chance, expected, initial == expected ? null : chanceLog + " percent=" + expected);
+        }
+
+        int warnings = MelonLogger.WarningCalls;
+        Config.SetHermesHeadwearCallback(() => throw new InvalidOperationException("headwear refresh failure"));
+        CheckWrite(Config.ToggleHermesHeadwear, enabled, !originalEnabled, toggleLog + " enabled=" + !originalEnabled);
+        Checks.Check(MelonLogger.WarningCalls == warnings + 1
+            && MelonLogger.LastWarning == "ANDROID_ARTEFACT_REFRESH_FAILED setting=" + toggleLog + " error=headwear refresh failure",
+            "Hermes headwear toggle isolates and logs a failing refresh");
+        chance.Value = 30;
+        CheckWrite(increment, chance, 35, chanceLog + " percent=35");
+        Checks.Check(MelonLogger.WarningCalls == warnings + 2
+            && MelonLogger.LastWarning == "ANDROID_ARTEFACT_REFRESH_FAILED setting=" + chanceLog + " error=headwear refresh failure",
+            "Hermes headwear quota isolates and logs a failing refresh");
+
+        Config.SetHermesHeadwearCallback(null);
+        CheckWrite(Config.ToggleHermesHeadwear, enabled, originalEnabled, toggleLog + " enabled=" + originalEnabled);
+        Checks.Check(MelonLogger.WarningCalls == warnings + 2, "cleared Hermes callback is no longer invoked");
+        chance.Value = originalChance;
     }
 
     internal static void RunCoinCourierActions()
@@ -256,30 +356,43 @@ internal static class ProfessionPreferenceChecks
         Seed(argument);
         Config.Initialize(_ => { });
         Checks.Check(MelonLogger.WarningCalls == NonFiniteSeeds, "coin courier seed emits only its expected fallback warning");
-        Checks.Check(MelonLogger.LastMessage.EndsWith(" coinCourier=False", StringComparison.Ordinal),
+        Checks.Check(MelonLogger.LastMessage.EndsWith(" coinCourier=False" + ExpectedHermesHeadwearReadySuffix, StringComparison.Ordinal),
             "coin courier ready line reports the seeded OFF choice");
         AfterInitialize(oldCfg: false);
         RunCoinCourierActions();
         return true;
     }
 
-    internal static void RunCoinCourierSeedCases()
+    internal static bool RunHermesHeadwearSeedCase(string argument)
+    {
+        if (!argument.StartsWith(HeadwearSeedFlag, StringComparison.Ordinal)) return false;
+        Seed(argument);
+        Config.Initialize(_ => { });
+        Checks.Check(MelonLogger.LastMessage.EndsWith(ExpectedHermesHeadwearReadySuffix, StringComparison.Ordinal),
+            "Hermes headwear ready line reports the clamped seed");
+        AfterInitialize(oldCfg: false);
+        return true;
+    }
+
+    internal static void RunColdStartSeedCases()
     {
         // Initialize is deliberately one-shot. Each seed gets a fresh AdapterTests host.
-        foreach (var seed in CourierSeeds)
+        var arguments = CourierSeeds.Select(seed => CourierSeedFlag + seed.Name)
+            .Concat(HeadwearSeeds.Select(seed => HeadwearSeedFlag + seed.Name));
+        foreach (string argument in arguments)
         {
             string executable = Environment.ProcessPath;
             var start = new ProcessStartInfo(executable) { UseShellExecute = false, RedirectStandardOutput = true };
             if (Path.GetFileNameWithoutExtension(executable) == "dotnet")
                 start.ArgumentList.Add(typeof(ProfessionPreferenceChecks).Assembly.Location);
-            start.ArgumentList.Add(CourierSeedFlag + seed.Name);
+            start.ArgumentList.Add(argument);
             using var process = Process.Start(start);
             var output = process.StandardOutput.ReadToEndAsync();
             bool exited = process.WaitForExit(10000);
             if (!exited) process.Kill(entireProcessTree: true);
             string report = output.GetAwaiter().GetResult();
             if (!exited || process.ExitCode != 0) Console.WriteLine(report);
-            Checks.Check(exited && process.ExitCode == 0, "coin courier cold-start fixture passes: " + seed.Name);
+            Checks.Check(exited && process.ExitCode == 0, "cold-start fixture passes: " + argument);
         }
     }
 

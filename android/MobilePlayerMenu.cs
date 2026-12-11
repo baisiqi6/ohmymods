@@ -26,6 +26,9 @@ internal static class MobilePlayerMenu
     private static readonly Action IncrementFlailGreeceSquadCount = ModConfig.IncrementFlailGreeceSquadCount;
     private static readonly Action DecrementFlailNorseSquadCount = ModConfig.DecrementFlailNorseSquadCount;
     private static readonly Action IncrementFlailNorseSquadCount = ModConfig.IncrementFlailNorseSquadCount;
+    private static readonly Action ToggleHermesHeadwear = ModConfig.ToggleHermesHeadwear;
+    private static readonly Action DecrementHermesHeadwearChance = ModConfig.DecrementHermesHeadwearChance;
+    private static readonly Action IncrementHermesHeadwearChance = ModConfig.IncrementHermesHeadwearChance;
 
     internal static void Draw(MobileModPanel panel, float width, float scale)
     {
@@ -52,5 +55,9 @@ internal static class MobilePlayerMenu
             "仅 2.4.5 埃及生效，下次召唤时附加 0–4 支小队。", DecrementFlailGreeceSquadCount, IncrementFlailGreeceSquadCount);
         panel.Quantity("连枷北欧亡灵小队", ModConfig.FlailOfAnubisNorseSquadCount.Value,
             "仅 2.4.5 埃及生效，下次召唤时附加 0–4 支小队。", DecrementFlailNorseSquadCount, IncrementFlailNorseSquadCount);
+        panel.Toggle("法杖轮换头饰", ModConfig.HermesHeadwearEnabled.Value,
+            "新转化按累计 " + ModConfig.HermesHeadwearChancePercent.Value + "% 配额轮流戴44款头饰（30%即每10只3只）；戴头饰免主动选敌，仍可受范围伤害；已有外观保持。", ToggleHermesHeadwear);
+        panel.Quantity("头饰发放配额（%）", ModConfig.HermesHeadwearChancePercent.Value,
+            "累计配额百分比（0-100%，每步 5%）；跨技能与重启接续，已有小怪和读档不重新分配。", DecrementHermesHeadwearChance, IncrementHermesHeadwearChance);
     }
 }

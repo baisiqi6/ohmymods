@@ -743,10 +743,8 @@ internal static class HermesHeadwearVisuals
                     Il2CppFastRead.GameObjectSetLayer(state.Root, layer);
                 bool flipX = Il2CppFastRead.SpriteFlipX(layout);
                 if (Il2CppFastRead.SpriteFlipX(renderer) != flipX) Il2CppFastRead.SpriteSetFlipX(renderer, flipX);
-#if ANDROID
-                // Preserve the Android wrapper path, where the desktop flipY fast read is unavailable.
-                renderer.flipY = layout.flipY;
-#else
+                // Android 2.4.0/2.4.5 strip both flipY ICalls; keep the new renderer's default false.
+#if !ANDROID
                 bool flipY = Il2CppFastRead.SpriteFlipY(layout);
                 if (Il2CppFastRead.SpriteFlipY(renderer) != flipY) Il2CppFastRead.SpriteSetFlipY(renderer, flipY);
 #endif

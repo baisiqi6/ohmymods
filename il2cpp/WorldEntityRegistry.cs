@@ -16,9 +16,7 @@ internal static class WorldEntityRegistry
     private static readonly Dictionary<IntPtr, Knight> Knights = new();
     private static readonly Dictionary<IntPtr, Knight> InactiveKnights = new();
     private static readonly Dictionary<IntPtr, Wall> Walls = new();
-#if !ANDROID
     private static readonly Dictionary<IntPtr, WorldEatingSerpent> Serpents = new();
-#endif
     private static readonly Dictionary<IntPtr, PoolEntry<Archer>> Archers = new();
     private static readonly Dictionary<IntPtr, IntPtr> ArchersByRoot = new();
 #if !ANDROID
@@ -44,18 +42,16 @@ internal static class WorldEntityRegistry
     internal static void Install()
     {
         UnitScanCache.CrossbowmanMarkersProvider = CrossbowmanLifecycle.CopyActiveMarkers;
-#if !ANDROID
         UnitScanCache.SerpentsProvider = SnapshotActiveSerpents;
-#endif
         UnitScanCache.KnightsProvider = SnapshotActiveKnights;
         UnitScanCache.ArchersProvider = SnapshotActiveArchers;
         PatchEconomy_Banker.ActiveBankersProvider = SnapshotActiveBankers;
         HeroArcherWallPierce.ActiveWallsProvider = SnapshotActiveWalls;
 #if !ANDROID
         PatchPerformance_NightVolley.ActiveArrowCountProvider = CountActiveArrows;
+#endif
 
         PatchWorld_SerpentLeash.OnSerpentEnabled = ObserveSerpent;
-#endif
         PatchEconomy_Banker.OnBankerObserved = ObserveBanker;
         PatchEconomy_Banker.OnBankerDestroyed = RemoveBanker;
         Knight_OnEnable_KnightStyleRederive_Patch.OnKnightEnabled = ObserveKnight;
@@ -80,9 +76,7 @@ internal static class WorldEntityRegistry
         Knights.Clear();
         InactiveKnights.Clear();
         Walls.Clear();
-#if !ANDROID
         Serpents.Clear();
-#endif
         Archers.Clear();
         ArchersByRoot.Clear();
 #if !ANDROID
@@ -95,9 +89,7 @@ internal static class WorldEntityRegistry
         _seededArchersWorld = IntPtr.Zero;
     }
 
-#if !ANDROID
     private static void ObserveSerpent(WorldEatingSerpent serpent) => Observe(Serpents, serpent);
-#endif
     private static void ObserveBanker(Banker banker) => Observe(Bankers, banker);
     private static void ObserveKnight(Knight knight)
     {
@@ -251,7 +243,6 @@ internal static class WorldEntityRegistry
         return result;
     }
 
-#if !ANDROID
     private static WorldEatingSerpent[] SnapshotActiveSerpents()
     {
         try
@@ -261,7 +252,6 @@ internal static class WorldEntityRegistry
         }
         catch { return null; } // UnitScanCache can recover with its native query.
     }
-#endif
 
     private static Banker[] SnapshotActiveBankers()
     {

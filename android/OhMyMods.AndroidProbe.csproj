@@ -79,6 +79,13 @@
     <Compile Include="PatchRide_SteedCooldown.cs" />
     <Compile Include="PatchDivine_StaffCooldown.cs" />
     <Compile Include="../il2cpp/PatchDivine_HermesStaff.cs" Link="Shared/PatchDivine_HermesStaff.cs" />
+    <Compile Include="../il2cpp/FriendlyTrollDisguise.cs" Link="Shared/FriendlyTrollDisguise.cs" />
+    <Compile Include="../il2cpp/PatchDivine_FriendlyTroll.cs" Link="Shared/PatchDivine_FriendlyTroll.cs" />
+    <Compile Include="../il2cpp/HermesHeadwearCodec.cs" Link="Shared/HermesHeadwearCodec.cs" />
+    <Compile Include="../il2cpp/HermesHeadwearCycle.cs" Link="Shared/HermesHeadwearCycle.cs" />
+    <Compile Include="../il2cpp/HermesHeadwearDiagnostics.cs" Link="Shared/HermesHeadwearDiagnostics.cs" />
+    <Compile Include="../il2cpp/HermesHeadwearVisuals.cs" Link="Shared/HermesHeadwearVisuals.cs" />
+    <Compile Include="../il2cpp/PatchDivine_HermesHeadwear.cs" Link="Shared/PatchDivine_HermesHeadwear.cs" />
     <Compile Include="../il2cpp/PatchDivine_Artemis.cs" Link="Shared/PatchDivine_Artemis.cs" />
     <Compile Include="PatchWorld_Mover.cs" />
     <Compile Include="PatchWorld_BoatCapacity.cs" />
@@ -234,6 +241,9 @@
     <Compile Include="../il2cpp/PatchRoles_Worker.cs" Link="Shared/PatchRoles_Worker.cs" />
     <Compile Include="../il2cpp/PatchShared_ScanCache.cs" Link="Shared/PatchShared_ScanCache.cs" />
     <Compile Include="../il2cpp/WorldEntityRegistry.cs" Link="Shared/WorldEntityRegistry.cs" />
+    <Compile Include="../il2cpp/PatchWorld_SerpentLeash.cs" Link="Shared/PatchWorld_SerpentLeash.cs" />
+    <Compile Include="../il2cpp/GrassSpreadPolicy.cs" Link="Shared/GrassSpreadPolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_GrassSpread.cs" Link="Shared/PatchWorld_GrassSpread.cs" />
     <Compile Include="../il2cpp/PatchPerformance_SpatialTargeting.cs" Link="Shared/PatchPerformance_SpatialTargeting.cs" />
     <Compile Include="../il2cpp/ToolAssignmentPolicy.cs" Link="Shared/ToolAssignmentPolicy.cs" />
     <Compile Include="../il2cpp/PatchPerformance_ToolAssignment.cs" Link="Shared/PatchPerformance_ToolAssignment.cs" />
