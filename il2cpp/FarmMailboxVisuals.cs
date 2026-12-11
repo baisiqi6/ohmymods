@@ -1,4 +1,3 @@
-#if !ANDROID
 using System;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -362,4 +361,3 @@ internal static class FarmMailboxVisuals
         _activePopupCount = 0;
     }
 }
-#endif

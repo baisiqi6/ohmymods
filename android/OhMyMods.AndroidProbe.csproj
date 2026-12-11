@@ -254,6 +254,11 @@
     <Compile Include="compat/DiagnosticGlobalAliases.cs" Link="Shared/DiagnosticGlobalAliases.cs" />
     <Compile Include="../il2cpp/CoinCourierGround.cs" Link="Shared/CoinCourierGround.cs" />
     <Compile Include="../il2cpp/CoinCourierPersistence.Hooks.cs" Link="Shared/CoinCourierPersistence.Hooks.cs" />
+    <Compile Include="../il2cpp/FarmMailboxPolicy.cs" Link="Shared/FarmMailboxPolicy.cs" />
+    <Compile Include="../il2cpp/FarmMailboxRuntime.cs" Link="Shared/FarmMailboxRuntime.cs" />
+    <Compile Include="../il2cpp/FarmMailboxVisuals.cs" Link="Shared/FarmMailboxVisuals.cs" />
+    <Compile Include="../il2cpp/TaxCollectionRules.cs" Link="Shared/TaxCollectionRules.cs" />
+    <Compile Include="../il2cpp/PatchEconomy_TaxCollection.cs" Link="Shared/PatchEconomy_TaxCollection.cs" />
     <Compile Include="../il2cpp/HeroBoardingPolicy.cs" Link="Shared/HeroBoardingPolicy.cs" />
     <Compile Include="../il2cpp/HeavyShieldCareerExclusion.cs" Link="Shared/HeavyShieldCareerExclusion.cs" />
     <Compile Include="../il2cpp/MusketeerHooks.cs" Link="Shared/MusketeerHooks.cs" />
@@ -346,6 +351,8 @@
     <EmbeddedResource Include="../il2cpp/Assets/BankAssistantCaravan.png" LogicalName="KingdomEnhancedMod.BankAssistantCaravan.png" />
     <EmbeddedResource Include="../il2cpp/Assets/BankAssistantSteward.png" LogicalName="KingdomEnhancedMod.BankAssistantSteward.png" />
     <EmbeddedResource Include="../il2cpp/Assets/BankAssistantVaultkeeper.png" LogicalName="KingdomEnhancedMod.BankAssistantVaultkeeper.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/FarmMailboxAtlas.png" LogicalName="KingdomEnhancedMod.FarmMailboxAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/FarmPigeonAtlas.png" LogicalName="KingdomEnhancedMod.FarmPigeonAtlas.png" />
   </ItemGroup>
 
   <Target Name="ValidateAndroidGameInteropVersion" BeforeTargets="CoreCompile">

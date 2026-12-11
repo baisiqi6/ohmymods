@@ -5,7 +5,7 @@ using KingdomEnhancedMod;
 namespace OhMyMods.AndroidProbe;
 
 /// <summary>
-/// 经济页 · 原生宝石箱加成（0–10 颗）与九类自动补货（Issue #262）。补货每类两行，开关走
+/// 经济页 · 原生宝石箱加成（0–10 颗）、自动上门收税与九类自动补货（Issue #262）。补货每类两行，开关走
 /// MobileModPanel.Toggle，目标数量走 Root 统一提供的 MobileModPanel.Quantity；
 /// 不画自定坐标/GUI.Button，不自持布局或手势，滚动与命中的裁剪由公共面板负责。
 /// 类别顺序、中文标题与目标单位对齐 PC ModPanel.RestockControl；帮助沿用 PC
@@ -26,6 +26,7 @@ internal static class MobileEconomyMenu
     private const string HelpPrefix = "双倍金库付款 · ";
     private static readonly Action GemChestBonusDecrement = static () => ChangeGemChestBonus(-1);
     private static readonly Action GemChestBonusIncrement = static () => ChangeGemChestBonus(1);
+    private static readonly Action AutoTaxToggle = ToggleAutoTax;
 
     private readonly struct Row
     {
@@ -67,6 +68,9 @@ internal static class MobileEconomyMenu
         panel.Quantity("原生宝石箱加成（颗）", ModConfig.NativeGemChestBonus.Value,
             "所有世界：开启未开原生宝石箱时额外掉落的钻石数（0关闭）；排除希腊坐骑岛自定义箱与金币箱。",
             GemChestBonusDecrement, GemChestBonusIncrement);
+        panel.Toggle("自动上门收税", ModConfig.AutoTaxCollectionEnabled.Value,
+            "所有世界·单机：猎人、农夫持币达到容量的75%（向上取整）时，金币变动会触发收税。最多3位税收官上门逐枚收取并顺路连收；白天可去墙外安全区，不收长矛兵/渔夫与骑士护盾币。",
+            AutoTaxToggle);
 
         foreach (Row row in Rows)
         {
@@ -125,6 +129,15 @@ internal static class MobileEconomyMenu
         if (value == current) return;
         entry.Value = value;
         MelonLogger.Msg("ANDROID_ECONOMY_GEM_CHEST_BONUS bonus=" + value);
+        ModConfig.Save();
+    }
+
+    private static void ToggleAutoTax()
+    {
+        var entry = ModConfig.AutoTaxCollectionEnabled;
+        bool value = !entry.Value;
+        entry.Value = value;
+        MelonLogger.Msg("ANDROID_ECONOMY_AUTO_TAX enabled=" + value);
         ModConfig.Save();
     }
 

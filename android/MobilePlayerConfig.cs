@@ -94,6 +94,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<int> AutoRestockFireTowerAmmoTarget;
     internal static MelonPreferences_Entry<int> AutoRestockMusketeersTarget;
     internal static MelonPreferences_Entry<int> NativeGemChestBonus;
+    internal static MelonPreferences_Entry<bool> AutoTaxCollectionEnabled;
 
     // InfiniteMoney 原生写（Il2Cpp.Wallet.InfiniteMoney）的唯一注入点：本文件保持零
     // Il2Cpp.* 引用（hosttests 直接编译同一份），由平台侧 Probe.OnInitializeMelon 传入
@@ -217,6 +218,7 @@ internal static class ModConfig
 
         NativeGemChestBonus = category.CreateEntry<int>("NativeGemChestBonus", DefaultNativeGemChestBonus);
         NativeGemChestBonus.Value = Math.Clamp(NativeGemChestBonus.Value, 0, MaxNativeGemChestBonus);
+        AutoTaxCollectionEnabled = category.CreateEntry<bool>("AutoTaxCollectionEnabled", true);
 
         applyInfiniteMoney = moneyApplier;
         applyInfiniteMoney(InfiniteMoney.Value);
@@ -249,7 +251,8 @@ internal static class ModConfig
             + " population=" + PopulationEnabled.Value
             + " capacity=" + BeggarCampCapacity.Value
             + " interval=" + BeggarSpawnIntervalSeconds.Value
-            + " gemChestBonus=" + NativeGemChestBonus.Value);
+            + " gemChestBonus=" + NativeGemChestBonus.Value
+            + " autoTax=" + AutoTaxCollectionEnabled.Value);
     }
 
     // 倍率的加载边界：有限值 clamp 到 [min,max]；NaN/Infinity 是非法外部输入，回 1 并
