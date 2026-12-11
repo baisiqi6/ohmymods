@@ -195,7 +195,7 @@ public sealed class TargetCacher : MonoBehaviour
     /// <summary>interop 委托包装替身（生产只比较 .Pointer，不 Invoke）。</summary>
     public sealed class SearchConditionDelegate
     {
-        public IntPtr Pointer { get; } = new IntPtr(0x10000);
+        public IntPtr Pointer { get; init; } = new IntPtr(0x10000);
     }
 
     public Il2CppSystem.Collections.Generic.List<Damageable> _trollPriorityTargets =
@@ -241,7 +241,13 @@ public sealed class Mover : MonoBehaviour
 
 public sealed class Troll : MonoBehaviour
 {
-    public EnemyType Type;
+    private EnemyType _type;
+    public int TypeReads;
+    public EnemyType Type
+    {
+        get { TypeReads++; return _type; }
+        set { _type = value; }
+    }
     public bool shouldRetreat;
     public bool IsDespawning;
     public object loot;

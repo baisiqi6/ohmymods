@@ -17,7 +17,7 @@ public static class TrollCases
         troll.TargetIgnoreSearchConditionDelegate = new();
         var state = Check.Call(mod, "GetTrollState", troll);
         foreach (var flag in new[] { "Active", "HasDesignation", "Designated" }) Check.Set(state, flag, true);
-        ((IDictionary)mod.GetField("ActiveCounterTrolls", Check.Static)!.GetValue(null)!).Add(troll.GetInstanceID(), state);
+        Check.Call(mod, "RegisterCounterTroll", troll.GetInstanceID(), state);
         var hook = Check.Nested(mod, "PriorityTargetPatch");
         var args = new object[] { new TargetCacher(), 0f, 5f,
             troll.TargetPrioritySearchConditionDelegate, troll.TargetIgnoreSearchConditionDelegate, null };
@@ -41,6 +41,14 @@ public static class TrollCases
         Check.Equal(authReads, NetworkBigBoss.HasWorldAuthReads, "null-delegate query exits before reading authority");
         Check.Reads("null-delegate query / counter troll gameObject", 0, troll.GameObjectReads);
         args[4] = ignore;
+        args[3] = new TargetCacher.SearchConditionDelegate { Pointer = new IntPtr(0x20000) };
+        troll.GameObjectReads = troll.TypeReads = 0;
+        for (int i = 0; i < 160; i++) Check.Call(hook, "Prefix", args);
+        Check.Equal<object>(null, args[5], "unrelated condition never injects");
+        Check.Reads("unrelated condition / counter troll gameObject", 0, troll.GameObjectReads);
+        Check.Reads("unrelated condition / counter troll Type", 0, troll.TypeReads);
+        args[3] = condition;
+
         friendly.Troll.transform.position = new UnityEngine.Vector3(7, 0, 0);
         Check.Call(hook, "Prefix", args);
         var noInjection = args[5];
@@ -51,7 +59,39 @@ public static class TrollCases
         Check.Call(hook, "Postfix", args[5]);
         Check.Equal(true, (bool)args[5]!.GetType().GetField("Restored", Check.Instance)!.GetValue(args[5])!,
             "postfix closes the temporary injection");
+        var firstLease = args[5];
+        Check.Call(hook, "Prefix", args);
+        Check.Equal(false, ReferenceEquals(firstLease, args[5]), "postfix lease is not rentable before finalizer");
+        Check.Call(hook, "Finalizer", null, args[5]);
+        Check.Call(hook, "Finalizer", null, firstLease);
+        Check.Equal(0, injected.Count, "returned lease clears the injected targets");
         Check.Equal<object>(null, noInjection, "out-of-range roster allocates no injection state");
+
+        var other = Fixture.NewObject().AddComponent<Troll>();
+        other.Type = EnemyType.TrollWeak;
+        other.chargeRange = 5;
+        other.TargetIgnoreSearchConditionDelegate = troll.TargetIgnoreSearchConditionDelegate;
+        var otherState = Check.Call(mod, "GetTrollState", other);
+        foreach (var flag in new[] { "Active", "HasDesignation", "Designated" }) Check.Set(otherState, flag, true);
+        Check.Call(mod, "RegisterCounterTroll", other.GetInstanceID(), otherState);
+        other.TargetPrioritySearchConditionDelegate = new() { Pointer = new IntPtr(0x30000) };
+        args[3] = other.TargetPrioritySearchConditionDelegate;
+        troll.GameObjectReads = troll.TypeReads = 0;
+        Check.Call(hook, "Prefix", args);
+        Check.Equal(true, args[5] != null, "a late-bound counter can inject on its first matching query");
+        Check.Reads("late binding / already bound actor Type", 0, troll.TypeReads);
+        Check.Reads("late binding / already bound actor gameObject", 0, troll.GameObjectReads);
+        Check.Call(hook, "Finalizer", null, args[5]);
+
+        other.TargetPrioritySearchConditionDelegate = troll.TargetPrioritySearchConditionDelegate;
+        Check.Call(mod, "RegisterCounterTroll", other.GetInstanceID(), otherState);
+        args[3] = condition;
+        Check.Call(hook, "Prefix", args);
+        Check.Equal<object>(null, args[5], "ambiguous delegate collision fails closed");
+        Check.Call(mod, "RemoveCounterTroll", other.GetInstanceID());
+        Check.Call(hook, "Prefix", args);
+        Check.Equal(true, args[5] != null, "removing the collision leaves the surviving actor indexed");
+        Check.Call(hook, "Finalizer", null, args[5]);
 
         var callerHook = Check.Nested(mod, "ChargeCallerPatch");
         var nested = Fixture.NewObject().AddComponent<Troll>();
@@ -77,9 +117,10 @@ public static class TrollCases
         args[2] = 5f;
         Check.Call(hook, "Prefix", args);
         Check.Equal(true, args[5] != null, "nested unwind restores the outer caller");
+        Check.Equal(true, ReferenceEquals(firstLease, args[5]), "subsequent query rents the cleared lease");
         Check.Equal(failure, Check.Call(hook, "Finalizer", failure, args[5]), "query finalizer preserves the exception");
-        Check.Equal(true, (bool)args[5]!.GetType().GetField("Restored", Check.Instance)!.GetValue(args[5])!,
-            "query exception closes the temporary injection");
+        Check.Equal<object>(null, args[5]!.GetType().GetField("Cache", Check.Instance)!.GetValue(args[5]),
+            "query exception releases the lease");
         Check.Call(callerHook, "Finalizer", null, outer[1]);
 
         friendly.Troll.transform.position = new UnityEngine.Vector3(700, 0, 0);

@@ -238,6 +238,8 @@ internal static class HeavyShieldActorVisuals
         internal Transform CarrierTransform, NativeTransform, OwnTransform;
 #if IL2CPP && !ANDROID
         internal Transform MotionParent;
+        internal IntPtr NativeParentPtr;
+        internal int LastProofFrame, NextChildScanFrame;
 #endif
         internal SpriteRenderer Own;
         internal GameObject Root;
@@ -345,13 +347,20 @@ internal static class HeavyShieldActorVisuals
         => TryState(carrier, life, out _);
 
     // Execution qualification is separate from the ledger used by teardown.
-    internal static bool HasQualifiedVisual(Archer carrier, long life)
-        => TryState(carrier, life, out var state) && Qualified(state);
-    private static bool Qualified(Visual state, bool visibilityVerified = false)
+    internal static bool HasQualifiedVisual(Archer carrier, long life, bool exactSelection = false)
+        => TryState(carrier, life, out var state) && Qualified(state, exactSelection: exactSelection);
+#if IL2CPP
+    internal static bool HasQualifiedVisualAfterSourceProof(Archer carrier, in HeavyShieldCareerHandle career)
+        => TryState(carrier, career.Life, out var state) && state.Career == career
+            && Qualified(state, sourceVerified: true);
+#endif
+
+    private static bool Qualified(Visual state, bool visibilityVerified = false,
+        bool sourceVerified = false, bool exactSelection = false)
     {
         try
         {
-            return state.Initialized && !state.Suspended && (visibilityVerified || VisibilityProof(state, false))
+            return state.Initialized && !state.Suspended && (visibilityVerified || VisibilityProof(state, false, sourceVerified, exactSelection))
                 && Live(state.Root) && ActiveInHierarchy(state.Root) && Live(state.Own) && RenderEnabled(state.Own)
                 && !AndroidUnityCompat.IsHidden(state.Own) && RootPointer(state.Own) == state.Root.Pointer
                 && HasContent(state.Own) && state.LastFrame >= 0
@@ -368,11 +377,11 @@ internal static class HeavyShieldActorVisuals
         return Live(renderer.sprite) && Live(renderer.sharedMaterial);
     }
 
-    internal static bool GuardReady(Archer carrier, long life)
+    internal static bool GuardReady(Archer carrier, long life, bool exactSelection = false)
         => TryState(carrier, life, out var state)
             && (state.Pose.Stance == HeavyShieldStance.GuardIdle || state.Pose.Stance == HeavyShieldStance.Advance)
             && state.Pose.Action != HeavyShieldAction.Equip && state.Pose.Action != HeavyShieldAction.Stow
-            && state.Pose.Action != HeavyShieldAction.Break && Qualified(state);
+            && state.Pose.Action != HeavyShieldAction.Break && Qualified(state, exactSelection: exactSelection);
 
     internal static bool TryPose(Archer carrier, long life, out HeavyShieldAction action, out float elapsed)
     {
@@ -394,6 +403,9 @@ internal static class HeavyShieldActorVisuals
     {
         if (TryState(carrier, life, out var state))
         {
+#if IL2CPP && !ANDROID
+            ResetVisibilityProof(state);
+#endif
             state.Pose.Gait.InvalidateBaseline();
             state.Suspended = true;
             HideFx(state);
@@ -471,7 +483,13 @@ internal static class HeavyShieldActorVisuals
             bool wasInitialized = state.Initialized;
             if (state.Suspended) { SetRenderEnabled(state.Own, false); HideFx(state); return; }
             // Initialize one complete safe frame during Register. Later invalidation cannot be silently repaired by LateUpdate.
-            if (state.Initialized && !Qualified(state, visibilityVerified: true)) { state.Suspended = true; SetRenderEnabled(state.Own, false); HideFx(state); return; }
+            if (state.Initialized && !Qualified(state, visibilityVerified: true))
+            {
+#if IL2CPP && !ANDROID
+                ResetVisibilityProof(state);
+#endif
+                state.Suspended = true; SetRenderEnabled(state.Own, false); HideFx(state); return;
+            }
 #if IL2CPP && !ANDROID
             float delta = Il2CppFastRead.DeltaTime();
 #else
@@ -558,6 +576,9 @@ internal static class HeavyShieldActorVisuals
     private static bool Remove(int id)
     {
         if (!Active.TryGetValue(id, out var state)) return true;
+#if IL2CPP && !ANDROID
+        ResetVisibilityProof(state);
+#endif
         state.Pose.Gait.InvalidateBaseline(); // A retained visibility-return credential cannot retain stride debt.
         try { if (Live(state.Own)) SetRenderEnabled(state.Own, false); }
         catch (Exception) { }
@@ -627,8 +648,13 @@ internal static class HeavyShieldActorVisuals
     {
         try
         {
+#if IL2CPP && !ANDROID
+            var r = Il2CppFastRead.GameObjectLookup<SpriteRenderer>(actor.gameObject);
+            return Live(r) ? r : actor.GetComponentInChildren<SpriteRenderer>();
+#else
             var r = actor.gameObject.GetComponent<SpriteRenderer>();
             return r != null ? r : actor.GetComponentInChildren<SpriteRenderer>();
+#endif
         }
         catch (Exception) { return null; }
     }
@@ -751,7 +777,8 @@ internal static class HeavyShieldActorVisuals
         catch (Exception e) { LogOnce("driver registration failed: " + e.GetType().Name); return false; }
     }
 
-    private static bool VisibilityProof(Visual state, bool allowInactive)
+    private static bool VisibilityProof(Visual state, bool allowInactive,
+        bool sourceVerified = false, bool exactSelection = false)
     {
         try
         {
@@ -765,24 +792,96 @@ internal static class HeavyShieldActorVisuals
                 || ObjectId(native) != state.NativeId || !Live(state.NativeGameObject)
                 || RootPointer(native) != state.NativeGameObject.Pointer
                 || !ChildOf(state.NativeTransform, state.CarrierTransform)
-                || !HeavyShieldRuntime.HasNativeSourceLife(state.Carrier, state.Career, allowInactive))
+                || (!sourceVerified && !HeavyShieldRuntime.HasNativeSourceLife(state.Carrier, state.Career, allowInactive)))
+            {
+#if IL2CPP && !ANDROID
+                ResetVisibilityProof(state);
+#endif
                 return false;
+            }
 
+#if IL2CPP && !ANDROID
+            return RendererSelectionProof(state, root, allowInactive || exactSelection);
+#else
             // Root renderers are preferred unconditionally by FindNative. Re-prove that
             // slot without visiting the hierarchy, including replacement while the old
             // renderer remains live. For a child renderer the original ordering/active
             // rules still apply (an earlier sibling can become eligible without reparenting).
             var current = state.NativeGameObject.Pointer == root.Pointer
-#if IL2CPP && !ANDROID
-                ? Il2CppFastRead.GameObjectLookup<SpriteRenderer>(root)
-#else
                 ? root.GetComponent<SpriteRenderer>()
-#endif
                 : FindNative(state.Carrier);
             return Live(current) && current.Pointer == state.NativePointer;
+#endif
         }
-        catch { return false; }
+        catch
+        {
+#if IL2CPP && !ANDROID
+            ResetVisibilityProof(state);
+#endif
+            return false;
+        }
     }
+
+#if IL2CPP && !ANDROID
+    private static void ResetVisibilityProof(Visual state)
+    {
+        state.LastProofFrame = state.NextChildScanFrame = 0;
+        state.NativeParentPtr = IntPtr.Zero;
+    }
+
+    private static bool RendererSelectionProof(Visual state, GameObject root, bool exactSelection)
+    {
+        // The source-life, scene, root, renderer identity and ancestry checks above
+        // stay live even when the selection of that renderer is reused this frame.
+        int frame = Il2CppFastRead.FrameCount();
+        bool child = state.NativeGameObject.Pointer != root.Pointer;
+        bool activeChild = child && ActiveInHierarchy(state.NativeGameObject);
+        // Selection prefers a renderer on the root over every child, even when
+        // the previously selected child still exists and renders.
+        var rootRenderer = Il2CppFastRead.GameObjectLookup<SpriteRenderer>(root);
+        if (!child || Live(rootRenderer))
+        {
+            bool matches = Live(rootRenderer) && rootRenderer.Pointer == state.NativePointer;
+            if (!matches) ResetVisibilityProof(state);
+            else if (!exactSelection && frame > 0) state.LastProofFrame = frame;
+            return matches;
+        }
+
+        // Combat, repair commit and visibility return require exact ordering,
+        // even if an earlier sibling became active after the periodic scan.
+        if (exactSelection || frame <= 0 || !activeChild)
+        {
+            var current = state.Carrier.GetComponentInChildren<SpriteRenderer>();
+            bool matches = Live(current) && current.Pointer == state.NativePointer;
+            if (!matches || !activeChild) ResetVisibilityProof(state);
+            return matches;
+        }
+
+        if (state.LastProofFrame == frame) return true;
+
+        Transform transform = state.NativeTransform;
+        bool hasParent = Il2CppFastRead.TryTransformParentObjectPtr(transform, out IntPtr parentPtr);
+        if (!hasParent || parentPtr == IntPtr.Zero || parentPtr != state.NativeParentPtr
+            || frame < state.LastProofFrame || frame >= state.NextChildScanFrame)
+        {
+            var current = state.Carrier.GetComponentInChildren<SpriteRenderer>();
+            if (!Live(current) || current.Pointer != state.NativePointer)
+            {
+                ResetVisibilityProof(state);
+                return false;
+            }
+            if (!hasParent)
+            {
+                Transform parent = transform.parent;
+                parentPtr = Live(parent) ? parent.Pointer : IntPtr.Zero;
+            }
+            state.NativeParentPtr = parentPtr;
+            state.NextChildScanFrame = frame + 15;
+        }
+        state.LastProofFrame = frame;
+        return true;
+    }
+#endif
 
     private static int Id(Component actor)
     {

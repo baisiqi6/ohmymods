@@ -1157,7 +1157,8 @@ internal static class HeroArcherRuntime
         if (!Il2CppFastRead.IsLive(damageable) || Il2CppFastRead.DamageableIsDead(damageable)) return false;
         Embarkee embarkee = archer._embarkee;
         if (Il2CppFastRead.IsLive(embarkee) && Il2CppFastRead.EmbarkeeIsEmbarked(embarkee)) return false;
-        if (archer.ShouldPlayerControl() || Il2CppFastRead.ArcherInGuardSlot(archer)
+        if ((!ReferenceEquals(archer._unitController, null) && archer.ShouldPlayerControl())
+            || Il2CppFastRead.ArcherInGuardSlot(archer)
             || Il2CppFastRead.IsLive(archer._guardSlot)) return false;
 #if ANDROID
         // Mobile supplies its own scope, with its own world gates.

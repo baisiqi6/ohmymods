@@ -452,7 +452,12 @@ internal static class HeavyShieldShopShell
         if (player == null || !player.hasLocalAuthority || point.Disabled || _economyFault || _retiring || _menuSuspended
             || CustomShopStocks.Shield.Pending || _object == null || !_object.activeInHierarchy || IslandSaveData.isSavingGame
             || !IsPlaying()
-            || !HeavyShieldRuntime.CarrierPreflightReady || !HeaderMatches() || !BowUsable() || AnyBusy()) return false;
+#if IL2CPP && !ANDROID
+            || !HeavyShieldRuntime.CheckCarrierPreflightReady(exactSelection: true)
+#else
+            || !HeavyShieldRuntime.CarrierPreflightReady
+#endif
+            || !HeaderMatches() || !BowUsable() || AnyBusy()) return false;
         if (!TryContext(out var kingdom, out var layer) || _kingdom == null || _layer == null
             || kingdom.Pointer != _kingdom.Pointer || layer.Pointer != _layer.Pointer) return false;
         return HeavyShieldIdentity.CanReservePurchase(point.Payment.Kind);
@@ -482,7 +487,12 @@ internal static class HeavyShieldShopShell
             ownStarted = true;
             point.Payer = player;
             if (!CanStart(point, player) || player._floatingCurrency == null || player._floatingCurrency.Count != 0
-                || point.Payable.Price != point.Payment.Price || point.Payable.Currency != point.Payment.Currency)
+                || point.Payable.Price != point.Payment.Price || point.Payable.Currency != point.Payment.Currency
+#if IL2CPP && !ANDROID
+                // A payment receipt cannot rely on the shop's observational renderer cache.
+                || !HeavyShieldRuntime.CheckCarrierPreflightReady(exactSelection: true)
+#endif
+                )
             {
                 FailStarted(point, player, life, "Started-preflight-refused"); return;
             }
@@ -755,6 +765,9 @@ internal static class HeavyShieldShopShell
     }
     internal static void Clear(string reason)
     {
+#if IL2CPP && !ANDROID
+        HeavyShieldRuntime.InvalidateCarrierPreflight();
+#endif
         if (_clearing) return;
         _clearing = true; _retiring = true; _retryReason = reason;
         _bowUsableCached = false;

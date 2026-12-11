@@ -28,10 +28,28 @@ internal static class HeavyShieldRuntime
         internal TargetCacher Targets;
         internal HeavyShieldCareerHandle Career;
         internal HeavyShieldBlockPolicy Policy = new();
-        internal bool EnabledBefore, EnabledWrite, EmbarkBefore, EmbarkWrite, TargetOwned, Attached;
+        internal bool EnabledBefore, EnabledWrite, EmbarkBefore, EmbarkWrite, TargetOwned;
         internal bool GrabbableBefore, GrabbableWrite, RecoveryDetachPending;
         internal bool Demoting, ExitConfirmed;
-        internal bool ThreatKnown, Threatened, RepairUncertain, RepairWearPending;
+        internal bool ThreatKnown, Threatened, RepairWearPending;
+#if IL2CPP && !ANDROID
+        private bool _attached, _repairUncertain;
+        internal bool Attached
+        {
+            get => _attached;
+            set { if (_attached != value) { _attached = value; InvalidateCarrierPreflight(); } }
+        }
+        internal bool RepairUncertain
+        {
+            get => _repairUncertain;
+            set { if (_repairUncertain != value) { _repairUncertain = value; InvalidateCarrierPreflight(); } }
+        }
+#else
+        internal bool Attached, RepairUncertain;
+#endif
+#if IL2CPP
+        internal (IntPtr Ptr, Haglet Cast) BehaviourRoutine, ShootRoutine, AttackRoutine;
+#endif
         internal double LastThreatAt;
         internal HeavyShieldCampaignToken DemoteCampaign;
         internal CombatTargetToken DemoteLife;
@@ -100,6 +118,7 @@ internal static class HeavyShieldRuntime
     private static void RemoveEntry(int id)
     {
         if (!Entries.Remove(id, out var entry)) return;
+        InvalidateCarrierPreflight();
         foreach (var row in Entries.Values)
             if (row.DamagePtr == entry.DamagePtr) return;
         TrackedDamageablePtrs.Remove(entry.DamagePtr);
@@ -186,7 +205,8 @@ internal static class HeavyShieldRuntime
     // Existence/ownership is independent of pause. Scheduling adds threat and time gates.
     internal static bool IsMaintenanceEligible(Entry e) => IsMaintenanceEligible(e, false);
 
-    private static bool IsMaintenanceEligible(Entry e, bool visualVerified)
+    private static bool IsMaintenanceEligible(Entry e, bool visualVerified,
+        bool carrierVerified = false, bool exactSelection = false)
     {
         try
         {
@@ -195,33 +215,74 @@ internal static class HeavyShieldRuntime
                 && !e.RepairUncertain && !e.Policy.PendingBreak && !e.Policy.RetirementUnknown
                 && e.Policy.State == HeavyShieldBlockPolicy.LifeState.Guarding
                 && session != null && session.KeyReady && !session.Unknown && !session.StageFault
-                && !Dead(e.Damage) && !BehaviourEnabled(e.Carrier) && CleanCarrier(e.Carrier, knownRoot: e.Root)
+                && (carrierVerified || (!Dead(e.Damage) && !BehaviourEnabled(e.Carrier) && CleanCarrier(e.Carrier, knownRoot: e.Root)))
                 && (!Live(e.Embarkee) || !BehaviourEnabled(e.Embarkee))
                 && !HoldsNativeDemoteProof(e.Root)
-                && Stopped(e.Carrier.behaviour) && Stopped(e.Carrier.shoot) && Stopped(e.Carrier.attack)
-                // Qualification includes the exact native source life and career. When
-                // Tick already checked the visual, still recheck source life here.
-                && (visualVerified ? HasNativeSourceLife(e, false)
-                    : HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, e.Career.Life));
+                && (carrierVerified || BehaviourStopped(e)) && ShootAndAttackStopped(e)
+                // A roster observation can reuse the proof from immediately above in
+                // Tick. Repairs, writes and re-entrant callers take the live path.
+                && (carrierVerified || (visualVerified ? HasNativeSourceLife(e, false)
+                    : HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, e.Career.Life, exactSelection)));
         }
         catch { return false; }
     }
-    // Native contract checks are necessary, while live suspension is additionally verified on each carrier.
+#if IL2CPP && !ANDROID
+    private static int _entriesVersion;
+    private static (int Frame, int Version, int Count, HeavyShieldIdentity.Session Session, bool Ready) _preflight;
+#endif
+
+    internal static void InvalidateCarrierPreflight()
+    {
+#if IL2CPP && !ANDROID
+        unchecked { _entriesVersion++; }
+#endif
+    }
+
+    // Same-frame reuse is for shop presentation and forceBlockPayment only.
+    // Attachment and the actual payment permission still need a live proof.
     internal static bool CarrierPreflightReady
     {
         get
         {
+#if IL2CPP && !ANDROID
             try
             {
-                if (!Playing || Entries.Count >= 64 || !HeavyShieldNativeHooks.Installed || Managers.Inst.targetCache == null
-                    || !CombatTargetLife.EnsureRegistered() || !HeavyShieldArt.TryGetSoldierSprite(0, out var sprite) || sprite == null) return false;
-                long world = Managers.Inst.world.gameLayer.Pointer.ToInt64();
-                foreach (var e in Entries.Values)
-                    if (e.Career.World == world && (e.RepairUncertain || !e.Attached || !SameRoot(e) || !HeavyShieldIdentity.ValidateCareer(e.Career))) return false;
-                return true;
+                int frame = Il2CppFastRead.FrameCount(), version = _entriesVersion, count = Entries.Count;
+                var session = HeavyShieldIdentity.Current;
+                if (frame > 0 && _preflight.Frame == frame && _preflight.Version == version
+                    && _preflight.Count == count && ReferenceEquals(_preflight.Session, session)) return _preflight.Ready;
+                bool ready = CheckCarrierPreflightReady();
+                _preflight = (frame, version, count, session, ready);
+                return ready;
             }
             catch { return false; }
+#else
+            return CheckCarrierPreflightReady();
+#endif
         }
+    }
+
+    internal static bool CheckCarrierPreflightReady(bool exactSelection = false)
+    {
+        try
+        {
+            if (!Playing || Entries.Count >= 64 || !HeavyShieldNativeHooks.Installed) return false;
+#if IL2CPP && !ANDROID
+            var managers = Il2CppFastRead.ManagersInst();
+            if (!Il2CppFastRead.IsLive(managers)) return false;
+#else
+            var managers = Managers.Inst;
+#endif
+            if (managers.targetCache == null || !CombatTargetLife.EnsureRegistered()
+                || !HeavyShieldArt.TryGetSoldierSprite(0, out var sprite) || sprite == null) return false;
+            long world = managers.world.gameLayer.Pointer.ToInt64();
+            foreach (var e in Entries.Values)
+                if (e.Career.World == world && (e.RepairUncertain || !e.Attached || !SameRoot(e)
+                    || !HeavyShieldIdentity.ValidateCareer(e.Career)
+                    || (exactSelection && !HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, e.Career.Life, exactSelection: true)))) return false;
+            return true;
+        }
+        catch { return false; }
     }
     internal static bool IsControlled(Archer carrier)
     {
@@ -264,7 +325,7 @@ internal static class HeavyShieldRuntime
                 || !e.Attached || e.ExitConfirmed || e.Demoting || e.RepairUncertain || e.Policy.RetirementUnknown || e.Policy.PendingBreak
                 || BehaviourEnabled(e.Carrier) || !CleanCarrier(e.Carrier, knownRoot: e.Root)
                 || (Live(e.Embarkee) && BehaviourEnabled(e.Embarkee)) || HoldsNativeDemoteProof(e.Root)
-                || !Stopped(e.Carrier.behaviour) || !Stopped(e.Carrier.shoot) || !Stopped(e.Carrier.attack)
+                || !BehaviourStopped(e) || !ShootAndAttackStopped(e)
                 || !HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, handle.Life)) return false;
             return true;
         }
@@ -301,6 +362,7 @@ internal static class HeavyShieldRuntime
     private static AttachResult TryAttachCarrierCore(Archer carrier, in HeavyShieldCareerHandle handle, in HeavyShieldSavedCombatState restored)
     {
         bool attempted = false;
+        InvalidateCarrierPreflight();
         try
         {
             // All Deferred exits precede marker/resource registration and native writes, and create no Entry.
@@ -318,8 +380,8 @@ internal static class HeavyShieldRuntime
                 if (existing.RepairUncertain || existing.Career != handle || !SameRoot(existing) || !existing.Attached) return AttachResult.Failed;
                 if (!CleanCarrier(carrier)) return AttachResult.Deferred;
                 // Ownership is not activation: do not reborrow or re-register an unqualified owned visual.
-                return !carrier.enabled && Stopped(carrier.behaviour) && Stopped(carrier.shoot) && Stopped(carrier.attack)
-                    && HeavyShieldActorVisuals.HasQualifiedVisual(carrier, handle.Life) ? AttachResult.Attached : AttachResult.Failed;
+                return !carrier.enabled && BehaviourStopped(existing) && ShootAndAttackStopped(existing)
+                    && HeavyShieldActorVisuals.HasQualifiedVisual(carrier, handle.Life, exactSelection: true) ? AttachResult.Attached : AttachResult.Failed;
             }
             int currentCount = 0;
             foreach (var row in Entries.Values) if (row.Career.World == handle.World) ++currentCount;
@@ -334,7 +396,7 @@ internal static class HeavyShieldRuntime
             var policy = new HeavyShieldBlockPolicy();
             if (!policy.Restore(restored.Durability, restored.PendingBreak, restored.RetirementUnknown)) return AttachResult.Failed;
             attempted = true; // registration/assets can mutate native state; there are no Deferred exits beyond this point
-            if (!CarrierPreflightReady) return AttachResult.Failed;
+            if (!CheckCarrierPreflightReady()) return AttachResult.Failed;
             var e = new Entry { Carrier = carrier, Root = carrier.gameObject, Character = carrier._character, Damage = carrier._damageable,
                 Mover = carrier._mover, Embarkee = carrier.Embarkee, Targets = Managers.Inst.targetCache,
                 Career = handle, Policy = policy, Facing = handle.Side == HeavyShieldQuota.Side.Left ? -1 : 1,
@@ -345,6 +407,7 @@ internal static class HeavyShieldRuntime
             e.MoveBefore = new(e.Mover); e.NativeBefore = new(carrier);
             e.DamagePtr = e.Damage.Pointer;
             Entries.Add(handle.GoId, e); // fence precedes native OnDisable + mod fanout
+            InvalidateCarrierPreflight();
             TrackedDamageablePtrs.Add(e.DamagePtr);
             e.EnabledWrite = true;
             try { MutateCarrier(() => carrier.enabled = false); }
@@ -360,7 +423,7 @@ internal static class HeavyShieldRuntime
             e.GrabbableBefore = e.Character.grabbable;
             e.GrabbableWrite = true;
             MutateCarrier(() => e.Character.grabbable = false);
-            if (!Playing || carrier.enabled || !Stopped(carrier.behaviour) || !Stopped(carrier.shoot) || !Stopped(carrier.attack)
+            if (!Playing || carrier.enabled || !BehaviourStopped(e) || !ShootAndAttackStopped(e)
                 || !CleanCarrier(carrier) || !SameRoot(e) || !HeavyShieldIdentity.ValidateCareer(handle)
                 || !OriginalSourceLife(e, e.TargetLife, out ended) || ended) throw new InvalidOperationException("native suspension unconfirmed");
             e.TargetOwned = true; e.Targets.RegisterPriorityTarget(e.Damage);
@@ -369,7 +432,8 @@ internal static class HeavyShieldRuntime
             HeavyShieldActorVisuals.SetFacing(carrier, handle.Life, e.Facing);
             Wear(e);
             if (e.Policy.PendingBreak) HeavyShieldActorVisuals.Trigger(carrier, handle.Life, HeavyShieldAction.Break);
-            if (!Playing || !HeavyShieldActorVisuals.HasQualifiedVisual(carrier, handle.Life)) throw new InvalidOperationException("initial visual unqualified");
+            if (!Playing || !HeavyShieldActorVisuals.HasQualifiedVisual(carrier, handle.Life, exactSelection: true))
+                throw new InvalidOperationException("initial visual unqualified");
             e.Attached = true;
             if (!Persist(e)) throw new InvalidOperationException("combat state receipt rejected");
             return AttachResult.Attached;
@@ -390,6 +454,7 @@ internal static class HeavyShieldRuntime
     }
     internal static bool DetachCarrier(in HeavyShieldCareerHandle handle)
     {
+        InvalidateCarrierPreflight();
         if (!Entries.TryGetValue(handle.GoId, out var e)) return true;
         if (e.Career != handle || e.RepairUncertain) return false;
         if (!ReturnBorrowed(e, true)) return false; // ended original life is safe only with its exact managed stamp
@@ -450,6 +515,7 @@ internal static class HeavyShieldRuntime
         if (!Enabled)
 #endif
         {
+            InvalidateCarrierPreflight();
             HeavyShieldBanner.Reset();
             // A configuration switch is not proof of a new owner or an ended life.
             // The policy cancels ordinary work while retaining an issued unknown result.
@@ -477,6 +543,7 @@ internal static class HeavyShieldRuntime
         {
             // ReplaceIslandSession installs a new authority object even for same-world
             // reloads with unchanged campaign generation. Old work cannot span that owner.
+            InvalidateCarrierPreflight();
             HeavyShieldRepair.Reset();
             foreach (var old in Scratch)
                 if (old.RepairUncertain)
@@ -509,16 +576,44 @@ internal static class HeavyShieldRuntime
                     continue;
                 }
                 if (!e.Attached) continue;
-                if (BehaviourEnabled(e.Carrier) || !Stopped(e.Carrier.behaviour) || !CleanCarrier(e.Carrier, knownRoot: e.Root)) { DetachCarrier(e.Career); continue; }
+                if (BehaviourEnabled(e.Carrier) || !BehaviourStopped(e) || !CleanCarrier(e.Carrier, knownRoot: e.Root)) { DetachCarrier(e.Career); continue; }
+#if IL2CPP
+                bool carrierVerified = !e.Character.grabbable;
+                if (!carrierVerified) MutateCarrier(() => e.Character.grabbable = false);
+#else
+                const bool carrierVerified = false;
                 if (e.Character.grabbable) MutateCarrier(() => e.Character.grabbable = false);
-                if (!HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, e.Career.Life))
+#endif
+#if IL2CPP
+                bool visualReady = carrierVerified
+                    ? HeavyShieldActorVisuals.HasQualifiedVisualAfterSourceProof(e.Carrier, e.Career)
+                    : HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, e.Career.Life);
+#else
+                bool visualReady = HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, e.Career.Life);
+#endif
+                if (!visualReady)
                 {
                     e.Attached = false; e.Policy.EndBash();
                     if (e.MoveOwned && e.MoveWrite.Matches(e.Mover)) Move(e, Position(e.Carrier).x, 0f);
                     HeavyShieldActorVisuals.Suspend(e.Carrier, e.Career.Life); continue;
                 }
-                if (e.Policy.PendingBreak) { if (advancing) Retire(e); continue; }
-                if (e.Career.World != world || e.Career.Land != land || !IsMaintenanceEligible(e, visualVerified: true)) continue;
+                if (e.Policy.PendingBreak)
+                {
+                    if (advancing)
+                    {
+#if IL2CPP && !ANDROID
+                        if (!HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, e.Career.Life, exactSelection: true))
+                        {
+                            e.Attached = false; e.Policy.EndBash();
+                            if (e.MoveOwned && e.MoveWrite.Matches(e.Mover)) Move(e, Position(e.Carrier).x, 0f);
+                            HeavyShieldActorVisuals.Suspend(e.Carrier, e.Career.Life); continue;
+                        }
+#endif
+                        Retire(e);
+                    }
+                    continue;
+                }
+                if (e.Career.World != world || e.Career.Land != land || !IsMaintenanceEligible(e, visualVerified: true, carrierVerified: carrierVerified)) continue;
                 if (advancing) RefreshThreats(e, false);
                 BannerCandidates.Add(new(e.Career.Receipt, e.Career.Life,
                     e.Career.Side == HeavyShieldQuota.Side.Left ? -1 : 1, Position(e.Carrier).x,
@@ -649,7 +744,11 @@ internal static class HeavyShieldRuntime
             if (guard && !ready) HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, HeavyShieldAction.Equip);
             else if (!guard && ready) HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, HeavyShieldAction.Stow);
         }
-        if (bashTargetInRange && ready && presentation && e.Policy.TryBeginBash(now))
+        if (bashTargetInRange && ready && presentation
+#if IL2CPP && !ANDROID
+            && HeavyShieldActorVisuals.GuardReady(e.Carrier, e.Career.Life, exactSelection: true)
+#endif
+            && e.Policy.TryBeginBash(now))
         {
             if (!HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, HeavyShieldAction.Bash)) e.Policy.EndBash();
             Move(e, x, 0); return;
@@ -768,7 +867,7 @@ internal static class HeavyShieldRuntime
             foreach (var e in CurrentRoster)
                 if (e.Career.Receipt == completion.Receipt && e.Career.Life == completion.Life)
                 { entry = e; break; }
-            if (!IsMaintenanceEligible(entry) || entry.Policy.BashActive
+            if (!IsMaintenanceEligible(entry, visualVerified: false, exactSelection: true) || entry.Policy.BashActive
                 || HeavyShieldBanner.IsAssigned(completion.Receipt, completion.Life)
                 || !HeavyShieldShopShell.TryGetRepairSite(out var currentSite) || currentSite != site) return false;
             RefreshThreats(entry, true); // final local observation, never an old .2-second cache
@@ -872,7 +971,7 @@ internal static class HeavyShieldRuntime
             {
                 var root = e.Enemies[i];
                 if (!Playing || !HasNativeSourceLife(e.Carrier, e.Career.Life, false)
-                    || !HeavyShieldActorVisuals.GuardReady(e.Carrier, e.Career.Life)
+                    || !HeavyShieldActorVisuals.GuardReady(e.Carrier, e.Career.Life, exactSelection: true)
                     || !TryGetGroundEnemy(root, out var type) || !IsBashTarget(root, type)) continue;
                 Vector3 delta = root.transform.position - Position(e.Carrier);
                 if (delta.x * e.Facing < 0f || Math.Abs(delta.x) > 1.2f || Math.Abs(delta.y) > 1.5f) continue;
@@ -889,7 +988,7 @@ internal static class HeavyShieldRuntime
         if (!Playing || !HeavyShieldIdentity.ValidateCareer(handle) || !TryEntry(handle, out var e) || !e.Attached || e.Carrier.enabled
             || e.RepairUncertain
             || !HasNativeSourceLife(e.Carrier, handle.Life, false)
-            || !HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, handle.Life)) return false;
+            || !HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, handle.Life, exactSelection: true)) return false;
         // Native Character.OnPreDamageInspired zeroes this request before HP damage.
         // Read the same native condition; let its callback and side effects run.
         if (e.Character.IsInspired()) return false;
@@ -1173,7 +1272,11 @@ internal static class HeavyShieldRuntime
             || !BehaviourEnabled(a._mover) || !BehaviourEnabled(a.persistent)
             || (!allowNativeJobs && (Live(a._guardSlot) || Live(a._knight) || Live(a._currentFormation)))
             || a._unitController != null) return false;
+#if IL2CPP
+        var embarkee = a._embarkee;
+#else
         var embarkee = a.Embarkee;
+#endif
 #if IL2CPP && !ANDROID
         return !Live(embarkee) || !Il2CppFastRead.EmbarkeeIsEmbarked(embarkee)
             && !Il2CppFastRead.EmbarkeeTargetingEmbarkable(embarkee);
@@ -1181,16 +1284,42 @@ internal static class HeavyShieldRuntime
         return embarkee == null || !embarkee.IsEmbarked && !embarkee.IsTargetingEmbarkable;
 #endif
     }
-    private static bool Stopped(IHaglet routine)
+    private static bool BehaviourStopped(Entry e)
+#if IL2CPP
+        => Stopped(e.Carrier.behaviour, ref e.BehaviourRoutine);
+#else
+        => Stopped(e.Carrier.behaviour);
+#endif
+
+    private static bool ShootAndAttackStopped(Entry e)
+#if IL2CPP
+        => Stopped(e.Carrier.shoot, ref e.ShootRoutine) && Stopped(e.Carrier.attack, ref e.AttackRoutine);
+#else
+        => Stopped(e.Carrier.shoot) && Stopped(e.Carrier.attack);
+#endif
+
+#if IL2CPP
+    private static bool Stopped(IHaglet routine, ref (IntPtr Ptr, Haglet Cast) cached)
     {
-        var haglet = routine?.TryCast<Haglet>();
+        IntPtr pointer = routine?.Pointer ?? IntPtr.Zero;
+        if (pointer == IntPtr.Zero) { cached = default; return false; }
+        if (pointer != cached.Ptr || cached.Cast is null || cached.Cast.WasCollected)
+            cached = (pointer, routine.TryCast<Haglet>());
+        var haglet = cached.Cast;
         if (haglet == null) return false;
-#if IL2CPP && !ANDROID
+#if !ANDROID
         return Il2CppFastRead.HagletStoppedAndIdle(haglet);
 #else
         return (haglet.stopped || haglet.completed) && !haglet.executing;
 #endif
     }
+#else
+    private static bool Stopped(IHaglet routine)
+    {
+        var haglet = routine?.TryCast<Haglet>();
+        return haglet != null && (haglet.stopped || haglet.completed) && !haglet.executing;
+    }
+#endif
     private static bool HasPriority(Entry e)
     {
         var rows = e.Targets._trollPriorityTargets;

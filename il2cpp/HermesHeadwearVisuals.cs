@@ -44,6 +44,9 @@ internal static class HermesHeadwearVisuals
     private const float CatalogRetrySeconds = 30f;
     private const float CleanupRetrySeconds = 5f;
     private const float CleanupRetryMaxSeconds = 30f;
+#if IL2CPP
+    private const int AppearanceRefreshFrames = 15;
+#endif
 
     /// <summary>自有 child 相对 Head 的固定局部位置（原生 maskPrefab 用的同一 z 微偏移，保证盖在本体之前）。</summary>
     private static readonly Vector3 ChildLocalPosition = new(0f, 0f, -1e-6f);
@@ -80,6 +83,14 @@ internal static class HermesHeadwearVisuals
         internal bool DiagnosticTickReported;
         internal GameObject Root;
         internal SpriteRenderer Renderer;
+#if IL2CPP
+        internal GameObject TrollRoot;
+        internal SpriteRenderer BodyRenderer;
+        internal Transform RendererTransform;
+        internal IntPtr AppliedSprite, Layout, Appearance;
+        internal int AppliedChoice = -1;
+        internal int NextAppearanceFrame;
+#endif
         internal MaskOwnership Mask;
         internal int DestroyFailures;
         internal float NextDestroyAt;
@@ -118,7 +129,13 @@ internal static class HermesHeadwearVisuals
                 return false;
             }
 
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(troll)) return false;
+            var trollRoot = troll.gameObject;
+            if (!Il2CppFastRead.IsLive(trollRoot) || !Il2CppFastRead.ActiveInHierarchy(trollRoot)) return false;
+#else
             if (troll == null || troll.gameObject == null || !troll.gameObject.activeInHierarchy) return false;
+#endif
 
             string name = NameForChoice(choice);
             if (name == null)
@@ -128,7 +145,11 @@ internal static class HermesHeadwearVisuals
                 return false;
             }
 
+#if IL2CPP
+            int id = Il2CppFastRead.InstanceId(trollRoot);
+#else
             int id = troll.gameObject.GetInstanceID();
+#endif
             VisualState state = null;
             if (Tracked.TryGetValue(id, out VisualState tracked))
             {
@@ -176,6 +197,9 @@ internal static class HermesHeadwearVisuals
             if (sprite == null) return false;
 
             if (state == null) state = new VisualState { Troll = troll };
+#if IL2CPP
+            state.TrollRoot = trollRoot;
+#endif
             state.Choice = choice;
             state.Head = head;
             try
@@ -222,7 +246,7 @@ internal static class HermesHeadwearVisuals
             if (!Tracked.TryGetValue(id, out VisualState state) || !Same(state.Troll, troll)) return;
 
             SpriteRenderer mask = troll._mask;
-            if (mask == null)
+            if (!RendererLive(mask))
             {
                 // 原生这轮没有面罩实例：没有可接管的对象
                 state.Mask = null;
@@ -233,13 +257,13 @@ internal static class HermesHeadwearVisuals
             if (owned == null || !Same(owned.Renderer, mask))
             {
                 // renderer 换代（池/重建）：旧实例的归属当场解除（它是原生/池对象，原生会自己写它的 enabled），只关联新实例
-                owned = new MaskOwnership { Renderer = mask, Baseline = mask.enabled };
+                owned = new MaskOwnership { Renderer = mask, Baseline = ReadEnabled(mask) };
                 state.Mask = owned;
             }
             else
             {
                 // 同一实例刚被原生写过：false 也是真实 baseline；我们不再声称是最后写入者，除非下面重新隐藏
-                owned.Baseline = mask.enabled;
+                owned.Baseline = ReadEnabled(mask);
                 owned.Hidden = false;
                 owned.RestoreFailures = 0;
                 owned.NextRestoreAt = 0f;
@@ -247,7 +271,7 @@ internal static class HermesHeadwearVisuals
 
             if (!mask.enabled) return;
             owned.Hidden = true;
-            mask.enabled = false;
+            WriteEnabled(mask, false);
         }
         catch (Exception e)
         {
@@ -322,14 +346,22 @@ internal static class HermesHeadwearVisuals
                     VisualState state = pair.Value;
                     try
                     {
+#if IL2CPP
+                        if (!Live(state) || !TryGetVisualSprite(state, out var sprite))
+#else
                         if (!Live(state) || state.Head == null || state.Root == null || state.Renderer == null ||
                             state.Renderer.sprite == null || state.CleanupPending)
+#endif
                         {
                             Retire.Add(pair.Key);
                             continue;
                         }
 
+#if IL2CPP
+                        Sync(state, sprite);
+#else
                         Sync(state);
+#endif
                         if (!state.DiagnosticTickReported)
                         {
                             state.DiagnosticTickReported = true;
@@ -422,10 +454,45 @@ internal static class HermesHeadwearVisuals
     private static bool Live(VisualState state)
     {
         FriendlyTroll troll = state.Troll;
+#if IL2CPP
+        var root = state.TrollRoot;
+        return Il2CppFastRead.IsLive(troll) && Il2CppFastRead.IsLive(root)
+            && Il2CppFastRead.ComponentGameObjectObjectPtr(troll) == root.Pointer
+            && Il2CppFastRead.ActiveInHierarchy(root);
+#else
         return troll != null && troll.gameObject != null && troll.gameObject.activeInHierarchy;
+#endif
     }
 
-    private static bool Same(UnityEngine.Object a, UnityEngine.Object b) => a != null && b != null && a.Pointer == b.Pointer;
+    private static bool Same(UnityEngine.Object a, UnityEngine.Object b)
+#if IL2CPP
+        => Il2CppFastRead.IsLive(a) && Il2CppFastRead.IsLive(b) && a.Pointer == b.Pointer;
+#else
+        => a != null && b != null && a.Pointer == b.Pointer;
+#endif
+
+    private static bool RendererLive(SpriteRenderer renderer)
+#if IL2CPP
+        => Il2CppFastRead.IsLive(renderer);
+#else
+        => renderer != null;
+#endif
+
+    private static bool ReadEnabled(SpriteRenderer renderer)
+#if IL2CPP
+        => Il2CppFastRead.RendererEnabled(renderer);
+#else
+        => renderer.enabled;
+#endif
+
+    private static void WriteEnabled(SpriteRenderer renderer, bool value)
+    {
+#if IL2CPP
+        Il2CppFastRead.RendererSetEnabled(renderer, value);
+#else
+        renderer.enabled = value;
+#endif
+    }
 
     private static void Log(string key, string message)
     {
@@ -558,6 +625,10 @@ internal static class HermesHeadwearVisuals
             state.Root = go;
             state.DiagnosticTickReported = false;
             state.Renderer = go.AddComponent<SpriteRenderer>();
+#if IL2CPP
+            state.RendererTransform = go.transform;
+            state.AppliedChoice = -1;
+#endif
             return true;
         }
         catch (Exception e)
@@ -611,6 +682,95 @@ internal static class HermesHeadwearVisuals
     /// 排序/翻转复制本体 renderer（order = 本体 order + 1），材质/颜色取原生 maskPrefab → _mask → 本体；
     /// sprite 用白名单原图（raw，不走 biome swap、不改 sprite 数据）。
     /// </summary>
+#if IL2CPP
+    private static bool TryGetVisualSprite(VisualState state, out Sprite sprite)
+    {
+        sprite = null;
+        if (state.CleanupPending || !Il2CppFastRead.IsLive(state.Head)
+            || !Il2CppFastRead.IsLive(state.Root) || !RendererLive(state.Renderer)) return false;
+        sprite = state.Renderer.sprite;
+        return Il2CppFastRead.IsLive(sprite);
+    }
+
+    private static bool IsParent(Transform transform, Transform parent)
+        => Il2CppFastRead.TryTransformParentObjectPtr(transform, out var pointer)
+            ? pointer == parent.Pointer : Same(transform.parent, parent);
+
+    private static void ApplyReference(VisualState state, Sprite sprite, bool forceAppearance = true)
+    {
+        var renderer = state.Renderer;
+        var head = state.Head;
+        if (!Il2CppFastRead.IsLive(head)) return;
+        var body = state.BodyRenderer;
+        if (!RendererLive(body))
+            state.BodyRenderer = body = Il2CppFastRead.ComponentLookupOnRoot<SpriteRenderer>(state.Troll);
+        var prefab = state.Troll._maskPrefab;
+        var layout = RendererLive(body) ? body : prefab;
+        var appearance = RendererLive(prefab) ? prefab : state.Troll._mask;
+        if (!RendererLive(appearance)) appearance = body;
+        IntPtr layoutPtr = RendererLive(layout) ? layout.Pointer : IntPtr.Zero;
+        IntPtr appearancePtr = RendererLive(appearance) ? appearance.Pointer : IntPtr.Zero;
+
+        var transform = state.RendererTransform;
+        bool attached = IsParent(transform, head);
+        bool changed = !attached || state.AppliedSprite != sprite.Pointer || state.AppliedChoice != state.Choice;
+        if (changed)
+        {
+            if (!attached) transform.SetParent(head, false);
+            Il2CppFastRead.TransformSetLocalPosition(transform, ChildLocalPosition + NudgeForChoice(state.Choice));
+            transform.localRotation = Quaternion.identity;
+            Il2CppFastRead.TransformSetLocalScale(transform, Vector3.one);
+            renderer.sprite = sprite;
+        }
+        if (layoutPtr != IntPtr.Zero)
+        {
+            int layer = Il2CppFastRead.RendererSortingLayerID(layout);
+            if (Il2CppFastRead.RendererSortingLayerID(renderer) != layer)
+                Il2CppFastRead.RendererSetSortingLayerID(renderer, layer);
+            int order = NextOrder(Il2CppFastRead.RendererSortingOrder(layout));
+            if (Il2CppFastRead.RendererSortingOrder(renderer) != order)
+                Il2CppFastRead.RendererSetSortingOrder(renderer, order);
+        }
+
+        int frame = Il2CppFastRead.FrameCount();
+        if (forceAppearance || changed || state.Layout != layoutPtr || state.Appearance != appearancePtr
+            || frame <= 0 || frame >= state.NextAppearanceFrame)
+        {
+            if (layoutPtr != IntPtr.Zero)
+            {
+                int layer = Il2CppFastRead.ComponentGameObjectLayer(layout);
+                if (Il2CppFastRead.GameObjectLayer(state.Root) != layer)
+                    Il2CppFastRead.GameObjectSetLayer(state.Root, layer);
+                bool flipX = Il2CppFastRead.SpriteFlipX(layout);
+                if (Il2CppFastRead.SpriteFlipX(renderer) != flipX) Il2CppFastRead.SpriteSetFlipX(renderer, flipX);
+#if ANDROID
+                // Preserve the Android wrapper path, where the desktop flipY fast read is unavailable.
+                renderer.flipY = layout.flipY;
+#else
+                bool flipY = Il2CppFastRead.SpriteFlipY(layout);
+                if (Il2CppFastRead.SpriteFlipY(renderer) != flipY) Il2CppFastRead.SpriteSetFlipY(renderer, flipY);
+#endif
+            }
+            if (appearancePtr != IntPtr.Zero)
+            {
+                var material = appearance.sharedMaterial;
+                if (!Same(renderer.sharedMaterial, material)) renderer.sharedMaterial = material;
+                var color = Il2CppFastRead.SpriteColor(appearance);
+                var current = Il2CppFastRead.SpriteColor(renderer);
+                if (current.r != color.r || current.g != color.g || current.b != color.b || current.a != color.a)
+                    Il2CppFastRead.SpriteSetColor(renderer, color);
+            }
+
+            state.Layout = layoutPtr;
+            state.Appearance = appearancePtr;
+            state.NextAppearanceFrame = frame + AppearanceRefreshFrames;
+        }
+
+        if (!ReadEnabled(renderer)) WriteEnabled(renderer, true);
+        state.AppliedChoice = state.Choice;
+        state.AppliedSprite = sprite.Pointer;
+    }
+#else
     private static void ApplyReference(VisualState state, Sprite sprite)
     {
         FriendlyTroll troll = state.Troll;
@@ -648,16 +808,27 @@ internal static class HermesHeadwearVisuals
 
         renderer.enabled = true;
     }
+#endif
 
     /// <summary>自有 renderer 始终盖在本体之前一格（原生 maskPrefab 是 order 0，直套会被本体遮挡）。</summary>
     private static int NextOrder(int order) => order == int.MaxValue ? order : order + 1;
 
+#if IL2CPP
+    private static void Sync(VisualState state, Sprite sprite = null)
+#else
     private static void Sync(VisualState state)
+#endif
     {
         try
         {
+#if IL2CPP
+            bool reapply = ReferenceEquals(sprite, null);
+            if (reapply && !TryGetVisualSprite(state, out sprite)) return;
+            ApplyReference(state, sprite, forceAppearance: reapply);
+#else
             if (state.Head == null || state.Root == null || state.Renderer == null || state.Renderer.sprite == null) return;
             ApplyReference(state, state.Renderer.sprite);
+#endif
             SuppressNativeMask(state);
         }
         catch (Exception e)
@@ -674,7 +845,7 @@ internal static class HermesHeadwearVisuals
     private static void SuppressNativeMask(VisualState state)
     {
         SpriteRenderer mask = state.Troll._mask;
-        if (mask == null)
+        if (!RendererLive(mask))
         {
             // 原生面罩缺失合法（maskIndex=-1 / 尚未生成）：没有可接管的对象
             state.Mask = null;
@@ -682,16 +853,17 @@ internal static class HermesHeadwearVisuals
         }
 
         MaskOwnership owned = state.Mask;
+        bool enabled = ReadEnabled(mask);
         if (owned == null || !Same(owned.Renderer, mask))
         {
-            owned = new MaskOwnership { Renderer = mask, Baseline = mask.enabled };
+            owned = new MaskOwnership { Renderer = mask, Baseline = enabled };
             state.Mask = owned;
         }
 
-        if (!mask.enabled) return;
+        if (!enabled) return;
         if (owned.Hidden) owned.Baseline = true;
         owned.Hidden = true;
-        mask.enabled = false;
+        WriteEnabled(mask, false);
     }
 
     /// <summary>释放一个 owned 状态：先按归属恢复原生 enabled（失败则保留归属、退避重试），并在 finally 里始终尝试销毁自有 child。
@@ -727,7 +899,7 @@ internal static class HermesHeadwearVisuals
 
         try
         {
-            if (!owned.Hidden || owned.Renderer == null || owned.Renderer.enabled)
+            if (!owned.Hidden || !RendererLive(owned.Renderer) || ReadEnabled(owned.Renderer))
             {
                 state.Mask = null;
                 return true;
@@ -740,7 +912,7 @@ internal static class HermesHeadwearVisuals
                 return true;
             }
 
-            owned.Renderer.enabled = owned.Baseline;
+            WriteEnabled(owned.Renderer, owned.Baseline);
             state.Mask = null;
             return true;
         }
