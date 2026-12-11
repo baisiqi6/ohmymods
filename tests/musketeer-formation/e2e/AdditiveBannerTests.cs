@@ -20,7 +20,10 @@ internal static class AdditiveBannerTests
         Case.Run("hero seat caps at one and refills after the hero feature toggles", HeroSeatLimit);
         Case.Run("hero promoted while seated moves from the native bow seat to the hero row", HeroPromotedWhileSeated);
 #if KTC_GAME_250
+        Case.Run("native banner disband clears registered buffs on all three rear rows", RearBuffDisband);
         Case.Run("rear units get the current Egypt buffs and early hero dismissal removes them", EarlyBuffDismissal);
+        Case.Run("dismissal and deferred rebuild skip inapplicable buff cleanup", InapplicableBuffs);
+        Case.Run("a rear recruit without a Buffable gets no raw buffs", MissingBuffable);
         Case.Run("fresh native arrays, buffs and existing occupants survive sync and delayed reloads", Reload);
         Case.Run("native reload failure releases survivors and preserves the original exception", ReloadFailure);
         Case.Run("direct StartRecruiting returns reserved boats and retries seatless archer debt", DirectRebuild);
@@ -327,6 +330,93 @@ internal static class AdditiveBannerTests
         => Check.True(archer.ActiveBuffs.SequenceEqual(expected),
             "active buffs [expected=" + string.Join(", ", expected) + " actual=" + string.Join(", ", archer.ActiveBuffs) + "]");
 
+    private static void RearBuffDisband()
+    {
+        Fixture.Reset();
+        Formation banner = Fixture.Formation;
+        banner.NativeFormation = () => (new[] { UnitType.Archer }, Buffs(BuffType.MountSpeed));
+        CrossbowmanLifecycle.IdentityEnabled = true;
+        Archer[] rear = { Fixture.AddHero(1f, Side.Right), Fixture.AddMusketeer(2f), Fixture.AddCrossbowman(3f) };
+        Fixture.Player.ActivateFormation();
+        foreach (Archer archer in rear)
+        {
+            Check.True(archer.GetFormation() == banner, "rear unit recruited");
+            AssertBuffs(archer, BuffType.MountSpeed);
+        }
+
+        Fixture.Furl();
+        foreach (Archer archer in rear)
+        {
+            AssertBuffs(archer);
+            Check.False(archer.Buffable.IsBuffActive(BuffType.MountSpeed), "native teardown cleared registration");
+            Check.Equal(0, archer.Buffable.UnregisteredDeactivateErrors, "native teardown found each buff registered");
+        }
+    }
+
+    private static void InapplicableBuffs()
+    {
+        foreach (var (deferred, furlAfterDismissal) in new[] { (false, false), (false, true), (true, false) })
+        {
+            Fixture.Reset();
+            Formation banner = Fixture.Formation;
+            var native = new[] { UnitType.Archer };
+            banner.NativeFormation = () => (native, Buffs(BuffType.MountSpeed, BuffType.ExtraJavelin));
+            Archer hero = Fixture.AddHero(1f, Side.Right);
+            hero.Buffable.ApplicableBuffs = new HashSet<BuffType> { BuffType.MountSpeed };
+            Fixture.Player.ActivateFormation();
+            Check.True(hero.GetFormation() == banner, "hero recruited");
+            AssertBuffs(hero, BuffType.MountSpeed);
+            Check.False(hero.Buffable.IsBuffActive(BuffType.ExtraJavelin), "inapplicable buff never registered");
+
+            if (deferred)
+            {
+                // Force the old row's buff cleanup through the deferred rebuild receipt.
+                hero.ThrowOnLeave = 1;
+                banner.NativeFormation = () => (native, Buffs(BuffType.MountSpeed));
+                banner.StartRecruiting();
+                Check.Equal(2, hero.ConvertToSoldierCalls, "hero rejoined after deferred cleanup");
+                AssertBuffs(hero, BuffType.MountSpeed);
+            }
+            else
+            {
+                HeroArcherRuntime.Enabled = false;
+                Fixture.Tick();
+                Check.True(hero.GetFormation() == null, "early dismissal released the hero");
+                AssertBuffs(hero);
+                if (furlAfterDismissal)
+                {
+                    Fixture.Furl();
+                    Check.Equal(0, hero.Buffable.UnregisteredDeactivateErrors, "furl leaves the dismissed hero alone");
+                    continue;
+                }
+                banner.NativeFormation = () => (native, Buffs(BuffType.MountSpeed));
+                HeroArcherRuntime.Enabled = true;
+            }
+
+            // Reload the current banner, then disband the next one with the applicable buff.
+            banner.ReloadFormation();
+            Check.True(hero.GetFormation() == banner, "hero rejoined the reloaded banner");
+            AssertBuffs(hero, BuffType.MountSpeed);
+            Fixture.Furl();
+            AssertBuffs(hero);
+            Check.Equal(0, hero.Buffable.UnregisteredDeactivateErrors, "cleanup never deactivated the ignored buff");
+        }
+    }
+
+    private static void MissingBuffable()
+    {
+        Fixture.Reset();
+        Formation banner = Fixture.Formation;
+        banner.NativeFormation = () => (new[] { UnitType.Archer }, Buffs(BuffType.MountSpeed));
+        Archer hero = Fixture.AddHero(1f, Side.Right);
+        hero._buffable = null;
+        Fixture.Player.ActivateFormation();
+        Check.True(hero.GetFormation() == banner, "hero recruited without a Buffable");
+        AssertBuffs(hero);
+        Fixture.Furl();
+        AssertBuffs(hero);
+    }
+
     private static void EarlyBuffDismissal()
     {
         Fixture.Reset();
@@ -541,8 +631,9 @@ internal static class AdditiveBannerTests
             hero.ThrowOnConvertToSoldier = false;
             hero.BindForTests(null);
             hero.ActiveBuffs.Clear();
+            hero._buffable = new Buffable(hero);
             Check.True(hero.TryRecruit(banner), "same root recycled into a native bow seat");
-            hero.ActivateBuff(buffs[0]);
+            hero.Buffable.ActivateBuff(buffs[0]);
             banner.BeforeNativeReload = () =>
             {
                 Check.True(hero.GetFormation() == banner && hero.IsSoldier, "reload prefix leaves the new life bound");

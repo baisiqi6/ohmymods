@@ -239,6 +239,35 @@ public class BuffData
 {
     public BuffType BuffType;
 }
+
+public class Buffable
+{
+    private readonly Archer _archer;
+    private readonly HashSet<BuffType> _registeredBuffs = new();
+
+    public HashSet<BuffType> ApplicableBuffs;
+    public int UnregisteredDeactivateErrors { get; private set; }
+
+    public Buffable(Archer archer) => _archer = archer;
+
+    public bool IsBuffActive(BuffType type) => _registeredBuffs.Contains(type);
+
+    public void ActivateBuff(BuffData buff)
+    {
+        if (ApplicableBuffs != null && !ApplicableBuffs.Contains(buff.BuffType)) return;
+        if (_registeredBuffs.Add(buff.BuffType)) _archer.ActivateBuff(buff);
+    }
+
+    public void DeactivateBuff(BuffType type)
+    {
+        if (!_registeredBuffs.Remove(type))
+        {
+            UnregisteredDeactivateErrors++;
+            return;
+        }
+        _archer.DeactivateBuff(type);
+    }
+}
 #endif
 
 public class Formation : UnityEngine.Behaviour
@@ -325,11 +354,16 @@ public class Formation : UnityEngine.Behaviour
             for (int i = 0; i < types.Length; i++) unitTypes[i] = types[i];
             currentFormationBuffs = buffs;
             PopulateNativeUnits?.Invoke();
-            for (int i = 0; i < units.Length; i++)
-                if (units[i] is Archer archer)
-                    foreach (BuffData buff in buffs)
-                        if (buff != null) archer.ActivateBuff(buff);
+            RecruitRoutine(buffs);
         });
+    }
+
+    private void RecruitRoutine(List<BuffData> buffs)
+    {
+        for (int i = 0; i < units.Length; i++)
+            if (units[i] is Archer archer)
+                foreach (BuffData buff in buffs)
+                    if (buff != null) archer.Buffable?.ActivateBuff(buff);
     }
 
     public void ReloadFormation()
@@ -349,7 +383,7 @@ public class Formation : UnityEngine.Behaviour
         for (int i = 0; i < units.Length; i++)
             if (units[i] is Archer archer)
                 foreach (BuffData buff in currentFormationBuffs)
-                    if (buff != null) archer.DeactivateBuff(buff.BuffType);
+                    if (buff != null) archer.Buffable?.DeactivateBuff(buff.BuffType);
         currentFormationBuffs.Clear();
     }
 
@@ -417,6 +451,9 @@ public class Formation : UnityEngine.Behaviour
 
     public void OnDisable()
     {
+#if KTC_GAME_250
+        RemoveFormationBuffs();
+#endif
         if (units != null && unitTypes != null)
         {
             for (int i = 0; i < unitTypes.Length; i++)
@@ -512,6 +549,10 @@ public class Archer : UnityEngine.Behaviour, Formation.IFormationUnit
     private Formation _formation;
 
 #if KTC_GAME_250
+    public Archer() => _buffable = new Buffable(this);
+
+    public Buffable _buffable;
+    public Buffable Buffable => _buffable;
     public readonly List<BuffType> ActiveBuffs = new();
     public void ActivateBuff(BuffData buff) => ActiveBuffs.Add(buff.BuffType);
     public void DeactivateBuff(BuffType buff) => ActiveBuffs.Remove(buff);
@@ -633,7 +674,6 @@ public class Player : UnityEngine.Behaviour
     {
 #if KTC_GAME_250
         _formation.RecruitmentPending = false;
-        _formation.RemoveFormationBuffs();
 #endif
         _formation.enabled = false;
         _formation.OnDisable();

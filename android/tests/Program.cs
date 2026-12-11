@@ -2712,6 +2712,8 @@ internal static class ArtifactChecks
             ("PatchDivine_OtherArtefactCooldown", 2, false),
             ("WarriorGhostLeaderGreece_StartDeathCountdown_LeashHold_Patch", 1, false),
             ("WarriorGhostGreece_StartDeathCountdown_LeashHold_Patch", 1, false),
+            ("WarriorGhostLeaderGreece_ChargeMoveNext_Follow_Patch", 1, false),
+            ("WarriorGhostGreece_ShouldCharge_Follow_Patch", 1, false),
             ("PatchRoles_ArcherEarlyRetreat", 1, false),
             ("ArcherEarlyRetreatOnDisable", 1, false),
             ("ArcherEarlyRetreatOnEnable", 1, false),
@@ -3447,7 +3449,7 @@ internal static class ArtifactChecks
                     "MobileKnightStyleSection avoids direct GUI." + member + " calls");
         }
 
-        int expectedOwnerCount = hasLurkerHooks ? 327 : 316;
+        int expectedOwnerCount = hasLurkerHooks ? 329 : 318;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
     }
