@@ -1010,6 +1010,9 @@ internal static class ProbeChecks
             "wall Tick uses the existing unfiltered driver and PC time source exactly once");
         Checks.Check(source.Contains("public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset();"), "wall Reset uses the actual injected component exit");
         Checks.Check(!source.Contains("LogHookCounts(populationApply)"), "combined Apply handlers are logged once after complete wall registration");
+        Checks.Check(source.Contains("version=0.0.30 gameplay_features=")
+            && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup\""),
+            "probe reports both M2-F4 gameplay features without a version bump");
         string[] wallHandlers = { "LoadScopePatch", "ApplyToScenePatch", "AddWorkerPatch", "RemoveWorkerPatch", "AddWallPatch", "DestroyWallPatch", "ReplaceWallPatch", "WallDisablePatch", "WallUnsafePatch", "WallDamagePatch", "KingdomDisablePatch", "ShouldFleePatch", "WorkerDisablePatch" };
         foreach (string handler in wallHandlers)
             Checks.Check(source.Split("typeof(KingdomEnhancedMod.WallEngineersPatches." + handler + ")").Length - 1 == 1, "wall handler bound once: " + handler);
@@ -2679,7 +2682,7 @@ internal static class ArtifactChecks
         var registration = FindNestedType(reader, installer, "Registration");
         var registrationConstructor = registration.IsNil ? default : reader.GetTypeDefinition(registration)
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
-        int expectedOwnerCount = hasLurkerHooks ? 325 : 314;
+        int expectedOwnerCount = hasLurkerHooks ? 334 : 323;
         Checks.Check(!registrationConstructor.IsNil && instructions.Count(i => i.OpCode == OpCodes.Newobj
                 && i.OperandToken == MetadataTokens.GetToken(registrationConstructor)) == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
@@ -2687,6 +2690,15 @@ internal static class ArtifactChecks
         {
             ("HeavyShieldStealerIntent", 1, false),
             ("HeavyShieldStealerTrigger", 1, false),
+            ("HeavyShieldBanner+ActivateObserver", 1, false),
+            ("HeavyShieldBanner+DisableObserver", 1, false),
+            ("FriendlyTrollDisguisePresence+AwakePatch", 1, false),
+            ("NpcShieldUser_Awake_Patch", 1, false),
+            ("NpcShieldUser_SetShieldEnabled_Patch", 1, false),
+            ("Worker_HammerPromotion_Toggle_Patch", 1, false),
+            ("WorkerPrefabPoolWarmup_Patch", 1, false),
+            ("Worker_OnEnable_Patch", 1, false),
+            ("NpcShieldUser_RPCRegistration_Patch", 1, false),
             ("PatchDivine_OtherArtefactCooldown", 2, false),
             ("WarriorGhostLeaderGreece_StartDeathCountdown_LeashHold_Patch", 1, false),
             ("WarriorGhostGreece_StartDeathCountdown_LeashHold_Patch", 1, false),
@@ -2939,6 +2951,33 @@ internal static class ArtifactChecks
         Checks.Check(!poolLifecycle.IsNil && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(poolLifecycle),
                 "RegisterPreparedPools", "KingdomEnhancedMod.PatchRoles_Castle", "ReRegisterModPools"),
             "Android registers cross-biome mod pools after native pool initialization");
+        Checks.Check(!poolLifecycle.IsNil && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(poolLifecycle),
+                "RegisterPreparedPools", "KingdomEnhancedMod.WorkerPrefabPoolWarmup_Patch", "EnsureAlternateWorkerPools"),
+            "Android warms alternate worker pools after native pool initialization");
+        var workerEnable = FindType(reader, "KingdomEnhancedMod", "Worker_OnEnable_Patch");
+        var config = FindType(reader, "KingdomEnhancedMod", "ModConfig");
+        var roleScale = config.IsNil ? default : reader.GetTypeDefinition(config).GetFields().FirstOrDefault(handle =>
+            reader.GetString(reader.GetFieldDefinition(handle).Name) == "RoleScaleEnabled");
+        var workerPostfix = workerEnable.IsNil ? default : reader.GetTypeDefinition(workerEnable).GetMethods().FirstOrDefault(handle =>
+            reader.GetString(reader.GetMethodDefinition(handle).Name) == "OnEnable_Postfix");
+        Checks.Check(!roleScale.IsNil && !workerPostfix.IsNil && IlInstructionReader.Read(
+                pe.GetMethodBody(reader.GetMethodDefinition(workerPostfix).RelativeVirtualAddress).GetILBytes(),
+                "Worker_OnEnable_Patch::OnEnable_Postfix").Any(i => i.OpCode == OpCodes.Ldsfld
+                    && i.OperandToken == MetadataTokens.GetToken(roleScale)),
+            "Android worker OnEnable checks the optional RoleScaleEnabled preference");
+        foreach (string optionalOwner in new[] { "WarriorPeasant_OnEnable_Patch", "Deer_OnEnable_Patch",
+            "Peasant_OnEnable_Patch", "Mover_Update_Patch" })
+            Checks.Check(!ownerNames.Contains("KingdomEnhancedMod." + optionalOwner),
+                optionalOwner + " is not a universal Android owner");
+        var banner = FindType(reader, "KingdomEnhancedMod", "HeavyShieldBanner");
+        Checks.Check(!FindNestedType(reader, banner, "ActivateObserver").IsNil
+                && !FindNestedType(reader, banner, "DisableObserver").IsNil,
+            "Android heavy-shield banner includes both formation observers");
+        Checks.Check(!banner.IsNil && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(banner),
+                "TryGetOrder", "KingdomEnhancedMod.PatchMusketeerFormation", "HasActiveDirectedTransaction")
+            && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(banner),
+                "TryGetOrder", "KingdomEnhancedMod.PatchWorld_FleetBoatFormation", "HasDirtyRowTypes"),
+            "Android banner orders check both shared formation layout guards");
         var ninja = FindType(reader, "KingdomEnhancedMod", "PatchRoles_Ninja");
         Checks.Check(!ninja.IsNil
                 && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(ninja),
@@ -2961,9 +3000,18 @@ internal static class ArtifactChecks
             "HermesHeadwearCycle", "HermesHeadwearDiagnostics", "HermesHeadwearVisuals", "PatchDivine_HermesHeadwear",
             "PatchWorld_SerpentLeash", "GrassSpreadPolicy", "PatchWorld_GrassSpread" })
             Checks.Check(!FindType(reader, "KingdomEnhancedMod", linkedType).IsNil, "artifact contains linked " + linkedType);
-        Checks.Check(FindType(reader, "KingdomEnhancedMod", "FriendlyTrollDisguisePresence").IsNil
-            && !ownerNames.Contains("KingdomEnhancedMod.FriendlyTrollDisguisePresence+AwakePatch"),
-            "Android excludes the BepInEx-only disguise presence patch");
+        var presence = FindType(reader, "KingdomEnhancedMod", "FriendlyTrollDisguisePresence");
+        var presenceAwake = FindNestedType(reader, presence, "AwakePatch");
+        Checks.Check(!presenceAwake.IsNil
+            && ownerNames.Contains("KingdomEnhancedMod.FriendlyTrollDisguisePresence+AwakePatch"),
+            "Android links and registers the disguise presence Awake patch");
+        Checks.Check(!presenceAwake.IsNil && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(presenceAwake),
+                "Prepare", "Il2CppInterop.Runtime.Injection.ClassInjector", "IsTypeRegisteredInIl2Cpp"),
+            "Android disguise presence checks for existing type registration");
+        var disguise = FindType(reader, "KingdomEnhancedMod", "FriendlyTrollDisguise");
+        Checks.Check(!disguise.IsNil && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(disguise),
+                "ReselectClosestTarget", "KingdomEnhancedMod.FriendlyTrollDisguisePresence", "CanRuleOutFriendlies"),
+            "Android disguise target reselection uses the presence fast-path");
         var headwearVisuals = FindType(reader, "KingdomEnhancedMod", "HermesHeadwearVisuals");
         if (!headwearVisuals.IsNil)
         {

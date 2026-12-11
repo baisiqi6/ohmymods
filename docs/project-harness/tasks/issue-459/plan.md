@@ -323,4 +323,26 @@
   - 桌面不退化纯编译（隔离插件目录）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**。
   - 共享重盾运行时回归：`tests/heavy-shield-runtime/RuntimeTests.csproj` **2040 断言、82 反例断言、0 失败**。
   - 精确重载传递式 ICall 扫描（`HeavyShield*`）：Android 2.4.5 `41/41`（0 裁剪）、Android 2.4.0 `40/40`（0 裁剪）。
-- **验证边界与后续待办**：本批完成双端编译、`AdapterTests`、重盾运行时回归、传递式 ICall 扫描与 Astra 独立审查（`APPROVE`），实机验证待平板 Type-C 插回后随 M2-E1/E2/F1/F2 一并热替换连测；下一步进入 **M2-G 宫廷都城（58 份 `Palace*` 源码 + `PalaceAssets.props`）移植**。
+- **验证边界声明**：本批完成双端编译、`AdapterTests`、重盾运行时回归、传递式 ICall 扫描与 Astra 独立审查（`APPROVE`）；PR [#490](https://github.com/baisiqi6/ohmymods/pull/490) 已 squash 合入 `release/v9.5.13` @ `b08cd20`（worktree 与分支已清理）；M2-G 宫廷都城按用户要求暂缓。
+
+### M2-F4（核心战斗与世界钩子收口：重盾跟旗 + 友好巨魔 B3 快路径 + 工匠交替举锤/带盾/拾取）进展（2026-12-11，基于 `f78c6d5`）
+- **实现分支与 worktree**：`feat/android-245-m2f4-core-hooks`（独立 worktree `/Users/Admin/projects/WorkTrees/ohmymods-android-245-m2f4`，`--base release/v9.5.13`）。
+- **预审确认无需触碰（已妥善处理）**：
+  - `CrossbowmanBoltWallPierce`：Android 2.4.5 与 2.4.0 `libunity.so` 均无 `Collider2D.excludeLayers` ICall，现行 `#if ANDROID` `MonoBehaviour`（`HeroArcherWallPierce.Apply/Restore`）即正确实现。
+  - `ShopPlanner_Start_WorldShopRetry_Patch`：ARM64 `ShopPlanner.Start` 为 4 字节 tail call，已由 `PatchEconomy_Shops.ShopPlanner_Initialize_AndroidRetry_Postfix` 接管（`AdapterTests` 锁定）。
+  - `PatchPoolFix`：旧版桌面兜底，Android 已由 `AndroidProfessionPoolLifecycle` 从根因解决。
+- **核心改动（11 个代码/测试/说明文件 + 本计划文档）**：
+  - `il2cpp/Patch_HeavyShieldBanner.cs`：移除旧 `#if ANDROID`/`#if !ANDROID` 能力拒绝桩，在 Android 完整启用重盾卫跟旗阵型（`Tick`/`IsAssigned`/`TryGetOrder`/`Activated` + `ActivateObserver`/`DisableObserver`），同步消除既有 `CS0169 HeavyShieldBanner._nextActivation` 警告；桌面 2.4.0/2.5.1 预处理逐字不变。
+  - `il2cpp/FriendlyTrollDisguise.cs`：将 `FriendlyTrollDisguisePresence` 及 `CanRuleOutFriendlies` 条件扩为 `#if BIE || ANDROID`（`FrameWatch` 仍仅 `#if !ANDROID && BIE`），在 `Prepare()` 补充 `IsTypeRegisteredInIl2Cpp` 去重与 `FindObjectsByType` 空安全检查。
+  - `il2cpp/PatchRoles_Worker.cs` & `android/PatchAndroid_ProfessionPoolLifecycle.cs`：抽取 `WorkerPrefabPoolWarmup_Patch.EnsureAlternateWorkerPools(Holder)`，并在 `AndroidProfessionPoolLifecycle.RegisterPreparedPools` 于原生 `InitPools` 后补齐 `Worker`/`Worker_norselands` 双池；在 `Worker_OnEnable_Patch.OnEnable_Postfix` 将工匠体型缩放与 `ScaleRegistryHolder.Register` 守在 `#if ANDROID if (ModConfig.RoleScaleEnabled.Value)` 下，保持默认 `RoleScaleEnabled=false` 不改工匠体型，同时保证北境带盾、希腊工匠狂战工具拾取与交替举锤生效。
+  - `android/Patch_ProfessionCombatHooks.cs` & `android/Probe.cs`：追加 **9** 个全版本单目标 Harmony owner（`HeavyShieldBanner+{ActivateObserver,DisableObserver}`、`FriendlyTrollDisguisePresence+AwakePatch`、`NpcShieldUser_Awake_Patch`、`NpcShieldUser_SetShieldEnabled_Patch`、`Worker_HammerPromotion_Toggle_Patch`、`WorkerPrefabPoolWarmup_Patch`、`Worker_OnEnable_Patch`、`NpcShieldUser_RPCRegistration_Patch`；Android 2.4.5 `325 -> 334`、2.4.0 `314 -> 323`；9 个目标在 2.4.5 `cpp2il-out` 均 `sharers=1` 且体长 `>=0xFC`）；`Probe.cs` `gameplay_features` 追加 `heavy_shield_banner,worker_shield_pickup`。
+  - `android/tests/Program.cs` & `tests/heavy-shield-banner-platform/*`：更新 `334/323` 计数、9 项单目标与 IL 接线锁定（含 `RegisterPreparedPools -> EnsureAlternateWorkerPools`、`Worker_OnEnable_Patch -> RoleScaleEnabled`、`FriendlyTrollDisguisePresence` 存在）；将 `tests/heavy-shield-banner-platform` 更新为验证 Android 真实跟旗阵型、脏阵型 `Hold`、关闭清理与缺上下文 fail-closed（`22/0`）。
+- **Worker**：Codex `gpt-6.2-sol`（`high`，会话 `01a2642f-924b-7380-b185-fbbec025a18f`，经 rollout `turn_context` 核验）；Operator 逐行复核 diff。
+- **独立只读对抗审查**：Codex `gpt-6.2-astra`（`high`，`sandbox=read-only`，会话 `01a2643a-5d81-7fc1-8944-5c163ae87860`，经 rollout `turn_context` 核验），**`APPROVE` — 无 P0/P1**；独立核验全部 9 个单目标（含 `Character.Promote(DroppableTool, IUnitController)` 精确重载）、334/323 注册表、双版 ICall 与 `RoleScaleEnabled=false` 保护。
+- **独立验证结果（基于 `f78c6d5`）**：
+  - Android Release 构建：`2.4.5`（SHA-256 `41aef9dd5c7c3e5fa20e392c344613461f68eb838a94f2b7332cfe5580038d7d`）与 `2.4.0`（SHA-256 `0ab50460a07d67162c0d21a72130bdd81397179565383ad59bc2d4943a12d861`）均 **0 Error、仅剩 1 条基线既有警告**（`CS0649 FarmMailboxRuntime.ScaleMultiplierProvider`；原有 `CS0169` 已彻底消除）。
+  - Android 全部 8 组宿主测试全绿：`AdapterTests` 2.4.5 **`2293/0`**、2.4.0 **`2278/0`**，`BoatTests` (`55/0`)、`CombatParameterTests` (`27/0`)、`CooldownTests` (`100/0`)、`DivineParameterTests` (`57/0`)、`PetProtectionTests` (`31 passed / 0 failed / 281 checks`)、`PopulationTests` (`106/0`)、`StaffTests` (`63/0`)。
+  - 桌面不退化纯编译（隔离插件目录）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**。
+  - 共享测试 8 套全绿：`heavy-shield-banner-platform` `22/0`、`heavy-shield-runtime` `2040/0`、`heavy-shield-banner-policy` `20/20 (279/0)`、`heavy-shield-block-fx` `83+158/0`、`friendly-troll-disguise` `49/0`、`greek-civilian-height` `23/0`、`native-scale-ownership` 0 失败、`native-scale-timing` `39/0`。
+  - 实编译产物精确重载传递式 ICall 扫描：Android 2.4.5 `39` 引用（`35` Native + `4` PureManaged，**`0` 裁剪**）、Android 2.4.0 `38` 引用（`34` Native + `4` PureManaged，**`0` 裁剪**）。
+- **验证边界声明**：本批完成双端编译、全部 Android 8 组宿主测试、8 套共享回归、实产物传递式 ICall 扫描与 Astra 独立审查（`APPROVE`）；真机热替换连测待平板 Type-C 插回后合并 M2-E1/E2/F1/F2/F3/F4/#470 一次完成。

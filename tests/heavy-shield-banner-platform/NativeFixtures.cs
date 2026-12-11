@@ -1,14 +1,19 @@
-// Host-side native boundary fixtures for the source-linked ANDROID Banner suite.
-// Every game/native member is a canary: it counts the access and then throws, so a
-// compiled path that actually reads the native boundary fails loudly instead of
-// returning a plausible value. Positive controls in Program.cs trigger each canary
-// once, proving the counting/throwing behaviour itself works.
+// Minimal managed stand-ins for the Android interop surface used by the real banner.
 using System;
 
 namespace HarmonyLib
 {
-    // The Android product references 0Harmony; on ANDROID the Harmony attributes are
-    // compiled out of the Banner adapter, so only the namespace has to exist here.
+    [AttributeUsage(AttributeTargets.Class)]
+    internal sealed class HarmonyPatch : Attribute
+    {
+        internal readonly Type TargetType;
+        internal readonly string TargetMethod;
+        public HarmonyPatch(Type targetType, string targetMethod) =>
+            (TargetType, TargetMethod) = (targetType, targetMethod);
+    }
+
+    [AttributeUsage(AttributeTargets.Method)]
+    internal sealed class HarmonyPostfix : Attribute { }
 }
 
 namespace UnityEngine
@@ -17,23 +22,21 @@ namespace UnityEngine
 
     public sealed class Transform
     {
-        internal static int Reads;
-        internal static void Touch(string what) { Reads++; throw new InvalidOperationException("native read: " + what); }
-        public IntPtr Pointer { get { Touch("Transform.Pointer"); return IntPtr.Zero; } }
-        public Vector3 position { get { Touch("Transform.position"); return default; } }
-        public GameObject gameObject { get { Touch("Transform.gameObject"); return null; } }
-        public bool IsChildOf(Transform parent) { Touch("Transform.IsChildOf"); return false; }
+        public IntPtr Pointer { get; init; }
+        public Vector3 position { get; init; }
+        public GameObject gameObject { get; set; }
+        internal Transform Parent { get; init; }
+        public bool IsChildOf(Transform parent) => Parent == parent;
     }
 
     public sealed class GameObject
     {
-        internal static int Reads;
-        internal static void Touch(string what) { Reads++; throw new InvalidOperationException("native read: " + what); }
-        public IntPtr Pointer { get { Touch("GameObject.Pointer"); return IntPtr.Zero; } }
-        public bool activeInHierarchy { get { Touch("GameObject.activeInHierarchy"); return false; } }
-        public Transform transform { get { Touch("GameObject.transform"); return null; } }
-        public Scene scene { get { Touch("GameObject.scene"); return default; } }
-        public T GetComponent<T>() where T : class { Touch("GameObject.GetComponent"); return null; }
+        public IntPtr Pointer { get; init; }
+        public bool activeInHierarchy { get; init; } = true;
+        public Transform transform { get; init; }
+        public Scene scene { get; init; }
+        internal Damageable Damageable { get; init; }
+        public T GetComponent<T>() where T : class => Damageable as T;
     }
 
     public struct Scene { public int handle; }
@@ -41,40 +44,21 @@ namespace UnityEngine
 
 public sealed class Damageable
 {
-    internal static int Reads;
-    internal static void Touch() { Reads++; throw new InvalidOperationException("native read: Damageable"); }
-    public bool isDead { get { Touch(); return false; } }
-    public UnityEngine.GameObject gameObject { get { Touch(); return null; } }
+    public bool isDead { get; init; }
+    public UnityEngine.GameObject gameObject { get; init; }
 }
-
-public sealed class FixtureArray<T>
-{
-    internal static void Touch() { FixtureArrayReads.Total++; throw new InvalidOperationException("native read: FixtureArray"); }
-    public int Length { get { Touch(); return 0; } }
-    public T this[int index] { get { Touch(); return default; } }
-}
-
-// Static fields on generic types are per-instantiation; the canary counter is shared
-// here so every FixtureArray<T> instantiation the production code actually uses reports
-// into the same total.
-internal static class FixtureArrayReads { internal static int Total; }
 
 public class FormationUnit
 {
-    internal static int Reads;
-    internal static void Touch() { Reads++; throw new InvalidOperationException("native read: FormationUnit"); }
-    public UnityEngine.GameObject GetGO { get { Touch(); return null; } }
-    public Formation GetFormation() { Touch(); return null; }
-    public T TryCast<T>() where T : class { Touch(); return null; }
+    public UnityEngine.GameObject GetGO { get; init; }
+    internal Formation Owner { get; init; }
+    public Formation GetFormation() => Owner;
+    public T TryCast<T>() where T : class => this as T;
 }
 
-public sealed class Pikeman
+public sealed class Pikeman : FormationUnit
 {
-    internal static int Reads;
-    internal static void Touch() { Reads++; throw new InvalidOperationException("native read: Pikeman"); }
-    public Damageable _damageable { get { Touch(); return null; } }
-    public UnityEngine.GameObject GetGO { get { Touch(); return null; } }
-    public Formation GetFormation() { Touch(); return null; }
+    public Damageable _damageable { get; init; }
 }
 
 public sealed class Formation
@@ -83,61 +67,59 @@ public sealed class Formation
     public enum FormationType { None, PlayerFormation }
     public enum UnitTypes { None, Pikemen, Total }
 
-    internal static int Reads;
-    internal static void Touch() { Reads++; throw new InvalidOperationException("native read: Formation"); }
-    public IntPtr Pointer { get { Touch(); return IntPtr.Zero; } }
-    public int GetInstanceID() { Touch(); return 0; }
-    public FixtureArray<UnitTypes> unitTypes { get { Touch(); return null; } }
-    public FixtureArray<FormationUnit> units { get { Touch(); return null; } }
-    public FixtureArray<float> UnitSpacing { get { Touch(); return null; } }
-    public float startOffset { get { Touch(); return 0f; } }
-    public float overrideMoveSpeed { get { Touch(); return 0f; } }
-    public bool lockSide { get { Touch(); return false; } }
-    public Side side { get { Touch(); return Side.Left; } }
-    public bool isActiveAndEnabled { get { Touch(); return false; } }
-    public FormationType GetFormationType { get { Touch(); return FormationType.None; } }
-    public UnityEngine.GameObject gameObject { get { Touch(); return null; } }
-    public float GetFormationPosition(int index, Player unit) { Touch(); return 0f; }
-    public float RestrictPosition(float x) { Touch(); return 0f; }
-    public void OnDisable() { Touch(); }
+    internal bool RejectLayoutReads;
+    internal int LastAnchorSlot = -1;
+    internal float[] Anchors { get; init; }
+    internal UnitTypes[] Types { get; init; }
+    public IntPtr Pointer { get; init; }
+    public int GetInstanceID() => Pointer.ToInt32();
+    public UnitTypes[] unitTypes => RejectLayoutReads
+        ? throw new InvalidOperationException("temporary formation layout was read") : Types;
+    public FormationUnit[] units { get; init; }
+    public float[] UnitSpacing { get; init; }
+    public float startOffset { get; init; }
+    public float overrideMoveSpeed { get; init; }
+    public bool lockSide { get; init; } = true;
+    public Side side { get; init; }
+    public bool isActiveAndEnabled { get; set; } = true;
+    public FormationType GetFormationType => FormationType.PlayerFormation;
+    public UnityEngine.GameObject gameObject { get; init; }
+    public float GetFormationPosition(int index, Player unit)
+    {
+        LastAnchorSlot = index;
+        return Anchors[index];
+    }
+    public float RestrictPosition(float x) => Math.Clamp(x, -10f, 10f);
+    public void OnDisable() => isActiveAndEnabled = false;
 }
 
 public sealed class Player
 {
-    internal static int Reads;
-    internal static void Touch() { Reads++; throw new InvalidOperationException("native read: Player"); }
-    public IntPtr Pointer { get { Touch(); return IntPtr.Zero; } }
-    public int GetInstanceID() { Touch(); return 0; }
-    public bool hasLocalAuthority { get { Touch(); return false; } }
-    public bool isActiveAndEnabled { get { Touch(); return false; } }
-    public bool IsFormationActive { get { Touch(); return false; } }
-    public UnityEngine.Transform transform { get { Touch(); return null; } }
-    public UnityEngine.GameObject gameObject { get { Touch(); return null; } }
-    public Formation _formation { get { Touch(); return null; } }
-    // Referenced only from the PC-only observers (typeof/nameof), kept for signature parity.
-    public static void ActivateFormation() { }
+    public IntPtr Pointer { get; init; }
+    public int GetInstanceID() => Pointer.ToInt32();
+    public bool hasLocalAuthority { get; init; } = true;
+    public bool isActiveAndEnabled { get; init; } = true;
+    public bool IsFormationActive => _formation?.isActiveAndEnabled == true;
+    public UnityEngine.Transform transform => gameObject.transform;
+    public UnityEngine.GameObject gameObject { get; init; }
+    public Formation _formation { get; init; }
+    public void ActivateFormation() => _formation.isActiveAndEnabled = true;
 }
 
 public sealed class World
 {
-    internal static int Reads;
-    internal static void Touch() { Reads++; throw new InvalidOperationException("native read: World"); }
-    public UnityEngine.Transform gameLayer { get { Touch(); return null; } }
+    public UnityEngine.Transform gameLayer { get; init; }
 }
 
 public sealed class Kingdom
 {
-    internal static int Reads;
-    internal static void Touch() { Reads++; throw new InvalidOperationException("native read: Kingdom"); }
-    public Player playerOne { get { Touch(); return null; } }
-    public Player playerTwo { get { Touch(); return null; } }
+    public Player playerOne { get; init; }
+    public Player playerTwo { get; init; }
 }
 
 public sealed class Managers
 {
-    internal static int Reads;
-    internal static void Touch() { Reads++; throw new InvalidOperationException("native read: Managers"); }
-    public static Managers Inst { get { Touch(); return null; } }
-    public World world { get { Touch(); return null; } }
-    public Kingdom kingdom { get { Touch(); return null; } }
+    public static Managers Inst { get; set; }
+    public World world { get; init; }
+    public Kingdom kingdom { get; init; }
 }

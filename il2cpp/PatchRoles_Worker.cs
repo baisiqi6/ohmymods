@@ -368,28 +368,30 @@ public static class WorkerPrefabPoolWarmup_Patch
     [HarmonyPatch(nameof(Holder.InitializeTagCharacterPairs))]
     [HarmonyPostfix]
     [HarmonyPriority(Priority.Last)]
-    public static void Postfix(Holder __instance)
+    public static void Postfix(Holder __instance) => EnsureAlternateWorkerPools(__instance);
+
+    internal static void EnsureAlternateWorkerPools(Holder holder)
     {
-        if (!ModConfig.Enabled.Value || __instance == null || __instance.tagCharacterPairs == null) return;
+        if (!ModConfig.Enabled.Value || holder == null || holder.tagCharacterPairs == null) return;
 
         Character original = null;
-        if (!__instance.tagCharacterPairs.TryGetValue("Worker", out original) || original == null) return;
+        if (!holder.tagCharacterPairs.TryGetValue("Worker", out original) || original == null) return;
 
         try
         {
             Worker_HammerPromotion_Toggle_Patch.ResolveWorkerPrefabs(out Character greek, out Character norselands);
             if (greek != null)
             {
-                __instance.tagCharacterPairs["Worker"] = greek;
+                holder.tagCharacterPairs["Worker"] = greek;
                 PatchRoles_Castle.EnsurePoolForCharacter("Worker");
             }
             if (norselands != null)
             {
-                __instance.tagCharacterPairs["Worker"] = norselands;
+                holder.tagCharacterPairs["Worker"] = norselands;
                 PatchRoles_Castle.EnsurePoolForCharacter("Worker");
             }
 
-            Worker_HammerPromotion_Toggle_Patch.PrimePrefabCache(__instance, greek, norselands);
+            Worker_HammerPromotion_Toggle_Patch.PrimePrefabCache(holder, greek, norselands);
         }
         catch (Exception e)
         {
@@ -397,7 +399,7 @@ public static class WorkerPrefabPoolWarmup_Patch
         }
         finally
         {
-            __instance.tagCharacterPairs["Worker"] = original;
+            holder.tagCharacterPairs["Worker"] = original;
         }
     }
 }
@@ -413,9 +415,18 @@ public static class Worker_OnEnable_Patch
     {
         try
         {
+#if ANDROID
+            if (ModConfig.RoleScaleEnabled.Value)
+            {
+                ApplyWorkerScale(__instance);
+                ScaleRegistryHolder.Register(__instance.GetComponent<Mover>(),
+                    IsNorselandsWorker(__instance) ? 1.2f : 1.075f);
+            }
+#else
             ApplyWorkerScale(__instance);
             ScaleRegistryHolder.Register(__instance.GetComponent<Mover>(),
                 IsNorselandsWorker(__instance) ? 1.2f : 1.075f);
+#endif
             if (!ModConfig.Enabled.Value) return;
             EnsureFrontShieldDepth(__instance);
             TryEquipShieldAfterRegistration(__instance);

@@ -90,7 +90,7 @@ internal static class FriendlyTrollDisguise
     {
         if (ReferenceEquals(nativeResult, null)) return null;
         if (ModConfig.Enabled == null || !ModConfig.Enabled.Value) return nativeResult;
-#if BIE
+#if BIE || ANDROID
         if (FriendlyTrollDisguisePresence.CanRuleOutFriendlies(nativeResult)) return nativeResult;
 #endif
         if (nativeResult == null) return null;
@@ -263,7 +263,7 @@ internal static class FriendlyTrollDisguise
     }
 }
 
-#if BIE
+#if BIE || ANDROID
 // Track active and pooled roots independently of pursuit and authority. Awake
 // also registers FriendlyTroll components added to an already-active root.
 // Pointer-keyed entries survive wrapper GC and are removed when the marker dies.
@@ -323,9 +323,14 @@ public sealed class FriendlyTrollDisguisePresence : MonoBehaviour
                 _setupAttempted = true;
                 try
                 {
-                    Il2CppInterop.Runtime.Injection.ClassInjector.RegisterTypeInIl2Cpp<FriendlyTrollDisguisePresence>();
-                    foreach (var troll in UnityEngine.Object.FindObjectsByType<FriendlyTroll>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                        Track(troll);
+#if BIE6 || ANDROID
+                    if (!Il2CppInterop.Runtime.Injection.ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(FriendlyTrollDisguisePresence)))
+#endif
+                        Il2CppInterop.Runtime.Injection.ClassInjector.RegisterTypeInIl2Cpp<FriendlyTrollDisguisePresence>();
+                    var trolls = UnityEngine.Object.FindObjectsByType<FriendlyTroll>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                    if (trolls != null)
+                        foreach (var troll in trolls)
+                            if (troll != null) Track(troll);
                     _ready = true;
                 }
                 catch { _ready = false; }
