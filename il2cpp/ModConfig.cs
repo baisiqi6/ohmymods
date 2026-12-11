@@ -1,3 +1,4 @@
+using System;
 using BepInEx.Configuration;
 
 namespace KingdomEnhancedMod;
@@ -67,6 +68,12 @@ public static class ModConfig
         AutoRestockNinjasTarget, AutoRestockBerserkersTarget, AutoRestockPeasantsTarget;
     public static ConfigEntry<int> AutoRestockFarmersTarget, AutoRestockCatapultBarrelsTarget, AutoRestockFireTowerAmmoTarget;
     public static ConfigEntry<int> AutoRestockMusketeersTarget;
+
+    public static ConfigEntry<int> AutoRestockNinjasLeftTarget, AutoRestockNinjasRightTarget;
+    public static ConfigEntry<int> AutoRestockBerserkersLeftTarget, AutoRestockBerserkersRightTarget;
+    public static ConfigEntry<int> AutoRestockCatapultBarrelsLeftTarget, AutoRestockCatapultBarrelsRightTarget;
+    public static ConfigEntry<int> AutoRestockFireTowerAmmoLeftTarget, AutoRestockFireTowerAmmoRightTarget;
+    public static ConfigEntry<bool> SidedTargetsMigrated;
 
     public static void Init(ConfigFile config)
     {
@@ -155,6 +162,20 @@ public static class ModConfig
         AutoRestockPeasantsTarget = config.Bind("AutoRestock", "PeasantsTarget", 15,
             new ConfigDescription("无业村民目标：现有Peasant、面包库存、吃面包后招募中的村民及在途采购合计；满架等待，不包含工匠或其他职业",
                 new AcceptableValueRange<int>(1, 200)));
+
+        var sidedTargetDescription = new ConfigDescription("该侧自动补货目标（0–200，0 为关闭该侧）",
+            new AcceptableValueRange<int>(0, 200));
+        AutoRestockNinjasLeftTarget = config.Bind("AutoRestock", "NinjasLeftTarget", 15, sidedTargetDescription);
+        AutoRestockNinjasRightTarget = config.Bind("AutoRestock", "NinjasRightTarget", 15, sidedTargetDescription);
+        AutoRestockBerserkersLeftTarget = config.Bind("AutoRestock", "BerserkersLeftTarget", 15, sidedTargetDescription);
+        AutoRestockBerserkersRightTarget = config.Bind("AutoRestock", "BerserkersRightTarget", 15, sidedTargetDescription);
+        AutoRestockCatapultBarrelsLeftTarget = config.Bind("AutoRestock", "CatapultBarrelsLeftTarget", 15, sidedTargetDescription);
+        AutoRestockCatapultBarrelsRightTarget = config.Bind("AutoRestock", "CatapultBarrelsRightTarget", 15, sidedTargetDescription);
+        AutoRestockFireTowerAmmoLeftTarget = config.Bind("AutoRestock", "FireTowerAmmoLeftTarget", 15, sidedTargetDescription);
+        AutoRestockFireTowerAmmoRightTarget = config.Bind("AutoRestock", "FireTowerAmmoRightTarget", 15, sidedTargetDescription);
+        SidedTargetsMigrated = config.Bind("AutoRestock", "SidedTargetsMigrated", false,
+            "旧全岛目标已迁移到左右侧目标");
+        MigrateSidedRestockTargets(config);
 
         InfiniteSteedStamina = config.Bind("Player", "InfiniteSteedStamina", false,
             "所有世界：本机控制的坐骑奔跑与滑翔不消耗体力；关闭恢复自然消耗，不改变坐骑技能冷却");
@@ -262,6 +283,30 @@ public static class ModConfig
         OtherArtefactCooldownMultiplier.SettingChanged += PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged;
         Enabled.SettingChanged += PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged;
         SteedCooldownMultiplier.SettingChanged += PatchRide_SteedCooldown.OnMultiplierChanged;
+    }
+
+    internal static void MigrateSidedRestockTargets(ConfigFile config)
+    {
+        if (SidedTargetsMigrated.Value) return;
+        bool save = config.SaveOnConfigSet;
+        config.SaveOnConfigSet = false;
+        try
+        {
+            CopyDefault(AutoRestockNinjasTarget, AutoRestockNinjasLeftTarget, AutoRestockNinjasRightTarget);
+            CopyDefault(AutoRestockBerserkersTarget, AutoRestockBerserkersLeftTarget, AutoRestockBerserkersRightTarget);
+            CopyDefault(AutoRestockCatapultBarrelsTarget, AutoRestockCatapultBarrelsLeftTarget, AutoRestockCatapultBarrelsRightTarget);
+            CopyDefault(AutoRestockFireTowerAmmoTarget, AutoRestockFireTowerAmmoLeftTarget, AutoRestockFireTowerAmmoRightTarget);
+            SidedTargetsMigrated.Value = true;
+        }
+        finally { config.SaveOnConfigSet = save; }
+        if (save) config.Save();
+
+        static void CopyDefault(ConfigEntry<int> legacy, ConfigEntry<int> left, ConfigEntry<int> right)
+        {
+            int value = Math.Clamp(legacy.Value, 0, 200);
+            if (left.Value == 15) left.Value = value;
+            if (right.Value == 15) right.Value = value;
+        }
     }
 
     private static void OnInfiniteMoneyChanged(object sender, System.EventArgs e)

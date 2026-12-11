@@ -9,6 +9,10 @@ using static Harness;
 static class Program
 {
     const BindingFlags PrivateStatic = BindingFlags.Static | BindingFlags.NonPublic;
+    private static void TickAtlasVisuals(GameObject actor)
+        => PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(
+            actor, actor?.transform, PatchEconomy_BankAssistants.SlotOfAssistant(actor));
+
     static object Invoke(string name, params object[] args) => typeof(BankAssistantCoordinator)
         .GetMethod(name, PrivateStatic).Invoke(null, args);
     static void InvokeInstance(object instance, string name)
@@ -314,6 +318,7 @@ static class Program
             var actor = Sim.NewActor("KEM_BankAssistant_0_test", f.Layer);
             var animator = actor.AddComponent<Animator>();
             var lifecycle = actor.AddComponent<BankAssistantVisualLifecycle>();
+            InvokeInstance(lifecycle, "OnEnable");
             int speed = Animator.StringToHash("Speed");
             animator.SetFloat(speed, 9f);
             InvokeInstance(lifecycle, "LateUpdate");
@@ -345,6 +350,7 @@ static class Program
             var e = new Env();
             var animator = e.Actor.GetComponent<Animator>();
             var lifecycle = e.Actor.AddComponent<BankAssistantVisualLifecycle>();
+            InvokeInstance(lifecycle, "OnEnable");
             int speed = Animator.StringToHash("Speed");
             NetworkBigBoss.HasWorldAuth = false;
             InvokeInstance(lifecycle, "LateUpdate");
@@ -973,6 +979,7 @@ static class Program
             Eq(4, CoinCourierTeleportFx.ActiveCount, "both pairs alive");
 
             var lifecycle = e.Actor.AddComponent<BankAssistantVisualLifecycle>();
+            InvokeInstance(lifecycle, "OnEnable");
             InvokeInstance(lifecycle, "OnDisable");
             True(rendererA.enabled, "recycled actor's renderer restored");
             False(rendererB.enabled, "other actor's presentation untouched");
@@ -1516,7 +1523,7 @@ static class Program
                 for (int i = 4; i <= 7; i++)
                     True(ControllerAt(i) == controllers[0], "atlas slot " + i + " has the exact base clock");
                 True(banker.GetComponent<Animator>().runtimeAnimatorController.name == main, "native banker unchanged");
-                PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(GetField<GameObject>(Assistant(8), "Actor"));
+                TickAtlasVisuals(GetField<GameObject>(Assistant(8), "Actor"));
                 Eq(0, BankAssistantAtlasVisuals.TickCalls, "slot eight is not an atlas actor");
                 Eq(1, LogCount(KingdomEnhancedPlugin.Instance.LogSource.Infos,
                     "Authority spawned deterministic 9-assistant pool"), "full roster ready");
@@ -1692,14 +1699,14 @@ static class Program
         {
             var e = new PoolEnv(atlasReady: true);
             var hostActor = e.Original[4];
-            PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(hostActor);
+            TickAtlasVisuals(hostActor);
             Eq(1, BankAssistantAtlasVisuals.TickCalls, "the host slot is driven");
             Eq(4, BankAssistantAtlasVisuals.LastTickSlot, "slot index is passed through");
             True(BankAssistantAtlasVisuals.LastAllowLeisure, "an idle host slot allows leisure");
 
             SetStaticField(typeof(BankAssistantCoordinator), "ActiveCollector",
                 false, false, false, false, true, false, false, false);
-            PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(hostActor);
+            TickAtlasVisuals(hostActor);
             False(BankAssistantAtlasVisuals.LastAllowLeisure, "a collecting slot never shows leisure");
             SetStaticField(typeof(BankAssistantCoordinator), "ActiveCollector",
                 false, false, false, false, false, false, false, false);
@@ -1710,26 +1717,26 @@ static class Program
             NetworkBigBoss.HasWorldAuth = false;
             for (int i = 0; i < 8; i++) SetField(Assistant(i), "Actor", null);
             var clientActor = c.Original[4];
-            PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(clientActor);
+            TickAtlasVisuals(clientActor);
             Eq(1, BankAssistantAtlasVisuals.TickCalls, "a client pool member drives the atlas");
             Eq(4, BankAssistantAtlasVisuals.LastTickSlot, "client slot index passed through");
             False(BankAssistantAtlasVisuals.LastAllowLeisure, "clients never claim leisure");
 
             int ticks = BankAssistantAtlasVisuals.TickCalls;
-            PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(
+            TickAtlasVisuals(
                 Sim.NewActor("KEM_BankAssistant_4_fake", c.F.Layer));
             Eq(ticks, BankAssistantAtlasVisuals.TickCalls, "a fake slot name is not driven");
-            PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(PatchEconomy_BankAssistants.GetPrefab(4));
+            TickAtlasVisuals(PatchEconomy_BankAssistants.GetPrefab(4));
             Eq(ticks, BankAssistantAtlasVisuals.TickCalls, "the template itself is not driven");
             var stale = Sim.NewActor("KEM_BankAssistant_4_stale", c.F.Layer);
             c.Pools[4]._activeCache.Add(stale);
             stale.transform.Parent = Sim.NewLayer("FarWorld").transform;
-            PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(stale);
+            TickAtlasVisuals(stale);
             Eq(ticks, BankAssistantAtlasVisuals.TickCalls,
                 "an actor outside the current layer is not driven");
             var wrongPool = Sim.NewActor("KEM_BankAssistant_4_wrongpool", c.F.Layer);
             c.Pools[5]._activeCache.Add(wrongPool);
-            PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(wrongPool);
+            TickAtlasVisuals(wrongPool);
             Eq(ticks, BankAssistantAtlasVisuals.TickCalls,
                 "a member of another slot's pool is not driven");
         });
@@ -2200,6 +2207,30 @@ static class Program
                 True(PrefabAt(i) != null, "slot " + i + " resolves after recovery");
         });
 #endif
+        Test("restock preserves the second busy farm assistant unless explicitly allowed", () =>
+        {
+            var e = new PoolEnv(atlasReady: true);
+            var active = (bool[])GetStatic(typeof(BankAssistantCoordinator), "ActiveCollector");
+            for (int i = 0; i < active.Length; i++)
+            {
+                active[i] = true;
+                SetField(Assistant(i), "RoundKind", BankAssistantCoinOriginKind.Farm);
+            }
+            True(BankAssistantCoordinator.TryReserveForRestock(out int first, out var firstActor, false),
+                "a first busy farm assistant may be borrowed");
+            False(BankAssistantCoordinator.TryReserveForRestock(out _, out _, false),
+                "a second busy farm assistant stays on collection");
+            True(Enumerable.Range(0, active.Length).Where(i => i != first).All(i => active[i]),
+                "denied borrow did not clear a collector");
+            True(BankAssistantCoordinator.TryReserveForRestock(out int second, out var secondActor, true),
+                "T1 may borrow the second busy farm assistant");
+            True(second != first, "leases remain distinct");
+            BankAssistantCoordinator.ReleaseRestockAssistant(second, secondActor, false);
+            True(BankAssistantCoordinator.TryReserveForRestock(out int idle, out _, false),
+                "allowSecondBusyBorrow=false still permits a second idle lease");
+            Eq(second, idle, "only the idle slot was selected");
+            True(BankAssistantCoordinator.RestockReservationValid(first, firstActor), "first lease retained");
+        });
         Test("tax lease precedes restock without overlap; confirmed tax credit survives observer failure", () =>
         {
             var e = new PoolEnv(atlasReady: true);

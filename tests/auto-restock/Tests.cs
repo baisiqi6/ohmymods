@@ -60,6 +60,7 @@ namespace AutoRestockTests
             DoubleCost.Run();
             GreekScope.Run();
             MusketeerCases.RunAll();
+            SidedLanes.RunAll();
             Console.WriteLine();
             Console.WriteLine($"==== {Passed} passed, {Failed} failed, {Passed + Failed} total ====");
             foreach (string f in Failures) Console.WriteLine("FAIL: " + f);
@@ -163,7 +164,7 @@ namespace AutoRestockTests
                 SiegeAmmoCounts.SetLocal(payable, countAt);
                 payable.TransactionCompleteF = p =>
                 {
-                    SiegeAmmoCounts.SetNative(role, SiegeAmmoCounts.Native[role] + 1);
+                    SiegeAmmoCounts.RecordPurchase(role, p);
                     SiegeAmmoCounts.SetLocal(p, SiegeAmmoCounts.CountAt(p) + 1);
                 };
                 return payable;
@@ -243,12 +244,12 @@ namespace AutoRestockTests
             {
                 case 0: ModConfig.AutoRestockWorkersEnabled.Value = on; ModConfig.AutoRestockWorkersTarget.Value = target; break;
                 case 1: ModConfig.AutoRestockArchersEnabled.Value = on; ModConfig.AutoRestockArchersTarget.Value = target; break;
-                case 2: ModConfig.AutoRestockNinjasEnabled.Value = on; ModConfig.AutoRestockNinjasTarget.Value = target; break;
-                case 3: ModConfig.AutoRestockBerserkersEnabled.Value = on; ModConfig.AutoRestockBerserkersTarget.Value = target; break;
+                case 2: ModConfig.AutoRestockNinjasEnabled.Value = on; ModConfig.AutoRestockNinjasTarget.Value = ModConfig.AutoRestockNinjasLeftTarget.Value = ModConfig.AutoRestockNinjasRightTarget.Value = target; break;
+                case 3: ModConfig.AutoRestockBerserkersEnabled.Value = on; ModConfig.AutoRestockBerserkersTarget.Value = ModConfig.AutoRestockBerserkersLeftTarget.Value = ModConfig.AutoRestockBerserkersRightTarget.Value = target; break;
                 case 4: ModConfig.AutoRestockPeasantsEnabled.Value = on; ModConfig.AutoRestockPeasantsTarget.Value = target; break;
                 case 5: ModConfig.AutoRestockFarmersEnabled.Value = on; ModConfig.AutoRestockFarmersTarget.Value = target; break;
-                case 6: ModConfig.AutoRestockCatapultBarrelsEnabled.Value = on; ModConfig.AutoRestockCatapultBarrelsTarget.Value = target; break;
-                case 7: ModConfig.AutoRestockFireTowerAmmoEnabled.Value = on; ModConfig.AutoRestockFireTowerAmmoTarget.Value = target; break;
+                case 6: ModConfig.AutoRestockCatapultBarrelsEnabled.Value = on; ModConfig.AutoRestockCatapultBarrelsTarget.Value = ModConfig.AutoRestockCatapultBarrelsLeftTarget.Value = ModConfig.AutoRestockCatapultBarrelsRightTarget.Value = target; break;
+                case 7: ModConfig.AutoRestockFireTowerAmmoEnabled.Value = on; ModConfig.AutoRestockFireTowerAmmoTarget.Value = ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value = ModConfig.AutoRestockFireTowerAmmoRightTarget.Value = target; break;
                 case 8: ModConfig.AutoRestockMusketeersEnabled.Value = on; ModConfig.AutoRestockMusketeersTarget.Value = target; break;
             }
         }

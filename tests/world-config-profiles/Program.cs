@@ -6,7 +6,7 @@ using KingdomEnhancedMod;
 var cases = new Action[]
 {
     GreecePreset, EgyptPreset, UniversalPresets, ProfileIsolation, PersistenceAndRecovery,
-    LiveStorePreservesBackup, MissingMainAndUnsupportedVersion, PartialOverlay, NumericSanitization, NonGreeceEnforcement,
+    LiveStorePreservesBackup, MissingMainAndUnsupportedVersion, PartialOverlay, SidedTargetMigration, NumericSanitization, NonGreeceEnforcement,
     FlailCooldownSanitization, ArtefactSettingsSanitization, PanelGatingAndSubtitle, FailedWriteCleansTemp
 };
 int failures = 0;
@@ -64,7 +64,15 @@ static WorldConfigSnapshot Universal() => new()
     AutoRestockFarmersTarget = 15,
     AutoRestockCatapultBarrelsTarget = 15,
     AutoRestockFireTowerAmmoTarget = 15,
-    AutoRestockMusketeersTarget = 15
+    AutoRestockMusketeersTarget = 15,
+    AutoRestockNinjasLeftTarget = 15,
+    AutoRestockNinjasRightTarget = 15,
+    AutoRestockBerserkersLeftTarget = 15,
+    AutoRestockBerserkersRightTarget = 15,
+    AutoRestockCatapultBarrelsLeftTarget = 15,
+    AutoRestockCatapultBarrelsRightTarget = 15,
+    AutoRestockFireTowerAmmoLeftTarget = 15,
+    AutoRestockFireTowerAmmoRightTarget = 15
 };
 
 static void GreecePreset()
@@ -152,7 +160,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(62, fields);
+        Equal(70, fields);
         Equal(3, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetInt32());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -248,6 +256,33 @@ static void PartialOverlay() => WithPath(path =>
     Equal(2, egypt.FlailOfAnubisNorseSquadCount);
     Snapshot(Universal(), store.GetOrCreate(0, out created));
     Equal(true, created);
+});
+
+static void SidedTargetMigration() => WithPath(path =>
+{
+    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+    File.WriteAllText(path, """
+        {"version":1,"profiles":{"greece":{
+            "AutoRestockNinjasTarget":32, "AutoRestockNinjasLeftTarget":0,
+            "AutoRestockBerserkersTarget":24,
+            "AutoRestockCatapultBarrelsTarget":42, "AutoRestockCatapultBarrelsRightTarget":500,
+            "AutoRestockFireTowerAmmoTarget":9, "AutoRestockFireTowerAmmoLeftTarget":-5
+        }}}
+        """);
+    var store = new WorldConfigProfileStore(path);
+    var profile = store.GetOrCreate(5, out bool created);
+    Equal(false, created);
+    Equal(0, profile.AutoRestockNinjasLeftTarget);
+    Equal(32, profile.AutoRestockNinjasRightTarget);
+    Equal(24, profile.AutoRestockBerserkersLeftTarget);
+    Equal(24, profile.AutoRestockBerserkersRightTarget);
+    Equal(42, profile.AutoRestockCatapultBarrelsLeftTarget);
+    Equal(200, profile.AutoRestockCatapultBarrelsRightTarget);
+    Equal(0, profile.AutoRestockFireTowerAmmoLeftTarget);
+    Equal(9, profile.AutoRestockFireTowerAmmoRightTarget);
+    Equal(true, store.Save());
+    Snapshot(profile, new WorldConfigProfileStore(path).GetOrCreate(5, out _));
+    CfgMigrationTests.Run();
 });
 
 static void NumericSanitization()
@@ -408,7 +443,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(62, properties.Length);
+    Equal(70, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);

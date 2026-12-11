@@ -92,10 +92,25 @@ static class Harness
     }
 
     public static T GetField<T>(object instance, string name)
-        => (T)instance.GetType().GetField(name, AnyInstance).GetValue(instance);
+    {
+        Type type = instance.GetType();
+        var field = type.GetField(name, AnyInstance);
+        if (field != null) return (T)field.GetValue(instance);
+        var property = type.GetProperty(name, AnyInstance) ?? throw new MissingMemberException(type.FullName, name);
+        return (T)property.GetValue(instance);
+    }
 
     public static void SetField(object instance, string name, object value)
-        => instance.GetType().GetField(name, AnyInstance).SetValue(instance, value);
+    {
+        Type type = instance.GetType();
+        var field = type.GetField(name, AnyInstance);
+        if (field != null) field.SetValue(instance, value);
+        else
+        {
+            var property = type.GetProperty(name, AnyInstance) ?? throw new MissingMemberException(type.FullName, name);
+            property.SetValue(instance, value);
+        }
+    }
 
     public static void SetStaticField<T>(Type type, string name, params T[] values)
     {
@@ -273,16 +288,27 @@ static class Harness
         ClearArrayStatic(RestockType, "_summary");
         ClearArrayStatic(RestockType, "_summaryKey");
         ClearArrayStatic(RestockType, "_statusKey");
-        ClearArrayStatic(RestockType, "_blockReason");
+        ClearArrayStatic(RestockType, "_laneBlockReason");
         ClearArrayStatic(RestockType, "_successLogged");
         ClearArrayStatic(RestockType, "_motionLogged");
         ClearArrayStatic(RestockType, "_roster");
         ClearArrayStatic(RestockType, "_stock");
         ClearArrayStatic(RestockType, "_incoming");
         ClearArrayStatic(RestockType, "_reserved");
-        ClearArrayStatic(RestockType, "_retryAfter");
+        ClearArrayStatic(RestockType, "_laneRetryAfter");
         SetStatic(RestockType, "_nextScanTime", 0f);
-        SetStatic(RestockType, "_roleCursor", 0);
+        ClearArrayStatic(RestockType, "_tierCursors");
+        ClearArrayStatic(RestockType, "_laneSettingValues");
+        ClearArrayStatic(RestockType, "_laneBuilt");
+        ClearArrayStatic(RestockType, "_sidedSummary");
+        ClearArrayStatic(RestockType, "_ammo");
+        ClearStatic(RestockType, "_candidateCache");
+        ClearStatic(RestockType, "_payableScratch");
+        SetStatic(RestockType, "_lastAmmoVersion", -1L);
+        SetStatic(RestockType, "_ammoReady", false);
+        SetStatic(RestockType, "_musketeerReady", false);
+        SetStatic(RestockType, "_musketeerLive", 0);
+        SetStatic(RestockType, "_musketeerGuns", 0);
         SetStatic(RestockType, "_worldPtr", IntPtr.Zero);
         SetStatic(RestockType, "_layerPtr", IntPtr.Zero);
         SetStatic(RestockType, "_sceneHandle", 0);

@@ -1,0 +1,218 @@
+using KingdomEnhancedMod;
+using static AutoRestockTests.Program;
+
+namespace AutoRestockTests;
+
+internal static class SidedLanes
+{
+    internal static void RunAll()
+    {
+        Run("equal_price_uses_least_stock_without_ignoring_lower_price", () =>
+        {
+            var e = NewEnv();
+            Role(0, true, 10);
+            var fuller = e.MakeShop(0, 2);
+            fuller.Items = 3;
+            var empty = e.MakeShop(0, 3);
+            var best = e.MakeShop(0, 2);
+            best.Items = 1;
+            e.Banker._stashedCoins = 4;
+            e.Tick();
+            Ok(PumpUntil(e, () => Spend == 1), "one completed purchase");
+            Eq(best.TransactionCompleteCalls, 1, "least stock among the cheapest stores");
+            Eq(fuller.TransactionCompleteCalls + empty.TransactionCompleteCalls, 0, "other stores untouched");
+        });
+        Run("same_role_two_wings_finalize_independently_at_exact_threshold", () =>
+        {
+            var e = NewEnv();
+            Role(2, true, 1);
+            var left = e.MakeShop(2, 2);
+            left.transform.position = new Vector3(-10, 0, 0);
+            var right = e.MakeShop(2, 2);
+            right.transform.position = new Vector3(10, 0, 0);
+            e.Banker._stashedCoins = 8;
+            e.Tick();
+            Eq(Reserved, 2, "both wings independently leased");
+            Ok(PumpUntil(e, () => Spend == 2), "opposite reservation must not suppress either commit");
+            Eq(left.TransactionCompleteCalls, 1, "left purchased");
+            Eq(right.TransactionCompleteCalls, 1, "right purchased");
+        });
+        Run("sided_zero_cancels_only_its_own_order_and_cooldown", () =>
+        {
+            var e = NewEnv();
+            Role(2, true, 1);
+            var left = e.MakeShop(2, 2);
+            left.transform.position = new Vector3(-10, 0, 0);
+            var right = e.MakeShop(2, 2);
+            e.Banker._stashedCoins = 8;
+            e.Tick();
+            ModConfig.AutoRestockNinjasLeftTarget.Value = 0;
+            e.Frame();
+            Eq(Reserved, 1, "only left order canceled");
+            Has(PatchEconomy_AutoRestock.GetSummary(2, 0), "已关闭", "zero disables left");
+            Has(PatchEconomy_AutoRestock.GetSummary(2, 1), "采购 1", "right still in flight");
+            Ok(PumpUntil(e, () => Spend == 1), "right purchase completes");
+            Eq(left.TransactionCompleteCalls, 0, "left not debited");
+            Eq(right.TransactionCompleteCalls, 1, "right bought");
+        });
+        Run("unbuilt_wing_does_not_block_other_wing_or_take_slot", () =>
+        {
+            var e = NewEnv();
+            Role(6, true, 1);
+            e.MakeAmmo(6, 5, 0);
+            e.Banker._stashedCoins = 20;
+            e.Tick();
+            Eq(Reserved, 1, "right alone can dispatch");
+            Has(PatchEconomy_AutoRestock.GetSummary(6, 0), "左侧未建", "missing left not logged as a blocker");
+            Has(PatchEconomy_AutoRestock.GetSummary(6, 1), "采购 1", "right still gets stocked");
+        });
+        Run("ammo_then_worker_then_archer_independent_of_role_index", () =>
+        {
+            var e = NewEnv();
+            Role(0, true, 1);
+            Role(1, true, 1);
+            Role(6, true, 1);
+            var worker = e.MakeShop(0, 1);
+            var archer = e.MakeShop(1, 1);
+            var barrel = e.MakeAmmo(6, 1, 0);
+            e.Banker._stashedCoins = 4;
+            e.Tick();
+            Eq(Reserved, 2, "both highest available tiers leased");
+            Ok(PumpUntil(e, () => Spend == 2), "both purchases finish");
+            Eq(barrel.TransactionCompleteCalls, 1, "T1 precedes shop roles");
+            Eq(worker.TransactionCompleteCalls, 1, "T2 precedes archers");
+            Eq(archer.TransactionCompleteCalls, 0, "no budget left for T3");
+        });
+        Run("T1_and_T3_round_robin_remember_their_own_success_across_other_tiers", () =>
+        {
+            var e = NewEnv();
+            var ammoLeft = e.MakeAmmo(6, 1, 0);
+            ammoLeft.transform.position = new Vector3(-12, 0, 0);
+            var ammoRight = e.MakeAmmo(6, 1, 0);
+            var archer = e.MakeShop(1, 1);
+            var ninja = e.MakeShop(2, 1);
+            Role(1, true, 9);
+            Role(2, true, 9);
+
+            void Round(bool ammoOn, Payable expected)
+            {
+                Role(6, ammoOn, 9);
+                e.Banker._stashedCoins = 2;
+                e.Tick();
+                Eq(Reserved, 1, "one slot financed");
+                int bought = Spend;
+                Ok(PumpUntil(e, () => Spend > bought && Reserved == 0), "one purchase and exit");
+                Eq(expected.TransactionCompleteCalls, 1, "rotated to the next still-deficient lane");
+                Eq(Spend, bought + 1, "one debit per round");
+            }
+
+            Round(true, ammoLeft);
+            Round(false, archer);
+            Round(true, ammoRight);
+            Round(false, ninja);
+            Eq(ammoLeft.TransactionCompleteCalls + ammoRight.TransactionCompleteCalls
+                + archer.TransactionCompleteCalls + ninja.TransactionCompleteCalls, 4, "both tiers advanced independently");
+        });
+        Run("only_T1_may_borrow_a_second_busy_farm_assistant", () =>
+        {
+            var e = NewEnv();
+            BankAssistantCoordinator.OnlyFarmAssistants = true;
+            Role(0, true, 1);
+            Role(5, true, 1);
+            Role(1, true, 1);
+            e.MakeShop(0, 1);
+            e.MakeShop(5, 1);
+            e.MakeShop(1, 1);
+            e.Banker._stashedCoins = 20;
+            e.Tick();
+            Eq(Reserved, 1, "only a single farm assistant for T2/T3");
+            Has(PatchEconomy_AutoRestock.GetSummary(0), "采购 1", "T2 worker has first lease");
+            Eq(BankAssistantCoordinator.AllowSecondBusyBorrow.ToArray(), new[] { false, false, false }, "neither tier allows a second busy borrow");
+
+            Role(7, true, 1);
+            e.MakeAmmo(7, 1, 0);
+            e.Tick();
+            Eq(Reserved, 2, "T1 may borrow the second assistant alongside the lower tier");
+            Eq(BankAssistantCoordinator.AllowSecondBusyBorrow.Last(), true, "T1 sends explicit permission");
+            Has(PatchEconomy_AutoRestock.GetSummary(7, 1), "采购 1", "fire tower gets second lease");
+
+            e = NewEnv();
+            BankAssistantCoordinator.OnlyFarmAssistants = true;
+            Role(1, true, 1);
+            Role(2, true, 1);
+            e.MakeShop(1, 1);
+            e.MakeShop(2, 1);
+            e.Banker._stashedCoins = 20;
+            e.Tick();
+            Eq(Reserved, 1, "T3 can borrow one farm collector but not two");
+            Eq(BankAssistantCoordinator.AllowSecondBusyBorrow.ToArray(), new[] { false, false }, "T3 does not request second busy borrow");
+        });
+        Run("same_sum_quota_swap_replans_without_a_count_version_change", () =>
+        {
+            var e = NewEnv();
+            Role(2, true, 1);
+            ModConfig.AutoRestockNinjasRightTarget.Value = 0;
+            var left = e.MakeShop(2, 2);
+            var right = e.MakeShop(2, 2);
+            left.transform.position = new Vector3(-10, 0, 0);
+            e.Banker._stashedCoins = 8;
+            e.Tick();
+            Eq(Reserved, 1, "left started and right is disabled");
+            long version = AutoRestockCounts.Version;
+
+            ModConfig.AutoRestockNinjasLeftTarget.Value = 0;
+            ModConfig.AutoRestockNinjasRightTarget.Value = 1;
+            e.Tick(); // same clock, balance and counts as before
+            Eq(version, AutoRestockCounts.Version, "settings-only change");
+            Eq(Reserved, 1, "left canceled and right immediately replaced it");
+            Has(PatchEconomy_AutoRestock.GetSummary(2, 0), "已关闭", "left closed");
+            Has(PatchEconomy_AutoRestock.GetSummary(2, 1), "采购 1", "right not put into left's cooldown");
+            Ok(PumpUntil(e, () => Spend == 1), "right completes");
+            Eq(left.TransactionCompleteCalls, 0, "no payment on canceled side");
+            Eq(right.TransactionCompleteCalls, 1, "right paid once");
+
+            // No prior order or timer can mask a failure to notice a quota change.
+            e = NewEnv();
+            Role(2, true, 1);
+            ModConfig.AutoRestockNinjasRightTarget.Value = 0;
+            left = e.MakeShop(2, 2);
+            left.transform.position = new Vector3(-10, 0, 0);
+            right = e.MakeShop(2, 2);
+            left.Items = 1;
+            AutoRestockCounts.HookShopAddItem(left);
+            e.Banker._stashedCoins = 4;
+            e.Tick();
+            Eq(Reserved, 0, "left met; scheduler waiting indefinitely on unchanged state");
+            ModConfig.AutoRestockNinjasLeftTarget.Value = 0;
+            ModConfig.AutoRestockNinjasRightTarget.Value = 1;
+            e.Tick();
+            Eq(Reserved, 1, "settings alone wake previously satisfied planner");
+        });
+        Run("berserkers_and_fire_towers_both_support_two_wings_and_missing_right", () =>
+        {
+            foreach (int role in new[] { 3, 7 })
+            {
+                var e = NewEnv();
+                Role(role, true, 1);
+                Payable left = role == 3 ? e.MakeShop(3, 2) : e.MakeAmmo(7, 2, 0);
+                left.transform.position = new Vector3(-10, 0, 0);
+                e.Banker._stashedCoins = 8;
+                e.Tick();
+                Eq(Reserved, 1, "single built wing can order");
+                Has(PatchEconomy_AutoRestock.GetSummary(role, 1), "右侧未建", "missing right is isolated");
+                Payable right = role == 3 ? e.MakeShop(3, 2) : e.MakeAmmo(7, 2, 0);
+                if (role == 3) AutoRestockCounts.SetStock(3, 0); // publish a registry-only version change
+                right.selectedByP1 = true;
+                e.Tick();
+                Has(PatchEconomy_AutoRestock.GetSummary(role, 1), "玩家支付占用", "right has its own block reason");
+                Has(PatchEconomy_AutoRestock.GetSummary(role, 0), "采购 1", "left not affected by right blocker");
+                right.selectedByP1 = false;
+                e.SetTime(2.1f);
+                Eq(Reserved, 2, "both wings have an order once the right side is buyable");
+                Ok(PumpUntil(e, () => Spend == 2), "both wings can pay independently");
+                Eq(left.TransactionCompleteCalls, 1, "left paid once");
+                Eq(right.TransactionCompleteCalls, 1, "right paid once");
+            }
+        });
+    }
+}

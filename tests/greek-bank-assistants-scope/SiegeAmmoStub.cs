@@ -18,6 +18,10 @@ namespace KingdomEnhancedMod
   internal static long Version => 0;
   internal static bool Refresh(Managers managers, bool enabled, float now, bool force=false) => false;
   internal static int Count(int role) => 0;
+  internal static int Count(int role, int side) => 0;
+  internal static bool HasSite(int role, int side) => false;
+  internal static int SideOf(Payable payable) => -1;
+  internal static int SideOfCached(System.IntPtr goPtr, int goId, System.IntPtr payablePtr) => -1;
   internal static int CountAt(Payable payable) => 0;
   internal static int Classify(Payable payable) => -1;
   internal static void GetPayables(int role, System.Collections.Generic.List<Payable> output) { output.Clear(); }

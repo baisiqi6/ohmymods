@@ -10,11 +10,14 @@ namespace UnityEngine
 {
     public struct Scene { public int handle; }
 
+    public struct Vector3 { public float x; }
+
     public class Transform
     {
         public IntPtr Pointer;
         public GameObject gameObject;
         public Transform parent;
+        public Vector3 position;
         public bool IsChildOf(Transform t)
         {
             Transform cur = this;
@@ -137,8 +140,20 @@ public class Damageable : UnityEngine.Component
 }
 
 public class Character : UnityEngine.Component { public Damageable _damageable; }
-public class Berserker : UnityEngine.Component { }
-public class Ninja : UnityEngine.Component { public bool _isFisher; }
+public enum Side { None, Left, Right }
+public class Berserker : UnityEngine.Component
+{
+    public Side side;
+    public PayableShop leaderShop;
+}
+public class Ninja : UnityEngine.Component
+{
+    public Side side;
+    public bool _isFisher;
+    public PayableSidedShop Dojo;
+    public PayableSidedShop GetDojo() => Dojo;
+}
+public class PayableSidedShop : PayableShop { public Side side; }
 public class Archer : UnityEngine.Component { }
 public class Worker : UnityEngine.Component { }
 public class Peasant : UnityEngine.Component { }
@@ -170,6 +185,7 @@ public class CharacterRoster : IEnumerable<Character>
 
 public class Kingdom : UnityEngine.Component
 {
+    public float campfirePosition;
     public CharacterRoster _characters = new CharacterRoster();
     public void AddCharacter(Character c) { _characters.Add(c); }
     public void RemoveCharacter(Character c) { _characters.Remove(c); }

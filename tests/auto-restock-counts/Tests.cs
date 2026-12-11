@@ -83,11 +83,11 @@ internal sealed class Env
 
     public Droppable MakeItem(string tag) => new Droppable { tag = tag, Pointer = Next() };
 
-    public PayableShop MakeShop(string tag, int itemCount, string goTag = null)
+    public PayableShop MakeShop(string tag, int itemCount, string goTag = null, Side side = Side.None)
     {
         GameObject go = Fabric.NewGo(Next(), LayerGo.scene.handle, Layer);
         go.tag = goTag;
-        var shop = new PayableShop { Pointer = Next(), itemPrefab = new Droppable { tag = tag, Pointer = Next() }, itemCountOverride = itemCount };
+        var shop = new PayableSidedShop { Pointer = Next(), side = side, itemPrefab = new Droppable { tag = tag, Pointer = Next() }, itemCountOverride = itemCount };
         go.Add(shop);
         var items = new Droppable[itemCount];
         for (int i = 0; i < itemCount; i++) items[i] = MakeItem(tag);
@@ -171,6 +171,50 @@ internal static class Tests
         Test.Eq(e.Enums, en, "steady refresh: zero roster enumeration");
         Test.Eq(s1.ItemsReadCount, r1, "no _items enumeration on shop1");
         Test.Eq(s2.ItemsReadCount, r2, "no _items enumeration on shop2");
+    }
+
+    internal static void SidedActorAndShopCoverage()
+    {
+        var e = new Env();
+        e.Kingdom.campfirePosition = 10f;
+        var left = e.MakeShop("Katana", 2, side: Side.Left);
+        left.transform.position.x = 30f;
+        var right = e.MakeShop("Katana", 3);
+        right.transform.position.x = 10f; // equality is right
+        e.SetPlaced(left, right);
+        var ninja = e.MakeCharacter("Ninja");
+        ninja.transform.position.x = 11f;
+        var n = ninja.GetComponent<Ninja>();
+        n.Dojo = (PayableSidedShop)left;
+        n.side = Side.Right;
+        var berserker = e.MakeCharacter("Berserker");
+        berserker.transform.position.x = 11f;
+        var b = berserker.GetComponent<Berserker>();
+        b.leaderShop = e.MakeShop("BerserkerTool", 0);
+        b.leaderShop.transform.position.x = 9f;
+        Test.Assert(e.R(), "seed ready");
+        Test.Eq(AutoRestockCounts.LiveCount(N, 1), 1, "ninja native side overrides dojo");
+        Test.Eq(AutoRestockCounts.LiveCount(B, 0), 1, "berserker falls back to leader shop position");
+        Test.Eq(AutoRestockCounts.StockCount(N, 0), 2, "native shop side beats position");
+        Test.Eq(AutoRestockCounts.StockCount(N, 1), 3, "camp boundary goes right");
+        Test.Assert(AutoRestockCounts.HasShop(N, 0) && AutoRestockCounts.HasShop(N, 1), "both ninja shops");
+        Test.Eq(AutoRestockCounts.SideOfCached(left.gameObject.Pointer, left.Pointer), 0, "cached shop side lookup");
+        Test.Eq(AutoRestockCounts.SideOfCached(left.gameObject.Pointer, right.Pointer), -1, "mismatched shop pointer rejected");
+        var version = AutoRestockCounts.Version;
+        int rosterReads = e.Enums, stockReads = Native.GetItemCountCalls, itemReads = left.ItemsReadCount + right.ItemsReadCount;
+        n.side = Side.None;
+        b.side = Side.Right;
+        Test.Assert(e.R(), "side-only delta ready");
+        Test.Eq(AutoRestockCounts.LiveCount(N, 0), 1, "ninja falls back to native dojo side");
+        Test.Eq(AutoRestockCounts.LiveCount(B, 1), 1, "berserker native side overrides leader");
+        Test.Assert(AutoRestockCounts.Version > version, "side-only delta invalidates a plan");
+        Test.Eq(e.Enums, rosterReads, "no roster enumeration");
+        Test.Eq(Native.GetItemCountCalls, stockReads, "no native stock refresh");
+        Test.Eq(left.ItemsReadCount + right.ItemsReadCount, itemReads, "no item enumeration");
+        ninja._damageable.FireDeath();
+        AutoRestockCounts.HookRemoveCharacter(ninja);
+        Test.Eq(AutoRestockCounts.LiveCount(N, 0) + AutoRestockCounts.LiveCount(N, 1), Live(N), "death/removal updates current bucket once");
+        Test.Eq(AutoRestockCounts.StockCount(N, 0) + AutoRestockCounts.StockCount(N, 1), Stock(N), "stock partitions whole island");
     }
 
     internal static void t05_null_managers_fail_closed()
@@ -924,6 +968,7 @@ internal static class Program
             ("t02_inactive_master_toggle_off", Tests.t02_inactive_master_toggle_off),
             ("t03_first_enable_seeds_once", Tests.t03_first_enable_seeds_once),
             ("t04_steady_state_zero_native_queries", Tests.t04_steady_state_zero_native_queries),
+            ("sided_actor_and_shop_coverage", Tests.SidedActorAndShopCoverage),
             ("t05_null_managers_fail_closed", Tests.t05_null_managers_fail_closed),
             ("t06_missing_gamelayer_fail_closed", Tests.t06_missing_gamelayer_fail_closed),
             ("t07_scene_change_reseeds", Tests.t07_scene_change_reseeds),

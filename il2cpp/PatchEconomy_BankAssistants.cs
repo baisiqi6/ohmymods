@@ -1514,13 +1514,18 @@ public class BankAssistantCoordinator : MonoBehaviour
     }
 
     internal static bool TryReserveForRestock(out int index, out GameObject actor)
+        => TryReserveForRestock(out index, out actor, allowSecondBusyBorrow: true);
+
+    internal static bool TryReserveForRestock(out int index, out GameObject actor, bool allowSecondBusyBorrow)
     {
         index = -1; actor = null;
         if (!RestockContextReady(out var layer)) return false;
         int reserved = 0;
         foreach (var helper in Assistants) if (helper.RestockReserved) reserved++;
         if (reserved >= 2) return false;
-        for (int pass = 0; pass < 2; pass++)
+        // Without permission to borrow a second busy helper, only try the idle pass.
+        int passes = reserved >= 1 && !allowSecondBusyBorrow ? 1 : 2;
+        for (int pass = 0; pass < passes; pass++)
         for (int offset = 0; offset < Assistants.Length; offset++)
         {
             int i = (_nextRestockAssistant + offset) % Assistants.Length;

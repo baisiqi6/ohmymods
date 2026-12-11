@@ -1,0 +1,98 @@
+using System;
+using System.Collections.Generic;
+using BepInEx.Configuration;
+using KingdomEnhancedMod;
+
+internal static class CfgMigrationTests
+{
+    internal static void Run()
+    {
+        // The fixture supplies what BepInEx already deserialized from an older
+        // cfg. It intentionally leaves out-of-range values intact to exercise
+        // ModConfig's fallback independently of BepInEx's AcceptableValueRange.
+        var oldCfg = new Dictionary<(string, string), object>
+        {
+            [("AutoRestock", "NinjasTarget")] = 42,
+            [("AutoRestock", "NinjasLeftTarget")] = 0,
+            [("AutoRestock", "BerserkersTarget")] = 321,
+            [("AutoRestock", "CatapultBarrelsTarget")] = -19,
+            [("AutoRestock", "FireTowerAmmoTarget")] = 8,
+            [("AutoRestock", "FireTowerAmmoRightTarget")] = 19
+        };
+        var first = new ConfigFile(oldCfg);
+        ModConfig.Init(first);
+        Equal(0, ModConfig.AutoRestockNinjasLeftTarget.Value, "preexisting zero survives initial migration");
+        Equal(42, ModConfig.AutoRestockNinjasRightTarget.Value, "untouched target inherits legacy");
+        Equal(200, ModConfig.AutoRestockBerserkersLeftTarget.Value, "out-of-range legacy value capped");
+        Equal(0, ModConfig.AutoRestockCatapultBarrelsRightTarget.Value, "negative legacy value floored");
+        Equal(8, ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value, "missing wing inherits legacy");
+        Equal(19, ModConfig.AutoRestockFireTowerAmmoRightTarget.Value, "custom wing untouched");
+        Equal(true, ModConfig.SidedTargetsMigrated.Value, "migration marked complete");
+        Equal(true, oldCfg[("AutoRestock", "SidedTargetsMigrated")], "marker was saved");
+
+        ModConfig.AutoRestockNinjasRightTarget.Value = 0;
+        ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value = 15;
+        ModConfig.Init(new ConfigFile(oldCfg));
+        Equal(0, ModConfig.AutoRestockNinjasRightTarget.Value, "user zero survives a cold rebind");
+        Equal(15, ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value, "saved marker protects even an explicit 15");
+    }
+
+    private static void Equal<T>(T expected, T actual, string detail)
+    {
+        if (!Equals(expected, actual)) throw new Exception($"{detail}: wanted {expected}, got {actual}");
+    }
+}
+
+// Thin non-game fixture. Bind and Save preserve pre-parsed values without
+// implementing a second INI parser or any production migration rules.
+namespace BepInEx.Configuration
+{
+    public sealed class ConfigFile
+    {
+        private readonly Dictionary<(string, string), object> _persisted;
+        private readonly Dictionary<(string, string), Func<object>> _entries = new();
+        internal bool SaveOnConfigSet { get; set; } = true;
+        internal ConfigFile(Dictionary<(string, string), object> persisted) => _persisted = persisted;
+        internal ConfigEntry<T> Bind<T>(string section, string key, T defaultValue, string description)
+            => Bind(section, key, defaultValue, new ConfigDescription(description));
+        internal ConfigEntry<T> Bind<T>(string section, string key, T defaultValue, ConfigDescription description)
+        {
+            var id = (section, key);
+            var entry = new ConfigEntry<T>(_persisted.TryGetValue(id, out var saved) ? (T)saved : defaultValue);
+            _entries.Add(id, () => entry.Value);
+            entry.SettingChanged += (_, _) => { if (SaveOnConfigSet) Save(); };
+            return entry;
+        }
+        internal void Save()
+        {
+            foreach (var entry in _entries) _persisted[entry.Key] = entry.Value();
+        }
+    }
+
+    public sealed class ConfigEntry<T>
+    {
+        private T _value;
+        internal ConfigEntry(T value) => _value = value;
+        public T Value { get => _value; set { _value = value; SettingChanged?.Invoke(this, EventArgs.Empty); } }
+        public event EventHandler SettingChanged;
+    }
+
+    internal sealed class ConfigDescription { internal ConfigDescription(string text, object range = null) { } }
+    internal sealed class AcceptableValueRange<T> { internal AcceptableValueRange(T min, T max) { } }
+    internal sealed class AcceptableValueList<T> { internal AcceptableValueList(params T[] values) { } }
+}
+
+namespace KingdomEnhancedMod
+{
+    internal static class Wallet { internal static bool InfiniteMoney; }
+    internal static class AnubisFlailPolicy
+    {
+        internal const int OriginalWarriorCount = 4, MinWarriorCount = 0, MaxWarriorCount = 16;
+        internal const int DefaultGreeceSquadCount = 2, DefaultNorseSquadCount = 2, MinSquadCount = 0, MaxSquadCount = 4;
+    }
+    internal static class PatchDivine_HermesHeadwear { internal static void OnSettingsChanged() { } }
+    internal static class PatchDivine_HermesStaff { internal static void OnStaffCooldownMultiplierChanged(object s, EventArgs e) { } }
+    internal static class PatchDivine_AnubisFlail { internal static void OnSettingsChanged(object s, EventArgs e) { } }
+    internal static class PatchDivine_OtherArtefactCooldown { internal static void OnCooldownSettingsChanged(object s, EventArgs e) { } }
+    internal static class PatchRide_SteedCooldown { internal static void OnMultiplierChanged(object s, EventArgs e) { } }
+}
