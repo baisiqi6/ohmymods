@@ -1,17 +1,14 @@
-// Source-linked ANDROID behaviour suite for the HeavyShieldBanner platform boundary.
-//
-// This project compiles the REAL il2cpp/Patch_HeavyShieldBanner.cs (plus the real pure
-// HeavyShieldContracts / Patch_HeavyShieldBannerPolicy sources) with ANDROID defined and
-// without any of the PC-only formation owners (PatchMusketeerFormation /
-// PatchWorld_FleetBoatFormation / PatchCrossbowFormation). Its compilation therefore also
-// proves the Android preprocessed source never references those owners.
+// Source-linked Android tests for the real banner, including the observer postfixes.
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using HarmonyLib;
 using KingdomEnhancedMod;
+using UnityEngine;
 
 internal static class Program
 {
+    private const BindingFlags PrivateStatic = BindingFlags.NonPublic | BindingFlags.Static;
     private static int _passed, _failed;
     private static readonly Type Banner = typeof(HeavyShieldBanner);
 
@@ -22,183 +19,144 @@ internal static class Program
         Console.WriteLine("FAIL " + label);
     }
 
-    private static void ResetCanaries()
+    private static MethodInfo Observer(string name, Type owner, string target)
     {
-        Player.Reads = 0; Formation.Reads = 0; Managers.Reads = 0; World.Reads = 0; Kingdom.Reads = 0;
-        UnityEngine.GameObject.Reads = 0; UnityEngine.Transform.Reads = 0;
-        Damageable.Reads = 0; FixtureArrayReads.Total = 0; FormationUnit.Reads = 0; Pikeman.Reads = 0;
-        HeavyShieldIdentity.Reads = 0; HeavyShieldRuntime.Reads = 0; KingdomEnhancedPlugin.LogCalls = 0;
+        var type = Banner.GetNestedType(name, BindingFlags.NonPublic);
+        var patch = type?.GetCustomAttribute<HarmonyPatch>();
+        var postfix = type?.GetMethod("Postfix", PrivateStatic);
+        Check(patch?.TargetType == owner && patch.TargetMethod == target
+            && postfix?.IsDefined(typeof(HarmonyPostfix), false) == true, name + " patches " + target);
+        return postfix;
     }
 
-    private static long NativeReads() => Player.Reads + Formation.Reads + Managers.Reads + World.Reads
-        + Kingdom.Reads + UnityEngine.GameObject.Reads + UnityEngine.Transform.Reads + Damageable.Reads
-        + FormationUnit.Reads + Pikeman.Reads + FixtureArrayReads.Total
-        + HeavyShieldIdentity.Reads + HeavyShieldRuntime.Reads;
+    private static long ActivationWatermark() =>
+        (long)Banner.GetField("_nextActivation", PrivateStatic).GetValue(null);
 
-    private static FieldInfo StaticField(string name) =>
-        Banner.GetField(name, BindingFlags.NonPublic | BindingFlags.Static)
-        ?? throw new InvalidOperationException("missing field " + name);
-
-    private static MethodInfo StaticMethod(string name) =>
-        Banner.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)
-        ?? throw new InvalidOperationException("missing method " + name);
-
-    private static long ActivationWatermark() => (long)StaticField("_nextActivation").GetValue(null);
-
-    private static bool AllRequestsIdle()
+    private static GameObject InScene(long pointer, float x, Transform parent = null)
     {
-        var captures = (Array)StaticField("Captures").GetValue(null);
-        foreach (var capture in captures)
-        {
-            var request = capture.GetType()
-                .GetField("Request", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public)
-                .GetValue(capture);
-            var type = request.GetType();
-            Guid receipt = (Guid)type.GetProperty("Receipt", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(request);
-            long activation = (long)type.GetProperty("Activation", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(request);
-            bool pending = (bool)type.GetProperty("Pending", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(request);
-            if (receipt != Guid.Empty || activation != 0 || pending) return false;
-        }
-        return true;
+        var transform = new Transform { Pointer = new IntPtr(pointer), position = new Vector3 { x = x }, Parent = parent };
+        var go = new GameObject { Pointer = new IntPtr(pointer + 1), transform = transform, scene = new Scene { handle = 11 } };
+        transform.gameObject = go;
+        return go;
     }
 
     private static int Main()
     {
-        // ---- Android shape: no observers, no PC formation owners in this assembly ----
-        Check(Banner.GetNestedType("ActivateObserver", BindingFlags.NonPublic) == null,
-            "ANDROID Banner has no ActivateObserver nested type");
-        Check(Banner.GetNestedType("DisableObserver", BindingFlags.NonPublic) == null,
-            "ANDROID Banner has no DisableObserver nested type");
-        Check(Type.GetType("KingdomEnhancedMod.PatchMusketeerFormation") == null,
-            "ANDROID assembly carries no musketeer formation owner");
-        Check(Type.GetType("KingdomEnhancedMod.PatchWorld_FleetBoatFormation") == null,
-            "ANDROID assembly carries no fleet-boat formation owner");
-        Check(Type.GetType("KingdomEnhancedMod.PatchCrossbowFormation") == null,
-            "ANDROID assembly carries no crossbow formation owner");
+        var activate = Observer("ActivateObserver", typeof(Player), nameof(Player.ActivateFormation));
+        var disable = Observer("DisableObserver", typeof(Formation), nameof(Formation.OnDisable));
+        if (activate == null || disable == null) return Report();
 
-        // Fixed receipts keep the pure tie-break deterministic (Guid.CompareTo order).
-        var receiptA = new Guid("00000000-0000-0000-0000-0000000000a1");
-        var receiptB = new Guid("00000000-0000-0000-0000-0000000000b2");
-        var candidates = new List<HeavyShieldBannerCandidate>
-        {
-            new(receiptA, 5, -1, 1.5f, true),
-            new(receiptB, 6, -1, 2.5f, true),
-        };
+        const long world = 123456;
         var campaign = new HeavyShieldCampaignToken("campaign", new IntPtr(7), new IntPtr(8), 9,
             HeavyShieldIdentityPhase.Loaded);
-
-        // ---- Tick: selection entry performs nothing on Android ----
-        ResetCanaries();
-        HeavyShieldBanner.Tick(campaign, 123456, candidates, true);
-        HeavyShieldBanner.Tick(default, 0, candidates, true);
-        HeavyShieldBanner.Tick(campaign, 123456, Array.Empty<HeavyShieldBannerCandidate>(), false);
-        Check(NativeReads() == 0, "Android Tick never reads the native boundary");
-        Check(KingdomEnhancedPlugin.LogCalls == 0, "Android Tick logs nothing");
-        Check(AllRequestsIdle(), "Android Tick establishes no binding");
-        Check(ActivationWatermark() == 0, "Android Tick consumes no activation token");
-
-        // ---- IsAssigned: normal and malicious arguments ----
-        ResetCanaries();
-        Check(!HeavyShieldBanner.IsAssigned(candidates[0].Receipt, candidates[0].Life),
-            "nonempty receipt with positive life is never assigned on Android");
-        Check(!HeavyShieldBanner.IsAssigned(Guid.Empty, 0) && !HeavyShieldBanner.IsAssigned(Guid.Empty, -7),
-            "empty receipt arguments refused");
-        Check(NativeReads() == 0, "IsAssigned never reads the native boundary");
-
-        // ---- TryGetOrder: normal and malicious arguments, order stays default ----
-        ResetCanaries();
-        Check(!HeavyShieldBanner.TryGetOrder(candidates[0].Receipt, candidates[0].Life, out var order),
-            "normal-shaped TryGetOrder returns no order on Android");
-        Check(order.X == 0f && order.Facing == 0 && order.Speed == 0f && !order.Hold,
-            "returned order is the default value");
-        var malicious = new (Guid Receipt, long Life)[]
+        var layer = InScene(world, 0f).transform;
+        var formation = new Formation
         {
-            (Guid.Empty, 0), (Guid.Empty, long.MaxValue), (Guid.Empty, -9),
-            (Guid.NewGuid(), 0), (Guid.NewGuid(), -9), (Guid.NewGuid(), long.MaxValue),
+            Pointer = new IntPtr(20), gameObject = InScene(21, 0f, layer), side = Formation.Side.Left,
+            Types = new[] { Formation.UnitTypes.Pikemen, Formation.UnitTypes.None },
+            units = new FormationUnit[2], UnitSpacing = new[] { .5f, 1f },
+            Anchors = new[] { -9f, -9.8f }, overrideMoveSpeed = 2f, isActiveAndEnabled = false
         };
-        foreach (var (receipt, life) in malicious)
-            Check(!HeavyShieldBanner.TryGetOrder(receipt, life, out var probe) && probe.X == 0f && !probe.Hold,
-                $"malicious TryGetOrder refused (life={life})");
-        Check(NativeReads() == 0, "TryGetOrder never reads the native boundary");
-        Check(ActivationWatermark() == 0 && AllRequestsIdle(), "TryGetOrder binds nothing and consumes no token");
+        var pikeRoot = InScene(23, -9f, layer);
+        formation.units[0] = new Pikeman
+        {
+            GetGO = pikeRoot, Owner = formation, _damageable = new Damageable { gameObject = pikeRoot }
+        };
+        formation.units[1] = new FormationUnit { GetGO = InScene(25, -9.8f, layer), Owner = formation };
+        var player = new Player { Pointer = new IntPtr(27), gameObject = InScene(28, 1.6f, layer), _formation = formation };
+        Managers.Inst = new Managers { world = new World { gameLayer = layer }, kingdom = new Kingdom { playerOne = player } };
+        var session = new HeavyShieldIdentity.Session { Land = 3, World = world };
+        var receipt = new Guid("00000000-0000-0000-0000-0000000000a1");
+        const long life = 5;
+        var candidates = new List<HeavyShieldBannerCandidate>
+        {
+            new(receipt, life, -1, 1.5f, true),
+            new(new Guid("00000000-0000-0000-0000-0000000000b2"), 6, -1, 2.5f, true),
+        };
 
-        // ---- Available: refused in every phase ----
-        ResetCanaries();
-        var available = StaticMethod("Available");
-        foreach (HeavyShieldIdentityPhase phase in Enum.GetValues(typeof(HeavyShieldIdentityPhase)))
-            Check(!(bool)available.Invoke(null, new object[] { phase }),
-                "Available(" + phase + ") is false on Android");
-        Check(NativeReads() == 0, "Available reads no native state");
+        void Activate(bool runOriginal)
+        {
+            if (runOriginal) player.ActivateFormation();
+            activate.Invoke(null, new object[] { player, runOriginal });
+        }
 
-        // ---- Activated: reflection entry stays a no-op ----
-        ResetCanaries();
-        var activated = StaticMethod("Activated");
-        activated.Invoke(null, new object[] { new Player() });
-        activated.Invoke(null, new object[] { null });
-        Check(NativeReads() == 0, "Android Activated reads no player/native state");
-        Check(KingdomEnhancedPlugin.LogCalls == 0, "Android Activated logs nothing");
-        Check(ActivationWatermark() == 0, "Android Activated consumes no activation token");
-        Check(AllRequestsIdle(), "Android Activated establishes no binding");
+        void Tick() => HeavyShieldBanner.Tick(campaign, world, candidates, true);
 
-        // ---- Reset: managed cleanup only, repeatable ----
-        ResetCanaries();
+        void CheckNoCapture(string label)
+        {
+            Check(!HeavyShieldBanner.IsAssigned(receipt, life)
+                && !HeavyShieldBanner.TryGetOrder(receipt, life, out var absent) && absent == default, label);
+        }
+
+        foreach (var (context, identity, landSession) in new (string, HeavyShieldCampaignToken?, HeavyShieldIdentity.Session)[]
+        {
+            ("missing identity", null, session),
+            ("missing session", campaign, null),
+            ("missing land", campaign, new HeavyShieldIdentity.Session { Land = -1, World = world }),
+        })
+        {
+            HeavyShieldIdentity.Campaign = identity;
+            HeavyShieldIdentity.Current = landSession;
+            Activate(true);
+            Tick();
+            CheckNoCapture(context + " fails closed");
+            Check(ActivationWatermark() == 0, context + " consumes no activation token");
+        }
+        Check(KingdomEnhancedPlugin.Instance.LogSource.Calls == 1, "context diagnostic is emitted once");
+
+        HeavyShieldIdentity.Campaign = campaign;
+        HeavyShieldIdentity.Current = session;
+        Activate(false);
+        Tick();
+        CheckNoCapture("skipped native activation and context recovery do not synthesize a capture");
+        Check(ActivationWatermark() == 0, "skipped native activation consumes no token");
+
+        Activate(true);
+        Check(ActivationWatermark() == 1 && !HeavyShieldBanner.IsAssigned(receipt, life),
+            "activation records one token and waits for Tick to select");
+        Tick();
+        Check(HeavyShieldBanner.IsAssigned(receipt, life) && !HeavyShieldBanner.IsAssigned(receipt, life + 1)
+            && !HeavyShieldBanner.IsAssigned(candidates[1].Receipt, candidates[1].Life),
+            "Tick binds the nearest eligible receipt and life only");
+        Check(HeavyShieldBanner.TryGetOrder(receipt, life, out var order)
+            && order == new HeavyShieldBannerOrder(-9.4f, -1, 2f, false) && formation.LastAnchorSlot == 0,
+            "order uses the live pike front, side offset and native speed");
+        Check(!HeavyShieldBanner.TryGetOrder(receipt, life + 1, out _), "wrong life cannot read an order");
+
+        formation.RejectLayoutReads = true;
+        CheckHold("directed musketeer transaction", () => PatchMusketeerFormation.DirectedTransaction = formation,
+            () => PatchMusketeerFormation.DirectedTransaction = null);
+        CheckHold("dirty fleet rows", () => PatchWorld_FleetBoatFormation.DirtyRows = formation,
+            () => PatchWorld_FleetBoatFormation.DirtyRows = null);
+        formation.RejectLayoutReads = false;
+        Check(HeavyShieldBanner.TryGetOrder(receipt, life, out var resumed) && resumed == order,
+            "clean layout resumes the original order");
+
+        disable.Invoke(null, new object[] { formation, false });
+        Check(HeavyShieldBanner.IsAssigned(receipt, life), "skipped native disable leaves capture active");
+        formation.OnDisable();
+        disable.Invoke(null, new object[] { formation, true });
+        CheckNoCapture("disable observer clears assignment immediately");
+        Tick();
+        CheckNoCapture("Tick does not recreate a disabled capture");
         HeavyShieldBanner.Reset();
-        HeavyShieldBanner.Reset();
-        Check(NativeReads() == 0, "Android Reset performs no native read");
-        Check(AllRequestsIdle(), "Reset leaves every request idle");
-        Check(ActivationWatermark() == 0, "Reset never advances the activation watermark");
+        Check(ActivationWatermark() == 1, "capture teardown does not reuse or advance the activation token");
 
-        // ---- Real pure decisions still linked and unchanged ----
-        Check(HeavyShieldBannerRules.Speed(2f) == 2f && HeavyShieldBannerRules.Speed(0f) == 0f
-            && HeavyShieldBannerRules.Speed(-1f) == 0f && HeavyShieldBannerRules.Speed(float.NaN) == 0f
-            && HeavyShieldBannerRules.Speed(float.PositiveInfinity) == 0f, "pure speed rule intact");
-        long counter = 0;
-        Check(HeavyShieldBannerRules.TryNextActivation(ref counter, out var first) && first == 1
-            && HeavyShieldBannerRules.TryNextActivation(ref counter, out var second) && second == 2,
-            "activation watermark is monotonic from one");
-        counter = long.MaxValue;
-        Check(!HeavyShieldBannerRules.TryNextActivation(ref counter, out _), "activation watermark stops at the ceiling");
-        Check(HeavyShieldBannerRules.FrontSlot(4, -1, -1) == 3 && HeavyShieldBannerRules.FrontSlot(4, 2, 1) == 2
-            && HeavyShieldBannerRules.FrontSlot(4, -1, 1) == 1 && HeavyShieldBannerRules.FrontSlot(0, -1, -1) == -1
-            && HeavyShieldBannerRules.FrontSlot(4, 5, -1) == -1, "pure front-slot selection intact");
-        Check(HeavyShieldBannerSelection.TrySelect(candidates, -1, 1.6f, out var nearest) && nearest.Life == 5
-            && nearest.Receipt == receiptA, "pure selection still picks the nearest eligible candidate");
-        Check(HeavyShieldBannerSelection.TrySelect(candidates, -1, 2f, out var tied) && tied.Receipt == receiptA
-            && tied.Life == 5, "equidistant tie-break still prefers the smaller receipt");
-        var request = new HeavyShieldBannerRequest();
-        request.Begin(1, 11, 12, -1, 1.6f);
-        request.Select(candidates, Guid.Empty, 0);
-        Check(request.Receipt == receiptA && request.Life == 5 && request.Pending == false,
-            "real request binding still assigns the selected life");
-        request.End();
-        Check(request.Receipt == Guid.Empty && request.Activation == 0, "real request End stays idle");
+        return Report();
 
-        // ---- Positive controls: the canaries themselves work ----
-        ResetCanaries();
-        bool threw = false;
-        try { _ = new Player().Pointer; } catch (InvalidOperationException) { threw = true; }
-        Check(threw && Player.Reads == 1, "player canary throws and counts when actually read");
-        threw = false;
-        try { _ = Managers.Inst; } catch (InvalidOperationException) { threw = true; }
-        Check(threw && Managers.Reads == 1, "managers canary throws and counts");
-        threw = false;
-        try { _ = new Formation().GetFormationPosition(0, null); } catch (InvalidOperationException) { threw = true; }
-        Check(threw && Formation.Reads == 1, "formation anchor canary throws and counts");
-        threw = false;
-        try { _ = new FixtureArray<float>().Length; } catch (InvalidOperationException) { threw = true; }
-        Check(threw && FixtureArrayReads.Total == 1,
-            "shared array canary counts across generic instantiations");
-        threw = false;
-        try { _ = HeavyShieldIdentity.Current; } catch (InvalidOperationException) { threw = true; }
-        Check(threw && HeavyShieldIdentity.Reads == 1, "identity canary throws and counts");
-        threw = false;
-        try { _ = HeavyShieldRuntime.Enabled; } catch (InvalidOperationException) { threw = true; }
-        Check(threw && HeavyShieldRuntime.Reads == 1, "runtime canary throws and counts");
-        KingdomEnhancedPlugin.Instance.LogSource.LogWarning("canary");
-        Check(KingdomEnhancedPlugin.LogCalls == 1, "log canary counts a real warning");
+        void CheckHold(string source, Action setDirty, Action clearDirty)
+        {
+            setDirty();
+            Check(HeavyShieldBanner.TryGetOrder(receipt, life, out var hold)
+                && hold == new HeavyShieldBannerOrder(0f, -1, 0f, true),
+                source + " holds without reading the temporary layout");
+            clearDirty();
+        }
+    }
 
-        Console.WriteLine($"PASS {_passed} assertions / {_failed} failed "
-            + "(ANDROID source-linked banner platform boundary; native fixtures canary-counted)");
+    private static int Report()
+    {
+        Console.WriteLine($"PASS {_passed} assertions / {_failed} failed (ANDROID source-linked banner escort)");
         return _failed == 0 ? 0 : 1;
     }
 }

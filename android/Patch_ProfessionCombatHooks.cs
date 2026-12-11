@@ -366,6 +366,15 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.Boat_JavelinCapacity_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptKnightSquad+Hooks", throwOnError: true), expectedTargets: 18),
 #endif
+            new Registration(assembly.GetType("KingdomEnhancedMod.HeavyShieldBanner+ActivateObserver", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.HeavyShieldBanner+DisableObserver", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.FriendlyTrollDisguisePresence+AwakePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.NpcShieldUser_Awake_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.NpcShieldUser_SetShieldEnabled_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Worker_HammerPromotion_Toggle_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.WorkerPrefabPoolWarmup_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Worker_OnEnable_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.NpcShieldUser_RPCRegistration_Patch", throwOnError: true), expectedTargets: 1),
         };
     }
 }

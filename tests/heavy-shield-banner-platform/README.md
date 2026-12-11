@@ -1,24 +1,16 @@
-# Heavy-shield Banner platform boundary (source-linked ANDROID)
+# Heavy-shield Banner on Android
 
-Compiles the **real** `il2cpp/Patch_HeavyShieldBanner.cs` together with the real pure
-`HeavyShieldContracts` / `HeavyShieldQuota` / `Patch_HeavyShieldBannerPolicy` sources, with
-`ANDROID` defined. Compilation of this project is itself part of the evidence: it deliberately
-provides no `PatchMusketeerFormation` / `PatchWorld_FleetBoatFormation` / `PatchCrossbowFormation`
-types, so a successful build proves the Android preprocessed adapter never references the PC
-formation owners.
-
-`NativeFixtures.cs` / `ModFixtures.cs` are canary fixtures: every game/native or mod-runtime
-member (`Player`, `Formation`, `Managers`, `HeavyShieldIdentity`, `HeavyShieldRuntime`, …) counts
-the access and then throws. The suite asserts that the Android entries `Tick`, `IsAssigned`,
-`TryGetOrder`, `Available` and the reflected private `Activated` entry read none of them, consume
-no activation token and establish no binding, while `Reset` stays a managed-only cleanup. Positive
-controls at the end of `Program.cs` trigger each canary once, proving the counters/throwing
-behaviour itself works (a fault fixture that can never fire is not evidence).
+Compiles the real banner adapter, contracts, quota and policy with `ANDROID;IL2CPP`.
+The suite drives the observer postfixes and checks that a valid native activation
+selects an escort on the next tick and produces an order for the selected receipt
+and life. It also verifies that each dirty formation guard returns a hold before
+reading the temporary layout, that disabling the formation clears the capture,
+and that missing campaign identity, session or land consumes no activation token.
 
 ```sh
-dotnet build tests/heavy-shield-banner-platform/Tests.csproj -c Release -p:BepInExPluginsPath=
-dotnet bin/Release/net8.0/HeavyShieldBannerPlatformTests.dll
+dotnet run --project tests/heavy-shield-banner-platform/Tests.csproj -c Release --no-restore
 ```
 
-Scope: host/compile-time platform boundary only. No game, native code, Harmony hooks or real
-player/formation state is executed; the Android product DLL's metadata/IL is verified separately.
+The suite uses managed interop fixtures. Android adapter tests check the product
+DLL's owner registration and IL separately. Neither suite installs Harmony
+detours or runs the game.

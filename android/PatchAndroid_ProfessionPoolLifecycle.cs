@@ -81,6 +81,7 @@ internal static class AndroidProfessionPoolLifecycle
 #endif
             PatchRoles_Castle.ReRegisterModPools();
             var holder = Il2Cpp.Managers.Inst?.holder;
+            if (holder != null) WorkerPrefabPoolWarmup_Patch.EnsureAlternateWorkerPools(holder);
             var biome = Il2Cpp.BiomeHolder.Inst;
             if (biome != null && biome.BiomeIndex == Il2Cpp.BiomeHolder.GreeceBiomeIndex
                 && holder?.tagCharacterPairs != null && holder.tagCharacterPairs.ContainsKey("Peasant"))
