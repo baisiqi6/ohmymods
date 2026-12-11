@@ -424,10 +424,16 @@ public static partial class PatchRoles_DeadlandsPowers
         {
             if (ReferenceEquals(o, null) || (!destroying && o == null)) return;
             var animator = o.Animator;
+#if ANDROID
+            if (animator != null && o.Boosting)
+            {
+                float captureBefore = o.BoostedSpeed;
+#else
             if (animator != null && animator.speed == o.BoostedSpeed)
             {
                 // issue-79 只读取证：已有 speed 写点，前后各读一次（原行为不变）。
                 float captureBefore = animator.speed;
+#endif
                 animator.speed = o.OriginalSpeed;
                 DeadlandsFollowerCapture.OnAnimatorSpeedWrite(animator, o, 0, captureBefore, o.OriginalSpeed, true);
             }
@@ -480,8 +486,14 @@ public static partial class PatchRoles_DeadlandsPowers
             if (knight != null && !IsDeadlandsKnight(knight)) return;
             if (archer != null && !IsDeadlandsFollower(archer)) return;
 
+#if ANDROID
+            // The Android player retains Animator's speed setter, but not its getter.
+            if (Time.timeScale <= 0f) return;
+            const float speed = 1f;
+#else
             float speed = animator.speed;
             if (speed <= 0f) return; // 暂停/冻结保持
+#endif
 
             EnsureObserverRegistered();
             GameObject go = animator.gameObject;
@@ -490,9 +502,11 @@ public static partial class PatchRoles_DeadlandsPowers
             {
                 o = go.AddComponent<DeadlandsAnimObserver>();
             }
+#if !ANDROID
             // A new native/buff speed supersedes the previous saved speed.
             // Rebase the next attack rather than overwriting it with our stale boost.
             if (o.Boosting && speed != o.BoostedSpeed) o.Boosting = false;
+#endif
             if (!o.Boosting)
             {
                 o.Animator = animator;
@@ -516,7 +530,11 @@ public static partial class PatchRoles_DeadlandsPowers
             o.PreTriggerStateHash = animator.GetCurrentAnimatorStateInfo(0).shortNameHash;
             o.TriggerTime = Time.time;
             o.Deadline = Time.time + AnimTimeoutSeconds;
+#if ANDROID
+            float captureBefore = o.OriginalSpeed;
+#else
             float captureBefore = animator.speed;
+#endif
             animator.speed = o.BoostedSpeed;
             DeadlandsFollowerCapture.OnAnimatorSpeedWrite(animator, o, animTrigger, captureBefore, o.BoostedSpeed, false);
         }

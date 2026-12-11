@@ -290,8 +290,6 @@ public static class PatchWorld_DefenseSpacing
             }
             if (unitType == 1)
             {
-#if !ANDROID
-                // The separate samurai retreat/style hooks are not part of the Android defense batch.
                 SamuraiRetreatSpeed.Adjust(knight, mover, ref speed);
                 // 夜间武士贴墙紧凑列队（brief v3 P1-C）：仅当这是一次「原生守位目标」的
                 // 下发（夜门/GoToWall 状态/权限/租约都在 TryTakeRedirect 内）时改写为
@@ -305,7 +303,6 @@ public static class PatchWorld_DefenseSpacing
                     finally { _inSetGoalRedirect = false; }
                     return false;
                 }
-#endif
                 return KnightDayAssembleSpread(knight, mover, goal, speed);
             }
             if (unitType == 2) return MirrorNightArcherGoal(archer, mover, goal, speed);

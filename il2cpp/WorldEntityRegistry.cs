@@ -55,9 +55,7 @@ internal static class WorldEntityRegistry
         PatchEconomy_Banker.OnBankerObserved = ObserveBanker;
         PatchEconomy_Banker.OnBankerDestroyed = RemoveBanker;
         Knight_OnEnable_KnightStyleRederive_Patch.OnKnightEnabled = ObserveKnight;
-#if !ANDROID
         PatchRoles_SamuraiPowerDash.OnKnightObserved = ObserveKnight;
-#endif
         PatchArcher_Options.OnArcherObserved = ObserveArcher;
 #if !ANDROID
         PatchArcher_Options.OnArrowEnabled = ObserveArrow;
