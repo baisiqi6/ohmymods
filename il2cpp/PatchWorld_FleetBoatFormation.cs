@@ -750,8 +750,9 @@ public static class PatchWorld_FleetBoatFormation
                 try
                 {
                     Archer hero = heroes[i];
-                    if (!HeroArcherRuntime.IsHero(hero) || MusketeerIdentity.IsUnit(hero)
-                        || CrossbowmanLifecycle.IsCrossbowman(hero) || !MusketeerAccess.InWorld(hero))
+                    if (!PatchHeroBannerFormation.OwnsArcher(hero) || MusketeerIdentity.IsUnit(hero)
+                        || CrossbowmanLifecycle.IsCrossbowman(hero) || !MusketeerAccess.InWorld(hero)
+                        || HeroArcherRuntime.FormationLife(hero) <= 0L)
                         continue;
 
                     int id = SafeInstanceId(hero);
@@ -761,7 +762,7 @@ public static class PatchWorld_FleetBoatFormation
                         continue;
 
                     // Use the registered IL2CPP interface wrapper, not the Archer component.
-                    // This array is searched only for an active hero bound outside its own row.
+                    // This array is searched only for a current paid archer bound outside its row.
                     for (int slot = 0; slot < units.Length; slot++)
                     {
                         Formation.IFormationUnit unit = units[slot];
@@ -1652,9 +1653,15 @@ public static class PatchWorld_FleetBoatFormation
         Formation formation = profile.Formation;
         if (profile.BaselineFleetSlot >= 0)
         {
-            if (!TryBuildCandidates(null, formation, kingdom, sceneRoot, requestedSide, state.Candidates))
-                return;
-            FleetGreekSquads.Select(formation, sceneRoot, requestedSide, state.Candidates);
+            if (TryBuildCandidates(null, formation, kingdom, sceneRoot, requestedSide, state.Candidates))
+                FleetGreekSquads.Select(formation, sceneRoot, requestedSide, state.Candidates);
+            else
+            {
+                // A partial/invalid fleet snapshot must never reach directed boat recruitment.
+                // Leave an empty fleet slot closed, but let the independent land rows compose.
+                state.Candidates.Clear();
+                FleetGreekSquads.Release(formation);
+            }
         }
 
         if (!TryExpand(profile, state.Candidates.Count, RowRequested(MusketeerFamily),

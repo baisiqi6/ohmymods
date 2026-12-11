@@ -15,6 +15,9 @@ internal static class HeroArcherTowerPolicy
     {
         internal Archer Owner;
         internal IntPtr Actor, Root, Slot;
+#if IL2CPP
+        internal IntPtr Knight;
+#endif
         internal int Attempts;
         internal float RetryAt;
         internal bool Busy;
@@ -42,9 +45,9 @@ internal static class HeroArcherTowerPolicy
         {
             if (job != null && archer != null && HeavyShieldIdentity.IsKnownCareerRoot(archer.gameObject)) return false;
             if (!IsProtected(archer) || job == null) return true;
-            // Native AssignJob gives Knight precedence; preserve that exact non-tower route.
-            if (job.GetComponent<Knight>() != null) return true;
-            return job.GetComponent<GuardSlot>() == null;
+            // A knight follower is ineligible for the player's banner and can inherit the
+            // knight's boat target. Reject that job before either native system owns the archer.
+            return job.GetComponent<Knight>() == null && job.GetComponent<GuardSlot>() == null;
         }
         catch { return true; } // Unknown jobs remain the native caller's responsibility.
     }
@@ -84,7 +87,17 @@ internal static class HeroArcherTowerPolicy
             if (id == 0) return;
             GuardSlot slot = archer._guardSlot;
             bool slotLive = Il2CppFastRead.IsLive(slot);
-            if (!slotLive && !Il2CppFastRead.ArcherInGuardSlot(archer)) { Releases.Remove(id); return; }
+            bool towerAssigned = slotLive || Il2CppFastRead.ArcherInGuardSlot(archer);
+            // Old saves (or native setup before a paid binding becomes known) can still
+            // carry a knight link. Repair it once through the archer's native unlink path.
+            Knight knight = towerAssigned ? null : archer._knight;
+            if (!towerAssigned && ReferenceEquals(knight, null)) { Releases.Remove(id); return; }
+            if (!ReferenceEquals(knight, null))
+            {
+                var embarkee = archer._embarkee;
+                if (Il2CppFastRead.IsLive(embarkee) && Il2CppFastRead.EmbarkeeIsEmbarked(embarkee)) return;
+            }
+            IntPtr knightKey = ReferenceEquals(knight, null) ? IntPtr.Zero : knight.Pointer;
             var occupant = slotLive ? slot.archer : null;
             if (Il2CppFastRead.IsLive(occupant) && occupant.Pointer != archer.Pointer) return;
             IntPtr slotKey = slotLive ? slot.Pointer : IntPtr.Zero;
@@ -103,7 +116,11 @@ internal static class HeroArcherTowerPolicy
             IntPtr rootPointer = root.Pointer;
 #endif
             if (!Releases.TryGetValue(id, out var release)
-                || release.Actor != archer.Pointer || release.Root != rootPointer || release.Slot != slotKey)
+                || release.Actor != archer.Pointer || release.Root != rootPointer || release.Slot != slotKey
+#if IL2CPP
+                || release.Knight != knightKey
+#endif
+                )
             {
                 if (Releases.Count >= MaxTrackedReleases)
                 {
@@ -114,6 +131,9 @@ internal static class HeroArcherTowerPolicy
                 }
                 if (!Releases.ContainsKey(id) && Releases.Count >= MaxTrackedReleases) return;
                 release = new() { Owner = archer, Actor = archer.Pointer, Root = rootPointer, Slot = slotKey };
+#if IL2CPP
+                release.Knight = knightKey;
+#endif
                 Releases[id] = release;
             }
             if (release.Busy || release.Attempts >= MaxAttempts) return;
@@ -126,6 +146,14 @@ internal static class HeroArcherTowerPolicy
             release.Busy = true; release.Attempts++; release.RetryAt = now + 1f;
             try
             {
+#if IL2CPP
+                if (!ReferenceEquals(knight, null))
+                {
+                    archer.RemoveFromKnight(false);
+                    if (ReferenceEquals(archer._knight, null)) Releases.Remove(id);
+                    return;
+                }
+#endif
                 // ExitArcher can synchronously ask Kingdom to distribute again. The job and
                 // assignment gates below exclude the hero throughout that nested operation;
                 // normal archers may refill the slot, and existing cleanup suppression remains.
@@ -165,7 +193,9 @@ internal static class HeroArcherTowerPolicy
     [HarmonyPatch(typeof(Archer), nameof(Archer.AssignJob), new[] { typeof(GameObject) })]
     internal static class AssignmentPatch
     {
-        [HarmonyPrefix] private static bool Before(Archer __instance, GameObject __0) => AllowJob(__instance, __0);
+        // Run before prefixes that can convert a knight follower and attach its replacement.
+        [HarmonyPrefix, HarmonyPriority(Priority.First)]
+        private static bool Before(Archer __instance, GameObject __0) => AllowJob(__instance, __0);
     }
 
     [HarmonyPatch(typeof(Archer), nameof(Archer.SetGuardSlot), new[] { typeof(GuardSlot) })]

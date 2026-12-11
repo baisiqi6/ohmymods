@@ -11,6 +11,9 @@ internal static class AdditiveBannerTests
     internal static void Run()
     {
         Case.Run("all seven rear seats compact on both sides in Greece and land-only formations", Geometry);
+        Case.Run("bad fleet numbers close the unchecked boat seat and keep all land rows", InvalidFleetNumbers);
+        Case.Run("paid banner seat survives combat eligibility changing inside native recruitment", CombatStateDuringJoin);
+        Case.Run("an already suspended paid archer can join its own banner, not the vanilla bow line", CombatStateBeforeJoin);
         Case.Run("only the exact same-life hero on the banner side can bypass native exclusion", HeroGuard);
         Case.Run("fallback spacing tries pikemen and then knights", FallbackSpacing);
         Case.Run("no usable land spacing leaves native bow seats and geometry intact", InvalidSpacing);
@@ -29,6 +32,62 @@ internal static class AdditiveBannerTests
         Case.Run("disabled or online rebuild uses the native layout and buffs", NativeOnly);
         Case.Run("online host recruits Greek boats but keeps land-only banners native", OnlineHostFleet);
 #endif
+    }
+
+    private static void InvalidFleetNumbers()
+    {
+        foreach (int badNumber in new[] { 1, 0, 5 })
+        {
+            Fixture.Reset();
+            CrossbowmanLifecycle.IdentityEnabled = true;
+            var valid = Fixture.AddBoat(1, Side.Right);
+            var invalid = Fixture.AddBoat(badNumber, Side.Right);
+            var guns = Enumerable.Range(0, 4).Select(i => Fixture.AddMusketeer(i)).ToArray();
+            var bows = Enumerable.Range(0, 4).Select(i => Fixture.AddCrossbowman(i)).ToArray();
+            var hero = Fixture.AddHero(1f, Side.Right);
+            var otherHero = Fixture.AddHero(2f, Side.Right);
+            Fixture.Player.ActivateFormation();
+            var banner = Fixture.Formation;
+            Check.Equal(Fixture.Baseline24.Length + 7, banner.units.Length, "only the land rows expand");
+            Check.Equal(UnitType.Gap, banner.unitTypes[0], "no unchecked native boat placement");
+            Check.True(valid.GetFormation() == null && invalid.GetFormation() == null,
+                "no directed recruitment from a partial invalid snapshot");
+            Check.Equal(3, guns.Count(a => a.GetFormation() == banner), "three musketeers");
+            Check.Equal(3, bows.Count(a => a.GetFormation() == banner), "three crossbows");
+            Check.True(hero.GetFormation() == banner && otherHero.GetFormation() == null, "one closest hero");
+            Check.True(Fixture.AddArcher(0f).TryRecruit(banner), "native archer still recruits");
+            Fixture.Furl();
+            Check.Equal(UnitType.FleetBoat, banner.unitTypes[0], "furl restores the authored boat seat");
+        }
+    }
+
+    private static void CombatStateDuringJoin()
+    {
+        Fixture.Reset();
+        SetLayout(new[] { UnitType.Archer });
+        var hero = Fixture.AddHero(1f, Side.Right);
+        hero.OnConvertedToSoldierCallback = a => a.CombatSuspended = true;
+        Fixture.Player.ActivateFormation();
+        Check.True(hero.GetFormation() == Fixture.Formation && HeroArcherRuntime.SideKeyOf(hero) == (int)Side.Right,
+            "temporary combat suspension is not loss of row identity");
+        Fixture.Tick();
+        Check.Equal(0, hero.OnLeaveCalls, "maintenance retains the paid member");
+        Check.True(ReferenceEquals(Fixture.Formation.units[0], hero), "hero remains in the directed seat");
+        hero.CombatSuspended = false;
+        Check.True(HeroArcherRuntime.IsHero(hero), "combat resumes without reseating");
+    }
+
+    private static void CombatStateBeforeJoin()
+    {
+        Fixture.Reset();
+        SetLayout(new[] { UnitType.Archer });
+        var hero = Fixture.AddHero(1f, Side.Right);
+        hero.CombatSuspended = true;
+        Check.True(PatchMusketeerFormation.ShouldBlockNativeRecruit(hero, Fixture.Formation),
+            "the temporary combat state must not send the hero through the native bow path");
+        Fixture.Player.ActivateFormation();
+        Check.True(ReferenceEquals(Fixture.Formation.units[0], hero), "paid archer joins the reserved hero seat");
+        Check.True(Fixture.AddArcher(0f).TryRecruit(Fixture.Formation), "the normal bow seat is still free");
     }
 
     private static void Geometry()
@@ -248,6 +307,7 @@ internal static class AdditiveBannerTests
         HeroArcherRuntime.Heroes.Add(archer);
         HeroArcherRuntime.Sides.Add(archer, banner.side);
         HeroArcherRuntime.Lives.Add(archer, 1L);
+        archer.CombatSuspended = true;
         Fixture.Tick();
         Check.Equal(1, archer.OnLeaveCalls, "promotion releases the vanilla membership through native leave");
         Check.True(ReferenceEquals(archer, banner.units[0]) && archer.GetFormation() == banner, "hero is bound in the hero seat");

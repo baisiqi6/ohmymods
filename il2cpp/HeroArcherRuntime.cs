@@ -1031,15 +1031,21 @@ internal static class HeroArcherRuntime
     internal static bool MatchesFormationLife(Archer archer, long life)
         => life > 0L && FormationLife(archer) == life;
 
-    internal static int SideKeyOf(Archer archer) => SideKey(archer);
+    // Banner ownership is the paid side. It must not fall back to native placement or transient
+    // combat eligibility while the native formation converts, buffs or dismisses a member.
+    internal static int SideKeyOf(Archer archer) => HeroRecruitment.SeatSide(archer);
 
     internal static int CopyActiveHeroes(List<Archer> output)
     {
         if (output == null) return 0;
         output.Clear();
+        if (!Enabled) return 0;
         foreach (ActorState state in _actors.Values)
         {
-            if (!state.Hero || state.Ref == null) continue;
+            // This roster is for formation ownership. Only active paid bodies already
+            // observed by the runtime enter it, even if their combat effects are suspended.
+            if (state.Ref == null || !HeroRecruitment.IsPurchased(state.Ref)
+                || !HasHeroBody(state.Ref)) continue;
             output.Add(state.Ref);
             if (output.Count == 2) break;
         }
@@ -1148,6 +1154,7 @@ internal static class HeroArcherRuntime
         if (HeavyShieldIdentity.ShieldPromotionInProgress || HeavyShieldPersistence.ShieldLoadInProgress
             || HeavyShieldIdentity.IsKnownCareerRoot(root) || MusketeerIdentity.IsUnit(archer)) return false;
         if (!Il2CppFastRead.BehaviourEnabled(archer) || archer.harmless || SideKey(archer) == 0) return false;
+        if (!ReferenceEquals(archer._knight, null)) return false;
         if (archer._attackMode != Archer.AttackMode.Ranged
             || archer._desiredAttackMode != Archer.AttackMode.Ranged) return false;
         Character character = archer._character;
@@ -1171,12 +1178,7 @@ internal static class HeroArcherRuntime
             || !(ReferenceEquals(transform, null) ? Il2CppFastRead.ComponentIsInLayer(archer, layer)
                 : Il2CppFastRead.TransformIsInLayer(transform, layer))) return false;
 #endif
-        if (PatchRoles_Crossbowman.IsCrossbowman(archer)) return false;
-#if ANDROID
-        return PatchRoles_NorseSquad.TryGetNorseArcherIdentity(archer, out bool isNorse) && !isNorse;
-#else
-        return !PatchRoles_NorseSquad.IsNorseArcherInstance(archer);
-#endif
+        return HasHeroBody(archer);
     }
 
     private static bool Alive(Archer archer, GameObject root)
@@ -1205,13 +1207,7 @@ internal static class HeroArcherRuntime
         if (archer.ShouldPlayerControl()) return false;
         if (archer.inGuardSlot || archer._guardSlot != null) return false;   // 塔位/岗哨：射程由原生塔位路径管
         if (!OptionalQoLScope.IsCurrent(archer)) return false;
-        if (PatchRoles_Crossbowman.IsCrossbowman(archer)) return false;
-#if ANDROID
-        bool isNorse;
-        return PatchRoles_NorseSquad.TryGetNorseArcherIdentity(archer, out isNorse) && !isNorse;
-#else
-        return !PatchRoles_NorseSquad.IsNorseArcherInstance(archer);
-#endif
+        return HasHeroBody(archer);
     }
 
     private static bool Alive(Archer archer)
@@ -1222,6 +1218,16 @@ internal static class HeroArcherRuntime
     }
 
 #endif
+
+    private static bool HasHeroBody(Archer archer)
+    {
+        if (PatchRoles_Crossbowman.IsCrossbowman(archer)) return false;
+#if ANDROID
+        return PatchRoles_NorseSquad.TryGetNorseArcherIdentity(archer, out bool isNorse) && !isNorse;
+#else
+        return !PatchRoles_NorseSquad.IsNorseArcherInstance(archer);
+#endif
+    }
 
     /// <summary>本次射击目标：Enemies 层敌方 Damageable；野生动物/友好巨魔排除。</summary>
     private static bool CombatTarget(GameObject target)

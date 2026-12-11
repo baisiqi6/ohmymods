@@ -48,6 +48,7 @@ namespace UnityEngine
         }
 
         public int InstanceId { get; }
+        public IntPtr Pointer => new IntPtr(InstanceId);
 
         public int GetInstanceID() => InstanceId;
 
@@ -138,6 +139,9 @@ namespace KingdomEnhancedMod
 
     internal class Embarkee : UnityEngine.Component
     {
+        public Archer _owner;
+        public UnityEngine.GameObject EmbarkableTarget { get; set; }
+        public bool IsTargetingEmbarkable => EmbarkableTarget != null;
         public bool IsEmbarked;
     }
 
@@ -199,6 +203,7 @@ namespace KingdomEnhancedMod
         public Scanner _enemyScanner;
         public Mover _mover;
         public UnityEngine.GameObject _shootingTarget;
+        public UnityEngine.GameObject GetGO => gameObject;
         internal bool PlayerControlled;
         /// <summary>测试钩子：为 true 时读 shootRange 抛错（模拟 interop 瞬时异常）。</summary>
         internal bool ThrowOnShootRange;
@@ -232,7 +237,7 @@ namespace KingdomEnhancedMod
             owner.AddComponent(this);
             _character = new Character { gameObject = owner };
             _damageable = new Damageable { gameObject = owner };
-            _embarkee = new Embarkee { gameObject = owner };
+            _embarkee = new Embarkee { gameObject = owner, _owner = this };
             _enemyScanner = new Scanner { gameObject = owner };
             _mover = new Mover { gameObject = owner };
             _shootRange = 8f;

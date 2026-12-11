@@ -29,6 +29,7 @@ internal static class Program
         RootScopeOffAndFailedClearRestore();
         UnpaidArchersNeverBecomeHeroes();
         PaidTemporarySuspensionDoesNotPromoteReplacement();
+        PaidBannerRosterSurvivesCombatSuspension();
         PurchaseActivationChecksRealEffectSetup();
         ProjectileSetupFailureRestoresNative();
         EnableAfterNativeOnEnable();
@@ -458,6 +459,26 @@ internal static class Program
         AssertTrue("toggle off keeps purchase", HeroRecruitment.IsPurchased(paid));
         ModConfig.HeroArcherEnabled.Value = true; paid.inGuardSlot = false; Step(paid);
         AssertTrue("paid hero resumes effects", HeroArcherRuntime.IsHero(paid));
+    }
+
+    private static void PaidBannerRosterSurvivesCombatSuspension()
+    {
+        Reset(); ModConfig.HeroArcherEnabled.Value = true;
+        Archer paid = NewArcher(Archer.Side.Left);
+        Archer ordinary = NewArcher(Archer.Side.Left);
+        HeroRecruitment.Revoke(ordinary);
+        Step(paid); Step(ordinary);
+        paid._desiredAttackMode = Archer.AttackMode.Melee;
+        Step(paid);
+        AssertFalse("temporary attack mode suspends combat effects", HeroArcherRuntime.IsHero(paid));
+        var roster = new List<Archer>();
+        AssertTrue("banner still sees only the observed, paid archer",
+            HeroArcherRuntime.CopyActiveHeroes(roster) == 1 && ReferenceEquals(roster[0], paid)
+                && HeroArcherRuntime.SideKeyOf(paid) == -1 && HeroArcherRuntime.SideKeyOf(ordinary) == 0);
+        paid._desiredAttackMode = Archer.AttackMode.Ranged;
+        Step(paid);
+        AssertTrue("combat resumes with the same paid side", HeroArcherRuntime.IsHero(paid)
+            && HeroArcherRuntime.SideKeyOf(paid) == -1);
     }
 
     private static void Step(Archer archer)
