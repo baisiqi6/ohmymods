@@ -15,11 +15,12 @@ internal static class HeavyShieldRepair
     private static HeavyShieldRepairCompletion _completion;
     private static bool _siteValid, _advancing, _completing, _loggedCompletion;
 
-    internal static void Tick(long world, IReadOnlyList<HeavyShieldRuntime.Entry> entries, bool advancing)
+    internal static bool Tick(long world, IReadOnlyList<HeavyShieldRuntime.Entry> entries, bool advancing,
+        bool rosterVerified = false)
     {
         // A native validation call can reenter managed code. An issued completion is one
         // synchronous transaction, not an opportunity to observe or issue another job.
-        if (_completing) return;
+        if (_completing) return false;
         _advancing = advancing;
         _active = null;
         Subjects.Clear();
@@ -36,7 +37,8 @@ internal static class HeavyShieldRepair
                 var entry = entries[i];
                 if (entry == null) { Subjects.Add(default); continue; }
                 var career = entry.Career;
-                bool valid = career.World == world && HeavyShieldRuntime.IsMaintenanceEligible(entry);
+                bool valid = rosterVerified ? HeavyShieldRuntime.IsVerifiedRosterState(entry, world)
+                    : career.World == world && HeavyShieldRuntime.IsMaintenanceEligible(entry);
                 bool atShop = valid && siteValid && TryReadPosition(entry, out float x, out float y)
                     && AtShop(x, y, site);
                 Subjects.Add(new(career.Receipt, career.Life, entry.Policy.Durability, valid,
@@ -49,15 +51,14 @@ internal static class HeavyShieldRepair
         // work once; neither missing observations nor relocation release an unknown result.
         Policy.Tick(HeavyShieldRuntime.Clock, advancing, world, site.Life,
             rosterValid && siteValid && !relocated, Subjects);
-        if (!rosterValid) return;
+        if (!rosterValid) return false;
         for (int i = 0; i < entries.Count; i++)
         {
             var entry = entries[i];
             if (entry != null && entry.Career.Receipt == Policy.ActiveReceipt && entry.Career.Life == Policy.ActiveLife)
             { _active = entry; break; }
         }
-        if (!Policy.TryTakeCompletion(out var completion)) return;
-        Complete(completion);
+        return Policy.TryTakeCompletion(out var completion) && Complete(completion);
     }
 
     internal static bool IsQueued(Guid receipt, long life) => Policy.IsQueued(receipt, life);
@@ -109,7 +110,7 @@ internal static class HeavyShieldRepair
         _siteValid = _advancing = _completing = _loggedCompletion = false;
     }
 
-    private static void Complete(in HeavyShieldRepairCompletion completion)
+    private static bool Complete(in HeavyShieldRepairCompletion completion)
     {
         bool accepted = false, uncertain = true;
         string fault = null;
@@ -151,6 +152,8 @@ internal static class HeavyShieldRepair
             }
         }
         if (uncertain || fault != null) LogCompletion(fault ?? "completion held unknown; owner reset required");
+        // A failed post-commit proof may still have written the repair.
+        return accepted || uncertain;
     }
 
     private static bool TryReadSite(long world, out HeavyShieldRepairSite site)

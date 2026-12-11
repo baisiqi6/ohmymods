@@ -56,6 +56,9 @@ public class ModPanel : MonoBehaviour
         PatchDiag_FrameWatch.Tick();
         using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.Update);
 #endif
+#if IL2CPP && !ANDROID && BIE && KTC_GAME_250
+        PatchPerf_Physics2DTuner.Sync();
+#endif
 #if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Upd);
 #endif
@@ -494,7 +497,11 @@ public class ModPanel : MonoBehaviour
     // 首帧下限估算（真实高度由实测接管后此项不再决定滚动范围）。
     private static int EstimateCards() => _category switch
     {
+#if IL2CPP && !ANDROID && BIE && KTC_GAME_250
+        CategoryKingdom => 7,
+#else
         CategoryKingdom => 6,
+#endif
         CategoryPopulation => 3,
         CategoryWorld => 5,
         CategoryCombat => 3,
@@ -516,6 +523,10 @@ public class ModPanel : MonoBehaviour
         {
             case CategoryKingdom:
                 Toggle(ref y, width, "启用增强 Mod", ModConfig.Enabled, "关闭玩法修改；面板本身与自动暂停不受此开关影响。");
+#if IL2CPP && !ANDROID && BIE && KTC_GAME_250
+                Toggle(ref y, width, "物理多线程加速", ModConfig.Physics2DMultithreadingEnabled,
+                    "Windows 2.5.x · 开启 Box2D 多线程物理与碰撞优化（大幅提升后期与夜战帧率）；关闭即时恢复原版物理。");
+#endif
                 Toggle(ref y, width, "无限金币", ModConfig.InfiniteMoney, "立即生效 · 君主支付不再消耗金币。");
                 IntegerSlider(ref y, width, "原生宝石箱加成", ModConfig.NativeGemChestBonus,
                     0, ModConfig.MaxNativeGemChestBonus, "颗",

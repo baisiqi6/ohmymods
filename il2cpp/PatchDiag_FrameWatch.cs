@@ -31,6 +31,7 @@ internal static class PatchDiag_FrameWatch
     [ThreadStatic] internal static bool MoverCensusFrameActive;
     // Tick enables probes on the Unity player-loop thread only.
     [ThreadStatic] private static bool _probeActive;
+    [ThreadStatic] private static bool _fixedStepActive;
 #if IL2CPP
     private static bool _boehmUnavailable, _hasBoehmUsed, _hasBoehmGc, _boehmActive;
     private static long _sampleBoehm;
@@ -158,8 +159,15 @@ internal static class PatchDiag_FrameWatch
 
     internal static void RecordFixedStep()
     {
-        if (_probeActive) Window.RecordFixedStep();
+        if (_fixedStepActive) Window.RecordFixedStep();
     }
+
+    internal static void RecordMoverUntrackedCall()
+    {
+        if (_probeActive) Window.RecordBucketCall(FrameWatchBucket.MoverUpd);
+    }
+
+    private static bool DetailedProbeEnabled() => ModConfig.FrameWatchDetailedProbe?.Value == true;
 
     internal static bool RecordingCounters => _probeActive;
     internal static ref FrameWatchScaleLateStats ScaleLateInterval => ref Window.ScaleLateInterval;
@@ -216,7 +224,7 @@ internal static class PatchDiag_FrameWatch
 
     internal static void Tick()
     {
-        _probeActive = false;
+        _probeActive = _fixedStepActive = false;
         try
         {
             if (_lines >= MaxLines && _summaries >= MaxSummaries) return;
@@ -231,6 +239,7 @@ internal static class PatchDiag_FrameWatch
             {
                 long clr = GC.GetTotalAllocatedBytes(false);
                 int gen0 = GC.CollectionCount(0), gen1 = GC.CollectionCount(1);
+                bool detailedProbe = DetailedProbeEnabled();
                 long boehmDelta = ReadBoehmDelta();
                 bool consecutive = _sampleFrame == frame - 1;
                 long clrDelta = consecutive ? Math.Max(0, clr - _sampleClr) : 0;
@@ -247,14 +256,15 @@ internal static class PatchDiag_FrameWatch
                 if (sampled && slow)
                     LogSlow(frame - 1, dt, timing, clrDelta, boehmDelta, gc0, gc1);
                 if (sampled && Window.Ready) LogSummary();
-                _probeActive = activeNow && _summaries < MaxSummaries;
+                _fixedStepActive = activeNow && _summaries < MaxSummaries;
+                _probeActive = _fixedStepActive && detailedProbe;
             }
             if (_lines < MaxLines && dt >= 0.1f) LogHitch(dt, frame);
         }
         catch
         {
             Window.DiscardBucketInterval();
-            _probeActive = false;
+            _probeActive = _fixedStepActive = false;
             // Diagnostics are fail-soft.
         }
     }
@@ -726,6 +736,9 @@ internal sealed class FrameWatchWindow
         stats.ClrBytes += Math.Max(0, clrDelta);
         stats.BoehmBytes += Math.Max(0, boehmDelta);
     }
+
+    internal void RecordBucketCall(FrameWatchBucket bucket)
+        => _intervalBuckets[(int)bucket].Calls++;
 
     internal BucketStats Bucket(FrameWatchBucket bucket) => _buckets[(int)bucket];
 
