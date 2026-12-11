@@ -13,10 +13,8 @@ internal static class HeavyShieldNativeHooks
     internal static readonly MethodBase TrollIntentMethod = AccessTools.Method(typeof(Troll), "TryDamage", new[] { typeof(Damageable) }); // 0x7bbf90
     internal static readonly MethodBase TrollImpactMethod = AccessTools.Method(typeof(Troll), "ApplyCollisionDamage", new[] { typeof(Damageable) }); // 0x7b6f60
     internal static readonly MethodBase DemoteMethod = AccessTools.Method(typeof(Character), "Demote", Type.EmptyTypes); // token100666133, RVA0x97e520, 672B, sameSlots1
-#if !ANDROID
     internal static readonly MethodBase StealerIntentMethod = AccessTools.Method(typeof(CrownStealer), "TryDamage", new[] { typeof(Damageable) });
     internal static readonly MethodBase StealerTriggerMethod = AccessTools.Method(typeof(CrownStealer), "OnTriggerEnter2D", new[] { typeof(Collider2D) });
-#endif
 #if KTC_GAME_248 || KTC_GAME_250
     internal static readonly MethodBase LurkerIntentMethod = AccessTools.Method(typeof(Lurker), "TryDamage", new[] { typeof(Damageable) });
     internal static readonly MethodBase LurkerImpactMethod = AccessTools.Method(typeof(Lurker), "ApplyCollisionDamage", new[] { typeof(Damageable) });
@@ -24,11 +22,8 @@ internal static class HeavyShieldNativeHooks
     internal static bool Installed => HeavyShieldHookQuery.Has(DamageMethod, typeof(HeavyShieldReceiveDamage))
         && HeavyShieldHookQuery.Has(TrollIntentMethod, typeof(HeavyShieldTrollIntent))
         && HeavyShieldHookQuery.Has(TrollImpactMethod, typeof(HeavyShieldTrollImpact), requirePostfix: true)
-#if !ANDROID
-        // Android will register these separately in AndroidProfessionCombatHooks.ResolveOwners.
         && HeavyShieldHookQuery.Has(StealerIntentMethod, typeof(HeavyShieldStealerIntent))
         && HeavyShieldHookQuery.Has(StealerTriggerMethod, typeof(HeavyShieldStealerTrigger))
-#endif
 #if KTC_GAME_248 || KTC_GAME_250
         && HeavyShieldHookQuery.Has(LurkerIntentMethod, typeof(HeavyShieldLurkerIntent))
         && HeavyShieldHookQuery.Has(LurkerImpactMethod, typeof(HeavyShieldLurkerImpact), requirePostfix: true)
@@ -90,7 +85,6 @@ internal static class HeavyShieldTrollImpact
     private static Exception Finalizer(Exception __exception, IDisposable __state)
     { __state?.Dispose(); return __exception; }
 }
-#if !ANDROID
 [HarmonyPatch]
 internal static class HeavyShieldStealerIntent
 {
@@ -107,7 +101,6 @@ internal static class HeavyShieldStealerTrigger
         => HeavyShieldCombat.EnterStealerTrigger(__instance, __0);
     private static Exception Finalizer(Exception __exception) => __exception;
 }
-#endif
 #if KTC_GAME_248 || KTC_GAME_250
 [HarmonyPatch]
 internal static class HeavyShieldLurkerIntent
