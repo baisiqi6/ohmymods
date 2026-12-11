@@ -4,9 +4,8 @@ using KingdomEnhancedMod;
 namespace OhMyMods.AndroidProbe;
 
 /// <summary>
-/// 世界页（presentation only，Issue #144）：设置/入口行全部经 MobileModPanel.Step/Toggle
+/// 世界页（presentation only，Issue #144）：设置行全部经 MobileModPanel.Step/Toggle
 /// 这一条公共路径登记 tap rect 并绘制；不使用 GUI.Button、不自持固定坐标与样式。
-/// 植被与野生动物行只打开子页（Layout.VegetationPage=true，World 页保持打开）。
 /// 快速建造行只影响后续原生 InitializeBuild 调用（关闭不热还原已写入实例的 rate）；
 /// 船只行只作用于以后新初始化的船（关闭不删除/不热改已登记的 slots）。
 /// </summary>
@@ -31,9 +30,6 @@ internal static class MobileWorldMenu
             "后续进攻计算时生效；倍率越高，敌军成长越快。", CycleEnemyTimeline);
         panel.Toggle("无限金币", ModConfig.InfiniteMoney.Value,
             "立即生效 · 君主支付不再消耗金币。", ToggleMoney);
-        panel.Step("植被与野生动物", "进入", "农舍猫、森林消退与普通鹿。", panel.OpenVegetation);
-        panel.Step("职业与弓弩", "进入", "火铳铺、英雄驿站、宝石盾卫与弓箭选项。", panel.OpenProfession);
-        panel.Step("经济与自动补货", "进入", "金库付款、角色补货与弹药目标。", panel.OpenEconomy);
         panel.Toggle("快速建造", ModConfig.FastBuild.Value,
             "后续建造初始化生效；已写入的速率保持。", ToggleFastBuild);
         panel.Toggle("船只额外乘员", ModConfig.BoatCapacityEnabled.Value,

@@ -18,7 +18,6 @@ namespace OhMyMods.AndroidProbe;
 /// 值不变，直接返回，不写、不记、不 Save。Toggle 不调用 Tick/Ensure/Spawn；
 /// 运行时消费由既有协调器推进。Android 实机触摸、原生采购与保存/读档未在本文件
 /// 验证；绘制异常沿用外层 renderFailed→Hide，不在此吞异常。
-/// 返回世界行复用 panel.CloseEconomy，World 页保持打开。
 /// </summary>
 internal static class MobileEconomyMenu
 {
@@ -70,7 +69,6 @@ internal static class MobileEconomyMenu
             panel.Quantity(row.Title + "目标（" + row.Unit + "）", TargetEntry(row.Role).Value, help,
                 row.Decrement, row.Increment);
         }
-        panel.Step("返回世界", "←", "回到世界设置。", panel.CloseEconomy);
     }
 
     // ---- 真实配置入口：每次调用按 role 取当前字段；静态初始化只建行与缓存委托，

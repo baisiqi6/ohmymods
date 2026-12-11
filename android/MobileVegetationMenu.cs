@@ -12,7 +12,6 @@ namespace OhMyMods.AndroidProbe;
 /// 密灌木行是唯一请求入口：只调用一次共享 TrySet 请求（真实启停与额外实例回收由主线程 Tick
 /// 推进；保存只在共享源三个真实写入点各发生一次，本页不落盘）。状态行仅在已开启或回收中显示：
 /// 默认 OFF 且无自有责任时条件短路，展示不触 CurrentWorld。
-/// 返回世界行只清 VegetationPage，World 页保持打开。
 /// </summary>
 internal static class MobileVegetationMenu
 {
@@ -38,6 +37,5 @@ internal static class MobileVegetationMenu
         // OFF 且无自有责任时 IsCleaning 以 managed 空表短路，不触 CurrentWorld；开启/回收中才展示状态。
         if (ModConfig.DenseThicketsEnabled.Value || PatchWorld_OptionalVegetation.IsCleaning)
             panel.Info("密灌木状态", PatchWorld_OptionalVegetation.DenseStatus, "回收完成前不会重新开启。");
-        panel.Step("返回世界", "←", "回到世界设置。", panel.CloseVegetation);
     }
 }
