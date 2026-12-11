@@ -33,6 +33,9 @@ internal static class AutoRestockCounts
     private const int RolePeasant = 4;
     private const int RoleFarmer = 5;
     private const int RoleCount = 6;
+    private const int SideLeft = 0, SideRight = 1;
+
+    private static int SideIndex(int role, int side) => role * 2 + side;
 
     // pending 角色最多重试的 Refresh 轮数（Pool.Spawn 后 parent/gameLayer 尚未就绪）
     private const int MaxPendingAttempts = 6;
@@ -44,6 +47,9 @@ internal static class AutoRestockCounts
         public Damageable Damageable;
         public Damageable.DeathEvent DeathHandler; // root 精确 delegate 身份供 += / -=
         public int Role;
+        public int Side;
+        public Ninja Ninja;
+        public Berserker Berserker;
         public bool Counted;
         public bool Valid;              // false = 已移除/作废，残留回调不得生效
     }
@@ -67,6 +73,7 @@ internal static class AutoRestockCounts
         public IntPtr BeggarPtr;
         public int BeggarId;
         public int ConsumedFrame;
+        public int Side;
     }
 
     private sealed class ShopEntry
@@ -74,6 +81,7 @@ internal static class AutoRestockCounts
         public IntPtr GoPtr;            // 商店 GameObject 指针，dedup 键
         public PayableShop Shop;
         public int Role;
+        public int Side;
         public bool Valid;              // false = 已作废，回调按引用相等拒绝
         public int Stock;
         public readonly List<ToolSub> Subs = new List<ToolSub>();
@@ -86,6 +94,10 @@ internal static class AutoRestockCounts
     private static IntPtr _worldPtr;
     private static IntPtr _gameLayerPtr;
     private static int _sceneHandle;
+#if IL2CPP
+    private static int _lastSidedSyncFrame = -1;
+#endif
+    private static float _campX;
     private static Transform _gameLayer;            // 上下文缓存，避免每帧取
     private static Managers _managers;
     private static IntPtr _shopPlannerPtr;
@@ -97,14 +109,17 @@ internal static class AutoRestockCounts
     private static bool _cacheUsable;
 
     private static readonly Dictionary<IntPtr, ActorEntry> _tracked = new Dictionary<IntPtr, ActorEntry>();
+    private static readonly List<ActorEntry> _trackedSided = new List<ActorEntry>();
     private static readonly Dictionary<IntPtr, Character> _pending = new Dictionary<IntPtr, Character>(); // 强引用
     private static readonly Dictionary<IntPtr, int> _pendingAttempts = new Dictionary<IntPtr, int>();
     private static readonly Dictionary<IntPtr, ShopEntry> _shops = new Dictionary<IntPtr, ShopEntry>();
     private static readonly Dictionary<IntPtr, IncomingEntry> _incoming = new Dictionary<IntPtr, IncomingEntry>();
     private static readonly HashSet<IntPtr> _dirtyShops = new HashSet<IntPtr>(); // 稳态 Refresh 零遍历
     private static bool _shopRegistryDirty = true;  // 归 RebuildShopRegistry / 上下文变化所有，ClearShops 不动它
-    private static readonly int[] _live = new int[RoleCount];
-    private static readonly int[] _stock = new int[RoleCount];
+    private static readonly int[] _live = new int[RoleCount * 2];
+    private static readonly int[] _stock = new int[RoleCount * 2];
+    private static readonly int[] _shopCount = new int[RoleCount * 2];
+    private static int _incomingLeft;
     private static readonly List<PayableShop> _shopsCache = new List<PayableShop>();
 
     // scratch：不在 foreach 中直接改集合
@@ -120,14 +135,67 @@ internal static class AutoRestockCounts
     /// <summary>当前已注册且去重的工具商店缓存，仅供采购服务借读；getter 不做任何扫描。</summary>
     public static List<PayableShop> Shops => _shopsCache;
 
-    public static int LiveCount(int role)
-        => (uint)role < RoleCount && _cacheUsable && (_enabledMask & (1 << role)) != 0 ? _live[role] : 0;
+    private static bool Available(int role)
+        => (uint)role < RoleCount && _cacheUsable && (_enabledMask & (1 << role)) != 0;
 
-    public static int StockCount(int role)
-        => (uint)role < RoleCount && _cacheUsable && (_enabledMask & (1 << role)) != 0 ? _stock[role] : 0;
+    public static int LiveCount(int role) => LiveCount(role, SideLeft) + LiveCount(role, SideRight);
+    public static int StockCount(int role) => StockCount(role, SideLeft) + StockCount(role, SideRight);
+    public static int LiveCount(int role, int side)
+        => (uint)side <= SideRight && Available(role) ? _live[SideIndex(role, side)] : 0;
+    public static int StockCount(int role, int side)
+        => (uint)side <= SideRight && Available(role) ? _stock[SideIndex(role, side)] : 0;
 
-    public static int IncomingCount(int role)
-        => role == RolePeasant && _cacheUsable && (_enabledMask & (1 << role)) != 0 ? _incoming.Count : 0;
+    public static int IncomingCount(int role) => role == RolePeasant && Available(role) ? _incoming.Count : 0;
+    public static int IncomingCount(int role, int side)
+    {
+        if (role != RolePeasant || (uint)side > SideRight || !Available(role)) return 0;
+        return side == SideLeft ? _incomingLeft : _incoming.Count - _incomingLeft;
+    }
+
+    public static bool HasShop(int role, int side)
+        => (uint)side <= SideRight && Available(role) && _shopCount[SideIndex(role, side)] > 0;
+
+    internal static int SideOf(PayableShop shop)
+    {
+#if IL2CPP
+        if (!_cacheUsable || !Il2CppFastRead.IsLive(shop)) return -1;
+        var go = shop.gameObject;
+        return Il2CppFastRead.IsLive(go) ? SideOfCached(go.Pointer, shop.Pointer) : -1;
+#else
+        if (!_cacheUsable || shop == null) return -1;
+        var go = shop.gameObject;
+        return go != null ? SideOfCached(go.Pointer, shop.Pointer) : -1;
+#endif
+    }
+
+    internal static int SideOfCached(IntPtr goPtr, IntPtr shopPtr)
+        => _cacheUsable && goPtr != IntPtr.Zero && _shops.TryGetValue(goPtr, out var entry) && entry.Valid
+            && entry.Shop.Pointer == shopPtr ? entry.Side : -1;
+
+    private static int PositionSide(float x) => x < _campX ? SideLeft : SideRight;
+
+    private static int ShopSide(PayableShop shop)
+    {
+#if IL2CPP
+        var sided = shop.TryCast<PayableSidedShop>();
+        if (Il2CppFastRead.IsLive(sided))
+        {
+            Side native = sided.side;
+            if (native == Side.Left) return SideLeft;
+            if (native == Side.Right) return SideRight;
+        }
+        return PositionSide(Il2CppFastRead.ComponentPosition(shop).x);
+#else
+        var sided = shop as PayableSidedShop;
+        if (sided != null)
+        {
+            Side native = sided.side;
+            if (native == Side.Left) return SideLeft;
+            if (native == Side.Right) return SideRight;
+        }
+        return PositionSide(shop.transform.position.x);
+#endif
+    }
 
     /// <summary>
     /// 主调度（税收官 taxTick）调用：核 context → cheap 读配置 → 必要时 seed/恢复 →
@@ -182,6 +250,7 @@ internal static class AutoRestockCounts
                 _gameLayerPtr = layerPtr;
                 _sceneHandle = sceneHandle;
                 _gameLayer = gameLayer;
+                _campX = kingdom.campfirePosition;
                 _seeded = false;
                 _shopRegistryDirty = true;
                 _latched = false; // 新上下文解除 latch
@@ -227,6 +296,7 @@ internal static class AutoRestockCounts
             }
 
             FlushPending();
+            RefreshTrackedSides();
             ProcessIncoming();
             ProcessDirtyShops(managers);
             if (_recoveryPending || _pending.Count > 0)
@@ -300,8 +370,8 @@ internal static class AutoRestockCounts
         _enabledMask = mask; // seed 前赋值（bug 修复：此前从未赋值）
         ClearTracked();
         ClearShops();
-        Array.Clear(_live, 0, RoleCount);
-        Array.Clear(_stock, 0, RoleCount);
+        Array.Clear(_live, 0, _live.Length);
+        Array.Clear(_stock, 0, _stock.Length);
         if ((mask & (1 << RolePeasant)) == 0) ClearIncoming();
 
         // 唯一一次全量枚举：原生 kingdom.characters（HashSet，非场景 Find）
@@ -340,8 +410,12 @@ internal static class AutoRestockCounts
         IntPtr ptr = c.Pointer;
         if (_tracked.ContainsKey(ptr)) return;
         var entry = new ActorEntry { Ptr = ptr, Ref = c, Role = role, Counted = true, Valid = true };
+        if (role == RoleNinja) entry.Ninja = c.GetComponent<Ninja>();
+        else if (role == RoleBerserker) entry.Berserker = c.GetComponent<Berserker>();
+        entry.Side = ActorSide(entry);
         _tracked[ptr] = entry;
-        _live[role]++;
+        if (role == RoleNinja || role == RoleBerserker) _trackedSided.Add(entry);
+        _live[SideIndex(role, entry.Side)]++;
         _version++; // 新入册即版本变化
 
         Damageable d = c._damageable != null ? c._damageable : c.GetComponent<Damageable>();
@@ -351,6 +425,73 @@ internal static class AutoRestockCounts
             // IL2CPP delegate：显式类型 + 闭包持 entry（强 root）；保存精确身份供 -=
             entry.DeathHandler = (Action<GameObject>)(_ => OnCharacterDeath(entry));
             d.OnDeath += entry.DeathHandler;
+        }
+    }
+
+    private static int ActorSide(ActorEntry entry)
+    {
+#if IL2CPP
+        if (Il2CppFastRead.IsLive(entry.Ninja))
+#else
+        if (entry.Ninja != null)
+#endif
+        {
+            Side native = entry.Ninja.side;
+            if (native == Side.Left) return SideLeft;
+            if (native == Side.Right) return SideRight;
+            var dojo = entry.Ninja.GetDojo();
+#if IL2CPP
+            if (Il2CppFastRead.IsLive(dojo)) return ShopSide(dojo);
+#else
+            if (dojo != null) return ShopSide(dojo);
+#endif
+        }
+#if IL2CPP
+        else if (Il2CppFastRead.IsLive(entry.Berserker))
+#else
+        else if (entry.Berserker != null)
+#endif
+        {
+            Side native = entry.Berserker.side;
+            if (native == Side.Left) return SideLeft;
+            if (native == Side.Right) return SideRight;
+            var leader = entry.Berserker.leaderShop;
+#if IL2CPP
+            if (Il2CppFastRead.IsLive(leader)) return PositionSide(Il2CppFastRead.ComponentPosition(leader).x);
+#else
+            if (leader != null) return PositionSide(leader.transform.position.x);
+#endif
+        }
+#if IL2CPP
+        return PositionSide(Il2CppFastRead.ComponentPosition(entry.Ref).x);
+#else
+        return PositionSide(entry.Ref.transform.position.x);
+#endif
+    }
+
+    // Native assignment can change without an Add/RemoveCharacter event. Only
+    // the two sided careers are visited here, never the full native roster or shops.
+    private static void RefreshTrackedSides()
+    {
+        if (_trackedSided.Count == 0) return;
+#if IL2CPP
+        int frame = Il2CppFastRead.FrameCount();
+        if (frame == _lastSidedSyncFrame) return;
+        _lastSidedSyncFrame = frame;
+#endif
+        foreach (ActorEntry entry in _trackedSided)
+        {
+#if IL2CPP
+            if (!entry.Valid || !entry.Counted || !Il2CppFastRead.IsLive(entry.Ref)) continue;
+#else
+            if (!entry.Valid || !entry.Counted || entry.Ref == null) continue;
+#endif
+            int side = ActorSide(entry);
+            if (side == entry.Side) continue;
+            _live[SideIndex(entry.Role, entry.Side)]--;
+            entry.Side = side;
+            _live[SideIndex(entry.Role, side)]++;
+            _version++;
         }
     }
 
@@ -483,11 +624,14 @@ internal static class AutoRestockCounts
         if (_incoming.TryGetValue(ptr, out IncomingEntry existing)
             && existing.CharacterId == character.GetInstanceID()
             && existing.BeggarPtr == beggar.Pointer && existing.BeggarId == beggar.GetInstanceID()) return;
+        if (existing != null && existing.Side == SideLeft) _incomingLeft--;
+        int side = PositionSide(character.transform.position.x);
+        if (side == SideLeft) _incomingLeft++;
         _incoming[ptr] = new IncomingEntry
         {
             Character = character, CharacterPtr = ptr, CharacterId = character.GetInstanceID(),
             Beggar = beggar, BeggarPtr = beggar.Pointer, BeggarId = beggar.GetInstanceID(),
-            ConsumedFrame = Time.frameCount
+            ConsumedFrame = Time.frameCount, Side = side
         };
         _version++;
     }
@@ -520,13 +664,16 @@ internal static class AutoRestockCounts
 
     private static void RemoveIncoming(IntPtr ptr)
     {
-        if (_incoming.Remove(ptr)) _version++;
+        if (!_incoming.Remove(ptr, out var entry)) return;
+        if (entry.Side == SideLeft) _incomingLeft--;
+        _version++;
     }
 
     private static void ClearIncoming()
     {
         if (_incoming.Count == 0) return;
         _incoming.Clear();
+        _incomingLeft = 0;
         _version++;
     }
 
@@ -597,7 +744,7 @@ internal static class AutoRestockCounts
         // 引用相等校验字典当前 entry：同指针池化复用出的新 entry 不受旧回调影响
         if (!_tracked.TryGetValue(entry.Ptr, out ActorEntry cur) || !ReferenceEquals(cur, entry)) return;
         entry.Counted = false; // 只在真正死亡减一次
-        _live[entry.Role]--;
+        _live[SideIndex(entry.Role, entry.Side)]--;
         _version++;
     }
 
@@ -605,7 +752,8 @@ internal static class AutoRestockCounts
     private static void RetireEntry(ActorEntry entry)
     {
         entry.Valid = false;
-        if (entry.Counted) _live[entry.Role]--;
+        if (entry.Role == RoleNinja || entry.Role == RoleBerserker) _trackedSided.Remove(entry);
+        if (entry.Counted) _live[SideIndex(entry.Role, entry.Side)]--;
         entry.Counted = false;
         if (entry.Damageable != null && entry.DeathHandler != null)
         {
@@ -624,9 +772,13 @@ internal static class AutoRestockCounts
                 try { entry.Damageable.OnDeath -= entry.DeathHandler; } catch { }
         }
         _tracked.Clear();
+        _trackedSided.Clear();
+#if IL2CPP
+        _lastSidedSyncFrame = -1;
+#endif
         _pending.Clear();
         _pendingAttempts.Clear();
-        Array.Clear(_live, 0, RoleCount);
+        Array.Clear(_live, 0, _live.Length);
     }
 
     private static void ClearAll()
@@ -695,10 +847,18 @@ internal static class AutoRestockCounts
         foreach (IntPtr goPtr in _scratchA)
         {
             if (!_shops.TryGetValue(goPtr, out ShopEntry entry) || !entry.Valid) continue;
-            int old = entry.Stock;
+            int oldStock = entry.Stock, oldSide = entry.Side;
             if (!UpdateShopStock(entry)) return; // 失败传播：fail-closed
-            _stock[entry.Role] += entry.Stock - old;
-            if (entry.Stock != old) stockChanged = true;
+            entry.Side = ShopSide(entry.Shop);
+            int prior = SideIndex(entry.Role, oldSide), next = SideIndex(entry.Role, entry.Side);
+            _stock[prior] -= oldStock;
+            _stock[next] += entry.Stock;
+            if (prior != next)
+            {
+                _shopCount[prior]--;
+                _shopCount[next]++;
+            }
+            if (prior != next || entry.Stock != oldStock) stockChanged = true;
         }
         if (stockChanged) _version++;
     }
@@ -715,7 +875,8 @@ internal static class AutoRestockCounts
             _shops.Clear();
             _dirtyShops.Clear();
             _shopsCache.Clear();
-            Array.Clear(_stock, 0, RoleCount);
+            Array.Clear(_stock, 0, _stock.Length);
+            Array.Clear(_shopCount, 0, _shopCount.Length);
 
             var planner = managers != null ? managers.shopPlanner : null;
             var placed = planner != null ? planner.shops : null;
@@ -734,11 +895,13 @@ internal static class AutoRestockCounts
                 int role = ClassifyShop(shop);
                 if (role < 0 || (_enabledMask & (1 << role)) == 0) continue; // 只统计开启职业的工具店
 
-                var entry = new ShopEntry { GoPtr = goPtr, Shop = shop, Role = role, Valid = true };
+                var entry = new ShopEntry { GoPtr = goPtr, Shop = shop, Role = role, Side = ShopSide(shop), Valid = true };
                 _shops[goPtr] = entry;
                 if (!oldKeys.Contains(goPtr)) membershipChanged = true;
                 if (!UpdateShopStock(entry)) return; // 订阅/读数失败传播，统一恢复路径
-                _stock[role] += entry.Stock;
+                int index = SideIndex(role, entry.Side);
+                _stock[index] += entry.Stock;
+                _shopCount[index]++;
                 _version++; // 入册即版本变化（即使 0 stock）
             }
             foreach (IntPtr old in oldKeys)
@@ -877,7 +1040,8 @@ internal static class AutoRestockCounts
         _shops.Clear();
         _dirtyShops.Clear();
         _shopsCache.Clear();
-        Array.Clear(_stock, 0, RoleCount);
+        Array.Clear(_stock, 0, _stock.Length);
+        Array.Clear(_shopCount, 0, _shopCount.Length);
         // 注意：_shopRegistryDirty 不在此复位/置位——归上下文变化与 RebuildShopRegistry 所有
     }
 

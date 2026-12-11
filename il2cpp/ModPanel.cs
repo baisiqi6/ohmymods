@@ -584,13 +584,16 @@ public class ModPanel : MonoBehaviour
                 RestockControl(ref y, width, "工匠", 0, ModConfig.AutoRestockWorkersEnabled, ModConfig.AutoRestockWorkersTarget);
                 RestockControl(ref y, width, "弓箭手", 1, ModConfig.AutoRestockArchersEnabled, ModConfig.AutoRestockArchersTarget);
                 RestockControl(ref y, width, "火枪手 · 火枪", 8, ModConfig.AutoRestockMusketeersEnabled, ModConfig.AutoRestockMusketeersTarget);
-                RestockControl(ref y, width, "忍者", 2, ModConfig.AutoRestockNinjasEnabled, ModConfig.AutoRestockNinjasTarget);
-                RestockControl(ref y, width, "狂战士", 3, ModConfig.AutoRestockBerserkersEnabled, ModConfig.AutoRestockBerserkersTarget);
+                SidedRestockControl(ref y, width, "忍者", 2, ModConfig.AutoRestockNinjasEnabled,
+                    ModConfig.AutoRestockNinjasLeftTarget, ModConfig.AutoRestockNinjasRightTarget);
+                SidedRestockControl(ref y, width, "狂战士", 3, ModConfig.AutoRestockBerserkersEnabled,
+                    ModConfig.AutoRestockBerserkersLeftTarget, ModConfig.AutoRestockBerserkersRightTarget);
                 RestockControl(ref y, width, "无业村民 · 面包", 4, ModConfig.AutoRestockPeasantsEnabled, ModConfig.AutoRestockPeasantsTarget);
                 RestockControl(ref y, width, "农民 · 镰刀", 5, ModConfig.AutoRestockFarmersEnabled, ModConfig.AutoRestockFarmersTarget);
-                RestockControl(ref y, width, "投石车 · 火药桶", 6, ModConfig.AutoRestockCatapultBarrelsEnabled, ModConfig.AutoRestockCatapultBarrelsTarget);
-                RestockControl(ref y, width, "希腊火焰塔 · 弹药", 7, ModConfig.AutoRestockFireTowerAmmoEnabled,
-                    ModConfig.AutoRestockFireTowerAmmoTarget, blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
+                SidedRestockControl(ref y, width, "投石车 · 火药桶", 6, ModConfig.AutoRestockCatapultBarrelsEnabled,
+                    ModConfig.AutoRestockCatapultBarrelsLeftTarget, ModConfig.AutoRestockCatapultBarrelsRightTarget);
+                SidedRestockControl(ref y, width, "希腊火焰塔 · 弹药", 7, ModConfig.AutoRestockFireTowerAmmoEnabled,
+                    ModConfig.AutoRestockFireTowerAmmoLeftTarget, ModConfig.AutoRestockFireTowerAmmoRightTarget, blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
                 break;
             case CategoryConvenience:
                 Toggle(ref y, width, "坐骑无限体力", ModConfig.InfiniteSteedStamina,
@@ -766,6 +769,120 @@ public class ModPanel : MonoBehaviour
 #endif
             if (value != target.Value) target.Value = value;
         }
+    }
+
+    private static GUIStyle _wrappedSidedBadge;
+
+    private static void SidedRestockControl(ref float y, float width, string title, int role,
+        ConfigEntry<bool> enabled, ConfigEntry<int> leftTarget, ConfigEntry<int> rightTarget, bool blocked = false)
+    {
+        using var disabled = new BlockedControlScope(blocked);
+        const float pad = 16f, gap = 12f;
+        float inner = width - 2f * pad;
+
+        title += "自动补货";
+        string badge = blocked ? GreeceOnlyBadge : "双倍金库付款";
+        Vector2 badgeSize = ModPanelLayout.MeasureTextSize(_styles.Value, badge);
+        float badgeWidth = ModPanelLayout.BadgeWidth(width, badgeSize.x);
+        float titleNaturalWidth = ModPanelLayout.MeasureTextSize(_styles.NarrowLabel, title).x;
+        bool inlineBadge = titleNaturalWidth + badgeWidth + gap <= inner && badgeSize.x <= badgeWidth;
+        if (!inlineBadge) badgeWidth = Math.Min(inner, Math.Max(badgeWidth, badgeSize.x + gap));
+        float titleWidth = inlineBadge ? inner - badgeWidth - gap : inner;
+        float titleHeight = ModPanelLayout.MeasureTextHeight(_styles.NarrowLabel, title, titleWidth, 34f);
+        GUIStyle badgeStyle = _styles.Value;
+        if (badgeSize.x > badgeWidth)
+            badgeStyle = _wrappedSidedBadge ??= new GUIStyle(badgeStyle) { wordWrap = true };
+        float badgeHeight = ModPanelLayout.MeasureTextHeight(badgeStyle, badge, badgeWidth, 32f);
+        float badgeY = y + 10f + (inlineBadge ? 0f : titleHeight + 4f);
+        float headerBottom = Math.Max(y + 10f + titleHeight, badgeY + badgeHeight);
+
+        string toggle = enabled.Value ? "已开启" : "已关闭";
+        GUIStyle toggleStyle = enabled.Value ? _activeTab : _button;
+        float toggleWidth = Math.Min(inner, Math.Max(104f, ModPanelLayout.MeasureTextSize(toggleStyle, toggle).x + gap));
+        float toggleHeight = ModPanelLayout.MeasureTextHeight(toggleStyle, toggle, toggleWidth, 31f);
+        float toggleY = headerBottom + 7f;
+        float wingY = toggleY + toggleHeight + 8f;
+
+        float buttonWidth = Math.Max(34f, Math.Max(ModPanelLayout.MeasureTextSize(_button, "−").x,
+            ModPanelLayout.MeasureTextSize(_button, "+").x) + 8f);
+        float buttonHeight = Math.Max(ModPanelLayout.MeasureTextHeight(_button, "−", buttonWidth, 31f),
+            ModPanelLayout.MeasureTextHeight(_button, "+", buttonWidth, 31f));
+        bool columns = inner >= 2f * (2f * buttonWidth + 120f) + gap;
+        float wingWidth = columns ? (inner - gap) / 2f : inner;
+        string unit = role == 6 || role == 7 ? " 份" : " 人";
+        var left = new RestockWing("左翼目标 " + leftTarget.Value + unit,
+            PatchEconomy_AutoRestock.GetSummary(role, 0), wingWidth, buttonHeight);
+        var right = new RestockWing("右翼目标 " + rightTarget.Value + unit,
+            PatchEconomy_AutoRestock.GetSummary(role, 1), wingWidth, buttonHeight);
+        float rightY = columns ? wingY : wingY + left.Height + gap;
+        float height = Math.Max(wingY + left.Height, rightY + right.Height) - y + 10f;
+
+        GUI.Box(new Rect(0f, y, width, height), GUIContent.none, _card);
+        GUI.Label(new Rect(pad, y + 10f, titleWidth, titleHeight), title, _styles.NarrowLabel);
+        GUI.Box(new Rect(inlineBadge ? width - pad - badgeWidth : pad, badgeY, badgeWidth, badgeHeight),
+            badge, badgeStyle);
+        if (GUI.Button(new Rect(pad, toggleY, toggleWidth, toggleHeight), toggle, toggleStyle) && !blocked)
+            enabled.Value = !enabled.Value;
+        DrawRestockWing(pad, wingY, wingWidth, left, leftTarget, buttonWidth, buttonHeight, blocked);
+        DrawRestockWing(columns ? pad + wingWidth + gap : pad, rightY,
+            wingWidth, right, rightTarget, buttonWidth, buttonHeight, blocked);
+        y += height + ModPanelLayout.CardGap;
+    }
+
+    private readonly struct RestockWing
+    {
+        internal readonly string Title, Summary;
+        internal readonly float TitleHeight, SummaryTop, SummaryHeight;
+        internal float Height => SummaryTop + SummaryHeight;
+
+        internal RestockWing(string title, string summary, float width, float buttonHeight)
+        {
+            Title = title;
+            Summary = summary;
+            TitleHeight = ModPanelLayout.MeasureTextHeight(_styles.NarrowLabel, title, width, 26f);
+            SummaryTop = TitleHeight + Math.Max(buttonHeight + 8f, 40f);
+            SummaryHeight = ModPanelLayout.MeasureTextHeight(_muted, summary, width, 28f);
+        }
+    }
+
+    private static void DrawRestockWing(float x, float y, float width, RestockWing wing,
+        ConfigEntry<int> target, float buttonWidth, float buttonHeight, bool blocked)
+    {
+        const float gap = 8f;
+        GUI.Label(new Rect(x, y, width, wing.TitleHeight), wing.Title, _styles.NarrowLabel);
+        float rowY = y + wing.TitleHeight + 2f;
+        buttonWidth = Math.Min(buttonWidth, (width - 2f * gap) / 3f);
+        if (GUI.Button(new Rect(x, rowY, buttonWidth, buttonHeight), "−", _button) && !blocked)
+            target.Value = Math.Max(0, target.Value - 1);
+        if (GUI.Button(new Rect(x + width - buttonWidth, rowY, buttonWidth, buttonHeight), "+", _button) && !blocked)
+            target.Value = Math.Min(200, target.Value + 1);
+
+#if IL2CPP
+        EventType eventType = Il2CppFastRead.EventTypeOf(Event.current);
+        bool previous = Il2CppFastRead.GuiChanged;
+        Il2CppFastRead.GuiChanged = false;
+#else
+        EventType eventType = Event.current.type;
+        bool previous = GUI.changed;
+        GUI.changed = false;
+#endif
+        float sliderWidth = width - 2f * (buttonWidth + gap);
+        float value = GUI.HorizontalSlider(new Rect(x + buttonWidth + gap, rowY + 8f, sliderWidth, 28f),
+            target.Value, 0f, 200f);
+#if IL2CPP
+        bool changed = Il2CppFastRead.GuiChanged;
+        Il2CppFastRead.GuiChanged |= previous;
+#else
+        bool changed = GUI.changed;
+        GUI.changed |= previous;
+#endif
+        if (changed && !blocked && (eventType == EventType.MouseDown || eventType == EventType.MouseDrag
+            || eventType == EventType.KeyDown))
+        {
+            int next = Math.Clamp((int)MathF.Round(value), 0, 200);
+            if (next != target.Value) target.Value = next;
+        }
+        GUI.Label(new Rect(x, y + wing.SummaryTop, width, wing.SummaryHeight), wing.Summary, _muted);
     }
 
     private static float DrawCard(ref float y, float width, string title, string value, string help, string inlineStatus = null)

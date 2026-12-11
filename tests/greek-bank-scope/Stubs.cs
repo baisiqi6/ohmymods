@@ -956,6 +956,14 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<bool> MusketeerEnabled = new();
         public static ConfigEntry<bool> AutoRestockMusketeersEnabled = new();
         public static ConfigEntry<int> AutoRestockMusketeersTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockNinjasLeftTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockNinjasRightTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockBerserkersLeftTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockBerserkersRightTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockCatapultBarrelsLeftTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockCatapultBarrelsRightTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockFireTowerAmmoLeftTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockFireTowerAmmoRightTarget = new() { Value = 15 };
 
         public static ConfigEntry<bool> AutoRestockFarmersEnabled = new ConfigEntry<bool>(false), AutoRestockCatapultBarrelsEnabled = new ConfigEntry<bool>(false), AutoRestockFireTowerAmmoEnabled = new ConfigEntry<bool>(false);
         public static ConfigEntry<int> AutoRestockFarmersTarget = new ConfigEntry<int>(15), AutoRestockCatapultBarrelsTarget = new ConfigEntry<int>(15), AutoRestockFireTowerAmmoTarget = new ConfigEntry<int>(15);
@@ -1002,6 +1010,12 @@ namespace KingdomEnhancedMod
         public static int LiveCount(int role) => role >= 0 && role < Live.Length ? Live[role] : 0;
         public static int StockCount(int role) => role >= 0 && role < Stock.Length ? Stock[role] : 0;
         public static int IncomingCount(int role) => 0;
+        public static int LiveCount(int role, int side) => side == 1 ? LiveCount(role) : 0;
+        public static int StockCount(int role, int side) => side == 1 ? StockCount(role) : 0;
+        public static int IncomingCount(int role, int side) => 0;
+        public static int SideOf(PayableShop shop) => 1;
+        public static int SideOfCached(IntPtr goPtr, IntPtr shopPtr) => 1;
+        public static bool HasShop(int role, int side) => side == 1 && ShopsCache.Exists(shop => ClassifyShop(shop) == role);
 
         public static int ClassifyShop(PayableShop shop)
         {
@@ -1056,7 +1070,7 @@ namespace KingdomEnhancedMod
 
         internal static bool RestockContextReady() => IsCurrentRestockBanker(MainBanker);
 
-        internal static bool TryReserveForRestock(out int index, out GameObject actor)
+        internal static bool TryReserveForRestock(out int index, out GameObject actor, bool allowSecondBusyBorrow = true)
         {
             ReserveCalls++;
             index = -1;

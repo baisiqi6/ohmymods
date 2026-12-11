@@ -75,6 +75,14 @@ internal struct WorldConfigSnapshot
     public int AutoRestockCatapultBarrelsTarget { get; set; }
     public int AutoRestockFireTowerAmmoTarget { get; set; }
     public int AutoRestockMusketeersTarget { get; set; }
+    public int AutoRestockNinjasLeftTarget { get; set; }
+    public int AutoRestockNinjasRightTarget { get; set; }
+    public int AutoRestockBerserkersLeftTarget { get; set; }
+    public int AutoRestockBerserkersRightTarget { get; set; }
+    public int AutoRestockCatapultBarrelsLeftTarget { get; set; }
+    public int AutoRestockCatapultBarrelsRightTarget { get; set; }
+    public int AutoRestockFireTowerAmmoLeftTarget { get; set; }
+    public int AutoRestockFireTowerAmmoRightTarget { get; set; }
 }
 
 internal static class WorldConfigPresets
@@ -119,7 +127,15 @@ internal static class WorldConfigPresets
             AutoRestockFarmersTarget = 15,
             AutoRestockCatapultBarrelsTarget = 15,
             AutoRestockFireTowerAmmoTarget = 15,
-            AutoRestockMusketeersTarget = 15
+            AutoRestockMusketeersTarget = 15,
+            AutoRestockNinjasLeftTarget = 15,
+            AutoRestockNinjasRightTarget = 15,
+            AutoRestockBerserkersLeftTarget = 15,
+            AutoRestockBerserkersRightTarget = 15,
+            AutoRestockCatapultBarrelsLeftTarget = 15,
+            AutoRestockCatapultBarrelsRightTarget = 15,
+            AutoRestockFireTowerAmmoLeftTarget = 15,
+            AutoRestockFireTowerAmmoRightTarget = 15
         };
 
         switch (biomeIndex)
@@ -208,6 +224,14 @@ internal static class WorldConfigPresets
         raw.AutoRestockCatapultBarrelsTarget = Math.Clamp(raw.AutoRestockCatapultBarrelsTarget, 1, 200);
         raw.AutoRestockFireTowerAmmoTarget = Math.Clamp(raw.AutoRestockFireTowerAmmoTarget, 1, 200);
         raw.AutoRestockMusketeersTarget = Math.Clamp(raw.AutoRestockMusketeersTarget, 1, 200);
+        raw.AutoRestockNinjasLeftTarget = Math.Clamp(raw.AutoRestockNinjasLeftTarget, 0, 200);
+        raw.AutoRestockNinjasRightTarget = Math.Clamp(raw.AutoRestockNinjasRightTarget, 0, 200);
+        raw.AutoRestockBerserkersLeftTarget = Math.Clamp(raw.AutoRestockBerserkersLeftTarget, 0, 200);
+        raw.AutoRestockBerserkersRightTarget = Math.Clamp(raw.AutoRestockBerserkersRightTarget, 0, 200);
+        raw.AutoRestockCatapultBarrelsLeftTarget = Math.Clamp(raw.AutoRestockCatapultBarrelsLeftTarget, 0, 200);
+        raw.AutoRestockCatapultBarrelsRightTarget = Math.Clamp(raw.AutoRestockCatapultBarrelsRightTarget, 0, 200);
+        raw.AutoRestockFireTowerAmmoLeftTarget = Math.Clamp(raw.AutoRestockFireTowerAmmoLeftTarget, 0, 200);
+        raw.AutoRestockFireTowerAmmoRightTarget = Math.Clamp(raw.AutoRestockFireTowerAmmoRightTarget, 0, 200);
 
         if (biomeIndex != WorldConfigProfiles.GreeceBiomeIndex)
         {
@@ -363,7 +387,15 @@ internal sealed class WorldConfigProfileStore
         object snapshot = WorldConfigPresets.CreateDefaultForBiome(biomeIndex);
         foreach (var property in SnapshotProperties)
         {
-            if (!json.TryGetProperty(property.Name, out var value)) continue;
+            if (!json.TryGetProperty(property.Name, out var value))
+            {
+                // Only absent keys inherit the old value. A side explicitly set to 0 is off.
+                string name = property.Name;
+                string sideSuffix = name.EndsWith("LeftTarget", StringComparison.Ordinal) ? "LeftTarget"
+                    : name.EndsWith("RightTarget", StringComparison.Ordinal) ? "RightTarget" : null;
+                if (sideSuffix == null || !json.TryGetProperty(name[..^sideSuffix.Length] + "Target", out value))
+                    continue;
+            }
             if (property.PropertyType == typeof(bool) && value.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 property.SetValue(snapshot, value.GetBoolean());
             else if (property.PropertyType == typeof(int) && value.ValueKind == JsonValueKind.Number &&
@@ -598,7 +630,7 @@ internal static partial class WorldConfigProfiles
         try
         {
             // Preserve these two global controls (notably one-shot ladder cleanup)
-            // without serializing the active world's 62 live settings to the cfg.
+            // without serializing the active world's 70 live settings to the cfg.
             var global = new ConfigFile(_config.ConfigFilePath, false,
                 BepInEx.MetadataHelper.GetMetadata(typeof(KingdomEnhancedPlugin)))
             {
@@ -703,6 +735,14 @@ internal static partial class WorldConfigProfiles
         AutoRestockCatapultBarrelsTarget = ModConfig.AutoRestockCatapultBarrelsTarget.Value,
         AutoRestockFireTowerAmmoTarget = ModConfig.AutoRestockFireTowerAmmoTarget.Value,
         AutoRestockMusketeersTarget = ModConfig.AutoRestockMusketeersTarget.Value,
+        AutoRestockNinjasLeftTarget = ModConfig.AutoRestockNinjasLeftTarget.Value,
+        AutoRestockNinjasRightTarget = ModConfig.AutoRestockNinjasRightTarget.Value,
+        AutoRestockBerserkersLeftTarget = ModConfig.AutoRestockBerserkersLeftTarget.Value,
+        AutoRestockBerserkersRightTarget = ModConfig.AutoRestockBerserkersRightTarget.Value,
+        AutoRestockCatapultBarrelsLeftTarget = ModConfig.AutoRestockCatapultBarrelsLeftTarget.Value,
+        AutoRestockCatapultBarrelsRightTarget = ModConfig.AutoRestockCatapultBarrelsRightTarget.Value,
+        AutoRestockFireTowerAmmoLeftTarget = ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value,
+        AutoRestockFireTowerAmmoRightTarget = ModConfig.AutoRestockFireTowerAmmoRightTarget.Value,
     };
 
     private static void Apply(WorldConfigSnapshot profile)
@@ -774,6 +814,14 @@ internal static partial class WorldConfigProfiles
             ModConfig.AutoRestockCatapultBarrelsTarget.Value = profile.AutoRestockCatapultBarrelsTarget;
             ModConfig.AutoRestockFireTowerAmmoTarget.Value = profile.AutoRestockFireTowerAmmoTarget;
             ModConfig.AutoRestockMusketeersTarget.Value = profile.AutoRestockMusketeersTarget;
+            ModConfig.AutoRestockNinjasLeftTarget.Value = profile.AutoRestockNinjasLeftTarget;
+            ModConfig.AutoRestockNinjasRightTarget.Value = profile.AutoRestockNinjasRightTarget;
+            ModConfig.AutoRestockBerserkersLeftTarget.Value = profile.AutoRestockBerserkersLeftTarget;
+            ModConfig.AutoRestockBerserkersRightTarget.Value = profile.AutoRestockBerserkersRightTarget;
+            ModConfig.AutoRestockCatapultBarrelsLeftTarget.Value = profile.AutoRestockCatapultBarrelsLeftTarget;
+            ModConfig.AutoRestockCatapultBarrelsRightTarget.Value = profile.AutoRestockCatapultBarrelsRightTarget;
+            ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value = profile.AutoRestockFireTowerAmmoLeftTarget;
+            ModConfig.AutoRestockFireTowerAmmoRightTarget.Value = profile.AutoRestockFireTowerAmmoRightTarget;
             try { Wallet.InfiniteMoney = ModConfig.InfiniteMoney.Value; }
             catch (Exception) { /* Wallet may not be ready during early world loading. */ }
         }

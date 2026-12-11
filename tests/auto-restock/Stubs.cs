@@ -198,6 +198,7 @@ public class Managers
 public class Kingdom
 {
     public bool isDaytime = true;
+    public float campfirePosition;
     public Player playerOne, playerTwo;
     public Func<float, Player> CrownFinder = _ => new Player();
     public Player GetNearestPlayerWithCrown(float x) => CrownFinder(x);
@@ -332,6 +333,14 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<bool> MusketeerEnabled = new();
         public static ConfigEntry<bool> AutoRestockMusketeersEnabled = new();
         public static ConfigEntry<int> AutoRestockMusketeersTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockNinjasLeftTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockNinjasRightTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockBerserkersLeftTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockBerserkersRightTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockCatapultBarrelsLeftTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockCatapultBarrelsRightTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockFireTowerAmmoLeftTarget = new() { Value = 15 };
+        public static ConfigEntry<int> AutoRestockFireTowerAmmoRightTarget = new() { Value = 15 };
         public static ConfigEntry<bool> Enabled = new() { Value = true };
         public static ConfigEntry<bool> AutoRestockWorkersEnabled = new();
         public static ConfigEntry<bool> AutoRestockArchersEnabled = new();
@@ -370,6 +379,14 @@ namespace KingdomEnhancedMod
             AutoRestockFarmersTarget = new ConfigEntry<int> { Value = 15 };
             AutoRestockCatapultBarrelsTarget = new ConfigEntry<int> { Value = 15 };
             AutoRestockFireTowerAmmoTarget = new ConfigEntry<int> { Value = 15 };
+            AutoRestockNinjasLeftTarget.Value = 15;
+            AutoRestockNinjasRightTarget.Value = 15;
+            AutoRestockBerserkersLeftTarget.Value = 15;
+            AutoRestockBerserkersRightTarget.Value = 15;
+            AutoRestockCatapultBarrelsLeftTarget.Value = 15;
+            AutoRestockCatapultBarrelsRightTarget.Value = 15;
+            AutoRestockFireTowerAmmoLeftTarget.Value = 15;
+            AutoRestockFireTowerAmmoRightTarget.Value = 15;
         }
     }
 
@@ -392,6 +409,19 @@ namespace KingdomEnhancedMod
         internal static int LiveCount(int role) => (uint)role < Live.Length ? Live[role] : 0;
         internal static int StockCount(int role) => (uint)role < Stock.Length ? Stock[role] : 0;
         internal static int IncomingCount(int role) => role == 4 && (uint)role < Incoming.Length ? Incoming[role] : 0;
+        private static readonly int[] LeftStock = new int[6];
+        internal static int SideOf(PayableShop shop)
+            => shop.transform.position.x < Managers.Inst.kingdom.campfirePosition ? 0 : 1;
+        internal static int SideOfCached(IntPtr goPtr, IntPtr shopPtr)
+        {
+            var shop = _shops.FirstOrDefault(s => s.gameObject.Pointer == goPtr && s.Pointer == shopPtr);
+            return shop != null ? SideOf(shop) : -1;
+        }
+        internal static bool HasShop(int role, int side)
+            => _shops.Any(shop => ClassifyShop(shop) == role && SideOf(shop) == side);
+        internal static int LiveCount(int role, int side) => side == 1 ? LiveCount(role) : 0;
+        internal static int StockCount(int role, int side) => side == 0 ? LeftStock[role] : StockCount(role) - LeftStock[role];
+        internal static int IncomingCount(int role, int side) => side == 1 ? IncomingCount(role) : 0;
         internal static int ClassifyShop(PayableShop shop)
         {
             if(shop == null || shop.itemPrefab == null) return -1;
@@ -409,7 +439,12 @@ namespace KingdomEnhancedMod
         {
             HookCalls++;
             int r=ClassifyShop(shop);
-            if(r>=0) { Stock[r]++; _version++; }
+            if (r >= 0)
+            {
+                Stock[r]++;
+                if (SideOf(shop) == 0) LeftStock[r]++;
+                _version++;
+            }
         }
 
         internal static void SetLive(int role, int v) { Live[role] = v; _version++; }
@@ -418,7 +453,7 @@ namespace KingdomEnhancedMod
 
         internal static void ResetCounts()
         {
-            Array.Clear(Live); Array.Clear(Stock); Array.Clear(Incoming);
+            Array.Clear(Live); Array.Clear(Stock); Array.Clear(Incoming); Array.Clear(LeftStock);
             RefreshResult = true; _version = 0; _shops.Clear();
             RefreshCalls = ResetCalls = HookCalls = 0;
             OnRefresh = null;
@@ -433,6 +468,7 @@ namespace KingdomEnhancedMod
     {
         internal static readonly int[] Native = new int[8];
         internal static readonly int[] Counts = new int[8];
+        private static readonly int[] NativeLeft = new int[8], PublishedLeft = new int[8];
         internal static readonly Dictionary<Payable,int> Local = new();
         internal static readonly List<Payable> Targets6 = new();
         internal static readonly List<Payable> Targets7 = new();
@@ -445,6 +481,22 @@ namespace KingdomEnhancedMod
         internal static bool IsReady => Ready;
         internal static bool ClientUnavailable => Unavailable;
         internal static int Count(int role) => role == 6 || role == 7 ? Counts[role] : 0;
+        internal static int Count(int role, int side) => side == 0 ? PublishedLeft[role] : Counts[role] - PublishedLeft[role];
+        internal static int SideOf(Payable payable)
+            => payable.transform.position.x < Managers.Inst.kingdom.campfirePosition ? 0 : 1;
+        internal static int SideOfCached(IntPtr goPtr, int goId, IntPtr payablePtr)
+        {
+            var target = Targets6.Concat(Targets7).FirstOrDefault(p =>
+                p.gameObject.Pointer == goPtr && p.gameObject.GetInstanceID() == goId && p.Pointer == payablePtr);
+            return target != null ? SideOf(target) : -1;
+        }
+        internal static bool HasSite(int role, int side)
+            => (role == 6 ? Targets6 : Targets7).Any(target => SideOf(target) == side);
+        internal static void RecordPurchase(int role, Payable payable)
+        {
+            Native[role]++;
+            if (SideOf(payable) == 0) NativeLeft[role]++;
+        }
         internal static void GetPayables(int role, List<Payable> output)
         {
             GetPayablesCalls++;
@@ -469,7 +521,12 @@ namespace KingdomEnhancedMod
             if(!enabled || !RefreshResult) return false;
             bool moved = false;
             for(int role=6;role<=7;role++)
-                if(Counts[role] != Native[role]) { Counts[role] = Native[role]; moved = true; }
+            {
+                if (Counts[role] == Native[role] && PublishedLeft[role] == NativeLeft[role]) continue;
+                Counts[role] = Native[role];
+                PublishedLeft[role] = NativeLeft[role];
+                moved = true;
+            }
             if(moved) _version++;
             return true;
         }
@@ -481,7 +538,7 @@ namespace KingdomEnhancedMod
 
         internal static void ResetAmmo()
         {
-            Array.Clear(Native); Array.Clear(Counts); Local.Clear();
+            Array.Clear(Native); Array.Clear(Counts); Array.Clear(NativeLeft); Array.Clear(PublishedLeft); Local.Clear();
             Targets6.Clear(); Targets7.Clear();
             Ready = true; Unavailable = false; RefreshResult = true; LastForce = false;
             RefreshCalls = ForceCalls = GetPayablesCalls = 0; _version = 0;
@@ -498,6 +555,8 @@ namespace KingdomEnhancedMod
         internal static readonly List<float> ReserveTimes = new();
         internal static readonly Queue<GameObject> Actors = new();
         internal static int ReserveCalls, PlaceCalls;
+        internal static bool OnlyFarmAssistants;
+        internal static readonly List<bool> AllowSecondBusyBorrow = new();
         internal static bool FailReserve, FailPlace;
         internal static bool InvalidLease, FreezeMovement, MoveThrows;
         internal static Banker MainBanker;
@@ -514,13 +573,15 @@ namespace KingdomEnhancedMod
             && Managers.Inst?.game?.state == Game.State.Playing
             && banker.gameObject.activeInHierarchy && banker.transform.IsChildOf(Managers.Inst.world.gameLayer);
 
-        internal static bool TryReserveForRestock(out int index, out GameObject actor)
+        internal static bool TryReserveForRestock(out int index, out GameObject actor, bool allowSecondBusyBorrow = true)
         {
             ReserveCalls++;
             ReserveTimes.Add(Time.time);
+            AllowSecondBusyBorrow.Add(allowSecondBusyBorrow);
             index = -1; actor = null;
             if (FailReserve || Actors.Count == 0 || Active.Count>=2 || !IsCurrentRestockBanker(MainBanker)) return false;
             if (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasClientCaughtUp) return false;
+            if (OnlyFarmAssistants && Active.Count >= 1 && !allowSecondBusyBorrow) return false;
             while (Actors.Count > 0 && !Actors.Peek().transform.IsChildOf(Managers.Inst.world.gameLayer)) Actors.Dequeue();
             if (Actors.Count == 0) return false;
             actor = Actors.Dequeue();
@@ -588,6 +649,7 @@ namespace KingdomEnhancedMod
         {
             Active.Clear(); Releases.Clear(); ReserveTimes.Clear(); Actors.Clear();
             ReserveCalls = PlaceCalls = 0; FailReserve = FailPlace = false;
+            OnlyFarmAssistants = false; AllowSecondBusyBorrow.Clear();
             MoveCalls=HomeTeleports=MaxActive=0; InvalidLease=FreezeMovement=MoveThrows=false;
             MainBanker=null; Homes.Clear(); Moves.Clear();
             OnReserve = OnPlace = OnMove = null;

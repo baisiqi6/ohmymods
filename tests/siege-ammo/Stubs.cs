@@ -73,9 +73,12 @@ namespace UnityEngine
             => gameObject != null ? gameObject.GetComponent<T>() : null;
     }
 
+    public struct Vector3 { public float x; }
+
     public class Transform : Component
     {
         public Transform parent;
+        public Vector3 position;
         public bool IsChildOf(Transform t)
         {
             for (Transform cur = this; cur != null; cur = cur.parent)
@@ -127,6 +130,7 @@ public class World
 
 public class Kingdom
 {
+    public float campfirePosition;
     public IntPtr Pointer;
 }
 
@@ -177,6 +181,7 @@ public class OilBarrel : UnityEngine.Component { }
 
 public class FireTower : UnityEngine.Component, IPayableComponentOwner
 {
+    public int _side;
     IntPtr IPayableComponentOwner.Pointer => Pointer;
     private int _jars;
     public int JarReads;
@@ -203,6 +208,7 @@ public class RollableOilBarrel : UnityEngine.Component
 
 public class PayableWorkshopBarrel : Payable
 {
+    public Side side;
     private PayableWorkshop _counterpart;
     public int CounterpartReads;
     public bool ThrowOnCounterpartRead;
@@ -311,3 +317,5 @@ public static class Fabric
         return component;
     }
 }
+
+public enum Side { None, Left, Right }

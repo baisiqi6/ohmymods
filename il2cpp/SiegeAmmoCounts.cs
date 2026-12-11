@@ -44,7 +44,10 @@ internal static class SiegeAmmoCounts
 {
     internal const int RoleCatapultBarrel = 6;
     internal const int RoleFireTowerAmmo = 7;
-    private const int RoleCount = 8;
+    private const int SideLeft = 0, SideRight = 1;
+    private const int SideBucketCount = 4;
+
+    private static int SideIndex(int role, int side) => (role - RoleCatapultBarrel) * 2 + side;
 
     // 稳态弹药字段读取 + dirty 成员重读的共同节流窗口
     private const float ReadInterval = 0.5f;
@@ -62,12 +65,19 @@ internal static class SiegeAmmoCounts
         internal IntPtr GoPtr;
         internal int GoId;
         internal int Role;
-        internal int IslandCount;
+        internal int Side = -1;
         internal PayableWorkshopBarrel Site;  // role6：运输/队列站点
         internal FireTower Tower;             // role7：火塔
         internal IntPtr ActorPtr;             // role7：火塔指针（防池化复用）
         internal int ActorId;
         internal int Count;                   // 最近一次采样的本地未用弹药
+    }
+
+    private struct CatapultStock
+    {
+        internal int Count;
+        internal int Side;
+        internal bool SharedAcrossSides;
     }
 
     // === 状态（Unity 主线程；无锁） ===
@@ -76,10 +86,12 @@ internal static class SiegeAmmoCounts
     private static readonly Dictionary<IntPtr, Payable> _pending = new Dictionary<IntPtr, Payable>();
     private static readonly HashSet<IntPtr> _registered = new HashSet<IntPtr>();
     private static readonly HashSet<IntPtr> _seenBarrels = new HashSet<IntPtr>();
-    private static readonly HashSet<IntPtr> _seenCatapults = new HashSet<IntPtr>();
+    private static readonly Dictionary<IntPtr, CatapultStock> _catapultStock = new Dictionary<IntPtr, CatapultStock>();
     private static readonly List<IntPtr> _scratch = new List<IntPtr>();
-    private static readonly int[] _counts = new int[RoleCount];
-    private static readonly int[] _published = new int[RoleCount];
+    private static readonly int[] _counts = new int[SideBucketCount];
+    private static readonly int[] _published = new int[SideBucketCount];
+
+    private static readonly bool[] _hasSite = new bool[SideBucketCount];
 
     private static Managers _managers;
     private static Transform _gameLayer;
@@ -98,8 +110,34 @@ internal static class SiegeAmmoCounts
     // === 公共 API（严格 contract） ===
 
     /// <summary>role6/role7 的全岛真实未用弹药；未就绪或其它 role 返回 0。</summary>
-    internal static int Count(int role)
-        => IsReady && (role == RoleCatapultBarrel || role == RoleFireTowerAmmo) ? _counts[role] : 0;
+    internal static int Count(int role) => Count(role, SideLeft) + Count(role, SideRight);
+
+    private static bool ValidSide(int role, int side)
+        => (role == RoleCatapultBarrel || role == RoleFireTowerAmmo) && (uint)side <= SideRight;
+
+    internal static int Count(int role, int side)
+        => IsReady && ValidSide(role, side) ? _counts[SideIndex(role, side)] : 0;
+
+    internal static bool HasSite(int role, int side)
+        => IsReady && ValidSide(role, side) && _hasSite[SideIndex(role, side)];
+
+    internal static int SideOf(Payable payable)
+    {
+#if IL2CPP
+        if (!IsReady || !Il2CppFastRead.IsLive(payable)) return -1;
+        var go = payable.gameObject;
+        return Il2CppFastRead.IsLive(go) ? SideOfCached(go.Pointer, Il2CppFastRead.InstanceId(go), payable.Pointer) : -1;
+#else
+        if (!IsReady || payable == null) return -1;
+        var go = payable.gameObject;
+        return go != null ? SideOfCached(go.Pointer, go.GetInstanceID(), payable.Pointer) : -1;
+#endif
+    }
+
+    internal static int SideOfCached(IntPtr goPtr, int goId, IntPtr payablePtr)
+        => IsReady && goPtr != IntPtr.Zero && _byGoPtr.TryGetValue(goPtr, out var target)
+            && target.GoId == goId && target.Payable.Pointer == payablePtr
+            ? target.Side : -1;
 
     /// <summary>
     /// clear/fill 当前世界已缓存的有效目标（复核 active/owner/指针·实例 ID/context），
@@ -280,7 +318,7 @@ internal static class SiegeAmmoCounts
             {
                 _nextRead = now + ReadInterval;
                 FlushPending();
-                bool stable = Sample();          // 有目标身份失效 = 本轮快照不可发布
+                bool stable = Sample(kingdom.campfirePosition);          // 有目标身份失效 = 本轮快照不可发布
                 if (stable)
                 {
                     Publish();
@@ -289,7 +327,7 @@ internal static class SiegeAmmoCounts
                     {
                         _snapshotLogged = true;
                         try { KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[SiegeAmmoCounts] ready=true sites=" + _targets.Count
-                            + " barrels=" + _counts[RoleCatapultBarrel] + " fireJars=" + _counts[RoleFireTowerAmmo]); } catch { }
+                            + " barrels=" + Count(RoleCatapultBarrel) + " fireJars=" + Count(RoleFireTowerAmmo)); } catch { }
                     }
                 }
                 else
@@ -339,7 +377,7 @@ internal static class SiegeAmmoCounts
         _registered.Clear();
         _targets.Clear();
         _byGoPtr.Clear();
-        Array.Clear(_counts, 0, RoleCount);
+        Array.Clear(_counts, 0, _counts.Length);
         _memberRevision++;
 
         PayableManager registry = _managers != null ? _managers.payables : null;
@@ -450,33 +488,40 @@ internal static class SiegeAmmoCounts
     // === 采样：只读缓存目标的少量弹药字段 ===
 
     /// <summary>返回 false = 存在身份失效目标（本轮不得发布）；目标会先移出缓存再请求有界重建。</summary>
-    private static bool Sample()
+    private static bool Sample(float campX)
     {
         _seenBarrels.Clear();
-        _seenCatapults.Clear();
-        int barrels = 0, towers = 0;
+        _catapultStock.Clear();
+        Array.Clear(_counts, 0, _counts.Length);
+        Array.Clear(_hasSite, 0, _hasSite.Length);
         bool stable = true;
         for (int i = _targets.Count - 1; i >= 0; i--)
         {
             Target target = _targets[i];
-            int count;
-            if (!TrySample(target, out count))
+            if (!TrySample(target, campX, out int side, out int local, out int owned))
             {
                 RemoveTarget(target);
                 stable = false;
                 continue;
             }
-            target.Count = count;
-            if (target.Role == RoleCatapultBarrel) barrels += target.IslandCount; else towers += count;
+            if (target.Side != side) _memberRevision++;
+            target.Side = side;
+            target.Count = local;
+            int bucket = SideIndex(target.Role, side);
+            _hasSite[bucket] = true;
+            _counts[bucket] += owned;
         }
-        _counts[RoleCatapultBarrel] = barrels;
-        _counts[RoleFireTowerAmmo] = towers;
+        foreach (CatapultStock stock in _catapultStock.Values)
+            _counts[SideIndex(RoleCatapultBarrel, stock.Side)] += stock.Count;
         return stable;
     }
 
-    private static bool TrySample(Target target, out int count)
+    private static int PositionSide(float x, float campX) => x < campX ? SideLeft : SideRight;
+
+    private static bool TrySample(Target target, float campX, out int side, out int count, out int owned)
     {
-        count = 0;
+        side = -1;
+        count = owned = 0;
         GameObject go = target.Go;
 #if IL2CPP
         if (!Il2CppFastRead.IsLive(target.Payable) || !Il2CppFastRead.IsLive(go)) return false;
@@ -500,16 +545,20 @@ internal static class SiegeAmmoCounts
 
         if (target.Role == RoleCatapultBarrel)
         {
-            var site = target.Payable.TryCast<PayableWorkshopBarrel>();
+            var site = target.Site;
 #if IL2CPP
             if (!Il2CppFastRead.IsLive(site)) return false;
-            if (!Il2CppFastRead.IsLive(site.catapultCounterpart)) return false;           // 对口链路断了
+            var counterpart = site.catapultCounterpart;
+            if (!Il2CppFastRead.IsLive(counterpart)) return false;
 #else
             if (site == null) return false;
-            if (site.catapultCounterpart == null) return false;           // 对口链路断了
+            var counterpart = site.catapultCounterpart;
+            if (counterpart == null) return false;
 #endif
-            count = SiteAmmo(site, out int uniqueCount);
-            target.IslandCount = uniqueCount;
+            Side native = site.side;
+            side = native == Side.Left ? SideLeft : native == Side.Right ? SideRight : PositionSide(t.position.x, campX);
+            owned = CountTransport(site);
+            count = owned + SampleCatapult(counterpart.catapult, side, campX);
             return true;
         }
 
@@ -526,41 +575,35 @@ internal static class SiegeAmmoCounts
 #else
         if (component == null || !OwnsTower(component, tower)) return false;
 #endif
-        count = Math.Max(0, tower._fireJarsActiveNum);   // 唯一真值：_projectile 只是 spoon 预览
+        int towerSide = tower._side;
+        side = towerSide == -1 ? SideLeft : towerSide == 1 ? SideRight : PositionSide(t.position.x, campX);
+        count = owned = Math.Max(0, tower._fireJarsActiveNum); // _projectile 只是 spoon 预览
         return true;
     }
 
-    /// <summary>
-    /// 站点本地未用弹药 = 存活投石车的队列 + spoon 上那一发 + 归属本站点的活跃运输桶。
-    /// 投石车无效（未建/被毁待重建）时不放弃站点：运输桶仍按归属计数，队列/装填为 0。
-    /// </summary>
-    private static int SiteAmmo(PayableWorkshopBarrel site, out int uniqueCount)
+    // A site sees its catapult's whole queue locally. The island counts it only
+    // once, using the vehicle's position only when its sites span both sides.
+    private static int SampleCatapult(Catapult catapult, int siteSide, float campX)
     {
-        uniqueCount = 0;
-#if IL2CPP
-        if (!Il2CppFastRead.IsLive(site)) return 0;
-#else
-        if (site == null) return 0;
-#endif
-        PayableWorkshop counterpart = site.catapultCounterpart;
-#if IL2CPP
-        Catapult catapult = Il2CppFastRead.IsLive(counterpart) ? counterpart.catapult : null;
-#else
-        Catapult catapult = counterpart != null ? counterpart.catapult : null;
-#endif
-        int count = 0;
-        if (LiveCatapult(catapult))
+        if (!LiveCatapult(catapult)) return 0; // 未建/被毁仍保留运输中弹药
+        IntPtr ptr = catapult.Pointer;
+        if (!_catapultStock.TryGetValue(ptr, out CatapultStock stock))
         {
-            count += Math.Max(0, catapult.queuedOilBarrels);
-            if (CountsLoadedBarrel(catapult)) count++;
+            stock.Side = siteSide;
+            stock.Count = Math.Max(0, catapult.queuedOilBarrels) + (CountsLoadedBarrel(catapult) ? 1 : 0);
+            _catapultStock.Add(ptr, stock);
         }
-        int transport = CountTransport(site);
+        else if (!stock.SharedAcrossSides && stock.Side != siteSide)
+        {
 #if IL2CPP
-        uniqueCount = transport + (Il2CppFastRead.IsLive(catapult) && _seenCatapults.Add(catapult.Pointer) ? count : 0);
+            stock.Side = PositionSide(Il2CppFastRead.ComponentPosition(catapult).x, campX);
 #else
-        uniqueCount = transport + (catapult != null && _seenCatapults.Add(catapult.Pointer) ? count : 0);
+            stock.Side = PositionSide(catapult.transform.position.x, campX);
 #endif
-        return count + transport;
+            stock.SharedAcrossSides = true;
+            _catapultStock[ptr] = stock;
+        }
+        return stock.Count;
     }
 
     private static bool LiveCatapult(Catapult catapult)
@@ -748,7 +791,7 @@ internal static class SiegeAmmoCounts
     private static void Publish()
     {
         bool changed = _publishedRevision != _memberRevision;
-        for (int r = 0; r < RoleCount; r++)
+        for (int r = 0; r < _counts.Length; r++)
         {
             if (_published[r] == _counts[r]) continue;
             _published[r] = _counts[r];
@@ -779,14 +822,16 @@ internal static class SiegeAmmoCounts
         _byGoPtr.Clear();
         _pending.Clear();
         _registered.Clear();
-        Array.Clear(_counts, 0, RoleCount);
+        Array.Clear(_hasSite, 0, _hasSite.Length);
+        _catapultStock.Clear();
+        Array.Clear(_counts, 0, _counts.Length);
         _memberRevision++;
     }
 
     private static void Clear()
     {
         bool hadSnapshot = IsReady || _hasContext || _targets.Count != 0
-            || _published[RoleCatapultBarrel] != 0 || _published[RoleFireTowerAmmo] != 0;
+            || _published[0] != 0 || _published[1] != 0 || _published[2] != 0 || _published[3] != 0;
         ClearTargets();
         _managers = null;
         _gameLayer = null;
@@ -802,7 +847,7 @@ internal static class SiegeAmmoCounts
         IsReady = false;
         if (hadSnapshot)
         {
-            Array.Clear(_published, 0, RoleCount);
+            Array.Clear(_published, 0, _published.Length);
             _publishedRevision = _memberRevision;
             Version++;
         }

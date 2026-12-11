@@ -24,6 +24,49 @@ namespace SiegeAmmoTests
                 Eq(SiegeAmmoCounts.CountAt(a.Payable), 4, "first local target");
                 Eq(SiegeAmmoCounts.CountAt(b.Payable), 4, "second local target");
             });
+            Run("sided_shared_catapult_and_tower_attribution", () =>
+            {
+                var e = new Env();
+                e.Kingdom.campfirePosition = 10f;
+                var left = e.MakeSite("left");
+                var right = e.MakeSite("right");
+                left.Payable.side = Side.Left;
+                left.Go.transform.position.x = 20f;
+                right.Go.transform.position.x = 10f;
+                right.Counterpart.catapult = left.Catapult;
+                left.Catapult.transform.position.x = 12f;
+                left.Catapult.queuedOilBarrels = 4;
+                e.LoadOil(left); // 3 queued + 1 loaded, both follow the shared car
+                e.MakeBarrel(left);
+                e.MakeBarrel(right);
+                var tower = e.MakeTower(jars: 3);
+                tower.Tower._side = -1;
+                tower.Go.transform.position.x = 20f;
+                Ok(e.Refresh(10f), "snapshot ready");
+                Eq(SiegeAmmoCounts.SideOf(left.Payable), 0, "native barrel side wins");
+                Eq(SiegeAmmoCounts.SideOfCached(left.Go.Pointer, left.Go.GetInstanceID(), left.Payable.Pointer), 0, "cached ammo side lookup");
+                Eq(SiegeAmmoCounts.SideOfCached(left.Go.Pointer, left.Go.GetInstanceID() + 1, left.Payable.Pointer), -1, "stale ammo instance id rejected");
+                Eq(SiegeAmmoCounts.SideOf(right.Payable), 1, "camp boundary right");
+                Eq(SiegeAmmoCounts.Count(6, 0), 1, "left only has its own transport");
+                Eq(SiegeAmmoCounts.Count(6, 1), 5, "shared queue plus right transport");
+                Eq(SiegeAmmoCounts.Count(6), 6, "whole island unchanged");
+                Eq(SiegeAmmoCounts.CountAt(left.Payable), 5, "local queue is still visible to both sites");
+                Ok(SiegeAmmoCounts.HasSite(7, 0) && !SiegeAmmoCounts.HasSite(7, 1), "native tower side");
+                Eq(SiegeAmmoCounts.Count(7, 0), 3, "tower jars counted");
+                var version = SiegeAmmoCounts.Version;
+                left.Catapult.transform.position.x = 9f;
+                tower.Tower._side = 0;
+                Ok(e.Refresh(11f), "side-only refresh");
+                Eq(SiegeAmmoCounts.Count(6, 0), 5, "shared inventory moves with the vehicle");
+                Eq(SiegeAmmoCounts.Count(6, 1), 1, "right transport does not move");
+                Eq(SiegeAmmoCounts.Count(7, 1), 3, "tower falls back to its position");
+                Ok(SiegeAmmoCounts.Version > version, "side changes publish despite equal island totals");
+                right.Payable.side = Side.Left;
+                left.Catapult.transform.position.x = 30f;
+                Ok(e.Refresh(12f), "same-side shared catapult");
+                Eq(SiegeAmmoCounts.Count(6, 0), 6, "same-side shared vehicle follows site side");
+                Eq(SiegeAmmoCounts.Count(6, 1), 0, "no duplicate on opposite wing");
+            });
             Run("missing_counterpart_defers_without_publishing_low_inventory", () =>
             {
                 var e = new Env(); var a = e.MakeSite("a"); e.MakeBarrel(a);
