@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../il2cpp/PatchDivine_GhostLeashHold.cs" Link="Production/PatchDivine_GhostLeashHold.cs" />
+  </ItemGroup>
+</Project>

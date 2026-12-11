@@ -6,101 +6,103 @@ using UnityEngine;
 
 namespace KingdomEnhancedMod;
 
-/// <summary>
-/// Native Greece ghosts (WarriorGhostLeaderGreece / WarriorGhostGreece) kill
-/// themselves once they get farther than _maxPlayerDistance from the summoner
-/// (StartDeathCountdown -> DespawnWhenTooFarAway) while their charge AI pushes
-/// them away from the campfire every second — a suicide loop that the expanded
-/// four-squad Cerberus summon made very visible. Norselands ghosts use the
-/// base-class countdown and are intentionally untouched.
-///
-/// Replace the distance execution with boundary holding + timed expiry:
-/// a supervisor coroutine ticks every 0.5s and pins the ghost with
-/// Mover.ForceStop + Mover.Pause(0.75f) once |dx| >= _maxPlayerDistance - 1.
-/// The pause outlasts the native 1s Charge goal cadence, so a pinned ghost
-/// never moves while its FSM keeps slashing/shooting; when the summoner gets
-/// back within range the pin stops and native charging resumes. Each ghost is
-/// KillUnit()ed 60s after its countdown starts so the Cerberus HasGhosts gate
-/// can never be locked forever by undying ghosts.
-/// </summary>
+internal enum GhostLeaderAction { FollowSummoner, ChaseEnemy, BlockEnemy }
+
+internal static class GhostFollowDecision
+{
+    internal const float MinFollowLeashDistance = 12f;
+    internal const float DefaultEnemyChaseDistance = 12f;
+    internal const float LeaderFollowOffset = 1f;
+    internal const float LeaderTickSeconds = 0.25f;
+    internal const float OrphanArcherFollowStopDistance = 2.5f;
+    internal const float OrphanArcherFollowOffset = 2.0f;
+
+    internal static GhostLeaderAction DetermineLeaderAction(
+        bool hasLiveEnemy, bool shouldBlock, float distToSummoner, float distToEnemy,
+        float maxPlayerDistance, float maxEnemyChaseDistance)
+    {
+        float chaseDistance = maxEnemyChaseDistance > 0f ? maxEnemyChaseDistance : DefaultEnemyChaseDistance;
+        if (!hasLiveEnemy || distToSummoner > Math.Max(maxPlayerDistance, MinFollowLeashDistance)
+            || distToEnemy > chaseDistance)
+            return GhostLeaderAction.FollowSummoner;
+
+        return shouldBlock ? GhostLeaderAction.BlockEnemy : GhostLeaderAction.ChaseEnemy;
+    }
+
+    internal static float ComputeLeaderFollowGoalX(float summonerX, float summonerScaleX)
+        => summonerX + (summonerScaleX >= 0f ? LeaderFollowOffset : -LeaderFollowOffset);
+
+    internal static bool ShouldOrphanArcherFollow(
+        bool hasLiveLeader, bool hasShootingTarget, bool isAlive, float distToSummoner)
+        => isAlive && !hasLiveLeader && !hasShootingTarget && distToSummoner > OrphanArcherFollowStopDistance;
+}
+
+/// <summary>Give Greek ghosts a timed lifetime in place of native distance despawn.</summary>
 public static class PatchDivine_GhostLeashHold
 {
     private const float TickSeconds = 0.5f;
-    private const float HoldMargin = 1f;
-    private const float HoldPauseSeconds = 0.75f;
     private const float LifetimeSeconds = 60f;
 
     private static bool _loggedFailure;
 
     internal static IEnumerator Supervise(
-        HelsGhost ghost,
-        float maxPlayerDistance,
-        Func<Mover> moverResolver,
-        string kind)
+        HelsGhost ghost, Func<Damageable> resolveDamageable, string kind, WarriorGhostGreece archer = null)
     {
         float expireAt = Time.time + LifetimeSeconds;
-        bool loggedHold = false;
-        bool loggedError = false;
         while (true)
         {
             yield return new WaitForSeconds(TickSeconds);
             try
             {
-                if (ghost == null || ghost.gameObject == null) yield break;
-
-                if (ghost.Summoner == null)
-                {
-                    if (!loggedError)
-                    {
-                        loggedError = true;
-                        KingdomEnhancedPlugin.Instance?.LogSource.LogError(
-                            "[GhostLeashHold] " + kind + " lost its Summoner; killing");
-                    }
-                    ghost.KillUnit();
+                if (ghost == null || ghost.gameObject == null || !ghost.gameObject.activeInHierarchy)
                     yield break;
+
+                Damageable damageable = resolveDamageable();
+                if (damageable != null && damageable.hitPoints <= 0) yield break;
+
+                Player summoner = ghost.Summoner;
+                if (summoner == null)
+                {
+                    KingdomEnhancedPlugin.Instance?.LogSource.LogError(
+                        "[GhostLeashHold] " + kind + " lost its Summoner; killing");
+                    break;
                 }
 
                 if (Time.time >= expireAt)
                 {
                     KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
-                        "[GhostLeashHold] " + kind + " expired after "
-                        + LifetimeSeconds + "s; killing");
-                    ghost.KillUnit();
-                    yield break;
+                        "[GhostLeashHold] " + kind + " expired after " + LifetimeSeconds + "s; killing");
+                    break;
                 }
 
-                float holdDistance = maxPlayerDistance - HoldMargin;
-                float dx = Mathf.Abs(
-                    ghost.transform.position.x - ghost.Summoner.transform.position.x);
-                if (dx >= holdDistance)
+                if (archer != null)
                 {
-                    Mover mover = moverResolver();
-                    if (mover != null && mover.gameObject != null)
+                    WarriorGhostLeader leader = archer._warriorGhostLeader;
+                    bool hasLiveLeader = leader != null && leader.gameObject != null
+                        && leader.gameObject.activeInHierarchy && leader.damageable != null
+                        && leader.damageable.hitPoints > 0;
+                    float dx = Mathf.Abs(archer.transform.position.x - summoner.transform.position.x);
+                    if (GhostFollowDecision.ShouldOrphanArcherFollow(
+                        hasLiveLeader, archer._shootingTarget != null, damageable != null, dx))
                     {
-                        mover.ForceStop();
-                        mover.Pause(HoldPauseSeconds);
-                        if (!loggedHold)
+                        Mover mover = archer._mover ?? archer.GetComponent<Mover>();
+                        if (mover != null)
                         {
-                            loggedHold = true;
-                            KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
-                                "[GhostLeashHold] " + kind + " holding at dx=" + dx
-                                + " (limit " + holdDistance + ")");
+                            mover.SetFacingMode(Mover.FacingMode.Ahead, null);
+                            mover.SetGoal(summoner.gameObject, archer._runSpeed,
+                                GhostFollowDecision.OrphanArcherFollowOffset, Mover.OffsetMode.Distance);
                         }
                     }
                 }
             }
             catch (Exception e)
             {
-                if (!loggedError)
-                {
-                    loggedError = true;
-                    KingdomEnhancedPlugin.Instance?.LogSource.LogError(
-                        "[GhostLeashHold] " + kind + " supervision failed: " + e);
-                }
-                if (ghost != null) ghost.KillUnit();
-                yield break;
+                LogFailure(kind + " supervision failed", e);
+                break;
             }
         }
+
+        if (ghost != null) ghost.KillUnit();
     }
 
     internal static void LogFailure(string message, Exception exception)
@@ -124,26 +126,15 @@ public static class WarriorGhostLeaderGreece_StartDeathCountdown_LeashHold_Patch
         try
         {
             __instance.StartCoroutine(PatchDivine_GhostLeashHold.Supervise(
-                __instance,
-                __instance._maxPlayerDistance,
-                () => ResolveMover(__instance),
-                "leader").WrapToIl2Cpp());
+                __instance, () => __instance.damageable, "leader").WrapToIl2Cpp());
             return false;
         }
         catch (Exception e)
         {
-            // Never leave a ghost without any death countdown: fall back to the
-            // native leash execution rather than risking an immortal ghost.
+            // Retain the native distance despawn if the replacement countdown cannot start.
             PatchDivine_GhostLeashHold.LogFailure("leader supervision start failed", e);
             return true;
         }
-    }
-
-    private static Mover ResolveMover(WarriorGhostLeaderGreece ghost)
-    {
-        Mover mover = ghost._mover;
-        if (mover == null) mover = ghost.GetComponent<Mover>();
-        return mover;
     }
 }
 
@@ -158,25 +149,99 @@ public static class WarriorGhostGreece_StartDeathCountdown_LeashHold_Patch
         try
         {
             __instance.StartCoroutine(PatchDivine_GhostLeashHold.Supervise(
-                __instance,
-                __instance._maxPlayerDistance,
-                () => ResolveMover(__instance),
-                "archer").WrapToIl2Cpp());
+                __instance, () => __instance._damageable, "archer", __instance).WrapToIl2Cpp());
             return false;
         }
         catch (Exception e)
         {
-            // Never leave a ghost without any death countdown: fall back to the
-            // native leash execution rather than risking an immortal ghost.
             PatchDivine_GhostLeashHold.LogFailure("archer supervision start failed", e);
             return true;
         }
     }
+}
 
-    private static Mover ResolveMover(WarriorGhostGreece ghost)
+// The Greece leader's ShouldFollowPlayer and ShouldCharge share native addresses.
+// Use the unique Charge iterator entry point for the follow and combat decisions.
+[HarmonyPatch(typeof(WarriorGhostLeaderGreece._Charge_d__6),
+    nameof(WarriorGhostLeaderGreece._Charge_d__6.MoveNext))]
+public static class WarriorGhostLeaderGreece_ChargeMoveNext_Follow_Patch
+{
+    [HarmonyPrefix]
+    public static bool Prefix(WarriorGhostLeaderGreece._Charge_d__6 __instance, ref bool __result)
     {
-        Mover mover = ghost._mover;
-        if (mover == null) mover = ghost.GetComponent<Mover>();
-        return mover;
+        if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth) return true;
+        try
+        {
+            if (__instance == null || __instance.__1__state < 0 || __instance.__1__state > 1) return true;
+            WarriorGhostLeaderGreece leader = __instance.__4__this;
+            if (leader == null || leader.damageable == null || leader.damageable.hitPoints <= 0) return true;
+            Player summoner = leader.Summoner;
+            if (summoner == null) return true;
+            Mover mover = leader._mover ?? leader.GetComponent<Mover>();
+            if (mover == null) return true;
+
+            Damageable enemy = leader._enemy;
+            bool shouldBlock = IsLiveEnemy(enemy) && leader.ShouldBlock();
+            // ShouldBlock can replace the current enemy with the scanner's closest target.
+            enemy = leader._enemy;
+            bool hasLiveEnemy = IsLiveEnemy(enemy);
+            float leaderX = leader.transform.position.x;
+            float distToSummoner = Mathf.Abs(leaderX - summoner.transform.position.x);
+            float distToEnemy = hasLiveEnemy ? Mathf.Abs(enemy.transform.position.x - leaderX) : float.PositiveInfinity;
+            var action = GhostFollowDecision.DetermineLeaderAction(hasLiveEnemy, shouldBlock, distToSummoner,
+                distToEnemy, leader._maxPlayerDistance, leader._maxEnemyChaseDistance);
+
+            switch (action)
+            {
+                case GhostLeaderAction.FollowSummoner:
+                    StopBlockingIfActive(leader);
+                    mover.SetFacingMode(Mover.FacingMode.Ahead, null);
+                    float goalX = GhostFollowDecision.ComputeLeaderFollowGoalX(
+                        summoner.transform.position.x, summoner.transform.localScale.x);
+                    mover.SetGoal(goalX, leader._runSpeed);
+                    break;
+                case GhostLeaderAction.BlockEnemy:
+                    mover.SetFacingMode(Mover.FacingMode.Target, enemy.gameObject);
+                    leader.Block();
+                    break;
+                case GhostLeaderAction.ChaseEnemy:
+                    mover.SetFacingMode(Mover.FacingMode.Target, enemy.gameObject);
+                    StopBlockingIfActive(leader);
+                    mover.SetGoal(enemy.gameObject, leader._runSpeed, 0f);
+                    break;
+            }
+
+            __instance.__2__current = StateMachine.WaitForSeconds(GhostFollowDecision.LeaderTickSeconds);
+            __instance.__1__state = 1;
+            __result = true;
+            return false;
+        }
+        catch (Exception e)
+        {
+            PatchDivine_GhostLeashHold.LogFailure("leader follow tick failed", e);
+            return true;
+        }
+    }
+
+    private static bool IsLiveEnemy(Damageable enemy)
+        => enemy != null && enemy.gameObject != null && enemy.gameObject.activeInHierarchy && enemy.hitPoints > 0;
+
+    private static void StopBlockingIfActive(WarriorGhostLeaderGreece leader)
+    {
+        if (leader._animator != null && leader._animator.GetBool(WarriorGhostLeader.APBlock))
+            leader.StopBlocking();
+    }
+}
+
+// The Greece archer's unique ShouldCharge lets the native FollowKnight and Shoot states run.
+[HarmonyPatch(typeof(WarriorGhostGreece), nameof(WarriorGhostGreece.ShouldCharge))]
+public static class WarriorGhostGreece_ShouldCharge_Follow_Patch
+{
+    [HarmonyPrefix]
+    public static bool Prefix(ref bool __result)
+    {
+        if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth) return true;
+        __result = false;
+        return false;
     }
 }

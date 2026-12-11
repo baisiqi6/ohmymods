@@ -2691,7 +2691,7 @@ internal static class ArtifactChecks
         var registration = FindNestedType(reader, installer, "Registration");
         var registrationConstructor = registration.IsNil ? default : reader.GetTypeDefinition(registration)
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
-        int expectedOwnerCount = hasLurkerHooks ? 329 : 318;
+        int expectedOwnerCount = hasLurkerHooks ? 331 : 320;
         Checks.Check(!registrationConstructor.IsNil && instructions.Count(i => i.OpCode == OpCodes.Newobj
                 && i.OperandToken == MetadataTokens.GetToken(registrationConstructor)) == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
@@ -2714,6 +2714,8 @@ internal static class ArtifactChecks
             ("PatchDivine_OtherArtefactCooldown", 2, false),
             ("WarriorGhostLeaderGreece_StartDeathCountdown_LeashHold_Patch", 1, false),
             ("WarriorGhostGreece_StartDeathCountdown_LeashHold_Patch", 1, false),
+            ("WarriorGhostLeaderGreece_ChargeMoveNext_Follow_Patch", 1, false),
+            ("WarriorGhostGreece_ShouldCharge_Follow_Patch", 1, false),
             ("PatchRoles_ArcherEarlyRetreat", 1, false),
             ("ArcherEarlyRetreatOnDisable", 1, false),
             ("ArcherEarlyRetreatOnEnable", 1, false),

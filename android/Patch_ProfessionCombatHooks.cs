@@ -165,6 +165,8 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchDivine_OtherArtefactCooldown", throwOnError: true), expectedTargets: 2),
             new Registration(assembly.GetType("KingdomEnhancedMod.WarriorGhostLeaderGreece_StartDeathCountdown_LeashHold_Patch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.WarriorGhostGreece_StartDeathCountdown_LeashHold_Patch", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.WarriorGhostLeaderGreece_ChargeMoveNext_Follow_Patch", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.WarriorGhostGreece_ShouldCharge_Follow_Patch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_ArcherEarlyRetreat", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.ArcherEarlyRetreatOnDisable", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.ArcherEarlyRetreatOnEnable", throwOnError: true)),

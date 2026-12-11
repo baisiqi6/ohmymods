@@ -1788,8 +1788,13 @@ public static class PatchWorld_FleetBoatFormation
     }
 
 #if KTC_GAME_248 || KTC_GAME_250
+    private static Buffable ResolveBuffable(Archer archer)
+        => archer == null ? null : (archer.Buffable ?? archer._buffable);
+
     private static void ApplyFormationBuffs(Formation formation, Archer archer)
     {
+        Buffable buffable = ResolveBuffable(archer);
+        if (buffable == null) return;
         var buffs = formation?.currentFormationBuffs;
         if (buffs == null) return;
         for (int i = 0; i < buffs.Count; i++)
@@ -1797,7 +1802,7 @@ public static class PatchWorld_FleetBoatFormation
             try
             {
                 BuffData buff = buffs[i];
-                if (buff != null) archer.ActivateBuff(buff);
+                if (buff != null) buffable.ActivateBuff(buff);
             }
             catch (Exception e) { LogFailureOnce("row-buff-apply", e); }
         }
@@ -1805,6 +1810,8 @@ public static class PatchWorld_FleetBoatFormation
 
     private static void DeactivateFormationBuffs(Formation formation, Archer archer)
     {
+        Buffable buffable = ResolveBuffable(archer);
+        if (buffable == null) return;
         var buffs = formation?.currentFormationBuffs;
         if (buffs == null) return;
         for (int i = 0; i < buffs.Count; i++)
@@ -1812,7 +1819,8 @@ public static class PatchWorld_FleetBoatFormation
             try
             {
                 BuffData buff = buffs[i];
-                if (buff != null) archer.DeactivateBuff(buff.BuffType);
+                if (buff != null && buffable.IsBuffActive(buff.BuffType))
+                    buffable.DeactivateBuff(buff.BuffType);
             }
             catch (Exception e) { LogFailureOnce("row-buff-remove", e); }
         }
@@ -1839,9 +1847,14 @@ public static class PatchWorld_FleetBoatFormation
     {
         if (pending.RebuildBuffTypes == null || archer.GetFormation() != null
             || !SameRowLife(archer, pending.Lease, pending.Family)) return;
+        Buffable buffable = ResolveBuffable(archer);
+        if (buffable == null) return;
         foreach (BuffType type in pending.RebuildBuffTypes)
         {
-            try { archer.DeactivateBuff(type); }
+            try
+            {
+                if (buffable.IsBuffActive(type)) buffable.DeactivateBuff(type);
+            }
             catch (Exception e) { LogFailureOnce("row-buff-remove", e); }
         }
     }
