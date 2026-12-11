@@ -97,6 +97,13 @@ internal static class PatchEconomy_TaxCollection
         BankAssistantCoordinator.TaxCollectionResetHook = Reset;
     }
 
+    internal static void Uninstall()
+    {
+        BankAssistantCoordinator.TaxCollectionTickHook = null;
+        BankAssistantCoordinator.TaxCollectionResetHook = null;
+        Reset(false);
+    }
+
     // Restock already ticked before this hook. Tax discovery is driven by wallet writes.
     private static void Tick(Banker banker, Managers managers, bool _)
     {
@@ -887,8 +894,10 @@ internal static class PatchEconomy_TaxCollection
         private const int CoinPixels = 12;
         private static readonly Slot[] Pool = new Slot[24];
         private static Sprite _sprite;
+#if !ANDROID
         private static Material _material;
         private static bool _materialResolved;
+#endif
         private static int _activeCount;
 
         private sealed class Slot
@@ -1046,6 +1055,9 @@ internal static class PatchEconomy_TaxCollection
 
         private static Material ResolveMaterial()
         {
+#if ANDROID
+            return null;
+#else
             if (_materialResolved) return _material;
             _materialResolved = true;
             try
@@ -1055,6 +1067,7 @@ internal static class PatchEconomy_TaxCollection
             }
             catch (Exception) { _material = null; }
             return _material;
+#endif
         }
     }
 }

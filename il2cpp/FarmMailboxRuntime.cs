@@ -1,4 +1,3 @@
-#if !ANDROID
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -821,4 +820,3 @@ public sealed class FarmMailboxPayOwner : MonoBehaviour
     public bool IsLocked(Player player, IntPtr reason) => FarmMailboxRuntime.IsLocked(Pointer, player, reason);
     public void OnDisable() => FarmMailboxRuntime.OnOwnerDisabled(Pointer);
 }
-#endif

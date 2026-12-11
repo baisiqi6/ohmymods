@@ -29,6 +29,7 @@ public sealed class Probe : MelonMod
 #endif
    static () => KingdomEnhancedMod.PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged(null, EventArgs.Empty));
   KingdomEnhancedMod.WorldEntityRegistry.Install();
+  KingdomEnhancedMod.PatchEconomy_TaxCollection.Install();
   KingdomEnhancedMod.CombatTargetLife.Initialize();
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = KingdomEnhancedMod.HeroArcherVisuals.RecordPrepareWindow;
   // Paid save/life protection stays installed independently of career toggles and panel visibility.
@@ -41,7 +42,7 @@ public sealed class Probe : MelonMod
     throw new InvalidOperationException("Expected " + owner.ExpectedTargets + " targets for " + owner.Owner.FullName);
   }
   LoggerInstance.Msg("ANDROID_PROFESSION_COMBAT_REGISTERED owners="+professionOwners.Length+" sharedSource=true");
-  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus");
+  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax");
   LoggerInstance.Msg("ANDROID_REGISTRATION autoPatchDisabled="+MelonAssembly.HarmonyDontPatchAll);
   if(!MelonAssembly.HarmonyDontPatchAll)throw new InvalidOperationException("Android assembly must disable automatic patch scanning");
   var crownAwake=AccessTools.Method(typeof(Il2Cpp.CrownStealer),"Awake",Type.EmptyTypes)??throw new MissingMethodException("CrownStealer.Awake()");
@@ -290,11 +291,13 @@ public sealed class Probe : MelonMod
  }
  public override void OnDeinitializeMelon()
  {
-  // Clear platform callbacks, roster caches and transient fleet reservations.
+  // Clear platform callbacks, roster caches and transient fleet/mailbox/tax state.
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = null;
+  KingdomEnhancedMod.PatchEconomy_TaxCollection.Uninstall();
   KingdomEnhancedMod.PopulationCounts.Reset();
   KingdomEnhancedMod.WorldEntityRegistry.ResetForWorldChange();
   KingdomEnhancedMod.FleetGreekSquads.Clear();
+  KingdomEnhancedMod.FarmMailboxRuntime.Clear("deinitialize");
  }
  private void PatchStamina(Type targetType,string name,Type patchType,string before,string after,string finish=null)
  {
@@ -316,6 +319,7 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.PatchEconomy_Banker.TickOwnedProfiles();
   KingdomEnhancedMod.BankAssistantCoordinator.TickPendingCleanup();
   KingdomEnhancedMod.CoinCourierTeleportFx.Tick(Time.deltaTime);
+  KingdomEnhancedMod.FarmMailboxRuntime.Tick();
   KingdomEnhancedMod.WallEngineerRuntime.Tick(Il2Cpp.Managers.Inst,Time.time);
   MobileCalendar.Tick();
   MobilePopulation.Tick();
@@ -373,6 +377,7 @@ public sealed class ProbeTicker : MonoBehaviour
  private int actionLogs;
  private int ownControlId;
  private bool renderFailed;
+ private bool mailboxPopupFailed;
  private Texture2D orb;
  private GUIContent orbContent;
  private GUIStyle orbStyle;
@@ -380,7 +385,7 @@ public sealed class ProbeTicker : MonoBehaviour
  internal static readonly FloatLayout Layout = new();
  public ProbeTicker(IntPtr ptr) : base(ptr) { }
  public void OnDisable() { CancelGesture(); }
- public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset(); CancelGesture(); panel.Dispose(); inputSurface.Dispose(); }
+ public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset(); CancelGesture(); panel.Dispose(); inputSurface.Dispose(); KingdomEnhancedMod.FarmMailboxRuntime.Clear("destroy"); }
  public void OnApplicationFocus(bool focused) { if (!focused) CancelGesture(); }
  private void CancelGesture() { panel.CancelGesture(); UiReady=false; FloatInput.Reset(); if (ownControlId!=0 && GUIUtility.hotControl==ownControlId) GUIUtility.hotControl=0; Layout.Cancel(); inputSurface.Hide(); }
  public void OnGUI()
@@ -415,6 +420,15 @@ public sealed class ProbeTicker : MonoBehaviour
    stage="draw"; GUI.color=new Color(1,1,1,Layout.Expanded || Layout.Captured ? .95f : .62f);
    GUI.Label(new Rect(Layout.X-Layout.Diameter/2,Layout.Y-Layout.Diameter/2,Layout.Diameter,Layout.Diameter),orbContent,orbStyle);
    MobileCalendar.Draw(Layout);
+   try { KingdomEnhancedMod.FarmMailboxRuntime.DrawPopups(); }
+   catch (Exception ex)
+   {
+    if (!mailboxPopupFailed)
+    {
+     mailboxPopupFailed=true;
+     MelonLogger.Warning("ANDROID_MAILBOX_POPUP_FAILED " + ex.Message);
+    }
+   }
    UiReady=true;
    GUI.color=oldColor;
    if (Layout.Expanded)

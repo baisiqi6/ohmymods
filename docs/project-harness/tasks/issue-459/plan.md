@@ -159,3 +159,26 @@
   - 桌面不退化纯编译（`NoDeploy=true`）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**。
   - 共享模块测试全绿：`currency-bag-viewport/Regression` (`20/0`)、`currency-bag-viewport/adapter/AdapterRegression` (`49/0`)、`merchant-speed` (`12/12`)、`gem-chest-bonus` (`22/0`)、`musketeer-formation` (`54/0`)、`crossbow-banner-formation` (`12/0`)、`fleet-greek-squads` (`91/0`)、`heavy-shield-banner-platform` (`49/0`)。
 - **验证边界声明**：本批完成双端编译、全部离线宿主与共享逻辑回归及独立只读对抗审查与 P1 修复；真机 `owners=183` 挂载、赫尔墨斯钱袋 2× 缩放与视口校正（窄屏/宽屏）、希腊多船/举旗后排、商人提速及宝石箱 0/4/10 实际掉落待授权合并并热替换真机实测。
+- **合并与热替换真机烟测回执**：PR [#468](https://github.com/baisiqi6/ohmymods/pull/468) 已 squash 合入 `release/v9.5.13` @ `2c2295d`，临时 worktree 与已合入本地分支已清理；基于 `2c2295d` 构建的 M2-B1 2.4.5 Release DLL（`4adb2795…`）在平板 `vivo PA2671`（`400G3EF45T00000`）热替换冷启动（`PID=15885`）通过：`owners=183`、`ANDROID_FASTREAD_STATE instanceId=8 objectLinks=2 componentLookup=0`、2× 赫尔墨斯钱袋解锁（P1/P2 容量 `2000`）并目视确认袋体完整留在右上安全视口内、「经济」页首行「原生宝石箱加成（颗）」实测 `+`/`-` 记录 `bonus=5 -> 4` 且 `MelonPreferences.cfg` 落盘 64 项、零异常（详见 Issue #459 评论 `7609303397`）。
+
+---
+
+## 9. Milestone 2 Batch B2（农场信箱邮递鸟 + 自动上门收税）执行与验收回执（2026-12-10）
+
+- **范围与独立 Worktree**：`/Users/Admin/projects/WorkTrees/ohmymods-android-245-m2b2`（分支 `feat/android-245-m2b2-mailbox-courier`，基于 `origin/release/v9.5.13` @ `2c2295d`，与并行 Issue #469/#470/#471/#472 零文件重叠；合并后即可放行总控侧 `FarmMailbox*` 邮递鸟接地修复）。
+- **核心改动（13 个代码/测试文件 + 本计划文档）**：
+  - `il2cpp/FarmMailboxRuntime.cs`、`il2cpp/FarmMailboxVisuals.cs`：仅移除最外层 `#if !ANDROID` 包装，保留全部内部分支（桌面 PC 预处理零变化）。
+  - `il2cpp/PatchEconomy_TaxCollection.cs`：规避 Android 双版 `libunity.so` 裁剪的 `UnityEngine.Shader::Find` ICall（`#if ANDROID` 下 `TaxCoinFlight.ResolveMaterial()` 直接返回 `null` 沿用 `SpriteRenderer` 默认 `Sprites-Default` 材质，桌面 `#else` 逐字不变）；并回应 Astra 独立审查 P1，新增与 `Install()` 对称的 `Uninstall()`（先置空 `BankAssistantCoordinator.TaxCollectionTickHook / TaxCollectionResetHook`，再调用 `Reset(false)` 释放已派出会话、助手租约与特效）。
+  - `android/OhMyMods.AndroidProbe.csproj`：链接 5 份共享源码（`FarmMailboxPolicy.cs`、`FarmMailboxRuntime.cs`、`FarmMailboxVisuals.cs`、`TaxCollectionRules.cs`、`PatchEconomy_TaxCollection.cs`），嵌入 2 张图集（`FarmMailboxAtlas.png` `132×132`、`FarmPigeonAtlas.png` `3024×120`）。
+  - `android/Patch_ProfessionCombatHooks.cs`：显式追加 2 个全版本 Harmony owner（`FarmMailboxRuntime+SavePatch`、`WalletSetCurrencyTaxHook`，各 `expectedTargets: 1`；2.4.5 总计 `183 -> 185`，2.4.0 `174 -> 176`）。
+  - `android/Probe.cs`：接线 `PatchEconomy_TaxCollection.Install()` / `Uninstall()`、`FarmMailboxRuntime.Tick()` / `Clear(...)` 与独立 `try/catch` 隔离的 `ProbeTicker.OnGUI` `FarmMailboxRuntime.DrawPopups()`。
+  - `android/MobilePlayerConfig.cs` & `android/Patch_EconomyAutoRestockMenu.cs`：新增第 65 项真实配置 `AutoTaxCollectionEnabled`（对齐 PC 默认 `true`），置于「经济」页第 1 行（宝石箱加成紧后；共 20 行）。
+  - `android/tests/`：更新配置计数（`64 -> 65`）、`EconomyMenuChecks`（20 行布局、默认值与预置关闭加载、点击落盘/日志及动态字段读取）、`Program.cs`（2 个新 owner、2 张内嵌图集 ManifestResource、`Install`/`Uninstall`/`Tick`/`Clear`/`DrawPopups` 接线、`TaxCoinFlight` 不引用 `Shader::Find` 的 IL 断言，及 2 项合法更新的冻结哈希）。
+- **Worker**：Codex `gpt-6.2-sol`（`high`，会话 `01a26343-d9dd-7723-948d-c6018611ac33`，经 `turn_context` 核验）。
+- **独立只读对抗审查**：Codex `gpt-6.2-astra`（`high`，`sandbox=read-only`，会话 `01a2634a-3286-7f82-9595-dcc7ec2bc623`，经 `turn_context` 核验），零文件修改；发现 1 项真实 P1（`OnDeinitializeMelon` 未解除协调器收税静态委托及重置进行中的收税会话，导致游戏内注销 Mod 后已派出税收官仍可能继续扣币入库）。Operator 立即补充对称 `PatchEconomy_TaxCollection.Uninstall()`、接线 `Probe.OnDeinitializeMelon` 并新增 IL 断言锁定，随后全量重验。
+- **独立验证结果（修补后基于 `2c2295d`）**：
+  - Android Release 构建：`2.4.5`（SHA-256 `357bad33…`）与 `2.4.0`（SHA-256 `06f0991c…`）均 **0 Error、2 警告**（既有 `HeavyShieldBanner._nextActivation` CS0169 + 未链接 `RoleScaleRuntime` 时的 `FarmMailboxRuntime.ScaleMultiplierProvider` CS0649，运行时安全回退 `1f`）。
+  - Android 全部 8 组宿主测试全绿：`AdapterTests` 2.4.5 **`1724/0`**、2.4.0 **`1717/0`**，`BoatTests` (`55/0`)、`CombatParameterTests` (`27/0`)、`CooldownTests` (`100/0`)、`DivineParameterTests` (`57/0`)、`PetProtectionTests` (`27 passed / 0 failed / 222 checks`)、`PopulationTests` (`106/0`)、`StaffTests` (`63/0`)。
+  - 桌面不退化纯编译（`NoDeploy=true`）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**。
+  - 共享模块测试全绿：`FarmMailboxTests`（5/5 PASS）、`TaxCollectionTests`（`24 passed, 0 failed`）。
+- **验证边界声明**：本批完成双端编译、全部离线宿主与共享逻辑回归及独立只读对抗审查与 P1 修补；真机 `owners=185` 挂载、经济页「自动上门收税」开关落盘、农场信箱实机投币/弹字/保存取消与税收官上门收税待授权合并并热替换真机验证（已知邮递鸟脚不沾地表现由总控在 M2-B2 合入后专项修复）。

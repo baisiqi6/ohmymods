@@ -213,6 +213,8 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_MerchantSpeed+MuleFollow", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_MerchantSpeed+MuleDisable", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_GemChestBonus", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.FarmMailboxRuntime+SavePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.WalletSetCurrencyTaxHook", throwOnError: true), expectedTargets: 1),
         };
     }
 }

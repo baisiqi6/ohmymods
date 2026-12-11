@@ -469,7 +469,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 63, "all other 63 preference values, including profession, economy and artefact entries, are captured before the wall toggle");
+        Checks.Check(previous.Count == 64, "all other 64 preference values, including profession, economy and artefact entries, are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -507,7 +507,7 @@ internal static class Program
         ProfessionPreferenceChecks.AfterInitialize(oldCfg);
         EconomyMenuChecks.AfterInitialize();
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 64, "Initialize creates 64 real entries, including five artefact entries (no persisted master switch)");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 65, "Initialize creates 65 real entries, including five artefact entries (no persisted master switch)");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -581,7 +581,8 @@ internal static class Program
                 + " cooldown=" + expectedCooldown + " boat=" + expectedBoat + " map=" + expectedMap
                 + " staff=" + expectedStaffCooldown + " forestRecede=" + expectedForest
                 + " deerPopulation=False denseThickets=False nightDeparture=False"
-                + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus,
+                + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
+                + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax,
                 "cold-start ready line reports the effective values");
             if (seededEnemyCount == 4.5f && seededEnemyTimeline == 4.5f)
             {
@@ -658,7 +659,8 @@ internal static class Program
             && !Config.DeerPopulationEnabled.Value
             && !Config.DenseThicketsEnabled.Value && !Config.NightDepartureEnabled.Value, "qol switches, InfiniteMoney, FarmCats, FastBuild, BoatCapacity, FastForestRecede, DeerPopulation and DenseThickets default OFF");
         Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_SETTINGS_READY category=OhMyMods.Android speed=1 stamina=False hold=False petGuard=False crownSlowdown=False knightRecruitRange=False roleScaleNextLaunch=False wallEngineers=" + Config.WallEngineerEnabled.Value + " worldLayoutNextLaunch=" + Config.WorldLayoutEnabled.Value + " towerSpots=" + Config.TowerSpotMultiplier.Value + " wallSpots=" + Config.WallSpotMultiplier.Value + " calendar=False enemyCount=1 growth=1 money=False cats=False fastBuild=False cooldown=1 boat=False map=1 staff=1 forestRecede=False deerPopulation=False denseThickets=False nightDeparture=False"
-            + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus,
+            + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
+            + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax,
             "cold-start ready line reports the effective values");
         Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 0, "reading defaults does not write the cfg");
 
@@ -2213,7 +2215,7 @@ internal static class ArtifactChecks
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "83cf85afc6a4882bbffd137efdd82f929ba9638072754c3f85dbb66ae6a26b34" },
-            { "android/Patch_EconomyAutoRestockMenu.cs", "029d66bf29a40d9508738a1e8932f6b1bf00aa60a2f273d266996cbbd4c4c3b1" },
+            { "android/Patch_EconomyAutoRestockMenu.cs", "c705e502c345079f778a804dffa38887d90a2e3b2f8f8de54becb69232c2c4a4" },
             { "android/PatchUI_MobileProfessionMenu.cs", "fce3e6bd3d70d02f8bf053ccf3c151dba312abc354c103f66dda02734658d485" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
             { "android/PanelGesture.cs", "51071fefbc1a1ab4b8f23ee84bf10925c325d8414400b9ed186af238c136e97b" },
@@ -2224,7 +2226,7 @@ internal static class ArtifactChecks
             { "android/PatchWorld_Mover.cs", "278414cb21ba169e1ca3e32aaca610e7dfd1a5d1ba5695ad7ab3b8d53f62788e" },
             { "android/TouchClaims.cs", "ff41eb50d02792ff8da8d62ed4f4a7c18a3d7ce3eb07d4ce79859c93f5fb140a" },
             { "android/tests/MelonLoggerStub.cs", "1fdb85df4e39b15f2910ecb636be3512bf3d5359f7baee52a6df54c835f4e4c7" },
-            { "android/tests/EconomyMenuChecks.cs", "aa2172d90c206391f72ce7278941c76b16a3df2076eee04a38245bc39f9985f4" },
+            { "android/tests/EconomyMenuChecks.cs", "fcf80cbf6828d54e76e29f6945fffa9dfb9471b9c0edcddc82ddfea6d861efc2" },
             { "android/tests/MelonPreferencesStub.cs", "43cb64d622d4b1827aff0229902a732d209b188400f628d088fde099337e38d2" },
             { "android/tests/population-android/Stubs.cs", "4acd6fd0dd282c1c2bb51bad36dbda1d53e343cfedd203941efce39923c75cf7" },
             { "android/tests/population-android/Program.cs", "99b2f857fbdd6aed635def5db2a601d87b5ec7ed3377c68e67a710a02412a667" },
@@ -2682,7 +2684,9 @@ internal static class ArtifactChecks
             ("PatchEconomy_MerchantSpeed+MerchantDestroy", 1, false),
             ("PatchEconomy_MerchantSpeed+MuleFollow", 1, false),
             ("PatchEconomy_MerchantSpeed+MuleDisable", 1, false),
-            ("PatchEconomy_GemChestBonus", 1, false)
+            ("PatchEconomy_GemChestBonus", 1, false),
+            ("FarmMailboxRuntime+SavePatch", 1, false),
+            ("WalletSetCurrencyTaxHook", 1, false)
         })
         {
             bool shouldRegister = !newInteropOnly || hasLurkerHooks;
@@ -2726,8 +2730,37 @@ internal static class ArtifactChecks
 
         var registry = FindType(reader, "KingdomEnhancedMod", "WorldEntityRegistry");
         var probe = FindType(reader, "OhMyMods.AndroidProbe", "Probe");
-        foreach (string helper in new[] { "PatchHeroBannerFormation", "PatchCrossbowFormation", "CurrencyBagViewport", "MerchantSpeedPolicy" })
+        foreach (string helper in new[] { "PatchHeroBannerFormation", "PatchCrossbowFormation", "CurrencyBagViewport", "MerchantSpeedPolicy",
+            "FarmMailboxPolicy", "FarmMailboxVisuals", "TaxCollectionRules" })
             Checks.Check(!FindType(reader, "KingdomEnhancedMod", helper).IsNil, "artifact contains linked " + helper);
+        foreach (string atlas in new[] { "KingdomEnhancedMod.FarmMailboxAtlas.png", "KingdomEnhancedMod.FarmPigeonAtlas.png" })
+            Checks.Check(reader.ManifestResources.Any(handle =>
+            {
+                var resource = reader.GetManifestResource(handle);
+                return resource.Implementation.IsNil && reader.GetString(resource.Name) == atlas;
+            }), "artifact embeds " + atlas);
+        foreach (var (handler, callee, owner) in new[]
+        {
+            ("OnInitializeMelon", "Install", "PatchEconomy_TaxCollection"),
+            ("OnDeinitializeMelon", "Uninstall", "PatchEconomy_TaxCollection"),
+            ("OnUpdate", "Tick", "FarmMailboxRuntime"),
+            ("OnDeinitializeMelon", "Clear", "FarmMailboxRuntime")
+        })
+            Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
+                    handler, callee, "KingdomEnhancedMod." + owner),
+                "Probe." + handler + " calls " + owner + "::" + callee);
+        var probeTicker = FindType(reader, "OhMyMods.AndroidProbe", "ProbeTicker");
+        Checks.Check(!probeTicker.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probeTicker),
+                "OnGUI", "DrawPopups", "KingdomEnhancedMod.FarmMailboxRuntime"),
+            "ProbeTicker.OnGUI draws farm mailbox popups");
+        Checks.Check(!probeTicker.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probeTicker),
+                "OnDestroy", "Clear", "KingdomEnhancedMod.FarmMailboxRuntime"),
+            "ProbeTicker.OnDestroy clears farm mailbox state");
+        var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
+        var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
+        Checks.Check(!taxCoinFlight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(taxCoinFlight))
+                .Contains("UnityEngine.Shader::Find"),
+            "Android TaxCoinFlight is linked and avoids the stripped Shader.Find ICall");
         var bagViewport = FindType(reader, "KingdomEnhancedMod", "CurrencyBagViewport");
         if (!bagViewport.IsNil)
         {

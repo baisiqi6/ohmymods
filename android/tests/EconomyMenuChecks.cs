@@ -14,6 +14,7 @@ namespace OhMyMods.AndroidProbe.Tests
         private const string Category = "OhMyMods.Android";
         private static bool seeded;
         internal static int ExpectedGemChestBonus => seeded ? 10 : 4;
+        internal static bool ExpectedAutoTax => !seeded;
         private static readonly int[] Loaded = { 0, 201, 17, -8, 199, 200, 1, 42, int.MaxValue };
         private static readonly (int Role, string Title, string Key,
             Func<MelonPreferences_Entry<bool>> Enabled, Func<MelonPreferences_Entry<int>> Target)[] Rows =
@@ -34,6 +35,7 @@ namespace OhMyMods.AndroidProbe.Tests
             if (argument != "--seed-economy-targets") return false;
             seeded = true;
             MelonPreferencesStub.Seed(Category, "NativeGemChestBonus", 15);
+            MelonPreferencesStub.Seed(Category, "AutoTaxCollectionEnabled", false);
             for (int i = 0; i < Rows.Length; i++)
             {
                 MelonPreferencesStub.Seed(Category, Rows[i].Key + "Enabled", i % 2 == 0);
@@ -48,6 +50,10 @@ namespace OhMyMods.AndroidProbe.Tests
                 "native gem chest bonus uses the PC key and default");
             Checks.Check(Config.NativeGemChestBonus.Value == ExpectedGemChestBonus,
                 "native gem chest bonus defaults to four or clamps the seeded value to ten");
+            Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/AutoTaxCollectionEnabled default=True"),
+                "automatic tax collection uses the PC key and defaults on");
+            Checks.Check(Config.AutoTaxCollectionEnabled.Value == ExpectedAutoTax,
+                "automatic tax collection defaults on and loads a saved off setting");
             for (int i = 0; i < Rows.Length; i++)
             {
                 var row = Rows[i];
@@ -70,18 +76,19 @@ namespace OhMyMods.AndroidProbe.Tests
             int saves = MelonPreferencesStub.SaveCalls, messages = MelonLogger.MessageCalls;
             KingdomEnhancedMod.PatchEconomy_AutoRestock.Reads.Clear();
             MobileEconomyMenu.Draw(panel, 560f, 1f);
-            Checks.Check(panel.Rows.Count == 19, "gem chest bonus precedes the nine economy restock pairs");
-            if (panel.Rows.Count != 19) return;
+            Checks.Check(panel.Rows.Count == 20, "gem chest bonus and auto tax precede the nine economy restock pairs");
+            if (panel.Rows.Count != 20) return;
             Checks.Check(before.SequenceEqual(Snapshot()) && MelonPreferencesStub.SaveCalls == saves
                 && MelonLogger.MessageCalls == messages, "drawing the economy page neither normalizes nor saves/logs values");
             Checks.Check(KingdomEnhancedMod.PatchEconomy_AutoRestock.Reads.SequenceEqual(Rows.Select(row => row.Role)),
                 "PC role order feeds the existing summary reader");
             CheckGemChestBonus(panel.Rows[0]);
+            CheckAutoTax(panel.Rows[1]);
             for (int i = 0; i < Rows.Length; i++)
             {
                 var expected = Rows[i];
-                var toggle = panel.Rows[1 + i * 2];
-                var quantity = panel.Rows[2 + i * 2];
+                var toggle = panel.Rows[2 + i * 2];
+                var quantity = panel.Rows[3 + i * 2];
                 string unit = expected.Role == 6 || expected.Role == 7 ? "份" : "人";
                 Checks.Check(toggle.Kind == "toggle" && toggle.Title == expected.Title + "自动补货"
                     && toggle.BoolValue == expected.Enabled().Value,
@@ -109,7 +116,7 @@ namespace OhMyMods.AndroidProbe.Tests
                 CheckAction(quantity.Increment, expected.Target, 200, 0, expected.Key + " maximum");
             }
             // An action cached by a rendered row must follow the current field, not an old entry/value.
-            var first = panel.Rows[2];
+            var first = panel.Rows[3];
             var original = Config.AutoRestockWorkersTarget;
             Config.AutoRestockWorkersTarget = new MelonPreferences_Entry<int>(99);
             first.Increment();
@@ -148,6 +155,39 @@ namespace OhMyMods.AndroidProbe.Tests
                 && original.Value == initialValue,
                 "redraw and cached actions use the replacement gem chest entry");
             Config.NativeGemChestBonus = original;
+        }
+
+        private static void CheckAutoTax(MobileModPanel.RecordedRow row)
+        {
+            var original = Config.AutoTaxCollectionEnabled;
+            bool initialValue = original.Value;
+            Checks.Check(row.Kind == "toggle" && row.Title == "自动上门收税"
+                && row.BoolValue == initialValue
+                && row.Help == "所有世界·单机：猎人、农夫持币达到容量的75%（向上取整）时，金币变动会触发收税。最多3位税收官上门逐枚收取并顺路连收；白天可去墙外安全区，不收长矛兵/渔夫与骑士护盾币。",
+                "second economy row displays the current auto tax setting and scope");
+            CheckAutoTaxToggle(row.Action, !initialValue);
+
+            Config.AutoTaxCollectionEnabled = new MelonPreferences_Entry<bool>(!initialValue);
+            CheckAutoTaxToggle(row.Action, initialValue);
+            var redraw = new MobileModPanel();
+            MobileEconomyMenu.Draw(redraw, 560f, 1f);
+            Checks.Check(original.Value == !initialValue && redraw.Rows[1].BoolValue == initialValue
+                && ReferenceEquals(redraw.Rows[1].Action, row.Action),
+                "redraw and cached toggle use the replacement auto tax entry");
+            original.Value = initialValue;
+            Config.AutoTaxCollectionEnabled = original;
+        }
+
+        private static void CheckAutoTaxToggle(Action action, bool expected)
+        {
+            var before = Snapshot();
+            int saves = MelonPreferencesStub.SaveCalls, messages = MelonLogger.MessageCalls;
+            action();
+            Checks.Check(Config.AutoTaxCollectionEnabled.Value == expected && Changed(before, Snapshot()) == 1,
+                "auto tax toggle changes only the current auto tax entry");
+            Checks.Check(MelonPreferencesStub.SaveCalls == saves + 1 && MelonLogger.MessageCalls == messages + 1
+                && MelonLogger.LastMessage == "ANDROID_ECONOMY_AUTO_TAX enabled=" + expected,
+                "auto tax toggle saves once and logs the new value once");
         }
 
         private static void CheckAction(Action action, Func<MelonPreferences_Entry<int>> entry,
