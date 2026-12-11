@@ -69,7 +69,11 @@ internal sealed class MobileModPanel
     {
         if (disposed) return;
         layout = current;
-        if (current == null || !current.Expanded) return;
+        if (current == null || !current.Expanded)
+        {
+            KnightStylePanel.SetSectionVisible(false);
+            return;
+        }
         Event e = Event.current;
         if (e == null) return;
         if (styles == null) styles = ModPanelStyles.Create(GUI.skin);
@@ -95,6 +99,7 @@ internal sealed class MobileModPanel
             try
             {
                 DrawChrome(panelRect.width, panelRect.height);
+                KnightStylePanel.SetSectionVisible(current.ProfessionPage);
                 if (CanShowContent)
                 {
                     var contentGroup = new Rect(viewport.x - panelRect.x, viewport.y - panelRect.y, viewport.width, viewport.height);
@@ -126,6 +131,7 @@ internal sealed class MobileModPanel
     {
         if (disposed) return;
         disposed = true;
+        KnightStylePanel.SetSectionVisible(false);
         gesture.Cancel();
         hits.Clear();
         ModPanelStyles owned = styles;
