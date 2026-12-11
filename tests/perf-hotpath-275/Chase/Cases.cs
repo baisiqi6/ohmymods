@@ -22,6 +22,12 @@ public static class ChaseCases
         PatchCombatChaseGuard.Filter(new Scanner());
         PatchCombatChaseGuard.Filter(new Scanner { Pointer = scanner.Pointer, Destroyed = true });
         Check.Reads("untracked or destroyed scanners / timeScale", 0, Time.ScaleReads);
+        scanner.NativeCount = 0;
+        Managers.Reads = Time.ScaleReads = 0;
+        PatchCombatChaseGuard.Filter(scanner);
+        Check.Reads("registered empty scanner / Context", 0, Managers.Reads);
+        Check.Reads("registered empty scanner / timeScale", 0, Time.ScaleReads);
+        scanner.NativeCount = 1;
         scanner.ObserverReads = 0;
         for (int i = 0; i < 160; i++) PatchCombatChaseGuard.TickBerserker(b, false);
         int bindReads = scanner.ObserverReads;
@@ -42,6 +48,9 @@ public static class ChaseCases
         Check.Equal(1, scanner.NativeCount, "resumed scanner remains bound and truncates overflow");
         Check.Equal(1, scanner.CountWrites, "overflow still writes count even with no predicate removals");
         Check.Reads("night overflow / only the compaction pass reads the array", 1, targets.Reads);
+        scanner.NativeCount = -1;
+        PatchCombatChaseGuard.Filter(scanner);
+        Check.Equal(0, scanner.NativeCount, "negative native count is still truncated");
 
         var replacement = new Scanner { _filtered = targets, NativeCount = 3 };
         b.enemyScanner = replacement;

@@ -142,6 +142,26 @@ public static class PatchDivine_FriendlyTroll
     {
         try
         {
+#if IL2CPP
+            Managers managers = Il2CppFastRead.ManagersInst();
+            World world = managers?.world;
+            if (!Il2CppFastRead.IsLive(world)
+                || Il2CppFastRead.ComponentGameObjectObjectPtr(world) == IntPtr.Zero) return;
+
+            if (Il2CppFastRead.IsLive(_pursuitCoordinator)
+                && _pursuitWorldPointer == world.Pointer)
+            {
+                try
+                {
+                    if (Il2CppFastRead.ComponentActiveInHierarchy(_pursuitCoordinator))
+                        return;
+                }
+                catch { }
+
+                _pursuitCoordinator = null;
+                _pursuitWorldPointer = IntPtr.Zero;
+            }
+#else
             Managers managers = Managers.Inst;
             World world = managers?.world;
             if (world == null || world.gameObject == null) return;
@@ -160,6 +180,7 @@ public static class PatchDivine_FriendlyTroll
                 _pursuitCoordinator = null;
                 _pursuitWorldPointer = IntPtr.Zero;
             }
+#endif
 
             if (!_pursuitCoordinatorRegistered)
             {
@@ -195,7 +216,11 @@ public static class PatchDivine_FriendlyTroll
 #endif
         if (!IsCurrentPursuitCoordinator(coordinator)) return;
 
+#if IL2CPP
+        Managers managers = Il2CppFastRead.ManagersInst();
+#else
         Managers managers = Managers.Inst;
+#endif
 
 #if IL2CPP
         if (!Il2CppFastRead.HasWorldAuth())
@@ -305,10 +330,9 @@ public static class PatchDivine_FriendlyTroll
         try
         {
 #if IL2CPP
-            if (!Il2CppFastRead.IsLive(coordinator) || !Il2CppFastRead.IsLive(_pursuitCoordinator)
-                || coordinator.Pointer != _pursuitCoordinator.Pointer) return false;
-            var root = coordinator.gameObject;
-            return Il2CppFastRead.IsLive(root) && Il2CppFastRead.ActiveInHierarchy(root);
+            return Il2CppFastRead.IsLive(coordinator) && Il2CppFastRead.IsLive(_pursuitCoordinator)
+                && coordinator.Pointer == _pursuitCoordinator.Pointer
+                && Il2CppFastRead.ComponentActiveInHierarchy(coordinator);
 #else
             return coordinator != null && _pursuitCoordinator != null
                 && coordinator.Pointer == _pursuitCoordinator.Pointer
@@ -464,9 +488,31 @@ public static class PatchDivine_FriendlyTroll
     }
 
     private static bool CanWriteInvulnerability(FriendlyEntry entry)
+        => CanWriteInvulnerability(entry, requireLiveState: true);
+
+    private static bool CanWriteInvulnerability(FriendlyEntry entry, bool requireLiveState)
     {
         try
         {
+#if IL2CPP
+            if (!FriendlyTrollDisguise.HasWorldAuthForTargeting()
+                || entry == null || !Il2CppFastRead.IsLive(entry.Troll)
+                || !Il2CppFastRead.IsLive(entry.Damageable)
+                || !entry.InvulnerabilityProfileCaptured
+                || entry.DamageableProfilePointer != entry.Damageable.Pointer
+                || !Il2CppFastRead.ComponentActiveInHierarchy(entry.Troll)
+                || !Il2CppFastRead.ComponentActiveInHierarchy(entry.Damageable))
+                return false;
+
+            Managers managers = Il2CppFastRead.ManagersInst();
+            if (!Il2CppFastRead.IsLive(managers?.world)) return false;
+            Game game = managers.game;
+            if (!Il2CppFastRead.IsLive(game) || Il2CppFastRead.GameState(game, requireLiveState) != Game.State.Playing)
+                return false;
+
+            Damageable current = Il2CppFastRead.ComponentLookupOnRoot<Damageable>(entry.Troll);
+            return Il2CppFastRead.IsLive(current) && current.Pointer == entry.Damageable.Pointer;
+#else
             if (!NetworkBigBoss.HasWorldAuth
                 || entry == null || entry.Troll == null
                 || entry.Damageable == null
@@ -483,6 +529,7 @@ public static class PatchDivine_FriendlyTroll
 
             Damageable current = entry.Troll.GetComponent<Damageable>();
             return current != null && current.Pointer == entry.Damageable.Pointer;
+#endif
         }
         catch
         {
@@ -492,7 +539,11 @@ public static class PatchDivine_FriendlyTroll
 
     private static void ApplyOrRestoreFriendlyInvulnerability(FriendlyEntry entry)
     {
+#if IL2CPP
+        if (entry == null || !Il2CppFastRead.IsLive(entry.Damageable)) return;
+#else
         if (entry == null || entry.Damageable == null) return;
+#endif
 
         try
         {
@@ -507,15 +558,31 @@ public static class PatchDivine_FriendlyTroll
             // 无敌、不伪造回执；既有维护路径后续重试。
             if (!ApplyOrRestoreFriendlyBoulderMask(entry)) return;
 
+#if IL2CPP
+            if (!CanWriteInvulnerability(entry, requireLiveState: false)) return;
+#else
             if (!CanWriteInvulnerability(entry)) return;
+#endif
 
             bool desired = ModConfig.Enabled.Value
                 ? false : entry.InvulnerabilityBaseline;
+#if IL2CPP
+            bool changed = entry.Damageable._isInvulnerable != desired;
+            bool rpcReady = Il2CppFastRead.IsClientPresent()
+                && Il2CppFastRead.HasClientCaughtUp()
+#else
             bool changed = entry.Damageable.invulnerable != desired;
             bool rpcReady = NetworkBigBoss.IsClientPresent
                 && NetworkBigBoss.HasClientCaughtUp
+#endif
                 && entry.Damageable.parentHeaderRef != null
                 && entry.Damageable._invulnerableIndex >= 0;
+#if IL2CPP
+            bool needsRpcPendingUpdate = !rpcReady && (!entry.RpcSyncPending || entry.RpcPendingValue != desired);
+            bool needsPendingFlush = rpcReady && !changed && entry.RpcSyncPending && entry.RpcPendingValue == desired;
+            if (!changed && !needsRpcPendingUpdate && !needsPendingFlush) return;
+            if (!CanWriteInvulnerability(entry, requireLiveState: true)) return;
+#endif
             if (!rpcReady)
             {
                 entry.RpcSyncPending = true;
@@ -550,7 +617,11 @@ public static class PatchDivine_FriendlyTroll
         try
         {
             if (entry.DamageableProfilePointer == entry.Damageable.Pointer
+#if IL2CPP
+                && entry.Damageable._isInvulnerable
+#else
                 && entry.Damageable.invulnerable
+#endif
                     != entry.InvulnerabilityBaseline)
             {
                 entry.Damageable.invulnerable = entry.InvulnerabilityBaseline;
@@ -575,7 +646,11 @@ public static class PatchDivine_FriendlyTroll
     /// </returns>
     private static bool ApplyOrRestoreFriendlyBoulderMask(FriendlyEntry entry)
     {
+#if IL2CPP
+        if (entry == null || !Il2CppFastRead.IsLive(entry.Damageable)) return true;
+#else
         if (entry == null || entry.Damageable == null) return true;
+#endif
 
         try
         {
@@ -589,10 +664,26 @@ public static class PatchDivine_FriendlyTroll
                 return false;
             }
 
-            if (ModConfig.Enabled.Value && CanWriteInvulnerability(entry))
-                return TryClaimBoulderFriendlyBit(entry);
+            if (ModConfig.Enabled.Value)
+            {
+#if IL2CPP
+                if (!FriendlyTrollDisguise.HasWorldAuthForTargeting())
+                {
+                    RestoreOwnedBoulderFriendlyBit(entry);
+                    return true;
+                }
+                if ((entry.Damageable.damagedBy & DamageSource.BoulderFriendly) == 0)
+                    return true;
+#endif
+                if (CanWriteInvulnerability(entry))
+                    return TryClaimBoulderFriendlyBit(entry);
+            }
 
+#if IL2CPP
+            if (!ModConfig.Enabled.Value || !FriendlyTrollDisguise.HasWorldAuthForTargeting())
+#else
             if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth)
+#endif
                 RestoreOwnedBoulderFriendlyBit(entry);
             // 其余情况（启用态但同 world 暂停、非 Playing 或绑定暂不可写）：
             // 不撤也不归还，保留现状与责任，等待恢复或明确退出边界。
@@ -674,12 +765,25 @@ public static class PatchDivine_FriendlyTroll
         {
             Damageable damageable = entry.Damageable;
             FriendlyTroll troll = entry.Troll;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(damageable) || !Il2CppFastRead.IsLive(troll))
+                return LocalBitWriteEligibility.TargetGone;
+            IntPtr damageableRoot = Il2CppFastRead.ComponentGameObjectObjectPtr(damageable);
+            if (damageableRoot == IntPtr.Zero)
+                return LocalBitWriteEligibility.TargetGone;
+            IntPtr trollRoot = Il2CppFastRead.ComponentGameObjectObjectPtr(troll);
+            if (trollRoot == IntPtr.Zero)
+                return LocalBitWriteEligibility.TargetGone;
+            if (damageableRoot != trollRoot)
+                return LocalBitWriteEligibility.Unknown;
+#else
             if (damageable == null || troll == null)
                 return LocalBitWriteEligibility.TargetGone;
             if (damageable.gameObject == null || troll.gameObject == null)
                 return LocalBitWriteEligibility.TargetGone;
             if (damageable.gameObject != troll.gameObject)
                 return LocalBitWriteEligibility.Unknown;
+#endif
             return LocalBitWriteEligibility.Writable;
         }
         catch (ObjectCollectedException)
@@ -702,9 +806,17 @@ public static class PatchDivine_FriendlyTroll
     {
         if (!IsUsable(friendly)) return;
 
+#if IL2CPP
+        int id = Il2CppFastRead.InstanceId(friendly);
+#else
         int id = friendly.GetInstanceID();
+#endif
         if (!ActiveFriendlies.TryGetValue(id, out FriendlyEntry entry)
+#if IL2CPP
+            || !Il2CppFastRead.IsLive(entry.Troll) || entry.Troll.Pointer != friendly.Pointer)
+#else
             || entry.Troll == null || entry.Troll.Pointer != friendly.Pointer)
+#endif
         {
             if (entry != null && !RemoveFriendlyEntry(id, entry))
             {
@@ -716,7 +828,11 @@ public static class PatchDivine_FriendlyTroll
         }
 
         entry.Troll = friendly;
+#if IL2CPP
+        Damageable currentDamageable = Il2CppFastRead.ComponentLookupOnRoot<Damageable>(friendly);
+#else
         Damageable currentDamageable = friendly.GetComponent<Damageable>();
+#endif
         if (!SameNativeComponent(entry.Damageable, currentDamageable))
         {
             RestoreFriendlyInvulnerability(entry);
@@ -746,8 +862,13 @@ public static class PatchDivine_FriendlyTroll
         EnsureFriendlyDamageSubscription(entry);
 
         StateMachine fsm = friendly._fsm;
+#if IL2CPP
+        if (ModConfig.Enabled.Value && FriendlyTrollDisguise.HasWorldAuthForTargeting()
+            && Il2CppFastRead.IsLive(entry.Damageable) && fsm != null
+#else
         if (ModConfig.Enabled.Value && NetworkBigBoss.HasWorldAuth
             && entry.Damageable != null && fsm != null
+#endif
             && LoggedFriendlyRegistrations.Add(id))
         {
             KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
@@ -760,7 +881,12 @@ public static class PatchDivine_FriendlyTroll
     {
         try
         {
+#if IL2CPP
+            bool leftLive = Il2CppFastRead.IsLive(left), rightLive = Il2CppFastRead.IsLive(right);
+            if (!leftLive || !rightLive) return leftLive == rightLive;
+#else
             if (left == null || right == null) return left == null && right == null;
+#endif
             return left.Pointer == right.Pointer;
         }
         catch
@@ -885,9 +1011,17 @@ public static class PatchDivine_FriendlyTroll
 
     private static FriendlyMovementProfile CaptureMovementProfile(FriendlyTroll friendly)
     {
+#if IL2CPP
+        int id = Il2CppFastRead.InstanceId(friendly);
+#else
         int id = friendly.GetInstanceID();
+#endif
         if (FriendlyMovementProfiles.TryGetValue(id, out FriendlyMovementProfile profile)
+#if IL2CPP
+            && Il2CppFastRead.IsLive(profile.Troll) && profile.Troll.Pointer == friendly.Pointer)
+#else
             && profile.Troll != null && profile.Troll.Pointer == friendly.Pointer)
+#endif
             return profile;
 
         profile = new FriendlyMovementProfile
@@ -902,7 +1036,12 @@ public static class PatchDivine_FriendlyTroll
 
     private static void ApplyOrRestoreMovementProfile(FriendlyTroll friendly)
     {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(friendly)
+            || Il2CppFastRead.ComponentGameObjectObjectPtr(friendly) == IntPtr.Zero) return;
+#else
         if (friendly == null || friendly.gameObject == null) return;
+#endif
 
         try
         {

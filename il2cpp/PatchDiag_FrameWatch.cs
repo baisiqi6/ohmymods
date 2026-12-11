@@ -102,6 +102,43 @@ internal static class PatchDiag_FrameWatch
         }
     }
 
+#if !ANDROID && BIE
+    internal readonly struct UpdGroup : IDisposable
+    {
+        private readonly FrameWatchUpdGroup _group;
+        private readonly long _start;
+#if IL2CPP
+        private readonly long _boehm;
+#endif
+
+        internal UpdGroup(FrameWatchUpdGroup group)
+        {
+            if (!_probeActive)
+            {
+                this = default;
+                return;
+            }
+            _group = group;
+#if IL2CPP
+            _boehm = ReadBoehmUsed();
+#endif
+            _start = Stopwatch.GetTimestamp();
+        }
+
+        public void Dispose()
+        {
+            if (_start == 0) return;
+            long ticks = Stopwatch.GetTimestamp() - _start;
+            long boehmDelta = 0;
+#if IL2CPP
+            long used = ReadBoehmUsed();
+            if (!_boehmUnavailable) boehmDelta = used - _boehm;
+#endif
+            Window.UpdInterval.Record(_group, ticks, boehmDelta);
+        }
+    }
+#endif
+
     private static void Record(FrameWatchSection section, long start, string tag = null)
     {
         if (_summaries >= MaxSummaries) return;
@@ -323,6 +360,9 @@ internal static class PatchDiag_FrameWatch
 #endif
         string scaleDiag = string.Create(CultureInfo.InvariantCulture,
             $"[FrameWatch] scaleLateDiag snap/f={scale.Snap / frames:0.00} fastHit/f={scale.FastHit / frames:0.00} drifted/f={scale.Drifted / frames:0.00} inspectFast/f={scale.InspectFast / frames:0.00} inspectSlow/f={scale.InspectSlow / frames:0.00} embarkLookup/f={scale.EmbarkLookup / frames:0.00} fullReconcile/f={scale.FullReconcile / frames:0.00} compReady={compReady} objLinkReady={objLinkReady} instIdOff={instIdOff}");
+#if !ANDROID && BIE
+        string updDiag = FormatUpdDiag(Window.Upd, frames);
+#endif
         if (_moverCensuses < MaxMoverCensuses && Window.Bucket(FrameWatchBucket.MoverUpd).Calls > 500L * Window.Frames)
             _moverCensusRequested = true;
         _summaries++;
@@ -332,7 +372,34 @@ internal static class PatchDiag_FrameWatch
         log?.LogInfo(mod);
         log?.LogInfo(detour);
         log?.LogInfo(scaleDiag);
+#if !ANDROID && BIE
+        log?.LogInfo(updDiag);
+#endif
     }
+
+#if !ANDROID && BIE
+    private static string FormatUpdDiag(in FrameWatchUpdStats stats, double frames)
+    {
+        var builder = new StringBuilder(256).Append("[FrameWatch] updDiag [ms/f,boehmMB]");
+        AppendUpdGroup(builder, "hud", stats.Hud, frames);
+        AppendUpdGroup(builder, "scale", stats.Scale, frames);
+        AppendUpdGroup(builder, "bank", stats.Bank, frames);
+        AppendUpdGroup(builder, "musk", stats.Musk, frames);
+        AppendUpdGroup(builder, "hero", stats.Hero, frames);
+        AppendUpdGroup(builder, "courier", stats.Courier, frames);
+        AppendUpdGroup(builder, "archer", stats.Archer, frames);
+        AppendUpdGroup(builder, "hermes", stats.Hermes, frames);
+        AppendUpdGroup(builder, "shield", stats.Shield, frames);
+        AppendUpdGroup(builder, "misc", stats.Misc, frames);
+        return builder.ToString();
+    }
+
+    private static void AppendUpdGroup(StringBuilder builder, string name, FrameWatchUpdStats.Slot slot, double frames)
+    {
+        builder.Append(CultureInfo.InvariantCulture,
+            $" {name}={Ms(slot.Ticks) / frames:0.000}/{MiB(slot.BoehmBytes):0.000}");
+    }
+#endif
 
     private static (string Mod, string Detour) FormatBreakdown()
     {
@@ -450,6 +517,63 @@ internal struct FrameWatchScaleLateStats
     }
 }
 
+internal enum FrameWatchUpdGroup { Hud, Scale, Bank, Musk, Hero, Courier, Archer, Hermes, Shield, Misc }
+
+internal struct FrameWatchUpdStats
+{
+    internal struct Slot
+    {
+        internal long Ticks, BoehmBytes;
+
+        internal void Add(Slot interval)
+        {
+            Ticks += interval.Ticks;
+            BoehmBytes += interval.BoehmBytes;
+        }
+    }
+
+    internal Slot Hud, Scale, Bank, Musk, Hero, Courier, Archer, Hermes, Shield, Misc;
+
+    internal void Record(FrameWatchUpdGroup group, long ticks, long boehmDelta)
+    {
+        ref Slot slot = ref GetSlot(ref this, group);
+        slot.Ticks += ticks;
+        slot.BoehmBytes += Math.Max(0, boehmDelta);
+    }
+
+    private static ref Slot GetSlot(ref FrameWatchUpdStats stats, FrameWatchUpdGroup group)
+    {
+        switch (group)
+        {
+            case FrameWatchUpdGroup.Hud: return ref stats.Hud;
+            case FrameWatchUpdGroup.Scale: return ref stats.Scale;
+            case FrameWatchUpdGroup.Bank: return ref stats.Bank;
+            case FrameWatchUpdGroup.Musk: return ref stats.Musk;
+            case FrameWatchUpdGroup.Hero: return ref stats.Hero;
+            case FrameWatchUpdGroup.Courier: return ref stats.Courier;
+            case FrameWatchUpdGroup.Archer: return ref stats.Archer;
+            case FrameWatchUpdGroup.Hermes: return ref stats.Hermes;
+            case FrameWatchUpdGroup.Shield: return ref stats.Shield;
+            case FrameWatchUpdGroup.Misc: return ref stats.Misc;
+            default: throw new ArgumentOutOfRangeException(nameof(group));
+        }
+    }
+
+    internal void Add(in FrameWatchUpdStats interval)
+    {
+        Hud.Add(interval.Hud);
+        Scale.Add(interval.Scale);
+        Bank.Add(interval.Bank);
+        Musk.Add(interval.Musk);
+        Hero.Add(interval.Hero);
+        Courier.Add(interval.Courier);
+        Archer.Add(interval.Archer);
+        Hermes.Add(interval.Hermes);
+        Shield.Add(interval.Shield);
+        Misc.Add(interval.Misc);
+    }
+}
+
 internal sealed class FrameWatchMoverCensus
 {
     private readonly HashSet<IntPtr> _movers = new();
@@ -542,6 +666,7 @@ internal sealed class FrameWatchWindow
     internal long ModTicks, ModMax, ClrBytes, BoehmBytes;
     internal long FixedSteps;
     internal FrameWatchScaleLateStats ScaleLate, ScaleLateInterval;
+    internal FrameWatchUpdStats Upd, UpdInterval;
     internal double Seconds;
     internal float MaxSeconds;
     internal FrameWatchTiming Peaks;
@@ -628,6 +753,7 @@ internal sealed class FrameWatchWindow
         _bucketChildren = default;
         _intervalFixedSteps = 0;
         ScaleLateInterval = default;
+        UpdInterval = default;
     }
 
     internal bool Finish(int frame, float dt, long clr, long boehmDelta, int gc0, int gc1,
@@ -653,6 +779,7 @@ internal sealed class FrameWatchWindow
             _buckets[i].Add(_intervalBuckets[i]);
         FixedSteps += _intervalFixedSteps;
         ScaleLate.Add(ScaleLateInterval);
+        Upd.Add(UpdInterval);
         DiscardBucketInterval();
 
         KeepTail(dt, Frames++);
@@ -693,6 +820,7 @@ internal sealed class FrameWatchWindow
         ModTicks = ModMax = ClrBytes = BoehmBytes = 0;
         FixedSteps = 0;
         ScaleLate = default;
+        Upd = default;
         Seconds = MaxSeconds = 0;
         Peaks = default;
         Array.Clear(_buckets);

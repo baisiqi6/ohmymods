@@ -120,20 +120,21 @@ internal static class GreekScaleScope
         => Inspect(target, out key) == Liveness.Alive;
 
     private static Liveness Inspect(Transform target, out Identity key)
-        => Inspect(target, out key, false, out _);
+        => Inspect(target, out key, false, out _, out _);
 
     private static Liveness Inspect(Transform target, out Identity key, bool readActive, out bool active,
-        bool measureLate = false)
+        out IntPtr rootEngine, bool measureLate = false)
     {
         key = default;
         active = false;
+        rootEngine = IntPtr.Zero;
         try
         {
             // Scene-invalid objects are shared resource assets, not runtime clones.
 #if IL2CPP
             if (!Il2CppFastRead.IsLive(target) || target.Pointer == IntPtr.Zero) return Liveness.Missing;
             if (Il2CppFastRead.TryReadComponentRoot(target, readActive,
-                out var goPtr, out int goId, out bool validScene, out active))
+                out var goPtr, out int goId, out bool validScene, out active, out rootEngine))
             {
 #if !ANDROID && BIE
                 if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.InspectFast++;
@@ -495,7 +496,7 @@ internal static class GreekScaleScope
                 && req.EffectiveAxes == 2 && (req.Owned & 2) != 0 && req.Pending == null
                 && req.Written.y == req.EffectiveY && IsRegisteredMover(mover, req))
             {
-                if (HasExpectedY(req)) return;
+                if (HasExpectedY(req, out _, out _)) return;
             }
         }
         catch (Exception e) { ReportFailure(e); _pending = true; return; }
@@ -513,8 +514,10 @@ internal static class GreekScaleScope
         return request.MoverId == mover.GetInstanceID();
     }
 
-    private static bool HasExpectedY(Request request)
+    private static bool HasExpectedY(Request request, out Vector3 currentScale, out bool hasScale)
     {
+        currentScale = default;
+        hasScale = false;
         Transform target = request.Target;
         if (ReferenceEquals(target, null) || target.Pointer != request.Key.Pointer) return false;
 #if IL2CPP
@@ -523,7 +526,9 @@ internal static class GreekScaleScope
         IntPtr enginePointer = target.m_CachedPtr;
         if (enginePointer != IntPtr.Zero)
         {
-            return Il2CppFastRead.LocalScale(target).y == request.EffectiveY;
+            currentScale = Il2CppFastRead.LocalScale(target);
+            hasScale = true;
+            return currentScale.y == request.EffectiveY;
         }
 #endif
         return target != null && target.localScale.y == request.EffectiveY;
@@ -574,8 +579,10 @@ internal static class GreekScaleScope
                 try
                 {
                     // An unchanged receipt needs no native identity or Embarkee lookup.
-                    if ((request.Owned & 2) != 0 && request.Pending == null && request.Written.y == request.EffectiveY
-                        && HasExpectedY(request))
+                    Vector3 currentScale = default;
+                    bool hasScale = false;
+                    if (request.Owned == 2 && request.Pending == null && request.Written.y == request.EffectiveY
+                        && HasExpectedY(request, out currentScale, out hasScale))
                     {
 #if !ANDROID && BIE
                         if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.FastHit++;
@@ -590,7 +597,8 @@ internal static class GreekScaleScope
                     if (mover == null || mover.Pointer != request.MoverPointer
                         || mover.GetInstanceID() != request.MoverId) continue;
 #endif
-                    Liveness life = Inspect(request.Target, out var targetKey, true, out bool active, measureLate);
+                    Liveness life = Inspect(request.Target, out var targetKey, true, out bool active,
+                        out IntPtr rootEngine, measureLate);
                     if (life == Liveness.Deferred)
                     {
                         DeferLate(request);
@@ -619,7 +627,11 @@ internal static class GreekScaleScope
                         if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.EmbarkLookup++;
 #endif
 #if IL2CPP
-                        embarkee = Il2CppFastRead.ComponentLookupOnRoot<Embarkee>(mover);
+                        if (!Il2CppFastRead.TryLookupComponentOnEngine(rootEngine, mover, out embarkee))
+                        {
+                            hasScale = false;
+                            embarkee = Il2CppFastRead.ComponentLookupOnRoot<Embarkee>(mover);
+                        }
                         if (Il2CppFastRead.IsLive(embarkee))
 #else
                         embarkee = mover.GetComponent<Embarkee>();
@@ -639,7 +651,7 @@ internal static class GreekScaleScope
                     // Recheck scope at the write boundary after native getters. X/Z
                     // remain the values read by the existing ownership transaction.
                     if (CurrentScope(request.EffectiveScope) != Scope.Active) continue;
-                    ReconcileLateY(request, measureLate);
+                    ReconcileLateY(request, measureLate, currentScale, hasScale && rootEngine != IntPtr.Zero);
                 }
                 catch (Exception e) { ReportFailure(e); DeferLate(request); }
             }
@@ -651,7 +663,7 @@ internal static class GreekScaleScope
         }
     }
 
-    private static void ReconcileLateY(Request request, bool measureLate)
+    private static void ReconcileLateY(Request request, bool measureLate, Vector3 currentScale, bool hasScale)
     {
         // Normal animator drift is a repeat write against an already committed Y
         // lease. Do not enter the per-axis transaction (the interop Vector3 indexer
@@ -665,7 +677,7 @@ internal static class GreekScaleScope
             return;
         }
 #if IL2CPP
-        Vector3 value = Il2CppFastRead.LocalScale(request.Target);
+        Vector3 value = hasScale ? currentScale : Il2CppFastRead.LocalScale(request.Target);
 #else
         Vector3 value = request.Target.localScale;
 #endif
@@ -2059,9 +2071,13 @@ internal static unsafe class Il2CppFastRead
     internal static T ComponentLookupOnRoot<T>(Component component) where T : Component
     {
         if (TryComponentLink(component, false, out var root)
-            && TryLookupComponent(root.Engine, component, null, out T result)) return result;
+            && TryLookupComponentOnEngine(root.Engine, component, out T result)) return result;
         return IsLive(component) ? component.GetComponent<T>() : null;
     }
+
+    internal static bool TryLookupComponentOnEngine<T>(IntPtr rootEngine, Component witness, out T result)
+        where T : Component
+        => TryLookupComponent(rootEngine, witness, null, out result);
 
     internal static T GameObjectLookup<T>(GameObject root) where T : Component
     {
@@ -2223,9 +2239,9 @@ internal static unsafe class Il2CppFastRead
             ? ReadSceneHandle(ReadScene(root.Engine)) : SceneHandle(ManagedGameObject(component));
 
     internal static bool TryReadComponentRoot(Component component, bool readActive,
-        out IntPtr objectPtr, out int id, out bool validScene, out bool active)
+        out IntPtr objectPtr, out int id, out bool validScene, out bool active, out IntPtr rootEngine)
     {
-        objectPtr = IntPtr.Zero;
+        objectPtr = rootEngine = IntPtr.Zero;
         id = 0;
         validScene = active = false;
         int offset = System.Threading.Volatile.Read(ref _instanceIdOffset);
@@ -2238,6 +2254,7 @@ internal static unsafe class Il2CppFastRead
         validScene = SceneCall.Valid(scene.m_Handle) != 0;
 #endif
         objectPtr = root.Object;
+        rootEngine = root.Engine;
         id = *(int*)((byte*)root.Engine + offset);
         active = validScene && readActive && Active(root.Engine) != 0;
         GC.KeepAlive(component);
@@ -2549,9 +2566,12 @@ internal static unsafe class Il2CppFastRead
         internal static readonly int Right = InlineField<Sided<float>>("right").Offset;
     }
 
-    // Observation only. Callers that gate an actual save or state transition read the live getter.
-    internal static Game.State GameState(Game game)
+    internal static Game.State GameState(Game game) => GameState(game, requireLiveState: false);
+
+    // Native writes must observe transitions that occur after another subsystem sampled the frame.
+    internal static Game.State GameState(Game game, bool requireLiveState)
     {
+        if (requireLiveState) return game.state;
         int frame = FrameCount();
         if (frame <= 0) return game.state;
         var source = game.Pointer;

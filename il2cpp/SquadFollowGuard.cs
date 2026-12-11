@@ -268,10 +268,13 @@ internal static class SquadFollowGuard
 #if IL2CPP
     private static bool FreeArcher(Archer a) => Active(a) && !InGuardSlot(a) && !Live(a._guardSlot) &&
         Live(a._mover) && Live(a._damageable) && !IsDead(a._damageable) && FreeCharacter(a._character) &&
-        !a.ShouldPlayerControl() && Position(a).y <= 2.5f && !Live(a.GetFormation())
+        (ReferenceEquals(a._unitController, null) || !a.ShouldPlayerControl())
+        && Position(a).y <= 2.5f && !Live(a._currentFormation)
         && !HeavyShieldIdentity.IsKnownCareerRoot(a) && !BoatTask(a._embarkee);
     private static bool AvailableKnight(Knight k) => LiveKnight(k) && FreeCharacter(k._character) &&
-        Live(k._mover) && !k._beingControlled && !k.ShouldPlayerControl() && !Live(k.GetFormation()) &&
+        Live(k._mover) && !k._beingControlled
+        && (ReferenceEquals(k._unitController, null) || !k.ShouldPlayerControl())
+        && !Live(k._currentFormation) &&
         !Live(k.helPuzzlePillar) && !BoatTask(k._embarkee);
 #else
     private static bool FreeArcher(Archer a) => Active(a) && !InGuardSlot(a) && a._guardSlot == null &&
