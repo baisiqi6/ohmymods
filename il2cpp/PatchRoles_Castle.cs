@@ -466,17 +466,17 @@ public static class PatchRoles_Castle
             PatchWorld_FarmCats.EnsureCatPools(RegisterFarmCatPool);
             if (BiomeHolder.Inst == null) return;
             var plan = WorldShopPlan.Get(BiomeHolder.Inst.BiomeIndex, BiomeHolder.GreeceBiomeIndex);
-            if (!plan.Any) return;
 
-            // Cerberus' two Norselands-behaviour clone pools do not depend on
-            // Holder tags and must be registered on host and clients even when
-            // PoolManager.Init runs before Holder.InitializeTagCharacterPairs.
-#if !ANDROID
+            // Ghost pools are independent of shop eligibility and Holder tags.
+            // Android's shop plan stays Greece-only even when Egypt pools are supported.
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
             if (plan.Greece || BiomeHolder.Inst.BiomeIndex == WorldShopPlan.EgyptBiomeIndex)
 #else
             if (plan.Greece)
 #endif
                 PatchDivine_GhostSquads.EnsurePools();
+
+            if (!plan.Any) return;
 
             // Holder 未就绪（Init 早于 Holder.InitializeTagCharacterPairs）时静默跳过——
             // 角色池由 Holder postfix 补注册（ReRegisterModPools 幂等），避免时序噪音错误。

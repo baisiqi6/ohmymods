@@ -202,7 +202,7 @@ internal static class PatchRoles_ArcherEarlyRetreat
 
     private static bool IsTreeLurker(Enemy enemy)
     {
-#if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
 #if IL2CPP
         var lurker = enemy.TryCast<Lurker>();
 #else

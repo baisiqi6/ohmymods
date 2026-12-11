@@ -1,5 +1,5 @@
 using System;
-#if BIE
+#if BIE || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
 using System.Collections;
 using System.Collections.Generic;
 using BepInEx.Unity.IL2CPP.Utils.Collections;
@@ -69,7 +69,7 @@ internal static class AnubisFlailPolicy
     }
 }
 
-#if BIE
+#if BIE || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
 internal static class PatchDivine_AnubisFlail
 {
     private static readonly Dictionary<IntPtr, int> Generations = new();

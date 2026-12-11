@@ -16,6 +16,13 @@ public sealed class Probe : MelonMod
    Il2Cpp.Wallet.InfiniteMoney=enabled;
    MelonLogger.Msg("ANDROID_MONEY_FLAG enabled="+Il2Cpp.Wallet.InfiniteMoney);
   });
+  KingdomEnhancedMod.ModConfig.SetArtefactCallbacks(
+#if KTC_GAME_248 || KTC_GAME_250
+   static () => KingdomEnhancedMod.PatchDivine_AnubisFlail.OnSettingsChanged(null, EventArgs.Empty),
+#else
+   null,
+#endif
+   static () => KingdomEnhancedMod.PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged(null, EventArgs.Empty));
   KingdomEnhancedMod.CombatTargetLife.Initialize();
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = KingdomEnhancedMod.HeroArcherVisuals.RecordPrepareWindow;
   // Paid save/life protection stays installed independently of career toggles and panel visibility.

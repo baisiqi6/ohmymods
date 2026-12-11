@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-#if BIE
+#if BIE || ANDROID
 using HarmonyLib;
 #endif
 
@@ -52,7 +52,7 @@ internal sealed class OtherArtefactCooldownTracker
     }
 }
 
-#if BIE
+#if BIE || ANDROID
 [HarmonyPatch]
 internal static class PatchDivine_OtherArtefactCooldown
 {

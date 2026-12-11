@@ -4,10 +4,10 @@ using KingdomEnhancedMod;
 namespace OhMyMods.AndroidProbe;
 
 /// <summary>
-/// 玩家页（presentation only，Issue #144）：设置各一行，全部经 MobileModPanel.Step/Toggle
+/// 玩家页（presentation only，Issue #144）：设置各一行，全部经 MobileModPanel.Step/Toggle/Quantity
 /// 这一条公共路径登记 tap rect 并绘制；不使用 GUI.Button、不自持固定坐标与样式。
 /// 内容高度由面板 cursor 单点累计，本方法不返回高度。
-/// 中文名与 PC 面板同源；两个冷却行说明“下次技能调用生效、只缩放该次/基础冷却、原生追加不缩放”。
+/// 中文名与 PC 面板同源。
 /// </summary>
 internal static class MobilePlayerMenu
 {
@@ -18,6 +18,14 @@ internal static class MobilePlayerMenu
     private static readonly Action CycleSteedCooldown = ModConfig.CycleSteedCooldown;
     private static readonly Action CycleStaffCooldown = ModConfig.CycleStaffCooldown;
     private static readonly Action ToggleDivineParameters = ModConfig.ToggleDivineParameters;
+    private static readonly Action CycleFlailOfAnubisCooldown = ModConfig.CycleFlailOfAnubisCooldown;
+    private static readonly Action CycleOtherArtefactCooldown = ModConfig.CycleOtherArtefactCooldown;
+    private static readonly Action DecrementFlailWarriorCount = ModConfig.DecrementFlailWarriorCount;
+    private static readonly Action IncrementFlailWarriorCount = ModConfig.IncrementFlailWarriorCount;
+    private static readonly Action DecrementFlailGreeceSquadCount = ModConfig.DecrementFlailGreeceSquadCount;
+    private static readonly Action IncrementFlailGreeceSquadCount = ModConfig.IncrementFlailGreeceSquadCount;
+    private static readonly Action DecrementFlailNorseSquadCount = ModConfig.DecrementFlailNorseSquadCount;
+    private static readonly Action IncrementFlailNorseSquadCount = ModConfig.IncrementFlailNorseSquadCount;
 
     internal static void Draw(MobileModPanel panel, float width, float scale)
     {
@@ -34,5 +42,15 @@ internal static class MobilePlayerMenu
             "只缩放基础冷却，下次使用生效；原生目标追加时间不缩放。", CycleStaffCooldown);
         panel.Step("神器参数增强", ModConfig.DivineParametersEnabled.Value ? "开启后重启" : "已关闭",
             "开启后重启，关闭从下次判定生效。法杖每次最多转化32，启用时不自动恢复敌对；神弓范围候选最多20，其它原生命中不变。目标追加冷却仍按原生计算。", ToggleDivineParameters);
+        panel.Step("阿努比斯连枷冷却", ModConfig.FlailOfAnubisCooldownMultiplier.Value + "x",
+            "仅 2.4.5 埃及生效，下次使用时应用。", CycleFlailOfAnubisCooldown);
+        panel.Step("其他神器冷却", ModConfig.OtherArtefactCooldownMultiplier.Value + "x",
+            "下次使用时应用；不影响坐骑、法杖或连枷。", CycleOtherArtefactCooldown);
+        panel.Quantity("连枷阿努比斯战士", ModConfig.FlailOfAnubisWarriorCount.Value,
+            "仅 2.4.5 埃及生效，下次召唤时生成 0–16 名战士。", DecrementFlailWarriorCount, IncrementFlailWarriorCount);
+        panel.Quantity("连枷希腊亡灵小队", ModConfig.FlailOfAnubisGreeceSquadCount.Value,
+            "仅 2.4.5 埃及生效，下次召唤时附加 0–4 支小队。", DecrementFlailGreeceSquadCount, IncrementFlailGreeceSquadCount);
+        panel.Quantity("连枷北欧亡灵小队", ModConfig.FlailOfAnubisNorseSquadCount.Value,
+            "仅 2.4.5 埃及生效，下次召唤时附加 0–4 支小队。", DecrementFlailNorseSquadCount, IncrementFlailNorseSquadCount);
     }
 }

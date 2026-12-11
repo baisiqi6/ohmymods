@@ -24,7 +24,7 @@ public static class PatchDivine_GhostSquads
     private const float OriginalCerberusCooldownSeconds = 30f;
     private const float EnhancedCerberusCooldownSeconds = 22.5f;
     internal const int SyncIdMin = 30130;
-#if ANDROID
+#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
     internal const int SyncIdMax = 30131;
 #else
     internal const int SyncIdMax = 30137;
@@ -45,7 +45,7 @@ public static class PatchDivine_GhostSquads
     private static bool _loggedReady;
     private static bool _loggedFailure;
 
-#if !ANDROID
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
     private const int GreeceLeaderSyncId = 30132;
     private const int GreeceArcherSyncId = 30133;
     private const int GhostArrowSyncId = 30134;
@@ -65,7 +65,7 @@ public static class PatchDivine_GhostSquads
         if (!ModConfig.Enabled.Value) return;
         if (BiomeHolder.Inst == null) return;
         int biomeIndex = BiomeHolder.Inst.BiomeIndex;
-#if !ANDROID
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
         if (biomeIndex == WorldShopPlan.EgyptBiomeIndex)
         {
             try
@@ -85,6 +85,9 @@ public static class PatchDivine_GhostSquads
         {
             PoolManager pools = Managers.Inst != null ? Managers.Inst.pools : null;
             if (pools == null) return;
+#if ANDROID
+            if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(pools)) return;
+#endif
             if (!EnsureNorseSummonPrefabs()) return;
 
             bool leaderReady = EnsureSyncedPool(pools, _norseSummonLeader.gameObject,
@@ -109,10 +112,13 @@ public static class PatchDivine_GhostSquads
         }
     }
 
-#if !ANDROID
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
     private static void EnsureEgyptPools()
     {
         PoolManager pools = Managers.Inst != null ? Managers.Inst.pools : null;
+#if ANDROID
+        if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(pools)) return;
+#endif
         if (pools == null || !EnsureNorseSummonPrefabs() || !EnsureGreeceSummonPrefabs()) return;
 
         // Attack descriptors point to the original projectile assets.
