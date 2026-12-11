@@ -431,6 +431,9 @@ internal static class RolePortraitCache
             case "summon.ghost_knight_norse": return FindGhostPrefab<WarriorGhostLeader>("Norselands/Warrior_Ghost_Leader_norselands", "Norse");
             case "summon.ghost_archer_norse": return FindGhostPrefab<WarriorGhost>("Norselands/Warrior_Ghost_norselands", "Norse");
             case "summon.anubis_egypt": return Resources.Load<GameObject>(CharacterPath + "Egypt/Anubis_Warrior_egypt");
+            case "javelin.egypt" when biome != 6:
+                return FindBiomePrefab(6, "JavelinThrower")
+                    ?? Resources.Load<GameObject>(CharacterPath + "Egypt/JavelinThrower");
         }
 
         int dot = key.IndexOf('.');

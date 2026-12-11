@@ -132,7 +132,7 @@ internal static class RoleScaleCatalog
         Add("pikeman.greece", "重步兵 · 希腊", ranged, greece);
         Add("pikeman.europe", "长矛兵 · 中世纪", ranged, RoleScaleWorld.Europe);
         Add("pikeman.deadlands", "长矛兵 · 死地", ranged, RoleScaleWorld.Deadlands);
-        Add("javelin.egypt", "标枪手 · 埃及", ranged, egypt);
+        Add("javelin.egypt", "标枪手 · 埃及", ranged, all);
         Add("ninja.attack", "忍者 · 夜行战斗态", special, all, 1.1f);
         Add("ninja.fisher", "忍者 · 白天钓鱼态", special);
         Add("berserker.normal", "狂战士 · 普通", special);
@@ -156,7 +156,7 @@ internal static class RoleScaleCatalog
             Add("follower." + style, "骑士随从弓手 · " + label, knights, all, followerY);
         }
 
-        Add("summon.anubis_egypt", "阿努比斯战士 · 埃及", npcs, egypt, .775f);
+        Add("summon.anubis_egypt", "阿努比斯战士 · 埃及", npcs, all, .775f);
         Add("summon.ghost_knight_greece", "亡灵骑士 · 希腊", npcs, all);
         Add("summon.ghost_archer_greece", "亡灵随从弓手 · 希腊", npcs, all);
         Add("summon.ghost_knight_norse", "亡灵骑士 · 北欧", npcs, all);
