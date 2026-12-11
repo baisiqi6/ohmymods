@@ -5,7 +5,7 @@ using KingdomEnhancedMod;
 namespace OhMyMods.AndroidProbe;
 
 /// <summary>
-/// 经济页 · 九类自动补货（presentation only，Issue #262）：每类两行，开关走
+/// 经济页 · 原生宝石箱加成（0–10 颗）与九类自动补货（Issue #262）。补货每类两行，开关走
 /// MobileModPanel.Toggle，目标数量走 Root 统一提供的 MobileModPanel.Quantity；
 /// 不画自定坐标/GUI.Button，不自持布局或手势，滚动与命中的裁剪由公共面板负责。
 /// 类别顺序、中文标题与目标单位对齐 PC ModPanel.RestockControl；帮助沿用 PC
@@ -24,6 +24,8 @@ internal static class MobileEconomyMenu
     private const int MinTarget = 1;
     private const int MaxTarget = 200;
     private const string HelpPrefix = "双倍金库付款 · ";
+    private static readonly Action GemChestBonusDecrement = static () => ChangeGemChestBonus(-1);
+    private static readonly Action GemChestBonusIncrement = static () => ChangeGemChestBonus(1);
 
     private readonly struct Row
     {
@@ -62,6 +64,10 @@ internal static class MobileEconomyMenu
 
     internal static void Draw(MobileModPanel panel, float width, float scale)
     {
+        panel.Quantity("原生宝石箱加成（颗）", ModConfig.NativeGemChestBonus.Value,
+            "所有世界：开启未开原生宝石箱时额外掉落的钻石数（0关闭）；排除希腊坐骑岛自定义箱与金币箱。",
+            GemChestBonusDecrement, GemChestBonusIncrement);
+
         foreach (Row row in Rows)
         {
             string help = HelpPrefix + PatchEconomy_AutoRestock.GetSummary(row.Role);
@@ -110,6 +116,17 @@ internal static class MobileEconomyMenu
 
     // ---- 点按动作：唯一写入点。每个动作一次真实 entry 写 + 一条日志 + 一次 Save；
     //      目标到边界时值不变，直接返回；不触发 Tick/扫描/池/ensure。 ----
+
+    private static void ChangeGemChestBonus(int step)
+    {
+        var entry = ModConfig.NativeGemChestBonus;
+        int current = entry.Value;
+        int value = Math.Clamp(current + step, 0, ModConfig.MaxNativeGemChestBonus);
+        if (value == current) return;
+        entry.Value = value;
+        MelonLogger.Msg("ANDROID_ECONOMY_GEM_CHEST_BONUS bonus=" + value);
+        ModConfig.Save();
+    }
 
     private static void ToggleRole(int role)
     {

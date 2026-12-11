@@ -11,6 +11,9 @@ internal static class ModConfig
     internal const int DefaultBeggarSpawnIntervalSeconds = 120;
     internal const int DefaultBeggarCampCapacity = 4;
 
+    internal const int DefaultNativeGemChestBonus = 4;
+    internal const int MaxNativeGemChestBonus = 10;
+
     // 会话总开关：无 UI、不持久化（不建 MelonPreferences entry），保留给现有消费者
     // （OptionalQoLScope.IsActive / PatchWorld_Mover / PatchWorld_EnemyManager 闸门）读取 .Value。
     internal sealed class Setting<T> { internal T Value; internal Setting(T value) { Value = value; } }
@@ -90,6 +93,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<int> AutoRestockCatapultBarrelsTarget;
     internal static MelonPreferences_Entry<int> AutoRestockFireTowerAmmoTarget;
     internal static MelonPreferences_Entry<int> AutoRestockMusketeersTarget;
+    internal static MelonPreferences_Entry<int> NativeGemChestBonus;
 
     // InfiniteMoney 原生写（Il2Cpp.Wallet.InfiniteMoney）的唯一注入点：本文件保持零
     // Il2Cpp.* 引用（hosttests 直接编译同一份），由平台侧 Probe.OnInitializeMelon 传入
@@ -211,6 +215,9 @@ internal static class ModConfig
         FlailOfAnubisGreeceSquadCount.Value = Math.Clamp(FlailOfAnubisGreeceSquadCount.Value, 0, 4);
         FlailOfAnubisNorseSquadCount.Value = Math.Clamp(FlailOfAnubisNorseSquadCount.Value, 0, 4);
 
+        NativeGemChestBonus = category.CreateEntry<int>("NativeGemChestBonus", DefaultNativeGemChestBonus);
+        NativeGemChestBonus.Value = Math.Clamp(NativeGemChestBonus.Value, 0, MaxNativeGemChestBonus);
+
         applyInfiniteMoney = moneyApplier;
         applyInfiniteMoney(InfiniteMoney.Value);
         MelonLogger.Msg("ANDROID_SETTINGS_READY category=" + CategoryIdentifier
@@ -241,7 +248,8 @@ internal static class ModConfig
             + " nightDeparture=" + NightDepartureEnabled.Value
             + " population=" + PopulationEnabled.Value
             + " capacity=" + BeggarCampCapacity.Value
-            + " interval=" + BeggarSpawnIntervalSeconds.Value);
+            + " interval=" + BeggarSpawnIntervalSeconds.Value
+            + " gemChestBonus=" + NativeGemChestBonus.Value);
     }
 
     // 倍率的加载边界：有限值 clamp 到 [min,max]；NaN/Infinity 是非法外部输入，回 1 并

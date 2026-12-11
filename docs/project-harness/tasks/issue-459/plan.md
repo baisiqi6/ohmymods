@@ -137,3 +137,25 @@
   - Android Release 构建：`2.4.5`（`0f5b2e54…`）与 `2.4.0`（`ba33c7a1…`）均 **0 Error、1 既有 CS0169 警告**（`HeavyShieldBanner._nextActivation`）。
   - Android 全部 8 组宿主测试全绿：`AdapterTests` 2.4.5 **`1630/0`**、2.4.0 **`1625/0`**，`BoatTests` (`55/0`)、`CombatParameterTests` (`27/0`)、`CooldownTests` (`100/0`)、`DivineParameterTests` (`57/0`)、`PetProtectionTests` (`27 passed / 0 failed / 222 checks`)、`PopulationTests` (`106/0`)、`StaffTests` (`63/0`)。
 - **验证边界声明**：本批完成双版本编译、全部 8 组离线宿主回归与独立只读审查；平板大屏 8 标签单行观感、手指轻点容错与宽屏留白比例待授权合并并热替换真机截图验证。
+- **合并与热替换真机烟测回执**：PR [#466](https://github.com/baisiqi6/ohmymods/pull/466) 已 squash 合入 `release/v9.5.13` @ `8628ade`；基于 `8628ade` 构建的 M2-UI 2.4.5 Release DLL（`6ca7f9d5…`）在平板 `vivo PA2671`（`400G3EF45T00000`）热替换冷启动（`PID=26498`）通过：`owners=165`、`ANDROID_FASTREAD_STATE instanceId=0 objectLinks=2 componentLookup=0`、实机截图（`screen-8tab-{home,profession,economy,vegetation,player}.png`）验证顶部 8 个一级标签单行清晰显示、字体未变、无拥挤折行且右侧游戏视野留白充足、零异常（详见 Issue #459 评论 `7608705244`）。
+
+---
+
+## 8. Milestone 2 Batch B1（跨世界旗帜后排/希腊船队 + 核心日常经济 QoL）执行与验收回执（2026-12-10）
+
+- **范围与独立 Worktree**：`/Users/Admin/projects/WorkTrees/ohmymods-android-245-m2b`（分支 `feat/android-245-m2b-econ-formation`，fast-forward 至合入 Wave B10 PR [#467](https://github.com/baisiqi6/ohmymods/pull/467) 后的 `origin/release/v9.5.13` @ `4449e47`）。
+- **核心改动（11 个代码/测试文件 + 本计划文档）**：
+  - `android/OhMyMods.AndroidProbe.csproj`：链接 10 份共享 `il2cpp/` 源码（`Patch_HeroBannerFormation.cs`、`Patch_MusketeerFormation.cs`、`Patch_CrossbowFormation.cs`、`PatchWorld_FleetBoatFormation.cs`、`PatchWorld_FleetBoatRecovery.cs`、`CurrencyBagViewport.cs`、`PatchEconomy_CurrencyBag.cs`、`MerchantSpeedPolicy.cs`、`PatchEconomy_MerchantSpeed.cs`、`PatchEconomy_GemChestBonus.cs`）；`PatchEconomy_Banker` 200 金币付款已在既有链接中生效，`PatchEconomy_Shops` 与 `Patch_HeavyShieldBanner` 保持原边界不越界解锁。
+  - `android/Patch_ProfessionCombatHooks.cs`：显式追加 18 个 Harmony owner（2.4.5：`165 -> 183`；2.4.0：`158 -> 174`）：补齐原已链接但漏注册的 3 个 `FleetGreekSquads+*` owner，加上 `PatchMusketeerFormation+ArcherTryRecruitGuard`、`PatchWorld_FleetBoatFormation` 的 5 个嵌套 owner（其中 `FormationReloadFormationPatch` 与 `FormationStartRecruitingPatch` 仅在 `KTC_GAME_248 || KTC_GAME_250` 下注册，兼容 2.4.0 无 `Formation.ReloadFormation`）、`PatchWorld_FleetBoatRecovery`、`PatchEconomy_CurrencyBag`（`expectedTargets: 7`）、`PatchEconomy_MerchantSpeed` 的 6 个嵌套 owner 以及 `PatchEconomy_GemChestBonus`。
+  - `android/Probe.cs`：在 `FarmCatsWorldLoaded` 与 `OnDeinitializeMelon` 中调用 `FleetGreekSquads.Clear()` 对齐 PC 世界边界重置，并在启动特性日志追加 5 个标签。
+  - `android/MobilePlayerConfig.cs` & `android/Patch_EconomyAutoRestockMenu.cs`：新增第 64 项真实配置 `NativeGemChestBonus`（默认 `4`、加载裁剪 `[0, 10]`），置于「经济」标签页首行（`原生宝石箱加成（颗）`，动态读取字段、达 `0`/`10` 边界无写入/无日志/无 `Save`）。
+  - `il2cpp/CurrencyBagViewport.cs`（回应 Astra 独立审查 P1）：经一手核查 Android 2.4.5 与 2.4.0 `libunity.so` 确认 `UnityEngine.Camera::WorldToViewportPoint_Injected` 与 `ViewportToWorldPoint_Injected` 均被裁剪，而 `get_pixelRect_Injected`、`WorldToScreenPoint_Injected` 与 `ScreenToWorldPoint_Injected` 在两版均存在；仅在 `#if ANDROID` 分支改为经 `pixelRect` + ScreenPoint ICall 精确换算视口与世界坐标，PC `#else` 分支逐字不变。
+  - `android/tests/`：更新配置总数（`63 -> 64`）、`EconomyMenuChecks`（19 行布局、边界与动态字段测试）、`Program.cs`（全部 18 个新 owner / `expectedTargets: 7` / `FleetGreekSquads::Clear` / `CurrencyBagViewport` 禁用被裁剪 Camera ICall 的 IL 断言，及合法修改的两个冻结源码哈希）。
+- **Worker**：Codex `gpt-6.2-sol`（`high`，会话 `01a26329-a591-7f81-8582-135fcbd0a20c`，经 `turn_context` 核验）。
+- **独立只读对抗审查**：Codex `gpt-6.2-astra`（`high`，`sandbox=read-only`，会话 `01a26333-45d8-7312-9b2c-400fada8beb8`，经 `turn_context` 核验），零文件修改；发现 1 项真实 P1（Android 双版 `libunity.so` 缺失 `WorldToViewportPoint_Injected` / `ViewportToWorldPoint_Injected` 导致钱袋视口边界校正静默失效）。Operator 一手验证双版 `libunity.so` 后在 `il2cpp/CurrencyBagViewport.cs` `#if ANDROID` 与 `android/tests/Program.cs` IL 断言中完成精准修补并全量重验。
+- **独立验证结果（修补后基于 `4449e47`）**：
+  - Android Release 构建：`2.4.5`（SHA-256 `fad69caa…`）与 `2.4.0`（SHA-256 `df9849fd…`）均 **0 Error、1 既有 CS0169 警告**（`HeavyShieldBanner._nextActivation`）。
+  - Android 全部 8 组宿主测试全绿：`AdapterTests` 2.4.5 **`1696/0`**、2.4.0 **`1689/0`**，`BoatTests` (`55/0`)、`CombatParameterTests` (`27/0`)、`CooldownTests` (`100/0`)、`DivineParameterTests` (`57/0`)、`PetProtectionTests` (`27 passed / 0 failed / 222 checks`)、`PopulationTests` (`106/0`)、`StaffTests` (`63/0`)。
+  - 桌面不退化纯编译（`NoDeploy=true`）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**。
+  - 共享模块测试全绿：`currency-bag-viewport/Regression` (`20/0`)、`currency-bag-viewport/adapter/AdapterRegression` (`49/0`)、`merchant-speed` (`12/12`)、`gem-chest-bonus` (`22/0`)、`musketeer-formation` (`54/0`)、`crossbow-banner-formation` (`12/0`)、`fleet-greek-squads` (`91/0`)、`heavy-shield-banner-platform` (`49/0`)。
+- **验证边界声明**：本批完成双端编译、全部离线宿主与共享逻辑回归及独立只读对抗审查与 P1 修复；真机 `owners=183` 挂载、赫尔墨斯钱袋 2× 缩放与视口校正（窄屏/宽屏）、希腊多船/举旗后排、商人提速及宝石箱 0/4/10 实际掉落待授权合并并热替换真机实测。
