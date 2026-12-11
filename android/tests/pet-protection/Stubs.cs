@@ -129,7 +129,7 @@ namespace Il2Cpp
     public class Hermit : UnityEngine.Component { }
     public class Boat : UnityEngine.Component { }
 
-    public class Game
+    public class Game : UnityEngine.Object
     {
         public State state = State.Playing;
         public enum State { Playing, NetworkClientPlaying, Menu, Loading }
@@ -137,7 +137,7 @@ namespace Il2Cpp
 
     public class World : UnityEngine.Object { public UnityEngine.Transform gameLayer = new UnityEngine.GameObject().transform; }
 
-    public class Managers
+    public class Managers : UnityEngine.Object
     {
         public static Managers Inst;
         public World world = new World();
@@ -149,6 +149,26 @@ namespace Il2Cpp
 
 namespace KingdomEnhancedMod
 {
+    internal static class Il2CppFastRead
+    {
+        internal static bool HasWorldAuth() => NetworkBigBoss.HasWorldAuth;
+        internal static float UnscaledTimeNow() => UnityEngine.Time.unscaledTime;
+        internal static Managers ManagersInst() => Managers.Inst;
+        internal static bool IsLive(UnityEngine.Object obj) => obj != null;
+        internal static int InstanceId(UnityEngine.Object obj) => obj?.GetInstanceID() ?? 0;
+        internal static IntPtr ComponentGameObjectObjectPtr(UnityEngine.Component component)
+            => component?.gameObject?.Pointer ?? IntPtr.Zero;
+        internal static bool ActiveInHierarchy(UnityEngine.GameObject obj) => obj.activeInHierarchy;
+        internal static int SceneHandle(UnityEngine.GameObject obj) => obj?.scene.handle ?? 0;
+        internal static int ComponentSceneHandle(UnityEngine.Component component) => SceneHandle(component?.gameObject);
+        internal static bool ComponentIsInLayer(UnityEngine.Component component, UnityEngine.Transform layer)
+        {
+            var transform = component?.transform;
+            return transform != null && layer != null
+                && (transform.Pointer == layer.Pointer || transform.IsChildOf(layer));
+        }
+    }
+
     // 镜像 android/MobilePlayerConfig.cs：会话总开关 Enabled 为只读 Setting<bool>(true)；
     // PetGuardEnabled 是 Initialize 时创建的条目（共享源只读 .Value，真实默认 false），
     // 未接线时为 null。

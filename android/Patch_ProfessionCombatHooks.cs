@@ -27,6 +27,10 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.HeavyShieldReceiveDamage", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.HeavyShieldTrollIntent", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.HeavyShieldTrollImpact", throwOnError: true)),
+#if KTC_GAME_248 || KTC_GAME_250
+            new Registration(assembly.GetType("KingdomEnhancedMod.HeavyShieldLurkerIntent", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.HeavyShieldLurkerImpact", throwOnError: true)),
+#endif
             new Registration(assembly.GetType("KingdomEnhancedMod.ArrowAttack_FireArrowInternal_HeroArrowArt_Patch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.Arrow_OnEnable_HeroArrowArt_Patch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.KnightIdentityGenerationPatch", throwOnError: true)),

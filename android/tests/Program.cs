@@ -1190,7 +1190,7 @@ internal static class ArtifactChecks
         "get_absoluteCenter", "get_cameraBlockMarker", "get_isDangerSource", "get_persistObject",
         "get_path", "get_targetPool", "get_noGround", "get_childCount", "GetChild", "GetComponents",
         "il2cpp_class_get_name_", "TotalWidth",
-        "SpawnOrInstantiate", "DespawnOrDestroy", "get_catPrefab", "GetBorderSideIntact",
+        "FastSpawn", "DespawnOrDestroy", "get_catPrefab", "GetBorderSideIntact",
         "get_controlsForestSize", "get_removedByForest", "get_removeDelay", "get__forest",
         "get_density", "set_density", "get_winterDensityDefault", "set_winterDensityDefault",
         "get_winterDensitySpecial", "set_winterDensitySpecial", "get__actualUpdateInterval", "set__actualUpdateInterval",
@@ -1339,7 +1339,7 @@ internal static class ArtifactChecks
                 "disable aggregate calls the two original shared lifecycle handlers");
         }
 
-        CheckBoardingRegistrations(pe, reader);
+        CheckProfessionCombatRegistrations(pe, reader);
 
         var hold = FindType(reader, "KingdomEnhancedMod", "PatchPlayer_HoldPurchase");
         Checks.Check(!hold.IsNil, "artifact contains linked PatchPlayer_HoldPurchase");
@@ -2012,18 +2012,9 @@ internal static class ArtifactChecks
         Console.WriteLine("artifact sha256 " + Checks.ComputeSha256(dllPath));
     }
 
-    // SHA-256 freeze for the Android adapter sources and the linked production sources. Every
-    // listed source must stay byte-identical; this issue mechanically re-pinned every hash it
-    // changed, removed the legacy intentionallyChanged skip set, and added the new shared UI
-    // inputs (ModPanelStyles / ModPanelControls / ImGuiCompat), the common panel container and
-    // the pure gesture helper as strict pins. Issue #146 re-pinned the five files it changed
-    // (Probe / MobilePlayerConfig / MobileVegetationMenu / AndroidProbe.csproj /
-    // AdapterTests.csproj) and added the shared dense source PatchWorld_OptionalVegetation.cs.
     private static readonly string SourceRoot = Checks.RepositoryRoot();
 
-    // Issue #232 owns config/project/Probe/population wiring and the preference tests.
-    // Those explicitly changed or replaced files are excluded here. G3 re-pins only
-    // the reviewed UI navigation increment and adds its new menu; other hashes stay held.
+    // SHA-256 pins cover the listed Android-owned sources. Shared behavior is checked above.
     private static readonly string[] FrozenSources =
     {
         "android/AndroidCoroutine.cs",
@@ -2053,68 +2044,22 @@ internal static class ArtifactChecks
         "android/tests/MelonLoggerStub.cs",
         "android/tests/EconomyMenuChecks.cs",
         "android/tests/MelonPreferencesStub.cs",
-        "il2cpp/BoatCapacityProfile.cs",
-        "il2cpp/FarmCatMovement.cs",
-        "il2cpp/GreekScaleScope.cs",
-        "il2cpp/ImGuiCompat.cs",
-        "il2cpp/MapWidthPlanner.cs",
-        "il2cpp/NightDepartureTiming.cs",
-        "il2cpp/PatchWorld_NightDeparture.cs",
-        "il2cpp/MapWidthTerrain.cs",
-        "il2cpp/ModPanelControls.cs",
-        "il2cpp/ModPanelStyles.cs",
-        "il2cpp/PatchWorld_Construction.cs",
-        "il2cpp/PatchWorld_DeerPopulation.cs",
-        "il2cpp/PatchWorld_FarmCats.cs",
-        "il2cpp/PatchWorld_FastForestRecede.cs",
-        "il2cpp/PatchWorld_Level.cs",
-        "il2cpp/PatchWorld_OptionalVegetation.cs",
-        "il2cpp/PatchRoles_BeggarCamp.cs",
-        "il2cpp/PatchPerformance_Population.cs",
-        "il2cpp/PopulationGrounding.cs",
         "android/tests/population-android/Stubs.cs",
         "android/tests/population-android/Program.cs",
-            "il2cpp/PatchUI_AndroidImages.cs",
         "android/PatchUI_MobileCalendarHud.cs",
-        "il2cpp/PatchUI_CalendarGems.cs",
-        "il2cpp/PatchShared_ModDataPaths.cs",
-        "il2cpp/PatchRoles_PetGuard.cs",
-        "il2cpp/PatchRoles_Hermit.cs",
-        "il2cpp/PatchRoles_AndroidPetProtection.cs",
         "android/tests/pet-protection/PetProtectionTests.csproj",
         "android/tests/pet-protection/Stubs.cs",
         "android/tests/pet-protection/Program.cs",
-        "il2cpp/PatchRoles_CrownStealer.cs",
-        "il2cpp/PatchRoles_KnightRecruitRange.cs",
-        "il2cpp/PatchRoles_ScaleAdjustments.cs",
-        "tests/greek-scale-scope/GreekScaleScopeRegression.csproj",
-        "tests/greek-scale-scope/Program.cs",
-        "tests/greek-scale-scope/Stubs.cs",
         "android/tests/combat-parameters/CombatParameterTests.csproj",
         "android/tests/combat-parameters/Stubs.cs",
         "android/tests/combat-parameters/Program.cs",
-        "il2cpp/WallEngineerRules.cs",
-        "il2cpp/WallEngineerRuntime.cs",
-        "il2cpp/PatchWorld_WallEngineers.cs",
-
-        "il2cpp/PatchWorld_TowerSpots.cs",
-        "il2cpp/PatchWorld_WallSpots.cs",
-        "il2cpp/SpecialTowerDuplicateCleanup.cs",
-        "il2cpp/SpecialTowerRebuildMarker.cs",
-        "il2cpp/PatchWorld_SpecialTowerRebuild.cs",
-        "il2cpp/PatchDivine_HermesStaff.cs",
-        "il2cpp/PatchDivine_Artemis.cs",
-
         "android/tests/IlInstructionReader.cs",
-
-};
+    };
 
     private static void VerifyFrozenSources()
     {
         var known = new Dictionary<string, string>
         {
-            { "il2cpp/PatchDivine_HermesStaff.cs", "dea9c0b49e1faa3a7b285e1565c79ef95f748fca5a4f28c0df45742468adc3c8" },
-            { "il2cpp/PatchDivine_Artemis.cs", "c61e39e28dcf83e1264dba6e006410359381cbd5e60729053037e9011fba5e97" },
             { "android/AndroidCoroutine.cs", "c3f16218e82cc26f9f8e5b9ed9e74aa1f81b666da821f0acccf35133fd9ae265" },
             { "android/AssemblyInfo.cs", "b5a7ade914d9e157d175ae9f7d42f40bb92cb608722875de4cd025ad50e86a14" },
             { "android/CalendarSnapshot.cs", "0ece4765f9a5311707f1a9bf0d61c491846cd8e17327ac4d09773c37eb0fdb8e" },
@@ -2142,57 +2087,17 @@ internal static class ArtifactChecks
             { "android/tests/MelonLoggerStub.cs", "1fdb85df4e39b15f2910ecb636be3512bf3d5359f7baee52a6df54c835f4e4c7" },
             { "android/tests/EconomyMenuChecks.cs", "4e172f2bc012e67148d26ce0f9c5a50f098be4ed8d16451cf000b81ba0744fdd" },
             { "android/tests/MelonPreferencesStub.cs", "43cb64d622d4b1827aff0229902a732d209b188400f628d088fde099337e38d2" },
-            { "il2cpp/BoatCapacityProfile.cs", "02d43c64922667e6e1f2d834bf29f28f8fbc683878dc27db1430abed4c11c2f2" },
-            { "il2cpp/FarmCatMovement.cs", "02e37276ae1fd5ac697ef6b71c4cf5bd79f642981a4f3958667dde525be2a2a4" },
-            { "il2cpp/GreekScaleScope.cs", "02b0f02623997217d969b9a6524615de3ca69b633c2eb6b6e6ce28e54ea11953" },
-            { "il2cpp/ImGuiCompat.cs", "7fa6ac341f5a7cafe7b8d133b1d7f2bb7ba1df83442b9dca66d25f08f3687638" },
-            { "il2cpp/MapWidthPlanner.cs", "a90c1ad6543b4f84cf612c0bb624da03c407f560691b6e9b3d6d701ee3ec06b4" },
-            { "il2cpp/MapWidthTerrain.cs", "b4d7ca44d850451eb844006a43b696292ccdacbb36920eb6424721bf0281072e" },
-            { "il2cpp/ModPanelControls.cs", "803ebeddb7e1df414f1c00045cd0bc0d9b18765d8f1b467d164f277d30f9b904" },
-            { "il2cpp/ModPanelStyles.cs", "c4de8ec78a4c35a57a0afde3ba80db41e80a1cbff63b27afcd825fd0795a79c5" },
-            { "il2cpp/PatchWorld_Construction.cs", "5ac44db39daf30e1e8ae4a5c73005ab212571e49424cee72215ce665c576ad79" },
-            { "il2cpp/PatchWorld_DeerPopulation.cs", "837ea46e7d354b73e612adbf75f863f49e7f4849626aae6d4e1de38e2d748887" },
-            { "il2cpp/PatchWorld_FarmCats.cs", "d73a8b40ad60901bf1505731fae2baae867fc9c0b0f9f2fafffdd06868e30d2f" },
-            { "il2cpp/PatchWorld_FastForestRecede.cs", "1b51c0aa24daec749d23647f82aecb789e1b36b7439497eff2bd93dbb40d3193" },
-            { "il2cpp/PatchWorld_Level.cs", "90f9f724db0d0f9353775f4284ed09d6d1782c125c5ad028e83b843b55e1315e" },
-            { "il2cpp/PatchRoles_BeggarCamp.cs", "0f6ef6e7c15d66e02ff34696fed991ba0864688f0a084377fd459cbc3c8981a9" },
-            { "il2cpp/PatchPerformance_Population.cs", "a88d780cdfecfdcd2038cf524b318e74b2d83e6fb48dbaafc1dfdc3b49c39951" },
-            { "il2cpp/PopulationGrounding.cs", "f343ded6e3bb6bde78fe6c277d3e797e32333b2c2fa8e4af4791606a7e12ca20" },
             { "android/tests/population-android/Stubs.cs", "4acd6fd0dd282c1c2bb51bad36dbda1d53e343cfedd203941efce39923c75cf7" },
             { "android/tests/population-android/Program.cs", "99b2f857fbdd6aed635def5db2a601d87b5ec7ed3377c68e67a710a02412a667" },
-            { "il2cpp/PatchWorld_OptionalVegetation.cs", "0d8d9e892e91b4439f026d211e3a26edb86b14861999438b1148e35cfb8918c0" },
-            { "il2cpp/NightDepartureTiming.cs", "da410c8de68f2933dc3ae62bdc7cad0199b51af73102db9e36e250313a83f50d" },
-            { "il2cpp/PatchWorld_NightDeparture.cs", "fdde1a68bc5a255beefd9f4ac8eb3849a5b807ddece7e0b4ce120bbb738c3a62" },
-                    { "il2cpp/PatchUI_AndroidImages.cs", "07b4b29d7ad969f847faea5f0b66ff2a33e19eb95ccdd98000748403adf6bae3" },
             { "android/PatchUI_MobileCalendarHud.cs", "bd2de1b93492901e8cad72af54c370361cee5f3b29e695c3c1721484247f7086" },
-            { "il2cpp/PatchUI_CalendarGems.cs", "795007b27072238568328d50bb7c9031916c1b5efc3b0e24a54df8770508fd1a" },
-            { "il2cpp/PatchShared_ModDataPaths.cs", "f38c27e36ae7d4209a7a849dc06415a9bd7705d9d22b3689120882db2e484d0f" },
-            { "il2cpp/PatchRoles_PetGuard.cs", "b9d63a6a89b8525ebb34db7551fbe1a061be935619335246fb09c795a3241269" },
-            { "il2cpp/PatchRoles_Hermit.cs", "e14768158734fc7b994d7159e4e105307c444c72e4b8d773f9a38813c374cc3a" },
-            { "il2cpp/PatchRoles_AndroidPetProtection.cs", "b929887ffdddb43fea8b1f79ef5f0915fa9315cde10164f3ed5a1ffd2ee12915" },
             { "android/tests/pet-protection/PetProtectionTests.csproj", "493391e9c4c3f71c00e4cc58bcfa6d20cb48f577bfd91183f7a70ab9f730b3b4" },
-            { "android/tests/pet-protection/Stubs.cs", "3d5b2d7a2da0ba45fa4818053bc2ce53579b520e2f06e9a6c28d245b85eb2d0d" },
+            { "android/tests/pet-protection/Stubs.cs", "4f07f68897a42ba9ae04ceef24c0dcd946b413c020d9a088d974ef8c06700c88" },
             { "android/tests/pet-protection/Program.cs", "a92406354c94db37f8ea1f85a20b7f228d9d72fb06609d56fe4bed79a0a2e6da" },
-            { "il2cpp/PatchRoles_CrownStealer.cs", "e4821c83282dfa1258b126122a84da1125ac4251964f45ae01810d51a1bafe34" },
-            { "il2cpp/PatchRoles_KnightRecruitRange.cs", "6be64b47dfebc3acc56fbe34975a136a337a6de8ae2fae86e7c00eb3baa0ab95" },
             { "android/tests/combat-parameters/CombatParameterTests.csproj", "358fc51817d916686b13badfcdb75524662543e4fe0dd79a332edbcfe97a7b0c" },
             { "android/tests/combat-parameters/Stubs.cs", "adee57d465df5c4fcf792f20e912929c6a9deec74a8616e6c19e5754d1f0445c" },
             { "android/tests/combat-parameters/Program.cs", "97d87e1733d7a333d2c6120ab3d0caf3fe7f03a862df071869fce69ec1b714d1" },
-            { "il2cpp/PatchRoles_ScaleAdjustments.cs", "2f58b328ad19217687e8859104af3da7c0c3be835618f6e31814f1c749ae68ca" },
-            { "tests/greek-scale-scope/GreekScaleScopeRegression.csproj", "8540738d79d8e61126533f9cbf7d29b389ce6b56580dcbaddeabd456e6aab8a7" },
-            { "tests/greek-scale-scope/Program.cs", "705cf7cbaebcaa8d2b14d81fb1d23b572bf959204754a816c09054d8551657f5" },
-            { "tests/greek-scale-scope/Stubs.cs", "6d4bc87e48074715cbf6f8c18925eff0e69b115e70b4ae431d7578639b9995c4" },
-            { "il2cpp/WallEngineerRules.cs", "fd6d77fd4ff1584081435d45532a11caca08d5c2c763cd7299a6a505c987df65" },
-            { "il2cpp/WallEngineerRuntime.cs", "6a5c196a539f1987b22388f7660fce0d20105a32a275fbde865fc7d06f997ce9" },
-            { "il2cpp/PatchWorld_WallEngineers.cs", "205fa075694976c4ff865c70c43cfe79b820d71917952e537c5a4f1a18a492b1" },
-            { "il2cpp/PatchWorld_TowerSpots.cs", "3ae9884fc4e4c1b512a5248e8e0246ad6d1fe34f361095f2cce53884cdbe7a40" },
-            { "il2cpp/PatchWorld_WallSpots.cs", "b01d6ad1548f54cd2e006e6c1699e8869aba283f18b54d4a91bf609a1255f36a" },
-            { "il2cpp/SpecialTowerDuplicateCleanup.cs", "3fc9f7f40ba92cc3ae90f4981d5e8cf4e7f3d1cd72b9df5638c2aaeb1b3e3e9c" },
-            { "il2cpp/SpecialTowerRebuildMarker.cs", "7946ee1b3132f1933d5cbfbb0f5900898d4571bbcf403be3d911c67c039384c2" },
-            { "il2cpp/PatchWorld_SpecialTowerRebuild.cs", "b95e156872b74132f9712cfb6c1d9a2251aeace0767afe164e17909f777b635a" },
             { "android/tests/IlInstructionReader.cs", "9a8734268731a6d17f973eeb80ed09b860e39528b92e1dcbead1e3ff8f92d1eb" },
-
-};
+        };
         foreach (string relative in FrozenSources)
         {
             string path = Path.Combine(SourceRoot, relative.Replace('/', Path.DirectorySeparatorChar));
@@ -2553,7 +2458,7 @@ internal static class ArtifactChecks
             "layout does not pull in special-tower rebuild/payment logic");
     }
 
-    private static void CheckBoardingRegistrations(PEReader pe, MetadataReader reader)
+    private static void CheckProfessionCombatRegistrations(PEReader pe, MetadataReader reader)
     {
         var installer = FindType(reader, "KingdomEnhancedMod", "AndroidProfessionCombatHooks");
         Checks.Check(!installer.IsNil, "artifact contains the profession hook installer");
@@ -2570,6 +2475,20 @@ internal static class ArtifactChecks
         var ownerNames = instructions.Where(i => i.OpCode == System.Reflection.Emit.OpCodes.Ldstr)
             .Select(i => reader.GetUserString(MetadataTokens.UserStringHandle(i.OperandToken & 0x00FFFFFF)))
             .ToHashSet(StringComparer.Ordinal);
+        // The Troll coroutine binding distinguishes the two supported Android interop versions.
+        bool hasLurkerHooks = reader.TypeReferences.Any(handle =>
+        {
+            var type = reader.GetTypeReference(handle);
+            return reader.GetString(type.Name) == "_PauseMotion_d__117"
+                && TypeName(reader, type.ResolutionScope) == "Il2Cpp.Troll";
+        });
+        foreach (string hook in new[] { "HeavyShieldLurkerIntent", "HeavyShieldLurkerImpact" })
+        {
+            bool linked = !FindType(reader, "KingdomEnhancedMod", hook).IsNil;
+            bool registered = ownerNames.Contains("KingdomEnhancedMod." + hook);
+            Checks.Check(linked == hasLurkerHooks && registered == hasLurkerHooks,
+                hook + " link and explicit registration match the Android interop version");
+        }
         foreach (string policy in new[] { "HeavyShieldCareerExclusion", "HeroBoardingPolicy" })
         {
             var owner = FindType(reader, "KingdomEnhancedMod", policy);

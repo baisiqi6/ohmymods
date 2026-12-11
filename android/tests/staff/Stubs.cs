@@ -11,10 +11,8 @@
 //   - `_itemCooldown` counts getters/setters and can fail before/after the store, so the
 //     prefix/cleanup failure and exception-identity boundaries can be exercised without
 //     claiming anything about real proxy lifetimes.
-//   - UnityEngine GUI/Rect/GUIStyle doubles record label/button calls (rect + text) and return
-//     a programmed click, so the Player menu rows can be driven without a Unity runtime.
-//   - OhMyMods.AndroidProbe.ProbeTicker carries the real FloatLayout, mirroring the production
-//     ticker's static Layout the menu reads for the Back row.
+//   - MobileModPanel records Step rows and their tap callbacks from the real Player menu.
+//   - ProbeTicker carries the real FloatLayout read by HoldBridges.
 // These doubles never reimplement the Prefix/End or Cycle algorithm and are not native evidence.
 using System;
 using System.Collections.Generic;
@@ -119,55 +117,28 @@ namespace Il2Cpp
     }
 }
 
-namespace UnityEngine
-{
-    internal struct Rect
-    {
-        internal float X, Y, Width, Height;
-        internal Rect(float x, float y, float width, float height) { X = x; Y = y; Width = width; Height = height; }
-    }
-
-    internal class GUIStyle
-    {
-    }
-
-    internal static class GUI
-    {
-        internal sealed class Record
-        {
-            internal Rect Rect;
-            internal string Text;
-            internal bool IsButton;
-        }
-
-        internal static readonly List<Record> Records = new List<Record>();
-
-        // When set, a Button whose text equals this returns true (a scripted click).
-        internal static string ClickText;
-
-        internal static void Reset()
-        {
-            Records.Clear();
-            ClickText = null;
-        }
-
-        internal static void Label(Rect rect, string text, GUIStyle style)
-            => Records.Add(new Record { Rect = rect, Text = text });
-
-        internal static bool Button(Rect rect, string text, GUIStyle style)
-        {
-            Records.Add(new Record { Rect = rect, Text = text, IsButton = true });
-            return ClickText != null && text == ClickText;
-        }
-    }
-}
-
 namespace OhMyMods.AndroidProbe
 {
-    // The production ticker's static layout the menu reads for Back; the real FloatLayout is
-    // linked into this project so the flag settles on the actual geometry object.
+    internal sealed class MobileModPanel
+    {
+        internal readonly List<(string Title, string Value, string Help, Action Tap)> Steps = new();
+
+        internal void Step(string title, string value, string help, Action tap)
+            => Steps.Add((title, value, help, tap));
+
+        internal void Toggle(string title, bool value, string help, Action tap) { }
+    }
+
     internal static class ProbeTicker
     {
         internal static readonly FloatLayout Layout = new FloatLayout();
+    }
+}
+
+namespace MelonLoader
+{
+    internal static class MelonDebug
+    {
+        internal static void Msg(string message) { }
     }
 }

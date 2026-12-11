@@ -6,6 +6,7 @@ The output is unsigned. This is deliberately not a general APK patching tool.
 """
 import argparse
 import copy
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -17,23 +18,44 @@ import sys
 import tempfile
 import zipfile
 
-PROFILES = {
-    'installed-base-ef575': 'ef575e6c4fd14a473efd6aeacca61bd22ca4d401ca18721e61f918428d833a4e',
-    'fulldlc-4b40': '4b40edd3e7eefb6df43e6777d566bda366179b5e245dd8f20e87810b0b56732d',
-}
-NATIVE_SHA256 = '774871434d39fe5145f05c9dc51101d973f0bf7dc63bba0f062d7c0848104157'
-METADATA_SHA256 = 'ef1cc0cce412d3f3402cbfcb5a5e2ef1ca0d6ff47c4a90a705909f8301deae19'
 NATIVE_ENTRY = 'lib/arm64-v8a/libil2cpp.so'
 METADATA_ENTRY = 'assets/bin/Data/Managed/Metadata/global-metadata.dat'
-PATCH_VA = 0x26306f0
-PATCH_OFFSET = 0x262c6f0
-ORIGINAL = bytes.fromhex('c04b0236')
 REPLACEMENT = bytes.fromhex('01000014')
 OLD_SIGNATURE = re.compile(r'META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))', re.I)
 
 
+@dataclass(frozen=True)
+class StartupPatch:
+    native_sha256: str
+    metadata_sha256: str
+    patch_va: int
+    patch_offset: int
+    original: bytes
+    segment_offset: int
+    segment_va: int
+
+
+STARTUP_240 = StartupPatch(
+    native_sha256='774871434d39fe5145f05c9dc51101d973f0bf7dc63bba0f062d7c0848104157',
+    metadata_sha256='ef1cc0cce412d3f3402cbfcb5a5e2ef1ca0d6ff47c4a90a705909f8301deae19',
+    patch_va=0x26306f0, patch_offset=0x262c6f0, original=bytes.fromhex('c04b0236'),
+    segment_offset=0x1f4d630, segment_va=0x1f51630,
+)
+STARTUP_245 = StartupPatch(
+    native_sha256='d9f52b08483604a1b56bd0cfc144ad8c5b67fa6af67eaf9d26e1f6c230c2afae',
+    metadata_sha256='e83de51f33ce69c40433c02100e30ca815be748aafade368341c5e94941a9f95',
+    patch_va=0x2cdfc28, patch_offset=0x2cdbc28, original=bytes.fromhex('604d0236'),
+    segment_offset=0x24d0a20, segment_va=0x24d4a20,
+)
+PROFILES = {
+    'installed-base-ef575': ('ef575e6c4fd14a473efd6aeacca61bd22ca4d401ca18721e61f918428d833a4e', STARTUP_240),
+    'fulldlc-4b40': ('4b40edd3e7eefb6df43e6777d566bda366179b5e245dd8f20e87810b0b56732d', STARTUP_240),
+    'android-245-d6bb': ('d6bb84dc77efda84889fca5bec46ee525a4319f4fdc60fd57a6a8986be269f73', STARTUP_245),
+}
+
+
 def resolve_profile(input_sha):
-    for name, sha in PROFILES.items():
+    for name, (sha, _) in PROFILES.items():
         if input_sha == sha:
             return name
     raise ValueError('unsupported input APK SHA256')
@@ -46,7 +68,7 @@ def stream_sha256(stream):
     return result.hexdigest()
 
 
-def validate_native(data):
+def validate_native(data, patch):
     """Check ELF64 little-endian AArch64 and the unique executable target mapping."""
     if len(data) < 64 or data[:7] != b'\x7fELF\x02\x01\x01':
         raise ValueError('native is not ELF64 little-endian version 1')
@@ -64,20 +86,18 @@ def validate_native(data):
             continue
         if size > memsize or offset + size > len(data):
             raise ValueError('invalid ELF PT_LOAD bounds')
-        if not (flags & 1) or size == 0:
-            continue
-        if va <= PATCH_VA <= va + size - 4:
+        if (flags & 1) and va <= patch.patch_va < va + memsize:
             mappings.append((index, flags, offset, va, size))
     if len(mappings) != 1:
-        raise ValueError('patch target not in exactly one executable file-backed PT_LOAD')
+        raise ValueError('patch target not in exactly one executable PT_LOAD')
     index, flags, offset, va, size = mappings[0]
-    if (index, flags, offset, va) != (2, 5, 0x1f4d630, 0x1f51630):
+    if (index, flags, offset, va) != (2, 5, patch.segment_offset, patch.segment_va):
         raise ValueError('unexpected executable PT_LOAD mapping')
-    if offset + PATCH_VA - va != PATCH_OFFSET:
+    if offset + patch.patch_va - va != patch.patch_offset:
         raise ValueError('patch file offset does not match ELF PT_LOAD')
-    if not (offset <= PATCH_OFFSET and PATCH_OFFSET + 4 <= offset + size):
+    if not (offset <= patch.patch_offset and patch.patch_offset + 4 <= offset + size):
         raise ValueError('patch outside executable file-backed PT_LOAD')
-    if data[PATCH_OFFSET:PATCH_OFFSET + 4] != ORIGINAL:
+    if data[patch.patch_offset:patch.patch_offset + 4] != patch.original:
         raise ValueError('unexpected original instruction')
     return {
         'mapping_index': index,
@@ -99,6 +119,7 @@ def prepare(source, output):
     with source.open('rb') as raw:
         input_sha = stream_sha256(raw)
         profile = resolve_profile(input_sha)
+        _, patch = PROFILES[profile]
         raw.seek(0)
         with zipfile.ZipFile(raw) as original:
             try:
@@ -107,13 +128,13 @@ def prepare(source, output):
                     metadata_sha = stream_sha256(metadata)
             except KeyError as exc:
                 raise ValueError('required native or metadata entry missing') from exc
-            if hashlib.sha256(native).hexdigest() != NATIVE_SHA256:
+            if hashlib.sha256(native).hexdigest() != patch.native_sha256:
                 raise ValueError('unexpected native SHA256')
-            if metadata_sha != METADATA_SHA256:
+            if metadata_sha != patch.metadata_sha256:
                 raise ValueError('unexpected metadata SHA256')
-            native_mapping = validate_native(native)
+            native_mapping = validate_native(native, patch)
             patched = bytearray(native)
-            patched[PATCH_OFFSET:PATCH_OFFSET + 4] = REPLACEMENT
+            patched[patch.patch_offset:patch.patch_offset + 4] = REPLACEMENT
             removed = []
             temporary = None
             try:
@@ -148,8 +169,8 @@ def prepare(source, output):
         'input_sha256': input_sha, 'output_sha256': output_sha,
         'unsigned': True, 'native_entry': NATIVE_ENTRY,
         'native_mapping': native_mapping,
-        'patch_offset': hex(PATCH_OFFSET), 'patch_va': hex(PATCH_VA),
-        'original': ORIGINAL.hex(), 'replacement': REPLACEMENT.hex(),
+        'patch_offset': hex(patch.patch_offset), 'patch_va': hex(patch.patch_va),
+        'original': patch.original.hex(), 'replacement': REPLACEMENT.hex(),
         'removed_signatures': removed,
     }
 
