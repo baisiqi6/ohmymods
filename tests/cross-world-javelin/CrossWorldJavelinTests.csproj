@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <DefineConstants>KTC_GAME_250</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../il2cpp/WorldShopPlan.cs" Link="Production/WorldShopPlan.cs" />
+    <Compile Include="../../il2cpp/PatchRoles_Javelin.cs" Link="Production/PatchRoles_Javelin.cs" />
+  </ItemGroup>
+</Project>

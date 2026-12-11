@@ -17,6 +17,7 @@ namespace KingdomEnhancedMod;
 ///                  ShopArtisan 15、JavelinShop 16）
 /// 其它 biome 不扩张。狂战士 prefab 的 shopType=Pike，必须经 PayableSidedShop.Awake
 /// 临时改写为 ShieldShop 才会自注册到 12/13；北欧因此不参与改写。
+/// JavelinShop（槽位 16，无方向）在 2.5.0+ 的五个非埃及 PC 世界于 Castle.Level.Castle3 解锁。
 ///
 /// Egypt 需要桌面版或支持 Pharaoh Lands 的 Android interop。
 /// </summary>
@@ -33,32 +34,40 @@ internal static class WorldShopPlan
         internal readonly bool Ninja;
         internal readonly bool Berserker; // 通过 ShieldShop 12/13 槽位复用
         internal readonly bool Greece;    // 沿用既有希腊清理/额外池语义
+        internal readonly bool Javelin;
 
-        internal Plan(bool ninja, bool berserker, bool greece)
+        internal Plan(bool ninja, bool berserker, bool greece, bool javelin = false)
         {
             Ninja = ninja;
             Berserker = berserker;
             Greece = greece;
+            Javelin = javelin;
         }
 
-        internal bool Any => Ninja || Berserker;
+        internal bool Any => Ninja || Berserker || Javelin;
     }
 
     internal static Plan Get(int biomeIndex, int greeceBiomeIndex)
     {
-        if (biomeIndex == greeceBiomeIndex) return new Plan(true, true, true);
+#if KTC_GAME_250 && !ANDROID
+        const bool javelin = true;
+#else
+        const bool javelin = false;
+#endif
+        if (biomeIndex == greeceBiomeIndex) return new Plan(true, true, true, javelin: javelin);
         switch (biomeIndex)
         {
         case EuropeBiomeIndex:
         case DeadLandsBiomeIndex:
+            return new Plan(true, true, false, javelin: javelin);
 #if !ANDROID || KTC_GAME_248 || KTC_GAME_250
         case EgyptBiomeIndex:
-#endif
             return new Plan(true, true, false);
+#endif
         case ShogunBiomeIndex:
-            return new Plan(false, true, false);
+            return new Plan(false, true, false, javelin: javelin);
         case NorseBiomeIndex:
-            return new Plan(true, false, false);
+            return new Plan(true, false, false, javelin: javelin);
         default:
             return default;
         }
