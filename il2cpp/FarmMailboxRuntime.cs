@@ -305,16 +305,42 @@ internal static class FarmMailboxRuntime
         Removed.Clear();
     }
 
+    private static bool TryResolveGroundY(float x, out float groundY)
+    {
+        groundY = 0f;
+        BoxCollider2D ground = World.GroundCollider;
+        GameObject layerRoot = Live(_layer) ? _layer.gameObject : null;
+        if (!Live(ground) || !Live(layerRoot) || !ground.enabled) return false;
+
+        GameObject groundGo = ground.gameObject;
+        if (!Live(groundGo) || !groundGo.activeInHierarchy
+            || groundGo.scene.handle != layerRoot.scene.handle || ground.isTrigger) return false;
+
+        Transform groundTransform = ground.transform;
+        if (!Live(groundTransform)) return false;
+        Quaternion rot = groundTransform.rotation;
+        bool axisAligned = Math.Abs(rot.x) <= 1e-4f && Math.Abs(rot.y) <= 1e-4f
+            && Math.Abs(rot.z) <= 1e-4f && Math.Abs(Math.Abs(rot.w) - 1f) <= 1e-4f;
+        if (!axisAligned) return false;
+
+        // The bounds top is the surface of this axis-aligned box, not a hit from a nearby trigger.
+        Bounds bounds = ground.bounds;
+        Vector3 min = bounds.min, max = bounds.max;
+        return FarmMailboxGrounding.TryResolveGroundY(hasCollider: true, enabled: true, activeInHierarchy: true,
+            sameScene: true, isTrigger: false, axisAligned: true, x, min.x, max.x, min.y, max.y, out groundY);
+    }
+
     private static void Create(Farmhouse farm)
     {
         float campX = _kingdom.campfirePosition;
         Vector3 position = farm.transform.position;
-        if (!float.IsFinite(position.x) || !float.IsFinite(position.y) || !float.IsFinite(campX)) return;
+        if (!float.IsFinite(position.x) || !float.IsFinite(campX)) return;
         float x = FarmMailboxPolicy.ComputeMailboxX(position.x, campX);
-        float y = CoinCourierGround.TryProbe(x, out float ground) ? ground : position.y;
+        if (!TryResolveGroundY(x, out float y)) return;
+        float rawLayerZ = Live(_layer) ? _layer.position.z : position.z;
+        if (!FarmMailboxGrounding.TryResolveLayerDepths(rawLayerZ, out float mailboxZ, out float pigeonZ)) return;
         SpriteRenderer reference = FindRenderer(farm);
-        float z = reference != null ? reference.transform.position.z : position.z;
-        var anchor = new Vector3(x, y, z);
+        var anchor = new Vector3(x, y, mailboxZ);
         int style = FarmMailboxPolicy.SelectStyleIndex(position.x, campX);
 
         var slot = new MailboxSlot
@@ -344,15 +370,15 @@ internal static class FarmMailboxRuntime
 
             slot.BoxRenderer = slot.Root.AddComponent<SpriteRenderer>();
             slot.BoxRenderer.sprite = slot.BoxFrame;
-            SetAppearance(slot.BoxRenderer, reference, 2);
+            SetAppearance(slot.BoxRenderer, reference, FarmMailboxGrounding.BoxSortingOrderOffset);
 
             var pigeon = new GameObject("KEM_FarmPigeon");
             slot.PigeonTransform = pigeon.transform;
             slot.PigeonTransform.SetParent(slot.Root.transform, false);
-            slot.PigeonTransform.position = anchor;
+            slot.PigeonTransform.position = new Vector3(x, y, pigeonZ);
             slot.PigeonRenderer = pigeon.AddComponent<SpriteRenderer>();
             slot.PigeonRenderer.sprite = slot.PigeonFrame;
-            SetAppearance(slot.PigeonRenderer, slot.BoxRenderer, 1);
+            SetAppearance(slot.PigeonRenderer, slot.BoxRenderer, FarmMailboxGrounding.PigeonSortingOrderOffset);
             Render(slot);
 
             var owner = slot.Root.AddComponent<FarmMailboxPayOwner>();
@@ -498,10 +524,11 @@ internal static class FarmMailboxRuntime
         float x = actor.PigeonX, y = actor.PigeonY;
         if (slot.LastPigeonX != x || slot.LastPigeonY != y)
         {
+            var position = new Vector3(x, y, slot.Anchor.z + FarmMailboxGrounding.PigeonDepthOffset);
 #if IL2CPP
-            Il2CppFastRead.TransformSetPosition(slot.PigeonTransform, new Vector3(x, y, slot.Anchor.z));
+            Il2CppFastRead.TransformSetPosition(slot.PigeonTransform, position);
 #else
-            slot.PigeonTransform.position = new Vector3(x, y, slot.Anchor.z);
+            slot.PigeonTransform.position = position;
 #endif
             slot.LastPigeonX = x;
             slot.LastPigeonY = y;
