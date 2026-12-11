@@ -17,6 +17,10 @@ internal static class PatchWorld_GrassSpread
     private static readonly HashSet<string> LoggedErrors = new();
     private static (IntPtr World, float ReadAt, float Multiplier) _cachedWidth;
 
+#if IL2CPP
+    private static (int Frame, IntPtr World, bool IsWinter) _cachedWinter;
+#endif
+
     internal readonly record struct IntervalLease(Grass Grass, IntPtr Pointer, float Original, float Applied);
 
     [HarmonyPrefix]
@@ -31,9 +35,7 @@ internal static class PatchWorld_GrassSpread
             DrainPending();
             bool enabled = ModConfig.Enabled != null && ModConfig.Enabled.Value;
 #if IL2CPP
-            if (!enabled || !Il2CppFastRead.HasWorldAuth() || !Managers.InstExists) return;
-            var world = Managers.Inst?.world;
-            if (!Il2CppFastRead.IsLive(world) || world.IsWinter) return;
+            if (!enabled || !Il2CppFastRead.HasWorldAuth()) return;
 #else
             if (!enabled || !NetworkBigBoss.HasWorldAuth || !Managers.InstExists) return;
             var world = Managers.Inst?.world;
@@ -62,6 +64,12 @@ internal static class PatchWorld_GrassSpread
             if (!GrassSpreadPolicy.IsSpreadTick(state, stage, stageMax, hasLeftPatch, hasRightPatch))
                 return; // Mature interior grass keeps the native wait and skips width and lease work.
 
+#if IL2CPP
+            // Most coroutine wakes never spread. Avoid singleton/season reads for those.
+            var managers = Il2CppFastRead.ManagersInst();
+            var world = Il2CppFastRead.IsLive(managers) ? managers.world : null;
+            if (!Il2CppFastRead.IsLive(world) || IsWinter(world)) return;
+#endif
             float multiplier = ReadMultiplier(world.Pointer);
             if (!GrassSpreadPolicy.ShouldAccelerateTick(true, true, false, multiplier,
                     state, stage, stageMax, hasLeftPatch, hasRightPatch))
@@ -114,7 +122,11 @@ internal static class PatchWorld_GrassSpread
 
     private static void Restore(in IntervalLease lease)
     {
+#if IL2CPP
+        if (Il2CppFastRead.IsLive(lease.Grass) && lease.Grass.updateInterval == lease.Applied)
+#else
         if (lease.Grass != null && lease.Grass.updateInterval == lease.Applied)
+#endif
             lease.Grass.updateInterval = lease.Original;
     }
 
@@ -131,6 +143,18 @@ internal static class PatchWorld_GrassSpread
             catch (Exception e) { LogOnce("restore interval", e); }
         }
     }
+
+#if IL2CPP
+    private static bool IsWinter(World world)
+    {
+        int frame = Il2CppFastRead.FrameCount();
+        if (frame <= 0) return world.IsWinter;
+        IntPtr pointer = world.Pointer;
+        if (_cachedWinter.Frame != frame || _cachedWinter.World != pointer)
+            _cachedWinter = (frame, pointer, world.IsWinter);
+        return _cachedWinter.IsWinter;
+    }
+#endif
 
     private static float ReadMultiplier(IntPtr world)
     {

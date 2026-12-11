@@ -21,6 +21,7 @@ public static class PatchDivine_FriendlyTroll
     private const float PursuitOuterRange = 10f;
     private const float PursuitTickInterval = 0.25f;
     private const int TrollChaseState = 1;
+    private const int TargetInjectionPoolLimit = 8;
 
     private sealed class SquidFilterState
     {
@@ -77,6 +78,7 @@ public static class PatchDivine_FriendlyTroll
         internal Coatsink.Common.Haglet Behaviour;
         internal Mover Mover;
         internal bool PursuitSteered;
+        internal IntPtr ConditionPointer;
     }
 
     private static readonly Dictionary<int, Squid> ActiveSquids = new();
@@ -88,6 +90,9 @@ public static class PatchDivine_FriendlyTroll
     private static readonly Dictionary<int, FriendlyMovementProfile> FriendlyMovementProfiles = new();
     private static readonly Dictionary<int, TrollState> TrollStates = new();
     private static readonly Dictionary<int, TrollState> ActiveCounterTrolls = new();
+    private static readonly Dictionary<IntPtr, List<TrollState>> CounterTrollsByCondition = new();
+    private static readonly List<TrollState> UnboundCounterTrolls = new();
+    private static readonly Stack<TargetInjectionState> TargetInjectionPool = new(TargetInjectionPoolLimit);
     private static readonly HashSet<uint> LoggedSpecials = new();
     private static readonly HashSet<int> LoggedFriendlyRegistrations = new();
     private static readonly HashSet<uint> LoggedTargetQueries = new();
@@ -129,8 +134,12 @@ public static class PatchDivine_FriendlyTroll
         int id = troll.GetInstanceID();
         if (TrollStates.TryGetValue(id, out TrollState state))
         {
-            state.Troll = troll;
-            return state;
+            if (state.Troll.Pointer == troll.Pointer)
+            {
+                state.Troll = troll;
+                return state;
+            }
+            RemoveCounterTroll(id);
         }
 
         state = new TrollState { Troll = troll };
@@ -353,7 +362,7 @@ public static class PatchDivine_FriendlyTroll
         mover = null;
         if (state == null || !state.Active || !state.HasDesignation
             || !state.Designated || !IsUsable(troll)
-            || troll.Type != EnemyType.TrollWeak
+            || !IsWeakTroll(troll)
 #if IL2CPP
             || !Il2CppFastRead.BehaviourEnabled(troll)
 #else
@@ -1096,12 +1105,13 @@ public static class PatchDivine_FriendlyTroll
         {
             TrollState state = pair.Value;
             if (state == null || !IsUsable(state.Troll)) staleIds.Add(pair.Key);
+            else if (ActiveCounterTrolls.ContainsKey(pair.Key)) RefreshCounterCondition(state);
         }
 
         foreach (int id in staleIds)
         {
             TrollStates.Remove(id);
-            ActiveCounterTrolls.Remove(id);
+            RemoveCounterTroll(id);
         }
     }
 
@@ -1231,7 +1241,7 @@ public static class PatchDivine_FriendlyTroll
     private static void DesignateFromStableIdentity(Troll troll)
     {
         if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth
-            || troll == null || troll.Type != EnemyType.TrollWeak)
+            || troll == null || !IsWeakTroll(troll))
             return;
 
         TrollState state = GetTrollState(troll);
@@ -1246,7 +1256,7 @@ public static class PatchDivine_FriendlyTroll
             state.PursuitSteered = false;
             state.HasDesignation = false;
             state.Designated = false;
-            ActiveCounterTrolls.Remove(troll.GetInstanceID());
+            RemoveCounterTroll(troll.GetInstanceID());
             if (!_loggedMissingIdentity)
             {
                 _loggedMissingIdentity = true;
@@ -1274,10 +1284,10 @@ public static class PatchDivine_FriendlyTroll
         int id = troll.GetInstanceID();
         if (state.Designated)
         {
-            ActiveCounterTrolls[id] = state;
+            RegisterCounterTroll(id, state);
             EnsurePursuitCoordinator();
         }
-        else ActiveCounterTrolls.Remove(id);
+        else RemoveCounterTroll(id);
 
         if (state.Designated && LoggedSpecials.Add(identityHash))
         {
@@ -1320,30 +1330,115 @@ public static class PatchDivine_FriendlyTroll
 #endif
     }
 
-    private static Troll FindCallingCounterTroll(float position, float range,
+    private static bool IsWeakTroll(Troll troll)
+    {
+#if IL2CPP
+        return troll._type == EnemyType.TrollWeak;
+#else
+        return troll.Type == EnemyType.TrollWeak;
+#endif
+    }
+
+    private static void RegisterCounterTroll(int id, TrollState state)
+    {
+        if (!ActiveCounterTrolls.TryGetValue(id, out var old) || !ReferenceEquals(old, state))
+        {
+            RemoveCounterTroll(id);
+            ActiveCounterTrolls[id] = state;
+            UnboundCounterTrolls.Add(state);
+        }
+        RefreshCounterCondition(state);
+    }
+
+    private static void RemoveCounterTroll(int id)
+    {
+        if (ActiveCounterTrolls.Remove(id, out var state)) UnindexCounterCondition(state);
+    }
+
+    private static void UnindexCounterCondition(TrollState state)
+    {
+        IntPtr key = state.ConditionPointer;
+        if (key == IntPtr.Zero) UnboundCounterTrolls.Remove(state);
+        else if (CounterTrollsByCondition.TryGetValue(key, out var bucket))
+        {
+            bucket.Remove(state);
+            if (bucket.Count == 0) CounterTrollsByCondition.Remove(key);
+        }
+        state.ConditionPointer = IntPtr.Zero;
+    }
+
+    private static void RefreshCounterCondition(TrollState state)
+        => BindCounterCondition(state, state.Troll.TargetPrioritySearchConditionDelegate?.Pointer ?? IntPtr.Zero);
+
+    private static void BindCounterCondition(TrollState state, IntPtr key)
+    {
+        if (key == state.ConditionPointer) return;
+        UnindexCounterCondition(state);
+        state.ConditionPointer = key;
+        if (key == IntPtr.Zero) UnboundCounterTrolls.Add(state);
+        else
+        {
+            if (!CounterTrollsByCondition.TryGetValue(key, out var bucket))
+                CounterTrollsByCondition.Add(key, bucket = new List<TrollState>(1));
+            bucket.Add(state);
+        }
+    }
+
+    private static TrollState FindCallingCounterTroll(float position, float range,
         TargetCacher.SearchConditionDelegate condition,
         TargetCacher.SearchConditionDelegate ignore)
     {
         if (condition is null || ignore is null) return null;
-        foreach (TrollState state in ActiveCounterTrolls.Values)
-        {
-            Troll troll = state.Troll;
-            if (!state.Active || !state.HasDesignation || !state.Designated
-                || !IsUsable(troll) || troll.Type != EnemyType.TrollWeak)
-                continue;
+        IntPtr key = condition.Pointer;
+        if (key == IntPtr.Zero) return null;
 
+        // Only visit pending bindings. Bind removes the current item on success,
+        // so reverse iteration is stable and an all-bound miss touches no actor.
+        for (int i = UnboundCounterTrolls.Count - 1; i >= 0; i--)
+        {
+            TrollState state = UnboundCounterTrolls[i];
+            if (IsUsable(state.Troll)) RefreshCounterCondition(state);
+        }
+
+        if (!CounterTrollsByCondition.TryGetValue(key, out var bucket)) return null;
+        TrollState match = null;
+        foreach (TrollState state in bucket)
+        {
             try
             {
-                if (!MatchesPriorityQuery(troll, position, range, condition, ignore)) continue;
-                return troll;
+                Troll troll = state.Troll;
+                if (!state.Active || !state.HasDesignation || !state.Designated
+                    || !IsUsable(troll) || !IsWeakTroll(troll)
+                    || !MatchesPriorityQuery(troll, position, range, condition, ignore)) continue;
+                if (match != null) return null; // Both delegates and geometry collide: no exact caller.
+                match = state;
             }
             catch (Exception exception)
             {
                 LogErrorOnce("counter caller identification failed", exception);
             }
         }
+        return match;
+    }
 
-        return null;
+    private static TargetInjectionState RentTargetInjection(TargetCacher cache)
+    {
+        var state = TargetInjectionPool.Count != 0 ? TargetInjectionPool.Pop() : new TargetInjectionState();
+        state.Cache = cache;
+        return state;
+    }
+
+    private static void ReturnTargetInjection(TargetInjectionState state)
+    {
+        if (state == null || state.Cache is null) return;
+        try { RestoreTargets(state); }
+        finally
+        {
+            state.Injected.Clear();
+            state.Cache = null;
+            state.Restored = false;
+            if (TargetInjectionPool.Count < TargetInjectionPoolLimit) TargetInjectionPool.Push(state);
+        }
     }
 
     private static void RestoreSquids(SquidFilterState state)
@@ -1616,7 +1711,7 @@ public static class PatchDivine_FriendlyTroll
                 state.Behaviour = null;
                 state.Mover = null;
                 state.PursuitSteered = false;
-                ActiveCounterTrolls.Remove(__instance.GetInstanceID());
+                RemoveCounterTroll(__instance.GetInstanceID());
             }
             catch (Exception e) { LogErrorOnce("Troll activation reset failed", e); }
         }
@@ -1640,7 +1735,7 @@ public static class PatchDivine_FriendlyTroll
                 state.Behaviour = null;
                 state.Mover = null;
                 state.PursuitSteered = false;
-                ActiveCounterTrolls.Remove(__instance.GetInstanceID());
+                RemoveCounterTroll(__instance.GetInstanceID());
             }
             catch (Exception e) { LogErrorOnce("Troll deactivation reset failed", e); }
         }
@@ -1659,7 +1754,7 @@ public static class PatchDivine_FriendlyTroll
             try
             {
                 Troll troll = __result.GetComponent<Troll>();
-                if (troll != null && troll.Type == EnemyType.TrollWeak)
+                if (troll != null && IsWeakTroll(troll))
                     DesignateFromStableIdentity(troll);
             }
             catch (Exception e) { LogErrorOnce("spawn-time designation failed", e); }
@@ -1787,18 +1882,17 @@ public static class PatchDivine_FriendlyTroll
                         || !trollState.Active || !trollState.HasDesignation || !trollState.Designated
                         || trollState.Troll == null || trollState.Troll.Pointer != troll.Pointer
 #endif
-                        || !IsUsable(troll) || troll.Type != EnemyType.TrollWeak
-                        || !MatchesPriorityQuery(troll, pos, range, conditionDelegate, ignoreDelegate)) return;
+                        || !IsUsable(troll) || !IsWeakTroll(troll)) return;
+                    // The explicit caller also covers a delegate initialized/replaced
+                    // after designation, before the next registry maintenance pass.
+                    if (!MatchesPriorityQuery(troll, pos, range, conditionDelegate, ignoreDelegate)) return;
+                    BindCounterCondition(trollState, conditionDelegate.Pointer);
                 }
                 else
                 {
-                    troll = FindCallingCounterTroll(pos, range, conditionDelegate, ignoreDelegate);
-#if IL2CPP
-                    if (!Il2CppFastRead.IsLive(troll)) return;
-#else
-                    if (troll == null) return;
-#endif
-                    trollState = GetTrollState(troll);
+                    trollState = FindCallingCounterTroll(pos, range, conditionDelegate, ignoreDelegate);
+                    if (trollState == null) return;
+                    troll = trollState.Troll;
                 }
                 if (LoggedTargetQueries.Add(trollState.IdentityHash))
                 {
@@ -1829,7 +1923,7 @@ public static class PatchDivine_FriendlyTroll
                         || __instance._trollPriorityTargets.Contains(damageable))
                         continue;
 
-                    __state ??= new TargetInjectionState { Cache = __instance };
+                    __state ??= RentTargetInjection(__instance);
                     __instance.RegisterPriorityTarget(damageable);
                     __state.Injected.Add(damageable);
                 }
@@ -1851,7 +1945,7 @@ public static class PatchDivine_FriendlyTroll
             }
             catch (Exception exception)
             {
-                RestoreTargets(__state);
+                ReturnTargetInjection(__state);
                 __state = null;
                 LogErrorOnce("friendly priority injection failed", exception);
             }
@@ -1872,7 +1966,9 @@ public static class PatchDivine_FriendlyTroll
 #if !ANDROID && BIE
             using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
 #endif
-            RestoreTargets(__state);
+            // The postfix still owns the lease until the finalizer runs, so a
+            // nested query cannot rent state that either hook has yet to consume.
+            ReturnTargetInjection(__state);
             return __exception;
         }
 

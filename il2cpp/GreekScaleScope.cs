@@ -42,6 +42,8 @@ internal static class GreekScaleScope
         internal Mover Mover;
 #if IL2CPP
         internal IntPtr EngineMoverPointer;
+        internal IntPtr NoEmbarkeeRootPtr;
+        internal int NextEmbarkProbeFrame;
 #endif
         internal Embarkee Embarkee;
         internal int NextLateRetryFrame;
@@ -91,14 +93,19 @@ internal static class GreekScaleScope
             if (ReferenceEquals(biome, null)) return Scope.Unknown;
             int index = biome.BiomeIndex;
 #endif
-            if (index < 0) return Scope.Unknown;
-#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
-            if (requestScope == RequestScope.EgyptOnly)
-                return index == EgyptBiomeIndex && index != BiomeHolder.GreeceBiomeIndex ? Scope.Active : Scope.Inactive;
-#endif
-            return index == BiomeHolder.GreeceBiomeIndex ? Scope.Active : Scope.Inactive;
+            return ScopeForBiome(requestScope, index);
         }
         catch (Exception e) { ReportFailure(e); return Scope.Unknown; }
+    }
+
+    private static Scope ScopeForBiome(RequestScope requestScope, int index)
+    {
+        if (index < 0) return Scope.Unknown;
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
+        if (requestScope == RequestScope.EgyptOnly)
+            return index == EgyptBiomeIndex && index != BiomeHolder.GreeceBiomeIndex ? Scope.Active : Scope.Inactive;
+#endif
+        return index == BiomeHolder.GreeceBiomeIndex ? Scope.Active : Scope.Inactive;
     }
 
     private static void ReportScopeConflict(Transform target)
@@ -382,6 +389,8 @@ internal static class GreekScaleScope
         request.CustomRoleMoverOnly = false;
 #if IL2CPP
         request.EngineMoverPointer = IntPtr.Zero;
+        request.NoEmbarkeeRootPtr = IntPtr.Zero;
+        request.NextEmbarkProbeFrame = 0;
 #endif
         request.Embarkee = null;
     }
@@ -620,37 +629,67 @@ internal static class GreekScaleScope
                     }
 #endif
                     var embarkee = request.Embarkee;
+#if IL2CPP
+                    if (!IsOnRoot(embarkee, targetKey.ObjectPointer))
+                    {
+                        request.Embarkee = embarkee = null;
+                        if (frame <= 0 || request.NoEmbarkeeRootPtr != targetKey.ObjectPointer
+                            || frame >= request.NextEmbarkProbeFrame)
+                        {
+                            request.NoEmbarkeeRootPtr = IntPtr.Zero;
+                            request.NextEmbarkProbeFrame = 0;
+#if !ANDROID && BIE
+                            if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.EmbarkLookup++;
+#endif
+                            if (!Il2CppFastRead.TryLookupComponentOnEngine(rootEngine, mover, out embarkee))
+                            {
+                                hasScale = false;
+                                embarkee = Il2CppFastRead.ComponentLookupOnRoot<Embarkee>(mover);
+                            }
+                            if (Il2CppFastRead.IsLive(embarkee))
+                            {
+                                if (!IsOnRoot(embarkee, targetKey.ObjectPointer)) continue;
+                                request.Embarkee = embarkee;
+                            }
+                            else if (frame > 0 && targetKey.ObjectPointer != IntPtr.Zero)
+                            {
+                                request.NoEmbarkeeRootPtr = targetKey.ObjectPointer;
+                                request.NextEmbarkProbeFrame = frame + 30;
+                            }
+                        }
+                    }
+                    if (Il2CppFastRead.IsLive(embarkee) && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee)
+                        || Il2CppFastRead.EmbarkeeTargetingEmbarkable(embarkee))) continue;
+
+                    // The snapshot uses the three precomputed scopes. On an actual
+                    // write, recheck the live switch and biome source in the enclosing
+                    // try block: earlier native calls can reenter and change either.
+                    if (ModConfig.Enabled?.Value != true) continue;
+                    var writeScope = request.EffectiveScope;
+#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
+                    if (writeScope == RequestScope.EgyptOnly) continue;
+#endif
+                    if (writeScope != RequestScope.EnabledAllWorlds
+                        && ScopeForBiome(writeScope, Il2CppFastRead.BiomeIndex()) != Scope.Active) continue;
+#else
                     if (!IsOnRoot(embarkee, targetKey.ObjectPointer))
                     {
                         request.Embarkee = null; // A miss is never authoritative on a later frame.
 #if !ANDROID && BIE
                         if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.EmbarkLookup++;
 #endif
-#if IL2CPP
-                        if (!Il2CppFastRead.TryLookupComponentOnEngine(rootEngine, mover, out embarkee))
-                        {
-                            hasScale = false;
-                            embarkee = Il2CppFastRead.ComponentLookupOnRoot<Embarkee>(mover);
-                        }
-                        if (Il2CppFastRead.IsLive(embarkee))
-#else
                         embarkee = mover.GetComponent<Embarkee>();
                         if (embarkee != null)
-#endif
                         {
                             if (!IsOnRoot(embarkee, targetKey.ObjectPointer)) continue;
                             request.Embarkee = embarkee;
                         }
                     }
-#if IL2CPP
-                    if (Il2CppFastRead.IsLive(embarkee) && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee)
-                        || Il2CppFastRead.EmbarkeeTargetingEmbarkable(embarkee))) continue;
-#else
                     if (embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable)) continue;
-#endif
                     // Recheck scope at the write boundary after native getters. X/Z
                     // remain the values read by the existing ownership transaction.
                     if (CurrentScope(request.EffectiveScope) != Scope.Active) continue;
+#endif
                     ReconcileLateY(request, measureLate, currentScale, hasScale && rootEngine != IntPtr.Zero);
                 }
                 catch (Exception e) { ReportFailure(e); DeferLate(request); }
