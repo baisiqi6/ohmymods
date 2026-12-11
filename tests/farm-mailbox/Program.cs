@@ -24,6 +24,16 @@ foreach (float invalid in new[] { 0f, -1f, float.NaN, float.PositiveInfinity, fl
     Near(1f, FarmMailboxPolicy.SanitizeScaleY(invalid), "invalid scale falls back to unit Y");
 string mailboxRuntime = ReadSource("il2cpp/FarmMailboxRuntime.cs");
 string scaleRuntime = ReadSource("il2cpp/RoleScaleRuntime.cs");
+Check(!mailboxRuntime.Contains("CoinCourierGround.TryProbe"), "mailbox must not use the courier's highest collider hit");
+Check(!Regex.IsMatch(mailboxRuntime, @":\s*position\.y\b"), "mailbox must not fall back to farmhouse Y");
+Check(!Regex.IsMatch(mailboxRuntime, @"SetAppearance\([^;]+,\s*[12]\s*\)"), "mailbox must not raise sprite sorting orders");
+Check(Regex.IsMatch(mailboxRuntime, @"SetAppearance\(slot\.BoxRenderer,\s*reference,\s*FarmMailboxGrounding\.BoxSortingOrderOffset\)")
+    && Regex.IsMatch(mailboxRuntime, @"SetAppearance\(slot\.PigeonRenderer,\s*slot\.BoxRenderer,\s*FarmMailboxGrounding\.PigeonSortingOrderOffset\)"),
+    "box and bird inherit the reference sorting order");
+Check(mailboxRuntime.Contains("FarmMailboxGrounding.TryResolveGroundY(")
+    && mailboxRuntime.Contains("FarmMailboxGrounding.TryResolveLayerDepths(")
+    && mailboxRuntime.Contains("slot.Anchor.z + FarmMailboxGrounding.PigeonDepthOffset"),
+    "mailbox runtime uses validated ground and layer depths, including when moving the bird");
 Check(Regex.IsMatch(mailboxRuntime, @"!slot\.Retiring && !slot\.Retired && Live\(slot\.Root\)\s*&& FarmMailboxPolicy\.IsAlbatrossStyle\(slot\.Style\) == albatross"),
     "count only live non-retiring slots of the requested species");
 Check(scaleRuntime.Contains("CountLiveSpecies(albatross: false)") && scaleRuntime.Contains("CountLiveSpecies(albatross: true)"),
@@ -37,6 +47,91 @@ Check(Regex.IsMatch(mailboxRuntime, @"private static void Render\(MailboxSlot sl
 Check(Regex.IsMatch(mailboxRuntime, @"if \(slot\.LastScaleY == scaleY\) return;[\s\S]*?new Vector3\(1f, scaleY, 1f\)[\s\S]*?TransformSetLocalScale\(slot\.PigeonTransform, scale\)[\s\S]*?slot\.LastScaleY = scaleY;"),
     "only changed Y triggers one bird transform write");
 Console.WriteLine("PASS mailbox pigeon/albatross routing, live-count guards and paused scale sync");
+
+static void CheckGroundBounds(bool expected, string scenario, bool hasCollider = true, bool enabled = true,
+    bool activeInHierarchy = true, bool sameScene = true, bool isTrigger = false, bool axisAligned = true,
+    float x = 10f, float minX = 0f, float maxX = 20f, float minY = -1f, float maxY = 0.875f,
+    float expectedY = 0.875f)
+{
+    bool resolved = FarmMailboxGrounding.TryResolveGroundY(hasCollider, enabled, activeInHierarchy, sameScene,
+        isTrigger, axisAligned, x, minX, maxX, minY, maxY, out float y);
+    Check(resolved == expected && y == (expected ? expectedY : 0f), $"ground bounds: {scenario}");
+}
+
+CheckGroundBounds(true, "exact 0.875 ground top without a visual offset");
+CheckGroundBounds(true, "inclusive left edge", x: 0f);
+CheckGroundBounds(true, "inclusive right edge", x: 20f);
+CheckGroundBounds(true, "follows the collider top instead of hardcoding a height", maxY: 1.25f, expectedY: 1.25f);
+CheckGroundBounds(false, "missing collider", hasCollider: false);
+CheckGroundBounds(false, "disabled collider", enabled: false);
+CheckGroundBounds(false, "inactive collider", activeInHierarchy: false);
+CheckGroundBounds(false, "collider from another scene", sameScene: false);
+CheckGroundBounds(false, "trigger collider", isTrigger: true);
+CheckGroundBounds(false, "rotated collider", axisAligned: false);
+CheckGroundBounds(false, "zero width", minX: 10f, maxX: 10f);
+CheckGroundBounds(false, "inverted X bounds", minX: 11f, maxX: 9f);
+CheckGroundBounds(false, "zero height", minY: 0.875f);
+CheckGroundBounds(false, "inverted Y bounds", minY: 1f);
+CheckGroundBounds(false, "left of collider", x: -0.01f);
+CheckGroundBounds(false, "right of collider", x: 20.01f);
+foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+{
+    CheckGroundBounds(false, $"non-finite x ({invalid})", x: invalid);
+    CheckGroundBounds(false, $"non-finite minX ({invalid})", minX: invalid);
+    CheckGroundBounds(false, $"non-finite maxX ({invalid})", maxX: invalid);
+    CheckGroundBounds(false, $"non-finite minY ({invalid})", minY: invalid);
+    CheckGroundBounds(false, $"non-finite maxY ({invalid})", maxY: invalid);
+    Check(!FarmMailboxGrounding.TryResolveLayerDepths(invalid, out float boxZ, out float birdZ)
+        && boxZ == 0f && birdZ == 0f, $"non-finite layer depth ({invalid}) is rejected");
+}
+Check(FarmMailboxGrounding.PigeonDepthOffset == -0.002f
+    && FarmMailboxGrounding.BoxSortingOrderOffset == 0 && FarmMailboxGrounding.PigeonSortingOrderOffset == 0,
+    "bird depth and inherited sorting order offsets");
+foreach (float layerZ in new[] { 0f, 1.25f, -2f })
+{
+    Check(FarmMailboxGrounding.TryResolveLayerDepths(layerZ, out float boxZ, out float birdZ)
+        && boxZ == layerZ && birdZ == layerZ - 0.002f
+        && layerZ - 0.01f < birdZ && birdZ < boxZ && boxZ < layerZ + 0.01f,
+        $"layer {layerZ}: grass in front of bird, mailbox and tiles");
+}
+Console.WriteLine("PASS exact collider-top grounding, invalid ground rejection and grass/mailbox depth ordering");
+
+string mailboxVisuals = ReadSource("il2cpp/FarmMailboxVisuals.cs");
+Check(Regex.IsMatch(mailboxVisuals, @"Sprite\.Create\(texture,\s*rect,\s*new Vector2\(0\.5f,\s*0f\),\s*PixelsPerUnit"),
+    "mailbox and pigeon sprites anchor at bottom center (pivot y = 0) so Y scale preserves foot line");
+Check(FarmMailboxPolicy.MailboxPerchOffsetY == 35f / 32f, "perch keeps the authored height above the mailbox foot");
+static void CheckGroundAndPerchAnchor(int style)
+{
+    const float mailboxX = 10f;
+    foreach (float scaleY in new[] { 0.5f, 1f, 1.5f })
+        Check(FarmMailboxPolicy.SanitizeScaleY(scaleY) == scaleY, $"style {style} preserves Y scale {scaleY}");
+    Check(FarmMailboxGrounding.TryResolveGroundY(true, true, true, true, false, true,
+        mailboxX, 0f, 20f, -1f, 0.875f, out float groundY) && groundY == 0.875f, "actor ground fixture");
+    float perchY = groundY + FarmMailboxPolicy.MailboxPerchOffsetY;
+    var actor = new FarmMailboxActorState(mailboxX, groundY, 123u, style);
+    var unseen = new HashSet<PigeonGroundActivity>
+    {
+        PigeonGroundActivity.Idle, PigeonGroundActivity.Walk, PigeonGroundActivity.ForageStep,
+        PigeonGroundActivity.Peck, PigeonGroundActivity.Sunbathe, PigeonGroundActivity.Preen,
+        PigeonGroundActivity.Stretch, PigeonGroundActivity.PerchIdle,
+    };
+    for (int i = 0; i < 144000 && unseen.Count > 0; i++)
+    {
+        PigeonGroundActivity activity = actor.GroundActivity;
+        if (activity is not (PigeonGroundActivity.HopToPerch or PigeonGroundActivity.HopToGround))
+        {
+            float expectedY = activity == PigeonGroundActivity.PerchIdle ? perchY : groundY;
+            Check(actor.PigeonY == expectedY, $"style {style}, {activity}: expected Y {expectedY}, got {actor.PigeonY}");
+            unseen.Remove(activity);
+        }
+        actor.Tick(0.025f);
+    }
+    Check(unseen.Count == 0, $"style {style}: untested activities {string.Join(", ", unseen)}");
+}
+
+for (int style = 0; style < FarmMailboxPolicy.StyleCount; style++)
+    CheckGroundAndPerchAnchor(style);
+Console.WriteLine("PASS styles 0/1/2 sanitize Y scale, keep bottom-pivot Y-only contract and preserve ground/perch anchor Y");
 
 for (int level = 0; level <= 3; level++)
 {

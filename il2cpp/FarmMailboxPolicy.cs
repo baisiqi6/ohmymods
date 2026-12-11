@@ -235,6 +235,36 @@ internal static class FarmMailboxPolicy
     }
 }
 
+internal static class FarmMailboxGrounding
+{
+    internal const float PigeonDepthOffset = -0.002f;
+    internal const int BoxSortingOrderOffset = 0;
+    internal const int PigeonSortingOrderOffset = 0;
+
+    internal static bool TryResolveGroundY(bool hasCollider, bool enabled, bool activeInHierarchy, bool sameScene,
+        bool isTrigger, bool axisAligned, float x, float minX, float maxX, float minY, float maxY, out float groundY)
+    {
+        groundY = 0f;
+        if (!hasCollider || !enabled || !activeInHierarchy || !sameScene || isTrigger || !axisAligned
+            || !float.IsFinite(x) || !float.IsFinite(minX) || !float.IsFinite(maxX)
+            || !float.IsFinite(minY) || !float.IsFinite(maxY)
+            || maxX <= minX || maxY <= minY || x < minX || x > maxX) return false;
+
+        groundY = maxY;
+        return true;
+    }
+
+    internal static bool TryResolveLayerDepths(float layerZ, out float mailboxZ, out float pigeonZ)
+    {
+        mailboxZ = pigeonZ = 0f;
+        if (!float.IsFinite(layerZ)) return false;
+
+        mailboxZ = layerZ;
+        pigeonZ = layerZ + PigeonDepthOffset;
+        return true;
+    }
+}
+
 internal sealed class FarmMailboxPaymentReceipt
 {
     internal long Payer { get; private set; }
