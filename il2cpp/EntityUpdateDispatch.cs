@@ -133,6 +133,15 @@ internal static class EntityUpdateDispatch
 
     private static void MoverPostfix(Mover __instance, ref MoverState __state)
     {
+        if (!__state.Boost.Applied)
+        {
+            if (__state.Entered)
+            {
+                __state = default;
+                _moverDepth--;
+            }
+            return;
+        }
 #if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
 #endif

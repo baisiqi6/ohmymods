@@ -33,6 +33,7 @@ internal static class PatchCombatChaseGuard
     private static readonly Dictionary<IntPtr, ActorState> Scanners = new();
     private static IntPtr CurrentWorld, CurrentRoot;
 #if IL2CPP
+    private static (int Frame, Il2CppFastRead.NetworkStamp Network, World World, Transform Root, Kingdom Kingdom) ContextStamp;
     private static (IntPtr Ground, IntPtr Engine, int Frame) GroundStamp;
     private static float GroundMin, GroundMax;
     private static (IntPtr Kingdom, int Frame) GuardStamp;
@@ -58,22 +59,37 @@ internal static class PatchCombatChaseGuard
         Actors.Clear(); Scanners.Clear();
         CurrentWorld = CurrentRoot = IntPtr.Zero;
 #if IL2CPP
+        ContextStamp = default;
         GroundStamp = default;
         GuardStamp = default;
         GuardLeftValid = GuardRightValid = false;
 #endif
     }
 
-    private static bool Context(out World world, out Transform root, out Kingdom kingdom, bool unpaused = false)
+    private static bool Context(out World world, out Transform root, out Kingdom kingdom,
+        bool unpaused = false, bool refresh = false)
     {
         world = null; root = null; kingdom = null;
         if (!unpaused && TimeScale() <= 0f) return false; // Pause preserves the current plan without moving or filtering.
-        if (!ModConfig.Enabled.Value || !HasWorldAuth()) { Clear(); return false; }
 #if IL2CPP
+        if (!ModConfig.Enabled.Value) { Clear(); return false; }
+        int frame = Il2CppFastRead.FrameCount();
+        var network = Il2CppFastRead.NetworkSource();
+        var cached = ContextStamp;
+        if (!refresh && frame > 0 && frame == cached.Frame && network == cached.Network
+            && cached.World.m_CachedPtr != IntPtr.Zero && cached.Root.m_CachedPtr != IntPtr.Zero
+            && cached.Kingdom.m_CachedPtr != IntPtr.Zero)
+        {
+            world = cached.World; root = cached.Root; kingdom = cached.Kingdom;
+            return true;
+        }
+        ContextStamp = default;
+        if (!Il2CppFastRead.HasWorldAuth(frame, network)) { Clear(); return false; }
         var managers = Il2CppFastRead.ManagersInst();
         var game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
-        if (!Il2CppFastRead.IsLive(game) || Il2CppFastRead.GameState(game) != Game.State.Playing)
+        if (!Il2CppFastRead.IsLive(game) || Il2CppFastRead.GameState(game, requireLiveState: refresh) != Game.State.Playing)
 #else
+        if (!ModConfig.Enabled.Value || !HasWorldAuth()) { Clear(); return false; }
         var managers = Managers.Inst;
         var game = managers != null ? managers.game : null;
         if (game == null || game.state != Game.State.Playing)
@@ -88,7 +104,22 @@ internal static class PatchCombatChaseGuard
         {
             Clear(); CurrentWorld = world.Pointer; CurrentRoot = root.Pointer;
         }
+#if IL2CPP
+        ContextStamp = (frame, network, world, root, kingdom);
+#endif
         return true;
+    }
+
+    private static bool ConfirmWriteContext(ActorState state, Kingdom observedKingdom, out Transform root)
+    {
+        // A transition can replace the scope before its old objects are destroyed.
+        if (!Context(out var world, out root, out var kingdom, refresh: true)
+            || world.Pointer != state.WorldKey || root.Pointer != state.RootKey) return false;
+#if IL2CPP
+        return kingdom.Pointer == observedKingdom.Pointer;
+#else
+        return true;
+#endif
     }
 
     private static bool Live(Component actor, Transform root)
@@ -144,7 +175,12 @@ internal static class PatchCombatChaseGuard
             if (!Enabled(b) || b.fsm == null || !Present(b.mover)) return false;
             var character = b.character;
             var damageable = b.damageable;
-            return CanAct(character, damageable) && !b.ShouldPlayerControl();
+            return CanAct(character, damageable)
+#if IL2CPP
+                && (ReferenceEquals(b._unitController, null) || !b.ShouldPlayerControl());
+#else
+                && !b.ShouldPlayerControl();
+#endif
         }
         var n = state.Ninja;
         return Present(n) && Enabled(n) && !n._isFisher && Present(n._mover)
@@ -318,7 +354,13 @@ internal static class PatchCombatChaseGuard
             float followX = PositionX(follow.transform);
             if (!SaneHome(followX)) { state.HomeKnown = false; return; }
             if (BerserkerState(b) == (int)Berserker.State.FollowTarget &&
-                GoalMode(b.mover) == Mover.GoalMode.Object && Same(b.mover._goalObject, follow.gameObject))
+                GoalMode(b.mover) == Mover.GoalMode.Object
+#if IL2CPP
+                && Il2CppFastRead.IsLive(b.mover._goalObject)
+                && b.mover._goalObject.Pointer == Il2CppFastRead.ComponentGameObjectObjectPtr(follow))
+#else
+                && Same(b.mover._goalObject, follow.gameObject))
+#endif
             {
                 float goalX = b.mover.GetGoal().x;
                 if (SaneHome(goalX)) state.FollowOffset = goalX - followX;
@@ -418,6 +460,7 @@ internal static class PatchCombatChaseGuard
         if (Scanners.Count == 0 || ReferenceEquals(scanner, null) ||
             !Scanners.TryGetValue(scanner.Pointer, out var state) || state.Filtering) return;
         if (!Present(scanner)) return;
+        if (scanner._numFiltered == 0) return;
         if (TimeScale() <= 0f) return; // Context's false result on pause must not retire actor state.
         if (!Context(out var world, out var root, out var kingdom, unpaused: true) ||
             !Live(state.Actor, root, out var actorTransform, state.ActorTransform) ||
@@ -480,8 +523,7 @@ internal static class PatchCombatChaseGuard
                 RequestReturn(state);
             if (allKept && original == count) return;
             // Predicate reads complete before the first mutation, so exceptions cannot half-compact a cache.
-            if (!Context(out var currentWorld, out var currentRoot, out _) ||
-                currentWorld.Pointer != state.WorldKey || currentRoot.Pointer != state.RootKey ||
+            if (!ConfirmWriteContext(state, kingdom, out var currentRoot) ||
                 !Live(state.Actor, currentRoot, out var currentTransform, state.ActorTransform) ||
                 !Same(state.ActorTransform, currentTransform) ||
                 !Autonomous(state) || !Owns(state, scanner, currentTransform) ||
@@ -538,7 +580,13 @@ internal static class PatchCombatChaseGuard
         int current = BerserkerState(b);
         if (current == (int)Berserker.State.Attack) return state;
         int desired = Present(Follow(state, root)) ? (int)Berserker.State.FollowTarget : (int)Berserker.State.GotoWall;
-        if (current != desired) b.fsm.GoToState(desired);
+        if (current != desired)
+        {
+#if IL2CPP
+            if (!ConfirmWriteContext(state, kingdom, out _)) return state;
+#endif
+            b.fsm.GoToState(desired);
+        }
         return state;
     }
 
@@ -559,6 +607,7 @@ internal static class PatchCombatChaseGuard
         if (behaviour == null) return;
 #if IL2CPP
         if (Il2CppFastRead.HagletLatestGoto(behaviour) != Ninja.ChaseEnemies) return;
+        if (!ConfirmWriteContext(state, kingdom, out _)) return;
 #else
         if (behaviour.latestGoto != Ninja.ChaseEnemies) return;
 #endif
@@ -574,7 +623,6 @@ internal static class PatchCombatChaseGuard
     private static int BerserkerState(Berserker actor) => Il2CppFastRead.KnightState(actor.fsm);
     private static Mover.GoalMode GoalMode(Mover mover) => Il2CppFastRead.MoverGoalMode(mover);
     private static float TimeScale() => Il2CppFastRead.TimeScale();
-    private static bool HasWorldAuth() => Il2CppFastRead.HasWorldAuth();
     private static bool IsDaytime(Kingdom kingdom) => Il2CppFastRead.KingdomIsDaytime(kingdom);
 #else
     private static bool Present(UnityEngine.Object value) => value != null;

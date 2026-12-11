@@ -65,9 +65,15 @@ breakdown.RecordFixedStep();
 breakdown.RecordFixedStep();
 breakdown.ScaleLateInterval.Snap = 9;
 breakdown.ScaleLateInterval.FastHit = 8;
+breakdown.UpdInterval.Record(FrameWatchUpdGroup.Hud, 11, -50);
+breakdown.UpdInterval.Record(FrameWatchUpdGroup.Hud, 12, 40);
+breakdown.UpdInterval.Record(FrameWatchUpdGroup.Misc, 13, 60);
 breakdown.Finish(601, .01f, 2500, 1500, 0, 0, out _, out _);
 Check(breakdown.FixedSteps == 2 && breakdown.ScaleLate.Snap == 9 && breakdown.ScaleLate.FastHit == 8,
     "fixed steps and scale counters enter the same interval as bucket timings");
+Check(breakdown.Upd.Hud.Ticks == 23 && breakdown.Upd.Hud.BoehmBytes == 40 &&
+    breakdown.Upd.Misc.Ticks == 13 && breakdown.Upd.Misc.BoehmBytes == 60,
+    "Update groups accumulate separate slots and clamp each negative Boehm delta");
 var update = breakdown.Bucket(FrameWatchBucket.Upd);
 Check(update.Calls == 2 && update.Ticks == 30 && update.ClrBytes == 100 && update.BoehmBytes == 50,
     "bucket accumulates calls and ticks and clamps each negative heap delta");
@@ -83,14 +89,18 @@ breakdown.MarkActive(601, false);
 breakdown.RecordBucket(FrameWatchBucket.Spatial, 100, 100, 100);
 breakdown.RecordFixedStep();
 breakdown.ScaleLateInterval.Drifted = 10;
+breakdown.UpdInterval.Record(FrameWatchUpdGroup.Hud, 100, 100);
 breakdown.Finish(602, .01f, 0, 0, 0, 0, out _, out _);
 breakdown.MarkActive(602, true);
 breakdown.RecordBucket(FrameWatchBucket.Spatial, 100, 100, 100);
+breakdown.UpdInterval.Record(FrameWatchUpdGroup.Misc, 100, 100);
 breakdown.Finish(603, float.NaN, 0, 0, 0, 0, out _, out _);
 breakdown.MarkActive(603, true);
 breakdown.Finish(604, .01f, 0, 0, 0, 0, out _, out _);
 Check(breakdown.Bucket(FrameWatchBucket.Spatial).Calls == 1, "paused and invalid intervals cannot leak into the next sample");
 Check(breakdown.FixedSteps == 2 && breakdown.ScaleLate.Drifted == 0, "discarded intervals cannot leak new counters");
+Check(breakdown.Upd.Hud.Ticks == 23 && breakdown.Upd.Misc.Ticks == 13,
+    "paused and invalid intervals discard Update group timings");
 
 breakdown.RecordBucket(FrameWatchBucket.Spatial, 100, 100, 100);
 breakdown.MarkActive(604, true);
@@ -105,10 +115,14 @@ totals = breakdown.ComputeBreakdownSummary(400);
 Check(totals.UnattributedClr == 0 && totals.UnattributedBoehm == 0,
     "unattributed heap deltas clamp to zero when per-probe growth exceeds frame growth");
 breakdown.RecordBucket(FrameWatchBucket.Upd, 100, 100, 100);
+breakdown.UpdInterval.Record(FrameWatchUpdGroup.Hud, 100, 100);
 breakdown.Reset();
 Check(breakdown.FixedSteps == 0 && breakdown.ScaleLate.Snap == 0, "summary resets new counters");
 breakdown.MarkActive(606, true);
 breakdown.Finish(607, .01f, 0, 0, 0, 0, out _, out _);
+Check(breakdown.Upd.Hud.Ticks == 0 && breakdown.Upd.Hud.BoehmBytes == 0 &&
+    breakdown.Upd.Misc.Ticks == 0 && breakdown.Upd.Misc.BoehmBytes == 0,
+    "summary reset clears Update totals and the pending interval");
 for (int bucket = 0; bucket < (int)FrameWatchBucket.Count; bucket++)
 {
     var stats = breakdown.Bucket((FrameWatchBucket)bucket);
@@ -146,6 +160,8 @@ static void Sample(FrameWatchWindow window, int start)
         window.RecordFixedStep();
         window.ScaleLateInterval.Snap++;
         window.ScaleLateInterval.InspectFast++;
+        window.UpdInterval.Record(FrameWatchUpdGroup.Musk, 2, 1);
+        window.UpdInterval.Record(FrameWatchUpdGroup.Misc, 4, -1);
         var parent = window.BeginBucket();
         var child = window.BeginBucket();
         window.EndBucket(FrameWatchBucket.Spatial, 2, 1, 2, child);

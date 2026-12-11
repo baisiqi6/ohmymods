@@ -59,98 +59,170 @@ public class ModPanel : MonoBehaviour
 #if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Upd);
 #endif
-        // Shortcuts first so a HUD failure can never swallow F5/Ctrl+F10/Esc handling.
-#if IL2CPP
-        bool ctrl = Il2CppFastRead.GetKey(KeyCode.LeftControl) || Il2CppFastRead.GetKey(KeyCode.RightControl);
-        if ((ctrl && Il2CppFastRead.GetKeyDown(KeyCode.F10)) || Il2CppFastRead.GetKeyDown(KeyCode.F5))
-#else
-        bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
-        if ((ctrl && Input.GetKeyDown(KeyCode.F10)) || Input.GetKeyDown(KeyCode.F5))
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Misc))
 #endif
         {
-            _shown = !_shown;
-            if (_shown)
+            // Shortcuts first so a HUD failure can never swallow F5/Ctrl+F10/Esc handling.
+#if IL2CPP
+            bool ctrl = Il2CppFastRead.GetKey(KeyCode.LeftControl) || Il2CppFastRead.GetKey(KeyCode.RightControl);
+            if ((ctrl && Il2CppFastRead.GetKeyDown(KeyCode.F10)) || Il2CppFastRead.GetKeyDown(KeyCode.F5))
+#else
+            bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+            if ((ctrl && Input.GetKeyDown(KeyCode.F10)) || Input.GetKeyDown(KeyCode.F5))
+#endif
             {
-                // 重新打开时清滚动与实测高度缓存，避免沿用上次分类的旧高度；关闭不清。
+                _shown = !_shown;
+                if (_shown)
+                {
+                    // 重新打开时清滚动与实测高度缓存，避免沿用上次分类的旧高度；关闭不清。
 #if IL2CPP
-                _scroll = new Vector2(0f, 0f);
+                    _scroll = new Vector2(0f, 0f);
 #else
-                _scroll = Vector2.zero;
+                    _scroll = Vector2.zero;
 #endif
-                _measuredContentHeight = 0f;
+                    _measuredContentHeight = 0f;
+                }
             }
-        }
 #if IL2CPP
-        else if (_shown && Il2CppFastRead.GetKeyDown(KeyCode.Escape))
+            else if (_shown && Il2CppFastRead.GetKeyDown(KeyCode.Escape))
 #else
-        else if (_shown && Input.GetKeyDown(KeyCode.Escape))
+            else if (_shown && Input.GetKeyDown(KeyCode.Escape))
 #endif
-            _shown = false;
+                _shown = false;
 #if BIE && IL2CPP && !ANDROID
-        // Focus can open the native menu or change the time scale synchronously.
-        PatchUI_PanelFocus.Tick();
+            // Focus can open the native menu or change the time scale synchronously.
+            PatchUI_PanelFocus.Tick();
+#endif
+        }
+#if BIE && IL2CPP && !ANDROID
         using var context = FrameWorldContext.Capture();
-        try { WorldConfigProfiles.Tick(); } catch { }
-#else
-        try { WorldConfigProfiles.Tick(); } catch { }
-        PatchUI_PanelFocus.Tick();
+#endif
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Misc))
+#endif
+        {
+            try { WorldConfigProfiles.Tick(); } catch { }
+#if !(BIE && IL2CPP && !ANDROID)
+            PatchUI_PanelFocus.Tick();
 #endif
 #if IL2CPP && !ANDROID
-        FarmCatMovement.Tick();
+            FarmCatMovement.Tick();
 #endif
-        // 外墙工匠持久驱动（issue-86）：不按面板开关或游戏状态过滤；世界/权限/异常与限流日志由 runtime 自理。
+            // 外墙工匠持久驱动（issue-86）：不按面板开关或游戏状态过滤；世界/权限/异常与限流日志由 runtime 自理。
 #if BIE && IL2CPP && !ANDROID
-        WallEngineerRuntime.Tick(FrameWorldContext.Managers, FrameWorldContext.TimeNow);
+            WallEngineerRuntime.Tick(FrameWorldContext.Managers, FrameWorldContext.TimeNow);
 #elif IL2CPP
-        WallEngineerRuntime.Tick(Managers.Inst, Il2CppFastRead.TimeNow());
+            WallEngineerRuntime.Tick(Managers.Inst, Il2CppFastRead.TimeNow());
 #else
-        WallEngineerRuntime.Tick(Managers.Inst, Time.time);
+            WallEngineerRuntime.Tick(Managers.Inst, Time.time);
 #endif
-        try { CalendarHud.Tick(); }
-        catch { /* CalendarHud backs off internally; input toggles have already been handled. */ }
-        try { PopulationHud.Tick(); }
-        catch { /* Counts are an independent read-only overlay; settings shortcuts remain available. */ }
+        }
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Hud))
+#endif
+        {
+            try { CalendarHud.Tick(); }
+            catch { /* CalendarHud backs off internally; input toggles have already been handled. */ }
+            try { PopulationHud.Tick(); }
+            catch { /* Counts are an independent read-only overlay; settings shortcuts remain available. */ }
 #if BIE && !ANDROID
-        HudUguiOverlay.Sync();
+            HudUguiOverlay.Sync();
 #endif
-        PatchRoles_Hermit.Tick();
-        PatchRoles_PetGuard.Tick();
-        GreekScaleScope.Tick();
+        }
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Misc))
+#endif
+        {
+            PatchRoles_Hermit.Tick();
+            PatchRoles_PetGuard.Tick();
+        }
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Scale))
+#endif
+        {
+            GreekScaleScope.Tick();
 #if !ANDROID
-        RoleScaleRuntime.Tick();
+            RoleScaleRuntime.Tick();
 #endif
-        PatchEconomy_Banker.TickOwnedProfiles();
-        BankAssistantCoordinator.TickPendingCleanup();
-        PatchPlayer_HoldPurchase.Tick();
-        PatchWorld_OptionalVegetation.Tick();
-        try { MusketeerIdentity.Tick(); MusketeerRuntime.Tick(); MusketeerShop.Tick(); }
-        catch { /* One optional career cannot disable the settings panel or unrelated systems. */ }
-        HeroRecruitment.Tick();
-        HeroArcherRuntime.Tick();
-        HeroShop.Tick();
-        try { CoinCourierPersistence.Tick(); CoinCourierRuntime.Tick(); }
-        catch { /* 可选角色：不得拖垮面板与其他系统 */ }
-        // 共享传送 FX 的集中 Tick（哥布林关闭时税收助手等调用方仍能播放）；内部按帧去重。
+        }
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Bank))
+#endif
+        {
+            PatchEconomy_Banker.TickOwnedProfiles();
+            BankAssistantCoordinator.TickPendingCleanup();
+        }
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Misc))
+#endif
+        {
+            PatchPlayer_HoldPurchase.Tick();
+            PatchWorld_OptionalVegetation.Tick();
+        }
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Musk))
+#endif
+        {
+            try { MusketeerIdentity.Tick(); MusketeerRuntime.Tick(); MusketeerShop.Tick(); }
+            catch { /* One optional career cannot disable the settings panel or unrelated systems. */ }
+        }
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Hero))
+#endif
+        {
+            HeroRecruitment.Tick();
+            HeroArcherRuntime.Tick();
+            HeroShop.Tick();
+        }
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Courier))
+#endif
+        {
+            try { CoinCourierPersistence.Tick(); CoinCourierRuntime.Tick(); }
+            catch { /* 可选角色：不得拖垮面板与其他系统 */ }
+            // 共享传送 FX 的集中 Tick（哥布林关闭时税收助手等调用方仍能播放）；内部按帧去重。
 #if BIE && IL2CPP && !ANDROID
-        try { CoinCourierTeleportFx.Tick(FrameWorldContext.DeltaTime); }
+            try { CoinCourierTeleportFx.Tick(FrameWorldContext.DeltaTime); }
 #elif IL2CPP
-        try { CoinCourierTeleportFx.Tick(Il2CppFastRead.DeltaTime()); }
+            try { CoinCourierTeleportFx.Tick(Il2CppFastRead.DeltaTime()); }
 #else
-        try { CoinCourierTeleportFx.Tick(Time.deltaTime); }
+            try { CoinCourierTeleportFx.Tick(Time.deltaTime); }
 #endif
-        catch { }
-        HeroArcherArrowVisuals.Tick();
-        PatchArcher_Options.Tick();
-        PatchArcher_GreekImpact.Tick();
-        PatchArcher_Impact.Tick();
-        PatchDivine_HermesHeadwear.Tick();
-        HeavyShieldIntegration.Tick();
+            catch { }
+        }
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Archer))
+#endif
+        {
+            HeroArcherArrowVisuals.Tick();
+            PatchArcher_Options.Tick();
+            PatchArcher_GreekImpact.Tick();
+            PatchArcher_Impact.Tick();
+        }
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Hermes))
+#endif
+        {
+            PatchDivine_HermesHeadwear.Tick();
+        }
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Shield))
+#endif
+        {
+            HeavyShieldIntegration.Tick();
+        }
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Misc))
+#endif
+        {
 #if !ANDROID
-        MountIslandGemRewards.Tick();
-        FarmMailboxRuntime.Tick();
+            MountIslandGemRewards.Tick();
+            FarmMailboxRuntime.Tick();
 #endif
-        PatchRoles_Crossbowman.Tick();
-        ShopCleanupQueue.TickPendingCleanup();
+            PatchRoles_Crossbowman.Tick();
+            ShopCleanupQueue.TickPendingCleanup();
+        }
     }
 
     private void OnDestroy()
