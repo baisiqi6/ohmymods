@@ -134,9 +134,9 @@ internal static class ProfessionPreferenceChecks
             .Where(field => field.FieldType.IsGenericType
                 && field.FieldType.GetGenericTypeDefinition() == typeof(MelonPreferences_Entry<>))
             .ToDictionary(field => field.Name);
-        Checks.Check(fields.Count == 72, "seventy-two real loader entries, no persisted session Enabled");
-        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 72
-            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 72,
+        Checks.Check(fields.Count == 73, "seventy-three real loader entries, no persisted session Enabled");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 73
+            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 73,
             "Initialize creates each real entry exactly once in the existing category");
         Checks.Check(!MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/Enabled ", StringComparison.Ordinal)),
             "session master has no persisted preference");
@@ -223,6 +223,8 @@ internal static class ProfessionPreferenceChecks
             "Hermes headwear loads the saved switch or default ON");
         Checks.Check(Config.HermesHeadwearChancePercent.Value == (headwearExpected?.Chance ?? 30),
             "Hermes headwear loads the saved percentage within 0..100, or defaults to 30");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/CrossWorldMountsEnabled default=False")
+            && !Config.CrossWorldMountsEnabled.Value, "cross-world mounts declares a loader entry that defaults OFF");
 
         Checks.Check(MelonPreferencesStub.SaveCalls == 0, "new preferences and migration never save during Initialize");
         var before = fields.ToDictionary(pair => pair.Key, pair => Value(pair.Value));
@@ -231,11 +233,18 @@ internal static class ProfessionPreferenceChecks
         Config.SetHermesHeadwearCallback(() => extraCallbacks++);
         Config.Initialize(_ => extraCallbacks++);
         Config.SetHermesHeadwearCallback(null);
-        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 72
+        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 73
             && MelonPreferencesStub.SaveCalls == 0 && MelonLogger.MessageCalls == messages,
             "repeat Initialize neither recreates entries, saves, logs, nor invokes callbacks");
         foreach (var entry in fields)
             Checks.Check(Equals(before[entry.Key], Value(entry.Value)), "repeat Initialize preserves loaded entry " + entry.Key);
+    }
+
+    internal static void RunCrossWorldMountActions()
+    {
+        const string log = "ANDROID_WORLD_CROSS_WORLD_MOUNTS enabled=";
+        CheckWrite(Config.ToggleCrossWorldMounts, Config.CrossWorldMountsEnabled, true, log + "True");
+        CheckWrite(Config.ToggleCrossWorldMounts, Config.CrossWorldMountsEnabled, false, log + "False");
     }
 
     internal static void RunHermesHeadwearActions()
@@ -356,7 +365,7 @@ internal static class ProfessionPreferenceChecks
         Seed(argument);
         Config.Initialize(_ => { });
         Checks.Check(MelonLogger.WarningCalls == NonFiniteSeeds, "coin courier seed emits only its expected fallback warning");
-        Checks.Check(MelonLogger.LastMessage.EndsWith(" coinCourier=False" + ExpectedHermesHeadwearReadySuffix, StringComparison.Ordinal),
+        Checks.Check(MelonLogger.LastMessage.EndsWith(" coinCourier=False" + ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False", StringComparison.Ordinal),
             "coin courier ready line reports the seeded OFF choice");
         AfterInitialize(oldCfg: false);
         RunCoinCourierActions();
@@ -368,7 +377,7 @@ internal static class ProfessionPreferenceChecks
         if (!argument.StartsWith(HeadwearSeedFlag, StringComparison.Ordinal)) return false;
         Seed(argument);
         Config.Initialize(_ => { });
-        Checks.Check(MelonLogger.LastMessage.EndsWith(ExpectedHermesHeadwearReadySuffix, StringComparison.Ordinal),
+        Checks.Check(MelonLogger.LastMessage.EndsWith(ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False", StringComparison.Ordinal),
             "Hermes headwear ready line reports the clamped seed");
         AfterInitialize(oldCfg: false);
         return true;

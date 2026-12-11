@@ -10,7 +10,7 @@
          dotnet build -c Release ^
            -p:GameInteropVersion=2.4.0 ^
            -p:GameInteropDir=<dir with Assembly-CSharp.dll and the UnityEngine.* / Il2Cpp*.dll interop assemblies> ^
-           -p:LoaderRuntimeDir=<dir with MelonLoader.dll, 0Harmony.dll, Il2CppInterop.Runtime.dll> ^
+           -p:LoaderRuntimeDir=<dir with MelonLoader.dll, 0Harmony.dll, Il2CppInterop.Runtime.dll and Il2CppInterop.Common.dll> ^
            -p:SupportModuleDir=<dir with the loader's SupportModules\Il2Cpp.dll (MonoEnumeratorWrapper)>
 
        Shared desktop sources are linked in the Compile items below; platform aliases and
@@ -338,18 +338,56 @@
     <Compile Include="../il2cpp/FireTowerRestockCapacity.cs" />
     <Compile Include="../il2cpp/MusketeerRestock.cs" />
     <Compile Include="../il2cpp/CoinCourierTeleportFx.cs" />
+    <!-- M2-F1: cross-world mounts, extension/mount islands, and map icon rendering. -->
+    <Compile Include="../il2cpp/CrossWorldMountData.cs" Link="Shared/CrossWorldMountData.cs" />
+    <Compile Include="../il2cpp/CrossWorldMountDependencies.cs" Link="Shared/CrossWorldMountDependencies.cs" />
+    <Compile Include="../il2cpp/CrossWorldMountRuntime.cs" Link="Shared/CrossWorldMountRuntime.cs" />
+    <Compile Include="../il2cpp/PatchRide_CrossWorldMount.cs" Link="Shared/PatchRide_CrossWorldMount.cs" />
+    <Compile Include="../il2cpp/ExtensionIslandMap.cs" Link="Shared/ExtensionIslandMap.cs" />
+    <Compile Include="../il2cpp/ExtensionIslandMapPlan.cs" Link="Shared/ExtensionIslandMapPlan.cs" />
+    <Compile Include="../il2cpp/ExtensionIslandMapResultPlan.cs" Link="Shared/ExtensionIslandMapResultPlan.cs" />
+    <Compile Include="../il2cpp/ExtensionIslandPlan.cs" Link="Shared/ExtensionIslandPlan.cs" />
+    <Compile Include="../il2cpp/ExtensionIslandRuntime.cs" Link="Shared/ExtensionIslandRuntime.cs" />
+    <Compile Include="../il2cpp/PatchExtensionIsland_Map.cs" Link="Shared/PatchExtensionIsland_Map.cs" />
+    <Compile Include="../il2cpp/PatchExtensionIsland_MapResult.cs" Link="Shared/PatchExtensionIsland_MapResult.cs" />
+    <Compile Include="../il2cpp/PatchExtensionIsland_Progression.cs" Link="Shared/PatchExtensionIsland_Progression.cs" />
+    <Compile Include="../il2cpp/PatchExtensionIsland_Runtime.cs" Link="Shared/PatchExtensionIsland_Runtime.cs" />
+    <Compile Include="../il2cpp/MountIslandGemRewardState.cs" Link="Shared/MountIslandGemRewardState.cs" />
+    <Compile Include="../il2cpp/MountIslandGemRewards.cs" Link="Shared/MountIslandGemRewards.cs" />
+    <Compile Include="../il2cpp/MountIslandGemRewards.Hooks.cs" Link="Shared/MountIslandGemRewards.Hooks.cs" />
+    <Compile Include="../il2cpp/MountIslandTransitionHistory.cs" Link="Shared/MountIslandTransitionHistory.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandArtVariant.cs" Link="Shared/Patch_MountIslandArtVariant.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandAvailabilityPolicy.cs" Link="Shared/Patch_MountIslandAvailabilityPolicy.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandCompactLayout.cs" Link="Shared/Patch_MountIslandCompactLayout.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandFilePropsRefresh.cs" Link="Shared/Patch_MountIslandFilePropsRefresh.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandFreshEvidence.cs" Link="Shared/Patch_MountIslandFreshEvidence.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandFreshObserver.cs" Link="Shared/Patch_MountIslandFreshObserver.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandGrantAuthority.cs" Link="Shared/Patch_MountIslandGrantAuthority.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandMapLayout.cs" Link="Shared/Patch_MountIslandMapLayout.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandMarkerRuntime.cs" Link="Shared/Patch_MountIslandMarkerRuntime.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandNativeResult.cs" Link="Shared/Patch_MountIslandNativeResult.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandRequestEntry.cs" Link="Shared/Patch_MountIslandRequestEntry.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandSplitPolicy.cs" Link="Shared/Patch_MountIslandSplitPolicy.cs" />
+    <Compile Include="../il2cpp/MapCustomIconAssets.cs" Link="Shared/MapCustomIconAssets.cs" />
+    <Compile Include="../il2cpp/MapCustomIconPlan.cs" Link="Shared/MapCustomIconPlan.cs" />
+    <Compile Include="../il2cpp/MapExtensionIslandArt.cs" Link="Shared/MapExtensionIslandArt.cs" />
+    <Compile Include="../il2cpp/MapIconSources.cs" Link="Shared/MapIconSources.cs" />
+    <Compile Include="../il2cpp/MapMountIcons.cs" Link="Shared/MapMountIcons.cs" />
+    <Compile Include="../il2cpp/MapResourceIconPlan.cs" Link="Shared/MapResourceIconPlan.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <Reference Include="MelonLoader"><HintPath>$(LoaderRuntimeDir)/MelonLoader.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(LoaderRuntimeDir)/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2CppInterop.Runtime"><HintPath>$(LoaderRuntimeDir)/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppInterop.Common"><HintPath>$(LoaderRuntimeDir)/Il2CppInterop.Common.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp"><HintPath>$(SupportModuleDir)/Il2Cpp.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Assembly-CSharp"><HintPath>$(GameInteropDir)/Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(GameInteropDir)/UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.JSONSerializeModule"><HintPath>$(GameInteropDir)/UnityEngine.JSONSerializeModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameInteropDir)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.AnimationModule"><HintPath>$(GameInteropDir)/UnityEngine.AnimationModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.AudioModule"><HintPath>$(GameInteropDir)/UnityEngine.AudioModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.Physics2DModule"><HintPath>$(GameInteropDir)/UnityEngine.Physics2DModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(GameInteropDir)/UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.UI"><HintPath>$(GameInteropDir)/UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
@@ -361,14 +399,19 @@
   </ItemGroup>
 
   <ItemGroup>
-    <_RequiredGameInterop Include="Assembly-CSharp.dll;UnityEngine.ImageConversionModule.dll;UnityEngine.JSONSerializeModule.dll;UnityEngine.CoreModule.dll;UnityEngine.AnimationModule.dll;UnityEngine.IMGUIModule.dll;UnityEngine.UI.dll;UnityEngine.UIModule.dll;UnityEngine.InputLegacyModule.dll;UnityEngine.TextRenderingModule.dll;UnityEngine.Physics2DModule.dll;Il2Cppmscorlib.dll;Il2CppSystem.Core.dll" />
-    <_RequiredLoaderRuntime Include="MelonLoader.dll;0Harmony.dll;Il2CppInterop.Runtime.dll" />
+    <_RequiredGameInterop Include="Assembly-CSharp.dll;UnityEngine.ImageConversionModule.dll;UnityEngine.JSONSerializeModule.dll;UnityEngine.CoreModule.dll;UnityEngine.AnimationModule.dll;UnityEngine.AudioModule.dll;UnityEngine.IMGUIModule.dll;UnityEngine.UI.dll;UnityEngine.UIModule.dll;UnityEngine.InputLegacyModule.dll;UnityEngine.TextRenderingModule.dll;UnityEngine.Physics2DModule.dll;Il2Cppmscorlib.dll;Il2CppSystem.Core.dll" />
+    <_RequiredLoaderRuntime Include="MelonLoader.dll;0Harmony.dll;Il2CppInterop.Runtime.dll;Il2CppInterop.Common.dll" />
     <_RequiredSupportModule Include="Il2Cpp.dll" />
   </ItemGroup>
 
 
   <ItemGroup>
     <EmbeddedResource Include="../il2cpp/Assets/ShopV2Hero.png" LogicalName="KingdomEnhancedMod.ShopV2Hero.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapExtensionIsland.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIsland.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapExtensionIslandCrescent.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIslandCrescent.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapRainbowPony.png" LogicalName="KingdomEnhancedMod.KEM_MapRainbowPony.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSantaReindeer.png" LogicalName="KingdomEnhancedMod.KEM_MapSantaReindeer.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSpookyhorse.png" LogicalName="KingdomEnhancedMod.KEM_MapSpookyhorse.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ShopV2Shield.png" LogicalName="KingdomEnhancedMod.ShopV2Shield.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ShopV2Musket.png" LogicalName="KingdomEnhancedMod.ShopV2Musket.png" />
     <EmbeddedResource Include="../il2cpp/Assets/HeavyShieldSoldierAtlas.png" LogicalName="KingdomEnhancedMod.HeavyShieldSoldierAtlas.png" />

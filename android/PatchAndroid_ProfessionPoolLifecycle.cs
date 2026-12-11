@@ -70,6 +70,7 @@ internal static class AndroidProfessionPoolLifecycle
     internal static void RegisterPreparedPools(PoolManager pm)
     {
         if (!CanRegisterCustomPools(pm)) return;
+        CrossWorldMountDependencies.OnPoolsRebuilt();
         try
         {
             PatchRoles_NorseSquad.EnsureNorseArcherPool();

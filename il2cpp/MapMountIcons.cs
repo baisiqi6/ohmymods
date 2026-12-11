@@ -2186,7 +2186,7 @@ namespace KingdomEnhancedMod
                 if (!float.IsFinite(deltaY)) return DetailShipInit.Unavailable;
                 Vector3 worldDelta = landRect.TransformVector(new Vector3(0f, deltaY, 0f));
                 if (!IsFiniteVector(worldDelta)) return DetailShipInit.Unavailable;
-                parentDelta = ship.parent != null ? ship.parent.InverseTransformVector(worldDelta) : worldDelta;
+                parentDelta = ship.parent != null ? InverseTransformVectorSafe(ship.parent, worldDelta) : worldDelta;
                 if (!IsFiniteVector(parentDelta)) return DetailShipInit.Unavailable;
             }
             catch (Exception e)
@@ -4369,7 +4369,7 @@ namespace KingdomEnhancedMod
                     try
                     {
                         h = h * 31 + (long)Math.Round(canvas.scaleFactor * 1000f);
-                        Rect pixel = canvas.pixelRect;
+                        Rect pixel = CanvasPixelRectSafe(canvas);
                         h = h * 31 + (long)Math.Round(pixel.width * 4f) + (long)Math.Round(pixel.height * 4f) * 7;
                     }
                     catch (Exception) { }
@@ -4472,7 +4472,7 @@ namespace KingdomEnhancedMod
                 {
                     try
                     {
-                        Rect pixel = canvas.pixelRect;
+                        Rect pixel = CanvasPixelRectSafe(canvas);
                         if (pixel.width > 0f && pixel.height > 0f) screen = IntersectRect(screen, pixel);
                     }
                     catch (Exception) { }
@@ -4666,7 +4666,7 @@ namespace KingdomEnhancedMod
                     string pixel = "?";
                     try
                     {
-                        Rect pr = canvas.pixelRect;
+                        Rect pr = CanvasPixelRectSafe(canvas);
                         pixel = pr.width.ToString("0.#") + "x" + pr.height.ToString("0.#") + "@" +
                             pr.xMin.ToString("0.#") + "," + pr.yMin.ToString("0.#");
                     }
@@ -4815,12 +4815,41 @@ namespace KingdomEnhancedMod
             {
                 try
                 {
-                    Rect pixel = canvas.pixelRect;
+                    Rect pixel = CanvasPixelRectSafe(canvas);
                     if (pixel.width > 0f && pixel.height > 0f) screen = IntersectRect(screen, pixel);
                 }
                 catch (Exception) { }
             }
             return screen;
+        }
+
+        private static Vector3 InverseTransformVectorSafe(Transform parent, Vector3 worldVector)
+        {
+#if ANDROID
+            return parent.InverseTransformPoint(parent.position + worldVector);
+#else
+            return parent.InverseTransformVector(worldVector);
+#endif
+        }
+
+        private static Rect CanvasPixelRectSafe(Canvas canvas)
+        {
+#if ANDROID
+            if (canvas.renderMode != RenderMode.ScreenSpaceOverlay)
+            {
+                Camera cam = canvas.worldCamera;
+                if (cam != null)
+                {
+                    Rect camRect = cam.pixelRect;
+                    if (camRect.width > 0f && camRect.height > 0f) return camRect;
+                }
+            }
+            Vector2 display = canvas.renderingDisplaySize;
+            if (display.x > 0f && display.y > 0f) return new Rect(0f, 0f, display.x, display.y);
+            return new Rect(0f, 0f, Screen.width, Screen.height);
+#else
+            return canvas.pixelRect;
+#endif
         }
 
         /// <summary>单 mask fit：把 mask 的 rect 扩到覆盖 targetScreen（父坐标投影），并原样校验；失败恢复原字段。</summary>
@@ -5256,7 +5285,7 @@ namespace KingdomEnhancedMod
                 Vector3 delta = targetWorld - currentWorld;
                 if (delta.sqrMagnitude < 0.0025f) return true;
                 Transform parent = rect.parent;
-                if (parent != null) delta = parent.InverseTransformVector(delta);
+                if (parent != null) delta = InverseTransformVectorSafe(parent, delta);
                 Vector2 position = rect.anchoredPosition;
                 rect.anchoredPosition = new Vector2(position.x + delta.x, position.y + delta.y);
             }
@@ -5293,7 +5322,7 @@ namespace KingdomEnhancedMod
                     Vector3 delta = targetWorld - rootWorld;
                     if (delta.sqrMagnitude < 0.0025f) { moved = true; break; }
                     Transform parent = clusterRoot.parent;
-                    if (parent != null) delta = parent.InverseTransformVector(delta);
+                    if (parent != null) delta = InverseTransformVectorSafe(parent, delta);
                     Vector2 pos = clusterRoot.anchoredPosition;
                     clusterRoot.anchoredPosition = new Vector2(pos.x + delta.x, pos.y + delta.y);
                     moved = true;
@@ -5409,7 +5438,7 @@ namespace KingdomEnhancedMod
             {
                 Vector3 paperCenter = paper.TransformPoint(paper.rect.center);
                 Vector3 viewCenter = viewport.TransformPoint(viewport.rect.center);
-                Vector3 delta = parent.InverseTransformVector(viewCenter - paperCenter);
+                Vector3 delta = InverseTransformVectorSafe(parent, viewCenter - paperCenter);
                 if (delta.sqrMagnitude < 0.0001f) return;
                 Snapshot(paper);
                 paper.anchoredPosition = paper.anchoredPosition + new Vector2(delta.x, delta.y);

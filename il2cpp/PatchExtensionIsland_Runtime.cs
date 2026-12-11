@@ -36,8 +36,12 @@ internal static class PatchExtensionIsland_ConfigGet
     [HarmonyPrefix]
     private static bool Prefix(BiomeHolder __instance, int configIndex, ref LevelConfig __result)
     {
+#if !ANDROID
         if (!ExtensionIslandRuntime.TryHandleConfigRequest(__instance, configIndex, out LevelConfig config)
             && !PalaceLand12Runtime.TryHandleConfigRequest(__instance, configIndex, out config))
+#else
+        if (!ExtensionIslandRuntime.TryHandleConfigRequest(__instance, configIndex, out LevelConfig config))
+#endif
             return true;
         __result = config;
         return false;
@@ -96,8 +100,12 @@ internal static class PatchExtensionIsland_DefeatGreed
     [HarmonyPrefix]
     private static bool Prefix(Game __instance)
     {
+#if !ANDROID
         return !ExtensionIslandRuntime.ShouldBlockDefeatGreed(__instance)
             && !PalaceLand12Runtime.ShouldBlockDefeatGreed(__instance);
+#else
+        return !ExtensionIslandRuntime.ShouldBlockDefeatGreed(__instance);
+#endif
     }
 }
 

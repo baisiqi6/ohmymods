@@ -1,4 +1,3 @@
-#if !ANDROID
 using System;
 using HarmonyLib;
 
@@ -51,4 +50,3 @@ internal static partial class MountIslandGemRewards
     }
 
 }
-#endif

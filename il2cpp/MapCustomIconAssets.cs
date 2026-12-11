@@ -222,7 +222,11 @@ namespace KingdomEnhancedMod
                     DestroyQuietly(created);
                     return false;
                 }
+#if ANDROID
+                Color32[] pixels = AndroidTexturePixels.ReadOwnedPng(created, def.SheetWidth, def.SheetHeight);
+#else
                 Color32[] pixels = created.GetPixels32();
+#endif
                 var rectNormal = new Rect(def.NormalX, def.NormalY, def.NormalW, def.NormalH);
                 var rectLocked = new Rect(def.LockedX, def.LockedY, def.LockedW, def.LockedH);
                 if (!RectHasContent(pixels, created.width, created.height, rectNormal) ||

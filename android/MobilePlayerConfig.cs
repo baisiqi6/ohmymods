@@ -35,6 +35,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> WallEngineerEnabled;
     // Explicit hook choice is consumed once at startup; saved points remain native Persistent objects.
     internal static MelonPreferences_Entry<bool> WorldLayoutEnabled;
+    internal static MelonPreferences_Entry<bool> CrossWorldMountsEnabled;
     internal static MelonPreferences_Entry<float> TowerSpotMultiplier;
     internal static MelonPreferences_Entry<float> WallSpotMultiplier;
     internal static MelonPreferences_Entry<bool> TowerLadderCleanup;
@@ -248,6 +249,7 @@ internal static class ModConfig
         NativeGemChestBonus = category.CreateEntry<int>("NativeGemChestBonus", DefaultNativeGemChestBonus);
         NativeGemChestBonus.Value = Math.Clamp(NativeGemChestBonus.Value, 0, MaxNativeGemChestBonus);
         AutoTaxCollectionEnabled = category.CreateEntry<bool>("AutoTaxCollectionEnabled", true);
+        CrossWorldMountsEnabled = category.CreateEntry<bool>("CrossWorldMountsEnabled", false);
 
         applyInfiniteMoney = moneyApplier;
         applyInfiniteMoney(InfiniteMoney.Value);
@@ -284,7 +286,8 @@ internal static class ModConfig
             + " autoTax=" + AutoTaxCollectionEnabled.Value
             + " coinCourier=" + CoinCourierEnabled.Value
             + " hermesHeadwear=" + HermesHeadwearEnabled.Value
-            + " hermesHeadwearChance=" + HermesHeadwearChancePercent.Value);
+            + " hermesHeadwearChance=" + HermesHeadwearChancePercent.Value
+            + " crossWorldMounts=" + CrossWorldMountsEnabled.Value);
     }
 
     // 倍率的加载边界：有限值 clamp 到 [min,max]；NaN/Infinity 是非法外部输入，回 1 并
@@ -576,6 +579,13 @@ internal static class ModConfig
         if (NightDepartureEnabled.Value == enabled) return;
         NightDepartureEnabled.Value = enabled;
         MelonLogger.Msg("ANDROID_WORLD_NIGHT_DEPARTURE enabled=" + enabled);
+        Save();
+    }
+
+    internal static void ToggleCrossWorldMounts()
+    {
+        CrossWorldMountsEnabled.Value = !CrossWorldMountsEnabled.Value;
+        MelonLogger.Msg("ANDROID_WORLD_CROSS_WORLD_MOUNTS enabled=" + CrossWorldMountsEnabled.Value);
         Save();
     }
 

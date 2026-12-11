@@ -1,7 +1,11 @@
 using System;
 using System.Reflection;
 using System.Runtime.InteropServices;
+#if ANDROID
+using MelonLoader.NativeUtils;
+#else
 using BepInEx.Unity.IL2CPP.Hook;
+#endif
 using HarmonyLib;
 using Il2CppInterop.Common;
 using Il2CppInterop.Runtime.Runtime;
@@ -31,7 +35,11 @@ namespace KingdomEnhancedMod;
 /// 不伪造“原结果”。
 ///
 /// 安装：反射先核 interop 方法形状与 NativeMethodInfoPtr 字段/name/参数/token，再
+#if ANDROID
+/// 用 MelonLoader NativeHook 安装并核对 trampoline；幂等，失败锁存且 IsReady 保持 false。
+#else
 /// <see cref="INativeDetour"/> Create → GenerateTrampoline → Apply；幂等，失败锁存且 IsReady 保持 false。
+#endif
 /// <c>Game.SetCurrentLand</c> 的 void postfix 仅引导 <see cref="ExtensionIslandProgressionGuard.EnsureInstalled"/>
 /// （不拦原方法）；backend 也可在 EnsureReady/TryHandleConfig11 前直接调用该桥。
 /// </summary>
@@ -65,7 +73,12 @@ internal static class ExtensionIslandProgressionGuard
     private static readonly System.Collections.Generic.HashSet<string> LoggedKeys =
         new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
 
+#if ANDROID
+    private static NativeHook<UnlockNextLandNative> _detour;
+    private static UnlockNextLandNative _callback; // NativeHook roots the trampoline, not the detour delegate.
+#else
     private static INativeDetour _detour;
+#endif
     private static UnlockNextLandNative _original;
     private static bool _attempted;
     private static bool _installed;
@@ -93,6 +106,31 @@ internal static class ExtensionIslandProgressionGuard
                     return false;
                 }
 
+#if ANDROID
+                UnlockNextLandNative callback = Callback;
+                IntPtr callbackPtr = Marshal.GetFunctionPointerForDelegate(callback);
+                if (callbackPtr == IntPtr.Zero)
+                {
+                    LogOnce("create-failed", "not installed: no callback pointer");
+                    return false;
+                }
+
+                var detour = new NativeHook<UnlockNextLandNative>(nativeMethodPointer, callbackPtr);
+                _callback = callback;
+                _detour = detour;
+                detour.Attach();
+                if (!detour.IsHooked || detour.Trampoline == null)
+                {
+                    try { detour.Detach(); } catch (Exception) { }
+                    _detour = null;
+                    _callback = null;
+                    _original = null;
+                    LogOnce("apply-failed", "not installed: detour attach did not provide an active trampoline");
+                    return false;
+                }
+
+                _original = detour.Trampoline;
+#else
                 UnlockNextLandNative callback = Callback;
                 INativeDetour detour = INativeDetour.Create(nativeMethodPointer, callback);
                 if (detour == null || !detour.IsValid)
@@ -118,6 +156,7 @@ internal static class ExtensionIslandProgressionGuard
                     LogOnce("apply-failed", "not installed: detour Apply did not commit");
                     return false;
                 }
+#endif
 
                 _installed = true;
                 LogOnce("installed", "installed (" + detail + "); 0..10/unknown contexts pass raw bits through");
@@ -204,7 +243,11 @@ internal static class ExtensionIslandProgressionGuard
     /// </summary>
     private static ulong InvokeOriginal(IntPtr nativeThis, IntPtr methodInfo)
     {
+#if ANDROID
+        UnlockNextLandNative original = _original ?? _detour?.Trampoline;
+#else
         UnlockNextLandNative original = _original;
+#endif
         if (original == null)
         {
             LogOnce("no-original", "original trampoline unavailable; failing closed to None bits");
