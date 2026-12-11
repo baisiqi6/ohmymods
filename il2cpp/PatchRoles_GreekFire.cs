@@ -334,7 +334,7 @@ internal static class PatchRoles_GreekFire
     }
 }
 
-#if ANDROID || !BIE
+#if !BIE && !ANDROID
 [HarmonyPatch(typeof(Knight), "Update")]
 internal static class Knight_Update_GreekFire_Patch
 {

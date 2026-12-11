@@ -61,7 +61,13 @@ internal interface INativeKeyAdapter
 internal static class HeavyShieldNativeKeyReader
 {
     // 闭合 Dictionary<string, string>.get_Item 的实际 metadata token（当前 runtime 反编译证据）。
-#if KTC_GAME_248 || KTC_GAME_250
+#if ANDROID && (KTC_GAME_248 || KTC_GAME_250)
+    // Verified directly from Android 2.4.5 Il2Cppmscorlib.dll Dictionary`2..cctor GetIl2CppMethodByToken (0x0600319A).
+    internal const int GetItemMethodInfoToken = 100675994;
+#elif ANDROID
+    // Verified directly from Android 2.4.0 Il2Cppmscorlib.dll Dictionary`2..cctor GetIl2CppMethodByToken (0x0600316A).
+    internal const int GetItemMethodInfoToken = 100675946;
+#elif KTC_GAME_248 || KTC_GAME_250
     internal const int GetItemMethodInfoToken = 100676116;
 #elif KTC_GAME_243
     internal const int GetItemMethodInfoToken = 100676100;

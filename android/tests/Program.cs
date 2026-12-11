@@ -1019,8 +1019,8 @@ internal static class ProbeChecks
         Checks.Check(source.Contains("public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset();"), "wall Reset uses the actual injected component exit");
         Checks.Check(!source.Contains("LogHookCounts(populationApply)"), "combined Apply handlers are logged once after complete wall registration");
         Checks.Check(source.Contains("version=0.0.30 gameplay_features=")
-            && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock\""),
-            "probe appends population_hud and sided_restock to the existing 0.0.30 feature list");
+            && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key\""),
+            "probe appends entity_update_dispatch and heavy_shield_native_key to the existing 0.0.30 feature list");
         string[] wallHandlers = { "LoadScopePatch", "ApplyToScenePatch", "AddWorkerPatch", "RemoveWorkerPatch", "AddWallPatch", "DestroyWallPatch", "ReplaceWallPatch", "WallDisablePatch", "WallUnsafePatch", "WallDamagePatch", "KingdomDisablePatch", "ShouldFleePatch", "WorkerDisablePatch" };
         foreach (string handler in wallHandlers)
             Checks.Check(source.Split("typeof(KingdomEnhancedMod.WallEngineersPatches." + handler + ")").Length - 1 == 1, "wall handler bound once: " + handler);
@@ -2691,12 +2691,15 @@ internal static class ArtifactChecks
         var registration = FindNestedType(reader, installer, "Registration");
         var registrationConstructor = registration.IsNil ? default : reader.GetTypeDefinition(registration)
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
-        int expectedOwnerCount = hasLurkerHooks ? 334 : 323;
+        int expectedOwnerCount = hasLurkerHooks ? 329 : 318;
         Checks.Check(!registrationConstructor.IsNil && instructions.Count(i => i.OpCode == OpCodes.Newobj
                 && i.OperandToken == MetadataTokens.GetToken(registrationConstructor)) == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         foreach (var (hook, expectedTargets, newInteropOnly) in new[]
         {
+            ("EntityUpdateDispatch+MoverWorldBoundary", 1, false),
+            ("EntityUpdateDispatch+KnightUpdate", 1, false),
+            ("EntityUpdateDispatch+ArcherUpdate", 1, false),
             ("HeavyShieldStealerIntent", 1, false),
             ("HeavyShieldStealerTrigger", 1, false),
             ("HeavyShieldBanner+ActivateObserver", 1, false),
@@ -2830,13 +2833,10 @@ internal static class ArtifactChecks
             ("NinjaRuntimePoolWarmup_Patch", 1, false),
             ("World_AddThicket_NinjaHidingSpot_Patch", 1, false),
             ("PayableTree_OnEnable_NinjaHidingSpot_Patch", 1, false),
-            ("Knight_Update_DeadlandsCadence_Patch", 1, false),
-            ("Archer_Update_DeadlandsCadence_Patch", 1, false),
             ("Archer_SetKnight_DeadlandsBinding_Patch", 1, false),
             ("Archer_AssignJob_DeadlandsBinding_Patch", 1, false),
             ("Archer_ShootCoroutine_DeadlandsInterval_Patch", 1, false),
             ("Knight_SlashCoroutine_Deadlands_Patch", 1, false),
-            ("Mover_Update_DeadlandsSpeed_Patch", 1, false),
             ("AnimationSync_Trigger_DeadlandsAnim_Patch", 1, false),
             ("Knight_SetAnimation_DeadlandsAnim_Patch", 1, false),
             ("Archer_SetAnimation_DeadlandsAnim_Patch", 1, false),
@@ -2845,16 +2845,13 @@ internal static class ArtifactChecks
             ("Knight_Awake_MedievalNorsePowers_Patch", 1, false),
             ("Knight_OnEnable_MedievalNorsePowers_Patch", 1, false),
             ("Knight_OnDisable_MedievalNorsePowers_Patch", 1, false),
-            ("Knight_Update_MedievalNorsePowers_Patch", 1, false),
             ("Knight_ShouldSlash_MedievalNorsePowers_Patch", 1, false),
             ("Knight_ActivateStatueBuff_MedievalNorsePowers_Patch", 1, false),
             ("Knight_OnAnimSlash_MedievalNorsePowers_Patch", 1, false),
             ("Knight_ReleaseControl_MedievalNorsePowers_Patch", 1, false),
             ("Wallet_ApplyData_MedievalNorsePowers_Patch", 1, false),
             ("World_OnLevelLoaded_MedievalNorsePowers_Patch", 1, false),
-            ("Mover_Update_SamuraiChoreo_Patch", 1, false),
             ("Knight_ShouldGoToWall_SamuraiNightFormation_Patch", 1, false),
-            ("Knight_Update_SamuraiPowerDash_Patch", 1, false),
             ("Knight_OnDisable_SamuraiPowerDash_Patch", 1, false),
             ("Knight_ShouldSlash_SamuraiReturn_Patch", 1, false),
             ("SummonGhostSteedAbility_ExpandedSquads_Patch", 1, false),
@@ -3074,6 +3071,7 @@ internal static class ArtifactChecks
         CheckM2F1Artifact(pe, reader);
         CheckM2F2Artifact(pe, reader, hasLurkerHooks);
         CheckM2H1Artifact(pe, reader, probeTicker);
+        CheckM2H2Artifact(pe, reader, probe, probeTicker, hasLurkerHooks, ownerNames);
         var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
         var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
         Checks.Check(!taxCoinFlight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(taxCoinFlight))
@@ -3099,9 +3097,8 @@ internal static class ArtifactChecks
         Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
                 "OnInitializeMelon", "Install", "KingdomEnhancedMod.WorldEntityRegistry"),
             "Probe installs WorldEntityRegistry during initialization");
-        foreach (string excluded in new[] { "EntityUpdateDispatch", "PatchDiag_FrameWatch" })
-            Checks.Check(FindType(reader, "KingdomEnhancedMod", excluded).IsNil,
-                "artifact excludes " + excluded);
+        Checks.Check(FindType(reader, "KingdomEnhancedMod", "PatchDiag_FrameWatch").IsNil,
+            "artifact excludes PatchDiag_FrameWatch");
 
         var fastRead = FindType(reader, "KingdomEnhancedMod", "Il2CppFastRead");
         var objectLinks = FindNestedType(reader, fastRead, "ObjectLinks");
@@ -3239,6 +3236,79 @@ internal static class ArtifactChecks
             Checks.Check(!fields.Contains("AutoRestock" + role + "Target"),
                 "Android RoleTarget does not read the legacy " + role + " preference");
         }
+    }
+
+    private static void CheckM2H2Artifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe,
+        TypeDefinitionHandle probeTicker, bool hasLurkerHooks, HashSet<string> ownerNames)
+    {
+        const string mod = "KingdomEnhancedMod";
+        var dispatch = FindType(reader, mod, "EntityUpdateDispatch");
+        var nativeKeyReader = FindType(reader, mod, "HeavyShieldNativeKeyReader");
+        var persistence = FindType(reader, mod, "HeavyShieldPersistence");
+        Checks.Check(!dispatch.IsNil, "artifact links EntityUpdateDispatch");
+        Checks.Check(!nativeKeyReader.IsNil, "artifact links HeavyShieldNativeKeyReader");
+        foreach (var (source, method, target, callee) in new[]
+        {
+            (probe, "OnInitializeMelon", "HeavyShieldNativeKeyReader", "BindMainThread"),
+            (probe, "OnInitializeMelon", "EntityUpdateDispatch", "Initialize"),
+            (probe, "OnDeinitializeMelon", "EntityUpdateDispatch", "ResetForDeinitialize"),
+            (probe, "OnDeinitializeMelon", "HeavyShieldNativeKeyReader", "ReleaseNativeResources"),
+            (probeTicker, "OnDestroy", "HeavyShieldNativeKeyReader", "ReleaseNativeResources"),
+            (dispatch, "Initialize", "EntityUpdateDispatch", "NotifyMoverDemand"),
+            (dispatch, "ResetForDeinitialize", "PatchArcher_Options", "ClearUpdateCaches"),
+            (persistence, "IsNativeKeyCurrent", "HeavyShieldNativeKeyReader", "EqualsCurrent")
+        })
+            Checks.Check(!source.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(source),
+                    method, callee, mod + "." + target),
+                method + " calls " + target + "::" + callee);
+
+        // On Android/LemonLoader, Il2CppDetourMethodPatcher.DetourTo accumulates static
+        // DelegateCache + MonoMod DetourCache entries per Patch/Unpatch cycle; keep Mover
+        // lazy-installed at most once per active Melon lifecycle and clear caches on level load.
+        var moverBoundary = FindNestedType(reader, dispatch, "MoverWorldBoundary");
+        Checks.Check(!moverBoundary.IsNil
+                && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(moverBoundary),
+                    "Postfix", "ClearUpdateCaches", mod + ".PatchArcher_Options"),
+            "MoverWorldBoundary.Postfix clears PatchArcher_Options update caches");
+        Checks.Check(!moverBoundary.IsNil
+                && !BodyCallsMethod(pe, reader, reader.GetTypeDefinition(moverBoundary),
+                    "Postfix", "Unpatch", "HarmonyLib.Harmony"),
+            "Android MoverWorldBoundary.Postfix avoids Harmony.Unpatch detour-cache accumulation");
+        Checks.Check(reader.GetTypeDefinition(dispatch).GetMethods()
+                .All(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) != "ReleaseEmptyIl2CppDetour"),
+            "Android EntityUpdateDispatch omits ReleaseEmptyIl2CppDetour");
+
+        int expectedToken = hasLurkerHooks ? 100675994 : 100675946;
+        Checks.Check(!nativeKeyReader.IsNil && ConstantValue(reader, nativeKeyReader, "GetItemMethodInfoToken") == expectedToken,
+            "HeavyShieldNativeKeyReader.GetItemMethodInfoToken is " + expectedToken);
+        foreach (string retired in new[]
+        {
+            "Archer_Update_RateCadence_Patch", "Knight_Update_GreekFire_Patch",
+            "Knight_Update_DeadlandsCadence_Patch", "Archer_Update_DeadlandsCadence_Patch",
+            "Mover_Update_DeadlandsSpeed_Patch", "Knight_Update_MedievalNorsePowers_Patch",
+            "Mover_Update_SamuraiChoreo_Patch", "Knight_Update_SamuraiPowerDash_Patch"
+        })
+            Checks.Check(FindType(reader, mod, retired).IsNil && !ownerNames.Contains(mod + "." + retired),
+                "artifact excludes retired Update owner " + retired);
+
+        foreach (var (name, target, method) in new[]
+        {
+            ("MoverWorldBoundary", "Managers", "OnLevelLoaded"),
+            ("KnightUpdate", "Knight", "Update"),
+            ("ArcherUpdate", "Archer", "Update")
+        })
+        {
+            var owner = FindNestedType(reader, dispatch, name);
+            Checks.Check(!owner.IsNil && HasClassHarmonyPatchTarget(reader, reader.GetTypeDefinition(owner), target, method),
+                name + " targets " + target + "." + method);
+        }
+        Checks.Check(!ownerNames.Where(name => name.StartsWith(mod + ".", StringComparison.Ordinal)).Any(name =>
+        {
+            string[] parts = name[(mod.Length + 1)..].Split('+');
+            var owner = FindType(reader, mod, parts[0]);
+            for (int i = 1; i < parts.Length; i++) owner = FindNestedType(reader, owner, parts[i]);
+            return !owner.IsNil && HasClassHarmonyPatchTarget(reader, reader.GetTypeDefinition(owner), "Il2Cpp.Mover,", "Update");
+        }), "ResolveOwners leaves Mover.Update for on-demand installation");
     }
 
     private static void CheckM2F2Artifact(PEReader pe, MetadataReader reader, bool hasLurkerHooks)

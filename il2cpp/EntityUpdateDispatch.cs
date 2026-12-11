@@ -1,21 +1,28 @@
-#if BIE && !ANDROID
+#if BIE || ANDROID
 using System;
 using System.Reflection;
 using HarmonyLib;
-#if IL2CPP
+#if IL2CPP && !ANDROID
 using HarmonyLib.Public.Patching;
 using Il2CppInterop.Runtime.Runtime.VersionSpecific.MethodInfo;
 #endif
 
 namespace KingdomEnhancedMod;
 
+#if ANDROID
+using Harmony = HarmonyLib.Harmony;
+
+#endif
 /// <summary>One desktop entry per native entity Update. Mover starts unmodified.</summary>
 internal static class EntityUpdateDispatch
 {
     private static Harmony _harmony;
     private static MethodInfo _moverUpdate;
     private static bool _moverInstalled;
-    private static bool _loggedInstallFailure, _loggedUnloadFailure;
+    private static bool _loggedInstallFailure;
+#if !ANDROID
+    private static bool _loggedUnloadFailure;
+#endif
     private static int _moverDepth;
 
     internal static void Initialize(Harmony harmony)
@@ -24,7 +31,25 @@ internal static class EntityUpdateDispatch
         _harmony = harmony;
         _moverUpdate = AccessTools.Method(typeof(Mover), "Update", Type.EmptyTypes);
         PatchRoles_KnightStyle.KnightScaleApplied += PatchRoles_DeadlandsPowers.ObserveKnightStyle;
+#if ANDROID
+        // Re-arm immediately if Melon was re-registered mid-world with active demand.
+        NotifyMoverDemand();
+#endif
     }
+
+#if ANDROID
+    internal static void ResetForDeinitialize()
+    {
+        if (_harmony != null)
+            PatchRoles_KnightStyle.KnightScaleApplied -= PatchRoles_DeadlandsPowers.ObserveKnightStyle;
+        _harmony = null;
+        _moverUpdate = null;
+        _moverInstalled = false;
+        _loggedInstallFailure = false;
+        _moverDepth = 0;
+        PatchArcher_Options.ClearUpdateCaches();
+    }
+#endif
 
     private static bool HasMoverDemand => PatchRoles_DeadlandsPowers.ByMover.Count != 0
         || SquadFollowGuard.HasActiveLeases || SamuraiChoreoMotion.HasActiveYields;
@@ -56,6 +81,7 @@ internal static class EntityUpdateDispatch
         private static void Postfix()
         {
             PatchArcher_Options.ClearUpdateCaches();
+#if !ANDROID
             // Current-world receipts may already have been established during loading.
             // Never tear down an in-flight native trampoline or unpatch mid-world.
             if (!_moverInstalled || _moverDepth != 0 || HasMoverDemand) return;
@@ -84,10 +110,11 @@ internal static class EntityUpdateDispatch
                 _loggedUnloadFailure = true;
                 KingdomEnhancedPlugin.Instance?.LogSource.LogError("[EntityUpdateDispatch] Mover unload failed: " + e);
             }
+#endif
         }
     }
 
-#if IL2CPP
+#if IL2CPP && !ANDROID
     private static void ReleaseEmptyIl2CppDetour()
     {
         // The bundled Il2CppInterop DetourTo rebuilds a native->managed trampoline even

@@ -30,7 +30,7 @@ internal static class SquadFollowGuard
     {
         bool wasEmpty = Ledger.Count == 0;
         Ledger[key] = lease;
-#if BIE && !ANDROID
+#if BIE || ANDROID
         if (wasEmpty) EntityUpdateDispatch.NotifyMoverDemand();
 #endif
     }

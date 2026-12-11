@@ -541,7 +541,7 @@ internal static class PatchRoles_SamuraiPowerDash
     }
 }
 
-#if ANDROID || !BIE
+#if !BIE && !ANDROID
 [HarmonyPatch(typeof(Knight), "Update")]
 internal static class Knight_Update_SamuraiPowerDash_Patch
 {
