@@ -196,8 +196,10 @@ using(var f=new Fixture())
     AdvanceNaturalSecond();
     f.Damage.ReceiveDamage(1, null, DamageSource.Arrow);
     Check(State(f).Durability == 18 && f.Damage.NativeHits == nativeHits, "projectile with no shooter is blocked");
-    using (HeavyShieldCombat.EnterCollisionIntent(null, f.Damage))
-        f.Damage.ReceiveDamage(1, shooter, DamageSource.GreedProjectile);
+    var intentDamage = f.Damage;
+    HeavyShieldCombat.EnterCollisionIntent(null, ref intentDamage, out var intentScope);
+    try { f.Damage.ReceiveDamage(1, shooter, DamageSource.GreedProjectile); }
+    finally { HeavyShieldCombat.ExitCollisionIntent(intentScope); }
     Check(State(f).Durability == 18 && f.Damage.NativeHits == nativeHits
         && GameObject.LifeAdds == markerAdds && !HeavyShieldCombat.InNativeDamageStack,
         "projectile block shares the wear window, allocates no life marker, and closes damage scope");
@@ -443,6 +445,7 @@ Check(HeavyShieldRuntime.IsCarrierActive(retained[^1].actor.Handle),"capacity do
 using(var f=new Fixture()){NoAttempt(f,HeavyShieldRuntime.AttachResult.Failed,"64 retained denies new borrow before writes");}
 foreach(var row in retained){Managers.Inst.world.gameLayer=row.world;row.actor.Dispose();}
 Managers.Inst.world.gameLayer=baseWorld;Check(entryRows.Count==0&&HeavyShieldRuntime.CarrierPreflightReady,"exact-world teardown returns every retained loan without clearing unknown credentials");
+RuntimeReboundRegression.PausedEmptyLedgerRetiresIntent(Check);
 
 // The native Demote boundary always runs the real root Pool before+after callbacks.
 using(var f=new Fixture())

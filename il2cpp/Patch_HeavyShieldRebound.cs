@@ -28,7 +28,7 @@ internal sealed class HeavyShieldCollisionScope : IDisposable
     internal readonly HeavyShieldCampaignToken Campaign;
     internal bool Blocked;
     internal bool Consumed;
-    internal int BlockDirection;
+    internal int BlockDirection, FrontFacing;
     internal IntPtr DamageReturnPause { get; private set; }
     internal bool DamageReturnKnown => _damageReturnKnown && !_damageReturnFailed;
     private bool _damageReturnKnown, _damageReturnFailed;
@@ -61,10 +61,12 @@ internal sealed class HeavyShieldCollisionScope : IDisposable
 
     // Called only after HeavyShieldRuntime.TryBlock returned true in HeavyShieldCombat.TryBlock.
     // Wear is deliberately not evidence: a rate-limited block that charges no durability still marks.
-    internal void MarkBlocked(float relativeX)
+    internal void MarkBlocked(float relativeX, int frontFacing)
     {
-        if (_closed || Consumed || !float.IsFinite(relativeX) || relativeX == 0f) return;
-        BlockDirection = Math.Sign(relativeX);
+        if (_closed || Consumed || Blocked || !float.IsFinite(relativeX)
+            || (relativeX == 0f && frontFacing == 0)) return;
+        FrontFacing = frontFacing;
+        BlockDirection = frontFacing != 0 ? frontFacing : Math.Sign(relativeX);
         Blocked = true;
     }
 
@@ -106,63 +108,72 @@ internal sealed class HeavyShieldCollisionScope : IDisposable
 }
 
 // Reuses the native PauseMotion that ApplyCollisionDamage already created and started.
-// Only its still-waiting velocityAfter vector is replaced; no coroutine, OnPush, damage,
-// rigidbody or transform write is introduced.
+// Replace only the owned pause's outgoing vector. A front witness also repairs
+// any center crossing by the native tail without starting another coroutine.
 internal static class HeavyShieldRebound
 {
-    private const float Strength = 1.2f;
-    private static readonly float NativeDuration = 1f / 15f;
+    private const float HorizontalStrength = 1.8f;
+    private const float VerticalStrength = 1.15f;
 
     internal static void Apply(HeavyShieldCollisionScope scope, Enemy source, Damageable target)
     {
         if (scope == null || !scope.TryConsumeBlocked()) return;
         try
         {
-            if (!TryPrepare(scope, source, target, out int away)) return;
-            if (source is Troll troll && HeavyShieldRuntime.IsOrdinaryTroll(troll.Type))
+            if (!TryPrepare(scope, source, target, out var position)) return;
+            int away = scope.BlockDirection;
+            float frontX = 0f;
+            bool clamp = scope.FrontFacing != 0
+                && HeavyShieldRuntime.TryReboundFront(target, scope.FrontFacing, position, out frontX);
+            if (source is Troll troll && HeavyShieldRuntime.IsOrdinaryTroll(HeavyShieldRuntime.EnemyTypeOf(troll)))
             {
                 var current = troll._pauseMotion;
                 if (current == null || !IsNewPause(scope, current.Pointer)) return;
                 var pause = current.TryCast<PauseMotionRoutine>();
                 if (pause == null || pause.__4__this == null || pause.__4__this.Pointer != troll.Pointer
-                    || pause.__1__state != 1 || pause.duration != NativeDuration) return;
-                if (TryVelocity(troll, troll.knightBounceForce, pause.velocityAfter, away, out var velocity))
-                    pause.velocityAfter = velocity;
+                    || !IsWaiting(pause.__1__state, pause.duration)
+                    || !TryVelocity(troll, troll.knightBounceForce, away, out var velocity)) return;
+                pause.velocityAfter = velocity;
             }
 #if KTC_GAME_248 || KTC_GAME_250
-            else if (source is Lurker lurker && (int)lurker.Type == HeavyShieldRuntime.LurkerEnemyType)
+            else if (source is Lurker lurker && (int)HeavyShieldRuntime.EnemyTypeOf(lurker) == HeavyShieldRuntime.LurkerEnemyType)
             {
                 var current = lurker._pauseMotion;
                 if (current == null || !IsNewPause(scope, current.Pointer)) return;
                 var pause = current.TryCast<Lurker._PauseMotion_d__123>();
                 if (pause == null || pause.__4__this == null || pause.__4__this.Pointer != lurker.Pointer
-                    || pause.__1__state != 1 || !float.IsFinite(pause.duration) || pause.duration <= 0f) return;
-                if (TryVelocity(lurker, lurker.knightBounceForce, pause.velocityAfter, away, out var velocity))
-                    pause.velocityAfter = velocity;
+                    || !IsWaiting(pause.__1__state, pause.duration)
+                    || !TryVelocity(lurker, lurker.knightBounceForce, away, out var velocity)) return;
+                pause.velocityAfter = velocity;
             }
 #endif
+            else return;
+            if (clamp) HeavyShieldRuntime.ClampFront(source.gameObject, position, frontX, away);
         }
         catch { }
     }
 
-    private static bool IsNewPause(HeavyShieldCollisionScope scope, IntPtr pointer)
-        => pointer != scope.OldPause && pointer != scope.DamageReturnPause;
+    private static bool IsWaiting(int state, float duration)
+        => (state == 0 || state == 1) && float.IsFinite(duration) && duration > 0f;
 
-    private static bool TryVelocity(Enemy source, Vector2 force, Vector2 nativeVelocity, int away, out Vector2 velocity)
+    private static bool IsNewPause(HeavyShieldCollisionScope scope, IntPtr pointer)
+        => pointer != IntPtr.Zero && pointer != scope.OldPause && pointer != scope.DamageReturnPause;
+
+    private static bool TryVelocity(Enemy source, Vector2 force, int away, out Vector2 velocity)
     {
         velocity = default;
-        if (!float.IsFinite(nativeVelocity.x) || !float.IsFinite(nativeVelocity.y)) return false;
-        var scale = source.transform.localScale;
-        float x = force.x * scale.x * Strength;
-        float y = force.y * scale.y * Strength;
-        if (!float.IsFinite(x) || x == 0f || !float.IsFinite(y) || Math.Sign(x) != away) return false;
-        velocity = new Vector2(x, y);
+        if (away != -1 && away != 1) return false;
+        var scale = HeavyShieldRuntime.ReboundScale(source);
+        float x = Math.Abs(force.x * scale.x) * HorizontalStrength;
+        float y = force.y * scale.y * VerticalStrength;
+        if (!float.IsFinite(x) || !float.IsFinite(y)) return false;
+        velocity = new Vector2(away * Math.Max(x, HeavyShieldRuntime.MinFrontBounceSpeedX), y);
         return true;
     }
 
-    private static bool TryPrepare(HeavyShieldCollisionScope scope, Enemy source, Damageable target, out int away)
+    private static bool TryPrepare(HeavyShieldCollisionScope scope, Enemy source, Damageable target, out Vector3 position)
     {
-        away = 0;
+        position = default;
         var impact = scope.Impact;
         if (source == null || target == null || !scope.OldPauseKnown || !scope.DamageReturnKnown
             || !HeavyShieldRuntime.Playing || !HeavyShieldIdentity.ValidateCampaign(scope.Campaign)
@@ -170,17 +181,15 @@ internal static class HeavyShieldRebound
             || scope.Source == null || scope.Source.Pointer != source.Pointer
             || source.gameObject.Pointer != impact.Source.Pointer || target.Pointer != impact.Target.Pointer
             || !HeavyShieldRuntime.InWorld(source.gameObject)
-            || !HeavyShieldRuntime.TryGetCareer(target, out var career) || career != impact.Career
+            || !HeavyShieldRuntime.IsReboundTarget(target, impact.Career)
             || !CombatTargetLife.TryResolve(target, out var targetLife)
             || !CombatTargetToken.Matches(targetLife, impact.TargetLife)) return false;
-        var sourceDamage = source.GetComponent<Damageable>();
+        var sourceDamage = HeavyShieldRuntime.Lookup<Damageable>(source.gameObject);
         if (sourceDamage == null || sourceDamage.isDead || !sourceDamage.enabled
             || !CombatTargetLife.TryResolve(sourceDamage, out var sourceLife)
             || !CombatTargetToken.Matches(sourceLife, impact.SourceLife)) return false;
 
-        float relativeX = source.transform.position.x - target.transform.position.x;
-        if (!float.IsFinite(relativeX) || relativeX == 0f) return false;
-        away = Math.Sign(relativeX);
-        return away == scope.BlockDirection;
+        position = HeavyShieldRuntime.Position(source);
+        return float.IsFinite(position.x) && float.IsFinite(position.y) && float.IsFinite(position.z);
     }
 }
