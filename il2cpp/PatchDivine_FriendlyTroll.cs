@@ -1,4 +1,7 @@
 using System;
+#if IL2CPP && !ANDROID && BIE
+using System.Runtime.InteropServices;
+#endif
 using System.Collections.Generic;
 using HarmonyLib;
 using Il2CppInterop.Runtime;
@@ -79,6 +82,9 @@ public static class PatchDivine_FriendlyTroll
         internal Mover Mover;
         internal bool PursuitSteered;
         internal IntPtr ConditionPointer;
+#if IL2CPP && !ANDROID && BIE
+        internal IntPtr CounterPointer;
+#endif
     }
 
     private static readonly Dictionary<int, Squid> ActiveSquids = new();
@@ -90,6 +96,18 @@ public static class PatchDivine_FriendlyTroll
     private static readonly Dictionary<int, FriendlyMovementProfile> FriendlyMovementProfiles = new();
     private static readonly Dictionary<int, TrollState> TrollStates = new();
     private static readonly Dictionary<int, TrollState> ActiveCounterTrolls = new();
+#if IL2CPP && !ANDROID && BIE
+    private static readonly Dictionary<IntPtr, Troll> ActiveCounterTrollsByPtr = new();
+    [ThreadStatic] private static bool _untrackedChargeCaller;
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate byte TrollFindPriorityNative(IntPtr instance, IntPtr targetPtrRef, IntPtr methodInfo);
+
+    internal static readonly NativeDetourHelper.Target ChargeTarget =
+        new(typeof(Troll), "FindPriorityChargeTarget", typeof(bool), typeof(GameObject).MakeByRefType());
+    private static TrollFindPriorityNative _origFindPriority;
+    private static bool _chargeInstallAttempted;
+#endif
     private static readonly Dictionary<IntPtr, List<TrollState>> CounterTrollsByCondition = new();
     private static readonly List<TrollState> UnboundCounterTrolls = new();
     private static readonly Stack<TargetInjectionState> TargetInjectionPool = new(TargetInjectionPoolLimit);
@@ -137,6 +155,9 @@ public static class PatchDivine_FriendlyTroll
             if (state.Troll.Pointer == troll.Pointer)
             {
                 state.Troll = troll;
+#if IL2CPP && !ANDROID && BIE
+                if (state.CounterPointer != IntPtr.Zero) ActiveCounterTrollsByPtr[state.CounterPointer] = troll;
+#endif
                 return state;
             }
             RemoveCounterTroll(id);
@@ -1343,8 +1364,15 @@ public static class PatchDivine_FriendlyTroll
     {
         if (!ActiveCounterTrolls.TryGetValue(id, out var old) || !ReferenceEquals(old, state))
         {
+#if IL2CPP && !ANDROID && BIE
+            IntPtr pointer = state.Troll.Pointer;
+#endif
             RemoveCounterTroll(id);
             ActiveCounterTrolls[id] = state;
+#if IL2CPP && !ANDROID && BIE
+            state.CounterPointer = pointer;
+            ActiveCounterTrollsByPtr[pointer] = state.Troll;
+#endif
             UnboundCounterTrolls.Add(state);
         }
         RefreshCounterCondition(state);
@@ -1352,7 +1380,12 @@ public static class PatchDivine_FriendlyTroll
 
     private static void RemoveCounterTroll(int id)
     {
-        if (ActiveCounterTrolls.Remove(id, out var state)) UnindexCounterCondition(state);
+        if (!ActiveCounterTrolls.Remove(id, out var state)) return;
+#if IL2CPP && !ANDROID && BIE
+        ActiveCounterTrollsByPtr.Remove(state.CounterPointer);
+        state.CounterPointer = IntPtr.Zero;
+#endif
+        UnindexCounterCondition(state);
     }
 
     private static void UnindexCounterCondition(TrollState state)
@@ -1809,6 +1842,41 @@ public static class PatchDivine_FriendlyTroll
         }
     }
 
+#if IL2CPP && !ANDROID && BIE
+    internal static void InstallNativeDetours()
+    {
+        if (_chargeInstallAttempted) return;
+        _chargeInstallAttempted = true;
+        NativeDetourHelper.TryInstall<TrollFindPriorityNative>(ChargeTarget, FindPriorityCallback, out _origFindPriority);
+    }
+
+    private static byte FindPriorityCallback(IntPtr instance, IntPtr targetPtrRef, IntPtr methodInfo)
+    {
+        bool previousUntracked = _untrackedChargeCaller;
+        if (ActiveFriendlies.Count == 0 || ActiveCounterTrollsByPtr.Count == 0
+            || !ActiveCounterTrollsByPtr.TryGetValue(instance, out Troll troll))
+        {
+            // Preserve the explicit caller boundary, including queries nested inside a counter's call.
+            _untrackedChargeCaller = true;
+            try { return _origFindPriority(instance, targetPtrRef, methodInfo); }
+            finally { _untrackedChargeCaller = previousUntracked; }
+        }
+
+        _chargeCallers ??= new Troll[4];
+        if (_chargeCallerDepth == _chargeCallers.Length)
+            Array.Resize(ref _chargeCallers, _chargeCallerDepth * 2);
+        _chargeCallers[_chargeCallerDepth++] = troll;
+        _untrackedChargeCaller = false;
+        try { return _origFindPriority(instance, targetPtrRef, methodInfo); }
+        finally
+        {
+            _chargeCallers[--_chargeCallerDepth] = null;
+            _untrackedChargeCaller = previousUntracked;
+        }
+    }
+#endif
+
+#if !IL2CPP || ANDROID || !BIE
     [HarmonyPatch(typeof(Troll), "FindPriorityChargeTarget")]
     private static class ChargeCallerPatch
     {
@@ -1840,6 +1908,7 @@ public static class PatchDivine_FriendlyTroll
             return __exception;
         }
     }
+#endif
 
     [HarmonyPatch(typeof(TargetCacher), nameof(TargetCacher.GetClosestPriorityTargetWithinRange))]
     private static class PriorityTargetPatch
@@ -1854,6 +1923,9 @@ public static class PatchDivine_FriendlyTroll
             using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
 #endif
             __state = null;
+#if IL2CPP && !ANDROID && BIE
+            if (_untrackedChargeCaller) return;
+#endif
             if (ActiveFriendlies.Count == 0 || ActiveCounterTrolls.Count == 0
                 || conditionDelegate is null || ignoreDelegate is null
                 || !ModConfig.Enabled.Value) return;

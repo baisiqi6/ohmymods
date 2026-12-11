@@ -79,6 +79,13 @@ public class KingdomEnhancedPlugin :
 #endif
             PalacePlayable.InstallOnce(harmony);
             harmony.PatchAll(typeof(KingdomEnhancedPlugin).Assembly);
+#if IL2CPP && !ANDROID && BIE
+            NativeDetourHelper.ResolveTargets(EntityUpdateDispatch.MoverTarget, EntityUpdateDispatch.ArcherTarget,
+                PatchCombatChaseGuard.ScannerTarget, PatchDivine_FriendlyTroll.ChargeTarget);
+            EntityUpdateDispatch.InstallNativeDetours();
+            PatchCombatChaseGuard.InstallNativeDetours();
+            PatchDivine_FriendlyTroll.InstallNativeDetours();
+#endif
 
             // F5 面板输入门：手动解析安装（PatchAll 对解析失败的 attribute 会抛异常拖垮整个
             // 插件；候选集解析 + fail-closed 见 PatchUI_PanelFocus）

@@ -31,7 +31,7 @@ internal static class HeavyShieldRuntime
         internal bool EnabledBefore, EnabledWrite, EmbarkBefore, EmbarkWrite, TargetOwned;
         internal bool GrabbableBefore, GrabbableWrite, RecoveryDetachPending;
         internal bool Demoting, ExitConfirmed;
-        internal bool ThreatKnown, Threatened, RepairWearPending;
+        internal bool ThreatKnown, Threatened, RepairWearPending, SourceVerifiedThisTick;
 #if IL2CPP && !ANDROID
         private bool _attached, _repairUncertain;
         internal bool Attached
@@ -435,6 +435,19 @@ internal static class HeavyShieldRuntime
     // Existence/ownership is independent of pause. Scheduling adds threat and time gates.
     internal static bool IsMaintenanceEligible(Entry e) => IsMaintenanceEligible(e, false);
 
+    // Only for the roster produced by the current Tick. Transactional callers
+    // still validate the carrier, visual selection and native life in real time.
+    internal static bool IsVerifiedRosterState(Entry e, long world)
+    {
+        var session = HeavyShieldIdentity.Current;
+        return e.Career.World == world && e.Attached && !e.ExitConfirmed && !e.Demoting
+            && !e.RepairUncertain && !e.Policy.PendingBreak && !e.Policy.RetirementUnknown
+            && e.Policy.State == HeavyShieldBlockPolicy.LifeState.Guarding
+            && ModConfig.Enabled?.Value == true && ModConfig.HeavyShieldEnabled?.Value == true
+            && session != null && ReferenceEquals(session, _activitySession)
+            && session.KeyReady && !session.Unknown && !session.StageFault;
+    }
+
     private static bool IsMaintenanceEligible(Entry e, bool visualVerified,
         bool carrierVerified = false, bool exactSelection = false)
     {
@@ -789,11 +802,13 @@ internal static class HeavyShieldRuntime
         for (int i = 0; i < Scratch.Count; i++)
         {
             var e = Scratch[i];
+            e.SourceVerifiedThisTick = false;
             try
             {
                 if (e.RepairUncertain && TryReleaseEndedRepairLife(e)) continue;
                 if (!HasNativeSourceLife(e.Carrier, e.Career.Life, false))
                 { e.Attached = false; HeavyShieldActorVisuals.Suspend(e.Carrier, e.Career.Life); continue; }
+                e.SourceVerifiedThisTick = true;
 #if IL2CPP
                 if (Il2CppFastRead.DamageableIsDead(e.Damage)) { ObserveNativeDeath(e.Damage); continue; }
 #else
@@ -853,7 +868,7 @@ internal static class HeavyShieldRuntime
             catch (Exception ex) { RecoverDriver(e, ex); }
         }
         HeavyShieldBanner.Tick(campaign, world, BannerCandidates, advancing);
-        HeavyShieldRepair.Tick(world, CurrentRoster, advancing);
+        bool repairMutated = HeavyShieldRepair.Tick(world, CurrentRoster, advancing, rosterVerified: true);
         if (!advancing || CurrentRoster.Count == 0) return;
 #if BIE && IL2CPP && !ANDROID
         var kingdom = FrameWorldContext.Kingdom;
@@ -871,7 +886,8 @@ internal static class HeavyShieldRuntime
                 { e.RepairWearPending = false; Wear(e); }
                 if (e.RepairUncertain)
                 { Move(e, Position(e.Carrier).x, 0f); continue; }
-                if (IsMaintenanceEligible(e)) Drive(e, left, right);
+                if (repairMutated ? IsMaintenanceEligible(e) : IsVerifiedRosterState(e, world))
+                    Drive(e, left, right, repairMutated);
             }
             catch (Exception ex) { RecoverDriver(e, ex); }
         }
@@ -901,7 +917,8 @@ internal static class HeavyShieldRuntime
         catch (Exception ex) { return (float.NaN, ex); }
     }
 
-    private static void Drive(Entry e, (float X, Exception Fault) left, (float X, Exception Fault) right)
+    private static void Drive(Entry e, (float X, Exception Fault) left, (float X, Exception Fault) right,
+        bool repairMutated)
     {
         float now = Clock;
         var carrierPosition = Position(e.Carrier);
@@ -928,8 +945,9 @@ internal static class HeavyShieldRuntime
         foreach (var other in Entries.Values)
             if (other.Attached && other.Career.Side == e.Career.Side && other.Career.GoId < e.Career.GoId
                 && other.Career.World == e.Career.World && other.Career.Land == e.Career.Land
-                && other.Career.CampaignGuid == e.Career.CampaignGuid && SameRoot(other)
-                && HeavyShieldIdentity.ValidateCareer(other.Career)) ++seat;
+                && other.Career.CampaignGuid == e.Career.CampaignGuid
+                && (repairMutated ? SameRoot(other) && HeavyShieldIdentity.ValidateCareer(other.Career)
+                    : other.SourceVerifiedThisTick)) ++seat;
         float home = anchor.X - homeFacing * (0.25f + seat * 0.5f);
         float travelSpeed = Math.Max(.1f, e.Carrier.walkSpeed);
         bool inBanner = HeavyShieldBanner.TryGetOrder(e.Career.Receipt, e.Career.Life, out var banner);

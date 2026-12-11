@@ -622,7 +622,8 @@ internal static partial class WorldConfigProfiles
     }
 
     private static bool IsGlobalSetting(ConfigEntryBase entry)
-        => entry == ModConfig.WallSpotDiagnostics || entry == ModConfig.TowerLadderCleanup;
+        => entry == ModConfig.WallSpotDiagnostics || entry == ModConfig.TowerLadderCleanup
+            || entry == ModConfig.Physics2DMultithreadingEnabled || entry == ModConfig.FrameWatchDetailedProbe;
 
     private static void OnGlobalSettingChanged(object sender, SettingChangedEventArgs e)
     {
