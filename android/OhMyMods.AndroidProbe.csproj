@@ -208,6 +208,12 @@
     <Compile Include="../il2cpp/PatchArcher_Impact.cs" Link="Shared/PatchArcher_Impact.cs" />
     <Compile Include="../il2cpp/PatchArcher_Options.cs" Link="Shared/PatchArcher_Options.cs" />
     <Compile Include="../il2cpp/PatchDivine_GhostSquads.cs" Link="Shared/PatchDivine_GhostSquads.cs" />
+    <Compile Include="../il2cpp/PatchDivine_AnubisFlail.cs" Link="Shared/PatchDivine_AnubisFlail.cs" />
+    <Compile Include="../il2cpp/PatchDivine_GhostLeashHold.cs" Link="Shared/PatchDivine_GhostLeashHold.cs" />
+    <Compile Include="../il2cpp/PatchRoles_EgyptSummonScale.cs" Link="Shared/PatchRoles_EgyptSummonScale.cs" />
+    <Compile Include="../il2cpp/PatchDivine_OtherArtefactCooldown.cs" Link="Shared/PatchDivine_OtherArtefactCooldown.cs" />
+    <Compile Include="../il2cpp/PatchRoles_ArcherEarlyRetreat.cs" Link="Shared/PatchRoles_ArcherEarlyRetreat.cs" />
+    <Compile Include="../il2cpp/ArcherEarlyRetreatPolicy.cs" Link="Shared/ArcherEarlyRetreatPolicy.cs" />
     <Compile Include="../il2cpp/PatchRoles_ArcherNightBand.cs" Link="Shared/PatchRoles_ArcherNightBand.cs" />
     <Compile Include="../il2cpp/PatchRoles_Castle.cs" Link="Shared/PatchRoles_Castle.cs" />
     <Compile Include="../il2cpp/WorldShopPlan.cs" Link="Shared/WorldShopPlan.cs" />

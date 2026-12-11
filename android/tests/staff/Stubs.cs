@@ -127,6 +127,7 @@ namespace OhMyMods.AndroidProbe
             => Steps.Add((title, value, help, tap));
 
         internal void Toggle(string title, bool value, string help, Action tap) { }
+        internal void Quantity(string title, int value, string help, Action decrement, Action increment) { }
     }
 
     internal static class ProbeTicker

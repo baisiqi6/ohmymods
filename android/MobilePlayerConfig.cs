@@ -42,6 +42,11 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<float> EnemyTimelineSpeed;
     internal static MelonPreferences_Entry<float> SteedCooldownMultiplier;
     internal static MelonPreferences_Entry<float> StaffCooldownMultiplier;
+    internal static MelonPreferences_Entry<float> FlailOfAnubisCooldownMultiplier;
+    internal static MelonPreferences_Entry<float> OtherArtefactCooldownMultiplier;
+    internal static MelonPreferences_Entry<int> FlailOfAnubisWarriorCount;
+    internal static MelonPreferences_Entry<int> FlailOfAnubisGreeceSquadCount;
+    internal static MelonPreferences_Entry<int> FlailOfAnubisNorseSquadCount;
     internal static MelonPreferences_Entry<bool> InfiniteMoney;
     internal static MelonPreferences_Entry<bool> FarmCatsEnabled;
     internal static MelonPreferences_Entry<bool> FastBuild;
@@ -90,6 +95,14 @@ internal static class ModConfig
     // Il2Cpp.* 引用（hosttests 直接编译同一份），由平台侧 Probe.OnInitializeMelon 传入
     // lambda；条目加载完成与 UI 切换时各调用一次，不订阅事件、不每帧写、不做状态镜像。
     private static Action<bool> applyInfiniteMoney;
+    private static Action anubisFlailChanged;
+    private static Action otherArtefactChanged;
+
+    internal static void SetArtefactCallbacks(Action onAnubisFlailChanged, Action onOtherArtefactChanged)
+    {
+        anubisFlailChanged = onAnubisFlailChanged;
+        otherArtefactChanged = onOtherArtefactChanged;
+    }
 
     internal static void Initialize(Action<bool> moneyApplier)
     {
@@ -120,6 +133,11 @@ internal static class ModConfig
         EnemyTimelineSpeed = category.CreateEntry<float>("EnemyTimelineSpeed", 1f);
         SteedCooldownMultiplier = category.CreateEntry<float>("SteedCooldownMultiplier", 1f);
         StaffCooldownMultiplier = category.CreateEntry<float>("StaffCooldownMultiplier", 1f);
+        FlailOfAnubisCooldownMultiplier = category.CreateEntry<float>("FlailOfAnubisCooldownMultiplier", 1f);
+        OtherArtefactCooldownMultiplier = category.CreateEntry<float>("OtherArtefactCooldownMultiplier", 1f);
+        FlailOfAnubisWarriorCount = category.CreateEntry<int>("FlailOfAnubisWarriorCount", 4);
+        FlailOfAnubisGreeceSquadCount = category.CreateEntry<int>("FlailOfAnubisGreeceSquadCount", 2);
+        FlailOfAnubisNorseSquadCount = category.CreateEntry<int>("FlailOfAnubisNorseSquadCount", 2);
         InfiniteMoney = category.CreateEntry<bool>("InfiniteMoney", false);
         FarmCatsEnabled = category.CreateEntry<bool>("FarmCatsEnabled", false);
         FastBuild = category.CreateEntry<bool>("FastBuild", false);
@@ -187,6 +205,12 @@ internal static class ModConfig
         AutoRestockFireTowerAmmoTarget.Value = Math.Clamp(AutoRestockFireTowerAmmoTarget.Value, 1, 200);
         AutoRestockMusketeersTarget.Value = Math.Clamp(AutoRestockMusketeersTarget.Value, 1, 200);
 
+        FlailOfAnubisCooldownMultiplier.Value = SanitizeMultiplier(nameof(FlailOfAnubisCooldownMultiplier), FlailOfAnubisCooldownMultiplier.Value, 0.2f, 1f);
+        OtherArtefactCooldownMultiplier.Value = SanitizeMultiplier(nameof(OtherArtefactCooldownMultiplier), OtherArtefactCooldownMultiplier.Value, 0.2f, 1f);
+        FlailOfAnubisWarriorCount.Value = Math.Clamp(FlailOfAnubisWarriorCount.Value, 0, 16);
+        FlailOfAnubisGreeceSquadCount.Value = Math.Clamp(FlailOfAnubisGreeceSquadCount.Value, 0, 4);
+        FlailOfAnubisNorseSquadCount.Value = Math.Clamp(FlailOfAnubisNorseSquadCount.Value, 0, 4);
+
         applyInfiniteMoney = moneyApplier;
         applyInfiniteMoney(InfiniteMoney.Value);
         MelonLogger.Msg("ANDROID_SETTINGS_READY category=" + CategoryIdentifier
@@ -220,7 +244,7 @@ internal static class ModConfig
             + " interval=" + BeggarSpawnIntervalSeconds.Value);
     }
 
-    // 三个倍率的加载边界：有限值 clamp 到 [min,max]；NaN/Infinity 是非法外部输入，回 1 并
+    // 倍率的加载边界：有限值 clamp 到 [min,max]；NaN/Infinity 是非法外部输入，回 1 并
     // Warning 一次（Math.Clamp(NaN,…) 返回 NaN，不能直接用）。只改内存，不回写 cfg。
     private static float SanitizeMultiplier(string entryName, float value, float min, float max)
     {
@@ -296,7 +320,7 @@ internal static class ModConfig
         Save();
     }
 
-    // 冷却档位步进（坐骑与法杖共用同一份数字逻辑）：1→0.8→0.6→0.4→0.2→1；载入的中间值
+    // 冷却档位步进：1→0.8→0.6→0.4→0.2→1；载入的中间值
     // 转到下一较低 20% 档（0.5→0.4）。只用 float32 Ceiling/除法（index / 5f），无 clamp、
     // 无原生重写、无事件扫描；helper 不落盘，切换方各自一次落盘。
     private static float NextCooldownStep(float current)
@@ -317,6 +341,54 @@ internal static class ModConfig
         StaffCooldownMultiplier.Value = NextCooldownStep(StaffCooldownMultiplier.Value);
         MelonLogger.Msg("ANDROID_PLAYER_STAFF_COOLDOWN multiplier=" + StaffCooldownMultiplier.Value);
         Save();
+    }
+
+    internal static void CycleFlailOfAnubisCooldown()
+        => CycleArtefactCooldown(FlailOfAnubisCooldownMultiplier, "ANDROID_PLAYER_FLAIL_COOLDOWN", anubisFlailChanged);
+
+    internal static void CycleOtherArtefactCooldown()
+        => CycleArtefactCooldown(OtherArtefactCooldownMultiplier, "ANDROID_PLAYER_OTHER_ARTEFACT_COOLDOWN", otherArtefactChanged);
+
+    private static void CycleArtefactCooldown(MelonPreferences_Entry<float> entry, string log, Action refresh)
+    {
+        entry.Value = NextCooldownStep(entry.Value);
+        MelonLogger.Msg(FormattableString.Invariant($"{log} multiplier={entry.Value}"));
+        Save();
+        RefreshArtefact(refresh, log);
+    }
+
+    internal static void DecrementFlailWarriorCount() => StepFlailWarriorCount(-1);
+    internal static void IncrementFlailWarriorCount() => StepFlailWarriorCount(1);
+    private static void StepFlailWarriorCount(int delta)
+        => StepFlailCount(FlailOfAnubisWarriorCount, delta, 16, "ANDROID_PLAYER_FLAIL_WARRIORS", anubisFlailChanged);
+
+    internal static void DecrementFlailGreeceSquadCount() => StepFlailGreeceSquadCount(-1);
+    internal static void IncrementFlailGreeceSquadCount() => StepFlailGreeceSquadCount(1);
+    private static void StepFlailGreeceSquadCount(int delta)
+        => StepFlailCount(FlailOfAnubisGreeceSquadCount, delta, 4, "ANDROID_PLAYER_FLAIL_GREECE_SQUADS");
+
+    internal static void DecrementFlailNorseSquadCount() => StepFlailNorseSquadCount(-1);
+    internal static void IncrementFlailNorseSquadCount() => StepFlailNorseSquadCount(1);
+    private static void StepFlailNorseSquadCount(int delta)
+        => StepFlailCount(FlailOfAnubisNorseSquadCount, delta, 4, "ANDROID_PLAYER_FLAIL_NORSE_SQUADS");
+
+    private static void StepFlailCount(MelonPreferences_Entry<int> entry, int delta, int max, string log, Action refresh = null)
+    {
+        int next = Math.Clamp(entry.Value + delta, 0, max);
+        if (next == entry.Value) return;
+        entry.Value = next;
+        MelonLogger.Msg(log + " count=" + next);
+        Save();
+        RefreshArtefact(refresh, log);
+    }
+
+    private static void RefreshArtefact(Action refresh, string setting)
+    {
+        try { refresh?.Invoke(); }
+        catch (Exception error)
+        {
+            MelonLogger.Warning("ANDROID_ARTEFACT_REFRESH_FAILED setting=" + setting + " error=" + error.Message);
+        }
     }
 
     // UI 档位步进：先落到下一整数档再进一（1.5→2、4.5→5、5→1），避免把合法载入的

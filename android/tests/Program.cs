@@ -172,6 +172,7 @@ internal static class Program
         DivinePreferenceChecks.Run();
         EnemyMathChecks.Run();
         EconomyMenuChecks.RunMenu();
+        ArtefactPreferenceChecks();
         if (configOnly)
         {
             Console.WriteLine("config/adapter host only: " + Checks.Passed + " passed / " + Checks.Failed + " failed; product metadata not evaluated");
@@ -208,6 +209,107 @@ internal static class Program
 
     private static string Describe(float value)
         => float.IsNaN(value) ? "NaN" : float.IsPositiveInfinity(value) ? "Infinity" : float.IsNegativeInfinity(value) ? "-Infinity" : value.ToString(CultureInfo.InvariantCulture);
+
+    private static void ArtefactPreferenceChecks()
+    {
+        Checks.Check(Config.FlailOfAnubisCooldownMultiplier.Value == 1f && Config.OtherArtefactCooldownMultiplier.Value == 1f
+            && Config.FlailOfAnubisWarriorCount.Value == 4 && Config.FlailOfAnubisGreeceSquadCount.Value == 2
+            && Config.FlailOfAnubisNorseSquadCount.Value == 2,
+            "artefacts default to native cooldowns, four Anubis warriors and two squads of each biome");
+
+        int anubisRefreshes = 0, otherRefreshes = 0;
+        int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
+        int savedAtRefresh = -1;
+        Config.SetArtefactCallbacks(
+            () => { anubisRefreshes++; savedAtRefresh = MelonLoader.MelonPreferencesStub.SaveCalls; },
+            () => { otherRefreshes++; savedAtRefresh = MelonLoader.MelonPreferencesStub.SaveCalls; });
+
+        foreach (var (entry, cycle, log, isAnubis) in new[]
+        {
+            (Config.FlailOfAnubisCooldownMultiplier, (Action)Config.CycleFlailOfAnubisCooldown, "ANDROID_PLAYER_FLAIL_COOLDOWN", true),
+            (Config.OtherArtefactCooldownMultiplier, (Action)Config.CycleOtherArtefactCooldown, "ANDROID_PLAYER_OTHER_ARTEFACT_COOLDOWN", false)
+        })
+        {
+            foreach (float expected in new[] { 0.8f, 0.6f, 0.4f, 0.2f, 1f })
+            {
+                int anubisBefore = anubisRefreshes, otherBefore = otherRefreshes;
+                cycle();
+                saves++;
+                Checks.Check(entry.Value == expected && MelonLoader.MelonPreferencesStub.SaveCalls == saves
+                    && MelonLoader.MelonLogger.LastMessage == FormattableString.Invariant($"{log} multiplier={expected}"),
+                    log + " cycles, saves once and logs its new multiplier");
+                Checks.Check(savedAtRefresh == saves && anubisRefreshes == anubisBefore + (isAnubis ? 1 : 0)
+                    && otherRefreshes == otherBefore + (isAnubis ? 0 : 1), log + " refreshes only its own artefact after saving");
+            }
+        }
+
+        foreach (var (entry, decrement, increment, max, log, refreshes) in new[]
+        {
+            (Config.FlailOfAnubisWarriorCount, (Action)Config.DecrementFlailWarriorCount, (Action)Config.IncrementFlailWarriorCount,
+                16, "ANDROID_PLAYER_FLAIL_WARRIORS", 1),
+            (Config.FlailOfAnubisGreeceSquadCount, (Action)Config.DecrementFlailGreeceSquadCount, (Action)Config.IncrementFlailGreeceSquadCount,
+                4, "ANDROID_PLAYER_FLAIL_GREECE_SQUADS", 0),
+            (Config.FlailOfAnubisNorseSquadCount, (Action)Config.DecrementFlailNorseSquadCount, (Action)Config.IncrementFlailNorseSquadCount,
+                4, "ANDROID_PLAYER_FLAIL_NORSE_SQUADS", 0)
+        })
+        {
+            foreach (var (initial, step, expected) in new[] { (0, decrement, 0), (max, increment, max), (0, increment, 1), (max, decrement, max - 1) })
+            {
+                entry.Value = initial;
+                int anubisBefore = anubisRefreshes, otherBefore = otherRefreshes;
+                int logsBefore = MelonLoader.MelonLogger.MessageCalls;
+                int changes = initial == expected ? 0 : 1;
+                step();
+                saves += changes;
+                Checks.Check(entry.Value == expected && MelonLoader.MelonPreferencesStub.SaveCalls == saves
+                    && MelonLoader.MelonLogger.MessageCalls == logsBefore + changes
+                    && (changes == 0 || MelonLoader.MelonLogger.LastMessage == log + " count=" + expected),
+                    log + " steps by one and saves/logs only when the count changes");
+                Checks.Check(anubisRefreshes == anubisBefore + changes * refreshes && otherRefreshes == otherBefore
+                    && (changes * refreshes == 0 || savedAtRefresh == saves),
+                    log + " refreshes only the affected live profile when needed");
+            }
+        }
+
+        Config.SetArtefactCallbacks(null, () => throw new InvalidOperationException("refresh failure"));
+        Config.CycleFlailOfAnubisCooldown();
+        Config.CycleOtherArtefactCooldown();
+        saves += 2;
+        Checks.Check(Config.FlailOfAnubisCooldownMultiplier.Value == 0.8f && Config.OtherArtefactCooldownMultiplier.Value == 0.8f
+            && MelonLoader.MelonPreferencesStub.SaveCalls == saves
+            && MelonLoader.MelonLogger.LastWarning.StartsWith("ANDROID_ARTEFACT_REFRESH_FAILED setting=ANDROID_PLAYER_OTHER_ARTEFACT_COOLDOWN", StringComparison.Ordinal),
+            "absent and throwing refresh callbacks do not prevent the changes being saved");
+        Config.SetArtefactCallbacks(null, null);
+
+        // Reinitialize only the host fixture after the other preference checks have finished, to
+        // exercise both ends of each load bound without needing separate test invocations.
+        var initialized = typeof(Config).GetField("initialized", BindingFlags.Static | BindingFlags.NonPublic);
+        foreach (var (flail, other, warriors, greece, norse, expectedFlail, expectedOther, expectedWarriors, expectedGreece, expectedNorse, warningEntry) in new[]
+        {
+            (-3f, 7f, -1, 20, -5, 0.2f, 1f, 0, 4, 0, ""),
+            (7f, -3f, 20, -1, 20, 1f, 0.2f, 16, 0, 4, ""),
+            (float.NaN, 0.5f, 3, 1, 3, 1f, 0.5f, 3, 1, 3, nameof(Config.FlailOfAnubisCooldownMultiplier)),
+            (0.5f, float.PositiveInfinity, 3, 1, 3, 0.5f, 1f, 3, 1, 3, nameof(Config.OtherArtefactCooldownMultiplier))
+        })
+        {
+            MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", nameof(Config.FlailOfAnubisCooldownMultiplier), flail);
+            MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", nameof(Config.OtherArtefactCooldownMultiplier), other);
+            MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", nameof(Config.FlailOfAnubisWarriorCount), warriors);
+            MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", nameof(Config.FlailOfAnubisGreeceSquadCount), greece);
+            MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", nameof(Config.FlailOfAnubisNorseSquadCount), norse);
+            int warnings = MelonLoader.MelonLogger.WarningCalls;
+            initialized.SetValue(null, false);
+            Config.Initialize(_ => { });
+            Checks.Check(Config.FlailOfAnubisCooldownMultiplier.Value == expectedFlail && Config.OtherArtefactCooldownMultiplier.Value == expectedOther
+                && Config.FlailOfAnubisWarriorCount.Value == expectedWarriors && Config.FlailOfAnubisGreeceSquadCount.Value == expectedGreece
+                && Config.FlailOfAnubisNorseSquadCount.Value == expectedNorse && MelonLoader.MelonPreferencesStub.SaveCalls == saves,
+                "artefact preferences clamp loaded values in memory and retain legal values without saving");
+            if (warningEntry.Length != 0)
+                Checks.Check(MelonLoader.MelonLogger.WarningCalls > warnings
+                    && MelonLoader.MelonLogger.LastWarning == "ANDROID_SETTINGS_WARNING entry=" + warningEntry + " non-finite value fallback=1",
+                    warningEntry + " logs the non-finite fallback to 1x");
+        }
+    }
 
     private static void LayoutChecks()
     {
@@ -358,7 +460,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 57, "all other 57 preference values, including profession and economy entries, are captured before the wall toggle");
+        Checks.Check(previous.Count == 62, "all other 62 preference values, including profession, economy and artefact entries, are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -396,7 +498,7 @@ internal static class Program
         ProfessionPreferenceChecks.AfterInitialize(oldCfg);
         EconomyMenuChecks.AfterInitialize();
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 58, "Initialize creates fifty-eight real entries: forty existing plus eighteen economy entries (no persisted master switch)");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 63, "Initialize creates 63 real entries, including five artefact entries (no persisted master switch)");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -1038,6 +1140,25 @@ internal static class MenuChecks
             && menus["MobilePlayerMenu.cs"].Contains("ModConfig.TogglePetGuard")
             && menus["MobilePlayerMenu.cs"].Contains("自动找回尚待接入"),
             "protection reuses the common Toggle and honestly describes the recovery dependency");
+        string playerMenu = menus["MobilePlayerMenu.cs"];
+        int previousRow = playerMenu.IndexOf("panel.Step(\"神器参数增强\"", StringComparison.Ordinal);
+        foreach (var (control, title, setting, actions) in new[]
+        {
+            ("Step", "阿努比斯连枷冷却", "FlailOfAnubisCooldownMultiplier", new[] { "CycleFlailOfAnubisCooldown" }),
+            ("Step", "其他神器冷却", "OtherArtefactCooldownMultiplier", new[] { "CycleOtherArtefactCooldown" }),
+            ("Quantity", "连枷阿努比斯战士", "FlailOfAnubisWarriorCount", new[] { "DecrementFlailWarriorCount", "IncrementFlailWarriorCount" }),
+            ("Quantity", "连枷希腊亡灵小队", "FlailOfAnubisGreeceSquadCount", new[] { "DecrementFlailGreeceSquadCount", "IncrementFlailGreeceSquadCount" }),
+            ("Quantity", "连枷北欧亡灵小队", "FlailOfAnubisNorseSquadCount", new[] { "DecrementFlailNorseSquadCount", "IncrementFlailNorseSquadCount" })
+        })
+        {
+            int start = playerMenu.IndexOf("panel." + control + "(\"" + title + "\"", StringComparison.Ordinal);
+            int end = start < 0 ? -1 : playerMenu.IndexOf(");", start, StringComparison.Ordinal);
+            string row = end < 0 ? "" : playerMenu.Substring(start, end - start);
+            Checks.Check(start >= 0 && start > previousRow && row.Contains("ModConfig." + setting + ".Value")
+                && actions.All(action => row.Contains(action) && playerMenu.Contains("ModConfig." + action)),
+                title + " follows the existing player rows and binds its setting and actions through " + control);
+            previousRow = start;
+        }
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Step(\"每波怪物数量\"")
             && menus["MobileWorldMenu.cs"].Contains("panel.Step(\"怪物时间线推进\"")
             && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"无限金币\"")
@@ -2070,7 +2191,7 @@ internal static class ArtifactChecks
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
             { "android/MobileModPanel.cs", "abcd27cf65bc76658e7fdaa304d33a1ddd59c01bb5250062a59f8a2d34cbe09b" },
-            { "android/MobilePlayerMenu.cs", "ab58a667ba0cc4b06cfffb97f157fb435eab0c7e7c71bae3b2d87f05d31a7329" },
+            { "android/MobilePlayerMenu.cs", "b9cd990c2acc5c89c9bdd44ecacd85366ff13648008b6f138f100f5f1f536ad4" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "8d0cc7d6a078c280935d1e079136ba89e4aafc7c9fed2fe0fc2666d1a68da363" },
             { "android/MobileWorldMenu.cs", "a23ceff974d91a8a58ecfe06051b4b008ca7f383551c64230531abf768713bcd" },
@@ -2470,7 +2591,8 @@ internal static class ArtifactChecks
         if (resolve.IsNil) return;
 
         int address = reader.GetMethodDefinition(resolve).RelativeVirtualAddress;
-        var instructions = IlInstructionReader.Read(pe.GetMethodBody(address).GetILBytes(),
+        byte[] il = pe.GetMethodBody(address).GetILBytes();
+        var instructions = IlInstructionReader.Read(il,
             "AndroidProfessionCombatHooks::ResolveOwners");
         var ownerNames = instructions.Where(i => i.OpCode == System.Reflection.Emit.OpCodes.Ldstr)
             .Select(i => reader.GetUserString(MetadataTokens.UserStringHandle(i.OperandToken & 0x00FFFFFF)))
@@ -2489,6 +2611,41 @@ internal static class ArtifactChecks
             Checks.Check(linked == hasLurkerHooks && registered == hasLurkerHooks,
                 hook + " link and explicit registration match the Android interop version");
         }
+        foreach (var (hook, expectedTargets, newInteropOnly) in new[]
+        {
+            ("PatchDivine_OtherArtefactCooldown", 2, false),
+            ("WarriorGhostLeaderGreece_StartDeathCountdown_LeashHold_Patch", 1, false),
+            ("WarriorGhostGreece_StartDeathCountdown_LeashHold_Patch", 1, false),
+            ("PatchRoles_ArcherEarlyRetreat", 1, false),
+            ("ArcherEarlyRetreatOnDisable", 1, false),
+            ("ArcherEarlyRetreatOnEnable", 1, false),
+            ("ItemOfPower_AnubisFlailCooldown_Patch", 1, true),
+            ("HelsHead_AnubisFlailTrigger_Patch", 1, true),
+            ("HelsHead_AnubisFlailDespawn_Patch", 1, true),
+            ("HelsHead_AnubisFlailDisable_Patch", 1, true),
+            ("PatchRoles_EgyptSummonScale", 1, true)
+        })
+        {
+            bool shouldRegister = !newInteropOnly || hasLurkerHooks;
+            bool linked = !FindType(reader, "KingdomEnhancedMod", hook).IsNil;
+            var positions = Enumerable.Range(0, instructions.Count).Where(i =>
+                instructions[i].OpCode == System.Reflection.Emit.OpCodes.Ldstr &&
+                reader.GetUserString(MetadataTokens.UserStringHandle(instructions[i].OperandToken & 0x00FFFFFF))
+                    == "KingdomEnhancedMod." + hook).ToArray();
+            Checks.Check(linked == (!newInteropOnly || hasLurkerHooks || hook == "PatchRoles_EgyptSummonScale")
+                && positions.Length == (shouldRegister ? 1 : 0),
+                hook + " link and exact registration match the Android interop version");
+            if (!shouldRegister || positions.Length != 1) continue;
+            // ResolveOwners emits GetType followed by the target-count literal and the Registration constructor.
+            int constructor = positions[0] + 4;
+            Checks.Check(constructor < instructions.Count
+                && instructions[constructor].OpCode == System.Reflection.Emit.OpCodes.Newobj
+                && instructions[constructor - 1].OpCode == (expectedTargets == 2
+                    ? System.Reflection.Emit.OpCodes.Ldc_I4_2 : System.Reflection.Emit.OpCodes.Ldc_I4_1),
+                hook + " declares exactly " + expectedTargets + " expected Harmony targets");
+        }
+        Checks.Check(!ownerNames.Any(name => name.StartsWith("KingdomEnhancedMod.SummonGhostSteedAbility_", StringComparison.Ordinal)),
+            "M2-A does not register the supplemental Cerberus patches");
         foreach (string policy in new[] { "HeavyShieldCareerExclusion", "HeroBoardingPolicy" })
         {
             var owner = FindType(reader, "KingdomEnhancedMod", policy);

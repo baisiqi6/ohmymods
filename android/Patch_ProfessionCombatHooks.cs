@@ -159,6 +159,19 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.SharedBankNative+SyncGate", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.CoinCourierPersistence+ChallengeDeletePatch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.CoinCourierPersistence+ChallengeDeleteRoutinePatch", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchDivine_OtherArtefactCooldown", throwOnError: true), expectedTargets: 2),
+            new Registration(assembly.GetType("KingdomEnhancedMod.WarriorGhostLeaderGreece_StartDeathCountdown_LeashHold_Patch", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.WarriorGhostGreece_StartDeathCountdown_LeashHold_Patch", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_ArcherEarlyRetreat", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArcherEarlyRetreatOnDisable", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArcherEarlyRetreatOnEnable", throwOnError: true)),
+#if KTC_GAME_248 || KTC_GAME_250
+            new Registration(assembly.GetType("KingdomEnhancedMod.ItemOfPower_AnubisFlailCooldown_Patch", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.HelsHead_AnubisFlailTrigger_Patch", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.HelsHead_AnubisFlailDespawn_Patch", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.HelsHead_AnubisFlailDisable_Patch", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptSummonScale", throwOnError: true)),
+#endif
         };
     }
 }

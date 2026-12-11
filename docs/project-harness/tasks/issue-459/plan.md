@@ -71,3 +71,30 @@
   - 桌面不退化纯编译（`NoDeploy=true`）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**。
   - 桌面共享逻辑测试：`GreekScaleScopeRegression` (`100/0`)、`farm-cat-movement` (`35/0`)、`farm-cats` (`49/0`)、`heavy-shield-runtime` (`82 + 1753 assertions / 0 failures`)、`heavy-shield-integration` (`51 assertions PASS`)。
 - **验证边界声明**：本批完成编译、离线测试与独立源码审查；`PatchRoles_EgyptSummonScale` 属于 Milestone 2，真机 `targetSdkVersion=36` / DCC / PairIP 冷启动、运行时 `HeavyShieldNativeHooks.Installed` 与埃及实机行为待 Milestone 3 授权后实测。
+
+---
+
+## 4. Milestone 1 真机冷启动烟测回执（2026-12-10）
+
+- **基线与构建**：PR [#460](https://github.com/baisiqi6/ohmymods/pull/460) 合入 `origin/release/v9.5.13` @ `6bfb853`，基于该提交构建 Android 2.4.5 Release Mod DLL（`6768ba54…`），叠加 #323 `0x2cdbc28` 补丁、LemonLoader、16KiB zipalign 与本地测试签名生成 `OhMyMods-Android-2.4.5-m1-smoke.apk`（SHA-256 `0d8e1335…`）。
+- **真机环境与备份**：`vivo PA2671`（`400G3EF45T00000`，Android 16 / API 36 / `arm64-v8a` / Vulkan Adreno 840），联网（WiFi + Tailscale VPN）冷启动；安装前已将 `/sdcard/Android/data/com.rawfury.kingdom2crowns/files/` 全部 9 个可读文件备份至 `.local/tasks/android-245-port/device-backup-20261210/files/`（9/9 远端与本地 SHA-256 一致，机内无既有战役存档）。
+- **实测结果**：冷启动（`PID=12772`）跳过联网等待直达 `BIOME SELECT` 并进入 Pharaoh Lands（`blocks_egyptian`，Biome 6）；CoreCLR + `132` 个 interop + `Il2Cpp.dll` SupportModule 加载成功，注册 `owners=134`、`InitPools count=115`、`BankAssistants biome 6`、`KnightStyle`（含 `knight_egypt` 与 `archer_soldier_male_egypt`）、`OHMYMODS_FLOAT_GUI`，可正常打开 `王国 · 增强设置` 浮窗面板（`OHMYMODS_FLOAT_TOGGLE open=True`）；零 NRE、零 `MissingIl2CppInternalCallException`、零 tombstone、未复现 #325 `GetGhost` 异常（保留既有 MelonLoader `Il2Cpp v0.7.3.0` 与 `Scene build indices -1` 非阻断警告）。详见 Issue #459 评论 `7606841867`。
+
+---
+
+## 5. Milestone 2 Batch A（埃及神力、亡灵小队、神器冷却与弓手撤退）执行与验收回执（2026-12-10）
+
+- **范围与独立 Worktree**：`/Users/Admin/projects/WorkTrees/ohmymods-android-245-m2a`（分支 `feat/android-245-m2a-egypt-core`，自 `origin/release/v9.5.13` @ `6bfb853` 切出；与总控 Wave B9 `#461` 涉及的 7 个文件零重叠）。
+- **核心改动（16 个代码/测试文件）**：
+  - 链接并接入 6 个共享 `il2cpp/` 源码：`PatchDivine_AnubisFlail.cs`、`PatchDivine_GhostLeashHold.cs`、`PatchRoles_EgyptSummonScale.cs`、`PatchDivine_OtherArtefactCooldown.cs`、`PatchRoles_ArcherEarlyRetreat.cs`、`ArcherEarlyRetreatPolicy.cs`。
+  - 解锁 Android 2.4.5（`KTC_GAME_248 || KTC_GAME_250`）埃及同步亡灵对象池 `30130..30137`（`PatchDivine_GhostSquads.cs` + `PatchRoles_Castle.cs` + `PatchAndroid_ProfessionPoolLifecycle.cs`），Android 写入路径受 `AndroidProfessionPoolLifecycle.CanRegisterCustomPools` 约束，保留 Android 商店仅限希腊且未注册 Cerberus 4 个 patch（留待后续结合 `PatchRide_SteedCooldown` 专项评估）。
+  - 在 `Patch_ProfessionCombatHooks.cs` 显式注册 6 个全版本 owner（含 `PatchDivine_OtherArtefactCooldown` `expectedTargets: 2`）与 5 个 Android 2.4.5 专属 owner（4 个 `AnubisFlail` + `PatchRoles_EgyptSummonScale`）。
+  - 在 `MobilePlayerConfig.cs`、`Probe.cs`、`MobilePlayerMenu.cs` 新增 5 项神器配置（总计 `58 -> 63`：阿努比斯连枷冷却、其他神器冷却、连枷阿努比斯战士、连枷希腊亡灵小队、连枷北欧亡灵小队），含加载边界裁剪、非有限值回退与异常隔离的解耦刷新回调；同步更新 `android/tests/` 与 37 项冻结源文件 SHA-256。
+- **Worker**：Codex `gpt-6.2-sol`（`high`，会话 `01a262cd-4389-71d0-8d9d-e702606d802d`，经 `turn_context` 核验）。
+- **独立只读对抗审查**：Codex `gpt-6.2-astra`（`high`，`sandbox=read-only`，会话 `01a262d9-9261-7be3-81a9-7ffed4166d4d`，经 `turn_context` 核验），零文件修改，Verdict **`PASS`**，无 P0/P1 findings（1 条非阻断观察：`tests/android-pool-lifecycle/Program.cs:43` 默认编译仍按 3 个登记器计数，未覆盖 2.4.5 新增第 4 个亡灵登记器）。
+- **独立验证结果**：
+  - Android Release 构建：`2.4.5` 与 `2.4.0` 均 **0 Error、1 既有 CS0169 警告**（`HeavyShieldBanner._nextActivation`）。
+  - Android 全部 8 组宿主测试：`AdapterTests` 2.4.5 **1569/0**、2.4.0 **1564/0**、`BoatTests` (`55/0`)、`CombatParameterTests` (`27/0`)、`CooldownTests` (`100/0`)、`DivineParameterTests` (`57/0`)、`PetProtectionTests` (`27 passed / 0 failed / 222 checks`)、`PopulationTests` (`106/0`)、`StaffTests` (`63/0`)。
+  - 桌面不退化纯编译（`NoDeploy=true`）：`2.4.0` 与 `2.5.1`（`2.5.0` lane）均 **0 Warning、0 Error**。
+  - 共享与对象池生命周期测试：`AnubisFlailTests` (`8/8`)、`ArcherRetreatTests` (`56/0`)、`GhostSquadsPoolTests` (`6/0`)、`GreekScaleScopeRegression` (`100/0`)、`AndroidPoolLifecycleTests` (`19/0`)。
+- **验证边界声明**：本批完成双端编译、离线宿主与共享逻辑回归及独立只读对抗审查；埃及真机实际使用阿努比斯连枷召唤、重进/换岛池重建、其他神器冷却与弓手提前撤退行为待授权推送新 DLL 或 Milestone 3 真机实测。

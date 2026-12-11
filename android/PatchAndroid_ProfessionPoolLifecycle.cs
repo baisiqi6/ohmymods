@@ -75,6 +75,9 @@ internal static class AndroidProfessionPoolLifecycle
             PatchRoles_NorseSquad.EnsureNorseArcherPool();
             PatchRoles_Crossbowman.EnsureBoltPoolRegistered();
             PatchEconomy_BankAssistants.EnsurePreparedPools(pm);
+#if KTC_GAME_248 || KTC_GAME_250
+            PatchDivine_GhostSquads.EnsurePools();
+#endif
         }
         catch (Exception e)
         {
