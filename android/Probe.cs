@@ -41,7 +41,7 @@ public sealed class Probe : MelonMod
     throw new InvalidOperationException("Expected " + owner.ExpectedTargets + " targets for " + owner.Owner.FullName);
   }
   LoggerInstance.Msg("ANDROID_PROFESSION_COMBAT_REGISTERED owners="+professionOwners.Length+" sharedSource=true");
-  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock");
+  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus");
   LoggerInstance.Msg("ANDROID_REGISTRATION autoPatchDisabled="+MelonAssembly.HarmonyDontPatchAll);
   if(!MelonAssembly.HarmonyDontPatchAll)throw new InvalidOperationException("Android assembly must disable automatic patch scanning");
   var crownAwake=AccessTools.Method(typeof(Il2Cpp.CrownStealer),"Awake",Type.EmptyTypes)??throw new MissingMethodException("CrownStealer.Awake()");
@@ -277,6 +277,7 @@ public sealed class Probe : MelonMod
  }
  private static void FarmCatsWorldLoaded(Il2Cpp.World __instance)
  {
+  KingdomEnhancedMod.FleetGreekSquads.Clear();
   if(KingdomEnhancedMod.ModConfig.Enabled.Value&&KingdomEnhancedMod.ModConfig.FarmCatsEnabled.Value&&__instance!=null)
    KingdomEnhancedMod.PatchWorld_FarmCats.Schedule(__instance);
  }
@@ -289,10 +290,11 @@ public sealed class Probe : MelonMod
  }
  public override void OnDeinitializeMelon()
  {
-  // Release only this platform's delegate and read-only roster cache, never paid identities or writer roots.
+  // Clear platform callbacks, roster caches and transient fleet reservations.
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = null;
   KingdomEnhancedMod.PopulationCounts.Reset();
   KingdomEnhancedMod.WorldEntityRegistry.ResetForWorldChange();
+  KingdomEnhancedMod.FleetGreekSquads.Clear();
  }
  private void PatchStamina(Type targetType,string name,Type patchType,string before,string after,string finish=null)
  {

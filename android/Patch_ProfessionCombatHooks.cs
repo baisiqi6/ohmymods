@@ -192,6 +192,27 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.Managers_PrepareUnload_ShieldAudio_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.Managers_OnLevelLoaded_ShieldAudio_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.NpcShieldUser_SetShieldEnabled_UnloadAudio_Patch", throwOnError: true), expectedTargets: 1),
+
+            new Registration(assembly.GetType("KingdomEnhancedMod.FleetGreekSquads+ScorePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.FleetGreekSquads+BoatRecruitPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.FleetGreekSquads+KnightRecruitPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchMusketeerFormation+ArcherTryRecruitGuard", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_FleetBoatFormation+PlayerActivateFormationPatch", throwOnError: true), expectedTargets: 1),
+#if KTC_GAME_248 || KTC_GAME_250
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_FleetBoatFormation+FormationReloadFormationPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_FleetBoatFormation+FormationStartRecruitingPatch", throwOnError: true), expectedTargets: 1),
+#endif
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_FleetBoatFormation+FormationUnregisterUnitPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_FleetBoatFormation+FormationOnDisablePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_FleetBoatRecovery", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_CurrencyBag", throwOnError: true), expectedTargets: 7),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_MerchantSpeed+MerchantEnable", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_MerchantSpeed+MerchantUpdate", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_MerchantSpeed+MerchantDisable", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_MerchantSpeed+MerchantDestroy", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_MerchantSpeed+MuleFollow", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_MerchantSpeed+MuleDisable", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_GemChestBonus", throwOnError: true), expectedTargets: 1),
         };
     }
 }

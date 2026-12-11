@@ -469,7 +469,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 62, "all other 62 preference values, including profession, economy and artefact entries, are captured before the wall toggle");
+        Checks.Check(previous.Count == 63, "all other 63 preference values, including profession, economy and artefact entries, are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -507,7 +507,7 @@ internal static class Program
         ProfessionPreferenceChecks.AfterInitialize(oldCfg);
         EconomyMenuChecks.AfterInitialize();
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 63, "Initialize creates 63 real entries, including five artefact entries (no persisted master switch)");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 64, "Initialize creates 64 real entries, including five artefact entries (no persisted master switch)");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -581,7 +581,7 @@ internal static class Program
                 + " cooldown=" + expectedCooldown + " boat=" + expectedBoat + " map=" + expectedMap
                 + " staff=" + expectedStaffCooldown + " forestRecede=" + expectedForest
                 + " deerPopulation=False denseThickets=False nightDeparture=False"
-                + " population=False capacity=4 interval=120",
+                + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus,
                 "cold-start ready line reports the effective values");
             if (seededEnemyCount == 4.5f && seededEnemyTimeline == 4.5f)
             {
@@ -658,7 +658,7 @@ internal static class Program
             && !Config.DeerPopulationEnabled.Value
             && !Config.DenseThicketsEnabled.Value && !Config.NightDepartureEnabled.Value, "qol switches, InfiniteMoney, FarmCats, FastBuild, BoatCapacity, FastForestRecede, DeerPopulation and DenseThickets default OFF");
         Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_SETTINGS_READY category=OhMyMods.Android speed=1 stamina=False hold=False petGuard=False crownSlowdown=False knightRecruitRange=False roleScaleNextLaunch=False wallEngineers=" + Config.WallEngineerEnabled.Value + " worldLayoutNextLaunch=" + Config.WorldLayoutEnabled.Value + " towerSpots=" + Config.TowerSpotMultiplier.Value + " wallSpots=" + Config.WallSpotMultiplier.Value + " calendar=False enemyCount=1 growth=1 money=False cats=False fastBuild=False cooldown=1 boat=False map=1 staff=1 forestRecede=False deerPopulation=False denseThickets=False nightDeparture=False"
-            + " population=False capacity=4 interval=120",
+            + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus,
             "cold-start ready line reports the effective values");
         Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 0, "reading defaults does not write the cfg");
 
@@ -2213,7 +2213,7 @@ internal static class ArtifactChecks
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "83cf85afc6a4882bbffd137efdd82f929ba9638072754c3f85dbb66ae6a26b34" },
-            { "android/Patch_EconomyAutoRestockMenu.cs", "a36ccc47959ac7a756ba1dd328b247b437a449a308347c6ffb429d66d11de157" },
+            { "android/Patch_EconomyAutoRestockMenu.cs", "029d66bf29a40d9508738a1e8932f6b1bf00aa60a2f273d266996cbbd4c4c3b1" },
             { "android/PatchUI_MobileProfessionMenu.cs", "fce3e6bd3d70d02f8bf053ccf3c151dba312abc354c103f66dda02734658d485" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
             { "android/PanelGesture.cs", "51071fefbc1a1ab4b8f23ee84bf10925c325d8414400b9ed186af238c136e97b" },
@@ -2224,7 +2224,7 @@ internal static class ArtifactChecks
             { "android/PatchWorld_Mover.cs", "278414cb21ba169e1ca3e32aaca610e7dfd1a5d1ba5695ad7ab3b8d53f62788e" },
             { "android/TouchClaims.cs", "ff41eb50d02792ff8da8d62ed4f4a7c18a3d7ce3eb07d4ce79859c93f5fb140a" },
             { "android/tests/MelonLoggerStub.cs", "1fdb85df4e39b15f2910ecb636be3512bf3d5359f7baee52a6df54c835f4e4c7" },
-            { "android/tests/EconomyMenuChecks.cs", "d70e78029b2a80e18495ee1aff27ce5e023af41c42f4b7be67f2f261c0314cb0" },
+            { "android/tests/EconomyMenuChecks.cs", "aa2172d90c206391f72ce7278941c76b16a3df2076eee04a38245bc39f9985f4" },
             { "android/tests/MelonPreferencesStub.cs", "43cb64d622d4b1827aff0229902a732d209b188400f628d088fde099337e38d2" },
             { "android/tests/population-android/Stubs.cs", "4acd6fd0dd282c1c2bb51bad36dbda1d53e343cfedd203941efce39923c75cf7" },
             { "android/tests/population-android/Program.cs", "99b2f857fbdd6aed635def5db2a601d87b5ec7ed3377c68e67a710a02412a667" },
@@ -2664,7 +2664,25 @@ internal static class ArtifactChecks
             ("PatchCombatChaseGuard+NinjaDisablePatch", 1, false),
             ("Managers_PrepareUnload_ShieldAudio_Patch", 1, false),
             ("Managers_OnLevelLoaded_ShieldAudio_Patch", 1, false),
-            ("NpcShieldUser_SetShieldEnabled_UnloadAudio_Patch", 1, false)
+            ("NpcShieldUser_SetShieldEnabled_UnloadAudio_Patch", 1, false),
+            ("FleetGreekSquads+ScorePatch", 1, false),
+            ("FleetGreekSquads+BoatRecruitPatch", 1, false),
+            ("FleetGreekSquads+KnightRecruitPatch", 1, false),
+            ("PatchMusketeerFormation+ArcherTryRecruitGuard", 1, false),
+            ("PatchWorld_FleetBoatFormation+PlayerActivateFormationPatch", 1, false),
+            ("PatchWorld_FleetBoatFormation+FormationReloadFormationPatch", 1, true),
+            ("PatchWorld_FleetBoatFormation+FormationStartRecruitingPatch", 1, true),
+            ("PatchWorld_FleetBoatFormation+FormationUnregisterUnitPatch", 1, false),
+            ("PatchWorld_FleetBoatFormation+FormationOnDisablePatch", 1, false),
+            ("PatchWorld_FleetBoatRecovery", 1, false),
+            ("PatchEconomy_CurrencyBag", 7, false),
+            ("PatchEconomy_MerchantSpeed+MerchantEnable", 1, false),
+            ("PatchEconomy_MerchantSpeed+MerchantUpdate", 1, false),
+            ("PatchEconomy_MerchantSpeed+MerchantDisable", 1, false),
+            ("PatchEconomy_MerchantSpeed+MerchantDestroy", 1, false),
+            ("PatchEconomy_MerchantSpeed+MuleFollow", 1, false),
+            ("PatchEconomy_MerchantSpeed+MuleDisable", 1, false),
+            ("PatchEconomy_GemChestBonus", 1, false)
         })
         {
             bool shouldRegister = !newInteropOnly || hasLurkerHooks;
@@ -2681,12 +2699,18 @@ internal static class ArtifactChecks
             if (!shouldRegister || positions.Length != 1) continue;
             // ResolveOwners emits GetType, the target-count literal, and a Registration array element.
             int constructor = positions[0] + 4;
+            var targetCountOpcode = expectedTargets switch
+            {
+                1 => OpCodes.Ldc_I4_1,
+                2 => OpCodes.Ldc_I4_2,
+                7 => OpCodes.Ldc_I4_7,
+                _ => throw new ArgumentOutOfRangeException(nameof(expectedTargets))
+            };
             Checks.Check(!registrationConstructor.IsNil && constructor + 1 < instructions.Count
                 && instructions[constructor].OpCode == OpCodes.Newobj
                 && instructions[constructor].OperandToken == MetadataTokens.GetToken(registrationConstructor)
                 && instructions[constructor + 1].OpCode == OpCodes.Stelem
-                && instructions[constructor - 1].OpCode == (expectedTargets == 2
-                    ? OpCodes.Ldc_I4_2 : OpCodes.Ldc_I4_1),
+                && instructions[constructor - 1].OpCode == targetCountOpcode,
                 hook + " declares exactly " + expectedTargets + " expected Harmony targets");
         }
         Checks.Check(!ownerNames.Any(name => name.StartsWith("KingdomEnhancedMod.SummonGhostSteedAbility_", StringComparison.Ordinal)),
@@ -2702,6 +2726,24 @@ internal static class ArtifactChecks
 
         var registry = FindType(reader, "KingdomEnhancedMod", "WorldEntityRegistry");
         var probe = FindType(reader, "OhMyMods.AndroidProbe", "Probe");
+        foreach (string helper in new[] { "PatchHeroBannerFormation", "PatchCrossbowFormation", "CurrencyBagViewport", "MerchantSpeedPolicy" })
+            Checks.Check(!FindType(reader, "KingdomEnhancedMod", helper).IsNil, "artifact contains linked " + helper);
+        var bagViewport = FindType(reader, "KingdomEnhancedMod", "CurrencyBagViewport");
+        if (!bagViewport.IsNil)
+        {
+            var members = BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(bagViewport));
+            Checks.Check(!members.Contains("UnityEngine.Camera::WorldToViewportPoint")
+                && !members.Contains("UnityEngine.Camera::ViewportToWorldPoint"),
+                "Android CurrencyBagViewport avoids stripped WorldToViewportPoint/ViewportToWorldPoint ICalls");
+            Checks.Check(members.Contains("UnityEngine.Camera::WorldToScreenPoint")
+                && members.Contains("UnityEngine.Camera::ScreenToWorldPoint")
+                && members.Contains("UnityEngine.Camera::get_pixelRect"),
+                "Android CurrencyBagViewport projects through pixelRect and present ScreenPoint ICalls");
+        }
+        foreach (string handler in new[] { "FarmCatsWorldLoaded", "OnDeinitializeMelon" })
+            Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
+                    handler, "Clear", "KingdomEnhancedMod.FleetGreekSquads"),
+                "Probe." + handler + " clears Greek fleet reservations");
         Checks.Check(!registry.IsNil, "artifact contains linked WorldEntityRegistry");
         Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
                 "OnInitializeMelon", "Install", "KingdomEnhancedMod.WorldEntityRegistry"),

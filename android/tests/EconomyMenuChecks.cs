@@ -13,6 +13,7 @@ namespace OhMyMods.AndroidProbe.Tests
     {
         private const string Category = "OhMyMods.Android";
         private static bool seeded;
+        internal static int ExpectedGemChestBonus => seeded ? 10 : 4;
         private static readonly int[] Loaded = { 0, 201, 17, -8, 199, 200, 1, 42, int.MaxValue };
         private static readonly (int Role, string Title, string Key,
             Func<MelonPreferences_Entry<bool>> Enabled, Func<MelonPreferences_Entry<int>> Target)[] Rows =
@@ -32,6 +33,7 @@ namespace OhMyMods.AndroidProbe.Tests
         {
             if (argument != "--seed-economy-targets") return false;
             seeded = true;
+            MelonPreferencesStub.Seed(Category, "NativeGemChestBonus", 15);
             for (int i = 0; i < Rows.Length; i++)
             {
                 MelonPreferencesStub.Seed(Category, Rows[i].Key + "Enabled", i % 2 == 0);
@@ -42,6 +44,10 @@ namespace OhMyMods.AndroidProbe.Tests
 
         internal static void AfterInitialize()
         {
+            Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/NativeGemChestBonus default=4"),
+                "native gem chest bonus uses the PC key and default");
+            Checks.Check(Config.NativeGemChestBonus.Value == ExpectedGemChestBonus,
+                "native gem chest bonus defaults to four or clamps the seeded value to ten");
             for (int i = 0; i < Rows.Length; i++)
             {
                 var row = Rows[i];
@@ -64,16 +70,18 @@ namespace OhMyMods.AndroidProbe.Tests
             int saves = MelonPreferencesStub.SaveCalls, messages = MelonLogger.MessageCalls;
             KingdomEnhancedMod.PatchEconomy_AutoRestock.Reads.Clear();
             MobileEconomyMenu.Draw(panel, 560f, 1f);
-            Checks.Check(panel.Rows.Count == 18, "nine toggle/quantity pairs fill the economy page");
+            Checks.Check(panel.Rows.Count == 19, "gem chest bonus precedes the nine economy restock pairs");
+            if (panel.Rows.Count != 19) return;
             Checks.Check(before.SequenceEqual(Snapshot()) && MelonPreferencesStub.SaveCalls == saves
                 && MelonLogger.MessageCalls == messages, "drawing the economy page neither normalizes nor saves/logs values");
             Checks.Check(KingdomEnhancedMod.PatchEconomy_AutoRestock.Reads.SequenceEqual(Rows.Select(row => row.Role)),
                 "PC role order feeds the existing summary reader");
+            CheckGemChestBonus(panel.Rows[0]);
             for (int i = 0; i < Rows.Length; i++)
             {
                 var expected = Rows[i];
-                var toggle = panel.Rows[i * 2];
-                var quantity = panel.Rows[i * 2 + 1];
+                var toggle = panel.Rows[1 + i * 2];
+                var quantity = panel.Rows[2 + i * 2];
                 string unit = expected.Role == 6 || expected.Role == 7 ? "份" : "人";
                 Checks.Check(toggle.Kind == "toggle" && toggle.Title == expected.Title + "自动补货"
                     && toggle.BoolValue == expected.Enabled().Value,
@@ -101,13 +109,45 @@ namespace OhMyMods.AndroidProbe.Tests
                 CheckAction(quantity.Increment, expected.Target, 200, 0, expected.Key + " maximum");
             }
             // An action cached by a rendered row must follow the current field, not an old entry/value.
-            var first = panel.Rows[1];
+            var first = panel.Rows[2];
             var original = Config.AutoRestockWorkersTarget;
             Config.AutoRestockWorkersTarget = new MelonPreferences_Entry<int>(99);
             first.Increment();
             Checks.Check(Config.AutoRestockWorkersTarget.Value == 100 && original.Value == 200,
                 "cached quantity action reads the current preference field");
             Config.AutoRestockWorkersTarget = original;
+        }
+
+        private static void CheckGemChestBonus(MobileModPanel.RecordedRow row)
+        {
+            Checks.Check(row.Kind == "quantity" && row.Title == "原生宝石箱加成（颗）"
+                && row.Value == Config.NativeGemChestBonus.Value
+                && row.Help == "所有世界：开启未开原生宝石箱时额外掉落的钻石数（0关闭）；排除希腊坐骑岛自定义箱与金币箱。",
+                "first economy row displays the current gem chest bonus and its scope");
+
+            var original = Config.NativeGemChestBonus;
+            int initialValue = original.Value;
+            CheckAction(row.Decrement, () => Config.NativeGemChestBonus, initialValue - 1, 1, "gem chest bonus minus");
+            Checks.Check(MelonLogger.LastMessage == "ANDROID_ECONOMY_GEM_CHEST_BONUS bonus=" + (initialValue - 1),
+                "decrement logs the new gem chest bonus");
+            CheckAction(row.Increment, () => Config.NativeGemChestBonus, initialValue, 1, "gem chest bonus plus");
+            Checks.Check(MelonLogger.LastMessage == "ANDROID_ECONOMY_GEM_CHEST_BONUS bonus=" + initialValue,
+                "increment logs the new gem chest bonus");
+
+            Config.NativeGemChestBonus = new MelonPreferences_Entry<int>(0);
+            CheckAction(row.Decrement, () => Config.NativeGemChestBonus, 0, 0, "gem chest bonus minimum");
+            CheckAction(row.Increment, () => Config.NativeGemChestBonus, 1, 1, "cached gem chest bonus plus");
+            CheckAction(row.Decrement, () => Config.NativeGemChestBonus, 0, 1, "cached gem chest bonus minus");
+            Config.NativeGemChestBonus.Value = 10;
+            CheckAction(row.Increment, () => Config.NativeGemChestBonus, 10, 0, "gem chest bonus maximum");
+            var redraw = new MobileModPanel();
+            MobileEconomyMenu.Draw(redraw, 560f, 1f);
+            Checks.Check(redraw.Rows[0].Value == 10
+                && ReferenceEquals(redraw.Rows[0].Decrement, row.Decrement)
+                && ReferenceEquals(redraw.Rows[0].Increment, row.Increment)
+                && original.Value == initialValue,
+                "redraw and cached actions use the replacement gem chest entry");
+            Config.NativeGemChestBonus = original;
         }
 
         private static void CheckAction(Action action, Func<MelonPreferences_Entry<int>> entry,
