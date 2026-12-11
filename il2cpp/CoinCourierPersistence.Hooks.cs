@@ -48,8 +48,8 @@ internal static partial class CoinCourierPersistence
     {
         internal sealed class Capture
         {
-#if !ANDROID
             internal SaveScope Coin;
+#if !ANDROID
             internal PalacePaidCaptureToken Palace;
 #endif
             internal HeavyShieldIntegration.SaveScope Heavy;
@@ -58,18 +58,15 @@ internal static partial class CoinCourierPersistence
         [HarmonyPrefix]
         private static void Prefix(int __0, int __1, int __2, out Capture __state)
         {
-#if !ANDROID
             CancelPendingShopTransactions();
-#endif
             __state = new Capture { Heavy = HeavyShieldIntegration.BeginSave(__0, __1, __2) };
-#if !ANDROID
             __state.Coin = BeginIslandSave(__0, __1, __2);
+#if !ANDROID
             __state.Palace = PalacePaidResponsibility.BeginSourceCapture(__0, __1, __2);
 #endif
             __state.Bank = SharedBankNative.BeginSave(__0, __1, __2);
         }
 
-#if !ANDROID
         /// <summary>
         /// 真实 2.4 的 Save 是同步序列（Tick 观察不到 isSavingGame 的窗口），因此这里用既有
         /// Shop 取消入口在建立 scope 前取消未完成投币（只走原生退款路径；已结算/Completed/
@@ -88,14 +85,11 @@ internal static partial class CoinCourierPersistence
                     "cancel pending shop transactions failed before save: " + e.GetType().Name, true);
             }
         }
-#endif
 
         [HarmonyPostfix]
         private static void Postfix(Capture __state)
         {
-#if !ANDROID
             EndIslandSave(__state?.Coin, true);
-#endif
             SharedBankNative.EndSave(__state?.Bank, true);
         }
 
@@ -117,9 +111,7 @@ internal static partial class CoinCourierPersistence
             }
             finally
             {
-#if !ANDROID
                 EndIslandSave(__state?.Coin, false);
-#endif
                 SharedBankNative.EndSave(__state?.Bank, false);
             }
 #if !ANDROID
@@ -142,8 +134,8 @@ internal static partial class CoinCourierPersistence
 #endif
         {
             HeavyShieldIntegration.ObserveMarker(__instance);
-#if !ANDROID
             ObserveMarker(__instance);
+#if !ANDROID
             PalacePaidResponsibility.ObserveCaptureMarker(__instance, __runOriginal);
 #endif
             SharedBankNative.Marker(__instance);
@@ -180,9 +172,7 @@ internal static partial class CoinCourierPersistence
         private static void Prefix(PrefsSaveData __instance, out HeavyShieldPersistence.PrepareCapture __state)
         {
             __state = HeavyShieldIntegration.BeginPrepare(__instance);
-#if !ANDROID
             ObservePrepare(__instance);
-#endif
         }
 
         [HarmonyFinalizer]
@@ -201,9 +191,7 @@ internal static partial class CoinCourierPersistence
         private static void Prefix(GlobalSaveData __instance)
         {
             HeavyShieldIntegration.BeforeCampaignMutation(__instance);
-#if !ANDROID
             ObserveCampaignMutation(__instance);
-#endif
             SharedBankNative.BeforeMutation(__instance);
         }
 
@@ -211,9 +199,7 @@ internal static partial class CoinCourierPersistence
         private static void Postfix(GlobalSaveData __instance, CampaignSaveData __result)
         {
             HeavyShieldIntegration.AfterCampaignCreated(__instance, __result);
-#if !ANDROID
             ObserveCampaignCreated(__instance, __result);
-#endif
         }
     }
 
@@ -226,9 +212,7 @@ internal static partial class CoinCourierPersistence
         private static void Prefix()
         {
             HeavyShieldIntegration.BeforeCampaignMutation(SafeLoaded());
-#if !ANDROID
             ObserveCampaignMutation(SafeLoaded());
-#endif
             SharedBankNative.BeforeMutation(SafeLoaded());
         }
     }
@@ -246,9 +230,7 @@ internal static partial class CoinCourierPersistence
         {
             try { if (__instance != null && __instance.__1__state == 0) HeavyShieldIntegration.BeforeCampaignMutation(SafeLoaded()); }
             catch (Exception e) { HeavyShieldIntegration.Fault("delete-routine", e); }
-#if !ANDROID
             ObserveDeleteRoutineState(__instance);
-#endif
             try
             {
                 if (__instance != null && __instance.__1__state == 0)

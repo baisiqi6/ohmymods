@@ -34,8 +34,10 @@ internal static class CoinCourierCoinFlight
     private static GameObject _root;
     private static Sprite _sprite;
     private static bool _spriteResolved;
+#if !ANDROID
     private static Material _material;
     private static bool _materialResolved;
+#endif
 
     internal static int ActiveCount
     {
@@ -248,6 +250,9 @@ internal static class CoinCourierCoinFlight
 
     private static Material ResolveMaterial()
     {
+#if ANDROID
+        return null; // Shader.Find is stripped; keep SpriteRenderer's default material.
+#else
         if (_materialResolved) return _material;
         _materialResolved = true;
         try
@@ -261,6 +266,7 @@ internal static class CoinCourierCoinFlight
         }
         if (_material == null) WarnOnce("Sprites/Default shader unavailable; coins keep the renderer default material");
         return _material;
+#endif
     }
 
     private static void DestroyQuietly(UnityEngine.Object target)
