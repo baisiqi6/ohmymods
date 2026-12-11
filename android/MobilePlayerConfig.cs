@@ -50,6 +50,8 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<int> FlailOfAnubisWarriorCount;
     internal static MelonPreferences_Entry<int> FlailOfAnubisGreeceSquadCount;
     internal static MelonPreferences_Entry<int> FlailOfAnubisNorseSquadCount;
+    internal static MelonPreferences_Entry<bool> HermesHeadwearEnabled;
+    internal static MelonPreferences_Entry<int> HermesHeadwearChancePercent;
     internal static MelonPreferences_Entry<bool> InfiniteMoney;
     internal static MelonPreferences_Entry<bool> FarmCatsEnabled;
     internal static MelonPreferences_Entry<bool> FastBuild;
@@ -107,12 +109,16 @@ internal static class ModConfig
     private static Action<bool> applyInfiniteMoney;
     private static Action anubisFlailChanged;
     private static Action otherArtefactChanged;
+    private static Action hermesHeadwearChanged;
 
     internal static void SetArtefactCallbacks(Action onAnubisFlailChanged, Action onOtherArtefactChanged)
     {
         anubisFlailChanged = onAnubisFlailChanged;
         otherArtefactChanged = onOtherArtefactChanged;
     }
+
+    internal static void SetHermesHeadwearCallback(Action onHermesHeadwearChanged)
+        => hermesHeadwearChanged = onHermesHeadwearChanged;
 
     internal static void Initialize(Action<bool> moneyApplier)
     {
@@ -148,6 +154,9 @@ internal static class ModConfig
         FlailOfAnubisWarriorCount = category.CreateEntry<int>("FlailOfAnubisWarriorCount", 4);
         FlailOfAnubisGreeceSquadCount = category.CreateEntry<int>("FlailOfAnubisGreeceSquadCount", 2);
         FlailOfAnubisNorseSquadCount = category.CreateEntry<int>("FlailOfAnubisNorseSquadCount", 2);
+        HermesHeadwearEnabled = category.CreateEntry<bool>("HermesHeadwearEnabled", true);
+        HermesHeadwearChancePercent = category.CreateEntry<int>("HermesHeadwearChancePercent", 30);
+        HermesHeadwearChancePercent.Value = Math.Clamp(HermesHeadwearChancePercent.Value, 0, 100);
         InfiniteMoney = category.CreateEntry<bool>("InfiniteMoney", false);
         FarmCatsEnabled = category.CreateEntry<bool>("FarmCatsEnabled", false);
         FastBuild = category.CreateEntry<bool>("FastBuild", false);
@@ -273,7 +282,9 @@ internal static class ModConfig
             + " interval=" + BeggarSpawnIntervalSeconds.Value
             + " gemChestBonus=" + NativeGemChestBonus.Value
             + " autoTax=" + AutoTaxCollectionEnabled.Value
-            + " coinCourier=" + CoinCourierEnabled.Value);
+            + " coinCourier=" + CoinCourierEnabled.Value
+            + " hermesHeadwear=" + HermesHeadwearEnabled.Value
+            + " hermesHeadwearChance=" + HermesHeadwearChancePercent.Value);
     }
 
     // 倍率的加载边界：有限值 clamp 到 [min,max]；NaN/Infinity 是非法外部输入，回 1 并
@@ -412,6 +423,29 @@ internal static class ModConfig
         MelonLogger.Msg(log + " count=" + next);
         Save();
         RefreshArtefact(refresh, log);
+    }
+
+    internal static void ToggleHermesHeadwear()
+    {
+        const string log = "ANDROID_PLAYER_HERMES_HEADWEAR";
+        HermesHeadwearEnabled.Value = !HermesHeadwearEnabled.Value;
+        MelonLogger.Msg(log + " enabled=" + HermesHeadwearEnabled.Value);
+        Save();
+        RefreshArtefact(hermesHeadwearChanged, log);
+    }
+
+    internal static void DecrementHermesHeadwearChance() => StepHermesHeadwearChance(-5);
+    internal static void IncrementHermesHeadwearChance() => StepHermesHeadwearChance(5);
+
+    private static void StepHermesHeadwearChance(int delta)
+    {
+        const string log = "ANDROID_PLAYER_HERMES_HEADWEAR_CHANCE";
+        int next = Math.Clamp(HermesHeadwearChancePercent.Value + delta, 0, 100);
+        if (next == HermesHeadwearChancePercent.Value) return;
+        HermesHeadwearChancePercent.Value = next;
+        MelonLogger.Msg(log + " percent=" + next);
+        Save();
+        RefreshArtefact(hermesHeadwearChanged, log);
     }
 
     internal static void ToggleCoinCourier()

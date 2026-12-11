@@ -56,7 +56,8 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
-        if (args.Length == 1 && ProfessionPreferenceChecks.RunCoinCourierSeedCase(args[0]))
+        if (args.Length == 1 && (ProfessionPreferenceChecks.RunCoinCourierSeedCase(args[0])
+            || ProfessionPreferenceChecks.RunHermesHeadwearSeedCase(args[0])))
             return Checks.Failed == 0 ? 0 : 1;
         Console.WriteLine("AdapterTests: FloatLayout / ModConfig-MelonPreferences / enemy prefix math / artifact metadata");
         int? seededSpeed = null;
@@ -177,12 +178,13 @@ internal static class Program
         EconomyMenuChecks.RunMenu();
         ArtefactPreferenceChecks();
         ProfessionPreferenceChecks.RunCoinCourierActions();
+        ProfessionPreferenceChecks.RunHermesHeadwearActions();
         if (configOnly)
         {
             Console.WriteLine("config/adapter host only: " + Checks.Passed + " passed / " + Checks.Failed + " failed; product metadata not evaluated");
             return Checks.Failed == 0 ? 0 : 1;
         }
-        ProfessionPreferenceChecks.RunCoinCourierSeedCases();
+        ProfessionPreferenceChecks.RunColdStartSeedCases();
         ProbeChecks.Run();
         MenuChecks.Run();
         if (artifactArgs.Count < 1)
@@ -473,7 +475,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 69, "all other 69 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 71, "all other 71 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -511,7 +513,7 @@ internal static class Program
         ProfessionPreferenceChecks.AfterInitialize(oldCfg);
         EconomyMenuChecks.AfterInitialize();
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 70, "Initialize creates 70 real entries, including five coin courier entries (no persisted master switch)");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 72, "Initialize creates 72 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -586,7 +588,8 @@ internal static class Program
                 + " staff=" + expectedStaffCooldown + " forestRecede=" + expectedForest
                 + " deerPopulation=False denseThickets=False nightDeparture=False"
                 + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
-                + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled,
+                + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled
+                + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix,
                 "cold-start ready line reports the effective values");
             if (seededEnemyCount == 4.5f && seededEnemyTimeline == 4.5f)
             {
@@ -664,7 +667,8 @@ internal static class Program
             && !Config.DenseThicketsEnabled.Value && !Config.NightDepartureEnabled.Value, "qol switches, InfiniteMoney, FarmCats, FastBuild, BoatCapacity, FastForestRecede, DeerPopulation and DenseThickets default OFF");
         Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_SETTINGS_READY category=OhMyMods.Android speed=1 stamina=False hold=False petGuard=False crownSlowdown=False knightRecruitRange=False roleScaleNextLaunch=False wallEngineers=" + Config.WallEngineerEnabled.Value + " worldLayoutNextLaunch=" + Config.WorldLayoutEnabled.Value + " towerSpots=" + Config.TowerSpotMultiplier.Value + " wallSpots=" + Config.WallSpotMultiplier.Value + " calendar=False enemyCount=1 growth=1 money=False cats=False fastBuild=False cooldown=1 boat=False map=1 staff=1 forestRecede=False deerPopulation=False denseThickets=False nightDeparture=False"
             + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
-            + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled,
+            + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled
+            + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix,
             "cold-start ready line reports the effective values");
         Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 0, "reading defaults does not write the cfg");
 
@@ -1164,14 +1168,17 @@ internal static class MenuChecks
             ("Step", "其他神器冷却", "OtherArtefactCooldownMultiplier", new[] { "CycleOtherArtefactCooldown" }),
             ("Quantity", "连枷阿努比斯战士", "FlailOfAnubisWarriorCount", new[] { "DecrementFlailWarriorCount", "IncrementFlailWarriorCount" }),
             ("Quantity", "连枷希腊亡灵小队", "FlailOfAnubisGreeceSquadCount", new[] { "DecrementFlailGreeceSquadCount", "IncrementFlailGreeceSquadCount" }),
-            ("Quantity", "连枷北欧亡灵小队", "FlailOfAnubisNorseSquadCount", new[] { "DecrementFlailNorseSquadCount", "IncrementFlailNorseSquadCount" })
+            ("Quantity", "连枷北欧亡灵小队", "FlailOfAnubisNorseSquadCount", new[] { "DecrementFlailNorseSquadCount", "IncrementFlailNorseSquadCount" }),
+            ("Toggle", "法杖轮换头饰", "HermesHeadwearEnabled", new[] { "ToggleHermesHeadwear" }),
+            ("Quantity", "头饰发放配额（%）", "HermesHeadwearChancePercent", new[] { "DecrementHermesHeadwearChance", "IncrementHermesHeadwearChance" })
         })
         {
             int start = playerMenu.IndexOf("panel." + control + "(\"" + title + "\"", StringComparison.Ordinal);
             int end = start < 0 ? -1 : playerMenu.IndexOf(");", start, StringComparison.Ordinal);
             string row = end < 0 ? "" : playerMenu.Substring(start, end - start);
             Checks.Check(start >= 0 && start > previousRow && row.Contains("ModConfig." + setting + ".Value")
-                && actions.All(action => row.Contains(action) && playerMenu.Contains("ModConfig." + action)),
+                && actions.All(action => row.Contains(action)
+                    && playerMenu.Contains("private static readonly Action " + action + " = ModConfig." + action + ";")),
                 title + " follows the existing player rows and binds its setting and actions through " + control);
             previousRow = start;
         }
@@ -2243,7 +2250,7 @@ internal static class ArtifactChecks
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
             { "android/MobileModPanel.cs", "369ec57f5b43f265a98f8ec6cded1d9dc81c337ee652f4b4bd1bfae309f71e2f" },
-            { "android/MobilePlayerMenu.cs", "b9cd990c2acc5c89c9bdd44ecacd85366ff13648008b6f138f100f5f1f536ad4" },
+            { "android/MobilePlayerMenu.cs", "37933cd57c5d8049da2c66912431245916aaa23c081444d06b1f3b1618cd9036" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "83cf85afc6a4882bbffd137efdd82f929ba9638072754c3f85dbb66ae6a26b34" },
@@ -2666,7 +2673,7 @@ internal static class ArtifactChecks
         var registration = FindNestedType(reader, installer, "Registration");
         var registrationConstructor = registration.IsNil ? default : reader.GetTypeDefinition(registration)
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
-        int expectedOwnerCount = hasLurkerHooks ? 185 : 176;
+        int expectedOwnerCount = hasLurkerHooks ? 218 : 209;
         Checks.Check(!registrationConstructor.IsNil && instructions.Count(i => i.OpCode == OpCodes.Newobj
                 && i.OperandToken == MetadataTokens.GetToken(registrationConstructor)) == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
@@ -2730,7 +2737,40 @@ internal static class ArtifactChecks
             ("CoinCourierPersistence+CampaignDeleteAsyncPatch", 1, false),
             ("CoinCourierPersistence+CampaignDeleteRoutinePatch", 1, false),
             ("CoinCourierPersistence+ChallengeDeletePatch", 1, false),
-            ("CoinCourierPersistence+ChallengeDeleteRoutinePatch", 1, false)
+            ("CoinCourierPersistence+ChallengeDeleteRoutinePatch", 1, false),
+            ("PatchDivine_FriendlyTroll+SquidOnEnablePatch", 1, false),
+            ("PatchDivine_FriendlyTroll+SquidOnDisablePatch", 1, false),
+            ("PatchDivine_FriendlyTroll+FriendlyTrollUpdatePatch", 1, false),
+            ("PatchDivine_FriendlyTroll+FriendlyInitPatch", 1, false),
+            ("PatchDivine_FriendlyTroll+FriendlyApplyDataPatch", 1, false),
+            ("PatchDivine_FriendlyTroll+FriendlyDeserializePatch", 1, false),
+            ("PatchDivine_FriendlyTroll+FriendlyResetPatch", 1, false),
+            ("PatchDivine_FriendlyTroll+TrollOnEnablePatch", 1, false),
+            ("PatchDivine_FriendlyTroll+TrollOnDisablePatch", 1, false),
+            ("PatchDivine_FriendlyTroll+EnemyBlueprintInstantiatePatch", 1, false),
+            ("PatchDivine_FriendlyTroll+TrollApplyDataPatch", 1, false),
+            ("PatchDivine_FriendlyTroll+TrollAuthorityPatch", 1, false),
+            ("PatchDivine_FriendlyTroll+ChargeCallerPatch", 1, false),
+            ("PatchDivine_FriendlyTroll+PriorityTargetPatch", 1, false),
+            ("FriendlyTrollDisguise+PriorityReselectPatch", 1, false),
+            ("FriendlyTrollDisguise+LowPriorityReselectPatch", 1, false),
+            ("PatchDivine_HermesHeadwear+HermesConversionContextPatch", 1, false),
+            ("PatchDivine_HermesHeadwear+FriendlyTrollNativeMaskPatch", 1, false),
+            ("PatchDivine_HermesHeadwear+FriendlyTrollInitPatch", 1, false),
+            ("PatchDivine_HermesHeadwear+FriendlyTrollApplyDataPatch", 1, false),
+            ("PatchDivine_HermesHeadwear+FriendlyTrollDeserializePatch", 1, false),
+            ("PatchDivine_HermesHeadwear+FriendlyTrollSerializationPatch", 1, false),
+            ("PatchDivine_HermesHeadwear+FriendlyTrollResetPatch", 1, false),
+            ("PatchDivine_HermesHeadwear+PoolFastSpawnPatch", 1, false),
+            ("PatchDivine_HermesHeadwear+PersistentOnDisablePatch", 1, false),
+            ("PatchDivine_HermesHeadwear+IslandSaveDataSavePatch", 1, false),
+            ("PatchDivine_HermesHeadwear+IslandSaveDataGetIdPatch", 1, false),
+            ("PatchDivine_HermesHeadwear+TryCreateOrFindPatch", 1, false),
+            ("PatchDivine_HermesHeadwear+RegisterComponentsPatch", 1, false),
+            ("PatchDivine_HermesHeadwear+HeaderFlushPatch", 1, false),
+            ("WorldEatingSerpent_OnEnable_SerpentLeash_Patch", 1, false),
+            ("World_OnLevelLoaded_SerpentLeashHost_Patch", 1, false),
+            ("PatchWorld_GrassSpread", 1, false),
         })
         {
             bool shouldRegister = !newInteropOnly || hasLurkerHooks;
@@ -2774,6 +2814,22 @@ internal static class ArtifactChecks
 
         var registry = FindType(reader, "KingdomEnhancedMod", "WorldEntityRegistry");
         var probe = FindType(reader, "OhMyMods.AndroidProbe", "Probe");
+        foreach (string linkedType in new[] { "FriendlyTrollDisguise", "PatchDivine_FriendlyTroll", "HermesHeadwearCodec",
+            "HermesHeadwearCycle", "HermesHeadwearDiagnostics", "HermesHeadwearVisuals", "PatchDivine_HermesHeadwear",
+            "PatchWorld_SerpentLeash", "GrassSpreadPolicy", "PatchWorld_GrassSpread" })
+            Checks.Check(!FindType(reader, "KingdomEnhancedMod", linkedType).IsNil, "artifact contains linked " + linkedType);
+        Checks.Check(FindType(reader, "KingdomEnhancedMod", "FriendlyTrollDisguisePresence").IsNil
+            && !ownerNames.Contains("KingdomEnhancedMod.FriendlyTrollDisguisePresence+AwakePatch"),
+            "Android excludes the BepInEx-only disguise presence patch");
+        var headwearVisuals = FindType(reader, "KingdomEnhancedMod", "HermesHeadwearVisuals");
+        if (!headwearVisuals.IsNil)
+        {
+            var members = BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(headwearVisuals));
+            Checks.Check(!members.Contains("UnityEngine.SpriteRenderer::get_flipY")
+                && !members.Contains("UnityEngine.SpriteRenderer::set_flipY"),
+                "Android Hermes headwear visuals avoid the stripped SpriteRenderer flipY ICalls");
+        }
+        CheckSerpentRegistryWiring(pe, reader, registry);
         foreach (string helper in new[] { "PatchHeroBannerFormation", "PatchCrossbowFormation", "CurrencyBagViewport", "MerchantSpeedPolicy",
             "FarmMailboxPolicy", "FarmMailboxVisuals", "TaxCollectionRules",
             "CoinCourierCampaignAccess", "CoinCourierCoinFlight", "CoinCourierEconomy", "CoinCourierLeisureCoin",
@@ -2795,7 +2851,11 @@ internal static class ArtifactChecks
             ("OnDeinitializeMelon", "Clear", "FarmMailboxRuntime"),
             ("OnUpdate", "Tick", "CoinCourierPersistence"),
             ("OnUpdate", "Tick", "CoinCourierRuntime"),
-            ("OnDeinitializeMelon", "Clear", "CoinCourierShop")
+            ("OnDeinitializeMelon", "Clear", "CoinCourierShop"),
+            ("OnInitializeMelon", "SetHermesHeadwearCallback", "ModConfig"),
+            ("OnDeinitializeMelon", "SetHermesHeadwearCallback", "ModConfig"),
+            ("OnUpdate", "Tick", "PatchDivine_HermesHeadwear"),
+            ("OnDeinitializeMelon", "ClearAll", "HermesHeadwearVisuals")
         })
             Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
                     handler, callee, "KingdomEnhancedMod." + owner),
@@ -2870,6 +2930,52 @@ internal static class ArtifactChecks
             Checks.Check(hasExpectedProbe, methodName + (hasLurkerHooks
                 ? " calls the object-identity probe on Android 2.4.5"
                 : " returns false on the unchecked Android 2.4.0 path"));
+        }
+    }
+
+    private static void CheckSerpentRegistryWiring(PEReader pe, MetadataReader reader, TypeDefinitionHandle registry)
+    {
+        if (registry.IsNil) return;
+        var registryType = reader.GetTypeDefinition(registry);
+        var install = registryType.GetMethods().FirstOrDefault(handle =>
+            reader.GetString(reader.GetMethodDefinition(handle).Name) == "Install");
+        Checks.Check(!install.IsNil, "WorldEntityRegistry has an Install method");
+        if (install.IsNil) return;
+
+        var instructions = IlInstructionReader.Read(pe.GetMethodBody(reader.GetMethodDefinition(install).RelativeVirtualAddress)
+            .GetILBytes(), "WorldEntityRegistry::Install");
+        foreach (var (method, owner, field) in new[]
+        {
+            ("ObserveSerpent", "PatchWorld_SerpentLeash", "OnSerpentEnabled"),
+            ("SnapshotActiveSerpents", "UnitScanCache", "SerpentsProvider")
+        })
+        {
+            var methodHandle = registryType.GetMethods().FirstOrDefault(handle =>
+                reader.GetString(reader.GetMethodDefinition(handle).Name) == method);
+            var fieldOwner = FindType(reader, "KingdomEnhancedMod", owner);
+            var fieldHandle = fieldOwner.IsNil ? default : reader.GetTypeDefinition(fieldOwner).GetFields().FirstOrDefault(handle =>
+                reader.GetString(reader.GetFieldDefinition(handle).Name) == field);
+            int methodToken = MetadataTokens.GetToken(methodHandle);
+            int fieldToken = MetadataTokens.GetToken(fieldHandle);
+            bool wired = false;
+            for (int i = 0; i + 2 < instructions.Count; i++)
+            {
+                if (instructions[i].OpCode != OpCodes.Ldftn || instructions[i].OperandToken != methodToken
+                    || instructions[i + 1].OpCode != OpCodes.Newobj) continue;
+
+                int store = i + 2;
+                // A cached method group emits dup/stsfld before storing into the destination.
+                if (store + 2 < instructions.Count && instructions[store].OpCode == OpCodes.Dup
+                    && instructions[store + 1].OpCode == OpCodes.Stsfld)
+                    store += 2;
+                if (instructions[store].OpCode == OpCodes.Stsfld && instructions[store].OperandToken == fieldToken)
+                {
+                    wired = true;
+                    break;
+                }
+            }
+            Checks.Check(!methodHandle.IsNil && !fieldHandle.IsNil && wired,
+                "WorldEntityRegistry.Install wires " + owner + "::" + field + " to " + method);
         }
     }
 
