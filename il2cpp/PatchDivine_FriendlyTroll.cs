@@ -1,5 +1,5 @@
 using System;
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
 using System.Runtime.InteropServices;
 #endif
 using System.Collections.Generic;
@@ -82,7 +82,7 @@ public static class PatchDivine_FriendlyTroll
         internal Mover Mover;
         internal bool PursuitSteered;
         internal IntPtr ConditionPointer;
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
         internal IntPtr CounterPointer;
 #endif
     }
@@ -96,7 +96,7 @@ public static class PatchDivine_FriendlyTroll
     private static readonly Dictionary<int, FriendlyMovementProfile> FriendlyMovementProfiles = new();
     private static readonly Dictionary<int, TrollState> TrollStates = new();
     private static readonly Dictionary<int, TrollState> ActiveCounterTrolls = new();
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
     private static readonly Dictionary<IntPtr, Troll> ActiveCounterTrollsByPtr = new();
     [ThreadStatic] private static bool _untrackedChargeCaller;
 
@@ -155,7 +155,7 @@ public static class PatchDivine_FriendlyTroll
             if (state.Troll.Pointer == troll.Pointer)
             {
                 state.Troll = troll;
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
                 if (state.CounterPointer != IntPtr.Zero) ActiveCounterTrollsByPtr[state.CounterPointer] = troll;
 #endif
                 return state;
@@ -1364,12 +1364,12 @@ public static class PatchDivine_FriendlyTroll
     {
         if (!ActiveCounterTrolls.TryGetValue(id, out var old) || !ReferenceEquals(old, state))
         {
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
             IntPtr pointer = state.Troll.Pointer;
 #endif
             RemoveCounterTroll(id);
             ActiveCounterTrolls[id] = state;
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
             state.CounterPointer = pointer;
             ActiveCounterTrollsByPtr[pointer] = state.Troll;
 #endif
@@ -1381,7 +1381,7 @@ public static class PatchDivine_FriendlyTroll
     private static void RemoveCounterTroll(int id)
     {
         if (!ActiveCounterTrolls.Remove(id, out var state)) return;
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
         ActiveCounterTrollsByPtr.Remove(state.CounterPointer);
         state.CounterPointer = IntPtr.Zero;
 #endif
@@ -1842,7 +1842,7 @@ public static class PatchDivine_FriendlyTroll
         }
     }
 
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
     internal static void InstallNativeDetours()
     {
         if (_chargeInstallAttempted) return;
@@ -1852,6 +1852,31 @@ public static class PatchDivine_FriendlyTroll
 
     private static byte FindPriorityCallback(IntPtr instance, IntPtr targetPtrRef, IntPtr methodInfo)
     {
+#if ANDROID
+        try
+        {
+            if (_origFindPriority == null)
+            {
+                if (targetPtrRef != IntPtr.Zero) Marshal.WriteIntPtr(targetPtrRef, IntPtr.Zero);
+                return 0;
+            }
+            if (!NativeDetourHelper.AndroidCallbacksEnabled)
+                return _origFindPriority(instance, targetPtrRef, methodInfo);
+            return RunFindPriority(instance, targetPtrRef, methodInfo);
+        }
+        catch (Exception ex)
+        {
+            // Native FindPriorityChargeTarget zeroes out target on false; never let managed exceptions unwind across ARM64.
+            if (targetPtrRef != IntPtr.Zero)
+                try { Marshal.WriteIntPtr(targetPtrRef, IntPtr.Zero); } catch { }
+            try { KingdomEnhancedPlugin.Instance?.LogSource.LogError(ex); } catch { }
+            return 0;
+        }
+    }
+
+    private static byte RunFindPriority(IntPtr instance, IntPtr targetPtrRef, IntPtr methodInfo)
+    {
+#endif
         bool previousUntracked = _untrackedChargeCaller;
         if (ActiveFriendlies.Count == 0 || ActiveCounterTrollsByPtr.Count == 0
             || !ActiveCounterTrollsByPtr.TryGetValue(instance, out Troll troll))
@@ -1876,7 +1901,7 @@ public static class PatchDivine_FriendlyTroll
     }
 #endif
 
-#if !IL2CPP || ANDROID || !BIE
+#if !IL2CPP || (!BIE && !ANDROID)
     [HarmonyPatch(typeof(Troll), "FindPriorityChargeTarget")]
     private static class ChargeCallerPatch
     {
@@ -1923,7 +1948,7 @@ public static class PatchDivine_FriendlyTroll
             using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
 #endif
             __state = null;
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
             if (_untrackedChargeCaller) return;
 #endif
             if (ActiveFriendlies.Count == 0 || ActiveCounterTrolls.Count == 0

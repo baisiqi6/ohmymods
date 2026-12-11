@@ -287,6 +287,7 @@
     <Compile Include="../il2cpp/ShopCleanupQueue.cs" Link="Shared/ShopCleanupQueue.cs" />
     <Compile Include="../il2cpp/SquadFollowGuard.cs" Link="Shared/SquadFollowGuard.cs" />
     <Compile Include="../il2cpp/EntityUpdateDispatch.cs" Link="Shared/EntityUpdateDispatch.cs" />
+    <Compile Include="../il2cpp/NativeDetourHelper.cs" Link="Shared/NativeDetourHelper.cs" />
     <Compile Include="../il2cpp/SquadRosterSnapshot.cs" Link="Shared/SquadRosterSnapshot.cs" />
     <Compile Include="../il2cpp/PopulationCounts.cs" Link="Shared/PopulationCounts.cs" />
     <Compile Include="compat/DiagnosticGlobalAliases.cs" Link="Shared/DiagnosticGlobalAliases.cs" />

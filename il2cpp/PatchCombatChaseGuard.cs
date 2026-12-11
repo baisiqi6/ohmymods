@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
 using System.Runtime.InteropServices;
 #endif
 using HarmonyLib;
@@ -34,7 +34,7 @@ internal static class PatchCombatChaseGuard
 
     private static readonly Dictionary<IntPtr, ActorState> Actors = new();
     private static readonly Dictionary<IntPtr, ActorState> Scanners = new();
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
     private static readonly Dictionary<IntPtr, Scanner> ScannerCache = new();
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -71,7 +71,7 @@ internal static class PatchCombatChaseGuard
     internal static void Clear()
     {
         Actors.Clear(); Scanners.Clear();
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
         ScannerCache.Clear();
 #endif
         CurrentWorld = CurrentRoot = IntPtr.Zero;
@@ -238,7 +238,7 @@ internal static class PatchCombatChaseGuard
     {
         if (!Scanners.TryGetValue(key, out var owner) || !ReferenceEquals(owner, state)) return;
         Scanners.Remove(key);
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
         ScannerCache.Remove(key);
 #endif
     }
@@ -255,7 +255,7 @@ internal static class PatchCombatChaseGuard
             || !Same(scanner.observer, state.ActorTransform)) return;
         if (!state.ScannerKeys.Contains(key)) state.ScannerKeys.Add(key);
         Scanners[key] = state;
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
         ScannerCache[key] = scanner;
 #endif
     }
@@ -674,7 +674,7 @@ internal static class PatchCombatChaseGuard
     private static bool IsDaytime(Kingdom kingdom) => kingdom.isDaytime;
 #endif
 
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
     internal static void InstallNativeDetours()
     {
         if (_scannerInstallAttempted) return;
@@ -684,16 +684,32 @@ internal static class PatchCombatChaseGuard
 
     private static void ScannerRefreshCallback(IntPtr instance, byte forceRefresh, IntPtr methodInfo)
     {
+#if ANDROID
+        try
+        {
+            if (_origScannerRefresh == null) return;
+            _origScannerRefresh(instance, forceRefresh, methodInfo);
+            if (!NativeDetourHelper.AndroidCallbacksEnabled) return;
+            if (!Scanners.TryGetValue(instance, out var state)) return;
+            Filter(ScannerCache[instance], state);
+        }
+        catch (Exception e)
+        {
+            // Managed exceptions cannot cross the native ARM64 callback boundary.
+            try { Error(e); } catch { }
+        }
+#else
         _origScannerRefresh(instance, forceRefresh, methodInfo);
         if (!Scanners.TryGetValue(instance, out var state)) return;
 
         using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ChaseGuard);
         try { Filter(ScannerCache[instance], state); }
         catch (Exception e) { Error(e); }
+#endif
     }
 #endif
 
-#if !IL2CPP || ANDROID || !BIE
+#if !IL2CPP || (!BIE && !ANDROID)
     [HarmonyPatch(typeof(Scanner), nameof(Scanner.Refresh), new Type[] { typeof(bool) })]
     private static class ScannerRefreshPatch
     {
