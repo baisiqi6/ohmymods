@@ -174,6 +174,20 @@ internal static partial class CoinCourierPersistence
     }
 
     private static GlobalBinding _bound;
+#if ANDROID
+
+    internal static string GetAndroidDiagnosticSummary()
+    {
+        GlobalBinding binding = _bound;
+        if (binding == null) return "CoinCourierPersistence state=Unknown (unbound)";
+        var faults = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var campaign in binding.ByCampaign.Values)
+            if (campaign.StageFault != null) faults.Add(campaign.StageFault);
+        return $"CoinCourierPersistence closed={binding.Closed} closeReason={binding.CloseReason ?? "-"}"
+            + $" prepareFault={binding.PrepareWriteFault ?? "-"} campaigns={binding.ByCampaign.Count}"
+            + $" stageFaults={(faults.Count == 0 ? "-" : string.Join(", ", faults))}";
+    }
+#endif
 #if BIE && IL2CPP && !ANDROID
     private static FrameWorldContext.SaveStamp _runtimeStamp;
     private static CampaignBinding _runtimeBinding;

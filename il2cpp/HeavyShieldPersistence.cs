@@ -123,6 +123,22 @@ internal static class HeavyShieldPersistence
     private static CreateCapture _create;
     private static PrepareCapture _prepare;
     private static readonly HeavyShieldLoadRowMask CreateMask = new();
+#if ANDROID
+
+    internal static string GetAndroidDiagnosticSummary()
+    {
+        GlobalBinding binding = _global;
+        if (binding == null) return "HeavyShieldPersistence state=Unknown (unbound)";
+        int unknown = 0, faults = 0;
+        foreach (var session in binding.Sessions.Values)
+        {
+            if (session.Unknown) unknown++;
+            if (session.StageFault || session.CaptureFaultRecoverable) faults++;
+        }
+        return $"HeavyShieldPersistence closed={binding.Closed} keyRead={binding.KeyRead} keyPreflighted={binding.KeyPreflighted}"
+            + $" sessions={binding.Sessions.Count} unknown={unknown} faults={faults} serialization={SerializationInProgress}";
+    }
+#endif
     internal static bool ShieldLoadInProgress => CreateMask.Active;
     internal static bool SerializationInProgress
         => _save != null || _load != null || _create != null || _prepare != null;

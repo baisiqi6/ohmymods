@@ -36,6 +36,7 @@
     <Compile Include="EconomyMenuChecks.cs" />
     <Compile Include="../Patch_EconomyAutoRestockMenu.cs" />
     <Compile Include="../FloatLayout.cs" />
+    <Compile Include="../MobileDiagnosticsCore.cs" />
     <Compile Include="../PanelGesture.cs" />
     <Compile Include="../MobilePlayerConfig.cs" />
     <Compile Include="../../il2cpp/CrossbowRatioPolicy.cs" />

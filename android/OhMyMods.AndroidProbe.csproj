@@ -65,6 +65,9 @@
     <Compile Include="Patch_EconomyAutoRestockMenu.cs" />
     <Compile Include="PatchAndroid_ProfessionPoolLifecycle.cs" />
     <Compile Include="MobileModPanel.cs" />
+    <Compile Include="MobileDiagnosticsCore.cs" />
+    <Compile Include="MobileDiagnosticsJni.cs" />
+    <Compile Include="MobileDiagnostics.cs" />
     <Compile Include="PanelGesture.cs" />
     <Compile Include="Probe.cs" />
     <Compile Include="MobileUiInputSurface.cs" />
@@ -394,6 +397,7 @@
     <Reference Include="Il2CppInterop.Common"><HintPath>$(LoaderRuntimeDir)/Il2CppInterop.Common.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp"><HintPath>$(SupportModuleDir)/Il2Cpp.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Assembly-CSharp"><HintPath>$(GameInteropDir)/Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.AndroidJNIModule"><HintPath>$(GameInteropDir)/UnityEngine.AndroidJNIModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(GameInteropDir)/UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.JSONSerializeModule"><HintPath>$(GameInteropDir)/UnityEngine.JSONSerializeModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameInteropDir)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
@@ -410,7 +414,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <_RequiredGameInterop Include="Assembly-CSharp.dll;UnityEngine.ImageConversionModule.dll;UnityEngine.JSONSerializeModule.dll;UnityEngine.CoreModule.dll;UnityEngine.AnimationModule.dll;UnityEngine.AudioModule.dll;UnityEngine.IMGUIModule.dll;UnityEngine.UI.dll;UnityEngine.UIModule.dll;UnityEngine.InputLegacyModule.dll;UnityEngine.TextRenderingModule.dll;UnityEngine.Physics2DModule.dll;Il2Cppmscorlib.dll;Il2CppSystem.Core.dll" />
+    <_RequiredGameInterop Include="Assembly-CSharp.dll;UnityEngine.AndroidJNIModule.dll;UnityEngine.ImageConversionModule.dll;UnityEngine.JSONSerializeModule.dll;UnityEngine.CoreModule.dll;UnityEngine.AnimationModule.dll;UnityEngine.AudioModule.dll;UnityEngine.IMGUIModule.dll;UnityEngine.UI.dll;UnityEngine.UIModule.dll;UnityEngine.InputLegacyModule.dll;UnityEngine.TextRenderingModule.dll;UnityEngine.Physics2DModule.dll;Il2Cppmscorlib.dll;Il2CppSystem.Core.dll" />
     <_RequiredLoaderRuntime Include="MelonLoader.dll;0Harmony.dll;Il2CppInterop.Runtime.dll;Il2CppInterop.Common.dll" />
     <_RequiredSupportModule Include="Il2Cpp.dll" />
   </ItemGroup>

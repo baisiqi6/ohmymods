@@ -17,6 +17,7 @@ public sealed class Probe : MelonMod
 #endif
  public override void OnInitializeMelon()
  {
+  MobileDiagnostics.Initialize();
   KingdomEnhancedMod.HeavyShieldNativeKeyReader.BindMainThread();
   KingdomEnhancedMod.KingdomEnhancedPlugin.Initialize();
   KingdomEnhancedMod.ModConfig.Initialize(static enabled =>
@@ -316,6 +317,7 @@ public sealed class Probe : MelonMod
  public override void OnDeinitializeMelon()
  {
   MelonActive = false;
+  MobileDiagnostics.Shutdown();
   KingdomEnhancedMod.KnightStylePanel.SetSectionVisible(false);
   KingdomEnhancedMod.NativeDetourHelper.AndroidCallbacksEnabled = false;
   KingdomEnhancedMod.EntityUpdateDispatch.ResetForDeinitialize();
@@ -348,6 +350,7 @@ public sealed class Probe : MelonMod
  }
  public override void OnUpdate()
  {
+  MobileDiagnostics.OnUpdate();
   try { KingdomEnhancedMod.MountIslandGemRewards.Tick(); } catch { }
   try { KingdomEnhancedMod.PatchDivine_HermesHeadwear.Tick(); } catch { }
   KingdomEnhancedMod.GreekScaleScope.Tick();
@@ -404,7 +407,11 @@ public sealed class Probe : MelonMod
   }
   catch (Exception ex) { LoggerInstance.Error("OHMYMODS_ANDROID_COMPONENT_FAILED " + ex); }
  }
- public override void OnSceneWasLoaded(int index, string name) => LoggerInstance.Msg("OHMYMODS_ANDROID_SCENE " + index + " " + name);
+ public override void OnSceneWasLoaded(int index, string name)
+ {
+  MobileDiagnostics.OnSceneLoaded(name);
+  LoggerInstance.Msg("OHMYMODS_ANDROID_SCENE " + index + " " + name);
+ }
 }
 public sealed class ProbeTicker : MonoBehaviour
 {
@@ -414,6 +421,8 @@ public sealed class ProbeTicker : MonoBehaviour
  private int actionLogs;
  private int ownControlId;
  private bool renderFailed;
+ private bool paused;
+ private bool focused = true;
  private bool mailboxPopupFailed;
  private Texture2D orb;
  private GUIContent orbContent;
@@ -423,7 +432,18 @@ public sealed class ProbeTicker : MonoBehaviour
  public ProbeTicker(IntPtr ptr) : base(ptr) { }
  public void OnDisable() { CancelGesture(); }
  public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset(); try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { } CancelGesture(); panel.Dispose(); inputSurface.Dispose(); KingdomEnhancedMod.FarmMailboxRuntime.Clear("destroy"); try { KingdomEnhancedMod.CoinCourierShop.Clear("destroy"); } catch { } try { KingdomEnhancedMod.MountIslandGemRewards.Clear(); } catch { } }
- public void OnApplicationFocus(bool focused) { if (!focused) CancelGesture(); }
+ public void OnApplicationFocus(bool focused)
+ {
+  this.focused = focused;
+  MobileDiagnostics.SetBackgrounded(paused || !focused);
+  if (!focused) CancelGesture();
+ }
+ public void OnApplicationPause(bool paused)
+ {
+  this.paused = paused;
+  MobileDiagnostics.SetBackgrounded(paused || !focused);
+  if (paused) CancelGesture();
+ }
  private void CancelGesture() { panel.CancelGesture(); UiReady=false; FloatInput.Reset(); if (ownControlId!=0 && GUIUtility.hotControl==ownControlId) GUIUtility.hotControl=0; Layout.Cancel(); inputSurface.Hide(); }
  public void OnGUI()
  {

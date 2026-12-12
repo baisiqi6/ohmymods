@@ -84,6 +84,36 @@ internal static class HeroNativeRights
     private static readonly List<Custody> InvalidCaptures = new();
     private static bool _fault;
     private static bool _dirty;
+#if ANDROID
+
+    internal static Action<string, string> OnAndroidDiagnosticEvent;
+    private static volatile string _lastRejectReason;
+    private static readonly HashSet<string> AndroidLoggedRejections = new(StringComparer.Ordinal);
+
+    private static bool RejectAndroid(string reason)
+    {
+        _lastRejectReason = reason;
+        return false;
+    }
+
+    private static void ReportAndroidRejection()
+    {
+        string reason = _lastRejectReason ?? "unknown";
+        try
+        {
+            bool log;
+            lock (AndroidLoggedRejections)
+                log = AndroidLoggedRejections.Count < 32 && AndroidLoggedRejections.Add(reason);
+            if (log) KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[HeroNative] save rejected: " + reason);
+        }
+        catch (Exception) { }
+        try { OnAndroidDiagnosticEvent?.Invoke("HeroNativeRights", reason); }
+        catch (Exception) { }
+    }
+
+    internal static string GetAndroidDiagnosticSummary()
+        => $"HeroNativeRights bound={_document != null} fault={_fault} dirty={_dirty} pending={Pending.Count} invalidCaptures={InvalidCaptures.Count} lastReject={_lastRejectReason ?? "-"}";
+#endif
 
     private static bool Current(GlobalSaveData value)
         => value != null && value.Pointer != IntPtr.Zero && GlobalSaveData._loaded != null
@@ -604,9 +634,17 @@ internal static class HeroNativeRights
 
     private static bool Prepare(GlobalSaveData value)
     {
+#if ANDROID
+        if (!Current(value)) return RejectAndroid("not-current");
+        if (!Bind()) return RejectAndroid("bind-failed:fault=" + _fault);
+        if (Pending.Count != 0) return RejectAndroid("pending=" + Pending.Count);
+        if (InvalidCaptures.Count != 0) return RejectAndroid("invalid-captures=" + InvalidCaptures.Count);
+        return !_dirty || Write(_archive, _document.SidecarContexts) || RejectAndroid("write-failed");
+#else
         if (!Current(value) || !Bind() || Pending.Count != 0 || InvalidCaptures.Count != 0) return false;
         if (_stored == null && !_dirty) return true;
         return !_dirty || Write(_archive, _document.SidecarContexts);
+#endif
     }
 
     internal static void BeforeCatalogMutation(GlobalSaveData value)
@@ -626,6 +664,9 @@ internal static class HeroNativeRights
         {
             bool first = __runOriginal;
             if (Prepare(__instance)) return true;
+#if ANDROID
+            ReportAndroidRejection();
+#endif
             if (first)
             {
                 try { __0?.Invoke(SaveLoadResult.Save | SaveLoadResult.Failure); } catch { }
@@ -641,6 +682,9 @@ internal static class HeroNativeRights
         [HarmonyPrefix] private static bool Prefix(SaveRoutine __instance, ref bool __result)
         {
             if (__instance == null || __instance.__1__state != 0 || Prepare(__instance.__4__this)) return true;
+#if ANDROID
+            ReportAndroidRejection();
+#endif
             try
             {
                 var boxed = __instance.@return;

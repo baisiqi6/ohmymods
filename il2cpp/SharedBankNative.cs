@@ -41,6 +41,36 @@ internal static class SharedBankNative
     private static object _token;
     private static SharedBankState _state;
     private static string _reason;
+#if ANDROID
+
+    internal static Action<string, string> OnAndroidDiagnosticEvent;
+    private static volatile string _lastRejectReason;
+    private static readonly HashSet<string> AndroidLoggedRejections = new(StringComparer.Ordinal);
+
+    private static bool RejectAndroid(string reason)
+    {
+        _lastRejectReason = reason;
+        return false;
+    }
+
+    private static void ReportAndroidRejection()
+    {
+        string reason = _lastRejectReason ?? "unknown";
+        try
+        {
+            bool log;
+            lock (AndroidLoggedRejections)
+                log = AndroidLoggedRejections.Count < 32 && AndroidLoggedRejections.Add(reason);
+            if (log) KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[BankNative] save rejected: " + reason);
+        }
+        catch (Exception) { }
+        try { OnAndroidDiagnosticEvent?.Invoke("SharedBankNative", reason); }
+        catch (Exception) { }
+    }
+
+    internal static string GetAndroidDiagnosticSummary()
+        => $"SharedBankNative bound={_state != null} corrupt={_state?.IsCorrupt} fault={_reason ?? "-"} lastReject={_lastRejectReason ?? "-"}";
+#endif
     private static Scope _save;
     private static Pop _pop;
     internal static Pop CurrentPop => _pop;
@@ -612,22 +642,47 @@ internal static class SharedBankNative
     {
         try
         {
+#if ANDROID
+            if (value == null || GlobalSaveData._loaded == null || GlobalSaveData._loaded.Pointer != value.Pointer)
+                return RejectAndroid("value-null-or-mismatch");
+            if (!Ensure(true)) return RejectAndroid("ensure:" + (_reason ?? "unknown"));
+            if (_reason != null) return RejectAndroid("fault:" + _reason);
+#else
             if (value == null || GlobalSaveData._loaded == null
                 || GlobalSaveData._loaded.Pointer != value.Pointer || !Ensure(true)) return false;
             if (_reason != null) return false;
+#endif
             var status = _state.BuildSaveDocument(_token, out string document);
             if (status == SaveDocumentStatus.NoKey) return true;
+#if ANDROID
+            if (status != SaveDocumentStatus.Ready) return RejectAndroid("build-rejected:corrupt=" + _state.IsCorrupt);
+#else
             if (status != SaveDocumentStatus.Ready) return false;
+#endif
             try
             {
                 _prefs.contents[Key] = document;
                 if (!_prefs.contents.TryGetValue(Key, out string readback) || readback != document
+#if ANDROID
+                    || !_state.MarkWriteVerified(_token, readback)) return RejectAndroid("prefs-write-failed");
+            }
+            catch (Exception) { return RejectAndroid("prefs-write-failed"); } // same staged document may be retried
+#else
                     || !_state.MarkWriteVerified(_token, readback)) return false;
             }
             catch (Exception) { return false; } // same staged document may be retried
+#endif
             return true;
         }
+#if ANDROID
+        catch (Exception e)
+        {
+            Fault("save " + e.GetType().Name);
+            return RejectAndroid("fault:" + _reason);
+        }
+#else
         catch (Exception e) { return Fault("save " + e.GetType().Name); }
+#endif
     }
 
     [HarmonyPatch(typeof(GlobalSaveData), nameof(GlobalSaveData.SaveAsync))]
@@ -642,6 +697,9 @@ internal static class SharedBankNative
             // (by-ref injected) tells a later gate that the refusal was already reported.
             bool first = __runOriginal;
             if (Prepare(__instance)) return true;
+#if ANDROID
+            ReportAndroidRejection();
+#endif
             if (first)
             {
                 try { __0?.Invoke(SaveLoadResult.Save | SaveLoadResult.Failure); }
@@ -663,6 +721,9 @@ internal static class SharedBankNative
         [HarmonyPrefix] private static bool Prefix(SaveRoutine __instance, ref bool __result)
         {
             if (__instance.__1__state != 0 || Prepare(__instance.__4__this)) return true;
+#if ANDROID
+            ReportAndroidRejection();
+#endif
             try
             {
                 var boxed = __instance.@return;
