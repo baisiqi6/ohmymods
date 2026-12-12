@@ -719,9 +719,7 @@ public static class PatchEconomy_BankAssistants
         return index >= 0 && index < PoolSyncIds.Length ? PoolSyncIds[index] : (short)0;
     }
 
-#if !ANDROID
     internal static Action<GameObject, string> AssistantScaleApplied = null;
-#endif
     internal static void ApplyAssistantScale(GameObject actor)
     {
         if (actor == null) return;
@@ -734,9 +732,7 @@ public static class PatchEconomy_BankAssistants
             if (Prefabs[i] != null && actor.Pointer != Prefabs[i].Pointer)
             {
                 GreekScaleScope.ApplyY(actor.transform, GreekVisualScaleY[i]);
-#if !ANDROID
                 AssistantScaleApplied?.Invoke(actor, actorName);
-#endif
             }
             return;
         }

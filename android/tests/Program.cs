@@ -14,6 +14,8 @@ using OhMyMods.AndroidProbe;
 using Config = KingdomEnhancedMod.ModConfig;
 using EnemyPatch = KingdomEnhancedMod.PatchWorld_EnemyManager;
 using PlayerSpeedPolicy = KingdomEnhancedMod.PlayerSpeedPolicy;
+using RoleScaleCatalog = KingdomEnhancedMod.RoleScaleCatalog;
+using RoleScaleStore = KingdomEnhancedMod.RoleScaleStore;
 
 namespace OhMyMods.AndroidProbe.Tests;
 
@@ -170,6 +172,7 @@ internal static class Program
             MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "RoleScaleEnabled", true);
         IlInstructionReaderCases.Run(Checks.Check);
         LayoutChecks();
+        RoleScaleStoreChecks();
         GestureChecks.Run();
         MobileDiagnosticsChecks.Run();
         if (seedWallEngineer) MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "WallEngineerEnabled", true);
@@ -358,6 +361,7 @@ internal static class Program
         Checks.Check(Math.Abs(layout.Diameter - 48f) < 1e-4f, "orb visual diameter stays 48");
         Checks.Check(Math.Abs(layout.TouchSize - 72f) < 1e-4f, "orb square touch target stays 72");
         Checks.Check(!layout.Expanded, "panel starts collapsed");
+        Checks.Check(!layout.RoleScalePage, "layout starts on the root page, with role scaling closed");
         layout.Expanded = true;
         Checks.Check(layout.PanelWidth == 560f, "panel outer width is the fixed 560*scale");
         Checks.Check(layout.PanelHeight == 620f, "panel outer height is the fixed 620*scale");
@@ -365,6 +369,8 @@ internal static class Program
         // 旧固定页高表已删除：页面 bool 只路由内容，不再改变外框。
         layout.PlayerPage = true; layout.WorldPage = true; layout.GenerationPage = true;
         layout.PopulationPage = true; layout.VegetationPage = true; layout.ProfessionPage = true; layout.EconomyPage = true;
+        layout.RoleScalePage = true;
+        Checks.Check(layout.RoleScalePage, "role scale page flag can be selected");
         Checks.Check(layout.PanelWidth == 560f && layout.PanelHeight == 620f,
             "page flags never resize the fixed outer panel");
         Checks.Check(layout.HitPanel(layout.PanelX + 1f, layout.PanelY + layout.PanelHeight - 1f),
@@ -381,6 +387,8 @@ internal static class Program
             "the last card bottom is reachable at max scroll");
         layout.PlayerPage = false; layout.WorldPage = false; layout.GenerationPage = false;
         layout.PopulationPage = false; layout.VegetationPage = false; layout.ProfessionPage = false; layout.EconomyPage = false;
+        layout.RoleScalePage = false;
+        Checks.Check(!layout.RoleScalePage, "role scale page flag can be cleared");
         layout.Resize(1280f, 720f, 0f, 0f, 420f, 720f);
         Checks.Check(layout.PanelWidth <= 420f, "narrow safe area caps the panel width");
         Checks.Check(layout.NavRows == 2 && layout.NavHeight == 96f, "narrow panel reserves two 48px navigation rows");
@@ -433,6 +441,63 @@ internal static class Program
         Checks.Check(cramped.ContentX >= cramped.PanelX - 1e-3f && cramped.ContentX <= cramped.PanelX + cramped.PanelWidth + 1e-3f
             && cramped.ContentY <= cramped.PanelY + cramped.PanelHeight + 1e-3f,
             "a tiny screen keeps the viewport origin inside the outer panel");
+    }
+
+    private static void RoleScaleStoreChecks()
+    {
+        const string worker = "worker.greece", knight = "knight.medieval", deer = "animal.deer", dog = "pet.dog";
+        Checks.Check(RoleScaleCatalog.Entries.Select(entry => entry.Key).Distinct(StringComparer.Ordinal).Count()
+            == RoleScaleCatalog.Entries.Count, "role scale catalog keys are unique");
+        Checks.Check(RoleScaleCatalog.Find(worker) is { } entry && entry.IsVisible(5) && !entry.IsVisible(0)
+            && entry.DefaultForWorld(5) == 1.075f && entry.DefaultForWorld(0) == 1f,
+            "role scale catalog supplies world visibility and calibrated defaults");
+        Checks.Check(RoleScaleCatalog.Entries.Select(entry => entry.Group).Distinct().Count() == 6
+            && RoleScaleCatalog.Step == .025f, "role scale catalog covers all six groups with a 0.025 step");
+
+        var directory = Directory.CreateTempSubdirectory("ohmymods-role-scales-");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "KingdomEnhancedMod", "role-scales.v1.json");
+            var store = new RoleScaleStore(path);
+            Checks.Check(store.LoadError == null && !store.Dirty && !store.HasOverrides && !store.TryGet(worker, out _),
+                "a missing role scale file loads with all defaults");
+            Checks.Check(!store.Set("unknown", 1f) && !store.Set(worker, float.NaN) && !store.Dirty,
+                "invalid role scale writes leave the store clean");
+            Checks.Check(store.Set(worker, 1.013f) && store.TryGet(worker, out float y) && y == 1.025f
+                && !store.Set(worker, 1.024f) && store.HasOverrides && store.Dirty,
+                "role scale Set aligns to the nearest step and rejects a no-op");
+            Checks.Check(store.Set(knight, 2f) && store.TryGet(knight, out y) && y == RoleScaleCatalog.Max
+                && store.Set(deer, .1f) && store.TryGet(deer, out y) && y == RoleScaleCatalog.Min,
+                "role scale Set clamps values to both bounds");
+
+            store.Save();
+            var loaded = new RoleScaleStore(path);
+            Checks.Check(!store.Dirty && !loaded.Dirty && loaded.LoadError == null
+                && loaded.TryGet(worker, out y) && y == 1.025f
+                && loaded.TryGet(knight, out y) && y == RoleScaleCatalog.Max
+                && loaded.TryGet(deer, out y) && y == RoleScaleCatalog.Min,
+                "role scale overrides persist and reload on the same grid");
+            Checks.Check(loaded.Reset(worker) && !loaded.TryGet(worker, out _) && !loaded.Reset(worker)
+                && loaded.Dirty && loaded.HasOverrides, "reset removes only the specified role scale");
+            loaded.Save();
+            loaded = new RoleScaleStore(path);
+            Checks.Check(!loaded.TryGet(worker, out _) && loaded.TryGet(knight, out _)
+                && loaded.TryGet(deer, out _), "saving a reset preserves the other persisted overrides");
+            Checks.Check(loaded.ResetAll() && !loaded.HasOverrides && loaded.Dirty && !loaded.ResetAll(),
+                "reset all clears the remaining role scales");
+            loaded.Save();
+            Checks.Check(!loaded.Dirty && !new RoleScaleStore(path).HasOverrides,
+                "reset all persists as an empty store");
+
+            File.WriteAllText(path, "{\"summon.ghost_greece\":1.225,\"summon.ghost_archer_greece\":1.325,\"animal.deer\":0.1,\"pet.dog\":1.601}");
+            loaded = new RoleScaleStore(path);
+            Checks.Check(loaded.TryGet("summon.ghost_knight_greece", out y) && y == 1.225f
+                && loaded.TryGet("summon.ghost_archer_greece", out y) && y == 1.325f
+                && loaded.TryGet(deer, out y) && y == RoleScaleCatalog.Min
+                && loaded.TryGet(dog, out y) && y == RoleScaleCatalog.Max,
+                "role scale reload normalizes old values and preserves explicit split ghost roles");
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     private static void PetProtectionPreferenceChecks()
@@ -1313,11 +1378,13 @@ internal static class MenuChecks
             "the calendar setting lives on exactly one page (the root)");
 
         // 导航与页面路由在面板；卡片无 GUI.Button；手势/滚动走 PanelGesture 单点生产者。
-        Checks.Check(panel.Contains("NavLabels = { \"主页\", \"玩家\", \"世界\", \"职业\", \"经济\", \"植被\", \"生成\", \"人口\" }"),
-            "the panel carries eight top-level Chinese tabs in order");
+        Checks.Check(panel.Contains("NavLabels = { \"主页\", \"玩家\", \"世界\", \"职业\", \"经济\", \"植被\", \"生成\", \"人口\", \"体型\" }")
+            && panel.Contains("int cols = rows == 2 ? (NavLabels.Length + 1) / 2 : NavLabels.Length;"),
+            "the panel carries nine Chinese tabs in order, with five columns on narrow screens");
         Checks.Check(!new[] { "OpenVegetation", "OpenProfession", "OpenEconomy", "CloseVegetation", "CloseProfession", "CloseEconomy" }
             .Any(action => panel.Contains(action)), "the panel has no old nested page actions");
-        Checks.Check(panel.Contains("gesture.Begin(point.x, point.y, TryHit(point), viewport.Contains(point), 14f * current.Scale)"),
+        Checks.Check(panel.Contains("int pressed = TryHit(point);")
+            && panel.Contains("gesture.Begin(point.x, point.y, pressed, viewport.Contains(point), 14f * current.Scale)"),
             "panel taps tolerate movement below 14*scale");
         string stylesSource = File.ReadAllText(Path.Combine(androidRoot, "..", "il2cpp", "ModPanelStyles.cs"));
         Checks.Check(stylesSource.Contains("const int LabelSize = 22, TitleSize = 30, MutedSize = 17, ValueSize = 21, "
@@ -2643,12 +2710,12 @@ internal static class ArtifactChecks
             { "android/AssemblyInfo.cs", "b5a7ade914d9e157d175ae9f7d42f40bb92cb608722875de4cd025ad50e86a14" },
             { "android/CalendarSnapshot.cs", "0ece4765f9a5311707f1a9bf0d61c491846cd8e17327ac4d09773c37eb0fdb8e" },
             { "android/FloatInput.cs", "de1dfaf27d5d32334d9dc4a69b2f28523789f963698b23e3396a328e9d08d8e0" },
-            { "android/FloatLayout.cs", "6feb91aeb1d80d3dd8ccda39a2a9d72579ce11c5356cf967afcbe597d6aade3a" },
+            { "android/FloatLayout.cs", "d8c22ce2c18e6a80124c8e2d0c042b039be4bb11fe43891733d4eceb14a6f04c" },
             { "android/GlobalAliases.cs", "1285e209a5e659ba5a2358dba32113670e92a7eef11d7cf7aa9b69a323a7fee3" },
             { "android/HoldBridges.cs", "982ad14e89afc8337a9b30b51dd0ccdddbeee9b7e3a1c21acf326fdec457c916" },
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
-            { "android/MobileModPanel.cs", "c0974e74cdae685b989d743bc375648245948d3925ae871c9b02ab02d022ff0f" },
+            { "android/MobileModPanel.cs", "e3836095ec9d58e8ee012f1df5aae48079e2a6afea8300ee4c571624acf14cf7" },
             { "android/MobilePlayerMenu.cs", "417930c2c5d3d09012ce93e7d786284f2183612d4c8b6b3ba6b546b2ac663f85" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
@@ -3286,6 +3353,7 @@ internal static class ArtifactChecks
             ("Text_OnEnable_StaticBestFit", 1, false),
             ("Boat_JavelinCapacity_Patch", 1, true),
             ("PatchRoles_EgyptKnightSquad+Hooks", 18, true),
+            ("RoleScaleHooks", hasLurkerHooks ? 25 : 23, false),
         })
         {
             bool shouldRegister = !newInteropOnly || hasLurkerHooks;
@@ -3308,7 +3376,7 @@ internal static class ArtifactChecks
                 2 => OpCodes.Ldc_I4_2,
                 3 => OpCodes.Ldc_I4_3,
                 7 => OpCodes.Ldc_I4_7,
-                18 => OpCodes.Ldc_I4_S,
+                18 or 23 or 25 => OpCodes.Ldc_I4_S,
                 _ => throw new ArgumentOutOfRangeException(nameof(expectedTargets))
             };
             Checks.Check(!registrationConstructor.IsNil && constructor + 1 < instructions.Count
@@ -3459,6 +3527,7 @@ internal static class ArtifactChecks
         CheckM2PArtifact(pe, reader, probe, ownerNames);
         CheckM2U1Artifact(pe, reader, probe, probeTicker);
         CheckM2U2Artifact(pe, reader, probe, hasLurkerHooks, ownerCount);
+        CheckRoleScaleArtifact(pe, reader, probe, hasLurkerHooks);
         var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
         var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
         Checks.Check(!taxCoinFlight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(taxCoinFlight))
@@ -3842,7 +3911,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 334 : 323;
+        int expectedOwnerCount = hasLurkerHooks ? 335 : 324;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -3897,6 +3966,111 @@ internal static class ArtifactChecks
             "WorldConfigProfiles.Apply leaves the Android wallet write to the settings callback");
     }
 
+    private static void CheckRoleScaleArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe,
+        bool hasEgyptRoles)
+    {
+        const string mod = "KingdomEnhancedMod";
+        const string android = "OhMyMods.AndroidProbe";
+        var runtime = FindType(reader, mod, "RoleScaleRuntime");
+        var hooks = FindType(reader, mod, "RoleScaleHooks");
+        var menu = FindType(reader, android, "MobileRoleScaleMenu");
+        var panel = FindType(reader, android, "MobileModPanel");
+        Checks.Check(!runtime.IsNil && !hooks.IsNil && !menu.IsNil, "Android artifact links the role scale runtime, hooks and menu");
+        Checks.Check(FindType(reader, mod, "RolePortraitCache").IsNil && FindType(reader, mod, "RoleScalePanel").IsNil
+            && reader.TypeReferences.All(handle => TypeName(reader, handle) != mod + ".RolePortraitCache"),
+            "Android artifact excludes role portraits and the desktop role scale panel");
+
+        foreach (var (lifecycleMethod, runtimeMethod) in new[]
+        {
+            ("OnInitializeMelon", "Initialize"), ("OnUpdate", "Tick"), ("OnDeinitializeMelon", "OnDeinitialize")
+        })
+            Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
+                    lifecycleMethod, runtimeMethod, mod + ".RoleScaleRuntime"),
+                "Probe." + lifecycleMethod + " calls RoleScaleRuntime." + runtimeMethod);
+
+        var mailbox = FindType(reader, mod, "FarmMailboxRuntime");
+        if (!runtime.IsNil && !mailbox.IsNil)
+        {
+            var provider = reader.GetTypeDefinition(mailbox).GetFields().SingleOrDefault(handle =>
+                reader.GetString(reader.GetFieldDefinition(handle).Name) == "ScaleMultiplierProvider");
+            var initialize = reader.GetTypeDefinition(runtime).GetMethods().Single(handle =>
+                reader.GetString(reader.GetMethodDefinition(handle).Name) == "InitializeStore");
+            int address = reader.GetMethodDefinition(initialize).RelativeVirtualAddress;
+            var instructions = IlInstructionReader.Read(pe.GetMethodBody(address).GetILBytes(), "RoleScaleRuntime::InitializeStore");
+            Checks.Check(!provider.IsNil && instructions.Any(i => i.OpCode == OpCodes.Stsfld
+                    && i.OperandToken == MetadataTokens.GetToken(provider)),
+                "RoleScaleRuntime.InitializeStore assigns FarmMailboxRuntime.ScaleMultiplierProvider");
+        }
+        else Checks.Check(false, "artifact contains the runtime and mailbox to verify provider wiring");
+
+        if (!menu.IsNil)
+        {
+            var definition = reader.GetTypeDefinition(menu);
+            var members = BodyReferencedMembers(pe, reader, definition);
+            foreach (var nested in definition.GetNestedTypes())
+                members.UnionWith(BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(nested)));
+            Checks.Check(!members.Contains("UnityEngine.GUI::Button"), "MobileRoleScaleMenu uses no GUI.Button");
+            Checks.Check(!members.Any(member => member.StartsWith(mod + ".RolePortraitCache::", StringComparison.Ordinal)),
+                "MobileRoleScaleMenu uses no role portrait cache");
+            Checks.Check(!panel.IsNil && BodyCallsMethod(pe, reader, definition, "Draw", "ScaleRow", android + ".MobileModPanel")
+                && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(panel), "DrawPage", "Draw", android + ".MobileRoleScaleMenu"),
+                "MobileModPanel routes to MobileRoleScaleMenu and supplies the shared touch row");
+        }
+
+        var assistants = FindType(reader, mod, "PatchEconomy_BankAssistants");
+        if (!runtime.IsNil && !assistants.IsNil)
+        {
+            var callback = reader.GetTypeDefinition(assistants).GetFields().SingleOrDefault(handle =>
+                reader.GetString(reader.GetFieldDefinition(handle).Name) == "AssistantScaleApplied");
+            var initialize = reader.GetTypeDefinition(runtime).GetMethods().Single(handle =>
+                reader.GetString(reader.GetMethodDefinition(handle).Name) == "InitializeStore");
+            int address = reader.GetMethodDefinition(initialize).RelativeVirtualAddress;
+            var instructions = IlInstructionReader.Read(pe.GetMethodBody(address).GetILBytes(), "RoleScaleRuntime::InitializeStore");
+            Checks.Check(!callback.IsNil && instructions.Any(i => i.OpCode == OpCodes.Stsfld
+                    && i.OperandToken == MetadataTokens.GetToken(callback)),
+                "RoleScaleRuntime.InitializeStore assigns PatchEconomy_BankAssistants.AssistantScaleApplied");
+        }
+        else Checks.Check(false, "artifact contains PatchEconomy_BankAssistants to verify assistant callback wiring");
+
+        var farmCats = FindType(reader, mod, "PatchWorld_FarmCats");
+        Checks.Check(!farmCats.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(farmCats),
+                "FinishBirth", "Track", mod + ".RoleScaleRuntime"),
+            "farm cats are tracked after their final breed markers and baseline are written");
+
+        if (hooks.IsNil) return;
+        var onEnableTypes = new List<string>
+        {
+            "Worker", "Peasant", "WarriorPeasant", "Farmer", "Archer", "Pikeman", "Ninja", "Berserker",
+            "Knight", "WarriorGhostLeader", "WarriorGhost", "Banker", "Hermit", "Dog", "Cat", "Deer"
+        };
+        if (hasEgyptRoles) onEnableTypes.AddRange(new[] { "ShadufWorker", "JavelinThrower" });
+        var expectedTargets = onEnableTypes.Select(type => (type, "OnEnable")).ToHashSet();
+        expectedTargets.UnionWith(new[]
+        {
+            ("Ninja", "OnStyleSwap"), ("Ninja", "SetAnimation"), ("Ninja", "Persistent_IBehaviour_ApplyData"),
+            ("Ninja", "DeserializeFromData"), ("Archer", "ConvertToSoldier"), ("Archer", "ConvertToHunter"),
+            ("Managers", "OnLevelLoaded")
+        });
+        var targets = new Dictionary<(string Type, string Method), int>();
+        foreach (var handle in reader.GetTypeDefinition(hooks).GetMethods())
+        {
+            foreach (var attributeHandle in reader.GetMethodDefinition(handle).GetCustomAttributes())
+            {
+                var attribute = reader.GetCustomAttribute(attributeHandle);
+                if (AttributeTypeName(reader, attribute.Constructor) != "HarmonyLib.HarmonyPatch") continue;
+                var blob = reader.GetBlobReader(attribute.Value);
+                if (blob.ReadUInt16() != 1) throw new BadImageFormatException("RoleScaleHooks: invalid attribute prolog");
+                string type = blob.ReadSerializedString().Split(',')[0];
+                string method = blob.ReadSerializedString();
+                var target = (type.StartsWith("Il2Cpp.", StringComparison.Ordinal) ? type[7..] : type, method);
+                targets[target] = targets.GetValueOrDefault(target) + 1;
+            }
+        }
+        Checks.Check(expectedTargets.SetEquals(targets.Keys)
+            && targets.All(pair => pair.Value == (pair.Key.Method == "OnEnable" ? 2 : 1)),
+            "RoleScaleHooks declares exactly " + expectedTargets.Count + " unique targets with two handlers per OnEnable");
+    }
+
     private static void CheckM2F2Artifact(PEReader pe, MetadataReader reader, bool hasLurkerHooks)
     {
         const string mod = "KingdomEnhancedMod";
@@ -3929,9 +4103,9 @@ internal static class ArtifactChecks
                 method, callee, mod + "." + target), owner + "." + method + " calls " + target + "." + callee);
         }
 
-        Checks.Check(!squad.IsNil && FindType(reader, mod, "RoleScaleRuntime").IsNil
-            && !reader.TypeReferences.Any(h => TypeName(reader, h) == mod + ".RoleScaleRuntime"),
-            "Android Egypt knight squads have no RoleScaleRuntime dependency");
+        Checks.Check(!squad.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(squad),
+                "InitializeEscort", "Track", mod + ".RoleScaleRuntime"),
+            "Android Egypt knight squad initialization tracks the escort scale");
     }
 
     private static void CheckM2F1Artifact(PEReader pe, MetadataReader reader)

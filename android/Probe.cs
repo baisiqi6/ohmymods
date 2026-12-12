@@ -25,6 +25,7 @@ public sealed class Probe : MelonMod
    Il2Cpp.Wallet.InfiniteMoney=enabled;
    MelonLogger.Msg("ANDROID_MONEY_FLAG enabled="+Il2Cpp.Wallet.InfiniteMoney);
   });
+  KingdomEnhancedMod.RoleScaleRuntime.Initialize();
   KingdomEnhancedMod.ModConfig.SetArtefactCallbacks(
 #if KTC_GAME_248 || KTC_GAME_250
    static () => KingdomEnhancedMod.PatchDivine_AnubisFlail.OnSettingsChanged(null, EventArgs.Empty),
@@ -65,6 +66,7 @@ public sealed class Probe : MelonMod
 #if KTC_GAME_248 || KTC_GAME_250
    + ",egypt_javelin,egypt_knight_squad"
 #endif
+   + ",role_scale_panel"
   );
   LoggerInstance.Msg("ANDROID_REGISTRATION autoPatchDisabled="+MelonAssembly.HarmonyDontPatchAll);
   if(!MelonAssembly.HarmonyDontPatchAll)throw new InvalidOperationException("Android assembly must disable automatic patch scanning");
@@ -326,6 +328,7 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.WorldConfigProfiles.OnDeinitialize();
   KingdomEnhancedMod.KnightStylePanel.SetSectionVisible(false);
   KingdomEnhancedMod.NativeDetourHelper.AndroidCallbacksEnabled = false;
+  try { KingdomEnhancedMod.RoleScaleRuntime.OnDeinitialize(); } catch { }
   KingdomEnhancedMod.EntityUpdateDispatch.ResetForDeinitialize();
   try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { }
   // Clear platform callbacks, roster caches and transient fleet/mailbox/tax state.
@@ -361,6 +364,7 @@ public sealed class Probe : MelonMod
   try { KingdomEnhancedMod.MountIslandGemRewards.Tick(); } catch { }
   try { KingdomEnhancedMod.PatchDivine_HermesHeadwear.Tick(); } catch { }
   KingdomEnhancedMod.GreekScaleScope.Tick();
+  try { KingdomEnhancedMod.RoleScaleRuntime.Tick(); } catch { }
   // Shared coordinator remains the only AutoRestock.Tick driver.
   KingdomEnhancedMod.PatchEconomy_Banker.TickOwnedProfiles();
   KingdomEnhancedMod.BankAssistantCoordinator.TickPendingCleanup();

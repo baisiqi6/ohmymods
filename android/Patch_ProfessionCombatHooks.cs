@@ -375,6 +375,11 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.WorkerPrefabPoolWarmup_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.Worker_OnEnable_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.NpcShieldUser_RPCRegistration_Patch", throwOnError: true), expectedTargets: 1),
+#if KTC_GAME_248 || KTC_GAME_250
+            new Registration(assembly.GetType("KingdomEnhancedMod.RoleScaleHooks", throwOnError: true), expectedTargets: 25),
+#else
+            new Registration(assembly.GetType("KingdomEnhancedMod.RoleScaleHooks", throwOnError: true), expectedTargets: 23),
+#endif
         };
     }
 }

@@ -41,6 +41,7 @@
     <Compile Include="../MobilePlayerConfig.cs" />
     <Compile Include="../../il2cpp/PlayerSpeedPolicy.cs" />
     <Compile Include="../../il2cpp/CrossbowRatioPolicy.cs" />
+    <Compile Include="../../il2cpp/RoleScaleCatalog.cs" />
     <!-- Unmodified production source, linked read-only: the enemy prefix math runs against the
          host doubles in EnemyStubs.cs (Harmony attributes / Mathf / EnemyManager / Wave /
          KingdomEnhancedPlugin bridge), not against the game. -->

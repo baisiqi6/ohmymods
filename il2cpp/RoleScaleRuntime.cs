@@ -1,9 +1,10 @@
-#if !ANDROID
 using System;
 using System.Collections.Generic;
 using System.IO;
 using HarmonyLib;
+#if BIE
 using BepInEx.Configuration;
+#endif
 using UnityEngine;
 
 namespace KingdomEnhancedMod;
@@ -39,14 +40,70 @@ internal static class RoleScaleRuntime
     private static int _nextCountFrame, _nextPruneFrame, _nextSaveFrame;
     private static bool _loggedNativeFailure, _loggedSaveFailure;
 
+#if BIE
     internal static void Initialize(ConfigFile config)
     {
         string directory = Path.GetDirectoryName(Path.GetFullPath(config.ConfigFilePath));
-        _store = new RoleScaleStore(Path.Combine(directory, RoleScaleStore.FileName));
+        InitializeStore(directory);
+    }
+#endif
+
+#if ANDROID
+    internal static void Initialize() =>
+        InitializeStore(Path.Combine(ModDataPaths.ConfigPath, "KingdomEnhancedMod"), "role-scales.v1.json");
+
+    internal static void OnDeinitialize()
+    {
+        PatchRoles_KnightStyle.KnightScaleApplied -= TrackKnightStyle;
+        PatchRoles_KnightStyle.FollowerScaleApplied = null;
+        PatchEconomy_BankAssistants.AssistantScaleApplied = null;
+        CrossbowmanLifecycle.RoleScaleChanged = null;
+        PatchRoles_Crossbowman.SquadCrossbowChanged = null;
+        HeroArcherVisuals.RoleScaleChanged = null;
+        MusketeerVisuals.RoleScaleChanged = null;
+        HeavyShieldRuntime.RoleScaleChanged = null;
+        HeroArcherMotion.ScaleMultiplierProvider = null;
+        MusketeerAtlas.ScaleMultiplierProvider = null;
+        CoinCourierVisuals.ScaleMultiplierProvider = null;
+        FarmMailboxRuntime.ScaleMultiplierProvider = null;
+        HeavyShieldActorVisuals.ScaleMultiplierProvider = null;
+        _courierViewAlive = null;
+
+        try
+        {
+            if (SavePending) Save();
+        }
+        finally
+        {
+            foreach (Unit unit in Units.Values)
+            {
+                if (!unit.OverrideApplied) continue;
+                try
+                {
+                    if (Il2CppFastRead.IsLive(unit.Target) && Il2CppFastRead.InstanceId(unit.Target) == unit.Id)
+                        GreekScaleScope.ClearCustomRoleY(unit.Target);
+                }
+                catch (Exception e) { ReportNativeFailure(e); }
+            }
+            Units.Clear();
+            Retired.Clear();
+            Counts.Clear();
+            LiveDefaults.Clear();
+            _store = null;
+            _nextCountFrame = _nextPruneFrame = _nextSaveFrame = 0;
+            _loggedNativeFailure = _loggedSaveFailure = false;
+        }
+    }
+#endif
+
+    private static void InitializeStore(string directory, string fileName = RoleScaleStore.FileName)
+    {
+        _store = new RoleScaleStore(Path.Combine(directory, fileName));
         if (_store.LoadError != null)
             KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[RoleScales] Load failed: " + _store.LoadError.Message);
 
-        PatchRoles_KnightStyle.KnightScaleApplied = TrackKnightStyle;
+        PatchRoles_KnightStyle.KnightScaleApplied -= TrackKnightStyle;
+        PatchRoles_KnightStyle.KnightScaleApplied += TrackKnightStyle;
         PatchRoles_KnightStyle.FollowerScaleApplied = TrackArcher;
         PatchEconomy_BankAssistants.AssistantScaleApplied = TrackAssistant;
         CrossbowmanLifecycle.RoleScaleChanged = TrackArcher;
@@ -153,6 +210,7 @@ internal static class RoleScaleRuntime
         return Counts.TryGetValue(key, out int count) ? count : 0;
     }
 
+#if !ANDROID
     internal static bool TryGetSampleSprite(string key, out Sprite sprite, out bool confirmedStanding)
     {
         const int poseCandidates = 8;
@@ -187,6 +245,7 @@ internal static class RoleScaleRuntime
         }
         return sprite != null;
     }
+#endif
 
     internal static float DefaultY(RoleScaleEntry entry, int biome) =>
         LiveDefaults.TryGetValue(entry.Key, out float y) ? y : entry.DefaultForWorld(biome);
@@ -375,7 +434,11 @@ internal static class RoleScaleRuntime
         string style = ResolvedStyle(archer._knight);
         if (style != null)
         {
+#if ANDROID
+            if (PatchRoles_NorseSquad.TryGetNorseArcherIdentity(archer, out bool isNorse) && isNorse) style = "norse";
+#else
             if (PatchRoles_NorseSquad.IsNorseArcherInstance(archer)) style = "norse";
+#endif
             return RoleScaleCatalog.Find(VariantKey("follower", style));
         }
         if (biome < 0 && previous?.Key.StartsWith("archer.", StringComparison.Ordinal) == true) return previous;
@@ -417,7 +480,12 @@ internal static class RoleScaleRuntime
         if (HasMarker(name, "egypt")) return "pet.cat_egypt";
         if (HasMarker(name, "norse")) return "pet.cat_norse";
 
+#if ANDROID
+        SpriteRenderer sr = root.GetComponent<SpriteRenderer>() ?? root.GetComponentInChildren<SpriteRenderer>();
+        Sprite sprite = Il2CppFastRead.IsLive(sr) ? sr.sprite : null;
+#else
         Sprite sprite = RolePortraitCache.FindSprite(root, live: true);
+#endif
         name = Il2CppFastRead.IsLive(sprite) ? sprite.name : null;
         if (HasMarker(name, "egypt")) return "pet.cat_egypt";
         if (HasMarker(name, "norse")) return "pet.cat_norse";
@@ -635,4 +703,3 @@ internal static class RoleScaleHooks
     [HarmonyPostfix, HarmonyPriority(Priority.Last)]
     private static void WorldLoaded() => RoleScaleRuntime.RefreshWorld();
 }
-#endif
