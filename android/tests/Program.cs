@@ -13,6 +13,7 @@ using System.Threading;
 using OhMyMods.AndroidProbe;
 using Config = KingdomEnhancedMod.ModConfig;
 using EnemyPatch = KingdomEnhancedMod.PatchWorld_EnemyManager;
+using PlayerSpeedPolicy = KingdomEnhancedMod.PlayerSpeedPolicy;
 
 namespace OhMyMods.AndroidProbe.Tests;
 
@@ -60,6 +61,7 @@ internal static class Program
     {
         if (args.Length == 1 && (ProfessionPreferenceChecks.RunCoinCourierSeedCase(args[0])
             || ProfessionPreferenceChecks.RunHermesHeadwearSeedCase(args[0])
+            || ProfessionPreferenceChecks.RunSpeedSeedCase(args[0])
             || ProfessionPreferenceChecks.RunSidedRestockSeedCase(args[0])))
             return Checks.Failed == 0 ? 0 : 1;
         Console.WriteLine("AdapterTests: FloatLayout / ModConfig-MelonPreferences / enemy prefix math / artifact metadata");
@@ -172,6 +174,7 @@ internal static class Program
         MobileDiagnosticsChecks.Run();
         if (seedWallEngineer) MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "WallEngineerEnabled", true);
         ConfigChecks(seededSpeed, seededEnemyCount, seededEnemyTimeline, oldCfg, seedFastBuild, seededCooldown, seedBoat, seededMap, seededStaffCooldown, seedForest, seedRoleScale);
+        PlayerSpeedPolicyChecks();
         PetProtectionPreferenceChecks();
         CombatParameterPreferenceChecks();
         RoleScalePreferenceChecks(seedRoleScale);
@@ -201,6 +204,28 @@ internal static class Program
             ArtifactChecks.Run(Path.GetFullPath(artifactArgs[0]));
         Console.WriteLine("adapter tests: " + Checks.Passed + " passed / " + Checks.Failed + " failed");
         return Checks.Failed == 0 ? 0 : 1;
+    }
+
+    private static void PlayerSpeedPolicyChecks()
+    {
+        Checks.Check(PlayerSpeedPolicy.ScaleSpeed(4.5f, 5f) == 22.5f, "fast mounts retain speeds below 25");
+        Checks.Check(PlayerSpeedPolicy.ScaleSpeed(6f, 5f) == 25f, "scaled speed is capped at 25");
+        Checks.Check(PlayerSpeedPolicy.ScaleSpeed(30f, 1f) == 30f, "1.0x leaves native speed untouched");
+
+        var mover = new IntPtr(1);
+        var otherMover = new IntPtr(2);
+        float directional = PlayerSpeedPolicy.ScaleSpeedWithDirection(mover, 4f, 1.5f, out var outer);
+        Checks.Check(directional == 6f && PlayerSpeedPolicy.ScaleSpeedSingle(mover, directional, 1.5f) == 6f,
+            "the inner single-argument call does not scale the same Mover twice");
+        Checks.Check(PlayerSpeedPolicy.ScaleSpeedSingle(otherMover, 4f, 1.5f) == 6f,
+            "a different Mover still scales during the directional call");
+        var inner = PlayerSpeedPolicy.EnterDirCall(otherMover);
+        PlayerSpeedPolicy.ExitDirCall(inner);
+        Checks.Check(PlayerSpeedPolicy.IsInDirCall(mover) && !PlayerSpeedPolicy.IsInDirCall(otherMover),
+            "exiting a nested scope restores the previous Mover");
+        PlayerSpeedPolicy.ExitDirCall(outer);
+        Checks.Check(PlayerSpeedPolicy.ScaleSpeedSingle(mover, 4f, 1.5f) == 6f,
+            "the next independent call scales after the directional scope is closed");
     }
 
     private static bool TryFlag(string arg, string flag, out string value)
@@ -565,7 +590,7 @@ internal static class Program
         bool seeded = seededSpeed.HasValue || seededEnemyCount.HasValue || seededEnemyTimeline.HasValue || oldCfg || seededFastBuild || seededCooldown.HasValue || seededBoat || seededMap.HasValue || seededStaffCooldown.HasValue || seedForest || seedRoleScale;
         if (seeded)
         {
-            int expectedSpeed = seededSpeed.HasValue ? Math.Clamp(seededSpeed.Value, 1, 5) : (oldCfg ? 3 : 1);
+            float expectedSpeed = seededSpeed.HasValue ? Math.Clamp(seededSpeed.Value, 1f, 5f) : (oldCfg ? 3f : 1f);
             Checks.Check(Config.SpeedMultiplier.Value == expectedSpeed, "load boundary yields speed " + expectedSpeed + "x");
             Checks.Check(Config.EnemyCountMultiplier.Value == expectedEnemyCount,
                 "EnemyCountMultiplier is " + Describe(expectedEnemyCount) + "x after the load boundary");
@@ -592,7 +617,7 @@ internal static class Program
             Checks.Check(Config.MapSizeMultiplier.Value == expectedMap,
                 "MapSizeMultiplier is " + Describe(expectedMap) + "x after the load boundary (1..5 clamp, non-finite fallback 1)");
             Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 1, "load-boundary clamps add no saves beyond sided migration");
-            Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_SETTINGS_READY category=OhMyMods.Android speed=" + expectedSpeed
+            Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_SETTINGS_READY category=OhMyMods.Android speed=" + expectedSpeed.ToString("0.0", CultureInfo.InvariantCulture)
                 + " stamina=" + oldCfg + " hold=" + oldCfg + " petGuard=False crownSlowdown=False knightRecruitRange=False roleScaleNextLaunch=" + seedRoleScale + " wallEngineers=" + Config.WallEngineerEnabled.Value + " worldLayoutNextLaunch=" + Config.WorldLayoutEnabled.Value + " towerSpots=" + Config.TowerSpotMultiplier.Value + " wallSpots=" + Config.WallSpotMultiplier.Value + " calendar=" + oldCfg
                 + " enemyCount=" + expectedEnemyCount + " growth=" + expectedEnemyTimeline + " money=False cats=False fastBuild=" + expectedFastBuild
                 + " cooldown=" + expectedCooldown + " boat=" + expectedBoat + " map=" + expectedMap
@@ -661,7 +686,7 @@ internal static class Program
             return;
         }
 
-        Checks.Check(Config.SpeedMultiplier.Value == 1, "speed multiplier defaults to 1x");
+        Checks.Check(Config.SpeedMultiplier.Value == 1f, "speed multiplier defaults to 1.0x");
         Checks.Check(Config.EnemyCountMultiplier.Value == 1f && Config.EnemyTimelineSpeed.Value == 1f, "enemy multipliers default to 1x");
         Checks.Check(Config.SteedCooldownMultiplier.Value == 1f, "steed cooldown multiplier defaults to 1x");
         Checks.Check(Config.StaffCooldownMultiplier.Value == 1f, "staff base cooldown multiplier defaults to 1x");
@@ -676,7 +701,7 @@ internal static class Program
             && !Config.FastForestRecedeEnabled.Value
             && !Config.DeerPopulationEnabled.Value
             && !Config.DenseThicketsEnabled.Value && !Config.NightDepartureEnabled.Value, "qol switches, InfiniteMoney, FarmCats, FastBuild, BoatCapacity, FastForestRecede, DeerPopulation and DenseThickets default OFF");
-        Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_SETTINGS_READY category=OhMyMods.Android speed=1 stamina=False hold=False petGuard=False crownSlowdown=False knightRecruitRange=False roleScaleNextLaunch=False wallEngineers=" + Config.WallEngineerEnabled.Value + " worldLayoutNextLaunch=" + Config.WorldLayoutEnabled.Value + " towerSpots=" + Config.TowerSpotMultiplier.Value + " wallSpots=" + Config.WallSpotMultiplier.Value + " calendar=False enemyCount=1 growth=1 money=False cats=False fastBuild=False cooldown=1 boat=False map=1 staff=1 forestRecede=False deerPopulation=False denseThickets=False nightDeparture=False"
+        Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_SETTINGS_READY category=OhMyMods.Android speed=1.0 stamina=False hold=False petGuard=False crownSlowdown=False knightRecruitRange=False roleScaleNextLaunch=False wallEngineers=" + Config.WallEngineerEnabled.Value + " worldLayoutNextLaunch=" + Config.WorldLayoutEnabled.Value + " towerSpots=" + Config.TowerSpotMultiplier.Value + " wallSpots=" + Config.WallSpotMultiplier.Value + " calendar=False enemyCount=1 growth=1 money=False cats=False fastBuild=False cooldown=1 boat=False map=1 staff=1 forestRecede=False deerPopulation=False denseThickets=False nightDeparture=False"
             + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
             + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled
             + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True",
@@ -697,15 +722,15 @@ internal static class Program
         Checks.Check(Config.InfiniteSteedStamina.Value, "ToggleStamina turns it ON");
         Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "ToggleStamina saves exactly once");
 
-        for (int next = 2; next <= 5; next++)
+        foreach (float next in new[] { 1.5f, 2f, 2.5f, 3f, 3.5f, 4f, 4.5f, 5f, 1f })
         {
             Config.CycleSpeed();
-            Checks.Check(Config.SpeedMultiplier.Value == next, "CycleSpeed advances to " + next + "x");
-            Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "CycleSpeed to " + next + "x saves exactly once");
+            string display = next.ToString("0.0", CultureInfo.InvariantCulture);
+            Checks.Check(Config.SpeedMultiplier.Value == next, "CycleSpeed advances to " + display + "x");
+            Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "CycleSpeed to " + display + "x saves exactly once");
+            Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_PLAYER_SPEED multiplier=" + display,
+                "CycleSpeed logs the new one-decimal multiplier");
         }
-        Config.CycleSpeed();
-        Checks.Check(Config.SpeedMultiplier.Value == 1, "CycleSpeed wraps back to 1x");
-        Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "CycleSpeed wrap saves exactly once");
 
         Config.ToggleMoney();
         Checks.Check(Config.InfiniteMoney.Value, "ToggleMoney turns it ON");
@@ -837,7 +862,7 @@ internal static class Program
         }
 
         Checks.Check(applied.Count == 3, "the InfiniteMoney seam fires only at Initialize and the two toggles (no subscription or per-frame write)");
-        Checks.Check(saves - initialSaves == 70, "seventy switch actions produced seventy saves");
+        Checks.Check(saves - initialSaves == 74, "seventy-four setting actions produced seventy-four saves");
     }
 
     private static float ExpectedMultiplier(float seeded)
@@ -1022,8 +1047,8 @@ internal static class ProbeChecks
         Checks.Check(source.Contains("public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset();"), "wall Reset uses the actual injected component exit");
         Checks.Check(!source.Contains("LogHookCounts(populationApply)"), "combined Apply handlers are logged once after complete wall registration");
         Checks.Check(source.Contains("version=0.0.30 gameplay_features=")
-            && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel\""),
-            "probe appends knight_style_panel to the existing 0.0.30 feature list");
+            && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel,world_config_profiles\""),
+            "probe appends world_config_profiles to the existing 0.0.30 feature list");
         string[] wallHandlers = { "LoadScopePatch", "ApplyToScenePatch", "AddWorkerPatch", "RemoveWorkerPatch", "AddWallPatch", "DestroyWallPatch", "ReplaceWallPatch", "WallDisablePatch", "WallUnsafePatch", "WallDamagePatch", "KingdomDisablePatch", "ShouldFleePatch", "WorkerDisablePatch" };
         foreach (string handler in wallHandlers)
             Checks.Check(source.Split("typeof(KingdomEnhancedMod.WallEngineersPatches." + handler + ")").Length - 1 == 1, "wall handler bound once: " + handler);
@@ -1618,6 +1643,7 @@ internal static class ArtifactChecks
         using var pe = new PEReader(stream);
         var reader = pe.GetMetadataReader();
         CheckMobileDiagnosticsArtifact(pe, reader);
+        CheckPlayerSpeedArtifact(pe, reader);
 
         bool dontPatchAll = false;
         string targetFramework = null;
@@ -2407,6 +2433,18 @@ internal static class ArtifactChecks
 
     private static void CheckMobileDiagnosticsArtifact(PEReader pe, MetadataReader reader)
     {
+        const string android = "OhMyMods.AndroidProbe";
+        var probe = FindType(reader, android, "Probe");
+        foreach (var (entryPoint, diagnosticsMethod) in new[]
+        {
+            ("OnInitializeMelon", "Initialize"),
+            ("OnUpdate", "OnUpdate"),
+            ("OnDeinitializeMelon", "Shutdown")
+        })
+            Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
+                    entryPoint, diagnosticsMethod, android + ".MobileDiagnostics"),
+                $"Probe.{entryPoint} calls MobileDiagnostics.{diagnosticsMethod}");
+
         var shop = FindType(reader, "KingdomEnhancedMod", "ShopV2Art");
         int matchingSetters = 0;
         if (!shop.IsNil)
@@ -2472,6 +2510,90 @@ internal static class ArtifactChecks
     }
 
     // SHA-256 pins cover the listed Android-owned sources. Shared behavior is checked above.
+    private static void CheckPlayerSpeedArtifact(PEReader pe, MetadataReader reader)
+    {
+        const string mod = "KingdomEnhancedMod";
+        const string policy = mod + ".PlayerSpeedPolicy";
+        const string android = "OhMyMods.AndroidProbe";
+        var moverPatch = FindType(reader, mod, "PatchWorld_Mover");
+        Checks.Check(!moverPatch.IsNil && !FindType(reader, mod, "PlayerSpeedPolicy").IsNil,
+            "Android artifact links PatchWorld_Mover and PlayerSpeedPolicy");
+        foreach (var (patch, policyMethod) in new[]
+        {
+            ("SetSpeed_Prefix", "IsInDirCall"),
+            ("SetSpeedDir_Prefix", "EnterDirCall"),
+            ("SetSpeedDir_Finalizer", "ExitDirCall"),
+            ("ScalePlayerSpeed", "EffectiveMultiplier"),
+            ("ScalePlayerSpeed", "ClampScaledSpeed")
+        })
+            Checks.Check(!moverPatch.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(moverPatch),
+                patch, policyMethod, policy), $"PatchWorld_Mover.{patch} calls PlayerSpeedPolicy.{policyMethod}");
+        foreach (string prefix in new[] { "SetSpeed_Prefix", "SetSpeedDir_Prefix" })
+            Checks.Check(!moverPatch.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(moverPatch),
+                prefix, "ScalePlayerSpeed", mod + ".PatchWorld_Mover"), $"PatchWorld_Mover.{prefix} calls the shared Android scaler");
+
+        var probe = FindType(reader, android, "Probe");
+        var initialize = probe.IsNil ? default : reader.GetTypeDefinition(probe).GetMethods().FirstOrDefault(handle =>
+            reader.GetString(reader.GetMethodDefinition(handle).Name) == "OnInitializeMelon");
+        Checks.Check(!initialize.IsNil, "Probe contains the speed hook installer");
+        if (initialize.IsNil) return;
+
+        var body = pe.GetMethodBody(reader.GetMethodDefinition(initialize).RelativeVirtualAddress);
+        var instructions = IlInstructionReader.Read(body.GetILBytes(), "Probe.OnInitializeMelon");
+        var overloads = Enumerable.Range(0, instructions.Count).Where(i => StringOperand(instructions[i]) == "SetSpeed").ToArray();
+        Checks.Check(overloads.Length == 2, "Probe resolves exactly two SetSpeed overloads");
+        Checks.Check(!instructions.Any(i => StringOperand(i) == "SetSpeedToGoal")
+            && !BodyCallsTarget(pe, reader, reader.GetTypeDefinition(probe), "OnInitializeMelon", "Il2Cpp.Mover", "SetSpeedToGoal"),
+            "Probe does not hook SetSpeedToGoal");
+        if (overloads.Length != 2) return;
+
+        CheckRegistration(overloads[0], new[] { "System.Single" }, "SetSpeed_Prefix", null);
+        CheckRegistration(overloads[1], new[] { "System.Single", "System.Int32" }, "SetSpeedDir_Prefix", "SetSpeedDir_Finalizer");
+
+        void CheckRegistration(int start, string[] parameterTypes, string prefix, string finalizer)
+        {
+            string name = "Mover.SetSpeed(" + string.Join(", ", parameterTypes) + ")";
+            int resolve = instructions.FindIndex(start, i => Calls(i, "HarmonyLib.AccessTools", "Method"));
+            int patch = resolve < 0 ? -1 : instructions.FindIndex(resolve + 1, i => Calls(i, "HarmonyLib.Harmony", "Patch"));
+            string[] types = resolve < 0 ? Array.Empty<string>() : instructions.GetRange(start, resolve - start)
+                .Where(i => i.OpCode == OpCodes.Ldtoken).Select(i => TypeName(reader, MetadataTokens.EntityHandle(i.OperandToken))).ToArray();
+            Checks.Check(start >= 2 && instructions[start - 2].OpCode == OpCodes.Ldtoken
+                && TypeName(reader, MetadataTokens.EntityHandle(instructions[start - 2].OperandToken)) == "Il2Cpp.Mover"
+                && types.SequenceEqual(parameterTypes), "Probe resolves " + name);
+
+            bool registered = false;
+            if (patch >= 0)
+            {
+                var arguments = instructions.GetRange(resolve + 1, patch - resolve - 1);
+                var constructors = Enumerable.Range(0, arguments.Count)
+                    .Where(i => arguments[i].OpCode == OpCodes.Newobj && Calls(arguments[i], "HarmonyLib.HarmonyMethod", ".ctor"))
+                    .ToArray();
+                var handlerNames = arguments.Select(StringOperand).Where(value => value != null && value.StartsWith("SetSpeed", StringComparison.Ordinal));
+                // Harmony.Patch takes prefix, postfix, transpiler, then finalizer after the original method.
+                registered = finalizer == null
+                    ? constructors.Length == 1 && handlerNames.SequenceEqual(new[] { prefix })
+                        && arguments.Skip(constructors[0] + 1).Count(i => i.OpCode == OpCodes.Ldnull) >= 3
+                    : constructors.Length == 2 && handlerNames.SequenceEqual(new[] { prefix, finalizer })
+                        && constructors[1] > constructors[0] + 2
+                        && arguments[constructors[0] + 1].OpCode == OpCodes.Ldnull
+                        && arguments[constructors[0] + 2].OpCode == OpCodes.Ldnull;
+            }
+            Checks.Check(registered, "Probe registers the expected prefix and finalizer for " + name);
+        }
+
+        string StringOperand(IlInstruction instruction) => instruction.OpCode == OpCodes.Ldstr
+            ? reader.GetUserString(MetadataTokens.UserStringHandle(instruction.OperandToken & 0x00FFFFFF)) : null;
+
+        bool Calls(IlInstruction instruction, string owner, string name)
+        {
+            if (!IlInstructionReader.IsCallOrCallvirtOrNewobj(instruction)) return false;
+            var target = MetadataTokens.EntityHandle(instruction.OperandToken);
+            if (target.Kind != HandleKind.MemberReference) return false;
+            var reference = reader.GetMemberReference((MemberReferenceHandle)target);
+            return reader.GetString(reference.Name) == name && TypeName(reader, reference.Parent) == owner;
+        }
+    }
+
     private static readonly string[] FrozenSources =
     {
         "android/AndroidCoroutine.cs",
@@ -2526,8 +2648,8 @@ internal static class ArtifactChecks
             { "android/HoldBridges.cs", "982ad14e89afc8337a9b30b51dd0ccdddbeee9b7e3a1c21acf326fdec457c916" },
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
-            { "android/MobileModPanel.cs", "69cccea5171f5632559f695d5e86ab219138ccf8690e5b69bf38b1c9c76a1188" },
-            { "android/MobilePlayerMenu.cs", "96ed3bc708f9df97e83fb117bbf7ed4f66409ef1b747317ff8cab6aa25d9179a" },
+            { "android/MobileModPanel.cs", "c0974e74cdae685b989d743bc375648245948d3925ae871c9b02ab02d022ff0f" },
+            { "android/MobilePlayerMenu.cs", "417930c2c5d3d09012ce93e7d786284f2183612d4c8b6b3ba6b546b2ac663f85" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "76fcfa9a2201e9ef86ec9945e4a5d2f6d5478c3d5c774c873630c20d4eeb8c2e" },
@@ -2539,11 +2661,11 @@ internal static class ArtifactChecks
             { "android/PatchRide_InfiniteStamina.cs", "02a27e7c21d865596e23db3cdfe405dafb8c9e95f303e45481b24a5f72b280fc" },
             { "android/PatchRide_SteedCooldown.cs", "b29cfe6d93af38e0d49e33dc4254c501a7b5ee8c664ecf473ec499cadc01eb52" },
             { "android/PatchWorld_BoatCapacity.cs", "3addaeaf8a4e1672bf1727e56e5b38efd242894c2bb1310937e0d923a435cc57" },
-            { "android/PatchWorld_Mover.cs", "278414cb21ba169e1ca3e32aaca610e7dfd1a5d1ba5695ad7ab3b8d53f62788e" },
+            { "android/PatchWorld_Mover.cs", "61e1f50f231342a9788af2282b04292e150ea6cf8ab9045adcc5c21af1fbfbb7" },
             { "android/TouchClaims.cs", "ff41eb50d02792ff8da8d62ed4f4a7c18a3d7ce3eb07d4ce79859c93f5fb140a" },
             { "android/tests/MelonLoggerStub.cs", "1fdb85df4e39b15f2910ecb636be3512bf3d5359f7baee52a6df54c835f4e4c7" },
             { "android/tests/EconomyMenuChecks.cs", "fda177ff824833d8410fbf9b5c9c4764111a042c94e6a7e30ac2908ae7ec9916" },
-            { "android/tests/MelonPreferencesStub.cs", "43cb64d622d4b1827aff0229902a732d209b188400f628d088fde099337e38d2" },
+            { "android/tests/MelonPreferencesStub.cs", "edc8807a38e79673fb251e90f9a8c7c92ffae3b8f6c50f761c552b4abe27ae50" },
             { "android/tests/population-android/Stubs.cs", "4acd6fd0dd282c1c2bb51bad36dbda1d53e343cfedd203941efce39923c75cf7" },
             { "android/tests/population-android/Program.cs", "99b2f857fbdd6aed635def5db2a601d87b5ec7ed3377c68e67a710a02412a667" },
             { "android/PatchUI_MobileCalendarHud.cs", "bd2de1b93492901e8cad72af54c370361cee5f3b29e695c3c1721484247f7086" },
@@ -2957,6 +3079,11 @@ internal static class ArtifactChecks
             ("EntityUpdateDispatch+MoverWorldBoundary", 1, false),
             ("EntityUpdateDispatch+KnightUpdate", 1, false),
             ("EntityUpdateDispatch+ArcherCacheBoundary", 1, false),
+            ("WorldConfigProfiles_PoolManager_Init_Patch", 1, false),
+            ("WorldConfigProfiles_CampaignSaveData_ApplyToScene_Patch", 1, false),
+            ("WorldConfigProfiles_Level_GenerateInternal_Patch", 1, false),
+            ("WorldConfigProfiles_Managers_OnLevelLoaded_Patch", 1, false),
+            ("WorldConfigProfiles_Managers_PrepareUnload_Patch", 1, false),
             ("HeavyShieldStealerIntent", 1, false),
             ("HeavyShieldStealerTrigger", 1, false),
             ("HeavyShieldBanner+ActivateObserver", 1, false),
@@ -3330,7 +3457,8 @@ internal static class ArtifactChecks
         CheckM2H1Artifact(pe, reader, probeTicker);
         CheckM2H2Artifact(pe, reader, probe, probeTicker, hasLurkerHooks, ownerNames);
         CheckM2PArtifact(pe, reader, probe, ownerNames);
-        CheckM2U1Artifact(pe, reader, probe, probeTicker, hasLurkerHooks, ownerCount);
+        CheckM2U1Artifact(pe, reader, probe, probeTicker);
+        CheckM2U2Artifact(pe, reader, probe, hasLurkerHooks, ownerCount);
         var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
         var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
         Checks.Check(!taxCoinFlight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(taxCoinFlight))
@@ -3663,7 +3791,7 @@ internal static class ArtifactChecks
     }
 
     private static void CheckM2U1Artifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe,
-        TypeDefinitionHandle probeTicker, bool hasLurkerHooks, int ownerCount)
+        TypeDefinitionHandle probeTicker)
     {
         const string mod = "KingdomEnhancedMod";
         const string android = "OhMyMods.AndroidProbe";
@@ -3707,10 +3835,66 @@ internal static class ArtifactChecks
                 Checks.Check(!members.Contains("UnityEngine.GUI::" + member),
                     "MobileKnightStyleSection avoids direct GUI." + member + " calls");
         }
+    }
 
-        int expectedOwnerCount = hasLurkerHooks ? 329 : 318;
+    private static void CheckM2U2Artifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe,
+        bool hasLurkerHooks, int ownerCount)
+    {
+        const string mod = "KingdomEnhancedMod";
+        const string profilesType = mod + ".WorldConfigProfiles";
+        int expectedOwnerCount = hasLurkerHooks ? 334 : 323;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
+
+        var profiles = FindType(reader, mod, "WorldConfigProfiles");
+        Checks.Check(!profiles.IsNil, "Android artifact links WorldConfigProfiles");
+        Checks.Check(!FindType(reader, mod, "WorldConfigProfileStore").IsNil, "Android artifact links WorldConfigProfileStore");
+
+        foreach (var (type, method) in new[]
+        {
+            ("PoolManager", "Init"),
+            ("CampaignSaveData", "ApplyToScene"),
+            ("Level", "GenerateInternal"),
+            ("Managers", "OnLevelLoaded"),
+            ("Managers", "PrepareUnload")
+        })
+        {
+            var owner = FindType(reader, mod, $"WorldConfigProfiles_{type}_{method}_Patch");
+            bool exactTarget = !owner.IsNil && reader.GetTypeDefinition(owner).GetCustomAttributes().Any(handle =>
+            {
+                var attribute = reader.GetCustomAttribute(handle);
+                if (AttributeTypeName(reader, attribute.Constructor) != "HarmonyLib.HarmonyPatch") return false;
+                var blob = reader.GetBlobReader(attribute.Value);
+                return blob.ReadUInt16() == 1
+                    && blob.ReadSerializedString()?.StartsWith("Il2Cpp." + type + ",", StringComparison.Ordinal) == true
+                    && blob.ReadSerializedString() == method;
+            });
+            Checks.Check(exactTarget, $"Android WorldConfigProfiles owner targets {type}.{method}");
+        }
+
+        foreach (var (entryPoint, profileMethod) in new[]
+        {
+            ("OnInitializeMelon", "Initialize"),
+            ("OnUpdate", "Tick"),
+            ("OnDeinitializeMelon", "OnDeinitialize")
+        })
+            Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
+                    entryPoint, profileMethod, profilesType),
+                $"Probe.{entryPoint} calls WorldConfigProfiles.{profileMethod}");
+
+        var panel = FindType(reader, "OhMyMods.AndroidProbe", "MobileModPanel");
+        Checks.Check(!panel.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(panel),
+                "DrawRoot", "get_PanelSubtitleText", profilesType),
+            "MobileModPanel.DrawRoot reads WorldConfigProfiles.PanelSubtitleText");
+        Checks.Check(!profiles.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(profiles),
+                "Initialize", "get_ConfigPath", mod + ".ModDataPaths"),
+            "WorldConfigProfiles.Initialize uses ModDataPaths.ConfigPath");
+        Checks.Check(!profiles.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(profiles),
+                "Apply", "NotifyProfileApplied", mod + ".ModConfig"),
+            "WorldConfigProfiles.Apply notifies Android settings callbacks");
+        Checks.Check(!profiles.IsNil && !BodyCallsTarget(pe, reader, reader.GetTypeDefinition(profiles),
+                "Apply", "Il2Cpp.Wallet", "set_InfiniteMoney"),
+            "WorldConfigProfiles.Apply leaves the Android wallet write to the settings callback");
     }
 
     private static void CheckM2F2Artifact(PEReader pe, MetadataReader reader, bool hasLurkerHooks)

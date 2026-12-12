@@ -19,10 +19,19 @@ namespace MelonLoader
 
         internal static bool TryGetSeed<T>(string category, string entry, out T value)
         {
-            if (Seeds.TryGetValue(category + "/" + entry, out object stored) && stored is T typed)
+            if (Seeds.TryGetValue(category + "/" + entry, out object stored))
             {
-                value = typed;
-                return true;
+                if (stored is T typed)
+                {
+                    value = typed;
+                    return true;
+                }
+                // Tomlet loads numeric TOML values into a float preference, including legacy integers.
+                if (typeof(T) == typeof(float) && stored is int or long or double)
+                {
+                    value = (T)(object)System.Convert.ToSingle(stored);
+                    return true;
+                }
             }
             value = default;
             return false;

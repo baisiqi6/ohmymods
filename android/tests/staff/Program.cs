@@ -62,6 +62,7 @@ internal static class Program
         ExternalSameValueWrite();
         NanAppliedValue();
         StaffCooldownMenuRow();
+        PlayerSpeedMenuRow();
 
         Console.WriteLine("staff tests: " + StaffChecks.Passed + " passed / " + StaffChecks.Failed + " failed");
         return StaffChecks.Failed == 0 ? 0 : 1;
@@ -392,6 +393,39 @@ internal static class Program
         panel.Steps.Clear();
         MobilePlayerMenu.Draw(panel, 320f, 1f);
         StaffChecks.Check(panel.Steps.Find(row => row.Title == title).Value == "0.8x", "the staff row shows 0.8x after the tap");
+    }
+
+    private static void PlayerSpeedMenuRow()
+    {
+        const string title = "君主移动速度";
+        CultureInfo previousCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+            var panel = new MobileModPanel();
+            Config.SpeedMultiplier.Value = 1f;
+            int saves = MelonPreferencesStub.SaveCalls;
+            MobilePlayerMenu.Draw(panel, 320f, 1f);
+            var speed = panel.Steps.Find(row => row.Title == title);
+            StaffChecks.Check(speed.Value == "1.0x" && speed.Help == "移动时生效（0.5 倍步进）。" && speed.Tap != null,
+                "the speed row shows the invariant multiplier and half-step help");
+            StaffChecks.Check(MelonPreferencesStub.SaveCalls == saves, "drawing the speed row leaves preferences alone");
+
+            speed.Tap?.Invoke();
+            StaffChecks.Check(Config.SpeedMultiplier.Value == 1.5f && MelonPreferencesStub.SaveCalls == saves + 1,
+                "tapping the speed row advances one half step and saves once");
+            StaffChecks.Check(MelonLogger.LastMessage == "ANDROID_PLAYER_SPEED multiplier=1.5",
+                "the speed log uses a decimal point in a comma-decimal locale");
+
+            panel.Steps.Clear();
+            MobilePlayerMenu.Draw(panel, 320f, 1f);
+            StaffChecks.Check(panel.Steps.Find(row => row.Title == title).Value == "1.5x",
+                "the speed row shows the new invariant multiplier");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previousCulture;
+        }
     }
 
     private sealed class ThrowingToStringException : Exception

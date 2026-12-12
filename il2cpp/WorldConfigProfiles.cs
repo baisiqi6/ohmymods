@@ -6,6 +6,8 @@ using System.Reflection;
 using System.Text.Json;
 #if BIE
 using BepInEx.Configuration;
+#endif
+#if BIE || ANDROID
 using HarmonyLib;
 #endif
 
@@ -454,13 +456,21 @@ internal static partial class WorldConfigProfiles
         => inWorldContext && rawBiomeIndex >= 0 ? rawBiomeIndex : NoActiveBiome;
 }
 
-#if BIE
+#if BIE || ANDROID
 internal static partial class WorldConfigProfiles
 {
+#if BIE
     private static ConfigFile _config;
+#endif
     private static WorldConfigProfileStore _store;
     private static int _activeBiome = NoActiveBiome;
+#if BIE
     private static bool _applyingProfile, _globalAutoSave, _saveFailureLogged, _syncFailureLogged;
+#else
+    private static bool _applyingProfile, _saveFailureLogged, _syncFailureLogged, _androidSaveFailureLogged;
+    private static bool _initialized;
+    private static WorldConfigSnapshot _lastWorldSnapshot;
+#endif
     private static bool _inGameplayLoad, _mainSceneCached, _mainSceneActive;
     private static int _mainSceneCheckedFrame;
     private static (IntPtr Managers, IntPtr World, IntPtr Game, int SceneHandle) _mainSceneSource;
@@ -470,6 +480,7 @@ internal static partial class WorldConfigProfiles
     internal static bool IsGreeceOnlyBlocked => IsGreeceOnlyBlockedForBiome(_activeBiome);
     internal static bool IsEgyptOnlyBlocked => IsEgyptOnlyBlockedForBiome(_activeBiome);
 
+#if BIE
     internal static void Initialize(ConfigFile config)
     {
         try
@@ -485,6 +496,42 @@ internal static partial class WorldConfigProfiles
             KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[WorldProfiles] Initialization failed: " + ex.Message);
         }
     }
+#endif
+#if ANDROID
+    internal static void Initialize()
+    {
+        try
+        {
+            _store = new WorldConfigProfileStore(Path.Combine(ModDataPaths.ConfigPath,
+                "KingdomEnhancedMod", "world-profiles.v1.json"));
+            _initialized = true;
+            ModConfig.SaveInterceptor = TryHandleAndroidSave;
+        }
+        catch (Exception ex)
+        {
+            _initialized = false;
+            ModConfig.SaveInterceptor = null;
+            KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[WorldProfiles] Initialization failed: " + ex.Message);
+        }
+    }
+
+    internal static void OnDeinitialize()
+    {
+        ModConfig.SaveInterceptor = null;
+        try
+        {
+            if (_activeBiome >= 0) Apply(_globalDefaults, notifySideEffects: true);
+        }
+        finally
+        {
+            _activeBiome = NoActiveBiome;
+            _inGameplayLoad = false;
+            _mainSceneCached = false;
+            _initialized = false;
+            PanelSubtitleText = FormatPanelSubtitle(NoActiveBiome);
+        }
+    }
+#endif
 
     internal static void OnPrepareUnload()
     {
@@ -494,6 +541,9 @@ internal static partial class WorldConfigProfiles
 
     internal static void SyncNow(bool fromGameplayLoad = false)
     {
+#if ANDROID
+        if (!_initialized) return;
+#endif
         // A profile failure must never abort the native loading operation.
         try
         {
@@ -566,7 +616,11 @@ internal static partial class WorldConfigProfiles
 
     private static void Tick(bool fromGameplayLoad)
     {
+#if ANDROID
+        if (!_initialized || _applyingProfile) return;
+#else
         if (_config == null || _applyingProfile) return;
+#endif
         bool inWorld = IsInWorldContext(fromGameplayLoad);
         int rawBiome = NoActiveBiome;
         if (inWorld)
@@ -585,8 +639,12 @@ internal static partial class WorldConfigProfiles
         if (biome < 0)
         {
             if (_activeBiome == NoActiveBiome) return;
+#if ANDROID
+            Apply(_globalDefaults, notifySideEffects: true);
+#else
             Apply(_globalDefaults);
             _config.SaveOnConfigSet = _globalAutoSave;
+#endif
             _activeBiome = NoActiveBiome;
             PanelSubtitleText = FormatPanelSubtitle(NoActiveBiome);
             return;
@@ -596,20 +654,30 @@ internal static partial class WorldConfigProfiles
         if (enteringWorld)
         {
             _globalDefaults = Capture();
+#if BIE
             _globalAutoSave = _config.SaveOnConfigSet;
+#endif
         }
 
         var snapshot = _store.GetOrCreate(biome, out bool created);
         if (created) SaveStore();
+#if ANDROID
+        // The Android session switch is outside MelonPreferences and is never controlled by JSON.
+        snapshot.Enabled = true;
+        Apply(snapshot, notifySideEffects: true);
+        _lastWorldSnapshot = snapshot;
+#else
         Apply(snapshot);
         // BepInEx saves all live entries before it raises SettingChanged. While a
         // profile owns those entries, writes go to JSON instead of the global cfg.
         if (enteringWorld) _config.SaveOnConfigSet = false;
+#endif
         _activeBiome = biome;
         PanelSubtitleText = FormatPanelSubtitle(biome);
         KingdomEnhancedPlugin.Instance?.LogSource.LogInfo($"[WorldProfiles] Active: {BiomeKey(biome)}");
     }
 
+#if BIE
     private static void OnConfigSettingChanged(object sender, SettingChangedEventArgs e)
     {
         if (_applyingProfile || _activeBiome < 0 || IsGlobalSetting(e.ChangedSetting))
@@ -660,6 +728,47 @@ internal static partial class WorldConfigProfiles
         var entry = global.Bind(live.Definition, (T)live.DefaultValue, live.Description);
         if (IsGlobalSetting(live)) entry.Value = live.Value;
     }
+#endif
+#if ANDROID
+    private static bool TryHandleAndroidSave(MelonLoader.MelonPreferences_Category category)
+    {
+        if (_applyingProfile || _activeBiome < 0) return false;
+
+        try
+        {
+            var raw = Capture();
+            var clean = WorldConfigPresets.SanitizeForBiome(raw, _activeBiome);
+            if (!raw.Equals(clean)) Apply(clean, notifySideEffects: true);
+
+            if (!raw.Equals(_lastWorldSnapshot))
+            {
+                _lastWorldSnapshot = clean;
+                if (_store.Update(_activeBiome, clean)) SaveStore();
+                return true;
+            }
+
+            // MelonPreferences writes the entire category. Swap in the global values for that write.
+            try
+            {
+                Apply(_globalDefaults, notifySideEffects: false);
+                category?.SaveToFile(false);
+            }
+            finally
+            {
+                Apply(clean, notifySideEffects: false);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_androidSaveFailureLogged)
+            {
+                _androidSaveFailureLogged = true;
+                MelonLoader.MelonLogger.Warning("[WorldProfiles] Could not save Android settings: " + ex.Message);
+            }
+        }
+        return true;
+    }
+#endif
 
     private static void SaveStore()
     {
@@ -674,7 +783,11 @@ internal static partial class WorldConfigProfiles
 
     private static WorldConfigSnapshot Capture() => new()
     {
+#if ANDROID
+        Enabled = true,
+#else
         Enabled = ModConfig.Enabled.Value,
+#endif
         InfiniteMoney = ModConfig.InfiniteMoney.Value,
         NativeGemChestBonus = ModConfig.NativeGemChestBonus.Value,
         InfiniteSteedStamina = ModConfig.InfiniteSteedStamina.Value,
@@ -746,6 +859,7 @@ internal static partial class WorldConfigProfiles
         AutoRestockFireTowerAmmoRightTarget = ModConfig.AutoRestockFireTowerAmmoRightTarget.Value,
     };
 
+#if BIE
     private static void Apply(WorldConfigSnapshot profile)
     {
         bool saveOnConfigSet = _config.SaveOnConfigSet;
@@ -754,6 +868,13 @@ internal static partial class WorldConfigProfiles
         {
             _config.SaveOnConfigSet = false;
             ModConfig.Enabled.Value = profile.Enabled;
+#else
+    private static void Apply(WorldConfigSnapshot profile, bool notifySideEffects = true)
+    {
+        _applyingProfile = true;
+        try
+        {
+#endif
             ModConfig.InfiniteMoney.Value = profile.InfiniteMoney;
             ModConfig.NativeGemChestBonus.Value = profile.NativeGemChestBonus;
             ModConfig.InfiniteSteedStamina.Value = profile.InfiniteSteedStamina;
@@ -823,12 +944,18 @@ internal static partial class WorldConfigProfiles
             ModConfig.AutoRestockCatapultBarrelsRightTarget.Value = profile.AutoRestockCatapultBarrelsRightTarget;
             ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value = profile.AutoRestockFireTowerAmmoLeftTarget;
             ModConfig.AutoRestockFireTowerAmmoRightTarget.Value = profile.AutoRestockFireTowerAmmoRightTarget;
+#if ANDROID
+            if (notifySideEffects) ModConfig.NotifyProfileApplied();
+#else
             try { Wallet.InfiniteMoney = ModConfig.InfiniteMoney.Value; }
             catch (Exception) { /* Wallet may not be ready during early world loading. */ }
+#endif
         }
         finally
         {
+#if BIE
             _config.SaveOnConfigSet = saveOnConfigSet;
+#endif
             _applyingProfile = false;
         }
     }
