@@ -8,12 +8,13 @@ internal static class NinetyDurabilityCompatibility
         int checks = 0;
         void Check(bool ok, string name) { checks++; if (!ok) throw new Exception("ninety durability: " + name); }
 
-        Check(HeavyShieldSaveSchema.Version == 5 && HeavyShieldSaveSchema.MaxDurability == 90
+        Check(HeavyShieldSaveSchema.Version == 6 && HeavyShieldSaveSchema.MaxDurability == 90
+            && HeavyShieldSaveSchema.CampaignUnlockVersion == 5
             && HeavyShieldSaveSchema.FortyMaxDurability == 40
             && HeavyShieldSaveSchema.FingerprintVersion == 3
             && HeavyShieldSaveSchema.Key == "KEM.HeavyShield.Campaigns.v1",
-            "schema 5 keeps the authority key and fingerprint version");
-        Check(new HeavyShieldSaveDocument().Version == 5
+            "schema 6 keeps the authority key and fingerprint version");
+        Check(new HeavyShieldSaveDocument().Version == 6
             && new HeavyShieldSavedClaim().Durability == 90,
             "fresh documents and claims default to ninety");
 
@@ -25,8 +26,8 @@ internal static class NinetyDurabilityCompatibility
             string raw = input.ToJsonString();
             Check(HeavyShieldSaveCodec.TryParse(raw, out var parsed, out _), "source accepted " + row);
             var claim = parsed.Campaigns[0].Islands[0].Claims[0];
-            Check(parsed.Version == 5 && claim.Durability == row.Item3, "scaled exactly once " + row);
-            Check(HeavyShieldSaveCodec.TrySerialize(parsed, out var saved, out _), "serialized v5 " + row);
+            Check(parsed.Version == 6 && claim.Durability == row.Item3, "scaled exactly once " + row);
+            Check(HeavyShieldSaveCodec.TrySerialize(parsed, out var saved, out _), "serialized v6 " + row);
             Check(HeavyShieldSaveCodec.TryParse(saved, out var again, out _)
                 && again.Campaigns[0].Islands[0].Claims[0].Durability == row.Item3, "reparse never amplifies " + row);
         }
@@ -47,7 +48,7 @@ internal static class NinetyDurabilityCompatibility
         quarantine["campaigns"][0]["islands"][0]["claims"][0]["pendingBreak"] = true;
         quarantine["campaigns"][0]["islands"][0]["claims"][0]["retirementUnknown"] = true;
         Check(HeavyShieldSaveCodec.TryParse(quarantine.ToJsonString(), out var quarantined, out _)
-            && quarantined.Version == 5
+            && quarantined.Version == 6
             && quarantined.Campaigns[0].Islands[0].Claims[0].Durability == 45
             && quarantined.Campaigns[0].Islands[0].Claims[0].PendingBreak
             && quarantined.Campaigns[0].Islands[0].Claims[0].RetirementUnknown,
@@ -68,7 +69,7 @@ internal static class NinetyDurabilityCompatibility
             "explicit zero remains a pending break");
         Check(!new HeavyShieldBlockPolicy().Restore(90, true, false),
             "full durability with pending break remains invalid");
-        Console.WriteLine($"PASS schema5 ninety durability compatibility: {checks} checks");
+        Console.WriteLine($"PASS schema 6 ninety durability compatibility: {checks} checks");
     }
 
     private static JsonObject Fixture(int version, int durability) => new()

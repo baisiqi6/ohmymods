@@ -500,7 +500,7 @@ internal static class HeavyShieldPersistence
             var owner = _global;
             if (s == null || owner == null || owner.Closed || exactIsland == null
                 || exactIsland.land < 0) return scope;
-            if (s.Claims.Count != 0 || s.Pending.Count != 0 || s.Completed.Count != 0)
+            if (HasLivePaidEvidence(s))
                 owner.PaidEvidence.Add(s.Guid);
             if (s.Pending.Count != 0)
             { scope.Session = s; scope.Conflict = true; Freeze(s); return scope; }
@@ -515,7 +515,7 @@ internal static class HeavyShieldPersistence
             string hash = HeavyShieldSaveCodec.SnapshotHash(s.Guid, s.Challenge, s.Land, raw);
             string canonicalHash = HeavyShieldSnapshotFingerprint.Hash(s.Guid, s.Challenge, s.Land, raw);
             var result = ResolveBoundIsland(owner, s, hash, canonicalHash, exactIsland, raw,
-                out var campaign, out var saved, out var sourcePhase);
+                out var saved, out var sourcePhase);
             scope.SourcePhase = sourcePhase;
 
             scope.Saved = saved;
@@ -527,18 +527,17 @@ internal static class HeavyShieldPersistence
                 scope.Conflict = true; s.Unknown = true;
                 // Keep the newest proven paid occupancy even when this load
                 // cannot bind it. Mismatch must never become an empty shop.
-                if (campaign != null)
+                if (saved != null)
                 {
-                    s.MoldReceipt = campaign.MoldReceipt;
-                    s.LeftExtraReceipt = campaign.LeftExtraReceipt;
-                    s.RightExtraReceipt = campaign.RightExtraReceipt;
+                    s.MoldReceipt = saved.MoldReceipt;
+                    s.LeftExtraReceipt = saved.LeftExtraReceipt;
+                    s.RightExtraReceipt = saved.RightExtraReceipt;
                 }
-                if (s.Claims.Count == 0 && campaign != null)
+                if (s.Claims.Count == 0 && saved != null)
                 {
-                    s.Quota.BeginVerifiedRestore(campaign?.MoldReceipt != null,
-                        campaign?.LeftExtraReceipt != null, campaign?.RightExtraReceipt != null);
-                    if (saved != null)
-                        foreach (var claim in saved.Claims) HeavyShieldIdentity.RestoreUnboundClaim(claim);
+                    s.Quota.BeginVerifiedRestore(saved.MoldReceipt != null,
+                        saved.LeftExtraReceipt != null, saved.RightExtraReceipt != null);
+                    foreach (var claim in saved.Claims) HeavyShieldIdentity.RestoreUnboundClaim(claim);
                     s.Quota.FinishVerifiedRestore(false);
                 }
                 return scope;
@@ -548,19 +547,16 @@ internal static class HeavyShieldPersistence
                     if (claim.Phase is HeavyShieldSavedClaimPhase.PaidToolUnresolved
                         or HeavyShieldSavedClaimPhase.SoldierUnresolved)
                         scope.Conflict = true;
-            if (campaign != null)
-            {
-                s.MoldReceipt = campaign.MoldReceipt;
-                s.LeftExtraReceipt = campaign.LeftExtraReceipt;
-                s.RightExtraReceipt = campaign.RightExtraReceipt;
-            }
+            s.MoldReceipt = saved?.MoldReceipt;
+            s.LeftExtraReceipt = saved?.LeftExtraReceipt;
+            s.RightExtraReceipt = saved?.RightExtraReceipt;
             if (!s.Quota.BeginVerifiedRestore(s.MoldReceipt != null,
                     s.LeftExtraReceipt != null, s.RightExtraReceipt != null))
             { scope.Conflict = true; return scope; }
-            if (campaign != null)
+            if (saved != null)
             {
-                foreach (var receipt in new[] { campaign.MoldReceipt, campaign.LeftExtraReceipt,
-                             campaign.RightExtraReceipt })
+                foreach (var receipt in new[] { saved.MoldReceipt, saved.LeftExtraReceipt,
+                             saved.RightExtraReceipt })
                     if (receipt != null && (!Guid.TryParseExact(receipt, "D", out var id)
                         || !s.Quota.TryRestoreSpentReceipt(id))) scope.Conflict = true;
             }
@@ -889,16 +885,7 @@ internal static class HeavyShieldPersistence
             HeavyShieldIdentity.Session next = BuildIslandSession(s, scope.Slot);
             next.World = scope.World;
             if (scope.Slot > 0 && island.land == 0) next.GenerationIsland = scope.Island;
-            var entitlement = FindCampaign(owner.Prepared, s.Guid)
-                ?? (owner.LoadedByNative.TryGetValue(s.Campaign, out var nativeRecord) ? nativeRecord : null);
-            if (entitlement != null)
-            {
-                next.MoldReceipt = entitlement.MoldReceipt;
-                next.LeftExtraReceipt = entitlement.LeftExtraReceipt;
-                next.RightExtraReceipt = entitlement.RightExtraReceipt;
-            }
-            if (!next.Quota.BeginVerifiedRestore(next.MoldReceipt != null,
-                    next.LeftExtraReceipt != null, next.RightExtraReceipt != null)
+            if (!next.Quota.BeginVerifiedRestore(false, false, false)
                 || !next.Quota.FinishVerifiedRestore(true)) { s.Unknown = true; return; }
             // Verified generation success point: a provably unpaid campaign now
             // registers its other already-visited baselines before the first Gem.
@@ -907,6 +894,7 @@ internal static class HeavyShieldPersistence
             { s.Unknown = true; return; }
             try { owner.Sessions[s.Campaign] = next; HeavyShieldIdentity.Install(next); }
             catch { owner.Closed = true; FreezeAll(owner); return; }
+            if (HasLivePaidEvidence(s)) owner.PaidEvidence.Add(s.Guid);
             next.Unknown = false;
             next.Phase = HeavyShieldIdentityPhase.Allocated;
         }
@@ -1009,6 +997,8 @@ internal static class HeavyShieldPersistence
                 owner.OriginalRaw = raw;
                 owner.ExpectedRaw = raw;
                 owner.Staged = Clone(owner.Loaded);
+                if (owner.Staged == null)
+                { owner.Closed = true; owner.KeyRead = HeavyShieldNativeKeyRead.Failed; return; }
             }
             else owner.Staged = new HeavyShieldSaveDocument();
             SyncCampaigns(loaded, initial: true);
@@ -1056,9 +1046,6 @@ internal static class HeavyShieldPersistence
                 Challenge = loaded.currentChallenge,
                 Phase = saved == null ? HeavyShieldIdentityPhase.Allocated
                     : HeavyShieldIdentityPhase.Staged,
-                MoldReceipt = saved?.MoldReceipt,
-                LeftExtraReceipt = saved?.LeftExtraReceipt,
-                RightExtraReceipt = saved?.RightExtraReceipt,
             };
             owner.Sessions[native.Pointer] = session;
 
@@ -1082,8 +1069,6 @@ internal static class HeavyShieldPersistence
             OwnerGeneration = old.OwnerGeneration, Slot = old.Slot,
             Guid = old.Guid, Challenge = old.Challenge, Land = land,
             World = WorldKey(), Phase = old.Phase,
-            MoldReceipt = old.MoldReceipt, LeftExtraReceipt = old.LeftExtraReceipt,
-            RightExtraReceipt = old.RightExtraReceipt,
         };
 
     private static HeavyShieldIdentity.Session ReplaceIslandSession(GlobalBinding owner,
@@ -1114,9 +1099,7 @@ internal static class HeavyShieldPersistence
             draft.Campaigns.Add(campaign);
         }
         campaign.Slot = s.Slot;
-        campaign.MoldReceipt = s.MoldReceipt;
-        campaign.LeftExtraReceipt = s.LeftExtraReceipt;
-        campaign.RightExtraReceipt = s.RightExtraReceipt;
+        campaign.MoldReceipt = campaign.LeftExtraReceipt = campaign.RightExtraReceipt = null;
         HeavyShieldSavedIsland island = null;
         foreach (var row in campaign.Islands)
             if (row.Challenge == s.Challenge && row.Land == s.Land) { island = row; break; }
@@ -1125,6 +1108,9 @@ internal static class HeavyShieldPersistence
             island = new HeavyShieldSavedIsland { Challenge = s.Challenge, Land = s.Land };
             campaign.Islands.Add(island);
         }
+        island.MoldReceipt = s.MoldReceipt;
+        island.LeftExtraReceipt = s.LeftExtraReceipt;
+        island.RightExtraReceipt = s.RightExtraReceipt;
         island.SnapshotHash = hash;
         island.HashKind = HeavyShieldSnapshotFingerprint.CanonicalKind;
         island.Claims.Clear();
@@ -1263,10 +1249,10 @@ internal static class HeavyShieldPersistence
     // only a matching successfully prepared version can restore as Staged.
     private static HeavyShieldSnapshotResolution ResolveBoundIsland(GlobalBinding owner,
         HeavyShieldIdentity.Session s, string hash, string canonicalHash, IslandSaveData exactIsland,
-        string raw, out HeavyShieldSavedCampaign campaign, out HeavyShieldSavedIsland island,
+        string raw, out HeavyShieldSavedIsland island,
         out HeavyShieldIdentityPhase sourcePhase)
     {
-        campaign = FindCampaign(owner.Prepared, s.Guid);
+        var campaign = FindCampaign(owner.Prepared, s.Guid);
         island = null;
         sourcePhase = HeavyShieldIdentityPhase.Unavailable;
         bool pending = CampaignRestorePending(s);
@@ -1284,10 +1270,7 @@ internal static class HeavyShieldPersistence
             island = FindIsland(campaign, s.Challenge, s.Land);
         else if (owner.LoadedByNative.TryGetValue(s.Campaign, out var native)
             && native.Guid == s.Guid)
-        {
-            campaign ??= native;
             island = FindIsland(native, s.Challenge, s.Land);
-        }
         try
         {
             var prefs = GlobalSaveData._loaded?.prefs;
@@ -1344,13 +1327,16 @@ internal static class HeavyShieldPersistence
 
     private static bool CanProveNeverPaid(GlobalBinding owner, HeavyShieldIdentity.Session s)
     {
-        if (owner == null || s == null) return false;
-        if (s.MoldReceipt != null || s.LeftExtraReceipt != null || s.RightExtraReceipt != null) return false;
+        if (owner == null || s == null || HasLivePaidEvidence(s)) return false;
         if (PurchaseRecorded(FindCampaign(owner.Loaded, s.Guid))) return false;
         if (PurchaseRecorded(FindCampaign(owner.Prepared, s.Guid))) return false;
         if (PurchaseRecorded(FindCampaign(owner.Staged, s.Guid))) return false;
         return !PurchaseRecorded(LoadedCopy(owner, s));
     }
+
+    private static bool HasLivePaidEvidence(HeavyShieldIdentity.Session s)
+        => s.Claims.Count != 0 || s.Pending.Count != 0 || s.Completed.Count != 0
+           || s.MoldReceipt != null || s.LeftExtraReceipt != null || s.RightExtraReceipt != null;
 
     private static bool PurchaseRecorded(HeavyShieldSavedCampaign campaign)
     {
@@ -1359,7 +1345,8 @@ internal static class HeavyShieldPersistence
             || campaign.RightExtraReceipt != null) return true;
         if (campaign.Islands != null)
             foreach (var island in campaign.Islands)
-                if (island != null && island.Claims != null && island.Claims.Count != 0) return true;
+                if (island != null && (island.MoldReceipt != null || island.LeftExtraReceipt != null
+                    || island.RightExtraReceipt != null || island.Claims?.Count > 0)) return true;
         return false;
     }
 
@@ -1611,7 +1598,8 @@ internal static class HeavyShieldPersistence
             if (s.StageFault || s.CaptureFaultRecoverable
                 || s.Pending.Count != 0 || s.Completed.Count != 0) return false;
             // An explicit legitimate paid record belongs to the original rules.
-            if (!CanProveNeverPaid(owner, s) || owner.PaidEvidence.Contains(s.Guid)) return true;
+            if (!CanProveNeverPaid(owner, s) || !CanProveNeverPaid(owner, origin)
+                || owner.PaidEvidence.Contains(s.Guid)) return true;
             if (s.Claims.Count != 0 || CampaignRestorePending(s)) return false;
             var copies = CampaignCopies(owner, s);
             bool allowLegacyUpgrade = owner.KeyRead == HeavyShieldNativeKeyRead.Present
@@ -1678,6 +1666,8 @@ internal static class HeavyShieldPersistence
                     if (!allowUnpaidLegacyUpgrade
                         || existing.HashKind != HeavyShieldSnapshotFingerprint.LegacyKind
                         || existing.Claims == null || existing.Claims.Count != 0
+                        || existing.MoldReceipt != null || existing.LeftExtraReceipt != null
+                        || existing.RightExtraReceipt != null
                         || existing.SnapshotHash != row.PreviousHash) return false;
                     existing.SnapshotHash = row.SnapshotHash;
                     existing.HashKind = HeavyShieldSnapshotFingerprint.CanonicalKind;

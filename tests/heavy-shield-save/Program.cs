@@ -2,6 +2,7 @@ using KingdomEnhancedMod;
 
 FortyDurabilityCompatibility.Run();
 NinetyDurabilityCompatibility.Run();
+PerIslandUnlockCompatibility.Run();
 
 int checks = 0;
 void Check(bool value, string name) { checks++; if (!value) throw new Exception(name); }
@@ -10,13 +11,13 @@ string campaignGuid = HeavyShieldSaveCodec.NewGuid();
 string oldHash = HeavyShieldSaveCodec.SnapshotHash(campaignGuid, 0, 1, "{\"objects\":[]}")!;
 string newHash = HeavyShieldSaveCodec.SnapshotHash(campaignGuid, 0, 1, "{\"objects\":[1]}")!;
 var document = new HeavyShieldSaveDocument();
-var campaign = new HeavyShieldSavedCampaign
+var campaign = new HeavyShieldSavedCampaign { Slot = 0, Guid = campaignGuid };
+var island = new HeavyShieldSavedIsland
 {
-    Slot = 0, Guid = campaignGuid,
+    Challenge = 0, Land = 1, SnapshotHash = oldHash,
     MoldReceipt = HeavyShieldSaveCodec.NewGuid(),
     LeftExtraReceipt = HeavyShieldSaveCodec.NewGuid(),
 };
-var island = new HeavyShieldSavedIsland { Challenge = 0, Land = 1, SnapshotHash = oldHash };
 campaign.Islands.Add(island);
 document.Campaigns.Add(campaign);
 Check(HeavyShieldSaveCodec.TrySerialize(document, out var json, out _), "empty island serializes");
@@ -86,22 +87,23 @@ island.Claims.RemoveAt(1);
 island.Claims[0].Durability = 91;
 Check(!HeavyShieldSaveCodec.TrySerialize(document, out _, out _), "invalid durability rejected");
 island.Claims[0].Durability = 1;
-campaign.RightExtraReceipt = campaign.LeftExtraReceipt;
+island.RightExtraReceipt = island.LeftExtraReceipt;
 Check(!HeavyShieldSaveCodec.TrySerialize(document, out _, out _), "gem receipt cannot buy both sides");
-campaign.RightExtraReceipt = null;
+island.RightExtraReceipt = null;
 
 var otherGuid = HeavyShieldSaveCodec.NewGuid();
 var other = new HeavyShieldSavedCampaign { Slot = 1, Guid = otherGuid };
+other.Islands.Add(new() { Challenge = 0, Land = 1, SnapshotHash = newHash });
 document.Campaigns.Add(other);
 Check(HeavyShieldSaveCodec.TryReconcileStaged(document,
         new Dictionary<string, int> { [campaignGuid] = 1, [otherGuid] = 0 }, out var reordered)
     && reordered.Campaigns[0].Slot == 1 && reordered.Campaigns[1].Slot == 0
-    && reordered.Campaigns[0].MoldReceipt == campaign.MoldReceipt,
+    && reordered.Campaigns[0].Islands[0].MoldReceipt == island.MoldReceipt,
     "native object survival reorders slots without transferring entitlements");
 Check(HeavyShieldSaveCodec.TryReconcileStaged(document,
         new Dictionary<string, int> { [otherGuid] = 0 }, out var afterDelete)
     && afterDelete.Campaigns.Count == 1 && afterDelete.Campaigns[0].Guid == otherGuid
-    && afterDelete.Campaigns[0].MoldReceipt == null,
+    && afterDelete.Campaigns[0].Islands[0].MoldReceipt == null,
     "deleted campaign vanishes and new occupant of slot cannot inherit gem rights");
 
 Console.WriteLine($"PASS heavy-shield native payload: {checks} checks");

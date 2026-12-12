@@ -131,7 +131,7 @@ internal static class R2Regression
         var pending = Setup(); EmptyLoad(pending.Island); Unlock(); var bow = Bow();
         pending.Island.Json = "{\"land\":0,\"rev\":2,\"paid\":1}";
         pending.Island.objects.Add(new() { Pointer = Ptr(), uniqueID = "pending" }); Stage(pending.Island, bow.Persistent, "pending");
-        NewIsland(pending.Campaign); Check(HeavyShieldIdentity.GetQuotaView().MoldUnlocked && HeavyShieldIdentity.GetQuotaView().LeftOccupied == 0, "new island keeps campaign mold and independent quota");
+        NewIsland(pending.Campaign); Check(!HeavyShieldIdentity.GetQuotaView().MoldUnlocked && HeavyShieldIdentity.GetQuotaView().LeftOccupied == 0, "new island starts locked with independent quota");
         Switch(pending.Campaign, pending.Island); var re = Reload(pending.Island, "pending", false);
         Check(HeavyShieldIdentity.TryGetPaidBow(re.Tool, out _) && HeavyShieldIdentity.GetQuotaView().ShopOccupied && HeavyShieldIdentity.GetQuotaView().LeftOccupied == 1, "same Global latest Staged paid Bow returns with occupied seat");
         Check(HeavyShieldIdentity.Current.Phase == HeavyShieldIdentityPhase.Staged && !HeavyShieldIdentity.GetQuotaView().Unknown, "same process stage provenance is Staged and verified");
@@ -323,6 +323,7 @@ internal static class R2Regression
         checks = failures = 0;
         var whole = Setup(); EmptyLoad(whole.Island); Unlock(); Stage(whole.Island); NewIsland(whole.Campaign);
         var island1 = whole.Campaign.CurrentIsland;
+        Unlock();
         Require(HeavyShieldIdentity.TryReservePurchase(HeavyShieldPurchaseKind.ExtraRight, out var extra)
             && HeavyShieldIdentity.CompleteGemPayment(extra) == HeavyShieldCommitResult.Applied, "cross-island extra paid");
         Stage(island1, prepare: false);
@@ -330,33 +331,61 @@ internal static class R2Regression
             && !HeavyShieldIdentity.GetQuotaView().Ready && HeavyShieldIdentity.GetQuotaView().Unknown
             && HeavyShieldIdentity.StatusText.Contains("等待保存完成"), "unprepared campaign stage closes every A quote/status advertisement surface");
         Check(HeavyShieldSaveCodec.TryParse(whole.Global.prefs.SerializedContents[HeavyShieldSaveSchema.Key], out var oldCopy, out _)
-            && oldCopy.Campaigns[0].RightExtraReceipt == null, "native copied campaign has not published island1 extra receipt");
+            && oldCopy.Campaigns[0].Islands.Single(i => i.Land == 1).RightExtraReceipt == null,
+            "native copied campaign has not published island1 extra receipt");
         Switch(whole.Campaign, whole.Island); EmptyLoad(whole.Island);
-        Check(HeavyShieldIdentity.GetQuotaView().Unknown && HeavyShieldIdentity.GetQuotaView().RightExtra
-            && HeavyShieldIdentity.Current.RightExtraReceipt == extra.Receipt.ToString("D")
+        Check(HeavyShieldIdentity.GetQuotaView().Unknown && !HeavyShieldIdentity.GetQuotaView().RightExtra
+            && HeavyShieldIdentity.Current.RightExtraReceipt == null
             && !HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ExtraRight)
             && !HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ShieldRight),
-            "old island version cannot publish newer campaign entitlement or advertise a second charge");
+            "unprepared island1 extra quarantines island0 without transferring the receipt or opening a quote");
         // Whole native Prepare is allowed from island1 even while the installed
         // A restore session was quarantined for island0.
         Switch(whole.Campaign, island1); Prepare(whole.Global.prefs);
         Switch(whole.Campaign, whole.Island); EmptyLoad(whole.Island);
+        Check(!HeavyShieldIdentity.GetQuotaView().Unknown && !HeavyShieldIdentity.GetQuotaView().RightExtra
+            && HeavyShieldIdentity.GetQuotaView().RightLimit == 1
+            && HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ExtraRight),
+            "whole Prepare clears island0 quarantine and preserves its original one-seat quota");
+        Switch(whole.Campaign, island1); EmptyLoad(island1);
         Check(!HeavyShieldIdentity.GetQuotaView().Unknown && HeavyShieldIdentity.GetQuotaView().RightExtra
             && HeavyShieldIdentity.GetQuotaView().RightLimit == 2
+            && HeavyShieldIdentity.Current.RightExtraReceipt == extra.Receipt.ToString("D")
             && !HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ExtraRight),
-            "normal whole Prepare from island1 publishes immutable campaign rights then restores island0 without second fee");
+            "whole Prepare publishes island1's paid extra and prevents a second fee there");
+        Switch(whole.Campaign, whole.Island); EmptyLoad(whole.Island);
         for (int epoch = 0; epoch < 3; epoch++)
         {
             whole.Island.Json = $"{{\"land\":0,\"epoch\":{epoch}}}"; Stage(whole.Island);
             Switch(whole.Campaign, island1); EmptyLoad(island1);
+            Check(!HeavyShieldIdentity.GetQuotaView().Unknown && HeavyShieldIdentity.GetQuotaView().RightLimit == 2,
+                $"island1 keeps its paid limit across stage revisions epoch{epoch}");
             island1.Json = $"{{\"land\":1,\"epoch\":{epoch}}}"; Stage(island1);
             Switch(whole.Campaign, whole.Island); EmptyLoad(whole.Island);
-            Check(!HeavyShieldIdentity.GetQuotaView().Unknown && HeavyShieldIdentity.GetQuotaView().RightLimit == 2,
+            Check(!HeavyShieldIdentity.GetQuotaView().Unknown && HeavyShieldIdentity.GetQuotaView().RightLimit == 1,
                 $"different per-island stage revisions converge after normal whole Prepare epoch{epoch}");
         }
 
+        var same = Setup(); EmptyLoad(same.Island); Unlock(); Stage(same.Island);
+        Require(HeavyShieldIdentity.TryReservePurchase(HeavyShieldPurchaseKind.ExtraRight, out var sameExtra)
+            && HeavyShieldIdentity.CompleteGemPayment(sameExtra) == HeavyShieldCommitResult.Applied,
+            "same-island extra paid");
+        Stage(same.Island, prepare: false);
+        Switch(same.Campaign, same.Island); EmptyLoad(same.Island);
+        Check(HeavyShieldIdentity.GetQuotaView().Unknown && HeavyShieldIdentity.GetQuotaView().RightExtra
+            && HeavyShieldIdentity.Current.RightExtraReceipt == sameExtra.Receipt.ToString("D")
+            && !HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ExtraRight)
+            && !HeavyShieldIdentity.TryReservePurchase(HeavyShieldPurchaseKind.ExtraRight, out _),
+            "same-island quarantine preserves its extra receipt and cannot charge again before Prepare");
+        Prepare(same.Global.prefs);
+        Switch(same.Campaign, same.Island); EmptyLoad(same.Island);
+        Check(!HeavyShieldIdentity.GetQuotaView().Unknown && HeavyShieldIdentity.GetQuotaView().RightLimit == 2
+            && HeavyShieldIdentity.Current.RightExtraReceipt == sameExtra.Receipt.ToString("D")
+            && !HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ExtraRight),
+            "same-island Prepare restores the paid extra without a second fee");
+
         var claims = Setup(); EmptyLoad(claims.Island); Unlock(); Stage(claims.Island); NewIsland(claims.Campaign);
-        var claimIsland1 = claims.Campaign.CurrentIsland; var claimBow = Bow();
+        var claimIsland1 = claims.Campaign.CurrentIsland; Unlock(); var claimBow = Bow();
         claimIsland1.objects.Add(new() { Pointer = Ptr(), uniqueID = "cross-island-claim" });
         Stage(claimIsland1, claimBow.Persistent, "cross-island-claim", false);
         Switch(claims.Campaign, claims.Island); EmptyLoad(claims.Island);
@@ -370,6 +399,7 @@ internal static class R2Regression
             && !HeavyShieldIdentity.GetQuotaView().Unknown, "whole Prepare preserves and later restores the unprepared island's paid claim and one rack");
 
         var separate = Setup(); EmptyLoad(separate.Island); Unlock(); Stage(separate.Island); NewIsland(separate.Campaign);
+        Unlock();
         Require(HeavyShieldIdentity.TryReservePurchase(HeavyShieldPurchaseKind.ExtraRight, out var separateExtra)
             && HeavyShieldIdentity.CompleteGemPayment(separateExtra) == HeavyShieldCommitResult.Applied, "other GUID pending extra");
         Stage(separate.Campaign.CurrentIsland, prepare: false);

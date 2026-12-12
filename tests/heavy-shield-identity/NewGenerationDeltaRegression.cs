@@ -21,6 +21,7 @@ internal static class NewGenerationDeltaRegression
     private const string JsonRaw0 = "{\"land\":0,\"rev\":9}";
     private const string Guid = "77777777-7777-7777-7777-777777777777";
     private const string Mold = "88888888-8888-8888-8888-888888888888";
+    private const string Mold8 = "89898989-8989-8989-8989-898989898989";
     private const string Claim = "89898989-8989-8989-8989-898989898989";
 
     private sealed class Env
@@ -64,8 +65,8 @@ internal static class NewGenerationDeltaRegression
     private static string Key(bool claim)
     {
         var doc = new HeavyShieldSaveDocument();
-        var c = new HeavyShieldSavedCampaign { Slot = 0, Guid = Guid, MoldReceipt = Mold };
-        var row = new HeavyShieldSavedIsland { Challenge = 0, Land = 0,
+        var c = new HeavyShieldSavedCampaign { Slot = 0, Guid = Guid };
+        var row = new HeavyShieldSavedIsland { Challenge = 0, Land = 0, MoldReceipt = Mold,
             HashKind = HeavyShieldSnapshotFingerprint.CanonicalKind, SnapshotHash = Hash(Guid, 0, 0, Json0) };
         if (claim) row.Claims.Add(new HeavyShieldSavedClaim { Receipt = Claim,
             Side = HeavyShieldQuota.Side.Left, Phase = HeavyShieldSavedClaimPhase.PaidTool, NativeId = "old-native" });
@@ -77,10 +78,10 @@ internal static class NewGenerationDeltaRegression
     private static string KeyWith8()
     {
         var doc = new HeavyShieldSaveDocument();
-        var c = new HeavyShieldSavedCampaign { Slot = 0, Guid = Guid, MoldReceipt = Mold };
-        c.Islands.Add(new HeavyShieldSavedIsland { Challenge = 0, Land = 0,
+        var c = new HeavyShieldSavedCampaign { Slot = 0, Guid = Guid };
+        c.Islands.Add(new HeavyShieldSavedIsland { Challenge = 0, Land = 0, MoldReceipt = Mold,
             HashKind = HeavyShieldSnapshotFingerprint.CanonicalKind, SnapshotHash = Hash(Guid, 0, 0, Json0) });
-        c.Islands.Add(new HeavyShieldSavedIsland { Challenge = 0, Land = 8,
+        c.Islands.Add(new HeavyShieldSavedIsland { Challenge = 0, Land = 8, MoldReceipt = Mold8,
             HashKind = HeavyShieldSnapshotFingerprint.CanonicalKind, SnapshotHash = Hash(Guid, 0, 8, Json8) });
         doc.Campaigns.Add(c);
         Require(HeavyShieldSaveCodec.TrySerialize(doc, out string key, out var r), "key8: " + r);
@@ -153,7 +154,8 @@ internal static class NewGenerationDeltaRegression
         Check(s != null && !s.Unknown && s.Land == 8, "true prefix raw0 -> End normalized binds slot");
         Prepare(env.Prefs); HeavyShieldPersistence.TickBinding();
         Check(Raw(env) == old, "true raw0->8 keeps old paid land0 bytes");
-        Check(HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ShieldLeft),
+        Check(HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.Mold)
+            && !HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ShieldLeft),
             "true raw0->8 quote after Prepare");
     }
 
@@ -289,9 +291,10 @@ internal static class NewGenerationDeltaRegression
             world = new World { Pointer = Ptr(), gameLayer = new GameObject(++next, (int)next).Add<Transform>() } };
         Load(coldIsland);
         Check(HeavyShieldIdentity.Current != null && !HeavyShieldIdentity.Current.Unknown
-            && HeavyShieldIdentity.Current.Land == 8 && HeavyShieldIdentity.GetQuotaView().MoldUnlocked,
+            && HeavyShieldIdentity.Current.Land == 8 && !HeavyShieldIdentity.GetQuotaView().MoldUnlocked,
             "cold load restores normalized island8 without Unknown");
-        Check(HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ShieldLeft),
+        Check(HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.Mold)
+            && !HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ShieldLeft),
             "cold load keeps the slot quote boundary");
     }
 
@@ -331,6 +334,11 @@ internal static class NewGenerationDeltaRegression
         Prepare(env.Prefs); HeavyShieldPersistence.TickBinding();
         Require(HeavyShieldIdentity.Current != null && !HeavyShieldIdentity.Current.Unknown,
             "same-target fixture generation");
+        Require(HeavyShieldIdentity.TryReservePurchase(HeavyShieldPurchaseKind.Mold, out var mold)
+            && HeavyShieldIdentity.CompleteGemPayment(mold) == HeavyShieldCommitResult.Applied,
+            "same-target fixture buys local mold");
+        // Isolate the armed-shop guard from the completed-payment guard.
+        HeavyShieldIdentity.Current.Completed.Clear();
         Require(HeavyShieldIdentity.TryReservePurchase(HeavyShieldPurchaseKind.ShieldLeft, out var lease),
             "same-target live pending");
         var origin = HeavyShieldIdentity.Current;

@@ -55,13 +55,14 @@ internal static class Program
                 Equal(row.Item3, value, "proportional result");
             }
         });
-        Test("v5 is identity including broken zero", () =>
+        Test("v5 and v6 are identity including broken zero", () =>
         {
-            for (int value = 0; value <= 90; value++)
-            {
-                Check(HeavyShieldDurabilityMigration.TryUpgrade(5, value, value == 0, out int result), "current row valid");
-                Equal(value, result, "current row unchanged");
-            }
+            foreach (int version in new[] { 5, 6 })
+                for (int value = 0; value <= 90; value++)
+                {
+                    Check(HeavyShieldDurabilityMigration.TryUpgrade(version, value, value == 0, out int result), "row valid");
+                    Equal(value, result, "row unchanged");
+                }
             foreach (int version in new[] { 1, 2, 3 })
             {
                 Check(HeavyShieldDurabilityMigration.TryUpgrade(version, 0, true, out int zero), "broken legacy valid");
@@ -70,8 +71,8 @@ internal static class Program
         });
         Test("old bounds and broken consistency checked before conversion", () =>
         {
-            foreach (var row in new[] { (0, 1, false), (6, 1, false), (1, 4, false), (2, 5, false),
-                (3, 5, false), (4, 41, false), (5, 91, false), (1, -1, true), (4, int.MaxValue, false),
+            foreach (var row in new[] { (0, 1, false), (7, 1, false), (1, 4, false), (2, 5, false),
+                (3, 5, false), (4, 41, false), (5, 91, false), (6, 91, false), (1, -1, true), (4, int.MaxValue, false),
                 (2, 0, false), (4, 1, true) })
             {
                 Check(!HeavyShieldDurabilityMigration.TryUpgrade(row.Item1, row.Item2, row.Item3, out int result), "reject invalid migration");

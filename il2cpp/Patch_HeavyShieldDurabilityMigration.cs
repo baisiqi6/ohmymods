@@ -2,14 +2,14 @@ namespace KingdomEnhancedMod;
 
 internal static class HeavyShieldDurabilityMigration
 {
-    internal const int CurrentVersion = 5;
+    internal const int CurrentVersion = 6;
     internal const int Maximum = 90;
     internal static int MaximumForVersion(int version) => version switch
     {
         1 => 3,
         2 or 3 => 4,
         4 => 40,
-        CurrentVersion => Maximum,
+        5 or CurrentVersion => Maximum,
         _ => 0,
     };
     internal static bool TryUpgrade(int sourceVersion, int durability, bool broken, out int upgraded)

@@ -168,6 +168,20 @@ internal static class DurabilityCompatibility
         Prepare(env.Global.prefs);
         var prepared = env.Global.prefs.SerializedContents[HeavyShieldSaveSchema.Key];
         var expected = JsonNode.Parse(raw); expected["version"] = HeavyShieldSaveSchema.Version;
+        foreach (var campaign in expected["campaigns"].AsArray())
+        {
+            string guid = campaign["guid"].GetValue<string>();
+            var primary = campaign["islands"][0];
+            var secondary = campaign["islands"][1];
+            foreach (var (field, kind) in new[] { ("moldReceipt", "mold"), ("rightExtraReceipt", "right-extra") })
+            {
+                string receipt = campaign[field].GetValue<string>();
+                primary[field] = receipt;
+                secondary[field] = HeavyShieldSaveCodec.DeriveMigratedReceipt(guid,
+                    secondary["challenge"].GetValue<int>(), secondary["land"].GetValue<int>(), kind, receipt);
+                campaign.AsObject().Remove(field);
+            }
+        }
         string savedGuid = expected["campaigns"][0]["guid"].GetValue<string>();
         expected["campaigns"][0]["islands"][0]["hashKind"] = HeavyShieldSnapshotFingerprint.CanonicalKind;
         expected["campaigns"][0]["islands"][0]["snapshotHash"] =
@@ -184,7 +198,7 @@ internal static class DurabilityCompatibility
         Check(HeavyShieldIdentity.TryGetSoldier(returned.Archer, out var nextHandle)
             && HeavyShieldIdentity.TryGetCombatState(nextHandle, out var nextCombat) && nextCombat == combat
             && HeavyShieldIdentity.Current.Phase == HeavyShieldIdentityPhase.Staged
-            && !HeavyShieldIdentity.GetQuotaView().Unknown, "Prepared v4 restores current stage without false priorPrepared mismatch");
+            && !HeavyShieldIdentity.GetQuotaView().Unknown, "Prepared v6 restores current stage without false priorPrepared mismatch");
     }
 
     private static void PaidToolPromotion()
@@ -199,7 +213,7 @@ internal static class DurabilityCompatibility
         Stage(env.Island, actor.Persistent); Prepare(env.Global.prefs);
         Check(HeavyShieldSaveCodec.TryParse(env.Global.prefs.SerializedContents[HeavyShieldSaveSchema.Key], out var toolSaved, out _)
             && toolSaved.Version == HeavyShieldSaveSchema.Version && toolSaved.Campaigns[0].Islands[0].Claims[0].Durability == 90
-            && !HeavyShieldPersistence.CampaignRestorePending(HeavyShieldIdentity.Current), "legacy full paid tool stages as v5 with ninety, retaining prepared gate");
+            && !HeavyShieldPersistence.CampaignRestorePending(HeavyShieldIdentity.Current), "legacy full paid tool stages as v6 with ninety, retaining prepared gate");
         var peasant = Root().Add<Peasant>(); var archer = Root().Add<Archer>();
         Check(HeavyShieldIdentity.CanNativePickup(peasant, actor.Tool), "legacy paid tool remains claimable");
         actor.Tool.pickedUp = true;
@@ -274,16 +288,16 @@ internal static class DurabilityCompatibility
         var savedCurrent = saved.Campaigns[0].Islands[0].Claims[0];
         var away = saved.Campaigns[0].Islands[1].Claims[0];
         var quarantined = saved.Campaigns[1].Islands[1].Claims[0];
-        Check(saved.Version == 5 && savedCurrent.Durability == expected && savedCurrent.Receipt == receipt
+        Check(saved.Version == 6 && savedCurrent.Durability == expected && savedCurrent.Receipt == receipt
             && savedCurrent.Side == HeavyShieldQuota.Side.Left && !savedCurrent.PendingBreak && !savedCurrent.RetirementUnknown
             && away.Durability == 68 && quarantined.Durability == 0 && quarantined.PendingBreak && quarantined.RetirementUnknown,
-            $"v{version} current, away and quarantined claims all survive v5 preparation");
+            $"v{version} current, away and quarantined claims all survive v6 preparation");
         Managers.Inst.world.gameLayer = Root().Add<Transform>();
         var reloaded = Load(env.Island, false);
         Check(HeavyShieldIdentity.TryGetSoldier(reloaded.Archer, out var nextHandle)
             && HeavyShieldIdentity.TryGetCombatState(nextHandle, out var nextCombat) && nextCombat == combat
             && nextHandle.Receipt == handle.Receipt && nextHandle.Side == handle.Side,
-            $"v{version} prepared v4 reload does not scale durability a second time");
+            $"v{version} prepared v6 reload does not scale durability a second time");
     }
 
     // Identity and persistence are production sources. Native objects and lifecycle transport
@@ -346,7 +360,7 @@ internal static class DurabilityCompatibility
             "repeat completion and full-durability completion cannot repair again");
         Stage(env.Island, env.Persistent); Prepare(env.Global.prefs);
         Check(HeavyShieldSaveCodec.TryParse(env.Global.prefs.SerializedContents[HeavyShieldSaveSchema.Key], out var saved, out _)
-            && saved.Version == 5 && saved.Campaigns[0].Islands[0].Claims[0].Durability == 90
+            && saved.Version == 6 && saved.Campaigns[0].Islands[0].Claims[0].Durability == 90
             && !saved.Campaigns[0].Islands[0].Claims[0].PendingBreak
             && !saved.Campaigns[0].Islands[0].Claims[0].RetirementUnknown
             && saved.Campaigns[0].Islands[0].Claims[0].Receipt == handle.Receipt.ToString("D")
@@ -380,9 +394,11 @@ internal static class DurabilityCompatibility
     {
         const string json = "{\"land\":0,\"repair\":true}";
         var payload = JsonNode.Parse(LegacyPayload(2, false, false, json));
-        payload["version"] = HeavyShieldSaveSchema.Version;
-        payload["campaigns"][0]["islands"][0]["claims"][0]["durability"] = 20;
-        var env = Setup(payload.ToJsonString(), json);
+        Require(HeavyShieldSaveCodec.TryParse(payload.ToJsonString(), out var doc, out _),
+            "repair fixture migrates");
+        doc.Campaigns[0].Islands[0].Claims[0].Durability = 20;
+        Require(HeavyShieldSaveCodec.TrySerialize(doc, out var key, out _), "repair current fixture serializes");
+        var env = Setup(key, json);
         var actor = Load(env.Island, false);
         Require(HeavyShieldIdentity.TryGetSoldier(actor.Archer, out var handle)
             && HeavyShieldIdentity.Current.KeyReady && !HeavyShieldIdentity.Current.Unknown
@@ -442,7 +458,7 @@ internal static class DurabilityCompatibility
         Stage(env.Island, persistent); Prepare(env.Global.prefs);
         Check(HeavyShieldSaveCodec.TryParse(env.Global.prefs.SerializedContents[HeavyShieldSaveSchema.Key], out var freshSaved, out _)
             && freshSaved.Version == HeavyShieldSaveSchema.Version && freshSaved.Campaigns[0].Islands[0].Claims[0].Durability == 90,
-            "fresh ninety-point career saves through real Stage/Prepare as v5");
+            "fresh ninety-point career saves through real Stage/Prepare as v6");
         var policy = new HeavyShieldBlockPolicy(); Require(policy.Restore(90, false, false), "fresh policy");
         for (int remaining = 89; remaining >= 0; remaining--)
         {

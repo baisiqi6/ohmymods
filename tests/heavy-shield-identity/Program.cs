@@ -1,6 +1,7 @@
 using KingdomEnhancedMod;
 using UnityEngine;
 
+if (args.Contains("--per-island")) { PerIslandUnlockRegression.Run(); return; }
 if (args.Contains("--snapshot-compat")) { SnapshotCompatibilityRegression.Run(); return; }
 if (args.Contains("--durability")) { DurabilityCompatibility.Run(); return; }
 if (args.Contains("--r2")) { R2Regression.Run(); R2Regression.RunR3(); return; }
@@ -156,7 +157,7 @@ Save(e.island, marker: true, normalReturn: true);
 NativePrepare(e.global.prefs);
 string staged = e.global.prefs.contents[HeavyShieldSaveSchema.Key];
 Check(staged != preflight && HeavyShieldSaveCodec.TryParse(staged, out var doc, out _)
-    && doc.Campaigns[0].MoldReceipt != null,
+    && doc.Campaigns[0].Islands[0].MoldReceipt != null,
     "only exact marker+normal save stages Live mold in Prefs");
 
 var exact = Setup(staged);
@@ -242,7 +243,7 @@ Check(HeavyShieldSaveCodec.TryParse(sameSlot.global.prefs.contents[HeavyShieldSa
     && newDocument.Campaigns.Count == 1
     && newDocument.Campaigns[0].Guid == newCampaignToken.Guid
     && newDocument.Campaigns[0].Guid != oldGuid
-    && newDocument.Campaigns[0].MoldReceipt != oldDocument.Campaigns[0].MoldReceipt,
+    && newDocument.Campaigns[0].Islands[0].MoldReceipt != oldDocument.Campaigns[0].Islands[0].MoldReceipt,
     "EndSave reconciles old staged row before same-slot new GUID and Gem entitlement");
 
 // Full native paid Bow save/load includes row pointer, native ID, and local
@@ -400,3 +401,4 @@ Check(HeavyShieldRuntime.AttachCalls == 1
 
 Console.WriteLine($"PASS heavy-shield production native-boundary synthetic: {checks} checks");
 DurabilityCompatibility.Run();
+PerIslandUnlockRegression.Run();

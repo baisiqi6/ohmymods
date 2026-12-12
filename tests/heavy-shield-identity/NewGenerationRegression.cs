@@ -79,10 +79,10 @@ internal static class NewGenerationRegression
     private static string PaidKey()
     {
         var doc = new HeavyShieldSaveDocument();
-        var campaign = new HeavyShieldSavedCampaign { Slot = 0, Guid = Guid, MoldReceipt = Mold };
+        var campaign = new HeavyShieldSavedCampaign { Slot = 0, Guid = Guid };
         var row = new HeavyShieldSavedIsland
         {
-            Challenge = 0, Land = 0,
+            Challenge = 0, Land = 0, MoldReceipt = Mold,
             HashKind = HeavyShieldSnapshotFingerprint.CanonicalKind,
             SnapshotHash = Hash(Guid, 0, 0, Json0),
         };
@@ -102,10 +102,10 @@ internal static class NewGenerationRegression
     private static string SaveKey()
     {
         var doc = new HeavyShieldSaveDocument();
-        var campaign = new HeavyShieldSavedCampaign { Slot = 0, Guid = Guid, MoldReceipt = Mold };
+        var campaign = new HeavyShieldSavedCampaign { Slot = 0, Guid = Guid };
         var old = new HeavyShieldSavedIsland
         {
-            Challenge = 0, Land = 0,
+            Challenge = 0, Land = 0, MoldReceipt = Mold,
             HashKind = HeavyShieldSnapshotFingerprint.CanonicalKind,
             SnapshotHash = Hash(Guid, 0, 0, Json0),
         };
@@ -200,8 +200,8 @@ internal static class NewGenerationRegression
         Check(s != null && s.Slot == 0 && s.Guid == Guid,
             "paid raw0: owner campaign identity survives the generation boundary");
         var view = HeavyShieldIdentity.GetQuotaView();
-        Check(view.MoldUnlocked && view.LeftOccupied == 0 && view.RightOccupied == 0,
-            "paid raw0: campaign entitlement restores without old island seats");
+        Check(!view.MoldUnlocked && view.LeftOccupied == 0 && view.RightOccupied == 0,
+            "paid raw0: new island starts locked with no old island seats");
         Prepare(env.Prefs);
         HeavyShieldPersistence.TickBinding();
         Check(env.Prefs.contents[HeavyShieldSaveSchema.Key] == key,
@@ -209,14 +209,15 @@ internal static class NewGenerationRegression
         if (TryGetKey(env, out var doc))
         {
             var row = doc.Campaigns.Find(x => x.Guid == Guid)?.Islands.Find(x => x.Land == 0);
-            Check(row != null && row.SnapshotHash == Hash(Guid, 0, 0, Json0)
+            Check(row != null && row.MoldReceipt == Mold && row.SnapshotHash == Hash(Guid, 0, 0, Json0)
                 && row.Claims.Count == 1 && row.Claims[0].Receipt == Claim
                 && row.Claims[0].NativeId == "old-paid-native",
                 "paid raw0: old land0 hash, claim and native id are untouched");
         }
         else Check(false, "paid raw0: key still parses");
-        Check(HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ShieldLeft),
-            "paid raw0: bound slot quotes the first settlement after Prepare");
+        Check(HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.Mold)
+            && !HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ShieldLeft),
+            "paid raw0: bound slot quotes its own mold after Prepare");
     }
 
     // Native normalizes island.land to the slot during the same generation call.
@@ -234,8 +235,9 @@ internal static class NewGenerationRegression
         HeavyShieldPersistence.TickBinding();
         Check(env.Prefs.contents[HeavyShieldSaveSchema.Key] == key,
             "paid normalized: old paid land0 record stays byte-identical");
-        Check(HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ShieldLeft),
-            "paid normalized: bound slot quotes the first settlement after Prepare");
+        Check(HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.Mold)
+            && !HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ShieldLeft),
+            "paid normalized: bound slot quotes its own mold after Prepare");
     }
 
     private static string Land0Record(string key)
@@ -262,6 +264,9 @@ internal static class NewGenerationRegression
         Prepare(env.Prefs);
         HeavyShieldPersistence.TickBinding();
 
+        Require(HeavyShieldIdentity.TryReservePurchase(HeavyShieldPurchaseKind.Mold, out var mold)
+            && HeavyShieldIdentity.CompleteGemPayment(mold) == HeavyShieldCommitResult.Applied,
+            "raw0 roundtrip: purchase slot8 mold");
         Require(HeavyShieldIdentity.TryReservePurchase(HeavyShieldPurchaseKind.ExtraLeft, out var extra)
             && HeavyShieldIdentity.CompleteGemPayment(extra) == HeavyShieldCommitResult.Applied,
             "raw0 roundtrip: purchase an extra left seat");
@@ -286,7 +291,8 @@ internal static class NewGenerationRegression
         Require(HeavyShieldSaveCodec.TryParse(published, out var doc, out _), "raw0 published key parses");
         var campaign = doc.Campaigns.Find(c => c.Guid == Guid);
         var row = campaign?.Islands.Find(i => i.Land == 8);
-        Check(campaign?.LeftExtraReceipt == extra.Receipt.ToString("D") && row != null
+        Check(row != null && row.MoldReceipt == mold.Receipt.ToString("D")
+            && row.LeftExtraReceipt == extra.Receipt.ToString("D")
             && row.HashKind == HeavyShieldSnapshotFingerprint.CanonicalKind
             && row.SnapshotHash == Hash(Guid, 0, 8, savedJson)
             && row.Claims.Count == 1 && row.Claims[0].NativeId == nativeId

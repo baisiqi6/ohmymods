@@ -223,7 +223,9 @@ internal static class HeavyShieldEnrollment
                 || campaign.RightExtraReceipt != null || campaign.Islands == null) return false;
             foreach (var row in campaign.Islands)
             {
-                if (row == null || row.Claims == null || row.Claims.Count != 0) return false;
+                if (row == null || row.Claims == null || row.Claims.Count != 0
+                    || row.MoldReceipt != null || row.LeftExtraReceipt != null
+                    || row.RightExtraReceipt != null) return false;
                 if (row.Challenge != challenge || row.Land != land) continue;
                 seen = true;
                 if (row.HashKind != HeavyShieldSnapshotFingerprint.LegacyKind) return false;

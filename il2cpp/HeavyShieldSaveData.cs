@@ -1,5 +1,7 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -16,7 +18,8 @@ internal static class HeavyShieldSaveSchema
     internal const int DurabilityVersion = 2;
     internal const int FingerprintVersion = 3;
     internal const int FortyDurabilityVersion = 4;
-    internal const int Version = 5;
+    internal const int CampaignUnlockVersion = 5;
+    internal const int Version = 6;
     internal const int MaxCampaigns = 32;
     internal const int MaxIslands = 128;
     internal const int MaxClaimsPerIsland = 4;
@@ -38,6 +41,7 @@ internal sealed class HeavyShieldSavedCampaign
 {
     public int Slot { get; set; }
     public string Guid { get; set; }
+    // Legacy v1–v5 wire fields. Version 6 stores these on each island.
     public string MoldReceipt { get; set; }
     public string LeftExtraReceipt { get; set; }
     public string RightExtraReceipt { get; set; }
@@ -52,6 +56,9 @@ internal sealed class HeavyShieldSavedIsland
     // V1/V2 hashes cover raw island JSON. V3 explicitly records which digest
     // each row carries so a legacy digest is never relabelled as canonical.
     public int HashKind { get; set; } = HeavyShieldSnapshotFingerprint.LegacyKind;
+    public string MoldReceipt { get; set; }
+    public string LeftExtraReceipt { get; set; }
+    public string RightExtraReceipt { get; set; }
     public List<HeavyShieldSavedClaim> Claims { get; set; } = new();
 }
 
@@ -193,20 +200,17 @@ internal static class HeavyShieldSaveCodec
         if (string.IsNullOrWhiteSpace(json)) { reason = "empty"; return false; }
         if (Encoding.UTF8.GetByteCount(json) > HeavyShieldSaveSchema.MaxDocumentBytes)
         { reason = "size"; return false; }
+        int sourceVersion = HeavyShieldSaveSchema.LegacyVersion;
         try
         {
             using var raw = JsonDocument.Parse(json);
             if (raw.RootElement.ValueKind != JsonValueKind.Object)
             { reason = "document"; return false; }
-            int sourceVersion = HeavyShieldSaveSchema.LegacyVersion;
             if (raw.RootElement.TryGetProperty("version", out var version)
                 && (version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out sourceVersion)))
             { reason = "document"; return false; }
-            if (sourceVersion != HeavyShieldSaveSchema.LegacyVersion
-                && sourceVersion != HeavyShieldSaveSchema.DurabilityVersion
-                && sourceVersion != HeavyShieldSaveSchema.FingerprintVersion
-                && sourceVersion != HeavyShieldSaveSchema.FortyDurabilityVersion
-                && sourceVersion != HeavyShieldSaveSchema.Version)
+            if (sourceVersion < HeavyShieldSaveSchema.LegacyVersion
+                || sourceVersion > HeavyShieldSaveSchema.Version)
             { reason = "document"; return false; }
             if (!ValidSourceHashKinds(raw.RootElement, sourceVersion))
             { reason = "hash-kind"; return false; }
@@ -236,16 +240,66 @@ internal static class HeavyShieldSaveCodec
                     {
                         // Historical quarantined flags remain verbatim. They are not
                         // permission to activate an inconsistent career at runtime.
-                        if (!HeavyShieldDurabilityMigration.TryUpgrade(document.Version,
+                        if (!HeavyShieldDurabilityMigration.TryUpgrade(sourceVersion,
                             claim.Durability, claim.Durability == 0, out int upgraded))
                         { document = null; reason = "durability"; return false; }
                         claim.Durability = upgraded;
                     }
-            document.Version = HeavyShieldSaveSchema.Version;
+            if (sourceVersion < HeavyShieldSaveSchema.Version)
+            {
+                foreach (var campaign in document.Campaigns) MigrateCampaignReceipts(campaign);
+                document.Version = HeavyShieldSaveSchema.Version;
+                if (!TryValidate(document, out reason)) { document = null; return false; }
+            }
             return true;
         }
         document = null;
         return false;
+    }
+
+    private static void MigrateCampaignReceipts(HeavyShieldSavedCampaign campaign)
+    {
+        // Source validation requires a mold and at least one island for any purchase.
+        if (campaign.MoldReceipt == null) return;
+        var primary = campaign.Islands[0];
+        foreach (var island in campaign.Islands)
+            if (island.Challenge < primary.Challenge
+                || (island.Challenge == primary.Challenge && island.Land < primary.Land))
+                primary = island;
+        foreach (var island in campaign.Islands)
+        {
+            if (island == primary)
+            {
+                island.MoldReceipt = campaign.MoldReceipt;
+                island.LeftExtraReceipt = campaign.LeftExtraReceipt;
+                island.RightExtraReceipt = campaign.RightExtraReceipt;
+                continue;
+            }
+            island.MoldReceipt = DeriveMigratedReceipt(campaign.Guid, island.Challenge,
+                island.Land, "mold", campaign.MoldReceipt);
+            if (campaign.LeftExtraReceipt != null)
+                island.LeftExtraReceipt = DeriveMigratedReceipt(campaign.Guid, island.Challenge,
+                    island.Land, "left-extra", campaign.LeftExtraReceipt);
+            if (campaign.RightExtraReceipt != null)
+                island.RightExtraReceipt = DeriveMigratedReceipt(campaign.Guid, island.Challenge,
+                    island.Land, "right-extra", campaign.RightExtraReceipt);
+        }
+        campaign.MoldReceipt = campaign.LeftExtraReceipt = campaign.RightExtraReceipt = null;
+    }
+
+    internal static string DeriveMigratedReceipt(string campaignGuid, int challenge, int land,
+        string kind, string legacyReceipt)
+    {
+        string material = "KEM.HeavyShield.v6.migrate:" + campaignGuid + ":"
+            + challenge.ToString(CultureInfo.InvariantCulture) + ":"
+            + land.ToString(CultureInfo.InvariantCulture) + ":" + kind + ":" + legacyReceipt;
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(material));
+        hash[6] = (byte)((hash[6] & 0x0f) | 0x50);
+        hash[8] = (byte)((hash[8] & 0x3f) | 0x80);
+        return new Guid(BinaryPrimitives.ReadInt32BigEndian(hash),
+            BinaryPrimitives.ReadInt16BigEndian(hash.AsSpan(4)),
+            BinaryPrimitives.ReadInt16BigEndian(hash.AsSpan(6)),
+            hash[8], hash[9], hash[10], hash[11], hash[12], hash[13], hash[14], hash[15]).ToString("D");
     }
 
     internal static bool TrySerialize(HeavyShieldSaveDocument document, out string json, out string reason)
@@ -282,11 +336,8 @@ internal static class HeavyShieldSaveCodec
     internal static bool TryValidate(HeavyShieldSaveDocument document, out string reason)
     {
         reason = null;
-        if (document == null || (document.Version != HeavyShieldSaveSchema.LegacyVersion
-                && document.Version != HeavyShieldSaveSchema.DurabilityVersion
-                && document.Version != HeavyShieldSaveSchema.FingerprintVersion
-                && document.Version != HeavyShieldSaveSchema.FortyDurabilityVersion
-                && document.Version != HeavyShieldSaveSchema.Version)
+        if (document == null || document.Version < HeavyShieldSaveSchema.LegacyVersion
+            || document.Version > HeavyShieldSaveSchema.Version
             || document.Campaigns == null || document.Campaigns.Count > HeavyShieldSaveSchema.MaxCampaigns)
         { reason = "document"; return false; }
         int maxDurability = document.Version switch
@@ -300,17 +351,18 @@ internal static class HeavyShieldSaveCodec
         var slots = new HashSet<int>();
         var campaigns = new HashSet<string>(StringComparer.Ordinal);
         var receipts = new HashSet<Guid>();
+        bool legacyEntitlements = document.Version <= HeavyShieldSaveSchema.CampaignUnlockVersion;
         foreach (var campaign in document.Campaigns)
         {
             if (campaign == null || campaign.Slot < 0 || !slots.Add(campaign.Slot)
                 || !CanonicalGuid(campaign.Guid, out _) || !campaigns.Add(campaign.Guid)
                 || campaign.Islands == null || campaign.Islands.Count > HeavyShieldSaveSchema.MaxIslands)
             { reason = "campaign"; return false; }
-            if (!OptionalReceipt(campaign.MoldReceipt, receipts)
-                || !OptionalReceipt(campaign.LeftExtraReceipt, receipts)
-                || !OptionalReceipt(campaign.RightExtraReceipt, receipts)
-                || ((campaign.LeftExtraReceipt != null || campaign.RightExtraReceipt != null)
-                    && campaign.MoldReceipt == null))
+            bool campaignPaid = campaign.MoldReceipt != null || campaign.LeftExtraReceipt != null
+                || campaign.RightExtraReceipt != null;
+            if (campaignPaid && (!legacyEntitlements || campaign.Islands.Count == 0
+                || !ValidEntitlements(campaign.MoldReceipt, campaign.LeftExtraReceipt,
+                    campaign.RightExtraReceipt, receipts)))
             { reason = "entitlement"; return false; }
             var islands = new HashSet<(int, int)>();
             foreach (var island in campaign.Islands)
@@ -324,6 +376,19 @@ internal static class HeavyShieldSaveCodec
                     || !ValidHash(island.SnapshotHash) || island.Claims == null
                     || island.Claims.Count > HeavyShieldSaveSchema.MaxClaimsPerIsland)
                 { reason = "island"; return false; }
+                string moldReceipt = island.MoldReceipt;
+                string leftExtraReceipt = island.LeftExtraReceipt;
+                string rightExtraReceipt = island.RightExtraReceipt;
+                if (legacyEntitlements)
+                {
+                    if (moldReceipt != null || leftExtraReceipt != null || rightExtraReceipt != null)
+                    { reason = "entitlement"; return false; }
+                    moldReceipt = campaign.MoldReceipt;
+                    leftExtraReceipt = campaign.LeftExtraReceipt;
+                    rightExtraReceipt = campaign.RightExtraReceipt;
+                }
+                else if (!ValidEntitlements(moldReceipt, leftExtraReceipt, rightExtraReceipt, receipts))
+                { reason = "entitlement"; return false; }
                 int left = 0, right = 0, shop = 0;
                 foreach (var claim in island.Claims)
                 {
@@ -341,9 +406,9 @@ internal static class HeavyShieldSaveCodec
                     if (claim.Phase == HeavyShieldSavedClaimPhase.PaidTool
                         || claim.Phase == HeavyShieldSavedClaimPhase.PaidToolUnresolved) shop++;
                 }
-                if (left > (campaign.LeftExtraReceipt == null ? 1 : 2)
-                    || right > (campaign.RightExtraReceipt == null ? 1 : 2)
-                    || shop > 1 || (island.Claims.Count > 0 && campaign.MoldReceipt == null))
+                if (left > (leftExtraReceipt == null ? 1 : 2)
+                    || right > (rightExtraReceipt == null ? 1 : 2)
+                    || shop > 1 || (island.Claims.Count > 0 && moldReceipt == null))
                 { reason = "quota"; return false; }
             }
         }
@@ -382,8 +447,13 @@ internal static class HeavyShieldSaveCodec
         return true;
     }
 
+    private static bool ValidEntitlements(string mold, string leftExtra, string rightExtra, HashSet<Guid> seen)
+        => (mold != null || (leftExtra == null && rightExtra == null))
+           && OptionalReceipt(mold, seen) && OptionalReceipt(leftExtra, seen)
+           && OptionalReceipt(rightExtra, seen);
+
     private static bool OptionalReceipt(string value, HashSet<Guid> seen)
-        => value == null || (CanonicalGuid(value, out var receipt) && seen.Add(receipt));
+        => value == null || (CanonicalGuid(value, out var receipt) && receipt != Guid.Empty && seen.Add(receipt));
 
     private static bool CanonicalGuid(string value, out Guid guid)
         => Guid.TryParseExact(value, "D", out guid)
