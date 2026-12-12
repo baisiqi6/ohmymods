@@ -19,6 +19,7 @@ internal static class ProfessionPreferenceChecks
     private const string SidedRestockSeedFlag = "--seed-sided-restock=";
     private static readonly string[] SidedRoles = { "Ninjas", "Berserkers", "CatapultBarrels", "FireTowerAmmo" };
     private const string HeadwearSeedFlag = "--seed-hermes-headwear=";
+    private const string SpeedSeedFlag = "--check-speed-load=";
     private static bool switchesSeeded;
     private static bool legacy31Seeded;
     private static float? ratioSeed;
@@ -38,6 +39,19 @@ internal static class ProfessionPreferenceChecks
         ("custom", 37, 37),
         ("low", -1, 0),
         ("high", 101, 100)
+    };
+
+    private static readonly (string Name, object Value, float Expected)[] SpeedSeeds =
+    {
+        ("legacy-int", 3, 3f),
+        ("toml-long", 4L, 4f),
+        ("toml-double", 2.5d, 2.5f),
+        ("snap", 2.25f, 2.5f),
+        ("below-minimum", -1f, 1f),
+        ("above-maximum", 6f, 5f),
+        ("nan", float.NaN, 1f),
+        ("positive-infinity", float.PositiveInfinity, 1f),
+        ("negative-infinity", float.NegativeInfinity, 1f)
     };
 
     // Each fixture gives both the on-disk seed and its independently specified load result.
@@ -62,7 +76,7 @@ internal static class ProfessionPreferenceChecks
     // Types/defaults are checked against the actual entries and generic field types.
     private static readonly (string Name, object Default)[] Legacy =
     {
-        ("SpeedMultiplier", 1), ("InfiniteSteedStamina", false), ("HoldPurchaseEnabled", false),
+        ("SpeedMultiplier", 1f), ("InfiniteSteedStamina", false), ("HoldPurchaseEnabled", false),
         ("PetGuardEnabled", false), ("CrownStealerSlowdownEnabled", false), ("KnightRecruitRangeEnabled", false),
         ("RoleScaleEnabled", false), ("WallEngineerEnabled", false), ("WorldLayoutEnabled", false),
         ("TowerSpotMultiplier", 2f), ("WallSpotMultiplier", 1f), ("TowerLadderCleanup", false),
@@ -148,13 +162,13 @@ internal static class ProfessionPreferenceChecks
         {
             Checks.Check(fields.TryGetValue(entry.Name, out var field)
                 && field.FieldType.GetGenericArguments()[0] == entry.Default.GetType(),
-                "legacy key retains its actual loader entry type: " + entry.Name);
+                "legacy key uses the expected loader entry type: " + entry.Name);
             Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + entry.Name + " default=" + entry.Default),
                 "legacy key retains its declared default: " + entry.Name);
             if (legacy31Seeded)
             {
                 object expected = entry.Default;
-                if (oldCfg && entry.Name == "SpeedMultiplier") expected = 3;
+                if (oldCfg && entry.Name == "SpeedMultiplier") expected = 3f;
                 if (oldCfg && (entry.Name == "InfiniteSteedStamina" || entry.Name == "HoldPurchaseEnabled"
                     || entry.Name == "CalendarEnabled")) expected = true;
                 Checks.Check(Equals(Value(fields[entry.Name]), expected),
@@ -440,11 +454,25 @@ internal static class ProfessionPreferenceChecks
         Checks.Check(MelonPreferencesStub.SaveCalls == expectedSaves, "sided migration save count is " + expectedSaves);
     }
 
+    internal static bool RunSpeedSeedCase(string argument)
+    {
+        if (!argument.StartsWith(SpeedSeedFlag, StringComparison.Ordinal)) return false;
+        var seed = SpeedSeeds.Single(item => item.Name == argument.Substring(SpeedSeedFlag.Length));
+        MelonPreferencesStub.Seed(Category, "SpeedMultiplier", seed.Value);
+        Config.Initialize(static _ => { });
+        Checks.Check(Config.SpeedMultiplier.Value == seed.Expected, "loaded speed fixture: " + seed.Name);
+        string expected = seed.Expected.ToString("0.0", CultureInfo.InvariantCulture);
+        Checks.Check(MelonLogger.LastMessage.StartsWith("ANDROID_SETTINGS_READY category=" + Category
+            + " speed=" + expected + " ", StringComparison.Ordinal), "ready line reports the loaded speed: " + seed.Name);
+        return true;
+    }
+
     internal static void RunColdStartSeedCases()
     {
         // Initialize is deliberately one-shot. Each seed gets a fresh AdapterTests host.
         var arguments = CourierSeeds.Select(seed => CourierSeedFlag + seed.Name)
             .Concat(HeadwearSeeds.Select(seed => HeadwearSeedFlag + seed.Name))
+            .Concat(SpeedSeeds.Select(seed => SpeedSeedFlag + seed.Name))
             .Concat(new[] { SidedRestockSeedFlag + "legacy", SidedRestockSeedFlag + "already-migrated" });
         foreach (string argument in arguments)
         {

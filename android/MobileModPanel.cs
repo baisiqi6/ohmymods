@@ -273,7 +273,7 @@ internal sealed class MobileModPanel
 
     private void DrawRoot()
     {
-        Info(ModPanelControls.PanelSubtitle, "", "");
+        Info("分世界配置档案", WorldConfigProfiles.PanelSubtitleText, "进入中世纪/幕府/死地/北境/希腊/埃及会自动切换并独立保存该世界配置；退回主菜单后恢复全局默认。");
         Toggle("常驻时间与季节", ModConfig.CalendarEnabled.Value, "顶部显示总天数、整点与季节进度。", CalendarToggle);
         Info("日历状态", MobileCalendar.PanelText, "");
         Step("一键导出诊断包", MobileDiagnostics.ButtonLabel, MobileDiagnostics.ExportHelp, ExportDiagnosticsAction);

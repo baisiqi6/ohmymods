@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using KingdomEnhancedMod;
 
 namespace OhMyMods.AndroidProbe;
@@ -32,7 +33,8 @@ internal static class MobilePlayerMenu
 
     internal static void Draw(MobileModPanel panel, float width, float scale)
     {
-        panel.Step("君主移动速度", ModConfig.SpeedMultiplier.Value + "x", "移动时生效。", CycleSpeed);
+        panel.Step("君主移动速度", PlayerSpeedPolicy.Sanitize(ModConfig.SpeedMultiplier.Value, PlayerSpeedPolicy.MinMultiplier)
+            .ToString("0.0", CultureInfo.InvariantCulture) + "x", "移动时生效（0.5 倍步进）。", CycleSpeed);
         panel.Toggle("坐骑无限体力", ModConfig.InfiniteSteedStamina.Value,
             "本机坐骑奔跑与滑翔不耗体力；关闭恢复自然消耗，技能冷却不变。", ToggleStamina);
         panel.Toggle("长按连续购买", ModConfig.HoldPurchaseEnabled.Value,

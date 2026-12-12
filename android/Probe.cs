@@ -39,6 +39,7 @@ public sealed class Probe : MelonMod
   try { KingdomEnhancedMod.SamuraiChoreoMotion.TryWarmDriverRegistration(); } catch (Exception) { }
   try { KingdomEnhancedMod.SamuraiDashVisuals.TryWarmDriverRegistration(); } catch (Exception) { }
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = KingdomEnhancedMod.HeroArcherVisuals.RecordPrepareWindow;
+  KingdomEnhancedMod.WorldConfigProfiles.Initialize();
   KingdomEnhancedMod.EntityUpdateDispatch.Initialize(HarmonyInstance);
   // Paid save/life protection stays installed independently of career toggles and panel visibility.
   // Resolve every exact owner before starting the first class processor; no assembly-wide PatchAll.
@@ -60,7 +61,7 @@ public sealed class Probe : MelonMod
    KingdomEnhancedMod.PatchCombatChaseGuard.InstallNativeDetours();
    KingdomEnhancedMod.PatchDivine_FriendlyTroll.InstallNativeDetours();
   }
-  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread,defense_spacing,shieldwall_totem,ballista_bolt,special_tower_rebuild,wall_scatter_resume,musketeer_boarding,cross_biome_roles_shops,deadlands_powers,medieval_norse_powers,samurai_powers,cerberus_ghost_squads,cross_world_mounts,extension_island,mount_island,map_custom_icons,pet_dog_recall,static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel"
+  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread,defense_spacing,shieldwall_totem,ballista_bolt,special_tower_rebuild,wall_scatter_resume,musketeer_boarding,cross_biome_roles_shops,deadlands_powers,medieval_norse_powers,samurai_powers,cerberus_ghost_squads,cross_world_mounts,extension_island,mount_island,map_custom_icons,pet_dog_recall,static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel,world_config_profiles"
 #if KTC_GAME_248 || KTC_GAME_250
    + ",egypt_javelin,egypt_knight_squad"
 #endif
@@ -160,11 +161,15 @@ public sealed class Probe : MelonMod
   }
   LoggerInstance.Msg("ANDROID_POPULATION_ROSTER_HOOKS_INSTALLED");
   var speedType=typeof(KingdomEnhancedMod.PatchWorld_Mover);
-  foreach(var targetSpeed in new[]{AccessTools.Method(typeof(Il2Cpp.Mover),"SetSpeed",new[]{typeof(float)}),AccessTools.Method(typeof(Il2Cpp.Mover),"SetSpeed",new[]{typeof(float),typeof(int)}),AccessTools.Method(typeof(Il2Cpp.Mover),"SetSpeedToGoal",new[]{typeof(float)})})
-  {
-   HarmonyInstance.Patch(targetSpeed,prefix:new HarmonyMethod(speedType,"ScalePlayerSpeed"));
-   LogHookCounts(targetSpeed);
-  }
+  var setSpeed=AccessTools.Method(typeof(Il2Cpp.Mover),nameof(Il2Cpp.Mover.SetSpeed),new[]{typeof(float)})
+   ??throw new MissingMethodException("Mover.SetSpeed(float)");
+  HarmonyInstance.Patch(setSpeed,prefix:new HarmonyMethod(speedType,nameof(KingdomEnhancedMod.PatchWorld_Mover.SetSpeed_Prefix)));
+  LogHookCounts(setSpeed);
+  var setSpeedDir=AccessTools.Method(typeof(Il2Cpp.Mover),nameof(Il2Cpp.Mover.SetSpeed),new[]{typeof(float),typeof(int)})
+   ??throw new MissingMethodException("Mover.SetSpeed(float, int)");
+  HarmonyInstance.Patch(setSpeedDir,prefix:new HarmonyMethod(speedType,nameof(KingdomEnhancedMod.PatchWorld_Mover.SetSpeedDir_Prefix)),
+   finalizer:new HarmonyMethod(speedType,nameof(KingdomEnhancedMod.PatchWorld_Mover.SetSpeedDir_Finalizer)));
+  LogHookCounts(setSpeedDir);
   // Register cooldown before stamina reports the final shared-target counts.
   var cooldownType=typeof(KingdomEnhancedMod.PatchRide_SteedCooldown);
   var cooldownTargets=new[]{
@@ -318,6 +323,7 @@ public sealed class Probe : MelonMod
  {
   MelonActive = false;
   MobileDiagnostics.Shutdown();
+  KingdomEnhancedMod.WorldConfigProfiles.OnDeinitialize();
   KingdomEnhancedMod.KnightStylePanel.SetSectionVisible(false);
   KingdomEnhancedMod.NativeDetourHelper.AndroidCallbacksEnabled = false;
   KingdomEnhancedMod.EntityUpdateDispatch.ResetForDeinitialize();
@@ -351,6 +357,7 @@ public sealed class Probe : MelonMod
  public override void OnUpdate()
  {
   MobileDiagnostics.OnUpdate();
+  try { KingdomEnhancedMod.WorldConfigProfiles.Tick(); } catch { }
   try { KingdomEnhancedMod.MountIslandGemRewards.Tick(); } catch { }
   try { KingdomEnhancedMod.PatchDivine_HermesHeadwear.Tick(); } catch { }
   KingdomEnhancedMod.GreekScaleScope.Tick();

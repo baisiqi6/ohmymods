@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using MelonLoader;
 
 namespace KingdomEnhancedMod;
@@ -19,12 +20,13 @@ internal static class ModConfig
     internal sealed class Setting<T> { internal T Value; internal Setting(T value) { Value = value; } }
     internal static readonly Setting<bool> Enabled = new(true);
 
-    // 设置唯一来源：loader 标准 MelonPreferences（UserData/MelonPreferences.cfg 的
+    // 全局设置使用 loader 标准 MelonPreferences（UserData/MelonPreferences.cfg 的
     // [OhMyMods.Android] 分节，不 SetFilePath 自写路径）。Initialize() 由 Operator 在
     // OnInitializeMelon 的所有 patch 注册与任何 UI 读取之前调用一次。
     private static bool initialized;
     private static MelonPreferences_Category category;
-    internal static MelonPreferences_Entry<int> SpeedMultiplier;
+    internal static Func<MelonPreferences_Category, bool> SaveInterceptor = null;
+    internal static MelonPreferences_Entry<float> SpeedMultiplier;
     internal static MelonPreferences_Entry<bool> InfiniteSteedStamina;
     internal static MelonPreferences_Entry<bool> HoldPurchaseEnabled;
     internal static MelonPreferences_Entry<bool> PetGuardEnabled;
@@ -42,6 +44,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> WallSpotDiagnostics;
     internal static MelonPreferences_Entry<bool> DivineParametersEnabled;
     internal static MelonPreferences_Entry<bool> CalendarEnabled;
+    internal static MelonPreferences_Entry<bool> ShowCalendarHud => CalendarEnabled;
     internal static MelonPreferences_Entry<bool> ShowPopulationHud;
     internal static MelonPreferences_Entry<float> EnemyCountMultiplier;
     internal static MelonPreferences_Entry<float> EnemyTimelineSpeed;
@@ -114,9 +117,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<int> NativeGemChestBonus;
     internal static MelonPreferences_Entry<bool> AutoTaxCollectionEnabled;
 
-    // InfiniteMoney 原生写（Il2Cpp.Wallet.InfiniteMoney）的唯一注入点：本文件保持零
-    // Il2Cpp.* 引用（hosttests 直接编译同一份），由平台侧 Probe.OnInitializeMelon 传入
-    // lambda；条目加载完成与 UI 切换时各调用一次，不订阅事件、不每帧写、不做状态镜像。
+    // 本文件由宿主测试直接编译，钱包原生写由 Probe 注入。加载设置、UI 切换和应用世界预设时同步。
     private static Action<bool> applyInfiniteMoney;
     private static Action anubisFlailChanged;
     private static Action otherArtefactChanged;
@@ -131,6 +132,14 @@ internal static class ModConfig
     internal static void SetHermesHeadwearCallback(Action onHermesHeadwearChanged)
         => hermesHeadwearChanged = onHermesHeadwearChanged;
 
+    internal static void NotifyProfileApplied()
+    {
+        try { if (InfiniteMoney != null) applyInfiniteMoney?.Invoke(InfiniteMoney.Value); } catch { }
+        try { if (FlailOfAnubisCooldownMultiplier != null) anubisFlailChanged?.Invoke(); } catch { }
+        try { if (OtherArtefactCooldownMultiplier != null) otherArtefactChanged?.Invoke(); } catch { }
+        try { if (HermesHeadwearEnabled != null) hermesHeadwearChanged?.Invoke(); } catch { }
+    }
+
     internal static void Initialize(Action<bool> moneyApplier)
     {
         // null Applier 是接线错误：先于 initialized 置位抛错，一次坏调用不会吞掉后续正式
@@ -141,7 +150,7 @@ internal static class ModConfig
         category = MelonPreferences.CreateCategory(CategoryIdentifier);
         // CreateEntry 内部经 File.SetupEntryFromRawValue 把 cfg 已存值吸入 entry（实际 IL
         // 已核），键缺失时保留默认值；不需要额外的 Load/每帧读回。
-        SpeedMultiplier = category.CreateEntry<int>("SpeedMultiplier", 1);
+        SpeedMultiplier = category.CreateEntry<float>("SpeedMultiplier", 1f);
         InfiniteSteedStamina = category.CreateEntry<bool>("InfiniteSteedStamina", false);
         HoldPurchaseEnabled = category.CreateEntry<bool>("HoldPurchaseEnabled", false);
         PetGuardEnabled = category.CreateEntry<bool>("PetGuardEnabled", false);
@@ -197,7 +206,7 @@ internal static class ModConfig
         ArcherImpactEnabled = category.CreateEntry<bool>("ArcherImpactEnabled", false);
         // 手工编辑 cfg 可能写入越界值，在加载边界做唯一一次 clamp（不使用 validator：未证实
         // 可构造 ValueValidator 子类）；运行期不读回、不重试、不静默替换默认值。
-        SpeedMultiplier.Value = Math.Clamp(SpeedMultiplier.Value, 1, 5);
+        SpeedMultiplier.Value = PlayerSpeedPolicy.Sanitize(SpeedMultiplier.Value, PlayerSpeedPolicy.MinMultiplier);
         EnemyCountMultiplier.Value = SanitizeMultiplier("EnemyCountMultiplier", EnemyCountMultiplier.Value, 1f, 5f);
         EnemyTimelineSpeed.Value = SanitizeMultiplier("EnemyTimelineSpeed", EnemyTimelineSpeed.Value, 1f, 5f);
         SteedCooldownMultiplier.Value = SanitizeMultiplier("SteedCooldownMultiplier", SteedCooldownMultiplier.Value, 0.2f, 1f);
@@ -279,7 +288,7 @@ internal static class ModConfig
         applyInfiniteMoney(InfiniteMoney.Value);
         MigrateSidedRestockTargets();
         MelonLogger.Msg("ANDROID_SETTINGS_READY category=" + CategoryIdentifier
-            + " speed=" + SpeedMultiplier.Value
+            + " speed=" + SpeedMultiplier.Value.ToString("0.0", CultureInfo.InvariantCulture)
             + " stamina=" + InfiniteSteedStamina.Value
             + " hold=" + HoldPurchaseEnabled.Value
             + " petGuard=" + PetGuardEnabled.Value
@@ -349,8 +358,10 @@ internal static class ModConfig
 
     internal static void CycleSpeed()
     {
-        SpeedMultiplier.Value = SpeedMultiplier.Value % 5 + 1;
-        MelonLogger.Msg("ANDROID_PLAYER_SPEED multiplier=" + SpeedMultiplier.Value);
+        float next = PlayerSpeedPolicy.Sanitize(SpeedMultiplier.Value, PlayerSpeedPolicy.MinMultiplier)
+            + PlayerSpeedPolicy.Step;
+        SpeedMultiplier.Value = next > PlayerSpeedPolicy.MaxMultiplier ? PlayerSpeedPolicy.MinMultiplier : next;
+        MelonLogger.Msg("ANDROID_PLAYER_SPEED multiplier=" + SpeedMultiplier.Value.ToString("0.0", CultureInfo.InvariantCulture));
         Save();
     }
 
@@ -713,13 +724,11 @@ internal static class ModConfig
         Save();
     }
 
-    // 切换类写入的唯一落盘点（每次切换恰好一次）。loader 0.7.3 的
-    // MelonPreferences_Category.SaveToFile(bool) 在内部 try/catch 全部异常，失败时自行
-    // MelonLogger.Error("Error while Saving Preferences to <path>: <ex>") 并置 File.WasError
-    // （实际 IL 见本段回执 evidence/melonprefs-category-il.json），失败对设备日志可见；
-    // 这里不捕获、不重试、不轮询、不镜像状态。printmsg:false 避免输出“已保存”成功文案。
+    // UI 保存入口。活跃世界交由拦截器分流，默认由 loader 写 MelonPreferences.cfg。
+    // loader 自行记录文件写入错误，printmsg:false 关闭成功提示。
     internal static void Save()
     {
+        if (SaveInterceptor != null && SaveInterceptor(category)) return;
         category.SaveToFile(false);
     }
 }
