@@ -91,6 +91,16 @@ internal static class HeroArcherGuardFacing
         internal Side GuardSide = (Side)0;
         /// <summary>最近一次 Evaluate 的 Tick 序号（跨帧遗漏 ≥2 帧视作 hero 撤销并释放）。</summary>
         internal int Stamp;
+#if IL2CPP
+        internal IntPtr ShootPointer, BehaviourPointer;
+        internal Coatsink.Common.Haglet Shoot, Behaviour;
+
+        internal void ClearHaglets()
+        {
+            ShootPointer = BehaviourPointer = IntPtr.Zero;
+            Shoot = Behaviour = null;
+        }
+#endif
     }
 
     private static readonly Dictionary<int, Receipt> Receipts = new Dictionary<int, Receipt>(MaxReceipts);
@@ -144,23 +154,31 @@ internal static class HeroArcherGuardFacing
     /// 每帧一次（operator 在 HeroArcherRuntime.Tick 顶部直调）：全局 gate + 归还“本帧没人评估”的凭据
     /// + 重试未清的归还责任（**停用状态也重试**）。不扫描、不发现 hero。
     /// </summary>
+#if IL2CPP
+    internal static void Tick(bool enabled, bool paused)
+#else
     internal static void Tick()
+#endif
     {
         try
         {
-            _tickStamp++;
-            if (!HeroArcherRuntime.Enabled)
+#if !IL2CPP
+            bool enabled = HeroArcherRuntime.Enabled;
+            const bool paused = false;
+#endif
+            if (!paused) _tickStamp++;
+            if (!enabled)
             {
                 // 停用：全部凭据标记归还并立即尝试（失败保留责任）；RetryPending 只对失败者再试一次。
                 RequestAllReleases("disabled");
                 HeroArcherLiveDiagnostics.Clear();
             }
-            else
+            else if (!paused)
             {
                 PruneStale();
             }
             RetryPending();
-            if (HeroArcherRuntime.Enabled) HeroArcherLiveDiagnostics.Tick();
+            if (enabled && !paused) HeroArcherLiveDiagnostics.Tick();
         }
         catch (Exception e)
         {
@@ -172,12 +190,15 @@ internal static class HeroArcherGuardFacing
     /// 每帧对“当前在位英雄”评估一次（operator 在 HeroArcherRuntime.Tick 的 `if (state.Hero)` 块内调用）。
     /// 满足守位静止条件则保证朝外；条件不再成立则归还；身份/生命变化直接作废凭据（不写新所有者）。
     /// </summary>
+#if IL2CPP
+    internal static void Evaluate(Archer archer, int goId, IntPtr pointer, int life, bool isHero)
+#else
     internal static void Evaluate(Archer archer)
+#endif
     {
         try
         {
 #if IL2CPP
-            if (!HeroArcherRuntime.TryGetActorIdentity(archer, out int goId, out IntPtr pointer, out int life)) return;
             Mover mover = archer._mover;
             if (!Il2CppFastRead.IsLive(mover)) return;
 #else
@@ -187,6 +208,7 @@ internal static class HeroArcherGuardFacing
 
             if (!TryKey(archer, out int goId, out IntPtr pointer)) return;
             int life = SafeLife(archer);
+            bool isHero = HeroArcherRuntime.IsHero(archer);
 #endif
             if (life <= 0) return;   // 未登记/未知生命：不接管
 
@@ -194,8 +216,8 @@ internal static class HeroArcherGuardFacing
             if (receipt == null) return;
             receipt.Stamp = _tickStamp;
 
-            // 英雄身份由 runtime 唯一裁决（购买/开关/单机 gate/资格/世界/life）。
-            if (!HeroArcherRuntime.IsHero(archer))
+            // Tick already verified purchase, scope, life and immediate eligibility.
+            if (!isHero)
             {
                 Retire(receipt, "not-hero");
                 return;
@@ -227,6 +249,9 @@ internal static class HeroArcherGuardFacing
             if (archer == null || archer.gameObject == null) return;
             if (!TryKey(archer, out int goId, out _)) return;
             if (!Receipts.TryGetValue(goId, out Receipt receipt)) return;
+#if IL2CPP
+            receipt.ClearHaglets();
+#endif
             if (receipt.Ref == null) receipt.Ref = archer;   // TryRestore 会按凭据自己的身份校验，绝不写新所有者
             receipt.KeepGuardLease = false;
             receipt.ReleaseWanted = true;
@@ -245,20 +270,7 @@ internal static class HeroArcherGuardFacing
     {
         try
         {
-            if (Receipts.Count > 0)
-            {
-                Scratch.Clear();
-                foreach (KeyValuePair<int, Receipt> pair in Receipts) Scratch.Add(pair.Key);
-                for (int i = 0; i < Scratch.Count; i++)
-                {
-                    if (!Receipts.TryGetValue(Scratch[i], out Receipt receipt)) continue;
-                    receipt.KeepGuardLease = false;
-            receipt.ReleaseWanted = true;
-                    if (receipt.Owned) TryRestore(receipt, "clear");
-                    else Drop(receipt);
-                }
-                Scratch.Clear();
-            }
+            RequestAllReleases("clear");
             HeroArcherLiveDiagnostics.Clear();
         }
         catch (Exception e)
@@ -302,12 +314,6 @@ internal static class HeroArcherGuardFacing
             if (kingdom == null) return false;  // 世界未知：挂起（保留租约）
 #endif
 
-            if (!HeroArcherRuntime.IsHero(archer))
-            {
-                ClearLease(receipt);
-                return false;
-            }
-
             // 2) 任务/资格门（挂起：保留租约，条件恢复即重新断言）
 #if IL2CPP
             if (Il2CppFastRead.IsLive(archer._knight) || Il2CppFastRead.IsLive(archer.GetFormation())) return false;
@@ -323,7 +329,7 @@ internal static class HeroArcherGuardFacing
             Embarkee embarkee = archer._embarkee;
             if (embarkee != null && (embarkee.IsEmbarked || embarkee.EmbarkableTarget != null)) return false;
 #endif
-            if (ShootRunning(archer)) return false;
+            if (ShootRunning(receipt, archer)) return false;
             if (mover._pauseTimeout > 0f) return false;
 #if IL2CPP
             if (Il2CppFastRead.IsLive(archer._huntingTarget)) return false;
@@ -334,7 +340,7 @@ internal static class HeroArcherGuardFacing
 #endif
 
             // 3) goto 白名单：只有 8（城墙态，可学习守位目标）与 1（已知 8→1 停留）允许持有。
-            if (!TryBehaviourGoto(archer, out int state)) return false;   // 未启动/未知：挂起
+            if (!TryBehaviourGoto(receipt, archer, out int state)) return false;   // 未启动/未知：挂起
             if (state != NativeWallGoto && state != NativeIdleGoto)
             {
                 ClearLease(receipt);
@@ -415,24 +421,53 @@ internal static class HeroArcherGuardFacing
     }
 
     /// <summary>原生行为 goto（未启动/缺失 → false = 未知，挂起不动作）。</summary>
-    private static bool TryBehaviourGoto(Archer archer, out int state)
+    private static bool TryBehaviourGoto(Receipt receipt, Archer archer, out int state)
     {
         state = 0;
-        if (archer.behaviour == null) return false;
-        var haglet = archer.behaviour.Cast<Coatsink.Common.Haglet>();
+        var behaviour = archer.behaviour;
+#if IL2CPP
+        var haglet = ResolveHaglet(behaviour, ref receipt.BehaviourPointer, ref receipt.Behaviour);
+        if (haglet == null || !Il2CppFastRead.HagletStarted(haglet)) return false;
+        state = Il2CppFastRead.HagletLatestGoto(haglet);
+#else
+        var haglet = behaviour?.Cast<Coatsink.Common.Haglet>();
         if (haglet == null || !haglet.started) return false;
         state = haglet.latestGoto;
+#endif
         return true;
     }
 
     /// <summary>原生 shoot 协程是否在跑（射击+准备窗口；PatchArcher_Options 同款判定）。</summary>
-    private static bool ShootRunning(Archer archer)
+    private static bool ShootRunning(Receipt receipt, Archer archer)
     {
-        var shoot = archer.shoot;   // Haglet（PatchRoles_DeadlandsPowers 同款读取）
-        if (shoot == null) return false;
-        var haglet = shoot.Cast<Coatsink.Common.Haglet>();
+        var shoot = archer.shoot;
+#if IL2CPP
+        var haglet = ResolveHaglet(shoot, ref receipt.ShootPointer, ref receipt.Shoot);
+        return haglet != null && Il2CppFastRead.HagletStarted(haglet);
+#else
+        var haglet = shoot?.Cast<Coatsink.Common.Haglet>();
         return haglet != null && haglet.started;
+#endif
     }
+
+#if IL2CPP
+    private static Coatsink.Common.Haglet ResolveHaglet(Coatsink.Common.IHaglet callable,
+        ref IntPtr cachedPointer, ref Coatsink.Common.Haglet cached)
+    {
+        var pointer = callable?.Pointer ?? IntPtr.Zero;
+        if (pointer == IntPtr.Zero)
+        {
+            cachedPointer = IntPtr.Zero;
+            cached = null;
+        }
+        else if (pointer != cachedPointer)
+        {
+            cached = callable.Cast<Coatsink.Common.Haglet>();
+            cachedPointer = pointer;
+        }
+        return cached;
+    }
+#endif
 
     private static bool MovingToGoal(Mover mover)
     {
@@ -739,6 +774,9 @@ internal static class HeroArcherGuardFacing
         for (int i = 0; i < Scratch.Count; i++)
         {
             if (!Receipts.TryGetValue(Scratch[i], out Receipt receipt)) continue;
+#if IL2CPP
+            receipt.ClearHaglets();
+#endif
             receipt.KeepGuardLease = false;
             receipt.ReleaseWanted = true;
             if (receipt.Owned) TryRestore(receipt, reason);
