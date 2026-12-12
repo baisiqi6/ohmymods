@@ -389,7 +389,7 @@ public static class PatchWorld_FarmCats
             FarmCatMovement.Bound(cat);
 #endif
             if (greek) EnsureCatScale(cat);
-#if IL2CPP && !ANDROID
+#if IL2CPP
             // OnEnable runs before this spawn writes the final marker and path.
             RoleScaleRuntime.Track(cat);
 #endif

@@ -32,7 +32,7 @@ internal sealed class MobileModPanel
     private const int PanelControlHint = 0x4F4D5041;
     private const float WheelStep = 24f; // 每格滚动量（乘以当前 Scale）
 
-    private static readonly string[] NavLabels = { "主页", "玩家", "世界", "职业", "经济", "植被", "生成", "人口" };
+    private static readonly string[] NavLabels = { "主页", "玩家", "世界", "职业", "经济", "植被", "生成", "人口", "体型" };
     private static readonly Action CalendarToggle = MobileCalendar.Toggle;
     private static readonly Action PopulationHudToggle = MobilePopulation.ToggleShowPopulationHud;
 
@@ -46,6 +46,7 @@ internal sealed class MobileModPanel
     private Rect panelRect;
     private Rect viewport;
     private int ownControlId;
+    private Action pressedScalePageAction;
     private float cursor;
     private float scrollMax;
     private float rowWidth;
@@ -55,7 +56,8 @@ internal sealed class MobileModPanel
 
     internal MobileModPanel()
     {
-        chips = new Action[] { ShowRoot, ShowPlayer, ShowWorld, ShowProfession, ShowEconomy, ShowVegetation, ShowGeneration, ShowPopulation };
+        chips = new Action[] { ShowRoot, ShowPlayer, ShowWorld, ShowProfession, ShowEconomy,
+            ShowVegetation, ShowGeneration, ShowPopulation, ShowRoleScale };
         closeAction = Close;
     }
 
@@ -122,6 +124,7 @@ internal sealed class MobileModPanel
     /// <summary>Root 整体 Cancel/浮球折叠路径：取消自有手势并清滚动（不清别人 hotControl）。</summary>
     internal void CancelGesture()
     {
+        pressedScalePageAction = null;
         gesture.Cancel();
         gesture.ResetScroll();
         if (ownControlId != 0 && GUIUtility.hotControl == ownControlId) GUIUtility.hotControl = 0;
@@ -133,6 +136,7 @@ internal sealed class MobileModPanel
         disposed = true;
         KnightStylePanel.SetSectionVisible(false);
         gesture.Cancel();
+        pressedScalePageAction = null;
         hits.Clear();
         ModPanelStyles owned = styles;
         styles = null;
@@ -153,6 +157,31 @@ internal sealed class MobileModPanel
     internal void Quantity(string title, int value, string help, Action decrement, Action increment)
         => Row(title, value.ToString(System.Globalization.CultureInfo.InvariantCulture), help,
             true, false, increment, decrement);
+
+    internal void ScaleRow(string title, string valueText, string help, bool isCustom,
+        Action decrement, Action increment, Action reset)
+    {
+        var metrics = ModPanelControls.MeasureRow(rowWidth, title, valueText, help, true, styles, rowScale, 184f, 48f);
+        float height = ModPanelControls.RowHeight(metrics);
+        float localY = cursor - gesture.ScrollY;
+        var clip = new Rect(0f, 0f, viewport.width, viewport.height);
+        ModPanelControls.DrawRow(0f, localY, rowWidth, height, title, "", help, true, false, metrics, styles,
+            viewport.position, clip);
+
+        Rect valueRect = ModPanelControls.RowValueRect(0f, localY, rowWidth, metrics);
+        float buttonWidth = Mathf.Min(48f * rowScale, valueRect.width / 3f);
+        var minus = new Rect(valueRect.x, valueRect.y, buttonWidth, valueRect.height);
+        var value = new Rect(minus.xMax, valueRect.y, valueRect.width - 2f * buttonWidth, valueRect.height);
+        var plus = new Rect(value.xMax, valueRect.y, buttonWidth, valueRect.height);
+        ModPanelControls.DrawControl(minus, "−", styles.Button, styles.CardTexture, viewport.position, clip);
+        ModPanelControls.DrawControl(value, valueText, isCustom ? styles.ValueOn : styles.Value,
+            isCustom ? styles.GoldTexture : styles.BackTexture, viewport.position, clip);
+        ModPanelControls.DrawControl(plus, "+", styles.Button, styles.CardTexture, viewport.position, clip);
+        ContentHit(minus, decrement);
+        ContentHit(value, reset);
+        ContentHit(plus, increment);
+        cursor += height + ModPanelControls.RowGap * rowScale;
+    }
 
     /// <summary>只读行（人口等）：无 tap rect。</summary>
     internal void Info(string title, string value, string help)
@@ -213,9 +242,9 @@ internal sealed class MobileModPanel
         ChromeButton(closeRect, ModPanelControls.CloseLabel, styles.Button, closeAction);
         if (!CanShowContent) return;
         bool root = !(layout.PlayerPage || layout.WorldPage || layout.ProfessionPage || layout.EconomyPage
-            || layout.VegetationPage || layout.GenerationPage || layout.PopulationPage);
+            || layout.VegetationPage || layout.GenerationPage || layout.PopulationPage || layout.RoleScalePage);
         int rows = layout.NavRows;
-        int cols = rows == 2 ? 4 : NavLabels.Length;
+        int cols = rows == 2 ? (NavLabels.Length + 1) / 2 : NavLabels.Length;
         float gap = 6f * scale;
         float rowHeight = 42f * scale;
         float rowGap = 6f * scale;
@@ -236,6 +265,7 @@ internal sealed class MobileModPanel
                 5 => layout.VegetationPage,
                 6 => layout.GenerationPage,
                 7 => layout.PopulationPage,
+                8 => layout.RoleScalePage,
                 _ => false
             };
             GUIStyle style = active ? styles.NavActiveTab : styles.NavTab;
@@ -259,6 +289,7 @@ internal sealed class MobileModPanel
 
     private void DrawPage()
     {
+        if (layout.RoleScalePage) { MobileRoleScaleMenu.Draw(this); return; }
         if (layout.PopulationPage) { MobilePopulation.Draw(this, rowWidth, rowScale); return; }
         if (layout.PlayerPage) { MobilePlayerMenu.Draw(this, rowWidth, rowScale); return; }
         if (layout.VegetationPage) { MobileVegetationMenu.Draw(this, rowWidth, rowScale); return; }
@@ -290,8 +321,10 @@ internal sealed class MobileModPanel
         {
             case EventType.MouseDown:
                 if (e.button != 0 || GUIUtility.hotControl != 0 || !current.HitPanelBody(point.x, point.y)) break;
-                if (gesture.Begin(point.x, point.y, TryHit(point), viewport.Contains(point), 14f * current.Scale))
+                int pressed = TryHit(point);
+                if (gesture.Begin(point.x, point.y, pressed, viewport.Contains(point), 14f * current.Scale))
                 {
+                    pressedScalePageAction = current.RoleScalePage && pressed >= 0 ? hits[pressed].Action : null;
                     GUIUtility.hotControl = ownControlId;
                     e.Use();
                 }
@@ -306,7 +339,11 @@ internal sealed class MobileModPanel
                 int action = gesture.End(point.x, point.y, TryHit(point), scrollMax);
                 GUIUtility.hotControl = 0;
                 e.Use();
-                if (action >= 0 && action < hits.Count) hits[action].Action?.Invoke();
+                Action release = action >= 0 && action < hits.Count ? hits[action].Action : null;
+                // Counts can change which rows are visible between press and release.
+                bool invoke = !current.RoleScalePage || release == pressedScalePageAction;
+                pressedScalePageAction = null;
+                if (invoke) release?.Invoke();
                 break;
             case EventType.ScrollWheel:
                 if (e.delta.y == 0f || !viewport.Contains(point)) break;
@@ -333,6 +370,7 @@ internal sealed class MobileModPanel
     private void ShowVegetation() => SetPage(5);
     private void ShowGeneration() => SetPage(6);
     private void ShowPopulation() => SetPage(7);
+    private void ShowRoleScale() => SetPage(8);
 
     private void SetPage(int page)
     {
@@ -345,6 +383,7 @@ internal sealed class MobileModPanel
         current.VegetationPage = page == 5;
         current.GenerationPage = page == 6;
         current.PopulationPage = page == 7;
+        current.RoleScalePage = page == 8;
         CancelGesture();
     }
 

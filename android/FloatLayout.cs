@@ -25,6 +25,7 @@ internal sealed class FloatLayout
     public float Y { get; private set; }
     public bool Expanded { get; set; }
     public bool PopulationPage { get; set; }
+    public bool RoleScalePage { get; set; }
     public bool PlayerPage { get; set; }
     public bool WorldPage { get; set; }
     public bool GenerationPage { get; set; }
