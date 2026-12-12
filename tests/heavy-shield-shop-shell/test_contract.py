@@ -1,13 +1,11 @@
 """Source guardrails supplement (not replace) the production runtime/receipt suite."""
 
-import json
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
 SHELL = (ROOT / "il2cpp" / "HeavyShieldShopShell.cs").read_text(encoding="utf-8")
-MANIFEST = json.loads((ROOT / "artifacts" / "heavy-shield-approved" / "atlas-manifest.json").read_text(encoding="utf-8"))
 
 
 def method_body(signature):
@@ -22,20 +20,15 @@ def method_body(signature):
 
 
 class ShopShellContract(unittest.TestCase):
-    def test_manifest_layer_ranges_and_ground_pivot(self):
-        layers = MANIFEST["atlases"]["shopLayers"]
-        self.assertEqual(layers["cell"], [96, 60])
-        self.assertEqual(layers["frameCount"], 14)
-        sequences = layers["sequences"]
-        self.assertEqual([(name, sequences[name]["first"], sequences[name]["count"])
-                          for name in ("rear", "fixtures", "merchant", "front")],
-                         [("rear", 0, 1), ("fixtures", 1, 6), ("merchant", 7, 6), ("front", 13, 1)])
-        self.assertEqual(MANIFEST["shopGroundTopLeftPixel"], [48, 56])
-        for name in sequences:
-            self.assertIn(f'TrySequenceFrame(atlas, "{name}"', SHELL)
-        self.assertIn("HeavyShieldArt.TryGetShopLayerSprite", SHELL)
-        self.assertIn("HeavyShieldArt.TryGetGreekShopLayerSprite", SHELL)
-        self.assertIn("biome.BiomeIndex == BiomeHolder.GreeceBiomeIndex", SHELL)
+    def test_unified_v2_shop_art(self):
+        create = method_body("private static void Create(Kingdom kingdom, Transform layer)")
+        self.assertIn("ShopV2Art.TryGet(ShopV2Kind.Shield, ShopV2Layout.RearCell,", create)
+        self.assertIn("ShopV2Visuals.Bind(_object, renderer, ShopV2Kind.Shield)", create)
+        self.assertIn("HeavyShieldArt.TryGetPaidShieldSprite(out _)", create)
+        for retired in ("HeavyShieldAtlasId", "HeavyShieldShopLayers", "HeavyShieldGreekShopLayers",
+                        "TrySequenceFrame", "TryGetShopLayerSprite", "TryGetGreekShopLayerSprite",
+                        "GreeceBiomeIndex", "purchase_shield", "extra_seat_shield"):
+            self.assertNotIn(retired, SHELL)
 
     def test_native_receipt_and_fixed_point_pricing(self):
         create = method_body("private static void CreatePoint(int index, float halfWidth)")
