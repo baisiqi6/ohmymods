@@ -40,7 +40,7 @@ namespace UnityEngine
   public Vector3 localScale{get{Reads++;if(FailReads-->0)throw new InvalidOperationException("read fault");return scale;}set{if(FailWrite){FailWrite=false;if(CommitBeforeFailure){scale=value;Writes++;}throw new InvalidOperationException("write fault");}scale=value;Writes++;}}
  }
  public class Animator {public bool Fisher;public bool GetBool(int key)=>Fisher;}
- public static class Time{public static int frameCount;}
+ public static class Time{public static int frameCount;public static float timeScale=1f;}
 }
 namespace Il2CppSystem{public class Object{}}
 public class Mover:UnityEngine.Component{public bool enabled=true;}

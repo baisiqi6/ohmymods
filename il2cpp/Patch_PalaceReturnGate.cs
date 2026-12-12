@@ -274,10 +274,14 @@ internal static class PalaceReturnGate
         {
             if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(PalaceReturnGateScene)))
                 ClassInjector.RegisterTypeInIl2Cpp(typeof(PalaceReturnGateScene));
+            if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(PalaceReturnGateView)))
+                ClassInjector.RegisterTypeInIl2Cpp(typeof(PalaceReturnGateView));
             var go = new GameObject("KingdomEnhancedMod_PalaceReturnGate");
             UnityEngine.Object.DontDestroyOnLoad(go);
             go.hideFlags = HideFlags.HideAndDontSave;
-            go.AddComponent<PalaceReturnGateScene>();
+            var scene = go.AddComponent<PalaceReturnGateScene>();
+            scene.SetText("");
+            go.AddComponent<PalaceReturnGateView>().Bind(scene);
         }
         catch (Exception e)
         {
@@ -312,16 +316,44 @@ internal static class PalaceReturnGate
     private static void Log(string message) => PalaceVisibleEntry.Log("[PalaceReturn] " + message);
 }
 
+internal sealed class PalaceReturnGateView : MonoBehaviour
+{
+    private PalaceReturnGateScene _scene;
+
+    public PalaceReturnGateView(IntPtr pointer) : base(pointer) { }
+
+    [Il2CppInterop.Runtime.Attributes.HideFromIl2Cpp]
+    internal void Bind(PalaceReturnGateScene scene) => _scene = scene;
+
+    private void Update()
+    {
+        if (ReferenceEquals(_scene, null)) return;
+        PalaceReturnGate.TryView(out string text);
+        _scene.SetText(text);
+    }
+
+    private void OnDisable() => _scene?.SetText("");
+}
+
 /// <summary>门提示（中文、仅 near/current 玩家可见）：不做输入消费，只画字。</summary>
 internal sealed class PalaceReturnGateScene : MonoBehaviour
 {
     private static GUIStyle _style;
+    private string _text;
     public PalaceReturnGateScene(IntPtr pointer) : base(pointer) { }
+
+    [Il2CppInterop.Runtime.Attributes.HideFromIl2Cpp]
+    internal void SetText(string text)
+    {
+        bool visible = text.Length != 0;
+        if (_text == null || (_text.Length != 0) != visible) enabled = visible;
+        _text = text;
+    }
 
     private void OnGUI()
     {
         if (Event.current == null || Event.current.type != EventType.Repaint) return;
-        if (!PalaceReturnGate.TryView(out string text)) return;
+        if (string.IsNullOrEmpty(_text)) return;
         Color prior = GUI.color;
         try
         {
@@ -332,7 +364,7 @@ internal sealed class PalaceReturnGateScene : MonoBehaviour
             GUI.color = new Color(0f, 0f, 0f, 0.55f);
             GUI.DrawTexture(new Rect(x, y, width, height), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            GUI.Label(new Rect(x, y, width, height), text, Style());
+            GUI.Label(new Rect(x, y, width, height), _text, Style());
         }
         catch (Exception)
         {

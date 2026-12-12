@@ -42,6 +42,7 @@ private static float GhostOpacity(int rankFromNewest)
     private static int WhiteAtlasBytes;
 #endif
     private static SamuraiDashVisualsDriver Driver;
+    private static bool _driverRunning, _idlingDriver;
     private static int OverlayId, FlashId;
     private static bool OverlayIdReady;
     private static float RetryAt;
@@ -504,11 +505,38 @@ private static float GhostOpacity(int rankFromNewest)
         {
             RegisterDriver();
             go = new GameObject("KEM_SamuraiVisualDriver");
+            go.SetActive(false);
             var driver = go.AddComponent<SamuraiDashVisualsDriver>();
+            driver.enabled = false;
             UnityEngine.Object.DontDestroyOnLoad(go);
             Driver = driver;
+            _driverRunning = false;
+            go.SetActive(true);
         }
         catch { if (go != null) UnityEngine.Object.Destroy(go); throw; }
+    }
+
+    private static void IdleDriverIfDone()
+    {
+        if (!_driverRunning) return;
+        foreach (OwnerState state in Owners.Values)
+            if (state.Emitting || state.Tail) return;
+
+        _idlingDriver = true;
+        try
+        {
+            if (Driver != null) Driver.enabled = false;
+            _driverRunning = false;
+        }
+        catch (Exception e) { Log("driver-idle", e); }
+        finally { _idlingDriver = false; }
+    }
+
+    internal static void DriverDisabled()
+    {
+        // Unity dispatches OnDisable synchronously when the last tail finishes.
+        // Keep the hidden buffers available for the owner's next dash.
+        if (!_idlingDriver) ClearAll();
     }
     // 2026-09-24 残影盲审的 A/B/C 三配方诊断已定案（2026-09-25 用户裁定八道白光）：C 胜出，
     // 8 槽全部+body 走 recipe 2（C=Sprites/Default 标准材质+原贴图+纯白顶点色，ZWrite 关）
@@ -796,6 +824,11 @@ private static float GhostOpacity(int rankFromNewest)
             Pose(state.Body, source, true);
             state.Body.color = new Color(1, 1, 1, .85f);
             state.Body.enabled = true;
+            if (!_driverRunning)
+            {
+                Driver.enabled = true;
+                _driverRunning = true;
+            }
             LogVisual(state, "visual-ready", "created-or-reused; renderer-state-not-screen-proof");
             if (Logged.Add("ready"))
             {
@@ -808,6 +841,7 @@ private static float GhostOpacity(int rankFromNewest)
         {
             RetryAt = Time.time + 5f;
             if (state != null) { try { Remove(id, state); } catch { } }
+            IdleDriverIfDone();
             SamuraiDashDiagnostics.Write(diagnostics, "visual-skipped", "reason=exception type=" + e.GetType().Name);
             Log("begin", e);
             return null;
@@ -828,6 +862,7 @@ private static float GhostOpacity(int rankFromNewest)
                 LogVisual(s, "visual-stop", "burst-ended; remaining-ghosts-fade");
                 CompleteTailDiagnostic(s);
             }
+            IdleDriverIfDone();
         }
         catch (Exception e) { Log("end", e); }
     }
@@ -839,6 +874,7 @@ private static float GhostOpacity(int rankFromNewest)
             int id = owner.gameObject.GetInstanceID();
             if (Owners.TryGetValue(id, out var s) && Same(s.Owner, owner))
             { s.RetireReason = "owner-disabled-or-cleared"; Remove(id, s); }
+            IdleDriverIfDone();
         }
         catch (Exception e) { Log("clear", e); }
     }
@@ -846,6 +882,7 @@ private static float GhostOpacity(int rankFromNewest)
     {
         var snapshot = new List<OwnerState>(Owners.Values);
         Owners.Clear();
+        IdleDriverIfDone();
         foreach (var s in snapshot)
         {
             try
@@ -870,7 +907,7 @@ private static float GhostOpacity(int rankFromNewest)
 #if !ANDROID && BIE
         using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
 #endif
-        if (Owners.Count == 0) return;
+        if (Owners.Count == 0) { IdleDriverIfDone(); return; }
         Retire.Clear();
         foreach (var pair in Owners)
         {
@@ -910,6 +947,7 @@ private static float GhostOpacity(int rankFromNewest)
         }
         foreach (int id in Retire)
             if (Owners.TryGetValue(id, out var s)) { try { Remove(id, s); } catch (Exception e) { Log("retire", e); } }
+        IdleDriverIfDone();
     }
 }
 
@@ -917,6 +955,6 @@ public sealed class SamuraiDashVisualsDriver : MonoBehaviour
 {
     public SamuraiDashVisualsDriver(IntPtr pointer) : base(pointer) { }
     private void LateUpdate() => SamuraiDashVisuals.Tick();
-    private void OnDisable() => SamuraiDashVisuals.ClearAll();
+    private void OnDisable() => SamuraiDashVisuals.DriverDisabled();
     private void OnDestroy() => SamuraiDashVisuals.ClearAll();
 }

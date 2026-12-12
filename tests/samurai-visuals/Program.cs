@@ -254,6 +254,24 @@ Check(g0!=null,"ghost slot exists");Check(ReferenceEquals(original,s.sharedMater
  Test("Stationary dash does not emit fake repeated poses",()=>{var(k,s)=MakeKnight();var token=Begin(k);Tick(0);for(int i=0;i<10;i++)Tick(.03f);Check(Ghosts(s).Length==1,"initial stationary pose fades without replacement");Check(Bodies(s).Length==1,"actual burst body remains");Tick(.6f);Check(Ghosts(s).Length==1,"t+0.9 still bright");Check(Bodies(s).Length==1,"body stays on while emitting");Tick(1f);Check(Ghosts(s).Length==1,"t+1.9 still bright");Tick(.2f);Check(Ghosts(s).Length==0,"the pose expires by t+2.1");End(token);});
   Test("Pause freezes ghost age and creates no emissions",()=>{var(k,s)=MakeKnight();Begin(k);Tick(0);var ghost=Ghosts(s).Single();float alpha=ghost.color.a;Time.timeScale=0;for(int i=0;i<100;i++)Tick(0);Near(alpha,ghost.color.a,"scaled lifetime frozen");Check(Ghosts(s).Length==1,"no paused emissions");});
   Test("Clear removes all effects immediately while paused",()=>{var(k,s)=MakeKnight();Begin(k);Tick(0);Time.timeScale=0;Clear(k);Check(Renderers(s,true).Length==0,"pause cannot delay disable cleanup");});
+  Test("Visual driver idles only after the last burst or tail has ended",()=>{
+   var(k,_)=MakeKnight();var(other,_)=MakeKnight();
+   var first=Begin(k);var second=Begin(other);
+   var driver=GameObject.All.Where(g=>!g.Destroyed).Select(g=>g.GetComponent<SamuraiDashVisualsDriver>()).Single(d=>d!=null);
+   Check(driver.enabled,"driver starts with a burst");
+   End(first,true);
+   Check(driver.enabled,"second burst keeps driver enabled");
+   End(second);
+   Check(driver.enabled,"final tail still needs LateUpdate");
+   Tick(2.1f);
+   Check(!driver.enabled,"all tails cleared, LateUpdate disabled");
+   int roots=GameObject.All.Count(g=>!g.Destroyed&&g.name=="KEM_SamuraiAfterimages");
+   Check(roots==2,"idle OnDisable keeps both hidden owner buffers");
+   Check(Begin(k)!=null&&driver.enabled,"next burst wakes the same driver");
+   Check(GameObject.All.Count(g=>!g.Destroyed&&g.name=="KEM_SamuraiAfterimages")==roots,"next burst reuses the prior buffer");
+   Clear(k);
+   Check(!driver.enabled,"removing the only active owner idles the driver");
+  });
   Test("Late old token End cannot clear replacement dash",()=>{var(k,s)=MakeKnight();var old=Begin(k);End(old);var current=Begin(k);Tick(0);End(old,true);Check(Bodies(s).Length==1,"replacement body still active");End(current,true);Check(Renderers(s,true).Length==0,"current token clears itself");});
   Test("Configuration or style loss cleans active renderers",()=>{var(k,s)=MakeKnight();Begin(k);Tick(0);ModConfig.Enabled.Value=false;Tick(0);Check(Renderers(s,true).Length==0,"config loss cleanup");ModConfig.Enabled.Value=true;Begin(k);Tick(0);k.Style=3;Tick(0);Check(Renderers(s,true).Length==0,"style loss cleanup");});
   Test("Owner disable cleans roots and pooled Begin does not duplicate renderers",()=>{var(k,s)=MakeKnight();var old=Begin(k);Tick(0);k.gameObject.SetActive(false);Clear(k);k.gameObject.SetActive(true);Begin(k);Tick(0);End(old,true);Check(Renderers(s).Length<=9,"pooled owner has bounded visuals (8 ghosts + body)");Check(Bodies(s).Length==1,"new pooled burst survives old token");});
