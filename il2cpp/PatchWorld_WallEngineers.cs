@@ -168,10 +168,10 @@ internal static class WallEngineersPatches
         [HarmonyPostfix]
         private static void After(Worker __instance, ref bool __result)
         {
+            if (!__result || !WallEngineerRuntime.HasFleeCandidates) return;
 #if !ANDROID && BIE
             using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
 #endif
-            if (!__result) return;
             try
             {
                 if (WallEngineerRuntime.MaySuppressFlee(__instance)) __result = false;

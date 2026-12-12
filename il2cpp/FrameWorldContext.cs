@@ -35,6 +35,7 @@ internal static class FrameWorldContext
         internal bool Online, Authority, Saving;
         internal bool? MainSceneActive;
         internal SaveObservation Save;
+        internal int SaveRevision;
     }
 
     internal readonly record struct SaveStamp(IntPtr Global, IntPtr Prefs, IntPtr Campaign, IntPtr NativeCampaign, IntPtr Island,
@@ -48,8 +49,13 @@ internal static class FrameWorldContext
 
     internal readonly struct UpdateScope : IDisposable
     {
+        private readonly bool _owner;
+
+        internal UpdateScope(bool owner) => _owner = owner;
+
         public void Dispose()
         {
+            if (!_owner) return;
             _captured = false;
             _snapshot = default;
         }
@@ -57,11 +63,14 @@ internal static class FrameWorldContext
 
     internal static UpdateScope Capture()
     {
+        int frame = Read(Il2CppFastRead.FrameCount, -1);
+        if (_captured && frame >= 0 && frame == _snapshot.Frame) return default;
         _captured = false;
         _snapshot = default;
         try
         {
-            int frame = Il2CppFastRead.FrameCount();
+            if (frame < 0) return default;
+            int revision = System.Threading.Volatile.Read(ref _saveRevision);
             var network = Il2CppFastRead.NetworkSource();
             var managers = Read(static () => Live(Il2CppFastRead.ManagersInst()));
             var world = Read(managers, static m => Live(m.world));
@@ -71,7 +80,7 @@ internal static class FrameWorldContext
             var game = Read(managers, static m => Live(m.game));
             var kingdom = Read(managers, static m => Live(m.kingdom));
             bool layerActive = Read(root, Il2CppFastRead.ActiveInHierarchy);
-            _snapshot = new Snapshot
+            var snapshot = new Snapshot
             {
                 Frame = frame,
                 Managers = managers,
@@ -93,8 +102,11 @@ internal static class FrameWorldContext
                 Online = Read((frame, network), static key => Il2CppFastRead.IsOnline(key.frame, key.network), true),
                 Authority = Read((frame, network), static key => Il2CppFastRead.HasWorldAuth(key.frame, key.network)),
                 Saving = Read(Il2CppFastRead.IsSavingGame, true),
-                Save = CaptureSave(world, layer, layerActive)
+                Save = CaptureSave(world, layer, layerActive, revision),
+                SaveRevision = revision
             };
+            if (revision != System.Threading.Volatile.Read(ref _saveRevision)) return default;
+            _snapshot = snapshot;
             _captured = true;
         }
         catch
@@ -103,10 +115,10 @@ internal static class FrameWorldContext
             _snapshot = default;
         }
 
-        return default;
+        return new UpdateScope(_captured);
     }
 
-    private static SaveObservation CaptureSave(World world, Transform layer, bool layerActive)
+    private static SaveObservation CaptureSave(World world, Transform layer, bool layerActive, int revision)
     {
         var global = Read(static () => GlobalSaveData._loaded);
         var campaign = Read(global, static _ => CampaignSaveData.current);
@@ -117,10 +129,15 @@ internal static class FrameWorldContext
             if (global == null || campaign == null) return default;
             var islands = campaign._islands;
             int land = campaign.currentLand;
-            if (islands == null || land < 0 || land >= islands._size) return default;
-            var items = islands._items;
-            if (items == null || land >= items.Length) return default;
-            var island = items[land];
+            if (islands == null) return default;
+            int count = islands._size;
+            if (land < 0 || land >= count) return default;
+#if FRAME_WATCH_HOST
+            var island = land == 0 ? islands.Item0 : null; // The host fixture exposes one slot.
+#else
+            // The generated indexer invokes native List<T>.get_Item directly.
+            var island = islands[land];
+#endif
             if (island == null) return default;
             var catalog = global.campaigns;
             var challenges = global.challenges;
@@ -131,8 +148,7 @@ internal static class FrameWorldContext
                 global._currentCampaign, global._currentChallenge, island.land, _filename,
                 catalog?.Pointer ?? IntPtr.Zero, catalog?._size ?? -1, catalog?._version ?? -1,
                 challenges?.Pointer ?? IntPtr.Zero, challenges?._size ?? -1, challenges?._version ?? -1,
-                islands?.Pointer ?? IntPtr.Zero, islands?._size ?? -1, islands?._version ?? -1,
-                System.Threading.Volatile.Read(ref _saveRevision));
+                islands.Pointer, count, islands._version, revision);
             return new SaveObservation(global, campaign, island, stamp);
         }
         catch { return default; }
@@ -149,10 +165,13 @@ internal static class FrameWorldContext
 
     internal static bool TryGetSave(out SaveObservation save)
     {
-        save = _captured ? _snapshot.Save : default;
+        save = default;
+        int revision = System.Threading.Volatile.Read(ref _saveRevision);
+        if (!_captured || _snapshot.SaveRevision != revision) return false;
+        save = _snapshot.Save;
         return save.Stamp.Global != IntPtr.Zero && save.Stamp.Campaign != IntPtr.Zero
             && save.Stamp.Island != IntPtr.Zero && save.Stamp.Catalog != IntPtr.Zero
-            && save.Stamp.Revision == System.Threading.Volatile.Read(ref _saveRevision);
+            && save.Stamp.Revision == revision;
     }
 
     internal static GameObject LiveLayerRoot(Transform layer)

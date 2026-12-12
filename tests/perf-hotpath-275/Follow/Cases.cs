@@ -38,6 +38,17 @@ public static class FollowCases
         SquadFollowGuard.BeforeMoverUpdate(a._mover);
         Check.Reads("shared archer and mover under a nested parent / IsChildOf", 1, aRoot.transform.ChildChecks);
         Check.Equal(true, a._mover._goalOffset < -3f, "changed border visible immediately");
+        float pausedOffset = a._mover._goalOffset;
+        int formationsBeforePause = a.FormationReads + k.FormationReads;
+        Time.timeScale = 0;
+        Managers.Inst.kingdom.Right = 97;
+        SquadFollowGuard.BeforeMoverUpdate(a._mover);
+        SquadFollowGuard.Reconcile();
+        Check.Equal(pausedOffset, a._mover._goalOffset, "pause preserves the written offset");
+        Check.Equal(formationsBeforePause, a.FormationReads + k.FormationReads, "pause skips lease eligibility");
+        Time.timeScale = 1;
+        SquadFollowGuard.BeforeMoverUpdate(a._mover);
+        Check.Equal(true, a._mover._goalOffset < pausedOffset, "resume updates the same lease");
         a.behaviour = new Haglet { latestGoto = 8 };
         SquadFollowGuard.BeforeMoverUpdate(a._mover);
         Check.Equal(0f, a._mover._goalOffset, "replacement Haglet invalidates the old follow lease");

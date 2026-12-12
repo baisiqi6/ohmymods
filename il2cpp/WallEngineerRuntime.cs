@@ -325,56 +325,65 @@ internal static class WallEngineerRuntime
         catch { return false; }
     }
 
+    private static bool EligibleFleeWall(OwnedWall owned)
+        => owned != null && owned.Qualified && !owned.ReleaseBlocked && !owned.CleanupPending;
+
+    internal static bool HasFleeCandidates
+        => _appliedValid && (EligibleFleeWall(Owned[0]) || EligibleFleeWall(Owned[1]));
+
     /// <summary>
-    /// Worker.ShouldFlee postfix seam (native result was true). True = suppression allowed. Every
-    /// native fact is re-read live here; any doubt keeps the native flee.
+    /// Worker.ShouldFlee postfix seam (native result was true). True = suppression allowed.
+    /// The worker's first matching work order can acquire an engineer slot here.
     /// </summary>
     internal static bool MaySuppressFlee(Worker worker)
     {
         try
         {
-            if (worker == null || !CanRead()) return false;
-            if (!IsLiveWorker(worker)) return false;
-            if (worker.behaviour == null) return false;
-            var haglet = worker.behaviour.Cast<Coatsink.Common.Haglet>();
-            if (haglet == null || !haglet.started) return false;
-            if (haglet.latestGoto == 8) return false;   // already in the native flee/go-to state
+            if (!HasFleeCandidates || ReferenceEquals(worker, null)) return false;
+            // Current work takes precedence even when the queued work belongs to an owned wall.
+            IntPtr workPtr = Ptr(worker._currentWork);
+            if (workPtr == IntPtr.Zero) workPtr = Ptr(worker._queuedWork);
+            if (workPtr == IntPtr.Zero) return false;
 
-            IntPtr currentPtr = Ptr(worker._currentWork);
-            IntPtr queuedPtr = Ptr(worker._queuedWork);
+            OwnedWall owned = null;
             for (int i = 0; i < Owned.Length; i++)
             {
-                OwnedWall owned = Owned[i];
-                if (owned == null || owned.ReleaseBlocked) continue;
-                if (!owned.Qualified || owned.CleanupPending) continue;   // exception off while not clean
-                // Only the wall actually being worked grants the exception; a queued own wall with a
-                // different non-null current work must never suppress the native flee.
-                bool owns = currentPtr != IntPtr.Zero
-                    ? currentPtr == owned.WallPtr
-                    : queuedPtr == owned.WallPtr;
-                if (!owns) continue;
-
-                if (!LiveWall(owned)) return false;
-                if (!IsCurrentOuter(owned)) return false;
-                if (!DamagedWall(owned, out int max)) return false;
-
-                float workerX = worker.transform.position.x;
-                float wallX = owned.Wall.transform.position.x;
-                float scaleX = owned.Wall.transform.localScale.x;   // native Mover Formation uses localScale
-                float offset = owned.Wall.GetJobOffset(worker);
-                float targetX = wallX + offset * scaleX;
-                if (!IsFinite(workerX) || !IsFinite(wallX) || !IsFinite(scaleX) || !IsFinite(offset) || !IsFinite(targetX))
-                    return false;
-                if (!WallEngineerRules.WorkerInboard(_kingdom.IsWithinWalls(workerX), workerX, wallX, owned.LeftOfKingdom))
-                    return false;
-                if (!WallEngineerRules.NativeTargetInboard(targetX, wallX, owned.LeftOfKingdom))
-                    return false;
-
-                EngineerSlot slot = AcquireSlot(owned, worker);
-                if (slot == null) return false;   // both native slots already tracked by other workers
-                return DangerInside(worker, owned, slot) == false;
+                var candidate = Owned[i];
+                if (!EligibleFleeWall(candidate) || candidate.WallPtr != workPtr) continue;
+                owned = candidate;
+                break;
             }
-            return false;
+            if (owned == null || !CanRead(observeFrame: true)) return false;
+
+            IntPtr workerPtr = Ptr(worker);
+            if (!IsLiveWorker(worker, workerPtr)) return false;
+            var behaviour = worker.behaviour;
+            var haglet = behaviour?.Cast<Coatsink.Common.Haglet>();
+            if (haglet == null || !haglet.started || haglet.latestGoto == 8) return false;
+
+            if (!LiveWall(owned) || !IsCurrentOuter(owned) || !DamagedWall(owned, out _)) return false;
+
+#if IL2CPP
+            float workerX = Il2CppFastRead.ComponentPosition(worker).x;
+            float wallX = Il2CppFastRead.ComponentPosition(owned.Wall).x;
+            float scaleX = Il2CppFastRead.ComponentLocalScale(owned.Wall).x;
+#else
+            float workerX = worker.transform.position.x;
+            var wallTransform = owned.Wall.transform;
+            float wallX = wallTransform.position.x;
+            float scaleX = wallTransform.localScale.x;
+#endif
+            float offset = owned.Wall.GetJobOffset(worker);
+            float targetX = wallX + offset * scaleX;
+            if (!IsFinite(workerX) || !IsFinite(wallX) || !IsFinite(scaleX) || !IsFinite(offset) || !IsFinite(targetX))
+                return false;
+            if (!WallEngineerRules.WorkerInboard(_kingdom.IsWithinWalls(workerX), workerX, wallX, owned.LeftOfKingdom))
+                return false;
+            if (!WallEngineerRules.NativeTargetInboard(targetX, wallX, owned.LeftOfKingdom))
+                return false;
+
+            EngineerSlot slot = AcquireSlot(owned, worker, workerPtr);
+            return slot != null && !DangerInside(worker, owned, slot, wallX);
         }
         catch
         {
@@ -1271,9 +1280,8 @@ internal static class WallEngineerRuntime
                 owned.Engineers[i] = null;
     }
 
-    private static EngineerSlot AcquireSlot(OwnedWall owned, Worker worker)
+    private static EngineerSlot AcquireSlot(OwnedWall owned, Worker worker, IntPtr ptr)
     {
-        IntPtr ptr = Ptr(worker);
         for (int i = 0; i < owned.Engineers.Length; i++)
         {
             EngineerSlot existing = owned.Engineers[i];
@@ -1288,7 +1296,7 @@ internal static class WallEngineerRuntime
                 {
                     bool stillAssigned = Ptr(slot.Worker._currentWork) == owned.WallPtr
                         || Ptr(slot.Worker._queuedWork) == owned.WallPtr;
-                    if (stillAssigned && IsLiveWorker(slot.Worker)) continue;   // occupied by another worker
+                    if (stillAssigned && IsLiveWorker(slot.Worker, slot.WorkerPtr)) continue;   // occupied by another worker
                 }
                 catch { }
                 owned.Engineers[i] = null;
@@ -1320,7 +1328,7 @@ internal static class WallEngineerRuntime
 #endif
 
     /// <summary>true = keep the native flee (danger or doubt).</summary>
-    private static bool DangerInside(Worker worker, OwnedWall owned, EngineerSlot slot)
+    private static bool DangerInside(Worker worker, OwnedWall owned, EngineerSlot slot, float wallX)
     {
         Scanner scanner = worker._enemyScanner;
         if (scanner == null) return true;
@@ -1328,14 +1336,14 @@ internal static class WallEngineerRuntime
         {
             float epoch = scanner._lastRefresh;
             float range = scanner.range, rangeBehind = scanner.rangeBehind, height = scanner._height;
-            float wallX = owned.Wall.transform.position.x;
+            var observer = scanner.observer;
             if (!IsFinite(epoch) || !IsFinite(range) || !IsFinite(rangeBehind) || !IsFinite(height) || !IsFinite(wallX))
                 return true;
             ContactFilter2D filter = scanner._contactFilter;
             if (!ValidFilter(ref filter)) return true;
 
             // Current reach: corners are recomputed for every decision (scratch copied immediately).
-            Scanner.ComputeCorners(scanner.observer, range, rangeBehind, height, false);
+            Scanner.ComputeCorners(observer, range, rangeBehind, height, false);
             float ax = Scanner._pointA.x, ay = Scanner._pointA.y, bx = Scanner._pointB.x, by = Scanner._pointB.y;
             WallEngineerRules.NormalizeRect(ax, ay, bx, by, out float rMinX, out float rMinY, out float rMaxX, out float rMaxY);
             if (!IsFinite(rMinX) || !IsFinite(rMinY) || !IsFinite(rMaxX) || !IsFinite(rMaxY)) return true;
@@ -1364,7 +1372,7 @@ internal static class WallEngineerRuntime
                 for (int i = 0; i < count; i++) slot.Hits.Add(QueryBuffer[i]);
 #endif
                 slot.ScannerPtr = Ptr(scanner);
-                slot.ObserverPtr = Ptr(scanner.observer);
+                slot.ObserverPtr = Ptr(observer);
                 slot.PlaneX = wallX;
                 slot.WallInstanceId = owned.InstanceId;
                 slot.Range = range; slot.RangeBehind = rangeBehind; slot.Height = height;
@@ -1375,7 +1383,7 @@ internal static class WallEngineerRuntime
             {
                 return true;   // lapsed inside this epoch: wait for the next native refresh
             }
-            else if (slot.ScannerPtr != Ptr(scanner) || slot.ObserverPtr != Ptr(scanner.observer)
+            else if (slot.ScannerPtr != Ptr(scanner) || slot.ObserverPtr != Ptr(observer)
                      || slot.PlaneX != wallX || slot.WallInstanceId != owned.InstanceId
                      || slot.Range != range || slot.RangeBehind != rangeBehind || slot.Height != height
                      || !FilterEqual(ref slot.Filter, ref filter))
@@ -1395,14 +1403,26 @@ internal static class WallEngineerRuntime
             for (int i = 0; i < slot.Hits.Count; i++)
             {
                 Collider2D hit = slot.Hits[i];
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(hit)) continue;
+#else
                 if (hit == null) continue;
+#endif
                 try
                 {
                     GameObject go = hit.gameObject;
+#if IL2CPP
+                    if (!Il2CppFastRead.IsLive(go) || !Il2CppFastRead.ActiveInHierarchy(go)
+                        || Il2CppFastRead.SceneHandle(go) != _scene) continue;
+                    Damageable damageable = Il2CppFastRead.GameObjectLookup<Damageable>(go);
+                    if (Il2CppFastRead.IsLive(damageable) && Il2CppFastRead.DamageableIsDead(damageable)) continue;
+                    Bounds bounds = Il2CppFastRead.ColliderBounds(hit);
+#else
                     if (go == null || !go.activeInHierarchy || go.scene.handle != _scene) continue;
                     Damageable damageable = go.GetComponent<Damageable>();
                     if (damageable != null && damageable.isDead) continue;   // explicitly dead: not a threat
                     Bounds bounds = hit.bounds;
+#endif
                     if (WallEngineerRules.BoundsTouchInnerHalfSpace(bounds.min.x, bounds.max.x, wallX, owned.LeftOfKingdom))
                         return true;
                 }
@@ -1446,20 +1466,34 @@ internal static class WallEngineerRuntime
 
     // ------------------------------------------------------------------ roster
 
-    private static bool IsLiveWorker(Worker worker)
+    private static bool IsLiveWorker(Worker worker, IntPtr pointer)
     {
-        if (worker == null) return false;
+        if (pointer == IntPtr.Zero) return false;
         try
         {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(worker)) return false;
             GameObject go = worker.gameObject;
-            if (go == null || !go.activeInHierarchy) return false;
-            if (go.scene.handle != _scene || !InLayerTree(worker.transform)) return false;
+            if (!Il2CppFastRead.IsLive(go) || !Il2CppFastRead.ActiveInHierarchy(go)
+                || Il2CppFastRead.SceneHandle(go) != _scene
+                || !Il2CppFastRead.ComponentIsInLayer(worker, _layerTransform)) return false;
+            Worker current = Il2CppFastRead.GameObjectLookup<Worker>(go);
+            if (!ReferenceEquals(current, worker) && (!Il2CppFastRead.IsLive(current) || Ptr(current) != pointer)) return false;
+            Damageable damageable = Il2CppFastRead.GameObjectLookup<Damageable>(go);
+            if (Il2CppFastRead.IsLive(damageable))
+            {
+                if (Il2CppFastRead.DamageableIsDead(damageable)) return false;
+#else
+            if (worker == null) return false;
+            GameObject go = worker.gameObject;
+            if (go == null || !go.activeInHierarchy || go.scene.handle != _scene || !InLayerTree(worker.transform)) return false;
             Worker current = go.GetComponent<Worker>();
-            if (current == null || Ptr(current) != Ptr(worker)) return false;   // not the current native role
+            if (current == null || Ptr(current) != pointer) return false;
             Damageable damageable = go.GetComponent<Damageable>();
             if (damageable != null)
             {
                 if (damageable.isDead) return false;
+#endif
                 if (damageable.useHitPoints && damageable.hitPoints <= 0) return false;
             }
             return true;
@@ -1472,7 +1506,10 @@ internal static class WallEngineerRuntime
         Il2CppReferenceArray<Worker> roster = CopyRoster(kingdom);
         int live = 0;
         for (int i = 0; i < roster.Count; i++)
-            if (IsLiveWorker(roster[i])) live++;
+        {
+            Worker worker = roster[i];
+            if (IsLiveWorker(worker, Ptr(worker))) live++;
+        }
         return live;
     }
 
@@ -1496,8 +1533,8 @@ internal static class WallEngineerRuntime
 
     // ------------------------------------------------------------------ helpers
 
-    private static bool CanRead()
-        => FeatureOn() && _appliedValid && LoadedTupleValid() && _loadDepth == 0 && !SafePopping()
+    private static bool CanRead(bool observeFrame = false)
+        => FeatureOn() && _appliedValid && _loadDepth == 0 && LoadedTupleValid(observeFrame) && !SafePopping()
            && Writable() && _game != null && _game.state == Game.State.Playing;
 
     private static bool FeatureOn()
