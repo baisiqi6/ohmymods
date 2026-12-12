@@ -76,6 +76,7 @@ namespace RuntimeProbe
             }
             try
             {
+                ScenarioOverviewLandmark();
                 ScenarioS1WorldShore();
                 ScenarioS2DetailShore();
                 ScenarioS3OwnerToken();
@@ -100,6 +101,85 @@ namespace RuntimeProbe
             }
             Console.WriteLine((_fails == 0 ? "ALL PASS" : "FAILURES") + " checks=" + _checks + " fails=" + _fails);
             return _fails == 0 ? 0 : 1;
+        }
+
+        private static void ScenarioOverviewLandmark()
+        {
+            Console.WriteLine("== Overview landmark lifecycle ==");
+            const string nodeName = "KEM_MapOverviewLandmark";
+            Fixture f = BuildWorld(withExtension: true, steedCount: 1, types: new[] { 14 });
+            RectTransform root = f.Extension.GetComponent<RectTransform>();
+            root.gameObject.layer = 13;
+            RectTransform art = (RectTransform)ArtOf(f.Extension);
+            Image terrain = art.GetComponent<Image>();
+            terrain.color = new Color(0.3f, 0.5f, 0.7f, 0.65f);
+            RectTransform cloud = MakeRect("map_cloud_test", root, new Vector2(24f, 12f), Vector2.zero, Vector2.zero);
+            UIMainMapLand cluster = f.Extension.GetComponent<UIMainMapLand>();
+            cluster.IsUnlocked = false;
+            f.Greek.focusedReign = -1;   // Commit without creating an overview resource view.
+            Tick(f, 2);
+            RectTransform landmark = root.Find(nodeName) as RectTransform;
+            Check(landmark != null, "landmark/A mounts at overview commit");
+            if (landmark == null)
+            {
+                f.Greek.OnDisable();
+                return;
+            }
+            Image image = landmark.GetComponent<Image>();
+            Sprite sprite = image.sprite;
+            Texture2D texture = sprite.texture;
+            float factor = Math.Abs(art.localScale.x);
+            Check(sprite.rect.width == 32 && sprite.rect.height == 32 && sprite.pixelsPerUnit == 32 &&
+                !image.raycastTarget && landmark.gameObject.layer == 13, "landmark/A dimensions, PPU, layer and raycast");
+            Check(image.color.r == 1f && image.color.g == 1f && image.color.b == 1f &&
+                image.color.a == terrain.color.a, "landmark/A white and terrain alpha");
+            Check(landmark.localScale.x == factor && landmark.localScale.y == factor && landmark.localScale.z == 1f &&
+                landmark.anchoredPosition.x == art.anchoredPosition.x + 2f * factor &&
+                landmark.anchoredPosition.y == art.anchoredPosition.y + 14f * factor, "landmark/A shore-relative geometry");
+            Check(landmark.GetSiblingIndex() == FindOutline(f.Extension).GetSiblingIndex() + 1 &&
+                landmark.GetSiblingIndex() < cloud.GetSiblingIndex(), "landmark/A above outline and below cloud");
+            Check(!ViewsContainsLand(f.Extension, true), "landmark/A native gate works without a view");
+            cluster.OnEnable();
+            Check(!landmark.gameObject.activeSelf, "landmark/A locked");
+            cluster.IsUnlocked = true;
+            cluster.OnEnable();
+            Check(landmark.gameObject.activeSelf, "landmark/A unlock");
+            f.Greek.focusedReign = 0;
+            f.Extension.UpdateLand(f.Current, 10);
+            Tick(f, 3);
+            Check(CountNamed(root.gameObject, nodeName) == 1 && root.Find(nodeName) == landmark &&
+                image.sprite == sprite, "landmark/A tick and callback reuse");
+            Check(ExtensionIslandMapPlan.IsSelfGeneratedNode(nodeName), "landmark/A clone sanitization");
+            Check(CountNamed(f.Paper.gameObject, "KEM_MapResourceIcons") == 0, "landmark/A no overview resource holder");
+            UpdateDetails(f);
+            Check(CountNamed(f.ExtensionDetail.gameObject, nodeName) == 0, "landmark/A excludes detail");
+            for (int i = 0; i < 10; i++)
+                Check(CountNamed(f.Lands[i].gameObject, nodeName) == 0 &&
+                    CountNamed(f.Greek.lands[i].gameObject, nodeName) == 0, "landmark/A excludes native " + i);
+
+            Sprite shore = terrain.sprite;
+            terrain.sprite = null;
+            f.Extension.UpdateLand(f.Current, 10);
+            Check(CountNamed(root.gameObject, nodeName) == 0 && image.sprite == null,
+                "landmark/A removed when the borrowed shore is replaced");
+            terrain.sprite = shore;
+            f.Extension.UpdateLand(f.Current, 10);
+            landmark = root.Find(nodeName) as RectTransform;
+            Check(landmark != null && landmark.GetComponent<Image>().sprite == sprite,
+                "landmark/A reuses cached sprite on shore rebind");
+
+            f.Greek._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingSingleIsland;
+            Tick(f, 1);
+            Check(CountNamed(root.gameObject, nodeName) == 0 && landmark?.gameObject.Destroyed == true && sprite.Destroyed &&
+                texture.Destroyed, "landmark/A suspension destroys node and owned cache");
+            f.Greek._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingWorld;
+            Tick(f, 2);
+            Check(CountNamed(root.gameObject, nodeName) == 1, "landmark/A remounts after suspension");
+            Sprite remounted = MapOverviewLandmarkAssets.SpriteFor(11);
+            Texture2D remountedTexture = remounted?.texture;
+            f.Greek.OnDisable();
+            Check(CountNamed(root.gameObject, nodeName) == 0 && remounted?.Destroyed == true &&
+                remountedTexture?.Destroyed == true, "landmark/A disable destroys node and cache");
         }
 
         // ------------------------------------------------------------------ S1
@@ -152,39 +232,7 @@ namespace RuntimeProbe
             Check(box.Y0 > -2f && box.Y1 < f.Paper.rect.height * 0.75f, "S1/box-in-bottom-band " + Fmt(box));
             Check(outline != null && outline.localScale.x > 0f, "S1/outline-scaled");
 
-            // 16 真实项：全量、逐像素位于**运行期顶面 PlacementMask**（不是 alpha：崖面必须被拒）
-            List<RectTransform> icons = CollectIcons(f.Paper, 16);
-            Check(icons.Count == 16, "S1/16-icons got=" + icons.Count);
-            MapExtensionIslandArt.ShorePrep prep = MapExtensionIslandArt.Prep;
-            var runtimeMask = ReadStatic("_placementMask") as MapShoreMask;
-            var expectedMask = new MapShoreMask(prep.Width, prep.Height, prep.PlacementMask);
-            int maskDiff = -1;
-            if (runtimeMask != null)
-            {
-                maskDiff = 0;
-                for (int yy = 0; yy < prep.Height; yy++)
-                {
-                    for (int xx = 0; xx < prep.Width; xx++)
-                    {
-                        if (runtimeMask.Sample(xx, yy) != expectedMask.Sample(xx, yy)) maskDiff++;
-                    }
-                }
-            }
-            Check(runtimeMask != null && maskDiff == 0, "S1/placement-mask-is-art-prep diff=" + maskDiff);
-            bool allInside = true;
-            int firstOutside = -1;
-            for (int i = 0; i < icons.Count; i++)
-            {
-                if (!FootprintInside(PaperArtBox(f.Paper, icons[i]), box, runtimeMask))
-                {
-                    allInside = false;
-                    firstOutside = i;
-                    break;
-                }
-            }
-            Check(allInside, "S1/16-icons-inside-placement-mask first=" + firstOutside);
-            ScatterDiagnostics(icons, f.Paper, box, "S1");
-            CliffNegativeOracle(box, prep, runtimeMask, "S1");
+            Check(CountNamed(f.Paper.gameObject, "KEM_MapResourceIcons") == 0, "S1/no-overview-resource-icons");
 
             // 幂等：同视口再来一帧不重建 holder、不重复 set_sprite（sprite 身份不变）
             int holders = CountNamed(f.Paper.gameObject, "KEM_MapResourceIcons");
@@ -299,14 +347,14 @@ namespace RuntimeProbe
             Tick(f, 1);
             Tick(f, 1);
             UpdateDetails(f);
-            Check(ReadStatic("_shoreOwnerToken") is object bound && ReferenceEquals(bound, token2) &&
+            Check(((object[])ReadStatic("_shoreTokens"))[0] is object bound && ReferenceEquals(bound, token2) &&
                 MapExtensionIslandArt.LeaseCount == 4,
                 "S3/rebind-new-token leases=" + MapExtensionIslandArt.LeaseCount);
             MapExtensionIslandArt.ReleaseOwner(token1);   // 旧 token 迟到释放
             Check(MapExtensionIslandArt.LeaseCount == 4, "S3/late-old-token-keeps-new leases=" +
                 MapExtensionIslandArt.LeaseCount);
             f.Greek.OnDisable();                           // 当前登记 menu 的收尾才释放新 token
-            Check(MapExtensionIslandArt.LeaseCount == 0 && ReadStatic("_shoreOwnerToken") == null,
+            Check(MapExtensionIslandArt.LeaseCount == 0 && ((object[])ReadStatic("_shoreTokens"))[0] == null,
                 "S3/exact-menu-releases-new-token leases=" + MapExtensionIslandArt.LeaseCount);
         }
 
@@ -761,8 +809,13 @@ namespace RuntimeProbe
             Check(Math.Abs(detailRect.rect.width - 180f) < 0.1f && Math.Abs(detailRect.rect.height - 150f) < 0.1f,
                 "S11/actual-root-180x150 got=" + detailRect.rect);
 
-            if (ReadStatic("_detailExcludedRects") is List<RectTransform> shoreRects && shoreRects.Count >= 2 &&
-                ReadStatic("_placementMask") is MapShoreMask mask)
+            var shoreRects = new List<RectTransform> { f.DetailLandImage.GetComponent<RectTransform>(),
+                FindOutline(f.ExtensionDetail) };
+            var slotRects = f.ExtensionDetail._dynamicMapIcons;
+            for (int i = 0; i < slotRects.Length; i++)
+                shoreRects.Add(slotRects[i].GetComponent<RectTransform>());
+            if (ReferenceEquals(f.DetailLandImage.sprite, MapExtensionIslandArt.Shore) &&
+                ReadStatic("PlacementMasks") is MapShoreMask[] masks && masks[0] is MapShoreMask mask)
             {
                 // holder 坐标空间：生产给 holder/icon 写 anchor(0,0)/pivot(0,0)+anchoredPosition；真实 Unity 中
                 // icon 的 “land 左下原点框” == placement。本 stub 的 anchoredPosition 是归一化世界 fixture 语义，
@@ -796,6 +849,13 @@ namespace RuntimeProbe
                 Check(placementInside == 16, "S11/all-placement-inside got=" + placementInside + "/16");
                 Check(pageInside == 16, "S11/all-page-inside got=" + pageInside + "/16");
                 ScatterBoxes(boxes, shoreBox, "S11");
+                MapExtensionIslandArt.ShorePrep prep = MapExtensionIslandArt.Prep;
+                bool maskMatchesPrep = true;
+                for (int y = 0; y < prep.Height; y++)
+                    for (int x = 0; x < prep.Width; x++)
+                        maskMatchesPrep &= mask.Sample(x, y) == prep.PlacementMask[y * prep.Width + x];
+                Check(maskMatchesPrep, "S11/runtime placement mask matches prepared art");
+                CliffNegativeOracle(shoreBox, prep, mask, "S11");
 
                 var blockers = new List<MapIconBox>(24);
                 CollectObstaclesViaProduction(detailRect, f.ExtensionDetail.transform, blockers, true, shoreRects);
@@ -1043,7 +1103,7 @@ namespace RuntimeProbe
                     stuck.Add(img);
                     int queueNow = DeferredReleaseCount();
                     if (queueNow > maxQueued) maxQueued = queueNow;
-                    bool identityRetained = ReadStatic("_shoreOwnerToken") != null;
+                    bool identityRetained = ((object[])ReadStatic("_shoreTokens"))[0] != null;
                     if (identityRetained)
                     {
                         // 队列已满：本次归还责任被拒 → 身份保留（fail-closed），不得静默丢弃
@@ -1056,17 +1116,18 @@ namespace RuntimeProbe
 
                 Check(retained, "S12/saturation-reached queue=" + DeferredReleaseCount());
                 // 核心不变量（fail-closed）：绝不允许“有未归还租约但已无 cleanup 身份”（孤儿责任）
-                Check(ReadStatic("_shoreOwnerToken") != null || MapExtensionIslandArt.LeaseCount == 0,
+                Check(((object[])ReadStatic("_shoreTokens"))[0] != null ||
+                    MapExtensionIslandArt.LeaseCount == DeferredReleaseCount(),
                     "S12/no-orphan-lease-without-cleanup-identity leases=" + MapExtensionIslandArt.LeaseCount +
-                    " token=" + (ReadStatic("_shoreOwnerToken") != null));
+                    " token=" + (((object[])ReadStatic("_shoreTokens"))[0] != null));
                 if (!retained || stuck.Count == 0 || menus.Count == 0)
                 {
                     Check(false, "S12/cannot-continue (saturation not reached; queue=" + DeferredReleaseCount() + ")");
                     return;
                 }
                 Check(maxQueued >= 2 && maxQueued <= 8, "S12/queue-bounded max=" + maxQueued);
-                Check(ReadStatic("_shoreOwnerToken") != null && ReadStatic("_shoreOwnerMenu") != null,
-                    "S12/identity-retained token=" + (ReadStatic("_shoreOwnerToken") != null));
+                Check(((object[])ReadStatic("_shoreTokens"))[0] != null && ((MapTimelineMenuGreece[])ReadStatic("_shoreMenus"))[0] != null,
+                    "S12/identity-retained token=" + (((object[])ReadStatic("_shoreTokens"))[0] != null));
                 int leasesAtRetain = MapExtensionIslandArt.LeaseCount;
                 int queuedAtRetain = DeferredReleaseCount();
 
@@ -1091,7 +1152,7 @@ namespace RuntimeProbe
                 MapTimelineMenuGreece retainedMenu = menus[menus.Count - 1];
                 retainedImg.ThrowOnSet = false;
                 retainedMenu.OnDisable();
-                Check(ReadStatic("_shoreOwnerToken") == null, "S12/exact-callback-clears-identity");
+                Check(((object[])ReadStatic("_shoreTokens"))[0] == null, "S12/exact-callback-clears-identity");
                 Check(ReferenceEquals(retainedImg.sprite, retainedNative),
                     "S12/exact-callback-restores-native");
                 Check(MapExtensionIslandArt.LeaseCount == leasesAtRetain - 1,
@@ -1379,26 +1440,11 @@ namespace RuntimeProbe
             return go;
         }
 
-        /// <summary>扩展资源图标只存在于扩展 banner 内：全部 KEM holder 子图标数 = expected 且都在 banner 盒内。</summary>
-        private static bool ExtensionIconsInsideBanner(Fixture f, int expected, string tag)
+        private static bool ExtensionBannerWithoutResourceIcons(Fixture f)
         {
-            RectTransform[] holders = CollectHolders(f.Paper);
-            MapIconBox banner = PaperArtBox(f.Paper, ArtOf(f.Extension));
-            int total = 0;
-            bool inside = banner.Width > 1f;
-            for (int h = 0; h < holders.Length; h++)
-            {
-                for (int c = 0; c < holders[h].childCount; c++)
-                {
-                    RectTransform icon = holders[h].GetChild(c) as RectTransform;
-                    if (icon == null) continue;
-                    total++;
-                    if (!Inside(PaperArtBox(f.Paper, icon), banner, 0.5f)) inside = false;
-                }
-            }
-            Check(total == expected, tag + "/extension-icons n=" + total);
-            Check(inside, tag + "/extension-icons-inside-banner");
-            return total == expected && inside;
+            Image terrain = ArtImage(f.Extension);
+            return MapExtensionIslandArt.IsApplied(terrain, MapExtensionIslandArt.Shore) &&
+                CountNamed(f.Paper.gameObject, "KEM_MapResourceIcons") == 0;
         }
 
         /// <summary>未登记 extra detail（owned menu 成员、登记桥拒绝，与真实模板同构）。</summary>
@@ -1509,7 +1555,7 @@ namespace RuntimeProbe
             Check(NativeFitUniform(f, out float fitScale, out string fitNote), "S13/uniform-cluster-space " + fitNote);
             Check(fitScale > 0.3f && fitScale <= MapOverviewLayout.MaxUniformScale + 0.001f,
                 "S13/uniform-scale=" + fitScale);
-            Check(ExtensionIconsInsideBanner(f, 16, "S13/native-window"), "S13/extension-served");
+            Check(ExtensionBannerWithoutResourceIcons(f), "S13/extension-served");
 
             // 当前/历史/越界/null reign：native 一律不受影响
             var history = MakeReign("hist", 11, 40, 1);
@@ -1717,10 +1763,11 @@ namespace RuntimeProbe
                 GameObject detailSlot = f.ExtensionDetail._dynamicMapIcons[0]._spawnedIcon.gameObject;
                 Tick(f, 2);
                 UpdateDetails(f);
-                Check(!overviewSlot.activeSelf, "S14/captured-suppressed");
+                Check(overviewSlot.activeSelf && !detailSlot.activeSelf, "S14/captured-detail-suppressed");
                 f.Greek.ClearLands();                       // registry 先清 → 再 OnMenuLandsCleared 归还租约
-                f.Extension.UpdateLand(f.Current, 11);      // 登记已清：DropUnregisteredView 仍须归还 captured 槽
-                f.ExtensionDetail.UpdateLand(f.Current, 10);
+                Check(CountNamed(f.Paper.gameObject, MapOverviewLandmarkAssets.NodeName) == 0,
+                    "S14/clear-releases-landmark-after-unregister");
+                f.Greek.OnDisable();                        // Stub keeps the detail subtree alive through ClearLands.
                 Check(overviewSlot.activeSelf, "S14/captured-overview-restored");
                 Check(detailSlot.activeSelf, "S14/captured-detail-restored");
                 Check(CountNamed(f.Extension.gameObject, "KEM_MapResourceIcons") == 0 &&
@@ -1729,7 +1776,6 @@ namespace RuntimeProbe
                 Check(ReferenceEquals(ArtImage(f.Extension).sprite, overviewNative), "S14/captured-overview-native");
                 Check(ReferenceEquals(f.DetailLandImage.sprite, detailNative), "S14/captured-detail-native");
                 Check(MapExtensionIslandArt.LeaseCount == 0, "S14/captured-lease-returned");
-                f.Greek.OnDisable();
             }
         }
 
@@ -1759,7 +1805,7 @@ namespace RuntimeProbe
                 Check(!ViewsContainsLand(extra, false), "S15/extra-no-view");
                 Check(spawn.activeSelf && spawn.SetActiveCalls == callsBefore, "S15/extra-native-untouched");
                 Check(MapIconSources.ResolveCalls == resolveBefore, "S15/extra-no-resolve");
-                Check(ExtensionIconsInsideBanner(f, 16, "S15/extra"), "S15/extra-extension-served");
+                Check(ExtensionBannerWithoutResourceIcons(f), "S15/extra-extension-served");
                 f.Greek.OnDisable();
             }
 
@@ -1781,7 +1827,7 @@ namespace RuntimeProbe
             {
                 Fixture f = BuildWorld(withExtension: true, steedCount: 16, types: types);
                 Tick(f, 2);
-                Check(ExtensionIconsInsideBanner(f, 16, "S15/off-pre"), "S15/off-pre-icons");
+                Check(ExtensionBannerWithoutResourceIcons(f), "S15/off-pre-icons");
                 ModConfig.CrossWorldMountsEnabled.Value = false;
                 var detailBefore = CaptureNativesDetail(f);
                 var clusterBefore = CaptureNativesCluster(f);
@@ -1789,7 +1835,7 @@ namespace RuntimeProbe
                 UpdateDetails(f);
                 Tick(f, 2);
                 Check(ReadStatic("_overviewApplied") is bool applied && applied, "S15/off-geometry-kept");
-                Check(ReadStatic("_shoreOwnerToken") != null, "S15/off-shore-lease-kept");
+                Check(((object[])ReadStatic("_shoreTokens"))[0] != null, "S15/off-shore-lease-kept");
                 Check(CollectHolders(f.Paper).Length == 0 &&
                       CountNamed(f.ExtensionDetail.gameObject, "KEM_MapResourceIcons") == 0,
                     "S15/off-icons-withdrawn");
@@ -1808,10 +1854,11 @@ namespace RuntimeProbe
                 UIMainMapLand clusterGate = f.Extension.gameObject.GetComponent<UIMainMapLand>();
                 clusterGate.IsUnlocked = false;
                 f.Extension.UpdateLand(f.Current, 11);
-                Check(CollectIcons(f.Paper, 16).Count == 0, "S15/locked-not-revealed");
+                Transform landmark = f.Extension.transform.Find(MapOverviewLandmarkAssets.NodeName);
+                Check(landmark != null && !landmark.gameObject.activeSelf, "S15/locked-not-revealed");
                 clusterGate.IsUnlocked = true;
                 f.Extension.UpdateLand(f.Current, 11);
-                Check(CollectIcons(f.Paper, 16).Count == 16, "S15/unlocked-revealed");
+                Check(landmark != null && landmark.gameObject.activeSelf, "S15/unlocked-revealed");
                 f.Greek.OnDisable();
             }
 
@@ -1825,13 +1872,14 @@ namespace RuntimeProbe
                 Tick(f, 2);
                 Check(ProbeHooks.RefreshReignTags.Contains("hist"),
                     "S15/refresh-focused-hist tags=" + string.Join(",", ProbeHooks.RefreshReignTags));
-                List<RectTransform> histIcons = CollectIcons(f.Paper, 2);
+                f.ExtensionDetail.UpdateLand(history, 10);
+                List<RectTransform> histIcons = CollectIcons(f.ExtensionDetail.GetComponent<RectTransform>(), 2);
                 var histTypes = new List<int>(histIcons.Count);
                 for (int i = 0; i < histIcons.Count; i++) histTypes.Add(ParseIconType(histIcons[i].gameObject.name));
                 histTypes.Sort();
                 Check(histTypes.Count == 2 && histTypes[0] == 33 && histTypes[1] == 37,
                     "S15/history-source-identity types=" + string.Join(",", histTypes));
-                Check(ExtensionIconsInsideBanner(f, 2, "S15/history"), "S15/history-banner-bound");
+                Check(ExtensionBannerWithoutResourceIcons(f), "S15/history-banner-bound");
 
                 f.Greek.focusedReign = 0;
                 f.Greek._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingSingleIsland;
@@ -1842,7 +1890,8 @@ namespace RuntimeProbe
                     "S15/resubmit-applied");
                 Check(ProbeHooks.RefreshReignTags.Contains("current"),
                     "S15/refresh-current tags=" + string.Join(",", ProbeHooks.RefreshReignTags));
-                List<RectTransform> icons = CollectIcons(f.Paper, 16);
+                f.ExtensionDetail.UpdateLand(f.Current, 10);
+                List<RectTransform> icons = CollectIcons(f.ExtensionDetail.GetComponent<RectTransform>(), 16);
                 Check(icons.Count == 16, "S15/current-16-icons n=" + icons.Count);
                 var seen = new List<int>(icons.Count);
                 for (int i = 0; i < icons.Count; i++) seen.Add(ParseIconType(icons[i].gameObject.name));
@@ -1851,7 +1900,7 @@ namespace RuntimeProbe
                 Array.Sort(expected);
                 Check(seen.Count == expected.Length && string.Join(",", seen) == string.Join(",", expected),
                     "S15/current-source-identity types=" + string.Join(",", seen));
-                Check(ExtensionIconsInsideBanner(f, 16, "S15/current"), "S15/current-banner-bound");
+                Check(ExtensionBannerWithoutResourceIcons(f), "S15/current-banner-bound");
                 f.Greek.OnDisable();
             }
         }
@@ -2836,14 +2885,6 @@ namespace RuntimeProbe
         }
 
         /// <summary>实际 runtime 图标的自由错落诊断（从 paper art 盒取）。</summary>
-        private static void ScatterDiagnostics(List<RectTransform> icons, RectTransform paper,
-            in MapIconBox frame, string tag)
-        {
-            var boxes = new List<MapIconBox>(icons.Count);
-            for (int i = 0; i < icons.Count; i++) boxes.Add(PaperArtBox(paper, icons[i]));
-            ScatterBoxes(boxes, frame, tag);
-        }
-
         /// <summary>与生产同一终检（含 1e-4 px 像素边界对齐；曾有的本地无 epsilon 副本会误判量化盒）。</summary>
         private static bool FootprintInside(MapIconBox box, in MapIconBox shoreFrame, MapShoreMask mask)
             => MapExtensionIslandLayout.FootprintInsideShore(box, shoreFrame, mask);

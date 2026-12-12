@@ -2,6 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <OutputType>Exe</OutputType>
+    <!-- Both probes share obj, where the SDK would emit the same apphost filename. -->
+    <UseAppHost>false</UseAppHost>
     <AssemblyName>RuntimeProbe</AssemblyName>
     <RootNamespace>RuntimeProbe</RootNamespace>
     <LangVersion>latest</LangVersion>
@@ -19,6 +21,7 @@
     <!-- 直链被测真实源码（不修改、不复制方法体） -->
     <Compile Include="../../il2cpp/MapMountIcons.cs" />
     <Compile Include="../../il2cpp/MapExtensionIslandArt.cs" />
+    <Compile Include="../../il2cpp/MapOverviewLandmarkAssets.cs" />
     <Compile Include="../../il2cpp/Patch_MountIslandArtVariant.cs" />
     <Compile Include="../../il2cpp/MapResourceIconPlan.cs" />
     <Compile Include="../../il2cpp/PatchExtensionIsland_Map.cs" />
@@ -29,5 +32,7 @@
     <Compile Include="CompatibilityStubs.cs" />
     <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapExtensionIsland.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIsland.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapExtensionIslandCrescent.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIslandCrescent.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapLandmarkSteedMonument.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkSteedMonument.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapLandmarkCrescentShrine.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkCrescentShrine.png" />
   </ItemGroup>
 </Project>

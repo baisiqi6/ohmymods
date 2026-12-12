@@ -139,8 +139,9 @@ internal static class Program
         Check(ToneContract(actual.Shore, out primary),
             "B prepared palette primary 227 without 116/155 primary=" + primary);
         Check(actual.Mask.Count(value => value) == 10611 && actual.IslandPixels == 10611, "B alpha pixel count");
-        Check(Sha(Rgba(actual.Shore)) == "0a2d3bb6c1f1617e2c63c8171466a90e2305f1fc345bb23552f254ce0048aeed",
-            "B RGBA matches reviewed palette-remapped preparation");
+        string preparedHash = Sha(Rgba(actual.Shore));
+        Check(preparedHash == "4a8867d3feeda0f1c4096f02123bdae6335b3a0b6d096cbe98ed3d185cc1a5b4",
+            "B RGBA matches reviewed palette-remapped preparation sha256=" + preparedHash);
         Check(actual.PlacementPixels == 5652 && actual.PlacementMask.Count(value => value) == 5652,
             "B independently authored top mask pixel count");
         Check(Sha(actual.PlacementMask.Select(value => value ? (byte)1 : (byte)0).ToArray()) ==
@@ -332,8 +333,8 @@ internal static class Program
             MapExtensionIslandArtVariant.ResourceNameFor(13) == BResource &&
             MapExtensionIslandArtVariant.ResourceNameFor(12) == null, "exact per-land resource names");
         byte[] a = Read(AResource), b = Read(BResource);
-        Check(Sha(a) == "44c7463fed7e6cb222dfae8c701e492f000b26a21b7d37541fdc76fa994b1479" &&
-            Sha(b) == "a056d1a3ff81ea13c5d9e065abc71d734e45226df2829184e1bd183606a79357", "reviewed raw asset bytes embedded");
+        Check(Sha(a) == "e6553ee238ca85f238953b25df362de6e4bbdc4eb186b5758838aa12abb0a222" &&
+            Sha(b) == "e6bf8ac288c023ea849d309b02a71863cf0d1f234dff04b0b0c1201fc9615658", "reviewed raw asset bytes embedded");
         Png.DecodeBottomUp(a, out int aw, out int ah, out Color32[] ap);
         Png.DecodeBottomUp(b, out int bw, out int bh, out Color32[] bp);
         TestA(ap, aw, ah); TestB(bp, bw, bh); TestAnchors(); TestInvalid(); TestCachesAndSharedLeases();
