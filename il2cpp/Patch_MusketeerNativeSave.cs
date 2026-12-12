@@ -94,6 +94,36 @@ internal static class MusketeerNativeSave
     private static Il2CppSystem.Threading.Tasks.Task<SaveLoadResult> _failureTask;
     private static Il2CppSystem.Threading.Tasks.Task<SaveLoadResult> _busyTask;
     private static bool _rejectTasksUnavailable;
+#if ANDROID
+
+    internal static Action<string, string> OnAndroidDiagnosticEvent;
+    private static volatile string _lastRejectReason;
+
+    private static void ReportAndroidEvent(string source, string detail)
+    {
+        try { OnAndroidDiagnosticEvent?.Invoke(source, detail); }
+        catch (Exception) { }
+    }
+
+    private static void ReportAndroidWriterRejection(string operation, WriterVerdict verdict, string reason)
+    {
+        string rejection = verdict + ":" + (reason ?? "unknown");
+        _lastRejectReason = rejection;
+        LogOnce("android-writer-rejected:" + rejection, operation + " save rejected: " + rejection);
+        ReportAndroidEvent("MusketeerNativeSave", operation + " rejected: " + rejection);
+    }
+
+    internal static string GetAndroidDiagnosticSummary()
+    {
+        lock (Sync)
+        {
+            OwnerState owner = _owner;
+            return $"MusketeerNativeSave bound={owner != null} staged={owner?.StagedRaw != null} faults={owner?.Faults.Count ?? 0}"
+                + $" legacyWriterBlocked={owner?.LegacyWriterBlocked} leases={Leases.Count} unknownWriters={UnknownWriters.Count}"
+                + $" callbacks={PendingObservations.Count} rejectTasksUnavailable={_rejectTasksUnavailable} lastReject={_lastRejectReason ?? "-"}";
+        }
+    }
+#endif
 
     // One loaded GlobalSaveData instance (exact pointer + prefs pointer + filename) owns one
     // staged state. A different instance starts clean: responsibilities never carry over.
@@ -1342,6 +1372,9 @@ internal static class MusketeerNativeSave
     // none of Failure/Busy/Cancelled produces/verifies a pairing.
     internal static void CompleteSaveObservation(SaveObservation observation, SaveLoadResult result, Il2CppSystem.Action<SaveLoadResult> original)
     {
+#if ANDROID
+        ReportAndroidEvent("SaveAsyncResult", $"result={(int)result} name={result} file={Short(observation?.File) ?? "-"}");
+#endif
         if (observation == null)
         {
             Forward(original, result);
@@ -1596,6 +1629,9 @@ internal static class MusketeerNativeSave
                 try { if (__instance != null) folder = __instance.folder; } catch { }
                 var verdict = GatePayload(folder, filename, ToManaged(data), sync: false, out var call, out string reason);
                 if (verdict == WriterVerdict.Pass) { __state = call; return true; }
+#if ANDROID
+                ReportAndroidWriterRejection("SaveFileToDiskAsync", verdict, reason);
+#endif
                 __result = RejectTask(verdict == WriterVerdict.Busy ? ResultBusyCode : ResultFailureCode);
                 if (__result == null) LogOnce("async-reject-unavailable", reason ?? "?");
                 return false;
@@ -1603,6 +1639,9 @@ internal static class MusketeerNativeSave
             catch (Exception e)
             {
                 Log("async-gate", e);
+#if ANDROID
+                ReportAndroidWriterRejection("SaveFileToDiskAsync", WriterVerdict.Fail, "gate-exception:" + e.GetType().Name);
+#endif
                 __result = RejectTask(ResultFailureCode);
                 return false;
             }
@@ -1612,6 +1651,9 @@ internal static class MusketeerNativeSave
         internal static void Postfix(WriterCall __state, Il2CppSystem.Threading.Tasks.Task<SaveLoadResult> __result)
         {
             // __state is non-null only when this call actually passed the gate and took its lease.
+#if ANDROID
+            if (__state != null) ReportAndroidEvent("SaveFileToDiskAsync", "taskReturned=" + (__result != null));
+#endif
             if (__state != null) WriterStarted(__state, __result);
         }
 
@@ -1688,11 +1730,17 @@ internal static class MusketeerNativeSave
                 var verdict = GatePayload(folder, filename, ToManaged(__instance.data), sync: true, out var call, out string reason);
                 if (verdict == WriterVerdict.Pass) { __state = call; return true; }
                 __result = false;
+#if ANDROID
+                ReportAndroidWriterRejection("SaveFileToDisk", verdict, reason);
+#endif
                 return RejectSync(__instance, verdict == WriterVerdict.Busy ? ResultBusyCode : ResultFailureCode, reason);
             }
             catch (Exception e)
             {
                 Log("sync-gate", e);
+#if ANDROID
+                ReportAndroidWriterRejection("SaveFileToDisk", WriterVerdict.Fail, "gate-exception:" + e.GetType().Name);
+#endif
                 __result = false;
                 return RejectSync(__instance, ResultFailureCode, "gate-exception");
             }
@@ -1708,8 +1756,19 @@ internal static class MusketeerNativeSave
                     SyncWriterFinished(__state);
                     // The terminal result comes from the native field: the generated getter is
                     // defective (double box) and would report the box header instead of 72.
+#if ANDROID
+                    if (__exception == null && __instance != null)
+                    {
+                        var code = ReadSyncReturnCode(__instance.@return);
+                        ReportAndroidEvent("SaveFileToDisk", $"result={code}");
+                        if (code == NoChangeCode) HarvestAttempt(__state.Attempt, NoChangeCode);
+                    }
+                    else if (__exception != null)
+                        ReportAndroidEvent("SaveFileToDisk", "exception=" + __exception.GetType().Name);
+#else
                     if (__exception == null && __instance != null && ReadSyncReturnCode(__instance.@return) == NoChangeCode)
                         HarvestAttempt(__state.Attempt, NoChangeCode);
+#endif
                 }
             }
             catch (Exception e) { Log("sync-finally", e); }
@@ -1749,6 +1808,10 @@ internal static class MusketeerNativeSave
                 var original = __0;
                 if (original == null || __instance == null) return true;
                 var observation = BeginSaveObservation(__instance);
+#if ANDROID
+                ReportAndroidEvent("SaveAsync", observation == null
+                    ? "callback-observation=unavailable" : "callback-observation=attached file=" + Short(observation.File));
+#endif
                 if (observation == null) return true;
                 unpublished = observation;
                 System.Action<SaveLoadResult> managed = result => CompleteSaveObservation(observation, result, original);

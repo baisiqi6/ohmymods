@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using System.Threading;
 using OhMyMods.AndroidProbe;
 using Config = KingdomEnhancedMod.ModConfig;
 using EnemyPatch = KingdomEnhancedMod.PatchWorld_EnemyManager;
@@ -167,6 +169,7 @@ internal static class Program
         IlInstructionReaderCases.Run(Checks.Check);
         LayoutChecks();
         GestureChecks.Run();
+        MobileDiagnosticsChecks.Run();
         if (seedWallEngineer) MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "WallEngineerEnabled", true);
         ConfigChecks(seededSpeed, seededEnemyCount, seededEnemyTimeline, oldCfg, seedFastBuild, seededCooldown, seedBoat, seededMap, seededStaffCooldown, seedForest, seedRoleScale);
         PetProtectionPreferenceChecks();
@@ -1240,6 +1243,11 @@ internal static class MenuChecks
             Checks.Check(!menus[file].Contains("\"返回世界\""), file + " has no return-to-world row");
 
         string profession = menus["PatchUI_MobileProfessionMenu.cs"];
+        Checks.Check(profession.Contains("举旗另带最多3名火枪手") && !profession.Contains("最多4名火枪手"),
+            "the mobile musketeer shop describes its three formation seats");
+        Checks.Check(panel.Contains("Step(\"一键导出诊断包\", MobileDiagnostics.ButtonLabel, MobileDiagnostics.ExportHelp, ExportDiagnosticsAction)")
+            && panel.Contains("Info(\"诊断状态\", MobileDiagnostics.StatusSummary, \"\")"),
+            "the floating panel uses its shared Step and Info rows for diagnostics");
         int courierPrevious = profession.IndexOf("panel.Info(\"宝石盾卫状态\"", StringComparison.Ordinal);
         int scatter = profession.IndexOf("panel.Toggle(\"中世纪随从散射\"", StringComparison.Ordinal);
         foreach (var (control, title, value, actions) in new[]
@@ -1341,6 +1349,190 @@ internal static class MenuChecks
     }
 }
 
+internal static class MobileDiagnosticsChecks
+{
+    internal static void Run()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ohmymods-diag-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string crash = Directory.CreateDirectory(Path.Combine(root, "CrashReports")).FullName;
+            string latest = Path.Combine(root, "Latest.log");
+            File.WriteAllText(latest, "excluded-prefix:" + new string('x', 16 * 1024) + "latest-tail");
+            var core = new MobileDiagnosticsCore();
+            for (int i = 0; i < 70; i++)
+            {
+                core.RecordBreadcrumb("test", "crumb-" + i.ToString("D2"));
+                core.RecordSaveEvent("SaveAsyncResult", "result-" + i.ToString("D2"));
+            }
+            CheckWatchdog(core, crash, latest);
+            CheckSaveText(core, root);
+            CheckExitRetention(root);
+            CheckZip(root, crash);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static void CheckWatchdog(MobileDiagnosticsCore core, string crash, string latest)
+    {
+        string startupCrash = Directory.CreateDirectory(Path.Combine(crash, "Startup")).FullName;
+        string[] StartupFreezes() => Directory.GetFiles(startupCrash, "freeze_*.txt");
+        using (var watchdog = new MobileWatchdog(core, startupCrash, latest, thresholdMs: 300, intervalMs: 10))
+        {
+            Checks.Check(!SpinWait.SpinUntil(() => StartupFreezes().Length != 0, 600),
+                "watchdog waits for the first beat even after the freeze threshold");
+            watchdog.Beat("scene=FirstUpdate");
+            Checks.Check(SpinWait.SpinUntil(() => StartupFreezes() is [string report]
+                && File.ReadAllText(report).Contains("scene=FirstUpdate"), 3000),
+                "first beat enables foreground timeout reporting");
+        }
+
+        string[] Freezes() => Directory.GetFiles(crash, "freeze_*.txt");
+        using (var watchdog = new MobileWatchdog(core, crash, latest, thresholdMs: 300, intervalMs: 10))
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                watchdog.Beat("scene=TestIsland");
+                Thread.Sleep(30);
+            }
+            Checks.Check(Freezes().Length == 0, "regular foreground beats suppress freezes");
+            watchdog.SetBackgrounded(true);
+            Thread.Sleep(360);
+            Checks.Check(Freezes().Length == 0, "background suspends freeze detection");
+            watchdog.SetBackgrounded(false);
+            Thread.Sleep(45);
+            Checks.Check(Freezes().Length == 0, "foregrounding refreshes the timeout");
+            Checks.Check(SpinWait.SpinUntil(() => Freezes().Length == 1, 3000), "foreground timeout publishes a report");
+            string freeze = Freezes().SingleOrDefault();
+            string report = freeze == null ? "" : File.ReadAllText(freeze);
+            Checks.Check(report.Contains("scene=TestIsland") && report.Contains("crumb-69")
+                && !report.Contains("crumb-05") && report.Contains("crumb-06")
+                && report.Contains("result-69") && report.Contains("latest-tail")
+                && !report.Contains("excluded-prefix:") && report.Contains("freeze_ms=")
+                && report.Contains("uptime_ms=") && report.Contains("managed_heap_bytes="),
+                "freeze report includes the last state, bounded events, timing, heap and log tail");
+            Thread.Sleep(350);
+            Checks.Check(Freezes().Length == 1, "a continuous freeze publishes once");
+            watchdog.Beat("scene=Recovered");
+            Checks.Check(SpinWait.SpinUntil(() => Freezes().Length == 2, 3000)
+                && Freezes().Any(path => File.ReadAllText(path).Contains("scene=Recovered")),
+                "heartbeat re-arms the watchdog for a new freeze");
+            watchdog.SetBackgrounded(true);
+            for (int i = 0; i < 11; i++)
+                watchdog.RecordUnhandledException("host-test", new InvalidOperationException("exception-marker"));
+            string[] exceptions = Directory.GetFiles(crash, "unhandled_*.txt");
+            Checks.Check(exceptions.Length == 10 && exceptions.All(path => File.ReadAllText(path).Contains("exception-marker")),
+                "same-second unhandled reports are atomic and retain only the latest ten");
+            Checks.Check(Directory.GetFiles(crash, "*.tmp").Length == 0, "reports leave no temporary files");
+            for (int i = 0; i < 11; i++)
+            {
+                string old = Path.Combine(crash, "freeze_old-" + i + ".txt");
+                File.WriteAllText(old, "old");
+                File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(i - 12));
+            }
+            watchdog.SetBackgrounded(false);
+            Checks.Check(SpinWait.SpinUntil(() => Freezes().Length == 10, 3000)
+                && !File.Exists(Path.Combine(crash, "freeze_old-0.txt")), "freeze retention drops oldest reports");
+        }
+        int count = Freezes().Length;
+        Thread.Sleep(360);
+        Checks.Check(Freezes().Length == count, "disposing joins the watchdog without an extra report");
+    }
+
+    private static void CheckSaveText(MobileDiagnosticsCore core, string root)
+    {
+        string native = Directory.CreateDirectory(Path.Combine(root, "Release")).FullName;
+        string sidecar = Directory.CreateDirectory(Path.Combine(root, "ModSave")).FullName;
+        File.WriteAllText(Path.Combine(native, "global-v35"), "private-save-body");
+        File.WriteAllText(Path.Combine(sidecar, "sidecar.json"), "private-sidecar-body");
+        string text = core.BuildSaveDiagnosticsText(native, sidecar, 12345, new[] { "ShopV2Art: Ready" });
+        Checks.Check(text.Contains("global-v35") && text.Contains("bytes=17") && text.Contains("sidecar.json")
+            && text.Contains("modified_utc=") && text.Contains("12345") && text.Contains("ShopV2Art: Ready"),
+            "save diagnostics include file metadata, free space and health");
+        Checks.Check(!text.Contains("private-save-body") && !text.Contains("private-sidecar-body")
+            && !text.Contains("result-05") && text.Contains("result-06") && text.Contains("result-69"),
+            "save diagnostics exclude save contents and retain only the latest save events");
+
+        for (int i = 0; i < 256; i++)
+            File.WriteAllText(Path.Combine(native, $"backup-{i}"), "");
+        string capped = core.BuildSaveDiagnosticsText(native, sidecar, 12345, Array.Empty<string>());
+        Checks.Check(capped.Contains("file_list_truncated limit=256")
+            && capped.Split('\n').Count(line => line.Contains("\tbytes=")) == 257,
+            "save file metadata caps each directory and marks truncation");
+    }
+
+    private static void CheckExitRetention(string root)
+    {
+        string directory = Path.Combine(root, "exit-retention");
+        string Report(int index) => Path.Combine(directory, $"exit_{index}_pid10_r6.txt");
+        DateTime start = DateTime.UtcNow.AddDays(-1);
+        for (int i = 10; i >= 1; i--)
+            MobileDiagnosticsCore.WriteReport(Report(i), "original", start.AddMinutes(i));
+        bool duplicate = MobileDiagnosticsCore.WriteReport(Report(10), "replacement", start);
+        MobileDiagnosticsCore.WriteReport(Report(11), "newest", start.AddMinutes(11));
+        MobileDiagnosticsCore.TrimReports(directory, "exit");
+        Checks.Check(!duplicate && File.ReadAllText(Report(10)) == "original"
+            && !File.Exists(Report(1)) && File.Exists(Report(11)) && Directory.GetFiles(directory).Length == 10,
+            "exit import deduplicates and retains the ten newest actual exits, even when imported newest first");
+    }
+
+    private static void CheckZip(string root, string crash)
+    {
+        string logs = Directory.CreateDirectory(Path.Combine(root, "Logs")).FullName;
+        string latest = Path.Combine(logs, "Latest.log");
+        string prefs = Path.Combine(root, "MelonPreferences.cfg");
+        const int mib = 1024 * 1024;
+        File.WriteAllText(latest, "skip" + new string('l', 4 * mib - 4) + "TAIL");
+        File.Copy(latest, Path.Combine(logs, "latest-copy.log"));
+        using var liveLog = File.Open(latest, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        File.WriteAllText(prefs, new string('p', 512 * 1024 + 7));
+        File.WriteAllText(Path.Combine(crash, "exit_1000_pid2_r6.txt"), "exit-report");
+        File.WriteAllText(Path.Combine(crash, "ignore.txt"), "not-a-report");
+        File.WriteAllText(Path.Combine(crash, "exit_999_pid2_r6.txt"), new string('x', 4 * mib));
+        File.SetLastWriteTimeUtc(Path.Combine(crash, "exit_999_pid2_r6.txt"), DateTime.UtcNow.AddDays(-30));
+        for (int i = 1; i <= 3; i++)
+        {
+            string path = Path.Combine(logs, "prev" + i + ".log");
+            File.WriteAllText(path, i == 3 ? "skip" + new string('h', 2 * mib) : "prev" + i);
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(i - 4));
+        }
+        using var output = new MemoryStream();
+        MobileDiagnosticsCore.WriteDiagnosticZip(output, new DiagnosticZipInputs
+        {
+            DeviceInfo = "device-marker",
+            SaveDiagnostics = "save-meta-marker",
+            LatestLog = latest,
+            LogsDirectory = logs,
+            Preferences = prefs,
+            CrashDirectory = crash
+        });
+        output.Position = 0;
+        using var zip = new ZipArchive(output, ZipArchiveMode.Read);
+        string Read(string name)
+        {
+            using var reader = new StreamReader(zip.GetEntry(name).Open());
+            return reader.ReadToEnd();
+        }
+        Checks.Check(Read("device_info.txt") == "device-marker" && Read("save_diagnostics.txt") == "save-meta-marker"
+            && Read("Latest.log").Length == 4 * mib && Read("Latest.log").EndsWith("TAIL")
+            && zip.GetEntry("MelonPreferences.cfg")?.Length == 512 * 1024,
+            "diagnostic ZIP includes both summaries and capped logs and preferences");
+        Checks.Check(zip.GetEntry("Logs/prev3.log")?.Length == 2 * mib && Read("Logs/prev2.log") == "prev2"
+            && zip.GetEntry("Logs/Latest.log") == null && zip.GetEntry("Logs/latest-copy.log") == null
+            && zip.Entries.Count(entry => entry.FullName.StartsWith("Logs/")) == 2,
+            "diagnostic ZIP skips the identical Latest.log copy and selects two previous logs");
+        var reports = zip.Entries.Where(entry => entry.FullName.StartsWith("CrashReports/")).ToArray();
+        Checks.Check(reports.Any(entry => entry.Name.StartsWith("freeze_"))
+            && reports.Any(entry => entry.Name.StartsWith("unhandled_"))
+            && Read("CrashReports/exit_1000_pid2_r6.txt") == "exit-report"
+            && reports.Sum(entry => entry.Length) <= 4 * mib
+            && zip.GetEntry("CrashReports/ignore.txt") == null
+            && zip.GetEntry("CrashReports/exit_999_pid2_r6.txt") == null,
+            "diagnostic ZIP includes the three kinds of report within the total crash budget");
+    }
+}
+
 internal static class ArtifactChecks
 {
     // Forge (ShopForge tag), Ammo (PayableWorkshopBarrel / PayableComponent._owner / FireTower),
@@ -1425,6 +1617,7 @@ internal static class ArtifactChecks
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
         var reader = pe.GetMetadataReader();
+        CheckMobileDiagnosticsArtifact(pe, reader);
 
         bool dontPatchAll = false;
         string targetFramework = null;
@@ -2212,6 +2405,72 @@ internal static class ArtifactChecks
 
     private static readonly string SourceRoot = Checks.RepositoryRoot();
 
+    private static void CheckMobileDiagnosticsArtifact(PEReader pe, MetadataReader reader)
+    {
+        var shop = FindType(reader, "KingdomEnhancedMod", "ShopV2Art");
+        int matchingSetters = 0;
+        if (!shop.IsNil)
+        {
+            foreach (var handle in reader.GetTypeDefinition(shop).GetMethods())
+            {
+                var method = reader.GetMethodDefinition(handle);
+                if (reader.GetString(method.Name) != "Load" || method.RelativeVirtualAddress == 0) continue;
+                byte[] il = pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes();
+                var instructions = IlInstructionReader.Read(il, "ShopV2Art.Load");
+                for (int i = 1; i < instructions.Count; i++)
+                {
+                    var call = instructions[i];
+                    if (!IlInstructionReader.IsCallOrCallvirtOrNewobj(call) ||
+                        MetadataTokens.EntityHandle(call.OperandToken).Kind != HandleKind.MemberReference) continue;
+                    var member = reader.GetMemberReference((MemberReferenceHandle)MetadataTokens.EntityHandle(call.OperandToken));
+                    if (reader.GetString(member.Name) != "set_hideFlags" || TypeName(reader, member.Parent) != "UnityEngine.Object")
+                        continue;
+                    // The enum literal is inlined by C#, so check the setter's actual IL argument.
+                    const int dontUnloadUnusedAsset = 32;
+                    var value = instructions[i - 1];
+                    if ((value.OpCode == OpCodes.Ldc_I4_S && il[value.OperandOffset] == dontUnloadUnusedAsset)
+                        || (value.OpCode == OpCodes.Ldc_I4 && value.OperandToken == dontUnloadUnusedAsset))
+                        matchingSetters++;
+                }
+            }
+        }
+        Checks.Check(matchingSetters == 2, "ShopV2Art applies DontUnloadUnusedAsset to its texture and each sprite");
+
+        var jni = FindType(reader, "OhMyMods.AndroidProbe", "MobileDiagnosticsJni");
+        Checks.Check(!jni.IsNil, "artifact contains the mobile diagnostics JNI bridge");
+        if (jni.IsNil) return;
+        var types = new Stack<TypeDefinitionHandle>();
+        types.Push(jni);
+        var calls = new HashSet<string>(StringComparer.Ordinal);
+        while (types.Count > 0)
+        {
+            var type = reader.GetTypeDefinition(types.Pop());
+            foreach (var nested in type.GetNestedTypes()) types.Push(nested);
+            foreach (var handle in type.GetMethods())
+            {
+                var method = reader.GetMethodDefinition(handle);
+                if (method.RelativeVirtualAddress == 0) continue;
+                var il = pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes();
+                foreach (var instruction in IlInstructionReader.Read(il, reader.GetString(method.Name)))
+                {
+                    if (!IlInstructionReader.IsCallOrCallvirtOrNewobj(instruction)) continue;
+                    EntityHandle target = MetadataTokens.EntityHandle(instruction.OperandToken);
+                    if (target.Kind == HandleKind.MethodSpecification)
+                        target = reader.GetMethodSpecification((MethodSpecificationHandle)target).Method;
+                    if (target.Kind != HandleKind.MemberReference) continue;
+                    var member = reader.GetMemberReference((MemberReferenceHandle)target);
+                    calls.Add(TypeName(reader, member.Parent) + "::" + reader.GetString(member.Name));
+                }
+            }
+        }
+        Checks.Check(!calls.Any(call => call.StartsWith("UnityEngine.AndroidJavaObject::", StringComparison.Ordinal)),
+            "diagnostics does not call AndroidJavaObject APIs, including generic Call or GetStatic");
+        string[] requiredJni = { "FindClass", "CallObjectMethodUnsafe", "CallVoidMethodUnsafe",
+            "PushLocalFrame", "PopLocalFrame", "ExceptionOccurred", "ExceptionClear" };
+        Checks.Check(requiredJni.All(member => calls.Contains("UnityEngine.AndroidJNI::" + member)),
+            "diagnostics uses non-generic JNI calls with local frames and exception handling");
+    }
+
     // SHA-256 pins cover the listed Android-owned sources. Shared behavior is checked above.
     private static readonly string[] FrozenSources =
     {
@@ -2267,13 +2526,13 @@ internal static class ArtifactChecks
             { "android/HoldBridges.cs", "982ad14e89afc8337a9b30b51dd0ccdddbeee9b7e3a1c21acf326fdec457c916" },
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
-            { "android/MobileModPanel.cs", "4efe938fecb6985932162ab17cba4ef361d4ff3ed698360b07d3deb5986d3cfa" },
+            { "android/MobileModPanel.cs", "69cccea5171f5632559f695d5e86ab219138ccf8690e5b69bf38b1c9c76a1188" },
             { "android/MobilePlayerMenu.cs", "96ed3bc708f9df97e83fb117bbf7ed4f66409ef1b747317ff8cab6aa25d9179a" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "76fcfa9a2201e9ef86ec9945e4a5d2f6d5478c3d5c774c873630c20d4eeb8c2e" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "ba2b1c16480901029e5f7a8e3f50dfdcd91f13caca2fcbd4fac7f7dc9269fb7f" },
-            { "android/PatchUI_MobileProfessionMenu.cs", "0c78fbae38be3e488be75ebcd73aba069b2ecab0a9c782a606577b6575ce66fa" },
+            { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
             { "android/PanelGesture.cs", "51071fefbc1a1ab4b8f23ee84bf10925c325d8414400b9ed186af238c136e97b" },
             { "android/PatchDivine_StaffCooldown.cs", "fed3aa92423d4cada13071dde8e04f8a4a2b49c6379220a0bf216b908aa74cda" },

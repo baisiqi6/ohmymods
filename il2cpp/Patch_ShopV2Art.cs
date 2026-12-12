@@ -321,6 +321,9 @@ internal static class ShopV2Art
         internal Texture2D Texture;
         internal Sprite[] Sprites;
         internal bool Logged;
+#if ANDROID
+        internal string LastError;
+#endif
     }
 
     private static readonly KindCache[] Caches = { new KindCache(), new KindCache(), new KindCache() };
@@ -334,6 +337,21 @@ internal static class ShopV2Art
         var cache = Caches[(int)kind];
         if (cache.State == LoadState.Unavailable) return false;
         if (cache.State == LoadState.Unloaded && !Load(cache, kind)) return false;
+#if ANDROID
+        if (cache.State == LoadState.Ready && (cache.Texture == null || cache.Sprites == null || cache.Sprites[cell] == null))
+        {
+            cache.LastError = "cached-asset-unloaded cell=" + cell;
+            WarnOnce(cache, kind, cache.LastError);
+            if (cache.Sprites != null)
+                for (int i = 0; i < cache.Sprites.Length; i++)
+                    if (cache.Sprites[i] != null) UnityEngine.Object.Destroy(cache.Sprites[i]);
+            if (cache.Texture != null) UnityEngine.Object.Destroy(cache.Texture);
+            cache.Texture = null;
+            cache.Sprites = null;
+            cache.State = LoadState.Unloaded;
+            if (!Load(cache, kind)) return false;
+        }
+#endif
         sprite = cache.Sprites[cell];
         return sprite != null;
     }
@@ -356,6 +374,9 @@ internal static class ShopV2Art
                     read += step;
                 }
                 texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+#if ANDROID
+                texture.hideFlags = HideFlags.DontUnloadUnusedAsset;
+#endif
                 if (!ImageConversion.LoadImage(texture, bytes, false)) throw new InvalidDataException("decode failed");
             }
             if (texture.width != ShopV2Layout.AtlasWidth(kind) || texture.height != ShopV2Layout.AtlasHeight(kind))
@@ -372,6 +393,9 @@ internal static class ShopV2Art
                 var rect = new Rect(ShopV2Layout.ColumnOf(cell) * cellWidth, (rows - 1 - ShopV2Layout.RowOf(cell)) * cellHeight, cellWidth, cellHeight);
                 sprites[cell] = Sprite.Create(texture, rect, pivot, ShopV2Layout.PixelsPerUnit, 0u, SpriteMeshType.FullRect);
                 if (sprites[cell] == null) throw new InvalidDataException("sprite create failed");
+#if ANDROID
+                sprites[cell].hideFlags = HideFlags.DontUnloadUnusedAsset;
+#endif
             }
             cache.Texture = texture;
             cache.Sprites = sprites;
@@ -380,12 +404,23 @@ internal static class ShopV2Art
         }
         catch (Exception e)
         {
+#if ANDROID
+            cache.LastError = e.GetType().Name + ": " + e.Message + " resource=" + ShopV2Layout.ResourceName(kind);
+            try
+            {
+                if (texture != null) cache.LastError += $" texture={texture.width}x{texture.height} format={texture.format}";
+            }
+            catch (Exception metadataError) { cache.LastError += " texture-info=" + metadataError.GetType().Name; }
+            WarnOnce(cache, kind, cache.LastError);
+#endif
             for (int i = 0; i < sprites.Length; i++) if (sprites[i] != null) UnityEngine.Object.Destroy(sprites[i]);
             if (texture != null) UnityEngine.Object.Destroy(texture);
             cache.Texture = null;
             cache.Sprites = null;
             cache.State = LoadState.Unavailable;
+#if !ANDROID
             WarnOnce(cache, kind, e.GetType().Name + ": " + ShopV2Layout.ResourceName(kind));
+#endif
             return false;
         }
     }
@@ -441,6 +476,22 @@ internal static class ShopV2Art
         return false;
     }
 
+#if ANDROID
+    internal static string GetAndroidDiagnosticSummary()
+    {
+        string Describe(ShopV2Kind kind)
+        {
+            KindCache cache = Caches[(int)kind];
+            int alive = 0;
+            if (cache.Sprites != null)
+                foreach (Sprite sprite in cache.Sprites)
+                    if (sprite != null) alive++;
+            return $"{kind}: state={cache.State} textureAlive={cache.Texture != null} sprites={alive}/{ShopV2Layout.CellCount(kind)} lastError={cache.LastError ?? "-"}";
+        }
+        return "ShopV2Art " + Describe(ShopV2Kind.Hero) + " | " + Describe(ShopV2Kind.Shield) + " | " + Describe(ShopV2Kind.Musket);
+    }
+
+#endif
     private static void WarnOnce(KindCache cache, ShopV2Kind kind, string reason)
     {
         if (cache.Logged) return;

@@ -45,7 +45,7 @@ internal static class MobileProfessionMenu
             "新捡弓立即生效；已有单位下次读档重算。弩手不参与骑士/举旗补员，已有队员不改；联机双方请使用相同比例。",
             CycleCrossbowRatio);
         panel.Toggle("火铳铺", ModConfig.MusketeerEnabled.Value,
-            "所有世界·单机：4金币买枪转职，不上塔；举旗另带最多4名火枪手，白天猎鹿、不伤小动物。关闭保留职业记录。",
+            "所有世界·单机：4金币买枪转职，不上塔；举旗另带最多3名火枪手，白天猎鹿、不伤小动物。关闭保留职业记录。",
             ToggleMusketeer);
         panel.Info("火铳铺状态", MusketeerShop.StatusText, "");
         panel.Toggle("英雄驿站", ModConfig.HeroArcherEnabled.Value,

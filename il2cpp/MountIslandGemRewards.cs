@@ -44,6 +44,13 @@ internal static partial class MountIslandGemRewards
         internal MountIslandGemNativeExpectation Expected;
     }
     private static WriterSnapshot _writer;
+#if ANDROID
+
+    internal static string GetAndroidDiagnosticSummary()
+        => $"MountIslandGemRewards bound={_state != null} catalogKnown={_catalogKnown} prepareFault={_prepareFault}"
+            + $" captureUnknown={_captureUnknown} captureFaults={CaptureFaults.Count} restorationFaults={RestorationFaults.Count}"
+            + $" spillUnsafe={_spillUnsafe} uncapturedSpills={UncapturedSpills.Count}";
+#endif
     private static string NativePath(string folder, string file)
     { try { return Path.GetFullPath(Path.Combine(folder, file)); } catch (Exception) { return null; } }
     private static void PublishWriter()

@@ -269,11 +269,15 @@ internal sealed class MobileModPanel
         DrawRoot();
     }
 
+    private static void ExportDiagnosticsAction() => MobileDiagnostics.RequestExport();
+
     private void DrawRoot()
     {
         Info(ModPanelControls.PanelSubtitle, "", "");
         Toggle("常驻时间与季节", ModConfig.CalendarEnabled.Value, "顶部显示总天数、整点与季节进度。", CalendarToggle);
         Info("日历状态", MobileCalendar.PanelText, "");
+        Step("一键导出诊断包", MobileDiagnostics.ButtonLabel, MobileDiagnostics.ExportHelp, ExportDiagnosticsAction);
+        Info("诊断状态", MobileDiagnostics.StatusSummary, "");
         Toggle("常驻职业与骑士人数", ModConfig.ShowPopulationHud.Value, MobilePopulation.HudHelp, PopulationHudToggle);
     }
 
