@@ -2716,7 +2716,7 @@ internal static class ArtifactChecks
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
             { "android/MobileModPanel.cs", "e3836095ec9d58e8ee012f1df5aae48079e2a6afea8300ee4c571624acf14cf7" },
-            { "android/MobilePlayerMenu.cs", "417930c2c5d3d09012ce93e7d786284f2183612d4c8b6b3ba6b546b2ac663f85" },
+            { "android/MobilePlayerMenu.cs", "96387db8630068271f392c4d52e13140587716ec87f8229873df81874c8e10db" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "76fcfa9a2201e9ef86ec9945e4a5d2f6d5478c3d5c774c873630c20d4eeb8c2e" },

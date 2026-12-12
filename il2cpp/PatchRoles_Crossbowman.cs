@@ -131,7 +131,7 @@ public static class PatchRoles_Crossbowman
     private const int BankAssistantSyncIdMin = 30120;
     private const int BankAssistantSyncIdMax = 30128;
     private const int GhostSquadSyncIdMin = 30130;
-#if ANDROID
+#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
     private const int GhostSquadSyncIdMax = 30131;
 #else
     private const int GhostSquadSyncIdMax = 30137;

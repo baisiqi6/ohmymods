@@ -26,7 +26,9 @@ internal sealed record RoleScaleEntry(string Key, string Name, RoleScaleGroup Gr
     // Historical calibrations belong to the Greek scope except the Egypt summon.
     // When actors are present the panel can sample their native/default scale.
     internal float DefaultForWorld(int biome) =>
-        biome is 5 or < 0 || Key == "summon.anubis_egypt" ? DefaultY : 1f;
+        Key == "summon.anubis_egypt"
+            ? (biome is 6 or < 0 ? DefaultY : 1f)
+            : (biome is 5 or < 0 ? DefaultY : 1f);
 
     internal bool IsVisible(int biome)
     {

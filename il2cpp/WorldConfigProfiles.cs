@@ -243,8 +243,9 @@ internal static class WorldConfigPresets
             raw.AutoRestockFireTowerAmmoEnabled = false;
         }
         if (biomeIndex != WorldConfigProfiles.EgyptBiomeIndex)
-        {
             raw.FlailOfAnubisCooldownMultiplier = 1f;
+        if (biomeIndex != WorldConfigProfiles.EgyptBiomeIndex && biomeIndex != WorldConfigProfiles.GreeceBiomeIndex)
+        {
             raw.FlailOfAnubisWarriorCount = preset.FlailOfAnubisWarriorCount;
             raw.FlailOfAnubisGreeceSquadCount = preset.FlailOfAnubisGreeceSquadCount;
             raw.FlailOfAnubisNorseSquadCount = preset.FlailOfAnubisNorseSquadCount;
@@ -452,6 +453,9 @@ internal static partial class WorldConfigProfiles
     internal static bool IsEgyptOnlyBlockedForBiome(int activeBiome)
         => activeBiome >= 0 && activeBiome != EgyptBiomeIndex;
 
+    internal static bool IsEgyptOrGreeceOnlyBlockedForBiome(int activeBiome)
+        => activeBiome >= 0 && activeBiome != EgyptBiomeIndex && activeBiome != GreeceBiomeIndex;
+
     internal static int ResolveActiveBiome(bool inWorldContext, int rawBiomeIndex)
         => inWorldContext && rawBiomeIndex >= 0 ? rawBiomeIndex : NoActiveBiome;
 }
@@ -479,6 +483,8 @@ internal static partial class WorldConfigProfiles
     internal static string PanelSubtitleText { get; private set; } = FormatPanelSubtitle(NoActiveBiome);
     internal static bool IsGreeceOnlyBlocked => IsGreeceOnlyBlockedForBiome(_activeBiome);
     internal static bool IsEgyptOnlyBlocked => IsEgyptOnlyBlockedForBiome(_activeBiome);
+    internal static bool IsEgyptOrGreeceOnlyBlocked => IsEgyptOrGreeceOnlyBlockedForBiome(_activeBiome);
+    internal static bool IsGreeceActive => _activeBiome == GreeceBiomeIndex;
 
 #if BIE
     internal static void Initialize(ConfigFile config)

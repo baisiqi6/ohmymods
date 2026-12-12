@@ -12,12 +12,9 @@ namespace KingdomEnhancedMod;
 /// WarriorGhostGreece archers.  The Norselands artefact uses the same formation
 /// interfaces, but its concrete classes have different lifetime/AI overrides.
 ///
-/// Keep each world's native behaviour: one native Greece squad remains
-/// untouched, the supplement adds one Greece squad and two Norselands squads.
-/// The Norselands prefabs are cloned while inactive into deterministic custom
-/// synced pools because the native 2.4 archer pool ID collides with FleetBoat.
-/// All twenty ghosts remain tracked by the Cerberus ability for cleanup.
-/// Cerberus cooldown is 22.5 seconds while the mod is enabled, instead of 30.
+/// The first configured Greece squad uses the native routine. The ability
+/// tracks all supplemental squads and Anubis warriors for native cleanup.
+/// Cross-biome prefabs use deterministic synced pools.
 /// </summary>
 public static class PatchDivine_GhostSquads
 {
@@ -32,7 +29,6 @@ public static class PatchDivine_GhostSquads
 
     private const int NorseLeaderSyncId = 30130;
     private const int NorseArcherSyncId = 30131;
-    internal const int NorseGhostDurationSeconds = 30;
     private const string GreeceLeaderName = "Warrior_Ghost_Leader_Greece";
     private const string GreeceArcherName = "Warrior_Ghost_Greece";
     private const string NorseLeaderName = "Warrior_Ghost_Leader_norselands";
@@ -44,6 +40,24 @@ public static class PatchDivine_GhostSquads
     private static WarriorGhost _norseSummonArcher;
     private static bool _loggedReady;
     private static bool _loggedFailure;
+    private static readonly Dictionary<IntPtr, int> CerberusGenerations = new();
+    private static int _nextCerberusGeneration;
+    private static IntPtr _suppressUpdateStatusPtr;
+
+    internal const string CerberusAnubisPrefabName = AnubisFlailPolicy.AnubisWarriorPrefix + "_CerberusSummon";
+#if KTC_GAME_248 || KTC_GAME_250 || GHOST_SQUADS_POOL_TESTS
+    private const int CerberusAnubisSyncId = 30132;
+    // Share the canonical Anubis FX syncIDs with PatchRoles_EgyptKnightSquad (reserved 30140..30149)
+    // so PC and Android 2.4.5 map identical syncIDs regardless of pool registration order.
+    private const int CerberusSpawnEffectSyncId = 30141;
+    private const int CerberusDespawnEffectSyncId = 30142;
+    private static WarriorGhostLeader _cerberusAnubisSource;
+    private static WarriorGhostLeader _cerberusAnubisPrefab;
+    private static bool _searchedAnubisResources;
+    private static bool _searchedAnubisEgyptBiome;
+    private static bool _loggedMissingAnubis;
+    private static bool _loggedAnubisFailure;
+#endif
 
 #if !ANDROID || KTC_GAME_248 || KTC_GAME_250
     private const int GreeceLeaderSyncId = 30132;
@@ -81,14 +95,28 @@ public static class PatchDivine_GhostSquads
 #endif
         if (biomeIndex != BiomeHolder.GreeceBiomeIndex) return;
 
+        PoolManager pools = GetCerberusPoolManager();
+        // Register deterministically on both host and client regardless of local
+        // slider values so shared FX syncIDs never diverge in co-op.
+        TryEnsureNorsePools(pools);
+        TryEnsureCerberusAnubisPools(pools);
+    }
+
+    private static PoolManager GetCerberusPoolManager()
+    {
+        PoolManager pools = Managers.Inst != null ? Managers.Inst.pools : null;
+#if ANDROID
+        if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(pools)) return null;
+#endif
+        return pools;
+    }
+
+    private static bool TryEnsureNorsePools(PoolManager pools)
+    {
+        if (pools == null) return false;
         try
         {
-            PoolManager pools = Managers.Inst != null ? Managers.Inst.pools : null;
-            if (pools == null) return;
-#if ANDROID
-            if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(pools)) return;
-#endif
-            if (!EnsureNorseSummonPrefabs()) return;
+            if (!EnsureNorseSummonPrefabs()) return false;
 
             bool leaderReady = EnsureSyncedPool(pools, _norseSummonLeader.gameObject,
                 NorseLeaderSyncId, "ghost-leader:norse-native-behaviour");
@@ -104,12 +132,14 @@ public static class PatchDivine_GhostSquads
                     KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
                         "[GhostSquads] Norse native-behaviour pools ready (syncIDs=30130/30131, duration=30s)");
                 }
+                return true;
             }
         }
         catch (Exception e)
         {
             LogFailure("pool setup failed", e);
         }
+        return false;
     }
 
 #if !ANDROID || KTC_GAME_248 || KTC_GAME_250
@@ -248,6 +278,177 @@ public static class PatchDivine_GhostSquads
     }
 #endif
 
+    internal static bool TryEnsureCerberusAnubisPools(PoolManager pools)
+    {
+#if KTC_GAME_248 || KTC_GAME_250 || GHOST_SQUADS_POOL_TESTS
+        if (pools == null) return false;
+        try
+        {
+            if (_cerberusAnubisSource == null)
+            {
+                if (!ReferenceEquals(_cerberusAnubisSource, null))
+                    _searchedAnubisResources = _searchedAnubisEgyptBiome = false;
+                _cerberusAnubisSource = ResolveCerberusAnubisSource();
+            }
+            if (_cerberusAnubisSource == null) return false;
+
+            if (_cerberusAnubisPrefab == null)
+            {
+                _cerberusAnubisPrefab = CloneSummonPrefab(
+                    _cerberusAnubisSource, CerberusAnubisPrefabName, logFailure: LogAnubisFailure);
+                if (_cerberusAnubisPrefab == null) return false;
+#if !GHOST_SQUADS_POOL_TESTS
+                var persistent = _cerberusAnubisPrefab.GetComponent<Persistent>();
+                if (persistent != null)
+                {
+                    persistent.persistObject = false;
+                    persistent.persistInactive = false;
+                }
+#endif
+            }
+
+            // A persistent clone can outlive its source and the source's FX assets.
+            if (_cerberusAnubisPrefab._spawnEffectPrefab == null)
+                _cerberusAnubisPrefab._spawnEffectPrefab = _cerberusAnubisSource._spawnEffectPrefab;
+            if (_cerberusAnubisPrefab._deSpawnEffectPrefab == null)
+                _cerberusAnubisPrefab._deSpawnEffectPrefab = _cerberusAnubisSource._deSpawnEffectPrefab;
+            GameObject spawnFx = _cerberusAnubisPrefab._spawnEffectPrefab;
+            GameObject despawnFx = _cerberusAnubisPrefab._deSpawnEffectPrefab;
+            if (!EnsureAnubisEffectPool(pools, spawnFx, CerberusSpawnEffectSyncId)
+                || (despawnFx != spawnFx && !EnsureAnubisEffectPool(pools, despawnFx, CerberusDespawnEffectSyncId))
+                || !EnsureSyncedPool(pools, _cerberusAnubisPrefab.gameObject, CerberusAnubisSyncId,
+                    CerberusAnubisPrefabName, LogAnubisFailure))
+                return false;
+
+            if (!CerberusAnubisPoolsReady(pools))
+            {
+                LogAnubisFailure("Anubis pool caches were not ready", null);
+                return false;
+            }
+            _loggedAnubisFailure = false;
+            return true;
+        }
+        catch (Exception error)
+        {
+            LogAnubisFailure("Anubis pool setup failed", error);
+        }
+#endif
+        return false;
+    }
+
+    internal static bool CerberusAnubisPoolsReady(PoolManager pools)
+    {
+#if KTC_GAME_248 || KTC_GAME_250 || GHOST_SQUADS_POOL_TESTS
+        return pools != null && _cerberusAnubisPrefab != null
+            && IsOwnPoolReady(pools, _cerberusAnubisPrefab.gameObject, CerberusAnubisSyncId)
+            && IsAnubisEffectPoolReady(pools, _cerberusAnubisPrefab._spawnEffectPrefab)
+            && IsAnubisEffectPoolReady(pools, _cerberusAnubisPrefab._deSpawnEffectPrefab);
+#else
+        return false;
+#endif
+    }
+
+#if KTC_GAME_248 || KTC_GAME_250 || GHOST_SQUADS_POOL_TESTS
+    private static WarriorGhostLeader ResolveCerberusAnubisSource()
+    {
+        const string name = AnubisFlailPolicy.AnubisWarriorPrefix;
+        const string directory = "Prefabs/Characters";
+        if (!_searchedAnubisResources)
+        {
+            var direct = FindAnubisSource(Resources.Load<GameObject>(directory + "/Egypt/" + name));
+            if (direct != null) return direct;
+        }
+
+        var holder = BiomeHolder.Inst;
+        if (!_searchedAnubisEgyptBiome && holder != null)
+        {
+            const int egypt = WorldShopPlan.EgyptBiomeIndex;
+            var data = holder.biomeData;
+            var paths = holder.biomePathStrings;
+            BiomeData biome = data != null && egypt < data.Length ? data[egypt] : null;
+            if (biome == null && paths != null && egypt < paths.Length && !string.IsNullOrEmpty(paths[egypt]))
+                biome = Resources.Load<BiomeData>(paths[egypt]);
+            _searchedAnubisEgyptBiome = biome != null;
+            var swaps = biome != null && biome.swapData != null ? biome.swapData.prefabSwapPool : null;
+            for (int i = 0; swaps != null && i < swaps.Count; i++)
+            {
+                var swap = swaps[i];
+                if (swap == null) continue;
+                var match = FindAnubisSource(swap.swap);
+                if (match == null) match = FindAnubisSource(swap.original);
+                if (match != null) return match;
+            }
+        }
+
+        if (!_searchedAnubisResources)
+        {
+            _searchedAnubisResources = true;
+            var leaders = Resources.LoadAll<WarriorGhostLeader>(directory);
+            for (int i = 0; leaders != null && i < leaders.Length; i++)
+            {
+                var leader = leaders[i];
+                if (leader != null && leader.gameObject.name == name) return leader;
+            }
+        }
+        if (!_loggedMissingAnubis)
+        {
+            _loggedMissingAnubis = true;
+            KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[GhostSquads] Anubis prefab unavailable for Cerberus.");
+        }
+        return null;
+    }
+
+    private static WarriorGhostLeader FindAnubisSource(GameObject prefab)
+        => prefab != null && prefab.name == AnubisFlailPolicy.AnubisWarriorPrefix
+            ? prefab.GetComponent<WarriorGhostLeader>() : null;
+
+    private static Pool GetNamedPool(PoolManager pools, string name)
+        => pools.cachedNamePoolPairs != null && pools.cachedNamePoolPairs.TryGetValue(name, out var pool)
+            ? pool : null;
+
+    private static bool EnsureAnubisEffectPool(PoolManager pools, GameObject fx, int syncId)
+    {
+        if (ReferenceEquals(fx, null)) return true;
+        if (fx == null)
+        {
+            LogAnubisFailure("Anubis effect asset is unloaded", null);
+            return false;
+        }
+        Pool byAsset = Pool.GetPoolFromPrefabAsset(fx);
+        Pool byName = GetNamedPool(pools, fx.name);
+        // An unloaded FX can leave an orphan of our own pool. Let the existing
+        // rebuild path retire it before registering the newly resolved asset.
+        if (byAsset == null && (byName == null
+            || (byName.prefab == null && !ReferenceEquals(byName.prefab, null)
+                && byName.sync && byName.syncID == syncId)))
+            return EnsureSyncedPool(pools, fx, syncId, fx.name, LogAnubisFailure);
+        if (IsAnubisEffectPoolReady(pools, fx)) return true;
+
+        LogAnubisFailure("Anubis effect '" + fx.name + "' has an incompatible pool", null);
+        return false;
+    }
+
+    private static bool IsAnubisEffectPoolReady(PoolManager pools, GameObject fx)
+    {
+        if (ReferenceEquals(fx, null)) return true;
+        if (fx == null) return false;
+        Pool byAsset = Pool.GetPoolFromPrefabAsset(fx);
+        if (byAsset == null || byAsset.prefab != fx || !byAsset.sync) return false;
+        Pool byName = GetNamedPool(pools, fx.name);
+        if (byName != null && byName != byAsset) return false;
+        return pools.cachedPools != null && pools.cachedPools.Contains(byAsset)
+            && pools.cachedSyncIdPoolPairs != null
+            && pools.cachedSyncIdPoolPairs.TryGetValue(byAsset.syncID, out var byId) && byId == byAsset;
+    }
+
+    private static void LogAnubisFailure(string message, Exception exception)
+    {
+        if (_loggedAnubisFailure || ModConfig.FlailOfAnubisWarriorCount.Value <= 0) return;
+        _loggedAnubisFailure = true;
+        WriteFailure(message, exception);
+    }
+#endif
+
     private static bool EnsureNorseSummonPrefabs()
     {
         if (_norseSummonLeader != null && _norseSummonArcher != null) return true;
@@ -263,11 +464,13 @@ public static class PatchDivine_GhostSquads
         return _norseSummonLeader != null && _norseSummonArcher != null;
     }
 
-    private static T CloneSummonPrefab<T>(T source, string name, Func<T, bool> validate = null) where T : Component
+    private static T CloneSummonPrefab<T>(T source, string name, Func<T, bool> validate = null,
+        Action<string, Exception> logFailure = null) where T : Component
     {
+        logFailure ??= LogFailure;
         if (source == null)
         {
-            LogFailure("exact ghost source prefab for '" + name + "' was not found", null);
+            logFailure("exact ghost source prefab for '" + name + "' was not found", null);
             return null;
         }
 
@@ -279,7 +482,7 @@ public static class PatchDivine_GhostSquads
             T summon = clone != null ? clone.GetComponent<T>() : null;
             if (summon == null || (validate != null && !validate(summon)))
             {
-                LogFailure("clone '" + name + "' did not preserve its ghost behaviour component", null);
+                logFailure("clone '" + name + "' did not preserve its ghost behaviour component", null);
                 return null;
             }
 
@@ -315,8 +518,10 @@ public static class PatchDivine_GhostSquads
         return found;
     }
 
-    private static bool EnsureSyncedPool(PoolManager manager, GameObject prefab, int syncId, string label)
+    private static bool EnsureSyncedPool(PoolManager manager, GameObject prefab, int syncId, string label,
+        Action<string, Exception> logFailure = null)
     {
+        logFailure ??= LogFailure;
         if (manager.cachedSyncIdPoolPairs != null && manager.cachedSyncIdPoolPairs.TryGetValue(syncId, out Pool byId))
         {
             if (byId == null)
@@ -325,7 +530,7 @@ public static class PatchDivine_GhostSquads
             }
             else if (byId.prefab != null && byId.prefab != prefab)
             {
-                LogFailure(label + " syncID " + syncId + " is already owned by " + DescribePool(byId), null);
+                logFailure(label + " syncID " + syncId + " is already owned by " + DescribePool(byId), null);
                 return false;
             }
         }
@@ -338,7 +543,7 @@ public static class PatchDivine_GhostSquads
             && !(physicalPools != null && (byName.prefab == prefab || (byName.prefab == null && byName.sync && byName.syncID == syncId))
                 && ContainsPool(physicalPools, byName)))
         {
-            LogFailure(label + " prefab name '" + prefab.name + "' is already mapped to " + DescribePool(byName), null);
+            logFailure(label + " prefab name '" + prefab.name + "' is already mapped to " + DescribePool(byName), null);
             return false;
         }
 
@@ -352,7 +557,7 @@ public static class PatchDivine_GhostSquads
                     if (existing != null && existing.prefab != null && existing.prefab != prefab
                         && existing.sync && existing.syncID == syncId)
                     {
-                        LogFailure(label + " syncID " + syncId + " is already owned by " + DescribePool(existing), null);
+                        logFailure(label + " syncID " + syncId + " is already owned by " + DescribePool(existing), null);
                         return false;
                     }
                 }
@@ -376,7 +581,7 @@ public static class PatchDivine_GhostSquads
             pool = manager.CreatePoolFor(prefab);
             if (pool == null)
             {
-                LogFailure("CreatePoolFor returned null for " + label, null);
+                logFailure("CreatePoolFor returned null for " + label, null);
                 return false;
             }
             pool.sync = true;
@@ -385,7 +590,7 @@ public static class PatchDivine_GhostSquads
 
         if (!pool.sync || pool.syncID != syncId)
         {
-            LogFailure(label + " has unexpected pool sync configuration", null);
+            logFailure(label + " has unexpected pool sync configuration", null);
             return false;
         }
 
@@ -433,39 +638,111 @@ public static class PatchDivine_GhostSquads
             && IsOwnPoolReady(manager, _norseSummonLeader.gameObject, NorseLeaderSyncId)
             && IsOwnPoolReady(manager, _norseSummonArcher.gameObject, NorseArcherSyncId);
 
-    internal static void AfterActivate(SummonGhostSteedAbility ability)
+    internal readonly record struct CerberusActivation(CerberusSummonPlan Plan, int Generation);
+
+    internal static bool BeforeActivate(SummonGhostSteedAbility ability, out CerberusActivation state)
     {
-        if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth) return;
-        if (ability == null || ability.gameObject == null || !ability.gameObject.activeInHierarchy) return;
-        if (BiomeHolder.Inst == null || BiomeHolder.Inst.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return;
-        if (ability._rider == null || ability._vanguardPrefab == null || ability._archerPrefab == null) return;
-        if (ability._vanguardPrefab.gameObject.name != GreeceLeaderName
-            || ability._archerPrefab.gameObject.name != GreeceArcherName) return;
+        state = default;
+        InvalidateCerberusGeneration(ability);
+        ApplyCooldownProfile(ability);
+        if (!IsGreeceCerberus(ability)) return true;
 
-        // The native formation routine has one shared _spawnedLeader. Increasing
-        // only its two count fields would attach all archers to the last leader,
-        // so retain the native 1+4 and add three complete local formations.
-        if (ability._vanguardsToSpawn != 1 || ability._archersToSpawn != 4)
+        RestoreNativeCounts(ability);
+        if (!ModConfig.Enabled.Value) return true;
+        if (!NetworkBigBoss.HasWorldAuth)
         {
-            LogFailure("native Cerberus summon is no longer configured as 1 leader + 4 archers", null);
-            return;
-        }
-        if (ability.TryCast<IGhostHolder>() == null)
-        {
-            LogFailure("SummonGhostSteedAbility could not cast to IGhostHolder", null);
-            return;
+            EnsurePools();
+            return true;
         }
 
-        EnsurePools();
-        PoolManager pools = Managers.Inst != null ? Managers.Inst.pools : null;
-        if (!PoolsReady(pools))
+        PoolManager pools = GetCerberusPoolManager();
+        int greece = ModConfig.FlailOfAnubisGreeceSquadCount.Value;
+        int norse = ModConfig.FlailOfAnubisNorseSquadCount.Value;
+        int anubis = ModConfig.FlailOfAnubisWarriorCount.Value;
+        if (norse > 0 && !TryEnsureNorsePools(pools))
         {
             LogFailure("supplement pools were not ready at activation", null);
-            return;
+            return greece > 0;
         }
 
-        ability.StartCoroutine(SpawnSupplementalSquads(ability).WrapToIl2Cpp());
+        var plan = CerberusSummonPolicy.CreatePlan(true, greece, norse, anubis,
+            anubis > 0 && TryEnsureCerberusAnubisPools(pools));
+        if (!plan.HasSupplement) return plan.NeedsNativeSquad;
+
+        if (ability._activeGhosts == null || ability.TryCast<IGhostHolder>() == null)
+        {
+            LogFailure("Cerberus could not track supplemental ghosts", null);
+            return plan.NeedsNativeSquad;
+        }
+
+        int generation = unchecked(++_nextCerberusGeneration);
+        CerberusGenerations[ability.Pointer] = generation;
+        state = new CerberusActivation(plan, generation);
+        if (!plan.NeedsNativeSquad)
+        {
+            // The native Activate checks for zero ghosts before enabling fog.
+            // Leave cooldown and fog alone until the supplement starts.
+            ability._vanguardsToSpawn = 0;
+            ability._archersToSpawn = 0;
+            _suppressUpdateStatusPtr = ability.Pointer;
+        }
+        return true;
     }
+
+    internal static void FinishActivate(SummonGhostSteedAbility ability, CerberusActivation state, Exception exception)
+    {
+        if (!state.Plan.HasSupplement) return;
+        if (!state.Plan.NeedsNativeSquad)
+        {
+            _suppressUpdateStatusPtr = IntPtr.Zero;
+            RestoreNativeCounts(ability);
+        }
+        if (ability == null) return;
+
+        IntPtr pointer = ability.Pointer;
+        if (exception != null)
+        {
+            ClearCerberusGeneration(pointer, state.Generation);
+            return;
+        }
+        if (!CanContinue(ability, pointer, state.Generation))
+        {
+            FinishSupplement(ability, pointer, state);
+            return;
+        }
+        try
+        {
+            ability.StartCoroutine(SpawnSupplementalSquads(ability, pointer, state).WrapToIl2Cpp());
+        }
+        catch (Exception error)
+        {
+            LogFailure("supplement could not start", error);
+            FinishSupplement(ability, pointer, state);
+        }
+    }
+
+    internal static void AfterActivate(SummonGhostSteedAbility ability)
+    {
+        if (BeforeActivate(ability, out var state))
+            FinishActivate(ability, state, null);
+    }
+
+    private static bool IsGreeceCerberus(SummonGhostSteedAbility ability)
+        => ability != null && ability.gameObject != null && ability.gameObject.activeInHierarchy
+            && BiomeHolder.Inst != null && BiomeHolder.Inst.BiomeIndex == BiomeHolder.GreeceBiomeIndex
+            && ability._rider != null && ability._vanguardPrefab != null && ability._archerPrefab != null
+            && ability._vanguardPrefab.gameObject.name == GreeceLeaderName
+            && ability._archerPrefab.gameObject.name == GreeceArcherName;
+
+    private static void RestoreNativeCounts(SummonGhostSteedAbility ability)
+    {
+        if (ability == null) return;
+        ability._vanguardsToSpawn = 1;
+        ability._archersToSpawn = AnubisFlailPolicy.ArchersPerSquad;
+    }
+
+    internal static bool IsSummonStatusSuppressed(SummonGhostSteedAbility ability)
+        => _suppressUpdateStatusPtr != IntPtr.Zero && ability.Pointer == _suppressUpdateStatusPtr;
 
     internal static void ApplyCooldownProfile(SummonGhostSteedAbility ability)
     {
@@ -475,85 +752,109 @@ public static class PatchDivine_GhostSquads
             : OriginalCerberusCooldownSeconds;
     }
 
-    private static IEnumerator SpawnSupplementalSquads(SummonGhostSteedAbility ability)
+    internal static void InvalidateCerberusGeneration(SummonGhostSteedAbility ability)
     {
-        float deadline = Time.time + 3f;
-        while (ability != null && ability.gameObject != null && ability.gameObject.activeInHierarchy
-            && ability._activeGhosts != null && ability._activeGhosts.Count < 5 && Time.time < deadline)
-            yield return null;
+        if (ability != null) CerberusGenerations.Remove(ability.Pointer);
+    }
 
-        if (!CanContinue(ability) || ability._activeGhosts.Count < 5)
+    private static bool IsCurrentCerberusGeneration(IntPtr pointer, int generation)
+        => CerberusGenerations.TryGetValue(pointer, out int current) && current == generation;
+
+    private static void ClearCerberusGeneration(IntPtr pointer, int generation)
+    {
+        if (IsCurrentCerberusGeneration(pointer, generation)) CerberusGenerations.Remove(pointer);
+    }
+
+    private static void FinishSupplement(SummonGhostSteedAbility ability, IntPtr pointer, CerberusActivation state)
+    {
+        if (!IsCurrentCerberusGeneration(pointer, state.Generation)) return;
+        CerberusGenerations.Remove(pointer);
+        if (!state.Plan.NeedsNativeSquad && ability != null && ability.gameObject != null
+            && ability.gameObject.activeInHierarchy && NetworkBigBoss.HasWorldAuth
+            && BiomeHolder.Inst != null && BiomeHolder.Inst.BiomeIndex == BiomeHolder.GreeceBiomeIndex
+            && ability._activeGhosts != null
+            && ability._activeGhosts.Count == 0)
+            ability.UpdateSummonStatus();
+    }
+
+    private static IEnumerator SpawnSupplementalSquads(
+        SummonGhostSteedAbility ability, IntPtr pointer, CerberusActivation state)
+    {
+        var plan = state.Plan;
+        int generation = state.Generation;
+        try
         {
-            LogFailure("native 1+4 squad did not finish before the supplement timeout", null);
-            yield break;
-        }
-
-        IGhostHolder holder = ability.TryCast<IGhostHolder>();
-        if (holder == null) yield break;
-
-        // Native squad #1 is Greece. Add Greece #2, then two true Norselands
-        // behaviour squads. Every squad has its own local formation leader.
-        for (int squadIndex = 1; squadIndex <= 3; squadIndex++)
-        {
-            bool isNorse = squadIndex > 1;
-            WarriorGhostLeader leaderPrefab = isNorse ? _norseSummonLeader : ability._vanguardPrefab;
-            WarriorGhost archerPrefab = isNorse ? _norseSummonArcher : ability._archerPrefab;
-            int duration = isNorse ? NorseGhostDurationSeconds : 0;
-
-            if (!CanContinue(ability)) yield break;
-            WarriorGhostLeader leader = null;
-            HelsGhost leaderGhost = SpawnGhost(
-                ability, holder, leaderPrefab.gameObject, squadIndex, 0, duration);
-            if (leaderGhost == null) yield break;
-            leaderGhost.AddToFormation(ref leader);
-            if (leader == null)
+            // With no native squad, StartCoroutine must spawn the first unit
+            // on its initial MoveNext so the mount is tracked this frame.
+            if (plan.NeedsNativeSquad)
             {
-                LogFailure("spawned leader did not establish a formation", null);
-                yield break;
+                int nativeSize = 1 + AnubisFlailPolicy.ArchersPerSquad;
+                float deadline = Time.time + 3f;
+                while (CanContinue(ability, pointer, generation) && ability._activeGhosts.Count < nativeSize)
+                {
+                    if (Time.time >= deadline)
+                    {
+                        LogFailure("native 1+4 squad did not finish before the supplement timeout", null);
+                        yield break;
+                    }
+                    yield return null;
+                }
             }
-            yield return null;
 
-            for (int member = 1; member <= 4; member++)
+            if (!CanContinue(ability, pointer, generation)) yield break;
+            IGhostHolder holder = ability.TryCast<IGhostHolder>();
+            float facing = ability._rider.transform.localScale.x;
+#if KTC_GAME_248 || KTC_GAME_250 || GHOST_SQUADS_POOL_TESTS
+            for (int index = 0; index < plan.AnubisWarriors; index++)
             {
-                if (!CanContinue(ability)) yield break;
-                HelsGhost archer = SpawnGhost(
-                    ability, holder, archerPrefab.gameObject, squadIndex, member, duration);
-                if (archer == null) yield break;
-                archer.AddToFormation(ref leader);
+                if (!CanContinue(ability, pointer, generation)) yield break;
+                if (_cerberusAnubisPrefab == null
+                    || SpawnGhost(ability, holder, _cerberusAnubisPrefab.gameObject,
+                        CerberusSummonPolicy.ComputeAnubisSpawnOffsetX(index, plan.AnubisWarriors, facing),
+                        AnubisFlailPolicy.AnubisWarriorDurationSeconds, index) == null)
+                    break;
                 yield return null;
             }
+#endif
+            int totalSquads = plan.GreeceSquads + plan.NorseSquads;
+            for (int squadIndex = plan.NeedsNativeSquad ? 1 : 0; squadIndex < totalSquads; squadIndex++)
+            {
+                bool isGreece = AnubisFlailPolicy.IsGreeceSquad(squadIndex, plan.GreeceSquads);
+                WarriorGhostLeader leaderPrefab = isGreece ? ability._vanguardPrefab : _norseSummonLeader;
+                WarriorGhost archerPrefab = isGreece ? ability._archerPrefab : _norseSummonArcher;
+                int duration = AnubisFlailPolicy.GetSquadDurationSeconds(squadIndex, plan.GreeceSquads);
+                WarriorGhostLeader leader = null;
+                for (int member = 0; member <= AnubisFlailPolicy.ArchersPerSquad; member++)
+                {
+                    if (!CanContinue(ability, pointer, generation)) yield break;
+                    GameObject prefab = member == 0 ? leaderPrefab.gameObject : archerPrefab.gameObject;
+                    float offset = AnubisFlailPolicy.ComputeSpawnOffsetX(squadIndex, totalSquads, member, facing);
+                    HelsGhost ghost = SpawnGhost(ability, holder, prefab, offset, duration);
+                    if (ghost == null) yield break;
+                    ghost.AddToFormation(ref leader);
+                    if (leader == null)
+                    {
+                        LogFailure("spawned ghost did not establish a formation", null);
+                        yield break;
+                    }
+                    yield return null;
+                }
+            }
         }
-
-        if (CanContinue(ability) && ability._activeGhosts.Count == 20)
+        finally
         {
-            KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
-                "[GhostSquads] Cerberus summon completed: leaders=4 archers=16 (2 Greece / 2 Norse native behaviour)");
-        }
-        else if (CanContinue(ability))
-        {
-            LogFailure(
-                "supplement finished with an unexpected tracked ghost count="
-                + ability._activeGhosts.Count,
-                null);
+            FinishSupplement(ability, pointer, state);
         }
     }
 
     private static HelsGhost SpawnGhost(
-        SummonGhostSteedAbility ability,
-        IGhostHolder holder,
-        GameObject prefab,
-        int squadIndex,
-        int memberIndex,
-        int durationSeconds)
+        SummonGhostSteedAbility ability, IGhostHolder holder, GameObject prefab,
+        float offset, int durationSeconds, int anubisIndex = -1)
     {
         try
         {
-            float facing = ability._rider.transform.localScale.x >= 0f ? 1f : -1f;
-            float squadOffset = 1.5f - (squadIndex - 1) * 1.75f;
-            float memberOffset = memberIndex == 0 ? 0f : memberIndex * 0.28f;
             Vector3 position = ability.transform.position;
-            position.x += (squadOffset - memberOffset) * facing;
-
+            position.x += offset;
             GameObject spawned = Pool.SpawnGO(
                 prefab, position, Quaternion.identity, null, false, false, true);
             HelsGhost ghost = spawned != null ? spawned.GetComponent<HelsGhost>() : null;
@@ -567,6 +868,9 @@ public static class PatchDivine_GhostSquads
             ghost.Summoner = ability._rider;
             if (durationSeconds > 0)
                 ghost.Duration = durationSeconds;
+#if KTC_GAME_248 || KTC_GAME_250 || GHOST_SQUADS_POOL_TESTS
+            if (anubisIndex >= 0) ghost.FormationPos = anubisIndex;
+#endif
             ghost.StartDeathCountdown();
             ability._activeGhosts.Add(ghost);
             return ghost;
@@ -578,20 +882,48 @@ public static class PatchDivine_GhostSquads
         }
     }
 
-    private static bool CanContinue(SummonGhostSteedAbility ability)
-    {
-        return ModConfig.Enabled.Value && NetworkBigBoss.HasWorldAuth
+    private static bool CanContinue(SummonGhostSteedAbility ability, IntPtr pointer, int generation)
+        => IsCurrentCerberusGeneration(pointer, generation)
+            && ModConfig.Enabled.Value && NetworkBigBoss.HasWorldAuth
+            && BiomeHolder.Inst != null && BiomeHolder.Inst.BiomeIndex == BiomeHolder.GreeceBiomeIndex
             && ability != null && ability.gameObject != null && ability.gameObject.activeInHierarchy
             && ability._rider != null && ability._activeGhosts != null;
-    }
 
     private static void LogFailure(string message, Exception exception)
     {
         if (_loggedFailure) return;
         _loggedFailure = true;
+        WriteFailure(message, exception);
+    }
+
+    private static void WriteFailure(string message, Exception exception)
+    {
         string text = "[GhostSquads] " + message;
         if (exception != null) text += ": " + exception;
         KingdomEnhancedPlugin.Instance?.LogSource.LogError(text);
+    }
+}
+
+internal readonly record struct CerberusSummonPlan(int GreeceSquads, int NorseSquads, int AnubisWarriors)
+{
+    internal bool NeedsNativeSquad => GreeceSquads > 0;
+    internal bool HasSupplement => GreeceSquads > 1 || NorseSquads > 0 || AnubisWarriors > 0;
+}
+
+internal static class CerberusSummonPolicy
+{
+    internal static CerberusSummonPlan CreatePlan(
+        bool modEnabled, int greece, int norse, int anubis, bool anubisAvailable)
+        => modEnabled
+            ? new CerberusSummonPlan(AnubisFlailPolicy.NormalizeSquadCount(greece),
+                AnubisFlailPolicy.NormalizeSquadCount(norse),
+                anubisAvailable ? AnubisFlailPolicy.NormalizeWarriorCount(anubis) : 0)
+            : new CerberusSummonPlan(1, 0, 0);
+
+    internal static float ComputeAnubisSpawnOffsetX(int index, int total, float facing)
+    {
+        float offset = total <= 4 ? (0.5f * (total - 1) - index) * 0.6f : 2.4f - 4.8f * index / (total - 1);
+        return offset * (facing >= 0f ? 1f : -1f);
     }
 }
 
@@ -599,16 +931,14 @@ public static class PatchDivine_GhostSquads
 public static class SummonGhostSteedAbility_ExpandedSquads_Patch
 {
     [HarmonyPrefix]
-    public static void Activate_Prefix(SummonGhostSteedAbility __instance)
-    {
-        PatchDivine_GhostSquads.ApplyCooldownProfile(__instance);
-    }
+    internal static bool Activate_Prefix(SummonGhostSteedAbility __instance,
+        out PatchDivine_GhostSquads.CerberusActivation __state)
+        => PatchDivine_GhostSquads.BeforeActivate(__instance, out __state);
 
-    [HarmonyPostfix]
-    public static void Activate_Postfix(SummonGhostSteedAbility __instance)
-    {
-        PatchDivine_GhostSquads.AfterActivate(__instance);
-    }
+    [HarmonyFinalizer]
+    internal static void Activate_Finalizer(SummonGhostSteedAbility __instance,
+        PatchDivine_GhostSquads.CerberusActivation __state, Exception __exception)
+        => PatchDivine_GhostSquads.FinishActivate(__instance, __state, __exception);
 }
 
 [HarmonyPatch(typeof(SummonGhostSteedAbility), nameof(SummonGhostSteedAbility.RemoveActiveGhost))]
@@ -626,8 +956,8 @@ public static class SummonGhostSteedAbility_RemoveActiveGhost_Cooldown_Patch
 /// removed.  During scene teardown (area unload while leash-held ghosts are
 /// still alive) the component is already deactivating and the native
 /// StartCoroutine call receives a null routine (observed ArgumentNullException
-/// in the il2cpp trampoline).  Skip it there; in normal play the ability is
-/// active and the original runs untouched.
+/// in the il2cpp trampoline). Also skip the zero-ghost check while Activate is
+/// setting up a summon with no native squad.
 /// </summary>
 [HarmonyPatch(typeof(SummonGhostSteedAbility), "UpdateSummonStatus")]
 public static class SummonGhostSteedAbility_UpdateSummonStatus_Teardown_Guard_Patch
@@ -637,7 +967,7 @@ public static class SummonGhostSteedAbility_UpdateSummonStatus_Teardown_Guard_Pa
     {
         if (__instance == null || __instance.gameObject == null) return false;
         if (!__instance.gameObject.activeInHierarchy) return false;
-        return true;
+        return !PatchDivine_GhostSquads.IsSummonStatusSuppressed(__instance);
     }
 }
 
@@ -647,6 +977,7 @@ public static class SummonGhostSteedAbility_DespawnUnits_Cooldown_Patch
     [HarmonyPrefix]
     public static void Prefix(SummonGhostSteedAbility __instance)
     {
+        PatchDivine_GhostSquads.InvalidateCerberusGeneration(__instance);
         PatchDivine_GhostSquads.ApplyCooldownProfile(__instance);
     }
 }

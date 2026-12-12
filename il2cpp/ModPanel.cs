@@ -573,17 +573,18 @@ public class ModPanel : MonoBehaviour
                     0.2f, 1f, percent: true,
                     "当前 " + (60f * ModConfig.FlailOfAnubisCooldownMultiplier.Value).ToString("0.##") + " 秒 / 原生 60 秒 · 使用时生效。",
                     blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
-                IntegerSlider(ref y, width, "连枷 · 阿努比斯战士", ModConfig.FlailOfAnubisWarriorCount, 0, 16, "名",
-                    "原生 4 名（25 秒） · 设为 0 可不召唤阿努比斯战士；使用时生效。",
-                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
-                IntegerSlider(ref y, width, "连枷 · 希腊亡灵小队", ModConfig.FlailOfAnubisGreeceSquadCount, 0, 4, "队",
+                string summonPrefix = WorldConfigProfiles.IsGreeceActive ? "三头犬 · " : "连枷 · ";
+                IntegerSlider(ref y, width, summonPrefix + "阿努比斯战士", ModConfig.FlailOfAnubisWarriorCount, 0, 16, "名",
+                    "埃及连枷与希腊三头犬共用，持续 25 秒。希腊召唤需要含埃及 DLC 的版本，设为 0 关闭。",
+                    blocked: WorldConfigProfiles.IsEgyptOrGreeceOnlyBlocked, blockedBadge: EgyptOrGreeceOnlyBadge);
+                IntegerSlider(ref y, width, summonPrefix + "希腊亡灵小队", ModConfig.FlailOfAnubisGreeceSquadCount, 0, 4, "队",
                     "每队 1 队长 + 4 弓手（当前 " + (ModConfig.FlailOfAnubisGreeceSquadCount.Value * 5)
-                    + " 人），边界驻守 60 秒；设为 0 关闭。",
-                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
-                IntegerSlider(ref y, width, "连枷 · 北欧亡灵小队", ModConfig.FlailOfAnubisNorseSquadCount, 0, 4, "队",
+                    + " 人），边界驻守 60 秒。设为 0 关闭，三头犬的原生首队也不会生成。",
+                    blocked: WorldConfigProfiles.IsEgyptOrGreeceOnlyBlocked, blockedBadge: EgyptOrGreeceOnlyBadge);
+                IntegerSlider(ref y, width, summonPrefix + "北欧亡灵小队", ModConfig.FlailOfAnubisNorseSquadCount, 0, 4, "队",
                     "每队 1 队长 + 4 弓手（当前 " + (ModConfig.FlailOfAnubisNorseSquadCount.Value * 5)
-                    + " 人），跟随君主 30 秒；设为 0 关闭。",
-                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
+                    + " 人），跟随君主 30 秒。设为 0 关闭。",
+                    blocked: WorldConfigProfiles.IsEgyptOrGreeceOnlyBlocked, blockedBadge: EgyptOrGreeceOnlyBadge);
                 FloatSlider(ref y, width, "法杖神器冷却", ModConfig.StaffCooldownMultiplier, 0.2f, 1, true,
                     "当前 " + (30f * ModConfig.StaffCooldownMultiplier.Value).ToString("0.##") + " 秒 / 原生 30 秒 · 使用时生效。",
                     blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
@@ -901,6 +902,7 @@ public class ModPanel : MonoBehaviour
 
     private const string GreeceOnlyBadge = "仅希腊可用";
     private const string EgyptOnlyBadge = "仅埃及可用";
+    private const string EgyptOrGreeceOnlyBadge = "仅埃及/希腊可用";
 
     private readonly struct BlockedControlScope : IDisposable
     {

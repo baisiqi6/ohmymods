@@ -16,6 +16,17 @@ const int GhostArrowId = 30134;
     ("Destroyed ID and name entries recover without a false conflict", DeadCacheEntriesRecover),
     ("A live foreign sync ID owner survives and diagnostics resume after recovery", ForeignSyncIdFailsClosed),
     ("A live foreign name owner blocks pool creation", ForeignNameFailsClosed),
+    ("Cerberus resolves the Egypt resource, biome swaps and character scan", CerberusAnubisSourcePaths),
+    ("Cerberus shares the knight escort FX pools", CerberusSharesKnightEffects),
+    ("Cerberus heals unloaded Anubis source and FX while retaining its template", CerberusRepairsUnloadedEffects),
+    ("Corrupt shared FX disable only the Anubis summon", CorruptSharedEffectsFailClosed),
+    ("Anubis sync conflict preserves native activation and Norse pools are optional", CerberusPoolConflictIsolation),
+    ("Cerberus plan clamps all counts and mirrors bounded spawn offsets", CerberusPlanMatrix),
+    ("Cerberus suppresses the native first squad and starts supplements synchronously", CerberusNoNativeSquad),
+    ("Despawn and repeated activation invalidate earlier supplements", CerberusCancelsPreviousGeneration),
+    ("Cerberus restores native fields on exception and resolves an empty summon", CerberusFailedActivationAndSpawn),
+    ("Cerberus handles native-only, default, maximum and disabled counts", CerberusNativeAndMaxCounts),
+    ("Missing DLC silently degrades Cerberus and all-zero skips activation", CerberusWithoutDlcAndAllZero),
 };
 int failures = 0;
 foreach (var (name, test) in tests)
@@ -236,10 +247,404 @@ void ForeignNameFailsClosed()
         "missing name conflict details");
 }
 
-(PoolManager Manager, GameObject[] Sources, GameObject[] Projectiles) SetUp(int biome)
+void CerberusAnubisSourcePaths()
+{
+    foreach (string path in new[] { "direct", "swap", "biome-path", "scan" })
+    {
+        var (manager, _, _) = SetUp(BiomeHolder.GreeceBiomeIndex, ensurePools: false);
+        var source = RegisterAnubis(path);
+        // Host with local slider = 0 must still register 30132/FX deterministically for co-op parity.
+        SetCounts(0, 2, 2);
+        PatchDivine_GhostSquads.EnsurePools();
+
+        var clone = manager.cachedSyncIdPoolPairs[30132].prefab;
+        Require(clone != source.gameObject && clone.name == PatchDivine_GhostSquads.CerberusAnubisPrefabName
+            && !clone.activeSelf && clone.Persistent && clone.transform.Parent == null, $"incorrect template for {path}");
+        RequireRegistered(manager, clone, 30132);
+        RequireRegistered(manager, source._spawnEffectPrefab, 30141);
+        RequireRegistered(manager, source._deSpawnEffectPrefab, 30142);
+        Require(PatchDivine_GhostSquads.CerberusAnubisPoolsReady(manager) && Errors().Count == 0,
+            $"Anubis dependencies were not ready for {path}");
+    }
+}
+
+void CerberusSharesKnightEffects()
+{
+    // Order 1 (PC): EgyptKnightSquad registers 30141/30142 before GhostSquads.
+    var (manager, _, _) = SetUp(BiomeHolder.GreeceBiomeIndex, ensurePools: false);
+    var source = RegisterAnubis();
+    Pool spawn = RegisterPool(manager, source._spawnEffectPrefab, 30141);
+    Pool despawn = RegisterPool(manager, source._deSpawnEffectPrefab, 30142);
+    SetCounts(4, 2, 2);
+    PatchDivine_GhostSquads.EnsurePools();
+
+    Require(RequireRegistered(manager, source._spawnEffectPrefab, 30141) == spawn
+        && RequireRegistered(manager, source._deSpawnEffectPrefab, 30142) == despawn,
+        "Cerberus displaced shared FX pools");
+    Require(!manager.cachedSyncIdPoolPairs.ContainsKey(30133) && !manager.cachedSyncIdPoolPairs.ContainsKey(30134),
+        "Cerberus registered duplicate FX pools");
+    Require(PatchDivine_GhostSquads.CerberusAnubisPoolsReady(manager) && Errors().Count == 0, "shared FX rejected");
+
+    // Unloading knight-owned 30141/30142 FX recovers cleanly under the same canonical IDs.
+    var clone = manager.cachedSyncIdPoolPairs[30132].prefab;
+    Resources.UnloadUnusedAssets();
+    var replacement = RegisterAnubis();
+    PatchDivine_GhostSquads.EnsurePools();
+    Object.EndFrame();
+    Require(spawn == null && despawn == null, "orphaned knight-owned FX pools were not retired");
+    RequireRegistered(manager, clone, 30132);
+    RequireRegistered(manager, replacement._spawnEffectPrefab, 30141);
+    RequireRegistered(manager, replacement._deSpawnEffectPrefab, 30142);
+    Require(PatchDivine_GhostSquads.CerberusAnubisPoolsReady(manager) && Errors().Count == 0,
+        "shared knight FX recovery failed after unload");
+
+    // Order 2 (Android 2.4.5): GhostSquads registers first -> still maps canonical 30141/30142.
+    var (manager2, _, _) = SetUp(BiomeHolder.GreeceBiomeIndex, ensurePools: false);
+    var source2 = RegisterAnubis();
+    PatchDivine_GhostSquads.EnsurePools();
+    RequireRegistered(manager2, source2._spawnEffectPrefab, 30141);
+    RequireRegistered(manager2, source2._deSpawnEffectPrefab, 30142);
+    Require(PatchDivine_GhostSquads.CerberusAnubisPoolsReady(manager2) && Errors().Count == 0,
+        "GhostSquads-first registration did not use canonical 30141/30142 FX IDs");
+}
+
+void CerberusRepairsUnloadedEffects()
+{
+    var (manager, _, _) = SetUp(BiomeHolder.GreeceBiomeIndex, ensurePools: false);
+    var source = RegisterAnubis("scan");
+    SetCounts(4, 2, 2);
+    PatchDivine_GhostSquads.EnsurePools();
+    var clone = manager.cachedSyncIdPoolPairs[30132].prefab;
+    var ghost = clone.GetComponent<WarriorGhostLeader>();
+    Pool oldSpawnPool = manager.cachedSyncIdPoolPairs[30141];
+    Pool oldDespawnPool = manager.cachedSyncIdPoolPairs[30142];
+
+    Resources.UnloadUnusedAssets();
+    Require(source == null && !ReferenceEquals(source, null) && ghost != null
+        && ghost._spawnEffectPrefab == null && ghost._deSpawnEffectPrefab == null, "fixture did not unload source and FX");
+    Require(!PatchDivine_GhostSquads.CerberusAnubisPoolsReady(manager), "unloaded FX reported ready");
+    var replacement = RegisterAnubis("scan");
+
+    PatchDivine_GhostSquads.EnsurePools();
+    Object.EndFrame();
+    Require(oldSpawnPool == null && oldDespawnPool == null, "orphaned FX pools were never retired");
+    RequireRegistered(manager, clone, 30132);
+    Require(ghost._spawnEffectPrefab == replacement._spawnEffectPrefab
+        && ghost._deSpawnEffectPrefab == replacement._deSpawnEffectPrefab, "new FX were not restored on the existing clone");
+    RequireRegistered(manager, ghost._spawnEffectPrefab, 30141);
+    RequireRegistered(manager, ghost._deSpawnEffectPrefab, 30142);
+
+    manager.InitPools();
+    PatchDivine_GhostSquads.EnsurePools();
+    Object.EndFrame();
+    RequireRegistered(manager, clone, 30132);
+    Require(PatchDivine_GhostSquads.CerberusAnubisPoolsReady(manager) && Errors().Count == 0,
+        "InitPools did not restore the Anubis dependency chain");
+}
+
+void CorruptSharedEffectsFailClosed()
+{
+    var (manager, sources, _) = SetUp(BiomeHolder.GreeceBiomeIndex, ensurePools: false);
+    var source = RegisterAnubis();
+    var conflict = RegisterPool(manager, source._spawnEffectPrefab, 30141);
+    manager.cachedSyncIdPoolPairs.Remove(30141);
+    SetCounts(4, 2, 1);
+    var ability = CreateAbility(manager, sources);
+    Activate(ability);
+    RunSupplement(ability);
+    Require(ability._activeGhosts.Count == 15 && ability._activeGhosts.All(ghost => ghost.Duration != 25),
+        "corrupt Anubis FX blocked valid squads or let Anubis spawn");
+    Require(Pool.GetPoolFromPrefabAsset(source._spawnEffectPrefab) == conflict
+        && !manager.cachedSyncIdPoolPairs.ContainsKey(30132), "Cerberus overwrote a corrupt shared FX pool");
+    Require(Errors().Count == 1 && Errors()[0].Contains(source._spawnEffectPrefab.name), "missing FX conflict log");
+
+    manager.cachedSyncIdPoolPairs[30141] = conflict;
+    Require(PatchDivine_GhostSquads.TryEnsureCerberusAnubisPools(manager), "valid shared FX failed after repair");
+
+    // A different prefab with the same FX name must fail closed rather than look ready.
+    var (manager2, _, _) = SetUp(BiomeHolder.GreeceBiomeIndex, ensurePools: false);
+    var source2 = RegisterAnubis();
+    RegisterPool(manager2, new GameObject(source2._spawnEffectPrefab.name), 30141);
+    SetCounts(4, 2, 1);
+    Require(!PatchDivine_GhostSquads.TryEnsureCerberusAnubisPools(manager2)
+        && !PatchDivine_GhostSquads.CerberusAnubisPoolsReady(manager2),
+        "different prefab sharing only an FX name was accepted as ready");
+}
+
+void CerberusPoolConflictIsolation()
+{
+    var (manager, sources, _) = SetUp(BiomeHolder.GreeceBiomeIndex, ensurePools: false);
+    RegisterAnubis();
+    var foreign = RegisterPool(manager, new GameObject("ForeignAnubisSyncOwner"), 30132);
+    manager.cachedSyncIdPoolPairs[NorseLeaderId] = foreign;
+    SetCounts(4, 1, 0);
+    var ability = CreateAbility(manager, sources);
+    Activate(ability);
+    Require(ability._activeGhosts.Count == 5 && ability.StartedCoroutines == 0 && ability.FogActive,
+        "Anubis conflict blocked the native Greece squad");
+    Require(manager.cachedSyncIdPoolPairs[30132] == foreign && Errors().Count == 1 && Errors()[0].Contains("30132"),
+        "Anubis registration overwrote its foreign owner or gated on unrequested Norse");
+    SetCounts(4, 0, 0);
+    Require(!PatchDivine_GhostSquads.BeforeActivate(CreateAbility(manager, sources), out _),
+        "Anubis pool conflict did not skip entirely empty activation");
+}
+
+static void CerberusPlanMatrix()
+{
+    foreach (var (enabled, available, greece, norse, anubis, expected, native, supplement) in new[]
+    {
+        (true, true, 0, 0, 0, new CerberusSummonPlan(0, 0, 0), false, false),
+        (true, true, 0, 0, 4, new CerberusSummonPlan(0, 0, 4), false, true),
+        (true, true, 0, 1, 0, new CerberusSummonPlan(0, 1, 0), false, true),
+        (true, true, 1, 0, 0, new CerberusSummonPlan(1, 0, 0), true, false),
+        (true, true, 2, 2, 4, new CerberusSummonPlan(2, 2, 4), true, true),
+        (true, true, 10, 10, 20, new CerberusSummonPlan(4, 4, 16), true, true),
+        (false, true, 4, 4, 16, new CerberusSummonPlan(1, 0, 0), true, false),
+        (true, false, 0, 1, 4, new CerberusSummonPlan(0, 1, 0), false, true),
+        (true, false, -1, -1, 4, new CerberusSummonPlan(0, 0, 0), false, false),
+    })
+    {
+        var plan = CerberusSummonPolicy.CreatePlan(enabled, greece, norse, anubis, available);
+        Require(plan == expected && plan.NeedsNativeSquad == native && plan.HasSupplement == supplement,
+            $"unexpected summon plan {plan} for {greece}/{norse}/{anubis}");
+    }
+    for (int total = 1; total <= 16; total++)
+        for (int index = 0; index < total; index++)
+        {
+            float offset = CerberusSummonPolicy.ComputeAnubisSpawnOffsetX(index, total, 1);
+            Require(Math.Abs(offset) <= 2.400001f
+                && offset == -CerberusSummonPolicy.ComputeAnubisSpawnOffsetX(index, total, -1), "invalid Anubis spread");
+            if (index > 0)
+                Require(offset < CerberusSummonPolicy.ComputeAnubisSpawnOffsetX(index - 1, total, 1), "overlapping Anubis positions");
+        }
+}
+
+void CerberusNoNativeSquad()
+{
+    var (manager, sources, _) = SetUp(BiomeHolder.GreeceBiomeIndex, ensurePools: false);
+    RegisterAnubis();
+    PatchDivine_GhostSquads.EnsurePools();
+    SetCounts(4, 0, 1);
+    var ability = CreateAbility(manager, sources);
+    var other = CreateAbility(manager, sources);
+    Require(SummonGhostSteedAbility_ExpandedSquads_Patch.Activate_Prefix(ability, out var state), "activation was skipped");
+    Require(ability._vanguardsToSpawn == 0 && ability._archersToSpawn == 0, "native summon counts were not suppressed");
+    Require(SummonGhostSteedAbility_UpdateSummonStatus_Teardown_Guard_Patch.Prefix(other), "another mount's status was suppressed");
+    ability.Activate();
+    Require(ability._activeGhosts.Count == 0 && ability.StatusUpdates == 0 && ability.FogActive && !ability.CooldownStarted,
+        "native activation generated a ghost or entered cooldown early");
+
+    SummonGhostSteedAbility_ExpandedSquads_Patch.Activate_Finalizer(ability, state, null);
+    Require(ability._vanguardsToSpawn == 1 && ability._archersToSpawn == 4
+        && SummonGhostSteedAbility_UpdateSummonStatus_Teardown_Guard_Patch.Prefix(ability),
+        "finalizer did not restore counts and status updates");
+    Require(ability._activeGhosts.Count == 1 && ability.FogActive && !ability.CooldownStarted, "first spawn was not synchronous");
+    RunSupplement(ability);
+    Require(ability._activeGhosts.Count == 9, "wrong number of Anubis and Norse ghosts");
+    for (int i = 0; i < 4; i++)
+    {
+        var ghost = ability._activeGhosts[i];
+        Require(ghost.gameObject.name == PatchDivine_GhostSquads.CerberusAnubisPrefabName
+            && ghost.Duration == 25 && ghost.FormationPos == i && ghost.CountdownStarted
+            && ReferenceEquals(ghost.GhostHolder, ability) && ghost.Summoner == ability._rider,
+            $"Anubis initialization failed at index {i}");
+    }
+    var norseLeader = ability._activeGhosts[4];
+    Require(ability._activeGhosts.Skip(4).All(ghost => ghost.Duration == 30 && ghost.FormationLeader == norseLeader),
+        "Norse formation or lifetime changed");
+}
+
+void CerberusCancelsPreviousGeneration()
+{
+    var (manager, sources, _) = SetUp(BiomeHolder.GreeceBiomeIndex, ensurePools: false);
+    RegisterAnubis();
+    PatchDivine_GhostSquads.EnsurePools();
+    SetCounts(4, 0, 0);
+    var ability = CreateAbility(manager, sources);
+    Activate(ability);
+    Require(ability._activeGhosts.Count == 1, "first generation did not start");
+    ability._activeGhosts.Clear();
+    Activate(ability);
+    RunSupplement(ability);
+    Require(ability._activeGhosts.Count == 4, "earlier generation spawned again or cleared the replacement");
+
+    ability._activeGhosts.Clear();
+    Activate(ability);
+    SummonGhostSteedAbility_DespawnUnits_Cooldown_Patch.Prefix(ability);
+    ability._activeGhosts.Clear();
+    RunSupplement(ability);
+    Require(ability._activeGhosts.Count == 0 && ability.StatusUpdates == 0, "cancelled generation changed summon state");
+}
+
+void CerberusFailedActivationAndSpawn()
+{
+    var (manager, sources, _) = SetUp(BiomeHolder.GreeceBiomeIndex, ensurePools: false);
+    RegisterAnubis();
+    PatchDivine_GhostSquads.EnsurePools();
+    SetCounts(4, 0, 0);
+    var ability = CreateAbility(manager, sources);
+    Require(PatchDivine_GhostSquads.BeforeActivate(ability, out var state), "failed to prepare activation");
+    PatchDivine_GhostSquads.FinishActivate(ability, state, new InvalidOperationException("Injected native failure"));
+    Require(ability._vanguardsToSpawn == 1 && ability._archersToSpawn == 4 && ability.StartedCoroutines == 0
+        && SummonGhostSteedAbility_UpdateSummonStatus_Teardown_Guard_Patch.Prefix(ability),
+        "exception leaked suppression or started a supplement");
+
+    Pool.FailSpawn = true;
+    try { Activate(ability); }
+    finally { Pool.FailSpawn = false; }
+    Require(ability._activeGhosts.Count == 0 && ability.StatusUpdates == 1 && !ability.FogActive && ability.CooldownStarted,
+        "empty failed summon did not finish its fog and cooldown");
+}
+
+void CerberusNativeAndMaxCounts()
+{
+    var (manager, sources, _) = SetUp(BiomeHolder.GreeceBiomeIndex, ensurePools: false);
+    RegisterAnubis();
+    PatchDivine_GhostSquads.EnsurePools();
+    foreach (var (enabled, anubis, greece, norse, expected) in new[]
+    {
+        (true, 0, 1, 0, 5),
+        (true, 4, 2, 2, 24),
+        (true, 16, 4, 4, 56),
+        (false, 16, 0, 4, 5),
+    })
+    {
+        ModConfig.Enabled.Value = enabled;
+        SetCounts(anubis, greece, norse);
+        var ability = CreateAbility(manager, sources);
+        ability._vanguardsToSpawn = 0;
+        ability._archersToSpawn = 0;
+        Activate(ability);
+        Require(ability._activeGhosts.Take(5).Count(ghost => ghost is WarriorGhostLeaderGreece) == 1
+            && ability._activeGhosts.Take(5).Count(ghost => ghost is WarriorGhostGreece) == 4,
+            "native 1+4 formation was not restored");
+        RunSupplement(ability);
+        Require(ability._activeGhosts.Count == expected && ability._cooldown == (enabled ? 22.5f : 30f),
+            $"wrong count or cooldown for {anubis}/{greece}/{norse}");
+    }
+}
+
+void CerberusWithoutDlcAndAllZero()
+{
+    var (manager, sources, _) = SetUp(BiomeHolder.GreeceBiomeIndex);
+    foreach (int anubis in new[] { 0, 4 })
+    {
+        SetCounts(anubis, 0, 0);
+        var ability = CreateAbility(manager, sources);
+        Require(!PatchDivine_GhostSquads.BeforeActivate(ability, out _), "effective all-zero activation was allowed");
+        Activate(ability);
+        Require(!ability.FogActive && !ability.CooldownStarted && ability.StartedCoroutines == 0
+            && ability._activeGhosts.Count == 0, "all zero leaked summon side effects");
+    }
+    foreach (int greece in new[] { 0, 2 })
+    {
+        SetCounts(4, greece, 1);
+        var ability = CreateAbility(manager, sources);
+        Activate(ability);
+        Require(ability._activeGhosts.Count == (greece == 0 ? 1 : 6), "Norse-only fallback did not start immediately");
+        RunSupplement(ability);
+        Require(ability._activeGhosts.Count == (greece + 1) * 5, "missing DLC blocked valid squads");
+    }
+    Require(!manager.cachedSyncIdPoolPairs.ContainsKey(30132) && Errors().Count == 0, "missing DLC logged a pool error");
+}
+
+static void SetCounts(int anubis, int greece, int norse)
+{
+    ModConfig.FlailOfAnubisWarriorCount.Value = anubis;
+    ModConfig.FlailOfAnubisGreeceSquadCount.Value = greece;
+    ModConfig.FlailOfAnubisNorseSquadCount.Value = norse;
+}
+
+static WarriorGhostLeader RegisterAnubis(string path = "direct")
+{
+    const string name = "Anubis_Warrior_egypt";
+    var spawnFx = new GameObject("AnubisSpawnEffect");
+    var despawnFx = new GameObject("AnubisDespawnEffect");
+    Resources.Register("Effects/" + spawnFx.name, spawnFx);
+    Resources.Register("Effects/" + despawnFx.name, despawnFx);
+    var source = new GameObject(name).Attach(new WarriorGhostLeader
+    {
+        _spawnEffectPrefab = spawnFx,
+        _deSpawnEffectPrefab = despawnFx,
+    });
+    if (path is "swap" or "biome-path")
+    {
+        var biome = new BiomeData { swapData = new PrefabSwapData() };
+        if (path == "swap")
+        {
+            biome.swapData.prefabSwapPool.Add(new PrefabSwap { swap = source.gameObject });
+            BiomeHolder.Inst.biomeData[6] = biome;
+        }
+        else
+        {
+            biome.swapData.prefabSwapPool.Add(new PrefabSwap { original = source.gameObject });
+            BiomeHolder.Inst.biomePathStrings[6] = "Biomes/Egypt";
+            Resources.Register("Biomes/Egypt", biome);
+        }
+        Resources.Register("Fixture/SwapOnly/" + name, source.gameObject);
+    }
+    else
+    {
+        Resources.Register("Prefabs/Characters/" + (path == "scan" ? "Nested/Egypt" : "Egypt") + "/" + name, source.gameObject);
+    }
+    return source;
+}
+
+static Pool RegisterPool(PoolManager manager, GameObject prefab, short syncId)
+{
+    var pool = manager.CreatePoolFor(prefab);
+    pool.sync = true;
+    pool.syncID = syncId;
+    manager.cachedPools.Add(pool);
+    manager.cachedNamePoolPairs[prefab.name] = pool;
+    manager.cachedSyncIdPoolPairs[syncId] = pool;
+    return pool;
+}
+
+static SummonGhostSteedAbility CreateAbility(PoolManager manager, GameObject[] sources)
+{
+    if (Pool.GetPoolFromPrefabAsset(sources[2]) == null) RegisterPool(manager, sources[2], 100);
+    if (Pool.GetPoolFromPrefabAsset(sources[3]) == null) RegisterPool(manager, sources[3], 101);
+    return new GameObject("Cerberus").Attach(new SummonGhostSteedAbility
+    {
+        _rider = new GameObject("Rider").Attach(new Component()),
+        _vanguardPrefab = sources[2].GetComponent<WarriorGhostLeader>(),
+        _archerPrefab = sources[3].GetComponent<WarriorGhost>(),
+        _vanguardsToSpawn = 1,
+        _archersToSpawn = 4,
+    });
+}
+
+static void Activate(SummonGhostSteedAbility ability)
+{
+    bool runOriginal = SummonGhostSteedAbility_ExpandedSquads_Patch.Activate_Prefix(ability, out var state);
+    if (runOriginal) ability.Activate();
+    SummonGhostSteedAbility_ExpandedSquads_Patch.Activate_Finalizer(ability, state, null);
+}
+
+static void RunSupplement(SummonGhostSteedAbility ability)
+{
+    for (int frame = 0; frame < 60; frame++) ability.AdvanceCoroutines();
+}
+
+(PoolManager Manager, GameObject[] Sources, GameObject[] Projectiles) SetUp(int biome, bool ensurePools = true)
 {
     // Reset the scene and process-level prefab cache between cases.
-    if (Managers.Inst.pools != null) Object.Destroy(Managers.Inst.pools.gameObject);
+    if (Managers.Inst.pools != null)
+    {
+        var pool = Managers.Inst.pools.cachedSyncIdPoolPairs.GetValueOrDefault(30132);
+        if (pool != null && pool.prefab.name == PatchDivine_GhostSquads.CerberusAnubisPrefabName)
+            Object.Destroy(pool.prefab);
+        Object.Destroy(Managers.Inst.pools.gameObject);
+    }
+    var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+    typeof(PatchDivine_GhostSquads).GetField("_cerberusAnubisSource", flags)?.SetValue(null, null);
+    typeof(PatchDivine_GhostSquads).GetField("_cerberusAnubisPrefab", flags)?.SetValue(null, null);
+    typeof(PatchDivine_GhostSquads).GetField("_searchedAnubisResources", flags)?.SetValue(null, false);
+    typeof(PatchDivine_GhostSquads).GetField("_searchedAnubisEgyptBiome", flags)?.SetValue(null, false);
+    typeof(PatchDivine_GhostSquads).GetField("_loggedMissingAnubis", flags)?.SetValue(null, false);
+    typeof(PatchDivine_GhostSquads).GetField("_loggedAnubisFailure", flags)?.SetValue(null, false);
+    typeof(PatchDivine_GhostSquads).GetField("_loggedFailure", flags)?.SetValue(null, false);
     PatchDivine_GhostSquads.TryGetEgyptSquadPrefabs(out var greeceLeader, out var greeceArcher, out var norseLeader, out var norseArcher);
     foreach (var prefab in new Component[] { greeceLeader, greeceArcher, norseLeader, norseArcher })
         if (prefab != null) Object.Destroy(prefab.gameObject);
@@ -268,11 +673,14 @@ void ForeignNameFailsClosed()
             _arrowPrefab = ghostArrow,
         }),
     };
-    BiomeHolder.Inst.BiomeIndex = biome;
+    ModConfig.Enabled.Value = true;
+    NetworkBigBoss.HasWorldAuth = true;
+    SetCounts(0, 2, 2);
+    BiomeHolder.Inst = new BiomeHolder { BiomeIndex = biome };
     var manager = new GameObject("PoolManager").Attach(new PoolManager());
     Managers.Inst.pools = manager;
     manager.InitPools();
-    PatchDivine_GhostSquads.EnsurePools();
+    if (ensurePools) PatchDivine_GhostSquads.EnsurePools();
     return (manager, sources, new[] { ghostArrow.gameObject, fireArrow.gameObject, sling.gameObject, fireSling.gameObject });
 }
 
