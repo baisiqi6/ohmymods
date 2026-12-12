@@ -97,6 +97,11 @@ internal static class PalaceVisitClock
 {
     private static readonly object Sync = new object();
     private static PalaceClockPolicyAdapter Policy = new PalaceClockPolicyAdapter();
+    private static CampaignSaveData _nonPalaceCampaign;
+    private static int _nonPalaceCampaignLand;
+#if PALACE_NATIVE_SEQUENCE_TESTS
+    private static readonly System.Collections.Generic.HashSet<(IntPtr Game, IntPtr Director)> TracedGetters = new();
+#endif
     private static bool _installAttempted;
 
     /// <summary>真实 patch 登记结果：任一目标 resolve/patch 失败即保持 false（本功能关闭，绝不广域 unpatch/重试）。</summary>
@@ -246,6 +251,7 @@ internal static class PalaceVisitClock
     {
         lock (Sync)
         {
+            InvalidateNonPalaceFrame();
             bool ok = Policy.TryArmOutbound(receipt, currentTripId, sourceGamePtr, out detail);
             Status = ok
                 ? "已 arm（出发）：" + receipt.Describe()
@@ -262,6 +268,7 @@ internal static class PalaceVisitClock
     {
         lock (Sync)
         {
+            InvalidateNonPalaceFrame();
             bool ok = Policy.TryArmCold(receipt, currentTripId, currentScope, rawCampaignTotalDay, rawReignDay,
                 out detail);
             if (ok) SeenPaidTrips.Add(currentTripId);
@@ -281,6 +288,7 @@ internal static class PalaceVisitClock
     {
         lock (Sync)
         {
+            InvalidateNonPalaceFrame();
             bool ok = Policy.TryArmReturn(facts, out detail);
             Status = ok
                 ? "已 arm（返程单次派生）：" + Policy.ReturnArm.Describe()
@@ -296,6 +304,7 @@ internal static class PalaceVisitClock
     {
         lock (Sync)
         {
+            InvalidateNonPalaceFrame();
             Policy.Retire(reason);
             Status = "已注销：" + reason;
             PalaceClockLog.Info(Status);
@@ -462,6 +471,7 @@ internal static class PalaceVisitClock
                 if (exact != 1) { reason = "old-trip-not-unique-committed"; return false; }
                 target = new PalaceClockPolicyAdapter(); // Never Retire/re-arm an unknown or same-trip policy.
             }
+            InvalidateNonPalaceFrame();
             if (!target.TryArmOutbound(r, next, sourceGame.Pointer.ToInt64(), out reason)) return false;
             SeenPaidTrips.Add(next);
             if (!ReferenceEquals(target, Policy)) { CompletedPolicies.Add(Policy); Policy = target; }
@@ -547,16 +557,58 @@ internal static class PalaceVisitClock
 
     // ---- Harmony prefixes ----
 
+    private static void InvalidateNonPalaceFrame()
+    {
+        _nonPalaceCampaign = null;
+    }
+
+    // Called under Sync. Native land is sampled on every call: a transition can
+    // change either land (or replace either object) before ApplyData/TryPop runs.
+    private static bool IsUnleasedNonPalace()
+    {
+        if (Policy.Lease != null) return false;
+        CampaignSaveData campaign = CampaignSaveData.current;
+        Game game = Il2CppFastRead.ManagersInst()?.game;
+        if (Il2CppFastRead.IsLive(game) && Il2CppFastRead.CurrentLand(game) == 12) return false;
+        if (campaign == null) return true;
+
+        int land = campaign.currentLand;
+        if (land == 12) return false;
+        // CurrentLand reads currentLand. Confirm the generated accessor against the
+        // field on each new campaign/land stamp before using the unboxed field alone.
+        if (land == _nonPalaceCampaignLand && ReferenceEquals(campaign, _nonPalaceCampaign)) return true;
+        if (campaign.CurrentLand != land) return false;
+        _nonPalaceCampaign = campaign;
+        _nonPalaceCampaignLand = land;
+        return true;
+    }
+
+#if PALACE_NATIVE_SEQUENCE_TESTS
+    private static bool ShouldTraceGetter(in PalaceScopeObservation observation)
+    {
+        return TracedGetters.Count < 96 && observation.GamePtr != 0 && observation.InstancePtr != 0
+            && observation.InstancePtr == observation.DirectorPtr
+            && TracedGetters.Add((new IntPtr(observation.GamePtr), new IntPtr(observation.InstancePtr)));
+    }
+#endif
+
     private static bool GetterPrefix(Director __instance, ref int __result)
     {
-        PalaceClockBootstrap.TraceNativeBoundary("first-getter", __instance);
+#if PALACE_NATIVE_SEQUENCE_TESTS
+        bool trace = false;
+#endif
         try
         {
             if (!HooksReady) return true;
             lock (Sync)
             {
                 if (!HooksReady) return true;
+                if (IsUnleasedNonPalace()) return true;
+                InvalidateNonPalaceFrame();
                 PalaceScopeObservation o = Observe(__instance, out _);
+#if PALACE_NATIVE_SEQUENCE_TESTS
+                trace = ShouldTraceGetter(o);
+#endif
                 PalaceScopeDecision d = Policy.DecideScope(o);
                 LogDecision(d);
                 if (d.Verdict != PalaceScopeVerdict.Owned || d.Lease == null) return true;
@@ -574,6 +626,13 @@ internal static class PalaceVisitClock
             NoteObserverException("getter", e, 0);
             return true;   // 原生查询放行；不做任何签名
         }
+#if PALACE_NATIVE_SEQUENCE_TESTS
+        finally
+        {
+            // Bootstrap can acquire its own gate and call back into VisitClock.
+            if (trace) PalaceClockBootstrap.TraceNativeBoundary("first-getter", __instance);
+        }
+#endif
     }
 
     private static bool SetterPrefix(Director __instance, int value)
@@ -586,6 +645,7 @@ internal static class PalaceVisitClock
             lock (Sync)
             {
                 if (!HooksReady) return true;
+                InvalidateNonPalaceFrame();
                 PalaceScopeObservation o = Observe(__instance, out _);
                 d = Policy.DecideScope(o);
                 LogDecision(d);
@@ -626,6 +686,7 @@ internal static class PalaceVisitClock
             lock (Sync)
             {
                 if (!HooksReady) return true;
+                InvalidateNonPalaceFrame();
                 PalaceScopeObservation o = Observe(__instance, out _);
                 PalaceApplyFacts f = ObserveApplyFacts(data);
                 PalaceClockPolicyAdapter adapter = Policy;
@@ -696,6 +757,7 @@ internal static class PalaceVisitClock
             lock (Sync)
             {
                 if (!HooksReady) return;
+                InvalidateNonPalaceFrame();
                 PalaceClockReturnArm arm = Policy.ReturnArm;
                 if (arm == null) return;
 
@@ -830,6 +892,16 @@ internal static class PalaceVisitClock
             Game game = managers != null ? managers.game : null;
             if (loaded == null || campaign == null || managers == null || game == null)
             { fail = "missing loaded/campaign/managers/game"; o.Fail = fail; return o; }
+            if (Policy.Lease == null)
+            {
+                o.CampaignLand = campaign.CurrentLand;
+                o.GameLand = Il2CppFastRead.CurrentLand(game);
+                if (o.CampaignLand != 12 && o.GameLand != 12)
+                {
+                    o.Readable = true;
+                    return o;
+                }
+            }
             CampaignSaveData owner = loaded.GetCurrentCampaign();
             Director nativeDirector = managers.director;
             if (owner == null || nativeDirector == null)
@@ -1018,6 +1090,7 @@ internal static class PalaceVisitClock
     {
         if (d.NewEpoch && d.Lease != null)
         {
+            InvalidateNonPalaceFrame();
             PalaceClockLog.Info("新 epoch " + d.Lease.Epoch + " sceneHandle=" + d.Lease.SceneHandle
                                 + " director=" + d.Lease.DirectorPtr.ToString("x") + " trip=" + d.Lease.BoundTripId
                                 + " reign=" + d.Lease.Reign + " slot=" + d.Lease.CampaignIndex);

@@ -75,6 +75,24 @@ static class Program
    embarkee.IsTargetingEmbarkable=false;
    Scope.MaintainRegisteredY();Vector(new(-1,1.2f,2),t.localScale);
   });
+  Test("late maintenance skips paused scale reads and resumes repairs",()=>{
+   var m=New();var target=m.transform;Y(m,1.2f);
+   Scope.MaintainRegisteredY();
+   Time.timeScale=0f;
+   Scope.TestTimeScale=()=>Time.timeScale;
+   try {
+    target.localScale=new(-1,1,2);
+    int reads=target.Reads;
+    Scope.MaintainRegisteredY();
+    Eq(reads,target.Reads,"no paused native scale reads");
+    ModConfig.Enabled.Value=false;Scope.Tick();
+    Eq(1f,target.localScale.y,"config change relinquishes external Y while paused");
+    ModConfig.Enabled.Value=true;Scope.Tick();
+    target.localScale=new(-1,1,2);
+   }
+   finally { Scope.TestTimeScale=null;Time.timeScale=1f; }
+   Scope.MaintainRegisteredY();Vector(new(-1,1.2f,2),target.localScale);
+  });
   Test("steady animator drift does not call the interop Vector3 indexer",()=>{
    var m=New();var target=m.transform;Y(m,1.2f);
    Vector3.IndexerCalls=0;

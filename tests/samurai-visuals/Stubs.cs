@@ -45,7 +45,18 @@ namespace UnityEngine
  }
  public class MonoBehaviour:Component
  {
-  public MonoBehaviour(){}public MonoBehaviour(IntPtr p){Pointer=p;}public bool enabled=true;
+  public MonoBehaviour(){}public MonoBehaviour(IntPtr p){Pointer=p;}
+  private bool _enabled=true;
+  public bool enabled
+  {
+   get=>_enabled;
+   set
+   {
+    bool becameDisabled=_enabled&&!value&&gameObject?.activeInHierarchy==true;
+    _enabled=value;
+    if(becameDisabled)GetType().GetMethod("OnDisable",BindingFlags.Instance|BindingFlags.NonPublic)?.Invoke(this,null);
+   }
+  }
   public bool isActiveAndEnabled=>enabled&&gameObject.activeInHierarchy;
  }
  public class GameObject:Object
@@ -127,7 +138,7 @@ namespace UnityEngine
  }
  public class Shader:Object{public static int PropertyToID(string name)=>name.GetHashCode();public static int Finds;public static readonly HashSet<string> FailNames=new();
   // P1-2 测试钩：按名字模拟 IL2CPP 剥离后 Shader.Find 返回 null（默认全部成功，既有用例不受影响）。
-  public static Shader Find(string n){Finds++;return FailNames.Contains(n)?null:new Shader{name=n};}public string name;}
+  public static Shader Find(string n){Finds++;return FailNames.Contains(n)?null:new Shader{name=n};}public new string name;}
  public class Material:Object
  {
   public static int Created,PropertyWrites;public readonly Dictionary<int,Color> Colors=new();public Shader shader=new();

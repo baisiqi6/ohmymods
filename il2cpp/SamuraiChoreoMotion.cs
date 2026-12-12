@@ -79,6 +79,8 @@ internal static class SamuraiChoreoMotion
     internal sealed class Trip
     {
         internal Knight Owner;
+        internal SamuraiChoreoDriver Driver;
+        internal int OwnerId;
         internal Mover Mover;
         internal Rigidbody2D Body;
         internal Damageable Damageable;
@@ -192,22 +194,24 @@ internal static class SamuraiChoreoMotion
             }
             Vector2 start = body.position;
             float homeX = start.x;                              // 冻结的是实际刚体 x，不是 root
-            Managers managers = Managers.Inst;
+            Managers managers = ReadManagers();
             World world = managers != null ? managers.world : null;
             Transform layer = world != null ? world.gameLayer : null;
-            int sceneHandle = layer != null && layer.gameObject != null ? layer.gameObject.scene.handle : 0;
+            GameObject layerObject = layer != null ? layer.gameObject : null;
+            int sceneHandle = layerObject != null ? ReadSceneHandle(layerObject) : 0;
             // 与 InvalidClause 同一实现预检：出生即违约（演员/body 不在当前 gameLayer/场景）的
             // token 不开；读失败同样按违约处理。预检在创建驱动器之前，拒绝时不留组件。
-            if (LayerIssue(knight.transform, layer, sceneHandle).Length != 0 ||
-                LayerIssue(body.transform, layer, sceneHandle).Length != 0)
+            if (LayerIssue(knight.transform, body, layer, sceneHandle).Length != 0)
             {
                 LogOnce("start-layer", null);
                 return false;
             }
-            if (!EnsureDriver(knight)) return false;
+            SamuraiChoreoDriver driver = EnsureDriver(knight);
+            if (driver == null) return false;
             trip = new Trip
             {
-                Owner = knight, Mover = mover, Body = body, Damageable = damageable,
+                Owner = knight, Driver = driver, OwnerId = knight.gameObject.GetInstanceID(),
+                Mover = mover, Body = body, Damageable = damageable,
                 StartedAt = Time.time, LastStepAt = Time.time,
                 HomeX = homeX, OutX = homeX + side * FixedDashDistance, TargetX = homeX + side * FixedDashDistance,
                 Side = side, LastActual = start, LegStartedAt = Time.time, LastProgressAt = Time.time,
@@ -236,8 +240,9 @@ internal static class SamuraiChoreoMotion
                 knight.transform.localScale = new Vector3(side * Mathf.Abs(scale.x), scale.y, scale.z);
             }
             catch (Exception e) { LogOnce("start-facing", e); }
-            TripsByOwner[knight.gameObject.GetInstanceID()] = trip;
+            TripsByOwner[trip.OwnerId] = trip;
             TripsByMover[mover.Pointer.ToInt64()] = trip;
+            driver.enabled = true;
 #if BIE || ANDROID
             EntityUpdateDispatch.NotifyMoverDemand();
 #endif
@@ -510,9 +515,10 @@ internal static class SamuraiChoreoMotion
     {
         if (trip == null || trip.Closed) return "token";
         if (!Same(trip.Owner, k)) return "owner";
-        if (k == null || k.gameObject == null) return "gone";
+        GameObject owner = k != null ? k.gameObject : null;
+        if (owner == null) return "gone";
         if (!k.enabled) return "disabled";
-        if (!k.gameObject.activeInHierarchy) return "inactive";
+        if (!owner.activeInHierarchy) return "inactive";
         if (!ModConfig.Enabled.Value) return "config";
         if (!NetworkBigBoss.HasWorldAuth) return "authority";
         if (!PatchRoles_KnightStyle.TryGetResolvedStyleIndex(k, out int style) || style != 2) return "style";
@@ -522,12 +528,13 @@ internal static class SamuraiChoreoMotion
 #if !ANDROID
         if (!body.simulated) return "body-disabled";
 #endif
-        Managers managers = Managers.Inst;
+        Managers managers = ReadManagers();
         World world = managers != null ? managers.world : null;
         if (world == null || world.Pointer != trip.WorldPtr) return "world";
         Transform layer = world.gameLayer;
         if (layer == null || layer.Pointer != trip.LayerPtr) return "layer";
-        if (layer.gameObject != null && layer.gameObject.scene.handle != trip.SceneHandle) return "scene";
+        GameObject layerObject = layer.gameObject;
+        if (layerObject != null && ReadSceneHandle(layerObject) != trip.SceneHandle) return "scene";
         var embarkee = k._embarkee;
         if (embarkee != null && embarkee.IsEmbarked) return "embarked";
         var c = k._character;
@@ -538,11 +545,33 @@ internal static class SamuraiChoreoMotion
         if (d == null || d.isDead) return "dead";
         // 演员/body 必须仍实际属于捕获的 gameLayer/场景（IsChildOf 允许同层正常换父节点）：
         // 全局四元组不变但演员被移出层的窄缺口在这里收口。放最后，既有原因串优先级不漂移。
-        string layerIssue = LayerIssue(k.transform, trip.Layer, trip.SceneHandle);
-        if (layerIssue.Length != 0) return layerIssue;
-        layerIssue = LayerIssue(trip.Body != null ? trip.Body.transform : null, trip.Layer, trip.SceneHandle);
-        if (layerIssue.Length != 0) return layerIssue;
-        return "";
+        return LayerIssue(k.transform, body, trip.Layer, trip.SceneHandle);
+    }
+
+    private static Managers ReadManagers()
+    {
+#if IL2CPP
+        return Il2CppFastRead.ManagersInst();
+#else
+        return Managers.Inst;
+#endif
+    }
+
+    private static int ReadSceneHandle(GameObject obj)
+    {
+#if IL2CPP
+        return Il2CppFastRead.SceneHandle(obj);
+#else
+        return obj.scene.handle;
+#endif
+    }
+
+    private static string LayerIssue(Transform actor, Rigidbody2D body, Transform layer, int sceneHandle)
+    {
+        string issue = LayerIssue(actor, layer, sceneHandle);
+        if (issue.Length != 0) return issue;
+        Transform bodyTransform = body != null ? body.transform : null;
+        return ReferenceEquals(actor, bodyTransform) ? "" : LayerIssue(bodyTransform, layer, sceneHandle);
     }
 
     /// <summary>
@@ -553,9 +582,15 @@ internal static class SamuraiChoreoMotion
     {
         try
         {
-            if (actor == null || layer == null || actor.gameObject == null) return "layer-unreadable";
+            if (actor == null || layer == null) return "layer-unreadable";
+            var obj = actor.gameObject;
+            if (obj == null) return "layer-unreadable";
+#if IL2CPP
+            if (!Il2CppFastRead.TransformIsChildOf(actor, layer)) return "left-layer";
+#else
             if (!actor.IsChildOf(layer)) return "left-layer";
-            if (actor.gameObject.scene.handle != sceneHandle) return "left-scene";
+#endif
+            if (ReadSceneHandle(obj) != sceneHandle) return "left-scene";
             return "";
         }
         catch { return "layer-unreadable"; }
@@ -580,17 +615,17 @@ internal static class SamuraiChoreoMotion
         catch (Exception e) { LogOnce("reset-trigger", e); }
         try { if (k != null) LandSlashPose(trip, k); } catch (Exception e) { LogOnce("land-pose", e); }
         try { if (reason == "complete") ClearHorizontalVelocity(trip); } catch (Exception e) { LogOnce("velocity", e); }
-        try { IdleDriver(k); } catch (Exception e) { LogOnce("driver-idle", e); }
+        try
+        {
+            if (trip.Driver != null && !TripsByOwner.ContainsKey(trip.OwnerId)) trip.Driver.enabled = false;
+        }
+        catch (Exception e) { LogOnce("driver-idle", e); }
     }
 
     private static void Unmap(Trip trip)
     {
-        if (trip.Owner != null && trip.Owner.gameObject != null)
-        {
-            int id = trip.Owner.gameObject.GetInstanceID();
-            if (TripsByOwner.TryGetValue(id, out Trip current) && ReferenceEquals(current, trip))
-                TripsByOwner.Remove(id);
-        }
+        if (TripsByOwner.TryGetValue(trip.OwnerId, out Trip ownerTrip) && ReferenceEquals(ownerTrip, trip))
+            TripsByOwner.Remove(trip.OwnerId);
         if (trip.Mover != null)
         {
             long pointer = trip.Mover.Pointer.ToInt64();
@@ -799,25 +834,18 @@ internal static class SamuraiChoreoMotion
         catch { return false; }
     }
 
-    private static bool EnsureDriver(Knight knight)
+    private static SamuraiChoreoDriver EnsureDriver(Knight knight)
     {
         try
         {
             RegisterDriver();
             SamuraiChoreoDriver driver = knight.gameObject.GetComponent<SamuraiChoreoDriver>();
             if (driver == null) driver = knight.gameObject.AddComponent<SamuraiChoreoDriver>();
-            if (driver == null) { LogOnce("driver-null", null); return false; }
-            driver.enabled = true;
-            return true;
+            if (driver == null) { LogOnce("driver-null", null); return null; }
+            driver.enabled = false;
+            return driver;
         }
-        catch (Exception e) { LogOnce("driver", e); return false; }
-    }
-
-    private static void IdleDriver(Knight knight)
-    {
-        if (knight == null || knight.gameObject == null) return;
-        SamuraiChoreoDriver driver = knight.gameObject.GetComponent<SamuraiChoreoDriver>();
-        if (driver != null) driver.enabled = false;
+        catch (Exception e) { LogOnce("driver", e); return null; }
     }
 
     private static void LogTrail(Trip trip, string eventName)
@@ -897,6 +925,7 @@ internal sealed class SamuraiChoreoDriver : MonoBehaviour
 {
     public SamuraiChoreoDriver(IntPtr ptr) : base(ptr) { }
 
+    private void Awake() => enabled = false;
     private void FixedUpdate() => SamuraiChoreoMotion.FixedStep(gameObject);
 }
 

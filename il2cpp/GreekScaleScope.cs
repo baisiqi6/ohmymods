@@ -70,6 +70,10 @@ internal static class GreekScaleScope
     private static int _nextPruneFrame;
     private static int _nextRetryFrame;
     private static bool _pending;
+    private static bool? _lastLateEnabled;
+#if !IL2CPP && !BIE && !ANDROID
+    internal static Func<float> TestTimeScale { get; set; }
+#endif
     private static bool _loggedFailure, _loggedWrite, _loggedScopeConflict;
     public static bool IsActive => CurrentScope(RequestScope.GreekOnly) == Scope.Active;
     public static bool IsEnabledAllWorldsActive => CurrentScope(RequestScope.EnabledAllWorlds) == Scope.Active;
@@ -86,20 +90,29 @@ internal static class GreekScaleScope
             // All-world ownership follows the mod switch only; loading worlds keep
             // their retained ownership while the switch is unknown.
             if (requestScope == RequestScope.EnabledAllWorlds) return Scope.Active;
-#if IL2CPP
-            int index = Il2CppFastRead.BiomeIndex();
-#else
-            var biome = BiomeHolder.Inst;
-            if (ReferenceEquals(biome, null)) return Scope.Unknown;
-            int index = biome.BiomeIndex;
-#endif
-            return ScopeForBiome(requestScope, index);
+            return ScopeForBiome(requestScope, ReadBiomeIndex());
         }
         catch (Exception e) { ReportFailure(e); return Scope.Unknown; }
     }
 
+    private static int ReadBiomeIndex()
+    {
+        try
+        {
+#if IL2CPP
+            return Il2CppFastRead.BiomeIndex();
+#else
+            return BiomeHolder.Inst?.BiomeIndex ?? -1;
+#endif
+        }
+        catch (Exception e) { ReportFailure(e); return -1; }
+    }
+
     private static Scope ScopeForBiome(RequestScope requestScope, int index)
     {
+#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
+        if (requestScope == RequestScope.EgyptOnly) return Scope.Inactive;
+#endif
         if (index < 0) return Scope.Unknown;
 #if !ANDROID || KTC_GAME_248 || KTC_GAME_250
         if (requestScope == RequestScope.EgyptOnly)
@@ -545,17 +558,19 @@ internal static class GreekScaleScope
         currentScale = default;
         hasScale = false;
         Transform target = request.Target;
-        if (ReferenceEquals(target, null) || target.Pointer != request.Key.Pointer) return false;
 #if IL2CPP
         // Unity 6's generated value-returning getter boxes; its native out overload
         // shares the same transform read. Leave unusual wrappers to Unity's liveness check.
-        IntPtr enginePointer = target.m_CachedPtr;
+        IntPtr enginePointer = Il2CppFastRead.CachedPtr(target, out IntPtr targetPointer);
+        if (targetPointer != request.Key.Pointer) return false;
         if (enginePointer != IntPtr.Zero)
         {
-            currentScale = Il2CppFastRead.LocalScale(target);
+            currentScale = Il2CppFastRead.LocalScale(target, enginePointer);
             hasScale = true;
             return currentScale.y == request.EffectiveY;
         }
+#else
+        if (ReferenceEquals(target, null) || target.Pointer != request.Key.Pointer) return false;
 #endif
         return target != null && target.localScale.y == request.EffectiveY;
     }
@@ -564,11 +579,23 @@ internal static class GreekScaleScope
     internal static void MaintainRegisteredY()
     {
         if (_maintainingRegisteredY || ByMoverPointer.Count == 0) return;
-        Scope greek = CurrentScope(RequestScope.GreekOnly);
-        Scope egypt = CurrentScope(RequestScope.EgyptOnly);
-        Scope custom = CustomMovers.Count != 0 ? CurrentScope(RequestScope.EnabledAllWorlds) : Scope.Inactive;
+        bool? enabled = ModConfig.Enabled?.Value;
+#if IL2CPP
+        float timeScale = Il2CppFastRead.TimeScale();
+#elif BIE || ANDROID
+        float timeScale = Time.timeScale;
+#else
+        float timeScale = TestTimeScale != null ? TestTimeScale() : 1f;
+#endif
+        if (timeScale <= 0f && enabled == _lastLateEnabled) return;
+        _lastLateEnabled = enabled;
+        if (enabled != true) return;
+        int biome = ReadBiomeIndex();
+        Scope greek = ScopeForBiome(RequestScope.GreekOnly, biome);
+        Scope egypt = ScopeForBiome(RequestScope.EgyptOnly, biome);
+        bool scanCustom = CustomMovers.Count != 0;
         bool scanAll = greek == Scope.Active || egypt == Scope.Active;
-        if (!scanAll && custom != Scope.Active) return;
+        if (!scanAll && !scanCustom) return;
         _maintainingRegisteredY = true;
         bool measureLate = false;
 #if !ANDROID && BIE
@@ -586,7 +613,7 @@ internal static class GreekScaleScope
                 {
                     RequestScope.GreekOnly => greek == Scope.Active,
                     RequestScope.EgyptOnly => egypt == Scope.Active,
-                    RequestScope.EnabledAllWorlds => request.HasCustomRoleY && custom == Scope.Active,
+                    RequestScope.EnabledAllWorlds => request.HasCustomRoleY && scanCustom,
                     _ => false
                 };
                 if (active) LateSnapshot.Add(request);
@@ -647,6 +674,7 @@ internal static class GreekScaleScope
 #endif
                     var embarkee = request.Embarkee;
 #if IL2CPP
+                    bool usedManagedLookup = rootEngine == IntPtr.Zero;
                     if (!IsOnRoot(embarkee, targetKey.ObjectPointer))
                     {
                         request.Embarkee = embarkee = null;
@@ -660,6 +688,7 @@ internal static class GreekScaleScope
 #endif
                             if (!Il2CppFastRead.TryLookupComponentOnEngine(rootEngine, mover, out embarkee))
                             {
+                                usedManagedLookup = true;
                                 hasScale = false;
                                 embarkee = Il2CppFastRead.ComponentLookupOnRoot<Embarkee>(mover);
                             }
@@ -678,16 +707,6 @@ internal static class GreekScaleScope
                     if (Il2CppFastRead.IsLive(embarkee) && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee)
                         || Il2CppFastRead.EmbarkeeTargetingEmbarkable(embarkee))) continue;
 
-                    // The snapshot uses the three precomputed scopes. On an actual
-                    // write, recheck the live switch and biome source in the enclosing
-                    // try block: earlier native calls can reenter and change either.
-                    if (ModConfig.Enabled?.Value != true) continue;
-                    var writeScope = request.EffectiveScope;
-#if ANDROID && !KTC_GAME_248 && !KTC_GAME_250
-                    if (writeScope == RequestScope.EgyptOnly) continue;
-#endif
-                    if (writeScope != RequestScope.EnabledAllWorlds
-                        && ScopeForBiome(writeScope, Il2CppFastRead.BiomeIndex()) != Scope.Active) continue;
 #else
                     if (!IsOnRoot(embarkee, targetKey.ObjectPointer))
                     {
@@ -703,10 +722,22 @@ internal static class GreekScaleScope
                         }
                     }
                     if (embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable)) continue;
-                    // Recheck scope at the write boundary after native getters. X/Z
-                    // remain the values read by the existing ownership transaction.
-                    if (CurrentScope(request.EffectiveScope) != Scope.Active) continue;
 #endif
+                    // Recheck the request and config after the native reads. Both
+                    // world-specific scopes use the biome sampled for this pass.
+                    if (ModConfig.Enabled?.Value != true
+                        || !Requests.TryGetValue(request.Key, out current) || !ReferenceEquals(current, request)) continue;
+                    if (request.EffectiveScope != RequestScope.EnabledAllWorlds)
+                    {
+#if IL2CPP
+                        // Managed lookup fallbacks can reenter adapters. The direct
+                        // native reads above can use the biome sampled for this pass.
+                        int writeBiome = usedManagedLookup ? ReadBiomeIndex() : biome;
+#else
+                        int writeBiome = ReadBiomeIndex();
+#endif
+                        if (ScopeForBiome(request.EffectiveScope, writeBiome) != Scope.Active) continue;
+                    }
                     ReconcileLateY(request, measureLate, currentScale, hasScale && rootEngine != IntPtr.Zero);
                 }
                 catch (Exception e) { ReportFailure(e); DeferLate(request); }
@@ -1603,6 +1634,31 @@ internal static unsafe class Il2CppFastRead
         catch { return (IntPtr.Zero, -1); }
     }
 
+    private static IntPtr NativeField<T>(string name)
+    {
+        try
+        {
+            var type = Il2CppClassPointerStore<T>.NativeClassPtr;
+            if (type == IntPtr.Zero)
+            {
+                System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(T).TypeHandle);
+                type = Il2CppClassPointerStore<T>.NativeClassPtr;
+            }
+            return type == IntPtr.Zero ? IntPtr.Zero : IL2CPP.il2cpp_class_get_field_from_name(type, name);
+        }
+        catch { return IntPtr.Zero; }
+    }
+
+    private static int NativeInstanceOffset<T>(string name)
+    {
+        try
+        {
+            IntPtr field = NativeField<T>(name);
+            return field == IntPtr.Zero ? -1 : checked((int)IL2CPP.il2cpp_field_get_offset(field));
+        }
+        catch { return -1; }
+    }
+
     private static bool TryReadInline<T>(Il2CppObjectBase obj, int offset, out T value) where T : struct
     {
         value = default;
@@ -1691,8 +1747,30 @@ internal static unsafe class Il2CppFastRead
         return (haglet.stopped || haglet.completed) && !haglet.executing;
     }
 
+    private static class UnityObjectFields
+    {
+        internal static readonly int CachedPtr = NativeInstanceOffset<UnityEngine.Object>("m_CachedPtr");
+        internal static readonly bool HasCachedPtr = CachedPtr >= 2 * IntPtr.Size
+            && CachedPtr < 256 && CachedPtr % IntPtr.Size == 0;
+    }
+
+    internal static IntPtr CachedPtr(UnityEngine.Object obj, out IntPtr pointer)
+    {
+        pointer = IntPtr.Zero;
+        if (ReferenceEquals(obj, null)) return IntPtr.Zero;
+        pointer = obj.Pointer;
+        if (pointer == IntPtr.Zero) return IntPtr.Zero;
+        if (!UnityObjectFields.HasCachedPtr) return obj.m_CachedPtr;
+        IntPtr engine = *(IntPtr*)((byte*)pointer + UnityObjectFields.CachedPtr);
+        GC.KeepAlive(obj);
+        return engine;
+    }
+
     internal static bool IsLive(UnityEngine.Object obj) =>
-        !ReferenceEquals(obj, null) && (obj.m_CachedPtr != IntPtr.Zero || obj != null);
+        !ReferenceEquals(obj, null) && (CachedPtr(obj, out _) != IntPtr.Zero || obj != null);
+
+    internal static bool IsLive(UnityEngine.Object obj, out IntPtr pointer) =>
+        CachedPtr(obj, out pointer) != IntPtr.Zero || (!ReferenceEquals(obj, null) && obj != null);
 
     // A direct read is enabled only after Unity's own getter agrees on the
     // first live object. Zero cached pointers always take the original path.
@@ -1711,7 +1789,7 @@ internal static unsafe class Il2CppFastRead
     internal static int InstanceId(UnityEngine.Object obj)
     {
         if (ReferenceEquals(obj, null)) return 0;
-        IntPtr ptr = obj.m_CachedPtr;
+        IntPtr ptr = CachedPtr(obj, out _);
         if (ptr == IntPtr.Zero) return obj.GetInstanceID();
         int offset = System.Threading.Volatile.Read(ref _instanceIdOffset);
         if (offset > 0)
@@ -1852,7 +1930,7 @@ internal static unsafe class Il2CppFastRead
 
     private static class ObjectLinks
     {
-        internal static readonly int CachedPtrOffset = InlineField<UnityEngine.Object>("m_CachedPtr").Offset;
+        internal static readonly int CachedPtrOffset = UnityObjectFields.CachedPtr;
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr> ComponentTransform =
             Resolve("UnityEngine.Component::get_transform_Injected");
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, IntPtr> ComponentGameObject =
@@ -1901,10 +1979,10 @@ internal static unsafe class Il2CppFastRead
             // Prove object identity before accepting its native object address.
             usedEven = false;
             if (handle == IntPtr.Zero || ReferenceEquals(expected, null)) return false;
-            IntPtr engine = expected.m_CachedPtr;
+            IntPtr engine = CachedPtr(expected, out IntPtr expectedPointer);
             if (engine == IntPtr.Zero) return false;
             IntPtr obj = ReadTarget(handle, allowEven, out usedEven);
-            return obj != IntPtr.Zero && obj == expected.Pointer
+            return obj != IntPtr.Zero && obj == expectedPointer
                 && *(IntPtr*)((byte*)obj + CachedPtrOffset) == engine;
         }
 
@@ -1940,8 +2018,7 @@ internal static unsafe class Il2CppFastRead
     private static bool TryComponentLink(Component component, bool transform, out NativeUnityRef result)
     {
         result = default;
-        if (ReferenceEquals(component, null)) return false;
-        IntPtr ptr = component.m_CachedPtr;
+        IntPtr ptr = CachedPtr(component, out _);
         if (ptr == IntPtr.Zero || !ObjectLinks.Ready(component, ptr)) return false;
         IntPtr handle = transform ? ObjectLinks.ComponentTransform(ptr) : ObjectLinks.ComponentGameObject(ptr);
         bool success = ObjectLinks.TryDecode(handle, out result);
@@ -1983,7 +2060,7 @@ internal static unsafe class Il2CppFastRead
     {
         if (TryComponentLink(component, false, out var link)) return link.Object;
         var root = ManagedGameObject(component);
-        return IsLive(root) ? root.Pointer : IntPtr.Zero;
+        return IsLive(root, out IntPtr pointer) ? pointer : IntPtr.Zero;
     }
 
     internal static IntPtr ComponentTransformPtr(Component component)
@@ -1994,13 +2071,13 @@ internal static unsafe class Il2CppFastRead
     {
         if (TryComponentLink(component, true, out var link)) return link.Object;
         var transform = IsLive(component) ? component.transform : null;
-        return IsLive(transform) ? transform.Pointer : IntPtr.Zero;
+        return IsLive(transform, out IntPtr pointer) ? pointer : IntPtr.Zero;
     }
 
     internal static IntPtr GameObjectTransformPtr(GameObject obj)
     {
-        if (!IsLive(obj)) return IntPtr.Zero;
-        IntPtr ptr = obj.m_CachedPtr;
+        IntPtr ptr = CachedPtr(obj, out _);
+        if (ptr == IntPtr.Zero && obj == null) return IntPtr.Zero;
         if (ptr != IntPtr.Zero && System.Threading.Volatile.Read(ref ObjectLinks.State) > 0
             && ObjectLinks.TryDecode(ObjectLinks.GameObjectTransform(ptr), out var link))
         {
@@ -2336,9 +2413,15 @@ internal static unsafe class Il2CppFastRead
     internal static Vector3 LocalScale(Transform t)
     {
         if (ReferenceEquals(t, null)) return default;
-        IntPtr ptr = t.m_CachedPtr;
-        if (ptr == IntPtr.Zero) return IsLive(t) ? t.localScale : default;
-        return ReadLocalScale(ptr);
+        IntPtr ptr = CachedPtr(t, out _);
+        return ptr == IntPtr.Zero ? (t != null ? t.localScale : default) : LocalScale(t, ptr);
+    }
+
+    internal static Vector3 LocalScale(Transform t, IntPtr enginePointer)
+    {
+        Vector3 scale = ReadLocalScale(enginePointer);
+        GC.KeepAlive(t);
+        return scale;
     }
 
     private static Vector3 ReadLocalScale(IntPtr ptr)
@@ -2418,10 +2501,16 @@ internal static unsafe class Il2CppFastRead
 
     internal static bool TransformIsChildOf(Transform child, Transform parent)
     {
-        if (!IsLive(child) || !IsLive(parent)) return false;
-        IntPtr childPtr = child.m_CachedPtr, parentPtr = parent.m_CachedPtr;
-        return childPtr != IntPtr.Zero && parentPtr != IntPtr.Zero && TransformCalls.IsChildOf != null
-            ? TransformCalls.IsChildOf(childPtr, parentPtr) != 0 : child.IsChildOf(parent);
+        IntPtr childPtr = CachedPtr(child, out _);
+        if (childPtr == IntPtr.Zero && child == null) return false;
+        IntPtr parentPtr = CachedPtr(parent, out _);
+        if (parentPtr == IntPtr.Zero && parent == null) return false;
+        if (childPtr == IntPtr.Zero || parentPtr == IntPtr.Zero || TransformCalls.IsChildOf == null)
+            return child.IsChildOf(parent);
+        bool result = TransformCalls.IsChildOf(childPtr, parentPtr) != 0;
+        GC.KeepAlive(child);
+        GC.KeepAlive(parent);
+        return result;
     }
 
     private static int _parentLinkState;
@@ -2547,21 +2636,73 @@ internal static unsafe class Il2CppFastRead
     private static (IntPtr Holder, IntPtr Campaign, int Override, int Host, int Saved, NetworkStamp Network) _biomeSource;
     private static int _biomeIndex;
 
-    internal static NetworkStamp NetworkSource()
+    private static class NetworkFields
+    {
+        internal static readonly IntPtr Boss = NativeField<NetworkBigBoss>("_inst");
+        internal static readonly int Router = NativeInstanceOffset<NetworkBigBoss>("_activeNetRouter");
+        internal static readonly int Connection = NativeInstanceOffset<UNetRouter>("connection");
+        internal static readonly int Host = NativeInstanceOffset<UNetRouter>("isHost");
+        internal static readonly int Client = NativeInstanceOffset<UNetRouter>("isClient");
+        internal static readonly int Connected = NativeInstanceOffset<UNetRouter>("host_hasClientConnected");
+        internal static readonly int HostCaughtUp = NativeInstanceOffset<UNetRouter>("host_hasClientCaughtUp");
+        internal static readonly int ClientCaughtUp = NativeInstanceOffset<UNetRouter>("client_hasCaughtUp");
+        internal static readonly bool Ready = UnityObjectFields.HasCachedPtr && Boss != IntPtr.Zero
+            && Router > 0 && Connection > 0 && Host > 0 && Client > 0 && Connected > 0
+            && HostCaughtUp > 0 && ClientCaughtUp > 0;
+    }
+
+    internal static NetworkStamp NetworkSource() => NetworkSource(FrameCount());
+
+    private static NetworkStamp NetworkSource(int frame)
+    {
+        if (frame > 0 && NetworkFields.Ready)
+        {
+            IntPtr boss = IntPtr.Zero;
+            IL2CPP.il2cpp_field_static_get_value(NetworkFields.Boss, &boss);
+            if (boss != IntPtr.Zero && *(IntPtr*)((byte*)boss + UnityObjectFields.CachedPtr) != IntPtr.Zero)
+            {
+                IntPtr router = *(IntPtr*)((byte*)boss + NetworkFields.Router);
+                if (router == IntPtr.Zero) return new NetworkStamp(boss, IntPtr.Zero, IntPtr.Zero, 0);
+                byte* fields = (byte*)router;
+                if (*(IntPtr*)(fields + UnityObjectFields.CachedPtr) != IntPtr.Zero)
+                {
+                    // The existing frame caches reuse the native answers. Keep their key
+                    // live: joining and disconnecting can mutate it during a single frame.
+                    int flags = (fields[NetworkFields.Host] != 0 ? 1 : 0)
+                        | (fields[NetworkFields.Client] != 0 ? 2 : 0)
+                        | (fields[NetworkFields.Connected] != 0 ? 4 : 0)
+                        | (fields[NetworkFields.HostCaughtUp] != 0 ? 8 : 0)
+                        | (fields[NetworkFields.ClientCaughtUp] != 0 ? 16 : 0);
+                    return new NetworkStamp(boss, router, *(IntPtr*)(fields + NetworkFields.Connection), flags);
+                }
+            }
+        }
+
+        return ReadNetworkSourceLive();
+    }
+
+    private static NetworkStamp ReadNetworkSourceLive()
     {
         var network = NetworkBigBoss._inst;
-        if (!IsLive(network)) network = NetworkBigBoss.Instance;
-        if (!IsLive(network)) return default;
+        if (!IsLive(network, out IntPtr boss))
+        {
+            network = NetworkBigBoss.Instance;
+            if (!IsLive(network, out boss)) return default;
+        }
         var router = network._activeNetRouter;
-        if (!IsLive(router)) return new NetworkStamp(network.Pointer, IntPtr.Zero, IntPtr.Zero, 0);
+        if (!IsLive(router, out IntPtr routerPointer)) return new NetworkStamp(boss, IntPtr.Zero, IntPtr.Zero, 0);
         // Join/leave can change role flags without replacing the router or waiting for another frame.
         int flags = (router.isHost ? 1 : 0) | (router.isClient ? 2 : 0)
             | (router.host_hasClientConnected ? 4 : 0) | (router.host_hasClientCaughtUp ? 8 : 0)
             | (router.client_hasCaughtUp ? 16 : 0);
-        return new NetworkStamp(network.Pointer, router.Pointer, router.connection?.Pointer ?? IntPtr.Zero, flags);
+        return new NetworkStamp(boss, routerPointer, router.connection?.Pointer ?? IntPtr.Zero, flags);
     }
 
-    internal static bool HasWorldAuth() => HasWorldAuth(FrameCount(), NetworkSource());
+    internal static bool HasWorldAuth()
+    {
+        int frame = FrameCount();
+        return frame <= 0 ? NetworkBigBoss.HasWorldAuth : HasWorldAuth(frame, NetworkSource(frame));
+    }
 
     internal static bool HasWorldAuth(int frame, NetworkStamp source)
     {
@@ -2573,7 +2714,11 @@ internal static unsafe class Il2CppFastRead
         return _authority = value;
     }
 
-    internal static bool IsOnline() => IsOnline(FrameCount(), NetworkSource());
+    internal static bool IsOnline()
+    {
+        int frame = FrameCount();
+        return frame <= 0 ? NetworkBigBoss.IsOnline : IsOnline(frame, NetworkSource(frame));
+    }
 
     internal static bool IsOnline(int frame, NetworkStamp source)
     {
@@ -2589,7 +2734,7 @@ internal static unsafe class Il2CppFastRead
     {
         int frame = FrameCount();
         if (frame <= 0) return NetworkBigBoss.IsClientPresent;
-        var source = NetworkSource();
+        var source = NetworkSource(frame);
         if (_presentFrame == frame && _presentSource == source) return _clientPresent;
         bool value = NetworkBigBoss.IsClientPresent;
         _presentSource = source;
@@ -2601,7 +2746,7 @@ internal static unsafe class Il2CppFastRead
     {
         int frame = FrameCount();
         if (frame <= 0) return NetworkBigBoss.HasClientCaughtUp;
-        var source = NetworkSource();
+        var source = NetworkSource(frame);
         if (_caughtUpFrame == frame && _caughtUpSource == source) return _clientCaughtUp;
         bool value = NetworkBigBoss.HasClientCaughtUp;
         _caughtUpSource = source;
@@ -2687,7 +2832,11 @@ internal static unsafe class Il2CppFastRead
         return _rightBorder;
     }
 
-    internal static int BiomeIndex() => BiomeIndex(FrameCount(), NetworkSource());
+    internal static int BiomeIndex()
+    {
+        int frame = FrameCount();
+        return BiomeIndex(frame, frame > 0 ? NetworkSource(frame) : default);
+    }
 
     internal static int BiomeIndex(int frame, NetworkStamp network)
     {

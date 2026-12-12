@@ -28,6 +28,13 @@ internal static class PalaceVisibleEntry
             var host = new GameObject("KEM_PalaceVisibleEntry_Lifecycle");
             UnityEngine.Object.DontDestroyOnLoad(host);
             _scene = host.AddComponent<PalaceVisibleEntryScene>();
+            try
+            {
+                if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(PalaceVisibleEntryLabel)))
+                    ClassInjector.RegisterTypeInIl2Cpp(typeof(PalaceVisibleEntryLabel));
+                _scene.BindLabel(host.AddComponent<PalaceVisibleEntryLabel>());
+            }
+            catch (Exception e) { Log("label host unavailable: " + e.GetType().Name); }
             var postfix = new HarmonyMethod(typeof(PalaceVisibleEntry), nameof(WorldReady));
             harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.Init)), postfix: postfix);
             harmony.Patch(AccessTools.Method(typeof(Kingdom), nameof(Kingdom.OnLevelLoaded)), postfix: postfix);
@@ -106,6 +113,8 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
     private PayableComponent _payable;
     private NetworkPostbox _postbox;
     private CRPCHeader _header;
+    private PalaceVisibleEntryLabel _label;
+    private bool _labelEnabled;
     private GUIStyle _labelStyle;
     private string _labelText = "天朝入口";
     private float _labelHeight;
@@ -121,6 +130,31 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
     private IntPtr _attemptKingdom, _attemptLayer, _configPreparationGame, _paidPreparationGame;
 
     public PalaceVisibleEntryScene(IntPtr pointer) : base(pointer) { }
+
+    [HideFromIl2Cpp]
+    internal void BindLabel(PalaceVisibleEntryLabel label)
+    {
+        label.enabled = false;
+        label.Bind(this);
+        _label = label;
+    }
+
+    [HideFromIl2Cpp]
+    private void SetLabelEnabled(bool enabled)
+    {
+        if (enabled == _labelEnabled || ReferenceEquals(_label, null)) return;
+        try
+        {
+            _label.enabled = enabled;
+            _labelEnabled = enabled;
+        }
+        catch (Exception e)
+        {
+            _label = null;
+            _labelEnabled = false;
+            PalaceVisibleEntry.Log("label activation failed: " + e.GetType().Name);
+        }
+    }
 
     [HideFromIl2Cpp]
     internal void Arm(Kingdom kingdom)
@@ -258,8 +292,10 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
                     _near = near;
                     _labelText = text;
                 }
+                UpdateLabelVisibility();
                 return;
             }
+            SetLabelEnabled(false);
             if (_awaitPlaying || _pending == null) return;
             float now = Time.unscaledTime;
             if (now > _deadline)
@@ -348,7 +384,43 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
     private bool Near(Player player)
         => player != null && _entry != null && Math.Abs(player.transform.position.x - _entry.transform.position.x) <= 3.5f;
 
-    private void OnGUI()
+    [HideFromIl2Cpp]
+    private void UpdateLabelVisibility()
+    {
+        if (ReferenceEquals(_label, null)) return;
+        bool visible = false;
+        try { visible = TryProjectLabel(64f, out _); }
+        catch (Exception e) { FaultLabel(e); }
+        SetLabelEnabled(visible);
+    }
+
+    [HideFromIl2Cpp]
+    private bool TryProjectLabel(float margin, out Vector3 point)
+    {
+        point = default;
+        if (_entry == null || !_entry.activeInHierarchy || _labelFaulted || !CameraMarshaller.InstExists) return false;
+        // Primary viewport, as used by DeadlandsFollowerCapture.
+        CameraMarshaller marshaller = CameraMarshaller.Inst;
+        MainCamera viewport = marshaller != null ? marshaller.GetCamera(0) : null;
+        Camera camera = viewport != null ? viewport._camera : null;
+        if (camera == null || !camera.isActiveAndEnabled) return false;
+        point = camera.WorldToScreenPoint(_entry.transform.position + new Vector3(0f, _labelHeight, 0f));
+        Rect view = camera.pixelRect;
+        return Finite(point.x) && Finite(point.y) && Finite(point.z) && point.z > 0f
+            && point.x >= view.xMin - margin && point.x <= view.xMax + margin
+            && point.y >= view.yMin - margin && point.y <= view.yMax + margin;
+    }
+
+    [HideFromIl2Cpp]
+    private void FaultLabel(Exception e)
+    {
+        _labelFaulted = true;
+        SetLabelEnabled(false);
+        PalaceVisibleEntry.Log("world label failed; disabled for this entrance (no font fallback): " + e);
+    }
+
+    [HideFromIl2Cpp]
+    internal void DrawLabel()
     {
         if (_entry == null || !_entry.activeInHierarchy || _labelFaulted
             || Event.current == null || Event.current.type != EventType.Repaint) return;
@@ -358,16 +430,8 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
         bool savedEnabled = GUI.enabled, savedChanged = GUI.changed;
         try
         {
-            // Existing primary viewport, as used by DeadlandsFollowerCapture. No camera/font/world scan.
-            if (!CameraMarshaller.InstExists) return;
-            CameraMarshaller marshaller = CameraMarshaller.Inst;
-            MainCamera viewport = marshaller != null ? marshaller.GetCamera(0) : null;
-            Camera camera = viewport != null ? viewport._camera : null;
-            if (camera == null || !camera.isActiveAndEnabled) return;
-            Vector3 point = camera.WorldToScreenPoint(_entry.transform.position + new Vector3(0f, _labelHeight, 0f));
-            Rect view = camera.pixelRect;
-            if (!Finite(point.x) || !Finite(point.y) || !Finite(point.z) || point.z <= 0f
-                || point.x < view.xMin || point.x > view.xMax || point.y < view.yMin || point.y > view.yMax) return;
+            // The camera can move again after Update; keep the exact repaint clip.
+            if (!TryProjectLabel(0f, out Vector3 point)) return;
             if (_labelStyle == null)
             {
                 // Same native skin/font fallback chain as the working PopulationHud Chinese labels.
@@ -400,8 +464,7 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
         }
         catch (Exception e)
         {
-            _labelFaulted = true;
-            PalaceVisibleEntry.Log("world label failed; disabled for this entrance (no font fallback): " + e);
+            FaultLabel(e);
         }
         finally
         {
@@ -519,6 +582,7 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
         _entry.SetActive(true);
         _owner.BindPayment(_payable);
         _payable.forceBlockPayment = !_owner.PaymentBound;
+        UpdateLabelVisibility();
         PalaceVisibleEntry.Log("visible at " + position + "; native-exclusion plot; halfWidth="
             + _payable.payablePlacementExclusionDistance + "; native payable registered; price=10; private payment bound=" + _owner.PaymentBound);
     }
@@ -539,6 +603,7 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
     [HideFromIl2Cpp]
     private void Clear(string reason)
     {
+        SetLabelEnabled(false);
         GameObject entry = _entry;
         PalaceVisibleEntryOwner owner = _owner;
         if (owner != null) owner.RetirePayment();
@@ -562,7 +627,20 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
         if (entry != null) PalaceVisibleEntry.Log("removed: " + reason);
     }
 
+    private void OnDisable() => SetLabelEnabled(false);
     private void OnDestroy() { CancelHandoff("lifecycle host destroyed"); Clear("lifecycle host destroyed"); UnbindBorders(); }
+}
+
+internal sealed class PalaceVisibleEntryLabel : MonoBehaviour
+{
+    private PalaceVisibleEntryScene _scene;
+
+    public PalaceVisibleEntryLabel(IntPtr pointer) : base(pointer) { }
+
+    [HideFromIl2Cpp]
+    internal void Bind(PalaceVisibleEntryScene scene) => _scene = scene;
+
+    private void OnGUI() => _scene?.DrawLabel();
 }
 
 internal sealed class PalaceVisibleEntryOwner : MonoBehaviour
