@@ -1028,7 +1028,8 @@ internal static class CoinCourierRuntime
             CoinCourierResult result = CoinCourierEconomy.TryBagOneCoin(purse, CurrentBanker(kingdom), PurseCapacity);
             if (result.Applied)
             {
-                CoinCourierCoinFlight.Begin(BankCoinOrigin(), CoinBagPoint(), SortingLayer(), SortingOrder());
+                CoinCourierCoinFlight.Begin(BankCoinOrigin(), CoinBagPoint(),
+                    SortingLayer(), SortingOrder() + 1, CurrentViewMaterial());
                 if (purse.Coins >= PurseCapacity) EndCollect();
                 return;
             }
@@ -1293,7 +1294,8 @@ internal static class CoinCourierRuntime
                     if (result.Applied)
                     {
                         S.Sent++;
-                        CoinCourierCoinFlight.Begin(CoinBagPoint(), TargetBagPoint(), SortingLayer(), SortingOrder());
+                        CoinCourierCoinFlight.Begin(CoinBagPoint(), TargetBagPoint(),
+                            SortingLayer(), SortingOrder() + 1, CurrentViewMaterial());
                     }
                     else if (result.Status == CoinCourierStatus.Indeterminate || result.Reason == CoinCourierReason.Frozen)
                     {
@@ -1616,26 +1618,36 @@ internal static class CoinCourierRuntime
         handle = default;
     }
 
+    private static Material CurrentViewMaterial()
+    {
+        try
+        {
+            SpriteRenderer renderer = S.View?.Renderer;
+            return renderer != null ? renderer.sharedMaterial : null;
+        }
+        catch (Exception) { return null; }
+    }
+
     private static Vector3 CoinBagPoint()
-        => S.Position + new Vector3(0f, CoinCourierTiming.CollectPointUp, 0f);
+        => S.Position + new Vector3(0f, 0.28f, 0f);
 
     private static Vector3 BankCoinOrigin()
     {
         // 国库一侧的手部位置：主城锚（取币站位）朝营火（城堡）方向偏移。
         float toward = S.CampfireX - S.HomeX;
         float direction = toward > 0f ? 1f : toward < 0f ? -1f : 1f;
-        return new Vector3(S.HomeX + 0.7f * direction, S.HomeY + 0.6f, LayerZ());
+        return new Vector3(S.HomeX + 0.7f * direction, S.HomeY + 0.48f, LayerZ());
     }
 
     private static Vector3 TargetBagPoint()
     {
-        Vector3 point = S.Position + new Vector3(0f, CoinCourierTiming.CollectPointUp + 0.1f, 0f);
+        Vector3 point = S.Position + new Vector3(0f, 0.36f, 0f);
         try
         {
             if (S.Target != null)
             {
                 Vector3 target = S.Target.transform.position;
-                point = new Vector3(target.x, target.y + 0.5f, point.z);
+                point = new Vector3(target.x, target.y + 0.36f, point.z);
             }
         }
         catch (Exception)

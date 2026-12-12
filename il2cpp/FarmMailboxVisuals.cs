@@ -8,7 +8,7 @@ internal static class FarmMailboxVisuals
 {
     private const float PixelsPerUnit = 32f;
     private const float CoinInterval = 0.04f;
-    private const float CoinFlightSeconds = 0.30f;
+    private const float CoinFlightSeconds = 0.34f;
     private const float PopupSeconds = 1.35f;
 
     private sealed class Atlas
@@ -95,13 +95,19 @@ internal static class FarmMailboxVisuals
 
     private struct CoinFlight
     {
+        internal GameObject Root;
         internal SpriteRenderer Renderer;
+        internal Animator Animator;
         internal Transform Transform;
-        internal Vector3 Start;
+        internal Vector3 Origin;
         internal Vector3 End;
         internal float Arc;
         internal float Age;
+        internal int SortingLayerID;
+        internal int SortingOrder;
+        internal Material FallbackMaterial;
         internal bool Active;
+        internal bool Started;
     }
 
     private struct Popup
@@ -116,8 +122,6 @@ internal static class FarmMailboxVisuals
         FarmMailboxPolicy.PigeonFramesPerStyle, FarmMailboxPolicy.PigeonCellWidth, FarmMailboxPolicy.PigeonCellHeight);
     private static readonly CoinFlight[] Coins = new CoinFlight[16];
     private static readonly Popup[] Popups = new Popup[4];
-    private static Texture2D _coinTexture;
-    private static Sprite _coinSprite;
     private static int _activeCoinCount;
     private static int _activePopupCount;
     private static GUIStyle _popupStyle;
@@ -130,65 +134,35 @@ internal static class FarmMailboxVisuals
     {
         QueuePopup(anchor, deposited);
         int count = FarmMailboxPolicy.VisualCoinCount(deposited);
-        Sprite sprite = CoinSprite();
-        var end = anchor + new Vector3(0f, 0.72f, 0f);
+        var end = anchor + new Vector3(0f, 0.62f, 0f);
         origin.z = anchor.z;
         for (int index = 0, launched = 0; index < Coins.Length && launched < count; index++)
         {
             ref CoinFlight coin = ref Coins[index];
             if (coin.Active) continue;
-            if (coin.Renderer == null)
+            if (coin.Root == null)
             {
-                if (coin.Transform != null) Object.Destroy(coin.Transform.gameObject);
-                var go = new GameObject("KEM_FarmMailboxCoin");
-                coin.Transform = go.transform;
+                coin.Root = new GameObject("KEM_FarmMailboxCoin");
+                coin.Root.SetActive(false);
+                coin.Transform = coin.Root.transform;
                 coin.Transform.SetParent(parent, false);
-                coin.Renderer = go.AddComponent<SpriteRenderer>();
             }
+            if (coin.Renderer == null) coin.Renderer = coin.Root.AddComponent<SpriteRenderer>();
+            if (coin.Animator == null) coin.Animator = coin.Root.AddComponent<Animator>();
+            NativeCoinFlightVisual.DeactivateNode(coin.Root, coin.Renderer);
 
-            coin.Renderer.enabled = false;
-            coin.Renderer.sprite = sprite;
-            coin.Renderer.sharedMaterial = mailbox.sharedMaterial;
-            coin.Renderer.sortingLayerID = mailbox.sortingLayerID;
-            coin.Renderer.sortingOrder = mailbox.sortingOrder + 2;
-            coin.Start = origin + new Vector3((launched % 5 - 2) * 0.065f, (launched % 3) * 0.08f, 0f);
+            coin.SortingLayerID = mailbox.sortingLayerID;
+            coin.SortingOrder = mailbox.sortingOrder + 2;
+            coin.FallbackMaterial = mailbox.sharedMaterial;
+            coin.Origin = origin + new Vector3((launched % 5 - 2) * 0.065f, (launched % 3) * 0.08f, 0f);
             coin.End = end;
-            coin.Arc = 0.34f + (launched % 4) * 0.08f;
+            coin.Arc = 0.28f + (launched % 4) * 0.06f;
             coin.Age = -FarmMailboxPolicy.RecallDurationSeconds - launched * CoinInterval;
+            coin.Started = false;
             coin.Active = true;
             _activeCoinCount++;
             launched++;
         }
-    }
-
-    private static Sprite CoinSprite()
-    {
-        if (_coinTexture != null && _coinSprite != null) return _coinSprite;
-        if (_coinSprite != null) Object.Destroy(_coinSprite);
-        if (_coinTexture != null) Object.Destroy(_coinTexture);
-
-        const int size = 10;
-        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
-        var pixels = new Color32[size * size];
-        for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++)
-        {
-            float dx = x - 4.5f;
-            float dy = y - 4.5f;
-            float radiusSquared = dx * dx + dy * dy;
-            if (radiusSquared > 23f) continue;
-            pixels[y * size + x] = radiusSquared > 14f ? new Color32(163, 98, 25, 255)
-                : dx < -0.5f && dy > 0.5f ? new Color32(255, 240, 161, 255)
-                : new Color32(244, 182, 58, 255);
-        }
-        texture.SetPixels32(pixels);
-        texture.filterMode = FilterMode.Point;
-        texture.wrapMode = TextureWrapMode.Clamp;
-        texture.Apply(false, true);
-        _coinTexture = texture;
-        _coinSprite = Sprite.Create(texture, new Rect(0f, 0f, size, size),
-            new Vector2(0.5f, 0.5f), PixelsPerUnit, 0u, SpriteMeshType.FullRect);
-        return _coinSprite;
     }
 
     private static void QueuePopup(Vector3 anchor, int deposited)
@@ -222,35 +196,32 @@ internal static class FarmMailboxVisuals
                 ref CoinFlight coin = ref Coins[i];
                 if (!coin.Active) continue;
                 coin.Age += dt;
-                if (coin.Age < 0f) continue;
-#if IL2CPP
-                if (coin.Age >= CoinFlightSeconds || !Il2CppFastRead.IsLive(coin.Renderer)
-                    || !Il2CppFastRead.IsLive(coin.Transform))
+                if (coin.Age >= CoinFlightSeconds || coin.Root == null)
                 {
-                    if (Il2CppFastRead.IsLive(coin.Renderer)) Il2CppFastRead.RendererSetEnabled(coin.Renderer, false);
-#else
-                if (coin.Age >= CoinFlightSeconds || coin.Renderer == null || coin.Transform == null)
-                {
-                    if (coin.Renderer != null) coin.Renderer.enabled = false;
-#endif
+                    NativeCoinFlightVisual.DeactivateNode(coin.Root, coin.Renderer);
                     coin.Active = false;
+                    coin.FallbackMaterial = null;
                     _activeCoinCount--;
                     continue;
                 }
-                float t = coin.Age / CoinFlightSeconds;
-#if IL2CPP
-                Vector3 from = coin.Start, end = coin.End;
-                Vector3 position = new(from.x + (end.x - from.x) * t,
-                    from.y + (end.y - from.y) * t, from.z + (end.z - from.z) * t);
-                position.y += 4f * coin.Arc * t * (1f - t);
-                Il2CppFastRead.TransformSetPosition(coin.Transform, position);
-                if (!Il2CppFastRead.RendererEnabled(coin.Renderer)) Il2CppFastRead.RendererSetEnabled(coin.Renderer, true);
-#else
-                Vector3 position = Vector3.LerpUnclamped(coin.Start, coin.End, t);
-                position.y += 4f * coin.Arc * t * (1f - t);
-                coin.Transform.position = position;
-                if (!coin.Renderer.enabled) coin.Renderer.enabled = true;
-#endif
+                if (coin.Age >= 0f)
+                {
+                    if (!coin.Started)
+                    {
+                        coin.Started = NativeCoinFlightVisual.BeginNode(coin.Root, coin.Renderer, coin.Animator,
+                            coin.Origin, coin.SortingLayerID, coin.SortingOrder, coin.FallbackMaterial);
+                        coin.FallbackMaterial = null;
+                        if (!coin.Started)
+                        {
+                            coin.Active = false;
+                            _activeCoinCount--;
+                            continue;
+                        }
+                    }
+                    if (NativeCoinFlightVisual.TrySampleArc(coin.Origin, coin.End, coin.Age / CoinFlightSeconds,
+                            coin.Arc, out Vector3 position))
+                        NativeCoinFlightVisual.SetPosition(coin.Transform, position);
+                }
             }
         }
         if (_activePopupCount == 0) return;
@@ -348,14 +319,12 @@ internal static class FarmMailboxVisuals
     {
         for (int i = 0; i < Coins.Length; i++)
         {
-            Transform transform = Coins[i].Transform;
-            if (transform != null)
-            {
-                transform.gameObject.SetActive(false);
-                Object.Destroy(transform.gameObject);
-            }
-            Coins[i] = default;
+            ref CoinFlight coin = ref Coins[i];
+            NativeCoinFlightVisual.DeactivateNode(coin.Root, coin.Renderer);
+            if (coin.Root != null) Object.Destroy(coin.Root);
+            coin = default;
         }
+        NativeCoinFlightVisual.ClearTemplateCache();
         Array.Clear(Popups, 0, Popups.Length);
         _activeCoinCount = 0;
         _activePopupCount = 0;

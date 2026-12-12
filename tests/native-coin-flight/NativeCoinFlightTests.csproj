@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The shared tax doubles include fault injection fields used only by the tax suite. -->
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../tax-collection/Stubs.cs" Link="TaxStubs.cs" />
+    <Compile Include="../../il2cpp/NativeCoinFlightVisual.cs" />
+    <Compile Include="../../il2cpp/PatchEconomy_TaxCollection.cs" />
+    <Compile Include="../../il2cpp/TaxCollectionRules.cs" />
+    <Compile Include="../../il2cpp/FarmMailboxVisuals.cs" />
+    <Compile Include="../../il2cpp/FarmMailboxPolicy.cs" />
+    <Compile Include="../../il2cpp/CoinCourierCoinFlight.cs" />
+    <Compile Include="../../il2cpp/CoinCourierRuntimeRules.cs" />
+  </ItemGroup>
+</Project>

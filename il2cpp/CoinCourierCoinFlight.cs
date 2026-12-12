@@ -5,7 +5,7 @@ using UnityEngine;
 namespace KingdomEnhancedMod;
 
 /// <summary>
-/// 纯显示的金币飞行（国库→袋、袋→骑士）：固定条数池 + 程序生成的小金币精灵，
+/// 纯显示的金币飞行（国库→袋、袋→骑士）：固定条数池 + 当前世界金币动画，
 /// 只做位置/帧表现，不生成 DroppableCurrency、不写 Wallet/银行/账本、不持有身份或任务。
 /// 每次交接确认 Applied 后由运行时调用一次；同一次交接绝不会因此产生第二次账务。
 ///
@@ -16,28 +16,20 @@ namespace KingdomEnhancedMod;
 /// </summary>
 internal static class CoinCourierCoinFlight
 {
-    private const int CoinPixels = 12;
-    private const float PixelsPerUnit = 32f;
-
     private sealed class Slot
     {
         internal GameObject Root;
         internal SpriteRenderer Renderer;
+        internal Animator Animator;
         internal float Age;
         internal bool Active;
-        internal Vector2 From;
-        internal Vector2 To;
+        internal Vector3 From;
+        internal Vector3 To;
     }
 
     private static readonly List<Slot> Slots = new(CoinCourierTiming.CoinFlightCapacity);
     private static readonly HashSet<string> Warned = new();
     private static GameObject _root;
-    private static Sprite _sprite;
-    private static bool _spriteResolved;
-#if !ANDROID
-    private static Material _material;
-    private static bool _materialResolved;
-#endif
 
     internal static int ActiveCount
     {
@@ -57,33 +49,26 @@ internal static class CoinCourierCoinFlight
         => Begin(from, to, 0, 0);
 
     internal static void Begin(Vector3 from, Vector3 to, int sortingLayerID, int sortingOrder)
+        => Begin(from, to, sortingLayerID, sortingOrder, null);
+
+    internal static void Begin(Vector3 from, Vector3 to, int sortingLayerID, int sortingOrder, Material fallbackMaterial)
     {
-        if (!float.IsFinite(from.x) || !float.IsFinite(from.y)
-            || !float.IsFinite(to.x) || !float.IsFinite(to.y)) return;
+        to.z = from.z;
+        if (!NativeCoinFlightVisual.TrySampleArc(from, to, 0f, CoinCourierTiming.CoinFlightArc, out _)) return;
+        Slot slot = null;
         try
         {
-            Slot slot = Acquire();
+            slot = Acquire();
             if (slot == null) return;
-            slot.From = new Vector2(from.x, from.y);
-            slot.To = new Vector2(to.x, to.y);
+            slot.From = from;
+            slot.To = to;
             slot.Age = 0f;
-            slot.Active = true;
-            if (slot.Renderer != null)
-            {
-                slot.Renderer.sprite = EnsureSprite();
-                slot.Renderer.sortingLayerID = sortingLayerID;
-                slot.Renderer.sortingOrder = sortingOrder;
-                slot.Renderer.enabled = slot.Renderer.sprite != null;
-            }
-            if (slot.Root != null)
-            {
-                slot.Root.transform.position = from;
-                slot.Root.SetActive(true);
-            }
-            Apply(slot, 0f);
+            slot.Active = NativeCoinFlightVisual.BeginNode(slot.Root, slot.Renderer, slot.Animator,
+                from, sortingLayerID, sortingOrder, fallbackMaterial);
         }
         catch (Exception e)
         {
+            if (slot != null) Deactivate(slot);
             WarnOnce("begin failed: " + e.GetType().Name);
         }
     }
@@ -99,7 +84,7 @@ internal static class CoinCourierCoinFlight
             if (!slot.Active) continue;
             slot.Age += gameDelta;
             float progress = slot.Age / CoinCourierTiming.CoinFlightSeconds;
-            if (!(progress < 1f))
+            if (!(progress < 1f) || slot.Root == null)
             {
                 Deactivate(slot);
                 continue;
@@ -114,11 +99,8 @@ internal static class CoinCourierCoinFlight
         for (int i = 0; i < Slots.Count; i++)
         {
             Slot slot = Slots[i];
-            GameObject root = slot.Root;
-            slot.Root = null;
-            slot.Renderer = null;
-            slot.Active = false;
-            if (root != null) DestroyQuietly(root);
+            Deactivate(slot);
+            DestroyQuietly(slot.Root);
         }
         Slots.Clear();
         if (_root != null)
@@ -126,22 +108,26 @@ internal static class CoinCourierCoinFlight
             DestroyQuietly(_root);
             _root = null;
         }
+        NativeCoinFlightVisual.ClearTemplateCache();
     }
 
     private static void Apply(Slot slot, float progress)
     {
-        if (!CoinCourierPlacementRules.TryCoinFlightSample(slot.From.x, slot.From.y, slot.To.x, slot.To.y,
-                progress, out float x, out float y)) return;
-        if (slot.Root == null) return;
-        Transform transform = slot.Root.transform;
-        transform.position = new Vector3(x, y, transform.position.z);
+        if (NativeCoinFlightVisual.TrySampleArc(slot.From, slot.To, progress, CoinCourierTiming.CoinFlightArc,
+                out Vector3 position))
+            NativeCoinFlightVisual.SetPosition(slot.Root.transform, position);
     }
 
     private static Slot Acquire()
     {
         for (int i = 0; i < Slots.Count; i++)
         {
-            if (!Slots[i].Active) return Slots[i];
+            Slot slot = Slots[i];
+            if (slot.Active && slot.Root != null) continue;
+            Slots.RemoveAt(i);
+            if (slot.Root == null) slot = CreateSlot();
+            if (slot != null) Slots.Add(slot);
+            return slot;
         }
         if (Slots.Count < CoinCourierTiming.CoinFlightCapacity)
         {
@@ -149,124 +135,50 @@ internal static class CoinCourierCoinFlight
             if (created != null) Slots.Add(created);
             return created;
         }
-        Slot oldest = null;
-        for (int i = 0; i < Slots.Count; i++)
-        {
-            if (oldest == null || Slots[i].Age > oldest.Age) oldest = Slots[i];
-        }
-        return oldest;   // 池满：复用最旧一枚（固定有限条数）
+
+        // Slots are in launch order, including multiple launches in the same frame.
+        Slot oldest = Slots[0];
+        Slots.RemoveAt(0);
+        Slots.Add(oldest);
+        return oldest;
     }
 
     private static Slot CreateSlot()
     {
+        GameObject go = null;
         try
         {
-            if (_root == null)
-            {
-                // 不跨 world 保活：根对象随场景销毁；世界结束时运行时还会显式调用 Clear()。
-                _root = new GameObject("KEM_CoinCourierCoinFlight");
-            }
-            GameObject go = new GameObject("KEM_CoinCourierCoin");
+            if (_root == null) _root = new GameObject("KEM_CoinCourierCoinFlight");
+            go = new GameObject("KEM_CoinCourierCoin");
+            go.SetActive(false);
             go.transform.SetParent(_root.transform, false);
             SpriteRenderer renderer = go.AddComponent<SpriteRenderer>();
-            if (renderer == null)
-            {
-                DestroyQuietly(go);
-                WarnOnce("sprite renderer missing on a new coin");
-                return null;
-            }
-            Material material = ResolveMaterial();
-            if (material != null) renderer.sharedMaterial = material;
-            renderer.enabled = false;
-            go.SetActive(false);
-            return new Slot { Root = go, Renderer = renderer };
+            Animator animator = go.AddComponent<Animator>();
+            if (renderer != null && animator != null)
+                return new Slot { Root = go, Renderer = renderer, Animator = animator };
+            DestroyQuietly(go);
+            WarnOnce("visual component missing on a new coin");
         }
         catch (Exception e)
         {
+            DestroyQuietly(go);
             WarnOnce("coin create failed: " + e.GetType().Name);
-            return null;
         }
+        return null;
     }
 
     private static void Deactivate(Slot slot)
     {
         slot.Active = false;
         slot.Age = 0f;
-        try
-        {
-            if (slot.Renderer != null) slot.Renderer.enabled = false;
-            if (slot.Root != null) slot.Root.SetActive(false);
-        }
+        try { NativeCoinFlightVisual.DeactivateNode(slot.Root, slot.Renderer); }
         catch (Exception)
         {
-            // 停用失败不抛出：下一帧 Tick 会再次尝试。
+            DestroyQuietly(slot.Root);
+            slot.Root = null;
+            slot.Renderer = null;
+            slot.Animator = null;
         }
-    }
-
-    /// <summary>12×12 程序金币（外圈暗金 + 中心亮金 + 左上高光）；只解码一次。</summary>
-    private static Sprite EnsureSprite()
-    {
-        if (_spriteResolved) return _sprite;
-        _spriteResolved = true;
-        try
-        {
-            Texture2D texture = new Texture2D(CoinPixels, CoinPixels, TextureFormat.RGBA32, false);
-            Color32[] pixels = new Color32[CoinPixels * CoinPixels];
-            float center = (CoinPixels - 1) * 0.5f;
-            for (int y = 0; y < CoinPixels; y++)
-            {
-                for (int x = 0; x < CoinPixels; x++)
-                {
-                    float dx = x - center;
-                    float dy = y - center;
-                    float distance = Mathf.Sqrt(dx * dx + dy * dy);
-                    Color32 pixel = new Color32(0, 0, 0, 0);
-                    if (distance <= 5.6f)
-                    {
-                        bool rim = distance > 4.6f;
-                        bool highlight = dx < -1.6f && dy > 1.4f && distance < 3.4f;
-                        if (highlight) pixel = new Color32(255, 244, 190, 255);
-                        else if (rim) pixel = new Color32(176, 122, 22, 255);
-                        else pixel = new Color32(247, 199, 66, 255);
-                    }
-                    pixels[y * CoinPixels + x] = pixel;
-                }
-            }
-            texture.SetPixels32(pixels);
-            texture.filterMode = FilterMode.Point;
-            texture.wrapMode = TextureWrapMode.Clamp;
-            texture.anisoLevel = 0;
-            texture.Apply(false, false);
-            _sprite = Sprite.Create(texture, new Rect(0f, 0f, CoinPixels, CoinPixels),
-                new Vector2(0.5f, 0.5f), PixelsPerUnit, 0u, SpriteMeshType.FullRect);
-        }
-        catch (Exception e)
-        {
-            _sprite = null;
-            WarnOnce("coin sprite failed: " + e.GetType().Name);
-        }
-        return _sprite;
-    }
-
-    private static Material ResolveMaterial()
-    {
-#if ANDROID
-        return null; // Shader.Find is stripped; keep SpriteRenderer's default material.
-#else
-        if (_materialResolved) return _material;
-        _materialResolved = true;
-        try
-        {
-            Shader shader = Shader.Find("Sprites/Default");
-            if (shader != null) _material = new Material(shader);
-        }
-        catch (Exception)
-        {
-            _material = null;
-        }
-        if (_material == null) WarnOnce("Sprites/Default shader unavailable; coins keep the renderer default material");
-        return _material;
-#endif
     }
 
     private static void DestroyQuietly(UnityEngine.Object target)

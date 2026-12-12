@@ -890,20 +890,15 @@ internal static class PatchEconomy_TaxCollection
 
     private static class TaxCoinFlight
     {
-        private const float Lifetime = 0.42f, ArcHeight = 0.85f, BagHeight = 0.45f;
-        private const int CoinPixels = 12;
+        private const float Lifetime = 0.36f, ArcHeight = 0.42f, BagHeight = 0.36f;
         private static readonly Slot[] Pool = new Slot[24];
-        private static Sprite _sprite;
-#if !ANDROID
-        private static Material _material;
-        private static bool _materialResolved;
-#endif
         private static int _activeCount;
 
         private sealed class Slot
         {
             internal GameObject View;
             internal SpriteRenderer Renderer;
+            internal Animator Animator;
             internal Transform Target;
             internal Vector3 From, End;
             internal float Elapsed;
@@ -912,48 +907,46 @@ internal static class PatchEconomy_TaxCollection
 
         internal static void Begin(Transform layer, Vector3 from, GameObject collector)
         {
+            Slot slot = null;
             try
             {
                 SpriteRenderer source = collector.GetComponentInChildren<SpriteRenderer>();
                 if (source == null) return;
-                if (_sprite == null) _sprite = CreateSprite();
-                if (_sprite == null) return;
                 for (int i = 0; i < Pool.Length; i++)
                 {
-                    Slot slot = Pool[i] ??= new Slot();
-                    if (slot.Active) continue;
+                    if (Pool[i]?.Active == true) continue;
+                    slot = Pool[i] ??= new Slot();
                     if (slot.View == null)
                     {
                         slot.View = new GameObject("KEM_TaxCoinFlight");
                         slot.View.SetActive(false);
                         slot.View.transform.SetParent(layer, false);
                     }
-                    if (slot.Renderer == null)
-                    {
-                        slot.Renderer = slot.View.AddComponent<SpriteRenderer>();
-                        Material material = ResolveMaterial();
-                        if (material != null) slot.Renderer.sharedMaterial = material;
-                    }
-                    slot.Renderer.sprite = _sprite;
-                    slot.Renderer.sortingLayerID = source.sortingLayerID;
-                    slot.Renderer.sortingOrder = source.sortingOrder + 2;
-                    slot.Target = collector.transform;
+                    if (slot.Renderer == null) slot.Renderer = slot.View.AddComponent<SpriteRenderer>();
+                    if (slot.Animator == null) slot.Animator = slot.View.AddComponent<Animator>();
+
+                    Transform target = collector.transform;
                     slot.From = from + new Vector3(0f, BagHeight, 0f);
-                    slot.End = slot.Target.position + new Vector3(0f, BagHeight, 0f);
+                    slot.End = target.position + new Vector3(0f, BagHeight, 0f);
                     slot.Elapsed = 0f;
-                    slot.View.transform.position = slot.From;
-                    slot.View.SetActive(true);
+                    if (!NativeCoinFlightVisual.BeginNode(slot.View, slot.Renderer, slot.Animator, slot.From,
+                            source.sortingLayerID, source.sortingOrder + 2, source.sharedMaterial)) return;
+                    slot.Target = target;
                     slot.Active = true;
                     _activeCount++;
                     return;
                 }
             }
-            catch (Exception e) { WarnOnce("coin visual", e); }
+            catch (Exception e)
+            {
+                if (slot != null) Recycle(slot);
+                WarnOnce("coin visual", e);
+            }
         }
 
         internal static void Tick(float delta)
         {
-            if (_activeCount == 0 || delta <= 0f) return;
+            if (_activeCount == 0 || !(delta > 0f) || !float.IsFinite(delta)) return;
             foreach (Slot slot in Pool)
             {
                 if (slot == null || !slot.Active) continue;
@@ -980,19 +973,9 @@ internal static class PatchEconomy_TaxCollection
                         }
                         catch (Exception) { slot.Target = null; } // Continue towards the last known endpoint.
                     }
-                    float t = slot.Elapsed / Lifetime;
-#if IL2CPP
-                    // Active flights have 0 < t < 1, matching Lerp's clamped interior.
-                    Vector3 from = slot.From, end = slot.End;
-                    Vector3 point = new(from.x + (end.x - from.x) * t,
-                        from.y + (end.y - from.y) * t, from.z + (end.z - from.z) * t);
-                    point.y += ArcHeight * 4f * t * (1f - t);
-                    Il2CppFastRead.TransformSetPosition(slot.View.transform, point);
-#else
-                    Vector3 point = Vector3.Lerp(slot.From, slot.End, t);
-                    point.y += ArcHeight * 4f * t * (1f - t);
-                    slot.View.transform.position = point;
-#endif
+                    if (NativeCoinFlightVisual.TrySampleArc(slot.From, slot.End, slot.Elapsed / Lifetime, ArcHeight,
+                            out Vector3 point))
+                        NativeCoinFlightVisual.SetPosition(slot.View.transform, point);
                 }
                 catch (Exception e)
                 {
@@ -1007,8 +990,14 @@ internal static class PatchEconomy_TaxCollection
             if (slot.Active) _activeCount--;
             slot.Active = false;
             slot.Target = null;
-            try { if (slot.View != null) slot.View.SetActive(false); }
-            catch (Exception) { DestroyVisual(slot.View); slot.View = null; slot.Renderer = null; }
+            try { NativeCoinFlightVisual.DeactivateNode(slot.View, slot.Renderer); }
+            catch (Exception)
+            {
+                DestroyVisual(slot.View);
+                slot.View = null;
+                slot.Renderer = null;
+                slot.Animator = null;
+            }
         }
 
         internal static void Clear()
@@ -1020,54 +1009,7 @@ internal static class PatchEconomy_TaxCollection
                 DestroyVisual(Pool[i].View);
                 Pool[i] = null;
             }
-        }
-
-        private static Sprite CreateSprite()
-        {
-            var texture = new Texture2D(CoinPixels, CoinPixels, TextureFormat.RGBA32, false);
-            try
-            {
-                var pixels = new Color32[CoinPixels * CoinPixels];
-                float center = (CoinPixels - 1) * 0.5f;
-                for (int y = 0; y < CoinPixels; y++)
-                for (int x = 0; x < CoinPixels; x++)
-                {
-                    float dx = x - center, dy = y - center;
-                    float radius = MathF.Sqrt(dx * dx + dy * dy);
-                    if (radius > 5.6f) continue;
-                    pixels[y * CoinPixels + x] = dx < -1.6f && dy > 1.4f && radius < 3.4f
-                        ? new Color32(255, 244, 190, 255)
-                        : radius > 4.6f ? new Color32(176, 122, 22, 255) : new Color32(247, 199, 66, 255);
-                }
-                texture.SetPixels32(pixels);
-                texture.filterMode = FilterMode.Point;
-                texture.wrapMode = TextureWrapMode.Clamp;
-                texture.Apply(false, false);
-                return Sprite.Create(texture, new Rect(0f, 0f, CoinPixels, CoinPixels),
-                    new Vector2(0.5f, 0.5f), 24f, 0u, SpriteMeshType.FullRect);
-            }
-            catch (Exception)
-            {
-                DestroyVisual(texture);
-                throw;
-            }
-        }
-
-        private static Material ResolveMaterial()
-        {
-#if ANDROID
-            return null;
-#else
-            if (_materialResolved) return _material;
-            _materialResolved = true;
-            try
-            {
-                Shader shader = Shader.Find("Sprites/Default");
-                if (shader != null) _material = new Material(shader);
-            }
-            catch (Exception) { _material = null; }
-            return _material;
-#endif
+            NativeCoinFlightVisual.ClearTemplateCache();
         }
     }
 }
