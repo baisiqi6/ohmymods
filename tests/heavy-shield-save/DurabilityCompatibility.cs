@@ -22,10 +22,10 @@ internal static class DurabilityCompatibility
         Check(HeavyShieldSaveCodec.TryParse(raw, out var loaded, out _), "real v1 fixture parses");
         Check(loaded.Version == HeavyShieldSaveSchema.Version && !ReferenceEquals(legacy, loaded), "upgrade belongs only to parsed object");
         Check(HeavyShieldSaveCodec.TrySerialize(loaded, out var upgraded, out _)
-            && SameExceptVersion(raw, upgraded), "all campaigns/islands/receipts/native IDs/flags survive upgrade");
+            && MatchesExpectedUpgrade(raw, upgraded), "all campaigns/islands/receipts/native IDs/flags survive upgrade");
         Check(HeavyShieldSaveCodec.TryParse(upgraded, out var reloaded, out _)
             && HeavyShieldSaveCodec.TrySerialize(reloaded, out var second, out _)
-            && second == upgraded, "v4 roundtrip preserves legacy hash kinds without further migration");
+            && second == upgraded, "v6 roundtrip preserves legacy hash kinds without further migration");
         Check(legacy.Version == 1, "parse and upgrade do not mutate source document");
 
         foreach (var claim in loaded.Campaigns[0].Islands[0].Claims)
@@ -98,7 +98,7 @@ internal static class DurabilityCompatibility
             && omittedUnknownPolicy.State != HeavyShieldBlockPolicy.LifeState.Guarding,
             "old omitted durability never clears unknown flags to activate a broken career");
         var badVersion = JsonNode.Parse(raw).AsObject();
-        foreach (int version in new[] { -1, 0, 6, 99, int.MaxValue })
+        foreach (int version in new[] { -1, 0, 7, 99, int.MaxValue })
         {
             badVersion["version"] = version;
             Check(!HeavyShieldSaveCodec.TryParse(badVersion.ToJsonString(), out var bad, out _)
@@ -127,13 +127,14 @@ internal static class DurabilityCompatibility
             && legacy.Version == 1 && legacy.Campaigns[0].Islands[0].Claims[0].Durability == 4,
             "invalid v1 serialize neither upgrades nor clamps caller");
 
-        NewFortyRoundtrips();
+        CurrentDurabilityRoundtrips();
         Console.WriteLine($"PASS heavy-shield v1/v2/v3/v4 codec and production policy compatibility: {checks} checks");
     }
 
-    private static void NewFortyRoundtrips()
+    private static void CurrentDurabilityRoundtrips()
     {
-        var doc = Fixture(); doc.Version = HeavyShieldSaveSchema.Version;
+        Check(HeavyShieldSaveCodec.TrySerialize(Fixture(), out var legacy, out _), "current wear fixture serializes");
+        Check(HeavyShieldSaveCodec.TryParse(legacy, out var doc, out _), "current wear fixture migrates");
         var claim = doc.Campaigns[0].Islands[0].Claims[0];
         claim.Durability = 90;
         var policy = new HeavyShieldBlockPolicy();
@@ -144,7 +145,7 @@ internal static class DurabilityCompatibility
             claim.PendingBreak = policy.PendingBreak;
             claim.RetirementUnknown = policy.RetirementUnknown;
             Check(HeavyShieldSaveCodec.TrySerialize(doc, out var raw, out _)
-                && HeavyShieldSaveCodec.TryParse(raw, out doc, out _), $"v5 remaining {remaining} roundtrip");
+                && HeavyShieldSaveCodec.TryParse(raw, out doc, out _), $"v6 remaining {remaining} roundtrip");
             claim = doc.Campaigns[0].Islands[0].Claims[0];
             var restored = new HeavyShieldBlockPolicy();
             Check(restored.Restore(claim.Durability, claim.PendingBreak, claim.RetirementUnknown)
@@ -170,13 +171,26 @@ internal static class DurabilityCompatibility
         Check(policy.ConfirmDemote(lease) && !policy.TryBeginDemote(out _), "verified replacement confirms exactly once");
     }
 
-    private static bool SameExceptVersion(string before, string after)
+    private static bool MatchesExpectedUpgrade(string before, string after)
     {
         var expected = JsonNode.Parse(before); expected["version"] = HeavyShieldSaveSchema.Version;
         foreach (var campaign in expected["campaigns"].AsArray())
+        {
+            string guid = campaign["guid"].GetValue<string>();
+            foreach (var (field, kind) in new[] { ("moldReceipt", "mold"),
+                ("leftExtraReceipt", "left-extra"), ("rightExtraReceipt", "right-extra") })
+            {
+                string receipt = campaign[field].GetValue<string>();
+                campaign["islands"][0][field] = receipt;
+                var secondary = campaign["islands"][1];
+                secondary[field] = HeavyShieldSaveCodec.DeriveMigratedReceipt(guid,
+                    secondary["challenge"].GetValue<int>(), secondary["land"].GetValue<int>(), kind, receipt);
+                campaign.AsObject().Remove(field);
+            }
             foreach (var island in campaign["islands"].AsArray())
                 foreach (var claim in island["claims"].AsArray())
                     claim["durability"] = claim["durability"].GetValue<int>() switch { 0 => 0, 1 => 30, 2 => 60, 3 => 90, _ => throw new Exception("invalid v1 fixture") };
+        }
         return JsonNode.DeepEquals(expected, JsonNode.Parse(after));
     }
     private static HeavyShieldSavedClaim Claim(int durability, HeavyShieldQuota.Side side,

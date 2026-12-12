@@ -146,7 +146,7 @@ internal static class HeavyShieldIdentity
                 return "宝石盾卫：等待已购盾卫激活，暂停购买";
             }
             if (!view.Ready) return "宝石盾卫：当前不可购买";
-            if (!view.MoldUnlocked) return "宝石盾卫：盾模未解锁（4宝石）";
+            if (!view.MoldUnlocked) return "宝石盾卫：本岛盾模未解锁（4宝石）";
             return $"宝石盾卫：左 {view.LeftOccupied}/{view.LeftLimit}，右 {view.RightOccupied}/{view.RightLimit}";
         }
     }

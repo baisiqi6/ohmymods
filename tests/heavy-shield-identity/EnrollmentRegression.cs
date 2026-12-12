@@ -227,9 +227,15 @@ internal static class EnrollmentRegression
         Switch(env, env.Island4);
         Load(env.Island4);
         Check(!SessionUnknown, "flagship: land4 binds exact after save+prepare");
-        Check(HeavyShieldIdentity.GetQuotaView().MoldUnlocked, "flagship: paid mold entitlement retained");
-        Check(HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ShieldLeft),
-            "flagship: shield quotable on land4 instead of re-locked");
+        Check(!HeavyShieldIdentity.GetQuotaView().MoldUnlocked, "flagship: land4 has its own locked mold");
+        Check(HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.Mold)
+            && !HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ShieldLeft),
+            "flagship: only the local mold is quotable on land4");
+        Switch(env, env.Island8);
+        Load(env.Island8);
+        Check(!SessionUnknown && HeavyShieldIdentity.Current.MoldReceipt == moldLease.Receipt.ToString("D")
+            && HeavyShieldIdentity.CanReservePurchase(HeavyShieldPurchaseKind.ShieldLeft),
+            "flagship: land8 still has its paid mold");
     }
 
     // Exact current land0 with other visited islands missing must still register
@@ -328,8 +334,9 @@ internal static class EnrollmentRegression
         foreach (bool withClaim in new[] { false, true })
         {
             var doc = new HeavyShieldSaveDocument();
-            var campaign = new HeavyShieldSavedCampaign { Slot = 0, Guid = guid, MoldReceipt = mold };
-            var island = new HeavyShieldSavedIsland { Challenge = 0, Land = 0, SnapshotHash = Hash(guid, 0, 0, Json0) };
+            var campaign = new HeavyShieldSavedCampaign { Slot = 0, Guid = guid };
+            var island = new HeavyShieldSavedIsland { Challenge = 0, Land = 0, MoldReceipt = mold,
+                SnapshotHash = Hash(guid, 0, 0, Json0) };
             if (withClaim)
                 island.Claims.Add(new HeavyShieldSavedClaim
                 { Receipt = claim, Side = HeavyShieldQuota.Side.Left, Phase = HeavyShieldSavedClaimPhase.PaidTool, NativeId = "row" });
@@ -583,8 +590,9 @@ internal static class EnrollmentRegression
         string guid = "77777777-7777-7777-7777-777777777777";
         string mold = "88888888-8888-8888-8888-888888888888";
         var doc = new HeavyShieldSaveDocument();
-        var campaign = new HeavyShieldSavedCampaign { Slot = 0, Guid = guid, MoldReceipt = mold };
-        campaign.Islands.Add(new HeavyShieldSavedIsland { Challenge = 0, Land = 0, SnapshotHash = Hash(guid, 0, 0, Json0) });
+        var campaign = new HeavyShieldSavedCampaign { Slot = 0, Guid = guid };
+        campaign.Islands.Add(new HeavyShieldSavedIsland { Challenge = 0, Land = 0, MoldReceipt = mold,
+            SnapshotHash = Hash(guid, 0, 0, Json0) });
         doc.Campaigns.Add(campaign);
         Require(HeavyShieldSaveCodec.TrySerialize(doc, out string key, out _), "paid-normal key");
         var env = Setup(key, 0);
@@ -715,14 +723,14 @@ internal static class EnrollmentRegression
         var other = new HeavyShieldSavedCampaign
         {
             Slot = 1, Guid = "22222222-2222-2222-2222-222222222222",
-            MoldReceipt = Receipt(), LeftExtraReceipt = Receipt(), RightExtraReceipt = Receipt(),
         };
         doc.Campaigns.Add(other);
         bool full = false;
         HeavyShieldSavedClaim tail = null;
         for (int land = 0; land < HeavyShieldSaveSchema.MaxIslands && !full; land++)
         {
-            var island = new HeavyShieldSavedIsland { Challenge = 0, Land = land, SnapshotHash = new string('a', 64) };
+            var island = new HeavyShieldSavedIsland { Challenge = 0, Land = land, SnapshotHash = new string('a', 64),
+                MoldReceipt = Receipt(), LeftExtraReceipt = Receipt(), RightExtraReceipt = Receipt() };
             other.Islands.Add(island);
             for (int i = 0; i < HeavyShieldSaveSchema.MaxClaimsPerIsland; i++)
             {
