@@ -55,7 +55,10 @@ internal static class Program
         Check(!ea.Intersects(eb) && Near(ea.HorizontalGap(eb), 4f), name + " envelope gap is exactly 4");
         Check(Near((ea.X0 + eb.X1) * 0.5f, (usable.X0 + usable.X1) * 0.5f), name + " envelope pair centered");
         Check(Near(ea.Y0 - row.Y0, 1.5f) && Near(row.Y1 - ea.Y1, 1.5f), name + " no old oversized row reservation");
-        Check(Near(upper.Y0 - row.Y1, 6f), name + " native gap retained");
+        Check(Near(upper.Y0 - row.Y1, 2f), name + " native gap is 2");
+        Check(Near((row.Y0 + upper.Y1) * 0.5f, (usable.Y0 + usable.Y1) * 0.5f),
+            name + " combined block is vertically centered");
+        Check(upper.Height <= native.Height * scale + 0.101f, name + " upper hugs the native graphics");
         Check(Near(a.Width, b.Width) && Near(a.Height, b.Height), name + " both shore frames use same scale");
         Check(scale > 0f && scale <= 1f, name + " uniform scale positive and capped at 1");
         Check(MountIslandCompactLayout.TryTransformFrame(native, upper, scale, native, out var transformed)
@@ -66,13 +69,13 @@ internal static class Program
     {
         Check(Plan(Visible, 18f, Native, BaseWidth, BaseHeight, true, State,
             out var upper, out var row, out var a, out var b, out float scale), "actual current bounds fit");
-        // Closed-form expected for this observed fixture: 180*s + 6 + 3 + 25 + BaseHeight*s/2 = 164.6.
+        // Closed-form expected for this observed fixture: 180*s + 2 + 3 + 25 + BaseHeight*s/2 = 164.6.
         double usableHeight = (double)Visible.Y1 - Visible.Y0 - 4 - 18;
-        double expected = (usableHeight - 6 - 3 - 25) / (180 + BaseHeight / 2.0);
-        Check(Near(scale, expected), "actual complete graphics reach ~0.65942 instead of old ~0.507");
+        double expected = (usableHeight - 2 - 3 - 25) / (180 + BaseHeight / 2.0);
+        Check(Near(scale, expected), "actual complete graphics reach ~0.67962");
         Check(scale <= expected && expected - scale <= 1.0 / 16777216.0,
             "returns the feasible low, never the infeasible upper bisection endpoint");
-        Check(row.Height < 40f && row.Height < 74.1f, "state envelope uses ~39.904 rather than old 74.1 row");
+        Check(row.Height < 41f && row.Height < 74.1f, "state envelope uses less than 41 units");
         Check(scale > 0.65f, "original group materially enlarged");
         Check(Near(a.Width / a.Height, 228.0 / 84.0), "shore aspect remains native");
         Check(Near((a.Y0 + a.Y1) * 0.5f, row.Y0 + 26.5f), "root positioned by real lower state edge");
@@ -82,14 +85,14 @@ internal static class Program
 
         Check(Plan(Visible, 18f, Native, BaseWidth, BaseHeight, false, default,
             out var u0, out var r0, out var a0, out var b0, out float noStateScale), "state-free complete graphics fit");
-        Check(Near(noStateScale, (164.6 - 6 - 3) / (180 + BaseHeight)), "complete graphics state-free is ~0.72002");
+        Check(Near(noStateScale, (164.6 - 2 - 3) / (180 + BaseHeight)), "complete graphics state-free is ~0.73851");
         Invariants(Visible, 18f, Native, false, default, u0, r0, a0, b0, noStateScale, "no-state");
 
         var terrainOnly = new MountIslandFrame(4f, 9.5f, 286.5f, 176f);
         Check(Plan(Visible, 18f, terrainOnly, BaseWidth, BaseHeight, false, default,
             out _, out _, out _, out _, out float terrainScale)
-            && Near(terrainScale, (164.6 - 6 - 3) / (166.5 + BaseHeight)),
-            "~0.768 is only terrain-theory, not complete graphics");
+            && Near(terrainScale, (164.6 - 2 - 3) / (166.5 + BaseHeight)),
+            "terrain-only expected scale");
     }
 
     private static void NarrowAsymmetricAndOrigins()
@@ -124,10 +127,40 @@ internal static class Program
         Invariants(tinyButFeasible, 0f, new MountIslandFrame(0f, 0f, 30f, 20f), false, default,
             ut, rt, at, bt, st, "tiny-feasible");
 
+        Check(origUpper.Height >= Native.Height * origScale, "returned low is feasible without post-hoc size clamp");
+    }
+
+    private static void LiftAndCenterOverview()
+    {
+        var liveNative = new MountIslandFrame(4f, 9.5f, 286.5f, 182.5f);
+        var live = new MountIslandFrame(2f, -9f, 314f, 184f);
+        Check(Plan(live, 18f, liveNative, BaseWidth, BaseHeight, true, State,
+            out var liveUpper, out var liveRow, out var liveA, out var liveB, out float liveScale),
+            "Windows 2.5.1 16:9 geometry plans");
+        Check(Near(liveScale, 0.738, 0.001) && liveUpper.Y0 - liveRow.Y1 == 2f,
+            "Windows 16:9 reaches the expected scale and 2-unit gap");
+        Check(liveRow.Y0 == -7f && liveUpper.Y1 == 164f && liveUpper.Height >= liveNative.Height * liveScale,
+            "height-bound geometry uses both safe edges and preserves native height");
+        Invariants(live, 18f, liveNative, true, State, liveUpper, liveRow, liveA, liveB, liveScale, "live 16:9");
+
+        var tall = new MountIslandFrame(2f, -9f, 224f, 210f);
+        Check(Plan(tall, 18f, liveNative, BaseWidth, BaseHeight, true, State,
+            out var tallUpper, out var tallRow, out var tallA, out var tallB, out float tallScale),
+            "width-bound 4:3 geometry plans");
+        Check(Near(tallScale, 218.0 / 282.5, 0.0000001), "4:3 scale is bounded by native width");
+        Check(tallRow.Y0 > -7f + 8f && tallUpper.Y1 < 190f - 8f, "4:3 lifts the row and leaves room above");
+        Check(tallUpper.Y0 - tallRow.Y1 == 2f, "width-bound 4:3 preserves the exact 2-unit gap");
+        Check(Near((tallRow.Y0 + tallUpper.Y1) * 0.5f, (-7f + 190f) * 0.5f, 0.001),
+            "4:3 centers all 12 islands vertically");
+        Invariants(tall, 18f, liveNative, true, State, tallUpper, tallRow, tallA, tallB, tallScale, "width-bound 4:3");
+
         var roomy = new MountIslandFrame(-500f, -500f, 500f, 500f);
         Check(Plan(roomy, 0f, Native, BaseWidth, BaseHeight, true, State,
-            out _, out _, out _, out _, out float one) && one == 1f, "roomy paper stops at exactly scale 1");
-        Check(origUpper.Height >= Native.Height * origScale, "returned low is feasible without post-hoc size clamp");
+            out var roomyUpper, out var roomyRow, out var roomyA, out var roomyB, out float one) && one == 1f,
+            "roomy paper stops at exactly scale 1");
+        Check(roomyUpper.Y1 < 498f && roomyUpper.Height >= Native.Height,
+            "roomy upper holds the native height below the top edge");
+        Invariants(roomy, 0f, Native, true, State, roomyUpper, roomyRow, roomyA, roomyB, one, "roomy");
     }
 
     private static void TransformKeepsNativeGeography()
@@ -224,6 +257,7 @@ internal static class Program
     {
         CurrentGraphicCounterexamples();
         NarrowAsymmetricAndOrigins();
+        LiftAndCenterOverview();
         TransformKeepsNativeGeography();
         ButtonBandIsAtTop();
         NativeWidthCanBeTheBindingLimit();

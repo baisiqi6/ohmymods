@@ -29,7 +29,9 @@ namespace KingdomEnhancedMod
         private const long MaxResourceBytes = 4L * 1024 * 1024;
 
         private static readonly UIMapIcon[] Sources = new UIMapIcon[8];
+        private static readonly GameObject[] SourceObjects = new GameObject[8];
         private static readonly bool[] Attempted = new bool[8];
+        private static readonly bool[] Built = new bool[8];
         private static Texture2D[] Textures = new Texture2D[8];
         private static Sprite[] Sprites = new Sprite[8 * 2];
         private static GameObject _root;
@@ -39,24 +41,43 @@ namespace KingdomEnhancedMod
             get
             {
                 int n = 0;
-                for (int i = 0; i < Sources.Length; i++) if (Sources[i] != null) n++;
+                for (int i = 0; i < Sources.Length; i++) if (IsLive(i)) n++;
                 return n;
             }
         }
 
-        /// <summary>取自有源（缺失/失败返回 null；同一 (iconType,selection) 只构建一次）。</summary>
+        /// <summary>取自有源（成功构建后遇卸载可重建，首次失败等 Reset）。</summary>
         internal static UIMapIcon Resolve(int iconType, int selection)
         {
             if (!MapCustomIconCatalog.TryGet(iconType, selection, out MapCustomIconDef def)) return null;
             int slot = Slot(selection);
             if (slot < 0) return null;
-            if (Sources[slot] != null) return Sources[slot];
+            if (IsLive(slot)) return Sources[slot];
+            if (Built[slot])
+            {
+                ClearSlot(slot);
+                if (_root == null) _root = null;
+            }
             if (Attempted[slot]) return null;
             Attempted[slot] = true;
 
             UIMapIcon built = Build(def, slot);
-            Sources[slot] = built;
+            if (built != null)
+            {
+                Sources[slot] = built;
+                Built[slot] = true;
+            }
             return built;
+        }
+
+        private static bool IsLive(int slot)
+        {
+            try
+            {
+                return _root != null && Sources[slot] != null && Sources[slot].gameObject != null &&
+                    Textures[slot] != null && Sprites[slot * 2] != null && Sprites[slot * 2 + 1] != null;
+            }
+            catch (Exception) { return false; }
         }
 
         /// <summary>
@@ -65,37 +86,31 @@ namespace KingdomEnhancedMod
         /// </summary>
         internal static void Reset()
         {
-            for (int i = 0; i < Sources.Length; i++)
-            {
-                if (Sources[i] != null)
-                {
-                    try
-                    {
-                        GameObject go = Sources[i].gameObject;
-                        if (go != null) UnityEngine.Object.Destroy(go);
-                    }
-                    catch (Exception) { }
-                    Sources[i] = null;
-                }
-                Attempted[i] = false;
-            }
-            for (int i = 0; i < Sprites.Length; i++)
-            {
-                if (Sprites[i] == null) continue;
-                try { UnityEngine.Object.Destroy(Sprites[i]); } catch (Exception) { }
-                Sprites[i] = null;
-            }
-            for (int i = 0; i < Textures.Length; i++)
-            {
-                if (Textures[i] == null) continue;
-                try { UnityEngine.Object.Destroy(Textures[i]); } catch (Exception) { }
-                Textures[i] = null;
-            }
-            if (_root != null)
-            {
-                try { UnityEngine.Object.Destroy(_root); } catch (Exception) { }
-                _root = null;
-            }
+            for (int i = 0; i < Sources.Length; i++) ClearSlot(i);
+            DestroyQuietly(_root);
+            _root = null;
+        }
+
+        private static void ClearSlot(int slot)
+        {
+            ClearSourceObject(slot);
+            Sources[slot] = null;
+            ClearOwnedAssets(slot);
+            Built[slot] = Attempted[slot] = false;
+        }
+
+        private static void ClearSourceObject(int slot)
+        {
+            DestroyQuietly(SourceObjects[slot]);
+            SourceObjects[slot] = null;
+        }
+
+        private static void ClearOwnedAssets(int slot)
+        {
+            DestroyOwn(Textures[slot], Sprites[slot * 2], Sprites[slot * 2 + 1]);
+            Textures[slot] = null;
+            Sprites[slot * 2] = null;
+            Sprites[slot * 2 + 1] = null;
         }
 
         // ------------------------------------------------------------------ build
@@ -121,7 +136,7 @@ namespace KingdomEnhancedMod
             UIMapIcon source = null;
             try
             {
-                if (!TryDecodeSheet(def, slot, out Sprite normal, out Sprite locked, out Texture2D texture))
+                if (!TryDecodeSheet(def, slot, out Sprite normal, out Sprite locked, out _))
                 {
                     return null;
                 }
@@ -136,10 +151,12 @@ namespace KingdomEnhancedMod
                 if (source == null)
                 {
                     Warn("custom icon clone failed type=" + def.Selection);
-                    DestroyOwn(texture, normal, locked);
+                    ClearOwnedAssets(slot);
                     return null;
                 }
-                source.gameObject.name = SourceRootName + "_" + def.Selection;
+                GameObject sourceObject = source.gameObject;
+                SourceObjects[slot] = sourceObject;
+                sourceObject.name = SourceRootName + "_" + def.Selection;
 
                 // 只改 clone：sprites[normal, locked] + typeSelection + Image + RectTransform。
                 var frames = new Il2CppReferenceArray<Sprite>(2);
@@ -161,13 +178,13 @@ namespace KingdomEnhancedMod
                 }
                 catch (Exception) { }
 
-                RectTransform rect = source.gameObject.GetComponent<RectTransform>();
+                RectTransform rect = sourceObject.GetComponent<RectTransform>();
                 if (rect != null)
                 {
                     rect.sizeDelta = new Vector2(def.UiWidth, def.UiHeight);   // UI 尺寸由 RectTransform 决定
                     rect.localScale = Vector3.one;
                 }
-                source.gameObject.SetActive(false);
+                sourceObject.SetActive(false);
 
                 MapIconSources.Log.Info("custom map icon ready type=" + def.Selection +
                     " (" + def.DisplayName + ") " + def.SheetWidth + "x" + def.SheetHeight +
@@ -177,14 +194,8 @@ namespace KingdomEnhancedMod
             catch (Exception e)
             {
                 Warn("custom icon build failed type=" + def.Selection + ": " + e.GetType().Name);
-                if (source != null)
-                {
-                    try { UnityEngine.Object.Destroy(source.gameObject); } catch (Exception) { }
-                }
-                DestroyOwn(Textures[slot], Sprites[slot * 2], Sprites[slot * 2 + 1]);
-                Textures[slot] = null;
-                Sprites[slot * 2] = null;
-                Sprites[slot * 2 + 1] = null;
+                ClearSourceObject(slot);
+                ClearOwnedAssets(slot);
                 return null;
             }
         }

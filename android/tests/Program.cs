@@ -4118,6 +4118,10 @@ internal static class ArtifactChecks
             "KEM_MapExtensionIslandCrescent.png",
             "KEM_MapLandmarkSteedMonument.png",
             "KEM_MapLandmarkCrescentShrine.png",
+            "KEM_MapSeaDecorWest.png",
+            "KEM_MapSeaDecorStrait.png",
+            "KEM_MapSeaDecorBay.png",
+            "KEM_MapSeaDecorEast.png",
             "KEM_MapRainbowPony.png",
             "KEM_MapSantaReindeer.png",
             "KEM_MapSpookyhorse.png",
@@ -4140,9 +4144,12 @@ internal static class ArtifactChecks
             Checks.Check(!type.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(type))
                 .Contains("UnityEngine.Texture2D::GetPixels32"), owner + " avoids the stripped GetPixels32 ICall");
         }
-        var landmarks = FindType(reader, mod, "MapOverviewLandmarkAssets");
-        Checks.Check(!landmarks.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(landmarks))
-            .Contains("UnityEngine.Texture2D::GetPixels32"), "MapOverviewLandmarkAssets avoids the stripped GetPixels32 ICall");
+        foreach (string owner in new[] { "MapOverviewLandmarkAssets", "MapOverviewSeaDecorAssets" })
+        {
+            var type = FindType(reader, mod, owner);
+            Checks.Check(!type.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(type))
+                .Contains("UnityEngine.Texture2D::GetPixels32"), owner + " avoids the stripped GetPixels32 ICall");
+        }
 
         var mapIcons = FindType(reader, mod, "MapMountIcons");
         if (!mapIcons.IsNil)

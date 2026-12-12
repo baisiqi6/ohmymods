@@ -102,6 +102,7 @@ namespace KingdomEnhancedMod
 
         private static readonly List<OverviewEntry> Overview = new List<OverviewEntry>(10);
         private static readonly List<OverviewLandmark> OverviewLandmarks = new List<OverviewLandmark>(2);
+        private static readonly List<OverviewSeaDecor> OverviewSeaDecors = new List<OverviewSeaDecor>(4);
         private static readonly List<RectSnapshot> Expanded = new List<RectSnapshot>(4);
         private static bool _overviewApplied;
         private static int _overviewLandCount = -1;
@@ -467,6 +468,7 @@ namespace KingdomEnhancedMod
                         out bool extensionScope))
                 {
                     DestroyOverviewLandmark(FindOverviewLandmark(land));
+                    DestroyOverviewSeaDecorsForLand(land);
                     DropUnregisteredView(land);
                     return;
                 }
@@ -540,6 +542,7 @@ namespace KingdomEnhancedMod
                 // extensionScope 只来自登记桥（exact 实例），绝不从传入 landIndex/incoming 推断。
                 if (!extensionScope) return;
 
+                if (!overview) DestroyOverviewSeaDecorsForLand(land);
                 MapMountIconView view = FindView(land, true);
 
                 // 唯一自有 extension detail：在数据/图标路径之前绑定并摆放新岸线（shape 先于测量；
@@ -569,7 +572,11 @@ namespace KingdomEnhancedMod
                     }
                     DestroyHolder(stale);
                     stale.HiddenByNativeGate = false;
-                    if (overview) SyncOverviewLandmark(land, landIndex);
+                    if (overview)
+                    {
+                        SyncOverviewLandmark(land, landIndex);
+                        SyncOverviewSeaDecor(land, landIndex);
+                    }
                     return;
                 }
 
@@ -586,6 +593,7 @@ namespace KingdomEnhancedMod
                     DestroyHolder(overviewView);
                     RestoreSuppressed(overviewView);
                     SyncOverviewLandmark(land, landIndex);
+                    SyncOverviewSeaDecor(land, landIndex);
                     overviewView.Fingerprint = int.MinValue;
                     overviewView.FailedFingerprint = int.MinValue;
                     overviewView.HiddenByNativeGate = false;
@@ -664,20 +672,24 @@ namespace KingdomEnhancedMod
                 UILand land = mainMapLand.gameObject.GetComponent<UILand>();
                 if (land == null) return;
                 OverviewLandmark landmark = FindOverviewLandmark(land);
+                OverviewSeaDecor seaDecor = FindOverviewSeaDecor(land, 0) ?? FindOverviewSeaDecor(land, 1);
                 bool iconsEnabled = FeatureEnabled();
                 // issue-156：只有 exact 登记扩展实例的 cluster 才允许触碰自有 view/holder；
                 // native cluster / 未登记 extra 的揭露状态完全由原生 OnEnable 处理，Mod 不写任何东西。
                 if (!iconsEnabled)
                 {
                     if (landmark != null) DestroyOverviewLandmarks(landmark.Menu);
+                    if (seaDecor != null) DestroyOverviewSeaDecors(seaDecor.Menu);
                     return;
                 }
                 if (!TryGetRegisteredExtensionIndex(land, out int physicalLand))
                 {
                     DestroyOverviewLandmark(landmark);
+                    DestroyOverviewSeaDecorsForLand(land);
                     return;
                 }
                 if (landmark != null) SyncOverviewLandmark(land, physicalLand);
+                if (seaDecor != null) SyncOverviewSeaDecor(land, physicalLand);
                 MapMountIconView view = FindView(land, false);
                 if (view == null) return;
                 bool visible = IsClusterUnlocked(land);
@@ -754,6 +766,7 @@ namespace KingdomEnhancedMod
         private static void ReleaseShoreState()
         {
             DestroyOverviewLandmarks();
+            DestroyOverviewSeaDecors();
             // per-tuple 归还：每个 tuple 的独立 token 只 ReleaseOwner 自己的租约（绝不误灭兄弟岛）。
             bool outstanding = false;
             for (int i = 0; i < ExtensionIslandMapPlan.SlotCount; i++)
@@ -1010,6 +1023,7 @@ namespace KingdomEnhancedMod
             try
             {
                 DestroyOverviewLandmarks();
+                DestroyOverviewSeaDecors();
                 for (int i = 0; i < Views.Count; i++)
                 {
                     MapMountIconView view = Views[i];
@@ -3028,7 +3042,8 @@ namespace KingdomEnhancedMod
             for (int depth = 0; cursor != null && depth < 12; depth++, cursor = cursor.parent)
             {
                 if (cursor.name == "KEM_MapResourceIcons" || cursor.name == "KEM_MapIconSources" ||
-                    cursor.name == MapOverviewLandmarkAssets.NodeName) return true;
+                    cursor.name == MapOverviewLandmarkAssets.NodeName ||
+                    cursor.name == MapOverviewSeaDecorAssets.NodeName) return true;
             }
             return false;
         }
@@ -3453,7 +3468,11 @@ namespace KingdomEnhancedMod
                 if (activeFault || activeMap != greek) return;
 
                 bool iconsEnabled = FeatureEnabled();
-                if (!iconsEnabled) DestroyOverviewLandmarks(greek);
+                if (!iconsEnabled)
+                {
+                    DestroyOverviewLandmarks(greek);
+                    DestroyOverviewSeaDecors(greek);
+                }
 
                 // world pending 显示门（无独立注入点）：未提交布局前，同帧（渲染前）压制 native world 子树。
                 TickWorldPendingGate(greek);
@@ -4996,6 +5015,7 @@ namespace KingdomEnhancedMod
                 banner.Width <= 1f || banner.Height <= 1f)
             {
                 DestroyOverviewLandmark(FindOverviewLandmark(entry?.Cluster));
+                DestroyOverviewSeaDecorsForLand(entry?.Cluster);
                 return false;
             }
             entry.BannerExcluded.Clear();
@@ -5133,7 +5153,11 @@ namespace KingdomEnhancedMod
                     return false;
                 }
                 succeeded = TryLocalBox(paper, art, out artBox) && artBox.Width > 1f && artBox.Height > 1f;
-                if (succeeded) SyncOverviewLandmark(entry.Cluster, physicalLand);
+                if (succeeded)
+                {
+                    SyncOverviewLandmark(entry.Cluster, physicalLand);
+                    SyncOverviewSeaDecor(entry.Cluster, physicalLand);
+                }
                 return succeeded;
             }
             catch (Exception e)
@@ -5147,7 +5171,11 @@ namespace KingdomEnhancedMod
             }
             finally
             {
-                if (!succeeded) DestroyOverviewLandmark(FindOverviewLandmark(entry.Cluster));
+                if (!succeeded)
+                {
+                    DestroyOverviewLandmark(FindOverviewLandmark(entry.Cluster));
+                    DestroyOverviewSeaDecorsForLand(entry.Cluster);
+                }
             }
         }
 
@@ -5267,6 +5295,136 @@ namespace KingdomEnhancedMod
                 if (owner == null || SameInstance(landmark.Menu, owner)) DestroyOverviewLandmark(landmark);
             }
             if (OverviewLandmarks.Count == 0) MapOverviewLandmarkAssets.Reset();
+        }
+
+        private sealed class OverviewSeaDecor
+        {
+            internal UILand Land;
+            internal MapTimelineMenuGreece Menu;
+            internal int Slot;
+            internal GameObject Node;
+            internal Image Image;
+        }
+
+        private static OverviewSeaDecor FindOverviewSeaDecor(UILand land, int slot)
+        {
+            foreach (OverviewSeaDecor decor in OverviewSeaDecors)
+                if (decor.Slot == slot && SameInstance(decor.Land, land)) return decor;
+            return null;
+        }
+
+        private static void SyncOverviewSeaDecor(UILand land, int physicalLand)
+        {
+            try
+            {
+                if (!FeatureEnabled() ||
+                    !TryGetRegisteredExtensionIndex(land, out int registered) || registered != physicalLand ||
+                    !TryGetOwnedMenu(land, out MapTimelineMenuGreece menu, out bool overview) || !overview)
+                {
+                    DestroyOverviewSeaDecorsForLand(land);
+                    return;
+                }
+
+                RectTransform art = FindArtTransform(land);
+                Image terrain = art != null ? art.GetComponent<Image>() : null;
+                float factor = art != null ? Mathf.Abs(art.localScale.x) : 0f;
+                if (!MapExtensionIslandArt.IsApplied(terrain, MapExtensionIslandArt.ShoreFor(physicalLand)) ||
+                    !(factor > 0.0001f) || !float.IsFinite(factor))
+                {
+                    DestroyOverviewSeaDecorsForLand(land);
+                    return;
+                }
+
+                Transform root = land.transform;
+                RectTransform paper = menu._mainMap != null ? menu._mainMap.GetComponent<RectTransform>() : null;
+                bool hasPaper = paper != null && CompactValid(CompactFrame(_worldDomain));
+                const float margin = MountIslandCompactLayout.SafeMargin;
+                var usable = new MapIconBox(_worldDomain.X0 + margin, _worldDomain.Y0 + margin,
+                    _worldDomain.X1 - margin, _worldDomain.Y1 - OverviewButtonBandPx - margin);
+                bool unlocked = IsClusterUnlocked(land);
+
+                for (int slot = 0; slot < MapOverviewSeaDecorAssets.SlotsPerLand; slot++)
+                {
+                    OverviewSeaDecor decor = FindOverviewSeaDecor(land, slot);
+                    if (decor != null && decor.Node == null)
+                    {
+                        DestroyOverviewSeaDecor(decor);
+                        decor = null;
+                    }
+                    if (!MapOverviewSeaDecorAssets.TryGetSpec(physicalLand, slot, out var spec) ||
+                        !MapOverviewSeaDecorAssets.TryEnsure(physicalLand, slot))
+                    {
+                        DestroyOverviewSeaDecor(decor);
+                        continue;
+                    }
+
+                    if (decor == null)
+                    {
+                        decor = new OverviewSeaDecor { Land = land, Menu = menu, Slot = slot,
+                            Node = new GameObject(MapOverviewSeaDecorAssets.NodeName) };
+                        OverviewSeaDecors.Add(decor);
+                        decor.Node.SetActive(false);
+                        decor.Node.AddComponent<RectTransform>();
+                        decor.Image = decor.Node.AddComponent<Image>();
+                    }
+
+                    RectTransform rect = decor.Node.GetComponent<RectTransform>();
+                    if (rect.parent != root)
+                    {
+                        rect.SetParent(root, false);
+                        rect.SetSiblingIndex(0);
+                    }
+                    else if (rect.GetSiblingIndex() >= art.GetSiblingIndex()) rect.SetSiblingIndex(0);
+
+                    decor.Menu = menu;
+                    decor.Node.layer = root.gameObject.layer;
+                    rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
+                    rect.sizeDelta = new Vector2(spec.Width, spec.Height);
+                    rect.localRotation = Quaternion.identity;
+                    float scale = factor * spec.ScaleMult;
+                    rect.localScale = new Vector3(scale, scale, 1f);
+                    rect.anchoredPosition = art.anchoredPosition + new Vector2(spec.OffsetX * factor, spec.OffsetY * factor);
+                    decor.Image.sprite = MapOverviewSeaDecorAssets.SpriteFor(physicalLand, slot);
+                    decor.Image.raycastTarget = false;
+                    decor.Image.color = new Color(1f, 1f, 1f, Mathf.Clamp01(terrain.color.a));
+
+                    bool insideUsable = hasPaper && TryLocalBox(paper, rect, out MapIconBox box) &&
+                        CompactValid(CompactFrame(box)) && ContainsBox(usable, box, 0f);
+                    decor.Node.SetActive(unlocked && insideUsable);
+                }
+            }
+            catch (Exception e)
+            {
+                DestroyOverviewSeaDecorsForLand(land);
+                MapIconLog.Once("overview-sea-decor-" + e.GetType().Name, "overview sea decor failed: " + e.Message);
+            }
+        }
+
+        private static void DestroyOverviewSeaDecor(OverviewSeaDecor decor)
+        {
+            if (decor == null) return;
+            OverviewSeaDecors.Remove(decor);
+            if (decor.Node != null)
+            {
+                try { decor.Node.SetActive(false); } catch (Exception) { }
+                try { if (decor.Image != null) decor.Image.sprite = null; } catch (Exception) { }
+                try { decor.Node.transform.SetParent(null, false); } catch (Exception) { }
+                DestroyQuiet(decor.Node);
+            }
+            if (OverviewSeaDecors.Count == 0) MapOverviewSeaDecorAssets.Reset();
+        }
+
+        private static void DestroyOverviewSeaDecorsForLand(UILand land)
+        {
+            for (int i = OverviewSeaDecors.Count - 1; i >= 0; i--)
+                if (SameInstance(OverviewSeaDecors[i].Land, land)) DestroyOverviewSeaDecor(OverviewSeaDecors[i]);
+        }
+
+        private static void DestroyOverviewSeaDecors(MapTimelineMenuGreece owner = null)
+        {
+            for (int i = OverviewSeaDecors.Count - 1; i >= 0; i--)
+                if (owner == null || SameInstance(OverviewSeaDecors[i].Menu, owner)) DestroyOverviewSeaDecor(OverviewSeaDecors[i]);
+            if (OverviewSeaDecors.Count == 0) MapOverviewSeaDecorAssets.Reset();
         }
 
         /// <summary>
@@ -5782,6 +5940,7 @@ namespace KingdomEnhancedMod
         private static void RestoreOverview(MapTimelineMenuGreece owner = null)
         {
             DestroyOverviewLandmarks(owner);
+            DestroyOverviewSeaDecors(owner);
             for (int i = 0; i < Overview.Count; i++)
             {
                 OverviewEntry entry = Overview[i];

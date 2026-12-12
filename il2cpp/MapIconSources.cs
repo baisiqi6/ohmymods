@@ -8,7 +8,7 @@ namespace KingdomEnhancedMod
     /// 原生地图图标来源索引（CONTRACT.md：UIDynamicMapIcon._mapIcons 是序列化字段，
     /// 可直接从 CampaignData.mapLandPrefabs 的 prefab 读取，不需要实例化整座地图）。
     ///
-    /// - 按战役懒加载一次（精确 ResourceManager 路径见 evidence/campaign-resource-paths.json）；
+    /// - 按战役懒加载，原生缓存失效时重查（路径见 evidence/campaign-resource-paths.json）；
     /// - 只读 prefab 引用：GetComponentsInChildren&lt;UIMapIcon&gt;(true) + 各 UIDynamicMapIcon
     ///   的 _mapIcons catalog；仅实际显示的图标才会被 clone；
     /// - (iconType, typeSelection) 双键匹配（同型变体多世界并存，不能只按 typeSelection）；
@@ -26,7 +26,12 @@ namespace KingdomEnhancedMod
         };
 
         private static readonly bool[] Searched = new bool[CampaignPaths.Length];
+        private static readonly CampaignData[] LoadedCampaigns = new CampaignData[CampaignPaths.Length];
+        private static readonly UIMapIcon[] CampaignProbes = new UIMapIcon[CampaignPaths.Length];
+        private static readonly bool[] CampaignEverLoaded = new bool[CampaignPaths.Length];
+        private static readonly bool[] CampaignHadIcons = new bool[CampaignPaths.Length];
         private static readonly Dictionary<long, UIMapIcon> Index = new Dictionary<long, UIMapIcon>(64);
+        private static readonly Dictionary<long, int> KeyCampaign = new Dictionary<long, int>(64);
 
         private static long Key(int iconType, int selection) => ((long)iconType << 32) ^ (uint)selection;
 
@@ -52,12 +57,24 @@ namespace KingdomEnhancedMod
             try
             {
                 UIMapIcon local = FindLocal(landScoped, iconType, selection);
-                if (local != null) return local;
+                if (IsUsable(local)) return local;
+
+                long key = Key(iconType, selection);
+                if (Index.TryGetValue(key, out UIMapIcon cached))
+                {
+                    if (IsUsable(cached)) return cached;
+                    RemoveStaleKey(key);
+                }
 
                 for (int c = 0; c < CampaignPaths.Length; c++)
                 {
-                    EnsureSearched(c);
-                    if (Index.TryGetValue(Key(iconType, selection), out UIMapIcon icon) && icon != null) return icon;
+                    if (Searched[c] && NeedsCampaignReload(c))
+                    {
+                        Searched[c] = false;
+                        PruneStaleKeys();
+                    }
+                    if (!Searched[c]) EnsureSearched(c);
+                    if (Index.TryGetValue(key, out UIMapIcon found) && IsUsable(found)) return found;
                 }
             }
             catch (Exception e)
@@ -74,7 +91,12 @@ namespace KingdomEnhancedMod
         internal static void Reset()
         {
             Array.Clear(Searched, 0, Searched.Length);
+            Array.Clear(LoadedCampaigns, 0, LoadedCampaigns.Length);
+            Array.Clear(CampaignProbes, 0, CampaignProbes.Length);
+            Array.Clear(CampaignEverLoaded, 0, CampaignEverLoaded.Length);
+            Array.Clear(CampaignHadIcons, 0, CampaignHadIcons.Length);
             Index.Clear();
+            KeyCampaign.Clear();
             Log.OnceKeys.Clear();
         }
 
@@ -119,7 +141,7 @@ namespace KingdomEnhancedMod
 
         private static bool Matches(UIMapIcon icon, int iconType, int selection)
         {
-            if (icon == null) return false;
+            if (!IsUsable(icon)) return false;
             try
             {
                 return (int)icon.iconType == iconType && icon.typeSelection == selection;
@@ -127,10 +149,46 @@ namespace KingdomEnhancedMod
             catch (Exception) { return false; }
         }
 
+        private static bool IsUsable(UIMapIcon icon)
+        {
+            try
+            {
+                if (icon == null || icon.gameObject == null) return false;
+                var sprites = icon.sprites;
+                if (sprites == null || sprites.Length == 0) return true;
+                for (int i = 0; i < sprites.Length; i++)
+                    if (sprites[i] != null) return true;
+                return false;
+            }
+            catch (Exception) { return false; }
+        }
+
+        private static bool NeedsCampaignReload(int campaign)
+            => CampaignEverLoaded[campaign] && (LoadedCampaigns[campaign] == null ||
+                (CampaignHadIcons[campaign] && !IsUsable(CampaignProbes[campaign])));
+
+        private static void RemoveStaleKey(long key)
+        {
+            Index.Remove(key);
+            if (KeyCampaign.TryGetValue(key, out int owner)) Searched[owner] = false;
+            KeyCampaign.Remove(key);
+        }
+
+        private static void PruneStaleKeys()
+        {
+            var stale = new List<long>();
+            foreach (var entry in Index)
+                if (!IsUsable(entry.Value)) stale.Add(entry.Key);
+            foreach (long key in stale) RemoveStaleKey(key);
+        }
+
         private static void EnsureSearched(int campaign)
         {
             if (Searched[campaign]) return;
             Searched[campaign] = true;
+            LoadedCampaigns[campaign] = null;
+            CampaignProbes[campaign] = null;
+            CampaignHadIcons[campaign] = false;
             try
             {
                 CampaignData data = Resources.Load<CampaignData>(CampaignPaths[campaign]);
@@ -141,6 +199,8 @@ namespace KingdomEnhancedMod
                     return;
                 }
 
+                LoadedCampaigns[campaign] = data;
+                CampaignEverLoaded[campaign] = true;
                 Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<GameObject> prefabs = data.mapLandPrefabs;
                 if (prefabs == null) return;
                 for (int i = 0; i < prefabs.Length; i++)
@@ -149,7 +209,7 @@ namespace KingdomEnhancedMod
                     if (prefab == null) continue;
                     try
                     {
-                        Harvest(prefab);
+                        Harvest(prefab, campaign);
                     }
                     catch (Exception e)
                     {
@@ -164,12 +224,12 @@ namespace KingdomEnhancedMod
             }
         }
 
-        private static void Harvest(GameObject prefab)
+        private static void Harvest(GameObject prefab, int campaign)
         {
             UIMapIcon[] icons = prefab.GetComponentsInChildren<UIMapIcon>(true);
             if (icons != null)
             {
-                for (int i = 0; i < icons.Length; i++) Add(icons[i]);
+                for (int i = 0; i < icons.Length; i++) Add(icons[i], campaign);
             }
 
             UIDynamicMapIcon[] hosts = prefab.GetComponentsInChildren<UIDynamicMapIcon>(true);
@@ -181,14 +241,19 @@ namespace KingdomEnhancedMod
                     if (host == null) continue;
                     Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<UIMapIcon> catalog = host._mapIcons;
                     if (catalog == null) continue;
-                    for (int j = 0; j < catalog.Length; j++) Add(catalog[j]);
+                    for (int j = 0; j < catalog.Length; j++) Add(catalog[j], campaign);
                 }
             }
         }
 
-        private static void Add(UIMapIcon icon)
+        private static void Add(UIMapIcon icon, int campaign)
         {
-            if (icon == null) return;
+            if (!IsUsable(icon)) return;
+            if (!CampaignHadIcons[campaign])
+            {
+                CampaignProbes[campaign] = icon;
+                CampaignHadIcons[campaign] = true;
+            }
             int type, selection;
             try
             {
@@ -198,13 +263,11 @@ namespace KingdomEnhancedMod
             catch (Exception) { return; }
 
             long key = Key(type, selection);
-            if (Index.TryGetValue(key, out UIMapIcon existing))
-            {
-                // 优先 active 模板；inactive 变体仅作后备（clone 后由调用方显式激活）。
-                bool existingActive = SafeActive(existing);
-                if (existingActive || !SafeActive(icon)) return;
-            }
+            // 优先 active 模板；inactive 变体仅作后备（clone 后由调用方显式激活）。
+            if (Index.TryGetValue(key, out UIMapIcon existing) && IsUsable(existing) &&
+                (SafeActive(existing) || !SafeActive(icon))) return;
             Index[key] = icon;
+            KeyCampaign[key] = campaign;
         }
 
         private static bool SafeActive(UIMapIcon icon)

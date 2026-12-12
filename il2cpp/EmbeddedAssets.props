@@ -41,6 +41,10 @@
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapExtensionIslandCrescent.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIslandCrescent.png" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapLandmarkSteedMonument.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkSteedMonument.png" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapLandmarkCrescentShrine.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkCrescentShrine.png" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapSeaDecorWest.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorWest.png" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapSeaDecorStrait.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorStrait.png" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapSeaDecorBay.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorBay.png" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapSeaDecorEast.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorEast.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapRainbowPony.png" LogicalName="KingdomEnhancedMod.KEM_MapRainbowPony.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapSantaReindeer.png" LogicalName="KingdomEnhancedMod.KEM_MapSantaReindeer.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapSpookyhorse.png" LogicalName="KingdomEnhancedMod.KEM_MapSpookyhorse.png" />
