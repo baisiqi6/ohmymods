@@ -359,8 +359,9 @@ internal static class HeavyShieldShopShell
             for (int i = 0; i < sprites.Length; i++)
             {
                 var child = new GameObject("shield_shop_" + names[i]); child.transform.SetParent(_object.transform, false);
+                child.transform.localPosition = new Vector3(0f, 0f, -0.001f * i);
                 var renderer = child.AddComponent<SpriteRenderer>(); renderer.sprite = sprites[i];
-                renderer.sortingOrder = nativeRenderer.sortingOrder + i - 2; renderer.sortingLayerID = nativeRenderer.sortingLayerID;
+                renderer.sortingOrder = nativeRenderer.sortingOrder; renderer.sortingLayerID = nativeRenderer.sortingLayerID;
                 if (nativeRenderer.sharedMaterial != null) renderer.sharedMaterial = nativeRenderer.sharedMaterial;
                 _renderers[i] = renderer;
             }
@@ -417,11 +418,12 @@ internal static class HeavyShieldShopShell
             {
                 var child = new GameObject(expansion ? "extra_seat_shield" : "purchase_shield");
                 child.transform.SetParent(point.Object.transform, false);
-                child.transform.localPosition = new Vector3(expansion ? (icon == 0 ? -.09f : .09f) : 0, expansion ? .95f : .4f, -.001f);
+                child.transform.localPosition = new Vector3(expansion ? (icon == 0 ? -.09f : .09f) : 0, expansion ? .95f : .4f, -.004f);
                 child.transform.localScale = expansion ? new Vector3(.22f, .22f, 1) : new Vector3(.35f, .35f, 1);
                 var renderer = child.AddComponent<SpriteRenderer>(); renderer.sprite = shield;
                 renderer.flipX = point.Payment.Side == HeavyShieldQuota.Side.Right;
-                renderer.sortingLayerID = _renderers[3].sortingLayerID; renderer.sortingOrder = _renderers[3].sortingOrder + 1;
+                // Keep icons in the shop's sorting band to avoid depth clipping by the monarch's halo.
+                renderer.sortingLayerID = _renderers[3].sortingLayerID; renderer.sortingOrder = _renderers[3].sortingOrder;
                 renderer.sharedMaterial = _renderers[3].sharedMaterial;
             }
     }

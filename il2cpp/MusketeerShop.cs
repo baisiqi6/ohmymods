@@ -1251,10 +1251,10 @@ internal static partial class MusketeerShop
 #if IL2CPP
         if (!Il2CppFastRead.IsLive(_renderer) || !IsRackGun(gun)) return false;
         layer = Il2CppFastRead.RendererSortingLayerID(_renderer);
-        order = Math.Min(32767, Il2CppFastRead.RendererSortingOrder(_renderer) + 1);
+        order = Il2CppFastRead.RendererSortingOrder(_renderer);
 #else
         if (_renderer == null || !IsRackGun(gun)) return false;
-        layer = _renderer.sortingLayerID; order = Math.Min(32767, _renderer.sortingOrder + 1);
+        layer = _renderer.sortingLayerID; order = _renderer.sortingOrder;
 #endif
         return true;
     }
