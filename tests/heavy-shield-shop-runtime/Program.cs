@@ -7,7 +7,7 @@ internal static class Program
     private static int _checks;
     private static void Check(bool value, string name) { _checks++; if (!value) throw new Exception("FAIL " + name); }
     private static void Next() { Time.frameCount++; Time.unscaledTime += .6f; Time.time += .6f; }
-    private static void Setup(bool mold = false, bool greek = false)
+    private static SpriteRenderer Setup(bool mold = false, bool greek = false, int sortingOrder = 0, int sortingLayerID = 0)
     {
         Check(CustomShopStocks.Shield.ReleaseAll(), "test world returns exact prior stock fields before reset");
         ModConfig.HeavyShieldEnabled.Value = ModConfig.Enabled.Value = true;
@@ -38,8 +38,13 @@ internal static class Program
         Managers.Inst.pools = new GameObject("Pools").AddComponent<PoolManager>(); Managers.Inst.pools.BowPool = pool;
         var native = new GameObject("NativeBowShop"); native.transform.SetParent(layer.transform, false); native.transform.position = new(8, .875f, 0);
         var shop = native.AddComponent<PayableShop>(); native.AddComponent<ShopTag>().type = PayableShop.ShopType.Bow;
-        native.AddComponent<SpriteRenderer>().sprite = new Sprite { pivot = Vector2.zero }; Managers.Inst.payables.Items.Add(shop);
+        var nativeRenderer = native.AddComponent<SpriteRenderer>();
+        nativeRenderer.sprite = new Sprite { pivot = Vector2.zero };
+        nativeRenderer.sortingOrder = sortingOrder;
+        nativeRenderer.sortingLayerID = sortingLayerID;
+        Managers.Inst.payables.Items.Add(shop);
         HeavyShieldShopShell.Tick(true);
+        return nativeRenderer;
     }
     private static PayableComponent Point(HeavyShieldPurchaseKind kind)
         => Managers.Inst.payables.Items.Single(p => p.gameObject.name == "shield_pay_" + kind);
@@ -212,7 +217,7 @@ internal static class Program
         {
             ForeignWorldDuringRestore(); InterruptedWithdrawal(); StockRelocation(); BambooLightRegression();
             NativeLightRegression(); FixedPricesAndReadonly(); GemPhases(); Cancellation(); InvalidReceipts();
-            MoreTests(); VisualBorrowing(); BilateralPresentation(); FailedStartedTests(); EgyptianShopPlacement();
+            MoreTests(); VisualBorrowing(); BilateralPresentation(); LayerSortingMatchesNativeBand(); FailedStartedTests(); EgyptianShopPlacement();
 #if ANDROID
             AndroidSharedPixelConsumer();
 #endif
@@ -482,6 +487,44 @@ internal static class Program
             var owned = shieldChildren[0].gameObject.GetComponent<SpriteRenderer>();
             Check(owned.flipX == right && owned.sprite.texture.width == 19, "paid shield direction follows purchased career side");
             Check(!Point(right ? HeavyShieldPurchaseKind.ShieldLeft : HeavyShieldPurchaseKind.ShieldRight).Owner.CanPay(P1), "opposite rack cannot create a second pending paid shield");
+        }
+    }
+    private static void LayerSortingMatchesNativeBand()
+    {
+        var points = new[] {
+            (HeavyShieldPurchaseKind.ShieldLeft, "purchase_shield", 1),
+            (HeavyShieldPurchaseKind.ShieldRight, "purchase_shield", 1),
+            (HeavyShieldPurchaseKind.ExtraLeft, "extra_seat_shield", 2),
+            (HeavyShieldPurchaseKind.ExtraRight, "extra_seat_shield", 2)
+        };
+        foreach (bool greek in new[] { false, true })
+        foreach (int order in new[] { 0, 5 })
+        {
+            var nativeRenderer = Setup(true, greek, sortingOrder: order, sortingLayerID: 17);
+            string context = $"{(greek ? "V2" : "legacy")} shop, native order {order}";
+            var renderers = (SpriteRenderer[])typeof(HeavyShieldShopShell).GetField("_renderers", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+            Check(renderers.Length == 4, $"{context}: four shop layers");
+            // V2 stores the layers as rear, state, merchant, front.
+            float[] expectedZ = greek ? new[] { 0f, -.002f, -.003f, -.001f } : new[] { 0f, -.001f, -.002f, -.003f };
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var renderer = renderers[i];
+                Check(renderer.sortingOrder == nativeRenderer.sortingOrder && renderer.sortingLayerID == nativeRenderer.sortingLayerID,
+                    $"{context}: layer {i} matches native sorting");
+                Check(renderer.transform.localPosition.z == expectedZ[i], $"{context}: layer {i} local Z");
+            }
+            foreach (var (kind, iconName, count) in points)
+            {
+                var icons = Point(kind).transform.children.Where(t => t.gameObject.name == iconName).ToArray();
+                Check(icons.Length == count, $"{context}: {kind} icon count");
+                foreach (var icon in icons)
+                {
+                    var renderer = icon.gameObject.GetComponent<SpriteRenderer>();
+                    Check(renderer != null && renderer.sortingOrder == nativeRenderer.sortingOrder && renderer.sortingLayerID == nativeRenderer.sortingLayerID,
+                        $"{context}: {kind} icon matches native sorting");
+                    Check(icon.localPosition.z == -.004f, $"{context}: {kind} icon local Z");
+                }
+            }
         }
     }
     private static HeavyShieldShopPayment PaymentFor(HeavyShieldPurchaseKind kind)

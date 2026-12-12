@@ -458,7 +458,7 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
         { reason = "ground/visual bounds"; return false; }
         if (!HeroShopPlacementNative.Find(managers.payables, left, right, halfWidth, out float x))
         { reason = "no independent shop plot within intact borders"; return false; }
-        position = new Vector3(x, y, reference.transform.position.z);
+        position = new Vector3(x, y, reference.transform.position.z - 0.001f);
         reason = "ready; independent native-exclusion plot";
         return true;
     }
@@ -476,7 +476,8 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
         SpriteRenderer renderer = _entry.AddComponent<SpriteRenderer>();
         renderer.sprite = PalaceEntryArt.GetSprite();
         renderer.sortingLayerID = reference.sortingLayerID;
-        renderer.sortingOrder = reference.sortingOrder + 1;
+        // Keep the native building's sorting order to avoid depth clipping by the monarch's halo.
+        renderer.sortingOrder = reference.sortingOrder;
         renderer.sharedMaterial = reference.sharedMaterial;
         renderer.color = Color.white;
         _entry.AddComponent<CRPCStamp>();
