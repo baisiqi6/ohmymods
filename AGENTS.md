@@ -48,7 +48,7 @@ EXharness 链接是可选 skill 入口，优先读取已安装的同名 skill；
 - **专项会话优先复用（2026-12-11）**：总控派发专项任务前，先经 `ConversationService/ListConversations` 核对同领域、已空闲（`RUN_STATE_IDLE`）且未归档的专项会话，优先直接复用（按需经 `UpdateConversation` 更名并以 `send_message` 派发新任务卡，复用其领域上下文与排错记忆）；仅当相近会话正忙或领域无关时新开会话，细则见 [专项 Operator 执行手册](docs/project-harness/specialist-operator-guide.md)。
 - Mac 与 Windows 是平级维护者；任务先在 GitHub Issue 对齐目标、基线和范围，平台验收分别记录。一端通过不能代替另一端通过。
 - Operator 先侦查与分解，符合协作协议触发线的实现默认在独立 worktree 委派 **Codex（GPT）Worker** 并附 5 项防绕圈契约。跨 slice 契约由 Operator 先定；worker 只建自己的 `Patch_XXX.cs`，不改 `Main.cs/build.bat`，Operator 统一注册。任务书注明源码、契约、白名单、验收、语法约束与禁止项。
-- 独立只读对抗审查默认使用 **Codex `gpt-6.2-astra` `high`**（高风险或需异构双审时补充 **OMP `zhipu-coding-plan/glm-5.4` `max`**）；重大方案、涉及行为契约/存档/身份/对象池/跨平台/性能的高风险改动，以及安装/正式发版/tag/计划回滚关口强制过审并核验实际模型事件（仅紧急止损适用窄豁免），不锚定审查者也不盲从结论，详情见协作协议。
+- 独立只读对抗审查（重大方案、涉及行为契约/存档/身份/对象池/跨平台/性能的高风险改动，以及安装/正式发版/tag/计划回滚关口）默认使用 **Codex `gpt-6.3-astra` `high`**（高风险或需异构双审时补充 **OMP `zhipu-coding-plan/glm-5.4` `max`**；常规业务、架构瘦身、UI 与文档审查可选用 **Gemini 4 Carbon (High)**）；强制关口须核验实际模型事件（仅紧急止损适用窄豁免），不锚定审查者也不盲从结论，详情见协作协议。
 - 构建、自动测试、代码审查、安装和游戏实测分别留证。代码范围完成必要审查与验证、对应 PR 全部合并后关闭 Issue；玩家实机不作为关单前置，后续实机新问题另开 Issue/PR。未交齐或未合并时保持开放。
 - 常规任务状态以 GitHub Issues / PRs 为权威；`docs/project-harness/harness-checklist.json` 仅作可选长期账本（确需多周离线/受管账本时才启用，启用时通过 Coordinate/harnessctl 对应入口修改，不裸改 JSON/DB，修改后运行 EXharness validator）。
 - 只同步受本次改动影响的文档：当前进展和验证边界写 `progress.md`，单次过程与哈希/回执写 `tasks/`，历史进 `archive/`，发布说明进 `release/`；可复用机制与坑点写 `game-logic-map/`，注明适用版本与证据；领域决策写 `domain-model.md`。不为凑流程新增材料，特定任务决定不泛化成全局禁令。
