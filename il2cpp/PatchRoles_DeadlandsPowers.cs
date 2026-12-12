@@ -22,7 +22,7 @@ namespace KingdomEnhancedMod;
 
 /// <summary>
 /// 死地骑士强化：死地风格（style==1）骑士及其随从（_knight 指向合格骑士，按队籍）
-/// 攻击节奏 ×2、移动 ×1.5；独立弩手（_knight==null）不受影响。
+/// 攻击节奏 ×2、移动最高 ×1.5；独立弩手（_knight==null）不受影响。
 /// 全部写入为每调用临时作用域（Harmony __state）或有界动画加速（注入观察者组件），
 /// 无持久字段污染。玩法钩子门控 配置开 + 世界权威；恢复路径不受配置门。
 /// 细节/限制见 DEADLANDS-RESULT.md。
@@ -569,9 +569,10 @@ public static partial class PatchRoles_DeadlandsPowers
         internal readonly IntPtr MoverPtr;
         internal readonly float GoalSpeed;
         internal readonly float MoveSpeed;
+        internal readonly float Scale;
         internal readonly Mover.GoalMode GoalMode;
-        internal MoverBoost(bool applied, IntPtr moverPtr, float goalSpeed, float moveSpeed, Mover.GoalMode goalMode)
-        { Applied = applied; MoverPtr = moverPtr; GoalSpeed = goalSpeed; MoveSpeed = moveSpeed; GoalMode = goalMode; }
+        internal MoverBoost(bool applied, IntPtr moverPtr, float goalSpeed, float moveSpeed, Mover.GoalMode goalMode, float scale)
+        { Applied = applied; MoverPtr = moverPtr; GoalSpeed = goalSpeed; MoveSpeed = moveSpeed; GoalMode = goalMode; Scale = scale; }
     }
 
     internal readonly struct ShootBoost
@@ -905,7 +906,7 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
 }
 
 // ============================================================
-// Mover.Update prefix+finalizer：合格注册单位移动 ×1.5（__state 作用域）。
+// Mover.Update prefix+finalizer：合格注册单位移动最高 ×1.5（__state 作用域）。
 // 恢复条件：_goalSpeed 仍等于提升值（goal-reached 回调 SetGoal/SetSpeed 新值
 // 不被覆盖）；goalMode 变化（SetSpeed→Off）时不除回 _moveSpeed。
 // _multiplier 原生 buff 乘法天然复合，无漂移。
@@ -913,6 +914,26 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
 
 public static partial class PatchRoles_DeadlandsPowers
 {
+    internal static float ComputeFollowerMoveScale(float moverX, float goalX, float goalScaleX,
+        float goalOffset, Mover.OffsetMode offsetMode, Mover.GoalMode goalMode)
+    {
+        if (goalMode != Mover.GoalMode.Object) return MoveScale;
+
+        float targetX = offsetMode switch
+        {
+            Mover.OffsetMode.Formation => goalX + goalOffset * goalScaleX,
+            Mover.OffsetMode.Strict => goalX + goalOffset,
+            Mover.OffsetMode.Distance => Math.Clamp(moverX, MathF.Min(goalX - goalOffset, goalX + goalOffset),
+                MathF.Max(goalX - goalOffset, goalX + goalOffset)),
+            _ => goalX
+        };
+        float dist = MathF.Abs(moverX - targetX);
+        if (float.IsNaN(dist)) return MoveScale;
+        // Near the formation slot, native walking and coasting stay below the
+        // Animator's Speed=1 switch. Restore the full boost as the follower falls behind.
+        return 1f + (MoveScale - 1f) * Math.Clamp((dist - 0.25f) / 0.50f, 0f, 1f);
+    }
+
     internal static void BeforeMoverUpdate(ref MoverBoost __state, Mover __instance)
     {
         __state = default;
@@ -930,6 +951,8 @@ public static partial class PatchRoles_DeadlandsPowers
                 knight = unit.Archer._knight;
             }
             if (!PatchRoles_DeadlandsPowers.IsDeadlandsKnightOnUpdate(knight)) return;
+            bool isFollower = ReferenceEquals(unit.Knight, null) && !ReferenceEquals(unit.Archer, null);
+            Mover.GoalMode goalMode = Il2CppFastRead.MoverGoalMode(__instance);
 #else
             if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
             if (unit.Knight != null)
@@ -941,15 +964,31 @@ public static partial class PatchRoles_DeadlandsPowers
             {
                 return;
             }
+            bool isFollower = unit.Knight == null && unit.Archer != null;
+            Mover.GoalMode goalMode = __instance.goalMode;
 #endif
-            __state = new PatchRoles_DeadlandsPowers.MoverBoost(true, __instance.Pointer,
+            float goalSpeed = __instance._goalSpeed;
+            float scale = MoveScale;
+            if (isFollower && goalMode == Mover.GoalMode.Object && goalSpeed > 0f)
+            {
+                GameObject goal = __instance._goalObject;
 #if IL2CPP
-                __instance._goalSpeed, __instance._moveSpeed, Il2CppFastRead.MoverGoalMode(__instance));
+                if (Il2CppFastRead.IsLive(goal))
+                    scale = ComputeFollowerMoveScale(Il2CppFastRead.ComponentPosition(__instance).x,
+                        Il2CppFastRead.GameObjectPosition(goal).x, Il2CppFastRead.GameObjectLocalScale(goal).x,
+                        __instance._goalOffset, __instance._goalOffsetMode, goalMode);
 #else
-                __instance._goalSpeed, __instance._moveSpeed, __instance.goalMode);
+                if (goal != null)
+                    scale = ComputeFollowerMoveScale(__instance.transform.position.x, goal.transform.position.x,
+                        goal.transform.localScale.x, __instance._goalOffset, __instance._goalOffsetMode, goalMode);
 #endif
-            __instance._goalSpeed *= PatchRoles_DeadlandsPowers.MoveScale;
-            __instance._moveSpeed *= PatchRoles_DeadlandsPowers.MoveScale;
+            }
+            if (scale <= 1f) return;
+
+            float moveSpeed = __instance._moveSpeed;
+            __state = new MoverBoost(true, __instance.Pointer, goalSpeed, moveSpeed, goalMode, scale);
+            __instance._goalSpeed = goalSpeed * scale;
+            __instance._moveSpeed = moveSpeed * scale;
         }
         catch (Exception e)
         {
@@ -967,7 +1006,7 @@ public static partial class PatchRoles_DeadlandsPowers
 #else
             if (__instance == null || __instance.Pointer != __state.MoverPtr) return;
 #endif
-            if (__instance._goalSpeed != __state.GoalSpeed * PatchRoles_DeadlandsPowers.MoveScale)
+            if (__instance._goalSpeed != __state.GoalSpeed * __state.Scale)
                 return; // 回调写了新目标速度：两个原值都不碰
             __instance._goalSpeed = __state.GoalSpeed;
 #if IL2CPP
@@ -975,8 +1014,8 @@ public static partial class PatchRoles_DeadlandsPowers
 #else
             if (__instance.goalMode == __state.GoalMode)
 #endif
-                __instance._moveSpeed /= PatchRoles_DeadlandsPowers.MoveScale;
-            else if (__instance._moveSpeed == __state.MoveSpeed * PatchRoles_DeadlandsPowers.MoveScale)
+                __instance._moveSpeed /= __state.Scale;
+            else if (__instance._moveSpeed == __state.MoveSpeed * __state.Scale)
                 __instance._moveSpeed = __state.MoveSpeed;
             // Missing goal objects switch goalMode to Off without writing speed.
             // Restore that unchanged temporary value, preserving distinct callback writes.

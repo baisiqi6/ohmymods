@@ -31,6 +31,16 @@ namespace UnityEngine
         public string name = string.Empty;
         public bool Destroyed;
 
+        public static bool operator ==(Object left, Object right)
+        {
+            if (ReferenceEquals(left, null)) return ReferenceEquals(right, null) || right.Destroyed;
+            if (ReferenceEquals(right, null)) return left.Destroyed;
+            return left._pointer == right._pointer;
+        }
+        public static bool operator !=(Object left, Object right) => !(left == right);
+        public override bool Equals(object other) => other is Object obj && this == obj;
+        public override int GetHashCode() => _pointer.GetHashCode();
+
         internal static readonly List<Object> DestroyCalls = new List<Object>();
         internal static Object FailInstantiateFor;
 
@@ -509,6 +519,7 @@ namespace UnityEngine
         internal static readonly List<string> BulkLoads = new();
         /// <summary>FindObjectsOfTypeAll 命中集（测试登记控制器等）。</summary>
         internal static readonly List<Object> FindAllRegistry = new List<Object>();
+        internal static int FindAllCalls;
 
         public static T Load<T>(string path) where T : Object
             => LoadRegistry.TryGetValue(path, out Object asset) ? asset as T : null;
@@ -525,6 +536,7 @@ namespace UnityEngine
 
         public static T[] FindObjectsOfTypeAll<T>() where T : Object
         {
+            FindAllCalls++;
             List<T> found = new List<T>();
             for (int i = 0; i < FindAllRegistry.Count; i++)
                 if (FindAllRegistry[i] is T match) found.Add(match);
@@ -537,6 +549,7 @@ namespace UnityEngine
             LoadRegistry.Clear();
             BulkLoads.Clear();
             FindAllRegistry.Clear();
+            FindAllCalls = 0;
         }
     }
 

@@ -68,6 +68,9 @@ public class Pool : Behaviour
     public GameObject prefab;
     public bool sync;
     public short syncID;
+    public int preload, capacity, _cycleIndex;
+    public bool expendable;
+    public Il2CppSystem.Collections.Generic.List<GameObject> _cycledCache;
 
     private static readonly List<Pool> Registered = new List<Pool>();
 
@@ -89,10 +92,13 @@ public class PoolManager : Behaviour
         new Il2CppSystem.Collections.Generic.List<Pool>();
     public Il2CppSystem.Collections.Generic.Dictionary<string, Pool> cachedNamePoolPairs =
         new Il2CppSystem.Collections.Generic.Dictionary<string, Pool>();
-    public Il2CppSystem.Collections.Generic.Dictionary<short, Pool> cachedSyncIdPoolPairs =
-        new Il2CppSystem.Collections.Generic.Dictionary<short, Pool>();
+    public Il2CppSystem.Collections.Generic.Dictionary<int, Pool> cachedSyncIdPoolPairs =
+        new Il2CppSystem.Collections.Generic.Dictionary<int, Pool>();
 
     public int CreatePoolCalls;
+
+    public Pool GetPoolByPrefabName(string name)
+        => cachedNamePoolPairs.TryGetValue(name, out Pool pool) ? pool : null;
 
     public Pool CreatePoolFor(GameObject prefab)
     {
@@ -289,9 +295,12 @@ public class BiomeHolder
 
 public static class Resources
 {
+    public static bool SkipExactTools;
+    public static int ToolBulkLoads;
+
     public static T Load<T>(string path) where T : UnityEngine.Object
     {
-        if (typeof(T) != typeof(GameObject)) return null;
+        if (SkipExactTools || typeof(T) != typeof(GameObject)) return null;
         foreach (var tool in Sim.Tools)
             if (path == "Prefabs/Objects/" + tool.gameObject.name) return tool.gameObject as T;
         return null;
@@ -301,6 +310,7 @@ public static class Resources
     {
         if (path == "Prefabs/Objects" && typeof(T) == typeof(DroppableTool))
         {
+            ToolBulkLoads++;
             T[] items = new T[Sim.Tools.Count];
             for (int i = 0; i < Sim.Tools.Count; i++) items[i] = (T)(object)Sim.Tools[i];
             return new Il2CppArrayBase<T>(items);
@@ -350,6 +360,8 @@ public static class Sim
         PendingDestroys.Clear();
         OnDestroyFaults.Clear();
         Tools.Clear();
+        Resources.SkipExactTools = false;
+        Resources.ToolBulkLoads = 0;
         DestroyCalls = 0;
         DestroyFault = null;
         UnityEngine.Time.unscaledTime = 0f;

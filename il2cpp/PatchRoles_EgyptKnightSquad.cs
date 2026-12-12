@@ -1,8 +1,16 @@
-using System;
 #if (BIE && !ANDROID) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
+#define EGYPT_SQUAD_RUNTIME
+#endif
+#if !BIE && !ANDROID && !IL2CPP
+#define EGYPT_SQUAD_POOL_TESTS
+#endif
+using System;
+#if EGYPT_SQUAD_RUNTIME
 using System.Collections.Generic;
 using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
+#endif
+#if EGYPT_SQUAD_RUNTIME || EGYPT_SQUAD_POOL_TESTS
 using UnityEngine;
 #endif
 
@@ -144,7 +152,7 @@ internal static class EgyptKnightSquadPolicy
     }
 }
 
-#if (BIE && !ANDROID) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
+#if EGYPT_SQUAD_RUNTIME
 internal sealed class EgyptKnightEscortGhostHolder : MonoBehaviour
 {
     public EgyptKnightEscortGhostHolder(IntPtr pointer) : base(pointer) { }
@@ -157,11 +165,14 @@ internal sealed class EgyptKnightEscortGhostHolder : MonoBehaviour
 
     public void LateUpdate() => PatchRoles_EgyptKnightSquad.MaintainAllEscortScales();
 }
+#endif
 
-internal static class PatchRoles_EgyptKnightSquad
+#if EGYPT_SQUAD_RUNTIME || EGYPT_SQUAD_POOL_TESTS
+internal static partial class PatchRoles_EgyptKnightSquad
 {
     private const string SourceName = "Anubis_Warrior_egypt";
     private const short EscortSyncId = 30140;
+#if EGYPT_SQUAD_RUNTIME
     private const float GoalInterval = 0.2f;
     private const float GoalDrift = 0.6f;
     private const float SlotTolerance = 0.45f;
@@ -226,13 +237,15 @@ internal static class PatchRoles_EgyptKnightSquad
     private static readonly Dictionary<IntPtr, Escort> Escorts = new();
     private static readonly List<Escort> UnloadScratch = new();
     private static readonly List<IntPtr> StaleKnights = new();
-    private static WarriorGhostLeader _source;
-    private static GameObject _template;
     private static GameObject _ghostHolderObj;
     private static IGhostHolder _ghostHolder;
-    private static bool _searchedResources, _searchedEgyptBiome, _loggedMissing, _loggedFailure;
+    private static bool _loggedFailure;
     private static bool _unloading;
     private static int _poolFastSpawnDepth;
+#endif
+    private static WarriorGhostLeader _source;
+    private static GameObject _template;
+    private static bool _searchedResources, _searchedEgyptBiome, _loggedMissing;
 
     internal static bool EnsurePools()
     {
@@ -242,14 +255,24 @@ internal static class PatchRoles_EgyptKnightSquad
             if (pm == null || pm.cachedSyncIdPoolPairs == null || pm.cachedNamePoolPairs == null
                 || pm.cachedPools == null) return false;
 
+#if KTC_GAME_248 || KTC_GAME_250 || EGYPT_SQUAD_POOL_TESTS
+            if (_source == null)
+            {
+                // Unload can leave the persistent template intact while evicting its source.
+                if (!ReferenceEquals(_source, null))
+                    _searchedResources = _searchedEgyptBiome = false;
+                _source = ResolveSourceAnubisPrefab();
+            }
+            if (_source == null) return false;
+#endif
             if (_template == null)
             {
-                _source = ResolveSourceAnubisPrefab();
+                if (_source == null) _source = ResolveSourceAnubisPrefab();
                 if (_source == null) return false;
                 _template = CreateInactiveTemplate(_source.gameObject);
             }
 
-#if KTC_GAME_248 || KTC_GAME_250
+#if KTC_GAME_248 || KTC_GAME_250 || EGYPT_SQUAD_POOL_TESTS
             GameObject spawnFx = _source._spawnEffectPrefab;
             GameObject despawnFx = _source._deSpawnEffectPrefab;
             if (!EnsureEffectPool(pm, spawnFx, 30141)
@@ -287,12 +310,14 @@ internal static class PatchRoles_EgyptKnightSquad
             if (biome == null && paths != null && egypt < paths.Length && !string.IsNullOrEmpty(paths[egypt]))
                 biome = Resources.Load<BiomeData>(paths[egypt]);
             _searchedEgyptBiome = biome != null;
-            var swaps = biome?.swapData?.prefabSwapPool;
+            var swapData = biome != null ? biome.swapData : null;
+            var swaps = swapData != null ? swapData.prefabSwapPool : null;
             for (int i = 0; swaps != null && i < swaps.Count; i++)
             {
                 var swap = swaps[i];
                 if (swap == null) continue;
-                var match = FindSource(swap.swap) ?? FindSource(swap.original);
+                var match = FindSource(swap.swap);
+                if (match == null) match = FindSource(swap.original);
                 if (match != null) return match;
             }
         }
@@ -342,13 +367,14 @@ internal static class PatchRoles_EgyptKnightSquad
         finally { UnityEngine.Object.Destroy(container); }
     }
 
-#if KTC_GAME_248 || KTC_GAME_250
+#if KTC_GAME_248 || KTC_GAME_250 || EGYPT_SQUAD_POOL_TESTS
     private static bool EnsureEffectPool(PoolManager pm, GameObject prefab, short syncId)
         => prefab == null || Pool.GetPoolFromPrefabAsset(prefab) != null || pm.GetPoolByPrefabName(prefab.name) != null
             || PatchRoles_Castle.EnsureEgyptKnightSquadPool(
                 prefab, syncId, EgyptKnightSquadPolicy.InitialPoolCapacity, expendable: true) != null;
 #endif
 
+#if EGYPT_SQUAD_RUNTIME
     private static void BeforeEscortPoolSpawn(Pool pool)
     {
         if (pool.syncID != EscortSyncId || pool.prefab != _template) return;
@@ -1142,5 +1168,6 @@ internal static class PatchRoles_EgyptKnightSquad
         [HarmonyPostfix]
         private static void EscortUpdate(WarriorGhostLeader __instance) => UpdateEscort(__instance);
     }
+#endif
 }
 #endif

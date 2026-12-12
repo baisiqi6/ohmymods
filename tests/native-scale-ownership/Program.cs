@@ -5,7 +5,7 @@ using UnityEngine;
 using KingdomEnhancedMod;
 using Scope=KingdomEnhancedMod.GreekScaleScope;
 
-static class Tests
+static partial class Tests
 {
  const BindingFlags Static=BindingFlags.Static|BindingFlags.NonPublic;
  const BindingFlags Instance=BindingFlags.Instance|BindingFlags.NonPublic;
@@ -22,6 +22,8 @@ static class Tests
   typeof(ScaleRegistryHolder).GetField("_nextCreationRetryFrame",Static).SetValue(null,0);
   GameObject.HolderCreates=GameObject.HolderFailures=GameObject.HolderNullResults=0;
   ((IDictionary)Field(typeof(PatchRoles_KnightStyle),"States")).Clear();
+  ((IDictionary)Field(typeof(PatchRoles_KnightStyle),"StatesByKnightPointer")).Clear();
+  ResetKnightAssets();
   var names=(string[])Field(typeof(PatchRoles_KnightStyle),"SoldierControllerNames");
   var controllers=(RuntimeAnimatorController[])Field(typeof(PatchRoles_KnightStyle),"SoldierControllers");
   for(int i=0;i<controllers.Length;i++)controllers[i]=new(){name=names[i]};
@@ -97,6 +99,7 @@ static class Tests
   Case("true crossbow marker early return retains its scale/package",()=>{var a=Follower(0);a.Marker=true;Register(a._mover,1.15f);int n=a.transform.Writes;Convert(a);Equal(n,a.transform.Writes,"marker untouched");Equal(0,PatchRoles_Crossbowman.RestoreCalls,"markerpackage not dismantled");Equal(1.15f,a.transform.localScale.y,"marker scale retained");});
   Case("pool new-life Convert removes old med target while same-life hide keeps it",()=>{var a=Follower(0);Convert(a);a.gameObject.activeInHierarchy=false;NoLateWrite(a._mover,()=>{});a.gameObject.activeInHierarchy=true;a._knight=null;Convert(a,true);NativeReset(a._mover);Scope.MaintainRegisteredY();Equal(1,a.transform.localScale.y,"new plainlife no old target");});
   Case("after warmup registered traversal allocates no managed collection storage",()=>{for(int i=0;i<200;i++)Register(Actor(),1.15f);for(int i=0;i<100;i++)Scope.MaintainRegisteredY();long before=GC.GetAllocatedBytesForCurrentThread();for(int i=0;i<1000;i++)Scope.MaintainRegisteredY();long bytes=GC.GetAllocatedBytesForCurrentThread()-before;True(bytes==0,"managed stub traversal allocated "+bytes+" bytes");});
+  RunKnightAssetTests();
   string summary=JsonSerializer.Serialize(new{scope="three complete production files directly linked; native boundaries are managed stubs",checks,cases=results.Count,results},new JsonSerializerOptions{WriteIndented=true});Console.WriteLine(summary);
   if(results.Any(r=>r.GetType().GetProperty("status").GetValue(r)?.ToString()=="FAIL"))Environment.Exit(1);
  }

@@ -54,6 +54,12 @@ namespace KingdomEnhancedMod
 {
     using BepInEx.Configuration;
 
+    internal static class PatchWorld_FarmCats
+    {
+        internal const string EgyptCatName = "Cat_egypt";
+        internal static void EnsureCatPools(Func<UnityEngine.GameObject, Pool> registerPool) { }
+    }
+
     public static class ModConfig
     {
         public static ConfigEntry<bool> Enabled = new ConfigEntry<bool>(true);

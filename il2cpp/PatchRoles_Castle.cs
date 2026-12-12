@@ -731,14 +731,27 @@ public static class PatchRoles_Castle
         DroppableTool direct = prefab != null ? prefab.GetComponent<DroppableTool>() : null;
         if (direct != null && direct.gameObject.name == name) return direct;
 
-        _allToolsCache ??= Resources.LoadAll<DroppableTool>(directory);
+        if (_allToolsCache != null)
+        {
+            DroppableTool cached = FindCachedDroppableTool(name);
+            if (cached != null) return cached;
+        }
+        _allToolsCache = Resources.LoadAll<DroppableTool>(directory);
+        DroppableTool loaded = FindCachedDroppableTool(name);
+        if (loaded != null) return loaded;
+
+        int count = _allToolsCache != null ? _allToolsCache.Length : 0;
+        KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Roles] LoadDroppableTool: " + name + " not found in " + count + " tools");
+        return null;
+    }
+
+    private static DroppableTool FindCachedDroppableTool(string name)
+    {
         for (int i = 0; _allToolsCache != null && i < _allToolsCache.Length; i++)
         {
             var t = _allToolsCache[i];
             if (t != null && t.gameObject.name == name) return t;
         }
-        int count = _allToolsCache != null ? _allToolsCache.Length : 0;
-        KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Roles] LoadDroppableTool: " + name + " not found in " + count + " tools");
         return null;
     }
 }
