@@ -34,6 +34,7 @@ static class Program
             TaxCollectionResetHook(false);
             GameObject.Created.Clear();
             Managers.Inst = M;
+            BiomeData.Current = null;
             BankAssistantCoordinator.Banker = B;
             Array.Clear(Reserved);
             Placements.Clear();
@@ -97,11 +98,24 @@ static class Program
         }
         public int Active => Reserved.Count(x => x);
         public GameObject[] Visuals => GameObject.Created
-            .Where(o => o.GetComponent<SpriteRenderer>()?.sprite != null).ToArray();
+            .Where(o => o.name == "KEM_TaxCoinFlight" && o != null && o.GetComponent<SpriteRenderer>()?.sprite != null).ToArray();
     }
 
     static CitizenCandidate Candidate(long id, float x, float first)
         => new(id, x, 5, 5, 1, false, true, false, first);
+
+    private static (DroppableCurrency Prefab, SpriteRenderer Renderer, RuntimeAnimatorController Controller)
+        TaxCoinPrefab(string name, float scale)
+    {
+        var root = new GameObject(name);
+        var renderer = root.AddComponent<SpriteRenderer>();
+        renderer.sprite = new Sprite();
+        renderer.color = new Color(scale / 2f, 0.5f, 0.4f, 1f);
+        root.transform.localScale = new Vector3(scale, scale, scale);
+        var animator = root.AddComponent<Animator>();
+        animator.runtimeAnimatorController = new RuntimeAnimatorController();
+        return (root.AddComponent<DroppableCurrency>(), renderer, animator.runtimeAnimatorController);
+    }
 
     static int Main()
     {
@@ -651,6 +665,93 @@ static class Program
             e.M.director.IsNight = false;
             e.Until(() => c.wallet.Balance == 1 && e.B.Stash == 11, "cancelled boarding citizen collected without new wallet event");
             Eq(1, e.M.kingdom.RosterEnumerations, "still zero roster polling");
+        });
+
+        Test("tax flights inherit Greek and Egyptian prefab swaps and Shogun and Dead Lands animator swaps", () =>
+        {
+            foreach (string world in new[] { "Greece", "Egypt", "Shogun", "Dead Lands" })
+            {
+                var e = new Env();
+                e.Citizen(1);
+                var baseCoin = TaxCoinPrefab("Coin", 1f);
+                var worldCoin = TaxCoinPrefab(world, 1.25f);
+                e.M.currency = new CurrencyManager { Config = new CurrencyConfig { Prefab = baseCoin.Prefab } };
+                BiomeData.Current = new BiomeData();
+                bool prefabSwap = world is "Greece" or "Egypt";
+                if (prefabSwap)
+                    BiomeData.Current.swapData.prefabSwapPool.Add(new(baseCoin.Prefab.gameObject, worldCoin.Prefab.gameObject));
+                else
+                    BiomeData.Current.swapData.animatorSwapPool.Add(new(baseCoin.Controller, worldCoin.Controller));
+                e.Until(() => e.B.Stash == 1, world + " first transfer");
+
+                GameObject flight = e.Visuals.Single();
+                SpriteRenderer authored = prefabSwap ? worldCoin.Renderer : baseCoin.Renderer;
+                SpriteRenderer actual = flight.GetComponent<SpriteRenderer>();
+                Check(ReferenceEquals(actual.sharedMaterial, authored.sharedMaterial), world + " authored material");
+                Check(ReferenceEquals(actual.sprite, authored.sprite), world + " authored sprite");
+                Eq(authored.color, actual.color, world + " authored tint");
+                Eq(authored.transform.localScale.x, flight.transform.localScale.x, world + " authored scale");
+                Check(ReferenceEquals(flight.GetComponent<Animator>().runtimeAnimatorController, worldCoin.Controller),
+                    world + " authored animation");
+            }
+        });
+
+        Test("native tax coins start out of phase and both animation and flight freeze on pause", () =>
+        {
+            var e = new Env();
+            e.Citizen(1);
+            var coin = TaxCoinPrefab("Coin", 1f);
+            e.M.currency = new CurrencyManager { Config = new CurrencyConfig { Prefab = coin.Prefab } };
+            e.Until(() => e.B.Stash == 2, "two transfers");
+            var flights = e.Visuals.Where(f => f.activeSelf).ToArray();
+            Eq(2, flights.Length, "two concurrent tax flights");
+            var animators = flights.Select(f => f.GetComponent<Animator>()).ToArray();
+            Check(animators.All(a => a.StateHash == Animator.StringToHash("coin_spin") && a.Phase >= 0f && a.Phase < 1f),
+                "active nodes immediately start the spin state");
+            Check(animators[0].Phase != animators[1].Phase, "distinct phases");
+            Eq(1, e.M.currency.Reads, "same environment reuses the template");
+
+            var phase = animators[0].Phase;
+            var position = flights[0].transform.position;
+            Time.timeScale = 0f;
+            animators[0].AdvanceFrame(0.1f);
+            e.Frames(1);
+            Eq(phase, animators[0].Phase, "scaled Animator stays on the paused phase");
+            Eq(position.x, flights[0].transform.position.x, "trajectory stays on the paused frame");
+            Time.timeScale = 1f;
+            animators[0].AdvanceFrame(0.1f);
+            Check(phase != animators[0].Phase, "spin resumes on the next frame");
+        });
+
+        Test("tax flights refresh on scene and world changes and degrade safely without the native prefab", () =>
+        {
+            var e = new Env();
+            e.Citizen(1);
+            var coin = TaxCoinPrefab("Coin", 1f);
+            var replacement = TaxCoinPrefab("Coin_greece", 1.25f);
+            e.M.currency = new CurrencyManager { Config = new CurrencyConfig { Prefab = coin.Prefab } };
+            e.Until(() => e.B.Stash == 1, "first scene transfer");
+            GameObject oldFlight = e.Visuals.Single();
+
+            e.M.currency.Config.Prefab = replacement.Prefab;
+            e.M.world.gameLayer.gameObject.scene = new Scene(23);
+            e.Until(() => e.B.Stash == 2, "reloaded scene transfer");
+            Check(oldFlight == null, "old scene flight destroyed");
+            Check(ReferenceEquals(e.Visuals.Single().GetComponent<SpriteRenderer>().sprite, replacement.Renderer.sprite),
+                "reloaded scene resolves its new sprite");
+
+            e.M.world = new World();
+            var citizen = e.Citizen(1);
+            e.M.currency.Config.Prefab = null;
+            e.Until(() => e.B.Stash == 3, "new world transfer without original coin assets");
+            GameObject flight = e.Visuals.Single();
+            var renderer = flight.GetComponent<SpriteRenderer>();
+            Eq(new Rect(0f, 0f, 10f, 10f), renderer.sprite.Region, "fallback disk dimensions");
+            Eq(new Vector2(0.5f, 0f), renderer.sprite.NormalizedPivot, "bottom-centered fallback");
+            Check(ReferenceEquals(renderer.sharedMaterial, Actors[0].GetComponent<SpriteRenderer>().sharedMaterial),
+                "host material survives fallback");
+            Check(!flight.GetComponent<Animator>().enabled, "no controller leaves fallback sprite stable");
+            Eq(4, citizen.wallet.Balance, "one real coin still reaches the bank");
         });
 
         Console.WriteLine($"Tax collection: {_passed} passed, {_failed} failed");

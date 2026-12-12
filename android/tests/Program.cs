@@ -3480,7 +3480,7 @@ internal static class ArtifactChecks
         }
         CheckWorldEntityRegistryWiring(pe, reader, registry);
         foreach (string helper in new[] { "PatchHeroBannerFormation", "PatchCrossbowFormation", "CurrencyBagViewport", "MerchantSpeedPolicy",
-            "FarmMailboxPolicy", "FarmMailboxVisuals", "TaxCollectionRules",
+            "FarmMailboxPolicy", "FarmMailboxVisuals", "NativeCoinFlightVisual", "TaxCollectionRules",
             "CoinCourierCampaignAccess", "CoinCourierCoinFlight", "CoinCourierEconomy", "CoinCourierLeisureCoin",
             "CoinCourierPersistence", "CoinCourierPurse", "CoinCourierRules", "CoinCourierRuntime", "CoinCourierSaveCodec",
             "CoinCourierShop", "CoinCourierShopOwner", "CoinCourierTargeting", "CoinCourierVisuals" })
@@ -3533,6 +3533,16 @@ internal static class ArtifactChecks
         Checks.Check(!taxCoinFlight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(taxCoinFlight))
                 .Contains("UnityEngine.Shader::Find"),
             "Android TaxCoinFlight is linked and avoids the stripped Shader.Find ICall");
+        var nativeCoinFlight = FindType(reader, "KingdomEnhancedMod", "NativeCoinFlightVisual");
+        if (!nativeCoinFlight.IsNil)
+        {
+            var members = BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(nativeCoinFlight));
+            Checks.Check(!members.Contains("UnityEngine.Shader::Find")
+                && !members.Contains("UnityEngine.SpriteRenderer::set_flipY")
+                && !members.Contains("UnityEngine.SpriteRenderer::get_flipY")
+                && !members.Contains("UnityEngine.Animator::get_speed"),
+                "Android native coin flights avoid stripped shader, flipY and Animator speed ICalls");
+        }
         var bagViewport = FindType(reader, "KingdomEnhancedMod", "CurrencyBagViewport");
         if (!bagViewport.IsNil)
         {

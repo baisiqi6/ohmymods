@@ -21,22 +21,38 @@ namespace UnityEngine
     {
         private static long _next;
         public IntPtr Pointer { get; } = new(++_next);
+        public bool Destroyed { get; private set; }
+
         public static void Destroy(Object obj)
         {
-            if (obj is GameObject go) { go.SetActive(false); go.transform.SetParent(null, false); }
+            if (obj == null) return;
+            if (obj is GameObject go) go.DestroyContents();
+            obj.Destroyed = true;
         }
+
+        public static bool operator ==(Object a, Object b)
+        {
+            bool aNull = ReferenceEquals(a, null) || a.Destroyed;
+            bool bNull = ReferenceEquals(b, null) || b.Destroyed;
+            return aNull || bNull ? aNull && bNull : ReferenceEquals(a, b);
+        }
+
+        public static bool operator !=(Object a, Object b) => !(a == b);
+        public override bool Equals(object other) => ReferenceEquals(this, other);
+        public override int GetHashCode() => Pointer.GetHashCode();
     }
 
     public class Component : Object
     {
-        protected Component(GameObject root) { gameObject = root; }
-        public readonly GameObject gameObject;
+        protected Component(GameObject root = null) { gameObject = root; }
+        public GameObject gameObject { get; internal set; }
         public Transform transform => gameObject.transform;
     }
 
     public struct Vector3
     {
         public float x, y, z;
+        public static Vector3 one => new(1f, 1f, 1f);
         public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
         public static Vector3 operator +(Vector3 a, Vector3 b) => new(a.x + b.x, a.y + b.y, a.z + b.z);
         public static Vector3 Lerp(Vector3 a, Vector3 b, float t)
@@ -44,7 +60,17 @@ namespace UnityEngine
     }
 
     public record struct Vector2(float X, float Y);
-    public record struct Rect(float X, float Y, float Width, float Height);
+    public record struct Rect(float X, float Y, float Width, float Height)
+    {
+        public float x { get => X; set => X = value; }
+        public float y { get => Y; set => Y = value; }
+        public bool Contains(Vector2 point)
+            => point.X >= X && point.X < X + Width && point.Y >= Y && point.Y < Y + Height;
+    }
+    public record struct Color(float R, float G, float B, float A)
+    {
+        public static Color white => new(1f, 1f, 1f, 1f);
+    }
     public record struct Color32(byte R, byte G, byte B, byte A);
     public enum TextureFormat { RGBA32 }
     public enum FilterMode { Point }
@@ -53,7 +79,12 @@ namespace UnityEngine
 
     public class Texture2D : Object
     {
-        public Texture2D(int width, int height, TextureFormat format, bool mipmap) { }
+        public Texture2D(int width, int height, TextureFormat format, bool mipmap)
+        {
+            this.width = width;
+            this.height = height;
+        }
+        public readonly int width, height;
         public FilterMode filterMode;
         public TextureWrapMode wrapMode;
         public void SetPixels32(Color32[] pixels) { }
@@ -62,33 +93,82 @@ namespace UnityEngine
 
     public class Sprite : Object
     {
+        public Rect Region;
+        public Vector2 NormalizedPivot;
+        public float PixelsPerUnit;
+
         public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot, float ppu,
-            uint extrude, SpriteMeshType meshType) => new();
+            uint extrude, SpriteMeshType meshType)
+            => new() { Region = rect, NormalizedPivot = pivot, PixelsPerUnit = ppu };
     }
 
-    public class Shader : Object
-    {
-        public static Shader Find(string name) => new();
-    }
+    public class Shader : Object { }
 
     public class Material : Object
     {
         public Material(Shader shader) { }
     }
 
-    public class SpriteRenderer : Object
+    public class SpriteRenderer : Component
     {
         public Sprite sprite;
-        public Material sharedMaterial;
+        public Material sharedMaterial = new(null);
+        public Color color = Color.white;
+        public bool enabled = true;
         public int sortingLayerID, sortingOrder;
     }
 
-    public class Transform(GameObject owner) : Object
+    public enum AnimatorUpdateMode { Normal, UnscaledTime }
+    public enum AnimatorCullingMode { AlwaysAnimate, CullCompletely }
+    public class RuntimeAnimatorController : Object { }
+
+    public class Animator : Component
     {
-        public GameObject gameObject => owner;
+        public RuntimeAnimatorController runtimeAnimatorController;
+        public AnimatorUpdateMode updateMode;
+        public AnimatorCullingMode cullingMode;
+        public bool enabled;
+        public int StateHash, Layer;
+        public float Phase;
+        public static int StringToHash(string name) => StringComparer.Ordinal.GetHashCode(name);
+
+        public void Play(int state, int layer, float phase)
+        {
+            if (!gameObject.activeInHierarchy || !enabled || !gameObject.GetComponent<SpriteRenderer>().enabled)
+                throw new InvalidOperationException("Animator must start on the visible node");
+            gameObject.Events.Add("play");
+            StateHash = state;
+            Layer = layer;
+            Phase = phase;
+        }
+
+        public void Update(float delta)
+        {
+            if (delta != 0f || gameObject.Events[^1] != "play")
+                throw new InvalidOperationException("Expected zero-delta evaluation immediately after Play");
+            gameObject.Events.Add("update(0)");
+        }
+
+        public void AdvanceFrame(float unscaledDelta)
+        {
+            if (enabled && gameObject.activeInHierarchy)
+                Phase = (Phase + unscaledDelta * (updateMode == AnimatorUpdateMode.Normal ? Time.timeScale : 1f)) % 1f;
+        }
+    }
+
+    public class Transform(GameObject owner) : Component(owner)
+    {
         public Transform parent;
+        public Vector3 localScale = Vector3.one;
         public Vector3 position;
-        public void SetParent(Transform value, bool keepWorld) => parent = value;
+        public readonly List<Transform> Children = new();
+
+        public void SetParent(Transform value, bool keepWorld)
+        {
+            parent?.Children.Remove(this);
+            parent = value;
+            parent?.Children.Add(this);
+        }
     }
 
     public record struct Scene(int handle);
@@ -99,7 +179,9 @@ namespace UnityEngine
         private readonly Dictionary<Type, object> _components = new();
         public readonly Transform transform;
         public readonly string name;
-        public bool activeInHierarchy = true;
+        public readonly List<string> Events = new();
+        public bool activeSelf { get; private set; } = true;
+        public bool activeInHierarchy => activeSelf && (transform.parent == null || transform.parent.gameObject.activeInHierarchy);
         public Scene scene;
         public int ComponentReads;
 
@@ -109,15 +191,45 @@ namespace UnityEngine
             transform = new Transform(this);
             Created.Add(this);
         }
-        public void SetActive(bool value) => activeInHierarchy = value;
+        public void SetActive(bool value)
+        {
+            Events.Add(value ? "activate" : "deactivate");
+            activeSelf = value;
+        }
+
+        internal void DestroyContents()
+        {
+            SetActive(false);
+            foreach (Transform child in transform.Children.ToArray()) Destroy(child.gameObject);
+            foreach (object component in _components.Values)
+                if (component is Object obj) Destroy(obj);
+            transform.SetParent(null, false);
+            Destroy(transform);
+        }
         public T AddComponent<T>() where T : class, new() => Put(new T());
-        public T Put<T>(T value) where T : class { _components[typeof(T)] = value; return value; }
+        public T Put<T>(T value) where T : class
+        {
+            _components[typeof(T)] = value;
+            if (value is Component component) component.gameObject = this;
+            return value;
+        }
         public T GetComponent<T>() where T : class
         {
             ComponentReads++;
             return _components.TryGetValue(typeof(T), out object component) ? (T)component : null;
         }
-        public T GetComponentInChildren<T>() where T : class => GetComponent<T>();
+        public T GetComponentInChildren<T>() where T : class
+        {
+            T component = GetComponent<T>();
+            if (component != null) return component;
+            foreach (Transform child in transform.Children)
+            {
+                if (!child.gameObject.activeSelf) continue;
+                component = child.gameObject.GetComponentInChildren<T>();
+                if (component != null) return component;
+            }
+            return null;
+        }
     }
 
     public static class Time
@@ -133,6 +245,40 @@ namespace UnityEngine
 }
 
 enum CurrencyType { Coins, Gems }
+
+class DroppableCurrency : Component { }
+class CurrencyConfig { public DroppableCurrency Prefab { get; set; } }
+class CurrencyManager : UnityEngine.Object
+{
+    public CurrencyConfig Config { get; set; }
+    public int Reads { get; private set; }
+
+    public bool TryGetData(CurrencyType type, out CurrencyConfig config)
+    {
+        Reads++;
+        config = Config;
+        return type == CurrencyType.Coins && config != null;
+    }
+}
+class BiomeData : UnityEngine.Object
+{
+    public static BiomeData Current { get; set; }
+    public BiomeData baseData { get; set; }
+    public BiomeSwapData swapData { get; set; } = new();
+}
+class BiomeSwapData : UnityEngine.Object
+{
+    public record PrefabSwap(GameObject original, GameObject swap);
+    public record AnimatorSwap(RuntimeAnimatorController original, RuntimeAnimatorController swap);
+    public record SpriteSwap(Sprite original, Sprite swap);
+
+    public readonly List<PrefabSwap> prefabSwapPool = new();
+    public readonly List<AnimatorSwap> animatorSwapPool = new();
+    public readonly List<SpriteSwap> spriteSwapPool = new();
+    public Func<GameObject, GameObject> PrefabLookup { get; set; } = original => original;
+
+    public GameObject GetPrefabSwap(GameObject original) => PrefabLookup(original);
+}
 class CurrencyMap<T>
 {
     public T Coins;
@@ -247,6 +393,7 @@ class Managers
     public static Managers Inst;
     public Kingdom kingdom = new();
     public World world = new();
+    public CurrencyManager currency { get; set; }
     public Game game = new();
     public Director director = new();
     public EnemyManager enemies = new();

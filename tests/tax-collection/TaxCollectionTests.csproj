@@ -7,5 +7,6 @@
   <ItemGroup>
     <Compile Include="../../il2cpp/TaxCollectionRules.cs" />
     <Compile Include="../../il2cpp/PatchEconomy_TaxCollection.cs" />
+    <Compile Include="../../il2cpp/NativeCoinFlightVisual.cs" />
   </ItemGroup>
 </Project>

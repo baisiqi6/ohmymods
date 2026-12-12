@@ -74,8 +74,8 @@ internal static class CoinCourierTiming
     internal const float GroundProbeDepth = 6.0f;       // 局部地面探测线段长度
     internal const float LandingClearance = 0.45f;      // 落点/显形点的净空探测高度
 
-    internal const float CoinFlightSeconds = 0.45f;     // 纯显示金币飞行时长
-    internal const float CoinFlightArc = 0.55f;         // 弧高（相对直线）
+    internal const float CoinFlightSeconds = 0.36f;     // 纯显示金币飞行时长
+    internal const float CoinFlightArc = 0.38f;         // 弧高（相对直线）
     internal const int CoinFlightCapacity = 16;         // 同时存在的纯显示金币上限
     internal const float CollectPointUp = 0.45f;        // 袋口/手部偏移
     internal const int NextEligibleCapacity = 128;      // 同骑士冷却表上限

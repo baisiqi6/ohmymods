@@ -99,6 +99,15 @@ Console.WriteLine("PASS exact collider-top grounding, invalid ground rejection a
 string mailboxVisuals = ReadSource("il2cpp/FarmMailboxVisuals.cs");
 Check(Regex.IsMatch(mailboxVisuals, @"Sprite\.Create\(texture,\s*rect,\s*new Vector2\(0\.5f,\s*0f\),\s*PixelsPerUnit"),
     "mailbox and pigeon sprites anchor at bottom center (pivot y = 0) so Y scale preserves foot line");
+Check(!mailboxVisuals.Contains("CoinSprite") && !mailboxVisuals.Contains("Shader.Find")
+    && !Regex.IsMatch(mailboxVisuals, @"new Texture2D\(\s*10\s*,"),
+    "mailbox defers coin sprite and material selection to the shared visual");
+Check(mailboxVisuals.Contains("CoinFlightSeconds = 0.34f")
+    && mailboxVisuals.Contains("anchor + new Vector3(0f, 0.62f, 0f)")
+    && mailboxVisuals.Contains("coin.Age = -FarmMailboxPolicy.RecallDurationSeconds - launched * CoinInterval")
+    && Regex.IsMatch(mailboxVisuals, @"if \(coin\.Age >= 0f\)\s*\{\s*if \(!coin\.Started\)\s*\{\s*coin\.Started = NativeCoinFlightVisual\.BeginNode"),
+    "mailbox keeps the coin inactive until the first flight frame after the bird returns");
+Console.WriteLine("PASS mailbox native coin visual, delayed launch and bottom-pivot flight parameters");
 Check(FarmMailboxPolicy.MailboxPerchOffsetY == 35f / 32f, "perch keeps the authored height above the mailbox foot");
 static void CheckGroundAndPerchAnchor(int style)
 {

@@ -16,6 +16,85 @@ using System.Collections.Generic;
 using BepInEx.Configuration;
 using UnityEngine;
 
+using KingdomEnhancedMod;
+
+public class GlobalSaveData : UnityEngine.Object
+{
+    public static GlobalSaveData _loaded;
+
+    public int currentCampaign;
+    public int currentChallenge;
+    public PrefsSaveData prefs = new PrefsSaveData();
+    public Il2CppSystem.Collections.Generic.List<CampaignSaveData> campaigns =
+        new Il2CppSystem.Collections.Generic.List<CampaignSaveData>();
+
+    public CampaignSaveData CreateNewCampaign() => new CampaignSaveData();
+
+    public void TryDeleteCampaignAsync() { }
+
+    /// <summary>删除协程状态机（生产 Harmony 只挂 MoveNext 记账，本套件不驱动）。</summary>
+    public sealed class __TryDeleteCampaign_d__91
+    {
+        public int __1__state;
+        public void MoveNext() { }
+    }
+
+    public Il2CppSystem.Collections.Generic.List<CampaignSaveData> challenges =
+        new Il2CppSystem.Collections.Generic.List<CampaignSaveData>();
+
+    /// <summary>
+    /// 实际 2.4 挑战删除的同步入口（static DeleteChallenge(int)）：按 challenge ID 找到
+    /// 目录项 RemoveAt 后启动保存；生产侧只挂 prefix 记账（SharedBankNative.BeforeMutation），
+    /// 本套件不驱动原生体。
+    /// </summary>
+    public static void DeleteChallenge(int challengeId)
+    {
+        GlobalSaveData global = _loaded;
+        if (global == null) return;
+        global.NativeDeleteChallenge(challengeId);
+        global.SaveAsync(null);
+    }
+
+    /// <summary>
+    /// 实际 2.4 协程状态机（GlobalSaveData/__TryDeleteChallenge_d__94）：state0 首次执行时
+    /// 按 ID RemoveAt → SaveAsync；生产只挂 MoveNext state0 的 prefix。
+    /// </summary>
+    public sealed class __TryDeleteChallenge_d__94
+    {
+        public int __1__state;
+        public int challengeId;
+        public GlobalSaveData Owner;
+
+        public bool MoveNext()
+        {
+            if (__1__state != 0) return false;
+            Owner?.NativeDeleteChallenge(challengeId);
+            Owner?.SaveAsync(null);
+            __1__state = 1;
+            return true;
+        }
+    }
+
+    private void NativeDeleteChallenge(int challengeId)
+    {
+        for (int i = 0; i < challenges.Count; i++)
+        {
+            CampaignSaveData item = challenges[i];
+            if (item != null && item.challengeId == challengeId)
+            {
+                challenges.RemoveAt(i);
+                break;
+            }
+        }
+    }
+
+    public void SaveAsync(Il2CppSystem.Action<Coatsink.Common.SaveLoadResult> callback)
+    {
+        prefs.PrepareBeforeSave();
+        callback?.Invoke(Coatsink.Common.SaveLoadResult.Success);
+    }
+}
+
 namespace Il2CppSystem
 {
     /// <summary>interop 形状的单参委托替身（生产商店的 Player 回调）。</summary>
@@ -292,16 +371,20 @@ namespace UnityEngine
         }
     }
 
+    public record struct Scene(int handle);
+
     public class GameObject : Object
     {
         private static int _nextInstanceId = 1000;
         public static bool FailCourierProbeCreation;
-        private readonly List<Component> _components = new List<Component>();
+        internal readonly List<Component> Components = new List<Component>();
 
         public Transform transform { get; }
         public int layer;
+        public Scene scene;
         public bool activeSelf = true;
-        public bool activeInHierarchy => activeSelf && (transform.parent == null || transform.parent.gameObject.activeInHierarchy);
+        public bool activeInHierarchy => !Destroyed && activeSelf
+            && (transform.parent == null || transform.parent.gameObject.activeInHierarchy);
         public readonly int InstanceId = _nextInstanceId++;
 
         public GameObject() : this("GameObject") { }
@@ -322,7 +405,7 @@ namespace UnityEngine
         {
             var component = (T)CreateComponent(typeof(T));
             component.gameObject = this;
-            _components.Add(component);
+            Components.Add(component);
             return component;
         }
 
@@ -343,14 +426,25 @@ namespace UnityEngine
 
         public T GetComponent<T>() where T : class
         {
-            for (int i = 0; i < _components.Count; i++)
+            for (int i = 0; i < Components.Count; i++)
             {
-                if (_components[i] is T typed) return typed;
+                if (Components[i] is T typed) return typed;
             }
             return null;
         }
 
-        public T GetComponentInChildren<T>() where T : class => GetComponent<T>();
+        public T GetComponentInChildren<T>() where T : class
+        {
+            T component = GetComponent<T>();
+            if (component != null) return component;
+            foreach (Transform child in transform.Children)
+            {
+                if (!child.gameObject.activeSelf) continue;
+                component = child.gameObject.GetComponentInChildren<T>();
+                if (component != null) return component;
+            }
+            return null;
+        }
     }
 
     public class Collider2D : Component
@@ -406,6 +500,20 @@ namespace UnityEngine
     {
         public Sprite sprite;
         public Color color = Color.white;
+    }
+
+    public enum AnimatorUpdateMode { Normal }
+    public enum AnimatorCullingMode { AlwaysAnimate }
+    public class RuntimeAnimatorController : Object { }
+
+    public class Animator : Behaviour
+    {
+        public RuntimeAnimatorController runtimeAnimatorController;
+        public AnimatorUpdateMode updateMode;
+        public AnimatorCullingMode cullingMode;
+        public static int StringToHash(string state) => StringComparer.Ordinal.GetHashCode(state);
+        public void Play(int state, int layer, float phase) { }
+        public void Update(float delta) { }
     }
 
     public static class Time
@@ -581,7 +689,7 @@ namespace KingdomEnhancedMod
     // ---- 游戏边界 ----
     public enum CurrencyType { Coins = 0, Gems = 1 }
 
-    public class DroppableCurrency : UnityEngine.Object
+    public class DroppableCurrency : Component
     {
         public CurrencyType CurrencyType;
     }
@@ -629,11 +737,45 @@ namespace KingdomEnhancedMod
         }
     }
 
+    public class CurrencyConfig { public DroppableCurrency Prefab; }
+
+    public class CurrencyManager : UnityEngine.Object
+    {
+        public CurrencyConfig Config;
+
+        public bool TryGetData(CurrencyType type, out CurrencyConfig config)
+        {
+            config = Config;
+            return type == CurrencyType.Coins && config != null;
+        }
+    }
+
+    public class BiomeData : UnityEngine.Object
+    {
+        public static BiomeData Current;
+        public BiomeData baseData;
+        public BiomeSwapData swapData;
+    }
+
+    public class BiomeSwapData : UnityEngine.Object
+    {
+        public record PrefabSwap(GameObject original, GameObject swap);
+        public record AnimatorSwap(RuntimeAnimatorController original, RuntimeAnimatorController swap);
+        public record SpriteSwap(Sprite original, Sprite swap);
+
+        public readonly List<PrefabSwap> prefabSwapPool = new();
+        public readonly List<AnimatorSwap> animatorSwapPool = new();
+        public readonly List<SpriteSwap> spriteSwapPool = new();
+
+        public GameObject GetPrefabSwap(GameObject original) => original;
+    }
+
     public class Managers
     {
         public static Managers Inst;
         public Game game;
         public World world;
+        public CurrencyManager currency;
         public Kingdom kingdom;
         public PayableManager payables;
     }
@@ -852,89 +994,27 @@ namespace KingdomEnhancedMod
 
     // ---- 持久化边界：GlobalSaveData/prefs/campaign/island 的最小可驱动替身 ----
 
-    public class GlobalSaveData : UnityEngine.Object
-    {
-        public static GlobalSaveData _loaded;
-
-        public int currentCampaign;
-        public int currentChallenge;
-        public PrefsSaveData prefs = new PrefsSaveData();
-        public Il2CppSystem.Collections.Generic.List<CampaignSaveData> campaigns =
-            new Il2CppSystem.Collections.Generic.List<CampaignSaveData>();
-
-        public CampaignSaveData CreateNewCampaign() => new CampaignSaveData();
-
-        public void TryDeleteCampaignAsync() { }
-
-        /// <summary>删除协程状态机（生产 Harmony 只挂 MoveNext 记账，本套件不驱动）。</summary>
-        public sealed class __TryDeleteCampaign_d__91
-        {
-            public int __1__state;
-            public void MoveNext() { }
-        }
-
-        public Il2CppSystem.Collections.Generic.List<CampaignSaveData> challenges =
-            new Il2CppSystem.Collections.Generic.List<CampaignSaveData>();
-
-        /// <summary>
-        /// 实际 2.4 挑战删除的同步入口（static DeleteChallenge(int)）：按 challenge ID 找到
-        /// 目录项 RemoveAt 后启动保存；生产侧只挂 prefix 记账（SharedBankNative.BeforeMutation），
-        /// 本套件不驱动原生体。
-        /// </summary>
-        public static void DeleteChallenge(int challengeId)
-        {
-            GlobalSaveData global = _loaded;
-            if (global == null) return;
-            global.NativeDeleteChallenge(challengeId);
-            global.SaveAsync(null);
-        }
-
-        /// <summary>
-        /// 实际 2.4 协程状态机（GlobalSaveData/__TryDeleteChallenge_d__94）：state0 首次执行时
-        /// 按 ID RemoveAt → SaveAsync；生产只挂 MoveNext state0 的 prefix。
-        /// </summary>
-        public sealed class __TryDeleteChallenge_d__94
-        {
-            public int __1__state;
-            public int challengeId;
-            public GlobalSaveData Owner;
-
-            public bool MoveNext()
-            {
-                if (__1__state != 0) return false;
-                Owner?.NativeDeleteChallenge(challengeId);
-                Owner?.SaveAsync(null);
-                __1__state = 1;
-                return true;
-            }
-        }
-
-        private void NativeDeleteChallenge(int challengeId)
-        {
-            for (int i = 0; i < challenges.Count; i++)
-            {
-                CampaignSaveData item = challenges[i];
-                if (item != null && item.challengeId == challengeId)
-                {
-                    challenges.RemoveAt(i);
-                    break;
-                }
-            }
-        }
-
-        public void SaveAsync(Il2CppSystem.Action<Coatsink.Common.SaveLoadResult> callback)
-        {
-            prefs.PrepareBeforeSave();
-            callback?.Invoke(Coatsink.Common.SaveLoadResult.Success);
-        }
-    }
-
     public class CampaignSaveData : UnityEngine.Object
     {
         public static CampaignSaveData current;
         public int CurrentLand = 1;
         public int challengeId;
     }
+
+#if COURIER_REAL_PERSISTENCE
+    // Palace accounting is outside these two courier integration fixtures.
+    internal sealed class PalacePaidCaptureToken { }
+    internal sealed class PalacePaidPrefsToken { }
+
+    internal static class PalacePaidResponsibility
+    {
+        internal static PalacePaidCaptureToken BeginSourceCapture(int campaign, int land, int challenge) => null;
+        internal static void EndSourceCapture(PalacePaidCaptureToken token, bool ranOriginal, Exception error) { }
+        internal static void ObserveCaptureMarker(IslandSaveData island, bool ranOriginal) { }
+        internal static PalacePaidPrefsToken BeginPrefsPrepare(PrefsSaveData prefs) => null;
+        internal static void EndPrefsPrepare(PalacePaidPrefsToken token, bool ranOriginal, Exception error) { }
+    }
+#endif
 
     public class PrefsSaveData : UnityEngine.Object
     {
