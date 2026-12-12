@@ -5,7 +5,10 @@ namespace UnityEngine
     public class Object
     {
         private static readonly Queue<GameObject> PendingDestroy = new();
+        private static int _nextPointer;
+        public IntPtr Pointer { get; private set; } = new(++_nextPointer);
         internal bool Destroyed;
+        protected void RenewPointer() => Pointer = new IntPtr(++_nextPointer);
 
         // Unity keeps the managed wrapper after its native object is gone.
         public static bool operator ==(Object first, Object second)
@@ -44,9 +47,11 @@ namespace UnityEngine
         internal Component CloneFor(GameObject owner)
         {
             var copy = (Component)MemberwiseClone();
+            copy.RenewPointer();
             copy.gameObject = owner;
             return copy;
         }
+
     }
 
     public sealed class GameObject : Object
@@ -116,11 +121,11 @@ namespace UnityEngine
 
     public static class Resources
     {
-        private static readonly Dictionary<string, GameObject> Assets = new();
+        private static readonly Dictionary<string, Object> Assets = new();
         public static int LoadCount;
         public static int CloneCount;
 
-        public static void Register(string path, GameObject asset) => Assets.Add(path, asset);
+        public static void Register(string path, Object asset) => Assets.Add(path, asset);
 
         public static T Load<T>(string path) where T : Object
         {
@@ -132,14 +137,19 @@ namespace UnityEngine
         {
             LoadCount++;
             return Assets.Where(entry => entry.Key.StartsWith(path + "/"))
-                .Select(entry => entry.Value.GetComponent<T>()).Where(component => component != null).ToArray();
+                .Select(entry => (entry.Value as GameObject)?.GetComponent<T>())
+                .Where(component => component != null).ToArray();
         }
 
         // Only raw ghost templates are resource roots in this fixture. Their clones retain
         // the projectile dependencies copied by Instantiate, independently of the templates.
         public static void UnloadUnusedAssets()
         {
-            foreach (var asset in Assets.Values) asset.DestroyNow();
+            foreach (var asset in Assets.Values)
+            {
+                if (asset is GameObject prefab) prefab.DestroyNow();
+                else asset.Destroyed = true;
+            }
             Assets.Clear();
         }
     }
@@ -168,8 +178,17 @@ public sealed class Pool : Component
     public static Pool GetPoolFromPrefabAsset(GameObject prefab) => ByPrefab.GetValueOrDefault(prefab);
     public static void Register(Pool pool) => ByPrefab[pool.prefab] = pool;
     public static void ClearPrefabTable() => ByPrefab.Clear();
+    public static bool FailSpawn;
     public static GameObject SpawnGO(GameObject prefab, Vector3 position, Quaternion rotation,
-        Transform parent, bool force, bool inactive, bool sync) => throw new NotSupportedException();
+        Transform parent, bool force, bool inactive, bool sync)
+    {
+        if (FailSpawn) throw new InvalidOperationException("Injected spawn failure");
+        if (GetPoolFromPrefabAsset(prefab) == null) throw new InvalidOperationException("Missing pool: " + prefab.name);
+        var spawned = prefab.Clone(parent);
+        spawned.transform.position = position;
+        spawned.SetActive(!inactive);
+        return spawned;
+    }
 }
 
 public sealed class PoolManager : Component
@@ -206,9 +225,13 @@ namespace Il2CppSystem.Collections.Generic
     public class Dictionary<TKey, TValue> : System.Collections.Generic.Dictionary<TKey, TValue> { }
 }
 
-public class WarriorGhostLeader : Component { }
+public class WarriorGhostLeader : HelsGhost
+{
+    public GameObject _spawnEffectPrefab;
+    public GameObject _deSpawnEffectPrefab;
+}
 public class WarriorGhostLeaderGreece : WarriorGhostLeader { }
-public class WarriorGhost : Component
+public class WarriorGhost : HelsGhost
 {
     public ArrowAttack _arrowAttack;
     public ArrowAttack _fireArrowAttack;
@@ -223,8 +246,15 @@ public class HelsGhost : Component
     public IGhostHolder GhostHolder;
     public Component Summoner;
     public int Duration;
-    public void StartDeathCountdown() { }
-    public void AddToFormation(ref WarriorGhostLeader leader) { }
+    public int FormationPos = -1;
+    public bool CountdownStarted { get; private set; }
+    public WarriorGhostLeader FormationLeader { get; private set; }
+    public void StartDeathCountdown() => CountdownStarted = true;
+    public void AddToFormation(ref WarriorGhostLeader leader)
+    {
+        if (this is WarriorGhostLeader self) leader = self;
+        FormationLeader = leader;
+    }
 }
 public class SummonGhostSteedAbility : Component, IGhostHolder
 {
@@ -233,20 +263,55 @@ public class SummonGhostSteedAbility : Component, IGhostHolder
     public WarriorGhost _archerPrefab;
     public int _vanguardsToSpawn;
     public int _archersToSpawn;
-    public List<HelsGhost> _activeGhosts;
+    public List<HelsGhost> _activeGhosts = new();
     public float _cooldown;
     public int StartedCoroutines { get; private set; }
-    public void Activate() { }
+    public int StatusUpdates { get; private set; }
+    public bool FogActive { get; private set; }
+    public bool CooldownStarted { get; private set; }
+    private readonly List<System.Collections.IEnumerator> _coroutines = new();
+
+    public void Activate()
+    {
+        for (int i = 0; i < _vanguardsToSpawn; i++)
+            _activeGhosts.Add(_vanguardPrefab.gameObject.Clone(null).GetComponent<HelsGhost>());
+        for (int i = 0; i < _archersToSpawn; i++)
+            _activeGhosts.Add(_archerPrefab.gameObject.Clone(null).GetComponent<HelsGhost>());
+        UpdateSummonStatus();
+        FogActive = true;
+    }
     public void DespawnUnits() { }
     public void RemoveActiveGhost() { }
-    public void StartCoroutine(System.Collections.IEnumerator routine) => StartedCoroutines++;
+    public void UpdateSummonStatus()
+    {
+        if (!KingdomEnhancedMod.SummonGhostSteedAbility_UpdateSummonStatus_Teardown_Guard_Patch.Prefix(this)) return;
+        StatusUpdates++;
+        if (_activeGhosts.Count > 0) return;
+        FogActive = false;
+        CooldownStarted = true;
+    }
+    public void StartCoroutine(System.Collections.IEnumerator routine)
+    {
+        StartedCoroutines++;
+        if (routine.MoveNext()) _coroutines.Add(routine);
+    }
+    public void AdvanceCoroutines()
+    {
+        foreach (var routine in _coroutines.ToArray())
+            if (!routine.MoveNext()) _coroutines.Remove(routine);
+    }
 }
 public class BiomeHolder : UnityEngine.Object
 {
     public static BiomeHolder Inst = new();
     public const int GreeceBiomeIndex = 5;
     public int BiomeIndex;
+    public BiomeData[] biomeData = new BiomeData[7];
+    public string[] biomePathStrings = new string[7];
 }
+public class BiomeData : UnityEngine.Object { public PrefabSwapData swapData; }
+public class PrefabSwapData { public List<PrefabSwap> prefabSwapPool = new(); }
+public class PrefabSwap { public GameObject original; public GameObject swap; }
 public class Managers : UnityEngine.Object
 {
     public static Managers Inst = new();
@@ -260,7 +325,11 @@ namespace KingdomEnhancedMod
     public static class ModConfig
     {
         public static readonly Setting Enabled = new();
+        public static readonly CountSetting FlailOfAnubisWarriorCount = new(4);
+        public static readonly CountSetting FlailOfAnubisGreeceSquadCount = new(2);
+        public static readonly CountSetting FlailOfAnubisNorseSquadCount = new(2);
         public sealed class Setting { public bool Value = true; }
+        public sealed class CountSetting(int value) { public int Value = value; }
     }
     public class KingdomEnhancedPlugin
     {
@@ -284,6 +353,7 @@ namespace HarmonyLib
     }
     public sealed class HarmonyPrefix : Attribute { }
     public sealed class HarmonyPostfix : Attribute { }
+    public sealed class HarmonyFinalizer : Attribute { }
 }
 
 namespace BepInEx.Unity.IL2CPP.Utils.Collections

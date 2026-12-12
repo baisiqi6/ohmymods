@@ -11,7 +11,8 @@ var cases = new Action[]
     SpeedMultiplierJsonInput, SpeedMultiplierRoundTrip, SpeedMultiplierSanitization, PlayerSpeedScaling,
     PlayerSpeedNestedOverloadGuard,
     CfgMigrationTests.SpeedMultiplierMigration,
-    FlailCooldownSanitization, ArtefactSettingsSanitization, PanelGatingAndSubtitle, FailedWriteCleansTemp
+    FlailCooldownSanitization, ArtefactSettingsSanitization, SharedSummonProfileIsolation,
+    PanelGatingAndSubtitle, FailedWriteCleansTemp
 };
 int failures = 0;
 foreach (var test in cases)
@@ -301,6 +302,7 @@ static void NumericSanitization()
         MapSizeMultiplier = float.NegativeInfinity, TowerSpotMultiplier = 99f, WallSpotMultiplier = 0f,
         EnemyCountMultiplier = 12f, EnemyTimelineSpeed = float.PositiveInfinity,
         StaffCooldownMultiplier = 0f, SteedCooldownMultiplier = 5f, OtherArtefactCooldownMultiplier = float.NaN,
+        FlailOfAnubisWarriorCount = -1, FlailOfAnubisGreeceSquadCount = 99, FlailOfAnubisNorseSquadCount = 0,
         AutoRestockWorkersTarget = 500, AutoRestockArchersTarget = 0, AutoRestockNinjasTarget = 501,
         AutoRestockBerserkersTarget = -1, AutoRestockPeasantsTarget = -20, AutoRestockFarmersTarget = 999,
         AutoRestockCatapultBarrelsTarget = 0, AutoRestockFireTowerAmmoTarget = 500, AutoRestockMusketeersTarget = 800
@@ -317,7 +319,7 @@ static void NumericSanitization()
         StaffCooldownMultiplier = 0.2f, SteedCooldownMultiplier = 1f,
         FlailOfAnubisCooldownMultiplier = 1f,
         OtherArtefactCooldownMultiplier = 1f,
-        FlailOfAnubisWarriorCount = 4, FlailOfAnubisGreeceSquadCount = 2, FlailOfAnubisNorseSquadCount = 2,
+        FlailOfAnubisWarriorCount = 0, FlailOfAnubisGreeceSquadCount = 4, FlailOfAnubisNorseSquadCount = 0,
         AutoRestockWorkersTarget = 200, AutoRestockArchersTarget = 1, AutoRestockNinjasTarget = 200,
         AutoRestockBerserkersTarget = 1, AutoRestockPeasantsTarget = 1, AutoRestockFarmersTarget = 200,
         AutoRestockCatapultBarrelsTarget = 1, AutoRestockFireTowerAmmoTarget = 200, AutoRestockMusketeersTarget = 200
@@ -580,18 +582,23 @@ static void ArtefactSettingsSanitization()
             Equal(expected, WorldConfigPresets.SanitizeForBiome(raw, biome).OtherArtefactCooldownMultiplier);
     }
 
+    raw.FlailOfAnubisCooldownMultiplier = 0.5f;
     foreach (var (value, warriors, squads) in new[] { (-1, 0, 0), (0, 0, 0), (3, 3, 3), (16, 16, 4), (99, 16, 4) })
     {
         raw.FlailOfAnubisWarriorCount = value;
         raw.FlailOfAnubisGreeceSquadCount = value;
         raw.FlailOfAnubisNorseSquadCount = value;
-        var egypt = WorldConfigPresets.SanitizeForBiome(raw, 6);
-        Equal(warriors, egypt.FlailOfAnubisWarriorCount);
-        Equal(squads, egypt.FlailOfAnubisGreeceSquadCount);
-        Equal(squads, egypt.FlailOfAnubisNorseSquadCount);
+        foreach (int biome in new[] { 5, 6 })
+        {
+            var clean = WorldConfigPresets.SanitizeForBiome(raw, biome);
+            Equal(warriors, clean.FlailOfAnubisWarriorCount);
+            Equal(squads, clean.FlailOfAnubisGreeceSquadCount);
+            Equal(squads, clean.FlailOfAnubisNorseSquadCount);
+            Equal(biome == 6 ? 0.5f : 1f, clean.FlailOfAnubisCooldownMultiplier);
+        }
     }
 
-    foreach (int biome in new[] { 0, 1, 2, 3, 4, 5, 99 })
+    foreach (int biome in new[] { 0, 1, 2, 3, 4, 99 })
     {
         var clean = WorldConfigPresets.SanitizeForBiome(raw, biome);
         Equal(4, clean.FlailOfAnubisWarriorCount);
@@ -601,23 +608,46 @@ static void ArtefactSettingsSanitization()
     }
 }
 
+static void SharedSummonProfileIsolation() => WithPath(path =>
+{
+    var store = new WorldConfigProfileStore(path);
+    var greece = store.GetOrCreate(5, out _);
+    greece.FlailOfAnubisWarriorCount = 0;
+    greece.FlailOfAnubisGreeceSquadCount = 3;
+    greece.FlailOfAnubisNorseSquadCount = 1;
+    var egypt = store.GetOrCreate(6, out _);
+    egypt.FlailOfAnubisWarriorCount = 16;
+    egypt.FlailOfAnubisGreeceSquadCount = 0;
+    egypt.FlailOfAnubisNorseSquadCount = 4;
+    Equal(true, store.Update(5, greece));
+    Equal(true, store.Update(6, egypt));
+    Equal(true, store.Save());
+
+    var reloaded = new WorldConfigProfileStore(path);
+    Snapshot(greece, reloaded.GetOrCreate(5, out _));
+    Snapshot(egypt, reloaded.GetOrCreate(6, out _));
+});
+
 static void PanelGatingAndSubtitle()
 {
     string[] names = { "经典", "幕府", "死地", "北欧", "八十年代", "希腊", "埃及" };
     string[] keys = { "classic", "shogun", "deadlands", "norselands", "k80s", "greece", "egypt" };
     Equal(false, WorldConfigProfiles.IsGreeceOnlyBlockedForBiome(-1));
     Equal(false, WorldConfigProfiles.IsEgyptOnlyBlockedForBiome(-1));
+    Equal(false, WorldConfigProfiles.IsEgyptOrGreeceOnlyBlockedForBiome(-1));
     Equal("未进入世界", WorldConfigProfiles.BiomeDisplayName(-1));
     Equal("当前世界配置：未进入世界（全局默认）", WorldConfigProfiles.FormatPanelSubtitle(-1));
     for (int biome = 0; biome < names.Length; biome++)
     {
         Equal(biome != 5, WorldConfigProfiles.IsGreeceOnlyBlockedForBiome(biome));
         Equal(biome != 6, WorldConfigProfiles.IsEgyptOnlyBlockedForBiome(biome));
+        Equal(biome != 5 && biome != 6, WorldConfigProfiles.IsEgyptOrGreeceOnlyBlockedForBiome(biome));
         Equal(keys[biome], WorldConfigProfiles.BiomeKey(biome));
         Equal("当前世界配置：" + names[biome] + "（独立记忆）", WorldConfigProfiles.FormatPanelSubtitle(biome));
     }
     Equal(true, WorldConfigProfiles.IsGreeceOnlyBlockedForBiome(99));
     Equal(true, WorldConfigProfiles.IsEgyptOnlyBlockedForBiome(99));
+    Equal(true, WorldConfigProfiles.IsEgyptOrGreeceOnlyBlockedForBiome(99));
     Equal("biome_99", WorldConfigProfiles.BiomeKey(99));
     Equal("当前世界配置：世界 #99（独立记忆）", WorldConfigProfiles.FormatPanelSubtitle(99));
 

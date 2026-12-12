@@ -3,8 +3,10 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);GHOST_SQUADS_POOL_TESTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../il2cpp/PatchDivine_GhostSquads.cs" Link="PatchDivine_GhostSquads.cs" />
+    <Compile Include="../../il2cpp/PatchDivine_AnubisFlail.cs" Link="PatchDivine_AnubisFlail.cs" />
   </ItemGroup>
 </Project>

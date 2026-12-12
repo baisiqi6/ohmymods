@@ -253,13 +253,13 @@ public static class ModConfig
             "其他神器CD倍率（0.2=最短，为原版1/5；1.0=原版；统一作用于拉神法杖/亡灵书/弓/铁匠锤/美杜莎盾/雷神锤/海拉之首）");
 
         FlailOfAnubisWarriorCount = config.Bind("Artefact", "FlailOfAnubisWarriorCount", AnubisFlailPolicy.OriginalWarriorCount,
-            new ConfigDescription("埃及阿努比斯连枷原生阿努比斯战士数量（0-16，原生4名）",
+            new ConfigDescription("埃及连枷与希腊三头犬召唤的阿努比斯战士数量（0-16，默认4名）",
                 new AcceptableValueRange<int>(AnubisFlailPolicy.MinWarriorCount, AnubisFlailPolicy.MaxWarriorCount)));
         FlailOfAnubisGreeceSquadCount = config.Bind("Artefact", "FlailOfAnubisGreeceSquadCount", AnubisFlailPolicy.DefaultGreeceSquadCount,
-            new ConfigDescription("埃及阿努比斯连枷补招希腊亡灵小队数（0-4队，每队1队长+4弓手）",
+            new ConfigDescription("埃及连枷与希腊三头犬召唤的希腊亡灵小队数（0-4队，含三头犬原生首队）",
                 new AcceptableValueRange<int>(AnubisFlailPolicy.MinSquadCount, AnubisFlailPolicy.MaxSquadCount)));
         FlailOfAnubisNorseSquadCount = config.Bind("Artefact", "FlailOfAnubisNorseSquadCount", AnubisFlailPolicy.DefaultNorseSquadCount,
-            new ConfigDescription("埃及阿努比斯连枷补招北欧亡灵小队数（0-4队，每队1队长+4弓手）",
+            new ConfigDescription("埃及连枷与希腊三头犬召唤的北欧亡灵小队数（0-4队，每队1队长+4弓手）",
                 new AcceptableValueRange<int>(AnubisFlailPolicy.MinSquadCount, AnubisFlailPolicy.MaxSquadCount)));
 
         // 坐骑默认 1.0（原版）：各坐骑原生 CD 不同（prefab 序列化值），倍率统一乘在原生值上。

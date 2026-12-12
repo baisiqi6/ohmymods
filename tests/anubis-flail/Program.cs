@@ -51,6 +51,7 @@ static void Cooldown()
 
 static void WarriorCounts()
 {
+    Equal(25, AnubisFlailPolicy.AnubisWarriorDurationSeconds);
     foreach (var (raw, expected) in new[] { (int.MinValue, 0), (0, 0), (4, 4), (16, 16), (int.MaxValue, 16) })
     {
         Equal(expected, AnubisFlailPolicy.NormalizeWarriorCount(raw));

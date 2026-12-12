@@ -16,6 +16,7 @@ internal static class AnubisFlailPolicy
     internal const float MinCooldownMultiplier = 0.2f;
     internal const float MaxCooldownMultiplier = 1f;
     internal const string AnubisWarriorPrefix = "Anubis_Warrior_egypt";
+    internal const int AnubisWarriorDurationSeconds = 25;
     internal const int OriginalWarriorCount = 4;
     internal const int MinWarriorCount = 0;
     internal const int MaxWarriorCount = 16;

@@ -26,6 +26,7 @@ static void Custom(Mover mover, float y) =>
 
 static string ReadSource(string relativePath)
 {
+    if (File.Exists(relativePath)) return File.ReadAllText(relativePath);
     var directory = new DirectoryInfo(AppContext.BaseDirectory);
     while (directory != null && !File.Exists(Path.Combine(directory.FullName, relativePath)))
         directory = directory.Parent;
@@ -163,6 +164,19 @@ Check("scope toggling and historical Egypt calibration", () =>
     World(1);
     Equal(.9f, mover.transform.localScale.y);
 });
+Check("Greek Cerberus Anubis scales immediately and resets to native height", () =>
+{
+    World(5);
+    var mover = new GameObject("Anubis_Warrior_egypt_CerberusSummon").AddComponent<Mover>();
+    mover.transform.localScale = new(-1, 1, 1);
+    GreekScaleScope.ApplyYEgypt(mover.transform, .775f);
+    Equal(1f, mover.transform.localScale.y);
+    Custom(mover, 1.3f);
+    Equal(1.3f, mover.transform.localScale.y);
+    GreekScaleScope.ClearCustomRoleY(mover.transform);
+    Equal(1f, mover.transform.localScale.y);
+    Equal(-1f, mover.transform.localScale.x);
+});
 Check("legacy writes update suspended calibration and late guard uses override", () =>
 {
     World(BiomeHolder.GreeceBiomeIndex);
@@ -248,7 +262,11 @@ Check("catalog contains each group and honors world visibility", () =>
     Equal(false, RoleScaleCatalog.Find("pet.cat_egypt").IsVisible(5));
     Equal(1.25f, RoleScaleCatalog.Find("pet.cat_egypt").DefaultForWorld(5));
     Equal(1f, RoleScaleCatalog.Find("pet.cat_egypt").DefaultForWorld(6));
-    Equal(.775f, RoleScaleCatalog.Find("summon.anubis_egypt").DefaultY);
+    var anubis = RoleScaleCatalog.Find("summon.anubis_egypt");
+    Equal(.775f, anubis.DefaultForWorld(6));
+    Equal(.775f, anubis.DefaultForWorld(-1));
+    Equal(1f, anubis.DefaultForWorld(5));
+    Equal(1f, anubis.DefaultForWorld(0));
     foreach (int biome in new[] { 0, 1, 2, 3, 5, 6 })
     {
         Equal(true, RoleScaleCatalog.Find("javelin.egypt").IsVisible(biome));
