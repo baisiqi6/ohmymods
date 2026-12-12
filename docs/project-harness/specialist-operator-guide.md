@@ -42,7 +42,7 @@
   - 二进制：`/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`
   - 代理：`HTTP_PROXY=http://127.0.0.1:7890 HTTPS_PROXY=http://127.0.0.1:7890 ALL_PROXY=http://127.0.0.1:7890`
   - 实现 Worker：`codex exec --ignore-user-config --cd <worktree> --sandbox workspace-write --model gpt-6.2-sol -c model_reasoning_effort="high" --json - < prompt.txt`
-  - 独立红队盲审：`codex exec --ignore-user-config --cd <worktree> --sandbox read-only --model gpt-6.2-astra -c model_reasoning_effort="high" --json - < review_prompt.txt`（独立新会话，严禁复用 Worker 会话，须核验 `~/.codex/sessions/` 中实际 `model` 与 `effort` 事件）。
+  - 独立红队盲审：`codex exec --ignore-user-config --cd <worktree> --sandbox read-only --model gpt-6.3-astra -c model_reasoning_effort="high" --json - < review_prompt.txt`（独立新会话，严禁复用 Worker 会话，须核验 `~/.codex/sessions/` 中实际 `model` 与 `effort` 事件；常规架构瘦身/UI/文档审查亦可选 `/Users/Admin/.local/bin/agy --model gemini-4-carbon-high --mode plan --sandbox --output-format json -p "..."`）。
 - **5 路 Release 构建验收（必须覆盖，输出至独立临时目录并禁部署 `-p:BepInExPluginsPath="" -p:NoDeploy=true`）**：
   - 桌面 4 路必须 **0 CS 警告 / 0 错误**：
     - `mac240`：`-p:GameInteropVersion=2.4.0 -p:GameInteropDir=/Applications/ohmymods/arm64/BepInEx/interop -p:KTCModDevLibsDir=/Applications/ohmymods/arm64/BepInEx`
@@ -57,7 +57,7 @@
 1. **一手侦查（彻底且聚焦）**：先读 [module-index.md](module-index.md) 锁定目标文件，并优先直接检索本地 `.local/decompiled/{win-251,mac-240}/Assembly-CSharp/` 纯文本镜像做完整依赖链与跨版本 ABI 核验（保持彻底严谨、绝不偷工减料；避免逐类反复启动 `ilspycmd` 或在无关职业/旧历史回执上发散）。若遇到用户未拍板的重大产品/契约分歧，直接在当前会话向用户提问或发 `send_message` 给总控对齐，绝不瞎猜。
 2. **隔离工作树**：`git -C /Users/Admin/projects/ohmymods fetch origin release/v9.5.13`，从最新 `origin/release/v9.5.13` 建独立 worktree 与分支。
 3. **实现与自测**：满足触发线（≥3 文件、>50 行、涉及状态机/对象池/存档/跨模块接口、或需补回归测试）即委派 Codex `gpt-6.2-sol high` 实现（附 5 项防绕圈契约）；**绝不轻信 Worker 摘要**，Operator 必须逐行核对 `git diff` 并亲跑回归测试 + 5 路 Release 构建。
-4. **独立对抗审查**：涉及行为契约、编队/对象池、存档、身份、跨平台或性能改动时，强制启动独立新会话 `gpt-6.2-astra high`（`--sandbox read-only`）盲审（不注入 Operator 辩护叙事），回盘一手事实裁决每一条发现。
+4. **独立对抗审查**：涉及行为契约、编队/对象池、存档、身份、跨平台或性能改动时，强制启动独立新会话 `gpt-6.3-astra high`（`--sandbox read-only`）盲审（不注入 Operator 辩护叙事），回盘一手事实裁决每一条发现；常规/瘦身/UI/文档类改动可选 `Gemini 4 Carbon (High)`。
 5. **交付建 PR**：确认无未追踪垃圾文件与红线违规后，独立分支 `commit`、`push`，用 `gh pr create --base release/v9.5.13` 开 PR（正文写明 `Closes #<Issue>`、改动摘要、测试/5 路构建/Astra 模型事件证据与实机验证点）。
 6. **回执总控**：调用原生 `send_message` 向 `ohmymods-总控`（附带己方 `$ANTIGRAVITY_CONVERSATION_ID`）发送标准结项回执：
    - PR 链接、分支名、worktree 路径、commit SHA；
@@ -77,7 +77,7 @@
 3. 任务与基线：Issue #<N>，从 origin/release/v9.5.13 @ <SHA> 创建独立 worktree /Users/Admin/projects/ohmymods-wt/<slug> 与分支 <branch>。
 4. 用户已拍板需求与约束：<精确规格、边界、非目标>。
 5. 侦查起点与并行避让：<核心代码/2.5.1 interop 线索>；<当前其他活跃会话占用的文件清单>。
-6. 交付定义：完成实现 + Operator 逐行 diff 审计 + 回归与 5 路 Release 构建全绿 + 独立 gpt-6.2-astra high 盲审过关 + 推送建 PR（--base release/v9.5.13）+ 向总控发送标准结项回执（严禁自行 merge、关单或部署 Windows）。
+6. 交付定义：完成实现 + Operator 逐行 diff 审计 + 回归与 5 路 Release 构建全绿 + 独立 gpt-6.3-astra high 盲审过关 + 推送建 PR（--base release/v9.5.13）+ 向总控发送标准结项回执（严禁自行 merge、关单或部署 Windows）。
 ```
 
 ## 6. 专项会话复用与发布/内测约定（2026-12-11）

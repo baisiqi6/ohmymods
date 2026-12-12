@@ -12,10 +12,10 @@
 
 > **2026-10-08 用户授权（正常 Git 交付）**：Agent 完成必要审查与验证后，可自行 commit、push 并创建或更新 PR，无需逐次请求用户授权；只提交本任务拥有的改动，使用独立任务分支。此条替代原先“未获用户明确授权不要 commit”的限制。`merge`、正式发版、写入 Steam 正式目录与修改 `AGENTS.md` 仍须用户明确授权；申请合并 PR 时默认一并确认清理本次任务临时 worktree 与已合入本地分支。
 
-**现行 Operator 与模型路由（2026-12-01，对齐全局 Operator 规则）**：
+**现行 Operator 与模型路由（2026-12-01，对齐全局 Operator 规则；2026-12-12 升级审查默认模型为 `gpt-6.3-astra`）**：
 - **唯一顶层 Operator**：**Antigravity（Gemini）桌面端**（4 个常驻领域会话 + `ohmymods-总控` 按需通过 `ConversationService/CreateConversation` 开辟的**独立专项功能/修 Bug 会话**），由用户直接交互或 Antigravity 一方原生能力（原生定时/内置工作流）驱动；严禁将 Antigravity 注册到 Coordinate / MultiNexus / Discord Bot，也不配置外部程序反向调用或反代 Antigravity。按需专项会话的完整工具链、并发防踩踏红线、5 路构建与结项回执标准见 [专项 AGY Operator 执行手册](specialist-operator-guide.md)（合并与 Windows 部署统一由 `ohmymods-总控` 串行收口，会话保留与归档由用户自行决定）。
-- **默认实现 Worker**：**Codex（GPT）**（独立 worktree，`--sandbox workspace-write`）。满足任一触发线即默认派单，不由 Operator 硬包代码：① 改动 ≥ 3 个代码/测试文件或单次核心逻辑 > 50 行；② 涉及并发/锁/对象池/存档恢复/状态机/跨模块接口；③ 需要系统性回归或反例测试矩阵。查状态、读日志、纯文档/配置与 ≤ 2 文件 / ≤ 50 行的清晰小修可由 Operator 直接完成。
-- **默认独立只读 Reviewer**：**Codex `gpt-6.2-astra` `high`**（独立新会话，`--sandbox read-only --model gpt-6.2-astra -c model_reasoning_effort="high"`，严禁复用 Worker 会话）；高风险改动或需要异构双审时补充 **OMP `zhipu-coding-plan/glm-5.4` `--thinking=max`**（严格只读 `--no-tools --tools=read,grep,glob --approval-mode=always-ask --no-context-files --no-skills --no-rules`）。
+- **默认实现 Worker**：**Codex（GPT）**（默认 `gpt-6.2-sol` `high`，独立 worktree，`--sandbox workspace-write`）。满足任一触发线即默认派单，不由 Operator 硬包代码：① 改动 ≥ 3 个代码/测试文件或单次核心逻辑 > 50 行；② 涉及并发/锁/对象池/存档恢复/状态机/跨模块接口；③ 需要系统性回归或反例测试矩阵。查状态、读日志、纯文档/配置与 ≤ 2 文件 / ≤ 50 行的清晰小修可由 Operator 直接完成。
+- **默认独立只读 Reviewer**：重大关口/高风险对抗审查默认使用 **Codex `gpt-6.3-astra` `high`**（独立新会话，`--sandbox read-only --model gpt-6.3-astra -c model_reasoning_effort="high"`，严禁复用 Worker 会话）；高风险改动或需要异构双审时补充 **OMP `zhipu-coding-plan/glm-5.4` `--thinking=max`**（严格只读 `--no-tools --tools=read,grep,glob --approval-mode=always-ask --no-context-files --no-skills --no-rules`）；常规业务、架构瘦身、UI 与文档审查可选用 **Gemini 4 Carbon (High)**（`/Users/Admin/.local/bin/agy --model gemini-4-carbon-high --mode plan --sandbox --output-format json -p "..."`）。
 - **取消旧分时路由与小步盖章仪式**：不再按北京时间分时段切换 Kimi / DeepSeek / 内置 subagent，不再要求对每个小决策事前外派 Kimi 盖章；独立对抗审查聚焦于**重大方案/架构选择、行为契约/存档/跨平台/性能高风险改动、以及发版/安装/回滚关口**。调用外部 CLI 前仍按 `invoke-coding-agents` 现场核验版本与实际模型事件，不静默换模型。
 
 <details>
@@ -42,8 +42,8 @@
 | 角色 | 职责 | 默认选择 | 备选/限制 |
 |------|------|----------|----------|
 | **Operator** | 主控：侦查、定契约、分解派单、审查产出、裁决采纳、对用户汇报 | Antigravity（Gemini）桌面端 4 常驻会话 | 单向顶层边界；查状态/纯文档/≤2 文件 ≤50 行小修可直接做 |
-| **Worker** | 实现：按白名单与契约在独立 worktree 编码、自测 | **Codex（GPT）** CLI（`--sandbox workspace-write`） | 必附 5 项防绕圈契约；严禁 `commit`/`push`/`merge`/`deploy` |
-| **Reviewer（默认）** | 独立只读对抗审查：先审修复点与设计，再查缺陷/越界/测试缺口 | **Codex `gpt-6.2-astra` `high`**（`--sandbox read-only`） | 独立新会话，严禁复用 Worker 会话；核验实际模型事件 |
+| **Worker** | 实现：按白名单与契约在独立 worktree 编码、自测 | **Codex（GPT）** CLI（默认 `gpt-6.2-sol` `high`，`--sandbox workspace-write`） | 必附 5 项防绕圈契约；严禁 `commit`/`push`/`merge`/`deploy`；极少数高密疑难根因/并发原语可按需改用 `gpt-6.3-astra` |
+| **Reviewer（默认）** | 独立只读对抗审查：先审修复点与设计，再查缺陷/越界/测试缺口 | **Codex `gpt-6.3-astra` `high`**（`--sandbox read-only`） | 独立新会话，严禁复用 Worker 会话；核验实际模型事件；常规/瘦身/UI/文档审查可选 `Gemini 4 Carbon (High)` |
 | **异构 Reviewer（高风险/双审）** | 高风险改动、跨平台大改或存在分歧时的异构交叉审查 | **OMP `zhipu-coding-plan/glm-5.4` `--thinking=max`** | 严格只读（`--no-tools --tools=read,grep,glob --approval-mode=always-ask`） |
 
 > 外部 CLI 通道优先使用本机已验证入口（Codex CLI 优先 ChatGPT App 内置版 `/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`，附代理并关闭无关 MCP；OMP 使用 `/Users/Admin/.bun/bin/omp` 并以 `omp models` 实时核验模型 ID）。不硬编码过时路由，不可用时先诊断并说明，不静默换模型。
@@ -57,7 +57,7 @@ Operator 侦查并定清晰范围
     → ≤2 文件且 ≤50 行简单修改：Operator 直接完成并验证
     → 达到 Worker 触发线：在独立 worktree 派 Codex（GPT）Worker（附 5 项契约）
     → Operator 回盘一手代码与测试结果（必做，不跳过）
-    → 命中「重大关口对抗审查」强制条件（高风险行为契约/存档/身份/对象池/跨平台/性能改动，或安装/发版/计划回滚关口）：启用 Codex gpt-6.2-astra high 独立只读审查
+    → 命中「重大关口对抗审查」强制条件（高风险行为契约/存档/身份/对象池/跨平台/性能改动，或安装/发版/计划回滚关口）：启用 Codex gpt-6.3-astra high 独立只读审查
         → 发现真问题则修补并复审；误判或过度设计则带证据反驳续跑，直至基于事实达成共识
     → 验证通过 → 独立分支 commit / push / PR（merge/发版待用户授权）
 ```
@@ -66,10 +66,10 @@ Operator 侦查并定清晰范围
 
 ```
 Operator 侦查并切分 2-3 个独立 slice（定死跨 slice 契约）
-    → 重大方案关口：先由 Codex gpt-6.2-astra high 独立对抗审查（三问）
+    → 重大方案关口：先由 Codex gpt-6.3-astra high 独立对抗审查（三问）
     → 并行启用 Codex（GPT）Worker 在各自 worktree 实现（每 slice 一个）
     → Operator 逐个审查产出并集成
-    → Codex gpt-6.2-astra high +（必要时）OMP glm-5.4 max 独立只读交叉审查
+    → Codex gpt-6.3-astra high +（必要时）OMP glm-5.4 max 独立只读交叉审查
     → 双向独立对抗复核至事实共识（仍分歧时按规则 6 裁决并记录理由）
 ```
 
@@ -86,7 +86,7 @@ Operator 侦查并切分 2-3 个独立 slice（定死跨 slice 契约）
 ## 规则
 
 1. **Worker 先审后收**：任何 worker 产出必须先经 Operator 核验一手代码与测试证据，不得直接合入。
-2. **审查聚焦真实风险**：常规文档与低风险小修不强制外部 Reviewer；命中上文「重大关口对抗审查」强制条件（重大方案、高风险行为契约/存档/身份/对象池/跨平台/性能改动，或安装/发版/计划回滚关口）必须启用独立只读 Reviewer（默认 `gpt-6.2-astra` `high`，高风险补 OMP `glm-5.4` `max`）。
+2. **审查聚焦真实风险**：常规文档与低风险小修不强制外部 Reviewer；命中上文「重大关口对抗审查」强制条件（重大方案、高风险行为契约/存档/身份/对象池/跨平台/性能改动，或安装/发版/计划回滚关口）必须启用独立只读 Reviewer（默认 `gpt-6.3-astra` `high`，高风险补 OMP `glm-5.4` `max`，常规/瘦身/UI/文档可选 `Gemini 4 Carbon (High)`）。
 3. **并行度**：重大任务可并行 2-3 个 worktree worker；每个 worker 只碰自己白名单内的 slice，跨 slice 契约由 Operator 在委派前定死。
 4. **源码参考**：游戏逻辑优先核验当前版本证据，旧版逻辑线索可查 `game-source/Assembly-CSharp-2.1.0/`（只读，不可代替当前版本实证）。
 5. **验收证据**：worker/reviewer 结论必须带可验证证据（编译输出、日志、测试命令输出或游戏内现象），不接受口头自述。
@@ -123,5 +123,5 @@ Operator 侦查并切分 2-3 个独立 slice（定死跨 slice 契约）
 审查重点：先审修复点与设计是否对位，再查 P0/P1 缺陷、越界、契约回归与测试缺口
 重大关口三问：这个方案/改动是否正确？是否最优？是否引入新的 bug 及如何解决？
 输出要求：verdict（APPROVE / CHANGES_REQUESTED / BLOCKED）+ 仅列 P0/P1 真实风险（带文件/行号/复现证据），不提把简单方案重做成重型架构的建议
-通道：默认 Codex CLI（--sandbox read-only --model gpt-6.2-astra -c model_reasoning_effort="high" --json）；高风险双审补 OMP（--model=zhipu-coding-plan/glm-5.4 --thinking=max --no-tools --tools=read,grep,glob --approval-mode=always-ask）
+通道：重大关口默认 Codex CLI（--sandbox read-only --model gpt-6.3-astra -c model_reasoning_effort="high" --json）；高风险双审补 OMP（--model=zhipu-coding-plan/glm-5.4 --thinking=max --no-tools --tools=read,grep,glob --approval-mode=always-ask）；常规/瘦身/UI/文档可选 agy（--model gemini-4-carbon-high --mode plan --sandbox --output-format json -p "..."）
 ```
