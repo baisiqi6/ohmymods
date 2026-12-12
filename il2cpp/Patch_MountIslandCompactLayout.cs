@@ -11,7 +11,7 @@ namespace KingdomEnhancedMod
     {
         internal const float SafeMargin = 2f;
         internal const float RowMargin = 1.5f;
-        internal const float NativeGap = 6f;
+        internal const float NativeGap = 2f;
         internal const float PairGap = 4f;
         private const int SearchSteps = 24;
         // Only comparison tolerance for float output rounding; never enlarges the usable paper.
@@ -77,17 +77,32 @@ namespace KingdomEnhancedMod
                 baseHeight, hasFixedState, state)) return false;
 
             Bounds envelope = RowEnvelope(candidateScale, baseWidth, baseHeight, hasFixedState, state);
+            double nativeHeight = n.Height * candidateScale;
             double reserve = envelope.Height + 2.0 * RowMargin;
+            double totalHeight = nativeHeight + NativeGap + reserve;
+            double slack = Math.Max(0.0, usable.Height - totalHeight);
+            // Reserve a little room for the Unity world-corner readback.
+            double upperSlack = Math.Min(0.1, slack);
+            double rowY0 = usable.Y0 + (slack - upperSlack) * 0.5;
+            double rowY1 = rowY0 + reserve;
+            double upperY0 = rowY1 + NativeGap;
+            double upperY1 = slack == 0.0 ? usable.Y1 : Math.Min(usable.Y1, upperY0 + nativeHeight + upperSlack);
             double groupWidth = 2.0 * envelope.Width + PairGap;
             double left = usable.Cx - groupWidth * 0.5;
             double firstCx = left - envelope.X0;
             double secondCx = firstCx + envelope.Width + PairGap;
-            double rootCy = usable.Y0 + RowMargin - envelope.Y0;
+            double rootCy = rowY0 + RowMargin - envelope.Y0;
             double halfWidth = baseWidth * (double)candidateScale * 0.5;
             double halfHeight = baseHeight * (double)candidateScale * 0.5;
 
-            if (!TryFrame(usable.X0, usable.Y0, usable.X1, usable.Y0 + reserve, out var row)
-                || !TryFrame(usable.X0, usable.Y0 + reserve + NativeGap, usable.X1, usable.Y1, out var top)
+            // Keep the float edges on the paper and preserve the full native height even at the top limit.
+            float x0 = FloatAtLeast(usable.X0), x1 = FloatAtMost(usable.X1);
+            float topY1 = Math.Min(FloatAtMost(usable.Y1), FloatAtLeast(upperY1));
+            float topY0 = FloatAtMost(Math.Min(upperY0, topY1 - nativeHeight));
+            float bandY0 = Math.Max(FloatAtLeast(usable.Y0), FloatAtMost(rowY0));
+            float bandY1 = FloatAtMost((double)topY0 - NativeGap);
+            if (!TryFrame(x0, bandY0, x1, bandY1, out var row)
+                || !TryFrame(x0, topY0, x1, topY1, out var top)
                 || !TryFrame(firstCx - halfWidth, rootCy - halfHeight,
                     firstCx + halfWidth, rootCy + halfHeight, out var first)
                 || !TryFrame(secondCx - halfWidth, rootCy - halfHeight,
@@ -164,6 +179,7 @@ namespace KingdomEnhancedMod
                 && pe.Y1 <= b.Y1 - RowMargin + GapTolerance
                 && se.X0 - pe.X1 >= PairGap - GapTolerance
                 && u.Y0 - b.Y1 >= NativeGap - GapTolerance
+                && Math.Abs((b.Y0 + u.Y1) * 0.5 - usable.Cy) <= GapTolerance
                 && Math.Abs((pe.X0 + se.X1) * 0.5 - usable.Cx) <= GapTolerance
                 && Math.Abs(p.Width - s.Width) <= GapTolerance
                 && Math.Abs(p.Height - s.Height) <= GapTolerance;
@@ -193,6 +209,18 @@ namespace KingdomEnhancedMod
             if (!TryBounds(result, out _)) return false;
             frame = result;
             return true;
+        }
+
+        private static float FloatAtLeast(double value)
+        {
+            float rounded = (float)value;
+            return rounded < value ? MathF.BitIncrement(rounded) : rounded;
+        }
+
+        private static float FloatAtMost(double value)
+        {
+            float rounded = (float)value;
+            return rounded > value ? MathF.BitDecrement(rounded) : rounded;
         }
 
         private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);

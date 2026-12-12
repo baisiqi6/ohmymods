@@ -115,6 +115,8 @@ namespace RuntimeProbe
 
             var icons = new GameObject("Map Icons").AddComponent<RectTransform>();
             icons.SetParent(p.WorldB.transform, false);
+            p.WorldA.gameObject.layer = 7;
+            p.WorldB.gameObject.layer = 8;
             Art(p.WorldB).color = new Color(0.2f, 0.4f, 0.6f, 0.45f);
             KingdomEnhancedPlugin.Instance.LogSource.Lines.Clear();
             p.Menu._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingWorld;
@@ -124,8 +126,21 @@ namespace RuntimeProbe
                 p.Menu.Update();
             }
             Check((bool)typeof(MapMountIcons).GetField("_overviewApplied", Flags).GetValue(null) &&
-                LogsContain("compact overview complete graphics fit"), "landmarks commit and verify compact geometry: " +
+                LogsContain("compact overview complete graphics fit"), "decorations commit and verify compact geometry: " +
                 string.Join(" | ", KingdomEnhancedPlugin.Instance.LogSource.Lines));
+
+            const string seaName = MapOverviewSeaDecorAssets.NodeName;
+            Check(NamedNodes(p.Paper.gameObject, seaName) == 4, "both overview lands mount two sea decorations");
+            var sea = new[]
+            {
+                CheckSeaDecor(p.WorldA, 11, 0, 60, 36, -134f, -4f),
+                CheckSeaDecor(p.WorldA, 11, 1, 62, 32, 122f, -36f),
+                CheckSeaDecor(p.WorldB, 13, 0, 60, 28, 2f, -44f),
+                CheckSeaDecor(p.WorldB, 13, 1, 62, 34, 136f, 2f)
+            };
+            Check(ExtensionIslandMapPlan.IsSelfGeneratedNode(seaName), "sea decor is excluded from native discovery");
+            Call("SyncOverviewSeaDecor", lands[0], 11);
+            Check(NamedNodes(lands[0].gameObject, seaName) == 0, "unregistered overview land never gets sea decor");
 
             const string name = "KEM_MapOverviewLandmark";
             RectTransform a = p.WorldA.transform.Find(name) as RectTransform;
@@ -151,27 +166,59 @@ namespace RuntimeProbe
             p.Menu.Update();
             Check(NamedNodes(p.Paper.gameObject, name) == 2 && icons.Find(name) == b &&
                 p.WorldA.transform.Find(name) == a, "both landmarks survive repeated ticks and updates");
+            Check(NamedNodes(p.Paper.gameObject, seaName) == 4 && Array.TrueForAll(sea, image => image.gameObject != null),
+                "sea decor nodes survive repeated ticks and updates");
             Check(NamedNodes(p.Paper.gameObject, "KEM_MapResourceIcons") == 0, "no overview resource holders");
             p.B.UpdateLand(p.Reign, 11);
             Check(NamedNodes(p.B.gameObject, name) == 0, "B detail has no landmark");
+            Call("SyncOverviewSeaDecor", p.B, 13);
+            Check(NamedNodes(p.B.gameObject, seaName) == 0, "B detail has no sea decor");
+
+            var domainField = typeof(MapMountIcons).GetField("_worldDomain", Flags);
+            var domain = (MapIconBox)domainField.GetValue(null);
+            MapIconBox westBox = PaperBox(p.Paper, sea[0]), straitBox = PaperBox(p.Paper, sea[1]);
+            const float margin = MountIslandCompactLayout.SafeMargin;
+            // Narrow the left edge by just enough to cut the West sprite without touching the Strait sprite.
+            var narrow = new MapIconBox(westBox.X0 - margin + 1f, domain.Y0, domain.X1, domain.Y1);
+            Check(straitBox.X0 > narrow.X0 + margin && sea[0].gameObject.activeSelf && sea[1].gameObject.activeSelf,
+                "viewport clip starts with both A sprites inside the committed paper");
+            domainField.SetValue(null, narrow);
+            clusters[10].OnEnable();
+            Check(!sea[0].gameObject.activeSelf && sea[1].gameObject.activeSelf,
+                "narrow paper hides the partially out-of-bounds West and keeps the Strait");
+            domainField.SetValue(null, domain);
+            clusters[10].OnEnable();
+            Check(sea[0].gameObject.activeSelf && sea[1].gameObject.activeSelf,
+                "restoring the viewport reveals both A decorations");
+
             clusters[11].IsUnlocked = false;
             clusters[11].OnEnable();
-            Check(!b.gameObject.activeSelf, "B locks");
+            Check(!b.gameObject.activeSelf && !sea[2].gameObject.activeSelf && !sea[3].gameObject.activeSelf,
+                "lock hides B landmark and sea decor");
             clusters[11].IsUnlocked = true;
             clusters[11].OnEnable();
-            Check(b.gameObject.activeSelf, "B unlocks");
+            Check(b.gameObject.activeSelf && sea[3].gameObject.activeSelf, "unlock restores B landmark and in-bounds sea decor");
 
+            var seaSprites = Array.ConvertAll(sea, image => image.sprite);
+            var seaTextures = Array.ConvertAll(seaSprites, sprite => sprite.texture);
             var otherMenu = new GameObject("Other Menu").AddComponent<MapTimelineMenuGreece>();
             typeof(MapMountIcons).GetMethod("SuspendWorldGeometry", Flags, null,
                 new[] { typeof(MapTimelineMenuGreece) }, null).Invoke(null, new object[] { otherMenu });
             Check(NamedNodes(p.Paper.gameObject, name) == 2 && !aSprite.Destroyed && !bSprite.Destroyed,
                 "suspending another owner preserves both landmark nodes and sprites");
+            Check(NamedNodes(p.Paper.gameObject, seaName) == 4 && Array.TrueForAll(seaSprites, sprite => !sprite.Destroyed),
+                "suspending another owner preserves all sea decor nodes and sprites");
             ModConfig.CrossWorldMountsEnabled.Value = false;
             Time.frameCount++;
             p.Menu.Update();
             Check(NamedNodes(p.Paper.gameObject, name) == 0 && aSprite.Destroyed && bSprite.Destroyed &&
                 aTexture.Destroyed && bTexture.Destroyed && aImage.sprite == null && bImage.sprite == null,
                 "feature off clears both nodes and releases assets");
+            Check(NamedNodes(p.Paper.gameObject, seaName) == 0 &&
+                Array.TrueForAll(sea, image => image.sprite == null && image.gameObject.Destroyed && !image.gameObject.activeSelf) &&
+                Array.TrueForAll(seaSprites, sprite => sprite.Destroyed) &&
+                Array.TrueForAll(seaTextures, texture => texture.Destroyed),
+                "feature off detaches all sea decor and releases its sprites and textures");
             p.Menu.OnDisable();
             ModConfig.CrossWorldMountsEnabled.Value = true;
 
@@ -185,6 +232,52 @@ namespace RuntimeProbe
             Check(recovered.filterMode == FilterMode.Point && recovered.wrapMode == TextureWrapMode.Clamp &&
                 recovered.anisoLevel == 0, "landmark texture uses pixel-art sampling");
             MapOverviewLandmarkAssets.Reset();
+
+            Sprite.FailNextCreate = true;
+            Check(!MapOverviewSeaDecorAssets.TryEnsure(13, 1) && !Sprite.FailNextCreate &&
+                MapOverviewSeaDecorAssets.SpriteFor(13, 1) == null, "failed sea decor creation leaves no sprite");
+            Check(!MapOverviewSeaDecorAssets.TryEnsure(13, 1), "failed sea decor decode is memoized");
+            MapOverviewSeaDecorAssets.Reset();
+            Check(MapOverviewSeaDecorAssets.TryEnsure(13, 1), "sea decor reset allows a fresh decode");
+            Sprite recoveredSea = MapOverviewSeaDecorAssets.SpriteFor(13, 1);
+            Texture2D recoveredTexture = recoveredSea.texture;
+            Check(recoveredTexture.filterMode == FilterMode.Point && recoveredTexture.wrapMode == TextureWrapMode.Clamp &&
+                recoveredTexture.anisoLevel == 0, "sea decor texture uses pixel-art sampling");
+            MapOverviewSeaDecorAssets.Reset();
+            Check(recoveredSea.Destroyed && recoveredTexture.Destroyed, "sea decor reset destroys recovered assets");
+        }
+
+        private static Image CheckSeaDecor(UILand land, int physical, int slot, int width, int height, float x, float y)
+        {
+            Image terrain = Art(land);
+            RectTransform art = terrain.GetComponent<RectTransform>();
+            Sprite expected = MapOverviewSeaDecorAssets.SpriteFor(physical, slot);
+            Check(expected != null && expected.rect.width == width && expected.rect.height == height,
+                "embedded sea sprite dimensions " + physical + "/" + slot);
+            Image image = Array.Find(land.gameObject.GetComponentsInChildren<Image>(true),
+                candidate => candidate.gameObject.name == MapOverviewSeaDecorAssets.NodeName && candidate.sprite == expected);
+            Check(image != null, "mounted sea sprite " + physical + "/" + slot);
+            RectTransform rect = image.GetComponent<RectTransform>();
+            Check(rect.parent == land.transform && rect.GetSiblingIndex() < art.GetSiblingIndex() &&
+                rect.GetSiblingIndex() < land.transform.Find("Boat Icon").GetSiblingIndex() &&
+                image.gameObject.layer == land.gameObject.layer && !image.raycastTarget,
+                "sea decor is behind terrain and boat on the parent layer with no raycast");
+            Check(image.color.r == 1f && image.color.g == 1f && image.color.b == 1f && image.color.a == terrain.color.a,
+                "sea decor mirrors terrain alpha");
+            float factor = Math.Abs(art.localScale.x);
+            Check(rect.sizeDelta.x == width && rect.sizeDelta.y == height &&
+                rect.localScale.x == factor * 1.15f && rect.localScale.y == factor * 1.15f && rect.localScale.z == 1f &&
+                rect.anchoredPosition.x == art.anchoredPosition.x + x * factor &&
+                rect.anchoredPosition.y == art.anchoredPosition.y + y * factor, "sea decor uses shore-relative geometry");
+            Check((bool)Call("IsUnderOwnHolder", image.transform), "sea decor is excluded from native measurements");
+            return image;
+        }
+
+        private static MapIconBox PaperBox(RectTransform paper, Image image)
+        {
+            object[] args = { paper, image.GetComponent<RectTransform>(), null };
+            Check((bool)Call("TryLocalBox", args), "sea decor measures in paper space");
+            return (MapIconBox)args[2];
         }
 
         private static int NamedNodes(GameObject root, string name)
