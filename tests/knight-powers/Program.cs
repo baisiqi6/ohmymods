@@ -146,6 +146,7 @@ static partial class Program {
   Test("Deadlands vanished movement target cannot retain temporary scale",()=>{var k=NewKnight(1);DL.Register(k);var m=k._mover;m.goalMode=Mover.GoalMode.Object;object[] args={default(DL.MoverBoost),m};Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Prefix",args);m.goalMode=Mover.GoalMode.Off;Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Finalizer",args[0],null,m);Eq(2f,m._goalSpeed,"goal restored");Eq(4f,m._moveSpeed,"unwritten speed restored");m.goalMode=Mover.GoalMode.Object;object[] next={default(DL.MoverBoost),m};Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Prefix",next);m.goalMode=Mover.GoalMode.Off;m._moveSpeed=9;Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Finalizer",next[0],null,m);Eq(9f,m._moveSpeed,"distinct callback speed retained");});
   Test("Deadlands repeated animation rebases external positive speed",()=>{var k=NewKnight(1);var owner=new DL.UnitRef{Knight=k,UnitPtr=k.Pointer};DL.HandleAnimTrigger(k._animator,Animator.StringToHash("Slash"),owner);k._animator.speed=1.25f;DL.HandleAnimTrigger(k._animator,Animator.StringToHash("Slash"),owner);Eq(2.5f,k._animator.speed,"new native speed boosted");DL.OnKnightDisabled(k);Eq(1.25f,k._animator.speed,"new native speed restored");});
   RunWindArcTests();
+  RunFollowerMovementTests();
   Console.WriteLine($"RESULT: {passed} passed, {failed} failed");Environment.ExitCode=failed==0?0:1;
  }
 }

@@ -3,6 +3,8 @@
 // ShopCleanupQueue.TickPendingCleanup, the Castle postfixes, ReRegisterModPools) against the
 // boundary doubles; nothing re-implements the queue logic.
 using System;
+using System.Reflection;
+using KingdomEnhancedMod;
 using UnityEngine;
 
 namespace ShopCleanupTests
@@ -56,6 +58,33 @@ namespace ShopCleanupTests
             Runner.Add("below Castle4 nothing is registered", BelowCastle4LeavesShopAlone);
             Runner.Add("outside Greece nothing is registered", NonGreekWorldLeavesShopAlone);
             Runner.Add("without authority nothing is registered", NonAuthorityEnsureLeavesShopAlone);
+            Runner.Add("an unloaded tool cache refreshes once and returns the replacement", DroppableToolCacheReloads);
+        }
+
+        private static void DroppableToolCacheReloads()
+        {
+            const string toolName = "ToolCacheRegressionFixture";
+            var load = typeof(PatchRoles_Castle).GetMethod("LoadDroppableTool", BindingFlags.NonPublic | BindingFlags.Static);
+            DroppableTool LoadTool(string name) => (DroppableTool)load.Invoke(null, new object[] { name });
+            Resources.SkipExactTools = true;
+            var obsolete = new GameObject(toolName).AddComponent<DroppableTool>();
+            Sim.Tools.Add(obsolete);
+            Check.Equal(obsolete, LoadTool(toolName), "initial directory load populates the cache");
+            Check.Equal(1, Resources.ToolBulkLoads, "initial load scans the directory once");
+
+            obsolete.Alive = false;
+            Sim.Tools.Clear();
+            var replacement = new GameObject(toolName).AddComponent<DroppableTool>();
+            Sim.Tools.Add(replacement);
+            Check.True(obsolete == null && !ReferenceEquals(obsolete, null), "the cached wrapper is Unity fake-null");
+            Check.Equal(replacement, LoadTool(toolName), "the stale cache miss returns the refreshed asset");
+            Check.Equal(replacement, LoadTool(toolName), "the refreshed cache serves subsequent requests");
+            Check.Equal(2, Resources.ToolBulkLoads, "recovery adds a single directory scan");
+            Check.Equal(0, KingdomEnhancedPlugin.Instance.LogSource.Errors.Count, "the recovered miss never logs an error");
+
+            Check.Null(LoadTool("MissingToolFixture"), "genuinely missing tool stays unresolved");
+            Check.Equal(3, Resources.ToolBulkLoads, "missing name scans the directory once more");
+            Check.Equal(1, KingdomEnhancedPlugin.Instance.LogSource.Errors.Count, "unresolved miss logs once");
         }
 
         private static void CallbackRegistersOnlyNoDestruction()

@@ -449,7 +449,8 @@ namespace KingdomEnhancedMod
     internal static class UnitScanCache
     {
         internal static void InvalidateAll() { }
-        internal static CrossbowmanMarker[] GetCrossbowmanMarkers() => Array.Empty<CrossbowmanMarker>();
+        internal static CrossbowmanMarker[] Markers = Array.Empty<CrossbowmanMarker>();
+        internal static CrossbowmanMarker[] GetCrossbowmanMarkers() => Markers;
     }
 
     internal static class GreekScaleScope

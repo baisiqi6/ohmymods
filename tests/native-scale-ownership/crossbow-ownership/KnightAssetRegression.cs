@@ -17,7 +17,7 @@ public static class KnightAssetRegression
     static RuntimeAnimatorController PrepareKnightAssets(params BiomeSwapData.PrefabSwapData[] swaps)
     {
         Type patch = typeof(PatchRoles_KnightStyle);
-        foreach (string field in new[]{"_poolBuilt", "_assetsComplete", "_loggedPoolShrunk", "_loggedPoolEmpty", "_loggedResolution"})
+        foreach (string field in new[]{"_poolBuilt", "_loggedPoolShrunk", "_loggedPoolEmpty", "_loggedResolution"})
             patch.GetField(field, Static).SetValue(null, false);
         patch.GetField("_nextAssetRetryAt", Static).SetValue(null, 0f);
         ((IList)Field(patch, "AvailableStyles")).Clear();
@@ -55,7 +55,7 @@ public static class KnightAssetRegression
         patch.GetMethod("EnsureStyleAssets", Static).Invoke(null, null);
         var controllers = (RuntimeAnimatorController[])Field(patch, "KnightControllers");
         True(ReferenceEquals(expected, controllers[PatchRoles_KnightStyle.NorseStyleIndex]), "Norse slot uses expected root Animator controller");
-        True((bool)Field(patch, "_assetsComplete") == (expected != null), "style pool completes only with the exact Norse controller");
+        True((bool)patch.GetMethod("HasCompleteStylePool", Static).Invoke(null, null) == (expected != null), "style pool completes only with the exact Norse controller");
         True(Resources.ExactLoads.Contains(NorseKnightPath) == directUsed, "direct prefab is only loaded after swap misses");
         True(Resources.BulkLoads.Count == 0, "style resolution never calls LoadAll");
         if (expected != null)
@@ -122,7 +122,7 @@ public static class KnightAssetRegression
             var soldiers = (RuntimeAnimatorController[])Field(patch, "SoldierControllers");
             True(available.Count == 5 && !available.Contains(5), "one controller alone does not make Egypt available");
             True(soldiers.Length == 6 && ReferenceEquals(soldier, soldiers[5]), "exact male soldier name resolves");
-            True(!(bool)Field(patch, "_assetsComplete"), "five styles are incomplete when Egypt is present");
+            True(!(bool)patch.GetMethod("HasCompleteStylePool", Static).Invoke(null, null), "five styles are incomplete when Egypt is present");
             True(KingdomEnhancedPlugin.Logger.Warnings.Exists(message => message.Contains("5/6")), "partial warning reflects six expected styles");
             var baseKnight = Resources.Loaded.Single(c => c.name == "knight") as RuntimeAnimatorController;
             Resources.Assets["Biomes/Egypt"] = new BiomeData
@@ -137,7 +137,7 @@ public static class KnightAssetRegression
             var knights = (RuntimeAnimatorController[])Field(patch, "KnightControllers");
             True(available.Count == 6 && PatchRoles_KnightStyle.IsStyleAvailable(5), "six pairs are usable after Egypt resolves");
             True(ReferenceEquals(knight, knights[5]), "Egypt knight resolves from biome swap pool");
-            True((bool)Field(patch, "_assetsComplete"), "six styles complete the pool");
+            True((bool)patch.GetMethod("HasCompleteStylePool", Static).Invoke(null, null), "six styles complete the pool");
             int loads = Resources.ExactLoads.Count;
             Time.time += 31;
             ensure.Invoke(null, null);
@@ -152,7 +152,7 @@ public static class KnightAssetRegression
             {
                 BiomeHolder.Inst = holder;
                 ensure.Invoke(null, null);
-                True(!(bool)Field(patch, "_assetsComplete"), "no table is not evidence of missing Egypt");
+                True(!(bool)patch.GetMethod("HasCompleteStylePool", Static).Invoke(null, null), "no table is not evidence of missing Egypt");
                 Time.time += 31;
             }
         });

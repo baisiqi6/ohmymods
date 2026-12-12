@@ -151,6 +151,7 @@ internal static class Program
         CrossbowmanLifecycle.Failed.Clear();
         CrossbowmanLifecycle.IdentityMissing.Clear();
         CrossbowmanLifecycle.OnApply = null;
+        UnitScanCache.Markers = Array.Empty<CrossbowmanMarker>();
         _nextId = 100;
     }
 
@@ -190,7 +191,8 @@ internal static class Program
         GameObject prefabGo = NewGo("ArcherPrefab");
         prefabGo.AddComponent<Character>();
         Archer archer = prefabGo.AddComponent<Archer>();
-        prefabGo.AddComponent<Animator>();
+        prefabGo.AddComponent<Animator>().runtimeAnimatorController = new RuntimeAnimatorController { name = "archer" };
+        archer.soldierAnimator = new RuntimeAnimatorController { name = "archer_soldier" };
         archer._arrowAttack = baseSo;
 
         Managers.Inst = new Managers
@@ -277,10 +279,90 @@ internal static class Program
     private static int ExclusionErrors()
         => KingdomEnhancedPlugin.Instance.LogSource.CountContaining("obstacle exclusion failed");
 
+    private static void CrossbowAssetRecoveryTests()
+    {
+        Test("unloaded crossbow controllers and arrow reference recover without cloning live assets", () =>
+        {
+            BuildNativeAssets();
+            var archer = Managers.Inst.holder.tagCharacterPairs["Archer"].GetComponent<Archer>();
+            var animator = archer.GetComponentInChildren<Animator>();
+            var oldDeadlands = new RuntimeAnimatorController { name = "archer_soldier_deadlands" };
+            Resources.FindAllRegistry.Add(oldDeadlands);
+            RunEnsureAssets();
+            var attack = HostSo();
+            var bolt = HostBoltPrefab();
+            var boltArrow = attack._arrowPrefab;
+
+            UnityEngine.Object.Destroy(animator.runtimeAnimatorController);
+            UnityEngine.Object.Destroy(archer.soldierAnimator);
+            UnityEngine.Object.Destroy(oldDeadlands);
+            animator.runtimeAnimatorController = new RuntimeAnimatorController { name = "archer-reloaded" };
+            archer.soldierAnimator = new RuntimeAnimatorController { name = "soldier-reloaded" };
+            var deadlands = new RuntimeAnimatorController { name = "archer_soldier_deadlands" };
+            Resources.FindAllRegistry.Add(deadlands);
+            attack._arrowPrefab = null;
+            Host.GetField("_loggedApplyAborted", StaticAll).SetValue(null, true);
+            int destroys = UnityEngine.Object.DestroyCalls.Count;
+            RunEnsureAssets();
+
+            Check(ReferenceEquals(attack, HostSo()) && ReferenceEquals(bolt, HostBoltPrefab()), "live clones retained");
+            Check(ReferenceEquals(boltArrow, attack._arrowPrefab), "cached bolt Arrow reattached to the SO");
+            Check(ReferenceEquals(animator.runtimeAnimatorController, Host.GetField("_baseAnimatorController", StaticAll).GetValue(null)),
+                "native hunter controller refreshed");
+            Check(ReferenceEquals(archer.soldierAnimator, PatchRoles_Crossbowman.BaseSoldierAnimator),
+                "native soldier controller refreshed");
+            Check(ReferenceEquals(deadlands, Host.GetField("_deadlandsController", StaticAll).GetValue(null)),
+                "unloaded Deadlands controller immediately replaced");
+            Check(!(bool)Host.GetField("_loggedApplyAborted", StaticAll).GetValue(null), "apply diagnostics rearmed");
+            Check(UnityEngine.Object.DestroyCalls.Count == destroys, "recovery destroys no live clones");
+        });
+
+        Test("missing Deadlands skin backs off while the crossbow remains usable, then retries", () =>
+        {
+            BuildNativeAssets();
+            RunEnsureAssets();
+            var attack = HostSo();
+            var expected = new RuntimeAnimatorController { name = "archer_soldier_deadlands" };
+            Resources.FindAllRegistry.Add(expected);
+            int firstScan = Resources.FindAllCalls;
+            Time.unscaledTime += 1f;
+            RunEnsureAssets();
+            Check(Resources.FindAllCalls == firstScan && ReferenceEquals(attack, HostSo()), "optional skin failure respects cooldown");
+            Time.unscaledTime += 30f;
+            UnitScanCache.Markers = new[] { NewGo("active-crossbow").AddComponent<CrossbowmanMarker>() };
+            Host.GetMethod("IntegrityPass", StaticAll).Invoke(null, null);
+            Check(Resources.FindAllCalls == firstScan + 1, "resolution scans again after cooldown");
+            Check(ReferenceEquals(expected, Host.GetField("_deadlandsController", StaticAll).GetValue(null)),
+                "available Deadlands skin is recovered");
+        });
+
+        Test("crossbow replaces just the unloaded persistent clone", () =>
+        {
+            BuildNativeAssets();
+            RunEnsureAssets();
+            var oldAttack = HostSo();
+            var oldBolt = HostBoltPrefab();
+            UnityEngine.Object.Destroy(oldAttack);
+            RunEnsureAssets();
+            var attack = HostSo();
+            Check(attack != null && !ReferenceEquals(oldAttack, attack), "missing attack SO replaced");
+            Check(ReferenceEquals(oldBolt, HostBoltPrefab()) && ReferenceEquals(oldBolt.GetComponent<Arrow>(), attack._arrowPrefab),
+                "surviving bolt is reused by the new SO");
+
+            UnityEngine.Object.Destroy(oldBolt);
+            RunEnsureAssets();
+            var bolt = HostBoltPrefab();
+            Check(bolt != null && !ReferenceEquals(oldBolt, bolt), "missing bolt prefab replaced");
+            Check(ReferenceEquals(attack, HostSo()) && ReferenceEquals(bolt.GetComponent<Arrow>(), attack._arrowPrefab),
+                "surviving SO now uses the new bolt");
+        });
+    }
+
     private static void RunSuite()
     {
         CrossbowRatioEntryTests();
         SupervisorStateTests();
+        CrossbowAssetRecoveryTests();
 
         foreach (bool reskin in new[] { false, true })
             Test(reskin ? "reskinned prefab excludes only Obstacles" : "no-sprite prefab excludes only Obstacles",
@@ -963,8 +1045,9 @@ internal static class Program
 
     private static void PrepareSelectionAssets()
     {
-        Host.GetField("_assetsReady", StaticAll).SetValue(null, true);
-        Host.GetField("_crossbowAttackSO", StaticAll).SetValue(null, new ArrowAttack());
+        GameObject bolt = NewGo("selection-bolt");
+        Host.GetField("_crossbowBoltPrefab", StaticAll).SetValue(null, bolt);
+        Host.GetField("_crossbowAttackSO", StaticAll).SetValue(null, new ArrowAttack { _arrowPrefab = bolt.AddComponent<Arrow>() });
     }
 
     private static void RunLoadRecompute()

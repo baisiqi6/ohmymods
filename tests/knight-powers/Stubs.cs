@@ -62,7 +62,15 @@ public class Knight:UnityEngine.Component {
  }
 }
 public class Archer:UnityEngine.Component {public Knight _knight;public Mover _mover;public UnityEngine.Animator _animator;public bool Controlled;public bool ShouldPlayerControl()=>Controlled;public float _cooldown,shootPrepTime=4;public UnityEngine.Vector2 _shootIntervalRange=new(2,6),_shootIntervalRangeFormation=new(4,8);public Coatsink.Common.Haglet shoot;public class _Shoot_d__225:UnityEngine.Object{public Archer __4__this;}}
-public class Mover:UnityEngine.Component {public float _goalSpeed=2,_moveSpeed=4,_multiplier=1;public GoalMode goalMode;public enum GoalMode{Off,Move,Position,Object}}
+public class Mover:UnityEngine.Component
+{
+ public float _goalSpeed=2,_moveSpeed=4,_multiplier=1,_goalOffset;
+ public UnityEngine.GameObject _goalObject;
+ public OffsetMode _goalOffsetMode;
+ public GoalMode goalMode;
+ public enum GoalMode{Off,Move,Position,Object}
+ public enum OffsetMode{Distance,Formation,Strict}
+}
 public class Scanner:UnityEngine.Component {public float range;public UnityEngine.GameObject Closest;public UnityEngine.GameObject GetClosest()=>Closest;}
 public class PushablePusher {public bool enabled;}
 public class Formation {public float knightSlashRange;}

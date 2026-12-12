@@ -142,10 +142,10 @@ public static class PatchRoles_Crossbowman
     private static IntPtr _supervisorWorld;     // per-world 巡检守卫（World 指针，范式同 DefenseSpacing）
     private static CrossbowRecomputeState _recomputeState; // HUD 展示用；仅当前 world 的协程可写（默认 Disabled）
 
-    // ---- 惰性静态资产（构建一次，DontDestroyOnLoad，跨场景存活） ----
-    private static bool _assetsReady;
+    // ---- 惰性静态资产（存活的 DontDestroyOnLoad 克隆跨场景复用） ----
+    private const float DeadlandsRetryIntervalSeconds = 30f;
     private static bool _criticalFailureLogged;
-    private static bool _deadlandsResolved;
+    private static float _nextDeadlandsRetryAt;
     private static ArrowAttack _crossbowAttackSO;        // 关键资产：缺失即放弃 Apply（不能半套）
     private static GameObject _crossbowBoltPrefab;
     private static RuntimeAnimatorController _deadlandsController;
@@ -247,7 +247,7 @@ public static class PatchRoles_Crossbowman
     {
         if (archer == null || archer.gameObject == null) return false;
         EnsureAssets();
-        if (_crossbowAttackSO == null)
+        if (!HasUsableCrossbowAttack())
         {
             if (!_loggedApplyAborted)
             {
@@ -327,9 +327,19 @@ public static class PatchRoles_Crossbowman
 
     private static void EnsureAssets()
     {
-        if (_assetsReady) return;
+        if (_baseAnimatorController != null && _baseSoldierAnimator != null
+            && _deadlandsController != null && HasUsableCrossbowAttack()) return;
         try
         {
+            ResolveDeadlandsController();
+
+            // Both clones can outlive the reference between them and the native Archer prefab.
+            if (_crossbowAttackSO != null && _crossbowAttackSO._arrowPrefab == null && _crossbowBoltPrefab != null)
+                _crossbowAttackSO._arrowPrefab = _crossbowBoltPrefab.GetComponent<Arrow>();
+            if (HasUsableCrossbowAttack()) _loggedApplyAborted = false;
+            if (_baseAnimatorController != null && _baseSoldierAnimator != null && HasUsableCrossbowAttack())
+                return;
+
             var managers = Managers.Inst;
             var holder = managers != null ? managers.holder : null;
             if (holder == null || holder.tagCharacterPairs == null) return;
@@ -340,96 +350,133 @@ public static class PatchRoles_Crossbowman
             if (prefabArcher == null) return;
 
             // 1) 缓存原生默认值（Strip 恢复用）
-            _baseShootRange = prefabArcher.shootRange;
-            _baseShootRangeCached = true;
-            _baseInterval = prefabArcher._shootIntervalRange;
-            _baseIntervalCached = true;
-            _baseIntervalFormation = prefabArcher._shootIntervalRangeFormation;
-            _baseIntervalFormationCached = true;
-            Animator baseAnimator = prefabArcher.GetComponentInChildren<Animator>();
-            _baseAnimatorController = baseAnimator != null ? baseAnimator.runtimeAnimatorController : null;
+            if (!_baseShootRangeCached)
+            {
+                _baseShootRange = prefabArcher.shootRange;
+                _baseShootRangeCached = true;
+            }
+            if (!_baseIntervalCached)
+            {
+                _baseInterval = prefabArcher._shootIntervalRange;
+                _baseIntervalCached = true;
+            }
+            if (!_baseIntervalFormationCached)
+            {
+                _baseIntervalFormation = prefabArcher._shootIntervalRangeFormation;
+                _baseIntervalFormationCached = true;
+            }
+            if (_baseAnimatorController == null)
+            {
+                Animator baseAnimator = prefabArcher.GetComponentInChildren<Animator>();
+                _baseAnimatorController = baseAnimator != null ? baseAnimator.runtimeAnimatorController : null;
+            }
             // 皮肤生根基线（2026-09-24 双写者根治）：原生 prefab 的 soldierAnimator 快照，
             // 还原三处（Strip / 池新 life / UnwindAll）都写回它。
-            _baseSoldierAnimator = prefabArcher.soldierAnimator;
+            if (_baseSoldierAnimator == null) _baseSoldierAnimator = prefabArcher.soldierAnimator;
 
-            ArrowAttack baseSO = prefabArcher._arrowAttack;
-            if (baseSO == null)
-            {
-                LogCriticalFailure("Archer prefab _arrowAttack is null; crossbowman disabled");
-                return;
-            }
-            Arrow baseArrowPrefab = baseSO._arrowPrefab;
-            if (baseArrowPrefab == null || baseArrowPrefab.gameObject == null)
-            {
-                LogCriticalFailure("base ArrowAttack._arrowPrefab is null; crossbowman disabled");
-                return;
-            }
-
-            // 2) 克隆弩矢 prefab：数值 + 外观，其余组件（TrailRenderer/碰撞/音效等）原样保留
-            GameObject boltGo = UnityEngine.Object.Instantiate(baseArrowPrefab.gameObject);
-            if (boltGo == null)
-            {
-                LogCriticalFailure("bolt prefab clone failed; crossbowman disabled");
-                return;
-            }
-            boltGo.name = BoltPrefabName;
-            UnityEngine.Object.DontDestroyOnLoad(boltGo);
-            boltGo.SetActive(false); // 池 prefab 惯例：非激活，由 Pool.Spawn 激活
-            Arrow boltArrow = boltGo.GetComponent<Arrow>();
-            if (boltArrow == null)
-            {
-                LogCriticalFailure("cloned bolt has no Arrow component; crossbowman disabled");
-                UnityEngine.Object.Destroy(boltGo);
-                return;
-            }
-            boltArrow.hitDamage = BoltHitDamage;
-            // 弩矢观感强化（Arrow.cs 拖尾语义）：_alwaysDrawTrail=true 让 OnEnable
-            // （Arrow.cs:39 isFireArrow || _alwaysDrawTrail → EnableTrail）常开拖尾；
-            // EnableTrail（Arrow.cs:67）在 alwaysDraw 且非 perfect 时用
-            // _notPerfectTrailLength（原生默认 0.1）而非 _originalTrailTime——设 0.25s
-            // 光痕拖尾，与普通箭一眼区分。
-            boltArrow._alwaysDrawTrail = true;
-            boltArrow._notPerfectTrailLength = BoltTrailLength;
-            // 重力保持原生：弹道形状由 SO 参数决定（见下方克隆段），prefab 侧只做外观。
-            ApplyBoltSprite(boltArrow);
-
-            // 3) 克隆 ArrowAttack SO（禁止改原资产——全体弓箭手共享，改了就全弓生效）
-            ArrowAttack clonedSO = UnityEngine.Object.Instantiate(baseSO) as ArrowAttack;
-            if (clonedSO == null)
-            {
-                LogCriticalFailure("ArrowAttack SO clone failed; crossbowman disabled");
-                UnityEngine.Object.Destroy(boltGo);
-                return;
-            }
-            clonedSO.name = AttackSoName;
-            UnityEngine.Object.DontDestroyOnLoad(clonedSO);
-            // 弹道（弩矢观感改造定稿）：
-            // - 初速 ×2：Range=v²/g → 射程包络 8×4=32（SO 内部 Range=32），索敌仍由
-            //   shootRange/扫描器钳在 12——12 步内目标用 32 步的力气打，又平又快；
-            //   Archer.cs:1116 推进判断读 SO Range → 12 步内站桩狙击不冒进（旧行为）。
-            //   _boosted 同乘保持原生比例。
-            // - 出膛点 (0.6,0.7) 只保留小前移的观感，不靠出膛点位置避墙。
-            clonedSO._shotMagnitude *= ShotMagnitudeMultiplier;
-            clonedSO._boostedShotMagnitude *= ShotMagnitudeMultiplier;
-            clonedSO._arrowOriginOffset = BoltOriginOffset;
-            clonedSO._arrowPrefab = boltArrow;
-
-            // 4) 死地动画控制器（可选：解析失败只缺皮肤，弩手功能继续）
-            ResolveDeadlandsController();
-
-            // 5) 同步池注册（PoolManager.Init 会清掉运行时池；Init postfix 幂等重注册）
-            // SO 克隆成功后、池发布前设置专属 prefab，降级无 sprite 同样配置。
-            // 配置失败仍保留弩手，BestShotInternal 门禁会继续走原生避障。
-            CrossbowmanBoltWallPierce.ConfigureObstacleExclusion(boltArrow);
-            _crossbowBoltPrefab = boltGo;
-            _crossbowAttackSO = clonedSO;
-            _assetsReady = true;
-            EnsureBoltPoolRegistered();
+            if (_crossbowAttackSO == null || _crossbowBoltPrefab == null)
+                BuildMissingCrossbowAssets(prefabArcher._arrowAttack);
+            if (HasUsableCrossbowAttack()) _loggedApplyAborted = false;
         }
         catch (Exception e)
         {
             KingdomEnhancedPlugin.Instance?.LogSource.LogError("[Crossbowman/assets] " + e);
         }
+    }
+
+    private static bool HasUsableCrossbowAttack()
+        => _crossbowAttackSO != null && _crossbowAttackSO._arrowPrefab != null && _crossbowBoltPrefab != null;
+
+    private static void BuildMissingCrossbowAssets(ArrowAttack baseSO)
+    {
+        if (baseSO == null)
+        {
+            LogCriticalFailure("Archer prefab _arrowAttack is null; crossbowman disabled");
+            return;
+        }
+
+        bool needsBolt = _crossbowBoltPrefab == null;
+        GameObject boltGo = needsBolt ? CloneBoltPrefab(baseSO) : _crossbowBoltPrefab;
+        if (boltGo == null) return;
+
+        ArrowAttack attack = _crossbowAttackSO != null ? _crossbowAttackSO : CloneCrossbowAttack(baseSO);
+        if (attack == null)
+        {
+            if (needsBolt) UnityEngine.Object.Destroy(boltGo);
+            return;
+        }
+
+        Arrow boltArrow = boltGo.GetComponent<Arrow>();
+        attack._arrowPrefab = boltArrow;
+        // SO 克隆成功后、池发布前设置专属 prefab，降级无 sprite 同样配置。
+        // 配置失败仍保留弩手，BestShotInternal 门禁会继续走原生避障。
+        if (needsBolt) CrossbowmanBoltWallPierce.ConfigureObstacleExclusion(boltArrow);
+        _crossbowBoltPrefab = boltGo;
+        _crossbowAttackSO = attack;
+        // 同步池注册（PoolManager.Init 会清掉运行时池；Init postfix 幂等重注册）
+        if (needsBolt) EnsureBoltPoolRegistered();
+    }
+
+    private static GameObject CloneBoltPrefab(ArrowAttack baseSO)
+    {
+        Arrow baseArrowPrefab = baseSO._arrowPrefab;
+        if (baseArrowPrefab == null || baseArrowPrefab.gameObject == null)
+        {
+            LogCriticalFailure("base ArrowAttack._arrowPrefab is null; crossbowman disabled");
+            return null;
+        }
+
+        // 2) 克隆弩矢 prefab：数值 + 外观，其余组件（TrailRenderer/碰撞/音效等）原样保留
+        GameObject boltGo = UnityEngine.Object.Instantiate(baseArrowPrefab.gameObject);
+        if (boltGo == null)
+        {
+            LogCriticalFailure("bolt prefab clone failed; crossbowman disabled");
+            return null;
+        }
+        boltGo.name = BoltPrefabName;
+        UnityEngine.Object.DontDestroyOnLoad(boltGo);
+        boltGo.SetActive(false); // 池 prefab 惯例：非激活，由 Pool.Spawn 激活
+        Arrow boltArrow = boltGo.GetComponent<Arrow>();
+        if (boltArrow == null)
+        {
+            LogCriticalFailure("cloned bolt has no Arrow component; crossbowman disabled");
+            UnityEngine.Object.Destroy(boltGo);
+            return null;
+        }
+        boltArrow.hitDamage = BoltHitDamage;
+        // 弩矢观感强化（Arrow.cs 拖尾语义）：_alwaysDrawTrail=true 让 OnEnable
+        // （Arrow.cs:39 isFireArrow || _alwaysDrawTrail → EnableTrail）常开拖尾；
+        // EnableTrail（Arrow.cs:67）在 alwaysDraw 且非 perfect 时用
+        // _notPerfectTrailLength（原生默认 0.1）而非 _originalTrailTime——设 0.25s
+        // 光痕拖尾，与普通箭一眼区分。
+        boltArrow._alwaysDrawTrail = true;
+        boltArrow._notPerfectTrailLength = BoltTrailLength;
+        // 重力保持原生：弹道形状由 SO 参数决定（见下方克隆段），prefab 侧只做外观。
+        ApplyBoltSprite(boltArrow);
+        return boltGo;
+    }
+
+    private static ArrowAttack CloneCrossbowAttack(ArrowAttack baseSO)
+    {
+        // 3) 克隆 ArrowAttack SO（禁止改原资产——全体弓箭手共享，改了就全弓生效）
+        ArrowAttack clonedSO = UnityEngine.Object.Instantiate(baseSO) as ArrowAttack;
+        if (clonedSO == null)
+        {
+            LogCriticalFailure("ArrowAttack SO clone failed; crossbowman disabled");
+            return null;
+        }
+        clonedSO.name = AttackSoName;
+        UnityEngine.Object.DontDestroyOnLoad(clonedSO);
+        // 弹道（弩矢观感改造定稿）：
+        // - 初速 ×2：Range=v²/g → 射程包络 8×4=32（SO 内部 Range=32），索敌仍由
+        //   shootRange/扫描器钳在 12——12 步内目标用 32 步的力气打，又平又快；
+        //   Archer.cs:1116 推进判断读 SO Range → 12 步内站桩狙击不冒进（旧行为）。
+        //   _boosted 同乘保持原生比例。
+        // - 出膛点 (0.6,0.7) 只保留小前移的观感，不靠出膛点位置避墙。
+        clonedSO._shotMagnitude *= ShotMagnitudeMultiplier;
+        clonedSO._boostedShotMagnitude *= ShotMagnitudeMultiplier;
+        clonedSO._arrowOriginOffset = BoltOriginOffset;
+        return clonedSO;
     }
 
     private static void LogCriticalFailure(string detail)
@@ -555,8 +602,8 @@ public static class PatchRoles_Crossbowman
     /// </summary>
     private static void ResolveDeadlandsController()
     {
-        if (_deadlandsResolved) return;
-        _deadlandsResolved = true;
+        if (_deadlandsController != null || Time.unscaledTime < _nextDeadlandsRetryAt) return;
+        _nextDeadlandsRetryAt = Time.unscaledTime + DeadlandsRetryIntervalSeconds;
         try
         {
             RuntimeAnimatorController found = null;
@@ -585,6 +632,7 @@ public static class PatchRoles_Crossbowman
                 }
             }
             _deadlandsController = found;
+            if (found != null) _nextDeadlandsRetryAt = 0f;
             if (found == null)
             {
                 KingdomEnhancedPlugin.Instance?.LogSource.LogWarning(
@@ -741,6 +789,7 @@ public static class PatchRoles_Crossbowman
         if (world == null || _supervisorWorld == world.Pointer) yield break;
         _supervisorWorld = world.Pointer;
         _recomputeState = CrossbowRecomputeState.Waiting;
+        _nextDeadlandsRetryAt = 0f;
 
         // 共享扫描缓存（抖动治理）：世界边界整体失效，新世界首轮巡检拿全新扫描。
         UnitScanCache.InvalidateAll();
@@ -898,7 +947,8 @@ public static class PatchRoles_Crossbowman
             // 注：RecomputeOnLoad 自己的 Archer 全量扫有意保持直扫——比例数量
             // 守恒重算依赖精确的当下快照，不吃缓存新鲜度。
             CrossbowmanMarker[] markers = UnitScanCache.GetCrossbowmanMarkers();
-            if (markers == null) return;
+            if (markers == null || markers.Length == 0) return;
+            EnsureAssets();
             CrossbowmanLifecycle.ReconcileScan(markers, BuildProfile());
         }
         catch (Exception e)
@@ -1033,7 +1083,7 @@ public static class PatchRoles_Crossbowman
                     && archer.ActiveArrowAttack.Pointer == archer._fireArrowAttack.Pointer))
                 return;
             EnsureAssets();
-            if (_crossbowAttackSO == null)
+            if (!HasUsableCrossbowAttack())
             {
                 if (!_loggedSquadPackageAborted)
                 {

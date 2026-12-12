@@ -18,6 +18,15 @@ namespace UnityEngine
   public Object(){Id=++next;Pointer=(IntPtr)Id;}
   public int GetInstanceID(){if(FailIdentity)throw new InvalidOperationException("identity fault");return Id;}
   public static void DontDestroyOnLoad(Object o){}public static void Destroy(Object o){o.Destroyed=true;}
+  public static bool operator ==(Object left,Object right)
+  {
+   if(ReferenceEquals(left,null))return ReferenceEquals(right,null)||right.Destroyed;
+   if(ReferenceEquals(right,null))return left.Destroyed;
+   return ReferenceEquals(left,right);
+  }
+  public static bool operator !=(Object left,Object right)=>!(left==right);
+  public override bool Equals(object value)=>ReferenceEquals(this,value);
+  public override int GetHashCode()=>Id;
   public static T[] FindObjectsOfType<T>(){throw new Exception("Unexpected scene scan");}
  }
  public class Component:Object
@@ -61,7 +70,16 @@ namespace UnityEngine
  public class SpriteRenderer:Behaviour{}
  public class WaitForSeconds{public WaitForSeconds(float t){}}
  public static class Time{public static int frameCount;public static float time;}
- public static class Resources{public static T[] FindObjectsOfTypeAll<T>()=>Array.Empty<T>();public static T[] LoadAll<T>(string s)=>Array.Empty<T>();public static T Load<T>(string s)=>default;}
+ public static class Resources
+ {
+  public static readonly List<Object> Loaded=new();
+  public static readonly Dictionary<string,Object> Assets=new();
+  public static readonly List<string> ExactLoads=new();
+  public static int FindCalls;
+  public static T[] FindObjectsOfTypeAll<T>(){FindCalls++;return Loaded.OfType<T>().ToArray();}
+  public static T[] LoadAll<T>(string s)=>Array.Empty<T>();
+  public static T Load<T>(string s){ExactLoads.Add(s);return Assets.TryGetValue(s,out var asset)&&asset is T match?match:default;}
+ }
  public static class Mathf{public static float Abs(float f)=>MathF.Abs(f);}
 }
 public class Mover:UnityEngine.Behaviour{public void Update(){} }
@@ -69,7 +87,8 @@ public class Embarkee:UnityEngine.Component{public bool IsEmbarked,IsTargetingEm
 public class BiomeHolder
 {
  public static BiomeHolder Inst=new();public const int GreeceBiomeIndex=5,DeadlandsBiomeIndex=2,BambooBiomeIndex=1,NorselandsBiomeIndex=3;public string[] biomePathStrings;
- int index=5;public bool FailRead;public int BiomeIndex{get{if(FailRead)throw new InvalidOperationException();return index;}set=>index=value;}public BiomeSwapData GetBiomeSwapDataForIndex(int i)=>null;
+ public readonly Dictionary<int,BiomeSwapData> Preloads=new();
+ int index=5;public bool FailRead;public int BiomeIndex{get{if(FailRead)throw new InvalidOperationException();return index;}set=>index=value;}public BiomeSwapData GetBiomeSwapDataForIndex(int i)=>Preloads.GetValueOrDefault(i);
 }
 public class BiomeSwapData{public List<AnimatorSwapData> animatorSwapPool=new();public List<PrefabSwapData> prefabSwapPool=new();public class AnimatorSwapData{public UnityEngine.RuntimeAnimatorController original,swap;}public class PrefabSwapData{public UnityEngine.GameObject original,swap;} }
 public class BiomeData:UnityEngine.Object{public static BiomeData Current=new();public BiomeSwapData swapData;public T GetAssetSwapForThis<T>(T t)=>t;}
@@ -101,19 +120,20 @@ namespace KingdomEnhancedMod
  public class CrossbowmanMarker:UnityEngine.MonoBehaviour{public bool Selected,Active,Residue,PendingPoolHandoff;}
  public static class ModConfig{public static Setting Enabled=new();public class Setting{public bool Value=true;} }
  public class KingdomEnhancedPlugin
- {public static KingdomEnhancedPlugin Instance=new();public Logger LogSource=new();public class Logger{public void LogInfo(object o){}public void LogWarning(object o){}public void LogError(object o){throw new Exception("Unexpected production error: "+o);} } }
+ {public static KingdomEnhancedPlugin Instance=new();public Logger LogSource=new();public class Logger{public readonly List<string> Info=new();public void LogInfo(object o)=>Info.Add(o.ToString());public void LogWarning(object o){}public void LogError(object o){throw new Exception("Unexpected production error: "+o);} } }
  public readonly record struct KnightIdentityReceipt(int Style);
  public static class KnightIdentityRuntime
  {
-  public static void MarkPromoted(Knight k){}public static void Poll(){}public static void PrimeExisting(Knight[] k,Func<Knight,int> f){}public static bool TryGetReceipt(Knight k,out KnightIdentityReceipt r){r=new(0);return true;}
+  public static int ReceiptStyle;
+  public static void MarkPromoted(Knight k){}public static void Poll(){}public static void PrimeExisting(Knight[] k,Func<Knight,int> f){}public static bool TryGetReceipt(Knight k,out KnightIdentityReceipt r){r=new(ReceiptStyle);return true;}
   public static void OnEnable(Knight k){}public static void AssignFirstSeenUniform(Knight[] k,List<int> a,Func<Knight,bool> f){}
   public static bool IsHostAuthority()=>true;
-  public static bool TryResolve(Knight k,int old,uint hash,List<int> a,out int style){style=0;return true;}
+  public static bool TryResolve(Knight k,int old,uint hash,List<int> a,out int style){style=ReceiptStyle;return a.Contains(style);}
  }
  public static class KnightIdentityLoadSeed{public static void Flush(){} }
  public static class KnightIdentityQuotaRecovery{public static void IntegrityPass(List<int> l){} }
  public static class KnightIdentityNetwork{public static void Sync(Knight[] k){} }
- public static class UnitScanCache{public static Knight[] GetKnights()=>Array.Empty<Knight>();public static Archer[] GetArchers()=>Array.Empty<Archer>();public static void InvalidateAll(){} }
+ public static class UnitScanCache{public static Archer[] Archers=Array.Empty<Archer>();public static Knight[] GetKnights()=>Array.Empty<Knight>();public static Archer[] GetArchers()=>Archers;public static void InvalidateAll(){} }
  public static class FleetGreekSquads{public static void ReleaseKnight(Knight k){} }
  public static class SquadRosterSnapshot{public static void Observe(Knight[] k,Archer[] a){} }
  public static class PatchRoles_GreekFireAssets{public static void ResetWorld(){}public static void RestoreMissing(Archer a){} }

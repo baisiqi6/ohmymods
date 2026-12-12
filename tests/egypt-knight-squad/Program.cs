@@ -14,6 +14,7 @@ var tests = new (string Name, Action Run)[]
     ("Countdown identity and version-specific slash", GhostRules),
     ("Egypt and custom scope take precedence over Y fallback", Scaling),
     ("Co-op menu stays live while solo menu pauses", WorldStates),
+    ("A surviving escort template recovers its unloaded source and FX pools", SourceUnload),
 };
 
 foreach (var (name, run) in tests)
@@ -22,6 +23,56 @@ foreach (var (name, run) in tests)
     Console.WriteLine($"PASS {name}");
 }
 Console.WriteLine($"EgyptKnightSquad: {tests.Length}/{tests.Length} passed.");
+
+static void SourceUnload()
+{
+    static WarriorGhostLeader NewSource(string suffix)
+    {
+        var go = new UnityEngine.GameObject("Anubis_Warrior_egypt");
+        var leader = new WarriorGhostLeader
+        {
+            gameObject = go,
+            _spawnEffectPrefab = new("Spawn" + suffix),
+            _deSpawnEffectPrefab = new("Despawn" + suffix)
+        };
+        go.Leader = leader;
+        return leader;
+    }
+
+    const int egypt = WorldShopPlan.EgyptBiomeIndex;
+    Managers.Inst = new();
+    BiomeHolder.Inst = new();
+    var first = NewSource("BeforeUnload");
+    var biome = new BiomeData();
+    biome.swapData.prefabSwapPool.Add(new() { swap = first.gameObject });
+    BiomeHolder.Inst.biomeData[egypt] = biome;
+    Equal(true, PatchRoles_EgyptKnightSquad.EnsurePools());
+    var firstPools = Managers.Inst.pools.cachedSyncIdPoolPairs;
+    var template = firstPools[30140].Prefab;
+    Equal(first._spawnEffectPrefab, firstPools[30141].Prefab);
+    Equal(first._deSpawnEffectPrefab, firstPools[30142].Prefab);
+
+    UnityEngine.Object.Destroy(first);
+    UnityEngine.Object.Destroy(first.gameObject);
+    Equal(true, first == null && !ReferenceEquals(first, null));
+    Managers.Inst = new();
+    BiomeHolder.Inst = null;
+    Equal(false, PatchRoles_EgyptKnightSquad.EnsurePools());
+    Equal(0, Managers.Inst.pools.cachedSyncIdPoolPairs.Count);
+
+    var recovered = NewSource("AfterUnload");
+    BiomeHolder.Inst = new();
+    var full = new BiomeData();
+    full.swapData.prefabSwapPool.Add(new() { swap = first.gameObject, original = recovered.gameObject });
+    const string biomePath = "Biomes/Egypt";
+    UnityEngine.Resources.Assets[biomePath] = full;
+    BiomeHolder.Inst.biomePathStrings[egypt] = biomePath;
+    Equal(true, PatchRoles_EgyptKnightSquad.EnsurePools());
+    var recoveredPools = Managers.Inst.pools.cachedSyncIdPoolPairs;
+    Equal(template, recoveredPools[30140].Prefab);
+    Equal(recovered._spawnEffectPrefab, recoveredPools[30141].Prefab);
+    Equal(recovered._deSpawnEffectPrefab, recoveredPools[30142].Prefab);
+}
 
 static bool Eligible(string tag = "Knight", int style = 5, bool enabled = true,
     bool worldReady = true, bool active = true, bool behaviourEnabled = true, bool dead = false, bool inert = false,
