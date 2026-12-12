@@ -71,7 +71,7 @@ internal static class ShopV2Layout
     internal const int FirstSeatCell = 10;
 
     internal const int HeroCellWidth = 128, HeroCellHeight = 80, HeroRootPixelX = 64, HeroRootPixelY = 78, HeroRows = 5, HeroCellCount = 20;
-    internal const int ShieldCellWidth = 128, ShieldCellHeight = 72, ShieldRootPixelX = 64, ShieldRootPixelY = 70, ShieldRows = 7, ShieldCellCount = 26;
+    internal const int ShieldCellWidth = 208, ShieldCellHeight = 96, ShieldRootPixelX = 104, ShieldRootPixelY = 94, ShieldRows = 7, ShieldCellCount = 26;
     internal const int MusketCellWidth = 176, MusketCellHeight = 80, MusketRootPixelX = 64, MusketRootPixelY = 78, MusketRows = 3, MusketCellCount = 10;
 
     internal static bool IsKnown(ShopV2Kind kind) => kind == ShopV2Kind.Hero || kind == ShopV2Kind.Shield || kind == ShopV2Kind.Musket;

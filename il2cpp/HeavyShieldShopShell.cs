@@ -27,18 +27,17 @@ internal static class HeavyShieldShopShell
     private static readonly HeavyShieldPurchaseKind[] Kinds = { HeavyShieldPurchaseKind.Mold,
         HeavyShieldPurchaseKind.ExtraLeft, HeavyShieldPurchaseKind.ExtraRight,
         HeavyShieldPurchaseKind.ShieldLeft, HeavyShieldPurchaseKind.ShieldRight };
+    private const float ShopHalfWidth = ShopV2Layout.ShieldCellWidth / (float)ShopV2Layout.PixelsPerUnit * .5f;
     private static GameObject _object;
     private static Point[] _points;
     private static Kingdom _kingdom;
     private static Transform _layer;
     private static NetworkPostbox _postbox;
     private static SpriteRenderer[] _renderers;
-    private static ShopV2Visuals _greekV2;
+    private static ShopV2Visuals _v2;
     private static CustomShopLighting _lighting;
     private static float _nextSiteCheck;
-    private static HeavyShieldAtlasId _shopAtlas = HeavyShieldAtlasId.ShopLayers;
     private static long _shopLife;
-    private static int _merchantFrame = -1, _fixturesFrame = -1;
     private static bool _registered, _clearing, _retiring, _menuSuspended, _failureLogged, _economyFault;
     private static float _retryAt, _cleanupRetryAt, _nextBowCheck;
     private static bool _bowUsableCached;
@@ -76,15 +75,12 @@ internal static class HeavyShieldShopShell
                 || !_renderers[2].enabled || _renderers[2].sprite == null
                 || !TryContext(out var kingdom, out var layer) || _kingdom == null
                 || kingdom.Pointer != _kingdom.Pointer || layer.Pointer != _layer.Pointer
-                || !_object.transform.IsChildOf(layer) || !HeaderMatches()
-                || _shopAtlas != CurrentShopAtlas()) return false;
+                || !_object.transform.IsChildOf(layer) || !HeaderMatches()) return false;
             var position = _object.transform.position;
-            float half = _shopAtlas == HeavyShieldAtlasId.GreekShopLayers ? 2f
-                : Math.Max(1.5f, HeavyShieldArtLayout.ShopCellWidth / HeavyShieldArtLayout.ShopPixelsPerUnit * .5f);
             float left = kingdom.GetBorderSideIntact(Side.Left), right = kingdom.GetBorderSideIntact(Side.Right);
             if (!float.IsFinite(position.x) || !float.IsFinite(position.y)
                 || !float.IsFinite(left) || !float.IsFinite(right) || left >= right
-                || position.x - half < left || position.x + half > right) return false;
+                || position.x - ShopHalfWidth < left || position.x + ShopHalfWidth > right) return false;
             site = new(layer.Pointer.ToInt64(), _shopLife, _object.Pointer, position.x + .55f, position.y);
             return true;
         }
@@ -162,7 +158,7 @@ internal static class HeavyShieldShopShell
 #else
         bool sameWorld = context && hasShop && _object != null && _kingdom != null && _layer != null
 #endif
-            && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer && _shopAtlas == CurrentShopAtlas();
+            && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
 #if IL2CPP
         var state = context ? ShopState(useSnapshot) : default;
 #else
@@ -294,81 +290,43 @@ internal static class HeavyShieldShopShell
         if (NetworkPostbox.Instance == null) return;
         RegisterTypes();
         _stage = "resolve-shop-layers";
-        var atlas = CurrentShopAtlas();
-        bool useV2 = atlas == HeavyShieldAtlasId.GreekShopLayers;
-        Sprite rear, fixtures = null, merchant, front;
-        if (useV2)
-        {
-            if (!ShopV2Art.TryGet(ShopV2Kind.Shield, 0, out rear)
-                || !ShopV2Art.TryGet(ShopV2Kind.Shield, 2, out merchant)
-                || !ShopV2Art.TryGet(ShopV2Kind.Shield, 1, out front))
-            { _status = "盾具店素材尚未就绪"; return; }
-        }
-        else
-        {
-            if (!HeavyShieldArtLayout.Validate(atlas, out _)
-                || !TrySequenceFrame(atlas, "rear", 0, out int rearFrame)
-                || !TrySequenceFrame(atlas, "fixtures", 0, out int fixturesFrame)
-                || !TrySequenceFrame(atlas, "merchant", 0, out int merchantFrame)
-                || !TrySequenceFrame(atlas, "front", 0, out int frontFrame)
-                || !TryLayerSprite(atlas, rearFrame, out rear) || !TryLayerSprite(atlas, fixturesFrame, out fixtures)
-                || !TryLayerSprite(atlas, merchantFrame, out merchant) || !TryLayerSprite(atlas, frontFrame, out front))
-            { _status = "盾具店素材尚未就绪"; return; }
-        }
+        if (!ShopV2Art.TryGet(ShopV2Kind.Shield, ShopV2Layout.RearCell, out var rear)
+            || !ShopV2Art.TryGet(ShopV2Kind.Shield, ShopV2Layout.MerchantFirstCell, out _)
+            || !ShopV2Art.TryGet(ShopV2Kind.Shield, ShopV2Layout.FrontCell, out _))
+        { _status = "盾具店素材尚未就绪"; return; }
         if (!HeavyShieldArt.TryGetPaidShieldSprite(out _)) { _status = "盾具素材尚未就绪"; return; }
         var payables = Managers.Inst.payables;
-        float halfWidth = useV2 ? 2f : Math.Max(1.5f, HeavyShieldArtLayout.ShopCellWidth / HeavyShieldArtLayout.ShopPixelsPerUnit * .5f);
         _stage = "find-position";
         // Native adapter supplies real payable and blocker intervals to the latest exclusion-provider contract.
         float left = kingdom.GetBorderSideIntact(Side.Left);
         float right = kingdom.GetBorderSideIntact(Side.Right);
-        if (!HeroShopPlacementNative.Find(payables, left, right, halfWidth, out float position))
+        if (!HeroShopPlacementNative.Find(payables, left, right, ShopHalfWidth, out float position))
         {
             _status = "领地中段暂时没有盾具店空位";
-            LogPlacementSkip(left, right, halfWidth);
+            LogPlacementSkip(left, right, ShopHalfWidth);
             return;
         }
         _stage = "ground-reference";
         if (!TryNativeGroundAnchor(layer, out float groundY, out var nativeRenderer))
         {
             _status = "等待原生商店地面参照";
-            LogPlacementSkip(left, right, halfWidth);
+            LogPlacementSkip(left, right, ShopHalfWidth);
             return;
         }
         _lastPlacementSkip = null;
-        _kingdom = kingdom; _layer = layer; _shopAtlas = atlas; _postbox = NetworkPostbox.Instance;
+        _kingdom = kingdom; _layer = layer; _postbox = NetworkPostbox.Instance;
         _shopLife = checked(_shopLife + 1);
         _object = new GameObject("KEM_HeavyShieldShop"); _object.SetActive(false);
         _object.transform.SetParent(layer, false);
         _object.transform.position = new Vector3(position, groundY, nativeRenderer.transform.position.z);
-        if (useV2)
-        {
-            var renderer = _object.AddComponent<SpriteRenderer>(); renderer.sprite = rear;
-            renderer.sortingOrder = nativeRenderer.sortingOrder; renderer.sortingLayerID = nativeRenderer.sortingLayerID;
-            if (nativeRenderer.sharedMaterial != null) renderer.sharedMaterial = nativeRenderer.sharedMaterial;
-            _greekV2 = ShopV2Visuals.Bind(_object, renderer, ShopV2Kind.Shield);
-            if (_greekV2 == null) throw new InvalidOperationException("V2 shield shop layers unavailable");
-            // The existing payment-icon code keeps its front-layer sorting/material reference.
-            _renderers = new[] { renderer, _greekV2.State0, _greekV2.Merchant, _greekV2.Front };
-        }
-        else
-        {
-            _renderers = new SpriteRenderer[4];
-            Sprite[] sprites = { rear, fixtures, merchant, front };
-            string[] names = { "rear", "fixtures", "merchant", "front" };
-            for (int i = 0; i < sprites.Length; i++)
-            {
-                var child = new GameObject("shield_shop_" + names[i]); child.transform.SetParent(_object.transform, false);
-                child.transform.localPosition = new Vector3(0f, 0f, -0.001f * i);
-                var renderer = child.AddComponent<SpriteRenderer>(); renderer.sprite = sprites[i];
-                renderer.sortingOrder = nativeRenderer.sortingOrder; renderer.sortingLayerID = nativeRenderer.sortingLayerID;
-                if (nativeRenderer.sharedMaterial != null) renderer.sharedMaterial = nativeRenderer.sharedMaterial;
-                _renderers[i] = renderer;
-            }
-        }
-        _merchantFrame = 0; _fixturesFrame = 0;
+        var renderer = _object.AddComponent<SpriteRenderer>(); renderer.sprite = rear;
+        renderer.sortingOrder = nativeRenderer.sortingOrder; renderer.sortingLayerID = nativeRenderer.sortingLayerID;
+        if (nativeRenderer.sharedMaterial != null) renderer.sharedMaterial = nativeRenderer.sharedMaterial;
+        _v2 = ShopV2Visuals.Bind(_object, renderer, ShopV2Kind.Shield);
+        if (_v2 == null) throw new InvalidOperationException("V2 shield shop layers unavailable");
+        _renderers = new[] { renderer, _v2.State0, _v2.Merchant, _v2.Front };
         _points = new Point[Kinds.Length];
-        for (int i = 0; i < _points.Length; i++) CreatePoint(i, halfWidth);
+        for (int i = 0; i < _points.Length; i++) CreatePoint(i, ShopHalfWidth);
         if (!HeaderMatches()) throw new InvalidOperationException("native registration failed");
         _lighting = new CustomShopLighting("HeavyShieldShop");
         if (!_lighting.Attach(_object.transform, CurrentBiomeIndex())) Log("lighting: " + _lighting.Status);
@@ -383,8 +341,11 @@ internal static class HeavyShieldShopShell
     }
     private static float PointX(HeavyShieldPurchaseKind kind) => kind switch
     {
-        HeavyShieldPurchaseKind.ExtraLeft => -1.3f, HeavyShieldPurchaseKind.ExtraRight => 1.3f,
-        HeavyShieldPurchaseKind.ShieldLeft => -.65f, HeavyShieldPurchaseKind.ShieldRight => .65f, _ => 0f
+        HeavyShieldPurchaseKind.ExtraLeft => -2.25f,
+        HeavyShieldPurchaseKind.ShieldLeft => -1.3125f,
+        HeavyShieldPurchaseKind.ShieldRight => 1.46875f,
+        HeavyShieldPurchaseKind.ExtraRight => 2.375f,
+        _ => 0f
     };
     private static void CreatePoint(int index, float halfWidth)
     {
@@ -396,8 +357,7 @@ internal static class HeavyShieldShopShell
         point.Owner.Initialize(index, _shopLife); point.Payable = point.Object.AddComponent<PayableComponent>();
         point.Payable.forceBlockPayment = true; point.Payable.Init(point.Owner.Cast<IPayableComponentOwner>());
         point.Payable.Price = point.Payment.Price; point.Payable.Currency = point.Payment.Currency; point.Payable.priceIncrease = 0;
-        bool expansion = point.Payment.Kind == HeavyShieldPurchaseKind.ExtraLeft || point.Payment.Kind == HeavyShieldPurchaseKind.ExtraRight;
-        point.Payable.indicatorOffset = new Vector2(0, expansion ? 1.3f : .65f);
+        point.Payable.indicatorOffset = new Vector2(0, .65f);
         point.Payable.repositionInSplitScreen = false; point.Payable.playerPayPointOffset = Vector2.zero;
         point.Payable.playerPayDistance = .3f; point.Payable.payablePlacementExclusionOffset = Vector2.zero;
         point.Payable.payablePlacementExclusionDistance = index == 0 ? halfWidth : 0f;
@@ -412,20 +372,6 @@ internal static class HeavyShieldShopShell
             throw new InvalidOperationException("owner lock-reason preflight failed");
         point.Header = _postbox.RegisterObject(point.Object, CRPCType.SemiStatic);
         if (!PointHeaderMatches(point)) throw new InvalidOperationException("point registration failed");
-        // Approved shield pixels: one inner purchase icon, two outer expansion icons, mirrored per side.
-        if (index > 0 && HeavyShieldArt.TryGetPaidShieldSprite(out var shield))
-            for (int icon = 0; icon < (expansion ? 2 : 1); icon++)
-            {
-                var child = new GameObject(expansion ? "extra_seat_shield" : "purchase_shield");
-                child.transform.SetParent(point.Object.transform, false);
-                child.transform.localPosition = new Vector3(expansion ? (icon == 0 ? -.09f : .09f) : 0, expansion ? .95f : .4f, -.004f);
-                child.transform.localScale = expansion ? new Vector3(.22f, .22f, 1) : new Vector3(.35f, .35f, 1);
-                var renderer = child.AddComponent<SpriteRenderer>(); renderer.sprite = shield;
-                renderer.flipX = point.Payment.Side == HeavyShieldQuota.Side.Right;
-                // Keep icons in the shop's sorting band to avoid depth clipping by the monarch's halo.
-                renderer.sortingLayerID = _renderers[3].sortingLayerID; renderer.sortingOrder = _renderers[3].sortingOrder;
-                renderer.sharedMaterial = _renderers[3].sharedMaterial;
-            }
     }
     private static bool TryPoint(int index, long life, out Point point)
     {
@@ -814,10 +760,9 @@ internal static class HeavyShieldShopShell
             }
             _lighting?.Dispose(); _lighting = null;
             if (_object != null) { _object.SetActive(false); UnityEngine.Object.Destroy(_object); }
-            _greekV2?.Clear(); _greekV2 = null;
+            _v2?.Clear(); _v2 = null;
             _object = null; _points = null; _kingdom = null; _layer = null; _postbox = null; _renderers = null;
             _bowPrefab = null; _bowPool = null; _pools = null; _bowPrefabId = 0; _nextBowCheck = 0;
-            _merchantFrame = -1; _fixturesFrame = -1; _shopAtlas = HeavyShieldAtlasId.ShopLayers;
             _retiring = false; _menuSuspended = false; _cleanupRetryAt = 0;
             _status = "盾具店已清理";
         }
@@ -840,17 +785,6 @@ internal static class HeavyShieldShopShell
         var biome = BiomeHolder.Inst;
         return biome != null ? biome.BiomeIndex : -1;
     }
-    private static HeavyShieldAtlasId CurrentShopAtlas()
-    {
-        const int EgyptBiomeIndex = 6; // Same index as GreekScaleScope.
-        int biome = CurrentBiomeIndex();
-        return biome == BiomeHolder.GreeceBiomeIndex || biome == EgyptBiomeIndex
-            ? HeavyShieldAtlasId.GreekShopLayers : HeavyShieldAtlasId.ShopLayers;
-    }
-    private static bool TrySequenceFrame(HeavyShieldAtlasId atlas, string sequence, int offset, out int frame)
-        => HeavyShieldArtLayout.TryGetSequenceFrame(atlas, sequence, offset, out frame);
-    private static bool TryLayerSprite(HeavyShieldAtlasId atlas, int frame, out Sprite sprite)
-        => atlas == HeavyShieldAtlasId.GreekShopLayers ? HeavyShieldArt.TryGetGreekShopLayerSprite(frame, out sprite) : HeavyShieldArt.TryGetShopLayerSprite(frame, out sprite);
     private static bool TryNativeGroundAnchor(Transform layer, out float groundY, out SpriteRenderer reference)
     {
         groundY = 0; reference = null;
@@ -890,30 +824,12 @@ internal static class HeavyShieldShopShell
     }
     private static void UpdateVisuals()
     {
-        if (_greekV2 != null)
-        {
-            float now = VisualTime();
-            _greekV2.TickMerchant(now);
-            var greekView = HeavyShieldIdentity.GetQuotaView();
-            _greekV2.TickShield(greekView.Ready, greekView.Unknown, greekView.MoldUnlocked, greekView.LeftExtra, greekView.RightExtra,
-                greekView.LeftOccupied, greekView.RightOccupied, now);
-            return;
-        }
-        if (_renderers == null || _renderers.Length != 4) return;
-        if (HeavyShieldArtLayout.TryGetSequence(_shopAtlas, "merchant", out var sequence) && sequence.Count > 0)
-        {
-            float fps = float.IsFinite(sequence.Fps) && sequence.Fps > 0f ? sequence.Fps : 8f;
-            int offset = (int)(VisualTime() * fps) % sequence.Count;
-            if (offset != _merchantFrame && TrySequenceFrame(_shopAtlas, "merchant", offset, out int frame) && TryLayerSprite(_shopAtlas, frame, out var sprite))
-            { _renderers[2].sprite = sprite; _merchantFrame = offset; }
-        }
+        if (_v2 == null) return;
+        float now = VisualTime();
+        _v2.TickMerchant(now);
         var view = HeavyShieldIdentity.GetQuotaView();
-        int fixture = !view.MoldUnlocked ? 0 : view.Unknown || view.ShopOccupied
-            || (view.LeftOccupied >= view.LeftLimit && view.RightOccupied >= view.RightLimit) ? 5 : 4;
-        if (!view.MoldUnlocked && _points != null && _points[0] != null && Live(_points[0].Payer) && !_points[0].Payment.Latched)
-            fixture = Math.Clamp(_points[0].Payer._floatingCurrency?.Count ?? 0, 0, 3);
-        if (fixture != _fixturesFrame && TrySequenceFrame(_shopAtlas, "fixtures", fixture, out int fixtures) && TryLayerSprite(_shopAtlas, fixtures, out var image))
-        { _renderers[1].sprite = image; _fixturesFrame = fixture; }
+        _v2.TickShield(view.Ready, view.Unknown, view.MoldUnlocked, view.LeftExtra, view.RightExtra,
+            view.LeftOccupied, view.RightOccupied, now);
     }
     private static float VisualTime()
     {
@@ -961,7 +877,8 @@ internal static class HeavyShieldShopShell
             && persistent != null && persistent.persistObject && !string.IsNullOrEmpty(persistent.path);
     }
     private static Vector3 RackPosition(HeavyShieldQuota.Side side)
-        => _object.transform.position + new Vector3(side == HeavyShieldQuota.Side.Left ? -.93f : .93f, .12f, -.001f);
+        => _object.transform.position + new Vector3(
+            PointX(side == HeavyShieldQuota.Side.Left ? HeavyShieldPurchaseKind.ShieldLeft : HeavyShieldPurchaseKind.ShieldRight), .12f, -.001f);
     // A calls only after exact successful PaidBow bind, including native load restoration. No world tool search.
     internal static void ObservePaidBow(DroppableTool bow)
     {
@@ -1026,9 +943,7 @@ internal static class HeavyShieldShopShell
         _nextSiteCheck = now + .5f;
         float left = _kingdom.GetBorderSideIntact(Side.Left), right = _kingdom.GetBorderSideIntact(Side.Right);
         if (!float.IsFinite(left) || !float.IsFinite(right) || left > right) return false;
-        float width = _shopAtlas == HeavyShieldAtlasId.GreekShopLayers ? 2f
-            : Math.Max(1.5f, HeavyShieldArtLayout.ShopCellWidth / HeavyShieldArtLayout.ShopPixelsPerUnit * .5f);
-        if (HeroShopPlacement.Inside(left, right, _object.transform.position.x, width)) return false;
+        if (HeroShopPlacement.Inside(left, right, _object.transform.position.x, ShopHalfWidth)) return false;
         Clear("territory-contracted"); _retryAt = 0f; return true;
     }
     private static bool Live(UnityEngine.Object obj)

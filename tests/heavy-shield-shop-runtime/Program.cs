@@ -7,12 +7,16 @@ internal static class Program
     private static int _checks;
     private static void Check(bool value, string name) { _checks++; if (!value) throw new Exception("FAIL " + name); }
     private static void Next() { Time.frameCount++; Time.unscaledTime += .6f; Time.time += .6f; }
-    private static SpriteRenderer Setup(bool mold = false, bool greek = false, int sortingOrder = 0, int sortingLayerID = 0)
+    // The performance suite calls this two-parameter setup via reflection.
+    private static void Setup(bool mold = false, bool greek = false)
+        => SetupWithNativeSorting(mold, greek, sortingOrder: 0, sortingLayerID: 0);
+
+    private static SpriteRenderer SetupWithNativeSorting(bool mold, bool greek, int sortingOrder, int sortingLayerID)
     {
         Check(CustomShopStocks.Shield.ReleaseAll(), "test world returns exact prior stock fields before reset");
         ModConfig.HeavyShieldEnabled.Value = ModConfig.Enabled.Value = true;
         // Each case is an independent process/world in effect, without running Unity/IL2CPP initialization.
-        foreach (var name in new[] { "_object", "_points", "_kingdom", "_layer", "_postbox", "_renderers", "_greekV2", "_bowPrefab", "_bowPool", "_pools", "_paidBow" })
+        foreach (var name in new[] { "_object", "_points", "_kingdom", "_layer", "_postbox", "_renderers", "_v2", "_bowPrefab", "_bowPool", "_pools", "_paidBow" })
             typeof(HeavyShieldShopShell).GetField(name, BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, null);
         foreach (var name in new[] { "_clearing", "_retiring", "_menuSuspended", "_failureLogged", "_economyFault" })
             typeof(HeavyShieldShopShell).GetField(name, BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, false);
@@ -29,7 +33,7 @@ internal static class Program
         Pool.SpawnCalls = 0; Pool.ReturnNull = Pool.ThrowAfterSpawn = false; Pool.ReturnExisting = Pool.LastIssued = null;
         NetworkBigBoss.IsOnline = false; NetworkBigBoss.HasWorldAuth = true; IslandSaveData.isSavingGame = false;
         Time.unscaledTime = 100; Time.time = 100; Time.frameCount = 10; NetworkPostbox.Instance = new();
-        BiomeHolder.Inst = greek ? new() { BiomeIndex = BiomeHolder.GreeceBiomeIndex } : null;
+        BiomeHolder.Inst = new() { BiomeIndex = greek ? BiomeHolder.GreeceBiomeIndex : 0 };
         Managers.Inst = new(); var layer = new GameObject("GameLayer"); Managers.Inst.world.gameLayer = layer.transform;
         var kingdom = new GameObject("Kingdom").AddComponent<Kingdom>(); Managers.Inst.kingdom = kingdom;
         kingdom.playerOne = new GameObject("PlayerOne").AddComponent<Player>(); kingdom.playerTwo = new GameObject("PlayerTwo").AddComponent<Player>();
@@ -42,6 +46,7 @@ internal static class Program
         nativeRenderer.sprite = new Sprite { pivot = Vector2.zero };
         nativeRenderer.sortingOrder = sortingOrder;
         nativeRenderer.sortingLayerID = sortingLayerID;
+        nativeRenderer.sharedMaterial = new object();
         Managers.Inst.payables.Items.Add(shop);
         HeavyShieldShopShell.Tick(true);
         return nativeRenderer;
@@ -245,19 +250,19 @@ internal static class Program
         }
         Retry();
         Retry();
-        Check(log.Count(s => s.Contains("create skipped stage=find-position biome=6 left=-1 right=1 halfWidth=2")) == 1,
+        Check(log.Count(s => s.Contains("create skipped stage=find-position biome=6 left=-1 right=1 halfWidth=3.25")) == 1,
             "Egypt V2 sizing is logged once when finding a position fails");
         kingdom.Left = -20;
         kingdom.Right = 20;
         payables.Remove(ground);
         Retry();
         Retry();
-        Check(log.Count(s => s.Contains("create skipped stage=ground-reference biome=6 left=-20 right=20 halfWidth=2")) == 1,
+        Check(log.Count(s => s.Contains("create skipped stage=ground-reference biome=6 left=-20 right=20 halfWidth=3.25")) == 1,
             "new ground-reference reason is logged once");
         payables.Add(ground);
         Retry();
-        var atlas = typeof(HeavyShieldShopShell).GetField("_shopAtlas", BindingFlags.NonPublic | BindingFlags.Static);
-        Check((HeavyShieldAtlasId)atlas.GetValue(null) == HeavyShieldAtlasId.GreekShopLayers
+        var visuals = typeof(HeavyShieldShopShell).GetField("_v2", BindingFlags.NonPublic | BindingFlags.Static);
+        Check(visuals.GetValue(null) != null
             && NetworkPostbox.Instance.SemiStaticObjects.Count == 5,
             "Egypt creates the V2 shield shop after native ground becomes available");
     }
@@ -467,23 +472,48 @@ internal static class Program
     }
     private static void BilateralPresentation()
     {
+        var bays = new[] {
+            (HeavyShieldPurchaseKind.ExtraLeft, -2.25f),
+            (HeavyShieldPurchaseKind.ShieldLeft, -1.3125f),
+            (HeavyShieldPurchaseKind.Mold, 0f),
+            (HeavyShieldPurchaseKind.ShieldRight, 1.46875f),
+            (HeavyShieldPurchaseKind.ExtraRight, 2.375f)
+        };
         foreach (bool greek in new[] { false, true })
         foreach (var kind in new[] { HeavyShieldPurchaseKind.ShieldLeft, HeavyShieldPurchaseKind.ShieldRight })
         {
             Setup(true, greek);
-            Check(Point(HeavyShieldPurchaseKind.Mold).payablePlacementExclusionDistance == (greek ? 2f : 1.5f), "biome-specific shop footprint matches art");
+            string world = greek ? "Greece" : "Medieval";
+            foreach (var (bay, x) in bays)
+            {
+                var payable = Point(bay);
+                Check(payable.transform.localPosition.x == x && payable.indicatorOffset == new Vector2(0, .65f),
+                    $"{world}: {bay} payment point and indicator align with the bay");
+                Check(payable.payablePlacementExclusionDistance == (bay == HeavyShieldPurchaseKind.Mold ? 3.25f : 0f),
+                    $"{world}: {bay} placement exclusion");
+                CheckNoFacadeIcons(payable.transform, $"{world}: {bay}");
+            }
+
             var renderers = (SpriteRenderer[])typeof(HeavyShieldShopShell).GetField("_renderers", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
-            Check(renderers.Length == 4 && renderers.Where((r, i) => !greek || i != 1).All(r => r.sprite.rect.width == (greek ? 128 : 144) && r.sprite.rect.height == (greek ? 72 : 90) && r.sprite.pixelsPerUnit == (greek ? 32f : 48f)), "biome-specific bilateral layer geometry");
-            var firstMerchant = renderers[2].sprite;
-            Time.time += greek ? 1.8f : .125f; Time.unscaledTime += .125f; Time.frameCount++;
+            Check(renderers.Length == 4 && new[] { renderers[0], renderers[2], renderers[3] }.All(r =>
+                r.sprite is { } sprite && sprite.rect.width == 208 && sprite.rect.height == 96 && sprite.pixelsPerUnit == 32f),
+                $"{world}: V2 rear, smith and front use 208x96 sprites at 32 PPU");
+            Time.time = 0f;
             HeavyShieldShopShell.Tick(true);
-            Check(!ReferenceEquals(firstMerchant, renderers[2].sprite), "smith advances using its biome animation timing");
+            var firstMerchant = renderers[2].sprite;
+            Time.time += 1.8f; Time.unscaledTime += .125f; Time.frameCount++;
+            HeavyShieldShopShell.Tick(true);
+            Check(ShopV2Art.TryGet(ShopV2Kind.Shield, ShopV2Layout.MerchantFirstCell + 2, out var animatedMerchant)
+                && !ReferenceEquals(firstMerchant, animatedMerchant) && ReferenceEquals(animatedMerchant, renderers[2].sprite),
+                $"{world}: V2 smith reaches animation frame 2 at 1.8 seconds");
             var point = Point(kind); point.Start(P1); Fill(P1, CurrencyType.Coins, 6); point.CompleteNative(P1);
             var bow = Pool.LastIssued;
             var shieldChildren = bow.transform.children.Where(t => t.gameObject.name == "KEM_PaidShield").ToArray();
             Check(shieldChildren.Length == 1 && HeavyShieldIdentity.Paid.Count == 1, "one physical paid shield across both pickup racks");
             bool right = kind == HeavyShieldPurchaseKind.ShieldRight;
-            Check(Math.Abs(bow.transform.position.x - (right ? .93f : -.93f)) < .00001f && Math.Abs(bow.transform.position.y - .995f) < .00001f, "existing left/right pickup anchors retained");
+            var rackOffset = bow.transform.position - point.transform.parent.position;
+            Check(rackOffset.x == (right ? 1.46875f : -1.3125f) && Math.Abs(rackOffset.y - .12f) < .00001f
+                && Math.Abs(rackOffset.z - (-.001f)) < .00001f, $"{world}: paid shield lands at the {kind} rack");
             var owned = shieldChildren[0].gameObject.GetComponent<SpriteRenderer>();
             Check(owned.flipX == right && owned.sprite.texture.width == 19, "paid shield direction follows purchased career side");
             Check(!Point(right ? HeavyShieldPurchaseKind.ShieldLeft : HeavyShieldPurchaseKind.ShieldRight).Owner.CanPay(P1), "opposite rack cannot create a second pending paid shield");
@@ -491,41 +521,39 @@ internal static class Program
     }
     private static void LayerSortingMatchesNativeBand()
     {
-        var points = new[] {
-            (HeavyShieldPurchaseKind.ShieldLeft, "purchase_shield", 1),
-            (HeavyShieldPurchaseKind.ShieldRight, "purchase_shield", 1),
-            (HeavyShieldPurchaseKind.ExtraLeft, "extra_seat_shield", 2),
-            (HeavyShieldPurchaseKind.ExtraRight, "extra_seat_shield", 2)
-        };
         foreach (bool greek in new[] { false, true })
         foreach (int order in new[] { 0, 5 })
         {
-            var nativeRenderer = Setup(true, greek, sortingOrder: order, sortingLayerID: 17);
-            string context = $"{(greek ? "V2" : "legacy")} shop, native order {order}";
+            var nativeRenderer = SetupWithNativeSorting(true, greek, sortingOrder: order, sortingLayerID: 17);
+            string context = $"{(greek ? "Greece" : "Medieval")} V2 shop, native order {order}";
             var renderers = (SpriteRenderer[])typeof(HeavyShieldShopShell).GetField("_renderers", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
-            Check(renderers.Length == 4, $"{context}: four shop layers");
+            Check(renderers.Length == 4, $"{context}: four layer references");
             // V2 stores the layers as rear, state, merchant, front.
-            float[] expectedZ = greek ? new[] { 0f, -.002f, -.003f, -.001f } : new[] { 0f, -.001f, -.002f, -.003f };
+            float[] expectedZ = { 0f, -.002f, -.003f, -.001f };
             for (int i = 0; i < renderers.Length; i++)
+                CheckLayer(renderers[i], expectedZ[i], $"layer {i}");
+
+            var root = renderers[0].transform;
+            var states = root.children.Where(t => t.gameObject.name.StartsWith("KEM_ShopV2_State", StringComparison.Ordinal)).ToArray();
+            Check(states.Length == 4, $"{context}: four niche layers");
+            foreach (var state in states)
+                CheckLayer(state.gameObject.GetComponent<SpriteRenderer>(), -.002f, state.gameObject.name);
+            CheckNoFacadeIcons(root, context);
+
+            void CheckLayer(SpriteRenderer renderer, float z, string layer)
             {
-                var renderer = renderers[i];
                 Check(renderer.sortingOrder == nativeRenderer.sortingOrder && renderer.sortingLayerID == nativeRenderer.sortingLayerID,
-                    $"{context}: layer {i} matches native sorting");
-                Check(renderer.transform.localPosition.z == expectedZ[i], $"{context}: layer {i} local Z");
-            }
-            foreach (var (kind, iconName, count) in points)
-            {
-                var icons = Point(kind).transform.children.Where(t => t.gameObject.name == iconName).ToArray();
-                Check(icons.Length == count, $"{context}: {kind} icon count");
-                foreach (var icon in icons)
-                {
-                    var renderer = icon.gameObject.GetComponent<SpriteRenderer>();
-                    Check(renderer != null && renderer.sortingOrder == nativeRenderer.sortingOrder && renderer.sortingLayerID == nativeRenderer.sortingLayerID,
-                        $"{context}: {kind} icon matches native sorting");
-                    Check(icon.localPosition.z == -.004f, $"{context}: {kind} icon local Z");
-                }
+                    $"{context}: {layer} matches native sorting");
+                Check(ReferenceEquals(renderer.sharedMaterial, nativeRenderer.sharedMaterial), $"{context}: {layer} shares native material");
+                Check(renderer.transform.localPosition.z == z, $"{context}: {layer} local Z");
             }
         }
+    }
+    private static void CheckNoFacadeIcons(Transform root, string context)
+    {
+        Check(root.gameObject.GetComponentsInChildren<Transform>(true)
+                .All(t => t.gameObject.name is not ("purchase_shield" or "extra_seat_shield")),
+            $"{context}: no floating shield icons");
     }
     private static HeavyShieldShopPayment PaymentFor(HeavyShieldPurchaseKind kind)
     {

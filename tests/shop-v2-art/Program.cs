@@ -39,15 +39,15 @@ internal static class Program
 
     private static void FootWorldCoordinates()
     {
-        // The PNG supporting edge is top-row boundary78/70, which must map to world y0.
+        // The PNG supporting edges are at top-origin rows 78, 94 and 78, mapped to world y0.
         CheckNear((80f - 78f) - ShopV2Layout.PivotY(ShopV2Kind.Hero) * 80f, 0f, "hero actual foot edge at world zero");
-        CheckNear((72f - 70f) - ShopV2Layout.PivotY(ShopV2Kind.Shield) * 72f, 0f, "shield actual foot edge at world zero");
+        CheckNear((96f - 94f) - ShopV2Layout.PivotY(ShopV2Kind.Shield) * 96f, 0f, "shield actual foot edge at world zero");
         CheckNear((80f - 78f) - ShopV2Layout.PivotY(ShopV2Kind.Musket) * 80f, 0f, "musket actual foot edge at world zero");
     }
 
     private static void LayoutShape()
     {
-        // 契约固定：512x400 / 512x504 / 704x240，4 列，32 PPU，地面 pivot。
+        // 契约固定：512x400 / 832x672 / 704x240，4 列，32 PPU，地面 pivot。
         CheckEqual(ShopV2Layout.AtlasWidth(ShopV2Kind.Hero), 512, "hero atlas width");
         CheckEqual(ShopV2Layout.AtlasHeight(ShopV2Kind.Hero), 400, "hero atlas height");
         CheckEqual(ShopV2Layout.Rows(ShopV2Kind.Hero), 5, "hero rows");
@@ -55,11 +55,12 @@ internal static class Program
         CheckNear(ShopV2Layout.PivotX(ShopV2Kind.Hero), 0.5f, "hero pivot x");
         CheckNear(ShopV2Layout.PivotY(ShopV2Kind.Hero), 2f / 80f, "hero pivot y");
 
-        CheckEqual(ShopV2Layout.AtlasWidth(ShopV2Kind.Shield), 512, "shield atlas width");
-        CheckEqual(ShopV2Layout.AtlasHeight(ShopV2Kind.Shield), 504, "shield atlas height");
+        CheckEqual(ShopV2Layout.AtlasWidth(ShopV2Kind.Shield), 832, "shield atlas width");
+        CheckEqual(ShopV2Layout.AtlasHeight(ShopV2Kind.Shield), 672, "shield atlas height");
         CheckEqual(ShopV2Layout.Rows(ShopV2Kind.Shield), 7, "shield rows");
         CheckEqual(ShopV2Layout.CellCount(ShopV2Kind.Shield), 26, "shield cell count");
-        CheckNear(ShopV2Layout.PivotY(ShopV2Kind.Shield), 2f / 72f, "shield pivot y");
+        CheckNear(ShopV2Layout.PivotX(ShopV2Kind.Shield), 0.5f, "shield pivot x");
+        CheckNear(ShopV2Layout.PivotY(ShopV2Kind.Shield), 2f / 96f, "shield pivot y");
 
         CheckEqual(ShopV2Layout.AtlasWidth(ShopV2Kind.Musket), 704, "musket atlas width");
         CheckEqual(ShopV2Layout.AtlasHeight(ShopV2Kind.Musket), 240, "musket atlas height");

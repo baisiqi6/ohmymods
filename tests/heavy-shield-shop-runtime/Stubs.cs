@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using KingdomEnhancedMod;
 
 namespace Il2CppInterop.Runtime.Attributes { [AttributeUsage(AttributeTargets.Method)] public class HideFromIl2CppAttribute : Attribute { } }
 namespace Il2CppInterop.Runtime.Injection
@@ -24,12 +25,14 @@ namespace Il2CppSystem
 }
 namespace UnityEngine
 {
+    [Flags] public enum HideFlags { None = 0, DontUnloadUnusedAsset = 32 }
     public class Object
     {
         private static int _next = 100;
         public IntPtr Pointer { get; } = new(++_next);
         public int GetInstanceID() => (int)Pointer;
         public string name;
+        public HideFlags hideFlags;
         public bool Destroyed;
         public static int InstantiateCalls, DestroyCalls, BambooRegisterCount = 1;
         public static bool OmitBambooLamp;
@@ -176,12 +179,16 @@ namespace UnityEngine
         internal static Color32[] BuildFixturePixels(int width, int height)
         {
             var pixels = new Color32[width * height];
-            if (width == 512 && height == 504)
+            if (width == ShopV2Layout.AtlasWidth(ShopV2Kind.Shield) && height == ShopV2Layout.AtlasHeight(ShopV2Kind.Shield))
             {
                 // Borrowing test double: ten nonempty structural/merchant cells, valid empty padding.
                 // Real PNG colors, states and feet are checked independently by the pixel audit.
-                for (int slot = 0; slot < 10; slot++)
-                    pixels[(6 - slot / 4) * 72 * width + slot % 4 * 128].a = 255;
+                for (int slot = 0; slot < ShopV2Layout.FirstSeatCell; slot++)
+                {
+                    int x = ShopV2Layout.ColumnOf(slot) * ShopV2Layout.ShieldCellWidth;
+                    int y = (ShopV2Layout.ShieldRows - 1 - ShopV2Layout.RowOf(slot)) * ShopV2Layout.ShieldCellHeight;
+                    pixels[y * width + x].a = 255;
+                }
             }
             else pixels[0].a = 255;
             return pixels;
