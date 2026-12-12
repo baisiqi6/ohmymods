@@ -385,6 +385,7 @@
     <Compile Include="../il2cpp/MapCustomIconAssets.cs" Link="Shared/MapCustomIconAssets.cs" />
     <Compile Include="../il2cpp/MapCustomIconPlan.cs" Link="Shared/MapCustomIconPlan.cs" />
     <Compile Include="../il2cpp/MapExtensionIslandArt.cs" Link="Shared/MapExtensionIslandArt.cs" />
+    <Compile Include="../il2cpp/MapOverviewLandmarkAssets.cs" Link="Shared/MapOverviewLandmarkAssets.cs" />
     <Compile Include="../il2cpp/MapIconSources.cs" Link="Shared/MapIconSources.cs" />
     <Compile Include="../il2cpp/MapMountIcons.cs" Link="Shared/MapMountIcons.cs" />
     <Compile Include="../il2cpp/MapResourceIconPlan.cs" Link="Shared/MapResourceIconPlan.cs" />
@@ -424,6 +425,8 @@
     <EmbeddedResource Include="../il2cpp/Assets/ShopV2Hero.png" LogicalName="KingdomEnhancedMod.ShopV2Hero.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapExtensionIsland.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIsland.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapExtensionIslandCrescent.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIslandCrescent.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapLandmarkSteedMonument.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkSteedMonument.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapLandmarkCrescentShrine.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkCrescentShrine.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapRainbowPony.png" LogicalName="KingdomEnhancedMod.KEM_MapRainbowPony.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSantaReindeer.png" LogicalName="KingdomEnhancedMod.KEM_MapSantaReindeer.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSpookyhorse.png" LogicalName="KingdomEnhancedMod.KEM_MapSpookyhorse.png" />

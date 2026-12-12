@@ -81,6 +81,18 @@ namespace UnityEngine
         public Color32(byte r, byte g, byte b, byte a) { this.r = r; this.g = g; this.b = b; this.a = a; }
     }
 
+    public struct Color
+    {
+        public float r, g, b, a;
+        public Color(float r, float g, float b, float a)
+        {
+            this.r = r;
+            this.g = g;
+            this.b = b;
+            this.a = a;
+        }
+    }
+
     public enum TextureFormat { RGBA32 = 4 }
     public enum FilterMode { Point = 0, Bilinear = 1 }
     public enum TextureWrapMode { Repeat = 0, Clamp = 1 }
@@ -233,6 +245,7 @@ namespace UnityEngine
 
     public sealed class GameObject : Object
     {
+        public int layer;
         private readonly List<Component> _components = new List<Component>();
         private Transform _transform;
         private Transform _transformView;
@@ -429,7 +442,15 @@ namespace UnityEngine
         public void SetParent(Transform newParent) => SetParent(newParent, true);
 
         public void SetAsLastSibling() { }
-        public int GetSiblingIndex() => 0;
+        public int GetSiblingIndex() => parent == null ? 0 : parent._children.IndexOf(this);
+
+        public void SetSiblingIndex(int index)
+        {
+            if (parent == null) return;
+            List<Transform> siblings = parent._children;
+            siblings.Remove(this);
+            siblings.Insert(Math.Min(Math.Max(index, 0), siblings.Count), this);
+        }
 
         internal Vector3 WorldPosition
         {
@@ -718,6 +739,7 @@ namespace UnityEngine.UI
 
     public class Graphic : Behaviour
     {
+        public Color color = new Color(1f, 1f, 1f, 1f);
         public bool raycastTarget = true;
         public RectTransform rectTransform => gameObject != null ? gameObject.GetComponent<RectTransform>() : null;
     }

@@ -3758,6 +3758,8 @@ internal static class ArtifactChecks
         {
             "KEM_MapExtensionIsland.png",
             "KEM_MapExtensionIslandCrescent.png",
+            "KEM_MapLandmarkSteedMonument.png",
+            "KEM_MapLandmarkCrescentShrine.png",
             "KEM_MapRainbowPony.png",
             "KEM_MapSantaReindeer.png",
             "KEM_MapSpookyhorse.png",
@@ -3780,6 +3782,10 @@ internal static class ArtifactChecks
             Checks.Check(!type.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(type))
                 .Contains("UnityEngine.Texture2D::GetPixels32"), owner + " avoids the stripped GetPixels32 ICall");
         }
+        var landmarks = FindType(reader, mod, "MapOverviewLandmarkAssets");
+        Checks.Check(!landmarks.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(landmarks))
+            .Contains("UnityEngine.Texture2D::GetPixels32"), "MapOverviewLandmarkAssets avoids the stripped GetPixels32 ICall");
+
         var mapIcons = FindType(reader, mod, "MapMountIcons");
         if (!mapIcons.IsNil)
         {

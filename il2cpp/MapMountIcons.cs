@@ -101,6 +101,7 @@ namespace KingdomEnhancedMod
         private static readonly List<UIMapIcon> SourceScratch = new List<UIMapIcon>(16);
 
         private static readonly List<OverviewEntry> Overview = new List<OverviewEntry>(10);
+        private static readonly List<OverviewLandmark> OverviewLandmarks = new List<OverviewLandmark>(2);
         private static readonly List<RectSnapshot> Expanded = new List<RectSnapshot>(4);
         private static bool _overviewApplied;
         private static int _overviewLandCount = -1;
@@ -465,6 +466,7 @@ namespace KingdomEnhancedMod
                 if (!TryResolveIncomingLandIndex(land, landIndex, out int resolvedLandIndex,
                         out bool extensionScope))
                 {
+                    DestroyOverviewLandmark(FindOverviewLandmark(land));
                     DropUnregisteredView(land);
                     return;
                 }
@@ -567,6 +569,7 @@ namespace KingdomEnhancedMod
                     }
                     DestroyHolder(stale);
                     stale.HiddenByNativeGate = false;
+                    if (overview) SyncOverviewLandmark(land, landIndex);
                     return;
                 }
 
@@ -582,6 +585,7 @@ namespace KingdomEnhancedMod
                     overviewView.Overview = true;
                     DestroyHolder(overviewView);
                     RestoreSuppressed(overviewView);
+                    SyncOverviewLandmark(land, landIndex);
                     overviewView.Fingerprint = int.MinValue;
                     overviewView.FailedFingerprint = int.MinValue;
                     overviewView.HiddenByNativeGate = false;
@@ -656,12 +660,24 @@ namespace KingdomEnhancedMod
         {
             try
             {
-                if (!FeatureEnabled() || mainMapLand == null) return;
+                if (mainMapLand == null) return;
                 UILand land = mainMapLand.gameObject.GetComponent<UILand>();
                 if (land == null) return;
+                OverviewLandmark landmark = FindOverviewLandmark(land);
+                bool iconsEnabled = FeatureEnabled();
                 // issue-156：只有 exact 登记扩展实例的 cluster 才允许触碰自有 view/holder；
                 // native cluster / 未登记 extra 的揭露状态完全由原生 OnEnable 处理，Mod 不写任何东西。
-                if (!TryGetRegisteredExtensionIndex(land, out _)) return;
+                if (!iconsEnabled)
+                {
+                    if (landmark != null) DestroyOverviewLandmarks(landmark.Menu);
+                    return;
+                }
+                if (!TryGetRegisteredExtensionIndex(land, out int physicalLand))
+                {
+                    DestroyOverviewLandmark(landmark);
+                    return;
+                }
+                if (landmark != null) SyncOverviewLandmark(land, physicalLand);
                 MapMountIconView view = FindView(land, false);
                 if (view == null) return;
                 bool visible = IsClusterUnlocked(land);
@@ -737,6 +753,7 @@ namespace KingdomEnhancedMod
         /// </summary>
         private static void ReleaseShoreState()
         {
+            DestroyOverviewLandmarks();
             // per-tuple 归还：每个 tuple 的独立 token 只 ReleaseOwner 自己的租约（绝不误灭兄弟岛）。
             bool outstanding = false;
             for (int i = 0; i < ExtensionIslandMapPlan.SlotCount; i++)
@@ -933,7 +950,7 @@ namespace KingdomEnhancedMod
                 }
                 if (any) MapIconLog.Once("world-suspend-views", "overview views reclaimed on world exit");
                 bool hadGeometry = _overviewApplied || Overview.Count > 0 || Expanded.Count > 0;
-                RestoreOverview();
+                RestoreOverview(owner);
                 RestoreExpansion();
                 ReleaseWorldGate(owner);   // world 挂起（single/未知）：详情与纸必须可见
                 if (hadGeometry || !_worldSuspended)
@@ -992,6 +1009,7 @@ namespace KingdomEnhancedMod
             DestroyDetailPager();   // 整代撤销：显式销 pager（不依赖 holder 销毁）
             try
             {
+                DestroyOverviewLandmarks();
                 for (int i = 0; i < Views.Count; i++)
                 {
                     MapMountIconView view = Views[i];
@@ -3009,7 +3027,8 @@ namespace KingdomEnhancedMod
             Transform cursor = transform;
             for (int depth = 0; cursor != null && depth < 12; depth++, cursor = cursor.parent)
             {
-                if (cursor.name == "KEM_MapResourceIcons" || cursor.name == "KEM_MapIconSources") return true;
+                if (cursor.name == "KEM_MapResourceIcons" || cursor.name == "KEM_MapIconSources" ||
+                    cursor.name == MapOverviewLandmarkAssets.NodeName) return true;
             }
             return false;
         }
@@ -3433,6 +3452,9 @@ namespace KingdomEnhancedMod
                 catch (Exception) { activeFault = true; }
                 if (activeFault || activeMap != greek) return;
 
+                bool iconsEnabled = FeatureEnabled();
+                if (!iconsEnabled) DestroyOverviewLandmarks(greek);
+
                 // world pending 显示门（无独立注入点）：未提交布局前，同帧（渲染前）压制 native world 子树。
                 TickWorldPendingGate(greek);
                 if (_deferredReleases.Count > 0) DrainDeferredReleases(null);   // 只收菜单已死的遗留责任（有界）
@@ -3477,7 +3499,6 @@ namespace KingdomEnhancedMod
                 if (worldState != 0 || animating || !scrolled) return;
 
                 // 几何是否需要（与 r9 决策一致）：icons ON；或 OFF 但 exact 注册 + 可用（恢复/返航）。
-                bool iconsEnabled = FeatureEnabled();
                 bool registered = FindRegisteredExtension(map) != null;
                 bool available = registered && IsExtensionAccessAvailable();
                 if (!iconsEnabled && !(registered && available))
@@ -4974,20 +4995,20 @@ namespace KingdomEnhancedMod
             if (entry == null || entry.Cluster == null || paper == null || menu == null ||
                 banner.Width <= 1f || banner.Height <= 1f)
             {
+                DestroyOverviewLandmark(FindOverviewLandmark(entry?.Cluster));
                 return false;
-            }
-            int slotIndex = SlotIndexOfLand(physicalLand);
-            if (slotIndex < 0) return false;
-            if (!ExtensionIslandMap.TryGetVisualOwnerTokenForLand(physicalLand, out object token) || token == null)
-            {
-                return false;   // 该 tuple 未登记/不可用：不接管（per-land token，不误用兄弟岛）
             }
             entry.BannerExcluded.Clear();
             var touched = new List<RectTransform>(4);
             Image artImage = null;
             Image outlineImage = null;
+            bool succeeded = false;
             try
             {
+                int slotIndex = SlotIndexOfLand(physicalLand);
+                if (slotIndex < 0 ||
+                    !ExtensionIslandMap.TryGetVisualOwnerTokenForLand(physicalLand, out object token) || token == null)
+                    return false;
                 RectTransform art = FindArtTransform(entry.Cluster);
                 if (art == null) return false;
                 artImage = art.GetComponent<Image>();
@@ -5111,7 +5132,9 @@ namespace KingdomEnhancedMod
                     _bannerExcludedRects.Clear();
                     return false;
                 }
-                return TryLocalBox(paper, art, out artBox) && artBox.Width > 1f && artBox.Height > 1f;
+                succeeded = TryLocalBox(paper, art, out artBox) && artBox.Width > 1f && artBox.Height > 1f;
+                if (succeeded) SyncOverviewLandmark(entry.Cluster, physicalLand);
+                return succeeded;
             }
             catch (Exception e)
             {
@@ -5122,6 +5145,128 @@ namespace KingdomEnhancedMod
                 MapIconLog.Once("ext-shape-" + e.GetType().Name, "extension shore binding failed: " + e.Message);
                 return false;
             }
+            finally
+            {
+                if (!succeeded) DestroyOverviewLandmark(FindOverviewLandmark(entry.Cluster));
+            }
+        }
+
+        private sealed class OverviewLandmark
+        {
+            internal UILand Land;
+            internal MapTimelineMenuGreece Menu;
+            internal GameObject Node;
+            internal Image Image;
+        }
+
+        private static OverviewLandmark FindOverviewLandmark(UILand land)
+        {
+            foreach (OverviewLandmark landmark in OverviewLandmarks)
+                if (SameInstance(landmark.Land, land)) return landmark;
+            return null;
+        }
+
+        private static void SyncOverviewLandmark(UILand land, int physicalLand)
+        {
+            OverviewLandmark landmark = FindOverviewLandmark(land);
+            try
+            {
+                if (!FeatureEnabled() ||
+                    !TryGetRegisteredExtensionIndex(land, out int registered) || registered != physicalLand ||
+                    !TryGetOwnedMenu(land, out MapTimelineMenuGreece menu, out bool overview) || !overview ||
+                    !MapOverviewLandmarkAssets.TryGetSpec(physicalLand, out _, out _, out _, out float x, out float y))
+                {
+                    DestroyOverviewLandmark(landmark);
+                    return;
+                }
+
+                RectTransform art = FindArtTransform(land);
+                Image terrain = art != null ? art.GetComponent<Image>() : null;
+                float factor = art != null ? Mathf.Abs(art.localScale.x) : 0f;
+                if (!MapExtensionIslandArt.IsApplied(terrain, MapExtensionIslandArt.ShoreFor(physicalLand)) ||
+                    !(factor > 0.0001f) || !float.IsFinite(factor) || !MapOverviewLandmarkAssets.TryEnsure(physicalLand))
+                {
+                    DestroyOverviewLandmark(landmark);
+                    return;
+                }
+
+                if (landmark == null || landmark.Node == null)
+                {
+                    DestroyOverviewLandmark(landmark);
+                    landmark = new OverviewLandmark { Land = land, Menu = menu,
+                        Node = new GameObject(MapOverviewLandmarkAssets.NodeName) };
+                    OverviewLandmarks.Add(landmark);
+                    landmark.Node.AddComponent<RectTransform>();
+                    landmark.Image = landmark.Node.AddComponent<Image>();
+                }
+
+                Sprite sprite = MapOverviewLandmarkAssets.SpriteFor(physicalLand);
+                RectTransform rect = landmark.Node.GetComponent<RectTransform>();
+                Transform root = land.transform;
+                Transform parent = root.Find("Map Icons");
+                RectTransform parentRect = parent != null ? parent.GetComponent<RectTransform>() : null;
+                if (parent == null || !IsUnitScale(parent.localScale) ||
+                    (parentRect != null && (parentRect.anchoredPosition.x != 0f || parentRect.anchoredPosition.y != 0f)))
+                    parent = root;
+                if (rect.parent != parent) rect.SetParent(parent, false);
+                if (parent == root) PlaceLandmarkSibling(rect, root);
+                landmark.Menu = menu;
+                landmark.Node.layer = parent.gameObject.layer;
+
+                rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
+                rect.sizeDelta = new Vector2(sprite.rect.width, sprite.rect.height);
+                rect.localRotation = Quaternion.identity;
+                rect.localScale = new Vector3(factor, factor, 1f);
+                rect.anchoredPosition = art.anchoredPosition + new Vector2(x * factor, y * factor);
+                landmark.Image.sprite = sprite;
+                landmark.Image.raycastTarget = false;
+                landmark.Image.color = new Color(1f, 1f, 1f, Mathf.Clamp01(terrain.color.a));
+                landmark.Node.SetActive(IsClusterUnlocked(land));
+            }
+            catch (Exception e)
+            {
+                DestroyOverviewLandmark(landmark);
+                MapIconLog.Once("overview-landmark-" + e.GetType().Name, "overview landmark failed: " + e.Message);
+            }
+        }
+
+        private static bool IsUnitScale(Vector3 scale) => scale.x == 1f && scale.y == 1f && scale.z == 1f;
+
+        private static void PlaceLandmarkSibling(RectTransform rect, Transform root)
+        {
+            int index = rect.GetSiblingIndex();
+            Transform outline = root.Find("Land Outline Highlight");
+            int target = outline != null ? outline.GetSiblingIndex() + 1 : root.childCount;
+            for (int i = 0; i < target; i++)
+            {
+                if (!root.GetChild(i).name.StartsWith("map_cloud", StringComparison.Ordinal)) continue;
+                target = i;
+                break;
+            }
+            if (index < target) target--;
+            if (index != target) rect.SetSiblingIndex(target);
+        }
+
+        private static void DestroyOverviewLandmark(OverviewLandmark landmark)
+        {
+            if (landmark == null) return;
+            OverviewLandmarks.Remove(landmark);
+            if (landmark.Node == null) return;
+            // Unity defers destruction. Clear the sprite and remove the node from the cluster now.
+            try { landmark.Node.SetActive(false); } catch (Exception) { }
+            try { if (landmark.Image != null) landmark.Image.sprite = null; } catch (Exception) { }
+            try { landmark.Node.transform.SetParent(null, false); } catch (Exception) { }
+            DestroyQuiet(landmark.Node);
+        }
+
+        private static void DestroyOverviewLandmarks(MapTimelineMenuGreece owner = null)
+        {
+            for (int i = OverviewLandmarks.Count - 1; i >= 0; i--)
+            {
+                OverviewLandmark landmark = OverviewLandmarks[i];
+                if (owner == null || SameInstance(landmark.Menu, owner)) DestroyOverviewLandmark(landmark);
+            }
+            if (OverviewLandmarks.Count == 0) MapOverviewLandmarkAssets.Reset();
         }
 
         /// <summary>
@@ -5634,8 +5779,9 @@ namespace KingdomEnhancedMod
             Expanded.Clear();
         }
 
-        private static void RestoreOverview()
+        private static void RestoreOverview(MapTimelineMenuGreece owner = null)
         {
+            DestroyOverviewLandmarks(owner);
             for (int i = 0; i < Overview.Count; i++)
             {
                 OverviewEntry entry = Overview[i];

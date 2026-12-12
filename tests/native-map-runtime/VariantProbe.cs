@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.IO;
 using System.Text.Json;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using KingdomEnhancedMod;
 using UnityEngine;
 using UnityEngine.UI;
@@ -73,6 +74,125 @@ namespace RuntimeProbe
             Check((bool)Call("ApplyExtensionBanner", args), "world bind " + physical);
             Check(ReferenceEquals(Art(land).sprite, MapExtensionIslandArt.ShoreFor(physical)), "world shore " + physical);
             Check(ReferenceEquals(Outline(land).sprite, MapExtensionIslandArt.OutlineFor(physical)), "world outline " + physical);
+        }
+
+        private static void OverviewLandmarks()
+        {
+            Pair p = NewPair();
+            UIMainMap map = p.Menu._mainMap;
+            var lands = new Il2CppReferenceArray<UILand>(12);
+            var clusters = new Il2CppReferenceArray<UIMainMapLand>(12);
+            var center = new Vector2(0.5f, 0.5f);
+            // Match the native centered paper expected by the compact affine transform.
+            p.Paper.pivot = center;
+            p.Paper.anchoredPosition += p.Paper.sizeDelta * 0.5f;
+            for (int i = 0; i < lands.Length; i++)
+            {
+                UILand land = i < 11 ? map._lands[i] : p.WorldB;
+                lands[i] = land;
+                clusters[i] = land.GetComponent<UIMainMapLand>();
+                RectTransform root = land.GetComponent<RectTransform>();
+                root.SetParent(p.Paper, false);
+                root.anchorMin = root.anchorMax = root.pivot = center;
+            }
+            map._lands = lands;
+            map._mainMapLands = clusters;
+
+            string[] decorations = { "map_icon_whale_tail_greece", "map_icon_tentacles_greece",
+                "map_icon_rocks_greece", "map_icon_mermaid_tail_greece" };
+            for (int i = 0; i < decorations.Length; i++)
+            {
+                Transform existing = p.Paper.Find(decorations[i]);
+                RectTransform rect = existing != null ? existing.GetComponent<RectTransform>() :
+                    new GameObject(decorations[i]).AddComponent<RectTransform>();
+                rect.SetParent(p.Paper, false);
+                rect.anchorMin = rect.anchorMax = center;
+                rect.pivot = new Vector2(0.5f, 0f);
+                rect.anchoredPosition = new Vector2(-90f + 60f * i, -55f);
+                rect.sizeDelta = new Vector2(16f, 12f);
+                if (rect.GetComponent<Image>() == null) rect.gameObject.AddComponent<Image>();
+            }
+
+            var icons = new GameObject("Map Icons").AddComponent<RectTransform>();
+            icons.SetParent(p.WorldB.transform, false);
+            Art(p.WorldB).color = new Color(0.2f, 0.4f, 0.6f, 0.45f);
+            KingdomEnhancedPlugin.Instance.LogSource.Lines.Clear();
+            p.Menu._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingWorld;
+            for (int i = 0; i < 4; i++)
+            {
+                Time.frameCount++;
+                p.Menu.Update();
+            }
+            Check((bool)typeof(MapMountIcons).GetField("_overviewApplied", Flags).GetValue(null) &&
+                LogsContain("compact overview complete graphics fit"), "landmarks commit and verify compact geometry: " +
+                string.Join(" | ", KingdomEnhancedPlugin.Instance.LogSource.Lines));
+
+            const string name = "KEM_MapOverviewLandmark";
+            RectTransform a = p.WorldA.transform.Find(name) as RectTransform;
+            RectTransform b = icons.Find(name) as RectTransform;
+            Check(a != null && b != null, "both landmarks mount, B under zero-offset Map Icons");
+            Image aImage = a.GetComponent<Image>(), bImage = b.GetComponent<Image>();
+            Sprite aSprite = aImage.sprite, bSprite = bImage.sprite;
+            Texture2D aTexture = aSprite.texture, bTexture = bSprite.texture;
+            Check(aSprite.rect.width == 32 && aSprite.rect.height == 32 &&
+                bSprite.rect.width == 32 && bSprite.rect.height == 30 &&
+                !aImage.raycastTarget && !bImage.raycastTarget, "both landmark sprites and raycast");
+            Color tint = bImage.color;
+            Check(tint.r == 1f && tint.g == 1f && tint.b == 1f && tint.a == 0.45f, "B mirrors terrain alpha");
+            RectTransform bArt = Art(p.WorldB).GetComponent<RectTransform>();
+            float factor = Math.Abs(bArt.localScale.x);
+            Check(b.sizeDelta.x == 32f && b.sizeDelta.y == 30f &&
+                b.localScale.x == factor && b.localScale.y == factor && b.localScale.z == 1f &&
+                b.anchoredPosition.x == bArt.anchoredPosition.x + 2f * factor &&
+                b.anchoredPosition.y == bArt.anchoredPosition.y + 17f * factor, "B dimensions and shore-relative geometry");
+            p.WorldA.UpdateLand(p.Reign, 10);
+            p.WorldB.UpdateLand(p.Reign, 11);
+            Time.frameCount++;
+            p.Menu.Update();
+            Check(NamedNodes(p.Paper.gameObject, name) == 2 && icons.Find(name) == b &&
+                p.WorldA.transform.Find(name) == a, "both landmarks survive repeated ticks and updates");
+            Check(NamedNodes(p.Paper.gameObject, "KEM_MapResourceIcons") == 0, "no overview resource holders");
+            p.B.UpdateLand(p.Reign, 11);
+            Check(NamedNodes(p.B.gameObject, name) == 0, "B detail has no landmark");
+            clusters[11].IsUnlocked = false;
+            clusters[11].OnEnable();
+            Check(!b.gameObject.activeSelf, "B locks");
+            clusters[11].IsUnlocked = true;
+            clusters[11].OnEnable();
+            Check(b.gameObject.activeSelf, "B unlocks");
+
+            var otherMenu = new GameObject("Other Menu").AddComponent<MapTimelineMenuGreece>();
+            typeof(MapMountIcons).GetMethod("SuspendWorldGeometry", Flags, null,
+                new[] { typeof(MapTimelineMenuGreece) }, null).Invoke(null, new object[] { otherMenu });
+            Check(NamedNodes(p.Paper.gameObject, name) == 2 && !aSprite.Destroyed && !bSprite.Destroyed,
+                "suspending another owner preserves both landmark nodes and sprites");
+            ModConfig.CrossWorldMountsEnabled.Value = false;
+            Time.frameCount++;
+            p.Menu.Update();
+            Check(NamedNodes(p.Paper.gameObject, name) == 0 && aSprite.Destroyed && bSprite.Destroyed &&
+                aTexture.Destroyed && bTexture.Destroyed && aImage.sprite == null && bImage.sprite == null,
+                "feature off clears both nodes and releases assets");
+            p.Menu.OnDisable();
+            ModConfig.CrossWorldMountsEnabled.Value = true;
+
+            Sprite.FailNextCreate = true;
+            Check(!MapOverviewLandmarkAssets.TryEnsure(13) && !Sprite.FailNextCreate &&
+                MapOverviewLandmarkAssets.SpriteFor(13) == null, "failed landmark creation leaves no sprite");
+            Check(!MapOverviewLandmarkAssets.TryEnsure(13), "failed landmark decode is memoized");
+            MapOverviewLandmarkAssets.Reset();
+            Check(MapOverviewLandmarkAssets.TryEnsure(13), "reset allows a fresh decode");
+            Texture2D recovered = MapOverviewLandmarkAssets.SpriteFor(13).texture;
+            Check(recovered.filterMode == FilterMode.Point && recovered.wrapMode == TextureWrapMode.Clamp &&
+                recovered.anisoLevel == 0, "landmark texture uses pixel-art sampling");
+            MapOverviewLandmarkAssets.Reset();
+        }
+
+        private static int NamedNodes(GameObject root, string name)
+        {
+            int count = 0;
+            foreach (RectTransform rect in root.GetComponentsInChildren<RectTransform>(true))
+                if (rect.name == name) count++;
+            return count;
         }
         private static void CrossLand()
         {
@@ -915,7 +1035,7 @@ namespace RuntimeProbe
                 if (Array.IndexOf(args, "--missing-b") >= 0) MissingB();
                 else if (Array.IndexOf(args, "--callback-only") >= 0) CallbackOnly();
                 else if (Array.IndexOf(args, "--ship-only") >= 0) { ShipPlanner(); ShipPlacement(11, 1f, "ship/A"); ShipPlacement(13, 1.4f, "ship/B-scaled"); ShipPlacement(11, 1f, "ship/wrapper", true); ShipFallbacks(); }
-                else { CrossLand(); BrokenPair(false); BrokenPair(true); CallbackOnly(); PagerFault(false); PagerFault(true); Planning(); SecondSpriteFailure(); DualPrepare(); WorldPrebuildPagers(); ShipPlanner(); ShipPlacement(11, 1f, "ship/A"); ShipPlacement(13, 1.4f, "ship/B-scaled"); ShipPlacement(11, 1f, "ship/wrapper", true); ShipFallbacks(); DetailDiagnostics(); }
+                else { OverviewLandmarks(); CrossLand(); BrokenPair(false); BrokenPair(true); CallbackOnly(); PagerFault(false); PagerFault(true); Planning(); SecondSpriteFailure(); DualPrepare(); WorldPrebuildPagers(); ShipPlanner(); ShipPlacement(11, 1f, "ship/A"); ShipPlacement(13, 1.4f, "ship/B-scaled"); ShipPlacement(11, 1f, "ship/wrapper", true); ShipFallbacks(); DetailDiagnostics(); }
                 Console.WriteLine("PASS variant runtime checks=" + checks); return 0;
             }
             catch (Exception e) { Console.WriteLine("FAIL checks=" + checks + " " + e); return 1; }
