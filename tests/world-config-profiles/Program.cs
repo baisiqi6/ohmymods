@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using KingdomEnhancedMod;
@@ -7,6 +8,9 @@ var cases = new Action[]
 {
     GreecePreset, EgyptPreset, UniversalPresets, ProfileIsolation, PersistenceAndRecovery,
     LiveStorePreservesBackup, MissingMainAndUnsupportedVersion, PartialOverlay, SidedTargetMigration, NumericSanitization, NonGreeceEnforcement,
+    SpeedMultiplierJsonInput, SpeedMultiplierRoundTrip, SpeedMultiplierSanitization, PlayerSpeedScaling,
+    PlayerSpeedNestedOverloadGuard,
+    CfgMigrationTests.SpeedMultiplierMigration,
     FlailCooldownSanitization, ArtefactSettingsSanitization, PanelGatingAndSubtitle, FailedWriteCleansTemp
 };
 int failures = 0;
@@ -30,7 +34,7 @@ static WorldConfigSnapshot Universal() => new()
 {
     Enabled = true,
     NativeGemChestBonus = 4,
-    SpeedMultiplier = 2,
+    SpeedMultiplier = 2f,
     ShowPopulationHud = true,
     ArcherVolleyCount = 3,
     ArcherRateMultiplier = 1.5f,
@@ -78,7 +82,7 @@ static WorldConfigSnapshot Universal() => new()
 static void GreecePreset()
 {
     var expected = Universal();
-    expected.SpeedMultiplier = 4;
+    expected.SpeedMultiplier = 4f;
     expected.FastBuild = expected.ShowCalendarHud = expected.HoldPurchaseEnabled = true;
     expected.ArcherScatterEnabled = expected.ArcherImpactEnabled = expected.HeroArcherEnabled = true;
     expected.MusketeerEnabled = expected.HeavyShieldEnabled = expected.InfiniteSteedStamina = true;
@@ -101,7 +105,7 @@ static void GreecePreset()
 static void EgyptPreset()
 {
     var expected = Universal();
-    expected.SpeedMultiplier = 3;
+    expected.SpeedMultiplier = 3f;
     expected.FastBuild = expected.ShowCalendarHud = expected.HoldPurchaseEnabled = expected.PetGuardEnabled = true;
     expected.BeggarCampCapacity = 6;
     expected.AutoTaxCollectionEnabled = false;
@@ -128,7 +132,7 @@ static void ProfileIsolation() => WithPath(path =>
     Equal(15, egypt.AutoRestockArchersTarget);
     Equal(1f, egypt.FlailOfAnubisCooldownMultiplier);
     Equal(1f, egypt.OtherArtefactCooldownMultiplier);
-    egypt.SpeedMultiplier = 5;
+    egypt.SpeedMultiplier = 5f;
     egypt.FlailOfAnubisCooldownMultiplier = 0.5f;
     egypt.OtherArtefactCooldownMultiplier = 0.25f;
     egypt.FlailOfAnubisWarriorCount = 13;
@@ -139,7 +143,7 @@ static void ProfileIsolation() => WithPath(path =>
 
     Snapshot(greece, store.GetOrCreate(5, out created));
     Equal(false, created);
-    Equal(4, greece.SpeedMultiplier);
+    Equal(4f, greece.SpeedMultiplier);
     Snapshot(egypt, store.GetOrCreate(6, out _));
     Equal(true, store.Save());
     var reloaded = new WorldConfigProfileStore(path);
@@ -161,11 +165,11 @@ static void PersistenceAndRecovery() => WithPath(path =>
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
         Equal(70, fields);
-        Equal(3, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetInt32());
+        Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
 
-    greece.SpeedMultiplier = 5;
+    greece.SpeedMultiplier = 5f;
     store.Update(5, greece);
     Equal(true, store.Save());
     Equal(original, File.ReadAllText(path + ".bak"));
@@ -177,7 +181,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
 
     File.WriteAllText(path, "{ corrupt");
     var recovered = new WorldConfigProfileStore(path);
-    Equal(4, recovered.GetOrCreate(5, out created).SpeedMultiplier);
+    Equal(4f, recovered.GetOrCreate(5, out created).SpeedMultiplier);
     Equal(false, created);
     recovered.Update(5, greece);
     Equal(true, recovered.Save());
@@ -190,11 +194,11 @@ static void MissingMainAndUnsupportedVersion() => WithPath(path =>
     const string backup = """{"version":1,"profiles":{"biome_99":{"SpeedMultiplier":5}}}""";
     Directory.CreateDirectory(Path.GetDirectoryName(path));
     File.WriteAllText(path + ".bak", backup);
-    Equal(5, new WorldConfigProfileStore(path).GetOrCreate(99, out bool created).SpeedMultiplier);
+    Equal(5f, new WorldConfigProfileStore(path).GetOrCreate(99, out bool created).SpeedMultiplier);
     Equal(false, created);
     File.WriteAllText(path, """{"version":2,"profiles":{"biome_99":{"SpeedMultiplier":1}}}""");
     var recovered = new WorldConfigProfileStore(path);
-    Equal(5, recovered.GetOrCreate(99, out created).SpeedMultiplier);
+    Equal(5f, recovered.GetOrCreate(99, out created).SpeedMultiplier);
     Equal(false, created);
     Equal(true, recovered.Save());
     Equal(backup, File.ReadAllText(path + ".bak"));
@@ -206,12 +210,12 @@ static void LiveStorePreservesBackup() => WithPath(path =>
     var profile = store.GetOrCreate(5, out _);
     Equal(true, store.Save());
     string original = File.ReadAllText(path);
-    profile.SpeedMultiplier = 5;
+    profile.SpeedMultiplier = 5f;
     store.Update(5, profile);
     Equal(true, store.Save());
 
     File.WriteAllText(path, "{ corrupt after initialization");
-    profile.SpeedMultiplier = 1;
+    profile.SpeedMultiplier = 1f;
     store.Update(5, profile);
     Equal(true, store.Save());
     Equal(original, File.ReadAllText(path + ".bak"));
@@ -232,7 +236,7 @@ static void PartialOverlay() => WithPath(path =>
     var store = new WorldConfigProfileStore(path);
     var greece = store.GetOrCreate(5, out bool created);
     Equal(false, created);
-    Equal(5, greece.SpeedMultiplier);
+    Equal(5f, greece.SpeedMultiplier);
     Equal(false, greece.ArcherScatterEnabled);
     Equal(true, greece.FastBuild);
     Equal(0, greece.NativeGemChestBonus);
@@ -248,7 +252,7 @@ static void PartialOverlay() => WithPath(path =>
     Equal(true, egypt.PetGuardEnabled);
     Equal(false, egypt.CoinCourierEnabled);
     Equal(7, egypt.BeggarCampCapacity);
-    Equal(3, egypt.SpeedMultiplier);
+    Equal(3f, egypt.SpeedMultiplier);
     Equal(1f, egypt.FlailOfAnubisCooldownMultiplier);
     Equal(1f, egypt.OtherArtefactCooldownMultiplier);
     Equal(4, egypt.FlailOfAnubisWarriorCount);
@@ -289,7 +293,7 @@ static void NumericSanitization()
 {
     var raw = new WorldConfigSnapshot
     {
-        NativeGemChestBonus = -1, SpeedMultiplier = 99, ArcherVolleyCount = 0,
+        NativeGemChestBonus = -1, SpeedMultiplier = 99f, ArcherVolleyCount = 0,
         ArcherRateMultiplier = float.NaN, CrossbowRecruitmentRatio = float.PositiveInfinity,
         CoinCourierRecruitPrice = 40, CoinCourierPurseCapacity = 0, CoinCourierMaxCoinsPerVisit = 30,
         CoinCourierKnightCooldown = -1f, HermesHeadwearChancePercent = 105,
@@ -303,7 +307,7 @@ static void NumericSanitization()
     };
     var expected = new WorldConfigSnapshot
     {
-        NativeGemChestBonus = 0, SpeedMultiplier = 5, ArcherVolleyCount = 1,
+        NativeGemChestBonus = 0, SpeedMultiplier = 5f, ArcherVolleyCount = 1,
         ArcherRateMultiplier = 1.5f, CrossbowRecruitmentRatio = 0.25f,
         CoinCourierRecruitPrice = 20, CoinCourierPurseCapacity = 1, CoinCourierMaxCoinsPerVisit = 12,
         CoinCourierKnightCooldown = 0f, HermesHeadwearChancePercent = 100,
@@ -340,6 +344,208 @@ static void NonGreeceEnforcement()
         Equal(1f, clean.StaffCooldownMultiplier);
         Equal(33, clean.AutoRestockFireTowerAmmoTarget);
     }
+}
+
+static void SpeedMultiplierJsonInput() => WithPath(path =>
+{
+    Directory.CreateDirectory(Path.GetDirectoryName(path));
+    foreach (var (token, expected) in new[]
+    {
+        ("1", 1f), ("2", 2f), ("3", 3f), ("4", 4f), ("5", 5f),
+        ("1.24", 1f), ("1.25", 1.5f), ("1.74", 1.5f), ("1.75", 2f), ("2.3", 2.5f), ("4.75", 5f),
+        ("-5", 1f), ("0", 1f), ("0.5", 1f), ("5.1", 5f), ("99", 5f)
+    })
+    {
+        File.WriteAllText(path, $$"""{"version":1,"profiles":{"greece":{"SpeedMultiplier":{{token}} } } }""");
+        Equal(expected, new WorldConfigProfileStore(path).GetOrCreate(5, out _).SpeedMultiplier);
+    }
+
+    foreach (string token in new[] { "\"NaN\"", "null", "1e99", "-1e99" })
+    {
+        File.WriteAllText(path, $$"""
+            {"version":1,"profiles":{
+                "greece":{"SpeedMultiplier":{{token}} },
+                "egypt":{"SpeedMultiplier":{{token}} },
+                "classic":{"SpeedMultiplier":{{token}} }
+            } }
+            """);
+        var store = new WorldConfigProfileStore(path);
+        Equal(4f, store.GetOrCreate(5, out _).SpeedMultiplier);
+        Equal(3f, store.GetOrCreate(6, out _).SpeedMultiplier);
+        Equal(2f, store.GetOrCreate(0, out _).SpeedMultiplier);
+    }
+});
+
+static void SpeedMultiplierRoundTrip() => WithPath(path =>
+{
+    var originalCulture = CultureInfo.CurrentCulture;
+    try
+    {
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+        var store = new WorldConfigProfileStore(path);
+        var profile = store.GetOrCreate(0, out _);
+        foreach (var (multiplier, label) in new[]
+        {
+            (1f, "1.0 倍"), (1.5f, "1.5 倍"), (2f, "2.0 倍"),
+            (2.5f, "2.5 倍"), (3f, "3.0 倍"), (3.5f, "3.5 倍"),
+            (4f, "4.0 倍"), (4.5f, "4.5 倍"), (5f, "5.0 倍")
+        })
+        {
+            profile.SpeedMultiplier = multiplier;
+            Equal(true, store.Update(0, profile));
+            Equal(true, store.Save());
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            Equal(multiplier, document.RootElement.GetProperty("profiles").GetProperty("classic")
+                .GetProperty("SpeedMultiplier").GetSingle());
+            Equal(multiplier, new WorldConfigProfileStore(path).GetOrCreate(0, out _).SpeedMultiplier);
+            Equal(label, PlayerSpeedPolicy.FormatDisplay(multiplier));
+        }
+    }
+    finally { CultureInfo.CurrentCulture = originalCulture; }
+});
+
+static void SpeedMultiplierSanitization()
+{
+    foreach (var (raw, expected) in new[]
+    {
+        (1.24f, 1f), (1.25f, 1.5f), (1.74f, 1.5f), (1.75f, 2f), (2.3f, 2.5f), (4.75f, 5f),
+        (-5f, 1f), (0f, 1f), (0.5f, 1f), (5.1f, 5f), (99f, 5f)
+    })
+    {
+        Equal(expected, PlayerSpeedPolicy.Sanitize(raw));
+        Equal(expected, PlayerSpeedPolicy.SnapSlider(raw));
+        Equal(expected, PlayerSpeedPolicy.EffectiveMultiplier(raw));
+    }
+
+    foreach (float raw in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+    {
+        var profile = new WorldConfigSnapshot { SpeedMultiplier = raw };
+        Equal(4f, WorldConfigPresets.SanitizeForBiome(profile, 5).SpeedMultiplier);
+        Equal(3f, WorldConfigPresets.SanitizeForBiome(profile, 6).SpeedMultiplier);
+        Equal(2f, WorldConfigPresets.SanitizeForBiome(profile, 0).SpeedMultiplier);
+        Equal(2f, PlayerSpeedPolicy.SnapSlider(raw));
+        Equal(1f, PlayerSpeedPolicy.EffectiveMultiplier(raw));
+        Equal(2f, PlayerSpeedPolicy.Sanitize(float.NaN, raw));
+    }
+    Equal(2.5f, PlayerSpeedPolicy.Sanitize(float.NaN, 2.3f));
+    Equal(1f, PlayerSpeedPolicy.Sanitize(float.NaN, 0f));
+    Equal(5f, PlayerSpeedPolicy.Sanitize(float.NaN, 99f));
+}
+
+static void PlayerSpeedScaling()
+{
+    Equal(25f, PlayerSpeedPolicy.MaxSpeedCap);
+    foreach (var (multiplier, expected) in new[]
+    {
+        (1f, 4.4f), (1.5f, 6.6f), (2f, 8.8f), (2.5f, 11f), (3f, 13.2f),
+        (3.5f, 15.4f), (4f, 17.6f), (4.5f, 19.8f), (5f, 22f)
+    })
+        NearSpeed(expected, PlayerSpeedPolicy.ScaleSpeed(4.4f, multiplier));
+
+    NearSpeed(21.5f, PlayerSpeedPolicy.ScaleSpeed(4.3f, 5f));
+    NearSpeed(3f, PlayerSpeedPolicy.ScaleSpeed(2f, 1.5f));
+    NearSpeed(5.4f, PlayerSpeedPolicy.ScaleSpeed(3.6f, 1.5f));
+    Equal(25f, PlayerSpeedPolicy.ScaleSpeed(6f, 5f));
+    Equal(30f, PlayerSpeedPolicy.ScaleSpeed(30f, 1f));
+    foreach (float speed in new[] { 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        Equal(speed, PlayerSpeedPolicy.ScaleSpeed(speed, 5f));
+    foreach (float multiplier in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        Equal(4.4f, PlayerSpeedPolicy.ScaleSpeed(4.4f, multiplier));
+}
+
+static void PlayerSpeedNestedOverloadGuard()
+{
+    const float egyptianChariotSpeed = 4.4f;
+    var moverA = new IntPtr(1);
+    var moverB = new IntPtr(2);
+    foreach (var (multiplier, expected) in new[]
+    {
+        (1f, 4.4f), (1.5f, 6.6f), (2f, 8.8f), (2.5f, 11f), (3f, 13.2f),
+        (3.5f, 15.4f), (4f, 17.6f), (4.5f, 19.8f), (5f, 22f)
+    })
+    {
+        // Win 2.5.1：双参重载调用同一 Mover 的单参重载。
+        float speed = PlayerSpeedPolicy.ScaleSpeedWithDirection(moverA, egyptianChariotSpeed, multiplier, out var nestedScope);
+        try
+        {
+            NearSpeed(expected, PlayerSpeedPolicy.ScaleSpeedSingle(moverA, speed, multiplier));
+        }
+        finally
+        {
+            PlayerSpeedPolicy.ExitDirCall(nestedScope);
+        }
+
+        // Win 2.4.3/2.4.8：双参重载内联设速，退出后单参仍可独立缩放。
+        speed = PlayerSpeedPolicy.ScaleSpeedWithDirection(moverA, egyptianChariotSpeed, multiplier, out var inlineScope);
+        try
+        {
+            NearSpeed(expected, speed);
+        }
+        finally
+        {
+            PlayerSpeedPolicy.ExitDirCall(inlineScope);
+        }
+        NearSpeed(expected, PlayerSpeedPolicy.ScaleSpeedSingle(moverA, egyptianChariotSpeed, multiplier));
+    }
+
+    var nativeFailure = new InvalidOperationException("Simulated native SetSpeed failure");
+    try
+    {
+        PlayerSpeedPolicy.ScaleSpeedWithDirection(moverA, egyptianChariotSpeed, 1.5f, out var failedScope);
+        try
+        {
+            throw nativeFailure;
+        }
+        finally
+        {
+            PlayerSpeedPolicy.ExitDirCall(failedScope);
+        }
+    }
+    catch (InvalidOperationException error) when (ReferenceEquals(error, nativeFailure))
+    {
+    }
+    NearSpeed(6.6f, PlayerSpeedPolicy.ScaleSpeedSingle(moverA, egyptianChariotSpeed, 1.5f));
+
+    float speedA = PlayerSpeedPolicy.ScaleSpeedWithDirection(moverA, egyptianChariotSpeed, 1.5f, out var scopeA);
+    try
+    {
+        NearSpeed(8.8f, PlayerSpeedPolicy.ScaleSpeedSingle(moverB, egyptianChariotSpeed, 2f));
+        float speedB = PlayerSpeedPolicy.ScaleSpeedWithDirection(moverB, egyptianChariotSpeed, 2f, out var scopeB);
+        try
+        {
+            NearSpeed(8.8f, PlayerSpeedPolicy.ScaleSpeedSingle(moverB, speedB, 2f));
+        }
+        finally
+        {
+            PlayerSpeedPolicy.ExitDirCall(scopeB);
+        }
+        NearSpeed(6.6f, PlayerSpeedPolicy.ScaleSpeedSingle(moverA, speedA, 1.5f));
+        NearSpeed(8.8f, PlayerSpeedPolicy.ScaleSpeedSingle(moverB, egyptianChariotSpeed, 2f));
+
+        var zeroScope = PlayerSpeedPolicy.EnterDirCall(IntPtr.Zero);
+        try
+        {
+            NearSpeed(6.6f, PlayerSpeedPolicy.ScaleSpeedSingle(IntPtr.Zero, egyptianChariotSpeed, 1.5f));
+            NearSpeed(6.6f, PlayerSpeedPolicy.ScaleSpeedSingle(moverA, speedA, 1.5f));
+        }
+        finally
+        {
+            PlayerSpeedPolicy.ExitDirCall(zeroScope);
+        }
+        NearSpeed(6.6f, PlayerSpeedPolicy.ScaleSpeedSingle(moverA, speedA, 1.5f));
+    }
+    finally
+    {
+        PlayerSpeedPolicy.ExitDirCall(scopeA);
+    }
+    NearSpeed(6.6f, PlayerSpeedPolicy.ScaleSpeedSingle(moverA, egyptianChariotSpeed, 1.5f));
+    Equal(false, PlayerSpeedPolicy.IsInDirCall(IntPtr.Zero));
+}
+
+static void NearSpeed(float expected, float actual)
+{
+    if (!(MathF.Abs(actual - expected) < 0.00001f))
+        throw new Exception($"Expected speed {expected}, got {actual}");
 }
 
 static void FlailCooldownSanitization()

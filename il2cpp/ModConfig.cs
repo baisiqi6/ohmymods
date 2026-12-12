@@ -24,7 +24,7 @@ public static class ModConfig
     public static ConfigEntry<bool> InfiniteMoney;
     public static ConfigEntry<int> NativeGemChestBonus;
     public static ConfigEntry<bool> InfiniteSteedStamina;
-    public static ConfigEntry<int> SpeedMultiplier;
+    public static ConfigEntry<float> SpeedMultiplier;
     public static ConfigEntry<bool> FastBuild;
     public static ConfigEntry<bool> ShowCalendarHud;
     public static ConfigEntry<bool> ShowPopulationHud;
@@ -186,8 +186,9 @@ public static class ModConfig
         InfiniteSteedStamina = config.Bind("Player", "InfiniteSteedStamina", false,
             "所有世界：本机控制的坐骑奔跑与滑翔不消耗体力；关闭恢复自然消耗，不改变坐骑技能冷却");
 
-        SpeedMultiplier = config.Bind("Player", "SpeedMultiplier", 2,
-            "君主移动速度倍率（1-5x）");
+        SpeedMultiplier = config.Bind("Player", "SpeedMultiplier", PlayerSpeedPolicy.DefaultMultiplier,
+            "君主移动速度倍率（1.0-5.0x，0.5步进）");
+        NormalizeSpeedMultiplier(config);
 
         ShowCalendarHud = config.Bind("Display", "ShowCalendarHud", false,
             "常驻时间与银行：总天数、整点、季节图标、季内天数、下一季开始日、银行存款和本机君主随身钻石；只读显示");
@@ -289,6 +290,18 @@ public static class ModConfig
         OtherArtefactCooldownMultiplier.SettingChanged += PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged;
         Enabled.SettingChanged += PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged;
         SteedCooldownMultiplier.SettingChanged += PatchRide_SteedCooldown.OnMultiplierChanged;
+    }
+
+    internal static void NormalizeSpeedMultiplier(ConfigFile config)
+    {
+        float raw = SpeedMultiplier.Value;
+        float clean = PlayerSpeedPolicy.Sanitize(raw, PlayerSpeedPolicy.DefaultMultiplier);
+        if (raw.Equals(clean)) return;
+        bool save = config.SaveOnConfigSet;
+        config.SaveOnConfigSet = false;
+        try { SpeedMultiplier.Value = clean; }
+        finally { config.SaveOnConfigSet = save; }
+        if (save) config.Save();
     }
 
     internal static void MigrateSidedRestockTargets(ConfigFile config)

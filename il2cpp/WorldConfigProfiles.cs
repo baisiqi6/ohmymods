@@ -17,7 +17,7 @@ internal struct WorldConfigSnapshot
     public bool InfiniteMoney { get; set; }
     public int NativeGemChestBonus { get; set; }
     public bool InfiniteSteedStamina { get; set; }
-    public int SpeedMultiplier { get; set; }
+    public float SpeedMultiplier { get; set; }
     public bool FastBuild { get; set; }
     public bool ShowCalendarHud { get; set; }
     public bool ShowPopulationHud { get; set; }
@@ -93,7 +93,7 @@ internal static class WorldConfigPresets
         {
             Enabled = true,
             NativeGemChestBonus = 4,
-            SpeedMultiplier = 2,
+            SpeedMultiplier = PlayerSpeedPolicy.DefaultMultiplier,
             ShowPopulationHud = true,
             ArcherVolleyCount = 3,
             ArcherRateMultiplier = 1.5f,
@@ -141,7 +141,7 @@ internal static class WorldConfigPresets
         switch (biomeIndex)
         {
             case WorldConfigProfiles.GreeceBiomeIndex:
-                profile.SpeedMultiplier = 4;
+                profile.SpeedMultiplier = 4f;
                 profile.FastBuild = true;
                 profile.ShowCalendarHud = true;
                 profile.HoldPurchaseEnabled = true;
@@ -173,7 +173,7 @@ internal static class WorldConfigPresets
                 profile.AutoRestockCatapultBarrelsTarget = 40;
                 break;
             case WorldConfigProfiles.EgyptBiomeIndex:
-                profile.SpeedMultiplier = 3;
+                profile.SpeedMultiplier = 3f;
                 profile.FastBuild = true;
                 profile.ShowCalendarHud = true;
                 profile.HoldPurchaseEnabled = true;
@@ -189,7 +189,7 @@ internal static class WorldConfigPresets
     {
         var preset = CreateDefaultForBiome(biomeIndex);
         raw.NativeGemChestBonus = Math.Clamp(raw.NativeGemChestBonus, 0, 10);
-        raw.SpeedMultiplier = Math.Clamp(raw.SpeedMultiplier, 1, 5);
+        raw.SpeedMultiplier = PlayerSpeedPolicy.Sanitize(raw.SpeedMultiplier, preset.SpeedMultiplier);
         raw.ArcherVolleyCount = Math.Clamp(raw.ArcherVolleyCount, 1, 3);
         raw.ArcherRateMultiplier = FiniteClamp(raw.ArcherRateMultiplier, 1f, 2f, preset.ArcherRateMultiplier);
         float ratio = FiniteClamp(raw.CrossbowRecruitmentRatio, 0.25f, 1f, preset.CrossbowRecruitmentRatio);

@@ -531,7 +531,7 @@ public class ModPanel : MonoBehaviour
                 IntegerSlider(ref y, width, "原生宝石箱加成", ModConfig.NativeGemChestBonus,
                     0, ModConfig.MaxNativeGemChestBonus, "颗",
                     "所有世界：开启未开原生宝石箱时额外掉落的钻石数（0关闭）；排除希腊坐骑岛自定义箱与金币箱。");
-                IntegerSlider(ref y, width, "君主移动速度", ModConfig.SpeedMultiplier, 1, 5, "倍", "移动时生效。");
+                SpeedMultiplierSlider(ref y, width);
                 Toggle(ref y, width, "快速建造", ModConfig.FastBuild, "建造时生效 · 建筑约 2 秒建成。");
                 // 只读状态（issue-86）：外墙耐久倍率由 WallEngineerRuntime 维护，无开关/滑条/人数重算。
                 DrawCard(ref y, width, "外墙耐久上限", CalendarHud.FormatWallStatus(WallEngineerRuntime.Status),
@@ -1026,6 +1026,22 @@ public class ModPanel : MonoBehaviour
 #else
             if (!Mathf.Approximately(next, config.Value)) config.Value = next;
 #endif
+        }
+    }
+
+    private static void SpeedMultiplierSlider(ref float y, float width)
+    {
+        ConfigEntry<float> config = ModConfig.SpeedMultiplier;
+        float current = PlayerSpeedPolicy.Sanitize(config.Value);
+        float controlY = DrawCard(ref y, width, "君主移动速度",
+            PlayerSpeedPolicy.FormatDisplay(current), "移动时生效（0.5 倍步进）。");
+        float raw = Slider(controlY, width, current,
+            PlayerSpeedPolicy.MinMultiplier, PlayerSpeedPolicy.MaxMultiplier,
+            "1.0倍", "5.0倍", out bool interacted);
+        if (interacted)
+        {
+            float next = PlayerSpeedPolicy.SnapSlider(raw);
+            if (!next.Equals(config.Value)) config.Value = next;
         }
     }
 
