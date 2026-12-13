@@ -81,8 +81,21 @@ internal static class Program
         bool seedRoleScale = false;
         bool seedWallEngineer = false;
         var artifactArgs = new List<string>();
-        foreach (string arg in args)
+        string artifactVersion = null;
+        for (int i = 0; i < args.Length; i++)
         {
+            string arg = args[i];
+            if (arg == "--assembly" || arg == "--version")
+            {
+                if (i + 1 == args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    Console.WriteLine("Missing value for " + arg);
+                    return 1;
+                }
+                if (arg == "--assembly") artifactArgs.Add(args[++i]);
+                else artifactVersion = args[++i];
+                continue;
+            }
             if (arg == "--config-only") { configOnly = true; continue; }
             if (ProfessionPreferenceChecks.Seed(arg)) continue;
             if (EconomyMenuChecks.Seed(arg)) continue;
@@ -204,7 +217,7 @@ internal static class Program
         else if (!File.Exists(artifactArgs[0]))
             Checks.Check(false, "artifact not found: " + artifactArgs[0]);
         else
-            ArtifactChecks.Run(Path.GetFullPath(artifactArgs[0]));
+            ArtifactChecks.Run(Path.GetFullPath(artifactArgs[0]), artifactVersion);
         Console.WriteLine("adapter tests: " + Checks.Passed + " passed / " + Checks.Failed + " failed");
         return Checks.Failed == 0 ? 0 : 1;
     }
@@ -1130,7 +1143,7 @@ internal static class ProbeChecks
         Checks.Check(source.Contains("version=0.0.30 gameplay_features=")
             && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel,world_config_profiles,norse_berserker_hermit\""),
             "probe appends norse_berserker_hermit to the existing 0.0.30 feature list");
-        Checks.Check(source.Contains("\",role_scale_panel,worker_speed_combat,catapult_barrel_relocate,purse_counter\"")
+        Checks.Check(source.Contains("\",role_scale_panel,worker_speed_combat,catapult_barrel_relocate,purse_counter,")
             && !source.Contains(",native_money,"),
             "probe feature list reports the purse counter and omits native money");
         string[] wallHandlers = { "LoadScopePatch", "ApplyToScenePatch", "AddWorkerPatch", "RemoveWorkerPatch", "AddWallPatch", "DestroyWallPatch", "ReplaceWallPatch", "WallDisablePatch", "WallUnsafePatch", "WallDamagePatch", "KingdomDisablePatch", "ShouldFleePatch", "WorkerDisablePatch" };
@@ -1740,7 +1753,7 @@ internal static class ArtifactChecks
         { "GetEnemies_Prefix", 3 }
     };
 
-    internal static void Run(string dllPath)
+    internal static void Run(string dllPath, string expectedVersion)
     {
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
@@ -1856,7 +1869,7 @@ internal static class ArtifactChecks
                 "disable aggregate calls the two original shared lifecycle handlers");
         }
 
-        CheckProfessionCombatRegistrations(pe, reader);
+        CheckProfessionCombatRegistrations(pe, reader, expectedVersion);
 
         var hold = FindType(reader, "KingdomEnhancedMod", "PatchPlayer_HoldPurchase");
         Checks.Check(!hold.IsNil, "artifact contains linked PatchPlayer_HoldPurchase");
@@ -3140,7 +3153,7 @@ internal static class ArtifactChecks
             "artifact links special-tower rebuild/payment logic");
     }
 
-    private static void CheckProfessionCombatRegistrations(PEReader pe, MetadataReader reader)
+    private static void CheckProfessionCombatRegistrations(PEReader pe, MetadataReader reader, string expectedVersion)
     {
         var installer = FindType(reader, "KingdomEnhancedMod", "AndroidProfessionCombatHooks");
         Checks.Check(!installer.IsNil, "artifact contains the profession hook installer");
@@ -3165,6 +3178,9 @@ internal static class ArtifactChecks
             return reader.GetString(type.Name) == "_PauseMotion_d__117"
                 && TypeName(reader, type.ResolutionScope) == "Il2Cpp.Troll";
         });
+        if (expectedVersion != null)
+            Checks.Check(expectedVersion == (hasLurkerHooks ? "2.4.5" : "2.4.0"),
+                "artifact matches Android interop version " + expectedVersion);
         foreach (string hook in new[] { "HeavyShieldLurkerIntent", "HeavyShieldLurkerImpact" })
         {
             bool linked = !FindType(reader, "KingdomEnhancedMod", hook).IsNil;
@@ -3294,6 +3310,7 @@ internal static class ArtifactChecks
             ("WorldEatingSerpent_OnEnable_SerpentLeash_Patch", 1, false),
             ("World_OnLevelLoaded_SerpentLeashHost_Patch", 1, false),
             ("PatchWorld_GrassSpread", 1, false),
+            ("PatchWorld_BarrenGrassReseed", 4, false),
             ("World_DefenseSpacing_Supervisor_Host_Patch", 1, false),
             ("Mover_DefenseSpacing_DayAssemble_Spread_Patch", 1, false),
             ("Mover_DefenseSpacing_NightFollowerAnchor_Patch", 1, false),
@@ -3345,6 +3362,10 @@ internal static class ArtifactChecks
             ("NorseBerserkerHermitRuntime+BoatDeparturePatch", 1, false),
             ("NorseBerserkerHermitRuntime+UpgradeCanPayPatch", 1, false),
             ("NorseBerserkerHermitRuntime+UpgradePrefabPatch", 1, false),
+            ("PatchRoles_GreeceFireHermitCabin+ApplyToScenePatch", 1, false),
+            ("PatchRoles_GreeceFireHermitCabin+CabinLifecyclePatch", 2, false),
+            ("PatchRoles_GreeceFireHermitCabin+CabinCanPayPatch", 1, false),
+            ("PatchRoles_GreeceFireHermitCabin+CabinPayPatch", 1, false),
             ("Character_Promote_Patch", 1, false),
             ("Knight_TryRecruitAdditionalFollowers_Patch", 1, false),
             ("World_OnLevelLoaded_Patch", 1, false),
@@ -3453,6 +3474,7 @@ internal static class ArtifactChecks
                 1 => OpCodes.Ldc_I4_1,
                 2 => OpCodes.Ldc_I4_2,
                 3 => OpCodes.Ldc_I4_3,
+                4 => OpCodes.Ldc_I4_4,
                 7 => OpCodes.Ldc_I4_7,
                 14 or 17 or 18 or 23 or 25 => OpCodes.Ldc_I4_S,
                 _ => throw new ArgumentOutOfRangeException(nameof(expectedTargets))
@@ -3608,6 +3630,7 @@ internal static class ArtifactChecks
         CheckRoleScaleArtifact(pe, reader, probe, hasLurkerHooks);
         CheckWorkerSpeedAndCatapultArtifact(pe, reader, probe);
         CheckPurseCounterArtifact(pe, reader, probe);
+        CheckReseedAndHermitCabinArtifact(pe, reader, probe);
         var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
         var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
         Checks.Check(!taxCoinFlight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(taxCoinFlight))
@@ -4004,7 +4027,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 373 : 362;
+        int expectedOwnerCount = hasLurkerHooks ? 378 : 367;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -4132,6 +4155,94 @@ internal static class ArtifactChecks
         Checks.Check(!owner.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(owner))
                 .Contains("UnityEngine.Canvas::set_pixelPerfect"),
             "purse counter avoids the stripped Canvas.set_pixelPerfect ICall on Android");
+    }
+
+    private static void CheckReseedAndHermitCabinArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe)
+    {
+        const string mod = "KingdomEnhancedMod";
+        var reseed = FindType(reader, mod, "PatchWorld_BarrenGrassReseed");
+        var greece = FindType(reader, mod, "PatchRoles_GreeceFireHermitCabin");
+        var norse = FindType(reader, mod, "NorseBerserkerHermitRuntime");
+        Checks.Check(!reseed.IsNil && !FindType(reader, mod, "BarrenGrassReseedPolicy").IsNil,
+            "Android artifact links the barren grass patch and policy");
+        Checks.Check(!greece.IsNil && !FindType(reader, mod, "GreeceFireHermitCabinPolicy").IsNil,
+            "Android artifact links the Greek fire hermit cabin patch and policy");
+
+        var targets = reseed.IsNil ? Array.Empty<(string Type, string Method)>()
+            : reader.GetTypeDefinition(reseed).GetMethods().SelectMany(handle =>
+                ReadPatchTargets(reader, reader.GetMethodDefinition(handle).GetCustomAttributes())).ToArray();
+        Checks.Check(targets.Length == 4 && targets.ToHashSet().SetEquals(new[]
+            {
+                ("Il2Cpp.World", "OnLevelLoaded"), ("Il2Cpp.Forest", "UpdateRegion"),
+                ("Il2Cpp.Kingdom", "OnDisable"), ("Il2Cpp.Managers", "PrepareUnload")
+            }) && !HasClassHarmonyPatchTarget(reader, reader.GetTypeDefinition(reseed), "Il2Cpp.World,", "Update"),
+            "barren grass declares four Android Harmony targets and leaves World.Update unpatched");
+
+        CheckCall(probe, "OnUpdate", reseed, "Tick");
+        CheckCall(probe, "OnDeinitializeMelon", reseed, "ResetForDeinitialize");
+        CheckCall(reseed, "Tick", reseed, "WorldUpdated");
+        CheckCall(reseed, "ResetForDeinitialize", reseed, "ResetState");
+        CheckCall(probe, "OnDeinitializeMelon", greece, "ClearForDeinitialize");
+        CheckCall(probe, "OnDeinitializeMelon", norse, "ClearMapIcons");
+
+        var apply = FindNestedType(reader, greece, "ApplyToScenePatch");
+        Checks.Check(!apply.IsNil && reader.GetTypeDefinition(apply).GetMethods().Any(handle =>
+        {
+            var method = reader.GetMethodDefinition(handle);
+            return reader.GetString(method.Name) == "Prepare" && method.GetCustomAttributes().Any(attribute =>
+                AttributeTypeName(reader, reader.GetCustomAttribute(attribute).Constructor) == "HarmonyLib.HarmonyPrepare");
+        }), "Greek fire hermit ApplyToScene patch wires map icons during Harmony registration");
+        CheckCall(apply, "Prepare", greece, "WireMapIcons");
+        CheckCall(greece, "WireMapIcons", norse, "WireMapIcons");
+
+        var map = FindType(reader, mod, "MapMountIcons");
+        foreach (var (owner, cleanup, property, handler) in new[]
+        {
+            (greece, "ClearForDeinitialize", "CanShowLand11FireHermitIcon", "IsMapIconAllowed"),
+            (norse, "ClearMapIcons", "CanShowLand13BerserkerHermitIcon", "IsGreeceMapIconAllowed"),
+            (norse, "ClearMapIcons", "ResolveLand13BerserkerHermitIcon", "ResolveNorseBerserkerMapIcon"),
+            (norse, "ClearMapIcons", "RepaintLand13BerserkerHermitIcon", "RepaintNorseBerserkerMapIcon")
+        })
+        {
+            string setter = "set_" + property;
+            var handlerHandle = FindMethod(owner, handler);
+            Checks.Check(!handlerHandle.IsNil && !map.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(owner),
+                    "WireMapIcons", setter, mod + ".MapMountIcons") && ReadBody(owner, "WireMapIcons").Any(i =>
+                    i.OpCode == OpCodes.Ldftn && i.OperandToken == MetadataTokens.GetToken(handlerHandle)),
+                "WireMapIcons binds MapMountIcons." + property + " to " + handler);
+            var instructions = ReadBody(owner, cleanup);
+            var setterHandle = FindMethod(map, setter);
+            Checks.Check(!setterHandle.IsNil && instructions.Zip(instructions.Skip(1)).Any(pair =>
+                pair.First.OpCode == OpCodes.Ldnull && IlInstructionReader.IsCallOrCallvirt(pair.Second)
+                && pair.Second.OperandToken == MetadataTokens.GetToken(setterHandle)),
+                cleanup + " clears MapMountIcons." + property);
+        }
+
+        string loadedMessage = ReadBody(probe, "OnInitializeMelon").Where(i => i.OpCode == OpCodes.Ldstr)
+            .Select(i => reader.GetUserString(MetadataTokens.UserStringHandle(i.OperandToken & 0x00FFFFFF)))
+            .FirstOrDefault(value => value.StartsWith("OHMYMODS_ANDROID_PROBE_LOADED ", StringComparison.Ordinal));
+        var features = loadedMessage?.Split(" gameplay_features=", 2).ElementAtOrDefault(1)?.Split(',');
+        foreach (string feature in new[] { "barren_grass_reseed", "greece_fire_hermit_cabin" })
+            Checks.Check(features?.Contains(feature, StringComparer.Ordinal) == true, "OHMYMODS_ANDROID_PROBE_LOADED includes " + feature);
+
+        void CheckCall(TypeDefinitionHandle owner, string method, TypeDefinitionHandle target, string callee)
+        {
+            string targetType = target.IsNil ? "<missing>" : TypeName(reader, target);
+            Checks.Check(!owner.IsNil && !target.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(owner),
+                method, callee, targetType), method + " calls " + targetType + "." + callee);
+        }
+
+        MethodDefinitionHandle FindMethod(TypeDefinitionHandle owner, string name)
+            => owner.IsNil ? default : reader.GetTypeDefinition(owner).GetMethods().FirstOrDefault(handle =>
+                reader.GetString(reader.GetMethodDefinition(handle).Name) == name);
+
+        IReadOnlyList<IlInstruction> ReadBody(TypeDefinitionHandle owner, string name)
+        {
+            var method = FindMethod(owner, name);
+            if (method.IsNil) return Array.Empty<IlInstruction>();
+            return IlInstructionReader.Read(pe.GetMethodBody(reader.GetMethodDefinition(method).RelativeVirtualAddress)
+                .GetILBytes(), name);
+        }
     }
 
     private static void CheckWorkerSpeedAndCatapultArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe)

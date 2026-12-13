@@ -246,7 +246,6 @@ internal static class NorseBerserkerHermitRuntime
 
     private static bool WorldAllowed() => NorseBerserkerAssets.IsLocalCampaignWorldAllowed();
 
-#if !ANDROID
     private static UIMapIcon _berserkerMapIcon;
 
     internal static void WireMapIcons()
@@ -255,6 +254,16 @@ internal static class NorseBerserkerHermitRuntime
         MapMountIcons.ResolveLand13BerserkerHermitIcon = ResolveNorseBerserkerMapIcon;
         MapMountIcons.RepaintLand13BerserkerHermitIcon = RepaintNorseBerserkerMapIcon;
     }
+
+#if ANDROID
+    internal static void ClearMapIcons()
+    {
+        MapMountIcons.CanShowLand13BerserkerHermitIcon = null;
+        MapMountIcons.ResolveLand13BerserkerHermitIcon = null;
+        MapMountIcons.RepaintLand13BerserkerHermitIcon = null;
+        _berserkerMapIcon = null;
+    }
+#endif
 
     private static bool IsGreeceMapIconAllowed()
     {
@@ -315,13 +324,10 @@ internal static class NorseBerserkerHermitRuntime
         Sprite target = unlocked ? icon.sprites[0] : icon.sprites[1];
         if (target != null) icon.icon.sprite = target;
     }
-#endif
 
     internal static void OnApplyToScene(CampaignSaveData save)
     {
-#if !ANDROID
         WireMapIcons();
-#endif
         PatchRoles_PetGuard.IgnoreNativeHermitFilter = NorseBerserkerHermitRegistry.IsBerserkerHermit;
         PatchRoles_PetGuard.TryRecallExtraHermits = TryRecallStolenHermit;
         NorseBerserkerHermitPersistence.OnBeforeIslandSave = SampleHermitPosition;
@@ -785,9 +791,7 @@ internal static class NorseBerserkerHermitRuntime
     {
         private static void Postfix()
         {
-#if !ANDROID
             WireMapIcons();
-#endif
             try { NorseBerserkerAssets.EnsureLeaderPools(); }
             catch (Exception error) { NoteOnce("init-pools", error.Message); }
         }
@@ -798,9 +802,7 @@ internal static class NorseBerserkerHermitRuntime
     {
         private static void Postfix()
         {
-#if !ANDROID
             WireMapIcons();
-#endif
             try { NorseBerserkerAssets.EnsureLeaderPools(); }
             catch (Exception error) { NoteOnce("holder-init", error.Message); }
         }

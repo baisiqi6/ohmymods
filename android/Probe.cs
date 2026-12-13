@@ -66,7 +66,7 @@ public sealed class Probe : MelonMod
 #if KTC_GAME_248 || KTC_GAME_250
    + ",egypt_javelin,egypt_knight_squad"
 #endif
-   + ",role_scale_panel,worker_speed_combat,catapult_barrel_relocate,purse_counter"
+   + ",role_scale_panel,worker_speed_combat,catapult_barrel_relocate,purse_counter,barren_grass_reseed,greece_fire_hermit_cabin"
   );
   LoggerInstance.Msg("ANDROID_REGISTRATION autoPatchDisabled="+MelonAssembly.HarmonyDontPatchAll);
   if(!MelonAssembly.HarmonyDontPatchAll)throw new InvalidOperationException("Android assembly must disable automatic patch scanning");
@@ -342,6 +342,9 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.PatchRoles_PetGuard.IgnoreNativeHermitFilter = null;
   KingdomEnhancedMod.PatchRoles_PetGuard.TryRecallExtraHermits = null;
   KingdomEnhancedMod.NorseBerserkerHermitPersistence.OnBeforeIslandSave = null;
+  try { KingdomEnhancedMod.PatchRoles_GreeceFireHermitCabin.ClearForDeinitialize(); } catch { }
+  KingdomEnhancedMod.NorseBerserkerHermitRuntime.ClearMapIcons();
+  try { KingdomEnhancedMod.PatchWorld_BarrenGrassReseed.ResetForDeinitialize(); } catch { }
   KingdomEnhancedMod.PatchEconomy_TaxCollection.Uninstall();
   KingdomEnhancedMod.PopulationCounts.Reset();
   KingdomEnhancedMod.WorldEntityRegistry.ResetForWorldChange();
@@ -368,6 +371,7 @@ public sealed class Probe : MelonMod
  {
   MobileDiagnostics.OnUpdate();
   try { KingdomEnhancedMod.WorldConfigProfiles.Tick(); } catch { }
+  try { KingdomEnhancedMod.PatchWorld_BarrenGrassReseed.Tick(); } catch { }
   try { KingdomEnhancedMod.MountIslandGemRewards.Tick(); } catch { }
   try { KingdomEnhancedMod.PatchDivine_HermesHeadwear.Tick(); } catch { }
   KingdomEnhancedMod.GreekScaleScope.Tick();

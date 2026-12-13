@@ -1,4 +1,4 @@
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -59,8 +59,22 @@ internal static class PatchWorld_BarrenGrassReseed
         catch (Exception error) { LogOnce(nameof(ForestRegionUpdated), error.Message); }
     }
 
+#if ANDROID
+    internal static void Tick()
+    {
+        var managers = Il2CppFastRead.ManagersInst();
+        if (!Il2CppFastRead.IsLive(managers)) return;
+        var world = managers.world;
+        if (Il2CppFastRead.IsLive(world)) WorldUpdated(world);
+    }
+
+    internal static void ResetForDeinitialize() => ResetState();
+#endif
+
+#if !ANDROID
     [HarmonyPatch(typeof(World), nameof(World.Update))]
     [HarmonyPostfix]
+#endif
     private static void WorldUpdated(World __instance)
     {
         try
