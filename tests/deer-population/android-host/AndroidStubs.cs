@@ -29,6 +29,9 @@ namespace UnityEngine
  public class Object
  {
   static int next;public int Id=Interlocked.Increment(ref next);public IntPtr Pointer {get;set;}public bool ThrowIdentity;
+#if IL2CPP
+  public IntPtr m_CachedPtr;
+#endif
   public Object(){Pointer=(IntPtr)Id;}public int GetInstanceID(){if(ThrowIdentity)throw new InvalidOperationException("injected identity read");return Id;}
  }
  public class Component:Object {public GameObject gameObject;public Transform transform=>gameObject?.transform;}
@@ -39,7 +42,16 @@ namespace UnityEngine
   public string name="Deer";public bool activeInHierarchy=true;public Scene scene=new(){handle=10};public Transform transform;
   readonly List<Component> components=new();public GameObject(){transform=new Transform{gameObject=this};}
   public T AddComponent<T>() where T:Component,new(){var c=new T{gameObject=this};components.Add(c);return c;}
-  public T GetComponent<T>() where T:Component=>components.OfType<T>().FirstOrDefault();
+#if IL2CPP
+  public int ComponentReads;
+#endif
+  public T GetComponent<T>() where T:Component
+  {
+#if IL2CPP
+   ComponentReads++;
+#endif
+   return components.OfType<T>().FirstOrDefault();
+  }
  }
  public class Transform:Component {public Transform parent;public Vector3 localScale=new(1,.55f,1);public bool IsChildOf(Transform t){for(var p=this;p!=null;p=p.parent)if(p==t)return true;return false;}}
  public static class Time {public static float deltaTime=.25f;}
@@ -115,6 +127,21 @@ namespace Il2Cpp
 }
 namespace KingdomEnhancedMod
 {
+#if IL2CPP
+ internal static class Il2CppFastRead
+ {
+  internal static int AuthorityReads;
+  internal static bool IsLive(object obj) => obj != null;
+  internal static bool ActiveInHierarchy(UnityEngine.GameObject go) => go.activeInHierarchy;
+  internal static int SceneHandle(UnityEngine.GameObject go) => go.scene.handle;
+  internal static int BiomeIndex() => Il2Cpp.BiomeHolder.Inst?.BiomeIndex ?? -1;
+  internal static bool HasWorldAuth()
+  {
+   AuthorityReads++;
+   return Il2Cpp.NetworkBigBoss.HasWorldAuth;
+  }
+ }
+#endif
  // Mirrors the actual Android platform config: session master switch (not persisted) plus the
  // fifteenth persisted entry, declared OFF, whose only host-visible behavior is the value
  // toggle consumed by the shared source gate (no apply callback, cf. InfiniteMoney).

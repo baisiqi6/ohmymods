@@ -82,6 +82,27 @@ static class Program
     Original(c);foreach(int n in c.Writes)Eq(2,n,$"world {index} applies and restores");
    }
   });
+#if ANDROID && IL2CPP
+  Test("Non-deer assets bypass scope and controller prefab replacement is reclassified",()=>
+  {
+   var c=New(false);var nonDeer=c.prefab;
+   nonDeer.scene=default;nonDeer.m_CachedPtr=nonDeer.Pointer;
+   Il2CppFastRead.AuthorityReads=0;
+   Run(c,()=>Original(c));Run(c,()=>Original(c));
+   Eq(1,nonDeer.ComponentReads,"same asset classified once");
+   Eq(0,Il2CppFastRead.AuthorityReads,"non-deer skip world scope");
+   c.prefab=New().prefab;
+   Run(c,()=>Boosted(c));Original(c);
+   Eq(1,Il2CppFastRead.AuthorityReads,"deer reach world scope");
+  });
+  Test("Scene prefabs are reclassified after their components change",()=>
+  {
+   var c=New(false);c.prefab.m_CachedPtr=c.prefab.Pointer;
+   Run(c,()=>Original(c));
+   c.prefab.AddComponent<Deer>();
+   Run(c,()=>Boosted(c));Original(c);
+  });
+#endif
   Test("Disabled mod client and unavailable biome have no temporary writes",()=>
   {
    for(int mode=0;mode<4;mode++)

@@ -39,6 +39,11 @@ internal static class WorldEntityRegistry
         }
     }
 
+    internal static readonly Action<Archer> ObserveArcherDelegate = ObserveArcher;
+
+    internal static bool NeedsArcherObservation(IntPtr pointer)
+        => pointer != IntPtr.Zero && !Archers.ContainsKey(pointer);
+
     internal static void Install()
     {
         UnitScanCache.CrossbowmanMarkersProvider = CrossbowmanLifecycle.CopyActiveMarkers;
@@ -56,7 +61,7 @@ internal static class WorldEntityRegistry
         PatchEconomy_Banker.OnBankerDestroyed = RemoveBanker;
         Knight_OnEnable_KnightStyleRederive_Patch.OnKnightEnabled = ObserveKnight;
         PatchRoles_SamuraiPowerDash.OnKnightObserved = ObserveKnight;
-        PatchArcher_Options.OnArcherObserved = ObserveArcher;
+        PatchArcher_Options.OnArcherObserved = ObserveArcherDelegate;
 #if !ANDROID
         PatchArcher_Options.OnArrowEnabled = ObserveArrow;
 #endif

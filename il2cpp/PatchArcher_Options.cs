@@ -981,6 +981,13 @@ internal static class PatchArcher_Options
 
     private static readonly Dictionary<IntPtr, TimerProbe> TimerProbes = new Dictionary<IntPtr, TimerProbe>();
 
+#if IL2CPP && (BIE || ANDROID)
+    internal static bool WantsRateUpdate =>
+        ModConfig.ArcherRateEnabled?.Value == true && ModConfig.Enabled?.Value == true;
+
+    internal static bool HasPendingTimerProbes => TimerProbes.Count != 0;
+#endif
+
     /// <summary>Update 前缀（Priority.First，先于 DL 与本帧 native 自减）：快照 _cooldown 供 postfix 折算。</summary>
     internal static void OnArcherUpdateEnter(Archer archer)
     {

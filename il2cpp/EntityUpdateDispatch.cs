@@ -25,12 +25,18 @@ internal static class EntityUpdateDispatch
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void ArcherUpdateNative(IntPtr instance, IntPtr methodInfo);
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void KnightUpdateNative(IntPtr instance, IntPtr methodInfo);
+
     internal static readonly NativeDetourHelper.Target MoverTarget = new(typeof(Mover), "Update", typeof(void));
     internal static readonly NativeDetourHelper.Target ArcherTarget = new(typeof(Archer), "Update", typeof(void));
+    private static readonly NativeDetourHelper.Target KnightTarget = new(typeof(Knight), "Update", typeof(void));
     private static MoverUpdateNative _origMoverUpdate;
     private static ArcherUpdateNative _origArcherUpdate;
+    private static KnightUpdateNative _origKnightUpdate;
     private static bool _nativeTargetsResolved, _moverInstallAttempted;
     private static readonly Dictionary<IntPtr, Archer> _archerCache = new();
+    private static readonly Dictionary<IntPtr, Knight> _knightCache = new();
 #else
     private static MethodInfo _moverUpdate;
     private static bool _moverInstalled;
@@ -62,6 +68,7 @@ internal static class EntityUpdateDispatch
             PatchRoles_KnightStyle.KnightScaleApplied -= PatchRoles_DeadlandsPowers.ObserveKnightStyle;
         _harmony = null;
         _archerCache.Clear();
+        _knightCache.Clear();
         PatchArcher_Options.ClearUpdateCaches();
     }
 #endif
@@ -104,6 +111,7 @@ internal static class EntityUpdateDispatch
             PatchArcher_Options.ClearUpdateCaches();
 #if IL2CPP && (BIE || ANDROID)
             _archerCache.Clear();
+            _knightCache.Clear();
 #elif !ANDROID
             // Current-world receipts may already have been established during loading.
             // Never tear down an in-flight native trampoline or unpatch mid-world.
@@ -127,8 +135,10 @@ internal static class EntityUpdateDispatch
     internal static void InstallNativeDetours()
     {
         if (_nativeTargetsResolved) return;
+        NativeDetourHelper.ResolveTargets(KnightTarget);
         _nativeTargetsResolved = true;
         NativeDetourHelper.TryInstall<ArcherUpdateNative>(ArcherTarget, ArcherUpdateCallback, out _origArcherUpdate);
+        NativeDetourHelper.TryInstall<KnightUpdateNative>(KnightTarget, KnightUpdateCallback, out _origKnightUpdate);
         NotifyMoverDemand();
     }
 
@@ -218,6 +228,17 @@ internal static class EntityUpdateDispatch
             return;
         }
 #endif
+        var observe = PatchArcher_Options.OnArcherObserved;
+        bool needObserve = observe != null && (!ReferenceEquals(observe, WorldEntityRegistry.ObserveArcherDelegate)
+            || WorldEntityRegistry.NeedsArcherObservation(instance));
+        if (!needObserve && !HeroArcherCombat.WantsUpdateObservation
+            && !PatchArcher_Options.WantsRateUpdate && !PatchArcher_Options.HasPendingTimerProbes
+            && !PatchRoles_DeadlandsPowers.HasArcherUpdateWork)
+        {
+            _origArcherUpdate(instance, methodInfo);
+            return;
+        }
+
         if (!_archerCache.TryGetValue(instance, out var archer))
             _archerCache.Add(instance, archer = new Archer(instance));
 
@@ -227,10 +248,12 @@ internal static class EntityUpdateDispatch
             using (new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd))
 #endif
             {
-                PatchArcher_Options.OnArcherObserved?.Invoke(archer);
-                HeroArcherCombat.Observe(archer);
-                PatchArcher_Options.OnArcherUpdateEnter(archer);
-                PatchRoles_DeadlandsPowers.ArcherUpdatePrefix(archer);
+                if (needObserve) observe.Invoke(archer);
+                if (HeroArcherCombat.WantsUpdateObservation) HeroArcherCombat.Observe(archer);
+                if (PatchArcher_Options.WantsRateUpdate || HeroArcherCombat.WantsUpdateObservation)
+                    PatchArcher_Options.OnArcherUpdateEnter(archer);
+                if (PatchRoles_DeadlandsPowers.HasArcherUpdateWork)
+                    PatchRoles_DeadlandsPowers.ArcherUpdatePrefix(archer);
             }
             _origArcherUpdate(instance, methodInfo);
 #if !ANDROID && BIE
@@ -256,6 +279,61 @@ internal static class EntityUpdateDispatch
         {
             if (_archerCache.Count != 0 && !ReferenceEquals(__instance, null))
                 _archerCache.Remove(__instance.Pointer);
+        }
+    }
+
+    private static void KnightUpdateCallback(IntPtr instance, IntPtr methodInfo)
+    {
+        try { RunKnightUpdate(instance, methodInfo); }
+        catch (Exception ex)
+        {
+            try { KingdomEnhancedPlugin.Instance?.LogSource.LogError(ex); }
+            catch { }
+        }
+    }
+
+    private static void RunKnightUpdate(IntPtr instance, IntPtr methodInfo)
+    {
+#if ANDROID
+        if (_origKnightUpdate == null) return;
+        if (!NativeDetourHelper.AndroidCallbacksEnabled)
+        {
+            _origKnightUpdate(instance, methodInfo);
+            return;
+        }
+#endif
+        if (!_knightCache.TryGetValue(instance, out var knight))
+            _knightCache.Add(instance, knight = new Knight(instance));
+
+#if !ANDROID && BIE
+        using (new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd))
+#endif
+        {
+            PatchRoles_SamuraiPowerDash.OnKnightUpdatePrefix(knight);
+            PatchRoles_DeadlandsPowers.KnightUpdatePrefix(knight);
+        }
+        _origKnightUpdate(instance, methodInfo);
+#if !ANDROID && BIE
+        using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd);
+#endif
+        PatchRoles_GreekFire.OnKnightUpdate(knight);
+        PatchRoles_MedievalNorsePowers.ReconcileOnUpdate(knight);
+        PatchRoles_SamuraiPowerDash.Tick(knight);
+    }
+
+    [HarmonyPatch(typeof(Knight), nameof(Knight.OnDisable))]
+#if ANDROID
+    // Android's explicit owner registration resolves this name by reflection.
+    private static class KnightUpdate
+#else
+    private static class KnightCacheBoundary
+#endif
+    {
+        [HarmonyPrefix]
+        private static void Prefix(Knight __instance)
+        {
+            if (_knightCache.Count != 0 && !ReferenceEquals(__instance, null))
+                _knightCache.Remove(__instance.Pointer);
         }
     }
 #else
@@ -309,7 +387,6 @@ internal static class EntityUpdateDispatch
         try { PatchRoles_DeadlandsPowers.RestoreMoverBoost(boost, mover); }
         finally { _moverDepth--; }
     }
-#endif
 
     [HarmonyPatch(typeof(Knight), "Update")]
     private static class KnightUpdate
@@ -336,7 +413,6 @@ internal static class EntityUpdateDispatch
         }
     }
 
-#if !IL2CPP || (!BIE && !ANDROID)
     [HarmonyPatch(typeof(Archer), "Update")]
     private static class ArcherUpdate
     {
