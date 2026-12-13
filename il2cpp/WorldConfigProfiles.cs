@@ -668,8 +668,9 @@ internal static partial class WorldConfigProfiles
         var snapshot = _store.GetOrCreate(biome, out bool created);
         if (created) SaveStore();
 #if ANDROID
-        // The Android session switch is outside MelonPreferences and is never controlled by JSON.
+        // The Android session switch and removed legacy InfiniteMoney flag are never controlled by JSON.
         snapshot.Enabled = true;
+        snapshot.InfiniteMoney = false;
         Apply(snapshot, notifySideEffects: true);
         _lastWorldSnapshot = snapshot;
 #else
@@ -792,11 +793,10 @@ internal static partial class WorldConfigProfiles
     {
 #if ANDROID
         Enabled = true,
-        InfiniteMoney = ModConfig.InfiniteMoney.Value,
 #else
         Enabled = ModConfig.Enabled.Value,
-        InfiniteMoney = false,
 #endif
+        InfiniteMoney = false,
         NativeGemChestBonus = ModConfig.NativeGemChestBonus.Value,
         InfiniteSteedStamina = ModConfig.InfiniteSteedStamina.Value,
         SpeedMultiplier = ModConfig.SpeedMultiplier.Value,
@@ -883,9 +883,6 @@ internal static partial class WorldConfigProfiles
         try
         {
 #endif
-#if ANDROID
-            ModConfig.InfiniteMoney.Value = profile.InfiniteMoney;
-#endif
             ModConfig.NativeGemChestBonus.Value = profile.NativeGemChestBonus;
             ModConfig.InfiniteSteedStamina.Value = profile.InfiniteSteedStamina;
             ModConfig.SpeedMultiplier.Value = profile.SpeedMultiplier;
@@ -954,11 +951,10 @@ internal static partial class WorldConfigProfiles
             ModConfig.AutoRestockCatapultBarrelsRightTarget.Value = profile.AutoRestockCatapultBarrelsRightTarget;
             ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value = profile.AutoRestockFireTowerAmmoLeftTarget;
             ModConfig.AutoRestockFireTowerAmmoRightTarget.Value = profile.AutoRestockFireTowerAmmoRightTarget;
-#if ANDROID
-            if (notifySideEffects) ModConfig.NotifyProfileApplied();
-#else
             try { Wallet.InfiniteMoney = false; }
             catch (Exception) { /* Wallet may not be ready during early world loading. */ }
+#if ANDROID
+            if (notifySideEffects) ModConfig.NotifyProfileApplied();
 #endif
         }
         finally

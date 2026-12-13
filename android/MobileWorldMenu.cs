@@ -13,7 +13,6 @@ internal static class MobileWorldMenu
 {
     private static readonly Action CycleEnemyCount = ModConfig.CycleEnemyCount;
     private static readonly Action CycleEnemyTimeline = ModConfig.CycleEnemyTimeline;
-    private static readonly Action ToggleMoney = ModConfig.ToggleMoney;
     private static readonly Action ToggleFastBuild = ModConfig.ToggleFastBuild;
     private static readonly Action ToggleBoatCapacity = ModConfig.ToggleBoatCapacity;
     private static readonly Action ToggleNightDeparture = ModConfig.ToggleNightDeparture;
@@ -29,8 +28,6 @@ internal static class MobileWorldMenu
             "后续怪物波次生成时生效。", CycleEnemyCount);
         panel.Step("怪物时间线推进", ModConfig.EnemyTimelineSpeed.Value + "x",
             "后续进攻计算时生效；倍率越高，敌军成长越快。", CycleEnemyTimeline);
-        panel.Toggle("无限金币", ModConfig.InfiniteMoney.Value,
-            "立即生效 · 君主支付不再消耗金币。", ToggleMoney);
         panel.Toggle("快速建造", ModConfig.FastBuild.Value,
             "后续建造初始化生效；已写入的速率保持。", ToggleFastBuild);
         panel.Toggle("船只额外乘员", ModConfig.BoatCapacityEnabled.Value,

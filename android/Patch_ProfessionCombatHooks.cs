@@ -422,6 +422,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_CatapultBarrelRelocate+SetState", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_CatapultBarrelRelocate+RecvStateUpdate", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_CatapultBarrelRelocate+RecvOilNum", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchEconomy_PurseCounter", throwOnError: true), expectedTargets: 17),
         };
     }
 }

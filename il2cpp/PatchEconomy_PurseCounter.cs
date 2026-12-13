@@ -1,7 +1,11 @@
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
 using System;
 using System.Collections.Generic;
+#if ANDROID
+using Il2CppCoatsink.Common;
+#else
 using Coatsink.Common;
+#endif
 using HarmonyLib;
 using Il2CppInterop.Common;
 using Il2CppInterop.Runtime;
@@ -144,7 +148,9 @@ internal static unsafe class PatchEconomy_PurseCounter
     {
         try
         {
+#if !ANDROID
             PatchEconomy_BottomlessPurse.Sync();
+#endif
             Track(__instance);
         }
         catch (Exception e) { LogOnce(nameof(BagAwake), e); }
@@ -172,7 +178,9 @@ internal static unsafe class PatchEconomy_PurseCounter
     {
         try
         {
+#if !ANDROID
             PatchEconomy_BottomlessPurse.Sync();
+#endif
             MarkBag(__instance, coins: true, layout: true);
         }
         catch (Exception e) { LogOnce(nameof(StartShow), e); }
@@ -321,11 +329,16 @@ internal static unsafe class PatchEconomy_PurseCounter
             if (entry.Wallet?.Pointer == pointer) entry.CoinsDirty = true;
     }
 
-    internal static void TickLate()
+    internal static void TickLate(bool panelShown = false)
     {
         try
         {
-            if (Bags.Count == 0 || ModConfig.Enabled?.Value != true || ModPanel.IsShown
+            if (Bags.Count == 0 || ModConfig.Enabled?.Value != true
+#if ANDROID
+                || panelShown
+#else
+                || ModPanel.IsShown || panelShown
+#endif
                 || CurrencyBag._DebugHideCurrencyBag_k__BackingField || !WorldPlaying())
             {
                 SetRootShown(false);
@@ -357,10 +370,21 @@ internal static unsafe class PatchEconomy_PurseCounter
 
     private static bool WorldPlaying()
     {
+#if ANDROID
+        var managers = Il2CppFastRead.ManagersInst();
+        bool managersLive = Il2CppFastRead.IsLive(managers);
+        var world = managersLive ? managers.world : null;
+        var game = managersLive ? managers.game : null;
+        var layer = Il2CppFastRead.IsLive(world) ? world.gameLayer : null;
+        _world = (world, layer, game);
+        if (ReferenceEquals(layer, null) || !Il2CppFastRead.IsLive(game)
+            || !Il2CppFastRead.ComponentActiveInHierarchy(layer) || !(Time.timeScale > 0f)) return false;
+#else
         _world = (FrameWorldContext.World, FrameWorldContext.Layer, FrameWorldContext.Game);
         if (ReferenceEquals(_world.World, null) || ReferenceEquals(_world.Layer, null)
             || ReferenceEquals(_world.Game, null) || !Il2CppFastRead.ComponentActiveInHierarchy(_world.Layer)
             || !(FrameWorldContext.TimeScale > 0f)) return false;
+#endif
 
         // LateUpdate is outside FrameWorldContext's Update scope. Invoke the same live
         // getter's native entry, since the generated Game.state wrapper boxes the enum.
@@ -573,7 +597,9 @@ internal static unsafe class PatchEconomy_PurseCounter
             var canvas = root.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 101;
+#if !ANDROID
             canvas.pixelPerfect = true;
+#endif
             _root = root;
         }
         catch
