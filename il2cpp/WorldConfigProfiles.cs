@@ -697,15 +697,15 @@ internal static partial class WorldConfigProfiles
 
     private static bool IsGlobalSetting(ConfigEntryBase entry)
         => entry == ModConfig.WallSpotDiagnostics || entry == ModConfig.TowerLadderCleanup
-            || entry == ModConfig.Physics2DMultithreadingEnabled || entry == ModConfig.FrameWatchDetailedProbe;
+            || entry == ModConfig.Physics2DMultithreadingEnabled || entry == ModConfig.FrameWatchDetailedProbe
+            || entry == ModConfig.NonNorseWorkerSpeedEnabled || entry == ModConfig.NorsePeasantSpeedEnabled;
 
     private static void OnGlobalSettingChanged(object sender, SettingChangedEventArgs e)
     {
         if (_activeBiome < 0 || !_globalAutoSave || !IsGlobalSetting(e.ChangedSetting)) return;
         try
         {
-            // Preserve these two global controls (notably one-shot ladder cleanup)
-            // without serializing the active world's 70 live settings to the cfg.
+            // Save global controls while the active world's settings belong to its profile.
             var global = new ConfigFile(_config.ConfigFilePath, false,
                 BepInEx.MetadataHelper.GetMetadata(typeof(KingdomEnhancedPlugin)))
             {

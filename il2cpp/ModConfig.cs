@@ -28,6 +28,8 @@ public static class ModConfig
     public static ConfigEntry<bool> FastBuild;
     public static ConfigEntry<bool> ShowCalendarHud;
     public static ConfigEntry<bool> ShowPopulationHud;
+    public static ConfigEntry<bool> NonNorseWorkerSpeedEnabled { get; private set; }
+    public static ConfigEntry<bool> NorsePeasantSpeedEnabled { get; private set; }
     public static ConfigEntry<bool> HoldPurchaseEnabled, DenseThicketsEnabled, FastForestRecedeEnabled;
     public static ConfigEntry<bool> PetGuardEnabled;
     public static ConfigEntry<bool> ArcherScatterEnabled, ArcherRateEnabled, ArcherImpactEnabled;
@@ -272,6 +274,15 @@ public static class ModConfig
         BeggarCampCapacity = config.Bind("Population", "BeggarCampCapacity", DefaultBeggarCampCapacity,
             new ConfigDescription("每个帐篷的补员上限（1-20）；仅影响后续刷新，降低上限或读档不删除已有乞丐",
                 new AcceptableValueRange<int>(1, 20)));
+        NonNorseWorkerSpeedEnabled = config.Bind("Population", "NonNorseWorkerSpeedEnabled", true,
+            "非北欧工匠（含埃及纸莎草工匠）的走路和跑步速度提升至 1.5 倍");
+        NorsePeasantSpeedEnabled = config.Bind("Population", "NorsePeasantSpeedEnabled", true,
+            "北欧持矛平民的走路和跑步速度提升至 1.5 倍");
+#if IL2CPP && !ANDROID && BIE
+        NonNorseWorkerSpeedEnabled.SettingChanged += PatchRoles_WorkerSpeedCombat.OnWorkerSpeedSettingChanged;
+        NorsePeasantSpeedEnabled.SettingChanged += PatchRoles_WorkerSpeedCombat.OnPeasantSpeedSettingChanged;
+        Enabled.SettingChanged += PatchRoles_WorkerSpeedCombat.OnModEnabledChanged;
+#endif
 
         // 人口设置由中央协调器在主线程的现有0.5秒核对周期读取，不订阅Unity事件。
         // 接线无限金币（2.4.0 Wallet.InfiniteMoney 为 public static 属性）：

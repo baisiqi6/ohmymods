@@ -257,6 +257,9 @@ public class ModPanel : MonoBehaviour
 #if !ANDROID
         using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.LateUpdate);
 #endif
+#if IL2CPP && !ANDROID && BIE
+        try { PatchRoles_WorkerSpeedCombat.TickLate(); } catch { }
+#endif
         // Read the native Animator after its update; the optional hero driver shares the same frame guard.
         {
 #if !ANDROID && BIE
@@ -502,7 +505,11 @@ public class ModPanel : MonoBehaviour
 #else
         CategoryKingdom => 6,
 #endif
+#if IL2CPP && !ANDROID && BIE
+        CategoryPopulation => 5,
+#else
         CategoryPopulation => 3,
+#endif
         CategoryWorld => 5,
         CategoryCombat => 3,
         CategoryArtefacts => 7,
@@ -544,6 +551,12 @@ public class ModPanel : MonoBehaviour
                     "约 0.5 秒内应用，重新计时；每次补 1 人。原生回退最短约 6 秒。");
                 IntegerSlider(ref y, width, "每座乞丐帐篷上限", ModConfig.BeggarCampCapacity, 1, 20, "人",
                     "仅影响后续补员 · 调低或重新读档都不会删除已有乞丐。");
+#if IL2CPP && !ANDROID && BIE
+                Toggle(ref y, width, "非北欧工匠 1.5× 移速", ModConfig.NonNorseWorkerSpeedEnabled,
+                    "所有世界 · 仅加速普通工匠与埃及莎草纸工匠（带盾带斧北欧工匠保持原速），关闭即时恢复原生移速。");
+                Toggle(ref y, width, "北欧持矛平民 1.5× 移速", ModConfig.NorsePeasantSpeedEnabled,
+                    "所有世界 · 仅加速北欧持矛平民（普通无矛平民保持原速），关闭即时恢复原生移速。");
+#endif
                 break;
             case CategoryWorld:
                 Toggle(ref y, width, "常驻时间与银行", ModConfig.ShowCalendarHud,
