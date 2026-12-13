@@ -12,14 +12,22 @@ internal static class Program
         "HermitHorsekeeper", "HermitKnight", "HermitDemolisher", "Persephone", "Dog"
     };
 
+    private static readonly DangerWalls IntactOuterWalls = new(
+        LeftIntactX: -324.5f, RightIntactX: 165.8f, LeftBorderX: -324.5f, RightBorderX: 165.8f);
+
+    private static readonly DangerWalls CompactOuterWalls = new(
+        LeftIntactX: -30f, RightIntactX: 30f, LeftBorderX: -30f, RightBorderX: 30f);
+
     private static int Main()
     {
         Action[] tests =
         {
             Filtering, FullyExcluded, AllOutOfRange, AllScoresRejected, SingleTool,
             NonLocalAndUnorderedRanges, FloatBoundaries, InvalidSnapshots, PopulationBoundary,
-            DenseFallback, CompetingTools, RandomizedFullMatrix, NearestCarrierPrunes,
-            DangerIntervals, FiniteScoringFormula, NonFiniteScoreFallback, PigeonholeTopK, OutsideWallsCutoff,
+            DenseWallAssignment, OneCarrierCompetingTools, ThreeCarriersFourTools, CompetingTools,
+            RandomizedFullMatrix, NearestCarrierPrunes, DangerIntervals, WallBoundedEnemyScan,
+            WallClampRequiresValidLimits, BrokenOuterWallWithIntactInnerWall, WallClampPreservesNearbyScans,
+            FiniteScoringFormula, NonFiniteScoreFallback, PigeonholeTopK, OutsideWallsCutoff,
             NightWallSafetyThresholdRetention, EgyptCarrierPrefilter, IncompatibleCarrierKinds,
             CarrierTagCompatibility, UnknownCarrierKind, MixedCarrierKinds
         };
@@ -187,21 +195,82 @@ internal static class Program
 
     private static void PopulationBoundary()
     {
-        Check(MinimumCarrierCount == 32 && !ShouldReplace(31) && ShouldReplace(32), "threshold 32");
-        var below = new Fixture(Residents(31), new[] { new Drop("Bow", 0) });
-        Check(!below.TryApply(out _) && below.DropReads == 0 && below.DangerReads == 0 && below.CarrierReads == 0,
-            "31 residents keep native assignment");
-        var at = new Fixture(Residents(32), new[] { new Drop("Bow", 0) });
-        Check(at.Apply().EligibleCount == 1 && at.Targets[0] == 0, "32 residents use replacement");
+        Check(MinimumCarrierCount == 1 && !ShouldReplace(0) && ShouldReplace(1), "threshold 1");
+        var empty = new Fixture(Residents(0), new[] { new Drop("Bow", 0) });
+        Check(!empty.TryApply(out _) && empty.DropReads == 0 && empty.DangerReads == 0 && empty.CarrierReads == 0,
+            "zero residents keep the native fast path");
+        foreach (int count in new[] { 1, 3, 31, 32 })
+        {
+            var fixture = new Fixture(Residents(count), new[] { new Drop("Bow", 0) });
+            Check(ShouldReplace(count) && fixture.Apply().EligibleCount == 1 && fixture.Targets[0] == 0,
+                $"{count} residents use replacement");
+            fixture.CheckAgainstFullMatrix();
+        }
     }
 
-    private static void DenseFallback()
+    private static void DenseWallAssignment()
     {
-        var fixture = new Fixture(Residents(), Enumerable.Repeat(new Drop("Hammer", 0), 33).ToArray());
-        Check(!fixture.TryApply(out _) && fixture.DangerReads == 0 && fixture.CarrierReads == 0
-            && fixture.PickupReads.Count == 0 && fixture.ScoreReads.Count == 0 && fixture.SolverCalls == 0,
-            "dense candidates fall back before carrier snapshot or native scoring");
-        Check(fixture.Targets.All(target => target == 999), "fallback leaves targets untouched");
+        var carriers = Enumerable.Range(0, 32).Select(i => (Carrier?)new Carrier(12f + i * 0.25f, 50f)).ToArray();
+        var fixture = new Fixture(carriers, Enumerable.Repeat(new Drop("Hammer", -12f), 33).ToArray())
+        {
+            Walls = CompactOuterWalls,
+            EnemyXs = new[] { -32f },
+            CanPickup = (carrier, drop) => carrier == drop || (carrier == 0 && drop == 32),
+            IsTargeting = (carrier, drop) => carrier == drop
+        };
+        var result = fixture.Apply();
+        Check(result.CandidateCount == 33 && result.EligibleCount == 33 && result.FallbackScoreCalls == 0
+            && fixture.SolverCalls == 1 && fixture.SolverDimensions == (32, 33), "dense wall assignment uses carrier rows");
+        Check(fixture.Targets.SequenceEqual(Enumerable.Range(0, 32)), "all 32 carriers get their preferred hammer");
+        fixture.CheckAgainstFullMatrix();
+    }
+
+    private static void OneCarrierCompetingTools()
+    {
+        var carriers = new Carrier?[] { new Carrier(12f, 32f) };
+        foreach (var (firstX, secondX, eligible, winner) in new[]
+        {
+            (-50f, -12f, 1, 1),
+            (-16f, -12f, 2, 1),
+            (-12f, -12f, 2, 0)
+        })
+        {
+            var fixture = new Fixture(carriers, new[] { new Drop("Sword", firstX), new Drop("Hammer", secondX) })
+            {
+                Walls = CompactOuterWalls,
+                EnemyXs = new[] { -32f }
+            };
+            var result = fixture.Apply();
+            Check(result.CandidateCount == 2 && result.EligibleCount == eligible && result.FallbackScoreCalls == 0
+                && fixture.SolverCalls == 0 && fixture.Targets[0] == winner,
+                $"one carrier at 12, tools at {firstX} and {secondX}, expected target {winner}");
+            fixture.CheckAgainstFullMatrix();
+        }
+    }
+
+    private static void ThreeCarriersFourTools()
+    {
+        var carriers = new Carrier?[] { new Carrier(12f, 32f), new Carrier(14f, 32f), new Carrier(16f, 32f) };
+        foreach (bool fourthInRange in new[] { false, true })
+        {
+            var fixture = new Fixture(carriers, new[]
+            {
+                new Drop("Sword", -12f), new Drop("Hammer", -13f), new Drop("Bow", -14f),
+                new Drop("Hammer", fourthInRange ? -15f : -50f)
+            })
+            {
+                Walls = CompactOuterWalls,
+                EnemyXs = new[] { -32f },
+                CanPickup = (c, d) => (c, d) is (0, 0) or (1, 0) or (0, 1) or (2, 2) or (2, 3)
+            };
+            var result = fixture.Apply();
+            int eligible = fourthInRange ? 4 : 3;
+            Check(result.CandidateCount == 4 && result.EligibleCount == eligible && result.FallbackScoreCalls == 0
+                && fixture.SolverCalls == 1 && fixture.SolverDimensions == (3, eligible),
+                $"three carriers with {eligible} eligible tools");
+            Check(fixture.Targets.SequenceEqual(new[] { 1, 0, 2 }), "joint optimum leaves tool 0 for carrier 1");
+            fixture.CheckAgainstFullMatrix(exactTargets: false);
+        }
     }
 
     private static void CompetingTools()
@@ -290,6 +359,49 @@ internal static class Program
             Check(result.FallbackScoreCalls == 0, "finite randomized cases use managed scoring");
             fixture.CheckAgainstFullMatrix(exactTargets: false);
         }
+
+        RandomizedDenseWallMatrix(random);
+    }
+
+    private static void RandomizedDenseWallMatrix(Random random)
+    {
+        bool sawCarrierRows = false;
+        for (int run = 0; run < 120; run++)
+        {
+            int carrierCount = 1 + run % 6;
+            int toolCount = carrierCount + random.Next(1, 5);
+            var carriers = new Carrier?[carrierCount];
+            var drops = new Drop[toolCount];
+            var pickup = new bool[carrierCount, toolCount];
+            for (int c = 0; c < carrierCount; c++)
+            {
+                carriers[c] = new Carrier(random.Next(-20, 21), random.Next(4, 71), random.Next(-60, 160));
+                for (int d = 0; d < toolCount; d++)
+                    pickup[c, d] = random.Next(4) != 0;
+            }
+            for (int d = 0; d < toolCount; d++)
+                drops[d] = new Drop("Hammer", random.Next(-30, 31));
+
+            float leftBorder = random.Next(-40, -24);
+            float rightBorder = random.Next(25, 41);
+            var fixture = new Fixture(carriers, drops)
+            {
+                Walls = new DangerWalls(random.Next(3) == 0 ? null : leftBorder,
+                    random.Next(3) == 0 ? null : rightBorder, leftBorder, rightBorder),
+                EnemyXs = new[] { leftBorder - random.Next(1, 9), rightBorder + random.Next(1, 9), random.Next(-55, 56) },
+                CanPickup = (c, d) => pickup[c, d]
+            };
+            var result = fixture.Apply();
+            Check(result.CandidateCount == toolCount && result.FallbackScoreCalls == 0,
+                "dense randomized wall cases use managed scoring");
+            if (carrierCount > 1 && result.EligibleCount > carrierCount)
+            {
+                Check(fixture.SolverDimensions == (carrierCount, result.EligibleCount), "dense solver uses carrier rows");
+                sawCarrierRows = true;
+            }
+            fixture.CheckAgainstFullMatrix(exactTargets: false);
+        }
+        Check(sawCarrierRows, "dense randomized wall cases exercise carrier rows");
     }
 
     private static void NearestCarrierPrunes()
@@ -346,6 +458,106 @@ internal static class Program
         Check(new DangerAxis(new[] { 2f, float.NaN }).HasAnyInRange(0f, 1f), "NaN axis matches every finite interval");
     }
 
+    private static void WallBoundedEnemyScan()
+    {
+        var cases = new (float Carrier, float Drop, float Enemy, bool Blocked)[]
+        {
+            (168f, -214.3f, -350f, false),
+            (168f, -214.3f, -600f, false),
+            (168f, -214.3f, -250f, true),
+            (168f, -214.3f, -324.5f, true),
+            (168f, -214.3f, 167f, true), // Enemy is beside the carrier, beyond the carrier's own wall.
+            (-326.7f, 55.6f, 190f, false),
+            (-326.7f, 55.6f, 440f, false),
+            (-326.7f, 55.6f, 100f, true)
+        };
+        foreach (int count in new[] { 3, 32 })
+        foreach (bool kingdomSafe in new[] { true, false })
+        foreach (var (carrierX, dropX, enemyX, blocked) in cases)
+        {
+            var fixture = WallFixture(IntactOuterWalls, carrierX, dropX, count, kingdomSafe);
+            fixture.EnemyXs = new[] { enemyX };
+            CheckDangerAssignment(fixture, blocked,
+                $"{count} residents, kingdomSafe={kingdomSafe}, carrier={carrierX}, sword={dropX}, enemy={enemyX}");
+        }
+    }
+
+    private static void WallClampRequiresValidLimits()
+    {
+        CheckBlocked(IntactOuterWalls with { LeftIntactX = null }, 168f, -214.3f, -350f, "broken outer wall");
+        CheckBlocked(new DangerWalls(LeftBorderX: -6f, RightBorderX: 6f), 360f, -2f, -350f, "campfire borders with no walls");
+        CheckBlocked(IntactOuterWalls with { LeftIntactX = -100f }, 168f, -200f, -350f, "sword beyond intact inner wall");
+        CheckBlocked(IntactOuterWalls, 0f, -350f, -380f, "sword beyond ordinary border and intact wall");
+        CheckBlocked(IntactOuterWalls with { LeftIntactX = -400f }, 0f, -350f, -450f, "sword beyond ordinary border");
+        CheckBlocked(IntactOuterWalls with { LeftIntactX = -330f }, 0f, -324.5f, -350f, "sword on ordinary border");
+        CheckBlocked(IntactOuterWalls with { RightBorderX = float.NaN }, 168f, -214.3f, -350f, "unordered border");
+        CheckBlocked(IntactOuterWalls with { LeftIntactX = float.NegativeInfinity }, 168f, -214.3f, -350f,
+            "nonfinite wall");
+
+        var shortScan = WallFixture(IntactOuterWalls, -170f, -214.3f);
+        shortScan.EnemyXs = new[] { -300f };
+        CheckDangerAssignment(shortScan, blocked: false, "wall beyond the original scan does not extend it");
+
+        static void CheckBlocked(DangerWalls walls, float carrierX, float dropX, float enemyX, string description)
+        {
+            var fixture = WallFixture(walls, carrierX, dropX);
+            fixture.EnemyXs = new[] { enemyX };
+            CheckDangerAssignment(fixture, blocked: true, description);
+        }
+    }
+
+    private static void BrokenOuterWallWithIntactInnerWall()
+    {
+        foreach (float dir in new[] { -1f, 1f })
+        {
+            // The intact inner wall at dir * 20 is absent from the outer-wall snapshot.
+            var walls = dir < 0f
+                ? CompactOuterWalls with { LeftIntactX = null }
+                : CompactOuterWalls with { RightIntactX = null };
+            var fixture = WallFixture(walls, -dir * 12f, dir * 12f);
+            fixture.EnemyXs = new[] { dir * 25f };
+            CheckDangerAssignment(fixture, blocked: true,
+                $"enemy between the broken outer wall and intact inner wall, direction {dir}");
+        }
+    }
+
+    private static void WallClampPreservesNearbyScans()
+    {
+        const float nearbyX = -326f;
+        var fixture = WallFixture(IntactOuterWalls, 168f, -322f);
+        fixture.EnemyXs = new[] { nearbyX };
+        CheckDangerAssignment(fixture, blocked: false, "enemy beyond the wall");
+
+        fixture.PortalXs = new[] { nearbyX };
+        CheckDangerAssignment(fixture, blocked: true, "portal beyond the wall within the original nearby interval");
+
+        fixture.PortalXs = Array.Empty<float>();
+        fixture.SpawnerXs = new[] { nearbyX };
+        CheckDangerAssignment(fixture, blocked: true, "spawner beyond the wall within the original nearby interval");
+    }
+
+    private static Fixture WallFixture(DangerWalls walls, float carrierX, float dropX, int count = 3, bool kingdomSafe = true)
+    {
+        var carriers = Enumerable.Repeat<Carrier?>(new Carrier(1000f, 0f), count).ToArray();
+        carriers[0] = new Carrier(carrierX, 500f);
+        return new Fixture(carriers, new[] { new Drop("Sword", dropX) })
+        {
+            Walls = walls,
+            KingdomSafe = kingdomSafe,
+            IsWithinWalls = x => x > (walls.LeftBorderX ?? float.NegativeInfinity)
+                && x < (walls.RightBorderX ?? float.PositiveInfinity)
+        };
+    }
+
+    private static void CheckDangerAssignment(Fixture fixture, bool blocked, string description)
+    {
+        int expected = blocked ? 0 : 1;
+        var result = fixture.Apply();
+        Check(result.EligibleCount == expected && result.CanPickupCalls == expected && result.FallbackScoreCalls == 0
+            && fixture.Targets[0] == (blocked ? -1 : 0), description);
+        fixture.CheckAgainstFullMatrix();
+    }
+
     private static void FiniteScoringFormula()
     {
         CheckScore(5.125f, 91.75f, targeting: false, safe: true, inside: false, exempt: false, expected: 194);
@@ -390,6 +602,7 @@ internal static class Program
         carriers[4] = new Carrier(float.NaN, 0f);
         var fixture = new Fixture(carriers, new[] { new Drop("PapyrusScroll", dropX) })
         {
+            Walls = new DangerWalls(RightIntactX: 2e38f, LeftBorderX: -2e38f, RightBorderX: 2e38f),
             CanPickup = (c, _) => c == 0,
             NativeScore = (c, _) => c == 2 ? 0 : int.MaxValue
         };
@@ -611,6 +824,7 @@ internal static class Program
         public float[] EnemyXs = Array.Empty<float>();
         public float[] PortalXs = Array.Empty<float>();
         public float[] SpawnerXs = Array.Empty<float>();
+        public DangerWalls Walls { get; init; }
         public Func<float, bool> IsWithinWalls = _ => true;
         public Func<int, int, bool> CanPickup = (_, _) => true;
         public Func<int, int, bool> IsTargeting = (_, _) => false;
@@ -622,6 +836,7 @@ internal static class Program
         public int CarrierReads;
         public int WallExemptionReads;
         public int SolverCalls;
+        public (int Rows, int Columns) SolverDimensions;
         public readonly List<(int Carrier, int Drop)> PickupReads = new();
         public readonly List<(int Carrier, int Drop)> TargetingReads = new();
         public readonly List<(int Carrier, int Drop)> ScoreReads = new();
@@ -706,7 +921,15 @@ internal static class Program
             float drop = _drops[d].X.Value;
             float dx = MathF.Abs(drop - carrier.X);
             float dir = drop < carrier.X ? -1f : 1f;
-            if (InRange(EnemyXs, carrier.X, drop + dir * (dx + 5f))
+            float enemyEnd = drop + dir * (dx + 5f);
+            if (drop > (Walls.LeftBorderX ?? float.NegativeInfinity)
+                && drop < (Walls.RightBorderX ?? float.PositiveInfinity))
+            {
+                float? intact = dir < 0f ? Walls.LeftIntactX : Walls.RightIntactX;
+                if (intact is float wall && float.IsFinite(wall) && (wall - drop) * dir > 0f)
+                    enemyEnd = dir < 0f ? MathF.Max(wall, enemyEnd) : MathF.Min(wall, enemyEnd);
+            }
+            if (InRange(EnemyXs, carrier.X, enemyEnd)
                 || InRange(PortalXs, carrier.X, drop + dir * 5f)
                 || InRange(SpawnerXs, carrier.X, drop + dir * 5f)
                 || !CanPickup(c, d))
@@ -762,7 +985,7 @@ internal static class Program
             DangerReads++;
             safe = KingdomSafe;
             dangers = new Dangers(new DangerAxis((float[])EnemyXs.Clone()),
-                new DangerAxis((float[])PortalXs.Clone()), new DangerAxis((float[])SpawnerXs.Clone()));
+                new DangerAxis((float[])PortalXs.Clone()), new DangerAxis((float[])SpawnerXs.Clone()), Walls);
             return DangersValid;
         }
 
@@ -804,7 +1027,8 @@ internal static class Program
         {
             SolverCalls++;
             SolverCost = cost;
-            Check(rows >= 2 && rows <= columns && columns == _carriers.Length, "solver dimensions");
+            SolverDimensions = (rows, columns);
+            Check(rows >= 2 && rows <= columns, "solver dimensions");
             return Hungarian(rows, columns, cost);
         }
     }

@@ -17,7 +17,7 @@ internal enum CarrierKind : byte
 
 internal static class ToolAssignmentPolicy
 {
-    internal const int MinimumCarrierCount = 32;
+    internal const int MinimumCarrierCount = 1;
     internal const int MaximumScore = 10000;
 
     internal readonly record struct Candidate(float X, bool GlobalRange, bool NeedsWallPenalty = false, string Tag = null);
@@ -64,7 +64,29 @@ internal static class ToolAssignmentPolicy
         }
     }
 
-    internal readonly record struct Dangers(DangerAxis Enemies, DangerAxis Portals, DangerAxis Spawners)
+    internal readonly record struct DangerWalls(float? LeftIntactX = null, float? RightIntactX = null,
+        float? LeftBorderX = null, float? RightBorderX = null)
+    {
+        internal float ClampEnemyEnd(float dropX, float enemyEnd, float dir)
+        {
+            if (!float.IsFinite(enemyEnd) || !float.IsFinite(dropX))
+                return enemyEnd;
+            if ((LeftBorderX is float leftBorder && !(dropX > leftBorder))
+                || (RightBorderX is float rightBorder && !(dropX < rightBorder)))
+                return enemyEnd;
+
+            if (dir < 0f && LeftIntactX is float leftWall && float.IsFinite(leftWall)
+                && leftWall < dropX && enemyEnd < leftWall)
+                return leftWall;
+            if (dir >= 0f && RightIntactX is float rightWall && float.IsFinite(rightWall)
+                && rightWall > dropX && enemyEnd > rightWall)
+                return rightWall;
+            return enemyEnd;
+        }
+    }
+
+    internal readonly record struct Dangers(DangerAxis Enemies, DangerAxis Portals, DangerAxis Spawners,
+        DangerWalls Walls = default)
     {
         internal bool HasNaN => Enemies.HasNaN || Portals.HasNaN || Spawners.HasNaN;
         internal int Count => Enemies.Count + Portals.Count + Spawners.Count;
@@ -155,7 +177,7 @@ internal static class ToolAssignmentPolicy
             assignment = new Assignment(targets, 0, 0, 0, 0, 0);
             return true;
         }
-        if (candidates.Count > carrierCount || !readDangers(out Dangers dangers, out bool kingdomSafe))
+        if (!readDangers(out Dangers dangers, out bool kingdomSafe))
             return false;
 
         bool anyCandidateNeedsWallPenalty = false;
@@ -202,7 +224,8 @@ internal static class ToolAssignmentPolicy
         Array.Sort(sorted, 0, sortedCount);
 
         var eligible = new List<(int Index, int[] Scores)>();
-        var topK = new PriorityQueue<int, long>(candidates.Count);
+        int matchingLimit = Math.Min(candidates.Count, carrierCount);
+        var topK = new PriorityQueue<int, long>(matchingLimit);
         int canPickupCalls = 0;
         int fallbackScoreCalls = 0;
         bool dangerHasNaN = dangers.HasNaN;
@@ -244,9 +267,10 @@ internal static class ToolAssignmentPolicy
                         float maxBonus = dx < 12f ? -100f : -50f;
                         int intFloor = ClampScore(dx * 20f + wallFloor + maxBonus + minNonPositivePenalty);
                         // Stop once no remaining carrier can reach < MaximumScore when this tool has
-                        // no eligible carrier yet, or once K cheaper finite carriers already dominate.
+                        // no eligible carrier yet, or once K cheaper carriers dominate. A matching
+                        // uses at most K carriers, so the other tools cannot occupy all of them.
                         if ((!hasEligible && intFloor >= MaximumScore)
-                            || (topK.Count == candidates.Count && intFloor > topK.Peek()))
+                            || (topK.Count == matchingLimit && intFloor > topK.Peek()))
                             break;
                     }
 
@@ -268,7 +292,7 @@ internal static class ToolAssignmentPolicy
                 if (!drop.GlobalRange && dx > carrier.SpotRange)
                     return;
 
-                GetDangerEnds(drop.X, carrier.X, dx, out float enemyEnd, out float nearbyEnd);
+                float dir = GetDangerEnds(drop.X, carrier.X, dx, out float enemyEnd, out float nearbyEnd);
                 int score;
                 if (useNativeScores || !float.IsFinite(carrier.X) || !float.IsFinite(carrier.StateChangePenalty)
                     || !float.IsFinite(enemyEnd) || !float.IsFinite(nearbyEnd))
@@ -278,6 +302,7 @@ internal static class ToolAssignmentPolicy
                 }
                 else
                 {
+                    enemyEnd = dangers.Walls.ClampEnemyEnd(drop.X, enemyEnd, dir);
                     if (dangers.Enemies.HasAnyInRange(carrier.X, enemyEnd)
                         || dangers.Portals.HasAnyInRange(carrier.X, nearbyEnd)
                         || dangers.Spawners.HasAnyInRange(carrier.X, nearbyEnd))
@@ -301,7 +326,7 @@ internal static class ToolAssignmentPolicy
                     Array.Fill(row, int.MaxValue);
                 }
                 row[carrierIndex] = score;
-                if (topK.Count < candidates.Count)
+                if (topK.Count < matchingLimit)
                     topK.Enqueue(score, -(long)score);
                 else if (score < topK.Peek())
                 {
@@ -325,6 +350,37 @@ internal static class ToolAssignmentPolicy
                 }
             }
             targets[best] = dropIndex;
+        }
+        else if (eligible.Count > 1 && carrierCount == 1)
+        {
+            int minimum = MaximumScore;
+            // Eligible tools retain their original order, so ties keep the smallest drop index.
+            foreach (var (dropIndex, scores) in eligible)
+            {
+                if (scores[0] < minimum)
+                {
+                    minimum = scores[0];
+                    targets[0] = dropIndex;
+                }
+            }
+        }
+        else if (eligible.Count > carrierCount)
+        {
+            int[] toolsByCarrier = solve(carrierCount, eligible.Count, (carrier, tool) => eligible[tool].Scores[carrier]);
+            if (toolsByCarrier == null || toolsByCarrier.Length != carrierCount)
+                return false;
+
+            var usedTools = new bool[eligible.Count];
+            for (int carrier = 0; carrier < carrierCount; carrier++)
+            {
+                int tool = toolsByCarrier[carrier];
+                if ((uint)tool < (uint)eligible.Count && !usedTools[tool]
+                    && eligible[tool].Scores[carrier] < MaximumScore)
+                {
+                    targets[carrier] = eligible[tool].Index;
+                    usedTools[tool] = true;
+                }
+            }
         }
         else if (eligible.Count > 1)
         {
@@ -351,11 +407,12 @@ internal static class ToolAssignmentPolicy
         return float.IsFinite(enemyEnd) && float.IsFinite(nearbyEnd);
     }
 
-    private static void GetDangerEnds(float dropX, float carrierX, float dx, out float enemyEnd, out float nearbyEnd)
+    private static float GetDangerEnds(float dropX, float carrierX, float dx, out float enemyEnd, out float nearbyEnd)
     {
         float dir = dropX - carrierX < 0f ? -1f : 1f;
         enemyEnd = dropX + dir * (dx + 5f);
         nearbyEnd = dropX + dir * 5f;
+        return dir;
     }
 
     private static int CalculateFiniteScore(Carrier carrier, Candidate drop, float dx, bool targeting)
