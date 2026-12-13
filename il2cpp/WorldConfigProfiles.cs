@@ -698,7 +698,8 @@ internal static partial class WorldConfigProfiles
     private static bool IsGlobalSetting(ConfigEntryBase entry)
         => entry == ModConfig.WallSpotDiagnostics || entry == ModConfig.TowerLadderCleanup
             || entry == ModConfig.Physics2DMultithreadingEnabled || entry == ModConfig.FrameWatchDetailedProbe
-            || entry == ModConfig.NonNorseWorkerSpeedEnabled || entry == ModConfig.NorsePeasantSpeedEnabled;
+            || entry == ModConfig.NonNorseWorkerSpeedEnabled || entry == ModConfig.NorsePeasantSpeedEnabled
+            || entry == ModConfig.BottomlessPurseEnabled;
 
     private static void OnGlobalSettingChanged(object sender, SettingChangedEventArgs e)
     {
@@ -791,10 +792,11 @@ internal static partial class WorldConfigProfiles
     {
 #if ANDROID
         Enabled = true,
+        InfiniteMoney = ModConfig.InfiniteMoney.Value,
 #else
         Enabled = ModConfig.Enabled.Value,
+        InfiniteMoney = false,
 #endif
-        InfiniteMoney = ModConfig.InfiniteMoney.Value,
         NativeGemChestBonus = ModConfig.NativeGemChestBonus.Value,
         InfiniteSteedStamina = ModConfig.InfiniteSteedStamina.Value,
         SpeedMultiplier = ModConfig.SpeedMultiplier.Value,
@@ -881,7 +883,9 @@ internal static partial class WorldConfigProfiles
         try
         {
 #endif
+#if ANDROID
             ModConfig.InfiniteMoney.Value = profile.InfiniteMoney;
+#endif
             ModConfig.NativeGemChestBonus.Value = profile.NativeGemChestBonus;
             ModConfig.InfiniteSteedStamina.Value = profile.InfiniteSteedStamina;
             ModConfig.SpeedMultiplier.Value = profile.SpeedMultiplier;
@@ -953,7 +957,7 @@ internal static partial class WorldConfigProfiles
 #if ANDROID
             if (notifySideEffects) ModConfig.NotifyProfileApplied();
 #else
-            try { Wallet.InfiniteMoney = ModConfig.InfiniteMoney.Value; }
+            try { Wallet.InfiniteMoney = false; }
             catch (Exception) { /* Wallet may not be ready during early world loading. */ }
 #endif
         }

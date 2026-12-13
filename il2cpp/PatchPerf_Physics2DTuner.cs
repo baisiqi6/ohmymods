@@ -24,7 +24,6 @@ internal static unsafe class PatchPerf_Physics2DTuner
     private static delegate* unmanaged[Cdecl]<IntPtr, void> _get, _set;
     private static NativePhysicsJobOptions2D _original;
     private static (int Workers, bool AutoSync, int Velocity, int Position) _stock;
-    private static (int Layer, bool Ignore) _debris1, _debris2;
     private static bool _applied, _unavailable;
 
     // Runs on the Unity main thread. Native calls are limited to state transitions.
@@ -68,14 +67,6 @@ internal static unsafe class PatchPerf_Physics2DTuner
 
         _original = MemoryMarshal.Read<NativePhysicsJobOptions2D>(probe);
         _stock = ReadSettings();
-        _debris1 = CaptureDebrisLayer("Debris1");
-        _debris2 = CaptureDebrisLayer("Debris2");
-    }
-
-    private static (int Layer, bool Ignore) CaptureDebrisLayer(string name)
-    {
-        int layer = LayerMask.NameToLayer(name);
-        return (layer, layer >= 0 && Physics2D.GetIgnoreLayerCollision(layer, layer));
     }
 
     private static void Apply()
@@ -99,10 +90,8 @@ internal static unsafe class PatchPerf_Physics2DTuner
             Physics2D.autoSyncTransforms = settings.AutoSync;
             Physics2D.velocityIterations = settings.Velocity;
             Physics2D.positionIterations = settings.Position;
-            SetDebrisCollision(_debris1, tuned: true);
-            SetDebrisCollision(_debris2, tuned: true);
 
-            if (!OptionsMatch(expected, tuned: true) || ReadSettings() != settings)
+            if (!OptionsMatch(expected) || ReadSettings() != settings)
                 throw new InvalidOperationException("P1_FULL readback did not match the requested settings");
             _applied = true;
         }
@@ -122,8 +111,6 @@ internal static unsafe class PatchPerf_Physics2DTuner
     private static bool RestoreStock()
     {
         // Attempt every setting even if one of the native setters fails.
-        try { SetDebrisCollision(_debris2, tuned: false); } catch { }
-        try { SetDebrisCollision(_debris1, tuned: false); } catch { }
         try { Physics2D.positionIterations = _stock.Position; } catch { }
         try { Physics2D.velocityIterations = _stock.Velocity; } catch { }
         try { Physics2D.autoSyncTransforms = _stock.AutoSync; } catch { }
@@ -135,32 +122,22 @@ internal static unsafe class PatchPerf_Physics2DTuner
         }
         catch { }
 
-        try { return OptionsMatch(_original, tuned: false) && ReadSettings() == _stock; }
+        try { return OptionsMatch(_original) && ReadSettings() == _stock; }
         catch { return false; }
     }
-
-    private static void SetDebrisCollision((int Layer, bool Ignore) stock, bool tuned)
-    {
-        if (stock.Layer >= 0)
-            Physics2D.IgnoreLayerCollision(stock.Layer, stock.Layer, tuned || stock.Ignore);
-    }
-
-    private static bool DebrisCollisionMatches((int Layer, bool Ignore) stock, bool tuned) =>
-        stock.Layer < 0 || Physics2D.GetIgnoreLayerCollision(stock.Layer, stock.Layer) == (tuned || stock.Ignore);
 
     private static (int Workers, bool AutoSync, int Velocity, int Position) ReadSettings() =>
         (JobsUtility.JobWorkerCount, Physics2D.autoSyncTransforms,
             Physics2D.velocityIterations, Physics2D.positionIterations);
 
-    private static bool OptionsMatch(NativePhysicsJobOptions2D expected, bool tuned)
+    private static bool OptionsMatch(NativePhysicsJobOptions2D expected)
     {
         Span<byte> probe = stackalloc byte[ProbeSize];
         var expectedBytes = new ReadOnlySpan<byte>(&expected, OptionsSize);
         // Ignore the 2-byte C++ ABI padding between the two bools and the 15 ints.
         return ReadValidOptions(probe)
             && probe[0] == expectedBytes[0] && probe[1] == expectedBytes[1]
-            && probe[4..OptionsSize].SequenceEqual(expectedBytes[4..])
-            && DebrisCollisionMatches(_debris1, tuned) && DebrisCollisionMatches(_debris2, tuned);
+            && probe[4..OptionsSize].SequenceEqual(expectedBytes[4..]);
     }
 
     private static bool ReadValidOptions(Span<byte> probe)

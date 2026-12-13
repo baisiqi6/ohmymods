@@ -21,7 +21,7 @@ public static class ModConfig
     public static ConfigEntry<bool> Enabled;
     public static ConfigEntry<bool> Physics2DMultithreadingEnabled;
     public static ConfigEntry<bool> FrameWatchDetailedProbe;
-    public static ConfigEntry<bool> InfiniteMoney;
+    public static ConfigEntry<bool> BottomlessPurseEnabled { get; private set; }
     public static ConfigEntry<int> NativeGemChestBonus;
     public static ConfigEntry<bool> InfiniteSteedStamina;
     public static ConfigEntry<float> SpeedMultiplier;
@@ -84,12 +84,12 @@ public static class ModConfig
         Enabled = config.Bind("General", "Enabled", true,
             "总开关：关闭后所有 patch 走原版逻辑");
         Physics2DMultithreadingEnabled = config.Bind("Performance", "Physics2DMultithreading", true,
-            "Windows 2.5.x：启用 Box2D 多线程物理与碰撞优化（大幅提升后期与夜战帧率）；关闭后即时恢复原版物理设置");
+            "Windows 2.5.x：启用 Box2D 多线程物理优化（大幅提升后期与夜战帧率）；关闭后即时恢复原版物理设置");
         FrameWatchDetailedProbe = config.Bind("Diagnostics", "FrameWatchDetailedProbe", false,
             "高级诊断：开启逐方法 FrameWatch 详细耗时/分配探针（默认关闭以节省约 0.5–1.0 ms/帧）");
 
-        InfiniteMoney = config.Bind("Economy", "InfiniteMoney", false,
-            "无限金币：开启后玩家金币用不完");
+        BottomlessPurseEnabled = config.Bind("Economy", "BottomlessPurseEnabled", false,
+            "所有世界：取消袋内金币与宝石自碰撞；关闭时恢复原版堆叠");
         NativeGemChestBonus = config.Bind("Economy", "NativeGemChestBonus", DefaultNativeGemChestBonus,
             new ConfigDescription(
                 "所有世界：开启未开的原生宝石箱时额外掉落的钻石数量（0关闭）；排除希腊坐骑岛自定义箱与金币箱",
@@ -282,15 +282,14 @@ public static class ModConfig
         NonNorseWorkerSpeedEnabled.SettingChanged += PatchRoles_WorkerSpeedCombat.OnWorkerSpeedSettingChanged;
         NorsePeasantSpeedEnabled.SettingChanged += PatchRoles_WorkerSpeedCombat.OnPeasantSpeedSettingChanged;
         Enabled.SettingChanged += PatchRoles_WorkerSpeedCombat.OnModEnabledChanged;
+        BottomlessPurseEnabled.SettingChanged += PatchEconomy_BottomlessPurse.OnSettingChanged;
+        Enabled.SettingChanged += PatchEconomy_BottomlessPurse.OnSettingChanged;
 #endif
 
         // 人口设置由中央协调器在主线程的现有0.5秒核对周期读取，不订阅Unity事件。
-        // 接线无限金币（2.4.0 Wallet.InfiniteMoney 为 public static 属性）：
-        // 配置改动即时生效 + 启动应用初值。Mono 版由 OnGUI toggle 驱动，此处等价迁移。
-        InfiniteMoney.SettingChanged += OnInfiniteMoneyChanged;
-        Wallet.InfiniteMoney = InfiniteMoney.Value;
+        Wallet.InfiniteMoney = false;
 
-        // CD 倍率改动 → 对在场实例重跑 profile（InfiniteMoney 同款接线模式）。
+        // CD 倍率改动 → 对在场实例重跑 profile。
         // 面板滑块在主线程（OnGUI）触发；事件低频，patch 侧 FindObjectsOfType 全量扫可接受。
         // 这些 patch 本身都有读取点前缀（每次使用时重算），此处仅让字段即时一致并留日志，
         // 正确性不依赖本回调。
@@ -339,8 +338,4 @@ public static class ModConfig
         }
     }
 
-    private static void OnInfiniteMoneyChanged(object sender, System.EventArgs e)
-    {
-        Wallet.InfiniteMoney = InfiniteMoney.Value;
-    }
 }

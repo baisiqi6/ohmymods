@@ -16,6 +16,7 @@ internal static class HudUguiOverlay
     private static GameObject _root;
     private static Canvas _canvas;
     private static Font _font;
+    internal static Font SharedFont => _font;
     private static View _calendar, _population;
     private static bool _attemptedFont, _failed, _canvasShown;
     private static int _width, _height;
