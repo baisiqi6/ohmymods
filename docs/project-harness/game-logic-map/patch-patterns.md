@@ -1032,3 +1032,14 @@ Android ps的NAME不是PID存活证明：独立用例中同PID3654由包名暂�
 - **Windows PowerShell 5.1 原子替换与 Unity 存档离线修补**：
   - PowerShell 5.1 调用 `[System.IO.File]::Replace($tmp, $dst, $null)` 会把 `$null` 绑定为空串触发 `ArgumentException`，第三参必须传 `[NullString]::Value`。
   - 禁止用 PowerShell 5.1 `ConvertFrom-Json | ConvertTo-Json` 重写 Unity GZip 存档（有深层截断与浮点/数组漂移风险）；确需一次性修补存档时，应先备份并校验原始 SHA-256，在解压后的原始 UTF-8 JSON 中按唯一对象锚点做精确子串替换，再校验除目标整数字段外全文件零差异以及 .NET `GZipStream` 回读无误。
+
+### 2026-12-13 Mac 2.4.7（Unity 6000.3.8f1 / Mono 6.13.0）零分叉适配坑点（Issue #574）
+
+适用 Mac `2.4.7`（`BuildInfo = 2.5.0 rev 25916`、Unity `6000.3.8f1`、Mono `6.13.0`、BepInEx `6.0.0-be.793` Mono）：
+
+- **Unity 6 Mono 不支持 `IgnoresAccessChecksToAttribute`**：`libmonobdwgc-2.0.dylib` 不含访问检查豁免符号，直接调用私有成员会抛 `MethodAccessException`。统一采用运行期 Preloader `OhMyMods.PublicizerPatcher` 与构建期 `RefPublicizer` 共用一份 `AssemblyVisibility.Apply` 规则公开 `Assembly-CSharp.dll`，同时保护 `SerializeField`/`SerializeReference`、将非序列化字段标 `IsNotSerialized`、跳过与事件同名的 backing field，并取消 `IslandSaveData.MAX_BIOME_ISLANDS` 的 `IsInitOnly` 标志以便扩展岛容量提升 `11 -> 15`。
+- **BepInEx 6 Mono 非 TTY 启动崩溃（`CStreamWriter` 强转异常）**：当 `TERM` 未设置或为 `dumb`（如 Finder 双击、Steam 启动或无头脚本）且 `BepInEx.cfg` 默认 `ForceBepInExTTYDriver = false` 时，`LinuxConsoleDriver` 调用 Mono `System.IO.CStreamWriter` 会将 `NullConsoleDriver` 强转为 `TermInfoDriver` 抛出 `InvalidCastException`，在加载任何插件前中止 `UnityPreloader.Run()`。Mac 2.4.7 Mono 配置必须设为 `ForceBepInExTTYDriver = true`。
+- **HarmonyX 在 `Application..cctor()` 期间触发 `IslandSaveData..cctor()` 中毒**：Mono 下 HarmonyX 挂钩会调用 `RuntimeMethodHandle.GetFunctionPointer()` 并立即执行目标类型静态构造函数；全 `Assembly-CSharp` 1,561 个类中 `IslandSaveData..cctor()` 会经 `UpdateFileProps()` 读取 `SingletonMonoBehaviour<Loader>.Inst.isDemo`，在 `Application..cctor()` 阶段此时 `Loader.Inst == null` 会抛 NRE 导致类型初始化永久中毒。通过 `MonoHarmonyBootstrap` 将全部靶向 `IslandSaveData`（含其嵌套状态机与 `PalacePlayable.InstallOnce`）的补丁延后至 `Loader.Awake()` Postfix 安装（仍早于 `InitialisingFiler`/`LoadingIslandSaveData`），并在安装后立即调用 `ExtensionIslandRuntime.EnsureFileCapacity()`。
+- **Unity 6 `Object.GetInstanceID()` 在对象销毁后归零**：Unity `6000.3.8f1` `UnityEngine.Object.GetInstanceID()` 当 `m_CachedPtr == IntPtr.Zero` 时返回 `0`。因此 Mono 身份兼容层 `MonoObjectIdentity` 必须将首次观测到的身份键缓存进 GC 弱引用 `ConditionalWeakTable<object, IdBox>`，确保销毁前后 `.Pointer` 恒定不变而仅 `.m_CachedPtr` 归零。
+- **2.4.7 协程状态机编号与显式接口命名差异**：Mono 下显式接口实现保留原名（如 `Persistent.IBehaviour.ApplyData`，非 IL2CPP 扁平化的 `Persistent_IBehaviour_ApplyData`），应经 `GetInterfaceMap` 解析；且 `Knight.<EmbarkArchers>d__249`（2.4.0 为 `__EmbarkArchers_d__248`）存在编号漂移，状态机 Harmony 挂钩一律使用 `MonoStateMachineHelper.ResolveMoveNextByMethod` 按方法名前缀唯一解析，避免硬编码 `d__N`。
+- **macOS `cfprefsd` 忽略 `HOME` 环境变量**：隔离 Mac 2.4.7 与现役 2.4.0 数据时，除覆写 `HOME`/`CFFIXED_USER_HOME`/`XDG_DATA_HOME` 外，还必须修改隔离 `.app` 的 `CFBundleIdentifier` 并重新 adhoc 签名，防止共享 `~/Library/Preferences/nl.noio.kingdom-two-crowns.plist`。

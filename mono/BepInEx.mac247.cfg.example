@@ -1,0 +1,17 @@
+# Recommended BepInEx.cfg overrides for Kingdom Two Crowns Mac 2.4.7 (Unity 6000.3.8f1 Mono).
+#
+# CRITICAL:
+#   ForceBepInExTTYDriver = true
+#   Without this, launching from Finder/Steam/non-TTY shells (unset or dumb TERM) causes
+#   BepInEx 6 Mono's LinuxConsoleDriver to invoke Mono's System.IO.CStreamWriter, which casts
+#   NullConsoleDriver to TermInfoDriver and throws InvalidCastException inside UnityPreloader.Run(),
+#   silently aborting BepInEx before any plugins load.
+
+[Logging.Console]
+Enabled = true
+ForceBepInExTTYDriver = true
+
+[Logging.Disk]
+Enabled = true
+InstantFlushing = true
+WriteUnityLog = false
