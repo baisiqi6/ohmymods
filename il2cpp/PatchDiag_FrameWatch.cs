@@ -1,3 +1,8 @@
+#if MONO
+using FrameWatchString = KingdomEnhancedMod.MonoInvariantFormatting;
+#else
+using FrameWatchString = System.String;
+#endif
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -237,7 +242,11 @@ internal static class PatchDiag_FrameWatch
 #endif
             if (_summaries < MaxSummaries && _sampleFrame != frame)
             {
+#if MONO
+                long clr = GC.GetAllocatedBytesForCurrentThread();
+#else
                 long clr = GC.GetTotalAllocatedBytes(false);
+#endif
                 int gen0 = GC.CollectionCount(0), gen1 = GC.CollectionCount(1);
                 bool detailedProbe = DetailedProbeEnabled();
                 long boehmDelta = ReadBoehmDelta();
@@ -345,7 +354,7 @@ internal static class PatchDiag_FrameWatch
     private static void LogSlow(int frame, float dt, FrameWatchTiming timing, long clrBytes,
         long boehmDelta, int gc0, int gc1)
     {
-        KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(string.Create(CultureInfo.InvariantCulture,
+        KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(FrameWatchString.Create(CultureInfo.InvariantCulture,
             $"[FrameWatch] slow dt={dt * 1000f:0.0}ms frame={frame} mod={Ms(timing.Total):0.0}ms (upd={Ms(timing.Update):0.0} late={Ms(timing.LateUpdate):0.0} gui={Ms(timing.Gui):0.0} bank={Ms(timing.Bank):0.0} coro={Ms(timing.Periodic):0.0}:{timing.PeriodicTag ?? "-"}) tickClrKB={clrBytes / 1024} tickBoehmDropKB={Math.Max(0, -boehmDelta) / 1024} tickClrGc={gc0}/{gc1}"));
     }
 
@@ -356,7 +365,7 @@ internal static class PatchDiag_FrameWatch
         ReadBoehmSummary(out long heap, out int collections);
         double avg = 1000d * Window.Seconds / Window.Frames;
         double frames = Window.Frames;
-        string line = string.Create(CultureInfo.InvariantCulture,
+        string line = FrameWatchString.Create(CultureInfo.InvariantCulture,
             $"[FrameWatch] summary window={Window.Seconds:0.0}s frames={Window.Frames} avg={avg:0.0}ms ({1000d / avg:0}fps) p99={p99 * 1000f:0.0}ms low1={low1:0}fps max={Window.MaxSeconds * 1000f:0.0}ms gc0={Window.Gc0} gc1={Window.Gc1} modAvg={Ms(Window.ModTicks) / frames:0.0}ms modMax={Ms(Window.ModMax):0.0}ms (upd={Ms(peak.Update):0.0} late={Ms(peak.LateUpdate):0.0} gui={Ms(peak.Gui):0.0} bank={Ms(peak.Bank):0.0} coro={Ms(peak.Periodic):0.0}) clrMB={MiB(Window.ClrBytes):0.0} boehmMB={MiB(Window.BoehmBytes):0.0} boehmGc={collections} boehmDrops={Window.BoehmDrops} boehmHeapMB={MiB(heap):0.0} fixedSteps/f={Window.FixedSteps / frames:0.00}");
         var (mod, detour) = FormatBreakdown();
         var scale = Window.ScaleLate;
@@ -366,7 +375,7 @@ internal static class PatchDiag_FrameWatch
         objLinkReady = Il2CppFastRead.ObjectLinksReadyState;
         instIdOff = Il2CppFastRead.InstanceIdOffsetState;
 #endif
-        string scaleDiag = string.Create(CultureInfo.InvariantCulture,
+        string scaleDiag = FrameWatchString.Create(CultureInfo.InvariantCulture,
             $"[FrameWatch] scaleLateDiag snap/f={scale.Snap / frames:0.00} fastHit/f={scale.FastHit / frames:0.00} drifted/f={scale.Drifted / frames:0.00} inspectFast/f={scale.InspectFast / frames:0.00} inspectSlow/f={scale.InspectSlow / frames:0.00} embarkLookup/f={scale.EmbarkLookup / frames:0.00} fullReconcile/f={scale.FullReconcile / frames:0.00} compReady={compReady} objLinkReady={objLinkReady} instIdOff={instIdOff}");
 #if !ANDROID && BIE
         string updDiag = FormatUpdDiag(Window.Upd, frames);
@@ -478,7 +487,9 @@ internal static class PatchDiag_FrameWatch
             + " timeScale=" + TimeScale().ToString("0.##")
             + " panel=" + ModPanel.IsShown
             + " panelPaused=" + PatchUI_PanelFocus.Engaged
+#if !MONO_M1_CORE
             + " samuraiCut=" + PatchRoles_SamuraiPowerDash.ActiveCutLeases
+#endif
             + " gc0=" + gc0 + " gc1=" + gc1
             + hint);
     }
@@ -776,7 +787,11 @@ internal sealed class FrameWatchWindow
 
     internal void DiscardBucketInterval()
     {
+#if NETSTANDARD2_1
+        Array.Clear(_intervalBuckets, 0, _intervalBuckets.Length);
+#else
         Array.Clear(_intervalBuckets);
+#endif
         _bucketChildren = default;
         _intervalFixedSteps = 0;
         ScaleLateInterval = default;
@@ -850,7 +865,11 @@ internal sealed class FrameWatchWindow
     {
         int count = Math.Min(Frames, SummaryCapacity);
         Array.Copy(_samples, _sorted, count);
+#if NETSTANDARD2_1
+        Array.Sort(_sorted, 0, count);
+#else
         _sorted.AsSpan(0, count).Sort();
+#endif
         int p99Index = count - 1 - Math.Min(Frames / 100, count - 1);
         int slowCount = Math.Min((Frames + 99) / 100, count);
         double slowSeconds = 0d;
@@ -869,7 +888,11 @@ internal sealed class FrameWatchWindow
         Upd = default;
         Seconds = MaxSeconds = 0;
         Peaks = default;
+#if NETSTANDARD2_1
+        Array.Clear(_buckets, 0, _buckets.Length);
+#else
         Array.Clear(_buckets);
+#endif
         DiscardBucketInterval();
     }
 

@@ -1,4 +1,4 @@
-#if IL2CPP && (BIE || ANDROID)
+#if (IL2CPP || MONO) && (BIE || ANDROID)
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -180,7 +180,13 @@ internal static class PatchWorld_BarrenGrassReseed
         CollectForestIntervals(world);
 
         _overlapBuffer ??= new Il2CppReferenceArray<Collider2D>((long)OverlapBufferCapacity);
+#if NETSTANDARD2_1
+        var forestIntervals = ForestIntervals.ToArray();
+        var liveGrassXs = LiveGrassXs.ToArray();
+#else
         var forestIntervals = CollectionsMarshal.AsSpan(ForestIntervals);
+        var liveGrassXs = CollectionsMarshal.AsSpan(LiveGrassXs);
+#endif
         float x0 = scanLeft;
         for (int i = 0; i < sampleCount; i++)
         {
@@ -193,7 +199,7 @@ internal static class PatchWorld_BarrenGrassReseed
 
         Span<float> plannedSeeds = stackalloc float[MaxSeedsPerScan];
         int planned = PlanSeeds(scanLeft, step, _openSamples.AsSpan(0, sampleCount),
-            CollectionsMarshal.AsSpan(LiveGrassXs), spacing, MaxSeedsPerScan, plannedSeeds);
+            liveGrassXs, spacing, MaxSeedsPerScan, plannedSeeds);
         int seeded = 0;
         for (int i = 0; i < planned; i++)
         {

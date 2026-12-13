@@ -1,4 +1,4 @@
-#if IL2CPP && (BIE || ANDROID)
+#if (IL2CPP || MONO) && (BIE || ANDROID)
 using System;
 using System.Collections.Generic;
 #if ANDROID
@@ -7,11 +7,13 @@ using Il2CppCoatsink.Common;
 using Coatsink.Common;
 #endif
 using HarmonyLib;
+#if IL2CPP
 using Il2CppInterop.Common;
+using Il2CppInterop.Runtime.Runtime;
+#endif
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
-using Il2CppInterop.Runtime.Runtime;
 using UnityEngine;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
@@ -339,7 +341,11 @@ internal static unsafe class PatchEconomy_PurseCounter
 #else
                 || ModPanel.IsShown || panelShown
 #endif
+#if MONO
+                || CurrencyBag.DebugHideCurrencyBag || !WorldPlaying())
+#else
                 || CurrencyBag._DebugHideCurrencyBag_k__BackingField || !WorldPlaying())
+#endif
             {
                 SetRootShown(false);
                 return;
@@ -348,7 +354,11 @@ internal static unsafe class PatchEconomy_PurseCounter
             int width = Il2CppFastRead.ScreenWidth(), height = Il2CppFastRead.ScreenHeight();
             _cameraMarshaller = SingletonMonoBehaviour<CameraMarshaller>._Inst;
             bool split = Il2CppFastRead.IsLive(_cameraMarshaller)
+#if MONO
+                && _cameraMarshaller.camerasCurrentlySplit;
+#else
                 && _cameraMarshaller._camerasCurrentlySplit_k__BackingField;
+#endif
             bool anyShown = false;
             foreach (var entry in Bags)
             {
@@ -370,7 +380,7 @@ internal static unsafe class PatchEconomy_PurseCounter
 
     private static bool WorldPlaying()
     {
-#if ANDROID
+#if ANDROID || MONO
         var managers = Il2CppFastRead.ManagersInst();
         bool managersLive = Il2CppFastRead.IsLive(managers);
         var world = managersLive ? managers.world : null;
@@ -391,10 +401,14 @@ internal static unsafe class PatchEconomy_PurseCounter
         // The getter dispatches through Game.run, which can be absent during transitions.
         _gameRun = _world.Game.run;
         if (ReferenceEquals(_gameRun, null)) return false;
+#if MONO
+        Game.State state = Il2CppFastRead.GameState(_world.Game);
+#else
         var read = GameStateBinding.Read;
         Game.State state = read != null
             ? read(_world.Game.Pointer, GameStateBinding.Method)
             : Il2CppFastRead.GameState(_world.Game);
+#endif
         return state == Game.State.Playing || state == Game.State.NetworkClientPlaying;
     }
 
@@ -403,13 +417,26 @@ internal static unsafe class PatchEconomy_PurseCounter
         var bag = entry.Bag;
         if (!Il2CppFastRead.IsLive(bag) || !Il2CppFastRead.BehaviourEnabled(bag)
             || !Il2CppFastRead.ComponentActiveInHierarchy(bag)) return false;
+#if MONO
+        var fade = bag.CurrentFadeState;
+#else
         var fade = bag._CurrentFadeState_k__BackingField;
+#endif
         if (fade == CurrencyBag.FadeState.Hidden) return false;
 
+#if MONO
+        entry.Player = bag.player;
+#else
         entry.Player = bag._player_k__BackingField;
+#endif
         bool playerActive = Il2CppFastRead.IsLive(entry.Player) && Il2CppFastRead.ComponentActiveInHierarchy(entry.Player);
         if (!playerActive) return false;
-        Wallet wallet = entry.Player._wallet_k__BackingField;
+        Wallet wallet =
+#if MONO
+            entry.Player.wallet;
+#else
+            entry.Player._wallet_k__BackingField;
+#endif
         if (!Il2CppFastRead.IsLive(wallet)) return false;
         if (entry.Wallet?.Pointer != wallet.Pointer)
         {
@@ -511,7 +538,11 @@ internal static unsafe class PatchEconomy_PurseCounter
     {
         if (!Il2CppFastRead.IsLive(sprite)) return true;
         Bounds bounds = ReadBounds(sprite);
+#if MONO
+        Vector3 center = bounds.center, extent = bounds.extents;
+#else
         Vector3 center = bounds.m_Center, extent = bounds.m_Extents;
+#endif
         if (extent.x <= 0f || extent.y <= 0f) return true;
         for (int i = 0; i < 8; i++)
         {
@@ -686,6 +717,17 @@ internal static unsafe class PatchEconomy_PurseCounter
             KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[PurseCounter] " + location + ": " + error.Message);
     }
 
+#if MONO
+    private static bool ReadOrthographic(Camera camera) => camera.orthographic;
+    private static float ReadOrthographicSize(Camera camera) => camera.orthographicSize;
+    private static PurseCounterViewport ReadViewport(Camera camera)
+    {
+        Rect pixels = camera.pixelRect;
+        return new(pixels.x, pixels.y, pixels.width, pixels.height);
+    }
+    private static Vector3 Project(Camera camera, Vector3 point) => camera.WorldToScreenPoint(point);
+    private static Bounds ReadBounds(Renderer renderer) => renderer.bounds;
+#else
     private static class GameStateBinding
     {
         internal static readonly IntPtr Method;
@@ -754,5 +796,6 @@ internal static unsafe class PatchEconomy_PurseCounter
         NativeReads.Bounds(renderer.m_CachedPtr, &bounds);
         return bounds;
     }
+#endif
 }
 #endif

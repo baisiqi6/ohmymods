@@ -11,8 +11,10 @@ namespace KingdomEnhancedMod;
 /// </summary>
 public sealed class SpecialTowerRebuildMarker : MonoBehaviour
 {
+#if IL2CPP
     public SpecialTowerRebuildMarker(IntPtr pointer) : base(pointer)
     {
     }
+#endif
 }
 

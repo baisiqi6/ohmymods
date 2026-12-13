@@ -1,8 +1,15 @@
-#if IL2CPP && (BIE || ANDROID)
+#if (IL2CPP || MONO) && (BIE || ANDROID)
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
 using static KingdomEnhancedMod.DuskSafeAutosavePolicy;
+#if MONO
+using GameRunRoutine = System.Object;
+#elif ANDROID
+using GameRunRoutine = Il2Cpp.Game.__Run_d__124;
+#else
+using GameRunRoutine = Game.__Run_d__124;
+#endif
 
 namespace KingdomEnhancedMod;
 
@@ -12,12 +19,12 @@ internal static class PatchWorld_DuskSafeAutosave
     private static readonly HashSet<string> LoggedWarnings = new();
     private static State _policyState;
     private static bool _inLevelLoaded;
-    private static Game.__Run_d__124 _activeRun;
+    private static GameRunRoutine _activeRun;
     private static bool _activeRunForceRetry;
 
     private struct RunScopeState
     {
-        internal Game.__Run_d__124 PreviousRun;
+        internal GameRunRoutine PreviousRun;
         internal bool PreviousForceRetry;
     }
 
@@ -92,15 +99,32 @@ internal static class PatchWorld_DuskSafeAutosave
         catch (Exception error) { LogOnce(nameof(BecomeUnsafe), error); }
     }
 
-    [HarmonyPatch(typeof(Game.__Run_d__124), nameof(Game.__Run_d__124.MoveNext))]
+#if MONO
+    [HarmonyPatch]
+    private static class MonoRunPatch
+    {
+        [HarmonyTargetMethod]
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Game), "_Run");
+
+        [HarmonyPrefix]
+        private static void Prefix(GameRunRoutine __instance, out RunScopeState __state)
+            => EnterGameRun(__instance, out __state);
+
+        [HarmonyFinalizer]
+        private static void Finalizer(RunScopeState __state) => ExitGameRun(__state);
+    }
+#else
+    [HarmonyPatch(typeof(GameRunRoutine), nameof(GameRunRoutine.MoveNext))]
     [HarmonyPrefix]
-    private static void EnterGameRun(Game.__Run_d__124 __instance, out RunScopeState __state)
+#endif
+    private static void EnterGameRun(GameRunRoutine __instance, out RunScopeState __state)
     {
         __state = new RunScopeState { PreviousRun = _activeRun, PreviousForceRetry = _activeRunForceRetry };
         try
         {
             _activeRun = __instance;
-            var game = __instance?.__4__this;
+            var game = RunOwner(__instance);
             // The native run clears this flag before it calls CanSave.
             _activeRunForceRetry = Il2CppFastRead.IsLive(game) && game._forceRetrySave;
         }
@@ -112,8 +136,10 @@ internal static class PatchWorld_DuskSafeAutosave
         }
     }
 
-    [HarmonyPatch(typeof(Game.__Run_d__124), nameof(Game.__Run_d__124.MoveNext))]
+#if !MONO
+    [HarmonyPatch(typeof(GameRunRoutine), nameof(GameRunRoutine.MoveNext))]
     [HarmonyFinalizer]
+#endif
     private static void ExitGameRun(RunScopeState __state)
     {
         try
@@ -133,13 +159,18 @@ internal static class PatchWorld_DuskSafeAutosave
             var run = _activeRun;
             if (!__result || run == null || !Il2CppFastRead.IsLive(__instance)) return;
 
-            var game = run.__4__this;
+            var game = RunOwner(run);
             bool inActiveRun = Il2CppFastRead.IsLive(game) && game.Pointer == __instance.Pointer;
             if (!inActiveRun || ModConfig.Enabled?.Value != true || !Il2CppFastRead.HasWorldAuth()) return;
             if (Coatsink.Common.Wait.client == null) return;
 
+#if MONO
+            bool safeMet = MonoStateMachineHelper.GetField<Coatsink.Common.Wait>(run, "<waitForSave>5__11").met;
+            bool saveNowMet = MonoStateMachineHelper.GetField<Coatsink.Common.Wait>(run, "<saveNow>5__12").met;
+#else
             bool safeMet = run._waitForSave_5__11.met;
             bool saveNowMet = run._saveNow_5__12.met;
+#endif
             bool forceRetry = _activeRunForceRetry;
             if (!IsPureSafeAutosaveTrigger(inActiveRun, __result, safeMet, saveNowMet, forceRetry)) return;
 
@@ -168,6 +199,13 @@ internal static class PatchWorld_DuskSafeAutosave
         try { ResetState(); }
         catch (Exception error) { LogOnce(nameof(PrepareUnload), error); }
     }
+
+    private static Game RunOwner(GameRunRoutine run)
+#if MONO
+        => run == null ? null : MonoStateMachineHelper.GetField<Game>(run, "<>4__this");
+#else
+        => run?.__4__this;
+#endif
 
     private static void ResetState() => _policyState = default;
 

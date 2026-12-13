@@ -5,7 +5,11 @@ using UnityEngine;
 
 namespace KingdomEnhancedMod;
 
+#if MONO
+[HarmonyPatch]
+#else
 [HarmonyPatch(typeof(Grass._GrassUpdate_d__25), nameof(Grass._GrassUpdate_d__25.MoveNext))]
+#endif
 internal static class PatchWorld_GrassSpread
 {
     private const int MaxLeases = 32;
@@ -23,8 +27,17 @@ internal static class PatchWorld_GrassSpread
 
     internal readonly record struct IntervalLease(Grass Grass, IntPtr Pointer, float Original, float Applied);
 
+#if MONO
+    [HarmonyTargetMethod]
+    private static System.Reflection.MethodBase TargetMethod()
+        => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Grass), "GrassUpdate");
+
+    [HarmonyPrefix]
+    internal static void Prefix(object __instance, out IntervalLease __state)
+#else
     [HarmonyPrefix]
     internal static void Prefix(Grass._GrassUpdate_d__25 __instance, out IntervalLease __state)
+#endif
     {
 #if !ANDROID && BIE
         using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
@@ -42,9 +55,17 @@ internal static class PatchWorld_GrassSpread
             if (world == null || world.IsWinter) return;
 #endif
 
+#if MONO
+            int state = MonoStateMachineHelper.GetField<int>(__instance, "<>1__state");
+#else
             int state = __instance.__1__state;
+#endif
             if (state != 0 && state != 1 && state != 2) return;
+#if MONO
+            var grass = MonoStateMachineHelper.GetField<Grass>(__instance, "<>4__this");
+#else
             var grass = __instance.__4__this;
+#endif
 #if IL2CPP
             if (!Il2CppFastRead.IsLive(grass)) return;
 #else

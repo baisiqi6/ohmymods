@@ -282,7 +282,11 @@ internal static class PatchEconomy_MerchantSpeed
         int count = 0;
         foreach (var key in claims.Keys)
         {
+#if MONO
+            var actor = Resources.InstanceIDToObject(key.InstanceId);
+#else
             var actor = UnityEngine.Object.FindObjectFromInstanceID(key.InstanceId);
+#endif
             if (actor == null || actor.Pointer != key.Pointer)
                 stale[count++] = key;
         }

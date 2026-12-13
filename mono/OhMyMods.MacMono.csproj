@@ -4,7 +4,7 @@
     <AssemblyName>KingdomEnhancedMod</AssemblyName>
     <RootNamespace>KingdomEnhancedMod</RootNamespace>
     <Version>11.7.0</Version>
-    <LangVersion>latest</LangVersion>
+    <LangVersion>14.0</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <Nullable>disable</Nullable>
@@ -12,8 +12,8 @@
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <DefineConstants>MONO;BIE;BIE6;KTC_GAME_250;MONO_M1_CORE</DefineConstants>
-    <!-- WorldConfigProfiles keeps IL2CPP scene-cache fields whose reads compile out on Mono. -->
-    <NoWarn>$(NoWarn);CS0169;CS0414</NoWarn>
+    <!-- Shared policy fields are assigned by platform drivers. Preserve Unity's InstanceID-ordered searches. -->
+    <NoWarn>$(NoWarn);CS0169;CS0414;CS0618;CS0649</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -49,6 +49,13 @@
     <Reference Include="UnityEngine.AudioModule" HintPath="$(GameManagedDir)/UnityEngine.AudioModule.dll" Private="false" />
     <Reference Include="UnityEngine.JSONSerializeModule" HintPath="$(GameManagedDir)/UnityEngine.JSONSerializeModule.dll" Private="false" />
     <Reference Include="Rewired_Core" HintPath="$(GameManagedDir)/Rewired_Core.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(GameManagedDir)/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="UnityEngine.ParticleSystemModule" HintPath="$(GameManagedDir)/UnityEngine.ParticleSystemModule.dll" Private="false" />
+    <Reference Include="UnityEngine.PhysicsModule" HintPath="$(GameManagedDir)/UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="UnityEngine.SpriteMaskModule" HintPath="$(GameManagedDir)/UnityEngine.SpriteMaskModule.dll" Private="false" />
+    <Reference Include="UnityEngine.TextCoreFontEngineModule" HintPath="$(GameManagedDir)/UnityEngine.TextCoreFontEngineModule.dll" Private="false" />
+    <Reference Include="UnityEngine.TextCoreTextEngineModule" HintPath="$(GameManagedDir)/UnityEngine.TextCoreTextEngineModule.dll" Private="false" />
+    <Reference Include="Unity.RenderPipelines.Core.Runtime" HintPath="$(GameManagedDir)/Unity.RenderPipelines.Core.Runtime.dll" Private="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -68,6 +75,68 @@
     <Compile Include="../il2cpp/PatchPoolFix.cs" Link="Shared/PatchPoolFix.cs" />
     <Compile Include="../il2cpp/Patch_LocalSaveRedirect.cs" Link="Shared/Patch_LocalSaveRedirect.cs" />
     <Compile Include="../il2cpp/PatchUI_PanelFocus.cs" Link="Shared/PatchUI_PanelFocus.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../il2cpp/GreekScaleScope.cs" Link="Shared/GreekScaleScope.cs" />
+    <Compile Include="../il2cpp/PatchShared_ModDataPaths.cs" Link="Shared/PatchShared_ModDataPaths.cs" />
+    <Compile Include="../il2cpp/PatchShared_ScanCache.cs" Link="Shared/PatchShared_ScanCache.cs" />
+    <Compile Include="../il2cpp/PatchDiag_FrameWatch.cs" Link="Shared/PatchDiag_FrameWatch.cs" />
+    <Compile Include="../il2cpp/PatchLifecycle_MenuInput.cs" Link="Shared/PatchLifecycle_MenuInput.cs" />
+    <Compile Include="../il2cpp/PatchLifecycle_UnloadShieldAudio.cs" Link="Shared/PatchLifecycle_UnloadShieldAudio.cs" />
+    <Compile Include="../il2cpp/PatchPerf_CanonicalHashBuffer.cs" Link="Shared/PatchPerf_CanonicalHashBuffer.cs" />
+    <Compile Include="../il2cpp/StaticBestFitPolicy.cs" Link="Shared/StaticBestFitPolicy.cs" />
+    <Compile Include="../il2cpp/PatchFont_StaticBestFit.cs" Link="Shared/PatchFont_StaticBestFit.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../il2cpp/PatchWorld_EnemyManager.cs" Link="Shared/PatchWorld_EnemyManager.cs" />
+    <Compile Include="../il2cpp/PatchWorld_Kingdom.cs" Link="Shared/PatchWorld_Kingdom.cs" />
+    <Compile Include="../il2cpp/PatchWorld_Mover.cs" Link="Shared/PatchWorld_Mover.cs" />
+    <Compile Include="../il2cpp/BoatCapacityProfile.cs" Link="Shared/BoatCapacityProfile.cs" />
+    <Compile Include="../il2cpp/PatchWorld_BoatCapacity.cs" Link="Shared/PatchWorld_BoatCapacity.cs" />
+    <Compile Include="../il2cpp/PatchWorld_Construction.cs" Link="Shared/PatchWorld_Construction.cs" />
+    <Compile Include="../il2cpp/GrassSpreadPolicy.cs" Link="Shared/GrassSpreadPolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_GrassSpread.cs" Link="Shared/PatchWorld_GrassSpread.cs" />
+    <Compile Include="../il2cpp/BarrenGrassReseedPolicy.cs" Link="Shared/BarrenGrassReseedPolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_BarrenGrassReseed.cs" Link="Shared/PatchWorld_BarrenGrassReseed.cs" />
+    <Compile Include="../il2cpp/DuskSafeAutosavePolicy.cs" Link="Shared/DuskSafeAutosavePolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_DuskSafeAutosave.cs" Link="Shared/PatchWorld_DuskSafeAutosave.cs" />
+    <Compile Include="../il2cpp/PatchWorld_SerpentLeash.cs" Link="Shared/PatchWorld_SerpentLeash.cs" />
+    <Compile Include="../il2cpp/SpecialTowerDuplicateCleanup.cs" Link="Shared/SpecialTowerDuplicateCleanup.cs" />
+    <Compile Include="../il2cpp/SpecialTowerRebuildMarker.cs" Link="Shared/SpecialTowerRebuildMarker.cs" />
+    <Compile Include="../il2cpp/PatchWorld_SpecialTowerRebuild.cs" Link="Shared/PatchWorld_SpecialTowerRebuild.cs" />
+    <Compile Include="../il2cpp/WallEngineerRules.cs" Link="Shared/WallEngineerRules.cs" />
+    <Compile Include="../il2cpp/WallEngineerRuntime.cs" Link="Shared/WallEngineerRuntime.cs" />
+    <Compile Include="../il2cpp/PatchWorld_WallEngineers.cs" Link="Shared/PatchWorld_WallEngineers.cs" />
+    <Compile Include="../il2cpp/PerIslandGemSupplyState.cs" Link="Shared/PerIslandGemSupplyState.cs" />
+    <Compile Include="../il2cpp/PatchWorld_DeerPopulation.cs" Link="Shared/PatchWorld_DeerPopulation.cs" />
+    <Compile Include="../il2cpp/PatchWorld_FastForestRecede.cs" Link="Shared/PatchWorld_FastForestRecede.cs" />
+    <Compile Include="../il2cpp/PatchWorld_OptionalVegetation.cs" Link="Shared/PatchWorld_OptionalVegetation.cs" />
+    <Compile Include="../il2cpp/NightDepartureTiming.cs" Link="Shared/NightDepartureTiming.cs" />
+    <Compile Include="../il2cpp/PatchWorld_NightDeparture.cs" Link="Shared/PatchWorld_NightDeparture.cs" />
+    <Compile Include="../il2cpp/ShieldWallTotemPolicy.cs" Link="Shared/ShieldWallTotemPolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_BallistaBolt.cs" Link="Shared/PatchWorld_BallistaBolt.cs" />
+    <Compile Include="../il2cpp/CatapultBarrelRelocatePolicy.cs" Link="Shared/CatapultBarrelRelocatePolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_CatapultBarrelRelocate.cs" Link="Shared/PatchWorld_CatapultBarrelRelocate.cs" />
+    <Compile Include="../il2cpp/PatchRide_InfiniteStamina.cs" Link="Shared/PatchRide_InfiniteStamina.cs" />
+    <Compile Include="../il2cpp/PatchRide_SteedCooldown.cs" Link="Shared/PatchRide_SteedCooldown.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../il2cpp/PatchEconomy_GemChestBonus.cs" Link="Shared/PatchEconomy_GemChestBonus.cs" />
+    <Compile Include="../il2cpp/MerchantSpeedPolicy.cs" Link="Shared/MerchantSpeedPolicy.cs" />
+    <Compile Include="../il2cpp/PatchEconomy_MerchantSpeed.cs" Link="Shared/PatchEconomy_MerchantSpeed.cs" />
+    <Compile Include="../il2cpp/BottomlessPursePolicy.cs" Link="Shared/BottomlessPursePolicy.cs" />
+    <Compile Include="../il2cpp/PatchEconomy_BottomlessPurse.cs" Link="Shared/PatchEconomy_BottomlessPurse.cs" />
+    <Compile Include="../il2cpp/PurseCounterPolicy.cs" Link="Shared/PurseCounterPolicy.cs" />
+    <Compile Include="../il2cpp/PatchEconomy_PurseCounter.cs" Link="Shared/PatchEconomy_PurseCounter.cs" />
+    <Compile Include="../il2cpp/CurrencyBagViewport.cs" Link="Shared/CurrencyBagViewport.cs" />
+    <Compile Include="../il2cpp/PatchEconomy_CurrencyBag.cs" Link="Shared/PatchEconomy_CurrencyBag.cs" />
+    <Compile Include="../il2cpp/WorldShopPlan.cs" Link="Shared/WorldShopPlan.cs" />
+    <Compile Include="../il2cpp/PatchEconomy_Shops.cs" Link="Shared/PatchEconomy_Shops.cs" />
+    <Compile Include="../il2cpp/GreekBankScope.cs" Link="Shared/GreekBankScope.cs" />
+    <Compile Include="../il2cpp/SharedBankState.cs" Link="Shared/SharedBankState.cs" />
   </ItemGroup>
 
   <Target Name="ValidateMonoReferences" BeforeTargets="ResolveAssemblyReferences;CoreCompile">

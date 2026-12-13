@@ -1,4 +1,4 @@
-#if IL2CPP && !ANDROID && BIE
+#if (IL2CPP || MONO) && !ANDROID && BIE
 using System;
 using HarmonyLib;
 using UnityEngine;

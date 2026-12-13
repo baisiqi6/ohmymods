@@ -228,9 +228,13 @@ internal static class CanonicalIslandJson
 
     private static string FinishHash(IncrementalHash hash)
     {
+#if NETSTANDARD2_1
+        return BitConverter.ToString(hash.GetHashAndReset()).Replace("-", "").ToLowerInvariant();
+#else
         Span<byte> digest = stackalloc byte[32];
         hash.GetHashAndReset(digest);
         return Convert.ToHexString(digest).ToLowerInvariant();
+#endif
     }
 
     private static void HashJson(IncrementalHash hash, string json, int land, bool strict, out bool projected)
