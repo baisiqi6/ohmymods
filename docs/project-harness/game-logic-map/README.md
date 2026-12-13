@@ -67,4 +67,4 @@ Kingdom Two Crowns: Call of Olympus 反编译代码业务逻辑地图——商�
 
 - `PayableManager.AllPayables.Length`表示数组容量；构造时分配2000，活跃数量另存`currentPayableCount`，不能拿Length当活跃对象数或世界就绪门。
 - `ShopPlanner.shops`返回其管理的商店注册表；`_placedShops`和`_queuedShopPlacements`是其它字段。注册表为空不足以证明资源缺失，非空也不证明具体目标已激活、处于当前世界或可以付款。
-- 世界状态与目标商店分别核对；已有目标引用能定位时直接读目标，不为通用就绪判断增加场景扫描或轮询补偿。当前证据与适用边界见[G19核对](../tasks/issue-232/g5-main106-preflight.md#g19-world-state)。
+- #232 的 G19 实际观察到 `RunningGame` / `Playing` 与双玩家钱包，同时记录 `shopCount=0`、付款数组容量 2000。世界就绪和目标商店可付款须分别验证，触控表面及真实交易也需各自的现场证据。已有目标引用时直接核对当前世界的具名目标，无需用通用计数门、场景扫描或额外轮询推断。

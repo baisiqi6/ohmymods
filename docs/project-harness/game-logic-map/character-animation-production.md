@@ -192,7 +192,7 @@ OverrideController的作用是保留控制器逻辑并替换动作Clip，不代�
 - [资源提取脚本](C:/Users/ADMIN/projects/ohmymods/artifacts/hero-animation-study/20260915/extract_study.py)：只读实际安装资源，输出8控制器/15时间轴；校验不符合格式则拒绝解码。
 - [控制器与转换表](C:/Users/ADMIN/projects/ohmymods/artifacts/hero-animation-study/20260915/controllers.json)、[时间轴](C:/Users/ADMIN/projects/ohmymods/artifacts/hero-animation-study/20260915/clip-timelines.json)、[资源哈希与统计](C:/Users/ADMIN/projects/ohmymods/artifacts/hero-animation-study/20260915/extraction-summary.json)。
 - [当前实现动画机](C:/Users/ADMIN/projects/ohmymods/il2cpp/HeroArcherAnimation.cs:24)、[移动分类](C:/Users/ADMIN/projects/ohmymods/il2cpp/HeroArcherMotion.cs:37)、[显示接线](C:/Users/ADMIN/projects/ohmymods/il2cpp/HeroArcherVisuals.cs:336)、[草稿整理脚本](C:/Users/ADMIN/projects/ohmymods/artifacts/hero-archer/20260914/prepare-pixels.py:32)。
-- 本轮日志、代码基线、worker调查和最终复核存入 `docs/project-harness/tasks/hero-animation-study-20260915/`；worker中未经证实的因果判断不等于本规范结论。
+- 本轮日志、代码基线、Worker 调查和最终复核见 Git 历史归档基线 `2093acc4` 中的 `docs/project-harness/tasks/hero-animation-study-20260915/`。Worker 报告中的因果判断须经实际证据复核。
 
 更换游戏版本或制作环境后，重新核对资源哈希、实际引擎版本、控制器、时间轴和材质。文档新增结论必须注明来自当前资源、参考代码、现场观测还是推测。研究脚本生成的图片是本机原版参考，不应被称为原创英雄成品。
 

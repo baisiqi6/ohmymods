@@ -224,4 +224,4 @@ PC 2.4.0 把希腊方案泛化为 `WorldShopPlan`（`il2cpp/WorldShopPlan.cs`）
 
 HoldPurchase的goods资格允许加速与续买；非goods且当前整价≥7 Coins只加速当笔，完成/取消即结束，不把“钱包仍够整单”用于已投币的加速。不要通过扩goods白名单实现全部高价单次功能。
 
-火枪OnPay出货失败可退4币后正常返回，故这个自定义路径的PerformPay本身不是履约成功证明。两处实际拒绝责任边界先通知终止精确本地hold，再保留原取消/退款，避免自动重发；AlreadySettled重复回调不通知。源码链接133场景/独立144反例、三端编译与产物IL已核；Native未验，见[任务回执](../tasks/issue-300/receipt.md)。
+火枪OnPay出货失败可退4币后正常返回，故这个自定义路径的PerformPay本身不是履约成功证明。两处实际拒绝责任边界先通知终止精确本地hold，再保留原取消/退款，避免自动重发；AlreadySettled重复回调不通知。源码链接133场景/独立144反例、三端编译与产物IL已核；Native 未验。任务回执见 Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-300/receipt.md`。

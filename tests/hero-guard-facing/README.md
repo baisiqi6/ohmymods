@@ -43,4 +43,4 @@ pwsh -File tests/hero-guard-facing/Wiring.ps1
 
 `InteropStubs.cs` 只补 `HeroArcherRuntime`/`KingdomEnhancedPlugin` 两个 MOD 侧类型；其余成员全部来自
 E 盘 2.4 interop 程序集（已由 operator 编译 PASS 0W0E）。编译是静态核对，不等于 Unity 运行期行为测试；
-实机验收见 `docs/project-harness/tasks/hero-live-fixes-20260915/guard-result.md`。
+实机验收记录保存在 Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/hero-live-fixes-20260915/guard-result.md`。

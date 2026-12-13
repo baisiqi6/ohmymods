@@ -1,1 +1,0 @@
-Checklist validation passed: docs\project-harness\harness-checklist.json (0 warning(s)).
