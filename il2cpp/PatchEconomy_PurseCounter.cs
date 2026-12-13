@@ -1,7 +1,6 @@
 #if IL2CPP && !ANDROID && BIE
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using Coatsink.Common;
 using HarmonyLib;
 using Il2CppInterop.Common;
@@ -20,10 +19,10 @@ internal static unsafe class PatchEconomy_PurseCounter
 {
     private static readonly List<BagEntry> Bags = new(4);
     private static readonly Vector2 TopLeft = new(0f, 1f);
-    private const string Digits = "0123456789";
+    private static readonly Texture2D[] DigitTextures = new Texture2D[10];
+    private static int _textureGeneration;
     private static GameObject _root;
-    private static Font _font;
-    private static bool _rootShown, _fontFault;
+    private static bool _rootShown;
     private static (World World, Transform Layer, Game Game) _world;
     private static Il2CppObjectBase _gameRun;
     private static CameraMarshaller _cameraMarshaller;
@@ -56,38 +55,78 @@ internal static unsafe class PatchEconomy_PurseCounter
     private readonly record struct LayoutStamp((float, float, float) BagPosition,
         (float, float, float) BagScale, IntPtr Camera, (float, float, float) CameraPosition,
         float OrthographicSize, PurseCounterViewport PixelRect, bool ProjectsIntoTexture,
-        PurseCounterSplit Split, int ScreenWidth, int ScreenHeight, int DigitBucket);
+        PurseCounterSplit Split, int ScreenWidth, int ScreenHeight, int DigitCount);
 
     private sealed class Slot
     {
         internal readonly GameObject Root;
         internal readonly RectTransform Rect;
-        internal readonly Text Text;
-        internal readonly Outline Outline;
-        internal int LastAlphaPct = -1;
-        internal int LastCoins = -1;
-        internal int FontSize;
+        private readonly List<DigitView> _views = new();
+        private int _lastAlphaPct = -1, _pixelScale;
+        internal int LastCoins = -1, TextureGeneration;
+        private bool _shown;
+
+        internal Slot() => Rect = AddRect(_root.transform, "PurseCounterSlot", out Root);
+
+        internal void UpdateDigits(in PurseCounterLayout layout, int coins, int alphaPct)
+        {
+            bool texturesChanged = TextureGeneration != _textureGeneration;
+            bool digitsChanged = coins != LastCoins || texturesChanged;
+            bool scaleChanged = _pixelScale != layout.PixelScale, alphaChanged = _lastAlphaPct != alphaPct;
+            if (!digitsChanged && !scaleChanged && !alphaChanged) return;
+
+            int count = layout.DigitCount;
+            Span<byte> digits = stackalloc byte[10];
+            if (digitsChanged)
+            {
+                PurseCounterPolicy.ExtractDigits(coins, digits);
+                while (_views.Count < count) _views.Add(new DigitView(Rect));
+                for (int i = count; i < _views.Count; i++) _views[i].SetShown(false);
+            }
+
+            int stride = PurseCounterPolicy.DigitStride * layout.PixelScale;
+            var size = new Vector2(PurseCounterPolicy.TextureWidth * layout.PixelScale, layout.Height);
+            var gold = new Color(0.93f, 0.78f, 0.47f, alphaPct / 100f);
+            for (int i = 0; i < count; i++)
+            {
+                var view = _views[i];
+                if (digitsChanged && (texturesChanged || !view.Shown || view.LastDigit != digits[i]))
+                {
+                    view.Image.texture = DigitTextures[digits[i]];
+                    view.LastDigit = digits[i];
+                }
+                if (scaleChanged || !view.Shown)
+                {
+                    view.Rect.anchoredPosition = new Vector2(i * stride, 0f);
+                    view.Rect.sizeDelta = size;
+                }
+                if (alphaChanged || !view.Shown) view.Image.color = gold;
+                view.SetShown(true);
+            }
+            LastCoins = coins;
+            TextureGeneration = _textureGeneration;
+            _pixelScale = layout.PixelScale;
+            _lastAlphaPct = alphaPct;
+        }
+
+        internal void SetShown(bool shown) => SetActive(Root, shown, ref _shown);
+    }
+
+    private sealed class DigitView
+    {
+        internal readonly RectTransform Rect;
+        internal readonly GameObject Root;
+        internal readonly RawImage Image;
+        internal int LastDigit = -1;
         internal bool Shown;
 
-        internal Slot()
+        internal DigitView(RectTransform parent)
         {
-            Rect = AddRect(_root.transform, "PurseCounterSlot");
-            Root = Rect.gameObject;
-            Root.SetActive(false);
+            Rect = AddRect(parent, "Digit", out Root);
             try
             {
-                var label = AddRect(Rect, "Coins");
-                label.anchorMin = Vector2.zero;
-                label.anchorMax = Vector2.one;
-                label.sizeDelta = Vector2.zero;
-                Text = label.gameObject.AddComponent<Text>();
-                Text.font = _font;
-                Text.horizontalOverflow = HorizontalWrapMode.Overflow;
-                Text.verticalOverflow = VerticalWrapMode.Overflow;
-                Text.supportRichText = false;
-                Text.raycastTarget = false;
-                Outline = label.gameObject.AddComponent<Outline>();
-                Outline.useGraphicAlpha = false;
+                Image = Root.AddComponent<RawImage>();
+                Image.raycastTarget = false;
             }
             catch
             {
@@ -96,12 +135,7 @@ internal static unsafe class PatchEconomy_PurseCounter
             }
         }
 
-        internal void SetShown(bool shown)
-        {
-            if (Shown == shown) return;
-            Root.SetActive(shown);
-            Shown = shown;
-        }
+        internal void SetShown(bool shown) => SetActive(Root, shown, ref Shown);
     }
 
     [HarmonyPatch(typeof(CurrencyBag), nameof(CurrencyBag.Awake))]
@@ -146,27 +180,15 @@ internal static unsafe class PatchEconomy_PurseCounter
 
     [HarmonyPatch(typeof(CurrencyBag), nameof(CurrencyBag.ShowCurrency))]
     [HarmonyPostfix]
-    private static void ShowCurrency(CurrencyBag __instance)
-    {
-        try { MarkCoins(FindBag(__instance)); }
-        catch (Exception e) { LogOnce(nameof(ShowCurrency), e); }
-    }
+    private static void ShowCurrency(CurrencyBag __instance) => MarkBagCoins(__instance, nameof(ShowCurrency));
 
     [HarmonyPatch(typeof(CurrencyBag), nameof(CurrencyBag.AddCurrency))]
     [HarmonyPostfix]
-    private static void AddCurrency(CurrencyBag __instance)
-    {
-        try { MarkCoins(FindBag(__instance)); }
-        catch (Exception e) { LogOnce(nameof(AddCurrency), e); }
-    }
+    private static void AddCurrency(CurrencyBag __instance) => MarkBagCoins(__instance, nameof(AddCurrency));
 
     [HarmonyPatch(typeof(CurrencyBag), nameof(CurrencyBag.RemoveCurrency))]
     [HarmonyPostfix]
-    private static void RemoveCurrency(CurrencyBag __instance)
-    {
-        try { MarkCoins(FindBag(__instance)); }
-        catch (Exception e) { LogOnce(nameof(RemoveCurrency), e); }
-    }
+    private static void RemoveCurrency(CurrencyBag __instance) => MarkBagCoins(__instance, nameof(RemoveCurrency));
 
     [HarmonyPatch(typeof(CurrencyBag), nameof(CurrencyBag.OnDestroy))]
     [HarmonyPostfix]
@@ -207,35 +229,19 @@ internal static unsafe class PatchEconomy_PurseCounter
 
     [HarmonyPatch(typeof(Wallet), nameof(Wallet.SetCurrency))]
     [HarmonyPostfix]
-    private static void SetCurrency(Wallet __instance)
-    {
-        try { MarkWalletCoins(__instance); }
-        catch (Exception e) { LogOnce(nameof(SetCurrency), e); }
-    }
+    private static void SetCurrency(Wallet __instance) => MarkWalletCoins(__instance, nameof(SetCurrency));
 
     [HarmonyPatch(typeof(Wallet), nameof(Wallet.FastSetCurrency))]
     [HarmonyPostfix]
-    private static void FastSetCurrency(Wallet __instance)
-    {
-        try { MarkWalletCoins(__instance); }
-        catch (Exception e) { LogOnce(nameof(FastSetCurrency), e); }
-    }
+    private static void FastSetCurrency(Wallet __instance) => MarkWalletCoins(__instance, nameof(FastSetCurrency));
 
     [HarmonyPatch(typeof(Wallet), nameof(Wallet.Reset))]
     [HarmonyPostfix]
-    private static void ResetWallet(Wallet __instance)
-    {
-        try { MarkWalletCoins(__instance); }
-        catch (Exception e) { LogOnce(nameof(ResetWallet), e); }
-    }
+    private static void ResetWallet(Wallet __instance) => MarkWalletCoins(__instance, nameof(ResetWallet));
 
     [HarmonyPatch(typeof(Wallet), nameof(Wallet.DeserializeFromData))]
     [HarmonyPostfix]
-    private static void DeserializeWallet(Wallet __instance)
-    {
-        try { MarkWalletCoins(__instance); }
-        catch (Exception e) { LogOnce(nameof(DeserializeWallet), e); }
-    }
+    private static void DeserializeWallet(Wallet __instance) => MarkWalletCoins(__instance, nameof(DeserializeWallet));
 
     [HarmonyPatch(typeof(Wallet), nameof(Wallet.OnLevelLoadedHandler))]
     [HarmonyPostfix]
@@ -291,9 +297,20 @@ internal static unsafe class PatchEconomy_PurseCounter
         entry.LayoutDirty |= layout;
     }
 
-    private static void MarkCoins(BagEntry entry)
+    private static void MarkBagCoins(CurrencyBag bag, string hook)
     {
-        if (entry != null) entry.CoinsDirty = true;
+        try
+        {
+            var entry = FindBag(bag);
+            if (entry != null) entry.CoinsDirty = true;
+        }
+        catch (Exception e) { LogOnce(hook, e); }
+    }
+
+    private static void MarkWalletCoins(Wallet wallet, string hook)
+    {
+        try { MarkWalletCoins(wallet); }
+        catch (Exception e) { LogOnce(hook, e); }
     }
 
     private static void MarkWalletCoins(Wallet wallet)
@@ -309,8 +326,7 @@ internal static unsafe class PatchEconomy_PurseCounter
         try
         {
             if (Bags.Count == 0 || ModConfig.Enabled?.Value != true || ModPanel.IsShown
-                || CurrencyBag._DebugHideCurrencyBag_k__BackingField || !Il2CppFastRead.IsLive(_font)
-                || !WorldPlaying())
+                || CurrencyBag._DebugHideCurrencyBag_k__BackingField || !WorldPlaying())
             {
                 SetRootShown(false);
                 return;
@@ -406,9 +422,8 @@ internal static unsafe class PatchEconomy_PurseCounter
         var stamp = new LayoutStamp(Components(Il2CppFastRead.Position(entry.Transform)),
             Components(Il2CppFastRead.LossyScale(entry.Transform)), camera.m_CachedPtr,
             Components(Il2CppFastRead.ComponentPosition(camera)), ortho, pixelRect, projectsIntoTexture, orientation,
-            screenWidth, screenHeight, PurseCounterPolicy.DigitBucket(coins));
-        bool layoutDirty = entry.LayoutDirty || entry.Stamp != stamp;
-        if (layoutDirty)
+            screenWidth, screenHeight, PurseCounterPolicy.DigitCount(coins));
+        if (entry.LayoutDirty || entry.Stamp != stamp)
         {
             entry.HasLayout = TryLayout(entry, stamp, coins, out entry.Layout);
             entry.Stamp = stamp;
@@ -417,26 +432,17 @@ internal static unsafe class PatchEconomy_PurseCounter
         if (!entry.HasLayout) return false;
 
         EnsureCanvas();
-        var slot = entry.View ??= new Slot();
-        if (layoutDirty || slot.FontSize == 0)
+        EnsureTextures();
+        var slot = entry.View;
+        if (slot == null || !Il2CppFastRead.IsLive(slot.Root))
+            entry.View = slot = new Slot();
+        if (entry.LayoutDirty || slot.LastCoins < 0)
         {
-            ApplyLayout(slot, entry.Layout);
-            entry.LayoutDirty = false;
+            slot.Rect.anchoredPosition = new Vector2(entry.Layout.TopLeftX, -entry.Layout.TopLeftY);
+            slot.Rect.sizeDelta = new Vector2(entry.Layout.Width, entry.Layout.Height);
         }
-        if (coins != slot.LastCoins)
-        {
-            slot.Text.text = PurseCounterPolicy.FormatCoins(coins);
-            slot.LastCoins = coins;
-        }
-
-        int alphaPct = PurseCounterPolicy.QuantizeAlpha(alpha);
-        if (alphaPct != slot.LastAlphaPct)
-        {
-            float opacity = alphaPct / 100f;
-            slot.Text.color = new Color(1f, 0.89f, 0.56f, opacity);
-            slot.Outline.effectColor = new Color(0.06f, 0.04f, 0.02f, 0.88f * opacity);
-            slot.LastAlphaPct = alphaPct;
-        }
+        slot.UpdateDigits(entry.Layout, coins, PurseCounterPolicy.QuantizeAlpha(alpha));
+        entry.LayoutDirty = false;
         return true;
     }
 
@@ -502,55 +508,50 @@ internal static unsafe class PatchEconomy_PurseCounter
         return true;
     }
 
-    private static void ApplyLayout(Slot slot, in PurseCounterLayout layout)
+    private static void EnsureTextures()
     {
-        slot.Rect.anchoredPosition = new Vector2(layout.TopLeftX, -layout.TopLeftY);
-        slot.Rect.sizeDelta = new Vector2(layout.Width, layout.Height);
-        if (slot.FontSize != layout.FontSize)
-        {
-            PrewarmDigits(layout.FontSize);
-            slot.Text.fontSize = layout.FontSize;
-            slot.FontSize = layout.FontSize;
-        }
-        slot.Text.alignment = layout.AlignRight ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
-        slot.Outline.effectDistance = new Vector2(layout.OutlinePx, -layout.OutlinePx);
-    }
-
-    internal static void TryCaptureFont()
-    {
-        if (_fontFault || ModConfig.Enabled?.Value != true || Bags.Count == 0 || Il2CppFastRead.IsLive(_font)) return;
+        bool ready = true;
+        for (int i = 0; i < DigitTextures.Length; i++)
+            if (!Il2CppFastRead.IsLive(DigitTextures[i])) { ready = false; break; }
+        if (ready) return;
+        DestroyTextures();
+        const int width = PurseCounterPolicy.TextureWidth, height = PurseCounterPolicy.TextureHeight;
+        var pixels = new Color[width * height];
         try
         {
-            Font shared = HudUguiOverlay.SharedFont;
-            Font font = Il2CppFastRead.IsLive(shared) ? shared : GUI.skin?.font;
-            if (!Il2CppFastRead.IsLive(font) || !font.dynamic) return;
-            if (NativeReads.RequestCharacters == null)
-                throw new InvalidOperationException("Purse counter font prewarm binding is unavailable.");
-            if (!ReferenceEquals(_root, null)) DestroyCanvas();
-            _font = font;
+            for (int digit = 0; digit < DigitTextures.Length; digit++)
+            {
+                for (int row = 0; row < height; row++)
+                    for (int col = 0; col < width; col++)
+                        pixels[(height - 1 - row) * width + col] = PurseCounterPolicy.SampleDigitTexture(digit, col, row) switch
+                        {
+                            PixelKind.Foreground => new Color(1f, 1f, 1f, 1f),
+                            PixelKind.Shadow => new Color(0.10f, 0.07f, 0.04f, 0.78f),
+                            _ => new Color(0f, 0f, 0f, 0f)
+                        };
+                var texture = DigitTextures[digit] = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                texture.hideFlags = HideFlags.HideAndDontSave;
+                texture.wrapMode = TextureWrapMode.Clamp;
+                texture.filterMode = FilterMode.Point;
+                texture.SetPixels(pixels);
+                texture.Apply(false, true);
+            }
+            _textureGeneration++;
         }
-        catch (Exception e)
+        catch
         {
-            _fontFault = true;
-            LogOnce(nameof(TryCaptureFont), e);
+            DestroyTextures();
+            throw;
         }
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private readonly struct FontCharacters(IntPtr begin, int length)
+    private static void DestroyTextures()
     {
-        internal readonly IntPtr Begin = begin;
-        internal readonly int Length = length;
-    }
-
-    private static void PrewarmDigits(int size)
-    {
-        fixed (char* pinned = Digits)
+        for (int i = 0; i < DigitTextures.Length; i++)
         {
-            var characters = new FontCharacters((IntPtr)pinned, Digits.Length);
-            NativeReads.RequestCharacters(_font.m_CachedPtr, &characters, size, FontStyle.Normal);
+            if (Il2CppFastRead.IsLive(DigitTextures[i])) Object.Destroy(DigitTextures[i]);
+            DigitTextures[i] = null;
         }
-        GC.KeepAlive(_font);
     }
 
     private static void EnsureCanvas()
@@ -558,6 +559,11 @@ internal static unsafe class PatchEconomy_PurseCounter
         if (Il2CppFastRead.IsLive(_root)) return;
         _root = null;
         _rootShown = false;
+        foreach (var entry in Bags)
+        {
+            entry.View = null;
+            entry.LayoutDirty = true;
+        }
         var root = new GameObject("OhMyMods.PurseCounter");
         try
         {
@@ -577,18 +583,18 @@ internal static unsafe class PatchEconomy_PurseCounter
         }
     }
 
-    private static RectTransform AddRect(Transform parent, string name)
+    private static RectTransform AddRect(Transform parent, string name, out GameObject child)
     {
         var types = new Il2CppReferenceArray<Il2CppSystem.Type>(1);
         types[0] = Il2CppType.Of<RectTransform>();
-        var child = new GameObject(name, types);
+        child = new GameObject(name, types);
         try
         {
+            child.SetActive(false);
             child.hideFlags = HideFlags.HideAndDontSave;
             var rect = child.GetComponent<RectTransform>();
             rect.SetParent(parent, false);
             rect.anchorMin = rect.anchorMax = rect.pivot = TopLeft;
-            rect.anchoredPosition = Vector2.zero;
             return rect;
         }
         catch
@@ -606,9 +612,14 @@ internal static unsafe class PatchEconomy_PurseCounter
             _rootShown = false;
             return;
         }
-        if (_rootShown == shown) return;
-        _root.SetActive(shown);
-        _rootShown = shown;
+        SetActive(_root, shown, ref _rootShown);
+    }
+
+    private static void SetActive(GameObject root, bool shown, ref bool current)
+    {
+        if (current == shown || !Il2CppFastRead.IsLive(root)) return;
+        root.SetActive(shown);
+        current = shown;
     }
 
     private static void DestroySlot(BagEntry entry)
@@ -617,7 +628,7 @@ internal static unsafe class PatchEconomy_PurseCounter
         entry.View = null;
         if (slot == null) return;
         slot.SetShown(false);
-        Object.Destroy(slot.Root);
+        if (Il2CppFastRead.IsLive(slot.Root)) Object.Destroy(slot.Root);
     }
 
     private static void ClearBags()
@@ -630,28 +641,15 @@ internal static unsafe class PatchEconomy_PurseCounter
         _cameraMarshaller = null;
     }
 
-    private static void DestroyCanvas()
-    {
-        SetRootShown(false);
-        if (Il2CppFastRead.IsLive(_root)) Object.Destroy(_root);
-        _root = null;
-        foreach (var entry in Bags)
-        {
-            entry.View = null;
-            entry.LayoutDirty = true;
-        }
-    }
-
     internal static void Destroy()
     {
         try
         {
-            DestroyCanvas();
-            Bags.Clear();
-            _world = default;
-            _gameRun = null;
-            _cameraMarshaller = null;
-            _font = null;
+            ClearBags();
+            if (Il2CppFastRead.IsLive(_root)) Object.Destroy(_root);
+            _root = null;
+            _rootShown = false;
+            DestroyTextures();
         }
         catch (Exception e) { LogOnce(nameof(Destroy), e); }
     }
@@ -699,9 +697,6 @@ internal static unsafe class PatchEconomy_PurseCounter
             (delegate* unmanaged[Cdecl]<IntPtr, Vector3*, int, Vector3*, void>)UnityTimeRead.Resolve("UnityEngine.Camera::WorldToScreenPoint_Injected");
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Bounds*, void> Bounds =
             (delegate* unmanaged[Cdecl]<IntPtr, Bounds*, void>)UnityTimeRead.Resolve("UnityEngine.Renderer::get_bounds_Injected");
-        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, FontCharacters*, int, FontStyle, void> RequestCharacters =
-            (delegate* unmanaged[Cdecl]<IntPtr, FontCharacters*, int, FontStyle, void>)
-                UnityTimeRead.Resolve("UnityEngine.Font::RequestCharactersInTexture_Injected");
     }
 
     private static bool ReadOrthographic(Camera camera) => NativeReads.Orthographic != null

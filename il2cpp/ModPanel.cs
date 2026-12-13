@@ -312,9 +312,6 @@ public class ModPanel : MonoBehaviour
 #endif
 #if BIE && !ANDROID
             HudUguiOverlay.TryCaptureSkinFont();
-#if IL2CPP
-            PatchEconomy_PurseCounter.TryCaptureFont();
-#endif
             if (!HudUguiOverlay.IsActive)
 #endif
             {

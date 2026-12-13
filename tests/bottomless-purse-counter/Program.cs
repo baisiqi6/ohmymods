@@ -6,9 +6,9 @@ Action[] tests =
 [
     DisabledDoesNotCapture, CaptureApplyAndRestore, RestoreOnModDisable, PreserveIgnoredStock,
     RetryUnresolvedLayers, RepairDriftWithoutRecapture, FadeStatesAndAlpha, InactiveContextHides,
-    DesktopResolutions, ClampedEnlargedBagAndLeftBag, SplitScreen, SharedInterfaceCamera,
-    ExtremeViewport, InvalidLayout,
-    FormatExactCoinsWithoutAllocating, QuantizeAlpha
+    DigitGlyphsAndShadows, DesktopResolutions, CenteredBelowBag, RecenterOnDigitCountChange,
+    BottomEdgeFallsBackAbove, SplitScreen, SharedInterfaceCamera, ClampWhenNeitherSideFits,
+    ExtremeViewport, InvalidLayout, ExtractExactDigitsWithoutAllocating, QuantizeAlpha
 ];
 int failures = 0;
 foreach (var test in tests)
@@ -133,51 +133,95 @@ static void InactiveContextHides()
     Assert(!Visible(out float wallet, wallet: false) && wallet == 0f, "missing wallet");
 }
 
+static void DigitGlyphsAndShadows()
+{
+    var glyphs = new System.Collections.Generic.HashSet<ulong>();
+    for (int digit = 0; digit < 10; digit++)
+    {
+        ulong glyph = 0;
+        for (int row = 0; row < 8; row++)
+        {
+            for (int col = 0; col < 6; col++)
+            {
+                bool foreground = PurseCounterPolicy.IsGlyphPixel(digit, col, row);
+                var pixel = PurseCounterPolicy.SampleDigitTexture(digit, col, row);
+                if (row == 7 || col == 5) Assert(!foreground, "only the shadow extends beyond 5x7");
+                if (row == 0 || col == 0) Assert(pixel != PixelKind.Shadow, "shadow starts inside the texture");
+                if (foreground)
+                {
+                    Assert(pixel == PixelKind.Foreground, "foreground wins over shadow");
+                    glyph |= 1UL << (row * 5 + col);
+                    var lowerRight = PurseCounterPolicy.SampleDigitTexture(digit, col + 1, row + 1);
+                    Assert(lowerRight is PixelKind.Foreground or PixelKind.Shadow, "each pixel casts a diagonal shadow");
+                }
+                else
+                {
+                    bool shadow = PurseCounterPolicy.IsGlyphPixel(digit, col - 1, row - 1);
+                    Assert(pixel == (shadow ? PixelKind.Shadow : PixelKind.Transparent), "shadow is offset by one pixel");
+                }
+            }
+        }
+        Assert(glyph != 0 && glyphs.Add(glyph), $"digit {digit} has a unique, nonempty glyph");
+    }
+    Assert(!PurseCounterPolicy.IsGlyphPixel(0, 0, 0) && PurseCounterPolicy.IsGlyphPixel(0, 0, 1)
+        && !PurseCounterPolicy.IsGlyphPixel(0, 2, 3), "zero has cut corners and an open center");
+    Assert(PurseCounterPolicy.IsGlyphPixel(2, 4, 2) && !PurseCounterPolicy.IsGlyphPixel(2, 0, 2),
+        "glyph row bits run left to right");
+}
+
 static void DesktopResolutions()
 {
-    foreach (var (width, height, font) in new[]
+    foreach (var (width, height, scale) in new[]
     {
-        (1280, 720, 26), (1920, 1080, 39), (2560, 1440, 52), (3840, 2160, 58),
-        (3440, 1440, 52), (1024, 768, 21)
+        (1280, 720, 2), (1920, 1080, 3), (2560, 1440, 3), (3840, 2160, 5),
+        (3440, 1440, 3), (1024, 768, 2), (960, 1080, 2), (1920, 540, 2)
     })
     {
-        var layout = Compute(width * 0.84f, width * 0.98f, height * 0.69f, height * 0.92f,
-            0, 0, width, height, width, height, 1000);
-        Assert(layout.AlignRight && layout.FontSize == font, $"right-side label and font at {width}x{height}");
-        Assert(layout.TopLeftX + layout.Width < width * 0.84f, "left of the bag");
-        Assert(layout.TopLeftY > height * 0.08f, "label top below the bag mouth");
-        Near(height * 0.69f + (height * 0.92f - height * 0.69f) * 0.36f,
-            height - layout.TopLeftY - layout.Height * 0.5f, "lower-middle vertical anchor");
-        Inside(layout, 0, 0, width, height, width, height);
+        Assert(PurseCounterPolicy.ComputePixelScale(width, height) == scale, $"integer scale at {width}x{height}");
     }
 }
 
-static void ClampedEnlargedBagAndLeftBag()
+static void CenteredBelowBag()
 {
-    var right = Compute(1620, 1910, 550, 1090, 0, 0, 1920, 1080, 1920, 1080, int.MaxValue);
-    Assert(right.AlignRight && right.TopLeftX + right.Width < 1620f, "2x bag at right edge");
-    var left = Compute(0, 235, 900, 1080, 0, 0, 1920, 1080, 1920, 1080, 7);
-    Assert(!left.AlignRight && left.TopLeftX > 235f, "left edge bag hugs label to its right");
-    Inside(right, 0, 0, 1920, 1080, 1920, 1080);
-    Inside(left, 0, 0, 1920, 1080, 1920, 1080);
-    var sameDigits = Compute(0, 235, 900, 1080, 0, 0, 1920, 1080, 1920, 1080, 999);
-    Assert(sameDigits == left, "width is stable across one to three digits");
-    var fourDigits = Compute(0, 235, 900, 1080, 0, 0, 1920, 1080, 1920, 1080, 1000);
-    Assert(fourDigits.Width > left.Width, "width grows for four digits");
+    var layout = Compute(1620.25f, 1900.25f, 550.75f, 980.5f, 0, 0, 1920, 1080, 1920, 1080, 250);
+    Assert(!layout.PlacedAbove && layout.PixelScale == 3 && layout.DigitCount == 3, "three digits below the bag");
+    Assert(layout.TopLeftX + layout.Width / 2f == 1760f, "bag center rounded to an integer pixel");
+    Assert(551f - (1080f - layout.TopLeftY) == layout.PixelScale * 2, "gap from the rounded visible bottom");
+    Assert(layout.Width == 54f && layout.Height == 24f, "complete glyph textures at 3x");
+    Inside(layout, 0, 0, 1920, 1080, 1920, 1080);
+}
+
+static void RecenterOnDigitCountChange()
+{
+    foreach (var (coins, digits) in new[]
+    {
+        (0, 1), (9, 1), (10, 2), (99, 2), (100, 3), (999, 3), (1000, 4), (int.MaxValue, 10)
+    })
+    {
+        var layout = Compute(600, 680, 500, 580, 0, 0, 1280, 720, 1280, 720, coins);
+        Assert(layout.DigitCount == digits && layout.Width == digits * 6 * layout.PixelScale, $"width for {coins}");
+        Assert(layout.TopLeftX + layout.Width / 2f == 640f, $"recenter for {coins}");
+    }
+}
+
+static void BottomEdgeFallsBackAbove()
+{
+    var layout = Compute(460, 500, -5, 35.25f, 0, 0, 1920, 1080, 1920, 1080, 99);
+    Assert(layout.PlacedAbove && layout.TopLeftX + layout.Width / 2f == 480f, "center directly above a clipped bag");
+    Assert(1080f - layout.TopLeftY - layout.Height == 35f + layout.PixelScale * 2, "gap from the rounded visible top");
+    Inside(layout, 0, 0, 1920, 1080, 1920, 1080);
 }
 
 static void SplitScreen()
 {
-    foreach (var (x, y, w, h, bagMin, bagMax, alignRight) in new[]
+    foreach (var (x, y, w, h, bagMin, bagMax) in new[]
     {
-        (0, 0, 960, 1080, 720, 955, true),
-        (960, 0, 960, 1080, 965, 1200, false),
-        (0, 0, 1920, 540, 1700, 1915, true),
-        (0, 540, 1920, 540, 5, 220, false)
+        (0, 0, 960, 1080, 720, 955), (960, 0, 960, 1080, 965, 1200),
+        (0, 0, 1920, 540, 1700, 1915), (0, 540, 1920, 540, 5, 220)
     })
     {
         var layout = Compute(bagMin, bagMax, y + h - 160, y + h - 3, x, y, w, h, 1920, 1080, 2000);
-        Assert(layout.AlignRight == alignRight, "anchor follows the owning camera");
+        Assert(!layout.PlacedAbove && layout.PixelScale == 2, "use the owning camera for placement and scaling");
         Inside(layout, x, y, w, h, 1920, 1080);
     }
 }
@@ -196,6 +240,8 @@ static void SharedInterfaceCamera()
         Assert(shared.TryClipForBag(split, (minX + maxX) * 0.5f, (minY + maxY) * 0.5f, 1920, 1080, out var owning)
             && owning == viewport, "a shared interface camera clips to the bag's half");
         var layout = Compute(minX, maxX, minY, maxY, owning.X, owning.Y, owning.Width, owning.Height, 1920, 1080, 900);
+        Assert(layout.PixelScale == 2 && layout.PlacedAbove == (minY < viewport.Y),
+            "the split boundary controls scale and vertical fallback");
         Inside(layout, viewport.X, viewport.Y, viewport.Width, viewport.Height, 1920, 1080);
     }
     var left = new PurseCounterViewport(0, 0, 960, 1080);
@@ -205,13 +251,34 @@ static void SharedInterfaceCamera()
     Assert(target.MapPoint(450, 275, shared) == (900f, 550f), "scaled render target maps to uGUI display pixels");
 }
 
+static void ClampWhenNeitherSideFits()
+{
+    foreach (var (bagMinY, bagMaxY, above, expectedY) in new[]
+    {
+        (3, 47, true, 34f), (13, 55, false, 4f), (8, 46, true, 34f)
+    })
+    {
+        var layout = Compute(10, 25, bagMinY, bagMaxY, 0, 0, 100, 54, 1920, 1080, 9);
+        Assert(layout.PlacedAbove == above, "pick the side with more space, preferring above on ties");
+        Assert(1080f - layout.TopLeftY - layout.Height == expectedY, "clamp against the chosen edge");
+        Inside(layout, 0, 0, 100, 54, 1920, 1080);
+    }
+}
+
 static void ExtremeViewport()
 {
-    var narrow = Compute(501, 502, 61, 71, 500, 60, 7, 13, 1920, 1080, int.MaxValue);
-    Inside(narrow, 500, 60, 7, 13, 1920, 1080);
-    Assert(narrow.Width == 1f && narrow.Height == 1f, "keep a positive rect in a sub-margin viewport");
-    var clipped = Compute(2, 10, 1010, 1070, -80, 1000, 110, 120, 1920, 1080, int.MaxValue);
-    Inside(clipped, -80, 1000, 110, 120, 1920, 1080);
+    Assert(!PurseCounterPolicy.TryComputeLayout(501, 502, 61, 71, 500, 60, 7, 13, 1920, 1080, 0, out _),
+        "reject a viewport narrower and shorter than one digit");
+    Assert(!PurseCounterPolicy.TryComputeLayout(501, 502, 61, 71, 500, 60, 119, 32, 1920, 1080, int.MaxValue, out _),
+        "reject a viewport one pixel too narrow for ten digits");
+    Assert(!PurseCounterPolicy.TryComputeLayout(501, 502, 61, 71, 500.25f, 60, 12, 32, 1920, 1080, 0, out _),
+        "fractional edges leave fewer usable integer pixels");
+    var tight = Compute(501, 502, 61, 71, 500.25f, 60.25f, 12.75f, 16.75f, 1920, 1080, 0);
+    Assert(tight.TopLeftX == 501f && tight.TopLeftY == 1003f && tight.Width == 12f && tight.Height == 16f,
+        "shrink margins to fit a complete 2x glyph");
+    Inside(tight, 500.25f, 60.25f, 12.75f, 16.75f, 1920, 1080);
+    var clipped = Compute(2, 20, 1010, 1070, -80.25f, 1000.25f, 110f, 120f, 1920, 1080, 42);
+    Inside(clipped, -80.25f, 1000.25f, 110f, 120f, 1920, 1080);
 }
 
 static void InvalidLayout()
@@ -222,29 +289,54 @@ static void InvalidLayout()
     Assert(!Try(minX: float.NaN) && !Try(maxX: float.PositiveInfinity) && !Try(minY: float.NaN)
         && !Try(maxY: float.NegativeInfinity) && !Try(maxX: 100f) && !Try(maxY: 90f), "invalid bag bounds");
     Assert(!Try(x: 1400f) && !Try(y: -800f) && !Try(width: 0.5f), "no usable screen intersection");
+    Assert(!Try(x: float.MaxValue, width: float.MaxValue) && !Try(y: float.MaxValue, height: float.MaxValue),
+        "reject overflow in camera bounds");
 
     static bool Try(float minX = 100f, float maxX = 140f, float minY = 100f, float maxY = 140f,
         float x = 0f, float y = 0f, float width = 1280f, float height = 720f, int sw = 1280, int sh = 720)
         => PurseCounterPolicy.TryComputeLayout(minX, maxX, minY, maxY, x, y, width, height, sw, sh, 0, out _);
 }
 
-static void FormatExactCoinsWithoutAllocating()
+static void ExtractExactDigitsWithoutAllocating()
 {
-    var held = new string[2049];
-    for (int i = 0; i < held.Length; i++)
+    Span<byte> digits = stackalloc byte[10];
+    int[] edges = [int.MaxValue, -1, int.MinValue];
+    for (int coins = 0; coins <= 2048; coins++) CheckDigits(coins, digits);
+    foreach (int coins in edges) CheckDigits(coins, digits);
+
+    bool shortDestinationRejected = false;
+    try
     {
-        held[i] = PurseCounterPolicy.FormatCoins(i);
-        Assert(held[i] == i.ToString(CultureInfo.InvariantCulture), "exact cached digits");
+        PurseCounterPolicy.ExtractDigits(int.MaxValue, digits[..9]);
     }
-    Assert(ReferenceEquals(held[0], PurseCounterPolicy.FormatCoins(int.MinValue)), "negative counts use cached zero");
-    Assert(PurseCounterPolicy.FormatCoins(2049) == "2049", "uncached count");
-    Assert(PurseCounterPolicy.FormatCoins(int.MaxValue) == "2147483647", "largest integer");
+    catch (ArgumentException error) when (error.ParamName == "destination")
+    {
+        shortDestinationRejected = true;
+    }
+    Assert(shortDestinationRejected, "reject a destination one digit too short");
+
     long before = GC.GetAllocatedBytesForCurrentThread();
     for (int pass = 0; pass < 4; pass++)
-        for (int i = 0; i < held.Length; i++)
-            Assert(ReferenceEquals(held[i], PurseCounterPolicy.FormatCoins(i)), "cache returns the same reference");
+    {
+        for (int coins = 0; coins <= 2048; coins++) CountAndExtract(coins, digits);
+        foreach (int coins in edges) CountAndExtract(coins, digits);
+    }
     long after = GC.GetAllocatedBytesForCurrentThread();
-    Assert(after == before, "cached formatter allocates zero bytes");
+    Assert(after - before == 0, "digit counting and extraction allocate zero bytes");
+
+    static void CheckDigits(int coins, Span<byte> digits)
+    {
+        digits.Fill(byte.MaxValue);
+        string expected = Math.Max(0, coins).ToString(CultureInfo.InvariantCulture);
+        int count = PurseCounterPolicy.ExtractDigits(coins, digits);
+        Assert(count == expected.Length && count == PurseCounterPolicy.DigitCount(coins), "exact digit count");
+        for (int i = 0; i < count; i++) Assert(digits[i] == expected[i] - '0', "exact digits, most significant first");
+        if (count < digits.Length) Assert(digits[count] == byte.MaxValue, "leave the unused buffer intact");
+    }
+
+    static void CountAndExtract(int coins, Span<byte> digits) =>
+        Assert(PurseCounterPolicy.DigitCount(coins) == PurseCounterPolicy.ExtractDigits(coins, digits),
+            "count matches extracted length");
 }
 
 static void QuantizeAlpha()
@@ -266,13 +358,16 @@ static PurseCounterLayout Compute(float minX, float maxX, float minY, float maxY
 
 static void Inside(PurseCounterLayout layout, float x, float y, float w, float h, int sw, int sh)
 {
-    const float epsilon = 0.001f;
     float top = sh - layout.TopLeftY, bottom = top - layout.Height;
-    Assert(layout.TopLeftX >= Math.Max(0, x) - epsilon && layout.TopLeftX + layout.Width <= Math.Min(sw, x + w) + epsilon
-        && bottom >= Math.Max(0, y) - epsilon && top <= Math.Min(sh, y + h) + epsilon, "inside viewport and screen");
+    Assert(layout.TopLeftX >= MathF.Ceiling(MathF.Max(0, x))
+        && layout.TopLeftX + layout.Width <= MathF.Floor(MathF.Min(sw, x + w))
+        && bottom >= MathF.Ceiling(MathF.Max(0, y))
+        && top <= MathF.Floor(MathF.Min(sh, y + h)), "inside the integer viewport and screen");
+    Assert(IsInteger(layout.TopLeftX) && IsInteger(layout.TopLeftY) && IsInteger(layout.Width) && IsInteger(layout.Height),
+        "whole pixel coordinates and dimensions");
 }
 
-static void Near(float expected, float actual, string detail) => Assert(Math.Abs(expected - actual) < 0.001f, detail);
+static bool IsInteger(float value) => value == MathF.Round(value);
 
 static void Assert(bool condition, string detail)
 {

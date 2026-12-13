@@ -1,11 +1,11 @@
 using System;
-using System.Globalization;
 
 namespace KingdomEnhancedMod;
 
 internal readonly record struct PurseCounterLayout(float TopLeftX, float TopLeftY, float Width,
-    float Height, int FontSize, float OutlinePx, bool AlignRight);
+    float Height, int PixelScale, int DigitCount, bool PlacedAbove);
 
+internal enum PixelKind : byte { Transparent = 0, Shadow = 1, Foreground = 2 }
 internal enum PurseCounterSplit { None, TopBottom, LeftRight }
 
 internal readonly record struct PurseCounterViewport(float X, float Y, float Width, float Height)
@@ -48,6 +48,34 @@ internal readonly record struct PurseCounterViewport(float X, float Y, float Wid
 
 internal static class PurseCounterPolicy
 {
+    internal const int GlyphWidth = 5, GlyphHeight = 7, TextureWidth = 6, TextureHeight = 8, DigitStride = 6;
+
+    // One row per byte, top to bottom, with the leftmost pixel in bit 4.
+    private static readonly byte[] GlyphRows =
+    [
+        0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E,
+        0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E,
+        0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F,
+        0x0E, 0x11, 0x01, 0x06, 0x01, 0x11, 0x0E,
+        0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02,
+        0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E,
+        0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E,
+        0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08,
+        0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E,
+        0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C
+    ];
+
+    internal static bool IsGlyphPixel(int digit, int col, int row) =>
+        (uint)digit < 10 && (uint)col < GlyphWidth && (uint)row < GlyphHeight
+        && (GlyphRows[digit * GlyphHeight + row] & (1 << (GlyphWidth - 1 - col))) != 0;
+
+    internal static PixelKind SampleDigitTexture(int digit, int col, int row)
+    {
+        if (IsGlyphPixel(digit, col, row)) return PixelKind.Foreground;
+        return col > 0 && row > 0 && IsGlyphPixel(digit, col - 1, row - 1)
+            ? PixelKind.Shadow : PixelKind.Transparent;
+    }
+
     internal static bool ShouldShowBag(bool modEnabled, bool modPanelShown, bool worldPlaying,
         bool debugHideBags, bool bagActiveAndEnabled, bool playerActive, bool hasWallet,
         int fadeState, int hiddenFadeState, float maxSpriteAlpha, out float effectiveAlpha)
@@ -67,70 +95,72 @@ internal static class PurseCounterPolicy
     {
         layout = default;
         float camRight = camX + camWidth, camTop = camY + camHeight;
-        float bagHeight = bagMaxY - bagMinY;
-        if (!float.IsFinite(bagMinX) || !float.IsFinite(bagMaxX) || !float.IsFinite(bagMinY)
-            || !float.IsFinite(bagHeight) || bagMaxX <= bagMinX || bagHeight <= 0f
+        if (!float.IsFinite(bagMaxX - bagMinX) || !float.IsFinite(bagMaxY - bagMinY)
+            || bagMaxX <= bagMinX || bagMaxY <= bagMinY
             || !float.IsFinite(camX) || !float.IsFinite(camY) || !float.IsFinite(camRight)
             || !float.IsFinite(camTop) || camWidth <= 0f || camHeight <= 0f
             || screenWidth <= 0 || screenHeight <= 0) return false;
 
-        float scale = Math.Clamp(MathF.Min(camWidth / 1280f, camHeight / 720f), 0.70f, 2.25f);
-        int fontSize = Math.Clamp((int)MathF.Round(26f * scale), 18, 58);
-        float outlinePx = MathF.Max(1f, MathF.Round(1.5f * scale));
-        float gap = MathF.Round(10f * scale);
-        float margin = MathF.Round(8f * scale);
-        float wantedWidth = MathF.Ceiling(fontSize * (0.72f * DigitBucket(coinCount) + 0.6f));
-        float wantedHeight = MathF.Ceiling(fontSize * 1.45f);
-        if (!TryFitAxis(camX, camRight, screenWidth, margin, wantedWidth, out float left, out float right, out float width)
-            || !TryFitAxis(camY, camTop, screenHeight, margin, wantedHeight, out float bottom, out float top, out float height))
-            return false;
+        int scale = ComputePixelScale(camWidth, camHeight), digits = DigitCount(coinCount);
+        int width = digits * DigitStride * scale, height = TextureHeight * scale;
+        int gap = scale * 2, margin = scale * 2;
+        float left = MathF.Ceiling(MathF.Max(camX, 0f)), right = MathF.Floor(MathF.Min(camRight, screenWidth));
+        float bottom = MathF.Ceiling(MathF.Max(camY, 0f)), top = MathF.Floor(MathF.Min(camTop, screenHeight));
+        float availW = right - left, availH = top - bottom;
+        if (availW < width || availH < height) return false;
 
-        bool placeLeft = bagMinX - camX >= camRight - bagMaxX;
-        float x = placeLeft ? bagMinX - gap - width : bagMaxX + gap;
-        float centerY = bagMinY + bagHeight * 0.36f;
-        float y = Math.Clamp(centerY - height * 0.5f, bottom, top);
-        layout = new(Math.Clamp(x, left, right), screenHeight - (y + height), width,
-            height, fontSize, outlinePx, placeLeft);
+        float insetX = MathF.Min(margin, MathF.Floor((availW - width) * 0.5f));
+        float insetY = MathF.Min(margin, MathF.Floor((availH - height) * 0.5f));
+        float minX = left + insetX, maxX = right - insetX - width;
+        float minY = bottom + insetY, maxY = top - insetY - height;
+        float x = Math.Clamp(MathF.Round(bagMinX + (bagMaxX - bagMinX) * 0.5f - width * 0.5f), minX, maxX);
+        float belowY = MathF.Round(bagMinY) - gap - height, aboveY = MathF.Round(bagMaxY) + gap;
+        float y;
+        bool placedAbove;
+        if (belowY >= minY)
+        {
+            placedAbove = false;
+            y = Math.Clamp(belowY, minY, maxY);
+        }
+        else if (aboveY <= maxY)
+        {
+            placedAbove = true;
+            y = Math.Clamp(aboveY, minY, maxY);
+        }
+        else
+        {
+            placedAbove = top - bagMaxY >= bagMinY - bottom;
+            y = placedAbove ? maxY : minY;
+        }
+        layout = new(x, screenHeight - (y + height), width, height, scale, digits, placedAbove);
         return true;
     }
 
-    private static bool TryFitAxis(float cameraMin, float cameraMax, int screenSize, float margin,
-        float wantedSize, out float min, out float max, out float size)
+    internal static int ComputePixelScale(float camWidth, float camHeight)
     {
-        min = MathF.Max(cameraMin, 0f);
-        max = MathF.Min(cameraMax, screenSize);
-        float available = max - min;
-        size = 0f;
-        if (available < 1f) return false;
-
-        // Keep at least one pixel of usable space even in a viewport narrower than both margins.
-        float inset = MathF.Min(margin, (available - 1f) * 0.5f);
-        min += inset;
-        size = MathF.Min(wantedSize, MathF.Max(1f, available - 2f * inset));
-        max = MathF.Max(min, max - inset - size);
-        return true;
+        float norm = MathF.Min(camWidth / 1280f, camHeight / 720f);
+        return Math.Clamp((int)MathF.Round(norm * 1.7f), 2, 5);
     }
 
-    internal static int DigitBucket(int coins)
+    internal static int DigitCount(int coins)
     {
         int digits = 1;
         for (; coins >= 10; coins /= 10) digits++;
-        return Math.Max(3, digits);
+        return digits;
     }
 
-    internal static string FormatCoins(int coins) => coins <= 2048
-        ? CachedCoins.Strings[Math.Max(0, coins)] : coins.ToString(CultureInfo.InvariantCulture);
-
-    private static class CachedCoins
+    internal static int ExtractDigits(int coins, Span<byte> destination)
     {
-        internal static readonly string[] Strings = Create();
-
-        private static string[] Create()
+        int count = DigitCount(coins);
+        if (destination.Length < count)
+            throw new ArgumentException("Destination is too short for the coin count.", nameof(destination));
+        coins = Math.Max(0, coins);
+        for (int i = count - 1; i >= 0; i--)
         {
-            var strings = new string[2049];
-            for (int i = 0; i < strings.Length; i++) strings[i] = i.ToString(CultureInfo.InvariantCulture);
-            return strings;
+            destination[i] = (byte)(coins % 10);
+            coins /= 10;
         }
+        return count;
     }
 
     internal static int QuantizeAlpha(float alpha) => (int)MathF.Round(Math.Clamp(alpha, 0f, 1f) * 100f);
