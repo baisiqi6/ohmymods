@@ -70,6 +70,8 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> PopulationEnabled;
     internal static MelonPreferences_Entry<int> BeggarCampCapacity;
     internal static MelonPreferences_Entry<int> BeggarSpawnIntervalSeconds;
+    internal static MelonPreferences_Entry<bool> NonNorseWorkerSpeedEnabled;
+    internal static MelonPreferences_Entry<bool> NorsePeasantSpeedEnabled;
 
     internal static MelonPreferences_Entry<bool> MusketeerEnabled;
     internal static MelonPreferences_Entry<bool> HeavyShieldEnabled;
@@ -122,6 +124,8 @@ internal static class ModConfig
     private static Action anubisFlailChanged;
     private static Action otherArtefactChanged;
     private static Action hermesHeadwearChanged;
+    private static Action workerSpeedChanged;
+    private static Action peasantSpeedChanged;
 
     internal static void SetArtefactCallbacks(Action onAnubisFlailChanged, Action onOtherArtefactChanged)
     {
@@ -131,6 +135,12 @@ internal static class ModConfig
 
     internal static void SetHermesHeadwearCallback(Action onHermesHeadwearChanged)
         => hermesHeadwearChanged = onHermesHeadwearChanged;
+
+    internal static void SetWorkerSpeedCallbacks(Action onWorkerSpeedChanged, Action onPeasantSpeedChanged)
+    {
+        workerSpeedChanged = onWorkerSpeedChanged;
+        peasantSpeedChanged = onPeasantSpeedChanged;
+    }
 
     internal static void NotifyProfileApplied()
     {
@@ -190,6 +200,8 @@ internal static class ModConfig
         PopulationEnabled = category.CreateEntry<bool>("PopulationEnabled", false);
         BeggarCampCapacity = category.CreateEntry<int>("BeggarCampCapacity", DefaultBeggarCampCapacity);
         BeggarSpawnIntervalSeconds = category.CreateEntry<int>("BeggarSpawnIntervalSeconds", DefaultBeggarSpawnIntervalSeconds);
+        NonNorseWorkerSpeedEnabled = category.CreateEntry<bool>("NonNorseWorkerSpeedEnabled", true);
+        NorsePeasantSpeedEnabled = category.CreateEntry<bool>("NorsePeasantSpeedEnabled", true);
         MusketeerEnabled = category.CreateEntry<bool>("MusketeerEnabled", false);
         HeavyShieldEnabled = category.CreateEntry<bool>("HeavyShieldEnabled", false);
         CoinCourierEnabled = category.CreateEntry<bool>("CoinCourierEnabled", true);
@@ -665,6 +677,24 @@ internal static class ModConfig
         MelonLogger.Msg("ANDROID_POPULATION_ENABLED enabled=" + PopulationEnabled.Value);
         Save();
         return PopulationEnabled.Value;
+    }
+
+    internal static void ToggleNonNorseWorkerSpeed()
+    {
+        NonNorseWorkerSpeedEnabled.Value = !NonNorseWorkerSpeedEnabled.Value;
+        MelonLogger.Msg("ANDROID_POPULATION_NON_NORSE_WORKER_SPEED enabled=" + NonNorseWorkerSpeedEnabled.Value);
+        Save();
+        try { workerSpeedChanged?.Invoke(); }
+        catch (Exception error) { MelonLogger.Warning("ANDROID_POPULATION_NON_NORSE_WORKER_SPEED refresh failed: " + error.Message); }
+    }
+
+    internal static void ToggleNorsePeasantSpeed()
+    {
+        NorsePeasantSpeedEnabled.Value = !NorsePeasantSpeedEnabled.Value;
+        MelonLogger.Msg("ANDROID_POPULATION_NORSE_PEASANT_SPEED enabled=" + NorsePeasantSpeedEnabled.Value);
+        Save();
+        try { peasantSpeedChanged?.Invoke(); }
+        catch (Exception error) { MelonLogger.Warning("ANDROID_POPULATION_NORSE_PEASANT_SPEED refresh failed: " + error.Message); }
     }
 
     // 容量档位 1→2→…→20→1。只影响后续补员，不删除已有乞丐，不做运行期 clamp/重写。

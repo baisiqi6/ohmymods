@@ -117,17 +117,27 @@ namespace Il2Cpp
     }
 }
 
+namespace KingdomEnhancedMod
+{
+    internal static class WorldConfigProfiles
+    {
+        internal static bool IsGreeceActive { get; set; }
+    }
+}
+
 namespace OhMyMods.AndroidProbe
 {
     internal sealed class MobileModPanel
     {
         internal readonly List<(string Title, string Value, string Help, Action Tap)> Steps = new();
+        internal readonly List<string> QuantityTitles = new();
 
         internal void Step(string title, string value, string help, Action tap)
             => Steps.Add((title, value, help, tap));
 
         internal void Toggle(string title, bool value, string help, Action tap) { }
-        internal void Quantity(string title, int value, string help, Action decrement, Action increment) { }
+        internal void Quantity(string title, int value, string help, Action decrement, Action increment)
+            => QuantityTitles.Add(title);
     }
 
     internal static class ProbeTicker

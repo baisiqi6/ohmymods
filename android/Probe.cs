@@ -34,6 +34,9 @@ public sealed class Probe : MelonMod
 #endif
    static () => KingdomEnhancedMod.PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged(null, EventArgs.Empty));
   KingdomEnhancedMod.ModConfig.SetHermesHeadwearCallback(KingdomEnhancedMod.PatchDivine_HermesHeadwear.OnSettingsChanged);
+  KingdomEnhancedMod.ModConfig.SetWorkerSpeedCallbacks(
+   KingdomEnhancedMod.PatchRoles_WorkerSpeedCombat.RefreshAllWorkerSpeeds,
+   KingdomEnhancedMod.PatchRoles_WorkerSpeedCombat.RefreshAllPeasantSpeeds);
   KingdomEnhancedMod.WorldEntityRegistry.Install();
   KingdomEnhancedMod.PatchEconomy_TaxCollection.Install();
   KingdomEnhancedMod.CombatTargetLife.Initialize();
@@ -66,7 +69,7 @@ public sealed class Probe : MelonMod
 #if KTC_GAME_248 || KTC_GAME_250
    + ",egypt_javelin,egypt_knight_squad"
 #endif
-   + ",role_scale_panel"
+   + ",role_scale_panel,worker_speed_combat,catapult_barrel_relocate"
   );
   LoggerInstance.Msg("ANDROID_REGISTRATION autoPatchDisabled="+MelonAssembly.HarmonyDontPatchAll);
   if(!MelonAssembly.HarmonyDontPatchAll)throw new InvalidOperationException("Android assembly must disable automatic patch scanning");
@@ -320,6 +323,7 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.HeroArcherVisuals.Sync("android-late");
   KingdomEnhancedMod.MusketeerVisuals.Sync();
   KingdomEnhancedMod.MusketeerGunVisuals.Sync();
+  try { KingdomEnhancedMod.PatchRoles_WorkerSpeedCombat.TickLate(); } catch { }
  }
  public override void OnDeinitializeMelon()
  {
@@ -333,6 +337,7 @@ public sealed class Probe : MelonMod
   try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { }
   // Clear platform callbacks, roster caches and transient fleet/mailbox/tax state.
   KingdomEnhancedMod.ModConfig.SetHermesHeadwearCallback(null);
+  KingdomEnhancedMod.ModConfig.SetWorkerSpeedCallbacks(null, null);
   try { KingdomEnhancedMod.HermesHeadwearVisuals.ClearAll(); } catch { }
   try { KingdomEnhancedMod.SamuraiDashVisuals.ClearAll(); } catch { }
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = null;

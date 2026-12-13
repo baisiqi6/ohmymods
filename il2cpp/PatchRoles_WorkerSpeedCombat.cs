@@ -1,7 +1,11 @@
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
 using System;
 using System.Collections.Generic;
+#if ANDROID
+using Il2CppCoatsink.Common;
+#else
 using Coatsink.Common;
+#endif
 using HarmonyLib;
 using UnityEngine;
 
