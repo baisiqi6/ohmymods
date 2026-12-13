@@ -10,13 +10,14 @@ internal sealed class Fixture
     internal World World;
     internal Kingdom Kingdom;
 
-    internal Fixture()
+    internal Fixture(bool createCat = true)
     {
         foreach (var field in typeof(FarmCatMovement).GetFields(BindingFlags.Static | BindingFlags.NonPublic))
         {
             if (field.GetValue(null) is IDictionary dictionary) dictionary.Clear();
             else if (!field.IsLiteral) field.SetValue(null, field.FieldType.IsValueType ? Activator.CreateInstance(field.FieldType) : null);
         }
+        HarmonyLib.Harmony.Patches.Clear();
 
         Time.time = 100;
         Time.timeScale = 1;
@@ -37,8 +38,11 @@ internal sealed class Fixture
         Farm = new GameObject().AddComponent<Farmhouse>();
         Farm.transform.parent = World.gameLayer;
         Scene.Farms.Add(Farm);
-        Cat = MakeCat(Farm, 0, World.gameLayer);
-        Scene.Cats.Add(Cat);
+        if (createCat)
+        {
+            Cat = MakeCat(Farm, 0, World.gameLayer);
+            Scene.Cats.Add(Cat);
+        }
     }
 
     internal static Cat MakeCat(Farmhouse farm, float x, Transform layer)
@@ -125,6 +129,40 @@ internal static class Program
 
     static void Main()
     {
+        Test("Goal hooks install on first supported bind and uninstall when no bound cat remains", _ =>
+        {
+            var f = new Fixture(createCat: false);
+            var patches = HarmonyLib.Harmony.Patches;
+            FarmCatMovement.Tick();
+            Eq(0, patches.Count, "world with no cat installs nothing");
+            var cat = Fixture.MakeCat(null, 0, f.World.gameLayer);
+            Eq(1, Fixture.Tracked("Lives"), "unbound cat known to the lifecycle");
+            Eq(0, patches.Count, "cat with no farm installs nothing");
+            cat.domesticated = true;
+            cat.farmHouse = f.Farm;
+            BiomeHolder.Inst.BiomeIndex = BiomeHolder.NorselandsBiomeIndex;
+            FarmCatMovement.Bound(cat);
+            Eq(0, patches.Count, "unsupported biome installs nothing");
+            BiomeHolder.Inst.BiomeIndex = BiomeHolder.GreeceBiomeIndex;
+            FarmCatMovement.Bound(cat);
+            Eq(1, Fixture.Tracked("ByMover"), "supported farm registers the mover");
+            Eq(2, patches.Count, "both overloads patched on binding");
+            Eq(typeof(float), patches[0].Original.GetParameters()[0].ParameterType, "position overload");
+            Eq(typeof(GameObject), patches[1].Original.GetParameters()[0].ParameterType, "object overload");
+            Check(patches.All(p => p.Id == "OhMyMods.FarmCatGoals" && p.Prefix.Name == "Prefix"), "dedicated Harmony owner and prefixes");
+            Check(patches.All(p => !p.Prefix.DeclaringType.IsDefined(typeof(HarmonyLib.HarmonyPatch), false)), "patch classes are absent from startup discovery");
+            FarmCatMovement.Disabled(cat);
+            Eq(0, patches.Count, "disabling last bound cat uninstalls goal hooks");
+            VerifyUntrackedGoals();
+            FarmCatMovement.Enabled(cat, true);
+            Eq(2, patches.Count, "rebind reinstalls both goal hooks");
+            cat.farmHouse = null;
+            cat.mover.SetGoal(10f, 1f);
+            Eq(0, Fixture.Tracked("ByMover"), "detaching farm inside SetGoal unbinds mover");
+            Eq(2, patches.Count, "unbinding inside SetGoal defers unpatch until outside goal hook");
+            FarmCatMovement.Tick();
+            Eq(0, patches.Count, "next Tick uninstalls deferred goal hooks");
+        });
         Test("Position is clamped before native commits the goal, with original speed", f =>
         {
             f.Cat.mover.SetGoal(10, 1.7f);
@@ -366,26 +404,7 @@ internal static class Program
             Eq(0, Fixture.Tracked("Lives"), "disabled life removed");
             Eq(0, Fixture.Tracked("ByMover"), "disabled mover removed");
         });
-        Test("Untracked movers have zero managed allocations and never read world context", f =>
-        {
-            var mover = new GameObject().AddComponent<Mover>();
-            var target = new GameObject();
-            float x = 100;
-            Coatsink.Common.Wait wait = null;
-            Mover_PositionGoal_FarmCat_Patch.Prefix(mover, ref x);
-            Mover_ObjectGoal_FarmCat_Patch.Prefix(mover, target, 3, 0, Mover.OffsetMode.Strict, ref wait);
-            int reads = BiomeHolder.Inst.Reads;
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            bool ranNative = true;
-            for (int i = 0; i < 10_000; i++)
-            {
-                ranNative &= Mover_PositionGoal_FarmCat_Patch.Prefix(mover, ref x);
-                ranNative &= Mover_ObjectGoal_FarmCat_Patch.Prefix(mover, target, 3, 0, Mover.OffsetMode.Strict, ref wait);
-            }
-            Eq(0L, GC.GetAllocatedBytesForCurrentThread() - before, "allocation-free bypass");
-            Check(ranNative && x == 100, "untracked inputs unchanged");
-            Eq(reads, BiomeHolder.Inst.Reads, "no world reads");
-        });
+        Test("Untracked movers have zero managed allocations and never read world context", _ => VerifyUntrackedGoals());
         Test("Steady bound patrol allocates nothing and reuses component bindings", f =>
         {
             f.Cat.mover.SetGoal(3, 1f);
@@ -406,5 +425,48 @@ internal static class Program
         });
         Console.WriteLine($"RESULT {passed} passed, {failed} failed");
         Environment.ExitCode = failed == 0 ? 0 : 1;
+    }
+
+    private static void VerifyUntrackedGoals()
+    {
+        var mover = new GameObject().AddComponent<Mover>();
+        var target = new GameObject();
+        float x = 100;
+        Coatsink.Common.Wait wait = null;
+        Mover_PositionGoal_FarmCat_Patch.Prefix(mover, ref x);
+        Mover_ObjectGoal_FarmCat_Patch.Prefix(mover, target, 3, 0, Mover.OffsetMode.Strict, ref wait);
+        int reads = BiomeHolder.Inst.Reads;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        bool ranNative = true;
+        for (int i = 0; i < 10_000; i++)
+        {
+            ranNative &= Mover_PositionGoal_FarmCat_Patch.Prefix(mover, ref x);
+            ranNative &= Mover_ObjectGoal_FarmCat_Patch.Prefix(mover, target, 3, 0, Mover.OffsetMode.Strict, ref wait);
+        }
+        Eq(0L, GC.GetAllocatedBytesForCurrentThread() - before, "allocation-free bypass");
+        Check(ranNative && x == 100 && wait == null, "untracked inputs unchanged");
+        Eq(reads, BiomeHolder.Inst.Reads, "no world reads");
+    }
+}
+
+namespace HarmonyLib
+{
+    internal sealed class HarmonyMethod(Type type, string name)
+    {
+        internal readonly MethodInfo Method = type.GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic);
+    }
+
+    internal sealed class Harmony(string id)
+    {
+        internal static readonly List<(string Id, MethodBase Original, MethodInfo Prefix)> Patches = new();
+
+        internal void Patch(MethodBase original, HarmonyMethod prefix)
+        {
+            ArgumentNullException.ThrowIfNull(original);
+            ArgumentNullException.ThrowIfNull(prefix.Method);
+            Patches.Add((id, original, prefix.Method));
+        }
+
+        internal void UnpatchSelf() => Patches.RemoveAll(p => p.Id == id);
     }
 }

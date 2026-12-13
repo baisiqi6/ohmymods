@@ -14,6 +14,7 @@ namespace MusketeerRuntimeTests
         {
             Case.Run("apply writes absolute 2x cadence, clones the SO, boosts range", ApplyPackage);
             Case.Run("apply is idempotent (no double scaling)", ApplyIdempotent);
+            Case.Run("an armed musketeer reconciles once per tick", ReconcileOncePerTick);
             Case.Run("enemy scanner keeps its native threats (ShouldFlee preserved)", NativeThreatsPreserved);
             Case.Run("shoot-decision reselects a ground foe instead of a flyer", GroundReselection);
             Case.Run("wildlife filter restore retries when the setter throws", WildlifeFilterRetry);
@@ -82,6 +83,28 @@ namespace MusketeerRuntimeTests
                 "interval never scales twice");
             Check.True(archer._arrowAttack.Pointer == clone.Pointer, "clone reused, never re-cloned");
             Check.Near(1.3333333d, archer.shootCooldownTime, 1e-4d, "cooldown stays at the planned write");
+        }
+
+        private static void ReconcileOncePerTick()
+        {
+            Archer archer = PrepareArcher();
+            var sprites = new Sprite[MusketeerAtlas.FrameCount];
+            for (int i = 0; i < sprites.Length; i++) sprites[i] = new Sprite();
+            MusketeerVisuals.SetAtlasForTests(sprites);
+            ArrowAttack baseAttack = archer._arrowAttack;
+            MusketeerRuntime.Tick();
+            ArrowAttack clone = archer._arrowAttack;
+            Time.frameCount++;
+            MusketeerRuntime.Tick();
+            Check.True(MusketeerVisuals.HasVisual(archer), "visual already installed");
+
+            archer._arrowAttack = archer.ActiveArrowAttack = baseAttack;
+            int before = archer.gameObject.IdReads;
+            Time.frameCount++;
+            MusketeerRuntime.Tick();
+            // One read each for active identity, HasVisual, roster lookup and slot eviction.
+            Check.Equal(4, archer.gameObject.IdReads - before, "one visual reconciliation with the ordinary identity checks");
+            Check.True(archer._arrowAttack == clone && archer.ActiveArrowAttack == clone, "native reset repaired");
         }
 
         private static void NativeThreatsPreserved()

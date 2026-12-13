@@ -63,8 +63,6 @@ public static class PatchWorld_FarmCats
         var harmony = new HarmonyLib.Harmony("OhMyMods.Android.FarmCatGoals");
         try
         {
-            harmony.CreateClassProcessor(typeof(Mover_PositionGoal_FarmCat_Patch)).Patch();
-            harmony.CreateClassProcessor(typeof(Mover_ObjectGoal_FarmCat_Patch)).Patch();
             harmony.CreateClassProcessor(typeof(Cat_ShouldFlee_FarmCat_Patch)).Patch();
             harmony.CreateClassProcessor(typeof(Cat_SavedState_FarmCats_Patch)).Patch();
             harmony.CreateClassProcessor(typeof(Cat_ApplyData_FarmMovement_Patch)).Patch();

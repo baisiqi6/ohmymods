@@ -58,7 +58,7 @@ internal static class Program
 
     private static void Main()
     {
-        // Cache-sensitive cold start first: everything after it assumes a populated whitelist cache.
+        // Cold start also loads the shared sprite fixture for the remaining cases.
         Test("cold start: no scan before demand, failed scan retried at most every 30s, cache reused afterwards", CatalogBootstrap);
         Test("codes 0..43 map to the exact 30 world + 14 party whitelist, index 6 and lookalikes never elected", WhitelistMapping);
         Test("choice -1 preserves the native look and needs no resources", PreserveChoiceReleasesOwnedVisual);
@@ -772,6 +772,9 @@ internal static class Program
     {
         Sprite missing = SpritesNamed("troll_masks_party_3")[0];
         missing.Destroyed = true; // Unity: the referenced asset was unloaded
+        Sprite stillMissing = SpritesNamed("troll_masks_party_4")[0];
+        Sprite otherMissing = SpritesNamed("troll_masks_party_5")[0];
+        stillMissing.Destroyed = otherMissing.Destroyed = true;
         FriendlyTroll troll = NewTroll(mask: true);
         int writes = troll._mask.EnabledWrites;
         int loads = Resources.AssetScanCalls;
@@ -797,6 +800,26 @@ internal static class Program
         Check(ReferenceEquals(replacement, ChildOf(troll).sprite), "the refreshed sprite instance is used");
         Eq("troll_masks_party_3", ChildOf(troll).sprite.name, "the originally chosen resource is kept");
         Eq(writes + 1, troll._mask.EnabledWrites, "hide happens only for a real visual");
+
+        Check(!HermesHeadwearVisuals.Apply(other, 41), "second scan confirms the other missing choice");
+        for (int i = 0; i < 3; i++)
+        {
+            Time.time += 30f;
+            Check(!HermesHeadwearVisuals.Apply(other, 41), "confirmed miss stays unavailable");
+            Check(!HermesHeadwearVisuals.Apply(other, 42), "other misses share the exhausted budget");
+            Eq(loads + 2, Resources.AssetScanCalls, "no scans after the two attempts");
+        }
+
+        Resources.All[Resources.All.IndexOf(stillMissing)] = new Sprite("troll_masks_party_4");
+        Resources.All[Resources.All.IndexOf(otherMissing)] = new Sprite("troll_masks_party_5");
+        HermesHeadwearVisuals.ClearAll();
+        Check(HermesHeadwearVisuals.Apply(other, 41), "ClearAll allows a previously missing choice to recover");
+        Eq(loads + 3, Resources.AssetScanCalls, "ClearAll opens a fresh scan budget");
+
+        replacement.Destroyed = true;
+        Resources.All[Resources.All.IndexOf(replacement)] = new Sprite("troll_masks_party_3");
+        Check(HermesHeadwearVisuals.Apply(troll, 40), "a cached sprite unload opens a fresh scan budget");
+        Eq(loads + 4, Resources.AssetScanCalls, "destroyed cached sprite is resolved immediately");
     }
 
     private static void InvalidAndInactiveInputs()

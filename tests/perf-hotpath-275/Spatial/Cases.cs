@@ -14,10 +14,45 @@ public static class SpatialCases
     {
         CoreDifferential();
         ScopeAndOverlays();
+        EmptyPassAndMovingTargets();
         GatesAndFallback();
         LootDifferential();
         Attributes();
         Console.WriteLine("  Spatial differential: 800 target scenarios, 550 loot scenarios");
+    }
+
+    private static void EmptyPassAndMovingTargets()
+    {
+        var cache = Cache();
+        var list = cache._trollPriorityTargets;
+        var first = list[0];
+        var second = list[1];
+        var channel = Patch.PriorityTargetChannel;
+        var used = typeof(Patch).GetField("_usedChannel", Check.Static)!;
+        Array entries = null;
+        InPass(() =>
+        {
+            Check.Equal(true, PriorityQuery(cache).Native, "initial warmup");
+            Check.Equal(first, PriorityQuery(cache).Item, "first pass uses the original positions");
+            entries = Field<Array>(channel.Index, "_entries");
+        });
+        int version = list._version;
+        InPass(() =>
+        {
+            Check.Equal(false, (bool)used.GetValue(null), "empty pass never touches a channel");
+            second.transform.position = (0.5f, 0);
+        });
+        Check.Equal(version, list._version, "movement alone does not change registration version");
+        InPass(() =>
+        {
+            Check.Equal(true, PriorityQuery(cache).Native, "warmup after an empty pass");
+            Check.Equal(true, (bool)used.GetValue(null), "warmup requires pass cleanup");
+            Check.Equal(second, PriorityQuery(cache).Item, "rebuild reads the moved unit's new X");
+            Check.Equal(entries, Field<Array>(channel.Index, "_entries"), "rebuild reuses entry storage");
+            second.Destroyed = true;
+            Check.Equal(first, PriorityQuery(cache).Item, "same-pass destruction falls back to the live target");
+        });
+        Check.Equal(false, (bool)used.GetValue(null), "outer finalizer clears channel marker");
     }
 
     private static void CoreDifferential()

@@ -1130,6 +1130,7 @@ internal static class PatchDivine_HermesHeadwear
         if (world != _worldPointer)
         {
             _worldPointer = world;
+            HermesHeadwearVisuals.ResetCatalog();
             bool anyInCurrentWorld = false;
             foreach (TrollState candidate in States.Values)
             {

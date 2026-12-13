@@ -246,15 +246,13 @@ internal static class PatchDiag_FrameWatch
                 int gc0 = consecutive ? Math.Max(0, gen0 - _sampleGen0) : 0;
                 int gc1 = consecutive ? Math.Max(0, gen1 - _sampleGen1) : 0;
                 if (!consecutive) boehmDelta = 0;
-                bool sampled = Window.Finish(frame, dt, clrDelta, boehmDelta, gc0, gc1, out var timing, out bool slow);
+                bool sampled = Window.Finish(frame, dt, clrDelta, boehmDelta, gc0, gc1, out _);
                 bool activeNow = TimeScale() > 0f && !ModPanel.IsShown;
                 SyncBoehmPauseState(activeNow);
                 _sampleFrame = frame;
                 _sampleClr = clr;
                 _sampleGen0 = gen0;
                 _sampleGen1 = gen1;
-                if (sampled && slow)
-                    LogSlow(frame - 1, dt, timing, clrDelta, boehmDelta, gc0, gc1);
                 if (sampled && Window.Ready) LogSummary();
                 _fixedStepActive = activeNow && _summaries < MaxSummaries;
                 _probeActive = _fixedStepActive && detailedProbe;
@@ -376,7 +374,13 @@ internal static class PatchDiag_FrameWatch
         if (_moverCensuses < MaxMoverCensuses && Window.Bucket(FrameWatchBucket.MoverUpd).Calls > 500L * Window.Frames)
             _moverCensusRequested = true;
         _summaries++;
-        Window.Reset();
+        try
+        {
+            // Slow lines are emitted together in descending frame time for this window.
+            foreach (ref readonly var slow in Window.SlowFrames)
+                LogSlow(slow.Frame, slow.Seconds, slow.Timing, slow.ClrBytes, slow.BoehmDelta, slow.Gc0, slow.Gc1);
+        }
+        finally { Window.Reset(); }
         var log = KingdomEnhancedPlugin.Instance?.LogSource;
         log?.LogInfo(line);
         log?.LogInfo(mod);
@@ -509,6 +513,14 @@ internal struct FrameWatchTiming
     internal long Update, LateUpdate, Gui, Bank, Periodic, LongestPeriodic;
     internal string PeriodicTag;
     internal long Total => Update + LateUpdate + Gui + Bank + Periodic;
+}
+
+internal struct FrameWatchSlowFrame
+{
+    internal int Frame, Gc0, Gc1;
+    internal float Seconds;
+    internal FrameWatchTiming Timing;
+    internal long ClrBytes, BoehmDelta;
 }
 
 internal struct FrameWatchScaleLateStats
@@ -671,7 +683,9 @@ internal sealed class FrameWatchWindow
     // Unity can run another behaviour's Update before ModPanel.Update. Two
     // slots let that work enter the current frame before Tick closes its predecessor.
     private readonly Frame[] _pending = new Frame[2];
-    private int _slowLines;
+    private readonly FrameWatchSlowFrame[] _slowFrames = new FrameWatchSlowFrame[SlowLimit];
+    private int _slowCount;
+    internal ReadOnlySpan<FrameWatchSlowFrame> SlowFrames => _slowFrames.AsSpan(0, _slowCount);
     internal int Frames, Gc0, Gc1, BoehmDrops;
     internal long ModTicks, ModMax, ClrBytes, BoehmBytes;
     internal long FixedSteps;
@@ -770,11 +784,10 @@ internal sealed class FrameWatchWindow
     }
 
     internal bool Finish(int frame, float dt, long clr, long boehmDelta, int gc0, int gc1,
-        out FrameWatchTiming timing, out bool slow)
+        out FrameWatchTiming timing)
     {
         ref Frame previous = ref _pending[(frame - 1) & 1];
         timing = default;
-        slow = false;
         if (previous.Number != frame - 1 || !previous.Active)
         {
             DiscardBucketInterval();
@@ -810,9 +823,27 @@ internal sealed class FrameWatchWindow
         else BoehmBytes += boehmDelta;
         Gc0 += Math.Max(0, gc0);
         Gc1 += Math.Max(0, gc1);
-        slow = dt * 1000f >= 24f && _slowLines < SlowLimit;
-        if (slow) _slowLines++;
+        if (dt * 1000f >= 24f) KeepSlowFrame(frame - 1, dt, timing, clr, boehmDelta, gc0, gc1);
         return true;
+    }
+
+    private void KeepSlowFrame(int frame, float dt, in FrameWatchTiming timing, long clr, long boehmDelta,
+        int gc0, int gc1)
+    {
+        if (_slowCount == SlowLimit && dt <= _slowFrames[SlowLimit - 1].Seconds) return;
+
+        int index = Math.Min(_slowCount, SlowLimit - 1);
+        while (index > 0 && dt > _slowFrames[index - 1].Seconds)
+        {
+            _slowFrames[index] = _slowFrames[index - 1];
+            index--;
+        }
+        _slowFrames[index] = new FrameWatchSlowFrame
+        {
+            Frame = frame, Seconds = dt, Timing = timing, ClrBytes = clr, BoehmDelta = boehmDelta,
+            Gc0 = gc0, Gc1 = gc1
+        };
+        if (_slowCount < SlowLimit) _slowCount++;
     }
 
     internal (float P99, double Low1) Percentiles()
@@ -829,7 +860,9 @@ internal sealed class FrameWatchWindow
 
     internal void Reset()
     {
-        Frames = Gc0 = Gc1 = BoehmDrops = _slowLines = 0;
+        Frames = Gc0 = Gc1 = BoehmDrops = 0;
+        Array.Clear(_slowFrames, 0, _slowCount);
+        _slowCount = 0;
         ModTicks = ModMax = ClrBytes = BoehmBytes = 0;
         FixedSteps = 0;
         ScaleLate = default;

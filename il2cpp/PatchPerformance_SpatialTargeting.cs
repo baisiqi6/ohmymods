@@ -116,6 +116,7 @@ internal static class Spatial1DIndex
 internal static class PatchPerformance_SpatialTargeting
 {
     private static int _activePassDepth;
+    private static bool _usedChannel;
     private static bool _logged;
     internal static readonly Channel<Damageable> PriorityTargetChannel = new(true);
     internal static readonly Channel<Damageable> LowPriorityTargetChannel = new(true);
@@ -129,9 +130,6 @@ internal static class PatchPerformance_SpatialTargeting
         [HarmonyPrefix]
         internal static void Prefix(out bool __state)
         {
-#if !ANDROID && BIE
-            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Spatial);
-#endif
             // State pairs this invocation with its Finalizer.
             _activePassDepth++;
             __state = true;
@@ -140,11 +138,10 @@ internal static class PatchPerformance_SpatialTargeting
         [HarmonyFinalizer]
         internal static Exception Finalizer(Exception __exception, bool __state)
         {
-#if !ANDROID && BIE
-            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Spatial);
-#endif
-            if (__state && --_activePassDepth == 0)
+            if (__state && --_activePassDepth == 0 && _usedChannel)
             {
+                _usedChannel = false;
+                // Positions can change without a list mutation. Keep the buffers, clear the snapshot.
                 PriorityTargetChannel.EndPass();
                 LowPriorityTargetChannel.EndPass();
                 DroppableChannel.EndPass();
@@ -194,8 +191,12 @@ internal static class PatchPerformance_SpatialTargeting
             _valid && _ownerPointer == owner.Pointer && _listPointer == list.Pointer
             && _trackedVersion == list.Version && _trackedCount == list.Count;
 
-        internal bool WantsQuery() =>
-            !_disabledForPass && !_querying && _passQueries++ >= WarmupQueriesBeforeBuild;
+        internal bool WantsQuery()
+        {
+            if (_disabledForPass || _querying) return false;
+            _usedChannel = true; // Warmup itself changes per-pass state.
+            return _passQueries++ >= WarmupQueriesBeforeBuild;
+        }
 
         internal bool TryOpen(Il2CppObjectBase owner, Il2CppSystem.Collections.Generic.List<T> list,
             int baseCountLimit = int.MaxValue)
@@ -222,24 +223,17 @@ internal static class PatchPerformance_SpatialTargeting
                 _listPointer = snapshot.Pointer;
                 int baseEnd = _trackMutations && baseCountLimit >= 0 && baseCountLimit < snapshot.Count
                     ? baseCountLimit : snapshot.Count;
-#if IL2CPP
-                // For reference types the interop array indexer dereferences the
-                // slot and wraps the object. Unlike List<T>.get_Item, it doesn't invoke IL2CPP.
-                var items = list._items;
-                if (ReferenceEquals(items, null) || items.Length < snapshot.Count) return false;
-#endif
                 _querying = true;
                 try
                 {
                     Index.Reserve(baseEnd);
                     for (int i = 0; i < snapshot.Count; i++)
                     {
+                        T item = list[i];
 #if IL2CPP
-                        T item = items[i];
                         if (!Il2CppFastRead.IsLive(item)) continue;
                         float x = Il2CppFastRead.ComponentPosition(item).x;
 #else
-                        T item = list[i];
                         if (item == null) continue;
                         float x = item.transform.position.x;
 #endif
@@ -395,9 +389,6 @@ internal static class PatchPerformance_SpatialTargeting
         [HarmonyPriority(Priority.High)]
         internal static void Prefix(TargetCacher __instance)
         {
-#if !ANDROID && BIE
-            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Spatial);
-#endif
             _baseCountBeforeInject = int.MaxValue;
             _versionBeforeInject = 0;
             _preInjectListPointer = IntPtr.Zero;
@@ -418,9 +409,6 @@ internal static class PatchPerformance_SpatialTargeting
         [HarmonyFinalizer]
         internal static Exception Finalizer(Exception __exception)
         {
-#if !ANDROID && BIE
-            using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Spatial);
-#endif
             _baseCountBeforeInject = int.MaxValue;
             _versionBeforeInject = 0;
             _preInjectListPointer = IntPtr.Zero;
@@ -452,15 +440,15 @@ internal static class PatchPerformance_SpatialTargeting
         TargetCacher.SearchConditionDelegate condition, TargetCacher.SearchConditionDelegate ignore,
         bool low, ref Damageable result)
     {
+        if (!Active) return true;
 #if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Spatial);
 #endif
         var channel = low ? LowPriorityTargetChannel : PriorityTargetChannel;
         try
         {
-            var list = Active && !ReferenceEquals(cache, null) ? TargetList(cache, low) : null;
+            var list = !ReferenceEquals(cache, null) ? TargetList(cache, low) : null;
             int baseCountLimit = low ? int.MaxValue : PriorityQueryPreInject.ConsumeBaseCountLimit(list);
-            if (!Active) return true;
             if (range <= 0f || float.IsNaN(pos) || float.IsNaN(range))
             {
                 result = null;
@@ -561,13 +549,13 @@ internal static class PatchPerformance_SpatialTargeting
         [HarmonyPrefix]
         internal static bool Prefix(Troll __instance, ref bool __result)
         {
+            if (!Active) return true;
 #if !ANDROID && BIE
             using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Spatial);
 #endif
             var channel = DroppableChannel;
             try
             {
-                if (!Active) return true;
                 var behaviour = __instance._behaviour;
 #if IL2CPP
                 var managers = Il2CppFastRead.ManagersInst();
