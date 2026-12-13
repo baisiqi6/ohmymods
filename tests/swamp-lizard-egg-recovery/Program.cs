@@ -16,7 +16,57 @@ internal static class Program
         CheckReceipts();
         CheckRecovery();
         CheckConstants();
+        CheckSkeletonHorse();
         Console.WriteLine($"PASS swamp-lizard-egg-recovery ({_assertions} assertions)");
+    }
+
+    private static void CheckSkeletonHorse()
+    {
+        Equal(45, SkeletonHorseSteedTypeId, "SkeletonHorse type");
+        Equal(3, SkeletonHorseGemPrice, "SkeletonHorse gem price");
+        Equal("SteedSpawnTrigger", SkeletonHorseTriggerName, "SkeletonHorse trigger");
+        Equal(true, ShouldUpdateSkeletonHorsePrice(true, 0), "zero gem price needs initialization");
+        Equal(false, ShouldUpdateSkeletonHorsePrice(true, 3), "initialized gem price is preserved");
+        Equal(false, ShouldUpdateSkeletonHorsePrice(false, 0), "zero coin price is preserved");
+        Equal(false, ShouldUpdateSkeletonHorsePrice(false, 10), "unlocked coin price is preserved");
+        Equal(true, IsSkeletonHorseFacilityName("Steed_SkeletonHorse_Egypt"), "exact facility name");
+        Equal(true, IsSkeletonHorseFacilityName(" Steed_SkeletonHorse_Egypt (Clone) "), "clone facility name");
+        Equal(true, IsSkeletonHorseFacilityName(@"Prefabs\Egypt\Steed_SkeletonHorse_Egypt"), "persistent path leaf");
+        Equal(false, IsSkeletonHorseFacilityName("steed_skeletonhorse_egypt"), "facility name is case-sensitive");
+        Equal(false, IsSkeletonHorseFacilityName("Steed_SkeletonHorse_Egypt_Completed"), "different facility suffix");
+        Equal(false, IsSkeletonHorseFacilityName(null), "missing facility name");
+
+        string runtimeSource = System.IO.File.ReadAllText(ResolveSourcePath("il2cpp", "PatchRide_CrossWorldMountSavePersistence.cs"));
+        int start = runtimeSource.IndexOf("private static void InitializeSkeletonHorseFacility", StringComparison.Ordinal);
+        int end = start >= 0 ? runtimeSource.IndexOf("private static Transform FindTransformByName", start, StringComparison.Ordinal) : -1;
+        Equal(true, start >= 0 && end > start, "SkeletonHorse initializer located");
+        string body = runtimeSource.Substring(start, end - start);
+        Equal(false, body.Contains("SetActive(true)", StringComparison.Ordinal),
+            "SteedSpawnTrigger must never be activated before gem payment");
+        Equal(true, body.Contains("enabler.enabled = false;", StringComparison.Ordinal)
+            && body.Contains("trigger.enabled = false;", StringComparison.Ordinal)
+            && body.Contains("trigger.hasSpawned = false;", StringComparison.Ordinal)
+            && body.Contains("SetActive(false)", StringComparison.Ordinal)
+            && body.Contains("spawn.UpdateCurrency(CurrencyType.Gems, SkeletonHorseGemPrice);", StringComparison.Ordinal),
+            "SkeletonHorse initializer suppresses QuestStepEnabler and SteedSpawnTrigger while setting 3-Gem cost");
+    }
+
+    private static string ResolveSourcePath(string folder, string file)
+    {
+        string root = Environment.GetEnvironmentVariable("KEM_SOURCE_ROOT");
+        if (!string.IsNullOrEmpty(root))
+        {
+            string candidate = System.IO.Path.Combine(root, folder, file);
+            if (System.IO.File.Exists(candidate)) return candidate;
+        }
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            string candidate = System.IO.Path.Combine(dir.FullName, folder, file);
+            if (System.IO.File.Exists(candidate)) return candidate;
+            dir = dir.Parent;
+        }
+        throw new InvalidOperationException("Unable to locate source path: " + folder + "/" + file);
     }
 
     private static void CheckPoolGuard()

@@ -29,14 +29,16 @@ internal static class Program
         "norselands.kelpie", "norselands.hrimfaxe", "norselands.wolf", "bamboo.kirin",
     };
 
-    private static readonly string[] GroupA2 =
-    {
-    };
-
     private static readonly string[] GroupB =
     {
         "woodlands.beetle", "woodlands.golem", "woodlands.gamigin", "woodlands.mansion",
         "swamp.eggsteed", "deadlands.grave", "santahouse.reindeer", "anniversary.rainbowpony",
+    };
+
+    private static readonly string[] GroupC =
+    {
+        "egypt.camel", "egypt.crocodile", "egypt.largeblackcat", "egypt.scarab",
+        "egypt.scorpion", "egypt.chariot", "egypt.skeletonhorse",
     };
 
     private static void Main()
@@ -65,11 +67,11 @@ internal static class Program
     {
         var ids = new List<string>();
         ids.AddRange(GroupA);
-        ids.AddRange(GroupA2);
         ids.AddRange(GroupB);
-        Check(ids.Count == 16, "16 ids collected");
+        ids.AddRange(GroupC);
+        Check(ids.Count == 23, "23 ids collected");
 
-        int aCount = 0, bCount = 0;
+        int aCount = 0, bCount = 0, cCount = 0;
         foreach (string id in ids)
         {
             int land = MountIslandSplitPolicy.GetTargetLand(id);
@@ -78,33 +80,39 @@ internal static class Program
             Check(okUi && okLand && back == land, "tuple roundtrip for " + id);
             if (land == 11) { aCount++; Check(ui == 10, "A lands on UI10: " + id); }
             else if (land == 13) { bCount++; Check(ui == 11, "B lands on UI11: " + id); }
+            else if (land == 14) { cCount++; Check(ui == 12, "C lands on UI12: " + id); }
             else { Check(false, "unexpected target land for " + id); }
         }
-        Check(aCount == 8 && bCount == 8, "8+8 stable split");
+        Check(aCount == 8 && bCount == 8 && cCount == 7, "8+8+7 stable split");
 
         Check(!ExtensionIslandMapPlan.TryGetSlotUi(10, out int n10) && n10 == -1, "native physical 10 not ours");
         Check(ExtensionIslandMapPlan.IsNativeUiSlot(9), "UI9 native");
-        Check(!ExtensionIslandMapPlan.IsNativeUiSlot(10) && !ExtensionIslandMapPlan.IsNativeUiSlot(11), "UI10/11 not native");
-        Check(!ExtensionIslandMapPlan.IsExtensionUi(9) && !ExtensionIslandMapPlan.IsExtensionUi(12), "9/12 not extension UI");
+        Check(!ExtensionIslandMapPlan.IsNativeUiSlot(10) && !ExtensionIslandMapPlan.IsNativeUiSlot(11)
+            && !ExtensionIslandMapPlan.IsNativeUiSlot(12), "UI10/11/12 not native");
+        Check(!ExtensionIslandMapPlan.IsExtensionUi(9) && !ExtensionIslandMapPlan.IsExtensionUi(13), "9/13 not extension UI");
         Check(ExtensionIslandMapPlan.TryGetSlotUi(11, out int u11) && u11 == ExtensionIslandMapPlan.PrimaryUi, "11->10");
         Check(ExtensionIslandMapPlan.TryGetSlotUi(13, out int u13) && u13 == ExtensionIslandMapPlan.SecondaryUi, "13->11");
+        Check(ExtensionIslandMapPlan.TryGetSlotUi(14, out int u14) && u14 == 12
+            && ExtensionIslandMapPlan.TryGetSlotPhysical(u14, out int p14) && p14 == 14, "14 <-> UI12");
     }
 
     private static void Shapes()
     {
         Check(ExtensionIslandMapPlan.HasNativeShape(10, 10, 10), "native shape 10/10/10");
         Check(!ExtensionIslandMapPlan.HasNativeShape(12, 12, 12), "12 is not native shape");
-        Check(ExtensionIslandMapPlan.HasExtendedShape(12, 12, 12), "extended shape 12/12/12");
-        Check(!ExtensionIslandMapPlan.HasExtendedShape(11, 12, 12), "detail short is not extended");
-        Check(!ExtensionIslandMapPlan.HasExtendedShape(12, 11, 12), "overview lands short is not extended");
-        Check(!ExtensionIslandMapPlan.HasExtendedShape(12, 12, 11), "overview buttons short is not extended");
-        Check(ExtensionIslandMapPlan.ExtendedUiCount == 12 && ExtensionIslandMapPlan.NativeUiCount == 10, "10+2=12");
+        Check(ExtensionIslandMapPlan.HasExtendedShape(13, 13, 13), "extended shape 13/13/13");
+        Check(!ExtensionIslandMapPlan.HasExtendedShape(12, 13, 13), "detail short is not extended");
+        Check(!ExtensionIslandMapPlan.HasExtendedShape(13, 12, 13), "overview lands short is not extended");
+        Check(!ExtensionIslandMapPlan.HasExtendedShape(13, 13, 12), "overview buttons short is not extended");
+        Check(ExtensionIslandMapPlan.ExtendedUiCount == 13 && ExtensionIslandMapPlan.NativeUiCount == 10
+            && ExtensionIslandMapPlan.SlotCount == 3, "10+3=13");
     }
 
     private static void Remap()
     {
         Check(ExtensionIslandMapPlan.ShouldRemapUpdateLand(10, 10, out int a) && a == 11, "exact A instance 10->11");
         Check(ExtensionIslandMapPlan.ShouldRemapUpdateLand(11, 11, out int b) && b == 13, "exact B instance 11->13");
+        Check(ExtensionIslandMapPlan.ShouldRemapUpdateLand(12, 12, out int tertiary) && tertiary == 14, "exact C instance 12->14");
         Check(!ExtensionIslandMapPlan.ShouldRemapUpdateLand(10, 11, out int c) && c == 11, "cross tuple not remapped");
         Check(!ExtensionIslandMapPlan.ShouldRemapUpdateLand(-1, 10, out int d) && d == 10, "unregistered not remapped");
         Check(!ExtensionIslandMapPlan.ShouldRemapUpdateLand(10, 9, out int e) && e == 9, "native UI9 passthrough");
@@ -118,6 +126,9 @@ internal static class Program
         Check(ExtensionIslandMapPlan.DecideConfirm(true, true, 0, true, true, 11, 11, 0)
             == ExtensionConfirmAction.Consumed, "B phase0 consumed");
 
+        Check(ExtensionIslandMapPlan.DecideConfirm(true, true, 0, true, true, 12, 12, 0)
+            == ExtensionConfirmAction.Consumed, "C phase0 consumed");
+
         // 阶段 1 成功：landResult 必须是对应 tuple 的 physical。
         Check(ExtensionIslandMapPlan.DecideConfirm(true, true, 1, true, true, 10, 10, 0)
             == ExtensionConfirmAction.Succeed, "A phase1 succeed");
@@ -126,7 +137,10 @@ internal static class Program
             == ExtensionConfirmAction.Succeed, "B phase1 succeed");
         Check(ExtensionIslandMapPlan.TryGetConfirmResultLand(11, out int rb) && rb == 13, "B result physical 13");
         Check(!ExtensionIslandMapPlan.TryGetConfirmResultLand(9, out _), "native UI has no extension result");
-        Check(!ExtensionIslandMapPlan.TryGetConfirmResultLand(12, out _), "UI12 has no extension result");
+        Check(ExtensionIslandMapPlan.DecideConfirm(true, true, 1, true, true, 12, 12, 0)
+            == ExtensionConfirmAction.Succeed, "C phase1 succeed");
+        Check(ExtensionIslandMapPlan.TryGetConfirmResultLand(12, out int rc) && rc == 14, "C result physical 14");
+        Check(!ExtensionIslandMapPlan.TryGetConfirmResultLand(13, out _), "UI13 has no extension result");
 
         // 拒绝/透传矩阵。
         Check(ExtensionIslandMapPlan.DecideConfirm(true, true, 1, true, true, 10, 10, 11)
@@ -149,8 +163,8 @@ internal static class Program
             == ExtensionConfirmAction.PassThrough, "foreign menu passthrough");
         Check(ExtensionIslandMapPlan.DecideConfirm(true, true, 1, true, true, 9, 9, 0)
             == ExtensionConfirmAction.PassThrough, "native UI9 passthrough");
-        Check(ExtensionIslandMapPlan.DecideConfirm(true, true, 1, true, true, 12, 12, 0)
-            == ExtensionConfirmAction.PassThrough, "UI12 passthrough");
+        Check(ExtensionIslandMapPlan.DecideConfirm(true, true, 1, true, true, 13, 13, 0)
+            == ExtensionConfirmAction.PassThrough, "UI13 passthrough");
 
         // 阶段 0 按钮可用性按 tuple 目标判。
         Check(ExtensionIslandMapPlan.Stage0ConfirmInteractable(true, true, 0, 11), "A button enabled");
@@ -176,6 +190,8 @@ internal static class Program
         Check(ExtensionIslandMapPlan.LookupUiForPhysical(13, false) == 9, "B degenerate focus 9 when UI absent");
         Check(ExtensionIslandMapPlan.LookupUiForPhysical(10, true) == -1, "native physical 10 never written");
         Check(ExtensionIslandMapPlan.LookupUiForPhysical(0, true) == -1, "native physical 0 never written");
+        Check(ExtensionIslandMapPlan.LookupUiForPhysical(14, true) == 12
+            && ExtensionIslandMapPlan.LookupUiForPhysical(14, false) == 9, "C lookup and fallback");
         Check(ExtensionIslandMapPlan.LookupUiForPhysical(12, true) == -1, "reserved palace 12 never written");
         Check(ExtensionIslandMapPlan.FallbackFocusUi == 9, "fallback focus UI9");
     }
@@ -240,12 +256,29 @@ internal static class Program
         Check(!MountIslandOverviewLayout.TryPlanTwoFrames(default, 30f, 20f, out _, out _, out _), "degenerate band rejected");
         Check(!MountIslandOverviewLayout.TryPlanTwoFrames(band, 0f, 20f, out _, out _, out _), "zero base width rejected");
 
+        var three = new MountIslandFrame[3];
+        var rowBand = new MountIslandFrame(-50f, -15f, 21f, 15f);
+        Check(MountIslandOverviewLayout.TryPlanRowFrames(rowBand, 30f, 20f, 3, three, out float rowScale)
+            && Math.Abs(rowScale - 2f / 3f) < 0.0001f, "three frames use the width-limited common scale");
+        for (int i = 0; i < three.Length; i++)
+        {
+            Check(three[i].IsValid && three[i].IsInside(rowBand) && Math.Abs(three[i].Width - 20f) < 0.001f
+                && Math.Abs(three[i].Height - 20f * rowScale) < 0.001f, "row frame in band at slot " + i);
+            if (i > 0) Check(three[i].X0 - three[i - 1].X1 >= MountIslandOverviewLayout.MinFrameGap - 0.001f,
+                "row gap before slot " + i);
+        }
+        Check(!MountIslandOverviewLayout.TryPlanRowFrames(rowBand, 30f, 20f, 3, 0.7f, three, out _)
+            && !MountIslandOverviewLayout.TryPlanRowFrames(rowBand, 30f, 20f, 4, three, out _)
+            && !MountIslandOverviewLayout.TryPlanRowFrames(rowBand, 30f, 20f, 0, three, out _)
+            && !MountIslandOverviewLayout.TryPlanRowFrames(rowBand, 30f, 20f, 3, null, out _),
+            "row rejects below-minimum fit, short, empty and missing outputs");
+
         // 总览零自有资源请求 / native 不接管。
         Check(!MountIslandOverviewLayout.BuildsOwnResourceRequests(true), "overview builds zero own requests");
         Check(MountIslandOverviewLayout.BuildsOwnResourceRequests(false), "detail may build its requests");
-        for (int ui = 0; ui <= 12; ui++)
+        for (int ui = 0; ui <= 13; ui++)
         {
-            Check(ExtensionIslandMapPlan.IsExtensionUi(ui) == (ui == 10 || ui == 11),
+            Check(ExtensionIslandMapPlan.IsExtensionUi(ui) == (ui >= 10 && ui <= 12),
                 "exact extension UI classification for " + ui);
         }
 
@@ -599,6 +632,25 @@ internal static class Program
 
         // EnsureAppended 编排：no-extension 零写；失败 finally 走 append-rollback 账目归还。
         string ensureBody = ExtractMethodBody(source, "private static void EnsureAppended");
+        const string noReadyGate = "if (!primaryReady && !secondaryReady && !tertiaryReady)";
+        Check(ensureBody.Contains(noReadyGate)
+            && ensureBody.Contains("Map_Land_ExtensionC_Greece")
+            && ensureBody.Contains("Main_Map_Land_ExtensionC_Greece"), "C participates in registration and clones");
+        int noReadyStart = ensureBody.IndexOf(noReadyGate, StringComparison.Ordinal);
+        int noReadyClose = noReadyStart >= 0 ? ensureBody.IndexOf('}', noReadyStart) : -1;
+        string noReadyBody = noReadyClose >= 0 ? ensureBody.Substring(noReadyStart, noReadyClose - noReadyStart) : "";
+        Check(noReadyBody.Contains("if (!ExtensionIslandRuntime.NeedsCurrentExtensionMapLookup(campaign))")
+            && noReadyBody.Contains("no-extension-authorized") && noReadyBody.Contains("return;"),
+            "all-unready append gate allows a hidden lookup for current extension recovery");
+        string captureBody = ExtractMethodBody(source, "private static bool CaptureLookupPriors");
+        string fixBody = ExtractMethodBody(source, "private static bool FixLookupOnDict");
+        foreach (string slot in new[] { "Primary", "Secondary", "Tertiary" })
+        {
+            Check(captureBody.Contains("ExtensionIslandMapPlan." + slot + "Physical")
+                && captureBody.Contains("ExtensionIslandMapPlan." + slot + "Ui")
+                && fixBody.Contains("WriteLookup(dict, ExtensionIslandMapPlan." + slot + "Physical"),
+                slot + " dictionary key captured and written");
+        }
         int captureCount = 0;
         for (int at = ensureBody.IndexOf("CaptureLookupPriors(", StringComparison.Ordinal); at >= 0;
             at = ensureBody.IndexOf("CaptureLookupPriors(", at + 1, StringComparison.Ordinal))
@@ -661,6 +713,11 @@ internal static class Program
         Check(revokeBody.Contains("DegradeLookupForRevoke(revokeGeneration, slot)"), "revoke degrades via exact dict with ledger update");
 
         // 幂等刷新不重捕获、不写字典；新 append 不得覆盖未结旧代责任。
+        string refreshBody = ExtractMethodBody(source, "private static void RefreshAvailability");
+        string availabilityBody = ExtractMethodBody(source, "private static bool ReadAvailability");
+        Check(refreshBody.Contains("slot.Available = ReadAvailability(slot.PhysicalLand);")
+            && availabilityBody.Contains("=> AuthorizeLand(physicalLand);"),
+            "refresh uses the same availability and readiness authorization as LockHidden");
         int idempotentStart = ensureBody.IndexOf("RefreshAvailability(menu);", StringComparison.Ordinal);
         int idempotentEnd = ensureBody.IndexOf("return;   // 本轮不重建", StringComparison.Ordinal);
         Check(idempotentStart >= 0 && idempotentEnd > idempotentStart

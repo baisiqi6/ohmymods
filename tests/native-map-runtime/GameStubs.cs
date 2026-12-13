@@ -367,7 +367,9 @@ namespace KingdomEnhancedMod
     public static class ExtensionIslandRuntime
     {
         public static bool Available = true;
+        public static Func<int, bool> LandAvailabilityOverride;
         public static bool IsAvailableForCurrentCampaign() => Available;
+        public static bool IsAvailableForCurrentCampaign(int land) => LandAvailabilityOverride?.Invoke(land) ?? Available;
     }
 
     public static class MapIconSources

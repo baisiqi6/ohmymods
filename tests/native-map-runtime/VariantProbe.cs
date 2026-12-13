@@ -1,4 +1,4 @@
-// Source-linked host integration: actual MapMountIcons methods, with explicit two-tuple test bridge.
+// Source-linked host integration: actual MapMountIcons methods, with explicit extension tuple test bridge.
 // This does not exercise native IL2CPP wrappers, current player LandMapData, or live map rendering.
 using System;
 using System.Collections.Generic;
@@ -30,12 +30,12 @@ namespace RuntimeProbe
             => ((RectTransform)Call("FindNamedDescendant", land.transform, "Land Outline", 4)).GetComponent<Image>();
         private sealed class Pair
         {
-            internal UILand A, B, WorldA, WorldB;
+            internal UILand A, B, C, WorldA, WorldB, WorldC;
             internal MapTimelineMenuGreece Menu;
             internal RectTransform Paper;
             internal CampaignSaveData.ReignInfo Reign;
         }
-        private static Pair NewPair()
+        private static Pair NewPair(bool withEgypt = false)
         {
             ExtensionIslandMap.WorldTokens.Clear(); ExtensionIslandMap.DetailTokens.Clear();
             object fixture = typeof(ProbeProgram).GetMethod("BuildWorld", Flags).Invoke(null,
@@ -53,8 +53,22 @@ namespace RuntimeProbe
             p.B = p.Menu.lands[9];
             p.WorldB = (UILand)typeof(ProbeProgram).GetMethod("MakeCluster", Flags).Invoke(null,
                 new object[] { fixture, "B extension", p.Paper, new Vector2(0, 0), true });
-            ExtensionIslandMap.PhysicalIndexOverride = land => land == p.A || land == p.WorldA ? 11 :
-                land == p.B || land == p.WorldB ? 13 : (int?)null;
+            if (withEgypt)
+            {
+                p.C = p.Menu.lands[8];
+                p.WorldC = (UILand)typeof(ProbeProgram).GetMethod("MakeCluster", Flags).Invoke(null,
+                    new object[] { fixture, "C extension", p.Paper, new Vector2(0, 0), true });
+                ExtensionIslandMap.DetailTokens[14] = new object();
+                ExtensionIslandMap.WorldTokens[14] = new object();
+                while (p.Reign.landData.Count <= 14) p.Reign.landData.Add(new CampaignSaveData.LandMapData());
+                p.Reign.landData[14].steedSpawns = Steeds(39, 40, 41, 42, 43, 44, 45);
+            }
+            ExtensionIslandMap.PhysicalIndexOverride = land =>
+            {
+                if (land == p.A || land == p.WorldA) return 11;
+                if (land == p.B || land == p.WorldB) return 13;
+                return withEgypt && (land == p.C || land == p.WorldC) ? 14 : null;
+            };
             ExtensionIslandMap.DetailTokens[11] = new object(); ExtensionIslandMap.DetailTokens[13] = new object();
             ExtensionIslandMap.WorldTokens[11] = new object(); ExtensionIslandMap.WorldTokens[13] = new object();
             while (p.Reign.landData.Count <= 13) p.Reign.landData.Add(new CampaignSaveData.LandMapData());
@@ -78,17 +92,22 @@ namespace RuntimeProbe
 
         private static void OverviewLandmarks()
         {
-            Pair p = NewPair();
+            Pair p = NewPair(withEgypt: true);
             UIMainMap map = p.Menu._mainMap;
-            var lands = new Il2CppReferenceArray<UILand>(12);
-            var clusters = new Il2CppReferenceArray<UIMainMapLand>(12);
+            var lands = new Il2CppReferenceArray<UILand>(ExtensionIslandMapPlan.ExtendedUiCount);
+            var clusters = new Il2CppReferenceArray<UIMainMapLand>(lands.Length);
             var center = new Vector2(0.5f, 0.5f);
             // Match the native centered paper expected by the compact affine transform.
             p.Paper.pivot = center;
             p.Paper.anchoredPosition += p.Paper.sizeDelta * 0.5f;
             for (int i = 0; i < lands.Length; i++)
             {
-                UILand land = i < 11 ? map._lands[i] : p.WorldB;
+                UILand land = i switch
+                {
+                    11 => p.WorldB,
+                    12 => p.WorldC,
+                    _ => map._lands[i]
+                };
                 lands[i] = land;
                 clusters[i] = land.GetComponent<UIMainMapLand>();
                 RectTransform root = land.GetComponent<RectTransform>();
@@ -117,6 +136,7 @@ namespace RuntimeProbe
             icons.SetParent(p.WorldB.transform, false);
             p.WorldA.gameObject.layer = 7;
             p.WorldB.gameObject.layer = 8;
+            p.WorldC.gameObject.layer = 9;
             Art(p.WorldB).color = new Color(0.2f, 0.4f, 0.6f, 0.45f);
             KingdomEnhancedPlugin.Instance.LogSource.Lines.Clear();
             p.Menu._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingWorld;
@@ -129,15 +149,36 @@ namespace RuntimeProbe
                 LogsContain("compact overview complete graphics fit"), "decorations commit and verify compact geometry: " +
                 string.Join(" | ", KingdomEnhancedPlugin.Instance.LogSource.Lines));
 
+            var shoreFrames = new MapIconBox[ExtensionIslandMapPlan.SlotCount];
+            UILand[] world = { p.WorldA, p.WorldB, p.WorldC };
+            int[] physical = { 11, 13, 14 };
+            for (int i = 0; i < world.Length; i++)
+            {
+                Image terrain = Art(world[i]);
+                Check(ReferenceEquals(terrain.sprite, MapExtensionIslandArt.ShoreFor(physical[i]))
+                    && ReferenceEquals(Outline(world[i]).sprite, MapExtensionIslandArt.OutlineFor(physical[i])),
+                    "compact commit uses the corresponding shore pair at slot " + i);
+                shoreFrames[i] = PaperBox(p.Paper, terrain);
+                if (i > 0)
+                    Check(shoreFrames[i].X0 - shoreFrames[i - 1].X1 >= MountIslandCompactLayout.PairGap - 0.03f,
+                        "compact commit spaces slot " + i);
+                Check(Math.Abs(shoreFrames[i].Width - shoreFrames[0].Width) < 0.03f,
+                    "compact frame widths agree at slot " + i);
+            }
+
             const string seaName = MapOverviewSeaDecorAssets.NodeName;
-            Check(NamedNodes(p.Paper.gameObject, seaName) == 4, "both overview lands mount two sea decorations");
+            Check(NamedNodes(p.Paper.gameObject, seaName) == 5, "A and B mount two decorations each, C mounts one");
             var sea = new[]
             {
                 CheckSeaDecor(p.WorldA, 11, 0, 60, 36, -134f, -4f),
                 CheckSeaDecor(p.WorldA, 11, 1, 62, 32, 122f, -36f),
                 CheckSeaDecor(p.WorldB, 13, 0, 60, 28, 2f, -44f),
-                CheckSeaDecor(p.WorldB, 13, 1, 62, 34, 136f, 2f)
+                CheckSeaDecor(p.WorldB, 13, 1, 62, 34, 121f, -46f),
+                CheckSeaDecor(p.WorldC, 14, 0, 62, 34, 154f, 2f)
             };
+            Check(!MapOverviewSeaDecorAssets.TryGetSpec(14, 1, out _) && sea[4].gameObject.activeSelf,
+                "C shows exactly its one sea decoration in the compact viewport");
+            Check(!PaperBox(p.Paper, sea[3]).Intersects(shoreFrames[2], 0f), "B east decoration clears C shore");
             Check(ExtensionIslandMapPlan.IsSelfGeneratedNode(seaName), "sea decor is excluded from native discovery");
             Call("SyncOverviewSeaDecor", lands[0], 11);
             Check(NamedNodes(lands[0].gameObject, seaName) == 0, "unregistered overview land never gets sea decor");
@@ -145,7 +186,19 @@ namespace RuntimeProbe
             const string name = "KEM_MapOverviewLandmark";
             RectTransform a = p.WorldA.transform.Find(name) as RectTransform;
             RectTransform b = icons.Find(name) as RectTransform;
-            Check(a != null && b != null, "both landmarks mount, B under zero-offset Map Icons");
+            RectTransform c = p.WorldC.transform.Find(name) as RectTransform;
+            Check(a != null && b != null && c != null, "three landmarks mount, B under zero-offset Map Icons");
+            Image cImage = c.GetComponent<Image>();
+            Sprite cSprite = cImage.sprite;
+            Texture2D cTexture = cSprite.texture;
+            RectTransform cArt = Art(p.WorldC).GetComponent<RectTransform>();
+            float cFactor = Math.Abs(cArt.localScale.x);
+            Check(cSprite.rect.width == 32 && cSprite.rect.height == 32 && !cImage.raycastTarget
+                && c.sizeDelta.x == 32f && c.sizeDelta.y == 32f
+                && c.localScale.x == cFactor && c.localScale.y == cFactor
+                && c.anchoredPosition.x == cArt.anchoredPosition.x + 2f * cFactor
+                && c.anchoredPosition.y == cArt.anchoredPosition.y + 13f * cFactor,
+                "C landmark uses the embedded shrine and shore-relative geometry");
             Image aImage = a.GetComponent<Image>(), bImage = b.GetComponent<Image>();
             Sprite aSprite = aImage.sprite, bSprite = bImage.sprite;
             Texture2D aTexture = aSprite.texture, bTexture = bSprite.texture;
@@ -162,11 +215,13 @@ namespace RuntimeProbe
                 b.anchoredPosition.y == bArt.anchoredPosition.y + 17f * factor, "B dimensions and shore-relative geometry");
             p.WorldA.UpdateLand(p.Reign, 10);
             p.WorldB.UpdateLand(p.Reign, 11);
+            p.WorldC.UpdateLand(p.Reign, 12);
             Time.frameCount++;
             p.Menu.Update();
-            Check(NamedNodes(p.Paper.gameObject, name) == 2 && icons.Find(name) == b &&
-                p.WorldA.transform.Find(name) == a, "both landmarks survive repeated ticks and updates");
-            Check(NamedNodes(p.Paper.gameObject, seaName) == 4 && Array.TrueForAll(sea, image => image.gameObject != null),
+            Check(NamedNodes(p.Paper.gameObject, name) == 3 && icons.Find(name) == b &&
+                p.WorldA.transform.Find(name) == a && p.WorldC.transform.Find(name) == c,
+                "all landmarks survive repeated ticks and updates");
+            Check(NamedNodes(p.Paper.gameObject, seaName) == 5 && Array.TrueForAll(sea, image => image.gameObject != null),
                 "sea decor nodes survive repeated ticks and updates");
             Check(NamedNodes(p.Paper.gameObject, "KEM_MapResourceIcons") == 0, "no overview resource holders");
             p.B.UpdateLand(p.Reign, 11);
@@ -204,16 +259,17 @@ namespace RuntimeProbe
             var otherMenu = new GameObject("Other Menu").AddComponent<MapTimelineMenuGreece>();
             typeof(MapMountIcons).GetMethod("SuspendWorldGeometry", Flags, null,
                 new[] { typeof(MapTimelineMenuGreece) }, null).Invoke(null, new object[] { otherMenu });
-            Check(NamedNodes(p.Paper.gameObject, name) == 2 && !aSprite.Destroyed && !bSprite.Destroyed,
-                "suspending another owner preserves both landmark nodes and sprites");
-            Check(NamedNodes(p.Paper.gameObject, seaName) == 4 && Array.TrueForAll(seaSprites, sprite => !sprite.Destroyed),
+            Check(NamedNodes(p.Paper.gameObject, name) == 3 && !aSprite.Destroyed && !bSprite.Destroyed && !cSprite.Destroyed,
+                "suspending another owner preserves all landmark nodes and sprites");
+            Check(NamedNodes(p.Paper.gameObject, seaName) == 5 && Array.TrueForAll(seaSprites, sprite => !sprite.Destroyed),
                 "suspending another owner preserves all sea decor nodes and sprites");
             ModConfig.CrossWorldMountsEnabled.Value = false;
             Time.frameCount++;
             p.Menu.Update();
             Check(NamedNodes(p.Paper.gameObject, name) == 0 && aSprite.Destroyed && bSprite.Destroyed &&
-                aTexture.Destroyed && bTexture.Destroyed && aImage.sprite == null && bImage.sprite == null,
-                "feature off clears both nodes and releases assets");
+                cSprite.Destroyed && aTexture.Destroyed && bTexture.Destroyed && cTexture.Destroyed
+                && aImage.sprite == null && bImage.sprite == null && cImage.sprite == null,
+                "feature off clears all landmark nodes and releases assets");
             Check(NamedNodes(p.Paper.gameObject, seaName) == 0 &&
                 Array.TrueForAll(sea, image => image.sprite == null && image.gameObject.Destroyed && !image.gameObject.activeSelf) &&
                 Array.TrueForAll(seaSprites, sprite => sprite.Destroyed) &&
@@ -326,6 +382,66 @@ namespace RuntimeProbe
             Check(ReferenceEquals(Art(p.WorldA).sprite, MapExtensionIslandArt.ShoreFor(11)), "world A remains A after B bind");
             p.Menu.OnDisable();
         }
+        private static void EgyptDetail()
+        {
+            Pair p = NewPair(withEgypt: true);
+            try
+            {
+                ExtensionIslandRuntime.LandAvailabilityOverride = land => land == 14;
+                Check((bool)Call("IsExtensionAccessAvailable"), "C-only campaign admits the extension layout");
+                Bind(p, p.A);
+                Bind(p, p.B);
+                Bind(p, p.C);
+                object context = Context(p.C);
+                var prep = MapExtensionIslandArt.PrepFor(14);
+                Check(context != null && prep.Width == 228 && prep.Height == 84 && prep.PlacementPixels == 7251
+                    && ReferenceEquals(Art(p.C).sprite, MapExtensionIslandArt.ShoreFor(14))
+                    && ReferenceEquals(Outline(p.C).sprite, MapExtensionIslandArt.OutlineFor(14)),
+                    "C detail binds the Egypt shore, outline and placement mask");
+                var mask = Field<MapShoreMask>(context, "Mask");
+                var anchors = MapExtensionIslandArtVariant.AnchorsFor(14);
+                Check(mask.Width == prep.Width && mask.Height == prep.Height
+                    && ReferenceEquals(Field<MapIconAnchorSet>(context, "Anchors"), anchors),
+                    "C detail uses the prepared mask and Egypt anchor profile");
+                for (int pass = 0; pass < 2; pass++)
+                    for (int i = 0; i < (pass == 0 ? 18 : 16); i++)
+                        Check(anchors.TryGet(i, pass, out float x, out float y)
+                            && mask.Sample((int)Math.Round(x * mask.Width), (int)Math.Round(y * mask.Height)),
+                            $"C detail anchor {i}/{pass} lies on its assigned mask");
+
+                var style = new GameObject("native button style");
+                p.Menu.leftButton = style.AddComponent<Button>();
+                var styleText = new GameObject("native text style");
+                styleText.transform.SetParent(style.transform, false);
+                styleText.AddComponent<Text>().text = "native";
+                p.Menu.focusedLand = 12;
+                KingdomEnhancedPlugin.Instance.LogSource.Lines.Clear();
+                p.C.UpdateLand(p.Reign, 12);
+                MapMountIconView view = ViewOf(p.C);
+                object pager = PagerAt(14);
+                Check(view != null && pager != null && view.Icons.Count > 0,
+                    "C first page is visible: " + string.Join(" | ", KingdomEnhancedPlugin.Instance.LogSource.Lines));
+                // Apply the Unity bottom-anchor offset omitted by the host RectTransform setter.
+                var pagerRect = Field<GameObject>(pager, "Root").GetComponent<RectTransform>();
+                var landRect = p.C.GetComponent<RectTransform>();
+                pagerRect.localPosition += new Vector3(0f, landRect.rect.yMin, 0f);
+                object visibleContext = Context(p.C);
+                Check(visibleContext != null && SilhouettesFitShore(p.C, view, 14, visibleContext),
+                    "C first page fits the detail shore");
+                int firstPageCount = view.Icons.Count;
+                Field<Button>(pager, "Next").onClick.Invoke();
+                Check(Field<int>(pager, "PageIndex") == 1 && firstPageCount + view.Icons.Count == 7
+                    && SilhouettesFitShore(p.C, view, 14, visibleContext), "C under focus UI12 reaches all seven silhouettes");
+                Check(ReferenceEquals(Art(p.A).sprite, MapExtensionIslandArt.ShoreFor(11))
+                    && ReferenceEquals(Art(p.B).sprite, MapExtensionIslandArt.ShoreFor(13)), "C detail keeps both sibling leases");
+            }
+            finally
+            {
+                ExtensionIslandRuntime.LandAvailabilityOverride = null;
+                p.Menu.OnDisable();
+            }
+        }
+
         private static void BrokenPair(bool afterWrite)
         {
             Pair p = NewPair(); Bind(p, p.B);
@@ -431,7 +547,9 @@ namespace RuntimeProbe
             var requests = new List<MapIconRequest>();
             foreach (var definition in CrossWorldMountCatalog.Definitions)
             {
-                if (bOnly && MountIslandSplitPolicy.GetTargetLand(definition.Id) != 13) continue;
+                int land = MountIslandSplitPolicy.GetTargetLand(definition.Id);
+                // This historical size fixture covers the A/B catalog. Egypt has its own detail probe.
+                if (land != 13 && (bOnly || land != 11)) continue;
                 float width, height;
                 if (MapCustomIconCatalog.TryGet(1, definition.SteedTypeId, out var custom))
                 { width = custom.UiWidth; height = custom.UiHeight; }
@@ -533,7 +651,8 @@ namespace RuntimeProbe
         private static object PagerAt(int physical)
         {
             var pagers = (Array)typeof(MapMountIcons).GetField("_detailPagers", Flags).GetValue(null);
-            return pagers != null ? pagers.GetValue(physical == 11 ? 0 : 1) : null;
+            int slot = (int)Call("SlotIndexOfLand", physical);
+            return pagers != null && slot >= 0 ? pagers.GetValue(slot) : null;
         }
 
         private static MapMountIconView ViewOf(UILand land) => (MapMountIconView)Call("FindView", land, false);
@@ -764,9 +883,9 @@ namespace RuntimeProbe
             => (UIMapIcon)typeof(ProbeProgram).GetMethod("MakeSourceIcon", Flags).Invoke(null,
                 new object[] { tag, new Vector2(width, height) });
 
-        private static bool SilhouettesFitShore(UILand land, MapMountIconView view, int physical)
+        private static bool SilhouettesFitShore(UILand land, MapMountIconView view, int physical, object context = null)
         {
-            object context = Context(land);
+            context ??= Context(land);
             if (context == null || !ReferenceEquals(Art(land).sprite, MapExtensionIslandArt.ShoreFor(physical))) return false;
             var frame = Field<MapIconBox>(context, "ShoreBox");
             var mask = Field<MapShoreMask>(context, "Mask");
@@ -1369,7 +1488,7 @@ namespace RuntimeProbe
                 if (Array.IndexOf(args, "--missing-b") >= 0) MissingB();
                 else if (Array.IndexOf(args, "--callback-only") >= 0) CallbackOnly();
                 else if (Array.IndexOf(args, "--ship-only") >= 0) { ShipPlanner(); ShipPlacement(11, 1f, "ship/A"); ShipPlacement(13, 1.4f, "ship/B-scaled"); ShipPlacement(11, 1f, "ship/wrapper", true); ShipFallbacks(); }
-                else { OverviewLandmarks(); CrossLand(); BrokenPair(false); BrokenPair(true); CallbackOnly(); PagerFault(false); PagerFault(true); Planning(); SecondSpriteFailure(); DualPrepare(); WorldPrebuildPagers(); ShipPlanner(); ShipPlacement(11, 1f, "ship/A"); ShipPlacement(13, 1.4f, "ship/B-scaled"); ShipPlacement(11, 1f, "ship/wrapper", true); ShipFallbacks(); DetailDiagnostics(); MountIslandHermitSilhouettes(); }
+                else { OverviewLandmarks(); EgyptDetail(); CrossLand(); BrokenPair(false); BrokenPair(true); CallbackOnly(); PagerFault(false); PagerFault(true); Planning(); SecondSpriteFailure(); DualPrepare(); WorldPrebuildPagers(); ShipPlanner(); ShipPlacement(11, 1f, "ship/A"); ShipPlacement(13, 1.4f, "ship/B-scaled"); ShipPlacement(11, 1f, "ship/wrapper", true); ShipFallbacks(); DetailDiagnostics(); MountIslandHermitSilhouettes(); }
                 Console.WriteLine("PASS variant runtime checks=" + checks); return 0;
             }
             catch (Exception e) { Console.WriteLine("FAIL checks=" + checks + " " + e); return 1; }

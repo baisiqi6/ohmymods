@@ -48,6 +48,9 @@ internal static class CrossWorldMountDependencies
         internal string Failure;
         internal int NextRetryTick;
         internal bool LoggedFailure;
+        internal bool OptionalAssets;
+        internal bool OptionalUnavailable;
+        internal bool LoggedOptionalUnavailable;
         /// <summary>变体覆盖定义（希腊原生表已有同类型别的世界变体）：不写共享表。</summary>
         internal bool VariantOverride;
         /// <summary>变体覆盖解析出的本定义 prefab 实例（只读资源解析，等同 Resources 缓存）。</summary>
@@ -123,6 +126,16 @@ internal static class CrossWorldMountDependencies
         return true;
     }
 
+    internal static bool HasAnyReadyDefinitionForLand(int physicalLand)
+    {
+        foreach (CrossWorldMountDefinition definition in CrossWorldMountCatalog.Definitions)
+        {
+            if (MountIslandSplitPolicy.GetTargetLand(definition.Id) == physicalLand && IsDefinitionReady(definition))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>按 SteedType 查登记状态（定义 + 别名表内类型唯一；未找到视作未就绪）。</summary>
     private static bool IsSteedTypeReady(int typeId)
     {
@@ -140,7 +153,7 @@ internal static class CrossWorldMountDependencies
         EnsureStates();
         for (int i = 0; i < _steedStates.Length; i++)
         {
-            if (!_steedStates[i].Ready)
+            if (!_steedStates[i].Ready && !_steedStates[i].OptionalUnavailable)
                 return "type " + _steedStates[i].TypeId + ": " + (_steedStates[i].Failure ?? "pending");
         }
         if (_poolStates != null)
@@ -269,6 +282,8 @@ internal static class CrossWorldMountDependencies
             for (int i = 0; i < _steedStates.Length; i++)
             {
                 SteedState state = _steedStates[i];
+                if (force || instanceChanged) state.OptionalUnavailable = false;
+                if (state.OptionalUnavailable) continue;
                 if (state.VariantOverride)
                 {
                     // 变体覆盖：希腊共享表已有同类型别的世界变体，这里只解析本定义 prefab
@@ -296,7 +311,7 @@ internal static class CrossWorldMountDependencies
                     continue;
                 }
                 if (TryRegister(assets, state, now)) changed++;
-                if (!state.Ready) allReady = false;
+                if (!state.Ready && !state.OptionalUnavailable) allReady = false;
             }
 
             bool wasReady = _allSteedsReady;
@@ -304,7 +319,7 @@ internal static class CrossWorldMountDependencies
             if (changed > 0 || (allReady && !wasReady))
             {
                 Log("steed registration: ready=" + ReadySteedCount + "/" + _steedStates.Length
-                    + (allReady ? " (all types resolvable)" : " firstGap=" + FirstNotReadyReason()));
+                    + (allReady ? " (no pending types)" : " firstGap=" + FirstNotReadyReason()));
             }
         }
         catch (Exception e)
@@ -391,6 +406,19 @@ internal static class CrossWorldMountDependencies
             GameObject prefabObject = Resources.Load<GameObject>(state.Path);
             if (prefabObject == null)
             {
+                if (state.OptionalAssets)
+                {
+                    state.Ready = false;
+                    state.OptionalUnavailable = true;
+                    state.NextRetryTick = 0;
+                    state.Failure = "optional asset unavailable: " + state.Path;
+                    if (!state.LoggedOptionalUnavailable)
+                    {
+                        state.LoggedOptionalUnavailable = true;
+                        Log(state.Failure);
+                    }
+                    return false;
+                }
                 Fail(state, now, "prefab resource missing: " + state.Path);
                 return false;
             }
@@ -1228,6 +1256,7 @@ internal static class CrossWorldMountDependencies
                 Path = definition.SteedPrefabPath,
                 Label = definition.Id,
                 VariantOverride = definition.VariantOverride,
+                OptionalAssets = definition.OptionalAssets,
                 Definition = definition,
             };
             pools[i] = new PoolState();
@@ -1244,6 +1273,7 @@ internal static class CrossWorldMountDependencies
                     Path = alias.PrefabPath,
                     Label = definition.Id + ".p2",
                     VariantOverride = definition.VariantOverride,
+                    OptionalAssets = definition.OptionalAssets,
                     Definition = definition,
                 };
             }

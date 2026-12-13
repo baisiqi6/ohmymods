@@ -16,5 +16,8 @@
     <Compile Include="Program.cs" />
     <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapExtensionIsland.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIsland.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapExtensionIslandCrescent.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIslandCrescent.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapExtensionIslandEgypt.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIslandEgypt.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapLandmarkEgyptShrine.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkEgyptShrine.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapSeaDecorEgypt.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorEgypt.png" />
   </ItemGroup>
 </Project>

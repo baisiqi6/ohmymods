@@ -7,14 +7,14 @@ namespace KingdomEnhancedMod
     ///
     /// 事实依据（native-travel / native-lifecycle / native-map-contract 实际 ABI 与反汇编）：
     /// - 原生物理 land 0..10；可见 UI 0..9（physical 10=MtOlympus Top → UI9）。
-    ///   扩展岛物理 11（A）→ UI10、物理 13（B）→ UI11；原 0..9 与 10→9 一律不动。
+    ///   扩展岛物理 11（A）→ UI10、物理 13（B）→ UI11、物理 14（C）→ UI12；原 0..9 与 10→9 一律不动。
     /// - <c>UILand.UpdateLand(reign, land)</c> 的 land 同时驱动船标（reign.currentLand==land）
-    ///   与全部动态/静态图标（landData[land]）；登记实例参数按其 tuple 重映射 10→11 / 11→13。
+    ///   与全部动态/静态图标（landData[land]）；登记实例参数按其 tuple 重映射 10→11 / 11→13 / 12→14。
     /// - <c>Confirm(int)</c> 两阶段：state 0（ShowingWorld）只切单岛视图；
     ///   state 1（ShowingSingleIsland）满足 userCanSelectLand && focusedLand==index &&
     ///   Game.currentLand!=目标 land 才写 landResult 并关菜单；其余 state 由原生抛异常。
     /// - <c>LAND_TO_MAP_LAND</c> 是每实例 Dictionary&lt;physical,ui&gt;：0→0…9→9、10→9；
-    ///   扩展只 append 11→UI10、13→UI11。B 不可用只隐藏节点/禁 travel，dict 13→11 仍存在
+    ///   扩展只 append 11→UI10、13→UI11、14→UI12。岛屿不可用只隐藏节点/禁 travel，字典映射仍存在
     ///   （读未知禁 travel，绝不回落 native Top 焦点）。单 tuple 撤销的降级 9 是本代 last-owned
     ///   账目值；整代释放按 first-capture prior 归还（原存在恢复原值/原无键删除），不残留 9。
     ///
@@ -49,11 +49,11 @@ namespace KingdomEnhancedMod
     {
         /// <summary>原生可见岛数量（原生物理 0..10 中的 UI 0..9）。</summary>
         internal const int NativeUiCount = 10;
-        /// <summary>扩展岛 tuple 数（A=11/UI10、B=13/UI11）。</summary>
-        internal const int SlotCount = 2;
-        /// <summary>登记完成后的三套数组固定长度：native 10 + 2 = 12。</summary>
-        internal const int ExtendedUiCount = NativeUiCount + 2;
-        /// <summary>无扩展 UI 时的降级焦点：原生 Top 的 UI9（绝不用 10/11，避免越界）。</summary>
+        /// <summary>扩展岛 tuple 数（A=11/UI10、B=13/UI11、C=14/UI12）。</summary>
+        internal const int SlotCount = 3;
+        /// <summary>登记完成后的三套数组固定长度：native 10 + 3 = 13。</summary>
+        internal const int ExtendedUiCount = NativeUiCount + 3;
+        /// <summary>无扩展 UI 时的降级焦点：原生 Top 的 UI9（绝不用 10/11/12，避免越界）。</summary>
         internal const int FallbackFocusUi = NativeUiCount - 1;
 
         /// <summary>A 岛 UI 索引（10）。</summary>
@@ -65,15 +65,20 @@ namespace KingdomEnhancedMod
         /// <summary>B 岛物理索引（13）。</summary>
         internal const int SecondaryPhysical = MountIslandSplitPolicy.SecondaryLand;
 
-        /// <summary>扩展 UI 索引 → 目标物理岛（仅 10→11、11→13）。</summary>
+        /// <summary>C 岛 UI 索引（12）。</summary>
+        internal const int TertiaryUi = MountIslandSplitPolicy.TertiaryUi;
+        /// <summary>C 岛物理索引（14）。</summary>
+        internal const int TertiaryPhysical = MountIslandSplitPolicy.TertiaryLand;
+
+        /// <summary>扩展 UI 索引 → 目标物理岛（10→11、11→13、12→14）。</summary>
         internal static bool TryGetSlotPhysical(int uiIndex, out int physical)
             => MountIslandSplitPolicy.TryGetPhysicalIndex(uiIndex, out physical);
 
-        /// <summary>扩展物理岛 → UI 索引（仅 11→10、13→11）。</summary>
+        /// <summary>扩展物理岛 → UI 索引（11→10、13→11、14→12）。</summary>
         internal static bool TryGetSlotUi(int physical, out int uiIndex)
             => MountIslandSplitPolicy.TryGetMapIndex(physical, out uiIndex);
 
-        /// <summary>该 UI 索引是否属于扩展岛（仅 10/11）。</summary>
+        /// <summary>该 UI 索引是否属于扩展岛（10/11/12）。</summary>
         internal static bool IsExtensionUi(int uiIndex)
             => MountIslandSplitPolicy.TryGetPhysicalIndex(uiIndex, out _);
 
@@ -128,8 +133,8 @@ namespace KingdomEnhancedMod
             => !string.IsNullOrEmpty(value) && value.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0;
 
         /// <summary>
-        /// 扩展物理岛在该实例字典中的可见焦点：tuple UI 存在时 = 该 tuple UI（B 不可用只隐藏节点，
-        /// 字典 13→11 仍保留）；UI 真的未登记时才降级 UI9。非扩展 physical 返回 -1 —— 调用方
+        /// 扩展物理岛在该实例字典中的可见焦点：tuple UI 存在时 = 该 tuple UI（不可用只隐藏节点，
+        /// 字典映射仍保留）；UI 真的未登记时才降级 UI9。非扩展 physical 返回 -1 —— 调用方
         /// 不得写入本表未拥有的键（native 0..10 原样交还原生）。
         /// </summary>
         internal static int LookupUiForPhysical(int physical, bool slotUiPresent)
@@ -144,7 +149,7 @@ namespace KingdomEnhancedMod
             && overviewLandCount == NativeUiCount
             && overviewButtonCount == NativeUiCount;
 
-        /// <summary>追加后的形状：三套都恰好 12（native 10 + A/B 两 tuple，exact 配对，前 10 不动）。</summary>
+        /// <summary>追加后的形状：三套都恰好 13（native 10 + A/B/C 三 tuple，exact 配对，前 10 不动）。</summary>
         internal static bool HasExtendedShape(int detailCount, int overviewLandCount, int overviewButtonCount)
             => detailCount == ExtendedUiCount
             && overviewLandCount == ExtendedUiCount
@@ -173,7 +178,7 @@ namespace KingdomEnhancedMod
         /// Confirm 分支决策（两阶段纯函数，按 requestedIndex 所属 tuple 裁决）。
         /// <paramref name="ownMenu"/> = 本次 Confirm 来自本 worker 登记过的 Greek 菜单实例；
         /// <paramref name="ownerUsable"/> = 登记仍有效（未撤销 / 实例与数组与 campaign 与当前
-        /// menu._mainMap 一致）。原生 Greek 不存在 UI10/UI11，因此“本菜单 + 扩展 UI”必须由本层裁决：
+        /// menu._mainMap 一致）。原生 Greek 不存在 UI10/UI11/UI12，因此“本菜单 + 扩展 UI”必须由本层裁决：
         /// 失效登记 → 可靠拒绝（consume、无 result），绝不回落 native Top。
         /// 非本菜单或非扩展 UI → 原样交还原生（不拦其他 owner/未知 context）。
         /// </summary>
@@ -211,7 +216,7 @@ namespace KingdomEnhancedMod
         internal static bool HasAuthority(bool exactSlotInstance, bool sameMenu, bool campaignSame, bool slotsIntact)
             => exactSlotInstance && sameMenu && campaignSame && slotsIntact;
 
-        /// <summary>单 tuple 的处置：授权/可用性未知关闭只能是 LockHidden，绝不 Revoke（保 12 槽与兄弟）。</summary>
+        /// <summary>单 tuple 的处置：授权/可用性未知关闭只能是 LockHidden，绝不 Revoke（保 13 槽与兄弟）。</summary>
         internal static ExtensionSlotDisposition DecideSlotDisposition(bool registrationIntact, bool campaignIntact,
             bool slotsIntact, bool scopeOk, bool authorized)
         {

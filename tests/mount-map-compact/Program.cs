@@ -253,6 +253,73 @@ internal static class Program
         Reject(Visible, 18f, Native, float.Epsilon, float.Epsilon, false, default, "collapsed float shore output");
     }
 
+    private static void ThreeIslandRow()
+    {
+        const float buttons = 18f;
+        var slots = new MountIslandFrame[3];
+        var movedSlots = new MountIslandFrame[3];
+        float wideScale = 0f;
+        foreach (float aspect in new[] { 16f / 9f, 4f / 3f })
+        {
+            // Use the Win 2.5.1 native graphics/ship fixture with two viewport aspect ratios.
+            float width = Visible.Height * aspect;
+            var visible = new MountIslandFrame(0f, Visible.Y0, width, Visible.Y1);
+            Check(MountIslandCompactLayout.TryPlanRow(visible, buttons, Native, BaseWidth, BaseHeight,
+                true, State, 3, out var upper, out var row, slots, out float scale),
+                aspect + " viewport fits three shores");
+            Check(MountIslandCompactLayout.TryTransformFrame(Native, upper, scale, Native, out var native)
+                && native.IsInside(upper) && upper.Y1 <= visible.Y1 - buttons - MountIslandCompactLayout.SafeMargin
+                && Near(upper.Y0 - row.Y1, MountIslandCompactLayout.NativeGap), aspect + " native bounds clear row/buttons");
+
+            var first = Envelope(slots[0], true, State);
+            var last = Envelope(slots[2], true, State);
+            Check(Near((first.X0 + last.X1) * 0.5f, width * 0.5f), aspect + " complete row is centered");
+            Check(first.X0 >= row.X0 + MountIslandCompactLayout.RowMargin - 0.0001f &&
+                last.X1 <= row.X1 - MountIslandCompactLayout.RowMargin + 0.0001f, aspect + " both outer margins");
+            for (int i = 0; i < slots.Length; i++)
+            {
+                var frame = Envelope(slots[i], true, State);
+                Check(frame.IsInside(row) && Near(slots[i].Width, BaseWidth * scale)
+                    && Near(slots[i].Height, BaseHeight * scale), aspect + " scaled shore and state inside slot " + i);
+                if (i > 0) Check(Near(frame.X0 - Envelope(slots[i - 1], true, State).X1,
+                    MountIslandCompactLayout.PairGap), aspect + " state gap before slot " + i);
+            }
+
+            var moved = new MountIslandFrame(120f, visible.Y0 - 60f, width + 120f, visible.Y1 - 60f);
+            Check(MountIslandCompactLayout.TryPlanRow(moved, buttons, Native, BaseWidth, BaseHeight,
+                true, State, 3, out _, out _, movedSlots, out float movedScale)
+                && Near(movedScale, scale), aspect + " translated viewport keeps scale");
+            for (int i = 0; i < slots.Length; i++)
+                Check(Near(movedSlots[i].X0 - slots[i].X0, 120f) &&
+                    Near(movedSlots[i].Y0 - slots[i].Y0, -60f), aspect + " slot translates " + i);
+
+            if (wideScale == 0f) wideScale = scale;
+            else Check(scale <= wideScale, "4:3 viewport does not enlarge the native graphics");
+        }
+
+        // With enough vertical room, the same three-slot fixtures are limited by row width.
+        var narrow = new MountIslandFrame(0f, 0f, 175f, 200f);
+        Check(MountIslandCompactLayout.TryPlanRow(narrow, buttons, Native, BaseWidth, BaseHeight,
+            true, State, 3, out _, out var narrowRow, slots, out _)
+            && Near(Envelope(slots[0], true, State).X0 - narrowRow.X0, MountIslandCompactLayout.RowMargin)
+            && Near(narrowRow.X1 - Envelope(slots[2], true, State).X1, MountIslandCompactLayout.RowMargin),
+            "width-limited row fills the space between outer margins");
+        var tooNarrow = new MountIslandFrame(0f, 0f, 61f, 160f);
+        Check(!MountIslandCompactLayout.TryPlanRow(tooNarrow, buttons, Native, BaseWidth, BaseHeight,
+            true, State, 3, out _, out _, slots, out float refused) && refused == 0f,
+            "three fixed boat states cannot overrun the viewport at any scale");
+        Check(!MountIslandCompactLayout.TryPlanRow(Visible, buttons, Native, BaseWidth, BaseHeight,
+            true, State, 4, out _, out _, slots, out _), "short slot output rejected");
+        Check(Plan(Visible, buttons, Native, BaseWidth, BaseHeight, true, State,
+            out var legacyUpper, out var legacyRow, out var a, out var b, out float legacyScale)
+            && MountIslandCompactLayout.TryPlanRow(Visible, buttons, Native, BaseWidth, BaseHeight, true,
+                State, 2, out var twoUpper, out var twoRow, slots, out float twoScale)
+            && twoScale == legacyScale && MountIslandOverviewLayout.SameFrame(legacyUpper, twoUpper)
+            && MountIslandOverviewLayout.SameFrame(legacyRow, twoRow)
+            && MountIslandOverviewLayout.SameFrame(a, slots[0]) && MountIslandOverviewLayout.SameFrame(b, slots[1]),
+            "legacy two-slot API returns identical floats");
+    }
+
     private static int Main()
     {
         CurrentGraphicCounterexamples();
@@ -262,6 +329,7 @@ internal static class Program
         ButtonBandIsAtTop();
         NativeWidthCanBeTheBindingLimit();
         RejectsUnknownContradictoryAndNonFinite();
+        ThreeIslandRow();
         Console.WriteLine($"checks={_checks} passed={_checks - _failed} failed={_failed}");
         Console.WriteLine(_failed == 0 ? "RESULT: PASS" : "RESULT: FAIL");
         return _failed == 0 ? 0 : 1;

@@ -68,6 +68,20 @@ internal static class MountIslandAvailabilityPolicy
         || outcome == MountIslandTravelOutcome.ExistingRebuildable
         || outcome == MountIslandTravelOutcome.FirstTimeEligible;
 
+    internal static void ApplyOptionalAssetsUnavailable(
+        bool assetsReady, bool current, bool savedSlotPresent,
+        ref MountIslandAvailabilityOutcome availability, ref MountIslandTravelOutcome travel)
+    {
+        if (assetsReady) return;
+        if (IsTravelAllowed(travel)) travel = MountIslandTravelOutcome.RecoveryDataMissing;
+        if (current && savedSlotPresent) return;
+        if (IsAvailable(availability)) availability = MountIslandAvailabilityOutcome.NoEligibleRemaining;
+    }
+
+    internal static bool AllowCurrentLandConfigWhenOptionalAssetsMissing(
+        bool isTertiaryLand, bool assetsReady, bool evidenceKnown, bool savedSlotPresent)
+        => !isTertiaryLand || assetsReady || (evidenceKnown && savedSlotPresent);
+
     /// <summary>展示/恢复可发现性（不含旅行提交资格）。</summary>
     internal static MountIslandAvailabilityOutcome Decide(
         int land, bool scopeProven, bool current, bool visitedKnown, bool visited,

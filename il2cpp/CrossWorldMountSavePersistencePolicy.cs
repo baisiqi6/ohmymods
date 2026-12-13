@@ -17,8 +17,25 @@ internal static class CrossWorldMountSavePersistencePolicy
     internal const float SwampEggOffsetFromTempleX = 2.33f - 2.51f;
     internal const float SwampEggOffsetFromTempleY = 0.85f;
     internal const float SwampEggOffsetFromTempleZ = 1.40f;
+    internal const int SkeletonHorseSteedTypeId = 45;
+    internal const int SkeletonHorseGemPrice = 3;
+    internal const string SkeletonHorseFacilityName = "Steed_SkeletonHorse_Egypt";
+    internal const string SkeletonHorseTriggerName = "SteedSpawnTrigger";
 
     internal static string NormalizePrefabPath(string path) => path?.Trim().Replace('\\', '/');
+
+    internal static bool ShouldUpdateSkeletonHorsePrice(bool currencyIsGems, int price) => currencyIsGems && price == 0;
+
+    internal static bool IsSkeletonHorseFacilityName(string name)
+    {
+        string path = NormalizePrefabPath(name);
+        if (string.IsNullOrEmpty(path)) return false;
+        string leaf = path.Substring(path.LastIndexOf('/') + 1).TrimStart();
+        const string cloneSuffix = "(Clone)";
+        if (leaf.EndsWith(cloneSuffix, StringComparison.Ordinal))
+            leaf = leaf.Substring(0, leaf.Length - cloneSuffix.Length).TrimEnd();
+        return string.Equals(leaf, SkeletonHorseFacilityName, StringComparison.Ordinal);
+    }
 
     internal static bool ShouldRejectPooledSaveLoad(string requestedPrefabPath, ulong requestedPrefabPointer,
         ulong poolPrefabPointer, string poolPersistentPath)

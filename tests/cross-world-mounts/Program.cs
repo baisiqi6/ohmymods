@@ -115,7 +115,7 @@ namespace CrossWorldMountTests
                 CrossWorldMountPolicy.Decide(State(markerOnIsland: true, markerInCampaign: true, visited: true)),
                 "marker outranks other gates");
 
-            // 新授予使用双岛策略；IslandSlot 元数据保留旧存档恢复位置。
+            // 新授予由扩展岛分组决定，IslandSlot 是保留的历史元数据。
             Check.Equal(CrossWorldMountDecision.Skip, CrossWorldMountPolicy.Decide(State(readable: false)), "unknown evidence must not grant");
             Check.True(CrossWorldMountPolicy.ShouldGrantDefinition(Pig, MountIslandSplitPolicy.PrimaryLand), "definition grants on its slot");
             Check.False(CrossWorldMountPolicy.ShouldGrantDefinition(Pig, MountIslandSplitPolicy.SecondaryLand), "definition must not grant elsewhere");
@@ -148,7 +148,7 @@ namespace CrossWorldMountTests
                     && d.IslandSlot > 0, "definition must carry native evidence: " + d.Id);
             }
             Check.True(CrossWorldMountCatalog.Definitions.Length >= 12, "Norse + other-world batch registered");
-            Check.Equal(16, CrossWorldMountCatalog.Definitions.Length, "registered definition count");
+            Check.Equal(23, CrossWorldMountCatalog.Definitions.Length, "registered definition count");
 
             // Wolf(13/17)：普通北欧第六岛获取块（group81 min1/max1 → WolfRock_norselands → 112476）；
             // 希腊原生表已有 type13/17 别的变体 → 变体覆盖（不写共享表，已授予 scope 内适配）。
@@ -252,6 +252,71 @@ namespace CrossWorldMountTests
                 "pig receipt matches native persistent path");
             Check.False(Pig.ReceiptMatches("Prefabs/Environment/MountAreas/OtherAltar"), "receipt must not match others");
             Check.True(Bear.ReceiptMatches("Island/Objects/BearCave"), "second definition receipt matches");
+        }
+
+        private static void EgyptDefinitions()
+        {
+            const string scorpion = "Steed_Scorpion_BlockedCaveEntranceComplete_Egypt";
+            const string scorpionCompleted = scorpion + "_Completed";
+            var rows = new (string Id, int Type, string ObjectStem, int Group, string Facility, string Prefab, int Slot,
+                string AltReceipt)[]
+            {
+                ("camel", 39, "Camel", 163, "Steed_Camel_Egypt", "camel egypt", 2, null),
+                ("crocodile", 40, "Crocodile", 164, "Steed_Crocodile_Egypt", "crocodile", 3, null),
+                ("largeblackcat", 41, "LargeBlackCat", 165, "Steed_LargeBlackCat_Tree2_Egypt", "largeblackcat egypt", 4, null),
+                ("scarab", 42, "Scarab", 166, "Steed_Scarab_Egypt", "scarab_egypt", 5, null),
+                ("scorpion", 43, "Scorpion", 167, scorpion, "scorpion_egypt", 6, scorpionCompleted),
+                ("chariot", 44, "Chariot", 168, "Steed_Chariot_Egypt", "chariot egypt", 2, null),
+                ("skeletonhorse", 45, "SkeletonHorse", 169, "Steed_SkeletonHorse_Egypt", "skeleton horse stamina egypt", 3, null),
+            };
+            int firstEgyptIndex = CrossWorldMountCatalog.Definitions.Length - rows.Length;
+            for (int i = 0; i < firstEgyptIndex; i++)
+            {
+                CrossWorldMountDefinition legacy = CrossWorldMountCatalog.Definitions[i];
+                Check.False(legacy.OptionalAssets, legacy.Id + " retains required assets");
+                Check.Equal<string>(null, legacy.AltReceiptObjectName, legacy.Id + " retains its original receipt");
+            }
+
+            const string blockPrefix = "prefabs/blockprefabs/egypt/steeds/";
+            const string prefabPrefix = "Prefabs/Steeds/Egypt/";
+            for (int i = 0; i < rows.Length; i++)
+            {
+                var row = rows[i];
+                CrossWorldMountDefinition definition = CrossWorldMountCatalog.Definitions[firstEgyptIndex + i];
+                string id = "egypt." + row.Id;
+                Check.Equal(id, definition.Id, "Egypt definition Id");
+                Check.Equal(row.Type, definition.SteedTypeId, id + " steed type");
+                Check.Equal(blockPrefix + "steed_" + row.Id + "_egypt_blocks", definition.BlockResourcePath, id + " block path");
+                Check.Equal("Steed_" + row.ObjectStem + "_Egypt_Blocks", definition.BlockObjectName, id + " block object");
+                Check.Equal(row.Group, definition.GroupOne, id + " group one");
+                Check.Equal(0, definition.GroupTwo, id + " group two");
+                Check.Equal(row.Facility, definition.FacilityName, id + " facility");
+                Check.Equal(row.Facility, definition.ReceiptObjectName, id + " receipt");
+                Check.Equal<string>(null, definition.ReceiptPrefabPath, id + " receipt uses leaf matching");
+                Check.Equal(row.AltReceipt, definition.AltReceiptObjectName, id + " alternative receipt");
+                Check.True(definition.SteedPrefabPath.StartsWith(prefabPrefix, StringComparison.Ordinal), id + " Egypt prefab prefix");
+                Check.Equal(prefabPrefix + row.Prefab, definition.SteedPrefabPath, id + " prefab");
+                Check.Equal(row.Slot, definition.IslandSlot, id + " legacy slot");
+                Check.True(definition.OptionalAssets, id + " resources are version-dependent");
+                Check.Equal(0, definition.Aliases.Length, id + " has no aliases");
+                Check.Equal<string>(null, definition.PoolCollection, id + " has no foreign pool collection");
+                Check.False(definition.VariantOverride, id + " uses normal registration");
+                Check.Equal(0, definition.SeasonalChallengeId, id + " has no seasonal gate");
+            }
+
+            CrossWorldMountDefinition scorpionDefinition = FindDefinition(43);
+            foreach (string name in new[] { scorpion, scorpionCompleted })
+            {
+                string path = " Island/Altars/" + name.ToLowerInvariant() + " (Clone) ";
+                Check.True(scorpionDefinition.ReceiptMatches(name), "Scorpion matches receipt " + name);
+                Check.True(scorpionDefinition.ReceiptMatches(path), "Scorpion normalizes receipt " + name);
+                Check.True(scorpionDefinition.ReceiptRecordMatches(path, null, null), "Scorpion matches prefab path " + name);
+                Check.True(scorpionDefinition.ReceiptRecordMatches(null, name, null), "Scorpion matches record name " + name);
+                Check.True(scorpionDefinition.ReceiptRecordMatches(null, null, path), "Scorpion matches hierarchy path " + name);
+            }
+            Check.False(scorpionDefinition.ReceiptMatches(scorpionCompleted + "_Other"), "Scorpion rejects lookalike receipts");
+            Check.False(scorpionDefinition.ReceiptRecordMatches("Other", null, scorpion + "_Pending"),
+                "Scorpion rejects unrelated record fields");
         }
 
         private static CrossWorldMountDefinition FindDefinition(int steedTypeId)
@@ -359,6 +424,7 @@ namespace CrossWorldMountTests
             {
                 GrantState();
                 PolicyAndDefinitions();
+                EgyptDefinitions();
                 MapPlanAndLayout();
                 Console.WriteLine("PASS cross-world-mounts checks=" + Check.Count);
                 return 0;

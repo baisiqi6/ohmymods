@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using HarmonyLib;
 using UnityEngine;
@@ -151,7 +152,7 @@ internal static class CrossWorldMountSavePersistenceRuntime
             BiomeHolder biomeHolder = BiomeHolder.Inst;
             CrossWorldMountDependencies.BeforeQuery(biomeHolder != null ? biomeHolder.curBiomeAssets : null);
             GameObject eggPrefab = Resources.Load<GameObject>(SwampEggPrefabPath);
-            if (eggPrefab == null || !SpawnsLizard(eggPrefab.GetComponent<SteedSpawn>())) return;
+            if (eggPrefab == null || !SpawnsSteed(eggPrefab.GetComponent<SteedSpawn>(), SwampLizardSteedTypeId)) return;
 
             Vector3 targetLocal = temple.transform.localPosition + new Vector3(
                 SwampEggOffsetFromTempleX, SwampEggOffsetFromTempleY, SwampEggOffsetFromTempleZ);
@@ -182,6 +183,94 @@ internal static class CrossWorldMountSavePersistenceRuntime
         }
     }
 
+    internal static void EnsureLand14SkeletonHorseReady(Level level)
+    {
+        try
+        {
+            if (ModConfig.Enabled == null || !ModConfig.Enabled.Value || IslandSaveData.isSavingGame) return;
+            if (!ExtensionIslandRuntime.TryScope(out CampaignSaveData campaign) || campaign == null
+                || campaign.CurrentLand != MountIslandSplitPolicy.TertiaryLand) return;
+
+            Managers managers = Managers.Inst;
+            Game game = managers != null ? managers.game : null;
+            if (game == null || game.currentLand != MountIslandSplitPolicy.TertiaryLand) return;
+            GameObject gameLayer = level?.GetLayer("GameLayer");
+            if (gameLayer == null) gameLayer = managers?.world?.gameLayer?.gameObject;
+            if (gameLayer == null) return;
+
+            var initialized = new HashSet<int>();
+            foreach (Persistent persistent in gameLayer.GetComponentsInChildren<Persistent>(true))
+            {
+                if (persistent == null || persistent.gameObject == gameLayer) continue;
+                if ((IsSkeletonHorseFacilityName(persistent.path) || IsSkeletonHorseFacilityName(persistent.name))
+                    && initialized.Add(persistent.gameObject.GetInstanceID()))
+                    InitializeSkeletonHorseFacility(persistent.gameObject);
+            }
+
+            Transform layerRoot = gameLayer.transform;
+            foreach (SteedSpawn spawn in gameLayer.GetComponentsInChildren<SteedSpawn>(true))
+            {
+                if (!SpawnsSteed(spawn, SkeletonHorseSteedTypeId) || spawn.gameObject == gameLayer) continue;
+                Transform root = spawn.transform;
+                for (Transform node = root; node != null && node != layerRoot; node = node.parent)
+                {
+                    if (!initialized.Contains(node.gameObject.GetInstanceID()) && !IsSkeletonHorseFacilityName(node.name))
+                        continue;
+                    root = node;
+                    break;
+                }
+                if (initialized.Add(root.gameObject.GetInstanceID()))
+                    InitializeSkeletonHorseFacility(root.gameObject);
+            }
+        }
+        catch (Exception e)
+        {
+            LogError("EnsureLand14SkeletonHorseReady failed: " + e.GetType().Name + " " + e.Message);
+        }
+    }
+
+    private static void InitializeSkeletonHorseFacility(GameObject root)
+    {
+#if KTC_GAME_248 || KTC_GAME_250
+        foreach (QuestStepEnabler enabler in root.GetComponentsInChildren<QuestStepEnabler>(true))
+        {
+            if (enabler == null) continue;
+            enabler.StopAllCoroutines();
+            enabler.enabled = false;
+        }
+        // SteedSpawnTrigger.OnEnable unconditionally calls SteedSpawn.SpawnSteeds() without payment;
+        // keep the trigger disabled and inactive so 3-Gem payment on SteedSpawn gates unlocking.
+        foreach (SteedSpawnTrigger trigger in root.GetComponentsInChildren<SteedSpawnTrigger>(true))
+        {
+            if (trigger == null) continue;
+            trigger.enabled = false;
+            trigger.hasSpawned = false;
+            if (trigger.gameObject.activeSelf) trigger.gameObject.SetActive(false);
+        }
+#endif
+        Transform triggerTransform = FindTransformByName(root.transform, SkeletonHorseTriggerName);
+        if (triggerTransform != null && triggerTransform.gameObject.activeSelf)
+            triggerTransform.gameObject.SetActive(false);
+
+        foreach (SteedSpawn spawn in root.GetComponentsInChildren<SteedSpawn>(true))
+        {
+            if (SpawnsSteed(spawn, SkeletonHorseSteedTypeId)
+                && ShouldUpdateSkeletonHorsePrice(spawn._currency == CurrencyType.Gems, spawn.price))
+                spawn.UpdateCurrency(CurrencyType.Gems, SkeletonHorseGemPrice);
+        }
+    }
+
+    private static Transform FindTransformByName(Transform root, string name)
+    {
+        if (root.name == name) return root;
+        for (int i = 0; i < root.childCount; i++)
+        {
+            Transform found = FindTransformByName(root.GetChild(i), name);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
     private static string LeafName(string path)
     {
         string normalized = NormalizePrefabPath(path);
@@ -199,7 +288,7 @@ internal static class CrossWorldMountSavePersistenceRuntime
         {
             foreach (SteedSpawn spawn in registeredSpawns)
             {
-                if (SpawnsLizard(spawn)) return true;
+                if (SpawnsSteed(spawn, SwampLizardSteedTypeId)) return true;
                 if (spawn != null)
                 {
                     Persistent persistent = spawn.GetComponent<Persistent>();
@@ -211,17 +300,17 @@ internal static class CrossWorldMountSavePersistenceRuntime
         }
 
         foreach (SteedSpawn spawn in gameLayer.GetComponentsInChildren<SteedSpawn>(true))
-            if (SpawnsLizard(spawn)) return true;
+            if (SpawnsSteed(spawn, SwampLizardSteedTypeId)) return true;
         return false;
     }
 
-    private static bool SpawnsLizard(SteedSpawn spawn)
+    private static bool SpawnsSteed(SteedSpawn spawn, int steedTypeId)
     {
         if (spawn == null) return false;
         var steeds = spawn.steeds;
         if (steeds == null) return false;
         foreach (Steed steed in steeds)
-            if (steed != null && (int)steed.steedType == SwampLizardSteedTypeId) return true;
+            if (steed != null && (int)steed.steedType == steedTypeId) return true;
         return false;
     }
 
@@ -312,6 +401,8 @@ internal static class PatchRide_CrossWorldMount_SwampEggRecovery
     [HarmonyPostfix]
     private static void Postfix(Level __instance, bool __0, bool __runOriginal)
     {
-        if (__runOriginal) CrossWorldMountSavePersistenceRuntime.TryRecoverMissingSwampEggOnLoad(__instance, __0);
+        if (!__runOriginal) return;
+        CrossWorldMountSavePersistenceRuntime.TryRecoverMissingSwampEggOnLoad(__instance, __0);
+        CrossWorldMountSavePersistenceRuntime.EnsureLand14SkeletonHorseReady(__instance);
     }
 }

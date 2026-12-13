@@ -12,9 +12,11 @@ internal static class Program
     private const string Greece = "data/campaigndata_greece";
     private const string Norse = "data/campaigndata_norselands";
     private const string Deadlands = "data/campaigndata_deadlands";
+    private const string Egypt = "data/campaigndata_egyptian";
     private const string Missing = "data/campaigndata_oakandbirch";
     private static readonly int[] Island11 = { 21, 22, 23, 24, 25, 26, 13, 6 };
     private static readonly int[] Island13 = { 14, 15, 16, 2, 7, 4, 3, 38 };
+    private static readonly int[] Island14 = { 39, 40, 41, 42, 43, 44, 45 };
     private static int _checks, _failures;
 
     private static void Check(bool condition, string description)
@@ -184,6 +186,24 @@ internal static class Program
         Check(Resources.Count(Missing) == 1, "repeated misses do not reload absent campaign");
     }
 
+    private static void EgyptCampaign()
+    {
+        int missingLoads = Resources.Count(Egypt);
+        Check(missingLoads == 1, "old game attempts the missing Egypt campaign once");
+        foreach (int selection in Island14)
+            Check(MapIconSources.ResolveNativeOnly(Steed, selection) == null, "old game skips Egypt type " + selection);
+        Check(Resources.Count(Egypt) == missingLoads, "missing Egypt stays latched across lookups");
+
+        MapIconSources.Reset();
+        Resources.Factories[Egypt] = () => MakeCampaign(Island14);
+        CheckIsland(14, Island14, "Egypt campaign");
+        CheckIsland(14, Island14, "Egypt campaign cached");
+        Check(Resources.Count(Egypt) == missingLoads + 1, "all seven Egypt sources come from one lazy load");
+        Resources.UnloadUnusedAssets(Egypt);
+        CheckIsland(14, Island14, "Egypt campaign after unload");
+        Check(Resources.Count(Egypt) == missingLoads + 2, "Egypt campaign reloads once after native unload");
+    }
+
     private static int Main()
     {
         Resources.Factories[Greece] = () => MakeCampaign(new[] { MapCustomIconCatalog.TemplateSelection });
@@ -194,6 +214,7 @@ internal static class Program
         PartialAndSpriteUnload();
         CustomSceneUnloadAndDecodeFailure();
         MissingCampaignStaysLatched();
+        EgyptCampaign();
         MapCustomIconAssets.Reset();
         MapIconSources.Reset();
         Console.WriteLine($"checks={_checks} passed={_checks - _failures} failed={_failures}");

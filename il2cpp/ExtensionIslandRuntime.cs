@@ -7,7 +7,7 @@ using UnityEngine;
 namespace KingdomEnhancedMod;
 
 /// <summary>
-/// 附加希腊探索岛（物理 land11）：native 静态度量与私有 LevelConfig 的窄桥 + 洞口入口隔离。
+/// 附加希腊探索岛（物理 11/13/14）：native 静态度量与私有 LevelConfig 的窄桥 + 洞口入口隔离。
 ///
 /// 职责（operator/integration-contract.md、native-terrain/CAVE-GUARD-CONTRACT.md）：
 /// - <see cref="IsAvailableForCurrentCampaign"/> / <see cref="IsCurrentExtension"/>：travel 子任务调用的
@@ -15,19 +15,19 @@ namespace KingdomEnhancedMod;
 ///   GetCurrentCampaign()</c> 与 <c>CampaignSaveData.current</c> 同一实例）确证，无 slot0 猜测、
 ///   无未知 owner fallback；不同 campaign/世界立即重判不沿用旧结论。
 /// - <see cref="EnsureFileCapacity"/> / <see cref="EnsureReady"/>：就绪门。**容量值与文件表确认分离**：
-///   MAX>=12 只是容量；只有一次原生 <c>IslandSaveData.UpdateFileProps()</c> 完整返回（postfix）才标记
+///   MAX>=15 只是容量；只有一次原生 <c>IslandSaveData.UpdateFileProps()</c> 完整返回才确认
 ///   table-ready；异常/刷新开始即清 ready，后续可有界重试真实重建。失败时不可开放新岛旅行。
 /// - <see cref="TryHandleConfigRequest"/>：<c>BiomeHolder.GetConfigFromIndex</c> 前缀判定体。
 ///   必须先过 **exact current-holder 实例门**（错误 holder 原样透传）；仅"确证 scope + 当前
-///   campaign.CurrentLand==11"时接管并返回同一私有 config；该场景下创建失败→null 屏蔽（不落回数组
-///   越界），scope 外（联机/挑战/其他 world/campaign 非 11）一律原生透传。
-/// - <see cref="TryPadLandDataToExtension"/>：首次 land11 生成前，只对确证 owner/reign 的当前容器把
-///   landData 补到 ≥12 个 default 槽（不触碰既有 items/previousReigns/visited/markers/付款）。
-/// - 洞口入口隔离：只对"land11 生成/加载窗口内创建"的那座右 Cliff 实例登记并拦截四个入口
+///   campaign.CurrentLand 等于目标扩展岛"时接管并返回该岛私有 config；创建失败时返回 null
+///   屏蔽原生数组越界，scope 外沿用原生逻辑。
+/// - <see cref="TryEnsureExtensionLandDataSlots"/>：首次生成前，只对确证 owner/reign 的当前容器把
+///   landData 补到 ≥15 槽，新增槽使用 default LandMapData。
+/// - 洞口入口隔离：只对扩展岛生成/加载窗口内创建的右 Cliff 实例登记并拦截四个入口
 ///   （BombablePortal.Start / ActivatePortal / SidedCaveData.CanBuildBomb / CliffPortalState.ChangeState
 ///   的非 None 目标）+ 两个直接造弹提交门（PayableBombPurchase/PayableForge.SpawnBomb）；
 ///   Portal/Damageable/Persistent/PortalData/Crumble/3 天重建链完全不触碰。
-/// - <see cref="ShouldBlockDefeatGreed"/>：land11 场景级完成保险门。
+/// - <see cref="ShouldBlockDefeatGreed"/>：扩展岛场景级完成保险门。
 ///
 /// 实机验收边界见 REPORT.md；本类只保证窄作用域、fail-closed、单调扩容与实例绑定。
 /// </summary>
@@ -40,10 +40,12 @@ internal static class ExtensionIslandRuntime
     internal const int SecondaryLandIndex = MountIslandSplitPolicy.SecondaryLand;
     internal const int SecondaryMapIndex = MountIslandSplitPolicy.SecondaryUi;
 
+    internal const int TertiaryLandIndex = MountIslandSplitPolicy.TertiaryLand;
+    internal const int TertiaryMapIndex = MountIslandSplitPolicy.TertiaryUi;
+
     /// <summary>
-    /// 扩展岛文件寻址容量下限（**单 writer**，本类独占）：0..13 共 14 槽。
-    /// land11 的 12 槽下限与双岛 policy 的 14 槽下限取大，严格单调不降；
-    /// 13 未宣布 Native accepted 前容量仍按 14 准备（纸面容量不等于表 ready）。
+    /// 扩展岛文件寻址容量下限（**单 writer**，本类独占）：0..14 共 15 槽。
+    /// 取基础下限和扩展岛策略下限中的较大值，表就绪仍需原生刷新确认。
     /// </summary>
     internal const int RequiredFileCapacity =
         ExtensionIslandPlan.MinimumFileCapacity > MountIslandSplitPolicy.RequiredFileCapacity
@@ -57,7 +59,7 @@ internal static class ExtensionIslandRuntime
     /// <summary>Greek 普通地形场景名（native-terrain §8：Level.GenerateCurrentConfig 写入的 BlocksSceneName）。</summary>
     private const string GreekBlocksSceneName = "blocks_greece";
 
-    /// <summary>每扩展岛一份私有 config 缓存（0 = land11、1 = land13；身份三元组一致才复用）。</summary>
+    /// <summary>每扩展岛一份私有 config 缓存（0 = land11、1 = land13、2 = land14；身份三元组一致才复用）。</summary>
     private struct ConfigSlot
     {
         internal LevelConfig Config;
@@ -66,14 +68,14 @@ internal static class ExtensionIslandRuntime
         internal ulong CampaignPointer;
     }
 
-    private static readonly ConfigSlot[] ConfigSlots = new ConfigSlot[2];
+    private static readonly ConfigSlot[] ConfigSlots = new ConfigSlot[3];
 
-    private static int ConfigSlotIndex(int land) => land == LandIndex ? 0 : 1;
+    private static int ConfigSlotIndex(int land) => land == LandIndex ? 0 : (land == SecondaryLandIndex ? 1 : 2);
 
     /// <summary>
     /// fresh 票据门专用（readonly，**绝不创建 config / 不按名回落 / 不把 native 原模板当私有 config**）：
     /// <paramref name="config"/> 是否就是本 land 的私有缓存实例。全部条件：
-    /// land ∈ {11,13}；Greek biome 且 holder 与当前实例同指针；raw owner（
+    /// land ∈ {11,13,14}；Greek biome 且 holder 与当前实例同指针；raw owner（
     /// <see cref="TryResolveRawOwner"/>，无 GetCurrentCampaign fallback）确证且 <c>owner.CurrentLand == land</c>；
     /// 私有 <see cref="ConfigSlot"/> 的 Config 指针精确等于入参（alias wrapper 同 ptr 可接受），且
     /// 缓存的 BiomeData/Campaign 指针与当前 live 身份精确一致；current-holder 门独立保留。任一读取失败/未知 → false。
@@ -106,9 +108,9 @@ internal static class ExtensionIslandRuntime
 
     // 文件表准备状态由纯状态机 MountIslandFilePropsRefresh 独占（prefix/postfix/finalizer 各一次调用，
     // 本类不再保留私有 ready 字段，避免两处状态）。语义：ready = 本轮 refresh 唯一收尾确认
-    // && completed == 当前 MAX && completed >= 14。
+    // && completed == 当前 MAX && completed >= 15。
 
-    // 洞口隔离：land11 生成/加载窗口内创建的实例指针（context 变化即清，防指针复用误拦）。
+    // 洞口隔离：扩展岛生成/加载窗口内创建的实例指针（context 变化即清，防指针复用误拦）。
     private const int MaxTrackedCaves = 64;
     private static readonly HashSet<ulong> RestrictedCaves = new HashSet<ulong>();
     private static readonly HashSet<ulong> RestrictedPortals = new HashSet<ulong>();
@@ -128,7 +130,7 @@ internal static class ExtensionIslandRuntime
     /// - visited 未知 / raw slot 读取失败 → 展示也关闭（fail-closed）；
     /// - 旅行门（<see cref="CanTravelToLand"/> / <see cref="EnsureReady(int)"/>）：恢复身份正证但 raw
     ///   存档槽缺失/待核 → false（"存档槽待核，无法出航重建"），绝不 autoCreate、绝不用 GetIsland 补槽；
-    /// - 首次路径要求 feature 开启且存在 eligible 新目标；A/B 共用同一门；原生 0..10/宫廷 12 不接。
+    /// - 首次路径要求 feature 开启且存在 eligible 新目标。Land 14 缺埃及资产时仅保留当前实存槽的返航映射资格。
     /// </summary>
     internal static bool IsAvailableForCurrentCampaign(int land)
     {
@@ -137,6 +139,16 @@ internal static class ExtensionIslandRuntime
             LogOnce("availability-" + land + "-" + outcome, "land " + land + ": "
                 + MountIslandAvailabilityPolicy.Describe(outcome, land) + " [" + diagnostic + "]");
         return MountIslandAvailabilityPolicy.IsAvailable(outcome);
+    }
+
+    internal static bool NeedsCurrentExtensionMapLookup(CampaignSaveData campaign)
+    {
+        try
+        {
+            int current = campaign.CurrentLand;
+            return MountIslandSplitPolicy.IsExtensionLand(current) && IsAvailableForCurrentCampaign(current);
+        }
+        catch (Exception) { return false; }
     }
 
     /// <summary>
@@ -211,10 +223,8 @@ internal static class ExtensionIslandRuntime
             bool hasEligible = false;
             if (feature && !current && visitedKnown && !visited && generatedKnown && !generatedHistory)
             {
-                if (land == SecondaryLandIndex)
-                    hasEligible = HasEligibleSecondaryNewTarget(campaign);   // B：排除全部已授予 B + 活动门
-                else
-                    hasEligible = true;   // land11 保持现行首次开放语义（root 未要求改；报告已注明）
+                hasEligible = land == LandIndex
+                    || HasEligibleNewTargetForLand(campaign, land, requireReady: land == TertiaryLandIndex);
             }
 
             availability = MountIslandAvailabilityPolicy.Decide(
@@ -230,6 +240,18 @@ internal static class ExtensionIslandRuntime
                 diagnostic = Append(diagnostic, "存档槽待核，无法出航重建 (no auto-create)");
             else if (availability == MountIslandAvailabilityOutcome.VisitedRecovery && !slotPresent)
                 diagnostic = Append(diagnostic, "visited land " + land + " but raw island slot missing");
+
+            if (land == TertiaryLandIndex)
+            {
+                CrossWorldMountDependencies.EnsureAll();
+                bool assetsReady = CrossWorldMountDependencies.HasAnyReadyDefinitionForLand(TertiaryLandIndex);
+                if (!assetsReady)
+                {
+                    MountIslandAvailabilityPolicy.ApplyOptionalAssetsUnavailable(
+                        false, current, generatedKnown && slotPresent, ref availability, ref travel);
+                    diagnostic = Append(diagnostic, "Egypt mount assets unavailable in this game build");
+                }
+            }
         }
         catch (Exception e)
         {
@@ -269,15 +291,14 @@ internal static class ExtensionIslandRuntime
         => existing == null ? addition : existing + "; " + addition;
 
     /// <summary>
-    /// B 首次开放资格：同一次 campaign 权威快照（raw _islands 只读；捕获前后身份 + 单元指纹稳定；
-    /// eligibility marker 扫描后再次 <c>MatchesCurrent</c>）下，至少一条 B 定义"未授予（任意 land
-    /// marker 或任意 raw slot receipt 都没有）且活动门 eligible"。快照/读取 unknown → false（closed）；
-    /// marker 读故障 → closed；没有 eligible 的 B 不开放空新岛。
+    /// 首次开放资格取同一次 campaign 快照。目标岛至少有一条未授予且满足活动资格的定义，
+    /// Land 14 还要求该定义资源就绪。读取失败或快照身份变化时关闭首次旅行。
     /// </summary>
-    private static bool HasEligibleSecondaryNewTarget(CampaignSaveData campaign)
+    private static bool HasEligibleNewTargetForLand(CampaignSaveData campaign, int land, bool requireReady)
     {
         try
         {
+            if (requireReady) CrossWorldMountDependencies.EnsureAll();
             CampaignSaveData.ReignInfo reign = campaign.currentReign;
             if (reign == null) return false;
             Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData = reign.landData;
@@ -285,7 +306,7 @@ internal static class ExtensionIslandRuntime
             if (!MountIslandGrantAuthority.TryCapture(campaign, reign, landData,
                     out MountIslandGrantAuthority.Snapshot snapshot) || snapshot == null)
             {
-                LogOnce("b-eligible-snapshot", "secondary eligibility snapshot unavailable; first-time travel stays closed");
+                LogOnce("eligible-snapshot-" + land, "eligibility snapshot unavailable for land " + land);
                 return false;
             }
 
@@ -294,36 +315,35 @@ internal static class ExtensionIslandRuntime
             for (int i = 0; i < definitions.Length; i++)
             {
                 CrossWorldMountDefinition definition = definitions[i];
-                if (MountIslandSplitPolicy.GetTargetLand(definition.Id) != SecondaryLandIndex) continue;
+                if (MountIslandSplitPolicy.GetTargetLand(definition.Id) != land) continue;
                 if (!TryMarkerOnAnyLand(landData, definition, out bool markerFound))
                 {
-                    LogOnce("b-eligible-marker-" + definition.Id,
-                        "secondary eligibility marker scan failed; first-time travel stays closed");
+                    LogOnce("eligible-marker-" + definition.Id, "eligibility marker scan failed for land " + land);
                     return false;   // 读故障 closed，不静默阴性
                 }
                 bool grantedAnywhere = snapshot.ReceiptInCampaign(definition) || markerFound;
-                bool seasonEligible = CrossWorldMountRuntime.IsNewGrantSeasonEligible(definition);
-                candidates.Add(new MountIslandNewGrantCandidate(definition.Id, grantedAnywhere, seasonEligible));
+                bool effectiveSeasonEligible = CrossWorldMountRuntime.IsNewGrantSeasonEligible(definition)
+                    && (!requireReady || CrossWorldMountDependencies.IsDefinitionReady(definition));
+                candidates.Add(new MountIslandNewGrantCandidate(definition.Id, grantedAnywhere, effectiveSeasonEligible));
             }
 
             // eligibility marker 扫描完成后重核：身份 + 单元指纹（并发替换/换容器 → closed）。
             if (!snapshot.MatchesCurrent(campaign))
             {
-                LogOnce("b-eligible-stale",
+                LogOnce("eligible-stale-" + land,
                     "campaign snapshot changed during eligibility scan; first-time travel stays closed");
                 return false;
             }
 
             bool eligible = MountIslandNewGrantEligibility.HasEligibleTarget(candidates);
             if (!eligible)
-                LogOnce("b-eligible-none", "no eligible secondary new target (all granted or season-ineligible); land "
-                    + SecondaryLandIndex + " new travel stays closed");
+                LogOnce("eligible-none-" + land, "no eligible new target for land " + land);
             return eligible;
         }
         catch (Exception e)
         {
-            LogOnce("b-eligible-" + e.GetType().Name,
-                "secondary eligibility read failed; first-time travel stays closed: " + e.Message);
+            LogOnce("eligible-" + land + "-" + e.GetType().Name,
+                "eligibility read failed for land " + land + ": " + e.Message);
             return false;
         }
     }
@@ -361,8 +381,8 @@ internal static class ExtensionIslandRuntime
     }
 
     /// <summary>
-    /// 当前岛就是扩展岛（11/13；与功能开关无关，保证恢复/返航）：普通 Greek 离线 + owner 确证 +
-    /// campaign.CurrentLand ∈ {11,13}（读档时 Game.currentLand 尚未同步，必须优先 campaign）。
+    /// 当前岛就是扩展岛（11/13/14；与功能开关无关，保证恢复/返航）：普通 Greek 离线 + owner 确证 +
+    /// campaign.CurrentLand ∈ {11,13,14}（读档时 Game.currentLand 尚未同步，必须优先 campaign）。
     /// </summary>
     internal static bool IsCurrentExtension()
     {
@@ -507,7 +527,7 @@ internal static class ExtensionIslandRuntime
 
     /// <summary>
     /// per-land 就绪门：**实际旅行资格**（CanTravelToLand 同一判定，含"恢复正证但存档槽缺失→拒绝"）
-    /// + 文件表确认（≥14 单 writer）+ 进度守卫安装 + **该 land 的**私有 config 可创建且读回正确。
+    /// + 文件表确认（≥15 单 writer）+ 进度守卫安装 + **该 land 的**私有 config 可创建且读回正确。
     /// 不要求当前岛就是该 land（地图阶段在旧岛打开）。任一失败即不得开放该岛旅行；
     /// 非扩展岛/未知 land 一律 false（不做原生路由）。
     /// </summary>
@@ -540,10 +560,10 @@ internal static class ExtensionIslandRuntime
 
     /// <summary>
     /// 返回 true 表示本 prefix 已接管（调用方必须跳过原生）。接管条件全部满足：
-    /// 1) configIndex 是扩展岛（11/13，见 MountIslandSplitPolicy）；2) 调用者就是当前
+    /// 1) configIndex 是扩展岛（11/13/14，见 MountIslandSplitPolicy）；2) 调用者就是当前
     /// <c>BiomeHolder.Inst</c> 同一实例（错误 holder 透传）；3) Greek biome；4) 确证 scope
     /// （普通 Greek 离线 + owner 无误）且 <c>campaign.CurrentLand == configIndex</c>（只服务
-    /// 当前所在扩展岛自己的 config，11/13 不互相混用）。
+    /// 当前所在扩展岛自己的 config）。
     /// 该场景下创建失败→result=null 屏蔽（fail-closed，不落回原生数组）；其余情况一律 false 透传。
     /// </summary>
     internal static bool TryHandleConfigRequest(BiomeHolder holder, int configIndex, out LevelConfig result)
@@ -562,6 +582,12 @@ internal static class ExtensionIslandRuntime
         }
         try
         {
+            if (configIndex == TertiaryLandIndex && !IsTertiaryConfigRecoveryAllowed(campaign))
+            {
+                LogOnce("config-egypt-assets-blocked", "land 14 config blocked: Egypt mount assets unavailable and no verified save slot");
+                return true;
+            }
+
             if (TryEnsureConfig(campaign, holder, configIndex, out LevelConfig config))
             {
                 result = config;
@@ -578,6 +604,22 @@ internal static class ExtensionIslandRuntime
                 "extension config request failed closed: " + e.Message);
             return true;
         }
+    }
+
+    private static bool IsTertiaryConfigRecoveryAllowed(CampaignSaveData campaign)
+    {
+        CrossWorldMountDependencies.EnsureAll();
+        if (CrossWorldMountDependencies.HasAnyReadyDefinitionForLand(TertiaryLandIndex)) return true;
+
+        bool slotPresent = false;
+        bool historyKnown = TryReadIslandMarkers(campaign, TertiaryLandIndex, out bool markerKnown, out bool hasMarkers)
+            && MountIslandGrantAuthority.TryReadIslandGenerationHistory(
+                campaign, TertiaryLandIndex, markerKnown, hasMarkers, out slotPresent, out _);
+        bool allowed = MountIslandAvailabilityPolicy.AllowCurrentLandConfigWhenOptionalAssetsMissing(
+            true, false, historyKnown, slotPresent);
+        if (allowed)
+            LogOnce("config-egypt-assets-recovery", "Egypt mount assets unavailable; land 14 config allowed for existing save recovery and return travel only");
+        return allowed;
     }
 
     /// <summary>调用者必须是全局当前 holder 的同一实例（指针身份）。</summary>
@@ -609,16 +651,16 @@ internal static class ExtensionIslandRuntime
         }
     }
 
-    // ------------------------------------------------------------------ landData 补槽（首次 land11）
+    // ------------------------------------------------------------------ landData 补槽
 
     /// <summary>
     /// 首次扩展岛生成前置容器门（FIRST-GENERATION-CONTRACT）：独立于 SameOwner，先确证“同一当前
     /// campaign + CurrentLand==land + 场景 land==land + 非保存中 + reign 整数稳定”，再保证 currentReign
-    /// 的 landData 至少有 <see cref="RequiredFileCapacity"/>（14）槽：
+    /// 的 landData 至少有 <see cref="RequiredFileCapacity"/>（15）槽：
     /// - 已有短容器：**原地** append default LandMapData（保留既有项与容器 Pointer）；
-    /// - 容器为 null：本地建 14 default 槽的新 List，复核身份后用**最新** reign wrapper 赋引用并
+    /// - 容器为 null：本地建 15 default 槽的新 List，复核身份后用**最新** reign wrapper 赋引用并
     ///   `campaign.currentReign = reign` 整体写回（值类型包装语义，不能只改临时 wrapper）；
-    /// - 已 ≥14：零写入。
+    /// - 已 ≥15：零写入。
     /// 只补 default 槽：不更新 visited/价格/支付/资源，不改 previousReigns/MaxIslands/secured。
     /// </summary>
     internal static bool TryEnsureExtensionLandDataSlots(CampaignSaveData campaign, int land)
@@ -701,7 +743,7 @@ internal static class ExtensionIslandRuntime
     // ------------------------------------------------------------------ 洞口入口隔离
 
     /// <summary>
-    /// 受限上下文：确证 scope + campaign 与当前场景都在**同一扩展岛**（land 11/13；生成/加载/游玩窗口）。
+    /// 受限上下文：确证 scope + campaign 与当前场景都在**同一扩展岛**（land 11/13/14；生成/加载/游玩窗口）。
     /// 宫廷 12 与原生 0..10 不进入本窗口（不吞 12、不改原岛）。
     /// </summary>
     internal static bool IsRestrictedCaveContext()
@@ -902,7 +944,7 @@ internal static class ExtensionIslandRuntime
     // ------------------------------------------------------------------ DefeatGreed 保险门
 
     /// <summary>
-    /// 扩展岛的完成保险门：只对确证 Greek 普通离线 + **当前场景**是扩展岛（11/13，<c>Game.currentLand</c>，
+    /// 扩展岛的完成保险门：只对确证 Greek 普通离线 + **当前场景**是扩展岛（11/13/14，<c>Game.currentLand</c>，
     /// 与 CliffPortalState/CrownStatue 调用点同源）返回 true；0..10/宫廷12/其他世界/挑战全返回 false（原样）。
     /// 不改 Boat/CanPay/SailAway，不触碰存档。
     /// </summary>

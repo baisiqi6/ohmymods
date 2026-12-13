@@ -33,8 +33,8 @@ internal sealed class MountIslandGemRewardState
     }
 
     internal static bool TryPlan(int land, out int count, out int amount)
-    { count = land == 11 || land == 13 ? 4 : 0; amount = count == 0 ? 0 : 7; return count != 0; }
-    private static int Bit(int land) => land == 11 ? 1 : land == 13 ? 2 : 0;
+    { count = Bit(land) != 0 ? 4 : 0; amount = count == 0 ? 0 : 7; return count != 0; }
+    private static int Bit(int land) => land == 11 ? 1 : land == 13 ? 2 : land == 14 ? 4 : 0;
     private static bool ValidGuid(string value)
         => System.Guid.TryParseExact(value, "D", out var guid) && guid != System.Guid.Empty && guid.ToString("D") == value;
     internal bool StagedIssued(string guid, int land)
@@ -109,7 +109,7 @@ internal sealed class MountIslandGemRewardState
                         {
                             if (field.Name == "guid" && guid == null && field.Value.ValueKind == JsonValueKind.String)
                                 guid = field.Value.GetString();
-                            else if (field.Name == "batch1" && !seenBits && field.Value.TryGetInt32(out bits) && bits >= 1 && bits <= 3)
+                            else if (field.Name == "batch1" && !seenBits && field.Value.TryGetInt32(out bits) && bits >= 1 && bits <= 7)
                                 seenBits = true;
                             else return false;
                         }
@@ -211,7 +211,8 @@ internal static class MountIslandGemNativePayload
             // Selected campaigns without a Gem batch may not have reached their first exact
             // IslandSave/GUID enrollment yet. Only an issued/otherwise protected owner needs it.
             if (slot >= 0 && expected.Guid != null
-                && (issued.StagedIssued(expected.Guid, 11) || issued.StagedIssued(expected.Guid, 13)))
+                && (issued.StagedIssued(expected.Guid, 11) || issued.StagedIssued(expected.Guid, 13)
+                    || issued.StagedIssued(expected.Guid, 14)))
             {
                 int matches = 0;
                 foreach (var id in ids.Campaigns) if (id.Slot == slot && (expected.Guid == null || id.Guid == expected.Guid)) matches++;
