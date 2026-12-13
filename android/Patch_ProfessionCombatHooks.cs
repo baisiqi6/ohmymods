@@ -421,7 +421,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.Text_OnEnable_StaticBestFit", throwOnError: true), expectedTargets: 1),
 #if KTC_GAME_248 || KTC_GAME_250
             new Registration(assembly.GetType("KingdomEnhancedMod.Boat_JavelinCapacity_Patch", throwOnError: true), expectedTargets: 1),
-            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptKnightSquad+Hooks", throwOnError: true), expectedTargets: 18),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptKnightSquad+Hooks", throwOnError: true), expectedTargets: 16),
 #endif
             new Registration(assembly.GetType("KingdomEnhancedMod.HeavyShieldBanner+ActivateObserver", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.HeavyShieldBanner+DisableObserver", throwOnError: true), expectedTargets: 1),

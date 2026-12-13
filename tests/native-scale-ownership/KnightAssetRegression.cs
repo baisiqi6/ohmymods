@@ -20,6 +20,9 @@ static partial class Tests
         KnightPatch.GetField("_poolBuilt", Static).SetValue(null, false);
         KnightPatch.GetField("_nextAssetRetryAt", Static).SetValue(null, 0f);
         KnightPatch.GetField("_supervisorWorld", Static).SetValue(null, IntPtr.Zero);
+        KnightPatch.GetField("_followerDiagHasBaseline", Static).SetValue(null, false);
+        KnightPatch.GetField("_nextFollowerDiagAt", Static).SetValue(null, 0f);
+        ((HashSet<IntPtr>)Field(KnightPatch, "StyledFollowers")).Clear();
         Resources.Loaded.Clear();
         Resources.Assets.Clear();
         Resources.ExactLoads.Clear();
@@ -203,6 +206,61 @@ static partial class Tests
             CallKnightPatch("StyleFollowersByLookup", (object)new[] { archer._knight });
             True(ReferenceEquals(recovered, archer._animator.runtimeAnimatorController), "patrol uses the recovered skin");
             True(ReferenceEquals(recovered, archer.soldierAnimator), "native ConvertToSoldier receives the live asset");
+        });
+
+        Case("Follower lookup skips untouched archers and still restores detached followers", () =>
+        {
+            ResolveCompleteKnightPool();
+            var follower = Follower(0, .8f);
+            var owner = follower._knight;
+            var ordinary = Follower(0);
+            ordinary._knight = null;
+            ordinary._animator.runtimeAnimatorController = SoldierAssets[1];
+            True(PatchRoles_KnightStyle.ApplyFollowerSkinTo(follower), "event records styling ownership");
+            follower._knight = null;
+            UnitScanCache.Archers = new[] { follower, ordinary };
+            CallKnightPatch("StyleFollowersByLookup", (object)new[] { owner });
+            True(ReferenceEquals(SoldierAssets[1], ordinary._animator.runtimeAnimatorController), "untouched archer skips visual repair");
+            True(ReferenceEquals(PatchRoles_Crossbowman.BaseSoldierAnimator, follower._animator.runtimeAnimatorController), "detached follower restores its skin");
+            Equal(.8f, follower.transform.localScale.y, "detached follower restores its scale");
+        });
+
+        Case("Follower diagnostics stop allocating within the log interval", () =>
+        {
+            ResolveCompleteKnightPool();
+            var ordinary = Follower(0);
+            ordinary._knight = null;
+            UnitScanCache.Archers = new[] { ordinary };
+            var lookup = (Action<Knight[]>)KnightPatch.GetMethod("StyleFollowersByLookup", Static).CreateDelegate(typeof(Action<Knight[]>));
+            var knights = Array.Empty<Knight>();
+            lookup(knights);
+            lookup(knights);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1_000; i++) lookup(knights);
+            Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "no scratch diagnostics on throttled passes");
+            Time.time = 61f;
+            lookup(knights);
+            Equal(1, KingdomEnhancedPlugin.Instance.LogSource.Info.Count(line => line.Contains("follower diag:")),
+                "expired throttle still requires changed counters");
+        });
+
+        Case("Supervisor uses bounded batches and rechecks followers after yielding", () =>
+        {
+            ResolveCompleteKnightPool();
+            var world = new GameObject().AddComponent<World>();
+            var supervisor = PatchRoles_KnightStyle.SupervisorRoutine(world);
+            True(supervisor.MoveNext() && supervisor.Current is WaitForSeconds, "initial wait");
+            var archers = Enumerable.Range(0, 34).Select(_ => Follower(0)).ToArray();
+            UnitScanCache.Archers = archers;
+            bool Styled(Archer archer) => ReferenceEquals(archer._animator.runtimeAnimatorController, SoldierAssets[0]);
+            True(supervisor.MoveNext() && supervisor.Current == null, "first batch yields a frame");
+            Equal(16, archers.Count(Styled), "first batch bound");
+            archers[16]._knight = null;
+            UnityEngine.Object.Destroy(archers[17]);
+            True(supervisor.MoveNext() && supervisor.Current == null, "second batch yields a frame");
+            Equal(30, archers.Count(Styled), "departed and destroyed archers were skipped");
+            True(supervisor.MoveNext() && supervisor.Current is WaitForSeconds, "last batch reaches the regular interval");
+            Equal(32, archers.Count(Styled), "each remaining follower was processed");
         });
     }
 }

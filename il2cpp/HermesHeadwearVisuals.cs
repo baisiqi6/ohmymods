@@ -42,6 +42,7 @@ internal static class HermesHeadwearVisuals
     private const string PartyHatPrefix = "troll_hats_party_";
     private const string PartyMaskPrefix = "troll_masks_party_";
     private const float CatalogRetrySeconds = 30f;
+    private const int CatalogScanLimit = 2;
     private const float CleanupRetrySeconds = 5f;
     private const float CleanupRetryMaxSeconds = 30f;
 #if IL2CPP
@@ -103,9 +104,11 @@ internal static class HermesHeadwearVisuals
     private static readonly List<VisualState> PendingCleanup = new();
     private static readonly List<int> Retire = new();
     private static readonly HashSet<string> Logged = new();
+    private static readonly HashSet<string> ConfirmedMissing = new(StringComparer.Ordinal);
     private static Dictionary<string, Sprite> catalog;
     private static HashSet<string> whitelist;
     private static float nextCatalogAttempt;
+    private static int catalogScans;
 
     /// <summary>
     /// choice 0..43 → 白名单名；`-1` = 保留原生（成功语义）；其余负数与 >=44 非法（不接管）。
@@ -301,6 +304,7 @@ internal static class HermesHeadwearVisuals
     /// 任何单项异常都不得中断其他项；未彻底归还（native 恢复或 child 销毁未完成）的条目留在 tracked，等下一次有界重试。</summary>
     internal static void ClearAll()
     {
+        ResetCatalog();
         try
         {
             Retire.Clear();
@@ -552,24 +556,38 @@ internal static class HermesHeadwearVisuals
     }
 
     /// <summary>
-    /// 白名单贴图：命中且存活即返回（零扫描）。缺名或缓存条目已销毁（Unity 资源卸载）时，按**全局**冷却做一次有界刷新，
-    /// 多个缺同一资源的对象共享同一次 FindObjectsOfTypeAll（绝不每对象各扫一次）；仍拿不到就 fail-closed 返回 null（不接管原生、不换 choice）。
+    /// 同一目录共享首次扫描和一次冷却后的刷新。缓存贴图卸载后重新开始解析。
     /// </summary>
     private static Sprite ResolveSprite(string name)
     {
-        if (catalog != null && catalog.TryGetValue(name, out Sprite cached) && cached != null) return cached;
+        if (catalog != null && catalog.TryGetValue(name, out Sprite cached))
+        {
+            if (cached != null) return cached;
+            ResetCatalog();
+        }
+        if (ConfirmedMissing.Contains(name)) return null;
 
-        if (Time.time >= nextCatalogAttempt) BuildCatalog();
+        if (catalogScans < CatalogScanLimit && Time.time >= nextCatalogAttempt) BuildCatalog();
         if (catalog != null && catalog.TryGetValue(name, out Sprite refreshed) && refreshed != null) return refreshed;
 
+        if (catalogScans >= CatalogScanLimit) ConfirmedMissing.Add(name);
         Log("missing-" + name, "白名单贴图缺失: " + name);
         return null;
     }
 
+    internal static void ResetCatalog()
+    {
+        catalog = null;
+        ConfirmedMissing.Clear();
+        nextCatalogAttempt = 0f;
+        catalogScans = 0;
+    }
+
     /// <summary>扫 Resources.FindObjectsOfTypeAll&lt;Sprite&gt;("") 重建白名单映射（首次需要才扫；同名重复对象取第一个）。
     /// 每次尝试都先推进全局冷却，避免任何单个对象反复触发扫描；刷新失败时保留旧映射（已命中的名字继续可用）。</summary>
-    private static bool BuildCatalog()
+    private static void BuildCatalog()
     {
+        catalogScans++;
         nextCatalogAttempt = Time.time + CatalogRetrySeconds;
         try
         {
@@ -585,16 +603,14 @@ internal static class HermesHeadwearVisuals
             if (found.Count == 0)
             {
                 Log("catalog-empty", "Resources.FindObjectsOfTypeAll<Sprite>(\"\") 没有返回任何白名单贴图");
-                return false;
+                return;
             }
 
             catalog = found;
-            return true;
         }
         catch (Exception e)
         {
             Log("catalog", "读取白名单贴图失败: " + e.GetType().Name + ": " + e.Message);
-            return false;
         }
     }
 

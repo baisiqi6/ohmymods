@@ -16,41 +16,70 @@ window.Record(600, FrameWatchSection.Gui, 4);
 window.Record(600, FrameWatchSection.Periodic, 5, "short");
 window.Record(600, FrameWatchSection.Periodic, 8, "long");
 window.Record(601, FrameWatchSection.Bank, 99); // A producer already ran in the new frame.
-Check(window.Finish(601, .024f, 1024, -2048, 1, 2, out var previous, out bool slow), "frame 600 sampled");
+Check(window.Finish(601, .024f, 1024, -2048, 1, 2, out var previous), "frame 600 sampled");
 Check(previous.Update == 10 && previous.LateUpdate == 20 && previous.Gui == 7 && previous.Bank == 9,
     "Post-Update callbacks belong to the completed frame");
 Check(previous.Periodic == 13 && previous.PeriodicTag == "long", "sum and longest pass");
-Check(slow && window.ModTicks == 59 && window.ClrBytes == 1024 &&
+Check(window.SlowFrames.Length == 1 && window.ModTicks == 59 && window.ClrBytes == 1024 &&
     window.BoehmDrops == 1 && window.BoehmBytes == 0 && window.Gc0 == 1 && window.Gc1 == 2, "slow boundary and counters");
 window.MarkActive(601, true);
-Check(window.Finish(602, .023f, 2048, 4096, 0, 0, out var next, out slow), "frame 601 sampled");
-Check(!slow && next.Bank == 99 && next.Update == 0 && next.PeriodicTag == null &&
+Check(window.Finish(602, .023f, 2048, 4096, 0, 0, out var next), "frame 601 sampled");
+Check(window.SlowFrames.Length == 1 && next.Bank == 99 && next.Update == 0 && next.PeriodicTag == null &&
     window.Peaks.Bank == 99 && window.ModMax == 99 && window.BoehmBytes == 4096, "next frame isolation");
-Check(!window.Finish(602, .2f, 0, 0, 0, 0, out _, out _), "same frame sampled only once");
+Check(!window.Finish(602, .2f, 0, 0, 0, 0, out _), "same frame sampled only once");
 window.MarkActive(602, false);
-Check(!window.Finish(603, .2f, 9000, -9000, 9, 9, out _, out _), "paused frame excluded");
-Check(!window.Finish(605, .2f, 0, 0, 0, 0, out _, out _), "missing frame excluded");
+Check(!window.Finish(603, .2f, 9000, -9000, 9, 9, out _), "paused frame excluded");
+Check(!window.Finish(605, .2f, 0, 0, 0, 0, out _), "missing frame excluded");
 
-int slowCount = 1;
 for (int frame = 605; frame < 620; frame++)
 {
     window.MarkActive(frame, true);
-    window.Finish(frame + 1, .03f, 0, 0, 0, 0, out _, out slow);
-    if (slow) slowCount++;
+    window.Finish(frame + 1, .03f, 0, 0, 0, 0, out _);
 }
-Check(slowCount == 8, "window slow log cap");
+Check(window.SlowFrames.Length == 8, "window slow log cap");
 for (int frame = 620; frame <= 1620; frame++)
 {
     window.MarkActive(frame, true);
-    window.Finish(frame + 1, .03f, 0, 0, 0, 0, out _, out _);
+    window.Finish(frame + 1, .03f, 0, 0, 0, 0, out _);
 }
 Check(window.Ready && window.MaxSeconds == .03f, "30 active second window");
 window.Record(1621, FrameWatchSection.Bank, 22);
 window.Reset();
+Check(window.SlowFrames.IsEmpty, "summary reset clears the slow frame list");
 window.MarkActive(1621, true);
-Check(window.Finish(1622, .03f, 0, 0, 0, 0, out next, out slow) &&
-    slow && next.Bank == 22 && window.Frames == 1 && window.ClrBytes == 0 && window.BoehmDrops == 0,
+Check(window.Finish(1622, .03f, 0, 0, 0, 0, out next) &&
+    window.SlowFrames.Length == 1 && next.Bank == 22 && window.Frames == 1 && window.ClrBytes == 0 && window.BoehmDrops == 0,
     "summary reset preserves current-frame work and renews slow budget");
+
+var slowWindow = new FrameWatchWindow();
+for (int frame = 1; frame <= 12; frame++)
+{
+    slowWindow.MarkActive(frame, true);
+    slowWindow.Finish(frame + 1, .025f, 0, 0, 0, 0, out _);
+}
+float[] spikes = { .04f, .055f, .042f, .05f, .047f, .043f, .053f, .046f };
+for (int i = 0; i < spikes.Length; i++)
+{
+    int frame = i + 13;
+    slowWindow.MarkActive(frame, true);
+    slowWindow.Record(frame, FrameWatchSection.Periodic, frame, "spike");
+    slowWindow.Finish(frame + 1, spikes[i], frame * 1024L, -frame * 2048L, frame, 1, out _);
+}
+Check(slowWindow.SlowFrames.Length == 8, "eight spikes displace all 25ms VSync samples");
+float[] expectedSlow = { .055f, .053f, .05f, .047f, .046f, .043f, .042f, .04f };
+for (int i = 0; i < expectedSlow.Length; i++)
+{
+    var sample = slowWindow.SlowFrames[i];
+    Check(sample.Seconds == expectedSlow[i] && spikes[sample.Frame - 13] == sample.Seconds,
+        "top eight are ordered by frame time and retain their source frame");
+    Check(sample.Timing.Periodic == sample.Frame && sample.Timing.PeriodicTag == "spike"
+        && sample.ClrBytes == sample.Frame * 1024L && sample.BoehmDelta == -sample.Frame * 2048L
+        && sample.Gc0 == sample.Frame && sample.Gc1 == 1, "slow frame keeps its own timing and GC counters");
+}
+var retainedSlots = slowWindow.SlowFrames;
+slowWindow.Reset();
+foreach (var slot in retainedSlots)
+    Check(slot.Timing.PeriodicTag == null, "reset releases every retained periodic tag");
 
 var breakdown = new FrameWatchWindow();
 breakdown.RecordBucket(FrameWatchBucket.Upd, 10, 100, -50);
@@ -68,7 +97,7 @@ breakdown.ScaleLateInterval.FastHit = 8;
 breakdown.UpdInterval.Record(FrameWatchUpdGroup.Hud, 11, -50);
 breakdown.UpdInterval.Record(FrameWatchUpdGroup.Hud, 12, 40);
 breakdown.UpdInterval.Record(FrameWatchUpdGroup.Misc, 13, 60);
-breakdown.Finish(601, .01f, 2500, 1500, 0, 0, out _, out _);
+breakdown.Finish(601, .01f, 2500, 1500, 0, 0, out _);
 Check(breakdown.FixedSteps == 2 && breakdown.ScaleLate.Snap == 9 && breakdown.ScaleLate.FastHit == 8,
     "fixed steps and scale counters enter the same interval as bucket timings");
 Check(breakdown.Upd.Hud.Ticks == 23 && breakdown.Upd.Hud.BoehmBytes == 40 &&
@@ -90,13 +119,13 @@ breakdown.RecordBucket(FrameWatchBucket.Spatial, 100, 100, 100);
 breakdown.RecordFixedStep();
 breakdown.ScaleLateInterval.Drifted = 10;
 breakdown.UpdInterval.Record(FrameWatchUpdGroup.Hud, 100, 100);
-breakdown.Finish(602, .01f, 0, 0, 0, 0, out _, out _);
+breakdown.Finish(602, .01f, 0, 0, 0, 0, out _);
 breakdown.MarkActive(602, true);
 breakdown.RecordBucket(FrameWatchBucket.Spatial, 100, 100, 100);
 breakdown.UpdInterval.Record(FrameWatchUpdGroup.Misc, 100, 100);
-breakdown.Finish(603, float.NaN, 0, 0, 0, 0, out _, out _);
+breakdown.Finish(603, float.NaN, 0, 0, 0, 0, out _);
 breakdown.MarkActive(603, true);
-breakdown.Finish(604, .01f, 0, 0, 0, 0, out _, out _);
+breakdown.Finish(604, .01f, 0, 0, 0, 0, out _);
 Check(breakdown.Bucket(FrameWatchBucket.Spatial).Calls == 1, "paused and invalid intervals cannot leak into the next sample");
 Check(breakdown.FixedSteps == 2 && breakdown.ScaleLate.Drifted == 0, "discarded intervals cannot leak new counters");
 Check(breakdown.Upd.Hud.Ticks == 23 && breakdown.Upd.Misc.Ticks == 13,
@@ -104,13 +133,13 @@ Check(breakdown.Upd.Hud.Ticks == 23 && breakdown.Upd.Misc.Ticks == 13,
 
 breakdown.RecordBucket(FrameWatchBucket.Spatial, 100, 100, 100);
 breakdown.MarkActive(604, true);
-breakdown.Finish(605, .01f, 0, -1, 0, 0, out _, out _);
+breakdown.Finish(605, .01f, 0, -1, 0, 0, out _);
 totals = breakdown.ComputeBreakdownSummary(200);
 Check(totals.UnattributedTicks == 0 && totals.UnattributedClr == 590 && totals.UnattributedBoehm == 495,
     "unattributed timing clamps to zero when measured scopes exceed the frame time");
 breakdown.RecordBucket(FrameWatchBucket.Spatial, 100, 600, 500);
 breakdown.MarkActive(605, true);
-breakdown.Finish(606, .01f, 0, -1, 0, 0, out _, out _);
+breakdown.Finish(606, .01f, 0, -1, 0, 0, out _);
 totals = breakdown.ComputeBreakdownSummary(400);
 Check(totals.UnattributedClr == 0 && totals.UnattributedBoehm == 0,
     "unattributed heap deltas clamp to zero when per-probe growth exceeds frame growth");
@@ -119,7 +148,7 @@ breakdown.UpdInterval.Record(FrameWatchUpdGroup.Hud, 100, 100);
 breakdown.Reset();
 Check(breakdown.FixedSteps == 0 && breakdown.ScaleLate.Snap == 0, "summary resets new counters");
 breakdown.MarkActive(606, true);
-breakdown.Finish(607, .01f, 0, 0, 0, 0, out _, out _);
+breakdown.Finish(607, .01f, 0, 0, 0, 0, out _);
 Check(breakdown.Upd.Hud.Ticks == 0 && breakdown.Upd.Hud.BoehmBytes == 0 &&
     breakdown.Upd.Misc.Ticks == 0 && breakdown.Upd.Misc.BoehmBytes == 0,
     "summary reset clears Update totals and the pending interval");
@@ -140,7 +169,7 @@ var sibling = nested.BeginBucket();
 nested.EndBucket(FrameWatchBucket.MoverSet, 5, 5, 0, sibling);
 nested.EndBucket(FrameWatchBucket.Upd, 100, 110, -100, outer);
 nested.MarkActive(600, true);
-nested.Finish(601, .01f, 130, 85, 0, 0, out _, out _);
+nested.Finish(601, .01f, 130, 85, 0, 0, out _);
 var parentStats = nested.Bucket(FrameWatchBucket.Upd);
 Check(parentStats.Ticks == 50 && parentStats.ClrBytes == 75 && parentStats.BoehmBytes == 50,
     "outer scope excludes both child calls, including a collection inside a child");
@@ -166,10 +195,12 @@ static void Sample(FrameWatchWindow window, int start)
         var child = window.BeginBucket();
         window.EndBucket(FrameWatchBucket.Spatial, 2, 1, 2, child);
         window.EndBucket(FrameWatchBucket.MoverUpd, 8, 10, -20, parent);
-        window.Finish(frame + 1, .01f, 10, 20, 0, 0, out _, out _);
+        float dt = frame % 2 == 0 ? .01f : .024f + (frame - start) * .000002f;
+        window.Finish(frame + 1, dt, 10, 20, 0, 0, out _);
     }
 }
 Sample(window, 2000);
+window.Reset();
 long before = GC.GetAllocatedBytesForCurrentThread();
 Sample(window, 12000);
 Check(GC.GetAllocatedBytesForCurrentThread() == before, "steady-state recording and sampling allocate zero bytes");

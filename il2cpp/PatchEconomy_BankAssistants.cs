@@ -113,13 +113,16 @@ public static class PatchEconomy_BankAssistants
     private static float _nextControllerResolveAt;
     private static string _lastControllerFailure;
 #if IL2CPP && !ANDROID
-    private static (Banker Banker, PoolManager Manager, object Registry, int Biome, int Paths) _readyPools;
+    private static (IntPtr BankerPtr, int BankerId, IntPtr ManagerPtr, int ManagerId,
+        IntPtr RegistryPtr, int Biome, int Paths) _readyPools;
 
     internal static bool PoolsReady(Banker banker, PoolManager manager)
     {
         var ready = _readyPools;
-        if (!ReferenceEquals(ready.Banker, banker) || !ReferenceEquals(ready.Manager, manager)
-            || ready.Registry == null || !ReferenceEquals(ready.Registry, manager.cachedSyncIdPoolPairs)
+        if (ready.RegistryPtr == IntPtr.Zero || !BankAssistantHotRead.Live(banker) || !BankAssistantHotRead.Live(manager)
+            || ready.BankerPtr != banker.Pointer || ready.BankerId != Il2CppFastRead.InstanceId(banker)
+            || ready.ManagerPtr != manager.Pointer || ready.ManagerId != Il2CppFastRead.InstanceId(manager)
+            || ready.RegistryPtr != (manager.cachedSyncIdPoolPairs?.Pointer ?? IntPtr.Zero)
             || ready.Biome != Il2CppFastRead.BiomeIndex()) return false;
         var holder = Il2CppFastRead.BiomeHolderInst();
         return BankAssistantHotRead.Live(holder) && ready.Paths == (holder.biomePathStrings?.Length ?? 0);
@@ -326,7 +329,9 @@ public static class PatchEconomy_BankAssistants
         {
             var holder = Il2CppFastRead.BiomeHolderInst();
             if (BankAssistantHotRead.Live(holder) && Il2CppFastRead.BiomeIndex() == _prefabsBiomeIndex)
-                _readyPools = (banker, poolManager, bySyncId, _prefabsBiomeIndex, holder.biomePathStrings?.Length ?? 0);
+                _readyPools = (banker.Pointer, Il2CppFastRead.InstanceId(banker),
+                    managerPtr, Il2CppFastRead.InstanceId(poolManager),
+                    syncPairsPtr, _prefabsBiomeIndex, holder.biomePathStrings?.Length ?? 0);
         }
 #endif
     }
@@ -574,48 +579,37 @@ public static class PatchEconomy_BankAssistants
             }
         }
 
-        // Runtime discovery catches already-loaded controllers supplied outside the
-        // preload tables without assuming a Resources path.
-        var loadedControllers = Resources.FindObjectsOfTypeAll<RuntimeAnimatorController>();
-        for (int i = 0; i < loadedControllers.Length; i++)
-            ConsiderController(loadedControllers[i], resolved, ref ambiguousNames);
+        (excluded, hasEgypt) = ControllerScope(resolved, currentBiome, knownEgypt);
+        if (MissingRequiredControllers(resolved, excluded, hasEgypt))
+        {
+            // Preload tables can omit animator overrides. Consider every full swap table for ambiguity.
+            var paths = holder.biomePathStrings;
+            for (int i = 0; i < (paths?.Length ?? 0); i++)
+            {
+                string path = paths[i];
+                if (string.IsNullOrEmpty(path)) continue;
+                BiomeData data = Resources.Load<BiomeData>(path);
+                if (data != null)
+                    GatherSwapControllers(data.swapData, resolved, ref ambiguousNames);
+            }
+            (excluded, hasEgypt) = ControllerScope(resolved, currentBiome, knownEgypt);
+        }
+
+        if (MissingRequiredControllers(resolved, excluded, hasEgypt))
+        {
+            // Runtime discovery catches loaded controllers outside the biome asset graph.
+            var loadedControllers = Resources.FindObjectsOfTypeAll<RuntimeAnimatorController>();
+            for (int i = 0; i < loadedControllers.Length; i++)
+                ConsiderController(loadedControllers[i], resolved, ref ambiguousNames);
 #if !ANDROID
-        var loadedOverrides = Resources.FindObjectsOfTypeAll<AnimatorOverrideController>();
-        for (int i = 0; i < loadedOverrides.Length; i++)
-        {
-            ConsiderController(loadedOverrides[i], resolved, ref ambiguousNames);
-            ConsiderController(loadedOverrides[i]?.runtimeAnimatorController, resolved, ref ambiguousNames);
-        }
+            var loadedOverrides = Resources.FindObjectsOfTypeAll<AnimatorOverrideController>();
+            for (int i = 0; i < loadedOverrides.Length; i++)
+            {
+                ConsiderController(loadedOverrides[i], resolved, ref ambiguousNames);
+                ConsiderController(loadedOverrides[i]?.runtimeAnimatorController, resolved, ref ambiguousNames);
+            }
 #endif
-
-        hasEgypt = knownEgypt ?? (resolved[EgyptControllerIndex] != null);
-        for (int i = 0; i < NativeControllers.Length; i++)
-        {
-            if (NativeControllers[i].Biome == currentBiome && (hasEgypt || i != EgyptControllerIndex))
-            {
-                excluded = i;
-                break;
-            }
-        }
-
-        // Preload tables can omit animator overrides. Load the full swap tables only
-        // if a required clock/skin is still missing, and consider all entries for ambiguity.
-        var paths = holder.biomePathStrings;
-        if (paths != null)
-        {
-            for (int i = 0; i < resolved.Length; i++)
-            {
-                if (!NeedsController(i, excluded, hasEgypt) || resolved[i] != null) continue;
-                for (int j = 0; j < paths.Length; j++)
-                {
-                    string path = paths[j];
-                    if (string.IsNullOrEmpty(path)) continue;
-                    BiomeData data = Resources.Load<BiomeData>(path);
-                    if (data != null)
-                        GatherSwapControllers(data.swapData, resolved, ref ambiguousNames);
-                }
-                break;
-            }
+            (excluded, hasEgypt) = ControllerScope(resolved, currentBiome, knownEgypt);
         }
 
         bool ambiguous = false;
@@ -664,6 +658,23 @@ public static class PatchEconomy_BankAssistants
                 "[BankAssistants] Resolved unique banker controllers for biome " + currentBiome);
         }
         return true;
+    }
+
+    private static (int Excluded, bool HasEgypt) ControllerScope(RuntimeAnimatorController[] resolved,
+        int currentBiome, bool? knownEgypt)
+    {
+        bool hasEgypt = knownEgypt ?? (resolved[EgyptControllerIndex] != null);
+        for (int i = 0; i < NativeControllers.Length; i++)
+            if (NativeControllers[i].Biome == currentBiome && (hasEgypt || i != EgyptControllerIndex))
+                return (i, hasEgypt);
+        return (BaseControllerIndex, hasEgypt);
+    }
+
+    private static bool MissingRequiredControllers(RuntimeAnimatorController[] resolved, int excluded, bool hasEgypt)
+    {
+        for (int i = 0; i < resolved.Length; i++)
+            if (NeedsController(i, excluded, hasEgypt) && resolved[i] == null) return true;
+        return false;
     }
 #if ANDROID
     /// <summary>

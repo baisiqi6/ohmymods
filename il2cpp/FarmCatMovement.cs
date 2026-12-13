@@ -61,6 +61,8 @@ internal static class FarmCatMovement
     private static readonly Dictionary<IntPtr, Life> Lives = new();
     private static readonly Dictionary<IntPtr, Life> ByMover = new();
     private static readonly Dictionary<IntPtr, FarmCache> Farms = new();
+    private static HarmonyLib.Harmony _goalHarmony;
+    private static int _inGoalHook;
     private static Life _first;
     private static float _nextContextProbe;
 
@@ -114,6 +116,7 @@ internal static class FarmCatMovement
         life.Droppable = null;
         life.Embarkee = null;
         life.Tracking = life.Returning = false;
+        if (ByMover.Count == 0 && _inGoalHook == 0) UninstallGoalHooks();
     }
 
     private static bool ReadBinding(Life life)
@@ -123,7 +126,8 @@ internal static class FarmCatMovement
         var farm = IsDomestic(cat) ? cat.farmHouse : null;
         if (life.Farm != null && life.Farm.Farm.Pointer == Pointer(farm) && IsLive(farm)) return true;
         Unbind(life);
-        if (!IsLive(farm) || !IsLive(cat.mover) || cat.fsm == null) return false;
+        if (!IsLive(farm) || !IsLive(cat.mover) || cat.fsm == null
+            || !PatchWorld_FarmCats.IsSupportedBiome(BiomeIndex(), BiomeHolder.GreeceBiomeIndex)) return false;
 
         life.Object = cat.gameObject;
         life.Transform = cat.transform;
@@ -139,7 +143,41 @@ internal static class FarmCatMovement
         cache.Users++;
         life.Farm = cache;
         ByMover[life.Mover.Pointer] = life;
+        InstallGoalHooks();
         return true;
+    }
+
+    private static void InstallGoalHooks()
+    {
+        if (_goalHarmony != null) return;
+        var harmony = new HarmonyLib.Harmony("OhMyMods.FarmCatGoals");
+        try
+        {
+            harmony.Patch(typeof(Mover).GetMethod(nameof(Mover.SetGoal), new[] { typeof(float), typeof(float) }),
+                prefix: new HarmonyMethod(typeof(Mover_PositionGoal_FarmCat_Patch), nameof(Mover_PositionGoal_FarmCat_Patch.Prefix)));
+            harmony.Patch(typeof(Mover).GetMethod(nameof(Mover.SetGoal),
+                    new[] { typeof(GameObject), typeof(float), typeof(float), typeof(Mover.OffsetMode) }),
+                prefix: new HarmonyMethod(typeof(Mover_ObjectGoal_FarmCat_Patch), nameof(Mover_ObjectGoal_FarmCat_Patch.Prefix)));
+            _goalHarmony = harmony;
+        }
+        catch (Exception e)
+        {
+            try { harmony.UnpatchSelf(); }
+            catch (Exception) { }
+            KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[FarmCats] goal hooks: " + e);
+        }
+    }
+
+    private static void UninstallGoalHooks()
+    {
+        var harmony = _goalHarmony;
+        if (harmony == null) return;
+        _goalHarmony = null;
+        try { harmony.UnpatchSelf(); }
+        catch (Exception e)
+        {
+            KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[FarmCats] goal unhook: " + e);
+        }
     }
 
     private static bool CanPatrol(bool frame = false)
@@ -186,6 +224,7 @@ internal static class FarmCatMovement
 
     internal static void Tick()
     {
+        if (ByMover.Count == 0 && _goalHarmony != null && _inGoalHook == 0) UninstallGoalHooks();
         if (Lives.Count == 0) return;
 #if BIE && IL2CPP && !ANDROID
         float now = FrameWorldContext.TimeNow;
@@ -215,6 +254,7 @@ internal static class FarmCatMovement
 
     internal static void Updated(Cat cat, bool originalRan)
     {
+        if (ByMover.Count == 0 && _goalHarmony != null && _inGoalHook == 0) UninstallGoalHooks();
         if (ReferenceEquals(cat, null) || !Lives.TryGetValue(cat.Pointer, out var life)) return;
         try
         {
@@ -372,7 +412,11 @@ internal static class FarmCatMovement
     internal static bool PositionGoal(Mover __instance, ref float __0)
     {
         if (ByMover.Count == 0 || ReferenceEquals(__instance, null) || !ByMover.TryGetValue(__instance.Pointer, out Life life)) return true;
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
+#endif
         if (life.WritingGoal || !float.IsFinite(__0)) return true;
+        _inGoalHook++;
         try
         {
             if (ForGoal(life, TimeNow(), out var region, out int state))
@@ -380,6 +424,7 @@ internal static class FarmCatMovement
                     ? region.Home.x : region.Clamp(__0);
         }
         catch (Exception) { }
+        finally { _inGoalHook--; }
         return true;
     }
 
@@ -404,27 +449,35 @@ internal static class FarmCatMovement
         Mover.OffsetMode __3, ref Wait __result)
     {
         if (ByMover.Count == 0 || ReferenceEquals(__instance, null) || !ByMover.TryGetValue(__instance.Pointer, out Life life)) return true;
+#if !ANDROID && BIE
+        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
+#endif
         if (life.WritingGoal) return true;
         Region region;
         float now;
+        _inGoalHook++;
         try
         {
-            now = TimeNow();
-            if (!ForGoal(life, now, out region, out int state)
-                || (!life.Returning && state == FarmState
-                    && LegalObject(region, life.Farm.Scene, __0, Position(life.Transform).x, __2, __3, out _))) return true;
-        }
-        catch (Exception) { return true; }
+            try
+            {
+                now = TimeNow();
+                if (!ForGoal(life, now, out region, out int state)
+                    || (!life.Returning && state == FarmState
+                        && LegalObject(region, life.Farm.Scene, __0, Position(life.Transform).x, __2, __3, out _))) return true;
+            }
+            catch (Exception) { return true; }
 
-        // Never install an out-of-range object goal, even if cancellation fails.
-        // Supply a native Wait, not a null/custom IEnumerator, to the running Cat iterator.
-        try
-        {
-            if (Restart(life, region, now, Mover.GoalMode.Object, null, requireSameGoal: false))
-                __result = SendHome(life, region);
+            // Never install an out-of-range object goal, even if cancellation fails.
+            // Supply a native Wait, not a null/custom IEnumerator, to the running Cat iterator.
+            try
+            {
+                if (Restart(life, region, now, Mover.GoalMode.Object, null, requireSameGoal: false))
+                    __result = SendHome(life, region);
+            }
+            catch (Exception) { }
+            return false;
         }
-        catch (Exception) { }
-        return false;
+        finally { _inGoalHook--; }
     }
 
     internal static bool ShouldFlee(Cat __instance, ref bool __result)
@@ -641,29 +694,17 @@ internal static class FarmCatMovement
 #endif
 }
 
-[HarmonyPatch(typeof(Mover), nameof(Mover.SetGoal), new[] { typeof(float), typeof(float) })]
 internal static class Mover_PositionGoal_FarmCat_Patch
 {
     [HarmonyPrefix] internal static bool Prefix(Mover __instance, ref float __0)
-    {
-#if !ANDROID && BIE
-        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
-#endif
-        return FarmCatMovement.PositionGoal(__instance, ref __0);
-    }
+        => FarmCatMovement.PositionGoal(__instance, ref __0);
 }
 
-[HarmonyPatch(typeof(Mover), nameof(Mover.SetGoal), new[] { typeof(GameObject), typeof(float), typeof(float), typeof(Mover.OffsetMode) })]
 internal static class Mover_ObjectGoal_FarmCat_Patch
 {
     [HarmonyPrefix] internal static bool Prefix(Mover __instance, GameObject __0, float __1, float __2,
         Mover.OffsetMode __3, ref Wait __result)
-    {
-#if !ANDROID && BIE
-        using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
-#endif
-        return FarmCatMovement.ObjectGoal(__instance, __0, __1, __2, __3, ref __result);
-    }
+        => FarmCatMovement.ObjectGoal(__instance, __0, __1, __2, __3, ref __result);
 }
 
 [HarmonyPatch(typeof(Cat), nameof(Cat.ShouldFlee))]

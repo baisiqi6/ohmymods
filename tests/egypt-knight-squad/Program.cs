@@ -206,6 +206,9 @@ static void PoolGrowth()
     Equal(32, Policy.PoolCapacityForSpawn(16, 16, hasCachedObject: false));
     Equal(48, Policy.PoolCapacityForSpawn(32, 32, hasCachedObject: false));
     Equal(0, Policy.PoolCapacityForSpawn(0, 16, hasCachedObject: false));
+    Equal(16, Policy.PoolCapacityForSpawn(16, 11, hasCachedObject: false, headroom: 4));
+    Equal(28, Policy.PoolCapacityForSpawn(16, 12, hasCachedObject: false, headroom: 4));
+    Equal(40, Policy.PoolCapacityForSpawn(28, 24, hasCachedObject: false, headroom: 4));
 }
 
 static void Leashes()

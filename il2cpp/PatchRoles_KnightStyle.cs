@@ -151,6 +151,8 @@ public static class PatchRoles_KnightStyle
 
     // ---- 协程守卫 ----
     private static IntPtr _supervisorWorld;
+    private const int FollowersPerFrame = 16;
+    private static readonly HashSet<IntPtr> StyledFollowers = new();
 
     // ---- 一次性日志 ----
     private static readonly HashSet<string> LoggedErrors = new();
@@ -992,6 +994,7 @@ public static class PatchRoles_KnightStyle
         }
         States.Clear();
         StatesByKnightPointer.Clear();
+        StyledFollowers.Clear();
 
         // 随从诊断基线复位：新世界的计数从零开始，首轮即可输出一次
         _followerDiagHasBaseline = false;
@@ -1010,12 +1013,32 @@ public static class PatchRoles_KnightStyle
         UnitScanCache.InvalidateAll();
         _nextAssetRetryAt = 0f;
 
-        while (world != null && world.gameObject != null)
+        while (IsSupervisorWorld(world))
         {
-            IntegrityPass();
+            if (PrepareIntegrityPass(out var knights))
+            {
+                var archers = GetFollowerSnapshot(knights);
+                var diag = BeginFollowerDiagnostics(archers);
+                for (int start = 0; archers != null && start < archers.Length; start += FollowersPerFrame)
+                {
+                    if (!IsSupervisorWorld(world)) yield break;
+                    if (!ModConfig.Enabled.Value) break;
+                    StyleFollowerBatch(archers, start, Math.Min(start + FollowersPerFrame, archers.Length), diag);
+                    if (start + FollowersPerFrame < archers.Length) yield return null;
+                }
+                if (!IsSupervisorWorld(world)) yield break;
+                if (ModConfig.Enabled.Value)
+                {
+                    diag?.LogIfChanged();
+                    FinishIntegrityPass(knights);
+                }
+            }
             yield return new WaitForSeconds(IntegrityIntervalSeconds);
         }
     }
+
+    private static bool IsSupervisorWorld(World world)
+        => world != null && world.gameObject != null && world.Pointer == _supervisorWorld;
 
     /// <summary>
     /// 完整性巡检（两段结构）：
@@ -1030,21 +1053,29 @@ public static class PatchRoles_KnightStyle
     /// </summary>
     private static void IntegrityPass()
     {
+        if (!PrepareIntegrityPass(out var knights)) return;
+        StyleFollowersByLookup(knights);
+        FinishIntegrityPass(knights);
+    }
+
+    private static bool PrepareIntegrityPass(out Knight[] knights)
+    {
+        knights = null;
 #if !ANDROID && BIE
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
 #endif
         try
         {
             KnightIdentityRuntime.Poll();
-            if (!ModConfig.Enabled.Value) return;
+            if (!ModConfig.Enabled.Value) return false;
             EnsureStyleAssets();
-            if (!HasUsablePool()) return;
+            if (!HasUsablePool()) return false;
 
             // ---- 第一段：骑士 ----
             // 共享缓存，抖动治理：骑士扫描走 UnitScanCache（3s 窗口，与
             // DefenseSpacing 的 3s 拍共用一份；本 5s 巡检的新鲜度要求——新招募
             // 骑士——由 Promote postfix 即时上风格保证，缓存 3s < 原 5s 节奏）。
-            Knight[] knights = UnitScanCache.GetKnights();
+            knights = UnitScanCache.GetKnights();
             // 历史职业配额恢复（known-mismatch + 有效历史来源）与 empty-latest 的显式均匀分支：一次整批
             // 重分配，先于功能 A 执行——成功则 cohort 全部已有收据，AssignFirstSeenUniform/PrimeExisting
             // 自然不再重摇；均匀分支只用当前可用风格池（资产缺失时不冒充分配）。
@@ -1086,10 +1117,25 @@ public static class PatchRoles_KnightStyle
             }
 
             KnightIdentityLoadSeed.Flush();
+            return true;
+        }
+        catch (Exception e)
+        {
+            LogErrorOnce("integrity pass failed", e);
+            return false;
+        }
+#if !ANDROID && BIE
+        finally { PatchDiag_FrameWatch.RecordPeriodic("knight-style", t0); }
+#endif
+    }
 
-            // ---- 第二段：随从联动（反向归属，全场一次扫描）----
-            StyleFollowersByLookup(knights);
-
+    private static void FinishIntegrityPass(Knight[] knights)
+    {
+#if !ANDROID && BIE
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
+        try
+        {
             // ---- 第三段：北境小队巡检（norse-squad-027，复用本 5s 节奏）----
             // 北境骑士的随从：非北境 prefab → 补转化（读档后骑士重新 Fetch 拉来的
             // 普通随从/存量场景）；北境 prefab 无盾 → 幂等装盾（盾门：带盾组件无盾
@@ -1226,6 +1272,7 @@ public static class PatchRoles_KnightStyle
             // 死地随从弩手化包：Apply 幂等（SO 指针判重）；非死地随从撤包（换队到
             // 非死地骑士时战斗数值跟随还原）。北境 prefab 随从走有效 index → 永不
             // Apply（近战/盾墙与弩包互斥），回收进死地骑士队时自动撤包
+            StyledFollowers.Add(archer.Pointer);
             if (styleIndex == DeadlandsStyleIndex)
                 PatchRoles_Crossbowman.ApplySquadCrossbowPackage(archer);
             else
@@ -1512,265 +1559,215 @@ public static class PatchRoles_KnightStyle
         ApplyKnightStyle(knight);
     }
 
-    /// <summary>
-    /// 随从联动（反向归属 + 队籍判定，5s 巡检兜底）：彻底放弃枚举 knight._archers——
-    /// Il2Cpp 非泛型枚举器对 HashSet 运行时不可靠，纯读快照段的 MoveNext 也抛
-    /// InvalidOperationException。改为全场反查：每个 active Archer 读 _knight
-    /// （interop 私有字段，PatchRoles_Crossbowman.cs:687 先例），按骑士 gameObject
-    /// instanceID（状态表键）查 KnightStyleState，有风格则把随从控制器换成风格款。
-    /// 骑士无状态记录则跳过（第一段已负责给无记录骑士上风格，本轮/下轮跟上）。
-    /// 写入条件（follower diag 实测修订，队籍判定）：_knight 指向已风格化骑士
-    /// 即写——只要当前控制器指针 != 目标就覆盖，无论当前是猎人皮、士兵皮还是
-    /// 北境款。原"∈士兵族才写"在白天永远不命中（原生随从只在 actively 跟队时
-    /// ConvertToSoldier，白天分散打猎穿猎人皮，diag 实锤 styled=0/skippedFamily=76）。
-    /// 队籍判定的代价与收益：白天分散打猎的随从也穿风格士兵皮（用户要能随时
-    /// 认出随从归属）；离队时原生 ConvertToHunter 自动恢复猎人皮
-    /// （GetAssetSwapForThis(hunterAnimator)），我们无需清理；重新入队时原生先
-    /// 换回世界士兵皮、我们 5s 内再盖上风格皮，过渡期 ≤5s 可接受。
-    /// 弩手按设计不入骑士队（IsAvailableForJob 已排除），此处防御性跳过。
-    /// 注意：_knight 是 Il2Cpp 对象，fake-null 语义下判空可用重载 == null，
-    /// 取 ID 前再判一次；只按 instanceID 查表，不做托管等值比较。
-    /// </summary>
-    private static void StyleFollowersByLookup(Knight[] knights)
+    // 共享 Archer 快照与骑士状态表。每名 Archer 真正处理时重新读取活性和队籍。
+    private static Archer[] GetFollowerSnapshot(Knight[] knights)
     {
+#if !ANDROID && BIE
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
         try
         {
-            // 共享缓存，抖动治理：随从反查的 Archer 扫描走 UnitScanCache（3s 窗口，
-            // 与 DefenseSpacing 的 3s 拍共用一份——同一 IntegrityPass 内本调用与
-            // 第一段的 Knight 扫描不再各扫各的）。新鲜度：随从换皮/缩放/弩包的
-            // 即时性由 ConvertToSoldier/Hunter postfix 事件路径保证，本 5s 巡检
-            // 只是兜底，缓存 3s < 原 5s 节奏。
             Archer[] archers = UnitScanCache.GetArchers();
-            if (archers == null) return;
             SquadRosterSnapshot.Observe(knights, archers);
-
-            // 管线诊断计数（只记录不改行为，输出见 LogFollowerDiag）：
-            // archers=active Archer 总数；withKnight=_knight 非空；inStates=withKnight
-            // 里其骑士在状态表且有风格的；styled=本轮实际写入控制器的；
-            // skippedFamily=当前控制器已是目标风格而跳过（幂等零写入；字段名沿用
-            // 历史 diag 行结构，语义随队籍判定更新——旧语义"不在士兵族跳过"已废弃）；
-            // skippedOther=其他原因跳过（弩手/animator 空/当前控制器空/target 空）
-            int diagArchers = 0, diagWithKnight = 0, diagInStates = 0, diagStyled = 0;
-            int diagSkippedFamily = 0, diagSkippedOther = 0;
-            float diagSampleX = 0f;
-            string diagSampleController = "<no withKnight sample>";
-            bool diagSampleTaken = false;
-            // [3b] per-style 目标分布（各风格骑士名下的随从数）与当前控制器名频次
-            // （curTop top2）——定位"某风格随从不换皮"（如幕府解析到错误对象时，
-            // shogun 目标随从的 curTop 仍是非幕府士兵皮）
-            var diagStyleTargets = new int[StyleCount];
-            var diagCurrentNames = new Dictionary<string, int>();
-
-            for (int i = 0; i < archers.Length; i++)
-            {
-                try
-                {
-                    Archer archer = archers[i];
-                    if (archer == null || archer.gameObject == null
-                        || !archer.gameObject.activeInHierarchy) continue;
-                    diagArchers++;
-                    PatchRoles_GreekFireAssets.RestoreMissing(archer);
-
-                    // 弩手按设计不入骑士队（IsAvailableForJob 已排除），防御性跳过；
-                    // 诊断计入 skippedOther（"其他原因"之一）。内部有注册防御，安全。
-                    // 注意：弩手缩放（1.15）归 Crossbowman 管，本补丁绝不碰其缩放。
-                    if (PatchRoles_Crossbowman.IsCrossbowman(archer))
-                    {
-                        diagSkippedOther++;
-                        continue;
-                    }
-
-#if ANDROID
-                    bool isNorse;
-                    if (!PatchRoles_NorseSquad.TryGetNorseArcherIdentity(archer, out isNorse))
-                    {
-                        diagSkippedOther++;
-                        continue;
-                    }
-#endif
-                    Knight knight = archer._knight;
-                    if (knight == null || knight.gameObject == null)
-                    {
-                        // 无骑士（离队/猎人）：随从缩放确保回 1（幂等；曾随中世纪
-                        // 骑士放大到 1.064 的随从离队后在此归位）；同时撤弩手化包
-                        // （幂等 no-op，离队主路径在 ConvertToHunter postfix）；
-                        // 生根字段归位，风格皮绝不泄漏给下一个池 life。
-                        RestoreFollowerSoldierAnimator(archer);
-                        RepairLeakedFollowerSkin(archer);
-                        PatchRoles_Crossbowman.RestoreSquadCrossbowPackage(archer);
-                        EnsureFollowerScale(archer, 1f);
-                        continue;
-                    }
-                    diagWithKnight++;
-
-                    // 当前控制器名：样本与 [3b] 频次共用同一次查询
-                    Animator diagAnimator = archer._animator;
-                    if (diagAnimator == null)
-                        diagAnimator = archer.GetComponentInChildren<Animator>();
-                    RuntimeAnimatorController diagController = diagAnimator != null
-                        ? diagAnimator.runtimeAnimatorController : null;
-                    string controllerName = diagController != null
-                        ? diagController.name : "<null>";
-                    if (diagCurrentNames.TryGetValue(controllerName, out int nameCount))
-                        diagCurrentNames[controllerName] = nameCount + 1;
-                    else diagCurrentNames[controllerName] = 1;
-
-                    // 样本 = 第一个 withKnight 弓箭手的 x 坐标 + 当前控制器名：
-                    // 队籍判定下主要用于观测皮肤分布（猎人皮=白天分散/离队瞬间；
-                    // 士兵皮=跟队或已被我们覆盖）
-                    if (!diagSampleTaken)
-                    {
-                        diagSampleTaken = true;
-                        diagSampleX = archer.transform.position.x;
-                        diagSampleController = controllerName;
-                    }
-
-                    // 状态表键 = 骑士 gameObject.GetInstanceID()（与全部写入点一致）
-                    KnightStyleState state;
-                    if (!States.TryGetValue(knight.gameObject.GetInstanceID(), out state))
-                    {
-                        // 骑士未上风格（第一段本轮/下轮会补）：随从缩放先确保回 1；
-                        // 弩手化包同撤（幂等 no-op）；生根字段归位（防池 life 泄漏）
-                        RestoreFollowerSoldierAnimator(archer);
-                        RepairLeakedFollowerSkin(archer);
-                        PatchRoles_Crossbowman.RestoreSquadCrossbowPackage(archer);
-                        EnsureFollowerScale(archer, 1f);
-                        continue;
-                    }
-                    if (!state.HasStyle)
-                    {
-                        RestoreFollowerSoldierAnimator(archer);
-                        RepairLeakedFollowerSkin(archer);
-                        PatchRoles_Crossbowman.RestoreSquadCrossbowPackage(archer);
-                        EnsureFollowerScale(archer, 1f);
-                        continue;
-                    }
-                    diagInStates++;
-
-                    // 有效风格（Reviewer Q1）：跨队回收的北境随从（保留北境 prefab+
-                    // 盾组件，被非北境骑士收编）按北境款——近战 clip 只在北境族，
-                    // 写非北境皮近战时视觉冻结。后续 diag 计数/缩放/弩包/目标控制器
-                    // 全部走有效 index；北境款未解析时回落骑士风格（现行逻辑）
-#if ANDROID
-                    int effectiveStyleIndex = ResolveEffectiveFollowerStyleIndex(state, isNorse);
-#else
-                    int effectiveStyleIndex = ResolveEffectiveFollowerStyleIndex(archer, state);
-#endif
-                    if (effectiveStyleIndex >= 0 && effectiveStyleIndex < StyleCount)
-                        diagStyleTargets[effectiveStyleIndex]++; // 按实际穿的皮计（reviewer 拍板）
-
-                    // 随从缩放（[2]）：中世纪 1.064，其余 1.0；随从换队（骑士死了
-                    // 改投他人）时每轮幂等重算，缩放自动跟随新骑士风格。
-                    // 死地随从例外：缩放（1.15）由 ApplySquadCrossbowPackage 作为
-                    // 弩手化包的一部分统一管理，此处跳过避免两个写入者互相覆盖。
-                    // 回收北境随从走有效 index：缩放 1.15（不吃弩包的独立 1.15 写入者）
-                    if (effectiveStyleIndex != DeadlandsStyleIndex)
-                    {
-                        EnsureFollowerScale(archer,
-                            effectiveStyleIndex == MedievalStyleIndex ? FollowerMedievalScaleY
-                            : effectiveStyleIndex == NorseStyleIndex ? FollowerNorseScaleY : 1f);
-                    }
-
-                    // 死地随从弩手化包：与皮肤写入独立调用（均幂等）——皮肤已是
-                    // 目标（skippedFamily）或资产缺失（skippedOther）的分支不会走
-                    // ApplyFollowerSkinTo，包仍需按风格上/撤；死地世界里死地随从的
-                    // 原生皮恰好就是目标皮，皮写入路径不可靠，包必须独立保证。
-                    // 回收北境随从走有效 index → 永不 Apply（近战/盾墙与弩包互斥）
-                    if (effectiveStyleIndex == DeadlandsStyleIndex)
-                        PatchRoles_Crossbowman.ApplySquadCrossbowPackage(archer);
-                    else
-                        PatchRoles_Crossbowman.RestoreSquadCrossbowPackage(archer);
-
-                    RuntimeAnimatorController target = GetSoldierController(effectiveStyleIndex);
-                    if (target == null) { diagSkippedOther++; continue; }
-
-                    Animator animator = diagAnimator; // 复用上面的查询结果
-                    if (animator == null) { diagSkippedOther++; continue; }
-
-                    RuntimeAnimatorController current = diagController;
-                    if (current != null && current.Pointer == target.Pointer)
-                    {
-                        // 已是目标风格：控制器幂等零写入（计入 skippedFamily）；
-                        // 生根字段只做指针校验（池/原生重置翻回基线时补种），稳态零写入。
-                        RootFollowerSoldierAnimator(archer, target);
-                        diagSkippedFamily++;
-                        continue;
-                    }
-                    // 队籍判定：不再检查当前皮肤族——猎人皮/世界士兵皮/北境款一律覆盖。
-                    // 写入统一走 ApplyFollowerSkinTo（与 ConvertToSoldier/Hunter 的
-                    // postfix 即时重涂同一条路径；内部重复做幂等检查，无害）。
-                    // 生根后切换由单写者保证：本 5s 巡检与 postfix 只兜挂钩前存量与
-                    // 指针校验（原生自己写出的已是同一控制器，不再有刷回窗口）。
-                    if (ApplyFollowerSkinTo(archer)) diagStyled++;
-                    else diagSkippedOther++;
-                }
-                catch (Exception e)
-                {
-                    // 单个随从失败（扫描与写入之间被销毁等）不拖累其余随从
-                    LogErrorOnce("follower styling failed", e);
-                }
-            }
-
-            LogFollowerDiag(diagArchers, diagWithKnight, diagInStates, diagStyled,
-                diagSkippedFamily, diagSkippedOther, diagSampleX, diagSampleController,
-                "med:" + diagStyleTargets[0] + " dead:" + diagStyleTargets[1]
-                + " shog:" + diagStyleTargets[2] + " gree:" + diagStyleTargets[3]
-                + " norse:" + diagStyleTargets[4] + " egypt:" + diagStyleTargets[5],
-                BuildTopControllerNames(diagCurrentNames));
+            return archers;
         }
         catch (Exception e)
         {
             LogErrorOnce("follower styling failed", e);
+            return null;
         }
+#if !ANDROID && BIE
+        finally { PatchDiag_FrameWatch.RecordPeriodic("knight-style", t0); }
+#endif
     }
 
-    /// <summary>
-    /// 随从换皮管线诊断日志（只记录不改行为）：一行输出各环节数量 +
-    /// 首个 withKnight 样本 + per-style 目标分布 + 当前控制器 top2（[3b]），
-    /// 定位效果在哪一环丢弃。限频：距上次实际输出 ≥60s，且本轮计数与上次
-    /// 输出时的缓存不同才输出（纯读、无行为影响）；世界切换时
-    /// SupervisorRoutine 复位基线，新世界首轮立即可输出。
-    /// styleTargets/curTop 不参与变化检测：计数变化通常已触发，避免缓存膨胀。
-    /// </summary>
-    private static void LogFollowerDiag(int archers, int withKnight, int inStates,
-        int styled, int skippedFamily, int skippedOther, float sampleX, string sampleController,
-        string styleTargets, string curTop)
-    {
-        try
-        {
-            // 无基线（世界切换后首轮）视为有变化，允许立即输出一次
-            bool changed = !_followerDiagHasBaseline
-                || archers != _diagLastArchers
-                || withKnight != _diagLastWithKnight
-                || inStates != _diagLastInStates
-                || styled != _diagLastStyled
-                || skippedFamily != _diagLastSkippedFamily
-                || skippedOther != _diagLastSkippedOther;
-            if (!changed) return;
-            if (Time.time < _nextFollowerDiagAt) return;
+    private static FollowerDiagnostics BeginFollowerDiagnostics(Archer[] archers)
+        => archers != null && Time.time >= _nextFollowerDiagAt ? new FollowerDiagnostics() : null;
 
-            _followerDiagHasBaseline = true;
-            _nextFollowerDiagAt = Time.time + FollowerDiagMinIntervalSeconds;
-            _diagLastArchers = archers;
-            _diagLastWithKnight = withKnight;
-            _diagLastInStates = inStates;
-            _diagLastStyled = styled;
-            _diagLastSkippedFamily = skippedFamily;
-            _diagLastSkippedOther = skippedOther;
-            LogInfo("follower diag: archers=" + archers
-                + " withKnight=" + withKnight
-                + " inStates=" + inStates
-                + " styled=" + styled
-                + " skippedFamily=" + skippedFamily
-                + " skippedOther=" + skippedOther
-                + " sample=archer@" + sampleX.ToString("F1")
-                + " controller=" + sampleController
-                + " styleTargets=" + styleTargets
-                + " curTop=" + curTop);
-        }
-        catch (Exception e)
+    private static void StyleFollowersByLookup(Knight[] knights)
+    {
+        var archers = GetFollowerSnapshot(knights);
+        if (archers == null) return;
+        var diag = BeginFollowerDiagnostics(archers);
+        StyleFollowerBatch(archers, 0, archers.Length, diag);
+        diag?.LogIfChanged();
+    }
+
+    private static void StyleFollowerBatch(Archer[] archers, int start, int end, FollowerDiagnostics diag)
+    {
+#if !ANDROID && BIE
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
+        for (int i = start; i < end; i++)
         {
-            LogErrorOnce("follower diag failed", e);
+            try { StyleFollower(archers[i], diag); }
+            catch (Exception e) { LogErrorOnce("follower styling failed", e); }
+        }
+#if !ANDROID && BIE
+        PatchDiag_FrameWatch.RecordPeriodic("knight-style-followers", t0);
+#endif
+    }
+
+    private static void StyleFollower(Archer archer, FollowerDiagnostics diag)
+    {
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(archer) || !Il2CppFastRead.ComponentActiveInHierarchy(archer)) return;
+#else
+        if (archer == null || archer.gameObject == null || !archer.gameObject.activeInHierarchy) return;
+#endif
+        if (diag != null) diag.Archers++;
+        // 客户端火箭数据可能先于 _knight 同步，这项修复与着色归属无关。
+        PatchRoles_GreekFireAssets.RestoreMissing(archer);
+        Knight knight = archer._knight;
+        if (knight == null && !StyledFollowers.Contains(archer.Pointer)) return;
+
+        if (PatchRoles_Crossbowman.IsCrossbowman(archer))
+        {
+            if (diag != null) diag.SkippedOther++;
+            return;
+        }
+#if ANDROID
+        if (!PatchRoles_NorseSquad.TryGetNorseArcherIdentity(archer, out bool isNorse))
+        {
+            if (diag != null) diag.SkippedOther++;
+            return;
+        }
+#endif
+        var owner = knight != null ? knight.gameObject : null;
+        Animator animator = null;
+        RuntimeAnimatorController current = null;
+        if (owner != null && diag != null)
+        {
+            animator = GetFollowerAnimator(archer);
+            current = animator != null ? animator.runtimeAnimatorController : null;
+            diag.Observe(archer, current);
+        }
+
+        if (owner == null || !States.TryGetValue(owner.GetInstanceID(), out var state) || !state.HasStyle)
+        {
+            RestoreFollowerSoldierAnimator(archer);
+            RepairLeakedFollowerSkin(archer);
+            PatchRoles_Crossbowman.RestoreSquadCrossbowPackage(archer);
+            EnsureFollowerScale(archer, 1f);
+            StyledFollowers.Remove(archer.Pointer);
+            return;
+        }
+
+#if ANDROID
+        int style = ResolveEffectiveFollowerStyleIndex(state, isNorse);
+#else
+        int style = ResolveEffectiveFollowerStyleIndex(archer, state);
+#endif
+        if (diag != null)
+        {
+            diag.InStates++;
+            if ((uint)style < StyleCount) diag.StyleTargets[style]++;
+        }
+
+        StyledFollowers.Add(archer.Pointer);
+        if (style == DeadlandsStyleIndex)
+            PatchRoles_Crossbowman.ApplySquadCrossbowPackage(archer);
+        else
+        {
+            EnsureFollowerScale(archer, style == MedievalStyleIndex ? FollowerMedievalScaleY
+                : style == NorseStyleIndex ? FollowerNorseScaleY : 1f);
+            PatchRoles_Crossbowman.RestoreSquadCrossbowPackage(archer);
+        }
+
+        RuntimeAnimatorController target = GetSoldierController(style);
+        if (diag == null && target != null)
+        {
+            animator = GetFollowerAnimator(archer);
+            current = animator != null ? animator.runtimeAnimatorController : null;
+        }
+        if (target == null || animator == null)
+        {
+            if (diag != null) diag.SkippedOther++;
+            return;
+        }
+        if (current != null && current.Pointer == target.Pointer)
+        {
+            RootFollowerSoldierAnimator(archer, target);
+            if (diag != null) diag.SkippedFamily++;
+            return;
+        }
+        bool styled = ApplyFollowerSkinTo(archer);
+        if (diag == null) return;
+        if (styled) diag.Styled++;
+        else diag.SkippedOther++;
+    }
+
+    private static Animator GetFollowerAnimator(Archer archer)
+    {
+        var animator = archer._animator;
+        return animator != null ? animator : archer.GetComponentInChildren<Animator>();
+    }
+
+    private sealed class FollowerDiagnostics
+    {
+        internal int Archers, InStates, Styled, SkippedFamily, SkippedOther;
+        internal readonly int[] StyleTargets = new int[StyleCount];
+        private readonly List<RuntimeAnimatorController> _controllers = new();
+        private float _sampleX;
+
+        internal void Observe(Archer archer, RuntimeAnimatorController current)
+        {
+            if (_controllers.Count == 0) _sampleX = archer.transform.position.x;
+            _controllers.Add(current);
+        }
+
+        internal void LogIfChanged()
+        {
+            int withKnight = _controllers.Count;
+            if (Time.time < _nextFollowerDiagAt || (_followerDiagHasBaseline
+                && Archers == _diagLastArchers && withKnight == _diagLastWithKnight
+                && InStates == _diagLastInStates && Styled == _diagLastStyled
+                && SkippedFamily == _diagLastSkippedFamily && SkippedOther == _diagLastSkippedOther)) return;
+
+#if !ANDROID && BIE
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
+            try
+            {
+                var names = new Dictionary<string, int>();
+                string sampleController = "<no withKnight sample>";
+                for (int i = 0; i < withKnight; i++)
+                {
+                    var controller = _controllers[i];
+                    string name = controller != null ? controller.name : "<null>";
+                    if (i == 0) sampleController = name;
+                    names.TryGetValue(name, out int count);
+                    names[name] = count + 1;
+                }
+
+                _followerDiagHasBaseline = true;
+                _nextFollowerDiagAt = Time.time + FollowerDiagMinIntervalSeconds;
+                _diagLastArchers = Archers;
+                _diagLastWithKnight = withKnight;
+                _diagLastInStates = InStates;
+                _diagLastStyled = Styled;
+                _diagLastSkippedFamily = SkippedFamily;
+                _diagLastSkippedOther = SkippedOther;
+                LogInfo("follower diag: archers=" + Archers
+                    + " withKnight=" + withKnight
+                    + " inStates=" + InStates
+                    + " styled=" + Styled
+                    + " skippedFamily=" + SkippedFamily
+                    + " skippedOther=" + SkippedOther
+                    + " sample=archer@" + _sampleX.ToString("F1")
+                    + " controller=" + sampleController
+                    + " styleTargets=med:" + StyleTargets[0] + " dead:" + StyleTargets[1]
+                    + " shog:" + StyleTargets[2] + " gree:" + StyleTargets[3]
+                    + " norse:" + StyleTargets[4] + " egypt:" + StyleTargets[5]
+                    + " curTop=" + BuildTopControllerNames(names));
+            }
+            catch (Exception e)
+            {
+                LogErrorOnce("follower diag failed", e);
+            }
+#if !ANDROID && BIE
+            finally { PatchDiag_FrameWatch.RecordPeriodic("knight-style", t0); }
+#endif
         }
     }
 

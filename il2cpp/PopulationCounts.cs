@@ -32,6 +32,7 @@ internal static class PopulationCounts
     private static readonly List<Entry> Entries = new();
     private static readonly HashSet<IntPtr> CharacterPointers = new(), ObjectPointers = new();
     private static readonly int[] Roles = new int[RoleCount], Styles = new int[StyleCount];
+    private static readonly int[] SampledRoles = new int[RoleCount], SampledStyles = new int[StyleCount];
     private static IntPtr _kingdom, _world, _layer;
     private static int _scene;
     private static bool _hasContext, _dirty = true, _rebuild, _latched, _faultLogged;
@@ -51,15 +52,27 @@ internal static class PopulationCounts
 
     internal static void Reset()
     {
+        ResetContext();
+        PublishUnavailable(client: false);
+    }
+
+    private static void ResetContext()
+    {
         Entries.Clear(); CharacterPointers.Clear(); ObjectPointers.Clear();
-        Array.Clear(Roles, 0, Roles.Length); Array.Clear(Styles, 0, Styles.Length);
-        Knights = UnknownKnights = 0;
-        Ready = _hasContext = _rebuild = _latched = false;
-        ClientUnavailable = false;
+        _hasContext = _rebuild = _latched = false;
         _dirty = true;
         _kingdom = _world = _layer = IntPtr.Zero;
         _scene = _remainingRebuilds = _failures = 0;
         _nextRead = _retryAfter = 0;
+    }
+
+    private static void PublishUnavailable(bool client)
+    {
+        if (!Ready && ClientUnavailable == client) return;
+        Array.Clear(Roles, 0, Roles.Length); Array.Clear(Styles, 0, Styles.Length);
+        Knights = UnknownKnights = 0;
+        Ready = false;
+        ClientUnavailable = client;
         Version++;
     }
 
@@ -120,9 +133,10 @@ internal static class PopulationCounts
 
             if (!sameContext)
             {
-                Reset();
+                ResetContext();
                 _hasContext = true;
                 _kingdom = kingdomPtr; _world = worldPtr; _layer = layerPtr; _scene = scene;
+                _remainingRebuilds = DelayedRebuilds;
             }
             // Native Character.OnEnable registers the kingdom roster only with world authority.
             // A client's empty/incomplete roster is not a trustworthy zero population.
@@ -137,26 +151,19 @@ internal static class PopulationCounts
                 if (!ClientUnavailable)
                 {
                     Entries.Clear(); CharacterPointers.Clear(); ObjectPointers.Clear();
-                    Array.Clear(Roles, 0, Roles.Length); Array.Clear(Styles, 0, Styles.Length);
-                    Knights = UnknownKnights = 0;
-                    Ready = false;
-                    ClientUnavailable = true;
-                    Version++;
+                    PublishUnavailable(client: true);
                 }
                 return false;
             }
             if (ClientUnavailable)
             {
-                ClientUnavailable = false;
                 _dirty = true;
                 _nextRead = _retryAfter = 0;
-                Version++;
             }
             if (_dirty)
             {
                 _dirty = false;
                 _rebuild = true;
-                _remainingRebuilds = DelayedRebuilds;
                 _failures = 0;
                 _latched = false;
                 // Keep the last complete snapshot until sampling; Add/Remove bursts must not flicker the HUD.
@@ -170,15 +177,13 @@ internal static class PopulationCounts
                 if (_remainingRebuilds > 0) _remainingRebuilds--;
             }
             Sample(layer);
-            Ready = true;
             _failures = 0;
-            Version++;
             return true;
         }
         catch (Exception ex)
         {
             // Hide invalid/partial data; at most three attempts per incident, one second apart.
-            Ready = false;
+            PublishUnavailable(client: false);
             _rebuild = true;
             _nextRead = now + 1f;
             _retryAfter = _nextRead;
@@ -211,15 +216,14 @@ internal static class PopulationCounts
             if (go == null) continue; // AddCharacter may precede full pool attachment; delayed seeds retry.
             IntPtr objectPtr = go.Pointer;
             if (objectPtr == IntPtr.Zero || !ObjectPointers.Add(objectPtr)) continue;
-            Knight knight = go.GetComponent<Knight>();
-            int role = Classify(go, knight);
+            int role = Classify(go, out Knight knight, out Archer archer);
             if (role < 0) continue; // Unknown NPCs never become unemployed villagers by default.
             Damageable damageable = character._damageable;
             if (damageable == null) damageable = go.GetComponent<Damageable>();
             Entries.Add(new Entry
             {
                 Character = character, Object = go, Damageable = damageable, Knight = knight,
-                Archer = role == ArcherRole ? go.GetComponent<Archer>() : null,
+                Archer = archer,
                 CharacterPtr = pointer, ObjectPtr = objectPtr,
 #if IL2CPP
                 Transform = go.transform, ObjectEnginePtr = go.m_CachedPtr,
@@ -231,8 +235,36 @@ internal static class PopulationCounts
         }
     }
 
-    private static int Classify(GameObject go, Knight knight)
+    private static int Classify(GameObject go, out Knight knight, out Archer archer)
     {
+        knight = null;
+        archer = null;
+        // Native profession tags identify the component to check. Older builds need no Javelin interop type.
+        string tag = go.tag;
+        switch (tag)
+        {
+            case "Knight":
+            case "Squire":
+                knight = go.GetComponent<Knight>();
+                if (knight != null) return tag == "Squire" ? SquireRole : KnightRole;
+                break;
+            case "JavelinThrower":
+                archer = go.GetComponent<Archer>();
+                return archer != null ? ArcherRole : JavelinThrowerRole;
+            case "Berserker" when go.GetComponent<Berserker>() != null: return BerserkerRole;
+            case "Ninja" when go.GetComponent<Ninja>() != null: return NinjaRole;
+            case "Pikeman" when go.GetComponent<Pikeman>() != null: return PikemanRole;
+            case "Farmer" when go.GetComponent<Farmer>() != null: return FarmerRole;
+            case "Archer":
+                archer = go.GetComponent<Archer>();
+                if (archer != null) return ArcherRole;
+                break;
+            case "Worker" when go.GetComponent<Worker>() != null: return WorkerRole;
+            case "Beggar" when go.GetComponent<Beggar>() != null: return BeggarRole;
+            case "Peasant" when go.GetComponent<Peasant>() != null: return PeasantRole;
+        }
+
+        knight = go.GetComponent<Knight>();
         // 2026-09-24 对账修正（用户裁定：侍从只有一种，独立一行计数）：侍从（tag "Squire"）
         // 也带 Knight 组件——此前被数进骑士行且永远进"待识别"（按设计不上风格），造成
         // HUD 12/待识别1 vs 面板 11/0 的假性不一致。归入独立"侍从"行。
@@ -241,19 +273,18 @@ internal static class PopulationCounts
         if (go.GetComponent<Ninja>() != null) return NinjaRole;
         if (go.GetComponent<Pikeman>() != null) return PikemanRole;
         if (go.GetComponent<Farmer>() != null) return FarmerRole;
-        if (go.GetComponent<Archer>() != null) return ArcherRole;
+        archer = go.GetComponent<Archer>();
+        if (archer != null) return ArcherRole;
         if (go.GetComponent<Worker>() != null) return WorkerRole;
         if (go.GetComponent<Beggar>() != null) return BeggarRole;
         if (go.GetComponent<Peasant>() != null) return PeasantRole;
-        // Older versions do not define this tag or its interop type. Read the tag directly.
-        if (go.tag == "JavelinThrower") return JavelinThrowerRole;
         return -1;
     }
 
     private static void Sample(Transform layer)
     {
-        Array.Clear(Roles, 0, Roles.Length); Array.Clear(Styles, 0, Styles.Length);
-        Knights = UnknownKnights = 0;
+        Array.Clear(SampledRoles, 0, SampledRoles.Length); Array.Clear(SampledStyles, 0, SampledStyles.Length);
+        int knights = 0, unknownKnights = 0;
         foreach (Entry entry in Entries)
         {
             Character character = entry.Character;
@@ -301,17 +332,27 @@ internal static class PopulationCounts
                     // 骑士随从行，保持该行语义不变。
                     else if (PatchRoles_Crossbowman.IsCrossbowman(entry.Archer)) role = CrossbowmanRole;
                 }
-                Roles[role]++;
+                SampledRoles[role]++;
                 continue;
             }
-            Knights++;
+            knights++;
 #if IL2CPP
             if (Il2CppFastRead.IsLive(entry.Knight) && PatchRoles_KnightStyle.TryGetResolvedStyleIndex(entry.Knight, out int style)
 #else
             if (entry.Knight != null && PatchRoles_KnightStyle.TryGetResolvedStyleIndex(entry.Knight, out int style)
 #endif
-                && (uint)style < StyleCount) Styles[style]++;
-            else UnknownKnights++;
+                && (uint)style < StyleCount) SampledStyles[style]++;
+            else unknownKnights++;
         }
+        if (Ready && !ClientUnavailable && knights == Knights && unknownKnights == UnknownKnights
+            && SampledRoles.AsSpan().SequenceEqual(Roles) && SampledStyles.AsSpan().SequenceEqual(Styles)) return;
+
+        SampledRoles.CopyTo(Roles, 0);
+        SampledStyles.CopyTo(Styles, 0);
+        Knights = knights;
+        UnknownKnights = unknownKnights;
+        Ready = true;
+        ClientUnavailable = false;
+        Version++;
     }
 }

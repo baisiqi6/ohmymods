@@ -194,7 +194,6 @@ static class Program
     static int LogCount(System.Collections.Generic.IEnumerable<string> lines, string fragment)
         => lines.Count(line => line != null && line.Contains(fragment));
 
-#if ANDROID
     static string ControllerFailure()
         => (string)GetStatic(typeof(PatchEconomy_BankAssistants), "_lastControllerFailure");
 
@@ -215,6 +214,7 @@ static class Program
         return banker;
     }
 
+#if ANDROID
     /// <summary>
     /// 2D 模板契约：当前 Android 2.4 缺失的五个成员各自可抛；生产 Android 分支
     /// 不读/不写它们，仍建立四控制器模板与正常朝向，并显式写 native Normal。
@@ -1516,6 +1516,19 @@ static class Program
                 "the reused coin matures from scratch instead of inheriting the old clock");
             Eq(1, coin.ClaimCalls, "no re-claim inside the fresh maturity window");
             True(RoundKindOf(0) == BankAssistantCoinOriginKind.None, "an empty-handed trip releases the owner");
+        });
+        Test("complete biome preload resolves controllers without a runtime scan", () =>
+        {
+            Banker banker = NewControllerBanker(out Fixture f, out Animator sourceAnimator);
+            RuntimeAnimatorController[] controllers = FourControllers();
+            ProvideBiomeSwap(controllers);
+            sourceAnimator.runtimeAnimatorController = controllers[0];
+            UnityEngine.Resources.Assets.Add(new RuntimeAnimatorController("banker"));
+            int scans = UnityEngine.Resources.FindCalls;
+            AttachAndSpawn(banker);
+            Eq(scans, UnityEngine.Resources.FindCalls, "complete preload skips all runtime resource scans");
+            Eq(4, f.Pools.cachedSyncIdPoolPairs.Count, "all required native pools registered");
+            True(ControllerFailure() == null, "unrelated loaded duplicate did not affect the preload graph");
         });
         Test("current native banker excluded in every full roster; atlas always uses the base clock", () =>
         {

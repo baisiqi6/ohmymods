@@ -60,7 +60,7 @@ internal static class PopulationHud
             if (_clientUnavailable) return;
             // 弩手初始化状态（2026-09-29）：等待重算窗口显示状态文本（真实计数还没意义），
             // 其余状态一律显示 PopulationCounts 的真实计数。状态变化必须触发重绘——
-            // 数字缓存 Version 不因状态前进，否则"等待重算"会永远退不掉。
+            // 人口 Version 只跟踪已发布的人数快照，弩手状态单独参与缓存判定。
             CrossbowRecomputeState crossbowState = PatchRoles_Crossbowman.RecomputeState;
             if (!_valid || (_version == PopulationCounts.Version && _crossbowState == crossbowState)) return;
             Version++;

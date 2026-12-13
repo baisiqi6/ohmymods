@@ -164,10 +164,29 @@ static class Program
   Test("Javelin tag counts a live actor without stealing an existing profession",()=>
   {
    var m=Managers.Inst;var javelin=Unknown(m);javelin.gameObject.tag="JavelinThrower";
-   Actor<Archer>(m).gameObject.tag="JavelinThrower";Unknown(m);
-   Settle();Eq(1,Counts.Role(13),"native javelin row");Eq(1,Counts.Role(Counts.ArcherRole),"existing profession wins");
+   var archer=Actor<Archer>(m);archer.gameObject.tag="JavelinThrower";Unknown(m);
+   Read(0);Eq(1,Counts.Role(13),"native javelin row");Eq(1,Counts.Role(Counts.ArcherRole),"existing profession wins");
+   Eq(true,javelin.gameObject.ComponentReads<=1,"native javelin only checks Archer");
+   Eq(1,archer.gameObject.ComponentReads,"Archer confirmation is reused by the roster");
    Eq(2,Total(),"unknown actor excluded");javelin._damageable.isDead=true;Read(3);
    Eq(0,Counts.Role(13),"dead javelin thrower excluded");
+  });
+  Test("Native tags confirm their own component and a mismatched tag uses component precedence",()=>
+  {
+   var m=Managers.Inst;
+   var tagged=new (Character Actor,string Tag)[]{
+    (Actor<Worker>(m),"Worker"),(Actor<Archer>(m),"Archer"),(Actor<Farmer>(m),"Farmer"),
+    (Actor<Pikeman>(m),"Pikeman"),(Actor<Ninja>(m),"Ninja"),(Actor<Berserker>(m),"Berserker"),
+    (Actor<Peasant>(m),"Peasant"),(Actor<Beggar>(m),"Beggar")
+   };
+   foreach(var item in tagged)item.Actor.gameObject.tag=item.Tag;
+   var mislabeled=Actor<Knight>(m);mislabeled.gameObject.tag="Worker";mislabeled.gameObject.AddComponent<Berserker>();
+   Read(0);
+   for(int i=0;i<tagged.Length;i++){
+    Eq(1,Counts.Role(i),"native role "+i);
+    Eq(1,tagged[i].Actor.gameObject.ComponentReads,"single component confirmation for "+tagged[i].Tag);
+   }
+   Eq(1,Counts.Knights,"mismatch preserves knight precedence");
   });
   Test("All six knight worlds plus unresolved remain separate and late style resolves from cache",()=>
   {
@@ -186,6 +205,7 @@ static class Program
    var m=Managers.Inst;Actor<Archer>(m);Settle();int scans=m.kingdom._characters.Enumerations;long version=Counts.Version;
    for(int i=1;i<50;i++)Read(2+i*.01f);Eq(version,Counts.Version,"no subsecond sample");
    for(int i=3;i<80;i++)Read(i);Eq(scans,m.kingdom._characters.Enumerations,"bounded startup scans only");Eq(3,scans,"initial plus two delayed seeds");
+   Eq(version,Counts.Version,"unchanged samples keep the published version");
   });
   Test("Dirty roster updates add remove and pooled reclassification without restock enabled",()=>
   {
@@ -205,6 +225,24 @@ static class Program
    var m=Managers.Inst;Actor<Worker>(m);Settle();int scans=m.kingdom._characters.Enumerations;
    Actor<Worker>(m);Counts.NotifyRosterChanged();Eq(true,Read(2.5f),"known snapshot stays ready");Eq(1,Counts.Role(0),"previous complete count retained");
    Eq(scans,m.kingdom._characters.Enumerations,"dirty waits for next second");Read(3);Eq(2,Counts.Role(0),"next sample publishes fresh count");
+   Read(4);Read(5);Read(6);
+   Eq(scans+1,m.kingdom._characters.Enumerations,"a roster notification triggers exactly one rebuild");
+  });
+  Test("Unchanged population keeps HUD text references and version across samples",()=>
+  {
+   Actor<Worker>(Managers.Inst);Settle();
+   Time.unscaledTime=10;PopulationHud.Tick();PopulationHud.Draw();
+   string[] text=GUI.Labels.Select(label=>label.Text).ToArray();
+   Eq(true,text.Contains("工匠  1"),"initial HUD text");
+   long countsVersion=Counts.Version,hudVersion=PopulationHud.Version;
+   for(int time=11;time<=13;time++){
+    Eq(true,Read(time),"count sampled");
+    GUI.Labels.Clear();PopulationHud.Tick();PopulationHud.Draw();
+    Eq(countsVersion,Counts.Version,"same counts version");
+    Eq(hudVersion,PopulationHud.Version,"same HUD version");
+    Eq(text.Length,GUI.Labels.Count,"same number of labels");
+    for(int i=0;i<text.Length;i++)Eq(true,ReferenceEquals(text[i],GUI.Labels[i].Text),"cached label "+i);
+   }
   });
   Test("Late parent attachment is recognized from the cached Entry",()=>
   {

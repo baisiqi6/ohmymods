@@ -3514,7 +3514,7 @@ internal static class ArtifactChecks
             ("Text_set_resizeTextForBestFit_StaticBestFit", 1, false),
             ("Text_OnEnable_StaticBestFit", 1, false),
             ("Boat_JavelinCapacity_Patch", 1, true),
-            ("PatchRoles_EgyptKnightSquad+Hooks", 18, true),
+            ("PatchRoles_EgyptKnightSquad+Hooks", 16, true),
             ("RoleScaleHooks", hasLurkerHooks ? 25 : 23, false),
             ("PatchRoles_WorkerSpeedCombat", 14, false),
             ("PatchWorld_CatapultBarrelRelocate+Awake", 1, false),
@@ -3550,7 +3550,7 @@ internal static class ArtifactChecks
                 3 => OpCodes.Ldc_I4_3,
                 4 => OpCodes.Ldc_I4_4,
                 7 => OpCodes.Ldc_I4_7,
-                14 or 17 or 18 or 23 or 25 => OpCodes.Ldc_I4_S,
+                14 or 16 or 17 or 23 or 25 => OpCodes.Ldc_I4_S,
                 _ => throw new ArgumentOutOfRangeException(nameof(expectedTargets))
             };
             Checks.Check(!registrationConstructor.IsNil && constructor + 1 < instructions.Count
@@ -4543,7 +4543,7 @@ internal static class ArtifactChecks
             ("PatchRoles_Castle", "ReRegisterModPools", "PatchRoles_Javelin", "EnsureRuntimePools"),
             ("PatchRoles_KnightStyle", "ApplyKnightStyle", "PatchRoles_EgyptKnightSquad", "OnKnightStyleApplied"),
             ("PatchRoles_KnightStyle", "StripKnight", "PatchRoles_EgyptKnightSquad", "OnKnightStripped"),
-            ("PatchRoles_KnightStyle", "IntegrityPass", "PatchRoles_EgyptKnightSquad", "PatrolPass"),
+            ("PatchRoles_KnightStyle", "FinishIntegrityPass", "PatchRoles_EgyptKnightSquad", "PatrolPass"),
         })
         {
             var type = FindType(reader, mod, owner);

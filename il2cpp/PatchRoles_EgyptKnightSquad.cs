@@ -75,8 +75,8 @@ internal static class EgyptKnightSquadPolicy
     internal static bool ShouldRelocate(float knightX, float escortX)
         => MathF.Abs(escortX - knightX) > 45f;
 
-    internal static int PoolCapacityForSpawn(int capacity, int total, bool hasCachedObject)
-        => capacity > 0 && total >= capacity && !hasCachedObject
+    internal static int PoolCapacityForSpawn(int capacity, int total, bool hasCachedObject, int headroom = 0)
+        => capacity > 0 && total >= capacity - headroom && !hasCachedObject
             ? total + InitialPoolCapacity : capacity;
 
     internal static float ComputeFormationSlotX(float knightX, int slot, int facing, bool charging, bool retreating)
@@ -165,6 +165,21 @@ internal sealed class EgyptKnightEscortGhostHolder : MonoBehaviour
 
     public void LateUpdate() => PatchRoles_EgyptKnightSquad.MaintainAllEscortScales();
 }
+
+internal sealed class EgyptEscortPoolRelay : MonoBehaviour
+{
+    public EgyptEscortPoolRelay(IntPtr pointer) : base(pointer) { }
+
+    public void OnEnable()
+    {
+        if (!NetworkBigBoss.HasWorldAuth) PatchRoles_EgyptKnightSquad.OnClientPoolSpawn(gameObject);
+    }
+
+    public void OnDisable()
+    {
+        if (!NetworkBigBoss.HasWorldAuth) PatchRoles_EgyptKnightSquad.OnClientPoolDespawn(gameObject);
+    }
+}
 #endif
 
 #if EGYPT_SQUAD_RUNTIME || EGYPT_SQUAD_POOL_TESTS
@@ -241,7 +256,7 @@ internal static partial class PatchRoles_EgyptKnightSquad
     private static IGhostHolder _ghostHolder;
     private static bool _loggedFailure;
     private static bool _unloading;
-    private static int _poolFastSpawnDepth;
+    private static Pool _pool;
 #endif
     private static WarriorGhostLeader _source;
     private static GameObject _template;
@@ -280,8 +295,12 @@ internal static partial class PatchRoles_EgyptKnightSquad
 #endif
             var pool = PatchRoles_Castle.EnsureEgyptKnightSquadPool(
                 _template, EscortSyncId, EgyptKnightSquadPolicy.InitialPoolCapacity, expendable: false);
-            return pool != null && pool.sync && pool.syncID == EscortSyncId
+            bool registeredPool = pool != null && pool.sync && pool.syncID == EscortSyncId
                 && pm.cachedSyncIdPoolPairs.TryGetValue(EscortSyncId, out var registered) && registered == pool;
+#if EGYPT_SQUAD_RUNTIME
+            _pool = registeredPool ? pool : null;
+#endif
+            return registeredPool;
         }
         catch (Exception e)
         {
@@ -354,6 +373,11 @@ internal static partial class PatchRoles_EgyptKnightSquad
             var template = UnityEngine.Object.Instantiate(source, container.transform);
             template.SetActive(false);
             template.name = EgyptKnightSquadPolicy.EscortPrefabName;
+#if EGYPT_SQUAD_RUNTIME
+            if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(EgyptEscortPoolRelay)))
+                ClassInjector.RegisterTypeInIl2Cpp(typeof(EgyptEscortPoolRelay));
+            template.AddComponent<EgyptEscortPoolRelay>();
+#endif
             var persistent = template.GetComponent<Persistent>();
             if (persistent != null)
             {
@@ -377,12 +401,20 @@ internal static partial class PatchRoles_EgyptKnightSquad
 #if EGYPT_SQUAD_RUNTIME
     private static void BeforeEscortPoolSpawn(Pool pool)
     {
-        if (pool.syncID != EscortSyncId || pool.prefab != _template) return;
         int capacity = pool.capacity;
         int total = pool._total;
         if (total < capacity) return;
-        // 非 expendable 池满无法继续克隆；主客在用尽时扩容，保住原槽位和 NetID。
+        // 非 expendable 池满无法继续克隆；主机在用尽时扩容，保住原槽位和 NetID。
         int nextCapacity = EgyptKnightSquadPolicy.PoolCapacityForSpawn(capacity, total, pool._cache?.Count > 0);
+        if (nextCapacity != capacity) pool.capacity = nextCapacity;
+    }
+
+    private static void GrowClientPool(Pool pool)
+    {
+        if (pool == null) return;
+        int capacity = pool.capacity;
+        // OnEnable 发生在同步生成内部，提前预留空间给后续的连续生成。
+        int nextCapacity = EgyptKnightSquadPolicy.PoolCapacityForSpawn(capacity, pool._total, hasCachedObject: false, headroom: 4);
         if (nextCapacity != capacity) pool.capacity = nextCapacity;
     }
 
@@ -470,7 +502,7 @@ internal static partial class PatchRoles_EgyptKnightSquad
 
     private static void OnKnightEnabled(Knight knight)
     {
-        if (_poolFastSpawnDepth <= 0) return; // 同一生命的临时停用不重置阵亡账本。
+        if (!HeavyShieldIntegration.InPoolSpawn) return; // 同一生命的临时停用不重置阵亡账本。
         if (!Squads.Remove(knight.Pointer, out var squad)) return;
         // 池复用才开启新生命。同一生命内的改风格或上船保留当天阵亡记录。
         RetireSquad(squad, EgyptKnightSquadPolicy.RetireReason.KnightDisabled);
@@ -485,7 +517,12 @@ internal static partial class PatchRoles_EgyptKnightSquad
 
     internal static void PatrolPass()
     {
-        if (_unloading || !NetworkBigBoss.HasWorldAuth) return;
+        if (_unloading) return;
+        if (!NetworkBigBoss.HasWorldAuth)
+        {
+            GrowClientPool(_pool);
+            return;
+        }
         StaleKnights.Clear();
         foreach (var entry in Squads)
         {
@@ -543,7 +580,9 @@ internal static partial class PatchRoles_EgyptKnightSquad
         {
             var position = Il2CppFastRead.Position(squad.Transform);
             position.x = FormationSlotX(squad.Knight, position.x, slot);
-            root = Pool.SpawnGO(_template, position, Quaternion.identity, null, false, false, true);
+            var pool = _pool;
+            BeforeEscortPoolSpawn(pool);
+            root = pool.FastSpawn(position, Quaternion.identity);
             var ghost = root != null ? root.GetComponent<WarriorGhostLeader>() : null;
             if (ghost == null || !Escorts.TryGetValue(ghost.Pointer, out var escort))
             {
@@ -642,6 +681,7 @@ internal static partial class PatchRoles_EgyptKnightSquad
         UnloadScratch.Clear();
         Squads.Clear();
         Escorts.Clear();
+        _pool = null;
     }
 
     private static void OnLevelLoaded()
@@ -670,16 +710,16 @@ internal static partial class PatchRoles_EgyptKnightSquad
     private static void OnEscortEnabling(WarriorGhostLeader ghost)
     {
         var root = ghost.gameObject;
-        if (root == null || !EgyptKnightSquadPolicy.IsEscortName(root.name)) return;
+        if (!NetworkBigBoss.HasWorldAuth || root == null || !EgyptKnightSquadPolicy.IsEscortName(root.name)) return;
         if (Escorts.TryGetValue(ghost.Pointer, out var previous)) ForgetEscort(previous, killed: false);
         ghost._shouldCharge = false;
-        if (Il2CppFastRead.HasWorldAuth()) ghost.GhostHolder = EnsureGhostHolder();
+        ghost.GhostHolder = EnsureGhostHolder();
         Escorts[ghost.Pointer] = new Escort(ghost, root);
     }
 
     private static void OnEscortEnabled(WarriorGhostLeader ghost)
     {
-        if (!Escorts.TryGetValue(ghost.Pointer, out var escort)) return;
+        if (!Escorts.TryGetValue(ghost.Pointer, out var escort) || !NetworkBigBoss.HasWorldAuth) return;
         InitializeEscort(escort, applyEgyptScope: false);
     }
 
@@ -705,42 +745,48 @@ internal static partial class PatchRoles_EgyptKnightSquad
         MaintainEscortScale(escort);
     }
 
-    private static void OnClientPoolSpawn(Pool pool, GameObject root)
+    internal static void OnClientPoolSpawn(GameObject root)
     {
-        // 远端在原生 Awake 禁用护卫控制器，首次生成和延迟回收后池复用都由 FastSpawn 激活。
-        if (pool.syncID != EscortSyncId || pool.prefab != _template || NetworkBigBoss.HasWorldAuth || root == null)
-            return;
-        var ghost = root.GetComponent<WarriorGhostLeader>();
-        if (ghost == null) return;
-        if (Escorts.TryGetValue(ghost.Pointer, out var previous)) ForgetEscort(previous, killed: false);
-        ghost._shouldCharge = false;
-        var escort = new Escort(ghost, root);
-        Escorts[ghost.Pointer] = escort;
-        InitializeEscort(escort, applyEgyptScope: true);
+        // 客户端原生 Awake 会停用护卫控制器，独立 relay 随根对象启用。
+        if (_unloading || root == null) return;
+        try
+        {
+            GrowClientPool(_pool);
+            var ghost = root.GetComponent<WarriorGhostLeader>();
+            if (ghost == null) return;
+            if (Escorts.TryGetValue(ghost.Pointer, out var previous)) ForgetEscort(previous, killed: false);
+            ghost._shouldCharge = false;
+            var escort = new Escort(ghost, root);
+            Escorts[ghost.Pointer] = escort;
+            InitializeEscort(escort, applyEgyptScope: true);
+        }
+        catch (Exception e) { LogFailure("client spawn", e); }
     }
 
-    private static void OnClientPoolDespawn(Pool pool, GameObject root)
+    internal static void OnClientPoolDespawn(GameObject root)
     {
-        if (pool.syncID != EscortSyncId || pool.prefab != _template || NetworkBigBoss.HasWorldAuth
-            || root == null || Il2CppFastRead.ActiveInHierarchy(root)) return;
-        var ghost = root.GetComponent<WarriorGhostLeader>();
-        if (ghost != null && Escorts.TryGetValue(ghost.Pointer, out var escort))
-            ForgetEscort(escort, killed: false);
+        if (root == null || Il2CppFastRead.ActiveInHierarchy(root)) return;
+        try
+        {
+            var ghost = root.GetComponent<WarriorGhostLeader>();
+            if (ghost != null && Escorts.TryGetValue(ghost.Pointer, out var escort))
+                ForgetEscort(escort, killed: false);
+        }
+        catch (Exception e) { LogFailure("client despawn", e); }
     }
 
     private static void OnEscortDisabled(WarriorGhostLeader ghost)
     {
+        if (!NetworkBigBoss.HasWorldAuth) return; // 客户端由根对象 relay 负责。
         if (!Escorts.TryGetValue(ghost.Pointer, out var escort))
         {
-            if (!_unloading && Il2CppFastRead.HasWorldAuth() && ghost.GhostHolder == null
+            if (!_unloading && ghost.GhostHolder == null
                 && Il2CppFastRead.IsLive(ghost.gameObject)
                 && EgyptKnightSquadPolicy.IsEscortName(ghost.gameObject.name))
                 ghost.GhostHolder = EnsureGhostHolder();
             return;
         }
-        // 客端可仅停用控制器而继续显示同步对象。
-        if (!NetworkBigBoss.HasWorldAuth && Il2CppFastRead.ActiveInHierarchy(escort.Root)) return;
-        if (Il2CppFastRead.HasWorldAuth() && ghost.GhostHolder == null) ghost.GhostHolder = EnsureGhostHolder();
+        if (ghost.GhostHolder == null) ghost.GhostHolder = EnsureGhostHolder();
         ForgetEscort(escort, killed: !escort.Retiring && IsDead(ghost.damageable));
     }
 
@@ -1046,30 +1092,6 @@ internal static partial class PatchRoles_EgyptKnightSquad
         {
             if (__runOriginal && Managers.Inst?.pools == __instance) EnsurePools();
         }
-
-        [HarmonyPatch(typeof(Pool), nameof(Pool.FastSpawn))]
-        [HarmonyPrefix]
-        private static void PoolSpawning(Pool __instance)
-        {
-            _poolFastSpawnDepth++;
-            BeforeEscortPoolSpawn(__instance);
-        }
-
-        [HarmonyPatch(typeof(Pool), nameof(Pool.FastSpawn))]
-        [HarmonyPostfix]
-        private static void PoolSpawned(Pool __instance, GameObject __result) => OnClientPoolSpawn(__instance, __result);
-
-        [HarmonyPatch(typeof(Pool), nameof(Pool.FastSpawn))]
-        [HarmonyFinalizer]
-        private static Exception PoolSpawnFinalizer(Exception __exception)
-        {
-            if (_poolFastSpawnDepth > 0) _poolFastSpawnDepth--;
-            return __exception;
-        }
-
-        [HarmonyPatch(typeof(Pool), nameof(Pool.FastDespawn))]
-        [HarmonyPostfix]
-        private static void PoolDespawned(Pool __instance, GameObject __0) => OnClientPoolDespawn(__instance, __0);
 
         [HarmonyPatch(typeof(Managers), nameof(Managers.PrepareUnload))]
         [HarmonyPrefix, HarmonyPriority(Priority.First)]

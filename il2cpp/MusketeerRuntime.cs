@@ -436,7 +436,6 @@ internal static class MusketeerRuntime
                 if (unit == null) continue;
             }
             if (!unit.Applied) Apply(unit, archer);
-            else ReconcileApplied(unit, archer);
         }
     }
 

@@ -155,6 +155,7 @@ namespace KingdomEnhancedMod
     internal static class HermesHeadwearVisuals
     {
         internal static void OnNativeMaskSpawned(FriendlyTroll troll) { }
+        internal static void ResetCatalog() { }
 
         internal readonly struct Call
         {
