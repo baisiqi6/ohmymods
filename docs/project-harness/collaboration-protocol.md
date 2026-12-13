@@ -94,7 +94,7 @@ Operator 侦查并切分 2-3 个独立 slice（定死跨 slice 契约）
 7. **验证分流**：IL2CPP 是默认且唯一必测端；Mono 只在用户明确要求或直接触及 Mono 源码时验证。
 8. **交付与状态同步**：本轮代码交付范围完成必要审查、验证且对应 PR 已合并后，关闭 Issue，通过既有受管入口同步代码任务完成状态，进展写 `progress.md`。安装与玩家实机结果单独记录，不作为关单前置；多 PR 范围未交齐、尚未合并或审核未通过时保持进行中。
 9. **防过度工程与防绕圈**：派单严禁 Worker 自创未要求的 SHA256 哈希校验、离线重打包、无关代码重构或本地仪式演练；Reviewer 仅列 P0/P1 真实风险，不采纳把简单方案重做成重型架构的建议。
-10. **素材/美术制作路由（2026-12-01 更新）**：优先由 `ohmymods-游戏素材制作` 使用 Antigravity（Gemini）原生多模态能力及内置 `image-generator` subagent 完成看图逐帧核验、草图与素材迭代，严格遵守 [美术指导](../development/art-direction.md)、[商店素材准则](../development/shop-material-standard.md) 与 [角色动画规范](game-logic-map/character-animation-production.md)。纯脚本/程序化素材管线按常规 Worker 触发线委派 Codex（GPT）；仅在确需异构多模态复核时按需调用外部 CLI 并现场核验实际模型与图像能力。
+10. **素材/美术制作路由（2026-12-13 用户确认更新）**：由 `ohmymods-游戏素材制作` 统筹三关拍板与原生多模态逐图/逐帧核验，严格遵守 [美术指导](../development/art-direction.md)、[商店素材准则](../development/shop-material-standard.md) 与 [角色动画规范](game-logic-map/character-animation-production.md)。执行层采用三段式分工：建筑大构图/造型草图与原版参考扩建底稿优先用内置 `image-generator`；精细像素人物/动物精灵、多帧像素动画、建筑逐像素精修与美术指导默认优先委派 Codex `gpt-6.3-astra`（`high`，独立暂存目录并 `-i` 附原版参考图，核验实际 rollout 模型事件）；素材拍板后的常规 C# 接线与测试适配按 Worker 触发线委派 `gpt-6.2-sol`（`high`），高风险代码关口仍由全新只读会话的 `gpt-6.3-astra`（`high`）独立盲审。
 
 ## 代码交付、Issue 与实机记录（2026-10-03 用户规则）
 
