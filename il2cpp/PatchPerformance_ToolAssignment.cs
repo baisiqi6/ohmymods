@@ -10,7 +10,7 @@ namespace KingdomEnhancedMod;
 
 /// <summary>
 /// Snapshots scoring inputs and searches nearby carriers before native pickup checks. Uses a private
-/// transposed JobAssigner for multi-tool assignments with at most one row per carrier.
+/// JobAssigner for multi-tool assignments with the smaller side as rows.
 /// </summary>
 [HarmonyPatch(typeof(DroppableRegistrar), nameof(DroppableRegistrar.ReassignClaimers))]
 internal static class PatchPerformance_ToolAssignment
@@ -247,8 +247,44 @@ internal static class PatchPerformance_ToolAssignment
         dangers = new ToolAssignmentPolicy.Dangers(
             new ToolAssignmentPolicy.DangerAxis(EnemyXs.ToArray()),
             new ToolAssignmentPolicy.DangerAxis(PortalXs.ToArray()),
-            new ToolAssignmentPolicy.DangerAxis(SpawnerXs.ToArray()));
+            new ToolAssignmentPolicy.DangerAxis(SpawnerXs.ToArray()),
+            SnapshotDangerWalls(kingdom));
         return true;
+    }
+
+    private static ToolAssignmentPolicy.DangerWalls SnapshotDangerWalls(Kingdom kingdom)
+    {
+        if (kingdom.border == null)
+            return default;
+
+        float leftBorder = Il2CppFastRead.BankBorderSide(kingdom, Side.Left);
+        float rightBorder = Il2CppFastRead.BankBorderSide(kingdom, Side.Right);
+        if (!float.IsFinite(leftBorder) || !float.IsFinite(rightBorder))
+            return default;
+
+        var outerWalls = kingdom.outerWall;
+        return new ToolAssignmentPolicy.DangerWalls(
+            ReadIntactWallX(outerWalls != null ? outerWalls[Side.Left] : null),
+            ReadIntactWallX(outerWalls != null ? outerWalls[Side.Right] : null),
+            leftBorder, rightBorder);
+
+        static float? ReadIntactWallX(GameObject wallGo)
+        {
+            if (!Il2CppFastRead.IsLive(wallGo) || !Il2CppFastRead.ActiveInHierarchy(wallGo))
+                return null;
+
+            Wall wall = wallGo.GetComponent<Wall>();
+            // The outer wall reference can outlive its intact state.
+            if (!Il2CppFastRead.IsLive(wall) || !wall.isIntact)
+                return null;
+
+            Transform transform = wallGo.transform;
+            if (!Il2CppFastRead.IsLive(transform))
+                return null;
+
+            float x = Il2CppFastRead.Position(transform).x;
+            return float.IsFinite(x) ? x : null;
+        }
     }
 
     private static CarrierKind ClassifyCarrier(IntPtr pointer)
@@ -327,18 +363,18 @@ internal static class PatchPerformance_ToolAssignment
         }
     }
 
-    private static int[] Solve(int eligibleCount, int carrierCount, Func<int, int, int> cost)
+    private static int[] Solve(int rows, int columns, Func<int, int, int> cost)
     {
         _solver ??= new JobAssigner();
         _reverseCostDelegate ??= (JobAssigner.ComputeCost)(Func<int, int, int>)ReverseCost;
         _reverseCost = cost;
         try
         {
-            var assignments = _solver.Compute(eligibleCount, carrierCount, _reverseCostDelegate);
-            if (assignments == null || assignments.Length != eligibleCount)
+            var assignments = _solver.Compute(rows, columns, _reverseCostDelegate);
+            if (assignments == null || assignments.Length != rows)
                 return null;
 
-            var result = new int[eligibleCount];
+            var result = new int[rows];
             for (int i = 0; i < result.Length; i++)
                 result[i] = assignments[i];
             return result;
@@ -349,8 +385,8 @@ internal static class PatchPerformance_ToolAssignment
         }
     }
 
-    private static int ReverseCost(int toolRow, int carrierIndex)
-        => _reverseCost?.Invoke(toolRow, carrierIndex) ?? int.MaxValue;
+    private static int ReverseCost(int row, int column)
+        => _reverseCost?.Invoke(row, column) ?? int.MaxValue;
 
     private static bool StillMatchesSnapshot(
         DroppableRegistrar registrar,
