@@ -21,7 +21,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -1319,9 +1318,6 @@ namespace KingdomEnhancedMod
 
         internal static bool IsValidKind(int kind) { return kind == KindLegacy || kind == KindNormalized; }
 
-        /// <summary>kind2 指纹的域分隔前缀：保证 kind1/kind2 的盐空间可分。</summary>
-        private const string NormalizedContextPrefix = "knight-normalized-v2\n";
-
         internal static string Sha256(string rawSnapshot, string context)
         {
             if (rawSnapshot == null) throw new ArgumentNullException(nameof(rawSnapshot));
@@ -1334,7 +1330,7 @@ namespace KingdomEnhancedMod
         {
             if (snapshotBytes == null) throw new ArgumentNullException(nameof(snapshotBytes));
             if (context == null) throw new ArgumentNullException(nameof(context));
-            return Sha256Core(Encoding.UTF8.GetBytes(context), snapshotBytes);
+            return CanonicalIslandJson.HashLengthPrefixed(Encoding.UTF8.GetBytes(context), snapshotBytes);
         }
 
         /// <summary>
@@ -1346,33 +1342,14 @@ namespace KingdomEnhancedMod
         {
             if (rawSnapshot == null) throw new ArgumentNullException(nameof(rawSnapshot));
             if (context == null) throw new ArgumentNullException(nameof(context));
-            return NormalizedFromPayload(NormalizedPayload(rawSnapshot), context);
+            return CanonicalIslandJson.HashKnightNormalized(rawSnapshot, context);
         }
 
         /// <summary>过滤后的 payload 字节（每个 rawJson 只解析/重写一次，供多 scope 复用）。</summary>
         internal static byte[] NormalizedPayload(string rawSnapshot)
         {
             if (rawSnapshot == null) throw new ArgumentNullException(nameof(rawSnapshot));
-            using (JsonDocument document = JsonDocument.Parse(rawSnapshot))
-            {
-                if (document.RootElement.ValueKind != JsonValueKind.Object) throw new FormatException("island object required");
-                using (MemoryStream stream = new MemoryStream())
-                {
-                    HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
-                    using (Utf8JsonWriter writer = new Utf8JsonWriter(stream))
-                    {
-                        writer.WriteStartObject();
-                        foreach (JsonProperty property in document.RootElement.EnumerateObject())
-                        {
-                            if (!names.Add(property.Name)) throw new FormatException("duplicate island property");
-                            if (property.Name is "playTimeDays" or "lastPlayedTimeDays" or "_islandTimePlayed") continue;
-                            property.WriteTo(writer);
-                        }
-                        writer.WriteEndObject();
-                    }
-                    return stream.ToArray();
-                }
-            }
+            return CanonicalIslandJson.BuildNormalizedPayloadArray(rawSnapshot);
         }
 
         /// <summary>已过滤 payload 的时钟无关指纹（迁移扫描每个 scope 复用，不重复解析 JSON）。</summary>
@@ -1380,22 +1357,7 @@ namespace KingdomEnhancedMod
         {
             if (normalizedPayload == null) throw new ArgumentNullException(nameof(normalizedPayload));
             if (context == null) throw new ArgumentNullException(nameof(context));
-            return Sha256Core(Encoding.UTF8.GetBytes(NormalizedContextPrefix + context), normalizedPayload);
-        }
-
-        private static string Sha256Core(byte[] contextBytes, byte[] snapshotBytes)
-        {
-            using (IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
-            {
-                Span<byte> length = stackalloc byte[8];
-                WriteUInt64(length, (ulong)contextBytes.Length);
-                hash.AppendData(length);
-                hash.AppendData(contextBytes);
-                WriteUInt64(length, (ulong)snapshotBytes.Length);
-                hash.AppendData(length);
-                hash.AppendData(snapshotBytes);
-                return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
-            }
+            return CanonicalIslandJson.HashLengthPrefixed(Encoding.UTF8.GetBytes(CanonicalIslandJson.KnightContextPrefix + context), normalizedPayload);
         }
 
         internal static bool IsHex64(string value) { return NormalizeHex64(value) != null; }
@@ -1410,11 +1372,6 @@ namespace KingdomEnhancedMod
                 if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return null;
             }
             return value.ToLowerInvariant();
-        }
-
-        private static void WriteUInt64(Span<byte> destination, ulong value)
-        {
-            for (int i = 0; i < 8; i++) destination[i] = (byte)(value >> (i * 8));
         }
     }
 

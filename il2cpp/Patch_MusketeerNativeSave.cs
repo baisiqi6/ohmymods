@@ -1,8 +1,9 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -134,6 +135,7 @@ internal static class MusketeerNativeSave
         internal IntPtr Prefs;
         internal string File;
         internal string DiskPath;                        // canonical Filer.folder + File, captured on the main thread
+        internal VerifiedGateCache LastVerifiedGate;
         internal string StagedRaw;                       // frozen immutable document raw
         internal readonly Dictionary<string, Observation> Observed = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, Proof> Proofs = new(StringComparer.Ordinal);
@@ -209,6 +211,17 @@ internal static class MusketeerNativeSave
                 if (Challenges[i] == owner) return true;
             return false;
         }
+    }
+
+    internal sealed class VerifiedGateCache
+    {
+        internal byte[] DataSha256;
+        internal int DataLength;
+        internal string File;
+        internal string DocumentRaw;
+        internal MusketeerArchive Archive;
+        internal byte[] ArchiveBytes;
+        internal RightsSnapshot Rights;
     }
 
     private sealed class Lease
@@ -798,7 +811,8 @@ internal static class MusketeerNativeSave
             }
             // Payload validation freezes the rights and reads the catalog once at writer entry;
             // it never rewrites prefs and never takes a lease, so a rejection leaves this path free.
-            string failure = ValidateOutgoing(data, owner, out string documentRaw, out RightsSnapshot rights);
+            string failure = ValidateOutgoing(data, owner, out RightsSnapshot rights,
+                out string documentRaw, out MusketeerArchive archive, out byte[] archiveBytes);
             if (failure != null)
             {
                 reason = failure;
@@ -810,6 +824,14 @@ internal static class MusketeerNativeSave
                 // Re-check after validation: another thread must not have entered meanwhile.
                 if (!TryEnterPath(path, out WriterVerdict blocked, out reason)) return blocked;
                 if (owner.LegacyWriterBlocked) { reason = "LegacyCompensationPartial"; return WriterVerdict.Fail; }
+                if (rights.Protected && archive != null && archiveBytes != null)
+                {
+                    owner.LastVerifiedGate = new VerifiedGateCache
+                    {
+                        DataSha256 = SHA256.HashData(data), DataLength = data.Length, File = filename,
+                        DocumentRaw = documentRaw, Archive = archive, ArchiveBytes = archiveBytes, Rights = rights
+                    };
+                }
                 // Only the sync coroutine gets an attempt token: its finalizer harvests the same
                 // MoveNext call, so the binding is real. The async callback path is bound by content
                 // (its own frozen observation rights), never by a guessed attempt.
@@ -947,6 +969,7 @@ internal static class MusketeerNativeSave
             _rejectTasksUnavailable = false;
             Logged.Clear();
         }
+        MusketeerPairedBackup.ResetCacheForTests();
     }
 
     // ------------------------------------------------------------------ payload validation
@@ -954,14 +977,12 @@ internal static class MusketeerNativeSave
     // Live writer-entry capture: reconcile provably deleted sources first, then judge the capture
     // faults of still-protected contexts, then validate the outgoing bytes. The frozen rights the
     // writer attempt and the accepted callback carry are produced here.
-    private static string ValidateOutgoing(byte[] data, OwnerState owner, out string documentRaw, out RightsSnapshot rights)
+    private static string ValidateOutgoing(byte[] data, OwnerState owner, out RightsSnapshot rights,
+        out string documentRaw, out MusketeerArchive archive, out byte[] archiveBytes)
     {
         documentRaw = null;
-        if (owner == null)
-        {
-            rights = new RightsSnapshot();
-            return null;
-        }
+        archive = null;
+        archiveBytes = null;
         rights = CaptureRights(owner);
         if (!rights.Protected) return null;
         ReconcileDeletedSources(owner, rights);
@@ -971,7 +992,12 @@ internal static class MusketeerNativeSave
                 if (owner.Protected.Contains(fault) || owner.Proofs.ContainsKey(fault))
                     return ReasonCaptureFault;
         }
-        return ValidatePayload(data, owner.File, rights, out documentRaw);
+        if (!rights.Protected) return null;
+        if (TryExtractAndValidate(data, owner.File, rights, out documentRaw, out archive, out archiveBytes,
+                out bool unsupported, out string extractReason, out string proofFailure))
+            return proofFailure;
+        LogOnce("invalid-document:" + extractReason, Short(owner.File));
+        return unsupported ? "UnsupportedDocument" : ReasonPrefsKeyLost;
     }
 
     private static RightsSnapshot CaptureRights(OwnerState owner)
@@ -1042,60 +1068,168 @@ internal static class MusketeerNativeSave
         rights.Protected = rights.DocumentRaw != null || rights.Proofs.Length > 0;
     }
 
-    // The validator reads only the frozen managed snapshot and the actual payload bytes. Zero
-    // rights means the file simply carries no musket rights yet: it passes through untouched (a
-    // corrupt/foreign key, if any, is preserved).
-    private static string ValidatePayload(byte[] data, string file, RightsSnapshot rights, out string documentRaw)
+    // Extract the native document and locate the proof islands while reading the same root.
+    // Proof validation only reads the frozen rights and spans into the rented decompression.
+    internal static bool TryExtractAndValidate(byte[] data, string file, RightsSnapshot rights, out string documentRaw,
+        out MusketeerArchive archive, out byte[] archiveBytes, out bool unsupported, out string extractReason, out string proofFailure)
     {
         documentRaw = null;
-        if (rights == null || !rights.Protected) return null;
-        if (!MusketeerNativeArchive.TryExtractDocument(data, file, out string raw, out var archive, out _, out bool unsupported, out string extractReason))
+        archive = null;
+        archiveBytes = null;
+        unsupported = false;
+        proofFailure = null;
+        if (!MusketeerNativeArchive.TryOpenNative(data, file, out byte[] rented, out int length, out extractReason)) return false;
+        try
         {
-            // While a checkpoint is protected, a payload whose native key is absent, altered or
-            // structurally unusable is exactly the lost-key case; the detail stays in the log.
-            LogOnce("invalid-document:" + extractReason, Short(file));
-            if (unsupported) return "UnsupportedDocument";
-            return ReasonPrefsKeyLost;
-        }
-        documentRaw = raw;
-        if (rights.DocumentRaw != null && !string.Equals(raw, rights.DocumentRaw, StringComparison.Ordinal)) return ReasonPrefsKeyLost;
-        if (rights.Proofs.Length == 0) return null;
-        if (!TryDecompressPayload(data, out byte[] json)) return "DocumentInvalid:gzip";
-        JsonDocument document;
-        try { document = JsonDocument.Parse(json); }
-        catch (JsonException) { return "DocumentInvalid:json"; }
-        using (document)
-        {
-            foreach (var proof in rights.Proofs)
+            ReadOnlySpan<byte> json = rented.AsSpan(0, length);
+            ProofScan scan = rights?.Protected == true && rights.Proofs.Length > 0 ? new ProofScan(rights) : null;
+            if (!MusketeerNativeArchive.TryScanDocument(json, scan == null ? null : scan.Read, out string raw, out extractReason)
+                || !MusketeerNativeArchive.TryParseDocument(file, raw, out archive, out archiveBytes, out unsupported, out extractReason))
+                return false;
+            documentRaw = raw;
+            if (rights?.DocumentRaw != null && !string.Equals(raw, rights.DocumentRaw, StringComparison.Ordinal))
+                proofFailure = ReasonPrefsKeyLost;
+            else if (scan != null)
             {
-                string failure = ValidateProof(proof, archive, document.RootElement, rights);
-                if (failure != null) return failure;
+                for (int i = 0; i < rights.Proofs.Length; i++)
+                {
+                    var target = scan.Targets[i];
+                    if (target.Revoked) continue;
+                    proofFailure = target.InvalidCatalog ? ReasonCatalogInconsistent
+                        : ValidateProofIslands(rights.Proofs[i], archive, json, target);
+                    if (proofFailure != null) break;
+                }
+            }
+            return true;
+        }
+        finally { ArrayPool<byte>.Shared.Return(rented); }
+    }
+
+    private struct ProofTarget
+    {
+        internal bool Revoked, InvalidCatalog;
+        internal int Matches;
+        internal MusketeerNativeArchive.JsonSlice Island;
+    }
+
+    private sealed class ProofScan
+    {
+        internal readonly ProofTarget[] Targets;
+        private readonly FrozenProof[] _proofs;
+        private readonly Dictionary<int, List<int>> _campaigns = new();
+        private readonly Dictionary<int, List<int>> _challenges = new();
+        private readonly HashSet<int> _challengeLands = new();
+        private readonly Dictionary<int, MusketeerNativeArchive.JsonSlice> _islands = new();
+
+        internal ProofScan(RightsSnapshot rights)
+        {
+            _proofs = rights.Proofs;
+            Targets = new ProofTarget[_proofs.Length];
+            for (int i = 0; i < _proofs.Length; i++)
+            {
+                FrozenProof proof = _proofs[i];
+                if (proof.Challenge == 0)
+                {
+                    if (!rights.CatalogReadable || proof.Owner == IntPtr.Zero) Targets[i].InvalidCatalog = true;
+                    else
+                    {
+                        int slot = rights.SlotOf(proof.Owner);
+                        if (slot < 0) Targets[i].Revoked = true;
+                        else AddTarget(_campaigns, slot, i);
+                    }
+                }
+                else if (rights.CatalogReadable && proof.Owner != IntPtr.Zero && !rights.ContainsOwner(proof.Owner))
+                    Targets[i].Revoked = true;
+                else
+                {
+                    AddTarget(_challenges, proof.Challenge, i);
+                    _challengeLands.Add(proof.Land);
+                }
             }
         }
-        return null;
-    }
 
-    private static string ValidateProof(FrozenProof proof, MusketeerArchive archive, JsonElement root, RightsSnapshot rights)
-    {
-        if (proof.Challenge == 0)
+        private static void AddTarget(Dictionary<int, List<int>> targets, int key, int proof)
         {
-            if (!rights.CatalogReadable) return ReasonCatalogInconsistent;
-            if (proof.Owner == IntPtr.Zero) return ReasonCatalogInconsistent;
-            int slot = rights.SlotOf(proof.Owner);
-            // A revoked (deleted) source no longer requires its snapshot; the live gate reconciler
-            // removed it already, a frozen accepted snapshot always had it present.
-            if (slot < 0) return null;
-            return ValidateProofIslands(proof, slot, archive, root);
+            if (!targets.TryGetValue(key, out var indices)) targets.Add(key, indices = new List<int>());
+            indices.Add(proof);
         }
-        // C7 (explicit, symmetric with the campaign rule): a frozen challenge proof whose witnessed
-        // pointer is provably absent from the captured union is already revoked, not required.
-        // An unwitnessed owner (zero) or an unreadable catalog decides nothing here; the challenge
-        // itself is still located by its unique challengeId below.
-        if (rights.CatalogReadable && proof.Owner != IntPtr.Zero && !rights.ContainsOwner(proof.Owner)) return null;
-        return ValidateProofIslands(proof, proof.Campaign, archive, root);
+
+        internal void Read(ref Utf8JsonReader reader, bool isChallenges)
+        {
+            bool findChallenges = _challenges.Count != 0;
+            if (reader.TokenType != JsonTokenType.StartArray || (!findChallenges && (isChallenges || _campaigns.Count == 0)))
+            {
+                reader.Skip();
+                return;
+            }
+            int slot = 0;
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                List<int> campaigns = null;
+                if (!isChallenges) _campaigns.TryGetValue(slot, out campaigns);
+                slot++;
+                if (reader.TokenType != JsonTokenType.StartObject || (!findChallenges && campaigns == null))
+                {
+                    reader.Skip();
+                    continue;
+                }
+
+                _islands.Clear();
+                int challenge = 0;
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+                {
+                    bool id = findChallenges && reader.ValueTextEquals("challengeId");
+                    bool islands = reader.ValueTextEquals("_islands");
+                    reader.Read();
+                    if (id)
+                        challenge = reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value) ? value : 0;
+                    if (islands) ReadIslands(ref reader, campaigns);
+                    else reader.Skip();
+                }
+                // Both properties use the last occurrence, as JsonElement.TryGetProperty did.
+                // Challenge IDs can follow their islands, so commit the offsets only here.
+                Record(campaigns);
+                if (_challenges.TryGetValue(challenge, out var challenges)) Record(challenges);
+            }
+        }
+
+        private void ReadIslands(ref Utf8JsonReader reader, List<int> campaigns)
+        {
+            _islands.Clear();
+            if (reader.TokenType != JsonTokenType.StartArray) { reader.Skip(); return; }
+            int land = 0;
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                if (reader.TokenType == JsonTokenType.StartObject && NeedsLand(land, campaigns))
+                    _islands[land] = new MusketeerNativeArchive.JsonSlice(ref reader);
+                else reader.Skip();
+                land++;
+            }
+        }
+
+        private bool NeedsLand(int land, List<int> campaigns)
+        {
+            if (_challengeLands.Contains(land)) return true;
+            if (campaigns != null)
+                foreach (int i in campaigns)
+                    if (_proofs[i].Land == land) return true;
+            return false;
+        }
+
+        private void Record(List<int> proofs)
+        {
+            if (proofs == null) return;
+            foreach (int i in proofs)
+            {
+                ref ProofTarget target = ref Targets[i];
+                target.Matches++;
+                _islands.TryGetValue(_proofs[i].Land, out target.Island);
+            }
+        }
     }
 
-    private static string ValidateProofIslands(FrozenProof proof, int campaignSlot, MusketeerArchive archive, JsonElement root)
+    private static string ValidateProofIslands(FrozenProof proof, MusketeerArchive archive,
+        ReadOnlySpan<byte> json, ProofTarget target)
     {
         if (!archive.TryGetContext(proof.Context, out var context)) return ReasonNoMatchingSnapshot;
         int epochCount = 0;
@@ -1110,56 +1244,20 @@ internal static class MusketeerNativeSave
         if (matches == 0) return ReasonNoMatchingSnapshot;
         if (matches != 1) return ReasonScopeAmbiguous;
 
-        JsonElement entry = default;
-        if (campaignSlot >= 0 && proof.Challenge == 0)
-        {
-            if (!TryArrayElement(root, "campaigns", campaignSlot, out entry)) return ReasonCatalogInconsistent;
-        }
-        else
-        {
-            // A native challenge is matched by challengeId alone; the index is never trusted.
-            int count = 0;
-            foreach (string array in new[] { "campaigns", "challenges" })
-            {
-                if (!root.TryGetProperty(array, out var entries) || entries.ValueKind != JsonValueKind.Array) continue;
-                foreach (var candidate in entries.EnumerateArray())
-                {
-                    if (candidate.ValueKind != JsonValueKind.Object) continue;
-                    if (!candidate.TryGetProperty("challengeId", out var idNode)
-                        || idNode.ValueKind != JsonValueKind.Number
-                        || !idNode.TryGetInt32(out int id)
-                        || id != proof.Challenge) continue;
-                    count++;
-                    entry = candidate;
-                }
-            }
-            if (count != 1) return ReasonCatalogInconsistent;
-        }
-        if (!entry.TryGetProperty("_islands", out var islands) || islands.ValueKind != JsonValueKind.Array)
-            return ReasonCatalogInconsistent;
-        // The proof names one positional slot; only that member may satisfy it. Identical JSON or
-        // hash in any other member is a different island and never substitutes.
-        if (!TryArrayElement(entry, "_islands", proof.Land, out var islandMatch))
-            return ReasonCatalogInconsistent;
-        int landCount = 0, land = -1;
-        foreach (var property in islandMatch.EnumerateObject())
-        {
-            if (!property.NameEquals("land")) continue;
-            landCount++;
-            if (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out land))
-                return "IslandLand";
-        }
-        // 0 (pre-finalization) or the positional slot itself; nothing else is this island.
-        if (landCount != 1 || (land != 0 && land != proof.Land)) return "IslandLand";
-        string rawIsland = islandMatch.GetRawText();
+        // A required campaign is positional. A challenge must match exactly once across
+        // both arrays. An absent or non-object island cannot be replaced by another island.
+        if (target.Matches != 1 || target.Island.Length == 0) return ReasonCatalogInconsistent;
+        ReadOnlySpan<byte> island = target.Island.Read(json);
+        if (!ReadIsland(island, proof.Land, out int land, out var objects)) return "IslandLand";
+        CanonicalIslandJson.ValidateUtf8(island);
         string exact;
-        try { exact = MusketeerArchive.IslandHash(rawIsland, proof.Epoch); }
+        try { exact = MusketeerArchive.IslandHashUtf8(island, proof.Epoch); }
         catch (Exception) { return ReasonNoMatchingSnapshot; }
         // Bounded compatibility for snapshots stored before the native loader rewrote raw 0 to the
         // requested slot. Both candidates of this epoch are resolved first: disagreeing paid
         // records are ambiguous even when only one of them would satisfy the proof.
         string preimage = land == proof.Land
-            ? MusketeerArchive.IslandHashPreimage(rawIsland, proof.Epoch, proof.Land)
+            ? MusketeerArchive.IslandHashPreimageUtf8(island, proof.Epoch, proof.Land)
             : null;
         var exactSnapshot = FindSnapshot(snapshots, exact);
         var preimageSnapshot = preimage == null || string.Equals(preimage, exact, StringComparison.Ordinal)
@@ -1170,28 +1268,9 @@ internal static class MusketeerNativeSave
         bool proven = (exactSnapshot != null && string.Equals(exactSnapshot.Hash, proof.Hash, StringComparison.Ordinal))
             || (preimageSnapshot != null && string.Equals(preimageSnapshot.Hash, proof.Hash, StringComparison.Ordinal));
         if (!proven) return ReasonNoMatchingSnapshot;
-        if (!islandMatch.TryGetProperty("objects", out var objects) || objects.ValueKind != JsonValueKind.Array) return "IslandObjects";
-        foreach (var record in matched.Records)
-        {
-            if (string.IsNullOrEmpty(record.NativeId)) continue;
-            int rows = 0;
-            bool kindOk = false;
-            foreach (var row in objects.EnumerateArray())
-            {
-                if (row.ValueKind != JsonValueKind.Object) continue;
-                if (!row.TryGetProperty("uniqueID", out var idNode) || idNode.ValueKind != JsonValueKind.String) continue;
-                if (!string.Equals(idNode.GetString(), record.NativeId, StringComparison.Ordinal)) continue;
-                rows++;
-                string prefab = row.TryGetProperty("prefabPath", out var prefabNode) && prefabNode.ValueKind == JsonValueKind.String
-                    ? prefabNode.GetString() : null;
-                kindOk = record.Kind == MusketeerCareer.KindUnit
-                    ? string.Equals(prefab, ArcherPrefabPath, StringComparison.Ordinal)
-                    : string.Equals(prefab, ToolBowPrefabPath, StringComparison.Ordinal);
-            }
-            if (rows == 0) return "NativeIdMissing";
-            if (rows != 1) return "NativeIdDuplicate";
-            if (!kindOk) return "NativeIdKind";
-        }
+        if (objects.Length == 0) return "IslandObjects";
+        string objectFailure = ValidateObjects(objects.Read(island), matched);
+        if (objectFailure != null) return objectFailure;
         // Compatibility acceptance: only when this proof.Hash is satisfied by the land-slot -> 0
         // projection rather than the actual exact hash. The same-epoch candidates were already
         // checked above; every other eligible epoch of this exact context must agree with the
@@ -1200,7 +1279,7 @@ internal static class MusketeerNativeSave
         bool preimageUsed = preimage != null && string.Equals(preimage, proof.Hash, StringComparison.Ordinal);
         if (!exactUsed && preimageUsed)
         {
-            string history = ValidatePreimageEpochHistory(proof, archive, rawIsland, land, matched);
+            string history = ValidatePreimageEpochHistory(proof, archive, island, land, matched);
             if (history != null) return history;
         }
         return null;
@@ -1211,7 +1290,7 @@ internal static class MusketeerNativeSave
     // HistoricalOnly epochs. It never consults the compensation runtime, Unity/scene state or a
     // runtime attempt; a legitimate Complete ledger is visible through the archive alone.
     private static string ValidatePreimageEpochHistory(FrozenProof proof, MusketeerArchive archive,
-        string rawIsland, int land, MusketeerSnapshot matched)
+        ReadOnlySpan<byte> island, int land, MusketeerSnapshot matched)
     {
         if (!archive.TryGetContext(proof.Context, out var context)) return ReasonNoMatchingSnapshot;
         foreach (string epoch in context.Epochs)
@@ -1220,10 +1299,10 @@ internal static class MusketeerNativeSave
             if (archive.HistoricalOnly(proof.Context, epoch)) continue;
             if (!archive.Scopes.TryGetValue(epoch, out var snapshots)) continue;
             string exact;
-            try { exact = MusketeerArchive.IslandHash(rawIsland, epoch); }
+            try { exact = MusketeerArchive.IslandHashUtf8(island, epoch); }
             catch (Exception) { continue; }
             string preimage = land == proof.Land
-                ? MusketeerArchive.IslandHashPreimage(rawIsland, epoch, proof.Land)
+                ? MusketeerArchive.IslandHashPreimageUtf8(island, epoch, proof.Land)
                 : null;
             // Collect every matching snapshot in this epoch; any disagreement is ambiguous. No
             // favorable-first lookup and no selection: the proof epoch stays the only authority.
@@ -1246,44 +1325,83 @@ internal static class MusketeerNativeSave
         return null;
     }
 
-    private static bool TryArrayElement(JsonElement root, string name, int index, out JsonElement element)
+    private static bool ReadIsland(ReadOnlySpan<byte> island, int slot, out int land,
+        out MusketeerNativeArchive.JsonSlice objects)
     {
-        element = default;
-        if (index < 0) return false;
-        if (!root.TryGetProperty(name, out var array) || array.ValueKind != JsonValueKind.Array) return false;
-        int i = 0;
-        foreach (var candidate in array.EnumerateArray())
+        land = -1;
+        objects = default;
+        int landCount = 0;
+        var reader = new Utf8JsonReader(island, CanonicalIslandJson.ReaderOptions);
+        reader.Read();
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
-            if (i++ != index) continue;
-            element = candidate;
-            return candidate.ValueKind == JsonValueKind.Object;
+            bool isLand = reader.ValueTextEquals("land");
+            bool isObjects = reader.ValueTextEquals("objects");
+            reader.Read();
+            if (isLand && (++landCount != 1 || reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out land)))
+                return false;
+            if (isObjects && reader.TokenType == JsonTokenType.StartArray)
+                objects = new MusketeerNativeArchive.JsonSlice(ref reader);
+            else reader.Skip();
         }
-        return false;
+        return landCount == 1 && (land == 0 || land == slot);
     }
 
-    // Content read only: integrity (header, bounded size, CRC/ISIZE trailer) was already validated
-    // by TryExtractDocument over the exact same bytes.
-    private static bool TryDecompressPayload(byte[] data, out byte[] json)
+    private static string ValidateObjects(ReadOnlySpan<byte> objects, MusketeerSnapshot matched)
     {
-        json = null;
-        try
+        Dictionary<string, (int Count, string Prefab)> needed = null;
+        foreach (var record in matched.Records)
         {
-            using var input = new MemoryStream(data, false);
-            using var gzip = new GZipStream(input, CompressionMode.Decompress);
-            using var output = new MemoryStream();
-            byte[] buffer = new byte[81920];
-            int total = 0;
-            int read;
-            while ((read = gzip.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                total += read;
-                if (total > MusketeerNativeArchive.MaxNativeDecompressedBytes) return false;
-                output.Write(buffer, 0, read);
-            }
-            json = output.ToArray();
-            return true;
+            if (string.IsNullOrEmpty(record.NativeId)) continue;
+            needed ??= new Dictionary<string, (int, string)>(StringComparer.Ordinal);
+            needed.TryAdd(record.NativeId, default);
         }
-        catch (Exception) { return false; }
+        if (needed == null) return null;
+
+        var reader = new Utf8JsonReader(objects, CanonicalIslandJson.ReaderOptions);
+        reader.Read();
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (reader.TokenType != JsonTokenType.StartObject) { reader.Skip(); continue; }
+            MusketeerNativeArchive.JsonSlice id = default, prefab = default;
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+            {
+                bool isId = reader.ValueTextEquals("uniqueID");
+                bool isPrefab = reader.ValueTextEquals("prefabPath");
+                reader.Read();
+                if (isId) id = ReadStringSlice(ref reader);
+                else if (isPrefab) prefab = ReadStringSlice(ref reader);
+                else reader.Skip();
+            }
+            if (id.Length == 0) continue;
+            string nativeId = ReadString(id.Read(objects));
+            if (needed.TryGetValue(nativeId, out var row))
+                needed[nativeId] = (row.Count + 1, prefab.Length == 0 ? null : ReadString(prefab.Read(objects)));
+        }
+        foreach (var record in matched.Records)
+        {
+            if (string.IsNullOrEmpty(record.NativeId)) continue;
+            var row = needed[record.NativeId];
+            if (row.Count == 0) return "NativeIdMissing";
+            if (row.Count != 1) return "NativeIdDuplicate";
+            string expected = record.Kind == MusketeerCareer.KindUnit ? ArcherPrefabPath : ToolBowPrefabPath;
+            if (!string.Equals(row.Prefab, expected, StringComparison.Ordinal)) return "NativeIdKind";
+        }
+        return null;
+    }
+
+    private static MusketeerNativeArchive.JsonSlice ReadStringSlice(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType == JsonTokenType.String) return new MusketeerNativeArchive.JsonSlice(ref reader);
+        reader.Skip();
+        return default;
+    }
+
+    private static string ReadString(ReadOnlySpan<byte> json)
+    {
+        var reader = new Utf8JsonReader(json);
+        reader.Read();
+        return reader.GetString();
     }
 
     private sealed class CatalogSnapshot
@@ -1435,19 +1553,41 @@ internal static class MusketeerNativeSave
             if (tokenOwner == null || !MarkSequence(tokenOwner, tokenSequence)) return false;
             byte[] bytes = ReadAllBytesBounded(path);
             if (bytes == null) { LogOnce("harvest-read:" + file, path); return false; }
-            if (!MusketeerNativeArchive.TryExtractDocument(bytes, file, out string raw, out var archive, out byte[] archiveBytes, out bool unsupported, out string extractReason))
+            byte[] diskSha = SHA256.HashData(bytes);
+            VerifiedGateCache cached;
+            lock (Sync)
             {
-                LogOnce("harvest-extract:" + (unsupported ? "unsupported:" + extractReason : extractReason), file);
-                return false;
+                cached = tokenOwner.LastVerifiedGate;
+                if (cached == null || cached.Archive == null || cached.ArchiveBytes == null
+                    || cached.DataLength != bytes.Length || cached.File != file
+                    || !cached.DataSha256.AsSpan().SequenceEqual(diskSha)
+                    || (rights?.DocumentRaw != null && cached.DocumentRaw != rights.DocumentRaw)
+                    || (rights?.Protected == true && !RightsEquivalent(rights, cached.Rights)))
+                    cached = null;
             }
-            if (rights?.DocumentRaw != null && !string.Equals(raw, rights.DocumentRaw, StringComparison.Ordinal))
+
+            MusketeerArchive archive;
+            byte[] archiveBytes;
+            if (cached != null)
             {
-                LogOnce("harvest-mismatch", file);
-                return false;
+                archive = cached.Archive;
+                archiveBytes = cached.ArchiveBytes;
             }
-            string failure = ValidatePayload(bytes, file, rights, out _);
-            if (failure != null) { LogOnce("harvest-proof:" + failure, file); return false; }
-            if (!MusketeerPairedBackup.Save(PairPath(file), file, bytes, out string pairReason))
+            else
+            {
+                if (!TryExtractAndValidate(bytes, file, rights, out _, out archive, out archiveBytes,
+                        out bool unsupported, out string extractReason, out string failure))
+                {
+                    LogOnce("harvest-extract:" + (unsupported ? "unsupported:" + extractReason : extractReason), file);
+                    return false;
+                }
+                if (failure != null)
+                {
+                    LogOnce(failure == ReasonPrefsKeyLost ? "harvest-mismatch" : "harvest-proof:" + failure, file);
+                    return false;
+                }
+            }
+            if (!MusketeerPairedBackup.SaveVerified(PairPath(file), file, bytes, archiveBytes, out string pairReason))
             {
                 LogOnce("harvest-pair:" + pairReason, file);
                 return false;
@@ -1477,6 +1617,22 @@ internal static class MusketeerNativeSave
             Log("harvest", e);
             return false;
         }
+    }
+
+    private static bool RightsEquivalent(RightsSnapshot left, RightsSnapshot right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left == null || right == null || left.Protected != right.Protected || left.DocumentRaw != right.DocumentRaw
+            || left.CatalogReadable != right.CatalogReadable || !left.Campaigns.AsSpan().SequenceEqual(right.Campaigns)
+            || !left.Challenges.AsSpan().SequenceEqual(right.Challenges) || left.Proofs.Length != right.Proofs.Length)
+            return false;
+        for (int i = 0; i < left.Proofs.Length; i++)
+        {
+            FrozenProof a = left.Proofs[i], b = right.Proofs[i];
+            if (a.Context != b.Context || a.Epoch != b.Epoch || a.Hash != b.Hash || a.Campaign != b.Campaign
+                || a.Challenge != b.Challenge || a.Land != b.Land || a.Owner != b.Owner) return false;
+        }
+        return true;
     }
 
     internal static bool MarkAttempt(Attempt attempt)

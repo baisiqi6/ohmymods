@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 
 namespace KingdomEnhancedMod;
@@ -35,6 +33,18 @@ internal static class MusketeerPairedBackup
     internal const int MaxPairBytes = 50 * 1024 * 1024;
 
     private static readonly object Gate = new();
+    private static string LastSavedPath, LastSavedFile;
+    private static byte[] LastSavedPairSha256;
+    private static string LastSavedNativeSha256, LastSavedArchiveSha256;
+
+    internal static void ResetCacheForTests()
+    {
+        lock (Gate)
+        {
+            LastSavedPath = LastSavedFile = LastSavedNativeSha256 = LastSavedArchiveSha256 = null;
+            LastSavedPairSha256 = null;
+        }
+    }
 
     private enum ContainerStatus { Missing, Valid, Corrupt, Unsupported, Io }
 
@@ -48,29 +58,59 @@ internal static class MusketeerPairedBackup
 
     internal static bool Save(string path, string file, byte[] native, out string reason)
     {
-        reason = null;
-        if (!MusketeerNativeArchive.ValidFile(file)) { reason = "file"; return false; }
-        if (string.IsNullOrEmpty(path)) { reason = "path"; return false; }
-        if (native == null || native.Length == 0) { reason = "native"; return false; }
-        if (native.Length > MusketeerNativeArchive.MaxNativeCompressedBytes) { reason = "native-size"; return false; }
-        // The pairing is only ever built from the document that actually lives in the bytes.
+        if (!ValidateSaveInputs(path, file, native, out reason)) return false;
+        // External callers must prove the pairing from the actual native bytes.
         if (!MusketeerNativeArchive.TryExtractDocument(native, file, out _, out _, out byte[] archiveBytes, out bool unsupported, out string extractReason))
         {
             reason = unsupported ? "unsupported:" + extractReason : extractReason;
             return false;
         }
-        string json = BuildContainer(file, ShaHex(native), ShaHex(archiveBytes), Convert.ToBase64String(native));
-        byte[] bytes = Encoding.UTF8.GetBytes(json);
+        return SaveCore(path, file, native, archiveBytes, skipIdentical: false, out reason);
+    }
+
+    // The writer harvest supplies the archive already verified against these exact native bytes.
+    internal static bool SaveVerified(string path, string file, byte[] native, byte[] verifiedArchiveBytes, out string reason)
+    {
+        if (!ValidateSaveInputs(path, file, native, out reason)) return false;
+        if (verifiedArchiveBytes == null || verifiedArchiveBytes.Length == 0) { reason = "archive"; return false; }
+        if (verifiedArchiveBytes.Length > MusketeerNativeArchive.MaxArchiveBytes) { reason = "archive-size"; return false; }
+        return SaveCore(path, file, native, verifiedArchiveBytes, skipIdentical: true, out reason);
+    }
+
+    private static bool ValidateSaveInputs(string path, string file, byte[] native, out string reason)
+    {
+        reason = null;
+        if (!MusketeerNativeArchive.ValidFile(file)) { reason = "file"; return false; }
+        if (string.IsNullOrEmpty(path)) { reason = "path"; return false; }
+        if (native == null || native.Length == 0) { reason = "native"; return false; }
+        if (native.Length > MusketeerNativeArchive.MaxNativeCompressedBytes) { reason = "native-size"; return false; }
+        return true;
+    }
+
+    private static bool SaveCore(string path, string file, byte[] native, byte[] archiveBytes, bool skipIdentical, out string reason)
+    {
+        reason = null;
+        if (file.Length > MaxPairBytes - (native.Length + 2) / 3 * 4) { reason = "size"; return false; }
+        string nativeSha = ShaHex(native), archiveSha = ShaHex(archiveBytes);
+        using var built = BuildContainer(file, nativeSha, archiveSha, native);
+        ReadOnlySpan<byte> bytes = built.WrittenSpan;
         if (bytes.Length > MaxPairBytes) { reason = "size"; return false; }
 
         lock (Gate)
         {
-            ContainerStatus status = ReadOne(path, out Container primary, out byte[] primaryBytes, out string probeReason);
+            ContainerStatus status = ReadBytes(path, out byte[] primaryBytes, out string probeReason);
             if (status != ContainerStatus.Missing && status != ContainerStatus.Valid) { reason = probeReason; return false; }
-            if (status == ContainerStatus.Valid && !string.Equals(primary.File, file, StringComparison.Ordinal))
+            if (status == ContainerStatus.Valid)
             {
-                reason = "pair-file";
-                return false;
+                bool verified = MatchesLastSaved(path, file, primaryBytes);
+                if (!verified)
+                {
+                    status = ParseContainer(primaryBytes, out Container primary, out probeReason);
+                    if (status != ContainerStatus.Valid) { reason = probeReason; return false; }
+                    if (!string.Equals(primary.File, file, StringComparison.Ordinal)) { reason = "pair-file"; return false; }
+                }
+                if (skipIdentical && (!verified || (LastSavedNativeSha256 == nativeSha && LastSavedArchiveSha256 == archiveSha))
+                    && bytes.SequenceEqual(primaryBytes)) return true;
             }
             string temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
             try
@@ -92,7 +132,12 @@ internal static class MusketeerPairedBackup
                     File.Replace(temporary, path, path + ".bak", true);
                 }
                 temporary = null;
-                if (!BytesEqual(File.ReadAllBytes(path), bytes)) { reason = "readback"; return false; }
+                if (!bytes.SequenceEqual(File.ReadAllBytes(path))) { reason = "readback"; return false; }
+                LastSavedPairSha256 = SHA256.HashData(bytes);
+                LastSavedPath = path;
+                LastSavedFile = file;
+                LastSavedNativeSha256 = nativeSha;
+                LastSavedArchiveSha256 = archiveSha;
                 return true;
             }
             catch (Exception e) { reason = "io:" + e.GetType().Name; return false; }
@@ -172,9 +217,19 @@ internal static class MusketeerPairedBackup
         return false;
     }
 
+    private static bool MatchesLastSaved(string path, string file, byte[] bytes)
+        => LastSavedPairSha256 != null && path == LastSavedPath && file == LastSavedFile
+           && LastSavedPairSha256.AsSpan().SequenceEqual(SHA256.HashData(bytes));
+
     private static ContainerStatus ReadOne(string path, out Container container, out byte[] fileBytes, out string reason)
     {
         container = null;
+        ContainerStatus status = ReadBytes(path, out fileBytes, out reason);
+        return status == ContainerStatus.Valid ? ParseContainer(fileBytes, out container, out reason) : status;
+    }
+
+    private static ContainerStatus ReadBytes(string path, out byte[] fileBytes, out string reason)
+    {
         fileBytes = null;
         reason = null;
         byte[] bytes;
@@ -207,126 +262,167 @@ internal static class MusketeerPairedBackup
         catch (DirectoryNotFoundException) { return ContainerStatus.Missing; }
         catch (Exception e) { reason = "io:" + e.GetType().Name; return ContainerStatus.Io; }
         fileBytes = bytes;
-        return ParseContainer(bytes, out container, out reason);
+        return ContainerStatus.Valid;
     }
 
     private static ContainerStatus ParseContainer(byte[] bytes, out Container container, out string reason)
     {
         container = null;
         reason = null;
-        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+        if (MusketeerNativeArchive.HasBom(bytes)) { reason = "pair-bom"; return ContainerStatus.Corrupt; }
+        int version = -1, versionCount = 0;
+        bool objectRoot, v1Shape = true;
+        MusketeerNativeArchive.JsonSlice fileNode = default, nativeShaNode = default, archiveShaNode = default, nativeNode = default;
+        try
         {
-            reason = "pair-bom";
-            return ContainerStatus.Corrupt;
-        }
-        JsonDocument document;
-        try { document = JsonDocument.Parse(bytes); }
-        catch (JsonException) { reason = "pair-json"; return ContainerStatus.Corrupt; }
-        using (document)
-        {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) { reason = "pair-document"; return ContainerStatus.Corrupt; }
-            // The version decides the schema first: one readable integer, exactly once. A future
-            // version is unsupported regardless of how its remaining fields look (a newer writer
-            // may add or drop fields); a duplicated or malformed version stays corrupt.
-            int version = -1;
-            int versionCount = 0;
-            foreach (var property in root.EnumerateObject())
+            var reader = new Utf8JsonReader(bytes, CanonicalIslandJson.ReaderOptions);
+            if (!reader.Read()) throw new JsonException("empty json");
+            objectRoot = reader.TokenType == JsonTokenType.StartObject;
+            if (!objectRoot) reader.Skip();
+            else
             {
-                if (property.Name != "version") continue;
-                versionCount++;
-                if (versionCount == 1 && property.Value.ValueKind == JsonValueKind.Number
-                    && property.Value.TryGetInt32(out int parsed)) version = parsed;
-            }
-            if (versionCount != 1 || version < 0) { reason = "pair-document"; return ContainerStatus.Corrupt; }
-            if (version > Version) { reason = "pair-version"; return ContainerStatus.Unsupported; }
-            if (version < Version) { reason = "pair-version"; return ContainerStatus.Corrupt; }
-            // version == 1: exactly the five fields, all required, types exact.
-            JsonElement fileNode = default, nativeShaNode = default, archiveShaNode = default, nativeNode = default;
-            bool hasFile = false, hasNativeSha = false, hasArchiveSha = false, hasNative = false;
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in root.EnumerateObject())
-            {
-                if (!names.Add(property.Name)) { reason = "pair-document"; return ContainerStatus.Corrupt; }
-                switch (property.Name)
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
                 {
-                    case "version": break;
-                    case "file": fileNode = property.Value; hasFile = true; break;
-                    case "nativeSha256": nativeShaNode = property.Value; hasNativeSha = true; break;
-                    case "archiveSha256": archiveShaNode = property.Value; hasArchiveSha = true; break;
-                    case "native": nativeNode = property.Value; hasNative = true; break;
-                    default: reason = "pair-document"; return ContainerStatus.Corrupt;
+                    string name = reader.GetString();
+                    reader.Read();
+                    if (name == "version")
+                    {
+                        versionCount++;
+                        if (versionCount == 1 && reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value))
+                            version = value;
+                        reader.Skip();
+                        continue;
+                    }
+                    if (reader.TokenType != JsonTokenType.String) { v1Shape = false; reader.Skip(); continue; }
+                    var node = new MusketeerNativeArchive.JsonSlice(ref reader);
+                    switch (name)
+                    {
+                        case "file" when fileNode.Length == 0: fileNode = node; break;
+                        case "nativeSha256" when nativeShaNode.Length == 0: nativeShaNode = node; break;
+                        case "archiveSha256" when archiveShaNode.Length == 0: archiveShaNode = node; break;
+                        case "native" when nativeNode.Length == 0: nativeNode = node; break;
+                        default: v1Shape = false; break;
+                    }
                 }
             }
-            if (!hasFile || !hasNativeSha || !hasArchiveSha || !hasNative)
-            {
-                reason = "pair-document";
-                return ContainerStatus.Corrupt;
-            }
-            if (fileNode.ValueKind != JsonValueKind.String || nativeShaNode.ValueKind != JsonValueKind.String
-                || archiveShaNode.ValueKind != JsonValueKind.String || nativeNode.ValueKind != JsonValueKind.String)
-            {
-                reason = "pair-document";
-                return ContainerStatus.Corrupt;
-            }
-            string file = fileNode.GetString();
-            string nativeSha = nativeShaNode.GetString();
-            string archiveSha = archiveShaNode.GetString();
-            if (!MusketeerNativeArchive.IsSha256Hex(nativeSha) || !MusketeerNativeArchive.IsSha256Hex(archiveSha))
-            {
-                reason = "pair-digest";
-                return ContainerStatus.Corrupt;
-            }
-            if (!MusketeerNativeArchive.TryDecodeBase64(nativeNode.GetString(), MusketeerNativeArchive.MaxNativeCompressedBytes, out byte[] nativeBytes, out string base64Reason))
-            {
-                reason = base64Reason == "size" ? "pair-size" : "pair-native";
-                return ContainerStatus.Corrupt;
-            }
-            if (!string.Equals(ShaHex(nativeBytes), nativeSha, StringComparison.OrdinalIgnoreCase))
-            {
-                reason = "pair-digest";
-                return ContainerStatus.Corrupt;
-            }
-            // A V1 container is complete only when its stored native really carries the document
-            // and the extracted archive matches archiveSha256. An embedded future document or
-            // archive classifies as unsupported (never replaced, never downgraded to a bak);
-            // every other extraction failure means the container is not intact.
-            if (!MusketeerNativeArchive.TryExtractDocument(nativeBytes, file, out _, out _, out byte[] embeddedArchive, out bool embeddedUnsupported, out string embeddedReason))
-            {
-                if (embeddedUnsupported) { reason = embeddedReason; return ContainerStatus.Unsupported; }
-                reason = embeddedReason;
-                return ContainerStatus.Corrupt;
-            }
-            if (!string.Equals(ShaHex(embeddedArchive), archiveSha, StringComparison.OrdinalIgnoreCase))
-            {
-                reason = "archive-digest";
-                return ContainerStatus.Corrupt;
-            }
-            container = new Container { File = file, NativeSha256 = nativeSha, ArchiveSha256 = archiveSha, Native = nativeBytes };
-            return ContainerStatus.Valid;
+            if (reader.Read()) throw new JsonException("trailing json");
         }
+        catch (JsonException) { reason = "pair-json"; return ContainerStatus.Corrupt; }
+        catch (InvalidOperationException)
+        {
+            try { CanonicalIslandJson.ValidateSyntax(bytes); }
+            catch (JsonException) { reason = "pair-json"; return ContainerStatus.Corrupt; }
+            throw;
+        }
+
+        // The version decides the schema before any V1 field or digest errors.
+        if (!objectRoot || versionCount != 1 || version < 0) { reason = "pair-document"; return ContainerStatus.Corrupt; }
+        if (version > Version) { reason = "pair-version"; return ContainerStatus.Unsupported; }
+        if (version < Version) { reason = "pair-version"; return ContainerStatus.Corrupt; }
+        if (!v1Shape || fileNode.Length == 0 || nativeShaNode.Length == 0 || archiveShaNode.Length == 0 || nativeNode.Length == 0)
+        {
+            reason = "pair-document";
+            return ContainerStatus.Corrupt;
+        }
+
+        string file = ReadString(fileNode.Read(bytes));
+        string nativeSha = ReadString(nativeShaNode.Read(bytes));
+        string archiveSha = ReadString(archiveShaNode.Read(bytes));
+        if (!MusketeerNativeArchive.IsSha256Hex(nativeSha) || !MusketeerNativeArchive.IsSha256Hex(archiveSha))
+        {
+            reason = "pair-digest";
+            return ContainerStatus.Corrupt;
+        }
+        if (!TryReadNative(nativeNode.Read(bytes), out byte[] nativeBytes, out reason)) return ContainerStatus.Corrupt;
+        if (!string.Equals(ShaHex(nativeBytes), nativeSha, StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "pair-digest";
+            return ContainerStatus.Corrupt;
+        }
+        // A V1 container is complete only when its stored native really carries the document
+        // and the extracted archive matches archiveSha256. An embedded future document or
+        // archive classifies as unsupported (never replaced, never downgraded to a bak);
+        // every other extraction failure means the container is not intact.
+        if (!MusketeerNativeArchive.TryExtractDocument(nativeBytes, file, out _, out _, out byte[] embeddedArchive, out bool embeddedUnsupported, out string embeddedReason))
+        {
+            if (embeddedUnsupported) { reason = embeddedReason; return ContainerStatus.Unsupported; }
+            reason = embeddedReason;
+            return ContainerStatus.Corrupt;
+        }
+        if (!string.Equals(ShaHex(embeddedArchive), archiveSha, StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "archive-digest";
+            return ContainerStatus.Corrupt;
+        }
+        container = new Container { File = file, NativeSha256 = nativeSha, ArchiveSha256 = archiveSha, Native = nativeBytes };
+        return ContainerStatus.Valid;
     }
 
-    private static string BuildContainer(string file, string nativeSha, string archiveSha, string nativeBase64)
+    private static string ReadString(ReadOnlySpan<byte> json)
     {
-        using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
+        var reader = new Utf8JsonReader(json);
+        reader.Read();
+        return reader.GetString();
+    }
+
+    private static bool TryReadNative(ReadOnlySpan<byte> json, out byte[] native, out string reason)
+    {
+        var reader = new Utf8JsonReader(json);
+        reader.Read();
+        ReadOnlySpan<byte> text = reader.ValueSpan;
+        const int MaxNative = MusketeerNativeArchive.MaxNativeCompressedBytes;
+        // Older V1 writers escaped '+' with the default JSON encoder. Apply the same
+        // canonical base64 check after unescaping their strings.
+        if (text.IndexOf((byte)'\\') >= 0)
         {
+            bool decoded = MusketeerNativeArchive.TryDecodeBase64(reader.GetString(), MaxNative, out native, out reason);
+            if (!decoded) reason = reason == "size" ? "pair-size" : "pair-native";
+            return decoded;
+        }
+
+        native = null;
+        reason = "pair-native";
+        if (text.Length > 4 * ((long)MaxNative + 2) / 3) { reason = "pair-size"; return false; }
+        if (text.Length == 0 || (text.Length & 3) != 0) return false;
+        int padding = text[^1] != (byte)'=' ? 0 : text[^2] == (byte)'=' ? 2 : 1;
+        if (padding != 0)
+        {
+            int sextet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+                .IndexOf((char)text[^(padding + 1)]);
+            if (sextet < 0 || (sextet & (padding == 2 ? 15 : 3)) != 0) return false;
+        }
+        // Exact length also rejects whitespace on runtimes whose base64 decoder tolerates it.
+        if (!reader.TryGetBytesFromBase64(out byte[] decodedBytes) || decodedBytes.Length != text.Length / 4 * 3 - padding)
+            return false;
+        if (decodedBytes.Length > MaxNative) { reason = "pair-size"; return false; }
+        native = decodedBytes;
+        reason = null;
+        return true;
+    }
+
+    private static PooledArrayBufferWriter BuildContainer(string file, string nativeSha, string archiveSha, byte[] native)
+    {
+        int capacity = Math.Min(MaxPairBytes, (native.Length + 2) / 3 * 4 + 256 + file.Length * 6);
+        var buffer = new PooledArrayBufferWriter(capacity);
+        try
+        {
+            using var writer = new Utf8JsonWriter(buffer);
             writer.WriteStartObject();
             writer.WriteNumber("version", Version);
             writer.WriteString("file", file);
             writer.WriteString("nativeSha256", nativeSha);
             writer.WriteString("archiveSha256", archiveSha);
-            writer.WriteString("native", nativeBase64);
+            writer.WriteBase64String("native", native);
             writer.WriteEndObject();
+            return buffer;
         }
-        return Encoding.UTF8.GetString(stream.ToArray());
+        catch { buffer.Dispose(); throw; }
     }
 
-    private static void WriteDurable(string path, byte[] bytes)
+    private static void WriteDurable(string path, ReadOnlySpan<byte> bytes)
     {
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        stream.Write(bytes, 0, bytes.Length);
+        stream.Write(bytes);
         stream.Flush(true);
     }
 

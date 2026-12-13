@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <Compile Remove="interop/**" />
+    <Compile Include="../../il2cpp/PatchPerf_CanonicalHashBuffer.cs" Link="Production/PatchPerf_CanonicalHashBuffer.cs" />
     <Compile Include="../../il2cpp/KnightIdentityLoadSeed.cs" Link="Production/KnightIdentityLoadSeed.cs" />
     <Compile Include="../../il2cpp/KnightIdentityQuotaRecovery.cs" Link="Production/KnightIdentityQuotaRecovery.cs" />
     <Compile Include="../../il2cpp/KnightIdentityRuntime.cs" Link="Production/KnightIdentityRuntime.cs" />
