@@ -44,6 +44,7 @@ internal static class PatchEconomy_GemChestBonus
             if (go == null) return;
             string name = go.name;
             if (name != null && name.StartsWith(MountIslandGemChestPrefix, StringComparison.Ordinal)) return;
+            if (name != null && name.StartsWith("KEM.PerIslandModGems.v1/", StringComparison.Ordinal)) return;
 
             if (!TryReadIncomeMultiplier(out float mult)) return;
             if (float.IsNaN(mult) || float.IsInfinity(mult) || mult <= 0f) return;

@@ -19,6 +19,8 @@ VerifyDrops("bonus above maximum", 2, 12, bonus: 99);
 VerifyDrops("mod disabled", 2, 2, enabled: false);
 VerifyDrops("coin chest", 12, 12, currency: CurrencyType.Coins);
 VerifyDrops("Mount Island chest", 7, 7, name: "KEM.MountIslandGems.v1/guid/11/1/0");
+VerifyDrops("Per-island Heavy Shield chest", 4, 4, name: "KEM.PerIslandModGems.v1/123456789abcdef0123456789abcdef0/0/shield/1/0");
+VerifyDrops("Per-island Berserker Hermit chest", 3, 3, name: "KEM.PerIslandModGems.v1/123456789abcdef0123456789abcdef0/0/berserker/1/0");
 VerifyDrops("non-authority client", 2, 2, hasWorldAuth: false);
 VerifyDrops("empty chest", 0, 0);
 VerifyDrops("zero income multiplier", 2, 0, multiplier: 0f);

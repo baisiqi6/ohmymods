@@ -786,6 +786,7 @@ internal static class MusketeerNativeSave
         try
         {
             if (!MountIslandGemRewards.CanWriteNativePayload(folder, filename, data, out reason)) return WriterVerdict.Fail;
+            if (!PerIslandGemSupply.CanWriteNativePayload(folder, filename, data, out reason)) return WriterVerdict.Fail;
             if (!MusketeerNativeArchive.ValidFile(filename)) return WriterVerdict.Pass;
             OwnerState owner = _owner;
             if (owner == null || !string.Equals(filename, owner.File, StringComparison.Ordinal)) return WriterVerdict.Pass;

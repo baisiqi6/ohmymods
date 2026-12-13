@@ -37,5 +37,6 @@
   <ItemGroup><Compile Include="../custom-shop-boundary/DisabledCustomShopStocks.cs" Link="Boundary/DisabledCustomShopStocks.cs" /></ItemGroup>
   <ItemGroup>
     <Compile Include="../mount-island-gems/DisabledGemRewards.cs" Link="Boundary/DisabledGemRewards.cs" />
+    <Compile Include="../per-island-gem-supply/DisabledPerIslandGemSupply.cs" Link="Boundary/DisabledPerIslandGemSupply.cs" />
   </ItemGroup>
 </Project>
