@@ -21,22 +21,22 @@ internal static class MotionAndPeasants
     {
         Program.Run("motion_teleport_near_multiple_actual_frames_without_coin_or_debit",()=>{
             var(e,s,a)=Start(); Near(a.transform.position.x,5,"teleport near shop");
-            Eq(Pool.SpawnCalls,0,"no arrival coin on assignment"); Eq(Spend,0,"no arrival debit");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched,0,"no arrival coin on assignment"); Eq(Spend,0,"no arrival debit");
             e.Frame(.1f); Near(a.transform.position.x,4.68f,"0.1 seconds at 3.2");
             e.Frame(.3f); Near(a.transform.position.x,3.72f,"additional 0.3 seconds at 3.2");
             for(int i=0;i<10;i++) e.Frame(.05f);
             Ok(a.transform.position.x>1.02f,"still approaching");
-            Eq(Pool.SpawnCalls,0,"no coins before actual arrival"); Eq(Spend,0,"no early debit");
-            Arrive(e); Eq(Pool.SpawnCalls,0,"arrival starts delay only");
-            e.Frame(.1f); Eq(Pool.SpawnCalls,0,"start delay respected");
-            e.Frame(.06f); Eq(Pool.SpawnCalls,1,"first coin after arrival delay");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched,0,"no coins before actual arrival"); Eq(Spend,0,"no early debit");
+            Arrive(e); Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched,0,"arrival starts delay only");
+            e.Frame(.1f); Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched,0,"start delay respected");
+            e.Frame(.06f); Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched,1,"first coin after arrival delay");
         });
         Program.Run("motion_same_entry_side_preserves_actor_ground_y_z",()=>{
             var e=NewEnv();Role(0,true,1);var s=e.MakeShop(0,1);s.transform.position=new Vector3(10,30,40);
             var a=BankAssistantCoordinator.Actors.Peek();a.transform.position=new Vector3(-20,7,9);
             e.Banker._stashedCoins=10;e.Tick();Near(a.transform.position.x,5,"left entry five from shop");
             Near(a.transform.position.y,7,"entry ground Y");Near(a.transform.position.z,9,"entry Z");
-            Ok(PumpUntil(e,()=>Pool.SpawnCalls==1),"coin after run-up");Near(a.transform.position.x,9,"left counter");
+            Ok(PumpUntil(e,()=>AutoRestockCoinSlotVisual.TotalCoinsLaunched==1),"coin after run-up");Near(a.transform.position.x,9,"left counter");
             Near(a.transform.position.y,7,"approach ground Y");Near(a.transform.position.z,9,"approach Z");
             Paid(e,s);e.Frame(.2f);Near(a.transform.position.x,8.68f,"depart further left");
             Near(a.transform.position.y,7,"departure ground Y");Near(a.transform.position.z,9,"departure Z");
@@ -110,20 +110,20 @@ internal static class MotionAndPeasants
         });
         Program.Run("motion_displacement_after_arrival_prevents_coins_and_debit",()=>{
             var(e,s,a)=Start();Arrive(e);a.transform.position=new Vector3(3,0,0);e.Frame(.2f);
-            Eq(Pool.SpawnCalls,0,"external displacement blocks coin");Eq(Spend,0,"external displacement blocks debit");Eq(Reserved,0,"displaced order cancelled");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched,0,"external displacement blocks coin");Eq(Spend,0,"external displacement blocks debit");Eq(Reserved,0,"displaced order cancelled");
         });
         foreach(bool coins in new[]{false,true}) Program.Run(coins?"motion_shop_shift_during_coins_cancels_without_debit":"motion_shop_shift_during_approach_cancels_without_debit",()=>{
             var(e,s,a)=Start(price:3);
-            if(coins) { Arrive(e);e.Frame(.16f);Eq(Pool.SpawnCalls,1,"first coin emitted at original counter"); }
+            if(coins) { Arrive(e);e.Frame(.16f);Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched,1,"first coin emitted at original counter"); }
             else e.Frame(.1f);
-            int emitted=Pool.SpawnCalls;s.transform.position=new Vector3(10,0,0);e.Frame(.21f);
+            int emitted=AutoRestockCoinSlotVisual.TotalCoinsLaunched;s.transform.position=new Vector3(10,0,0);e.Frame(.21f);
             Eq(Spend,0,"moved shop cannot be paid remotely");Eq(s.TransactionCompleteCalls,0,"no native purchase");
-            Eq(Pool.SpawnCalls,emitted,"no further coin to moved shop");Eq(Reserved,0,"moved shop order safely released");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched,emitted,"no further coin to moved shop");Eq(Reserved,0,"moved shop order safely released");
         });
         Program.Run("motion_current_banker_identity_mismatch_blocks_payment",()=>{
             var(e,s,a)=Start();Arrive(e);var other=new Banker();Fake.Attach(other,Fake.NewGO("other-banker",e.Layer));
             BankAssistantCoordinator.MainBanker=other;e.Frame(.2f);Eq(Spend,0,"wrong supplied banker cannot spend");
-            Eq(Reserved,0,"mismatched banker releases order");Eq(Pool.SpawnCalls,0,"no coins after identity mismatch");
+            Eq(Reserved,0,"mismatched banker releases order");Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched,0,"no coins after identity mismatch");
         });
         Program.Run("peasant_live_bread_incoming_satisfy_target_and_truthful_status",()=>{
             var e=NewEnv();Role(4,true,10);e.MakeShop(4,1);e.Banker._stashedCoins=20;

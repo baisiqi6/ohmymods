@@ -294,13 +294,13 @@ internal static class AmmoAndFarmer
             e.Tick();
             Eq(Reserved, 1, "order created");
             Arrive(e);
-            int coins = Pool.SpawnCalls;
+            int coins = AutoRestockCoinSlotVisual.TotalCoinsLaunched;
             tower.Price = 3;                            // native price changed
-            e.Frame(.21f);
+            e.Frame(.01f, tax: false);
             Eq(Reserved, 0, "native price change cancels the order");
             Eq(Spend, 0, "cancelled order never debits");
             Eq(tower.TransactionCompleteCalls, 0, "no native purchase");
-            Eq(Pool.SpawnCalls, coins, "no further coin after the price changed");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, coins, "no further coin after the price changed");
 
             e = NewEnv();
             Role(6, true, 2);

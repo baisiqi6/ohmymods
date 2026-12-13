@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Behavior tests for PatchEconomy_AutoRestock.
-       Links the UNMODIFIED production file via Compile Include; all game/native
+       Links production sources via Compile Include; all game/native
        and sibling-mod APIs are stubbed in Stubs.cs. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -9,7 +9,7 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <DefineConstants>MUSKETEER_SHOP_CORE_ONLY</DefineConstants>
+    <DefineConstants>MUSKETEER_SHOP_CORE_ONLY;AUTO_RESTOCK_VISUAL_TESTS</DefineConstants>
     <AssemblyName>AutoRestockTests</AssemblyName>
     <RootNamespace>AutoRestockTests</RootNamespace>
     <ImportDirectoryBuildProps>false</ImportDirectoryBuildProps>
@@ -21,6 +21,8 @@
     <Compile Include="../../il2cpp/MusketeerShop.cs" Link="MusketeerShop.cs" />
     <Compile Include="../../il2cpp/MusketeerRestock.cs" Link="MusketeerRestock.cs" />
     <Compile Include="../../il2cpp/PatchEconomy_AutoRestock.cs" Link="PatchEconomy_AutoRestock.cs" />
+    <Compile Include="../../il2cpp/AutoRestockCoinSlotVisual.cs" Link="AutoRestockCoinSlotVisual.cs" />
+    <Compile Include="../../il2cpp/NativeCoinFlightVisual.cs" Link="NativeCoinFlightVisual.cs" />
     <Compile Include="../../il2cpp/FireTowerRestockCapacity.cs" Link="FireTowerRestockCapacity.cs" />
   </ItemGroup>
 

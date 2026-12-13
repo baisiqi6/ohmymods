@@ -1,7 +1,6 @@
 // Tests.cs — black-box behavior tests for PatchEconomy_AutoRestock.Tick/Reset.
-// The production file is linked UNMODIFIED from ../build; everything it touches
-// is stubbed in Stubs.cs. Tests drive a fake clock and assert observable
-// outcomes (ledger calls, native purchase calls, reservations, coin spawns,
+// The production sources are linked against the game and Unity doubles in Stubs.cs. Tests drive a fake clock and assert observable
+// outcomes (ledger calls, native purchase calls, reservations, coin flights,
 // summaries) — never the internal algorithm.
 using System;
 using System.Collections.Generic;
@@ -24,7 +23,7 @@ namespace AutoRestockTests
             Run("full_shop_slots_block_even_in_deficit_10w4h_goal15", FullShopBlocks);
             Run("death_reduction_triggers_purchase", DeathReduction);
             Run("happy_path_debit_exactly_once_and_returnhome", HappyPath);
-            Run("coin_timing_015_start_02_each_025_final", CoinTiming);
+            Run("coin_timing_015_start_02_each_034_final", CoinTiming);
             Run("stock_added_during_animation_cancels_no_debit", StockAddedDuringAnimation);
             Run("population_added_during_animation_cancels_no_debit", PopulationAddedDuringAnimation);
             Run("price_change_cancels_then_rebuys_at_new_price", PriceChange);
@@ -61,6 +60,7 @@ namespace AutoRestockTests
             GreekScope.Run();
             MusketeerCases.RunAll();
             SidedLanes.RunAll();
+            CoinSlotVisualTests.Run();
             Console.WriteLine();
             Console.WriteLine($"==== {Passed} passed, {Failed} failed, {Passed + Failed} total ====");
             foreach (string f in Failures) Console.WriteLine("FAIL: " + f);
@@ -73,7 +73,13 @@ namespace AutoRestockTests
 
         internal static void Run(string name, Action body)
         {
-            try { body(); Passed++; Console.WriteLine("PASS " + name); }
+            try
+            {
+                body();
+                Eq(Pool.SpawnCalls, 0, "restock never spawns physical currency");
+                Passed++;
+                Console.WriteLine("PASS " + name);
+            }
             catch (Exception e)
             {
                 Failed++;
@@ -204,6 +210,9 @@ namespace AutoRestockTests
             NetworkBigBoss.IsOnline = false;
             NetworkBigBoss.IsClientPresent = false;
             NetworkBigBoss.HasClientCaughtUp = true;
+            AutoRestockCoinSlotVisual.ClearAll();
+            AutoRestockCoinSlotVisual.TotalOrdersOpened = AutoRestockCoinSlotVisual.TotalCoinsLaunched = 0;
+            AutoRestockCoinSlotVisual.ForceNextLaunchFail = false;
             Pool.ResetPool();
             ModConfig.ResetConfig();
             AutoRestockCounts.ResetCounts();
@@ -423,7 +432,7 @@ namespace AutoRestockTests
             Ok(PumpUntil(e, () => s.TransactionCompleteCalls == 1 && Reserved == 0), "completes");
             Eq(PatchEconomy_Banker.SpendAmounts, new List<int> { 6 }, "single debit of doubled price");
             Eq(e.Banker._stashedCoins, 4, "balance after purchase");
-            Eq(Pool.SpawnCalls, 6, "one fake coin per total cost unit");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 6, "one visual coin per total cost unit");
             Eq(s.Items, 1, "item added once");
             Eq(s.BalanceAtPay, 4, "debit must land before native purchase (no yields)");
             Ok(s.interactingPlayer == null, "synthetic interactingPlayer released");
@@ -441,23 +450,23 @@ namespace AutoRestockTests
             e.Banker._stashedCoins = 10;
             e.Tick(); // scan creates order at T
             float t0 = Arrive(e);
-            e.SetTime(t0 + 0.149f); Eq(Pool.SpawnCalls, 0, "no coin before start delay");
-            e.SetTime(t0 + 0.151f); Eq(Pool.SpawnCalls, 1, "first coin after 0.15s start delay");
-            e.SetTime(t0 + 0.350f); Eq(Pool.SpawnCalls, 1, "second coin not before cadence");
-            e.SetTime(t0 + 0.352f); Eq(Pool.SpawnCalls, 2, "second coin 0.2s later (float tolerance)");
-            e.SetTime(t0 + 0.551f); Eq(Pool.SpawnCalls, 2, "third coin not before cadence");
-            e.SetTime(t0 + 0.553f); Eq(Pool.SpawnCalls, 3, "third coin 0.2s later (float tolerance)");
-            e.SetTime(t0 + 0.754f); Eq(Pool.SpawnCalls, 4, "fourth coin at cadence");
-            e.SetTime(t0 + 0.955f); Eq(Pool.SpawnCalls, 5, "fifth coin at cadence");
-            e.SetTime(t0 + 1.156f); Eq(Pool.SpawnCalls, 6, "sixth coin at cadence");
-            e.SetTime(t0 + 1.405f);
-            Ok(s.TransactionCompleteCalls == 0, "no purchase before 0.25s final delay");
-            e.SetTime(t0 + 1.410f);
-            Eq(s.TransactionCompleteCalls, 1, "purchase after final delay");
-            Ok(s.TransactionCompleteTime > t0 + 1.39f && s.TransactionCompleteTime <= t0 + 1.41f,
-                "finalize at start+0.15+0.2*(totalCost-1)+0.25");
+            e.SetTime(t0 + 0.149f); Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 0, "no coin before start delay");
+            e.SetTime(t0 + 0.151f); Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 1, "first coin after 0.15s start delay");
+            e.SetTime(t0 + 0.350f); Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 1, "second coin not before cadence");
+            e.SetTime(t0 + 0.352f); Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 2, "second coin 0.2s later (float tolerance)");
+            e.SetTime(t0 + 0.551f); Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 2, "third coin not before cadence");
+            e.SetTime(t0 + 0.553f); Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 3, "third coin 0.2s later (float tolerance)");
+            e.SetTime(t0 + 0.754f); Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 4, "fourth coin at cadence");
+            e.SetTime(t0 + 0.955f); Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 5, "fifth coin at cadence");
+            e.SetTime(t0 + 1.156f); Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 6, "sixth coin at cadence");
+            e.SetTime(t0 + 1.377f);
+            Eq(AutoRestockCoinSlotVisual.SeatedCoinCount, 6, "sixth coin lands after 0.22s");
+            e.SetTime(t0 + 1.496f);
+            Eq(s.TransactionCompleteCalls, 0, "no purchase before the landing pause ends");
+            e.SetTime(t0 + 1.498f);
+            Eq(s.TransactionCompleteCalls, 1, "purchase after flight and landing pause");
             e.SetTime(t0 + 2.5f);
-            Eq(Pool.SpawnCalls, 6, "no coins beyond doubled price");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 6, "no coins beyond doubled price");
         }
 
         internal static void StockAddedDuringAnimation()
@@ -471,7 +480,7 @@ namespace AutoRestockTests
             float t0 = Arrive(e);
             e.SetTime(t0 + 0.151f);
             e.SetTime(t0 + 0.352f); // native frames advance through both coin due times
-            Eq(Pool.SpawnCalls, 2, "coins in flight");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 2, "coins in flight");
             AutoRestockCounts.SetStock(0, 1); // unclaimed stock appears: 2 live + 1 stock = target
             e.Tick();
             Eq(Spend, 0, "stock change during animation must not debit");
@@ -513,11 +522,11 @@ namespace AutoRestockTests
             e.Frame(.21f); // next coin deadline must cancel old order before replanning
             Eq(Reserved, 0, "native price change cancels old order");
             Eq(Spend, 0, "cancelled old price never debits");
-            Eq(Pool.SpawnCalls, 1, "old order emits no further coins after price change");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 1, "old order emits no further coins after price change");
             Ok(PumpUntil(e, () => s.TransactionCompleteCalls == 1 && Reserved == 0), "rebuys at new price");
             Eq(PatchEconomy_Banker.SpendAmounts, new List<int> { 6 }, "single debit at doubled NEW price");
             Eq(e.Banker._stashedCoins, 4, "balance after rebuy");
-            Eq(Pool.SpawnCalls, 7, "one cancelled visual coin plus six for repriced purchase");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 7, "one cancelled visual coin plus six for repriced purchase");
             Eq(s.Price, 3, "automatic surcharge never writes native price");
         }
 
@@ -684,18 +693,18 @@ namespace AutoRestockTests
             e.Tick();
             float t0 = Arrive(e);
             e.SetTime(t0 + 0.151f);
-            Eq(Pool.SpawnCalls, 1, "first coin sent");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 1, "first coin sent");
             Time.timeScale = 0f;
             e.SetTime(t0 + 0.40f);
-            Eq(Pool.SpawnCalls, 1, "paused: no coin progress");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 1, "paused: no coin progress");
             Time.timeScale = 1f;
             e.Game.state = Game.State.Paused;
             e.SetTime(t0 + 0.60f);
-            Eq(Pool.SpawnCalls, 1, "game not playing: frozen");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 1, "game not playing: frozen");
             Eq(Reserved, 1, "order kept while not playing");
             e.Game.state = Game.State.Playing;
             e.SetTime(t0 + 0.61f);
-            Ok(Pool.SpawnCalls >= 2, "resumed");
+            Ok(AutoRestockCoinSlotVisual.TotalCoinsLaunched >= 2, "resumed");
         }
 
         internal static void NightCancels()
@@ -706,7 +715,7 @@ namespace AutoRestockTests
             PayableShop shop=e.MakeShop(0,2);e.Banker._stashedCoins=10;e.Tick();
             float t0=Arrive(e);
             e.SetTime(t0+.30f); // 动画币已发出 1 枚（SendingCoins），尚未扣款
-            Eq(Pool.SpawnCalls,1,"one presentation coin before nightfall");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched,1,"one presentation coin before nightfall");
             e.Kingdom.isDaytime=false;e.Tick();
             Eq(Reserved,1,"nightfall keeps the unpaid order");
             Ok(PumpUntil(e,()=>shop.TransactionCompleteCalls==1&&Reserved==0),"purchase completes at night");
@@ -723,7 +732,8 @@ namespace AutoRestockTests
             PayableShop shop=e.MakeShop(0,2);e.Banker._stashedCoins=10;e.Tick();
             float t0=Arrive(e);
             e.SetTime(t0+.151f);e.SetTime(t0+.352f);e.SetTime(t0+.553f);e.SetTime(t0+.754f); // 动画完成
-            e.SetTime(t0+1.05f); // FinalWait→扣款，订单进入 Departing
+            e.SetTime(t0+0.975f); // 末币落槽
+            e.SetTime(t0+1.10f); // FinalWait→扣款，订单进入 Departing
             Eq(shop.TransactionCompleteCalls,1,"purchase completed");
             Eq(Spend,1,"single debit");
             Eq(Reserved,1,"paid order still departing");
@@ -842,11 +852,13 @@ namespace AutoRestockTests
             e.Tick();
             float t0 = Arrive(e);
             e.SetTime(t0 + 0.151f); e.SetTime(t0 + 0.352f); e.SetTime(t0 + 0.553f); e.SetTime(t0 + 0.754f); // coins done, final wait pending
+            e.SetTime(t0 + 0.975f); // final coin lands before the payment gate is tested
             s.CanPayF = _ => false;
             e.SetTime(t0 + 1.1f);
             Eq(Spend, 0, "CanPay false at finalize must not debit");
             Eq(s.TransactionCompleteCalls, 0, "no purchase");
             Eq(Reserved, 0, "order cancelled");
+            Eq(AutoRestockCoinSlotVisual.ActiveSlotCount, 0, "rejected payment clears seated coins");
 
             // (b) balance drained below doubled price (still covers native price) before finalize
             e = NewEnv();
@@ -879,44 +891,22 @@ namespace AutoRestockTests
 
         internal static void CoinFailure()
         {
-            // (a) MoveTo throws: coin must be faked + despawned, order cancelled
             Env e = NewEnv();
             Role(0, true, 3);
             AutoRestockCounts.SetLive(0, 2);
             PayableShop s = e.MakeShop(0, 2);
             e.Banker._stashedCoins = 10;
-            Pool.MoveToFails = true;
             e.Tick();
-            Ok(PumpUntil(e, () => Reserved == 0), "order cancelled on coin failure");
-            Ok(Pool.LastCoin != null && Pool.LastCoin.FakeSet, "failed coin marked fake");
-            Ok(Pool.DespawnCalls >= 1, "failed coin despawned");
+            Arrive(e);
+            e.Frame(.16f);
+            AutoRestockCoinSlotVisual.ForceNextLaunchFail = true;
+            e.Frame(.21f);
+            Eq(Reserved, 0, "order cancelled on the second launch failure");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 1, "only the first coin launched");
+            Eq(AutoRestockCoinSlotVisual.ActiveSlotCount, 0, "failed launch clears rings");
+            Eq(AutoRestockCoinSlotVisual.ActiveFlightCount, 0, "failed launch clears earlier flights");
             Eq(Spend, 0, "coin failure must not debit");
             Eq(s.TransactionCompleteCalls, 0, "no purchase");
-
-            // (b) Pool.Spawn throws: tick fault, orders reset, warning logged once
-            e = NewEnv();
-            Role(0, true, 3);
-            AutoRestockCounts.SetLive(0, 2);
-            s = e.MakeShop(0, 2);
-            e.Banker._stashedCoins = 10;
-            e.Tick();
-            Pool.SpawnThrows = true;
-            Ok(PumpUntil(e, () => Reserved == 0), "orders reset on spawn failure");
-            Eq(Spend, 0, "spawn failure must not debit");
-            Time.time += 3f; e.Tick(); // new order -> throws again
-            int warns = KingdomEnhancedPlugin.Instance.LogSource.Warnings.Count(w => w.Contains("tick fault"));
-            Ok(warns == 1, "tick fault logged once per world, got " + warns);
-
-            // (c) currency prefab unavailable: cancel without spend
-            e = NewEnv();
-            Role(0, true, 3);
-            AutoRestockCounts.SetLive(0, 2);
-            s = e.MakeShop(0, 2);
-            e.Banker._stashedCoins = 10;
-            e.Currency.CoinPrefab = null;
-            e.Tick();
-            Ok(PumpUntil(e, () => Reserved == 0), "order cancelled without coin prefab");
-            Eq(Spend, 0, "no coin prefab must not debit");
         }
 
         internal static void ReservePlaceFailure()

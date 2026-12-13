@@ -5,7 +5,7 @@ using UnityEngine;
 namespace KingdomEnhancedMod
 {
     /// <summary>
-    /// 自动补货服务（单文件，无自建driver/hook）。
+    /// 自动补货服务，复用银行助手调度。
     /// 目标 = 现有职业人数 + 店内待领取道具 + 已预留尚未出货的订单；
     /// 角色 0..5 读取事件维护的 AutoRestockCounts 缓存（5=农夫，含存活农夫与 Scythe 店库存）；
     /// 角色 6=投石车油桶、7=火塔罐 读取 SiegeAmmoCounts 弹药缓存（全岛未用弹药）；
@@ -64,7 +64,9 @@ namespace KingdomEnhancedMod
         private const float ScanInterval = 2f;
         private const float StartDelay = 0.15f;
         private const float CoinInterval = 0.2f;
-        private const float FinalDelay = 0.25f;
+        internal const float CoinFlightSeconds = 0.22f;
+        internal const float PostLandingPause = 0.12f;
+        private const float FinalDelay = CoinFlightSeconds + PostLandingPause;
         private const float StandoffDistance = 1f;
         private const float EntryDistance = 5f;
         private const float DepartureDistance = 4f;
@@ -84,6 +86,9 @@ namespace KingdomEnhancedMod
 
         private sealed class Order
         {
+#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+            public long VisualId;
+#endif
             public int Role;
             public int Side = SideAny;
             public int Lane => LaneIndex(Role, Side);
@@ -106,6 +111,9 @@ namespace KingdomEnhancedMod
         }
 
         private static readonly List<Order> _orders = new List<Order>(MaxOrders);
+#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+        private static long _nextVisualId;
+#endif
         private static readonly Dictionary<IntPtr, int> _faultedTargets =
             new Dictionary<IntPtr, int>();
         private static readonly string[] _summary = new string[LaneCount];
@@ -132,6 +140,9 @@ namespace KingdomEnhancedMod
         private static bool _countsReady;                   // 0..5：AutoRestockCounts 名册/店库存
         private static bool _musketeerReady;
         private static int _musketeerLive, _musketeerGuns;
+#if IL2CPP
+        private static bool _musketeerCountsSubscribed, _musketeerCountsDirty;
+#endif
         private static bool _ammoReady;                     // 6..7：SiegeAmmoCounts 弹药
         private static readonly int[] _roster = new int[LaneCount];
         private static readonly int[] _stock = new int[LaneCount];
@@ -204,13 +215,13 @@ namespace KingdomEnhancedMod
                     UpdateSummaries(_reserved);
                     return;
                 }
-#if IL2CPP
-                if (Il2CppFastRead.TimeScale() <= 0f || !Il2CppFastRead.IsLive(managers.game)
-                    || Il2CppFastRead.GameState(managers.game) != Game.State.Playing) return;
-#else
-                if (Time.timeScale <= 0f || managers.game == null
-                    || managers.game.state != Game.State.Playing) return;
+                if (VisualsSuspended(managers))
+                {
+#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+                    AutoRestockCoinSlotVisual.ClearAll();
 #endif
+                    return;
+                }
                 if (taxTick)
                 {
                     // 两类计数各自独立就绪：弹药-only 时职业缓存即使不可用也不阻断弹药。
@@ -229,14 +240,13 @@ namespace KingdomEnhancedMod
                         return;
                     }
                 }
-                if (!AnyReady()) return;
 #if IL2CPP
                 float now = Il2CppFastRead.TimeNow();
 #else
                 float now = Time.time;
 #endif
-                StepOrders(banker, managers, kingdom, world, now);
-                if (!taxTick) return;
+                StepOrders(banker, kingdom, world, now, taxTick);
+                if (!taxTick || !AnyReady()) return;
                 long settings = ReadLaneSettings();
                 // 任一缓存版本推进（职业名册/店库存或弹药）都触发重新规划。
                 long countsVersion = AutoRestockCounts.Version;
@@ -272,8 +282,23 @@ namespace KingdomEnhancedMod
             }
         }
 
+        internal static bool VisualsSuspended(Managers managers)
+        {
+#if IL2CPP
+            float scale = Il2CppFastRead.TimeScale();
+            if (scale <= 0f || Il2CppFastRead.ApproximatelyF(scale, 0f)) return true;
+            Game game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
+            return !Il2CppFastRead.IsLive(game) || Il2CppFastRead.GameState(game) != Game.State.Playing;
+#else
+            return Time.timeScale <= 0f || managers?.game == null || managers.game.state != Game.State.Playing;
+#endif
+        }
+
         internal static void Reset(bool returnAssistants)
         {
+#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+            AutoRestockCoinSlotVisual.ClearAll();
+#endif
             for (int i = _orders.Count - 1; i >= 0; i--)
                 ReleaseOrder(_orders[i], returnAssistants);
             _orders.Clear();
@@ -339,12 +364,25 @@ namespace KingdomEnhancedMod
 
         private static bool RefreshMusketeers()
         {
+#if IL2CPP
+            if (!_musketeerCountsSubscribed)
+            {
+                MusketeerIdentity.CareerChanged += MarkMusketeerCountsDirty;
+                MusketeerIdentity.GunChanged += MarkMusketeerCountsDirty;
+                _musketeerCountsSubscribed = true;
+            }
+            _musketeerCountsDirty = false;
+#endif
             bool ready = MusketeerIdentity.TryGetRestockCounts(out int live, out int guns);
             if (ready != _musketeerReady || (ready && (live != _musketeerLive || guns != _musketeerGuns))) _needsPlan = true;
             _musketeerLive = live; _musketeerGuns = guns;
             _musketeerReady = ready;
             return ready;
         }
+
+#if IL2CPP
+        private static void MarkMusketeerCountsDirty(Component _) => _musketeerCountsDirty = true;
+#endif
 
         private static bool AnyReady()
             => (ShopRolesEnabled() && _countsReady) || (AmmoRolesEnabled() && _ammoReady)
@@ -660,8 +698,32 @@ namespace KingdomEnhancedMod
             return payable.CanPay(null);
         }
 
-        private static bool PlayersEngaging(Payable target)
+        internal static bool PlayerSelectedOrEngaging(Payable target)
         {
+#if IL2CPP
+            if (target._selectedByP1_k__BackingField || target._selectedByP2_k__BackingField
+                || Il2CppFastRead.IsLive(target._PlayerSelecting_k__BackingField)
+                || Il2CppFastRead.IsLive(target._interactingPlayer)) return true;
+#else
+            if (target.selectedByP1 || target.selectedByP2
+                || target.PlayerSelecting != null
+                || target.interactingPlayer != null) return true;
+#endif
+            return PlayersEngaging(target);
+        }
+
+        internal static bool PlayersEngaging(Payable target)
+        {
+#if IL2CPP
+            Managers managers = Managers.Inst;
+            Kingdom kingdom = Il2CppFastRead.IsLive(managers) ? managers.kingdom : null;
+            if (!Il2CppFastRead.IsLive(kingdom)) return false;
+            Player p1 = kingdom.playerOne, p2 = kingdom.playerTwo;
+            return (Il2CppFastRead.IsLive(p1) && (SamePayable(p1._selectedPayable_k__BackingField, target)
+                        || SamePayable(p1._completingPayable, target)))
+                || (Il2CppFastRead.IsLive(p2) && (SamePayable(p2._selectedPayable_k__BackingField, target)
+                        || SamePayable(p2._completingPayable, target)));
+#else
             Kingdom kingdom = Managers.Inst?.kingdom;
             if (kingdom == null) return false;
             Player p1 = kingdom.playerOne, p2 = kingdom.playerTwo;
@@ -669,17 +731,27 @@ namespace KingdomEnhancedMod
                         || SamePayable(p1._completingPayable, target)))
                 || (p2 != null && (SamePayable(p2.selectedPayable, target)
                         || SamePayable(p2._completingPayable, target)));
+#endif
         }
 
         private static bool SamePayable(Payable payable, Payable target)
         {
+#if IL2CPP
+            return Il2CppFastRead.IsLive(payable) && payable.Pointer == target.Pointer;
+#else
             return payable != null && payable.Pointer == target.Pointer;
+#endif
         }
 
         // --------------------------------------------------------------- orders
-        private static void StepOrders(Banker banker, Managers managers, Kingdom kingdom,
-            World world, float now)
+        private static void StepOrders(Banker banker, Kingdom kingdom,
+            World world, float now, bool taxTick)
         {
+#if IL2CPP
+            AutoRestockCoinSlotVisual.Tick(Il2CppFastRead.DeltaTime());
+#elif AUTO_RESTOCK_VISUAL_TESTS
+            AutoRestockCoinSlotVisual.Tick(Time.deltaTime);
+#endif
             int stepped = 0;
             for (int i = _orders.Count - 1; i >= 0 && stepped < MaxOrders; i--)
             {
@@ -691,18 +763,44 @@ namespace KingdomEnhancedMod
                     StepMovement(o, banker, world, i, true);
                     continue;
                 }
-                if (now < o.NextActionTime) continue;
                 stepped++;
-                if (!OrderContextValid(o, banker, kingdom, world))
+                bool actionDue = now >= o.NextActionTime;
+#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+                if (o.Phase == Phase.FinalWait && !AutoRestockCoinSlotVisual.ReadyForPurchase(o.VisualId, o.CoinsSent - 1))
+                    actionDue = false;
+#endif
+                if (!OrderContextValid(o, banker, kingdom, world, actionDue, taxTick))
                 {
                     CancelOrder(i, "context");
                     continue;
                 }
+#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+                if (o.Phase != Phase.Approach && !AutoRestockCoinSlotVisual.HasActiveOrder(o.VisualId))
+                {
+                    if (!AutoRestockCoinSlotVisual.RestoreOrder(o.Target, o.VisualId, o.NativePrice,
+                        o.TotalCost, o.CoinsSent, o.Assistant))
+                    {
+                        CancelOrder(i, "visual");
+                        continue;
+                    }
+                    if (o.Phase == Phase.FinalWait)
+                        o.NextActionTime = Math.Max(o.NextActionTime, now + PostLandingPause);
+                }
+#endif
+                if (!actionDue) continue;
                 switch (o.Phase)
                 {
                     case Phase.Approach:
                         if (StepMovement(o, banker, world, i, false))
                         {
+#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+                            if (!AutoRestockCoinSlotVisual.BeginOrder(o.Target, o.VisualId,
+                                o.NativePrice, o.TotalCost, o.Assistant))
+                            {
+                                CancelOrder(i, "visual");
+                                continue;
+                            }
+#endif
                             o.Phase = Phase.StartDelay;
                             o.NextActionTime = now + StartDelay;
                             TraceMotion(o, 2, "arrived");
@@ -712,7 +810,7 @@ namespace KingdomEnhancedMod
                         o.Phase = Phase.SendingCoins;
                         goto case Phase.SendingCoins;
                     case Phase.SendingCoins:
-                        if (!EmitCoin(o, managers, world))
+                        if (!EmitCoin(o))
                         {
                             CancelOrder(i, "coin");
                             continue;
@@ -767,7 +865,7 @@ namespace KingdomEnhancedMod
             if (departing && arrived)
             {
                 TraceMotion(o, 4, "walked-out");
-                ReleaseOrder(o, true);
+                ReleaseOrder(o, true, keepVisual: true);
                 _orders.RemoveAt(orderIndex);
                 return false;
             }
@@ -775,24 +873,18 @@ namespace KingdomEnhancedMod
         }
 
         private static bool OrderContextValid(Order o, Banker banker, Kingdom kingdom,
-            World world)
+            World world, bool actionDue = true, bool taxTick = true)
         {
             if (!GreekBankScope.IsActive) return false; // 作用域未激活时不处理订单
             if (!ModConfig.Enabled.Value || !RoleEnabled(o.Role) || !RoleReady(o.Role)) return false;
 #if IL2CPP
             if (Il2CppFastRead.TimeScale() <= 0f || !Il2CppFastRead.HasWorldAuth()) return false;
-#else
-            if (Time.timeScale <= 0f || !NetworkBigBoss.HasWorldAuth) return false;
-#endif
-            if (!BankerInCurrentWorld(banker, world)
-                || !BankAssistantCoordinator.IsCurrentRestockBanker(banker)) return false;
-#if IL2CPP
             if (!Il2CppFastRead.IsLive(o.Assistant) || !Il2CppFastRead.IsLive(o.TargetGO)) return false;
 #else
+            if (Time.timeScale <= 0f || !NetworkBigBoss.HasWorldAuth) return false;
             if (o.Assistant == null || o.TargetGO == null) return false;
 #endif
-            if (!BankAssistantCoordinator.RestockReservationValid(o.AssistantIndex,
-                    o.Assistant)) return false;
+            if (!BankerInCurrentWorld(banker, world)) return false;
             // Once at the counter, never emit/pay after external displacement.
             if (o.Phase != Phase.Approach)
             {
@@ -816,15 +908,34 @@ namespace KingdomEnhancedMod
                 || !Il2CppFastRead.ActiveInHierarchy(o.TargetGO)) return false;
             if (Il2CppFastRead.IsLive(o.Shop) && !Il2CppFastRead.BehaviourEnabled(o.Shop)) return false;
             float targetX = Il2CppFastRead.Position(o.TargetGO.transform).x;
+            int nativePrice = target.price;
+            CurrencyType currency = target._currency;
 #else
             if (target == null || !target.enabled || !o.TargetGO.activeInHierarchy) return false;
             if (o.Shop != null && !o.Shop.enabled) return false;
             float targetX = o.TargetGO.transform.position.x;
+            int nativePrice = target.Price;
+            CurrencyType currency = target.Currency;
 #endif
             if (!float.IsFinite(targetX) || MathF.Abs(targetX - o.TargetX) > 0.02f) return false;
-            // 原价变化：取消，下一轮重读价再买。
-            if (target.Price != o.NativePrice || !o.TargetGO.transform.IsChildOf(world.gameLayer)) return false;
-            if (!RefreshRoleCounts(o.Role, false)) return false;
+            // 原价变化或君主介入/余额不足：每帧即时退让清场（IL2CPP 走直读 backing fields，零装箱）。
+            if (nativePrice != o.NativePrice || PlayerSelectedOrEngaging(target)
+                || target.forceBlockPayment || currency != CurrencyType.Coins
+                || banker._stashedCoins < o.TotalCost) return false;
+            bool checkCadenceGates = actionDue || taxTick;
+            if (!checkCadenceGates && o.Phase != Phase.Approach) return true;
+            if (!BankAssistantCoordinator.IsCurrentRestockBanker(banker)
+                || !BankAssistantCoordinator.RestockReservationValid(o.AssistantIndex, o.Assistant))
+                return false;
+            if (!checkCadenceGates) return true;
+            if (!o.TargetGO.transform.IsChildOf(world.gameLayer)) return false;
+            // Firearm counts resolve the save identity and traverse the career registry.
+            // Refresh them on identity changes or before the next action.
+            bool refreshCounts = actionDue || o.Role != RoleMusketeer;
+#if IL2CPP
+            refreshCounts |= _musketeerCountsDirty && o.Role == RoleMusketeer;
+#endif
+            if (refreshCounts && !RefreshRoleCounts(o.Role, false)) return false;
             if (o.Side != SideAny)
             {
                 if (!LaneBuilt(o.Role, o.Side)) return false;
@@ -834,43 +945,26 @@ namespace KingdomEnhancedMod
                 if (actualSide != o.Side) return false;
             }
             if (RoleTarget(o.Role, o.Side) <= ExistingCoverage(o.Role, o.Side)) return false;
-            return ShopBuyableSnapshot(o) && banker._stashedCoins >= o.TotalCost;
+            return !actionDue || ShopBuyableSnapshot(o);
         }
 
-        private static bool EmitCoin(Order o, Managers managers, World world)
+        private static bool EmitCoin(Order o)
         {
             Transform helper = o.Assistant.transform;
             Transform targetT = o.Target.transform;
             if (helper == null || targetT == null) return false;
-            DroppableCurrency prefab = managers.currency == null
-                ? null
-                : managers.currency.GetCurrencyTypePrefab<DroppableCurrency>(CurrencyType.Coins);
-            if (prefab == null) return false;
-            Vector3 pos = helper.position
-                + new Vector3(UnityEngine.Random.Range(-0.1f, 0.1f), 0.2f, 0f);
-            DroppableCurrency coin = Pool.Spawn(prefab, pos, Quaternion.identity, world.gameLayer, true);
-            if (coin == null) return false;
-            try
-            {
-                // MoveTo自身SetFake(true)禁物理/拾取，结束Despawn（destroyAfter）。
-                coin.MoveTo(targetT, new Vector3(0f, 0.4f, 0f), true);
-            }
-            catch (Exception)
-            {
-                // 失败立刻回收，避免留下可拾取的真币。
-                DiscardVisualCoin(coin);
-                return false;
-            }
+#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP
+            Vector3 pos = Il2CppFastRead.Position(helper);
+#else
+            Vector3 pos = helper.position;
+#endif
+            float facing = pos.x <= o.TargetX ? 1f : -1f;
+            Vector3 hand = pos + new Vector3(facing * 0.10f, 0.72f, 0f);
+            if (!AutoRestockCoinSlotVisual.LaunchCoin(o.VisualId, o.CoinsSent, hand)) return false;
+#endif
             o.CoinsSent++;
             return true;
-        }
-
-        /// <summary>回收不得送达商店的表现币（MoveTo 失败）。不做任何经济动作。</summary>
-        private static void DiscardVisualCoin(DroppableCurrency coin)
-        {
-            try { coin.SetFake(true); } catch { }
-            try { Pool.Despawn(coin.gameObject, true); }
-            catch { try { coin.gameObject.SetActive(false); } catch { } }
         }
 
         private static void FinalizePurchase(Order o, Banker banker, int orderIndex)
@@ -928,7 +1022,13 @@ namespace KingdomEnhancedMod
                 _needsPlan = true;
                 if (result == MusketeerShop.AutoPurchaseResult.PaidUncertain)
                     MarkFault(o, new InvalidOperationException("paid gun shipment unconfirmed: " + reason));
-                else RefreshMusketeers();
+                else
+                {
+                    RefreshMusketeers();
+#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+                    AutoRestockCoinSlotVisual.CompleteOrder(o.VisualId);
+#endif
+                }
                 return;
             }
             // 付前闸（2026-09-24 #49 实机根因）：离线 TransactionComplete 不给 ShopScythe/
@@ -1034,6 +1134,9 @@ namespace KingdomEnhancedMod
                     MarkFault(o, e);
                 }
             }
+#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+            AutoRestockCoinSlotVisual.CompleteOrder(o.VisualId);
+#endif
         }
 
         private static bool ShopBuyableSnapshot(Order o)
@@ -1054,6 +1157,9 @@ namespace KingdomEnhancedMod
 
         private static void MarkFault(Order o, Exception e)
         {
+#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+            AutoRestockCoinSlotVisual.ClearOrder(o.VisualId);
+#endif
             // Use the captured identity: native failure may already have destroyed the target.
             if (_faultedTargets.TryGetValue(o.TargetPtr, out int oldId) && oldId == o.TargetInstanceId) return;
             _faultedTargets[o.TargetPtr] = o.TargetInstanceId;
@@ -1074,8 +1180,11 @@ namespace KingdomEnhancedMod
             _orders.RemoveAt(index);
         }
 
-        private static void ReleaseOrder(Order o, bool returnHome)
+        private static void ReleaseOrder(Order o, bool returnHome, bool keepVisual = false)
         {
+#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+            if (!keepVisual) AutoRestockCoinSlotVisual.ClearOrder(o.VisualId);
+#endif
             try
             {
                 BankAssistantCoordinator.ReleaseRestockAssistant(
@@ -1235,6 +1344,9 @@ namespace KingdomEnhancedMod
                 }
                 var order = new Order
                 {
+#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+                    VisualId = ++_nextVisualId,
+#endif
                     Role = s.Role,
                     Side = s.Side,
                     TargetGO = s.GO,
