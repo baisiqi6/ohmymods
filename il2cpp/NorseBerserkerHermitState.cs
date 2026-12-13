@@ -34,7 +34,10 @@ internal sealed class NorseBerserkerCampaignRecord
 
 internal sealed class NorseBerserkerSaveDocument
 {
-    public int Version = 1;
+    internal const int LegacyVersion = 1;
+    internal const int CurrentVersion = 2;
+
+    public int Version = CurrentVersion;
     public List<NorseBerserkerCampaignRecord> Campaigns = new();
 }
 
@@ -71,7 +74,9 @@ internal static class NorseBerserkerSaveCodec
                 if (!HasFields(entry, RecordFields)) return false;
             }
             var candidate = root.Deserialize<NorseBerserkerSaveDocument>(Options);
-            if (candidate == null || candidate.Version != 1 || candidate.Campaigns == null) return false;
+            if (candidate == null
+                || candidate.Version is not (NorseBerserkerSaveDocument.LegacyVersion or NorseBerserkerSaveDocument.CurrentVersion)
+                || candidate.Campaigns == null) return false;
 
             var slots = new HashSet<int>();
             var guids = new HashSet<Guid>();
@@ -79,7 +84,7 @@ internal static class NorseBerserkerSaveCodec
             {
                 if (record == null || record.Slot < 0 || !slots.Add(record.Slot)
                     || !Guid.TryParse(record.Guid, out Guid guid) || guid == Guid.Empty || !guids.Add(guid)
-                    || record.CabinLand < -1 || record.HasCabinX != (record.CabinLand >= 0)
+                    || record.CabinLand < -1 || (record.HasCabinX && record.CabinLand < 0)
                     || record.HermitLand < -1 || record.LastReign < -1 || record.PreferredPlayer is < 0 or > 1
                     || !NorseBerserkerHermitLogic.IsValidPosition((int)record.Position)
                     || !float.IsFinite(record.CabinX) || Math.Abs(record.CabinX) > 50000f
@@ -114,8 +119,48 @@ internal static class NorseBerserkerSaveCodec
 
 internal static class NorseBerserkerHermitLogic
 {
+    internal const int GreeceBerserkerCabinLand = 13;
+
     internal static bool IsEligibleBiome(int biomeIndex, int greeceBiomeIndex)
         => biomeIndex is 0 or 1 or 2 or 6 || (biomeIndex == 5 && biomeIndex == greeceBiomeIndex);
+
+    internal static bool ShouldPlaceCabinOnLand(int biomeIndex, int greeceBiomeIndex, int land)
+        => IsEligibleBiome(biomeIndex, greeceBiomeIndex) && land >= 0
+            && (biomeIndex != 5 || land == GreeceBerserkerCabinLand);
+
+    internal static bool IsCabinOnLand(NorseBerserkerCampaignRecord rec, int biomeIndex, int greeceBiomeIndex, int land)
+    {
+        if (rec == null || land < 0) return false;
+        if (biomeIndex == 5 && biomeIndex == greeceBiomeIndex)
+            return land == GreeceBerserkerCabinLand
+                && (rec.CabinLand >= 0 || rec.Position != NorseBerserkerHermitPosition.GemLocked);
+        return rec.CabinLand == land;
+    }
+
+    internal static bool ApplyLegacyV1Migration(NorseBerserkerCampaignRecord rec, int loadedVersion, int greeceBiomeIndex)
+    {
+        if (rec == null || rec.Position != NorseBerserkerHermitPosition.GemLocked) return false;
+        if (rec.BiomeIndex == 5 && rec.BiomeIndex == greeceBiomeIndex)
+        {
+            bool wrongGreeceLand = rec.CabinLand >= 0 && rec.CabinLand != GreeceBerserkerCabinLand;
+            bool legacyGreecePlacement = loadedVersion == NorseBerserkerSaveDocument.LegacyVersion
+                && (rec.CabinLand >= 0 || rec.HasCabinX);
+            if (!wrongGreeceLand && !legacyGreecePlacement) return false;
+            rec.CabinLand = -1;
+            rec.HasCabinX = false;
+            rec.CabinX = 0f;
+            return true;
+        }
+
+        if (loadedVersion != NorseBerserkerSaveDocument.LegacyVersion || !rec.HasCabinX) return false;
+        rec.HasCabinX = false;
+        rec.CabinX = 0f;
+        return true;
+    }
+
+    internal static bool IsUnlockedForMapIcon(NorseBerserkerHermitPosition position)
+        => position is NorseBerserkerHermitPosition.Roaming or NorseBerserkerHermitPosition.PickedUp
+            or NorseBerserkerHermitPosition.Stolen or NorseBerserkerHermitPosition.Passenger;
 
     internal static bool IsValidCabinX(float cabinX, float groundMin, float groundMax)
         => float.IsFinite(cabinX) && float.IsFinite(groundMin) && float.IsFinite(groundMax)
@@ -123,6 +168,13 @@ internal static class NorseBerserkerHermitLogic
 
     internal static bool CanPayCabin(NorseBerserkerCampaignRecord rec, int currentLand, bool hasLiveHermitInScene)
         => rec != null && !hasLiveHermitInScene && rec.CabinLand == currentLand
+            && (rec.Position is NorseBerserkerHermitPosition.GemLocked
+                or NorseBerserkerHermitPosition.CoinLocked or NorseBerserkerHermitPosition.Stolen
+                || (rec.Position == NorseBerserkerHermitPosition.Roaming && rec.HermitLand != currentLand));
+
+    internal static bool CanPayCabin(NorseBerserkerCampaignRecord rec, int biomeIndex, int greeceBiomeIndex,
+        int currentLand, bool hasLiveHermitInScene)
+        => rec != null && !hasLiveHermitInScene && IsCabinOnLand(rec, biomeIndex, greeceBiomeIndex, currentLand)
             && (rec.Position is NorseBerserkerHermitPosition.GemLocked
                 or NorseBerserkerHermitPosition.CoinLocked or NorseBerserkerHermitPosition.Stolen
                 || (rec.Position == NorseBerserkerHermitPosition.Roaming && rec.HermitLand != currentLand));

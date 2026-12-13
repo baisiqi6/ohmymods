@@ -65,6 +65,7 @@ namespace KingdomEnhancedMod
         internal int LayoutVersion = -1;
         /// <summary>当前页 icons（翻页时与 Holder 一起整组交换；旧组在新组就绪后才销毁）。</summary>
         internal List<UIMapIcon> Icons = new List<UIMapIcon>(12);
+        internal List<int> IconCustomTypes = new List<int>(12);
         internal readonly List<SuppressedIcon> Suppressed = new List<SuppressedIcon>(4);
     }
 
@@ -79,6 +80,13 @@ namespace KingdomEnhancedMod
         private const int TypeStatue = 0;   // UIMapIcon/MapIconType（native 枚举）
         private const int TypeSteed = 1;
         private const int TypeHermit = 2;
+        private const int FireHermitTypeId = 6;
+        internal const int NorseBerserkerHermitIconTypeId = 1004;
+
+        internal static Func<bool> CanShowLand11FireHermitIcon { get; set; }
+        internal static Func<bool> CanShowLand13BerserkerHermitIcon { get; set; }
+        internal static Func<UIMapIcon> ResolveLand13BerserkerHermitIcon { get; set; }
+        internal static Action<UIMapIcon, CampaignSaveData.ReignInfo, int> RepaintLand13BerserkerHermitIcon { get; set; }
 
         private const int DynSteed = 0;     // UIDynamicMapIcon/DynamicIcon（native 主机实测）
         private const int DynHermit = 1;
@@ -602,6 +610,7 @@ namespace KingdomEnhancedMod
 
                 BuildRequests(land, steedCount, hermitCount, statueCount,
                     out List<MapIconRequest> requests, out List<UIMapIcon> sources);
+                AppendExtensionHermitRequests(land, landIndex, requests, sources);
                 int fingerprint = Fingerprint(landIndex, overview, requests);
 
                 // 合法空集/首次开启也必须建 view：只要 ON 且 owned，接管责任就必须存在
@@ -1773,6 +1782,30 @@ namespace KingdomEnhancedMod
             AddRequests(land, MapIconKind.Statue, TypeStatue, StatueBuffer, statueCount, requests, sources);
         }
 
+        private static void AppendExtensionHermitRequests(UILand land, int landIndex,
+            List<MapIconRequest> requests, List<UIMapIcon> sources)
+        {
+            int typeId;
+            if (landIndex == ExtensionIslandMapPlan.PrimaryPhysical && CanShowLand11FireHermitIcon?.Invoke() == true)
+                typeId = FireHermitTypeId;
+            else if (landIndex == ExtensionIslandMapPlan.SecondaryPhysical
+                && CanShowLand13BerserkerHermitIcon?.Invoke() == true && ResolveLand13BerserkerHermitIcon != null)
+                typeId = NorseBerserkerHermitIconTypeId;
+            else
+                return;
+
+            foreach (var request in requests)
+            {
+                if (request.Kind == MapIconKind.Hermit && request.TypeId == typeId) return;
+            }
+
+            UIMapIcon source = typeId == FireHermitTypeId
+                ? MapIconSources.Resolve(land, TypeHermit, typeId) : ResolveLand13BerserkerHermitIcon();
+            if (source == null || !TryIconSize(source, out float width, out float height)) return;
+            requests.Add(new MapIconRequest(MapIconKind.Hermit, typeId, requests.Count, width, height));
+            sources.Add(source);
+        }
+
         private static void AddRequests(UILand land, MapIconKind kind, int iconType, int[] values, int count,
             List<MapIconRequest> requests, List<UIMapIcon> sources)
         {
@@ -2747,13 +2780,16 @@ namespace KingdomEnhancedMod
             view.Holder = holder;
 
             view.Icons.Clear();
+            view.IconCustomTypes.Clear();
             for (int i = 0; i < placements.Count; i++)
             {
                 MapIconPlacement placement = placements[i];
                 int sourceIndex = placement.RequestIndex + detailPageOffset;
                 UIMapIcon source = sourceIndex >= 0 && sourceIndex < sources.Count ? sources[sourceIndex] : null;
                 UIMapIcon clone = SpawnIcon(source, holderRect, placement);
-                if (clone != null) view.Icons.Add(clone);
+                if (clone == null) continue;
+                view.Icons.Add(clone);
+                view.IconCustomTypes.Add(CustomIconType(placement.Request));
             }
             if (view.Icons.Count != placements.Count)
             {
@@ -2885,13 +2921,23 @@ namespace KingdomEnhancedMod
             }
         }
 
+        private static int CustomIconType(in MapIconRequest request)
+            => request.Kind == MapIconKind.Hermit && request.TypeId == NorseBerserkerHermitIconTypeId
+                ? NorseBerserkerHermitIconTypeId : -1;
+
         private static void Repaint(MapMountIconView view, int landIndex, CampaignSaveData.ReignInfo reign)
         {
             for (int i = 0; i < view.Icons.Count; i++)
             {
                 UIMapIcon icon = view.Icons[i];
                 if (icon == null) continue;
-                try { icon.UpdateIcon(reign, landIndex); }
+                try
+                {
+                    if (i < view.IconCustomTypes.Count && view.IconCustomTypes[i] == NorseBerserkerHermitIconTypeId)
+                        RepaintLand13BerserkerHermitIcon?.Invoke(icon, reign, landIndex);
+                    else
+                        icon.UpdateIcon(reign, landIndex);
+                }
                 catch (Exception e)
                 {
                     MapIconLog.Once("repaint-" + e.GetType().Name, "icon repaint failed: " + e.Message);
@@ -6355,6 +6401,7 @@ namespace KingdomEnhancedMod
                 }
                 BuildRequests(pager.Land, steedCount, hermitCount, statueCount,
                     out List<MapIconRequest> requests, out List<UIMapIcon> sources);
+                AppendExtensionHermitRequests(pager.Land, pager.PhysicalLand, requests, sources);
                 if (requests.Count != pager.RequestCount) return DetailPageRebuildOutcome.Stale;   // 内容变化：交回正常刷新路径
                 // 实际列表 signature（kind/type/arrayIndex/order + source 名与尺寸）必须与建 pager 时一致。
                 if (DetailRequestSignature(pager.PhysicalLand, requests, sources) != pager.RequestSignature) return DetailPageRebuildOutcome.Stale;
@@ -6383,13 +6430,16 @@ namespace KingdomEnhancedMod
                 tempRect.anchoredPosition = holderRect.anchoredPosition;
                 tempRect.localScale = Vector3.one;
                 var tempIcons = new List<UIMapIcon>(placements.Count);
+                var tempCustomTypes = new List<int>(placements.Count);
                 for (int i = 0; i < placements.Count; i++)
                 {
                     MapIconPlacement placement = placements[i];
                     int sourceIndex = placement.RequestIndex + offset;
                     UIMapIcon source = sourceIndex >= 0 && sourceIndex < sources.Count ? sources[sourceIndex] : null;
                     UIMapIcon clone = SpawnIcon(source, tempRect, placement);
-                    if (clone != null) tempIcons.Add(clone);
+                    if (clone == null) continue;
+                    tempIcons.Add(clone);
+                    tempCustomTypes.Add(CustomIconType(placement.Request));
                 }
                 if (tempIcons.Count != placements.Count)
                 {
@@ -6408,15 +6458,18 @@ namespace KingdomEnhancedMod
                 // 整个新页 group（tempGo + tempIcons）已在旧页仍活时构造/变换完成；切换 = 引用交换 + activate，
                 // 旧 group 保留到交换全部成功后才销毁（任何中间失败 → 销 temp、旧页/pager/租约原样）。
                 List<UIMapIcon> oldIcons = view.Icons;
+                List<int> oldCustomTypes = view.IconCustomTypes;
                 GameObject oldHolder = view.Holder;
                 try
                 {
                     view.Icons = tempIcons;
+                    view.IconCustomTypes = tempCustomTypes;
                     Repaint(view, pager.PhysicalLand, reign);   // 数据态先在新页就绪（temp 仍 inactive 不可见）
                 }
                 catch (Exception e)
                 {
                     view.Icons = oldIcons;
+                    view.IconCustomTypes = oldCustomTypes;
                     for (int i = 0; i < tempIcons.Count; i++) { if (tempIcons[i] != null) DestroyQuiet(tempIcons[i].gameObject); }
                     DestroyQuiet(tempGo);
                     MapIconLog.Once("detail-page-repaint-" + e.GetType().Name, "detail page repaint failed: " + e.Message);
@@ -6427,6 +6480,7 @@ namespace KingdomEnhancedMod
                     || !SameInstance(holderRect.gameObject, oldHolder))
                 {
                     view.Icons = oldIcons;
+                    view.IconCustomTypes = oldCustomTypes;
                     for (int i = 0; i < tempIcons.Count; i++) { if (tempIcons[i] != null) DestroyQuiet(tempIcons[i].gameObject); }
                     DestroyQuiet(tempGo);
                     return DetailPageRebuildOutcome.Stale;
@@ -6449,6 +6503,7 @@ namespace KingdomEnhancedMod
                     {
                         view.Holder = oldHolder;
                         view.Icons = oldIcons;
+                        view.IconCustomTypes = oldCustomTypes;
                         for (int i = 0; i < tempIcons.Count; i++) { if (tempIcons[i] != null) DestroyQuiet(tempIcons[i].gameObject); }
                         DestroyQuiet(tempGo);
                     });
@@ -6489,6 +6544,7 @@ namespace KingdomEnhancedMod
             view.Holder = null;
             view.Fingerprint = int.MinValue;
             view.Icons.Clear();
+            view.IconCustomTypes.Clear();
         }
 
         /// <summary>丢下某 land 的自有显示；restoreNative=true 时只归还已捕获扩展的原生动态槽

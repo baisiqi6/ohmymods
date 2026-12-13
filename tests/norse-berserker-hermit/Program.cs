@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
 using KingdomEnhancedMod;
@@ -12,6 +13,8 @@ internal static class Program
     private static void Main()
     {
         VerifyBiomes();
+        VerifyCabinMigration();
+        VerifyFireCabinPolicy();
         VerifyTransitions();
         VerifyReigns();
         VerifyNestedRedirect();
@@ -34,6 +37,116 @@ internal static class Program
         foreach (int biome in new[] { -1, 3, 4, 99 })
             Check(!IsEligibleBiome(biome, 5), $"ineligible biome {biome}");
         Check(!IsEligibleBiome(3, 3) && !IsEligibleBiome(99, 99), "Norselands and unknown indexes remain excluded");
+
+        for (int land = -1; land <= 14; land++)
+            Check(ShouldPlaceCabinOnLand(5, 5, land) == (land == 13), $"Greece cabin placement on land {land}");
+        foreach (int biome in new[] { 0, 1, 2, 6 })
+        {
+            foreach (int land in new[] { 0, 1, 4, 13 })
+                Check(ShouldPlaceCabinOnLand(biome, 5, land), $"biome {biome} can place its first cabin on land {land}");
+            Check(!ShouldPlaceCabinOnLand(biome, 5, -1), $"biome {biome} rejects invalid land");
+        }
+        Check(!ShouldPlaceCabinOnLand(3, 5, 13) && !ShouldPlaceCabinOnLand(5, 4, 13),
+            "Norselands and an unconfirmed Greece biome cannot place a cabin");
+    }
+
+    private static void VerifyCabinMigration()
+    {
+        const int v1 = NorseBerserkerSaveDocument.LegacyVersion;
+        const int v2 = NorseBerserkerSaveDocument.CurrentVersion;
+        foreach (var (version, biome, land, expectedReset, expectedLand) in new[]
+        {
+            (v1, 5, 1, true, -1), (v1, 5, 13, true, -1), (v1, 0, 1, true, 1), (v1, 6, 0, true, 0),
+            (v1, 5, -1, false, -1), (v2, 5, 13, false, 13), (v2, 5, 1, true, -1), (v2, 0, 1, false, 1)
+        })
+        {
+            var record = new NorseBerserkerCampaignRecord
+            {
+                BiomeIndex = biome, CabinLand = land, HasCabinX = land >= 0, CabinX = land >= 0 ? -621f : 0f,
+                LastReign = 2
+            };
+            Check(ApplyLegacyV1Migration(record, version, 5) == expectedReset, $"v{version} biome {biome} land {land} relocation");
+            Check(record.CabinLand == expectedLand && record.HasCabinX == (!expectedReset && land >= 0)
+                && record.CabinX == (!expectedReset && land >= 0 ? -621f : 0f) && record.LastReign == 2
+                && record.Position == GemLocked, $"v{version} biome {biome} land {land} relocation fields");
+            Check(!ApplyLegacyV1Migration(record, version, 5), "migration is idempotent before and after save");
+        }
+        Check(!ApplyLegacyV1Migration(null, v1, 5), "missing campaign has no placement to migrate");
+
+        // Legacy unlocked Greece save on Land 11 (e.g. CoinLocked): Land 11 never spawns a second cabin,
+        // Land 13 hosts the cabin and accepts 3-coin resummon without mutating the unlocked record.
+        var greeceUnlockedOnLand11 = new NorseBerserkerCampaignRecord
+        {
+            BiomeIndex = 5, CabinLand = 11, HasCabinX = true, CabinX = 80f, Position = CoinLocked, HermitLand = 11
+        };
+        Check(!IsCabinOnLand(greeceUnlockedOnLand11, 5, 5, 11) && !CanPayCabin(greeceUnlockedOnLand11, 5, 5, 11, false),
+            "unlocked Greece save from Land 11 never spawns or pays a duplicate Berserker cabin on Land 11");
+        Check(IsCabinOnLand(greeceUnlockedOnLand11, 5, 5, 13) && CanPayCabin(greeceUnlockedOnLand11, 5, 5, 13, false),
+            "unlocked Greece save from Land 11 routes cabin and coin payment to Land 13");
+        Check(IsCabinOnLand(greeceUnlockedOnLand11, 0, 5, 11) && !IsCabinOnLand(greeceUnlockedOnLand11, 0, 5, 13),
+            "non-Greece worlds continue using their recorded CabinLand");
+        var unplacedGreece = new NorseBerserkerCampaignRecord { BiomeIndex = 5, CabinLand = -1, Position = GemLocked };
+        Check(!IsCabinOnLand(unplacedGreece, 5, 5, 13) && !CanPayCabin(unplacedGreece, 5, 5, 13, false),
+            "unplaced Greece GemLocked record is not payable before placement succeeds");
+
+        foreach (var position in Enum.GetValues<NorseBerserkerHermitPosition>())
+        {
+            Check(IsUnlockedForMapIcon(position) == (position != GemLocked && position != CoinLocked),
+                $"map silhouette for {position}");
+            if (position == GemLocked) continue;
+            foreach (int version in new[] { v1, v2 })
+            {
+                var document = new NorseBerserkerSaveDocument
+                {
+                    Version = version,
+                    Campaigns =
+                    {
+                        new()
+                        {
+                            Guid = "378a8fa0de9949da830d67238abe1642", Slot = 3, BiomeIndex = 5,
+                            CabinLand = 1, HasCabinX = true, CabinX = -621f, Position = position,
+                            HermitLand = 8, HasHermitX = true, HermitX = 9f, PreferredPlayer = 1, LastReign = 4
+                        }
+                    }
+                };
+                string before = NorseBerserkerSaveCodec.Serialize(document);
+                Check(!ApplyLegacyV1Migration(document.Campaigns[0], version, 5)
+                    && NorseBerserkerSaveCodec.Serialize(document) == before,
+                    $"v{version} {position} record remains entirely unchanged");
+            }
+        }
+    }
+
+    private static void VerifyFireCabinPolicy()
+    {
+        Check(GreeceFireHermitCabinPolicy.TargetLand == 11 && GreeceFireHermitCabinPolicy.FireHermitTypeId == 6,
+            "Fire cabin uses the primary mount island and the real native type");
+        foreach (var (enabled, biome, greece, online, auth, challenge, eligible) in new[]
+        {
+            (true, 5, 5, false, true, 0, true), (false, 5, 5, false, true, 0, false),
+            (true, 0, 5, false, true, 0, false), (true, 5, 4, false, true, 0, false),
+            (true, 5, 5, true, true, 0, false), (true, 5, 5, false, false, 0, false),
+            (true, 5, 5, false, true, 1, false)
+        })
+        {
+            Check(GreeceFireHermitCabinPolicy.IsEligibleMapIcon(enabled, biome, greece, online, auth, challenge) == eligible,
+                $"Fire icon eligibility {enabled}/{biome}/{greece}/{online}/{auth}/{challenge}");
+            Check(GreeceFireHermitCabinPolicy.IsEligibleScene(enabled, biome, greece, 11, online, auth, challenge) == eligible,
+                $"Fire cabin eligibility {enabled}/{biome}/{greece}/{online}/{auth}/{challenge}");
+        }
+        foreach (int land in new[] { -1, 0, 10, 12, 13 })
+            Check(!GreeceFireHermitCabinPolicy.IsEligibleScene(true, 5, 5, land, false, true, 0),
+                $"Fire cabin stays off land {land}");
+
+        foreach (int position in new[] { -1, 0, 1, 2, 3, 4, 5, 6 })
+        {
+            Check(GreeceFireHermitCabinPolicy.ShouldUsePostLossCoinCost(position) == (position != 0),
+                $"Fire coin cost for native status {position}");
+            Check(GreeceFireHermitCabinPolicy.CanPayCabin(position, false) == (position is 0 or 1 or 4),
+                $"Fire cabin payment for native status {position} without a live Fire hermit");
+            Check(!GreeceFireHermitCabinPolicy.CanPayCabin(position, true),
+                $"live Fire hermit blocks payment for native status {position}");
+        }
     }
 
     private static void VerifyTransitions()
@@ -174,23 +287,32 @@ internal static class Program
             }
         };
         string raw = NorseBerserkerSaveCodec.Serialize(doc);
-        Check(NorseBerserkerSaveCodec.TryParse(raw, out var loaded) && loaded.Version == 1 && loaded.Campaigns.Count == 2,
-            "two campaign slots round-trip");
+        Check(NorseBerserkerSaveCodec.TryParse(raw, out var loaded) && loaded.Version == 2 && loaded.Campaigns.Count == 2,
+            "two campaign slots round-trip in v2 by default");
         Check(NorseBerserkerSaveCodec.Serialize(loaded) == raw, "all stored fields round-trip");
         Check(loaded.Campaigns[1].Slot == 2 && loaded.Campaigns[1].BiomeIndex == 6, "sparse slots preserve their biome and index");
+        doc.Version = 1;
+        string legacy = NorseBerserkerSaveCodec.Serialize(doc);
+        Check(NorseBerserkerSaveCodec.TryParse(legacy, out var prior) && prior.Version == 1 && prior.Campaigns.Count == 2
+            && NorseBerserkerSaveCodec.Serialize(prior) == legacy, "v1 documents are still readable");
         string empty = NorseBerserkerSaveCodec.Serialize(new NorseBerserkerSaveDocument());
         Check(NorseBerserkerSaveCodec.TryParse(empty, out var blank) && blank.Campaigns.Count == 0, "explicit empty versioned document");
+
+        string pendingRelocation = raw.Replace("\"HasCabinX\":true", "\"HasCabinX\":false");
+        Check(NorseBerserkerSaveCodec.TryParse(pendingRelocation, out var pendingDoc)
+            && pendingDoc.Campaigns[0].CabinLand == 1 && !pendingDoc.Campaigns[0].HasCabinX,
+            "v2 preserves non-Greece CabinLand while cabin X is pending relocation");
 
         foreach (string bad in new[]
         {
             null, "", "null", "[]", "{", "{}", "{\"Version\":1}", "{\"Campaigns\":[]}",
-            "{\"Version\":2,\"Campaigns\":[]}", "{\"Version\":1,\"Campaigns\":null}",
+            "{\"Version\":0,\"Campaigns\":[]}", "{\"Version\":3,\"Campaigns\":[]}", "{\"Version\":1,\"Campaigns\":null}",
             "{\"Version\":1,\"Campaigns\":[null]}", "{\"Version\":1,\"Campaigns\":[{\"Position\":5}]}",
             "{\"Version\":1,\"Version\":1,\"Campaigns\":[]}", raw.Replace("\"Position\":2", "\"Position\":9"),
             raw.Replace("\"Position\":2", "\"Position\":-1"), raw.Replace("\"Position\":2", "\"Position\":\"Roaming\""),
             raw.Replace("\"Slot\":2", "\"Slot\":0"), raw.Replace("\"Slot\":2", "\"Slot\":-1"),
             raw.Replace("19abf8ddd50c42c38148fff9346ecbba", staged.Guid),
-            raw.Replace("\"HasCabinX\":true", "\"HasCabinX\":false"),
+            raw.Replace("\"CabinLand\":1", "\"CabinLand\":-1"),
             raw.Replace("\"CabinX\":81.25", "\"CabinX\":1000000"),
             raw.Replace("\"HermitX\":-25.75", "\"HermitX\":-1000000")
         })
@@ -201,6 +323,14 @@ internal static class Program
 
     private static void VerifyPlacement()
     {
+        Check(!NorseBerserkerCabinPlacementPlanner.IsBuiltWallForExtent(1, true, false, "wAlL0_greece"),
+            "Wall0 mound cannot contribute even when its fields look built");
+        Check(!NorseBerserkerCabinPlacementPlanner.IsBuiltWallForExtent(0, true, false, "Wall1"), "level zero is unbuilt");
+        Check(!NorseBerserkerCabinPlacementPlanner.IsBuiltWallForExtent(3, false, false, "Wall3"), "broken wall is excluded");
+        Check(!NorseBerserkerCabinPlacementPlanner.IsBuiltWallForExtent(3, true, true, "Wall3"), "destruction handled wall is excluded");
+        for (int level = 1; level <= 5; level++)
+            Check(NorseBerserkerCabinPlacementPlanner.IsBuiltWallForExtent(level, true, false, $"Wall{level}"), $"intact Wall{level} counts");
+        Check(NorseBerserkerCabinPlacementPlanner.IsBuiltWallForExtent(2, true, false, null), "wall with missing name uses state");
         Check(IsValidCabinX(0f, -10f, 10f), "valid cabin position on the island");
         Check(IsValidCabinX(-9f, -10f, 10f) && IsValidCabinX(9f, -10f, 10f), "both one-unit ground margins are inclusive");
         Check(!IsValidCabinX(-9.5f, -10f, 10f) && !IsValidCabinX(9.5f, -10f, 10f), "cabin cannot cross either ground margin");
@@ -241,6 +371,41 @@ internal static class Program
         Check(!NorseBerserkerCabinPlacementPlanner.TrySelectCabinX(packed, out _), "packed island refuses any cabin");
         var invalid = new CabinPlacementInput(0, float.NaN, 30, 0, 0, false, 0, Array.Empty<PlacementObstacle>(), null, 0);
         Check(!NorseBerserkerCabinPlacementPlanner.TrySelectCabinX(invalid, out _), "invalid island geometry fails closed");
+        VerifyPortalPlacement();
+    }
+
+    private static void VerifyPortalPlacement()
+    {
+        var obstacles = new List<PlacementObstacle>
+        {
+            new(-640f, -638f), new(-604f, -600f), new(-23f, -17f), new(17f, 23f), new(630f, 640f)
+        };
+        var trees = new List<float>();
+        for (int x = -600; x <= 625; x += 25)
+        {
+            obstacles.Add(new PlacementObstacle(x - 2.5f, x + 2.5f));
+            trees.Add(x - 12f);
+        }
+        trees.Add(-621f);
+        var portals = new[] { -200f, -400f, -631.5f, 200f, 400f, 620f, float.NaN, float.PositiveInfinity };
+        var large = new CabinPlacementInput(0f, -640f, 640f, -20f, 20f, true, 80f, obstacles, trees, 0, portals);
+        Check(obstacles.TrueForAll(obstacle => Clearance(-621f, obstacle) >= 17f), "cliff candidate has 17 units of mound clearance");
+        Check(NorseBerserkerCabinPlacementPlanner.TrySelectCabinX(large, out float chosen), "large island has room for a cabin");
+        float wallDistance = Math.Abs(chosen) - 20f;
+        Check(wallDistance >= 25f && wallDistance <= 90f && chosen != -621f, "the near-wall band beats far-edge clearance");
+        Check(chosen >= -631.5f && chosen <= 620f, "the cabin stays inland of the outermost portal on either side");
+        Check(obstacles.TrueForAll(obstacle => Clearance(chosen, obstacle) > 6.5f)
+            && trees.Exists(tree => Math.Abs(tree - chosen) <= 16f), "near-wall cabin clears obstacles and sits near trees");
+
+        var portalFirst = new CabinPlacementInput(0, -110, 110, -20, 20, true, -50,
+            null, new[] { 65f }, 0, new[] { 40f });
+        Check(NorseBerserkerCabinPlacementPlanner.TrySelectCabinX(portalFirst, out float inland) && inland < 0f,
+            "staying inside the outermost portal outranks a preferred forest on the other side");
+
+        var beforePortal = new CabinPlacementInput(0, -110, 110, -20, 20, true, -50,
+            null, new[] { -60f, 70f }, 0, new[] { 40f, 100f });
+        Check(NorseBerserkerCabinPlacementPlanner.TrySelectCabinX(beforePortal, out float before) && before < 0f,
+            "at equal forest and band scores, avoiding the nearest portal outranks the opposite side");
     }
 
     private static void VerifyProductionContracts()
@@ -260,7 +425,7 @@ internal static class Program
             "leader tool owns reserved sync ID through normal pool registration");
 
         string runtime = Read("PatchRoles_NorseBerserkerHermit.cs");
-        Check(!Regex.IsMatch(runtime, @"\.SetHermitStatus\s*\(") && !runtime.Contains(".hermitStatuses"),
+        Check(!Regex.IsMatch(runtime, @"\.SetHermitStatus\s*\(|\.hermitStatuses(?:\[[^\]]*\])?\s*=(?!=)"),
             "runtime never writes a native Knight status directly");
         Check(runtime.Contains("typeof(BiomeAnimationSwapper), \"OnEnable\"")
             && runtime.Contains("swapper.enabled = false"), "guards the Norse animator across enable");
@@ -285,6 +450,20 @@ internal static class Program
         Check(runtime.Contains("NorseBerserkerHermitLogic.IsValidCabinX(record.CabinX, groundMin, groundMax)"),
             "saved cabin positions are validated against the current island");
         Check(!Regex.IsMatch(runtime, @"\?\.(?!LogSource\b)"), "Unity object accesses use explicit null checks");
+        Check(runtime.Contains("IsBuiltWallForExtent(") && runtime.Contains("wall.level, wall.isIntact, wall.destructionHandled, wall.gameObject.name")
+            && runtime.Contains("Collect<Wall>(layer, seen, obstacles)"), "only built walls set extents, all wall footprints still block placement");
+        Check(runtime.Contains("GetComponentsInChildren<Portal>()") && runtime.Contains("obstacles, trees, land, portals)"),
+            "the shared scene placer supplies portal positions");
+        Check(runtime.Contains("reign.landData.Pointer == currentReign.landData.Pointer")
+            && runtime.Contains("reign.hermitStatuses.Pointer == currentReign.hermitStatuses.Pointer")
+            && !runtime.Contains("reign.Pointer") && !runtime.Contains("currentReign.Pointer"),
+            "current reign uses stable reference fields rather than the IL2CPP value-type wrapper");
+        Check(runtime.Contains("data/campaigndata_norselands") && runtime.Contains("host._mapIcons"),
+            "Berserker source uses the Norse catalog, including dynamic hosts");
+        string repaint = Regex.Match(runtime, @"private static void RepaintNorseBerserkerMapIcon\b[\s\S]*?\n    }").Value;
+        Check(repaint.Contains("TryReadCurrentCampaignPosition") && repaint.Contains("icon.icon.sprite = target")
+            && !repaint.Contains("HermitType.Knight") && !repaint.Contains(".UpdateIcon("),
+            "Berserker repaint only reads the mod record and paints its own sprite");
 
         string persistence = Read("NorseBerserkerHermitPersistence.cs");
         Check(persistence.Contains("\"KEM_NorseBerserkerHermit_v1\"")
@@ -298,6 +477,38 @@ internal static class Program
             && persistence.Contains("binding.Live.BiomeIndex = biome;")
             && persistence.Contains("binding.Staged.BiomeIndex = biome;"),
             "campaign biome changes update the live and staged save bindings");
+        Check(persistence.Contains("loadedVersion = document.Version;")
+            && persistence.Contains("CreateBinding(campaign, slot, record, loadedVersion)")
+            && persistence.Contains("ApplyLegacyV1Migration(record, loadedVersion, BiomeHolder.GreeceBiomeIndex)")
+            && persistence.Contains("Staged = record.Clone()"), "all loaded slots migrate before the staged snapshot");
+        string readPosition = Regex.Match(persistence, @"internal static bool TryReadCurrentCampaignPosition\b[\s\S]*?\n    }").Value;
+        Check(readPosition.Contains("position = binding.Live.Position;") && readPosition.Contains("refreshRecordMetadata: false")
+            && !readPosition.Contains(".BiomeIndex") && readPosition.Contains("NetworkBigBoss.IsOnline")
+            && readPosition.Contains("!NetworkBigBoss.HasWorldAuth"), "map read cannot refresh campaign record metadata");
+
+        string fire = Read("PatchRoles_GreeceFireHermitCabin.cs").Trim();
+        Check(fire.StartsWith("#if !ANDROID\n", StringComparison.Ordinal) && fire.EndsWith("#endif", StringComparison.Ordinal),
+            "Fire cabin is compiled only on PC");
+        Check(fire.Contains("Hermit House Fire_greece") && fire.Contains("Resources.LoadAll<Cabin>(Buildings)")
+            && fire.Contains("NorseBerserkerHermitRuntime.TrySelectForestCabinX"), "Fire cabin uses its exact prefab and the shared placer");
+        Check(fire.Contains("[HarmonyPrepare]") && fire.Contains("private static bool Prepare()")
+            && fire.Contains("WireMapIcons();")
+            && fire.Contains("NorseBerserkerHermitRuntime.WireMapIcons()"), "both silhouettes are wired when Harmony starts");
+        Check(fire.Contains("GetHermitStatus(Hermit.HermitType.Fire)") && !fire.Contains("SetHermitStatus")
+            && !fire.Contains("Instantiate<Hermit>") && !fire.Contains("SpawnNearP1"), "Fire cabin leaves native save and spawning to the game");
+        Check(fire.Contains("persistent.persistObject = false") && fire.Contains("persistent.persistInactive = false")
+            && fire.Contains("persistent._persistInstance = false"), "only the cabin hierarchy suppresses native persistence");
+        Check(fire.Contains("if (!GreeceFireHermitCabinPolicy.CanPayCabin(position, false))")
+            && fire.Contains("var hermits = scene.Kingdom.hermits;")
+            && !fire.Contains("GetComponentsInChildren<Hermit>"), "Fire payment checks status first and avoids per-frame hierarchy scans");
+        Check(!Regex.IsMatch(fire, @"\?\.(?!LogSource\b)"), "Fire cabin uses explicit Unity null checks");
+
+        string map = Read("MapMountIcons.cs");
+        Check(!map.Contains("Hermit.HermitType.Fire") && map.Contains("FireHermitTypeId = 6")
+            && map.Contains("NorseBerserkerHermitIconTypeId = 1004"), "map IDs keep the custom icon outside native hermit slots");
+        Check(map.Contains("AppendExtensionHermitRequests(land, landIndex, requests, sources);")
+            && map.Contains("AppendExtensionHermitRequests(pager.Land, pager.PhysicalLand, requests, sources);")
+            && map.Contains("view.IconCustomTypes = oldCustomTypes;"), "initial and paged builds preserve custom repaint identity");
     }
 
     private static string FindSourceDirectory()
