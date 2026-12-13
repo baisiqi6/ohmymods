@@ -1151,8 +1151,8 @@ internal static class ProbeChecks
         Checks.Check(source.Contains("public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset();"), "wall Reset uses the actual injected component exit");
         Checks.Check(!source.Contains("LogHookCounts(populationApply)"), "combined Apply handlers are logged once after complete wall registration");
         Checks.Check(source.Contains("version=0.0.30 gameplay_features=")
-            && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel,world_config_profiles\""),
-            "probe appends world_config_profiles to the existing 0.0.30 feature list");
+            && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel,world_config_profiles,norse_berserker_hermit\""),
+            "probe appends norse_berserker_hermit to the existing 0.0.30 feature list");
         Checks.Check(source.Contains("\",role_scale_panel,worker_speed_combat,catapult_barrel_relocate\""),
             "probe advertises worker speed and combat and catapult relocation on both Android versions");
         string[] wallHandlers = { "LoadScopePatch", "ApplyToScenePatch", "AddWorkerPatch", "RemoveWorkerPatch", "AddWallPatch", "DestroyWallPatch", "ReplaceWallPatch", "WallDisablePatch", "WallUnsafePatch", "WallDamagePatch", "KingdomDisablePatch", "ShouldFleePatch", "WorkerDisablePatch" };
@@ -3199,6 +3199,10 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
+        const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";
+        Checks.Check(FindType(reader, "KingdomEnhancedMod", oldBerserkerHook).IsNil
+                && !ownerNames.Contains("KingdomEnhancedMod." + oldBerserkerHook),
+            "Android artifact excludes the old Berserker promotion sequence");
         foreach (var (hook, expectedTargets, newInteropOnly) in new[]
         {
             ("EntityUpdateDispatch+MoverWorldBoundary", 1, false),
@@ -3335,7 +3339,34 @@ internal static class ArtifactChecks
             ("Holder_InitializeTagCharacterPairs_Patch", 1, false),
             ("PatchEconomy_Shops", 2, false),
             ("Castle_Queue_Patch", 2, false),
-            ("BerserkerPromotionSequence_Patch", 1, false),
+            ("NorseBerserkerHermitPersistence+IslandSavePatch", 1, false),
+            ("NorseBerserkerHermitPersistence+IslandMarkerPatch", 1, false),
+            ("NorseBerserkerHermitPersistence+PrefsPreparePatch", 1, false),
+            ("NorseBerserkerHermitPersistence+CampaignCreatePatch", 1, false),
+            ("NorseBerserkerHermitPersistence+CampaignSetBiomePatch", 1, false),
+            ("NorseBerserkerHermitPersistence+CampaignDeleteAsyncPatch", 1, false),
+            ("NorseBerserkerHermitPersistence+CampaignDeleteRoutinePatch", 1, false),
+            ("NorseBerserkerHermitRuntime+PoolInitPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+HolderInitPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+ApplyToScenePatch", 1, false),
+            ("NorseBerserkerHermitRuntime+NetworkIdPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+HermitDestroyPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+AnimationPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+CabinLifecyclePatch", 2, false),
+            ("NorseBerserkerHermitRuntime+CabinCanPayPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+CabinPayPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+PickUpPassengerPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+DumpPassengerPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+PickedUpPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+DroppedPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+HermitBoatPatch", 2, false),
+            ("NorseBerserkerHermitRuntime+GreedDespawnPatch", hasLurkerHooks ? 3 : 1, false),
+            ("NorseBerserkerHermitRuntime+GetHermitStatusPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+SetHermitStatusPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+PortalPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+BoatDeparturePatch", 1, false),
+            ("NorseBerserkerHermitRuntime+UpgradeCanPayPatch", 1, false),
+            ("NorseBerserkerHermitRuntime+UpgradePrefabPatch", 1, false),
             ("Character_Promote_Patch", 1, false),
             ("Knight_TryRecruitAdditionalFollowers_Patch", 1, false),
             ("World_OnLevelLoaded_Patch", 1, false),
@@ -3993,7 +4024,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 345 : 334;
+        int expectedOwnerCount = hasLurkerHooks ? 372 : 361;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -4263,6 +4294,7 @@ internal static class ArtifactChecks
         }
 
         CheckCall(mod, "CrossWorldMountDependencies", "EnsureRegisteredPool", "AndroidProfessionPoolLifecycle", "CanRegisterCustomPools");
+        CheckCall(mod, "PatchRoles_Castle", "EnsureBerserkerLeaderToolPool", "AndroidProfessionPoolLifecycle", "CanRegisterCustomPools");
         CheckCall(mod, "AndroidProfessionPoolLifecycle", "RegisterPreparedPools", "CrossWorldMountDependencies", "OnPoolsRebuilt");
         foreach (var (owner, method) in new[] { ("MapCustomIconAssets", "TryDecodeSheet"), ("MapExtensionIslandArt", "TryEnsure") })
         {

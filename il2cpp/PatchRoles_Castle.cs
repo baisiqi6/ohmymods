@@ -82,9 +82,7 @@ public static class PatchRoles_Castle
     private const int EgyptKnightSquadSyncIdMin = 30140, EgyptKnightSquadSyncIdMax = 30149;
 #endif
     private const int CrossbowSyncIdMin = 31000, CrossbowSyncIdMax = 31999;
-#if !ANDROID
     private const int BerserkerLeaderToolSyncId = 30150;
-#endif
     private static Il2CppArrayBase<DroppableTool> _allToolsCache;
     private static ShopPlanner _initializedShopPlanner;
 
@@ -649,13 +647,15 @@ public static class PatchRoles_Castle
     }
 #endif
 
-#if !ANDROID
     internal static Pool EnsureBerserkerLeaderToolPool(GameObject prefab)
     {
         var managers = Managers.Inst;
         if (managers == null || prefab == null) return null;
         var pm = managers.pools;
         if (pm == null) return null;
+#if ANDROID
+        if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(pm)) return null;
+#endif
 
         var pool = Pool.GetPoolFromPrefabAsset(prefab);
         var named = pm.GetPoolByPrefabName(prefab.name);
@@ -666,7 +666,6 @@ public static class PatchRoles_Castle
         if (pool == null) DestroyOrphanPools(pm, prefab);
         return RegisterSyncedPool(pm, prefab, prefab.name, BerserkerLeaderToolSyncId, pool);
     }
-#endif
 
     private static Pool RegisterSyncedPool(PoolManager pm, GameObject prefab, string label,
         int reservedId = -1, Pool existing = null, int capacity = -1, bool expendable = false)
@@ -741,9 +740,7 @@ public static class PatchRoles_Castle
 #if !ANDROID || KTC_GAME_248 || KTC_GAME_250
             or >= EgyptKnightSquadSyncIdMin and <= EgyptKnightSquadSyncIdMax
 #endif
-#if !ANDROID
             or BerserkerLeaderToolSyncId
-#endif
             or >= CrossbowSyncIdMin and <= CrossbowSyncIdMax;
 
     /// <summary>

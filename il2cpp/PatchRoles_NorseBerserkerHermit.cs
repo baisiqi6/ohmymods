@@ -1,4 +1,3 @@
-#if !ANDROID
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -892,9 +891,12 @@ internal static class NorseBerserkerHermitRuntime
         {
             // Iterator numbers vary by interop version. These native routines write
             // Stolen from Enemy.loot before despawning it, while both hermits may be live.
+            Assembly gameAssembly = typeof(Troll).Assembly;
+            string gameNamespace = typeof(Troll).Namespace;
             foreach (string name in new[] { nameof(Troll), "Lurker", "AnubisWarriorEnemy" })
             {
-                Type enemy = AccessTools.TypeByName(name);
+                string fullName = string.IsNullOrEmpty(gameNamespace) ? name : gameNamespace + "." + name;
+                Type enemy = gameAssembly.GetType(fullName) ?? AccessTools.TypeByName(name);
                 if (enemy == null) continue;
                 foreach (Type iterator in enemy.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic))
                 {
@@ -1042,4 +1044,3 @@ internal static class NorseBerserkerHermitRuntime
         }
     }
 }
-#endif
