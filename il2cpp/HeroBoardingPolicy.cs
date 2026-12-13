@@ -53,7 +53,7 @@ internal static class HeroBoardingPolicy
     }
 #endif
 
-#if IL2CPP
+#if IL2CPP || MONO
     // Same native scoring target as FleetGreekSquads. Gate the inputs to the assignment
     // algorithm as well as its application, so a newly enabled hero cannot claim an ordinary
     // passenger's place. Android's existing one-target registration uses the scoring hook
@@ -84,6 +84,11 @@ internal static class HeroBoardingPolicy
         new[] { typeof(Embarkable), typeof(int) })]
     internal static class TargetPatch
     {
+#if MONO
+        [HarmonyPrepare]
+        private static bool Prepare()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Knight), "EmbarkArchers", "_EmbarkArchers") != null;
+#endif
         [HarmonyPrefix]
         private static bool Before(Embarkee __instance, Embarkable __0) => !BlocksTarget(__instance, __0);
     }

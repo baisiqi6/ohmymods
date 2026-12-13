@@ -2001,9 +2001,17 @@ internal static class PatchDivine_HermesHeadwear
 
     // ------------------------------------------------------------------ 原生包装类（显式独立；主类本身不带 Harmony 特性）
 
+#if MONO
+    [HarmonyPatch]
+#else
     [HarmonyPatch(typeof(HermesStaff._StartAbilityRoutine_d__17), "MoveNext")]
+#endif
     private static class HermesConversionContextPatch
     {
+#if MONO
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(HermesStaff), "StartAbilityRoutine");
+#endif
         [HarmonyPrefix]
         private static void DepthEnter()
         {

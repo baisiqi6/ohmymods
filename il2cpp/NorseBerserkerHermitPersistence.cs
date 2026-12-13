@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using HarmonyLib;
 
-#if ANDROID
+#if MONO
+using DeleteCampaignRoutine = System.Object;
+#elif ANDROID
 #if KTC_GAME_248 || KTC_GAME_250
 using DeleteCampaignRoutine = Il2Cpp.GlobalSaveData.__TryDeleteCampaign_d__94;
 #else
@@ -391,14 +393,26 @@ internal static class NorseBerserkerHermitPersistence
         }
     }
 
+#if MONO
+    [HarmonyPatch]
+#else
     [HarmonyPatch(typeof(DeleteCampaignRoutine), nameof(DeleteCampaignRoutine.MoveNext))]
+#endif
     private static class CampaignDeleteRoutinePatch
     {
+#if MONO
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(GlobalSaveData), "_TryDeleteCampaign");
+#endif
         private static void Prefix(DeleteCampaignRoutine __instance)
         {
             try
             {
+#if MONO
+                if (__instance != null && MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") == 0)
+#else
                 if (__instance != null && __instance.__1__state == 0)
+#endif
                     BeforeCampaignMutation(GlobalSaveData._loaded);
             }
             catch (Exception error) { LogFailure(error.Message); }

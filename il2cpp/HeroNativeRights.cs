@@ -11,7 +11,11 @@ using Coatsink.Common;
 using HarmonyLib;
 
 // Bind the typed MoveNext hooks to the explicitly selected interop version.
-#if ANDROID
+#if MONO
+using SaveRoutine = System.Object;
+using DeleteCampaignRoutine = System.Object;
+using DeleteChallengeRoutine = System.Object;
+#elif ANDROID
 #if KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250
 using SaveRoutine = Il2Cpp.GlobalSaveData._Save_d__92;
 using DeleteCampaignRoutine = Il2Cpp.GlobalSaveData.__TryDeleteCampaign_d__94;
@@ -676,23 +680,47 @@ internal static class HeroNativeRights
         }
     }
 
+#if MONO
+    [HarmonyPatch]
+#else
     [HarmonyPatch(typeof(SaveRoutine), nameof(SaveRoutine.MoveNext))]
+#endif
     private static class SyncGate
     {
+#if MONO
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(GlobalSaveData), "Save");
+#endif
         [HarmonyPrefix] private static bool Prefix(SaveRoutine __instance, ref bool __result)
         {
+#if MONO
+            if (__instance == null || MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") != 0 || Prepare(MonoStateMachineHelper.GetField<GlobalSaveData>(__instance, "<>4__this"))) return true;
+#else
             if (__instance == null || __instance.__1__state != 0 || Prepare(__instance.__4__this)) return true;
+#endif
 #if ANDROID
             ReportAndroidRejection();
 #endif
             try
             {
+#if MONO
+                var boxed = MonoStateMachineHelper.GetField<Routine.Return<SaveLoadResult>>(__instance, "return");
+#else
                 var boxed = __instance.@return;
+#endif
                 boxed.value = SaveLoadResult.Save | SaveLoadResult.Failure;
+#if MONO
+                MonoStateMachineHelper.SetField(__instance, "return", boxed);
+#else
                 __instance.@return = boxed;
+#endif
             }
             catch { }
+#if MONO
+            MonoStateMachineHelper.SetField(__instance, "<>1__state", -1);
+#else
             __instance.__1__state = -1;
+#endif
             __result = false;
             return false;
         }
@@ -703,26 +731,60 @@ internal static class HeroNativeRights
     { [HarmonyPrefix] private static void Prefix(GlobalSaveData __instance) => BeforeCatalogMutation(__instance); }
 
     [HarmonyPatch(typeof(GlobalSaveData), nameof(GlobalSaveData.TryDeleteCampaignAsync))]
+#if MONO
+    private static class DeleteCampaignPatch
+    { [HarmonyPrefix] private static void Prefix() => BeforeCatalogMutation(GlobalSaveData._loaded); }
+#else
     private static class DeleteCampaignPatch
     { [HarmonyPrefix] private static void Prefix(GlobalSaveData __instance) => BeforeCatalogMutation(__instance); }
+#endif
 
+#if MONO
+    [HarmonyPatch]
+#else
     [HarmonyPatch(typeof(DeleteCampaignRoutine),
         nameof(DeleteCampaignRoutine.MoveNext))]
+#endif
     private static class DeleteCampaignRoutinePatch
     {
+#if MONO
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(GlobalSaveData), "_TryDeleteCampaign");
+#endif
         [HarmonyPrefix] private static void Prefix(DeleteCampaignRoutine __instance)
+#if MONO
+        { if (__instance != null && MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") == 0) BeforeCatalogMutation(GlobalSaveData._loaded); }
+#else
         { if (__instance != null && __instance.__1__state == 0) BeforeCatalogMutation(GlobalSaveData._loaded); }
+#endif
     }
 
     [HarmonyPatch(typeof(GlobalSaveData), nameof(GlobalSaveData.DeleteChallenge))]
+#if MONO
+    private static class DeleteChallengePatch
+    { [HarmonyPrefix] private static void Prefix() => BeforeCatalogMutation(GlobalSaveData._loaded); }
+#else
     private static class DeleteChallengePatch
     { [HarmonyPrefix] private static void Prefix(GlobalSaveData __instance) => BeforeCatalogMutation(__instance); }
+#endif
 
+#if MONO
+    [HarmonyPatch]
+#else
     [HarmonyPatch(typeof(DeleteChallengeRoutine),
         nameof(DeleteChallengeRoutine.MoveNext))]
+#endif
     private static class DeleteChallengeRoutinePatch
     {
+#if MONO
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(GlobalSaveData), "_TryDeleteChallenge");
+#endif
         [HarmonyPrefix] private static void Prefix(DeleteChallengeRoutine __instance)
+#if MONO
+        { if (__instance != null && MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") == 0) BeforeCatalogMutation(GlobalSaveData._loaded); }
+#else
         { if (__instance != null && __instance.__1__state == 0) BeforeCatalogMutation(GlobalSaveData._loaded); }
+#endif
     }
 }

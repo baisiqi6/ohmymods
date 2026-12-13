@@ -1718,13 +1718,17 @@ namespace KingdomEnhancedMod
             dataCount = -1;
             try
             {
+#if !MONO
                 if (reign == null) { status = LandReadStatus.NullReign; return false; }
+#endif
                 Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData = reign.landData;
                 if (landData == null) { status = LandReadStatus.NullLandData; return false; }
                 dataCount = landData.Count;
                 if (land < 0 || land >= dataCount) { status = LandReadStatus.LandOutOfRange; return false; }
                 CampaignSaveData.LandMapData entry = landData[land];
+#if !MONO
                 if (entry == null) { status = LandReadStatus.NullEntry; return false; }
+#endif
                 steedCount = CopyInto(entry.steedSpawns, SteedBuffer);
                 hermitCount = CopyInto(entry.hermit, HermitBuffer);
                 statueCount = CopyInto(entry.statue, StatueBuffer);
@@ -2497,7 +2501,11 @@ namespace KingdomEnhancedMod
                 try { focusLand = menu.focusedLand.ToString(); } catch (Exception) { }
                 try { focusReign = menu.focusedReign.ToString(); } catch (Exception) { }
                 try { state = ((int)menu._openWorldMapState).ToString(); } catch (Exception) { }
+#if MONO
+                reignFact = "landCount=" + (reign.landData?.Count ?? 0);
+#else
                 try { reignFact = reign == null ? "null" : "ptr=" + reign.Pointer; } catch (Exception) { }
+#endif
                 string viewFact = view == null ? "view=absent" : "view=present";
                 string holderFact = "holder=unknown", holderActive = "active=unknown",
                     holderHierarchy = "inHierarchy=unknown", hiddenGate = "hiddenGate=unknown";
@@ -3815,11 +3823,13 @@ namespace KingdomEnhancedMod
                     }
                     reign = previous[previousIndex];
                 }
+#if !MONO
                 if (reign == null)
                 {
                     MapIconLog.Info("native overview refresh skipped: null reign focus=" + focus);
                     return;
                 }
+#endif
                 // 当次复查：owner/campaign/focus 未换代，然后同步立即调用；ReignInfo 用完即弃。
                 if (menu._mainMap != map || !SameIl2CppObject(CampaignSaveData.current, campaign) ||
                     menu.focusedReign != focus)
@@ -6186,7 +6196,11 @@ namespace KingdomEnhancedMod
         /// &gt;0=previousReigns[Count-focus]；越界/null/unknown 拒绝，绝不回退 currentReign。</summary>
         private static bool TryResolveFocusedReign(int focus, out CampaignSaveData.ReignInfo reign)
         {
+#if MONO
+            reign = default;
+#else
             reign = null;
+#endif
             try
             {
                 CampaignSaveData campaign = CampaignSaveData.current;
@@ -6194,7 +6208,11 @@ namespace KingdomEnhancedMod
                 if (focus == 0)
                 {
                     reign = campaign.currentReign;
+#if MONO
+                    return true;
+#else
                     return reign != null;
+#endif
                 }
                 Il2CppSystem.Collections.Generic.List<CampaignSaveData.ReignInfo> previous = null;
                 try { previous = campaign.previousReigns; } catch (Exception) { }
@@ -6206,10 +6224,19 @@ namespace KingdomEnhancedMod
                 {
                     return false;
                 }
+#if MONO
+                reign = previous[previousIndex];
+                return true;
+#else
                 reign = previous[previousIndex];
                 return reign != null;
+#endif
             }
+#if MONO
+            catch (Exception) { reign = default; return false; }
+#else
             catch (Exception) { reign = null; return false; }
+#endif
         }
 
         private static int ReadReignIndex()
@@ -6227,9 +6254,13 @@ namespace KingdomEnhancedMod
             try
             {
                 CampaignSaveData campaign = CampaignSaveData.current;
+#if MONO
+                return campaign != null ? campaign.currentReign : default;
+#else
                 return campaign != null ? campaign.currentReign : null;
+#endif
             }
-            catch (Exception) { return null; }
+            catch (Exception) { return default; }
         }
 
         /// <summary>克隆原生按钮样式（保游戏字体/style），立即清掉克隆体上的旧 listener。</summary>
@@ -6359,8 +6390,16 @@ namespace KingdomEnhancedMod
                 pager.Next = ClonePagerButton(styleSource, rootRect, 56f, "▶");
                 pager.Label = ClonePagerLabel(styleSource, rootRect);
                 if (pager.Prev == null || pager.Next == null || pager.Label == null) return false;
+#if MONO
+                pager.Prev.onClick.AddListener(() => OnDetailPageStep(pager, -1));
+#else
                 pager.Prev.onClick.AddListener((UnityAction)(System.Action)(() => OnDetailPageStep(pager, -1)));
+#endif
+#if MONO
+                pager.Next.onClick.AddListener(() => OnDetailPageStep(pager, 1));
+#else
                 pager.Next.onClick.AddListener((UnityAction)(System.Action)(() => OnDetailPageStep(pager, 1)));
+#endif
                 UpdatePagerLabel(pager);
                 DestroyDetailPagerAt(pagerSlot);   // exact-slot 替换：旧 pager 回调清空，不占本 tuple 槽位
                 _detailPagers[pagerSlot] = pager;

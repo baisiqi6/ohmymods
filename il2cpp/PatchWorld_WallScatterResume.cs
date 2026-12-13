@@ -4,6 +4,14 @@ using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
+#if MONO
+using ScatterPrefabs = ScatteredObject[];
+#elif ANDROID && IL2CPP
+using ScatterPrefabs = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Il2Cpp.ScatteredObject>;
+#else
+using ScatterPrefabs = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<ScatteredObject>;
+#endif
+
 namespace KingdomEnhancedMod;
 
 internal static class WallScatterResumePolicy
@@ -75,7 +83,7 @@ internal static class PatchWorld_WallScatterResume
     }
 
     [HarmonyPrefix]
-    internal static void Prefix(Level __instance, Il2CppReferenceArray<ScatteredObject> prefabs,
+    internal static void Prefix(Level __instance, ScatterPrefabs prefabs,
         Rect region, float startPoint, float end, out ResumeState __state)
     {
         __state = null;
@@ -96,7 +104,7 @@ internal static class PatchWorld_WallScatterResume
     }
 
     [HarmonyPostfix]
-    internal static void Postfix(Level __instance, Il2CppReferenceArray<ScatteredObject> prefabs,
+    internal static void Postfix(Level __instance, ScatterPrefabs prefabs,
         Rect region, float startPoint, float end, bool deepLog, ref int __result, ResumeState __state)
     {
         if (__state == null || _resuming) return;
@@ -163,7 +171,7 @@ internal static class PatchWorld_WallScatterResume
         }
     }
 
-    private static bool IsWallScatterFamily(Il2CppReferenceArray<ScatteredObject> prefabs, out ScatteredObject wallPrefab)
+    private static bool IsWallScatterFamily(ScatterPrefabs prefabs, out ScatteredObject wallPrefab)
     {
         wallPrefab = null;
         if (prefabs == null || prefabs.Length == 0) return false;

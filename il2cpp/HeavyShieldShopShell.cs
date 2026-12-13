@@ -364,7 +364,11 @@ internal static class HeavyShieldShopShell
         point.Payable.glowOnSelect = false; point.Payable.needsNewNetId = false;
         int capturedIndex = index; long capturedLife = _shopLife;
         point.Started = (Il2CppSystem.Action<Player>)(player => OnTransactionStarted(capturedIndex, capturedLife, player));
+#if MONO
+        point.Payable.OnTransactionStartedCallback += point.Started;
+#else
         point.Payable.add_OnTransactionStartedCallback(point.Started);
+#endif
         var ownerInterface = point.Owner.Cast<IPayableComponentOwner>();
         if (ownerInterface.OnPay == null || ownerInterface.CanPay(null)) throw new InvalidOperationException("owner interface preflight failed");
         LockIndicator.LockReason reason = LockIndicator.LockReason.Invalid;
@@ -751,7 +755,11 @@ internal static class HeavyShieldShopShell
                 if (point.Payable != null)
                 {
                     point.Payable.forceBlockPayment = true;
+#if MONO
+                    if (point.Started != null) point.Payable.OnTransactionStartedCallback -= point.Started;
+#else
                     if (point.Started != null) point.Payable.remove_OnTransactionStartedCallback(point.Started);
+#endif
                 }
                 if (_postbox != null && point.Header != null && point.Object != null
                     && _postbox.MasterSemiCRPCHLookup.TryGetValue(point.Object, out var found)
@@ -968,12 +976,18 @@ internal static class HeavyShieldShopShell
     }
 }
 
+#if MONO
+internal sealed class HeavyShieldShopShellOwner : MonoBehaviour, IPayableComponentOwner
+#else
 internal sealed class HeavyShieldShopShellOwner : MonoBehaviour
+#endif
 {
     private Il2CppSystem.Action<Player> _onPay;
     private int _index;
     private long _life;
+#if IL2CPP
     public HeavyShieldShopShellOwner(IntPtr pointer) : base(pointer) { }
+#endif
     [HideFromIl2Cpp] internal void Initialize(int index, long life)
     {
         _index = index; _life = life;
@@ -982,6 +996,14 @@ internal sealed class HeavyShieldShopShellOwner : MonoBehaviour
     public Il2CppSystem.Action<Player> OnPay => _onPay;
     public bool CanPay(Player player) => HeavyShieldShopShell.CanPay(_index, _life, player);
     // ABI output-pointer bridge: out LockReason makes invalid ClassInjector ldobj on actual 2.4.
+#if MONO
+    public bool IsLocked(Player player, out LockIndicator.LockReason reason)
+    {
+        reason = LockIndicator.LockReason.NotLocked;
+        return false;
+    }
+#else
     public bool IsLocked(Player player, IntPtr reason) => HeroShopOwnerInterop.WriteUnlocked(reason, (int)LockIndicator.LockReason.NotLocked);
+#endif
     public void OnDisable() => HeavyShieldShopShell.OnOwnerDisabled(this, _index, _life);
 }

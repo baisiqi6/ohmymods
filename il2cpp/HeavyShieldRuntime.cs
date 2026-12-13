@@ -8,6 +8,10 @@ using Coatsink.Common;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
+#if !MONO
+using Il2CppObjectBase = Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase;
+#endif
+
 namespace KingdomEnhancedMod;
 
 // Four paid, exact island careers at most. No scene enumeration or replacement character creation.
@@ -61,7 +65,11 @@ internal static class HeavyShieldRuntime
         internal bool NativeOwned;
         internal CombatTargetToken TargetLife;
         internal CombatTargetLifeMarker TargetMarker;
+#if MONO
+        internal GameObject[] Enemies;
+#else
         internal Il2CppReferenceArray<GameObject> Enemies;
+#endif
         internal int EnemyCount;
     }
     internal readonly struct MoverFields
@@ -1648,7 +1656,7 @@ internal static class HeavyShieldRuntime
         }
         catch { return false; }
     }
-    private static IntPtr Ptr(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase value) => value?.Pointer ?? IntPtr.Zero;
+    private static IntPtr Ptr(Il2CppObjectBase value) => value?.Pointer ?? IntPtr.Zero;
     private static Transform CurrentLayer()
     {
 #if IL2CPP && !ANDROID

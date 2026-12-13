@@ -147,7 +147,11 @@ internal static class PatchRoles_GreekFire
             // The array is not retained past this call; Target re-measures from the Archer.
             Scanner followerScanner = a._enemyScanner;
             if (followerScanner == null) continue;
+#if MONO
+            int count = followerScanner.GetAll(out GameObject[] results);
+#else
             int count = followerScanner.GetAll(out Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<GameObject> results);
+#endif
             // Native calls can change membership or the active attack; only current
             // owned followers and their current scanner/range supply trigger evidence.
             if (!Eligible(k) || !Follower(k, a) || a._enemyScanner == null

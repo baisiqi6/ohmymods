@@ -273,7 +273,9 @@ public sealed class FriendlyTrollDisguisePresence : MonoBehaviour
     private static readonly System.Collections.Generic.Dictionary<IntPtr, IntPtr> MarkerToRoot = new();
     private static bool _setupAttempted, _ready;
 
+#if IL2CPP
     public FriendlyTrollDisguisePresence(IntPtr pointer) : base(pointer) { }
+#endif
 
     internal static bool CanRuleOutFriendlies(Damageable target)
     {
@@ -295,7 +297,11 @@ public sealed class FriendlyTrollDisguisePresence : MonoBehaviour
 
     public void OnDestroy()
     {
+#if MONO
+        IntPtr ptr = this.Pointer;
+#else
         IntPtr ptr = Pointer;
+#endif
         if (ptr == IntPtr.Zero) return;
         if (MarkerToRoot.Remove(ptr, out IntPtr rootPtr)) Roots.Remove(rootPtr);
     }

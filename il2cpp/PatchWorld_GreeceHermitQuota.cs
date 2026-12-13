@@ -59,13 +59,21 @@ internal static class PatchWorld_GreeceHermitQuota
         }
 
         var reign = save.currentReign;
+#if MONO
+        var landData = reign.landData;
+#else
         var landData = reign != null ? reign.landData : null;
+#endif
         if (landData != null)
         {
             for (int land = 1; land <= 8 && land < landData.Count; land++)
             {
                 var data = landData[land];
+#if MONO
+                if (data.hermit != null)
+#else
                 if (data != null && data.hermit != null)
+#endif
                 {
                     var hermits = data.hermit;
                     for (int i = 0; i < hermits.Length; i++)

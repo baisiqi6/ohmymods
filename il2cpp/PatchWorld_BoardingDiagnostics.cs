@@ -61,10 +61,17 @@ internal static class PatchWorld_BoardingDiagnostics
 
             float boatX = __instance.transform.position.x;
             var (workers, archers) = Scan(session, boatX, baseline: true);
+#if MONO
+            KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
+                FormattableString.Invariant($"[BoardingDiag] bell rang: session={session.Id} boatX={boatX:F2} time={now:F2}") +
+                FormattableString.Invariant($" workers={workers.Active} archers={archers.Active} targetingW={workers.Targeting}") +
+                FormattableString.Invariant($" targetingA={archers.Targeting} embarkedW={workers.Embarked} embarkedA={archers.Embarked}"));
+#else
             KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(string.Create(CultureInfo.InvariantCulture,
                 $"[BoardingDiag] bell rang: session={session.Id} boatX={boatX:F2} time={now:F2}" +
                 $" workers={workers.Active} archers={archers.Active} targetingW={workers.Targeting}" +
                 $" targetingA={archers.Targeting} embarkedW={workers.Embarked} embarkedA={archers.Embarked}"));
+#endif
             if (__instance.isActiveAndEnabled && __instance.state != Boat.State.Sailing)
                 session.Routine = __instance.StartCoroutine(Poll(session, new WaitForSeconds(SampleInterval)).WrapToIl2Cpp());
         }
@@ -180,7 +187,11 @@ internal static class PatchWorld_BoardingDiagnostics
             bool canEmbark = archer != null ? archer.CanEmbark : worker.CanEmbark;
             bool stationary = archer != null ? archer.IsStationary() : worker.IsStationary();
             string role = archer != null ? "Archer" : "Worker";
+#if MONO
+            string extra = archer != null ? $"hasKnight:{archer.HasKnight()}" : $"hasWork:{worker._currentWork != null}";
+#else
             string extra = archer != null ? $"hasKnight:{archer.HasKnight}" : $"hasWork:{worker._currentWork != null}";
+#endif
             bool hasMover = mover != null;
             string goalModeText = hasMover ? mover.goalMode.ToString() : "-";
             string goalPosText = hasMover ? mover._goalPosition.ToString("F2", CultureInfo.InvariantCulture) : "-";
@@ -194,6 +205,15 @@ internal static class PatchWorld_BoardingDiagnostics
             string targetText = target != null ? NameOf(target.gameObject) : "-";
             string slotText = embarkee != null ? embarkee.SlotID.ToString(CultureInfo.InvariantCulture) : "-";
             string hagletText = haglet != null ? haglet.latestGoto.ToString(CultureInfo.InvariantCulture) : "-";
+#if MONO
+            string details =
+                FormattableString.Invariant($"role={role} go.name={go.name} id={id} x={x:F2} dx={dx:F2} boatX={boatX:F2}") +
+                FormattableString.Invariant($" velX={velX:F2} scaleX={scaleX:F2} goalMode={goalModeText} goalPos={goalPosText}") +
+                FormattableString.Invariant($" goalObj={goalObjText} goalOff={goalOffText} offMode={offModeText}") +
+                FormattableString.Invariant($" facing={facingText} speed={speedText} paused={pausedText} avoid={avoidText}") +
+                FormattableString.Invariant($" isEmbarked={isEmbarked} target={targetText} slotId={slotText}") +
+                FormattableString.Invariant($" canEmbark={canEmbark} haglet={hagletText} stationary={stationary} extra={extra}");
+#else
             string details = string.Create(CultureInfo.InvariantCulture,
                 $"role={role} go.name={go.name} id={id} x={x:F2} dx={dx:F2} boatX={boatX:F2}" +
                 $" velX={velX:F2} scaleX={scaleX:F2} goalMode={goalModeText} goalPos={goalPosText}" +
@@ -201,6 +221,7 @@ internal static class PatchWorld_BoardingDiagnostics
                 $" facing={facingText} speed={speedText} paused={pausedText} avoid={avoidText}" +
                 $" isEmbarked={isEmbarked} target={targetText} slotId={slotText}" +
                 $" canEmbark={canEmbark} haglet={hagletText} stationary={stationary} extra={extra}");
+#endif
             if (stuckTicks >= 2) LogAnomaly(session, id, "STUCK", details);
             if (moonwalk) LogAnomaly(session, id, "MOONWALK", details);
             if (away) LogAnomaly(session, id, "AWAY", details);

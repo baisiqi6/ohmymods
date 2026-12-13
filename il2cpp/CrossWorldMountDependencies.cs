@@ -3,6 +3,10 @@ using System.Collections.Generic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
+#if !MONO
+using Il2CppObjectBase = Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase;
+#endif
+
 namespace KingdomEnhancedMod;
 
 /// <summary>
@@ -782,7 +786,9 @@ internal static class CrossWorldMountDependencies
             CampaignSaveData campaign = CampaignSaveData.current;
             if (campaign == null) return false;
             CampaignSaveData.ReignInfo reign = campaign.currentReign;
+#if !MONO
             if (reign == null) return false;
+#endif
 
             Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData = reign.landData;
             if (landData != null)
@@ -790,7 +796,9 @@ internal static class CrossWorldMountDependencies
                 for (int i = 0; i < landData.Count; i++)
                 {
                     CampaignSaveData.LandMapData entry = landData[i];
+#if !MONO
                     if (entry == null) continue;
+#endif
                     Il2CppStructArray<SteedType> spawns = entry.steedSpawns;
                     if (spawns == null) continue;
                     for (int j = 0; j < spawns.Length; j++)
@@ -818,8 +826,16 @@ internal static class CrossWorldMountDependencies
     /// </summary>
     private static bool ReceiptFallback(CampaignSaveData campaign, CrossWorldMountDefinition definition)
     {
+#if MONO
+        CampaignSaveData.ReignInfo reign = campaign != null ? campaign.currentReign : default;
+#else
         CampaignSaveData.ReignInfo reign = campaign != null ? campaign.currentReign : null;
+#endif
+#if MONO
+        ulong landDataPointer = PointerOfList(reign.landData);
+#else
         ulong landDataPointer = reign != null ? PointerOfList(reign.landData) : 0UL;
+#endif
         if (landDataPointer == 0UL) return false;
         int reignIndex;
         try { reignIndex = campaign.reign; }
@@ -1289,7 +1305,7 @@ internal static class CrossWorldMountDependencies
         return -1;
     }
 
-    private static ulong PointerOf(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase value)
+    private static ulong PointerOf(Il2CppObjectBase value)
     {
         try { return value != null ? (ulong)value.Pointer.ToInt64() : 0UL; }
         catch (Exception) { return 0UL; }

@@ -2,6 +2,12 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
+#if MONO
+using BankTransactions = KingdomEnhancedMod.MonoBankTransactions;
+#else
+using BankTransactions = KingdomEnhancedMod.PatchEconomy_Banker;
+#endif
+
 namespace KingdomEnhancedMod
 {
     /// <summary>
@@ -86,7 +92,7 @@ namespace KingdomEnhancedMod
 
         private sealed class Order
         {
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
             public long VisualId;
 #endif
             public int Role;
@@ -111,7 +117,7 @@ namespace KingdomEnhancedMod
         }
 
         private static readonly List<Order> _orders = new List<Order>(MaxOrders);
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
         private static long _nextVisualId;
 #endif
         private static readonly Dictionary<IntPtr, int> _faultedTargets =
@@ -152,7 +158,7 @@ namespace KingdomEnhancedMod
         private static readonly bool[] _laneBuilt = new bool[LaneCount];
         private static readonly bool[] _retiredSite = new bool[LaneCount];
         private static readonly float[] _laneRetryAfter = new float[LaneCount];
-#if !IL2CPP
+#if !IL2CPP && !MONO
         // The frozen GreekBankScope regression harness resets the old names by reflection.
         private static readonly string[] _blockReason = _laneBlockReason;
         private static readonly float[] _retryAfter = _laneRetryAfter;
@@ -217,7 +223,7 @@ namespace KingdomEnhancedMod
                 }
                 if (VisualsSuspended(managers))
                 {
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
                     AutoRestockCoinSlotVisual.ClearAll();
 #endif
                     return;
@@ -296,7 +302,7 @@ namespace KingdomEnhancedMod
 
         internal static void Reset(bool returnAssistants)
         {
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
             AutoRestockCoinSlotVisual.ClearAll();
 #endif
             for (int i = _orders.Count - 1; i >= 0; i--)
@@ -765,7 +771,7 @@ namespace KingdomEnhancedMod
                 }
                 stepped++;
                 bool actionDue = now >= o.NextActionTime;
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
                 if (o.Phase == Phase.FinalWait && !AutoRestockCoinSlotVisual.ReadyForPurchase(o.VisualId, o.CoinsSent - 1))
                     actionDue = false;
 #endif
@@ -774,7 +780,7 @@ namespace KingdomEnhancedMod
                     CancelOrder(i, "context");
                     continue;
                 }
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
                 if (o.Phase != Phase.Approach && !AutoRestockCoinSlotVisual.HasActiveOrder(o.VisualId))
                 {
                     if (!AutoRestockCoinSlotVisual.RestoreOrder(o.Target, o.VisualId, o.NativePrice,
@@ -793,7 +799,7 @@ namespace KingdomEnhancedMod
                     case Phase.Approach:
                         if (StepMovement(o, banker, world, i, false))
                         {
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
                             if (!AutoRestockCoinSlotVisual.BeginOrder(o.Target, o.VisualId,
                                 o.NativePrice, o.TotalCost, o.Assistant))
                             {
@@ -953,7 +959,7 @@ namespace KingdomEnhancedMod
             Transform helper = o.Assistant.transform;
             Transform targetT = o.Target.transform;
             if (helper == null || targetT == null) return false;
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
 #if IL2CPP
             Vector3 pos = Il2CppFastRead.Position(helper);
 #else
@@ -1025,7 +1031,7 @@ namespace KingdomEnhancedMod
                 else
                 {
                     RefreshMusketeers();
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
                     AutoRestockCoinSlotVisual.CompleteOrder(o.VisualId);
 #endif
                 }
@@ -1061,7 +1067,7 @@ namespace KingdomEnhancedMod
                 try { itemsBefore = o.Shop.GetItemCount(); } catch { }
             }
             // 唯一经济commit：原子扣款，同步ledger/Castle/Stats。
-            if (!PatchEconomy_Banker.TrySpendForAutoRestock(banker, price))
+            if (!BankTransactions.TrySpendForAutoRestock(banker, price))
             {
                 // funds 早退不走下面的 finally：先释放我们刚合成的附着，别让它压住
                 // 规划门（"玩家支付占用"）把本店锁出本会话的自动补货。
@@ -1134,7 +1140,7 @@ namespace KingdomEnhancedMod
                     MarkFault(o, e);
                 }
             }
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
             AutoRestockCoinSlotVisual.CompleteOrder(o.VisualId);
 #endif
         }
@@ -1157,7 +1163,7 @@ namespace KingdomEnhancedMod
 
         private static void MarkFault(Order o, Exception e)
         {
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
             AutoRestockCoinSlotVisual.ClearOrder(o.VisualId);
 #endif
             // Use the captured identity: native failure may already have destroyed the target.
@@ -1182,7 +1188,7 @@ namespace KingdomEnhancedMod
 
         private static void ReleaseOrder(Order o, bool returnHome, bool keepVisual = false)
         {
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
             if (!keepVisual) AutoRestockCoinSlotVisual.ClearOrder(o.VisualId);
 #endif
             try
@@ -1344,7 +1350,7 @@ namespace KingdomEnhancedMod
                 }
                 var order = new Order
                 {
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
                     VisualId = ++_nextVisualId,
 #endif
                     Role = s.Role,

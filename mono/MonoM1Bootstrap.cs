@@ -1,8 +1,7 @@
-#if MONO_M1_CORE
+#if MONO
 using System;
 using System.Collections;
 using System.Globalization;
-using System.Linq;
 using System.Runtime.InteropServices;
 using BepInEx;
 using BepInEx.Logging;
@@ -22,6 +21,7 @@ public class KingdomEnhancedPlugin : BaseUnityPlugin
     private void Awake()
     {
         Instance = this;
+        HeavyShieldNativeKeyReader.BindMainThread();
         Logger.LogInfo($"[Mono M1] Mod {MyPluginInfo.PLUGIN_VERSION}, arch={RuntimeInformation.ProcessArchitecture}, "
             + $"Unity={Application.unityVersion}, application={Application.version}");
         Logger.LogInfo($"[Mono M1] Game build {BuildInfo.version}, revision={BuildInfo.revision}, branch={BuildInfo.branch}");
@@ -35,11 +35,21 @@ public class KingdomEnhancedPlugin : BaseUnityPlugin
         ModConfig.Init(Config);
         ModConfig.Enabled.SettingChanged += PatchEconomy_BottomlessPurse.OnSettingChanged;
         ModConfig.BottomlessPurseEnabled.SettingChanged += PatchEconomy_BottomlessPurse.OnSettingChanged;
-        ModConfig.SteedCooldownMultiplier.SettingChanged += PatchRide_SteedCooldown.OnMultiplierChanged;
+        ModConfig.NonNorseWorkerSpeedEnabled.SettingChanged += PatchRoles_WorkerSpeedCombat.OnWorkerSpeedSettingChanged;
+        ModConfig.NorsePeasantSpeedEnabled.SettingChanged += PatchRoles_WorkerSpeedCombat.OnPeasantSpeedSettingChanged;
+        ModConfig.Enabled.SettingChanged += PatchRoles_WorkerSpeedCombat.OnModEnabledChanged;
         WorldConfigProfiles.Initialize(Config);
+        RoleScaleRuntime.Initialize(Config);
         OptionalQoLScope.FrameTokenProvider = static () => Time.frameCount;
+        PatchEconomy_TaxCollection.Install();
+        CombatTargetLife.Initialize();
+
+        try { SamuraiChoreoMotion.TryWarmDriverRegistration(); } catch (Exception) { }
+        try { SamuraiDashVisuals.TryWarmDriverRegistration(); } catch (Exception) { }
+        PatchArcher_Options.PrepareWindowObserver = HeroArcherVisuals.RecordPrepareWindow;
 
         var harmony = new HarmonyLib.Harmony(MyPluginInfo.PLUGIN_GUID);
+        EntityUpdateDispatch.Initialize(harmony);
         int immediatePatched = MonoHarmonyBootstrap.PatchAll(harmony, typeof(KingdomEnhancedPlugin).Assembly);
         Logger.LogInfo($"[Mono M1] Harmony patched {immediatePatched} immediate methods");
 
@@ -48,22 +58,18 @@ public class KingdomEnhancedPlugin : BaseUnityPlugin
         StartCoroutine(CheckStartup());
     }
 
-    private void LateUpdate()
-    {
-        using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.LateUpdate);
-        GreekScaleScope.MaintainRegisteredY();
-        PatchEconomy_PurseCounter.TickLate();
-        PatchDiag_FrameWatch.FlushMoverCensusIfReady();
-    }
-
     private void OnDestroy()
     {
         if (ModConfig.Enabled != null)
             ModConfig.Enabled.SettingChanged -= PatchEconomy_BottomlessPurse.OnSettingChanged;
         if (ModConfig.BottomlessPurseEnabled != null)
             ModConfig.BottomlessPurseEnabled.SettingChanged -= PatchEconomy_BottomlessPurse.OnSettingChanged;
-        if (ModConfig.SteedCooldownMultiplier != null)
-            ModConfig.SteedCooldownMultiplier.SettingChanged -= PatchRide_SteedCooldown.OnMultiplierChanged;
+        if (ModConfig.NonNorseWorkerSpeedEnabled != null)
+            ModConfig.NonNorseWorkerSpeedEnabled.SettingChanged -= PatchRoles_WorkerSpeedCombat.OnWorkerSpeedSettingChanged;
+        if (ModConfig.NorsePeasantSpeedEnabled != null)
+            ModConfig.NorsePeasantSpeedEnabled.SettingChanged -= PatchRoles_WorkerSpeedCombat.OnPeasantSpeedSettingChanged;
+        if (ModConfig.Enabled != null)
+            ModConfig.Enabled.SettingChanged -= PatchRoles_WorkerSpeedCombat.OnModEnabledChanged;
         PatchEconomy_PurseCounter.Destroy();
         PatchEconomy_BottomlessPurse.RestoreOnShutdown();
     }

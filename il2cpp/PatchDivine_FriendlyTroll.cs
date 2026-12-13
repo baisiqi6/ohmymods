@@ -957,11 +957,19 @@ public static class PatchDivine_FriendlyTroll
             System.Action<int, GameObject, DamageSource> managedHandler =
                 (damageMultiplier, damager, source) => ObserveFriendlyDamage(
                     capturedEntry, damageMultiplier, damager, source);
+#if MONO
+            Damageable.DamageEvent handler = managedHandler.Invoke;
+#else
             Damageable.DamageEvent handler = managedHandler;
+#endif
             if (handler == null) return;
 
             entry.DamageHandler = handler;
+#if MONO
+            entry.Damageable.OnReceiveDamage += handler;
+#else
             entry.Damageable.add_OnReceiveDamage(handler);
+#endif
             entry.DamageHandlerSubscribed = true;
         }
         catch (Exception exception)
@@ -1022,7 +1030,11 @@ public static class PatchDivine_FriendlyTroll
         try
         {
             if (entry.Damageable != null && entry.DamageHandler != null)
+#if MONO
+                entry.Damageable.OnReceiveDamage -= entry.DamageHandler;
+#else
                 entry.Damageable.remove_OnReceiveDamage(entry.DamageHandler);
+#endif
         }
         catch (Exception exception)
         {
@@ -2109,7 +2121,9 @@ public sealed class FriendlyTrollPursuitCoordinator : MonoBehaviour
 {
     private bool _sleeping;
 
+#if IL2CPP
     public FriendlyTrollPursuitCoordinator(IntPtr pointer) : base(pointer) { }
+#endif
 
     internal void Wake()
     {

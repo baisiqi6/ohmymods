@@ -39,7 +39,11 @@ public static class PatchWorld_FleetBoatRecovery
             CampaignSaveData.CarryForward carry = __instance.carryForward;
             // ApplyCarryForward applies fleet boats for every present group, including future
             // enum values; the group itself must not narrow the ownership safety net.
+#if MONO
+            if (carry.present)
+#else
             if (carry != null && carry.present)
+#endif
             {
                 __state.CapturedCarry = Mathf.Clamp(carry.numFleetBoats, 0, MaxFleetBoats);
             }
@@ -394,7 +398,9 @@ public sealed class FleetBoatBerthCoordinator : MonoBehaviour
     private static float _nextPollAt;
     private static string _waitReason;
 
+#if IL2CPP
     public FleetBoatBerthCoordinator(IntPtr ptr) : base(ptr) { }
+#endif
 
     public void Begin(CampaignSaveData campaign, Kingdom kingdom, World world, Transform sceneRoot)
     {

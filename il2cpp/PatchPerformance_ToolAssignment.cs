@@ -20,6 +20,7 @@ internal static class PatchPerformance_ToolAssignment
     private static readonly List<float> PortalXs = new();
     private static readonly List<float> SpawnerXs = new();
 
+#if !MONO
     private static readonly IntPtr ArcherClass = ResolveNativeClass<Archer>();
     private static readonly IntPtr WorkerClass = ResolveNativeClass<Worker>();
     private static readonly IntPtr KnightClass = ResolveNativeClass<Knight>();
@@ -42,6 +43,7 @@ internal static class PatchPerformance_ToolAssignment
         return ptr;
     }
 
+#endif
     private static JobAssigner _solver;
     private static JobAssigner.ComputeCost _reverseCostDelegate;
     private static Func<int, int, int> _reverseCost;
@@ -287,6 +289,19 @@ internal static class PatchPerformance_ToolAssignment
         }
     }
 
+#if MONO
+    private static CarrierKind ClassifyCarrier(IDroppableCarrier carrier) => carrier.GetType().Name switch
+    {
+        nameof(Archer) => CarrierKind.Archer,
+        nameof(Worker) => CarrierKind.Worker,
+        nameof(Knight) => CarrierKind.Knight,
+        nameof(Berserker) => CarrierKind.Berserker,
+        nameof(Peasant) or nameof(WarriorPeasant) => CarrierKind.Peasant,
+        nameof(Farmer) => CarrierKind.Farmer,
+        nameof(JavelinThrower) => CarrierKind.JavelinThrower,
+        _ => CarrierKind.Unknown
+    };
+#else
     private static CarrierKind ClassifyCarrier(IntPtr pointer)
     {
         IntPtr nativeClass = IL2CPP.il2cpp_object_get_class(pointer);
@@ -302,6 +317,7 @@ internal static class PatchPerformance_ToolAssignment
 #endif
         return CarrierKind.Unknown;
     }
+#endif
 
     private static bool TrySnapshotRegistrar(
         DroppableRegistrar registrar,
@@ -341,7 +357,11 @@ internal static class PatchPerformance_ToolAssignment
                 if (pointer == IntPtr.Zero)
                     return false;
                 carriers[i] = carrier;
+#if MONO
+                carrierKinds[i] = ClassifyCarrier(carrier);
+#else
                 carrierKinds[i] = ClassifyCarrier(pointer);
+#endif
             }
 
             for (int i = 0; i < droppableCount; i++)
@@ -366,7 +386,11 @@ internal static class PatchPerformance_ToolAssignment
     private static int[] Solve(int rows, int columns, Func<int, int, int> cost)
     {
         _solver ??= new JobAssigner();
+#if MONO
+        _reverseCostDelegate ??= ReverseCost;
+#else
         _reverseCostDelegate ??= (JobAssigner.ComputeCost)(Func<int, int, int>)ReverseCost;
+#endif
         _reverseCost = cost;
         try
         {

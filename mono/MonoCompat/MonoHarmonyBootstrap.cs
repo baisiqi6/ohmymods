@@ -43,6 +43,9 @@ internal static class MonoHarmonyBootstrap
                 int before = harmony.GetPatchedMethods().Count();
                 foreach (Type type in deferred)
                     harmony.CreateClassProcessor(type).Patch();
+                // Mono may run IslandSaveData's static constructor while resolving a
+                // patch, before the capacity prefix can intercept the first table build.
+                ExtensionIslandRuntime.EnsureFileCapacity();
                 int added = harmony.GetPatchedMethods().Count() - before;
                 KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
                     $"[Mono] Deferred IslandSaveData patches installed: {deferred.Count} class(es), {added} method(s)");

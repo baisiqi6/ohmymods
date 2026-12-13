@@ -8,6 +8,12 @@ using Il2CppInterop.Runtime.Injection;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
+#if MONO
+using BankTransactions = KingdomEnhancedMod.MonoBankTransactions;
+#else
+using BankTransactions = KingdomEnhancedMod.PatchEconomy_Banker;
+#endif
+
 namespace KingdomEnhancedMod;
 
 /// <summary>
@@ -1048,7 +1054,9 @@ public class BankAssistantCoordinator : MonoBehaviour
     private GameObject _root;
     private Transform _rootTransform;
 
+#if IL2CPP
     public BankAssistantCoordinator(IntPtr ptr) : base(ptr) { }
+#endif
 
     private void Awake() => CacheRoot();
     private void OnEnable() => CacheRoot();
@@ -2485,7 +2493,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 #else
         if (registrar == null || kingdom == null || _mainBanker == null) return;
 #endif
-        if (!PatchEconomy_Banker.TryGetMainBankerDomain(
+        if (!BankTransactions.TryGetMainBankerDomain(
                 kingdom, out float domainLeft, out float domainRight))
         {
             for (int i = 0; i < Assistants.Length; i++)
@@ -2555,8 +2563,12 @@ public class BankAssistantCoordinator : MonoBehaviour
                 try { coinX = coin.transform.position.x; } catch { coinX = float.NaN; }
 #endif
                 // Issue 100：非有限坐标拒绝（扫描/结算同源），仅诊断计数按域外归类。
+#if MONO
+                if (!float.IsFinite(coinX)
+#else
                 if (!MainBankerFixedDomain.IsFinite(coinX)
-                    || !PatchEconomy_Banker.IsInMainBankerDomain(coinX, domainLeft, domainRight))
+#endif
+                    || !BankTransactions.IsInMainBankerDomain(coinX, domainLeft, domainRight))
                 {
                     outsideCoins++;
 #if IL2CPP
@@ -2715,12 +2727,20 @@ public class BankAssistantCoordinator : MonoBehaviour
         try { x = coin.transform.position.x; } catch { return false; }
 #endif
         // Issue 100：NaN/Infinity 拒绝所有认领（不属于域内也不属于域外，不能交给助手）。
+#if MONO
+        if (!float.IsFinite(x)) return false;
+#else
+#if MONO
+        if (!float.IsFinite(x)) return false;
+#else
         if (!MainBankerFixedDomain.IsFinite(x)) return false;
+#endif
+#endif
         // 主银行家领域排除的目的是避免与原生银行家抢币——但原生银行家只认
         // DropType.Player（Banker.ClaimCoins），领域内的农田币没有任何原生收集者，
         // 不豁免就永远没人捡。故农田币豁免领域排除，玩家投掷币照旧。
         if (!farmOrigin
-            && PatchEconomy_Banker.IsInMainBankerDomain(x, domainLeft, domainRight))
+            && BankTransactions.IsInMainBankerDomain(x, domainLeft, domainRight))
             return false;
         // A temporary native claim must not reset the three-second maturity clock.
         // TryFriendlyClaim remains the atomic assignment gate below.
@@ -3231,7 +3251,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 #else
             if (NetworkBigBoss.IsOnline) collected.SyncPickedUpAndFake();
 #endif
-            int accepted = PatchEconomy_Banker.DepositFromAssistant(_mainBanker, 1);
+            int accepted = BankTransactions.DepositFromAssistant(_mainBanker, 1);
             if (accepted != 1)
             {
                 collected.pickedUp = false;
@@ -3307,7 +3327,7 @@ public class BankAssistantCoordinator : MonoBehaviour
             coin.SetFake(true);
             coin.pickedUp = true;
             if (NetworkBigBoss.IsOnline) coin.SyncPickedUpAndFake();
-            int accepted = PatchEconomy_Banker.DepositFromAssistant(_mainBanker, 1);
+            int accepted = BankTransactions.DepositFromAssistant(_mainBanker, 1);
             if (accepted != 1)
             {
                 coin.pickedUp = false;
@@ -3505,13 +3525,21 @@ public class BankAssistantCoordinator : MonoBehaviour
         float coinX;
         try { coinX = coin.transform.position.x; } catch { return false; }
         // Issue 100：NaN/Infinity 拒绝结算（与扫描侧一致；域未知同样拒绝）。
+#if MONO
+        if (!float.IsFinite(coinX)) return false;
+#else
+#if MONO
+        if (!float.IsFinite(coinX)) return false;
+#else
         if (!MainBankerFixedDomain.IsFinite(coinX)) return false;
+#endif
+#endif
         // 农田币同样豁免领域排除（原生银行家不捡农田币，领域内无收集者），
         // 否则扫描侧放行、结算侧拒绝会造成认领/回滚 RPC 抖动。
         if (!IsFarmOriginCoin(coin)
-            && (!PatchEconomy_Banker.TryGetMainBankerDomain(
+            && (!BankTransactions.TryGetMainBankerDomain(
                     kingdom, out float domainLeft, out float domainRight)
-                || PatchEconomy_Banker.IsInMainBankerDomain(
+                || BankTransactions.IsInMainBankerDomain(
                     coinX, domainLeft, domainRight))) return false;
 
         int id = coin.gameObject.GetInstanceID();
@@ -3589,7 +3617,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         // delivery only; the fallback below applies solely to a previously failed commit.
         if (helper.UncreditedCoins > 0)
         {
-            int accepted = PatchEconomy_Banker.DepositFromAssistant(
+            int accepted = BankTransactions.DepositFromAssistant(
                 _mainBanker, helper.UncreditedCoins);
             if (accepted > 0) helper.UncreditedCoins -= accepted;
         }
@@ -3790,7 +3818,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         {
             AssistantState helper = Assistants[i];
             if (helper.UncreditedCoins <= 0) continue;
-            int accepted = PatchEconomy_Banker.DepositFromAssistant(
+            int accepted = BankTransactions.DepositFromAssistant(
                 _mainBanker, helper.UncreditedCoins);
             if (accepted > 0) helper.UncreditedCoins -= accepted;
         }
@@ -3973,9 +4001,17 @@ public static class Droppable_ReceivePolicyRPC_CoinOrigin_Patch
 /// 只清自有旧来源与成熟观察，不触碰原生参数/行为；真实恢复期间绕过 OnEnable 的
 /// 活动币同样不得保留旧 owner/成熟时钟。
 /// </summary>
+#if MONO
+[HarmonyPatch]
+#else
 [HarmonyPatch(typeof(Droppable), nameof(Droppable.Persistent_IBehaviour_ApplyData))]
+#endif
 public static class Droppable_ApplyData_CoinOrigin_Patch
 {
+#if MONO
+    private static System.Reflection.MethodBase TargetMethod()
+        => MonoStateMachineHelper.ResolveExplicitInterfaceMethod(typeof(Droppable), typeof(Persistent.IBehaviour), "ApplyData");
+#endif
     [HarmonyPostfix]
     public static void Postfix(Droppable __instance)
         => BankAssistantCoordinator.OnCoinDataApplied(__instance);
@@ -3989,7 +4025,9 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
     private int _actorId;
     private int _actorSlot = -1;
 
+#if IL2CPP
     public BankAssistantVisualLifecycle(IntPtr ptr) : base(ptr) { }
+#endif
 
     private void OnEnable()
     {
@@ -4042,7 +4080,9 @@ public sealed class BankAssistantVisualDriver : MonoBehaviour
     private static readonly List<BankAssistantVisualLifecycle> Frame = new(PatchEconomy_BankAssistants.AssistantSlotCount);
     private static BankAssistantVisualDriver _driver;
 
+#if IL2CPP
     public BankAssistantVisualDriver(IntPtr ptr) : base(ptr) { }
+#endif
 
 #if IL2CPP
     [HideFromIl2Cpp]

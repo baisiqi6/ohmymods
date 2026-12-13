@@ -499,7 +499,7 @@ public static class World_FarmCats_Stock_Host_Patch
     }
 }
 
-#if IL2CPP
+#if IL2CPP || MONO
 [HarmonyPatch(typeof(PoolManager), nameof(PoolManager.InitPools))]
 internal static class PoolManager_InitPools_FarmCats_Patch
 {

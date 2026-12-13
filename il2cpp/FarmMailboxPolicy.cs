@@ -174,7 +174,11 @@ internal static class FarmMailboxPolicy
 
     internal static int VisualCoinCount(int depositedCoins)
         => depositedCoins < 8 ? Math.Max(0, depositedCoins)
+#if NETSTANDARD2_1
+            : Math.Clamp(8 + (int)MonoBclCompat.Log2(depositedCoins), 8, 16);
+#else
             : Math.Clamp(8 + (int)MathF.Log2(depositedCoins), 8, 16);
+#endif
 
     internal static int ResolvePigeonFrame(FarmPigeonAction action, float elapsed, float totalDuration, int style = 0)
     {
@@ -218,7 +222,11 @@ internal static class FarmMailboxPolicy
         };
 
         // A positive clip duration holds the frame that was showing immediately before its end.
+#if NETSTANDARD2_1
+        if (totalDuration > 0f && elapsed >= totalDuration) elapsed = MonoBclCompat.BitDecrement(totalDuration);
+#else
         if (totalDuration > 0f && elapsed >= totalDuration) elapsed = MathF.BitDecrement(totalDuration);
+#endif
         return SampleTimeline(timeline, period, elapsed);
     }
 

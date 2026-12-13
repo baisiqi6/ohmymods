@@ -1193,7 +1193,11 @@ namespace KingdomEnhancedMod
                 }
                 var fresh = new Button.ButtonClickedEvent();
                 button.onClick = fresh;
+#if MONO
+                UnityAction action = () =>
+#else
                 UnityAction action = (UnityAction)(System.Action)(() =>
+#endif
                 {
                     try
                     {
@@ -1204,8 +1208,13 @@ namespace KingdomEnhancedMod
                         }
                     }
                     catch (Exception e) { LogError("select land failed: " + e.Message); }
+#if MONO
+                };
+                fresh.AddListener(action);
+#else
                 });
                 fresh.AddListener(action);
+#endif
                 return true;
             }
             catch (Exception e)

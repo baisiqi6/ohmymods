@@ -1,4 +1,4 @@
-#if IL2CPP || AUTO_RESTOCK_VISUAL_TESTS
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
 using System;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -134,7 +134,7 @@ internal static class AutoRestockCoinSlotVisual
             slot.Filled = false;
             slot.Root.SetActive(true);
         }
-#if !IL2CPP
+#if !IL2CPP && !MONO
         TotalOrdersOpened++;
 #endif
         return true;
@@ -142,7 +142,7 @@ internal static class AutoRestockCoinSlotVisual
 
     internal static bool LaunchCoin(long id, int coinIndex, Vector3 origin)
     {
-#if !IL2CPP
+#if !IL2CPP && !MONO
         if (ForceNextLaunchFail)
         {
             ForceNextLaunchFail = false;
@@ -153,7 +153,7 @@ internal static class AutoRestockCoinSlotVisual
         if (order == null || order.Dissipating || coinIndex < 0 || coinIndex >= order.Count || !IsFinite(origin))
             return false;
         if (!BeginCoin(order, coinIndex, origin)) return false;
-#if !IL2CPP
+#if !IL2CPP && !MONO
         TotalCoinsLaunched++;
 #endif
         return true;
@@ -669,14 +669,18 @@ internal static class AutoRestockCoinSlotVisual
     private static void SetColor(SpriteRenderer renderer, Color color) => Il2CppFastRead.SpriteSetColor(renderer, color);
     private static void SetScale(Transform transform, Vector3 scale) => Il2CppFastRead.TransformSetLocalScale(transform, scale);
 #else
+#if MONO
+    private static bool IsLive(Object value) => value != null;
+#else
     private static bool IsLive(Object value) => value != null && !value.Destroyed;
+#endif
     private static Vector3 ReadPosition(Transform transform) => transform.position;
     private static Color ReadColor(SpriteRenderer renderer) => renderer.color;
     private static void SetColor(SpriteRenderer renderer, Color color) => renderer.color = color;
     private static void SetScale(Transform transform, Vector3 scale) => transform.localScale = scale;
 #endif
 
-#if AUTO_RESTOCK_VISUAL_TESTS && !IL2CPP
+#if AUTO_RESTOCK_VISUAL_TESTS && !IL2CPP && !MONO
     internal static bool ForceNextLaunchFail;
     internal static int TotalOrdersOpened, TotalCoinsLaunched;
     internal static int ActiveOrderCount => _activeVisualCount;

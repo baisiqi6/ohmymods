@@ -1,6 +1,10 @@
 using System;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
+#if !MONO
+using Il2CppObjectBase = Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase;
+#endif
+
 namespace KingdomEnhancedMod;
 
 /// <summary>
@@ -38,9 +42,17 @@ internal static class MountIslandMarkerRuntime
             }
 
             CampaignSaveData current = CampaignSaveData.current;
+#if MONO
+            CampaignSaveData.ReignInfo reign = current != null ? current.currentReign : default;
+#else
             CampaignSaveData.ReignInfo reign = current != null ? current.currentReign : null;
+#endif
             Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData =
+#if MONO
+                reign.landData;
+#else
                 reign != null ? reign.landData : null;
+#endif
             if (landData == null || land < 0 || land >= landData.Count)
             {
                 reason = "landData unavailable";
@@ -81,7 +93,11 @@ internal static class MountIslandMarkerRuntime
             if (current == null || PointerOf(current) != PointerOf(campaign)) return false;
             if (current.reign != reignIndex) return false;
             CampaignSaveData.ReignInfo reign = current.currentReign;
+#if MONO
+            if (reign.landData == null) return false;
+#else
             if (reign == null || reign.landData == null) return false;
+#endif
             if (CrossWorldMountDependencies.PointerOfList(reign.landData) != landDataPointer) return false;
             return true;
         }
@@ -99,7 +115,7 @@ internal static class MountIslandMarkerRuntime
         return typed;   // Il2CppStructArray<SteedType> 隐式转换
     }
 
-    private static ulong PointerOf(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase value)
+    private static ulong PointerOf(Il2CppObjectBase value)
     {
         try { return value != null ? (ulong)value.Pointer.ToInt64() : 0UL; }
         catch (Exception) { return 0UL; }

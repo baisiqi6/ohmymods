@@ -40,6 +40,21 @@ internal static class MonoStateMachineHelper
             string.Join(", ", matches.Select(type => type.Name)));
     }
 
+    internal static MethodInfo ResolveExplicitInterfaceMethod(Type targetType, Type interfaceType, string interfaceMethodName)
+    {
+        InterfaceMapping map = targetType.GetInterfaceMap(interfaceType);
+        int match = -1;
+        for (int i = 0; i < map.InterfaceMethods.Length; i++)
+        {
+            if (map.InterfaceMethods[i].Name != interfaceMethodName) continue;
+            if (match >= 0)
+                throw new AmbiguousMatchException($"{interfaceType.FullName}.{interfaceMethodName}");
+            match = i;
+        }
+        if (match < 0) throw new MissingMethodException(interfaceType.FullName, interfaceMethodName);
+        return map.TargetMethods[match];
+    }
+
     internal static T GetField<T>(object instance, string fieldName)
         => (T)FindField(instance, fieldName).GetValue(instance);
 

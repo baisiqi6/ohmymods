@@ -1720,7 +1720,9 @@ internal static class HeroArcherVisuals
 /// </summary>
 internal sealed class HeroArcherVisualDriver : MonoBehaviour
 {
+#if IL2CPP
     public HeroArcherVisualDriver(IntPtr ptr) : base(ptr) { }
+#endif
 
     private void LateUpdate()
     {

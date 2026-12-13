@@ -153,9 +153,15 @@ internal static class EgyptKnightSquadPolicy
 }
 
 #if EGYPT_SQUAD_RUNTIME
+#if MONO
+internal sealed class EgyptKnightEscortGhostHolder : MonoBehaviour, IGhostHolder
+#else
 internal sealed class EgyptKnightEscortGhostHolder : MonoBehaviour
+#endif
 {
+#if IL2CPP
     public EgyptKnightEscortGhostHolder(IntPtr pointer) : base(pointer) { }
+#endif
 
     public void DespawnUnits() { }
 
@@ -168,7 +174,9 @@ internal sealed class EgyptKnightEscortGhostHolder : MonoBehaviour
 
 internal sealed class EgyptEscortPoolRelay : MonoBehaviour
 {
+#if IL2CPP
     public EgyptEscortPoolRelay(IntPtr pointer) : base(pointer) { }
+#endif
 
     public void OnEnable()
     {
@@ -458,7 +466,11 @@ internal static partial class PatchRoles_EgyptKnightSquad
             return false;
 
         return EgyptKnightSquadPolicy.IsEligible(enabled, true, true, true, true, style,
+#if MONO
+            squad.Knight.DespawnOnLoad, IsDead(squad.Damageable),
+#else
             squad.Knight._DespawnOnLoad_k__BackingField, IsDead(squad.Damageable),
+#endif
             Il2CppFastRead.IsLive(squad.Character) && Il2CppFastRead.CharacterInert(squad.Character),
             IsKnightEmbarkedOrBoarding(squad.Knight));
     }
@@ -1011,7 +1023,11 @@ internal static partial class PatchRoles_EgyptKnightSquad
         // 原生邻敌和格挡探针会写入 _enemy，挥击必须仍使用由拴绳判定的目标。
         if ((ghost._enemy?.Pointer ?? IntPtr.Zero) != (escort.CombatTarget?.Pointer ?? IntPtr.Zero))
             ghost._enemy = escort.CombatTarget;
+#if MONO
+        if (escort.Slash != null && ghost.IsSlashing)
+#else
         if (escort.Slash != null && ghost._IsSlashing_k__BackingField)
+#endif
         {
             if (Il2CppFastRead.TimeNow() - escort.SlashStartedAt < SlashTimeout) return true;
             StopEscortSlash(escort);
@@ -1030,7 +1046,11 @@ internal static partial class PatchRoles_EgyptKnightSquad
                 escort.Mover.SetDirection(faceDir);
                 MaintainEscortScale(escort);
             }
+#if MONO
+            if (!ghost.IsSlashing && ghost._cooldown <= 0f && CanEscortSlash(escort))
+#else
             if (!ghost._IsSlashing_k__BackingField && ghost._cooldown <= 0f && CanEscortSlash(escort))
+#endif
             {
                 escort.SlashStartedAt = Il2CppFastRead.TimeNow();
 #if KTC_GAME_248 || KTC_GAME_250
@@ -1064,7 +1084,11 @@ internal static partial class PatchRoles_EgyptKnightSquad
             escort.Slash = null;
         }
         escort.SlashStartedAt = 0f;
+#if MONO
+        if (Il2CppFastRead.IsLive(escort.Ghost) && escort.Ghost.IsSlashing)
+#else
         if (Il2CppFastRead.IsLive(escort.Ghost) && escort.Ghost._IsSlashing_k__BackingField)
+#endif
             escort.Ghost.StopSlashing();
     }
 

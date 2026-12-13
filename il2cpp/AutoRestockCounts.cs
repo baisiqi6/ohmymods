@@ -423,7 +423,11 @@ internal static class AutoRestockCounts
         {
             entry.Damageable = d;
             // IL2CPP delegate：显式类型 + 闭包持 entry（强 root）；保存精确身份供 -=
+#if MONO
+            entry.DeathHandler = (Damageable.DeathEvent)(_ => OnCharacterDeath(entry));
+#else
             entry.DeathHandler = (Action<GameObject>)(_ => OnCharacterDeath(entry));
+#endif
             d.OnDeath += entry.DeathHandler;
         }
     }

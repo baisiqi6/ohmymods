@@ -4,7 +4,9 @@ using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
 
-#if ANDROID
+#if MONO
+using SlashRoutine = System.Object;
+#elif ANDROID
 #if KTC_GAME_248 || KTC_GAME_250
 using SlashRoutine = Il2Cpp.Knight._Slash_d__169;
 #else
@@ -16,6 +18,14 @@ using SlashRoutine = Knight._Slash_d__169;
 #else
 using SlashRoutine = Knight._Slash_d__168;
 #endif
+#endif
+
+#if MONO
+using ShootRoutine = System.Object;
+#elif ANDROID && IL2CPP
+using ShootRoutine = Il2Cpp.Archer._Shoot_d__225;
+#else
+using ShootRoutine = Archer._Shoot_d__225;
 #endif
 
 namespace KingdomEnhancedMod;
@@ -351,7 +361,11 @@ public static partial class PatchRoles_DeadlandsPowers
         // __state 持有当次 lease：原生 MoveNext 中重入 OnDisable 后，即使原生
         // 又写回 state=1，postfix 仍可看到 Retired 并再次强制终止。
         lease.Retired = true;
+#if MONO
+        MonoStateMachineHelper.SetField(lease.Iterator, "<>1__state", -1);
+#else
         lease.Iterator.__1__state = -1;
+#endif
         if (ActiveSlash.TryGetValue(lease.KnightPtr, out SlashLease current)
             && ReferenceEquals(current, lease))
             ActiveSlash.Remove(lease.KnightPtr);
@@ -605,7 +619,9 @@ public sealed class DeadlandsAnimObserver : MonoBehaviour
     internal float TriggerTime;
     internal float Deadline;
 
+#if IL2CPP
     public DeadlandsAnimObserver(IntPtr pointer) : base(pointer) { }
+#endif
 
     private void Update() => PatchRoles_DeadlandsPowers.ObserverTick(this);
 
@@ -721,11 +737,19 @@ internal static class Archer_AssignJob_DeadlandsBinding_Patch
 // 异常都照样还原）。终段 _cooldown 不缩（Update ×2 衰减覆盖，避免双重计）
 // ============================================================
 
+#if MONO
+[HarmonyPatch]
+#else
 [HarmonyPatch(typeof(Archer._Shoot_d__225), "MoveNext")]
+#endif
 public static class Archer_ShootCoroutine_DeadlandsInterval_Patch
 {
+#if MONO
+    private static System.Reflection.MethodBase TargetMethod()
+        => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Archer), "Shoot");
+#endif
     [HarmonyPrefix]
-    private static void Prefix(ref PatchRoles_DeadlandsPowers.ShootBoost __state, Archer._Shoot_d__225 __instance)
+    private static void Prefix(ref PatchRoles_DeadlandsPowers.ShootBoost __state, ShootRoutine __instance)
     {
 #if !ANDROID && BIE
         using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);
@@ -734,7 +758,11 @@ public static class Archer_ShootCoroutine_DeadlandsInterval_Patch
         if (__instance == null || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
         try
         {
+#if MONO
+            Archer archer = MonoStateMachineHelper.GetField<Archer>(__instance, "<>4__this");
+#else
             Archer archer = __instance.__4__this;
+#endif
             if (archer == null || !PatchRoles_DeadlandsPowers.IsDeadlandsFollower(archer)) return;
             __state = new PatchRoles_DeadlandsPowers.ShootBoost(true, archer.Pointer,
                 archer.shootPrepTime, archer._shootIntervalRange, archer._shootIntervalRangeFormation);
@@ -749,7 +777,7 @@ public static class Archer_ShootCoroutine_DeadlandsInterval_Patch
     }
 
     [HarmonyFinalizer]
-    private static void Finalizer(PatchRoles_DeadlandsPowers.ShootBoost __state, Exception __exception, Archer._Shoot_d__225 __instance)
+    private static void Finalizer(PatchRoles_DeadlandsPowers.ShootBoost __state, Exception __exception, ShootRoutine __instance)
     {
 #if !ANDROID && BIE
         using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);
@@ -757,7 +785,11 @@ public static class Archer_ShootCoroutine_DeadlandsInterval_Patch
         if (!__state.Applied) return;
         try
         {
+#if MONO
+            Archer archer = __instance != null ? MonoStateMachineHelper.GetField<Archer>(__instance, "<>4__this") : null;
+#else
             Archer archer = __instance != null ? __instance.__4__this : null;
+#endif
             if (archer != null && archer.Pointer == __state.ArcherPtr)
             {
                 archer.shootPrepTime = __state.PrepTime;
@@ -781,9 +813,17 @@ public static class Archer_ShootCoroutine_DeadlandsInterval_Patch
 // _hitObjects 去重不变；精确 2x 受帧率/守卫门限制，有界）
 // ============================================================
 
+#if MONO
+[HarmonyPatch]
+#else
 [HarmonyPatch(typeof(SlashRoutine), "MoveNext")]
+#endif
 public static class Knight_SlashCoroutine_Deadlands_Patch
 {
+#if MONO
+    private static System.Reflection.MethodBase TargetMethod()
+        => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Knight), "Slash");
+#endif
     [HarmonyPrefix]
     private static bool Prefix(ref bool __result, SlashRoutine __instance,
         out PatchRoles_DeadlandsPowers.SlashLease __state)
@@ -795,12 +835,24 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
         try
         {
             if (__instance == null) return true;
+#if MONO
+            if (MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") == -1)
+#else
             if (__instance.__1__state == -1)
+#endif
             {
                 __result = false;
                 return false;
             }
+#if MONO
+            Knight knight = MonoStateMachineHelper.GetField<Knight>(__instance, "<>4__this");
+#else
+#if MONO
+            Knight knight = MonoStateMachineHelper.GetField<Archer>(__instance, "<>4__this");
+#else
             Knight knight = __instance.__4__this;
+#endif
+#endif
             if (knight == null) return true;
 
             IntPtr knightPtr = knight.Pointer;
@@ -812,7 +864,11 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
                     __state = owner;
                     if (owner.Retired)
                     {
+#if MONO
+                        MonoStateMachineHelper.SetField(__instance, "<>1__state", -1);
+#else
                         __instance.__1__state = -1;
+#endif
                         __result = false;
                         return false;
                     }
@@ -820,11 +876,19 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
                     return true;
                 }
                 // 不接管或取消未注册、已经在运行的 vanilla 枚举器。
+#if MONO
+                if (MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") != 0) return true;
+#else
                 if (__instance.__1__state != 0) return true;
+#endif
                 if (Time.time - owner.Heartbeat < PatchRoles_DeadlandsPowers.SlashLeaseSeconds)
                 {
                     __result = false;
+#if MONO
+                    MonoStateMachineHelper.SetField(__instance, "<>1__state", -1);
+#else
                     __instance.__1__state = -1;
+#endif
                     if (!_loggedOverlap)
                     {
                         _loggedOverlap = true;
@@ -836,7 +900,11 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
                 // 即使新枚举器已不合资格，也必须先永久终止过期的旧 owner。
                 PatchRoles_DeadlandsPowers.RetireSlash(owner);
             }
+#if MONO
+            if (MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") != 0) return true;
+#else
             if (__instance.__1__state != 0) return true;
+#endif
             if (PatchRoles_DeadlandsPowers.GameplayActive()
                 && PatchRoles_DeadlandsPowers.IsDeadlandsKnight(knight))
             {
@@ -865,7 +933,11 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
         {
             if (__state != null && __state.Retired)
             {
+#if MONO
+                MonoStateMachineHelper.SetField(__state.Iterator, "<>1__state", -1);
+#else
                 __state.Iterator.__1__state = -1;
+#endif
                 __result = false;
                 return;
             }
@@ -876,9 +948,21 @@ public static class Knight_SlashCoroutine_Deadlands_Patch
             }
             if (__instance != null && PatchRoles_DeadlandsPowers.GameplayActive())
             {
+#if MONO
+                Knight knight = MonoStateMachineHelper.GetField<Knight>(__instance, "<>4__this");
+#else
+#if MONO
+                Knight knight = MonoStateMachineHelper.GetField<Archer>(__instance, "<>4__this");
+#else
                 Knight knight = __instance.__4__this;
+#endif
+#endif
                 if (knight != null && PatchRoles_DeadlandsPowers.IsDeadlandsKnight(knight))
+#if MONO
+                    MonoStateMachineHelper.SetField(__instance, "<elapsedTime>5__4", MonoStateMachineHelper.GetField<float>(__instance, "<elapsedTime>5__4") + Time.deltaTime);
+#else
                     __instance._elapsedTime_5__4 += Time.deltaTime;
+#endif
             }
         }
         catch (Exception e)

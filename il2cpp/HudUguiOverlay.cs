@@ -21,10 +21,6 @@ internal static class HudUguiOverlay
     private static bool _attemptedFont, _failed, _canvasShown;
     private static int _width, _height;
     private static readonly HashSet<long> VerifiedGlyphs = new();
-    private static unsafe delegate* unmanaged[Cdecl]<IntPtr, FontCharacters*, int, FontStyle, void> _requestCharacters;
-    private static unsafe delegate* unmanaged[Cdecl]<IntPtr, ushort, NativeCharacterInfo*, int, FontStyle, byte> _getCharacterInfo;
-    private static bool _fontBindingsResolved;
-
     internal static bool IsActive => !ReferenceEquals(_canvas, null) && !_failed;
 
     // GUI.skin can only be queried during OnGUI. The first successful Sync takes ownership
@@ -47,6 +43,26 @@ internal static class HudUguiOverlay
         }
         catch (Exception error) { Fail(error); }
     }
+
+#if MONO
+    private static void EnsureFontBindings() { }
+
+    private static void RequestSkinCharacters(Font font, string characters, int size)
+        => font.RequestCharactersInTexture(characters, size, FontStyle.Normal);
+
+    private static bool VerifyGlyph(Font font, char c, int size)
+    {
+        long key = ((long)size << 16) | c;
+        if (VerifiedGlyphs.Contains(key)) return true;
+        if (!font.GetCharacterInfo(c, out var info, size, FontStyle.Normal)) return false;
+        if (info.advance <= 0 && info.glyphWidth == 0 && info.glyphHeight == 0) return false;
+        VerifiedGlyphs.Add(key);
+        return true;
+    }
+#else
+    private static unsafe delegate* unmanaged[Cdecl]<IntPtr, FontCharacters*, int, FontStyle, void> _requestCharacters;
+    private static unsafe delegate* unmanaged[Cdecl]<IntPtr, ushort, NativeCharacterInfo*, int, FontStyle, byte> _getCharacterInfo;
+    private static bool _fontBindingsResolved;
 
     // All four desktop interops pass this pointer/length pair by address in
     // Font.RequestCharactersInTexture_Injected. Two assemblies expose the managed
@@ -107,6 +123,8 @@ internal static class HudUguiOverlay
         VerifiedGlyphs.Add(key);
         return true;
     }
+
+#endif
 
     internal static void Sync()
     {

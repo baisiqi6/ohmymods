@@ -716,7 +716,11 @@ internal static class MusketeerRuntime
             // source 有效 AND 先验 AND 白天普通鹿：猎杀目标只会比第三方条件更窄，绝不会更宽。
             System.Func<GameObject, bool> predicate = candidate =>
                 MusketeerFoeFilter.PassesWildlifeCondition(prior, candidate, sourceRoot);
+#if MONO
+            Scanner.ObjectCondition composed = predicate.Invoke;
+#else
             Scanner.ObjectCondition composed = predicate;
+#endif
             if (composed == null) return;
 
             unit.WildlifeFilterBefore = prior;
@@ -800,7 +804,11 @@ internal static class MusketeerRuntime
         {
             Scanner scanner = archer._enemyScanner;
             if (scanner == null) return null;
+#if MONO
+            int count = scanner.GetAll(out GameObject[] candidates);
+#else
             int count = scanner.GetAll(out Il2CppReferenceArray<GameObject> candidates);
+#endif
             if (candidates == null) return null;
 
             float selfX = archer.transform != null ? archer.transform.position.x : 0f;

@@ -183,7 +183,7 @@ internal static class Patch_LocalSaveRedirect
     private static class FilerInitMoveNext
     {
 #if MONO
-        private static MethodBase TargetMethod() => MonoStateMachineHelper.ResolveMoveNext(typeof(Filer), "<_Init>d__38");
+        private static MethodBase TargetMethod() => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Filer), "_Init");
 #endif
 
         [HarmonyPostfix]

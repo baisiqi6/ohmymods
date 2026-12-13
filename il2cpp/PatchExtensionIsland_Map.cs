@@ -18,7 +18,11 @@ namespace KingdomEnhancedMod
     {
         [HarmonyPostfix]
         private static void Postfix(MapTimelineMenuGreece __instance,
+#if MONO
+            GameObject[] __0, GameObject __1)
+#else
             Il2CppReferenceArray<GameObject> __0, GameObject __1)
+#endif
         {
             ExtensionIslandMap.OnLandsLoaded(__instance, __0, __1);
         }

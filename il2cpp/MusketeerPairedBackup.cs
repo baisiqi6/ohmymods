@@ -133,7 +133,11 @@ internal static class MusketeerPairedBackup
                 }
                 temporary = null;
                 if (!bytes.SequenceEqual(File.ReadAllBytes(path))) { reason = "readback"; return false; }
+#if NETSTANDARD2_1
+                LastSavedPairSha256 = MonoBclCompat.HashSha256(bytes);
+#else
                 LastSavedPairSha256 = SHA256.HashData(bytes);
+#endif
                 LastSavedPath = path;
                 LastSavedFile = file;
                 LastSavedNativeSha256 = nativeSha;
@@ -219,7 +223,11 @@ internal static class MusketeerPairedBackup
 
     private static bool MatchesLastSaved(string path, string file, byte[] bytes)
         => LastSavedPairSha256 != null && path == LastSavedPath && file == LastSavedFile
+#if NETSTANDARD2_1
+           && LastSavedPairSha256.AsSpan().SequenceEqual(MonoBclCompat.HashSha256(bytes));
+#else
            && LastSavedPairSha256.AsSpan().SequenceEqual(SHA256.HashData(bytes));
+#endif
 
     private static ContainerStatus ReadOne(string path, out Container container, out byte[] fileBytes, out string reason)
     {
@@ -426,7 +434,11 @@ internal static class MusketeerPairedBackup
         stream.Flush(true);
     }
 
+#if NETSTANDARD2_1
+    private static string ShaHex(byte[] bytes) => MonoBclCompat.ToHexString(MonoBclCompat.HashSha256(bytes)).ToLowerInvariant();
+#else
     private static string ShaHex(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+#endif
 
     private static bool BytesEqual(byte[] a, byte[] b) => a.AsSpan().SequenceEqual(b);
 

@@ -6,6 +6,14 @@ using Coatsink.Common;
 #endif
 using Il2CppInterop.Runtime;
 
+#if MONO
+using LoadRoutine = System.Object;
+#elif ANDROID && IL2CPP
+using LoadRoutine = Il2Cpp.IslandSaveData.__TryLoad_d__54;
+#else
+using LoadRoutine = IslandSaveData.__TryLoad_d__54;
+#endif
+
 namespace KingdomEnhancedMod
 {
     /// <summary>
@@ -24,6 +32,29 @@ namespace KingdomEnhancedMod
     /// </summary>
     internal static unsafe class MountIslandNativeResult
     {
+#if MONO
+        internal static bool TryRead(LoadRoutine instance, out int flags, out string reason)
+        {
+            flags = 0;
+            if (instance == null)
+            {
+                reason = "instance-null";
+                return false;
+            }
+
+            try
+            {
+                flags = (int)MonoStateMachineHelper.GetField<Routine.Return<SaveLoadResult>>(instance, "return").value;
+                reason = "ok";
+                return true;
+            }
+            catch (Exception e)
+            {
+                reason = "field-read-fault:" + e.GetType().Name;
+                return false;
+            }
+        }
+#else
         // IL2CPP FIELD_ATTRIBUTE_STATIC；native type code（当前 interop 的 Il2CppTypeEnum）。
         private const int FieldAttributeStatic = 0x0010;
         private const int Il2CppTypePointer = 0x0F;
@@ -44,7 +75,7 @@ namespace KingdomEnhancedMod
         /// 读取一次终末 <c>Return&lt;SaveLoadResult&gt;</c> 的原始 4 字节（不解释、不 mask）。
         /// 失败返回 false，调用方必须保持原 <see cref="MountIslandCompletionClass.Unknown"/> 语义。
         /// </summary>
-        internal static bool TryRead(IslandSaveData.__TryLoad_d__54 instance, out int flags, out string reason)
+        internal static bool TryRead(LoadRoutine instance, out int flags, out string reason)
         {
             flags = 0;
             if (instance == null)
@@ -246,6 +277,7 @@ namespace KingdomEnhancedMod
 
             return shape;
         }
+#endif
     }
 
     /// <summary>
@@ -254,9 +286,9 @@ namespace KingdomEnhancedMod
     /// </summary>
     internal sealed class MountIslandNativeResultReader : IMountIslandTerminalFlagsReader
     {
-        private readonly IslandSaveData.__TryLoad_d__54 _instance;
+        private readonly LoadRoutine _instance;
 
-        internal MountIslandNativeResultReader(IslandSaveData.__TryLoad_d__54 instance)
+        internal MountIslandNativeResultReader(LoadRoutine instance)
         {
             _instance = instance;
         }

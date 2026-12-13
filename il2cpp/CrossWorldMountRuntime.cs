@@ -4,6 +4,10 @@ using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
+#if !MONO
+using Il2CppObjectBase = Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase;
+#endif
+
 namespace KingdomEnhancedMod;
 
 /// <summary>
@@ -274,7 +278,7 @@ internal static class CrossWorldMountRuntime
         catch (Exception) { }
     }
 
-    private static ulong PointerOf(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase value)
+    private static ulong PointerOf(Il2CppObjectBase value)
     {
         try { return value != null ? (ulong)value.Pointer.ToInt64() : 0UL; }
         catch (Exception) { return 0UL; }
@@ -360,7 +364,11 @@ internal static class CrossWorldMountRuntime
             LogOnce("owner-" + e.GetType().Name, "owner read failed: " + e.Message);
             return;
         }
+#if MONO
+        if (land < 0) return;
+#else
         if (reign == null || land < 0) return;
+#endif
 
         // 扩展岛（11/13）：在捕获容器/owner 门之前建立当前确证 reign 的 14 槽容器
         // （FIRST-GENERATION-CONTRACT；独立于 SameOwner，含 landData==null 的值类型整体写回与
@@ -375,7 +383,9 @@ internal static class CrossWorldMountRuntime
 
         // 容器门可能刚写回新引用：从当前 campaign 重新取最新 reign wrapper/landData。
         CampaignSaveData.ReignInfo currentReign = campaign.currentReign;
+#if !MONO
         if (currentReign == null) return;
+#endif
         Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData = currentReign.landData;
         if (landData == null)
         {
@@ -808,7 +818,9 @@ internal static class CrossWorldMountRuntime
         try
         {
             CampaignSaveData.LandMapData entry = landData[land];
+#if !MONO
             if (entry == null) return false;
+#endif
             int[] spawns = ToIntArray(entry.steedSpawns);
             bool markerOnIsland = CrossWorldMountPolicy.Contains(spawns, definition.SteedTypeId);
 
@@ -817,7 +829,9 @@ internal static class CrossWorldMountRuntime
             for (int i = 0; i < landCount; i++)
             {
                 CampaignSaveData.LandMapData other = landData[i];
+#if !MONO
                 if (other == null) continue;
+#endif
                 if (CrossWorldMountPolicy.Contains(ToIntArray(other.steedSpawns), definition.SteedTypeId))
                 {
                     markerInCampaign = true;
@@ -926,7 +940,11 @@ internal static class CrossWorldMountRuntime
             if (current.Pointer != frame.Campaign.Pointer) return false;
             if (current.reign != frame.ReignIndex) return false;
             CampaignSaveData.ReignInfo reign = current.currentReign;
+#if MONO
+            if (reign.landData == null) return false;
+#else
             if (reign == null || reign.landData == null) return false;
+#endif
             if (CrossWorldMountDependencies.PointerOfList(reign.landData) != frame.LandDataPointer) return false;
             return true;
         }

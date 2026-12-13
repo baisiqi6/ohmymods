@@ -1,4 +1,4 @@
-#if MONO_M1_CORE
+#if MONO
 using System;
 using System.Runtime.InteropServices;
 using UnityEngine;
@@ -33,17 +33,67 @@ public class ModPanel : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Escape)) _shown = false;
 
         PatchUI_PanelFocus.Tick();
-        WorldConfigProfiles.Tick();
+        try { WorldConfigProfiles.Tick(); } catch (Exception) { }
+        FarmCatMovement.Tick();
         WallEngineerRuntime.Tick(Managers.Inst, Time.time);
+
+        try { CalendarHud.Tick(); } catch (Exception) { }
+        try { PopulationHud.Tick(); } catch (Exception) { }
+        HudUguiOverlay.Sync();
+
+        PatchRoles_Hermit.Tick();
+        PatchRoles_PetGuard.Tick();
         GreekScaleScope.Tick();
+        RoleScaleRuntime.Tick();
+        BankAssistantCoordinator.TickPendingCleanup();
+        PatchPlayer_HoldPurchase.Tick();
         PatchWorld_OptionalVegetation.Tick();
+
+        try { MusketeerIdentity.Tick(); MusketeerRuntime.Tick(); MusketeerShop.Tick(); } catch (Exception) { }
+        HeroRecruitment.Tick();
+        HeroArcherRuntime.Tick();
+        HeroShop.Tick();
+        try { CoinCourierPersistence.Tick(); CoinCourierRuntime.Tick(); } catch (Exception) { }
+        try { CoinCourierTeleportFx.Tick(Time.deltaTime); } catch (Exception) { }
+
+        HeroArcherArrowVisuals.Tick();
+        PatchArcher_Options.Tick();
+        PatchArcher_GreekImpact.Tick();
+        PatchArcher_Impact.Tick();
+        PatchDivine_HermesHeadwear.Tick();
+        HeavyShieldIntegration.Tick();
+        MountIslandGemRewards.Tick();
+        FarmMailboxRuntime.Tick();
+        PatchRoles_Crossbowman.Tick();
+        ShopCleanupQueue.TickPendingCleanup();
+    }
+
+    private void LateUpdate()
+    {
+        using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.LateUpdate);
+        try { PatchRoles_WorkerSpeedCombat.TickLate(); } catch (Exception) { }
+        HeroArcherVisuals.Sync("panel-late");
+        try { MusketeerVisuals.Sync(); MusketeerGunVisuals.Sync(); } catch (Exception) { }
+        DeadlandsFollowerCapture.SampleLate(IsShown);
+        PatchEconomy_PurseCounter.TickLate();
+        PatchDiag_FrameWatch.FlushMoverCensusIfReady();
     }
 
     private void FixedUpdate() => PatchDiag_FrameWatch.RecordFixedStep();
 
     private void OnGUI()
     {
-        if (!_shown) return;
+        if (!_shown)
+        {
+            if (Event.current?.type != EventType.Repaint) return;
+            HudUguiOverlay.TryCaptureSkinFont();
+            if (!HudUguiOverlay.IsActive)
+            {
+                try { CalendarHud.Draw(); } catch (Exception) { }
+                try { PopulationHud.Draw(); } catch (Exception) { }
+            }
+            return;
+        }
         _styles ??= ModPanelStyles.Create(GUI.skin);
         _saveRedirect ??= LocalSaveRedirectPolicy.Resolve(BepInEx.Paths.GameRootPath);
         _runtimeDetails ??= $"Unity {Application.unityVersion} · {RuntimeInformation.ProcessArchitecture} · build {BuildInfo.revision}";
@@ -85,21 +135,31 @@ public class ModPanel : MonoBehaviour
         float y = 0f;
         bool enabled = ModConfig.Enabled.Value;
         float controlY = ModPanelLayout.DrawWideCard(ref y, width, "Mod settings", enabled ? "Enabled" : "Disabled",
-            "Gameplay speed hooks are outside M1.", _styles, $"Configured speed multiplier: {ModConfig.SpeedMultiplier.Value:0.##}×");
+            "Shared gameplay settings are available in the BepInEx configuration.", _styles,
+            $"Configured speed multiplier: {ModConfig.SpeedMultiplier.Value:0.##}×");
         if (GUI.Button(new Rect(16f, controlY, 152f, 32f), enabled ? "Disable" : "Enable", _styles.Button))
             ModConfig.Enabled.Value = !enabled;
 
         bool redirected = _saveRedirect.Enabled && string.Equals(Filer.folder, _saveRedirect.TargetFolder, StringComparison.Ordinal);
         ModPanelLayout.DrawWideCard(ref y, width, "Local saves", redirected ? "Redirected" : "Game default",
             WorldConfigProfiles.PanelSubtitleText, _styles);
-        ModPanelLayout.DrawWideCard(ref y, width, "Mac 2.4.7 Mono", "M1", _runtimeDetails, _styles);
+        ModPanelLayout.DrawWideCard(ref y, width, "Mac 2.4.7 Mono", "M2b", _runtimeDetails, _styles);
     }
 
     private void OnDestroy()
     {
         _shown = false;
         PatchUI_PanelFocus.Tick();
+        HudUguiOverlay.Destroy();
+        HeavyShieldNativeKeyReader.ReleaseNativeResources();
+        MountIslandGemRewards.Clear();
+        FarmMailboxRuntime.Clear("driver-destroyed");
         WallEngineerRuntime.Reset();
+        try { MusketeerShop.Clear("driver-destroyed"); } catch (Exception) { }
+        try { HeavyShieldShopShell.Clear("driver-destroyed"); } catch (Exception) { }
+        try { HeroShop.Clear("driver-destroyed"); } catch (Exception) { }
+        try { CoinCourierShop.Clear("driver-destroyed"); } catch (Exception) { }
+        try { PixelFxPlayer.Shutdown(); } catch (Exception) { }
         _styles?.Dispose();
     }
 }

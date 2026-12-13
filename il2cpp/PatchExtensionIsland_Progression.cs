@@ -1,3 +1,38 @@
+#if MONO
+using HarmonyLib;
+
+namespace KingdomEnhancedMod;
+
+[HarmonyPatch(typeof(CampaignSaveData), nameof(CampaignSaveData.UnlockNextLand))]
+internal static class ExtensionIslandProgressionGuard
+{
+    internal static bool IsReady { get; private set; }
+
+    [HarmonyCleanup]
+    private static void MarkInstalled(System.Exception __exception)
+    {
+        IsReady = __exception == null;
+    }
+
+    internal static bool EnsureInstalled() => IsReady;
+
+    [HarmonyPrefix]
+    private static bool Prefix(CampaignSaveData __instance, ref int? __result)
+    {
+        if (!ExtensionIslandRuntime.TryScope(out var owner) || !ReferenceEquals(__instance, owner))
+            return true;
+
+        // The same native unwind runs for all three mount islands in this branch.
+        // Palace 12 and the original campaign islands retain normal progression.
+        int land = owner.CurrentLand;
+        if (!MountIslandSplitPolicy.IsExtensionLand(land) || Managers.Inst?.game?.currentLand != land)
+            return true;
+
+        __result = null;
+        return false;
+    }
+}
+#else
 using System;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -361,3 +396,4 @@ internal static class ExtensionIslandProgressionGuard
         catch (Exception) { }
     }
 }
+#endif

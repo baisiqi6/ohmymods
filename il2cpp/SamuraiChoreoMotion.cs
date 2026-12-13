@@ -923,7 +923,9 @@ internal static class SamuraiChoreoMotion
 /// </summary>
 internal sealed class SamuraiChoreoDriver : MonoBehaviour
 {
+#if IL2CPP
     public SamuraiChoreoDriver(IntPtr ptr) : base(ptr) { }
+#endif
 
     private void Awake() => enabled = false;
     private void FixedUpdate() => SamuraiChoreoMotion.FixedStep(gameObject);

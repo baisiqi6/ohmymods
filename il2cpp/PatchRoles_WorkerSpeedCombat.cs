@@ -1,4 +1,4 @@
-#if IL2CPP && (BIE || ANDROID)
+#if (IL2CPP || MONO) && (BIE || ANDROID)
 using System;
 using System.Collections.Generic;
 #if ANDROID
@@ -550,6 +550,9 @@ internal static class PatchRoles_WorkerSpeedCombat
             animator.SetBool(Worker.APShieldWall, value);
     }
 
+#if MONO
+    private static bool ReadAnimatorBool(Animator animator, int parameter) => animator.GetBool(parameter);
+#else
     private static unsafe class AnimatorCalls
     {
         internal static readonly delegate* unmanaged[Cdecl]<IntPtr, int, byte> GetBool =
@@ -562,6 +565,7 @@ internal static class PatchRoles_WorkerSpeedCombat
         return pointer != IntPtr.Zero && AnimatorCalls.GetBool != null
             ? AnimatorCalls.GetBool(pointer, parameter) != 0 : animator.GetBool(parameter);
     }
+#endif
 
     [HarmonyPatch(typeof(Worker), nameof(Worker.ShouldFlee))]
     [HarmonyPostfix]

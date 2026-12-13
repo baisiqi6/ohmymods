@@ -26,7 +26,9 @@ public class ScaleRegistryHolder : MonoBehaviour
     private static bool _creationPending, _loggedCreationFailure;
     private static int _nextCreationRetryFrame;
 
+#if IL2CPP
     public ScaleRegistryHolder(IntPtr ptr) : base(ptr) { }
+#endif
 
     public static void EnsureCreated()
     {

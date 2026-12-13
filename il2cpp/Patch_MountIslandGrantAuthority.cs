@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
+#if !MONO
+using Il2CppObjectBase = Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase;
+#endif
+
 namespace KingdomEnhancedMod;
 
 /// <summary>
@@ -80,7 +84,11 @@ internal sealed class MountIslandGrantAuthority
 
                 CampaignSaveData.ReignInfo reign = campaign.currentReign;
                 Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData =
+#if MONO
+                    reign.landData;
+#else
                     reign != null ? reign.landData : null;
+#endif
                 Il2CppSystem.Collections.Generic.List<IslandSaveData> islands = campaign._islands;
                 if (landData == null || islands == null) return false;
                 if (!MountIslandSnapshotIdentity.Matches(
@@ -137,7 +145,11 @@ internal sealed class MountIslandGrantAuthority
         snapshot = null;
         try
         {
+#if MONO
+            if (campaign == null || landData == null) return false;
+#else
             if (campaign == null || reign == null || landData == null) return false;
+#endif
             Il2CppSystem.Collections.Generic.List<IslandSaveData> islands = campaign._islands;
             if (islands == null)
             {
@@ -174,7 +186,11 @@ internal sealed class MountIslandGrantAuthority
             // 扫描后重核全部：owner scope + 容器身份 + receipt 事实 + 指纹 + marker 内容。
             CampaignSaveData.ReignInfo reignNow = campaign.currentReign;
             Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landDataNow =
+#if MONO
+                reignNow.landData;
+#else
                 reignNow != null ? reignNow.landData : null;
+#endif
             Il2CppSystem.Collections.Generic.List<IslandSaveData> islandsNow = campaign._islands;
             if (landDataNow == null || islandsNow == null) return false;
             if (!ExtensionIslandRuntime.TryResolveRawOwner(out GlobalSaveData globalNow, out int selectedNow, out CampaignSaveData ownerNow)) return false;
@@ -285,12 +301,18 @@ internal sealed class MountIslandGrantAuthority
         for (int i = 0; i < count; i++)
         {
             CampaignSaveData.LandMapData entry = landData[i];
+#if !MONO
             if (entry == null)
             {
                 lands[i] = new MountIslandLandFingerprint(0UL, -1);
                 continue;
             }
+#endif
+#if MONO
+            SteedType[] marker = entry.steedSpawns;
+#else
             Il2CppStructArray<SteedType> marker = entry.steedSpawns;   // 绑数组引用（entry wrapper 不作证据）
+#endif
             lands[i] = new MountIslandLandFingerprint(
                 marker != null ? PointerOf(marker) : 0UL, marker != null ? marker.Length : -1);
         }
@@ -306,7 +328,11 @@ internal sealed class MountIslandGrantAuthority
         for (int i = 0; i < count; i++)
         {
             CampaignSaveData.LandMapData entry = landData[i];
+#if MONO
+            contents[i] = CrossWorldMountRuntime.ToIntArray(entry.steedSpawns);
+#else
             contents[i] = entry == null ? null : CrossWorldMountRuntime.ToIntArray(entry.steedSpawns);
+#endif
         }
         return contents;
     }
@@ -407,7 +433,7 @@ internal sealed class MountIslandGrantAuthority
         return definition.ReceiptRecordMatches(prefabPath, name, hierarchyPath);
     }
 
-    private static ulong PointerOf(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase value)
+    private static ulong PointerOf(Il2CppObjectBase value)
     {
         try { return value != null ? (ulong)value.Pointer.ToInt64() : 0UL; }
         catch (Exception) { return 0UL; }
