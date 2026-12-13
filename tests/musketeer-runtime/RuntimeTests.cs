@@ -26,7 +26,9 @@ namespace MusketeerRuntimeTests
             Case.Run("knight and tower jobs are blocked, other jobs stay native", JobGates);
             Case.Run("a slotted musketeer is evicted through native ExitGuardSlot", SlotEviction);
             Case.Run("feature off unwinds the whole package", FeatureOffUnwinds);
-            BoardingDemotionTests.Run();   // Issue281 B：登船降级 helper（真实 Runtime 源码路径）
+#if !ANDROID
+            BoardingDemotionTests.Run();   // The production boarding-demotion helper is desktop-only.
+#endif
         }
 
         private static Archer PrepareArcher()

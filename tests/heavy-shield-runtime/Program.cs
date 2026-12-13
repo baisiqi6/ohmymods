@@ -28,6 +28,22 @@ Troll TrollAt(float x) {var go=new GameObject("troll");go.transform.SetParent(Ma
 Character PeasantResult() {var go=new GameObject("native peasant");go.transform.SetParent(Managers.Inst.world.gameLayer,false);go.AddComponent<Peasant>();return go.AddComponent<Character>();}
 void NativePool(GameObject root) {HeavyShieldIntegration.BeforePoolDespawn(root,0);root.SetActive(false);HeavyShieldIntegration.AfterPoolDespawn(root,0);}
 
+// Read the production visual's own renderer, then assert its final world orientation.
+var visualRows=(System.Collections.IDictionary)typeof(HeavyShieldActorVisuals).GetField("Active",BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);
+SpriteRenderer Own(Fixture f) {var row=visualRows[f.Handle.GoId];return (SpriteRenderer)row.GetType().GetField("Own",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(row);}
+GameObject VisualRoot(Fixture f)=>Own(f).gameObject;
+HeavyShieldPoseMachine Pose(Fixture f) {var row=visualRows[f.Handle.GoId];return (HeavyShieldPoseMachine)row.GetType().GetField("Pose",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(row);}
+void CheckBashWave(Fixture f, EnemyType type)
+{
+    var wave = GameObject.FxRoots.Where(root => root.name == "KEM_PixelFx" && root.activeInHierarchy)
+        .Select(root => root.GetComponent<SpriteRenderer>())
+        .Single(renderer => renderer.enabled && renderer.sprite?.texture.width == 336);
+    Check(wave.sprite.rect.width == 56f && wave.sprite.pivot.y == 3f
+        && wave.transform.position.y == f.Go.transform.position.y
+        && Own(f).transform.position.y > f.Go.transform.position.y,
+        $"{type} leap bash wave uses the carrier ground Y while the owned sprite is airborne");
+}
+
 #if !ANDROID
 RuntimeUniversalDamageRegression.Run(Check);
 ReboundOwnershipRegression.Run(Check);
@@ -97,7 +113,25 @@ foreach (bool originallyGrabbable in new[] { false, true })
         "detach restores the original grab flag");
 }
 #if ANDROID
-Console.WriteLine($"PASS Android flipY contract: {checks} assertions");
+using (var f = new Fixture())
+{
+    Check(f.Attach(new(3, false, false)), "Android leap bash attach");
+    Guard(f);
+    var foe = new GameObject("bashable");
+    foe.transform.SetParent(Managers.Inst.world.gameLayer, false);
+    foe.transform.position = new Vector3(5.25f, 0f);
+    const EnemyType bashable = (EnemyType)14;
+    foe.AddComponent<Enemy>().Type = bashable;
+    var damage = foe.AddComponent<Damageable>();
+    f.Archer._enemyScanner.Rows = new[] { foe };
+    Time.time += 1f;
+    HeavyShieldRuntime.Tick();
+    Check(Pose(f).Action == HeavyShieldAction.Bash, "Android enemy triggers leap bash");
+    Step(f);
+    Check(damage.NativeHits == 1, "Android leap bash hits once");
+    CheckBashWave(f, bashable);
+}
+Console.WriteLine($"PASS Android flipY and leap bash contract: {checks} assertions");
 #else
 var entryRows=(System.Collections.IDictionary)typeof(HeavyShieldRuntime).GetField("Entries",BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);
 void NoAttempt(Fixture f,HeavyShieldRuntime.AttachResult expected,string label,HeavyShieldCareerHandle? handle=null)
@@ -513,11 +547,6 @@ using(var f=new Fixture())
     Check(!HeavyShieldRuntime.HoldsNativeDemoteProof(f.Go),"world mismatch closes native proof mask");Managers.Inst.world.gameLayer=oldWorld;
 }
 
-// Read the production visual's own renderer, then assert its final world orientation.
-var visualRows=(System.Collections.IDictionary)typeof(HeavyShieldActorVisuals).GetField("Active",BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);
-SpriteRenderer Own(Fixture f) {var row=visualRows[f.Handle.GoId];return (SpriteRenderer)row.GetType().GetField("Own",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(row);}
-GameObject VisualRoot(Fixture f)=>Own(f).gameObject;
-HeavyShieldPoseMachine Pose(Fixture f) {var row=visualRows[f.Handle.GoId];return (HeavyShieldPoseMachine)row.GetType().GetField("Pose",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(row);}
 foreach (var type in new[] { EnemyType.Knight, EnemyType.Crusher, EnemyType.Stealer, EnemyType.Ogre, EnemyType.Boss,
     EnemyType.Object, EnemyType.Squid, (EnemyType)14
 #if KTC_GAME_248 || KTC_GAME_250
@@ -545,9 +574,11 @@ using (var f = new Fixture())
     HeavyShieldRuntime.Tick();
     if (expectsBash)
     {
+        PixelFxPlayer.ClearChannel(PixelFxChannel.Shield);
         Check(Pose(f).Action == HeavyShieldAction.Bash, $"{type} triggers a leap bash");
         Step(f);
         Check(damage.NativeHits == 1, $"{type} receives the leap bash impact");
+        CheckBashWave(f, type);
     }
     else
     {

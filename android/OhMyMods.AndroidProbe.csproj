@@ -372,6 +372,7 @@
     <Compile Include="../il2cpp/CoinCourierBankScope.cs" />
     <Compile Include="../il2cpp/FireTowerRestockCapacity.cs" />
     <Compile Include="../il2cpp/MusketeerRestock.cs" />
+    <Compile Include="../il2cpp/PixelFxPlayer.cs" />
     <Compile Include="../il2cpp/CoinCourierTeleportFx.cs" />
     <!-- M2-F1: cross-world mounts, extension/mount islands, and map icon rendering. -->
     <Compile Include="../il2cpp/CrossWorldMountData.cs" Link="Shared/CrossWorldMountData.cs" />
@@ -444,6 +445,13 @@
 
 
   <ItemGroup>
+    <EmbeddedResource Include="../il2cpp/Assets/fx_shield_block.png" LogicalName="KingdomEnhancedMod.fx_shield_block.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/fx_shield_bash_wave.png" LogicalName="KingdomEnhancedMod.fx_shield_bash_wave.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/fx_musket_muzzle.png" LogicalName="KingdomEnhancedMod.fx_musket_muzzle.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/fx_musket_hit.png" LogicalName="KingdomEnhancedMod.fx_musket_hit.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/fx_teleport_goblin.png" LogicalName="KingdomEnhancedMod.fx_teleport_goblin.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/fx_teleport_assistant.png" LogicalName="KingdomEnhancedMod.fx_teleport_assistant.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/fx_greek_fire_burst.png" LogicalName="KingdomEnhancedMod.fx_greek_fire_burst.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ShopV2Hero.png" LogicalName="KingdomEnhancedMod.ShopV2Hero.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapExtensionIsland.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIsland.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapExtensionIslandCrescent.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIslandCrescent.png" />

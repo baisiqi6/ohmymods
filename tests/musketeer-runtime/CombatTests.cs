@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using KingdomEnhancedMod;
 using UnityEngine;
 
@@ -21,6 +22,7 @@ namespace MusketeerRuntimeTests
                 Physics2D.ThrowOnCast = true;
                 MusketeerCombat.Tick(0.05f, true);
                 Check.Equal(0, MusketeerCombat.LiveCount, "unknown segment consumed the projectile");
+                Check.Equal(0, Effects(24).Count(), "failed cast never fabricates a hit spark");
                 Physics2D.ThrowOnCast = false;
                 Fixture.QueueHit(foe, 0.5f);
                 MusketeerCombat.Tick(0.05f, true);
@@ -38,6 +40,8 @@ namespace MusketeerRuntimeTests
             Case.Run("a legitimate attempt right after the gate is never swallowed", LegitimateAttemptNotSwallowed);
             Case.Run("muzzle origin carries the shared appearance scale; facing rules unchanged", MuzzleOriginCarriesAppearanceScale);
             Case.Run("lower handcannon muzzle clears native ground fallback at native actor height", NativeHeightClearsGroundFallback);
+            Case.Run("muzzle and hit strips inherit sorting, face correctly and use the exact hit point", PixelFxShot);
+            Case.Run("world replacement, world loss and ResetPool clear live musket strips", PixelFxWorldCleanup);
             Case.Run("nearest valid foe wins regardless of callback order", NearestWins);
             Case.Run("friendly unit in front is skipped and does not block", FriendlySkipped);
             Case.Run("flying foe in front is denied and does not block", FlyingSkipped);
@@ -274,6 +278,73 @@ namespace MusketeerRuntimeTests
             Check.Near(-1d, direction, 1e-6d, "root facing keeps the original direction rule");
         }
 
+        private static System.Collections.Generic.IEnumerable<SpriteRenderer> Effects(int frameWidth)
+            => GameObject.PixelFxRoots.Where(root => root != null)
+                .Select(root => root.GetComponent<SpriteRenderer>())
+                .Where(renderer => renderer is { enabled: true, sprite: not null }
+                    && renderer.sprite.Rect.width == frameWidth);
+
+        private static void PixelFxShot()
+        {
+            foreach (bool left in new[] { false, true })
+            {
+                Archer actor = ArmedMusketeer(out GameObject foe);
+                actor._spriteRenderer.flipX = left;
+                var nativeProjectile = actor.ActiveArrowAttack._arrowPrefab.GetComponent<SpriteRenderer>();
+                nativeProjectile.sortingLayerID = 11;
+                nativeProjectile.sortingOrder = 31;
+                MusketeerAccess.WorldValue.gameObject.layer = 16;
+                foe.transform.position = new Vector3(left ? -3f : 3f, .5f);
+                Check.True(MusketeerCombat.TryComputeMuzzle(actor, out Vector2 origin, out float facing), "muzzle position");
+                Check.True(MusketeerCombat.TryFireOwnBullet(actor), "shot fired");
+                var muzzle = Effects(40).Single();
+                var bullet = MusketeerCombat.VisualForTests(0).GetComponent<SpriteRenderer>();
+                Check.Equal(240, muzzle.sprite.Texture.width, "muzzle strip width");
+                Check.Equal(0f, muzzle.sprite.Rect.x, "muzzle starts on F0");
+                Check.Equal(left, muzzle.flipX, "muzzle mirrors the shot");
+                Check.Near(origin.x, muzzle.transform.position.x, 1e-5, "muzzle X");
+                Check.Near(origin.y, muzzle.transform.position.y, 1e-5, "muzzle Y");
+                Check.Equal(11, muzzle.sortingLayerID, "arrow sorting layer inherited");
+                Check.Equal(bullet.sortingOrder + 1, muzzle.sortingOrder, "muzzle above bullet");
+                Check.Equal(16, muzzle.gameObject.layer, "muzzle uses world layer");
+
+                const float distance = .4375f;
+                Fixture.QueueHit(foe, distance);
+                MusketeerCombat.Tick(.05f, true);
+                var hit = Effects(24).Single();
+                Check.Equal(120, hit.sprite.Texture.width, "hit strip width");
+                Check.Equal(left, hit.flipX, "hit strip art rebounds opposite the shot");
+                Check.Near(origin.x + facing * distance, hit.transform.position.x, 1e-5, "exact swept hit X");
+                Check.Near(origin.y, hit.transform.position.y, 1e-5, "exact swept hit Y");
+                Check.Near(muzzle.transform.position.z, hit.transform.position.z, 1e-5, "hit retains bullet depth");
+                Check.Equal(muzzle.sortingOrder, hit.sortingOrder, "hit inherits rendering priority");
+                Check.Equal(40f, muzzle.sprite.Rect.x, "muzzle still plays as hit starts");
+                Check.Equal(1, foe.GetComponent<Damageable>().DamageLog.Count, "native damage once");
+            }
+        }
+
+        private static void PixelFxWorldCleanup()
+        {
+            foreach (int reason in new[] { 0, 1, 2 })
+            {
+                var actor = ArmedMusketeer(out GameObject foe);
+                Check.True(MusketeerCombat.TryFireOwnBullet(actor), "shot fired");
+                Fixture.QueueHit(foe, .4f);
+                MusketeerCombat.Tick(.02f, true);
+                var effects = Effects(40).Concat(Effects(24)).ToArray();
+                Check.Equal(2, effects.Length, "muzzle and hit live before cleanup");
+                switch (reason)
+                {
+                    case 0: Fixture.NewWorld(); break;
+                    case 1: MusketeerAccess.WorldValue.gameObject.SetActive(false); break;
+                    case 2: MusketeerCombat.ResetPool(); break;
+                }
+                if (reason != 2) MusketeerCombat.Tick(0f, false);
+                Check.Equal(0, PixelFxPlayer.ActiveCount(PixelFxChannel.Musket), "world cleanup clears both effects");
+                Check.True(effects.All(renderer => !renderer.enabled && renderer.sprite == null), "old renderers released");
+            }
+        }
+
         private static void NearestWins()
         {
             Archer archer = ArmedMusketeer(out GameObject target);
@@ -328,6 +399,7 @@ namespace MusketeerRuntimeTests
             MusketeerCombat.Tick(0.05f, true);
             Check.Equal(0, crusher.GetComponent<Damageable>().DamageLog.Count, "!IsStunned crusher takes no damage");
             Check.Equal(0, MusketeerCombat.LiveCount, "bullet still consumed");
+            Check.Equal(1, Effects(24).Count(), "immunity still plays an impact spark");
 
             Time.time = 5.0f;
             Physics2D.QueuedHits.Clear();

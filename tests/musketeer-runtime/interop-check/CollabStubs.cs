@@ -46,6 +46,15 @@ namespace KingdomEnhancedMod
     }
 
     /// <summary>BepInEx 插件单例的日志面（canonical KingdomEnhancedPlugin.cs）。</summary>
+    internal static class MusketeerShop
+    {
+        internal static bool TryGetRackSorting(DroppableTool tool, out int sortingLayer, out int sortingOrder)
+        {
+            sortingLayer = sortingOrder = 0;
+            return false;
+        }
+    }
+
     internal sealed class InteropCheckLogSource
     {
         public void LogInfo(string message) { throw new NotSupportedException("核对工程不运行"); }

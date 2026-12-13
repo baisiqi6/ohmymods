@@ -20,4 +20,10 @@
         <Compile Include="../coin-courier-visuals/Stubs.cs" Link="Stubs.cs" />
         <Compile Include="../musketeer-runtime/AndroidTexturePixelsStub.cs" Link="AndroidTexturePixelsStub.cs" />
     </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../pixel-fx/PngHeader.cs" Link="Boundary/PngHeader.cs" />
+    <Compile Include="../../il2cpp/PixelFxPlayer.cs" Link="Production/PixelFxPlayer.cs" />
+    <EmbeddedResource Include="../../il2cpp/Assets/fx_teleport_goblin.png" LogicalName="KingdomEnhancedMod.fx_teleport_goblin.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/fx_teleport_assistant.png" LogicalName="KingdomEnhancedMod.fx_teleport_assistant.png" />
+  </ItemGroup>
 </Project>

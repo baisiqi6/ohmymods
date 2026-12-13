@@ -161,6 +161,7 @@ static class Harness
 
     public static void ResetStatics()
     {
+        PixelFxPlayer.ResetForTests();
         UnityEngine.Object.All.Clear();
         UnityEngine.Object.Destroyed.Clear();
         UnityEngine.Object.DestroyListener = null;

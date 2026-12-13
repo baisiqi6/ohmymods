@@ -34,4 +34,10 @@
     <Compile Include="$(RepoRoot)/tests/heavy-shield-runtime/BannerNativeBoundary.cs" Link="Boundary/BannerNativeBoundary.cs" />
     <Compile Include="$(RepoRoot)/tests/custom-shop-boundary/DisabledCustomShopStocks.cs" Link="Boundary/DisabledCustomShopStocks.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../pixel-fx/PngHeader.cs" Link="Boundary/PngHeader.cs" />
+    <Compile Include="$(FxRoot)/il2cpp/PixelFxPlayer.cs" Link="Production/PixelFxPlayer.cs" />
+    <EmbeddedResource Include="$(FxRoot)/il2cpp/Assets/fx_shield_block.png" LogicalName="KingdomEnhancedMod.fx_shield_block.png" />
+    <EmbeddedResource Include="$(FxRoot)/il2cpp/Assets/fx_shield_bash_wave.png" LogicalName="KingdomEnhancedMod.fx_shield_bash_wave.png" />
+  </ItemGroup>
 </Project>

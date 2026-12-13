@@ -49,6 +49,7 @@ namespace UnityEngine
         public static readonly List<GameObject> All = new();
         public readonly List<Component> Components = new();
         public Transform transform;
+        public int layer;
         private bool active = true;
 
         public static int SpriteRendererAdds, LineRendererAdds;
@@ -220,6 +221,8 @@ namespace UnityEngine
             return pixels;
         }
 
+        internal byte[] PngBytes;
+        internal Color32[] ReadOwnedPixels() => WrittenPixels;
         public static int GetPixels32Calls;
 
         public Color32[] GetPixels32()
@@ -263,6 +266,16 @@ namespace UnityEngine
 
         public static bool LoadImage(Texture2D texture, byte[] data, bool markNonReadable)
         {
+            if (PixelFxTests.PngHeader.TryReadDimensions(data, out int width, out int height)
+                && width == 308 && height == 36)
+            {
+                texture.width = width;
+                texture.height = height;
+                texture.WrittenPixels = new Color32[width * height];
+                texture.WrittenPixels[0].a = 255;
+                texture.PngBytes = data;
+                return true;
+            }
             if (!Result) return false;
             texture.width = SimulatedWidth;
             texture.height = SimulatedHeight;
@@ -331,6 +344,7 @@ namespace UnityEngine
 
     public class SpriteRenderer : Renderer
     {
+        public Color color = Color.white;
         public static int SpriteWrites;
         public bool flipX;
 #if ANDROID

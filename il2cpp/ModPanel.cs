@@ -248,6 +248,7 @@ public class ModPanel : MonoBehaviour
         try { HeavyShieldShopShell.Clear("driver-destroyed"); } catch { }
         try { HeroShop.Clear("driver-destroyed"); } catch { }
         try { CoinCourierShop.Clear("driver-destroyed"); } catch { }
+        try { PixelFxPlayer.Shutdown(); } catch { }
     }
 
     private static bool _faultLogged;

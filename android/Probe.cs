@@ -338,6 +338,7 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.ModConfig.SetWorkerSpeedCallbacks(null, null);
   try { KingdomEnhancedMod.HermesHeadwearVisuals.ClearAll(); } catch { }
   try { KingdomEnhancedMod.SamuraiDashVisuals.ClearAll(); } catch { }
+  try { KingdomEnhancedMod.PixelFxPlayer.Shutdown(); } catch { }
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = null;
   KingdomEnhancedMod.PatchRoles_PetGuard.IgnoreNativeHermitFilter = null;
   KingdomEnhancedMod.PatchRoles_PetGuard.TryRecallExtraHermits = null;
@@ -453,7 +454,7 @@ public sealed class ProbeTicker : MonoBehaviour
  internal static readonly FloatLayout Layout = new();
  public ProbeTicker(IntPtr ptr) : base(ptr) { }
  public void OnDisable() { CancelGesture(); }
- public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset(); try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { } CancelGesture(); panel.Dispose(); inputSurface.Dispose(); KingdomEnhancedMod.FarmMailboxRuntime.Clear("destroy"); try { KingdomEnhancedMod.CoinCourierShop.Clear("destroy"); } catch { } try { KingdomEnhancedMod.MountIslandGemRewards.Clear(); } catch { } }
+ public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset(); try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { } CancelGesture(); panel.Dispose(); inputSurface.Dispose(); KingdomEnhancedMod.FarmMailboxRuntime.Clear("destroy"); try { KingdomEnhancedMod.CoinCourierShop.Clear("destroy"); } catch { } try { KingdomEnhancedMod.MountIslandGemRewards.Clear(); } catch { } try { KingdomEnhancedMod.PixelFxPlayer.Shutdown(); } catch { } }
  public void OnApplicationFocus(bool focused)
  {
   this.focused = focused;

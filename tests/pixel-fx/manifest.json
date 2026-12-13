@@ -1,0 +1,213 @@
+{
+  "issue": 558,
+  "strips": [
+    {
+      "id": "shield_block",
+      "file": "fx_shield_block.png",
+      "sheetWidth": 192,
+      "sheetHeight": 32,
+      "cellWidth": 32,
+      "cellHeight": 32,
+      "frames": 6,
+      "pixelsPerUnit": 32,
+      "pivotUnityNormalized": [
+        0.3125,
+        0.5
+      ],
+      "frameDurationsSeconds": [
+        0.04,
+        0.04,
+        0.05,
+        0.05,
+        0.06,
+        0.06
+      ],
+      "totalSeconds": 0.3,
+      "paletteHex": [
+        "#38325C",
+        "#586E9E",
+        "#8CAEC8",
+        "#9A84B8",
+        "#DCE4EE"
+      ]
+    },
+    {
+      "id": "shield_bash_wave",
+      "file": "fx_shield_bash_wave.png",
+      "sheetWidth": 336,
+      "sheetHeight": 28,
+      "cellWidth": 56,
+      "cellHeight": 28,
+      "frames": 6,
+      "pixelsPerUnit": 32,
+      "pivotUnityNormalized": [
+        0.5,
+        0.107143
+      ],
+      "frameDurationsSeconds": [
+        0.04,
+        0.05,
+        0.06,
+        0.07,
+        0.07,
+        0.07
+      ],
+      "totalSeconds": 0.36,
+      "paletteHex": [
+        "#463936",
+        "#6E86B4",
+        "#8C7E74",
+        "#BFAEA0",
+        "#D8E0EA"
+      ]
+    },
+    {
+      "id": "musket_muzzle",
+      "file": "fx_musket_muzzle.png",
+      "sheetWidth": 240,
+      "sheetHeight": 24,
+      "cellWidth": 40,
+      "cellHeight": 24,
+      "frames": 6,
+      "pixelsPerUnit": 32,
+      "pivotUnityNormalized": [
+        0.075,
+        0.458333
+      ],
+      "frameDurationsSeconds": [
+        0.04,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.08
+      ],
+      "totalSeconds": 0.38,
+      "paletteHex": [
+        "#6E7480",
+        "#AEB4BE",
+        "#B86A3A",
+        "#DFBA72",
+        "#EFE8D2"
+      ]
+    },
+    {
+      "id": "musket_hit",
+      "file": "fx_musket_hit.png",
+      "sheetWidth": 120,
+      "sheetHeight": 24,
+      "cellWidth": 24,
+      "cellHeight": 24,
+      "frames": 5,
+      "pixelsPerUnit": 32,
+      "pivotUnityNormalized": [
+        0.75,
+        0.5
+      ],
+      "frameDurationsSeconds": [
+        0.035,
+        0.045,
+        0.05,
+        0.055,
+        0.055
+      ],
+      "totalSeconds": 0.24,
+      "paletteHex": [
+        "#767A84",
+        "#A65C36",
+        "#D9AE62",
+        "#EBE4CE"
+      ]
+    },
+    {
+      "id": "teleport_goblin",
+      "file": "fx_teleport_goblin.png",
+      "sheetWidth": 308,
+      "sheetHeight": 36,
+      "cellWidth": 44,
+      "cellHeight": 36,
+      "frames": 7,
+      "pixelsPerUnit": 32,
+      "pivotUnityNormalized": [
+        0.5,
+        0.083333
+      ],
+      "frameDurationsSeconds": [
+        0.045,
+        0.05,
+        0.055,
+        0.06,
+        0.055,
+        0.055,
+        0.06
+      ],
+      "totalSeconds": 0.38,
+      "paletteHex": [
+        "#7A5C32",
+        "#B8904C",
+        "#D8BE7C",
+        "#EDE5CA"
+      ]
+    },
+    {
+      "id": "teleport_assistant",
+      "file": "fx_teleport_assistant.png",
+      "sheetWidth": 308,
+      "sheetHeight": 36,
+      "cellWidth": 44,
+      "cellHeight": 36,
+      "frames": 7,
+      "pixelsPerUnit": 32,
+      "pivotUnityNormalized": [
+        0.5,
+        0.083333
+      ],
+      "frameDurationsSeconds": [
+        0.045,
+        0.05,
+        0.055,
+        0.06,
+        0.055,
+        0.055,
+        0.06
+      ],
+      "totalSeconds": 0.38,
+      "paletteHex": [
+        "#485452",
+        "#73857E",
+        "#9EB0A6",
+        "#D8E0D8"
+      ]
+    },
+    {
+      "id": "greek_fire_burst",
+      "file": "fx_greek_fire_burst.png",
+      "sheetWidth": 196,
+      "sheetHeight": 28,
+      "cellWidth": 28,
+      "cellHeight": 28,
+      "frames": 7,
+      "pixelsPerUnit": 32,
+      "pivotUnityNormalized": [
+        0.5,
+        0.357143
+      ],
+      "frameDurationsSeconds": [
+        0.04,
+        0.055,
+        0.06,
+        0.065,
+        0.07,
+        0.075,
+        0.075
+      ],
+      "totalSeconds": 0.44,
+      "paletteHex": [
+        "#482A24",
+        "#963B28",
+        "#C96834",
+        "#E2B668"
+      ]
+    }
+  ]
+}

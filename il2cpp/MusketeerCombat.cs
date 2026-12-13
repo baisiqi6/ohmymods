@@ -980,7 +980,8 @@ internal static class MusketeerCombat
         {
             _worldPointer = IntPtr.Zero;
             _worldGoId = 0;
-            if (_count > 0) DespawnAll();
+            PixelFxPlayer.ClearChannel(PixelFxChannel.Musket);
+            DespawnAll();
             ResetPoolObjects();
             RetryRetired();
             return null;
@@ -990,7 +991,8 @@ internal static class MusketeerCombat
         {
             _worldPointer = pointer;
             _worldGoId = goId;
-            if (_count > 0) DespawnAll();   // 先在旧世界里丢弹，再丢掉承载它们的池对象
+            PixelFxPlayer.ClearChannel(PixelFxChannel.Musket);
+            DespawnAll();   // 先在旧世界里丢弹，再丢掉承载它们的池对象
             ResetPoolObjects();
             _deerLogs = 0;                  // 每世界重置鹿事件日志预算（复用同一处世界身份检测）
         }
@@ -1133,8 +1135,12 @@ internal static class MusketeerCombat
         // tag 状态快照（敌方命中解析用它；发射门刚按同一射手状态放行——命中绝不在飞行中重读射手。
         // 与 ShooterLease 同款"发射时快照"语义；池回收清理见 ReleaseRecord）。
         GroundFoeTagState foeTagState = MusketeerFoeFilter.ReadGroundFoeTagState(archer);
-        if (!TryCreateBullet(archer, archer.ActiveArrowAttack, origin, direction, range, world, shooterLease, foeTagState))
+        if (!TryCreateBullet(archer, archer.ActiveArrowAttack, origin, direction, range, world,
+                shooterLease, foeTagState, out MusketeerBullet bullet))
             return false;
+
+        try { new BulletFxLook(bullet, world).Play(PixelFxKind.MusketMuzzle, origin, facing); }
+        catch { }
 
         LogDeerShot(target, origin, direction, range);   // 被动、每世界有界；非鹿直接 no-op
         float nextEligible = MusketeerRuntime.ConsumeShotGate(archer);
@@ -1216,10 +1222,10 @@ internal static class MusketeerCombat
         try
         {
             // 世界作用域守卫先跑：换岛/失活旧层时先丢掉自有池与在场子弹（同世界的暂停/开关切换不动它）。
-            EnsureWorldScope();
+            Transform world = EnsureWorldScope();
+            if (!playing || !(deltaSeconds > 0f) || !float.IsFinite(deltaSeconds)) return;
+            PixelFxPlayer.TickChannel(PixelFxChannel.Musket, deltaSeconds);
             if (_count == 0) return;
-            if (!playing) return;
-            if (!(deltaSeconds > 0f) || !float.IsFinite(deltaSeconds)) return;
 
             // 本帧边界：world 身份 + 此刻已租出的记录（Lease ≤ frameLease）才属于本帧。
             IntPtr frameWorldPointer = _worldPointer;
@@ -1274,15 +1280,33 @@ internal static class MusketeerCombat
                 }
 
                 if (TryResolveSegment(from, to, bullet.ShooterRoot, bullet.ShooterLease, bullet.FoeTagState,
-                        out Damageable hitTarget, out bool immunityConsume))
+                        out Damageable hitTarget, out bool immunityConsume, out float hitDistance))
                 {
                     // 消费闩先于伤害：先把子弹从表里摘掉并归还可视化/记录，再调用共同 Submit。
                     // 归还记录会清空 source 引用 —— 先快照提交参数（评审门：清字段后绝不再读）。
                     GameObject source = bullet.ShooterRoot;
                     bool deerHit = hitTarget != null && MusketeerFoeFilter.GetDeerRoot(hitTarget.gameObject) != null;
+                    float dirX = bullet.Direction.x;
+                    BulletFxLook? hitLook = null;
+                    if (hitTarget != null)
+                    {
+                        try { hitLook = new BulletFxLook(bullet, world); }
+                        catch { }
+                    }
                     bullet.Alive = false;
                     DespawnVisual(bullet);
                     RemoveAt(i);
+                    if (hitLook.HasValue)
+                    {
+                        try
+                        {
+                            Vector2 segment = to - from;
+                            float length = Mathf.Sqrt(segment.x * segment.x + segment.y * segment.y);
+                            float fraction = length > 0f ? Mathf.Clamp01(hitDistance / length) : 0f;
+                            hitLook.Value.Play(PixelFxKind.MusketHit, from + segment * fraction, dirX);
+                        }
+                        catch { }
+                    }
                     if (!immunityConsume && hitTarget != null)
                     {
                         SubmitBulletDamage(hitTarget, source);
@@ -1333,9 +1357,10 @@ internal static class MusketeerCombat
         }
     }
 
-    /// <summary>把在场子弹归还视觉池（功能关/换世界；池对象保留复用，世界销毁时由 ResetPool 清）。</summary>
+    /// <summary>归还在场子弹并清理火铳特效（功能关或换世界）。</summary>
     internal static void DespawnAll()
     {
+        PixelFxPlayer.ClearChannel(PixelFxChannel.Musket);
         for (int i = _count - 1; i >= 0; i--)
         {
             MusketeerBullet bullet = Bullets[i];
@@ -1356,6 +1381,7 @@ internal static class MusketeerCombat
     /// </summary>
     internal static void ResetPool()
     {
+        PixelFxPlayer.ClearChannel(PixelFxChannel.Musket);
         DespawnAll();
         ResetPoolObjects();
         RetryRetired();
@@ -1452,14 +1478,19 @@ internal static class MusketeerCombat
 
     /// <summary>本段是否消费子弹（true = 消费：命中有效目标，或证据不完整时保守终止；false = 继续飞）。</summary>
     private static bool TryResolveSegment(Vector2 from, Vector2 to, GameObject shooterRoot, long shooterLease,
-        GroundFoeTagState tagState, out Damageable hitTarget, out bool immunityConsume)
+        GroundFoeTagState tagState, out Damageable hitTarget, out bool immunityConsume, out float hitDistance)
     {
         hitTarget = null;
         immunityConsume = false;
+        hitDistance = 0f;
         int mask = MusketeerFoeFilter.CombatLayerMask();
         if (mask == 0) return false;   // 敌方层解析失败：本段无命中证据（fail-closed：继续飞，与旧行为一致）
-        if (!TryQuerySegment(from, to, mask, shooterRoot, shooterLease, tagState, out hitTarget, out immunityConsume))
+        if (!TryQuerySegment(from, to, mask, shooterRoot, shooterLease, tagState,
+                out hitTarget, out immunityConsume, out hitDistance))
+        {
+            hitTarget = null;
             return true;               // 证据不完整（已限频记录）：保守消费，绝不伪造命中
+        }
         return hitTarget != null;
     }
 
@@ -1474,10 +1505,11 @@ internal static class MusketeerCombat
     /// 鹿候选另需发射时快照的绑定 lease 仍是同一 life。
     /// </summary>
     private static bool TryQuerySegment(Vector2 from, Vector2 to, int layerMask, GameObject shooterRoot,
-        long shooterLease, GroundFoeTagState tagState, out Damageable target, out bool immunityConsume)
+        long shooterLease, GroundFoeTagState tagState, out Damageable target, out bool immunityConsume, out float hitDistance)
     {
         target = null;
         immunityConsume = false;
+        hitDistance = 0f;
         float segmentX = to.x - from.x;
         float segmentY = to.y - from.y;
         // 段长必须按整段算（鹿弹可能微倾；水平时等价于旧的 |Δx|）。
@@ -1504,7 +1536,7 @@ internal static class MusketeerCombat
             if (hits < capacity)
             {
                 SelectNearestFromArray(_hitBuffer, hits, segmentLength, shooterRoot, shooterLease, tagState,
-                    out target, out immunityConsume);
+                    out target, out immunityConsume, out hitDistance);
                 return true;
             }
             if (capacity >= MaxArrayCapacity) break;
@@ -1531,7 +1563,7 @@ internal static class MusketeerCombat
                 return false;
             }
             SelectNearestFromList(_hitList, hits, segmentLength, shooterRoot, shooterLease, tagState,
-                out target, out immunityConsume);
+                out target, out immunityConsume, out hitDistance);
             return true;
         }
         catch (Exception)
@@ -1563,7 +1595,7 @@ internal static class MusketeerCombat
 
     private static void SelectNearestFromArray(Il2CppStructArray<RaycastHit2D> hits, int count,
         float segmentLength, GameObject shooterRoot, long shooterLease, GroundFoeTagState tagState,
-        out Damageable target, out bool immunityConsume)
+        out Damageable target, out bool immunityConsume, out float hitDistance)
     {
         float bestDistance = float.MaxValue;
         Damageable bestTarget = null;
@@ -1573,12 +1605,13 @@ internal static class MusketeerCombat
                 ref bestDistance, ref bestTarget, ref bestImmunity);
         target = bestTarget;
         immunityConsume = bestImmunity;
+        hitDistance = bestDistance;
     }
 
 #if !ANDROID
     private static void SelectNearestFromList(Il2CppSystem.Collections.Generic.List<RaycastHit2D> hits, int count,
         float segmentLength, GameObject shooterRoot, long shooterLease, GroundFoeTagState tagState,
-        out Damageable target, out bool immunityConsume)
+        out Damageable target, out bool immunityConsume, out float hitDistance)
     {
         float bestDistance = float.MaxValue;
         Damageable bestTarget = null;
@@ -1588,6 +1621,7 @@ internal static class MusketeerCombat
                 ref bestDistance, ref bestTarget, ref bestImmunity);
         target = bestTarget;
         immunityConsume = bestImmunity;
+        hitDistance = bestDistance;
     }
 #endif
 
@@ -1677,8 +1711,9 @@ internal static class MusketeerCombat
     }
 
     private static bool TryCreateBullet(Archer archer, ArrowAttack attack, Vector2 origin, Vector2 direction,
-        float range, Transform world, long shooterLease, GroundFoeTagState foeTagState)
+        float range, Transform world, long shooterLease, GroundFoeTagState foeTagState, out MusketeerBullet created)
     {
+        created = null;
         if (world == null) return false;
 
         MusketeerBullet bullet = AcquireRecord();
@@ -1720,6 +1755,7 @@ internal static class MusketeerCombat
 
         Bullets[_count] = bullet;
         _count++;
+        created = bullet;
         return true;
     }
 
@@ -1861,6 +1897,25 @@ internal static class MusketeerCombat
         catch (Exception)
         {
         }
+    }
+
+    private readonly struct BulletFxLook
+    {
+        private readonly float _z;
+        private readonly int _layer, _sortingLayer, _order;
+
+        internal BulletFxLook(MusketeerBullet bullet, Transform world)
+        {
+            _z = bullet.Visual.transform.position.z;
+            _layer = world.gameObject.layer;
+            _sortingLayer = bullet.Renderer.sortingLayerID;
+            int order = bullet.Renderer.sortingOrder;
+            _order = order < int.MaxValue ? order + 1 : order;
+        }
+
+        internal void Play(PixelFxKind kind, Vector2 position, float dirX)
+            => PixelFxPlayer.Play(kind, PixelFxChannel.Musket, new Vector3(position.x, position.y, _z),
+                dirX < 0f, _sortingLayer, _order, _layer);
     }
 
     private static void DespawnVisual(MusketeerBullet bullet)

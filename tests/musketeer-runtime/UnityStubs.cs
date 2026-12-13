@@ -147,6 +147,9 @@ namespace UnityEngine
     {
         public float x, y;
         public Vector2(float x, float y) { this.x = x; this.y = y; }
+        public static Vector2 operator +(Vector2 a, Vector2 b) => new(a.x + b.x, a.y + b.y);
+        public static Vector2 operator -(Vector2 a, Vector2 b) => new(a.x - b.x, a.y - b.y);
+        public static Vector2 operator *(Vector2 value, float scale) => new(value.x * scale, value.y * scale);
         public static implicit operator Vector3(Vector2 value) => new Vector3(value.x, value.y, 0f);
         public static implicit operator Vector2(Vector3 value) => new Vector2(value.x, value.y);
     }
@@ -292,6 +295,7 @@ namespace UnityEngine
 
     public class GameObject : Object
     {
+        internal static readonly List<GameObject> PixelFxRoots = new();
         private readonly List<Component> _components = new();
         internal readonly Transform OwnTransform;
         public int layer;
@@ -304,6 +308,7 @@ namespace UnityEngine
         {
             this.name = name;
             OwnTransform = new Transform { gameObject = this };
+            if (name == "KEM_PixelFx") PixelFxRoots.Add(this);
         }
 
         public Transform transform => OwnTransform;
@@ -400,17 +405,17 @@ namespace UnityEngine
         public int anisoLevel;
         public Color32[] Pixels;
         public Color32[] GetPixels32() => Pixels;
+        internal Color32[] ReadOwnedPixels() => Pixels;
     }
 
     public static class ImageConversion
     {
         public static bool LoadImage(Texture2D texture, byte[] data, bool markNonReadable)
         {
-            if (!LoadImageResult || texture == null || data == null || data.Length < 24
-                || data[0] != 0x89 || data[1] != 0x50 || data[2] != 0x4e || data[3] != 0x47) return false;
-            texture.width = (data[16] << 24) | (data[17] << 16) | (data[18] << 8) | data[19];
-            texture.height = (data[20] << 24) | (data[21] << 16) | (data[22] << 8) | data[23];
-            if (texture.width <= 0 || texture.height <= 0 || texture.width > 4096 || texture.height > 4096) return false;
+            if (!LoadImageResult || texture == null
+                || !PixelFxTests.PngHeader.TryReadDimensions(data, out int width, out int height)) return false;
+            texture.width = width;
+            texture.height = height;
             texture.Pixels = new Color32[texture.width * texture.height];
             for (int i = 0; i < texture.Pixels.Length; i++) texture.Pixels[i].a = 255;
             return true;
@@ -640,6 +645,7 @@ namespace UnityEngine
     public static class Mathf
     {
         public static float Abs(float value) => Math.Abs(value);
+        public static float Clamp01(float value) => Math.Clamp(value, 0f, 1f);
         public static float Sqrt(float value) => (float)Math.Sqrt(value);
         public static float Min(float a, float b) => Math.Min(a, b);
         public static int Min(int a, int b) => Math.Min(a, b);

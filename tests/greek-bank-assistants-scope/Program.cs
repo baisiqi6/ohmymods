@@ -759,13 +759,25 @@ static class Program
         {
             var e = new Env();
             var renderer = e.Actor.AddComponent<SpriteRenderer>();
+            renderer.sortingLayerID = 7;
+            renderer.sortingOrder = 42;
+            e.Actor.layer = 15;
             e.Actor.transform.position = new Vector3(20f, 0.5f, 0f);
             var coin = e.F.AddCoin(8f);
             Eq(0, CoinCourierTeleportFx.ActiveCount, "clean FX pool");
 
             True((bool)Invoke("TryAssign", e.Helper, coin), "native claim acquired");
             False(renderer.enabled, "assistant hidden during the teleport window");
-            Eq(2, CoinCourierTeleportFx.ActiveCount, "departure and destination each play a stripe group");
+            Eq(2, CoinCourierTeleportFx.ActiveCount, "departure and destination each play a strip");
+            var effects = UnityEngine.Object.All.OfType<GameObject>()
+                .Where(go => go.name == "KEM_PixelFx" && go.Alive)
+                .Select(go => go.GetComponent<SpriteRenderer>()).Where(fx => fx != null && fx.enabled).ToArray();
+            Eq(2, effects.Length, "two enabled endpoint renderers");
+            True(effects.All(fx => fx.sprite.rect.width == 44 && fx.sprite.texture.width == 308
+                && fx.sortingLayerID == 7 && fx.sortingOrder == 42 && fx.gameObject.layer == 15
+                && fx.gameObject.Components.Count == 2), "one sorted SpriteRenderer per endpoint");
+            CoinCourierTeleportFx.TickForFrame(.12f, 700003);
+            True(effects.All(fx => fx.sprite.rect.x == 88f), "F2 at reveal time");
             True(BankAssistantTeleportVisuals.IsWaiting(0), "movement waits for the reveal");
 
             float hiddenX = e.Actor.transform.position.x;
@@ -780,7 +792,7 @@ static class Program
             True(renderer.enabled, "renderer restored at the deadline");
             False(BankAssistantTeleportVisuals.IsWaiting(0), "wait released");
             True(e.Actor.transform.position.x > hiddenX, "the collector resumes running towards the coin");
-            Eq(2, CoinCourierTeleportFx.ActiveCount, "stripes keep fading after the reveal");
+            Eq(2, CoinCourierTeleportFx.ActiveCount, "strips keep fading after the reveal");
             Eq(0, PlayerPrefs.SetIntCalls);
         });
         Test("online host teleports without any FX or hidden frame and keeps collecting", () =>
@@ -817,7 +829,7 @@ static class Program
             var coin = e.F.AddCoin(8f);
             True((bool)Invoke("TryAssign", e.Helper, coin), "first jump");
             False(renderer.enabled, "hidden after the first jump");
-            Eq(2, CoinCourierTeleportFx.ActiveCount, "one stripe pair");
+            Eq(2, CoinCourierTeleportFx.ActiveCount, "one strip pair");
 
             Invoke("TeleportHomeAndDeposit", e.Helper);
             False(renderer.enabled, "still hidden during the new window");
@@ -836,20 +848,20 @@ static class Program
             SetField(e.Helper, "CarriedCoins", 5);
             Invoke("TeleportHomeAndDeposit", e.Helper);   // pass-0 回家瞬移开启一次显形等待
             False(renderer.enabled, "home jump hides during its window");
-            Eq(2, CoinCourierTeleportFx.ActiveCount, "home jump stripes alive");
+            Eq(2, CoinCourierTeleportFx.ActiveCount, "home jump strips alive");
 
             True(BankAssistantCoordinator.TryReserveForRestock(out int index, out GameObject actor), "assistant leased");
             Eq(0, index);
             True(actor == e.Actor, "the hidden actor is the lease");
             True(renderer.enabled, "the lease caller gets a visible actor in the same call");
             False(BankAssistantTeleportVisuals.IsWaiting(0), "no hidden lease window");
-            Eq(0, CoinCourierTeleportFx.ActiveCount, "the owned stripe pair was cancelled");
+            Eq(0, CoinCourierTeleportFx.ActiveCount, "the owned strip pair was cancelled");
 
             True(BankAssistantCoordinator.PlaceRestockAssistant(index, actor, new Vector3(2f, 0f, 0f), 1f), "lease placement accepted");
             True(renderer.enabled, "still visible during the lease");
             BankAssistantCoordinator.ReleaseRestockAssistant(index, actor, false);
             False(GetField<bool>(e.Helper, "RestockReserved"), "lease released");
-            Eq(0, CoinCourierTeleportFx.ActiveCount, "no residual stripes");
+            Eq(0, CoinCourierTeleportFx.ActiveCount, "no residual strips");
         });
         Test("a claim invalidated during the reveal window is released by the original path after it", () =>
         {
@@ -880,7 +892,7 @@ static class Program
             var coin = e.F.AddCoin(8f);
             True((bool)Invoke("TryAssign", e.Helper, coin), "jump");
             False(renderer.enabled, "hidden");
-            Eq(2, CoinCourierTeleportFx.ActiveCount, "stripes alive");
+            Eq(2, CoinCourierTeleportFx.ActiveCount, "strips alive");
 
             NetworkBigBoss.HasWorldAuth = false;
             CoordinatorUpdate(e.C);
@@ -905,18 +917,18 @@ static class Program
             Eq(1, Pool.DespawnCalls, "scoped actor despawned");
             Eq(0, CoinCourierTeleportFx.ActiveCount, "own handles cancelled");
         });
-        Test("a lease after the reveal cancels the residual stripes without touching the renderer", () =>
+        Test("a lease after the reveal cancels the residual strips without touching the renderer", () =>
         {
             var e = new Env();
             var renderer = e.Actor.AddComponent<SpriteRenderer>();
             SetField(e.Helper, "CarriedCoins", 5);
             Invoke("TeleportHomeAndDeposit", e.Helper);
-            Eq(2, CoinCourierTeleportFx.ActiveCount, "home jump stripes playing");
+            Eq(2, CoinCourierTeleportFx.ActiveCount, "home jump strips playing");
             Advance(0.13f);
             CoordinatorUpdate(e.C);
             True(renderer.enabled, "revealed by the chokepoint");
             False(BankAssistantTeleportVisuals.IsWaiting(0), "wait over");
-            Eq(2, CoinCourierTeleportFx.ActiveCount, "stripes still in their residual window");
+            Eq(2, CoinCourierTeleportFx.ActiveCount, "strips still in their residual window");
 
             renderer.enabled = false;   // reveal 之后原生/他人改写
             True(BankAssistantCoordinator.TryReserveForRestock(out int index, out GameObject actor), "assistant leased");
@@ -924,7 +936,7 @@ static class Program
             False(renderer.enabled, "the lease cancels residuals but must not rewrite the renderer");
             Eq(0, CoinCourierTeleportFx.ActiveCount, "residual pair cancelled by the lease");
         });
-        Test("disable after the reveal cancels the residual stripes", () =>
+        Test("disable after the reveal cancels the residual strips", () =>
         {
             var e = new Env();
             var renderer = e.Actor.AddComponent<SpriteRenderer>();
@@ -934,7 +946,7 @@ static class Program
             Advance(0.13f);
             CoordinatorUpdate(e.C);
             True(renderer.enabled, "revealed");
-            Eq(2, CoinCourierTeleportFx.ActiveCount, "stripes in the residual window");
+            Eq(2, CoinCourierTeleportFx.ActiveCount, "strips in the residual window");
 
             ModConfig.Enabled.Value = false;
             CoordinatorUpdate(e.C);
@@ -966,7 +978,7 @@ static class Program
             var coin = e.F.AddCoin(8f);
             True((bool)Invoke("TryAssign", e.Helper, coin), "jump");
 
-            Eq(2, CoinCourierTeleportFx.ActiveCount, "stripes created with the courier switch off");
+            Eq(2, CoinCourierTeleportFx.ActiveCount, "strips created with the courier switch off");
             CoinCourierTeleportFx.TickForFrame(0.1f, 700001);
             Eq(2, CoinCourierTeleportFx.ActiveCount, "the central tick advances them while the switch is off");
             CoinCourierTeleportFx.TickForFrame(1f, 700002);
@@ -1017,7 +1029,7 @@ static class Program
             CoordinatorUpdate(e.C);
             False(renderer.enabled, "still hidden while the game is paused");
             True(BankAssistantTeleportVisuals.IsWaiting(0), "the window is not dropped by pause");
-            Eq(2, CoinCourierTeleportFx.ActiveCount, "stripes frozen, not cancelled");
+            Eq(2, CoinCourierTeleportFx.ActiveCount, "strips frozen, not cancelled");
 
             Time.timeScale = 1f;
             Advance(0.13f);
