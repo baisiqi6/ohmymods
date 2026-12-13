@@ -32,6 +32,7 @@ internal static class HarmonyHarness
         internal Exception Thrown;
         internal bool NativeRan;
         internal object State;
+        internal PatchRide_InfiniteStamina.RateBorrow Rates;
     }
 
     internal static readonly Dictionary<string, Site> Sites = new Dictionary<string, Site>();
@@ -179,6 +180,7 @@ internal static class HarmonyHarness
         }
 
         result.State = state;
+        if (state is PatchRide_InfiniteStamina.Borrow borrow) result.Rates = borrow.Rates;
 
         if (site.Finalizers.Count == 0)
         {
@@ -207,7 +209,13 @@ internal static class HarmonyHarness
                 pending = invocation.InnerException;
                 continue;
             }
-            finally { Steed.RecordWrites = false; }
+            finally
+            {
+                Steed.RecordWrites = false;
+                int index = StateIndex(site.Finalizers[i]);
+                if (index >= 0 && site.Finalizers[i].Parameters[index].ParameterType.IsByRef)
+                    state = args[index];
+            }
             pending = returned as Exception;
         }
 
@@ -252,15 +260,14 @@ internal static class HarmonyHarness
     internal static bool AbilityEntered(object state)
         => state is PatchRide_InfiniteStamina.AbilityBorrow;
 
-    internal static bool OwnsRate(object state, string rate)
+    internal static bool OwnsRate(RunResult result, string rate)
     {
-        if (!(state is PatchRide_InfiniteStamina.Borrow borrow)) return false;
         switch (rate)
         {
-            case "Run": return borrow.Rates.RunOwned;
-            case "Walk": return borrow.Rates.WalkOwned;
-            case "Stand": return borrow.Rates.StandOwned;
-            case "Glide": return borrow.Rates.GlideOwned;
+            case "Run": return result.Rates.RunOwned;
+            case "Walk": return result.Rates.WalkOwned;
+            case "Stand": return result.Rates.StandOwned;
+            case "Glide": return result.Rates.GlideOwned;
             default: throw new ArgumentException("未知速率: " + rate);
         }
     }

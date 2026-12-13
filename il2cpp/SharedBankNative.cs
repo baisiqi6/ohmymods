@@ -84,6 +84,70 @@ internal static class SharedBankNative
     }
     private static ReadyScene _ready;
 
+#if IL2CPP && !ANDROID
+    private struct PhysicalSnapshot
+    {
+        internal Managers Managers;
+        internal NetworkPostbox Postbox;
+        internal object Registry;
+        internal CRPCHeader Header;
+        internal World World;
+        internal Kingdom Kingdom;
+        internal Transform Layer, BankTransform;
+        internal GameObject LayerObject, BankObject;
+        internal IntPtr BankObjectPointer;
+        internal Banker Banker;
+        internal Persistent Root;
+        internal int ComponentCount, Serial;
+    }
+
+    [ThreadStatic] private static PhysicalSnapshot _physical;
+
+    private static bool CachedPhysical(out Banker banker, out Persistent root)
+    {
+        banker = null;
+        root = null;
+        ref PhysicalSnapshot cached = ref _physical;
+        if (cached.ComponentCount == 0 || cached.Serial != _bankSerial) return false;
+        var managers = Il2CppFastRead.ManagersInst();
+        var postbox = Il2CppFastRead.NetworkPostboxInst();
+        if (!ReferenceEquals(managers, cached.Managers) || !ReferenceEquals(postbox, cached.Postbox)
+            || !ReferenceEquals(managers.world, cached.World) || !ReferenceEquals(managers.kingdom, cached.Kingdom)
+            || !Il2CppFastRead.IsLive(cached.World) || !Il2CppFastRead.IsLive(cached.Kingdom)
+            || !ReferenceEquals(cached.World.gameLayer, cached.Layer)) return false;
+
+        // Check the actual registry entry even within a frame. A replacement of 903
+        // can preserve the registry pointer and count.
+        var registry = postbox.DynamicObjects;
+        if (!ReferenceEquals(registry, cached.Registry)
+            || !registry.TryGetValue((short)903, out CRPCHeader header)
+            || !ReferenceEquals(header, cached.Header) || header.HeaderType != CRPCType.Dynamic
+            || header.NetID != 903 || !ReferenceEquals(header.referencedGO, cached.BankObject)) return false;
+
+        // Unity components stay attached to their original GameObject for their
+        // lifetime. AddComponent appends, and destroying either selected component
+        // invalidates its liveness. A topology change forces fresh GetComponent reads.
+        if (!Il2CppFastRead.IsLive(cached.BankObject) || !Il2CppFastRead.IsLive(cached.Banker, out IntPtr bankPtr)
+            || !Il2CppFastRead.IsLive(cached.Root) || !Il2CppFastRead.IsLive(cached.LayerObject)
+            || !Il2CppFastRead.IsLive(cached.BankTransform) || !Il2CppFastRead.IsLive(cached.Layer)
+            || !Il2CppFastRead.ActiveInHierarchy(cached.LayerObject)
+            || !Il2CppFastRead.ActiveInHierarchy(cached.BankObject)
+            || cached.BankObject.GetComponentCount() != cached.ComponentCount
+            || Il2CppFastRead.ComponentGameObjectObjectPtr(cached.Banker) != cached.BankObjectPointer
+            || Il2CppFastRead.ComponentGameObjectObjectPtr(cached.Root) != cached.BankObjectPointer
+            || !ReferenceEquals(cached.Banker.parentHeaderRef, header)
+            || !Il2CppFastRead.TransformIsChildOf(cached.BankTransform, cached.Layer)
+            || Il2CppFastRead.SceneHandle(cached.BankObject) != Il2CppFastRead.SceneHandle(cached.LayerObject))
+            return false;
+        Banker kingdomBanker = cached.Kingdom.banker;
+        if (kingdomBanker != null && !ReferenceEquals(kingdomBanker, cached.Banker)
+            && kingdomBanker.Pointer != bankPtr) return false;
+        banker = cached.Banker;
+        root = cached.Root;
+        return true;
+    }
+#endif
+
     internal sealed class Scope
     {
         internal Scope Previous;
@@ -235,32 +299,72 @@ internal static class SharedBankNative
     }
 
     // False means absent only after the native registry and kingdom claim were both read.
-    private static bool Physical(out Banker banker, out Persistent root)
+    private static bool Physical(out Banker banker, out Persistent root, bool allowCache = false)
     {
+#if IL2CPP && !ANDROID
+        // Save and populate take fresh component evidence. Reuse is for live claims.
+        bool cache = allowCache && _save == null && _pop == null;
+        if (cache)
+        {
+            try { if (CachedPhysical(out banker, out root)) return true; }
+            catch (Exception) { /* Full validation is authoritative on a failed fast read. */ }
+        }
+        _physical = default;
+#endif
         banker = null; root = null;
         var m = Managers.Inst;
         var postbox = NetworkPostbox.Instance;
-        if (m?.kingdom == null || postbox?.DynamicObjects == null) throw new InvalidOperationException("bank registry");
-        bool registered = postbox.DynamicObjects.TryGetValue((short)903, out CRPCHeader header);
+        var kingdom = m?.kingdom;
+        if (kingdom == null) throw new InvalidOperationException("bank registry");
+        var registry = postbox?.DynamicObjects;
+        if (registry == null) throw new InvalidOperationException("bank registry");
+        bool registered = registry.TryGetValue((short)903, out CRPCHeader header);
         if (!registered)
         {
-            if (m.kingdom.banker != null) throw new InvalidOperationException("unregistered bank claim");
+            if (kingdom.banker != null) throw new InvalidOperationException("unregistered bank claim");
             return false;
         }
-        if (header == null || header.HeaderType != CRPCType.Dynamic || header.NetID != 903
-            || header.referencedGO == null) throw new InvalidOperationException("bank header");
-        banker = header.referencedGO.GetComponent<Banker>();
-        Transform layer = m.world?.gameLayer;
-        if (banker == null || banker.gameObject == null
-            || banker.gameObject.Pointer != header.referencedGO.Pointer
+        if (header == null || header.HeaderType != CRPCType.Dynamic || header.NetID != 903)
+            throw new InvalidOperationException("bank header");
+        GameObject referenced = header.referencedGO;
+        if (referenced == null) throw new InvalidOperationException("bank header");
+        banker = referenced.GetComponent<Banker>();
+        World world = m.world;
+        Transform layer = world?.gameLayer;
+        GameObject bankObject = banker != null ? banker.gameObject : null;
+        if (bankObject == null || bankObject.Pointer != referenced.Pointer
             || banker.parentHeaderRef == null || banker.parentHeaderRef.Pointer != header.Pointer
-            || layer == null || layer.gameObject == null
-            || !banker.transform.IsChildOf(layer)
-            || banker.gameObject.scene.handle != layer.gameObject.scene.handle
-            || (m.kingdom.banker != null && m.kingdom.banker.Pointer != banker.Pointer))
+            || layer == null)
             throw new InvalidOperationException("bank identity");
-        root = banker.gameObject.GetComponent<Persistent>();
+        GameObject layerObject = layer.gameObject;
+        if (layerObject == null) throw new InvalidOperationException("bank identity");
+        Transform bankTransform = banker.transform;
+        if (!bankTransform.IsChildOf(layer)
+            || bankObject.scene.handle != layerObject.scene.handle)
+            throw new InvalidOperationException("bank identity");
+        Banker kingdomBanker = kingdom.banker;
+        if (kingdomBanker != null && kingdomBanker.Pointer != banker.Pointer)
+            throw new InvalidOperationException("bank identity");
+        root = bankObject.GetComponent<Persistent>();
         if (root == null) throw new InvalidOperationException("bank root");
+#if IL2CPP && !ANDROID
+        if (cache)
+        {
+            try
+            {
+                _physical = new PhysicalSnapshot
+                {
+                    Managers = m, Kingdom = kingdom, World = world, Layer = layer,
+                    Postbox = postbox, Registry = registry, Header = header,
+                    BankObject = bankObject, BankTransform = bankTransform, LayerObject = layerObject,
+                    BankObjectPointer = bankObject.Pointer,
+                    Banker = banker, Root = root, Serial = _bankSerial,
+                    ComponentCount = bankObject.GetComponentCount()
+                };
+            }
+            catch (Exception) { /* Cache capability never affects a verified bank. */ }
+        }
+#endif
         return true;
     }
 
@@ -285,7 +389,7 @@ internal static class SharedBankNative
         try
         {
             if (!Account(out account) || !Scene(out _, out _, out _, out _, out land)) return false;
-            if (!Physical(out Banker current, out _) || current.Pointer != banker.Pointer) return false;
+            if (!Physical(out Banker current, out _, allowCache: true) || current.Pointer != banker.Pointer) return false;
             owner = _token;
             return true;
         }
@@ -426,7 +530,7 @@ internal static class SharedBankNative
 
     internal static void Retire(object owner, nint account, int land, Banker banker, bool captured)
     {
-        _bankSerial++;
+        BankLifecycleChanged();
         if (!Ensure() || !ReferenceEquals(owner, _token)) return;
         bool stillPresent = false;
         foreach (var item in _campaignRefs) if ((nint)item.Pointer == account) stillPresent = true;
@@ -445,7 +549,7 @@ internal static class SharedBankNative
 
     internal static void RetireFailed(object owner, nint account, int land)
     {
-        _bankSerial++;
+        BankLifecycleChanged();
         if (!Ensure() || !ReferenceEquals(owner, _token)) return;
         foreach (var item in _campaignRefs)
             if ((nint)item.Pointer == account)
@@ -455,7 +559,13 @@ internal static class SharedBankNative
             }
     }
 
-    internal static void BankLifecycleChanged() => _bankSerial++;
+    internal static void BankLifecycleChanged()
+    {
+        _bankSerial++;
+#if IL2CPP && !ANDROID
+        _physical = default;
+#endif
+    }
 
     internal static void BeforeMutation(GlobalSaveData value)
     {

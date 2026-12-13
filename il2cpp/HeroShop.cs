@@ -121,8 +121,9 @@ internal static class HeroShopPlacement
         var intervals = collectIntervals();
         if (intervals == null) return false;
         var thresholds = new List<double> { low, high };
-        foreach (var interval in intervals)
+        for (int i = 0; i < intervals.Count; i++)
         {
+            var interval = intervals[i];
             if (!float.IsFinite(interval.Low) || !float.IsFinite(interval.High)
                 || interval.Low > interval.High) return false;
             double a = (double)interval.Low - halfWidth, b = (double)interval.High + halfWidth;
@@ -173,17 +174,32 @@ internal static class HeroShopPlacement
 #if !HERO_SHOP_CORE_ONLY
 internal static class HeroShopPlacementNative
 {
+    [ThreadStatic] private static List<HeroShopPlacement.Interval> _intervals;
+    [ThreadStatic] private static bool _collecting;
+
     internal static bool Find(PayableManager payables, float left, float right, float halfWidth, out float x)
         => HeroShopPlacement.Find(left, right, halfWidth,
             p => !payables.OverlapsAnyExclusions(p, halfWidth, false), () => Collect(payables), out x);
 
     private static IReadOnlyList<HeroShopPlacement.Interval> Collect(PayableManager payables)
     {
+        // Find consumes the intervals synchronously, before calling native fits again.
+        // A placement reentered by a native exclusion getter gets its own buffer.
+        if (_collecting) return CollectInto(payables, new List<HeroShopPlacement.Interval>());
+        var intervals = _intervals ??= new List<HeroShopPlacement.Interval>();
+        intervals.Clear();
+        _collecting = true;
+        try { return CollectInto(payables, intervals); }
+        finally { _collecting = false; }
+    }
+
+    private static IReadOnlyList<HeroShopPlacement.Interval> CollectInto(
+        PayableManager payables, List<HeroShopPlacement.Interval> intervals)
+    {
         var all = payables.AllPayables;
         var blockers = payables._allBlockers;
         if (all == null || blockers == null)
             throw new InvalidOperationException("Shop placement exclusions are not ready.");
-        var intervals = new List<HeroShopPlacement.Interval>();
         void Add(float point, float distance)
         {
             // Match the native float endpoint arithmetic before expanding in double.

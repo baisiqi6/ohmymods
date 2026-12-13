@@ -175,8 +175,8 @@ internal static class Program
             EqI(0, WriteCount(steed, "standStaminaRate"), "正 stand 速率从不写入");
             Check(Wrote(steed, "Stamina", 1f), "体力拉满");
             Check(Wrote(steed, "_tiredTimer", 0f), "疲劳计时清 0");
-            Check(H.OwnsRate(result.State, "Run") && H.OwnsRate(result.State, "Glide")
-                && !H.OwnsRate(result.State, "Walk") && !H.OwnsRate(result.State, "Stand"),
+            Check(H.OwnsRate(result, "Run") && H.OwnsRate(result, "Glide")
+                && !H.OwnsRate(result, "Walk") && !H.OwnsRate(result, "Stand"),
                 "__state 只持有被改写的字段");
 
             Eq(-0.4f, steed.runStaminaRate, "run 速率归还");
@@ -448,15 +448,35 @@ internal static class Program
             var outer = H.Run(player, 0, false, false, false, false);
             Check(outer.Thrown == null && inner != null && inner.Thrown == null, "两层都正常");
             Check(H.Entered(innerState), "内层接管（疲劳已被外层清掉）");
-            Check(!H.OwnsRate(innerState, "Run") && !H.OwnsRate(innerState, "Walk")
-                && !H.OwnsRate(innerState, "Stand") && !H.OwnsRate(innerState, "Glide"),
+            Check(!H.OwnsRate(inner, "Run") && !H.OwnsRate(inner, "Walk")
+                && !H.OwnsRate(inner, "Stand") && !H.OwnsRate(inner, "Glide"),
                 "内层不误接管外层已归零的速率");
-            Check(H.OwnsRate(outer.State, "Run") && H.OwnsRate(outer.State, "Glide"),
+            Check(H.OwnsRate(outer, "Run") && H.OwnsRate(outer, "Glide"),
                 "外层持有速率凭据");
             Eq(-0.4f, steed.runStaminaRate, "外层结束后 run 速率归还");
             Eq(-0.05f, steed.walkStaminaRate, "外层结束后 walk 速率归还");
             Eq(-0.6f, steed.glideStaminaRate, "外层结束后 glide 速率归还");
             Eq(1f, steed.Stamina, "两层结束后体力为满");
+        });
+
+        Test("Postfix 与 Finalizer 之间重入时，借用凭据只在终结后复用", () =>
+        {
+            ModConfig.InfiniteSteedStamina.Value = true;
+            var outerPlayer = NewPlayer();
+            var innerPlayer = NewPlayer(-0.2f, -0.1f, -0.3f, 0.15f);
+            H.RunResult inner = null;
+            H.AfterPostfix = () => inner = H.Run(innerPlayer, 0, false, false, false, false);
+
+            var outer = H.Run(outerPlayer, 0, false, false, false, false);
+            Check(H.Entered(outer.State) && H.Entered(inner.State), "两次都取得借用凭据");
+            Check(!ReferenceEquals(outer.State, inner.State), "外层 Postfix 之后凭据仍为外层独占");
+            var returned = (PatchRide_InfiniteStamina.Borrow)outer.State;
+            Check(returned.Player == null && returned.Steed == null, "归还清除原生对象引用");
+
+            var next = H.Run(innerPlayer, 0, false, false, false, false);
+            Check(ReferenceEquals(outer.State, next.State), "Finalizer 后下一次调用复用凭据");
+            Check(!H.OwnsRate(next, "Glide") && H.OwnsRate(next, "Stand"), "按新坐骑重新捕获速率");
+            Eq(-0.3f, innerPlayer._steed.standStaminaRate, "新坐骑速率归还");
         });
 
         Test("外部逻辑改写速率：CAS 保留他人写入，未被动过的照还", () =>

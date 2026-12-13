@@ -184,7 +184,10 @@ public static class PatchDivine_FriendlyTroll
                 try
                 {
                     if (Il2CppFastRead.ComponentActiveInHierarchy(_pursuitCoordinator))
+                    {
+                        _pursuitCoordinator.Wake();
                         return;
+                    }
                 }
                 catch { }
 
@@ -203,7 +206,10 @@ public static class PatchDivine_FriendlyTroll
                 {
                     if (_pursuitCoordinator.gameObject != null
                         && _pursuitCoordinator.gameObject.activeInHierarchy)
+                    {
+                        _pursuitCoordinator.Wake();
                         return;
+                    }
                 }
                 catch { }
 
@@ -235,6 +241,7 @@ public static class PatchDivine_FriendlyTroll
             _pursuitCoordinator = coordinator;
             _pursuitWorldPointer = world.Pointer;
             _nextPursuitTickAt = Time.time;
+            coordinator.Wake();
         }
         catch { }
     }
@@ -244,7 +251,12 @@ public static class PatchDivine_FriendlyTroll
 #if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.TrollTarget);
 #endif
-        if (!IsCurrentPursuitCoordinator(coordinator)) return;
+        if (!IsCurrentPursuitCoordinator(coordinator)
+            || (ActiveCounterTrolls.Count == 0 && ActiveFriendlies.Count == 0))
+        {
+            coordinator.Sleep();
+            return;
+        }
 
 #if IL2CPP
         Managers managers = Il2CppFastRead.ManagersInst();
@@ -303,6 +315,14 @@ public static class PatchDivine_FriendlyTroll
         PruneFriendlyRegistries();
         PruneTrollRegistries();
         ReconcileFriendlyInvulnerability();
+
+        // Live friendlies still need periodic mask and deferred RPC reconciliation
+        // even when there is no counter troll. Failed releases stay in the same registry.
+        if (ActiveCounterTrolls.Count == 0 && ActiveFriendlies.Count == 0)
+        {
+            coordinator.Sleep();
+            return;
+        }
 
         if (!ModConfig.Enabled.Value)
         {
@@ -857,6 +877,8 @@ public static class PatchDivine_FriendlyTroll
             ActiveFriendlies[id] = entry;
         }
 
+        // Keep the driver awake even if returning an old Damageable's bit fails.
+        EnsurePursuitCoordinator();
         entry.Troll = friendly;
 #if IL2CPP
         Damageable currentDamageable = Il2CppFastRead.ComponentLookupOnRoot<Damageable>(friendly);
@@ -885,10 +907,6 @@ public static class PatchDivine_FriendlyTroll
             CaptureInvulnerabilityProfile(entry);
 
         ApplyOrRestoreFriendlyInvulnerability(entry);
-        // Install the passive coordinator on both peers. It performs mutations only
-        // while this peer owns world authority, so a later migration needs no spawn-
-        // or registration-time event to begin the deferred RPC reconciliation.
-        EnsurePursuitCoordinator();
         EnsureFriendlyDamageSubscription(entry);
 
         StateMachine fsm = friendly._fsm;
@@ -1768,7 +1786,9 @@ public static class PatchDivine_FriendlyTroll
                 state.Behaviour = null;
                 state.Mover = null;
                 state.PursuitSteered = false;
-                RemoveCounterTroll(__instance.GetInstanceID());
+                int id = __instance.GetInstanceID();
+                RemoveCounterTroll(id);
+                TrollStates.Remove(id);
             }
             catch (Exception e) { LogErrorOnce("Troll deactivation reset failed", e); }
         }
@@ -2083,12 +2103,27 @@ public static class PatchDivine_FriendlyTroll
 }
 
 /// <summary>
-/// Scaled-time, authority-only steering bridge. All runtime state remains in the
-/// static balance registry so the injected IL2CPP component has no managed fields.
+/// Scaled-time, authority-only steering and reconciliation bridge.
 /// </summary>
 public sealed class FriendlyTrollPursuitCoordinator : MonoBehaviour
 {
+    private bool _sleeping;
+
     public FriendlyTrollPursuitCoordinator(IntPtr pointer) : base(pointer) { }
+
+    internal void Wake()
+    {
+        if (!enabled) enabled = true;
+    }
+
+    internal void Sleep()
+    {
+        // Unity calls OnDisable synchronously when the enabled setter deactivates
+        // this behaviour. Keep the guard scoped to that call.
+        _sleeping = true;
+        try { enabled = false; }
+        finally { _sleeping = false; }
+    }
 
     private void Update()
     {
@@ -2097,6 +2132,8 @@ public sealed class FriendlyTrollPursuitCoordinator : MonoBehaviour
 
     public void OnDisable()
     {
-        PatchDivine_FriendlyTroll.DisablePursuitCoordinator(this);
+        if (!_sleeping) PatchDivine_FriendlyTroll.DisablePursuitCoordinator(this);
     }
+
+    private void OnDestroy() => PatchDivine_FriendlyTroll.DisablePursuitCoordinator(this);
 }

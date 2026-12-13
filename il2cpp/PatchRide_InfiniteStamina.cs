@@ -79,7 +79,7 @@ public static class PatchRide_InfiniteStamina
     }
 
     /// <summary>
-    /// Harmony __state（引用类型，仅功能实际生效时 new，默认关 = 零分配）。
+    /// Harmony __state（引用类型，仅功能实际生效时租用，默认关 = 零分配）。
     /// 用 class 而不是 struct：Postfix 与 Finalizer 拿到的是同一个对象，Clean 标记保证
     /// "归还"只发生一次 —— 否则 Postfix 归还后若字段又被别人写成 0，按值持有的 Finalizer
     /// 会把它再覆盖回原值。内部状态即使被外部改写也不影响已归还的事实。
@@ -94,6 +94,29 @@ public static class PatchRide_InfiniteStamina
         internal IntPtr SteedPtr;
         internal int SteedInstanceId;
         internal RateBorrow Rates;
+    }
+
+    private const int BorrowPoolLimit = 4;
+    [ThreadStatic] private static Stack<Borrow> _freeBorrows;
+
+    private static Borrow RentBorrow()
+    {
+        var free = _freeBorrows ??= new Stack<Borrow>(BorrowPoolLimit);
+        return free.TryPop(out Borrow borrow) ? borrow : new Borrow();
+    }
+
+    private static void ReturnBorrow(Borrow borrow)
+    {
+        if (borrow == null) return;
+        borrow.Player = null;
+        borrow.PlayerPtr = IntPtr.Zero;
+        borrow.Steed = null;
+        borrow.SteedPtr = IntPtr.Zero;
+        borrow.SteedInstanceId = 0;
+        borrow.Rates = default;
+        borrow.Cleaned = false;
+        var free = _freeBorrows ??= new Stack<Borrow>(BorrowPoolLimit);
+        if (free.Count < BorrowPoolLimit) free.Push(borrow);
     }
 
     /// <summary>技能入口的 __state：只固定本次 entry 的身份，不借用任何字段。</summary>
@@ -119,9 +142,14 @@ public static class PatchRide_InfiniteStamina
         => OnActionStateExit(__state, true);
 
     [HarmonyFinalizer]
-    private static Exception UpdateActionState_Finalizer(Exception __exception, Borrow __state)
+    private static Exception UpdateActionState_Finalizer(Exception __exception, ref Borrow __state)
     {
-        OnActionStateExit(__state, false);
+        Borrow borrow = __state;
+        __state = null;
+        OnActionStateExit(borrow, false);
+        // Only the finalizer can release __state. A reentrant call between postfix
+        // and finalizer must not rent the outer call's still-referenced receipt.
+        ReturnBorrow(borrow);
         return __exception;
     }
 
@@ -143,15 +171,13 @@ public static class PatchRide_InfiniteStamina
             try { instanceId = steed.gameObject.GetInstanceID(); }
             catch (Exception) { return; }
 
-            var borrow = new Borrow
-            {
-                Player = player,
-                PlayerPtr = player.Pointer,
-                Steed = steed,
-                SteedPtr = steed.Pointer,
-                SteedInstanceId = instanceId
-            };
+            var borrow = RentBorrow();
             state = borrow;
+            borrow.Player = player;
+            borrow.PlayerPtr = player.Pointer;
+            borrow.Steed = steed;
+            borrow.SteedPtr = steed.Pointer;
+            borrow.SteedInstanceId = instanceId;
 
             // 先读全、记全凭据（owned 一律在写 0 之前落账：setter 抛异常时结果未知，
             // 由归还时的 CAS 收尾），再写字段。
@@ -176,6 +202,7 @@ public static class PatchRide_InfiniteStamina
         {
             // 已记凭据的字段在这里归还；归还与日志自身都不外抛，原生体继续执行。
             RestoreRates(state);
+            ReturnBorrow(state);
             state = null;                 // 已归还：Postfix/Finalizer 不再介入
             LogErrorOnce("prefix failed", exception);
         }
