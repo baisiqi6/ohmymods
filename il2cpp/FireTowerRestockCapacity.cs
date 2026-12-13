@@ -24,13 +24,14 @@ internal static class FireTowerRestockCapacity
 {
     /// <summary>合法已满：所有安全弹药槽都在用，等消耗后再补。</summary>
     internal const string ReasonFull = "弹药已满，等待消耗";
+    internal const string ReasonRetired = "内侧旧火塔，已停补";
 
     /// <summary>fail-closed：owner/初始化/字段数据不可信，或塔当前不可用。</summary>
     internal const string ReasonNotReady = "弹药容量未就绪";
 
     /// <summary>
     /// 该目标此刻是否仍可安全购买一发（原生扣款与 OnPay 保持不变，本类只做门控）。
-    /// 可买时 <paramref name="reason"/> = null；已满 = <see cref="ReasonFull"/>；
+    /// 可买时 <paramref name="reason"/> = null；已满 = <see cref="ReasonFull"/>；旧内塔 = <see cref="ReasonRetired"/>；
     /// 其余（owner 不符 / 未初始化 / 非法数据 / 禁用销毁 / 读取异常）= <see cref="ReasonNotReady"/>。
     /// </summary>
     internal static bool CanPurchase(Payable target, out string reason)
@@ -50,6 +51,7 @@ internal static class FireTowerRestockCapacity
 
             IPayableComponentOwner owner = component._owner;
             if (owner == null || owner.Pointer != tower.Pointer) return false;
+            if (!tower.JobAvailable()) { reason = ReasonRetired; return false; }
 
             int max = tower._maxFireJars;
             var jars = tower._fakeFireJars;

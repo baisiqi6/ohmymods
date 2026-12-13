@@ -182,6 +182,9 @@ public class OilBarrel : UnityEngine.Component { }
 public class FireTower : UnityEngine.Component, IPayableComponentOwner
 {
     public int _side;
+    public bool JobOpen = true;
+    public bool ThrowJobAvailable;
+    public bool JobAvailable() => ThrowJobAvailable ? throw new InvalidOperationException("native job read") : JobOpen;
     IntPtr IPayableComponentOwner.Pointer => Pointer;
     private int _jars;
     public int JarReads;

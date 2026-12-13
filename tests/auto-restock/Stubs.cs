@@ -232,6 +232,8 @@ public class PayableShopBaker : PayableShop { }
 public interface IPayableComponentOwner { IntPtr Pointer { get; } }
 public class FireTower : Component, IPayableComponentOwner
 {
+    public bool JobOpen = true;
+    public bool JobAvailable() => JobOpen;
     public object _parentHeaderRef = new object(); public int _fireJarsActiveIndex = 1;
     public bool enabled = true;
     public IntPtr Pointer => gameObject?.Pointer ?? IntPtr.Zero;
@@ -469,6 +471,7 @@ namespace KingdomEnhancedMod
         internal static readonly int[] Native = new int[8];
         internal static readonly int[] Counts = new int[8];
         private static readonly int[] NativeLeft = new int[8], PublishedLeft = new int[8];
+        private static readonly bool[] Frontline = new bool[2], Retired = new bool[2];
         internal static readonly Dictionary<Payable,int> Local = new();
         internal static readonly List<Payable> Targets6 = new();
         internal static readonly List<Payable> Targets7 = new();
@@ -491,7 +494,8 @@ namespace KingdomEnhancedMod
             return target != null ? SideOf(target) : -1;
         }
         internal static bool HasSite(int role, int side)
-            => (role == 6 ? Targets6 : Targets7).Any(target => SideOf(target) == side);
+            => role == 7 ? Frontline[side] : Targets6.Any(target => SideOf(target) == side);
+        internal static bool HasRetiredSite(int role, int side) => role == 7 && Retired[side];
         internal static void RecordPurchase(int role, Payable payable)
         {
             Native[role]++;
@@ -502,7 +506,7 @@ namespace KingdomEnhancedMod
             GetPayablesCalls++;
             output.Clear(); // contract: clear/fill cached targets
             if(role == 6) output.AddRange(Targets6);
-            else if(role == 7) output.AddRange(Targets7);
+            else if(role == 7) output.AddRange(Targets7.OfType<PayableComponent>().Where(t => t.Owner.JobAvailable()));
         }
         internal static int Classify(Payable payable)
         {
@@ -527,6 +531,14 @@ namespace KingdomEnhancedMod
                 PublishedLeft[role] = NativeLeft[role];
                 moved = true;
             }
+            for (int side = 0; side < 2; side++)
+            {
+                bool frontline = Targets7.OfType<PayableComponent>().Any(t => SideOf(t) == side && t.Owner.JobAvailable());
+                bool retired = Targets7.OfType<PayableComponent>().Any(t => SideOf(t) == side && !t.Owner.JobAvailable());
+                if (frontline != Frontline[side] || retired != Retired[side]) moved = true;
+                Frontline[side] = frontline;
+                Retired[side] = retired;
+            }
             if(moved) _version++;
             return true;
         }
@@ -539,6 +551,7 @@ namespace KingdomEnhancedMod
         internal static void ResetAmmo()
         {
             Array.Clear(Native); Array.Clear(Counts); Array.Clear(NativeLeft); Array.Clear(PublishedLeft); Local.Clear();
+            Array.Clear(Frontline); Array.Clear(Retired);
             Targets6.Clear(); Targets7.Clear();
             Ready = true; Unavailable = false; RefreshResult = true; LastForce = false;
             RefreshCalls = ForceCalls = GetPayablesCalls = 0; _version = 0;

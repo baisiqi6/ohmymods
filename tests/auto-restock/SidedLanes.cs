@@ -188,6 +188,55 @@ internal static class SidedLanes
             e.Tick();
             Eq(Reserved, 1, "settings alone wake previously satisfied planner");
         });
+        Run("fire_tower_summary_distinguishes_retired_unbuilt_and_full", () =>
+        {
+            var e = NewEnv();
+            Role(7, true, 12);
+            e.Banker._stashedCoins = 20;
+            e.Tick();
+            Has(PatchEconomy_AutoRestock.GetSummary(7, 0), "左侧未建", "empty left wing");
+            Has(PatchEconomy_AutoRestock.GetSummary(7, 1), "右侧未建", "empty right wing");
+
+            var left = (PayableComponent)e.MakeAmmo(7, 2, 0);
+            left.transform.position = new Vector3(-10, 0, 0);
+            left.Owner.JobOpen = false;
+            var right = (PayableComponent)e.MakeAmmo(7, 2, 9);
+            SiegeAmmoCounts.SetCount(7, 9);
+            e.Tick();
+            Has(PatchEconomy_AutoRestock.GetSummary(7, 0), "左侧无前线火塔（仅剩旧内塔）", "left is retired");
+            Has(PatchEconomy_AutoRestock.GetSummary(7, 1), "弹药已满，等待消耗", "right is a full frontline tower");
+            Eq(Reserved, 0, "neither lane can purchase yet");
+
+            left.Owner.JobOpen = true;
+            e.Tick();
+            Eq(Reserved, 1, "reactivation alone wakes the planner");
+            Has(PatchEconomy_AutoRestock.GetSummary(7, 0), "采购 1", "left orders after reactivation");
+            Eq(Spend, 0, "no coins spent before the order is delivered");
+
+            right.Owner.JobOpen = false;
+            SiegeAmmoCounts.SetCount(7, 0);
+            e.Tick();
+            Has(PatchEconomy_AutoRestock.GetSummary(7, 1), "右侧无前线火塔（仅剩旧内塔）", "right is retired");
+        });
+        Run("fire_tower_retirement_cancels_purchase_with_another_same_wing_site", () =>
+        {
+            var e = NewEnv();
+            Role(7, true, 12);
+            e.Banker._stashedCoins = 20;
+            var inner = (PayableComponent)e.MakeAmmo(7, 1, 0);
+            var outer = (PayableComponent)e.MakeAmmo(7, 2, 0);
+            e.Tick();
+            Eq(Reserved, 1, "cheaper inner tower has an order while usable");
+
+            inner.Owner.JobOpen = false;
+            e.Frame(tax: false);
+            Eq(Reserved, 0, "live gate cancels order despite a usable tower on the same wing");
+            Eq(Spend, 0, "retired tower never debited the bank");
+            e.SetTime(2.1f);
+            Ok(PumpUntil(e, () => Spend == 1), "frontline tower receives the replacement order");
+            Eq(inner.TransactionCompleteCalls, 0, "retired tower received no jars");
+            Eq(outer.TransactionCompleteCalls, 1, "frontline tower received one jar");
+        });
         Run("berserkers_and_fire_towers_both_support_two_wings_and_missing_right", () =>
         {
             foreach (int role in new[] { 3, 7 })
