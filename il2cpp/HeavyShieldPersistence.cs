@@ -472,7 +472,7 @@ internal static class HeavyShieldPersistence
                     if (row != null && row.uniqueID == id) count++;
                 if (count != 1) { Freeze(s, recoverableCapture: true); return; }
             }
-            string raw = JsonUtility.ToJson(island, false);
+            string raw = IslandSaveJsonScope.GetOrSerialize(island.Pointer, () => JsonUtility.ToJson(island, false));
             string hash = HeavyShieldSnapshotFingerprint.Hash(s.Guid, s.Challenge, s.Land, raw);
             if (hash == null || !StageExactIsland(_global, s, scope, hash))
             { Freeze(s, recoverableCapture: true); return; }

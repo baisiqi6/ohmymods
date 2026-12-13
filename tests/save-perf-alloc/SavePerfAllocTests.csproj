@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <DefineConstants>KEM_HEAVY_SHIELD_SNAPSHOT_PURE_TESTS</DefineConstants>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- The linked production file calls the unsafe il2cpp_field_get_value(IntPtr, IntPtr, void*). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>$(NoWarn);CS0649;CS0169</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="../musketeer-native-save-pipeline/Stubs.cs" Link="Stubs.cs" />
+    <Compile Include="../heavy-shield-boundary/DisabledHeavyShieldApis.cs" />
+    <Compile Include="../../il2cpp/PatchPerf_CanonicalHashBuffer.cs" />
+    <Compile Include="../../il2cpp/HeroRecruitmentFingerprint.cs" />
+    <Compile Include="../../il2cpp/KnightIdentityArchive.cs" />
+    <Compile Include="../../il2cpp/Patch_HeavyShieldSnapshot.cs" />
+    <Compile Include="../../il2cpp/HeavyShieldSaveData.cs" />
+    <Compile Include="../../il2cpp/HeavyShieldQuota.cs" />
+    <Compile Include="../../il2cpp/Patch_HeavyShieldDurabilityMigration.cs" />
+    <Compile Include="../../il2cpp/MusketeerArchive.cs" />
+    <Compile Include="../../il2cpp/MusketeerIdentity.cs" />
+    <Compile Include="../../il2cpp/MusketeerPersistence.cs" />
+    <Compile Include="../../il2cpp/MusketeerNativeArchive.cs" />
+    <Compile Include="../../il2cpp/MusketeerPairedBackup.cs" />
+    <Compile Include="../../il2cpp/Patch_MusketeerNativeSave.cs" />
+    <Compile Include="../../il2cpp/Patch_MusketeerBoardingPolicy.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../il2cpp/Patch_MusketeerLegacyCompensation.cs" Link="Production/Patch_MusketeerLegacyCompensation.cs" />
+    <Compile Include="../musketeer-boundary/DisabledLegacyCompensationRuntime.cs" Link="Boundary/DisabledLegacyCompensationRuntime.cs" />
+  </ItemGroup>
+  <ItemGroup><Compile Include="../custom-shop-boundary/DisabledCustomShopStocks.cs" Link="Boundary/DisabledCustomShopStocks.cs" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../mount-island-gems/DisabledGemRewards.cs" Link="Boundary/DisabledGemRewards.cs" />
+  </ItemGroup>
+</Project>

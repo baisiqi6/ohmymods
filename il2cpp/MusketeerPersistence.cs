@@ -490,7 +490,7 @@ internal static class MusketeerPersistence
                             if (record != null && record.uniqueID == id) count++;
                     if (count != 1) { MusketeerIdentity.Log("save-row-missing", null); return; }
                 }
-                string json = JsonUtility.ToJson(Island, false);
+                string json = IslandSaveJsonScope.GetOrSerialize(Island.Pointer, () => JsonUtility.ToJson(Island, false));
                 if (string.IsNullOrEmpty(json)) { MusketeerIdentity.Log("save-json", null); return; }
                 string hash = MusketeerArchive.IslandHash(json, state.Epoch);
                 if (!CompleteLegacyRows(state, json, rows, out var complete, out string legacyFailure))

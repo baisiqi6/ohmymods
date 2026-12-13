@@ -1302,7 +1302,7 @@ internal static class HeroRecruitment
                 { Log("save-paid-owner-missing-id", null); return false; }
                 rows.Add(copy);
             }
-            string json = JsonUtility.ToJson(Island, false);
+            string json = IslandSaveJsonScope.GetOrSerialize(Island.Pointer, () => JsonUtility.ToJson(Island, false));
             if (string.IsNullOrEmpty(json)) return false;
             string hash;
             try { hash = HeroRecruitmentFingerprint.Hash(json, state.Epoch); }

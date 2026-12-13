@@ -1627,7 +1627,7 @@ namespace KingdomEnhancedMod
                 string json;
                 try
                 {
-                    json = JsonUtility.ToJson(island, false); // 完整岛 JSON，不是只 knight 列表
+                    json = IslandSaveJsonScope.GetOrSerialize(island.Pointer, () => JsonUtility.ToJson(island, false)); // 完整岛 JSON，不是只 knight 列表
                 }
                 catch (Exception e)
                 {
@@ -1753,7 +1753,7 @@ namespace KingdomEnhancedMod
                 string json;
                 try
                 {
-                    json = JsonUtility.ToJson(capture.Island, false); // 写入来源只能是本次 save 的整岛 JSON
+                    json = IslandSaveJsonScope.GetOrSerialize(capture.Island.Pointer, () => JsonUtility.ToJson(capture.Island, false)); // 写入来源只能是本次 save 的整岛 JSON
                 }
                 catch (Exception e)
                 {
@@ -1896,7 +1896,7 @@ namespace KingdomEnhancedMod
                 string json;
                 try
                 {
-                    json = JsonUtility.ToJson(island, false);
+                    json = IslandSaveJsonScope.GetOrSerialize(island.Pointer, () => JsonUtility.ToJson(island, false));
                 }
                 catch (Exception e)
                 {

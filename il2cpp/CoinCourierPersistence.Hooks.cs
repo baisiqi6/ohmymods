@@ -48,6 +48,9 @@ internal static partial class CoinCourierPersistence
     {
         internal sealed class Capture
         {
+#if IL2CPP
+            internal IslandSaveJsonScope.Scope JsonScope;
+#endif
             internal SaveScope Coin;
 #if !ANDROID
             internal PalacePaidCaptureToken Palace;
@@ -59,7 +62,11 @@ internal static partial class CoinCourierPersistence
         private static void Prefix(int __0, int __1, int __2, out Capture __state)
         {
             CancelPendingShopTransactions();
-            __state = new Capture { Heavy = HeavyShieldIntegration.BeginSave(__0, __1, __2) };
+            __state = new Capture();
+#if IL2CPP
+            __state.JsonScope = IslandSaveJsonScope.Enter();
+#endif
+            __state.Heavy = HeavyShieldIntegration.BeginSave(__0, __1, __2);
             __state.Coin = BeginIslandSave(__0, __1, __2);
 #if !ANDROID
             __state.Palace = PalacePaidResponsibility.BeginSourceCapture(__0, __1, __2);
@@ -100,26 +107,34 @@ internal static partial class CoinCourierPersistence
         private static Exception Finalizer(Exception __exception, Capture __state)
 #endif
         {
-#if !ANDROID
-            Exception palaceError = __exception;
+#if IL2CPP
             try
             {
 #endif
-            try
-            {
-                HeavyShieldIntegration.EndSave(__state?.Heavy, __exception == null);
-            }
-            finally
-            {
-                EndIslandSave(__state?.Coin, false);
-                SharedBankNative.EndSave(__state?.Bank, false);
-            }
 #if !ANDROID
-            }
-            catch (Exception error) { palaceError = error; throw; }
-            finally { PalacePaidResponsibility.EndSourceCapture(__state?.Palace, __runOriginal, palaceError); }
+                Exception palaceError = __exception;
+                try
+                {
 #endif
-            return __exception;
+                try
+                {
+                    HeavyShieldIntegration.EndSave(__state?.Heavy, __exception == null);
+                }
+                finally
+                {
+                    EndIslandSave(__state?.Coin, false);
+                    SharedBankNative.EndSave(__state?.Bank, false);
+                }
+#if !ANDROID
+                }
+                catch (Exception error) { palaceError = error; throw; }
+                finally { PalacePaidResponsibility.EndSourceCapture(__state?.Palace, __runOriginal, palaceError); }
+#endif
+                return __exception;
+#if IL2CPP
+            }
+            finally { IslandSaveJsonScope.Exit(__state?.JsonScope); }
+#endif
         }
     }
 

@@ -21,6 +21,7 @@ public static class ModConfig
     public static ConfigEntry<bool> Enabled;
     public static ConfigEntry<bool> Physics2DMultithreadingEnabled;
     public static ConfigEntry<bool> FrameWatchDetailedProbe;
+    public static ConfigEntry<bool> HeroArcherVisualDiagEnabled;
     public static ConfigEntry<bool> BottomlessPurseEnabled { get; private set; }
     public static ConfigEntry<int> NativeGemChestBonus;
     public static ConfigEntry<bool> InfiniteSteedStamina;
@@ -87,6 +88,8 @@ public static class ModConfig
             "Windows 2.5.x：启用 Box2D 多线程物理优化（大幅提升后期与夜战帧率）；关闭后即时恢复原版物理设置");
         FrameWatchDetailedProbe = config.Bind("Diagnostics", "FrameWatchDetailedProbe", false,
             "高级诊断：开启逐方法 FrameWatch 详细耗时/分配探针（默认关闭以节省约 0.5–1.0 ms/帧）");
+        HeroArcherVisualDiagEnabled = config.Bind("Diagnostics", "HeroArcherVisualDiagEnabled", false,
+            "高级诊断：开启英雄弓箭手视觉转场/动作访问/生命周期诊断日志（默认关闭以减少日志写盘）");
 
         BottomlessPurseEnabled = config.Bind("Economy", "BottomlessPurseEnabled", false,
             "所有世界：取消袋内金币与宝石自碰撞；关闭时恢复原版堆叠");

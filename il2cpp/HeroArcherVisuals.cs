@@ -323,7 +323,7 @@ internal static class HeroArcherVisuals
             if (!ApplyHeroPlane(state)) { Rollback(state); return; }
 
             // 有界生命周期诊断：与 detach 行配对，暴露「身份抖动静默重建」导致原生/自有交替的节奏。
-            LogLife("attach actor=" + goId + " life=" + life + " action=" + state.LastAction);
+            if (VisualDiagEnabled) LogLife("attach actor=" + goId + " life=" + life + " action=" + state.LastAction);
         }
         catch (Exception e)
         {
@@ -451,12 +451,15 @@ internal static class HeroArcherVisuals
             int goId = SafeGoId(archer);
             if (goId == 0 || !_visuals.TryGetValue(goId, out VisualState state)) return;
             if (!SameObject(state, archer)) return;
-            state.ShotPending = true;
             state.Leisure?.Cancel();
-            if (state.VisitAction != HeroArcherNativeAction.Unknown)
+            if (VisualDiagEnabled)
             {
-                state.VisitShotCount++;
-                if (state.LastClipTime > state.VisitShotCtMax) state.VisitShotCtMax = state.LastClipTime;
+                state.ShotPending = true;
+                if (state.VisitAction != HeroArcherNativeAction.Unknown)
+                {
+                    state.VisitShotCount++;
+                    if (state.LastClipTime > state.VisitShotCtMax) state.VisitShotCtMax = state.LastClipTime;
+                }
             }
             int frame = FrameCount();
             if (state.ReleaseActive && state.ReleaseStartFrame == frame) return;   // 同帧散射多发：不重启
@@ -693,7 +696,7 @@ internal static class HeroArcherVisuals
         state.ShotPending = false;
         state.VisitAction = HeroArcherNativeAction.Unknown;
         state.Ref = null;
-        LogLife("detach actor=" + goId + " reason=" + reason);
+        if (VisualDiagEnabled) LogLife("detach actor=" + goId + " reason=" + reason);
     }
 
     /// <summary>
@@ -1120,6 +1123,20 @@ internal static class HeroArcherVisuals
         ReportNativeEvent(state, in sample, frame, !nativeHidden, nativeForceOff, show, source);
     }
 
+    private static bool VisualDiagEnabled
+    {
+        get
+        {
+#if IL2CPP && !ANDROID && BIE
+            return ModConfig.HeroArcherVisualDiagEnabled?.Value == true;
+#elif ANDROID
+            return false;
+#else
+            return true; // Host fixtures assert diagnostic output.
+#endif
+        }
+    }
+
     /// <summary>
     /// 有界诊断（全局 ≤120 行；按 actor 的转场/可见性/原因变化记一行，非逐帧）：
     /// 时间/帧号/来源 phase/actor/life/native state hash/相位/clip 长度与 clip 时间/显示帧与原生帧/
@@ -1130,7 +1147,7 @@ internal static class HeroArcherVisuals
     private static void ReportNativeEvent(VisualState state, in HeroArcherNativePoseSample sample,
         int displayFrame, bool nativeVisible, bool nativeForceOff, bool heroVisible, string source)
     {
-        if (_events.Exhausted) return;
+        if (!VisualDiagEnabled || _events.Exhausted) return;
         HeroArcherNativeEventKey key = new HeroArcherNativeEventKey(
             state.GoId, state.Life, sample.StateHash, nativeVisible, heroVisible, state.LastFallback);
         if (!_events.Accept(in key)) return;
@@ -1201,6 +1218,7 @@ internal static class HeroArcherVisuals
     /// </summary>
     private static void TrackNativeVisit(VisualState state, float dt)
     {
+        if (!VisualDiagEnabled) return;
         HeroArcherNativeAction action = state.LastAction;
         bool entered = action != state.VisitAction;
         bool rolledBack = state.PrepareRestarted
@@ -1237,6 +1255,7 @@ internal static class HeroArcherVisuals
     /// </summary>
     private static void CloseVisit(VisualState state, HeroArcherNativeAction next)
     {
+        if (!VisualDiagEnabled) return;
         if (state.VisitAction == HeroArcherNativeAction.Unknown) return;
         HeroArcherNativeAction action = state.VisitAction;
         state.VisitAction = HeroArcherNativeAction.Unknown;
@@ -1306,7 +1325,7 @@ internal static class HeroArcherVisuals
     /// <summary>有界生命周期诊断（≤60 行/自 Clear 起）：attach/detach 配对暴露身份抖动导致的重建节奏。</summary>
     private static void LogLife(string message)
     {
-        if (_lifeLines >= LifeLogCapacity) return;
+        if (!VisualDiagEnabled || _lifeLines >= LifeLogCapacity) return;
         _lifeLines++;
         Log("[HeroArcherVisualLife] t=" + Now().ToString("F3") + " frame=" + FrameCount() + " " + message);
     }

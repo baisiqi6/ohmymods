@@ -1,7 +1,9 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 
@@ -105,80 +107,177 @@ internal static class MusketeerNativeArchive
         archiveBytes = null;
         unsupported = false;
         reason = null;
-        if (!ValidFile(file)) { reason = "file"; return false; }
-        if (nativeCompressed == null || nativeCompressed.Length == 0) { reason = "native"; return false; }
-        if (nativeCompressed.Length > MaxNativeCompressedBytes) { reason = "size"; return false; }
-        if (!TryDecompress(nativeCompressed, out byte[] decompressed, out reason)) return false;
-        if (decompressed.Length >= 3 && decompressed[0] == 0xEF && decompressed[1] == 0xBB && decompressed[2] == 0xBF)
+        if (!TryOpenNative(nativeCompressed, file, out byte[] decompressed, out int length, out reason)) return false;
+        try
         {
-            reason = "bom";
-            return false;
-        }
-        JsonDocument document;
-        try { document = JsonDocument.Parse(decompressed); }
-        catch (JsonException) { reason = "json"; return false; }
-        using (document)
-        {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) { reason = "root"; return false; }
-            var rootNames = new HashSet<string>(StringComparer.Ordinal);
-            JsonElement prefs = default;
-            bool hasPrefs = false;
-            foreach (var property in root.EnumerateObject())
-            {
-                if (!rootNames.Add(property.Name)) { reason = "root"; return false; }
-                if (property.Name == "prefs") { prefs = property.Value; hasPrefs = true; }
-            }
-            if (!hasPrefs) { reason = "prefs"; return false; }
-            if (prefs.ValueKind != JsonValueKind.Object) { reason = "prefs"; return false; }
-            var prefNames = new HashSet<string>(StringComparer.Ordinal);
-            JsonElement entries = default;
-            bool hasEntries = false;
-            foreach (var property in prefs.EnumerateObject())
-            {
-                if (!prefNames.Add(property.Name)) { reason = "prefs"; return false; }
-                if (property.Name == "srzEntries") { entries = property.Value; hasEntries = true; }
-            }
-            if (!hasEntries) { reason = "entries"; return false; }
-            if (entries.ValueKind != JsonValueKind.Array) { reason = "entries"; return false; }
-
-            // The payload must be the string value that actually persisted. A duplicated Musk row
-            // makes the source ambiguous and fails the whole extraction instead of picking one.
-            string payload = null;
-            int matches = 0;
-            foreach (var entry in entries.EnumerateArray())
-            {
-                if (entry.ValueKind != JsonValueKind.Object) { reason = "entry"; return false; }
-                string key = null, val = null;
-                var entryNames = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var property in entry.EnumerateObject())
-                {
-                    if (!entryNames.Add(property.Name)) { reason = "entry"; return false; }
-                    if (property.Name == "key")
-                    {
-                        if (property.Value.ValueKind != JsonValueKind.String) { reason = "entry"; return false; }
-                        key = property.Value.GetString();
-                    }
-                    else if (property.Name == "val")
-                    {
-                        if (property.Value.ValueKind != JsonValueKind.String) { reason = "entry"; return false; }
-                        val = property.Value.GetString();
-                    }
-                }
-                if (key == null || val == null) { reason = "entry"; return false; }
-                if (!string.Equals(key, Key, StringComparison.Ordinal)) continue;
-                if (++matches > 1) { reason = "native-key"; return false; }
-                payload = val;
-            }
-            if (matches == 0) { reason = "native-key-missing"; return false; }
-            if (!TryParseDocument(file, payload, out archive, out archiveBytes, out unsupported, out string documentReason))
-            {
-                reason = documentReason;
+            if (!TryScanDocument(decompressed.AsSpan(0, length), null, out string payload, out reason)
+                || !TryParseDocument(file, payload, out archive, out archiveBytes, out unsupported, out reason))
                 return false;
-            }
             raw = payload;
             return true;
         }
+        finally { ArrayPool<byte>.Shared.Return(decompressed); }
+    }
+
+    internal static bool TryOpenNative(byte[] nativeCompressed, string file, out byte[] rented, out int length, out string reason)
+    {
+        rented = null;
+        length = 0;
+        if (!ValidFile(file)) { reason = "file"; return false; }
+        if (nativeCompressed == null || nativeCompressed.Length == 0) { reason = "native"; return false; }
+        if (nativeCompressed.Length > MaxNativeCompressedBytes) { reason = "size"; return false; }
+        return TryDecompressPooled(nativeCompressed, out rented, out length, out reason);
+    }
+
+    // All offsets refer to the currently owned decompression buffer.
+    internal readonly struct JsonSlice
+    {
+        private readonly int _offset;
+        internal readonly int Length;
+
+        internal JsonSlice(ref Utf8JsonReader reader)
+        {
+            _offset = (int)reader.TokenStartIndex;
+            reader.Skip();
+            Length = (int)reader.BytesConsumed - _offset;
+        }
+
+        internal ReadOnlySpan<byte> Read(ReadOnlySpan<byte> json) => json.Slice(_offset, Length);
+    }
+
+    internal delegate void ScanCatalog(ref Utf8JsonReader reader, bool isChallenges);
+
+    internal static bool TryScanDocument(ReadOnlySpan<byte> json, ScanCatalog scanCatalog, out string raw, out string reason)
+    {
+        raw = null;
+        if (HasBom(json)) { reason = "bom"; return false; }
+        try
+        {
+            var reader = new Utf8JsonReader(json, CanonicalIslandJson.ReaderOptions);
+            if (!reader.Read()) throw new JsonException("empty json");
+            bool invalidRoot = reader.TokenType != JsonTokenType.StartObject;
+            string prefsReason = "prefs";
+            ExceptionDispatchInfo prefsError = null;
+            string payload = null;
+            if (invalidRoot) reader.Skip();
+            else
+            {
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+                {
+                    if (invalidRoot) { reader.Skip(); continue; }
+                    string name = reader.GetString();
+                    invalidRoot = !names.Add(name);
+                    reader.Read();
+                    if (invalidRoot) reader.Skip();
+                    else if (name == "prefs")
+                    {
+                        var start = reader;
+                        try { prefsReason = ReadPrefs(ref reader, out payload); }
+                        catch (InvalidOperationException e)
+                        {
+                            // An invalid Unicode string can fail during decoding. Finish the
+                            // enclosing object so root duplicates and syntax still win.
+                            prefsError = ExceptionDispatchInfo.Capture(e);
+                            reader = start;
+                            reader.Skip();
+                        }
+                    }
+                    else if (scanCatalog != null && (name is "campaigns" or "challenges"))
+                        scanCatalog(ref reader, name == "challenges");
+                    else reader.Skip();
+                }
+            }
+            if (reader.Read()) throw new JsonException("trailing json");
+            if (!invalidRoot) prefsError?.Throw();
+            reason = invalidRoot ? "root" : prefsReason;
+            if (reason != null) return false;
+            raw = payload;
+            return true;
+        }
+        catch (JsonException) { reason = "json"; return false; }
+        catch (InvalidOperationException)
+        {
+            try { CanonicalIslandJson.ValidateSyntax(json); }
+            catch (JsonException) { reason = "json"; return false; }
+            throw;
+        }
+    }
+
+    internal static bool HasBom(ReadOnlySpan<byte> json)
+        => json.Length >= 3 && json[0] == 0xEF && json[1] == 0xBB && json[2] == 0xBF;
+
+    private static string ReadPrefs(ref Utf8JsonReader reader, out string payload)
+    {
+        payload = null;
+        if (reader.TokenType != JsonTokenType.StartObject) { reader.Skip(); return "prefs"; }
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        bool duplicate = false;
+        string entriesReason = "entries";
+        ExceptionDispatchInfo entriesError = null;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (duplicate) { reader.Skip(); continue; }
+            string name = reader.GetString();
+            duplicate = !names.Add(name);
+            reader.Read();
+            if (!duplicate && name == "srzEntries")
+            {
+                var start = reader;
+                try { entriesReason = ReadEntries(ref reader, out payload); }
+                catch (InvalidOperationException e)
+                {
+                    entriesError = ExceptionDispatchInfo.Capture(e);
+                    reader = start;
+                    reader.Skip();
+                }
+            }
+            else reader.Skip();
+        }
+        if (duplicate) return "prefs";
+        entriesError?.Throw();
+        return entriesReason;
+    }
+
+    private static string ReadEntries(ref Utf8JsonReader reader, out string payload)
+    {
+        payload = null;
+        if (reader.TokenType != JsonTokenType.StartArray) { reader.Skip(); return "entries"; }
+        string failure = null;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (failure != null) { reader.Skip(); continue; }
+            if (reader.TokenType != JsonTokenType.StartObject)
+            {
+                reader.Skip();
+                failure = "entry";
+                continue;
+            }
+            names.Clear();
+            string key = null, val = null;
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+            {
+                if (failure != null) { reader.Skip(); continue; }
+                string name = reader.GetString();
+                if (!names.Add(name)) failure = "entry";
+                reader.Read();
+                if (failure == null && (name is "key" or "val"))
+                {
+                    if (reader.TokenType != JsonTokenType.String) failure = "entry";
+                    else if (name == "key") key = reader.GetString();
+                    else val = reader.GetString();
+                }
+                reader.Skip();
+            }
+            if (failure != null || key == null || val == null) failure = "entry";
+            else if (string.Equals(key, Key, StringComparison.Ordinal))
+            {
+                if (payload != null) failure = "native-key";
+                else payload = val;
+            }
+        }
+        return failure ?? (payload == null ? "native-key-missing" : null);
     }
 
     internal static bool TryParseDocument(string file, string raw, out MusketeerArchive archive, out byte[] archiveBytes, out bool unsupported, out string reason)
@@ -264,38 +363,62 @@ internal static class MusketeerNativeArchive
     // so truncated footers, appended garbage and ordinary concatenated payload corruption are
     // refused. This is integrity validation of the current native output; it does not claim
     // adversarial single-member boundary proofs.
-    private static bool TryDecompress(byte[] input, out byte[] output, out string reason)
+    internal static bool TryDecompressPooled(byte[] input, out byte[] rented, out int length, out string reason)
     {
-        output = null;
+        rented = null;
+        length = 0;
         reason = null;
-        if (input.Length < 18) { reason = "gzip"; return false; }
+        if (input == null || input.Length < 18) { reason = "gzip"; return false; }
+        if (input.Length > MaxNativeCompressedBytes) { reason = "size"; return false; }
         if (input[0] != 0x1F || input[1] != 0x8B || input[2] != 0x08 || (input[3] & 0xE0) != 0)
         {
             reason = "gzip-header";
             return false;
         }
+        byte[] plain = null, chunk = null;
         try
         {
+            int maxHint = Math.Min(MaxNativeDecompressedBytes, 32 * 1024 * 1024);
+            int minHint = Math.Min(maxHint, Math.Max(4096, input.Length * 2));
+            int hint = (int)Math.Clamp(ReadUInt32Le(input, input.Length - 4), (uint)minHint, (uint)maxHint);
+            plain = ArrayPool<byte>.Shared.Rent(hint);
+            const int ChunkLength = 81920;
+            chunk = ArrayPool<byte>.Shared.Rent(ChunkLength);
             using var compressed = new MemoryStream(input, writable: false);
-            using var gzip = new GZipStream(compressed, CompressionMode.Decompress);
-            using var plain = new MemoryStream();
-            byte[] chunk = new byte[81920];
             uint crc = 0xFFFFFFFFu;
             int total = 0;
-            int read;
-            while ((read = gzip.Read(chunk, 0, chunk.Length)) > 0)
+            using (var gzip = new GZipStream(compressed, CompressionMode.Decompress))
             {
-                total += read;
-                if (total > MaxNativeDecompressedBytes) { reason = "size"; return false; }
-                for (int i = 0; i < read; i++) crc = Crc32Table[(crc ^ chunk[i]) & 0xFF] ^ (crc >> 8);
-                plain.Write(chunk, 0, read);
+                int read;
+                while ((read = gzip.Read(chunk, 0, ChunkLength)) > 0)
+                {
+                    int required = total + read;
+                    if (required > MaxNativeDecompressedBytes) { reason = "size"; return false; }
+                    if (required > plain.Length)
+                    {
+                        byte[] larger = ArrayPool<byte>.Shared.Rent(Math.Max(required,
+                            Math.Min(plain.Length * 2, MaxNativeDecompressedBytes)));
+                        plain.AsSpan(0, total).CopyTo(larger);
+                        ArrayPool<byte>.Shared.Return(plain);
+                        plain = larger;
+                    }
+                    for (int i = 0; i < read; i++) crc = Crc32Table[(crc ^ chunk[i]) & 0xFF] ^ (crc >> 8);
+                    chunk.AsSpan(0, read).CopyTo(plain.AsSpan(total));
+                    total = required;
+                }
             }
-            crc = ~crc;
-            if (!ValidateTrailer(input, crc, (uint)total, out reason)) return false;
-            output = plain.ToArray();
+            if (!ValidateTrailer(input, ~crc, (uint)total, out reason)) return false;
+            rented = plain;
+            length = total;
+            plain = null;
             return true;
         }
         catch (Exception) { reason = "gzip"; return false; }
+        finally
+        {
+            if (plain != null) ArrayPool<byte>.Shared.Return(plain);
+            if (chunk != null) ArrayPool<byte>.Shared.Return(chunk);
+        }
     }
 
     // The CRC32/ISIZE computed from the actually decompressed bytes must equal the trailer
