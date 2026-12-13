@@ -9,12 +9,16 @@
     <RootNamespace>MountIslandSplitPolicyTests</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
     <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
     <!-- 直接编译链接实际生产文件（不镜像实现）。 -->
     <Compile Include="../../il2cpp/Patch_MountIslandSplitPolicy.cs" Link="Patch_MountIslandSplitPolicy.cs" />
-      <Compile Include="../../il2cpp/CrossWorldMountData.cs" Link="CrossWorldMountData.cs" />
+    <Compile Include="../../il2cpp/CrossWorldMountData.cs" Link="CrossWorldMountData.cs" />
     <Compile Include="../../il2cpp/ExtensionIslandPlan.cs" Link="ExtensionIslandPlan.cs" />
+    <Compile Include="../../il2cpp/Patch_MountIslandFreshEvidence.cs" Link="Patch_MountIslandFreshEvidence.cs" />
+    <Compile Include="../../il2cpp/MountIslandTransitionHistory.cs" Link="MountIslandTransitionHistory.cs" />
+    <Compile Include="../../il2cpp/Patch_MountIslandAvailabilityPolicy.cs" Link="Patch_MountIslandAvailabilityPolicy.cs" />
   </ItemGroup>
 </Project>

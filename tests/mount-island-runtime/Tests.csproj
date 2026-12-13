@@ -7,6 +7,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AssemblyName>MountIslandProposalTests</AssemblyName>
     <RootNamespace>KingdomEnhancedMod.Tests</RootNamespace>
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../il2cpp/Patch_MountIslandSplitPolicy.cs" />
@@ -14,6 +15,8 @@
     <Compile Include="../../il2cpp/ExtensionIslandPlan.cs" />
     <Compile Include="../../il2cpp/Patch_MountIslandFilePropsRefresh.cs" />
     <Compile Include="../../il2cpp/Patch_MountIslandAvailabilityPolicy.cs" />
+    <Compile Include="../../il2cpp/Patch_MountIslandFreshEvidence.cs" />
+    <Compile Include="../../il2cpp/MountIslandTransitionHistory.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
 </Project>

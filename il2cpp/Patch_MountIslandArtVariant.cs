@@ -4,14 +4,14 @@ using UnityEngine;
 namespace KingdomEnhancedMod
 {
     /// <summary>
-    /// Cold preparation data for the two registered paper-map islands. World generation and
-    /// save identities do not depend on this art. Both final canvases remain 228x84.
+    /// Cold preparation data for the three registered paper-map islands. World generation and
+    /// save identities do not depend on this art. All final canvases remain 228x84.
     /// </summary>
     internal static class MapExtensionIslandArtVariant
     {
         private const int CanvasWidth = 228;
         private const int CanvasHeight = 84;
-        // Both reviewed source images have fewer than 1.6M pixels. Bound the allocations made
+        // The reviewed source images have fewer than 1.6M pixels. Bound the allocations made
         // by the existing component-label/queue preparation before its int multiplication.
         private const long MaxSourcePixels = 4L * 1024 * 1024;
         private const int PlacementInset = 2;
@@ -19,24 +19,38 @@ namespace KingdomEnhancedMod
 
         // Authored B frontier in final prepared pixels: x from left, y from top. Independently
         // reviewed against the v3 plateau/front-cliff boundary; never classify cliffs by luma.
-        private static readonly int[] CutX =
+        private static readonly int[] CrescentCutX =
         {
             0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112,
             120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 228
         };
-        private static readonly int[] CutY =
+        private static readonly int[] CrescentCutY =
         {
             45, 49, 55, 55, 53, 55, 57, 60, 61, 63, 62, 55, 48, 45, 43,
             42, 43, 44, 46, 48, 53, 56, 60, 63, 63, 58, 55, 48, 43, 43
         };
+        // Authored C frontier in the same prepared-pixel coordinates as Crescent.
+        private static readonly int[] EgyptCutX =
+        {
+            0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112,
+            120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 228
+        };
+        private static readonly int[] EgyptCutY =
+        {
+            31, 32, 42, 51, 50, 44, 35, 37, 35, 46, 49, 54, 62, 64, 65,
+            64, 62, 56, 54, 54, 56, 61, 60, 59, 52, 52, 47, 38, 33, 32
+        };
         private static readonly MapIconAnchorSet CrescentAnchors = BuildCrescentAnchors();
+        private static readonly MapIconAnchorSet EgyptAnchors = BuildEgyptAnchors();
 
-        internal static bool IsSupported(int physicalLand) => physicalLand == 11 || physicalLand == 13;
+        internal static bool IsSupported(int physicalLand)
+            => physicalLand == 11 || physicalLand == 13 || physicalLand == 14;
 
         internal static string ResourceNameFor(int physicalLand)
         {
             if (physicalLand == 11) return "KingdomEnhancedMod.KEM_MapExtensionIsland.png";
             if (physicalLand == 13) return "KingdomEnhancedMod.KEM_MapExtensionIslandCrescent.png";
+            if (physicalLand == 14) return "KingdomEnhancedMod.KEM_MapExtensionIslandEgypt.png";
             return null;
         }
 
@@ -47,17 +61,24 @@ namespace KingdomEnhancedMod
             long pixels = (long)width * height;
             if (pixels > MaxSourcePixels || pixels != source.LongLength) return null;
 
-            bool primary = physicalLand == 11;
-            var prep = MapExtensionIslandArt.BuildPrep(source, width, height, primary ? 224 : 222);
-            if (primary) return HasFrame(prep, CanvasWidth, CanvasHeight) ? prep : null;
+            bool crescent = physicalLand == 13;
+            var prep = MapExtensionIslandArt.BuildPrep(source, width, height, crescent ? 222 : 224);
+            if (!crescent)
+            {
+                if (!HasFrame(prep, CanvasWidth, CanvasHeight)) return null;
+                if (physicalLand == 14)
+                {
+                    prep.PlacementMask = BuildEgyptPlacementMask(prep.Mask);
+                    prep.PlacementPixels = CountPlacementPixels(prep.PlacementMask);
+                }
+                return prep;
+            }
             if (!HasFrame(prep, 226, 82)) return null;
 
             // B uses the original single-scale nearest preparation, then one transparent pixel
             // on every side. No resampling, stretch or change to the shared UI frame/aspect.
             var mask = Pad(prep.Mask, prep.Width, prep.Height);
-            bool[] placement = BuildCrescentPlacementMask(mask);
-            int placementPixels = 0;
-            for (int i = 0; i < placement.Length; i++) if (placement[i]) placementPixels++;
+            bool[] placement = BuildPlacementMask(mask, CrescentCutX, CrescentCutY, excludeWestCliff: true);
             return new MapExtensionIslandArt.ShorePrep
             {
                 SrcWidth = prep.SrcWidth, SrcHeight = prep.SrcHeight,
@@ -67,7 +88,7 @@ namespace KingdomEnhancedMod
                 Width = CanvasWidth, Height = CanvasHeight,
                 Shore = Pad(prep.Shore, prep.Width, prep.Height),
                 Outline = Pad(prep.Outline, prep.Width, prep.Height),
-                Mask = mask, PlacementMask = placement, PlacementPixels = placementPixels,
+                Mask = mask, PlacementMask = placement, PlacementPixels = CountPlacementPixels(placement),
                 IslandPixels = prep.IslandPixels, ComponentCount = prep.ComponentCount,
                 GrayMin = prep.GrayMin, GrayMax = prep.GrayMax, LevelsUsed = prep.LevelsUsed
             };
@@ -76,7 +97,12 @@ namespace KingdomEnhancedMod
         // Null means the entire legacy A profile. Unknown lands must be rejected by the caller
         // before planning; a null profile alone is not authority to handle another island.
         internal static MapIconAnchorSet AnchorsFor(int physicalLand)
-            => physicalLand == 13 ? CrescentAnchors : null;
+            => physicalLand switch
+            {
+                13 => CrescentAnchors,
+                14 => EgyptAnchors,
+                _ => null
+            };
 
         private static bool HasFrame(MapExtensionIslandArt.ShorePrep prep, int width, int height)
         {
@@ -95,16 +121,27 @@ namespace KingdomEnhancedMod
             return result;
         }
 
-        private static float CutAt(int x)
+        private static float CutAt(int x, int[] cutX, int[] cutY)
         {
-            for (int i = 1; i < CutX.Length; i++)
-                if (x <= CutX[i])
-                    return CutY[i - 1] + (CutY[i] - CutY[i - 1]) * (x - CutX[i - 1]) /
-                        (float)(CutX[i] - CutX[i - 1]);
-            return CutY[CutY.Length - 1];
+            for (int i = 1; i < cutX.Length; i++)
+                if (x <= cutX[i])
+                    return cutY[i - 1] + (cutY[i] - cutY[i - 1]) * (x - cutX[i - 1]) /
+                        (float)(cutX[i] - cutX[i - 1]);
+            return cutY[cutY.Length - 1];
         }
 
-        private static bool[] BuildCrescentPlacementMask(bool[] alpha)
+        private static bool[] BuildEgyptPlacementMask(bool[] alpha)
+            => BuildPlacementMask(alpha, EgyptCutX, EgyptCutY, excludeWestCliff: false);
+
+        private static int CountPlacementPixels(bool[] placement)
+        {
+            int count = 0;
+            for (int i = 0; i < placement.Length; i++)
+                if (placement[i]) count++;
+            return count;
+        }
+
+        private static bool[] BuildPlacementMask(bool[] alpha, int[] cutX, int[] cutY, bool excludeWestCliff)
         {
             var top = new bool[CanvasWidth * CanvasHeight];
             for (int y = 0; y < CanvasHeight; y++)
@@ -114,9 +151,9 @@ namespace KingdomEnhancedMod
                 {
                     // The west concave coast includes a vertical cliff inside the alpha. Its
                     // explicit exclusion is necessary in addition to the front-edge frontier.
-                    bool westCliff = x >= 29 && x <= 34 && topDown >= 28 && topDown <= 43;
+                    bool westCliff = excludeWestCliff && x >= 29 && x <= 34 && topDown >= 28 && topDown <= 43;
                     top[y * CanvasWidth + x] = alpha[y * CanvasWidth + x] &&
-                        topDown <= CutAt(x) + CutTolerance && !westCliff;
+                        topDown <= CutAt(x, cutX, cutY) + CutTolerance && !westCliff;
                 }
             }
             var eroded = new bool[top.Length];
@@ -159,6 +196,16 @@ namespace KingdomEnhancedMod
             // every legacy secondary value, including NaN-disabled passes and MaxItems18.
             return new MapIconAnchorSet(x, y, MapExtensionIslandLayout.FallbackAnchorX,
                 MapExtensionIslandLayout.FallbackAnchorY);
+        }
+
+        private static MapIconAnchorSet BuildEgyptAnchors()
+        {
+            var preferredY = (float[])MapExtensionIslandLayout.PreferredAnchorY.Clone();
+            var fallbackY = (float[])MapExtensionIslandLayout.FallbackAnchorY.Clone();
+            preferredY[8] = 0.6904762f;
+            fallbackY[6] = 0.6666667f;
+            return new MapIconAnchorSet(MapExtensionIslandLayout.PreferredAnchorX, preferredY,
+                MapExtensionIslandLayout.FallbackAnchorX, fallbackY);
         }
     }
 }

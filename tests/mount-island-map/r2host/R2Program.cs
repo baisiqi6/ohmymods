@@ -202,6 +202,7 @@ namespace MountIslandMapR2Host
             ReleaseFaultMatrix();
             PendingRollbackLifecycle();
             DictSwapIdentity();
+            TertiaryLookupLifecycle();
             RepeatedClearNoExtraWrites();
             CommitGuardReentry();
             AppendPoisonAuthority();
@@ -449,7 +450,7 @@ namespace MountIslandMapR2Host
             // b) 正常 remove fresh（had=false，current=10==lastOwned）→ 键删。
             ResetState();
             menu = NewMenu(0x301, 0xC2);
-            gen = CapturedGeneration(menu);   // 空字典 capture：两键 absent
+            gen = CapturedGeneration(menu);   // 空字典 capture：三键 absent
             d = gen.LookupDict;
             d.Seed(landA, 10);   // 模拟 append 写入后释放
             clean = ReleaseLookup(gen, "native-clear");
@@ -554,6 +555,26 @@ namespace MountIslandMapR2Host
             Program.Check(clean && !d.RawContains(landA) && !d.RawContains(landB) && _poisonedMenu == null,
                 "P2a append-rollback restores both keys (no residue)");
 
+            // A and B have already been appended when the last dictionary write fails.
+            ResetState();
+            menu = NewMenu(0x404, 0xD5);
+            gen = CapturedGeneration(menu);
+            d = gen.LookupDict;
+            int landC = ExtensionIslandMapPlan.TertiaryPhysical;
+            d.Faults.WriteThrowKeys.Add(landC);
+            try
+            {
+                writePhase = FixLookupOnDict(d, true, true);
+            }
+            catch (Exception)
+            {
+                writePhase = false;
+            }
+            Program.Check(!writePhase && d.RawContains(landA) && d.RawContains(landB) && !d.RawContains(landC),
+                "C write failure leaves the first two keys in the pending transaction");
+            Program.Check(ReleaseLookup(gen, "append-rollback") && !d.RawContains(landA)
+                && !d.RawContains(landB) && !d.RawContains(landC), "C write failure rolls back A and B");
+
             // b) rollback remove 静默忽略 → clean=false + poison + 账目保留；下次 lifecycle 归还。
             ResetState();
             menu = NewMenu(0x401, 0xD2);
@@ -625,6 +646,28 @@ namespace MountIslandMapR2Host
         }
 
         // ---------------------------------------------------------------- 重复 Clear 零写
+
+        private static void TertiaryLookupLifecycle()
+        {
+            ResetState();
+            var menu = NewMenu(0x601, 0xF2);
+            const int c = ExtensionIslandMapPlan.TertiaryPhysical;
+            var gen = CapturedGeneration(menu);
+            var d = gen.LookupDict;
+            d.Seed(12, 9);
+            Program.Check(gen.LookupPriors.Count == 3 &&
+                gen.LastOwnedLookup[2] == ExtensionIslandMapPlan.TertiaryUi,
+                "C captured in the three-key ledger");
+            Program.Check(FixLookupOnDict(d, true, true) && d.RawGet(11) == 10 &&
+                d.RawGet(13) == 11 && d.RawGet(c) == 12, "append writes all three mappings");
+            DegradeLookupForRevoke(gen, RegFor(menu, c));
+            Program.Check(d.RawGet(c) == 9 &&
+                gen.LastOwnedLookup[2] == 9 && d.RawGet(11) == 10 && d.RawGet(13) == 11,
+                "C revocation records its own fallback and preserves siblings");
+            Program.Check(ReleaseLookup(gen, "native-clear") &&
+                !d.RawContains(11) && !d.RawContains(13) && !d.RawContains(c) && d.RawGet(12) == 9,
+                "cleanup returns all three keys and preserves palace 12");
+        }
 
         private static void RepeatedClearNoExtraWrites()
         {

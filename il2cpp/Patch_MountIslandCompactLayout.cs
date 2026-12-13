@@ -4,7 +4,7 @@ namespace KingdomEnhancedMod
 {
     /// <summary>
     /// Overview-only geometry: fit the complete native graphic union above one compact row of
-    /// two extension shores. State graphics retain their measured size and root-relative offset.
+    /// extension shores. State graphics retain their measured size and root-relative offset.
     /// No Unity, hooks, allocations, native state changes, or periodic corrections.
     /// </summary>
     internal static class MountIslandCompactLayout
@@ -34,7 +34,33 @@ namespace KingdomEnhancedMod
             out MountIslandFrame upper, out MountIslandFrame band,
             out MountIslandFrame primary, out MountIslandFrame secondary, out float scale)
         {
-            upper = band = primary = secondary = default;
+            primary = secondary = default;
+            Span<MountIslandFrame> slots = stackalloc MountIslandFrame[2];
+            if (!TryPlanRow(visible, buttonBand, nativeUnion, baseWidth, baseHeight, hasFixedState,
+                fixedStateUnion, out upper, out band, slots, out scale)) return false;
+            primary = slots[0];
+            secondary = slots[1];
+            return true;
+        }
+
+        internal static bool TryPlanRow(in MountIslandFrame visible, float buttonBand,
+            in MountIslandFrame nativeUnion, float baseWidth, float baseHeight,
+            bool hasFixedState, in MountIslandFrame fixedStateUnion, int count,
+            out MountIslandFrame upper, out MountIslandFrame band, MountIslandFrame[] slots, out float scale)
+        {
+            upper = band = default;
+            scale = 0f;
+            return count >= 1 && slots != null && slots.Length >= count
+                && TryPlanRow(visible, buttonBand, nativeUnion, baseWidth, baseHeight, hasFixedState,
+                    fixedStateUnion, out upper, out band, slots.AsSpan(0, count), out scale);
+        }
+
+        private static bool TryPlanRow(in MountIslandFrame visible, float buttonBand,
+            in MountIslandFrame nativeUnion, float baseWidth, float baseHeight,
+            bool hasFixedState, in MountIslandFrame fixedStateUnion,
+            out MountIslandFrame upper, out MountIslandFrame band, Span<MountIslandFrame> slots, out float scale)
+        {
+            upper = band = default;
             scale = 0f;
             if (!TryBounds(visible, out Bounds v) || !TryBounds(nativeUnion, out Bounds n)
                 || !Finite(buttonBand) || buttonBand < 0f
@@ -56,16 +82,16 @@ namespace KingdomEnhancedMod
             if (!(usable.Width > 0.0) || !(usable.Height > 0.0)) return false;
 
             // Each constraint grows monotonically with scale, including the union with fixed state.
-            if (!Fits(0.0, usable, n, baseWidth, baseHeight, hasFixedState, state)) return false;
+            if (!Fits(0.0, usable, n, baseWidth, baseHeight, hasFixedState, state, slots.Length)) return false;
             double low = 0.0;
-            if (Fits(1.0, usable, n, baseWidth, baseHeight, hasFixedState, state)) low = 1.0;
+            if (Fits(1.0, usable, n, baseWidth, baseHeight, hasFixedState, state, slots.Length)) low = 1.0;
             else
             {
                 double high = 1.0;
                 for (int i = 0; i < SearchSteps; i++)
                 {
                     double mid = (low + high) * 0.5;
-                    if (Fits(mid, usable, n, baseWidth, baseHeight, hasFixedState, state)) low = mid;
+                    if (Fits(mid, usable, n, baseWidth, baseHeight, hasFixedState, state, slots.Length)) low = mid;
                     else high = mid;
                 }
             }
@@ -74,7 +100,7 @@ namespace KingdomEnhancedMod
             float candidateScale = (float)low;
             if (candidateScale > low) candidateScale = MathF.BitDecrement(candidateScale);
             if (!(candidateScale > 0f) || !Fits(candidateScale, usable, n, baseWidth,
-                baseHeight, hasFixedState, state)) return false;
+                baseHeight, hasFixedState, state, slots.Length)) return false;
 
             Bounds envelope = RowEnvelope(candidateScale, baseWidth, baseHeight, hasFixedState, state);
             double nativeHeight = n.Height * candidateScale;
@@ -87,10 +113,8 @@ namespace KingdomEnhancedMod
             double rowY1 = rowY0 + reserve;
             double upperY0 = rowY1 + NativeGap;
             double upperY1 = slack == 0.0 ? usable.Y1 : Math.Min(usable.Y1, upperY0 + nativeHeight + upperSlack);
-            double groupWidth = 2.0 * envelope.Width + PairGap;
-            double left = usable.Cx - groupWidth * 0.5;
-            double firstCx = left - envelope.X0;
-            double secondCx = firstCx + envelope.Width + PairGap;
+            double groupWidth = slots.Length * envelope.Width + (slots.Length - 1) * PairGap;
+            double firstCx = (usable.Cx - groupWidth * 0.5) - envelope.X0;
             double rootCy = rowY0 + RowMargin - envelope.Y0;
             double halfWidth = baseWidth * (double)candidateScale * 0.5;
             double halfHeight = baseHeight * (double)candidateScale * 0.5;
@@ -102,18 +126,22 @@ namespace KingdomEnhancedMod
             float bandY0 = Math.Max(FloatAtLeast(usable.Y0), FloatAtMost(rowY0));
             float bandY1 = FloatAtMost((double)topY0 - NativeGap);
             if (!TryFrame(x0, bandY0, x1, bandY1, out var row)
-                || !TryFrame(x0, topY0, x1, topY1, out var top)
-                || !TryFrame(firstCx - halfWidth, rootCy - halfHeight,
-                    firstCx + halfWidth, rootCy + halfHeight, out var first)
-                || !TryFrame(secondCx - halfWidth, rootCy - halfHeight,
-                    secondCx + halfWidth, rootCy + halfHeight, out var second)
-                || !Verify(usable, nativeUnion, top, row, first, second, candidateScale,
-                    hasFixedState, fixedStateUnion)) return false;
+                || !TryFrame(x0, topY0, x1, topY1, out var top)) return false;
+
+            for (int i = 0; i < slots.Length; i++)
+            {
+                // Preserve the original operation order for the legacy right-hand frame.
+                double cx = slots.Length == 2 && i == 1
+                    ? firstCx + envelope.Width + PairGap
+                    : firstCx + i * (envelope.Width + PairGap);
+                if (!TryFrame(cx - halfWidth, rootCy - halfHeight,
+                    cx + halfWidth, rootCy + halfHeight, out slots[i])) return false;
+            }
+            if (!Verify(usable, nativeUnion, top, row, slots, candidateScale,
+                hasFixedState, fixedStateUnion)) return false;
 
             upper = top;
             band = row;
-            primary = first;
-            secondary = second;
             scale = candidateScale;
             return true;
         }
@@ -154,35 +182,42 @@ namespace KingdomEnhancedMod
         }
 
         private static bool Fits(double scale, in Bounds usable, in Bounds native,
-            float width, float height, bool hasState, in Bounds state)
+            float width, float height, bool hasState, in Bounds state, int count)
         {
             Bounds e = RowEnvelope(scale, width, height, hasState, state);
             return native.Width * scale <= usable.Width
-                && 2.0 * e.Width + PairGap + 2.0 * RowMargin <= usable.Width
+                && count * e.Width + (count - 1) * PairGap + 2.0 * RowMargin <= usable.Width
                 && native.Height * scale + NativeGap + e.Height + 2.0 * RowMargin <= usable.Height;
         }
 
         private static bool Verify(in Bounds usable, in MountIslandFrame nativeUnion,
-            in MountIslandFrame upper, in MountIslandFrame band, in MountIslandFrame primary,
-            in MountIslandFrame secondary, float scale, bool hasState, in MountIslandFrame state)
+            in MountIslandFrame upper, in MountIslandFrame band, ReadOnlySpan<MountIslandFrame> slots,
+            float scale, bool hasState, in MountIslandFrame state)
         {
             if (!TryBounds(upper, out Bounds u) || !TryBounds(band, out Bounds b)
-                || !TryBounds(primary, out Bounds p) || !TryBounds(secondary, out Bounds s)
                 || !Inside(u, usable) || !Inside(b, usable)
                 || !TryTransformFrame(nativeUnion, upper, scale, nativeUnion, out var nativeTransformed)
-                || !TryBounds(nativeTransformed, out Bounds nt) || !Inside(nt, u)) return false;
-            Bounds pe = OutputEnvelope(p, hasState, state), se = OutputEnvelope(s, hasState, state);
-            return Inside(pe, b) && Inside(se, b)
-                && pe.X0 >= b.X0 + RowMargin - GapTolerance
-                && se.X1 <= b.X1 - RowMargin + GapTolerance
-                && pe.Y0 >= b.Y0 + RowMargin - GapTolerance
-                && pe.Y1 <= b.Y1 - RowMargin + GapTolerance
-                && se.X0 - pe.X1 >= PairGap - GapTolerance
-                && u.Y0 - b.Y1 >= NativeGap - GapTolerance
-                && Math.Abs((b.Y0 + u.Y1) * 0.5 - usable.Cy) <= GapTolerance
-                && Math.Abs((pe.X0 + se.X1) * 0.5 - usable.Cx) <= GapTolerance
-                && Math.Abs(p.Width - s.Width) <= GapTolerance
-                && Math.Abs(p.Height - s.Height) <= GapTolerance;
+                || !TryBounds(nativeTransformed, out Bounds nt) || !Inside(nt, u)
+                || u.Y0 - b.Y1 < NativeGap - GapTolerance
+                || Math.Abs((b.Y0 + u.Y1) * 0.5 - usable.Cy) > GapTolerance) return false;
+
+            double firstX0 = 0.0, previousX1 = 0.0;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (!TryBounds(slots[i], out Bounds shore)) return false;
+                Bounds envelope = OutputEnvelope(shore, hasState, state);
+                if (!Inside(envelope, b)
+                    || envelope.X0 < b.X0 + RowMargin - GapTolerance
+                    || envelope.X1 > b.X1 - RowMargin + GapTolerance
+                    || envelope.Y0 < b.Y0 + RowMargin - GapTolerance
+                    || envelope.Y1 > b.Y1 - RowMargin + GapTolerance
+                    || (i > 0 && envelope.X0 - previousX1 < PairGap - GapTolerance)
+                    || Math.Abs(shore.Width - ((double)slots[0].X1 - slots[0].X0)) > GapTolerance
+                    || Math.Abs(shore.Height - ((double)slots[0].Y1 - slots[0].Y0)) > GapTolerance) return false;
+                if (i == 0) firstX0 = envelope.X0;
+                previousX1 = envelope.X1;
+            }
+            return Math.Abs((firstX0 + previousX1) * 0.5 - usable.Cx) <= GapTolerance;
         }
 
         private static Bounds OutputEnvelope(in Bounds shore, bool hasState, in MountIslandFrame state)

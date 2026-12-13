@@ -8,23 +8,23 @@ using UnityEngine.UI;
 namespace KingdomEnhancedMod
 {
     /// <summary>
-    /// 扩展希腊岛的实例登记／UI-native 编号／Confirm 导航（travel-worker，issue-200 双岛）。
+    /// 扩展希腊岛的实例登记／UI-native 编号／Confirm 导航（Issue #556 三岛）。
     ///
-    /// 边界（native-travel CONTRACT + integration-contract + review-lifecycle-followup + 双岛契约）：
-    /// - 两不可变 tuple：A physical11/UI10、B physical13/UI11（来源 MountIslandSplitPolicy，不复制数值）。
-    /// - 只操作当前 Greek <see cref="MapTimelineMenuGreece"/> 实例：追加详情 lands[10]/lands[11]、
-    ///   mainMap._lands[10..11]、_mainMapLands[10..11]（exact 配对），并 append 实例字典 11→10、13→11。
+    /// 边界（native-travel CONTRACT + integration-contract + review-lifecycle-followup）：
+    /// - 三个不可变 tuple：A physical11/UI10、B physical13/UI11、C physical14/UI12（来源 MountIslandSplitPolicy，不复制数值）。
+    /// - 只操作当前 Greek <see cref="MapTimelineMenuGreece"/> 实例：追加详情 lands[10..12]、
+    ///   mainMap._lands[10..12]、_mainMapLands[10..12]（exact 配对），并 append 实例字典 11→10、13→11、14→12。
     ///   共享 CampaignData/模板数组/资产一律不写；原 0..9 与 10→UI9 完全不动。
-    /// - 登记有效性 = 该 tuple 实例活着 + 三套数组槽位（固定 12，前 10 exact 引用）+ **当前 menu._mainMap 身份**
+    /// - 登记有效性 = 该 tuple 实例活着 + 三套数组槽位（固定 13，前 10 exact 引用）+ **当前 menu._mainMap 身份**
     ///   + 当前 campaign；任一失效即对该 tuple 撤销（隐藏/销毁自有节点、解除数组槽位与 UI selection、
     ///   字典降级 9——该 9 记为本代 last-owned 账目值），并移入 tombstone（按 menu+UI 拒绝身份）
     ///   直到原生 ClearLands/菜单销毁真清理；整代清理按 first-capture prior CAS 归还字典
     ///   （原存在恢复原值/原无键删除），不留降级 9 残渣（自身降级 9 残留导致重登记被拒是已修缺陷）。
     ///   shore/detail 租约按 land 绑定与归还）；menu 代次另有聚合 token 供旧 caller 兼容。
     ///   per-land 释放只 ReleaseOwner(该 tuple token)，绝不误释放兄弟岛。
-    /// - B 不可用（未宣布/未就绪/未访问）只隐藏该 slot 节点并禁 travel；数组槽位与字典 13→11 仍存在，
+    /// - 岛屿不可用（未宣布/未就绪/未访问）只隐藏该 slot 节点并禁 travel；数组槽位与字典映射仍存在，
     ///   读取未知一律禁 travel，绝不回落 native Top。
-    /// - UILand.UpdateLand 前缀只对登记实例把其 UI 值（10/11）映射到 tuple physical：船标与全部
+    /// - UILand.UpdateLand 前缀只对登记实例把其 UI 值（10/11/12）映射到 tuple physical：船标与全部
     ///   动态/静态图标都按 physical 读取；旧历史 reign 缺 landData 时原生按越界即缺失处理。
     /// - Confirm 只替换登记 tuple 的两阶段分支；旅行门 = 该 land 的当前普通 Greek owner +
     ///   IsAvailableForCurrentCampaign(land) && EnsureReady(land) + 可用性快照（fail-closed）。
@@ -36,7 +36,7 @@ namespace KingdomEnhancedMod
         private const string LogPrefix = "[ExtensionIslandMap] ";
         private const int MaxTombstones = 8;
 
-        /// <summary>单个扩展岛 tuple 的登记（A=11/UI10、B=13/UI11 各一份）。</summary>
+        /// <summary>单个扩展岛 tuple 的登记（A=11/UI10、B=13/UI11、C=14/UI12 各一份）。</summary>
         private sealed class Registration
         {
             internal MapTimelineMenuGreece Menu;
@@ -49,7 +49,7 @@ namespace KingdomEnhancedMod
             internal IntPtr CampaignPointer;
             internal int UiIndex;
             internal int PhysicalLand;
-            /// <summary>visible/travel 授权（B 未证时为 false；节点隐藏但槽位/字典保留）。</summary>
+            /// <summary>visible/travel 授权（未获授权时为 false；节点隐藏但槽位/字典保留）。</summary>
             internal bool Available;
             /// <summary>该 tuple 的 world/总览 shore 资约 token（每次成功登记 new 实例 = 新代际）。</summary>
             internal object WorldToken;
@@ -61,14 +61,14 @@ namespace KingdomEnhancedMod
             internal string RevokedReason;
         }
 
-        /// <summary>当前有效登记（两个 tuple 槽，索引 0=A、1=B；同一 menu 代次）。</summary>
+        /// <summary>当前有效登记（三个 tuple 槽，索引 0=A、1=B、2=C；同一 menu 代次）。</summary>
         private static readonly Registration[] Slots = new Registration[ExtensionIslandMapPlan.SlotCount];
         /// <summary>menu 代次聚合 token（旧 caller 兼容；每次成功登记 new 实例）。</summary>
         private static object _menuToken;
 
         /// <summary>
         /// 登记代次的最初引用（整代 cleanup 只按它归还原生 10，不依赖 Slots[] 当前是否非 null）。
-        /// 字典责任同代入账：first capture 的 exact dict + 两键 prior + 每 key 最后 owned 值；
+        /// 字典责任同代入账：first capture 的 exact dict + 三键 prior + 每 key 最后 owned 值；
         /// 本代一切字典写/归还只按这份账目（成功 append 后不再丢弃——丢弃导致的降级 9 残留
         /// 拒绝重登记是已修缺陷）。
         /// </summary>
@@ -83,9 +83,9 @@ namespace KingdomEnhancedMod
 
             /// <summary>本代 first capture 的 exact 字典实例；本代写/归还固定用它，不重新 get 借权另一个对象。</summary>
             internal Il2CppSystem.Collections.Generic.Dictionary<int, int> LookupDict;
-            /// <summary>append 前 first capture 的两键 prior（存在/值）；幂等刷新绝不重捕获（不把自己的 owned 值刷成 prior）。</summary>
+            /// <summary>append 前 first capture 的三键 prior（存在/值）；幂等刷新绝不重捕获（不把自己的 owned 值刷成 prior）。</summary>
             internal readonly List<MountIslandMapDictEntry> LookupPriors = new List<MountIslandMapDictEntry>(ExtensionIslandMapPlan.SlotCount);
-            /// <summary>本代每键最后 owned 值：初始 = append 写入值（10/11），单 tuple 撤销降级 9 写成功读回后更新；
+            /// <summary>本代每键最后 owned 值：初始 = append 写入值（10/11/12），单 tuple 撤销降级 9 写成功读回后更新；
             /// 整代归还只按它 CAS（真 foreign 9 不认）。</summary>
             internal readonly int[] LastOwnedLookup = new int[ExtensionIslandMapPlan.SlotCount];
             /// <summary>字典账目已全部归还/消解（重复释放不再写字典）。</summary>
@@ -115,7 +115,7 @@ namespace KingdomEnhancedMod
 
         // ------------------------------------------------------------------ Harmony 入口
 
-        /// <summary>LoadLands postfix：当前实例追加第 11/12 份详情模板与两扩展总览簇。</summary>
+        /// <summary>LoadLands postfix：当前实例追加第 11/12/13 份详情模板与三个扩展总览簇。</summary>
         internal static void OnLandsLoaded(MapTimelineMenuGreece menu, Il2CppReferenceArray<GameObject> landPrefabs, GameObject mainMap)
         {
             try { EnsureAppended(menu, landPrefabs, true); }
@@ -165,7 +165,7 @@ namespace KingdomEnhancedMod
             catch (Exception e) { LogError("clear-lands failed: " + e.GetType().Name + " " + e.Message); }
         }
 
-        /// <summary>UILand.UpdateLand 前缀：登记实例的扩展 UI 值（10/11）→ 该 tuple 的 physical。</summary>
+        /// <summary>UILand.UpdateLand 前缀：登记实例的扩展 UI 值（10/11/12）→ 该 tuple 的 physical。</summary>
         internal static bool TryRemapUpdateLand(UILand land, int uiLand, out int physical)
         {
             physical = uiLand;
@@ -239,7 +239,7 @@ namespace KingdomEnhancedMod
                     if (action != ExtensionConfirmAction.Succeed) return true;
 
                     // 原生只把 focusedLand 返回给调用者；landResult 不是实际出航结果。
-                    // UI 字段保持 UI 域，由本次 exact show 的完成边界交接 physical（11/13）。
+                    // UI 字段保持 UI 域，由本次 exact show 的完成边界交接 physical（11/13/14）。
                     if (!ExtensionIslandMapPlan.TryGetConfirmResultLand(landIndex, out int resultLand)) return true;
                     menu.landResult = resultLand; // 保留原有辅助字段及其与音效的调用顺序。
                     AudioSource audio = menu.newIslandAudioSource;
@@ -363,7 +363,7 @@ namespace KingdomEnhancedMod
             }
         }
 
-        /// <summary>该 exact 实例的 tuple UI 值（10/11）；未登记返回 false。</summary>
+        /// <summary>该 exact 实例的 tuple UI 值（10/11/12）；未登记返回 false。</summary>
         internal static bool TryGetRegisteredUiIndex(UILand land, out int uiIndex)
         {
             uiIndex = -1;
@@ -491,7 +491,7 @@ namespace KingdomEnhancedMod
                     }
                     if (disposition == ExtensionSlotDisposition.LockHidden)
                     {
-                        // 授权/可用性未知关闭只更新该 tuple 的 available/visible/travel；登记整体保留，不缩 12 槽。
+                        // 授权/可用性未知关闭只更新该 tuple 的 available/visible/travel；登记整体保留，不缩 13 槽。
                         slot.Available = false;
                         ApplySlotVisibility(slot);
                         continue;
@@ -527,18 +527,17 @@ namespace KingdomEnhancedMod
             GameObject loadedTemplate = fromLoad ? CaptureDetailTemplate(menu, landPrefabs) : null;
 
             if (!ExtensionIslandRuntime.TryScope(out CampaignSaveData campaign)) return;   // 非当前普通 Greek owner
-            // aggregate 登记只要求**任一** tuple 可用且 ready（两岛恢复独立：A 未创建/不可用不得阻止 B-only）。
-            bool primaryReady = IsAvailableForCurrentCampaign(ExtensionIslandMapPlan.PrimaryPhysical)
-                && EnsureReady(ExtensionIslandMapPlan.PrimaryPhysical);
-            bool secondaryReady = IsAvailableForCurrentCampaign(ExtensionIslandMapPlan.SecondaryPhysical)
-                && EnsureReady(ExtensionIslandMapPlan.SecondaryPhysical);
-            if (!primaryReady && !secondaryReady)
+            bool primaryReady = AuthorizeLand(ExtensionIslandMapPlan.PrimaryPhysical);
+            bool secondaryReady = AuthorizeLand(ExtensionIslandMapPlan.SecondaryPhysical);
+            bool tertiaryReady = AuthorizeLand(ExtensionIslandMapPlan.TertiaryPhysical);
+            if (!primaryReady && !secondaryReady && !tertiaryReady)
             {
-                LogOnce("no-extension-authorized", "no extension tuple available/ready; extension island UI stays closed");
-                // 无本代账目授权零写：值等于 10/11 不证明本代拥有该键（foreign 10/11 同样可能），
-                // 不再凭数值降级写 9（R1 遗留的无账目写入口已清除）。真实无 UI 焦点需要 9 只能由
-                // RevokeSlot 的显式持有账目路径产生并在整代归还；同/异 menu 未结账目已在入口/守卫结清。
-                return;
+                // 当前扩展岛返航仍需要地图索引；登记时三槽均以 ready=false 保持隐藏。
+                if (!ExtensionIslandRuntime.NeedsCurrentExtensionMapLookup(campaign))
+                {
+                    LogOnce("no-extension-authorized", "no extension tuple available/ready; extension island UI stays closed");
+                    return;
+                }
             }
 
             Il2CppSystem.Collections.Generic.List<UILand> lands = menu.lands;
@@ -578,7 +577,7 @@ namespace KingdomEnhancedMod
 
             var created = new List<Registration>(ExtensionIslandMapPlan.SlotCount);
             // append ledger：**每次 lands.Add 后即时记录 exact ui/detail**（不依赖 overview 完成后的 created 列表）；
-            // finally 按实际写入倒序 CAS 回滚，覆盖 A-detail-added/A-overview-fail、B 同理等路径。
+            // finally 按实际写入倒序 CAS 回滚，覆盖 详情已追加但总览克隆失败的路径。
             var appendLedger = new List<Registration>(ExtensionIslandMapPlan.SlotCount);
             GameObject[] detailGos = new GameObject[ExtensionIslandMapPlan.SlotCount];
             GameObject[] overviewGos = new GameObject[ExtensionIslandMapPlan.SlotCount];
@@ -593,8 +592,15 @@ namespace KingdomEnhancedMod
             {
                 for (int s = 0; s < ExtensionIslandMapPlan.SlotCount; s++)
                 {
-                    int ui = s == 0 ? ExtensionIslandMapPlan.PrimaryUi : ExtensionIslandMapPlan.SecondaryUi;
-                    int physical = s == 0 ? ExtensionIslandMapPlan.PrimaryPhysical : ExtensionIslandMapPlan.SecondaryPhysical;
+                    var (ui, physical, detailName, overviewName, ready) = s switch
+                    {
+                        0 => (ExtensionIslandMapPlan.PrimaryUi, ExtensionIslandMapPlan.PrimaryPhysical,
+                            "Map_Land_Extension_Greece", "Main_Map_Land_Extension_Greece", primaryReady),
+                        1 => (ExtensionIslandMapPlan.SecondaryUi, ExtensionIslandMapPlan.SecondaryPhysical,
+                            "Map_Land_ExtensionB_Greece", "Main_Map_Land_ExtensionB_Greece", secondaryReady),
+                        _ => (ExtensionIslandMapPlan.TertiaryUi, ExtensionIslandMapPlan.TertiaryPhysical,
+                            "Map_Land_ExtensionC_Greece", "Main_Map_Land_ExtensionC_Greece", tertiaryReady)
+                    };
 
                     // 1) 详情：与原生同路径（模板 → GetAssetSwap → _landsHolder 下实例化），随后净化 + 重建静态图标缓存。
                     bool prefabSource = SameInstance(detailSource, loadedTemplate) || SameInstance(detailSource, _detailTemplatePrefab);
@@ -612,7 +618,7 @@ namespace KingdomEnhancedMod
                     if (detailGo == null) return;
                     detailGos[s] = detailGo;
                     try { detailGo.transform.localScale = Vector3.one; } catch (Exception) { }
-                    try { detailGo.name = s == 0 ? "Map_Land_Extension_Greece" : "Map_Land_ExtensionB_Greece"; } catch (Exception) { }
+                    try { detailGo.name = detailName; } catch (Exception) { }
                     SanitizeClone(detailGo);
                     UILand detail = detailGo.GetComponent<UILand>();
                     if (detail == null) return;
@@ -656,7 +662,7 @@ namespace KingdomEnhancedMod
                     GameObject overviewGo = UnityEngine.Object.Instantiate(overviewSource.gameObject, map.transform, false);
                     if (overviewGo == null) return;
                     overviewGos[s] = overviewGo;
-                    try { overviewGo.name = s == 0 ? "Main_Map_Land_Extension_Greece" : "Main_Map_Land_ExtensionB_Greece"; } catch (Exception) { }
+                    try { overviewGo.name = overviewName; } catch (Exception) { }
                     SanitizeClone(overviewGo);
                     UILand overview = overviewGo.GetComponent<UILand>();
                     UIMainMapLand overviewButton = overviewGo.GetComponent<UIMainMapLand>();
@@ -672,11 +678,11 @@ namespace KingdomEnhancedMod
                     pending.DetailGo = detailGo;
                     pending.OverviewGo = overviewGo;
                     pending.CampaignPointer = campaign != null ? campaign.Pointer : IntPtr.Zero;
-                    pending.Available = s == 0 ? primaryReady : secondaryReady;
+                    pending.Available = ready;
                     created.Add(pending);
                 }
 
-                // 3) 三套数组同步扩到 12（exact 配对；前 10 exact 引用不动）。
+                // 3) 三套数组同步扩到 13（exact 配对；前 10 exact 引用不动）。
                 newLands = new Il2CppReferenceArray<UILand>(ExtensionIslandMapPlan.ExtendedUiCount);
                 newButtons = new Il2CppReferenceArray<UIMainMapLand>(ExtensionIslandMapPlan.ExtendedUiCount);
                 for (int i = 0; i < ExtensionIslandMapPlan.NativeUiCount; i++)
@@ -704,7 +710,7 @@ namespace KingdomEnhancedMod
                 }
                 if (!arraysOk) return;   // finally 回滚
 
-                // 4) 字典 11→10、13→11（只 append；原生 0..10 值不动）——first-capture 后、第一次
+                // 4) 字典 11→10、13→11、14→12（只 append；原生 0..10 值不动）——first-capture 后、第一次
                 //    可能写入之前就把账目挂入同代 generation 并发布为 pending（UI 授权与账目持有
                 //    分开）：失败路径由 lifecycle 按这份账目归还，不靠无账目的永久 poison；
                 //    本次写固定用捕获的 exact dict 实例（不重新 get menu.LAND_TO_MAP_LAND 借权
@@ -746,9 +752,10 @@ namespace KingdomEnhancedMod
                 }
                 _menuToken = new object();
                 success = true;
-                Log("extension island UI appended: detail lands[10,11], overview _lands/_mainMapLands[10,11], lookup 11->10/13->11; available=A:"
+                Log("extension island UI appended: detail lands[10,11,12], overview _lands/_mainMapLands[10,11,12], lookup 11->10/13->11/14->12; available=A:"
                     + (Slots[0] != null && Slots[0].Available ? "yes" : "no")
-                    + " B:" + (Slots[1] != null && Slots[1].Available ? "yes" : "no"));
+                    + " B:" + (Slots[1] != null && Slots[1].Available ? "yes" : "no")
+                    + " C:" + (Slots[2] != null && Slots[2].Available ? "yes" : "no"));
             }
             finally
             {
@@ -762,7 +769,7 @@ namespace KingdomEnhancedMod
                     }
                     if (appended)
                     {
-                        // 未 publish 的整笔事务回滚：按 created **倒序**逐项精确 CAS 移除（先 UI11/B 后 UI10/A，
+                        // 未 publish 的整笔事务回滚：按 created **倒序**逐项精确 CAS 移除（按 UI12/C、UI11/B、UI10/A，
                         // 位移只影响更低位置）；未添加的一项不 rm；槽位被 foreign 替换时不删且 poison 该代次。
                         try
                         {
@@ -847,7 +854,7 @@ namespace KingdomEnhancedMod
             }
 
             // 单 tuple 撤销**绝不缩** menu.lands 或三数组（兄弟 exact/旅行必须继续有效）；
-            // 只 CAS 把自己槽位置 null（仅当该槽仍是我们），长度保持 12，等整代 cleanup 才归还原生 10。
+            // 只 CAS 把自己槽位置 null（仅当该槽仍是我们），长度保持 13，等整代 cleanup 才归还原生 10。
             try
             {
                 Il2CppSystem.Collections.Generic.List<UILand> lands = menu != null ? menu.lands : null;
@@ -929,7 +936,7 @@ namespace KingdomEnhancedMod
         }
 
         /// <summary>
-        /// 整代归还：仅当本代两个登记槽都已撤销（或从未登记），且当前数组仍是我们的 12 槽/两位已 CAS 清空时，
+        /// 整代归还：仅当本代三个登记槽都已撤销（或从未登记），且当前数组仍是我们的 13 槽/三位已 CAS 清空时，
         /// 用**保存的最初引用**归还原生 10（不依赖 Slots[] 当前值，也不依赖任何单岛可用性开关）。
         /// </summary>
         private static void TryReclaimGeneration(MapTimelineMenuGreece menu)
@@ -941,7 +948,7 @@ namespace KingdomEnhancedMod
                 for (int i = 0; i < generation.Owned.Length; i++)
                 {
                     Registration owned = generation.Owned[i];
-                    if (owned != null && !owned.Revoked) return;   // 还有活 tuple：保持 12（含其字典 11 映射）
+                    if (owned != null && !owned.Revoked) return;   // 还有活 tuple：保持 13（含其字典映射）
                 }
                 // 字典责任先行归还（不依赖 arrays 形状/map 身份：dict 属 menu 实例，capture 的
                 // exact 引用仍可写）；失败 poison 并保留账目（_generation 不置空），等下一次
@@ -1051,6 +1058,7 @@ namespace KingdomEnhancedMod
         {
             if (physicalLand == ExtensionIslandMapPlan.PrimaryPhysical) return 0;
             if (physicalLand == ExtensionIslandMapPlan.SecondaryPhysical) return 1;
+            if (physicalLand == ExtensionIslandMapPlan.TertiaryPhysical) return 2;
             return -1;
         }
 
@@ -1335,7 +1343,7 @@ namespace KingdomEnhancedMod
             if (!uiPresent)
             {
                 if (!present) return true;   // 无需降级写入（从未登记过）
-                // 降级只清**我们 owned 的期望映射**（11→10 / 13→11）；foreign/未知值绝不覆盖。
+                // 降级只清**我们 owned 的期望映射**（11→10 / 13→11 / 14→12）；foreign/未知值绝不覆盖。
                 int expected = ExtensionIslandMapPlan.LookupUiForPhysical(physicalLand, true);
                 int current = dict[physicalLand];
                 if (!MountIslandMapDictTransaction.OwnsExpectedValue(current, expected)) return true;
@@ -1348,7 +1356,7 @@ namespace KingdomEnhancedMod
                 int current = dict[physicalLand];
                 if (current != value && !MountIslandMapDictTransaction.OwnsExpectedValue(current, expected))
                 {
-                    // 已有 11/13 键不是我们的 owned 期望映射（foreign/未知状态）：不可接管，拒绝 append。
+                    // 已有扩展键不是我们的 owned 期望映射（foreign/未知状态）：不可接管，拒绝 append。
                     LogOnce("lookup-foreign-" + physicalLand, "LAND_TO_MAP_LAND key " + physicalLand +
                         " holds non-owned value " + current + "; extension append refused (no takeover)");
                     return false;
@@ -1372,13 +1380,13 @@ namespace KingdomEnhancedMod
         }
 
         private static bool ReadAvailability(int physicalLand)
-            => IsAvailableForCurrentCampaign(physicalLand);
+            => AuthorizeLand(physicalLand);
 
         /// <summary>该 tuple 是否仍被授权（可用 + 就绪）；未知/读故障一律 false（不创建、不回落 native Top）。</summary>
         private static bool AuthorizeLand(int physicalLand)
             => IsAvailableForCurrentCampaign(physicalLand) && EnsureReady(physicalLand);
 
-        /// <summary>追加事务前捕获两扩展键的 prior（存在/值）；读失败返回 false（调用方整笔回滚）。</summary>
+        /// <summary>追加事务前捕获三个扩展键的 prior（存在/值）；读失败返回 false（调用方整笔回滚）。</summary>
         private static bool CaptureLookupPriors(MapTimelineMenuGreece menu,
             out Il2CppSystem.Collections.Generic.Dictionary<int, int> dict,
             out List<MountIslandMapDictEntry> priors)
@@ -1391,8 +1399,10 @@ namespace KingdomEnhancedMod
                 dict = menu.LAND_TO_MAP_LAND;
                 if (dict == null) return false;
                 priors = new List<MountIslandMapDictEntry>(ExtensionIslandMapPlan.SlotCount);
-                int[] lands = { ExtensionIslandMapPlan.PrimaryPhysical, ExtensionIslandMapPlan.SecondaryPhysical };
-                int[] uis = { ExtensionIslandMapPlan.PrimaryUi, ExtensionIslandMapPlan.SecondaryUi };
+                int[] lands = { ExtensionIslandMapPlan.PrimaryPhysical, ExtensionIslandMapPlan.SecondaryPhysical,
+                    ExtensionIslandMapPlan.TertiaryPhysical };
+                int[] uis = { ExtensionIslandMapPlan.PrimaryUi, ExtensionIslandMapPlan.SecondaryUi,
+                    ExtensionIslandMapPlan.TertiaryUi };
                 for (int i = 0; i < lands.Length; i++)
                 {
                     bool had = dict.ContainsKey(lands[i]);
@@ -1412,16 +1422,17 @@ namespace KingdomEnhancedMod
         /// <summary>本代字典写入口：固定传入的 exact dict 实例（append 时 capture 锁定），
         /// 不重新 get menu.LAND_TO_MAP_LAND——menu getter 可能已切到另一个对象。</summary>
         private static bool FixLookupOnDict(Il2CppSystem.Collections.Generic.Dictionary<int, int> dict,
-            bool primaryUiPresent, bool secondaryUiPresent)
+            bool primaryUiPresent, bool secondaryUiPresent, bool tertiaryUiPresent = true)
         {
             if (dict == null) return false;
             if (!WriteLookup(dict, ExtensionIslandMapPlan.PrimaryPhysical, primaryUiPresent)) return false;
-            return WriteLookup(dict, ExtensionIslandMapPlan.SecondaryPhysical, secondaryUiPresent);
+            if (!WriteLookup(dict, ExtensionIslandMapPlan.SecondaryPhysical, secondaryUiPresent)) return false;
+            return WriteLookup(dict, ExtensionIslandMapPlan.TertiaryPhysical, tertiaryUiPresent);
         }
 
         /// <summary>
         /// append 事务的 first-capture 账目挂入同代 generation（必须在第一次可能写入之前调用）：
-        /// exact dict + 两键 prior + 每 key 初始 last-owned（=append 写入值 10/11）。
+        /// exact dict + 三键 prior + 每 key 初始 last-owned（=append 写入值 10/11/12）。
         /// UI 授权与账目持有分开——未 publish 的失败路径也由这份 pending 账目经 ReleaseLookup 归还。
         /// </summary>
         private static void AttachLookupLedger(Generation generation,
@@ -1520,8 +1531,8 @@ namespace KingdomEnhancedMod
 
         /// <summary>
         /// 单 tuple 撤销的降级写（fallback 9，防真实无 UI 焦点悬空）：固定本代 capture 的 exact dict；
-        /// 仅当前值仍是本代该键 last-owned 值才写（不泛认 9/10/11，foreign/漂移不动）。
-        /// owned 转换（10/11→9）以 pending 责任持有：setter 抛错/静默失败/读回抛错时用**独立 readback**
+        /// 仅当前值仍是本代该键 last-owned 值才写（不泛认 9/10/11/12，foreign/漂移不动）。
+        /// owned 转换（扩展 UI→9）以 pending 责任持有：setter 抛错/静默失败/读回抛错时用**独立 readback**
         /// 消解——读到 9 认领本代 owned、读到原值判定未写生效；readback 也失败则保留 LookupUncertain
         /// 账目与 poison，绝不把这次转换当 no-op 完成或留给 Release 当确定 foreign 消解。
         /// </summary>
@@ -1725,7 +1736,7 @@ namespace KingdomEnhancedMod
             return false;
         }
 
-        /// <summary>字典键的 UI 存在性：槽位结构仍在（含 B 不可用的 hidden slot）即 present；
+        /// <summary>字典键的 UI 存在性：槽位结构仍在（含不可用的 hidden slot）即 present；
         /// 只在该 tuple 撤销/未登记时降级 9（绝不指向不存在的 UI）。</summary>
         private static bool SlotPresentForLookup(int physicalLand)
         {
@@ -1772,7 +1783,7 @@ namespace KingdomEnhancedMod
                 && slot.Menu != null && slot.Map != null;
         }
 
-        /// <summary>槽位一致性：实例活着 + 当前 menu._mainMap 就是登记 map + 三套数组 exact 含我们（12 形状）。</summary>
+        /// <summary>槽位一致性：实例活着 + 当前 menu._mainMap 就是登记 map + 三套数组 exact 含我们（13 形状）。</summary>
         private static bool SlotsIntact(Registration slot)
         {
             try

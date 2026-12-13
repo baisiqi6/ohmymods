@@ -21,6 +21,7 @@ private static int SlotIndexOf(int physicalLand)
         {
             if (physicalLand == ExtensionIslandMapPlan.PrimaryPhysical) return 0;
             if (physicalLand == ExtensionIslandMapPlan.SecondaryPhysical) return 1;
+            if (physicalLand == ExtensionIslandMapPlan.TertiaryPhysical) return 2;
             return -1;
         }
 
@@ -48,8 +49,10 @@ private static bool CaptureLookupPriors(MapTimelineMenuGreece menu,
                 dict = menu.LAND_TO_MAP_LAND;
                 if (dict == null) return false;
                 priors = new List<MountIslandMapDictEntry>(ExtensionIslandMapPlan.SlotCount);
-                int[] lands = { ExtensionIslandMapPlan.PrimaryPhysical, ExtensionIslandMapPlan.SecondaryPhysical };
-                int[] uis = { ExtensionIslandMapPlan.PrimaryUi, ExtensionIslandMapPlan.SecondaryUi };
+                int[] lands = { ExtensionIslandMapPlan.PrimaryPhysical, ExtensionIslandMapPlan.SecondaryPhysical,
+                    ExtensionIslandMapPlan.TertiaryPhysical };
+                int[] uis = { ExtensionIslandMapPlan.PrimaryUi, ExtensionIslandMapPlan.SecondaryUi,
+                    ExtensionIslandMapPlan.TertiaryUi };
                 for (int i = 0; i < lands.Length; i++)
                 {
                     bool had = dict.ContainsKey(lands[i]);
@@ -166,7 +169,7 @@ private static bool WriteLookup(Il2CppSystem.Collections.Generic.Dictionary<int,
             if (!uiPresent)
             {
                 if (!present) return true;   // 无需降级写入（从未登记过）
-                // 降级只清**我们 owned 的期望映射**（11→10 / 13→11）；foreign/未知值绝不覆盖。
+                // 降级只清**我们 owned 的期望映射**（11→10 / 13→11 / 14→12）；foreign/未知值绝不覆盖。
                 int expected = ExtensionIslandMapPlan.LookupUiForPhysical(physicalLand, true);
                 int current = dict[physicalLand];
                 if (!MountIslandMapDictTransaction.OwnsExpectedValue(current, expected)) return true;
@@ -179,7 +182,7 @@ private static bool WriteLookup(Il2CppSystem.Collections.Generic.Dictionary<int,
                 int current = dict[physicalLand];
                 if (current != value && !MountIslandMapDictTransaction.OwnsExpectedValue(current, expected))
                 {
-                    // 已有 11/13 键不是我们的 owned 期望映射（foreign/未知状态）：不可接管，拒绝 append。
+                    // 已有扩展键不是我们的 owned 期望映射（foreign/未知状态）：不可接管，拒绝 append。
                     LogOnce("lookup-foreign-" + physicalLand, "LAND_TO_MAP_LAND key " + physicalLand +
                         " holds non-owned value " + current + "; extension append refused (no takeover)");
                     return false;
@@ -190,11 +193,12 @@ private static bool WriteLookup(Il2CppSystem.Collections.Generic.Dictionary<int,
         }
 
 private static bool FixLookupOnDict(Il2CppSystem.Collections.Generic.Dictionary<int, int> dict,
-            bool primaryUiPresent, bool secondaryUiPresent)
+            bool primaryUiPresent, bool secondaryUiPresent, bool tertiaryUiPresent = true)
         {
             if (dict == null) return false;
             if (!WriteLookup(dict, ExtensionIslandMapPlan.PrimaryPhysical, primaryUiPresent)) return false;
-            return WriteLookup(dict, ExtensionIslandMapPlan.SecondaryPhysical, secondaryUiPresent);
+            if (!WriteLookup(dict, ExtensionIslandMapPlan.SecondaryPhysical, secondaryUiPresent)) return false;
+            return WriteLookup(dict, ExtensionIslandMapPlan.TertiaryPhysical, tertiaryUiPresent);
         }
 
 private static void DegradeLookupForRevoke(Generation generation, Registration slot)

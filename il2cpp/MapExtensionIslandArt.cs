@@ -331,7 +331,7 @@ namespace KingdomEnhancedMod
 
         // ------------------------------------------------------------------ 运行时（Unity）
 
-        // Fixed identities: a failed B decode must never borrow A's cache.
+        // Fixed identities: a failed decode must never borrow another island's cache.
         private sealed class ArtCache
         {
             internal Texture2D ShoreTexture, OutlineTexture;
@@ -343,8 +343,15 @@ namespace KingdomEnhancedMod
 
         private static readonly ArtCache Primary = new ArtCache();
         private static readonly ArtCache Crescent = new ArtCache();
+        private static readonly ArtCache Egypt = new ArtCache();
         private static ArtCache CacheFor(int physicalLand)
-            => physicalLand == 11 ? Primary : physicalLand == 13 ? Crescent : null;
+            => physicalLand switch
+            {
+                11 => Primary,
+                13 => Crescent,
+                14 => Egypt,
+                _ => null
+            };
 
         internal static bool Ready => Primary.Ready;
         internal static Sprite Shore => Primary.Shore;
@@ -488,6 +495,7 @@ namespace KingdomEnhancedMod
         {
             DestroyOneCache(Primary);
             DestroyOneCache(Crescent);
+            DestroyOneCache(Egypt);
         }
 
         private static void DestroyOneCache(ArtCache cache)

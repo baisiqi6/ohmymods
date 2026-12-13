@@ -12,7 +12,7 @@ namespace KingdomEnhancedMod
 
         // An empty entry records a failed attempt until the overview is released.
         private static readonly Dictionary<int, (Sprite Sprite, Texture2D Texture)> Cache =
-            new Dictionary<int, (Sprite, Texture2D)>(2);
+            new Dictionary<int, (Sprite, Texture2D)>(3);
 
         internal static bool TryGetSpec(int physicalLand, out string resourceName, out int width,
             out int height, out float offsetX, out float offsetY)
@@ -32,6 +32,13 @@ namespace KingdomEnhancedMod
                     height = 30;
                     offsetX = 2f;
                     offsetY = 17f;
+                    return true;
+                case 14:
+                    resourceName = "KingdomEnhancedMod.KEM_MapLandmarkEgyptShrine.png";
+                    width = 32;
+                    height = 32;
+                    offsetX = 2f;
+                    offsetY = 13f;
                     return true;
                 default:
                     resourceName = null;

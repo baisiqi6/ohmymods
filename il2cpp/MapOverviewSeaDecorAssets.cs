@@ -33,7 +33,8 @@ namespace KingdomEnhancedMod
             new Spec("KingdomEnhancedMod.KEM_MapSeaDecorWest.png", 60, 36, -134f, -4f, 1.15f),
             new Spec("KingdomEnhancedMod.KEM_MapSeaDecorStrait.png", 62, 32, 122f, -36f, 1.15f),
             new Spec("KingdomEnhancedMod.KEM_MapSeaDecorBay.png", 60, 28, 2f, -44f, 1.15f),
-            new Spec("KingdomEnhancedMod.KEM_MapSeaDecorEast.png", 62, 34, 136f, 2f, 1.15f),
+            new Spec("KingdomEnhancedMod.KEM_MapSeaDecorEast.png", 62, 34, 121f, -46f, 1.15f),
+            new Spec("KingdomEnhancedMod.KEM_MapSeaDecorEgypt.png", 62, 34, 154f, 2f, 1.15f),
         };
 
         // An empty entry records a failed attempt until the overview is released.
@@ -47,6 +48,7 @@ namespace KingdomEnhancedMod
             {
                 case 11: return slot;
                 case 13: return SlotsPerLand + slot;
+                case 14 when slot == 0: return 2 * SlotsPerLand;
                 default: return -1;
             }
         }

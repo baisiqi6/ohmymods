@@ -4,11 +4,11 @@ using System.Collections.Generic;
 namespace KingdomEnhancedMod
 {
     /// <summary>
-    /// 双扩展岛总览帧几何 + 详情分页（纯函数：零 Unity/Il2Cpp/Harmony 依赖，不注册 hook、
+    /// 扩展岛总览帧几何 + 详情分页（纯函数：零 Unity/Il2Cpp/Harmony 依赖，不注册 hook、
     /// 不读写存档、不请求资源）。
     ///
     /// 契约（用户 2026-10-09 双岛方案 + policy-map-discovery 冻结要求）：
-    /// - 总览不再把全剪影撑成横幅：一次 frame 规划取 native 普通 cluster 的实际比例、两岛
+    /// - 总览不再把全剪影撑成横幅：一次 frame 规划取 native 普通 cluster 的实际比例、各岛
     ///   共用同一 scale（≤1，不放大小岛），互不相交且都在 paper/mask 内；放不下返回 false，
     ///   绝不通过扩大 reserve/paper、clamp 或 retry 掩错。
     /// - 每岛 terrain/outline/click hitbox/ship 状态图形共用同一坐标框（<see cref="SameFrame"/>）。
@@ -52,7 +52,7 @@ namespace KingdomEnhancedMod
     {
         /// <summary>帧与 paper 边缘的留白（不随调用放大）。</summary>
         internal const float FrameMargin = 1.5f;
-        /// <summary>两岛帧之间的最小水平间隙。</summary>
+        /// <summary>相邻岛帧之间的最小水平间隙。</summary>
         internal const float MinFrameGap = 4f;
         /// <summary>
         /// 两岛帧 scale 的**纯建议**参考值（无 actual 证据支撑，仅是审阅起点）：调用方可把它作为
@@ -107,6 +107,42 @@ namespace KingdomEnhancedMod
             if (!primary.IsInside(band) || !secondary.IsInside(band)) return false;
             if (primary.Intersects(secondary)) return false;
             if (primary.HorizontalGap(secondary) < MinFrameGap - 0.001f) return false;
+            return true;
+        }
+
+        internal static bool TryPlanRowFrames(in MountIslandFrame band, float baseWidth, float baseHeight,
+            int count, MountIslandFrame[] outputs, out float scale)
+            => TryPlanRowFrames(band, baseWidth, baseHeight, count, 0f, outputs, out scale);
+
+        internal static bool TryPlanRowFrames(in MountIslandFrame band, float baseWidth, float baseHeight,
+            int count, float minScale, MountIslandFrame[] outputs, out float scale)
+        {
+            scale = 0f;
+            if (count < 1 || outputs == null || outputs.Length < count
+                || !band.IsValid || !(baseWidth > 0f) || !(baseHeight > 0f)) return false;
+
+            float usableWidth = band.Width - 2f * FrameMargin - (count - 1) * MinFrameGap;
+            float usableHeight = band.Height - 2f * FrameMargin;
+            if (!(usableWidth > 0f) || !(usableHeight > 0f)) return false;
+
+            float slotWidth = usableWidth / count;
+            float fit = Math.Min(1f, Math.Min(slotWidth / baseWidth, usableHeight / baseHeight));
+            if (!(fit > 0f) || fit < minScale) return false;
+
+            float halfWidth = baseWidth * fit * 0.5f;
+            float halfHeight = baseHeight * fit * 0.5f;
+            float firstCx = band.X0 + FrameMargin + slotWidth * 0.5f;
+            float cy = (band.Y0 + band.Y1) * 0.5f;
+            for (int i = 0; i < count; i++)
+            {
+                float cx = firstCx + i * (slotWidth + MinFrameGap);
+                var frame = new MountIslandFrame(cx - halfWidth, cy - halfHeight, cx + halfWidth, cy + halfHeight);
+                if (!frame.IsValid || !frame.IsInside(band)
+                    || (i > 0 && (outputs[i - 1].Intersects(frame)
+                        || frame.X0 - outputs[i - 1].X1 < MinFrameGap - 0.001f))) return false;
+                outputs[i] = frame;
+            }
+            scale = fit;
             return true;
         }
 

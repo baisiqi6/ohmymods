@@ -12,6 +12,7 @@ internal static class Program
 {
     private const string AResource = "KingdomEnhancedMod.KEM_MapExtensionIsland.png";
     private const string BResource = "KingdomEnhancedMod.KEM_MapExtensionIslandCrescent.png";
+    private const string CResource = "KingdomEnhancedMod.KEM_MapExtensionIslandEgypt.png";
     private static int _checks, _failures;
 
     private static void Check(bool condition, string name)
@@ -159,6 +160,83 @@ internal static class Program
         var again = MapExtensionIslandArtVariant.Prepare(13, raw, width, height);
         actual.Mask[0] = true; actual.PlacementMask[0] = true;
         Check(!again.Mask[0] && !again.PlacementMask[0], "B preparation arrays are not shared mutable state");
+    }
+
+    private static void TestC(Color32[] raw, int width, int height)
+    {
+        Check(width == 2034 && height == 738, "C reviewed source dimensions");
+        var expected = MapExtensionIslandArt.BuildPrep(raw, width, height, 224);
+        var actual = MapExtensionIslandArtVariant.Prepare(14, raw, width, height);
+        Check(actual != null && actual.Width == 228 && actual.Height == 84, "C strict frame without padding");
+        if (actual == null) return;
+        SameMetadata(expected, actual, "C metadata preserved");
+        Check(SamePixels(expected.Shore, actual.Shore) && SamePixels(expected.Outline, actual.Outline)
+            && expected.Mask.SequenceEqual(actual.Mask), "C shore, outline and alpha unchanged from BuildPrep224");
+        Check(actual.PlacementPixels == 7251 && actual.PlacementMask.Count(value => value) == 7251,
+            "C placement pixel count: " + actual.PlacementPixels);
+        Check(!actual.PlacementMask.Where((value, i) => value && !actual.Mask[i]).Any(),
+            "C top mask excludes transparent shore pixels");
+
+        MapIconAnchorSet anchors = MapExtensionIslandArtVariant.AnchorsFor(14);
+        Check(anchors != null && anchors.IsValid && !ReferenceEquals(anchors, MapExtensionIslandArtVariant.AnchorsFor(13)),
+            "C has a separate valid anchor profile");
+        if (anchors == null) return;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            int count = pass == 0 ? 18 : 16;
+            for (int i = 0; i < count; i++)
+            {
+                float expectedX = (pass == 0 ? MapExtensionIslandLayout.PreferredAnchorX : MapExtensionIslandLayout.FallbackAnchorX)[i];
+                float expectedY = pass == 0
+                    ? i == 8 ? 0.6904762f : MapExtensionIslandLayout.PreferredAnchorY[i]
+                    : i == 6 ? 0.6666667f : MapExtensionIslandLayout.FallbackAnchorY[i];
+                Check(anchors.TryGet(i, pass, out float x, out float y)
+                    && SameFloat(x, expectedX) && SameFloat(y, expectedY)
+                    && actual.PlacementMask[(int)Math.Round(y * actual.Height) * actual.Width + (int)Math.Round(x * actual.Width)],
+                    $"C anchor {i}/{pass} lies on its placement mask");
+            }
+            Check(!anchors.TryGet(count, pass, out _, out _), $"C anchor pass {pass} length is {count}");
+        }
+    }
+
+    private static void TestEgyptCacheRecovery()
+    {
+        MapExtensionIslandArt.Reset();
+        Check(MapExtensionIslandArt.TryEnsure(11) && MapExtensionIslandArt.TryEnsure(13), "A and B cache fixtures ready");
+        var a = MapExtensionIslandArt.PrepFor(11);
+        var b = MapExtensionIslandArt.PrepFor(13);
+        int alive = UnityEngine.Object.AliveCount;
+        ImageConversion.FailNext = true;
+        Check(!MapExtensionIslandArt.TryEnsure(14) && MapExtensionIslandArt.PrepFor(14) == null
+            && MapExtensionIslandArt.ShoreFor(14) == null && MapExtensionIslandArt.OutlineFor(14) == null
+            && ReferenceEquals(a, MapExtensionIslandArt.PrepFor(11)) && ReferenceEquals(b, MapExtensionIslandArt.PrepFor(13))
+            && UnityEngine.Object.AliveCount == alive, "C decode fault cleans up and keeps sibling caches");
+        int created = UnityEngine.Object.CreateCount;
+        Check(!MapExtensionIslandArt.TryEnsure(14) && UnityEngine.Object.CreateCount == created, "C decode fault latched");
+
+        MapExtensionIslandArt.Reset();
+        Check(MapExtensionIslandArt.TryEnsure(11) && MapExtensionIslandArt.TryEnsure(13)
+            && MapExtensionIslandArt.TryEnsure(14), "C decode recovers after cache reset");
+        var c = MapExtensionIslandArt.PrepFor(14);
+        Sprite cShore = MapExtensionIslandArt.ShoreFor(14);
+        Sprite cOutline = MapExtensionIslandArt.OutlineFor(14);
+        Check(c != null && c.PlacementPixels == 7251 && cShore != MapExtensionIslandArt.ShoreFor(11)
+            && cShore != MapExtensionIslandArt.ShoreFor(13) && cOutline != MapExtensionIslandArt.OutlineFor(11)
+            && cOutline != MapExtensionIslandArt.OutlineFor(13), "C keeps its own prepared image and sprite pair");
+
+        var native = new Sprite();
+        var image = new UnityEngine.UI.Image { sprite = native };
+        Check(MapExtensionIslandArt.TryBorrow(image, cShore, new object()) != null, "C shore lease created");
+        image.ThrowOnSet = true;
+        MapExtensionIslandArt.Reset();
+        Check(MapExtensionIslandArt.PendingRestores > 0 && image.sprite == cShore &&
+            ReferenceEquals(c, MapExtensionIslandArt.PrepFor(14)), "C restore fault retains its lease and cache");
+        image.ThrowOnSet = false;
+        MapExtensionIslandArt.Reset();
+        Check(image.sprite == native && MapExtensionIslandArt.PendingRestores == 0
+            && MapExtensionIslandArt.LeaseCount == 0 && MapExtensionIslandArt.PrepFor(14) == null
+            && MapExtensionIslandArt.ShoreFor(14) == null && MapExtensionIslandArt.OutlineFor(14) == null,
+            "C restore succeeds and clears its cache");
     }
 
     private static void TestAnchors()
@@ -326,18 +404,24 @@ internal static class Program
     {
         Check(MapExtensionIslandArtVariant.IsSupported(11), "physical11 supported");
         if (_failures > 0) return 1;
-        Check(MapExtensionIslandArtVariant.IsSupported(13) && !MapExtensionIslandArtVariant.IsSupported(10) &&
+        Check(MapExtensionIslandArtVariant.IsSupported(13) && MapExtensionIslandArtVariant.IsSupported(14)
+            && !MapExtensionIslandArtVariant.IsSupported(10) &&
             !MapExtensionIslandArtVariant.IsSupported(12) && !MapExtensionIslandArtVariant.IsSupported(-1),
-            "support only physical11/13");
+            "support only physical11/13/14");
         Check(MapExtensionIslandArtVariant.ResourceNameFor(11) == AResource &&
             MapExtensionIslandArtVariant.ResourceNameFor(13) == BResource &&
+            MapExtensionIslandArtVariant.ResourceNameFor(14) == CResource &&
             MapExtensionIslandArtVariant.ResourceNameFor(12) == null, "exact per-land resource names");
-        byte[] a = Read(AResource), b = Read(BResource);
+        byte[] a = Read(AResource), b = Read(BResource), c = Read(CResource);
+        Check(Sha(c) == "59719ec5fdc0ded583b788db28f843c89e682ca4d9ebc54c290b8b5bb6e69ede",
+            "C reviewed raw bytes embedded");
         Check(Sha(a) == "e6553ee238ca85f238953b25df362de6e4bbdc4eb186b5758838aa12abb0a222" &&
             Sha(b) == "e6bf8ac288c023ea849d309b02a71863cf0d1f234dff04b0b0c1201fc9615658", "reviewed raw asset bytes embedded");
         Png.DecodeBottomUp(a, out int aw, out int ah, out Color32[] ap);
         Png.DecodeBottomUp(b, out int bw, out int bh, out Color32[] bp);
-        TestA(ap, aw, ah); TestB(bp, bw, bh); TestAnchors(); TestInvalid(); TestCachesAndSharedLeases();
+        Png.DecodeBottomUp(c, out int cw, out int ch, out Color32[] cp);
+        TestA(ap, aw, ah); TestB(bp, bw, bh); TestC(cp, cw, ch);
+        TestAnchors(); TestInvalid(); TestCachesAndSharedLeases(); TestEgyptCacheRecovery();
         Console.WriteLine("Map art variant checks=" + _checks + " failures=" + _failures);
         return _failures == 0 ? 0 : 1;
     }

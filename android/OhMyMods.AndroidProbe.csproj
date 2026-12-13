@@ -462,12 +462,15 @@
     <EmbeddedResource Include="../il2cpp/Assets/ShopV2Hero.png" LogicalName="KingdomEnhancedMod.ShopV2Hero.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapExtensionIsland.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIsland.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapExtensionIslandCrescent.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIslandCrescent.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapExtensionIslandEgypt.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIslandEgypt.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapLandmarkSteedMonument.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkSteedMonument.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapLandmarkCrescentShrine.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkCrescentShrine.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapLandmarkEgyptShrine.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkEgyptShrine.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSeaDecorWest.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorWest.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSeaDecorStrait.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorStrait.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSeaDecorBay.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorBay.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSeaDecorEast.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorEast.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSeaDecorEgypt.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorEgypt.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapRainbowPony.png" LogicalName="KingdomEnhancedMod.KEM_MapRainbowPony.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSantaReindeer.png" LogicalName="KingdomEnhancedMod.KEM_MapSantaReindeer.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSpookyhorse.png" LogicalName="KingdomEnhancedMod.KEM_MapSpookyhorse.png" />

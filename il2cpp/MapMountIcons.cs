@@ -149,6 +149,7 @@ namespace KingdomEnhancedMod
         {
             if (physicalLand == ExtensionIslandMapPlan.PrimaryPhysical) return 0;
             if (physicalLand == ExtensionIslandMapPlan.SecondaryPhysical) return 1;
+            if (physicalLand == ExtensionIslandMapPlan.TertiaryPhysical) return 2;
             return -1;
         }
 
@@ -217,7 +218,7 @@ namespace KingdomEnhancedMod
             internal bool IsExtension;
             internal MapOverviewClusterInput Input;
             internal MapIconBox TargetArtBox;
-            internal MapIconBox BannerArea;       // r15：扩展簇 banner（底部预留带；双岛时=该 tuple 的独立 frame）
+            internal MapIconBox BannerArea;       // r15：扩展簇 banner（底部预留带；对应 tuple 的独立 frame）
             internal readonly List<RectTransform> BannerExcluded = new List<RectTransform>(4);   // 该 tuple 自己的接管子 rect（不作为兄弟岛 blocker）
         }
 
@@ -238,8 +239,7 @@ namespace KingdomEnhancedMod
             internal MountIslandFrame Native;
             internal MountIslandFrame Upper;
             internal MountIslandFrame Band;
-            internal MountIslandFrame Primary;
-            internal MountIslandFrame Secondary;
+            internal readonly MountIslandFrame[] Frames = new MountIslandFrame[ExtensionIslandMapPlan.SlotCount];
             internal float Scale;
             internal readonly MountIslandFrame[] States = new MountIslandFrame[ExtensionIslandMapPlan.SlotCount];
             internal readonly bool[] HasState = new bool[ExtensionIslandMapPlan.SlotCount];
@@ -264,7 +264,7 @@ namespace KingdomEnhancedMod
             internal int BaseFingerprint;
             internal int RequestSignature;
             internal int FocusIndex;      // capture 的 actual menu.focusedReign（浏览 reign；0=current，>0=历史）
-            internal int ExpectedFocusedLandUi;   // 将来交互契约：本 tuple 的 UI 岛值（10/11；非 physical 11/13），
+            internal int ExpectedFocusedLandUi;   // 将来交互契约：本 tuple 的 UI 岛值（10/11/12），
                                                    // 点击时 actual menu.focusedLand 必须等于它（world 预建期 actual 是 9，不冒称 observed）
             internal int ExpectedOpenWorldState;  // 将来交互契约：ShowingSingleIsland；点击时 actual menu._openWorldMapState 必须等于它
             internal MapTimelineMenuGreece Menu;
@@ -276,7 +276,7 @@ namespace KingdomEnhancedMod
             internal int ReignIndex;      // capture 的 campaign.reign（int）
         }
 
-        // issue-272：每 tuple 一个 pager（A/B 互不抢占；pager 焦点与 per-slot 贴图租约分离）。
+        // issue-272：每 tuple 一个 pager（各岛互不抢占；pager 焦点与 per-slot 贴图租约分离）。
         private static readonly DetailPager[] _detailPagers = new DetailPager[ExtensionIslandMapPlan.SlotCount];
 
         private sealed class RectSnapshot
@@ -306,14 +306,19 @@ namespace KingdomEnhancedMod
         /// <summary>扩展岛可用性（含开关 OFF 但 current/visited 11 的恢复场景）：island-worker 的现成门。</summary>
         private static bool IsExtensionAccessAvailable()
         {
-            try { return ExtensionIslandRuntime.IsAvailableForCurrentCampaign(); }
+            try
+            {
+                return ExtensionIslandRuntime.IsAvailableForCurrentCampaign(ExtensionIslandMapPlan.PrimaryPhysical)
+                    || ExtensionIslandRuntime.IsAvailableForCurrentCampaign(ExtensionIslandMapPlan.SecondaryPhysical)
+                    || ExtensionIslandRuntime.IsAvailableForCurrentCampaign(ExtensionIslandMapPlan.TertiaryPhysical);
+            }
             catch (Exception) { return false; }
         }
 
         /// <summary>缓存几何是否仍需保留（非本菜单/未知 owner 入口用）：缓存实例仍登记且本 campaign 可用。</summary>
         private static bool CachedExtensionGeometryRequired()
         {
-            // 双岛：单实例缓存不能证明兄弟 tuple 仍在同一数组；现场有界复算已登记实例数。
+            // 单实例缓存不能证明兄弟 tuple 仍在同一数组；现场有界复算已登记实例数。
             if (_overviewExtensionCount <= 0) return false;
             UIMainMap map = null;
             try
@@ -376,7 +381,7 @@ namespace KingdomEnhancedMod
                 extensionScope = true;
                 return true;
             }
-            // native physical 0..10（含 native 10→UI9 的合法成员）原样交还原生；11/13 只有 bridge exact 才认；
+            // native physical 0..10（含 native 10→UI9 的合法成员）原样交还原生；11/13/14 只有 bridge exact 才认；
             // 其余（12/未知 extra/数组位置冒充）一律 false（fail-closed，不建资源/shape/band）。
             if (incoming < 0 || incoming > MapOverviewLayout.NativeUiClusterCount) return false;
             landIndex = incoming;
@@ -2085,7 +2090,7 @@ namespace KingdomEnhancedMod
                     MapExtensionIslandArt.ReleaseBorrowed(artImage);   // 事务：outline 失败 → 回滚 art
                     return false;
                 }
-                // detail 用独立 owner/captured menu：**绝不覆盖** world 数组（否则切 A/B 详情会撤总览背景）。
+                // detail 用独立 owner/captured menu：**绝不覆盖** world 数组（否则切换扩展岛详情会撤总览背景）。
                 _detailMenus[detailSlot] = menu;
                 SnapshotDetail(art);
                 touched.Add(art);
@@ -2464,7 +2469,7 @@ namespace KingdomEnhancedMod
         }
 
         /// <summary>
-        /// 最小详情诊断：仅普通 OnLandUpdated/Rebuild 事件；固定 physical 11/13 + 固定 reason 的
+        /// 最小详情诊断：仅普通 OnLandUpdated/Rebuild 事件；固定 physical 11/13/14 + 固定 reason 的
         /// MapIconLog.Once（全生命周期每 key 一次，key 不含 count/pointer/exception 文本）。
         /// 只读当次事实；读取失败写 unknown，绝不以 false/0 冒充未知。不扫描 parent/Canvas/Mask/UI 树。
         /// </summary>
@@ -2475,8 +2480,7 @@ namespace KingdomEnhancedMod
             try
             {
                 if (menu == null || reason == null) return;
-                if (physical != ExtensionIslandMapPlan.PrimaryPhysical &&
-                    physical != ExtensionIslandMapPlan.SecondaryPhysical) return;
+                if (SlotIndexOfLand(physical) < 0) return;
                 string data;
                 if (status == LandReadStatus.Success || status == LandReadStatus.SuccessEmpty)
                 {
@@ -3860,7 +3864,7 @@ namespace KingdomEnhancedMod
         /// </summary>
         /// <summary>
         /// 双扩展岛统一 frame 规划：以当次 native 普通 cluster 的**实际测量 art 尺寸**为参考比例，
-        /// 两岛共用同一 scale、互不重叠且都在 band（paper/mask 可视域）内；返回值按下标对应 tuple
+        /// 扩展岛共用同一 scale、互不重叠且都在 band（paper/mask 可视域）内；返回值按下标对应 tuple
         /// （0=A physical11、1=B physical13）。放不下直接 false（不扩 reserve/paper、不 clamp、不 retry）；
         /// 单扩展岛保持原居中 band 规划（兼容路径）。
         /// </summary>
@@ -3907,24 +3911,18 @@ namespace KingdomEnhancedMod
             {
                 return false;
             }
-            var bandFrame = new MountIslandFrame(band.X0, band.Y0, band.X1, band.Y1);
-            if (!MountIslandOverviewLayout.TryPlanTwoFrames(bandFrame, baseWidth, baseHeight,
-                    out MountIslandFrame primaryFrame, out MountIslandFrame secondaryFrame, out _))
-            {
-                return false;
-            }
-            // 单岛也走**同一 normal 基准与固定 slot 位置**（A=左半、B=右半），绝不放大填满 band：
-            // 另一岛缺失时其 frame 留空（slot 位置固定，不因兄弟缺失改变本岛比例/位置）。
-            int slotsSeen = 0;
+            var row = new MountIslandFrame[ExtensionIslandMapPlan.SlotCount];
+            if (!MountIslandOverviewLayout.TryPlanRowFrames(CompactFrame(band), baseWidth, baseHeight,
+                    ExtensionIslandMapPlan.SlotCount, row, out _)) return false;
+
+            // 固定按物理岛号留槽，隐藏的岛不改变其他岛的位置和比例。
             for (int i = 0; i < extensionEntries.Count; i++)
             {
                 int slot = SlotIndexOfLand(extensionEntries[i].LandIndex);
                 if (slot < 0) return false;
-                MountIslandFrame frame = slot == 0 ? primaryFrame : secondaryFrame;
-                frames[slot] = new MapIconBox(frame.X0, frame.Y0, frame.X1, frame.Y1);
-                slotsSeen++;
+                frames[slot] = IconFrame(row[slot]);
             }
-            return slotsSeen == extensionEntries.Count;
+            return true;
         }
 
         private static MountIslandFrame CompactFrame(in MapIconBox box)
@@ -4098,9 +4096,9 @@ namespace KingdomEnhancedMod
                 if (!TryGetExtensionAspect(extensions, out float aspect)) return CompactAdmission.Abort;
                 if (!MountIslandOverviewLayout.TryBaseInAspect(width, height, aspect,
                         out float baseWidth, out float baseHeight)
-                    || !MountIslandCompactLayout.TryPlan(CompactFrame(visible), buttonBand, candidate.Native,
-                        baseWidth, baseHeight, hasState, state, out candidate.Upper, out candidate.Band,
-                        out candidate.Primary, out candidate.Secondary, out candidate.Scale))
+                    || !MountIslandCompactLayout.TryPlanRow(CompactFrame(visible), buttonBand, candidate.Native,
+                        baseWidth, baseHeight, hasState, state, ExtensionIslandMapPlan.SlotCount,
+                        out candidate.Upper, out candidate.Band, candidate.Frames, out candidate.Scale))
                     return CompactAdmission.Legacy;
                 result = candidate;
                 return CompactAdmission.Ready;
@@ -4176,7 +4174,7 @@ namespace KingdomEnhancedMod
                     OverviewEntry entry = extensions[i];
                     int slot = SlotIndexOfLand(entry.LandIndex);
                     if (slot < 0 || seen[slot]) return false;
-                    MountIslandFrame expected = slot == 0 ? geometry.Primary : geometry.Secondary;
+                    MountIslandFrame expected = geometry.Frames[slot];
                     MountIslandFrame actual = CompactFrame(entry.TargetArtBox);
                     RectTransform art = FindArtTransform(entry.Cluster);
                     RectTransform outline = FindNamedDescendant(entry.Cluster.transform, "Land Outline", 4);
@@ -4199,8 +4197,15 @@ namespace KingdomEnhancedMod
                     if (!actual.IsInside(geometry.Band)) return false;
                     envelopes[slot] = actual; seen[slot] = true;
                 }
-                return !seen[0] || !seen[1] || envelopes[0].HorizontalGap(envelopes[1]) >=
-                    MountIslandCompactLayout.PairGap - 0.03f;
+                int previous = -1;
+                for (int slot = 0; slot < seen.Length; slot++)
+                {
+                    if (!seen[slot]) continue;
+                    if (previous >= 0 && envelopes[slot].X0 - envelopes[previous].X1
+                        < MountIslandCompactLayout.PairGap - 0.03f) return false;
+                    previous = slot;
+                }
+                return true;
             }
             catch (Exception) { return false; }
         }
@@ -4235,8 +4240,8 @@ namespace KingdomEnhancedMod
 
                 var nativeInputs = new List<MapOverviewClusterInput>(MapOverviewLayout.NativeUiClusterCount);
                 var nativeEntries = new List<OverviewEntry>(MapOverviewLayout.NativeUiClusterCount);
-                var extensionInputs = new List<MapOverviewClusterInput>(2);
-                var extensionEntries = new List<OverviewEntry>(2);
+                var extensionInputs = new List<MapOverviewClusterInput>(ExtensionIslandMapPlan.SlotCount);
+                var extensionEntries = new List<OverviewEntry>(ExtensionIslandMapPlan.SlotCount);
 
                 for (int i = 0; i < landCount; i++)
                 {
@@ -4334,13 +4339,14 @@ namespace KingdomEnhancedMod
                 // 不动原 10 的目标，不把整簇子图标一起横向拉伸。
                 // 四 Image + geometry 同一准备态：任一 terrain/outline 绑定或几何失败 → **整次提交**回滚
                 //（诚实整体 fallback；绝不出现 world 原 Oracle / detail 新 shape 的混合可见态）。
-                // 双岛统一 frame（同 scale/互不重叠/paper 内）；每 tuple 用**自己的** frame 调 banner，
-                // 不再对同一 band 两次居中（那会把两岛叠在一起）。
+                // 扩展岛共用同一行规划；每 tuple 用自己的 frame 调 banner。
                 MapIconBox[] extensionFrames;
                 bool extensionBannersOk;
                 if (useCompact)
                 {
-                    extensionFrames = new[] { IconFrame(compact.Primary), IconFrame(compact.Secondary) };
+                    extensionFrames = new MapIconBox[ExtensionIslandMapPlan.SlotCount];
+                    for (int slot = 0; slot < extensionFrames.Length; slot++)
+                        extensionFrames[slot] = IconFrame(compact.Frames[slot]);
                     extensionBannersOk = true;
                 }
                 else extensionBannersOk = TryPlanExtensionFrames(extensionEntries, bandArea,
@@ -5145,7 +5151,7 @@ namespace KingdomEnhancedMod
                 }
                 float aspect = SpriteAspect(shore);
                 if (!(aspect > 0f)) return false;
-                MapIconBox frame = banner;   // 双岛：frame 由统一规划给出（同 scale、互不重叠、paper 内；单岛=居中 band）
+                MapIconBox frame = banner;   // frame 由固定槽位规划给出（同 scale、互不重叠、paper 内）
                 // 规划 frame 的宽高比必须与实际 Sprite.rect 一致（不一致=规划错误，诚实失败，不拉伸）。
                 if (Mathf.Abs(frame.Width / frame.Height - aspect) > 0.02f * aspect + 0.001f)
                 {
@@ -5555,12 +5561,11 @@ namespace KingdomEnhancedMod
                 if (paper == null || menu == null || extensions == null || extensions.Count == 0) return;
                 RectTransform rocks = FindRocksRect(menu);
                 if (rocks == null) return;
-                // 双扩展岛：rocks 是 exact mainMap 直属的共享 native 装饰，没有 per-island owner ——
-                // 保持原生共同 reference，不锚到 extensions[0]（否则 B 的航线/礁石会被拖去 A frame）。
+                // 有多个扩展岛时，直属 mainMap 的礁石保留原生共享坐标。
                 if (extensions.Count > 1)
                 {
                     MapIconLog.Once("rocks-common-reference",
-                        "rocks anchor skipped with two extension islands: shared native decoration keeps common reference");
+                        "rocks anchor skipped with multiple extension islands: shared native decoration keeps common reference");
                     return;
                 }
                 MapIconBox shore = extensions[0].TargetArtBox;

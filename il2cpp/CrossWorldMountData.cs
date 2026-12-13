@@ -74,9 +74,7 @@ internal sealed class CrossWorldMountDefinition
     /// </summary>
     internal readonly string PoolCollection;
     /// <summary>
-    /// legacy 岛槽位元数据（历史"固定分布表"残留）：issue-98 新契约后不再门控授予
-    /// （新授予只在附加岛 land11，见 <see cref="CrossWorldMountPolicy.ShouldGrantDefinition"/>）；
-    /// 保留字段只为与旧定义行/文档对照，不参与任何判定。
+    /// 历史固定分布表的岛槽位，仅用于对照旧定义。新授予由 <see cref="MountIslandSplitPolicy"/> 分组。
     /// </summary>
     internal readonly int IslandSlot;
     /// <summary>
@@ -92,13 +90,18 @@ internal sealed class CrossWorldMountDefinition
     /// 走 InjectOnly 重建、已付款/已拥有恢复、依赖注册与查询均不经过本门。
     /// </summary>
     internal readonly int SeasonalChallengeId;
+    /// <summary>坐骑资源仅在部分游戏版本提供，缺失时停用本定义。</summary>
+    internal readonly bool OptionalAssets;
+    /// <summary>同一获取设施的另一种原生存档回执名。</summary>
+    internal readonly string AltReceiptObjectName;
 
     internal CrossWorldMountDefinition(
         string id, int steedTypeId, string blockResourcePath, string blockObjectName,
         int groupOne, int groupTwo, string receiptObjectName, string facilityName,
         string steedPrefabPath, int islandSlot,
         CrossWorldMountSteedAlias[] aliases = null, string poolCollection = null,
-        bool variantOverride = false, int seasonalChallengeId = 0, string receiptPrefabPath = null)
+        bool variantOverride = false, int seasonalChallengeId = 0, string receiptPrefabPath = null,
+        bool optionalAssets = false, string altReceiptObjectName = null)
     {
         FacilityName = facilityName;
         SteedPrefabPath = steedPrefabPath;
@@ -115,6 +118,8 @@ internal sealed class CrossWorldMountDefinition
         GroupTwo = groupTwo;
         ReceiptObjectName = receiptObjectName;
         ReceiptPrefabPath = receiptPrefabPath;
+        OptionalAssets = optionalAssets;
+        AltReceiptObjectName = altReceiptObjectName;
     }
 
     /// <summary>
@@ -126,10 +131,13 @@ internal sealed class CrossWorldMountDefinition
     {
         if (string.IsNullOrEmpty(value)) return false;
         int slash = value.LastIndexOf('/');
-        string leaf = slash >= 0 ? value.Substring(slash + 1) : value;
+        string leaf = (slash >= 0 ? value.Substring(slash + 1) : value).Trim();
         const string cloneSuffix = "(Clone)";
-        if (leaf.EndsWith(cloneSuffix, StringComparison.Ordinal)) leaf = leaf.Substring(0, leaf.Length - cloneSuffix.Length);
-        return string.Equals(leaf.Trim(), ReceiptObjectName, StringComparison.OrdinalIgnoreCase);
+        if (leaf.EndsWith(cloneSuffix, StringComparison.Ordinal))
+            leaf = leaf.Substring(0, leaf.Length - cloneSuffix.Length).TrimEnd();
+        return string.Equals(leaf, ReceiptObjectName, StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrEmpty(AltReceiptObjectName)
+                && string.Equals(leaf, AltReceiptObjectName, StringComparison.OrdinalIgnoreCase));
     }
 
     internal bool ReceiptRecordMatches(string prefabPath, string name, string hierarchyPath)
@@ -154,12 +162,11 @@ internal static class CrossWorldMountCatalog
     /// 已登记定义（全部来自 operator 只读实测：block 路径/GO/分组来自 operator-block-catalog.json，
     /// SteedSpawn 设施与 SteedType 来自 operator-spawn-catalog.json，prefab 路径来自
     /// SteedX.GetPrefabPath 字面量与 steed-resource-paths.json 的实测资源名）。
-    /// 岛槽位是显式固定分布表（与玩家访问顺序无关）。
-    /// 共 16 条：14 条走"缺失键登记"（写入希腊共享表），2 条为变体覆盖
+    /// 共 23 条，其中 7 条埃及坐骑要求当前版本提供对应资源。2 条为变体覆盖
     /// （norselands.wolf type13/17、bamboo.kirin type6 —— 希腊原生表已有同类型别的世界变体，
     /// 只做已授予 scope 内的查询/生成结果适配，不写共享表、不覆盖原生值）。
     /// 新授予活动门：仅 anniversary.rainbowpony 携带 SeasonalChallengeId=10（原生 Anniversary 活动
-    /// 激活才允许新授予，见 <c>CrossWorldMountRuntime.SeasonalGrantAllowed</c>）；其余 15 条为普通
+    /// 激活才允许新授予，见 <c>CrossWorldMountRuntime.SeasonalGrantAllowed</c>）；其余 22 条为普通
     /// 新授予。santahouse.reindeer 是用户 2026-10-02 授权的新增 Greek 普通获取点，不代表当前 native
     /// 已证无条件活动入口。
     /// </summary>
@@ -236,15 +243,37 @@ internal static class CrossWorldMountCatalog
         Def("bamboo.kirin", 6, "prefabs/blockprefabs/steed sakura_blocks",
             "Steed Sakura_Blocks", 24, 35, "BlossomTree", "Prefabs/Steeds/Kirin", 4,
             variantOverride: true),
+        Def("egypt.camel", 39, "prefabs/blockprefabs/egypt/steeds/steed_camel_egypt_blocks",
+            "Steed_Camel_Egypt_Blocks", 163, 0, "Steed_Camel_Egypt", "Prefabs/Steeds/Egypt/camel egypt", 2,
+            optionalAssets: true),
+        Def("egypt.crocodile", 40, "prefabs/blockprefabs/egypt/steeds/steed_crocodile_egypt_blocks",
+            "Steed_Crocodile_Egypt_Blocks", 164, 0, "Steed_Crocodile_Egypt", "Prefabs/Steeds/Egypt/crocodile", 3,
+            optionalAssets: true),
+        Def("egypt.largeblackcat", 41, "prefabs/blockprefabs/egypt/steeds/steed_largeblackcat_egypt_blocks",
+            "Steed_LargeBlackCat_Egypt_Blocks", 165, 0, "Steed_LargeBlackCat_Tree2_Egypt", "Prefabs/Steeds/Egypt/largeblackcat egypt", 4,
+            optionalAssets: true),
+        Def("egypt.scarab", 42, "prefabs/blockprefabs/egypt/steeds/steed_scarab_egypt_blocks",
+            "Steed_Scarab_Egypt_Blocks", 166, 0, "Steed_Scarab_Egypt", "Prefabs/Steeds/Egypt/scarab_egypt", 5,
+            optionalAssets: true),
+        Def("egypt.scorpion", 43, "prefabs/blockprefabs/egypt/steeds/steed_scorpion_egypt_blocks",
+            "Steed_Scorpion_Egypt_Blocks", 167, 0, "Steed_Scorpion_BlockedCaveEntranceComplete_Egypt", "Prefabs/Steeds/Egypt/scorpion_egypt", 6,
+            optionalAssets: true, altReceiptObjectName: "Steed_Scorpion_BlockedCaveEntranceComplete_Egypt_Completed"),
+        Def("egypt.chariot", 44, "prefabs/blockprefabs/egypt/steeds/steed_chariot_egypt_blocks",
+            "Steed_Chariot_Egypt_Blocks", 168, 0, "Steed_Chariot_Egypt", "Prefabs/Steeds/Egypt/chariot egypt", 2,
+            optionalAssets: true),
+        Def("egypt.skeletonhorse", 45, "prefabs/blockprefabs/egypt/steeds/steed_skeletonhorse_egypt_blocks",
+            "Steed_SkeletonHorse_Egypt_Blocks", 169, 0, "Steed_SkeletonHorse_Egypt", "Prefabs/Steeds/Egypt/skeleton horse stamina egypt", 3,
+            optionalAssets: true),
     };
 
     private static CrossWorldMountDefinition Def(string id, int steedTypeId, string blockPath, string blockObject,
         int groupOne, int groupTwo, string facility, string steedPrefabPath, int islandSlot,
         CrossWorldMountSteedAlias[] aliases = null, string poolCollection = null, bool variantOverride = false,
-        int seasonalChallengeId = 0, string receiptPrefabPath = null)
+        int seasonalChallengeId = 0, string receiptPrefabPath = null,
+        bool optionalAssets = false, string altReceiptObjectName = null)
         => new CrossWorldMountDefinition(id, steedTypeId, blockPath, blockObject, groupOne, groupTwo,
             facility, facility, steedPrefabPath, islandSlot, aliases, poolCollection, variantOverride,
-            seasonalChallengeId, receiptPrefabPath);
+            seasonalChallengeId, receiptPrefabPath, optionalAssets, altReceiptObjectName);
 
     private static CrossWorldMountSteedAlias Alias(int steedTypeId, string prefabPath)
         => new CrossWorldMountSteedAlias(steedTypeId, prefabPath);
@@ -338,8 +367,8 @@ internal static class CrossWorldMountPolicy
     }
 
     /// <summary>
-    /// new-grant 目标岛（issue-200 双岛）：按稳定 definitionId 由 <see cref="MountIslandSplitPolicy"/>
-    /// 精确分组——A 组(8)→land11、B 组(8)→land13；未知/未登记 Id 一律 false（fail-closed，
+    /// new-grant 目标岛按稳定 definitionId 由 <see cref="MountIslandSplitPolicy"/> 精确分组。
+    /// A 组(8)→land11、B 组(8)→land13、C 组(7)→land14。未知/未登记 Id 一律 false（fail-closed，
     /// 绝不按数值/顺序/数组位置猜岛，norselands.wolf 的 SteedType=13 与 land13 同值也由 Id 决定）。
     /// land12 不属于本集合（宫廷责任不变）；legacy <c>IslandSlot</c> 只保留为历史元数据，
     /// InjectOnly 恢复不经过本门。

@@ -23,6 +23,7 @@ namespace KingdomEnhancedMod
             "data/campaigndata_deadlands",
             "data/campaigndata_bamboo",
             "data/campaigndata_oakandbirch",
+            "data/campaigndata_egyptian",
         };
 
         private static readonly bool[] Searched = new bool[CampaignPaths.Length];
