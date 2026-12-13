@@ -178,8 +178,11 @@ internal static class PatchWorld_DeerPopulation
         if (!DeerPopulationRequested()) return false;
 #endif
 #if IL2CPP
-        if (ModConfig.Enabled == null || !ModConfig.Enabled.Value || controller.useBiomeCritters
-            || !Il2CppFastRead.HasWorldAuth() || !controller.enabled || Il2CppFastRead.BiomeIndex() < 0) return false;
+        if (ModConfig.Enabled == null || !ModConfig.Enabled.Value || controller.useBiomeCritters) return false;
+        // Controllers can change prefabs. Classify the current asset before checking world scope.
+        prefab = controller.prefab;
+        if (!IsOrdinaryDeer(prefab)) return false;
+        if (!Il2CppFastRead.HasWorldAuth() || !controller.enabled || Il2CppFastRead.BiomeIndex() < 0) return false;
         Managers managers = Managers.Inst;
         if (!Il2CppFastRead.IsLive(managers)) return false;
         World world = managers.world;
@@ -197,8 +200,6 @@ internal static class PatchWorld_DeerPopulation
         var parent = transform.parent;
         if (!(Il2CppFastRead.IsLive(parent) && parent.Pointer == layer.Pointer) && !transform.IsChildOf(layer))
             return false;
-        prefab = controller.prefab;
-        if (!IsOrdinaryDeer(prefab)) return false;
 #if ANDROID
         evidence.SceneHandle = handle;
         evidence.ChildOfLayer = evidence.PrefabDeer = true;

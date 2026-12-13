@@ -163,6 +163,11 @@ internal static class HeroArcherCombat
     // 三、事件转交（既有钩子；异常隔离、零分配）
     // ============================================================
 
+#if IL2CPP && (BIE || ANDROID)
+    internal static bool WantsUpdateObservation =>
+        ModConfig.Enabled?.Value == true && ModConfig.HeroArcherEnabled?.Value == true;
+#endif
+
     /// <summary>
     /// Archer.Update prefix：把 actor 交给 runtime 观察（它据此维护每侧 1 名的选择与撤销）。
     /// 关闭时不调用 runtime，也不做任何扫描。

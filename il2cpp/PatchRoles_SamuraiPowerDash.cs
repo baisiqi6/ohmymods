@@ -82,7 +82,8 @@ internal static class PatchRoles_SamuraiPowerDash
     private static bool Eligible(Knight k)
     {
 #if IL2CPP
-        if (!ModConfig.Enabled.Value || !Il2CppFastRead.IsLive(k) || Il2CppFastRead.KnightStyle(k) != 2
+        // KnightStyle validates liveness before looking up the resolved style.
+        if (!ModConfig.Enabled.Value || Il2CppFastRead.KnightStyle(k) != 2
             || !Il2CppFastRead.HasWorldAuth() || !Il2CppFastRead.BehaviourEnabled(k)) return false;
         if (!Il2CppFastRead.ComponentActiveInHierarchy(k)) return false;
 #else
@@ -112,15 +113,18 @@ internal static class PatchRoles_SamuraiPowerDash
             return false;
         var c = k._character;
 #if IL2CPP
-        if (!Il2CppFastRead.IsLive(c) || Il2CppFastRead.CharacterInert(c) || Il2CppFastRead.CharacterGrabbed(c) || Il2CppFastRead.CharacterStationary(c) || !Il2CppFastRead.IsLive(k._damageable) || Il2CppFastRead.DamageableIsDead(k._damageable) || !Il2CppFastRead.IsLive(k._mover))
+        if (!Il2CppFastRead.IsLive(c) || Il2CppFastRead.CharacterInert(c)
+            || Il2CppFastRead.CharacterGrabbed(c) || Il2CppFastRead.CharacterStationary(c)) return false;
+        var damageable = k._damageable;
+        if (!Il2CppFastRead.IsLive(damageable) || Il2CppFastRead.DamageableIsDead(damageable)
+            || !Il2CppFastRead.IsLive(k._mover)) return false;
+        var fsm = k._fsm;
+        if (fsm == null || fsm._executeQueuedState) return false;
+        int state = Il2CppFastRead.KnightState(fsm);
 #else
         if (c == null || c.inert || c.grabbed || c.isStationary || k._damageable == null || k._damageable.isDead || k._mover == null)
-#endif
             return false;
         if (k._fsm == null || k._fsm._executeQueuedState) return false;
-#if IL2CPP
-        int state = Il2CppFastRead.KnightState(k._fsm);
-#else
         int state = k._fsm.Current;
 #endif
         return state == Knight.State.Stand || state == Knight.State.GoToWall || state == Knight.State.Assemble;
@@ -154,7 +158,7 @@ internal static class PatchRoles_SamuraiPowerDash
             // Queue immediately before the native Update consumes it. Never retain/cancel a
             // queued state across frames or overwrite a goal belonging to another system.
 #if IL2CPP
-            if (Actors.Count == 0 || !Il2CppFastRead.IsLive(knight)) return; // No owner can have a queued night-wall handoff.
+            if (Actors.Count == 0) return; // No owner can have a queued night-wall handoff.
             // Eligibility comes first for ordinary knights. The slow identity read seeds
             // the cache only when a samurai potentially owns a handoff.
             if (!Eligible(knight) || !TryKnightId(knight, out int id) || !Actors.TryGetValue(id, out var a)
@@ -391,7 +395,8 @@ internal static class PatchRoles_SamuraiPowerDash
         Actors.TryGetValue(id, out ActorState a);
         try
         {
-            if (a != null && Same(a.Owner, knight) && !Same(a.ObservedMover, knight._mover))
+            bool sameOwner = a != null && Same(a.Owner, knight);
+            if (sameOwner && !Same(a.ObservedMover, knight._mover))
             {
                 SamuraiChoreoMotion.PerFrame(knight);   // mover 被替换：行程按硬失效收尾
                 if (a.Motion != null) Finish(a.Motion);
@@ -408,12 +413,22 @@ internal static class PatchRoles_SamuraiPowerDash
             }
             // No trip can be live past the return above, so this block only ever closes the
             // plain walk (and drops a state whose instance id was reused by another actor).
-            if (a != null && (!Same(a.Owner, knight) || !Eligible(knight)))
+            if (a != null && !sameOwner)
             {
                 if (a.Motion != null) Finish(a.Motion);
                 Actors.Remove(id); a = null;
             }
-            if (!Eligible(knight)) return;
+            bool eligible = Eligible(knight);
+            if (!eligible && a != null)
+            {
+                var motion = a.Motion;
+                if (motion != null) Finish(motion);
+                Actors.Remove(id);
+                a = null;
+                // Finish can synchronously re-enter native code and change eligibility.
+                if (motion != null) eligible = Eligible(knight);
+            }
+            if (!eligible) return;
             if (a == null) { a = new ActorState { Owner = knight, ObservedMover = knight._mover }; Actors[id] = a; }
             if (a.Motion != null)
             {

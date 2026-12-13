@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Typed ANDROID host for the shared deer source and the shared 27-case harness:
-       il2cpp/PatchWorld_DeerPopulation.cs is compiled with ANDROID defined (its file-local
+  <!-- Typed ANDROID IL2CPP host for the shared deer source and harness:
+       il2cpp/PatchWorld_DeerPopulation.cs is compiled with ANDROID and IL2CPP (its file-local
        aliases bind the Il2Cpp.* stub types), and ../Program.cs is the same harness the PC
        regression runs — the Android-only conditional cases assert the platform gate (default
        off zero-interop fast path, Greek 5 scope evidence, owned-pending cleanup while off,
@@ -15,7 +15,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <DefineConstants>ANDROID</DefineConstants>
+    <DefineConstants>ANDROID;IL2CPP</DefineConstants>
     <EnableDefaultItems>false</EnableDefaultItems>
     <AssemblyName>DeerPopulationAndroidHost</AssemblyName>
     <RootNamespace>KingdomEnhancedMod</RootNamespace>

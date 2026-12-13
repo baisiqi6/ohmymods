@@ -3758,7 +3758,7 @@ internal static class ArtifactChecks
         foreach (var (name, target, method) in new[]
         {
             ("MoverWorldBoundary", "Managers", "OnLevelLoaded"),
-            ("KnightUpdate", "Knight", "Update")
+            ("KnightUpdate", "Knight", "OnDisable")
         })
         {
             var owner = FindNestedType(reader, dispatch, name);
@@ -3811,6 +3811,7 @@ internal static class ArtifactChecks
         foreach (var (ownerName, callback) in new[]
         {
             ("EntityUpdateDispatch", "RunMoverUpdate"), ("EntityUpdateDispatch", "RunArcherUpdate"),
+            ("EntityUpdateDispatch", "RunKnightUpdate"),
             ("PatchCombatChaseGuard", "ScannerRefreshCallback"), ("PatchDivine_FriendlyTroll", "FindPriorityCallback")
         })
         {
@@ -3823,6 +3824,7 @@ internal static class ArtifactChecks
         foreach (var (ownerName, callback) in new[]
         {
             ("EntityUpdateDispatch", "MoverUpdateCallback"), ("EntityUpdateDispatch", "ArcherUpdateCallback"),
+            ("EntityUpdateDispatch", "KnightUpdateCallback"),
             ("PatchCombatChaseGuard", "ScannerRefreshCallback"), ("PatchDivine_FriendlyTroll", "FindPriorityCallback")
         })
         {
@@ -3862,7 +3864,8 @@ internal static class ArtifactChecks
         }).Where(owner => !owner.IsNil).ToArray();
         foreach (var (type, method) in new[]
         {
-            ("Mover", "Update"), ("Archer", "Update"), ("Scanner", "Refresh"), ("Troll", "FindPriorityChargeTarget")
+            ("Mover", "Update"), ("Archer", "Update"), ("Knight", "Update"),
+            ("Scanner", "Refresh"), ("Troll", "FindPriorityChargeTarget")
         })
             Checks.Check(!registeredOwners.Any(owner => HasClassHarmonyPatchTarget(reader,
                     reader.GetTypeDefinition(owner), "Il2Cpp." + type + ",", method)),

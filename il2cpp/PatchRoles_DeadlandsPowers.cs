@@ -130,6 +130,7 @@ public static partial class PatchRoles_DeadlandsPowers
     private static readonly Dictionary<IntPtr, UnitRef> ByUnit = new();
 #if BIE || ANDROID
     private static readonly HashSet<IntPtr> ActiveDeadlandsKnights = new();
+    internal static bool HasArcherUpdateWork => ActiveDeadlandsKnights.Count != 0 || ByUnit.Count != 0;
 
     // The style writer can run between Knight.Update and Archer.Update (including promotion
     // and panel restyle). Observe it too, so an archer need not wait for the knight's next frame.
