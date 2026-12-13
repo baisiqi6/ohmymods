@@ -73,6 +73,32 @@ internal static class NorseBerserkerHermitPersistence
         }
     }
 
+    internal static bool TryReadCurrentCampaignPosition(out NorseBerserkerHermitPosition position)
+    {
+        position = NorseBerserkerHermitPosition.GemLocked;
+        try
+        {
+            GlobalSaveData loaded = GlobalSaveData._loaded;
+            if (loaded == null || loaded.currentChallenge != 0 || NetworkBigBoss.IsOnline
+                || !NetworkBigBoss.HasWorldAuth || !TryBind(loaded)) return false;
+            CampaignSaveData current = CampaignSaveData.current;
+            if (current == null) return false;
+            if (!_bindings.TryGetValue(current.Pointer, out var binding))
+            {
+                SyncOrder(loaded, refreshRecordMetadata: false);
+                if (!_bindings.TryGetValue(current.Pointer, out binding)) return false;
+            }
+
+            position = binding.Live.Position;
+            return true;
+        }
+        catch (Exception error)
+        {
+            LogFailure(error.Message);
+            return false;
+        }
+    }
+
     private static bool TryBind(GlobalSaveData loaded)
     {
         if (loaded == null) return false;
@@ -83,11 +109,13 @@ internal static class NorseBerserkerHermitPersistence
         bool keyPresent = prefs.contents.ContainsKey(PrefsKey);
         string raw = prefs.GetString(PrefsKey, "");
         var saved = new Dictionary<int, NorseBerserkerCampaignRecord>();
+        int loadedVersion = NorseBerserkerSaveDocument.CurrentVersion;
         bool corrupt = false;
         if (keyPresent || !string.IsNullOrEmpty(raw))
         {
             if (NorseBerserkerSaveCodec.TryParse(raw, out var document))
             {
+                loadedVersion = document.Version;
                 foreach (var record in document.Campaigns) saved.Add(record.Slot, record);
             }
             else
@@ -105,7 +133,7 @@ internal static class NorseBerserkerHermitPersistence
                 CampaignSaveData campaign = campaigns[slot];
                 if (campaign == null) continue;
                 saved.TryGetValue(slot, out var record);
-                bindings.Add(campaign.Pointer, CreateBinding(campaign, slot, record));
+                bindings.Add(campaign.Pointer, CreateBinding(campaign, slot, record, loadedVersion));
             }
         }
 
@@ -118,7 +146,8 @@ internal static class NorseBerserkerHermitPersistence
         return !corrupt;
     }
 
-    private static CampaignSlotBinding CreateBinding(CampaignSaveData campaign, int slot, NorseBerserkerCampaignRecord saved)
+    private static CampaignSlotBinding CreateBinding(CampaignSaveData campaign, int slot,
+        NorseBerserkerCampaignRecord saved, int loadedVersion = NorseBerserkerSaveDocument.CurrentVersion)
     {
         int biome = campaign.biomeIndex;
         var record = saved != null && (saved.BiomeIndex < 0 || saved.BiomeIndex == biome)
@@ -126,10 +155,11 @@ internal static class NorseBerserkerHermitPersistence
             : new NorseBerserkerCampaignRecord { Guid = Guid.NewGuid().ToString("N") };
         record.Slot = slot;
         record.BiomeIndex = biome;
+        NorseBerserkerHermitLogic.ApplyLegacyV1Migration(record, loadedVersion, BiomeHolder.GreeceBiomeIndex);
         return new CampaignSlotBinding { Live = record, Staged = record.Clone() };
     }
 
-    private static void SyncOrder(GlobalSaveData loaded)
+    private static void SyncOrder(GlobalSaveData loaded, bool refreshRecordMetadata = true)
     {
         var campaigns = loaded.campaigns;
         if (campaigns == null) return;
@@ -140,10 +170,13 @@ internal static class NorseBerserkerHermitPersistence
             if (campaign == null) continue;
             if (!_bindings.TryGetValue(campaign.Pointer, out var binding))
                 binding = CreateBinding(campaign, slot, null);
-            binding.Live.Slot = binding.Staged.Slot = slot;
-            int biome = campaign.biomeIndex;
-            binding.Live.BiomeIndex = biome;
-            binding.Staged.BiomeIndex = biome;
+            if (refreshRecordMetadata)
+            {
+                binding.Live.Slot = binding.Staged.Slot = slot;
+                int biome = campaign.biomeIndex;
+                binding.Live.BiomeIndex = biome;
+                binding.Staged.BiomeIndex = biome;
+            }
             current.Add(campaign.Pointer, binding);
         }
         _bindings = current;

@@ -236,7 +236,7 @@ internal static class NorseBerserkerHermitRuntime
         internal NorseBerserkerCampaignRecord Record;
         internal Transform Layer;
         internal Kingdom Kingdom;
-        internal int Land, SceneHandle;
+        internal int Land, Biome, SceneHandle;
         internal Cabin Cabin;
         internal Hermit Hermit;
     }
@@ -246,8 +246,82 @@ internal static class NorseBerserkerHermitRuntime
 
     private static bool WorldAllowed() => NorseBerserkerAssets.IsLocalCampaignWorldAllowed();
 
+#if !ANDROID
+    private static UIMapIcon _berserkerMapIcon;
+
+    internal static void WireMapIcons()
+    {
+        MapMountIcons.CanShowLand13BerserkerHermitIcon = IsGreeceMapIconAllowed;
+        MapMountIcons.ResolveLand13BerserkerHermitIcon = ResolveNorseBerserkerMapIcon;
+        MapMountIcons.RepaintLand13BerserkerHermitIcon = RepaintNorseBerserkerMapIcon;
+    }
+
+    private static bool IsGreeceMapIconAllowed()
+    {
+        var holder = BiomeHolder.Inst;
+        var loaded = GlobalSaveData._loaded;
+        return ModConfig.Enabled != null && ModConfig.Enabled.Value && holder != null
+            && holder.BiomeIndex == 5 && holder.BiomeIndex == BiomeHolder.GreeceBiomeIndex
+            && !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth
+            && loaded != null && loaded.currentChallenge == 0;
+    }
+
+    private static UIMapIcon ResolveNorseBerserkerMapIcon()
+    {
+        if (IsBerserkerMapIconSource(_berserkerMapIcon) && _berserkerMapIcon.gameObject != null) return _berserkerMapIcon;
+        var campaign = Resources.Load<CampaignData>("data/campaigndata_norselands");
+        var prefabs = campaign != null ? campaign.mapLandPrefabs : null;
+        if (prefabs == null) return null;
+        foreach (var prefab in prefabs)
+        {
+            if (prefab == null) continue;
+            foreach (var icon in prefab.GetComponentsInChildren<UIMapIcon>(true))
+            {
+                if (IsBerserkerMapIconSource(icon)) return _berserkerMapIcon = icon;
+            }
+            foreach (var host in prefab.GetComponentsInChildren<UIDynamicMapIcon>(true))
+            {
+                if (host == null || host._mapIcons == null) continue;
+                foreach (var icon in host._mapIcons)
+                {
+                    if (IsBerserkerMapIconSource(icon)) return _berserkerMapIcon = icon;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static bool IsBerserkerMapIconSource(UIMapIcon icon)
+        => icon != null && (int)icon.iconType == 2 && icon.typeSelection == 4
+            && icon.sprites != null && icon.sprites.Length >= 2 && icon.sprites[0] != null && icon.sprites[1] != null;
+
+    private static bool IsCurrentReign(CampaignSaveData.ReignInfo reign, CampaignSaveData campaign)
+    {
+        if (reign == null || campaign == null) return false;
+        var currentReign = campaign.currentReign;
+        if (currentReign == null) return false;
+        if (reign.landData != null && currentReign.landData != null)
+            return reign.landData.Pointer == currentReign.landData.Pointer;
+        return reign.hermitStatuses != null && currentReign.hermitStatuses != null
+            && reign.hermitStatuses.Pointer == currentReign.hermitStatuses.Pointer;
+    }
+
+    private static void RepaintNorseBerserkerMapIcon(UIMapIcon icon, CampaignSaveData.ReignInfo reign, int landIndex)
+    {
+        if (icon == null || icon.icon == null || icon.sprites == null || icon.sprites.Length < 2) return;
+        bool unlocked = IsGreeceMapIconAllowed() && IsCurrentReign(reign, CampaignSaveData.current)
+            && NorseBerserkerHermitPersistence.TryReadCurrentCampaignPosition(out var position)
+            && NorseBerserkerHermitLogic.IsUnlockedForMapIcon(position);
+        Sprite target = unlocked ? icon.sprites[0] : icon.sprites[1];
+        if (target != null) icon.icon.sprite = target;
+    }
+#endif
+
     internal static void OnApplyToScene(CampaignSaveData save)
     {
+#if !ANDROID
+        WireMapIcons();
+#endif
         PatchRoles_PetGuard.IgnoreNativeHermitFilter = NorseBerserkerHermitRegistry.IsBerserkerHermit;
         PatchRoles_PetGuard.TryRecallExtraHermits = TryRecallStolenHermit;
         NorseBerserkerHermitPersistence.OnBeforeIslandSave = SampleHermitPosition;
@@ -270,11 +344,12 @@ internal static class NorseBerserkerHermitRuntime
         bool resetAtReignChange = record.LastReign >= 0 && save.reign > record.LastReign
             && record.Position != NorseBerserkerHermitPosition.GemLocked;
         if (_scene == null || _scene.Save.Pointer != save.Pointer || _scene.Record != record || _scene.Land != land
-            || _scene.Layer == null || _scene.Layer.Pointer != layer.Pointer || _scene.SceneHandle != sceneHandle
-            || _scene.Kingdom == null || _scene.Kingdom.Pointer != kingdom.Pointer || resetAtReignChange)
+            || _scene.Biome != biome || _scene.Layer == null || _scene.Layer.Pointer != layer.Pointer
+            || _scene.SceneHandle != sceneHandle || _scene.Kingdom == null || _scene.Kingdom.Pointer != kingdom.Pointer
+            || resetAtReignChange)
         {
             RetireScene();
-            _scene = new Scene { Save = save, Record = record, Layer = layer, Kingdom = kingdom, Land = land, SceneHandle = sceneHandle };
+            _scene = new Scene { Save = save, Record = record, Layer = layer, Kingdom = kingdom, Land = land, Biome = biome, SceneHandle = sceneHandle };
         }
 
         var scene = _scene;
@@ -285,25 +360,34 @@ internal static class NorseBerserkerHermitRuntime
             // The saved Greed cannot carry the mod instance after a scene reload.
             MarkStolen(scene, record.PreferredPlayer, record.HermitLand);
         }
-        if (record.CabinLand < 0 && NorseBerserkerAssets.CabinPrefab != null && TryPlaceCabin(scene, out float x))
+        bool canPlaceOnLand = NorseBerserkerHermitLogic.ShouldPlaceCabinOnLand(biome, BiomeHolder.GreeceBiomeIndex, land);
+        if (record.CabinLand < 0 && canPlaceOnLand && NorseBerserkerAssets.CabinPrefab != null
+            && TrySelectForestCabinX(layer, kingdom, land, sceneHandle, out float x))
         {
             record.CabinLand = land;
             record.CabinX = x;
             record.HasCabinX = true;
         }
 
-        if (record.CabinLand == land && TryBounds(scene, out float groundMin, out float groundMax))
+        if (NorseBerserkerHermitLogic.IsCabinOnLand(record, biome, BiomeHolder.GreeceBiomeIndex, land)
+            && TryBounds(layer, sceneHandle, out float groundMin, out float groundMax))
         {
-            bool valid = record.HasCabinX && NorseBerserkerHermitLogic.IsValidCabinX(record.CabinX, groundMin, groundMax);
-            if (!valid && TryPlaceCabin(scene, out float repairedX)
+            bool valid = record.CabinLand == land && record.HasCabinX
+                && NorseBerserkerHermitLogic.IsValidCabinX(record.CabinX, groundMin, groundMax);
+            float cabinSpawnX = record.CabinX;
+            if (!valid && TrySelectForestCabinX(layer, kingdom, land, sceneHandle, out float repairedX)
                 && NorseBerserkerHermitLogic.IsValidCabinX(repairedX, groundMin, groundMax))
             {
-                record.CabinX = repairedX;
-                record.HasCabinX = true;
+                cabinSpawnX = repairedX;
                 valid = true;
+                if (record.CabinLand == land)
+                {
+                    record.CabinX = repairedX;
+                    record.HasCabinX = true;
+                }
             }
             if (valid && scene.Cabin == null)
-                scene.Cabin = SpawnCabin(scene, record.CabinX);
+                scene.Cabin = SpawnCabin(scene, cabinSpawnX);
         }
 
         if (HasLiveHermit(scene) || !NorseBerserkerHermitLogic.ShouldSpawnHermitOnLoad(record, land, out bool mount))
@@ -365,38 +449,48 @@ internal static class NorseBerserkerHermitRuntime
         => NorseBerserkerHermitRegistry.IsBerserkerHermit(scene.Hermit)
             && scene.Hermit.gameObject.activeInHierarchy && (int)scene.Hermit.gameObject.scene.handle == scene.SceneHandle;
 
-    private static float LocalX(Scene scene, Transform transform) => scene.Layer.InverseTransformPoint(transform.position).x;
+    private static float LocalX(Scene scene, Transform transform) => LocalX(scene.Layer, transform);
 
-    private static float CampfireX(Scene scene)
+    private static float LocalX(Transform layer, Transform transform) => layer.InverseTransformPoint(transform.position).x;
+
+    private static float CampfireX(Scene scene) => CampfireX(scene.Layer, scene.Kingdom);
+
+    private static float CampfireX(Transform layer, Kingdom kingdom)
     {
-        var position = scene.Layer.position;
-        position.x = scene.Kingdom.campfirePosition;
-        return scene.Layer.InverseTransformPoint(position).x;
+        var position = layer.position;
+        position.x = kingdom.campfirePosition;
+        return layer.InverseTransformPoint(position).x;
     }
 
-    private static bool TryBounds(Scene scene, out float min, out float max)
+    private static bool TryBounds(Transform layer, int sceneHandle, out float min, out float max)
     {
         min = max = 0f;
         var ground = World.GroundCollider;
-        if (ground == null || !ground.enabled || (int)ground.gameObject.scene.handle != scene.SceneHandle)
+        if (ground == null || !ground.enabled || (int)ground.gameObject.scene.handle != sceneHandle)
             return false;
         var bounds = ground.bounds;
-        float a = scene.Layer.InverseTransformPoint(bounds.min).x;
-        float b = scene.Layer.InverseTransformPoint(bounds.max).x;
+        float a = layer.InverseTransformPoint(bounds.min).x;
+        float b = layer.InverseTransformPoint(bounds.max).x;
         min = Math.Min(a, b);
         max = Math.Max(a, b);
         return float.IsFinite(min) && float.IsFinite(max) && max - min > 2f;
     }
 
-    private static bool TryPlaceCabin(Scene scene, out float chosenX)
+    internal static bool TrySelectForestCabinX(Transform layer, Kingdom kingdom, int land, int sceneHandle, out float chosenX)
     {
         chosenX = 0f;
-        if (!TryBounds(scene, out float min, out float max)) return false;
+        if (!TryBounds(layer, sceneHandle, out float min, out float max)) return false;
 
-        var layer = scene.Layer;
         var obstacles = new List<PlacementObstacle>();
         var seen = new HashSet<int>();
-        Collect<Portal>(layer, seen, obstacles);
+        var portals = new List<float>();
+        foreach (var portal in layer.GetComponentsInChildren<Portal>())
+        {
+            if (portal == null) continue;
+            float x = LocalX(layer, portal.transform);
+            if (float.IsFinite(x)) portals.Add(x);
+            AddObstacle(layer, portal, seen, obstacles);
+        }
         Collect<Cabin>(layer, seen, obstacles);
         Collect<Farmhouse>(layer, seen, obstacles);
         Collect<BeggarCamp>(layer, seen, obstacles);
@@ -412,12 +506,13 @@ internal static class NorseBerserkerHermitRuntime
         Collect<Merchant>(layer, seen, obstacles);
         CollectOtherPayables(layer, seen, obstacles);
 
-        float campfire = CampfireX(scene);
+        float campfire = CampfireX(layer, kingdom);
         float left = campfire, right = campfire;
         foreach (var wall in layer.GetComponentsInChildren<Wall>())
         {
-            if (wall == null) continue;
-            float x = LocalX(scene, wall.transform);
+            if (wall == null || !NorseBerserkerCabinPlacementPlanner.IsBuiltWallForExtent(
+                wall.level, wall.isIntact, wall.destructionHandled, wall.gameObject.name)) continue;
+            float x = LocalX(layer, wall.transform);
             left = Math.Min(left, x);
             right = Math.Max(right, x);
         }
@@ -425,13 +520,13 @@ internal static class NorseBerserkerHermitRuntime
         var trees = new List<float>();
         foreach (var tree in layer.GetComponentsInChildren<PayableTree>())
         {
-            if (tree != null) trees.Add(LocalX(scene, tree.transform));
+            if (tree != null) trees.Add(LocalX(layer, tree.transform));
         }
 
-        var nativeCabin = scene.Kingdom.cabin;
+        var nativeCabin = kingdom.cabin;
         bool hasNativeCabin = nativeCabin != null && nativeCabin.transform.IsChildOf(layer);
-        float nativeX = hasNativeCabin ? LocalX(scene, nativeCabin.transform) : 0f;
-        var input = new CabinPlacementInput(campfire, min, max, left, right, hasNativeCabin, nativeX, obstacles, trees, scene.Land);
+        float nativeX = hasNativeCabin ? LocalX(layer, nativeCabin.transform) : 0f;
+        var input = new CabinPlacementInput(campfire, min, max, left, right, hasNativeCabin, nativeX, obstacles, trees, land, portals);
         return NorseBerserkerCabinPlacementPlanner.TrySelectCabinX(input, out chosenX);
     }
 
@@ -533,7 +628,7 @@ internal static class NorseBerserkerHermitRuntime
             Object.Destroy(scene.Hermit.gameObject);
             scene.Hermit = null;
         }
-        if (TryBounds(scene, out float min, out float max)) x = Math.Clamp(x, min + 1f, max - 1f);
+        if (TryBounds(scene.Layer, scene.SceneHandle, out float min, out float max)) x = Math.Clamp(x, min + 1f, max - 1f);
 
         var controller = NorseBerserkerAssets.HermitNorseAnimator;
         short netId = NorseBerserkerHermitRegistry.AllocateNetId();
@@ -561,7 +656,7 @@ internal static class NorseBerserkerHermitRuntime
 
     private static bool CanPayCabin(Cabin cabin)
         => TryCurrentScene(out var scene) && scene.Cabin != null && scene.Cabin.Pointer == cabin.Pointer
-            && NorseBerserkerHermitLogic.CanPayCabin(scene.Record, scene.Land, HasLiveHermit(scene))
+            && NorseBerserkerHermitLogic.CanPayCabin(scene.Record, scene.Biome, BiomeHolder.GreeceBiomeIndex, scene.Land, HasLiveHermit(scene))
             && NorseBerserkerAssets.HermitPrefab != null && NorseBerserkerAssets.HermitNorseAnimator != null
             && NorseBerserkerHermitRegistry.AllocateNetId() != 0;
 
@@ -690,6 +785,9 @@ internal static class NorseBerserkerHermitRuntime
     {
         private static void Postfix()
         {
+#if !ANDROID
+            WireMapIcons();
+#endif
             try { NorseBerserkerAssets.EnsureLeaderPools(); }
             catch (Exception error) { NoteOnce("init-pools", error.Message); }
         }
@@ -700,6 +798,9 @@ internal static class NorseBerserkerHermitRuntime
     {
         private static void Postfix()
         {
+#if !ANDROID
+            WireMapIcons();
+#endif
             try { NorseBerserkerAssets.EnsureLeaderPools(); }
             catch (Exception error) { NoteOnce("holder-init", error.Message); }
         }

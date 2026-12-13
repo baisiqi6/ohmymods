@@ -546,6 +546,176 @@ namespace RuntimeProbe
             return array;
         }
 
+        private static void MountIslandHermitSilhouettes()
+        {
+            Pair p = NewPair();
+            const int fireType = 6;
+            int berserkerType = MapMountIcons.NorseBerserkerHermitIconTypeId;
+            var aTypes = new List<int>();
+            var bTypes = new List<int>();
+            var sources = new Dictionary<int, UIMapIcon>();
+            var bCatalog = CatalogRequests(true);
+            foreach (var request in bCatalog) bTypes.Add(request.TypeId);
+            foreach (var request in CatalogRequests(false))
+            {
+                if (!bTypes.Contains(request.TypeId)) aTypes.Add(request.TypeId);
+                sources.Add(request.TypeId, MakeSilhouetteSource("Mount " + request.TypeId, request.Width, request.Height));
+            }
+            Check(aTypes.Count == 8 && bTypes.Count == 8, "both production mount groups have eight silhouettes");
+            p.Reign.landData[11].steedSpawns = Steeds(aTypes.ToArray());
+            p.Reign.landData[13] = new CampaignSaveData.LandMapData { steedSpawns = Steeds(bTypes.ToArray()) };
+
+            var fire = MakeSilhouetteSource("Fire", 18f, 22f);
+            var berserker = MakeSilhouetteSource("Berserker", 11f, 18f);
+            var resolver = MapIconSources.Resolver;
+            int fireResolutions = 0, customRepaints = 0;
+            UIMapIcon lastCustomIcon = null;
+            CampaignSaveData.ReignInfo lastCustomReign = null;
+            int lastCustomLand = -1;
+            try
+            {
+                MapIconSources.Resolver = (land, kind, type) =>
+                {
+                    if (kind == 1) return sources.TryGetValue(type, out UIMapIcon mount) ? mount : null;
+                    if (land != p.A || kind != 2 || type != fireType) return null;
+                    fireResolutions++;
+                    return fire;
+                };
+                MapMountIcons.CanShowLand11FireHermitIcon = () => true;
+                MapMountIcons.CanShowLand13BerserkerHermitIcon = () => true;
+                MapMountIcons.ResolveLand13BerserkerHermitIcon = () => berserker;
+                MapMountIcons.RepaintLand13BerserkerHermitIcon = (icon, reign, land) =>
+                {
+                    customRepaints++;
+                    lastCustomIcon = icon;
+                    lastCustomReign = reign;
+                    lastCustomLand = land;
+                };
+
+                p.Menu.focusedLand = 10;
+                int nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
+                p.A.UpdateLand(p.Reign, 10);
+                var a = ViewOf(p.A);
+                Check(a != null && a.Icons.Count == 9 && PagerAt(11) == null, "A fits all nine icons on one page");
+                Check(fireResolutions == 1 && a.Icons.Exists(icon => icon.gameObject.name.Contains("Fire"))
+                    && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == 9
+                    && customRepaints == 0, "Fire is cloned and uses the native repaint with the eight A mounts");
+                Check(SilhouettesFitShore(p.A, a, 11), "A silhouettes fit the actual shore mask without overlap");
+
+                p.Menu.focusedLand = 11;
+                nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
+                p.B.UpdateLand(p.Reign, 11);
+                var b = ViewOf(p.B);
+                Check(b != null && b.Icons.Count == 9 && PagerAt(13) == null, "B fits all nine icons on one page");
+                int customIndex = b.IconCustomTypes.IndexOf(berserkerType);
+                Check(customIndex >= 0 && b.Icons[customIndex].gameObject.name.Contains("Berserker")
+                    && customRepaints == 1 && ReferenceEquals(lastCustomIcon, b.Icons[customIndex])
+                    && ReferenceEquals(lastCustomReign, p.Reign) && lastCustomLand == 13
+                    && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == 8,
+                    "only eight B mounts use native repaint and the cloned Berserker uses the mod repaint");
+                Check(SilhouettesFitShore(p.B, b, 13), "B silhouettes fit the actual crescent mask without overlap");
+
+                GameObject oldBHolder = b.Holder;
+                var oldCustomIcon = lastCustomIcon;
+                ResetDetailLogs();
+                nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
+                p.B.UpdateLand(p.Reign, 11);
+                Check(ReferenceEquals(b.Holder, oldBHolder) && LogsContain("reason=holder-fastpath")
+                    && customRepaints == 2 && lastCustomIcon == oldCustomIcon
+                    && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == 8,
+                    "B holder fast path repaints the same custom clone and only eight native icons");
+
+                p.Menu.focusedLand = 10;
+                var nativeFire = new Il2CppStructArray<Hermit.HermitType>(1);
+                nativeFire[0] = (Hermit.HermitType)fireType;
+                p.Reign.landData[11].hermit = nativeFire;
+                int priorFireResolutions = fireResolutions;
+                p.A.UpdateLand(p.Reign, 10);
+                Check(a.Icons.Count == 9 && fireResolutions == priorFireResolutions + 1,
+                    "native Fire request is not duplicated by the extension");
+                p.Reign.landData[11].hermit = null;
+
+                int oldBFingerprint = b.Fingerprint;
+                int oldAFingerprint = a.Fingerprint;
+                GameObject oldAHolder = a.Holder;
+                MapMountIcons.CanShowLand11FireHermitIcon = null;
+                MapMountIcons.CanShowLand13BerserkerHermitIcon = null;
+                p.A.UpdateLand(p.Reign, 10);
+                p.Menu.focusedLand = 11;
+                p.B.UpdateLand(p.Reign, 11);
+                Check(a.Icons.Count == 8 && a.Fingerprint != oldAFingerprint && oldAHolder.Destroyed,
+                    "disabling A delegate rebuilds the holder with only its eight mounts");
+                Check(b.Icons.Count == 8 && b.Fingerprint != oldBFingerprint && oldBHolder.Destroyed
+                    && !b.IconCustomTypes.Contains(berserkerType) && customRepaints == 2,
+                    "disabling B delegate removes the custom clone and repaint identity");
+
+                var style = new GameObject("native button style");
+                p.Menu.leftButton = style.AddComponent<Button>();
+                var styleText = new GameObject("native text style");
+                styleText.transform.SetParent(style.transform, false);
+                styleText.AddComponent<Text>().text = "native";
+                var mounts = new int[18];
+                Array.Fill(mounts, bTypes[0]);
+                p.Reign.landData[13].steedSpawns = Steeds(mounts);
+                MapMountIcons.CanShowLand13BerserkerHermitIcon = () => true;
+                p.B.UpdateLand(p.Reign, 11);
+                object pager = PagerAt(13);
+                Check(pager != null && Field<int>(pager, "RequestCount") == 19
+                    && !b.IconCustomTypes.Contains(berserkerType), "B pressure puts the custom request on the last page");
+                var next = Field<Button>(pager, "Next");
+                int lastPage = Field<int>(pager, "Pages") - 1;
+                for (int page = 1; page < lastPage; page++) next.onClick.Invoke();
+                nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
+                int customBefore = customRepaints;
+                next.onClick.Invoke();
+                customIndex = b.IconCustomTypes.IndexOf(berserkerType);
+                Check(Field<int>(pager, "PageIndex") == lastPage && b.IconCustomTypes.Count == b.Icons.Count
+                    && customIndex >= 0 && lastCustomIcon == b.Icons[customIndex] && customRepaints == customBefore + 1
+                    && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == b.Icons.Count - 1,
+                    "page rebuild restores the custom request and its distinct repaint");
+                Field<Button>(pager, "Prev").onClick.Invoke();
+                Check(Field<int>(pager, "PageIndex") == lastPage - 1 && b.IconCustomTypes.Count == b.Icons.Count
+                    && !b.IconCustomTypes.Contains(berserkerType) && customRepaints == customBefore + 1,
+                    "returning to the previous page removes the custom repaint identity");
+            }
+            finally
+            {
+                MapMountIcons.CanShowLand11FireHermitIcon = null;
+                MapMountIcons.CanShowLand13BerserkerHermitIcon = null;
+                MapMountIcons.ResolveLand13BerserkerHermitIcon = null;
+                MapMountIcons.RepaintLand13BerserkerHermitIcon = null;
+                MapIconSources.Resolver = resolver;
+                p.Menu.OnDisable();
+            }
+        }
+
+        private static UIMapIcon MakeSilhouetteSource(string tag, float width, float height)
+            => (UIMapIcon)typeof(ProbeProgram).GetMethod("MakeSourceIcon", Flags).Invoke(null,
+                new object[] { tag, new Vector2(width, height) });
+
+        private static bool SilhouettesFitShore(UILand land, MapMountIconView view, int physical)
+        {
+            object context = Context(land);
+            if (context == null || !ReferenceEquals(Art(land).sprite, MapExtensionIslandArt.ShoreFor(physical))) return false;
+            var frame = Field<MapIconBox>(context, "ShoreBox");
+            var mask = Field<MapShoreMask>(context, "Mask");
+            var blockers = Field<List<MapIconBox>>(context, "Blockers");
+            // The stub omits the parent's anchor offset. Holder-local boxes match the planned land coordinates.
+            RectTransform holderRect = view.Holder.GetComponent<RectTransform>();
+            var placed = new List<MapIconBox>();
+            foreach (var icon in view.Icons)
+            {
+                object[] args = { holderRect, icon.GetComponent<RectTransform>(), null };
+                if (!(bool)Call("TryLocalBox", args)) return false;
+                MapIconBox box = (MapIconBox)args[2];
+                if (!MapExtensionIslandLayout.FootprintInsideShore(box, frame, mask)
+                    || blockers.Exists(other => box.Intersects(other, 0.01f))
+                    || placed.Exists(other => box.Intersects(other, 0.01f))) return false;
+                placed.Add(box);
+            }
+            return true;
+        }
+
         /// <summary>一次批量 prepare A→B 后，两 pair 的贴图/上下文必须同时读回有效（不能只累加各次 Ensure=true）。</summary>
         private static void DualPrepare()
         {
@@ -1128,7 +1298,7 @@ namespace RuntimeProbe
                 if (Array.IndexOf(args, "--missing-b") >= 0) MissingB();
                 else if (Array.IndexOf(args, "--callback-only") >= 0) CallbackOnly();
                 else if (Array.IndexOf(args, "--ship-only") >= 0) { ShipPlanner(); ShipPlacement(11, 1f, "ship/A"); ShipPlacement(13, 1.4f, "ship/B-scaled"); ShipPlacement(11, 1f, "ship/wrapper", true); ShipFallbacks(); }
-                else { OverviewLandmarks(); CrossLand(); BrokenPair(false); BrokenPair(true); CallbackOnly(); PagerFault(false); PagerFault(true); Planning(); SecondSpriteFailure(); DualPrepare(); WorldPrebuildPagers(); ShipPlanner(); ShipPlacement(11, 1f, "ship/A"); ShipPlacement(13, 1.4f, "ship/B-scaled"); ShipPlacement(11, 1f, "ship/wrapper", true); ShipFallbacks(); DetailDiagnostics(); }
+                else { OverviewLandmarks(); CrossLand(); BrokenPair(false); BrokenPair(true); CallbackOnly(); PagerFault(false); PagerFault(true); Planning(); SecondSpriteFailure(); DualPrepare(); WorldPrebuildPagers(); ShipPlanner(); ShipPlacement(11, 1f, "ship/A"); ShipPlacement(13, 1.4f, "ship/B-scaled"); ShipPlacement(11, 1f, "ship/wrapper", true); ShipFallbacks(); DetailDiagnostics(); MountIslandHermitSilhouettes(); }
                 Console.WriteLine("PASS variant runtime checks=" + checks); return 0;
             }
             catch (Exception e) { Console.WriteLine("FAIL checks=" + checks + " " + e); return 1; }

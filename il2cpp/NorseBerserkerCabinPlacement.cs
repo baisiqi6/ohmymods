@@ -24,11 +24,13 @@ internal readonly struct CabinPlacementInput
     public readonly float NativeCabinX;
     public readonly IReadOnlyList<PlacementObstacle> Obstacles;
     public readonly IReadOnlyList<float> TreeXs;
+    public readonly IReadOnlyList<float> PortalXs;
     public readonly int Seed;
 
     internal CabinPlacementInput(float campfireX, float minPlayableX, float maxPlayableX,
         float leftWallExtentX, float rightWallExtentX, bool hasNativeCabin, float nativeCabinX,
-        IReadOnlyList<PlacementObstacle> obstacles, IReadOnlyList<float> treeXs, int seed)
+        IReadOnlyList<PlacementObstacle> obstacles, IReadOnlyList<float> treeXs, int seed,
+        IReadOnlyList<float> portalXs = null)
     {
         CampfireX = campfireX;
         MinPlayableX = minPlayableX;
@@ -39,6 +41,7 @@ internal readonly struct CabinPlacementInput
         NativeCabinX = nativeCabinX;
         Obstacles = obstacles;
         TreeXs = treeXs;
+        PortalXs = portalXs;
         Seed = seed;
     }
 }
@@ -46,6 +49,10 @@ internal readonly struct CabinPlacementInput
 internal static class NorseBerserkerCabinPlacementPlanner
 {
     private const float CabinHalfFootprint = 3f;
+
+    internal static bool IsBuiltWallForExtent(int level, bool isIntact, bool destructionHandled, string objectName)
+        => level > 0 && isIntact && !destructionHandled
+            && (string.IsNullOrEmpty(objectName) || !objectName.StartsWith("Wall0", StringComparison.OrdinalIgnoreCase));
 
     internal static bool TrySelectCabinX(CabinPlacementInput input, out float chosenX)
     {
@@ -67,8 +74,28 @@ internal static class NorseBerserkerCabinPlacementPlanner
         float minClearance = CabinHalfFootprint + (outsideWalls ? 3.5f : 2.5f);
         bool leftFirst = (input.Seed & 1) == 0;
         bool found = false;
-        (bool Forest, bool Opposite, float Clearance, float Band) best = default;
+        (bool NotPastOutermostPortal, bool Forest, float Band, bool NotBehindPortal, bool Opposite, float Clearance) best = default;
         chosenX = 0f;
+
+        float minLeftPortal = float.PositiveInfinity, maxLeftPortal = float.NegativeInfinity;
+        float minRightPortal = float.PositiveInfinity, maxRightPortal = float.NegativeInfinity;
+        if (outsideWalls && input.PortalXs != null)
+        {
+            foreach (float portalX in input.PortalXs)
+            {
+                if (!float.IsFinite(portalX)) continue;
+                if (portalX < input.CampfireX)
+                {
+                    minLeftPortal = Math.Min(minLeftPortal, portalX);
+                    maxLeftPortal = Math.Max(maxLeftPortal, portalX);
+                }
+                else if (portalX > input.CampfireX)
+                {
+                    minRightPortal = Math.Min(minRightPortal, portalX);
+                    maxRightPortal = Math.Max(maxRightPortal, portalX);
+                }
+            }
+        }
 
         for (float x = min; x <= max && x + 1f > x; x += 1f)
         {
@@ -81,13 +108,18 @@ internal static class NorseBerserkerCabinPlacementPlanner
             bool opposite = input.HasNativeCabin
                 && ((input.NativeCabinX < input.CampfireX && x > input.CampfireX)
                     || (input.NativeCabinX > input.CampfireX && x < input.CampfireX));
-            float wall = x < input.CampfireX ? input.LeftWallExtentX : input.RightWallExtentX;
+            bool onLeft = x < input.CampfireX;
+            bool notPastOutermostPortal = onLeft ? x >= minLeftPortal || float.IsPositiveInfinity(minLeftPortal)
+                : x <= maxRightPortal || float.IsNegativeInfinity(maxRightPortal);
+            bool notBehindPortal = onLeft ? x >= maxLeftPortal : x <= minRightPortal;
+            float wall = onLeft ? input.LeftWallExtentX : input.RightWallExtentX;
             float wallDistance = Math.Abs(x - wall);
             float band = -Math.Max(0f, Math.Max(25f - wallDistance, wallDistance - 90f));
-            // Compare in priority order. Scan order and the seed resolve equal scores.
+            // The inner stretch compares only clearance and the opposite-side tiebreaker.
+            // Scan order and the seed resolve equal scores.
             var score = outsideWalls
-                ? (HasNearbyOuterTree(input, x), opposite, Math.Min(clearance, 20f), band)
-                : (false, false, clearance, opposite ? 1f : 0f);
+                ? (notPastOutermostPortal, HasNearbyOuterTree(input, x), band, notBehindPortal, opposite, Math.Min(clearance, 20f))
+                : (false, false, clearance, false, false, opposite ? 1f : 0f);
             int comparison = score.CompareTo(best);
             if (found && (comparison < 0 || (comparison == 0 && leftFirst))) continue;
             best = score;
