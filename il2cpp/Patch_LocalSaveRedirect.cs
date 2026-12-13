@@ -6,7 +6,11 @@ using System.IO;
 #if !KEM_LOCAL_SAVE_PURE_TEST
 using System.Threading;
 using HarmonyLib;
+#if MONO
+using System.Reflection;
+#else
 using Il2CppInterop.Runtime.InteropTypes;
+#endif
 #endif
 
 namespace KingdomEnhancedMod;
@@ -171,16 +175,28 @@ internal static class Patch_LocalSaveRedirect
     // value-type parameter that HarmonyX/Il2CppInterop cannot detour safely on Windows x64.
     // Hook the zero-argument Filer._Init state machine MoveNext instead so agent.folder is rewritten
     // before Filer.Init finishes and before GlobalSaveData touches disk.
+#if MONO
+    [HarmonyPatch]
+#else
     [HarmonyPatch(typeof(Filer.__Init_d__38), nameof(Filer.__Init_d__38.MoveNext))]
+#endif
     private static class FilerInitMoveNext
     {
+#if MONO
+        private static MethodBase TargetMethod() => MonoStateMachineHelper.ResolveMoveNext(typeof(Filer), "<_Init>d__38");
+#endif
+
         [HarmonyPostfix]
         private static void Postfix()
         {
             if (GetResolution().TargetFolder is not string target) return;
+#if MONO
+            if (Filer.agent is not Filer.DotNetAgent agent) return;
+#else
             if (Filer.agent is not Il2CppObjectBase rawAgent || rawAgent.Pointer == IntPtr.Zero) return;
             var agent = rawAgent.TryCast<Filer.DotNetAgent>();
             if (agent == null) return;
+#endif
             if (!string.Equals(agent.folder, target, StringComparison.Ordinal))
             {
                 agent.folder = target;

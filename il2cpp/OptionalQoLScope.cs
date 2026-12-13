@@ -68,7 +68,11 @@ internal static class OptionalQoLScope
         if (layer == null) return false;
 #endif
         int frame = CurrentFrameToken();
+#if MONO
+        IntPtr pointer = frame > 0 ? Il2CppFastRead.Ptr(layer) : IntPtr.Zero;
+#else
         IntPtr pointer = frame > 0 ? layer.Pointer : IntPtr.Zero;
+#endif
         if (frame > 0 && frame == _layerFrame && pointer == _layerPtr && _layerActiveCached)
         {
             sceneHandle = _layerSceneHandle;

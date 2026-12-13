@@ -15,8 +15,10 @@ public static class ModConfig
     internal const int DefaultBeggarSpawnIntervalSeconds = 120;
     internal const int DefaultBeggarCampCapacity = 4;
 
+#if !MONO_M1_CORE
     private static void OnHermesHeadwearSettingsChanged(object sender, System.EventArgs args)
         => PatchDivine_HermesHeadwear.OnSettingsChanged();
+#endif
 
     public static ConfigEntry<bool> Enabled;
     public static ConfigEntry<bool> Physics2DMultithreadingEnabled;
@@ -140,8 +142,10 @@ public static class ModConfig
             "法杖新转化小怪按累计配额获得44款轮换头饰；佩戴面具或派对帽时不被主动选敌，范围伤害保留；关闭隐藏新增头饰，重开保持选择");
         HermesHeadwearChancePercent = config.Bind("HermesHeadwear", "ChancePercent", 30,
             new ConfigDescription("累计头饰配额百分比，30表示每新转化10只发放3顶，跨技能与重启接续；已有小怪和读档不重新分配", new AcceptableValueRange<int>(0, 100)));
+#if !MONO_M1_CORE
         HermesHeadwearEnabled.SettingChanged += OnHermesHeadwearSettingsChanged;
         Enabled.SettingChanged += OnHermesHeadwearSettingsChanged;
+#endif
 
         AutoTaxCollectionEnabled = config.Bind("QualityOfLife", "AutoTaxCollectionEnabled", true,
             "所有世界·单机：居民持币达到钱包容量的75%（向上取整）时，由金币变动事件触发上门收税");
@@ -257,6 +261,17 @@ public static class ModConfig
         OtherArtefactCooldownMultiplier = config.Bind("Cooldown", "OtherArtefactCooldownMultiplier", 1.0f,
             "其他神器CD倍率（0.2=最短，为原版1/5；1.0=原版；统一作用于拉神法杖/亡灵书/弓/铁匠锤/美杜莎盾/雷神锤/海拉之首）");
 
+#if MONO_M1_CORE
+        FlailOfAnubisWarriorCount = config.Bind("Artefact", "FlailOfAnubisWarriorCount", 4,
+            new ConfigDescription("埃及连枷与希腊三头犬召唤的阿努比斯战士数量（0-16，默认4名）",
+                new AcceptableValueRange<int>(0, 16)));
+        FlailOfAnubisGreeceSquadCount = config.Bind("Artefact", "FlailOfAnubisGreeceSquadCount", 2,
+            new ConfigDescription("埃及连枷与希腊三头犬召唤的希腊亡灵小队数（0-4队，含三头犬原生首队）",
+                new AcceptableValueRange<int>(0, 4)));
+        FlailOfAnubisNorseSquadCount = config.Bind("Artefact", "FlailOfAnubisNorseSquadCount", 2,
+            new ConfigDescription("埃及连枷与希腊三头犬召唤的北欧亡灵小队数（0-4队，每队1队长+4弓手）",
+                new AcceptableValueRange<int>(0, 4)));
+#else
         FlailOfAnubisWarriorCount = config.Bind("Artefact", "FlailOfAnubisWarriorCount", AnubisFlailPolicy.OriginalWarriorCount,
             new ConfigDescription("埃及连枷与希腊三头犬召唤的阿努比斯战士数量（0-16，默认4名）",
                 new AcceptableValueRange<int>(AnubisFlailPolicy.MinWarriorCount, AnubisFlailPolicy.MaxWarriorCount)));
@@ -266,6 +281,7 @@ public static class ModConfig
         FlailOfAnubisNorseSquadCount = config.Bind("Artefact", "FlailOfAnubisNorseSquadCount", AnubisFlailPolicy.DefaultNorseSquadCount,
             new ConfigDescription("埃及连枷与希腊三头犬召唤的北欧亡灵小队数（0-4队，每队1队长+4弓手）",
                 new AcceptableValueRange<int>(AnubisFlailPolicy.MinSquadCount, AnubisFlailPolicy.MaxSquadCount)));
+#endif
 
         // 坐骑默认 1.0（原版）：各坐骑原生 CD 不同（prefab 序列化值），倍率统一乘在原生值上。
         SteedCooldownMultiplier = config.Bind("Cooldown", "SteedCooldownMultiplier", 1.0f,
@@ -292,6 +308,7 @@ public static class ModConfig
         // 人口设置由中央协调器在主线程的现有0.5秒核对周期读取，不订阅Unity事件。
         Wallet.InfiniteMoney = false;
 
+#if !MONO_M1_CORE
         // CD 倍率改动 → 对在场实例重跑 profile。
         // 面板滑块在主线程（OnGUI）触发；事件低频，patch 侧 FindObjectsOfType 全量扫可接受。
         // 这些 patch 本身都有读取点前缀（每次使用时重算），此处仅让字段即时一致并留日志，
@@ -303,6 +320,7 @@ public static class ModConfig
         OtherArtefactCooldownMultiplier.SettingChanged += PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged;
         Enabled.SettingChanged += PatchDivine_OtherArtefactCooldown.OnCooldownSettingsChanged;
         SteedCooldownMultiplier.SettingChanged += PatchRide_SteedCooldown.OnMultiplierChanged;
+#endif
     }
 
     internal static void NormalizeSpeedMultiplier(ConfigFile config)

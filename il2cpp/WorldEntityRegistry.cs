@@ -187,12 +187,20 @@ internal static class WorldEntityRegistry
 #if !ANDROID
     private static int CountActiveArrows()
     {
+        List<(IntPtr Entity, IntPtr Root)> stale = null;
         foreach (var pair in Arrows)
         {
             try { if (IsActive(pair.Value.Entity)) continue; }
             catch { } // A dead wrapper can throw when its native root is read.
-            Arrows.Remove(pair.Key);
-            ArrowsByRoot.Remove(pair.Value.RootPtr);
+            (stale ??= new()).Add((pair.Key, pair.Value.RootPtr));
+        }
+        if (stale != null)
+        {
+            foreach (var (entity, root) in stale)
+            {
+                Arrows.Remove(entity);
+                ArrowsByRoot.Remove(root);
+            }
         }
         return Arrows.Count;
     }
@@ -221,16 +229,19 @@ internal static class WorldEntityRegistry
         Dictionary<IntPtr, T> inactive = null) where T : Component
     {
         var active = new List<T>(entries.Count);
+        List<IntPtr> stale = null;
         foreach (var pair in entries)
         {
-            if (!TryReadActivity(pair.Value, out bool isActive)) entries.Remove(pair.Key);
+            if (!TryReadActivity(pair.Value, out bool isActive)) (stale ??= new()).Add(pair.Key);
             else if (isActive) active.Add(pair.Value);
             else if (!keepInactive)
             {
                 inactive?.TryAdd(pair.Key, pair.Value);
-                entries.Remove(pair.Key);
+                (stale ??= new()).Add(pair.Key);
             }
         }
+        if (stale != null)
+            foreach (var pointer in stale) entries.Remove(pointer);
         return InInstanceIdOrder(active);
     }
 
@@ -303,6 +314,7 @@ internal static class WorldEntityRegistry
     // nor Update will observe them. Keep their dormant references outside the active roster.
     private static void RestoreReactivatedKnights()
     {
+        List<IntPtr> restoredOrStale = null;
         foreach (var pair in InactiveKnights)
         {
             if (!Knights.ContainsKey(pair.Key) && TryReadActivity(pair.Value, out bool active))
@@ -310,8 +322,10 @@ internal static class WorldEntityRegistry
                 if (!active) continue;
                 Knights.Add(pair.Key, pair.Value);
             }
-            InactiveKnights.Remove(pair.Key);
+            (restoredOrStale ??= new()).Add(pair.Key);
         }
+        if (restoredOrStale != null)
+            foreach (var pointer in restoredOrStale) InactiveKnights.Remove(pointer);
     }
 
     private static Wall[] SnapshotActiveWalls()
@@ -353,14 +367,19 @@ internal static class WorldEntityRegistry
                 foreach (var archer in roster) TrackPooled(Archers, ArchersByRoot, archer);
 
             var active = new List<Archer>(Archers.Count);
+            List<(IntPtr Entity, IntPtr Root)> stale = null;
             foreach (var pair in Archers)
             {
                 var entry = pair.Value;
                 if (IsActive(entry.Entity)) active.Add(entry.Entity);
-                else
+                else (stale ??= new()).Add((pair.Key, entry.RootPtr));
+            }
+            if (stale != null)
+            {
+                foreach (var (entity, root) in stale)
                 {
-                    Archers.Remove(pair.Key);
-                    ArchersByRoot.Remove(entry.RootPtr);
+                    Archers.Remove(entity);
+                    ArchersByRoot.Remove(root);
                 }
             }
             return InInstanceIdOrder(active);

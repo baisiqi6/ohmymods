@@ -1,0 +1,81 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>KingdomEnhancedMod</AssemblyName>
+    <RootNamespace>KingdomEnhancedMod</RootNamespace>
+    <Version>11.7.0</Version>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DefineConstants>MONO;BIE;BIE6;KTC_GAME_250;MONO_M1_CORE</DefineConstants>
+    <!-- WorldConfigProfiles keeps IL2CPP scene-cache fields whose reads compile out on Mono. -->
+    <NoWarn>$(NoWarn);CS0169;CS0414</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.PluginInfoProps" Version="2.1.0" />
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="0Harmony" HintPath="$(BepInExCoreDir)/0Harmony.dll" Private="false" />
+    <Reference Include="BepInEx.Core" HintPath="$(BepInExCoreDir)/BepInEx.Core.dll" Private="false" />
+    <Reference Include="BepInEx.Unity.Common" HintPath="$(BepInExCoreDir)/BepInEx.Unity.Common.dll" Private="false" />
+    <Reference Include="BepInEx.Unity.Mono" HintPath="$(BepInExCoreDir)/BepInEx.Unity.Mono.dll" Private="false" />
+    <Reference Include="MonoMod.RuntimeDetour" HintPath="$(BepInExCoreDir)/MonoMod.RuntimeDetour.dll" Private="false" />
+    <Reference Include="MonoMod.Utils" HintPath="$(BepInExCoreDir)/MonoMod.Utils.dll" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp" HintPath="$(GamePublicizedDir)/Assembly-CSharp.dll" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp-firstpass" HintPath="$(GameManagedDir)/Assembly-CSharp-firstpass.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(GameManagedDir)/UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManagedDir)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.IMGUIModule" HintPath="$(GameManagedDir)/UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(GameManagedDir)/UnityEngine.InputLegacyModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(GameManagedDir)/UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(GameManagedDir)/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(GameManagedDir)/UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(GameManagedDir)/UnityEngine.ImageConversionModule.dll" Private="false" />
+    <Reference Include="UnityEngine.AnimationModule" HintPath="$(GameManagedDir)/UnityEngine.AnimationModule.dll" Private="false" />
+    <Reference Include="UnityEngine.Physics2DModule" HintPath="$(GameManagedDir)/UnityEngine.Physics2DModule.dll" Private="false" />
+    <Reference Include="UnityEngine.AudioModule" HintPath="$(GameManagedDir)/UnityEngine.AudioModule.dll" Private="false" />
+    <Reference Include="UnityEngine.JSONSerializeModule" HintPath="$(GameManagedDir)/UnityEngine.JSONSerializeModule.dll" Private="false" />
+    <Reference Include="Rewired_Core" HintPath="$(GameManagedDir)/Rewired_Core.dll" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="MonoCompat/*.cs" />
+    <Compile Include="MonoM1Bootstrap.cs" />
+    <Compile Include="MonoM1Panel.cs" />
+    <Compile Include="../il2cpp/CrossbowRatioPolicy.cs" Link="Shared/CrossbowRatioPolicy.cs" />
+    <Compile Include="../il2cpp/PlayerSpeedPolicy.cs" Link="Shared/PlayerSpeedPolicy.cs" />
+    <Compile Include="../il2cpp/ModConfig.cs" Link="Shared/ModConfig.cs" />
+    <Compile Include="../il2cpp/WorldConfigProfiles.cs" Link="Shared/WorldConfigProfiles.cs" />
+    <Compile Include="../il2cpp/ModPanelStyles.cs" Link="Shared/ModPanelStyles.cs" />
+    <Compile Include="../il2cpp/ModPanelControls.cs" Link="Shared/ModPanelControls.cs" />
+    <Compile Include="../il2cpp/ModPanelLayout.cs" Link="Shared/ModPanelLayout.cs" />
+    <Compile Include="../il2cpp/ImGuiCompat.cs" Link="Shared/ImGuiCompat.cs" />
+    <Compile Include="../il2cpp/AndroidUnityCompat.cs" Link="Shared/AndroidUnityCompat.cs" />
+    <Compile Include="../il2cpp/OptionalQoLScope.cs" Link="Shared/OptionalQoLScope.cs" />
+    <Compile Include="../il2cpp/PatchPoolFix.cs" Link="Shared/PatchPoolFix.cs" />
+    <Compile Include="../il2cpp/Patch_LocalSaveRedirect.cs" Link="Shared/Patch_LocalSaveRedirect.cs" />
+    <Compile Include="../il2cpp/PatchUI_PanelFocus.cs" Link="Shared/PatchUI_PanelFocus.cs" />
+  </ItemGroup>
+
+  <Target Name="ValidateMonoReferences" BeforeTargets="ResolveAssemblyReferences;CoreCompile">
+    <Error Condition="'$(BepInExCoreDir)' == '' Or !Exists('$(BepInExCoreDir)/BepInEx.Unity.Mono.dll')"
+           Text="BepInExCoreDir must point to a directory containing BepInEx.Unity.Mono.dll." />
+    <Error Condition="'$(GameManagedDir)' == '' Or !Exists('$(GameManagedDir)/UnityEngine.CoreModule.dll')"
+           Text="GameManagedDir must point to a directory containing UnityEngine.CoreModule.dll." />
+    <Error Condition="'$(GamePublicizedDir)' == '' Or !Exists('$(GamePublicizedDir)/Assembly-CSharp.dll')"
+           Text="GamePublicizedDir must point to a directory containing Assembly-CSharp.dll." />
+  </Target>
+</Project>
