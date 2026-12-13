@@ -1476,7 +1476,11 @@ namespace KingdomEnhancedMod
         public static string Sha256Hex(ReadOnlySpan<byte> bytes)
         {
             Span<byte> hash = stackalloc byte[32];
+#if NETSTANDARD2_1
+            MonoBclCompat.HashSha256(bytes, hash);
+#else
             SHA256.HashData(bytes, hash);
+#endif
             return PalacePaidText.ToLowerHex(hash);
         }
 
@@ -3647,7 +3651,11 @@ namespace KingdomEnhancedMod
             }
             try
             {
+#if NETSTANDARD2_1
+                MonoBclCompat.MoveOverwriting(tempPath, JournalPath(fileName));
+#else
                 System.IO.File.Move(tempPath, JournalPath(fileName), true);
+#endif
             }
             catch (System.Exception ex) when (ex is System.IO.IOException || ex is System.UnauthorizedAccessException || ex is System.NotSupportedException)
             {

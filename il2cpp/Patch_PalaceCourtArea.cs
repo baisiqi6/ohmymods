@@ -46,6 +46,7 @@ using System.Security.Cryptography;
 using System.Text;
 using BepInEx;
 using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes;
 using Il2CppInterop.Runtime;
 using KingdomEnhancedMod.PalaceSource;
 using UnityEngine;
@@ -991,7 +992,11 @@ internal static class PalaceCourtArea
         {
             Component component = components[i];
             if (component == null) return TerrainObjectKind.None;
+#if MONO
+            string className = component.GetType().Name;
+#else
             string className = IL2CPP.il2cpp_class_get_name_(component.ObjectClass);
+#endif
             names[i] = className;
             if (string.Equals(className, PersistentName, StringComparison.Ordinal))
                 persistent = component.TryCast<Persistent>();
@@ -1928,7 +1933,11 @@ internal static class PalaceCourtArea
             string json = JsonUtility.ToJson(island, false);
             if (!PalaceLayoutCoverage.TryValidateSavedGeometry(json, recipe, out reason))
             { reason = "saved geometry: " + reason; _savedGeometryFailure = reason; return null; }
+#if NETSTANDARD2_1
+            string sha256 = MonoBclCompat.ComputeSha256Hex(Encoding.UTF8.GetBytes(json)).ToLowerInvariant();
+#else
             string sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json))).ToLowerInvariant();
+#endif
             PalaceSavedGeometryCandidate candidate = PalaceSavedGeometryCandidate.Create(recipe, sha256,
                 game.Pointer, global.Pointer, campaign.Pointer, island.Pointer, level.Pointer,
                 world.Pointer, worldLayer.Pointer, world.gameObject.scene.handle, worldLayer.gameObject.scene.handle,
@@ -2346,7 +2355,11 @@ internal static class PalaceCourtArea
         if (json.Length > MaxJsonChars) { reason = "json-too-long:" + json.Length; return false; }
         string temp = path + ".tmp";
         File.WriteAllText(temp, json);
+#if NETSTANDARD2_1
+        MonoBclCompat.MoveOverwriting(temp, path);
+#else
         File.Move(temp, path, true);   // 同目录原子 rename（.NET 8 overwrite）
+#endif
         readBack = File.ReadAllText(path);
         if (!string.Equals(readBack, json, StringComparison.Ordinal))
         {
@@ -2484,7 +2497,7 @@ internal static class PalaceCourtArea
         return names;
     }
 
-    private static ulong PointerOf(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase value)
+    private static ulong PointerOf(Il2CppObjectBase value)
         => PalacePrivateConfigFactory.PointerOf(value);
 
     private static string Hex(ulong value) => PalacePrivateConfigFactory.Hex(value);

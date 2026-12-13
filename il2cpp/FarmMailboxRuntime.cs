@@ -8,11 +8,6 @@ using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-#if MONO
-using BankTransactions = KingdomEnhancedMod.MonoBankTransactions;
-#else
-using BankTransactions = KingdomEnhancedMod.PatchEconomy_Banker;
-#endif
 
 namespace KingdomEnhancedMod;
 
@@ -572,7 +567,7 @@ internal static class FarmMailboxRuntime
                 || !PaymentContext(slot) || !IsLocalPlayer(slot.Kingdom, player)
 #if MONO
                 || !CoinCourierBankScope.TryGetCurrentAuthorityBanker(slot.Kingdom, out var banker, out _)
-                || !BankTransactions.TryReadCourierStash(banker, out _))
+                || !PatchEconomy_Banker.TryReadCourierStash(banker, out _))
 #else
                 || !CoinCourierBankScope.TryGetCurrentAuthorityBanker(slot.Kingdom, out _, out _))
 #endif
@@ -661,7 +656,7 @@ internal static class FarmMailboxRuntime
             bool indeterminate = false;
             if (remaining > 0 && IsLocalPlayer(slot.Kingdom, player) && PaymentContext(slot)
                 && CoinCourierBankScope.TryGetCurrentAuthorityBanker(slot.Kingdom, out banker, out _))
-                deposited = BankTransactions.DepositFromPlayerMailbox(banker, remaining, out updated, out indeterminate);
+                deposited = PatchEconomy_Banker.DepositFromPlayerMailbox(banker, remaining, out updated, out indeterminate);
 
             if (indeterminate)
                 throw new InvalidOperationException("Treasury write could not be verified");
@@ -678,13 +673,13 @@ internal static class FarmMailboxRuntime
             int afterDebit = wallet.Coins;
             if (afterDebit != remaining - deposited)
             {
-                if (afterDebit != remaining || !BankTransactions.TryReversePlayerMailboxDeposit(banker, updated, deposited))
+                if (afterDebit != remaining || !PatchEconomy_Banker.TryReversePlayerMailboxDeposit(banker, updated, deposited))
                     throw new InvalidOperationException("Wallet debit could not be reconciled");
                 RefundPostage(player, wallet);
                 return;
             }
 
-            BankTransactions.ObservePlayerMailboxDeposit(banker, updated);
+            PatchEconomy_Banker.ObservePlayerMailboxDeposit(banker, updated);
             slot.Payable.forceBlockPayment = true;
             slot.Actor.BeginDelivery(slot.Anchor.x, slot.Anchor.y, slot.Kingdom.campfirePosition);
             Log("deposited=" + deposited);

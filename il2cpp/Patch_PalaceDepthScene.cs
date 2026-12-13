@@ -692,22 +692,28 @@ internal sealed class PalaceDepthScene
                 .Append(" cameraX=").Append(camera.transform.position.x.ToString("R", CultureInfo.InvariantCulture));
             text.Append("; min=").Append(DescribeBoundaryTransform(kingdom.cameraMinX));
             text.Append("; max=").Append(DescribeBoundaryTransform(kingdom.cameraMaxX));
-            AppendFieldMetadata(text, typeof(Managers), "kingdom", out _, out _);
-            AppendFieldMetadata(text, typeof(Kingdom), "cameraMinX", out _, out _);
-            AppendFieldMetadata(text, typeof(Kingdom), "cameraMaxX", out _, out _);
-            AppendFieldMetadata(text, typeof(CameraMarshaller), "_screenManRef", out _, out _);
+            AppendFieldMetadata(text, typeof(Managers), "kingdom");
+            AppendFieldMetadata(text, typeof(Kingdom), "cameraMinX");
+            AppendFieldMetadata(text, typeof(Kingdom), "cameraMaxX");
+            AppendFieldMetadata(text, typeof(CameraMarshaller), "_screenManRef");
             CameraMarshaller marshaller = CameraMarshaller.Inst;
+#if MONO
+            ScreenManager screen = marshaller == null ? null : marshaller._screenManRef;
+#else
             ScreenManager screen = null;
             PropertyInfo screenGetter = typeof(CameraMarshaller).GetProperty("_screenManRef",
                 BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
             if (marshaller != null && screenGetter != null && screenGetter.PropertyType == typeof(ScreenManager)
                 && screenGetter.GetGetMethod(true) != null)
                 screen = screenGetter.GetValue(marshaller) as ScreenManager;
+#endif
             text.Append("; screen=").Append(screen == null ? "null-or-unknown"
                 : screen.Pointer.ToInt64().ToString("x", CultureInfo.InvariantCulture));
             AppendScreenGetter(text, screen, "_width");
             AppendScreenGetter(text, screen, "scaledWidth");
+#if !MONO
             AppendScreenGetter(text, screen, "WindowWidth");
+#endif
             AppendScreenGetter(text, screen, "renderWidth");
             text.Append("; geometry44 does not prove camera limits; one Create read, no writes");
             Log(text.ToString());
@@ -735,6 +741,28 @@ internal sealed class PalaceDepthScene
             + transform.Pointer.ToInt64().ToString("x", CultureInfo.InvariantCulture)
             + ",x=" + transform.position.x.ToString("R", CultureInfo.InvariantCulture);
     }
+
+#if MONO
+    private static void AppendFieldMetadata(StringBuilder text, Type host, string name)
+    {
+        var field = host.GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        string kind = field?.FieldType.FullName ?? "unknown-field";
+        text.Append("; meta ").Append(host.Name).Append('.').Append(name).Append("=managed:").Append(kind);
+    }
+
+    private static void AppendScreenGetter(StringBuilder text, ScreenManager screen, string name)
+    {
+        var field = typeof(ScreenManager).GetField(name,
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        text.Append("; field ").Append(name).Append('=');
+        if (screen != null && field?.FieldType == typeof(int) && field.GetValue(screen) is int value)
+            text.Append(value.ToString(CultureInfo.InvariantCulture));
+        else
+            text.Append("unknown-missing-int-field-or-screen");
+    }
+#else
+    private static void AppendFieldMetadata(StringBuilder text, Type wrapperType, string exactName)
+        => AppendFieldMetadata(text, wrapperType, exactName, out _, out _);
 
     private static void AppendFieldMetadata(StringBuilder text, Type wrapperType, string exactName,
         out long offset, out string nativeKind)
@@ -797,6 +825,8 @@ internal sealed class PalaceDepthScene
         }
         catch (Exception e) { text.Append("value=unknown:").Append(e.GetType().Name); }
     }
+
+#endif
 
     private bool TryWindow(double cameraX, Camera cam, out double leftPx, out double rightPx, out string reason)
     {
@@ -867,7 +897,11 @@ internal sealed class PalaceDepthScene
             read += step;
         }
         using SHA256 sha = SHA256.Create();
+#if NETSTANDARD2_1
+        if (!string.Equals(MonoBclCompat.ToHexString(sha.ComputeHash(bytes)), expectedHash, StringComparison.OrdinalIgnoreCase))
+#else
         if (!string.Equals(Convert.ToHexString(sha.ComputeHash(bytes)), expectedHash, StringComparison.OrdinalIgnoreCase))
+#endif
             throw new InvalidDataException("R5 embedded resource hash differs: " + file);
         return bytes;
     }
@@ -969,7 +1003,11 @@ internal sealed class PalaceDepthScene
         using var buffer = new MemoryStream();
         stream.CopyTo(buffer);
         byte[] bytes = buffer.ToArray();
+#if NETSTANDARD2_1
+        string actual = MonoBclCompat.ComputeSha256Hex(bytes).ToLowerInvariant();
+#else
         string actual = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+#endif
         if (actual != expectedHash) throw new InvalidDataException("R6 local resource hash drift: " + file);
         return bytes;
     }

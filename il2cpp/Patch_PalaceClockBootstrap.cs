@@ -226,7 +226,10 @@ internal static class PalaceClockBootstrap
                     }
                     if (facts.TargetLand != trip.SourceLand || trip.Phase != PalaceTripContext.PhaseReturnSelected
                         || paid!.Stage != PalacePaidStage.Entered || !TrySourceDigest(campaign, trip.SourceLand, owner, receipt, out why)
-                        || campaign.currentReign == null) { Hold("return:" + why); return; }
+#if !MONO
+                        || campaign.currentReign == null
+#endif
+                    ) { Hold("return:" + why); return; }
                     if (!TryCurrent(game, __instance, out var stableGlobal, out var stableCampaign, out why)
                         || stableGlobal.Pointer != global.Pointer || stableCampaign.Pointer != campaign.Pointer
                         || !OwnerMatches(owner, out why)) { Hold("return-after-digest:" + why); return; }
@@ -253,7 +256,10 @@ internal static class PalaceClockBootstrap
                     || !TryCurrent(game, __instance, out var coldStableGlobal, out var coldStableCampaign, out why)
                     || coldStableGlobal.Pointer != global.Pointer || coldStableCampaign.Pointer != campaign.Pointer
                     || !OwnerMatches(coldOwner, out why)
-                    || campaign.currentReign == null || !VerifyOrder(out why))
+#if !MONO
+                    || campaign.currentReign == null
+#endif
+                    || !VerifyOrder(out why))
                 { Hold("cold:" + why); return; }
                 var scope = new PalaceClockScope(cold.CampaignGuid, cold.CampaignSlot, cold.Biome, cold.Reign, cold.Start, cold.SourceLand);
                 if (!PalaceVisitClock.TryArmCold(coldReceipt, cold.TripId, scope, campaign.totalGameDays,
@@ -383,7 +389,11 @@ internal static class PalaceClockBootstrap
                 CampaignSaveData c = CampaignSaveData.current;
                 Trace(boundary, "game=" + game.Pointer.ToInt64() + " director=" + director.Pointer.ToInt64()
                     + " rawTotal=" + (c != null ? c.totalGameDays.ToString() : "unknown")
-                    + " rawReign=" + (c != null && c.currentReign != null ? c.currentReign.daysSurvived.ToString() : "unknown"));
+                    + " rawReign=" + (c != null
+#if !MONO
+                    && c.currentReign != null
+#endif
+                    ? c.currentReign.daysSurvived.ToString() : "unknown"));
             }
         }
         catch (Exception) { }

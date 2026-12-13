@@ -103,7 +103,11 @@ public static class PatchWorld_WallSpotDiagnostics
 
             if (_subscribedKingdom != null && _borderHandler != null)
             {
+#if MONO
+                try { _subscribedKingdom.OnBordersChanged -= _borderHandler; }
+#else
                 try { _subscribedKingdom.remove_OnBordersChanged(_borderHandler); }
+#endif
                 catch (Exception e)
                 {
                     KingdomEnhancedPlugin.Instance?.LogSource.LogWarning(
@@ -112,7 +116,11 @@ public static class PatchWorld_WallSpotDiagnostics
             }
 
             _borderHandler = (Il2CppSystem.Action)OnBordersChangedFired;
+#if MONO
+            kingdom.OnBordersChanged += _borderHandler;
+#else
             kingdom.add_OnBordersChanged(_borderHandler);
+#endif
             _subscribedKingdom = kingdom;
             KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(
                 "[WallSpotDiag] OnBordersChanged subscribed (kingdom=" + kingdom.Pointer + ")");

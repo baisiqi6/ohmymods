@@ -82,7 +82,11 @@ internal sealed class PalaceActorRegistry
                 var actor=new Actor(row,ppu,ActorEnvelope.Batch1);Require(ids.Add(actor.Id)&&paths.Add(actor.Path)&&masters.Add(actor.MasterId),"duplicate-actor-or-master");
                 total=checked(total+actor.Frames.Count);Require(total<=4096,"frame-budget");actors.Add(actor);
             }
+#if NETSTANDARD2_1
+            string rawHash=MonoBclCompat.ComputeSha256Hex(Encoding.UTF8.GetBytes(json)).ToLowerInvariant();
+#else
             string rawHash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json))).ToLowerInvariant();
+#endif
             registry=new PalaceActorRegistry(actors.ToArray(),rawHash,sourceHash,ppu);return true;
         }
         catch(JsonException){reason="json";return false;}

@@ -76,7 +76,11 @@ internal sealed class PalaceEntryPayment
             _payablePointer = payable.Pointer;
             _sceneHandle = owner.gameObject.scene.handle;
             _started = (Il2CppSystem.Action<Player>)OnTransactionStarted;
+#if MONO
+            payable.OnTransactionStartedCallback += _started;
+#else
             payable.add_OnTransactionStartedCallback(_started);
+#endif
             _subscribed = true;
             PalaceVisibleEntry.Log("payment controller subscribed; price=" + Price
                 + " currency=" + payable.Currency + " game=" + _gamePointer.ToInt64()
@@ -249,7 +253,11 @@ internal sealed class PalaceEntryPayment
         bool removed = false;
         if (wasSubscribed && payable != null && started != null)
         {
+#if MONO
+            try { payable.OnTransactionStartedCallback -= started; removed = true; }
+#else
             try { payable.remove_OnTransactionStartedCallback(started); removed = true; }
+#endif
             catch (Exception e) { PalaceVisibleEntry.Log("retire unsubscribe failed (observable); delegate may still be attached: " + e); }
         }
         _subscribed = false;

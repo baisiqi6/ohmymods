@@ -792,9 +792,7 @@ internal static class MusketeerPersistence
             HeavyShieldIntegration.ObserveId(__0, __result);
             try { _save?.Capture(__0, __result); }
             catch (Exception e) { if (_save != null) _save.Conflict = true; MusketeerIdentity.Log("get-id", e); }
-#if !MONO
             SharedBankNative.ObserveId(__0, __result);
-#endif
         }
     }
 
@@ -804,9 +802,7 @@ internal static class MusketeerPersistence
         [HarmonyPrefix, HarmonyPriority(Priority.First)]
         private static void Before(IslandSaveData __instance, out LoadCapture __state)
         {
-#if !MONO
             SharedBankNative.BeginPop(__instance);
-#endif
             var heavy = HeavyShieldIntegration.BeginLoad(__instance);
             __state = new() { Previous = _load, Heavy = heavy }; _load = __state;
             try { __state.Begin(__instance); }
@@ -825,9 +821,7 @@ internal static class MusketeerPersistence
                 finally { if (ReferenceEquals(_load, __state)) _load = __state?.Previous; }
             }
             catch (Exception) { complete = false; throw; }
-#if !MONO
             finally { SharedBankNative.EndPop(SharedBankNative.CurrentPop, complete); }
-#endif
             return __exception;
         }
     }
@@ -843,9 +837,7 @@ internal static class MusketeerPersistence
         private static void After(IslandSaveData.ObjectData __0, Persistent __result)
         {
             HeavyShieldIntegration.ObserveLoadRow(__0, __result);
-#if !MONO
             SharedBankNative.Created(__0, __result);
-#endif
             try { _load?.Capture(__0, __result); }
             catch (Exception e) { if (_load != null) _load.Conflict = true; MusketeerIdentity.Log("load-bind", e); }
         }
@@ -876,9 +868,7 @@ internal static class MusketeerPersistence
             // 火枪的判定/顺序；本模块内部自留诊断（条目成功/失败不抛）。
             try { CoinCourierPersistence.EnsureBoundFromApplyToScene(__instance); }
             catch (Exception) { /* CoinCourierPersistence 自带隔离与有界诊断 */ }
-#if !MONO
             SharedBankNative.SceneApplied();
-#endif
         }
 
         [HarmonyFinalizer]

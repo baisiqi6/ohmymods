@@ -131,7 +131,9 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
     private string _waiting = "scene not ready";
     private IntPtr _attemptKingdom, _attemptLayer, _configPreparationGame, _paidPreparationGame;
 
+#if IL2CPP
     public PalaceVisibleEntryScene(IntPtr pointer) : base(pointer) { }
+#endif
 
     [HideFromIl2Cpp]
     internal void BindLabel(PalaceVisibleEntryLabel label)
@@ -184,7 +186,11 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
         if (_borderKingdom != null && _borderKingdom.Pointer == kingdom.Pointer) return;
         UnbindBorders();
         _borderChanged = (Il2CppSystem.Action)PlotChanged;
+#if MONO
+        kingdom.OnBordersChanged += _borderChanged;
+#else
         kingdom.add_OnBordersChanged(_borderChanged);
+#endif
         _borderKingdom = kingdom;
     }
 
@@ -193,7 +199,11 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
     {
         if (_borderKingdom != null && _borderChanged != null)
         {
+#if MONO
+            try { _borderKingdom.OnBordersChanged -= _borderChanged; }
+#else
             try { _borderKingdom.remove_OnBordersChanged(_borderChanged); }
+#endif
             catch (Exception e) { PalaceVisibleEntry.Log("own border unsubscribe failed: " + e.Message); }
         }
         _borderKingdom = null; _borderChanged = null;
@@ -700,7 +710,9 @@ internal sealed class PalaceVisibleEntryLabel : MonoBehaviour
 {
     private PalaceVisibleEntryScene _scene;
 
+#if IL2CPP
     public PalaceVisibleEntryLabel(IntPtr pointer) : base(pointer) { }
+#endif
 
     [HideFromIl2Cpp]
     internal void Bind(PalaceVisibleEntryScene scene) => _scene = scene;
@@ -709,10 +721,15 @@ internal sealed class PalaceVisibleEntryLabel : MonoBehaviour
 }
 
 internal sealed class PalaceVisibleEntryOwner : MonoBehaviour
+#if MONO
+    , IPayableComponentOwner
+#endif
 {
     private Il2CppSystem.Action<Player> _onPay;
     private PalaceEntryPayment _payment;
+#if IL2CPP
     public PalaceVisibleEntryOwner(IntPtr pointer) : base(pointer) { }
+#endif
     [HideFromIl2Cpp] internal void Initialize() { _onPay = (Il2CppSystem.Action<Player>)DispatchPayment; }
     [HideFromIl2Cpp] internal void BindPayment(PayableComponent payable)
     {
@@ -743,8 +760,16 @@ internal sealed class PalaceVisibleEntryOwner : MonoBehaviour
     }
     public Il2CppSystem.Action<Player> OnPay => _onPay;
     public bool CanPay(Player player) => _payment != null && _payment.CanPay(player);
+#if MONO
+    public bool IsLocked(Player player, out LockIndicator.LockReason reason)
+    {
+        reason = LockIndicator.LockReason.NotLocked;
+        return false;
+    }
+#else
     // Same verified 32-bit enum output bridge as the baseline shops; CanPay and forceBlockPayment prohibit payment.
     public bool IsLocked(Player player, IntPtr reason)
         => HeroShopOwnerInterop.WriteUnlocked(reason, (int)LockIndicator.LockReason.NotLocked);
+#endif
     public void OnDisable() => PalaceVisibleEntry.OwnerDisabled(this);
 }

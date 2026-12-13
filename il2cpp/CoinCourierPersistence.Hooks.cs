@@ -55,13 +55,11 @@ internal static partial class CoinCourierPersistence
             internal IslandSaveJsonScope.Scope JsonScope;
 #endif
             internal SaveScope Coin;
-#if !ANDROID && !MONO
+#if !ANDROID
             internal PalacePaidCaptureToken Palace;
 #endif
             internal HeavyShieldIntegration.SaveScope Heavy;
-#if !MONO
             internal SharedBankNative.Scope Bank;
-#endif
         }
         [HarmonyPrefix]
         private static void Prefix(int __0, int __1, int __2, out Capture __state)
@@ -73,12 +71,10 @@ internal static partial class CoinCourierPersistence
 #endif
             __state.Heavy = HeavyShieldIntegration.BeginSave(__0, __1, __2);
             __state.Coin = BeginIslandSave(__0, __1, __2);
-#if !ANDROID && !MONO
+#if !ANDROID
             __state.Palace = PalacePaidResponsibility.BeginSourceCapture(__0, __1, __2);
 #endif
-#if !MONO
             __state.Bank = SharedBankNative.BeginSave(__0, __1, __2);
-#endif
         }
 
         /// <summary>
@@ -104,13 +100,11 @@ internal static partial class CoinCourierPersistence
         private static void Postfix(Capture __state)
         {
             EndIslandSave(__state?.Coin, true);
-#if !MONO
             SharedBankNative.EndSave(__state?.Bank, true);
-#endif
         }
 
         [HarmonyFinalizer]
-#if !ANDROID && !MONO
+#if !ANDROID
         private static Exception Finalizer(Exception __exception, Capture __state, bool __runOriginal)
 #else
         private static Exception Finalizer(Exception __exception, Capture __state)
@@ -120,7 +114,7 @@ internal static partial class CoinCourierPersistence
             try
             {
 #endif
-#if !ANDROID && !MONO
+#if !ANDROID
                 Exception palaceError = __exception;
                 try
                 {
@@ -132,11 +126,9 @@ internal static partial class CoinCourierPersistence
                 finally
                 {
                     EndIslandSave(__state?.Coin, false);
-#if !MONO
                     SharedBankNative.EndSave(__state?.Bank, false);
-#endif
                 }
-#if !ANDROID && !MONO
+#if !ANDROID
                 }
                 catch (Exception error) { palaceError = error; throw; }
                 finally { PalacePaidResponsibility.EndSourceCapture(__state?.Palace, __runOriginal, palaceError); }
@@ -153,7 +145,7 @@ internal static partial class CoinCourierPersistence
     internal static class IslandCaptureMarkerPatch
     {
         [HarmonyPostfix]
-#if !ANDROID && !MONO
+#if !ANDROID
         private static void Postfix(IslandSaveData __instance, bool __runOriginal)
 #else
         private static void Postfix(IslandSaveData __instance)
@@ -161,19 +153,17 @@ internal static partial class CoinCourierPersistence
         {
             HeavyShieldIntegration.ObserveMarker(__instance);
             ObserveMarker(__instance);
-#if !ANDROID && !MONO
+#if !ANDROID
             PalacePaidResponsibility.ObserveCaptureMarker(__instance, __runOriginal);
 #endif
-#if !MONO
             SharedBankNative.Marker(__instance);
-#endif
         }
     }
 
     [HarmonyPatch(typeof(PrefsSaveData), nameof(PrefsSaveData.PrepareBeforeSave))]
     internal static class PrefsPreparePatch
     {
-#if !ANDROID && !MONO
+#if !ANDROID
         internal sealed class PalacePrepareCapture
         {
             internal HeavyShieldPersistence.PrepareCapture Heavy;
@@ -220,9 +210,7 @@ internal static partial class CoinCourierPersistence
         {
             HeavyShieldIntegration.BeforeCampaignMutation(__instance);
             ObserveCampaignMutation(__instance);
-#if !MONO
             SharedBankNative.BeforeMutation(__instance);
-#endif
         }
 
         [HarmonyPostfix]
@@ -243,9 +231,7 @@ internal static partial class CoinCourierPersistence
         {
             HeavyShieldIntegration.BeforeCampaignMutation(SafeLoaded());
             ObserveCampaignMutation(SafeLoaded());
-#if !MONO
             SharedBankNative.BeforeMutation(SafeLoaded());
-#endif
         }
     }
 
@@ -275,18 +261,19 @@ internal static partial class CoinCourierPersistence
 #endif
             catch (Exception e) { HeavyShieldIntegration.Fault("delete-routine", e); }
             ObserveDeleteRoutineState(__instance);
-#if !MONO
             try
             {
+#if MONO
+                if (__instance != null && MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") == 0)
+#else
                 if (__instance != null && __instance.__1__state == 0)
+#endif
                     SharedBankNative.BeforeMutation(SafeLoaded());
             }
             catch (Exception) { SharedBankNative.BeforeMutation(SafeLoaded()); }
-#endif
         }
     }
 
-#if !MONO
     [HarmonyPatch(typeof(GlobalSaveData), nameof(GlobalSaveData.DeleteChallenge))]
     internal static class ChallengeDeletePatch
     {
@@ -294,7 +281,6 @@ internal static partial class CoinCourierPersistence
             => SharedBankNative.BeforeMutation(__instance);
     }
 
-#endif
 #if MONO
     [HarmonyPatch]
 #else
@@ -307,19 +293,14 @@ internal static partial class CoinCourierPersistence
         private static System.Reflection.MethodBase TargetMethod()
             => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(GlobalSaveData), "_TryDeleteChallenge");
 #endif
-#if MONO
-        [HarmonyPrefix]
-        private static void Prefix(DeleteChallengeRoutine __instance)
-        {
-            if (__instance != null && MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") == 0)
-                ObserveCampaignMutation(SafeLoaded());
-        }
-#else
         [HarmonyPrefix] private static void Prefix(DeleteChallengeRoutine __instance)
         {
+#if MONO
+            if (__instance != null && MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") == 0)
+#else
             if (__instance != null && __instance.__1__state == 0)
+#endif
                 SharedBankNative.BeforeMutation(SafeLoaded());
         }
-#endif
     }
 }

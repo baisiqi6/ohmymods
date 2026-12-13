@@ -1008,7 +1008,7 @@ internal static class GreekScaleScope
     /// <summary>Called by the existing main-thread panel; no new driver or scene scans.</summary>
     public static void Tick()
     {
-#if !ANDROID && !MONO_M1_CORE
+#if !ANDROID
         ScaleRegistryHolder.RetryPendingCreation();
 #endif
 #if IL2CPP && !ANDROID

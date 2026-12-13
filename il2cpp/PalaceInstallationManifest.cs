@@ -69,6 +69,20 @@ internal static class PalaceInstallationManifest
         => list.Add(new ExpectedPatch(group, targetType, targetMethod, targetArguments,
             patchType, patchName, category, ownerSuffix, priority));
 
+#if MONO
+    private const string DirectorApplyData = "Persistent.IBehaviour.ApplyData";
+    private const string WalletRetrieveData = "Persistent.IBehaviour.RetrieveData";
+#else
+    private const string DirectorApplyData = "Persistent_IBehaviour_ApplyData";
+    private const string WalletRetrieveData = "Persistent_IBehaviour_RetrieveData";
+#endif
+
+    internal static MethodInfo ResolveDirectorApplyData()
+        => AccessTools.Method(typeof(Director), DirectorApplyData, new[] { typeof(Il2CppSystem.Object) });
+
+    internal static MethodInfo ResolveWalletRetrieveData()
+        => AccessTools.Method(typeof(Wallet), WalletRetrieveData, Type.EmptyTypes);
+
     private static ExpectedPatch[] BuildEntries()
     {
         var list = new List<ExpectedPatch>(ExpectedEntries);
@@ -177,8 +191,8 @@ internal static class PalaceInstallationManifest
         // Clock: exact existing native targets, including bool result observation.
         E(list,"Clock",typeof(Director),"get_TotalDaysInReign",Type.EmptyTypes,typeof(PalaceVisitClock),"GetterPrefix",Category.Prefix);
         E(list,"Clock",typeof(Director),"set_TotalDaysInReign",new[]{typeof(int)},typeof(PalaceVisitClock),"SetterPrefix",Category.Prefix);
-        E(list,"Clock",typeof(Director),"Persistent_IBehaviour_ApplyData",new[]{typeof(Il2CppSystem.Object)},typeof(PalaceVisitClock),"ApplyPrefix",Category.Prefix);
-        E(list,"Clock",typeof(Director),"Persistent_IBehaviour_ApplyData",new[]{typeof(Il2CppSystem.Object)},typeof(PalaceVisitClock),"ApplyFinalizer",Category.Finalizer);
+        E(list,"Clock",typeof(Director),DirectorApplyData,new[]{typeof(Il2CppSystem.Object)},typeof(PalaceVisitClock),"ApplyPrefix",Category.Prefix);
+        E(list,"Clock",typeof(Director),DirectorApplyData,new[]{typeof(Il2CppSystem.Object)},typeof(PalaceVisitClock),"ApplyFinalizer",Category.Finalizer);
         E(list,"Clock",typeof(IslandSaveData),"TryPopObjectsToScene",Type.EmptyTypes,typeof(PalaceVisitClock),"TryPopPrefix",Category.Prefix,priority:Priority.Last);
         E(list,"Clock",typeof(IslandSaveData),"TryPopObjectsToScene",Type.EmptyTypes,typeof(PalaceVisitClock),"TryPopPostfixBool",Category.Postfix);
         E(list,"Clock",typeof(IslandSaveData),"TryPopObjectsToScene",Type.EmptyTypes,typeof(PalaceVisitClock),"TryPopFinalizer",Category.Finalizer);
@@ -189,9 +203,9 @@ internal static class PalaceInstallationManifest
         E(list,"PaidInput",typeof(Player),"UpdatePayState",new[]{typeof(bool),typeof(bool),typeof(bool)},paid,"InputPrefix",Category.Prefix,priority:Priority.Last);
         E(list,"PaidInput",typeof(Player),"UpdatePayState",new[]{typeof(bool),typeof(bool),typeof(bool)},paid,"InputPostfix",Category.Postfix,priority:Priority.Last);
         E(list,"PaidInput",typeof(Player),"UpdatePayState",new[]{typeof(bool),typeof(bool),typeof(bool)},paid,"InputFinalizer",Category.Finalizer,priority:Priority.Last);
-        E(list,"PaidWallet",typeof(Wallet),"Persistent_IBehaviour_RetrieveData",Type.EmptyTypes,paid,"WalletPrefix",Category.Prefix,priority:Priority.Last);
-        E(list,"PaidWallet",typeof(Wallet),"Persistent_IBehaviour_RetrieveData",Type.EmptyTypes,paid,"WalletPostfix",Category.Postfix,priority:Priority.Last);
-        E(list,"PaidWallet",typeof(Wallet),"Persistent_IBehaviour_RetrieveData",Type.EmptyTypes,paid,"WalletFinalizer",Category.Finalizer,priority:Priority.Last);
+        E(list,"PaidWallet",typeof(Wallet),WalletRetrieveData,Type.EmptyTypes,paid,"WalletPrefix",Category.Prefix,priority:Priority.Last);
+        E(list,"PaidWallet",typeof(Wallet),WalletRetrieveData,Type.EmptyTypes,paid,"WalletPostfix",Category.Postfix,priority:Priority.Last);
+        E(list,"PaidWallet",typeof(Wallet),WalletRetrieveData,Type.EmptyTypes,paid,"WalletFinalizer",Category.Finalizer,priority:Priority.Last);
         E(list,"PaidCancel",typeof(Player),"CancelTransaction",Type.EmptyTypes,paid,"CancelPrefix",Category.Prefix,priority:Priority.Last);
         E(list,"PaidCancel",typeof(Player),"CancelTransaction",Type.EmptyTypes,paid,"CancelPostfix",Category.Postfix,priority:Priority.Last);
         E(list,"PaidCancel",typeof(Player),"CancelTransaction",Type.EmptyTypes,paid,"CancelFinalizer",Category.Finalizer,priority:Priority.Last);
@@ -298,6 +312,9 @@ internal static class PalaceInstallationManifest
 
     /// <summary>全量核验：68 项逐项身份 + 双宿主 + NativeBackground。任一失败即拒绝（fail-closed）。</summary>
     private static bool VerifyAll(out string reason)
+        => VerifyInstalledPatches(out reason) && LiveHosts(out reason);
+
+    internal static bool VerifyInstalledPatches(out string reason)
     {
         reason = "";
         try
@@ -310,7 +327,6 @@ internal static class PalaceInstallationManifest
             {
                 if (!VerifyEntry(entry, cache, out reason)) return false;
             }
-            if (!LiveHosts(out reason)) return false;
             reason = "";
             return true;
         }

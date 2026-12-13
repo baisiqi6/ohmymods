@@ -100,7 +100,11 @@ internal static class PalaceResourceBytes
         if (bytes == null) { reason = "bytes-null"; return false; }
         if (string.IsNullOrEmpty(expectedHex) || expectedHex.Length != 64)
         { reason = "hash-expected:" + (expectedHex != null ? expectedHex.Length : -1); return false; }
+#if NETSTANDARD2_1
+        string actual = MonoBclCompat.ComputeSha256Hex(bytes);
+#else
         string actual = Convert.ToHexString(SHA256.HashData(bytes));
+#endif
         if (!string.Equals(actual, expectedHex, StringComparison.OrdinalIgnoreCase))
         { reason = "hash:" + actual; return false; }
         return true;

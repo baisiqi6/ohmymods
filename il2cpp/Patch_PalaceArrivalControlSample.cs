@@ -53,9 +53,14 @@ internal static class PalaceArrivalControlSample
         // 行1：玩家锚点 + 输入路由 raw 值（不解释 bit 含义）；每 getter 冻结一次 local。
         Vector3 playerPos = player.transform.position;
         IUnitController controller = player.CurrentUnitController;
+#if MONO
+        string controllerClass = controller?.GetType().Name ?? "none";
+#else
         IntPtr controllerClassPtr = controller is Il2CppObjectBase controllerBase
             ? IL2CPP.il2cpp_object_get_class(controllerBase.Pointer)
             : IntPtr.Zero;
+        string controllerClass = controllerClassPtr.ToInt64().ToString();
+#endif
         int sendInput = player._sendInput;
         int horizontalTunnel = player._horizontalInputTunnel;
         int inputTunnel = (int)player._inputTunnel;
@@ -63,7 +68,7 @@ internal static class PalaceArrivalControlSample
         Log(ref lines, "phase=" + (phase ?? "null")
             + " ref=" + PtrOf(reference)
             + " player=" + PtrOf(player) + " px=" + playerPos.x.ToString("F3")
-            + " ctrl=" + PtrOf(controller) + " ctrlClass=" + controllerClassPtr.ToInt64()
+            + " ctrl=" + PtrOf(controller) + " ctrlClass=" + controllerClass
             + " send=" + sendInput + " horizTunnel=" + horizontalTunnel
             + " tunnel=" + inputTunnel + " channel=" + PtrOf(inputChannel));
 

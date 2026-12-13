@@ -1,11 +1,6 @@
 using System;
 using UnityEngine;
 
-#if MONO
-using BankTransactions = KingdomEnhancedMod.MonoBankTransactions;
-#else
-using BankTransactions = KingdomEnhancedMod.PatchEconomy_Banker;
-#endif
 
 namespace KingdomEnhancedMod;
 
@@ -56,7 +51,7 @@ internal static partial class MusketeerShop
     {
         reason = "火铳铺未就绪";
         if (!CanAutoRestock(target, out reason)) return AutoPurchaseResult.Rejected;
-        if (!BankTransactions.TrySpendForAutoRestock(banker, Price * 2))
+        if (!PatchEconomy_Banker.TrySpendForAutoRestock(banker, Price * 2))
         { reason = "金币不足"; return AutoPurchaseResult.Rejected; }
         try
         {

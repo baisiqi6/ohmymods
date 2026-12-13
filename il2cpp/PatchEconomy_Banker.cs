@@ -1073,6 +1073,9 @@ public static class PatchEconomy_Banker
         var kingdom = managers != null ? managers.kingdom : null;
         if (managers == null || managers.game == null || managers.game.state != Game.State.Playing
             || kingdom == null
+#if MONO
+            || banker._fsm?.Current == StatePayout
+#endif
             || !BankAssistantCoordinator.IsCurrentRestockBanker(banker)
             || !TryPrimeSharedLedger(banker)) return false;
         int current = banker._stashedCoins;
@@ -1159,6 +1162,10 @@ public static class PatchEconomy_Banker
             return new CourierBankDebit(CourierBankOutcome.NotApplied, CourierBankReason.GateClosed, -1, -1);
         }
         if (!authority) return new CourierBankDebit(CourierBankOutcome.NotApplied, CourierBankReason.GateClosed, -1, -1);
+#if MONO
+        if (banker._fsm?.Current == StatePayout)
+            return new CourierBankDebit(CourierBankOutcome.NotApplied, CourierBankReason.GateClosed, -1, -1);
+#endif
 
         GreekBankScope.Scope scope = GreekBankScope.Current();
         if (scope == GreekBankScope.Scope.Unknown)

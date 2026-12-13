@@ -37,6 +37,7 @@ using System.Text;
 using System.Text.Json;
 using HarmonyLib;
 using KingdomEnhancedMod.PalaceSource;
+using Il2CppInterop.Runtime.InteropTypes;
 using UnityEngine;
 
 namespace KingdomEnhancedMod;
@@ -283,7 +284,9 @@ internal static class PalaceIslandContentPolicy
             {
                 IslandSaveData.ObjectData od = retained[i];
                 var link = od.parentObject;   // ValueType 装箱 wrapper；getter 恒非 null 引用
+#if !MONO
                 if (link != null)
+#endif
                 {
                     string linkedId = link.linkedObjectID;
                     if (!string.IsNullOrEmpty(linkedId) && removedIds.Contains(linkedId))
@@ -521,7 +524,12 @@ internal static class PalaceIslandContentPolicy
     }
 
     /// <summary>受保护组件不得出现在候选子树内；枚举槽为 null 视为异常（不猜，直接拦）。</summary>
-    private static bool AnyUnderCandidates<T>(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<T> comps,
+    private static bool AnyUnderCandidates<T>(
+#if MONO
+        T[] comps,
+#else
+        Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<T> comps,
+#endif
         HashSet<ulong> candidatePtrs, string label, out string found)
         where T : Component
     {
@@ -546,7 +554,7 @@ internal static class PalaceIslandContentPolicy
         try { if (_loggedKeys.Add(key)) Log(message); } catch (Exception) { }
     }
 
-    private static ulong Ptr(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase value)
+    private static ulong Ptr(Il2CppObjectBase value)
         => PalacePrivateConfigFactory.PointerOf(value);
 
     private static string Hex(ulong value) => PalacePrivateConfigFactory.Hex(value);

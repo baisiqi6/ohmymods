@@ -132,7 +132,9 @@ internal sealed class PalaceCourtScene : MonoBehaviour
     private string _waiting = "scene not ready";
     private IntPtr _attemptKingdom, _attemptLayer;
 
+#if IL2CPP
     public PalaceCourtScene(IntPtr pointer) : base(pointer) { }
+#endif
 
     [HideFromIl2Cpp]
     internal void Arm(Kingdom kingdom)

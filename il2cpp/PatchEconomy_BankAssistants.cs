@@ -8,11 +8,6 @@ using Il2CppInterop.Runtime.Injection;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
-#if MONO
-using BankTransactions = KingdomEnhancedMod.MonoBankTransactions;
-#else
-using BankTransactions = KingdomEnhancedMod.PatchEconomy_Banker;
-#endif
 
 namespace KingdomEnhancedMod;
 
@@ -2493,7 +2488,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 #else
         if (registrar == null || kingdom == null || _mainBanker == null) return;
 #endif
-        if (!BankTransactions.TryGetMainBankerDomain(
+        if (!PatchEconomy_Banker.TryGetMainBankerDomain(
                 kingdom, out float domainLeft, out float domainRight))
         {
             for (int i = 0; i < Assistants.Length; i++)
@@ -2568,7 +2563,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 #else
                 if (!MainBankerFixedDomain.IsFinite(coinX)
 #endif
-                    || !BankTransactions.IsInMainBankerDomain(coinX, domainLeft, domainRight))
+                    || !PatchEconomy_Banker.IsInMainBankerDomain(coinX, domainLeft, domainRight))
                 {
                     outsideCoins++;
 #if IL2CPP
@@ -2740,7 +2735,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         // DropType.Player（Banker.ClaimCoins），领域内的农田币没有任何原生收集者，
         // 不豁免就永远没人捡。故农田币豁免领域排除，玩家投掷币照旧。
         if (!farmOrigin
-            && BankTransactions.IsInMainBankerDomain(x, domainLeft, domainRight))
+            && PatchEconomy_Banker.IsInMainBankerDomain(x, domainLeft, domainRight))
             return false;
         // A temporary native claim must not reset the three-second maturity clock.
         // TryFriendlyClaim remains the atomic assignment gate below.
@@ -3251,7 +3246,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 #else
             if (NetworkBigBoss.IsOnline) collected.SyncPickedUpAndFake();
 #endif
-            int accepted = BankTransactions.DepositFromAssistant(_mainBanker, 1);
+            int accepted = PatchEconomy_Banker.DepositFromAssistant(_mainBanker, 1);
             if (accepted != 1)
             {
                 collected.pickedUp = false;
@@ -3327,7 +3322,7 @@ public class BankAssistantCoordinator : MonoBehaviour
             coin.SetFake(true);
             coin.pickedUp = true;
             if (NetworkBigBoss.IsOnline) coin.SyncPickedUpAndFake();
-            int accepted = BankTransactions.DepositFromAssistant(_mainBanker, 1);
+            int accepted = PatchEconomy_Banker.DepositFromAssistant(_mainBanker, 1);
             if (accepted != 1)
             {
                 coin.pickedUp = false;
@@ -3537,9 +3532,9 @@ public class BankAssistantCoordinator : MonoBehaviour
         // 农田币同样豁免领域排除（原生银行家不捡农田币，领域内无收集者），
         // 否则扫描侧放行、结算侧拒绝会造成认领/回滚 RPC 抖动。
         if (!IsFarmOriginCoin(coin)
-            && (!BankTransactions.TryGetMainBankerDomain(
+            && (!PatchEconomy_Banker.TryGetMainBankerDomain(
                     kingdom, out float domainLeft, out float domainRight)
-                || BankTransactions.IsInMainBankerDomain(
+                || PatchEconomy_Banker.IsInMainBankerDomain(
                     coinX, domainLeft, domainRight))) return false;
 
         int id = coin.gameObject.GetInstanceID();
@@ -3617,7 +3612,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         // delivery only; the fallback below applies solely to a previously failed commit.
         if (helper.UncreditedCoins > 0)
         {
-            int accepted = BankTransactions.DepositFromAssistant(
+            int accepted = PatchEconomy_Banker.DepositFromAssistant(
                 _mainBanker, helper.UncreditedCoins);
             if (accepted > 0) helper.UncreditedCoins -= accepted;
         }
@@ -3818,7 +3813,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         {
             AssistantState helper = Assistants[i];
             if (helper.UncreditedCoins <= 0) continue;
-            int accepted = BankTransactions.DepositFromAssistant(
+            int accepted = PatchEconomy_Banker.DepositFromAssistant(
                 _mainBanker, helper.UncreditedCoins);
             if (accepted > 0) helper.UncreditedCoins -= accepted;
         }

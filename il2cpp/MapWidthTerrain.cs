@@ -163,9 +163,7 @@ internal static class MapWidthScope
         if (frame == null || !frame.Active || frame.Consumed) return;
         frame.Consumed = true;
 #if !ANDROID
-#if !MONO
         if (PalaceCourtArea.SuppressGeneralMapWidth(layout)) return;
-#endif
 #endif
         try
         {

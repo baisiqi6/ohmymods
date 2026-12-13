@@ -246,7 +246,11 @@ internal sealed class PalaceScrollScene
             read += step;
         }
         using SHA256 sha = SHA256.Create();
+#if NETSTANDARD2_1
+        if (!string.Equals(MonoBclCompat.ToHexString(sha.ComputeHash(bytes)), expectedHash, StringComparison.OrdinalIgnoreCase))
+#else
         if (!string.Equals(Convert.ToHexString(sha.ComputeHash(bytes)), expectedHash, StringComparison.OrdinalIgnoreCase))
+#endif
             throw new InvalidDataException("R4 embedded resource hash differs: " + file);
         return bytes;
     }

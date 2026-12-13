@@ -18,6 +18,8 @@ internal static class MonoHarmonyBootstrap
     private static bool _loaderHookInstalled;
     private static bool _loaderReady;
 
+    internal static bool LoaderReady => _loaderReady;
+
     internal static int PatchAll(Harmony harmony, Assembly assembly)
     {
         var immediate = new List<Type>();
