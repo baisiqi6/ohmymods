@@ -60,6 +60,8 @@ internal sealed class CrossWorldMountDefinition
     internal readonly int GroupTwo;
     /// <summary>原生祭坛/clone 对象名（岛内存档回执与生成后核实用）。</summary>
     internal readonly string ReceiptObjectName;
+    /// <summary>存在同名资源时，存档记录有 prefabPath 就必须命中此完整路径。</summary>
+    internal readonly string ReceiptPrefabPath;
     /// <summary>原生 SteedSpawn 设施名（operator-spawn-catalog 实测；证明地块内获取点身份）。</summary>
     internal readonly string FacilityName;
     /// <summary>原生坐骑 prefab 资源路径（SteedX.GetPrefabPath 字面量；跨 biome 依赖注册用）。</summary>
@@ -96,7 +98,7 @@ internal sealed class CrossWorldMountDefinition
         int groupOne, int groupTwo, string receiptObjectName, string facilityName,
         string steedPrefabPath, int islandSlot,
         CrossWorldMountSteedAlias[] aliases = null, string poolCollection = null,
-        bool variantOverride = false, int seasonalChallengeId = 0)
+        bool variantOverride = false, int seasonalChallengeId = 0, string receiptPrefabPath = null)
     {
         FacilityName = facilityName;
         SteedPrefabPath = steedPrefabPath;
@@ -112,6 +114,7 @@ internal sealed class CrossWorldMountDefinition
         GroupOne = groupOne;
         GroupTwo = groupTwo;
         ReceiptObjectName = receiptObjectName;
+        ReceiptPrefabPath = receiptPrefabPath;
     }
 
     /// <summary>
@@ -127,6 +130,15 @@ internal sealed class CrossWorldMountDefinition
         const string cloneSuffix = "(Clone)";
         if (leaf.EndsWith(cloneSuffix, StringComparison.Ordinal)) leaf = leaf.Substring(0, leaf.Length - cloneSuffix.Length);
         return string.Equals(leaf.Trim(), ReceiptObjectName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal bool ReceiptRecordMatches(string prefabPath, string name, string hierarchyPath)
+    {
+        if (!string.IsNullOrEmpty(ReceiptPrefabPath) && !string.IsNullOrWhiteSpace(prefabPath))
+            return string.Equals(prefabPath.Trim().Replace('\\', '/'), ReceiptPrefabPath,
+                StringComparison.OrdinalIgnoreCase);
+
+        return ReceiptMatches(prefabPath) || ReceiptMatches(name) || ReceiptMatches(hierarchyPath);
     }
 }
 
@@ -191,7 +203,8 @@ internal static class CrossWorldMountCatalog
         // 三条路径修正为原生 GetPrefabPath 字面量（原 Swamp Egg/Mansion/Warhorse 资源不存在，
         // 见 astra-review/runtime-r4/report.md §2 与 operator-verification/steed-resource-paths.json）。
         Def("swamp.eggsteed", 2, "prefabs/blockprefabs/steed swamp_blocks",
-            "Steed Swamp_Blocks", 48, 35, "Egg", "Prefabs/Steeds/Lizard", 6),
+            "Steed Swamp_Blocks", 48, 35, "Egg", "Prefabs/Steeds/Lizard", 6,
+            receiptPrefabPath: "Prefabs/Environment/MountAreas/Egg"),
         Def("woodlands.mansion", 4, "prefabs/blockprefabs/steed mansion_blocks",
             "Steed Mansion_Blocks", 39, 0, "Mansion", "Prefabs/Steeds/Spookyhorse", 2),
         Def("deadlands.grave", 7, "prefabs/blockprefabs/steed grave_blocks",
@@ -228,10 +241,10 @@ internal static class CrossWorldMountCatalog
     private static CrossWorldMountDefinition Def(string id, int steedTypeId, string blockPath, string blockObject,
         int groupOne, int groupTwo, string facility, string steedPrefabPath, int islandSlot,
         CrossWorldMountSteedAlias[] aliases = null, string poolCollection = null, bool variantOverride = false,
-        int seasonalChallengeId = 0)
+        int seasonalChallengeId = 0, string receiptPrefabPath = null)
         => new CrossWorldMountDefinition(id, steedTypeId, blockPath, blockObject, groupOne, groupTwo,
             facility, facility, steedPrefabPath, islandSlot, aliases, poolCollection, variantOverride,
-            seasonalChallengeId);
+            seasonalChallengeId, receiptPrefabPath);
 
     private static CrossWorldMountSteedAlias Alias(int steedTypeId, string prefabPath)
         => new CrossWorldMountSteedAlias(steedTypeId, prefabPath);

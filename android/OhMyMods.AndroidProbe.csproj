@@ -378,6 +378,8 @@
     <Compile Include="../il2cpp/CrossWorldMountDependencies.cs" Link="Shared/CrossWorldMountDependencies.cs" />
     <Compile Include="../il2cpp/CrossWorldMountRuntime.cs" Link="Shared/CrossWorldMountRuntime.cs" />
     <Compile Include="../il2cpp/PatchRide_CrossWorldMount.cs" Link="Shared/PatchRide_CrossWorldMount.cs" />
+    <Compile Include="../il2cpp/CrossWorldMountSavePersistencePolicy.cs" Link="Shared/CrossWorldMountSavePersistencePolicy.cs" />
+    <Compile Include="../il2cpp/PatchRide_CrossWorldMountSavePersistence.cs" Link="Shared/PatchRide_CrossWorldMountSavePersistence.cs" />
     <Compile Include="../il2cpp/ExtensionIslandMap.cs" Link="Shared/ExtensionIslandMap.cs" />
     <Compile Include="../il2cpp/ExtensionIslandMapPlan.cs" Link="Shared/ExtensionIslandMapPlan.cs" />
     <Compile Include="../il2cpp/ExtensionIslandMapResultPlan.cs" Link="Shared/ExtensionIslandMapResultPlan.cs" />

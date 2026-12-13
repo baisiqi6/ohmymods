@@ -1,0 +1,317 @@
+using System;
+using System.Threading;
+using HarmonyLib;
+using UnityEngine;
+using static KingdomEnhancedMod.CrossWorldMountSavePersistencePolicy;
+
+namespace KingdomEnhancedMod;
+
+internal static class CrossWorldMountSavePersistenceRuntime
+{
+    private const string LogPrefix = "[CrossWorldMountSavePersistence]";
+    private const int RecoveryLand = MountIslandSplitPolicy.SecondaryLand;
+
+    [ThreadStatic] private static int _activeScopeDepth;
+    [ThreadStatic] private static string _requestedPrefabPath;
+    private static int _loggedPoolMismatch;
+
+    internal readonly struct SaveLoadScope
+    {
+        internal readonly bool Entered;
+        internal readonly int PreviousDepth;
+        internal readonly string PreviousPath;
+
+        internal SaveLoadScope(int previousDepth, string previousPath)
+        {
+            Entered = true;
+            PreviousDepth = previousDepth;
+            PreviousPath = previousPath;
+        }
+    }
+
+    internal static SaveLoadScope BeginSaveLoad(IslandSaveData.ObjectData data)
+    {
+        try
+        {
+            if (ModConfig.Enabled == null || !ModConfig.Enabled.Value || data == null) return default;
+
+            var scope = new SaveLoadScope(_activeScopeDepth, _requestedPrefabPath);
+            _requestedPrefabPath = data.prefabPath;
+            _activeScopeDepth++;
+            return scope;
+        }
+        catch (Exception e)
+        {
+            LogError("BeginSaveLoad failed: " + e.GetType().Name + " " + e.Message);
+            return default;
+        }
+    }
+
+    internal static void EndSaveLoad(SaveLoadScope scope)
+    {
+        if (!scope.Entered) return;
+        _requestedPrefabPath = scope.PreviousPath;
+        _activeScopeDepth = scope.PreviousDepth;
+    }
+
+    internal static void FilterPoolByPrefabName(string requestedName, ref Pool result)
+    {
+        if (_activeScopeDepth <= 0 || result == null) return;
+        try
+        {
+            string requestedPath = _requestedPrefabPath;
+            if (string.IsNullOrEmpty(requestedPath)) return;
+
+            GameObject requestedPrefab = null;
+            var cachedPrefabs = IslandSaveData.cachedPrefabs;
+            if (cachedPrefabs != null) cachedPrefabs.TryGetValue(requestedPath, out requestedPrefab);
+            if (requestedPrefab == null) requestedPrefab = Resources.Load<GameObject>(requestedPath);
+
+            // FastSpawn or prefab initialization can look up other pools inside the same load call.
+            string expectedName = requestedPrefab != null ? requestedPrefab.name : LeafName(requestedPath);
+            if (!string.IsNullOrEmpty(expectedName) && !string.Equals(requestedName, expectedName,
+                    StringComparison.OrdinalIgnoreCase)) return;
+
+            GameObject poolPrefab = result.prefab;
+            if (poolPrefab == null) poolPrefab = result._prefab;
+            ulong requestedPointer = PrefabPointer(requestedPrefab);
+            ulong poolPointer = PrefabPointer(poolPrefab);
+            string poolPath = null;
+            if (requestedPointer == 0 || poolPointer == 0)
+            {
+                Persistent poolPersistent = poolPrefab != null ? poolPrefab.GetComponent<Persistent>() : null;
+                if (poolPersistent != null) poolPath = poolPersistent.path;
+            }
+            if (!ShouldRejectPooledSaveLoad(requestedPath, requestedPointer, poolPointer, poolPath)) return;
+
+            // Returning no pool lets TryCreateOrFind instantiate the requested resource itself.
+            result = null;
+            if (Interlocked.Exchange(ref _loggedPoolMismatch, 1) == 0)
+                Log($"Rejected a mismatched save-load pool for '{requestedName}' ({requestedPath}).");
+        }
+        catch (Exception e)
+        {
+            LogError("FilterPoolByPrefabName failed: " + e.GetType().Name + " " + e.Message);
+        }
+    }
+
+    internal static void TryRecoverMissingSwampEggOnLoad(Level level, bool fromSave)
+    {
+        try
+        {
+            bool modEnabled = ModConfig.Enabled != null && ModConfig.Enabled.Value;
+            if (!fromSave || !modEnabled || IslandSaveData.isSavingGame) return;
+
+            Managers managers = Managers.Inst;
+            Game game = managers != null ? managers.game : null;
+            bool isLand13Scope = ExtensionIslandRuntime.TryScope(out CampaignSaveData campaign)
+                && campaign != null && campaign.CurrentLand == RecoveryLand
+                && game != null && game.currentLand == RecoveryLand;
+            if (!isLand13Scope) return;
+
+            GameObject gameLayer = level != null ? level.GetLayer("GameLayer") : null;
+            if (gameLayer == null)
+            {
+                World world = managers != null ? managers.world : null;
+                Transform worldLayer = world != null ? world.gameLayer : null;
+                if (worldLayer != null) gameLayer = worldLayer.gameObject;
+            }
+            if (gameLayer == null) return;
+
+            Persistent temple = null;
+            bool hasEggPath = false;
+            foreach (Persistent persistent in gameLayer.GetComponentsInChildren<Persistent>(true))
+            {
+                if (persistent == null) continue;
+                string normalizedPath = NormalizePrefabPath(persistent.path);
+                if (temple == null && string.Equals(normalizedPath, SwampTemplePrefabPath,
+                        StringComparison.OrdinalIgnoreCase))
+                    temple = persistent;
+                if (string.Equals(normalizedPath, SwampEggPrefabPath, StringComparison.OrdinalIgnoreCase))
+                    hasEggPath = true;
+            }
+
+            Transform parent = temple != null && temple.transform != null ? temple.transform.parent : null;
+            if (parent == null) return;
+
+            Kingdom kingdom = managers != null ? managers.kingdom : null;
+            bool hasExistingEgg = hasEggPath || HasEggSpawn(kingdom, gameLayer);
+            bool hasLiveLizard = !hasExistingEgg && HasLiveLizard(kingdom, gameLayer);
+            var statuses = campaign.steedStatuses;
+            int position = statuses != null && statuses.Length > SwampLizardSteedTypeId
+                ? (int)campaign.GetSteedStatus((SteedType)SwampLizardSteedTypeId).position : -1;
+            CrossWorldMountDefinition swamp = CrossWorldMountCatalog.BySteedType(SwampLizardSteedTypeId);
+            CampaignSaveData.ReignInfo reign = campaign.currentReign;
+            var landData = reign != null ? reign.landData : null;
+            bool grantedOnOtherLand = !hasExistingEgg && !hasLiveLizard && HasGrantOnOtherLand(campaign, landData, swamp);
+            SwampEggRecoveryDecision decision = EvaluateSwampEggRecovery(modEnabled, isLand13Scope, fromSave,
+                parent != null, hasExistingEgg, position, hasLiveLizard, grantedOnOtherLand);
+            if (decision == SwampEggRecoveryDecision.None) return;
+
+            BiomeHolder biomeHolder = BiomeHolder.Inst;
+            CrossWorldMountDependencies.BeforeQuery(biomeHolder != null ? biomeHolder.curBiomeAssets : null);
+            GameObject eggPrefab = Resources.Load<GameObject>(SwampEggPrefabPath);
+            if (eggPrefab == null || !SpawnsLizard(eggPrefab.GetComponent<SteedSpawn>())) return;
+
+            Vector3 targetLocal = temple.transform.localPosition + new Vector3(
+                SwampEggOffsetFromTempleX, SwampEggOffsetFromTempleY, SwampEggOffsetFromTempleZ);
+            Vector3 worldPos = parent.TransformPoint(targetLocal);
+            GameObject egg = UnityEngine.Object.Instantiate(eggPrefab, worldPos, Quaternion.identity, parent);
+            if (egg == null) return;
+            egg.transform.localPosition = targetLocal;
+            egg.transform.localScale = Vector3.one;
+            if (!egg.activeSelf) egg.SetActive(true);
+            Persistent eggPersistent = egg.GetComponent<Persistent>();
+            if (eggPersistent != null) eggPersistent.RecalcCache();
+
+            if (decision == SwampEggRecoveryDecision.SpawnCoinLocked)
+            {
+                SteedSpawn spawned = egg.GetComponent<SteedSpawn>();
+                if (spawned != null) spawned.SetCostToPostLoss();
+            }
+
+            string markerStatus = "landData unavailable";
+            if (swamp != null && landData != null && RecoveryLand < landData.Count)
+                MountIslandMarkerRuntime.TryWriteMarker(campaign, campaign.reign,
+                    CrossWorldMountDependencies.PointerOfList(landData), swamp, RecoveryLand, out markerStatus);
+            Log($"Restored Swamp Egg on land {RecoveryLand} ({decision}). Lizard marker: {markerStatus}.");
+        }
+        catch (Exception e)
+        {
+            LogError("TryRecoverMissingSwampEggOnLoad failed: " + e.GetType().Name + " " + e.Message);
+        }
+    }
+
+    private static string LeafName(string path)
+    {
+        string normalized = NormalizePrefabPath(path);
+        if (string.IsNullOrEmpty(normalized)) return null;
+        int slash = normalized.LastIndexOf('/');
+        return slash >= 0 ? normalized.Substring(slash + 1) : normalized;
+    }
+
+    private static ulong PrefabPointer(GameObject prefab) => prefab != null ? (ulong)prefab.Pointer.ToInt64() : 0;
+
+    private static bool HasEggSpawn(Kingdom kingdom, GameObject gameLayer)
+    {
+        var registeredSpawns = kingdom != null ? kingdom.steedSpawns : null;
+        if (registeredSpawns != null)
+        {
+            foreach (SteedSpawn spawn in registeredSpawns)
+            {
+                if (SpawnsLizard(spawn)) return true;
+                if (spawn != null)
+                {
+                    Persistent persistent = spawn.GetComponent<Persistent>();
+                    if (persistent != null && string.Equals(NormalizePrefabPath(persistent.path),
+                            SwampEggPrefabPath, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+        }
+
+        foreach (SteedSpawn spawn in gameLayer.GetComponentsInChildren<SteedSpawn>(true))
+            if (SpawnsLizard(spawn)) return true;
+        return false;
+    }
+
+    private static bool SpawnsLizard(SteedSpawn spawn)
+    {
+        if (spawn == null) return false;
+        var steeds = spawn.steeds;
+        if (steeds == null) return false;
+        foreach (Steed steed in steeds)
+            if (steed != null && (int)steed.steedType == SwampLizardSteedTypeId) return true;
+        return false;
+    }
+
+    private static bool HasLiveLizard(Kingdom kingdom, GameObject gameLayer)
+    {
+        var registeredSteeds = kingdom != null ? kingdom.spawnedSteeds : null;
+        if (registeredSteeds != null)
+        {
+            foreach (Steed steed in registeredSteeds)
+                if (IsLiveLizard(steed)) return true;
+        }
+
+        foreach (Steed steed in gameLayer.GetComponentsInChildren<Steed>(true))
+            if (IsLiveLizard(steed)) return true;
+        return false;
+    }
+
+    private static bool IsLiveLizard(Steed steed)
+    {
+        if (steed == null || (int)steed.steedType != SwampLizardSteedTypeId) return false;
+        GameObject go = steed.gameObject;
+        return go != null && go.activeInHierarchy;
+    }
+
+    private static bool HasGrantOnOtherLand(CampaignSaveData campaign,
+        Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData, CrossWorldMountDefinition swamp)
+    {
+        var islands = campaign._islands;
+        if (landData == null || islands == null || swamp == null) return true;
+
+        int landCount = landData.Count;
+        int slotCount = Math.Max(landCount, islands.Count);
+        for (int land = 0; land < slotCount; land++)
+        {
+            if (land == RecoveryLand) continue;
+            if (land < landCount)
+            {
+                var entry = landData[land];
+                if (entry != null && CrossWorldMountPolicy.Contains(
+                        CrossWorldMountRuntime.ToIntArray(entry.steedSpawns), SwampLizardSteedTypeId)) return true;
+            }
+
+            if (!MountIslandGrantAuthority.TryReadIslandReceipt(campaign, land, swamp, out bool found) || found)
+                return true;
+        }
+        return false;
+    }
+
+    private static void Log(string message)
+    {
+        try { KingdomEnhancedPlugin.Instance?.LogSource.LogInfo(LogPrefix + " " + message); }
+        catch (Exception) { }
+    }
+
+    private static void LogError(string message)
+    {
+        try { KingdomEnhancedPlugin.Instance?.LogSource.LogError(LogPrefix + " " + message); }
+        catch (Exception) { }
+    }
+}
+
+[HarmonyPatch(typeof(IslandSaveData), nameof(IslandSaveData.TryCreateOrFind))]
+internal static class PatchRide_CrossWorldMount_SaveLoadScope
+{
+    [HarmonyPrefix]
+    private static void Prefix(IslandSaveData.ObjectData __0, out CrossWorldMountSavePersistenceRuntime.SaveLoadScope __state)
+        => __state = CrossWorldMountSavePersistenceRuntime.BeginSaveLoad(__0);
+
+    [HarmonyFinalizer]
+    private static Exception Finalizer(Exception __exception, CrossWorldMountSavePersistenceRuntime.SaveLoadScope __state)
+    {
+        CrossWorldMountSavePersistenceRuntime.EndSaveLoad(__state);
+        return __exception;
+    }
+}
+
+[HarmonyPatch(typeof(PoolManager), nameof(PoolManager.GetPoolByPrefabName))]
+internal static class PatchRide_CrossWorldMount_PoolNameGuard
+{
+    [HarmonyPostfix]
+    private static void Postfix(string __0, ref Pool __result)
+        => CrossWorldMountSavePersistenceRuntime.FilterPoolByPrefabName(__0, ref __result);
+}
+
+[HarmonyPatch(typeof(Level), nameof(Level.OnLevelLoaded))]
+internal static class PatchRide_CrossWorldMount_SwampEggRecovery
+{
+    [HarmonyPostfix]
+    private static void Postfix(Level __instance, bool __0, bool __runOriginal)
+    {
+        if (__runOriginal) CrossWorldMountSavePersistenceRuntime.TryRecoverMissingSwampEggOnLoad(__instance, __0);
+    }
+}
