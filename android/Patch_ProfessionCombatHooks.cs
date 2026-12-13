@@ -259,6 +259,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.WorldEatingSerpent_OnEnable_SerpentLeash_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.World_OnLevelLoaded_SerpentLeashHost_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_GrassSpread", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_BarrenGrassReseed", throwOnError: true), expectedTargets: 4),
 
             // M2-E1: PatchEconomy_Shops retries from the initializer, never from ShopPlanner.Start.
             new Registration(assembly.GetType("KingdomEnhancedMod.World_DefenseSpacing_Supervisor_Host_Patch", throwOnError: true), expectedTargets: 1),
@@ -317,6 +318,10 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.NorseBerserkerHermitRuntime+BoatDeparturePatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.NorseBerserkerHermitRuntime+UpgradeCanPayPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.NorseBerserkerHermitRuntime+UpgradePrefabPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_GreeceFireHermitCabin+ApplyToScenePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_GreeceFireHermitCabin+CabinLifecyclePatch", throwOnError: true), expectedTargets: 2),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_GreeceFireHermitCabin+CabinCanPayPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_GreeceFireHermitCabin+CabinPayPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.Character_Promote_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.Knight_TryRecruitAdditionalFollowers_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.World_OnLevelLoaded_Patch", throwOnError: true), expectedTargets: 1),

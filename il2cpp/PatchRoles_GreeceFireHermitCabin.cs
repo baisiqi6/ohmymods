@@ -1,4 +1,3 @@
-#if !ANDROID
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -49,6 +48,15 @@ internal static class PatchRoles_GreeceFireHermitCabin
         MapMountIcons.CanShowLand11FireHermitIcon = IsMapIconAllowed;
         NorseBerserkerHermitRuntime.WireMapIcons();
     }
+
+#if ANDROID
+    internal static void ClearForDeinitialize()
+    {
+        MapMountIcons.CanShowLand11FireHermitIcon = null;
+        _prefab = null;
+        RetireCabin();
+    }
+#endif
 
     private static bool IsMapIconAllowed()
     {
@@ -304,4 +312,3 @@ internal static class PatchRoles_GreeceFireHermitCabin
         }
     }
 }
-#endif

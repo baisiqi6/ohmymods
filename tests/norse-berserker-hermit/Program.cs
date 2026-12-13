@@ -487,8 +487,8 @@ internal static class Program
             && readPosition.Contains("!NetworkBigBoss.HasWorldAuth"), "map read cannot refresh campaign record metadata");
 
         string fire = Read("PatchRoles_GreeceFireHermitCabin.cs").Trim();
-        Check(fire.StartsWith("#if !ANDROID\n", StringComparison.Ordinal) && fire.EndsWith("#endif", StringComparison.Ordinal),
-            "Fire cabin is compiled only on PC");
+        Check(!fire.Contains("#if !ANDROID", StringComparison.Ordinal),
+            "Fire cabin compiles on both PC and Android");
         Check(fire.Contains("Hermit House Fire_greece") && fire.Contains("Resources.LoadAll<Cabin>(Buildings)")
             && fire.Contains("NorseBerserkerHermitRuntime.TrySelectForestCabinX"), "Fire cabin uses its exact prefab and the shared placer");
         Check(fire.Contains("[HarmonyPrepare]") && fire.Contains("private static bool Prepare()")

@@ -270,6 +270,8 @@
     <Compile Include="../il2cpp/PatchWorld_SerpentLeash.cs" Link="Shared/PatchWorld_SerpentLeash.cs" />
     <Compile Include="../il2cpp/GrassSpreadPolicy.cs" Link="Shared/GrassSpreadPolicy.cs" />
     <Compile Include="../il2cpp/PatchWorld_GrassSpread.cs" Link="Shared/PatchWorld_GrassSpread.cs" />
+    <Compile Include="../il2cpp/BarrenGrassReseedPolicy.cs" Link="Shared/BarrenGrassReseedPolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_BarrenGrassReseed.cs" Link="Shared/PatchWorld_BarrenGrassReseed.cs" />
     <Compile Include="../il2cpp/PatchWorld_DefenseSpacing.cs" Link="Shared/PatchWorld_DefenseSpacing.cs" />
     <Compile Include="../il2cpp/ShieldWallTotemPolicy.cs" Link="Shared/ShieldWallTotemPolicy.cs" />
     <Compile Include="../il2cpp/PatchWorld_ShieldWallTotem.cs" Link="Shared/PatchWorld_ShieldWallTotem.cs" />
@@ -283,6 +285,8 @@
     <Compile Include="../il2cpp/NorseBerserkerHermitState.cs" Link="Shared/NorseBerserkerHermitState.cs" />
     <Compile Include="../il2cpp/NorseBerserkerHermitPersistence.cs" Link="Shared/NorseBerserkerHermitPersistence.cs" />
     <Compile Include="../il2cpp/PatchRoles_NorseBerserkerHermit.cs" Link="Shared/PatchRoles_NorseBerserkerHermit.cs" />
+    <Compile Include="../il2cpp/GreeceFireHermitCabinPolicy.cs" Link="Shared/GreeceFireHermitCabinPolicy.cs" />
+    <Compile Include="../il2cpp/PatchRoles_GreeceFireHermitCabin.cs" Link="Shared/PatchRoles_GreeceFireHermitCabin.cs" />
     <Compile Include="../il2cpp/PatchRoles_Character.cs" Link="Shared/PatchRoles_Character.cs" />
     <Compile Include="../il2cpp/PatchRoles_Knight.cs" Link="Shared/PatchRoles_Knight.cs" />
     <Compile Include="../il2cpp/PatchRoles_World.cs" Link="Shared/PatchRoles_World.cs" />
