@@ -380,6 +380,16 @@ internal static class AndroidProfessionCombatHooks
 #else
             new Registration(assembly.GetType("KingdomEnhancedMod.RoleScaleHooks", throwOnError: true), expectedTargets: 23),
 #endif
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_WorkerSpeedCombat", throwOnError: true), expectedTargets: 14),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_CatapultBarrelRelocate+Awake", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_CatapultBarrelRelocate+Start", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_CatapultBarrelRelocate+DeserializeFromData", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_CatapultBarrelRelocate+TryRecruit", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_CatapultBarrelRelocate+OnEnable", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_CatapultBarrelRelocate+OnDisable", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_CatapultBarrelRelocate+SetState", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_CatapultBarrelRelocate+RecvStateUpdate", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_CatapultBarrelRelocate+RecvOilNum", throwOnError: true), expectedTargets: 1),
         };
     }
 }

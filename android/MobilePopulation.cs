@@ -22,6 +22,8 @@ internal static class MobilePopulation
     private const string BarrelsName = "火药桶", FireAmmoName = "希腊火弹药";
     internal const string HudHelp = "屏幕左上显示本岛职业、骑士风格与攻城弹药人数；展开面板时自动隐藏。";
     internal static readonly Action ToggleShowPopulationHud = () => ModConfig.ToggleShowPopulationHud();
+    private static readonly Action ToggleNonNorseWorkerSpeed = ModConfig.ToggleNonNorseWorkerSpeed;
+    private static readonly Action ToggleNorsePeasantSpeed = ModConfig.ToggleNorsePeasantSpeed;
 
     private static readonly string[] RoleValues = new string[PopulationCounts.RoleCount];
     private static readonly string[] RoleLines = new string[PopulationCounts.RoleCount];
@@ -156,6 +158,10 @@ internal static class MobilePopulation
             "1-20 人循环档位；只影响后续补员，不删除已有乞丐。", ModConfig.CycleBeggarCampCapacity);
         panel.Step("乞丐刷新间隔", ModConfig.BeggarSpawnIntervalSeconds.Value + "秒",
             "点按切换120/60/30/10/5/1秒，每次补1人；暂停时不计时。", ModConfig.CycleBeggarSpawnInterval);
+        panel.Toggle("非北欧工匠 1.5× 移速", ModConfig.NonNorseWorkerSpeedEnabled.Value,
+            "所有世界 · 仅加速普通工匠与埃及莎草纸工匠（带盾带斧北欧工匠保持原速），关闭即时恢复原生移速。", ToggleNonNorseWorkerSpeed);
+        panel.Toggle("北欧持矛平民 1.5× 移速", ModConfig.NorsePeasantSpeedEnabled.Value,
+            "所有世界 · 仅加速北欧持矛平民（普通无矛平民保持原速），关闭即时恢复原生移速。", ToggleNorsePeasantSpeed);
         if (!ready) return;
         for (int i = 0; i < RoleNames.Length; i++) panel.Info(RoleNames[i], RoleValues[i], "");
         panel.Info("骑士", knightsValue, "");

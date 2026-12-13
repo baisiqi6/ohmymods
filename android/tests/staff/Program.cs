@@ -63,6 +63,7 @@ internal static class Program
         NanAppliedValue();
         StaffCooldownMenuRow();
         PlayerSpeedMenuRow();
+        SummonQuantityMenuTitles();
 
         Console.WriteLine("staff tests: " + StaffChecks.Passed + " passed / " + StaffChecks.Failed + " failed");
         return StaffChecks.Failed == 0 ? 0 : 1;
@@ -425,6 +426,23 @@ internal static class Program
         finally
         {
             CultureInfo.CurrentCulture = previousCulture;
+        }
+    }
+
+    private static void SummonQuantityMenuTitles()
+    {
+        var panel = new MobileModPanel();
+        foreach (var (isGreece, prefix) in new[] { (false, "连枷 · "), (true, "三头犬 · "), (false, "连枷 · ") })
+        {
+            KingdomEnhancedMod.WorldConfigProfiles.IsGreeceActive = isGreece;
+            panel.QuantityTitles.Clear();
+            MobilePlayerMenu.Draw(panel, 320f, 1f);
+            StaffChecks.Check(panel.QuantityTitles.Count == 4
+                && panel.QuantityTitles[0] == prefix + "阿努比斯战士"
+                && panel.QuantityTitles[1] == prefix + "希腊亡灵小队"
+                && panel.QuantityTitles[2] == prefix + "北欧亡灵小队"
+                && panel.QuantityTitles[3] == "头饰发放配额（%）",
+                "drawing the current world uses " + prefix + " for all three summon quantity rows");
         }
     }
 

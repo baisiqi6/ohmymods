@@ -261,6 +261,10 @@
     <Compile Include="../il2cpp/PatchRoles_Ninja.cs" Link="Shared/PatchRoles_Ninja.cs" />
     <Compile Include="../il2cpp/PatchRoles_NorseSquad.cs" Link="Shared/PatchRoles_NorseSquad.cs" />
     <Compile Include="../il2cpp/PatchRoles_Worker.cs" Link="Shared/PatchRoles_Worker.cs" />
+    <Compile Include="../il2cpp/WorkerSpeedCombatPolicy.cs" Link="Shared/WorkerSpeedCombatPolicy.cs" />
+    <Compile Include="../il2cpp/PatchRoles_WorkerSpeedCombat.cs" Link="Shared/PatchRoles_WorkerSpeedCombat.cs" />
+    <Compile Include="../il2cpp/CatapultBarrelRelocatePolicy.cs" Link="Shared/CatapultBarrelRelocatePolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_CatapultBarrelRelocate.cs" Link="Shared/PatchWorld_CatapultBarrelRelocate.cs" />
     <Compile Include="../il2cpp/PatchShared_ScanCache.cs" Link="Shared/PatchShared_ScanCache.cs" />
     <Compile Include="../il2cpp/WorldEntityRegistry.cs" Link="Shared/WorldEntityRegistry.cs" />
     <Compile Include="../il2cpp/PatchWorld_SerpentLeash.cs" Link="Shared/PatchWorld_SerpentLeash.cs" />

@@ -572,7 +572,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 82, "all other 82 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 84, "all other 84 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -614,7 +614,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 83, "Initialize creates 83 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 85, "Initialize creates 85 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -635,6 +635,10 @@ internal static class Program
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/PopulationEnabled default=False"), "PopulationEnabled is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/BeggarCampCapacity default=4"), "BeggarCampCapacity is declared with the PC default 4");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/BeggarSpawnIntervalSeconds default=120"), "BeggarSpawnIntervalSeconds is declared with the PC default 120");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/NonNorseWorkerSpeedEnabled default=True")
+            && Config.NonNorseWorkerSpeedEnabled.Value, "missing NonNorseWorkerSpeedEnabled defaults ON");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/NorsePeasantSpeedEnabled default=True")
+            && Config.NorsePeasantSpeedEnabled.Value, "missing NorsePeasantSpeedEnabled defaults ON");
         Checks.Check(!Config.NightDepartureEnabled.Value, "NightDepartureEnabled missing key defaults OFF without save");
         Checks.Check(!Config.PopulationEnabled.Value && Config.BeggarCampCapacity.Value == 4
             && Config.BeggarSpawnIntervalSeconds.Value == 120,
@@ -928,6 +932,41 @@ internal static class Program
 
         Checks.Check(applied.Count == 3, "the InfiniteMoney seam fires only at Initialize and the two toggles (no subscription or per-frame write)");
         Checks.Check(saves - initialSaves == 74, "seventy-four setting actions produced seventy-four saves");
+        WorkerSpeedToggleChecks();
+    }
+
+    private static void WorkerSpeedToggleChecks()
+    {
+        var refreshes = new List<(string Role, bool Enabled, int Saves)>();
+        Config.SetWorkerSpeedCallbacks(
+            () => refreshes.Add(("worker", Config.NonNorseWorkerSpeedEnabled.Value, MelonLoader.MelonPreferencesStub.SaveCalls)),
+            () => refreshes.Add(("peasant", Config.NorsePeasantSpeedEnabled.Value, MelonLoader.MelonPreferencesStub.SaveCalls)));
+        int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
+        foreach (bool enabled in new[] { false, true })
+        {
+            foreach (var (role, entry, toggle, log) in new (string, MelonLoader.MelonPreferences_Entry<bool>, Action, string)[]
+            {
+                ("worker", Config.NonNorseWorkerSpeedEnabled, Config.ToggleNonNorseWorkerSpeed, "ANDROID_POPULATION_NON_NORSE_WORKER_SPEED"),
+                ("peasant", Config.NorsePeasantSpeedEnabled, Config.ToggleNorsePeasantSpeed, "ANDROID_POPULATION_NORSE_PEASANT_SPEED")
+            })
+            {
+                int previousRefreshes = refreshes.Count;
+                toggle();
+                Checks.Check(entry.Value == enabled && MelonLoader.MelonLogger.LastMessage == log + " enabled=" + enabled,
+                    role + " speed toggle flips and logs its own setting");
+                Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == ++saves
+                    && refreshes.Count == previousRefreshes + 1 && refreshes[^1] == (role, enabled, saves),
+                    role + " speed toggle saves once before calling only its own refresh");
+            }
+        }
+
+        Config.SetWorkerSpeedCallbacks(() => throw new InvalidOperationException("worker refresh failed"), null);
+        int warnings = MelonLoader.MelonLogger.WarningCalls;
+        Config.ToggleNonNorseWorkerSpeed();
+        Checks.Check(!Config.NonNorseWorkerSpeedEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 1
+            && MelonLoader.MelonLogger.WarningCalls == warnings + 1, "a refresh failure is logged after the setting is saved");
+        Config.SetWorkerSpeedCallbacks(null, null);
+        Config.ToggleNonNorseWorkerSpeed();
     }
 
     private static float ExpectedMultiplier(float seeded)
@@ -1114,6 +1153,8 @@ internal static class ProbeChecks
         Checks.Check(source.Contains("version=0.0.30 gameplay_features=")
             && source.Contains(",static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel,world_config_profiles\""),
             "probe appends world_config_profiles to the existing 0.0.30 feature list");
+        Checks.Check(source.Contains("\",role_scale_panel,worker_speed_combat,catapult_barrel_relocate\""),
+            "probe advertises worker speed and combat and catapult relocation on both Android versions");
         string[] wallHandlers = { "LoadScopePatch", "ApplyToScenePatch", "AddWorkerPatch", "RemoveWorkerPatch", "AddWallPatch", "DestroyWallPatch", "ReplaceWallPatch", "WallDisablePatch", "WallUnsafePatch", "WallDamagePatch", "KingdomDisablePatch", "ShouldFleePatch", "WorkerDisablePatch" };
         foreach (string handler in wallHandlers)
             Checks.Check(source.Split("typeof(KingdomEnhancedMod.WallEngineersPatches." + handler + ")").Length - 1 == 1, "wall handler bound once: " + handler);
@@ -1271,14 +1312,16 @@ internal static class MenuChecks
         {
             ("Step", "阿努比斯连枷冷却", "FlailOfAnubisCooldownMultiplier", new[] { "CycleFlailOfAnubisCooldown" }),
             ("Step", "其他神器冷却", "OtherArtefactCooldownMultiplier", new[] { "CycleOtherArtefactCooldown" }),
-            ("Quantity", "连枷阿努比斯战士", "FlailOfAnubisWarriorCount", new[] { "DecrementFlailWarriorCount", "IncrementFlailWarriorCount" }),
-            ("Quantity", "连枷希腊亡灵小队", "FlailOfAnubisGreeceSquadCount", new[] { "DecrementFlailGreeceSquadCount", "IncrementFlailGreeceSquadCount" }),
-            ("Quantity", "连枷北欧亡灵小队", "FlailOfAnubisNorseSquadCount", new[] { "DecrementFlailNorseSquadCount", "IncrementFlailNorseSquadCount" }),
+            ("Quantity", "阿努比斯战士", "FlailOfAnubisWarriorCount", new[] { "DecrementFlailWarriorCount", "IncrementFlailWarriorCount" }),
+            ("Quantity", "希腊亡灵小队", "FlailOfAnubisGreeceSquadCount", new[] { "DecrementFlailGreeceSquadCount", "IncrementFlailGreeceSquadCount" }),
+            ("Quantity", "北欧亡灵小队", "FlailOfAnubisNorseSquadCount", new[] { "DecrementFlailNorseSquadCount", "IncrementFlailNorseSquadCount" }),
             ("Toggle", "法杖轮换头饰", "HermesHeadwearEnabled", new[] { "ToggleHermesHeadwear" }),
             ("Quantity", "头饰发放配额（%）", "HermesHeadwearChancePercent", new[] { "DecrementHermesHeadwearChance", "IncrementHermesHeadwearChance" })
         })
         {
-            int start = playerMenu.IndexOf("panel." + control + "(\"" + title + "\"", StringComparison.Ordinal);
+            string prefix = setting.StartsWith("FlailOfAnubis", StringComparison.Ordinal) && control == "Quantity"
+                ? "summonPrefix + " : "";
+            int start = playerMenu.IndexOf("panel." + control + "(" + prefix + "\"" + title + "\"", StringComparison.Ordinal);
             int end = start < 0 ? -1 : playerMenu.IndexOf(");", start, StringComparison.Ordinal);
             string row = end < 0 ? "" : playerMenu.Substring(start, end - start);
             Checks.Check(start >= 0 && start > previousRow && row.Contains("ModConfig." + setting + ".Value")
@@ -1419,6 +1462,21 @@ internal static class MenuChecks
             "the population panel shows all fourteen PC role names and knights");
         Checks.Check(population.Contains("ProbeTicker.Layout.Expanded && ProbeTicker.Layout.PopulationPage && ProbeTicker.UiReady"),
             "the expanded population page can demand a refresh independently of the HUD");
+        int previousPopulationRow = population.IndexOf("panel.Step(\"乞丐刷新间隔\"", StringComparison.Ordinal);
+        foreach (var (title, setting, action) in new[]
+        {
+            ("非北欧工匠 1.5× 移速", "NonNorseWorkerSpeedEnabled", "ToggleNonNorseWorkerSpeed"),
+            ("北欧持矛平民 1.5× 移速", "NorsePeasantSpeedEnabled", "ToggleNorsePeasantSpeed")
+        })
+        {
+            int start = population.IndexOf("panel.Toggle(\"" + title + "\", ModConfig." + setting + ".Value,", StringComparison.Ordinal);
+            int end = start < 0 ? -1 : population.IndexOf(");", start, StringComparison.Ordinal);
+            Checks.Check(previousPopulationRow >= 0 && start > previousPopulationRow && end > start
+                && population[start..end].EndsWith(", " + action, StringComparison.Ordinal)
+                && population.Contains("private static readonly Action " + action + " = ModConfig." + action + ";"),
+                title + " follows the population controls and binds the matching setting and cached action");
+            previousPopulationRow = start;
+        }
         Checks.Check(calendar.Contains("第 {data.TotalDay} 天") && calendar.Contains("{data.Hour} 点")
             && calendar.Contains("春") && calendar.Contains("夏") && calendar.Contains("秋") && calendar.Contains("冬"),
             "the calendar display uses the Chinese date/season strings");
@@ -2716,7 +2774,7 @@ internal static class ArtifactChecks
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
             { "android/MobileModPanel.cs", "e3836095ec9d58e8ee012f1df5aae48079e2a6afea8300ee4c571624acf14cf7" },
-            { "android/MobilePlayerMenu.cs", "96387db8630068271f392c4d52e13140587716ec87f8229873df81874c8e10db" },
+            { "android/MobilePlayerMenu.cs", "3a5ad5e8d4dc8cd0016be58ad34521d395ed959032a94d8a7e1e2362eeb621e3" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "76fcfa9a2201e9ef86ec9945e4a5d2f6d5478c3d5c774c873630c20d4eeb8c2e" },
@@ -3354,6 +3412,16 @@ internal static class ArtifactChecks
             ("Boat_JavelinCapacity_Patch", 1, true),
             ("PatchRoles_EgyptKnightSquad+Hooks", 18, true),
             ("RoleScaleHooks", hasLurkerHooks ? 25 : 23, false),
+            ("PatchRoles_WorkerSpeedCombat", 14, false),
+            ("PatchWorld_CatapultBarrelRelocate+Awake", 1, false),
+            ("PatchWorld_CatapultBarrelRelocate+Start", 1, false),
+            ("PatchWorld_CatapultBarrelRelocate+DeserializeFromData", 1, false),
+            ("PatchWorld_CatapultBarrelRelocate+TryRecruit", 1, false),
+            ("PatchWorld_CatapultBarrelRelocate+OnEnable", 1, false),
+            ("PatchWorld_CatapultBarrelRelocate+OnDisable", 1, false),
+            ("PatchWorld_CatapultBarrelRelocate+SetState", 1, false),
+            ("PatchWorld_CatapultBarrelRelocate+RecvStateUpdate", 1, false),
+            ("PatchWorld_CatapultBarrelRelocate+RecvOilNum", 1, false),
         })
         {
             bool shouldRegister = !newInteropOnly || hasLurkerHooks;
@@ -3376,7 +3444,7 @@ internal static class ArtifactChecks
                 2 => OpCodes.Ldc_I4_2,
                 3 => OpCodes.Ldc_I4_3,
                 7 => OpCodes.Ldc_I4_7,
-                18 or 23 or 25 => OpCodes.Ldc_I4_S,
+                14 or 18 or 23 or 25 => OpCodes.Ldc_I4_S,
                 _ => throw new ArgumentOutOfRangeException(nameof(expectedTargets))
             };
             Checks.Check(!registrationConstructor.IsNil && constructor + 1 < instructions.Count
@@ -3528,6 +3596,7 @@ internal static class ArtifactChecks
         CheckM2U1Artifact(pe, reader, probe, probeTicker);
         CheckM2U2Artifact(pe, reader, probe, hasLurkerHooks, ownerCount);
         CheckRoleScaleArtifact(pe, reader, probe, hasLurkerHooks);
+        CheckWorkerSpeedAndCatapultArtifact(pe, reader, probe);
         var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
         var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
         Checks.Check(!taxCoinFlight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(taxCoinFlight))
@@ -3924,7 +3993,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 335 : 324;
+        int expectedOwnerCount = hasLurkerHooks ? 345 : 334;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -3977,6 +4046,51 @@ internal static class ArtifactChecks
         Checks.Check(!profiles.IsNil && !BodyCallsTarget(pe, reader, reader.GetTypeDefinition(profiles),
                 "Apply", "Il2Cpp.Wallet", "set_InfiniteMoney"),
             "WorldConfigProfiles.Apply leaves the Android wallet write to the settings callback");
+    }
+
+    private static void CheckWorkerSpeedAndCatapultArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe)
+    {
+        const string mod = "KingdomEnhancedMod";
+        const string workerPatch = "PatchRoles_WorkerSpeedCombat";
+        IEnumerable<(string Type, string Method)> ReadPatchTargets(CustomAttributeHandleCollection attributes)
+        {
+            foreach (var handle in attributes)
+            {
+                var attribute = reader.GetCustomAttribute(handle);
+                if (AttributeTypeName(reader, attribute.Constructor) != "HarmonyLib.HarmonyPatch") continue;
+                var blob = reader.GetBlobReader(attribute.Value);
+                if (blob.ReadUInt16() != 1) throw new BadImageFormatException("Invalid HarmonyPatch attribute prolog");
+                yield return (blob.ReadSerializedString().Split(',')[0], blob.ReadSerializedString());
+            }
+        }
+
+        var worker = FindType(reader, mod, workerPatch);
+        var expectedWorkerTargets = new[]
+        {
+            ("Il2Cpp.Worker", "OnEnable"), ("Il2Cpp.Worker", "TryRecruit"), ("Il2Cpp.Worker", "OnLeaveFormation"),
+            ("Il2Cpp.Worker", "OnDisable"), ("Il2Cpp.Worker", "OnDestroy"), ("Il2Cpp.Worker", "HandleAuthorityChange"),
+            ("Il2Cpp.Worker", "ShouldFlee"), ("Il2Cpp.Peasant", "OnEnable"), ("Il2Cpp.Peasant", "OnDisable"),
+            ("Il2Cpp.Peasant", "OnDestroy"), ("Il2Cpp.Peasant", "HandleAuthorityChange"),
+            ("Il2Cpp.WarriorPeasant", "OnEnable"), ("Il2Cpp.WarriorPeasant", "OnDisable"), ("Il2Cpp.Kingdom", "OnDisable")
+        };
+        var workerTargets = worker.IsNil ? Array.Empty<(string Type, string Method)>()
+            : reader.GetTypeDefinition(worker).GetMethods()
+                .SelectMany(handle => ReadPatchTargets(reader.GetMethodDefinition(handle).GetCustomAttributes())).ToArray();
+        Checks.Check(workerTargets.Length == 14 && workerTargets.ToHashSet().SetEquals(expectedWorkerTargets),
+            "worker speed and combat declares exactly the 14 Android Harmony targets");
+        Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
+                "OnLateUpdate", "TickLate", mod + "." + workerPatch),
+            "Probe.OnLateUpdate drives worker combat TickLate");
+
+        var catapult = FindType(reader, mod, "PatchWorld_CatapultBarrelRelocate");
+        foreach (string method in new[] { "Awake", "Start", "DeserializeFromData", "TryRecruit",
+            "OnEnable", "OnDisable", "SetState", "RecvStateUpdate", "RecvOilNum" })
+        {
+            var owner = FindNestedType(reader, catapult, method);
+            Checks.Check(!owner.IsNil && ReadPatchTargets(reader.GetTypeDefinition(owner).GetCustomAttributes())
+                    .SequenceEqual(new[] { ("Il2Cpp.Catapult", method) }),
+                "catapult relocation owner " + method + " targets the exact Android Catapult method");
+        }
     }
 
     private static void CheckRoleScaleArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe,

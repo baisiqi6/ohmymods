@@ -51,11 +51,12 @@ internal static class MobilePlayerMenu
             "仅 2.4.5 埃及生效，下次使用时应用。", CycleFlailOfAnubisCooldown);
         panel.Step("其他神器冷却", ModConfig.OtherArtefactCooldownMultiplier.Value + "x",
             "下次使用时应用；不影响坐骑、法杖或连枷。", CycleOtherArtefactCooldown);
-        panel.Quantity("连枷阿努比斯战士", ModConfig.FlailOfAnubisWarriorCount.Value,
+        string summonPrefix = WorldConfigProfiles.IsGreeceActive ? "三头犬 · " : "连枷 · ";
+        panel.Quantity(summonPrefix + "阿努比斯战士", ModConfig.FlailOfAnubisWarriorCount.Value,
             "埃及连枷与希腊三头犬共用，需含埃及 DLC 的版本。下次召唤时生成 0–16 名战士，持续 25 秒。", DecrementFlailWarriorCount, IncrementFlailWarriorCount);
-        panel.Quantity("连枷希腊亡灵小队", ModConfig.FlailOfAnubisGreeceSquadCount.Value,
+        panel.Quantity(summonPrefix + "希腊亡灵小队", ModConfig.FlailOfAnubisGreeceSquadCount.Value,
             "埃及连枷与希腊三头犬共用。下次召唤时生成 0–4 支小队，含三头犬原生首队。", DecrementFlailGreeceSquadCount, IncrementFlailGreeceSquadCount);
-        panel.Quantity("连枷北欧亡灵小队", ModConfig.FlailOfAnubisNorseSquadCount.Value,
+        panel.Quantity(summonPrefix + "北欧亡灵小队", ModConfig.FlailOfAnubisNorseSquadCount.Value,
             "埃及连枷与希腊三头犬共用。下次召唤时生成 0–4 支小队，跟随君主 30 秒。", DecrementFlailNorseSquadCount, IncrementFlailNorseSquadCount);
         panel.Toggle("法杖轮换头饰", ModConfig.HermesHeadwearEnabled.Value,
             "新转化按累计 " + ModConfig.HermesHeadwearChancePercent.Value + "% 配额轮流戴44款头饰（30%即每10只3只）；戴头饰免主动选敌，仍可受范围伤害；已有外观保持。", ToggleHermesHeadwear);
