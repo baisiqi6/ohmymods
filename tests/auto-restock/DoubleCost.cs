@@ -19,13 +19,13 @@ internal static class DoubleCost
                 shop.TransactionCompleteF = s => {
                     Eq(s.Price, nativePrice, "native transaction observes unchanged price");
                     Eq(e.Banker._stashedCoins, 0, "full doubled debit precedes native purchase");
-                    Eq(Pool.SpawnCalls, total, "all doubled coins precede native purchase");
+                    Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, total, "all doubled coins precede native purchase");
                 };
                 e.Tick(); Eq(Reserved, 1, "exact doubled balance starts order");
                 Ok(PumpUntil(e, () => shop.TransactionCompleteCalls == 1 && Reserved == 0, 60), "paid and departed");
                 Eq(PatchEconomy_Banker.SpendAmounts.Single(), total, "one full doubled debit");
                 Eq(PatchEconomy_Banker.TrySpendCalls, 1, "only one atomic spend attempt");
-                Eq(Pool.SpawnCalls, total, "animation matches debit");
+                Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, total, "animation matches debit");
                 Eq(shop.Items, 1, "one native stock item");
                 Eq(shop.Price, nativePrice, "shop price remains native");
                 string success = KingdomEnhancedPlugin.Instance.LogSource.Infos.Single(s => s.Contains("补货成功"));
@@ -41,7 +41,7 @@ internal static class DoubleCost
                 var e = NewEnv(); Role(0, true, 1); var shop = e.MakeShop(0, price);
                 e.Banker._stashedCoins = int.MaxValue; e.Tick();
                 Eq(Reserved, 0, "invalid native price never reserved");
-                Eq(Pool.SpawnCalls, 0, "invalid native price never animates");
+                Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 0, "invalid native price never animates");
                 Eq(Spend, 0, "invalid native price never debited");
                 Eq(shop.TransactionCompleteCalls, 0, "invalid native price never purchased");
             });
@@ -53,7 +53,7 @@ internal static class DoubleCost
                 e.Banker._stashedCoins = price * 2 - 1; e.Tick();
                 Eq(Reserved, 0, "one short of doubled cost blocks order");
                 Has(PatchEconomy_AutoRestock.GetSummary(0), "金币不足", "truthful insufficient summary");
-                Eq(Pool.SpawnCalls, 0, "unaffordable order emits no coin");
+                Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 0, "unaffordable order emits no coin");
                 Eq(Spend, 0, "unaffordable order never debits");
                 Eq(shop.TransactionCompleteCalls, 0, "unaffordable order never buys");
             });
@@ -77,10 +77,10 @@ internal static class DoubleCost
         {
             var e = NewEnv(); Role(0, true, 1); var shop = e.MakeShop(0, 3);
             e.Banker._stashedCoins = 6; e.Tick(); Arrive(e); e.Frame(.16f);
-            Eq(Pool.SpawnCalls, 1, "first coin emitted");
-            e.Banker._stashedCoins = 5; e.Frame(.21f);
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 1, "first coin emitted");
+            e.Banker._stashedCoins = 5; e.Frame(.01f, tax: false);
             Eq(Reserved, 0, "balance below total cancels during animation");
-            Eq(Pool.SpawnCalls, 1, "no further coin after failed balance gate");
+            Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, 1, "no further coin after failed balance gate");
             Eq(Spend, 0, "cancelled order does not debit");
             Eq(shop.TransactionCompleteCalls, 0, "cancelled order does not buy");
         });

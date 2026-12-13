@@ -12,6 +12,75 @@ namespace UnityEngine
         public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
         public static Vector3 operator +(Vector3 a, Vector3 b) => new Vector3(a.x + b.x, a.y + b.y, a.z + b.z);
         public static Vector3 operator -(Vector3 a, Vector3 b) => new Vector3(a.x - b.x, a.y - b.y, a.z - b.z);
+        public static Vector3 operator *(Vector3 v, float s) => new Vector3(v.x * s, v.y * s, v.z * s);
+        public static Vector3 one => new Vector3(1, 1, 1);
+    }
+
+    public readonly record struct Vector2(float x, float y)
+    {
+        public static Vector2 operator +(Vector2 a, Vector2 b) => new Vector2(a.x + b.x, a.y + b.y);
+    }
+
+    public struct Color(float red, float green, float blue, float alpha)
+    {
+        public float r = red, g = green, b = blue, a = alpha;
+        public static Color white => new(1, 1, 1, 1);
+    }
+    public readonly record struct Color32(byte r, byte g, byte b, byte a);
+    public readonly record struct Rect(float x, float y, float width, float height);
+    public enum TextureFormat { RGBA32 }
+    public enum FilterMode { Point }
+    public enum TextureWrapMode { Clamp }
+    public enum SpriteMeshType { FullRect }
+    public enum AnimatorUpdateMode { Normal }
+    public enum AnimatorCullingMode { AlwaysAnimate }
+
+    public class Texture2D(int width, int height, TextureFormat format, bool mipChain) : Object
+    {
+        public readonly int Width = width, Height = height;
+        public readonly TextureFormat Format = format;
+        public readonly bool MipChain = mipChain;
+        public Color32[] Pixels;
+        public FilterMode filterMode;
+        public TextureWrapMode wrapMode;
+        public void SetPixels32(Color32[] pixels) => Pixels = pixels;
+        public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
+    }
+
+    public readonly record struct Bounds(Vector3 max);
+
+    public class Sprite : Object
+    {
+        public Texture2D Texture;
+        public Vector2 Pivot;
+        public float PixelsPerUnit;
+        public Bounds bounds;
+        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot, float ppu, uint extrude, SpriteMeshType mesh)
+            => new() { Texture = texture, Pivot = pivot, PixelsPerUnit = ppu };
+    }
+
+    public class Material : Object { }
+    public class RuntimeAnimatorController : Object { }
+    public class SpriteRenderer : Component
+    {
+        public bool enabled = true;
+        public int sortingLayerID, sortingOrder;
+        public Sprite sprite;
+        public Material sharedMaterial;
+        public Color color = Color.white;
+    }
+    public class Animator : Component
+    {
+        public bool enabled = true;
+        public RuntimeAnimatorController runtimeAnimatorController;
+        public AnimatorUpdateMode updateMode;
+        public AnimatorCullingMode cullingMode;
+        public int Updates;
+        public float Phase;
+        public int StateHash;
+        public static int StringToHash(string state) => StringComparer.Ordinal.GetHashCode(state);
+        public void Play(int state, int layer, float phase) { StateHash = state; Phase = phase; }
+        public void Update(float deltaTime) => Updates++;
     }
 
     public struct Quaternion { public static Quaternion identity => default; }
@@ -39,7 +108,15 @@ namespace UnityEngine
 
     public struct Scene { public int handle; }
 
-    public class Component
+    public class Object
+    {
+        private static long _nextPointer = 0x900000;
+        public virtual IntPtr Pointer { get; set; } = (IntPtr)(++_nextPointer);
+        public bool Destroyed;
+        public static void Destroy(Object value) => value.Destroyed = true;
+    }
+
+    public class Component : Object
     {
         public GameObject gameObject;
         public Transform transform;
@@ -47,10 +124,13 @@ namespace UnityEngine
 
     public class Transform : Component
     {
-        public IntPtr Pointer => gameObject?.Pointer ?? IntPtr.Zero;
         public Vector3 position;
+        public Vector3 localScale = Vector3.one;
         public Transform Parent;
-            public bool IsChildOf(Transform t)
+        public Transform parent => Parent;
+        public void SetParent(Transform parent, bool worldPositionStays) => Parent = parent;
+        public Vector3 InverseTransformPoint(Vector3 point) => point - position;
+        public bool IsChildOf(Transform t)
         {
             for (Transform c = this; c != null; c = c.Parent)
                 if (ReferenceEquals(c, t)) return true;
@@ -58,17 +138,21 @@ namespace UnityEngine
         }
     }
 
-    public class GameObject
+    public class GameObject : Object
     {
         public readonly List<Component> Components = new();
         public T GetComponent<T>() where T : class => Components.OfType<T>().FirstOrDefault();
         public string Name;
         public string Tag;
         public bool Active = true;
-        public IntPtr Pointer;
         public int Id;
         public Scene Scene;
         public Transform Transform;
+        public GameObject() { }
+        public GameObject(string name) { Name = name; Transform = new Transform { gameObject = this }; }
+        public T AddComponent<T>() where T : Component, new()
+            => AutoRestockTests.Program.Fake.Attach(new T(), this);
+        public T GetComponentInChildren<T>() where T : class => GetComponent<T>();
         public string name { get => Name; set => Name = value; }
         public bool CompareTag(string t) => Tag == t;
         public bool activeInHierarchy
@@ -76,11 +160,12 @@ namespace UnityEngine
             get
             {
                 for (Transform t = Transform; t != null; t = t.Parent)
-                    if (!t.gameObject.Active) return false;
+                    if (!t.gameObject.Active || t.gameObject.Destroyed) return false;
                 return true;
             }
         }
         public Transform transform => Transform;
+        public bool activeSelf => Active;
         public Scene scene => Scene;
         public int GetInstanceID() => Id;
         public void SetActive(bool v) => Active = v;
@@ -119,8 +204,12 @@ public class Payable : Component
 {
     public bool enabled = true;
     private IntPtr _ptr;
-    public IntPtr Pointer { get => gameObject?.Pointer ?? _ptr; set => _ptr = value; }
+    public override IntPtr Pointer { get => gameObject?.Pointer ?? _ptr; set => _ptr = value; }
     public int Price = 1, priceIncrease;
+    public float indicatorSpacing = 0.4f, NativeSpacing = 0.4f, NativeRowSpacing = 0.4f;
+    public Vector2 indicatorOffset, coinOffset, payablePlacementExclusionOffset;
+    public Func<int, Vector3> FloatingPosition;
+    public readonly object _coinIndicatorsP1 = new(), _coinIndicatorsP2 = new();
     public CurrencyType Currency = CurrencyType.Coins;
     public bool forceBlockPayment;
     public bool selectedByP1, selectedByP2;
@@ -137,6 +226,17 @@ public class Payable : Component
 
     public T TryCast<T>() where T : class => this as T;
     public virtual bool CanPay(Player p) => CanPayF(p);
+    public Vector3 FloatingCoinPosition(int index)
+    {
+        if (FloatingPosition != null) return FloatingPosition(index);
+        int bottom = Price <= 6 ? Price : Price / 2;
+        bool top = index >= bottom && Price > 6;
+        int column = top ? index - bottom : index;
+        int rowCount = top ? Price - bottom : bottom;
+        return transform.position + new Vector3(
+            indicatorOffset.x + coinOffset.x + (column - 0.5f * (rowCount - 1)) * NativeSpacing,
+            1.35f + indicatorOffset.y + coinOffset.y + (top ? NativeRowSpacing : 0f), -3.1f);
+    }
     public float GetApproximateGameLayerPosition() => transform.position.x;
     public virtual void TransactionComplete()
     {
@@ -159,29 +259,20 @@ public class Droppable : Component
     public string tag;
 }
 
-public class DroppableCurrency : Droppable
-{
-    public bool FakeSet;
-    public int MoveToCalls;
-    public bool MoveToFails;
-    public void MoveTo(Transform target, Vector3 offset, bool fake)
-    {
-        MoveToCalls++;
-        FakeSet = true;
-        if (MoveToFails) throw new InvalidOperationException("native MoveTo failed");
-    }
-    public void SetFake(bool f) { FakeSet = true; }
-}
+public class DroppableCurrency : Droppable { }
 
-public class CurrencyManager
+public class CurrencyIndicator : Component { public SpriteRenderer Renderer; }
+public class CurrencyConfig { public DroppableCurrency Prefab; }
+
+public class CurrencyManager : UnityEngine.Object
 {
     public DroppableCurrency CoinPrefab;
-    /// <summary>Test hook: models a native callback landing inside the prefab lookup.</summary>
-    public Action OnGetPrefab;
-    public T GetCurrencyTypePrefab<T>(CurrencyType type) where T : Droppable
+    public CurrencyIndicator Indicator;
+    public CurrencyIndicator GetCurrencyTypeIndicator(CurrencyType type) => Indicator;
+    public bool TryGetData(CurrencyType type, out CurrencyConfig config)
     {
-        OnGetPrefab?.Invoke();
-        return CoinPrefab as T;
+        config = CoinPrefab == null ? null : new CurrencyConfig { Prefab = CoinPrefab };
+        return config != null;
     }
 }
 
@@ -236,18 +327,34 @@ public class FireTower : Component, IPayableComponentOwner
     public bool JobAvailable() => JobOpen;
     public object _parentHeaderRef = new object(); public int _fireJarsActiveIndex = 1;
     public bool enabled = true;
-    public IntPtr Pointer => gameObject?.Pointer ?? IntPtr.Zero;
+    public override IntPtr Pointer { get => gameObject?.Pointer ?? base.Pointer; set => base.Pointer = value; }
     public int _maxFireJars = 9, _fireJarsActiveNum;
     public GameObject[] _fakeFireJars = Enumerable.Range(0,9).Select(_ => new GameObject()).ToArray();
 }
 
 public class PayableWorkshopBarrel : Payable { public RollableOilBarrel rollableBarrelPrefab = new() { gameObject = new GameObject() }; }
 public class RollableOilBarrel : Component { }
-public class BiomeData
+public class BiomeData : UnityEngine.Object
 {
     public static BiomeData Current = new();
     public static GameObject Swap;
+    public BiomeData baseData;
+    public BiomeSwapData swapData;
     public T GetAssetSwapForThis<T>(T original) where T : class => Swap as T ?? original;
+}
+
+public class BiomeSwapData : UnityEngine.Object
+{
+    public class Entry<T> { public T original, swap; }
+    public readonly List<Entry<GameObject>> prefabSwapPool = new();
+    public readonly List<Entry<Sprite>> spriteSwapPool = new();
+    public readonly List<Entry<RuntimeAnimatorController>> animatorSwapPool = new();
+    public GameObject GetPrefabSwap(GameObject original)
+    {
+        foreach (var entry in prefabSwapPool)
+            if (entry.original == original) return entry.swap;
+        return original;
+    }
 }
 
 public class PayableComponent : Payable { public FireTower Owner; public IPayableComponentOwner _owner => Owner; }
@@ -262,43 +369,25 @@ public static class NetworkBigBoss
 
 public static class Pool
 {
-    public static int SpawnCalls, DespawnCalls;
-    public static bool SpawnThrows;
-    public static bool MoveToFails;
+    public static int SpawnCalls;
     public static bool PoolAssetAvailable = true;
-    public static readonly List<DroppableCurrency> Despawned = new();
-    public static DroppableCurrency LastCoin;
-    /// <summary>Test hook: models a native callback landing inside Pool.Spawn.</summary>
-    public static Action OnSpawn;
 
     public static T Spawn<T>(T prefab, Vector3 pos, Quaternion rot, Transform parent = null, bool active = true) where T : Droppable
     {
         SpawnCalls++;
-        if (SpawnThrows) throw new InvalidOperationException("pool exhausted");
-        GameObject go = new GameObject { Name = "coin", Id = 900 + SpawnCalls, Pointer = (IntPtr)(0x500000 + SpawnCalls * 8) };
-        Transform t = new Transform { position = pos, Parent = parent };
-        t.gameObject = go;
-        go.Transform = t;
-        var coin = new DroppableCurrency { tag = "Coin", gameObject = go, MoveToFails = MoveToFails };
-        coin.transform = t;
-        LastCoin = coin;
-        OnSpawn?.Invoke();
-        return (T)(Droppable)coin;
+        throw new InvalidOperationException("unexpected physical coin spawn");
     }
 
     public static GameObject RequiredPoolPrefab;
     public static object GetPoolFromPrefabAsset(GameObject go) => PoolAssetAvailable && (RequiredPoolPrefab == null || RequiredPoolPrefab == go) ? new object() : null;
-    public static void Despawn(GameObject go, bool destroy) { DespawnCalls++; }
 
     public static void ResetPool()
     {
-        SpawnCalls = DespawnCalls = 0;
-        SpawnThrows = MoveToFails = false;
+        SpawnCalls = 0;
         PoolAssetAvailable = true;
-        RequiredPoolPrefab = null; BiomeData.Current = new(); BiomeData.Swap = null;
-        Despawned.Clear();
-        LastCoin = null;
-        OnSpawn = null;
+        RequiredPoolPrefab = null;
+        BiomeData.Current = new();
+        BiomeData.Swap = null;
     }
 }
 
@@ -562,6 +651,8 @@ namespace KingdomEnhancedMod
     /// (with the returnHome flag actually passed) and placements.</summary>
     internal static class BankAssistantCoordinator
     {
+        internal static Action<Banker, Managers, bool> TaxCollectionTickHook;
+        internal static Action<bool> TaxCollectionResetHook;
         internal sealed class Res { public int Index; public GameObject Actor; public bool Placed; }
         internal static readonly List<Res> Active = new();
         internal static readonly List<(int Index, bool ReturnHome)> Releases = new();
@@ -666,6 +757,8 @@ namespace KingdomEnhancedMod
             MoveCalls=HomeTeleports=MaxActive=0; InvalidLease=FreezeMovement=MoveThrows=false;
             MainBanker=null; Homes.Clear(); Moves.Clear();
             OnReserve = OnPlace = OnMove = null;
+            TaxCollectionTickHook = null;
+            TaxCollectionResetHook = null;
         }
     }
 

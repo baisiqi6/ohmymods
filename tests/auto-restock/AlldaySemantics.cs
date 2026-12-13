@@ -49,7 +49,7 @@ internal static class AlldaySemantics
    float t0=Program.Arrive(e);
    e.SetTime(t0+.151f);e.SetTime(t0+.352f);e.SetTime(t0+.553f);e.SetTime(t0+.754f);
    Program.Eq(Program.Reserved,1,"order still pending at final wait");
-   Program.Eq(Pool.SpawnCalls,4,"all animation coins already sent");
+   Program.Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched,4,"all animation coins already sent");
    e.Kingdom.isDaytime=false;
    Program.Ok(Program.PumpUntil(e,()=>s.TransactionCompleteCalls==1&&Program.Reserved==0,20),"final-wait order completes at night");
    Program.Eq(Program.Spend,1,"final-wait debit lands at night");
