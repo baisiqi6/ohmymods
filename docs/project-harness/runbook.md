@@ -57,6 +57,24 @@ C:/Users/ADMIN/dotnet8/dotnet.exe build -c Debug
 4. **串行归口**：Windows 2.5.1 部署（含滚动单槽更新）仍由 `ohmymods-总控` 或经总控协调的单一部署入口串行执行，防止多个并行专项会话同时写同一空闲槽。
 5. **远端通道**：优先直连 SSH `ssh -T -o ConnectTimeout=15 -o IPQoS=none personal-win-pc`；直连受阻时自动回退已授权跳板 `-J kook-hermes-admin`；Windows 远端 Python 路径 `C:\Users\ADMIN\scoop\apps\python\current\python.exe`（输出务必 `sys.stdout.reconfigure(encoding="utf-8", errors="replace")`）。
 
+### Mac 2.4.7 Mono 零分叉适配线（Issue #574）
+
+`mono/OhMyMods.MacMono.csproj` 通过通配符零分叉编译全部 `il2cpp/` 主线源码（`netstandard2.1` + C# 14 扩展属性，需 `.NET 10 SDK`），搭配运行期 Preloader `mono/PublicizerPatcher` 与构建期 `mono/tools/RefPublicizer`：
+
+```bash
+# 纯编译验证（输出到 /tmp/ohmymods-mac247-dist，不触碰任何游戏目录）
+./mono/build-mac247.sh --game-root /Applications/ohmymods-247-mono
+
+# 编译并部署到隔离 Mac 2.4.7 Mono 环境（拒绝写入 /Applications/ohmymods/ 与 Steam）
+./mono/build-mac247.sh --game-root /Applications/ohmymods-247-mono --install /Applications/ohmymods-247-mono
+
+# Mono 兼容层宿主单元测试
+.local/toolchains/dotnet10/dotnet run --project mono/tests/MonoCompatTests/MonoCompatTests.csproj -c Release \
+  -p:BepInExCoreDir=/Applications/ohmymods-247-mono/BepInEx/core
+```
+
+多端编译回归矩阵现为 **7 路 Release**：桌面 IL2CPP 4 路（`mac240 / win243 / win248 / win251`）、Android 2 路（`android-2.4.0 / android-2.4.5`）及 Mac Mono 1 路（`mac247-mono`）。隔离目录配置与 `ForceBepInExTTYDriver = true` 要求见 [mono/README.md](../../mono/README.md)。
+
 ### Mono 自用线
 
 Mono 只在用户明确要求维护或任务直接修改 Mono 源码时构建。在仓库根使用 Framework 4.7.2
