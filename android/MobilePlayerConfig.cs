@@ -57,7 +57,6 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<int> FlailOfAnubisNorseSquadCount;
     internal static MelonPreferences_Entry<bool> HermesHeadwearEnabled;
     internal static MelonPreferences_Entry<int> HermesHeadwearChancePercent;
-    internal static MelonPreferences_Entry<bool> InfiniteMoney;
     internal static MelonPreferences_Entry<bool> FarmCatsEnabled;
     internal static MelonPreferences_Entry<bool> FastBuild;
     internal static MelonPreferences_Entry<bool> BoatCapacityEnabled;
@@ -119,8 +118,6 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<int> NativeGemChestBonus;
     internal static MelonPreferences_Entry<bool> AutoTaxCollectionEnabled;
 
-    // 本文件由宿主测试直接编译，钱包原生写由 Probe 注入。加载设置、UI 切换和应用世界预设时同步。
-    private static Action<bool> applyInfiniteMoney;
     private static Action anubisFlailChanged;
     private static Action otherArtefactChanged;
     private static Action hermesHeadwearChanged;
@@ -144,17 +141,13 @@ internal static class ModConfig
 
     internal static void NotifyProfileApplied()
     {
-        try { if (InfiniteMoney != null) applyInfiniteMoney?.Invoke(InfiniteMoney.Value); } catch { }
         try { if (FlailOfAnubisCooldownMultiplier != null) anubisFlailChanged?.Invoke(); } catch { }
         try { if (OtherArtefactCooldownMultiplier != null) otherArtefactChanged?.Invoke(); } catch { }
         try { if (HermesHeadwearEnabled != null) hermesHeadwearChanged?.Invoke(); } catch { }
     }
 
-    internal static void Initialize(Action<bool> moneyApplier)
+    internal static void Initialize()
     {
-        // null Applier 是接线错误：先于 initialized 置位抛错，一次坏调用不会吞掉后续正式
-        // 初始化；不提供默认 fake callback，也不静默跳过原生写。
-        ArgumentNullException.ThrowIfNull(moneyApplier);
         if (initialized) return;
         initialized = true;
         category = MelonPreferences.CreateCategory(CategoryIdentifier);
@@ -188,7 +181,6 @@ internal static class ModConfig
         HermesHeadwearEnabled = category.CreateEntry<bool>("HermesHeadwearEnabled", true);
         HermesHeadwearChancePercent = category.CreateEntry<int>("HermesHeadwearChancePercent", 30);
         HermesHeadwearChancePercent.Value = Math.Clamp(HermesHeadwearChancePercent.Value, 0, 100);
-        InfiniteMoney = category.CreateEntry<bool>("InfiniteMoney", false);
         FarmCatsEnabled = category.CreateEntry<bool>("FarmCatsEnabled", false);
         FastBuild = category.CreateEntry<bool>("FastBuild", false);
         BoatCapacityEnabled = category.CreateEntry<bool>("BoatCapacityEnabled", false);
@@ -296,8 +288,6 @@ internal static class ModConfig
         AutoTaxCollectionEnabled = category.CreateEntry<bool>("AutoTaxCollectionEnabled", true);
         CrossWorldMountsEnabled = category.CreateEntry<bool>("CrossWorldMountsEnabled", false);
 
-        applyInfiniteMoney = moneyApplier;
-        applyInfiniteMoney(InfiniteMoney.Value);
         MigrateSidedRestockTargets();
         MelonLogger.Msg("ANDROID_SETTINGS_READY category=" + CategoryIdentifier
             + " speed=" + SpeedMultiplier.Value.ToString("0.0", CultureInfo.InvariantCulture)
@@ -314,7 +304,6 @@ internal static class ModConfig
             + " calendar=" + CalendarEnabled.Value
             + " enemyCount=" + EnemyCountMultiplier.Value
             + " growth=" + EnemyTimelineSpeed.Value
-            + " money=" + InfiniteMoney.Value
             + " cats=" + FarmCatsEnabled.Value
             + " fastBuild=" + FastBuild.Value
             + " cooldown=" + SteedCooldownMultiplier.Value
@@ -585,15 +574,6 @@ internal static class ModConfig
     {
         EnemyTimelineSpeed.Value = MathF.Floor(EnemyTimelineSpeed.Value) % 5f + 1f;
         MelonLogger.Msg("ANDROID_WORLD_THREAT_GROWTH multiplier=" + EnemyTimelineSpeed.Value);
-        Save();
-    }
-
-    // entry 改 → 原生写 apply 一次 → 落盘一次；顺序固定，失败路径不重试、不补偿。
-    internal static void ToggleMoney()
-    {
-        InfiniteMoney.Value = !InfiniteMoney.Value;
-        applyInfiniteMoney(InfiniteMoney.Value);
-        MelonLogger.Msg("ANDROID_WORLD_MONEY enabled=" + InfiniteMoney.Value);
         Save();
     }
 

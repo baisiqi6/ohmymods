@@ -20,11 +20,8 @@ public sealed class Probe : MelonMod
   MobileDiagnostics.Initialize();
   KingdomEnhancedMod.HeavyShieldNativeKeyReader.BindMainThread();
   KingdomEnhancedMod.KingdomEnhancedPlugin.Initialize();
-  KingdomEnhancedMod.ModConfig.Initialize(static enabled =>
-  {
-   Il2Cpp.Wallet.InfiniteMoney=enabled;
-   MelonLogger.Msg("ANDROID_MONEY_FLAG enabled="+Il2Cpp.Wallet.InfiniteMoney);
-  });
+  KingdomEnhancedMod.ModConfig.Initialize();
+  try { Il2Cpp.Wallet.InfiniteMoney = false; } catch { }
   KingdomEnhancedMod.RoleScaleRuntime.Initialize();
   KingdomEnhancedMod.ModConfig.SetArtefactCallbacks(
 #if KTC_GAME_248 || KTC_GAME_250
@@ -65,11 +62,11 @@ public sealed class Probe : MelonMod
    KingdomEnhancedMod.PatchCombatChaseGuard.InstallNativeDetours();
    KingdomEnhancedMod.PatchDivine_FriendlyTroll.InstallNativeDetours();
   }
-  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,native_money,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread,defense_spacing,shieldwall_totem,ballista_bolt,special_tower_rebuild,wall_scatter_resume,musketeer_boarding,cross_biome_roles_shops,deadlands_powers,medieval_norse_powers,samurai_powers,cerberus_ghost_squads,cross_world_mounts,extension_island,mount_island,map_custom_icons,pet_dog_recall,static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel,world_config_profiles,norse_berserker_hermit"
+  LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread,defense_spacing,shieldwall_totem,ballista_bolt,special_tower_rebuild,wall_scatter_resume,musketeer_boarding,cross_biome_roles_shops,deadlands_powers,medieval_norse_powers,samurai_powers,cerberus_ghost_squads,cross_world_mounts,extension_island,mount_island,map_custom_icons,pet_dog_recall,static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel,world_config_profiles,norse_berserker_hermit"
 #if KTC_GAME_248 || KTC_GAME_250
    + ",egypt_javelin,egypt_knight_squad"
 #endif
-   + ",role_scale_panel,worker_speed_combat,catapult_barrel_relocate"
+   + ",role_scale_panel,worker_speed_combat,catapult_barrel_relocate,purse_counter"
   );
   LoggerInstance.Msg("ANDROID_REGISTRATION autoPatchDisabled="+MelonAssembly.HarmonyDontPatchAll);
   if(!MelonAssembly.HarmonyDontPatchAll)throw new InvalidOperationException("Android assembly must disable automatic patch scanning");
@@ -324,6 +321,7 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.MusketeerVisuals.Sync();
   KingdomEnhancedMod.MusketeerGunVisuals.Sync();
   try { KingdomEnhancedMod.PatchRoles_WorkerSpeedCombat.TickLate(); } catch { }
+  try { KingdomEnhancedMod.PatchEconomy_PurseCounter.TickLate(ProbeTicker.Layout.Expanded); } catch { }
  }
  public override void OnDeinitializeMelon()
  {
@@ -351,6 +349,7 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.FarmMailboxRuntime.Clear("deinitialize");
   try { KingdomEnhancedMod.CoinCourierShop.Clear("deinitialize"); } catch { }
   try { KingdomEnhancedMod.MountIslandGemRewards.Clear(); } catch { }
+  try { KingdomEnhancedMod.PatchEconomy_PurseCounter.Destroy(); } catch { }
  }
  private void PatchStamina(Type targetType,string name,Type patchType,string before,string after,string finish=null)
  {

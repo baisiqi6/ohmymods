@@ -82,7 +82,7 @@ internal static class ProfessionPreferenceChecks
         ("TowerSpotMultiplier", 2f), ("WallSpotMultiplier", 1f), ("TowerLadderCleanup", false),
         ("WallSpotDiagnostics", false), ("DivineParametersEnabled", false), ("CalendarEnabled", false),
         ("EnemyCountMultiplier", 1f), ("EnemyTimelineSpeed", 1f), ("SteedCooldownMultiplier", 1f),
-        ("StaffCooldownMultiplier", 1f), ("InfiniteMoney", false), ("FarmCatsEnabled", false),
+        ("StaffCooldownMultiplier", 1f), ("FarmCatsEnabled", false),
         ("FastBuild", false), ("BoatCapacityEnabled", false), ("MapSizeMultiplier", 1f),
         ("FastForestRecedeEnabled", false), ("DeerPopulationEnabled", false), ("DenseThicketsEnabled", false),
         ("NightDepartureEnabled", false), ("PopulationEnabled", false),
@@ -121,6 +121,7 @@ internal static class ProfessionPreferenceChecks
         {
             legacy31Seeded = true;
             foreach (var entry in Legacy) MelonPreferencesStub.Seed(Category, entry.Name, entry.Default);
+            MelonPreferencesStub.Seed(Category, "InfiniteMoney", true);
             return true;
         }
         if (argument.StartsWith("--seed-crossbow-ratio=", StringComparison.Ordinal))
@@ -150,14 +151,17 @@ internal static class ProfessionPreferenceChecks
             .Where(field => field.FieldType.IsGenericType
                 && field.FieldType.GetGenericTypeDefinition() == typeof(MelonPreferences_Entry<>))
             .ToDictionary(field => field.Name);
-        Checks.Check(fields.Count == 85, "eighty-five real loader entries, no persisted session Enabled");
-        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 85
-            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 85,
+        Checks.Check(fields.Count == 84, "eighty-four real loader entries, no persisted session Enabled");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 84
+            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 84,
             "Initialize creates each real entry exactly once in the existing category");
+        Checks.Check(!fields.ContainsKey("InfiniteMoney")
+            && !MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/InfiniteMoney ", StringComparison.Ordinal)),
+            "ModConfig ignores the retired InfiniteMoney preference");
         Checks.Check(!MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/Enabled ", StringComparison.Ordinal)),
             "session master has no persisted preference");
-        Checks.Check(Legacy.Length == 31 && Legacy.Select(entry => entry.Name).Distinct().Count() == 31,
-            "compatibility fixture identifies all thirty-one original keys");
+        Checks.Check(Legacy.Length == 30 && Legacy.Select(entry => entry.Name).Distinct().Count() == 30,
+            "compatibility fixture identifies the thirty retained keys from the original config");
         foreach (var entry in Legacy)
         {
             Checks.Check(fields.TryGetValue(entry.Name, out var field)
@@ -247,9 +251,9 @@ internal static class ProfessionPreferenceChecks
         int extraCallbacks = 0;
         int messages = MelonLogger.MessageCalls;
         Config.SetHermesHeadwearCallback(() => extraCallbacks++);
-        Config.Initialize(_ => extraCallbacks++);
+        Config.Initialize();
         Config.SetHermesHeadwearCallback(null);
-        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 85
+        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 84
             && MelonPreferencesStub.SaveCalls == saves && MelonLogger.MessageCalls == messages,
             "repeat Initialize neither recreates entries, saves, logs, nor invokes callbacks");
         foreach (var entry in fields)
@@ -379,7 +383,7 @@ internal static class ProfessionPreferenceChecks
     {
         if (!argument.StartsWith(CourierSeedFlag, StringComparison.Ordinal)) return false;
         Seed(argument);
-        Config.Initialize(_ => { });
+        Config.Initialize();
         Checks.Check(MelonLogger.WarningCalls == NonFiniteSeeds, "coin courier seed emits only its expected fallback warning");
         Checks.Check(MelonLogger.LastMessage.EndsWith(" coinCourier=False" + ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True", StringComparison.Ordinal),
             "coin courier ready line reports the seeded OFF choice");
@@ -392,7 +396,7 @@ internal static class ProfessionPreferenceChecks
     {
         if (!argument.StartsWith(HeadwearSeedFlag, StringComparison.Ordinal)) return false;
         Seed(argument);
-        Config.Initialize(_ => { });
+        Config.Initialize();
         Checks.Check(MelonLogger.LastMessage.EndsWith(ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True", StringComparison.Ordinal),
             "Hermes headwear ready line reports the clamped seed");
         AfterInitialize(oldCfg: false);
@@ -424,7 +428,7 @@ internal static class ProfessionPreferenceChecks
         MelonPreferencesStub.Seed(Category, "FireTowerAmmoRightTarget", 0);
         MelonPreferencesStub.Seed(Category, "SidedTargetsMigrated", migrated);
         MelonPreferencesStub.Seed(Category, "ShowPopulationHud", false);
-        Config.Initialize(_ => { });
+        Config.Initialize();
         Checks.Check(!Config.ShowPopulationHud.Value && MelonLogger.LastMessage.EndsWith(" populationHud=False", StringComparison.Ordinal),
             "saved HUD preference is honored and reported");
         int[] expected = migrated ? new[] { 23, 15, 15, 15, 15, 15, 15, 0 }
@@ -459,7 +463,7 @@ internal static class ProfessionPreferenceChecks
         if (!argument.StartsWith(SpeedSeedFlag, StringComparison.Ordinal)) return false;
         var seed = SpeedSeeds.Single(item => item.Name == argument.Substring(SpeedSeedFlag.Length));
         MelonPreferencesStub.Seed(Category, "SpeedMultiplier", seed.Value);
-        Config.Initialize(static _ => { });
+        Config.Initialize();
         Checks.Check(Config.SpeedMultiplier.Value == seed.Expected, "loaded speed fixture: " + seed.Name);
         string expected = seed.Expected.ToString("0.0", CultureInfo.InvariantCulture);
         Checks.Check(MelonLogger.LastMessage.StartsWith("ANDROID_SETTINGS_READY category=" + Category

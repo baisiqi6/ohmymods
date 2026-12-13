@@ -40,7 +40,7 @@ internal static class Program
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         Console.WriteLine("StaffTests: staff base cooldown per-call borrow + Player menu scenarios (host doubles)");
-        Config.Initialize(static _ => { });
+        Config.Initialize();
         KingdomEnhancedMod.KingdomEnhancedPlugin.Initialize();
         Config.Enabled.Value = true;
 

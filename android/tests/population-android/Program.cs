@@ -16,7 +16,7 @@ internal static class Program
 {
     private static int Main()
     {
-        ModConfig.Initialize(static _ => { });
+        ModConfig.Initialize();
         OffGateChecks();
         EnableAndSpawnChecks();
         LateCampAndEpochChecks();
