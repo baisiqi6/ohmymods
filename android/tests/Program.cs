@@ -3491,6 +3491,19 @@ internal static class ArtifactChecks
             ("MountIslandGemRewards+IslandMarkerPatch", 1, false),
             ("MountIslandGemRewards+PreparePatch", 1, false),
             ("MountIslandGemRewards+SpillPatch", 1, false),
+            ("PerIslandGemSupply+GameUpdatePatch", 1, false),
+            ("PerIslandGemSupply+LevelLoadedPatch", 1, false),
+            ("PerIslandGemSupply+ApplyToScenePatch", 1, false),
+            ("PerIslandGemSupply+PrepareUnloadPatch", 1, false),
+            ("PerIslandGemSupply+IslandSavePatch", 1, false),
+            ("PerIslandGemSupply+IslandDeletePatch", 1, false),
+            ("PerIslandGemSupply+IslandMarkerPatch", 1, false),
+            ("PerIslandGemSupply+PrefsPreparePatch", 1, false),
+            ("PerIslandGemSupply+SpillPatch", 1, false),
+            ("PerIslandGemSupply+CampaignCreatePatch", 1, false),
+            ("PerIslandGemSupply+CampaignSetBiomePatch", 1, false),
+            ("PerIslandGemSupply+CampaignDeleteAsyncPatch", 1, false),
+            ("PerIslandGemSupply+CampaignDeleteRoutinePatch", 1, false),
             ("MapMountIcons_UpdateLand_Patch", 1, false),
             ("MapMountIcons_LandAwake_Patch", 1, false),
             ("MapMountIcons_ClusterEnable_Patch", 1, false),
@@ -4089,7 +4102,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 385 : 374;
+        int expectedOwnerCount = hasLurkerHooks ? 398 : 387;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -4616,6 +4629,9 @@ internal static class ArtifactChecks
         CheckCall(probe, "Probe", "OnDeinitializeMelon", "MountIslandGemRewards", "Clear");
         CheckCall(probe, "ProbeTicker", "OnDestroy", "MountIslandGemRewards", "Clear");
         CheckCall(mod, "MusketeerNativeSave", "GatePayload", "MountIslandGemRewards", "CanWriteNativePayload");
+        CheckCall(probe, "Probe", "OnDeinitializeMelon", "PerIslandGemSupply", "Clear");
+        CheckCall(probe, "ProbeTicker", "OnDestroy", "PerIslandGemSupply", "Clear");
+        CheckCall(mod, "MusketeerNativeSave", "GatePayload", "PerIslandGemSupply", "CanWriteNativePayload");
 
         void CheckCall(string ns, string owner, string method, string target, string callee)
         {
