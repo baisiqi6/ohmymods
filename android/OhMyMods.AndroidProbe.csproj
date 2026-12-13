@@ -287,6 +287,8 @@
     <Compile Include="../il2cpp/PatchRoles_NorseBerserkerHermit.cs" Link="Shared/PatchRoles_NorseBerserkerHermit.cs" />
     <Compile Include="../il2cpp/GreeceFireHermitCabinPolicy.cs" Link="Shared/GreeceFireHermitCabinPolicy.cs" />
     <Compile Include="../il2cpp/PatchRoles_GreeceFireHermitCabin.cs" Link="Shared/PatchRoles_GreeceFireHermitCabin.cs" />
+    <Compile Include="../il2cpp/GreeceHermitQuotaPolicy.cs" Link="Shared/GreeceHermitQuotaPolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_GreeceHermitQuota.cs" Link="Shared/PatchWorld_GreeceHermitQuota.cs" />
     <Compile Include="../il2cpp/PatchRoles_Character.cs" Link="Shared/PatchRoles_Character.cs" />
     <Compile Include="../il2cpp/PatchRoles_Knight.cs" Link="Shared/PatchRoles_Knight.cs" />
     <Compile Include="../il2cpp/PatchRoles_World.cs" Link="Shared/PatchRoles_World.cs" />

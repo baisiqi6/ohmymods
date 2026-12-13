@@ -10,8 +10,7 @@ namespace KingdomEnhancedMod;
 internal static class PatchRoles_GreeceFireHermitCabin
 {
     private const string Buildings = "Prefabs/Buildings and Interactive";
-    private const string CabinName = "Hermit House Fire_greece";
-    private const string SpawnName = "KEM_GreeceFireHermitCabin";
+    private const string SpawnName = "KEM_GreeceHermitCabin";
 
     private sealed class Scene
     {
@@ -19,53 +18,81 @@ internal static class PatchRoles_GreeceFireHermitCabin
         internal Transform Layer;
         internal Kingdom Kingdom;
         internal int Land, SceneHandle;
+        internal readonly List<ManagedCabin> Cabins = new(GreeceHermitQuotaPolicy.MaxLand11FallbackCabins);
+
+        internal bool MatchesWorld(CampaignSaveData save, Transform layer, Kingdom kingdom, int land, int sceneHandle)
+            => Save.Pointer == save.Pointer && Layer != null && Layer.Pointer == layer.Pointer
+                && Kingdom != null && Kingdom.Pointer == kingdom.Pointer && Land == land && SceneHandle == sceneHandle;
+
+        internal bool MatchesCabins(IReadOnlyList<GreeceVanillaHermitSpec> specs)
+        {
+            if (Cabins.Count != specs.Count) return false;
+            for (int i = 0; i < specs.Count; i++)
+            {
+                var managed = Cabins[i];
+                if ((int)managed.HermitType != specs[i].HermitTypeId || !managed.Matches(managed.Cabin, SceneHandle))
+                    return false;
+            }
+            return true;
+        }
+    }
+
+    private sealed class ManagedCabin
+    {
+        internal Hermit.HermitType HermitType;
         internal Cabin Cabin;
         internal GameObject GameObject;
         internal IntPtr Pointer, ObjectPointer;
         internal int InstanceId, ObjectId;
         internal bool PostLossApplied;
 
-        internal bool Matches(Cabin cabin)
+        internal bool Matches(Cabin cabin, int sceneHandle)
         {
             if (cabin == null || cabin.Pointer != Pointer || cabin.GetInstanceID() != InstanceId) return false;
             var go = cabin.gameObject;
             return go != null && go.Pointer == ObjectPointer && go.GetInstanceID() == ObjectId
-                && (int)go.scene.handle == SceneHandle;
+                && (int)go.scene.handle == sceneHandle;
         }
-
-        internal bool MatchesWorld(CampaignSaveData save, Transform layer, Kingdom kingdom, int land, int sceneHandle)
-            => Save.Pointer == save.Pointer && Layer != null && Layer.Pointer == layer.Pointer
-                && Kingdom != null && Kingdom.Pointer == kingdom.Pointer && Land == land && SceneHandle == sceneHandle;
     }
 
     private static Scene _scene;
-    private static GameObject _prefab;
+    private static readonly Dictionary<int, GameObject> _prefabs = new();
 
     private static bool ModEnabled => ModConfig.Enabled != null && ModConfig.Enabled.Value;
 
     private static void WireMapIcons()
     {
-        MapMountIcons.CanShowLand11FireHermitIcon = IsMapIconAllowed;
+        MapMountIcons.CollectLand11HermitTypeIds = CollectLand11HermitTypeIds;
         NorseBerserkerHermitRuntime.WireMapIcons();
     }
 
 #if ANDROID
     internal static void ClearForDeinitialize()
     {
-        MapMountIcons.CanShowLand11FireHermitIcon = null;
-        _prefab = null;
-        RetireCabin();
+        MapMountIcons.CollectLand11HermitTypeIds = null;
+        _prefabs.Clear();
+        RetireCabins();
     }
 #endif
 
-    private static bool IsMapIconAllowed()
+    private static void CollectLand11HermitTypeIds(List<int> target)
     {
+        var save = CampaignSaveData.current;
         var holder = BiomeHolder.Inst;
         var loaded = GlobalSaveData._loaded;
-        return holder != null && loaded != null && GreeceFireHermitCabinPolicy.IsEligibleMapIcon(
+        if (save != null && save.biomeIndex == BiomeHolder.GreeceBiomeIndex && holder != null
+            && loaded != null && GreeceFireHermitCabinPolicy.IsEligibleMapIcon(
             ModEnabled, holder.BiomeIndex, BiomeHolder.GreeceBiomeIndex,
-            NetworkBigBoss.IsOnline, NetworkBigBoss.HasWorldAuth, loaded.currentChallenge);
+            NetworkBigBoss.IsOnline, NetworkBigBoss.HasWorldAuth, loaded.currentChallenge))
+        {
+            foreach (var spec in ComputeFallback(save)) target.Add(spec.HermitTypeId);
+        }
     }
+
+    private static IReadOnlyList<GreeceVanillaHermitSpec> ComputeFallback(CampaignSaveData save)
+        => GreeceHermitQuotaPolicy.ComputeLand11FallbackHermits(
+            PatchWorld_GreeceHermitQuota.CollectVisitedVanillaHermitLands(save),
+            PatchWorld_GreeceHermitQuota.CollectSpawnedVanillaHermitGroups(save));
 
     private static bool TryGetEligibleWorld(CampaignSaveData save, out Transform layer, out Kingdom kingdom,
         out int land, out int sceneHandle)
@@ -89,14 +116,15 @@ internal static class PatchRoles_GreeceFireHermitCabin
         return true;
     }
 
-    private static GameObject GetPrefab()
+    private static GameObject GetPrefab(GreeceVanillaHermitSpec spec)
     {
-        if (_prefab != null) return _prefab;
-        _prefab = Resources.Load<GameObject>(Buildings + "/greece/" + CabinName);
-        if (_prefab != null) return _prefab;
+        if (_prefabs.TryGetValue(spec.HermitTypeId, out var prefab) && prefab != null) return prefab;
+        prefab = Resources.Load<GameObject>(Buildings + "/greece/" + spec.CabinPrefabName);
+        if (prefab != null) return _prefabs[spec.HermitTypeId] = prefab;
         foreach (var cabin in Resources.LoadAll<Cabin>(Buildings))
         {
-            if (cabin != null && cabin.gameObject.name == CabinName) return _prefab = cabin.gameObject;
+            if (cabin != null && cabin.gameObject.name == spec.CabinPrefabName)
+                return _prefabs[spec.HermitTypeId] = cabin.gameObject;
         }
         return null;
     }
@@ -105,29 +133,55 @@ internal static class PatchRoles_GreeceFireHermitCabin
     {
         if (!TryGetEligibleWorld(save, out var layer, out var kingdom, out int land, out int sceneHandle))
         {
-            RetireCabin();
+            RetireCabins();
             return;
         }
-        if (_scene != null && _scene.Matches(_scene.Cabin) && _scene.MatchesWorld(save, layer, kingdom, land, sceneHandle))
+        var specs = ComputeFallback(save);
+        if (specs.Count == 0)
+        {
+            RetireCabins();
+            return;
+        }
+        if (_scene != null && _scene.MatchesWorld(save, layer, kingdom, land, sceneHandle) && _scene.MatchesCabins(specs))
             return;
 
-        RetireCabin();
-        var prefab = GetPrefab();
-        if (prefab == null || !NorseBerserkerHermitRuntime.TrySelectForestCabinX(layer, kingdom, land, sceneHandle, out float x))
-            return;
+        RetireCabins();
+        var scene = new Scene { Save = save, Layer = layer, Kingdom = kingdom, Land = land, SceneHandle = sceneHandle };
+        _scene = scene;
+        PlacementObstacle[] extraObstacles = null;
+        try
+        {
+            for (int i = 0; i < specs.Count; i++)
+            {
+                var spec = specs[i];
+                var prefab = GetPrefab(spec);
+                if (prefab == null || !NorseBerserkerHermitRuntime.TrySelectForestCabinX(
+                    layer, kingdom, land, sceneHandle, out float x, extraObstacles, seedOffset: i)) continue;
 
+                if (SpawnCabin(scene, spec, prefab, x) && i + 1 < specs.Count)
+                    extraObstacles = new[] { new PlacementObstacle(x - 8f, x + 8f) };
+            }
+        }
+        catch
+        {
+            RetireCabins();
+            throw;
+        }
+    }
+
+    private static bool SpawnCabin(Scene scene, GreeceVanillaHermitSpec spec, GameObject prefab, float x)
+    {
         var tempParent = new GameObject(SpawnName);
-        GameObject go = null;
         try
         {
             tempParent.SetActive(false);
             var position = new Vector3(x, 0f, 1.4f);
-            go = Object.Instantiate(prefab, layer.TransformPoint(position), Quaternion.identity, tempParent.transform);
-            if (go == null) return;
+            var go = Object.Instantiate(prefab, scene.Layer.TransformPoint(position), Quaternion.identity, tempParent.transform);
+            if (go == null) return false;
             go.SetActive(false);
             go.name = SpawnName;
             var cabin = go.GetComponent<Cabin>();
-            if (cabin == null) throw new InvalidOperationException("Missing Cabin on " + CabinName);
+            if (cabin == null) throw new InvalidOperationException("Missing Cabin on " + spec.CabinPrefabName);
             foreach (var persistent in go.GetComponentsInChildren<Persistent>(true))
             {
                 if (persistent == null) continue;
@@ -136,24 +190,19 @@ internal static class PatchRoles_GreeceFireHermitCabin
                 persistent._persistInstance = false;
             }
 
-            var scene = new Scene
+            var managed = new ManagedCabin
             {
-                Save = save, Layer = layer, Kingdom = kingdom, Land = land, SceneHandle = sceneHandle,
+                HermitType = (Hermit.HermitType)spec.HermitTypeId,
                 Cabin = cabin, GameObject = go, Pointer = cabin.Pointer, ObjectPointer = go.Pointer,
                 InstanceId = cabin.GetInstanceID(), ObjectId = go.GetInstanceID()
             };
-            var status = save.GetHermitStatus(Hermit.HermitType.Fire);
-            ApplyPostLossCostIfNeeded(scene, (int)status.position, HasLiveFireHermitInScene(scene));
-            go.transform.SetParent(layer, true);
+            var status = scene.Save.GetHermitStatus(managed.HermitType);
+            ApplyPostLossCostIfNeeded(managed, (int)status.position, HasLiveHermitInScene(scene, managed.HermitType));
+            scene.Cabins.Add(managed);
+            go.transform.SetParent(scene.Layer, true);
             go.transform.localPosition = position;
-            _scene = scene;
             go.SetActive(true);
-        }
-        catch
-        {
-            if (_scene != null) RetireCabin();
-            else if (go != null) Object.Destroy(go);
-            throw;
+            return true;
         }
         finally
         {
@@ -161,52 +210,68 @@ internal static class PatchRoles_GreeceFireHermitCabin
         }
     }
 
-    private static void RetireCabin()
+    private static void RetireCabins()
     {
         var scene = _scene;
         if (scene == null) return;
         try
         {
             // Keep identity available to the OnDisable patch while retiring the cabin.
-            if (scene.GameObject != null) scene.GameObject.SetActive(false);
+            foreach (var managed in scene.Cabins)
+            {
+                if (managed.GameObject != null) managed.GameObject.SetActive(false);
+            }
         }
         finally
         {
             _scene = null;
-            if (scene.GameObject != null) Object.Destroy(scene.GameObject);
+            foreach (var managed in scene.Cabins)
+            {
+                if (managed.GameObject != null) Object.Destroy(managed.GameObject);
+            }
         }
     }
 
-    private static void ApplyPostLossCostIfNeeded(Scene scene, int position, bool hasLiveFireHermit)
-    {
-        if (scene.PostLossApplied
-            || (!hasLiveFireHermit && !GreeceFireHermitCabinPolicy.ShouldUsePostLossCoinCost(position))) return;
-        scene.Cabin.SetCostToPostLoss();
-        scene.PostLossApplied = true;
-    }
-
-    private static bool CanPayFireCabin(Cabin cabin)
+    private static ManagedCabin FindManagedCabin(Cabin cabin)
     {
         var scene = _scene;
-        if (scene == null || !scene.Matches(cabin)
-            || !TryGetEligibleWorld(scene.Save, out var layer, out var kingdom, out int land, out int sceneHandle)
+        if (scene == null) return null;
+        foreach (var managed in scene.Cabins)
+        {
+            if (managed.Matches(cabin, scene.SceneHandle)) return managed;
+        }
+        return null;
+    }
+
+    private static void ApplyPostLossCostIfNeeded(ManagedCabin managed, int position, bool hasLiveHermit)
+    {
+        if (managed.PostLossApplied
+            || (!hasLiveHermit && !GreeceFireHermitCabinPolicy.ShouldUsePostLossCoinCost(position))) return;
+        managed.Cabin.SetCostToPostLoss();
+        managed.PostLossApplied = true;
+    }
+
+    private static bool CanPayManagedCabin(ManagedCabin managed)
+    {
+        var scene = _scene;
+        if (!TryGetEligibleWorld(scene.Save, out var layer, out var kingdom, out int land, out int sceneHandle)
             || !scene.MatchesWorld(scene.Save, layer, kingdom, land, sceneHandle)) return false;
 
-        var status = scene.Save.GetHermitStatus(Hermit.HermitType.Fire);
+        var status = scene.Save.GetHermitStatus(managed.HermitType);
         int position = (int)status.position;
         if (!GreeceFireHermitCabinPolicy.CanPayCabin(position, false))
         {
-            ApplyPostLossCostIfNeeded(scene, position, false);
+            ApplyPostLossCostIfNeeded(managed, position, false);
             return false;
         }
-        bool hasLive = HasLiveFireHermitInScene(scene);
-        ApplyPostLossCostIfNeeded(scene, position, hasLive);
+        bool hasLive = HasLiveHermitInScene(scene, managed.HermitType);
+        ApplyPostLossCostIfNeeded(managed, position, hasLive);
         return !hasLive;
     }
 
-    private static bool HasLiveFireHermitInScene(Scene scene)
+    private static bool HasLiveHermitInScene(Scene scene, Hermit.HermitType hermitType)
     {
-        if (HasFirePassenger(scene.Kingdom.playerOne) || HasFirePassenger(scene.Kingdom.playerTwo)) return true;
+        if (HasPassenger(scene.Kingdom.playerOne, hermitType) || HasPassenger(scene.Kingdom.playerTwo, hermitType)) return true;
         var hermits = scene.Kingdom.hermits;
         if (hermits == null) return false;
         for (int i = 0; i < hermits.Count; i++)
@@ -215,17 +280,19 @@ internal static class PatchRoles_GreeceFireHermitCabin
             if (hermit == null) continue;
             var go = hermit.gameObject;
             if (go != null && go.activeInHierarchy && (int)go.scene.handle == scene.SceneHandle
-                && hermit.Type == Hermit.HermitType.Fire)
+                && GreeceFireHermitCabinPolicy.IsMatchingNativeLiveHermit(
+                    (int)hermitType, (int)hermit.Type, NorseBerserkerHermitRegistry.IsBerserkerHermit(hermit)))
                 return true;
         }
         return false;
     }
 
-    private static bool HasFirePassenger(Player player)
+    private static bool HasPassenger(Player player, Hermit.HermitType hermitType)
     {
         if (player == null) return false;
         var passenger = player.passenger;
-        return passenger != null && passenger.Type == Hermit.HermitType.Fire;
+        return passenger != null && GreeceFireHermitCabinPolicy.IsMatchingNativeLiveHermit(
+            (int)hermitType, (int)passenger.Type, NorseBerserkerHermitRegistry.IsBerserkerHermit(passenger));
     }
 
     [HarmonyPatch(typeof(CampaignSaveData), nameof(CampaignSaveData.ApplyToScene))]
@@ -244,7 +311,7 @@ internal static class PatchRoles_GreeceFireHermitCabin
             try { OnApplyToScene(__instance); }
             catch (Exception error)
             {
-                KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[Greece Fire Hermit Cabin] " + error.Message);
+                KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[Greece Hermit Cabins] " + error.Message);
             }
         }
     }
@@ -267,7 +334,7 @@ internal static class PatchRoles_GreeceFireHermitCabin
         private static void Prefix(Cabin __instance, out Snapshot __state)
         {
             __state = null;
-            if (_scene == null || !_scene.Matches(__instance)) return;
+            if (FindManagedCabin(__instance) == null) return;
             var managers = Managers.Inst;
             var kingdom = managers != null ? managers.kingdom : null;
             if (kingdom != null) __state = new Snapshot { Kingdom = kingdom, NativeCabin = kingdom.cabin };
@@ -289,8 +356,9 @@ internal static class PatchRoles_GreeceFireHermitCabin
     {
         private static bool Prefix(Cabin __instance, ref bool __result)
         {
-            if (_scene == null || !_scene.Matches(__instance)) return true;
-            __result = CanPayFireCabin(__instance);
+            var managed = FindManagedCabin(__instance);
+            if (managed == null) return true;
+            __result = CanPayManagedCabin(managed);
             return false;
         }
     }
@@ -299,16 +367,21 @@ internal static class PatchRoles_GreeceFireHermitCabin
     private static class CabinPayPatch
     {
         private static bool Prefix(Cabin __instance)
-            => _scene == null || !_scene.Matches(__instance) || CanPayFireCabin(__instance);
+        {
+            var managed = FindManagedCabin(__instance);
+            return managed == null || CanPayManagedCabin(managed);
+        }
 
         private static void Postfix(Cabin __instance, bool __runOriginal)
         {
-            var scene = _scene;
-            if (!__runOriginal || scene == null || !scene.Matches(__instance)) return;
+            if (!__runOriginal) return;
+            var managed = FindManagedCabin(__instance);
+            if (managed == null) return;
             __instance.SetCostToPostLoss();
-            scene.PostLossApplied = true;
-            if (scene.Kingdom != null && scene.Kingdom.playerOne != null) __instance.Deselect(scene.Kingdom.playerOne);
-            if (scene.Kingdom != null && scene.Kingdom.playerTwo != null) __instance.Deselect(scene.Kingdom.playerTwo);
+            managed.PostLossApplied = true;
+            var kingdom = _scene.Kingdom;
+            if (kingdom != null && kingdom.playerOne != null) __instance.Deselect(kingdom.playerOne);
+            if (kingdom != null && kingdom.playerTwo != null) __instance.Deselect(kingdom.playerTwo);
         }
     }
 }

@@ -3366,6 +3366,8 @@ internal static class ArtifactChecks
             ("PatchRoles_GreeceFireHermitCabin+CabinLifecyclePatch", 2, false),
             ("PatchRoles_GreeceFireHermitCabin+CabinCanPayPatch", 1, false),
             ("PatchRoles_GreeceFireHermitCabin+CabinPayPatch", 1, false),
+            ("PatchWorld_GreeceHermitQuota+GetPerCampaignSharedBlocksPatch", 1, false),
+            ("PatchWorld_GreeceHermitQuota+GetPerIslandSharedBlocksPatch", 1, false),
             ("Character_Promote_Patch", 1, false),
             ("Knight_TryRecruitAdditionalFollowers_Patch", 1, false),
             ("World_OnLevelLoaded_Patch", 1, false),
@@ -4027,7 +4029,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 378 : 367;
+        int expectedOwnerCount = hasLurkerHooks ? 380 : 369;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -4162,11 +4164,20 @@ internal static class ArtifactChecks
         const string mod = "KingdomEnhancedMod";
         var reseed = FindType(reader, mod, "PatchWorld_BarrenGrassReseed");
         var greece = FindType(reader, mod, "PatchRoles_GreeceFireHermitCabin");
+        var quota = FindType(reader, mod, "PatchWorld_GreeceHermitQuota");
+        var quotaPolicy = FindType(reader, mod, "GreeceHermitQuotaPolicy");
         var norse = FindType(reader, mod, "NorseBerserkerHermitRuntime");
         Checks.Check(!reseed.IsNil && !FindType(reader, mod, "BarrenGrassReseedPolicy").IsNil,
             "Android artifact links the barren grass patch and policy");
         Checks.Check(!greece.IsNil && !FindType(reader, mod, "GreeceFireHermitCabinPolicy").IsNil,
             "Android artifact links the Greek fire hermit cabin patch and policy");
+        Checks.Check(!quota.IsNil && !quotaPolicy.IsNil, "Android artifact links the Greek hermit quota patch and policy");
+        foreach (string method in new[] { "GetPerCampaignSharedBlocks", "GetPerIslandSharedBlocks" })
+        {
+            var patch = FindNestedType(reader, quota, method + "Patch");
+            Checks.Check(!patch.IsNil && HasClassHarmonyPatchTarget(reader, reader.GetTypeDefinition(patch), "Il2Cpp.Level,", method),
+                "Greek quota patch targets Il2Cpp.Level." + method);
+        }
 
         var targets = reseed.IsNil ? Array.Empty<(string Type, string Method)>()
             : reader.GetTypeDefinition(reseed).GetMethods().SelectMany(handle =>
@@ -4194,11 +4205,14 @@ internal static class ArtifactChecks
         }), "Greek fire hermit ApplyToScene patch wires map icons during Harmony registration");
         CheckCall(apply, "Prepare", greece, "WireMapIcons");
         CheckCall(greece, "WireMapIcons", norse, "WireMapIcons");
+        CheckCall(greece, "ClearForDeinitialize", greece, "RetireCabins");
+        CheckCall(greece, "CollectLand11HermitTypeIds", greece, "ComputeFallback");
+        CheckCall(greece, "ComputeFallback", quotaPolicy, "ComputeLand11FallbackHermits");
 
         var map = FindType(reader, mod, "MapMountIcons");
         foreach (var (owner, cleanup, property, handler) in new[]
         {
-            (greece, "ClearForDeinitialize", "CanShowLand11FireHermitIcon", "IsMapIconAllowed"),
+            (greece, "ClearForDeinitialize", "CollectLand11HermitTypeIds", "CollectLand11HermitTypeIds"),
             (norse, "ClearMapIcons", "CanShowLand13BerserkerHermitIcon", "IsGreeceMapIconAllowed"),
             (norse, "ClearMapIcons", "ResolveLand13BerserkerHermitIcon", "ResolveNorseBerserkerMapIcon"),
             (norse, "ClearMapIcons", "RepaintLand13BerserkerHermitIcon", "RepaintNorseBerserkerMapIcon")
@@ -4222,7 +4236,7 @@ internal static class ArtifactChecks
             .Select(i => reader.GetUserString(MetadataTokens.UserStringHandle(i.OperandToken & 0x00FFFFFF)))
             .FirstOrDefault(value => value.StartsWith("OHMYMODS_ANDROID_PROBE_LOADED ", StringComparison.Ordinal));
         var features = loadedMessage?.Split(" gameplay_features=", 2).ElementAtOrDefault(1)?.Split(',');
-        foreach (string feature in new[] { "barren_grass_reseed", "greece_fire_hermit_cabin" })
+        foreach (string feature in new[] { "barren_grass_reseed", "greece_fire_hermit_cabin", "greece_hermit_quota" })
             Checks.Check(features?.Contains(feature, StringComparer.Ordinal) == true, "OHMYMODS_ANDROID_PROBE_LOADED includes " + feature);
 
         void CheckCall(TypeDefinitionHandle owner, string method, TypeDefinitionHandle target, string callee)

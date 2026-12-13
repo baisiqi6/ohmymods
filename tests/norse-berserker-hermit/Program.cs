@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using KingdomEnhancedMod;
 using static KingdomEnhancedMod.NorseBerserkerHermitLogic;
@@ -15,11 +16,15 @@ internal static class Program
         VerifyBiomes();
         VerifyCabinMigration();
         VerifyFireCabinPolicy();
+        VerifyGreeceQuotaEligibility();
+        VerifyGreeceVisitOrders();
+        VerifyGreeceLegacyFallbacks();
         VerifyTransitions();
         VerifyReigns();
         VerifyNestedRedirect();
         VerifyCodec();
         VerifyPlacement();
+        VerifyTwoGreeceCabins();
         VerifyProductionContracts();
         Console.WriteLine($"PASS: Norse Berserker Hermit ({_assertions} assertions)");
     }
@@ -147,6 +152,184 @@ internal static class Program
             Check(!GreeceFireHermitCabinPolicy.CanPayCabin(position, true),
                 $"live Fire hermit blocks payment for native status {position}");
         }
+
+        // Norse Berserker Hermit reuses the Knight prefab (HermitType.Knight == 4) and must never
+        // block or prematurely re-price a vanilla Knight fallback cabin on Land 11.
+        Check(!GreeceFireHermitCabinPolicy.IsMatchingNativeLiveHermit(4, 4, true),
+            "Norse Berserker Hermit does not count as a live vanilla Knight hermit");
+        Check(GreeceFireHermitCabinPolicy.IsMatchingNativeLiveHermit(4, 4, false),
+            "live vanilla Knight hermit matches the vanilla Knight fallback cabin");
+        Check(!GreeceFireHermitCabinPolicy.IsMatchingNativeLiveHermit(6, 4, false),
+            "unrelated native hermit type does not match another cabin");
+        Check(GreeceFireHermitCabinPolicy.CanPayCabin(0, GreeceFireHermitCabinPolicy.IsMatchingNativeLiveHermit(4, 4, true)),
+            "GemLocked vanilla Knight cabin stays payable while Norse Berserker Hermit is in scene");
+    }
+
+    private static void VerifyGreeceQuotaEligibility()
+    {
+        foreach (var (enabled, biome, greece, online, auth, challenge) in new[]
+        {
+            (false, 5, 5, false, true, 0), (true, 0, 5, false, true, 0),
+            (true, 5, 4, false, true, 0), (true, 4, 4, false, true, 0),
+            (true, 5, 5, true, true, 0), (true, 5, 5, false, false, 0), (true, 5, 5, false, true, 1)
+        })
+        {
+            bool eligible = GreeceHermitQuotaPolicy.IsEligibleCampaign(enabled, biome, greece, online, auth, challenge);
+            Check(!eligible && !GreeceHermitQuotaPolicy.EvaluateIslandQuota(
+                eligible, true, 1, Array.Empty<int>(), Array.Empty<int>()).Apply, "ineligible campaign leaves quotas alone");
+        }
+
+        Check(GreeceHermitQuotaPolicy.IsEligibleCampaign(true, 5, 5, false, true, 0), "single-player Greece campaign eligible");
+        foreach (int land in new[] { -1, 0, 9, 10, 11, 12, 13 })
+            Check(!GreeceHermitQuotaPolicy.EvaluateIslandQuota(true, true, land, Array.Empty<int>(), Array.Empty<int>()).Apply,
+                $"physical island {land} leaves native quotas alone");
+        Check(!GreeceHermitQuotaPolicy.EvaluateIslandQuota(true, false, 1, Array.Empty<int>(), Array.Empty<int>()).Apply,
+            "a config missing the shared Hermits group leaves quotas alone");
+    }
+
+    private static void VerifyGreeceVisitOrders()
+    {
+        var order = new int[8];
+        int tested = 0;
+        Permute(0, 0);
+        Check(tested == 40320, "all 8! distinct Greek island visit orders");
+        Console.WriteLine($"PASS: Greece quota makes all {tested:N0} visit orders reach 6/6 with no early Land 11 cabins");
+
+        void Permute(int index, int mask)
+        {
+            if (index == order.Length)
+            {
+                VerifyOrder();
+                tested++;
+                return;
+            }
+            for (int bit = 0; bit < order.Length; bit++)
+            {
+                int flag = 1 << bit;
+                if ((mask & flag) != 0) continue;
+                order[index] = bit + 1;
+                Permute(index + 1, mask | flag);
+            }
+        }
+
+        void VerifyOrder()
+        {
+            var visited = new HashSet<int>();
+            var used = new HashSet<int>();
+            int godCabins = 0, questCabins = 0;
+            foreach (int land in order)
+            {
+                var quota = GreeceHermitQuotaPolicy.EvaluateIslandQuota(true, true, land, visited, used);
+                Check(quota.Apply && quota.RemainingHermitsCount == 6 - used.Count, "new save keeps every remaining hermit eligible");
+                Check(quota.EligibleHermitBlockGroups.Count == quota.RemainingHermitsCount
+                    && !quota.EligibleHermitBlockGroups.Any(used.Contains), "already placed hermits stay out of the candidate pool");
+                if (quota.RequireHermitOnThisIsland)
+                {
+                    // Vary the native candidate chosen across islands while placing a single cabin.
+                    int candidate = quota.EligibleHermitBlockGroups[land % quota.RemainingHermitsCount];
+                    Check(used.Add(candidate), "a required island places exactly one unique hermit");
+                    if (GreeceHermitQuotaPolicy.IsGodHermitLand(land)) godCabins++;
+                    if (GreeceHermitQuotaPolicy.IsQuestHermitLand(land)) questCabins++;
+                }
+                visited.Add(land);
+                Check(GreeceHermitQuotaPolicy.ComputeLand11FallbackHermits(visited, used).Count == 0,
+                    "Land 11 never gets ahead of the original islands");
+            }
+            Check(used.Count == 6 && godCabins == 2 && questCabins == 4, "six unique hermits on four quest and two god islands");
+        }
+    }
+
+    private static void VerifyGreeceLegacyFallbacks()
+    {
+        var expected = new[]
+        {
+            new GreeceVanillaHermitSpec(0, 45, "Hermit House Horsekeeper_greece"),
+            new GreeceVanillaHermitSpec(1, 46, "Hermit House Horn_greece"),
+            new GreeceVanillaHermitSpec(2, 27, "Hermit House Ballista_greece"),
+            new GreeceVanillaHermitSpec(3, 28, "Hermit House Baker_greece"),
+            new GreeceVanillaHermitSpec(4, 29, "Hermit House Knight_greece"),
+            new GreeceVanillaHermitSpec(6, 123, "Hermit House Fire_greece")
+        };
+        Check(GreeceHermitQuotaPolicy.VanillaHermits.SequenceEqual(expected)
+            && GreeceHermitQuotaPolicy.HermitsGroupId == 36 && GreeceHermitQuotaPolicy.MaxLand11FallbackCabins == 2,
+            "Greek vanilla catalog uses the canonical IDs and asset names");
+        Check(!GreeceHermitQuotaPolicy.TryGetBlockGroupForHermitType(5, out _)
+            && !GreeceHermitQuotaPolicy.TryGetSpecByHermitType(1004, out _), "other hermit types stay out of the vanilla quota");
+        int[] allLands = Enumerable.Range(1, 8).ToArray();
+        int[] allGroups = expected.Select(spec => spec.BlockGroupId).ToArray();
+
+        for (int i = 0; i < expected.Length; i++)
+        {
+            var first = expected[i];
+            Check(GreeceHermitQuotaPolicy.TryGetSpecByHermitType(first.HermitTypeId, out var spec) && spec == first
+                && GreeceHermitQuotaPolicy.TryGetBlockGroupForHermitType(first.HermitTypeId, out int group)
+                && group == first.BlockGroupId, "native hermit map identity resolves to its exact shared group and prefab");
+            CheckFallback(new[] { first });
+            for (int j = i + 1; j < expected.Length; j++) CheckFallback(new[] { first, expected[j] });
+        }
+
+        // Slot 1 has a roaming Fire from the existing fallback cabin and no Fire on the original islands.
+        int roamingPosition = 2;
+        var slotOneFallback = GreeceHermitQuotaPolicy.ComputeLand11FallbackHermits(allLands, allGroups[..^1]);
+        Check(slotOneFallback.SequenceEqual(new[] { expected[^1] })
+            && GreeceFireHermitCabinPolicy.ShouldUsePostLossCoinCost(roamingPosition)
+            && !GreeceFireHermitCabinPolicy.CanPayCabin(roamingPosition, true)
+            && !GreeceFireHermitCabinPolicy.CanPayCabin(roamingPosition, false),
+            "slot 1 keeps the Fire cabin at post-loss cost and blocks a second roaming Fire");
+        foreach (int position in new[] { 4, 1 })
+            Check(GreeceFireHermitCabinPolicy.ShouldUsePostLossCoinCost(position)
+                && GreeceFireHermitCabinPolicy.CanPayCabin(position, false)
+                && !GreeceFireHermitCabinPolicy.CanPayCabin(position, true), "lost or inherited Fire can use native post-loss payment");
+
+        // G3 and G4 are the only unvisited islands, after the four quest islands under-produced.
+        VerifyResume(new[] { 1, 2, 5, 6, 7, 8 }, 5, Array.Empty<int>());
+        VerifyResume(new[] { 1, 2, 5, 6, 7, 8 }, 4, Array.Empty<int>());
+        VerifyResume(new[] { 1, 2, 3, 5, 6, 7, 8 }, 4, new[] { 6 });
+        VerifyResume(new[] { 1, 2, 5, 6, 7, 8 }, 2, new[] { 4, 6 });
+        Check(GreeceHermitQuotaPolicy.ComputeLand11FallbackHermits(allLands, allGroups[..2])
+            .Select(spec => spec.HermitTypeId).SequenceEqual(new[] { 4, 6 }), "a larger legacy deficit still caps Land 11 at two cabins");
+
+        void CheckFallback(GreeceVanillaHermitSpec[] missing)
+        {
+            var groups = allGroups.Except(missing.Select(spec => spec.BlockGroupId)).ToArray();
+            Check(GreeceHermitQuotaPolicy.ComputeLand11FallbackHermits(allLands, groups).SequenceEqual(missing),
+                "each legacy deficit recovers exactly the missing types and prefab names in canonical order");
+        }
+
+        void VerifyResume(int[] previouslyVisited, int usedCount, int[] reservedIds)
+        {
+            var visited = new HashSet<int>(previouslyVisited);
+            var used = new HashSet<int>(allGroups[..usedCount]);
+            var reserved = GreeceHermitQuotaPolicy.ComputeLand11FallbackHermits(visited, used);
+            Check(reserved.Select(spec => spec.HermitTypeId).SequenceEqual(reservedIds), "legacy fallback reserves only the deficit");
+            foreach (int land in allLands.Except(previouslyVisited))
+            {
+                var quota = GreeceHermitQuotaPolicy.EvaluateIslandQuota(true, true, land, visited, used);
+                Check(quota.Apply && quota.RemainingHermitsCount == 6 - used.Count - reserved.Count
+                    && !quota.EligibleHermitBlockGroups.Intersect(reserved.Select(spec => spec.BlockGroupId)).Any(),
+                    "the next original island and Land 11 have disjoint candidate pools");
+                if (quota.RequireHermitOnThisIsland) Check(used.Add(quota.EligibleHermitBlockGroups[^1]), "legacy island adds one new hermit");
+                visited.Add(land);
+                Check(GreeceHermitQuotaPolicy.ComputeLand11FallbackHermits(visited, used).SequenceEqual(reserved),
+                    "the same Land 11 types stay reserved before and after an original island is generated");
+            }
+            Check(used.Count + reserved.Count == 6, "old save fills the remaining types without duplicates");
+        }
+    }
+
+    private static void VerifyTwoGreeceCabins()
+    {
+        var obstacles = new List<PlacementObstacle> { new(-48f, -38f), new(38f, 49f) };
+        var trees = new[] { -78f, -65f, 65f, 78f };
+        CabinPlacementInput Input(int seed) => new(0, -120, 120, -25, 25, false, 0, obstacles, trees, seed);
+
+        Check(NorseBerserkerCabinPlacementPlanner.TrySelectCabinX(Input(11), out float first), "Land 11 fits its first cabin");
+        var exclusion = new PlacementObstacle(first - 8f, first + 8f);
+        obstacles.Add(exclusion);
+        Check(NorseBerserkerCabinPlacementPlanner.TrySelectCabinX(Input(12), out float second), "Land 11 fits its staggered second cabin");
+        Check(Clearance(second, exclusion) > 6.5f && Math.Abs(first) > 29f && Math.Abs(second) > 29f
+            && trees.Any(tree => Math.Abs(tree - first) <= 16f) && trees.Any(tree => Math.Abs(tree - second) <= 16f),
+            "both cabins are in outer forest and clear the first cabin's exclusion interval");
     }
 
     private static void VerifyTransitions()
@@ -452,7 +635,9 @@ internal static class Program
         Check(!Regex.IsMatch(runtime, @"\?\.(?!LogSource\b)"), "Unity object accesses use explicit null checks");
         Check(runtime.Contains("IsBuiltWallForExtent(") && runtime.Contains("wall.level, wall.isIntact, wall.destructionHandled, wall.gameObject.name")
             && runtime.Contains("Collect<Wall>(layer, seen, obstacles)"), "only built walls set extents, all wall footprints still block placement");
-        Check(runtime.Contains("GetComponentsInChildren<Portal>()") && runtime.Contains("obstacles, trees, land, portals)"),
+        Check(runtime.Contains("GetComponentsInChildren<Portal>()")
+            && runtime.Contains("obstacles, trees, land + seedOffset, portals)")
+            && runtime.Contains("out chosenX, null, 0);") && runtime.Contains("obstacles.AddRange(extraObstacles)"),
             "the shared scene placer supplies portal positions");
         Check(runtime.Contains("reign.landData.Pointer == currentReign.landData.Pointer")
             && runtime.Contains("reign.hermitStatuses.Pointer == currentReign.hermitStatuses.Pointer")
@@ -486,26 +671,49 @@ internal static class Program
             && !readPosition.Contains(".BiomeIndex") && readPosition.Contains("NetworkBigBoss.IsOnline")
             && readPosition.Contains("!NetworkBigBoss.HasWorldAuth"), "map read cannot refresh campaign record metadata");
 
-        string fire = Read("PatchRoles_GreeceFireHermitCabin.cs").Trim();
-        Check(!fire.Contains("#if !ANDROID", StringComparison.Ordinal),
-            "Fire cabin compiles on both PC and Android");
-        Check(fire.Contains("Hermit House Fire_greece") && fire.Contains("Resources.LoadAll<Cabin>(Buildings)")
-            && fire.Contains("NorseBerserkerHermitRuntime.TrySelectForestCabinX"), "Fire cabin uses its exact prefab and the shared placer");
-        Check(fire.Contains("[HarmonyPrepare]") && fire.Contains("private static bool Prepare()")
-            && fire.Contains("WireMapIcons();")
-            && fire.Contains("NorseBerserkerHermitRuntime.WireMapIcons()"), "both silhouettes are wired when Harmony starts");
-        Check(fire.Contains("GetHermitStatus(Hermit.HermitType.Fire)") && !fire.Contains("SetHermitStatus")
-            && !fire.Contains("Instantiate<Hermit>") && !fire.Contains("SpawnNearP1"), "Fire cabin leaves native save and spawning to the game");
-        Check(fire.Contains("persistent.persistObject = false") && fire.Contains("persistent.persistInactive = false")
-            && fire.Contains("persistent._persistInstance = false"), "only the cabin hierarchy suppresses native persistence");
-        Check(fire.Contains("if (!GreeceFireHermitCabinPolicy.CanPayCabin(position, false))")
-            && fire.Contains("var hermits = scene.Kingdom.hermits;")
-            && !fire.Contains("GetComponentsInChildren<Hermit>"), "Fire payment checks status first and avoids per-frame hierarchy scans");
-        Check(!Regex.IsMatch(fire, @"\?\.(?!LogSource\b)"), "Fire cabin uses explicit Unity null checks");
+        string quota = Read("PatchWorld_GreeceHermitQuota.cs");
+        Check(quota.Contains("nameof(Level.GetPerCampaignSharedBlocks)") && quota.Contains("nameof(Level.GetPerIslandSharedBlocks)")
+            && quota.Contains("new SharedBlockCampaignData") && quota.Contains("Count = 1")
+            && quota.Contains("new Il2CppStructArray<SharedBlockSelectionRule>(0)")
+            && quota.Contains("new IntRange(1, 1)") && quota.Contains("new IntRange(0, 0)"),
+            "quota only rewrites return dictionaries with fresh entries and empty rules");
+        Check(!quota.Contains("ScriptableObject") && !Regex.IsMatch(quota, @"\.SelectionRules\s*=(?!=)")
+            && !Regex.IsMatch(quota, @"\.sharedBlocksConfigs\s*=(?!=)") && !Regex.IsMatch(quota, @"\?\."),
+            "quota leaves shared assets untouched and uses explicit IL2CPP null checks");
+        Check(quota.Contains("save.visitedIslands") && quota.Contains("save._islands") && quota.Contains("!island.isNew")
+            && quota.Contains("save.sharedBlockUsedCountList") && quota.Contains("save._sharedBlockUsedCountDict")
+            && quota.Contains("data.hermit") && !quota.Contains("save.CurrentIsland") && !quota.Contains("hermitStatuses"),
+            "original-island generation evidence excludes live or previously rescued hermits");
+
+        string cabins = Read("PatchRoles_GreeceFireHermitCabin.cs").Trim();
+        Check(!cabins.Contains("#if !ANDROID", StringComparison.Ordinal) && !cabins.Contains("Hermit.HermitType.Fire")
+            && !cabins.Contains("Hermit House Fire_greece"), "all Greek fallback cabin types use the shared PC/Android runtime");
+        Check(cabins.Contains("spec.CabinPrefabName") && cabins.Contains("Resources.LoadAll<Cabin>(Buildings)")
+            && cabins.Contains("NorseBerserkerHermitRuntime.TrySelectForestCabinX")
+            && cabins.Contains("new PlacementObstacle(x - 8f, x + 8f)") && cabins.Contains("seedOffset: i"),
+            "Greek cabins use each exact prefab and stagger the shared placer");
+        Check(cabins.Contains("[HarmonyPrepare]") && cabins.Contains("private static bool Prepare()")
+            && cabins.Contains("MapMountIcons.CollectLand11HermitTypeIds = CollectLand11HermitTypeIds;")
+            && cabins.Contains("NorseBerserkerHermitRuntime.WireMapIcons()"), "both silhouettes are wired when Harmony starts");
+        Check(cabins.Contains("GetHermitStatus(managed.HermitType)") && !cabins.Contains("SetHermitStatus")
+            && !cabins.Contains("Instantiate<Hermit>") && !cabins.Contains("SpawnNearP1")
+            && cabins.Contains("SetCostToPostLoss()"), "cabins use native save, spawning and post-loss pricing");
+        Check(cabins.Contains("persistent.persistObject = false") && cabins.Contains("persistent.persistInactive = false")
+            && cabins.Contains("persistent._persistInstance = false"), "only the cabin hierarchy suppresses native persistence");
+        Check(cabins.Contains("if (!GreeceFireHermitCabinPolicy.CanPayCabin(position, false))")
+            && cabins.Contains("var hermits = scene.Kingdom.hermits;")
+            && cabins.Contains("HasPassenger(scene.Kingdom.playerOne, hermitType)")
+            && cabins.Contains("HasPassenger(scene.Kingdom.playerTwo, hermitType)")
+            && cabins.Contains("NorseBerserkerHermitRegistry.IsBerserkerHermit(hermit)")
+            && cabins.Contains("NorseBerserkerHermitRegistry.IsBerserkerHermit(passenger)")
+            && cabins.Contains("GreeceFireHermitCabinPolicy.IsMatchingNativeLiveHermit")
+            && !cabins.Contains("GetComponentsInChildren<Hermit>"), "payment checks each cabin's type without hierarchy scans and excludes Norse Berserker Hermit");
+        Check(!Regex.IsMatch(cabins, @"\?\.(?!LogSource\b)"), "cabins use explicit Unity null checks");
 
         string map = Read("MapMountIcons.cs");
-        Check(!map.Contains("Hermit.HermitType.Fire") && map.Contains("FireHermitTypeId = 6")
-            && map.Contains("NorseBerserkerHermitIconTypeId = 1004"), "map IDs keep the custom icon outside native hermit slots");
+        Check(!map.Contains("FireHermitTypeId") && map.Contains("CollectLand11HermitTypeIds(Land11HermitScratch)")
+            && map.Contains("MapIconSources.Resolve(land, TypeHermit, typeId)")
+            && map.Contains("NorseBerserkerHermitIconTypeId = 1004"), "map resolves dynamic native hermits and keeps the custom icon separate");
         Check(map.Contains("AppendExtensionHermitRequests(land, landIndex, requests, sources);")
             && map.Contains("AppendExtensionHermitRequests(pager.Land, pager.PhysicalLand, requests, sources);")
             && map.Contains("view.IconCustomTypes = oldCustomTypes;"), "initial and paged builds preserve custom repaint identity");

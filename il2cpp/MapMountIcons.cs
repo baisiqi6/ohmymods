@@ -80,10 +80,10 @@ namespace KingdomEnhancedMod
         private const int TypeStatue = 0;   // UIMapIcon/MapIconType（native 枚举）
         private const int TypeSteed = 1;
         private const int TypeHermit = 2;
-        private const int FireHermitTypeId = 6;
         internal const int NorseBerserkerHermitIconTypeId = 1004;
 
-        internal static Func<bool> CanShowLand11FireHermitIcon { get; set; }
+        private static readonly List<int> Land11HermitScratch = new(4);
+        internal static Action<List<int>> CollectLand11HermitTypeIds { get; set; }
         internal static Func<bool> CanShowLand13BerserkerHermitIcon { get; set; }
         internal static Func<UIMapIcon> ResolveLand13BerserkerHermitIcon { get; set; }
         internal static Action<UIMapIcon, CampaignSaveData.ReignInfo, int> RepaintLand13BerserkerHermitIcon { get; set; }
@@ -1785,22 +1785,36 @@ namespace KingdomEnhancedMod
         private static void AppendExtensionHermitRequests(UILand land, int landIndex,
             List<MapIconRequest> requests, List<UIMapIcon> sources)
         {
-            int typeId;
-            if (landIndex == ExtensionIslandMapPlan.PrimaryPhysical && CanShowLand11FireHermitIcon?.Invoke() == true)
-                typeId = FireHermitTypeId;
+            if (landIndex == ExtensionIslandMapPlan.PrimaryPhysical && CollectLand11HermitTypeIds != null)
+            {
+                Land11HermitScratch.Clear();
+                CollectLand11HermitTypeIds(Land11HermitScratch);
+                foreach (int typeId in Land11HermitScratch)
+                {
+                    if (HasHermitRequest(requests, typeId)) continue;
+                    AddExtensionHermitRequest(typeId, MapIconSources.Resolve(land, TypeHermit, typeId), requests, sources);
+                }
+            }
             else if (landIndex == ExtensionIslandMapPlan.SecondaryPhysical
-                && CanShowLand13BerserkerHermitIcon?.Invoke() == true && ResolveLand13BerserkerHermitIcon != null)
-                typeId = NorseBerserkerHermitIconTypeId;
-            else
-                return;
+                && CanShowLand13BerserkerHermitIcon != null && CanShowLand13BerserkerHermitIcon()
+                && ResolveLand13BerserkerHermitIcon != null && !HasHermitRequest(requests, NorseBerserkerHermitIconTypeId))
+            {
+                AddExtensionHermitRequest(NorseBerserkerHermitIconTypeId, ResolveLand13BerserkerHermitIcon(), requests, sources);
+            }
+        }
 
+        private static bool HasHermitRequest(List<MapIconRequest> requests, int typeId)
+        {
             foreach (var request in requests)
             {
-                if (request.Kind == MapIconKind.Hermit && request.TypeId == typeId) return;
+                if (request.Kind == MapIconKind.Hermit && request.TypeId == typeId) return true;
             }
+            return false;
+        }
 
-            UIMapIcon source = typeId == FireHermitTypeId
-                ? MapIconSources.Resolve(land, TypeHermit, typeId) : ResolveLand13BerserkerHermitIcon();
+        private static void AddExtensionHermitRequest(int typeId, UIMapIcon source,
+            List<MapIconRequest> requests, List<UIMapIcon> sources)
+        {
             if (source == null || !TryIconSize(source, out float width, out float height)) return;
             requests.Add(new MapIconRequest(MapIconKind.Hermit, typeId, requests.Count, width, height));
             sources.Add(source);

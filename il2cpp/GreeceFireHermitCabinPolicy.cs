@@ -12,11 +12,14 @@ internal static class GreeceFireHermitCabinPolicy
 
     internal static bool IsEligibleMapIcon(bool modEnabled, int biomeIndex, int greeceBiomeIndex,
         bool isOnline, bool hasWorldAuth, int currentChallenge)
-        => modEnabled && biomeIndex == 5 && biomeIndex == greeceBiomeIndex
-            && !isOnline && hasWorldAuth && currentChallenge == 0;
+        => GreeceHermitQuotaPolicy.IsEligibleCampaign(modEnabled, biomeIndex, greeceBiomeIndex,
+            isOnline, hasWorldAuth, currentChallenge);
 
     internal static bool ShouldUsePostLossCoinCost(int nativeHermitPosition) => nativeHermitPosition != 0;
 
-    internal static bool CanPayCabin(int nativeHermitPosition, bool hasLiveFireHermitInScene)
-        => !hasLiveFireHermitInScene && nativeHermitPosition is 0 or 1 or 4;
+    internal static bool CanPayCabin(int nativeHermitPosition, bool hasLiveHermitInScene)
+        => !hasLiveHermitInScene && nativeHermitPosition is 0 or 1 or 4;
+
+    internal static bool IsMatchingNativeLiveHermit(int cabinHermitTypeId, int liveHermitTypeId, bool isNorseBerserker)
+        => !isNorseBerserker && cabinHermitTypeId == liveHermitTypeId;
 }
