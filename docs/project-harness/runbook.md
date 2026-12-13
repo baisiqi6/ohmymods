@@ -20,6 +20,8 @@
 
 ## 编译与验证
 
+任务范围、验证与回执以对应 GitHub Issue / PR 为准。私密或大体积恢复材料放在 `$MYHARNESS_ROOT/projects/ohmymods/recovery/`。旧工作树的过程记录可在 Git 历史归档基线 `2093acc4` 查阅。
+
 ### IL2CPP 发布线
 
 ```powershell

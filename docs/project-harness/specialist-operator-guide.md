@@ -54,6 +54,8 @@
 
 ## 4. 标准端到端执行流
 
+从对应 GitHub Issue 认领与恢复。公开方案、验证和回执挂对应 Issue / PR。私密或大体积恢复材料放在 `$MYHARNESS_ROOT/projects/ohmymods/recovery/`。
+
 1. **一手侦查（彻底且聚焦）**：先读 [module-index.md](module-index.md) 锁定目标文件，并优先直接检索本地 `.local/decompiled/{win-251,mac-240}/Assembly-CSharp/` 纯文本镜像做完整依赖链与跨版本 ABI 核验（保持彻底严谨、绝不偷工减料；避免逐类反复启动 `ilspycmd` 或在无关职业/旧历史回执上发散）。若遇到用户未拍板的重大产品/契约分歧，直接在当前会话向用户提问或发 `send_message` 给总控对齐，绝不瞎猜。
 2. **隔离工作树**：`git -C /Users/Admin/projects/ohmymods fetch origin release/v9.5.13`，从最新 `origin/release/v9.5.13` 建独立 worktree 与分支。
 3. **实现与自测**：满足触发线（≥3 文件、>50 行、涉及状态机/对象池/存档/跨模块接口、或需补回归测试）即委派 Codex `gpt-6.2-sol high` 实现（附 5 项防绕圈契约）；**绝不轻信 Worker 摘要**，Operator 必须逐行核对 `git diff` 并亲跑回归测试 + 5 路 Release 构建。

@@ -5,7 +5,7 @@ from pathlib import Path
 import UnityPy
 
 base = Path("E:/Kingdom.Two.Crowns.Call.of.Olympus/Kingdom.Two.Crowns.Build.22992091/KingdomTwoCrowns_Data")
-dest = Path("docs/project-harness/tasks/runtime-anomalies-20260917/population-asset-evidence.json")
+dest = Path(".local/evidence/population-asset-evidence.json")
 evidence = {"source": str(base), "files": {}, "objects": [], "layers": {}, "matrix": {}}
 for filename in ["globalgamemanagers", "resources.assets", "level2"]:
     path = base / filename
@@ -41,5 +41,6 @@ for filename in ["globalgamemanagers", "resources.assets", "level2"]:
             row["components"].append({"type": reader.type.name, "pathID": reader.path_id, "fields": selected})
         evidence["objects"].append(row)
 evidence["limits"] = "Serialized resource evidence only. Runtime clones, their native identities, positions, parents and physics overrides at the six logged falls were not captured."
+dest.parent.mkdir(parents=True, exist_ok=True)
 dest.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 print("wrote", dest, "objects=", len(evidence["objects"]))

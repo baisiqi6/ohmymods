@@ -11,10 +11,7 @@
 > | 每局 hack 生成狂战士/忍者 | 已退役：商店原生生成（槽位劫持 + 身份改写，见 game-logic-map/shop-system.md） |
 > | 每帧 FindObjectsOfType 兜底缩放 | 已删除：OnEnable 登记 + y 轴守护（见 project-harness/domain-model.md D6） |
 >
-> 当前架构文档：**[docs/project-harness/](../project-harness/architecture.md)**（模块清单、关键机制）、
-> **[docs/project-harness/domain-model.md](../project-harness/domain-model.md)**（决策记录）、
-> **[docs/project-harness/harness-checklist.json](../project-harness/harness-checklist.json)**（任务状态）、
-> **[docs/project-harness/game-logic-map/](../project-harness/game-logic-map/README.md)**（游戏业务逻辑地图）。
+> 当前工程入口包括[模块索引](../project-harness/module-index.md)、[领域决策](../project-harness/domain-model.md)和[游戏业务逻辑地图](../project-harness/game-logic-map/README.md)。现行任务由 [GitHub Issues](https://github.com/baisiqi6/ohmymods/issues) 与 [PRs](https://github.com/baisiqi6/ohmymods/pulls) 跟踪。
 >
 > 相关历史文档：[docs/legacy-dll-mod.md](../legacy-dll-mod.md)（更早的 DLL 直改阶段）。
 

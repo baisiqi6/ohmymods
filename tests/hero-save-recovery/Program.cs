@@ -4,20 +4,19 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using KingdomEnhancedMod;
 
-var root=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../"));
-var task=Path.Combine(root,"docs/project-harness/tasks/hero-save-restore-20260915");
-var receipts=Path.Combine(task,"receipts");
-var candidate="C:/Users/ADMIN/Documents/Codex/2026-09-05/ohmymods-operator-2/hero-save-restore-20260915/candidate";
+var fixtures = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../fixtures/hero-save-restore-20260915"));
 void Require(bool value,string reason){if(!value)throw new InvalidOperationException(reason);}
 string Sha(byte[] bytes)=>Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-var sourceBytes=File.ReadAllBytes(Path.Combine(receipts,"latest-hero-identities.json"));
+var sourceBytes=File.ReadAllBytes(Path.Combine(fixtures,"latest-hero-identities.json"));
 var archive=HeroRecruitmentArchive.Decode(sourceBytes,out bool unsupported);
 Require(!unsupported,"source schema supported");
-var json=File.ReadAllText(Path.Combine(receipts,"latest-current-island.json"));
+var json=File.ReadAllText(Path.Combine(fixtures,"latest-current-island.json"));
 using var island=JsonDocument.Parse(json);
-using var oldProof=JsonDocument.Parse(File.ReadAllText(Path.Combine(receipts,"native-proof.json")));
-using var proof=JsonDocument.Parse(File.ReadAllText(Path.Combine(receipts,"latest-native-proof.json")));
-var log=File.ReadAllText(Path.Combine(receipts,"latest.log"));
+using var oldProof=JsonDocument.Parse(File.ReadAllText(Path.Combine(fixtures,"native-proof.json")));
+using var proof=JsonDocument.Parse(File.ReadAllText(Path.Combine(fixtures,"latest-native-proof.json")));
+var logPath = args.Length > 0 ? args[0] : Path.Combine(fixtures, "latest.log");
+Require(File.Exists(logPath), $"missing local runtime log '{logPath}' (2026-09-15 latest.log is untracked; pass its local path as args[0] to run this one-off recovery stager)");
+var log=File.ReadAllText(logPath);
 int campaign=proof.RootElement.GetProperty("campaign").GetInt32();
 int challenge=proof.RootElement.GetProperty("challenge").GetInt32();
 int land=proof.RootElement.GetProperty("land").GetInt32();
@@ -64,9 +63,9 @@ var original=HeroRecruitmentArchive.Decode(sourceBytes,out _);
 foreach(var pair in original.Scopes)
 foreach(var previous in pair.Value)
     Require(readback.TryGet(pair.Key,previous.Hash,out var kept)&&HeroRecruitmentArchive.Same(previous.Seats,kept.Seats),"every previous snapshot and paid GUID retained");
-Directory.CreateDirectory(candidate);
+var candidate = Directory.CreateTempSubdirectory("hero-save-recovery-").FullName;
 File.WriteAllBytes(Path.Combine(candidate,"hero-identities.v2-recovered.json"),bytes);
-File.WriteAllText(Path.Combine(receipts,"recovery-staged.json"),JsonSerializer.Serialize(new{
+File.WriteAllText(Path.Combine(candidate,"recovery-staged.json"),JsonSerializer.Serialize(new{
     stagedOnly=true,nativeFileSha256=proof.RootElement.GetProperty("nativeFileSha256").GetString(),
     originalSidecarSha256=Sha(sourceBytes),recoveredSidecarSha256=Sha(bytes),context,epoch,hash,
     sourceHash=origin.Hash,seatIds=seats.Select(x=>x.Id.ToString("N")).ToArray(),
@@ -74,3 +73,17 @@ File.WriteAllText(Path.Combine(receipts,"recovery-staged.json"),JsonSerializer.S
     nativeFilesWritten=false,runtimeAliveNotClaimed=true
 },new JsonSerializerOptions{WriteIndented=true}));
 Console.WriteLine("STAGED ONLY: two existing paid GUIDs and all previous history preserved; no live data written.");
+Console.WriteLine($"Staging directory: {candidate}");
+
+// Compile the archive's native island-slot lookup alongside the offline recovery code.
+// The recovery program only exercises the archive and fingerprint operations on frozen data.
+internal sealed class CampaignSaveData
+{
+    internal IReadOnlyList<IslandSaveData> _islands { get; init; }
+}
+
+internal sealed class IslandSaveData
+{
+    internal IntPtr Pointer { get; init; }
+    internal int land { get; init; }
+}

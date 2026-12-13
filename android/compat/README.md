@@ -39,7 +39,7 @@ dotnet build android/compat/CompileInventory.csproj -c Debug \
 - optin 115E1W：95个ModConfig引用（42成员）＋1个PopulationCounts.CrossbowmanRole＋19个仅诊断PC集合扩展与现有AndroidCoroutine混合歧义。与#188之前相比3个完整图片接口缺口已经实现；本批未伪造其余配置/角色常量或删除失败源码。
 - 当前Android产品51输入、20真实entry、35hook；公共数据根直接转发loader UserData，PC类型与getter目标保持。实际Android/PC编译0W0E，PC全语义/资源MATCH。尚未启用相关持久化feature，无设备安装/玩法验收。
 - 既有Hermes host 25/1与同base原版相同；共享读句柄fixture未产生预期拒写，原版/候选host全语义MATCH。不跳过测试或宣称权限验证通过。
-- raw及完整边界见 `docs/project-harness/tasks/issue-192/implementation.md` 与本机 `.local/tasks/android-port-resume-20261008/common-seams/`。剩余8–10组/80–210工程小时仍为条件估算，主要功能配置与高风险依赖尚未减少。
+- raw及完整边界见 Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-192/implementation.md` 与本机 `.local/tasks/android-port-resume-20261008/common-seams/`。剩余8–10组/80–210工程小时仍为条件估算，主要功能配置与高风险依赖尚未减少。
 
 ## 历史实测结果（Issue #186，2026-10-08，当时口径）
 
@@ -61,7 +61,7 @@ dotnet build android/compat/CompileInventory.csproj -c Debug \
   改为公共 Import 后该错误不再产生；上述两模式实际进入源码编译阶段。
 - 完整 raw 日志、输入/引用 pins、错误去重分类、MSBuild 求值与37项资源证明见本机私有任务
   `.local/tasks/android-port-resume-20261008/compat-refresh/`；公共记录见
-  `docs/project-harness/tasks/issue-186/implementation.md`。
+  Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-186/implementation.md`。
 - ModConfig 成员缺口按后续 feature 批接入，不为凑绿 stub/删文件；本工程只证明静态 API 面，
   不证明运行时行为，也不代表可玩包。
 
@@ -108,7 +108,7 @@ dotnet build android/compat/CompileInventory.csproj -c Debug \
 
 ## Issue #196 — 两项战斗参数兼容（0.0.26，代码交付与玩法验收待续）
 
-皇冠窃贼降速与骑士小队补员距离直接复用两PC源，各仅ANDROID真实默认OFF门，公共世界页PC金色中文控件/小浮球接入。Crown只Awake×0.75、Y冲量保持，不OnEnable累乘/补旧对象；Knight原>=120谓词保留（NaN/-Infinity→120，+Infinity保持），仍原生筛选/招募。56产品源+1SDKgenerated单列、23设置39显式目标；SDK10 Mainced6e2fd/231424B0W0E，PC1311types/6906methods/37resourcesMATCH未部署，生产源host27/0，adapters842/0与--oldcfg682/0、67强pins。私有包已安装至emulator-5582，实际39唯一目标注册、小浮球与世界页两中文行及滚动已观察，Main精确ced6e2fd。3个有界观察共210.515秒、5次输入，无产品ERROR，原20键配置和所选native保存文件逐字保持；开关ON/OFF未完成，原生数值/后写者/对象池/实际远距效果、phoneMP仍待验。玩家请求暂停时进程已停止；本批尚无commit/PR/合并，Issue196保留OPEN，不宣称代码交付完成。后续召回保存责任未启用。详情见docs/project-harness/tasks/issue-196。
+皇冠窃贼降速与骑士小队补员距离直接复用两PC源，各仅ANDROID真实默认OFF门，公共世界页PC金色中文控件/小浮球接入。Crown只Awake×0.75、Y冲量保持，不OnEnable累乘/补旧对象；Knight原>=120谓词保留（NaN/-Infinity→120，+Infinity保持），仍原生筛选/招募。56产品源+1SDKgenerated单列、23设置39显式目标；SDK10 Mainced6e2fd/231424B0W0E，PC1311types/6906methods/37resourcesMATCH未部署，生产源host27/0，adapters842/0与--oldcfg682/0、67强pins。私有包已安装至emulator-5582，实际39唯一目标注册、小浮球与世界页两中文行及滚动已观察，Main精确ced6e2fd。3个有界观察共210.515秒、5次输入，无产品ERROR，原20键配置和所选native保存文件逐字保持；开关ON/OFF未完成，原生数值/后写者/对象池/实际远距效果、phoneMP仍待验。玩家请求暂停时进程已停止；本批尚无commit/PR/合并，Issue196保留OPEN，不宣称代码交付完成。后续召回保存责任未启用。详情见 Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-196`。
 
 2026-10-11恢复记录：用户已恢复原LemonLoader/MelonLoader架构移植。Issue196成果已提交并建立Draft PR #209，合入当前release基线后PC两侧0W0E、1319类型/6936方法/37资源严格零语义差异；此前“暂停/未提交”仅为当日历史状态。新菜单ON/OFF观察与代码交付尚在进行，天然参数效果、池/远距招募、手机/联机仍待验，详见Issue196实现与验证记录。
 

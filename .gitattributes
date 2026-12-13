@@ -1,9 +1,7 @@
-# Stable canonical harness bytes across Windows and server readback.
+# Stable canonical docs bytes across Windows and Mac.
 .gitattributes text eol=lf
-/scripts/harness/** text eol=lf
 /docs/project-harness/**/*.md text eol=lf
 /docs/project-harness/**/*.json text eol=lf
-/docs/project-harness/**/*.jsonl text eol=lf
 
 # Preserve the already-tested Windows CMD bytes; CRLF is intentional, not trailing space.
 release/windows243-11.1.0/launcher/*.cmd -text whitespace=cr-at-eol

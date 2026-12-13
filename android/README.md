@@ -42,7 +42,7 @@ MelonLoader 0.7.3（net6 loader 目录）。产物 `OhMyMods.AndroidProbe.dll` �
 共用目标只报告一次最终计数。四个共享文件链接，配置 25→30；维护成功自动关闭时只保存一次。
 诊断设置仅覆盖塔基源码已有日志，未接入 PC 独立墙位诊断模块。
 
-当前构建、受控 PC 语义对比与原生静态调用链事实见 `docs/project-harness/tasks/issue-217`。
+当前构建、受控 PC 语义对比与原生静态调用链事实见 Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-217`。
 测试工具的旧逐字节 IL 扫描误造方法引用，已在指令边界解码处修复并移除三份旧扫描；
 最终25纯用例和八组适配回归通过（1033/0或873/0，81强pins），两个独立源码审查无must-fix。
 Main294400B/ee8cb227…、64源0W0E；PC1318类型/6934共有方法/37资源比较无差异。
@@ -93,8 +93,7 @@ Main294400B/ee8cb227…、64源0W0E；PC1318类型/6934共有方法/37资源比�
 该 APK 的原始方法表缺少 simulated/constraints/collisionDetectionMode getter 与碰撞层查询，
 Android 只读诊断按实际可观测面输出 `unavailable`，保留其他物理读取；不推测为 false/0，
 不通过重试或改写物理状态补齐诊断。
-源码审查、编译及 host 测试已通过；模拟器自然补员、手机、联机、换岛和对象池生命周期分别记录于
-[本批验收记录](../docs/project-harness/tasks/issue-184/implementation.md)，不能互相替代。
+源码审查、编译及 host 测试已通过。模拟器自然补员、手机、联机、换岛和对象池生命周期分别记录。该批记录见 Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-184/implementation.md`。
 
 ## 源码构成
 
@@ -795,7 +794,7 @@ Calendar 原回调、原生菜单叠放输入隔离、外侧操作及失焦取�
 实际 640×360 GUI / 1280×720 屏幕下，球直径 24/48、触控方 36/72、面板 160×240/320×480；
 不是整屏遮罩。设置已恢复，测试游戏已停止。原生档与配置的命名快照相等只证明那些时点；
 GUI.skin 四组边距/overflow 的两点采样一致不证明任意时刻的所有属性。见
-`docs/project-harness/tasks/issue-144/device-evidence.json` 与 `implementation.md`。
+Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-144/`，其中包含 `device-evidence.json` 与 `implementation.md`。
 
 未验：真实 Android 手机/平板、多指同时在面板外操作、全部 DPI/旋转/文字尺度及联机。PC 只编译
 与语义审计、未运行或部署，Mono 未构建。本 UI 批不替代已有 15 项功能的完整玩法验收；私有测试
@@ -843,7 +842,7 @@ typed ANDROID 密灌木 host 22/0（原 14 + 颜色写入责任 8；先红后绿
 上述最终观察更新此前“源码阶段未安装”的历史状态；日志中的登记清空不单独证明真实原生
 Remove/RGBA 入池往返，调用结束后的间距未直接仪表读取。长期/全部 biome/换岛、手机、多指、
 联机及旧 15 功能完整玩法仍待验。两条启动警告与归属/拒重开提示分开记录，不分发原游戏、
-loader、interop 或实验 APK。详情见 `docs/project-harness/tasks/issue-146/implementation.md`。
+loader、interop 或实验 APK。详情见 Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-146/implementation.md`。
 
 ## Issue #148 普通远距夜袭出发补偿（0.0.23 源码与有限模拟器验证）
 
@@ -875,7 +874,7 @@ PC原回归117/0。实际PC SDK8 Release234源码/34资源、1290共同类型/68
 
 新增玩家页“宠物与隐士防抓”，沿PC中文与金色通用控件、小浮球及原触屏滚动；一个真实PetGuardEnabled默认OFF。每个Droppable长入口只注册一个聚合handler，复用共享receipt及原Update，保护作用于单机/主机。自动找回/跨岛召回不在本批，UI明确尚待接入。未Bound先等真实scene+layer；同GO双角色在产生处由Dog唯一负责，保留船上OFF延期，不增加scan/mirror/retry。
 
-直接生产源host27/0/222，PCpet32/0/154，adapters813/0及--oldcfg653/0；实际Android构建0W0E，PC全语义及37资源MATCH。54产品源，SDK生成文件单独计；21设置37目标。默认OFF仍做真实跟踪，未承诺零native访问。native/phone/MP、动态组件组成变化及自动找回依赖如实待验，详细分层见docs/project-harness/tasks/issue-194。
+直接生产源host27/0/222，PCpet32/0/154，adapters813/0及--oldcfg653/0；实际Android构建0W0E，PC全语义及37资源MATCH。54产品源，SDK生成文件单独计；21设置37目标。默认OFF仍做真实跟踪，未承诺零native访问。native/phone/MP、动态组件组成变化及自动找回依赖如实待验，详细分层见 Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-194`。
 
 升级已有测试副本时，Patcher 的 development 默认 seed 会保留本地已存在的 Main，安装成功并不证明新DLL已运行。打包本项目ownedMain需使用精确规则 `--profile development --policy Mods/OhMyMods.AndroidProbe.dll=refresh`；刷新只在新revision边界发生，不采用enforce持续检查，也不改变UserData或其它Mod策略。运行验收同时核实际Main hash和版本/目标日志；仍加载旧Main时记录失败并定位包声明，不能靠重复启动凑通过。
 
@@ -883,7 +882,7 @@ PC原回归117/0。实际PC SDK8 Release234源码/34资源、1290共同类型/68
 
 ## Issue #196 — 两项战斗参数兼容（0.0.26，代码交付与玩法验收待续）
 
-皇冠窃贼降速与骑士小队补员距离直接复用两PC源，各仅ANDROID真实默认OFF门，公共世界页PC金色中文控件/小浮球接入。Crown只Awake×0.75、Y冲量保持，不OnEnable累乘/补旧对象；Knight原>=120谓词保留（NaN/-Infinity→120，+Infinity保持），仍原生筛选/招募。56产品源+1SDKgenerated单列、23设置39显式目标；SDK10 Mainced6e2fd/231424B0W0E，PC1311types/6906methods/37resourcesMATCH未部署，生产源host27/0，adapters842/0与--oldcfg682/0、67强pins。私有包已安装至emulator-5582，实际39唯一目标注册、小浮球与世界页两中文行及滚动已观察，Main精确ced6e2fd。3个有界观察共210.515秒、5次输入，无产品ERROR，原20键配置和所选native保存文件逐字保持；开关ON/OFF未完成，原生数值/后写者/对象池/实际远距效果、phoneMP仍待验。玩家请求暂停时进程已停止；本批尚无commit/PR/合并，Issue196保留OPEN，不宣称代码交付完成。后续召回保存责任未启用。详情见docs/project-harness/tasks/issue-196。
+皇冠窃贼降速与骑士小队补员距离直接复用两PC源，各仅ANDROID真实默认OFF门，公共世界页PC金色中文控件/小浮球接入。Crown只Awake×0.75、Y冲量保持，不OnEnable累乘/补旧对象；Knight原>=120谓词保留（NaN/-Infinity→120，+Infinity保持），仍原生筛选/招募。56产品源+1SDKgenerated单列、23设置39显式目标；SDK10 Mainced6e2fd/231424B0W0E，PC1311types/6906methods/37resourcesMATCH未部署，生产源host27/0，adapters842/0与--oldcfg682/0、67强pins。私有包已安装至emulator-5582，实际39唯一目标注册、小浮球与世界页两中文行及滚动已观察，Main精确ced6e2fd。3个有界观察共210.515秒、5次输入，无产品ERROR，原20键配置和所选native保存文件逐字保持；开关ON/OFF未完成，原生数值/后写者/对象池/实际远距效果、phoneMP仍待验。玩家请求暂停时进程已停止；本批尚无commit/PR/合并，Issue196保留OPEN，不宣称代码交付完成。后续召回保存责任未启用。详情见 Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-196`。
 
 2026-10-11恢复记录：用户已恢复原LemonLoader/MelonLoader架构移植。Issue196成果已提交并建立Draft PR #209，合入当前release基线后PC两侧0W0E、1319类型/6936方法/37资源严格零语义差异；此前“暂停/未提交”仅为当日历史状态。新菜单ON/OFF观察与代码交付尚在进行，天然参数效果、池/远距招募、手机/联机仍待验，详见Issue196实现与验证记录。
 
@@ -908,22 +907,22 @@ PC原回归117/0。实际PC SDK8 Release234源码/34资源、1290共同类型/68
 签名与123个 interop 引用核验通过。独立模拟器保数据安装后，真实三次冷启动
 39→46→39与触屏开/关保存通过，最终24项设置中角色开关关闭、旧23值保持，
 新版Main/所选native保存哈希与具名备份一致；游戏已停止。自然角色最终缩放、对象池、换岛/读档、手机与联机仍待验。
-详情见 [本批记录](../docs/project-harness/tasks/issue-210/implementation.md)。
+详情见 Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-210/implementation.md`。
 
 ## Issue #221 — 神器参数兼容（私有0.0.30）
 
 玩家公共页新增默认关闭的“神器参数增强”，保留中文样式与小浮球。首次开启需重启注册，关闭从下一次判定生效。有效离线当前世界主控范围内，法杖调用借转化上限32、神弓借范围候选20，结束按字段责任归还；Friendly不自动恢复敌对。其它神弓原生命中分支、法杖目标追加冷却保持，范围×2未移植。
 
-真实interop构建、生产wrapper57断言、9配置/产物模式及PC/Android全语义比较通过。原API35 ARM64/host同包3成功cold51→53→51、85.364s/10输入、31真实设置原30保持，最终关闭/游戏停止。工具保护失败如实保留。只证明加载/UI/配置与已选边界，真实转化/命中/容量32/owner层级、读档换岛池重建、手机/多人及长期待验。详见docs/project-harness/tasks/issue-221/implementation.md。
+真实interop构建、生产wrapper57断言、9配置/产物模式及PC/Android全语义比较通过。原API35 ARM64/host同包3成功cold51→53→51、85.364s/10输入、31真实设置原30保持，最终关闭/游戏停止。工具保护失败如实保留。只证明加载/UI/配置与已选边界，真实转化/命中/容量32/owner层级、读档换岛池重建、手机/多人及长期待验。详见 Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-221/implementation.md`。
 
 PR229发布后仅进展文档追加段冲突；已保留主线与Android两端原文并同步 release/v9.5.13 100c181。上游8份PC火枪兵变化不在Android66输入中，本批17已审源SHA保持。最新主线全量PC双构建0W0E、候选与精确主线基线1356类型/7141方法/37资源语义MATCH，允许差异0；前文1318/6934是恢复初始基线结果。无需更换Android包或重复冷启动。
 
 
 ## Issue #230 — 公共存档 namespace 编译兼容
 
-两个共享存档源在 ANDROID 分支直接导入真实 `Il2CppCoatsink.Common`，PC 原导入保持。默认全量诊断22条声明错误消除20条，剩Hook/INativeDetour2项平台边界；仅诊断opt-in桌面metadata后进入body阶段，仍有96条错误（76配置引用/37成员、1弩手身份缺口、19混合metadata歧义）。这不是全功能编译通过或玩法验收。现有Android66输入没有加入这两个文件，SDK10产品构建0W0E，0.0.30装机成果保持，未新启保存hooks或重打包安装。详情见[本批记录](../docs/project-harness/tasks/issue-230/implementation.md)。
+两个共享存档源在 ANDROID 分支直接导入真实 `Il2CppCoatsink.Common`，PC 原导入保持。默认全量诊断22条声明错误消除20条，剩Hook/INativeDetour2项平台边界；仅诊断opt-in桌面metadata后进入body阶段，仍有96条错误（76配置引用/37成员、1弩手身份缺口、19混合metadata歧义）。这不是全功能编译通过或玩法验收。现有Android66输入没有加入这两个文件，SDK10产品构建0W0E，0.0.30装机成果保持，未新启保存hooks或重打包安装。详情见 Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-230/implementation.md`。
 
 
 ## Issue #262 — 经济与九类自动补货（源码候选）
 
-世界页增加经济子页，沿用PC中文/公共样式、小浮球与触屏滚动；九类开关默认关闭、目标15，数量±1且范围1..200。共享银行、八助手、对象池及保存入口直接复用PC源，不是Android重写。当前58项配置、133 owner/141关联、206 Compile / 176真实net6引用 / 25资源；原106顺序保持，银行ID/装载/世界确认复用原Msk五桥。实际D/R各1504 Adapter、oldcfg661与载入边界821通过，尚未装机或验证原生扣款/保存/读档/池重建。详见[本批验证](../docs/project-harness/tasks/issue-262/verification.md)。
+世界页增加经济子页，沿用PC中文/公共样式、小浮球与触屏滚动；九类开关默认关闭、目标15，数量±1且范围1..200。共享银行、八助手、对象池及保存入口直接复用PC源，不是Android重写。当前58项配置、133 owner/141关联、206 Compile / 176真实net6引用 / 25资源；原106顺序保持，银行ID/装载/世界确认复用原Msk五桥。实际D/R各1504 Adapter、oldcfg661与载入边界821通过，尚未装机或验证原生扣款/保存/读档/池重建。详见 Git 历史归档基线 `2093acc4` 的 `docs/project-harness/tasks/issue-262/verification.md`。

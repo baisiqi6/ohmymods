@@ -3,7 +3,8 @@ using System.IO;
 using System.Text.Json.Nodes;
 using KingdomEnhancedMod;
 
-var path=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../docs/project-harness/tasks/hero-save-restore-20260915/receipts/latest-current-island.json"));
+var path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
+    "../../../../hero-save-recovery/fixtures/hero-save-restore-20260915/latest-current-island.json"));
 var text=File.ReadAllText(path);
 var original=JsonNode.Parse(text);
 const string scope="fixture-scope";
