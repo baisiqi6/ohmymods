@@ -121,8 +121,8 @@ namespace KingdomEnhancedMod
         /// </summary>
         internal static bool IsSelfGeneratedNode(string name)
             // Keep the node names as literals so the standalone planner has no Unity dependency.
-            => name == "KEM_MapResourceIcons" || name == "KEM_MapIconSources" ||
-                name == "KEM_MapOverviewLandmark" || name == "KEM_MapOverviewSeaDecor";
+            => name is "KEM_MapResourceIcons" or "KEM_MapResourceIcons_page" or "KEM_DetailPager"
+                or "KEM_MapIconSources" or "KEM_MapOverviewLandmark" or "KEM_MapOverviewSeaDecor";
 
         private static bool Contains(string value, string token)
             => !string.IsNullOrEmpty(value) && value.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0;

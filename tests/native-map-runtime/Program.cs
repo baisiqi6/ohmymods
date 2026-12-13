@@ -92,6 +92,7 @@ namespace RuntimeProbe
                 ScenarioS13NativePassthrough();
                 ScenarioS14ReturnBoundaries();
                 ScenarioS15ExtensionBoundary();
+                ScenarioS16DeferredAwakeReopen();
                 if (_factsPath != null) ScenarioFacts();
             }
             catch (Exception e)
@@ -1902,6 +1903,111 @@ namespace RuntimeProbe
                     "S15/current-source-identity types=" + string.Join(",", seen));
                 Check(ExtensionBannerWithoutResourceIcons(f), "S15/current-banner-bound");
                 f.Greek.OnDisable();
+            }
+        }
+
+        private static void ScenarioS16DeferredAwakeReopen()
+        {
+            Console.WriteLine("== S16 deferred Land 11 Awake and reopen ==");
+            int[] types = { 21, 22, 23, 24, 25, 26, 13, 14, 15 };
+            Fixture f = BuildWorld(withExtension: true, steedCount: types.Length, types: types);
+            f.Campaign.CurrentLand = 13;
+            UILand detail = f.Greek.lands[10];
+            var detailRect = detail.GetComponent<RectTransform>();
+            detail.gameObject.SetActive(false);
+
+            UIMapIcon AddStaticIcon(string name, Transform parent)
+            {
+                var node = new GameObject(name);
+                node.transform.SetParent(parent, false);
+                return node.AddComponent<UIMapIcon>();
+            }
+
+            var original = AddStaticIcon("Native static icon", detailRect);
+            var bespoke = new GameObject("Bespoke");
+            bespoke.transform.SetParent(detailRect, false);
+            var extensionBespoke = AddStaticIcon("Template-specific icon", bespoke.transform);
+            UILand nativeDetail = new GameObject("Native detail").AddComponent<UILand>();
+            var nativeBespoke = new GameObject("Bespoke");
+            nativeBespoke.transform.SetParent(nativeDetail.transform, false);
+            var nativeIcon = AddStaticIcon("Native bespoke icon", nativeBespoke.transform);
+            nativeDetail.Awake();
+            Check(ReferenceEquals(nativeDetail._mapIcons, nativeDetail.NativeAwakeMapIcons)
+                && nativeDetail._mapIcons.Length == 1 && nativeDetail._mapIcons[0] == nativeIcon,
+                "S16/clean-native-cache-retains-array-and-bespoke");
+
+            GameObject previousHolder = null;
+            GameObject page = null;
+            Il2CppReferenceArray<UIMapIcon> awakeCache = null;
+            for (int open = 1; open <= 3; open++)
+            {
+                f.Greek._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingWorld;
+                Tick(f, 2);
+                UpdateDetails(f);
+                RectTransform holder = CollectHolder(detailRect, types.Length);
+                Check(holder != null && !ReferenceEquals(holder.gameObject, previousHolder),
+                    $"S16/open-{open}-builds-fresh-nine-icon-holder");
+                if (holder == null) break;
+
+                if (open == 1)
+                {
+                    Check(detail._mapIcons == null && !detail.gameObject.activeInHierarchy,
+                        "S16/first-open-attaches-resources-before-awake");
+                    page = new GameObject("KEM_MapResourceIcons_page");
+                    page.transform.SetParent(detailRect, false);
+                    var pageIcon = AddStaticIcon("Page resource icon", page.transform);
+
+                    f.Greek._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingSingleIsland;
+                    f.Greek.focusedLand = 10;
+                    detail.gameObject.SetActive(true);
+                    detail.Awake();
+                    awakeCache = detail._mapIcons;
+
+                    var captured = detail.NativeAwakeMapIcons;
+                    bool capturedPage = false, capturedBespoke = false;
+                    int capturedResources = 0;
+                    for (int i = 0; i < captured.Length; i++)
+                    {
+                        var icon = captured[i];
+                        capturedPage |= icon == pageIcon;
+                        capturedBespoke |= icon == extensionBespoke;
+                        if (icon.transform.parent == holder) capturedResources++;
+                    }
+                    Check(capturedResources == 9 && capturedPage && capturedBespoke,
+                        "S16/native-awake-captures-nine-resources-page-and-bespoke-before-postfix");
+                    Check(detail._dynamicMapIcons.Length == 3, "S16/awake-preserves-native-dynamic-slots");
+                }
+                else
+                {
+                    f.Greek._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingSingleIsland;
+                    f.Greek.focusedLand = 10;
+                    detail.gameObject.SetActive(true);
+                }
+
+                int beforeNativeUpdate = original.UpdateIconCalls;
+                detail.UpdateLand(f.Current, 10);
+                Check(ReferenceEquals(detail._mapIcons, awakeCache)
+                    && detail._mapIcons.Length == 1 && detail._mapIcons[0] == original
+                    && original.UpdateIconCalls == beforeNativeUpdate + 1 && original.gameObject.activeInHierarchy,
+                    $"S16/open-{open}-updates-only-the-original-static-icon");
+                var actualTypes = new List<int>();
+                foreach (var icon in CollectIcons(detailRect, types.Length))
+                {
+                    if (icon.gameObject.activeInHierarchy && icon.GetComponent<UIMapIcon>() != null)
+                        actualTypes.Add(ParseIconType(icon.gameObject.name));
+                }
+                actualTypes.Sort();
+                int[] expectedTypes = (int[])types.Clone();
+                Array.Sort(expectedTypes);
+                Check(string.Join(",", actualTypes) == string.Join(",", expectedTypes),
+                    $"S16/open-{open}-shows-all-nine-silhouettes");
+
+                previousHolder = holder.gameObject;
+                f.Greek.OnDisable();
+                if (open == 1) UnityEngine.Object.Destroy(page);
+                Check(previousHolder.Destroyed && !previousHolder.activeSelf && holder.parent == null,
+                    $"S16/close-{open}-deactivates-detaches-and-destroys-the-holder");
+                detail.gameObject.SetActive(false);
             }
         }
 

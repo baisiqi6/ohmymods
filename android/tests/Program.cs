@@ -3437,6 +3437,7 @@ internal static class ArtifactChecks
             ("MountIslandGemRewards+PreparePatch", 1, false),
             ("MountIslandGemRewards+SpillPatch", 1, false),
             ("MapMountIcons_UpdateLand_Patch", 1, false),
+            ("MapMountIcons_LandAwake_Patch", 1, false),
             ("MapMountIcons_ClusterEnable_Patch", 1, false),
             ("MapMountIcons_MenuDisable_Patch", 1, false),
             ("MapMountIcons_MenuTick_Patch", 1, false),
@@ -4032,7 +4033,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 383 : 372;
+        int expectedOwnerCount = hasLurkerHooks ? 384 : 373;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -4213,6 +4214,13 @@ internal static class ArtifactChecks
         CheckCall(greece, "ComputeFallback", quotaPolicy, "ComputeLand11FallbackHermits");
 
         var map = FindType(reader, mod, "MapMountIcons");
+        var mapAwake = FindType(reader, mod, "MapMountIcons_LandAwake_Patch");
+        Checks.Check(!mapAwake.IsNil && HasClassHarmonyPatchTarget(reader, reader.GetTypeDefinition(mapAwake), "UILand", "Awake"),
+            "map cache filter targets native UILand.Awake");
+        CheckCall(mapAwake, "Postfix", map, "OnLandAwake");
+        Checks.Check(!norse.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(norse))
+            .Contains("UnityEngine.Transform::InverseTransformVector"),
+            "Norse cabin bounds avoid the stripped Transform.InverseTransformVector ICall");
         foreach (var (owner, cleanup, property, handler) in new[]
         {
             (greece, "ClearForDeinitialize", "CollectLand11HermitTypeIds", "CollectLand11HermitTypeIds"),

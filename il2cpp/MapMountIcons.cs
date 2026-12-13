@@ -430,6 +430,45 @@ namespace KingdomEnhancedMod
 
         // ------------------------------------------------------------------ entry
 
+        internal static void OnLandAwake(UILand land)
+        {
+            if (land == null) return;
+            var icons = land._mapIcons;
+            if (icons == null || icons.Length == 0) return;
+
+            // Inactive details can Awake after Rebuild has attached our transient icons.
+            Transform root = land.transform;
+            bool excludeBespoke = ExtensionIslandMap.TryGetPhysicalLandIndex(land, out _);
+            int count = 0;
+            for (int i = 0; i < icons.Length; i++)
+            {
+                if (!IsExcludedFromStaticIconCache(icons[i], root, excludeBespoke)) count++;
+            }
+            if (count == icons.Length) return;
+
+            var filtered = new Il2CppReferenceArray<UIMapIcon>(count);
+            int next = 0;
+            for (int i = 0; i < icons.Length; i++)
+            {
+                UIMapIcon icon = icons[i];
+                if (!IsExcludedFromStaticIconCache(icon, root, excludeBespoke)) filtered[next++] = icon;
+            }
+            land._mapIcons = filtered;
+        }
+
+        internal static bool IsExcludedFromStaticIconCache(UIMapIcon icon, Transform root, bool excludeBespoke)
+        {
+            if (icon == null) return true;
+            Transform cursor = icon.transform;
+            for (int depth = 0; cursor != null && cursor != root && depth < 32; depth++, cursor = cursor.parent)
+            {
+                string name = cursor.name;
+                if (ExtensionIslandMapPlan.IsSelfGeneratedNode(name) || (excludeBespoke && name == "Bespoke"))
+                    return true;
+            }
+            return false;
+        }
+
         /// <summary>UILand.UpdateLand postfix：仅处理确切属于 Greek 菜单两套 land 的实例。</summary>
         internal static void OnLandUpdated(UILand land, int landIndex, CampaignSaveData.ReignInfo reign)
         {
@@ -6543,6 +6582,8 @@ namespace KingdomEnhancedMod
         private static void DestroyQuiet(GameObject go)
         {
             if (go == null) return;
+            try { go.SetActive(false); } catch (Exception) { }
+            try { go.transform.SetParent(null, false); } catch (Exception) { }
             try { UnityEngine.Object.Destroy(go); } catch (Exception) { }
         }
 
@@ -6550,11 +6591,7 @@ namespace KingdomEnhancedMod
         {
             DestroyDetailPagerFor(view);   // 只清本 view 绑定的 detail pager；overview 刷新不影响 detail 页
             if (view == null) return;
-            try
-            {
-                if (view.Holder != null) UnityEngine.Object.Destroy(view.Holder);
-            }
-            catch (Exception) { }
+            DestroyQuiet(view.Holder);
             view.Holder = null;
             view.Fingerprint = int.MinValue;
             view.Icons.Clear();
@@ -6609,6 +6646,16 @@ namespace KingdomEnhancedMod
                 try { KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[MapIcons] " + message); }
                 catch (Exception) { }
             }
+        }
+    }
+
+    [HarmonyPatch(typeof(UILand), "Awake")]
+    internal static class MapMountIcons_LandAwake_Patch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(UILand __instance)
+        {
+            MapMountIcons.OnLandAwake(__instance);
         }
     }
 
