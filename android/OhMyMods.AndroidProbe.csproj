@@ -279,7 +279,10 @@
     <Compile Include="../il2cpp/Patch_MusketeerBoardingPolicy.cs" Link="Shared/Patch_MusketeerBoardingPolicy.cs" />
     <Compile Include="../il2cpp/PatchRoles_Holder.cs" Link="Shared/PatchRoles_Holder.cs" />
     <Compile Include="../il2cpp/PatchEconomy_Shops.cs" Link="Shared/PatchEconomy_Shops.cs" />
-    <Compile Include="../il2cpp/PatchRoles_Berserker.cs" Link="Shared/PatchRoles_Berserker.cs" />
+    <Compile Include="../il2cpp/NorseBerserkerCabinPlacement.cs" Link="Shared/NorseBerserkerCabinPlacement.cs" />
+    <Compile Include="../il2cpp/NorseBerserkerHermitState.cs" Link="Shared/NorseBerserkerHermitState.cs" />
+    <Compile Include="../il2cpp/NorseBerserkerHermitPersistence.cs" Link="Shared/NorseBerserkerHermitPersistence.cs" />
+    <Compile Include="../il2cpp/PatchRoles_NorseBerserkerHermit.cs" Link="Shared/PatchRoles_NorseBerserkerHermit.cs" />
     <Compile Include="../il2cpp/PatchRoles_Character.cs" Link="Shared/PatchRoles_Character.cs" />
     <Compile Include="../il2cpp/PatchRoles_Knight.cs" Link="Shared/PatchRoles_Knight.cs" />
     <Compile Include="../il2cpp/PatchRoles_World.cs" Link="Shared/PatchRoles_World.cs" />
