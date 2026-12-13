@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using BepInEx.Configuration;
 using KingdomEnhancedMod;
 
@@ -61,6 +62,34 @@ internal static class CfgMigrationTests
                 Equal(autoSave ? saves : 0, config.SaveCalls, $"save count for {raw}");
                 Equal(autoSave ? expected : raw, (float)persisted[key], $"persisted multiplier for {raw}");
             }
+        }
+    }
+
+    internal static void LegacyInfiniteMoneyMigration()
+    {
+        var config = new ConfigFile(new Dictionary<(string, string), object>
+        {
+            [("Economy", "InfiniteMoney")] = true
+        });
+        Wallet.InfiniteMoney = true;
+        ModConfig.Init(config);
+        Equal(false, Wallet.InfiniteMoney, "PC clears the legacy wallet flag");
+        Equal(false, ModConfig.BottomlessPurseEnabled.Value, "bottomless purse defaults off");
+
+        var directory = Directory.CreateTempSubdirectory("legacy-world-profiles-");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "world-profiles.v1.json");
+            File.WriteAllText(path, """{"version":1,"profiles":{"greece":{"InfiniteMoney":true}}}""");
+            var store = new WorldConfigProfileStore(path);
+            var profile = store.GetOrCreate(5, out bool created);
+            Equal(false, created, "legacy profile loads from disk");
+            Equal(true, profile.InfiniteMoney, "legacy JSON flag is still deserialized");
+            Equal(false, Wallet.InfiniteMoney, "reading the profile leaves the PC wallet flag off");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
         }
     }
 

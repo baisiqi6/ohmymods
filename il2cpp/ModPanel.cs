@@ -230,6 +230,10 @@ public class ModPanel : MonoBehaviour
 
     private void OnDestroy()
     {
+#if IL2CPP && !ANDROID && BIE
+        PatchEconomy_BottomlessPurse.RestoreOnShutdown();
+        PatchEconomy_PurseCounter.Destroy();
+#endif
 #if BIE && !ANDROID
         HudUguiOverlay.Destroy();
 #endif
@@ -284,6 +288,9 @@ public class ModPanel : MonoBehaviour
         }
         catch { }
         DeadlandsFollowerCapture.SampleLate(IsShown);   // issue-79 临时只读录制（非 Armed/Recording 时只布尔早退）
+#if IL2CPP && !ANDROID && BIE
+        PatchEconomy_PurseCounter.TickLate();
+#endif
 #if !ANDROID && BIE
         PatchDiag_FrameWatch.FlushMoverCensusIfReady();
 #endif
@@ -305,6 +312,9 @@ public class ModPanel : MonoBehaviour
 #endif
 #if BIE && !ANDROID
             HudUguiOverlay.TryCaptureSkinFont();
+#if IL2CPP
+            PatchEconomy_PurseCounter.TryCaptureFont();
+#endif
             if (!HudUguiOverlay.IsActive)
 #endif
             {
@@ -532,9 +542,9 @@ public class ModPanel : MonoBehaviour
                 Toggle(ref y, width, "启用增强 Mod", ModConfig.Enabled, "关闭玩法修改；面板本身与自动暂停不受此开关影响。");
 #if IL2CPP && !ANDROID && BIE && KTC_GAME_250
                 Toggle(ref y, width, "物理多线程加速", ModConfig.Physics2DMultithreadingEnabled,
-                    "Windows 2.5.x · 开启 Box2D 多线程物理与碰撞优化（大幅提升后期与夜战帧率）；关闭即时恢复原版物理。");
+                    "Windows 2.5.x · 开启 Box2D 多线程物理优化（大幅提升后期与夜战帧率）；关闭即时恢复原版物理。");
 #endif
-                Toggle(ref y, width, "无限金币", ModConfig.InfiniteMoney, "立即生效 · 君主支付不再消耗金币。");
+                Toggle(ref y, width, "钱袋无底洞", ModConfig.BottomlessPurseEnabled, "所有世界 · 取消袋内金币/宝石自碰撞，重叠沉底不顶满溢币并降低物理开销；关闭即时恢复原版堆叠。");
                 IntegerSlider(ref y, width, "原生宝石箱加成", ModConfig.NativeGemChestBonus,
                     0, ModConfig.MaxNativeGemChestBonus, "颗",
                     "所有世界：开启未开原生宝石箱时额外掉落的钻石数（0关闭）；排除希腊坐骑岛自定义箱与金币箱。");

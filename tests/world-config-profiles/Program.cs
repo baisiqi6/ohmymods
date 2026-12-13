@@ -11,6 +11,7 @@ var cases = new Action[]
     SpeedMultiplierJsonInput, SpeedMultiplierRoundTrip, SpeedMultiplierSanitization, PlayerSpeedScaling,
     PlayerSpeedNestedOverloadGuard,
     CfgMigrationTests.SpeedMultiplierMigration,
+    CfgMigrationTests.LegacyInfiniteMoneyMigration,
     FlailCooldownSanitization, ArtefactSettingsSanitization, SharedSummonProfileIsolation,
     PanelGatingAndSubtitle, FailedWriteCleansTemp
 };
