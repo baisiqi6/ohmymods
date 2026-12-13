@@ -14,4 +14,9 @@
     <!-- actual-interop/ 是独立的真实 2.4 接口编译门（有自己的合作者替身），不能进本回归工程。 -->
     <Compile Remove="actual-interop/**" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../pixel-fx/PngHeader.cs" Link="Boundary/PngHeader.cs" />
+    <Compile Include="../../il2cpp/PixelFxPlayer.cs" Link="Production/PixelFxPlayer.cs" />
+    <EmbeddedResource Include="../../il2cpp/Assets/fx_greek_fire_burst.png" LogicalName="KingdomEnhancedMod.fx_greek_fire_burst.png" />
+  </ItemGroup>
 </Project>

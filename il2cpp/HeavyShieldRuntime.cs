@@ -758,6 +758,7 @@ internal static class HeavyShieldRuntime
         if (!Enabled)
 #endif
         {
+            PixelFxPlayer.ClearChannel(PixelFxChannel.Shield);
             InvalidateCarrierPreflight();
             HeavyShieldBanner.Reset();
             // A configuration switch is not proof of a new owner or an ended life.
@@ -769,6 +770,7 @@ internal static class HeavyShieldRuntime
         }
         if (!HeavyShieldIdentity.TryGetCampaign(out var campaign))
         {
+            PixelFxPlayer.ClearChannel(PixelFxChannel.Shield);
             foreach (var e in Scratch)
                 if (!HasNativeSourceLife(e.Carrier, e.Career.Life, false))
                 { e.Attached = false; HeavyShieldActorVisuals.Suspend(e.Carrier, e.Career.Life); }
@@ -776,7 +778,11 @@ internal static class HeavyShieldRuntime
         }
 #if BIE && IL2CPP && !ANDROID
         long world = FrameWorldContext.Layer?.Pointer.ToInt64() ?? 0;
-        if (world == 0) return;
+        if (world == 0)
+        {
+            PixelFxPlayer.ClearChannel(PixelFxChannel.Shield);
+            return;
+        }
 #else
         long world = Managers.Inst.world.gameLayer.Pointer.ToInt64();
 #endif
@@ -786,6 +792,7 @@ internal static class HeavyShieldRuntime
         {
             // ReplaceIslandSession installs a new authority object even for same-world
             // reloads with unchanged campaign generation. Old work cannot span that owner.
+            PixelFxPlayer.ClearChannel(PixelFxChannel.Shield);
             InvalidateCarrierPreflight();
             HeavyShieldRepair.Reset();
             foreach (var old in Scratch)
@@ -799,6 +806,16 @@ internal static class HeavyShieldRuntime
             // Banner owns its own context: Activate may already have captured this new
             // context before our first Tick, so resetting it here would lose that request.
         }
+        if (advancing)
+        {
+#if IL2CPP && !ANDROID
+            PixelFxPlayer.TickChannel(PixelFxChannel.Shield, Il2CppFastRead.DeltaTime());
+#else
+            PixelFxPlayer.TickChannel(PixelFxChannel.Shield, Time.deltaTime);
+#endif
+        }
+        else PixelFxPlayer.ClearChannel(PixelFxChannel.Shield);
+
         for (int i = 0; i < Scratch.Count; i++)
         {
             var e = Scratch[i];
@@ -998,7 +1015,17 @@ internal static class HeavyShieldRuntime
         if (action == HeavyShieldAction.Bash)
         {
             Move(e, x, 0f);
-            if (elapsed >= HeavyShieldLeapBash.ImpactAtSeconds && e.Policy.TryClaimBashImpact()) BashImpact(e);
+            if (elapsed >= HeavyShieldLeapBash.ImpactAtSeconds && e.Policy.TryClaimBashImpact())
+            {
+                try
+                {
+                    var own = HeavyShieldActorVisuals.GetOwnedRenderer(e.Carrier, e.Career.Life);
+                    HeavyShieldBlockFx.PlayBashWave(own != null ? own : e.Carrier._spriteRenderer,
+                        Position(e.Carrier), e.Facing);
+                }
+                catch { }
+                BashImpact(e);
+            }
             return;
         }
         if (e.Policy.BashActive) e.Policy.EndBash();

@@ -11,7 +11,7 @@ namespace KingdomEnhancedMod
         {
             ReadCalls++;
             if (texture == null) throw new System.InvalidOperationException("texture required");
-            return texture.GetPixels32();
+            return texture.ReadOwnedPixels();
         }
     }
 }

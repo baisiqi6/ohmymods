@@ -12,4 +12,9 @@
     <Compile Include="$(ProductionSource)" Link="Production/PatchArcher_Impact.cs" />
     <Compile Include="../archer-impact/Stubs.cs" Link="Stubs.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../pixel-fx/PngHeader.cs" Link="Boundary/PngHeader.cs" />
+    <Compile Include="../../il2cpp/PixelFxPlayer.cs" Link="Production/PixelFxPlayer.cs" />
+    <EmbeddedResource Include="../../il2cpp/Assets/fx_greek_fire_burst.png" LogicalName="KingdomEnhancedMod.fx_greek_fire_burst.png" />
+  </ItemGroup>
 </Project>

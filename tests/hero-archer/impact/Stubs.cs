@@ -316,7 +316,11 @@ namespace UnityEngine
     {
         public static int CreatedCount, SetPixelCalls, ApplyCalls;
         public static bool ThrowOnSetPixel, ThrowOnApply;
-        public readonly int width, height;
+        public int width, height, anisoLevel;
+        public TextureWrapMode wrapMode;
+        internal Color32[] Pixels;
+        public Color32[] GetPixels32() => Pixels;
+        public Texture2D(int width, int height, TextureFormat format, bool mipChain) : this(width, height) { }
         public Color LastPixel = Color.white;
         public Vector2 LastPixelCoord = new(-1f, -1f);
         public bool Applied;
@@ -474,7 +478,59 @@ namespace UnityEngine
         public static bool ThrowOnMeshWrite;
     }
 
-    public class SpriteRenderer : Renderer { }
+    public enum TextureFormat { RGBA32 }
+    public enum TextureWrapMode { Clamp }
+    public enum SpriteMeshType { FullRect }
+    public struct Color32 { public byte r, g, b, a; }
+    public struct Rect
+    {
+        public float x, y, width, height;
+        public Rect(float x, float y, float width, float height)
+        { this.x = x; this.y = y; this.width = width; this.height = height; }
+    }
+
+    public static class ImageConversion
+    {
+        public static bool LoadImage(Texture2D texture, byte[] bytes, bool markNonReadable)
+        {
+            if (!PixelFxTests.PngHeader.TryReadDimensions(bytes, out int width, out int height)) return false;
+            texture.width = width;
+            texture.height = height;
+            texture.Pixels = new Color32[width * height];
+            texture.Pixels[0].a = 255;
+            return true;
+        }
+    }
+
+    public class Sprite : Object
+    {
+        public Rect rect;
+        public Texture2D texture;
+        public float pixelsPerUnit;
+        public Vector2 pivot;
+
+        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot, float ppu, uint extrude, SpriteMeshType kind)
+            => new Sprite { texture = texture, rect = rect, pixelsPerUnit = ppu,
+                pivot = new Vector2(rect.width * pivot.x, rect.height * pivot.y) };
+    }
+
+    public class SpriteRenderer : Renderer
+    {
+        public static bool ThrowOnSpriteWrite;
+        private Sprite current;
+        public Sprite sprite
+        {
+            get => current;
+            set
+            {
+                if (ThrowOnSpriteWrite && gameObject.name == "KEM_PixelFx")
+                    throw new System.InvalidOperationException("injected sprite write failure");
+                current = value;
+            }
+        }
+        public bool flipX;
+        public Color color;
+    }
 
     public class TrailRenderer : Renderer { public float time = .2f; }
 
@@ -584,10 +640,30 @@ namespace KingdomEnhancedMod
             return Eligible;
         }
         internal static bool IsEligibleArrow(Arrow arrow) => Eligible;
+        internal static int EndCalls, AbortCalls, PendingHits;
+        internal static bool RefuseCommit;
         internal struct HitTicket { internal bool Valid; }
-        internal static HitTicket BeginHit(Arrow arrow, UnityEngine.GameObject target) => new() { Valid = Eligible };
-        internal static bool EndHit(Arrow arrow, HitTicket ticket) => ticket.Valid && arrow != null && arrow._hasHit;
-        internal static void AbortHit(Arrow arrow, HitTicket ticket) { }
+        internal static void ResetHitBoundary()
+        {
+            EndCalls = AbortCalls = PendingHits = 0;
+            RefuseCommit = false;
+        }
+        internal static HitTicket BeginHit(Arrow arrow, UnityEngine.GameObject target)
+        {
+            bool valid = Eligible && arrow != null && !arrow._hasHit;
+            if (valid) PendingHits++;
+            return new HitTicket { Valid = valid };
+        }
+        internal static bool EndHit(Arrow arrow, HitTicket ticket)
+        {
+            EndCalls++;
+            return ticket.Valid && arrow != null && arrow._hasHit && !RefuseCommit;
+        }
+        internal static void AbortHit(Arrow arrow, HitTicket ticket)
+        {
+            AbortCalls++;
+            if (ticket.Valid) PendingHits--;
+        }
     }
     public static class ModConfig
     {

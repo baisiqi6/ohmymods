@@ -29,10 +29,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../../../il2cpp/AndroidUnityCompat.cs" Link="Production/AndroidUnityCompat.cs" />
     <Compile Include="../../../il2cpp/CombatDamage.cs" Link="Production/CombatDamage.cs" />
     <Compile Include="../../../il2cpp/MusketeerAnimation.cs" Link="Production/MusketeerAnimation.cs" />
     <Compile Include="../../../il2cpp/MusketeerCombat.cs" Link="Production/MusketeerCombat.cs" />
     <Compile Include="../../../il2cpp/MusketeerRuntime.cs" Link="Production/MusketeerRuntime.cs" />
+    <Compile Include="../../../il2cpp/MusketeerGunVisuals.cs" Link="Production/MusketeerGunVisuals.cs" />
     <Compile Include="../../../il2cpp/MusketeerVisuals.cs" Link="Production/MusketeerVisuals.cs" />
     <Compile Include="../../../il2cpp/CharacterLeisureClock.cs" Link="Production/CharacterLeisureClock.cs" />
     <Compile Include="../../../il2cpp/CharacterLeisureAtlas.cs" Link="Production/CharacterLeisureAtlas.cs" />
@@ -77,4 +79,9 @@
     </Reference>
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../../../il2cpp/PixelFxPlayer.cs" Link="Production/PixelFxPlayer.cs" />
+    <EmbeddedResource Include="../../../il2cpp/Assets/fx_musket_muzzle.png" LogicalName="KingdomEnhancedMod.fx_musket_muzzle.png" />
+    <EmbeddedResource Include="../../../il2cpp/Assets/fx_musket_hit.png" LogicalName="KingdomEnhancedMod.fx_musket_hit.png" />
+  </ItemGroup>
 </Project>

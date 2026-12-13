@@ -1,5 +1,5 @@
 // Focused regression for BankAssistantTeleportVisuals against the real shared teleport FX.
-// Scope: presentation state machine only (two-ended stripes, reveal window, hard invalidation,
+// Scope: presentation state machine only (two-ended strips, reveal window, hard invalidation,
 // repeat/jump churn, pool-recycle forget, fail-open paths, pause freeze). Wiring through the
 // coordinator lives in tests/greek-bank-assistants-scope.
 using System;
@@ -50,175 +50,90 @@ static class Program
         return actor;
     }
 
-    /// <summary>Cleans presentation slots and drains the shared FX pool without calling Clear.</summary>
     static void ResetWorld()
     {
         for (int i = 0; i < 9; i++) BankAssistantTeleportVisuals.EndSlot(i);
-        int guard = 0;
-        while (CoinCourierTeleportFx.ActiveCount > 0 && guard++ < 16)
-            CoinCourierTeleportFx.TickForFrame(1f, 900000 + guard);
+        PixelFxPlayer.ResetForTests();
+        GameObject.All.Clear();
+        GameObject.PixelFxRendererAdds = GameObject.FailPixelFxRendererAddAt = 0;
         Time.time = 0f;
         Time.deltaTime = 0.02f;
         Time.frameCount++;
         NetworkBigBoss.IsOnline = false;
-        LineRenderer.FailSetPosition = false;
-        foreach (var item in GameObject.All) item.ForceNull = false;
         KingdomEnhancedPlugin.Instance = new KingdomEnhancedPlugin();
     }
 
-    static List<LineRenderer> ActiveDashes()
-        => GameObject.All
-            .Where(g => g.name.StartsWith("KEM_CoinCourierTeleportDash", StringComparison.Ordinal)
-                && g.activeInHierarchy)
-            .SelectMany(g => g.Components.OfType<LineRenderer>())
-            .ToList();
+    static SpriteRenderer[] ActiveEffects() => GameObject.All
+        .Where(g => g.name == "KEM_PixelFx" && g.activeInHierarchy)
+        .Select(g => g.GetComponent<SpriteRenderer>())
+        .Where(r => r != null && r.enabled).ToArray();
 
-    static Vector3 DashCenter(LineRenderer line)
-        => new Vector3(
-            (line.Positions[0].x + line.Positions[3].x) / 2f,
-            (line.Positions[0].y + line.Positions[3].y) / 2f,
-            0f);
-
-    /// <summary>真实宽度契约：widthCurve 两中键峰值 × widthMultiplier（生产曲线只建一次）。</summary>
-    static float PeakWidth(LineRenderer line)
+    static void CheckProductionReveal(int fps)
     {
-        var keys = line.widthCurve.keys;
-        return Math.Max(keys[1].value, keys[2].value) * line.widthMultiplier;
+        float dt = 1f / fps;
+        int spawnFrame = Time.frameCount;
+        var actor = NewActor("assistant");
+        var renderer = actor.AddComponent<SpriteRenderer>();
+        Assert(BankAssistantTeleportVisuals.NotifyTeleport(0, actor, Vector3.zero, Vector3.one), "started");
+        var effects = ActiveEffects();
+        Eq(2, effects.Length, "both assistant endpoints started");
+
+        CoinCourierTeleportFx.Tick(dt);
+        Assert(!renderer.enabled && effects.All(effect => effect.sprite.rect.x == 0f), "spawn frame is hidden with F0 effects");
+        while (Time.time < BankAssistantTeleportVisuals.RevealDelaySeconds)
+        {
+            Time.time = (++Time.frameCount - spawnFrame) * dt;
+            BankAssistantTeleportVisuals.ValidateSlot(0, actor, false, false, true);
+            CoinCourierTeleportFx.Tick(dt);
+            if (Time.time < BankAssistantTeleportVisuals.RevealDelaySeconds)
+                Assert(!renderer.enabled, "assistant stays hidden until the reveal frame");
+        }
+
+        Assert(renderer.enabled && !BankAssistantTeleportVisuals.IsWaiting(0), "assistant revealed on the first eligible frame");
+        Assert(effects.All(effect => effect.enabled && effect.sprite.rect.x == 88f), "both strips show F2 on the reveal frame");
     }
 
     static int Main()
     {
-        Test("one jump plays a stripe group at each end with the actor's sorting and scale", () =>
+        Test("native and atlas assistants play one authored strip per endpoint at the actor's reveal", () =>
         {
-            var actor = NewActor("assistant");
-            var renderer = actor.AddComponent<SpriteRenderer>();
-            renderer.sortingLayerID = 7;
-            renderer.sortingOrder = 42;
-            var from = new Vector3(2f, 0.5f, 0f);
-            var to = new Vector3(7f, 0.5f, 0f);
-
-            Assert(BankAssistantTeleportVisuals.NotifyTeleport(0, actor, from, to), "presentation started");
-            Eq(2, CoinCourierTeleportFx.ActiveCount, "two effect groups");
-            var dashes = ActiveDashes();
-            Eq(32, dashes.Count, "sixteen dashes per end");
-            Eq(16, dashes.Count(d => Math.Abs(DashCenter(d).x - 2f) <= 0.12f), "departure dashes at the origin");
-            Eq(16, dashes.Count(d => Math.Abs(DashCenter(d).x - 7f) <= 0.12f), "destination dashes at the target");
-            // 方向证据：同一时刻出发端（Departure）是满长起步，到达端（Arrival）还是短的入场起点。
-            float fromSpan = dashes
-                .Where(d => Math.Abs(DashCenter(d).x - 2f) <= 0.12f)
-                .Sum(d => Math.Abs(d.Positions[3].x - d.Positions[0].x));
-            float toSpan = dashes
-                .Where(d => Math.Abs(DashCenter(d).x - 7f) <= 0.12f)
-                .Sum(d => Math.Abs(d.Positions[3].x - d.Positions[0].x));
-            Assert(toSpan < fromSpan * 0.8f,
-                "the destination end starts short (arrival) while the origin plays the full-length departure");
-            Assert(dashes.All(d => DashCenter(d).y > 0.5f && DashCenter(d).y < 1.25f), "dash rows stand above the foot anchor Y");
-            Assert(dashes.All(d => d.sortingLayerID == 7 && d.sortingOrder == 42), "actor sorting passed to both ends");
-            Assert(dashes.All(d => PeakWidth(d) >= 0.012f - 0.0001f && PeakWidth(d) <= 0.026f + 0.0001f),
-                "every stripe stays inside the approved .012-.026 width band");
-            Assert(!renderer.enabled, "actor hidden during the window");
-            Assert(BankAssistantTeleportVisuals.IsWaiting(0), "waiting");
-        });
-        Test("stripes stand over the foot anchor and cover the body height", () =>
-        {
-            var actor = NewActor("assistant");
-            actor.AddComponent<SpriteRenderer>();
-            var from = new Vector3(2f, 2.3f, 0f);   // 空中脚锚：Y 不被投影落地
-            var to = new Vector3(7f, 2.3f, 0f);
-
-            Assert(BankAssistantTeleportVisuals.NotifyTeleport(0, actor, from, to), "started");
-            var dashes = ActiveDashes();
-            Eq(32, dashes.Count, "sixteen dashes per end");
-            foreach (float endX in new[] { 2f, 7f })
+            using var resource = typeof(PixelFxPlayer).Assembly.GetManifestResourceStream(
+                "KingdomEnhancedMod.fx_teleport_assistant.png");
+            using var expected = new System.IO.MemoryStream();
+            resource.CopyTo(expected);
+            var approved = expected.ToArray();
+            foreach (int slot in new[] { 0, 3, 4, 7, 8 })
             {
-                var rows = dashes
-                    .Where(d => Math.Abs(DashCenter(d).x - endX) <= 0.12f)
-                    .Select(d => DashCenter(d).y)
-                    .OrderBy(y => y)
-                    .ToList();
-                Eq(16, rows.Count, "sixteen rows over end " + endX);
-                Assert(rows[0] > 2.3f + 0.02f, "lowest row clears the foot anchor at " + endX);
-                Assert(rows[15] - rows[0] > 0.5f, "rows span the body height at " + endX);
-                Assert(rows[15] > 2.3f + 0.55f && rows[15] < 2.3f + 0.7f, "top row reaches near the fitted body top at " + endX);
-            }
-            Assert(dashes.All(d => Math.Abs(DashCenter(d).y) > 1f), "airborne rows are not projected to the ground");
-            Assert(dashes.All(d => (d.Positions[3].x - d.Positions[0].x) / 2f <= 0.32f), "stripe half-lengths stay compact");
-            Assert(dashes.All(d => d.Positions[0].z == 0f && d.Positions[3].z == 0f), "stripes keep the passed z");
-            Eq(2, CoinCourierTeleportFx.ActiveCount, "both groups still playing");
-        });
-        Test("native slots run horizontal stripes and atlas slots vertical, both ends matching", () =>
-        {
-            var cases = new (int Slot, bool Vertical)[] { (0, false), (3, false), (4, true), (7, true), (8, false) };
-            foreach (var item in cases)
-            {
-                var actor = NewActor("assistant-" + item.Slot);
-                actor.AddComponent<SpriteRenderer>();
-                var from = new Vector3(2f, 1.4f, 0f);
-                var to = new Vector3(6f, 1.4f, 0f);
-                Assert(BankAssistantTeleportVisuals.NotifyTeleport(item.Slot, actor, from, to),
-                    "slot " + item.Slot + ": started");
-
-                foreach (float endX in new[] { 2f, 6f })
+                var actor = NewActor("assistant-" + slot);
+                actor.layer = 12;
+                var renderer = actor.AddComponent<SpriteRenderer>();
+                renderer.sortingLayerID = 7;
+                renderer.sortingOrder = 42;
+                renderer.sharedMaterial = new Material();
+                var from = new Vector3(2f, 2.3f, -.7f);
+                var to = new Vector3(7f, 3.5f, .4f);
+                Assert(BankAssistantTeleportVisuals.NotifyTeleport(slot, actor, from, to), "presentation started");
+                var effects = ActiveEffects();
+                Eq(2, effects.Length, "one renderer per endpoint");
+                Assert(effects.Any(r => r.transform.position == from) && effects.Any(r => r.transform.position == to),
+                    "endpoints preserve airborne XYZ");
+                foreach (var effect in effects)
                 {
-                    // 竖纹线心是 anchor.x + x 偏移（|偏移| ≤ .29），横纹线心是 anchor.x + 轻微中心错位（|错位| ≤ .08）。
-                    var lines = ActiveDashes()
-                        .Where(d => Math.Abs(DashCenter(d).x - endX) <= (item.Vertical ? 0.31f : 0.12f))
-                        .ToList();
-                    Eq(16, lines.Count, "sixteen stripes over end " + endX + " of slot " + item.Slot);
-                    bool origin = endX < 4f;   // 2f = 出发端（Departure 满长起步），6f = 到达端（Arrival 短起步）
-                    if (item.Vertical)
-                    {
-                        Assert(lines.All(d => Math.Abs(d.Positions[3].y - d.Positions[0].y)
-                                > Math.Abs(d.Positions[3].x - d.Positions[0].x)),
-                            "slot " + item.Slot + " end " + endX + ": stripes stay vertical-dominant");
-                        Assert(lines.All(d => d.Positions[3].x > d.Positions[0].x && d.Positions[3].y > d.Positions[0].y
-                                && Math.Abs(Math.Abs(d.Positions[3].x - d.Positions[0].x)
-                                    - 0.10f * Math.Abs(d.Positions[3].y - d.Positions[0].y))
-                                    <= 1e-3f * Math.Abs(d.Positions[3].y - d.Positions[0].y) + 1e-5f),
-                            "slot " + item.Slot + " end " + endX + ": one uniform lean |dx|/|dy| = .10 (mutually parallel)");
-                        Assert(lines.All(d => d.Positions[0].x >= endX - 0.31f && d.Positions[0].x <= endX + 0.31f),
-                            "slot " + item.Slot + " end " + endX + ": stripes stay within the body width");
-                        Assert(lines.All(d => d.Positions[0].y > 1.4f),
-                            "slot " + item.Slot + " end " + endX + ": stripes start above the foot anchor");
-                        float reach = lines.Max(d => d.Positions[3].y);
-                        if (origin)
-                            Assert(reach > 1.4f + 0.6f, "slot " + item.Slot + ": departure reaches the fitted body height");
-                        else
-                            Assert(reach < 1.4f + 0.8f * 0.9f, "slot " + item.Slot + ": arrival starts short before its anchor");
-                    }
-                    else
-                    {
-                        Assert(lines.All(d => Math.Abs(d.Positions[3].x - d.Positions[0].x)
-                                > Math.Abs(d.Positions[3].y - d.Positions[0].y)),
-                            "slot " + item.Slot + " end " + endX + ": stripes stay horizontal-dominant");
-                        Assert(lines.All(d => d.Positions[3].x > d.Positions[0].x && d.Positions[3].y > d.Positions[0].y
-                                && Math.Abs(Math.Abs(d.Positions[3].y - d.Positions[0].y)
-                                    - 0.10f * Math.Abs(d.Positions[3].x - d.Positions[0].x))
-                                    <= 1e-3f * Math.Abs(d.Positions[3].x - d.Positions[0].x) + 1e-5f),
-                            "slot " + item.Slot + " end " + endX + ": one uniform rise |dy|/|dx| = .10 (mutually parallel)");
-                        Assert(lines.Max(d => d.Positions[3].y) > 1.4f + 0.6f,
-                            "slot " + item.Slot + " end " + endX + ": stripes reach the upper body");
-                    }
+                    Assert(effect.sprite.texture.PngBytes.SequenceEqual(approved), "assistant strip for both slot styles");
+                    Assert(effect.gameObject.Components.Count == 2 && effect.transform.localScale.x > 0f,
+                        "one sprite component and a positive scale");
+                    Assert(effect.sortingLayerID == 7 && effect.sortingOrder == 42 && effect.gameObject.layer == 12
+                        && ReferenceEquals(effect.sharedMaterial, renderer.sharedMaterial), "actor sort/layer/material");
+                    Eq(0f, effect.sprite.rect.x, "F0 at start");
                 }
-                // Arrival 增长到 .12 显形锚点后覆盖全身；出发端此时只剩残线（同风格两方向彼此独立）。
-                CoinCourierTeleportFx.TickForFrame(0.12f, 30000 + item.Slot);
-                var grown = ActiveDashes()
-                    .Where(d => Math.Abs(DashCenter(d).x - 6f) <= (item.Vertical ? 0.31f : 0.12f)
-                        && MathF.Max(d.startColor.a, d.endColor.a) > 0.05f)
-                    .ToList();
-                Assert(grown.Count >= 1, "slot " + item.Slot + ": arrival still visible at the anchor");
-                if (item.Vertical)
-                    Assert(grown.Max(d => d.Positions[3].y) > 1.4f + 0.6f,
-                        "slot " + item.Slot + ": arrival reaches the fitted body height at its reveal anchor");
-                else
-                    Assert(grown.Max(d => d.Positions[3].y) > 1.4f + 0.6f,
-                        "slot " + item.Slot + ": arrival reaches the upper body at its reveal anchor");
-                Assert(BankAssistantTeleportVisuals.IsWaiting(item.Slot), "slot " + item.Slot + ": hidden window open");
-                BankAssistantTeleportVisuals.EndSlot(item.Slot);
+                Assert(!renderer.enabled && BankAssistantTeleportVisuals.IsWaiting(slot), "actor waits during the window");
+                CoinCourierTeleportFx.TickForFrame(.12f, ++Time.frameCount);
+                Assert(effects.All(r => r.sprite.rect.x == 88f), "F2 at .12 seconds");
+                BankAssistantTeleportVisuals.EndSlot(slot);
+                Assert(renderer.enabled && ActiveEffects().Length == 0, "end restores actor and cancels both handles");
             }
-            Eq(0, CoinCourierTeleportFx.ActiveCount, "all pinned pairs released");
         });
-        Test("the actor is hidden for the reveal window and the stripes keep fading through it", () =>
+        Test("the actor is hidden for the reveal window and the strips keep fading through it", () =>
         {
             var actor = NewActor("assistant");
             var renderer = actor.AddComponent<SpriteRenderer>();
@@ -234,7 +149,7 @@ static class Program
             Assert(renderer.enabled, "revealed at the deadline");
             Assert(!BankAssistantTeleportVisuals.IsWaiting(0), "wait released");
             Assert(BankAssistantTeleportVisuals.NeedsValidation(0), "revealed slot still owns its handles");
-            Eq(2, CoinCourierTeleportFx.ActiveCount, "stripes keep playing after the reveal");
+            Eq(2, CoinCourierTeleportFx.ActiveCount, "strips keep playing after the reveal");
 
             BankAssistantTeleportVisuals.ValidateSlot(0, actor, false, false, true);
             Assert(renderer.enabled, "post-reveal validation keeps visibility");
@@ -242,6 +157,8 @@ static class Program
             Assert(!BankAssistantTeleportVisuals.NeedsValidation(0), "record closed");
             Eq(0, CoinCourierTeleportFx.ActiveCount, "revealed handles stay owned and cancellable");
         });
+        Test("30 FPS production-order assistant reveal at F2", () => CheckProductionReveal(30));
+        Test("60 FPS production-order assistant reveal at F2", () => CheckProductionReveal(60));
         Test("hard invalidation cancels the owned handles and restores the captured enabled value", () =>
         {
             var actor = NewActor("assistant");
@@ -294,7 +211,7 @@ static class Program
             BankAssistantTeleportVisuals.ValidateSlot(1, b, false, false, true);
             Assert(rendererA.enabled && rendererB.enabled, "both revealed");
             Assert(!BankAssistantTeleportVisuals.IsWaiting(0) && !BankAssistantTeleportVisuals.IsWaiting(1), "waits over");
-            Eq(5, CoinCourierTeleportFx.ActiveCount, "stripes still playing in the residual window");
+            Eq(5, CoinCourierTeleportFx.ActiveCount, "strips still playing in the residual window");
 
             Time.time = 0.18f;
             BankAssistantTeleportVisuals.EndSlot(0);
@@ -333,54 +250,33 @@ static class Program
             }
             Eq(0, CoinCourierTeleportFx.ActiveCount, "all owned pairs cancelled");
         });
-        Test("a jump whose second end cannot be drawn stays visible, unwaited and cancels the first end", () =>
+        Test("failure at the second endpoint cancels the first and leaves the actor visible", () =>
         {
             var actor = NewActor("assistant");
             var renderer = actor.AddComponent<SpriteRenderer>();
-            var groups = GameObject.All
-                .Where(g => g.name == "KEM_CoinCourierTeleportFxEffect")
-                .ToList();
-            Assert(groups.Count >= 2, "pool groups exist");
-            // 池组顺序即槽位顺序：除第一组外全部不可用（第一端成功、第二端失败）。
-            foreach (var group in groups.Skip(1)) group.ForceNull = true;
-
-            // 自证假设：第一端可建、第二端不可建。
-            CoinCourierFxHandle probe = CoinCourierTeleportFx.Begin(Vector3.zero, Color.white, 1f, 0, 0);
-            Assert(probe.IsValid, "first pool group usable");
-            Assert(!CoinCourierTeleportFx.Begin(Vector3.one, Color.white, 1f, 0, 0).IsValid, "next pool group unusable");
-            CoinCourierTeleportFx.Cancel(probe);
-            Eq(0, CoinCourierTeleportFx.ActiveCount, "probe cleaned");
-
+            GameObject.FailPixelFxRendererAddAt = 2;
             Assert(!BankAssistantTeleportVisuals.NotifyTeleport(0, actor, Vector3.zero,
                 new Vector3(4f, 0f, 0f)), "partial pair rejected");
-            Assert(renderer.enabled, "original enabled kept when only one end could be drawn");
-            Assert(!BankAssistantTeleportVisuals.IsWaiting(0), "zero wait on a partial pair");
-            Assert(!BankAssistantTeleportVisuals.NeedsValidation(0), "no record on a partial pair");
-            Eq(0, CoinCourierTeleportFx.ActiveCount, "the successful end was cancelled");
-
-            foreach (var group in groups) group.ForceNull = false;
+            Eq(2, GameObject.PixelFxRendererAdds, "both endpoint constructions attempted");
+            Assert(renderer.enabled && !BankAssistantTeleportVisuals.IsWaiting(0)
+                && !BankAssistantTeleportVisuals.NeedsValidation(0), "no hide or presentation record");
+            Eq(0, CoinCourierTeleportFx.ActiveCount, "first endpoint cancelled");
+            Eq(0, ActiveEffects().Length, "no enabled renderer from the partial pair");
             Assert(BankAssistantTeleportVisuals.NotifyTeleport(0, actor, Vector3.zero,
-                new Vector3(4f, 0f, 0f)), "recovers with both ends");
-            Assert(!renderer.enabled, "hidden only with a complete pair");
+                new Vector3(4f, 0f, 0f)) && !renderer.enabled, "recovers and hides only with both ends");
         });
-        Test("an exception inside Begin fails open and is warned only by the FX owner", () =>
+        Test("a renderer exception fails open and warns once from the FX owner", () =>
         {
             var actor = NewActor("assistant");
             var renderer = actor.AddComponent<SpriteRenderer>();
-            LineRenderer.FailSetPosition = true;
+            GameObject.FailPixelFxRendererAddAt = 1;
             Assert(!BankAssistantTeleportVisuals.NotifyTeleport(0, actor, Vector3.zero,
                 new Vector3(4f, 0f, 0f)), "exception path rejected");
-            Assert(renderer.enabled, "not hidden on an exception");
-            Assert(!BankAssistantTeleportVisuals.IsWaiting(0), "no wait on an exception");
-            LineRenderer.FailSetPosition = false;
-
+            Assert(renderer.enabled && !BankAssistantTeleportVisuals.IsWaiting(0), "actor stays visible");
             var warnings = KingdomEnhancedPlugin.Instance.LogSource.Warnings;
-            Eq(1, warnings.Count(w => w.Contains("[CoinCourierTeleportFx]")), "the FX owner warns exactly once");
-            Eq(0, warnings.Count(w => w.Contains("[BankAssistantTeleportVisuals]")), "no duplicate warning from the caller");
-
-            // 清掉异常路径留下的半成品槽并确认恢复正常。
-            CoinCourierTeleportFx.TickForFrame(1f, 810001);
-            Eq(0, CoinCourierTeleportFx.ActiveCount, "half-built slots drained");
+            Eq(1, warnings.Count(w => w.Contains("[PixelFx]")), "FX owner warns once");
+            Eq(0, warnings.Count(w => w.Contains("[BankAssistantTeleportVisuals]")), "no duplicate caller warning");
+            Eq(0, ActiveEffects().Length, "no visible partial effect after the failure");
             Assert(BankAssistantTeleportVisuals.NotifyTeleport(0, actor, Vector3.zero,
                 new Vector3(4f, 0f, 0f)), "recovers with both ends");
         });
@@ -472,50 +368,23 @@ static class Program
             Eq(0, CoinCourierTeleportFx.ActiveCount, "no effects");
             Assert(!BankAssistantTeleportVisuals.IsWaiting(0), "no wait");
         });
-        Test("FX unavailability fails open: no hide, no wait, and it recovers", () =>
+        Test("shared pool exhaustion fails open and recovers when two slots are freed", () =>
         {
-            // 打满共享池的 20 组槽（9 助手双端 + 哥布林双端）：迫使后续 Begin 复用
-            // 既有槽而不是新建根对象，这样“根/池不可用”才能注入到复用路径上。
-            var actors = new GameObject[9];
-            var renderers = new SpriteRenderer[9];
-            for (int i = 0; i < 9; i++)
-            {
-                actors[i] = NewActor("assistant-" + i);
-                renderers[i] = actors[i].AddComponent<SpriteRenderer>();
-                Assert(BankAssistantTeleportVisuals.NotifyTeleport(i, actors[i], Vector3.zero,
-                    new Vector3(4f + i, 0f, 0f)), "saturate " + i);
-            }
-            Eq(18, CoinCourierTeleportFx.ActiveCount, "nine assistant pairs fill eighteen groups");
-            var depart = CoinCourierTeleportFx.Begin(Vector3.zero, Color.white, 1f, 0, 0,
-                CoinCourierTeleportStyle.Vertical, CoinCourierTeleportDirection.Departure, 0.18f);
-            var arrive = CoinCourierTeleportFx.Begin(Vector3.one, Color.white, 1f, 0, 0,
-                CoinCourierTeleportStyle.Vertical, CoinCourierTeleportDirection.Arrival, 0.18f);
-            Assert(depart.IsValid && arrive.IsValid, "the courier pair takes the last two slots");
-            Eq(20, CoinCourierTeleportFx.ActiveCount, "pool saturated at 20");
-            BankAssistantTeleportVisuals.EndSlot(0);
-            Assert(renderers[0].enabled, "saturated probe actor released");
-            CoinCourierTeleportFx.Cancel(depart);
-            CoinCourierTeleportFx.Cancel(arrive);
-            Eq(16, CoinCourierTeleportFx.ActiveCount, "two assistant groups and the courier pair freed");
-
-            var groups = GameObject.All
-                .Where(g => g.name == "KEM_CoinCourierTeleportFxEffect")
-                .ToList();
-            Assert(groups.Count >= 8, "shared FX pool groups exist");
-            foreach (var group in groups) group.ForceNull = true;   // 池组不可用：Begin 只能返回无效句柄
-
-            int activeBefore = CoinCourierTeleportFx.ActiveCount;
-            Assert(!BankAssistantTeleportVisuals.NotifyTeleport(0, actors[0], Vector3.zero,
-                new Vector3(2f, 0f, 0f)), "begin failed");
-            Assert(renderers[0].enabled, "not hidden when FX are unavailable");
-            Assert(!BankAssistantTeleportVisuals.IsWaiting(0), "no wait when FX are unavailable");
-            Eq(activeBefore, CoinCourierTeleportFx.ActiveCount, "no effects added or replaced");
-
-            foreach (var group in groups) group.ForceNull = false;
-            Assert(BankAssistantTeleportVisuals.NotifyTeleport(0, actors[0], Vector3.zero,
+            var actor = NewActor("assistant");
+            var renderer = actor.AddComponent<SpriteRenderer>();
+            var handles = Enumerable.Range(0, PixelFxPlayer.MaxSlots).Select(_ =>
+                PixelFxPlayer.Play(PixelFxKind.TeleportGoblin, PixelFxChannel.Musket, Vector3.zero,
+                    false, 0, 0, 0)).ToArray();
+            Assert(handles.All(h => h.IsValid), "another channel fills the shared pool");
+            Assert(!BankAssistantTeleportVisuals.NotifyTeleport(0, actor, Vector3.zero,
+                new Vector3(2f, 0f, 0f)), "begin fails at the shared cap");
+            Assert(renderer.enabled && !BankAssistantTeleportVisuals.IsWaiting(0), "no hide or wait");
+            Eq(PixelFxPlayer.MaxSlots, PixelFxPlayer.ActiveCount(PixelFxChannel.Musket), "no foreign slots replaced");
+            PixelFxPlayer.Cancel(handles[0]);
+            PixelFxPlayer.Cancel(handles[1]);
+            Assert(BankAssistantTeleportVisuals.NotifyTeleport(0, actor, Vector3.zero,
                 new Vector3(2f, 0f, 0f)), "recovers");
-            Assert(!renderers[0].enabled, "hidden only with real effects");
-            Assert(BankAssistantTeleportVisuals.IsWaiting(0), "waits only with real effects");
+            Assert(!renderer.enabled && BankAssistantTeleportVisuals.IsWaiting(0), "waits only with real effects");
         });
         Test("online suppression keeps every presentation path native-visible", () =>
         {
@@ -527,17 +396,17 @@ static class Program
             Assert(renderer.enabled, "never hidden online");
             Assert(!BankAssistantTeleportVisuals.IsWaiting(0), "no delay online");
         });
-        Test("a paused frame neither advances the stripes nor closes the window", () =>
+        Test("a paused frame neither advances the strips nor closes the window", () =>
         {
             var actor = NewActor("assistant");
             var renderer = actor.AddComponent<SpriteRenderer>();
             Assert(BankAssistantTeleportVisuals.NotifyTeleport(0, actor, Vector3.zero, new Vector3(2f, 0f, 0f)), "started");
-            var dash = ActiveDashes().First();
-            Vector3 before = dash.Positions[3];
+            var effect = ActiveEffects().First();
+            Sprite before = effect.sprite;
 
             CoinCourierTeleportFx.TickForFrame(0f, 800001);
             Eq(2, CoinCourierTeleportFx.ActiveCount, "non-positive delta leaves effects alone");
-            Assert(dash.Positions[3] == before, "geometry unchanged while paused");
+            Assert(ReferenceEquals(effect.sprite, before), "sprite frame unchanged while paused");
 
             BankAssistantTeleportVisuals.ValidateSlot(0, actor, false, false, true);
             Assert(!renderer.enabled, "window stays open while game time does not advance");

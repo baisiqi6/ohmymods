@@ -432,6 +432,9 @@ internal static class HeavyShieldActorVisuals
     internal static bool Trigger(Archer carrier, long life, HeavyShieldAction action)
         => TryState(carrier, life, out var state) && state.Pose.Trigger(action);
 
+    internal static SpriteRenderer GetOwnedRenderer(Archer carrier, long life)
+        => TryState(carrier, life, out var state) && Live(state.Own) ? state.Own : null;
+
     // Only the successful runtime damage boundary sends this event. Replaying a saved
     // Break pose must not manufacture a new impact flash.
     internal static void NotifySuccessfulBlock(Archer carrier, long life)
@@ -480,7 +483,6 @@ internal static class HeavyShieldActorVisuals
         }
         try
         {
-            bool wasInitialized = state.Initialized;
             if (state.Suspended) { SetRenderEnabled(state.Own, false); HideFx(state); return; }
             // Initialize one complete safe frame during Register. Later invalidation cannot be silently repaired by LateUpdate.
             if (state.Initialized && !Qualified(state, visibilityVerified: true))
@@ -526,14 +528,8 @@ internal static class HeavyShieldActorVisuals
                 return;
             }
             SetRenderEnabled(state.Own, true);
-            bool firstQualifiedTick = !wasInitialized;
             state.Initialized = true;
-            if (state.Fx != null)
-            {
-                // Bake resources once on the first post-Register visible tick, not on a hit.
-                if (!firstQualifiedTick) PrepareFx(state, frame);
-                SyncFx(state, frame);
-            }
+            SyncFx(state);
         }
         catch (Exception e)
         {
@@ -542,18 +538,11 @@ internal static class HeavyShieldActorVisuals
         }
     }
 
-    private static void PrepareFx(Visual state, int frame)
+    private static void SyncFx(Visual state)
     {
         var fx = state.Fx;
         if (fx == null) return;
-        try { fx.Prepare(state.Own, frame); } catch (Exception) { HideFx(state); }
-    }
-
-    private static void SyncFx(Visual state, int frame)
-    {
-        var fx = state.Fx;
-        if (fx == null) return;
-        try { fx.Sync(frame, state.Facing); } catch (Exception) { HideFx(state); }
+        try { fx.Sync(state.Facing); } catch (Exception) { HideFx(state); }
     }
 
     private static void HideFx(Visual state)

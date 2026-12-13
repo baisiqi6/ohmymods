@@ -45,21 +45,14 @@ internal static class Program
         Test("a throwing body path always hides the previous coin", LeisureCoinYieldsWhenTheBodyThrows);
         Test("leisure coin helper faults stay hidden and bounded", LeisureCoinHelperFaultsStayHidden);
         Test("a failed shared rebuild stays closed until shutdown", LeisureCoinModuleFailureStaysClosedUntilShutdown);
-        Test("teleport fx group fades, shrinks and releases", TeleportFxGroupLifecycle);
-        Test("teleport fx stripes stand over the foot anchor and cover the body", TeleportFxStripeGeometry);
-        Test("teleport fx vertical stripes run down the body over the same foot anchor", TeleportFxVerticalStripeGeometry);
-        Test("teleport fx stripes taper through one static four-key width curve", TeleportFxCurveContract);
-        Test("teleport fx ribbon sections keep the four-point width curve", TeleportFxRibbonGeometry);
-        Test("teleport fx ribbon colours and indices stay linear and single-winding", TeleportFxRibbonIndices);
-        Test("teleport fx stripes enter staggered inside the reveal window", TeleportFxStaggeredEntrance);
-        Test("teleport fx stripes keep one uniform tilt and stay mutually parallel", TeleportFxUniformTiltContract);
-        Test("teleport fx pool reuse switches geometry between styles", TeleportFxPoolReuseSwitchesStyle);
-        Test("teleport fx refuses an unknown style without consuming a slot", TeleportFxRejectsUnknownStyle);
-        Test("teleport fx tick is once per frame", TeleportFxFrameDedup);
-        Test("teleport fx cancel respects generations", TeleportFxCancellation);
-        Test("teleport fx generations survive clear", TeleportFxGenerationSurvivesClear);
-        Test("teleport fx keeps a fixed group cap and surface", TeleportFxComponentSurface);
-        Test("teleport fx failure leaves no leaked objects", TeleportFxFailureCleanup);
+        Test("teleport FX plays the goblin strip", TeleportFxStripLifecycle);
+        Test("teleport FX reuses its single renderer across styles", TeleportFxPoolReuse);
+        Test("teleport FX refuses an unknown style", TeleportFxRejectsUnknownStyle);
+        Test("teleport FX tick is once per frame", TeleportFxFrameDedup);
+        Test("teleport FX cancel respects generations", TeleportFxCancellation);
+        Test("teleport FX generations survive clear", TeleportFxGenerationSurvivesClear);
+        Test("teleport FX preserves the fixed cap and component surface", TeleportFxComponentSurface);
+        Test("teleport FX failure leaves no leaked objects", TeleportFxFailureCleanup);
         Test("visuals create failure leaves no leaked objects", VisualsCreateFailureCleanup);
         Test("atlas decode failure cleans sprites and texture", DecodeAtlasCleanup);
         Test("manifest matches the runtime tables", ManifestCrossCheck);
@@ -104,20 +97,6 @@ internal static class Program
         Near(expected.a, actual.a, tolerance, why + " (a)");
     }
 
-    private static bool Finite(Vector3 value)
-        => float.IsFinite(value.x) && float.IsFinite(value.y) && float.IsFinite(value.z);
-
-    private static bool Finite(Color value)
-        => float.IsFinite(value.r) && float.IsFinite(value.g)
-        && float.IsFinite(value.b) && float.IsFinite(value.a);
-
-    private static Color LerpColor(Color start, Color end, float t)
-        => new Color(
-            start.r + (end.r - start.r) * t,
-            start.g + (end.g - start.g) * t,
-            start.b + (end.b - start.b) * t,
-            start.a + (end.a - start.a) * t);
-
     private static void Test(string name, Action body)
     {
         Cleanup();
@@ -141,12 +120,11 @@ internal static class Program
     private static void Cleanup()
     {
         try { CoinCourierVisuals.ShutdownModule(); } catch { }
-        try { CoinCourierTeleportFx.Clear(); } catch { }
+        PixelFxPlayer.ResetForTests();
         SetStatic(typeof(CoinCourierVisuals), "_sprites", null);
         SetStatic(typeof(CoinCourierVisuals), "_atlasState", 0);
         SetStatic(typeof(CoinCourierTeleportFx), "_lastTickFrame", int.MinValue);
         ClearWarned(typeof(CoinCourierVisuals));
-        ClearWarned(typeof(CoinCourierTeleportFx));
         GameObject.All.Clear();
         GameObject.ResetCounters();
         SpriteRenderer.SpriteWrites = 0;
@@ -180,19 +158,10 @@ internal static class Program
 
     private static int Frame(CoinCourierPose pose, float phase) => CoinCourierPoseTable.FrameIndex(pose, phase);
 
-    private static LineRenderer Dash(int index)
-    {
-        var gameObject = GameObject.All.First(go => !go.Destroyed && go.name == "KEM_CoinCourierTeleportDash" + index);
-        return gameObject.GetComponent<LineRenderer>();
-    }
+    private static IEnumerable<GameObject> EffectRoots()
+        => GameObject.All.Where(go => !go.Destroyed && go.name == "KEM_PixelFx");
 
-    private static GameObject DashObject(int index)
-        => GameObject.All.First(go => !go.Destroyed && go.name == "KEM_CoinCourierTeleportDash" + index);
-
-    private static int EnabledDashCount() => GameObject.All.Count(go => !go.Destroyed && go.name.StartsWith("KEM_CoinCourierTeleportDash")
-        && go.GetComponent<LineRenderer>() is { enabled: true });
-
-    private static int EffectGroupCount() => GameObject.All.Count(go => !go.Destroyed && go.name == "KEM_CoinCourierTeleportFxEffect");
+    private static SpriteRenderer EffectRenderer() => EffectRoots().Single().GetComponent<SpriteRenderer>();
 
     // ---------------------------------------------------------------- tests
 
@@ -906,717 +875,60 @@ internal static class Program
         CoinCourierVisuals.Destroy(next);
     }
 
-    private static void TeleportFxGroupLifecycle()
+    private static void TeleportFxStripLifecycle()
     {
-        // 旧 Begin 形状 = Departure + 默认锚点 .12：起步即密/满长，只有极短的 alpha 淡入。
-        var handle = CoinCourierTeleportFx.Begin(new Vector3(3f, 4f, 0f), new Color(1f, 0.5f, 0.25f, 0.8f), 1f);
-        Check(handle.IsValid, "begin returns a valid handle");
-        Equal(1, CoinCourierTeleportFx.ActiveCount, "one active effect group");
-        Equal(16, CoinCourierTeleportFx.DashesPerEffect, "table length pins the approved stripe count");
-        Equal(CoinCourierTeleportFx.DashesPerEffect, EnabledDashCount(), "every stripe of the group is enabled");
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-            Check(DashObject(index).activeInHierarchy, "dash " + index + " is active in hierarchy");
-
-        var dash0 = Dash(0);
-        var dash2 = Dash(2);
-        var dash3 = Dash(3);
-        var dash5 = Dash(5);
-        Near(2.71f, dash0.Positions[0].x, 1e-5f, "dash 0 left end");
-        Near(3.33f, dash0.Positions[3].x, 1e-5f, "dash 0 right end");
-        Near(4.629f, dash0.Positions[0].y, 1e-5f, "dash 0 top row above the foot anchor (uniform tilt)");
-        Near(2.95f, dash2.Positions[0].x, 1e-5f, "dash 2 left end");
-        Near(3.19f, dash2.Positions[3].x, 1e-5f, "dash 2 right end");
-        Near(4.418f, dash2.Positions[0].y, 1e-5f, "dash 2 row above the foot anchor (uniform tilt)");
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-        {
-            var line = Dash(index);
-            Near(0f, line.startColor.a, 1e-6f, "dash " + index + " starts transparent for the fade-in");
-            Near(0f, line.endColor.a, 1e-6f, "dash " + index + " keeps both ends transparent at begin");
-        }
-        float initialSpan = dash0.Positions[3].x - dash0.Positions[0].x;
-
-        CoinCourierTeleportFx.TickForFrame(0.03f, 1);   // 淡入 0.025s 之后：全组密而长
-        Equal(CoinCourierTeleportFx.DashesPerEffect, EnabledDashCount(), "departure keeps every stripe enabled");
-        int visible = 0;
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-        {
-            var line = Dash(index);
-            if (MathF.Max(line.startColor.a, line.endColor.a) > 0.2f) visible++;
-        }
-        Equal(CoinCourierTeleportFx.DashesPerEffect, visible, "departure is dense right after the anti-flash fade-in");
-        Near(initialSpan, dash0.Positions[3].x - dash0.Positions[0].x, 1e-3f,
-            "the last-collapsing stripe is still at full length");
-
-        CoinCourierTeleportFx.TickForFrame(0.09f, 2);   // age .12 == 默认锚点：多数线已收束
-        int survivors = 0;
-        float longest = 0f;
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-        {
-            var line = Dash(index);
-            if (!line.enabled || MathF.Max(line.startColor.a, line.endColor.a) <= 0.02f) continue;
-            survivors++;
-            float span = MathF.Abs(line.Positions[3].x - line.Positions[0].x)
-                + MathF.Abs(line.Positions[3].y - line.Positions[0].y);
-            if (span > longest) longest = span;
-        }
-        Check(survivors >= 1 && survivors <= 6, "few residual stripes remain at the anchor, got " + survivors);
-        Check(longest < initialSpan, "the residual stripes are clearly shorter than the full-length start");
-
-        float frozenAlpha = dash3.startColor.a;
-        float frozenEnd = dash3.Positions[3].x;
-        CoinCourierTeleportFx.TickForFrame(0f, 3);
-        CoinCourierTeleportFx.TickForFrame(float.NaN, 4);
-        CoinCourierTeleportFx.TickForFrame(-1f, 5);
-        Equal(1, CoinCourierTeleportFx.ActiveCount, "pause and invalid deltas change nothing");
-        Near(frozenAlpha, dash3.startColor.a, 1e-6f, "no alpha change on paused ticks");
-        Near(frozenEnd, dash3.Positions[3].x, 1e-6f, "no state change on paused ticks");
-
-        CoinCourierTeleportFx.TickForFrame(0.25f, 6);   // age .37 >= lifetime
-        Equal(0, CoinCourierTeleportFx.ActiveCount, "released after the lifetime");
-        Check(!dash0.enabled && !dash5.enabled, "released dashes disable their renderers");
-        Check(!DashObject(0).activeInHierarchy && !DashObject(5).activeInHierarchy,
-            "released dashes leave the hierarchy");
+        var anchor = new Vector3(2f, 3f, .5f);
+        var handle = CoinCourierTeleportFx.Begin(anchor, new Color(.4f, .2f, .1f, .65f), 1.5f, 8, 17);
+        Check(handle.IsValid, "goblin FX started");
+        var renderer = EffectRenderer();
+        Check(renderer.enabled && renderer.transform.position.Equals(anchor), "renderer at exact foot anchor");
+        Equal(8, renderer.sortingLayerID, "sorting layer");
+        Equal(17, renderer.sortingOrder, "sorting order");
+        Equal(1.5f, renderer.transform.localScale.x, "scale");
+        NearColor(new Color(1f, 1f, 1f, .65f), renderer.color, 1e-5f, "authored palette keeps white tint");
+        Equal(308, renderer.sprite.texture.width, "seven frame strip width");
+        Equal(32f, renderer.sprite.pixelsPerUnit, "PPU");
+        Equal(0f, renderer.sprite.rect.x, "starts at F0");
+        CoinCourierTeleportFx.TickForFrame(.12f, 1);
+        Equal(88f, renderer.sprite.rect.x, "F2 at reveal time");
+        CoinCourierTeleportFx.TickForFrame(.26f, 2);
+        Check(!renderer.enabled && renderer.sprite == null, "whole strip expires");
+        Equal(0, CoinCourierTeleportFx.ActiveCount, "pool drained");
     }
 
-    private static void TeleportFxStripeGeometry()
+    private static void TeleportFxPoolReuse()
     {
-        // Begin 的 worldPosition 是角色脚锚（actor 根 / S.Position），不是身体中心：
-        // 横纹组应整体立在脚锚上方、覆盖 ~.7 高的身体，而不是在脚边摊一个小扁圈。
-        var foot = new Vector3(3f, 4f, 0f);
-        var unit = SampleStripeGeometry(foot, 1f);
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-        {
-            Check(unit.Offsets[index] > 0.05f, "dash " + index + " rises above the foot anchor");
-            Check(unit.Halves[index] <= 0.32f, "dash " + index + " half-length stays compact");
-            Check(unit.Widths[index] >= 0.012f - 1e-4f && unit.Widths[index] <= 0.026f + 1e-4f,
-                "dash " + index + " world width sits inside the approved .012-.026 band");
-            // 统一微斜：全组同向、比率恒 .10、互相平行 —— 采样器已逐线断言（AssertUniformTilt）。
-        }
-        Check(unit.Tops.Max() - unit.Tops.Min() > 0.5f, "stripes span more than half a unit of body height");
-        Check(MathF.Abs(unit.Tops.Max() - 0.7f) < 0.05f, "the top stripe sits near the ~.7 body height");
-        Check(unit.Halves.Distinct().Count() == CoinCourierTeleportFx.DashesPerEffect,
-            "all six horizontal stripes have distinct lengths");
-        Check(unit.Centers.Distinct().Count() == CoinCourierTeleportFx.DashesPerEffect,
-            "all six horizontal stripes have distinct centres");
-        Check(unit.Widths.Distinct().Count() == CoinCourierTeleportFx.DashesPerEffect,
-            "all six stripe widths differ");
-
-        // 空中脚锚：传入 Y 原样参与几何，不投影/吸附到地面，横纹照相对脚点展开。
-        var air = new Vector3(5f, 7.5f, 0f);
-        var airborne = SampleStripeGeometry(air, 1f);
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-        {
-            Check(airborne.Offsets[index] > 0f, "airborne dash " + index + " stays above the passed y");
-            Check(airborne.Ys[index] > 1f, "airborne dash " + index + " is not projected to the ground");
-            Check(airborne.Zs[index] == air.z, "airborne dash " + index + " keeps the passed z");
-        }
-
-        // 相似形：scale .5 / 2 时 y 偏移、半长、线宽都按 scale 线性缩放，z 不变。
-        foreach (float scale in new[] { 0.5f, 2f })
-        {
-            var scaled = SampleStripeGeometry(foot, scale);
-            for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-            {
-                Near(unit.Offsets[index] * scale, scaled.Offsets[index], 1e-4f,
-                    "scale " + scale + " dash " + index + " y offset scales linearly");
-                Near(unit.Halves[index] * scale, scaled.Halves[index], 1e-4f,
-                    "scale " + scale + " dash " + index + " half-length scales linearly");
-                Near(unit.Widths[index] * scale, scaled.Widths[index], 1e-4f,
-                    "scale " + scale + " line width scales linearly");
-                Check(scaled.Zs[index] == foot.z, "scale " + scale + " keeps z unchanged");
-            }
-        }
-    }
-
-    private static void TeleportFxVerticalStripeGeometry()
-    {
-        // 竖纹共用同一脚锚：四点同 x、线轴严格竖直，x 偏移/中心 y/半长一套平行表；
-        // 并集覆盖身体 ~.06~.84，方向固定（不做镜像/旋转/斜度）。
-        var foot = new Vector3(3f, 4f, 0f);
-        var unit = SampleVerticalStripeGeometry(foot, 1f);
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-        {
-            Check(unit.Xs[index] >= foot.x - 0.31f && unit.Xs[index] <= foot.x + 0.31f,
-                "vertical dash " + index + " stays inside the body width");
-            Check(unit.Halves[index] >= 0.09f - 1e-4f, "vertical dash " + index + " spans a body-scale segment");
-            Check(unit.CenterYs[index] > foot.y, "vertical dash " + index + " is anchored above the foot");
-            Check(unit.Widths[index] >= 0.012f - 1e-4f && unit.Widths[index] <= 0.026f + 1e-4f,
-                "vertical dash " + index + " world width sits inside the approved .012-.026 band");
-            // 统一微斜：全组同向、比率恒 .10、互相平行 —— 采样器已逐线断言（AssertUniformTilt）。
-        }
-        Near(foot.y + 0.04f, unit.Bottoms.Min(), 1e-4f, "lowest stripe reaches the ankle");
-        Near(foot.y + 0.84f, unit.Tops.Max(), 1e-4f, "tallest stripe reaches the head");
-        Check(unit.Halves.Max() - unit.Halves.Min() >= 0.25f, "vertical stripe lengths are clearly uneven");
-        Check(unit.Xs.Distinct().Count() == CoinCourierTeleportFx.DashesPerEffect,
-            "all sixteen vertical stripes have distinct x offsets");
-
-        // 空中脚锚不做落地投影；排序/z 原样透传。
-        var air = new Vector3(5f, 7.5f, 0f);
-        var sorted = SampleVerticalStripeGeometry(air, 1f, 7, 42);
-        foreach (var line in sorted.Lines)
-        {
-            Check(line.sortingLayerID == 7 && line.sortingOrder == 42, "vertical stripes keep the passed sorting");
-            Check(line.Positions[0].z == air.z && line.Positions[3].z == air.z, "vertical stripes keep the passed z");
-            Check(line.Positions[0].y > 1f && line.Positions[3].y > 1f,
-                "airborne vertical stripes are not projected to the ground");
-        }
-
-        // 相似形：x 偏移、中心 y、半长、线宽按 scale 线性缩放。
-        foreach (float scale in new[] { 0.5f, 2f })
-        {
-            var scaled = SampleVerticalStripeGeometry(foot, scale);
-            for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-            {
-                Near(foot.x + (unit.Xs[index] - foot.x) * scale, scaled.Xs[index], 1e-4f,
-                    "scale " + scale + " vertical dash " + index + " x offset scales linearly");
-                Near(foot.y + (unit.CenterYs[index] - foot.y) * scale, scaled.CenterYs[index], 1e-4f,
-                    "scale " + scale + " vertical dash " + index + " center y scales linearly");
-                Near(unit.Halves[index] * scale, scaled.Halves[index], 1e-4f,
-                    "scale " + scale + " vertical dash " + index + " half-length scales linearly");
-                Near(unit.Widths[index] * scale, scaled.Widths[index], 1e-4f,
-                    "scale " + scale + " vertical line width scales linearly");
-            }
-        }
-    }
-
-    private static void TeleportFxCurveContract()
-    {
-        Equal(16, CoinCourierTeleportFx.DashesPerEffect, "table length pins the approved stripe count");
-        // Arrival 到显形锚点：全部线处于长度/alpha 峰值，便于逐线核对宽度曲线与色阶。
-        var handle = CoinCourierTeleportFx.Begin(new Vector3(2f, 3f, 0f), Color.white, 1f, 0, 0,
-            CoinCourierTeleportStyle.Horizontal, CoinCourierTeleportDirection.Arrival, 0.12f);
-        var widths = new List<int>();
-        var lengths = new List<int>();
-        var centers = new List<int>();
-        var rows = new List<int>();
-        var curves = new AnimationCurve[CoinCourierTeleportFx.DashesPerEffect];
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-        {
-            var line = Dash(index);
-            AssertFourEvenVertices(line, "stripe " + index);
-            var keys = line.widthCurve.keys;
-            Equal(4, keys.Length, "stripe " + index + " carries four width keys");
-            for (int key = 0; key < 4; key++)
-                Near(key / 3f, keys[key].time, 1e-6f,
-                    "stripe " + index + " key " + key + " time matches its vertex layout");
-            float peak = MathF.Max(keys[1].value, keys[2].value);
-            Check(keys[0].value <= peak * 0.1f + 1e-6f, "stripe " + index + " start tip is <=10% of its centre width");
-            Check(keys[3].value <= peak * 0.1f + 1e-6f, "stripe " + index + " end tip is <=10% of its centre width");
-            float world = peak * line.widthMultiplier;
-            Check(world >= 0.012f - 1e-4f && world <= 0.026f + 1e-4f,
-                "stripe " + index + " world width sits inside .012-.026");
-            if (index >= 6)
-                Check(world <= 0.0135f + 1e-4f, "aux stripe " + index + " stays thinner than the medium skeleton rows");
-            widths.Add((int)MathF.Round(world * 100000f));
-            lengths.Add((int)MathF.Round((line.Positions[3].x - line.Positions[0].x) * 100000f));
-            centers.Add((int)MathF.Round((line.Positions[0].x + line.Positions[3].x) * 50000f));
-            rows.Add((int)MathF.Round(line.Positions[0].y * 100000f));
-            curves[index] = line.widthCurve;
-        }
-        Check(widths.Distinct().Count() == CoinCourierTeleportFx.DashesPerEffect, "all sixteen world widths differ");
-        Check(lengths.Distinct().Count() == CoinCourierTeleportFx.DashesPerEffect, "all sixteen horizontal lengths differ");
-        Check(centers.Distinct().Count() == CoinCourierTeleportFx.DashesPerEffect, "all sixteen centres differ");
-        Check(rows.Distinct().Count() == CoinCourierTeleportFx.DashesPerEffect, "all sixteen rows differ");
-
-        CoinCourierTeleportFx.TickForFrame(0.12f, 77);   // 显形锚点：全部线同时处于峰值
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-        {
-            var line = Dash(index);
-            var start = line.startColor;
-            var end = line.endColor;
-            Check(start.r != end.r || start.g != end.g || start.b != end.b || start.a != end.a,
-                "stripe " + index + " colours its two ends differently");
-            Check(MathF.Abs(start.a - end.a) > 0.15f, "stripe " + index + " head/tail alpha differ");
-            float plateau = MathF.Max(start.a, end.a);
-            if (index >= 6)
-                Check(plateau >= 0.4f - 1e-4f && plateau <= 0.65f + 1e-4f,
-                    "aux stripe " + index + " keeps its approved .4-.65 opacity");
-            else if (index == 0 || index == 3)
-                Check(plateau >= 0.9f - 1e-4f, "main skeleton stripe " + index + " stays clearly brighter than the aux lines");
-            // 色阶契约翻转：不再是"白/灰为主 + 少量金"，而是 style-owned 清晰金色（r>g>b、饱和、不白）。
-            Check(start.r - start.b >= 0.2f && start.r - start.g >= 0.05f && start.g - start.b >= 0.1f,
-                "stripe " + index + " keeps the clear gold hue ordering");
-            Check(!(start.r > 0.99f && start.g > 0.9f && start.b > 0.85f),
-                "stripe " + index + " never falls back to a washed-white tone");
-        }
-
-        CoinCourierTeleportFx.Cancel(handle);
-        var reuse = CoinCourierTeleportFx.Begin(new Vector3(2f, 3f, 0f), Color.white, 1f, 0, 0,
-            CoinCourierTeleportStyle.Vertical);
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-            Check(ReferenceEquals(curves[index], Dash(index).widthCurve),
-                "stripe " + index + " keeps its one-time curve through pool reuse");
-        for (int index = 6; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-            Check(MathF.Abs(Dash(index).Positions[3].y - Dash(index).Positions[0].y)
-                    > MathF.Abs(Dash(index).Positions[3].x - Dash(index).Positions[0].x),
-                "aux stripe " + index + " is fully re-laid as vertical after reuse");
-        CoinCourierTeleportFx.Cancel(reuse);
-    }
-
-    private static void TeleportFxRibbonGeometry()
-    {
-        // Android mesh ribbon 的纯数学：4 个断面必须与 LineRenderer 的四点完全同址
-        // （0、1/3、2/3、1），每断面左右顶点沿法线 ±width/2，宽度取同一 widthCurve 的 key 值。
-        var curves = (AnimationCurve[])GetStatic(typeof(CoinCourierTeleportFx), "WidthCurves");
-        Equal(CoinCourierTeleportFx.DashesPerEffect, curves.Length, "one static width curve per stripe");
-        var first = new Vector3(-1.25f, 0.75f, 0.5f);
-        var second = new Vector3(2.5f, 3.25f, 0.5f);
-        var start = new Color(0.9f, 0.6f, 0.2f, 0.8f);
-        var end = new Color(0.1f, 0.2f, 0.35f, 0.25f);
-        Vector3 step = (second - first) * (1f / 3f);
-        var centers = new[] { first, first + step, first + step + step, second };
-        Vector3 direction = second - first;
-        float directionLength = MathF.Sqrt(direction.x * direction.x + direction.y * direction.y);
-
-        for (int stripe = 0; stripe < curves.Length; stripe++)
-        {
-            var keys = curves[stripe].keys;
-            Equal(4, keys.Length, "stripe " + stripe + " keeps four width keys");
-            var widths = new[]
-            {
-                curves[stripe].Evaluate(0f),
-                curves[stripe].Evaluate(1f / 3f),
-                curves[stripe].Evaluate(2f / 3f),
-                curves[stripe].Evaluate(1f)
-            };
-            for (int section = 0; section < 4; section++)
-                Near(keys[section].value, widths[section], 1e-6f,
-                    "stripe " + stripe + " section " + section + " width is its four-key curve value");
-
-            var ribbon = CoinCourierTeleportFx.BuildRibbon(first, second,
-                widths[0], widths[1], widths[2], widths[3], start, end);
-            var left = new[] { ribbon.FirstLeft, ribbon.Mid1Left, ribbon.Mid2Left, ribbon.SecondLeft };
-            var right = new[] { ribbon.FirstRight, ribbon.Mid1Right, ribbon.Mid2Right, ribbon.SecondRight };
-            for (int section = 0; section < 4; section++)
-            {
-                Check(Finite(left[section]) && Finite(right[section]),
-                    "stripe " + stripe + " section " + section + " vertices stay finite");
-                Vector3 center = (left[section] + right[section]) * 0.5f;
-                Near(centers[section].x, center.x, 1e-5f,
-                    "stripe " + stripe + " section " + section + " keeps the collinear centre x");
-                Near(centers[section].y, center.y, 1e-5f,
-                    "stripe " + stripe + " section " + section + " keeps the collinear centre y");
-                Near(centers[section].z, center.z, 1e-6f,
-                    "stripe " + stripe + " section " + section + " keeps the dash z");
-                Vector3 offset = left[section] - center;
-                float offsetLength = MathF.Sqrt(offset.x * offset.x + offset.y * offset.y);
-                Near(widths[section] * 0.5f, offsetLength, 1e-5f,
-                    "stripe " + stripe + " section " + section + " offsets by half its curve width");
-                float along = offset.x * direction.x + offset.y * direction.y;
-                Near(0f, along, 1e-4f * directionLength,
-                    "stripe " + stripe + " section " + section + " offsets perpendicular to the dash");
-                Near(0f, offset.x + (right[section].x - center.x), 1e-5f,
-                    "stripe " + stripe + " section " + section + " puts left/right on opposite sides (x)");
-                Near(0f, offset.y + (right[section].y - center.y), 1e-5f,
-                    "stripe " + stripe + " section " + section + " puts left/right on opposite sides (y)");
-            }
-        }
-
-        var sample = CoinCourierTeleportFx.BuildRibbon(first, second, 0.02f, 0.04f, 0.01f, 0.06f, start, end);
-        NearColor(start, sample.FirstColor, 1e-6f, "first section samples the start colour");
-        NearColor(end, sample.SecondColor, 1e-6f, "last section samples the end colour");
-        NearColor(LerpColor(start, end, 1f / 3f), sample.Mid1Color, 1e-6f,
-            "middle section interpolates colour at 1/3");
-        NearColor(LerpColor(start, end, 2f / 3f), sample.Mid2Color, 1e-6f,
-            "middle section interpolates colour at 2/3");
-    }
-
-    private static void TeleportFxRibbonIndices()
-    {
-        Equal(8, CoinCourierTeleportFx.RibbonVertexCount, "ribbon keeps eight vertices");
-        Equal(18, CoinCourierTeleportFx.RibbonIndexCount, "ribbon keeps eighteen indices");
-        Equal(18, CoinCourierTeleportFx.RibbonIndices.Length, "shared index template has eighteen entries");
-
-        var first = new Vector3(-2f, 0.5f, 0f);
-        var second = new Vector3(3.5f, 4.25f, 0f);
-        var ribbon = CoinCourierTeleportFx.BuildRibbon(first, second, 0.03f, 0.05f, 0.02f, 0.04f,
-            new Color(1f, 0.8f, 0.2f, 0.9f), new Color(0.2f, 0.3f, 0.4f, 0.1f));
-        var vertices = new[]
-        {
-            ribbon.FirstLeft, ribbon.FirstRight, ribbon.Mid1Left, ribbon.Mid1Right,
-            ribbon.Mid2Left, ribbon.Mid2Right, ribbon.SecondLeft, ribbon.SecondRight
-        };
-        var indices = new int[CoinCourierTeleportFx.RibbonIndexCount];
-        CoinCourierTeleportFx.FillRibbonIndices(indices);
-        for (int index = 0; index < indices.Length; index++)
-            Equal(CoinCourierTeleportFx.RibbonIndices[index], indices[index],
-                "index " + index + " matches the shared template");
-
-        int winding = 0;
-        for (int triangle = 0; triangle < 6; triangle++)
-        {
-            int a = indices[triangle * 3];
-            int b = indices[triangle * 3 + 1];
-            int c = indices[triangle * 3 + 2];
-            Check(a >= 0 && a < vertices.Length && b >= 0 && b < vertices.Length
-                && c >= 0 && c < vertices.Length, "triangle " + triangle + " stays inside eight vertices");
-            Check(a != b && b != c && a != c, "triangle " + triangle + " is not degenerate");
-            double cross = (double)(vertices[b].x - vertices[a].x) * (vertices[c].y - vertices[a].y)
-                         - (double)(vertices[b].y - vertices[a].y) * (vertices[c].x - vertices[a].x);
-            Check(Math.Abs(cross) > 1e-6, "triangle " + triangle + " keeps a non-zero area");
-            if (triangle == 0) winding = Math.Sign(cross);
-            else Check(Math.Sign(cross) == winding, "triangle " + triangle + " keeps one winding");
-        }
-
-        // 退化零长线段 + 非法宽度：法线回退与宽度守卫必须保证 8 顶点/4 色全部有限（无 NaN）。
-        var degenerate = CoinCourierTeleportFx.BuildRibbon(first, first, float.NaN, -1f, 0f, 0.02f,
-            new Color(1f, 1f, 1f, 1f), new Color(0f, 0f, 0f, 0f));
-        var degenerateVertices = new[]
-        {
-            degenerate.FirstLeft, degenerate.FirstRight, degenerate.Mid1Left, degenerate.Mid1Right,
-            degenerate.Mid2Left, degenerate.Mid2Right, degenerate.SecondLeft, degenerate.SecondRight
-        };
-        for (int index = 0; index < degenerateVertices.Length; index++)
-            Check(Finite(degenerateVertices[index]), "degenerate ribbon vertex " + index + " stays finite");
-        Check(Finite(degenerate.FirstColor) && Finite(degenerate.Mid1Color)
-            && Finite(degenerate.Mid2Color) && Finite(degenerate.SecondColor),
-            "degenerate ribbon colours stay finite");
-    }
-
-    private static void TeleportFxStaggeredEntrance()
-    {
-        // Arrival：激活窗口逐线错开（锚点 .12），全部激活都在显形前完成。
-        CoinCourierTeleportFx.Begin(new Vector3(0f, 0f, 0f), Color.white, 1f, 0, 0,
-            CoinCourierTeleportStyle.Horizontal, CoinCourierTeleportDirection.Arrival, 0.12f);
-        int count = CoinCourierTeleportFx.DashesPerEffect;
-        var onsets = new float[count];
-        for (int i = 0; i < count; i++) onsets[i] = -1f;
-        int frame = 1;
-        float age = 0f;
-        while (age < 0.12f)
-        {
-            age += 0.001f;
-            CoinCourierTeleportFx.TickForFrame(0.001f, frame++);
-            for (int i = 0; i < count; i++)
-            {
-                if (onsets[i] >= 0f) continue;
-                var line = Dash(i);
-                if (line.startColor.a > 0f || line.endColor.a > 0f) onsets[i] = age;
-            }
-        }
-        for (int i = 0; i < count; i++)
-        {
-            Check(onsets[i] >= 0f, "stripe " + i + " enters inside the sampled window");
-            Check(onsets[i] <= 0.12f, "stripe " + i + " is visible by the .12 reveal");
-        }
-        var sorted = onsets.OrderBy(value => value).ToArray();
-        Check(sorted.Distinct().Count() == count, "every stripe enters at its own time");
-        for (int i = 1; i < sorted.Length; i++)
-        {
-            float gap = sorted[i] - sorted[i - 1];
-            Check(gap >= 0.003f && gap <= 0.013f, "entry spacing " + i + " stays inside the compressed .004-.011s window");
-        }
-
-        int guard = 0;
-        while (CoinCourierTeleportFx.ActiveCount > 0 && guard++ < 200)
-            CoinCourierTeleportFx.TickForFrame(0.01f, frame++);
-        Equal(0, CoinCourierTeleportFx.ActiveCount, "all staggered stripes end inside the .32s lifetime");
-    }
-
-    private static void TeleportFxUniformTiltContract()
-    {
-        // 统一微斜（用户澄清）：任意年龄每线斜率恒为 TiltSlope(.10)、两线正规化方向叉积 ≈ 0、
-        // H 以横为主/V 以竖为主、全组同向；端点关于线心对称 → 中点不随收缩漂移；两次 Begin 一致。
-        var anchor = new Vector3(1.5f, 2.5f, 0f);
-        var ages = new[] { 0.0f, 0.05f, 0.12f, 0.2f, 0.3f };
-        foreach (var style in new[] { CoinCourierTeleportStyle.Horizontal, CoinCourierTeleportStyle.Vertical })
-        {
-            bool vertical = style == CoinCourierTeleportStyle.Vertical;
-            var first = CoinCourierTeleportFx.Begin(anchor, Color.white, 1f, 0, 0, style);
-            var mids = new Vector3[CoinCourierTeleportFx.DashesPerEffect];
-            var endpoints = new Vector3[CoinCourierTeleportFx.DashesPerEffect * 2];
-            for (int index = 0; index < mids.Length; index++)
-            {
-                var line = Dash(index);
-                AssertUniformTilt(line, vertical, style + " stripe " + index + " at age 0");
-                if (index > 0)
-                    AssertParallel(Dash(0), line, style + " stripe 0 vs " + index + " at age 0");
-                mids[index] = Midpoint(line);
-                endpoints[index] = line.Positions[0];
-                endpoints[index + mids.Length] = line.Positions[3];
-            }
-            float age = 0f;
-            int frameId = 501;
-            foreach (float target in ages)
-            {
-                CoinCourierTeleportFx.TickForFrame(target - age, frameId++);
-                age = target;
-                if (target <= 0f) continue;
-                for (int index = 0; index < mids.Length; index++)
-                {
-                    var line = Dash(index);
-                    AssertUniformTilt(line, vertical, style + " stripe " + index + " at age " + target);
-                    AssertParallel(Dash(0), line, style + " stripe 0 vs " + index + " at age " + target);
-                    Near(mids[index].x, Midpoint(line).x, 1e-5f, style + " stripe " + index + " midpoint x never drifts");
-                    Near(mids[index].y, Midpoint(line).y, 1e-5f, style + " stripe " + index + " midpoint y never drifts");
-                }
-            }
-            CoinCourierTeleportFx.Cancel(first);
-
-            var second = CoinCourierTeleportFx.Begin(anchor, Color.white, 1f, 0, 0, style);
-            for (int index = 0; index < mids.Length; index++)
-            {
-                var line = Dash(index);
-                AssertUniformTilt(line, vertical, style + " stripe " + index + " on a fresh begin");
-                Check(line.Positions[0] == endpoints[index] && line.Positions[3] == endpoints[index + mids.Length],
-                    style + " stripe " + index + " geometry is deterministic, not random");
-            }
-            CoinCourierTeleportFx.Cancel(second);
-        }
-    }
-
-    private static void TeleportFxPoolReuseSwitchesStyle()
-    {
-        // 池复用必须整体换几何：同一槽 Horizontal → Vertical → Horizontal，只查真实
-        // LineRenderer 端点（两点同 y / 同 x + 首条已知坐标），旧样式不得残留。
-        var foot = new Vector3(1f, 2f, 0f);
-        var first = CoinCourierTeleportFx.Begin(foot, Color.white, 1f);
-        Check(StripesAreHorizontal(), "the first begin draws horizontal stripes");
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-            AssertFourEvenVertices(Dash(index), "first begin stripe " + index);
-        var firstCurve = Dash(0).widthCurve;
-        Near(foot.y + 0.66f - 0.031f, Dash(0).Positions[0].y, 1e-5f, "first begin top row with the uniform tilt");
-        Near(foot.x + 0.02f - 0.31f, Dash(0).Positions[0].x, 1e-5f, "first begin uses the horizontal left end");
-        Near(foot.y + 0.14f - 0.006f, Dash(9).Positions[0].y, 1e-5f, "first begin lays the fourth aux row with the tilt");
-        Near(foot.x + 0.045f - 0.06f, Dash(9).Positions[0].x, 1e-5f, "aux row keeps its own short span");
+        var first = CoinCourierTeleportFx.Begin(Vector3.zero, Color.white, 1f, 8, 17,
+            CoinCourierTeleportStyle.Horizontal);
+        var renderer = EffectRenderer();
+        Sprite firstFrame = renderer.sprite;
         CoinCourierTeleportFx.Cancel(first);
-
-        var vertical = CoinCourierTeleportFx.Begin(foot, Color.white, 1f, 0, 0, CoinCourierTeleportStyle.Vertical);
-        Check(vertical.IsValid, "the reused slot accepts a vertical begin");
-        Check(StripesAreVertical(), "the reused slot switches to vertical geometry");
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-            AssertFourEvenVertices(Dash(index), "reused stripe " + index + " after the style switch");
-        Near(foot.x - 0.25f - 0.032f, Dash(0).Positions[0].x, 1e-5f, "reused slot switches to the tilted column bottom");
-        Near(foot.y + 0.38f - 0.32f, Dash(0).Positions[0].y, 1e-5f, "reused slot uses the vertical bottom end");
-        Near(foot.y + 0.38f + 0.32f, Dash(0).Positions[3].y, 1e-5f, "reused slot uses the vertical top end");
-        Near(foot.x + 0.255f, Midpoint(Dash(9)).x, 1e-5f, "aux stripe 9 leaves no horizontal residue after reuse");
-        Check(ReferenceEquals(firstCurve, Dash(0).widthCurve), "reuse never rebuilds the width curve");
-        CoinCourierTeleportFx.Cancel(vertical);
-
-        var again = CoinCourierTeleportFx.Begin(foot, Color.white, 1f, 0, 0, CoinCourierTeleportStyle.Horizontal);
-        Check(again.IsValid, "the reused slot accepts a horizontal begin");
-        Check(StripesAreHorizontal(), "the reused slot switches back to horizontal geometry");
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-            AssertFourEvenVertices(Dash(index), "stripe " + index + " switched back to horizontal");
-        Near(foot.x + 0.02f - 0.31f, Dash(0).Positions[0].x, 1e-5f, "switching back restores the horizontal extent");
-        Check(ReferenceEquals(firstCurve, Dash(0).widthCurve), "the curve survives the full H/V/H cycle");
-        CoinCourierTeleportFx.Cancel(again);
+        var second = CoinCourierTeleportFx.Begin(Vector3.one, Color.white, 1f, 3, 27,
+            CoinCourierTeleportStyle.Vertical);
+        Check(first.IsValid && second.IsValid && ReferenceEquals(EffectRenderer(), renderer)
+            && ReferenceEquals(renderer.sprite, firstFrame), "both styles reuse the same variant renderer and strip");
+        Check(renderer.transform.position.Equals(Vector3.one) && renderer.sortingOrder == 27, "reuse refreshes look");
     }
 
     private static void TeleportFxRejectsUnknownStyle()
     {
-        var invalid = CoinCourierTeleportFx.Begin(new Vector3(1f, 1f, 0f), Color.white, 1f, 0, 0,
-            (CoinCourierTeleportStyle)99);
-        Check(!invalid.IsValid, "an unknown style is refused");
-        Equal(0, CoinCourierTeleportFx.ActiveCount, "no pool slot is consumed by an unknown style");
-        var valid = CoinCourierTeleportFx.Begin(new Vector3(1f, 1f, 0f), Color.white, 1f, 0, 0,
-            CoinCourierTeleportStyle.Vertical);
-        Check(valid.IsValid, "the pool still works after the refusal");
-        Check(StripesAreVertical(), "the refused style left no horizontal residue behind");
-        CoinCourierTeleportFx.Cancel(valid);
-    }
-
-    private static bool StripesAreHorizontal()
-    {
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-        {
-            var line = Dash(index);
-            float dx = MathF.Abs(line.Positions[3].x - line.Positions[0].x);
-            float dy = MathF.Abs(line.Positions[3].y - line.Positions[0].y);
-            if (dx <= dy) return false;   // 轻倾斜不改变主轴：横纹仍以 x 为主
-        }
-        return true;
-    }
-
-    private static bool StripesAreVertical()
-    {
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-        {
-            var line = Dash(index);
-            float dx = MathF.Abs(line.Positions[3].x - line.Positions[0].x);
-            float dy = MathF.Abs(line.Positions[3].y - line.Positions[0].y);
-            if (dy <= dx) return false;   // 轻倾斜不改变主轴：竖纹仍以 y 为主
-        }
-        return true;
-    }
-
-    /// <summary>真正读生产 LineRenderer：4 顶点共线且等分 0、1/3、2/3、1（与 curve key time 对齐）。</summary>
-    private static void AssertFourEvenVertices(LineRenderer line, string why)
-    {
-        Equal(4, line.positionCount, why + ": four vertices");
-        var first = line.Positions[0];
-        var last = line.Positions[3];
-        for (int vertex = 1; vertex < 3; vertex++)
-        {
-            float fraction = vertex / 3f;
-            Near(first.x + (last.x - first.x) * fraction, line.Positions[vertex].x, 1e-5f,
-                why + ": vertex " + vertex + " sits at the " + vertex + "/3 mark (x)");
-            Near(first.y + (last.y - first.y) * fraction, line.Positions[vertex].y, 1e-5f,
-                why + ": vertex " + vertex + " sits at the " + vertex + "/3 mark (y)");
-            Near(first.z, line.Positions[vertex].z, 1e-5f, why + ": vertex " + vertex + " keeps z");
-        }
-    }
-
-    /// <summary>该线中部的世界宽度 = widthCurve 两中键峰值 × widthMultiplier（生产只在创建时建 curve）。</summary>
-    private static float PeakWidth(LineRenderer line)
-    {
-        var keys = line.widthCurve.keys;
-        return MathF.Max(keys[1].value, keys[2].value) * line.widthMultiplier;
-    }
-
-    /// <summary>端点中点（生产端点关于表中点对称，故中点 = 表中线心，且不随收缩/缩放漂移）。</summary>
-    private static Vector3 Midpoint(LineRenderer line)
-        => new Vector3(
-            (line.Positions[0].x + line.Positions[3].x) / 2f,
-            (line.Positions[0].y + line.Positions[3].y) / 2f,
-            0f);
-
-    private sealed class StripeGeometrySample
-    {
-        internal float[] Ys;
-        internal float[] Offsets;
-        internal float[] Halves;
-        internal float[] Tops;
-        internal float[] Centers;
-        internal float[] Zs;
-        internal float[] Widths;
-    }
-
-    /// <summary>
-    /// 统一微斜契约（用户 2026-10-03 澄清）：全组线互相平行、同向、斜率 = TiltSlope（.10 ≈ 5.7°）；
-    /// H 以横轴为主、V 以纵轴为主；两线方向向量叉积为 0（float 误差内）；span 退化的帧不参与 ratio。
-    /// </summary>
-    private static void AssertUniformTilt(LineRenderer line, bool vertical, string why)
-    {
-        var p0 = line.Positions[0];
-        var p3 = line.Positions[3];
-        float dx = p3.x - p0.x;
-        float dy = p3.y - p0.y;
-        if (vertical)
-        {
-            Check(MathF.Abs(dy) > 1e-4f, why + ": the column has a non-zero span");
-            Check(dx > 0f && dy > 0f, why + ": bottom-left to top-right, one direction for the whole style");
-            Near(0.10f * MathF.Abs(dy), MathF.Abs(dx), 1e-3f * MathF.Abs(dy) + 1e-5f,
-                why + ": |dx|/|dy| = .10 (uniform lean, not axis 0)");
-        }
-        else
-        {
-            Check(MathF.Abs(dx) > 1e-4f, why + ": the row has a non-zero span");
-            Check(dx > 0f && dy > 0f, why + ": left-bottom to right-top, one direction for the whole style");
-            Near(0.10f * MathF.Abs(dx), MathF.Abs(dy), 1e-3f * MathF.Abs(dx) + 1e-5f,
-                why + ": |dy|/|dx| = .10 (uniform rise, not axis 0)");
-        }
-    }
-
-    /// <summary>两线方向向量（各自正规化后）的叉积：统一微斜下应为 0（float 误差内）。</summary>
-    private static void AssertParallel(LineRenderer a, LineRenderer b, string why)
-    {
-        var da = a.Positions[3] - a.Positions[0];
-        var db = b.Positions[3] - b.Positions[0];
-        float la = MathF.Sqrt(da.x * da.x + da.y * da.y);
-        float lb = MathF.Sqrt(db.x * db.x + db.y * db.y);
-        Check(la > 1e-4f && lb > 1e-4f, why + ": both spans are non-zero");
-        float cross = (da.x / la) * (db.y / lb) - (da.y / la) * (db.x / lb);
-        Near(0f, cross, 1e-5f, why + ": normalized directions stay parallel (cross ~ 0)");
-    }
-
-    /// <summary>采样一组真实 LineRenderer 输出（相对脚锚的 y 偏移/半长/中心/宽度），从不读生产常量；端点取第 0/3 顶点。</summary>
-    private static StripeGeometrySample SampleStripeGeometry(Vector3 anchor, float scale)
-    {
-        var handle = CoinCourierTeleportFx.Begin(anchor, Color.white, scale);
-        Check(handle.IsValid, "begin valid at scale " + scale);
-        var sample = new StripeGeometrySample
-        {
-            Ys = new float[CoinCourierTeleportFx.DashesPerEffect],
-            Offsets = new float[CoinCourierTeleportFx.DashesPerEffect],
-            Halves = new float[CoinCourierTeleportFx.DashesPerEffect],
-            Tops = new float[CoinCourierTeleportFx.DashesPerEffect],
-            Centers = new float[CoinCourierTeleportFx.DashesPerEffect],
-            Zs = new float[CoinCourierTeleportFx.DashesPerEffect],
-            Widths = new float[CoinCourierTeleportFx.DashesPerEffect]
-        };
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-        {
-            var line = Dash(index);
-            AssertFourEvenVertices(line, "sampled dash " + index + " at scale " + scale);
-            AssertUniformTilt(line, false, "sampled dash " + index + " at scale " + scale);
-            sample.Ys[index] = line.Positions[0].y;
-            sample.Offsets[index] = line.Positions[0].y - anchor.y;
-            sample.Halves[index] = (line.Positions[3].x - line.Positions[0].x) / 2f;
-            sample.Tops[index] = MathF.Max(line.Positions[0].y, line.Positions[3].y) - anchor.y;
-            sample.Centers[index] = (line.Positions[0].x + line.Positions[3].x) / 2f;
-            sample.Zs[index] = line.Positions[0].z;
-            sample.Widths[index] = PeakWidth(line);
-        }
-        CoinCourierTeleportFx.Cancel(handle);
-        return sample;
-    }
-
-    private sealed class VerticalStripeGeometrySample
-    {
-        internal float[] Xs;
-        internal float[] CenterYs;
-        internal float[] Halves;
-        internal float[] Bottoms;
-        internal float[] Tops;
-        internal LineRenderer[] Lines;
-        internal float[] Widths;
-    }
-
-    /// <summary>采样一组真实竖向 LineRenderer 输出（x 偏移/中心 y/半长/线宽与排序），从不读生产常量；端点取第 0/3 顶点。</summary>
-    private static VerticalStripeGeometrySample SampleVerticalStripeGeometry(Vector3 anchor, float scale,
-        int sortingLayerID = 0, int sortingOrder = 0)
-    {
-        var handle = CoinCourierTeleportFx.Begin(anchor, Color.white, scale, sortingLayerID, sortingOrder,
-            CoinCourierTeleportStyle.Vertical);
-        Check(handle.IsValid, "vertical begin valid at scale " + scale);
-        var sample = new VerticalStripeGeometrySample
-        {
-            Xs = new float[CoinCourierTeleportFx.DashesPerEffect],
-            CenterYs = new float[CoinCourierTeleportFx.DashesPerEffect],
-            Halves = new float[CoinCourierTeleportFx.DashesPerEffect],
-            Bottoms = new float[CoinCourierTeleportFx.DashesPerEffect],
-            Tops = new float[CoinCourierTeleportFx.DashesPerEffect],
-            Lines = new LineRenderer[CoinCourierTeleportFx.DashesPerEffect],
-            Widths = new float[CoinCourierTeleportFx.DashesPerEffect]
-        };
-        for (int index = 0; index < CoinCourierTeleportFx.DashesPerEffect; index++)
-        {
-            var line = Dash(index);
-            AssertFourEvenVertices(line, "sampled vertical dash " + index + " at scale " + scale);
-            AssertUniformTilt(line, true, "sampled vertical dash " + index + " at scale " + scale);
-            sample.Xs[index] = line.Positions[0].x;
-            sample.Bottoms[index] = line.Positions[0].y;
-            sample.Tops[index] = line.Positions[3].y;
-            sample.CenterYs[index] = (line.Positions[0].y + line.Positions[3].y) / 2f;
-            sample.Halves[index] = (line.Positions[3].y - line.Positions[0].y) / 2f;
-            sample.Lines[index] = line;
-            sample.Widths[index] = PeakWidth(line);
-        }
-        CoinCourierTeleportFx.Cancel(handle);
-        return sample;
+        var invalid = CoinCourierTeleportFx.Begin(Vector3.one, Color.white, 1f, 0, 0, (CoinCourierTeleportStyle)99);
+        Check(!invalid.IsValid && !EffectRoots().Any(), "unknown style consumes no slot");
     }
 
     private static void TeleportFxFrameDedup()
     {
-        CoinCourierTeleportFx.Begin(new Vector3(0f, 0f, 0f), Color.white, 1f);
-        var dash = Dash(0);
-
-        CoinCourierTeleportFx.TickForFrame(0.05f, 100);
-        float span = dash.Positions[3].x - dash.Positions[0].x;
-        CoinCourierTeleportFx.TickForFrame(0.05f, 100);
-        Near(span, dash.Positions[3].x - dash.Positions[0].x, 1e-6f, "same frame does not double-advance");
-
-        CoinCourierTeleportFx.TickForFrame(0.05f, 101);
-        float advanced = dash.Positions[3].x - dash.Positions[0].x;
-        Check(advanced < span, "next frame advances the effect");
-
-        Time.frameCount = 200;
-        CoinCourierTeleportFx.Tick(0.05f);
-        float wrapped = dash.Positions[3].x - dash.Positions[0].x;
-        Check(wrapped < advanced, "Tick wrapper advances once per new frame");
-        CoinCourierTeleportFx.Tick(0.05f);
-        Near(wrapped, dash.Positions[3].x - dash.Positions[0].x, 1e-6f, "Tick wrapper dedups the same frame");
+        CoinCourierTeleportFx.Begin(Vector3.zero, Color.white, 1f);
+        var renderer = EffectRenderer();
+        Time.frameCount = 100;
+        CoinCourierTeleportFx.Tick(.05f);
+        Equal(44f, renderer.sprite.rect.x, "first tick advances to F1");
+        CoinCourierTeleportFx.TickForFrame(.07f, 100);
+        Equal(44f, renderer.sprite.rect.x, "same frame deduplicates explicit tick");
+        CoinCourierTeleportFx.TickForFrame(0f, 101);
+        Equal(44f, renderer.sprite.rect.x, "zero game delta freezes");
+        CoinCourierTeleportFx.TickForFrame(.07f, 101);
+        Equal(88f, renderer.sprite.rect.x, "positive tick at the next frame advances to F2");
     }
 
     private static void TeleportFxCancellation()
@@ -1632,7 +944,7 @@ internal static class Program
 
         var handle3 = CoinCourierTeleportFx.Begin(Vector3.zero, Color.white, 1f);
         Equal(2, CoinCourierTeleportFx.ActiveCount, "inactive slot is reused");
-        Check(DashObject(0).activeInHierarchy, "reused slot reactivates its dash children");
+        Check(EffectRoots().Count(go => go.GetComponent<SpriteRenderer>().enabled) == 2, "both live renderers are enabled");
         CoinCourierTeleportFx.Cancel(handle1);
         Equal(2, CoinCourierTeleportFx.ActiveCount, "stale handle cannot cancel the reused effect");
         CoinCourierTeleportFx.Cancel(handle3);
@@ -1662,7 +974,7 @@ internal static class Program
         var fresh = CoinCourierTeleportFx.Begin(new Vector3(1f, 0f, 0f), Color.white, 1f);
         Check(fresh.IsValid, "fresh handle after clear");
         Equal(1, CoinCourierTeleportFx.ActiveCount, "fresh effect is active");
-        Check(DashObject(0).activeInHierarchy, "fresh effect dashes are active in hierarchy");
+        Check(EffectRenderer().enabled, "fresh effect renderer is enabled");
         CoinCourierTeleportFx.Cancel(stale);
         Equal(1, CoinCourierTeleportFx.ActiveCount, "stale handle cannot cancel the post-clear effect");
         CoinCourierTeleportFx.Cancel(fresh);
@@ -1671,43 +983,27 @@ internal static class Program
 
     private static void TeleportFxComponentSurface()
     {
-        CoinCourierTeleportFx.Begin(Vector3.zero, Color.white, 1f);
-        var group = GameObject.All.First(go => !go.Destroyed && go.name == "KEM_CoinCourierTeleportFxEffect");
-        Equal(1, group.Components.Count, "group carries only its transform");
-        Equal(CoinCourierTeleportFx.DashesPerEffect, group.transform.Children.Count, "group owns one dash child per table entry");
-        foreach (var child in group.transform.Children)
-        {
-            Equal(2, child.gameObject.Components.Count, "dash carries transform + line renderer only");
-            Check(child.gameObject.Components[0] is Transform, "dash component 0 is the transform");
-            Check(child.gameObject.Components[1] is LineRenderer, "dash component 1 is the line renderer");
-        }
-
-        for (int index = 0; index < CoinCourierTeleportFx.MaxConcurrent; index++)
+        for (int index = 0; index < CoinCourierTeleportFx.MaxConcurrent + 1; index++)
             CoinCourierTeleportFx.Begin(new Vector3(index, 0f, 0f), Color.white, 1f);
-        Equal(CoinCourierTeleportFx.MaxConcurrent, CoinCourierTeleportFx.ActiveCount, "groups are capped");
-        Equal(CoinCourierTeleportFx.MaxConcurrent, EffectGroupCount(), "no group beyond the cap");
-        Equal(CoinCourierTeleportFx.MaxConcurrent * CoinCourierTeleportFx.DashesPerEffect, EnabledDashCount(), "dash count stays table-derived per group");
-
+        Equal(20, CoinCourierTeleportFx.ActiveCount, "active effects are capped");
+        Equal(20, EffectRoots().Count(), "roots are capped");
+        Check(EffectRoots().All(root => root.Components.Count == 2 && root.transform.Children.Count == 0
+            && root.GetComponent<SpriteRenderer>() is { enabled: true }), "one renderer per effect");
+        Equal(0, GameObject.LineRendererAdds, "no line renderers");
         CoinCourierTeleportFx.Clear();
-        Equal(0, CoinCourierTeleportFx.ActiveCount, "clear releases everything");
-        Equal(0, EnabledDashCount(), "clear disables every dash");
+        Check(EffectRoots().All(root => !root.GetComponent<SpriteRenderer>().enabled), "clear disables every slot");
     }
 
     private static void TeleportFxFailureCleanup()
     {
-        GameObject.FailLineRendererAdd = 3;   // the third dash renderer throws
+        GameObject.FailSpriteRendererAdd = 1;
         var handle = CoinCourierTeleportFx.Begin(Vector3.zero, Color.white, 1f);
-        Check(!handle.IsValid, "failed begin yields an invalid handle");
-        Equal(0, CoinCourierTeleportFx.ActiveCount, "no group stayed active");
-        Equal(0, EffectGroupCount(), "failed group object was destroyed");
-        Equal(0, EnabledDashCount(), "no dash renderer leaked");
-        Check(!GameObject.All.Any(go => !go.Destroyed && go.name.StartsWith("KEM_CoinCourierTeleportDash")),
-            "no dash object leaked");
-
-        GameObject.FailLineRendererAdd = -1;
-        var recovered = CoinCourierTeleportFx.Begin(Vector3.zero, Color.white, 1f);
-        Check(recovered.IsValid, "pool recovers after the injected failure");
-        Equal(1, CoinCourierTeleportFx.ActiveCount, "recovered group is active");
+        Check(!handle.IsValid, "failed renderer build yields an invalid handle");
+        Equal(0, CoinCourierTeleportFx.ActiveCount, "no active effect after failure");
+        Check(!EffectRoots().Any(), "failed root destroyed");
+        GameObject.FailSpriteRendererAdd = -1;
+        Check(CoinCourierTeleportFx.Begin(Vector3.zero, Color.white, 1f).IsValid
+            && EffectRenderer().enabled, "pool recovers after renderer failure");
     }
 
     private static void VisualsCreateFailureCleanup()

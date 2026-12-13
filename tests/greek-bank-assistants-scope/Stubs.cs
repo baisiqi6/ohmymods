@@ -468,7 +468,7 @@ namespace UnityEngine
                 : (T)Activator.CreateInstance(typeof(T));
             component.gameObject = this;
             // 测试替身：新建的 SpriteRenderer 默认带一个可读身体框，供生产身体框解析读取。
-            if (component is SpriteRenderer renderer && renderer.sprite == null)
+            if (component is SpriteRenderer renderer && name != "KEM_PixelFx")
             {
                 renderer.sprite = new Sprite
                 {
@@ -501,6 +501,10 @@ namespace UnityEngine
     public class Avatar : Object { }
     public class Sprite : Object
     {
+        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot, float ppu, uint extrude, SpriteMeshType meshType)
+            => new Sprite { texture = texture, rect = rect,
+                pivot = new Vector2(rect.width * pivot.x, rect.height * pivot.y), pixelsPerUnit = ppu };
+
         public Texture2D texture;
         public Rect rect;
         public Vector2 pivot;
@@ -515,12 +519,37 @@ namespace UnityEngine
         public Rect(float x, float y, float width, float height) { this.x = x; this.y = y; this.width = width; this.height = height; }
     }
 
-    /// <summary>身体框解析的最小纹理替身：GetPixels 按可选不透明矩形返回 alpha（其余全透明）。</summary>
+    public enum TextureFormat { RGBA32 }
+    public enum FilterMode { Point }
+    public enum TextureWrapMode { Clamp }
+    public enum SpriteMeshType { FullRect }
+    public struct Color32 { public byte r, g, b, a; }
+
+    public static class ImageConversion
+    {
+        public static bool LoadImage(Texture2D texture, byte[] bytes, bool markNonReadable)
+        {
+            if (!PixelFxTests.PngHeader.TryReadDimensions(bytes, out int width, out int height)) return false;
+            texture.width = width;
+            texture.height = height;
+            texture.Pixels = new Color32[width * height];
+            texture.Pixels[0].a = 255; // Only the standalone suite models the decoded colors.
+            return true;
+        }
+    }
+
     public class Texture2D : Object
     {
         public int width, height;
         public bool isReadable = true;
         public float[] OpaqueRect = System.Array.Empty<float>();   // x,y,w,h（纹理坐标）
+
+        public FilterMode filterMode;
+        public TextureWrapMode wrapMode;
+        public int anisoLevel;
+        internal Color32[] Pixels;
+        public Color32[] GetPixels32() => Pixels;
+        public Texture2D(int width, int height, TextureFormat format, bool mipChain) : this(width, height) { }
 
         public Texture2D(int width = 0, int height = 0) { this.width = width; this.height = height; }
 

@@ -58,9 +58,10 @@ namespace UnityEngine
     public class MonoBehaviour : Behaviour { public MonoBehaviour(){} public MonoBehaviour(IntPtr p){Pointer=p;} }
     public class GameObject : Object
     {
-        private static int NextId; public static int LifeAdds,Created,SpriteHierarchyLookups,SpriteRootLookups; private int Id=++NextId; public string name; public int layer; public bool activeInHierarchy=true;
+        private static int NextId; public static int LifeAdds,Created,SpriteHierarchyLookups,SpriteRootLookups;
+        public static readonly List<GameObject> FxRoots = new(); private int Id=++NextId; public string name; public int layer; public bool activeInHierarchy=true;
         public Transform transform; public Scene scene; public Dictionary<Type,Component> Components=new();
-        public GameObject(string n="root"){NativeBoundaryWrites.Count++;Created++;name=n;transform=new Transform{gameObject=this};}
+        public GameObject(string n="root"){NativeBoundaryWrites.Count++;Created++;name=n;transform=new Transform{gameObject=this}; if (n.StartsWith("KEM_")) FxRoots.Add(this);}
         public override int GetInstanceID()=>Id;
         public T AddComponent<T>() where T:Component
         { NativeBoundaryWrites.Count++;var ctor=typeof(T).GetConstructor(new[]{typeof(IntPtr)}); T c=(T)(ctor!=null?ctor.Invoke(new object[]{(IntPtr)(Id+10000)}):Activator.CreateInstance(typeof(T)));
@@ -88,7 +89,7 @@ namespace UnityEngine
         public static Vector3 zero=>new();public static Vector3 one=>new(1,1,1);
         public static Vector3 operator -(Vector3 a,Vector3 b)=>new(a.x-b.x,a.y-b.y,a.z-b.z); }
     public struct Quaternion { public static Quaternion identity=>new(); }
-    public struct Color { public int Value; public float r,g,b,a;
+    public struct Color { public static Color white => new(1f,1f,1f,1f); public int Value; public float r,g,b,a;
         public Color(int n){Value=n;r=g=b=a=1f;} public Color(float rr,float gg,float bb,float aa=1f){Value=0;r=rr;g=gg;b=bb;a=aa;}
         public static bool operator ==(Color x,Color y)=>x.Value==y.Value&&x.r==y.r&&x.g==y.g&&x.b==y.b&&x.a==y.a;
         public static bool operator !=(Color x,Color y)=>!(x==y);public override bool Equals(object o)=>o is Color c&&c==this;public override int GetHashCode()=>Value; }
@@ -101,13 +102,26 @@ namespace UnityEngine
     public class Texture2D : Object
     {
         public int width,height; public TextureFormat format; public FilterMode filterMode; public TextureWrapMode wrapMode; public int anisoLevel;
-        private Color32[] Pixels; public int GetPixels32Calls,SetPixels32Calls,ApplyCalls; public bool Unreadable,Destroyed;
+        internal Color32[] Pixels; public int GetPixels32Calls,SetPixels32Calls,ApplyCalls; public bool Unreadable,Destroyed;
         public Texture2D(int w,int h,TextureFormat f,bool mipmaps){width=w;height=h;format=f;Pixels=new Color32[w*h];}
         public Color32[] GetPixels32(){GetPixels32Calls++;if(Unreadable)throw new Exception("texture not readable");var copy=new Color32[Pixels.Length];Array.Copy(Pixels,copy,Pixels.Length);return copy;}
         public void SetPixels32(Color32[] pixels){SetPixels32Calls++;if(pixels==null||pixels.Length!=Pixels.Length)throw new Exception("texture pixel length");Array.Copy(pixels,Pixels,Pixels.Length);}
         public void Apply(bool updateMipmaps,bool makeNoLongerReadable){ApplyCalls++;}
+        internal Color32[] ReadOwnedPixels() => (Color32[])Pixels.Clone();
         public ulong GetImageDataSize()=>(ulong)(Pixels.Length*4);
         public IntPtr GetWritableImageData(int mipLevel)=>IntPtr.Zero;
+    }
+    public static class ImageConversion
+    {
+        public static bool LoadImage(Texture2D texture, byte[] bytes, bool markNonReadable)
+        {
+            if (!PixelFxTests.PngHeader.TryReadDimensions(bytes, out int width, out int height)) return false;
+            texture.width = width;
+            texture.height = height;
+            texture.Pixels = new Color32[width * height];
+            texture.Pixels[0].a = 255; // This boundary models decoded dimensions and a visible strip.
+            return true;
+        }
     }
     public class Sprite : Object
     {
@@ -395,9 +409,7 @@ namespace HarmonyLib
     {public static bool Installed=true;public static Patches GetPatchInfo(MethodBase m)
         {if(!Installed||m==null)return null;Type t=m.DeclaringType==typeof(Damageable)?typeof(HeavyShieldReceiveDamage)
             :m.DeclaringType==typeof(Character)?typeof(HeavyShieldNativeDemote)
-#if !ANDROID
             :m.DeclaringType==typeof(CrownStealer)?(m.Name=="TryDamage"?typeof(HeavyShieldStealerIntent):typeof(HeavyShieldStealerTrigger))
-#endif
 #if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
             :m.DeclaringType==typeof(Lurker)?(m.Name=="TryDamage"?typeof(HeavyShieldLurkerIntent):typeof(HeavyShieldLurkerImpact))
 #endif
@@ -544,7 +556,7 @@ namespace KingdomEnhancedMod
         {
             ReadCalls++;
             if (texture == null) throw new InvalidOperationException("texture required");
-            return texture.GetPixels32();
+            return texture.ReadOwnedPixels();
         }
     }
 }
