@@ -66,7 +66,7 @@ public sealed class Probe : MelonMod
 #if KTC_GAME_248 || KTC_GAME_250
    + ",egypt_javelin,egypt_knight_squad"
 #endif
-   + ",role_scale_panel,worker_speed_combat,catapult_barrel_relocate,purse_counter,barren_grass_reseed,greece_fire_hermit_cabin"
+   + ",role_scale_panel,worker_speed_combat,catapult_barrel_relocate,purse_counter,barren_grass_reseed,greece_fire_hermit_cabin,greece_hermit_quota"
   );
   LoggerInstance.Msg("ANDROID_REGISTRATION autoPatchDisabled="+MelonAssembly.HarmonyDontPatchAll);
   if(!MelonAssembly.HarmonyDontPatchAll)throw new InvalidOperationException("Android assembly must disable automatic patch scanning");

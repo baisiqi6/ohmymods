@@ -483,6 +483,10 @@ internal static class NorseBerserkerHermitRuntime
     }
 
     internal static bool TrySelectForestCabinX(Transform layer, Kingdom kingdom, int land, int sceneHandle, out float chosenX)
+        => TrySelectForestCabinX(layer, kingdom, land, sceneHandle, out chosenX, null, 0);
+
+    internal static bool TrySelectForestCabinX(Transform layer, Kingdom kingdom, int land, int sceneHandle,
+        out float chosenX, IReadOnlyList<PlacementObstacle> extraObstacles, int seedOffset)
     {
         chosenX = 0f;
         if (!TryBounds(layer, sceneHandle, out float min, out float max)) return false;
@@ -511,6 +515,7 @@ internal static class NorseBerserkerHermitRuntime
         Collect<PayableGemChest>(layer, seen, obstacles);
         Collect<Merchant>(layer, seen, obstacles);
         CollectOtherPayables(layer, seen, obstacles);
+        if (extraObstacles != null) obstacles.AddRange(extraObstacles);
 
         float campfire = CampfireX(layer, kingdom);
         float left = campfire, right = campfire;
@@ -532,7 +537,7 @@ internal static class NorseBerserkerHermitRuntime
         var nativeCabin = kingdom.cabin;
         bool hasNativeCabin = nativeCabin != null && nativeCabin.transform.IsChildOf(layer);
         float nativeX = hasNativeCabin ? LocalX(layer, nativeCabin.transform) : 0f;
-        var input = new CabinPlacementInput(campfire, min, max, left, right, hasNativeCabin, nativeX, obstacles, trees, land, portals);
+        var input = new CabinPlacementInput(campfire, min, max, left, right, hasNativeCabin, nativeX, obstacles, trees, land + seedOffset, portals);
         return NorseBerserkerCabinPlacementPlanner.TrySelectCabinX(input, out chosenX);
     }
 

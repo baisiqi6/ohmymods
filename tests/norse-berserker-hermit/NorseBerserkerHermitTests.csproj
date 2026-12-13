@@ -7,5 +7,6 @@
     <Compile Include="../../il2cpp/NorseBerserkerHermitState.cs" Link="NorseBerserkerHermitState.cs" />
     <Compile Include="../../il2cpp/NorseBerserkerCabinPlacement.cs" Link="NorseBerserkerCabinPlacement.cs" />
     <Compile Include="../../il2cpp/GreeceFireHermitCabinPolicy.cs" Link="GreeceFireHermitCabinPolicy.cs" />
+    <Compile Include="../../il2cpp/GreeceHermitQuotaPolicy.cs" Link="GreeceHermitQuotaPolicy.cs" />
   </ItemGroup>
 </Project>

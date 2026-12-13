@@ -550,6 +550,7 @@ namespace RuntimeProbe
         {
             Pair p = NewPair();
             const int fireType = 6;
+            const int hornType = 1;
             int berserkerType = MapMountIcons.NorseBerserkerHermitIconTypeId;
             var aTypes = new List<int>();
             var bTypes = new List<int>();
@@ -566,9 +567,16 @@ namespace RuntimeProbe
             p.Reign.landData[13] = new CampaignSaveData.LandMapData { steedSpawns = Steeds(bTypes.ToArray()) };
 
             var fire = MakeSilhouetteSource("Fire", 18f, 22f);
+            var horn = MakeSilhouetteSource("Horn", 22f, 20f);
             var berserker = MakeSilhouetteSource("Berserker", 11f, 18f);
             var resolver = MapIconSources.Resolver;
-            int fireResolutions = 0, customRepaints = 0;
+            int fireResolutions = 0, hornResolutions = 0, customRepaints = 0;
+            int fallbackCount = 0;
+            void CollectFallbackTypes(List<int> target)
+            {
+                if (fallbackCount == 2) target.Add(hornType);
+                if (fallbackCount > 0) target.Add(fireType);
+            }
             UIMapIcon lastCustomIcon = null;
             CampaignSaveData.ReignInfo lastCustomReign = null;
             int lastCustomLand = -1;
@@ -577,11 +585,20 @@ namespace RuntimeProbe
                 MapIconSources.Resolver = (land, kind, type) =>
                 {
                     if (kind == 1) return sources.TryGetValue(type, out UIMapIcon mount) ? mount : null;
-                    if (land != p.A || kind != 2 || type != fireType) return null;
-                    fireResolutions++;
-                    return fire;
+                    if (land != p.A || kind != 2) return null;
+                    if (type == fireType)
+                    {
+                        fireResolutions++;
+                        return fire;
+                    }
+                    if (type == hornType)
+                    {
+                        hornResolutions++;
+                        return horn;
+                    }
+                    return null;
                 };
-                MapMountIcons.CanShowLand11FireHermitIcon = () => true;
+                MapMountIcons.CollectLand11HermitTypeIds = CollectFallbackTypes;
                 MapMountIcons.CanShowLand13BerserkerHermitIcon = () => true;
                 MapMountIcons.ResolveLand13BerserkerHermitIcon = () => berserker;
                 MapMountIcons.RepaintLand13BerserkerHermitIcon = (icon, reign, land) =>
@@ -596,11 +613,30 @@ namespace RuntimeProbe
                 int nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
                 p.A.UpdateLand(p.Reign, 10);
                 var a = ViewOf(p.A);
+                Check(a != null && a.Icons.Count == 8 && PagerAt(11) == null
+                    && fireResolutions == 0 && hornResolutions == 0
+                    && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == 8,
+                    "A starts with eight mounts when no vanilla hermits are missing");
+                Check(SilhouettesFitShore(p.A, a, 11), "eight A silhouettes fit the actual shore mask without overlap");
+
+                fallbackCount = 1;
+                nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
+                p.A.UpdateLand(p.Reign, 10);
                 Check(a != null && a.Icons.Count == 9 && PagerAt(11) == null, "A fits all nine icons on one page");
                 Check(fireResolutions == 1 && a.Icons.Exists(icon => icon.gameObject.name.Contains("Fire"))
                     && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == 9
                     && customRepaints == 0, "Fire is cloned and uses the native repaint with the eight A mounts");
                 Check(SilhouettesFitShore(p.A, a, 11), "A silhouettes fit the actual shore mask without overlap");
+
+                fallbackCount = 2;
+                nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
+                p.A.UpdateLand(p.Reign, 10);
+                Check(a.Icons.Count == 10 && PagerAt(11) == null && fireResolutions == 2 && hornResolutions == 1
+                    && a.Icons.Exists(icon => icon.gameObject.name.Contains("Fire"))
+                    && a.Icons.Exists(icon => icon.gameObject.name.Contains("Horn"))
+                    && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == 10 && customRepaints == 0,
+                    "A fits eight mounts plus native Horn and Fire icons on one page");
+                Check(SilhouettesFitShore(p.A, a, 11), "ten A silhouettes fit the actual shore mask without overlap");
 
                 p.Menu.focusedLand = 11;
                 nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
@@ -626,25 +662,33 @@ namespace RuntimeProbe
                     "B holder fast path repaints the same custom clone and only eight native icons");
 
                 p.Menu.focusedLand = 10;
-                var nativeFire = new Il2CppStructArray<Hermit.HermitType>(1);
-                nativeFire[0] = (Hermit.HermitType)fireType;
-                p.Reign.landData[11].hermit = nativeFire;
+                var nativeHermits = new Il2CppStructArray<Hermit.HermitType>(2);
+                nativeHermits[0] = (Hermit.HermitType)hornType;
+                nativeHermits[1] = (Hermit.HermitType)fireType;
+                p.Reign.landData[11].hermit = nativeHermits;
                 int priorFireResolutions = fireResolutions;
+                int priorHornResolutions = hornResolutions;
                 p.A.UpdateLand(p.Reign, 10);
-                Check(a.Icons.Count == 9 && fireResolutions == priorFireResolutions + 1,
-                    "native Fire request is not duplicated by the extension");
+                Check(a.Icons.Count == 10 && fireResolutions == priorFireResolutions + 1
+                    && hornResolutions == priorHornResolutions + 1, "native Horn and Fire requests are deduplicated");
                 p.Reign.landData[11].hermit = null;
 
-                int oldBFingerprint = b.Fingerprint;
                 int oldAFingerprint = a.Fingerprint;
                 GameObject oldAHolder = a.Holder;
-                MapMountIcons.CanShowLand11FireHermitIcon = null;
+                fallbackCount = 0;
+                p.A.UpdateLand(p.Reign, 10);
+                Check(a.Icons.Count == 8 && a.Fingerprint != oldAFingerprint && oldAHolder.Destroyed,
+                    "an empty collection rebuilds A with only its eight mounts");
+                Check(SilhouettesFitShore(p.A, a, 11), "cleared A silhouettes still fit the actual shore mask");
+
+                MapMountIcons.CollectLand11HermitTypeIds = null;
                 MapMountIcons.CanShowLand13BerserkerHermitIcon = null;
+                oldAHolder = a.Holder;
                 p.A.UpdateLand(p.Reign, 10);
                 p.Menu.focusedLand = 11;
+                int oldBFingerprint = b.Fingerprint;
                 p.B.UpdateLand(p.Reign, 11);
-                Check(a.Icons.Count == 8 && a.Fingerprint != oldAFingerprint && oldAHolder.Destroyed,
-                    "disabling A delegate rebuilds the holder with only its eight mounts");
+                Check(a.Icons.Count == 8 && a.Holder == oldAHolder, "clearing A delegate leaves its eight mounts");
                 Check(b.Icons.Count == 8 && b.Fingerprint != oldBFingerprint && oldBHolder.Destroyed
                     && !b.IconCustomTypes.Contains(berserkerType) && customRepaints == 2,
                     "disabling B delegate removes the custom clone and repaint identity");
@@ -677,10 +721,37 @@ namespace RuntimeProbe
                 Check(Field<int>(pager, "PageIndex") == lastPage - 1 && b.IconCustomTypes.Count == b.Icons.Count
                     && !b.IconCustomTypes.Contains(berserkerType) && customRepaints == customBefore + 1,
                     "returning to the previous page removes the custom repaint identity");
+
+                Array.Fill(mounts, aTypes[0]);
+                p.Reign.landData[11].steedSpawns = Steeds(mounts);
+                fallbackCount = 2;
+                MapMountIcons.CollectLand11HermitTypeIds = CollectFallbackTypes;
+                p.Menu.focusedLand = 10;
+                p.A.UpdateLand(p.Reign, 10);
+                pager = PagerAt(11);
+                Check(pager != null && Field<int>(pager, "RequestCount") == 20, "A pressure paginates eighteen mounts and both hermits");
+                next = Field<Button>(pager, "Next");
+                lastPage = Field<int>(pager, "Pages") - 1;
+                int hornIcons = 0, fireIcons = 0;
+                priorFireResolutions = fireResolutions;
+                priorHornResolutions = hornResolutions;
+                for (int page = 1; page <= lastPage; page++)
+                {
+                    nativeBefore = EntryProbe.ProbeHooks.RepaintCalls;
+                    next.onClick.Invoke();
+                    Check(Field<int>(pager, "PageIndex") == page
+                        && EntryProbe.ProbeHooks.RepaintCalls - nativeBefore == a.Icons.Count,
+                        "every A page rebuild uses native repaint");
+                    hornIcons += a.Icons.FindAll(icon => icon.gameObject.name.Contains("Horn")).Count;
+                    fireIcons += a.Icons.FindAll(icon => icon.gameObject.name.Contains("Fire")).Count;
+                }
+                Check(hornIcons == 1 && fireIcons == 1 && fireResolutions == priorFireResolutions + lastPage
+                    && hornResolutions == priorHornResolutions + lastPage,
+                    "A pager re-resolves both native hermit sources exactly once per page rebuild");
             }
             finally
             {
-                MapMountIcons.CanShowLand11FireHermitIcon = null;
+                MapMountIcons.CollectLand11HermitTypeIds = null;
                 MapMountIcons.CanShowLand13BerserkerHermitIcon = null;
                 MapMountIcons.ResolveLand13BerserkerHermitIcon = null;
                 MapMountIcons.RepaintLand13BerserkerHermitIcon = null;
