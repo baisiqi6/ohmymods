@@ -44,22 +44,28 @@ internal static class MobilePlayerMenu
         panel.Step("坐骑技能冷却", ModConfig.SteedCooldownMultiplier.Value + "x",
             "下次技能调用生效；原生冷却因坐骑而异。", CycleSteedCooldown);
         panel.Step("法杖神器冷却", ModConfig.StaffCooldownMultiplier.Value + "x",
-            "只缩放基础冷却，下次使用生效；原生目标追加时间不缩放。", CycleStaffCooldown);
+            "只缩放基础冷却，下次使用生效；原生目标追加时间不缩放。", CycleStaffCooldown,
+            blocked: WorldConfigProfiles.IsGreeceOnlyBlocked, blockedBadge: MobileModPanel.GreeceOnlyBadge);
         panel.Step("神器参数增强", ModConfig.DivineParametersEnabled.Value ? "开启后重启" : "已关闭",
             "开启后重启，关闭从下次判定生效。法杖每次最多转化32，启用时不自动恢复敌对；神弓范围候选最多20，其它原生命中不变。目标追加冷却仍按原生计算。", ToggleDivineParameters);
         panel.Step("阿努比斯连枷冷却", ModConfig.FlailOfAnubisCooldownMultiplier.Value + "x",
-            "仅 2.4.5 埃及生效，下次使用时应用。", CycleFlailOfAnubisCooldown);
+            "仅 2.4.5 埃及生效，下次使用时应用。", CycleFlailOfAnubisCooldown,
+            blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: MobileModPanel.EgyptOnlyBadge);
         panel.Step("其他神器冷却", ModConfig.OtherArtefactCooldownMultiplier.Value + "x",
             "下次使用时应用；不影响坐骑、法杖或连枷。", CycleOtherArtefactCooldown);
         string summonPrefix = WorldConfigProfiles.IsGreeceActive ? "三头犬 · " : "连枷 · ";
         panel.Quantity(summonPrefix + "阿努比斯战士", ModConfig.FlailOfAnubisWarriorCount.Value,
-            "埃及连枷与希腊三头犬共用，需含埃及 DLC 的版本。下次召唤时生成 0–16 名战士，持续 25 秒。", DecrementFlailWarriorCount, IncrementFlailWarriorCount);
+            "埃及连枷与希腊三头犬共用，需含埃及 DLC 的版本。下次召唤时生成 0–16 名战士，持续 25 秒。", DecrementFlailWarriorCount, IncrementFlailWarriorCount,
+            blocked: WorldConfigProfiles.IsEgyptOrGreeceOnlyBlocked, blockedBadge: MobileModPanel.EgyptOrGreeceOnlyBadge);
         panel.Quantity(summonPrefix + "希腊亡灵小队", ModConfig.FlailOfAnubisGreeceSquadCount.Value,
-            "埃及连枷与希腊三头犬共用。下次召唤时生成 0–4 支小队，含三头犬原生首队。", DecrementFlailGreeceSquadCount, IncrementFlailGreeceSquadCount);
+            "埃及连枷与希腊三头犬共用。下次召唤时生成 0–4 支小队，含三头犬原生首队。", DecrementFlailGreeceSquadCount, IncrementFlailGreeceSquadCount,
+            blocked: WorldConfigProfiles.IsEgyptOrGreeceOnlyBlocked, blockedBadge: MobileModPanel.EgyptOrGreeceOnlyBadge);
         panel.Quantity(summonPrefix + "北欧亡灵小队", ModConfig.FlailOfAnubisNorseSquadCount.Value,
-            "埃及连枷与希腊三头犬共用。下次召唤时生成 0–4 支小队，跟随君主 30 秒。", DecrementFlailNorseSquadCount, IncrementFlailNorseSquadCount);
+            "埃及连枷与希腊三头犬共用。下次召唤时生成 0–4 支小队，跟随君主 30 秒。", DecrementFlailNorseSquadCount, IncrementFlailNorseSquadCount,
+            blocked: WorldConfigProfiles.IsEgyptOrGreeceOnlyBlocked, blockedBadge: MobileModPanel.EgyptOrGreeceOnlyBadge);
         panel.Toggle("法杖轮换头饰", ModConfig.HermesHeadwearEnabled.Value,
-            "新转化按累计 " + ModConfig.HermesHeadwearChancePercent.Value + "% 配额轮流戴44款头饰（30%即每10只3只）；戴头饰免主动选敌，仍可受范围伤害；已有外观保持。", ToggleHermesHeadwear);
+            "新转化按累计 " + ModConfig.HermesHeadwearChancePercent.Value + "% 配额轮流戴44款头饰（30%即每10只3只）；戴头饰免主动选敌，仍可受范围伤害；已有外观保持。", ToggleHermesHeadwear,
+            blocked: WorldConfigProfiles.IsGreeceOnlyBlocked, blockedBadge: MobileModPanel.GreeceOnlyBadge);
         panel.Quantity("头饰发放配额（%）", ModConfig.HermesHeadwearChancePercent.Value,
             "累计配额百分比（0-100%，每步 5%）；跨技能与重启接续，已有小怪和读档不重新分配。", DecrementHermesHeadwearChance, IncrementHermesHeadwearChance);
     }

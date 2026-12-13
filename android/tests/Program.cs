@@ -1275,6 +1275,7 @@ internal static class MenuChecks
             if (File.Exists(path)) menus[file] = File.ReadAllText(path);
         }
         if (menus.Count != menuFiles.Length) return;
+        CheckWorldLocks(panel, menus);
 
         foreach (var pair in menus)
         {
@@ -1338,7 +1339,7 @@ internal static class MenuChecks
             "both parameter settings use the existing common world-page Toggle");
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("private static readonly Action ToggleCrossWorldMounts = ModConfig.ToggleCrossWorldMounts;")
             && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"跨世界坐骑\", ModConfig.CrossWorldMountsEnabled.Value,")
-            && menus["MobileWorldMenu.cs"].Contains("\"希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加。\", ToggleCrossWorldMounts);"),
+            && menus["MobileWorldMenu.cs"].Contains("\"希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加。\", ToggleCrossWorldMounts,"),
             "World menu shows the saved cross-world mounts switch and scoped help via the shared Toggle");
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Step(\"希腊角色体型\"")
             && menus["MobileWorldMenu.cs"].Contains("\"下次开启\"") && menus["MobileWorldMenu.cs"].Contains("\"下次关闭\"")
@@ -1480,6 +1481,59 @@ internal static class MenuChecks
         string testCsproj = File.ReadAllText(Path.Combine(androidRoot, "tests", "AdapterTests.csproj"));
         Checks.Check(testCsproj.Contains("Compile Include=\"../PanelGesture.cs\""),
             "the adapter tests compile the pure gesture helper");
+    }
+
+    private static void CheckWorldLocks(string panel, Dictionary<string, string> menus)
+    {
+        string player = menus["MobilePlayerMenu.cs"];
+        string world = menus["MobileWorldMenu.cs"];
+        string economy = menus["Patch_EconomyAutoRestockMenu.cs"];
+        foreach (var (source, control, restriction) in new[]
+        {
+            (player, "panel.Step(\"法杖神器冷却\"", "Greece"),
+            (player, "panel.Step(\"阿努比斯连枷冷却\"", "Egypt"),
+            (player, "panel.Quantity(summonPrefix + \"阿努比斯战士\"", "EgyptOrGreece"),
+            (player, "panel.Quantity(summonPrefix + \"希腊亡灵小队\"", "EgyptOrGreece"),
+            (player, "panel.Quantity(summonPrefix + \"北欧亡灵小队\"", "EgyptOrGreece"),
+            (player, "panel.Toggle(\"法杖轮换头饰\"", "Greece"),
+            (world, "panel.Toggle(\"跨世界坐骑\"", "Greece"),
+            (economy, "panel.Toggle(row.Title,", "Greece"),
+            (economy, "panel.Quantity(target.Title,", "Greece")
+        })
+        {
+            int start = source.IndexOf(control, StringComparison.Ordinal);
+            int end = start < 0 ? -1 : source.IndexOf(");", start, StringComparison.Ordinal);
+            string condition = source == economy ? "blocked" : "WorldConfigProfiles.Is" + restriction + "OnlyBlocked";
+            Checks.Check(end >= 0 && source[start..end].Contains(
+                $"blocked: {condition}, blockedBadge: MobileModPanel.{restriction}OnlyBadge"),
+                control + " passes its world restriction and matching badge to the panel");
+        }
+        Checks.Check(economy.Contains("bool blocked = row.Role == 7 && WorldConfigProfiles.IsGreeceOnlyBlocked;"),
+            "only the fire tower restock role uses the Greece world lock");
+
+        foreach (var (name, label) in new[]
+        {
+            ("GreeceOnlyBadge", "仅希腊可用"),
+            ("EgyptOnlyBadge", "仅埃及可用"),
+            ("EgyptOrGreeceOnlyBadge", "仅埃及/希腊可用")
+        })
+            Checks.Check(panel.Contains($"const string {name} = \"{label}\";"), "panel badge text: " + label);
+
+        int rowStart = panel.IndexOf("private void Row(", StringComparison.Ordinal);
+        int rowEnd = rowStart < 0 ? -1 : panel.IndexOf("private void ContentHit(", rowStart, StringComparison.Ordinal);
+        string row = rowEnd < 0 ? "" : panel[rowStart..rowEnd];
+        int blockedStart = row.IndexOf("if (blocked)", StringComparison.Ordinal);
+        int blockedEnd = blockedStart < 0 ? -1 : row.IndexOf('}', blockedStart);
+        string blockedBranch = blockedEnd < 0 ? "" : row[blockedStart..blockedEnd];
+        Checks.Check(blockedBranch.Contains("value = string.IsNullOrEmpty(blockedBadge) ? GreeceOnlyBadge : blockedBadge;")
+            && blockedBranch.Contains("interactive = false;") && blockedBranch.Contains("valueOn = false;")
+            && blockedBranch.Contains("action = null;") && blockedBranch.Contains("decrease = null;")
+            && row.Contains("if (interactive && !quantity) ContentHit(")
+            && row.Contains("bool quantity = decrease != null;")
+            && row.Contains("if (quantity)") && CountOf(row, "ContentHit(") == 3,
+            "blocked rows show the badge and skip both the row and quantity tap regions");
+        Checks.Check(row.Contains("muted.a *= 0.62f;") && row.Contains("finally")
+            && row.Contains("if (blocked) GUI.color = previousColor;"), "blocked rows dim and restore the GUI color");
     }
 
     private static int CountOf(string text, string needle)
@@ -2764,12 +2818,12 @@ internal static class ArtifactChecks
             { "android/HoldBridges.cs", "982ad14e89afc8337a9b30b51dd0ccdddbeee9b7e3a1c21acf326fdec457c916" },
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
-            { "android/MobileModPanel.cs", "e3836095ec9d58e8ee012f1df5aae48079e2a6afea8300ee4c571624acf14cf7" },
-            { "android/MobilePlayerMenu.cs", "3a5ad5e8d4dc8cd0016be58ad34521d395ed959032a94d8a7e1e2362eeb621e3" },
+            { "android/MobileModPanel.cs", "14e2af1f8382333766f238c58923d0eef3a4e3e9060c31724888013199780966" },
+            { "android/MobilePlayerMenu.cs", "0517536dfb4ee433a28644cb34af0574ae981832a2123c5f9dd6daeda28c19ef" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
-            { "android/MobileWorldMenu.cs", "d4588dbcc175eb4f6e939b6279d27684ae2cc39f4b5c3114c7ea7d5f077229d6" },
-            { "android/Patch_EconomyAutoRestockMenu.cs", "ba2b1c16480901029e5f7a8e3f50dfdcd91f13caca2fcbd4fac7f7dc9269fb7f" },
+            { "android/MobileWorldMenu.cs", "6ecbee0edd1ef1d655061054114ce49c76a49e0e7cea092506f053732c1d9ff9" },
+            { "android/Patch_EconomyAutoRestockMenu.cs", "b6aede745ab626bd327e0998ba3ab1949670c06ef2871eafea0c29c96198f0d0" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
             { "android/PanelGesture.cs", "51071fefbc1a1ab4b8f23ee84bf10925c325d8414400b9ed186af238c136e97b" },
@@ -2780,7 +2834,7 @@ internal static class ArtifactChecks
             { "android/PatchWorld_Mover.cs", "61e1f50f231342a9788af2282b04292e150ea6cf8ab9045adcc5c21af1fbfbb7" },
             { "android/TouchClaims.cs", "ff41eb50d02792ff8da8d62ed4f4a7c18a3d7ce3eb07d4ce79859c93f5fb140a" },
             { "android/tests/MelonLoggerStub.cs", "1fdb85df4e39b15f2910ecb636be3512bf3d5359f7baee52a6df54c835f4e4c7" },
-            { "android/tests/EconomyMenuChecks.cs", "fda177ff824833d8410fbf9b5c9c4764111a042c94e6a7e30ac2908ae7ec9916" },
+            { "android/tests/EconomyMenuChecks.cs", "ef126582731c869743de75ae055f2cffcb13c2fe57ee8bc2e1d4c0c8a0b5994b" },
             { "android/tests/MelonPreferencesStub.cs", "edc8807a38e79673fb251e90f9a8c7c92ffae3b8f6c50f761c552b4abe27ae50" },
             { "android/tests/population-android/Stubs.cs", "4acd6fd0dd282c1c2bb51bad36dbda1d53e343cfedd203941efce39923c75cf7" },
             { "android/tests/population-android/Program.cs", "1c6041f8fe66cfeaca8c985df81018d9de989a0fe0edc792e414449061d97463" },
@@ -3207,6 +3261,7 @@ internal static class ArtifactChecks
             ("WorldConfigProfiles_Level_GenerateInternal_Patch", 1, false),
             ("WorldConfigProfiles_Managers_OnLevelLoaded_Patch", 1, false),
             ("WorldConfigProfiles_Managers_PrepareUnload_Patch", 1, false),
+            ("PatchWorld_DuskSafeAutosave", 7, false),
             ("HeavyShieldStealerIntent", 1, false),
             ("HeavyShieldStealerTrigger", 1, false),
             ("HeavyShieldBanner+ActivateObserver", 1, false),
@@ -3637,6 +3692,7 @@ internal static class ArtifactChecks
         CheckWorkerSpeedAndCatapultArtifact(pe, reader, probe);
         CheckPurseCounterArtifact(pe, reader, probe);
         CheckReseedAndHermitCabinArtifact(pe, reader, probe);
+        CheckDuskSafeAutosaveArtifact(pe, reader, probe);
         var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
         var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
         Checks.Check(!taxCoinFlight.IsNil && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(taxCoinFlight))
@@ -4033,7 +4089,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 384 : 373;
+        int expectedOwnerCount = hasLurkerHooks ? 385 : 374;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -4077,6 +4133,20 @@ internal static class ArtifactChecks
         Checks.Check(!panel.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(panel),
                 "DrawRoot", "get_PanelSubtitleText", profilesType),
             "MobileModPanel.DrawRoot reads WorldConfigProfiles.PanelSubtitleText");
+        foreach (var (menu, restriction) in new[]
+        {
+            ("MobileEconomyMenu", "Greece"),
+            ("MobileWorldMenu", "Greece"),
+            ("MobilePlayerMenu", "Greece"),
+            ("MobilePlayerMenu", "Egypt"),
+            ("MobilePlayerMenu", "EgyptOrGreece")
+        })
+        {
+            var menuType = FindType(reader, "OhMyMods.AndroidProbe", menu);
+            string getter = "get_Is" + restriction + "OnlyBlocked";
+            Checks.Check(!menuType.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(menuType),
+                "Draw", getter, profilesType), menu + ".Draw reads " + getter);
+        }
         Checks.Check(!profiles.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(profiles),
                 "Initialize", "get_ConfigPath", mod + ".ModDataPaths"),
             "WorldConfigProfiles.Initialize uses ModDataPaths.ConfigPath");
@@ -4247,7 +4317,7 @@ internal static class ArtifactChecks
             .Select(i => reader.GetUserString(MetadataTokens.UserStringHandle(i.OperandToken & 0x00FFFFFF)))
             .FirstOrDefault(value => value.StartsWith("OHMYMODS_ANDROID_PROBE_LOADED ", StringComparison.Ordinal));
         var features = loadedMessage?.Split(" gameplay_features=", 2).ElementAtOrDefault(1)?.Split(',');
-        foreach (string feature in new[] { "barren_grass_reseed", "greece_fire_hermit_cabin", "greece_hermit_quota" })
+        foreach (string feature in new[] { "barren_grass_reseed", "greece_fire_hermit_cabin", "greece_hermit_quota", "dusk_safe_autosave" })
             Checks.Check(features?.Contains(feature, StringComparer.Ordinal) == true, "OHMYMODS_ANDROID_PROBE_LOADED includes " + feature);
 
         void CheckCall(TypeDefinitionHandle owner, string method, TypeDefinitionHandle target, string callee)
@@ -4268,6 +4338,34 @@ internal static class ArtifactChecks
             return IlInstructionReader.Read(pe.GetMethodBody(reader.GetMethodDefinition(method).RelativeVirtualAddress)
                 .GetILBytes(), name);
         }
+    }
+
+    private static void CheckDuskSafeAutosaveArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe)
+    {
+        const string mod = "KingdomEnhancedMod";
+        const string patch = "PatchWorld_DuskSafeAutosave";
+        var owner = FindType(reader, mod, patch);
+        Checks.Check(!owner.IsNil && !FindType(reader, mod, "DuskSafeAutosavePolicy").IsNil,
+            "Android artifact links the dusk-safe autosave patch and policy");
+        Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
+            "OnDeinitializeMelon", "ResetForDeinitialize", mod + "." + patch),
+            "Probe.OnDeinitializeMelon resets dusk-safe autosave state");
+        if (owner.IsNil) return;
+
+        var definition = reader.GetTypeDefinition(owner);
+        var targets = definition.GetMethods().SelectMany(handle =>
+            ReadPatchTargets(reader, reader.GetMethodDefinition(handle).GetCustomAttributes())).ToArray();
+        Checks.Check(targets.Length == 10 && targets.ToHashSet().SetEquals(new[]
+        {
+            ("Il2Cpp.Kingdom", "OnLevelLoaded"), ("Il2Cpp.Kingdom", "CheckBecomeSafe"),
+            ("Il2Cpp.Kingdom", "BecomeUnsafe"), ("Il2Cpp.Game+__Run_d__124", "MoveNext"),
+            ("Il2Cpp.Game", "CanSave"), ("Il2Cpp.Kingdom", "OnDisable"),
+            ("Il2Cpp.Managers", "PrepareUnload")
+        }), "dusk-safe autosave binds ten handlers across seven unique Android targets");
+        const string wait = "Il2CppCoatsink.Common.Wait";
+        Checks.Check(BodyCallsTarget(pe, reader, definition, "CanSave", wait, "get_client")
+            && BodyCallsTarget(pe, reader, definition, "CanSave", wait, "get_met"),
+            "dusk-safe autosave CanSave reads the Android Wait client and trigger state");
     }
 
     private static void CheckWorkerSpeedAndCatapultArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe)

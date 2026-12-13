@@ -121,7 +121,13 @@ namespace KingdomEnhancedMod
 {
     internal static class WorldConfigProfiles
     {
-        internal static bool IsGreeceActive { get; set; }
+        internal const int GreeceBiome = 5;
+        internal const int EgyptBiome = 6;
+        internal static int ActiveBiome { get; set; } = -1;
+        internal static bool IsGreeceActive => ActiveBiome == GreeceBiome;
+        internal static bool IsGreeceOnlyBlocked => ActiveBiome >= 0 && !IsGreeceActive;
+        internal static bool IsEgyptOnlyBlocked => ActiveBiome >= 0 && ActiveBiome != EgyptBiome;
+        internal static bool IsEgyptOrGreeceOnlyBlocked => IsGreeceOnlyBlocked && IsEgyptOnlyBlocked;
     }
 }
 
@@ -129,15 +135,25 @@ namespace OhMyMods.AndroidProbe
 {
     internal sealed class MobileModPanel
     {
-        internal readonly List<(string Title, string Value, string Help, Action Tap)> Steps = new();
-        internal readonly List<string> QuantityTitles = new();
+        internal const string GreeceOnlyBadge = "仅希腊可用";
+        internal const string EgyptOnlyBadge = "仅埃及可用";
+        internal const string EgyptOrGreeceOnlyBadge = "仅埃及/希腊可用";
 
-        internal void Step(string title, string value, string help, Action tap)
-            => Steps.Add((title, value, help, tap));
+        internal readonly List<(string Title, string Value, string Help, Action Tap, bool Blocked, string Badge)> Steps = new();
+        internal readonly List<(string Title, bool Blocked, string Badge)> Toggles = new();
+        internal readonly List<(string Title, bool Blocked, string Badge)> Quantities = new();
 
-        internal void Toggle(string title, bool value, string help, Action tap) { }
-        internal void Quantity(string title, int value, string help, Action decrement, Action increment)
-            => QuantityTitles.Add(title);
+        internal void Step(string title, string value, string help, Action tap,
+            bool blocked = false, string blockedBadge = GreeceOnlyBadge)
+            => Steps.Add((title, value, help, tap, blocked, blockedBadge));
+
+        internal void Toggle(string title, bool value, string help, Action tap,
+            bool blocked = false, string blockedBadge = GreeceOnlyBadge)
+            => Toggles.Add((title, blocked, blockedBadge));
+
+        internal void Quantity(string title, int value, string help, Action decrement, Action increment,
+            bool blocked = false, string blockedBadge = GreeceOnlyBadge)
+            => Quantities.Add((title, blocked, blockedBadge));
     }
 
     internal static class ProbeTicker

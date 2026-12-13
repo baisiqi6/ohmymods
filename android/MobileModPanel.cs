@@ -29,6 +29,10 @@ namespace OhMyMods.AndroidProbe;
 /// </summary>
 internal sealed class MobileModPanel
 {
+    internal const string GreeceOnlyBadge = "仅希腊可用";
+    internal const string EgyptOnlyBadge = "仅埃及可用";
+    internal const string EgyptOrGreeceOnlyBadge = "仅埃及/希腊可用";
+
     private const int PanelControlHint = 0x4F4D5041;
     private const float WheelStep = 24f; // 每格滚动量（乘以当前 Scale）
 
@@ -146,17 +150,21 @@ internal sealed class MobileModPanel
     // ---- 菜单呈现 API：一条公共路径登记 tap rect 并绘制 ----
 
     /// <summary>开关行：值文案 已开启/已关闭。</summary>
-    internal void Toggle(string title, bool value, string help, Action action)
-        => Row(title, value ? "已开启" : "已关闭", help, true, value, action);
+    internal void Toggle(string title, bool value, string help, Action action,
+        bool blocked = false, string blockedBadge = GreeceOnlyBadge)
+        => Row(title, value ? "已开启" : "已关闭", help, true, value, action,
+            blocked: blocked, blockedBadge: blockedBadge);
 
     /// <summary>档位行：右侧显示当前档位文案，点按调用一次现有 Cycle*/Toggle*。</summary>
-    internal void Step(string title, string value, string help, Action action)
-        => Row(title, value, help, true, false, action);
+    internal void Step(string title, string value, string help, Action action,
+        bool blocked = false, string blockedBadge = GreeceOnlyBadge)
+        => Row(title, value, help, true, false, action, blocked: blocked, blockedBadge: blockedBadge);
 
     /// <summary>整数数量：复用一行卡片和触屏手势，两个 48*scale 控件分别减少/增加。</summary>
-    internal void Quantity(string title, int value, string help, Action decrement, Action increment)
+    internal void Quantity(string title, int value, string help, Action decrement, Action increment,
+        bool blocked = false, string blockedBadge = GreeceOnlyBadge)
         => Row(title, value.ToString(System.Globalization.CultureInfo.InvariantCulture), help,
-            true, false, increment, decrement);
+            true, false, increment, decrement, blocked, blockedBadge);
 
     internal void ScaleRow(string title, string valueText, string help, bool isCustom,
         Action decrement, Action increment, Action reset)
@@ -188,23 +196,45 @@ internal sealed class MobileModPanel
         => Row(title, value, help, false, false, null);
 
     private void Row(string title, string value, string help, bool interactive, bool valueOn, Action action,
-        Action decrease = null)
+        Action decrease = null, bool blocked = false, string blockedBadge = GreeceOnlyBadge)
     {
+        if (blocked)
+        {
+            value = string.IsNullOrEmpty(blockedBadge) ? GreeceOnlyBadge : blockedBadge;
+            interactive = false;
+            valueOn = false;
+            action = null;
+            decrease = null;
+        }
         bool quantity = decrease != null;
         var metrics = ModPanelControls.MeasureRow(rowWidth, title, value, help, interactive, styles, rowScale,
             quantity ? 144f : 0f, quantity ? 48f : 0f);
         float height = ModPanelControls.RowHeight(metrics);
         float localY = cursor - gesture.ScrollY;
-        if (!quantity) ContentHit(new Rect(0f, localY, rowWidth, height), action);
-        ModPanelControls.DrawRow(0f, localY, rowWidth, height, title, value, help, interactive, valueOn, metrics, styles,
-            viewport.position, new Rect(0f, 0f, viewport.width, viewport.height));
+        if (interactive && !quantity) ContentHit(new Rect(0f, localY, rowWidth, height), action);
+        Rect clip = new Rect(0f, 0f, viewport.width, viewport.height);
+        Color previousColor = blocked ? GUI.color : default;
+        try
+        {
+            if (blocked)
+            {
+                var muted = previousColor;
+                muted.a *= 0.62f;
+                GUI.color = muted;
+            }
+            ModPanelControls.DrawRow(0f, localY, rowWidth, height, title, value, help, interactive, valueOn, metrics, styles,
+                viewport.position, clip);
+        }
+        finally
+        {
+            if (blocked) GUI.color = previousColor;
+        }
         if (quantity)
         {
             Rect valueRect = ModPanelControls.RowValueRect(0f, localY, rowWidth, metrics);
             float buttonWidth = Mathf.Min(48f * rowScale, valueRect.width / 3f);
             Rect minus = new Rect(valueRect.x, valueRect.y, buttonWidth, valueRect.height);
             Rect plus = new Rect(valueRect.xMax - buttonWidth, valueRect.y, buttonWidth, valueRect.height);
-            Rect clip = new Rect(0f, 0f, viewport.width, viewport.height);
             ModPanelControls.DrawControl(minus, "−", styles.Button, styles.CardTexture, viewport.position, clip);
             ModPanelControls.DrawControl(plus, "+", styles.Button, styles.CardTexture, viewport.position, clip);
             ContentHit(minus, decrease);

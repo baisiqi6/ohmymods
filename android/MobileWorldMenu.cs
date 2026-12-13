@@ -43,6 +43,7 @@ internal static class MobileWorldMenu
         panel.Toggle("远距夜袭出发补偿", ModConfig.NightDepartureEnabled.Value,
             "仅之后的普通夜袭排期，最多提前两游戏小时；实际远距效果待验。", ToggleNightDeparture);
         panel.Toggle("跨世界坐骑", ModConfig.CrossWorldMountsEnabled.Value,
-            "希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加。", ToggleCrossWorldMounts);
+            "希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加。", ToggleCrossWorldMounts,
+            blocked: WorldConfigProfiles.IsGreeceOnlyBlocked, blockedBadge: MobileModPanel.GreeceOnlyBadge);
     }
 }

@@ -75,14 +75,16 @@ internal static class MobileEconomyMenu
 
         foreach (Row row in Rows)
         {
+            bool blocked = row.Role == 7 && WorldConfigProfiles.IsGreeceOnlyBlocked;
             string help = HelpPrefix + PatchEconomy_AutoRestock.GetSummary(row.Role);
-            panel.Toggle(row.Title, EnabledEntry(row.Role).Value, help, row.Toggle);
+            panel.Toggle(row.Title, EnabledEntry(row.Role).Value, help, row.Toggle,
+                blocked: blocked, blockedBadge: MobileModPanel.GreeceOnlyBadge);
             foreach (TargetControl target in row.Targets)
             {
                 string targetHelp = target.Side == Island
                     ? help : HelpPrefix + PatchEconomy_AutoRestock.GetSummary(row.Role, target.Side);
                 panel.Quantity(target.Title, TargetEntry(row.Role, target.Side).Value, targetHelp,
-                    target.Decrement, target.Increment);
+                    target.Decrement, target.Increment, blocked: blocked, blockedBadge: MobileModPanel.GreeceOnlyBadge);
             }
         }
     }
