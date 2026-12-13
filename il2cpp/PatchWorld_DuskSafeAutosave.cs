@@ -1,4 +1,4 @@
-#if IL2CPP && !ANDROID && BIE
+#if IL2CPP && (BIE || ANDROID)
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
@@ -170,6 +170,16 @@ internal static class PatchWorld_DuskSafeAutosave
     }
 
     private static void ResetState() => _policyState = default;
+
+#if ANDROID
+    internal static void ResetForDeinitialize()
+    {
+        _policyState = default;
+        _inLevelLoaded = false;
+        _activeRun = null;
+        _activeRunForceRetry = false;
+    }
+#endif
 
     private static Director LiveDirector()
     {

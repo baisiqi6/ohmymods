@@ -78,6 +78,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.WorldConfigProfiles_Level_GenerateInternal_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.WorldConfigProfiles_Managers_OnLevelLoaded_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.WorldConfigProfiles_Managers_PrepareUnload_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_DuskSafeAutosave", throwOnError: true), expectedTargets: 7),
             new Registration(assembly.GetType("KingdomEnhancedMod.Archer_AssignJob_NorseSquad_Patch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.NpcShieldUser_RPCRegistration_NorseSquad_Patch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.Holder_InitializeTagCharacterPairs_NorseSquadPool_Patch", throwOnError: true)),

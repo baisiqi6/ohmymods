@@ -123,6 +123,40 @@ namespace OhMyMods.AndroidProbe.Tests
             Checks.Check(Config.AutoRestockWorkersTarget.Value == 100 && original.Value == 200,
                 "cached quantity action reads the current preference field");
             Config.AutoRestockWorkersTarget = original;
+            CheckGreekFireTowerWorldLock();
+        }
+
+        private static void CheckGreekFireTowerWorldLock()
+        {
+            const string title = "希腊火焰塔 · 弹药";
+            var restricted = new MobileModPanel();
+            KingdomEnhancedMod.WorldConfigProfiles.IsGreeceOnlyBlocked = true;
+            try { MobileEconomyMenu.Draw(restricted, 560f, 1f); }
+            finally { KingdomEnhancedMod.WorldConfigProfiles.IsGreeceOnlyBlocked = false; }
+
+            Checks.Check(restricted.Rows.Where(row => row.Title.StartsWith(title, StringComparison.Ordinal))
+                .Select(row => (row.Title, row.Blocked, row.BlockedBadge)).SequenceEqual(new[]
+                {
+                    (title + "自动补货", true, "仅希腊可用"),
+                    (title + "左目标（份）", true, "仅希腊可用"),
+                    (title + "右目标（份）", true, "仅希腊可用")
+                }), "outside Greece, the fire tower switch and both targets are blocked with the Greece badge");
+            Checks.Check(restricted.Rows.Count == 24 && restricted.Rows
+                .Where(row => !row.Title.StartsWith(title, StringComparison.Ordinal)).All(row => !row.Blocked),
+                "the other eight restock roles and both economy options stay available");
+
+            var available = new MobileModPanel();
+            MobileEconomyMenu.Draw(available, 560f, 1f);
+            var fireTower = available.Rows.Where(row => row.Title.StartsWith(title, StringComparison.Ordinal)).ToArray();
+            bool enabled = Config.AutoRestockFireTowerAmmoEnabled.Value;
+            Checks.Check(fireTower.Length == 3 && fireTower.All(row => !row.Blocked)
+                && fireTower[0].Action != null && fireTower.Skip(1).All(row => row.Decrement != null && row.Increment != null),
+                "all three fire tower controls become adjustable again when the world lock clears");
+            if (fireTower.Length != 3 || fireTower[0].Action == null) return;
+            fireTower[0].Action();
+            Checks.Check(Config.AutoRestockFireTowerAmmoEnabled.Value == !enabled,
+                "the fire tower switch changes its preference again once available");
+            fireTower[0].Action();
         }
 
         private static Func<MelonPreferences_Entry<int>>[] SidedTargets(int role) => role switch
@@ -247,24 +281,34 @@ namespace OhMyMods.AndroidProbe
 {
     internal sealed class MobileModPanel
     {
+        internal const string GreeceOnlyBadge = "仅希腊可用";
+
         internal sealed class RecordedRow
         {
-            internal string Kind, Title, Help;
+            internal string Kind, Title, Help, BlockedBadge;
             internal int Value;
-            internal bool BoolValue;
+            internal bool BoolValue, Blocked;
             internal Action Action, Decrement, Increment;
         }
         internal readonly List<RecordedRow> Rows = new();
-        internal void Toggle(string title, bool value, string help, Action action)
-            => Rows.Add(new RecordedRow { Kind = "toggle", Title = title, Help = help, Action = action, BoolValue = value });
-        internal void Quantity(string title, int value, string help, Action decrement, Action increment)
+        internal void Toggle(string title, bool value, string help, Action action,
+            bool blocked = false, string blockedBadge = GreeceOnlyBadge)
+            => Rows.Add(new RecordedRow { Kind = "toggle", Title = title, Help = help, Action = action, BoolValue = value,
+                Blocked = blocked, BlockedBadge = blockedBadge });
+        internal void Quantity(string title, int value, string help, Action decrement, Action increment,
+            bool blocked = false, string blockedBadge = GreeceOnlyBadge)
             => Rows.Add(new RecordedRow { Kind = "quantity", Title = title, Help = help, Value = value,
-                Decrement = decrement, Increment = increment });
+                Decrement = decrement, Increment = increment, Blocked = blocked, BlockedBadge = blockedBadge });
     }
 }
 
 namespace KingdomEnhancedMod
 {
+    internal static class WorldConfigProfiles
+    {
+        internal static bool IsGreeceOnlyBlocked { get; set; }
+    }
+
     internal static class PatchEconomy_AutoRestock
     {
         internal static readonly List<(int Role, int Side)> Reads = new();

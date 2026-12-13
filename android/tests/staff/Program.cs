@@ -18,6 +18,7 @@ using HermesStaff = Il2Cpp.HermesStaff;
 using ItemOfPower = Il2Cpp.ItemOfPower;
 using MelonLoader;
 using Routine = Il2Cpp.HermesStaff._StartAbilityRoutine_d__17;
+using Profiles = KingdomEnhancedMod.WorldConfigProfiles;
 
 namespace OhMyMods.AndroidProbe.Tests;
 
@@ -64,6 +65,7 @@ internal static class Program
         StaffCooldownMenuRow();
         PlayerSpeedMenuRow();
         SummonQuantityMenuTitles();
+        PlayerWorldLocks();
 
         Console.WriteLine("staff tests: " + StaffChecks.Passed + " passed / " + StaffChecks.Failed + " failed");
         return StaffChecks.Failed == 0 ? 0 : 1;
@@ -431,18 +433,48 @@ internal static class Program
 
     private static void SummonQuantityMenuTitles()
     {
-        var panel = new MobileModPanel();
         foreach (var (isGreece, prefix) in new[] { (false, "连枷 · "), (true, "三头犬 · "), (false, "连枷 · ") })
         {
-            KingdomEnhancedMod.WorldConfigProfiles.IsGreeceActive = isGreece;
-            panel.QuantityTitles.Clear();
+            Profiles.ActiveBiome = isGreece ? Profiles.GreeceBiome : -1;
+            var panel = new MobileModPanel();
             MobilePlayerMenu.Draw(panel, 320f, 1f);
-            StaffChecks.Check(panel.QuantityTitles.Count == 4
-                && panel.QuantityTitles[0] == prefix + "阿努比斯战士"
-                && panel.QuantityTitles[1] == prefix + "希腊亡灵小队"
-                && panel.QuantityTitles[2] == prefix + "北欧亡灵小队"
-                && panel.QuantityTitles[3] == "头饰发放配额（%）",
+            StaffChecks.Check(panel.Quantities.Count == 4
+                && panel.Quantities[0].Title == prefix + "阿努比斯战士"
+                && panel.Quantities[1].Title == prefix + "希腊亡灵小队"
+                && panel.Quantities[2].Title == prefix + "北欧亡灵小队"
+                && panel.Quantities[3].Title == "头饰发放配额（%）",
                 "drawing the current world uses " + prefix + " for all three summon quantity rows");
+        }
+    }
+
+    private static void PlayerWorldLocks()
+    {
+        foreach (var (biome, name, greeceOnlyBlocked, egyptOnlyBlocked, summonBlocked, prefix) in new[]
+        {
+            (Profiles.EgyptBiome, "埃及", true, false, false, "连枷 · "),
+            (Profiles.GreeceBiome, "希腊", false, true, false, "三头犬 · "),
+            (0, "经典", true, true, true, "连枷 · "),
+            (-1, "主菜单", false, false, false, "连枷 · ")
+        })
+        {
+            Profiles.ActiveBiome = biome;
+            var panel = new MobileModPanel();
+            MobilePlayerMenu.Draw(panel, 320f, 1f);
+
+            var staff = panel.Steps.Find(row => row.Title == "法杖神器冷却");
+            var flail = panel.Steps.Find(row => row.Title == "阿努比斯连枷冷却");
+            var headwear = panel.Toggles.Find(row => row.Title == "法杖轮换头饰");
+            CheckRow((staff.Title, staff.Blocked, staff.Badge), greeceOnlyBlocked, "仅希腊可用", "法杖神器冷却");
+            CheckRow((flail.Title, flail.Blocked, flail.Badge), egyptOnlyBlocked, "仅埃及可用", "阿努比斯连枷冷却");
+            CheckRow(headwear, greeceOnlyBlocked, "仅希腊可用", "法杖轮换头饰");
+            foreach (string summon in new[] { "阿努比斯战士", "希腊亡灵小队", "北欧亡灵小队" })
+            {
+                string title = prefix + summon;
+                CheckRow(panel.Quantities.Find(row => row.Title == title), summonBlocked, "仅埃及/希腊可用", title);
+            }
+
+            void CheckRow((string Title, bool Blocked, string Badge) row, bool blocked, string badge, string title)
+                => StaffChecks.Check(row == (title, blocked, badge), name + " applies the correct world lock to " + title);
         }
     }
 
