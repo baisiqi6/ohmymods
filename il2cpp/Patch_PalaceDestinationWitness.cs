@@ -26,11 +26,11 @@ internal static class PalaceDestinationWitness
         try
         {
             var file=new FileInfo(path);
-            if(file.LinkTarget!=null || (file.Exists && (file.Attributes&FileAttributes.ReparsePoint)!=0))
+            if(IsLink(file) || (file.Exists && (file.Attributes&FileAttributes.ReparsePoint)!=0))
             { reason="file-link"; return false; }
             using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
             { if(!stream.CanRead) { reason="file-not-readable"; return false; } }
-            if(!TryPath(folder,filename,out string again,out reason) || again!=path || new FileInfo(path).LinkTarget!=null)
+            if(!TryPath(folder,filename,out string again,out reason) || again!=path || IsLink(new FileInfo(path)))
             { reason="file-path-drift"; return false; }
             witness=new PalaceDestinationFileWitness(PalaceDestinationFileKind.Present,folder,filename,path);
             return true;
@@ -38,7 +38,7 @@ internal static class PalaceDestinationWitness
         catch(FileNotFoundException)
         {
             // Missing is only accepted after re-proving the existing, unlinked parent.
-            if(!TryPath(folder,filename,out _,out reason) || new FileInfo(path).LinkTarget!=null)return false;
+            if(!TryPath(folder,filename,out _,out reason) || IsLink(new FileInfo(path)))return false;
             witness=new PalaceDestinationFileWitness(PalaceDestinationFileKind.Missing,folder,filename,path);
             return true;
         }
@@ -52,12 +52,12 @@ internal static class PalaceDestinationWitness
         if(maximumBytes<=0 || !TryPath(folder,filename,out string path,out reason))return false;
         try
         {
-            if(new FileInfo(path).LinkTarget!=null) { reason="file-link"; return false; }
+            if(IsLink(new FileInfo(path))) { reason="file-link"; return false; }
             using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
             if(stream.Length<1 || stream.Length>maximumBytes) { reason="file-size"; return false; }
             var result=new byte[checked((int)stream.Length)];int offset=0;
             while(offset<result.Length){int read=stream.Read(result,offset,result.Length-offset);if(read<=0){reason="file-truncated";return false;}offset+=read;}
-            if(stream.ReadByte()!=-1 || !TryPath(folder,filename,out string again,out reason) || again!=path || new FileInfo(path).LinkTarget!=null)
+            if(stream.ReadByte()!=-1 || !TryPath(folder,filename,out string again,out reason) || again!=path || IsLink(new FileInfo(path)))
             { reason="file-read-drift"; return false; }
             bytes=result; return true;
         }
@@ -65,18 +65,29 @@ internal static class PalaceDestinationWitness
         { reason="file-read-unknown:"+e.GetType().Name; return false; }
     }
 
+    private static bool IsLink(FileSystemInfo entry)
+#if NETSTANDARD2_1
+        => MonoBclCompat.IsSymbolicLink(entry);
+#else
+        => entry.LinkTarget != null;
+#endif
+
     private static bool TryPath(string folder,string filename,out string path,out string reason)
     {
         path=""; reason="";
         try
         {
             if(string.IsNullOrEmpty(folder) || !Path.IsPathFullyQualified(folder)
+#if NETSTANDARD2_1
+                || MonoBclCompat.TrimEndingDirectorySeparator(Path.GetFullPath(folder))!=folder
+#else
                 || Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder))!=folder
+#endif
                 || string.IsNullOrEmpty(filename) || filename=="." || filename==".."
                 || filename.IndexOfAny(new[]{'/','\\',':','\0'})>=0 || Path.GetFileName(filename)!=filename)
             { reason="path-or-leaf"; return false; }
             for(DirectoryInfo parent=new DirectoryInfo(folder);parent!=null;parent=parent.Parent)
-                if(!parent.Exists || parent.LinkTarget!=null || (parent.Attributes&FileAttributes.ReparsePoint)!=0)
+                if(!parent.Exists || IsLink(parent) || (parent.Attributes&FileAttributes.ReparsePoint)!=0)
                 { reason="parent-missing-or-link"; return false; }
             path=Path.Combine(folder,filename);
             if(Path.GetDirectoryName(path)!=folder || Path.GetFullPath(path)!=path) { reason="path-escape"; return false; }

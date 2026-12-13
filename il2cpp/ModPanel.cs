@@ -37,7 +37,9 @@ public class ModPanel : MonoBehaviour
 #endif
     };
 
+#if IL2CPP
     public ModPanel(IntPtr ptr) : base(ptr) { }
+#endif
 
     public static void EnsureCreated()
     {
@@ -109,7 +111,7 @@ public class ModPanel : MonoBehaviour
 #if !(BIE && IL2CPP && !ANDROID)
             PatchUI_PanelFocus.Tick();
 #endif
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
             FarmCatMovement.Tick();
 #endif
             // 外墙工匠持久驱动（issue-86）：不按面板开关或游戏状态过滤；世界/权限/异常与限流日志由 runtime 自理。
@@ -230,7 +232,7 @@ public class ModPanel : MonoBehaviour
 
     private void OnDestroy()
     {
-#if IL2CPP && !ANDROID && BIE
+#if (IL2CPP || MONO) && !ANDROID && BIE
         PatchEconomy_BottomlessPurse.RestoreOnShutdown();
         PatchEconomy_PurseCounter.Destroy();
 #endif
@@ -262,7 +264,7 @@ public class ModPanel : MonoBehaviour
 #if !ANDROID
         using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.LateUpdate);
 #endif
-#if IL2CPP && !ANDROID && BIE
+#if (IL2CPP || MONO) && !ANDROID && BIE
         try { PatchRoles_WorkerSpeedCombat.TickLate(); } catch { }
 #endif
         // Read the native Animator after its update; the optional hero driver shares the same frame guard.
@@ -289,7 +291,7 @@ public class ModPanel : MonoBehaviour
         }
         catch { }
         DeadlandsFollowerCapture.SampleLate(IsShown);   // issue-79 临时只读录制（非 Armed/Recording 时只布尔早退）
-#if IL2CPP && !ANDROID && BIE
+#if (IL2CPP || MONO) && !ANDROID && BIE
         PatchEconomy_PurseCounter.TickLate();
 #endif
 #if !ANDROID && BIE
@@ -513,7 +515,7 @@ public class ModPanel : MonoBehaviour
 #else
         CategoryKingdom => 6,
 #endif
-#if IL2CPP && !ANDROID && BIE
+#if (IL2CPP || MONO) && !ANDROID && BIE
         CategoryPopulation => 5,
 #else
         CategoryPopulation => 3,
@@ -559,7 +561,7 @@ public class ModPanel : MonoBehaviour
                     "约 0.5 秒内应用，重新计时；每次补 1 人。原生回退最短约 6 秒。");
                 IntegerSlider(ref y, width, "每座乞丐帐篷上限", ModConfig.BeggarCampCapacity, 1, 20, "人",
                     "仅影响后续补员 · 调低或重新读档都不会删除已有乞丐。");
-#if IL2CPP && !ANDROID && BIE
+#if (IL2CPP || MONO) && !ANDROID && BIE
                 Toggle(ref y, width, "非北欧工匠 1.5× 移速", ModConfig.NonNorseWorkerSpeedEnabled,
                     "所有世界 · 仅加速普通工匠与埃及莎草纸工匠（带盾带斧北欧工匠保持原速），关闭即时恢复原生移速。");
                 Toggle(ref y, width, "北欧持矛平民 1.5× 移速", ModConfig.NorsePeasantSpeedEnabled,

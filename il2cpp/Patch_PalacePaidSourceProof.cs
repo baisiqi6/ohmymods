@@ -165,7 +165,11 @@ namespace KingdomEnhancedMod
                     { kind=NativeDestinationSlotKind.Object; json=island.GetRawText(); islandSha=HashCanonical(island); }
                     else { reason="destination-island-type"; return false; }
                 }
+#if NETSTANDARD2_1
+                facts=new NativeDestinationSnapshot(PalacePaidText.ToLowerHex(MonoBclCompat.HashSha256(snapshot)),kind,count,json,islandSha);
+#else
                 facts=new NativeDestinationSnapshot(PalacePaidText.ToLowerHex(SHA256.HashData(snapshot)),kind,count,json,islandSha);
+#endif
                 return true;
             }
             catch(JsonException) { reason="json"; return false; }
@@ -249,7 +253,11 @@ namespace KingdomEnhancedMod
 
             byte[] snapshot = new byte[compressed.Length];
             Array.Copy(compressed, snapshot, compressed.Length);
+#if NETSTANDARD2_1
+            string rawSha256 = PalacePaidText.ToLowerHex(MonoBclCompat.HashSha256(snapshot));
+#else
             string rawSha256 = PalacePaidText.ToLowerHex(SHA256.HashData(snapshot));
+#endif
 
             if (!TryDecompress(snapshot, out byte[] plain, out int plainLength, out reason)) return false;
             if (plainLength >= 3 && plain[0] == 0xEF && plain[1] == 0xBB && plain[2] == 0xBF)
@@ -732,7 +740,11 @@ namespace KingdomEnhancedMod
                 {
                     element.WriteTo(writer);
                 }
+#if NETSTANDARD2_1
+                return PalacePaidText.ToLowerHex(MonoBclCompat.HashSha256(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
+#else
                 return PalacePaidText.ToLowerHex(SHA256.HashData(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
+#endif
             }
         }
 

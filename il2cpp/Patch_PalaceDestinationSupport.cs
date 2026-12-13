@@ -1174,6 +1174,10 @@ internal static class PalaceDestinationAdmission
         if(table==null || capacity<ExtensionIslandRuntime.RequiredFileCapacity)
         { reason="destination-file-table-null-or-capacity"; return false; }
         var key=new IslandSaveData.FilePropsKey { campaign=binding.SemanticSlot,land=12,challengeId=0 };
+#if MONO
+        if (!table.TryGetValue(key, out var props))
+        { reason="destination-file-key-missing"; return false; }
+#else
         // FileProps is a native 16-byte value wrapped as a CLR class. The current Interop
         // TryGetValue allocates only an 8-byte out slot; use the runtime-invoke boxed getter.
         if(!table.ContainsKey(key))
@@ -1181,6 +1185,7 @@ internal static class PalaceDestinationAdmission
         var props=table[key];
         if(props==null)
         { reason="destination-file-key-missing"; return false; }
+#endif
         string actualFilename=props.filename;
         if(string.IsNullOrEmpty(actualFilename))
         { reason="destination-file-key-missing"; return false; }
@@ -1283,7 +1288,11 @@ internal static class PalaceDestinationAdmission
             }
             writer.WriteEndObject();
         }
+#if NETSTANDARD2_1
+        return MonoBclCompat.ComputeSha256Hex(bytes.ToArray()).ToLowerInvariant();
+#else
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes.ToArray())).ToLowerInvariant();
+#endif
     }
 
     private static bool TryValidateSavedJson(string json,PalaceLayoutRecipe recipe,out string reason)

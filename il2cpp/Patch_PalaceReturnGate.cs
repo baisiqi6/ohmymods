@@ -320,7 +320,9 @@ internal sealed class PalaceReturnGateView : MonoBehaviour
 {
     private PalaceReturnGateScene _scene;
 
+#if IL2CPP
     public PalaceReturnGateView(IntPtr pointer) : base(pointer) { }
+#endif
 
     [Il2CppInterop.Runtime.Attributes.HideFromIl2Cpp]
     internal void Bind(PalaceReturnGateScene scene) => _scene = scene;
@@ -340,7 +342,9 @@ internal sealed class PalaceReturnGateScene : MonoBehaviour
 {
     private static GUIStyle _style;
     private string _text;
+#if IL2CPP
     public PalaceReturnGateScene(IntPtr pointer) : base(pointer) { }
+#endif
 
     [Il2CppInterop.Runtime.Attributes.HideFromIl2Cpp]
     internal void SetText(string text)

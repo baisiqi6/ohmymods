@@ -1111,8 +1111,12 @@ internal sealed class PalaceIslandTravel : IPalaceIslandTravel
 
     private static string CarryText(CampaignSaveData campaign)
     {
-        var c = campaign != null ? campaign.carryForward : null;
-        return c == null ? "carry=null" : "present=" + c.present + "; usesCurrencySystem=" + c.usesCurrencySystem
+        if (campaign == null) return "carry=null";
+        var c = campaign.carryForward;
+#if !MONO
+        if (c == null) return "carry=null";
+#endif
+        return "present=" + c.present + "; usesCurrencySystem=" + c.usesCurrencySystem
             + "; coins1=" + c.coins1 + "; coins2=" + c.coins2 + "; gems1=" + c.gems1 + "; gems2=" + c.gems2
             + "; currencyP1={" + Map(c.currencyP1) + "}; currencyP2={" + Map(c.currencyP2) + "}; group=" + c.sailAwayGroup;
     }

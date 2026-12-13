@@ -127,8 +127,7 @@ internal static class PalaceVisitClock
                                     ?? AccessTools.Method(typeof(Director), "get_TotalDaysInReign");
                 MethodInfo setter = AccessTools.PropertySetter(typeof(Director), "TotalDaysInReign")
                                     ?? AccessTools.Method(typeof(Director), "set_TotalDaysInReign");
-                MethodInfo apply = AccessTools.Method(typeof(Director), "Persistent_IBehaviour_ApplyData",
-                    new[] { typeof(Il2CppSystem.Object) });
+                MethodInfo apply = PalaceInstallationManifest.ResolveDirectorApplyData();
                 MethodInfo pop = AccessTools.Method(typeof(IslandSaveData), "TryPopObjectsToScene", Type.EmptyTypes);
                 if (pop == null) pop = AccessTools.Method(typeof(IslandSaveData), "TryPopObjectsToScene");
 
@@ -974,7 +973,9 @@ internal static class PalaceVisitClock
             try
             {
                 CampaignSaveData.ReignInfo reign = campaign.currentReign;
+#if !MONO
                 if (reign != null)
+#endif
                 {
                     o.RawReignDay = reign.daysSurvived;
                     o.RawCampaignTotalDay = campaign.totalGameDays;

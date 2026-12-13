@@ -77,8 +77,14 @@ public class KingdomEnhancedPlugin :
 #if BIE && !ANDROID
             EntityUpdateDispatch.Initialize(harmony);
 #endif
+#if MONO
+            int immediatePatched = MonoHarmonyBootstrap.PatchAll(harmony, typeof(KingdomEnhancedPlugin).Assembly);
+            LogSource.LogInfo($"[Mono] Harmony patched {immediatePatched} immediate methods");
+            MonoHarmonyBootstrap.RunWhenIslandSaveDataReady(harmony, () => PalacePlayable.InstallOnce(harmony));
+#else
             PalacePlayable.InstallOnce(harmony);
             harmony.PatchAll(typeof(KingdomEnhancedPlugin).Assembly);
+#endif
 #if IL2CPP && !ANDROID && BIE
             NativeDetourHelper.ResolveTargets(EntityUpdateDispatch.MoverTarget, EntityUpdateDispatch.ArcherTarget,
                 PatchCombatChaseGuard.ScannerTarget, PatchDivine_FriendlyTroll.ChargeTarget);
@@ -93,6 +99,9 @@ public class KingdomEnhancedPlugin :
 
             // 游戏内设置面板（Ctrl+F10 / F5 呼出）
             ModPanel.EnsureCreated();
+#if MONO
+            MonoSmokeHarness.AttachIfConfigured(this);
+#endif
             LogSource.LogInfo("[SamuraiDiag] event=armed passive=true burst=8 refill=1/game-second maxLinesPerDash=12; renderer-state logs do not prove screen visibility");
 
             LogSource.LogInfo($"Plugin {MyPluginInfo.PLUGIN_GUID} loaded. Enabled={ModConfig.Enabled.Value}");

@@ -49,9 +49,7 @@ internal static class UnitScanCache
 {
     internal static Func<Archer[]> ArchersProvider = null;
     internal static Func<Knight[]> KnightsProvider = null;
-#if !MONO_M1_CORE
     internal static Func<CrossbowmanMarker[]> CrossbowmanMarkersProvider = null;
-#endif
     internal static Func<WorldEatingSerpent[]> SerpentsProvider = null;
 
     // ---- 每类型：缓存数组 + 上次真扫的 Time.time ----
@@ -61,10 +59,8 @@ internal static class UnitScanCache
     private static float _archersScannedAt = float.NegativeInfinity;
     private static Knight[] _knights = Array.Empty<Knight>();
     private static float _knightsScannedAt = float.NegativeInfinity;
-#if !MONO_M1_CORE
     private static CrossbowmanMarker[] _crossbowmanMarkers = Array.Empty<CrossbowmanMarker>();
     private static float _crossbowmanMarkersScannedAt = float.NegativeInfinity;
-#endif
     private static WorldEatingSerpent[] _serpents = Array.Empty<WorldEatingSerpent>();
     private static float _serpentsScannedAt = float.NegativeInfinity;
 
@@ -163,7 +159,6 @@ internal static class UnitScanCache
         return _knights;
     }
 
-#if !MONO_M1_CORE
     /// <summary>
     /// 场上全体 CrossbowmanMarker（默认 5s 窗口=原巡检节奏）。消费者：
     /// Crossbowman.IntegrityPass（战斗包完整性兜底）。调用前须已
@@ -178,7 +173,6 @@ internal static class UnitScanCache
         LogActiveOnce();
         return _crossbowmanMarkers;
     }
-#endif
 
     /// <summary>
     /// 场上全体 WorldEatingSerpent（默认 10s 窗口=原复扫节奏；最终岛最多一条）。
@@ -210,7 +204,6 @@ internal static class UnitScanCache
         _knightsScannedAt = float.NegativeInfinity;
     }
 
-#if !MONO_M1_CORE
     /// <summary>
     /// 作废 CrossbowmanMarker 缓存（下次 Get 强制重扫）。预留：RecomputeOnLoad
     /// 批量 Apply/Strip marker 后可选调用——当前不接（marker 增删后 ≤5s 内
@@ -221,7 +214,6 @@ internal static class UnitScanCache
         _crossbowmanMarkers = Array.Empty<CrossbowmanMarker>();
         _crossbowmanMarkersScannedAt = float.NegativeInfinity;
     }
-#endif
 
     /// <summary>作废 WorldEatingSerpent 缓存（下次 Get 强制重扫）。预留。</summary>
     internal static void InvalidateSerpents()
@@ -239,9 +231,7 @@ internal static class UnitScanCache
     {
         InvalidateArchers();
         InvalidateKnights();
-#if !MONO_M1_CORE
         InvalidateCrossbowmanMarkers();
-#endif
         InvalidateSerpents();
     }
 

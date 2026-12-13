@@ -880,11 +880,19 @@ public static class PatchWorld_WallSpots
                 && _subscribedKingdom.Pointer == kingdom.Pointer) return;
             if (_subscribedKingdom != null && _borderHandler != null)
             {
+#if MONO
+                try { _subscribedKingdom.OnBordersChanged -= _borderHandler; }
+#else
                 try { _subscribedKingdom.remove_OnBordersChanged(_borderHandler); }
+#endif
                 catch { /* 旧实例可能已随场景销毁；下一条订阅即恢复 */ }
             }
             _borderHandler = (Il2CppSystem.Action)OnBordersChangedFired;
+#if MONO
+            kingdom.OnBordersChanged += _borderHandler;
+#else
             kingdom.add_OnBordersChanged(_borderHandler);
+#endif
             _subscribedKingdom = kingdom;
         }
         catch (Exception e)

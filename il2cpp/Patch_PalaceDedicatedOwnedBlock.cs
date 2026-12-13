@@ -575,7 +575,11 @@ internal static class PalaceDedicatedOwnedBlock
         {
             Component component = components[i];
             if (component == null) { reason = "camp-prototype-null-component"; return false; }
+#if MONO
+            if (string.Equals(component.GetType().Name, PersistentName,
+#else
             if (string.Equals(IL2CPP.il2cpp_class_get_name_(component.ObjectClass), PersistentName,
+#endif
                     StringComparison.Ordinal))
                 persistent = component.TryCast<Persistent>();
         }
@@ -1702,7 +1706,11 @@ internal static class PalaceDedicatedOwnedBlock
         {
             Component component = components[i];
             if (component == null) { failure = "null-component"; return false; }
+#if MONO
+            names[i] = component.GetType().Name;
+#else
             names[i] = IL2CPP.il2cpp_class_get_name_(component.ObjectClass);
+#endif
         }
         return true;
     }

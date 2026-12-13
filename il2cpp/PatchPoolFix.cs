@@ -135,10 +135,8 @@ public static class PoolManager_Init_Patch
             // 新场景：清空兜底计数
             PatchPoolFix.ResetFallbackState();
 
-#if !MONO_M1_CORE
             // InitPools 清掉了 mod 注册的 sync 池，重新注册（幂等）
             PatchRoles_Castle.ReRegisterModPools();
-#endif
         }
         catch (Exception e)
         {
@@ -146,7 +144,6 @@ public static class PoolManager_Init_Patch
         }
     }
 
-#if !MONO_M1_CORE
     [HarmonyPatch(nameof(PoolManager.Init))]
     [HarmonyPostfix]
     public static void Init_Postfix(PoolManager __instance)
@@ -165,7 +162,6 @@ public static class PoolManager_Init_Patch
             KingdomEnhancedPlugin.Instance?.LogSource.LogError(e);
         }
     }
-#endif
 }
 
 [HarmonyPatch(typeof(Pool))]

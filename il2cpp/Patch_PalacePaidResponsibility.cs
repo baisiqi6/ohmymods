@@ -173,7 +173,7 @@ internal static class Engine
             _hookOwner=harmony.Id;
             var targets=new[] {
                 AccessTools.Method(typeof(Player),"UpdatePayState",new[]{typeof(bool),typeof(bool),typeof(bool)}),
-                AccessTools.Method(typeof(Wallet),"Persistent_IBehaviour_RetrieveData",Type.EmptyTypes),
+                PalaceInstallationManifest.ResolveWalletRetrieveData(),
                 AccessTools.Method(typeof(Player),"CancelTransaction",Type.EmptyTypes) };
             string[] names={"Input","Wallet","Cancel"};
             if (targets.Any(t=>t==null)) return false;
@@ -237,7 +237,11 @@ internal static class Engine
     {
         var dir=new DirectoryInfo(path);
         for(DirectoryInfo? p=dir;p!=null;p=p.Parent)
+#if NETSTANDARD2_1
+            if(!p.Exists || MonoBclCompat.IsSymbolicLink(p) || (p.Attributes&FileAttributes.ReparsePoint)!=0) return false;
+#else
             if(!p.Exists || p.LinkTarget!=null || (p.Attributes&FileAttributes.ReparsePoint)!=0) return false;
+#endif
         return true;
     }
     internal static bool CanBeginCharge(Game game,Kingdom kingdom,Player payer,PayableComponent payable,out string reason)
@@ -579,7 +583,11 @@ internal static class Engine
             if(token.Prefs.srzEntries==null){t.Faulted=true;return;}
             foreach(var row in token.Prefs.srzEntries)
             {
-                if(row==null||row.key==null||!seen.Add(row.key)){t.Faulted=true;return;}
+                if(
+#if !MONO
+                    row==null||
+#endif
+                    row.key==null||!seen.Add(row.key)){t.Faulted=true;return;}
                 if(Array.IndexOf(PrefKeys,row.key)>=0)
                 {
                     if(row.val==null){t.Faulted=true;return;}
@@ -755,7 +763,11 @@ internal static class Engine
         if(h.Payer==null||!SameLive(h,h.Payer,out reason)||IslandSaveData.isSavingGame||h.Game!.currentLand!=currentLand)return false;
         if(!PathSnapshot(h,out var path,out reason))return false;
         var info=new FileInfo(path);
+#if NETSTANDARD2_1
+        if(!info.Exists||MonoBclCompat.IsSymbolicLink(info)||(info.Attributes&FileAttributes.ReparsePoint)!=0||info.Length<=0
+#else
         if(!info.Exists||info.LinkTarget!=null||(info.Attributes&FileAttributes.ReparsePoint)!=0||info.Length<=0
+#endif
             ||info.Length>PalacePaidSourceProof.MaxNativeCompressedBytes){reason="physical-file-shape";return false;}
         byte[] a=ReadBounded(path);
         if(!PalacePaidSourceProof.TryReadNativeSnapshot(a,h.Owner,h.SourceLand,currentLand,out native,out reason))return false;

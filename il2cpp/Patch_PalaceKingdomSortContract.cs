@@ -53,8 +53,10 @@ internal static class PalaceKingdomSortContract
 
     // pinned Native RenderMainCam 实际读取的两个 settings 偏移（receipts/r6-kingdom-pipeline-sort-readonly-r1.md）；
     // 只用于复核当前 wrapper 布局与 pinned body 一致，不代表这里断言其语义归属。
+#if !MONO
     private const long PinnedReflectionMaskOffset = 0x28L;
     private const long PinnedRenderReflectionsOffset = 0x93L;
+#endif
 
     /// <summary>
     /// Root 在已核创建边界调用一次：成功返回 true 且 firstPassMask = camera.cullingMask &amp; ~reflectionMask；
@@ -120,8 +122,15 @@ internal static class PalaceKingdomSortContract
         global::Rendering settings = KingdomRenderPipeline._rendering;
         global::Rendering settingsInst = global::Rendering.Inst;
         RenderPipeline currentPipeline = RenderPipelineManager.currentPipeline;
+#if MONO
+        // The public getter returns s_CurrentPipeline; Unity keeps its selected asset private.
+        RenderPipeline sCurrentPipeline = currentPipeline;
+        RenderPipelineAsset sCurrentAsset = (RenderPipelineAsset)typeof(RenderPipelineManager)
+            .GetField("s_CurrentPipelineAsset", BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
+#else
         RenderPipeline sCurrentPipeline = RenderPipelineManager.s_CurrentPipeline;
         RenderPipelineAsset sCurrentAsset = RenderPipelineManager.s_CurrentPipelineAsset;
+#endif
         RenderPipelineAsset graphicsAsset = GraphicsSettings.currentRenderPipeline;
 
         bool pipelineMissing = activePipeline == null || activePipeline.Pointer == IntPtr.Zero
@@ -138,6 +147,13 @@ internal static class PalaceKingdomSortContract
         }
 
         // exact-class 核对：pinned Native body/hash 只对 exact KingdomRenderPipeline 成立。
+#if MONO
+        if (currentPipeline.GetType() != typeof(KingdomRenderPipeline))
+        {
+            reason = "active pipeline class is " + currentPipeline.GetType().FullName;
+            return Reject(ref lines, reason);
+        }
+#else
         IntPtr expectedClass = Il2CppClassPointerStore<KingdomRenderPipeline>.NativeClassPtr;
         if (expectedClass == IntPtr.Zero)
         {
@@ -151,6 +167,8 @@ internal static class PalaceKingdomSortContract
                 + " expected=" + PtrHex(expectedClass) + "); subclass may override Render";
             return Reject(ref lines, reason);
         }
+
+#endif
 
         bool settingsMissing = settings == null || settings.Pointer == IntPtr.Zero
             || settingsInst == null || settingsInst.Pointer == IntPtr.Zero;
@@ -177,6 +195,10 @@ internal static class PalaceKingdomSortContract
             return Reject(ref lines, reason);
         }
 
+#if MONO
+        // Mono RenderMainCam reads the typed Rendering fields directly. DrawSprites uses CommonTransparent.
+        const string layout = "managed Rendering fields";
+#else
         // 版本 pin：pinned Native RenderMainCam 读取 settings+0x28 / +0x93；offset 不符即拒（只检查，不写入）。
         long reflectionMaskOffset = FieldOffset("reflectionMask");
         long renderReflectionsOffset = FieldOffset("renderReflections");
@@ -188,11 +210,14 @@ internal static class PalaceKingdomSortContract
             return Reject(ref lines, reason);
         }
 
+        const string layout = "offsets=0x28/0x93";
+#endif
+
         Log(ref lines, "association ok: currentPipeline=" + Ptr(currentPipeline) + " s_CurrentPipeline="
             + Ptr(sCurrentPipeline) + " _Inst=" + Ptr(activePipeline) + " exactClass=True settings=" + Ptr(settings)
             + " Rendering.Inst=" + Ptr(settingsInst) + " asset=" + Ptr(settingsAsset)
             + " GraphicsSettings.currentRenderPipeline=" + Ptr(graphicsAsset) + " s_CurrentPipelineAsset="
-            + Ptr(sCurrentAsset) + " offsets=0x28/0x93");
+            + Ptr(sCurrentAsset) + " " + layout);
 
         // 关联与布局通过后：只读实际值（typed wrapper getter，各一次）。
         LayerMask reflectionMask = settings.reflectionMask;
@@ -269,6 +294,7 @@ internal static class PalaceKingdomSortContract
         return true;
     }
 
+#if !MONO
     /// <summary>
     /// 每个字段一次 runtime offset map：只经 generator 已解析的 NativeFieldInfoPtr_&lt;exactName&gt; 取 fieldInfo，
     /// 再查询 offset；缺失返回 -1（据此拒绝，不替换别名、不读裸 instance+offset）。
@@ -283,6 +309,7 @@ internal static class PalaceKingdomSortContract
         if (fieldInfo == IntPtr.Zero) return -1L;
         return (long)IL2CPP.il2cpp_field_get_offset(fieldInfo);
     }
+#endif
 
     private static bool Reject(ref int lines, string reason)
     {
@@ -311,7 +338,9 @@ internal static class PalaceKingdomSortContract
 
     private static string Ptr(Il2CppObjectBase value) => value == null ? "none" : value.Pointer.ToInt64().ToString();
 
+#if !MONO
     private static string PtrHex(IntPtr value) => "0x" + value.ToInt64().ToString("x");
 
     private static string OffText(long offset) => offset < 0 ? "unknown(missing NativeFieldInfoPtr)" : "0x" + offset.ToString("x");
+#endif
 }

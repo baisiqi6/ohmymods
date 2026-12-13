@@ -4,11 +4,6 @@ using HarmonyLib;
 using UnityEngine;
 using static KingdomEnhancedMod.TaxCollectionRules;
 
-#if MONO
-using BankTransactions = KingdomEnhancedMod.MonoBankTransactions;
-#else
-using BankTransactions = KingdomEnhancedMod.PatchEconomy_Banker;
-#endif
 
 namespace KingdomEnhancedMod;
 
@@ -740,7 +735,7 @@ internal static class PatchEconomy_TaxCollection
         }
 
         TaxBankDepositOutcome outcome;
-        try { outcome = BankTransactions.TryDepositOneForTax(banker); }
+        try { outcome = PatchEconomy_Banker.TryDepositOneForTax(banker); }
         catch (Exception e)
         {
             WarnOnce("bank deposit indeterminate", e);

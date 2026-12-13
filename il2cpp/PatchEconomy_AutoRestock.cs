@@ -2,11 +2,6 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-#if MONO
-using BankTransactions = KingdomEnhancedMod.MonoBankTransactions;
-#else
-using BankTransactions = KingdomEnhancedMod.PatchEconomy_Banker;
-#endif
 
 namespace KingdomEnhancedMod
 {
@@ -1067,7 +1062,7 @@ namespace KingdomEnhancedMod
                 try { itemsBefore = o.Shop.GetItemCount(); } catch { }
             }
             // 唯一经济commit：原子扣款，同步ledger/Castle/Stats。
-            if (!BankTransactions.TrySpendForAutoRestock(banker, price))
+            if (!PatchEconomy_Banker.TrySpendForAutoRestock(banker, price))
             {
                 // funds 早退不走下面的 finally：先释放我们刚合成的附着，别让它压住
                 // 规划门（"玩家支付占用"）把本店锁出本会话的自动补货。

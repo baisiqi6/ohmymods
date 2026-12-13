@@ -769,7 +769,11 @@ internal sealed class PalaceProductionSource
     }
 
     private static string Sha256(string text)
+#if NETSTANDARD2_1
+        =>MonoBclCompat.ComputeSha256Hex(Encoding.UTF8.GetBytes(text)).ToLowerInvariant();
+#else
         =>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+#endif
 
     private static IReadOnlyList<PalaceFrame> FrameView(IReadOnlyList<PalaceActorRegistry.Frame> frames)
     {

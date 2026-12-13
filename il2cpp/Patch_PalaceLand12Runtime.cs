@@ -1044,11 +1044,13 @@ internal static class PalaceLand12Runtime
             if (reignIndex < 0) return false;
 
             CampaignSaveData.ReignInfo reign = campaign.currentReign;
+#if !MONO
             if (reign == null)
             {
                 Log("ERROR land12 landData gate: currentReign wrapper unavailable; refusing to overwrite");
                 return false;
             }
+#endif
             ulong campaignPtr = PalacePrivateConfigFactory.PointerOf(campaign);
             ulong globalPtr = PalacePrivateConfigFactory.PointerOf(GlobalSaveData.loaded);
             ulong holderPtr = PalacePrivateConfigFactory.PointerOf(BiomeHolder.Inst);
@@ -1080,7 +1082,10 @@ internal static class PalaceLand12Runtime
                     return false;
                 }
                 CampaignSaveData.ReignInfo latest = campaign.currentReign;
-                if (latest == null || latest.landData != null) return false;
+#if !MONO
+                if (latest == null) return false;
+#endif
+                if (latest.landData != null) return false;
                 latest.landData = fresh;
                 campaign.currentReign = latest;   // 值类型包装：必须整体写回当前 campaign
                 Log("land12 landData container created: " + oldCount + " -> " + LandDataSlots
@@ -1091,10 +1096,18 @@ internal static class PalaceLand12Runtime
             if (!FreshOwner(globalPtr, campaignPtr, holderPtr, reignIndex))
                 return false;
             CampaignSaveData.ReignInfo verified = campaign.currentReign;
-            if (verified == null || verified.landData == null || verified.landData.Count < LandDataSlots)
+            if (
+#if !MONO
+                verified == null ||
+#endif
+                verified.landData == null || verified.landData.Count < LandDataSlots)
             {
                 Log("ERROR land12 landData gate: readback failed (slots="
-                    + (verified != null && verified.landData != null ? verified.landData.Count : -1) + ")");
+                    + (
+#if !MONO
+                    verified != null &&
+#endif
+                    verified.landData != null ? verified.landData.Count : -1) + ")");
                 return false;
             }
             Log("land12 landData readback ok: " + verified.landData.Count + " slots (campaign="

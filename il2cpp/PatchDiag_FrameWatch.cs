@@ -487,9 +487,7 @@ internal static class PatchDiag_FrameWatch
             + " timeScale=" + TimeScale().ToString("0.##")
             + " panel=" + ModPanel.IsShown
             + " panelPaused=" + PatchUI_PanelFocus.Engaged
-#if !MONO_M1_CORE
             + " samuraiCut=" + PatchRoles_SamuraiPowerDash.ActiveCutLeases
-#endif
             + " gc0=" + gc0 + " gc1=" + gc1
             + hint);
     }

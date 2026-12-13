@@ -592,7 +592,11 @@ internal static class PalaceDedicatedEndpoints
         {
             Component component = components[i];
             if (component == null) { reason = "null-component:" + i; return false; }
+#if MONO
+            string className = component.GetType().Name;
+#else
             string className = IL2CPP.il2cpp_class_get_name_(component.ObjectClass);
+#endif
             if (className == null || !string.Equals(className, shapeNames[i], StringComparison.Ordinal))
             {
                 reason = "component-multiset-drift:" + i + ":" + (className ?? "null")
@@ -671,7 +675,11 @@ internal static class PalaceDedicatedEndpoints
         {
             Component component = components[i];
             if (component == null) { failure = "null-component"; return null; }
+#if MONO
+            if (string.Equals(component.GetType().Name, PersistentName,
+#else
             if (string.Equals(IL2CPP.il2cpp_class_get_name_(component.ObjectClass), PersistentName,
+#endif
                     StringComparison.Ordinal))
                 return component.TryCast<Persistent>();
         }
@@ -699,7 +707,11 @@ internal static class PalaceDedicatedEndpoints
         {
             Component component = components[i];
             if (component == null) { failure = "null-component"; return false; }
+#if MONO
+            names[i] = component.GetType().Name;
+#else
             names[i] = IL2CPP.il2cpp_class_get_name_(component.ObjectClass);
+#endif
         }
         return true;
     }
