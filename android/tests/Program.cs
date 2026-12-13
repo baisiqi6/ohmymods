@@ -3407,6 +3407,9 @@ internal static class ArtifactChecks
             ("PatchRide_CrossWorldMount_SpawnSteed", 1, false),
             ("PatchRide_CrossWorldMount_Pay", 1, false),
             ("PatchRide_CrossWorldMount_PoolInit", 1, false),
+            ("PatchRide_CrossWorldMount_SaveLoadScope", 1, false),
+            ("PatchRide_CrossWorldMount_PoolNameGuard", 1, false),
+            ("PatchRide_CrossWorldMount_SwampEggRecovery", 1, false),
             ("PatchExtensionIsland_ConfigGet", 1, false),
             ("PatchExtensionIsland_FilePropsRefresh", 1, false),
             ("PatchExtensionIsland_DefeatGreed", 1, false),
@@ -4029,7 +4032,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 380 : 369;
+        int expectedOwnerCount = hasLurkerHooks ? 383 : 372;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 

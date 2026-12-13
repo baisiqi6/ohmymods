@@ -404,9 +404,7 @@ internal sealed class MountIslandGrantAuthority
         string prefabPath, string name, string hierarchyPath)
     {
         if (definition == null) return false;
-        return definition.ReceiptMatches(prefabPath)
-            || definition.ReceiptMatches(name)
-            || definition.ReceiptMatches(hierarchyPath);
+        return definition.ReceiptRecordMatches(prefabPath, name, hierarchyPath);
     }
 
     private static ulong PointerOf(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase value)
