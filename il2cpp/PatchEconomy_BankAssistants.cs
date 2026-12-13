@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
+#if IL2CPP
+using Il2CppInterop.Runtime.Attributes;
+#endif
 using Il2CppInterop.Runtime.Injection;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
@@ -109,6 +112,26 @@ public static class PatchEconomy_BankAssistants
     private static bool _loggedControllerSet;
     private static float _nextControllerResolveAt;
     private static string _lastControllerFailure;
+#if IL2CPP && !ANDROID
+    private static (Banker Banker, PoolManager Manager, object Registry, int Biome, int Paths) _readyPools;
+
+    internal static bool PoolsReady(Banker banker, PoolManager manager)
+    {
+        var ready = _readyPools;
+        if (!ReferenceEquals(ready.Banker, banker) || !ReferenceEquals(ready.Manager, manager)
+            || ready.Registry == null || !ReferenceEquals(ready.Registry, manager.cachedSyncIdPoolPairs)
+            || ready.Biome != Il2CppFastRead.BiomeIndex()) return false;
+        var holder = Il2CppFastRead.BiomeHolderInst();
+        return BankAssistantHotRead.Live(holder) && ready.Paths == (holder.biomePathStrings?.Length ?? 0);
+    }
+
+    internal static void InvalidatePoolRegistrations()
+    {
+        _readyPools = default;
+        Array.Clear(RegisteredPoolManagers, 0, RegisteredPoolManagers.Length);
+        Array.Clear(RegisteredSyncPairs, 0, RegisteredSyncPairs.Length);
+    }
+#endif
 
     public static void EnsureForMainBanker(Banker banker)
     {
@@ -185,6 +208,8 @@ public static class PatchEconomy_BankAssistants
             ClassInjector.RegisterTypeInIl2Cpp(typeof(BankAssistantCoordinator));
         if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(BankAssistantVisualLifecycle)))
             ClassInjector.RegisterTypeInIl2Cpp(typeof(BankAssistantVisualLifecycle));
+        if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(BankAssistantVisualDriver)))
+            ClassInjector.RegisterTypeInIl2Cpp(typeof(BankAssistantVisualDriver));
         _registeredCoordinatorType = true;
     }
 
@@ -197,6 +222,9 @@ public static class PatchEconomy_BankAssistants
         // A biome change may retire native registrations as well as create them.
         if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(poolManager)) return;
 #endif
+#if IL2CPP && !ANDROID
+        _readyPools = default;
+#endif
         EnsurePrefabs(banker, poolManager);
         IntPtr managerPtr = poolManager.Pointer;
         var bySyncId = poolManager.cachedSyncIdPoolPairs;
@@ -206,6 +234,9 @@ public static class PatchEconomy_BankAssistants
         IntPtr syncPairsPtr = !ReferenceEquals(bySyncId, null)
             ? (IntPtr)System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(bySyncId)
             : IntPtr.Zero;
+#endif
+#if IL2CPP && !ANDROID
+        int registeredSlots = 0;
 #endif
         for (int i = 0; i < Prefabs.Length; i++)
         {
@@ -221,7 +252,12 @@ public static class PatchEconomy_BankAssistants
                 && BankAssistantHotRead.Live(existingPool.prefab)
                 && existingPool.prefab.Pointer == prefab.Pointer
                 && existingPool.syncID == syncId)
+            {
+#if IL2CPP && !ANDROID
+                if (i < _expectedActiveSlots) registeredSlots++;
+#endif
                 continue;
+            }
 
             Pool byId = null;
 #if IL2CPP
@@ -280,7 +316,19 @@ public static class PatchEconomy_BankAssistants
             RegisteredPoolManagers[i] = managerPtr;
             RegisteredSyncPairs[i] = syncPairsPtr;
             OwnedPrefabNames[i] = prefabName;
+#if IL2CPP && !ANDROID
+            if (i < _expectedActiveSlots) registeredSlots++;
+#endif
         }
+#if IL2CPP && !ANDROID
+        // Partial loads and ID conflicts must keep retrying through the normal path.
+        if (syncPairsPtr != IntPtr.Zero && registeredSlots > 0 && registeredSlots == _expectedActiveSlots)
+        {
+            var holder = Il2CppFastRead.BiomeHolderInst();
+            if (BankAssistantHotRead.Live(holder) && Il2CppFastRead.BiomeIndex() == _prefabsBiomeIndex)
+                _readyPools = (banker, poolManager, bySyncId, _prefabsBiomeIndex, holder.biomePathStrings?.Length ?? 0);
+        }
+#endif
     }
 
     private static void EnsurePrefabs(Banker banker, PoolManager poolManager)
@@ -422,6 +470,9 @@ public static class PatchEconomy_BankAssistants
 
     private static void RetirePrefabSlot(int slot, PoolManager poolManager)
     {
+#if IL2CPP && !ANDROID
+        _readyPools = default;
+#endif
         GameObject prefab = Prefabs[slot];
         IntPtr ownedPoolPtr = OwnedPoolPointers[slot];
         string ownedName = prefab != null ? prefab.name : OwnedPrefabNames[slot];
@@ -753,7 +804,7 @@ public static class PatchEconomy_BankAssistants
     }
 
     /// <summary>
-    /// BankAssistantVisualLifecycle.LateUpdate 的桥：只有新四槽（4..7）且对象通过
+    /// 统一 LateUpdate 的 atlas 桥：只有新四槽（4..7）且对象通过
     /// 只读视觉资格（有效世界/当前 layer/活动/非模板/名字精确指向该槽/被本槽
     /// 当前注册 pool 的 _activeCache 实际拥有）才驱动视觉 lane。该资格与协调器的
     /// authority 槽无关：客户端网络池 spawn 没有本地槽回填也能换上新皮肤。
@@ -843,6 +894,9 @@ public static class PatchEconomy_BankAssistants
 
     internal static void ClearPoolHandles()
     {
+#if IL2CPP && !ANDROID
+        _readyPools = default;
+#endif
         ClearAtlasVisualProof();
         for (int i = 0; i < Pools.Length; i++)
         {
@@ -1836,7 +1890,9 @@ public class BankAssistantCoordinator : MonoBehaviour
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Bank);
 #endif
 #if IL2CPP
-        if (!BankAssistantHotRead.Live(_instance) || _instance.Pointer != Pointer || !BankAssistantHotRead.Live(_mainBanker)) return;
+        if (!ReferenceEquals(_instance, this)
+            && (!Il2CppFastRead.IsLive(_instance, out IntPtr current) || current != Pointer)) return;
+        if (!BankAssistantHotRead.Live(_mainBanker)) return;
 #else
         if (_instance != this || !BankAssistantHotRead.Live(_mainBanker)) return;
 #endif
@@ -1863,7 +1919,11 @@ public class BankAssistantCoordinator : MonoBehaviour
         // Both peers must keep retrying deterministic fixed-pool registration after
         // a late controller load. Clients stop immediately afterwards and never
         // spawn assistants, claim currency or touch the ledger.
-        if (BankAssistantHotRead.Live(poolManager) && HasMainBanker)
+        if (BankAssistantHotRead.Live(poolManager)
+#if IL2CPP && !ANDROID
+            && !PatchEconomy_BankAssistants.PoolsReady(_mainBanker, poolManager)
+#endif
+            && HasMainBanker)
             PatchEconomy_BankAssistants.EnsurePools(_mainBanker, poolManager);
 
         bool authority = BankAssistantHotRead.HasWorldAuth();
@@ -1879,12 +1939,13 @@ public class BankAssistantCoordinator : MonoBehaviour
         }
         _hadAuthority = true;
         float timeScale = BankAssistantHotRead.TimeScale();
+        Game game = managers?.game;
 #if IL2CPP
         if (timeScale <= 0f || Il2CppFastRead.ApproximatelyF(timeScale, 0f)
 #else
         if (timeScale <= 0f || Mathf.Approximately(timeScale, 0f)
 #endif
-            || !BankAssistantHotRead.Live(managers?.game) || ReadGameState(managers.game) != Game.State.Playing)
+            || !BankAssistantHotRead.Live(game) || ReadGameState(game) != Game.State.Playing)
         {
             TaxCollectionTickHook?.Invoke(_mainBanker, managers, false);
             return;
@@ -1892,15 +1953,17 @@ public class BankAssistantCoordinator : MonoBehaviour
 
         // 经济动作前再验证“当前世界权威本体”（换岛加载中、本体身份失效时本帧不动，
         // 绝不对旧层对象发 RPC、绝不向旧银行家入账）。
+        World world = managers.world;
+        Transform gameLayer = BankAssistantHotRead.Live(world) ? world.gameLayer : null;
+        Kingdom kingdom = managers.kingdom;
         if (!GreekBankScope.IsAuthorityBanker(_mainBanker, _root, _rootTransform) || !BankAssistantHotRead.Live(poolManager)
-            || !BankAssistantHotRead.Live(managers.world) || !BankAssistantHotRead.Live(managers.world.gameLayer) || !BankAssistantHotRead.Live(managers.kingdom))
+            || !BankAssistantHotRead.Live(gameLayer) || !BankAssistantHotRead.Live(kingdom))
         {
             TaxCollectionResetHook?.Invoke(false);
             return;
         }
 
         // 换岛/场景卸载后旧 actor 引用必须在本帧工作前丢弃，避免向新世界发送旧对象 RPC。
-        var gameLayer = managers.world.gameLayer;
         bool actorsValidated = DropStaleWorldState(gameLayer);
         if (_cleanupPending) return;
 #if IL2CPP
@@ -3734,6 +3797,16 @@ public static class PoolManager_BankAssistants_Init_Patch
     }
 }
 
+#if IL2CPP && !ANDROID
+[HarmonyPatch(typeof(PoolManager), nameof(PoolManager.InitPools))]
+internal static class PoolManager_BankAssistants_InitPools_Patch
+{
+    // Also covers direct rebuilds that do not go through PoolManager.Init.
+    [HarmonyPrefix]
+    private static void Prefix() => PatchEconomy_BankAssistants.InvalidatePoolRegistrations();
+}
+#endif
+
 /// <summary>
 /// 币来源标记（issue-89 在 2026-08-30 农田标基础上扩展）。Droppable.Drop 只按
 /// dropper tag 分类（Player→Player；Archer/Worker/Farmer→Citizen；其余一律
@@ -3916,10 +3989,12 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
         // Re-read the slot after every activation and still prove live pool membership each frame.
         _actorSlot = PatchEconomy_BankAssistants.SlotOfAssistant(_actor);
         PatchEconomy_BankAssistants.ApplyAssistantScale(_actor);
+        BankAssistantVisualDriver.Register(this);
     }
 
     private void OnDisable()
     {
+        BankAssistantVisualDriver.Unregister(this);
         if (BankAssistantHotRead.Live(_actor))
         {
             GreekScaleScope.Restore(_actorTransform);
@@ -3935,20 +4010,77 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
         _actorSlot = -1;
     }
 
-    /// <summary>
-    /// 新四槽（4..7）的 atlas 显示桥：仅当本对象确实是 coordinator 该槽当前 actor
-    /// 时调用冻结 API；视觉 lane 每帧比较实际 sprite 后覆写（native Animator 每帧
-    /// 重写根 sprite，只缓存自有帧会漏回写）。原生槽（0..3 和 8）不进入此路径。
-    /// </summary>
+    private void OnDestroy() => OnDisable();
+
+#if IL2CPP
+    [HideFromIl2Cpp]
+#endif
+    internal void TickVisuals()
+    {
+        var actor = _actor;
+        if (ReferenceEquals(actor, null) || !BankAssistantHotRead.Live(actor)) return;
+        BankAssistantClientAnimation.Tick(actor, _actorTransform, _actorId);
+        PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(actor, _actorTransform, _actorSlot);
+    }
+}
+
+/// <summary>One LateUpdate for pooled visuals, including client spawns before a banker binds.</summary>
+public sealed class BankAssistantVisualDriver : MonoBehaviour
+{
+    private static readonly List<BankAssistantVisualLifecycle> Active = new(PatchEconomy_BankAssistants.AssistantSlotCount);
+    private static readonly List<BankAssistantVisualLifecycle> Frame = new(PatchEconomy_BankAssistants.AssistantSlotCount);
+    private static BankAssistantVisualDriver _driver;
+
+    public BankAssistantVisualDriver(IntPtr ptr) : base(ptr) { }
+
+#if IL2CPP
+    [HideFromIl2Cpp]
+#endif
+    internal static void Register(BankAssistantVisualLifecycle actor)
+    {
+        if (_driver == null)
+        {
+            var host = new GameObject("KEM_BankAssistantVisuals");
+            UnityEngine.Object.DontDestroyOnLoad(host);
+            host.hideFlags = HideFlags.HideAndDontSave;
+            _driver = host.AddComponent<BankAssistantVisualDriver>();
+        }
+        if (!Active.Contains(actor)) Active.Add(actor);
+        if (!_driver.enabled) _driver.enabled = true;
+    }
+
+#if IL2CPP
+    [HideFromIl2Cpp]
+#endif
+    internal static void Unregister(BankAssistantVisualLifecycle actor)
+    {
+        if (Active.Remove(actor) && Active.Count == 0 && _driver != null)
+            _driver.enabled = false;
+    }
+
+    private void OnDestroy()
+    {
+        if (ReferenceEquals(_driver, this)) _driver = null;
+    }
+
     private void LateUpdate()
     {
+        if (Active.Count == 0) return;
 #if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.BankLate);
 #endif
-        var actor = _actor;
-        if (!BankAssistantHotRead.Live(actor)) return;
-        BankAssistantClientAnimation.Tick(actor, _actorTransform, _actorId);
-        PatchEconomy_BankAssistants.TickAssistantAtlasVisuals(actor, _actorTransform, _actorSlot);
+        // Lifecycle callbacks can remove actors while Unity updates their presentation.
+        // A disabled actor clears its binding, so it is safe to visit the old list entry.
+        Frame.AddRange(Active);
+        try
+        {
+            foreach (var actor in Frame)
+            {
+                try { actor.TickVisuals(); }
+                catch (Exception e) { KingdomEnhancedPlugin.Instance?.LogSource.LogError(e); }
+            }
+        }
+        finally { Frame.Clear(); }
     }
 }
 

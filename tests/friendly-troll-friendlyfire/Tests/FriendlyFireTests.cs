@@ -53,6 +53,8 @@ namespace FriendlyTrollFriendlyFireTests
                 SetterFailureDoesNotFakeOwnedReceipt);
             Case.Run("coordinator disable restores owned bit",
                 CoordinatorDisableRestoresOwnedBit);
+            Case.Run("idle coordinator sleeps and wakes for a new friendly",
+                IdleCoordinatorSleepsAndWakes);
             Case.Run("re-added bit4 is re-cleared without losing ownership [红]",
                 ReAddedBit4IsReClearedWithoutLosingOwnership);
             Case.Run("deregister failure retries on same entry [红]",
@@ -367,6 +369,39 @@ namespace FriendlyTrollFriendlyFireTests
             Production.TickPursuit(coordinator);
             Check.Equal(protectedMask, unit.Damageable.damagedBy,
                 "authority 恢复后应重新保护");
+        }
+
+        private static void IdleCoordinatorSleepsAndWakes()
+        {
+            var unit = Fixture.Friendly(damagedBy: DamageSource.BoulderFriendly | DamageSource.Troll);
+            Production.RegisterFriendly(unit.Troll);
+            var coordinator = Fixture.Coordinator();
+            int disables = 0;
+            coordinator.Disabled = () =>
+            {
+                disables++;
+                coordinator.OnDisable();
+            };
+
+            Production.TickPursuit(coordinator);
+            Check.Equal(true, coordinator.enabled, "live friendly still needs periodic reconciliation");
+            Production.ResetAndDespawnPrefix(unit.Troll);
+            Production.TickPursuit(coordinator);
+            Check.Equal(false, coordinator.enabled, "idle coordinator stops Unity updates");
+            Check.Equal(1, disables, "sleep triggers synchronous Unity OnDisable");
+            var binding = typeof(PatchDivine_FriendlyTroll).GetField("_pursuitCoordinator",
+                BindingFlags.Static | BindingFlags.NonPublic);
+            Check.Equal(true, ReferenceEquals(coordinator, binding.GetValue(null)), "sleep retains the world binding");
+
+            var next = Fixture.Friendly(damagedBy: DamageSource.BoulderFriendly | DamageSource.Troll);
+            Production.RegisterFriendly(next.Troll);
+            Check.Equal(true, ReferenceEquals(coordinator, Fixture.Coordinator()), "same world keeps its coordinator");
+            Check.Equal(true, coordinator.enabled, "registration wakes the existing component");
+
+            coordinator.enabled = false;
+            Check.Equal(2, disables, "real disable runs the lifecycle callback");
+            Check.Equal(DamageSource.BoulderFriendly | DamageSource.Troll, next.Damageable.damagedBy,
+                "real disable restores owned bit");
         }
 
         /// <summary>world 退出（换 world / world=null）归还自有位4。</summary>

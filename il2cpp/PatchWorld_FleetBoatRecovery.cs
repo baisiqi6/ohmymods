@@ -456,6 +456,7 @@ public sealed class FleetBoatBerthCoordinator : MonoBehaviour
         _nextPollAt = _startedAt;
         _waitReason = "not-ready";
         _pending = true;
+        enabled = true;
     }
 
     private void Update()
@@ -463,7 +464,12 @@ public sealed class FleetBoatBerthCoordinator : MonoBehaviour
 #if !ANDROID && BIE
         using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.OtherUpd);
 #endif
-        if (!_pending || _instance != this || Time.unscaledTime < _nextPollAt) return;
+        if (!_pending || _instance != this)
+        {
+            enabled = false;
+            return;
+        }
+        if (Time.unscaledTime < _nextPollAt) return;
         _nextPollAt = Time.unscaledTime + PollInterval;
 
         if (!ValidateJobIdentity(out string cancelReason))
@@ -664,6 +670,8 @@ public sealed class FleetBoatBerthCoordinator : MonoBehaviour
             + " waited=" + waited.ToString("F2")
             + " mode=" + mode);
 
+        FleetBoatBerthCoordinator owner = _instance;
+        _instance = null;
         _pending = false;
         Boats.Clear();
         _campaign = null;
@@ -675,6 +683,8 @@ public sealed class FleetBoatBerthCoordinator : MonoBehaviour
         _worldPointer = IntPtr.Zero;
         _sceneRootPointer = IntPtr.Zero;
         _waitReason = null;
+        // OnDisable only cancels work that is still owned by this component.
+        if (owner != null) owner.enabled = false;
     }
 
     private void OnDisable()

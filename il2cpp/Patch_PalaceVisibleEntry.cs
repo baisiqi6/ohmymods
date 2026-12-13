@@ -28,6 +28,7 @@ internal static class PalaceVisibleEntry
             var host = new GameObject("KEM_PalaceVisibleEntry_Lifecycle");
             UnityEngine.Object.DontDestroyOnLoad(host);
             _scene = host.AddComponent<PalaceVisibleEntryScene>();
+            _scene.enabled = false;
             try
             {
                 if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(PalaceVisibleEntryLabel)))
@@ -125,6 +126,7 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
     private Il2CppSystem.Action _borderChanged;
     private bool _needsPlot;
     private bool _awaitPlaying;
+    private string _labelPrompt;
     private int _lastWaitingState = int.MinValue, _diagnostics;
     private string _waiting = "scene not ready";
     private IntPtr _attemptKingdom, _attemptLayer, _configPreparationGame, _paidPreparationGame;
@@ -237,6 +239,7 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
             _nextProbe = 0f;
             _diagnostics = 0;
             _waiting = "Playing readiness";
+            enabled = true;
             PalaceVisibleEntry.Log("actual Playing handoff; starting bounded readiness window");
         }
         catch (Exception e) { CancelHandoff("Playing handoff fault: " + e.GetType().Name); }
@@ -251,6 +254,7 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
         _attemptKingdom = IntPtr.Zero;
         _attemptLayer = IntPtr.Zero;
         _configPreparationGame = _paidPreparationGame = IntPtr.Zero;
+        enabled = false;
     }
 
     [HideFromIl2Cpp]
@@ -276,21 +280,37 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
         {
             if (_entry != null)
             {
+#if IL2CPP
+                Managers m = Il2CppFastRead.ManagersInst();
+                int frame = Il2CppFastRead.FrameCount();
+                var network = Il2CppFastRead.NetworkSource();
+                bool online = Il2CppFastRead.IsOnline(frame, network);
+                bool authority = !online && Il2CppFastRead.HasWorldAuth(frame, network);
+#else
                 Managers m = Managers.Inst;
-                if (NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth || m == null || m.game == null
-                    || m.world == null || m.kingdom == null || _kingdom == null || _layer == null
-                    || m.kingdom.Pointer != _kingdom.Pointer || m.world.gameLayer == null
-                    || m.world.gameLayer.Pointer != _layer.Pointer
-                    || (m.game.state != Game.State.Playing && m.game.state != Game.State.Menu))
+                bool online = NetworkBigBoss.IsOnline;
+                bool authority = !online && NetworkBigBoss.HasWorldAuth;
+#endif
+                Game game = m != null ? m.game : null;
+                World world = m != null ? m.world : null;
+                Kingdom kingdom = m != null ? m.kingdom : null;
+                Transform currentLayer = world != null ? world.gameLayer : null;
+                if (!authority || game == null || kingdom == null || _kingdom == null || _layer == null
+                    || kingdom.Pointer != _kingdom.Pointer || currentLayer == null
+                    || currentLayer.Pointer != _layer.Pointer)
                 { Clear("world ended"); return; }
-                if (m.game.state == Game.State.Playing) _owner.PaymentTick();
-                bool near = m.game.state == Game.State.Playing
+                Game.State state = game.state;
+                if (state != Game.State.Playing && state != Game.State.Menu)
+                { Clear("world ended"); return; }
+                if (state == Game.State.Playing) _owner.PaymentTick();
+                bool near = state == Game.State.Playing && game.state == Game.State.Playing
                     && (Near(_kingdom.playerOne) || Near(_kingdom.playerTwo));
-                string text = near ? "天朝入口\n" + _owner.PaymentPrompt : "天朝入口";
-                if (near != _near || _labelText != text)
+                string prompt = near ? _owner.PaymentPrompt : null;
+                if (near != _near || prompt != _labelPrompt)
                 {
                     _near = near;
-                    _labelText = text;
+                    _labelPrompt = prompt;
+                    _labelText = near ? "天朝入口\n" + prompt : "天朝入口";
                 }
                 UpdateLabelVisibility();
                 return;
@@ -379,6 +399,11 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
             PalaceVisibleEntry.Log("creation/lifecycle failed; no retry in this world: " + e);
             Clear("fault");
         }
+        finally
+        {
+            if ((_awaitPlaying || _pending == null) && _entry == null)
+                enabled = false; // OnDisable only hides the label. Game.Update owns the Playing wake.
+        }
     }
 
     private bool Near(Player player)
@@ -404,12 +429,51 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
         MainCamera viewport = marshaller != null ? marshaller.GetCamera(0) : null;
         Camera camera = viewport != null ? viewport._camera : null;
         if (camera == null || !camera.isActiveAndEnabled) return false;
-        point = camera.WorldToScreenPoint(_entry.transform.position + new Vector3(0f, _labelHeight, 0f));
+        Vector3 position = _entry.transform.position + new Vector3(0f, _labelHeight, 0f);
         Rect view = camera.pixelRect;
+#if IL2CPP && KTC_GAME_250
+        if (margin > 0f && view.width > 0f
+            && ClearlyOutsideHorizontalViewport(camera, position, margin, view.width)) return false;
+#endif
+        point = camera.WorldToScreenPoint(position);
         return Finite(point.x) && Finite(point.y) && Finite(point.z) && point.z > 0f
             && point.x >= view.xMin - margin && point.x <= view.xMax + margin
             && point.y >= view.yMin - margin && point.y <= view.yMax + margin;
     }
+
+#if IL2CPP && KTC_GAME_250
+    private static unsafe class CameraMatrices
+    {
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Matrix4x4*, void> Projection =
+            (delegate* unmanaged[Cdecl]<IntPtr, Matrix4x4*, void>)UnityTimeRead.Resolve(
+                "UnityEngine.Camera::get_projectionMatrix_Injected");
+        internal static readonly delegate* unmanaged[Cdecl]<IntPtr, Matrix4x4*, void> View =
+            (delegate* unmanaged[Cdecl]<IntPtr, Matrix4x4*, void>)UnityTimeRead.Resolve(
+                "UnityEngine.Camera::get_worldToCameraMatrix_Injected");
+    }
+
+    [HideFromIl2Cpp]
+    private static unsafe bool ClearlyOutsideHorizontalViewport(Camera camera, Vector3 position, float margin, float width)
+    {
+        IntPtr ptr = camera.m_CachedPtr;
+        if (ptr == IntPtr.Zero || CameraMatrices.Projection == null || CameraMatrices.View == null)
+            return false;
+        // An affine projection gives a horizontal bound including camera roll and
+        // projection offsets. Keep a pixel cushion beyond the label activation margin.
+        Matrix4x4 projection = default;
+        CameraMatrices.Projection(ptr, &projection);
+        if (projection.m30 != 0f || projection.m31 != 0f
+            || projection.m32 != 0f || projection.m33 != 1f) return false;
+        Matrix4x4 view = default;
+        CameraMatrices.View(ptr, &view);
+        GC.KeepAlive(camera);
+        float x = view.m00 * position.x + view.m01 * position.y + view.m02 * position.z + view.m03;
+        float y = view.m10 * position.x + view.m11 * position.y + view.m12 * position.z + view.m13;
+        float z = view.m20 * position.x + view.m21 * position.y + view.m22 * position.z + view.m23;
+        float clipX = projection.m00 * x + projection.m01 * y + projection.m02 * z + projection.m03;
+        return Finite(clipX) && Math.Abs(clipX) > 1f + 2f * (margin + 12f) / width;
+    }
+#endif
 
     [HideFromIl2Cpp]
     private void FaultLabel(Exception e)
@@ -575,6 +639,7 @@ internal sealed class PalaceVisibleEntryScene : MonoBehaviour
         // The native payable remains in the world; OnGUI projects only this entrance's label.
         _labelHeight = Math.Max(1.8f, renderer.sprite.bounds.size.y * Math.Abs(layer.lossyScale.y) + 0.5f);
         _labelText = "天朝入口";
+        _labelPrompt = null;
         _labelStyle = null;
         _labelFaulted = false;
         _labelDrawLogged = false;

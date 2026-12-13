@@ -19,6 +19,8 @@ static class Program
         => instance.GetType()
             .GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
             .Invoke(instance, null);
+    static BankAssistantVisualDriver VisualDriver()
+        => (BankAssistantVisualDriver)typeof(BankAssistantVisualDriver).GetField("_driver", PrivateStatic).GetValue(null);
 
     sealed class Env
     {
@@ -319,31 +321,39 @@ static class Program
             var animator = actor.AddComponent<Animator>();
             var lifecycle = actor.AddComponent<BankAssistantVisualLifecycle>();
             InvokeInstance(lifecycle, "OnEnable");
+            var driver = VisualDriver();
+            True(driver.enabled, "first active assistant wakes the shared driver");
+            False(typeof(BankAssistantVisualLifecycle).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic) != null,
+                "pooled assistant has no Unity LateUpdate callback");
             int speed = Animator.StringToHash("Speed");
             animator.SetFloat(speed, 9f);
-            InvokeInstance(lifecycle, "LateUpdate");
+            InvokeInstance(driver, "LateUpdate");
             Eq(9f, animator.Floats[speed], "host speed is untouched");
 
             NetworkBigBoss.HasWorldAuth = false;
             True(GreekBankScope.IsActive, "Greek client scope is active");
-            InvokeInstance(lifecycle, "LateUpdate");
+            InvokeInstance(driver, "LateUpdate");
             Eq(0f, animator.Floats[speed], "first sample is stationary");
             Time.unscaledTime = 0.5f;
             actor.transform.position = new Vector3(-3f, 4f, 0f);
-            InvokeInstance(lifecycle, "LateUpdate");
+            InvokeInstance(driver, "LateUpdate");
             Eq(6f, animator.Floats[speed], "speed is absolute X travel divided by unscaled elapsed time");
 
             ModConfig.Enabled.Value = false;
             Time.unscaledTime = 1f;
             actor.transform.position = new Vector3(30f, 4f, 0f);
-            InvokeInstance(lifecycle, "LateUpdate");
+            InvokeInstance(driver, "LateUpdate");
             Eq(6f, animator.Floats[speed], "with the mod disabled speed is untouched");
 
             InvokeInstance(lifecycle, "OnDisable");
+            False(driver.enabled, "last inactive assistant lets the shared driver sleep");
             ModConfig.Enabled.Value = true;
             InvokeInstance(lifecycle, "OnEnable");
-            InvokeInstance(lifecycle, "LateUpdate");
+            True(driver.enabled, "pool reuse wakes the same driver");
+            InvokeInstance(driver, "LateUpdate");
             Eq(0f, animator.Floats[speed], "reused actor starts without a teleport spike");
+            InvokeInstance(lifecycle, "OnDestroy");
+            False(driver.enabled, "destroy also unregisters an active visual life");
         });
         Test("assistant animation keeps sampling while authority cleanup is pending", () =>
         {
@@ -351,21 +361,23 @@ static class Program
             var animator = e.Actor.GetComponent<Animator>();
             var lifecycle = e.Actor.AddComponent<BankAssistantVisualLifecycle>();
             InvokeInstance(lifecycle, "OnEnable");
+            var driver = VisualDriver();
             int speed = Animator.StringToHash("Speed");
             NetworkBigBoss.HasWorldAuth = false;
-            InvokeInstance(lifecycle, "LateUpdate");
+            InvokeInstance(driver, "LateUpdate");
 
             Time.unscaledTime = 0.5f;
             e.Actor.transform.position = new Vector3(2f, 0f, 0f);
             CoordinatorUpdate(e.C);
-            InvokeInstance(lifecycle, "LateUpdate");
+            InvokeInstance(driver, "LateUpdate");
             Eq(0f, animator.Floats[speed], "authority loss clears old samples");
 
             Time.unscaledTime = 1f;
             e.Actor.transform.position = new Vector3(3f, 0f, 0f);
             CoordinatorUpdate(e.C);
-            InvokeInstance(lifecycle, "LateUpdate");
+            InvokeInstance(driver, "LateUpdate");
             Eq(2f, animator.Floats[speed], "pending cleanup does not erase fresh client samples");
+            InvokeInstance(lifecycle, "OnDisable");
         });
         Test("idle assistants survive unknown receipt and are removed on disable", () =>
         {

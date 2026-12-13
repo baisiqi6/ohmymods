@@ -107,7 +107,18 @@ namespace UnityEngine
 
     public class MonoBehaviour : Component
     {
-        public bool enabled = true;
+        private bool _enabled = true;
+        internal Action Disabled;
+        public bool enabled
+        {
+            get => _enabled;
+            set
+            {
+                if (_enabled == value) return;
+                _enabled = value;
+                if (!value) Disabled?.Invoke();
+            }
+        }
 
         protected MonoBehaviour()
         {
