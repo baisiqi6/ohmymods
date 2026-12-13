@@ -38,6 +38,11 @@ namespace KingdomEnhancedMod;
 /// </summary>
 public static class PatchRoles_PetGuard
 {
+#if !ANDROID
+    internal static Func<Hermit, bool> IgnoreNativeHermitFilter = null;
+    internal static Func<CampaignSaveData, Kingdom, bool> TryRecallExtraHermits = null;
+#endif
+
     private sealed class Receipt
     {
         internal Droppable Droppable;
@@ -454,6 +459,13 @@ public static class PatchRoles_PetGuard
             }
             catch (Exception ex) { LogFailure(ex); complete = false; }
         }
+#if !ANDROID
+        if (TryRecallExtraHermits != null)
+        {
+            try { if (!TryRecallExtraHermits(save, kingdom)) complete = false; }
+            catch (Exception ex) { LogFailure(ex); complete = false; }
+        }
+#endif
         return complete;
     }
 
@@ -476,6 +488,9 @@ public static class PatchRoles_PetGuard
         for (int i = 0; i < hermits.Count; i++)
         {
             Hermit hermit = hermits[i];
+#if !ANDROID
+            if (IgnoreNativeHermitFilter != null && IgnoreNativeHermitFilter(hermit)) continue;
+#endif
             if (hermit != null && hermit.gameObject != null && hermit.gameObject.activeInHierarchy && hermit.Type == type) return true;
         }
         return false;

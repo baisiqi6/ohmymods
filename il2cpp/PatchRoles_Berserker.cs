@@ -1,3 +1,4 @@
+#if ANDROID
 using System;
 using HarmonyLib;
 using UnityEngine;
@@ -250,3 +251,4 @@ public static class BerserkerPromotionSequence_Patch
     }
 
 }
+#endif
