@@ -29,6 +29,7 @@ namespace KingdomEnhancedMod;
 /// owner 必须精确是这座塔（_owner.Pointer == tower.Pointer），只有 non-null 或
 /// _payableComponent 反指都不算；坏 owner / 非激活塔不进入可买 targets。
 /// 目标容量满（CanPay 为假）仍发布真实库存；可购买资格由服务自己的原生 CanPay 门判定。
+/// 退居内侧的塔保留在名册中，每次采样重新确认 JobAvailable；停补期间不计入有效站点或库存。
 ///
 /// 成员集合只来自 PayableManager.AllPayables（bootstrap / AddPayable+RemovePayable dirty 钩子 /
 /// 世界·层·场景上下文切换），与 0.5s 采样窗口合并，绝不每帧重扫；<c>force=true</c> 仅供最终
@@ -71,6 +72,7 @@ internal static class SiegeAmmoCounts
         internal IntPtr ActorPtr;             // role7：火塔指针（防池化复用）
         internal int ActorId;
         internal int Count;                   // 最近一次采样的本地未用弹药
+        internal bool Usable;
     }
 
     private struct CatapultStock
@@ -92,6 +94,9 @@ internal static class SiegeAmmoCounts
     private static readonly int[] _published = new int[SideBucketCount];
 
     private static readonly bool[] _hasSite = new bool[SideBucketCount];
+    private static readonly bool[] _hasRetiredSite = new bool[SideBucketCount];
+    private static readonly bool[] _publishedHasSite = new bool[SideBucketCount];
+    private static readonly bool[] _publishedHasRetiredSite = new bool[SideBucketCount];
 
     private static Managers _managers;
     private static Transform _gameLayer;
@@ -120,6 +125,9 @@ internal static class SiegeAmmoCounts
 
     internal static bool HasSite(int role, int side)
         => IsReady && ValidSide(role, side) && _hasSite[SideIndex(role, side)];
+
+    internal static bool HasRetiredSite(int role, int side)
+        => IsReady && role == RoleFireTowerAmmo && ValidSide(role, side) && _hasRetiredSite[SideIndex(role, side)];
 
     internal static int SideOf(Payable payable)
     {
@@ -494,21 +502,24 @@ internal static class SiegeAmmoCounts
         _catapultStock.Clear();
         Array.Clear(_counts, 0, _counts.Length);
         Array.Clear(_hasSite, 0, _hasSite.Length);
+        Array.Clear(_hasRetiredSite, 0, _hasRetiredSite.Length);
         bool stable = true;
         for (int i = _targets.Count - 1; i >= 0; i--)
         {
             Target target = _targets[i];
-            if (!TrySample(target, campX, out int side, out int local, out int owned))
+            if (!TrySample(target, campX, out int side, out int local, out int owned, out bool usable))
             {
                 RemoveTarget(target);
                 stable = false;
                 continue;
             }
-            if (target.Side != side) _memberRevision++;
+            if (target.Side != side || target.Usable != usable) _memberRevision++;
             target.Side = side;
             target.Count = local;
+            target.Usable = usable;
             int bucket = SideIndex(target.Role, side);
-            _hasSite[bucket] = true;
+            if (target.Usable) _hasSite[bucket] = true;
+            else _hasRetiredSite[bucket] = true;
             _counts[bucket] += owned;
         }
         foreach (CatapultStock stock in _catapultStock.Values)
@@ -518,10 +529,11 @@ internal static class SiegeAmmoCounts
 
     private static int PositionSide(float x, float campX) => x < campX ? SideLeft : SideRight;
 
-    private static bool TrySample(Target target, float campX, out int side, out int count, out int owned)
+    private static bool TrySample(Target target, float campX, out int side, out int count, out int owned, out bool usable)
     {
         side = -1;
         count = owned = 0;
+        usable = true;
         GameObject go = target.Go;
 #if IL2CPP
         if (!Il2CppFastRead.IsLive(target.Payable) || !Il2CppFastRead.IsLive(go)) return false;
@@ -577,7 +589,9 @@ internal static class SiegeAmmoCounts
 #endif
         int towerSide = tower._side;
         side = towerSide == -1 ? SideLeft : towerSide == 1 ? SideRight : PositionSide(t.position.x, campX);
-        count = owned = Math.Max(0, tower._fireJarsActiveNum); // _projectile 只是 spoon 预览
+        try { usable = tower.JobAvailable(); }
+        catch (Exception) { return false; }
+        if (usable) count = owned = Math.Max(0, tower._fireJarsActiveNum); // _projectile 只是 spoon 预览
         return true;
     }
 
@@ -761,7 +775,10 @@ internal static class SiegeAmmoCounts
         if (tower == null || !tower.gameObject.activeInHierarchy) return false;
 #endif
         if (tower.Pointer != target.ActorPtr || tower.GetInstanceID() != target.ActorId) return false;
-        return target.Payable.TryCast<PayableComponent>() is PayableComponent component && OwnsTower(component, tower);
+        if (!(target.Payable.TryCast<PayableComponent>() is PayableComponent component) || !OwnsTower(component, tower))
+            return false;
+        try { return tower.JobAvailable(); }
+        catch (Exception) { return false; }
     }
 
     private static FireTower FindTower(PayableComponent component)
@@ -793,8 +810,11 @@ internal static class SiegeAmmoCounts
         bool changed = _publishedRevision != _memberRevision;
         for (int r = 0; r < _counts.Length; r++)
         {
-            if (_published[r] == _counts[r]) continue;
+            if (_published[r] == _counts[r] && _publishedHasSite[r] == _hasSite[r]
+                && _publishedHasRetiredSite[r] == _hasRetiredSite[r]) continue;
             _published[r] = _counts[r];
+            _publishedHasSite[r] = _hasSite[r];
+            _publishedHasRetiredSite[r] = _hasRetiredSite[r];
             changed = true;
         }
         _publishedRevision = _memberRevision;
@@ -823,6 +843,7 @@ internal static class SiegeAmmoCounts
         _pending.Clear();
         _registered.Clear();
         Array.Clear(_hasSite, 0, _hasSite.Length);
+        Array.Clear(_hasRetiredSite, 0, _hasRetiredSite.Length);
         _catapultStock.Clear();
         Array.Clear(_counts, 0, _counts.Length);
         _memberRevision++;
@@ -848,6 +869,8 @@ internal static class SiegeAmmoCounts
         if (hadSnapshot)
         {
             Array.Clear(_published, 0, _published.Length);
+            Array.Clear(_publishedHasSite, 0, _publishedHasSite.Length);
+            Array.Clear(_publishedHasRetiredSite, 0, _publishedHasRetiredSite.Length);
             _publishedRevision = _memberRevision;
             Version++;
         }

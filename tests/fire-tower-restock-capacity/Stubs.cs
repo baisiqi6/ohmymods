@@ -59,6 +59,9 @@ public class PayableComponent : Payable
 
 public class FireTower : UnityEngine.MonoBehaviour, IPayableComponentOwner
 {
+    public bool JobOpen = true;
+    public bool ThrowJobAvailable;
+    public bool JobAvailable() => ThrowJobAvailable ? throw new InvalidOperationException("native job read") : JobOpen;
     /// <summary>模拟原生对象已销毁：字段读取抛异常（真实 interop 行为）。</summary>
     public bool ThrowOnRead;
 

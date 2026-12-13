@@ -84,6 +84,23 @@ internal static class Program
             Eq(NotReady, FireTowerRestockCapacity.ReasonNotReady, "未就绪文案");
         });
 
+        Test("旧内塔停补，恢复前线后检查现有槽位", () =>
+        {
+            var (component, tower, _) = Site(9, 9, 9);
+            tower.JobOpen = false;
+            Blocks(component, "内侧旧火塔，已停补", "retirement takes precedence over full");
+            tower._fireJarsActiveNum = 8;
+            Blocks(component, "内侧旧火塔，已停补", "retired tower has a free slot");
+            tower.JobOpen = true;
+            Allows(component, "frontline tower has a free slot");
+        });
+        Test("火塔值守状态读取异常按未就绪处理", () =>
+        {
+            var (component, tower, _) = Site(9, 0, 9);
+            tower.ThrowJobAvailable = true;
+            Blocks(component, NotReady, "job availability read failed");
+        });
+
         Test("阈值12/单塔容量9：8/9 可买（容量门不看阈值）", () =>
         {
             var (component, tower, _) = Site(9, 8, 9);

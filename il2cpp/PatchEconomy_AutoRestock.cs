@@ -139,6 +139,7 @@ namespace KingdomEnhancedMod
         private static readonly int[] _ammo = new int[LaneCount];
         private static readonly int[] _reserved = new int[LaneCount];
         private static readonly bool[] _laneBuilt = new bool[LaneCount];
+        private static readonly bool[] _retiredSite = new bool[LaneCount];
         private static readonly float[] _laneRetryAfter = new float[LaneCount];
 #if !IL2CPP
         // The frozen GreekBankScope regression harness resets the old names by reflection.
@@ -308,6 +309,7 @@ namespace KingdomEnhancedMod
             Array.Clear(_sidedSummary, 0, RoleCount);
             Array.Clear(_statusKey, 0, LaneCount);
             Array.Clear(_laneBlockReason, 0, LaneCount);
+            Array.Clear(_retiredSite, 0, LaneCount);
         }
 
         // ------------------------------------------------------------- gating
@@ -1101,6 +1103,7 @@ namespace KingdomEnhancedMod
                 _incoming[lane] = ammo ? 0 : Incoming(role, side);
                 _ammo[lane] = ammo ? (side == SideAny ? SiegeAmmoCounts.Count(role) : SiegeAmmoCounts.Count(role, side)) : 0;
                 _laneBuilt[lane] = LaneBuilt(role, side);
+                _retiredSite[lane] = role == RoleFireTowerAmmo && SiegeAmmoCounts.HasRetiredSite(role, side);
                 _reserved[lane] = 0;
                 _laneBlockReason[lane] = null;
             }
@@ -1188,9 +1191,10 @@ namespace KingdomEnhancedMod
             "统计未就绪" => 10,
             "对象池未就绪" => 11,
             "店铺已满" => 12,
-            FireTowerRestockCapacity.ReasonNotReady => 13,
-            FireTowerRestockCapacity.ReasonFull => 14,
-            "原生付款暂不可用" => 15,
+            FireTowerRestockCapacity.ReasonRetired => 13,
+            FireTowerRestockCapacity.ReasonNotReady => 14,
+            FireTowerRestockCapacity.ReasonFull => 15,
+            "原生付款暂不可用" => 16,
             _ => 0
         };
 
@@ -1310,7 +1314,12 @@ namespace KingdomEnhancedMod
                 else if (role == RoleMusketeer && !ModConfig.MusketeerEnabled.Value) { text = status = "请先开启火铳铺"; }
                 else if (role == RoleMusketeer && NetworkBigBoss.IsOnline) { text = status = "火枪补货仅单机可用"; }
                 else if (!RoleReady(role)) { text = status = role == RoleMusketeer ? "火枪人数或身份尚未确认" : "计数初始化中"; }
-                else if (side != SideAny && !_laneBuilt[lane]) { text = status = side == SideLeft ? "左侧未建" : "右侧未建"; }
+                else if (side != SideAny && !_laneBuilt[lane])
+                {
+                    text = status = _retiredSite[lane]
+                        ? (side == SideLeft ? "左侧无前线火塔（仅剩旧内塔）" : "右侧无前线火塔（仅剩旧内塔）")
+                        : (side == SideLeft ? "左侧未建" : "右侧未建");
+                }
                 else
                 {
                     string head;

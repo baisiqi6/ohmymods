@@ -95,6 +95,9 @@ namespace SiegeAmmoTests
             Run("firetower_counts_jars_only", Tests.FireTowerJarsOnly);
             Run("firetower_release_decrements", Tests.FireTowerRelease);
             Run("firetower_full_still_counts", Tests.TowerFullStillCounts);
+            Run("retired_tower_reactivates_without_registry_rebuild", Tests.RetiredTowerReactivates);
+            Run("retirement_alone_invalidates_snapshot_and_live_targets", Tests.TowerRetirementAtZero);
+            Run("tower_job_availability_exception_fails_closed", Tests.TowerJobFailure);
             Run("foreign_owner_and_shop_not_counted", Tests.ForeignOwnerIgnored);
             Run("tower_canonical_component_identity", Tests.TowerCanonicalIdentity);
             Run("uninitialized_owner_defers_then_admits", Tests.UninitializedOwnerDefers);
@@ -639,6 +642,67 @@ namespace SiegeAmmoTests
             Program.Ok(e.Refresh(10f), "full tower");
             Program.Eq(Count(7), 12, "full tower still reports real stock (CanPay is the service gate)");
             Program.Eq(t.Tower._maxFireJars, 12, "native capacity untouched");
+        }
+
+        internal static void RetiredTowerReactivates()
+        {
+            var e = new Env();
+            var inner = e.MakeTower(jars: 9);
+            var outer = e.MakeTower(jars: 2);
+            inner.Tower.JobOpen = false;
+            Program.Ok(e.Refresh(10f), "mixed wing is ready");
+            Program.Ok(SiegeAmmoCounts.HasSite(7, 1) && SiegeAmmoCounts.HasRetiredSite(7, 1), "both site states on the same wing");
+            Program.Eq(Count(7), 2, "only frontline inventory");
+            Program.Eq(SiegeAmmoCounts.CountAt(inner.Payable), 0, "retired local inventory excluded");
+            Program.Eq(inner.Tower.JarReads, 0, "stale jar field skipped");
+            Program.Eq(Payables(7).Count, 1, "only the outer tower is a candidate");
+
+            int scans = e.Registry.Reads;
+            long version = SiegeAmmoCounts.Version;
+            inner.Tower.JobOpen = true;
+            Program.Ok(e.Refresh(10.5f), "old tower reactivated");
+            Program.Eq(Count(7), 11, "saved inventory is visible again");
+            Program.Ok(!SiegeAmmoCounts.HasRetiredSite(7, 1), "retired marker cleared");
+            Program.Eq(e.Registry.Reads, scans, "no registry event or rebuild");
+            Program.Ok(SiegeAmmoCounts.Version > version, "changes published");
+            Program.Ok(Payables(7).Contains(outer.Payable) && Payables(7).Contains(inner.Payable), "both towers are usable");
+        }
+
+        internal static void TowerRetirementAtZero()
+        {
+            var e = new Env();
+            var tower = e.MakeTower();
+            tower.Tower._side = -1;
+            Program.Ok(e.Refresh(10f), "bootstrap empty frontline tower");
+            long version = SiegeAmmoCounts.Version;
+            int scans = e.Registry.Reads;
+            tower.Tower.JobOpen = false;
+            Program.Ok(e.Refresh(10.25f), "within the snapshot window");
+            Program.Eq(SiegeAmmoCounts.Version, version, "snapshot still cached");
+            Program.Eq(Payables(7).Count, 0, "live candidate list filters retirement immediately");
+            Program.Ok(e.Refresh(10.5f), "empty retired-only wing is ready");
+            Program.Eq(Count(7), 0, "ammo count stays zero");
+            Program.Ok(SiegeAmmoCounts.HasRetiredSite(7, 0) && !SiegeAmmoCounts.HasSite(7, 0), "retired-only left wing");
+            Program.Ok(!SiegeAmmoCounts.HasRetiredSite(7, 1) && !SiegeAmmoCounts.HasRetiredSite(6, 0), "retirement isolated to tower wing");
+            Program.Ok(SiegeAmmoCounts.Version > version, "site-only change increments version");
+            Program.Ok(e.Refresh(11f), "retirement remains stable");
+            Program.Eq(e.Registry.Reads, scans, "steady retired state does not rebuild");
+            e.RefreshDisabled();
+            Program.Ok(!SiegeAmmoCounts.HasRetiredSite(7, 0), "clear hides old retirement");
+        }
+
+        internal static void TowerJobFailure()
+        {
+            var e = new Env();
+            var tower = e.MakeTower(jars: 2);
+            Program.Ok(e.Refresh(10f), "bootstrap");
+            tower.Tower.ThrowJobAvailable = true;
+            Program.Eq(Payables(7).Count, 0, "live read exception excludes target");
+            Program.Ok(!e.Refresh(10.5f), "sample exception invalidates snapshot");
+            Program.Ok(!SiegeAmmoCounts.HasRetiredSite(7, 1), "exception does not classify a tower as retired");
+            tower.Tower.ThrowJobAvailable = false;
+            Program.Ok(e.Refresh(11f), "rebuild recovers");
+            Program.Eq(Count(7), 2, "inventory recovered");
         }
 
         internal static void ForeignOwnerIgnored()
