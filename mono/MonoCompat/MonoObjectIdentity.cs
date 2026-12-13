@@ -13,24 +13,33 @@ internal static class MonoObjectIdentity
         internal IdBox(long value) => Value = new IntPtr(value);
     }
 
-    // Unity instance IDs are signed 32-bit values.
-    private static long _lastId = (1L << 40) - 1;
+    // Zero-extended Unity instance IDs occupy only the low 32 bits.
+    private const long ManagedIdTag = 0x4000_0000_0000_0000L;
+    private static long _lastId;
     private static readonly ConditionalWeakTable<object, IdBox> ManagedIds = new();
 
-#if !MONO_COMPAT_PURE_TEST
-    internal static IntPtr Ptr(UnityEngine.Object obj)
-        => ReferenceEquals(obj, null) ? IntPtr.Zero : (IntPtr)(long)obj.GetInstanceID();
-#endif
-
-    internal static IntPtr Ptr(object obj)
+    internal static IntPtr Key(object obj)
     {
-        if (ReferenceEquals(obj, null)) return IntPtr.Zero;
-#if !MONO_COMPAT_PURE_TEST
-        if (obj is UnityEngine.Object unityObject) return Ptr(unityObject);
-#endif
-        if (obj.GetType().IsValueType) return IntPtr.Zero;
-        return ManagedIds.GetValue(obj, static _ => new IdBox(Interlocked.Increment(ref _lastId))).Value;
+        if (object.ReferenceEquals(obj, null)) return IntPtr.Zero;
+        return ManagedIds.GetValue(obj, static target =>
+        {
+            if (target is UnityEngine.Object unityObject)
+            {
+                int id = unityObject.GetInstanceID();
+                if (id != 0) return new IdBox((uint)id);
+            }
+            return new IdBox(ManagedIdTag | Interlocked.Increment(ref _lastId));
+        }).Value;
     }
+
+    internal static bool TryKey(object obj, out IntPtr key)
+    {
+        key = Key(obj);
+        return key != IntPtr.Zero;
+    }
+
+    internal static IntPtr Ptr(UnityEngine.Object obj) => Key(obj);
+    internal static IntPtr Ptr(object obj) => obj != null && obj.GetType().IsValueType ? IntPtr.Zero : Key(obj);
 
     internal static bool Same(object a, object b)
     {

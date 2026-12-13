@@ -185,7 +185,12 @@ public sealed class SharedBankState
         var slots = new HashSet<(BankCategory, int)>();
         foreach (var entry in entries)
         {
-            if (entry.Pointer == 0 || !Enum.IsDefined(entry.Category) || entry.Ordinal < 0 ||
+#if NETSTANDARD2_1
+            bool definedCategory = Enum.IsDefined(typeof(BankCategory), entry.Category);
+#else
+            bool definedCategory = Enum.IsDefined(entry.Category);
+#endif
+            if (entry.Pointer == 0 || !definedCategory || entry.Ordinal < 0 ||
                 !result.TryAdd(entry.Pointer, entry) || !slots.Add((entry.Category, entry.Ordinal)) ||
                 (previous is not null && previous.TryGetValue(entry.Pointer, out var old) && old.Category != entry.Category))
                 return false;

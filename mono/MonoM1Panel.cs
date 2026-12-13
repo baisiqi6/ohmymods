@@ -26,13 +26,20 @@ public class ModPanel : MonoBehaviour
 
     private void Update()
     {
+        PatchDiag_FrameWatch.Tick();
+        using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.Update);
         bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
         if (Input.GetKeyDown(KeyCode.F5) || (ctrl && Input.GetKeyDown(KeyCode.F10))) _shown = !_shown;
         if (Input.GetKeyDown(KeyCode.Escape)) _shown = false;
 
         PatchUI_PanelFocus.Tick();
         WorldConfigProfiles.Tick();
+        WallEngineerRuntime.Tick(Managers.Inst, Time.time);
+        GreekScaleScope.Tick();
+        PatchWorld_OptionalVegetation.Tick();
     }
+
+    private void FixedUpdate() => PatchDiag_FrameWatch.RecordFixedStep();
 
     private void OnGUI()
     {
@@ -92,6 +99,7 @@ public class ModPanel : MonoBehaviour
     {
         _shown = false;
         PatchUI_PanelFocus.Tick();
+        WallEngineerRuntime.Reset();
         _styles?.Dispose();
     }
 }

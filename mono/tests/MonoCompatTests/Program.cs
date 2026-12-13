@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using BepInEx.Unity.IL2CPP.Utils.Collections;
 using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.Attributes;
 using Il2CppInterop.Runtime.Injection;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using KingdomEnhancedMod;
@@ -15,7 +16,7 @@ internal static class Program
 {
     private static int Main()
     {
-        var tests = new Action[] { SharedArrays, ArrayNullsAndBounds, ManagedIdentity, InteropShims,
+        var tests = new Action[] { SharedArrays, ArrayNullsAndBounds, ManagedIdentity, PointerExtensions, InteropShims,
             StateMachineReflection, BclHelpers, PublicizerVisibility };
         int failures = 0;
         foreach (var test in tests)
@@ -91,22 +92,61 @@ internal static class Program
         Check(MonoObjectIdentity.Ptr((object)null) == IntPtr.Zero && MonoObjectIdentity.Ptr((UnityEngine.Object)null) == IntPtr.Zero,
             "Null uses the zero sentinel through both overloads");
 
-        var destroyed = new UnityEngine.Object(-123) { Destroyed = true };
-        Check(destroyed == null, "A destroyed Unity object compares equal to null");
-        Check(MonoObjectIdentity.Ptr(destroyed).ToInt64() == -123 &&
-              MonoObjectIdentity.Ptr((object)destroyed).ToInt64() == -123,
-            "Destroyed Unity objects retain their signed instance ID through both overloads");
+        var lifecycle = new UnityEngine.Object(-123);
+        IntPtr liveId = MonoObjectIdentity.Ptr(lifecycle);
+        Check(liveId == unchecked((IntPtr)(uint)-123), "Live Unity object uses zero-extended instance ID");
+        lifecycle.Destroyed = true;
+        Check(lifecycle == null && lifecycle.GetInstanceID() == 0,
+            "A destroyed Unity 6 object compares equal to null and returns 0 from GetInstanceID()");
+        Check(MonoObjectIdentity.Ptr(lifecycle) == liveId &&
+              MonoObjectIdentity.Ptr((object)lifecycle) == liveId,
+            "Destroyed Unity objects retain their first-observed identity key through both overloads");
+
+        var bornDestroyed = new UnityEngine.Object(-456) { Destroyed = true };
+        IntPtr bornDestroyedKey = MonoObjectIdentity.Ptr(bornDestroyed);
+        Check(bornDestroyedKey != IntPtr.Zero && MonoObjectIdentity.Ptr((object)bornDestroyed) == bornDestroyedKey,
+            "Already-destroyed Unity objects get a stable non-zero fallback key");
 
         object first = new Version(1, 2);
         object second = new Version(1, 2);
         IntPtr id = MonoObjectIdentity.Ptr(first);
-        Check(id.ToInt64() == 1L << 40, "Managed ID starts above the signed Unity ID range");
+        Check((id.ToInt64() & 0x4000_0000_0000_0000L) != 0 && id.ToInt64() > bornDestroyedKey.ToInt64(),
+            "Managed ID uses monotonic sequence with bit 62 set");
         Check(MonoObjectIdentity.Ptr(first) == id && MonoObjectIdentity.Same(first, first), "Identity is stable");
+        Check(MonoObjectIdentity.TryKey(first, out IntPtr key) && key == id, "TryKey returns the same identity");
+        Check(!MonoObjectIdentity.TryKey(null, out key) && key == IntPtr.Zero, "TryKey signals a null input");
         Check(MonoObjectIdentity.Ptr(second).ToInt64() > id.ToInt64() && !MonoObjectIdentity.Same(first, second),
             "Value-equal managed references have unique monotonic IDs");
         Check(MonoObjectIdentity.Ptr(42) == IntPtr.Zero && MonoObjectIdentity.Ptr((1, 2)) == IntPtr.Zero,
             "Boxed structs never receive managed IDs");
         Check(!MonoObjectIdentity.Same((object)42, (object)42), "Different boxes cannot match by a zero ID");
+    }
+
+    private static void PointerExtensions()
+    {
+        object missing = null;
+        UnityEngine.Object missingUnity = null;
+        Check(missing.Pointer == IntPtr.Zero && missingUnity.Pointer == IntPtr.Zero &&
+            missingUnity.m_CachedPtr == IntPtr.Zero, "Null extension sentinels");
+
+        var managed = Enumerable.Range(0, 10_000).Select(_ => new ProgramMarker()).ToArray();
+        var keys = new HashSet<IntPtr>(managed.Select(obj => obj.Pointer));
+        Check(keys.Count == managed.Length && !keys.Contains(IntPtr.Zero), "10,000 distinct managed identities");
+        foreach (int id in new[] { int.MinValue, -1, 1, int.MaxValue })
+        {
+            var obj = new UnityEngine.Object(id);
+            Check(obj.Pointer == (IntPtr)unchecked((uint)id) && !keys.Contains(obj.Pointer),
+                "Signed Unity ID is zero-extended into a disjoint key range");
+            Check(obj.m_CachedPtr == obj.Pointer, "Live cached identity matches Pointer");
+            obj.Destroyed = true;
+            Check(obj.GetInstanceID() == 0 && obj.m_CachedPtr == IntPtr.Zero && obj.Pointer == (IntPtr)unchecked((uint)id),
+                "Destroyed object loses liveness and GetInstanceID() but retains cached Pointer identity");
+        }
+
+        var zeroId = new UnityEngine.Object(0);
+        Check(zeroId.Pointer != IntPtr.Zero && keys.Add(zeroId.Pointer) &&
+            ((object)zeroId).Pointer == zeroId.Pointer && zeroId.m_CachedPtr == zeroId.Pointer,
+            "Zero-ID Unity stubs fall back to a stable managed key");
     }
 
     private static void InteropShims()
@@ -120,12 +160,24 @@ internal static class Program
               ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(ProgramMarker)), "Managed types already exist");
         ClassInjector.RegisterTypeInIl2Cpp<ProgramMarker>();
         ClassInjector.RegisterTypeInIl2Cpp(typeof(ProgramMarker));
+        ClassInjector.RegisterTypeInIl2Cpp(typeof(ProgramMarker), new RegisterTypeOptions { Interfaces = new[] { typeof(IDisposable) } });
+        Check(Attribute.IsDefined(typeof(ProgramMarker), typeof(HideFromIl2CppAttribute)) &&
+            ((AttributeUsageAttribute)Attribute.GetCustomAttribute(typeof(HideFromIl2CppAttribute),
+                typeof(AttributeUsageAttribute))).ValidOn == AttributeTargets.All, "HideFromIl2Cpp supports all targets");
+
+        var target = new Version(1, 2);
+        Func<string> method = target.ToString;
+        Check(ReferenceEquals(method, DelegateSupport.ConvertDelegate<Func<string>>(method)), "Preserves existing delegate");
+        var converted = DelegateSupport.ConvertDelegate<DescribeVersion>(method);
+        Check(converted() == "1.2" && ReferenceEquals(converted.Target, target) && converted.Method == method.Method,
+            "Converts a bound method with the same signature");
 
         object value = "test";
         Check(ReferenceEquals(value.TryCast<string>(), value) && ReferenceEquals(value.Cast<string>(), value),
             "Compatible casts preserve references");
         Check(value.TryCast<ProgramMarker>() == null, "TryCast returns null on a type mismatch");
         Expect<InvalidCastException>(() => value.Cast<ProgramMarker>());
+        Check(((object)42).Unbox<int>() == 42, "Unboxes a value");
     }
 
     private static void StateMachineReflection()
@@ -137,6 +189,22 @@ internal static class Program
         Check(visible.IsPublic && visible.DeclaringType == typeof(PublicMachine), "Finds a public MoveNext");
         Expect<MissingMethodException>(() => MonoStateMachineHelper.ResolveMoveNext(host, nameof(ProgramMarker)));
         Expect<MissingMethodException>(() => MonoStateMachineHelper.ResolveMoveNext(host, "MissingMachine"));
+
+        var unique = MonoStateMachineHelper.ResolveMoveNextByMethod(host, "Absent", nameof(UniqueIterator));
+        Check(unique.DeclaringType.Name.StartsWith("<UniqueIterator>d__", StringComparison.Ordinal),
+            "Resolves a unique iterator by method name");
+        Expect<MissingMethodException>(() => MonoStateMachineHelper.ResolveMoveNextByMethod(host, "Unique"));
+        Expect<System.Reflection.AmbiguousMatchException>(() =>
+            MonoStateMachineHelper.ResolveMoveNextByMethod(host, nameof(OverloadedIterator)));
+        Check(MonoStateMachineHelper.ResolveMoveNextByMethod(host, unique.DeclaringType.Name, nameof(OverloadedIterator)) == unique,
+            "Exact nested name takes precedence over an ambiguous method name");
+
+        var instance = new PrivateMachine();
+        MonoStateMachineHelper.SetField(instance, "_value", 7);
+        Check(MonoStateMachineHelper.GetField<int>(instance, "_value") == 7, "Reads and writes a private field");
+        MonoStateMachineHelper.SetField(instance, "_value", 0);
+        Check(!instance.IsSet, "Cached FieldInfo continues to write the same field");
+        Expect<MissingFieldException>(() => MonoStateMachineHelper.GetField<int>(instance, "Missing"));
     }
 
     private static void BclHelpers()
@@ -223,6 +291,8 @@ internal static class Program
 
     private sealed class PrivateMachine
     {
+        private int _value = 0;
+        internal bool IsSet => _value != 0;
         private bool MoveNext() => false;
         public bool MoveNext(int ignored) => false;
     }
@@ -232,6 +302,12 @@ internal static class Program
         public bool MoveNext() => false;
     }
 
+    private static IEnumerator UniqueIterator() { yield return null; }
+    private static IEnumerator OverloadedIterator() { yield return 0; }
+    private static IEnumerator OverloadedIterator(int value) { yield return value; }
+    private delegate string DescribeVersion();
+
+    [HideFromIl2Cpp]
     private sealed class ProgramMarker { }
 }
 
@@ -244,7 +320,7 @@ namespace UnityEngine
         internal bool Destroyed { get; set; }
 
         internal Object(int instanceId) => _instanceId = instanceId;
-        internal int GetInstanceID() => _instanceId;
+        internal int GetInstanceID() => Destroyed ? 0 : _instanceId;
 
         public static bool operator ==(Object a, Object b)
             => ReferenceEquals(a, b)
@@ -252,6 +328,7 @@ namespace UnityEngine
                 || (ReferenceEquals(b, null) && a.Destroyed);
 
         public static bool operator !=(Object a, Object b) => !(a == b);
+        public static implicit operator bool(Object value) => value != null;
         public override bool Equals(object obj) => obj is Object other && this == other;
         public override int GetHashCode() => _instanceId;
     }

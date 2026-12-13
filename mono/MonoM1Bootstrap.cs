@@ -26,18 +26,46 @@ public class KingdomEnhancedPlugin : BaseUnityPlugin
             + $"Unity={Application.unityVersion}, application={Application.version}");
         Logger.LogInfo($"[Mono M1] Game build {BuildInfo.version}, revision={BuildInfo.revision}, branch={BuildInfo.branch}");
         Logger.LogInfo($"[Mono M1] persistentDataPath={Application.persistentDataPath}, Filer.folder={Filer.folder}");
+        IntPtr pluginPtr = this.Pointer;
+        IntPtr goPtr = this.gameObject.Pointer;
+        bool distinct = pluginPtr != IntPtr.Zero && goPtr != IntPtr.Zero && pluginPtr != goPtr;
+        Logger.LogInfo($"[Mono M2a] C#14 ext check: pluginPtr=0x{pluginPtr:X}, goPtr=0x{goPtr:X}, "
+            + $"distinct={distinct}, cachedPtrLive={this.m_CachedPtr != IntPtr.Zero}");
 
         ModConfig.Init(Config);
+        ModConfig.Enabled.SettingChanged += PatchEconomy_BottomlessPurse.OnSettingChanged;
+        ModConfig.BottomlessPurseEnabled.SettingChanged += PatchEconomy_BottomlessPurse.OnSettingChanged;
+        ModConfig.SteedCooldownMultiplier.SettingChanged += PatchRide_SteedCooldown.OnMultiplierChanged;
         WorldConfigProfiles.Initialize(Config);
         OptionalQoLScope.FrameTokenProvider = static () => Time.frameCount;
 
         var harmony = new HarmonyLib.Harmony(MyPluginInfo.PLUGIN_GUID);
-        harmony.PatchAll(typeof(KingdomEnhancedPlugin).Assembly);
-        Logger.LogInfo($"[Mono M1] Harmony patched {harmony.GetPatchedMethods().Count()} methods");
+        int immediatePatched = MonoHarmonyBootstrap.PatchAll(harmony, typeof(KingdomEnhancedPlugin).Assembly);
+        Logger.LogInfo($"[Mono M1] Harmony patched {immediatePatched} immediate methods");
 
         PatchUI_PanelFocus.InstallInputGate(harmony);
         ModPanel.EnsureCreated();
         StartCoroutine(CheckStartup());
+    }
+
+    private void LateUpdate()
+    {
+        using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.LateUpdate);
+        GreekScaleScope.MaintainRegisteredY();
+        PatchEconomy_PurseCounter.TickLate();
+        PatchDiag_FrameWatch.FlushMoverCensusIfReady();
+    }
+
+    private void OnDestroy()
+    {
+        if (ModConfig.Enabled != null)
+            ModConfig.Enabled.SettingChanged -= PatchEconomy_BottomlessPurse.OnSettingChanged;
+        if (ModConfig.BottomlessPurseEnabled != null)
+            ModConfig.BottomlessPurseEnabled.SettingChanged -= PatchEconomy_BottomlessPurse.OnSettingChanged;
+        if (ModConfig.SteedCooldownMultiplier != null)
+            ModConfig.SteedCooldownMultiplier.SettingChanged -= PatchRide_SteedCooldown.OnMultiplierChanged;
+        PatchEconomy_PurseCounter.Destroy();
+        PatchEconomy_BottomlessPurse.RestoreOnShutdown();
     }
 
     private IEnumerator CheckStartup()

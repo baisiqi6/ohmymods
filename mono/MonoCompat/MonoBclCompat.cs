@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace KingdomEnhancedMod
 {
@@ -19,6 +20,20 @@ namespace KingdomEnhancedMod
         }
     }
 }
+
+#if MONO
+namespace KingdomEnhancedMod
+{
+    internal static class MonoInvariantFormatting
+    {
+        internal static string Create(IFormatProvider formatProvider, FormattableString value)
+            => value.ToString(formatProvider);
+
+        internal static StringBuilder Append(this StringBuilder builder, IFormatProvider formatProvider, FormattableString value)
+            => builder.Append(value.ToString(formatProvider));
+    }
+}
+#endif
 
 #if NETSTANDARD2_1
 namespace System.Runtime.CompilerServices

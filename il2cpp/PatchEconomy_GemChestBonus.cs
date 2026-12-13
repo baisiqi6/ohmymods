@@ -11,7 +11,11 @@ namespace KingdomEnhancedMod;
 /// directly to state 3 (empty fade) without yielding state 2. For nativeTotal == 1 we temporarily seed currencyAmount
 /// just high enough to enter state 2 (restored on skip/exception), then apply the exact remaining delta in Postfix.
 /// </summary>
+#if MONO
+[HarmonyPatch]
+#else
 [HarmonyPatch(typeof(Chest._SpillCurrency_d__26), nameof(Chest._SpillCurrency_d__26.MoveNext))]
+#endif
 internal static class PatchEconomy_GemChestBonus
 {
     private const string MountIslandGemChestPrefix = "KEM.MountIslandGems.v1/";
@@ -26,8 +30,17 @@ internal static class PatchEconomy_GemChestBonus
         internal bool ModifiedAmount;
     }
 
+#if MONO
+    [HarmonyTargetMethod]
+    private static System.Reflection.MethodBase TargetMethod()
+        => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Chest), nameof(Chest.SpillCurrency));
+
+    [HarmonyPrefix]
+    internal static void Prefix(object __instance, out SpillBonusState __state)
+#else
     [HarmonyPrefix]
     internal static void Prefix(Chest._SpillCurrency_d__26 __instance, out SpillBonusState __state)
+#endif
     {
         __state = default;
         try
@@ -36,9 +49,13 @@ internal static class PatchEconomy_GemChestBonus
             if (ModConfig.NativeGemChestBonus == null) return;
             int bonus = Math.Clamp(ModConfig.NativeGemChestBonus.Value, 0, ModConfig.MaxNativeGemChestBonus);
             if (bonus <= 0 || !NetworkBigBoss.HasWorldAuth) return;
+#if MONO
+            if (__instance == null || MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") != 1) return;
+            var chest = MonoStateMachineHelper.GetField<Chest>(__instance, "<>4__this");
+#else
             if (__instance == null || __instance.__1__state != 1) return;
-
             Chest chest = __instance.__4__this;
+#endif
             if (chest == null || chest.currencyType != CurrencyType.Gems || chest.currencyAmount <= 0) return;
             GameObject go = chest.gameObject;
             if (go == null) return;
@@ -88,7 +105,11 @@ internal static class PatchEconomy_GemChestBonus
     }
 
     [HarmonyPostfix]
+#if MONO
+    internal static void Postfix(object __instance, bool __runOriginal, SpillBonusState __state)
+#else
     internal static void Postfix(Chest._SpillCurrency_d__26 __instance, bool __runOriginal, SpillBonusState __state)
+#endif
     {
         try
         {
@@ -97,8 +118,15 @@ internal static class PatchEconomy_GemChestBonus
                 RestoreSeededAmount(__state);
                 return;
             }
+#if MONO
+            if (__state.PostfixDelta == 0 || __instance == null
+                || MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") != 2) return;
+            int remaining = MonoStateMachineHelper.GetField<int>(__instance, "<numToDrop>5__2");
+            MonoStateMachineHelper.SetField(__instance, "<numToDrop>5__2", remaining + __state.PostfixDelta);
+#else
             if (__instance == null || __instance.__1__state != 2 || __state.PostfixDelta == 0) return;
             __instance._numToDrop_5__2 += __state.PostfixDelta;
+#endif
         }
         catch (Exception e)
         {
