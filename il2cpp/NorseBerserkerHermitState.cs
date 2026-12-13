@@ -120,6 +120,19 @@ internal static class NorseBerserkerSaveCodec
 internal static class NorseBerserkerHermitLogic
 {
     internal const int GreeceBerserkerCabinLand = 13;
+    internal const float DefaultHermitGroundY = 0.875f;
+    internal const float HermitGroundClearanceY = 0.05f;
+    internal const float DefaultHermitLocalZ = 0.6f;
+    internal const float CabinDoorExitOffsetX = 0.875f;
+
+    internal static void ComputeHermitSpawnHeightAndDepth(bool hasGroundTopY, float groundTopY,
+        float prefabLocalY, float prefabLocalZ, out float spawnY, out float spawnZ)
+    {
+        float baseY = hasGroundTopY && float.IsFinite(groundTopY) ? groundTopY
+            : float.IsFinite(prefabLocalY) && prefabLocalY > 0f ? prefabLocalY : DefaultHermitGroundY;
+        spawnY = baseY + HermitGroundClearanceY;
+        spawnZ = float.IsFinite(prefabLocalZ) && prefabLocalZ > 0f ? prefabLocalZ : DefaultHermitLocalZ;
+    }
 
     internal static bool IsEligibleBiome(int biomeIndex, int greeceBiomeIndex)
         => biomeIndex is 0 or 1 or 2 or 6 || (biomeIndex == 5 && biomeIndex == greeceBiomeIndex);

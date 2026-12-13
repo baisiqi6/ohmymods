@@ -1270,13 +1270,13 @@ namespace KingdomEnhancedMod
             {
                 Il2CppArrayBase<UIMapIcon> found = root.GetComponentsInChildren<UIMapIcon>();
                 var kept = new List<UIMapIcon>(found != null ? found.Length : 0);
+                Transform landRoot = land.transform;
                 if (found != null)
                 {
                     for (int i = 0; i < found.Length; i++)
                     {
                         UIMapIcon icon = found[i];
-                        if (icon == null) continue;
-                        if (bespoke != null && IsUnder(icon.transform, bespoke)) continue;
+                        if (MapMountIcons.IsExcludedFromStaticIconCache(icon, landRoot, excludeBespoke: true)) continue;
                         kept.Add(icon);
                     }
                 }
@@ -1321,16 +1321,6 @@ namespace KingdomEnhancedMod
             }
             catch (Exception) { }
             return null;
-        }
-
-        private static bool IsUnder(Transform node, Transform root)
-        {
-            Transform cursor = node;
-            for (int depth = 0; cursor != null && depth < 32; depth++, cursor = cursor.parent)
-            {
-                if (cursor == root) return true;
-            }
-            return false;
         }
 
         // ------------------------------------------------------------------ 字典 / 生命周期

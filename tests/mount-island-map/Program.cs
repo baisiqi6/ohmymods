@@ -580,6 +580,8 @@ internal static class Program
 
     private static void ExtensionIslandMapWiring()
     {
+        Check(ExtensionIslandMapPlan.IsSelfGeneratedNode("KEM_MapResourceIcons_page"), "resource page is self-generated");
+        Check(ExtensionIslandMapPlan.IsSelfGeneratedNode("KEM_DetailPager"), "detail pager is self-generated");
         string source = ReadProductionSource("ExtensionIslandMap.cs");
 
         // append 事务：capture 后、第一次写入前挂账并发布 pending；写固定用 exact dict；发布前复核 dict 身份。

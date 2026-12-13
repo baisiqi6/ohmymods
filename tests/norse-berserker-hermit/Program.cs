@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using KingdomEnhancedMod;
+using static KingdomEnhancedMod.NorseBerserkerCabinPlacementPlanner;
 using static KingdomEnhancedMod.NorseBerserkerHermitLogic;
 using static KingdomEnhancedMod.NorseBerserkerHermitPosition;
 
@@ -14,6 +15,7 @@ internal static class Program
     private static void Main()
     {
         VerifyBiomes();
+        VerifyHermitSpawnHeight();
         VerifyCabinMigration();
         VerifyFireCabinPolicy();
         VerifyGreeceQuotaEligibility();
@@ -24,6 +26,7 @@ internal static class Program
         VerifyNestedRedirect();
         VerifyCodec();
         VerifyPlacement();
+        VerifyMountAreaPlacement();
         VerifyTwoGreeceCabins();
         VerifyProductionContracts();
         Console.WriteLine($"PASS: Norse Berserker Hermit ({_assertions} assertions)");
@@ -53,6 +56,29 @@ internal static class Program
         }
         Check(!ShouldPlaceCabinOnLand(3, 5, 13) && !ShouldPlaceCabinOnLand(5, 4, 13),
             "Norselands and an unconfirmed Greece biome cannot place a cabin");
+    }
+
+    private static void VerifyHermitSpawnHeight()
+    {
+        foreach (float groundTop in new[] { 0.875f, 2.25f, -1.25f })
+        {
+            ComputeHermitSpawnHeightAndDepth(true, groundTop, 1f, 0.6f, out float y, out float z);
+            Check(y == groundTop + 0.05f && y > groundTop && y != 0f && z == 0.6f,
+                $"Hermit clears the ground at {groundTop}");
+        }
+
+        ComputeHermitSpawnHeightAndDepth(false, 10f, 1.25f, 0.8f, out float prefabY, out float prefabZ);
+        Check(prefabY == 1.25f + 0.05f && prefabZ == 0.8f, "missing ground uses the prefab height and depth");
+        foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        {
+            ComputeHermitSpawnHeightAndDepth(true, invalid, 1.25f, invalid, out float fallbackY, out float fallbackZ);
+            Check(fallbackY == prefabY && fallbackZ == 0.6f, $"non-finite ground and depth fall back ({invalid})");
+        }
+        foreach (float invalid in new[] { 0f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        {
+            ComputeHermitSpawnHeightAndDepth(false, 0f, invalid, invalid, out float y, out float z);
+            Check(y == 0.875f + 0.05f && y > 0f && z == 0.6f, $"invalid prefab pose uses native defaults ({invalid})");
+        }
     }
 
     private static void VerifyCabinMigration()
@@ -591,6 +617,69 @@ internal static class Program
             "at equal forest and band scores, avoiding the nearest portal outranks the opposite side");
     }
 
+    private static void VerifyMountAreaPlacement()
+    {
+        foreach (string path in new[] { "Prefabs/Environment/MountAreas/Temple",
+            "Prefabs/Environment/MountAreas/Greece/Steed_Pegasus_Statue_Greece", "mountareas/Mansion",
+            @"Prefabs\Environment\MOUNTAREAS\Santa House" })
+            Check(IsMountAreaLandmarkPath(path), $"mount landmark path {path}");
+        foreach (string path in new[] { null, "", "Prefabs/Environment/Grass", "Prefabs/Trees/Tree",
+            "Prefabs/Environment/Bush", "Prefabs/Buildings/Wall", "Prefabs/Environment/MountAreas" })
+            Check(!IsMountAreaLandmarkPath(path), $"non-landmark path {path}");
+
+        var temple = BuildMountAreaObstacle(-125.5f, true, -133.5f, -117.5f);
+        Check(temple.MinX == -133.5f && temple.MaxX == -117.5f, "Temple retains its measured 16-unit width");
+        var wide = BuildMountAreaObstacle(10f, true, -90f, 110f);
+        Check(wide.MinX == -2f && wide.MaxX == 22f, "landmark measurements are capped at 12 units per side");
+        var narrow = BuildMountAreaObstacle(10f, true, 15f, 16f);
+        Check(narrow.MinX <= 6f && narrow.MaxX >= 16f, "narrow measurement retains its extent and the default buffer");
+        var zero = BuildMountAreaObstacle(10f, true, 10f, 10f);
+        var missing = BuildMountAreaObstacle(10f, false, float.NaN, float.NaN);
+        Check(zero.MinX == 6f && zero.MaxX == 14f && missing.MinX == zero.MinX && missing.MaxX == zero.MaxX,
+            "zero-width and missing landmarks use the default buffer");
+        var invalid = BuildMountAreaObstacle(float.NaN, true, -1f, 1f);
+        Check(float.IsNaN(invalid.MinX) && float.IsNaN(invalid.MaxX), "invalid landmark center produces an invalid obstacle");
+
+        CabinPlacementInput MakeInput(PlacementObstacle[] obstacles)
+            => new(0f, -160f, 160f, -45f, 45f, false, 0f, obstacles, new[] { -111f }, 12);
+        Check(TrySelectCabinX(MakeInput(Array.Empty<PlacementObstacle>()), out float oldChoice) && oldChoice == -127f,
+            "without the Temple envelope the forest planner reproduces the old overlapping position");
+        var input = MakeInput(new[] { temple });
+        Check(TrySelectCabinX(input, out float chosen) && chosen != -127f && HasSavedCabinClearance(input, chosen),
+            "forest selection avoids the Temple and its cabin clearance");
+        Check(!HasSavedCabinClearance(input, -127f) && !HasSavedCabinClearance(input, -115f)
+            && HasSavedCabinClearance(input, -114.5f), "saved cabin checks the full three-unit half footprint");
+        Check(!HasSavedCabinClearance(input, float.PositiveInfinity) && !HasSavedCabinClearance(input, 160f),
+            "saved cabin rejects non-finite and out-of-bounds positions");
+
+        foreach (var position in new[] { Roaming, Passenger })
+        {
+            var record = new NorseBerserkerCampaignRecord
+            {
+                CabinLand = 13, CabinX = -127f, HasCabinX = true, Position = position,
+                HermitLand = 13, HasHermitX = true, HermitX = 0f, PreferredPlayer = 1, LastReign = 7
+            };
+            var before = record.Clone();
+            Check(!HasSavedCabinClearance(input, record.CabinX)
+                && TryRelocateCabin(input, record, 13, out float relocated) && relocated == chosen,
+                $"Temple overlap relocates an unlocked {position} cabin");
+            Check(record.CabinLand == before.CabinLand && record.Position == before.Position
+                && record.HermitLand == before.HermitLand && record.HasHermitX == before.HasHermitX
+                && record.HermitX == before.HermitX && record.PreferredPlayer == before.PreferredPlayer
+                && record.LastReign == before.LastReign, $"relocation preserves the {position} save state");
+            Check(record.HasCabinX && record.CabinX == chosen && HasSavedCabinClearance(input, record.CabinX),
+                "the next load accepts the relocated coordinate unchanged");
+            Check(TryRelocateCabin(input, record, 11, out _) && record.CabinX == chosen && record.HasCabinX,
+                "selecting a site on a different land leaves the saved coordinate unchanged");
+        }
+
+        var packed = new CabinPlacementInput(0f, -160f, 160f, -45f, 45f, false, 0f,
+            new[] { new PlacementObstacle(-160f, 160f) }, Array.Empty<float>(), 13);
+        var blocked = new NorseBerserkerCampaignRecord { CabinLand = 13, HasCabinX = true, CabinX = -127f };
+        Check(!TryRelocateCabin(packed, blocked, 13, out _) && blocked.HasCabinX && blocked.CabinX == -127f,
+            "failed relocation preserves the existing cabin position for fallback");
+    }
+
     private static void VerifyProductionContracts()
     {
         string root = FindSourceDirectory();
@@ -632,6 +721,14 @@ internal static class Program
             "the world gate requires an authoritative offline campaign");
         Check(runtime.Contains("NorseBerserkerHermitLogic.IsValidCabinX(record.CabinX, groundMin, groundMax)"),
             "saved cabin positions are validated against the current island");
+        Check(!runtime.Contains("new Vector3(x, 0f, 0f)") && runtime.Contains("new Vector3(x, spawnY, spawnZ)")
+            && runtime.Contains("ComputeHermitSpawnHeightAndDepth(hasGroundTop, groundTop")
+            && runtime.Contains("CabinDoorExitOffsetX * sign"), "Hermit spawn uses ground height and the native door offset");
+        Check(runtime.IndexOf("CollectMountAreaLandmarks(layer, seen, obstacles);", StringComparison.Ordinal) >= 0
+            && runtime.IndexOf("CollectMountAreaLandmarks(layer, seen, obstacles);", StringComparison.Ordinal)
+                < runtime.IndexOf("Collect<SteedSpawn>(layer, seen, obstacles);", StringComparison.Ordinal)
+            && runtime.Contains("HasSavedCabinClearance(input, cabinSpawnX)")
+            && runtime.Contains("TryRelocateCabin(input, record, land"), "landmark envelopes reach the spawn and load checks");
         Check(!Regex.IsMatch(runtime, @"\?\.(?!LogSource\b)"), "Unity object accesses use explicit null checks");
         Check(runtime.Contains("IsBuiltWallForExtent(") && runtime.Contains("wall.level, wall.isIntact, wall.destructionHandled, wall.gameObject.name")
             && runtime.Contains("Collect<Wall>(layer, seen, obstacles)"), "only built walls set extents, all wall footprints still block placement");

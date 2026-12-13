@@ -366,34 +366,31 @@ internal static class NorseBerserkerHermitRuntime
             // The saved Greed cannot carry the mod instance after a scene reload.
             MarkStolen(scene, record.PreferredPlayer, record.HermitLand);
         }
-        bool canPlaceOnLand = NorseBerserkerHermitLogic.ShouldPlaceCabinOnLand(biome, BiomeHolder.GreeceBiomeIndex, land);
-        if (record.CabinLand < 0 && canPlaceOnLand && NorseBerserkerAssets.CabinPrefab != null
-            && TrySelectForestCabinX(layer, kingdom, land, sceneHandle, out float x))
+        bool firstCabin = record.CabinLand < 0
+            && NorseBerserkerHermitLogic.ShouldPlaceCabinOnLand(biome, BiomeHolder.GreeceBiomeIndex, land);
+        if (scene.Cabin == null
+            && (firstCabin || NorseBerserkerHermitLogic.IsCabinOnLand(record, biome, BiomeHolder.GreeceBiomeIndex, land))
+            && NorseBerserkerAssets.CabinPrefab != null
+            && TryBuildPlacementInput(layer, kingdom, land, sceneHandle, null, 0, out var input))
         {
-            record.CabinLand = land;
-            record.CabinX = x;
-            record.HasCabinX = true;
-        }
-
-        if (NorseBerserkerHermitLogic.IsCabinOnLand(record, biome, BiomeHolder.GreeceBiomeIndex, land)
-            && TryBounds(layer, sceneHandle, out float groundMin, out float groundMax))
-        {
-            bool valid = record.CabinLand == land && record.HasCabinX
+            float groundMin = input.MinPlayableX, groundMax = input.MaxPlayableX;
+            bool savedInBounds = record.CabinLand == land && record.HasCabinX
                 && NorseBerserkerHermitLogic.IsValidCabinX(record.CabinX, groundMin, groundMax);
             float cabinSpawnX = record.CabinX;
-            if (!valid && TrySelectForestCabinX(layer, kingdom, land, sceneHandle, out float repairedX)
-                && NorseBerserkerHermitLogic.IsValidCabinX(repairedX, groundMin, groundMax))
+            bool canSpawn = savedInBounds; // Keep an in-bounds saved cabin if no new site fits.
+            if ((!savedInBounds || !NorseBerserkerCabinPlacementPlanner.HasSavedCabinClearance(input, cabinSpawnX))
+                && NorseBerserkerCabinPlacementPlanner.TryRelocateCabin(input, record, land, out float repairedX))
             {
                 cabinSpawnX = repairedX;
-                valid = true;
-                if (record.CabinLand == land)
+                canSpawn = true;
+                if (firstCabin)
                 {
+                    record.CabinLand = land;
                     record.CabinX = repairedX;
                     record.HasCabinX = true;
                 }
             }
-            if (valid && scene.Cabin == null)
-                scene.Cabin = SpawnCabin(scene, cabinSpawnX);
+            if (canSpawn) scene.Cabin = SpawnCabin(scene, cabinSpawnX);
         }
 
         if (HasLiveHermit(scene) || !NorseBerserkerHermitLogic.ShouldSpawnHermitOnLoad(record, land, out bool mount))
@@ -482,6 +479,16 @@ internal static class NorseBerserkerHermitRuntime
         return float.IsFinite(min) && float.IsFinite(max) && max - min > 2f;
     }
 
+    private static bool TryGroundTopY(Transform layer, int sceneHandle, out float topY)
+    {
+        topY = 0f;
+        var ground = World.GroundCollider;
+        if (ground == null || !ground.enabled || (int)ground.gameObject.scene.handle != sceneHandle)
+            return false;
+        topY = layer.InverseTransformPoint(ground.bounds.max).y;
+        return float.IsFinite(topY);
+    }
+
     internal static bool TrySelectForestCabinX(Transform layer, Kingdom kingdom, int land, int sceneHandle, out float chosenX)
         => TrySelectForestCabinX(layer, kingdom, land, sceneHandle, out chosenX, null, 0);
 
@@ -489,10 +496,19 @@ internal static class NorseBerserkerHermitRuntime
         out float chosenX, IReadOnlyList<PlacementObstacle> extraObstacles, int seedOffset)
     {
         chosenX = 0f;
+        return TryBuildPlacementInput(layer, kingdom, land, sceneHandle, extraObstacles, seedOffset, out var input)
+            && NorseBerserkerCabinPlacementPlanner.TrySelectCabinX(input, out chosenX);
+    }
+
+    private static bool TryBuildPlacementInput(Transform layer, Kingdom kingdom, int land, int sceneHandle,
+        IReadOnlyList<PlacementObstacle> extraObstacles, int seedOffset, out CabinPlacementInput input)
+    {
+        input = default;
         if (!TryBounds(layer, sceneHandle, out float min, out float max)) return false;
 
         var obstacles = new List<PlacementObstacle>();
         var seen = new HashSet<int>();
+        CollectMountAreaLandmarks(layer, seen, obstacles);
         var portals = new List<float>();
         foreach (var portal in layer.GetComponentsInChildren<Portal>())
         {
@@ -537,8 +553,46 @@ internal static class NorseBerserkerHermitRuntime
         var nativeCabin = kingdom.cabin;
         bool hasNativeCabin = nativeCabin != null && nativeCabin.transform.IsChildOf(layer);
         float nativeX = hasNativeCabin ? LocalX(layer, nativeCabin.transform) : 0f;
-        var input = new CabinPlacementInput(campfire, min, max, left, right, hasNativeCabin, nativeX, obstacles, trees, land + seedOffset, portals);
-        return NorseBerserkerCabinPlacementPlanner.TrySelectCabinX(input, out chosenX);
+        input = new CabinPlacementInput(campfire, min, max, left, right, hasNativeCabin, nativeX, obstacles, trees, land + seedOffset, portals);
+        return true;
+    }
+
+    private static void CollectMountAreaLandmarks(Transform layer, HashSet<int> seen, List<PlacementObstacle> obstacles)
+    {
+        foreach (var persistent in layer.GetComponentsInChildren<Persistent>())
+        {
+            if (persistent == null || !NorseBerserkerCabinPlacementPlanner.IsMountAreaLandmarkPath(persistent.path)) continue;
+            float centerX = LocalX(layer, persistent.transform);
+            if (!float.IsFinite(centerX) || !seen.Add(persistent.gameObject.GetInstanceID())) continue;
+
+            float min = float.PositiveInfinity, max = float.NegativeInfinity;
+            foreach (var collider in persistent.GetComponentsInChildren<Collider2D>())
+            {
+                if (collider != null && collider.enabled && !collider.isTrigger)
+                    ExpandLocalBoundsX(layer, collider.bounds, ref min, ref max);
+            }
+            foreach (var renderer in persistent.GetComponentsInChildren<SpriteRenderer>())
+            {
+                if (renderer != null && renderer.enabled && renderer.sprite != null)
+                    ExpandLocalBoundsX(layer, renderer.bounds, ref min, ref max);
+            }
+            obstacles.Add(NorseBerserkerCabinPlacementPlanner.BuildMountAreaObstacle(centerX, min < max, min, max));
+        }
+    }
+
+    private static void ExpandLocalBoundsX(Transform layer, Bounds bounds, ref float min, ref float max)
+    {
+        Vector3 center = bounds.center;
+        float centerX = layer.InverseTransformPoint(center).x;
+        Vector3 extents = bounds.extents;
+        // Android strips InverseTransformVector. Use each axis endpoint relative to the center.
+        float halfWidth = Math.Abs(layer.InverseTransformPoint(center + new Vector3(extents.x, 0f, 0f)).x - centerX)
+            + Math.Abs(layer.InverseTransformPoint(center + new Vector3(0f, extents.y, 0f)).x - centerX)
+            + Math.Abs(layer.InverseTransformPoint(center + new Vector3(0f, 0f, extents.z)).x - centerX);
+        float left = centerX - halfWidth, right = centerX + halfWidth;
+        if (!float.IsFinite(left) || !float.IsFinite(right)) return;
+        min = Math.Min(min, left);
+        max = Math.Max(max, right);
     }
 
     private static void CollectOtherPayables(Transform layer, HashSet<int> seen, List<PlacementObstacle> obstacles)
@@ -547,7 +601,8 @@ internal static class NorseBerserkerHermitRuntime
         {
             if (payable == null || payable.TryCast<PayableTree>() != null || payable.TryCast<PayableBush>() != null
                 || payable.TryCast<Hermit>() != null || payable.TryCast<Steed>() != null
-                || payable.TryCast<PayablePlayer>() != null || payable.TryCast<Bomb>() != null)
+                || payable.TryCast<PayablePlayer>() != null || payable.TryCast<Bomb>() != null
+                || NorseBerserkerHermitRegistry.Find(payable) != null)
                 continue;
             AddObstacle(layer, payable, seen, obstacles);
         }
@@ -556,7 +611,10 @@ internal static class NorseBerserkerHermitRuntime
     private static void Collect<T>(Transform layer, HashSet<int> seen, List<PlacementObstacle> obstacles) where T : Component
     {
         foreach (var component in layer.GetComponentsInChildren<T>())
+        {
+            if (typeof(T) == typeof(Cabin) && NorseBerserkerHermitRegistry.Find(component) != null) continue;
             AddObstacle(layer, component, seen, obstacles);
+        }
     }
 
     private static void AddObstacle(Transform layer, Component component, HashSet<int> seen, List<PlacementObstacle> obstacles)
@@ -649,7 +707,14 @@ internal static class NorseBerserkerHermitRuntime
             return false;
         }
 
-        scene.Hermit = Spawn<Hermit>(NorseBerserkerAssets.HermitPrefab, scene, new Vector3(x, 0f, 0f),
+        var prefab = NorseBerserkerAssets.HermitPrefab;
+        var prefabTransform = prefab != null ? prefab.transform : null;
+        Vector3 prefabPosition = prefabTransform != null ? prefabTransform.localPosition : default;
+        bool hasGroundTop = TryGroundTopY(scene.Layer, scene.SceneHandle, out float groundTop);
+        NorseBerserkerHermitLogic.ComputeHermitSpawnHeightAndDepth(hasGroundTop, groundTop,
+            prefabPosition.y, prefabPosition.z, out float spawnY, out float spawnZ);
+
+        scene.Hermit = Spawn<Hermit>(prefab, scene, new Vector3(x, spawnY, spawnZ),
             "KEM_NorseBerserkerHermit", hermit =>
             {
                 var animator = hermit.animator;
@@ -679,7 +744,7 @@ internal static class NorseBerserkerHermitRuntime
         if (player == null) player = cabin.PlayerSelecting;
         float cabinX = LocalX(scene, cabin.transform);
         float sign = player != null && LocalX(scene, player.transform) < cabinX ? -1f : 1f;
-        float x = cabinX + 0.5f * sign;
+        float x = cabinX + NorseBerserkerHermitLogic.CabinDoorExitOffsetX * sign;
         if (!TrySpawnHermit(scene, ref x)) return;
 
         NorseBerserkerHermitLogic.ApplyCabinPaid(scene.Record, scene.Land, x);

@@ -49,10 +49,55 @@ internal readonly struct CabinPlacementInput
 internal static class NorseBerserkerCabinPlacementPlanner
 {
     private const float CabinHalfFootprint = 3f;
+    internal const float DefaultMountAreaHalfWidth = 4f;
+    internal const float MinMountAreaHalfWidth = 3f;
+    internal const float MaxMountAreaHalfWidth = 12f;
 
     internal static bool IsBuiltWallForExtent(int level, bool isIntact, bool destructionHandled, string objectName)
         => level > 0 && isIntact && !destructionHandled
             && (string.IsNullOrEmpty(objectName) || !objectName.StartsWith("Wall0", StringComparison.OrdinalIgnoreCase));
+
+    internal static bool IsMountAreaLandmarkPath(string persistentPath)
+        => !string.IsNullOrEmpty(persistentPath)
+            && (persistentPath.Contains("MountAreas/", StringComparison.OrdinalIgnoreCase)
+                || persistentPath.Contains("MountAreas\\", StringComparison.OrdinalIgnoreCase));
+
+    internal static PlacementObstacle BuildMountAreaObstacle(float centerX, bool hasMeasuredBounds,
+        float measuredMinX, float measuredMaxX)
+    {
+        if (!float.IsFinite(centerX)) return new PlacementObstacle(float.NaN, float.NaN);
+
+        float defaultMin = centerX - DefaultMountAreaHalfWidth;
+        float defaultMax = centerX + DefaultMountAreaHalfWidth;
+        if (!hasMeasuredBounds || !float.IsFinite(measuredMinX) || !float.IsFinite(measuredMaxX)
+            || measuredMaxX <= measuredMinX)
+            return new PlacementObstacle(defaultMin, defaultMax);
+
+        float boundMin = centerX - MaxMountAreaHalfWidth;
+        float boundMax = centerX + MaxMountAreaHalfWidth;
+        float min = Math.Clamp(measuredMinX, boundMin, boundMax);
+        float max = Math.Clamp(measuredMaxX, boundMin, boundMax);
+        if (max - min < 2f * MinMountAreaHalfWidth)
+            return new PlacementObstacle(Math.Min(min, defaultMin), Math.Max(max, defaultMax));
+
+        return new PlacementObstacle(min, max);
+    }
+
+    internal static bool HasSavedCabinClearance(CabinPlacementInput input, float savedCabinX)
+        => float.IsFinite(savedCabinX) && savedCabinX >= input.MinPlayableX + 1f
+            && savedCabinX <= input.MaxPlayableX - 1f && GetClearance(input.Obstacles, savedCabinX) >= CabinHalfFootprint;
+
+    internal static bool TryRelocateCabin(CabinPlacementInput input, NorseBerserkerCampaignRecord record, int land,
+        out float cabinX)
+    {
+        if (!TrySelectCabinX(input, out cabinX)) return false;
+        if (record.CabinLand == land)
+        {
+            record.CabinX = cabinX;
+            record.HasCabinX = true;
+        }
+        return true;
+    }
 
     internal static bool TrySelectCabinX(CabinPlacementInput input, out float chosenX)
     {

@@ -54,6 +54,9 @@ namespace EntryProbe
                 new object[] { land, reign, index });
         }
 
+        internal static void RunLandAwakePostfix(KingdomEnhancedMod.UILand land)
+            => Invoke("KingdomEnhancedMod.MapMountIcons_LandAwake_Patch", "Postfix", new object[] { land });
+
         internal static void RunMenuTickPostfix(KingdomEnhancedMod.MapTimelineMenu menu)
         {
             MenuTickCalls++;
@@ -156,9 +159,19 @@ namespace KingdomEnhancedMod
     {
         public Image icon;
         public Text text;
+        internal int UpdateIconCalls;
 
         public void UpdateIcon(CampaignSaveData.ReignInfo reign, int landIndex)
         {
+            if (gameObject == null || gameObject.Destroyed)
+                throw new NullReferenceException("UIMapIcon.UpdateIcon: Component.get_gameObject()");
+            // Stub Destroy marks the holder itself; Unity also destroys its descendants.
+            for (Transform parent = transform.parent; parent != null; parent = parent.parent)
+            {
+                if (parent.gameObject.Destroyed)
+                    throw new NullReferenceException("UIMapIcon.UpdateIcon: Component.get_gameObject()");
+            }
+            UpdateIconCalls++;
             ProbeHooks.RepaintCalls++;
         }
 
@@ -184,13 +197,28 @@ namespace KingdomEnhancedMod
 
     public class UILand : Behaviour
     {
+        public Il2CppReferenceArray<UIMapIcon> _mapIcons;
         public Il2CppReferenceArray<UIDynamicMapIcon> _dynamicMapIcons;
+        internal Il2CppReferenceArray<UIMapIcon> NativeAwakeMapIcons;
         /// <summary>native detail 船标（Boat Icon 整棵子树；生产 helper 只接受该 clone 的后代）。</summary>
         public GameObject _ship;
+
+        public void Awake()
+        {
+            if (NativeAwakeMapIcons != null) return;
+            _mapIcons = new Il2CppReferenceArray<UIMapIcon>(GetComponentsInChildren<UIMapIcon>(false));
+            NativeAwakeMapIcons = _mapIcons;
+            _dynamicMapIcons = new Il2CppReferenceArray<UIDynamicMapIcon>(GetComponentsInChildren<UIDynamicMapIcon>(false));
+            ProbeHooks.RunLandAwakePostfix(this);
+        }
 
         /// <summary>仿真原生 UILand.UpdateLand 的 patch 派发（Harmony postfix）。</summary>
         public void UpdateLand(CampaignSaveData.ReignInfo reignInfo, int landIndex)
         {
+            if (_mapIcons != null)
+            {
+                for (int i = 0; i < _mapIcons.Length; i++) _mapIcons[i].UpdateIcon(reignInfo, landIndex);
+            }
             ProbeHooks.RunUpdateLandPostfix(this, reignInfo, landIndex);
         }
     }
