@@ -1,0 +1,258 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using BepInEx.Unity.IL2CPP.Utils.Collections;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.Injection;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using KingdomEnhancedMod;
+using Mono.Cecil;
+using OhMyMods.PublicizerPatcher;
+
+internal static class Program
+{
+    private static int Main()
+    {
+        var tests = new Action[] { SharedArrays, ArrayNullsAndBounds, ManagedIdentity, InteropShims,
+            StateMachineReflection, BclHelpers, PublicizerVisibility };
+        int failures = 0;
+        foreach (var test in tests)
+        {
+            try
+            {
+                test();
+                Console.WriteLine($"PASS {test.Method.Name}");
+            }
+            catch (Exception failure)
+            {
+                failures++;
+                Console.Error.WriteLine($"FAIL {test.Method.Name}: {failure}");
+            }
+        }
+        Console.WriteLine($"MonoCompatTests: {tests.Length - failures}/{tests.Length} passed");
+        return failures == 0 ? 0 : 1;
+    }
+
+    private static void SharedArrays()
+    {
+        int[] backing = { 1, 2, 3 };
+        Il2CppStructArray<int> values = backing;
+        Check(values.Length == 3 && values.Count == 3, "Struct wrapper length and count");
+        values[1L] = 9;
+        backing[0] = 7;
+        Check(backing[1] == 9 && values[0] == 7, "Changes are visible through both views");
+        Check(ReferenceEquals(values.ToArray(), backing) && ReferenceEquals((int[])values, backing),
+            "ToArray and implicit conversion use the original backing array");
+
+        var copied = new int[5];
+        values.CopyTo(copied, 1L);
+        Check(copied.SequenceEqual(new[] { 0, 7, 9, 3, 0 }), "CopyTo with a destination offset");
+        Check(((IEnumerable)values).Cast<int>().SequenceEqual(new[] { 7, 9, 3 }), "Non-generic enumeration");
+        Check(values.SequenceEqual(new[] { 7, 9, 3 }), "Generic enumeration");
+
+        object[] references = { new object(), null };
+        Il2CppReferenceArray<object> wrappedReferences = references;
+        Check(ReferenceEquals((object[])wrappedReferences, references), "Reference wrapper preserves backing");
+        wrappedReferences[1] = references[0];
+        Check(ReferenceEquals(references[0], references[1]), "Reference writes reach backing");
+
+        string[] strings = { "first" };
+        Il2CppStringArray wrappedStrings = strings;
+        Check(ReferenceEquals((string[])wrappedStrings, strings), "String wrapper preserves backing");
+        wrappedStrings[0] = null;
+        Check(strings[0] == null, "String wrapper preserves null elements");
+    }
+
+    private static void ArrayNullsAndBounds()
+    {
+        Il2CppArrayBase<string> baseArray = (string[])null;
+        Il2CppReferenceArray<object> references = (object[])null;
+        Il2CppStructArray<int> values = (int[])null;
+        Il2CppStringArray strings = (string[])null;
+        Check(baseArray == null && references == null && values == null && strings == null,
+            "Null arrays stay null when wrapped");
+        Check((string[])baseArray == null && (object[])references == null && (int[])values == null && (string[])strings == null,
+            "Null wrappers convert back to null arrays");
+
+        Check(new Il2CppArrayBase<int>(0).Count == 0, "A zero-length wrapper stays distinct from null");
+        Check(new Il2CppReferenceArray<object>(1L)[0L] == null, "Long-length reference array is zero-initialized");
+        Check(new Il2CppStringArray(2).Length == 2, "Int-length string array");
+        var allocated = new Il2CppStructArray<int>(2L);
+        Check(allocated[1] == 0, "Long-length struct array is zero-initialized");
+        Expect<IndexOutOfRangeException>(() => _ = allocated[1L << 32]);
+        Expect<IndexOutOfRangeException>(() => allocated[-1] = 1);
+        Expect<ArgumentException>(() => allocated.CopyTo(new int[1], 0));
+    }
+
+    private static void ManagedIdentity()
+    {
+        Check(MonoObjectIdentity.Ptr((object)null) == IntPtr.Zero && MonoObjectIdentity.Ptr((UnityEngine.Object)null) == IntPtr.Zero,
+            "Null uses the zero sentinel through both overloads");
+
+        var destroyed = new UnityEngine.Object(-123) { Destroyed = true };
+        Check(destroyed == null, "A destroyed Unity object compares equal to null");
+        Check(MonoObjectIdentity.Ptr(destroyed).ToInt64() == -123 &&
+              MonoObjectIdentity.Ptr((object)destroyed).ToInt64() == -123,
+            "Destroyed Unity objects retain their signed instance ID through both overloads");
+
+        object first = new Version(1, 2);
+        object second = new Version(1, 2);
+        IntPtr id = MonoObjectIdentity.Ptr(first);
+        Check(id.ToInt64() == 1L << 40, "Managed ID starts above the signed Unity ID range");
+        Check(MonoObjectIdentity.Ptr(first) == id && MonoObjectIdentity.Same(first, first), "Identity is stable");
+        Check(MonoObjectIdentity.Ptr(second).ToInt64() > id.ToInt64() && !MonoObjectIdentity.Same(first, second),
+            "Value-equal managed references have unique monotonic IDs");
+        Check(MonoObjectIdentity.Ptr(42) == IntPtr.Zero && MonoObjectIdentity.Ptr((1, 2)) == IntPtr.Zero,
+            "Boxed structs never receive managed IDs");
+        Check(!MonoObjectIdentity.Same((object)42, (object)42), "Different boxes cannot match by a zero ID");
+    }
+
+    private static void InteropShims()
+    {
+        IEnumerator routine = new[] { 5 }.GetEnumerator();
+        Check(ReferenceEquals(routine.WrapToIl2Cpp(), routine) && routine.MoveNext() && (int)routine.Current == 5,
+            "Coroutine wrapper preserves the enumerator");
+        Check(((IEnumerator)null).WrapToIl2Cpp() == null, "Null coroutine passes through");
+        Check(Il2CppType.Of<Il2CppSystem.String>() == typeof(string), "System alias and Il2CppType.Of");
+        Check(ClassInjector.IsTypeRegisteredInIl2Cpp<ProgramMarker>() &&
+              ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(ProgramMarker)), "Managed types already exist");
+        ClassInjector.RegisterTypeInIl2Cpp<ProgramMarker>();
+        ClassInjector.RegisterTypeInIl2Cpp(typeof(ProgramMarker));
+
+        object value = "test";
+        Check(ReferenceEquals(value.TryCast<string>(), value) && ReferenceEquals(value.Cast<string>(), value),
+            "Compatible casts preserve references");
+        Check(value.TryCast<ProgramMarker>() == null, "TryCast returns null on a type mismatch");
+        Expect<InvalidCastException>(() => value.Cast<ProgramMarker>());
+    }
+
+    private static void StateMachineReflection()
+    {
+        var host = typeof(Program);
+        var hidden = MonoStateMachineHelper.ResolveMoveNext(host, nameof(PrivateMachine));
+        Check(hidden.IsPrivate && hidden.DeclaringType == typeof(PrivateMachine), "Finds a private parameterless MoveNext");
+        var visible = MonoStateMachineHelper.ResolveMoveNext(host, nameof(PublicMachine));
+        Check(visible.IsPublic && visible.DeclaringType == typeof(PublicMachine), "Finds a public MoveNext");
+        Expect<MissingMethodException>(() => MonoStateMachineHelper.ResolveMoveNext(host, nameof(ProgramMarker)));
+        Expect<MissingMethodException>(() => MonoStateMachineHelper.ResolveMoveNext(host, "MissingMachine"));
+    }
+
+    private static void BclHelpers()
+    {
+        byte[] input = Encoding.ASCII.GetBytes("abc");
+        Check(MonoBclCompat.ComputeSha256Hex(input) ==
+            "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD", "SHA-256 uppercase hex");
+        Check(MonoBclCompat.GetCurrentProcessId() == Environment.ProcessId, "Current process ID");
+    }
+
+    private static void PublicizerVisibility()
+    {
+        using var assembly = CreateAssembly("Assembly-CSharp");
+        var module = assembly.MainModule;
+        var type = new TypeDefinition("Test", "Target", TypeAttributes.NotPublic, module.TypeSystem.Object);
+        module.Types.Add(type);
+        var nested = new TypeDefinition("", "Nested", TypeAttributes.NestedPrivate, module.TypeSystem.Object);
+        type.NestedTypes.Add(nested);
+
+        const MethodAttributes flags = MethodAttributes.Virtual | MethodAttributes.Final |
+            MethodAttributes.NewSlot | MethodAttributes.HideBySig;
+        var ordinary = new MethodDefinition("Ordinary", MethodAttributes.Private | flags, module.TypeSystem.Void);
+        var explicitMethod = new MethodDefinition("Test.IExample.Call", MethodAttributes.Private | flags, module.TypeSystem.Void);
+        var iface = new TypeReference("Test", "IExample", module, module);
+        explicitMethod.Overrides.Add(new MethodReference("Call", module.TypeSystem.Void, iface) { HasThis = true });
+        var initializer = new MethodDefinition(".cctor",
+            MethodAttributes.Private | MethodAttributes.Static | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
+            module.TypeSystem.Void);
+        var getter = new MethodDefinition("get_Value", MethodAttributes.Private | MethodAttributes.SpecialName,
+            module.TypeSystem.Int32);
+        type.Methods.Add(ordinary);
+        type.Methods.Add(explicitMethod);
+        type.Methods.Add(initializer);
+        type.Methods.Add(getter);
+
+        var instance = Field("instance", FieldAttributes.Private);
+        var serialized = Field("serialized", FieldAttributes.Private, "SerializeField");
+        var serializedReference = Field("serializedReference", FieldAttributes.Private, "SerializeReference");
+        var staticField = Field("staticField", FieldAttributes.Private | FieldAttributes.Static);
+        var literal = Field("literal", FieldAttributes.Private | FieldAttributes.Static | FieldAttributes.Literal);
+        var alreadyPublic = Field("alreadyPublic", FieldAttributes.Public);
+
+        Check(AssemblyVisibility.Apply(assembly), "Assembly-CSharp is targeted");
+        Check(type.IsPublic && nested.IsNestedPublic && !module.Types[0].IsPublic, "Top-level and nested visibility");
+        Check(ordinary.Attributes == (MethodAttributes.Public | flags), "Method flags survive publicizing");
+        Check(explicitMethod.IsPrivate && explicitMethod.HasOverrides, "Explicit override visibility is preserved");
+        Check(initializer.IsPrivate && getter.IsPublic, "Static constructor stays private and property accessor is exposed");
+        Check(instance.IsPublic && instance.IsNotSerialized, "Newly public instance field stays out of serialization");
+        foreach (var field in new[] { serialized, serializedReference, staticField, literal, alreadyPublic })
+            Check(field.IsPublic && !field.IsNotSerialized, $"Serialization flags for {field.Name}");
+
+        using var firstpass = CreateAssembly("Assembly-CSharp-firstpass");
+        var firstpassType = new TypeDefinition("Test", "Untouched", TypeAttributes.NotPublic);
+        firstpass.MainModule.Types.Add(firstpassType);
+        Check(!AssemblyVisibility.Apply(firstpass) && !firstpassType.IsPublic, "Firstpass is untouched");
+
+        FieldDefinition Field(string name, FieldAttributes attributes, string serializeAttr = null)
+        {
+            var field = new FieldDefinition(name, attributes, module.TypeSystem.Int32);
+            if (serializeAttr != null)
+            {
+                var attribute = new TypeReference("UnityEngine", serializeAttr, module, module);
+                field.CustomAttributes.Add(new CustomAttribute(new MethodReference(".ctor", module.TypeSystem.Void, attribute)));
+            }
+            type.Fields.Add(field);
+            return field;
+        }
+    }
+
+    private static AssemblyDefinition CreateAssembly(string name)
+        => AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(name, new Version(1, 0)), name, ModuleKind.Dll);
+
+    private static void Check(bool condition, string description)
+    {
+        if (!condition) throw new InvalidOperationException(description);
+    }
+
+    private static void Expect<TException>(Action action) where TException : Exception
+    {
+        try { action(); }
+        catch (TException) { return; }
+        throw new InvalidOperationException($"Expected {typeof(TException).Name}");
+    }
+
+    private sealed class PrivateMachine
+    {
+        private bool MoveNext() => false;
+        public bool MoveNext(int ignored) => false;
+    }
+
+    public sealed class PublicMachine
+    {
+        public bool MoveNext() => false;
+    }
+
+    private sealed class ProgramMarker { }
+}
+
+namespace UnityEngine
+{
+    // Minimal Unity fake-null behavior for exercising the actual identity overloads on .NET.
+    internal sealed class Object
+    {
+        private readonly int _instanceId;
+        internal bool Destroyed { get; set; }
+
+        internal Object(int instanceId) => _instanceId = instanceId;
+        internal int GetInstanceID() => _instanceId;
+
+        public static bool operator ==(Object a, Object b)
+            => ReferenceEquals(a, b)
+                || (ReferenceEquals(a, null) && b.Destroyed)
+                || (ReferenceEquals(b, null) && a.Destroyed);
+
+        public static bool operator !=(Object a, Object b) => !(a == b);
+        public override bool Equals(object obj) => obj is Object other && this == other;
+        public override int GetHashCode() => _instanceId;
+    }
+}

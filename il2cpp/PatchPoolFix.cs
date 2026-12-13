@@ -45,7 +45,7 @@ public static class PatchPoolFix
         if (_poolsByPrefabField == null)
         {
             _poolsByPrefabField = typeof(Pool).GetField("poolsByPrefab",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
         }
         if (_poolsByPrefabField == null) return true;  // 拿不到就放行原逻辑
         var dict = _poolsByPrefabField.GetValue(null) as System.Collections.Generic.Dictionary<GameObject, Pool>;
@@ -135,8 +135,10 @@ public static class PoolManager_Init_Patch
             // 新场景：清空兜底计数
             PatchPoolFix.ResetFallbackState();
 
+#if !MONO_M1_CORE
             // InitPools 清掉了 mod 注册的 sync 池，重新注册（幂等）
             PatchRoles_Castle.ReRegisterModPools();
+#endif
         }
         catch (Exception e)
         {
@@ -144,6 +146,7 @@ public static class PoolManager_Init_Patch
         }
     }
 
+#if !MONO_M1_CORE
     [HarmonyPatch(nameof(PoolManager.Init))]
     [HarmonyPostfix]
     public static void Init_Postfix(PoolManager __instance)
@@ -162,6 +165,7 @@ public static class PoolManager_Init_Patch
             KingdomEnhancedPlugin.Instance?.LogSource.LogError(e);
         }
     }
+#endif
 }
 
 [HarmonyPatch(typeof(Pool))]

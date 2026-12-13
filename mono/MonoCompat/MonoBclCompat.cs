@@ -1,0 +1,29 @@
+using System;
+using System.Diagnostics;
+using System.Security.Cryptography;
+
+namespace KingdomEnhancedMod
+{
+    internal static class MonoBclCompat
+    {
+        internal static string ComputeSha256Hex(byte[] data)
+        {
+            using var sha = SHA256.Create();
+            return BitConverter.ToString(sha.ComputeHash(data)).Replace("-", "");
+        }
+
+        internal static int GetCurrentProcessId()
+        {
+            using var process = Process.GetCurrentProcess();
+            return process.Id;
+        }
+    }
+}
+
+#if NETSTANDARD2_1
+namespace System.Runtime.CompilerServices
+{
+    // Required by the shared LocalSaveRedirectPolicy record.
+    internal static class IsExternalInit { }
+}
+#endif

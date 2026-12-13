@@ -107,6 +107,15 @@ internal static class PatchUI_PanelFocus
     private static IntPtr _menuGatePointer;        // 承担该写入责任的 Menu.Pointer
     private static IntPtr _menuGateCanvasPointer;  // 同一责任的 root CanvasGroup.Pointer
 
+#if MONO
+    private static IntPtr PtrOf(UnityEngine.Object obj) => Il2CppFastRead.Ptr(obj);
+#elif IL2CPP
+    private static IntPtr PtrOf(UnityEngine.Object obj) => obj != null ? obj.Pointer : IntPtr.Zero;
+#else
+    private static IntPtr PtrOf(Menu obj) => obj != null ? obj.Pointer : IntPtr.Zero;
+    private static IntPtr PtrOf(CanvasGroup obj) => obj != null ? obj.Pointer : IntPtr.Zero;
+#endif
+
     /// <summary>
     /// B 节 prefix：面板打开期间返回 false，跳过 Player.IControllable_ReceiveInput 方法体。
     /// 与开关无关（面板基础设施），关闭总开关后输入门同样生效。
@@ -246,7 +255,7 @@ internal static class PatchUI_PanelFocus
                 game.TryShowMenu(0, true);
                 _menuOpenAttemptAt = Time.unscaledTime;
                 _menuAttemptArmed = true; // unscaledTime==0 的首帧不能当"无 attempt"哨兵
-                _attemptMenuPointer = menu != null ? menu.Pointer : IntPtr.Zero;
+                _attemptMenuPointer = menu != null ? PtrOf(menu) : IntPtr.Zero;
                 Info("open edge: native menu open requested (ownership claim window "
                     + MenuClaimWindowSeconds.ToString("0.#") + "s)");
             }
@@ -282,13 +291,13 @@ internal static class PatchUI_PanelFocus
         bool beforeRoot = root != null && root.interactable;
         menu.interactable = false; // 幂等 setter；对冲 _ShowMainPanel:724 的写 true
         if (beforeInternal && !menu.interactable && !_menuGateOwnsInteraction
-            && root != null && root.Pointer != IntPtr.Zero)
+            && root != null && PtrOf(root) != IntPtr.Zero)
         {
             _menuGateOwnsInteraction = true;
             _menuGateCapturedInternal = beforeInternal; // 真实翻转，恒 true
             _menuGateCapturedRoot = beforeRoot;
-            _menuGatePointer = menu.Pointer;
-            _menuGateCanvasPointer = root.Pointer;
+            _menuGatePointer = PtrOf(menu);
+            _menuGateCanvasPointer = PtrOf(root);
         }
         if (!_menuGatedByUs)
         {
@@ -299,10 +308,10 @@ internal static class PatchUI_PanelFocus
         // 都必须落在同一 Menu.Pointer；实例已替换时 DropStaleMenuState 已丢弃该 attempt。
         if (_menuAttemptArmed
             && Time.unscaledTime - _menuOpenAttemptAt < MenuClaimWindowSeconds
-            && (_attemptMenuPointer == IntPtr.Zero || _attemptMenuPointer == menu.Pointer))
+            && (_attemptMenuPointer == IntPtr.Zero || _attemptMenuPointer == PtrOf(menu)))
         {
             _menuOpenedByUs = true;
-            _ownedMenuPointer = menu.Pointer;
+            _ownedMenuPointer = PtrOf(menu);
         }
     }
 
@@ -344,12 +353,12 @@ internal static class PatchUI_PanelFocus
     /// </summary>
     private static bool ReleaseMenuInteraction(Menu menu, CanvasGroup root, bool shown)
     {
-        IntPtr pointer = menu.Pointer;
+        IntPtr pointer = PtrOf(menu);
         bool ourMenu = _menuOpenedByUs && _ownedMenuPointer == pointer;
 
         if (_menuGateOwnsInteraction)
         {
-            if (root == null || root.Pointer != _menuGateCanvasPointer)
+            if (root == null || PtrOf(root) != _menuGateCanvasPointer)
             {
                 // CanvasGroup 已替换：旧 root 责任不能转授，也不写新对象。
                 DropStaleCanvasState(menu, root);
@@ -402,8 +411,8 @@ internal static class PatchUI_PanelFocus
 
     private static void DropStaleCanvasState(Menu menu, CanvasGroup root)
     {
-        if (!_menuGateOwnsInteraction || menu.Pointer != _menuGatePointer) return;
-        if (root != null && root.Pointer == _menuGateCanvasPointer) return;
+        if (!_menuGateOwnsInteraction || PtrOf(menu) != _menuGatePointer) return;
+        if (root != null && PtrOf(root) == _menuGateCanvasPointer) return;
         ClearGateResponsibility();
         Info("menu canvas replaced: stale root interaction responsibility dropped");
     }
@@ -411,7 +420,7 @@ internal static class PatchUI_PanelFocus
     /// <summary>Menu 实例替换：旧责任/旧认领/旧 attempt 全部作废，只记一次日志。</summary>
     private static void DropStaleMenuState(Menu menu)
     {
-        IntPtr pointer = menu.Pointer;
+        IntPtr pointer = PtrOf(menu);
         bool dropped = false;
         if (_menuGatePointer != IntPtr.Zero && _menuGatePointer != pointer)
         {

@@ -1,0 +1,68 @@
+using Mono.Cecil;
+#if BEPINEX_PRELOADER
+using BepInEx.Preloader.Core.Patching;
+#endif
+
+namespace OhMyMods.PublicizerPatcher;
+
+#if BEPINEX_PRELOADER
+[PatcherPluginInfo("com.ohmymods.publicizer", "OhMyMods Publicizer Patcher", "0.1.0")]
+public sealed class PublicizerPatcher : BasePatcher
+{
+    [TargetAssembly("Assembly-CSharp.dll")]
+    public bool Publicize(AssemblyDefinition assembly) => AssemblyVisibility.Apply(assembly);
+}
+#endif
+
+internal static class AssemblyVisibility
+{
+    internal static bool Apply(AssemblyDefinition assembly)
+    {
+        if (assembly.Name.Name != "Assembly-CSharp") return false;
+
+        foreach (var type in assembly.MainModule.Types)
+            if (type.Name != "<Module>") PublicizeType(type);
+
+        return true;
+    }
+
+    private static void PublicizeType(TypeDefinition type)
+    {
+        if (type.IsNested)
+            type.IsNestedPublic = true;
+        else
+            type.IsPublic = true;
+
+        foreach (var method in type.Methods)
+        {
+            // Keep explicit interface mappings and runtime-controlled methods intact.
+            // Ordinary property/event accessors are needed by shared code.
+            if (method.IsPublic || method.HasOverrides || (method.IsRuntimeSpecialName && method.IsStatic)
+                || (method.IsVirtual && method.Name == "Finalize" && !method.HasParameters))
+                continue;
+
+            method.IsPublic = true;
+        }
+
+        foreach (var field in type.Fields)
+        {
+            if (field.IsPublic) continue;
+            if (!field.IsStatic && !field.IsLiteral && !HasSerializeAttr(field))
+                field.IsNotSerialized = true;
+            field.IsPublic = true;
+        }
+
+        foreach (var nested in type.NestedTypes)
+            PublicizeType(nested);
+    }
+
+    private static bool HasSerializeAttr(FieldDefinition field)
+    {
+        foreach (var attribute in field.CustomAttributes)
+        {
+            if (attribute.AttributeType.FullName is "UnityEngine.SerializeField" or "UnityEngine.SerializeReference")
+                return true;
+        }
+        return false;
+    }
+}
