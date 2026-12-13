@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 
+#if !MONO
 #if ANDROID && IL2CPP
 #if KTC_GAME_248 || KTC_GAME_250
 using PauseMotionRoutine = Il2Cpp.Troll._PauseMotion_d__117;
@@ -13,6 +14,8 @@ using PauseMotionRoutine = Troll._PauseMotion_d__117;
 #else
 using PauseMotionRoutine = Troll._PauseMotion_d__114;
 #endif
+#endif
+
 #endif
 
 namespace KingdomEnhancedMod;
@@ -114,6 +117,10 @@ internal static class HeavyShieldRebound
 {
     private const float HorizontalStrength = 1.8f;
     private const float VerticalStrength = 1.15f;
+#if MONO
+    private static readonly Type TrollPause = MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Troll), "PauseMotion").DeclaringType;
+    private static readonly Type LurkerPause = MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Lurker), "PauseMotion").DeclaringType;
+#endif
 
     internal static void Apply(HeavyShieldCollisionScope scope, Enemy source, Damageable target)
     {
@@ -129,22 +136,40 @@ internal static class HeavyShieldRebound
             {
                 var current = troll._pauseMotion;
                 if (current == null || !IsNewPause(scope, current.Pointer)) return;
+#if MONO
+                if (current.GetType() != TrollPause
+                    || MonoStateMachineHelper.GetField<Troll>(current, "<>4__this") != troll
+                    || !IsWaiting(MonoStateMachineHelper.GetField<int>(current, "<>1__state"),
+                        MonoStateMachineHelper.GetField<float>(current, "duration"))
+                    || !TryVelocity(troll, troll.knightBounceForce, away, out var velocity)) return;
+                MonoStateMachineHelper.SetField(current, "velocityAfter", velocity);
+#else
                 var pause = current.TryCast<PauseMotionRoutine>();
                 if (pause == null || pause.__4__this == null || pause.__4__this.Pointer != troll.Pointer
                     || !IsWaiting(pause.__1__state, pause.duration)
                     || !TryVelocity(troll, troll.knightBounceForce, away, out var velocity)) return;
                 pause.velocityAfter = velocity;
+#endif
             }
 #if KTC_GAME_248 || KTC_GAME_250
             else if (source is Lurker lurker && (int)HeavyShieldRuntime.EnemyTypeOf(lurker) == HeavyShieldRuntime.LurkerEnemyType)
             {
                 var current = lurker._pauseMotion;
                 if (current == null || !IsNewPause(scope, current.Pointer)) return;
+#if MONO
+                if (current.GetType() != LurkerPause
+                    || MonoStateMachineHelper.GetField<Lurker>(current, "<>4__this") != lurker
+                    || !IsWaiting(MonoStateMachineHelper.GetField<int>(current, "<>1__state"),
+                        MonoStateMachineHelper.GetField<float>(current, "duration"))
+                    || !TryVelocity(lurker, lurker.knightBounceForce, away, out var velocity)) return;
+                MonoStateMachineHelper.SetField(current, "velocityAfter", velocity);
+#else
                 var pause = current.TryCast<Lurker._PauseMotion_d__123>();
                 if (pause == null || pause.__4__this == null || pause.__4__this.Pointer != lurker.Pointer
                     || !IsWaiting(pause.__1__state, pause.duration)
                     || !TryVelocity(lurker, lurker.knightBounceForce, away, out var velocity)) return;
                 pause.velocityAfter = velocity;
+#endif
             }
 #endif
             else return;

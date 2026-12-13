@@ -931,7 +931,9 @@ internal static class HeavyShieldActorVisuals
 
 internal sealed class HeavyShieldVisualDriver : MonoBehaviour
 {
+#if IL2CPP
     public HeavyShieldVisualDriver(IntPtr pointer) : base(pointer) { }
+#endif
     private void LateUpdate()
     {
 #if !ANDROID && BIE

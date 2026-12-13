@@ -266,9 +266,21 @@ internal static class PixelFxPlayer
     {
         ClearAll();
         for (int i = 0; i < Slots.Length; i++) Destroy(Slots[i].Root);
+#if NETSTANDARD2_1
+        Array.Clear(Slots, 0, Slots.Length);
+#else
         Array.Clear(Slots);
+#endif
+#if NETSTANDARD2_1
+        Array.Clear(_activeSlots, 0, _activeSlots.Length);
+#else
         Array.Clear(_activeSlots);
+#endif
+#if NETSTANDARD2_1
+        Array.Clear(_channelActiveCounts, 0, _channelActiveCounts.Length);
+#else
         Array.Clear(_channelActiveCounts);
+#endif
         _loggedRendererFailure = false;
 
         foreach (StripSpec spec in Specs)

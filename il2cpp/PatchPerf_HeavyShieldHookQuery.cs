@@ -171,7 +171,11 @@ internal static class HeavyShieldHookQuery
             var parameters = method.GetParameters();
             if (parameters.Length != 1 || parameters[0].ParameterType != typeof(MethodBase)) return null;
             if (!HasExactPatchArrayFields(typeof(PatchInfo))) return null; // typed 前提缺失 → unsupported
+#if MONO
+            return (Func<MethodBase, PatchInfo>)method.CreateDelegate(typeof(Func<MethodBase, PatchInfo>));
+#else
             return method.CreateDelegate<Func<MethodBase, PatchInfo>>();
+#endif
         }
         catch
         {

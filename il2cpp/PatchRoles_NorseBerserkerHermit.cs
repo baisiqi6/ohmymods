@@ -306,9 +306,15 @@ internal static class NorseBerserkerHermitRuntime
 
     private static bool IsCurrentReign(CampaignSaveData.ReignInfo reign, CampaignSaveData campaign)
     {
+#if MONO
+        if (campaign == null) return false;
+#else
         if (reign == null || campaign == null) return false;
+#endif
         var currentReign = campaign.currentReign;
+#if !MONO
         if (currentReign == null) return false;
+#endif
         if (reign.landData != null && currentReign.landData != null)
             return reign.landData.Pointer == currentReign.landData.Pointer;
         return reign.hermitStatuses != null && currentReign.hermitStatuses != null
@@ -1058,6 +1064,14 @@ internal static class NorseBerserkerHermitRuntime
     [HarmonyPatch]
     private static class GreedDespawnPatch
     {
+#if MONO
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Troll), "DespawnRoutine");
+            yield return MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Lurker), "DespawnRoutine");
+            yield return MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(AnubisWarriorEnemy), "DespawnRoutine");
+        }
+#else
         private static readonly Dictionary<Type, MethodInfo> OwnerGetters = new();
 
         private static IEnumerable<MethodBase> TargetMethods()
@@ -1082,14 +1096,19 @@ internal static class NorseBerserkerHermitRuntime
                 }
             }
         }
+#endif
 
         private static void Prefix(object __instance, MethodBase __originalMethod, out bool __state)
         {
             __state = false;
             try
             {
+#if MONO
+                var enemy = MonoStateMachineHelper.GetField<Enemy>(__instance, "<>4__this");
+#else
                 if (!OwnerGetters.TryGetValue(__originalMethod.DeclaringType, out var getter)) return;
                 var enemy = (Enemy)getter.Invoke(__instance, null);
+#endif
                 var loot = enemy != null ? enemy.loot : null;
                 var hermit = loot != null ? loot.GetComponent<Hermit>() : null;
                 if (hermit != null) __state = PushStatusScope(NorseBerserkerHermitRegistry.IsBerserkerHermit(hermit));

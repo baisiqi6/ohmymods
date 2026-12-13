@@ -1,4 +1,5 @@
 using Mono.Cecil;
+using System.Linq;
 #if BEPINEX_PRELOADER
 using BepInEx.Preloader.Core.Patching;
 #endif
@@ -46,10 +47,21 @@ internal static class AssemblyVisibility
 
         foreach (var field in type.Fields)
         {
-            if (field.IsPublic) continue;
+            // Managed event subscribers bind to the accessor. Publishing its same-name
+            // backing field makes both members visible to the C# compiler.
+            if (field.IsPublic || type.Events.Any(e => e.Name == field.Name)) continue;
             if (!field.IsStatic && !field.IsLiteral && !HasSerializeAttr(field))
                 field.IsNotSerialized = true;
             field.IsPublic = true;
+        }
+
+        if (type.FullName == "IslandSaveData")
+        {
+            var capacity = type.Fields.FirstOrDefault(f => f.Name == "MAX_BIOME_ISLANDS"
+                && f.IsStatic && !f.IsLiteral && f.FieldType.MetadataType == MetadataType.Int32);
+            // ExtensionIslandRuntime raises the same field that UpdateFileProps reads.
+            // Keep the CLR from folding the initial capacity into the table builder.
+            if (capacity != null) capacity.IsInitOnly = false;
         }
 
         foreach (var nested in type.NestedTypes)

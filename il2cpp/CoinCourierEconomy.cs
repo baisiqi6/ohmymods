@@ -1,13 +1,19 @@
 using System;
 using UnityEngine;
 
+#if MONO
+using BankTransactions = KingdomEnhancedMod.MonoBankTransactions;
+#else
+using BankTransactions = KingdomEnhancedMod.PatchEconomy_Banker;
+#endif
+
 namespace KingdomEnhancedMod;
 
 /// <summary>
 /// Two-stage coin courier economy.
 ///
 /// Bagging (treasury -> purse) runs through the narrow one-coin entry owned by
-/// <see cref="PatchEconomy_Banker"/>: the treasury is debited and the purse credited in
+/// <see cref="BankTransactions"/>: the treasury is debited and the purse credited in
 /// the same call, with the Greek shared ledger kept in memory sync before the existing
 /// staging/refresh work. A committed debit is never reported as NotApplied and never
 /// re-debited; an unknown outcome latches a fault on the purse and preserves the
@@ -52,7 +58,7 @@ internal static class CoinCourierEconomy
             CoinCourierReason gate = WorldGate();
             if (gate != CoinCourierReason.None) return Refuse(gate);
 
-            CourierBankDebit debit = PatchEconomy_Banker.TryWithdrawOneCoinForCourier(banker);
+            CourierBankDebit debit = BankTransactions.TryWithdrawOneCoinForCourier(banker);
             if (debit.Outcome == CourierBankOutcome.NotApplied)
                 return Refuse(MapBankReason(debit.Reason));
             if (debit.Outcome == CourierBankOutcome.Indeterminate)

@@ -438,7 +438,11 @@ internal static class CoinCourierShop
         _payable.glowOnSelect = false;
         _payable.needsNewNetId = false;
         _started = (Il2CppSystem.Action<Player>)OnTransactionStarted;
+#if MONO
+        _payable.OnTransactionStartedCallback += _started;
+#else
         _payable.add_OnTransactionStartedCallback(_started);
+#endif
         _createStage = "owner-callback-preflight";
         var ownerInterface = _owner.Cast<IPayableComponentOwner>();
         if (ownerInterface.OnPay == null) throw new InvalidOperationException("owner callback missing");
@@ -593,7 +597,11 @@ internal static class CoinCourierShop
                 _payable.forceBlockPayment = true;
                 // 只取消"进行中且未结算"的交易；已付/未知/已完成的绝不在清理里再次退款。
                 CancelPendingTransactions();
+#if MONO
+                if (_started != null) _payable.OnTransactionStartedCallback -= _started;
+#else
                 if (_started != null) _payable.remove_OnTransactionStartedCallback(_started);
+#endif
             }
             if (_postbox != null && _header != null && _object != null
                 && _postbox.MasterSemiCRPCHLookup.TryGetValue(_object, out var found)
@@ -840,11 +848,17 @@ internal static class CoinCourierShop
 /// 不占助手池 ID、不复用硬编码价格凭据；锁定原因输出走 IntPtr 桥，
 /// 规避本机 ClassInjector 对 out enum 的非法 Invoker。
 /// </summary>
+#if MONO
+internal sealed class CoinCourierShopOwner : MonoBehaviour, IPayableComponentOwner
+#else
 internal sealed class CoinCourierShopOwner : MonoBehaviour
+#endif
 {
     private Il2CppSystem.Action<Player> _onPay;
 
+#if IL2CPP
     public CoinCourierShopOwner(IntPtr pointer) : base(pointer) { }
+#endif
 
     [HideFromIl2Cpp]
     internal void Initialize() { _onPay = (Il2CppSystem.Action<Player>)CoinCourierShop.OnPay; }
@@ -853,8 +867,16 @@ internal sealed class CoinCourierShopOwner : MonoBehaviour
 
     public bool CanPay(Player player) => CoinCourierShop.CanPlayerPurchase(player);
 
+#if MONO
+    public bool IsLocked(Player player, out LockIndicator.LockReason reason)
+    {
+        reason = LockIndicator.LockReason.NotLocked;
+        return false;
+    }
+#else
     public bool IsLocked(Player player, IntPtr reason)
         => HeroShopOwnerInterop.WriteUnlocked(reason, (int)LockIndicator.LockReason.NotLocked);
+#endif
 
     public void OnDisable() { CoinCourierShop.OnOwnerDisabled(this); }
 }

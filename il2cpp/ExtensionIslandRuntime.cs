@@ -4,6 +4,10 @@ using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
+#if !MONO
+using Il2CppObjectBase = Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase;
+#endif
+
 namespace KingdomEnhancedMod;
 
 /// <summary>
@@ -269,11 +273,17 @@ internal static class ExtensionIslandRuntime
         try
         {
             CampaignSaveData.ReignInfo reign = campaign.currentReign;
+#if MONO
+            Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData = reign.landData;
+#else
             Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData = reign != null ? reign.landData : null;
+#endif
             if (landData == null) return false;
             if (land < 0 || land >= landData.Count) { known = true; return true; }   // 无槽 = 已知阴性
             CampaignSaveData.LandMapData entry = landData[land];
+#if !MONO
             if (entry == null) { known = true; return true; }
+#endif
             Il2CppStructArray<SteedType> spawns = entry.steedSpawns;
             hasMarkers = spawns != null && spawns.Length > 0;
             known = true;
@@ -300,7 +310,9 @@ internal static class ExtensionIslandRuntime
         {
             if (requireReady) CrossWorldMountDependencies.EnsureAll();
             CampaignSaveData.ReignInfo reign = campaign.currentReign;
+#if !MONO
             if (reign == null) return false;
+#endif
             Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData = reign.landData;
             if (landData == null) return false;
             if (!MountIslandGrantAuthority.TryCapture(campaign, reign, landData,
@@ -363,7 +375,9 @@ internal static class ExtensionIslandRuntime
             for (int i = 0; i < count; i++)
             {
                 CampaignSaveData.LandMapData entry = landData[i];
+#if !MONO
                 if (entry == null) continue;
+#endif
                 if (CrossWorldMountPolicy.Contains(CrossWorldMountRuntime.ToIntArray(entry.steedSpawns), definition.SteedTypeId))
                 {
                     found = true;
@@ -681,11 +695,13 @@ internal static class ExtensionIslandRuntime
             if (reignIndex < 0) return false;
 
             CampaignSaveData.ReignInfo reign = campaign.currentReign;
+#if !MONO
             if (reign == null)
             {
                 LogError("landData container gate: currentReign wrapper unavailable; refusing to overwrite");
                 return false;
             }
+#endif
             Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData = reign.landData;
             if (landData != null && landData.Count >= RequiredFileCapacity) return true;
 
@@ -718,11 +734,19 @@ internal static class ExtensionIslandRuntime
                 || SafeReign(campaign) != reignIndex)
                 return false;
             CampaignSaveData.ReignInfo verified = campaign.currentReign;
+#if MONO
+            if (verified.landData == null
+#else
             if (verified == null || verified.landData == null
+#endif
                 || verified.landData.Count < RequiredFileCapacity)
             {
                 LogError("landData container gate: readback failed (slots="
+#if MONO
+                    + (verified.landData != null ? verified.landData.Count : -1) + ")");
+#else
                     + (verified != null && verified.landData != null ? verified.landData.Count : -1) + ")");
+#endif
                 return false;
             }
             return true;
@@ -1245,7 +1269,7 @@ internal static class ExtensionIslandRuntime
         catch (Exception) { return false; }
     }
 
-    private static ulong PointerOf(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase value)
+    private static ulong PointerOf(Il2CppObjectBase value)
     {
         try { return value != null ? (ulong)value.Pointer.ToInt64() : 0UL; }
         catch (Exception) { return 0UL; }

@@ -3,6 +3,14 @@ using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
 
+#if MONO
+using ShootRoutine = System.Object;
+#elif ANDROID && IL2CPP
+using ShootRoutine = Il2Cpp.Archer._Shoot_d__225;
+#else
+using ShootRoutine = Archer._Shoot_d__225;
+#endif
+
 namespace KingdomEnhancedMod;
 
 /// <summary>
@@ -110,13 +118,17 @@ internal static class PatchArcher_Options
     // native MoveNext still sees the actual temporary prep value. No timing writes.
     internal static Action<Archer, float> PrepareWindowObserver;
 
-    internal static void PublishPrepareWindow(Archer._Shoot_d__225 iterator)
+    internal static void PublishPrepareWindow(ShootRoutine iterator)
     {
         try
         {
             var observer = PrepareWindowObserver;
             if (observer == null || iterator == null) return;
+#if MONO
+            var archer = MonoStateMachineHelper.GetField<Archer>(iterator, "<>4__this");
+#else
             var archer = iterator.__4__this;
+#endif
             if (archer != null) observer(archer, archer.shootPrepTime);
         }
         catch { } // Presentation must never change coroutine/payment/gameplay behavior.
@@ -627,13 +639,17 @@ internal static class PatchArcher_Options
     /// MoveNext 前缀（Priority.Last，故 DL 的 interval prefix 已先临时 ×0.5）：按用户倍率临时缩小
     /// prep/两个 interval；留下凭据与重入门标记后才写字段；任何异常都转成回执而绝不外抛。
     /// </summary>
-    internal static void OnShootMoveNextEnter(Archer._Shoot_d__225 iterator, ref CadenceBorrow state)
+    internal static void OnShootMoveNextEnter(ShootRoutine iterator, ref CadenceBorrow state)
     {
         state = default;
         try
         {
             if (iterator == null || !GameplayActive()) return;
+#if MONO
+            Archer archer = MonoStateMachineHelper.GetField<Archer>(iterator, "<>4__this");
+#else
             Archer archer = iterator.__4__this;
+#endif
             if (!CadenceTarget(archer)) return;
             float mult = MultiplierFor(archer);
             if (mult <= RateMin) return;
@@ -705,7 +721,7 @@ internal static class PatchArcher_Options
     /// void 返回 = 不吞掉真实异常；归还目标必须通过「指针 + 最初 InstanceID」身份复核——若 iterator
     /// 的 owner 已被换成别的对象，绝不写它，而是把真实旧对象的字段责任留成回执等 Tick 验证/恢复。
     /// </summary>
-    internal static void OnShootMoveNextExit(CadenceBorrow state, Archer._Shoot_d__225 iterator)
+    internal static void OnShootMoveNextExit(CadenceBorrow state, ShootRoutine iterator)
     {
         if (!state.Entered) return;
         try
@@ -716,7 +732,11 @@ internal static class PatchArcher_Options
                 if (owner == null)
                 {
                     // 原对象不可用：只有 iterator 当前 owner 恰好是同一对象（同指针同 ID，池复用同实例）才认它。
+#if MONO
+                    Archer current = iterator != null ? MonoStateMachineHelper.GetField<Archer>(iterator, "<>4__this") : null;
+#else
                     Archer current = iterator != null ? iterator.__4__this : null;
+#endif
                     if (SameOwner(current, state.ArcherPtr, state.ArcherInstanceId)) owner = current;
                 }
 
@@ -1389,12 +1409,20 @@ internal static class Archer_Update_RateCadence_Patch
 /// （Archer._Shoot_d__225.MoveNext）。Prefix Priority.Last 让 DL 先临时 ×0.5；Finalizer
 /// Priority.First 先恢复到 DL 临时值，再由 DL 自己的 finalizer 归还原值。
 /// </summary>
+#if MONO
+[HarmonyPatch]
+#else
 [HarmonyPatch(typeof(Archer._Shoot_d__225), "MoveNext")]
+#endif
 internal static class Archer_ShootCoroutine_OptionsCadence_Patch
 {
+#if MONO
+    private static System.Reflection.MethodBase TargetMethod()
+        => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Archer), "Shoot");
+#endif
     [HarmonyPriority(Priority.Last)]
     [HarmonyPrefix]
-    private static void Prefix(ref PatchArcher_Options.CadenceBorrow __state, Archer._Shoot_d__225 __instance)
+    private static void Prefix(ref PatchArcher_Options.CadenceBorrow __state, ShootRoutine __instance)
     {
 #if !ANDROID && BIE
         using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);
@@ -1405,7 +1433,7 @@ internal static class Archer_ShootCoroutine_OptionsCadence_Patch
 
     [HarmonyPriority(Priority.First)]
     [HarmonyFinalizer]
-    private static void Finalizer(PatchArcher_Options.CadenceBorrow __state, Exception __exception, Archer._Shoot_d__225 __instance)
+    private static void Finalizer(PatchArcher_Options.CadenceBorrow __state, Exception __exception, ShootRoutine __instance)
     {
 #if !ANDROID && BIE
         using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherShoot);

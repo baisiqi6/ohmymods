@@ -8,6 +8,12 @@ using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
+#if MONO
+using BankTransactions = KingdomEnhancedMod.MonoBankTransactions;
+#else
+using BankTransactions = KingdomEnhancedMod.PatchEconomy_Banker;
+#endif
+
 namespace KingdomEnhancedMod;
 
 internal static class FarmMailboxRuntime
@@ -402,7 +408,11 @@ internal static class FarmMailboxRuntime
             slot.Payable.payablePlacementExclusionDistance = 0f;
             slot.Payable.glowOnSelect = false;
             slot.Payable.needsNewNetId = false;
+#if MONO
+            slot.Payable.OnTransactionStartedCallback += slot.OnStarted;
+#else
             slot.Payable.add_OnTransactionStartedCallback(slot.OnStarted);
+#endif
 
             var ownerInterface = owner.Cast<IPayableComponentOwner>();
             if (ownerInterface.OnPay == null || ownerInterface.CanPay(null)
@@ -560,7 +570,12 @@ internal static class FarmMailboxRuntime
         {
             if (!Owners.TryGetValue(owner, out MailboxSlot slot)
                 || !PaymentContext(slot) || !IsLocalPlayer(slot.Kingdom, player)
+#if MONO
+                || !CoinCourierBankScope.TryGetCurrentAuthorityBanker(slot.Kingdom, out var banker, out _)
+                || !BankTransactions.TryReadCourierStash(banker, out _))
+#else
                 || !CoinCourierBankScope.TryGetCurrentAuthorityBanker(slot.Kingdom, out _, out _))
+#endif
                 return false;
 
             Wallet wallet = player.wallet;
@@ -579,6 +594,15 @@ internal static class FarmMailboxRuntime
         catch { return false; }
     }
 
+#if MONO
+    internal static bool IsLocked(IntPtr owner, Player player, out LockIndicator.LockReason reason)
+    {
+        bool locked = player != null && (!Owners.TryGetValue(owner, out MailboxSlot slot)
+            || slot.Retiring || slot.WalletFault || !slot.Actor.IsAcceptingPayment);
+        reason = locked ? LockIndicator.LockReason.Base : LockIndicator.LockReason.NotLocked;
+        return locked;
+    }
+#else
     internal static bool IsLocked(IntPtr owner, Player player, IntPtr reason)
     {
         if (reason == IntPtr.Zero) return true;
@@ -587,6 +611,7 @@ internal static class FarmMailboxRuntime
         Marshal.WriteInt32(reason, (int)(locked ? LockIndicator.LockReason.Base : LockIndicator.LockReason.NotLocked));
         return locked;
     }
+#endif
 
     private static bool PaymentContext(MailboxSlot slot)
         => !slot.Retiring && !slot.WalletFault && slot.Actor.IsAcceptingPayment
@@ -636,7 +661,7 @@ internal static class FarmMailboxRuntime
             bool indeterminate = false;
             if (remaining > 0 && IsLocalPlayer(slot.Kingdom, player) && PaymentContext(slot)
                 && CoinCourierBankScope.TryGetCurrentAuthorityBanker(slot.Kingdom, out banker, out _))
-                deposited = PatchEconomy_Banker.DepositFromPlayerMailbox(banker, remaining, out updated, out indeterminate);
+                deposited = BankTransactions.DepositFromPlayerMailbox(banker, remaining, out updated, out indeterminate);
 
             if (indeterminate)
                 throw new InvalidOperationException("Treasury write could not be verified");
@@ -653,13 +678,13 @@ internal static class FarmMailboxRuntime
             int afterDebit = wallet.Coins;
             if (afterDebit != remaining - deposited)
             {
-                if (afterDebit != remaining || !PatchEconomy_Banker.TryReversePlayerMailboxDeposit(banker, updated, deposited))
+                if (afterDebit != remaining || !BankTransactions.TryReversePlayerMailboxDeposit(banker, updated, deposited))
                     throw new InvalidOperationException("Wallet debit could not be reconciled");
                 RefundPostage(player, wallet);
                 return;
             }
 
-            PatchEconomy_Banker.ObservePlayerMailboxDeposit(banker, updated);
+            BankTransactions.ObservePlayerMailboxDeposit(banker, updated);
             slot.Payable.forceBlockPayment = true;
             slot.Actor.BeginDelivery(slot.Anchor.x, slot.Anchor.y, slot.Kingdom.campfirePosition);
             Log("deposited=" + deposited);
@@ -758,7 +783,11 @@ internal static class FarmMailboxRuntime
                 CancelPending(slot);
                 if (slot.OnStarted != null)
                 {
+#if MONO
+                    slot.Payable.OnTransactionStartedCallback -= slot.OnStarted;
+#else
                     slot.Payable.remove_OnTransactionStartedCallback(slot.OnStarted);
+#endif
                     slot.OnStarted = null;
                 }
             }
@@ -838,12 +867,43 @@ internal static class FarmMailboxRuntime
     }
 }
 
+#if MONO
+public sealed class FarmMailboxPayOwner : MonoBehaviour, IPayableComponentOwner
+#else
 public sealed class FarmMailboxPayOwner : MonoBehaviour
+#endif
 {
+#if IL2CPP
     public FarmMailboxPayOwner(IntPtr pointer) : base(pointer) { }
+#endif
 
+#if MONO
+    public Il2CppSystem.Action<Player> OnPay => FarmMailboxRuntime.PayCallback(this.Pointer);
+#else
     public Il2CppSystem.Action<Player> OnPay => FarmMailboxRuntime.PayCallback(Pointer);
+#endif
+#if MONO
+    public bool CanPay(Player player) => FarmMailboxRuntime.CanPay(this.Pointer, player);
+#else
     public bool CanPay(Player player) => FarmMailboxRuntime.CanPay(Pointer, player);
+#endif
+#if MONO
+    public bool IsLocked(Player player, out LockIndicator.LockReason reason)
+#if MONO
+        => FarmMailboxRuntime.IsLocked(this.Pointer, player, out reason);
+#else
+        => FarmMailboxRuntime.IsLocked(Pointer, player, out reason);
+#endif
+#else
+#if MONO
+    public bool IsLocked(Player player, IntPtr reason) => FarmMailboxRuntime.IsLocked(this.Pointer, player, reason);
+#else
     public bool IsLocked(Player player, IntPtr reason) => FarmMailboxRuntime.IsLocked(Pointer, player, reason);
+#endif
+#endif
+#if MONO
+    public void OnDisable() => FarmMailboxRuntime.OnOwnerDisabled(this.Pointer);
+#else
     public void OnDisable() => FarmMailboxRuntime.OnOwnerDisabled(Pointer);
+#endif
 }

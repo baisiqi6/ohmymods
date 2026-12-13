@@ -4,6 +4,14 @@ using BepInEx.Unity.IL2CPP.Utils.Collections;
 using HarmonyLib;
 using UnityEngine;
 
+#if MONO
+using ChargeRoutine = System.Object;
+#elif ANDROID && IL2CPP
+using ChargeRoutine = Il2Cpp.WarriorGhostLeaderGreece._Charge_d__6;
+#else
+using ChargeRoutine = WarriorGhostLeaderGreece._Charge_d__6;
+#endif
+
 namespace KingdomEnhancedMod;
 
 internal enum GhostLeaderAction { FollowSummoner, ChaseEnemy, BlockEnemy }
@@ -162,18 +170,34 @@ public static class WarriorGhostGreece_StartDeathCountdown_LeashHold_Patch
 
 // The Greece leader's ShouldFollowPlayer and ShouldCharge share native addresses.
 // Use the unique Charge iterator entry point for the follow and combat decisions.
+#if MONO
+[HarmonyPatch]
+#else
 [HarmonyPatch(typeof(WarriorGhostLeaderGreece._Charge_d__6),
     nameof(WarriorGhostLeaderGreece._Charge_d__6.MoveNext))]
+#endif
 public static class WarriorGhostLeaderGreece_ChargeMoveNext_Follow_Patch
 {
+#if MONO
+    private static System.Reflection.MethodBase TargetMethod()
+        => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(WarriorGhostLeaderGreece), "Charge");
+#endif
     [HarmonyPrefix]
-    public static bool Prefix(WarriorGhostLeaderGreece._Charge_d__6 __instance, ref bool __result)
+    public static bool Prefix(ChargeRoutine __instance, ref bool __result)
     {
         if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth) return true;
         try
         {
+#if MONO
+            if (__instance == null || MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") < 0 || MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") > 1) return true;
+#else
             if (__instance == null || __instance.__1__state < 0 || __instance.__1__state > 1) return true;
+#endif
+#if MONO
+            WarriorGhostLeaderGreece leader = MonoStateMachineHelper.GetField<WarriorGhostLeaderGreece>(__instance, "<>4__this");
+#else
             WarriorGhostLeaderGreece leader = __instance.__4__this;
+#endif
             if (leader == null || leader.damageable == null || leader.damageable.hitPoints <= 0) return true;
             Player summoner = leader.Summoner;
             if (summoner == null) return true;
@@ -211,8 +235,16 @@ public static class WarriorGhostLeaderGreece_ChargeMoveNext_Follow_Patch
                     break;
             }
 
+#if MONO
+            MonoStateMachineHelper.SetField(__instance, "<>2__current", StateMachine.WaitForSeconds(GhostFollowDecision.LeaderTickSeconds));
+#else
             __instance.__2__current = StateMachine.WaitForSeconds(GhostFollowDecision.LeaderTickSeconds);
+#endif
+#if MONO
+            MonoStateMachineHelper.SetField(__instance, "<>1__state", 1);
+#else
             __instance.__1__state = 1;
+#endif
             __result = true;
             return false;
         }

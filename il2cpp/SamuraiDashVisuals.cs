@@ -126,7 +126,11 @@ private static float GhostOpacity(int rankFromNewest)
             PivotX = BitConverter.SingleToInt32Bits(sprite.pivot.x);
             PivotY = BitConverter.SingleToInt32Bits(sprite.pivot.y);
             Ppu = BitConverter.SingleToInt32Bits(sprite.pixelsPerUnit);
+#if MONO
+            Extrude = 0;
+#else
             Extrude = (int)sprite.extrude;
+#endif
         }
         public bool Equals(WhiteKey other) => SpriteId == other.SpriteId && Texture == other.Texture && X == other.X &&
             Y == other.Y && Width == other.Width && Height == other.Height && PivotX == other.PivotX && PivotY == other.PivotY &&
@@ -466,7 +470,11 @@ private static float GhostOpacity(int rankFromNewest)
                             int width = texture.width, height = texture.height;
                             baked = Sprite.Create(texture, new Rect(0f, 0f, width, height),
                                 new Vector2(source.pivot.x / width, source.pivot.y / height),
+#if MONO
+                                source.pixelsPerUnit, 0, SpriteMeshType.FullRect);
+#else
                                 source.pixelsPerUnit, source.extrude, SpriteMeshType.FullRect);
+#endif
                             if (baked == null) DegradeWhiten("sprite-create-null", source);
                             else LogWhitenBaked(source, width, height);
                         }
@@ -953,7 +961,9 @@ private static float GhostOpacity(int rankFromNewest)
 
 public sealed class SamuraiDashVisualsDriver : MonoBehaviour
 {
+#if IL2CPP
     public SamuraiDashVisualsDriver(IntPtr pointer) : base(pointer) { }
+#endif
     private void LateUpdate() => SamuraiDashVisuals.Tick();
     private void OnDisable() => SamuraiDashVisuals.DriverDisabled();
     private void OnDestroy() => SamuraiDashVisuals.ClearAll();

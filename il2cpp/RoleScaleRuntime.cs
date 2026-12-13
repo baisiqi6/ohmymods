@@ -117,8 +117,13 @@ internal static class RoleScaleRuntime
         FarmMailboxRuntime.ScaleMultiplierProvider = static style =>
             Multiplier(FarmMailboxPolicy.IsAlbatrossStyle(style) ? FarmAlbatrossKey : FarmPigeonKey);
         HeavyShieldActorVisuals.ScaleMultiplierProvider = static () => Multiplier(HeavyShieldKey);
+#if MONO
+        _courierViewAlive = (Func<bool>)AccessTools.DeclaredMethod(typeof(CoinCourierRuntime), "ViewAlive")
+            ?.CreateDelegate(typeof(Func<bool>));
+#else
         _courierViewAlive = AccessTools.DeclaredMethod(typeof(CoinCourierRuntime), "ViewAlive")
             ?.CreateDelegate<Func<bool>>();
+#endif
     }
 
     internal static int CurrentBiome() => Il2CppFastRead.BiomeIndex();
@@ -677,16 +682,35 @@ internal static class RoleScaleHooks
             TrackNinja(__instance, __instance._animator.GetBool(Ninja.APIsFisher));
     }
 
+#if MONO
+    [HarmonyPatch]
+    private static class NinjaApplyDataPatch
+    {
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveExplicitInterfaceMethod(typeof(Ninja), typeof(Persistent.IBehaviour), "ApplyData");
+
+        [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+        private static void NinjaApplyData(Ninja __instance)
+        {
+            if (__instance != null) TrackNinja(__instance, __instance._isFisher);
+        }
+    }
+#else
     [HarmonyPatch(typeof(Ninja), nameof(Ninja.Persistent_IBehaviour_ApplyData))]
     [HarmonyPostfix, HarmonyPriority(Priority.Last)]
     private static void NinjaApplyData(Ninja __instance)
     {
         if (__instance != null) TrackNinja(__instance, __instance._isFisher);
     }
+#endif
 
     [HarmonyPatch(typeof(Ninja), nameof(Ninja.DeserializeFromData))]
     [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+#if MONO
+    private static void NinjaDeserialize(Ninja __instance) { if (__instance != null) TrackNinja(__instance, __instance._isFisher); }
+#else
     private static void NinjaDeserialize(Ninja __instance) => NinjaApplyData(__instance);
+#endif
 
     private static void TrackNinja(Ninja ninja, bool fisher) =>
         RoleScaleRuntime.Track(ninja, fisher ? "ninja.fisher" : "ninja.attack");

@@ -684,8 +684,8 @@ internal static class FarmCatMovement
     private static Vector3 GameObjectPosition(GameObject o) => o.transform.position;
     private static Vector3 LocalScale(Transform t) => t.localScale;
     private static void TransformSetPosition(Transform t, Vector3 p) => t.position = p;
-    private static bool BehaviourEnabled(Component o) => o.enabled;
-    private static bool BehaviourActiveAndEnabled(Component o) => o.isActiveAndEnabled;
+    private static bool BehaviourEnabled(Component o) => o is Behaviour behaviour && behaviour.enabled;
+    private static bool BehaviourActiveAndEnabled(Component o) => o is Behaviour behaviour && behaviour.isActiveAndEnabled;
     private static bool DroppablePickedUp(Droppable o) => o.pickedUp;
     private static bool MoverMovingToGoal(Mover mover) => mover.movingToGoal;
     private static Mover.GoalMode MoverGoalMode(Mover mover) => mover.goalMode;
@@ -719,10 +719,18 @@ internal static class Cat_ShouldFlee_FarmCat_Patch
     }
 }
 
-#if IL2CPP
+#if IL2CPP || MONO
+#if MONO
+[HarmonyPatch]
+#else
 [HarmonyPatch(typeof(Cat), nameof(Cat.Persistent_IBehaviour_ApplyData))]
+#endif
 internal static class Cat_ApplyData_FarmMovement_Patch
 {
+#if MONO
+    private static System.Reflection.MethodBase TargetMethod()
+        => MonoStateMachineHelper.ResolveExplicitInterfaceMethod(typeof(Cat), typeof(Persistent.IBehaviour), "ApplyData");
+#endif
     [HarmonyPostfix] internal static void Postfix(Cat __instance) => FarmCatMovement.Bound(__instance);
 }
 #endif

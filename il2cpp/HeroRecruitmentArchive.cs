@@ -49,7 +49,11 @@ internal sealed class HeroRecruitmentArchive
     internal readonly Dictionary<string, string> Baselines = new(StringComparer.Ordinal);
     internal readonly Dictionary<string, HeroRecruitmentContext> Contexts = new(StringComparer.Ordinal);
     internal static bool HashValid(string value) => value != null && value.Length == 64 && value.All(Uri.IsHexDigit);
+#if NETSTANDARD2_1
+    internal static string Hash(string text, string scope) => MonoBclCompat.ToHexString(MonoBclCompat.HashSha256(Encoding.UTF8.GetBytes(scope + "\n" + text))).ToLowerInvariant();
+#else
     internal static string Hash(string text, string scope) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope + "\n" + text))).ToLowerInvariant();
+#endif
     internal static bool HashKindValid(int kind) => kind == HashKindLegacy || kind == HeroRecruitmentFingerprint.Kind;
 
     // Stable identity of one island lineage: save file, campaign/challenge slots and the island's

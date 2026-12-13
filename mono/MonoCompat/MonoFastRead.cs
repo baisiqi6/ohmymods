@@ -201,4 +201,31 @@ internal static class Il2CppFastRead
 
     internal static string GlobalSaveFilename(string cached) => GlobalSaveData.filename;
     internal static string RuntimeTypeName(object obj) => obj?.GetType().Name;
+
+    internal static float BankBorderSide(Kingdom kingdom, Side side) => kingdom.GetBorderSide(side);
+    internal static bool KnightIsCharging(Knight knight) => knight.isCharging;
+    internal static bool KnightIsRetreating(Knight knight) => knight.isRetreating;
+    internal static Side KnightSide(Knight knight) => knight.side;
+    internal static int HagletLatestGoto(Coatsink.Common.Haglet haglet) => haglet.latestGoto;
+    internal static bool GuiEnabled { get => GUI.enabled; set => GUI.enabled = value; }
+    internal static bool GuiChanged { get => GUI.changed; set => GUI.changed = value; }
+
+    internal static void RendererSetForceRenderingOff(Renderer renderer, bool value)
+    {
+        if (IsLive(renderer)) renderer.forceRenderingOff = value;
+    }
+
+    internal readonly record struct NetworkStamp(IntPtr Boss, IntPtr Router, IntPtr Connection, int Flags);
+
+    internal static NetworkStamp NetworkSource()
+    {
+        var network = NetworkBigBoss.Instance;
+        if (network == null) return default;
+        var router = network.activeNetRouter;
+        if (router == null) return new NetworkStamp(network.Pointer, IntPtr.Zero, IntPtr.Zero, 0);
+        int flags = (router.isHost ? 1 : 0) | (router.isClient ? 2 : 0)
+            | (router.host_hasClientConnected ? 4 : 0) | (router.host_hasClientCaughtUp ? 8 : 0)
+            | (router.client_hasCaughtUp ? 16 : 0);
+        return new NetworkStamp(network.Pointer, router.Pointer, router.connection.Pointer, flags);
+    }
 }

@@ -16,6 +16,14 @@ using HarmonyLib;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
+#if MONO
+using SaveFileRoutine = System.Object;
+#elif ANDROID && IL2CPP
+using SaveFileRoutine = Il2Cpp.Filer.DotNetAgent._SaveFileToDisk_d__10;
+#else
+using SaveFileRoutine = Filer.DotNetAgent._SaveFileToDisk_d__10;
+#endif
+
 namespace KingdomEnhancedMod;
 
 // Native-Prefs authority for paid musketeer careers (Issue198 runtime slice).
@@ -403,7 +411,11 @@ internal static class MusketeerNativeSave
             if (!TryEnterPath(path, out _, out reason)) return false;
             owner.LegacyRequest = request; owner.LegacyContext = context; owner.LegacyEpoch = epoch;
             owner.LegacyGrantIds = grants.ToArray(); owner.LegacyWriterBlocked = true; owner.LegacyAccepted = false;
+#if NETSTANDARD2_1
+            owner.LegacyNativeBeforeHash = MonoBclCompat.ToHexString(MonoBclCompat.HashSha256(nativeBefore));
+#else
             owner.LegacyNativeBeforeHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(nativeBefore));
+#endif
         }
         LogEvent("legacy-compensation-save-barrier:" + Short(context));
         return true;
@@ -451,7 +463,11 @@ internal static class MusketeerNativeSave
             { reason = "legacy-cancel-already-captured-or-foreign"; return false; }
             if (!TryEnterPath(owner.DiskPath, out _, out reason)) return false;
             byte[] current = ReadAllBytesBounded(owner.DiskPath);
+#if NETSTANDARD2_1
+            if (current == null || MonoBclCompat.ToHexString(MonoBclCompat.HashSha256(current)) != owner.LegacyNativeBeforeHash)
+#else
             if (current == null || Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(current)) != owner.LegacyNativeBeforeHash)
+#endif
             { reason = "legacy-cancel-native-changed"; return false; }
             if (!TryReadPrefsKey(owner, out string raw) || !string.Equals(raw, owner.LegacyProvisionalRaw, StringComparison.Ordinal)
                 || !string.Equals(owner.StagedRaw, owner.LegacyProvisionalRaw, StringComparison.Ordinal))
@@ -829,7 +845,11 @@ internal static class MusketeerNativeSave
                 {
                     owner.LastVerifiedGate = new VerifiedGateCache
                     {
+#if NETSTANDARD2_1
+                        DataSha256 = MonoBclCompat.HashSha256(data), DataLength = data.Length, File = filename,
+#else
                         DataSha256 = SHA256.HashData(data), DataLength = data.Length, File = filename,
+#endif
                         DocumentRaw = documentRaw, Archive = archive, ArchiveBytes = archiveBytes, Rights = rights
                     };
                 }
@@ -1554,7 +1574,11 @@ internal static class MusketeerNativeSave
             if (tokenOwner == null || !MarkSequence(tokenOwner, tokenSequence)) return false;
             byte[] bytes = ReadAllBytesBounded(path);
             if (bytes == null) { LogOnce("harvest-read:" + file, path); return false; }
+#if NETSTANDARD2_1
+            byte[] diskSha = MonoBclCompat.HashSha256(bytes);
+#else
             byte[] diskSha = SHA256.HashData(bytes);
+#endif
             VerifiedGateCache cached;
             lock (Sync)
             {
@@ -1771,20 +1795,33 @@ internal static class MusketeerNativeSave
     // Async physical writer (the single factory the Filer awaits): reject before the async state
     // machine creates any File/Directory work, otherwise take the per-path lease and capture the
     // attempt. The real Task is rooted by the postfix; the finalizer keeps unknown-writer faults.
+#if MONO
+    [HarmonyPatch(typeof(Filer.DotNetAgent), "SaveFileToDiskAsync",
+        new[] { typeof(string), typeof(string), typeof(string), typeof(byte[]) })]
+#else
     [HarmonyPatch(typeof(Filer.DotNetAgent), "SaveFileToDiskAsync",
         new[] { typeof(string), typeof(string), typeof(string), typeof(Il2CppStructArray<byte>) })]
+#endif
     internal static class Musketeer_AsyncWriterGate
     {
         [HarmonyPrefix]
         internal static bool Prefix(Filer.DotNetAgent __instance, string filename, string title, string details,
+#if MONO
+            byte[] data, ref System.Threading.Tasks.Task<SaveLoadResult> __result, out WriterCall __state)
+#else
             Il2CppStructArray<byte> data, ref Il2CppSystem.Threading.Tasks.Task<SaveLoadResult> __result, out WriterCall __state)
+#endif
         {
             __state = null;
             try
             {
                 string folder = null;
                 try { if (__instance != null) folder = __instance.folder; } catch { }
+#if MONO
+                var verdict = GatePayload(folder, filename, data, sync: false, out var call, out string reason);
+#else
                 var verdict = GatePayload(folder, filename, ToManaged(data), sync: false, out var call, out string reason);
+#endif
                 if (verdict == WriterVerdict.Pass) { __state = call; return true; }
 #if ANDROID
                 ReportAndroidWriterRejection("SaveFileToDiskAsync", verdict, reason);
@@ -1834,6 +1871,10 @@ internal static class MusketeerNativeSave
     // call that would dereference it (a native null dereference would escape every managed catch),
     // every mismatch throws into the caller's existing catch, and the raw 32-bit value (including
     // composites such as 72/136/392) is preserved without a literal switch.
+#if MONO
+    internal static int ReadSyncReturnCode(Routine.Return<SaveLoadResult> result) => (int)result.value;
+
+#else
     internal static unsafe int ReadSyncReturnCode(Routine.Return<SaveLoadResult> boxed)
     {
         if (boxed == null) throw new InvalidOperationException("sync-return-null");
@@ -1867,24 +1908,49 @@ internal static class MusketeerNativeSave
         return value;
     }
 
+#endif
     // Sync physical writer coroutine: state 0 is the only body and it writes directly through a
     // FileStream. Rejection sets the native boxed Return to Failure (or Failure|Busy) and skips
     // the body; a successful call (Return == 72) verifies the readback in the same finalizer.
+#if MONO
+    [HarmonyPatch]
+#else
     [HarmonyPatch(typeof(Filer.DotNetAgent._SaveFileToDisk_d__10), "MoveNext")]
+#endif
     internal static class Musketeer_SyncWriterGate
     {
+#if MONO
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Filer.DotNetAgent), "SaveFileToDisk");
+#endif
         [HarmonyPrefix]
-        internal static bool Prefix(Filer.DotNetAgent._SaveFileToDisk_d__10 __instance, ref bool __result, out WriterCall __state)
+        internal static bool Prefix(SaveFileRoutine __instance, ref bool __result, out WriterCall __state)
         {
             __state = null;
             if (__instance == null) return true;
             try
             {
+#if MONO
+                if (MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") != 0) return true;
+#else
                 if (__instance.__1__state != 0) return true;
+#endif
+#if MONO
+                string filename = MonoStateMachineHelper.GetField<string>(__instance, "filename");
+#else
                 string filename = __instance.filename;
+#endif
                 string folder = null;
+#if MONO
+                try { folder = MonoStateMachineHelper.GetField<Filer.DotNetAgent>(__instance, "<>4__this")?.folder; } catch { }
+#else
                 try { if (__instance.__4__this != null) folder = __instance.__4__this.folder; } catch { }
+#endif
+#if MONO
+                var verdict = GatePayload(folder, filename, MonoStateMachineHelper.GetField<byte[]>(__instance, "data"), sync: true, out var call, out string reason);
+#else
                 var verdict = GatePayload(folder, filename, ToManaged(__instance.data), sync: true, out var call, out string reason);
+#endif
                 if (verdict == WriterVerdict.Pass) { __state = call; return true; }
                 __result = false;
 #if ANDROID
@@ -1904,7 +1970,7 @@ internal static class MusketeerNativeSave
         }
 
         [HarmonyFinalizer]
-        internal static Exception Finally(Exception __exception, Filer.DotNetAgent._SaveFileToDisk_d__10 __instance, WriterCall __state)
+        internal static Exception Finally(Exception __exception, SaveFileRoutine __instance, WriterCall __state)
         {
             try
             {
@@ -1916,14 +1982,22 @@ internal static class MusketeerNativeSave
 #if ANDROID
                     if (__exception == null && __instance != null)
                     {
+#if MONO
+                        var code = ReadSyncReturnCode(MonoStateMachineHelper.GetField<Routine.Return<SaveLoadResult>>(__instance, "return"));
+#else
                         var code = ReadSyncReturnCode(__instance.@return);
+#endif
                         ReportAndroidEvent("SaveFileToDisk", $"result={code}");
                         if (code == NoChangeCode) HarvestAttempt(__state.Attempt, NoChangeCode);
                     }
                     else if (__exception != null)
                         ReportAndroidEvent("SaveFileToDisk", "exception=" + __exception.GetType().Name);
 #else
+#if MONO
+                    if (__exception == null && __instance != null && ReadSyncReturnCode(MonoStateMachineHelper.GetField<Routine.Return<SaveLoadResult>>(__instance, "return")) == NoChangeCode)
+#else
                     if (__exception == null && __instance != null && ReadSyncReturnCode(__instance.@return) == NoChangeCode)
+#endif
                         HarvestAttempt(__state.Attempt, NoChangeCode);
 #endif
                 }
@@ -1932,20 +2006,40 @@ internal static class MusketeerNativeSave
             return __exception;
         }
 
-        private static bool RejectSync(Filer.DotNetAgent._SaveFileToDisk_d__10 instance, int value, string reason)
+        private static bool RejectSync(SaveFileRoutine instance, int value, string reason)
         {
             try
             {
+#if MONO
+                var boxed = MonoStateMachineHelper.GetField<Routine.Return<SaveLoadResult>>(instance, "return");
+#else
                 var boxed = instance.@return;
+#endif
                 boxed.value = (SaveLoadResult)value;
+#if MONO
+                MonoStateMachineHelper.SetField(instance, "return", boxed);
+#else
                 instance.@return = boxed;
+#endif
                 // Readback through the native field, never the defective generated getter.
+#if MONO
+                if (ReadSyncReturnCode(MonoStateMachineHelper.GetField<Routine.Return<SaveLoadResult>>(instance, "return")) != value)
+#else
                 if (ReadSyncReturnCode(instance.@return) != value)
+#endif
                     LogOnce("sync-reject-readback", reason ?? "?");
             }
             catch (Exception e) { Log("sync-reject-write", e); }
+#if MONO
+            try { MonoStateMachineHelper.SetField(instance, "<>1__state", -1); } catch (Exception) { }
+#else
             try { instance.__1__state = -1; } catch (Exception) { }
+#endif
+#if MONO
+            LogOnce("sync-reject:" + (reason ?? "?"), Short(MonoStateMachineHelper.GetField<string>(instance, "filename")));
+#else
             LogOnce("sync-reject:" + (reason ?? "?"), Short(instance.filename));
+#endif
             return false;
         }
     }

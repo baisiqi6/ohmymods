@@ -17,7 +17,7 @@ internal static class Program
     private static int Main()
     {
         var tests = new Action[] { SharedArrays, ArrayNullsAndBounds, ManagedIdentity, PointerExtensions, InteropShims,
-            StateMachineReflection, BclHelpers, PublicizerVisibility };
+            StateMachineReflection, ExplicitInterfaceReflection, BclHelpers, PublicizerVisibility };
         int failures = 0;
         foreach (var test in tests)
         {
@@ -46,6 +46,9 @@ internal static class Program
         Check(backing[1] == 9 && values[0] == 7, "Changes are visible through both views");
         Check(ReferenceEquals(values.ToArray(), backing) && ReferenceEquals((int[])values, backing),
             "ToArray and implicit conversion use the original backing array");
+        Il2CppStructArray<int> anotherView = backing;
+        Check(values.Pointer == backing.Pointer && anotherView.Pointer == values.Pointer,
+            "Independent views preserve the backing array's identity");
 
         var copied = new int[5];
         values.CopyTo(copied, 1L);
@@ -207,6 +210,36 @@ internal static class Program
         Expect<MissingFieldException>(() => MonoStateMachineHelper.GetField<int>(instance, "Missing"));
     }
 
+    private interface IApplyData
+    {
+        void ApplyData(object value);
+    }
+
+    private class ExplicitDataOwner : IApplyData
+    {
+        public object Applied { get; private set; }
+        public void ApplyData(object value) => throw new InvalidOperationException("Wrong method");
+        void IApplyData.ApplyData(object value) => Applied = value;
+    }
+
+    private sealed class DerivedDataOwner : ExplicitDataOwner { }
+
+    private static void ExplicitInterfaceReflection()
+    {
+        var target = new DerivedDataOwner();
+        var method = MonoStateMachineHelper.ResolveExplicitInterfaceMethod(
+            target.GetType(), typeof(IApplyData), nameof(IApplyData.ApplyData));
+        Check(method.IsPrivate && method.DeclaringType == typeof(ExplicitDataOwner),
+            "Resolves the inherited explicit implementation even with a same-name public method");
+        object marker = new();
+        method.Invoke(target, new[] { marker });
+        Check(ReferenceEquals(marker, target.Applied), "The resolved interface slot applies the data");
+        Expect<MissingMethodException>(() => MonoStateMachineHelper.ResolveExplicitInterfaceMethod(
+            target.GetType(), typeof(IApplyData), "Absent"));
+        Expect<ArgumentException>(() => MonoStateMachineHelper.ResolveExplicitInterfaceMethod(
+            typeof(ProgramMarker), typeof(IApplyData), nameof(IApplyData.ApplyData)));
+    }
+
     private static void BclHelpers()
     {
         byte[] input = Encoding.ASCII.GetBytes("abc");
@@ -246,6 +279,13 @@ internal static class Program
         var staticField = Field("staticField", FieldAttributes.Private | FieldAttributes.Static);
         var literal = Field("literal", FieldAttributes.Private | FieldAttributes.Static | FieldAttributes.Literal);
         var alreadyPublic = Field("alreadyPublic", FieldAttributes.Public);
+        var handler = Field("Changed", FieldAttributes.Private);
+        type.Events.Add(new EventDefinition("Changed", EventAttributes.None, handler.FieldType));
+        var island = new TypeDefinition("", "IslandSaveData", TypeAttributes.Public, module.TypeSystem.Object);
+        module.Types.Add(island);
+        var capacity = new FieldDefinition("MAX_BIOME_ISLANDS",
+            FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.InitOnly, module.TypeSystem.Int32);
+        island.Fields.Add(capacity);
 
         Check(AssemblyVisibility.Apply(assembly), "Assembly-CSharp is targeted");
         Check(type.IsPublic && nested.IsNestedPublic && !module.Types[0].IsPublic, "Top-level and nested visibility");
@@ -253,6 +293,9 @@ internal static class Program
         Check(explicitMethod.IsPrivate && explicitMethod.HasOverrides, "Explicit override visibility is preserved");
         Check(initializer.IsPrivate && getter.IsPublic, "Static constructor stays private and property accessor is exposed");
         Check(instance.IsPublic && instance.IsNotSerialized, "Newly public instance field stays out of serialization");
+        Check(handler.IsPrivate, "Managed events keep their backing fields private");
+        Check(capacity.IsPublic && capacity.IsStatic && !capacity.IsInitOnly,
+            "The extension island table builder reads a writable capacity");
         foreach (var field in new[] { serialized, serializedReference, staticField, literal, alreadyPublic })
             Check(field.IsPublic && !field.IsNotSerialized, $"Serialization flags for {field.Name}");
 

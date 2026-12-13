@@ -8,10 +8,30 @@ namespace KingdomEnhancedMod
     internal static class MonoBclCompat
     {
         internal static string ComputeSha256Hex(byte[] data)
+            => ToHexString(HashSha256(data));
+
+        internal static byte[] HashSha256(ReadOnlySpan<byte> data)
         {
             using var sha = SHA256.Create();
-            return BitConverter.ToString(sha.ComputeHash(data)).Replace("-", "");
+            var hash = new byte[32];
+            if (!sha.TryComputeHash(data, hash, out int written) || written != hash.Length)
+                throw new CryptographicException("Invalid SHA-256 digest length.");
+            return hash;
         }
+
+        internal static string ToHexString(byte[] bytes) => BitConverter.ToString(bytes).Replace("-", "");
+
+        internal static float Log2(float value) => (float)Math.Log(value, 2);
+
+        internal static float BitIncrement(float value)
+        {
+            if (float.IsNaN(value) || value == float.PositiveInfinity) return value;
+            if (value == 0f) return float.Epsilon;
+            int bits = BitConverter.SingleToInt32Bits(value);
+            return BitConverter.Int32BitsToSingle(bits + (value > 0f ? 1 : -1));
+        }
+
+        internal static float BitDecrement(float value) => -BitIncrement(-value);
 
         internal static int GetCurrentProcessId()
         {

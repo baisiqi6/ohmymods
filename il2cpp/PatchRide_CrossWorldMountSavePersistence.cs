@@ -143,7 +143,11 @@ internal static class CrossWorldMountSavePersistenceRuntime
                 ? (int)campaign.GetSteedStatus((SteedType)SwampLizardSteedTypeId).position : -1;
             CrossWorldMountDefinition swamp = CrossWorldMountCatalog.BySteedType(SwampLizardSteedTypeId);
             CampaignSaveData.ReignInfo reign = campaign.currentReign;
+#if MONO
+            var landData = reign.landData;
+#else
             var landData = reign != null ? reign.landData : null;
+#endif
             bool grantedOnOtherLand = !hasExistingEgg && !hasLiveLizard && HasGrantOnOtherLand(campaign, landData, swamp);
             SwampEggRecoveryDecision decision = EvaluateSwampEggRecovery(modEnabled, isLand13Scope, fromSave,
                 parent != null, hasExistingEgg, position, hasLiveLizard, grantedOnOtherLand);
@@ -349,7 +353,11 @@ internal static class CrossWorldMountSavePersistenceRuntime
             if (land < landCount)
             {
                 var entry = landData[land];
+#if MONO
+                if (CrossWorldMountPolicy.Contains(
+#else
                 if (entry != null && CrossWorldMountPolicy.Contains(
+#endif
                         CrossWorldMountRuntime.ToIntArray(entry.steedSpawns), SwampLizardSteedTypeId)) return true;
             }
 

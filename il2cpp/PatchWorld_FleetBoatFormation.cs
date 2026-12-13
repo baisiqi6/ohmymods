@@ -2298,7 +2298,9 @@ public static class PatchWorld_FleetBoatFormation
 /// </summary>
 public sealed class FleetBoatFormationCoordinator : MonoBehaviour
 {
+#if IL2CPP
     public FleetBoatFormationCoordinator(IntPtr pointer) : base(pointer) { }
+#endif
 
     private void Update()
     {

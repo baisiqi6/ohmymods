@@ -8,6 +8,14 @@ using Coatsink.Common;
 using HarmonyLib;
 using Il2CppInterop.Runtime;
 
+#if MONO
+using MapShowRoutine = System.Object;
+#elif ANDROID && IL2CPP
+using MapShowRoutine = Il2Cpp.MapTimelineMenu._BaseShowRoutine_d__76;
+#else
+using MapShowRoutine = MapTimelineMenu._BaseShowRoutine_d__76;
+#endif
+
 namespace KingdomEnhancedMod
 {
     /// <summary>
@@ -34,22 +42,25 @@ namespace KingdomEnhancedMod
         private const int FieldAttributeStatic = 0x0010;
         private const int MaxLayoutFields = 64;
 
+#if !MONO
         private static readonly string[] ReturnInstanceFields = { "value" };
         private static readonly string[] NullableInstanceFields = { "hasValue", "value" };
+#endif
         private static readonly HashSet<string> LoggedKeys = new HashSet<string>(StringComparer.Ordinal);
 
         private static bool _layoutChecked;
         private static bool _layoutSupported;
+#if !MONO
         private static MapResultLayout _layout;
         private static string _layoutEvidence;
-
+#endif
         private static Show _activeShow;
 
         private sealed class Show
         {
             internal IntPtr MenuPointer;
             internal IntPtr IteratorPointer;
-            internal MapTimelineMenu._BaseShowRoutine_d__76 Iterator;
+            internal MapShowRoutine Iterator;
             internal IntPtr Campaign;
             internal Ticket Ticket;
             internal bool Completed;
@@ -67,7 +78,7 @@ namespace KingdomEnhancedMod
         // ------------------------------------------------------------------ Harmony 入口
 
         /// <summary>MoveNext Prefix：state0 建 show；其余调用只返回 exact iterator 所属 show。</summary>
-        internal static object Capture(MapTimelineMenu._BaseShowRoutine_d__76 iterator)
+        internal static object Capture(MapShowRoutine iterator)
         {
             try
             {
@@ -75,7 +86,11 @@ namespace KingdomEnhancedMod
                 IntPtr pointer = iterator.Pointer;
                 if (pointer == IntPtr.Zero) return null;
 
+#if MONO
+                if (MonoStateMachineHelper.GetField<int>(iterator, "<>1__state") == 0)
+#else
                 if (iterator.__1__state == 0)
+#endif
                 {
                     if (!EnsureLayout(iterator)) return null;
                     return BeginShow(iterator);
@@ -92,7 +107,7 @@ namespace KingdomEnhancedMod
         }
 
         /// <summary>MoveNext Postfix（仅原调用返回 false）：首次完成一次性消费。</summary>
-        internal static void Completed(MapTimelineMenu._BaseShowRoutine_d__76 iterator, object state)
+        internal static void Completed(MapShowRoutine iterator, object state)
         {
             try
             {
@@ -146,7 +161,11 @@ namespace KingdomEnhancedMod
                         ticket.State.Committed = true;
                         bool departureCurrent = IsDepartureStillCurrent(show, ticket, out object currentDepartureToken);
                         MountIslandFreshObservation.PublishDeparture(departure, ticket, currentDepartureToken, departureCurrent);
+#if MONO
+                        LogInfoOnce("commit", "committed native result: pid=" + MonoBclCompat.GetCurrentProcessId()
+#else
                         LogInfoOnce("commit", "committed native result: pid=" + Environment.ProcessId
+#endif
                             + " ui=" + ticket.State.ExpectedUi + " physical=" + ticket.State.Physical
                             + " iterator=0x" + show.IteratorPointer.ToString("x")
                             + " menu=0x" + show.MenuPointer.ToString("x"));
@@ -204,7 +223,11 @@ namespace KingdomEnhancedMod
                 IntPtr ownerNow = IntPtr.Zero;
                 try
                 {
+#if MONO
+                    MapTimelineMenu owner = MonoStateMachineHelper.GetField<MapTimelineMenu>(show.Iterator, "<>4__this");
+#else
                     MapTimelineMenu owner = show.Iterator.__4__this;
+#endif
                     if (owner != null) ownerNow = owner.Pointer;
                 }
                 catch (Exception)
@@ -386,13 +409,17 @@ namespace KingdomEnhancedMod
 
         // ------------------------------------------------------------------ show 生命周期
 
-        private static Show BeginShow(MapTimelineMenu._BaseShowRoutine_d__76 iterator)
+        private static Show BeginShow(MapShowRoutine iterator)
         {
             IntPtr iteratorPointer = iterator.Pointer;
             IntPtr ownerPointer = IntPtr.Zero;
             try
             {
+#if MONO
+                MapTimelineMenu owner = MonoStateMachineHelper.GetField<MapTimelineMenu>(iterator, "<>4__this");
+#else
                 MapTimelineMenu owner = iterator.__4__this;
+#endif
                 if (owner != null) ownerPointer = owner.Pointer;
             }
             catch (Exception)
@@ -427,7 +454,11 @@ namespace KingdomEnhancedMod
             if (show.Completed || show.Revoked || show.Ticket != null) return false;
             if (show.Iterator == null || show.Iterator.Pointer != show.IteratorPointer) return false;
             int state;
+#if MONO
+            try { state = MonoStateMachineHelper.GetField<int>(show.Iterator, "<>1__state"); }
+#else
             try { state = show.Iterator.__1__state; }
+#endif
             catch (Exception) { return false; }
             if (state < 0) return false;
             // __1__state getter 期间若发生重入换 show，也必须拒绝。
@@ -475,6 +506,51 @@ namespace KingdomEnhancedMod
 
         // ------------------------------------------------------------------ inline result 读写
 
+#if MONO
+        private static bool TryReadInline(Show show, out bool hasValue, out int value)
+        {
+            hasValue = false;
+            value = 0;
+            if (!_layoutSupported || show?.Iterator == null || show.Iterator.Pointer != show.IteratorPointer)
+                return false;
+
+            int? selected = MonoStateMachineHelper.GetField<Routine.Return<int?>>(show.Iterator, "result").value;
+            hasValue = selected.HasValue;
+            value = selected.GetValueOrDefault();
+            return true;
+        }
+
+        private static bool TryCommitInline(Show show, Ticket ticket, out MapResultCommitOutcome outcome)
+        {
+            outcome = MapResultCommitOutcome.Unsupported;
+            if (ticket == null || !TryReadInline(show, out bool hasValue, out int selected)) return false;
+            if (!hasValue || selected != ticket.State.ExpectedUi)
+            {
+                outcome = hasValue ? MapResultCommitOutcome.WrongValue : MapResultCommitOutcome.NoValue;
+                return false;
+            }
+
+            Routine.Return<int?> result = (int?)ticket.State.Physical;
+            MonoStateMachineHelper.SetField(show.Iterator, "result", result);
+            outcome = MapResultCommitOutcome.Committed;
+            return true;
+        }
+
+        private static bool EnsureLayout(MapShowRoutine iterator)
+        {
+            if (_layoutChecked) return _layoutSupported;
+            _layoutChecked = true;
+            var field = AccessTools.Field(iterator.GetType(), "result");
+            _layoutSupported = field?.FieldType == typeof(Routine.Return<int?>) && !field.IsStatic;
+            if (!_layoutSupported)
+            {
+                InvalidateForLayoutFailure();
+                LogErrorOnce("layout", "confirmation disabled: missing MapTimelineMenu.BaseShowRoutine result field");
+            }
+            return _layoutSupported;
+        }
+
+#else
         private static unsafe bool TryReadInline(Show show, out bool hasValue, out int value)
         {
             hasValue = false;
@@ -522,7 +598,7 @@ namespace KingdomEnhancedMod
 
         // ------------------------------------------------------------------ 布局硬门
 
-        private static bool EnsureLayout(MapTimelineMenu._BaseShowRoutine_d__76 iterator)
+        private static bool EnsureLayout(MapShowRoutine iterator)
         {
             if (_layoutChecked) return _layoutSupported;
             _layoutChecked = true;
@@ -552,6 +628,7 @@ namespace KingdomEnhancedMod
             return ok;
         }
 
+#endif
         private static void InvalidateForLayoutFailure()
         {
             Show show = _activeShow;
@@ -562,8 +639,9 @@ namespace KingdomEnhancedMod
             }
         }
 
+#if !MONO
         private static unsafe bool TryResolveLayout(
-            MapTimelineMenu._BaseShowRoutine_d__76 iterator, out MapResultLayout layout, out string reason)
+            MapShowRoutine iterator, out MapResultLayout layout, out string reason)
         {
             layout = default;
             reason = null;
@@ -779,6 +857,7 @@ namespace KingdomEnhancedMod
 
         // ------------------------------------------------------------------ 小工具
 
+#endif
         private static IntPtr CurrentCampaignPointer()
         {
             try
@@ -792,6 +871,7 @@ namespace KingdomEnhancedMod
             }
         }
 
+#if !MONO
         private static unsafe bool BytesEqual(byte* left, byte* right, int count)
         {
             if (left == null || right == null) return false;
@@ -800,6 +880,7 @@ namespace KingdomEnhancedMod
             return true;
         }
 
+#endif
         private static void LogInfoOnce(string key, string message)
         {
             try
@@ -826,17 +907,25 @@ namespace KingdomEnhancedMod
         }
     }
 
+#if MONO
+    [HarmonyPatch]
+#else
     [HarmonyPatch(typeof(MapTimelineMenu._BaseShowRoutine_d__76), "MoveNext")]
+#endif
     internal static class ExtensionIslandMapResult_BaseShowMoveNext_Patch
     {
+#if MONO
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(MapTimelineMenu), "BaseShowRoutine");
+#endif
         [HarmonyPrefix]
-        private static void Prefix(MapTimelineMenu._BaseShowRoutine_d__76 __instance, out object __state)
+        private static void Prefix(MapShowRoutine __instance, out object __state)
         {
             __state = ExtensionIslandMapResult.Capture(__instance);
         }
 
         [HarmonyPostfix]
-        private static void Postfix(MapTimelineMenu._BaseShowRoutine_d__76 __instance, bool __result, object __state)
+        private static void Postfix(MapShowRoutine __instance, bool __result, object __state)
         {
             if (!__result) ExtensionIslandMapResult.Completed(__instance, __state);
         }

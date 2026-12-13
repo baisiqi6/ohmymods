@@ -1,4 +1,4 @@
-#if IL2CPP
+#if IL2CPP || MONO
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -8,7 +8,9 @@ using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes;
 using UnityEngine;
 
-#if ANDROID
+#if MONO
+using DeleteCampaignRoutine = System.Object;
+#elif ANDROID
 #if KTC_GAME_248 || KTC_GAME_250
 using DeleteCampaignRoutine = Il2Cpp.GlobalSaveData.__TryDeleteCampaign_d__94;
 #else
@@ -20,6 +22,14 @@ using DeleteCampaignRoutine = GlobalSaveData.__TryDeleteCampaign_d__94;
 #else
 using DeleteCampaignRoutine = GlobalSaveData.__TryDeleteCampaign_d__91;
 #endif
+#endif
+
+#if MONO
+using SpillRoutine = System.Collections.IEnumerator;
+#elif ANDROID && IL2CPP
+using SpillRoutine = Il2Cpp.Chest._SpillCurrency_d__26;
+#else
+using SpillRoutine = Chest._SpillCurrency_d__26;
 #endif
 
 namespace KingdomEnhancedMod;
@@ -66,7 +76,7 @@ internal static class PerIslandGemSupply
         internal Chest Chest;
         internal Persistent Persistent;
         internal string Name;
-        internal Chest._SpillCurrency_d__26 Iterator;
+        internal SpillRoutine Iterator;
         internal PerIslandGemDrain Drain;
         internal readonly List<(Collider2D Collider, bool Enabled)> Colliders = new();
     }
@@ -124,7 +134,11 @@ internal static class PerIslandGemSupply
 #if ANDROID
         float now = Il2CppFastRead.UnscaledTimeNow();
 #elif BIE
+#if MONO
+        float now = Time.unscaledTime;
+#else
         float now = FrameWorldContext.UnscaledTime;
+#endif
 #else
         float now = Il2CppFastRead.UnscaledTimeNow();
 #endif
@@ -191,7 +205,11 @@ internal static class PerIslandGemSupply
         if (land >= islands.Count || islands[land] == null) return allowMissing;
         var candidate = islands[land];
         int matches = 0;
+#if MONO
+        foreach (var row in islands) if (row.Pointer == candidate.Pointer) matches++;
+#else
         foreach (var row in islands) if (row != null && row.Pointer == candidate.Pointer) matches++;
+#endif
         if (matches != 1) return false;
         island = candidate;
         return true;
@@ -501,7 +519,11 @@ internal static class PerIslandGemSupply
             || !box.Chest.isFixedAmount || box.Persistent.path != PrefabPath || !box.Persistent.ShouldPersist()) return false;
         int registrations = 0;
         foreach (var item in IslandSaveData.registeredPersistents)
+#if MONO
+            if (item.Pointer == box.Persistent.Pointer) registrations++;
+#else
             if (item != null && item.Pointer == box.Persistent.Pointer) registrations++;
+#endif
         return registrations == 1;
     }
 
@@ -595,7 +617,11 @@ internal static class PerIslandGemSupply
         var rows = new List<NativeRow>();
         foreach (var row in island.objects)
         {
+#if MONO
+            if (!Owned(row.name)) continue;
+#else
             if (row == null || !Owned(row.name)) continue;
+#endif
             rows.Add(new NativeRow(row.name, row.uniqueID, row.prefabPath, row.localPosition.y, JsonUtility.ToJson(row, false)));
         }
         return rows.ToArray();
@@ -739,7 +765,11 @@ internal static class PerIslandGemSupply
         {
             foreach (var row in island.objects)
             {
+#if MONO
+                if (string.IsNullOrEmpty(row.uniqueID) || !ids.Contains(row.uniqueID)) continue;
+#else
                 if (row == null || string.IsNullOrEmpty(row.uniqueID) || !ids.Contains(row.uniqueID)) continue;
+#endif
                 if (!owned.TryGetValue(row.name ?? "", out var native) || native.Id != row.uniqueID) return false;
             }
         }
@@ -939,7 +969,11 @@ internal static class PerIslandGemSupply
         int matches = 0;
         foreach (var row in prefs.srzEntries)
         {
+#if MONO
+            if (row.key != PrefsKey) continue;
+#else
             if (row == null || row.key != PrefsKey) continue;
+#endif
             if (row.val != scope.Raw) throw new InvalidOperationException("prefs-copy-changed");
             matches++;
         }
@@ -964,10 +998,18 @@ internal static class PerIslandGemSupply
         internal bool CorrectCount, Seeded;
     }
 
-    private static SpillCall BeginSpill(Chest._SpillCurrency_d__26 iterator)
+    private static SpillCall BeginSpill(SpillRoutine iterator)
     {
+#if MONO
+        if (iterator == null || MonoStateMachineHelper.GetField<Chest>(iterator, "<>4__this") == null) return null;
+#else
         if (iterator == null || iterator.__4__this == null) return null;
+#endif
+#if MONO
+        var chest = MonoStateMachineHelper.GetField<Chest>(iterator, "<>4__this");
+#else
         var chest = iterator.__4__this;
+#endif
         var root = chest.gameObject;
         if (root == null || !Owned(root.name) || !TryOwner(out var owner, allowOnline: true)
             || !TryChestKind(owner, root.name, out var kind)
@@ -979,7 +1021,11 @@ internal static class PerIslandGemSupply
         SpillCall call = null;
         try
         {
+#if MONO
+            int initial = MonoStateMachineHelper.GetField<int>(iterator, "<>1__state");
+#else
             int initial = iterator.__1__state;
+#endif
             int amount = PerIslandGemSupplyPolicy.Amount(kind);
             if (box.Iterator == null)
             {
@@ -1047,10 +1093,22 @@ internal static class PerIslandGemSupply
         }
         if (call.Initial == 1 && call.CorrectCount)
         {
+#if MONO
+            if (MonoStateMachineHelper.GetField<int>(iterator, "<>1__state") != 2) { RestoreSeed(call); box.Drain.Fail(); }
+#else
             if (iterator.__1__state != 2) { RestoreSeed(call); box.Drain.Fail(); }
+#endif
+#if MONO
+            else MonoStateMachineHelper.SetField(iterator, "<numToDrop>5__2", call.Amount - 1);
+#else
             else iterator._numToDrop_5__2 = call.Amount - 1;
+#endif
         }
+#if MONO
+        result = box.Drain.AfterMove(call.Initial, () => MonoStateMachineHelper.GetField<int>(iterator, "<>1__state"), () => iterator.MoveNext(), result);
+#else
         result = box.Drain.AfterMove(call.Initial, () => iterator.__1__state, () => iterator.MoveNext(), result);
+#endif
         if (box.Drain.Unknown) Note("spill-incomplete");
     }
 
@@ -1257,11 +1315,19 @@ internal static class PerIslandGemSupply
         }
     }
 
+#if MONO
+    [HarmonyPatch]
+#else
     [HarmonyPatch(typeof(Chest._SpillCurrency_d__26), nameof(Chest._SpillCurrency_d__26.MoveNext))]
+#endif
     private static class SpillPatch
     {
+#if MONO
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Chest), "SpillCurrency");
+#endif
         [HarmonyPrefix]
-        private static void Prefix(Chest._SpillCurrency_d__26 __instance, out SpillCall __state)
+        private static void Prefix(SpillRoutine __instance, out SpillCall __state)
         {
             __state = null;
             try { __state = BeginSpill(__instance); }
@@ -1347,15 +1413,27 @@ internal static class PerIslandGemSupply
         }
     }
 
+#if MONO
+    [HarmonyPatch]
+#else
     [HarmonyPatch(typeof(DeleteCampaignRoutine), nameof(DeleteCampaignRoutine.MoveNext))]
+#endif
     private static class CampaignDeleteRoutinePatch
     {
+#if MONO
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(GlobalSaveData), "_TryDeleteCampaign");
+#endif
         [HarmonyPrefix]
         private static void Prefix(DeleteCampaignRoutine __instance)
         {
             try
             {
+#if MONO
+                if (__instance != null && MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") == 0) BeforeCampaignMutation(GlobalSaveData.loaded);
+#else
                 if (__instance != null && __instance.__1__state == 0) BeforeCampaignMutation(GlobalSaveData.loaded);
+#endif
             }
             catch (Exception error) { CaptureFault("delete-routine", error); }
         }

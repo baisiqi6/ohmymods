@@ -21,6 +21,7 @@ internal static class MonoObjectIdentity
     internal static IntPtr Key(object obj)
     {
         if (object.ReferenceEquals(obj, null)) return IntPtr.Zero;
+        if (obj is Il2CppInterop.Runtime.InteropTypes.Arrays.IMonoArrayView array) obj = array.BackingArray;
         return ManagedIds.GetValue(obj, static target =>
         {
             if (target is UnityEngine.Object unityObject)

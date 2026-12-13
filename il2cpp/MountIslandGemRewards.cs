@@ -5,6 +5,14 @@ using System.Threading;
 using Il2CppInterop.Runtime.InteropTypes;
 using UnityEngine;
 
+#if MONO
+using SpillRoutine = System.Collections.IEnumerator;
+#elif ANDROID && IL2CPP
+using SpillRoutine = Il2Cpp.Chest._SpillCurrency_d__26;
+#else
+using SpillRoutine = Chest._SpillCurrency_d__26;
+#endif
+
 namespace KingdomEnhancedMod;
 
 /// <summary>Finite native Chest batch. Loot/IDs/rows belong to native code; only issuance is ours.</summary>
@@ -222,7 +230,11 @@ internal static partial class MountIslandGemRewards
                 if (Inspected.Count > 128) { _state.Freeze("scene-bound"); _tickPending = false; Note("scene-bound"); return; }
                 if (TryReadRawIsland(owner.Land, out var raw) && raw.objects != null)
                     foreach (var row in raw.objects)
+#if MONO
+                        if (row.name != null && row.name.StartsWith(NamePrefix, StringComparison.Ordinal))
+#else
                         if (row != null && row.name != null && row.name.StartsWith(NamePrefix, StringComparison.Ordinal))
+#endif
                         {
                             RowProofs[(owner.Guid, owner.Land)] = JsonRows(ReadOwnedRows(raw));
                             _captureUnknown = true; _state.Freeze("owned-rows-without-marker"); _tickPending = false;
@@ -497,7 +509,11 @@ internal static partial class MountIslandGemRewards
         var rows = CampaignSaveData.current?._islands;
         if (rows == null || land < 0 || land >= rows.Count || rows[land] == null) return false;
         var candidate = rows[land]; int matches = 0;
+#if MONO
+        foreach (var row in rows) if (row.Pointer == candidate.Pointer) matches++;
+#else
         foreach (var row in rows) if (row != null && row.Pointer == candidate.Pointer) matches++;
+#endif
         if (matches != 1) return false;
         island = candidate; return true;
     }
@@ -512,7 +528,11 @@ internal static partial class MountIslandGemRewards
         if (fixedTransform == null) return false;
         int matches = 0; float y = 0f;
         foreach (var row in island.objects)
+#if MONO
+            if (row.name == box.Name && row.prefabPath == PrefabPath)
+#else
             if (row != null && row.name == box.Name && row.prefabPath == PrefabPath)
+#endif
             { matches++; y = row.localPosition.y; }
         if (matches != 1 || !float.IsFinite(y)) return false;
         fixedTransform.SetFixY(y);
@@ -598,7 +618,11 @@ internal static partial class MountIslandGemRewards
         if (island?.objects == null) return null;
         var rows = new List<(string, string, string, string)>();
         foreach (var row in island.objects)
+#if MONO
+            if (row.name != null && row.name.StartsWith(NamePrefix, StringComparison.Ordinal))
+#else
             if (row != null && row.name != null && row.name.StartsWith(NamePrefix, StringComparison.Ordinal))
+#endif
                 rows.Add((row.uniqueID, row.name, row.prefabPath, JsonUtility.ToJson(row, false)));
         return rows;
     }
@@ -618,18 +642,30 @@ internal static partial class MountIslandGemRewards
             bool completed = TryCompletedSpill(batch.Owner, batch.SceneEpoch, box.Name, box.Chest.Pointer, out _);
             if (completed)
             {
+#if MONO
+                foreach (var row in island.objects) if (row.name == box.Name) return false;
+#else
                 foreach (var row in island.objects) if (row != null && row.name == box.Name) return false;
+#endif
                 continue;
             }
             if (!ValidateBox(box) || !IslandSaveData.idsByObject.TryGetValue(box.Persistent, out string id) || string.IsNullOrEmpty(id) || !expected.Add(id)) return false;
             int count = 0;
             foreach (var row in island.objects)
+#if MONO
+                if (row.uniqueID == id)
+#else
                 if (row != null && row.uniqueID == id)
+#endif
                 { if (row.name != box.Name || row.prefabPath != PrefabPath) return false; count++; }
             if (count != 1) return false;
         }
         foreach (var row in island.objects)
+#if MONO
+            if (row.name != null && row.name.StartsWith(NamePrefix, StringComparison.Ordinal))
+#else
             if (row != null && row.name != null && row.name.StartsWith(NamePrefix, StringComparison.Ordinal))
+#endif
             {
                 bool known = false;
                 foreach (var box in batch.Boxes) if (box.Name == row.name) known = true;
@@ -678,7 +714,11 @@ internal static partial class MountIslandGemRewards
             int count = 0;
             if (scope.Prefs.srzEntries != null)
                 foreach (var row in scope.Prefs.srzEntries)
+#if MONO
+                    if (row.key == MountIslandGemRewardState.Key)
+#else
                     if (row != null && row.key == MountIslandGemRewardState.Key)
+#endif
                     { if (row.val != scope.Raw) throw new InvalidOperationException("Mount gems native Prefs copy differs"); count++; }
             if (count != 1) throw new InvalidOperationException("Mount gems native Prefs copy missing or duplicated");
             _prepareFault = false;
@@ -711,7 +751,7 @@ internal static partial class MountIslandGemRewards
 
     internal sealed class Spill
     {
-        internal Chest._SpillCurrency_d__26 Iterator; // Retain native life; never key only by a reusable pointer.
+        internal SpillRoutine Iterator; // Retain native life; never key only by a reusable pointer.
         internal IntPtr Chest;
         internal Chest ChestObject;
         internal MountIslandGemOwner Owner;
@@ -721,12 +761,20 @@ internal static partial class MountIslandGemRewards
         internal MountIslandGemDrain Guard = new();
     }
     internal sealed class SpillCall { internal Spill Spill; internal int Initial; }
-    internal static SpillCall BeginSpill(Chest._SpillCurrency_d__26 iterator)
+    internal static SpillCall BeginSpill(SpillRoutine iterator)
     {
         try
         {
+#if MONO
+            if (iterator == null || MonoStateMachineHelper.GetField<Chest>(iterator, "<>4__this") == null) return null;
+#else
             if (iterator == null || iterator.__4__this == null) return null;
+#endif
+#if MONO
+            var chest = MonoStateMachineHelper.GetField<Chest>(iterator, "<>4__this");
+#else
             var chest = iterator.__4__this;
+#endif
             if (chest.gameObject.name == null || !chest.gameObject.name.StartsWith(NamePrefix, StringComparison.Ordinal)) return null;
             if (!TryOwner(false, out var owner)) return null;
             bool owned = false;
@@ -743,9 +791,17 @@ internal static partial class MountIslandGemRewards
                 Spills.Add(iterator.Pointer, spill);
             }
             if (spill.Owner != owner || spill.SceneEpoch != _sceneEpoch || spill.Chest != chest.Pointer || spill.Life != chest.GetInstanceID()) { _spillUnsafe = true; spill.Guard.Fail(); return null; }
+#if MONO
+            if (MonoStateMachineHelper.GetField<int>(iterator, "<>1__state") == 0)
+#else
             if (iterator.__1__state == 0)
+#endif
             { EconomicEffects.Add((owner.Guid, owner.Land)); UncapturedSpills.Add((owner.Guid, owner.Land)); PublishWriter(); }
+#if MONO
+            return new SpillCall { Spill = spill, Initial = MonoStateMachineHelper.GetField<int>(iterator, "<>1__state") };
+#else
             return new SpillCall { Spill = spill, Initial = iterator.__1__state };
+#endif
         }
         catch (Exception error) { _spillUnsafe = true; Note("spill-begin:" + error.GetType().Name); return null; }
     }
@@ -753,7 +809,11 @@ internal static partial class MountIslandGemRewards
     {
         if (call?.Spill == null) return;
         var spill = call.Spill;
+#if MONO
+        result = spill.Guard.AfterMove(true, call.Initial, () => MonoStateMachineHelper.GetField<int>(spill.Iterator, "<>1__state"), () => spill.Iterator.MoveNext(), result);
+#else
         result = spill.Guard.AfterMove(true, call.Initial, () => spill.Iterator.__1__state, () => spill.Iterator.MoveNext(), result);
+#endif
         if (spill.Guard.Unknown) { _spillUnsafe = true; Note("spill-unknown"); }
         PublishWriter();
     }

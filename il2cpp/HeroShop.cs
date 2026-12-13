@@ -150,8 +150,16 @@ internal static class HeroShopPlacement
             // No fixed epsilon: even a gap narrower than a sampling step may have a
             // usable float. These also cover a midpoint rounded onto a cell boundary.
             float nearLeft = (float)a, nearRight = (float)b;
+#if NETSTANDARD2_1
+            if (nearLeft <= a) nearLeft = MonoBclCompat.BitIncrement(nearLeft);
+#else
             if (nearLeft <= a) nearLeft = MathF.BitIncrement(nearLeft);
+#endif
+#if NETSTANDARD2_1
+            if (nearRight >= b) nearRight = MonoBclCompat.BitDecrement(nearRight);
+#else
             if (nearRight >= b) nearRight = MathF.BitDecrement(nearRight);
+#endif
             AddInterior(nearLeft);
             AddInterior(nearRight);
         }
@@ -684,7 +692,11 @@ internal static class HeroShop
         _payable.glowOnSelect = false;
         _payable.needsNewNetId = false;
         _started = (Il2CppSystem.Action<Player>)OnTransactionStarted;
+#if MONO
+        _payable.OnTransactionStartedCallback += _started;
+#else
         _payable.add_OnTransactionStartedCallback(_started);
+#endif
         // The component's real interface dispatch is checked before making it selectable.
         var ownerInterface = _owner.Cast<IPayableComponentOwner>();
         _createStage = "owner-callback-preflight";
@@ -853,7 +865,11 @@ internal static class HeroShop
             {
                 _payable.forceBlockPayment = true;
                 CancelPendingTransactions();
+#if MONO
+                if (_started != null) _payable.OnTransactionStartedCallback -= _started;
+#else
                 if (_started != null) _payable.remove_OnTransactionStartedCallback(_started);
+#endif
             }
             // Keep exact settled/cancelled tickets so delayed instance callbacks cannot settle twice.
             // Match the original registry, never delete a reused NetID from a new island.
@@ -1028,13 +1044,19 @@ internal static class HeroShop
     }
 }
 
+#if MONO
+internal sealed class HeroShopOwner : MonoBehaviour, IPayableComponentOwner
+#else
 internal sealed class HeroShopOwner : MonoBehaviour
+#endif
 {
     private Il2CppSystem.Action<Player> _onPay;
     private long _payablePointer;
     [HideFromIl2Cpp] internal long PayablePointer() => _payablePointer;
     [HideFromIl2Cpp] internal void BindPayable(PayableComponent payable) => _payablePointer = payable != null ? payable.Pointer.ToInt64() : 0;
+#if IL2CPP
     public HeroShopOwner(IntPtr pointer) : base(pointer) { }
+#endif
     [HideFromIl2Cpp] internal void Initialize() { _onPay = (Il2CppSystem.Action<Player>)HandlePay; }
     [HideFromIl2Cpp] private void HandlePay(Player player) => HeroShop.OnPay(this, player);
     public Il2CppSystem.Action<Player> OnPay => _onPay;
@@ -1045,10 +1067,18 @@ internal sealed class HeroShopOwner : MonoBehaviour
     // so both the invoker and direct trampoline pass it unchanged. Do not read an out value
     // and never use a pointer-sized store for this 32-bit enum. The native interface wrapper
     // above remains unchanged and verifies the complete roundtrip before any payment.
+#if MONO
+    public bool IsLocked(Player player, out LockIndicator.LockReason reason)
+    {
+        reason = LockIndicator.LockReason.NotLocked;
+        return false;
+    }
+#else
     public bool IsLocked(Player player, IntPtr reason)
     {
         return HeroShopOwnerInterop.WriteUnlocked(reason, (int)LockIndicator.LockReason.NotLocked);
     }
+#endif
     public void OnDisable() { HeroShop.Clear("owner-disabled"); }
 }
 #endif

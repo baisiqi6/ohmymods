@@ -4,9 +4,15 @@ using System.Collections.Generic;
 
 namespace Il2CppInterop.Runtime.InteropTypes.Arrays;
 
-internal class Il2CppArrayBase<T> : IReadOnlyList<T>
+internal interface IMonoArrayView
+{
+    Array BackingArray { get; }
+}
+
+internal class Il2CppArrayBase<T> : IReadOnlyList<T>, IMonoArrayView
 {
     private readonly T[] _backing;
+    Array IMonoArrayView.BackingArray => _backing;
 
     internal Il2CppArrayBase(int length) : this(new T[length]) { }
     internal Il2CppArrayBase(long length) : this(new T[length]) { }

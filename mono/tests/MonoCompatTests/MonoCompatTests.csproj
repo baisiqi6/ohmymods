@@ -9,7 +9,9 @@
     <Reference Include="0Harmony" HintPath="$(BepInExCoreDir)/0Harmony.dll" />
     <Reference Include="Mono.Cecil" HintPath="$(BepInExCoreDir)/Mono.Cecil.dll" />
     <Reference Include="MonoMod.Utils" HintPath="$(BepInExCoreDir)/MonoMod.Utils.dll" />
-    <Compile Include="../../MonoCompat/*.cs" Exclude="../../MonoCompat/MonoFastRead.cs" Link="MonoCompat/%(Filename)%(Extension)" />
+    <Compile Include="../../MonoCompat/*.cs"
+             Exclude="../../MonoCompat/MonoFastRead.cs;../../MonoCompat/MonoBankTransactions.cs"
+             Link="MonoCompat/%(Filename)%(Extension)" />
     <Compile Include="../../PublicizerPatcher/PublicizerPatcher.cs" Link="AssemblyVisibility.cs" />
   </ItemGroup>
 </Project>

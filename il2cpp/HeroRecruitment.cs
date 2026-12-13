@@ -785,7 +785,11 @@ internal static class HeroRecruitment
         if (damage == null || (!loading && damage.isDead)) return false;
         Unbind(seat);
         seat.Owner = candidate; seat.Damage = damage;
+#if MONO
+        seat.Death = (Damageable.DeathEvent)(_ => OnDeath(seat, candidate));
+#else
         seat.Death = (Action<GameObject>)(_ => OnDeath(seat, candidate));
+#endif
         try { damage.OnDeath += seat.Death; BoundRoots.Add(candidate.Root); return true; }
         catch { Unbind(seat); return false; }
     }
@@ -906,7 +910,7 @@ internal static class HeroRecruitment
         if (embarkee.IsEmbarked) return false;
         if (embarkee.EmbarkableTarget != null)
         {
-#if IL2CPP
+#if IL2CPP || MONO
             embarkee.ClearEmbarkableTarget();
 #else
             // The managed lifecycle harness models only the target storage.

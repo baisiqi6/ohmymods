@@ -163,7 +163,11 @@ internal static class HeavyShieldSaveCodec
         if (!CanonicalGuid(campaignGuid, out _) || challenge < 0 || land < 0
             || string.IsNullOrEmpty(rawIslandJson)) return null;
         string material = campaignGuid + ":" + challenge + ":" + land + ":" + rawIslandJson;
+#if NETSTANDARD2_1
+        return MonoBclCompat.ToHexString(MonoBclCompat.HashSha256(Encoding.UTF8.GetBytes(material))).ToLowerInvariant();
+#else
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material))).ToLowerInvariant();
+#endif
     }
 
     // Missing is a trusted observation only after a successful native key read.
@@ -293,7 +297,11 @@ internal static class HeavyShieldSaveCodec
         string material = "KEM.HeavyShield.v6.migrate:" + campaignGuid + ":"
             + challenge.ToString(CultureInfo.InvariantCulture) + ":"
             + land.ToString(CultureInfo.InvariantCulture) + ":" + kind + ":" + legacyReceipt;
+#if NETSTANDARD2_1
+        byte[] hash = MonoBclCompat.HashSha256(Encoding.UTF8.GetBytes(material));
+#else
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(material));
+#endif
         hash[6] = (byte)((hash[6] & 0x0f) | 0x50);
         hash[8] = (byte)((hash[8] & 0x3f) | 0x80);
         return new Guid(BinaryPrimitives.ReadInt32BigEndian(hash),

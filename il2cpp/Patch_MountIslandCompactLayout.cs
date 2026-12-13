@@ -98,7 +98,11 @@ namespace KingdomEnhancedMod
 
             // Converting the last feasible double must not round up to an unverified scale.
             float candidateScale = (float)low;
+#if NETSTANDARD2_1
+            if (candidateScale > low) candidateScale = MonoBclCompat.BitDecrement(candidateScale);
+#else
             if (candidateScale > low) candidateScale = MathF.BitDecrement(candidateScale);
+#endif
             if (!(candidateScale > 0f) || !Fits(candidateScale, usable, n, baseWidth,
                 baseHeight, hasFixedState, state, slots.Length)) return false;
 
@@ -249,13 +253,21 @@ namespace KingdomEnhancedMod
         private static float FloatAtLeast(double value)
         {
             float rounded = (float)value;
+#if NETSTANDARD2_1
+            return rounded < value ? MonoBclCompat.BitIncrement(rounded) : rounded;
+#else
             return rounded < value ? MathF.BitIncrement(rounded) : rounded;
+#endif
         }
 
         private static float FloatAtMost(double value)
         {
             float rounded = (float)value;
+#if NETSTANDARD2_1
+            return rounded > value ? MonoBclCompat.BitDecrement(rounded) : rounded;
+#else
             return rounded > value ? MathF.BitDecrement(rounded) : rounded;
+#endif
         }
 
         private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);

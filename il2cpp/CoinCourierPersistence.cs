@@ -10,7 +10,9 @@ using Il2CppInterop.Runtime.InteropTypes;
 using UnityEngine;
 
 // Bind the typed MoveNext hooks to the explicitly selected interop version.
-#if ANDROID
+#if MONO
+using DeleteCampaignRoutine = System.Object;
+#elif ANDROID
 #if KTC_GAME_243 || KTC_GAME_248 || KTC_GAME_250
 using DeleteCampaignRoutine = Il2Cpp.GlobalSaveData.__TryDeleteCampaign_d__94;
 #else
@@ -401,7 +403,11 @@ internal static partial class CoinCourierPersistence
         if (routine == null) return;
         try
         {
+#if MONO
+            if (MonoStateMachineHelper.GetField<int>(routine, "<>1__state") != 0) return;
+#else
             if (routine.__1__state != 0) return;
+#endif
         }
         catch (Exception e)
         {

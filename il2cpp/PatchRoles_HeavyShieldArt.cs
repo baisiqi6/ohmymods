@@ -742,7 +742,9 @@ internal sealed class HeavyShieldPaidBowVisual : MonoBehaviour
     private Vector3 _rackPosition;
     private bool _parked;
     private float _angularVelocity;
+#if IL2CPP
     public HeavyShieldPaidBowVisual(IntPtr pointer) : base(pointer) { }
+#endif
 
     [HideFromIl2Cpp] internal bool Place(DroppableTool bow, in HeavyShieldCareerHandle handle, Vector3 position)
     {

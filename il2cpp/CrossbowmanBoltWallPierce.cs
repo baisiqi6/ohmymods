@@ -20,7 +20,9 @@ public sealed class CrossbowmanBoltWallPierce : MonoBehaviour
     private static bool _loggedEnableFailure;
     private static bool _loggedDisableFailure;
 
+#if IL2CPP
     public CrossbowmanBoltWallPierce(IntPtr pointer) : base(pointer) { }
+#endif
 
     private void OnEnable()
     {

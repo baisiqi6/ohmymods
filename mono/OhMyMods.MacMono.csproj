@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../il2cpp/EmbeddedAssets.props" />
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>KingdomEnhancedMod</AssemblyName>
@@ -11,7 +12,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <DefineConstants>MONO;BIE;BIE6;KTC_GAME_250;MONO_M1_CORE</DefineConstants>
+    <DefineConstants>MONO;BIE;BIE6;KTC_GAME_250</DefineConstants>
     <!-- Shared policy fields are assigned by platform drivers. Preserve Unity's InstanceID-ordered searches. -->
     <NoWarn>$(NoWarn);CS0169;CS0414;CS0618;CS0649</NoWarn>
   </PropertyGroup>
@@ -56,6 +57,11 @@
     <Reference Include="UnityEngine.TextCoreFontEngineModule" HintPath="$(GameManagedDir)/UnityEngine.TextCoreFontEngineModule.dll" Private="false" />
     <Reference Include="UnityEngine.TextCoreTextEngineModule" HintPath="$(GameManagedDir)/UnityEngine.TextCoreTextEngineModule.dll" Private="false" />
     <Reference Include="Unity.RenderPipelines.Core.Runtime" HintPath="$(GameManagedDir)/Unity.RenderPipelines.Core.Runtime.dll" Private="false" />
+    <Reference Include="Unity.2D.Animation.Runtime" HintPath="$(GameManagedDir)/Unity.2D.Animation.Runtime.dll" Private="false" />
+    <Reference Include="Unity.2D.Common.Runtime" HintPath="$(GameManagedDir)/Unity.2D.Common.Runtime.dll" Private="false" />
+    <Reference Include="Unity.2D.IK.Runtime" HintPath="$(GameManagedDir)/Unity.2D.IK.Runtime.dll" Private="false" />
+    <Reference Include="UnityEngine.ScreenCaptureModule" HintPath="$(GameManagedDir)/UnityEngine.ScreenCaptureModule.dll" Private="false" />
+    <Reference Include="UnityEngine.ClothModule" HintPath="$(GameManagedDir)/UnityEngine.ClothModule.dll" Private="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -137,6 +143,289 @@
     <Compile Include="../il2cpp/PatchEconomy_Shops.cs" Link="Shared/PatchEconomy_Shops.cs" />
     <Compile Include="../il2cpp/GreekBankScope.cs" Link="Shared/GreekBankScope.cs" />
     <Compile Include="../il2cpp/SharedBankState.cs" Link="Shared/SharedBankState.cs" />
+  </ItemGroup>
+
+  <!-- M2b gameplay uses the shared source and resource list. -->
+  <ItemGroup>
+    <Compile Include="../il2cpp/ArcherEarlyRetreatPolicy.cs" Link="Shared/ArcherEarlyRetreatPolicy.cs" />
+    <Compile Include="../il2cpp/ArcherOptionsScope.cs" Link="Shared/ArcherOptionsScope.cs" />
+    <Compile Include="../il2cpp/AutoRestockCoinSlotVisual.cs" Link="Shared/AutoRestockCoinSlotVisual.cs" />
+    <Compile Include="../il2cpp/AutoRestockCounts.cs" Link="Shared/AutoRestockCounts.cs" />
+    <Compile Include="../il2cpp/BankAssistantAtlasMetadata.cs" Link="Shared/BankAssistantAtlasMetadata.cs" />
+    <Compile Include="../il2cpp/BankAssistantAtlasVisuals.cs" Link="Shared/BankAssistantAtlasVisuals.cs" />
+    <Compile Include="../il2cpp/BankAssistantCoinOrigin.cs" Link="Shared/BankAssistantCoinOrigin.cs" />
+    <Compile Include="../il2cpp/BankAssistantTeleportVisuals.cs" Link="Shared/BankAssistantTeleportVisuals.cs" />
+    <Compile Include="../il2cpp/CalendarHud.cs" Link="Shared/CalendarHud.cs" />
+    <Compile Include="../il2cpp/CalendarSnapshot.cs" Link="Shared/CalendarSnapshot.cs" />
+    <Compile Include="../il2cpp/CharacterLeisureAtlas.cs" Link="Shared/CharacterLeisureAtlas.cs" />
+    <Compile Include="../il2cpp/CharacterLeisureClock.cs" Link="Shared/CharacterLeisureClock.cs" />
+    <Compile Include="../il2cpp/CoinCourierBankScope.cs" Link="Shared/CoinCourierBankScope.cs" />
+    <Compile Include="../il2cpp/CoinCourierCampaignState.cs" Link="Shared/CoinCourierCampaignState.cs" />
+    <Compile Include="../il2cpp/CoinCourierCoinFlight.cs" Link="Shared/CoinCourierCoinFlight.cs" />
+    <Compile Include="../il2cpp/CoinCourierEconomy.cs" Link="Shared/CoinCourierEconomy.cs" />
+    <Compile Include="../il2cpp/CoinCourierGround.cs" Link="Shared/CoinCourierGround.cs" />
+    <Compile Include="../il2cpp/CoinCourierLeisureCoin.cs" Link="Shared/CoinCourierLeisureCoin.cs" />
+    <Compile Include="../il2cpp/CoinCourierPersistence.Hooks.cs" Link="Shared/CoinCourierPersistence.Hooks.cs" />
+    <Compile Include="../il2cpp/CoinCourierPersistence.cs" Link="Shared/CoinCourierPersistence.cs" />
+    <Compile Include="../il2cpp/CoinCourierPurse.cs" Link="Shared/CoinCourierPurse.cs" />
+    <Compile Include="../il2cpp/CoinCourierRules.cs" Link="Shared/CoinCourierRules.cs" />
+    <Compile Include="../il2cpp/CoinCourierRuntime.cs" Link="Shared/CoinCourierRuntime.cs" />
+    <Compile Include="../il2cpp/CoinCourierRuntimeRules.cs" Link="Shared/CoinCourierRuntimeRules.cs" />
+    <Compile Include="../il2cpp/CoinCourierSaveData.cs" Link="Shared/CoinCourierSaveData.cs" />
+    <Compile Include="../il2cpp/CoinCourierShop.cs" Link="Shared/CoinCourierShop.cs" />
+    <Compile Include="../il2cpp/CoinCourierTargeting.cs" Link="Shared/CoinCourierTargeting.cs" />
+    <Compile Include="../il2cpp/CoinCourierTeleportFx.cs" Link="Shared/CoinCourierTeleportFx.cs" />
+    <Compile Include="../il2cpp/CoinCourierVisuals.cs" Link="Shared/CoinCourierVisuals.cs" />
+    <Compile Include="../il2cpp/CombatDamage.cs" Link="Shared/CombatDamage.cs" />
+    <Compile Include="../il2cpp/CombatTargetLife.cs" Link="Shared/CombatTargetLife.cs" />
+    <Compile Include="../il2cpp/CrossWorldMountData.cs" Link="Shared/CrossWorldMountData.cs" />
+    <Compile Include="../il2cpp/CrossWorldMountDependencies.cs" Link="Shared/CrossWorldMountDependencies.cs" />
+    <Compile Include="../il2cpp/CrossWorldMountRuntime.cs" Link="Shared/CrossWorldMountRuntime.cs" />
+    <Compile Include="../il2cpp/CrossWorldMountSavePersistencePolicy.cs" Link="Shared/CrossWorldMountSavePersistencePolicy.cs" />
+    <Compile Include="../il2cpp/CrossbowmanBoltWallPierce.cs" Link="Shared/CrossbowmanBoltWallPierce.cs" />
+    <Compile Include="../il2cpp/CrossbowmanLifecycle.cs" Link="Shared/CrossbowmanLifecycle.cs" />
+    <Compile Include="../il2cpp/CustomShopStocks.cs" Link="Shared/CustomShopStocks.cs" />
+    <Compile Include="../il2cpp/DeadlandsFollowerCapture.cs" Link="Shared/DeadlandsFollowerCapture.cs" />
+    <Compile Include="../il2cpp/EntityUpdateDispatch.cs" Link="Shared/EntityUpdateDispatch.cs" />
+    <Compile Include="../il2cpp/ExtensionIslandMap.cs" Link="Shared/ExtensionIslandMap.cs" />
+    <Compile Include="../il2cpp/ExtensionIslandMapPlan.cs" Link="Shared/ExtensionIslandMapPlan.cs" />
+    <Compile Include="../il2cpp/ExtensionIslandMapResultPlan.cs" Link="Shared/ExtensionIslandMapResultPlan.cs" />
+    <Compile Include="../il2cpp/ExtensionIslandPlan.cs" Link="Shared/ExtensionIslandPlan.cs" />
+    <Compile Include="../il2cpp/ExtensionIslandRuntime.cs" Link="Shared/ExtensionIslandRuntime.cs" />
+    <Compile Include="../il2cpp/FarmCatMovement.cs" Link="Shared/FarmCatMovement.cs" />
+    <Compile Include="../il2cpp/FarmMailboxPolicy.cs" Link="Shared/FarmMailboxPolicy.cs" />
+    <Compile Include="../il2cpp/FarmMailboxRuntime.cs" Link="Shared/FarmMailboxRuntime.cs" />
+    <Compile Include="../il2cpp/FarmMailboxVisuals.cs" Link="Shared/FarmMailboxVisuals.cs" />
+    <Compile Include="../il2cpp/FireTowerRestockCapacity.cs" Link="Shared/FireTowerRestockCapacity.cs" />
+    <Compile Include="../il2cpp/FleetGreekSquads.cs" Link="Shared/FleetGreekSquads.cs" />
+    <Compile Include="../il2cpp/FrameWorldContext.cs" Link="Shared/FrameWorldContext.cs" />
+    <Compile Include="../il2cpp/FriendlyTrollDisguise.cs" Link="Shared/FriendlyTrollDisguise.cs" />
+    <Compile Include="../il2cpp/GreeceFireHermitCabinPolicy.cs" Link="Shared/GreeceFireHermitCabinPolicy.cs" />
+    <Compile Include="../il2cpp/GreeceHermitQuotaPolicy.cs" Link="Shared/GreeceHermitQuotaPolicy.cs" />
+    <Compile Include="../il2cpp/GuardRankDistribution.cs" Link="Shared/GuardRankDistribution.cs" />
+    <Compile Include="../il2cpp/HeavyShieldActorVisuals.cs" Link="Shared/HeavyShieldActorVisuals.cs" />
+    <Compile Include="../il2cpp/HeavyShieldBlockPolicy.cs" Link="Shared/HeavyShieldBlockPolicy.cs" />
+    <Compile Include="../il2cpp/HeavyShieldCareerExclusion.cs" Link="Shared/HeavyShieldCareerExclusion.cs" />
+    <Compile Include="../il2cpp/HeavyShieldCombat.cs" Link="Shared/HeavyShieldCombat.cs" />
+    <Compile Include="../il2cpp/HeavyShieldContracts.cs" Link="Shared/HeavyShieldContracts.cs" />
+    <Compile Include="../il2cpp/HeavyShieldEnrollment.cs" Link="Shared/HeavyShieldEnrollment.cs" />
+    <Compile Include="../il2cpp/HeavyShieldIdentity.cs" Link="Shared/HeavyShieldIdentity.cs" />
+    <Compile Include="../il2cpp/HeavyShieldIntegration.cs" Link="Shared/HeavyShieldIntegration.cs" />
+    <Compile Include="../il2cpp/HeavyShieldNativeHooks.cs" Link="Shared/HeavyShieldNativeHooks.cs" />
+    <Compile Include="../il2cpp/HeavyShieldNativeKeyReader.cs" Link="Shared/HeavyShieldNativeKeyReader.cs" />
+    <Compile Include="../il2cpp/HeavyShieldPersistence.cs" Link="Shared/HeavyShieldPersistence.cs" />
+    <Compile Include="../il2cpp/HeavyShieldPromotionBridge.cs" Link="Shared/HeavyShieldPromotionBridge.cs" />
+    <Compile Include="../il2cpp/HeavyShieldQuota.cs" Link="Shared/HeavyShieldQuota.cs" />
+    <Compile Include="../il2cpp/HeavyShieldRuntime.cs" Link="Shared/HeavyShieldRuntime.cs" />
+    <Compile Include="../il2cpp/HeavyShieldSaveData.cs" Link="Shared/HeavyShieldSaveData.cs" />
+    <Compile Include="../il2cpp/HeavyShieldShopPayment.cs" Link="Shared/HeavyShieldShopPayment.cs" />
+    <Compile Include="../il2cpp/HeavyShieldShopShell.cs" Link="Shared/HeavyShieldShopShell.cs" />
+    <Compile Include="../il2cpp/HermesHeadwearCodec.cs" Link="Shared/HermesHeadwearCodec.cs" />
+    <Compile Include="../il2cpp/HermesHeadwearCycle.cs" Link="Shared/HermesHeadwearCycle.cs" />
+    <Compile Include="../il2cpp/HermesHeadwearDiagnostics.cs" Link="Shared/HermesHeadwearDiagnostics.cs" />
+    <Compile Include="../il2cpp/HermesHeadwearVisuals.cs" Link="Shared/HermesHeadwearVisuals.cs" />
+    <Compile Include="../il2cpp/HeroArcherAnimation.cs" Link="Shared/HeroArcherAnimation.cs" />
+    <Compile Include="../il2cpp/HeroArcherArrowVisuals.cs" Link="Shared/HeroArcherArrowVisuals.cs" />
+    <Compile Include="../il2cpp/HeroArcherCloth.cs" Link="Shared/HeroArcherCloth.cs" />
+    <Compile Include="../il2cpp/HeroArcherClothPhysics.cs" Link="Shared/HeroArcherClothPhysics.cs" />
+    <Compile Include="../il2cpp/HeroArcherCombat.cs" Link="Shared/HeroArcherCombat.cs" />
+    <Compile Include="../il2cpp/HeroArcherGuardFacing.cs" Link="Shared/HeroArcherGuardFacing.cs" />
+    <Compile Include="../il2cpp/HeroArcherLiveDiagnostics.cs" Link="Shared/HeroArcherLiveDiagnostics.cs" />
+    <Compile Include="../il2cpp/HeroArcherMotion.cs" Link="Shared/HeroArcherMotion.cs" />
+    <Compile Include="../il2cpp/HeroArcherMovement.cs" Link="Shared/HeroArcherMovement.cs" />
+    <Compile Include="../il2cpp/HeroArcherNativePose.cs" Link="Shared/HeroArcherNativePose.cs" />
+    <Compile Include="../il2cpp/HeroArcherNetwork.cs" Link="Shared/HeroArcherNetwork.cs" />
+    <Compile Include="../il2cpp/HeroArcherRange.cs" Link="Shared/HeroArcherRange.cs" />
+    <Compile Include="../il2cpp/HeroArcherRuntime.cs" Link="Shared/HeroArcherRuntime.cs" />
+    <Compile Include="../il2cpp/HeroArcherScarfGeometry.cs" Link="Shared/HeroArcherScarfGeometry.cs" />
+    <Compile Include="../il2cpp/HeroArcherTowerPolicy.cs" Link="Shared/HeroArcherTowerPolicy.cs" />
+    <Compile Include="../il2cpp/HeroArcherVisuals.cs" Link="Shared/HeroArcherVisuals.cs" />
+    <Compile Include="../il2cpp/HeroArcherWallPierce.cs" Link="Shared/HeroArcherWallPierce.cs" />
+    <Compile Include="../il2cpp/HeroBoardingPolicy.cs" Link="Shared/HeroBoardingPolicy.cs" />
+    <Compile Include="../il2cpp/HeroNativeRights.cs" Link="Shared/HeroNativeRights.cs" />
+    <Compile Include="../il2cpp/HeroRecruitment.cs" Link="Shared/HeroRecruitment.cs" />
+    <Compile Include="../il2cpp/HeroRecruitmentArchive.cs" Link="Shared/HeroRecruitmentArchive.cs" />
+    <Compile Include="../il2cpp/HeroRecruitmentContext.cs" Link="Shared/HeroRecruitmentContext.cs" />
+    <Compile Include="../il2cpp/HeroRecruitmentFingerprint.cs" Link="Shared/HeroRecruitmentFingerprint.cs" />
+    <Compile Include="../il2cpp/HeroShop.cs" Link="Shared/HeroShop.cs" />
+    <Compile Include="../il2cpp/HeroShopBannerVisuals.cs" Link="Shared/HeroShopBannerVisuals.cs" />
+    <Compile Include="../il2cpp/HeroVisualPriority.cs" Link="Shared/HeroVisualPriority.cs" />
+    <Compile Include="../il2cpp/HudUguiOverlay.cs" Link="Shared/HudUguiOverlay.cs" />
+    <Compile Include="../il2cpp/KnightIdentityArchive.cs" Link="Shared/KnightIdentityArchive.cs" />
+    <Compile Include="../il2cpp/KnightIdentityContext.cs" Link="Shared/KnightIdentityContext.cs" />
+    <Compile Include="../il2cpp/KnightIdentityLoadSeed.cs" Link="Shared/KnightIdentityLoadSeed.cs" />
+    <Compile Include="../il2cpp/KnightIdentityNetwork.cs" Link="Shared/KnightIdentityNetwork.cs" />
+    <Compile Include="../il2cpp/KnightIdentityQuotaRecovery.cs" Link="Shared/KnightIdentityQuotaRecovery.cs" />
+    <Compile Include="../il2cpp/KnightIdentityRuntime.cs" Link="Shared/KnightIdentityRuntime.cs" />
+    <Compile Include="../il2cpp/KnightStylePanel.cs" Link="Shared/KnightStylePanel.cs" />
+    <Compile Include="../il2cpp/MapCustomIconAssets.cs" Link="Shared/MapCustomIconAssets.cs" />
+    <Compile Include="../il2cpp/MapCustomIconPlan.cs" Link="Shared/MapCustomIconPlan.cs" />
+    <Compile Include="../il2cpp/MapExtensionIslandArt.cs" Link="Shared/MapExtensionIslandArt.cs" />
+    <Compile Include="../il2cpp/MapIconSources.cs" Link="Shared/MapIconSources.cs" />
+    <Compile Include="../il2cpp/MapMountIcons.cs" Link="Shared/MapMountIcons.cs" />
+    <Compile Include="../il2cpp/MapOverviewLandmarkAssets.cs" Link="Shared/MapOverviewLandmarkAssets.cs" />
+    <Compile Include="../il2cpp/MapOverviewSeaDecorAssets.cs" Link="Shared/MapOverviewSeaDecorAssets.cs" />
+    <Compile Include="../il2cpp/MapResourceIconPlan.cs" Link="Shared/MapResourceIconPlan.cs" />
+    <Compile Include="../il2cpp/MapWidthPlanner.cs" Link="Shared/MapWidthPlanner.cs" />
+    <Compile Include="../il2cpp/MapWidthTerrain.cs" Link="Shared/MapWidthTerrain.cs" />
+    <Compile Include="../il2cpp/MedievalScatterPolicy.cs" Link="Shared/MedievalScatterPolicy.cs" />
+    <Compile Include="../il2cpp/MountIslandGemRewardState.cs" Link="Shared/MountIslandGemRewardState.cs" />
+    <Compile Include="../il2cpp/MountIslandGemRewards.Hooks.cs" Link="Shared/MountIslandGemRewards.Hooks.cs" />
+    <Compile Include="../il2cpp/MountIslandGemRewards.cs" Link="Shared/MountIslandGemRewards.cs" />
+    <Compile Include="../il2cpp/MountIslandTransitionHistory.cs" Link="Shared/MountIslandTransitionHistory.cs" />
+    <Compile Include="../il2cpp/MusketeerAccess.cs" Link="Shared/MusketeerAccess.cs" />
+    <Compile Include="../il2cpp/MusketeerAnimation.cs" Link="Shared/MusketeerAnimation.cs" />
+    <Compile Include="../il2cpp/MusketeerArchive.cs" Link="Shared/MusketeerArchive.cs" />
+    <Compile Include="../il2cpp/MusketeerCombat.cs" Link="Shared/MusketeerCombat.cs" />
+    <Compile Include="../il2cpp/MusketeerDefense.cs" Link="Shared/MusketeerDefense.cs" />
+    <Compile Include="../il2cpp/MusketeerGunVisuals.cs" Link="Shared/MusketeerGunVisuals.cs" />
+    <Compile Include="../il2cpp/MusketeerHooks.cs" Link="Shared/MusketeerHooks.cs" />
+    <Compile Include="../il2cpp/MusketeerIdentity.cs" Link="Shared/MusketeerIdentity.cs" />
+    <Compile Include="../il2cpp/MusketeerNativeArchive.cs" Link="Shared/MusketeerNativeArchive.cs" />
+    <Compile Include="../il2cpp/MusketeerPairedBackup.cs" Link="Shared/MusketeerPairedBackup.cs" />
+    <Compile Include="../il2cpp/MusketeerPersistence.cs" Link="Shared/MusketeerPersistence.cs" />
+    <Compile Include="../il2cpp/MusketeerRestock.cs" Link="Shared/MusketeerRestock.cs" />
+    <Compile Include="../il2cpp/MusketeerRuntime.cs" Link="Shared/MusketeerRuntime.cs" />
+    <Compile Include="../il2cpp/MusketeerShop.ManualPurchase.cs" Link="Shared/MusketeerShop.ManualPurchase.cs" />
+    <Compile Include="../il2cpp/MusketeerShop.cs" Link="Shared/MusketeerShop.cs" />
+    <Compile Include="../il2cpp/MusketeerShopAssets.cs" Link="Shared/MusketeerShopAssets.cs" />
+    <Compile Include="../il2cpp/MusketeerShopRules.cs" Link="Shared/MusketeerShopRules.cs" />
+    <Compile Include="../il2cpp/MusketeerVisuals.cs" Link="Shared/MusketeerVisuals.cs" />
+    <Compile Include="../il2cpp/MusketeerVoyageSaveDiagnostics.cs" Link="Shared/MusketeerVoyageSaveDiagnostics.cs" />
+    <Compile Include="../il2cpp/NativeCoinFlightVisual.cs" Link="Shared/NativeCoinFlightVisual.cs" />
+    <Compile Include="../il2cpp/NorseBerserkerCabinPlacement.cs" Link="Shared/NorseBerserkerCabinPlacement.cs" />
+    <Compile Include="../il2cpp/NorseBerserkerHermitPersistence.cs" Link="Shared/NorseBerserkerHermitPersistence.cs" />
+    <Compile Include="../il2cpp/NorseBerserkerHermitState.cs" Link="Shared/NorseBerserkerHermitState.cs" />
+    <Compile Include="../il2cpp/PatchArcher_GreekImpact.cs" Link="Shared/PatchArcher_GreekImpact.cs" />
+    <Compile Include="../il2cpp/PatchArcher_Impact.cs" Link="Shared/PatchArcher_Impact.cs" />
+    <Compile Include="../il2cpp/PatchArcher_Options.cs" Link="Shared/PatchArcher_Options.cs" />
+    <Compile Include="../il2cpp/PatchCombatChaseGuard.cs" Link="Shared/PatchCombatChaseGuard.cs" />
+    <Compile Include="../il2cpp/PatchDivine_AnubisFlail.cs" Link="Shared/PatchDivine_AnubisFlail.cs" />
+    <Compile Include="../il2cpp/PatchDivine_Artemis.cs" Link="Shared/PatchDivine_Artemis.cs" />
+    <Compile Include="../il2cpp/PatchDivine_FriendlyTroll.cs" Link="Shared/PatchDivine_FriendlyTroll.cs" />
+    <Compile Include="../il2cpp/PatchDivine_GhostLeashHold.cs" Link="Shared/PatchDivine_GhostLeashHold.cs" />
+    <Compile Include="../il2cpp/PatchDivine_GhostSquads.cs" Link="Shared/PatchDivine_GhostSquads.cs" />
+    <Compile Include="../il2cpp/PatchDivine_HermesHeadwear.cs" Link="Shared/PatchDivine_HermesHeadwear.cs" />
+    <Compile Include="../il2cpp/PatchDivine_HermesStaff.cs" Link="Shared/PatchDivine_HermesStaff.cs" />
+    <Compile Include="../il2cpp/PatchDivine_OtherArtefactCooldown.cs" Link="Shared/PatchDivine_OtherArtefactCooldown.cs" />
+    <Compile Include="../il2cpp/PatchEconomy_AutoRestock.cs" Link="Shared/PatchEconomy_AutoRestock.cs" />
+    <Compile Include="../il2cpp/PatchEconomy_BankAssistants.cs" Link="Shared/PatchEconomy_BankAssistants.cs" />
+    <Compile Include="../il2cpp/PatchEconomy_TaxCollection.cs" Link="Shared/PatchEconomy_TaxCollection.cs" />
+    <Compile Include="../il2cpp/PatchExtensionIsland_Map.cs" Link="Shared/PatchExtensionIsland_Map.cs" />
+    <Compile Include="../il2cpp/PatchExtensionIsland_MapResult.cs" Link="Shared/PatchExtensionIsland_MapResult.cs" />
+    <Compile Include="../il2cpp/PatchExtensionIsland_Progression.cs" Link="Shared/PatchExtensionIsland_Progression.cs" />
+    <Compile Include="../il2cpp/PatchExtensionIsland_Runtime.cs" Link="Shared/PatchExtensionIsland_Runtime.cs" />
+    <Compile Include="../il2cpp/PatchPerf_HeavyShieldHookQuery.cs" Link="Shared/PatchPerf_HeavyShieldHookQuery.cs" />
+    <Compile Include="../il2cpp/PatchPerf_Physics2DTuner.cs" Link="Shared/PatchPerf_Physics2DTuner.cs" />
+    <Compile Include="../il2cpp/PatchPerformance_NightVolley.cs" Link="Shared/PatchPerformance_NightVolley.cs" />
+    <Compile Include="../il2cpp/PatchPerformance_Population.cs" Link="Shared/PatchPerformance_Population.cs" />
+    <Compile Include="../il2cpp/PatchPerformance_SpatialTargeting.cs" Link="Shared/PatchPerformance_SpatialTargeting.cs" />
+    <Compile Include="../il2cpp/PatchPerformance_ToolAssignment.cs" Link="Shared/PatchPerformance_ToolAssignment.cs" />
+    <Compile Include="../il2cpp/PatchPlayer_HoldPurchase.cs" Link="Shared/PatchPlayer_HoldPurchase.cs" />
+    <Compile Include="../il2cpp/PatchRide_CrossWorldMount.cs" Link="Shared/PatchRide_CrossWorldMount.cs" />
+    <Compile Include="../il2cpp/PatchRide_CrossWorldMountSavePersistence.cs" Link="Shared/PatchRide_CrossWorldMountSavePersistence.cs" />
+    <Compile Include="../il2cpp/PatchRoles_AndroidPetProtection.cs" Link="Shared/PatchRoles_AndroidPetProtection.cs" />
+    <Compile Include="../il2cpp/PatchRoles_ArcherEarlyRetreat.cs" Link="Shared/PatchRoles_ArcherEarlyRetreat.cs" />
+    <Compile Include="../il2cpp/PatchRoles_ArcherNightBand.cs" Link="Shared/PatchRoles_ArcherNightBand.cs" />
+    <Compile Include="../il2cpp/PatchRoles_BeggarCamp.cs" Link="Shared/PatchRoles_BeggarCamp.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Berserker.cs" Link="Shared/PatchRoles_Berserker.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Castle.cs" Link="Shared/PatchRoles_Castle.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Character.cs" Link="Shared/PatchRoles_Character.cs" />
+    <Compile Include="../il2cpp/PatchRoles_CrossbowDefense.cs" Link="Shared/PatchRoles_CrossbowDefense.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Crossbowman.cs" Link="Shared/PatchRoles_Crossbowman.cs" />
+    <Compile Include="../il2cpp/PatchRoles_CrownStealer.cs" Link="Shared/PatchRoles_CrownStealer.cs" />
+    <Compile Include="../il2cpp/PatchRoles_DeadlandsPowers.cs" Link="Shared/PatchRoles_DeadlandsPowers.cs" />
+    <Compile Include="../il2cpp/PatchRoles_DogRecall.cs" Link="Shared/PatchRoles_DogRecall.cs" />
+    <Compile Include="../il2cpp/PatchRoles_EgyptKnightSquad.cs" Link="Shared/PatchRoles_EgyptKnightSquad.cs" />
+    <Compile Include="../il2cpp/PatchRoles_EgyptSummonScale.cs" Link="Shared/PatchRoles_EgyptSummonScale.cs" />
+    <Compile Include="../il2cpp/PatchRoles_GreeceFireHermitCabin.cs" Link="Shared/PatchRoles_GreeceFireHermitCabin.cs" />
+    <Compile Include="../il2cpp/PatchRoles_GreekFire.cs" Link="Shared/PatchRoles_GreekFire.cs" />
+    <Compile Include="../il2cpp/PatchRoles_GreekFireAssets.cs" Link="Shared/PatchRoles_GreekFireAssets.cs" />
+    <Compile Include="../il2cpp/PatchRoles_HeavyShieldArt.cs" Link="Shared/PatchRoles_HeavyShieldArt.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Hermit.cs" Link="Shared/PatchRoles_Hermit.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Holder.cs" Link="Shared/PatchRoles_Holder.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Javelin.cs" Link="Shared/PatchRoles_Javelin.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Knight.cs" Link="Shared/PatchRoles_Knight.cs" />
+    <Compile Include="../il2cpp/PatchRoles_KnightAnimatorDiag.cs" Link="Shared/PatchRoles_KnightAnimatorDiag.cs" />
+    <Compile Include="../il2cpp/PatchRoles_KnightRecruitRange.cs" Link="Shared/PatchRoles_KnightRecruitRange.cs" />
+    <Compile Include="../il2cpp/PatchRoles_KnightStyle.cs" Link="Shared/PatchRoles_KnightStyle.cs" />
+    <Compile Include="../il2cpp/PatchRoles_MedievalNorsePowers.cs" Link="Shared/PatchRoles_MedievalNorsePowers.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Ninja.cs" Link="Shared/PatchRoles_Ninja.cs" />
+    <Compile Include="../il2cpp/PatchRoles_NorseBerserkerHermit.cs" Link="Shared/PatchRoles_NorseBerserkerHermit.cs" />
+    <Compile Include="../il2cpp/PatchRoles_NorseSquad.cs" Link="Shared/PatchRoles_NorseSquad.cs" />
+    <Compile Include="../il2cpp/PatchRoles_PetGuard.cs" Link="Shared/PatchRoles_PetGuard.cs" />
+    <Compile Include="../il2cpp/PatchRoles_SamuraiNightFormation.cs" Link="Shared/PatchRoles_SamuraiNightFormation.cs" />
+    <Compile Include="../il2cpp/PatchRoles_SamuraiPowerDash.cs" Link="Shared/PatchRoles_SamuraiPowerDash.cs" />
+    <Compile Include="../il2cpp/PatchRoles_ScaleAdjustments.cs" Link="Shared/PatchRoles_ScaleAdjustments.cs" />
+    <Compile Include="../il2cpp/PatchRoles_SquadRefillDiag.cs" Link="Shared/PatchRoles_SquadRefillDiag.cs" />
+    <Compile Include="../il2cpp/PatchRoles_Worker.cs" Link="Shared/PatchRoles_Worker.cs" />
+    <Compile Include="../il2cpp/PatchRoles_WorkerSpeedCombat.cs" Link="Shared/PatchRoles_WorkerSpeedCombat.cs" />
+    <Compile Include="../il2cpp/PatchRoles_World.cs" Link="Shared/PatchRoles_World.cs" />
+    <Compile Include="../il2cpp/PatchUI_AndroidImages.cs" Link="Shared/PatchUI_AndroidImages.cs" />
+    <Compile Include="../il2cpp/PatchUI_CalendarGems.cs" Link="Shared/PatchUI_CalendarGems.cs" />
+    <Compile Include="../il2cpp/PatchWorld_BoardingDiagnostics.cs" Link="Shared/PatchWorld_BoardingDiagnostics.cs" />
+    <Compile Include="../il2cpp/PatchWorld_DefenseSpacing.cs" Link="Shared/PatchWorld_DefenseSpacing.cs" />
+    <Compile Include="../il2cpp/PatchWorld_FarmCats.cs" Link="Shared/PatchWorld_FarmCats.cs" />
+    <Compile Include="../il2cpp/PatchWorld_FleetBoatFormation.cs" Link="Shared/PatchWorld_FleetBoatFormation.cs" />
+    <Compile Include="../il2cpp/PatchWorld_FleetBoatRecovery.cs" Link="Shared/PatchWorld_FleetBoatRecovery.cs" />
+    <Compile Include="../il2cpp/PatchWorld_GreeceHermitQuota.cs" Link="Shared/PatchWorld_GreeceHermitQuota.cs" />
+    <Compile Include="../il2cpp/PatchWorld_Level.cs" Link="Shared/PatchWorld_Level.cs" />
+    <Compile Include="../il2cpp/PatchWorld_PerIslandGemSupply.cs" Link="Shared/PatchWorld_PerIslandGemSupply.cs" />
+    <Compile Include="../il2cpp/PatchWorld_ShieldWallTotem.cs" Link="Shared/PatchWorld_ShieldWallTotem.cs" />
+    <Compile Include="../il2cpp/PatchWorld_WallScatterResume.cs" Link="Shared/PatchWorld_WallScatterResume.cs" />
+    <Compile Include="../il2cpp/Patch_CrossbowFormation.cs" Link="Shared/Patch_CrossbowFormation.cs" />
+    <Compile Include="../il2cpp/Patch_CustomShopLighting.cs" Link="Shared/Patch_CustomShopLighting.cs" />
+    <Compile Include="../il2cpp/Patch_CustomShopStockTransit.cs" Link="Shared/Patch_CustomShopStockTransit.cs" />
+    <Compile Include="../il2cpp/Patch_HeavyShieldBanner.cs" Link="Shared/Patch_HeavyShieldBanner.cs" />
+    <Compile Include="../il2cpp/Patch_HeavyShieldBannerPolicy.cs" Link="Shared/Patch_HeavyShieldBannerPolicy.cs" />
+    <Compile Include="../il2cpp/Patch_HeavyShieldBlockFx.cs" Link="Shared/Patch_HeavyShieldBlockFx.cs" />
+    <Compile Include="../il2cpp/Patch_HeavyShieldDurabilityMigration.cs" Link="Shared/Patch_HeavyShieldDurabilityMigration.cs" />
+    <Compile Include="../il2cpp/Patch_HeavyShieldGait.cs" Link="Shared/Patch_HeavyShieldGait.cs" />
+    <Compile Include="../il2cpp/Patch_HeavyShieldLeapBash.cs" Link="Shared/Patch_HeavyShieldLeapBash.cs" />
+    <Compile Include="../il2cpp/Patch_HeavyShieldMaintenancePolicy.cs" Link="Shared/Patch_HeavyShieldMaintenancePolicy.cs" />
+    <Compile Include="../il2cpp/Patch_HeavyShieldRebound.cs" Link="Shared/Patch_HeavyShieldRebound.cs" />
+    <Compile Include="../il2cpp/Patch_HeavyShieldRepair.cs" Link="Shared/Patch_HeavyShieldRepair.cs" />
+    <Compile Include="../il2cpp/Patch_HeavyShieldSnapshot.cs" Link="Shared/Patch_HeavyShieldSnapshot.cs" />
+    <Compile Include="../il2cpp/Patch_HeroBannerFormation.cs" Link="Shared/Patch_HeroBannerFormation.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandArtVariant.cs" Link="Shared/Patch_MountIslandArtVariant.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandAvailabilityPolicy.cs" Link="Shared/Patch_MountIslandAvailabilityPolicy.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandCompactLayout.cs" Link="Shared/Patch_MountIslandCompactLayout.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandFilePropsRefresh.cs" Link="Shared/Patch_MountIslandFilePropsRefresh.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandFreshEvidence.cs" Link="Shared/Patch_MountIslandFreshEvidence.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandFreshObserver.cs" Link="Shared/Patch_MountIslandFreshObserver.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandGrantAuthority.cs" Link="Shared/Patch_MountIslandGrantAuthority.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandMapLayout.cs" Link="Shared/Patch_MountIslandMapLayout.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandMarkerRuntime.cs" Link="Shared/Patch_MountIslandMarkerRuntime.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandNativeResult.cs" Link="Shared/Patch_MountIslandNativeResult.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandRequestEntry.cs" Link="Shared/Patch_MountIslandRequestEntry.cs" />
+    <Compile Include="../il2cpp/Patch_MountIslandSplitPolicy.cs" Link="Shared/Patch_MountIslandSplitPolicy.cs" />
+    <Compile Include="../il2cpp/Patch_MusketeerBoardingPolicy.cs" Link="Shared/Patch_MusketeerBoardingPolicy.cs" />
+    <Compile Include="../il2cpp/Patch_MusketeerFormation.cs" Link="Shared/Patch_MusketeerFormation.cs" />
+    <Compile Include="../il2cpp/Patch_MusketeerLegacyCompensation.cs" Link="Shared/Patch_MusketeerLegacyCompensation.cs" />
+    <Compile Include="../il2cpp/Patch_MusketeerLegacyCompensationRuntime.cs" Link="Shared/Patch_MusketeerLegacyCompensationRuntime.cs" />
+    <Compile Include="../il2cpp/Patch_MusketeerNativeSave.cs" Link="Shared/Patch_MusketeerNativeSave.cs" />
+    <Compile Include="../il2cpp/Patch_ShopV2Art.cs" Link="Shared/Patch_ShopV2Art.cs" />
+    <Compile Include="../il2cpp/PixelFxPlayer.cs" Link="Shared/PixelFxPlayer.cs" />
+    <Compile Include="../il2cpp/PopulationCounts.cs" Link="Shared/PopulationCounts.cs" />
+    <Compile Include="../il2cpp/PopulationGrounding.cs" Link="Shared/PopulationGrounding.cs" />
+    <Compile Include="../il2cpp/PopulationHud.cs" Link="Shared/PopulationHud.cs" />
+    <Compile Include="../il2cpp/RolePortraitCache.cs" Link="Shared/RolePortraitCache.cs" />
+    <Compile Include="../il2cpp/RolePortraitLayout.cs" Link="Shared/RolePortraitLayout.cs" />
+    <Compile Include="../il2cpp/RoleScaleCatalog.cs" Link="Shared/RoleScaleCatalog.cs" />
+    <Compile Include="../il2cpp/RoleScalePanel.cs" Link="Shared/RoleScalePanel.cs" />
+    <Compile Include="../il2cpp/RoleScaleRuntime.cs" Link="Shared/RoleScaleRuntime.cs" />
+    <Compile Include="../il2cpp/SamuraiChoreoMotion.cs" Link="Shared/SamuraiChoreoMotion.cs" />
+    <Compile Include="../il2cpp/SamuraiDashDiagnostics.cs" Link="Shared/SamuraiDashDiagnostics.cs" />
+    <Compile Include="../il2cpp/SamuraiDashVisuals.cs" Link="Shared/SamuraiDashVisuals.cs" />
+    <Compile Include="../il2cpp/SamuraiRetreatSpeed.cs" Link="Shared/SamuraiRetreatSpeed.cs" />
+    <Compile Include="../il2cpp/ScatterArrowTint.cs" Link="Shared/ScatterArrowTint.cs" />
+    <Compile Include="../il2cpp/ShopCleanupQueue.cs" Link="Shared/ShopCleanupQueue.cs" />
+    <Compile Include="../il2cpp/SiegeAmmoCounts.cs" Link="Shared/SiegeAmmoCounts.cs" />
+    <Compile Include="../il2cpp/SquadFollowGuard.cs" Link="Shared/SquadFollowGuard.cs" />
+    <Compile Include="../il2cpp/SquadRosterSnapshot.cs" Link="Shared/SquadRosterSnapshot.cs" />
+    <Compile Include="../il2cpp/TaxCollectionRules.cs" Link="Shared/TaxCollectionRules.cs" />
+    <Compile Include="../il2cpp/ToolAssignmentPolicy.cs" Link="Shared/ToolAssignmentPolicy.cs" />
+    <Compile Include="../il2cpp/WorkerSpeedCombatPolicy.cs" Link="Shared/WorkerSpeedCombatPolicy.cs" />
   </ItemGroup>
 
   <Target Name="ValidateMonoReferences" BeforeTargets="ResolveAssemblyReferences;CoreCompile">

@@ -1033,7 +1033,9 @@ internal static class PatchRoles_MedievalNorsePowers
 /// </summary>
 public class KnightWindArcBehaviour : MonoBehaviour
 {
+#if IL2CPP
     public KnightWindArcBehaviour(IntPtr ptr) : base(ptr) { }
+#endif
 
     internal LineRenderer Renderer;
     internal PatchRoles_MedievalNorsePowers.KnightPowerState State;
@@ -1157,9 +1159,17 @@ public static class Knight_OnAnimSlash_MedievalNorsePowers_Patch
 
 /// <summary>玩家操控释放后收敛：自身钱包目标值在 ReleaseControl 后立即对齐
 ///（操控期间写入也只落自身钱包，见 ApplyWalletBoost）。</summary>
+#if MONO
+[HarmonyPatch]
+#else
 [HarmonyPatch(typeof(Knight), "IUnitControllable_ReleaseControl")]
+#endif
 public static class Knight_ReleaseControl_MedievalNorsePowers_Patch
 {
+#if MONO
+    private static System.Reflection.MethodBase TargetMethod()
+        => MonoStateMachineHelper.ResolveExplicitInterfaceMethod(typeof(Knight), typeof(IUnitControllable), "ReleaseControl");
+#endif
     [HarmonyPostfix]
     private static void Postfix(Knight __instance)
     {
@@ -1171,9 +1181,17 @@ public static class Knight_ReleaseControl_MedievalNorsePowers_Patch
 
 /// <summary>存档恢复后自身钱包重算：Wallet.Persistent_IBehaviour.ApplyData postfix
 ///（签名 (Il2CppSystem.Object)；原生直写币数无 clamp，绝不改币数）。</summary>
+#if MONO
+[HarmonyPatch]
+#else
 [HarmonyPatch(typeof(Wallet), "Persistent_IBehaviour_ApplyData")]
+#endif
 public static class Wallet_ApplyData_MedievalNorsePowers_Patch
 {
+#if MONO
+    private static System.Reflection.MethodBase TargetMethod()
+        => MonoStateMachineHelper.ResolveExplicitInterfaceMethod(typeof(Wallet), typeof(Persistent.IBehaviour), "ApplyData");
+#endif
     [HarmonyPostfix]
     private static void Postfix(Wallet __instance)
     {

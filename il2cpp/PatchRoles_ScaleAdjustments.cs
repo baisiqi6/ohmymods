@@ -40,12 +40,27 @@ public static class NinjaStyleScale_Patch
         Apply(__instance, __instance._animator.GetBool(Ninja.APIsFisher));
     }
 
+#if MONO
+    [HarmonyPatch]
+    private static class NinjaApplyDataPatch
+    {
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveExplicitInterfaceMethod(typeof(Ninja), typeof(Persistent.IBehaviour), "ApplyData");
+
+        [HarmonyPostfix]
+        private static void ApplyData_Postfix(Ninja __instance)
+        {
+            if (__instance != null) Apply(__instance, __instance._isFisher);
+        }
+    }
+#else
     [HarmonyPatch(typeof(Ninja), nameof(Ninja.Persistent_IBehaviour_ApplyData))]
     [HarmonyPostfix]
     private static void ApplyData_Postfix(Ninja __instance)
     {
         if (__instance != null) Apply(__instance, __instance._isFisher);
     }
+#endif
 
     [HarmonyPatch(typeof(Ninja), nameof(Ninja.DeserializeFromData))]
     [HarmonyPostfix]

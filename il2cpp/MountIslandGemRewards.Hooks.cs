@@ -1,6 +1,14 @@
 using System;
 using HarmonyLib;
 
+#if MONO
+using SpillRoutine = System.Collections.IEnumerator;
+#elif ANDROID && IL2CPP
+using SpillRoutine = Il2Cpp.Chest._SpillCurrency_d__26;
+#else
+using SpillRoutine = Chest._SpillCurrency_d__26;
+#endif
+
 namespace KingdomEnhancedMod;
 
 internal static partial class MountIslandGemRewards
@@ -38,10 +46,18 @@ internal static partial class MountIslandGemRewards
     }
     // Current Mac240 native body 0xae02bc and Win243 0x18099b3d0 are long unique MoveNext bodies.
     // Player OnTriggerStay2D inlines the factory; never rely on a SpillCurrency factory hook.
+#if MONO
+    [HarmonyPatch]
+#else
     [HarmonyPatch(typeof(Chest._SpillCurrency_d__26), nameof(Chest._SpillCurrency_d__26.MoveNext))]
+#endif
     private static class SpillPatch
     {
-        [HarmonyPrefix] private static void Prefix(Chest._SpillCurrency_d__26 __instance, out SpillCall __state)
+#if MONO
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Chest), "SpillCurrency");
+#endif
+        [HarmonyPrefix] private static void Prefix(SpillRoutine __instance, out SpillCall __state)
             => __state = BeginSpill(__instance);
         [HarmonyPostfix] private static void Postfix(SpillCall __state, ref bool __result, bool __runOriginal)
         { if (__runOriginal) EndSpill(__state, ref __result); }

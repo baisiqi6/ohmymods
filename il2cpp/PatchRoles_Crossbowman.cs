@@ -1173,7 +1173,9 @@ public static class PatchRoles_Crossbowman
 /// <summary>Local pooled visual lifecycle; attached only to our reskinned arrow clone.</summary>
 public sealed class CrossbowBoltScaleLifecycle : MonoBehaviour
 {
+#if IL2CPP
     public CrossbowBoltScaleLifecycle(IntPtr pointer) : base(pointer) { }
+#endif
 
     private void OnEnable()
     {

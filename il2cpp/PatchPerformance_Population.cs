@@ -133,7 +133,9 @@ public sealed class PopulationPerformanceCoordinator : MonoBehaviour
     private static bool _faultLogged;
     private static bool _spawnFailureLogged;
 
+#if IL2CPP
     public PopulationPerformanceCoordinator(IntPtr ptr) : base(ptr) { }
+#endif
 
     internal static void CaptureProfile(BeggarCamp camp)
     {

@@ -111,7 +111,11 @@ internal sealed class MusketeerArchive
     }
 
     internal static bool HashValid(string value) => value != null && value.Length == 64 && value.All(Uri.IsHexDigit);
+#if NETSTANDARD2_1
+    internal static string Hash(string text, string scope) => MonoBclCompat.ToHexString(MonoBclCompat.HashSha256(Encoding.UTF8.GetBytes(scope + "\n" + text))).ToLowerInvariant();
+#else
     internal static string Hash(string text, string scope) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope + "\n" + text))).ToLowerInvariant();
+#endif
     internal static bool HashKindValid(int kind) => kind == HashKindFingerprint;
 
     // Clock-independent island fingerprint (same v2 principle as the hero archive): the native

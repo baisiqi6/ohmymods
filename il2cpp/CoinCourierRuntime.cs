@@ -10,6 +10,12 @@ using ConfigFloatEntry = BepInEx.Configuration.ConfigEntry<float>;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
+#if MONO
+using BankTransactions = KingdomEnhancedMod.MonoBankTransactions;
+#else
+using BankTransactions = KingdomEnhancedMod.PatchEconomy_Banker;
+#endif
+
 namespace KingdomEnhancedMod;
 
 /// <summary>
@@ -844,7 +850,7 @@ internal static class CoinCourierRuntime
             {
                 Banker banker = CurrentBanker(kingdom);
                 if (banker != null
-                    && (!PatchEconomy_Banker.TryReadCourierStash(banker, out int coins) || coins > 0))
+                    && (!BankTransactions.TryReadCourierStash(banker, out int coins) || coins > 0))
                 {
                     if (AtHome()) EnterCollect();
                     else BeginLeisureReturn();

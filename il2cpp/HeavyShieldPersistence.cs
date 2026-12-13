@@ -469,7 +469,11 @@ internal static class HeavyShieldPersistence
                 { Freeze(s, recoverableCapture: true); return; } // missing paid row: preserve old record and quota
                 int count = 0;
                 foreach (var row in island.objects)
+#if MONO
+                    if (row.uniqueID == id) count++;
+#else
                     if (row != null && row.uniqueID == id) count++;
+#endif
                 if (count != 1) { Freeze(s, recoverableCapture: true); return; }
             }
             string raw = IslandSaveJsonScope.GetOrSerialize(island.Pointer, () => JsonUtility.ToJson(island, false));
@@ -566,7 +570,11 @@ internal static class HeavyShieldPersistence
                 foreach (var claim in saved.Claims)
                     if (!string.IsNullOrEmpty(claim.NativeId)) wanted.Add(claim.NativeId);
                 foreach (var row in exactIsland.objects)
+#if MONO
+                    if (wanted.Contains(row.uniqueID))
+#else
                     if (row != null && wanted.Contains(row.uniqueID))
+#endif
                     {
                         if (!scope.FrozenRows.TryAdd(row.uniqueID, row.Pointer)) scope.Conflict = true;
                     }
@@ -1205,7 +1213,11 @@ internal static class HeavyShieldPersistence
         if (entries == null) return false;
         int count = 0;
         foreach (var entry in entries)
+#if MONO
+            if (entry.key == HeavyShieldSaveSchema.Key)
+#else
             if (entry != null && entry.key == HeavyShieldSaveSchema.Key)
+#endif
             {
                 if (++count != 1 || entry.val != raw) return false;
             }
@@ -1382,7 +1394,11 @@ internal static class HeavyShieldPersistence
     // Captures row existence, every row field and campaign-level entitlements.
     // Commit compares a fresh digest before cloning; no raw document is retained.
     private static string CopiesDigest(HeavyShieldSavedCampaign[] copies)
+#if NETSTANDARD2_1
+        => MonoBclCompat.ToHexString(MonoBclCompat.HashSha256(Encoding.UTF8.GetBytes(
+#else
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+#endif
             JsonSerializer.Serialize(copies)))).ToLowerInvariant();
 
     // Load prefix: freeze the candidate; write nothing here. Once the unpaid proof

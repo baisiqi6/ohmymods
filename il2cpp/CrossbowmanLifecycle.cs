@@ -1021,9 +1021,11 @@ internal static class CrossbowmanLifecycle
 /// </summary>
 public sealed class CrossbowmanMarker : MonoBehaviour
 {
+#if IL2CPP
     public CrossbowmanMarker(IntPtr pointer) : base(pointer)
     {
     }
+#endif
 
     /// <summary>本 life 的模组选择（捡弓第 4 个/读档重算写入；池新 life、清污、配置关清除）。</summary>
     internal bool Selected;

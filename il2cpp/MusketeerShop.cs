@@ -449,7 +449,11 @@ internal static partial class MusketeerShop
         _payable.glowOnSelect = false;
         _payable.needsNewNetId = false;
         _started = (Il2CppSystem.Action<Player>)OnTransactionStarted;
+#if MONO
+        _payable.OnTransactionStartedCallback += _started;
+#else
         _payable.add_OnTransactionStartedCallback(_started);
+#endif
         // The component's real interface dispatch is checked before making it selectable.
         var ownerInterface = _owner.Cast<IPayableComponentOwner>();
         _createStage = "owner-callback-preflight";
@@ -613,7 +617,11 @@ internal static partial class MusketeerShop
             {
                 _payable.forceBlockPayment = true;
                 CancelPendingTransactions();
+#if MONO
+                if (_started != null) _payable.OnTransactionStartedCallback -= _started;
+#else
                 if (_started != null) _payable.remove_OnTransactionStartedCallback(_started);
+#endif
             }
             Payment.Clear();
             if (reason == "territory-contracted")
@@ -1364,10 +1372,16 @@ internal static partial class MusketeerShop
     }
 }
 
+#if MONO
+internal sealed class MusketeerShopOwner : MonoBehaviour, IPayableComponentOwner
+#else
 internal sealed class MusketeerShopOwner : MonoBehaviour
+#endif
 {
     private Il2CppSystem.Action<Player> _onPay;
+#if IL2CPP
     public MusketeerShopOwner(IntPtr pointer) : base(pointer) { }
+#endif
     [HideFromIl2Cpp] internal void Initialize() { _onPay = (Il2CppSystem.Action<Player>)MusketeerShop.OnPay; }
     public Il2CppSystem.Action<Player> OnPay => _onPay;
     public bool CanPay(Player player) => MusketeerShop.CanPlayerPurchase(player);
@@ -1377,10 +1391,18 @@ internal sealed class MusketeerShopOwner : MonoBehaviour
     // so both the invoker and direct trampoline pass it unchanged. Do not read an out value
     // and never use a pointer-sized store for this 32-bit enum. The native interface wrapper
     // above remains unchanged and verifies the complete roundtrip before any payment.
+#if MONO
+    public bool IsLocked(Player player, out LockIndicator.LockReason reason)
+    {
+        reason = LockIndicator.LockReason.NotLocked;
+        return false;
+    }
+#else
     public bool IsLocked(Player player, IntPtr reason)
     {
         return HeroShopOwnerInterop.WriteUnlocked(reason, (int)LockIndicator.LockReason.NotLocked);
     }
+#endif
     public void OnDisable() { MusketeerShop.Clear("owner-disabled"); }
 }
 #endif

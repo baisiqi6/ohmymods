@@ -2,6 +2,14 @@
 using System;
 using UnityEngine;
 
+#if MONO
+using HermesRoutine = System.Object;
+#elif ANDROID && IL2CPP
+using HermesRoutine = Il2Cpp.HermesStaff._StartAbilityRoutine_d__17;
+#else
+using HermesRoutine = HermesStaff._StartAbilityRoutine_d__17;
+#endif
+
 namespace KingdomEnhancedMod;
 
 /// <summary>Android call-boundary parameters; all other staff profiles stay native.</summary>
@@ -29,15 +37,23 @@ public static class PatchDivine_HermesStaff
         }
     }
 
-    internal static void RoutinePrefix(HermesStaff._StartAbilityRoutine_d__17 __instance, out Borrow __state)
+    internal static void RoutinePrefix(HermesRoutine __instance, out Borrow __state)
     {
         __state = null;
         // This pure configuration gate precedes every native or Unity access.
         if (!AndroidDivineParametersScope.IsEnabled()) return;
         try
         {
+#if MONO
+            if (__instance == null || MonoStateMachineHelper.GetField<int>(__instance, "<>1__state") != 0) return;
+#else
             if (__instance == null || __instance.__1__state != 0) return;
+#endif
+#if MONO
+            var staff = MonoStateMachineHelper.GetField<HermesStaff>(__instance, "<>4__this");
+#else
             var staff = __instance.__4__this;
+#endif
             if (!AndroidDivineParametersScope.IsCurrentAuthority(staff)) return;
             int original = staff._maximumConvertedTrolls;
             if (original == EffectiveMaxConvertedTrolls) return;

@@ -3,6 +3,18 @@ using System.Collections.Generic;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
+#if !MONO
+using Il2CppObjectBase = Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase;
+#endif
+
+#if MONO
+using LoadRoutine = System.Object;
+#elif ANDROID && IL2CPP
+using LoadRoutine = Il2Cpp.IslandSaveData.__TryLoad_d__54;
+#else
+using LoadRoutine = IslandSaveData.__TryLoad_d__54;
+#endif
+
 namespace KingdomEnhancedMod
 {
     /// <summary>
@@ -102,7 +114,7 @@ namespace KingdomEnhancedMod
         /// prefix：唯一入口判定。PC0 初始化 seal；PC1 在同一 generation 首次进入时续用，restart/其他
         /// 则重读前像封印新代次；PC2 只 resume，绝不补 seal；closed/首见 PC2 拒绝。
         /// </summary>
-        internal static bool OnLoadStart(IslandSaveData.__TryLoad_d__54 instance, long prefixGeneration,
+        internal static bool OnLoadStart(LoadRoutine instance, long prefixGeneration,
             out long issuedGeneration, out string detail)
         {
             issuedGeneration = -1;
@@ -240,21 +252,37 @@ namespace KingdomEnhancedMod
         /// 构造入口策略输入：请求字段/指针读失败 → false（本 attempt Unfenced）；envelope 状态与
         /// 同 routine/同请求都由 live gate 精确比较，不使用上一轮的猜测值。
         /// </summary>
-        private static bool TryReadEntryInput(IslandSaveData.__TryLoad_d__54 instance,
+        private static bool TryReadEntryInput(LoadRoutine instance,
             out MountIslandRequestEntryInput input, out string detail)
         {
             input = default;
             detail = "entry unreadable";
             try
             {
+#if MONO
+                input.PreState = MonoStateMachineHelper.GetField<int>(instance, "<>1__state");
+#else
                 input.PreState = instance.__1__state;
+#endif
                 input.EnvelopeState = Gate.State;
                 bool sealedNow = Gate.EnvelopeSealed;
                 input.SameRoutine = sealedNow && Gate.Envelope.RoutinePointer == PointerOf(instance);
                 input.SameRequest = input.SameRoutine
+#if MONO
+                    && Gate.Envelope.RequestCampaignIndex == MonoStateMachineHelper.GetField<int>(instance, "campaignIndex")
+#else
                     && Gate.Envelope.RequestCampaignIndex == instance.campaignIndex
+#endif
+#if MONO
+                    && Gate.Envelope.RequestChallengeId == MonoStateMachineHelper.GetField<int>(instance, "challengeId")
+#else
                     && Gate.Envelope.RequestChallengeId == instance.challengeId
+#endif
+#if MONO
+                    && Gate.Envelope.RequestLand == MonoStateMachineHelper.GetField<int>(instance, "land");
+#else
                     && Gate.Envelope.RequestLand == instance.land;
+#endif
                 detail = "ok";
                 return true;
             }
@@ -269,7 +297,7 @@ namespace KingdomEnhancedMod
         /// 构造一次 attempt 的 route fence（统一撤销策略；Observer 各 prefix/finalizer/error 入口共用）。
         /// instance/请求字段读取失败 → Unfenced（禁撤）；prefix 之后已发生新 seal/撤销 → Stale（禁撤）。
         /// </summary>
-        private static MountIslandRouteFence EvaluateAttempt(IslandSaveData.__TryLoad_d__54 instance,
+        private static MountIslandRouteFence EvaluateAttempt(LoadRoutine instance,
             bool snapshotOk, long prefixGeneration)
         {
             try
@@ -281,9 +309,21 @@ namespace KingdomEnhancedMod
                     sealedNow, envelope.RoutinePointer,
                     envelope.RequestCampaignIndex, envelope.RequestChallengeId, envelope.RequestLand,
                     attemptSnapshotOk: snapshotOk, attemptRoutine: PointerOf(instance),
+#if MONO
+                    attemptCampaignIndex: MonoStateMachineHelper.GetField<int>(instance, "campaignIndex"),
+#else
                     attemptCampaignIndex: instance.campaignIndex,
+#endif
+#if MONO
+                    attemptChallengeId: MonoStateMachineHelper.GetField<int>(instance, "challengeId"),
+#else
                     attemptChallengeId: instance.challengeId,
+#endif
+#if MONO
+                    attemptLand: MonoStateMachineHelper.GetField<int>(instance, "land"),
+#else
                     attemptLand: instance.land,
+#endif
                     attemptGeneration: prefixGeneration, liveGeneration: Gate.Generation);
             }
             catch (Exception)
@@ -293,7 +333,7 @@ namespace KingdomEnhancedMod
         }
 
         /// <summary>finalizer 唯一完成点（无外层异常）：先 advance 判定，再按分支处理。</summary>
-        internal static void OnFinalized(IslandSaveData.__TryLoad_d__54 instance, MoveNextObservation observation)
+        internal static void OnFinalized(LoadRoutine instance, MoveNextObservation observation)
         {
             try
             {
@@ -308,7 +348,11 @@ namespace KingdomEnhancedMod
                 bool postOk;
                 try
                 {
+#if MONO
+                    postState = MonoStateMachineHelper.GetField<int>(instance, "<>1__state");
+#else
                     postState = instance.__1__state;
+#endif
                     postOk = true;
                 }
                 catch (Exception)
@@ -327,9 +371,21 @@ namespace KingdomEnhancedMod
                         MountIslandRequestEnvelope envelope = Gate.Envelope;
                         sameRoutine = envelope.RoutinePointer == PointerOf(instance);
                         if (sameRoutine)
+#if MONO
+                            sameRequest = envelope.RequestCampaignIndex == MonoStateMachineHelper.GetField<int>(instance, "campaignIndex")
+#else
                             sameRequest = envelope.RequestCampaignIndex == instance.campaignIndex
+#endif
+#if MONO
+                                && envelope.RequestChallengeId == MonoStateMachineHelper.GetField<int>(instance, "challengeId")
+#else
                                 && envelope.RequestChallengeId == instance.challengeId
+#endif
+#if MONO
+                                && envelope.RequestLand == MonoStateMachineHelper.GetField<int>(instance, "land");
+#else
                                 && envelope.RequestLand == instance.land;
+#endif
                     }
                     catch (Exception)
                     {
@@ -403,7 +459,7 @@ namespace KingdomEnhancedMod
             }
         }
 
-        private static void CompleteTerminal(IslandSaveData.__TryLoad_d__54 instance, MoveNextObservation observation,
+        private static void CompleteTerminal(LoadRoutine instance, MoveNextObservation observation,
             MountIslandAdvanceOutcome outcome, MountIslandRouteFence fence)
         {
             // 非当前 Started envelope：连 flags 都不读（已完成/已转交/已关闭请求的候选保持不动）。
@@ -542,7 +598,7 @@ namespace KingdomEnhancedMod
         /// terminal 分支统一撤销：按本 attempt 的 issued generation 与当前 live 代次评估 route fence
         /// （foreign/stale/unfenced 一律 no-op；own-current negative/success 撤本自己，不产生 fresh）。
         /// </summary>
-        private static void RevokeTerminalScope(IslandSaveData.__TryLoad_d__54 instance, MoveNextObservation observation)
+        private static void RevokeTerminalScope(LoadRoutine instance, MoveNextObservation observation)
         {
             MountIslandRouteFence fence = EvaluateAttempt(instance,
                 snapshotOk: observation != null && observation.SnapshotReadOk,
@@ -551,7 +607,7 @@ namespace KingdomEnhancedMod
             if (MountIslandAdapterRouteFence.CanRevoke(fence)) EntryTracker.Clear();
         }
 
-internal static void OnAborted(IslandSaveData.__TryLoad_d__54 instance, MoveNextObservation observation, Exception exception)
+internal static void OnAborted(LoadRoutine instance, MoveNextObservation observation, Exception exception)
         {
             MountIslandRouteFence fence = EvaluateAttempt(instance,
                 snapshotOk: observation != null && observation.SnapshotReadOk,
@@ -912,16 +968,28 @@ internal static void OnAborted(IslandSaveData.__TryLoad_d__54 instance, MoveNext
         }
 
         /// <summary>completion 用：读实例请求 immutable + owner + **live Gate.Generation** 组成 stamp。</summary>
-        private static bool TryReadInstanceStamp(IslandSaveData.__TryLoad_d__54 instance,
+        private static bool TryReadInstanceStamp(LoadRoutine instance,
             out MountIslandObservationStamp stamp, out string reason)
         {
             stamp = default;
             reason = "instance stamp unreadable";
             try
             {
+#if MONO
+                int campaignIndex = MonoStateMachineHelper.GetField<int>(instance, "campaignIndex");
+#else
                 int campaignIndex = instance.campaignIndex;
+#endif
+#if MONO
+                int challengeId = MonoStateMachineHelper.GetField<int>(instance, "challengeId");
+#else
                 int challengeId = instance.challengeId;
+#endif
+#if MONO
+                int land = MonoStateMachineHelper.GetField<int>(instance, "land");
+#else
                 int land = instance.land;
+#endif
                 if (!TryReadOwnerIdentitySingle(land, out MountIslandOwnerIdentity owner)) return false;
                 stamp = NewOwnerStamp(owner, PointerOf(instance), campaignIndex, challengeId, land, Gate.Generation);
                 reason = "ok";
@@ -933,7 +1001,7 @@ internal static void OnAborted(IslandSaveData.__TryLoad_d__54 instance, MoveNext
             }
         }
 
-        private static bool TryBuildEnvelope(IslandSaveData.__TryLoad_d__54 instance,
+        private static bool TryBuildEnvelope(LoadRoutine instance,
             out MountIslandRequestEnvelope envelope, out string detail, out bool outOfExtensionScope)
         {
             envelope = default;
@@ -943,9 +1011,21 @@ internal static void OnAborted(IslandSaveData.__TryLoad_d__54 instance, MoveNext
             MountIslandDeparturePreimage departure = Departures.TakePending();
             try
             {
+#if MONO
+                int campaignIndex = MonoStateMachineHelper.GetField<int>(instance, "campaignIndex");
+#else
                 int campaignIndex = instance.campaignIndex;
+#endif
+#if MONO
+                int challengeId = MonoStateMachineHelper.GetField<int>(instance, "challengeId");
+#else
                 int challengeId = instance.challengeId;
+#endif
+#if MONO
+                int land = MonoStateMachineHelper.GetField<int>(instance, "land");
+#else
                 int land = instance.land;
+#endif
                 if (challengeId != 0) { detail = "challenge != 0"; outOfExtensionScope = true; return false; }
                 if (!MountIslandSplitPolicy.IsExtensionLand(land)) { detail = "not extension land " + land; outOfExtensionScope = true; return false; }
                 GlobalSaveData global = GlobalSaveData.loaded;
@@ -1025,7 +1105,11 @@ internal static void OnAborted(IslandSaveData.__TryLoad_d__54 instance, MoveNext
 
                 CampaignSaveData.ReignInfo reign = current.currentReign;
                 Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData =
+#if MONO
+                    reign.landData;
+#else
                     reign != null ? reign.landData : null;
+#endif
                 Il2CppSystem.Collections.Generic.List<IslandSaveData> islands = current._islands;
                 BiomeHolder holder = BiomeHolder.Inst;
 
@@ -1068,7 +1152,9 @@ internal static void OnAborted(IslandSaveData.__TryLoad_d__54 instance, MoveNext
                 Il2CppSystem.Collections.Generic.List<int> visited = campaign.visitedIslands;
                 if (visited == null) return false;
                 CampaignSaveData.ReignInfo reign = campaign.currentReign;
+#if !MONO
                 if (reign == null) return false;
+#endif
                 Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData = reign.landData;
                 if (landData == null) return false;
 
@@ -1104,7 +1190,9 @@ internal static void OnAborted(IslandSaveData.__TryLoad_d__54 instance, MoveNext
                 if (land < landDataCount)
                 {
                     CampaignSaveData.LandMapData entry = landData[land];
+#if !MONO
                     if (entry != null)
+#endif
                     {
                         double mapDays = entry.lastPlayedTimeDays;
                         observedMapDays = mapDays;
@@ -1155,7 +1243,7 @@ internal static void OnAborted(IslandSaveData.__TryLoad_d__54 instance, MoveNext
             return double.IsNaN(value) || double.IsInfinity(value) || value < 0d;
         }
 
-        private static ulong PointerOf(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase value)
+        private static ulong PointerOf(Il2CppObjectBase value)
         {
             try { return value != null ? (ulong)value.Pointer.ToInt64() : 0UL; }
             catch (Exception) { return 0UL; }
@@ -1217,21 +1305,45 @@ internal static void OnAborted(IslandSaveData.__TryLoad_d__54 instance, MoveNext
     /// alias/owner/桥接核验）通过后**才可加入注册；本文件不注册、不写安装。静态依据：token 0x06003abd /
     /// ARM 0x892aec / 3284 bytes / LC 下一界 0x8937c0（native-capacity-audit/tryload54-exact.json）。
     /// </summary>
+#if MONO
+    [HarmonyPatch]
+#else
     [HarmonyPatch(typeof(IslandSaveData.__TryLoad_d__54), "MoveNext")]
+#endif
     internal static class Patch_MountIslandFreshObserver
     {
+#if MONO
+        private static System.Reflection.MethodBase TargetMethod()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(IslandSaveData), "_TryLoad");
+#endif
         [HarmonyPrefix]
-        private static void Prefix(IslandSaveData.__TryLoad_d__54 __instance, bool __runOriginal, out MoveNextObservation __state)
+        private static void Prefix(LoadRoutine __instance, bool __runOriginal, out MoveNextObservation __state)
         {
             var observation = new MoveNextObservation();
             __state = observation;
             try
             {
                 if (__instance == null) return;
+#if MONO
+                observation.PreState = MonoStateMachineHelper.GetField<int>(__instance, "<>1__state");
+#else
                 observation.PreState = __instance.__1__state;
+#endif
+#if MONO
+                observation.RequestCampaignIndex = MonoStateMachineHelper.GetField<int>(__instance, "campaignIndex");
+#else
                 observation.RequestCampaignIndex = __instance.campaignIndex;
+#endif
+#if MONO
+                observation.RequestChallengeId = MonoStateMachineHelper.GetField<int>(__instance, "challengeId");
+#else
                 observation.RequestChallengeId = __instance.challengeId;
+#endif
+#if MONO
+                observation.RequestLand = MonoStateMachineHelper.GetField<int>(__instance, "land");
+#else
                 observation.RequestLand = __instance.land;
+#endif
                 observation.RunOriginal = __runOriginal;
                 observation.SnapshotReadOk = true;
                 long preGeneration = MountIslandFreshObservation.Gate.Generation;
@@ -1263,7 +1375,7 @@ internal static void OnAborted(IslandSaveData.__TryLoad_d__54 instance, MoveNext
         }
 
         [HarmonyFinalizer]
-        private static Exception Finalizer(Exception __exception, IslandSaveData.__TryLoad_d__54 __instance, MoveNextObservation __state)
+        private static Exception Finalizer(Exception __exception, LoadRoutine __instance, MoveNextObservation __state)
         {
             try
             {

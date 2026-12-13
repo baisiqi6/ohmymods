@@ -256,6 +256,11 @@ internal static class MusketeerBoardingPolicy
         new[] { typeof(Embarkable), typeof(int) })]
     private static class TargetPatch
     {
+#if MONO
+        [HarmonyPrepare]
+        private static bool Prepare()
+            => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Knight), "EmbarkArchers", "_EmbarkArchers") != null;
+#endif
         [HarmonyPrefix]
         private static bool Before(Embarkee __instance, Embarkable __0)
             => AllowSetEmbarkableTarget(__instance, __0);

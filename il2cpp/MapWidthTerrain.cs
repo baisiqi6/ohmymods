@@ -163,7 +163,9 @@ internal static class MapWidthScope
         if (frame == null || !frame.Active || frame.Consumed) return;
         frame.Consumed = true;
 #if !ANDROID
+#if !MONO
         if (PalaceCourtArea.SuppressGeneralMapWidth(layout)) return;
+#endif
 #endif
         try
         {
@@ -463,7 +465,11 @@ internal static class MapWidthScope
         {
             Component component = components[i];
             if (component == null) return TerrainObjectKind.None;
+#if MONO
+            string className = component.GetType().Name;
+#else
             string className = IL2CPP.il2cpp_class_get_name_(component.ObjectClass);
+#endif
             names[i] = className;
             if (string.Equals(className, PersistentName, StringComparison.Ordinal))
             {

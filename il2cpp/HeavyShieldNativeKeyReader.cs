@@ -1,3 +1,33 @@
+#if MONO
+using System;
+using System.Collections.Generic;
+
+namespace KingdomEnhancedMod;
+
+internal static class HeavyShieldNativeKeyReader
+{
+    private static int _mainThreadId;
+
+    internal static void BindMainThread() => _mainThreadId = Environment.CurrentManagedThreadId;
+
+    internal static bool TryRead(Dictionary<string, string> contents, out string value)
+    {
+        value = null;
+        return _mainThreadId == Environment.CurrentManagedThreadId
+            && contents != null && contents.TryGetValue(HeavyShieldSaveSchema.Key, out value);
+    }
+
+    internal static bool EqualsCurrent(Dictionary<string, string> contents, string expectedRaw)
+        => expectedRaw != null && TryRead(contents, out string value)
+            && string.Equals(value, expectedRaw, StringComparison.Ordinal);
+
+    internal static void ReleaseNativeResources()
+    {
+        if (_mainThreadId == Environment.CurrentManagedThreadId)
+            _mainThreadId = 0;
+    }
+}
+#else
 using System;
 using System.Reflection;
 using Il2CppInterop.Runtime;
@@ -516,4 +546,5 @@ internal sealed class Il2CppNativeKeyAdapter : INativeKeyAdapter
         }
     }
 }
+#endif
 #endif

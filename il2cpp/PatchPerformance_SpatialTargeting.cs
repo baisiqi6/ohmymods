@@ -13,6 +13,7 @@ namespace KingdomEnhancedMod;
 
 internal static class Spatial1DIndex
 {
+
     internal readonly struct Entry<T>
     {
         internal readonly float X;
@@ -115,6 +116,15 @@ internal static class Spatial1DIndex
 
 internal static class PatchPerformance_SpatialTargeting
 {
+    private static int ReadListVersion<T>(Il2CppSystem.Collections.Generic.List<T> list)
+    {
+#if MONO
+        return MonoListVersion<T>.Read(list);
+#else
+        return list._version;
+#endif
+    }
+
     private static int _activePassDepth;
     private static bool _usedChannel;
     private static bool _logged;
@@ -185,7 +195,7 @@ internal static class PatchPerformance_SpatialTargeting
 #endif
 
         private static ListState Read(Il2CppSystem.Collections.Generic.List<T> list) =>
-            new(list.Pointer, list._version, ListCount(list));
+            new(list.Pointer, ReadListVersion(list), ListCount(list));
 
         private bool IsValidFor(Il2CppObjectBase owner, ListState list) =>
             _valid && _ownerPointer == owner.Pointer && _listPointer == list.Pointer
@@ -204,7 +214,7 @@ internal static class PatchPerformance_SpatialTargeting
             if (ReferenceEquals(list, null)) return false;
             int count = ListCount(list);
             if (count < MinIndexedCount) return false;
-            ListState snapshot = new(list.Pointer, list._version, count);
+            ListState snapshot = new(list.Pointer, ReadListVersion(list), count);
             if (!IsValidFor(owner, snapshot))
             {
                 if (_listPointer != IntPtr.Zero)
@@ -285,7 +295,7 @@ internal static class PatchPerformance_SpatialTargeting
                 return;
             }
 
-            int version = list._version, count = ListCount(list);
+            int version = ReadListVersion(list), count = ListCount(list);
             if (!add && version == before.Version && count == before.Count) return;
             if (version != unchecked(before.Version + 1) || count != before.Count + (add ? 1 : -1))
             {
@@ -376,7 +386,7 @@ internal static class PatchPerformance_SpatialTargeting
             if (!ReferenceEquals(list, null) && _preInjectListPointer == list.Pointer)
             {
                 int added = DamageableListCount(list) - _baseCountBeforeInject;
-                if (added > 0 && list._version == unchecked(_versionBeforeInject + added))
+                if (added > 0 && ReadListVersion(list) == unchecked(_versionBeforeInject + added))
                     limit = _baseCountBeforeInject;
             }
             _baseCountBeforeInject = int.MaxValue;
@@ -399,7 +409,7 @@ internal static class PatchPerformance_SpatialTargeting
                 if (!ReferenceEquals(list, null))
                 {
                     _baseCountBeforeInject = DamageableListCount(list);
-                    _versionBeforeInject = list._version;
+                    _versionBeforeInject = ReadListVersion(list);
                     _preInjectListPointer = list.Pointer;
                 }
             }

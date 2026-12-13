@@ -48,9 +48,11 @@ internal struct CombatTargetToken
 /// </summary>
 public sealed class CombatTargetLifeMarker : MonoBehaviour
 {
+#if IL2CPP
     public CombatTargetLifeMarker(IntPtr pointer) : base(pointer)
     {
     }
+#endif
 
     /// <summary>本 life 的全局序号；0 = 尚未取号（刚添加未激活 / 已停用未再启用）。</summary>
     internal long Life;
