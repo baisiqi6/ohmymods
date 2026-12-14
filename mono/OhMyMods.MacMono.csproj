@@ -5,7 +5,7 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>KingdomEnhancedMod</AssemblyName>
     <RootNamespace>KingdomEnhancedMod</RootNamespace>
-    <Version>11.7.0</Version>
+    <Version>11.8.0</Version>
     <LangVersion>14.0</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
