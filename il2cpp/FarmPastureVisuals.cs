@@ -1,0 +1,445 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace KingdomEnhancedMod;
+
+internal static class FarmPastureVisuals
+{
+    private const float PixelsPerUnit = 32f;
+    private static readonly Atlas Sign = new Atlas("Sign", 4, 1, 48, 48, 0f);
+    private static readonly Atlas Pen = new Atlas("Pen", 3, 3, 224, 56, 0f);
+    private static readonly Atlas Keeper = new Atlas("Caretaker", 8, 6, 40, 40, 0f);
+    private static readonly Atlas Pond = new Atlas("Pond", 8, 4, 32, 24, 0.5f);
+    private static readonly List<Material> RecoloredMaterials = new List<Material>();
+    private static AnimalTemplate[] _animals;
+    private static Material _groundMaterial;
+    private static Water _water;
+    private static Renderer _waterRenderer;
+    private static bool _searchedWater;
+    private static readonly int Speed = Animator.StringToHash("Speed");
+
+    private sealed class Atlas
+    {
+        private readonly string _resource;
+        private readonly int _columns, _rows, _width, _height;
+        private readonly float _pivotY;
+        private Texture2D _texture;
+        private Sprite[] _frames;
+
+        internal Atlas(string name, int columns, int rows, int width, int height, float pivotY)
+        {
+            _resource = "KingdomEnhancedMod.FarmPasture" + name + "Atlas.png";
+            _columns = columns;
+            _rows = rows;
+            _width = width;
+            _height = height;
+            _pivotY = pivotY;
+        }
+
+        internal Sprite this[int index] => _frames[index];
+
+        internal void Load()
+        {
+            if (_frames != null) return;
+            using var stream = typeof(FarmPastureVisuals).Assembly.GetManifestResourceStream(_resource);
+            if (stream == null) throw new InvalidOperationException("Missing " + _resource);
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            _texture = new Texture2D(2, 2, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+            _frames = new Sprite[_columns * _rows];
+            try
+            {
+                if (!ImageConversion.LoadImage(_texture, buffer.ToArray(), false)
+                    || _texture.width != _columns * _width || _texture.height != _rows * _height)
+                    throw new InvalidOperationException("Invalid atlas dimensions for " + _resource);
+                _texture.filterMode = FilterMode.Point;
+                _texture.wrapMode = TextureWrapMode.Clamp;
+                for (int row = 0; row < _rows; row++)
+                for (int col = 0; col < _columns; col++)
+                {
+                    var rect = new Rect(col * _width, (_rows - 1 - row) * _height, _width, _height);
+                    Sprite frame = Sprite.Create(_texture, rect, new Vector2(0.5f, _pivotY), PixelsPerUnit, 0u, SpriteMeshType.FullRect);
+                    if (frame == null) throw new InvalidOperationException("Could not slice " + _resource);
+                    frame.hideFlags = HideFlags.HideAndDontSave;
+                    _frames[row * _columns + col] = frame;
+                }
+            }
+            catch
+            {
+                Clear();
+                throw;
+            }
+        }
+
+        internal void Clear()
+        {
+            if (_frames != null)
+                foreach (Sprite sprite in _frames) if (sprite != null) Object.Destroy(sprite);
+            if (_texture != null) Object.Destroy(_texture);
+            _frames = null;
+            _texture = null;
+        }
+    }
+
+    internal static void Prepare(Farmhouse farm)
+    {
+        Sign.Load();
+        Pen.Load();
+        Keeper.Load();
+        Pond.Load();
+        if (_groundMaterial != null) return;
+        foreach (SpriteRenderer sr in farm.GetComponentsInChildren<SpriteRenderer>(true))
+        {
+            Material material = sr.sharedMaterial;
+            if (material != null && material.name.StartsWith("Pow-Diffuse", StringComparison.Ordinal))
+            {
+                _groundMaterial = material;
+                return;
+            }
+        }
+
+        // Some farmhouse skins use another shader. A live farmer still has the ground sprite material.
+        Farmer farmer = Object.FindObjectOfType<Farmer>();
+        SpriteRenderer renderer = farmer != null ? farmer.GetComponentInChildren<SpriteRenderer>() : null;
+        Material fallback = renderer != null ? renderer.sharedMaterial : null;
+        if (fallback != null && fallback.name.StartsWith("Pow-Diffuse", StringComparison.Ordinal))
+            _groundMaterial = fallback;
+    }
+
+    private static SpriteRenderer SpriteChild(Transform parent, string name, Sprite sprite,
+        float x, float y, float z, int order, Material material = null)
+    {
+        var go = new GameObject(name);
+        Transform transform = go.transform;
+        transform.SetParent(parent, false);
+        transform.position = new Vector3(x, y, z);
+        var renderer = go.AddComponent<SpriteRenderer>();
+        renderer.sprite = sprite;
+        renderer.sortingLayerID = 0;
+        renderer.sortingOrder = order;
+        material ??= _groundMaterial;
+        if (material != null) renderer.sharedMaterial = material;
+        return renderer;
+    }
+
+    internal static SpriteRenderer CreateSign(Transform parent, float x, float y, float z, bool built)
+        => SpriteChild(parent, "KEM_PastureSign", Sign[built ? 3 : 0], x, y, z - 0.05f, 31);
+
+    internal static void AnimateSign(SpriteRenderer sign, float time, bool selected)
+        => Frame(sign, Sign[selected ? 1 : time % 5f < 0.6f ? 2 : 0]);
+
+    private static void Frame(SpriteRenderer renderer, Sprite sprite)
+    {
+        if (renderer.sprite != sprite) renderer.sprite = sprite;
+    }
+
+    private static void WaterLine(Transform parent, float ground, out float top, out float z, out int order)
+    {
+        if (!_searchedWater)
+        {
+            _searchedWater = true;
+            foreach (Water water in Object.FindObjectsOfType<Water>())
+            {
+                if (water == null || !water.gameObject.activeInHierarchy
+                    || water.gameObject.scene.handle != parent.gameObject.scene.handle) continue;
+                Renderer renderer = water.GetComponent<MeshRenderer>();
+                if (renderer == null) renderer = water.GetComponent<Renderer>();
+                if (renderer == null) renderer = water.GetComponentInChildren<Renderer>();
+                if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy
+                    || renderer.bounds.size.y <= 0.05f) continue;
+                _water = water;
+                _waterRenderer = renderer;
+                break;
+            }
+        }
+
+        top = _waterRenderer != null ? _waterRenderer.bounds.max.y : ground - 0.12f;
+        z = _water != null ? _water.transform.position.z : -0.5f;
+        order = _waterRenderer != null ? _waterRenderer.sortingOrder : 0;
+    }
+
+    private sealed class AnimalTemplate
+    {
+        internal Sprite Sprite;
+        internal Material Material;
+        internal RuntimeAnimatorController Controller;
+    }
+
+    private static GameObject LoadAnimal(string name)
+    {
+        GameObject prefab = Resources.Load<GameObject>("prefabs/wildlife/" + name);
+        if (prefab != null) return prefab;
+        foreach (GameObject asset in Resources.LoadAll<GameObject>("prefabs/wildlife"))
+            if (asset != null && string.Equals(asset.name, name, StringComparison.OrdinalIgnoreCase)) return asset;
+        return null;
+    }
+
+    private static AnimalTemplate AnimalAsset(string name, string swapName = null)
+    {
+        GameObject original = LoadAnimal(name);
+        if (original == null) return null;
+        BiomeSwapData swap = swapName == null ? null : Resources.Load<BiomeSwapData>("biome/swapdata/" + swapName);
+        var prefab = original;
+        var prefabs = swap?.prefabSwapPool;
+        if (prefabs != null)
+            for (int i = 0; i < prefabs.Count; i++)
+            {
+                var entry = prefabs[i];
+                if (entry != null && entry.original == original && entry.swap != null)
+                {
+                    prefab = entry.swap;
+                    break;
+                }
+            }
+        Animator animator = prefab.GetComponentInChildren<Animator>(true);
+        SpriteRenderer renderer = animator != null ? animator.GetComponent<SpriteRenderer>() : null;
+        renderer ??= prefab.GetComponentInChildren<SpriteRenderer>(true);
+        if (renderer == null || animator == null || animator.runtimeAnimatorController == null) return null;
+
+        RuntimeAnimatorController controller = animator.runtimeAnimatorController;
+        var overrides = swap?.animatorSwapPool;
+        if (overrides != null)
+            for (int i = 0; i < overrides.Count; i++)
+            {
+                var entry = overrides[i];
+                if (entry != null && entry.original == controller && entry.swap != null)
+                {
+                    controller = entry.swap;
+                    break;
+                }
+            }
+        if (swap != null && prefab == original && controller == animator.runtimeAnimatorController
+            && !string.Equals(name, "boarpiglet", StringComparison.Ordinal)) return null;
+
+        Material material = renderer.sharedMaterial;
+        if (swap != null && material != null && material.HasProperty("_RecolorB"))
+        {
+            var recolor = new Material(material) { hideFlags = HideFlags.HideAndDontSave };
+            RecoloredMaterials.Add(recolor);
+            Color originalTint = material.GetColor("_RecolorB");
+            recolor.SetColor("_RecolorB", Color.Lerp(originalTint, new Color(0.62f, 0.46f, 0.3f), 0.2f));
+            material = recolor;
+        }
+        return new AnimalTemplate { Sprite = renderer.sprite, Material = material, Controller = controller };
+    }
+
+    private static void LoadAnimals()
+    {
+        if (_animals != null) return;
+        var rabbit = AnimalAsset("critter");
+        var squirrel = AnimalAsset("crittervariant_squirrel_norselands");
+        var boar = AnimalAsset("boarpiglet", "greeceswapdata") ?? AnimalAsset("boarpiglet");
+        var grouse = AnimalAsset("crittervariant_grouse_f_norselands");
+        var rooster = AnimalAsset("crittervariant", "deadlandsswapdata") ?? AnimalAsset("critter", "deadlandsswapdata");
+        var flowerRabbit = AnimalAsset("critter", "bambooswapdata") ?? AnimalAsset("crittervariant", "bambooswapdata");
+        _animals = new[]
+        {
+            rabbit, squirrel, boar, grouse, rooster ?? flowerRabbit,
+            AnimalAsset("critter_chicken_egypt variant") ?? rooster ?? grouse,
+            AnimalAsset("critteregypt variant") ?? rabbit,
+        };
+    }
+
+    internal sealed class View
+    {
+        private struct Animal
+        {
+            internal Transform Transform;
+            internal Animator Animator;
+            internal float X, Home, Phase, LastSpeed;
+            internal int Facing;
+        }
+
+        private readonly SpriteRenderer _back, _front, _net, _keeper, _grain, _manureA, _manureB, _flight, _ripple, _splash;
+        private readonly Transform _keeperTransform, _flightTransform;
+        private readonly SpriteRenderer[] _fish = new SpriteRenderer[3];
+        private readonly Transform[] _fishTransforms = new Transform[3];
+        private readonly Animal[] _residents;
+        private readonly float[] _fishX = new float[3];
+        private readonly float _center, _ground, _z, _side, _top, _fishDepth, _effectDepth, _tankSide;
+        private readonly int _fishOrder, _manureCount;
+        private float _time;
+        private float _keeperX;
+
+        internal View(Transform parent, FarmPastureSite site, float y, float layerZ, uint seed)
+        {
+            _center = site.Center;
+            _ground = y;
+            _z = layerZ;
+            _side = site.Side;
+            _tankSide = _side;
+            _manureCount = 1 + (int)((seed >> 8) % 2);
+            _keeperX = _side * -2.15f;
+            WaterLine(parent, y, out _top, out float waterZ, out int waterOrder);
+            _fishDepth = Mathf.Min(layerZ - 0.84f, waterZ - 0.34f);
+            _effectDepth = Mathf.Min(layerZ - 0.86f, waterZ - 0.36f);
+            _fishOrder = waterOrder + 2;
+            float netDepth = Mathf.Min(layerZ - 0.83f, waterZ - 0.33f);
+
+            _back = SpriteChild(parent, "KEM_PastureBack", Pen[0], _center, y, layerZ + 0.05f, 10);
+            _front = SpriteChild(parent, "KEM_PastureFront", Pen[3], _center, y, layerZ - 0.05f, 30);
+            _net = SpriteChild(parent, "KEM_PastureNet", Pen[6], _center, _top - 1.45f, netDepth, waterOrder + 3);
+            _back.flipX = _side < 0f;
+            // The fence artwork spans 208 px inside each 224 px cell, exactly two plots.
+            // Net posts occupy 48 px below the transparent top margin. Bring their tips
+            // to waterTop + 0.30 while keeping the submerged baseline at waterTop - 1.45.
+            _net.transform.localScale = new Vector3(1f, 56f / 48f, 1f);
+            CreateSign(parent, site.SignX, y, layerZ, true);
+            _grain = SpriteChild(parent, "KEM_PastureGrain", Keeper[47], _center + _side * 0.35f, y, layerZ + 0.02f, 14);
+            _manureA = SpriteChild(parent, "KEM_PastureManure", Keeper[44], _center + _side * 0.8f, y, layerZ + 0.02f, 14);
+            _manureB = SpriteChild(parent, "KEM_PastureManure", Keeper[45], _center + _side * 1.25f, y, layerZ + 0.02f, 14);
+            _flight = SpriteChild(parent, "KEM_PastureThrow", Keeper[46], _center, y, layerZ - 0.02f, 26);
+            _keeper = SpriteChild(parent, "KEM_PastureKeeper", Keeper[0], _center + _keeperX, y, layerZ - 0.02f, 26);
+            _keeperTransform = _keeper.transform;
+            _flightTransform = _flight.transform;
+            _ripple = SpriteChild(parent, "KEM_PastureRipple", Pond[16], _center + _tankSide * 1.7f, _top - 0.12f, _effectDepth, waterOrder + 4);
+            _splash = SpriteChild(parent, "KEM_PastureSplash", Pond[24], _center + _tankSide * 1.7f, _top, _effectDepth, waterOrder + 4);
+            for (int i = 0; i < _fish.Length; i++)
+            {
+                _fishX[i] = (i - 1) * 1.65f;
+                _fish[i] = SpriteChild(parent, "KEM_PastureFish", Pond[(i % 2) * 8], _center + _fishX[i],
+                    _top - 0.64f - i * 0.16f, _fishDepth, _fishOrder);
+                _fishTransforms[i] = _fish[i].transform;
+            }
+
+            LoadAnimals();
+            _residents = new Animal[4 + (int)(seed % 3)];
+            int start = (int)(seed % (uint)_animals.Length);
+            int next = 0;
+            while (next < _residents.Length)
+            {
+                AnimalTemplate asset = null;
+                for (int attempt = 0; attempt < _animals.Length && asset == null; attempt++)
+                    asset = _animals[start++ % _animals.Length];
+                if (asset == null) break;
+                float x = -2.35f + next * 4.7f / (_residents.Length - 1);
+                var renderer = SpriteChild(parent, "KEM_PastureAnimal", asset.Sprite, _center + x, y, layerZ, 18 + next, asset.Material);
+                var animator = renderer.gameObject.AddComponent<Animator>();
+                animator.runtimeAnimatorController = asset.Controller;
+                _residents[next] = new Animal { Transform = renderer.transform, Animator = animator, X = x, Home = x,
+                    LastSpeed = -1f, Facing = 1, Phase = next * 1.63f + (seed % 17) * 0.19f };
+                next++;
+            }
+            _grain.enabled = _manureA.enabled = _manureB.enabled = _flight.enabled = _ripple.enabled = _splash.enabled = false;
+        }
+
+        internal void Draw(FarmPastureCycle cycle, float dt)
+        {
+            _time += dt;
+            FarmPasturePhase phase = cycle.Phase;
+            float p = cycle.Progress;
+            bool night = cycle.Resting;
+            bool feeding = cycle.Gathering;
+            Frame(_back, Pen[night ? 2 : feeding ? 1 : 0]);
+            Frame(_front, Pen[night ? 5 : feeding ? 4 : 3]);
+            Frame(_net, Pen[night ? 8 : 6 + (int)(_time * 1.3f) % 2]);
+            _grain.enabled = feeding;
+            _manureA.enabled = cycle.HasManure && (phase != FarmPasturePhase.Scoop || p < 0.55f);
+            _manureB.enabled = cycle.HasManure && _manureCount == 2;
+
+            float target = phase switch
+            {
+                FarmPasturePhase.Idle => -2.15f + Mathf.Sin(_time * 0.6f) * 0.3f,
+                FarmPasturePhase.Bucket => Mathf.Lerp(-2.15f, -0.32f, p),
+                FarmPasturePhase.Scatter => -0.32f,
+                FarmPasturePhase.Scoop => Mathf.Lerp(-0.32f, 0.9f, Mathf.Min(1f, p * 2f)),
+                FarmPasturePhase.Carry => Mathf.Lerp(0.9f, -1.55f, p),
+                _ => -1.55f
+            };
+            target = (night ? -2.25f : target) * _side;
+            float before = _keeperX;
+            _keeperX = Mathf.MoveTowards(_keeperX, target, 1.8f * dt);
+            int loop = (int)(_time * 3f);
+            int keeperFrame = night ? 40 + loop % 4 : phase switch
+            {
+                FarmPasturePhase.Idle => loop % 8,
+                FarmPasturePhase.Bucket => 8 + (int)(p * 8f) % 8,
+                FarmPasturePhase.Scatter => 16 + (int)(p * 8f) % 8,
+                FarmPasturePhase.Scoop => 24 + (int)(p * 8f) % 8,
+                FarmPasturePhase.Carry => 32 + (int)(p * 8f) % 4,
+                FarmPasturePhase.Throw => 36 + (int)(p * 4f) % 4,
+                _ => 39
+            };
+            Frame(_keeper, Keeper[keeperFrame]);
+            _keeperTransform.position = new Vector3(_center + _keeperX, _ground, _z - 0.02f);
+            _keeper.flipX = night ? _side < 0f : phase >= FarmPasturePhase.Throw ? _tankSide < 0f
+                : Mathf.Abs(_keeperX - before) > 0.001f ? _keeperX < before : _side < 0f;
+
+            _flight.enabled = !night && phase == FarmPasturePhase.Flight;
+            if (_flight.enabled)
+                _flightTransform.position = new Vector3(_center + Mathf.Lerp(-1.55f * _side, _tankSide * 1.7f, p),
+                    Mathf.Lerp(_ground + 0.75f, _top, p) + 1.4f * 4f * p * (1f - p), _z - 0.02f);
+
+            for (int i = 0; i < _residents.Length; i++) DrawAnimal(ref _residents[i], i, night, feeding, dt);
+            DrawFish(cycle.FishFeedLeft, dt);
+        }
+
+        private void DrawAnimal(ref Animal animal, int index, bool night, bool gathering, float dt)
+        {
+            if (animal.Transform == null) return;
+            float step = _time + animal.Phase;
+            bool wander = !night && step % 10f < 2.4f;
+            float target = gathering ? _side * 0.35f + (index - 2.5f) * 0.36f
+                : animal.Home + Mathf.Sin(step * 0.9f) * 0.45f;
+            float old = animal.X;
+            if (gathering || wander) animal.X = Mathf.MoveTowards(old, target, (gathering ? 0.85f : 0.38f) * dt);
+            animal.X = Mathf.Clamp(animal.X, -2.65f, 2.65f);
+            float motion = animal.X - old;
+            float speed = Mathf.Abs(motion) > 0.001f ? 0.35f : 0f;
+            if (speed > 0f) animal.Facing = motion < 0f ? -1 : 1;
+            else if (gathering) animal.Facing = animal.X > 0f ? -1 : 1;
+            if (!Mathf.Approximately(speed, animal.LastSpeed))
+            {
+                animal.Animator.SetFloat(Speed, speed);
+                animal.LastSpeed = speed;
+            }
+            animal.Transform.localScale = new Vector3(animal.Facing, 1f, 1f);
+            animal.Transform.position = new Vector3(_center + animal.X, _ground + (index % 2) * 0.12f, _z);
+        }
+
+        private void DrawFish(float feedLeft, float dt)
+        {
+            bool feeding = feedLeft > 0f;
+            float sinceSplash = FarmPastureCycle.FeedFishSeconds - feedLeft;
+            _splash.enabled = feeding && sinceSplash < 0.65f;
+            _ripple.enabled = feeding;
+            if (_splash.enabled) Frame(_splash, Pond[24 + Mathf.Min(7, (int)(sinceSplash * 13f))]);
+            if (feeding) Frame(_ripple, Pond[sinceSplash < 1.25f
+                ? 16 + Mathf.Min(3, (int)(sinceSplash * 3.2f)) : 20 + (int)(_time * 6f) % 4]);
+            for (int i = 0; i < _fish.Length; i++)
+            {
+                float wave = _time * 0.8f + i * 2.1f;
+                float target = feeding ? _tankSide * 1.7f + Mathf.Sin(wave * 3f) * 0.46f : Mathf.Sin(wave) * 2.3f;
+                float before = _fishX[i];
+                _fishX[i] = Mathf.MoveTowards(before, target, (feeding ? 2.6f : 0.9f) * dt);
+                bool jump = feeding && sinceSplash > 0.65f && sinceSplash < 3.6f
+                    && Mathf.Abs(target - _fishX[i]) < 0.65f && (_time + i * 0.36f) % 1.45f < 0.26f;
+                if (!Mathf.Approximately(before, _fishX[i])) _fish[i].flipX = _fishX[i] < before;
+                int frame = jump ? 6 + (int)(_time * 12f) % 2 : (int)(_time * 7f + i) % 6;
+                Frame(_fish[i], Pond[(i % 2) * 8 + frame]);
+                _fish[i].sortingOrder = jump ? _fishOrder + 2 : _fishOrder;
+                _fishTransforms[i].position = new Vector3(_center + _fishX[i],
+                    jump ? _top + 0.06f : _top - 0.6f - i * 0.18f + Mathf.Sin(wave * 1.4f) * 0.08f,
+                    jump ? _effectDepth : _fishDepth);
+            }
+        }
+    }
+
+    internal static void Clear()
+    {
+        Sign.Clear();
+        Pen.Clear();
+        Keeper.Clear();
+        Pond.Clear();
+        foreach (Material material in RecoloredMaterials) if (material != null) Object.Destroy(material);
+        RecoloredMaterials.Clear();
+        _groundMaterial = null;
+        _animals = null;
+        _water = null;
+        _waterRenderer = null;
+        _searchedWater = false;
+    }
+}

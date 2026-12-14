@@ -232,6 +232,7 @@ public class ModPanel : MonoBehaviour
             MountIslandGemRewards.Tick();
             FarmMailboxRuntime.Tick();
             ZhugeRuntime.Tick();
+            FarmPastureRuntime.Tick();
 #endif
             PatchRoles_Crossbowman.Tick();
             ShopCleanupQueue.TickPendingCleanup();
@@ -252,6 +253,7 @@ public class ModPanel : MonoBehaviour
         MountIslandGemRewards.Clear();
         FarmMailboxRuntime.Clear("driver-destroyed");
         ZhugeRuntime.Clear("driver-destroyed");
+        FarmPastureRuntime.Clear("driver-destroyed");
 #endif
         // 仅面板对象真正销毁（退出游戏）时收尾持久驱动；隐藏面板或暂停不重置。
         WallEngineerRuntime.Reset();
@@ -531,7 +533,7 @@ public class ModPanel : MonoBehaviour
 #else
         CategoryPopulation => 3,
 #endif
-        CategoryWorld => 6,
+        CategoryWorld => 7,
         CategoryCombat => 3,
         CategoryArtefacts => 7,
         CategoryAutoRestock => 11,
@@ -584,6 +586,8 @@ public class ModPanel : MonoBehaviour
 #endif
                 break;
             case CategoryWorld:
+                Toggle(ref y, width, "农牧渔饲养场", ModConfig.FarmPastureEnabled,
+                    "单机二级农舍可花费 12 金币建造饲养场和围网鱼塘。");
                 Toggle(ref y, width, "常驻时间与银行", ModConfig.ShowCalendarHud,
                     "显示总天数、整点、季节进度和银行金币。");
                 FloatSlider(ref y, width, "地图大小", ModConfig.MapSizeMultiplier, 1, 5, false,

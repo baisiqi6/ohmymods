@@ -59,6 +59,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> HermesHeadwearEnabled;
     internal static MelonPreferences_Entry<int> HermesHeadwearChancePercent;
     internal static MelonPreferences_Entry<bool> FarmCatsEnabled;
+    internal static MelonPreferences_Entry<bool> FarmPastureEnabled;
     internal static MelonPreferences_Entry<bool> FastBuild;
     internal static MelonPreferences_Entry<bool> BoatCapacityEnabled;
     internal static MelonPreferences_Entry<float> MapSizeMultiplier;
@@ -183,6 +184,7 @@ internal static class ModConfig
         HermesHeadwearChancePercent = category.CreateEntry<int>("HermesHeadwearChancePercent", 30);
         HermesHeadwearChancePercent.Value = Math.Clamp(HermesHeadwearChancePercent.Value, 0, 100);
         FarmCatsEnabled = category.CreateEntry<bool>("FarmCatsEnabled", false);
+        FarmPastureEnabled = category.CreateEntry<bool>("FarmPastureEnabled", true);
         FastBuild = category.CreateEntry<bool>("FastBuild", false);
         BoatCapacityEnabled = category.CreateEntry<bool>("BoatCapacityEnabled", false);
         MapSizeMultiplier = category.CreateEntry<float>("MapSizeMultiplier", 1f);
@@ -332,7 +334,8 @@ internal static class ModConfig
             + " hermesHeadwear=" + HermesHeadwearEnabled.Value
             + " hermesHeadwearChance=" + HermesHeadwearChancePercent.Value
             + " crossWorldMounts=" + CrossWorldMountsEnabled.Value
-            + " populationHud=" + ShowPopulationHud.Value);
+            + " populationHud=" + ShowPopulationHud.Value
+            + " farmPasture=" + FarmPastureEnabled.Value);
     }
 
     private static void MigrateSidedRestockTargets()
@@ -587,6 +590,13 @@ internal static class ModConfig
     }
 
     // 猫只补未来：开关只决定后续 OnLevelLoaded 是否补齐，不删除/不回收已有猫；切换一次落盘一次。
+    internal static void ToggleFarmPasture()
+    {
+        FarmPastureEnabled.Value = !FarmPastureEnabled.Value;
+        MelonLogger.Msg("ANDROID_WORLD_FARM_PASTURE enabled=" + FarmPastureEnabled.Value);
+        Save();
+    }
+
     internal static void ToggleFarmCats()
     {
         FarmCatsEnabled.Value = !FarmCatsEnabled.Value;

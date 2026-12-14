@@ -49,6 +49,7 @@ internal struct WorldConfigSnapshot
     public float TowerSpotMultiplier { get; set; }
     public float WallSpotMultiplier { get; set; }
     public bool CrossWorldMountsEnabled { get; set; }
+    public bool FarmPastureEnabled { get; set; }
     public float EnemyCountMultiplier { get; set; }
     public float EnemyTimelineSpeed { get; set; }
     public float StaffCooldownMultiplier { get; set; }
@@ -106,6 +107,7 @@ internal static class WorldConfigPresets
             ArcherRateMultiplier = 1.5f,
             CrossbowRecruitmentRatio = 0.25f,
             CoinCourierEnabled = true,
+            FarmPastureEnabled = true,
             CoinCourierRecruitPrice = 8,
             CoinCourierPurseCapacity = 12,
             CoinCourierMaxCoinsPerVisit = 4,
@@ -852,6 +854,7 @@ internal static partial class WorldConfigProfiles
         TowerSpotMultiplier = ModConfig.TowerSpotMultiplier.Value,
         WallSpotMultiplier = ModConfig.WallSpotMultiplier.Value,
         CrossWorldMountsEnabled = ModConfig.CrossWorldMountsEnabled.Value,
+        FarmPastureEnabled = ModConfig.FarmPastureEnabled.Value,
         EnemyCountMultiplier = ModConfig.EnemyCountMultiplier.Value,
         EnemyTimelineSpeed = ModConfig.EnemyTimelineSpeed.Value,
         StaffCooldownMultiplier = ModConfig.StaffCooldownMultiplier.Value,
@@ -943,6 +946,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.TowerSpotMultiplier.Value = profile.TowerSpotMultiplier;
             ModConfig.WallSpotMultiplier.Value = profile.WallSpotMultiplier;
             ModConfig.CrossWorldMountsEnabled.Value = profile.CrossWorldMountsEnabled;
+            ModConfig.FarmPastureEnabled.Value = profile.FarmPastureEnabled;
             ModConfig.EnemyCountMultiplier.Value = profile.EnemyCountMultiplier;
             ModConfig.EnemyTimelineSpeed.Value = profile.EnemyTimelineSpeed;
             ModConfig.StaffCooldownMultiplier.Value = profile.StaffCooldownMultiplier;

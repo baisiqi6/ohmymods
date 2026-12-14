@@ -56,6 +56,7 @@ public static class ModConfig
     public static ConfigEntry<bool> TowerLadderCleanup;
     public static ConfigEntry<bool> CrossWorldMountsEnabled;
     public static ConfigEntry<bool> ZhugeKongmingEnabled;
+    public static ConfigEntry<bool> FarmPastureEnabled;
     public static ConfigEntry<float> EnemyCountMultiplier;
     public static ConfigEntry<float> EnemyTimelineSpeed;
     public static ConfigEntry<float> StaffCooldownMultiplier;
@@ -215,6 +216,8 @@ public static class ModConfig
         FastBuild = config.Bind("Build", "FastBuild", false,
             "快速建造：建筑约 2 秒建成");
 
+        FarmPastureEnabled = config.Bind("World", "FarmPastureEnabled", true,
+            "农牧渔饲养场：单机二级农舍可扩建饲养场和围网鱼塘。");
         MapSizeMultiplier = config.Bind("World", "MapSizeMultiplier", 2f,
             "新生成岛实际长度倍率（1-5x，按原生地块取整）；已生成岛不变");
 

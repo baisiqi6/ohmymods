@@ -151,9 +151,9 @@ internal static class ProfessionPreferenceChecks
             .Where(field => field.FieldType.IsGenericType
                 && field.FieldType.GetGenericTypeDefinition() == typeof(MelonPreferences_Entry<>))
             .ToDictionary(field => field.Name);
-        Checks.Check(fields.Count == 89, "eighty-nine real loader entries, no persisted session Enabled");
-        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 89
-            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 89,
+        Checks.Check(fields.Count == 90, "ninety real loader entries, no persisted session Enabled");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 90
+            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 90,
             "Initialize creates each real entry exactly once in the existing category");
         Checks.Check(!fields.ContainsKey("InfiniteMoney")
             && !MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/InfiniteMoney ", StringComparison.Ordinal)),
@@ -247,6 +247,8 @@ internal static class ProfessionPreferenceChecks
             && !Config.CrossWorldMountsEnabled.Value, "cross-world mounts declares a loader entry that defaults OFF");
         Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/ZhugeKongmingEnabled default=True")
             && Config.ZhugeKongmingEnabled.Value, "Zhuge Kongming declares a loader entry that defaults ON");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/FarmPastureEnabled default=True")
+            && Config.FarmPastureEnabled.Value, "Farm pasture declares a loader entry that defaults ON");
 
         int saves = MelonPreferencesStub.SaveCalls;
         var before = fields.ToDictionary(pair => pair.Key, pair => Value(pair.Value));
@@ -255,7 +257,7 @@ internal static class ProfessionPreferenceChecks
         Config.SetHermesHeadwearCallback(() => extraCallbacks++);
         Config.Initialize();
         Config.SetHermesHeadwearCallback(null);
-        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 89
+        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 90
             && MelonPreferencesStub.SaveCalls == saves && MelonLogger.MessageCalls == messages,
             "repeat Initialize neither recreates entries, saves, logs, nor invokes callbacks");
         foreach (var entry in fields)
@@ -274,6 +276,13 @@ internal static class ProfessionPreferenceChecks
         const string log = "ANDROID_WORLD_ZHUGE_KONGMING enabled=";
         CheckWrite(Config.ToggleZhugeKongming, Config.ZhugeKongmingEnabled, false, log + "False");
         CheckWrite(Config.ToggleZhugeKongming, Config.ZhugeKongmingEnabled, true, log + "True");
+    }
+
+    internal static void RunFarmPastureActions()
+    {
+        const string log = "ANDROID_WORLD_FARM_PASTURE enabled=";
+        CheckWrite(Config.ToggleFarmPasture, Config.FarmPastureEnabled, false, log + "False");
+        CheckWrite(Config.ToggleFarmPasture, Config.FarmPastureEnabled, true, log + "True");
     }
 
     internal static void RunHermesHeadwearActions()
@@ -394,7 +403,7 @@ internal static class ProfessionPreferenceChecks
         Seed(argument);
         Config.Initialize();
         Checks.Check(MelonLogger.WarningCalls == NonFiniteSeeds, "coin courier seed emits only its expected fallback warning");
-        Checks.Check(MelonLogger.LastMessage.EndsWith(" coinCourier=False" + ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True", StringComparison.Ordinal),
+        Checks.Check(MelonLogger.LastMessage.EndsWith(" coinCourier=False" + ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True farmPasture=True", StringComparison.Ordinal),
             "coin courier ready line reports the seeded OFF choice");
         AfterInitialize(oldCfg: false);
         RunCoinCourierActions();
@@ -406,7 +415,7 @@ internal static class ProfessionPreferenceChecks
         if (!argument.StartsWith(HeadwearSeedFlag, StringComparison.Ordinal)) return false;
         Seed(argument);
         Config.Initialize();
-        Checks.Check(MelonLogger.LastMessage.EndsWith(ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True", StringComparison.Ordinal),
+        Checks.Check(MelonLogger.LastMessage.EndsWith(ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True farmPasture=True", StringComparison.Ordinal),
             "Hermes headwear ready line reports the clamped seed");
         AfterInitialize(oldCfg: false);
         return true;
@@ -438,7 +447,7 @@ internal static class ProfessionPreferenceChecks
         MelonPreferencesStub.Seed(Category, "SidedTargetsMigrated", migrated);
         MelonPreferencesStub.Seed(Category, "ShowPopulationHud", false);
         Config.Initialize();
-        Checks.Check(!Config.ShowPopulationHud.Value && MelonLogger.LastMessage.EndsWith(" populationHud=False", StringComparison.Ordinal),
+        Checks.Check(!Config.ShowPopulationHud.Value && MelonLogger.LastMessage.EndsWith(" populationHud=False farmPasture=True", StringComparison.Ordinal),
             "saved HUD preference is honored and reported");
         int[] expected = migrated ? new[] { 23, 15, 15, 15, 15, 15, 15, 0 }
             : new[] { 23, 37, 0, 0, 200, 200, 42, 0 };
