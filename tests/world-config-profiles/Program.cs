@@ -6,7 +6,7 @@ using KingdomEnhancedMod;
 
 var cases = new Action[]
 {
-    GreecePreset, EgyptPreset, UniversalPresets, ProfileIsolation, PersistenceAndRecovery,
+    GreecePreset, EgyptPreset, PapyrusProfiles, UniversalPresets, ProfileIsolation, PersistenceAndRecovery,
     LiveStorePreservesBackup, MissingMainAndUnsupportedVersion, PartialOverlay, SidedTargetMigration, NumericSanitization, NonGreeceEnforcement,
     SpeedMultiplierJsonInput, SpeedMultiplierRoundTrip, SpeedMultiplierSanitization, PlayerSpeedScaling,
     PlayerSpeedNestedOverloadGuard,
@@ -71,6 +71,7 @@ static WorldConfigSnapshot Universal() => new()
     AutoRestockCatapultBarrelsTarget = 15,
     AutoRestockFireTowerAmmoTarget = 15,
     AutoRestockMusketeersTarget = 15,
+    AutoRestockPapyrusScrollsTarget = 4,
     AutoRestockNinjasLeftTarget = 15,
     AutoRestockNinjasRightTarget = 15,
     AutoRestockBerserkersLeftTarget = 15,
@@ -111,8 +112,37 @@ static void EgyptPreset()
     expected.FastBuild = expected.ShowCalendarHud = expected.HoldPurchaseEnabled = expected.PetGuardEnabled = true;
     expected.BeggarCampCapacity = 6;
     expected.AutoTaxCollectionEnabled = false;
+    expected.AutoRestockPapyrusScrollsEnabled = true;
     Snapshot(expected, WorldConfigPresets.CreateDefaultForBiome(6));
 }
+
+static void PapyrusProfiles() => WithPath(path =>
+{
+    Directory.CreateDirectory(Path.GetDirectoryName(path));
+    File.WriteAllText(path, """
+        {"version":1,"profiles":{
+            "egypt":{"FastBuild":false},
+            "greece":{"AutoRestockPapyrusScrollsEnabled":true,"AutoRestockPapyrusScrollsTarget":11}}}
+        """);
+    var store = new WorldConfigProfileStore(path);
+    var egypt = store.GetOrCreate(6, out bool created);
+    Equal(false, created);
+    Equal(false, egypt.FastBuild);
+    Equal(true, egypt.AutoRestockPapyrusScrollsEnabled);
+    Equal(4, egypt.AutoRestockPapyrusScrollsTarget);
+
+    var greece = store.GetOrCreate(5, out _);
+    Equal(false, greece.AutoRestockPapyrusScrollsEnabled);
+    Equal(10, greece.AutoRestockPapyrusScrollsTarget);
+
+    egypt.AutoRestockPapyrusScrollsEnabled = false;
+    egypt.AutoRestockPapyrusScrollsTarget = 0;
+    Equal(true, store.Update(6, egypt));
+    Equal(true, store.Save());
+    egypt = new WorldConfigProfileStore(path).GetOrCreate(6, out _);
+    Equal(false, egypt.AutoRestockPapyrusScrollsEnabled);
+    Equal(1, egypt.AutoRestockPapyrusScrollsTarget);
+});
 
 static void UniversalPresets()
 {
@@ -166,7 +196,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(70, fields);
+        Equal(72, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -323,7 +353,8 @@ static void NumericSanitization()
         FlailOfAnubisWarriorCount = 0, FlailOfAnubisGreeceSquadCount = 4, FlailOfAnubisNorseSquadCount = 0,
         AutoRestockWorkersTarget = 200, AutoRestockArchersTarget = 1, AutoRestockNinjasTarget = 200,
         AutoRestockBerserkersTarget = 1, AutoRestockPeasantsTarget = 1, AutoRestockFarmersTarget = 200,
-        AutoRestockCatapultBarrelsTarget = 1, AutoRestockFireTowerAmmoTarget = 200, AutoRestockMusketeersTarget = 200
+        AutoRestockCatapultBarrelsTarget = 1, AutoRestockFireTowerAmmoTarget = 200, AutoRestockMusketeersTarget = 200,
+        AutoRestockPapyrusScrollsTarget = 1
     };
     Snapshot(expected, WorldConfigPresets.SanitizeForBiome(raw, 5));
     raw.CrossbowRecruitmentRatio = 0.56f;
@@ -680,7 +711,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(70, properties.Length);
+    Equal(72, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);

@@ -35,14 +35,7 @@ internal static class GreekBankScope
             // 关闭优先于世界判定：关掉总开关必须能立刻归还本补丁写过的参数，
             // 不能因为此刻正在加载而把 receipt 留到下一个世界。
             if (!enabled.Value) return Scope.Inactive;
-#if IL2CPP
-            int index = Il2CppFastRead.BiomeIndex();
-#else
-            BiomeHolder holder = BiomeHolder.Inst;
-            if (holder == null) return Scope.Unknown;
-            int index = holder.BiomeIndex;
-#endif
-            if (index < 0) return Scope.Unknown;
+            if (ReadBiomeIndex() < 0) return Scope.Unknown;
             return Scope.Active;
         }
         catch (Exception e)
@@ -54,6 +47,25 @@ internal static class GreekBankScope
 
     /// <summary>当前世界是否就绪且模组开启（纯本地增强与本地视觉的闸门）。</summary>
     internal static bool IsActive => Current() == Scope.Active;
+
+    internal static bool IsEgyptActive
+    {
+        get
+        {
+            try { return ModConfig.Enabled?.Value == true && ReadBiomeIndex() == 6; }
+            catch (Exception e) { ReportFailure(e); return false; }
+        }
+    }
+
+    private static int ReadBiomeIndex()
+    {
+#if IL2CPP
+        return Il2CppFastRead.BiomeIndex();
+#else
+        BiomeHolder holder = BiomeHolder.Inst;
+        return holder == null ? -1 : holder.BiomeIndex;
+#endif
+    }
 
     /// <summary>总开关状态（不含世界判定），供 owned 收尾（落盘/归还）使用。</summary>
     internal static bool IsModEnabled

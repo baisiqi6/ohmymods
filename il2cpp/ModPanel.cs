@@ -523,7 +523,7 @@ public class ModPanel : MonoBehaviour
         CategoryWorld => 5,
         CategoryCombat => 3,
         CategoryArtefacts => 7,
-        CategoryAutoRestock => 9,
+        CategoryAutoRestock => 10,
         CategoryConvenience => 6,
         CategoryArchers => 3,
         CategoryKnights => 5, // 风格分配区按四张基础卡估算，另加诊断卡。
@@ -625,6 +625,8 @@ public class ModPanel : MonoBehaviour
                     ModConfig.AutoRestockBerserkersLeftTarget, ModConfig.AutoRestockBerserkersRightTarget);
                 RestockControl(ref y, width, "无业村民 · 面包", 4, ModConfig.AutoRestockPeasantsEnabled, ModConfig.AutoRestockPeasantsTarget);
                 RestockControl(ref y, width, "农民 · 镰刀", 5, ModConfig.AutoRestockFarmersEnabled, ModConfig.AutoRestockFarmersTarget);
+                RestockControl(ref y, width, "埃及卷轴 · 书铺", 9, ModConfig.AutoRestockPapyrusScrollsEnabled, ModConfig.AutoRestockPapyrusScrollsTarget,
+                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge, minTarget: 1, maxTarget: 10, unitOverride: " 本");
                 SidedRestockControl(ref y, width, "投石车 · 火药桶", 6, ModConfig.AutoRestockCatapultBarrelsEnabled,
                     ModConfig.AutoRestockCatapultBarrelsLeftTarget, ModConfig.AutoRestockCatapultBarrelsRightTarget);
                 SidedRestockControl(ref y, width, "希腊火焰塔 · 弹药", 7, ModConfig.AutoRestockFireTowerAmmoEnabled,
@@ -765,15 +767,16 @@ public class ModPanel : MonoBehaviour
     }
 
     private static void RestockControl(ref float y, float width, string title, int role,
-        ConfigEntry<bool> enabled, ConfigEntry<int> target, bool blocked = false)
+        ConfigEntry<bool> enabled, ConfigEntry<int> target, bool blocked = false,
+        string blockedBadge = GreeceOnlyBadge, int minTarget = 1, int maxTarget = 200, string unitOverride = null)
     {
         using var disabled = new BlockedControlScope(blocked);
-        float controlY = DrawCard(ref y, width, title + "自动补货", blocked ? GreeceOnlyBadge : "目标 " + target.Value + (role == 6 || role == 7 ? " 份" : " 人"),
+        float controlY = DrawCard(ref y, width, title + "自动补货", blocked ? blockedBadge : "目标 " + target.Value + (unitOverride ?? (role == 6 || role == 7 ? " 份" : " 人")),
             "双倍金库付款 · " + PatchEconomy_AutoRestock.GetSummary(role));
         if (GUI.Button(new Rect(22, controlY, 104, 31), enabled.Value ? "已开启" : "已关闭",
                 enabled.Value ? _activeTab : _button) && !blocked) enabled.Value = !enabled.Value;
-        if (GUI.Button(new Rect(138, controlY, 34, 31), "−", _button) && !blocked) target.Value = Math.Max(1, target.Value - 1);
-        if (GUI.Button(new Rect(width - 52, controlY, 34, 31), "+", _button) && !blocked) target.Value = Math.Min(200, target.Value + 1);
+        if (GUI.Button(new Rect(138, controlY, 34, 31), "−", _button) && !blocked) target.Value = Math.Max(minTarget, target.Value - 1);
+        if (GUI.Button(new Rect(width - 52, controlY, 34, 31), "+", _button) && !blocked) target.Value = Math.Min(maxTarget, target.Value + 1);
 #if IL2CPP
         EventType eventType = Il2CppFastRead.EventTypeOf(Event.current);
 #else
@@ -787,7 +790,7 @@ public class ModPanel : MonoBehaviour
         bool previousChanged = GUI.changed;
         GUI.changed = false;
 #endif
-        float raw = GUI.HorizontalSlider(new Rect(188, controlY + 8, width - 258, 28), target.Value, 1, 200);
+        float raw = GUI.HorizontalSlider(new Rect(188, controlY + 8, width - 258, 28), target.Value, minTarget, maxTarget);
 #if IL2CPP
         bool interacted = input && Il2CppFastRead.GuiChanged;
         Il2CppFastRead.GuiChanged |= previousChanged;
@@ -798,9 +801,9 @@ public class ModPanel : MonoBehaviour
         if (interacted && !blocked)
         {
 #if IL2CPP
-            int value = Math.Clamp((int)MathF.Round(raw), 1, 200);
+            int value = Math.Clamp((int)MathF.Round(raw), minTarget, maxTarget);
 #else
-            int value = Mathf.Clamp(Mathf.RoundToInt(raw), 1, 200);
+            int value = Mathf.Clamp(Mathf.RoundToInt(raw), minTarget, maxTarget);
 #endif
             if (value != target.Value) target.Value = value;
         }

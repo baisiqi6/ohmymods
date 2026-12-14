@@ -16,7 +16,7 @@ namespace OhMyMods.AndroidProbe.Tests
         internal static bool TargetsSeeded => seeded;
         internal static int ExpectedGemChestBonus => seeded ? 10 : 4;
         internal static bool ExpectedAutoTax => !seeded;
-        private static readonly int[] Loaded = { 0, 201, 17, -8, 199, 200, 1, 42, int.MaxValue };
+        private static readonly int[] Loaded = { 0, 201, 17, -8, 199, 200, 50, 1, 42, int.MaxValue };
         private static readonly (int Role, string Title, string Key,
             Func<MelonPreferences_Entry<bool>> Enabled, Func<MelonPreferences_Entry<int>> Target)[] Rows =
         {
@@ -27,6 +27,7 @@ namespace OhMyMods.AndroidProbe.Tests
             (3, "狂战士", "Berserkers", () => Config.AutoRestockBerserkersEnabled, () => Config.AutoRestockBerserkersTarget),
             (4, "无业村民 · 面包", "Peasants", () => Config.AutoRestockPeasantsEnabled, () => Config.AutoRestockPeasantsTarget),
             (5, "农民 · 镰刀", "Farmers", () => Config.AutoRestockFarmersEnabled, () => Config.AutoRestockFarmersTarget),
+            (9, "埃及卷轴 · 书铺", "PapyrusScrolls", () => Config.AutoRestockPapyrusScrollsEnabled, () => Config.AutoRestockPapyrusScrollsTarget),
             (6, "投石车 · 火药桶", "CatapultBarrels", () => Config.AutoRestockCatapultBarrelsEnabled, () => Config.AutoRestockCatapultBarrelsTarget),
             (7, "希腊火焰塔 · 弹药", "FireTowerAmmo", () => Config.AutoRestockFireTowerAmmoEnabled, () => Config.AutoRestockFireTowerAmmoTarget)
         };
@@ -60,11 +61,13 @@ namespace OhMyMods.AndroidProbe.Tests
                 var row = Rows[i];
                 Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + row.Key + "Enabled default=False"),
                     "real economy boolean PC key/default: " + row.Key);
-                Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + row.Key + "Target default=15"),
+                int defaultTarget = row.Role == 9 ? 4 : 15;
+                int maxTarget = row.Role == 9 ? 10 : 200;
+                Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + row.Key + "Target default=" + defaultTarget),
                     "real economy integer PC key/default: " + row.Key);
                 Checks.Check(row.Enabled().Value == (seeded && i % 2 == 0), "economy loaded boolean: " + row.Key);
                 bool sided = SidedTargets(row.Role).Length != 0;
-                int expected = seeded ? (sided ? Loaded[i] : Math.Clamp(Loaded[i], 1, 200)) : 15;
+                int expected = seeded ? (sided ? Loaded[i] : Math.Clamp(Loaded[i], 1, maxTarget)) : defaultTarget;
                 Checks.Check(row.Target().Value == expected, "economy default or loaded value: " + row.Key);
             }
             Checks.Check(!ReferenceEquals(Config.MusketeerEnabled, Config.AutoRestockMusketeersEnabled),
@@ -78,8 +81,8 @@ namespace OhMyMods.AndroidProbe.Tests
             int saves = MelonPreferencesStub.SaveCalls, messages = MelonLogger.MessageCalls;
             KingdomEnhancedMod.PatchEconomy_AutoRestock.Reads.Clear();
             MobileEconomyMenu.Draw(panel, 560f, 1f);
-            Checks.Check(panel.Rows.Count == 24, "gem chest bonus and auto tax precede nine restock toggles and thirteen targets");
-            if (panel.Rows.Count != 24) return;
+            Checks.Check(panel.Rows.Count == 26, "gem chest bonus and auto tax precede ten restock toggles and fourteen targets");
+            if (panel.Rows.Count != 26) return;
             Checks.Check(before.SequenceEqual(Snapshot()) && MelonPreferencesStub.SaveCalls == saves
                 && MelonLogger.MessageCalls == messages, "drawing the economy page neither normalizes nor saves/logs values");
             var expectedSummaryReads = Rows.SelectMany(row => SidedTargets(row.Role).Length == 0
@@ -92,7 +95,7 @@ namespace OhMyMods.AndroidProbe.Tests
             foreach (var expected in Rows)
             {
                 var toggle = panel.Rows[index++];
-                string unit = expected.Role == 6 || expected.Role == 7 ? "份" : "人";
+                string unit = expected.Role == 9 ? "本" : expected.Role == 6 || expected.Role == 7 ? "份" : "人";
                 Checks.Check(toggle.Kind == "toggle" && toggle.Title == expected.Title + "自动补货"
                     && toggle.BoolValue == expected.Enabled().Value, "economy toggle title and order: " + expected.Key);
                 string summary = "双倍金库付款 · summary:" + expected.Role;
@@ -124,6 +127,7 @@ namespace OhMyMods.AndroidProbe.Tests
                 "cached quantity action reads the current preference field");
             Config.AutoRestockWorkersTarget = original;
             CheckGreekFireTowerWorldLock();
+            CheckEgyptPapyrusWorldLock();
         }
 
         private static void CheckGreekFireTowerWorldLock()
@@ -141,9 +145,9 @@ namespace OhMyMods.AndroidProbe.Tests
                     (title + "左目标（份）", true, "仅希腊可用"),
                     (title + "右目标（份）", true, "仅希腊可用")
                 }), "outside Greece, the fire tower switch and both targets are blocked with the Greece badge");
-            Checks.Check(restricted.Rows.Count == 24 && restricted.Rows
+            Checks.Check(restricted.Rows.Count == 26 && restricted.Rows
                 .Where(row => !row.Title.StartsWith(title, StringComparison.Ordinal)).All(row => !row.Blocked),
-                "the other eight restock roles and both economy options stay available");
+                "the other nine restock roles and both economy options stay available");
 
             var available = new MobileModPanel();
             MobileEconomyMenu.Draw(available, 560f, 1f);
@@ -157,6 +161,24 @@ namespace OhMyMods.AndroidProbe.Tests
             Checks.Check(Config.AutoRestockFireTowerAmmoEnabled.Value == !enabled,
                 "the fire tower switch changes its preference again once available");
             fireTower[0].Action();
+        }
+
+        private static void CheckEgyptPapyrusWorldLock()
+        {
+            const string title = "埃及卷轴 · 书铺";
+            var restricted = new MobileModPanel();
+            KingdomEnhancedMod.WorldConfigProfiles.IsEgyptOnlyBlocked = true;
+            try { MobileEconomyMenu.Draw(restricted, 560f, 1f); }
+            finally { KingdomEnhancedMod.WorldConfigProfiles.IsEgyptOnlyBlocked = false; }
+
+            Checks.Check(restricted.Rows.Where(row => row.Title.StartsWith(title, StringComparison.Ordinal))
+                .Select(row => (row.Title, row.Blocked, row.BlockedBadge)).SequenceEqual(new[]
+                {
+                    (title + "自动补货", true, "仅埃及可用"),
+                    (title + "目标（本）", true, "仅埃及可用")
+                }), "outside Egypt, both scroll controls are blocked with the Egypt badge");
+            Checks.Check(restricted.Rows.Where(row => !row.Title.StartsWith(title, StringComparison.Ordinal))
+                .All(row => !row.Blocked), "the Egypt lock affects only the scroll controls");
         }
 
         private static Func<MelonPreferences_Entry<int>>[] SidedTargets(int role) => role switch
@@ -176,15 +198,17 @@ namespace OhMyMods.AndroidProbe.Tests
             int min = side < 0 ? 1 : 0;
             string sideLabel = side < 0 ? "" : side == 0 ? " side=left" : " side=right";
             string receipt = "ANDROID_ECONOMY_AUTORESTOCK role=" + role + sideLabel + " target=";
-            entry().Value = 37;
-            CheckAction(row.Increment, entry, 38, 1, title + " plus");
-            Checks.Check(MelonLogger.LastMessage == receipt + "38", "quantity plus logs role and target: " + title);
-            CheckAction(row.Decrement, entry, 37, 1, title + " minus");
-            Checks.Check(MelonLogger.LastMessage == receipt + "37", "quantity minus logs role and target: " + title);
+            int initial = role == 9 ? 4 : 37;
+            int max = role == 9 ? 10 : 200;
+            entry().Value = initial;
+            CheckAction(row.Increment, entry, initial + 1, 1, title + " plus");
+            Checks.Check(MelonLogger.LastMessage == receipt + (initial + 1), "quantity plus logs role and target: " + title);
+            CheckAction(row.Decrement, entry, initial, 1, title + " minus");
+            Checks.Check(MelonLogger.LastMessage == receipt + initial, "quantity minus logs role and target: " + title);
             entry().Value = min;
             CheckAction(row.Decrement, entry, min, 0, title + " minimum");
-            entry().Value = 200;
-            CheckAction(row.Increment, entry, 200, 0, title + " maximum");
+            entry().Value = max;
+            CheckAction(row.Increment, entry, max, 0, title + " maximum");
         }
 
         private static void CheckGemChestBonus(MobileModPanel.RecordedRow row)
@@ -282,6 +306,7 @@ namespace OhMyMods.AndroidProbe
     internal sealed class MobileModPanel
     {
         internal const string GreeceOnlyBadge = "仅希腊可用";
+        internal const string EgyptOnlyBadge = "仅埃及可用";
 
         internal sealed class RecordedRow
         {
@@ -307,6 +332,7 @@ namespace KingdomEnhancedMod
     internal static class WorldConfigProfiles
     {
         internal static bool IsGreeceOnlyBlocked { get; set; }
+        internal static bool IsEgyptOnlyBlocked { get; set; }
     }
 
     internal static class PatchEconomy_AutoRestock

@@ -41,6 +41,11 @@ namespace UnityEngine
         public T GetComponent<T>() where T : Component => gameObject != null ? gameObject.GetComponent<T>() : null;
     }
 
+    public sealed class UnityException : Exception
+    {
+        public UnityException(string message) : base(message) { }
+    }
+
     public static class Time { public static int frameCount; public static float time; }
 
     public class GameObject
@@ -52,7 +57,14 @@ namespace UnityEngine
         public UnityEngine.Scene scene;
         public Transform transform;
         public readonly List<Component> components = new List<Component>();
-        public bool CompareTag(string t) => tag == t;
+        public string undefinedTag;
+        public int UndefinedTagReads;
+        public bool CompareTag(string t)
+        {
+            if (t != undefinedTag) return tag == t;
+            UndefinedTagReads++;
+            throw new UnityException("Tag: " + t + " is not defined.");
+        }
         public T GetComponent<T>() where T : Component
         {
             if (throwOnGetComponent) throw new InvalidOperationException("GetComponent failed");
@@ -107,6 +119,7 @@ namespace KingdomEnhancedMod
         public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockBerserkersEnabled;
         public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockPeasantsEnabled;
         public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockFarmersEnabled;
+        public static BepInEx.Configuration.ConfigEntry<bool> AutoRestockPapyrusScrollsEnabled;
     }
 }
 

@@ -68,6 +68,7 @@ internal struct WorldConfigSnapshot
     public bool AutoRestockCatapultBarrelsEnabled { get; set; }
     public bool AutoRestockFireTowerAmmoEnabled { get; set; }
     public bool AutoRestockMusketeersEnabled { get; set; }
+    public bool AutoRestockPapyrusScrollsEnabled { get; set; }
     public int AutoRestockWorkersTarget { get; set; }
     public int AutoRestockArchersTarget { get; set; }
     public int AutoRestockNinjasTarget { get; set; }
@@ -77,6 +78,7 @@ internal struct WorldConfigSnapshot
     public int AutoRestockCatapultBarrelsTarget { get; set; }
     public int AutoRestockFireTowerAmmoTarget { get; set; }
     public int AutoRestockMusketeersTarget { get; set; }
+    public int AutoRestockPapyrusScrollsTarget { get; set; }
     public int AutoRestockNinjasLeftTarget { get; set; }
     public int AutoRestockNinjasRightTarget { get; set; }
     public int AutoRestockBerserkersLeftTarget { get; set; }
@@ -130,6 +132,8 @@ internal static class WorldConfigPresets
             AutoRestockCatapultBarrelsTarget = 15,
             AutoRestockFireTowerAmmoTarget = 15,
             AutoRestockMusketeersTarget = 15,
+            AutoRestockPapyrusScrollsEnabled = false,
+            AutoRestockPapyrusScrollsTarget = 4,
             AutoRestockNinjasLeftTarget = 15,
             AutoRestockNinjasRightTarget = 15,
             AutoRestockBerserkersLeftTarget = 15,
@@ -182,6 +186,8 @@ internal static class WorldConfigPresets
                 profile.PetGuardEnabled = true;
                 profile.BeggarCampCapacity = 6;
                 profile.AutoTaxCollectionEnabled = false;
+                profile.AutoRestockPapyrusScrollsEnabled = true;
+                profile.AutoRestockPapyrusScrollsTarget = 4;
                 break;
         }
         return profile;
@@ -226,6 +232,7 @@ internal static class WorldConfigPresets
         raw.AutoRestockCatapultBarrelsTarget = Math.Clamp(raw.AutoRestockCatapultBarrelsTarget, 1, 200);
         raw.AutoRestockFireTowerAmmoTarget = Math.Clamp(raw.AutoRestockFireTowerAmmoTarget, 1, 200);
         raw.AutoRestockMusketeersTarget = Math.Clamp(raw.AutoRestockMusketeersTarget, 1, 200);
+        raw.AutoRestockPapyrusScrollsTarget = Math.Clamp(raw.AutoRestockPapyrusScrollsTarget, 1, 10);
         raw.AutoRestockNinjasLeftTarget = Math.Clamp(raw.AutoRestockNinjasLeftTarget, 0, 200);
         raw.AutoRestockNinjasRightTarget = Math.Clamp(raw.AutoRestockNinjasRightTarget, 0, 200);
         raw.AutoRestockBerserkersLeftTarget = Math.Clamp(raw.AutoRestockBerserkersLeftTarget, 0, 200);
@@ -243,7 +250,10 @@ internal static class WorldConfigPresets
             raw.AutoRestockFireTowerAmmoEnabled = false;
         }
         if (biomeIndex != WorldConfigProfiles.EgyptBiomeIndex)
+        {
             raw.FlailOfAnubisCooldownMultiplier = 1f;
+            raw.AutoRestockPapyrusScrollsEnabled = false;
+        }
         if (biomeIndex != WorldConfigProfiles.EgyptBiomeIndex && biomeIndex != WorldConfigProfiles.GreeceBiomeIndex)
         {
             raw.FlailOfAnubisWarriorCount = preset.FlailOfAnubisWarriorCount;
@@ -848,6 +858,7 @@ internal static partial class WorldConfigProfiles
         AutoRestockCatapultBarrelsEnabled = ModConfig.AutoRestockCatapultBarrelsEnabled.Value,
         AutoRestockFireTowerAmmoEnabled = ModConfig.AutoRestockFireTowerAmmoEnabled.Value,
         AutoRestockMusketeersEnabled = ModConfig.AutoRestockMusketeersEnabled.Value,
+        AutoRestockPapyrusScrollsEnabled = ModConfig.AutoRestockPapyrusScrollsEnabled.Value,
         AutoRestockWorkersTarget = ModConfig.AutoRestockWorkersTarget.Value,
         AutoRestockArchersTarget = ModConfig.AutoRestockArchersTarget.Value,
         AutoRestockNinjasTarget = ModConfig.AutoRestockNinjasTarget.Value,
@@ -857,6 +868,7 @@ internal static partial class WorldConfigProfiles
         AutoRestockCatapultBarrelsTarget = ModConfig.AutoRestockCatapultBarrelsTarget.Value,
         AutoRestockFireTowerAmmoTarget = ModConfig.AutoRestockFireTowerAmmoTarget.Value,
         AutoRestockMusketeersTarget = ModConfig.AutoRestockMusketeersTarget.Value,
+        AutoRestockPapyrusScrollsTarget = ModConfig.AutoRestockPapyrusScrollsTarget.Value,
         AutoRestockNinjasLeftTarget = ModConfig.AutoRestockNinjasLeftTarget.Value,
         AutoRestockNinjasRightTarget = ModConfig.AutoRestockNinjasRightTarget.Value,
         AutoRestockBerserkersLeftTarget = ModConfig.AutoRestockBerserkersLeftTarget.Value,
@@ -934,6 +946,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.AutoRestockCatapultBarrelsEnabled.Value = profile.AutoRestockCatapultBarrelsEnabled;
             ModConfig.AutoRestockFireTowerAmmoEnabled.Value = profile.AutoRestockFireTowerAmmoEnabled;
             ModConfig.AutoRestockMusketeersEnabled.Value = profile.AutoRestockMusketeersEnabled;
+            ModConfig.AutoRestockPapyrusScrollsEnabled.Value = profile.AutoRestockPapyrusScrollsEnabled;
             ModConfig.AutoRestockWorkersTarget.Value = profile.AutoRestockWorkersTarget;
             ModConfig.AutoRestockArchersTarget.Value = profile.AutoRestockArchersTarget;
             ModConfig.AutoRestockNinjasTarget.Value = profile.AutoRestockNinjasTarget;
@@ -943,6 +956,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.AutoRestockCatapultBarrelsTarget.Value = profile.AutoRestockCatapultBarrelsTarget;
             ModConfig.AutoRestockFireTowerAmmoTarget.Value = profile.AutoRestockFireTowerAmmoTarget;
             ModConfig.AutoRestockMusketeersTarget.Value = profile.AutoRestockMusketeersTarget;
+            ModConfig.AutoRestockPapyrusScrollsTarget.Value = profile.AutoRestockPapyrusScrollsTarget;
             ModConfig.AutoRestockNinjasLeftTarget.Value = profile.AutoRestockNinjasLeftTarget;
             ModConfig.AutoRestockNinjasRightTarget.Value = profile.AutoRestockNinjasRightTarget;
             ModConfig.AutoRestockBerserkersLeftTarget.Value = profile.AutoRestockBerserkersLeftTarget;

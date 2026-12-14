@@ -19,7 +19,7 @@ namespace KingdomEnhancedMod;
 /// enabledMask 变化 / 一次性异常恢复时对 kingdom.characters 做一次枚举。
 /// 索引 0=Worker,1=Archer,2=Ninja,3=Berserker,4=Peasant,5=Farmer（Ninja 含 _isFisher；Pikeman 无
 /// Ninja 组件不计；Berserker leader 同计；Farmer 按 Farmer 组件，与 Peasant 不混）。
-/// 6/7（投石车油桶、火塔罐弹药）由 SiegeAmmoCounts 独立维护，本类 API 对 role>=6 一律返回 0。
+/// 索引 6=埃及卷轴，只统计书铺货架。投石车油桶与火塔罐弹药由 SiegeAmmoCounts 独立维护。
 /// Unity 主线程模型：无锁无 Volatile。
 /// 订阅/读取失败一律 fail-closed：一次恢复 reseed，仍失败则 latch 不可用，
 /// 直到新上下文/配置或新相关事件，绝不静默发布低计数。
@@ -32,7 +32,10 @@ internal static class AutoRestockCounts
     private const int RoleBerserker = 3;
     private const int RolePeasant = 4;
     private const int RoleFarmer = 5;
-    private const int RoleCount = 6;
+    internal const int RolePapyrusScroll = 6;
+    private const int RoleCount = 7;
+
+    private static bool _shopArtisanTagUnsupported, _papyrusScrollTagUnsupported;
     private const int SideLeft = 0, SideRight = 1;
 
     private static int SideIndex(int role, int side) => role * 2 + side;
@@ -333,7 +336,7 @@ internal static class AutoRestockCounts
 
     // The existing plugin-wide Harmony.PatchAll installs these patch classes once.
 
-    // === 配置读取（cheap：6 个 bool + 总开关，无 SettingChanged 订阅） ===
+    // === 配置读取（cheap：7 个 bool + 总开关，无 SettingChanged 订阅） ===
 
     private static bool IsEnabled() => ModConfig.Enabled == null || ModConfig.Enabled.Value;
 
@@ -346,6 +349,7 @@ internal static class AutoRestockCounts
         if (On(ModConfig.AutoRestockBerserkersEnabled)) mask |= 1 << RoleBerserker;
         if (On(ModConfig.AutoRestockPeasantsEnabled)) mask |= 1 << RolePeasant;
         if (On(ModConfig.AutoRestockFarmersEnabled)) mask |= 1 << RoleFarmer;
+        if (On(ModConfig.AutoRestockPapyrusScrollsEnabled)) mask |= 1 << RolePapyrusScroll;
         return mask;
     }
 
@@ -938,14 +942,30 @@ internal static class AutoRestockCounts
             if (prefab.CompareTag("Bow")) return RoleArcher;
             if (prefab.CompareTag("Hammer")) return RoleWorker;
             // 农夫镰刀店：按店自身原生标签识别，绝不与面包房（Baker）混。
-            if (shop.gameObject.CompareTag("ShopScythe")) return RoleFarmer;
-            if (shop.gameObject.GetComponent<Baker>() != null) return RolePeasant;
+            GameObject go = shop.gameObject;
+            if (go.CompareTag("ShopScythe")) return RoleFarmer;
+            if (go.GetComponent<Baker>() != null) return RolePeasant;
+            if (TryCompareOptionalTag(go, "ShopArtisan", ref _shopArtisanTagUnsupported)
+                || TryCompareOptionalTag(prefab.gameObject, "PapyrusScroll", ref _papyrusScrollTagUnsupported))
+                return RolePapyrusScroll;
             return -1;
         }
         catch (Exception)
         {
             RequestRecovery();
             return -1;
+        }
+    }
+
+    private static bool TryCompareOptionalTag(GameObject go, string tag, ref bool unsupported)
+    {
+        if (unsupported || go == null) return false;
+        try { return go.CompareTag(tag); }
+        catch (Exception)
+        {
+            // 旧版的 tag 表缺少埃及条目；换岛或重建缓存后仍沿用检测结果。
+            unsupported = true;
+            return false;
         }
     }
 

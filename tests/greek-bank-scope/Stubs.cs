@@ -956,6 +956,8 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<bool> MusketeerEnabled = new();
         public static ConfigEntry<bool> AutoRestockMusketeersEnabled = new();
         public static ConfigEntry<int> AutoRestockMusketeersTarget = new() { Value = 15 };
+        public static ConfigEntry<bool> AutoRestockPapyrusScrollsEnabled = new();
+        public static ConfigEntry<int> AutoRestockPapyrusScrollsTarget = new() { Value = 4 };
         public static ConfigEntry<int> AutoRestockNinjasLeftTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockNinjasRightTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockBerserkersLeftTarget = new() { Value = 15 };
@@ -998,6 +1000,7 @@ namespace KingdomEnhancedMod
     /// <summary>Fake counts cache: only the surface AutoRestock reads.</summary>
     internal static class AutoRestockCounts
     {
+        internal const int RolePapyrusScroll = 6;
         private static readonly int[] Live = new int[5];
         private static readonly int[] Stock = new int[5];
         private static readonly List<PayableShop> ShopsCache = new List<PayableShop>();

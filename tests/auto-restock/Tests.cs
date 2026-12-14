@@ -60,6 +60,7 @@ namespace AutoRestockTests
             GreekScope.Run();
             MusketeerCases.RunAll();
             SidedLanes.RunAll();
+            PapyrusCases.Run();
             CoinSlotVisualTests.Run();
             Console.WriteLine();
             Console.WriteLine($"==== {Passed} passed, {Failed} failed, {Passed + Failed} total ====");
@@ -145,6 +146,7 @@ namespace AutoRestockTests
                 Droppable prefab = new Droppable { tag = AutoRestockCounts.Tags[role], gameObject = Fake.NewGO("prefab" + role) };
                 GameObject go = Fake.NewGO("shop" + role + "_" + (++ShopSeq), Layer);
                 if (role == 5) go.Tag = "ShopScythe"; // production identifies the scythe shop by its native GO tag
+                if (role == AutoRestockCounts.RolePapyrusScroll) go.Tag = "ShopArtisan";
                 PayableShop shop = role==4 ? new PayableShopBaker() : new PayableShop();
                 shop.itemPrefab=prefab; shop.Price=price;
                 Fake.Attach(shop, go);
@@ -205,6 +207,7 @@ namespace AutoRestockTests
         internal static void HardReset()
         {
             GreekBankScope.IsActive = true;
+            GreekBankScope.BiomeIndex = 0;
             Time.time = 0f; Time.timeScale = 1f; Time.deltaTime=0f;
             NetworkBigBoss.HasWorldAuth = true;
             NetworkBigBoss.IsOnline = false;
@@ -979,7 +982,7 @@ namespace AutoRestockTests
                 PatchEconomy_AutoRestock.GetSummary(0);
             Eq(s.GetItemCountCalls, reads, "summary getter must not read native shop state");
             Eq(PatchEconomy_AutoRestock.GetSummary(-1), "", "out-of-range role");
-            Eq(PatchEconomy_AutoRestock.GetSummary(9), "", "out-of-range role");
+            Eq(PatchEconomy_AutoRestock.GetSummary(10), "", "out-of-range role");
             for (int r = 5; r < 8; r++)
                 Ok(PatchEconomy_AutoRestock.GetSummary(r) != "", "role " + r + " has a summary");
             string before = PatchEconomy_AutoRestock.GetSummary(0);
