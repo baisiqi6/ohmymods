@@ -443,6 +443,7 @@ internal static class CrossWorldMountRuntime
         for (int index = 0; index < CrossWorldMountCatalog.Definitions.Length; index++)
         {
             CrossWorldMountDefinition definition = CrossWorldMountCatalog.Definitions[index];
+            if (!CrossWorldMountPolicy.IsDefinitionAvailableInBiome(biomeIndex, definition)) continue;
             if (egypt && !CrossWorldMountPolicy.ShouldGrantDefinition(biomeIndex, definition, land)) continue;
             if (!TryReadIslandState(campaign, reign, landData, land, definition, authority, out CrossWorldMountIslandState state))
             {
@@ -605,7 +606,7 @@ internal static class CrossWorldMountRuntime
         bool granted, bool distributed, out int seam)
     {
         seam = -1;
-        if (!TryGetTemplate(definition, out LevelBlock block)) return false;
+        if (!TryGetTemplate(definition, land, out LevelBlock block)) return false;
 
         int count = result.Count;
         if (distributed)
@@ -725,7 +726,7 @@ internal static class CrossWorldMountRuntime
 
     // ------------------------------------------------------------------ template
 
-    private static bool TryGetTemplate(CrossWorldMountDefinition definition, out LevelBlock block)
+    private static bool TryGetTemplate(CrossWorldMountDefinition definition, int land, out LevelBlock block)
     {
         block = null;
         if (Templates.TryGetValue(definition.Id, out LevelBlock cached) && cached != null)
@@ -789,6 +790,16 @@ internal static class CrossWorldMountRuntime
                 return false;
             }
 
+#if KTC_GAME_250 && !ANDROID
+            if (CrossWorldMountSavePersistencePolicy.IsEgyptGreekMountIsland(
+                    ExtensionIslandRuntime.CurrentBiomeIndex, land)
+                && !CrossWorldMountSavePersistenceRuntime.ConfigureEgyptGreekMountBlock(instance, definition))
+            {
+                UnityEngine.Object.Destroy(instance);
+                LogOnce("tmpl-facility-" + definition.Id, "direct unlock facility missing: " + definition.Id);
+                return false;
+            }
+#endif
             Templates[definition.Id] = candidate;
             Log("template ready: def=" + definition.Id + " width=" + SafeWidth(candidate));
             block = candidate;
@@ -865,7 +876,7 @@ internal static class CrossWorldMountRuntime
                 islandVisited: visited,
                 receiptOnIsland: receiptOnIsland,
                 lastPlayedDays: playedDays,
-                grantedDefinitionCount: CountIslandDefinitions(spawns),
+                grantedDefinitionCount: CountIslandDefinitions(campaign.BiomeIndex, spawns),
                 receiptInCampaign: receiptInCampaign,
                 campaignEvidenceReadable: receiptReadable && authority != null);
             return true;
@@ -877,13 +888,15 @@ internal static class CrossWorldMountRuntime
         }
     }
 
-    private static int CountIslandDefinitions(int[] steedSpawns)
+    private static int CountIslandDefinitions(int biomeIndex, int[] steedSpawns)
     {
         if (steedSpawns == null) return 0;
         int count = 0;
         for (int i = 0; i < CrossWorldMountCatalog.Definitions.Length; i++)
         {
-            if (CrossWorldMountPolicy.Contains(steedSpawns, CrossWorldMountCatalog.Definitions[i].SteedTypeId)) count++;
+            CrossWorldMountDefinition definition = CrossWorldMountCatalog.Definitions[i];
+            if (CrossWorldMountPolicy.IsDefinitionAvailableInBiome(biomeIndex, definition)
+                && CrossWorldMountPolicy.Contains(steedSpawns, definition.SteedTypeId)) count++;
         }
         return count;
     }

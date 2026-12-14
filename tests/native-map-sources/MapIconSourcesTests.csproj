@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
     <UseAppHost>false</UseAppHost>
     <Nullable>disable</Nullable>
+    <DefineConstants>KTC_GAME_250</DefineConstants>
     <NoWarn>CS0649</NoWarn>
   </PropertyGroup>
   <ItemGroup>

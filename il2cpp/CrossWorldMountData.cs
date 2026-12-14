@@ -84,6 +84,8 @@ internal sealed class CrossWorldMountDefinition
     /// 自身（只读解析），查询/生成适配统一在"已授予 scope"内经控制点做结果替换。
     /// </summary>
     internal readonly bool VariantOverride;
+    /// <summary>Egypt's native prefab swaps redirect this classic type to the Greek variant.</summary>
+    internal readonly bool KeepClassicPrefab;
     /// <summary>
     /// 新授予的活动资格（0 = 普通，无活动门）：非 0 时只在"当前原生活动挑战 id 等于本值
     /// 且活动处于激活态"时允许**新授予**（GrantAndInject）。已经授予的岛（marker/设施回执）
@@ -101,14 +103,15 @@ internal sealed class CrossWorldMountDefinition
         string steedPrefabPath, int islandSlot,
         CrossWorldMountSteedAlias[] aliases = null, string poolCollection = null,
         bool variantOverride = false, int seasonalChallengeId = 0, string receiptPrefabPath = null,
-        bool optionalAssets = false, string altReceiptObjectName = null)
+        bool optionalAssets = false, string altReceiptObjectName = null, bool keepClassicPrefab = false)
     {
         FacilityName = facilityName;
         SteedPrefabPath = steedPrefabPath;
         Aliases = aliases ?? Array.Empty<CrossWorldMountSteedAlias>();
         PoolCollection = poolCollection;
         IslandSlot = islandSlot;
-        VariantOverride = variantOverride;
+        VariantOverride = variantOverride || keepClassicPrefab;
+        KeepClassicPrefab = keepClassicPrefab;
         SeasonalChallengeId = seasonalChallengeId;
         Id = id;
         SteedTypeId = steedTypeId;
@@ -144,7 +147,8 @@ internal sealed class CrossWorldMountDefinition
     {
         if (!string.IsNullOrEmpty(ReceiptPrefabPath) && !string.IsNullOrWhiteSpace(prefabPath))
             return string.Equals(prefabPath.Trim().Replace('\\', '/'), ReceiptPrefabPath,
-                StringComparison.OrdinalIgnoreCase);
+                StringComparison.OrdinalIgnoreCase)
+                || (!string.IsNullOrEmpty(AltReceiptObjectName) && ReceiptMatches(prefabPath));
 
         return ReceiptMatches(prefabPath) || ReceiptMatches(name) || ReceiptMatches(hierarchyPath);
     }
@@ -162,7 +166,7 @@ internal static class CrossWorldMountCatalog
     /// 已登记定义（全部来自 operator 只读实测：block 路径/GO/分组来自 operator-block-catalog.json，
     /// SteedSpawn 设施与 SteedType 来自 operator-spawn-catalog.json，prefab 路径来自
     /// SteedX.GetPrefabPath 字面量与 steed-resource-paths.json 的实测资源名）。
-    /// 共 23 条，其中 7 条埃及坐骑要求当前版本提供对应资源。2 条为变体覆盖
+    /// 希腊扩展岛沿用原有 23 条定义，埃及扩展岛另用末尾 11 条经典和希腊定义。2 条为变体覆盖
     /// （norselands.wolf type13/17、bamboo.kirin type6 —— 希腊原生表已有同类型别的世界变体，
     /// 只做已授予 scope 内的查询/生成结果适配，不写共享表、不覆盖原生值）。
     /// 新授予活动门：仅 anniversary.rainbowpony 携带 SeasonalChallengeId=10（原生 Anniversary 活动
@@ -264,16 +268,55 @@ internal static class CrossWorldMountCatalog
         Def("egypt.skeletonhorse", 45, "prefabs/blockprefabs/egypt/steeds/steed_skeletonhorse_egypt_blocks",
             "Steed_SkeletonHorse_Egypt_Blocks", 169, 0, "Steed_SkeletonHorse_Egypt", "Prefabs/Steeds/Egypt/skeleton horse stamina egypt", 3,
             optionalAssets: true),
+
+        // Mac 2.4.7 resources.assets: LevelBlock groups and SteedSpawn references checked on the actual blocks.
+        Def("classic.bear", 0, "prefabs/blockprefabs/steed cave_blocks",
+            "Steed Cave_Blocks", 23, 35, "Bearcave", "Prefabs/Steeds/Bear", 0, keepClassicPrefab: true),
+        Def("classic.griffin", 1, "prefabs/blockprefabs/steed griffin_blocks",
+            "Steed Griffin_Blocks", 52, 35, "MountAreaGriffin", "Prefabs/Steeds/Griffin P1", 0,
+            aliases: new[] { Alias(18, "Prefabs/Steeds/Griffin P2") }, keepClassicPrefab: true),
+        Def("classic.stag", 5, "prefabs/blockprefabs/steed waterfall_blocks",
+            "Steed Waterfall_Blocks", 26, 35, "Waterfall", "Prefabs/Steeds/Stag", 0,
+            aliases: new[] { Alias(20, "Prefabs/Steeds/Stag P2") }, keepClassicPrefab: true),
+
+        Def("greece.hippocampus", 29, "prefabs/blockprefabs/greece/steed_hippocampus_greece_blocks",
+            "Steed_Hippocampus_Greece_Blocks", 94, 35, "FishingSpot_Greece", "Prefabs/Steeds/Greece/Hippocampus Greece", 0,
+            optionalAssets: true, receiptPrefabPath: "Prefabs/Environment/MountAreas/Greece/Steed_Hippocampus_FishingSpot_Greece"),
+        Def("greece.cerberus", 30, "prefabs/blockprefabs/greece/steed_cerberus_greece_blocks",
+            "Steed_Cerberus_Greece_Blocks", 93, 35, "Steed_Cerberus_Underworld_Greece", "Prefabs/Steeds/Greece/Cerberus Greece", 0,
+            optionalAssets: true, poolCollection: "greece"),
+        Def("greece.spider", 31, "prefabs/blockprefabs/greece/steed_spider_greece_blocks",
+            "Steed_Spider_Greece_Blocks", 97, 35, "WebbedTrees_Greece", "Prefabs/Steeds/Greece/Spider Greece", 0,
+            optionalAssets: true, poolCollection: "greece", receiptPrefabPath: "Prefabs/Environment/MountAreas/Greece/Steed_Spider_WebbedTrees_Greece"),
+        Def("greece.chariot", 32, "prefabs/blockprefabs/greece/steed_chariot_greece_blocks",
+            "Steed_Chariot_Greece_Blocks", 96, 35, "ChariotStatue_Greece", "Prefabs/Steeds/Greece/Chariot Day Greece", 0,
+            aliases: new[] { Alias(33, "Prefabs/Steeds/Greece/Chariot Night Greece") },
+            optionalAssets: true, receiptPrefabPath: "Prefabs/Environment/MountAreas/Greece/Steed_Chariot_Statue_Greece"),
+        Def("greece.pegasus", 34, "prefabs/blockprefabs/greece/steed_pegasus_greece_blocks",
+            "Steed_Pegasus_Greece_Blocks", 98, 35, "PegasusStatue_Greece", "Prefabs/Steeds/Greece/Pegasus Greece", 0,
+            optionalAssets: true, receiptPrefabPath: "Prefabs/Environment/MountAreas/Greece/Steed_Pegasus_Statue_Greece"),
+        // The standalone Trade Routes block uses group 85 (Market), and contains no Greed marketplace.
+        Def("greece.donkey", 35, "prefabs/blockprefabs/greece/steed_donkey_greece_blocks trade routes",
+            "Steed_Donkey_Greece_Blocks Trade Routes", 85, 35, "Steed_Donkey_Marketplace_Greece Trade Routes",
+            "Prefabs/Steeds/Greece/Donkey Greece", 0, optionalAssets: true, poolCollection: "greece"),
+        Def("greece.molossianhound", 36, "prefabs/blockprefabs/greece/steed_molossianhound_greece_blocks",
+            "Steed_MolossianHound_Greece_Blocks", 92, 35, "HouseRuin_Greece", "Prefabs/Steeds/Greece/Molossian Hound Greece", 0,
+            optionalAssets: true, receiptPrefabPath: "Prefabs/Environment/MountAreas/Greece/Steed_Molossian_Hound_HouseRuin_Greece"),
+        Def("greece.chimera", 37, "prefabs/blockprefabs/greece/steed_chimera_greece_blocks",
+            "Steed_Chimera_Greece_Blocks", 95, 35, "BlockedCaveEntrance_Greece", "Prefabs/Steeds/Greece/Chimera Greece", 0,
+            optionalAssets: true, variantOverride: true,
+            receiptPrefabPath: "Prefabs/Environment/MountAreas/Greece/Steed_Chimera_BlockedCaveEntrance_Greece",
+            altReceiptObjectName: "Steed_Chimera_BlockedCaveEntranceComplete_Greece"),
     };
 
     private static CrossWorldMountDefinition Def(string id, int steedTypeId, string blockPath, string blockObject,
         int groupOne, int groupTwo, string facility, string steedPrefabPath, int islandSlot,
         CrossWorldMountSteedAlias[] aliases = null, string poolCollection = null, bool variantOverride = false,
         int seasonalChallengeId = 0, string receiptPrefabPath = null,
-        bool optionalAssets = false, string altReceiptObjectName = null)
+        bool optionalAssets = false, string altReceiptObjectName = null, bool keepClassicPrefab = false)
         => new CrossWorldMountDefinition(id, steedTypeId, blockPath, blockObject, groupOne, groupTwo,
             facility, facility, steedPrefabPath, islandSlot, aliases, poolCollection, variantOverride,
-            seasonalChallengeId, receiptPrefabPath, optionalAssets, altReceiptObjectName);
+            seasonalChallengeId, receiptPrefabPath, optionalAssets, altReceiptObjectName, keepClassicPrefab);
 
     private static CrossWorldMountSteedAlias Alias(int steedTypeId, string prefabPath)
         => new CrossWorldMountSteedAlias(steedTypeId, prefabPath);
@@ -382,8 +425,7 @@ internal static class CrossWorldMountPolicy
             && MountIslandSplitPolicy.GetTargetLand(biomeIndex, definition.Id) == land;
 
     internal static bool IsDefinitionAvailableInBiome(int biomeIndex, CrossWorldMountDefinition definition)
-        => biomeIndex == MountIslandSplitPolicy.GreeceBiomeIndex
-            || MountIslandSplitPolicy.GetTargetLand(biomeIndex, definition.Id) >= 0;
+        => MountIslandSplitPolicy.GetTargetLand(biomeIndex, definition.Id) >= 0;
 
     internal static bool Contains(int[] values, int wanted)
     {

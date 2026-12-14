@@ -669,7 +669,7 @@ namespace KingdomEnhancedMod
                     return;
                 }
 
-                BuildRequests(land, steedCount, hermitCount, statueCount,
+                BuildRequests(land, landIndex, steedCount, hermitCount, statueCount,
                     out List<MapIconRequest> requests, out List<UIMapIcon> sources);
                 AppendExtensionHermitRequests(land, landIndex, requests, sources);
                 int fingerprint = Fingerprint(landIndex, overview, requests);
@@ -1834,7 +1834,7 @@ namespace KingdomEnhancedMod
         }
 
         /// <summary>全部条目（接管模式下三类动态槽不再抵扣）；缺资产按精确 (iconType,type) 记一次日志。</summary>
-        private static void BuildRequests(UILand land, int steedCount, int hermitCount, int statueCount,
+        private static void BuildRequests(UILand land, int physicalLand, int steedCount, int hermitCount, int statueCount,
             out List<MapIconRequest> requests, out List<UIMapIcon> sources)
         {
             requests = RequestScratch;
@@ -1842,7 +1842,12 @@ namespace KingdomEnhancedMod
             requests.Clear();
             sources.Clear();
 
-            AddRequests(land, MapIconKind.Steed, TypeSteed, SteedBuffer, steedCount, requests, sources);
+            bool egyptExtension = false;
+#if KTC_GAME_250 && !ANDROID
+            egyptExtension = ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+                && MountIslandSplitPolicy.IsExtensionLand(MountIslandSplitPolicy.EgyptBiomeIndex, physicalLand);
+#endif
+            AddRequests(land, MapIconKind.Steed, TypeSteed, SteedBuffer, steedCount, requests, sources, egyptExtension);
             AddRequests(land, MapIconKind.Hermit, TypeHermit, HermitBuffer, hermitCount, requests, sources);
             AddRequests(land, MapIconKind.Statue, TypeStatue, StatueBuffer, statueCount, requests, sources);
         }
@@ -1867,6 +1872,12 @@ namespace KingdomEnhancedMod
                 AddExtensionHermitRequest(NorseBerserkerHermitIconTypeId, ResolveLand13BerserkerHermitIcon(), requests, sources);
             }
 #if KTC_GAME_250 && !ANDROID
+            else if (landIndex == MountIslandSplitPolicy.EgyptPrimaryLand
+                && NorseBerserkerHermitRuntime.CanShowEgyptMapIcon()
+                && ResolveLand13BerserkerHermitIcon != null && !HasHermitRequest(requests, NorseBerserkerHermitIconTypeId))
+            {
+                AddExtensionHermitRequest(NorseBerserkerHermitIconTypeId, ResolveLand13BerserkerHermitIcon(), requests, sources);
+            }
             else if (landIndex == ExtensionIslandMapPlan.TertiaryPhysical
                 && PatchRoles_EgyptDemolisherHermit.CanShowGreeceMapIcon()
                 && !HasHermitRequest(requests, EgyptDemolisherHermitPolicy.HermitTypeId))
@@ -1959,14 +1970,19 @@ namespace KingdomEnhancedMod
         }
 
         private static void AddRequests(UILand land, MapIconKind kind, int iconType, int[] values, int count,
-            List<MapIconRequest> requests, List<UIMapIcon> sources)
+            List<MapIconRequest> requests, List<UIMapIcon> sources, bool egyptExtensionSteed = false)
         {
             for (int i = 0; i < count; i++)
             {
                 int type = values[i];
                 if (type < 0) continue;
 
-                UIMapIcon source = MapIconSources.Resolve(land, iconType, type);
+                UIMapIcon source;
+#if KTC_GAME_250 && !ANDROID
+                if (egyptExtensionSteed) source = MapIconSources.ResolveEgyptExtensionSteed(land, type);
+                else
+#endif
+                    source = MapIconSources.Resolve(land, iconType, type);
                 if (source == null)
                 {
                     // 精确缺口（如 3/4/38）：记录一次并保持原生"无此图标"语义，不替换。
@@ -1995,6 +2011,30 @@ namespace KingdomEnhancedMod
                 RectTransform rect = icon.gameObject.GetComponent<RectTransform>();
                 if (rect == null) return false;
                 Vector2 size = rect.sizeDelta;
+#if KTC_GAME_250 && !ANDROID
+                if (ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+                    && (int)icon.iconType is TypeSteed or TypeHermit && icon.sprites != null)
+                {
+                    if (MapIconSources.TryGetOwnedSteedSize(icon, out float w, out float h))
+                    {
+                        size = new Vector2(w, h);
+                    }
+                    else
+                    {
+                        // UpdateIcon sizes Egypt icons to the selected sprite. Reserve room for both states.
+                        Vector2 spriteSize = Vector2.zero;
+                        foreach (Sprite candidate in icon.sprites)
+                        {
+                            if (candidate == null) continue;
+                            Sprite sprite = BiomeData.GetAssetSwap(candidate);
+                            if (sprite == null) continue;
+                            spriteSize.x = Mathf.Max(spriteSize.x, sprite.rect.width);
+                            spriteSize.y = Mathf.Max(spriteSize.y, sprite.rect.height);
+                        }
+                        if (spriteSize.x > 0f && spriteSize.y > 0f) size = spriteSize;
+                    }
+                }
+#endif
                 Vector3 scale = rect.localScale;
                 width = Mathf.Abs(size.x * scale.x);
                 height = Mathf.Abs(size.y * scale.y);
@@ -3091,7 +3131,31 @@ namespace KingdomEnhancedMod
                     if (i < view.IconCustomTypes.Count && view.IconCustomTypes[i] == NorseBerserkerHermitIconTypeId)
                         RepaintLand13BerserkerHermitIcon?.Invoke(icon, reign, landIndex);
                     else
+                    {
+#if KTC_GAME_250 && !ANDROID
+                        if ((int)icon.iconType == TypeSteed && icon.typeSelection == (int)SteedType.TheChariotDay
+                            && CrossWorldMountSavePersistencePolicy.IsEgyptGreekMountIsland(ExtensionIslandRuntime.CurrentBiomeIndex, landIndex)
+                            && reign.steedStatuses != null && reign.steedStatuses.Length > (int)SteedType.TheChariotNight
+                            && CrossWorldMountSavePersistencePolicy.UseNightChariot(
+                                (int)reign.steedStatuses[(int)SteedType.TheChariotDay].position,
+                                (int)reign.steedStatuses[(int)SteedType.TheChariotNight].position))
+                        {
+                            icon.typeSelection = (int)SteedType.TheChariotNight;
+                            try { icon.UpdateIcon(reign, landIndex); }
+                            finally { icon.typeSelection = (int)SteedType.TheChariotDay; }
+                            continue;
+                        }
+#endif
                         icon.UpdateIcon(reign, landIndex);
+#if KTC_GAME_250 && !ANDROID
+                        // The embedded icon frames are high-resolution atlas crops. The native
+                        // Egypt sizing step must not turn those pixel counts into UI dimensions.
+                        if (ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+                            && MapIconSources.TryGetOwnedSteedSize(icon, out float w, out float h)
+                            && icon.GetComponent<RectTransform>() is RectTransform rect)
+                            rect.sizeDelta = new Vector2(w, h);
+#endif
+                    }
                 }
                 catch (Exception e)
                 {
@@ -6588,7 +6652,7 @@ namespace KingdomEnhancedMod
                 {
                     return DetailPageRebuildOutcome.Stale;
                 }
-                BuildRequests(pager.Land, steedCount, hermitCount, statueCount,
+                BuildRequests(pager.Land, pager.PhysicalLand, steedCount, hermitCount, statueCount,
                     out List<MapIconRequest> requests, out List<UIMapIcon> sources);
                 AppendExtensionHermitRequests(pager.Land, pager.PhysicalLand, requests, sources);
                 if (requests.Count != pager.RequestCount) return DetailPageRebuildOutcome.Stale;   // 内容变化：交回正常刷新路径

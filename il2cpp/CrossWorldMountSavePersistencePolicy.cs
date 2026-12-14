@@ -21,6 +21,17 @@ internal static class CrossWorldMountSavePersistencePolicy
     internal const int SkeletonHorseGemPrice = 3;
     internal const string SkeletonHorseFacilityName = "Steed_SkeletonHorse_Egypt";
     internal const string SkeletonHorseTriggerName = "SteedSpawnTrigger";
+    internal const int EgyptGreekMountGemPrice = 3;
+
+    internal static bool IsEgyptGreekMountIsland(int biomeIndex, int physicalLand)
+        => biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+            && physicalLand == MountIslandSplitPolicy.EgyptTertiaryLand;
+
+    // SteedPosition.GemLocked is the only first-payment state. CoinLocked is native post-loss rehire.
+    internal static bool ShouldSetEgyptGreekMountGemPrice(int position) => position == 0;
+
+    internal static bool UseNightChariot(int dayPosition, int nightPosition)
+        => dayPosition == 0 && nightPosition != 0;
 
     internal static string NormalizePrefabPath(string path) => path?.Trim().Replace('\\', '/');
 

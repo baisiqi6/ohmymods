@@ -141,6 +141,16 @@ internal static class NorseBerserkerHermitLogic
         => IsEligibleBiome(biomeIndex, greeceBiomeIndex) && land >= 0
             && (biomeIndex != 5 || land == GreeceBerserkerCabinLand);
 
+#if KTC_GAME_250 && !ANDROID
+    internal static bool ShouldPlaceFirstEgyptCabin(int land, bool mountIslandsEnabled)
+        => mountIslandsEnabled ? land == MountIslandSplitPolicy.EgyptPrimaryLand
+            : land >= 0 && land < MountIslandSplitPolicy.EgyptPrimaryLand;
+
+    internal static bool CanShowEgyptCabinIcon(NorseBerserkerCampaignRecord rec, bool mountIslandsEnabled)
+        => rec?.CabinLand == MountIslandSplitPolicy.EgyptPrimaryLand
+            || (mountIslandsEnabled && (rec == null || rec.CabinLand < 0));
+#endif
+
     internal static bool IsCabinOnLand(NorseBerserkerCampaignRecord rec, int biomeIndex, int greeceBiomeIndex, int land)
     {
         if (rec == null || land < 0) return false;
@@ -153,6 +163,9 @@ internal static class NorseBerserkerHermitLogic
     internal static bool ApplyLegacyV1Migration(NorseBerserkerCampaignRecord rec, int loadedVersion, int greeceBiomeIndex)
     {
         if (rec == null || rec.Position != NorseBerserkerHermitPosition.GemLocked) return false;
+#if KTC_GAME_250 && !ANDROID
+        if (rec.BiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex && rec.CabinLand >= 0) return false;
+#endif
         if (rec.BiomeIndex == 5 && rec.BiomeIndex == greeceBiomeIndex)
         {
             bool wrongGreeceLand = rec.CabinLand >= 0 && rec.CabinLand != GreeceBerserkerCabinLand;

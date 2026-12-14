@@ -215,10 +215,47 @@ internal static class Program
         CustomSceneUnloadAndDecodeFailure();
         MissingCampaignStaysLatched();
         EgyptCampaign();
+        EgyptExtensionCampaigns();
         MapCustomIconAssets.Reset();
         MapIconSources.Reset();
         Console.WriteLine($"checks={_checks} passed={_checks - _failures} failed={_failures}");
         return _failures == 0 ? 0 : 1;
+    }
+
+    private static void EgyptExtensionCampaigns()
+    {
+        MapIconSources.Reset();
+        int[] mythic = { 29, 30, 31, 32, 33, 34, 35, 36, 37 };
+        int[] classic = { 0, 1, 5 };
+        Resources.Factories[Greece] = () => MakeCampaign(new List<int>(mythic) { 0, 1, 5 });
+        Resources.Factories[Missing] = () => MakeCampaign(classic);
+        foreach (int type in classic)
+        {
+            UIMapIcon egypt = MapIconSources.ResolveEgyptExtensionSteed(null, type);
+            Check(HasFrames(egypt, type), "Egypt classic silhouette frames for " + type);
+            Check(!ReferenceEquals(egypt, MapIconSources.ResolveNativeOnly(Steed, type)),
+                "Egypt classic source does not replace native Greek source for " + type);
+        }
+        UIMapIcon lost = MapIconSources.ResolveEgyptExtensionSteed(null, 5);
+        UnityObject.Destroy(lost.gameObject);
+        UIMapIcon recovered = MapIconSources.ResolveEgyptExtensionSteed(null, 5);
+        Check(HasFrames(recovered, 5) && !ReferenceEquals(recovered, MapIconSources.ResolveNativeOnly(Steed, 5)),
+            "losing an individual classic source reloads the correct Egyptian icon");
+        foreach (var definition in CrossWorldMountCatalog.Definitions)
+        {
+            if (!CrossWorldMountPolicy.IsDefinitionAvailableInBiome(6, definition)) continue;
+            int type = definition.SteedTypeId;
+            Check(HasFrames(MapIconSources.ResolveEgyptExtensionSteed(null, type), type), "Egypt map frames for " + definition.Id);
+        }
+        Check(HasFrames(MapIconSources.ResolveEgyptExtensionSteed(null, 33), 33), "night chariot resolves its native silhouette");
+        foreach (var def in MapCustomIconCatalog.Defs)
+        {
+            UIMapIcon custom = MapIconSources.ResolveEgyptExtensionSteed(null, def.Selection);
+            Check(MapIconSources.TryGetOwnedSteedSize(custom, out float width, out float height)
+                && width == def.UiWidth && height == def.UiHeight, "Egypt embedded silhouette uses authored size " + def.Selection);
+            Check(!MapIconSources.TryGetOwnedSteedSize(MakeIcon(def.Selection), out _, out _),
+                "a matching native type is still sized from its sprite " + def.Selection);
+        }
     }
 }
 

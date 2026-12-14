@@ -123,10 +123,12 @@ namespace CrossWorldMountTests
             Check.False(CrossWorldMountPolicy.ShouldGrantDefinition(Bear, -1), "unknown definition and sentinel land must not grant");
             Check.False(CrossWorldMountPolicy.ShouldGrantDefinition(Pig, 12), "Palace land must not grant mount definitions");
             // 固定分布表：允许多条定义同岛，但槽位必须落在希腊岛索引范围内（2..6，见 REPORT 分布表）。
+            var greekDefinitions = Array.FindAll(CrossWorldMountCatalog.Definitions,
+                d => CrossWorldMountPolicy.IsDefinitionAvailableInBiome(MountIslandSplitPolicy.GreeceBiomeIndex, d));
             var slots = new HashSet<int>();
-            for (int i = 0; i < CrossWorldMountCatalog.Definitions.Length; i++)
+            for (int i = 0; i < greekDefinitions.Length; i++)
             {
-                int slot = CrossWorldMountCatalog.Definitions[i].IslandSlot;
+                int slot = greekDefinitions[i].IslandSlot;
                 Check.True(slot >= 2 && slot <= 6, "island slot within Greek range: " + slot);
                 slots.Add(slot);
             }
@@ -134,9 +136,9 @@ namespace CrossWorldMountTests
             for (int order = 0; order < 3; order++)
             {
                 // 访问顺序不同（这里只改变遍历顺序）不影响任何一座岛的判定结果。
-                for (int i = 0; i < CrossWorldMountCatalog.Definitions.Length; i++)
+                for (int i = 0; i < greekDefinitions.Length; i++)
                 {
-                    CrossWorldMountDefinition d = CrossWorldMountCatalog.Definitions[(i + order) % CrossWorldMountCatalog.Definitions.Length];
+                    CrossWorldMountDefinition d = greekDefinitions[(i + order) % greekDefinitions.Length];
                     Check.True(CrossWorldMountPolicy.ShouldGrantDefinition(d, MountIslandSplitPolicy.GetTargetLand(d.Id)), "slot grant is order independent");
                 }
             }
@@ -145,10 +147,11 @@ namespace CrossWorldMountTests
             {
                 CrossWorldMountDefinition d = CrossWorldMountCatalog.Definitions[i];
                 Check.True(!string.IsNullOrEmpty(d.FacilityName) && !string.IsNullOrEmpty(d.SteedPrefabPath)
-                    && d.IslandSlot > 0, "definition must carry native evidence: " + d.Id);
+                    && d.BlockResourcePath.Length > 0, "definition must carry native evidence: " + d.Id);
             }
             Check.True(CrossWorldMountCatalog.Definitions.Length >= 12, "Norse + other-world batch registered");
-            Check.Equal(23, CrossWorldMountCatalog.Definitions.Length, "registered definition count");
+            Check.Equal(23, greekDefinitions.Length, "Greek definition count");
+            Check.Equal(34, CrossWorldMountCatalog.Definitions.Length, "registered definition count across both profiles");
 
             // Wolf(13/17)：普通北欧第六岛获取块（group81 min1/max1 → WolfRock_norselands → 112476）；
             // 希腊原生表已有 type13/17 别的变体 → 变体覆盖（不写共享表，已授予 scope 内适配）。
@@ -269,7 +272,7 @@ namespace CrossWorldMountTests
                 ("chariot", 44, "Chariot", 168, "Steed_Chariot_Egypt", "chariot egypt", 2, null),
                 ("skeletonhorse", 45, "SkeletonHorse", 169, "Steed_SkeletonHorse_Egypt", "skeleton horse stamina egypt", 3, null),
             };
-            int firstEgyptIndex = CrossWorldMountCatalog.Definitions.Length - rows.Length;
+            int firstEgyptIndex = Array.FindIndex(CrossWorldMountCatalog.Definitions, d => d.Id == "egypt.camel");
             for (int i = 0; i < firstEgyptIndex; i++)
             {
                 CrossWorldMountDefinition legacy = CrossWorldMountCatalog.Definitions[i];
@@ -317,6 +320,45 @@ namespace CrossWorldMountTests
             Check.False(scorpionDefinition.ReceiptMatches(scorpionCompleted + "_Other"), "Scorpion rejects lookalike receipts");
             Check.False(scorpionDefinition.ReceiptRecordMatches("Other", null, scorpion + "_Pending"),
                 "Scorpion rejects unrelated record fields");
+        }
+
+        private static void EgyptWave2Definitions()
+        {
+            foreach (var (type, group, land) in new[]
+            {
+                (0, 23, 8), (1, 52, 8), (5, 26, 8), (29, 94, 9), (30, 93, 9), (31, 97, 9),
+                (32, 96, 9), (34, 98, 9), (35, 85, 9), (36, 92, 9), (37, 95, 9)
+            })
+            {
+                var definition = FindDefinition(type);
+                Check.Equal(group, definition.GroupOne, definition.Id + " native group one");
+                Check.Equal(35, definition.GroupTwo, definition.Id + " native group two");
+                Check.Equal(land == 9, definition.OptionalAssets, definition.Id + " asset gate");
+                Check.Equal(land == 8, definition.KeepClassicPrefab, definition.Id + " classic prefab routing");
+                Check.Equal(land, MountIslandSplitPolicy.GetTargetLand(6, definition.Id), definition.Id + " Egypt land");
+                Check.Equal(-1, MountIslandSplitPolicy.GetTargetLand(definition.Id), definition.Id + " no Greek injection");
+                Check.Equal(-1, MountIslandSplitPolicy.GetTargetLand(5, definition.Id), definition.Id + " no Greek target");
+            }
+            CheckAlias(FindDefinition(1), 18, "Prefabs/Steeds/Griffin P2");
+            CheckAlias(FindDefinition(5), 20, "Prefabs/Steeds/Stag P2");
+            CheckAlias(FindDefinition(32), 33, "Prefabs/Steeds/Greece/Chariot Night Greece");
+            foreach (int type in new[] { 30, 31, 35 })
+                Check.Equal("greece", FindDefinition(type).PoolCollection, "Greek ability pool source for type " + type);
+            Check.True(FindDefinition(35).BlockResourcePath.EndsWith(" trade routes", StringComparison.Ordinal),
+                "Donkey block excludes the Greed marketplace");
+            var chimera = FindDefinition(37);
+            Check.True(chimera.VariantOverride && chimera.ReceiptRecordMatches(
+                "Prefabs/Environment/MountAreas/Greece/Steed_Chimera_BlockedCaveEntranceComplete_Greece", null, null),
+                "Chimera preserves the Egyptian native lookup and recognizes the upgraded facility receipt");
+            Check.True(CrossWorldMountSavePersistencePolicy.IsEgyptGreekMountIsland(6, 9), "Egypt physical land 9 direct price");
+            Check.False(CrossWorldMountSavePersistencePolicy.IsEgyptGreekMountIsland(5, 9), "Greek land 9 has native pricing");
+            Check.False(CrossWorldMountSavePersistencePolicy.IsEgyptGreekMountIsland(6, 8), "Egypt land 8 has native pricing");
+            Check.True(CrossWorldMountSavePersistencePolicy.ShouldSetEgyptGreekMountGemPrice(0), "direct first payment");
+            Check.False(CrossWorldMountSavePersistencePolicy.ShouldSetEgyptGreekMountGemPrice(1), "post-loss coins");
+            Check.False(CrossWorldMountSavePersistencePolicy.ShouldSetEgyptGreekMountGemPrice(2), "owned mount");
+            Check.False(CrossWorldMountSavePersistencePolicy.UseNightChariot(0, 0), "single day purchase before unlock");
+            Check.True(CrossWorldMountSavePersistencePolicy.UseNightChariot(0, 1), "restore night rehire");
+            Check.True(CrossWorldMountSavePersistencePolicy.UseNightChariot(0, 2), "restore owned night form");
         }
 
         private static CrossWorldMountDefinition FindDefinition(int steedTypeId)
@@ -425,6 +467,7 @@ namespace CrossWorldMountTests
                 GrantState();
                 PolicyAndDefinitions();
                 EgyptDefinitions();
+                EgyptWave2Definitions();
                 MapPlanAndLayout();
                 Console.WriteLine("PASS cross-world-mounts checks=" + Check.Count);
                 return 0;

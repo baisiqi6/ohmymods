@@ -50,10 +50,19 @@ internal static class PerIslandGemSupplyPolicy
     internal static bool IsNonGreeceBerserkerBiome(int biomeIndex, int greeceBiomeIndex)
         => biomeIndex is 0 or 1 or 2 or 6 && biomeIndex != greeceBiomeIndex;
 
+    internal static bool IsBerserkerSupplyLand(int biomeIndex, int greeceBiomeIndex, int land)
+    {
+#if KTC_GAME_250 && !ANDROID
+        if (biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex && land >= MountIslandSplitPolicy.EgyptPrimaryLand)
+            return false;
+#endif
+        return land >= 0 && IsNonGreeceBerserkerBiome(biomeIndex, greeceBiomeIndex);
+    }
+
     internal static bool IsBerserkerHermitEligible(bool modEnabled, bool isChallenge, bool isOnline,
         bool hasWorldAuth, int biomeIndex, int greeceBiomeIndex, int land, bool hasBerserkerCabinOnLand)
         => modEnabled && !isChallenge && !isOnline && hasWorldAuth && hasBerserkerCabinOnLand
-            && land >= 0 && IsNonGreeceBerserkerBiome(biomeIndex, greeceBiomeIndex);
+            && IsBerserkerSupplyLand(biomeIndex, greeceBiomeIndex, land);
 
     internal static bool IsDemolisherForestLand(int biomeIndex, int land)
         => biomeIndex is 0 or 1 or 2 or 3 && land >= 1;
@@ -274,7 +283,7 @@ internal sealed class PerIslandGemSupplyState
         => enabled && !isOnline && PerIslandGemSupplyPolicy.CanTrackExistingSupply(isChallenge, hasWorldAuth)
             && ((shield && PerIslandGemSupplyPolicy.IsBuildableVanillaLand(owner.BiomeIndex, greeceBiomeIndex, owner.Land)
                 && CanIssue(owner, PerIslandGemSupplyKind.HeavyShield))
-            || (PerIslandGemSupplyPolicy.IsNonGreeceBerserkerBiome(owner.BiomeIndex, greeceBiomeIndex)
+            || (PerIslandGemSupplyPolicy.IsBerserkerSupplyLand(owner.BiomeIndex, greeceBiomeIndex, owner.Land)
                 && CanIssue(owner, PerIslandGemSupplyKind.BerserkerHermit))
             || (PerIslandGemSupplyPolicy.IsDemolisherHermitEligible(enabled, isChallenge, isOnline,
                     hasWorldAuth, owner.BiomeIndex, owner.Land, hasDemolisherCabinOnLand)

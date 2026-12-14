@@ -172,7 +172,8 @@ internal static class Program
             "egypt.scorpion", "egypt.chariot", "egypt.skeletonhorse",
         };
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        int countA = 0, countB = 0, countC = 0, countUnknown = 0;
+        int countA = 0, countB = 0, countC = 0, countEgyptOnly = 0;
+        int egyptL7 = 0, egyptL8 = 0, egyptL9 = 0;
         foreach (CrossWorldMountDefinition def in CrossWorldMountCatalog.Definitions)
         {
             Check(seen.Add(def.Id), "definition id unique: " + def.Id);
@@ -180,9 +181,18 @@ internal static class Program
             if (target == 11) countA++;
             else if (target == 13) countB++;
             else if (target == 14) countC++;
-            else countUnknown++;
-            Check(CrossWorldMountPolicy.ShouldGrantDefinition(def, target),
-                "ShouldGrantDefinition true on own target: " + def.Id);
+            else countEgyptOnly++;
+
+            if (target >= 0)
+            {
+                Check(CrossWorldMountPolicy.ShouldGrantDefinition(def, target),
+                    "ShouldGrantDefinition true on own target: " + def.Id);
+            }
+            else
+            {
+                Check(!CrossWorldMountPolicy.ShouldGrantDefinition(def, target),
+                    "Egypt-only definition not granted in Greece: " + def.Id);
+            }
             foreach (int other in new[] { 11, 13, 14 })
                 if (other != target)
                     Check(!CrossWorldMountPolicy.ShouldGrantDefinition(def, other),
@@ -191,9 +201,15 @@ internal static class Program
                 "palace land 12 never a mount target: " + def.Id);
             Check(expectA.Contains(def.Id) == (target == 11) && expectB.Contains(def.Id) == (target == 13)
                 && expectC.Contains(def.Id) == (target == 14), "grouping matches frozen Id set: " + def.Id);
+
+            int egyptTarget = MountIslandSplitPolicy.GetTargetLand(MountIslandSplitPolicy.EgyptBiomeIndex, def.Id);
+            if (egyptTarget == 7) egyptL7++;
+            else if (egyptTarget == 8) egyptL8++;
+            else if (egyptTarget == 9) egyptL9++;
         }
-        Check(CrossWorldMountCatalog.Definitions.Length == 23, "catalog has 23 definitions");
-        Check(countA == 8 && countB == 8 && countC == 7 && countUnknown == 0, "A8/B8/C7 exact split");
+        Check(CrossWorldMountCatalog.Definitions.Length == 34, "catalog has 34 definitions (23 Greek + 11 Egypt-only)");
+        Check(countA == 8 && countB == 8 && countC == 7 && countEgyptOnly == 11, "Greece A8/B8/C7 + 11 Egypt-only exact split");
+        Check(egyptL7 == 8 && egyptL8 == 10 && egyptL9 == 8, "Egypt L7(8)/L8(10)/L9(8) = 26 mounts exact split");
 
         // ---------- C. Decide 证据与 unknown 规则 ----------
         Check(CrossWorldMountPolicy.Decide(State(landValid: false)) == CrossWorldMountDecision.Skip,
