@@ -124,6 +124,22 @@ do
 done
 [ -x "$SCRIPT_DIR/run_bepinex.sh" ] || die "run_bepinex.sh 缺少可执行权限，请执行：chmod +x \"${SCRIPT_DIR}/run_bepinex.sh\""
 
+conflicts=()
+for dll in System.Buffers.dll System.Memory.dll System.Numerics.Vectors.dll \
+    System.Threading.Tasks.Extensions.dll System.Runtime.CompilerServices.Unsafe.dll; do
+    file="$SCRIPT_DIR/BepInEx/plugins/KingdomEnhancedMod/$dll"
+    if [ -e "$file" ] || [ -L "$file" ]; then
+        conflicts+=("$file")
+    fi
+done
+if [ "${#conflicts[@]}" -ne 0 ]; then
+    printf '错误: 检测到与 Unity 6 Mono 冲突的旧版 DLL。请在终端运行以下命令，再重试。\n' >&2
+    printf '  rm -f' >&2
+    printf ' %q' "${conflicts[@]}" >&2
+    printf '\n' >&2
+    exit 1
+fi
+
 # 2. 校验 BepInEx.cfg [Logging.Console] 节必备 TTY 驱动项（防非终端 / Finder 启动崩溃）
 if ! awk '
     /^[[:space:]]*\[/ { in_console = ($0 ~ /^[[:space:]]*\[Logging\.Console\][[:space:]]*$/); next }

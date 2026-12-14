@@ -1,9 +1,15 @@
 #if MONO
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Threading;
+using Coatsink.Common;
 using UnityEngine;
 
 namespace KingdomEnhancedMod;
@@ -12,19 +18,22 @@ internal static class MonoSmokeHarness
 {
     internal static void AttachIfConfigured(KingdomEnhancedPlugin plugin)
     {
-        if (!TryReadQuitSeconds("OHMYMODS_MONO_SMOKE_QUIT_SECONDS", out float quitSeconds)
-            && !TryReadQuitSeconds("OHMYMODS_M1_SMOKE_QUIT_SECONDS", out quitSeconds)) return;
+        bool quitWhenDone = TryReadQuitSeconds("OHMYMODS_MONO_SMOKE_QUIT_SECONDS", out float quitSeconds)
+            || TryReadQuitSeconds("OHMYMODS_M1_SMOKE_QUIT_SECONDS", out quitSeconds);
+        bool testSave = string.Equals(Environment.GetEnvironmentVariable("OHMYMODS_MONO_SMOKE_TEST_SAVE"),
+            "1", StringComparison.Ordinal);
+        if (!quitWhenDone && !testSave) return;
 
         bool testUi = string.Equals(Environment.GetEnvironmentVariable("OHMYMODS_MONO_SMOKE_TEST_UI"),
             "1", StringComparison.Ordinal);
-        plugin.StartCoroutine(Run(plugin, quitSeconds, testUi));
+        plugin.StartCoroutine(Run(plugin, quitWhenDone ? quitSeconds : 60f, quitWhenDone, testUi, testSave));
     }
 
     private static bool TryReadQuitSeconds(string name, out float seconds)
         => float.TryParse(Environment.GetEnvironmentVariable(name), NumberStyles.Float,
             CultureInfo.InvariantCulture, out seconds) && seconds > 0f && !float.IsInfinity(seconds);
 
-    private static IEnumerator Run(KingdomEnhancedPlugin plugin, float quitSeconds, bool testUi)
+    private static IEnumerator Run(KingdomEnhancedPlugin plugin, float waitSeconds, bool quitWhenDone, bool testUi, bool testSave)
     {
         var log = plugin.LogSource;
         IntPtr pluginPtr = plugin.Pointer;
@@ -33,9 +42,12 @@ internal static class MonoSmokeHarness
         log.LogInfo($"[Mono smoke] arch={RuntimeInformation.ProcessArchitecture}, Unity={Application.unityVersion}, "
             + $"application={Application.version}, build={BuildInfo.version}, revision={BuildInfo.revision}, branch={BuildInfo.branch}");
         log.LogInfo($"[Mono smoke] C#14 Pointer: distinct={distinct}, m_CachedPtr live={plugin.m_CachedPtr != IntPtr.Zero}");
+        try { ExerciseSystemTextJson(log); }
+        catch (Exception error) { log.LogError("[Mono smoke JSON] ok=false " + error); }
 
         double start = Time.realtimeSinceStartupAsDouble;
-        while (!MonoHarmonyBootstrap.LoaderReady && Time.realtimeSinceStartupAsDouble - start < quitSeconds)
+        double deadline = start + waitSeconds;
+        while (!MonoHarmonyBootstrap.LoaderReady && Time.realtimeSinceStartupAsDouble < deadline)
             yield return null;
 
         if (!MonoHarmonyBootstrap.LoaderReady)
@@ -63,10 +75,94 @@ internal static class MonoSmokeHarness
                 yield return ExerciseAllPanelTabs(log);
         }
 
-        while (Time.realtimeSinceStartupAsDouble - start < quitSeconds)
+        if (testSave)
+            yield return ExerciseSave(log, deadline);
+
+        if (!quitWhenDone) yield break;
+        while (Time.realtimeSinceStartupAsDouble < deadline)
             yield return null;
         log.LogInfo("[Mono smoke] Quitting");
         Application.Quit();
+    }
+
+    // Catch type loading errors at the call site, before Mono can JIT this probe.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ExerciseSystemTextJson(BepInEx.Logging.ManualLogSource log)
+    {
+        const int expected = 247;
+        var buffer = new ArrayBufferWriter<byte>();
+        IBufferWriter<byte> output = buffer;
+        using (var writer = new Utf8JsonWriter(output))
+        {
+            if (!((object)writer is IAsyncDisposable))
+                throw new InvalidOperationException("Utf8JsonWriter does not implement Unity's IAsyncDisposable");
+            JsonSerializer.Serialize(writer, expected);
+        }
+        using var fromBuffer = JsonDocument.Parse(buffer.WrittenMemory);
+
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+            JsonSerializer.Serialize(writer, expected);
+        stream.Position = 0;
+        using var fromStream = JsonDocument.Parse(stream);
+
+        if (fromBuffer.RootElement.GetInt32() != expected || fromStream.RootElement.GetInt32() != expected)
+            throw new InvalidOperationException("Unexpected JSON round-trip value");
+        log.LogInfo("[Mono smoke JSON] ok=true");
+    }
+
+    private static IEnumerator ExerciseSave(BepInEx.Logging.ManualLogSource log, double readyDeadline)
+    {
+        Game readyGame = null;
+        double readyAt = 0;
+        while (Time.realtimeSinceStartupAsDouble < readyDeadline)
+        {
+            var game = Managers.Inst?.game;
+            if (!MonoHarmonyBootstrap.LoaderReady || game == null || game.state != Game.State.Playing
+                || !NetworkBigBoss.HasWorldAuth || !Game.SavingEnabled || IslandSaveData.isSavingGame || GlobalSaveData.loaded == null)
+                readyGame = null;
+            else if (game != readyGame)
+            {
+                readyGame = game;
+                readyAt = Time.realtimeSinceStartupAsDouble + 1d;
+            }
+            else if (Time.realtimeSinceStartupAsDouble >= readyAt)
+                break;
+            yield return null;
+        }
+        if (readyGame == null || Time.realtimeSinceStartupAsDouble >= readyDeadline)
+        {
+            log.LogError("[Mono smoke SAVE] timed out waiting for Playing and an idle save lane");
+            yield break;
+        }
+
+        const int pending = int.MinValue;
+        int result = pending;
+        try
+        {
+            var global = GlobalSaveData.loaded;
+            IslandSaveData.Save(global.currentCampaign, readyGame.currentLand, global.currentChallenge);
+            global.SaveAsync(value => Interlocked.CompareExchange(ref result, (int)value, pending));
+        }
+        catch (Exception error)
+        {
+            log.LogError("[Mono smoke SAVE] " + error);
+            yield break;
+        }
+
+        double callbackDeadline = Time.realtimeSinceStartupAsDouble + 30d;
+        while (Volatile.Read(ref result) == pending && Time.realtimeSinceStartupAsDouble < callbackDeadline)
+            yield return null;
+        int code = Volatile.Read(ref result);
+        if (code == pending)
+        {
+            log.LogError("[Mono smoke SAVE] timed out waiting for SaveAsync callback");
+            yield break;
+        }
+
+        string status = $"[Mono smoke SAVE] result={code} ({(SaveLoadResult)code})";
+        if (code == (int)(SaveLoadResult.Save | SaveLoadResult.Success)) log.LogInfo(status);
+        else log.LogError(status);
     }
 
     private static IEnumerator ExerciseAllPanelTabs(BepInEx.Logging.ManualLogSource log)

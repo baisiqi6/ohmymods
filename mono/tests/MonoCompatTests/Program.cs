@@ -17,7 +17,7 @@ internal static class Program
     private static int Main()
     {
         var tests = new Action[] { SharedArrays, ArrayNullsAndBounds, ManagedIdentity, PointerExtensions, InteropShims,
-            StateMachineReflection, ExplicitInterfaceReflection, BclHelpers, PublicizerVisibility };
+            StateMachineReflection, ExplicitInterfaceReflection, BclHelpers, BclRedirects, PublicizerVisibility };
         int failures = 0;
         foreach (var test in tests)
         {
@@ -246,6 +246,38 @@ internal static class Program
         Check(MonoBclCompat.ComputeSha256Hex(input) ==
             "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD", "SHA-256 uppercase hex");
         Check(MonoBclCompat.GetCurrentProcessId() == Environment.ProcessId, "Current process ID");
+    }
+
+    private static void BclRedirects()
+    {
+        var netstandard = BclAssemblyRedirects.Resolve("System.Buffers");
+        Check(netstandard?.GetName().Name == "netstandard", "Resolves to netstandard");
+        foreach ((string name, string version, string token) in new[]
+        {
+            ("System.Buffers", "4.0.2.0", "cc7b13ffcd2ddd51"),
+            ("System.Threading.Tasks.Extensions", "4.2.0.1", "cc7b13ffcd2ddd51"),
+            ("System.Numerics.Vectors", "4.1.4.0", "b03f5f7f11d50a3a")
+        })
+        {
+            string fullName = $"{name}, Version={version}, Culture=neutral, PublicKeyToken={token}";
+            Check(BclAssemblyRedirects.ShouldRedirect(name) && BclAssemblyRedirects.ShouldRedirect(fullName), name);
+            Check(ReferenceEquals(netstandard, BclAssemblyRedirects.Resolve(name)) &&
+                ReferenceEquals(netstandard, BclAssemblyRedirects.Resolve(fullName)), $"Cached redirect for {name}");
+        }
+        foreach (string name in new[] { null, "", "System.Memory", "System.Text.Json", "system.buffers",
+            "System.Buffers.Extra", "System.Buffers\0", "System.Buffers, Version=oops", "System.Buffers, Culture" })
+        {
+            Check(!BclAssemblyRedirects.ShouldRedirect(name) && BclAssemblyRedirects.Resolve(name) == null,
+                $"Reject non-target or malformed name '{name}'");
+        }
+
+        var guard = typeof(BclAssemblyRedirects).GetField("_resolving",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+        Check(guard.IsDefined(typeof(ThreadStaticAttribute), false), "Guard is local to the resolver thread");
+        guard.SetValue(null, true);
+        try { Check(BclAssemblyRedirects.Resolve("System.Buffers") == null, "Nested resolution is ignored"); }
+        finally { guard.SetValue(null, false); }
+        Check(ReferenceEquals(netstandard, BclAssemblyRedirects.Resolve("System.Buffers")), "Guard releases after resolution");
     }
 
     private static void PublicizerVisibility()

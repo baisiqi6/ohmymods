@@ -38,6 +38,7 @@ internal static class PerIslandGemSupply
 {
     private const string PrefabPath = "Prefabs/Objects/GemChestFixedAmount";
     private const string PrefsKey = PerIslandGemSupplyPolicy.PrefsKey;
+    private const int MaxPoppedIslands = 32;
     private static readonly PerIslandGemSupplyKind[] Kinds =
         { PerIslandGemSupplyKind.HeavyShield, PerIslandGemSupplyKind.BerserkerHermit };
 
@@ -54,6 +55,8 @@ internal static class PerIslandGemSupply
     private static bool _bindingUnsafe, _captureUnknown;
     private static Dictionary<IntPtr, Binding> _bindings = new();
     private static readonly Dictionary<(string Guid, int Land), NativeRow[]> RowProofs = new();
+    private static readonly Dictionary<IntPtr, NativeRow[]> PoppedRows = new();
+    private static IntPtr _poppedGlobal;
     private static readonly HashSet<(string Guid, int Land)> CaptureFaults = new();
     private static readonly HashSet<PerIslandGemBatchKey> UnstagedBatches = new();
     private static readonly HashSet<PerIslandGemBatchKey> EconomicEffects = new();
@@ -223,7 +226,8 @@ internal static class PerIslandGemSupply
         if (global == null || global.prefs == null || global.prefs.contents == null || global.campaigns == null) return false;
         var prefs = global.prefs;
         if (_state != null && _global == global.Pointer && _prefs == prefs.Pointer) return _state.Ready && SourceMatches(prefs);
-        ResetBinding();
+        // The first bind can happen in OnLevelLoaded, after the native pop.
+        ResetBinding(keepPoppedRows: _poppedGlobal == global.Pointer);
         var agent = (Filer.agent as Il2CppObjectBase)?.TryCast<Filer.DotNetAgent>();
         string file = GlobalSaveData.filename;
         if (agent == null || string.IsNullOrEmpty(agent.folder) || agent.folder != Filer.folder
@@ -349,7 +353,7 @@ internal static class PerIslandGemSupply
         if (mayIssue && !borderReady) return true;
 
         var layer = managers.world.gameLayer;
-        var saved = ReadOwnedRows(island);
+        var saved = ReadRestoredOwnedRows(island);
         var roots = FindOwnedRoots(layer);
         ObserveRestored(owner, saved, roots);
         if (!mayIssue) return false;
@@ -627,6 +631,12 @@ internal static class PerIslandGemSupply
         return rows.ToArray();
     }
 
+    private static NativeRow[] ReadRestoredOwnedRows(IslandSaveData island)
+    {
+        if (island == null) return Array.Empty<NativeRow>();
+        return PoppedRows.TryGetValue(island.Pointer, out var popped) ? popped : ReadOwnedRows(island);
+    }
+
     private static void ObserveRestored(PerIslandGemOwner owner, NativeRow[] saved, List<GameObject> roots)
     {
         int mask = _state.StagedMask(owner.Guid, owner.Land);
@@ -702,7 +712,7 @@ internal static class PerIslandGemSupply
             PublishUnsafe();
             return;
         }
-        ObserveRestored(owner, ReadOwnedRows(island), roots ?? FindOwnedRoots(layer));
+        ObserveRestored(owner, ReadRestoredOwnedRows(island), roots ?? FindOwnedRoots(layer));
         if (RestorationFaults.Count != 0) PublishUnsafe();
     }
 
@@ -722,12 +732,10 @@ internal static class PerIslandGemSupply
         bool staged = _state.StagedMask(owner.Guid, owner.Land) != 0;
         bool found = TryReadIsland(CampaignSaveData.current, owner.Land, out var island, allowMissing: true);
         scope.Island = island;
-        scope.Prior = ReadOwnedRows(island);
         if (!found || (island != null && !MatchesIslandLand(island, owner.Land)))
-        {
-            scope.Prior = null;
             return;
-        }
+        // The old rows cover the interval between native pop and the first island save.
+        scope.Prior = ReadRestoredOwnedRows(island);
         if (staged)
         {
             ObserveRestored(owner, scope.Prior, FindOwnedRoots(Managers.Inst.world.gameLayer));
@@ -738,7 +746,8 @@ internal static class PerIslandGemSupply
     private static void ObserveMarker(IslandSaveData island, bool ran)
     {
         var scope = _scope;
-        if (!ran || scope?.State == null || scope.Prior == null || scope.Rows != null || island == null) return;
+        if (!ran || scope?.State == null || scope.Prior == null || scope.Rows != null
+            || island == null || island.objects == null) return;
         var saving = IslandSaveData.CurrentlySavingIsland;
         if (saving == null || saving.Pointer != island.Pointer || !TryOwner(out var owner, allowOnline: true) || owner != scope.Owner
             || !TryReadIsland(CampaignSaveData.current, owner.Land, out var raw) || raw.Pointer != island.Pointer
@@ -805,10 +814,11 @@ internal static class PerIslandGemSupply
         if (scope.State == null) return;
         var key = (scope.Owner.Guid, scope.Owner.Land);
         bool exact = ReferenceEquals(scope.State, _state) && TryOwner(out var current, allowOnline: true) && current == scope.Owner;
-        bool complete = exact && scope.Island != null && scope.Rows != null
+        bool complete = exact && scope.Island != null && scope.Island.objects != null && scope.Rows != null
             && SameRows(scope.Rows, ReadOwnedRows(scope.Island)) && !_captureUnknown;
         if (scope.State.EndCapture(scope.Capture, scope.Owner, normal && exact, complete))
         {
+            PoppedRows.Remove(scope.Island.Pointer);
             RowProofs[key] = scope.Rows;
             CaptureFaults.Remove(key);
             foreach (var kind in Kinds)
@@ -947,6 +957,7 @@ internal static class PerIslandGemSupply
                     || (island != null && !MatchesIslandLand(island, land)))
                     throw new InvalidOperationException("prefs-island-proof");
                 bool missing = island == null || island.objects == null;
+                // A global-only save must still physically carry any previously proven unpaid rows.
                 var rows = ReadOwnedRows(island);
                 var key = (entry.Guid, land);
                 if (RowProofs.TryGetValue(key, out var expected) && !SameRows(expected, rows))
@@ -1125,13 +1136,14 @@ internal static class PerIslandGemSupply
         Dirty();
     }
 
-    private static void ResetBinding()
+    private static void ResetBinding(bool keepPoppedRows = false)
     {
         _global = _prefs = IntPtr.Zero;
         _state = null;
         _expectedRaw = _nativePath = _nativeFile = null;
         _bindings.Clear();
         RowProofs.Clear();
+        if (!keepPoppedRows) PoppedRows.Clear();
         CaptureFaults.Clear();
         UnstagedBatches.Clear();
         EconomicEffects.Clear();
@@ -1149,6 +1161,7 @@ internal static class PerIslandGemSupply
         ClearScene();
         if (keepSaveBinding)
         {
+            PoppedRows.Clear();
             UnstagedBatches.Clear();
             UncapturedSpills.Clear();
             EconomicEffects.RemoveWhere(key => _state?.IsStaged(key) != true);
@@ -1176,6 +1189,28 @@ internal static class PerIslandGemSupply
         {
             try { EvaluateIfPending(); }
             catch (Exception error) { Note("evaluate/" + error.GetType().Name); }
+        }
+    }
+
+    [HarmonyPatch(typeof(IslandSaveData), nameof(IslandSaveData.TryPopObjectsToScene))]
+    private static class PopObjectsPatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix(IslandSaveData __instance, bool __runOriginal)
+        {
+            if (!__runOriginal) return;
+            try
+            {
+                if (__instance == null || __instance.objects == null) return;
+                IntPtr global = GlobalSaveData.loaded?.Pointer ?? IntPtr.Zero;
+                if (_poppedGlobal != global) PoppedRows.Clear();
+                _poppedGlobal = global;
+                IntPtr island = __instance.Pointer;
+                if (PoppedRows.Count >= MaxPoppedIslands && !PoppedRows.ContainsKey(island))
+                    PoppedRows.Remove(PoppedRows.Keys.First());
+                PoppedRows[island] = ReadOwnedRows(__instance);
+            }
+            catch (Exception error) { CaptureFault("island-pop-rows", error); }
         }
     }
 

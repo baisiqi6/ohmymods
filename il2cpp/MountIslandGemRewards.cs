@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using Il2CppInterop.Runtime.InteropTypes;
 using UnityEngine;
@@ -20,6 +21,8 @@ internal static partial class MountIslandGemRewards
 {
     private const string PrefabPath = "Prefabs/Objects/GemChestFixedAmount";
     private const string NamePrefix = "KEM.MountIslandGems.v1/";
+    private const int MaxPoppedIslands = 32;
+    internal readonly record struct NativeRow(string Id, string Name, string Path, float Y, string Json);
     private static IntPtr _global, _prefs;
     private static MountIslandGemRewardState _state;
     private static string _expectedRaw;
@@ -45,6 +48,8 @@ internal static partial class MountIslandGemRewards
     private static readonly Dictionary<IntPtr, int> CatalogSlots = new();
     private static readonly HashSet<(string Guid, int Land)> UncapturedSpills = new();
     private static readonly Dictionary<(string Guid, int Land), List<string>> RowProofs = new();
+    private static readonly Dictionary<IntPtr, List<NativeRow>> PoppedRows = new();
+    private static IntPtr _poppedGlobal;
     private sealed class WriterSnapshot
     {
         internal string Path, File;
@@ -92,7 +97,7 @@ internal static partial class MountIslandGemRewards
         _selectedSlot = selected; _catalogKnown = true;
         if (selected >= 0 && TryReadDurableGuid(global, global.campaigns[selected], out string guid, out int resolved) && resolved == selected) _selectedGuid = guid;
     }
-    private static List<string> JsonRows(List<(string Id, string Name, string Path, string Json)> rows)
+    private static List<string> JsonRows(List<NativeRow> rows)
     { var result = new List<string>(); if (rows != null) foreach (var row in rows) result.Add(row.Json); return result; }
     private static void PrepareFailed() { _prepareFault = true; PublishWriter(); }
 
@@ -228,18 +233,12 @@ internal static partial class MountIslandGemRewards
             if (Inspected.Add(owner))
             {
                 if (Inspected.Count > 128) { _state.Freeze("scene-bound"); _tickPending = false; Note("scene-bound"); return; }
-                if (TryReadRawIsland(owner.Land, out var raw) && raw.objects != null)
-                    foreach (var row in raw.objects)
-#if MONO
-                        if (row.name != null && row.name.StartsWith(NamePrefix, StringComparison.Ordinal))
-#else
-                        if (row != null && row.name != null && row.name.StartsWith(NamePrefix, StringComparison.Ordinal))
-#endif
-                        {
-                            RowProofs[(owner.Guid, owner.Land)] = JsonRows(ReadOwnedRows(raw));
-                            _captureUnknown = true; _state.Freeze("owned-rows-without-marker"); _tickPending = false;
-                            Note("owned-rows-without-marker"); return;
-                        }
+                if (TryReadRawIsland(owner.Land, out var raw) && ReadRestoredOwnedRows(raw) is { Count: > 0 } rows)
+                {
+                    RowProofs[(owner.Guid, owner.Land)] = JsonRows(rows);
+                    _captureUnknown = true; _state.Freeze("owned-rows-without-marker"); _tickPending = false;
+                    Note("owned-rows-without-marker"); return;
+                }
                 foreach (var chest in managers.world.gameLayer.GetComponentsInChildren<Chest>(true))
                     if (chest != null && chest.gameObject.name != null && chest.gameObject.name.StartsWith(NamePrefix, StringComparison.Ordinal))
                     { _captureUnknown = true; _state.Freeze("owned-rows-without-marker"); _tickPending = false; Note("owned-rows-without-marker"); return; }
@@ -266,7 +265,8 @@ internal static partial class MountIslandGemRewards
         var global = GlobalSaveData.loaded;
         if (global == null || global.prefs == null || global.prefs.contents == null) return false;
         if (_state != null && _global == global.Pointer && _prefs == global.prefs.Pointer) return _state.Ready;
-        ResetBinding();
+        // On a cold load the native pop precedes the first durable bind.
+        ResetBinding(keepPoppedRows: _poppedGlobal == global.Pointer);
         _global = global.Pointer; _prefs = global.prefs.Pointer;
         var rawAgent = Filer.agent as Il2CppObjectBase;
         var agent = rawAgent?.TryCast<Filer.DotNetAgent>();
@@ -439,7 +439,7 @@ internal static partial class MountIslandGemRewards
         if (failed && failedEpoch == _sceneEpoch) return;
         if (!failed && Batches.TryGetValue(key, out var existing) && existing.Owner == owner && existing.SceneEpoch == _sceneEpoch) return;
         if (!TryReadRawIsland(owner.Land, out var savedIsland)) { FailRestoration(key); return; }
-        var saved = ReadOwnedRows(savedIsland);
+        var saved = ReadRestoredOwnedRows(savedIsland);
         if (saved == null) { FailRestoration(key); return; }
         if (failed && RowProofs.TryGetValue(key, out var protectedRows) && !SameProtectedRows(protectedRows, saved))
         { FailRestoration(key); return; }
@@ -465,7 +465,7 @@ internal static partial class MountIslandGemRewards
             var box = new Box { Root = chest.gameObject, Chest = chest, Persistent = chest.GetComponent<Persistent>(), Name = chest.gameObject.name };
             bool completed = TryCompletedSpill(owner, _sceneEpoch, box.Name, chest.Pointer, out _);
             if (!savedNames.Contains(box.Name) || !names.Add(box.Name)
-                || (!completed && (!RestoreFixedY(box, owner) || !ValidateBox(box))))
+                || (!completed && (!RestoreFixedY(box, saved) || !ValidateBox(box))))
             { FailRestoration(key); return; }
             boxes.Add(box);
         }
@@ -481,7 +481,7 @@ internal static partial class MountIslandGemRewards
         RowProofs[key] = JsonRows(saved);
         RestorationFaults.Remove(key);
     }
-    private static bool SameProtectedRows(List<string> protectedRows, List<(string Id, string Name, string Path, string Json)> rows)
+    private static bool SameProtectedRows(List<string> protectedRows, List<NativeRow> rows)
     {
         if (protectedRows.Count != rows.Count) return false;
         var remaining = new HashSet<string>(protectedRows, StringComparer.Ordinal);
@@ -518,22 +518,17 @@ internal static partial class MountIslandGemRewards
         island = candidate; return true;
     }
 
-    private static bool RestoreFixedY(Box box, MountIslandGemOwner owner)
+    private static bool RestoreFixedY(Box box, List<NativeRow> saved)
     {
         // Native ObjectData restores localPosition but the prefab's FixedTransform.Start later
         // overwrites Y. Rebind that native instance field to the exact saved Y, even after Start.
-        if (!TryReadRawIsland(owner.Land, out var island)) return false;
-        if (island.objects == null || box.Root == null || box.Root.transform.parent == null) return false;
+        if (box.Root == null || box.Root.transform.parent == null) return false;
         var fixedTransform = box.Root.GetComponent<FixedTransform>();
         if (fixedTransform == null) return false;
         int matches = 0; float y = 0f;
-        foreach (var row in island.objects)
-#if MONO
-            if (row.name == box.Name && row.prefabPath == PrefabPath)
-#else
-            if (row != null && row.name == box.Name && row.prefabPath == PrefabPath)
-#endif
-            { matches++; y = row.localPosition.y; }
+        foreach (var row in saved)
+            if (row.Name == box.Name && row.Path == PrefabPath)
+            { matches++; y = row.Y; }
         if (matches != 1 || !float.IsFinite(y)) return false;
         fixedTransform.SetFixY(y);
         box.Persistent.RecalcCache();
@@ -547,7 +542,7 @@ internal static partial class MountIslandGemRewards
         internal IslandSaveData Island;
         internal MountIslandGemRewardState.Capture Capture;
         internal bool Closed, RowsVerified;
-        internal List<(string Id, string Name, string Path, string Json)> Rows;
+        internal List<NativeRow> Rows;
     }
 
     internal static SaveScope BeginIslandSave(int campaign, int land, int challenge)
@@ -606,27 +601,78 @@ internal static partial class MountIslandGemRewards
             bool exact = TryOwner(false, out var current);
             bool staged = _state.EndCapture(scope.Capture, current, normal && exact, complete && !_spillUnsafe);
             var key = (scope.Batch.Owner.Guid, scope.Batch.Owner.Land);
-            if (staged) { CaptureFaults.Remove(key); UncapturedSpills.Remove(key); RowProofs[key] = JsonRows(scope.Rows); }
+            if (staged)
+            {
+                PoppedRows.Remove(scope.Island.Pointer);
+                CaptureFaults.Remove(key); UncapturedSpills.Remove(key); RowProofs[key] = JsonRows(scope.Rows);
+            }
             else CaptureFaults.Add(key);
             if (!staged) Note("capture-not-complete");
         }
         catch (Exception error) { _captureUnknown = true; Note("capture-end:" + error.GetType().Name); }
         finally { PublishWriter(); }
     }
-    private static List<(string Id, string Name, string Path, string Json)> ReadOwnedRows(IslandSaveData island)
+
+    private static void ObserveIslandDeleted(int slot, int land)
+    {
+        var global = GlobalSaveData.loaded;
+        var prefs = global?.prefs;
+        if (_state == null || global == null || global.Pointer != _global || prefs == null || prefs.Pointer != _prefs
+            || slot < 0 || land < 0 || global.campaigns == null || slot >= global.campaigns.Count
+            || prefs.contents == null || !prefs.contents.TryGetValue(HeavyShieldSaveSchema.Key, out string raw)
+            || !HeavyShieldSaveCodec.TryParse(raw, out var document, out _)) return;
+        var campaign = document.Campaigns.FirstOrDefault(row => row.Slot == slot);
+        if (campaign == null) return;
+
+        var key = (campaign.Guid, land);
+        RowProofs.Remove(key);
+        CaptureFaults.Remove(key);
+        RestorationFaults.Remove(key);
+        UncapturedSpills.Remove(key);
+        Batches.Remove(key);
+        if (!_state.StagedIssued(campaign.Guid, land)) EconomicEffects.Remove(key);
+        PoppedRows.Clear();
+        PublishWriter();
+    }
+
+    internal static void ObservePopObjects(IslandSaveData island)
+    {
+        try
+        {
+            if (island == null || island.objects == null) return;
+            IntPtr global = GlobalSaveData.loaded?.Pointer ?? IntPtr.Zero;
+            if (_poppedGlobal != global) PoppedRows.Clear();
+            _poppedGlobal = global;
+            IntPtr pointer = island.Pointer;
+            if (PoppedRows.Count >= MaxPoppedIslands && !PoppedRows.ContainsKey(pointer))
+                PoppedRows.Remove(PoppedRows.Keys.First());
+            PoppedRows[pointer] = ReadOwnedRows(island);
+        }
+        catch (Exception error) { _captureUnknown = true; Note("island-pop-rows:" + error.GetType().Name); }
+    }
+
+    private static List<NativeRow> ReadRestoredOwnedRows(IslandSaveData island)
+    {
+        if (island == null) return null;
+        if (PoppedRows.TryGetValue(island.Pointer, out var popped)) return popped;
+        if (island.objects == null && island.isNew) return new List<NativeRow>();
+        return ReadOwnedRows(island);
+    }
+
+    private static List<NativeRow> ReadOwnedRows(IslandSaveData island)
     {
         if (island?.objects == null) return null;
-        var rows = new List<(string, string, string, string)>();
+        var rows = new List<NativeRow>();
         foreach (var row in island.objects)
 #if MONO
             if (row.name != null && row.name.StartsWith(NamePrefix, StringComparison.Ordinal))
 #else
             if (row != null && row.name != null && row.name.StartsWith(NamePrefix, StringComparison.Ordinal))
 #endif
-                rows.Add((row.uniqueID, row.name, row.prefabPath, JsonUtility.ToJson(row, false)));
+                rows.Add(new NativeRow(row.uniqueID, row.name, row.prefabPath, row.localPosition.y, JsonUtility.ToJson(row, false)));
         return rows;
     }
-    private static bool SameOwnedRows(List<(string Id, string Name, string Path, string Json)> frozen, IslandSaveData island)
+    private static bool SameOwnedRows(List<NativeRow> frozen, IslandSaveData island)
     {
         var rows = ReadOwnedRows(island);
         if (frozen == null || rows == null || frozen.Count != rows.Count) return false;
@@ -827,11 +873,12 @@ internal static partial class MountIslandGemRewards
         _tickPending = _lastEnabled = false; _nextTickAt = 0f;
         ResetBinding();
     }
-    private static void ResetBinding()
+    private static void ResetBinding(bool keepPoppedRows = false)
     {
         _global = _prefs = IntPtr.Zero; _state = null; _expectedRaw = null; _guidCache = default; _scope = null;
         _spillUnsafe = _captureUnknown = _prepareFault = false; CaptureFaults.Clear(); RestorationFaults.Clear();
         _nativePath = _nativeFile = null; RowProofs.Clear();
+        if (!keepPoppedRows) PoppedRows.Clear();
         CatalogSlots.Clear(); UncapturedSpills.Clear(); _catalogKnown = false; _selectedSlot = -1; _selectedGuid = null; Volatile.Write(ref _writer, null);
         Attempted.Clear(); Inspected.Clear(); Batches.Clear(); EconomicEffects.Clear(); Spills.Clear(); Diagnostics.Clear();
     }
