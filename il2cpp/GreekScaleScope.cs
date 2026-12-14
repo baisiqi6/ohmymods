@@ -60,7 +60,7 @@ internal static class GreekScaleScope
     private static readonly Dictionary<IntPtr, Request> CustomMovers = new();
     private static readonly List<Request> LateSnapshot = new();
     private static bool _maintainingRegisteredY;
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
     private static bool _customDriverPending;
     private static int _nextCustomDriverRetryFrame;
 #endif
@@ -77,6 +77,14 @@ internal static class GreekScaleScope
     private static bool _loggedFailure, _loggedWrite, _loggedScopeConflict;
     public static bool IsActive => CurrentScope(RequestScope.GreekOnly) == Scope.Active;
     public static bool IsEnabledAllWorldsActive => CurrentScope(RequestScope.EnabledAllWorlds) == Scope.Active;
+    internal static bool IsEgyptScaleBiome()
+    {
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
+        return ReadBiomeIndex() == EgyptBiomeIndex;
+#else
+        return false;
+#endif
+    }
 
     private static Scope CurrentScope(RequestScope requestScope)
     {
@@ -262,7 +270,7 @@ internal static class GreekScaleScope
             }
         }
         catch (Exception e) { ReportFailure(e); }
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
         RequireLateScaleDriver();
 #endif
         Reconcile(request, CurrentScope(request.EffectiveScope), identityVerified: true);
@@ -282,7 +290,7 @@ internal static class GreekScaleScope
         if (Reconcile(request, scope, identityVerified: true)) RemoveIfFinished(request);
     }
 
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
     private static void RequireLateScaleDriver()
     {
         if (ScaleRegistryHolder.Instance != null) return;
@@ -442,7 +450,7 @@ internal static class GreekScaleScope
     internal static void RegisterEgypt(Mover mover, float y)
     {
         Register(mover, y, RequestScope.EgyptOnly);
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
         // Anubis registers directly instead of going through ScaleRegistryHolder.Register.
         // Egypt-only sessions must still get the existing LateUpdate driver.
         if (mover != null) RequireLateScaleDriver();
@@ -1011,7 +1019,7 @@ internal static class GreekScaleScope
 #if !ANDROID
         ScaleRegistryHolder.RetryPendingCreation();
 #endif
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
         EnsureCustomRoleDriver();
 #endif
         Scope greek = CurrentScope(RequestScope.GreekOnly);

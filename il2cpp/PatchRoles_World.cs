@@ -33,6 +33,7 @@ public static class World_OnLevelLoaded_Patch
 
         try
         {
+            EgyptNorsePeasantRuntime.OnWorldLoaded(__instance);
             if (BiomeHolder.Inst.BiomeIndex != GREECE_BIOME_INDEX) return;
 
             if (__instance.HasGrass()) return;

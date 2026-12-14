@@ -30,14 +30,20 @@ public static class Character_Promote_Patch
 
     [HarmonyPatch(nameof(Character.Promote), new[] { typeof(string), typeof(IUnitController) })]
     [HarmonyPrefix]
-    public static bool Promote_Prefix(Character __instance, string newTag, IUnitController unitController)
+    internal static bool Promote_Prefix(Character __instance, string newTag, IUnitController unitController,
+        out EgyptNorsePeasantRuntime.PromotionState __state)
     {
+        __state = null;
         if (!ModConfig.Enabled.Value) return true;
         if (newTag != "Peasant") return true;
 
         try
         {
-            if (BiomeHolder.Inst.BiomeIndex != GREECE_BIOME_INDEX) return true;
+            if (BiomeHolder.Inst?.BiomeIndex != GREECE_BIOME_INDEX)
+            {
+                EgyptNorsePeasantRuntime.BeginPromotion(__instance, ref __state);
+                return true;
+            }
             if (!__instance.CompareTag("Beggar")) return true;
 
             Character norseWarriorPeasant = GetNorseWarriorPeasant();
@@ -80,9 +86,25 @@ public static class Character_Promote_Patch
         }
         catch (Exception e)
         {
+            EgyptNorsePeasantRuntime.RestorePromotion(__state);
+            __state = null;
             KingdomEnhancedPlugin.Instance?.LogSource.LogError(e);
             return true;
         }
+    }
+
+    [HarmonyPatch(nameof(Character.Promote), new[] { typeof(string), typeof(IUnitController) })]
+    [HarmonyPostfix]
+    internal static void Promote_Postfix(Character __instance, Character __result,
+        EgyptNorsePeasantRuntime.PromotionState __state, bool __runOriginal)
+        => EgyptNorsePeasantRuntime.CompletePromotion(__instance, __result, __state, __runOriginal);
+
+    [HarmonyPatch(nameof(Character.Promote), new[] { typeof(string), typeof(IUnitController) })]
+    [HarmonyFinalizer]
+    internal static Exception Promote_Finalizer(Exception __exception, EgyptNorsePeasantRuntime.PromotionState __state)
+    {
+        EgyptNorsePeasantRuntime.RestorePromotion(__state);
+        return __exception;
     }
 
     private static Character GetNorseWarriorPeasant()
