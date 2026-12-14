@@ -127,6 +127,107 @@ Check("hero shoulder keeps its horizontal anchor at nondefault heights", () =>
     finally { HeroArcherMotion.ScaleMultiplierProvider = null; }
 });
 
+Check("Mover demand follows scale ownership across world, disable and unbind", () =>
+{
+    World(6);
+    var mover = Actor();
+    GreekScaleScope.ApplyY(mover.transform, 1.2f);
+    GreekScaleScope.Register(mover, 1.2f);
+    Equal(false, GreekScaleScope.HasMoverScaleDemand);
+    Equal(false, GreekScaleScope.TryGetActiveScaleRequest(mover.Pointer, out _));
+    Custom(mover, 1f);
+    Equal(false, GreekScaleScope.HasMoverScaleDemand);
+    Equal(false, GreekScaleScope.TryGetActiveScaleRequest(mover.Pointer, out _));
+    Custom(mover, .95f);
+    Equal(true, GreekScaleScope.HasMoverScaleDemand);
+    Custom(mover, 1f);
+    Equal(1f, mover.transform.localScale.y);
+    Equal(false, GreekScaleScope.HasMoverScaleDemand);
+    Custom(mover, .95f);
+    Equal(true, GreekScaleScope.HasMoverScaleDemand);
+    GreekScaleScope.ClearCustomRoleY(mover.transform);
+    Equal(1f, mover.transform.localScale.y);
+    Equal(false, GreekScaleScope.HasMoverScaleDemand);
+
+    var nonUnitNative = new GameObject("Knight").AddComponent<Mover>();
+    nonUnitNative.transform.localScale = new(1f, .8f, 1f);
+    Custom(nonUnitNative, 1f);
+    Equal(1f, nonUnitNative.transform.localScale.y);
+    Equal(false, GreekScaleScope.HasMoverScaleDemand);
+    ModConfig.Enabled.Value = false;
+    World(6);
+    Equal(.8f, nonUnitNative.transform.localScale.y);
+    Equal(false, GreekScaleScope.HasMoverScaleDemand);
+    ModConfig.Enabled.Value = true;
+    World(6);
+    GreekScaleScope.ClearCustomRoleY(nonUnitNative.transform);
+    Equal(.8f, nonUnitNative.transform.localScale.y);
+
+    World(BiomeHolder.GreeceBiomeIndex);
+    Equal(true, GreekScaleScope.HasMoverScaleDemand);
+    ModConfig.Enabled.Value = false;
+    World(BiomeHolder.GreeceBiomeIndex);
+    Equal(false, GreekScaleScope.HasMoverScaleDemand);
+    ModConfig.Enabled.Value = true;
+    World(BiomeHolder.GreeceBiomeIndex);
+    Equal(true, GreekScaleScope.HasMoverScaleDemand);
+    GreekScaleScope.Unregister(mover);
+    Equal(false, GreekScaleScope.HasMoverScaleDemand);
+    GreekScaleScope.Register(mover, 1.2f);
+    Equal(true, GreekScaleScope.HasMoverScaleDemand);
+    GreekScaleScope.Restore(mover.transform);
+    Equal(false, GreekScaleScope.HasMoverScaleDemand);
+});
+Check("Mover dispatch repairs Y immediately and rejects reused pointers", () =>
+{
+    World(6);
+    var mover = new GameObject("Berserker").AddComponent<Mover>();
+    Custom(mover, .95f);
+    Equal(true, GreekScaleScope.TryGetActiveScaleRequest(mover.Pointer, out var request));
+    mover.transform.localScale = new(-1f, 1f, 2f);
+    Vector3.IndexerCalls = 0;
+    GreekScaleScope.MaintainFromDispatch(request, mover.Pointer, mover);
+    Equal(0, Vector3.IndexerCalls);
+    Equal(new Vector3(-1f, .95f, 2f), mover.transform.localScale);
+
+    var replacement = Actor();
+    replacement.Pointer = mover.Pointer;
+    replacement.transform.Pointer = mover.transform.Pointer;
+    replacement.gameObject.Pointer = mover.gameObject.Pointer;
+    mover.transform.localScale = new(-1f, 1f, 2f);
+    GreekScaleScope.MaintainFromDispatch(request, replacement.Pointer, replacement);
+    Equal(1f, replacement.transform.localScale.y);
+    Equal(1f, mover.transform.localScale.y);
+
+    mover.transform.Pointer = IntPtr.Zero;
+    Time.frameCount += 300;
+    GreekScaleScope.Tick();
+    Equal(false, GreekScaleScope.HasMoverScaleDemand);
+    Equal(false, GreekScaleScope.TryGetActiveScaleRequest(mover.Pointer, out _));
+    Custom(replacement, .9f);
+    replacement.transform.localScale = new(1f, 1f, 1f);
+    GreekScaleScope.MaintainFromDispatch(request, replacement.Pointer, replacement);
+    Equal(1f, replacement.transform.localScale.y);
+    GreekScaleScope.ClearCustomRoleY(replacement.transform);
+    Equal(false, GreekScaleScope.HasMoverScaleDemand);
+});
+Check("failed first scale write keeps Mover demand until restoration resolves it", () =>
+{
+    World(6);
+    var mover = Actor();
+    mover.transform.FailWrite = true;
+    Custom(mover, .95f);
+    Equal(1f, mover.transform.localScale.y);
+    Equal(true, GreekScaleScope.HasMoverScaleDemand);
+    ModConfig.Enabled.Value = false;
+    World(6);
+    Equal(1f, mover.transform.localScale.y);
+    Equal(false, GreekScaleScope.HasMoverScaleDemand);
+    GreekScaleScope.ClearCustomRoleY(mover.transform);
+    ModConfig.Enabled.Value = true;
+    World(6);
+});
+
 Check("all-world Y, facing and depth preserved, custom-only reset", () =>
 {
     World(1);

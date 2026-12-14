@@ -95,6 +95,12 @@ internal static class PatchWorld_Mover_WithDirection
         PatchWorld_Mover.ScalePlayerSpeed(__instance, ref moveSpeed);
     }
 
+    [HarmonyPostfix]
+    public static void SetSpeedDir_Postfix(Mover __instance)
+    {
+        if (GreekScaleScope.HasMoverScaleDemand) GreekScaleScope.Maintain(__instance);
+    }
+
     [HarmonyFinalizer]
     public static Exception SetSpeedDir_Finalizer(Exception __exception, PlayerSpeedPolicy.DirCallScope __state)
     {

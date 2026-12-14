@@ -16,10 +16,10 @@ internal static class GreekScaleScope
     private enum Scope { Unknown, Inactive, Active }
     private enum Liveness { Alive, Missing, Deferred }
     // Wallets hold all-world requests directly. Actor overrides keep their historical scope.
-    private enum RequestScope { GreekOnly, EgyptOnly, EnabledAllWorlds }
+    internal enum RequestScope { GreekOnly, EgyptOnly, EnabledAllWorlds }
     private const int EgyptBiomeIndex = 6;
-    private readonly record struct Identity(IntPtr Pointer, int Id, IntPtr ObjectPointer, int ObjectId);
-    private sealed class Request
+    internal readonly record struct Identity(IntPtr Pointer, int Id, IntPtr ObjectPointer, int ObjectId);
+    internal sealed class Request
     {
         internal Transform Target;
         internal Identity Key;
@@ -42,6 +42,9 @@ internal static class GreekScaleScope
         internal Mover Mover;
 #if IL2CPP
         internal IntPtr EngineMoverPointer;
+        internal IntPtr EngineTargetPointer;
+#endif
+#if IL2CPP || MONO
         internal IntPtr NoEmbarkeeRootPtr;
         internal int NextEmbarkProbeFrame;
 #endif
@@ -49,7 +52,7 @@ internal static class GreekScaleScope
         internal int NextLateRetryFrame;
         internal PendingWrite? Pending;
     }
-    private struct PendingWrite
+    internal struct PendingWrite
     {
         internal Vector3 Result, Original, Written;
         internal int Owned;
@@ -57,6 +60,7 @@ internal static class GreekScaleScope
 
     private static readonly Dictionary<Identity, Request> Requests = new();
     private static readonly Dictionary<IntPtr, Request> ByMoverPointer = new();
+    private static readonly Dictionary<IntPtr, Request> ActiveMoverDemands = new();
     private static readonly Dictionary<IntPtr, Request> CustomMovers = new();
     private static readonly List<Request> LateSnapshot = new();
     private static bool _maintainingRegisteredY;
@@ -77,6 +81,29 @@ internal static class GreekScaleScope
     private static bool _loggedFailure, _loggedWrite, _loggedScopeConflict;
     public static bool IsActive => CurrentScope(RequestScope.GreekOnly) == Scope.Active;
     public static bool IsEnabledAllWorldsActive => CurrentScope(RequestScope.EnabledAllWorlds) == Scope.Active;
+    internal static bool HasMoverScaleDemand => ActiveMoverDemands.Count != 0;
+
+    internal static bool TryGetActiveScaleRequest(IntPtr moverPtr, out Request request)
+        => ActiveMoverDemands.TryGetValue(moverPtr, out request);
+
+    private static void RefreshMoverDemand(Request request)
+    {
+        IntPtr pointer = request.MoverPointer;
+        if (pointer == IntPtr.Zero) return;
+        bool needsDispatch = request.Pending != null || ((request.Owned & 2) != 0 && request.EffectiveY != 1f);
+        if (!needsDispatch)
+        {
+            ActiveMoverDemands.Remove(pointer);
+            return;
+        }
+#if BIE || ANDROID
+        bool first = ActiveMoverDemands.Count == 0;
+#endif
+        ActiveMoverDemands[pointer] = request;
+#if BIE || ANDROID
+        if (first) EntityUpdateDispatch.NotifyMoverDemand();
+#endif
+    }
     internal static bool IsEgyptScaleBiome()
     {
 #if !ANDROID || KTC_GAME_248 || KTC_GAME_250
@@ -198,7 +225,15 @@ internal static class GreekScaleScope
         if (!Identify(target, out var key)) return null;
         if (!Requests.TryGetValue(key, out var request))
         {
-            request = new Request { Target = target, Key = key, Scope = requestScope };
+            request = new Request
+            {
+                Target = target,
+                Key = key,
+                Scope = requestScope,
+#if IL2CPP
+                EngineTargetPointer = target.m_CachedPtr,
+#endif
+            };
             Requests.Add(key, request);
         }
         else if (request.Scope != requestScope)
@@ -244,7 +279,15 @@ internal static class GreekScaleScope
         if (!float.IsFinite(y) || !Identify(target, out var key)) return;
         if (!Requests.TryGetValue(key, out var request))
         {
-            request = new Request { Target = target, Key = key, Scope = RequestScope.GreekOnly };
+            request = new Request
+            {
+                Target = target,
+                Key = key,
+                Scope = RequestScope.GreekOnly,
+#if IL2CPP
+                EngineTargetPointer = target.m_CachedPtr,
+#endif
+            };
             Requests.Add(key, request);
         }
         else if (request.Scope == RequestScope.EnabledAllWorlds || request.OneShot
@@ -382,6 +425,7 @@ internal static class GreekScaleScope
         request.Axes = 7;
         request.Owned = 0;
         request.Pending = null;
+        RefreshMoverDemand(request);
         if (Reconcile(request, CurrentScope(RequestScope.EnabledAllWorlds))) RemoveIfFinished(request);
     }
 
@@ -401,7 +445,10 @@ internal static class GreekScaleScope
     private static void UnbindMover(Request request)
     {
         if (ByMoverPointer.TryGetValue(request.MoverPointer, out var current) && ReferenceEquals(current, request))
+        {
             ByMoverPointer.Remove(request.MoverPointer);
+            ActiveMoverDemands.Remove(request.MoverPointer);
+        }
         if (CustomMovers.TryGetValue(request.MoverPointer, out var custom) && ReferenceEquals(custom, request))
             CustomMovers.Remove(request.MoverPointer);
         request.MoverPointer = IntPtr.Zero;
@@ -439,6 +486,7 @@ internal static class GreekScaleScope
         request.Axes = 7;
         request.NativeBaseline = nativeBaseline;
         request.NativeBaselineAxes = 7;
+        RefreshMoverDemand(request);
         Reconcile(request, CurrentScope(RequestScope.GreekOnly));
     }
 
@@ -491,6 +539,7 @@ internal static class GreekScaleScope
         ByMoverPointer[pointer] = request;
         if (request.HasCustomRoleY) CustomMovers[pointer] = request;
         request.NextLateRetryFrame = 0;
+        RefreshMoverDemand(request);
     }
 
     internal static bool TryGet(Mover mover, out float y)
@@ -524,7 +573,11 @@ internal static class GreekScaleScope
         try
         {
             return mover != null && ByMoverPointer.TryGetValue(mover.Pointer, out request)
+#if IL2CPP
+                && request.MoverId == Il2CppFastRead.InstanceId(mover)
+#else
                 && request.MoverId == mover.GetInstanceID()
+#endif
                 && Identify(mover.transform, out var key) && key == request.Key;
         }
         catch (Exception e) { ReportFailure(e); _pending = true; return false; }
@@ -547,7 +600,48 @@ internal static class GreekScaleScope
             }
         }
         catch (Exception e) { ReportFailure(e); _pending = true; return; }
-        if (Find(mover, out var request)) Reconcile(request, scope, identityVerified: true);
+        if (Find(mover, out var request))
+        {
+            bool dummyHasScale = false;
+            if (scope == Scope.Active
+                && ShouldSkipForEmbarkee(request, mover, IntPtr.Zero, request.Key.ObjectPointer, 0, false,
+                    ref dummyHasScale, out _))
+                return;
+            Reconcile(request, scope, identityVerified: true);
+        }
+    }
+
+    internal static void MaintainFromDispatch(Request request, IntPtr moverPtr, Mover mover = null)
+    {
+        // Update may have unbound the receipt or assigned the pointer to another life.
+        if (!TryGetActiveScaleRequest(moverPtr, out var current) || !ReferenceEquals(current, request)) return;
+        try
+        {
+#if IL2CPP
+            // The receipt keeps the managed wrapper and its IL2CPP handle alive.
+            mover ??= request.Mover;
+            if (!Il2CppFastRead.IsLive(mover, out var pointer) || pointer != moverPtr
+                || !IsRegisteredMover(mover, request)) return;
+            IntPtr targetEngine = Il2CppFastRead.CachedPtr(request.Target, out var targetPointer);
+            if (targetPointer != request.Key.Pointer || targetEngine == IntPtr.Zero
+                || (request.EngineTargetPointer != IntPtr.Zero && targetEngine != request.EngineTargetPointer)) return;
+#else
+            if (mover == null || mover.Pointer != moverPtr || mover.GetInstanceID() != request.MoverId) return;
+            var target = request.Target;
+            if (target == null || target.Pointer != request.Key.Pointer || target.GetInstanceID() != request.Key.Id) return;
+#endif
+            Scope scope = CurrentScope(request.EffectiveScope);
+            if (scope == Scope.Active)
+            {
+                bool dummyHasScale = false;
+                if (ShouldSkipForEmbarkee(request, mover, IntPtr.Zero, request.Key.ObjectPointer, 0, false,
+                    ref dummyHasScale, out _))
+                    return;
+                ReconcileMoverY(request, false, default, false);
+            }
+            else if (scope == Scope.Inactive) ReconcileCoreVerified(request, scope);
+        }
+        catch (Exception e) { ReportFailure(e); _pending = true; }
     }
 
     private static bool IsRegisteredMover(Mover mover, Request request)
@@ -680,57 +774,8 @@ internal static class GreekScaleScope
                         if (life != Liveness.Alive || moverKey != request.Key) continue;
                     }
 #endif
-                    var embarkee = request.Embarkee;
-#if IL2CPP
-                    bool usedManagedLookup = rootEngine == IntPtr.Zero;
-                    if (!IsOnRoot(embarkee, targetKey.ObjectPointer))
-                    {
-                        request.Embarkee = embarkee = null;
-                        if (frame <= 0 || request.NoEmbarkeeRootPtr != targetKey.ObjectPointer
-                            || frame >= request.NextEmbarkProbeFrame)
-                        {
-                            request.NoEmbarkeeRootPtr = IntPtr.Zero;
-                            request.NextEmbarkProbeFrame = 0;
-#if !ANDROID && BIE
-                            if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.EmbarkLookup++;
-#endif
-                            if (!Il2CppFastRead.TryLookupComponentOnEngine(rootEngine, mover, out embarkee))
-                            {
-                                usedManagedLookup = true;
-                                hasScale = false;
-                                embarkee = Il2CppFastRead.ComponentLookupOnRoot<Embarkee>(mover);
-                            }
-                            if (Il2CppFastRead.IsLive(embarkee))
-                            {
-                                if (!IsOnRoot(embarkee, targetKey.ObjectPointer)) continue;
-                                request.Embarkee = embarkee;
-                            }
-                            else if (frame > 0 && targetKey.ObjectPointer != IntPtr.Zero)
-                            {
-                                request.NoEmbarkeeRootPtr = targetKey.ObjectPointer;
-                                request.NextEmbarkProbeFrame = frame + 30;
-                            }
-                        }
-                    }
-                    if (Il2CppFastRead.IsLive(embarkee) && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee)
-                        || Il2CppFastRead.EmbarkeeTargetingEmbarkable(embarkee))) continue;
-
-#else
-                    if (!IsOnRoot(embarkee, targetKey.ObjectPointer))
-                    {
-                        request.Embarkee = null; // A miss is never authoritative on a later frame.
-#if !ANDROID && BIE
-                        if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.EmbarkLookup++;
-#endif
-                        embarkee = mover.GetComponent<Embarkee>();
-                        if (embarkee != null)
-                        {
-                            if (!IsOnRoot(embarkee, targetKey.ObjectPointer)) continue;
-                            request.Embarkee = embarkee;
-                        }
-                    }
-                    if (embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable)) continue;
-#endif
+                    if (ShouldSkipForEmbarkee(request, mover, rootEngine, targetKey.ObjectPointer, frame,
+                        measureLate, ref hasScale, out bool usedManagedLookup)) continue;
                     // Recheck the request and config after the native reads. Both
                     // world-specific scopes use the biome sampled for this pass.
                     if (ModConfig.Enabled?.Value != true
@@ -746,7 +791,7 @@ internal static class GreekScaleScope
 #endif
                         if (ScopeForBiome(request.EffectiveScope, writeBiome) != Scope.Active) continue;
                     }
-                    ReconcileLateY(request, measureLate, currentScale, hasScale && rootEngine != IntPtr.Zero);
+                    ReconcileMoverY(request, measureLate, currentScale, hasScale && rootEngine != IntPtr.Zero);
                 }
                 catch (Exception e) { ReportFailure(e); DeferLate(request); }
             }
@@ -758,9 +803,80 @@ internal static class GreekScaleScope
         }
     }
 
-    private static void ReconcileLateY(Request request, bool measureLate, Vector3 currentScale, bool hasScale)
+    private static bool ShouldSkipForEmbarkee(Request request, Mover mover, IntPtr rootEngine, IntPtr rootObjPtr,
+        int frame, bool measureLate, ref bool hasScale, out bool usedManagedLookup)
     {
-        // Normal animator drift is a repeat write against an already committed Y
+        var embarkee = request.Embarkee;
+#if IL2CPP
+        usedManagedLookup = rootEngine == IntPtr.Zero;
+        if (!IsOnRoot(embarkee, rootObjPtr))
+        {
+            request.Embarkee = embarkee = null;
+            if (frame <= 0) frame = CurrentFrame();
+            if (frame <= 0 || request.NoEmbarkeeRootPtr != rootObjPtr
+                || frame >= request.NextEmbarkProbeFrame)
+            {
+                request.NoEmbarkeeRootPtr = IntPtr.Zero;
+                request.NextEmbarkProbeFrame = 0;
+#if !ANDROID && BIE
+                if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.EmbarkLookup++;
+#endif
+                if (!Il2CppFastRead.TryLookupComponentOnEngine(rootEngine, mover, out embarkee))
+                {
+                    usedManagedLookup = true;
+                    hasScale = false;
+                    embarkee = Il2CppFastRead.ComponentLookupOnRoot<Embarkee>(mover);
+                }
+                if (Il2CppFastRead.IsLive(embarkee))
+                {
+                    if (!IsOnRoot(embarkee, rootObjPtr)) return true;
+                    request.Embarkee = embarkee;
+                }
+                else if (frame > 0 && rootObjPtr != IntPtr.Zero)
+                {
+                    request.NoEmbarkeeRootPtr = rootObjPtr;
+                    request.NextEmbarkProbeFrame = frame + 30;
+                }
+            }
+        }
+        return Il2CppFastRead.IsLive(embarkee) && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee)
+            || Il2CppFastRead.EmbarkeeTargetingEmbarkable(embarkee));
+#else
+        usedManagedLookup = true;
+        if (!IsOnRoot(embarkee, rootObjPtr))
+        {
+            request.Embarkee = null; // A miss is never authoritative on a later frame.
+#if MONO
+            if (frame <= 0) frame = CurrentFrame();
+            if (frame > 0 && request.NoEmbarkeeRootPtr == rootObjPtr && frame < request.NextEmbarkProbeFrame)
+                return false;
+            request.NoEmbarkeeRootPtr = IntPtr.Zero;
+            request.NextEmbarkProbeFrame = 0;
+#endif
+#if !ANDROID && BIE
+            if (measureLate) PatchDiag_FrameWatch.ScaleLateInterval.EmbarkLookup++;
+#endif
+            embarkee = mover.GetComponent<Embarkee>();
+            if (embarkee != null)
+            {
+                if (!IsOnRoot(embarkee, rootObjPtr)) return true;
+                request.Embarkee = embarkee;
+            }
+#if MONO
+            else if (frame > 0 && rootObjPtr != IntPtr.Zero)
+            {
+                request.NoEmbarkeeRootPtr = rootObjPtr;
+                request.NextEmbarkProbeFrame = frame + 30;
+            }
+#endif
+        }
+        return embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable);
+#endif
+    }
+
+    private static void ReconcileMoverY(Request request, bool measureLate, Vector3 currentScale, bool hasScale)
+    {
+        // Normal facing writes drift from an already committed Y
         // lease. Do not enter the per-axis transaction (the interop Vector3 indexer
         // boxes each get). First ownership and uncertain writes still use the full ledger.
         if (request.Owned != 2 || request.Pending != null || request.Written.y != request.EffectiveY)
@@ -860,11 +976,20 @@ internal static class GreekScaleScope
 
     private static bool Same(Vector3 a, Vector3 b) => a.x == b.x && a.y == b.y && a.z == b.z;
 
+    // The generated IL2CPP Vector3 indexer boxes. Use the fields in the ledger.
+    private static ref float Axis(ref Vector3 value, int axis)
+    {
+        if (axis == 0) return ref value.x;
+        if (axis == 1) return ref value.y;
+        return ref value.z;
+    }
+
     private static void Commit(Request request, PendingWrite write)
     {
         request.Original = write.Original;
         request.Written = write.Written;
         request.Owned = write.Owned;
+        RefreshMoverDemand(request);
     }
 
     private static void ResolvePending(Request request, Vector3 current)
@@ -875,13 +1000,14 @@ internal static class GreekScaleScope
         // Confirm surviving axes separately, just as normal restoration does.
         for (int axis = 0; axis < 3; axis++)
         {
-            if (current[axis] != pending.Result[axis]) continue;
+            if (Axis(ref current, axis) != Axis(ref pending.Result, axis)) continue;
             int bit = 1 << axis;
-            request.Original[axis] = pending.Original[axis];
-            request.Written[axis] = pending.Written[axis];
+            Axis(ref request.Original, axis) = Axis(ref pending.Original, axis);
+            Axis(ref request.Written, axis) = Axis(ref pending.Written, axis);
             request.Owned = (request.Owned & ~bit) | (pending.Owned & bit);
         }
         request.Pending = null;
+        RefreshMoverDemand(request);
     }
 
     private static bool Reconcile(Request request, Scope scope, bool identityVerified = false)
@@ -931,6 +1057,7 @@ internal static class GreekScaleScope
             Result = result, Original = current, Written = request.Desired, Owned = axes
         };
         request.Pending = write;
+        RefreshMoverDemand(request);
         request.Target.localScale = result;
         request.Pending = null;
         FinishOneShot(request);
@@ -944,6 +1071,7 @@ internal static class GreekScaleScope
         request.Pending = null;
         request.OneShot = false;
         request.OneShotBefore = default;
+        RefreshMoverDemand(request);
     }
 
     private static bool ReconcileCore(Request request, Scope scope)
@@ -969,26 +1097,29 @@ internal static class GreekScaleScope
         for (int axis = 0; axis < 3; axis++)
         {
             int bit = 1 << axis;
+            float currentAxis = Axis(ref current, axis);
+            ref float resultAxis = ref Axis(ref write.Result, axis);
             if (scope == Scope.Active && (request.EffectiveAxes & bit) != 0)
             {
                 // Preserve the original before our first write, including across native
                 // Mover resets. Never assume that original is one.
                 if ((write.Owned & bit) == 0)
-                    write.Original[axis] = (request.NativeBaselineAxes & bit) != 0
-                        ? request.NativeBaseline[axis] : current[axis];
-                write.Result[axis] = axis == 1 ? request.EffectiveY : request.Desired[axis];
-                write.Written[axis] = write.Result[axis];
+                    Axis(ref write.Original, axis) = (request.NativeBaselineAxes & bit) != 0
+                        ? Axis(ref request.NativeBaseline, axis) : currentAxis;
+                resultAxis = axis == 1 ? request.EffectiveY : Axis(ref request.Desired, axis);
+                Axis(ref write.Written, axis) = resultAxis;
                 write.Owned |= bit;
             }
             else if ((request.Owned & bit) != 0)
             {
-                if (current[axis] == request.Written[axis]) write.Result[axis] = request.Original[axis];
+                if (currentAxis == Axis(ref request.Written, axis)) resultAxis = Axis(ref request.Original, axis);
                 write.Owned &= ~bit; // A surviving external/native write belongs to its writer.
             }
         }
         if (!Same(write.Result, current))
         {
             request.Pending = write;
+            RefreshMoverDemand(request);
 #if IL2CPP
             Il2CppFastRead.TransformSetLocalScale(request.Target, write.Result);
 #else
@@ -1008,6 +1139,7 @@ internal static class GreekScaleScope
                 KingdomEnhancedPlugin.Instance?.LogSource.LogInfo("[ScaleScope] " + scopeName + " scale applied; first target="
                     + request.Target.gameObject.name + " nativeY=" + write.Original.y + " targetY=" + write.Result.y);
             }
+            return true;
         }
         Commit(request, write);
         return true;

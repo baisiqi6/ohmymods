@@ -55,10 +55,7 @@ internal static class EntityUpdateDispatch
         _moverUpdate = AccessTools.Method(typeof(Mover), "Update", Type.EmptyTypes);
 #endif
         PatchRoles_KnightStyle.KnightScaleApplied += PatchRoles_DeadlandsPowers.ObserveKnightStyle;
-#if ANDROID
-        // An existing process-wide Mover hook stays installed across Melon re-registration.
         NotifyMoverDemand();
-#endif
     }
 
 #if ANDROID
@@ -74,9 +71,10 @@ internal static class EntityUpdateDispatch
 #endif
 
     private static bool HasMoverDemand => PatchRoles_DeadlandsPowers.ByMover.Count != 0
-        || SquadFollowGuard.HasActiveLeases || SamuraiChoreoMotion.HasActiveYields;
+        || SquadFollowGuard.HasActiveLeases || SamuraiChoreoMotion.HasActiveYields
+        || GreekScaleScope.HasMoverScaleDemand;
 
-    // Demand is raised by the three ownership tables, not by per-frame polling.
+    // Ownership tables signal demand when their first receipt becomes active.
     internal static void NotifyMoverDemand()
     {
 #if IL2CPP && (BIE || ANDROID)
@@ -166,9 +164,11 @@ internal static class EntityUpdateDispatch
 #if !ANDROID && BIE
         bool census = PatchDiag_FrameWatch.MoverCensusFrameActive;
 #endif
-        if (!SquadFollowGuard.TryGetTrackedMover(instance, out var mover)
-            && !PatchRoles_DeadlandsPowers.TryGetTrackedMover(instance, out mover)
-            && !SamuraiChoreoMotion.TryGetTrackedMover(instance, out mover))
+        GreekScaleScope.TryGetActiveScaleRequest(instance, out var scaleRequest);
+        bool hasBeforeHandler = SquadFollowGuard.TryGetTrackedMover(instance, out var mover)
+            || PatchRoles_DeadlandsPowers.TryGetTrackedMover(instance, out mover)
+            || SamuraiChoreoMotion.TryGetTrackedMover(instance, out mover);
+        if (!hasBeforeHandler && scaleRequest == null)
         {
 #if !ANDROID && BIE
             if (PatchDiag_FrameWatch.RecordingCounters) PatchDiag_FrameWatch.RecordMoverUntrackedCall();
@@ -179,32 +179,43 @@ internal static class EntityUpdateDispatch
         }
 
 #if !ANDROID && BIE
-        if (census) PatchDiag_FrameWatch.ObserveMoverCensus(mover);
+        if (census) PatchDiag_FrameWatch.ObserveMoverCensus(mover ?? scaleRequest?.Mover);
 #endif
-        PatchRoles_DeadlandsPowers.MoverBoost boost = default;
-        try
+        if (hasBeforeHandler)
         {
-            bool runOriginal;
-#if !ANDROID && BIE
-            using (new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd))
-#endif
+            PatchRoles_DeadlandsPowers.MoverBoost boost = default;
+            try
             {
-                SquadFollowGuard.BeforeMoverUpdate(mover);
-                PatchRoles_DeadlandsPowers.BeforeMoverUpdate(ref boost, mover);
-                runOriginal = SamuraiChoreoMotion.BeforeMoverUpdate(mover);
-            }
-            if (runOriginal) _origMoverUpdate(instance, methodInfo);
-        }
-        finally
-        {
-            if (boost.Applied)
-            {
+                bool runOriginal;
 #if !ANDROID && BIE
-                using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
+                using (new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd))
 #endif
-                PatchRoles_DeadlandsPowers.RestoreMoverBoost(boost, mover);
+                {
+                    SquadFollowGuard.BeforeMoverUpdate(mover);
+                    PatchRoles_DeadlandsPowers.BeforeMoverUpdate(ref boost, mover);
+                    runOriginal = SamuraiChoreoMotion.BeforeMoverUpdate(mover);
+                }
+                if (!runOriginal) return;
+                _origMoverUpdate(instance, methodInfo);
+            }
+            finally
+            {
+                if (boost.Applied)
+                {
+#if !ANDROID && BIE
+                    using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
+#endif
+                    PatchRoles_DeadlandsPowers.RestoreMoverBoost(boost, mover);
+                }
             }
         }
+        else _origMoverUpdate(instance, methodInfo);
+
+        if (scaleRequest == null) return;
+#if !ANDROID && BIE
+        using var scaleProbe = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
+#endif
+        GreekScaleScope.MaintainFromDispatch(scaleRequest, instance);
     }
 
     private static void ArcherUpdateCallback(IntPtr instance, IntPtr methodInfo)
@@ -341,6 +352,8 @@ internal static class EntityUpdateDispatch
     {
         internal bool Entered;
         internal PatchRoles_DeadlandsPowers.MoverBoost Boost;
+        internal GreekScaleScope.Request ScaleRequest;
+        internal IntPtr ScaleMoverPointer;
     }
 
     private static bool MoverPrefix(Mover __instance, out MoverState __state)
@@ -352,13 +365,16 @@ internal static class EntityUpdateDispatch
 #endif
 #if MONO
         IntPtr ptr = HasMoverDemand ? MonoObjectIdentity.Key(__instance) : IntPtr.Zero;
+        if (ptr != IntPtr.Zero && GreekScaleScope.TryGetActiveScaleRequest(ptr, out __state.ScaleRequest))
+            __state.ScaleMoverPointer = ptr;
         if (ptr == IntPtr.Zero
             || (!SquadFollowGuard.TryGetTrackedMover(ptr, out Mover trackedMover)
                 && !PatchRoles_DeadlandsPowers.ByMover.ContainsKey(ptr)
                 && !SamuraiChoreoMotion.TryGetTrackedMover(ptr, out trackedMover)))
         {
 #if !ANDROID && BIE
-            if (PatchDiag_FrameWatch.RecordingCounters) PatchDiag_FrameWatch.RecordMoverUntrackedCall();
+            if (__state.ScaleRequest == null && PatchDiag_FrameWatch.RecordingCounters)
+                PatchDiag_FrameWatch.RecordMoverUntrackedCall();
 #endif
             return true;
         }
@@ -371,12 +387,14 @@ internal static class EntityUpdateDispatch
         // The follow guard compares the original tuple, before the temporary speed boost.
         SquadFollowGuard.BeforeMoverUpdate(__instance);
         PatchRoles_DeadlandsPowers.BeforeMoverUpdate(ref __state.Boost, __instance);
-        return SamuraiChoreoMotion.BeforeMoverUpdate(__instance);
+        bool runOriginal = SamuraiChoreoMotion.BeforeMoverUpdate(__instance);
+        if (!runOriginal) __state.ScaleRequest = null;
+        return runOriginal;
     }
 
     private static void MoverPostfix(Mover __instance, ref MoverState __state)
     {
-        if (!__state.Boost.Applied)
+        if (!__state.Boost.Applied && __state.ScaleRequest == null)
         {
             if (__state.Entered)
             {
@@ -388,7 +406,10 @@ internal static class EntityUpdateDispatch
 #if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
 #endif
+        var scaleRequest = __state.ScaleRequest;
+        IntPtr scaleMoverPointer = __state.ScaleMoverPointer;
         RestoreMover(__instance, ref __state);
+        if (scaleRequest != null) GreekScaleScope.MaintainFromDispatch(scaleRequest, scaleMoverPointer, __instance);
     }
 
     private static void MoverFinalizer(Mover __instance, ref MoverState __state)
@@ -396,10 +417,21 @@ internal static class EntityUpdateDispatch
 
     private static void RestoreMover(Mover mover, ref MoverState state)
     {
-        if (!state.Entered) return;
+        if (!state.Entered)
+        {
+            if (state.ScaleRequest != null)
+            {
+                state.ScaleRequest = null;
+                state.ScaleMoverPointer = default;
+            }
+            return;
+        }
         var boost = state.Boost;
         state = default;
-        try { PatchRoles_DeadlandsPowers.RestoreMoverBoost(boost, mover); }
+        try
+        {
+            if (boost.Applied) PatchRoles_DeadlandsPowers.RestoreMoverBoost(boost, mover);
+        }
         finally { _moverDepth--; }
     }
 
