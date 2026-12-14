@@ -52,7 +52,7 @@ internal static class PerIslandGemSupplyPolicy
 
     internal static bool IsBerserkerSupplyLand(int biomeIndex, int greeceBiomeIndex, int land)
     {
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         if (biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex && land >= MountIslandSplitPolicy.EgyptPrimaryLand)
             return false;
 #endif

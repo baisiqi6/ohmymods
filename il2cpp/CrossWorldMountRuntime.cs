@@ -790,7 +790,7 @@ internal static class CrossWorldMountRuntime
                 return false;
             }
 
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
             if (CrossWorldMountSavePersistencePolicy.IsEgyptGreekMountIsland(
                     ExtensionIslandRuntime.CurrentBiomeIndex, land)
                 && !CrossWorldMountSavePersistenceRuntime.ConfigureEgyptGreekMountBlock(instance, definition))

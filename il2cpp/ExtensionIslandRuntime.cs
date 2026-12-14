@@ -809,7 +809,7 @@ internal static class ExtensionIslandRuntime
         try
         {
             ClearRestrictedCaves();
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
             if (CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
                 && TryScope(out CampaignSaveData campaign)
                 && IsExtensionLand(campaign.BiomeIndex, campaign.CurrentLand))
@@ -1282,7 +1282,7 @@ internal static class ExtensionIslandRuntime
         if (!VerifyCount(clone, LevelBlockGroup.Cliff, egypt ? 0 : 1, egypt ? 0 : 1)) return false;
         if (!VerifyCount(clone, LevelBlockGroup.Beach, 1, 1)) return false;
         if (!VerifyCount(clone, LevelBlockGroup.CaveSection, 0, 0)) return false;
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         if (egypt && !VerifyCount(clone, LevelBlockGroup.BeachNoLighthouse, 1, 1)) return false;
 #endif
         return true;

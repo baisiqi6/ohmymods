@@ -141,7 +141,7 @@ internal static class NorseBerserkerHermitLogic
         => IsEligibleBiome(biomeIndex, greeceBiomeIndex) && land >= 0
             && (biomeIndex != 5 || land == GreeceBerserkerCabinLand);
 
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
     internal static bool ShouldPlaceFirstEgyptCabin(int land, bool mountIslandsEnabled)
         => mountIslandsEnabled ? land == MountIslandSplitPolicy.EgyptPrimaryLand
             : land >= 0 && land < MountIslandSplitPolicy.EgyptPrimaryLand;
@@ -163,7 +163,7 @@ internal static class NorseBerserkerHermitLogic
     internal static bool ApplyLegacyV1Migration(NorseBerserkerCampaignRecord rec, int loadedVersion, int greeceBiomeIndex)
     {
         if (rec == null || rec.Position != NorseBerserkerHermitPosition.GemLocked) return false;
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         if (rec.BiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex && rec.CabinLand >= 0) return false;
 #endif
         if (rec.BiomeIndex == 5 && rec.BiomeIndex == greeceBiomeIndex)

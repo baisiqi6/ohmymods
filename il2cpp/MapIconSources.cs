@@ -16,7 +16,7 @@ namespace KingdomEnhancedMod
     /// </summary>
     internal static class MapIconSources
     {
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         private const string ClassicCampaignPath = "data/campaigndata_oakandbirch";
         private static readonly Dictionary<int, UIMapIcon> ClassicSteeds = new Dictionary<int, UIMapIcon>(3);
 #endif
@@ -56,7 +56,7 @@ namespace KingdomEnhancedMod
             return null;
         }
 
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         internal static UIMapIcon ResolveEgyptExtensionSteed(UILand land, int selection)
         {
             const int steedIcon = 1;
@@ -135,7 +135,7 @@ namespace KingdomEnhancedMod
             Index.Clear();
             KeyCampaign.Clear();
             Log.OnceKeys.Clear();
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
             ClassicSteeds.Clear();
 #endif
         }
@@ -229,7 +229,7 @@ namespace KingdomEnhancedMod
             LoadedCampaigns[campaign] = null;
             CampaignProbes[campaign] = null;
             CampaignHadIcons[campaign] = false;
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
             if (CampaignPaths[campaign] == ClassicCampaignPath) ClassicSteeds.Clear();
 #endif
             try
@@ -304,7 +304,7 @@ namespace KingdomEnhancedMod
                 selection = icon.typeSelection;
             }
             catch (Exception) { return; }
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
             if (CampaignPaths[campaign] == ClassicCampaignPath && type == 1 && selection is 0 or 1 or 5)
                 ClassicSteeds.TryAdd(selection, icon);
 #endif

@@ -69,7 +69,7 @@ internal static class Program
                 && MountIslandSplitPolicy.TryGetPhysicalIndex(6, egyptUi, out int back) && back == land, "Egypt tuple " + land);
             Check(!MountIslandSplitPolicy.IsExtensionLand(5, land), "Greek native " + land);
         }
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         Check(MountIslandSplitPolicy.IsSupportedExtensionBiome(6), "Egypt desktop build");
 #else
         Check(!MountIslandSplitPolicy.IsSupportedExtensionBiome(6), "Egypt excluded on this build");

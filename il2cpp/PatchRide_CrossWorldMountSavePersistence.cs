@@ -233,7 +233,7 @@ internal static class CrossWorldMountSavePersistenceRuntime
         }
     }
 
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
     internal static bool ConfigureEgyptGreekMountBlock(GameObject template, CrossWorldMountDefinition definition)
     {
         foreach (Persistent facility in template.GetComponentsInChildren<Persistent>(true))
@@ -575,7 +575,7 @@ internal static class PatchRide_CrossWorldMount_SwampEggRecovery
         if (!__runOriginal) return;
         CrossWorldMountSavePersistenceRuntime.TryRecoverMissingSwampEggOnLoad(__instance, __0);
         CrossWorldMountSavePersistenceRuntime.EnsureLand14SkeletonHorseReady(__instance);
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         CrossWorldMountSavePersistenceRuntime.RestoreEgyptGreekMountFacilities(__instance);
 #endif
     }

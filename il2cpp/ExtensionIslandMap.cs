@@ -693,7 +693,7 @@ namespace KingdomEnhancedMod
                     RebuildStaticIconCache(overviewGo, overview);
                     try { overviewButton._lockedByQuest = QuestType.None; }
                     catch (Exception e) { LogOnce("lock", "set extension lock failed: " + e.Message); }
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
                     if (egypt)
                     {
                         overviewButton._lockedByAdditionalQuest = QuestType.None;
@@ -753,6 +753,7 @@ namespace KingdomEnhancedMod
                 {
                     lookupDict = menu.LAND_TO_MAP_LAND;
                     if (!HasNativeEgyptLookup(lookupDict)) return;
+                    generation.LookupDict = lookupDict;
                     _generation = generation;
                 }
                 else
@@ -887,7 +888,7 @@ namespace KingdomEnhancedMod
             // 字典降级：固定本代 capture 的 exact dict（不重新 get 借权），只降级本 tuple 键并把
             // 写成功读回的 9 记为本代 last-owned；兄弟键不动（hidden 登记的 11 保持）。
             Generation revokeGeneration = _generation;
-            if (revokeGeneration != null && SameMenu(revokeGeneration.Menu, menu))
+            if (revokeGeneration != null && revokeGeneration.HasLookupLedger && SameMenu(revokeGeneration.Menu, menu))
             {
                 DegradeLookupForRevoke(revokeGeneration, slot);
             }
@@ -1394,7 +1395,7 @@ namespace KingdomEnhancedMod
         // ------------------------------------------------------------------ 字典 / 生命周期
 
 
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         private static void HideCloneImages(Il2CppReferenceArray<Image> images, GameObject root)
         {
             if (images == null) return;

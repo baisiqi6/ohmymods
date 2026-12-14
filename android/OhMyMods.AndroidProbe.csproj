@@ -53,6 +53,8 @@
     <Compile Include="../il2cpp/PatchFont_StaticBestFit.cs" Link="Shared/PatchFont_StaticBestFit.cs" />
     <Compile Include="../il2cpp/PatchRoles_Javelin.cs" Link="Shared/PatchRoles_Javelin.cs" />
     <Compile Include="../il2cpp/PatchRoles_EgyptKnightSquad.cs" Link="Shared/PatchRoles_EgyptKnightSquad.cs" />
+    <Compile Include="../il2cpp/EgyptDemolisherHermitPolicy.cs" Link="Shared/EgyptDemolisherHermitPolicy.cs" />
+    <Compile Include="../il2cpp/PatchRoles_EgyptDemolisherHermit.cs" Link="Shared/PatchRoles_EgyptDemolisherHermit.cs" />
     <Compile Include="../il2cpp/PatchRoles_Hermit.cs" Link="Production/PatchRoles_Hermit.cs" />
     <Compile Include="../il2cpp/PatchRoles_AndroidPetProtection.cs" Link="Production/PatchRoles_AndroidPetProtection.cs" />
     <Compile Include="MobilePlayerConfig.cs" />
