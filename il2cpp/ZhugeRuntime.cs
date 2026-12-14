@@ -355,7 +355,7 @@ internal static class ZhugeRuntime
         bool facingRight;
         if (frame >= 0)
         {
-            x = _record.CottageX.Value;
+            x = _record.CottageX.Value + ZhugeAtlasContract.CottageDoorOffsetX;
             facingRight = true;
         }
         else

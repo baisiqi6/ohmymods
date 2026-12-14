@@ -14,6 +14,7 @@ internal static class ZhugeAtlasContract
     internal const int CottageCellHeight = 64;
     internal const float CottagePivotX = 0.5f;
     internal const float CottagePivotY = 0f;
+    internal const float CottageDoorOffsetX = 14f / PixelsPerUnit;
 
     internal const string AltarFile = "ZhugeStargazeAltar.png";
     internal const string AltarResource = "KingdomEnhancedMod.ZhugeStargazeAltar.png";
@@ -49,7 +50,7 @@ internal static class ZhugeAtlasContract
     internal const int MuNiuCellWidth = 48;
     internal const int MuNiuCellHeight = 32;
     internal const float MuNiuPivotX = 0.5f;
-    internal const float MuNiuPivotY = 0f;
+    internal const float MuNiuPivotY = 3f / 32f;
 
     internal const string BigDipperFile = "ZhugeBigDipper.png";
     internal const string BigDipperResource = "KingdomEnhancedMod.ZhugeBigDipper.png";

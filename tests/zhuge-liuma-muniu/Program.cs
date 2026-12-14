@@ -95,6 +95,7 @@ static void WagonChain()
     Require(ZhugeLiumaPolicy.WagonFrame(ZhugeLiumaJob.Materials, 0, false, false)
         == ZhugeAtlasContract.LiumaCols * ZhugeAtlasContract.LiumaRows - 1);
     Require(ZhugeLiumaPolicy.WagonFrame(ZhugeLiumaJob.Materials, 1, false, true) == 23);
+    Require(MathF.Abs(ZhugeAtlasContract.MuNiuPivotY - 3f / 32f) < 1e-6f);
 }
 
 static void UnloadMaterials()

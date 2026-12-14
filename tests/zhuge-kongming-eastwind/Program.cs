@@ -169,6 +169,7 @@ static void VisitAndAltarFrames()
             "exit door frame " + i);
     Check(ZhugeCottageAnimation.ExitDoorFrame(0.29f) == -1
         && ZhugeCottageAnimation.ExitDoorFrame(ZhugeCottageAnimation.ExitEndSeconds) == -1, "exit timing");
+    Check(MathF.Abs(ZhugeAtlasContract.CottageDoorOffsetX - 0.4375f) < 1e-6f, "cottage exit x offset");
     Check(ZhugeStargazeAltar.Frame(false, false, false, 0) == 0
         && ZhugeStargazeAltar.Frame(true, false, false, 0) == 1
         && ZhugeStargazeAltar.Frame(true, false, false, 0.5f) == 2
