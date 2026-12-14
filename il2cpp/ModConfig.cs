@@ -68,11 +68,11 @@ public static class ModConfig
     public static ConfigEntry<bool> AutoRestockWorkersEnabled, AutoRestockArchersEnabled,
         AutoRestockNinjasEnabled, AutoRestockBerserkersEnabled, AutoRestockPeasantsEnabled;
     public static ConfigEntry<bool> AutoRestockFarmersEnabled, AutoRestockCatapultBarrelsEnabled, AutoRestockFireTowerAmmoEnabled;
-    public static ConfigEntry<bool> AutoRestockMusketeersEnabled, AutoRestockPapyrusScrollsEnabled;
+    public static ConfigEntry<bool> AutoRestockMusketeersEnabled, AutoRestockPapyrusScrollsEnabled, AutoRestockForgeSwordsEnabled;
     public static ConfigEntry<int> AutoRestockWorkersTarget, AutoRestockArchersTarget,
         AutoRestockNinjasTarget, AutoRestockBerserkersTarget, AutoRestockPeasantsTarget;
     public static ConfigEntry<int> AutoRestockFarmersTarget, AutoRestockCatapultBarrelsTarget, AutoRestockFireTowerAmmoTarget;
-    public static ConfigEntry<int> AutoRestockMusketeersTarget, AutoRestockPapyrusScrollsTarget;
+    public static ConfigEntry<int> AutoRestockMusketeersTarget, AutoRestockPapyrusScrollsTarget, AutoRestockForgeSwordsTarget;
 
     public static ConfigEntry<int> AutoRestockNinjasLeftTarget, AutoRestockNinjasRightTarget;
     public static ConfigEntry<int> AutoRestockBerserkersLeftTarget, AutoRestockBerserkersRightTarget;
@@ -160,6 +160,11 @@ public static class ModConfig
             "仅埃及：卷轴书铺货架库存不足时，税收官从金库自动采购");
         AutoRestockPapyrusScrollsTarget = config.Bind("AutoRestock", "PapyrusScrollsTarget", 4,
             new ConfigDescription("卷轴书货架目标库存，按店价2倍扣款，满架等待",
+                new AcceptableValueRange<int>(1, 10)));
+        AutoRestockForgeSwordsEnabled = config.Bind("AutoRestock", "ForgeSwordsEnabled", true,
+            "所有世界：铁匠铺大铁剑库存不足时，税收官从金库自动采购");
+        AutoRestockForgeSwordsTarget = config.Bind("AutoRestock", "ForgeSwordsTarget", 4,
+            new ConfigDescription("大铁剑货架目标库存，按店价2倍扣款，满架等待",
                 new AcceptableValueRange<int>(1, 10)));
         var targetDescription = new ConfigDescription("职业目标：现有人数、店内待领道具与在途采购合计，店满等待；全天从金库按店价的2倍采购",
             new AcceptableValueRange<int>(1, 200));

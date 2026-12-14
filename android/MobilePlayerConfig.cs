@@ -96,7 +96,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> AutoRestockFarmersEnabled;
     internal static MelonPreferences_Entry<bool> AutoRestockCatapultBarrelsEnabled;
     internal static MelonPreferences_Entry<bool> AutoRestockFireTowerAmmoEnabled;
-    internal static MelonPreferences_Entry<bool> AutoRestockMusketeersEnabled, AutoRestockPapyrusScrollsEnabled;
+    internal static MelonPreferences_Entry<bool> AutoRestockMusketeersEnabled, AutoRestockPapyrusScrollsEnabled, AutoRestockForgeSwordsEnabled;
     internal static MelonPreferences_Entry<int> AutoRestockWorkersTarget;
     internal static MelonPreferences_Entry<int> AutoRestockArchersTarget;
     internal static MelonPreferences_Entry<int> AutoRestockNinjasTarget;
@@ -105,7 +105,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<int> AutoRestockFarmersTarget;
     internal static MelonPreferences_Entry<int> AutoRestockCatapultBarrelsTarget;
     internal static MelonPreferences_Entry<int> AutoRestockFireTowerAmmoTarget;
-    internal static MelonPreferences_Entry<int> AutoRestockMusketeersTarget, AutoRestockPapyrusScrollsTarget;
+    internal static MelonPreferences_Entry<int> AutoRestockMusketeersTarget, AutoRestockPapyrusScrollsTarget, AutoRestockForgeSwordsTarget;
     internal static MelonPreferences_Entry<int> AutoRestockNinjasLeftTarget;
     internal static MelonPreferences_Entry<int> AutoRestockNinjasRightTarget;
     internal static MelonPreferences_Entry<int> AutoRestockBerserkersLeftTarget;
@@ -245,6 +245,7 @@ internal static class ModConfig
         AutoRestockFireTowerAmmoEnabled = category.CreateEntry<bool>("FireTowerAmmoEnabled", false);
         AutoRestockMusketeersEnabled = category.CreateEntry<bool>("MusketeersEnabled", false);
         AutoRestockPapyrusScrollsEnabled = category.CreateEntry<bool>("PapyrusScrollsEnabled", false);
+        AutoRestockForgeSwordsEnabled = category.CreateEntry<bool>("ForgeSwordsEnabled", true);
         AutoRestockWorkersTarget = category.CreateEntry<int>("WorkersTarget", 15);
         AutoRestockArchersTarget = category.CreateEntry<int>("ArchersTarget", 15);
         AutoRestockNinjasTarget = category.CreateEntry<int>("NinjasTarget", 15);
@@ -255,6 +256,7 @@ internal static class ModConfig
         AutoRestockFireTowerAmmoTarget = category.CreateEntry<int>("FireTowerAmmoTarget", 15);
         AutoRestockMusketeersTarget = category.CreateEntry<int>("MusketeersTarget", 15);
         AutoRestockPapyrusScrollsTarget = category.CreateEntry<int>("PapyrusScrollsTarget", 4);
+        AutoRestockForgeSwordsTarget = category.CreateEntry<int>("ForgeSwordsTarget", 4);
         AutoRestockNinjasLeftTarget = category.CreateEntry<int>("NinjasLeftTarget", 15);
         AutoRestockNinjasRightTarget = category.CreateEntry<int>("NinjasRightTarget", 15);
         AutoRestockBerserkersLeftTarget = category.CreateEntry<int>("BerserkersLeftTarget", 15);
@@ -271,6 +273,7 @@ internal static class ModConfig
         AutoRestockFarmersTarget.Value = Math.Clamp(AutoRestockFarmersTarget.Value, 1, 200);
         AutoRestockMusketeersTarget.Value = Math.Clamp(AutoRestockMusketeersTarget.Value, 1, 200);
         AutoRestockPapyrusScrollsTarget.Value = Math.Clamp(AutoRestockPapyrusScrollsTarget.Value, 1, 10);
+        AutoRestockForgeSwordsTarget.Value = Math.Clamp(AutoRestockForgeSwordsTarget.Value, 1, 10);
         AutoRestockNinjasLeftTarget.Value = Math.Clamp(AutoRestockNinjasLeftTarget.Value, 0, 200);
         AutoRestockNinjasRightTarget.Value = Math.Clamp(AutoRestockNinjasRightTarget.Value, 0, 200);
         AutoRestockBerserkersLeftTarget.Value = Math.Clamp(AutoRestockBerserkersLeftTarget.Value, 0, 200);

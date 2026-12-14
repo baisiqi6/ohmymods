@@ -6,7 +6,7 @@ using KingdomEnhancedMod;
 
 var cases = new Action[]
 {
-    GreecePreset, EgyptPreset, PapyrusProfiles, UniversalPresets, ProfileIsolation, PersistenceAndRecovery,
+    GreecePreset, EgyptPreset, PapyrusProfiles, ForgeProfiles, UniversalPresets, ProfileIsolation, PersistenceAndRecovery,
     LiveStorePreservesBackup, MissingMainAndUnsupportedVersion, PartialOverlay, SidedTargetMigration, NumericSanitization, NonGreeceEnforcement, EgyptMountConfigOverlay,
     SpeedMultiplierJsonInput, SpeedMultiplierRoundTrip, SpeedMultiplierSanitization, PlayerSpeedScaling,
     PlayerSpeedNestedOverloadGuard,
@@ -72,6 +72,8 @@ static WorldConfigSnapshot Universal() => new()
     AutoRestockFireTowerAmmoTarget = 15,
     AutoRestockMusketeersTarget = 15,
     AutoRestockPapyrusScrollsTarget = 4,
+    AutoRestockForgeSwordsEnabled = true,
+    AutoRestockForgeSwordsTarget = 4,
     AutoRestockNinjasLeftTarget = 15,
     AutoRestockNinjasRightTarget = 15,
     AutoRestockBerserkersLeftTarget = 15,
@@ -147,6 +149,48 @@ static void PapyrusProfiles() => WithPath(path =>
     Equal(1, egypt.AutoRestockPapyrusScrollsTarget);
 });
 
+static void ForgeProfiles() => WithPath(path =>
+{
+    var persisted = new System.Collections.Generic.Dictionary<(string, string), object>();
+    var config = new BepInEx.Configuration.ConfigFile(persisted);
+    ModConfig.Init(config);
+    Equal(true, ModConfig.AutoRestockForgeSwordsEnabled.Value);
+    Equal(4, ModConfig.AutoRestockForgeSwordsTarget.Value);
+    config.Save();
+    Equal(true, (bool)persisted[("AutoRestock", "ForgeSwordsEnabled")]);
+    Equal(4, (int)persisted[("AutoRestock", "ForgeSwordsTarget")]);
+
+    Directory.CreateDirectory(Path.GetDirectoryName(path));
+    File.WriteAllText(path, """
+        {"version":1,"profiles":{
+            "egypt":{"FastBuild":false},
+            "greece":{"AutoRestockForgeSwordsEnabled":false,"AutoRestockForgeSwordsTarget":12}}}
+        """);
+    var store = new WorldConfigProfileStore(path);
+    var egypt = store.GetOrCreate(6, out bool created);
+    Equal(false, created);
+    Equal(true, egypt.AutoRestockForgeSwordsEnabled);
+    Equal(4, egypt.AutoRestockForgeSwordsTarget);
+
+    var greece = store.GetOrCreate(5, out _);
+    Equal(false, greece.AutoRestockForgeSwordsEnabled);
+    Equal(10, greece.AutoRestockForgeSwordsTarget);
+
+    var classic = store.GetOrCreate(0, out _);
+    classic.AutoRestockForgeSwordsEnabled = false;
+    classic.AutoRestockForgeSwordsTarget = 0;
+    Equal(true, store.Update(0, classic));
+    Equal(true, store.Save());
+
+    var reloaded = new WorldConfigProfileStore(path);
+    classic = reloaded.GetOrCreate(0, out _);
+    Equal(false, classic.AutoRestockForgeSwordsEnabled);
+    Equal(1, classic.AutoRestockForgeSwordsTarget);
+    egypt = reloaded.GetOrCreate(6, out _);
+    Equal(true, egypt.AutoRestockForgeSwordsEnabled);
+    Equal(4, egypt.AutoRestockForgeSwordsTarget);
+});
+
 static void UniversalPresets()
 {
     foreach (int biome in new[] { 0, 1, 2, 3, 4, 99 })
@@ -199,7 +243,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(72, fields);
+        Equal(74, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -357,7 +401,7 @@ static void NumericSanitization()
         AutoRestockWorkersTarget = 200, AutoRestockArchersTarget = 1, AutoRestockNinjasTarget = 200,
         AutoRestockBerserkersTarget = 1, AutoRestockPeasantsTarget = 1, AutoRestockFarmersTarget = 200,
         AutoRestockCatapultBarrelsTarget = 1, AutoRestockFireTowerAmmoTarget = 200, AutoRestockMusketeersTarget = 200,
-        AutoRestockPapyrusScrollsTarget = 1
+        AutoRestockPapyrusScrollsTarget = 1, AutoRestockForgeSwordsTarget = 1
     };
     Snapshot(expected, WorldConfigPresets.SanitizeForBiome(raw, 5));
     raw.CrossbowRecruitmentRatio = 0.56f;
@@ -741,7 +785,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(72, properties.Length);
+    Equal(74, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);

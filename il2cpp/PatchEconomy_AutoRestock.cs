@@ -33,12 +33,13 @@ namespace KingdomEnhancedMod
         private const int RoleFireTowerAmmo = 7;    // 火塔罐（FireTower 上的 PayableComponent）
         private const int RoleMusketeer = 8;
         private const int RolePapyrusScroll = 9;
-        private const int RoleCount = 10;
+        private const int RoleForgeSword = 10;
+        private const int RoleCount = 11;
         private const int SideAny = -1, SideLeft = 0, SideRight = 1;
-        private const int NinjaRightLane = 10, BerserkerRightLane = 11, BarrelRightLane = 12, TowerRightLane = 13;
+        private const int NinjaRightLane = 11, BerserkerRightLane = 12, BarrelRightLane = 13, TowerRightLane = 14;
 
-        // The first ten slots retain the role index (left for sided roles).
-        private const int LaneCount = 14;
+        // The first RoleCount slots retain the role index (left for sided roles).
+        private const int LaneCount = 15;
         private static bool SidedRole(int role) => role == RoleNinja || role == RoleBerserker || AmmoRole(role);
         private static int LaneIndex(int role, int side) => side != SideRight ? role : role switch
         {
@@ -52,15 +53,15 @@ namespace KingdomEnhancedMod
         };
         private static int LaneSide(int lane) => lane >= RoleCount ? SideRight : SidedRole(lane) ? SideLeft : SideAny;
 
-        private static int TierLength(int tier) => tier == 1 ? 4 : tier == 2 ? 3 : 7;
+        private static int TierLength(int tier) => tier == 1 ? 4 : tier == 2 ? 3 : 8;
         private static int TierLane(int tier, int offset) => (tier, offset) switch
         {
             (1, 0) => RoleCatapultBarrel, (1, 1) => BarrelRightLane,
             (1, 2) => RoleFireTowerAmmo, (1, 3) => TowerRightLane,
             (2, 0) => RoleWorker, (2, 1) => RoleFarmer, (2, 2) => RolePapyrusScroll,
-            (3, 0) => RoleMusketeer, (3, 1) => RoleArcher,
-            (3, 2) => RoleNinja, (3, 3) => NinjaRightLane,
-            (3, 4) => RoleBerserker, (3, 5) => BerserkerRightLane,
+            (3, 0) => RoleForgeSword, (3, 1) => RoleMusketeer, (3, 2) => RoleArcher,
+            (3, 3) => RoleNinja, (3, 4) => NinjaRightLane,
+            (3, 5) => RoleBerserker, (3, 6) => BerserkerRightLane,
             _ => RolePeasant
         };
         private const int MaxOrders = 2;
@@ -81,7 +82,7 @@ namespace KingdomEnhancedMod
         private const int AutoRestockCostMultiplier = 2;
 
         private static readonly string[] RoleNames =
-            { "工人", "弓箭手", "忍者", "狂战士", "无业村民", "农夫", "投石车油桶", "火塔罐", "火枪手", "卷轴书" };
+            { "工人", "弓箭手", "忍者", "狂战士", "无业村民", "农夫", "投石车油桶", "火塔罐", "火枪手", "卷轴书", "大铁剑" };
 
         // Approach through FinalWait owns budget/incoming stock. Departing owns only
         // the assistant and shop slot: the debit already happened and is never retried.
@@ -348,9 +349,14 @@ namespace KingdomEnhancedMod
             return false;
         }
 
-        private static bool ShopRole(int role) => role <= RoleFarmer || role == RolePapyrusScroll;
+        private static bool ShopRole(int role) => role <= RoleFarmer || role == RolePapyrusScroll || role == RoleForgeSword;
 
-        private static int CountsRole(int role) => role == RolePapyrusScroll ? AutoRestockCounts.RolePapyrusScroll : role;
+        private static int CountsRole(int role) => role switch
+        {
+            RolePapyrusScroll => AutoRestockCounts.RolePapyrusScroll,
+            RoleForgeSword => AutoRestockCounts.RoleForgeSword,
+            _ => role
+        };
 
         private static bool AmmoRole(int role) => role == RoleCatapultBarrel || role == RoleFireTowerAmmo;
 
@@ -358,7 +364,7 @@ namespace KingdomEnhancedMod
         {
             for (int r = 0; r <= RoleFarmer; r++)
                 if (RoleEnabled(r)) return true;
-            return RoleEnabled(RolePapyrusScroll);
+            return RoleEnabled(RolePapyrusScroll) || RoleEnabled(RoleForgeSword);
         }
 
         private static bool AmmoRolesEnabled()
@@ -419,6 +425,7 @@ namespace KingdomEnhancedMod
                 case RoleFireTowerAmmo: return ModConfig.AutoRestockFireTowerAmmoEnabled.Value;
                 case RoleMusketeer: return ModConfig.AutoRestockMusketeersEnabled.Value;
                 case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsEnabled.Value && GreekBankScope.IsEgyptActive;
+                case RoleForgeSword: return ModConfig.AutoRestockForgeSwordsEnabled.Value;
                 default: return false;
             }
         }
@@ -441,6 +448,7 @@ namespace KingdomEnhancedMod
                     return (side == SideLeft ? ModConfig.AutoRestockFireTowerAmmoLeftTarget : ModConfig.AutoRestockFireTowerAmmoRightTarget).Value;
                 case RoleMusketeer: return ModConfig.AutoRestockMusketeersTarget.Value;
                 case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsTarget.Value;
+                case RoleForgeSword: return ModConfig.AutoRestockForgeSwordsTarget.Value;
                 default: return 0;
             }
         }
@@ -621,8 +629,13 @@ namespace KingdomEnhancedMod
             ? (side == SideAny ? SiegeAmmoCounts.Count(role) : SiegeAmmoCounts.Count(role, side))
             : Live(role, side) + Stock(role, side) + Incoming(role, side);
 
-        private static bool LaneBuilt(int role, int side) => side == SideAny
-            || (AmmoRole(role) ? SiegeAmmoCounts.HasSite(role, side) : AutoRestockCounts.HasShop(CountsRole(role), side));
+        private static bool LaneBuilt(int role, int side)
+        {
+            if (role == RoleForgeSword)
+                return AutoRestockCounts.HasShop(CountsRole(role), SideLeft) || AutoRestockCounts.HasShop(CountsRole(role), SideRight);
+            return side == SideAny
+                || (AmmoRole(role) ? SiegeAmmoCounts.HasSite(role, side) : AutoRestockCounts.HasShop(CountsRole(role), side));
+        }
 
         private static int SnapshotCoverage(int lane)
             => _roster[lane] + _stock[lane] + _incoming[lane] + _ammo[lane];
@@ -1432,18 +1445,18 @@ namespace KingdomEnhancedMod
                 else if (role == RoleMusketeer && !ModConfig.MusketeerEnabled.Value) { text = status = "请先开启火铳铺"; }
                 else if (role == RoleMusketeer && NetworkBigBoss.IsOnline) { text = status = "火枪补货仅单机可用"; }
                 else if (!RoleReady(role)) { text = status = role == RoleMusketeer ? "火枪人数或身份尚未确认" : "计数初始化中"; }
-                else if (side != SideAny && !_laneBuilt[lane])
+                else if (!_laneBuilt[lane])
                 {
                     text = status = _retiredSite[lane]
                         ? (side == SideLeft ? "左侧无前线火塔（仅剩旧内塔）" : "右侧无前线火塔（仅剩旧内塔）")
-                        : (side == SideLeft ? "左侧未建" : "右侧未建");
+                        : (side == SideAny ? "未建" : side == SideLeft ? "左侧未建" : "右侧未建");
                 }
                 else
                 {
                     string head;
                     if (role == RolePeasant)
                         head = "现有 " + _roster[lane] + " · 面包 " + _stock[lane] + " · 招募中 " + _incoming[lane] + " · 采购 " + reserved[lane];
-                    else if (role == RolePapyrusScroll)
+                    else if (role == RolePapyrusScroll || role == RoleForgeSword)
                         head = "货架 " + _stock[lane] + " · 采购 " + reserved[lane];
                     else if (ShopRole(role) || role == RoleMusketeer)
                         head = "现有 " + _roster[lane] + " · 待领 " + _stock[lane] + " · 采购 " + reserved[lane];
