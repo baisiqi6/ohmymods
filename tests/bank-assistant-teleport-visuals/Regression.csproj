@@ -14,5 +14,6 @@
     <Compile Include="../../il2cpp/PixelFxPlayer.cs" Link="Production/PixelFxPlayer.cs" />
     <EmbeddedResource Include="../../il2cpp/Assets/fx_teleport_goblin.png" LogicalName="KingdomEnhancedMod.fx_teleport_goblin.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/fx_teleport_assistant.png" LogicalName="KingdomEnhancedMod.fx_teleport_assistant.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/fx_teleport_banker*.png" LogicalName="KingdomEnhancedMod.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
