@@ -1026,6 +1026,7 @@ internal static class Program
         BreadTests.Run();
         PapyrusCountsTests.Run();
         MusketeerCountsTests.Run();
+        GuardSlotAndBerserkerTests.Run();
         Console.WriteLine($"TOTAL pass={Test.Pass} fail={Test.Fail} of {Test.Pass+Test.Fail}");
         return Test.Fail == 0 ? 0 : 1;
     }

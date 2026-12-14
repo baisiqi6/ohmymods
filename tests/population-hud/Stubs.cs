@@ -81,11 +81,18 @@ public class CountingRoster:IEnumerable<Character>
 public class Character:UnityEngine.Component {public Damageable _damageable;}
 public class Damageable:UnityEngine.Component {public bool isDead;}
 public class Worker:UnityEngine.Component{}
-public class Archer:UnityEngine.Component{public Knight _knight;public bool IsCrossbow;}
+public class GuardSlot:UnityEngine.Component{}
+public class Archer:UnityEngine.Component
+{
+ public Knight _knight;
+ public GuardSlot _guardSlot;
+ public bool IsCrossbow;
+ public bool inGuardSlot{get;set;}
+}
 public class Farmer:UnityEngine.Component{}
 public class Pikeman:UnityEngine.Component{}
 public class Ninja:UnityEngine.Component {public bool _isFisher;}
-public class Berserker:UnityEngine.Component{}
+public class Berserker:UnityEngine.Component{public bool isLeader;}
 public class Peasant:UnityEngine.Component{}
 public class Beggar:UnityEngine.Component{}
 public class Knight:UnityEngine.Component {public int Style=-1;public bool Resolved,ThrowStyle;public string tag="Knight";}
