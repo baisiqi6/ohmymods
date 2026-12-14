@@ -6,7 +6,7 @@ using KingdomEnhancedMod;
 using UnityEngine;
 using static Harness;
 
-static class Program
+static partial class Program
 {
     const BindingFlags PrivateStatic = BindingFlags.Static | BindingFlags.NonPublic;
     private static void TickAtlasVisuals(GameObject actor)
@@ -47,7 +47,10 @@ static class Program
         internal DroppableCurrency Claim(bool sweep = false)
         {
             var coin = F.AddCoin(sweep ? 9f : 8f);
-            True((bool)Invoke(sweep ? "TryClaimSweepCoin" : "TryAssign", Helper, coin), "native claim acquired");
+            bool assigned = sweep
+                ? (bool)Invoke("TryClaimSweepCoin", Helper, coin)
+                : (bool)Invoke("TryAssign", Helper, coin, false);
+            True(assigned, "native claim acquired");
             Eq((int)PickUpPolicy.OnlyClaimer, (int)coin.pickUpPolicy, "exclusive policy applied");
             return coin;
         }
@@ -420,7 +423,7 @@ static class Program
             e.Actor.transform.position = new Vector3(30f, 0.5f, 0.7f);   // 助手地面位（独特 Y/Z）
             var coin = e.F.AddCoin(8f);
             coin.transform.position = new Vector3(8f, 5.5f, 0f);          // 空中币：|dx|>6 → 瞬移触发
-            True((bool)Invoke("TryAssign", e.Helper, coin), "native claim acquired");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "native claim acquired");
             Eq(0.5f, e.Actor.transform.position.y, "actor keeps its ground Y (not the coin's flight Y)");
             Eq(0.7f, e.Actor.transform.position.z, "actor keeps its Z");
             True(Mathf.Abs(e.Actor.transform.position.x - 8f) <= 2.01f,
@@ -493,11 +496,11 @@ static class Program
         {
             var e = new Env(); var coin = e.F.AddCoin(8f);
             ModConfig.Enabled.Value = false;
-            False((bool)Invoke("TryAssign", e.Helper, coin), "target rejected while disabled");
+            False((bool)Invoke("TryAssign", e.Helper, coin, false), "target rejected while disabled");
             False((bool)Invoke("TryClaimSweepCoin", e.Helper, coin), "sweep rejected while disabled");
             ModConfig.Enabled.Value = true;
             coin.transform.Parent = Sim.NewLayer("other").transform;
-            False((bool)Invoke("TryAssign", e.Helper, coin), "old layer rejected");
+            False((bool)Invoke("TryAssign", e.Helper, coin, false), "old layer rejected");
             Eq(0, coin.ClaimCalls); Eq(0, PlayerPrefs.SetIntCalls);
         });
         Test("direct public binding cannot replace canonical banker", () =>
@@ -766,7 +769,7 @@ static class Program
             var coin = e.F.AddCoin(8f);
             Eq(0, CoinCourierTeleportFx.ActiveCount, "clean FX pool");
 
-            True((bool)Invoke("TryAssign", e.Helper, coin), "native claim acquired");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "native claim acquired");
             False(renderer.enabled, "assistant hidden during the teleport window");
             Eq(2, CoinCourierTeleportFx.ActiveCount, "departure and destination each play a strip");
             var effects = UnityEngine.Object.All.OfType<GameObject>()
@@ -804,7 +807,7 @@ static class Program
             var coin = e.F.AddCoin(8f);
             int fxBefore = CoinCourierTeleportFx.ActiveCount;
 
-            True((bool)Invoke("TryAssign", e.Helper, coin), "native claim acquired online");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "native claim acquired online");
             Eq(fxBefore, CoinCourierTeleportFx.ActiveCount, "zero FX online");
             True(renderer.enabled, "never hidden online");
             False(BankAssistantTeleportVisuals.IsWaiting(0), "no delay online");
@@ -827,7 +830,7 @@ static class Program
             var renderer = e.Actor.AddComponent<SpriteRenderer>();
             e.Actor.transform.position = new Vector3(20f, 0.5f, 0f);
             var coin = e.F.AddCoin(8f);
-            True((bool)Invoke("TryAssign", e.Helper, coin), "first jump");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "first jump");
             False(renderer.enabled, "hidden after the first jump");
             Eq(2, CoinCourierTeleportFx.ActiveCount, "one strip pair");
 
@@ -869,7 +872,7 @@ static class Program
             var renderer = e.Actor.AddComponent<SpriteRenderer>();
             e.Actor.transform.position = new Vector3(20f, 0.5f, 0f);
             var coin = e.F.AddCoin(8f);
-            True((bool)Invoke("TryAssign", e.Helper, coin), "claim acquired with an approach teleport");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "claim acquired with an approach teleport");
             True(BankAssistantTeleportVisuals.IsWaiting(0), "hidden window active");
 
             int rpc = coin.PolicyRpcCalls;
@@ -890,7 +893,7 @@ static class Program
             var renderer = e.Actor.AddComponent<SpriteRenderer>();
             e.Actor.transform.position = new Vector3(20f, 0.5f, 0f);
             var coin = e.F.AddCoin(8f);
-            True((bool)Invoke("TryAssign", e.Helper, coin), "jump");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "jump");
             False(renderer.enabled, "hidden");
             Eq(2, CoinCourierTeleportFx.ActiveCount, "strips alive");
 
@@ -907,7 +910,7 @@ static class Program
             var renderer = e.Actor.AddComponent<SpriteRenderer>();
             e.Actor.transform.position = new Vector3(20f, 0.5f, 0f);
             var coin = e.F.AddCoin(8f);
-            True((bool)Invoke("TryAssign", e.Helper, coin), "jump");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "jump");
             False(renderer.enabled, "hidden");
 
             ModConfig.Enabled.Value = false;
@@ -942,7 +945,7 @@ static class Program
             var renderer = e.Actor.AddComponent<SpriteRenderer>();
             e.Actor.transform.position = new Vector3(20f, 0.5f, 0f);
             var coin = e.F.AddCoin(8f);
-            True((bool)Invoke("TryAssign", e.Helper, coin), "jump");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "jump");
             Advance(0.13f);
             CoordinatorUpdate(e.C);
             True(renderer.enabled, "revealed");
@@ -962,7 +965,7 @@ static class Program
             var coin = e.F.AddCoin(8f);
             coin.transform.position = new Vector3(8f, 5.5f, 0f);   // 空中币：approach=(6,0.5,0.7)
 
-            True((bool)Invoke("TryAssign", e.Helper, coin), "native claim acquired");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "native claim acquired");
             True(renderer.enabled, "no hide without a real jump");
             False(BankAssistantTeleportVisuals.IsWaiting(0), "no wait");
             Eq(0, CoinCourierTeleportFx.ActiveCount, "zero Begin");
@@ -976,7 +979,7 @@ static class Program
             ModConfig.CoinCourierEnabled.Value = false;
             e.Actor.transform.position = new Vector3(20f, 0.5f, 0f);
             var coin = e.F.AddCoin(8f);
-            True((bool)Invoke("TryAssign", e.Helper, coin), "jump");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "jump");
 
             Eq(2, CoinCourierTeleportFx.ActiveCount, "strips created with the courier switch off");
             CoinCourierTeleportFx.TickForFrame(0.1f, 700001);
@@ -1022,7 +1025,7 @@ static class Program
             var renderer = e.Actor.AddComponent<SpriteRenderer>();
             e.Actor.transform.position = new Vector3(20f, 0.5f, 0f);
             var coin = e.F.AddCoin(8f);
-            True((bool)Invoke("TryAssign", e.Helper, coin), "jump");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "jump");
             False(renderer.enabled, "hidden");
 
             Time.timeScale = 0f;
@@ -1407,28 +1410,27 @@ static class Program
             True(RoundOwnerOf(1) == monarch, "it is the same monarch's next round");
             True(RoundKindOf(0) == BankAssistantCoinOriginKind.None, "the finished slot never resumes the trip");
         });
-        Test("farm backlog keeps parallel helpers beside a player round", () =>
+        Test("two independent farms run parallel helpers beside a player round", () =>
         {
             var e = new PoolEnv();
             var monarch = e.F.AddPlayer(-2f);
             BankAssistantCoinOrigin.MarkKnownPlayer(e.F.AddCoin(6f), monarch);
-            for (int i = 0; i < 9; i++)
-                BankAssistantCoinOrigin.MarkDropFarm(e.F.AddCoin(9f + i * 0.1f));
+            var farmA = NewFarmland(e.F, NewFarmhouse(e.F));
+            var farmB = NewFarmland(e.F, NewFarmhouse(e.F));
+            var coinA = DropFarmCoin(e.F, farmA, 9f);
+            var coinB = DropFarmCoin(e.F, farmB, 12f);
 
             ScanTick(e.C, 0.61f);
             ScanTick(e.C, 3.1f);
 
-            int farm = 0;
-            int known = 0;
-            for (int i = 0; i < 4; i++)
-            {
-                if (RoundKindOf(i) == BankAssistantCoinOriginKind.Farm) farm++;
-                if (RoundKindOf(i) == BankAssistantCoinOriginKind.KnownPlayer) known++;
-            }
-            Eq(2, farm, "9 farm coins keep the 1 + backlog/8 parallel farm helpers");
-            Eq(1, known, "the player round stays a single owner");
+            True(RoundKindOf(0) == BankAssistantCoinOriginKind.KnownPlayer && RoundOwnerOf(0) == monarch,
+                "the player round stays a single owner");
+            AssertFarmRound(1, FarmKeyOf(coinA), coinA);
+            AssertFarmRound(2, FarmKeyOf(coinB), coinB);
+            True(FarmRoundKeyOf(1) != FarmRoundKeyOf(2), "each collector owns a different farmhouse");
             Eq(3, ActiveCount(), "farm and player work never serialize onto one helper");
         });
+        TestFarmLeases();
         Test("policy RPC peek consumes nothing and only a proven header marks a known origin", () =>
         {
             var e = new Env();
@@ -1497,7 +1499,7 @@ static class Program
             ScanTick(e.C, 0.61f);   // 旧观察（未成熟）建立
             int coinId = coin.gameObject.GetInstanceID();
             True(ObservedContains(coinId), "the pre-reset life was observed");
-            True((bool)Invoke("TryAssign", e.Helper, coin), "claimed under the known round");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "claimed under the known round");
             Eq(1, coin.ClaimCalls, "native claim acquired");
             ActivateCollector(0);
 
@@ -1888,7 +1890,7 @@ static class Program
             var monarch = e.F.AddPlayer(-2f);
             var coin = e.F.AddCoin(6f);
             BankAssistantCoinOrigin.MarkKnownPlayer(coin, monarch);
-            True((bool)Invoke("TryAssign", e.Helper, coin), "claimed before the load restore");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "claimed before the load restore");
             ActivateCollector(0);
             Advance(0.6f);
             ScanTick(e.C, 0.01f);   // 观察成立但位移极小：本轮不拾取
@@ -1976,7 +1978,7 @@ static class Program
             var monarch = e.F.AddPlayer(-2f);
             var coin = e.F.AddCoin(6f);
             BankAssistantCoinOrigin.MarkKnownPlayer(coin, monarch);
-            True((bool)Invoke("TryAssign", e.Helper, coin), "claimed");
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "claimed");
             coin.FailPolicyRpc = 1;
 
             BankAssistantCoordinator.OnCoinLifecycleReset(coin);

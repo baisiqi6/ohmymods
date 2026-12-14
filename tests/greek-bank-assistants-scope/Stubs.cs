@@ -1327,7 +1327,12 @@ public class PositionSync : Behaviour
     public void Update() { }
 }
 
-public class Farmland : Behaviour { }
+public class Farmhouse : Behaviour { }
+
+public class Farmland : Behaviour
+{
+    public Farmhouse farmhouse { get; set; }
+}
 public class Persistent : Behaviour { }
 
 public static class NetworkBigBoss

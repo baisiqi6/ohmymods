@@ -29,13 +29,102 @@ internal enum BankAssistantCoinOriginKind : byte
     Farm = 3
 }
 
+internal readonly struct BankAssistantFarmKey : IEquatable<BankAssistantFarmKey>
+{
+    internal readonly int InstanceId;
+    internal readonly IntPtr Pointer;
+    internal static readonly BankAssistantFarmKey None = default;
+    internal static readonly BankAssistantFarmKey UnknownFarm = new(int.MinValue, IntPtr.Zero);
+
+    internal BankAssistantFarmKey(int instanceId, IntPtr pointer)
+    {
+        InstanceId = instanceId;
+        Pointer = pointer;
+    }
+
+    internal bool IsValid => InstanceId != 0 || Pointer != IntPtr.Zero;
+
+    internal static BankAssistantFarmKey FromGameObject(GameObject go)
+    {
+        try
+        {
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(go)) return None;
+#else
+            if (go == null) return None;
+#endif
+            return new BankAssistantFarmKey(go.GetInstanceID(), go.Pointer);
+        }
+        catch (Exception) { return None; }
+    }
+
+    public bool Equals(BankAssistantFarmKey other)
+        => InstanceId == other.InstanceId && Pointer == other.Pointer;
+
+    public override bool Equals(object obj) => obj is BankAssistantFarmKey other && Equals(other);
+    public override int GetHashCode() => unchecked((InstanceId * 397) ^ Pointer.GetHashCode());
+    public static bool operator ==(BankAssistantFarmKey left, BankAssistantFarmKey right) => left.Equals(right);
+    public static bool operator !=(BankAssistantFarmKey left, BankAssistantFarmKey right) => !left.Equals(right);
+}
+
+internal static class BankAssistantFarmLeasePolicy
+{
+    internal static BankAssistantFarmKey ResolveFarmKey(bool hasHouse, int houseInstanceId, IntPtr housePointer,
+        bool hasFarmland, int farmlandInstanceId, IntPtr farmlandPointer)
+    {
+        var house = new BankAssistantFarmKey(houseInstanceId, housePointer);
+        if (hasHouse && house.IsValid) return house;
+        var farmland = new BankAssistantFarmKey(farmlandInstanceId, farmlandPointer);
+        return hasFarmland && farmland.IsValid ? farmland : BankAssistantFarmKey.UnknownFarm;
+    }
+
+    internal static bool IsFarmOwnedByOther(BankAssistantFarmKey farmKey,
+        ReadOnlySpan<BankAssistantCoinOriginKind> slotKinds, ReadOnlySpan<BankAssistantFarmKey> slotFarms, int selfSlot)
+    {
+        if (!farmKey.IsValid) return false;
+        int slotCount = Math.Min(slotKinds.Length, slotFarms.Length);
+        for (int i = 0; i < slotCount; i++)
+        {
+            if (i != selfSlot && slotKinds[i] == BankAssistantCoinOriginKind.Farm && slotFarms[i] == farmKey)
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool CanClaimFarmCoin(BankAssistantCoinOriginKind selfKind, BankAssistantFarmKey selfFarm,
+        BankAssistantFarmKey coinFarm, bool ownedByOther, bool allowSwitch)
+    {
+        if (!coinFarm.IsValid) return false;
+        if (selfKind == BankAssistantCoinOriginKind.None) return !ownedByOther;
+        if (selfKind != BankAssistantCoinOriginKind.Farm) return false;
+        if (!selfFarm.IsValid) return !ownedByOther;
+        return allowSwitch ? coinFarm != selfFarm && !ownedByOther : coinFarm == selfFarm;
+    }
+
+    internal static void SelectDispatchFarms(ReadOnlySpan<BankAssistantFarmKey> candidateCoinFarms,
+        ReadOnlySpan<BankAssistantCoinOriginKind> slotKinds, ReadOnlySpan<BankAssistantFarmKey> slotFarms,
+        int freeSlots, List<BankAssistantFarmKey> output)
+    {
+        output.Clear();
+        for (int i = 0; i < candidateCoinFarms.Length && output.Count < freeSlots; i++)
+        {
+            BankAssistantFarmKey farmKey = candidateCoinFarms[i];
+            if (!farmKey.IsValid || output.Contains(farmKey) || IsFarmOwnedByOther(farmKey, slotKinds, slotFarms, -1))
+                continue;
+            output.Add(farmKey);
+        }
+    }
+}
+
 internal static class BankAssistantCoinOrigin
 {
     private sealed class Entry
     {
         internal GameObject Coin;
+        internal DroppableCurrency Currency;
         internal BankAssistantCoinOriginKind Kind;
         internal Player Player;
+        internal BankAssistantFarmKey FarmKey;
         internal long Generation;
     }
 
@@ -67,11 +156,18 @@ internal static class BankAssistantCoinOrigin
 
     /// <summary>真 Drop7 农田投掷事件。</summary>
     internal static void MarkDropFarm(DroppableCurrency coin)
+        => MarkDropFarm(coin, BankAssistantFarmKey.UnknownFarm);
+
+    internal static void MarkDropFarm(DroppableCurrency coin, GameObject farmOwner)
+        => MarkDropFarm(coin, BankAssistantFarmKey.FromGameObject(farmOwner));
+
+    internal static void MarkDropFarm(DroppableCurrency coin, BankAssistantFarmKey farmKey)
     {
         if (coin == null || coin.gameObject == null) return;
         try
         {
-            Mark(coin, BankAssistantCoinOriginKind.Farm, null, newDrop: true);
+            if (!farmKey.IsValid) farmKey = BankAssistantFarmKey.UnknownFarm;
+            Mark(coin, BankAssistantCoinOriginKind.Farm, null, newDrop: true, farmKey: farmKey);
         }
         catch (Exception) { }
     }
@@ -97,7 +193,9 @@ internal static class BankAssistantCoinOrigin
             entry.Generation = ++_nextGeneration;
             entry.Kind = BankAssistantCoinOriginKind.None;
             entry.Player = null;
+            entry.FarmKey = BankAssistantFarmKey.None;
             entry.Coin = coin.gameObject;
+            entry.Currency = null;
         }
         catch (Exception) { }
     }
@@ -127,6 +225,7 @@ internal static class BankAssistantCoinOrigin
             // 同一 life 的重新分类：不换代数（否则重复 policy 包会反复重置成熟时间）。
             entry.Kind = BankAssistantCoinOriginKind.UnknownPlayer;
             entry.Player = null;
+            entry.FarmKey = BankAssistantFarmKey.None;
         }
         catch (Exception) { }
     }
@@ -136,8 +235,13 @@ internal static class BankAssistantCoinOrigin
     /// 已销毁时返回 UnknownPlayer 并给出 null：具体身份不可证，资格边界不变。
     /// </summary>
     internal static BankAssistantCoinOriginKind KindOf(DroppableCurrency coin, out Player player)
+        => KindOf(coin, out player, out _);
+
+    internal static BankAssistantCoinOriginKind KindOf(DroppableCurrency coin, out Player player,
+        out BankAssistantFarmKey farmKey)
     {
         player = null;
+        farmKey = BankAssistantFarmKey.None;
         Entry entry = Find(coin);
         if (entry == null) return BankAssistantCoinOriginKind.None;
         if (entry.Kind == BankAssistantCoinOriginKind.KnownPlayer)
@@ -147,7 +251,45 @@ internal static class BankAssistantCoinOrigin
             player = owner;
             return BankAssistantCoinOriginKind.KnownPlayer;
         }
+        farmKey = entry.FarmKey;
         return entry.Kind;
+    }
+
+    internal static bool TryGetFarmKey(DroppableCurrency coin, out BankAssistantFarmKey farmKey)
+        => KindOf(coin, out _, out farmKey) == BankAssistantCoinOriginKind.Farm;
+
+    internal static bool HasLiveCoinInFarm(BankAssistantFarmKey farmKey)
+    {
+        if (!farmKey.IsValid || Entries.Count == 0) return false;
+        foreach (Entry entry in Entries.Values)
+        {
+            if (entry.Kind != BankAssistantCoinOriginKind.Farm || entry.FarmKey != farmKey) continue;
+            DroppableCurrency coin = entry.Currency;
+#if IL2CPP
+            if (!Il2CppFastRead.IsLive(coin) || Il2CppFastRead.ComponentGameObjectPtr(coin) == IntPtr.Zero
+                || !Il2CppFastRead.BehaviourActiveAndEnabled(coin)) continue;
+#else
+            if (coin == null || coin.gameObject == null || !coin.isActiveAndEnabled) continue;
+#endif
+            if (coin.pickedUp || coin.IsFake() || coin.CurrencyType != CurrencyType.Coins) continue;
+
+            try
+            {
+                if (!GreekBankScope.IsInCurrentLayer(coin)) continue;
+#if IL2CPP
+                float x = Il2CppFastRead.ComponentPosition(coin).x;
+#else
+                float x = coin.transform.position.x;
+#endif
+#if MONO
+                if (float.IsFinite(x)) return true;
+#else
+                if (MainBankerFixedDomain.IsFinite(x)) return true;
+#endif
+            }
+            catch (Exception) { }
+        }
+        return false;
     }
 
     /// <summary>当前 life 代数；无记录为 0。消费者用它检测同实例的新 life。</summary>
@@ -169,11 +311,11 @@ internal static class BankAssistantCoinOrigin
     }
 
     private static void Mark(DroppableCurrency coin, BankAssistantCoinOriginKind kind, Player player,
-        bool newDrop)
+        bool newDrop, BankAssistantFarmKey farmKey = default)
     {
         Entry entry = GetOrCreate(coin);
         if (entry == null) return;
-        if (newDrop || entry.Kind != kind || !SamePlayer(entry.Player, player))
+        if (newDrop || entry.Kind != kind || !SamePlayer(entry.Player, player) || entry.FarmKey != farmKey)
         {
             // 真投掷事件或来源变化才换代数；重复同来源 policy 包保持原代数，
             // 因此不会刷新已观察币的成熟时间。
@@ -181,7 +323,9 @@ internal static class BankAssistantCoinOrigin
         }
         entry.Kind = kind;
         entry.Player = player;
+        entry.FarmKey = kind == BankAssistantCoinOriginKind.Farm ? farmKey : BankAssistantFarmKey.None;
         entry.Coin = coin.gameObject;
+        entry.Currency = coin;
     }
 
     private static Entry GetOrCreate(DroppableCurrency coin)
