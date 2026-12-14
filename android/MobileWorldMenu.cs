@@ -21,6 +21,7 @@ internal static class MobileWorldMenu
     private static readonly Action ToggleRoleScale = ModConfig.ToggleRoleScale;
     private static readonly Action ToggleWallEngineer = ModConfig.ToggleWallEngineer;
     private static readonly Action ToggleCrossWorldMounts = ModConfig.ToggleCrossWorldMounts;
+    private static readonly Action ToggleZhugeKongming = ModConfig.ToggleZhugeKongming;
 
     internal static void Draw(MobileModPanel panel, float width, float scale)
     {
@@ -51,5 +52,8 @@ internal static class MobileWorldMenu
             "希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加。", ToggleCrossWorldMounts,
             blocked: WorldConfigProfiles.IsGreeceOnlyBlocked, blockedBadge: MobileModPanel.GreeceOnlyBadge);
 #endif
+        panel.Toggle("诸葛亮 · 木牛流马", ModConfig.ZhugeKongmingEnabled.Value,
+            "所有原版世界（单机 · 挑战除外）：非主岛草庐三顾茅庐解锁诸葛亮、木牛专田、流马辎重与借东风。关闭仅停用功能，已解锁保留。",
+            ToggleZhugeKongming);
     }
 }

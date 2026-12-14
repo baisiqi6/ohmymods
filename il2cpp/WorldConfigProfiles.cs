@@ -89,6 +89,7 @@ internal struct WorldConfigSnapshot
     public int AutoRestockCatapultBarrelsRightTarget { get; set; }
     public int AutoRestockFireTowerAmmoLeftTarget { get; set; }
     public int AutoRestockFireTowerAmmoRightTarget { get; set; }
+    public bool ZhugeKongmingEnabled { get; set; }
 }
 
 internal static class WorldConfigPresets
@@ -145,7 +146,8 @@ internal static class WorldConfigPresets
             AutoRestockCatapultBarrelsLeftTarget = 15,
             AutoRestockCatapultBarrelsRightTarget = 15,
             AutoRestockFireTowerAmmoLeftTarget = 15,
-            AutoRestockFireTowerAmmoRightTarget = 15
+            AutoRestockFireTowerAmmoRightTarget = 15,
+            ZhugeKongmingEnabled = true
         };
 
         switch (biomeIndex)
@@ -890,6 +892,7 @@ internal static partial class WorldConfigProfiles
         AutoRestockCatapultBarrelsRightTarget = ModConfig.AutoRestockCatapultBarrelsRightTarget.Value,
         AutoRestockFireTowerAmmoLeftTarget = ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value,
         AutoRestockFireTowerAmmoRightTarget = ModConfig.AutoRestockFireTowerAmmoRightTarget.Value,
+        ZhugeKongmingEnabled = ModConfig.ZhugeKongmingEnabled.Value,
     };
 
 #if BIE
@@ -980,6 +983,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.AutoRestockCatapultBarrelsRightTarget.Value = profile.AutoRestockCatapultBarrelsRightTarget;
             ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value = profile.AutoRestockFireTowerAmmoLeftTarget;
             ModConfig.AutoRestockFireTowerAmmoRightTarget.Value = profile.AutoRestockFireTowerAmmoRightTarget;
+            ModConfig.ZhugeKongmingEnabled.Value = profile.ZhugeKongmingEnabled;
             try { Wallet.InfiniteMoney = false; }
             catch (Exception) { /* Wallet may not be ready during early world loading. */ }
 #if ANDROID

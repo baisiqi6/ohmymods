@@ -151,9 +151,9 @@ internal static class ProfessionPreferenceChecks
             .Where(field => field.FieldType.IsGenericType
                 && field.FieldType.GetGenericTypeDefinition() == typeof(MelonPreferences_Entry<>))
             .ToDictionary(field => field.Name);
-        Checks.Check(fields.Count == 88, "eighty-eight real loader entries, no persisted session Enabled");
-        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 88
-            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 88,
+        Checks.Check(fields.Count == 89, "eighty-nine real loader entries, no persisted session Enabled");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 89
+            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 89,
             "Initialize creates each real entry exactly once in the existing category");
         Checks.Check(!fields.ContainsKey("InfiniteMoney")
             && !MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/InfiniteMoney ", StringComparison.Ordinal)),
@@ -245,6 +245,8 @@ internal static class ProfessionPreferenceChecks
             "Hermes headwear loads the saved percentage within 0..100, or defaults to 30");
         Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/CrossWorldMountsEnabled default=False")
             && !Config.CrossWorldMountsEnabled.Value, "cross-world mounts declares a loader entry that defaults OFF");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/ZhugeKongmingEnabled default=True")
+            && Config.ZhugeKongmingEnabled.Value, "Zhuge Kongming declares a loader entry that defaults ON");
 
         int saves = MelonPreferencesStub.SaveCalls;
         var before = fields.ToDictionary(pair => pair.Key, pair => Value(pair.Value));
@@ -253,7 +255,7 @@ internal static class ProfessionPreferenceChecks
         Config.SetHermesHeadwearCallback(() => extraCallbacks++);
         Config.Initialize();
         Config.SetHermesHeadwearCallback(null);
-        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 88
+        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 89
             && MelonPreferencesStub.SaveCalls == saves && MelonLogger.MessageCalls == messages,
             "repeat Initialize neither recreates entries, saves, logs, nor invokes callbacks");
         foreach (var entry in fields)
@@ -265,6 +267,13 @@ internal static class ProfessionPreferenceChecks
         const string log = "ANDROID_WORLD_CROSS_WORLD_MOUNTS enabled=";
         CheckWrite(Config.ToggleCrossWorldMounts, Config.CrossWorldMountsEnabled, true, log + "True");
         CheckWrite(Config.ToggleCrossWorldMounts, Config.CrossWorldMountsEnabled, false, log + "False");
+    }
+
+    internal static void RunZhugeKongmingActions()
+    {
+        const string log = "ANDROID_WORLD_ZHUGE_KONGMING enabled=";
+        CheckWrite(Config.ToggleZhugeKongming, Config.ZhugeKongmingEnabled, false, log + "False");
+        CheckWrite(Config.ToggleZhugeKongming, Config.ZhugeKongmingEnabled, true, log + "True");
     }
 
     internal static void RunHermesHeadwearActions()

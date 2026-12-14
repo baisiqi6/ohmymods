@@ -1,0 +1,347 @@
+using KingdomEnhancedMod;
+
+var tests = new (string Name, Action Body)[]
+{
+    ("Live/Staged isolation and campaign reindexing", LiveAndStaged),
+    ("Cross-island and mismatched capture rejection", SaveScope),
+    ("Corrupt prefs preservation", CorruptPrefs),
+    ("Cottage and altar placement exclusions", Placement),
+    ("Three visits, gem payment and refund rules", ThreeVisits),
+    ("Cottage, exit-door and altar frames", VisitAndAltarFrames),
+    ("Kongming rest cadence, dispatch wave and chant", ActorCadence),
+    ("Blood moon midnight and reload deduplication", BloodMoon),
+    ("Prayer payment, authority and 12-hour cooldown", Prayer),
+    ("Dipper sequence, 60-second wind and 2-second fade", Dipper),
+    ("Fire extension direction and collider width", FireGeometry),
+    ("Generated fire pointer, spatial key and FIFO", FireMarks),
+    ("Approved PNG atlases match ZhugeAtlasContract dimensions", AtlasDimensions),
+};
+foreach (var test in tests)
+{
+    test.Body();
+    Console.WriteLine("PASS " + test.Name);
+}
+Console.WriteLine($"All {tests.Length} Zhuge tests passed.");
+
+static void Check(bool condition, string message)
+{
+    if (!condition) throw new InvalidOperationException(message);
+}
+
+static void Near(double expected, double actual, string message)
+    => Check(Math.Abs(actual - expected) < 0.0001d, message + $" (expected {expected}, got {actual})");
+
+static ZhugeSaveScene Scene(int land, int game = 11, int world = 12, int layer = 13)
+    => new(new IntPtr(game), new IntPtr(world), new IntPtr(layer), land);
+
+static void LiveAndStaged()
+{
+    var prefs = new ZhugePersistenceState(false, null);
+    var a = prefs.BindInitialCampaign(0, 2);
+    var b = prefs.BindInitialCampaign(1, 2);
+    var island = new IntPtr(14);
+    a.Live.CottageLand = 2;
+    a.Live.CottageX = 51.25f;
+    a.Live.Visits = 1;
+    b.Live.Visits = 3;
+
+    Check(!prefs.TrySerializeStaged(new[] { a, b }, out _), "Live data created the prefs key");
+    Check(a.TryStage(Scene(2), Scene(2), 2, island, island), "matching island did not stage");
+    a.Live.Visits = 2;
+    a.Live.CottageX = 65f;
+    Check(prefs.TrySerializeStaged(new[] { a, b }, out var json), "staged data did not serialize");
+    var loaded = new ZhugePersistenceState(true, json);
+    var record = loaded.BindInitialCampaign(0, 2).Live;
+    Check(record.Visits == 1 && record.CottageLand == 2, "staged progress changed with Live");
+    Near(51.25f, record.CottageX.Value, "staged cottage position");
+    Check(loaded.BindInitialCampaign(1, 2).Live.Visits == 0, "another campaign's Live leaked into prefs");
+    Check(loaded.BindInitialCampaign(0, 5).Live.Visits == 0, "a different biome inherited progress");
+
+    Check(loaded.TrySerializeStaged(new[] { b, a }, out var reindexed), "campaign reindex did not serialize");
+    var reordered = new ZhugePersistenceState(true, reindexed);
+    Check(reordered.BindInitialCampaign(0, 2).Live.Visits == 0
+        && reordered.BindInitialCampaign(1, 2).Live.Visits == 1, "staged record did not follow native slot order");
+    Check(loaded.TrySerializeStaged(new[] { b }, out var deleted), "last deletion should clear an existing key");
+    Check(new ZhugePersistenceState(true, deleted).BindInitialCampaign(0, 2).Live.Visits == 0, "deleted data survived");
+}
+
+static void SaveScope()
+{
+    var state = new ZhugeCampaignState(0, 2);
+    state.Live.Visits = 1;
+    var island = new IntPtr(14);
+    Check(!state.TryStage(Scene(1), Scene(1), 2, island, island), "departure scene staged under destination land");
+    Check(!state.TryStage(Scene(1), Scene(2), 1, island, island), "land changed during capture");
+    Check(!state.TryStage(Scene(1), Scene(1, game: 99), 1, island, island), "game changed during capture");
+    Check(!state.TryStage(Scene(1), Scene(1, world: 99), 1, island, island), "world changed during capture");
+    Check(!state.TryStage(Scene(1), Scene(1, layer: 99), 1, island, island), "layer changed during capture");
+    Check(!state.TryStage(Scene(1), Scene(1), 1, island, new IntPtr(15)), "foreign island marker accepted");
+    Check(state.CopyStaged(0) == null, "an invalid marker staged Live");
+    Check(state.TryStage(Scene(1), Scene(1), 1, island, island), "explicit departure land did not stage");
+}
+
+static void CorruptPrefs()
+{
+    foreach (string json in new[]
+    {
+        null, "", "{broken", "null", "{}", """{"Version":2,"Campaigns":[]}""",
+        """{"Version":1,"Campaigns":[{"Slot":0,"BiomeIndex":2,"Visits":4}]}""",
+        """{"Version":1,"Campaigns":[{"Slot":0,"BiomeIndex":2},{"Slot":0,"BiomeIndex":2}]}""",
+        """{"Version":1,"Campaigns":[{"Slot":0,"BiomeIndex":2,"LastPrayerReign":1,"LastPrayerAbsHours":12}]}""",
+    })
+    {
+        var prefs = new ZhugePersistenceState(true, json);
+        Check(prefs.IsCorrupt && prefs.BindInitialCampaign(0, 2) == null, "invalid prefs yielded playable state");
+        Check(!prefs.TrySerializeStaged(Array.Empty<ZhugeCampaignState>(), out var replacement) && replacement == null,
+            "invalid prefs would be overwritten");
+    }
+}
+
+static void Placement()
+{
+    var landmarks = new[]
+    {
+        new ZhugePlacementRange(12, 16), new ZhugePlacementRange(-16, -11),
+        new ZhugePlacementRange(18, 20), new ZhugePlacementRange(-28, -20),
+    };
+    static bool NativeExclusion(float x, float halfWidth) => MathF.Abs(x - 22f) < 2f + halfWidth;
+    Check(!ZhugeCottagePlacementPlanner.TryPlaceCottage(0, false, 0, -60, 60, landmarks, NativeExclusion, out _),
+        "placed an initial cottage on the main island");
+    Check(ZhugeCottagePlacementPlanner.TryPlaceCottage(1, false, 0, -60, 60, landmarks, NativeExclusion, out var x),
+        "could not find a cottage site");
+    const float halfCottage = ZhugeAtlasContract.CottageCellWidth / ZhugeAtlasContract.PixelsPerUnit / 2;
+    Check(landmarks.All(o => x + halfCottage <= o.MinX || x - halfCottage >= o.MaxX)
+        && !NativeExclusion(x, halfCottage), "cottage overlapped a landmark or native exclusion");
+    Check(!ZhugeCottagePlacementPlanner.TryPlaceAltar(0, false, 0, -15, 15, 3, -6, 6, null, NativeExclusion, out _),
+        "placed an altar while locked");
+    foreach (int land in new[] { 0, 2 })
+    {
+        Check(ZhugeCottagePlacementPlanner.TryPlaceAltar(land, true, 0, -15, 15, 3, -6, 6, null, NativeExclusion, out x),
+            "could not deploy the unlocked altar");
+        Check(new[] { -3f, 3f, -6f, 6f }.All(shop => MathF.Abs(shop - x) >= 2.5f), "altar crowded a shop");
+    }
+}
+
+static void ThreeVisits()
+{
+    var record = new ZhugeCampaignRecord();
+    var receipt = new ZhugeThreeVisitsReceipt();
+    const long payer = 10;
+    Check(receipt.TryArm(record, payer, true), "first gem could not arm");
+    Check(receipt.Consume(record, payer + 1, true, 1, true) == ZhugeVisitPayment.CancelAndRefund,
+        "a completion from another payer was not refunded");
+    Check(receipt.Consume(record, payer, false, 1, true) == ZhugeVisitPayment.Ignored, "partial payment advanced visits");
+    Check(receipt.Cancel(payer) == ZhugeVisitPayment.CancelAndRefund && record.Visits == 0, "cancel did not refund");
+    Check(receipt.Cancel(payer) == ZhugeVisitPayment.Ignored, "cancel refunded twice");
+    receipt.Reset();
+
+    Check(receipt.TryArm(record, payer, true), "could not rearm after cancellation");
+    Check(receipt.Consume(record, payer, true, 2, true) == ZhugeVisitPayment.CancelAndRefund, "wrong gem amount accepted");
+    receipt.Reset();
+    Check(receipt.TryArm(record, payer, true), "could not arm before world changed");
+    Check(receipt.Consume(new ZhugeCampaignRecord(), payer, true, 1, true) == ZhugeVisitPayment.CancelAndRefund,
+        "stale campaign receipt consumed payment");
+    receipt.Reset();
+
+    for (int i = 1; i <= 3; i++)
+    {
+        Check(receipt.TryArm(record, payer, true) && !receipt.TryArm(record, payer + 1, true), "receipt armed twice");
+        var result = receipt.Consume(record, payer, true, ZhugeThreeVisitsReceipt.Price, true);
+        Check(result == (i == 3 ? ZhugeVisitPayment.Unlocked : ZhugeVisitPayment.VisitAccepted)
+            && record.Visits == i, "one gem did not advance exactly one visit");
+        Check(receipt.Consume(record, payer, true, 1, true) == ZhugeVisitPayment.Ignored
+            && receipt.Cancel(payer) == ZhugeVisitPayment.Ignored, "accepted gem counted or refunded twice");
+        receipt.Reset();
+    }
+    Check(record.Unlocked && !receipt.TryArm(record, payer, true), "unlocked cottage still charged gems");
+}
+
+static void VisitAndAltarFrames()
+{
+    Check(ZhugeCottageAnimation.CottageFrame(0) == 0 && ZhugeCottageAnimation.CottageFrame(1) == 1
+        && ZhugeCottageAnimation.CottageFrame(2) == 2, "single visits used the wrong door frame");
+    Check(ZhugeCottageAnimation.CottageFrame(3, 0.11f) == 3 && ZhugeCottageAnimation.CottageFrame(3, 0.13f) == 4
+        && ZhugeCottageAnimation.CottageFrame(3, 0.22f) == 5 && ZhugeCottageAnimation.CottageFrame(3, 0.31f) == 6
+        && ZhugeCottageAnimation.CottageFrame(3, 0.45f) == 6 && ZhugeCottageAnimation.CottageFrame(3, 0.47f) == 7
+        && ZhugeCottageAnimation.CottageFrame(3) == 7, "door transition or loaded open state incorrect");
+    float start = ZhugeCottageAnimation.ExitStartSeconds;
+    for (int i = 0; i < 4; i++)
+        Check(ZhugeCottageAnimation.ExitDoorFrame(start + (i + 0.5f) * ZhugeCottageAnimation.ExitStepSeconds) == 28 + i,
+            "exit door frame " + i);
+    Check(ZhugeCottageAnimation.ExitDoorFrame(0.29f) == -1
+        && ZhugeCottageAnimation.ExitDoorFrame(ZhugeCottageAnimation.ExitEndSeconds) == -1, "exit timing");
+    Check(MathF.Abs(ZhugeAtlasContract.CottageDoorOffsetX - 0.4375f) < 1e-6f, "cottage exit x offset");
+    Check(ZhugeStargazeAltar.Frame(false, false, false, 0) == 0
+        && ZhugeStargazeAltar.Frame(true, false, false, 0) == 1
+        && ZhugeStargazeAltar.Frame(true, false, false, 0.5f) == 2
+        && ZhugeStargazeAltar.Frame(true, false, false, 0.95f) == 3
+        && ZhugeStargazeAltar.Frame(false, true, true, 0) == 4
+        && ZhugeStargazeAltar.Frame(false, false, true, 0) == 5, "altar frame table mismatch");
+    for (int i = 0; i < 8; i++)
+        Check(ZhugeEastWindFx.Frame((i + 0.5f) * ZhugeEastWindFx.FrameSeconds) == i, "wind FX frame " + i);
+}
+
+static void ActorCadence()
+{
+    var actor = new ZhugeKongmingActorState(5, 17);
+    int idleFrames = 0, restFrames = 0;
+    var activities = new HashSet<ZhugeKongmingAction>();
+    for (int i = 0; i < 36_000; i++)
+    {
+        var before = actor.Action;
+        if (before == ZhugeKongmingAction.Idle)
+        {
+            idleFrames++;
+            restFrames++;
+        }
+        actor.Tick(1f / 60f, false);
+        if (before == ZhugeKongmingAction.Idle && actor.Action != before)
+        {
+            Check(restFrames >= 299 && restFrames <= 721, "idle interval fell outside 5–12 seconds");
+            restFrames = 0;
+        }
+        activities.Add(actor.Action);
+    }
+    double idleFraction = idleFrames / 36000d;
+    Check(idleFraction >= 0.70 && idleFraction <= 0.80, "idle fraction outside art direction");
+    Check(activities.SetEquals(new[] { ZhugeKongmingAction.Idle, ZhugeKongmingAction.Fan,
+        ZhugeKongmingAction.Stroll, ZhugeKongmingAction.Stargaze }), "ambient action missing");
+
+    actor.Tick(0.01f, false, actor.X + 2.51f);
+    Check(actor.Action != ZhugeKongmingAction.DispatchWave, "waved outside the dispatch range");
+    actor.Tick(0.01f, false, actor.X - 2.5f);
+    Check(actor.Action == ZhugeKongmingAction.DispatchWave && !actor.FacingRight, "nearby Liuma did not get a wave");
+    actor.Tick(2f, false);
+    actor.Tick(0.01f, false, actor.X + 1f);
+    Check(actor.Action != ZhugeKongmingAction.DispatchWave, "waved again before dispatch cooldown");
+    actor.Tick(12f, false);
+    actor.Tick(0.01f, false, actor.X + 1f);
+    Check(actor.Action == ZhugeKongmingAction.DispatchWave && actor.FacingRight, "second passage did not get a wave");
+    actor.Tick(0.01f, true, actor.X);
+    Check(actor.Action == ZhugeKongmingAction.EastWindChant && actor.Frame >= 20 && actor.Frame <= 23,
+        "active East Wind did not take precedence");
+}
+
+static ZhugeWorldTimeSnapshot World(int day, float hour, float dt = 0f, bool red = false, bool night = false,
+    bool online = false, bool authority = true, bool saving = false, bool challenge = false, int biome = 2,
+    float dayStart = 6f)
+    => new(true, true, saving, online, authority, challenge, 2, biome, !night, night, red, false,
+        hour, dayStart, 18f, day, 0, -100, 100, 0, 0, dt);
+
+static void BloodMoon()
+{
+    var record = new ZhugeCampaignRecord { Visits = 3 };
+    var wind = new ZhugeEastWindPolicy();
+    Check(!wind.Tick(record, 3, World(8, 17f, red: true)), "blood moon started before night");
+    Check(wind.Tick(record, 3, World(8, 23.99f, red: true, night: true)), "blood moon did not trigger");
+    Check(record.LastBloodMoonAutoReign == 3 && record.LastBloodMoonAutoDay == 8, "blood moon was not recorded");
+    Check(!wind.Tick(record, 3, World(9, 0f, 66f, red: true, night: true)), "same episode retriggered after midnight");
+    Check(!wind.Tick(record, 3, World(9, 18f, red: true, night: true)), "continuous red moon cleared its latch");
+    var reloaded = new ZhugeEastWindPolicy();
+    Check(!reloaded.Tick(record.Copy(), 3, World(9, 0f, red: true, night: true)), "reload retriggered the same night");
+    Check(!reloaded.Tick(record, 3, World(9, 8f)), "daylight triggered wind");
+    Check(reloaded.Tick(record, 3, World(9, 22f, red: true, night: true)), "the next episode was not allowed");
+}
+
+static void Prayer()
+{
+    foreach (int biome in new[] { 0, 6 })
+    {
+        var record = new ZhugeCampaignRecord { Visits = 3 };
+        var wind = new ZhugeEastWindPolicy();
+        Check(!wind.TryPray(record, 1, World(9, 20f, online: true, biome: biome), 10), "online prayer accepted");
+        Check(!wind.TryPray(record, 1, World(9, 20f, authority: false, biome: biome), 10), "non-authority prayer accepted");
+        Check(!wind.TryPray(record, 1, World(9, 20f, challenge: true, biome: biome), 10), "challenge prayer accepted");
+        Check(!wind.TryPray(record, 1, World(9, 20f, saving: true, biome: biome), 10), "save-time prayer accepted");
+        Check(!wind.TryPray(record, 1, World(9, 20f, biome: biome), 9) && record.LastPrayerAbsHours == null,
+            "partial payment started a cooldown");
+        Check(wind.TryPray(record, 1, World(9, 20f, biome: biome), 10), "valid prayer did not invoke");
+        Check(!wind.CanPray(record, 1, World(10, 8f, biome: biome)), "second prayer accepted during invocation");
+        wind.Tick(record, 1, World(10, 8f, ZhugeEastWindPolicy.InvocationSeconds, biome: biome));
+        Check(wind.EastWindActive && !wind.CanPray(record, 1, World(10, 8f, biome: biome)),
+            "second prayer accepted during active wind");
+        wind.Tick(record, 1, World(10, 8f, 66f, biome: biome));
+        Check(!new ZhugeEastWindPolicy().CanPray(record.Copy(), 1, World(10, 7.999f, biome: biome)),
+            "reloading bypassed cross-midnight cooldown");
+        Check(wind.CanPray(record, 1, World(10, 8f, biome: biome, dayStart: biome == 6 ? 5f : 6f)),
+            "12-hour boundary remained blocked");
+        Check(wind.CanPray(record, 2, World(0, 8f, biome: biome)), "prior reign locked the new reign");
+    }
+}
+
+static void Dipper()
+{
+    var record = new ZhugeCampaignRecord { Visits = 3 };
+    var wind = new ZhugeEastWindPolicy();
+    Check(wind.TryPray(record, 0, World(2, 12f), 10), "failed to start star reveal");
+    for (int i = 0; i < 7; i++)
+    {
+        Check(wind.Invoking && !wind.EastWindActive && wind.DipperFrame == i, "wrong star reveal order at " + i);
+        if (i < 6) wind.Tick(record, 0, World(2, 12f, 0.48f));
+    }
+    Near(0.65, wind.DipperAlpha(0f), "daylight alpha floor");
+    Near(0.92, wind.DipperAlpha(1f), "night alpha");
+    wind.Tick(record, 0, World(2, 12f, 0.321f));
+    Check(wind.EastWindActive && wind.DipperFrame == 7, "connected stars did not start the wind");
+    wind.Tick(record, 0, World(2, 12f, 59.98f));
+    Check(wind.EastWindActive, "wind ended before 60 seconds");
+    wind.Tick(record, 0, World(2, 12f, 1.019f));
+    Check(!wind.EastWindActive && wind.ShowDipper, "stars did not enter fade");
+    Near(0.46, wind.DipperAlpha(1f), "half-fade alpha");
+    wind.Tick(record, 0, World(2, 12f, 1.01f));
+    Check(!wind.ShowDipper, "stars did not finish fading");
+}
+
+static void FireGeometry()
+{
+    Check(ZhugeFireExtension.TryPlan(-7f, 5.5f, 0f, out var dir, out var x) && dir == -1, "left fire went inward");
+    Near(-12.5, x, "wide collider was clipped or misplaced");
+    Check(ZhugeFireExtension.TryPlan(10f, 0.25f, 10f, out dir, out x) && dir == 1, "campfire tie goes right");
+    Near(10.25, x, "narrow collider was widened");
+    Check(!ZhugeFireExtension.TryPlan(2f, float.NaN, 0f, out _, out _)
+        && !ZhugeFireExtension.TryPlan(2f, 0f, 0f, out _, out _), "invalid collider generated fire");
+    Near(0.30, ZhugeFireExtension.DelaySeconds, "delay");
+    Check(ZhugeFireExtension.QueueCapacity == 32, "fire queue cap");
+}
+
+static void FireMarks()
+{
+    var marks = new ZhugeGeneratedFireMarks();
+    var pointer = new IntPtr(11);
+    Check(!marks.Contains(pointer, 2.001f, 1, 30), "fresh fire was already marked");
+    marks.Add(pointer, 2.001f, 1, 30);
+    Check(marks.Contains(pointer, 2.2f, 1, 30), "same-frame pointer not recognized");
+    Check(marks.Contains(IntPtr.Zero, 2.006f, 1, 30), "micro-cell fallback missed");
+    Check(!marks.Contains(pointer, 2.001f, 1, 31), "stale mark suppressed a recycled pool object");
+    for (int i = 0; i < ZhugeGeneratedFireMarks.Capacity; i++) marks.Add(new IntPtr(1000 + i), i + 25, 1, 30);
+    Check(!marks.Contains(pointer, 2.001f, 1, 30), "old mark was not evicted at capacity");
+    Check(marks.Contains(new IntPtr(1255), 0, 1, 30), "newest mark was discarded");
+}
+
+static void AtlasDimensions()
+    => CheckAtlases();
+
+static void CheckAtlases([System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "")
+{
+    var assetsDir = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../../il2cpp/Assets"));
+    var expected = new (string File, int Width, int Height)[]
+    {
+        (ZhugeAtlasContract.CottageFile, ZhugeAtlasContract.CottageCols * ZhugeAtlasContract.CottageCellWidth, ZhugeAtlasContract.CottageRows * ZhugeAtlasContract.CottageCellHeight),
+        (ZhugeAtlasContract.AltarFile, ZhugeAtlasContract.AltarCols * ZhugeAtlasContract.AltarCellWidth, ZhugeAtlasContract.AltarRows * ZhugeAtlasContract.AltarCellHeight),
+        (ZhugeAtlasContract.KongmingFile, ZhugeAtlasContract.KongmingCols * ZhugeAtlasContract.KongmingCellWidth, ZhugeAtlasContract.KongmingRows * ZhugeAtlasContract.KongmingCellHeight),
+        (ZhugeAtlasContract.LiumaFile, ZhugeAtlasContract.LiumaCols * ZhugeAtlasContract.LiumaCellWidth, ZhugeAtlasContract.LiumaRows * ZhugeAtlasContract.LiumaCellHeight),
+        (ZhugeAtlasContract.MuNiuFile, ZhugeAtlasContract.MuNiuCols * ZhugeAtlasContract.MuNiuCellWidth, ZhugeAtlasContract.MuNiuRows * ZhugeAtlasContract.MuNiuCellHeight),
+        (ZhugeAtlasContract.BigDipperFile, ZhugeAtlasContract.BigDipperCols * ZhugeAtlasContract.BigDipperCellWidth, ZhugeAtlasContract.BigDipperRows * ZhugeAtlasContract.BigDipperCellHeight),
+        (ZhugeAtlasContract.EastWindFxFile, ZhugeAtlasContract.EastWindFxCols * ZhugeAtlasContract.EastWindFxCellWidth, ZhugeAtlasContract.EastWindFxRows * ZhugeAtlasContract.EastWindFxCellHeight),
+    };
+    ReadOnlySpan<byte> signature = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };
+    foreach (var (file, width, height) in expected)
+    {
+        byte[] bytes = File.ReadAllBytes(Path.Combine(assetsDir, file));
+        Check(bytes.Length >= 24 && bytes.AsSpan(0, 8).SequenceEqual(signature), file + " missing PNG signature");
+        int actualWidth = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16, 4));
+        int actualHeight = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20, 4));
+        Check(actualWidth == width && actualHeight == height,
+            $"{file} size mismatch: expected {width}x{height}, got {actualWidth}x{actualHeight}");
+    }
+}
