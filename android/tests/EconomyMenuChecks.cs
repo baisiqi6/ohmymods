@@ -16,7 +16,7 @@ namespace OhMyMods.AndroidProbe.Tests
         internal static bool TargetsSeeded => seeded;
         internal static int ExpectedGemChestBonus => seeded ? 10 : 4;
         internal static bool ExpectedAutoTax => !seeded;
-        private static readonly int[] Loaded = { 0, 201, 17, -8, 199, 200, 50, 1, 42, int.MaxValue };
+        private static readonly int[] Loaded = { 0, 201, 17, -8, 199, 200, 50, 1, 11, 42, int.MaxValue };
         private static readonly (int Role, string Title, string Key,
             Func<MelonPreferences_Entry<bool>> Enabled, Func<MelonPreferences_Entry<int>> Target)[] Rows =
         {
@@ -28,6 +28,7 @@ namespace OhMyMods.AndroidProbe.Tests
             (4, "无业村民 · 面包", "Peasants", () => Config.AutoRestockPeasantsEnabled, () => Config.AutoRestockPeasantsTarget),
             (5, "农民 · 镰刀", "Farmers", () => Config.AutoRestockFarmersEnabled, () => Config.AutoRestockFarmersTarget),
             (9, "埃及卷轴 · 书铺", "PapyrusScrolls", () => Config.AutoRestockPapyrusScrollsEnabled, () => Config.AutoRestockPapyrusScrollsTarget),
+            (10, "铁匠铺 · 大铁剑", "ForgeSwords", () => Config.AutoRestockForgeSwordsEnabled, () => Config.AutoRestockForgeSwordsTarget),
             (6, "投石车 · 火药桶", "CatapultBarrels", () => Config.AutoRestockCatapultBarrelsEnabled, () => Config.AutoRestockCatapultBarrelsTarget),
             (7, "希腊火焰塔 · 弹药", "FireTowerAmmo", () => Config.AutoRestockFireTowerAmmoEnabled, () => Config.AutoRestockFireTowerAmmoTarget)
         };
@@ -59,13 +60,14 @@ namespace OhMyMods.AndroidProbe.Tests
             for (int i = 0; i < Rows.Length; i++)
             {
                 var row = Rows[i];
-                Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + row.Key + "Enabled default=False"),
+                bool enabledByDefault = row.Role == 10;
+                Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + row.Key + "Enabled default=" + enabledByDefault),
                     "real economy boolean PC key/default: " + row.Key);
-                int defaultTarget = row.Role == 9 ? 4 : 15;
-                int maxTarget = row.Role == 9 ? 10 : 200;
+                int defaultTarget = row.Role is 9 or 10 ? 4 : 15;
+                int maxTarget = row.Role is 9 or 10 ? 10 : 200;
                 Checks.Check(MelonPreferencesStub.CreatedEntries.Contains(Category + "/" + row.Key + "Target default=" + defaultTarget),
                     "real economy integer PC key/default: " + row.Key);
-                Checks.Check(row.Enabled().Value == (seeded && i % 2 == 0), "economy loaded boolean: " + row.Key);
+                Checks.Check(row.Enabled().Value == (seeded ? i % 2 == 0 : enabledByDefault), "economy loaded boolean: " + row.Key);
                 bool sided = SidedTargets(row.Role).Length != 0;
                 int expected = seeded ? (sided ? Loaded[i] : Math.Clamp(Loaded[i], 1, maxTarget)) : defaultTarget;
                 Checks.Check(row.Target().Value == expected, "economy default or loaded value: " + row.Key);
@@ -81,8 +83,8 @@ namespace OhMyMods.AndroidProbe.Tests
             int saves = MelonPreferencesStub.SaveCalls, messages = MelonLogger.MessageCalls;
             KingdomEnhancedMod.PatchEconomy_AutoRestock.Reads.Clear();
             MobileEconomyMenu.Draw(panel, 560f, 1f);
-            Checks.Check(panel.Rows.Count == 26, "gem chest bonus and auto tax precede ten restock toggles and fourteen targets");
-            if (panel.Rows.Count != 26) return;
+            Checks.Check(panel.Rows.Count == 28, "gem chest bonus and auto tax precede eleven restock toggles and fifteen targets");
+            if (panel.Rows.Count != 28) return;
             Checks.Check(before.SequenceEqual(Snapshot()) && MelonPreferencesStub.SaveCalls == saves
                 && MelonLogger.MessageCalls == messages, "drawing the economy page neither normalizes nor saves/logs values");
             var expectedSummaryReads = Rows.SelectMany(row => SidedTargets(row.Role).Length == 0
@@ -95,7 +97,13 @@ namespace OhMyMods.AndroidProbe.Tests
             foreach (var expected in Rows)
             {
                 var toggle = panel.Rows[index++];
-                string unit = expected.Role == 9 ? "本" : expected.Role == 6 || expected.Role == 7 ? "份" : "人";
+                string unit = expected.Role switch
+                {
+                    9 => "本",
+                    10 => "把",
+                    6 or 7 => "份",
+                    _ => "人"
+                };
                 Checks.Check(toggle.Kind == "toggle" && toggle.Title == expected.Title + "自动补货"
                     && toggle.BoolValue == expected.Enabled().Value, "economy toggle title and order: " + expected.Key);
                 string summary = "双倍金库付款 · summary:" + expected.Role;
@@ -145,9 +153,9 @@ namespace OhMyMods.AndroidProbe.Tests
                     (title + "左目标（份）", true, "仅希腊可用"),
                     (title + "右目标（份）", true, "仅希腊可用")
                 }), "outside Greece, the fire tower switch and both targets are blocked with the Greece badge");
-            Checks.Check(restricted.Rows.Count == 26 && restricted.Rows
+            Checks.Check(restricted.Rows.Count == 28 && restricted.Rows
                 .Where(row => !row.Title.StartsWith(title, StringComparison.Ordinal)).All(row => !row.Blocked),
-                "the other nine restock roles and both economy options stay available");
+                "the other ten restock roles and both economy options stay available");
 
             var available = new MobileModPanel();
             MobileEconomyMenu.Draw(available, 560f, 1f);
@@ -198,8 +206,8 @@ namespace OhMyMods.AndroidProbe.Tests
             int min = side < 0 ? 1 : 0;
             string sideLabel = side < 0 ? "" : side == 0 ? " side=left" : " side=right";
             string receipt = "ANDROID_ECONOMY_AUTORESTOCK role=" + role + sideLabel + " target=";
-            int initial = role == 9 ? 4 : 37;
-            int max = role == 9 ? 10 : 200;
+            int initial = role is 9 or 10 ? 4 : 37;
+            int max = role is 9 or 10 ? 10 : 200;
             entry().Value = initial;
             CheckAction(row.Increment, entry, initial + 1, 1, title + " plus");
             Checks.Check(MelonLogger.LastMessage == receipt + (initial + 1), "quantity plus logs role and target: " + title);

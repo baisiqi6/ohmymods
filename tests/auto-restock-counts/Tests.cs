@@ -44,6 +44,7 @@ internal sealed class Env
         ModConfig.Enabled = ConfigEntry<bool>.On(true);
         Mask(true, true, true, true);
         ModConfig.AutoRestockPapyrusScrollsEnabled = ConfigEntry<bool>.On(false);
+        ModConfig.AutoRestockForgeSwordsEnabled = ConfigEntry<bool>.On(false);
     }
 
     public void Mask(bool w, bool a, bool n, bool b, bool p = false, bool f = false)
@@ -1025,6 +1026,7 @@ internal static class Program
         Additional.Run();
         BreadTests.Run();
         PapyrusCountsTests.Run();
+        ForgeCountsTests.Run();
         MusketeerCountsTests.Run();
         GuardSlotAndBerserkerTests.Run();
         Console.WriteLine($"TOTAL pass={Test.Pass} fail={Test.Fail} of {Test.Pass+Test.Fail}");

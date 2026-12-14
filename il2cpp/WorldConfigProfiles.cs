@@ -69,6 +69,7 @@ internal struct WorldConfigSnapshot
     public bool AutoRestockFireTowerAmmoEnabled { get; set; }
     public bool AutoRestockMusketeersEnabled { get; set; }
     public bool AutoRestockPapyrusScrollsEnabled { get; set; }
+    public bool AutoRestockForgeSwordsEnabled { get; set; }
     public int AutoRestockWorkersTarget { get; set; }
     public int AutoRestockArchersTarget { get; set; }
     public int AutoRestockNinjasTarget { get; set; }
@@ -79,6 +80,7 @@ internal struct WorldConfigSnapshot
     public int AutoRestockFireTowerAmmoTarget { get; set; }
     public int AutoRestockMusketeersTarget { get; set; }
     public int AutoRestockPapyrusScrollsTarget { get; set; }
+    public int AutoRestockForgeSwordsTarget { get; set; }
     public int AutoRestockNinjasLeftTarget { get; set; }
     public int AutoRestockNinjasRightTarget { get; set; }
     public int AutoRestockBerserkersLeftTarget { get; set; }
@@ -134,6 +136,8 @@ internal static class WorldConfigPresets
             AutoRestockMusketeersTarget = 15,
             AutoRestockPapyrusScrollsEnabled = false,
             AutoRestockPapyrusScrollsTarget = 4,
+            AutoRestockForgeSwordsEnabled = true,
+            AutoRestockForgeSwordsTarget = 4,
             AutoRestockNinjasLeftTarget = 15,
             AutoRestockNinjasRightTarget = 15,
             AutoRestockBerserkersLeftTarget = 15,
@@ -236,6 +240,7 @@ internal static class WorldConfigPresets
         raw.AutoRestockFireTowerAmmoTarget = Math.Clamp(raw.AutoRestockFireTowerAmmoTarget, 1, 200);
         raw.AutoRestockMusketeersTarget = Math.Clamp(raw.AutoRestockMusketeersTarget, 1, 200);
         raw.AutoRestockPapyrusScrollsTarget = Math.Clamp(raw.AutoRestockPapyrusScrollsTarget, 1, 10);
+        raw.AutoRestockForgeSwordsTarget = Math.Clamp(raw.AutoRestockForgeSwordsTarget, 1, 10);
         raw.AutoRestockNinjasLeftTarget = Math.Clamp(raw.AutoRestockNinjasLeftTarget, 0, 200);
         raw.AutoRestockNinjasRightTarget = Math.Clamp(raw.AutoRestockNinjasRightTarget, 0, 200);
         raw.AutoRestockBerserkersLeftTarget = Math.Clamp(raw.AutoRestockBerserkersLeftTarget, 0, 200);
@@ -865,6 +870,7 @@ internal static partial class WorldConfigProfiles
         AutoRestockFireTowerAmmoEnabled = ModConfig.AutoRestockFireTowerAmmoEnabled.Value,
         AutoRestockMusketeersEnabled = ModConfig.AutoRestockMusketeersEnabled.Value,
         AutoRestockPapyrusScrollsEnabled = ModConfig.AutoRestockPapyrusScrollsEnabled.Value,
+        AutoRestockForgeSwordsEnabled = ModConfig.AutoRestockForgeSwordsEnabled.Value,
         AutoRestockWorkersTarget = ModConfig.AutoRestockWorkersTarget.Value,
         AutoRestockArchersTarget = ModConfig.AutoRestockArchersTarget.Value,
         AutoRestockNinjasTarget = ModConfig.AutoRestockNinjasTarget.Value,
@@ -875,6 +881,7 @@ internal static partial class WorldConfigProfiles
         AutoRestockFireTowerAmmoTarget = ModConfig.AutoRestockFireTowerAmmoTarget.Value,
         AutoRestockMusketeersTarget = ModConfig.AutoRestockMusketeersTarget.Value,
         AutoRestockPapyrusScrollsTarget = ModConfig.AutoRestockPapyrusScrollsTarget.Value,
+        AutoRestockForgeSwordsTarget = ModConfig.AutoRestockForgeSwordsTarget.Value,
         AutoRestockNinjasLeftTarget = ModConfig.AutoRestockNinjasLeftTarget.Value,
         AutoRestockNinjasRightTarget = ModConfig.AutoRestockNinjasRightTarget.Value,
         AutoRestockBerserkersLeftTarget = ModConfig.AutoRestockBerserkersLeftTarget.Value,
@@ -953,6 +960,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.AutoRestockFireTowerAmmoEnabled.Value = profile.AutoRestockFireTowerAmmoEnabled;
             ModConfig.AutoRestockMusketeersEnabled.Value = profile.AutoRestockMusketeersEnabled;
             ModConfig.AutoRestockPapyrusScrollsEnabled.Value = profile.AutoRestockPapyrusScrollsEnabled;
+            ModConfig.AutoRestockForgeSwordsEnabled.Value = profile.AutoRestockForgeSwordsEnabled;
             ModConfig.AutoRestockWorkersTarget.Value = profile.AutoRestockWorkersTarget;
             ModConfig.AutoRestockArchersTarget.Value = profile.AutoRestockArchersTarget;
             ModConfig.AutoRestockNinjasTarget.Value = profile.AutoRestockNinjasTarget;
@@ -963,6 +971,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.AutoRestockFireTowerAmmoTarget.Value = profile.AutoRestockFireTowerAmmoTarget;
             ModConfig.AutoRestockMusketeersTarget.Value = profile.AutoRestockMusketeersTarget;
             ModConfig.AutoRestockPapyrusScrollsTarget.Value = profile.AutoRestockPapyrusScrollsTarget;
+            ModConfig.AutoRestockForgeSwordsTarget.Value = profile.AutoRestockForgeSwordsTarget;
             ModConfig.AutoRestockNinjasLeftTarget.Value = profile.AutoRestockNinjasLeftTarget;
             ModConfig.AutoRestockNinjasRightTarget.Value = profile.AutoRestockNinjasRightTarget;
             ModConfig.AutoRestockBerserkersLeftTarget.Value = profile.AutoRestockBerserkersLeftTarget;

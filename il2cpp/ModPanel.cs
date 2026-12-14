@@ -523,7 +523,7 @@ public class ModPanel : MonoBehaviour
         CategoryWorld => 5,
         CategoryCombat => 3,
         CategoryArtefacts => 7,
-        CategoryAutoRestock => 10,
+        CategoryAutoRestock => 11,
         CategoryConvenience => 6,
         CategoryArchers => 3,
         CategoryKnights => 5, // 风格分配区按四张基础卡估算，另加诊断卡。
@@ -633,6 +633,8 @@ public class ModPanel : MonoBehaviour
                 RestockControl(ref y, width, "农民 · 镰刀", 5, ModConfig.AutoRestockFarmersEnabled, ModConfig.AutoRestockFarmersTarget);
                 RestockControl(ref y, width, "埃及卷轴 · 书铺", 9, ModConfig.AutoRestockPapyrusScrollsEnabled, ModConfig.AutoRestockPapyrusScrollsTarget,
                     blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge, minTarget: 1, maxTarget: 10, unitOverride: " 本");
+                RestockControl(ref y, width, "铁匠铺 · 大铁剑", 10, ModConfig.AutoRestockForgeSwordsEnabled, ModConfig.AutoRestockForgeSwordsTarget,
+                    minTarget: 1, maxTarget: 10, unitOverride: " 把");
                 SidedRestockControl(ref y, width, "投石车 · 火药桶", 6, ModConfig.AutoRestockCatapultBarrelsEnabled,
                     ModConfig.AutoRestockCatapultBarrelsLeftTarget, ModConfig.AutoRestockCatapultBarrelsRightTarget);
                 SidedRestockControl(ref y, width, "希腊火焰塔 · 弹药", 7, ModConfig.AutoRestockFireTowerAmmoEnabled,

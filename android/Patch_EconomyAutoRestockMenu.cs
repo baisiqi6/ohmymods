@@ -10,7 +10,9 @@ internal static class MobileEconomyMenu
     private const int MinTarget = 1;
     private const int MaxTarget = 200;
     private const int RolePapyrusScroll = 9;
+    private const int RoleForgeSword = 10;
     private const int MaxPapyrusScrollTarget = 10;
+    private const int MaxForgeSwordTarget = 10;
     private const string HelpPrefix = "双倍金库付款 · ";
     private static readonly Action GemChestBonusDecrement = static () => ChangeGemChestBonus(-1);
     private static readonly Action GemChestBonusIncrement = static () => ChangeGemChestBonus(1);
@@ -63,6 +65,7 @@ internal static class MobileEconomyMenu
         new Row(4, "无业村民 · 面包", "人"),
         new Row(5, "农民 · 镰刀", "人"),
         new Row(RolePapyrusScroll, "埃及卷轴 · 书铺", "本"),
+        new Row(RoleForgeSword, "铁匠铺 · 大铁剑", "把"),
         new Row(6, "投石车 · 火药桶", "份", sided: true),
         new Row(7, "希腊火焰塔 · 弹药", "份", sided: true),
     };
@@ -110,6 +113,7 @@ internal static class MobileEconomyMenu
             case 4: return ModConfig.AutoRestockPeasantsEnabled;
             case 5: return ModConfig.AutoRestockFarmersEnabled;
             case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsEnabled;
+            case RoleForgeSword: return ModConfig.AutoRestockForgeSwordsEnabled;
             case 6: return ModConfig.AutoRestockCatapultBarrelsEnabled;
             case 7: return ModConfig.AutoRestockFireTowerAmmoEnabled;
             default: throw new ArgumentOutOfRangeException(nameof(role), role, "unknown auto-restock role");
@@ -128,6 +132,7 @@ internal static class MobileEconomyMenu
             case 4: return ModConfig.AutoRestockPeasantsTarget;
             case 5: return ModConfig.AutoRestockFarmersTarget;
             case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsTarget;
+            case RoleForgeSword: return ModConfig.AutoRestockForgeSwordsTarget;
             case 6: return side == Left ? ModConfig.AutoRestockCatapultBarrelsLeftTarget : ModConfig.AutoRestockCatapultBarrelsRightTarget;
             case 7: return side == Left ? ModConfig.AutoRestockFireTowerAmmoLeftTarget : ModConfig.AutoRestockFireTowerAmmoRightTarget;
             default: throw new ArgumentOutOfRangeException(nameof(role), role, "unknown auto-restock role");
@@ -170,7 +175,12 @@ internal static class MobileEconomyMenu
     {
         MelonPreferences_Entry<int> entry = TargetEntry(role, side);
         int current = entry.Value;
-        int max = role == RolePapyrusScroll ? MaxPapyrusScrollTarget : MaxTarget;
+        int max = role switch
+        {
+            RolePapyrusScroll => MaxPapyrusScrollTarget,
+            RoleForgeSword => MaxForgeSwordTarget,
+            _ => MaxTarget
+        };
         int value = Math.Clamp(current + step, side == Island ? MinTarget : 0, max);
         if (value == current) return;
         entry.Value = value;

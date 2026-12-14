@@ -34,7 +34,8 @@ internal static class AutoRestockCounts
     private const int RolePeasant = 4;
     private const int RoleFarmer = 5;
     internal const int RolePapyrusScroll = 6;
-    private const int RoleCount = 7;
+    internal const int RoleForgeSword = 7;
+    private const int RoleCount = 8;
 
     private static bool _shopArtisanTagUnsupported, _papyrusScrollTagUnsupported;
     private const int SideLeft = 0, SideRight = 1;
@@ -356,6 +357,7 @@ internal static class AutoRestockCounts
         if (On(ModConfig.AutoRestockPeasantsEnabled)) mask |= 1 << RolePeasant;
         if (On(ModConfig.AutoRestockFarmersEnabled)) mask |= 1 << RoleFarmer;
         if (On(ModConfig.AutoRestockPapyrusScrollsEnabled)) mask |= 1 << RolePapyrusScroll;
+        if (On(ModConfig.AutoRestockForgeSwordsEnabled)) mask |= 1 << RoleForgeSword;
         return mask;
     }
 
@@ -1040,6 +1042,7 @@ internal static class AutoRestockCounts
             GameObject go = shop.gameObject;
             if (go.CompareTag("ShopScythe")) return RoleFarmer;
             if (go.GetComponent<Baker>() != null) return RolePeasant;
+            if (go.CompareTag("ShopForge")) return RoleForgeSword;
             if (TryCompareOptionalTag(go, "ShopArtisan", ref _shopArtisanTagUnsupported)
                 || TryCompareOptionalTag(prefab.gameObject, "PapyrusScroll", ref _papyrusScrollTagUnsupported))
                 return RolePapyrusScroll;

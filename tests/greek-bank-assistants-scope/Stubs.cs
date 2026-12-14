@@ -1433,6 +1433,8 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<int> AutoRestockMusketeersTarget = new() { Value = 15 };
         public static ConfigEntry<bool> AutoRestockPapyrusScrollsEnabled = new();
         public static ConfigEntry<int> AutoRestockPapyrusScrollsTarget = new() { Value = 4 };
+        public static ConfigEntry<bool> AutoRestockForgeSwordsEnabled = new() { Value = false };
+        public static ConfigEntry<int> AutoRestockForgeSwordsTarget = new() { Value = 4 };
         public static ConfigEntry<int> AutoRestockNinjasLeftTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockNinjasRightTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockBerserkersLeftTarget = new() { Value = 15 };
@@ -1461,6 +1463,7 @@ namespace KingdomEnhancedMod
     internal static class AutoRestockCounts
     {
         internal const int RolePapyrusScroll = 6;
+        internal const int RoleForgeSword = 7;
         private static readonly int[] Live = new int[5];
         private static readonly int[] Stock = new int[5];
         private static readonly List<PayableShop> ShopsCache = new List<PayableShop>();

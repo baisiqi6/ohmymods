@@ -428,6 +428,8 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<int> AutoRestockMusketeersTarget = new() { Value = 15 };
         public static ConfigEntry<bool> AutoRestockPapyrusScrollsEnabled = new();
         public static ConfigEntry<int> AutoRestockPapyrusScrollsTarget = new() { Value = 4 };
+        public static ConfigEntry<bool> AutoRestockForgeSwordsEnabled = new() { Value = false };
+        public static ConfigEntry<int> AutoRestockForgeSwordsTarget = new() { Value = 4 };
         public static ConfigEntry<int> AutoRestockNinjasLeftTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockNinjasRightTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockBerserkersLeftTarget = new() { Value = 15 };
@@ -460,6 +462,8 @@ namespace KingdomEnhancedMod
             MusketeerEnabled.Value = false; AutoRestockMusketeersEnabled.Value = false; AutoRestockMusketeersTarget.Value = 15;
             AutoRestockPapyrusScrollsEnabled.Value = false;
             AutoRestockPapyrusScrollsTarget.Value = 4;
+            AutoRestockForgeSwordsEnabled.Value = false;
+            AutoRestockForgeSwordsTarget.Value = 4;
             AutoRestockWorkersEnabled = new ConfigEntry<bool>();
             AutoRestockArchersEnabled = new ConfigEntry<bool>();
             AutoRestockNinjasEnabled = new ConfigEntry<bool>();
@@ -493,10 +497,11 @@ namespace KingdomEnhancedMod
     internal static class AutoRestockCounts
     {
         internal const int RolePapyrusScroll = 6;
-        internal static readonly string[] Tags = { "Hammer", "Bow", "Katana", "BerserkerTool", "Bread", "Scythe", "PapyrusScroll" };
-        internal static readonly int[] Live = new int[RolePapyrusScroll + 1];
-        internal static readonly int[] Stock = new int[RolePapyrusScroll + 1];
-        internal static readonly int[] Incoming = new int[RolePapyrusScroll + 1];
+        internal const int RoleForgeSword = 7;
+        internal static readonly string[] Tags = { "Hammer", "Bow", "Katana", "BerserkerTool", "Bread", "Scythe", "PapyrusScroll", "Untagged" };
+        internal static readonly int[] Live = new int[Tags.Length];
+        internal static readonly int[] Stock = new int[Tags.Length];
+        internal static readonly int[] Incoming = new int[Tags.Length];
         internal static bool RefreshResult = true;
         internal static long _version;
         internal static readonly List<PayableShop> _shops = new();
@@ -507,7 +512,7 @@ namespace KingdomEnhancedMod
         internal static int LiveCount(int role) => (uint)role < Live.Length ? Live[role] : 0;
         internal static int StockCount(int role) => (uint)role < Stock.Length ? Stock[role] : 0;
         internal static int IncomingCount(int role) => role == 4 && (uint)role < Incoming.Length ? Incoming[role] : 0;
-        private static readonly int[] LeftStock = new int[RolePapyrusScroll + 1];
+        private static readonly int[] LeftStock = new int[Tags.Length];
         internal static int SideOf(PayableShop shop)
             => shop.transform.position.x < Managers.Inst.kingdom.campfirePosition ? 0 : 1;
         internal static int SideOfCached(IntPtr goPtr, IntPtr shopPtr)
@@ -526,6 +531,7 @@ namespace KingdomEnhancedMod
             for(int r=0;r<4;r++) if(shop.itemPrefab.tag == Tags[r]) return r;
             if(shop.gameObject.CompareTag("ShopScythe")) return 5;
             if(shop is PayableShopBaker) return 4;
+            if(shop.gameObject.CompareTag("ShopForge")) return RoleForgeSword;
             if(shop.gameObject.CompareTag("ShopArtisan") || shop.itemPrefab.tag == "PapyrusScroll") return RolePapyrusScroll;
             return -1;
         }
