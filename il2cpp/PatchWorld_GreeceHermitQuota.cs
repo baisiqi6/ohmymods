@@ -3,7 +3,7 @@ using System.Linq;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 #if ANDROID
-using Level = Il2Cpp.Level;
+using LevelLayout = Il2Cpp.LevelLayout;
 #endif
 
 namespace KingdomEnhancedMod;
@@ -132,54 +132,52 @@ internal static class PatchWorld_GreeceHermitQuota
             CollectVisitedVanillaHermitLands(save), CollectSpawnedVanillaHermitGroups(save));
     }
 
-    [HarmonyPatch(typeof(Level), nameof(Level.GetPerCampaignSharedBlocks))]
-    private static class GetPerCampaignSharedBlocksPatch
+    [HarmonyPatch(typeof(LevelLayout), nameof(LevelLayout.Generate))]
+    private static class LevelLayoutGeneratePatch
     {
-        private static void Postfix(LevelConfig __0,
-            Il2CppSystem.Collections.Generic.Dictionary<LevelBlockGroup, SharedBlockCampaignData> __result)
+        private static void Prefix(LevelLayout __instance, LevelConfig __0)
         {
-            if (__result == null) return;
+            if (__instance == null) return;
+            var campaign = __instance.perCampaignSharedBlocks;
+            var island = __instance.perIslandSharedBlocks;
+            if (campaign == null && island == null) return;
             var decision = EvaluateQuota(__0);
             if (!decision.Apply) return;
 
-            if (decision.RemainingHermitsCount == 0)
+            if (campaign != null)
             {
-                foreach (var spec in GreeceHermitQuotaPolicy.VanillaHermits)
-                    __result.Remove((LevelBlockGroup)spec.BlockGroupId);
-                __result.Remove(LevelBlockGroup.Hermits);
-                return;
-            }
-
-            var emptyRules = new Il2CppStructArray<SharedBlockSelectionRule>(0);
-            foreach (var spec in GreeceHermitQuotaPolicy.VanillaHermits)
-            {
-                var group = (LevelBlockGroup)spec.BlockGroupId;
-                if (decision.EligibleHermitBlockGroups.Contains(spec.BlockGroupId))
-                    __result[group] = new SharedBlockCampaignData { Group = group, Count = 1, SelectionRules = emptyRules };
+                if (decision.RemainingHermitsCount == 0)
+                {
+                    foreach (var spec in GreeceHermitQuotaPolicy.VanillaHermits)
+                        campaign.Remove((LevelBlockGroup)spec.BlockGroupId);
+                    campaign.Remove(LevelBlockGroup.Hermits);
+                }
                 else
-                    __result.Remove(group);
+                {
+                    var emptyRules = new Il2CppStructArray<SharedBlockSelectionRule>(0);
+                    foreach (var spec in GreeceHermitQuotaPolicy.VanillaHermits)
+                    {
+                        var group = (LevelBlockGroup)spec.BlockGroupId;
+                        if (decision.EligibleHermitBlockGroups.Contains(spec.BlockGroupId))
+                            campaign[group] = new SharedBlockCampaignData { Group = group, Count = 1, SelectionRules = emptyRules };
+                        else
+                            campaign.Remove(group);
+                    }
+                    campaign[LevelBlockGroup.Hermits] = new SharedBlockCampaignData
+                    {
+                        Group = LevelBlockGroup.Hermits,
+                        Count = decision.RequireHermitOnThisIsland ? decision.RemainingHermitsCount : 0,
+                        SelectionRules = emptyRules
+                    };
+                }
             }
-            __result[LevelBlockGroup.Hermits] = new SharedBlockCampaignData
+
+            if (island != null)
             {
-                Group = LevelBlockGroup.Hermits,
-                Count = decision.RequireHermitOnThisIsland ? decision.RemainingHermitsCount : 0,
-                SelectionRules = emptyRules
-            };
-        }
-    }
-
-    [HarmonyPatch(typeof(Level), nameof(Level.GetPerIslandSharedBlocks))]
-    private static class GetPerIslandSharedBlocksPatch
-    {
-        private static void Postfix(LevelConfig __0, Il2CppSystem.Collections.Generic.Dictionary<LevelBlockGroup, IntRange> __result)
-        {
-            if (__result == null) return;
-            var decision = EvaluateQuota(__0);
-            if (!decision.Apply) return;
-
-            __result[LevelBlockGroup.Hermits] = decision.RequireHermitOnThisIsland ? new IntRange(1, 1) : new IntRange(0, 0);
-            foreach (var spec in GreeceHermitQuotaPolicy.VanillaHermits)
-                __result[(LevelBlockGroup)spec.BlockGroupId] = decision.RequireHermitOnThisIsland ? new IntRange(0, 1) : new IntRange(0, 0);
+                island[LevelBlockGroup.Hermits] = decision.RequireHermitOnThisIsland ? new IntRange(1, 1) : new IntRange(0, 0);
+                foreach (var spec in GreeceHermitQuotaPolicy.VanillaHermits)
+                    island[(LevelBlockGroup)spec.BlockGroupId] = decision.RequireHermitOnThisIsland ? new IntRange(0, 1) : new IntRange(0, 0);
+            }
         }
     }
 }

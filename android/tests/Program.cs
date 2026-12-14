@@ -3421,8 +3421,7 @@ internal static class ArtifactChecks
             ("PatchRoles_GreeceFireHermitCabin+CabinLifecyclePatch", 2, false),
             ("PatchRoles_GreeceFireHermitCabin+CabinCanPayPatch", 1, false),
             ("PatchRoles_GreeceFireHermitCabin+CabinPayPatch", 1, false),
-            ("PatchWorld_GreeceHermitQuota+GetPerCampaignSharedBlocksPatch", 1, false),
-            ("PatchWorld_GreeceHermitQuota+GetPerIslandSharedBlocksPatch", 1, false),
+            ("PatchWorld_GreeceHermitQuota+LevelLayoutGeneratePatch", 1, false),
             ("Character_Promote_Patch", 1, false),
             ("Knight_TryRecruitAdditionalFollowers_Patch", 1, false),
             ("World_OnLevelLoaded_Patch", 1, false),
@@ -4102,7 +4101,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 398 : 387;
+        int expectedOwnerCount = hasLurkerHooks ? 397 : 386;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -4259,12 +4258,14 @@ internal static class ArtifactChecks
         Checks.Check(!greece.IsNil && !FindType(reader, mod, "GreeceFireHermitCabinPolicy").IsNil,
             "Android artifact links the Greek fire hermit cabin patch and policy");
         Checks.Check(!quota.IsNil && !quotaPolicy.IsNil, "Android artifact links the Greek hermit quota patch and policy");
-        foreach (string method in new[] { "GetPerCampaignSharedBlocks", "GetPerIslandSharedBlocks" })
-        {
-            var patch = FindNestedType(reader, quota, method + "Patch");
-            Checks.Check(!patch.IsNil && HasClassHarmonyPatchTarget(reader, reader.GetTypeDefinition(patch), "Il2Cpp.Level,", method),
-                "Greek quota patch targets Il2Cpp.Level." + method);
-        }
+        var layoutGenerate = FindNestedType(reader, quota, "LevelLayoutGeneratePatch");
+        Checks.Check(!layoutGenerate.IsNil
+            && HasClassHarmonyPatchTarget(reader, reader.GetTypeDefinition(layoutGenerate), "Il2Cpp.LevelLayout,", "Generate"),
+            "Greek quota patch targets Il2Cpp.LevelLayout.Generate");
+        Checks.Check(FindNestedType(reader, quota, "GetPerCampaignSharedBlocksPatch").IsNil
+            && FindNestedType(reader, quota, "GetPerIslandSharedBlocksPatch").IsNil
+            && FindNestedType(reader, quota, "LevelLayoutCtorPatch").IsNil,
+            "Android artifact excludes the former Greek quota getter and constructor patch owners");
 
         var targets = reseed.IsNil ? Array.Empty<(string Type, string Method)>()
             : reader.GetTypeDefinition(reseed).GetMethods().SelectMany(handle =>
