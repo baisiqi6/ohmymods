@@ -157,35 +157,66 @@ static class Program
             Assert(!BankAssistantTeleportVisuals.NeedsValidation(0), "record closed");
             Eq(0, CoinCourierTeleportFx.ActiveCount, "revealed handles stay owned and cancellable");
         });
-        Test("ten actor identities map to optional strips and missing strips fall back silently", () =>
+        Test("all ten approved identity strips activate cleanly and unknown names fall back silently", () =>
         {
+            static byte[] ReadEmbedded(string resourceName)
+            {
+                using var stream = typeof(PixelFxPlayer).Assembly.GetManifestResourceStream(resourceName)
+                    ?? throw new Exception("missing embedded resource " + resourceName);
+                using var ms = new System.IO.MemoryStream();
+                stream.CopyTo(ms);
+                return ms.ToArray();
+            }
+
             string[] identities = { "banker", "banker_bamboo", "banker_deadlands", "banker_norselands",
                 "banker_greece", "banker_egypt", "banker_eastern", "banker_desert", "banker_royal", "banker_dwarf" };
-            foreach (string key in identities)
+            byte[] fallbackPng = ReadEmbedded("KingdomEnhancedMod.fx_teleport_assistant.png");
+            for (int i = 0; i < identities.Length; i++)
             {
+                string key = identities[i];
                 Assert(BankAssistantTeleportVisuals.TryResolveResourceFile(key, out string file)
                     && file == $"fx_teleport_{key}.png", "canonical resource for " + key);
                 Assert(BankAssistantTeleportVisuals.ExtractIdentityKey($"KEM_BankAssistant_0_{key}") == key
                     && BankAssistantTeleportVisuals.ExtractIdentityKey($"KEM_BankAssistant_8_{key}(Clone)") == key,
                     "prefab and clone names resolve for " + key);
+
+                byte[] expectedPng = ReadEmbedded("KingdomEnhancedMod." + file);
+                Assert(!expectedPng.SequenceEqual(fallbackPng), "authored strip differs from generic fallback for " + key);
+                int slot = i % 9;
+                var actor = NewActor($"KEM_BankAssistant_{slot}_{key}(Clone)");
+                actor.AddComponent<SpriteRenderer>();
+                Assert(BankAssistantTeleportVisuals.NotifyTeleport(slot, actor, Vector3.zero, Vector3.one),
+                    "inferred identity started for " + key);
+                var effects = ActiveEffects();
+                Eq(2, effects.Length, "two endpoints for " + key);
+                Assert(effects.All(effect => effect.sprite.texture.width == 308 && effect.sprite.texture.height == 36
+                    && effect.sprite.texture.PngBytes.SequenceEqual(expectedPng)
+                    && effect.sprite.rect.x == 0f && effect.color.Equals(new Color(1f, 1f, 1f, .85f))),
+                    "exact authored strip F0 and white RGB for " + key);
+                CoinCourierTeleportFx.TickForFrame(.12f, ++Time.frameCount);
+                Assert(effects.All(effect => effect.sprite.rect.x == 88f), "F2 peak at .12s for " + key);
+                BankAssistantTeleportVisuals.EndSlot(slot);
+                Eq(0, ActiveEffects().Length, "slot cleanup for " + key);
             }
             foreach (string name in new[] { null, "KEM_BankAssistant_0_(Clone)", "KEM_BankAssistant_9_banker",
                 "KEM_BankAssistant_0_banker_unknown", "KEM_BankAssistant_x_banker", "banker" })
                 Assert(BankAssistantTeleportVisuals.ExtractIdentityKey(name) == null, "invalid actor name " + name);
             Assert(!BankAssistantTeleportVisuals.TryResolveResourceFile("BANKER", out _), "identity keys are ordinal");
 
-            var actor = NewActor("KEM_BankAssistant_8_banker_egypt(Clone)");
-            actor.AddComponent<SpriteRenderer>();
-            Assert(BankAssistantTeleportVisuals.NotifyTeleport(8, actor, Vector3.zero, Vector3.one), "inferred key");
-            var other = NewActor("assistant");
-            other.AddComponent<SpriteRenderer>();
-            Assert(BankAssistantTeleportVisuals.NotifyTeleport(4, other, Vector3.zero, Vector3.one, "banker_eastern"),
-                "explicit key");
-            Eq(4, CoinCourierTeleportFx.ActiveCount, "two pairs on fallback");
-            var effects = ActiveEffects();
-            Assert(effects.All(effect => effect.sprite.texture == effects[0].sprite.texture
-                && effect.color.Equals(new Color(1f, 1f, 1f, .85f))), "shared fallback and white RGB");
-            Eq(0, KingdomEnhancedPlugin.Instance.LogSource.Warnings.Count, "no missing-resource warnings");
+            var generic = NewActor("assistant");
+            generic.AddComponent<SpriteRenderer>();
+            byte[] easternPng = ReadEmbedded("KingdomEnhancedMod.fx_teleport_banker_eastern.png");
+            Assert(BankAssistantTeleportVisuals.NotifyTeleport(4, generic, Vector3.zero, Vector3.one, "banker_eastern"),
+                "explicit key activates strip");
+            Assert(ActiveEffects().All(effect => effect.sprite.texture.PngBytes.SequenceEqual(easternPng)),
+                "explicit key uses authored eastern strip");
+            BankAssistantTeleportVisuals.EndSlot(4);
+            Assert(BankAssistantTeleportVisuals.NotifyTeleport(0, generic, Vector3.zero, Vector3.one),
+                "generic name falls back");
+            Assert(ActiveEffects().All(effect => effect.sprite.texture.PngBytes.SequenceEqual(fallbackPng)),
+                "unrecognized name keeps generic assistant strip");
+            BankAssistantTeleportVisuals.EndSlot(0);
+            Eq(0, KingdomEnhancedPlugin.Instance.LogSource.Warnings.Count, "no warnings");
         });
         Test("30 FPS production-order assistant reveal at F2", () => CheckProductionReveal(30));
         Test("60 FPS production-order assistant reveal at F2", () => CheckProductionReveal(60));
