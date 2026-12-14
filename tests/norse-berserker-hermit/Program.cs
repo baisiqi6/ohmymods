@@ -87,7 +87,7 @@ internal static class Program
         const int v2 = NorseBerserkerSaveDocument.CurrentVersion;
         foreach (var (version, biome, land, expectedReset, expectedLand) in new[]
         {
-            (v1, 5, 1, true, -1), (v1, 5, 13, true, -1), (v1, 0, 1, true, 1), (v1, 6, 0, true, 0),
+            (v1, 5, 1, true, -1), (v1, 5, 13, true, -1), (v1, 0, 1, true, 1), (v1, 6, 0, false, 0),
             (v1, 5, -1, false, -1), (v2, 5, 13, false, 13), (v2, 5, 1, true, -1), (v2, 0, 1, false, 1)
         })
         {
@@ -103,6 +103,20 @@ internal static class Program
             Check(!ApplyLegacyV1Migration(record, version, 5), "migration is idempotent before and after save");
         }
         Check(!ApplyLegacyV1Migration(null, v1, 5), "missing campaign has no placement to migrate");
+        var egypt = new NorseBerserkerCampaignRecord { BiomeIndex = 6, CabinLand = 5, HasCabinX = true, CabinX = -621f };
+        Check(!ApplyLegacyV1Migration(egypt, v1, 5) && egypt.CabinX == -621f
+            && IsCabinOnLand(egypt, 6, 5, 5) && !IsCabinOnLand(egypt, 6, 5, 7), "Egypt save restores its old cabin and exact X");
+        Check(!CanShowEgyptCabinIcon(egypt, true) && !CanShowEgyptCabinIcon(egypt, false), "old Egypt cabin has no duplicate icon");
+        egypt.CabinLand = -1;
+        Check(CanShowEgyptCabinIcon(egypt, true) && CanShowEgyptCabinIcon(null, true)
+            && !CanShowEgyptCabinIcon(egypt, false), "new Egypt cabin icon follows the extension gate");
+        egypt.CabinLand = 7;
+        Check(CanShowEgyptCabinIcon(egypt, false), "placed land 7 cabin remains available after disabling grants");
+        for (int land = 0; land <= 9; land++)
+        {
+            Check(ShouldPlaceFirstEgyptCabin(land, true) == (land == 7), $"Egypt enabled first placement land {land}");
+            Check(ShouldPlaceFirstEgyptCabin(land, false) == (land < 7), $"Egypt disabled first placement land {land}");
+        }
 
         // Legacy unlocked Greece save on Land 11 (e.g. CoinLocked): Land 11 never spawns a second cabin,
         // Land 13 hosts the cabin and accepts 3-coin resummon without mutating the unlocked record.

@@ -35,6 +35,22 @@ internal static class MountIslandSplitPolicy
     {
         if (biomeIndex == GreeceBiomeIndex) return GetTargetLand(definitionId);
         if (biomeIndex != EgyptBiomeIndex) return -1;
+        switch (definitionId)
+        {
+            case "classic.bear":
+            case "classic.griffin":
+            case "classic.stag":
+                return EgyptSecondaryLand;
+            case "greece.hippocampus":
+            case "greece.cerberus":
+            case "greece.spider":
+            case "greece.chariot":
+            case "greece.pegasus":
+            case "greece.donkey":
+            case "greece.molossianhound":
+            case "greece.chimera":
+                return EgyptTertiaryLand;
+        }
         return GetTargetLand(definitionId) switch
         {
             PrimaryLand => EgyptPrimaryLand,

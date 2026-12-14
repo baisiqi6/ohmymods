@@ -80,6 +80,9 @@ internal static class CrossWorldMountDependencies
     private static bool _allPoolsReady;
     private static int _poolBiomeIndex = -1;
     private static Il2CppArrayBase<BiomeObjectPools> _poolCollections;
+#if KTC_GAME_250 && !ANDROID
+    private static GameObject _classicSteedTemplates;
+#endif
     /// <summary>登记/补池重入门（单线程、同步作用域）：作用域内的原生回读不再启动第二份登记/补池。</summary>
     private static bool _inDependencyScope;
 
@@ -156,16 +159,19 @@ internal static class CrossWorldMountDependencies
     internal static string FirstNotReadyReason()
     {
         EnsureStates();
+        int biomeIndex = ExtensionIslandRuntime.CurrentBiomeIndex;
         for (int i = 0; i < _steedStates.Length; i++)
         {
-            if (!_steedStates[i].Ready && !_steedStates[i].OptionalUnavailable)
+            if (!_steedStates[i].Ready && !_steedStates[i].OptionalUnavailable
+                && CrossWorldMountPolicy.IsDefinitionAvailableInBiome(biomeIndex, _steedStates[i].Definition))
                 return "type " + _steedStates[i].TypeId + ": " + (_steedStates[i].Failure ?? "pending");
         }
         if (_poolStates != null)
         {
             for (int i = 0; i < _poolStates.Length; i++)
             {
-                if (!_poolStates[i].Ready && IsPoolDefinition(CrossWorldMountCatalog.Definitions[i]))
+                if (!_poolStates[i].Ready && IsPoolDefinition(CrossWorldMountCatalog.Definitions[i])
+                    && CrossWorldMountPolicy.IsDefinitionAvailableInBiome(biomeIndex, CrossWorldMountCatalog.Definitions[i]))
                     return "pool " + CrossWorldMountCatalog.Definitions[i].Id + ": " + (_poolStates[i].Failure ?? "pending");
             }
         }
@@ -257,6 +263,10 @@ internal static class CrossWorldMountDependencies
             // lookup/readiness before the gate; loading/registration remain gated below.
             InvalidatePoolLookupState();
             if (!ModConfig.Enabled.Value) return;
+#if KTC_GAME_250 && !ANDROID
+            if (ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex)
+                EnsureRegistered(true);
+#endif
             EnsurePools(true);
         }
         catch (Exception e)
@@ -307,7 +317,7 @@ internal static class CrossWorldMountDependencies
                         allReady = false;
                         continue;
                     }
-                    if (TryResolveVariant(state, now)) changed++;
+                    if (TryResolveVariant(assets, state, now)) changed++;
                     if (!state.Ready) allReady = false;
                     continue;
                 }
@@ -364,13 +374,19 @@ internal static class CrossWorldMountDependencies
     /// 等于本类型。不写 shared 表、不读 <c>objectSteedTypePairs</c>——希腊原生表里的同类型
     /// 别的世界变体（type6=Unicorn、type13/17=Greek 狼）字节/实例保持不变。
     /// </summary>
-    private static bool TryResolveVariant(SteedState state, int now)
+    private static bool TryResolveVariant(BiomeSpecificAssets assets, SteedState state, int now)
     {
         try
         {
             GameObject prefabObject = Resources.Load<GameObject>(state.Path);
             if (prefabObject == null)
             {
+                if (state.OptionalAssets)
+                {
+                    state.OptionalUnavailable = true;
+                    state.Failure = "optional asset unavailable: " + state.Path;
+                    return false;
+                }
                 Fail(state, now, "variant prefab resource missing: " + state.Path);
                 return false;
             }
@@ -388,7 +404,19 @@ internal static class CrossWorldMountDependencies
             }
 
             bool first = !state.Ready;
-            state.Instance = resolved;
+            Steed instance = resolved;
+#if KTC_GAME_250 && !ANDROID
+            if (state.Definition.KeepClassicPrefab)
+            {
+                instance = ResolveClassicSteedTemplate(assets, state, resolved);
+                if (instance == null)
+                {
+                    Fail(state, now, "classic template unavailable: " + state.Path);
+                    return false;
+                }
+            }
+#endif
+            state.Instance = instance;
             state.ResolvedPointer = PointerOf(resolved);
             state.Ready = true;
             state.Failure = null;
@@ -404,6 +432,33 @@ internal static class CrossWorldMountDependencies
             return false;
         }
     }
+
+#if KTC_GAME_250 && !ANDROID
+    private static Steed ResolveClassicSteedTemplate(BiomeSpecificAssets assets, SteedState state, Steed source)
+    {
+        // Keep native lookup usable outside a granted campaign, where its usual swap still applies.
+        var pairs = assets.objectSteedTypePairs;
+        if (pairs == null) return null;
+        SteedType type = (SteedType)state.TypeId;
+        if (!pairs.TryGetValue(type, out var native) || native == null) pairs[type] = source;
+
+        // Both SteedSpawn.SpawnSteed and CampaignSaveData.ApplyToScene apply the biome swap
+        // immediately before instantiation. It is keyed by asset identity. A private template
+        // keeps the classic visual and the original Persistent.path without changing the swap table.
+        if (state.Instance != null && state.ResolvedPointer == PointerOf(source)) return state.Instance;
+        if (state.Instance != null) UnityEngine.Object.Destroy(state.Instance.gameObject);
+        if (_classicSteedTemplates == null)
+        {
+            _classicSteedTemplates = new GameObject("KEM_EgyptClassicSteedTemplates");
+            _classicSteedTemplates.SetActive(false);
+            UnityEngine.Object.DontDestroyOnLoad(_classicSteedTemplates);
+        }
+        GameObject clone = UnityEngine.Object.Instantiate(source.gameObject, _classicSteedTemplates.transform);
+        clone.name = source.gameObject.name;
+        clone.SetActive(true);
+        return clone.GetComponent<Steed>();
+    }
+#endif
 
     /// <summary>
     /// 单条类型：精确键已有等价映射→采纳；缺失→加载校验后写入并回读核对。成功幂等。
@@ -488,7 +543,10 @@ internal static class CrossWorldMountDependencies
                     }
                     present = true;
                 }
-                if (!present) steeds.Add(expected);
+                // Egypt only needs the runtime lookup. InitializeAssets/InitPools replays the
+                // registration, so the serialized list of each biome's native steeds stays intact.
+                if (!present && ExtensionIslandRuntime.CurrentBiomeIndex != MountIslandSplitPolicy.EgyptBiomeIndex)
+                    steeds.Add(expected);
                 pairs[(SteedType)state.TypeId] = expected;
             }
 
@@ -799,7 +857,7 @@ internal static class CrossWorldMountDependencies
             int biomeIndex = campaign.BiomeIndex;
             int markerLand = MountIslandSplitPolicy.GetTargetLand(biomeIndex, definition.Id);
             bool egypt = biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex;
-            if (egypt && markerLand < 0) return false;
+            if (markerLand < 0) return false;
             CampaignSaveData.ReignInfo reign = campaign.currentReign;
 #if !MONO
             if (reign == null) return false;
@@ -938,6 +996,7 @@ internal static class CrossWorldMountDependencies
                 CrossWorldMountDefinition definition = CrossWorldMountCatalog.Definitions[i];
                 PoolState state = _poolStates[i];
                 if (!CrossWorldMountPolicy.IsDefinitionAvailableInBiome(biomeIndex, definition)) continue;
+                if (_steedStates[i].OptionalUnavailable) continue;
                 if (!IsPoolDefinition(definition))
                 {
                     state.Ready = true;
@@ -991,25 +1050,43 @@ internal static class CrossWorldMountDependencies
                 return false;
             }
 
-            var candidates = new List<GameObject>(2);
-            try
+            var candidates = new List<GameObject>(4);
+            CollectAbilityPools(prefab, candidates);
+#if KTC_GAME_250 && !ANDROID
+            bool egypt = ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex;
+            if (egypt)
             {
-                foreach (SpitSteedAbility spit in prefab.GetComponentsInChildren<SpitSteedAbility>(true))
+                foreach (var alias in definition.Aliases)
                 {
-                    if (spit != null && spit._spitPrefab != null) AddUnique(candidates, spit._spitPrefab);
+                    var aliasSteed = assets.GetSteedByType((SteedType)alias.SteedTypeId);
+                    if (aliasSteed == null)
+                    {
+                        Fail(state, now, "missing pool consumer alias " + alias.SteedTypeId);
+                        return false;
+                    }
+                    CollectAbilityPools(aliasSteed.gameObject, candidates);
                 }
-                foreach (KelpieSteedAbility kelpie in prefab.GetComponentsInChildren<KelpieSteedAbility>(true))
+                if (definition.Id == "greece.cerberus")
                 {
-                    if (kelpie == null) continue;
-                    if (kelpie.summerAttackPrefab != null) AddUnique(candidates, kelpie.summerAttackPrefab);
-                    if (kelpie.winterAttackPrefab != null) AddUnique(candidates, kelpie.winterAttackPrefab);
+                    var summon = prefab.GetComponentInChildren<SummonGhostSteedAbility>(true);
+                    if (summon == null || summon._vanguardPrefab == null || summon._archerPrefab == null)
+                    {
+                        Fail(state, now, "Cerberus summon assets missing");
+                        return false;
+                    }
+                    var leader = summon._vanguardPrefab;
+                    var archer = summon._archerPrefab;
+                    // Register projectile and FX pools before the units that spawn from them.
+                    AddUnique(candidates, archer._arrowPrefab?.gameObject);
+                    AddUnique(candidates, archer._arrowAttack?._arrowPrefab?.gameObject);
+                    AddUnique(candidates, archer._fireArrowAttack?._arrowPrefab?.gameObject);
+                    AddUnique(candidates, leader._spawnEffectPrefab);
+                    AddUnique(candidates, leader._deSpawnEffectPrefab);
+                    AddUnique(candidates, leader.gameObject);
+                    AddUnique(candidates, archer.gameObject);
                 }
             }
-            catch (Exception e)
-            {
-                Fail(state, now, "ability scan failed: " + e.GetType().Name + " " + e.Message);
-                return false;
-            }
+#endif
             // 运行期填充的数组（prefab 资产上可能为空）：有则并入，去重后仍以组件扫描为准。
             try
             {
@@ -1043,12 +1120,20 @@ internal static class CrossWorldMountDependencies
             {
                 GameObject attackPrefab = candidates[i];
                 if (!TryFindNativePool(definition.PoolCollection, attackPrefab,
-                        out bool sync, out short syncID, out int preload, out int capacity, out bool expendable))
+                        out bool sync, out short syncID, out int preload, out int capacity, out bool expendable)
+#if KTC_GAME_250 && !ANDROID
+                    && (!egypt || !TryFindNativePool("particlepools", attackPrefab,
+                        out sync, out syncID, out preload, out capacity, out expendable))
+#endif
+                    )
                 {
                     Fail(state, now, "native pool definition not found in '" + definition.PoolCollection
                         + "' for " + attackPrefab.name);
                     return false;
                 }
+#if KTC_GAME_250 && !ANDROID
+                if (egypt && IsLiveRegisteredPool(poolManager, attackPrefab, sync)) continue;
+#endif
                 if (!EnsureRegisteredPool(poolManager, attackPrefab, sync, syncID, preload, capacity, expendable))
                 {
                     Fail(state, now, "pool registration failed for " + attackPrefab.name);
@@ -1070,6 +1155,37 @@ internal static class CrossWorldMountDependencies
         }
     }
 
+    private static void CollectAbilityPools(GameObject prefab, List<GameObject> candidates)
+    {
+        // Egypt already loads the lizard's Spit Pool and the shared particle pools
+        // (Foot Dust, Steed Foot Sparkles). Hippocampus splash and Chimera fire
+        // are child particles; Griffin push uses its own PushablePusher. The
+        // foreign pooled attacks are the spit objects and Kelpie's seasonal pair.
+        foreach (SpitSteedAbility spit in prefab.GetComponentsInChildren<SpitSteedAbility>(true))
+            if (spit != null) AddUnique(candidates, spit._spitPrefab);
+        foreach (KelpieSteedAbility kelpie in prefab.GetComponentsInChildren<KelpieSteedAbility>(true))
+        {
+            if (kelpie == null) continue;
+            AddUnique(candidates, kelpie.summerAttackPrefab);
+            AddUnique(candidates, kelpie.winterAttackPrefab);
+        }
+    }
+
+#if KTC_GAME_250 && !ANDROID
+    private static bool IsLiveRegisteredPool(PoolManager manager, GameObject prefab, bool sync)
+    {
+        // Egypt's ghost-squad feature can already own the same projectile under its own sync ID.
+        var pool = Pool.GetPoolFromPrefabAsset(prefab);
+        return pool != null && pool.sync == sync && PointerOf(pool.prefab) == PointerOf(prefab)
+            && manager.cachedPools != null && manager.cachedPools.Contains(pool)
+            && (pool.sync
+                ? manager.cachedSyncIdPoolPairs != null && manager.cachedSyncIdPoolPairs.TryGetValue(pool.syncID, out var byId)
+                    && PointerOf(byId) == PointerOf(pool)
+                : manager.cachedNamePoolPairs != null && manager.cachedNamePoolPairs.TryGetValue(prefab.name, out var byName)
+                    && PointerOf(byName) == PointerOf(pool));
+    }
+#endif
+
     /// <summary>
     /// The resource snapshot and Ready bits belong to one native pool generation.
     /// Keep failures/cooldowns/log state: existing force/managerChanged paths already
@@ -1085,6 +1201,7 @@ internal static class CrossWorldMountDependencies
 
     private static void AddUnique(List<GameObject> list, GameObject prefab)
     {
+        if (prefab == null) return;
         ulong pointer = PointerOf(prefab);
         for (int i = 0; i < list.Count; i++)
         {

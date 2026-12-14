@@ -144,14 +144,26 @@ internal static class Program
 
         // 同时编译实际 catalog，防止策略遗漏新增目录项或与目录 Id 拼写漂移。
         var catalogIds = new HashSet<string>();
+        var egyptCounts = new int[3];
         foreach (var definition in CrossWorldMountCatalog.Definitions)
         {
+            int egyptLand = MountIslandSplitPolicy.GetTargetLand(6, definition.Id);
+            if (egyptLand >= 7) egyptCounts[egyptLand - 7]++;
+            if (!CrossWorldMountPolicy.IsDefinitionAvailableInBiome(5, definition))
+            {
+                Check(egyptLand is 8 or 9, "Egypt-only definition has a target: " + definition.Id);
+                CheckEq(-1, MountIslandSplitPolicy.GetTargetLand(definition.Id), "no Greek target: " + definition.Id);
+                continue;
+            }
             Check(catalogIds.Add(definition.Id), "生产目录 Id 唯一: " + definition.Id);
             Check(union.Contains(definition.Id), "分组覆盖实际目录: " + definition.Id);
             Check(MountIslandSplitPolicy.IsExtensionLand(MountIslandSplitPolicy.GetTargetLand(definition.Id)),
                 "实际目录有扩展目标: " + definition.Id);
         }
         Check(catalogIds.SetEquals(union), "分组并集精确等于生产目录");
+        CheckEq(8, egyptCounts[0], "Egypt land 7");
+        CheckEq(10, egyptCounts[1], "Egypt land 8");
+        CheckEq(8, egyptCounts[2], "Egypt land 9");
 
         Console.WriteLine($"MountIslandSplitPolicy pure tests: checks={_checks} passed={_checks - Failures.Count} failed={Failures.Count}");
         foreach (string failure in Failures) Console.WriteLine("FAIL: " + failure);

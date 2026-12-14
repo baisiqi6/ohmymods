@@ -275,6 +275,14 @@ internal static class NorseBerserkerHermitRuntime
             && loaded != null && loaded.currentChallenge == 0;
     }
 
+#if KTC_GAME_250 && !ANDROID
+    internal static bool CanShowEgyptMapIcon()
+        => ExtensionIslandRuntime.TryScope(out var campaign)
+            && campaign.BiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+            && NorseBerserkerHermitPersistence.TryGetCurrentLiveRecord(out var record, out _, out _)
+            && NorseBerserkerHermitLogic.CanShowEgyptCabinIcon(record, CrossWorldMountRuntime.GrantEnabled());
+#endif
+
     private static UIMapIcon ResolveNorseBerserkerMapIcon()
     {
         if (IsBerserkerMapIconSource(_berserkerMapIcon) && _berserkerMapIcon.gameObject != null) return _berserkerMapIcon;
@@ -324,11 +332,22 @@ internal static class NorseBerserkerHermitRuntime
     private static void RepaintNorseBerserkerMapIcon(UIMapIcon icon, CampaignSaveData.ReignInfo reign, int landIndex)
     {
         if (icon == null || icon.icon == null || icon.sprites == null || icon.sprites.Length < 2) return;
-        bool unlocked = IsGreeceMapIconAllowed() && IsCurrentReign(reign, CampaignSaveData.current)
+        bool allowed = IsGreeceMapIconAllowed();
+#if KTC_GAME_250 && !ANDROID
+        allowed |= landIndex == MountIslandSplitPolicy.EgyptPrimaryLand && CanShowEgyptMapIcon();
+#endif
+        bool unlocked = allowed && IsCurrentReign(reign, CampaignSaveData.current)
             && NorseBerserkerHermitPersistence.TryReadCurrentCampaignPosition(out var position)
             && NorseBerserkerHermitLogic.IsUnlockedForMapIcon(position);
         Sprite target = unlocked ? icon.sprites[0] : icon.sprites[1];
-        if (target != null) icon.icon.sprite = target;
+        if (target == null) return;
+        icon.icon.sprite = target;
+#if KTC_GAME_250 && !ANDROID
+        if (landIndex == MountIslandSplitPolicy.EgyptPrimaryLand
+            && ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+            && icon.GetComponent<RectTransform>() is RectTransform rect)
+            rect.sizeDelta = new Vector2(target.rect.width, target.rect.height);
+#endif
     }
 
     internal static void OnApplyToScene(CampaignSaveData save)
@@ -374,6 +393,16 @@ internal static class NorseBerserkerHermitRuntime
         }
         bool firstCabin = record.CabinLand < 0
             && NorseBerserkerHermitLogic.ShouldPlaceCabinOnLand(biome, BiomeHolder.GreeceBiomeIndex, land);
+#if KTC_GAME_250 && !ANDROID
+        if (biome == MountIslandSplitPolicy.EgyptBiomeIndex)
+        {
+            firstCabin = record.CabinLand < 0
+                && NorseBerserkerHermitLogic.ShouldPlaceFirstEgyptCabin(land, CrossWorldMountRuntime.GrantEnabled());
+            if (scene.Cabin == null && record.CabinLand == land && record.HasCabinX
+                && NorseBerserkerAssets.CabinPrefab != null)
+                scene.Cabin = SpawnCabin(scene, record.CabinX);
+        }
+#endif
         if (scene.Cabin == null
             && (firstCabin || NorseBerserkerHermitLogic.IsCabinOnLand(record, biome, BiomeHolder.GreeceBiomeIndex, land))
             && NorseBerserkerAssets.CabinPrefab != null
@@ -389,14 +418,17 @@ internal static class NorseBerserkerHermitRuntime
             {
                 cabinSpawnX = repairedX;
                 canSpawn = true;
-                if (firstCabin)
+            }
+            if (canSpawn)
+            {
+                scene.Cabin = SpawnCabin(scene, cabinSpawnX);
+                if (scene.Cabin != null && firstCabin)
                 {
                     record.CabinLand = land;
-                    record.CabinX = repairedX;
+                    record.CabinX = cabinSpawnX;
                     record.HasCabinX = true;
                 }
             }
-            if (canSpawn) scene.Cabin = SpawnCabin(scene, cabinSpawnX);
         }
 
         if (HasLiveHermit(scene) || !NorseBerserkerHermitLogic.ShouldSpawnHermitOnLoad(record, land, out bool mount))

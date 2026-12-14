@@ -16,6 +16,10 @@ namespace KingdomEnhancedMod
     /// </summary>
     internal static class MapIconSources
     {
+#if KTC_GAME_250 && !ANDROID
+        private const string ClassicCampaignPath = "data/campaigndata_oakandbirch";
+        private static readonly Dictionary<int, UIMapIcon> ClassicSteeds = new Dictionary<int, UIMapIcon>(3);
+#endif
         private static readonly string[] CampaignPaths =
         {
             "data/campaigndata_greece",
@@ -51,6 +55,38 @@ namespace KingdomEnhancedMod
             }
             return null;
         }
+
+#if KTC_GAME_250 && !ANDROID
+        internal static UIMapIcon ResolveEgyptExtensionSteed(UILand land, int selection)
+        {
+            const int steedIcon = 1;
+            if (selection is 0 or 1 or 5)
+            {
+                // Greece reuses these type IDs for its own graphics. OakAndBirch is the classic campaign asset.
+                int classic = Array.IndexOf(CampaignPaths, ClassicCampaignPath);
+                if (ClassicSteeds.TryGetValue(selection, out var previous) && !IsUsable(previous))
+                    Searched[classic] = false;
+                for (int c = 0; c <= classic; c++)
+                {
+                    if (NeedsCampaignReload(c)) Searched[c] = false;
+                    EnsureSearched(c);
+                }
+                if (ClassicSteeds.TryGetValue(selection, out var icon) && IsUsable(icon)) return icon;
+            }
+            return Resolve(land, steedIcon, selection);
+        }
+
+        internal static bool TryGetOwnedSteedSize(UIMapIcon icon, out float width, out float height)
+        {
+            width = height = 0f;
+            if (icon == null || icon.gameObject == null
+                || !icon.gameObject.name.StartsWith(MapCustomIconAssets.SourceRootName + "_", StringComparison.Ordinal)
+                || !MapCustomIconCatalog.TryGet((int)icon.iconType, icon.typeSelection, out var def)) return false;
+            width = def.UiWidth;
+            height = def.UiHeight;
+            return true;
+        }
+#endif
 
         /// <summary>只查原生源（无自有 fallback；自有源的模板查找走这里，避免递归）。</summary>
         internal static UIMapIcon ResolveNativeOnly(UILand landScoped, int iconType, int selection)
@@ -99,6 +135,9 @@ namespace KingdomEnhancedMod
             Index.Clear();
             KeyCampaign.Clear();
             Log.OnceKeys.Clear();
+#if KTC_GAME_250 && !ANDROID
+            ClassicSteeds.Clear();
+#endif
         }
 
         // ------------------------------------------------------------------
@@ -190,6 +229,9 @@ namespace KingdomEnhancedMod
             LoadedCampaigns[campaign] = null;
             CampaignProbes[campaign] = null;
             CampaignHadIcons[campaign] = false;
+#if KTC_GAME_250 && !ANDROID
+            if (CampaignPaths[campaign] == ClassicCampaignPath) ClassicSteeds.Clear();
+#endif
             try
             {
                 CampaignData data = Resources.Load<CampaignData>(CampaignPaths[campaign]);
@@ -262,6 +304,10 @@ namespace KingdomEnhancedMod
                 selection = icon.typeSelection;
             }
             catch (Exception) { return; }
+#if KTC_GAME_250 && !ANDROID
+            if (CampaignPaths[campaign] == ClassicCampaignPath && type == 1 && selection is 0 or 1 or 5)
+                ClassicSteeds.TryAdd(selection, icon);
+#endif
 
             long key = Key(type, selection);
             // 优先 active 模板；inactive 变体仅作后备（clone 后由调用方显式激活）。

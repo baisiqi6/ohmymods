@@ -369,7 +369,7 @@ internal static class PerIslandGemSupply
 
         bool buildable = float.IsFinite(kingdom.campfirePosition)
             && (kingdom.castle != null || kingdom.campfire != null);
-        bool cabin = PerIslandGemSupplyPolicy.IsNonGreeceBerserkerBiome(owner.BiomeIndex, greece)
+        bool cabin = PerIslandGemSupplyPolicy.IsBerserkerSupplyLand(owner.BiomeIndex, greece, owner.Land)
             && NorseBerserkerHermitPersistence.TryGetCurrentLiveRecord(out var record, out int land, out int biome)
             && land == owner.Land && biome == owner.BiomeIndex
             && NorseBerserkerHermitLogic.IsCabinOnLand(record, biome, greece, land);

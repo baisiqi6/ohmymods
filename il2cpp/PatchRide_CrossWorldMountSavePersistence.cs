@@ -233,6 +233,169 @@ internal static class CrossWorldMountSavePersistenceRuntime
         }
     }
 
+#if KTC_GAME_250 && !ANDROID
+    internal static bool ConfigureEgyptGreekMountBlock(GameObject template, CrossWorldMountDefinition definition)
+    {
+        foreach (Persistent facility in template.GetComponentsInChildren<Persistent>(true))
+        {
+            if (facility != null && definition.ReceiptRecordMatches(facility.path, facility.name, null)
+                && ConfigureEgyptGreekMountFacility(facility.gameObject, definition, null))
+                return true;
+        }
+        return false;
+    }
+
+    internal static void RestoreEgyptGreekMountFacilities(Level level)
+    {
+        try
+        {
+            if (!ModConfig.Enabled.Value || IslandSaveData.isSavingGame || !ExtensionIslandRuntime.TryScope(out var campaign)
+                || !IsEgyptGreekMountIsland(campaign.BiomeIndex, campaign.CurrentLand)) return;
+            var managers = Managers.Inst;
+            if (managers?.game == null || managers.game.currentLand != campaign.CurrentLand) return;
+            var layer = level?.GetLayer("GameLayer") ?? managers.world?.gameLayer?.gameObject;
+            if (layer == null) return;
+
+            // Native island object restoration instantiates the original Resources prefab from Persistent.path.
+            // Its serialized SteedSpawn data wins before this hook, including native post-loss coin costs.
+            foreach (Persistent facility in layer.GetComponentsInChildren<Persistent>(true))
+            {
+                if (facility == null || !facility.gameObject.activeInHierarchy) continue;
+                string path = facility.path;
+                if (path == null || !path.StartsWith("Prefabs/Environment/MountAreas/Greece/", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string name = facility.name;
+                foreach (var definition in CrossWorldMountCatalog.Definitions)
+                {
+                    if (!CrossWorldMountPolicy.ShouldGrantDefinition(campaign.BiomeIndex, definition, campaign.CurrentLand)
+                        || !definition.ReceiptRecordMatches(path, name, null)) continue;
+                    ConfigureEgyptGreekMountFacility(facility.gameObject, definition, campaign);
+                    break;
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            LogError("RestoreEgyptGreekMountFacilities failed: " + e.GetType().Name + " " + e.Message);
+        }
+    }
+
+    private static bool ConfigureEgyptGreekMountFacility(GameObject root, CrossWorldMountDefinition definition,
+        CampaignSaveData campaign)
+    {
+        foreach (PayableBlocker blocker in root.GetComponentsInChildren<PayableBlocker>(true))
+            blocker.enabled = false;
+        if (definition.Id == "greece.chariot")
+            return ConfigureEgyptChariotFacility(root, campaign);
+
+        var spawns = root.GetComponentsInChildren<SteedSpawn>(true);
+
+        int steedType = definition.SteedTypeId;
+        SteedSpawn target = null;
+        foreach (SteedSpawn spawn in spawns)
+        {
+            if (!SpawnsSteed(spawn, steedType)) continue;
+            target = spawn;
+            break;
+        }
+        if (target == null) return false;
+
+        switch (definition.Id)
+        {
+            case "greece.hippocampus":
+                // The rod and its payable are on a sibling of SteedSpawn.
+                foreach (PayableFishingRod rod in root.GetComponentsInChildren<PayableFishingRod>(true))
+                {
+                    rod.enabled = false;
+                    rod.gameObject.SetActive(false);
+                }
+                break;
+            case "greece.cerberus":
+                var cerberus = root.GetComponent<CerberusPuzzleController>();
+                if (cerberus != null)
+                {
+                    cerberus.enabled = false;
+                    if (Troll.CerberusPuzzleController == cerberus) Troll.CerberusPuzzleController = null;
+                }
+                DisableGreekPuzzlePayments(root);
+                // Vanilla solves by FakePay with zero interaction radius. Direct payment spawns immediately.
+                target.playerPayDistance = 1f;
+                target.useSpawnAnimation = false;
+                break;
+            case "greece.chimera":
+                // The unopened cave already hosts a native SteedSpawn referencing Chimera Greece.
+                // Its sibling PayableUpgrade creates an unrelated scaffold construction stage.
+                var upgrade = root.GetComponent<PayableUpgrade>();
+                if (upgrade != null) upgrade.enabled = false;
+                var construction = root.GetComponent<ConstructionBuildingComponent>();
+                if (construction != null) construction.enabled = false;
+                var workable = root.GetComponent<WorkableBuilding>();
+                if (workable != null) workable.enabled = false;
+                var scaffold = root.transform.Find("Scaffolding");
+                if (scaffold != null) scaffold.gameObject.SetActive(false);
+                var caveRock = root.transform.Find("Chimera_Cave_Rock");
+                if (caveRock != null) caveRock.gameObject.SetActive(false);
+                break;
+        }
+
+        ActivateEgyptGreekMountSpawn(target, steedType, campaign);
+        return true;
+    }
+
+    // Place Day/Night SteedSpawns on their respective Sun/Moon statues (-2.09 / +2.09) so both forms can be unlocked directly.
+    private static bool ConfigureEgyptChariotFacility(GameObject root, CampaignSaveData campaign)
+    {
+        var spawns = root.GetComponentsInChildren<SteedSpawn>(true);
+        var chariot = root.GetComponent<ChariotPuzzleController>();
+        if (chariot != null) chariot.enabled = false;
+        foreach (ChariotAnimationHelper helper in root.GetComponentsInChildren<ChariotAnimationHelper>(true))
+            helper.enabled = false;
+        DisableGreekPuzzlePayments(root);
+
+        Transform statueDay = root.transform.Find("StatueDay");
+        Transform statueNight = root.transform.Find("StatueNight");
+        float dayX = statueDay != null ? statueDay.localPosition.x : -2.09f;
+        float nightX = statueNight != null ? statueNight.localPosition.x : 2.09f;
+        bool configuredAny = false;
+
+        foreach (SteedSpawn spawn in spawns)
+        {
+            if (spawn == null) continue;
+            bool isDay = SpawnsSteed(spawn, (int)SteedType.TheChariotDay);
+            bool isNight = !isDay && SpawnsSteed(spawn, (int)SteedType.TheChariotNight);
+            if (!isDay && !isNight) continue;
+            Vector3 lp = spawn.transform.localPosition;
+            spawn.transform.localPosition = new Vector3(isDay ? dayX : nightX, lp.y, lp.z);
+            ActivateEgyptGreekMountSpawn(spawn, isDay ? (int)SteedType.TheChariotDay : (int)SteedType.TheChariotNight, campaign);
+            configuredAny = true;
+        }
+        return configuredAny;
+    }
+
+    private static void ActivateEgyptGreekMountSpawn(SteedSpawn target, int steedType, CampaignSaveData campaign)
+    {
+        int position = campaign == null ? 0 : (int)campaign.GetSteedStatus((SteedType)steedType).position;
+        target.forceBlockPayment = false;
+        if (ShouldSetEgyptGreekMountGemPrice(position))
+        {
+            target._currency = CurrencyType.Gems;
+            target.price = EgyptGreekMountGemPrice;
+        }
+        target.enabled = true;
+        target.gameObject.SetActive(true);
+    }
+
+    private static void DisableGreekPuzzlePayments(GameObject root)
+    {
+        foreach (PayableComponent payment in root.GetComponentsInChildren<PayableComponent>(true))
+            payment.enabled = false;
+        foreach (CerberusPuzzlePillar pillar in root.GetComponentsInChildren<CerberusPuzzlePillar>(true))
+            pillar.enabled = false;
+        foreach (ChariotPuzzlePillar pillar in root.GetComponentsInChildren<ChariotPuzzlePillar>(true))
+            pillar.enabled = false;
+    }
+#endif
+
     private static void InitializeSkeletonHorseFacility(GameObject root)
     {
 #if KTC_GAME_248 || KTC_GAME_250
@@ -412,5 +575,8 @@ internal static class PatchRide_CrossWorldMount_SwampEggRecovery
         if (!__runOriginal) return;
         CrossWorldMountSavePersistenceRuntime.TryRecoverMissingSwampEggOnLoad(__instance, __0);
         CrossWorldMountSavePersistenceRuntime.EnsureLand14SkeletonHorseReady(__instance);
+#if KTC_GAME_250 && !ANDROID
+        CrossWorldMountSavePersistenceRuntime.RestoreEgyptGreekMountFacilities(__instance);
+#endif
     }
 }

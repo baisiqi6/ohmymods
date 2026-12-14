@@ -96,6 +96,16 @@ Run("Heavy Shield costs, all buildable biomes, Greek lands 0 to 9 only", () =>
     Check(!Shield(greece, int.MaxValue));
 });
 
+Run("Egypt extension island cabin does not issue a separate three-gem chest", () =>
+{
+    for (int land = 0; land < 10; land++)
+    {
+        Check(Berserker(6, land) == (land < 7));
+        var egyptOwner = owner with { BiomeIndex = 6, Land = land };
+        var state = new PerIslandGemSupplyState(null);
+        Check(state.HasPotentialSupply(egyptOwner, true, false, greece, false, false, true) == (land < 7));
+    }
+});
 Run("Heavy Shield rejects inactive config, non-authority, challenge, online and missing kingdom", () =>
 {
     Check(!Shield(0, 0, shield: false));
