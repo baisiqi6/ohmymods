@@ -67,6 +67,19 @@ public static class ShopPlanner_Start_WorldShopRetry_Patch
     }
 }
 
+#if !ANDROID
+[HarmonyPatch(typeof(PoolManager), nameof(PoolManager.InitPools))]
+internal static class PoolManager_EgyptNorsePeasant_InitPools_Patch
+{
+    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+    private static void Postfix(PoolManager __instance, bool __runOriginal)
+    {
+        if (__runOriginal && Managers.Inst?.pools == __instance)
+            PatchRoles_Castle.EnsureEgyptNorsePeasantPool();
+    }
+}
+#endif
+
 public static class PatchRoles_Castle
 {
     public static int GREECE_BIOME => BiomeHolder.GreeceBiomeIndex;
@@ -83,6 +96,7 @@ public static class PatchRoles_Castle
 #endif
     private const int CrossbowSyncIdMin = 31000, CrossbowSyncIdMax = 31999;
     private const int BerserkerLeaderToolSyncId = 30150;
+    private const int EgyptNorsePeasantSyncId = 30151;
     private static Il2CppArrayBase<DroppableTool> _allToolsCache;
     private static ShopPlanner _initializedShopPlanner;
 
@@ -486,6 +500,7 @@ public static class PatchRoles_Castle
 #endif
                 PatchDivine_GhostSquads.EnsurePools();
 
+            EnsureEgyptNorsePeasantPool();
             if (!plan.Any) return;
 #if KTC_GAME_250 || (ANDROID && KTC_GAME_248)
             if (plan.Javelin) PatchRoles_Javelin.EnsureRuntimePools(Managers.Inst != null ? Managers.Inst.holder : null);
@@ -647,6 +662,39 @@ public static class PatchRoles_Castle
     }
 #endif
 
+    internal static Character EnsureEgyptNorsePeasantPool()
+    {
+#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
+        if (BiomeHolder.Inst?.BiomeIndex != WorldShopPlan.EgyptBiomeIndex) return null;
+        var pm = Managers.Inst?.pools;
+        if (pm == null || pm.cachedNamePoolPairs == null) return null;
+#if ANDROID
+        if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(pm)) return null;
+#endif
+        var character = EgyptNorsePeasantRuntime.ResolveNorsePrefab();
+        if (character == null) return null;
+        var prefab = character.gameObject;
+        // SpawnGO applies the active biome swap even when passed an explicit prefab.
+        if (BiomeData.GetAssetSwap(prefab) != prefab) return null;
+        var pool = Pool.GetPoolFromPrefabAsset(prefab);
+        var named = pm.GetPoolByPrefabName(prefab.name);
+        if (pool != null && named != null && pool != named) return null;
+        if (pool == null) pool = named;
+        if (pool != null && pool.prefab != prefab) return null;
+        if (pool == null) DestroyOrphanPools(pm, prefab);
+        var registered = RegisterSyncedPool(pm, prefab, prefab.name, EgyptNorsePeasantSyncId, pool);
+        if (registered != null && Pool.GetPoolFromPrefabAsset(prefab) == registered
+            && pm.GetPoolByPrefabName(prefab.name) == registered)
+        {
+#if ANDROID
+            EgyptNorsePeasantRuntime.BindAndroidPoolScale(registered);
+#endif
+            return character;
+        }
+#endif
+        return null;
+    }
+
     internal static Pool EnsureBerserkerLeaderToolPool(GameObject prefab)
     {
         var managers = Managers.Inst;
@@ -741,6 +789,7 @@ public static class PatchRoles_Castle
             or >= EgyptKnightSquadSyncIdMin and <= EgyptKnightSquadSyncIdMax
 #endif
             or BerserkerLeaderToolSyncId
+            or EgyptNorsePeasantSyncId
             or >= CrossbowSyncIdMin and <= CrossbowSyncIdMax;
 
     /// <summary>

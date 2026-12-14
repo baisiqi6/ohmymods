@@ -597,6 +597,7 @@ public static class WarriorPeasant_OnEnable_Patch
     // → 0.70×32/18 ≈ 1.244444。转职 Promote（PatchRoles_Character）、WarriorPeasant.OnEnable、
     // Peasant_norselands.OnEnable 三个入口共用此常量，避免三份魔数各自漂移。
     internal const float NorseCivilianScaleY = 0.70f * 32f / 18f;
+    internal const float EgyptWarriorPeasantScaleY = 1.10f;
 
     [HarmonyPatch(nameof(WarriorPeasant.OnEnable))]
     [HarmonyPostfix]
@@ -604,6 +605,12 @@ public static class WarriorPeasant_OnEnable_Patch
     {
         try
         {
+            if (GreekScaleScope.IsEgyptScaleBiome())
+            {
+                GreekScaleScope.ApplyYEgypt(__instance.transform, EgyptWarriorPeasantScaleY);
+                GreekScaleScope.RegisterEgypt(__instance.GetComponent<Mover>(), EgyptWarriorPeasantScaleY);
+                return;
+            }
             GreekScaleScope.ApplyY(__instance.transform, NorseCivilianScaleY);
             ScaleRegistryHolder.Register(__instance.GetComponent<Mover>(), NorseCivilianScaleY);
         }
@@ -645,6 +652,13 @@ public static class Peasant_OnEnable_Patch
             string name = __instance.gameObject.name;
             if (name.Contains("Peasant_norselands"))
             {
+                if (GreekScaleScope.IsEgyptScaleBiome())
+                {
+                    float egyptY = WarriorPeasant_OnEnable_Patch.EgyptWarriorPeasantScaleY;
+                    GreekScaleScope.ApplyYEgypt(__instance.transform, egyptY);
+                    GreekScaleScope.RegisterEgypt(__instance.GetComponent<Mover>(), egyptY);
+                    return;
+                }
                 float targetY = WarriorPeasant_OnEnable_Patch.NorseCivilianScaleY;
                 GreekScaleScope.ApplyY(__instance.transform, targetY);
                 ScaleRegistryHolder.Register(__instance.GetComponent<Mover>(), targetY);
