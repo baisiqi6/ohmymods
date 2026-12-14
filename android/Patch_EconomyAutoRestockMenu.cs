@@ -9,6 +9,8 @@ internal static class MobileEconomyMenu
 {
     private const int MinTarget = 1;
     private const int MaxTarget = 200;
+    private const int RolePapyrusScroll = 9;
+    private const int MaxPapyrusScrollTarget = 10;
     private const string HelpPrefix = "双倍金库付款 · ";
     private static readonly Action GemChestBonusDecrement = static () => ChangeGemChestBonus(-1);
     private static readonly Action GemChestBonusIncrement = static () => ChangeGemChestBonus(1);
@@ -60,6 +62,7 @@ internal static class MobileEconomyMenu
         new Row(3, "狂战士", "人", sided: true),
         new Row(4, "无业村民 · 面包", "人"),
         new Row(5, "农民 · 镰刀", "人"),
+        new Row(RolePapyrusScroll, "埃及卷轴 · 书铺", "本"),
         new Row(6, "投石车 · 火药桶", "份", sided: true),
         new Row(7, "希腊火焰塔 · 弹药", "份", sided: true),
     };
@@ -75,16 +78,19 @@ internal static class MobileEconomyMenu
 
         foreach (Row row in Rows)
         {
-            bool blocked = row.Role == 7 && WorldConfigProfiles.IsGreeceOnlyBlocked;
+            bool egyptOnly = row.Role == RolePapyrusScroll;
+            bool blocked = egyptOnly ? WorldConfigProfiles.IsEgyptOnlyBlocked
+                : row.Role == 7 && WorldConfigProfiles.IsGreeceOnlyBlocked;
+            string blockedBadge = egyptOnly ? MobileModPanel.EgyptOnlyBadge : MobileModPanel.GreeceOnlyBadge;
             string help = HelpPrefix + PatchEconomy_AutoRestock.GetSummary(row.Role);
             panel.Toggle(row.Title, EnabledEntry(row.Role).Value, help, row.Toggle,
-                blocked: blocked, blockedBadge: MobileModPanel.GreeceOnlyBadge);
+                blocked: blocked, blockedBadge: blockedBadge);
             foreach (TargetControl target in row.Targets)
             {
                 string targetHelp = target.Side == Island
                     ? help : HelpPrefix + PatchEconomy_AutoRestock.GetSummary(row.Role, target.Side);
                 panel.Quantity(target.Title, TargetEntry(row.Role, target.Side).Value, targetHelp,
-                    target.Decrement, target.Increment, blocked: blocked, blockedBadge: MobileModPanel.GreeceOnlyBadge);
+                    target.Decrement, target.Increment, blocked: blocked, blockedBadge: blockedBadge);
             }
         }
     }
@@ -103,6 +109,7 @@ internal static class MobileEconomyMenu
             case 3: return ModConfig.AutoRestockBerserkersEnabled;
             case 4: return ModConfig.AutoRestockPeasantsEnabled;
             case 5: return ModConfig.AutoRestockFarmersEnabled;
+            case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsEnabled;
             case 6: return ModConfig.AutoRestockCatapultBarrelsEnabled;
             case 7: return ModConfig.AutoRestockFireTowerAmmoEnabled;
             default: throw new ArgumentOutOfRangeException(nameof(role), role, "unknown auto-restock role");
@@ -120,6 +127,7 @@ internal static class MobileEconomyMenu
             case 3: return side == Left ? ModConfig.AutoRestockBerserkersLeftTarget : ModConfig.AutoRestockBerserkersRightTarget;
             case 4: return ModConfig.AutoRestockPeasantsTarget;
             case 5: return ModConfig.AutoRestockFarmersTarget;
+            case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsTarget;
             case 6: return side == Left ? ModConfig.AutoRestockCatapultBarrelsLeftTarget : ModConfig.AutoRestockCatapultBarrelsRightTarget;
             case 7: return side == Left ? ModConfig.AutoRestockFireTowerAmmoLeftTarget : ModConfig.AutoRestockFireTowerAmmoRightTarget;
             default: throw new ArgumentOutOfRangeException(nameof(role), role, "unknown auto-restock role");
@@ -162,7 +170,8 @@ internal static class MobileEconomyMenu
     {
         MelonPreferences_Entry<int> entry = TargetEntry(role, side);
         int current = entry.Value;
-        int value = Math.Clamp(current + step, side == Island ? MinTarget : 0, MaxTarget);
+        int max = role == RolePapyrusScroll ? MaxPapyrusScrollTarget : MaxTarget;
+        int value = Math.Clamp(current + step, side == Island ? MinTarget : 0, max);
         if (value == current) return;
         entry.Value = value;
         string sideLabel = side == Island ? "" : side == Left ? " side=left" : " side=right";

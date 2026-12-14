@@ -74,6 +74,7 @@ internal static class Program
         float? seededStaffCooldown = null;
         float? seededMap = null;
         bool configOnly = false;
+        bool strict = false;
         bool oldCfg = false;
         bool seedFastBuild = false;
         bool seedBoat = false;
@@ -97,6 +98,7 @@ internal static class Program
                 continue;
             }
             if (arg == "--config-only") { configOnly = true; continue; }
+            if (arg == "--strict") { strict = true; continue; }
             if (ProfessionPreferenceChecks.Seed(arg)) continue;
             if (EconomyMenuChecks.Seed(arg)) continue;
             if (WorldLayoutPreferenceChecks.Seed(arg)) continue;
@@ -127,6 +129,11 @@ internal static class Program
                 seedRoleScale = true;
             else
                 artifactArgs.Add(arg);
+        }
+        if (strict && configOnly)
+        {
+            Console.WriteLine("--strict requires the full suite, including artifact metadata");
+            return 1;
         }
         if (seededSpeed.HasValue)
         {
@@ -585,7 +592,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 83, "all other 83 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 85, "all other 85 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -619,7 +626,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 84, "Initialize creates 84 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 86, "Initialize creates 86 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -1497,19 +1504,18 @@ internal static class MenuChecks
             (player, "panel.Quantity(summonPrefix + \"北欧亡灵小队\"", "EgyptOrGreece"),
             (player, "panel.Toggle(\"法杖轮换头饰\"", "Greece"),
             (world, "panel.Toggle(\"跨世界坐骑\"", "Greece"),
-            (economy, "panel.Toggle(row.Title,", "Greece"),
-            (economy, "panel.Quantity(target.Title,", "Greece")
+            (economy, "panel.Toggle(row.Title,", null),
+            (economy, "panel.Quantity(target.Title,", null)
         })
         {
             int start = source.IndexOf(control, StringComparison.Ordinal);
             int end = start < 0 ? -1 : source.IndexOf(");", start, StringComparison.Ordinal);
-            string condition = source == economy ? "blocked" : "WorldConfigProfiles.Is" + restriction + "OnlyBlocked";
-            Checks.Check(end >= 0 && source[start..end].Contains(
-                $"blocked: {condition}, blockedBadge: MobileModPanel.{restriction}OnlyBadge"),
+            string worldLockArguments = restriction == null
+                ? "blocked: blocked, blockedBadge: blockedBadge"
+                : $"blocked: WorldConfigProfiles.Is{restriction}OnlyBlocked, blockedBadge: MobileModPanel.{restriction}OnlyBadge";
+            Checks.Check(end >= 0 && source[start..end].Contains(worldLockArguments),
                 control + " passes its world restriction and matching badge to the panel");
         }
-        Checks.Check(economy.Contains("bool blocked = row.Role == 7 && WorldConfigProfiles.IsGreeceOnlyBlocked;"),
-            "only the fire tower restock role uses the Greece world lock");
 
         foreach (var (name, label) in new[]
         {
@@ -2823,7 +2829,7 @@ internal static class ArtifactChecks
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "6ecbee0edd1ef1d655061054114ce49c76a49e0e7cea092506f053732c1d9ff9" },
-            { "android/Patch_EconomyAutoRestockMenu.cs", "b6aede745ab626bd327e0998ba3ab1949670c06ef2871eafea0c29c96198f0d0" },
+            { "android/Patch_EconomyAutoRestockMenu.cs", "bff90706b378a7048d44ae29252785aa452be40608066b1fc58a5fb6c3b4d666" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
             { "android/PanelGesture.cs", "51071fefbc1a1ab4b8f23ee84bf10925c325d8414400b9ed186af238c136e97b" },
@@ -2834,7 +2840,7 @@ internal static class ArtifactChecks
             { "android/PatchWorld_Mover.cs", "61e1f50f231342a9788af2282b04292e150ea6cf8ab9045adcc5c21af1fbfbb7" },
             { "android/TouchClaims.cs", "ff41eb50d02792ff8da8d62ed4f4a7c18a3d7ce3eb07d4ce79859c93f5fb140a" },
             { "android/tests/MelonLoggerStub.cs", "1fdb85df4e39b15f2910ecb636be3512bf3d5359f7baee52a6df54c835f4e4c7" },
-            { "android/tests/EconomyMenuChecks.cs", "ef126582731c869743de75ae055f2cffcb13c2fe57ee8bc2e1d4c0c8a0b5994b" },
+            { "android/tests/EconomyMenuChecks.cs", "b3dbad77ea69848a6eeddf3f628f60738a90b62a0c086dbc5e2ff7c3cf6f1771" },
             { "android/tests/MelonPreferencesStub.cs", "edc8807a38e79673fb251e90f9a8c7c92ffae3b8f6c50f761c552b4abe27ae50" },
             { "android/tests/population-android/Stubs.cs", "4acd6fd0dd282c1c2bb51bad36dbda1d53e343cfedd203941efce39923c75cf7" },
             { "android/tests/population-android/Program.cs", "1c6041f8fe66cfeaca8c985df81018d9de989a0fe0edc792e414449061d97463" },
@@ -3861,8 +3867,8 @@ internal static class ArtifactChecks
             "OnGUI", "DrawHud", "OhMyMods.AndroidProbe.MobilePopulation"), "ProbeTicker.OnGUI calls MobilePopulation.DrawHud");
 
         var restock = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_AutoRestock");
-        Checks.Check(!restock.IsNil && ConstantValue(reader, restock, "LaneCount") == 13,
-            "the Android restock artifact has thirteen lanes");
+        Checks.Check(!restock.IsNil && ConstantValue(reader, restock, "LaneCount") == 14,
+            "the Android restock artifact has fourteen lanes, including the papyrus shop");
         if (restock.IsNil) return;
         var target = reader.GetTypeDefinition(restock).GetMethods().Select(reader.GetMethodDefinition)
             .Single(method => reader.GetString(method.Name) == "RoleTarget");
@@ -3872,6 +3878,8 @@ internal static class ArtifactChecks
             .Select(instruction => reader.GetFieldDefinition(MetadataTokens.FieldDefinitionHandle(instruction.OperandToken & 0x00FFFFFF)))
             .Where(field => TypeName(reader, field.GetDeclaringType()) == "KingdomEnhancedMod.ModConfig")
             .Select(field => reader.GetString(field.Name)).ToHashSet();
+        Checks.Check(fields.Contains("AutoRestockPapyrusScrollsTarget"),
+            "Android RoleTarget reads the papyrus shop preference");
         foreach (string role in new[] { "Ninjas", "Berserkers", "CatapultBarrels", "FireTowerAmmo" })
         {
             foreach (string side in new[] { "Left", "Right" })
@@ -4149,6 +4157,7 @@ internal static class ArtifactChecks
         foreach (var (menu, restriction) in new[]
         {
             ("MobileEconomyMenu", "Greece"),
+            ("MobileEconomyMenu", "Egypt"),
             ("MobileWorldMenu", "Greece"),
             ("MobilePlayerMenu", "Greece"),
             ("MobilePlayerMenu", "Egypt"),

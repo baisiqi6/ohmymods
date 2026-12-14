@@ -415,6 +415,8 @@ namespace KingdomEnhancedMod
     {
         internal enum Scope { Unknown, Inactive, Active }
         internal static bool IsActive = true;
+        internal static int BiomeIndex;
+        internal static bool IsEgyptActive => ModConfig.Enabled.Value && BiomeIndex == 6;
         internal static Scope Current() => IsActive ? Scope.Active : Scope.Inactive;
     }
     public class ConfigEntry<T> { public T Value; }
@@ -424,6 +426,8 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<bool> MusketeerEnabled = new();
         public static ConfigEntry<bool> AutoRestockMusketeersEnabled = new();
         public static ConfigEntry<int> AutoRestockMusketeersTarget = new() { Value = 15 };
+        public static ConfigEntry<bool> AutoRestockPapyrusScrollsEnabled = new();
+        public static ConfigEntry<int> AutoRestockPapyrusScrollsTarget = new() { Value = 4 };
         public static ConfigEntry<int> AutoRestockNinjasLeftTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockNinjasRightTarget = new() { Value = 15 };
         public static ConfigEntry<int> AutoRestockBerserkersLeftTarget = new() { Value = 15 };
@@ -454,6 +458,8 @@ namespace KingdomEnhancedMod
         {
             Enabled = new ConfigEntry<bool> { Value = true };
             MusketeerEnabled.Value = false; AutoRestockMusketeersEnabled.Value = false; AutoRestockMusketeersTarget.Value = 15;
+            AutoRestockPapyrusScrollsEnabled.Value = false;
+            AutoRestockPapyrusScrollsTarget.Value = 4;
             AutoRestockWorkersEnabled = new ConfigEntry<bool>();
             AutoRestockArchersEnabled = new ConfigEntry<bool>();
             AutoRestockNinjasEnabled = new ConfigEntry<bool>();
@@ -486,10 +492,11 @@ namespace KingdomEnhancedMod
     /// Role 5 (Farmer) mirrors production identification: ShopScythe GO tag.</summary>
     internal static class AutoRestockCounts
     {
-        internal static readonly string[] Tags = { "Hammer", "Bow", "Katana", "BerserkerTool", "Bread", "Scythe" };
-        internal static readonly int[] Live = new int[6];
-        internal static readonly int[] Stock = new int[6];
-        internal static readonly int[] Incoming = new int[6];
+        internal const int RolePapyrusScroll = 6;
+        internal static readonly string[] Tags = { "Hammer", "Bow", "Katana", "BerserkerTool", "Bread", "Scythe", "PapyrusScroll" };
+        internal static readonly int[] Live = new int[RolePapyrusScroll + 1];
+        internal static readonly int[] Stock = new int[RolePapyrusScroll + 1];
+        internal static readonly int[] Incoming = new int[RolePapyrusScroll + 1];
         internal static bool RefreshResult = true;
         internal static long _version;
         internal static readonly List<PayableShop> _shops = new();
@@ -500,7 +507,7 @@ namespace KingdomEnhancedMod
         internal static int LiveCount(int role) => (uint)role < Live.Length ? Live[role] : 0;
         internal static int StockCount(int role) => (uint)role < Stock.Length ? Stock[role] : 0;
         internal static int IncomingCount(int role) => role == 4 && (uint)role < Incoming.Length ? Incoming[role] : 0;
-        private static readonly int[] LeftStock = new int[6];
+        private static readonly int[] LeftStock = new int[RolePapyrusScroll + 1];
         internal static int SideOf(PayableShop shop)
             => shop.transform.position.x < Managers.Inst.kingdom.campfirePosition ? 0 : 1;
         internal static int SideOfCached(IntPtr goPtr, IntPtr shopPtr)
@@ -519,6 +526,7 @@ namespace KingdomEnhancedMod
             for(int r=0;r<4;r++) if(shop.itemPrefab.tag == Tags[r]) return r;
             if(shop.gameObject.CompareTag("ShopScythe")) return 5;
             if(shop is PayableShopBaker) return 4;
+            if(shop.gameObject.CompareTag("ShopArtisan") || shop.itemPrefab.tag == "PapyrusScroll") return RolePapyrusScroll;
             return -1;
         }
         /// <summary>Test hook: models a native callback landing inside the tax-tick refresh.</summary>

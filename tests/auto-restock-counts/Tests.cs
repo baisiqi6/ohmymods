@@ -43,6 +43,7 @@ internal sealed class Env
         Managers.shopPlanner = Planner;
         ModConfig.Enabled = ConfigEntry<bool>.On(true);
         Mask(true, true, true, true);
+        ModConfig.AutoRestockPapyrusScrollsEnabled = ConfigEntry<bool>.On(false);
     }
 
     public void Mask(bool w, bool a, bool n, bool b, bool p = false, bool f = false)
@@ -89,6 +90,9 @@ internal sealed class Env
         go.tag = goTag;
         var shop = new PayableSidedShop { Pointer = Next(), side = side, itemPrefab = new Droppable { tag = tag, Pointer = Next() }, itemCountOverride = itemCount };
         go.Add(shop);
+        GameObject prefab = Fabric.NewGo(Next(), 0, null);
+        prefab.tag = tag;
+        prefab.Add(shop.itemPrefab);
         var items = new Droppable[itemCount];
         for (int i = 0; i < itemCount; i++) items[i] = MakeItem(tag);
         shop.SetItems(items);
@@ -948,7 +952,7 @@ internal static class Tests
         Test.Eq(e.R(), true, "seed");
         Test.Eq(Live(5), 1, "farmer live is cached here");
         Test.Eq(Stock(5), 2, "farmer stock is cached here");
-        for (int role = 6; role <= 8; role++)
+        for (int role = 7; role <= 8; role++)
         {
             Test.Eq(Live(role), 0, "role " + role + " never reports live here");
             Test.Eq(Stock(role), 0, "role " + role + " never reports stock here");
@@ -1020,6 +1024,7 @@ internal static class Program
         foreach ((string name, Action a) in tests) Test.Run(name, a);
         Additional.Run();
         BreadTests.Run();
+        PapyrusCountsTests.Run();
         MusketeerCountsTests.Run();
         Console.WriteLine($"TOTAL pass={Test.Pass} fail={Test.Fail} of {Test.Pass+Test.Fail}");
         return Test.Fail == 0 ? 0 : 1;
