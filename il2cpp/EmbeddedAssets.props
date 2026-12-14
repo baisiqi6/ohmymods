@@ -7,6 +7,7 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/fx_musket_hit.png" LogicalName="KingdomEnhancedMod.fx_musket_hit.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/fx_teleport_goblin.png" LogicalName="KingdomEnhancedMod.fx_teleport_goblin.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/fx_teleport_assistant.png" LogicalName="KingdomEnhancedMod.fx_teleport_assistant.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/fx_teleport_banker*.png" LogicalName="KingdomEnhancedMod.%(Filename)%(Extension)" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/fx_greek_fire_burst.png" LogicalName="KingdomEnhancedMod.fx_greek_fire_burst.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ShopV2Hero.png" LogicalName="KingdomEnhancedMod.ShopV2Hero.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ShopV2Shield.png" LogicalName="KingdomEnhancedMod.ShopV2Shield.png" />

@@ -29,12 +29,15 @@ internal static class Program
         Test("externally destroyed renderer recovers", CheckExternalDestroy);
         Test("nonfinite and invalid input never acquires a slot", CheckInvalidInput);
         Test("corrupt PNG and partial sprite build clean up and reset", CheckLoadFailure);
+        Test("optional strip honors six-frame timing, shares its decode and unloads", CheckOptionalStrip);
+        Test("missing, corrupt and wrong-size optional strips use the shared fallback", CheckOptionalFallback);
         Console.WriteLine($"pixel-fx: {passed} passed");
     }
 
     private static void Test(string name, Action test)
     {
         UObject.Created.Clear();
+        KingdomEnhancedPlugin.Instance.LogSource.Warnings.Clear();
         ImageConversion.Loads = 0;
         Sprite.CreateCalls = Sprite.FailAtCreate = 0;
         Texture2D.GetPixels32Calls = 0;
@@ -60,6 +63,65 @@ internal static class Program
 
     private static SpriteRenderer Current()
         => UObject.Created.OfType<SpriteRenderer>().Single(renderer => !renderer.Destroyed && renderer.enabled);
+
+    private const string OptionalSix = "optional-teleport-six.png";
+
+    private static PixelFxHandle PlayOptional(string file, float anchor = .12f)
+        => PixelFxPlayer.PlayOptionalStrip(PixelFxKind.TeleportAssistant, file, PixelFxChannel.Teleport,
+            Origin, false, 0, 0, 0, alpha: .85f, anchorSeconds: anchor);
+
+    private static void CheckOptionalStrip()
+    {
+        var handle = PlayOptional(OptionalSix);
+        Check(handle.IsValid && Sprite.CreateCalls == 6, "six optional frames built");
+        var renderer = Current();
+        var initial = renderer.sprite;
+        var texture = initial.texture;
+        Check(texture.width == 264 && texture.height == 36 && initial.pivot == new Vector2(22f, 3f)
+            && initial.pixelsPerUnit == 32f && texture.filterMode == FilterMode.Point
+            && texture.wrapMode == TextureWrapMode.Clamp, "optional strip geometry and sampling");
+        Check(renderer.color == new Color(1f, 1f, 1f, .85f), "white vertex RGB and authored alpha");
+        PixelFxPlayer.TickChannel(PixelFxChannel.Teleport, .119f);
+        Check(renderer.sprite.rect.x == 88, "F2 before the reveal");
+        PixelFxPlayer.TickChannel(PixelFxChannel.Teleport, .002f);
+        Check(renderer.sprite.rect.x == 88, "F2 after the reveal");
+        PixelFxPlayer.TickChannel(PixelFxChannel.Teleport, .25f);
+        Check(!renderer.enabled, "six-frame strip expires");
+        Check(PlayOptional(OptionalSix).IsValid && ImageConversion.Loads == 1
+            && Current().sprite == initial, "repeat uses the cached sprites");
+        PixelFxPlayer.Shutdown();
+        Check(texture.Destroyed && initial.Destroyed, "shutdown frees the optional strip");
+        Check(PlayOptional(OptionalSix).IsValid && ImageConversion.Loads == 2
+            && Current().sprite != initial, "post-shutdown play loads a fresh strip");
+    }
+
+    private static void CheckOptionalFallback()
+    {
+        var warnings = KingdomEnhancedPlugin.Instance.LogSource.Warnings;
+        var missing = PlayOptional("fx_teleport_banker_dwarf.png");
+        var fallback = Current().sprite.texture;
+        Check(missing.IsValid && fallback.width == 308 && ImageConversion.Loads == 1 && warnings.Count == 0,
+            "missing optional resource only decodes fallback and stays silent");
+        PixelFxPlayer.Cancel(missing);
+        PixelFxPlayer.Cancel(PlayOptional("fx_teleport_banker_dwarf.png"));
+        Check(ImageConversion.Loads == 1 && warnings.Count == 0, "missing strip remains silent");
+
+        ImageConversion.MutateInput = bytes => bytes[..20];
+        var corrupt = PlayOptional(OptionalSix);
+        Check(corrupt.IsValid && Current().sprite.texture == fallback && warnings.Count == 1,
+            "corrupt optional strip warns and uses the loaded fallback");
+        PixelFxPlayer.Cancel(corrupt);
+        ImageConversion.MutateInput = null;
+        PixelFxPlayer.Cancel(PlayOptional(OptionalSix));
+        Check(ImageConversion.Loads == 2 && warnings.Count == 1, "corrupt optional strip failure is cached");
+
+        var wrongSize = PlayOptional("fx_shield_block.png");
+        Check(wrongSize.IsValid && Current().sprite.texture == fallback && warnings.Count == 2
+            && ImageConversion.Loads == 3, "wrong-sized strip falls back and warns once");
+        PixelFxPlayer.Cancel(wrongSize);
+        PixelFxPlayer.Cancel(PlayOptional("fx_shield_block.png"));
+        Check(ImageConversion.Loads == 3 && warnings.Count == 2, "invalid dimensions are cached");
+    }
 
     private static void CheckStrip(PixelFxKind kind, JsonElement strip, float lifetime)
     {

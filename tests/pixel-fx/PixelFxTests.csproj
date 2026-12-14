@@ -18,5 +18,6 @@
     <EmbeddedResource Include="../../il2cpp/Assets/fx_teleport_goblin.png" LogicalName="KingdomEnhancedMod.fx_teleport_goblin.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/fx_teleport_assistant.png" LogicalName="KingdomEnhancedMod.fx_teleport_assistant.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/fx_greek_fire_burst.png" LogicalName="KingdomEnhancedMod.fx_greek_fire_burst.png" />
+    <EmbeddedResource Include="optional-teleport-six.png" LogicalName="KingdomEnhancedMod.optional-teleport-six.png" />
   </ItemGroup>
 </Project>

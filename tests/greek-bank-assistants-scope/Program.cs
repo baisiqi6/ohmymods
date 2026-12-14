@@ -67,6 +67,18 @@ static partial class Program
         Eq((int)PickUpPolicy.Everyone, (int)coin.pickUpPolicy, "native policy restored");
     }
 
+    static GameObject[] ActiveHandoffCoins() => UnityEngine.Object.All.OfType<GameObject>()
+        .Where(view => view.name == "KEM_BankAssistantHandoffCoin" && view.activeInHierarchy).ToArray();
+
+    static void StartHandoff(Env env, BankAssistantCoinOriginKind kind = BankAssistantCoinOriginKind.Farm)
+    {
+        env.Actor.AddComponent<SpriteRenderer>();
+        env.Actor.transform.position = new Vector3(-3f, .5f, .7f);
+        SetField(env.Helper, "RoundKind", kind);
+        SetField(env.Helper, "CarriedCoins", 8);
+        Invoke("TeleportHomeAndDeposit", env.Helper);
+    }
+
     /// <summary>
     /// 真实池路径 fixture：走生产 EnsurePools/EnsureActors 与原生式 SpawnGO 克隆
     /// （HideAndDontSave 标志、DontSave 过滤、_activeCache 登记），覆盖 issue-81 的
@@ -576,7 +588,8 @@ static partial class Program
             False(ActiveCollector(0), "an expired gap homes the collector");
             Eq(0, GetField<int>(e.Helper, "CarriedCoins"), "carried coins are closed out at home");
             Eq(0f, WaitDeadline(e.Helper), "the deadline is cleared when the trip ends");
-            True(Math.Abs(e.Actor.transform.position.x + 1.65f) < 0.01f, "the actor is back at its home slot");
+            True(Math.Abs(e.Actor.transform.position.x + .92f) < 0.01f, "the actor returned beside the vault");
+            True(BankAssistantHandoffVisuals.IsActive(0), "the expired trip starts the handoff");
             Eq(100, e.B._stashedCoins);
             Eq(0, PlayerPrefs.SetIntCalls);
         });
@@ -636,7 +649,8 @@ static partial class Program
             Eq(0, GetField<int>(e.Helper, "CarriedCoins"), "the trip closes out at home");
             Eq(0f, WaitDeadline(e.Helper));
             False(ActiveCollector(0), "the collector is released at the trip target");
-            True(Math.Abs(e.Actor.transform.position.x + 1.65f) < 0.01f, "the actor teleported home");
+            True(Math.Abs(e.Actor.transform.position.x - 1.52f) < 0.01f, "the actor landed beside the vault");
+            True(BankAssistantHandoffVisuals.IsActive(0), "full trip begins the visual handoff");
             False(neighbour.gameObject.Alive, "nearby sweep coin is the twentieth consumed coin");
             True(target.gameObject.Alive, "original target survives as the twenty-first candidate");
             Eq(1, target.ClearClaimCalls, "home releases the original target exactly once");
@@ -669,6 +683,7 @@ static partial class Program
             Eq(0f, WaitDeadline(e.Helper), "the lease clears the pending gap");
             True(GetField<bool>(e.Helper, "RestockReserved"), "the lease is recorded");
             Eq(0, GetField<int>(e.Helper, "CarriedCoins"), "carried coins are closed out before the lease");
+            False(BankAssistantHandoffVisuals.IsActive(0), "borrow settlement suppresses the visual");
             False(ActiveCollector(0), "leased helper leaves collection duty");
 
             BankAssistantCoordinator.ReleaseRestockAssistant(index, actor, false);
@@ -843,6 +858,132 @@ static partial class Program
             CoordinatorUpdate(e.C);
             True(renderer.enabled, "revealed after the second window");
             False(BankAssistantTeleportVisuals.IsWaiting(0), "not permanently hidden");
+        });
+        Test("return handoff stands beside the banker, waits for reveal, freezes on pause and leaves credit alone", () =>
+        {
+            var e = new Env();
+            e.B.transform.position = new Vector3(1f, .5f, .7f);
+            e.B.gameObject.AddComponent<SpriteRenderer>().color = Color.white;
+            StartHandoff(e, BankAssistantCoinOriginKind.KnownPlayer);
+            True(BankAssistantHandoffVisuals.IsActive(0) && (bool)Invoke("IsFreeSlot", e.Helper), "free to schedule during handoff");
+            True(Math.Abs(e.Actor.transform.position.x - (1f - 1.22f)) < .001f, "stands on arrival side of banker");
+            Eq(.5f, e.Actor.transform.position.y, "ground Y");
+            Eq(.7f, e.Actor.transform.position.z, "ground Z");
+            True(e.Actor.transform.localScale.x > 0f, "faces toward banker");
+            Eq(0, GetField<int>(e.Helper, "CarriedCoins"), "trip count cleared immediately");
+            Eq(100, BankLive(), "no second credit at return");
+
+            Advance(.11f);
+            CoordinatorUpdate(e.C);
+            Eq(0, ActiveHandoffCoins().Length, "coins wait for reveal");
+            Advance(.02f);
+            CoordinatorUpdate(e.C);
+            var view = ActiveHandoffCoins().Single();
+            float originX = view.transform.position.x;
+            e.F.Game.state = Game.State.Paused;
+            Advance(.4f);
+            CoordinatorUpdate(e.C);
+            Eq(originX, view.transform.position.x, "non-Playing state freezes coin");
+            e.F.Game.state = Game.State.Playing;
+            Time.timeScale = 0f;
+            Advance(.4f);
+            CoordinatorUpdate(e.C);
+            Eq(originX, view.transform.position.x, "zero time scale freezes coin");
+            Time.timeScale = 1f;
+            Advance(.05f);
+            CoordinatorUpdate(e.C);
+            True(view.transform.position.x > originX, "flight resumes with the same coin");
+            Eq(originX, e.Actor.transform.position.x, "idle patrol waits through the toss");
+            Eq(100, BankLive(), "flight leaves the balance alone");
+            e.Disable();
+            Eq(0, ActiveHandoffCoins().Length, "disable deactivates flight in the same frame");
+        });
+        Test("borrow, new claim and lease return preempt or suppress all handoff coins", () =>
+        {
+            foreach (bool tax in new[] { false, true })
+            {
+                var e = new Env();
+                StartHandoff(e);
+                Advance(.13f);
+                CoordinatorUpdate(e.C);
+                Eq(1, ActiveHandoffCoins().Length, "handoff has launched");
+                bool reserved = tax
+                    ? BankAssistantCoordinator.TryReserveForTax(1, out int index, out GameObject actor)
+                    : BankAssistantCoordinator.TryReserveForRestock(out index, out actor);
+                True(reserved && index == 0 && actor == e.Actor, "borrows the active slot immediately");
+                Eq(0, ActiveHandoffCoins().Length, "borrow clears active coin synchronously");
+                False(BankAssistantHandoffVisuals.IsActive(0), "borrow cancels the schedule");
+                SetField(e.Helper, "CarriedCoins", 3);
+                if (tax) BankAssistantCoordinator.ReleaseTaxAssistant(index, actor, true);
+                else BankAssistantCoordinator.ReleaseRestockAssistant(index, actor, true);
+                False(BankAssistantHandoffVisuals.IsActive(0), "lease return suppresses the visual");
+                Eq(100, BankLive(), "lease paths do not credit carried coins again");
+                ResetStatics();
+            }
+            var task = new Env();
+            StartHandoff(task);
+            Advance(.13f);
+            CoordinatorUpdate(task.C);
+            task.Claim();
+            False(BankAssistantHandoffVisuals.IsActive(0), "new productive claim cancels the handoff");
+            Eq(0, ActiveHandoffCoins().Length, "new task clears launched coin");
+        });
+        Test("new work with a coincident approach releases the old reveal window immediately", () =>
+        {
+            var e = new Env();
+            StartHandoff(e);
+            True(BankAssistantTeleportVisuals.IsWaiting(0), "handoff waiting to reveal");
+            var coin = e.F.AddCoin(e.Actor.transform.position.x + 2f);
+            True((bool)Invoke("TryAssign", e.Helper, coin, false), "new work takes the assistant on the same frame");
+            False(BankAssistantHandoffVisuals.IsActive(0), "old handoff cancelled");
+            False(BankAssistantTeleportVisuals.IsWaiting(0), "old reveal window released without a new jump");
+            True(e.Actor.GetComponent<SpriteRenderer>().enabled, "new task has a visible actor");
+        });
+        Test("empty, online and local co-op returns never start the handoff", () =>
+        {
+            var e = new Env();
+            Invoke("TeleportHomeAndDeposit", e.Helper);
+            False(BankAssistantHandoffVisuals.IsActive(0), "empty trip");
+            StartHandoff(e);
+            Advance(.13f);
+            CoordinatorUpdate(e.C);
+            Eq(1, ActiveHandoffCoins().Length, "handoff coin active before menu co-op switch");
+            e.F.Game.state = Game.State.Menu;
+            Time.timeScale = 0f;
+            Managers.COOP_ENABLED = true;
+            CoordinatorUpdate(e.C);
+            False(BankAssistantHandoffVisuals.IsActive(0), "menu co-op switch clears active handoff on same frame");
+            Eq(0, ActiveHandoffCoins().Length, "menu co-op switch clears flying coin on same frame");
+            Time.timeScale = 1f;
+            e.F.Game.state = Game.State.Playing;
+            Managers.COOP_ENABLED = false;
+            NetworkBigBoss.IsOnline = true;
+            StartHandoff(e);
+            False(BankAssistantHandoffVisuals.IsActive(0), "online trip");
+            NetworkBigBoss.IsOnline = false;
+            Managers.COOP_ENABLED = true;
+            StartHandoff(e);
+            False(BankAssistantHandoffVisuals.IsActive(0), "local co-op trip");
+            Eq(100, BankLive(), "no additional credit from the returns");
+        });
+        Test("a short return aligns with the ground without teleport FX and a world switch clears its flight", () =>
+        {
+            var e = new Env();
+            e.B.transform.position = new Vector3(1f, .5f, .7f);
+            e.B.gameObject.AddComponent<SpriteRenderer>().color = Color.white;
+            e.Actor.AddComponent<SpriteRenderer>();
+            e.Actor.transform.position = new Vector3(1f - 1.22f, .53f, .7f);
+            SetField(e.Helper, "CarriedCoins", 1);
+            Invoke("TeleportHomeAndDeposit", e.Helper);
+            Eq(.5f, e.Actor.transform.position.y, "short return still uses ground Y");
+            Eq(0, CoinCourierTeleportFx.ActiveCount, "no strip under the displacement threshold");
+            Advance(.01f);
+            CoordinatorUpdate(e.C);
+            Eq(1, ActiveHandoffCoins().Length, "first coin launches without a reveal delay");
+            Fixture.BuildForeign();
+            Advance(.01f);
+            CoordinatorUpdate(e.C);
+            Eq(0, ActiveHandoffCoins().Length, "old layer's flight is cleared");
         });
         Test("leasing an assistant under a pending teleport window gets a visible actor in the same call", () =>
         {

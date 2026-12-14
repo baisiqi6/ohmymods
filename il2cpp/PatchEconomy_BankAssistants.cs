@@ -93,6 +93,8 @@ public static class PatchEconomy_BankAssistants
     internal static int ExpectedActiveSlotCount => _expectedActiveSlots;
 
     private static readonly GameObject[] Prefabs = new GameObject[AssistantSlotCount];
+    private static readonly string[] SlotVisualNames = new string[AssistantSlotCount];
+    internal static string SlotVisualName(int index) => SlotVisualNames[index];
     // Greek calibration follows the controller, independent of slot and source banker height.
     private static readonly float[] GreekVisualScaleY = new float[AssistantSlotCount];
     private static readonly Pool[] Pools = new Pool[AssistantSlotCount];
@@ -470,6 +472,7 @@ public static class PatchEconomy_BankAssistants
             }
 
             Prefabs[i] = prefab;
+            SlotVisualNames[i] = visualName;
         }
     }
 
@@ -510,6 +513,7 @@ public static class PatchEconomy_BankAssistants
         if (prefab != null)
             UnityEngine.Object.Destroy(prefab);
         Prefabs[slot] = null;
+        SlotVisualNames[slot] = null;
         Pools[slot] = null;
         OwnedPoolPointers[slot] = IntPtr.Zero;
         RegisteredPoolManagers[slot] = IntPtr.Zero;
@@ -1693,7 +1697,8 @@ public class BankAssistantCoordinator : MonoBehaviour
             if (pass == 0 && (ActiveCollector[i] || helper.Target != null)) continue;
             if (helper.Target != null) ReleaseTarget(helper);
 #endif
-            if (helper.CarriedCoins > 0 || helper.UncreditedCoins > 0) TeleportHomeAndDeposit(helper);
+            if (helper.CarriedCoins > 0 || helper.UncreditedCoins > 0)
+                TeleportHomeAndDepositCore(helper, allowHandoff: false);
 #if IL2CPP
             if (helper.UncreditedCoins != 0 || helper.CarriedCoins != 0 || Il2CppFastRead.IsLive(helper.Target)) continue;
 #else
@@ -1705,6 +1710,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 #else
                 || helper.Actor == null || helper.Actor.Pointer != candidate.Pointer || !candidate.activeInHierarchy) return false;
 #endif
+            BankAssistantHandoffVisuals.CancelSlot(i);
             ActiveCollector[i] = false;
             helper.Moving = false;
             SetAnimationSpeed(helper, 0f);
@@ -1781,7 +1787,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         try { canReturn = returnHome && RestockReservationValid(index, actor); }
         catch { } // Invalid native context must still relinquish the local lease.
         finally { helper.RestockReserved = false; helper.Moving = false; helper.WaitDeadline = 0f; }
-        if (canReturn) TeleportHomeAndDeposit(helper);
+        if (canReturn) TeleportHomeAndDepositCore(helper, allowHandoff: false);
     }
 
     internal static bool TryGetWallInterior(Kingdom kingdom, out float left, out float right)
@@ -1835,13 +1841,15 @@ public class BankAssistantCoordinator : MonoBehaviour
                 || !candidate.transform.IsChildOf(layer)) continue;
 
             if (helper.Target != null && !ReleaseTarget(helper)) return false;
-            if (helper.CarriedCoins > 0 || helper.UncreditedCoins > 0) TeleportHomeAndDeposit(helper);
+            if (helper.CarriedCoins > 0 || helper.UncreditedCoins > 0)
+                TeleportHomeAndDepositCore(helper, allowHandoff: false);
             if (helper.CarriedCoins != 0 || helper.UncreditedCoins != 0 || helper.Target != null) continue;
             if (NetworkBigBoss.IsOnline || !RestockContextReady(out var currentLayer)
                 || currentLayer.Pointer != layer.Pointer || helper.Actor == null
                 || helper.Actor.Pointer != candidate.Pointer || !candidate.activeInHierarchy) return false;
 
             SetAnimationSpeed(helper, 0f);
+            BankAssistantHandoffVisuals.CancelSlot(i);
             // A native renderer restore can throw. Publish the lease only after
             // this fallible handoff so the caller never loses an unreturned slot.
             BankAssistantTeleportVisuals.ValidateSlot(
@@ -1904,7 +1912,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         try { canReturn = returnHome && TaxReservationValid(index, actor); }
         catch { } // Invalid native context must still relinquish the local lease.
         finally { helper.TaxReserved = false; helper.Moving = false; helper.WaitDeadline = 0f; }
-        if (canReturn) TeleportHomeAndDeposit(helper);
+        if (canReturn) TeleportHomeAndDepositCore(helper, allowHandoff: false);
     }
 
     public static void AttachTo(Banker banker)
@@ -2001,6 +2009,8 @@ public class BankAssistantCoordinator : MonoBehaviour
             return;
         }
         _hadAuthority = true;
+        if (BankAssistantHandoffVisuals.HasActive && !BankAssistantHandoffVisuals.IsOfflineSinglePlayer)
+            BankAssistantHandoffVisuals.Clear();
         float timeScale = BankAssistantHotRead.TimeScale();
         Game game = managers?.game;
 #if IL2CPP
@@ -2022,6 +2032,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         if (!GreekBankScope.IsAuthorityBanker(_mainBanker, _root, _rootTransform) || !BankAssistantHotRead.Live(poolManager)
             || !BankAssistantHotRead.Live(gameLayer) || !BankAssistantHotRead.Live(kingdom))
         {
+            if (BankAssistantHandoffVisuals.HasActive) BankAssistantHandoffVisuals.Clear();
             TaxCollectionResetHook?.Invoke(false);
             return;
         }
@@ -2038,6 +2049,9 @@ public class BankAssistantCoordinator : MonoBehaviour
         // 用统一谓词推进/失效所有槽（deadline 到点显形；清理中/已借出/离层/指针不符
         // → 取消本人的两端 FX 并归还捕获的 enabled）。
         UpdateTeleportPresentations();
+        if (BankAssistantHandoffVisuals.HasActive)
+            BankAssistantHandoffVisuals.Tick(_mainBanker, kingdom, gameLayer,
+                BankAssistantHotRead.DeltaTime(), BankAssistantHotRead.TimeNow());
         bool isScanTick = BankAssistantHotRead.TimeNow() >= _nextScanAt;
         PatchEconomy_AutoRestock.Tick(_mainBanker, managers, isScanTick);
         TaxCollectionTickHook?.Invoke(_mainBanker, managers, isScanTick);
@@ -2303,6 +2317,7 @@ public class BankAssistantCoordinator : MonoBehaviour
             if (helper.Actor != null && GreekBankScope.IsInCurrentLayer(helper.Actor, helper.ActorTransform)) continue;
 #endif
 
+            BankAssistantHandoffVisuals.CancelSlot(i);
             // 旧场景/已销毁的 actor 引用：只丢本地记账，绝不触碰旧对象。
             if (BankAssistantHotRead.Live(helper.Actor))
             {
@@ -3060,6 +3075,8 @@ public class BankAssistantCoordinator : MonoBehaviour
         if (!IsWorkCompatible(helper, coin, allowFarmSwitch)) return false;
         if (!coin.TryFriendlyClaim(helper.Actor, 20f)) return false;
 
+        bool interruptedHandoff = BankAssistantHandoffVisuals.IsActive(helper.Index);
+        if (interruptedHandoff) BankAssistantHandoffVisuals.CancelSlot(helper.Index);
         helper.OriginalPolicy = coin.pickUpPolicy;
         Claims[id] = helper.Index;
         helper.Target = coin;
@@ -3072,6 +3089,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         }
         catch { _cleanupPending = true; return false; }
 
+        if (interruptedHandoff) BankAssistantTeleportVisuals.EndSlot(helper.Index);
         float coinX = coin.transform.position.x;
         bool needsApproachTeleport = helper.CarriedCoins == 0
             || Mathf.Abs(helper.ActorTransform.position.x - coinX) > 6f;
@@ -3089,7 +3107,8 @@ public class BankAssistantCoordinator : MonoBehaviour
             // 零位移不发传送表现（位置写入/SendFullPosition 原样保留）。
             if (Vector3.Distance(helper.ActorTransform.position, approach) > 0.05f)
                 BankAssistantTeleportVisuals.NotifyTeleport(
-                    helper.Index, helper.Actor, helper.ActorTransform.position, approach);
+                    helper.Index, helper.Actor, helper.ActorTransform.position, approach,
+                    PatchEconomy_BankAssistants.SlotVisualName(helper.Index));
             helper.ActorTransform.position = approach;
             SendFullPosition(helper);
         }
@@ -3480,7 +3499,7 @@ public class BankAssistantCoordinator : MonoBehaviour
                 || !BankAssistantHotRead.Active(helper.Actor)) continue;
             // 等待判断必须在墙内 clamp（写 position + SendFullPosition）之前：
             // 显形窗口内禁止任何位置写入/巡逻推进。
-            if (BankAssistantTeleportVisuals.IsWaiting(i)) continue;
+            if (BankAssistantTeleportVisuals.IsWaiting(i) || BankAssistantHandoffVisuals.IsActive(i)) continue;
 
             if (!boundsRead)
             {
@@ -3661,20 +3680,46 @@ public class BankAssistantCoordinator : MonoBehaviour
     }
 
     private static void TeleportHomeAndDeposit(AssistantState helper)
+        => TeleportHomeAndDepositCore(helper, allowHandoff: true);
+
+    private static void TeleportHomeAndDepositCore(AssistantState helper, bool allowHandoff)
     {
         if (helper.Actor == null) return;
         // 回家=这一趟结束：断流 deadline 与本轮 owner 一律清零，绝不带进下一趟。
         ClearWaitDeadline(helper);
+        BankAssistantHandoffVisuals.CancelSlot(helper.Index);
         if (helper.Target != null && !ReleaseTarget(helper)) return;
         ReleaseRound(helper);
 
+        int carriedCoins = helper.CarriedCoins;
         Vector3 home = GetHomePosition(helper.Index);
-        if (Vector3.Distance(helper.ActorTransform.position, home) > 0.05f)
+        Vector3 from = BankAssistantHotRead.Position(helper.ActorTransform);
+        Vector3 vault = default;
+        float targetX = 0f;
+        bool handoff = allowHandoff && carriedCoins > 0 && BankAssistantHandoffVisuals.IsOfflineSinglePlayer
+            && !_cleanupPending && !helper.IsLeased && BankAssistantHotRead.Active(helper.Actor);
+        if (handoff)
         {
-            // 回家真实位移：离线时两端横纹 + 短显形窗口；位置/SendFullPosition 原样。
+            Kingdom kingdom = BankAssistantHotRead.Managers()?.kingdom;
+            handoff = TryGetWallInterior(kingdom, out float wallLeft, out float wallRight);
+            if (handoff)
+            {
+                vault = BankAssistantHandoffVisuals.VaultLanding(kingdom.campfirePosition, home);
+                targetX = BankAssistantHandoffVisuals.TryGetOutdoorLanding(_mainBanker, kingdom, out Vector3 landing)
+                    ? landing.x : vault.x;
+                home.x = BankAssistantHandoffVisuals.ComputeStandX(helper.Index, from.x, targetX, wallLeft, wallRight);
+            }
+        }
+
+        bool jumped = Vector3.Distance(from, home) > 0.05f;
+        if (jumped)
+        {
             BankAssistantTeleportVisuals.NotifyTeleport(
-                helper.Index, helper.Actor, helper.ActorTransform.position, home);
-            helper.ActorTransform.position = home;
+                helper.Index, helper.Actor, from, home, PatchEconomy_BankAssistants.SlotVisualName(helper.Index));
+        }
+        if (jumped || handoff)
+        {
+            BankAssistantHotRead.SetPosition(helper.ActorTransform, home);
             SendFullPosition(helper);
         }
         helper.Moving = false;
@@ -3690,6 +3735,12 @@ public class BankAssistantCoordinator : MonoBehaviour
             if (accepted > 0) helper.UncreditedCoins -= accepted;
         }
         if (helper.UncreditedCoins == 0) helper.CarriedCoins = 0;
+
+        if (handoff)
+        {
+            FaceTowards(helper.ActorTransform, targetX);
+            BankAssistantHandoffVisuals.Begin(helper.Index, helper.Actor, helper.ActorTransform, vault, carriedCoins);
+        }
     }
 
     // 用户拍板（2026-08-31）：原版容量=银行家钱包容量（资产个位数），投掷量上来后
@@ -3760,7 +3811,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         return home;
     }
 
-    private static void FaceTowards(Transform actor, float targetX)
+    internal static void FaceTowards(Transform actor, float targetX)
     {
 #if IL2CPP
         Vector3 scale = Il2CppFastRead.LocalScale(actor);
@@ -3803,6 +3854,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     private static void RunCleanup(bool destroyActors, bool syncDespawn)
     {
+        BankAssistantHandoffVisuals.Clear();
         PendingFarmBuffer.Clear();
         PatchEconomy_BankAssistants.ClearAtlasVisualProof();
         TaxCollectionResetHook?.Invoke(false);
@@ -4113,6 +4165,7 @@ public class BankAssistantVisualLifecycle : MonoBehaviour
     private void OnDisable()
     {
         BankAssistantVisualDriver.Unregister(this);
+        BankAssistantHandoffVisuals.Forget(_actorId);
         if (BankAssistantHotRead.Live(_actor))
         {
             GreekScaleScope.Restore(_actorTransform);

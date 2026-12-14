@@ -157,6 +157,36 @@ static class Program
             Assert(!BankAssistantTeleportVisuals.NeedsValidation(0), "record closed");
             Eq(0, CoinCourierTeleportFx.ActiveCount, "revealed handles stay owned and cancellable");
         });
+        Test("ten actor identities map to optional strips and missing strips fall back silently", () =>
+        {
+            string[] identities = { "banker", "banker_bamboo", "banker_deadlands", "banker_norselands",
+                "banker_greece", "banker_egypt", "banker_eastern", "banker_desert", "banker_royal", "banker_dwarf" };
+            foreach (string key in identities)
+            {
+                Assert(BankAssistantTeleportVisuals.TryResolveResourceFile(key, out string file)
+                    && file == $"fx_teleport_{key}.png", "canonical resource for " + key);
+                Assert(BankAssistantTeleportVisuals.ExtractIdentityKey($"KEM_BankAssistant_0_{key}") == key
+                    && BankAssistantTeleportVisuals.ExtractIdentityKey($"KEM_BankAssistant_8_{key}(Clone)") == key,
+                    "prefab and clone names resolve for " + key);
+            }
+            foreach (string name in new[] { null, "KEM_BankAssistant_0_(Clone)", "KEM_BankAssistant_9_banker",
+                "KEM_BankAssistant_0_banker_unknown", "KEM_BankAssistant_x_banker", "banker" })
+                Assert(BankAssistantTeleportVisuals.ExtractIdentityKey(name) == null, "invalid actor name " + name);
+            Assert(!BankAssistantTeleportVisuals.TryResolveResourceFile("BANKER", out _), "identity keys are ordinal");
+
+            var actor = NewActor("KEM_BankAssistant_8_banker_egypt(Clone)");
+            actor.AddComponent<SpriteRenderer>();
+            Assert(BankAssistantTeleportVisuals.NotifyTeleport(8, actor, Vector3.zero, Vector3.one), "inferred key");
+            var other = NewActor("assistant");
+            other.AddComponent<SpriteRenderer>();
+            Assert(BankAssistantTeleportVisuals.NotifyTeleport(4, other, Vector3.zero, Vector3.one, "banker_eastern"),
+                "explicit key");
+            Eq(4, CoinCourierTeleportFx.ActiveCount, "two pairs on fallback");
+            var effects = ActiveEffects();
+            Assert(effects.All(effect => effect.sprite.texture == effects[0].sprite.texture
+                && effect.color.Equals(new Color(1f, 1f, 1f, .85f))), "shared fallback and white RGB");
+            Eq(0, KingdomEnhancedPlugin.Instance.LogSource.Warnings.Count, "no missing-resource warnings");
+        });
         Test("30 FPS production-order assistant reveal at F2", () => CheckProductionReveal(30));
         Test("60 FPS production-order assistant reveal at F2", () => CheckProductionReveal(60));
         Test("hard invalidation cancels the owned handles and restores the captured enabled value", () =>

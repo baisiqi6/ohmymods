@@ -61,13 +61,20 @@ internal static class CoinCourierTeleportFx
         int sortingLayerID, int sortingOrder, CoinCourierTeleportStyle style,
         CoinCourierTeleportDirection direction, float anchorSeconds, SpriteRenderer bodySource,
         CoinCourierTeleportVariant variant = CoinCourierTeleportVariant.Goblin)
+        => Begin(worldPosition, color, scale, sortingLayerID, sortingOrder, style,
+            direction, anchorSeconds, bodySource, variant, null);
+
+    internal static CoinCourierFxHandle Begin(Vector3 worldPosition, Color color, float scale,
+        int sortingLayerID, int sortingOrder, CoinCourierTeleportStyle style,
+        CoinCourierTeleportDirection direction, float anchorSeconds, SpriteRenderer bodySource,
+        CoinCourierTeleportVariant variant, string optionalResourceFile = null)
         => BeginCore(worldPosition, color, scale, sortingLayerID, sortingOrder, style,
-            direction, anchorSeconds, bodySource, variant, requireBody: true);
+            direction, anchorSeconds, bodySource, variant, requireBody: true, optionalResourceFile);
 
     private static CoinCourierFxHandle BeginCore(Vector3 worldPosition, Color color, float scale,
         int sortingLayerID, int sortingOrder, CoinCourierTeleportStyle style,
         CoinCourierTeleportDirection direction, float anchorSeconds, SpriteRenderer bodySource,
-        CoinCourierTeleportVariant variant, bool requireBody)
+        CoinCourierTeleportVariant variant, bool requireBody, string optionalResourceFile = null)
     {
         if (style != CoinCourierTeleportStyle.Horizontal && style != CoinCourierTeleportStyle.Vertical)
             return Invalid;
@@ -90,7 +97,7 @@ internal static class CoinCourierTeleportFx
 
             // Both endpoints use the variant's authored strip, with F2 centered at the reveal time.
             int layer = bodySource != null ? bodySource.gameObject.layer : 0;
-            PixelFxHandle handle = PixelFxPlayer.Play(kind, PixelFxChannel.Teleport, worldPosition,
+            PixelFxHandle handle = PixelFxPlayer.PlayOptionalStrip(kind, optionalResourceFile, PixelFxChannel.Teleport, worldPosition,
                 false, sortingLayerID, sortingOrder, layer, bodySource, alpha: color.a, scale: scale,
                 anchorSeconds: anchorSeconds, replaceOldestAtCount: MaxConcurrent, skipFrame: CurrentFrame());
             return handle.IsValid ? new CoinCourierFxHandle(handle.Slot, handle.Generation) : Invalid;
