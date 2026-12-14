@@ -197,7 +197,7 @@ APP_BASENAME="$(basename "$APP_PATH")"
 # 5. 核验目标 .app 为 Mac 2.4.7 Mono（绝不修改 .app）
 [ -x "$APP_PATH/$EXE_REL" ] || die "游戏可执行文件不存在或不可执行：${APP_PATH}/${EXE_REL}"
 if [ -e "$APP_PATH/$IL2CPP_DYLIB_REL" ]; then
-    die "检测到 IL2CPP 版游戏（含 ${IL2CPP_DYLIB_REL}）。本包（v11.8.0）仅适用于 Mac 2.4.7 Mono，不适用于 Mac 2.4.0 IL2CPP 或 Steam IL2CPP 版本。"
+    die "检测到 IL2CPP 版游戏（含 ${IL2CPP_DYLIB_REL}）。本包（Mac 2.4.7 Mono）仅适用于 Mac 2.4.7 Mono，不适用于 Mac 2.4.0 IL2CPP 或 Steam IL2CPP 版本。"
 fi
 [ -f "$APP_PATH/$MONO_DYLIB_REL" ] || die "未检测到 Mono 运行时（缺少 ${MONO_DYLIB_REL}）。本包仅适用于 Mac 2.4.7 Mono 版本。"
 [ -f "$APP_PATH/$MANAGED_DLL_REL" ] || die "未检测到 Managed 程序集（缺少 ${MANAGED_DLL_REL}），游戏目录可能不完整或非 Mono 版本。"

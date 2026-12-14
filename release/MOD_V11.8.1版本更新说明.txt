@@ -1,0 +1,32 @@
+Kingdom Enhanced Mod 11.8.1 — Mac 2.4.7 Mono (Universal 2 / ARM64) PATCH 热修纯 Mod 正式包
+
+本批为面向 Mac 2.4.7 Mono（Unity 6000.3.8f1 / Mono 6.13.0 / Universal 2，含埃及法老 DLC）的紧急 PATCH 热修正式版，基于 v11.8.0（29237d10）之后合入的修复提交 899b7be3（PR #585 / Fixes #584）构建，修复 Mac 2.4.7 Mono 存档崩溃与跨平台冷重载宝石箱存档拦死问题，无新增玩法功能且完全兼容既有存档，按 VERSIONING.md 递增一次 PATCH：11.8.0 → 11.8.1。
+本包仅适用于 Mac 2.4.7 Mono 版本（KingdomTwoCrowns.app 含 libmonobdwgc-2.0.dylib 且不含 GameAssembly.dylib）；绝对不含游戏本体或任何游戏受版权保护文件。Windows 2.5.1 仍以 v11.7.0 为最新正式版，Mac 2.4.0 IL2CPP 仍为 v11.0.0，Android 各自独立演进；完整玩法说明沿用 v11.8.0 版（MOD_V11.8.0功能与玩法说明.md）。
+
+一、本批热修内容（#584 / PR #585）
+1. 修复 Mac 2.4.7 Mono 存档序列化崩溃（Utf8JsonWriter VTable setup 失败）：
+   - 根因：Unity 6000.3.8f1 Mono 已内置 netstandard 2.1 BCL 类型，v11.8.0 随 NuGet System.Text.Json 8.0.5 带入的 5 个 netstandard2.0 shim DLL（System.Buffers.dll、System.Memory.dll、System.Numerics.Vectors.dll、System.Runtime.CompilerServices.Unsafe.dll、System.Threading.Tasks.Extensions.dll）与内置运行时类型冲突，导致存盘调用 Utf8JsonWriter 时触发 VTable 失败崩溃；
+   - 修复：在构建期彻底剔除上述 5 个冲突 shim DLL（BepInEx/plugins/KingdomEnhancedMod/ 仅保留 KingdomEnhancedMod.dll、System.Text.Json.dll、System.Text.Encodings.Web.dll、Microsoft.Bcl.AsyncInterfaces.dll 共 4 个 DLL），并由预加载插件 OhMyMods.PublicizerPatcher.Initialize() 注册线程安全的 AssemblyResolve 重定向（System.Buffers / System.Threading.Tasks.Extensions / System.Numerics.Vectors → netstandard）；
+   - 防回归与升级保护：mono/build-mac247.sh 与 launcher.command 增设冲突 DLL 阻断检测，若旧版覆盖升级遗留这 5 个文件，启动器会立即拒绝启动并打印精确 rm -f 清理命令；MonoSmokeHarness 新增 Utf8JsonWriter / JsonSerializer / JsonDocument 往返冒烟探针（[Mono smoke JSON] ok=true）。
+2. 修复跨平台冷重载宝石箱存档拦死（PerIslandGemSupply & MountIslandGemRewards）：
+   - 根因：原版 IslandSaveData.TryPopObjectsToScene() 在 Level.OnLevelLoaded(true) 之前将 island.objects 置为 null，导致冷重载已有岛屿时宝石箱恢复检查读到空行并误判触发存盘保护闸门；
+   - 修复：在两者补充 TryPopObjectsToScene Prefix 的 PoppedRows 有界缓存（按 island.Pointer 索引，优先于多人 TrySaveToStream IRPCData 路径，并在 EndIslandSave / PrepareUnload / ResetBinding 及时清理）；MountIslandGemRewards 同步补齐 IslandSaveData.Delete（清理旧证明与 PoppedRows 缓存）与重开岛（isNew）处理。
+
+二、从 v11.8.0 升级的必读提醒（重要！）
+- 【推荐：洁净解压升级（天然无冲突）】
+  1. 先完全退出游戏并备份原生 macOS 存档（~/Library/Application Support/nl.noio.kingdom-two-crowns/ 及如有 GSE Saves/、~/Library/Preferences/nl.noio.kingdom-two-crowns.plist）与旧 Mod 目录下的 BepInEx/config/（含 KingdomEnhancedMod.cfg、KingdomEnhancedMod.RoleScales.json 与 KingdomEnhancedMod/）；
+  2. 将新包 KingdomEnhancedMod_v11.8.1_Mac247_Mono.zip 解压到全新的独立目录（位于 KingdomTwoCrowns.app 同级），再把备份的个人配置文件（勿覆盖新版 BepInEx.cfg）拷回 BepInEx/config/。
+- 【若直接覆盖解压到旧 v11.8.0 目录】
+  - 覆盖解压不会自动删掉旧包遗留的 5 个冲突 shim DLL！务必先在终端删除这 5 个旧文件（直接运行新版 ./launcher.command --check-only 也会自动检测并给出精确清理命令）：
+    cd "<你的Mod目录>/BepInEx/plugins/KingdomEnhancedMod" && rm -f System.Buffers.dll System.Memory.dll System.Numerics.Vectors.dll System.Threading.Tasks.Extensions.dll System.Runtime.CompilerServices.Unsafe.dll
+  - 确认清理后该目录下仅保留 4 个 DLL：KingdomEnhancedMod.dll、System.Text.Json.dll、System.Text.Encodings.Web.dll、Microsoft.Bcl.AsyncInterfaces.dll。
+
+三、首次安装、Gatekeeper 信任与启动验证
+1. 确认游戏为 Mac 2.4.7 Mono（Contents/Frameworks/libmonobdwgc-2.0.dylib 存在、不含 GameAssembly.dylib 且 CFBundleShortVersionString = 2.4.7），切勿用于 Mac 2.4.0 IL2CPP 或 Steam IL2CPP。
+2. 通过浏览器下载解压后，如 macOS 拦截 libdoorstop.dylib，确认来源为官方 GitHub Release 后，在终端仅对本包 3 个入口文件执行非递归解除隔离（绝不触及 KingdomTwoCrowns.app）：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 终端运行 `./launcher.command --check-only` 通过后，双击 `launcher.command`（或终端运行 `./launcher.command`）启动游戏；检查 `BepInEx/LogOutput.log` 应出现 `Loaded 1 patcher type from [OhMyMods.PublicizerPatcher 11.8.1.0]` 与 `Plugin KingdomEnhancedMod v11.8.1 build=11.8.1 loading...`（首行 `Unable to start Unity log writer` 为上游 BepInEx 6.0.0-be.793 在 Unity 6000.3.8f1 上的已知良性提示，可忽略）。
+
+四、合规清单与验证边界
+- 合规承诺：本包 100% 仅含纯 Mod、3 个非冲突 MIT 运行库、开源 BepInEx 6.0.0-be.793 Mono 加载器、launcher.command、THIRD_PARTY_LICENSES.txt 与文档；经程序化全扫描确认 5 个冲突 BCL shim 0 残留、0 游戏受版权文件、0 预生成 Assembly-CSharp.dll、0 个人配置/存档/日志/缓存。
+- 验证进度与边界：本批已完成 7 路 Release 构建（mac247-mono / mac240 / win243 / win248 / win251 / android-2.4.0 / android-2.4.5 全部 0W/0E）、6 套核心回归（MonoCompatTests 10/10、PerIslandGemSupplyTests 33/0、MountIslandGemTests 85/0、LocalSaveRedirectTests 29/0、Android AdapterTests 2.4.5 2863/0 与 2.4.0 2848/0）及独立只读 gpt-6.3-astra high 发版关口审查；正式合入 release/v9.5.13 后，须基于最终合入 SHA 重编并核验包内双 DLL 元数据为 11.8.1+<最终合入SHA>、插件目录严格 4 DLL，并在独立临时目录洁净解包执行 launcher.command --check-only 与 ARM64 实机冷启动冒烟（核验 [Mono smoke JSON] ok=true、68/68 宫廷与 11/11 F5 标签零异常），完整回执挂追踪 Issue #586。Intel x86_64 实体 Mac、多人联机模式及多岛跨季长局实玩仍属持续观察范围。
