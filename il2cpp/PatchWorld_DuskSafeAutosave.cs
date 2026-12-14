@@ -1,6 +1,9 @@
 #if (IL2CPP || MONO) && (BIE || ANDROID)
 using System;
 using System.Collections.Generic;
+#if ANDROID
+using System.Runtime.InteropServices;
+#endif
 using HarmonyLib;
 using static KingdomEnhancedMod.DuskSafeAutosavePolicy;
 #if MONO
@@ -21,6 +24,15 @@ internal static class PatchWorld_DuskSafeAutosave
     private static bool _inLevelLoaded;
     private static GameRunRoutine _activeRun;
     private static bool _activeRunForceRetry;
+
+#if ANDROID
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate byte GameCanSaveNative(IntPtr instance, IntPtr methodInfo);
+
+    internal static readonly NativeDetourHelper.Target CanSaveTarget = new(typeof(Game), "get_CanSave", typeof(bool));
+    private static GameCanSaveNative _origCanSave;
+    private static bool _canSaveInstallAttempted;
+#endif
 
     private struct RunScopeState
     {
@@ -150,6 +162,7 @@ internal static class PatchWorld_DuskSafeAutosave
         catch (Exception error) { LogOnce(nameof(ExitGameRun), error); }
     }
 
+#if !ANDROID
     [HarmonyPatch(typeof(Game), nameof(Game.CanSave), MethodType.Getter)]
     [HarmonyPostfix]
     private static void CanSave(Game __instance, ref bool __result)
@@ -183,6 +196,55 @@ internal static class PatchWorld_DuskSafeAutosave
         }
         catch (Exception error) { LogOnce(nameof(CanSave), error); }
     }
+#endif
+
+#if ANDROID
+    internal static void InstallNativeDetours()
+    {
+        if (_canSaveInstallAttempted) return;
+        _canSaveInstallAttempted = true;
+        NativeDetourHelper.TryInstall<GameCanSaveNative>(CanSaveTarget, CanSaveCallback, out _origCanSave);
+    }
+
+    private static byte CanSaveCallback(IntPtr instance, IntPtr methodInfo)
+    {
+        byte nativeResult = 0;
+        try
+        {
+            if (_origCanSave == null) return 0;
+            // ARM64 callers may leave x0 unset because the native getter never reads this.
+            nativeResult = _origCanSave(instance, methodInfo);
+            if (nativeResult == 0 || !NativeDetourHelper.AndroidCallbacksEnabled)
+                return nativeResult;
+            return ShouldAllowCanSave() ? nativeResult : (byte)0;
+        }
+        catch (Exception error)
+        {
+            LogOnce(nameof(CanSaveCallback), error);
+            return nativeResult;
+        }
+    }
+
+    private static bool ShouldAllowCanSave()
+    {
+        var run = _activeRun;
+        var game = RunOwner(run);
+        bool inActiveRun = Il2CppFastRead.IsLive(game);
+        if (!inActiveRun || ModConfig.Enabled?.Value != true || !Il2CppFastRead.HasWorldAuth()) return true;
+        if (Coatsink.Common.Wait.client == null) return true;
+
+        bool safeMet = run._waitForSave_5__11.met;
+        bool saveNowMet = run._saveNow_5__12.met;
+        bool forceRetry = _activeRunForceRetry;
+        if (!IsPureSafeAutosaveTrigger(inActiveRun, true, safeMet, saveNowMet, forceRetry)) return true;
+
+        var director = LiveDirector();
+        if (!Il2CppFastRead.IsLive(director)) return true;
+
+        return EvaluatePureSafeAutosave(ref _policyState, true, true,
+            director.TotalDaysInReign, director.CurrentIslandDays);
+    }
+#endif
 
     [HarmonyPatch(typeof(Kingdom), nameof(Kingdom.OnDisable))]
     [HarmonyPrefix]

@@ -3223,6 +3223,116 @@ internal static class ArtifactChecks
             "artifact links special-tower rebuild/payment logic");
     }
 
+    private static readonly string[] AndroidManualOrExcludedPatchOwners =
+    {
+        // Probe.OnInitializeMelon binds these combat, purchase, construction and map handlers directly.
+        "KingdomEnhancedMod.PatchRoles_CrownStealer",
+        "KingdomEnhancedMod.PatchRoles_KnightRecruitRange+Kingdom_FetchArchersForJob_RecruitRange_Patch",
+        "KingdomEnhancedMod.PatchPlayer_HoldPurchase",
+        "KingdomEnhancedMod.PatchWorld_EnemyManager",
+        "KingdomEnhancedMod.PatchWorld_Construction",
+        "KingdomEnhancedMod.PatchWorld_Level",
+        "KingdomEnhancedMod.PatchWorld_Level_GetBlocks",
+
+        // Probe binds these role-scale and world-layout handlers according to startup preferences.
+        "KingdomEnhancedMod.NinjaStyleScale_Patch",
+        "KingdomEnhancedMod.GreeceBankerScale_Patch",
+        "KingdomEnhancedMod.HermitScale_Patch",
+        "KingdomEnhancedMod.DogScale_Patch",
+        "KingdomEnhancedMod.World_TowerSpots_Expand_Host_Patch",
+        "KingdomEnhancedMod.World_WallSpots_Expand_Host_Patch",
+        "KingdomEnhancedMod.Kingdom_DistributeTowerArchers_CleanupScopePatch",
+
+        // Probe binds the vegetation, population, night-departure and wall engineer handlers directly.
+        "KingdomEnhancedMod.ForestItem_FadeAndRemove_OptionalVegetation_Patch",
+        "KingdomEnhancedMod.Grass_RemoveThicket_OptionalVegetation_Patch",
+        "KingdomEnhancedMod.World_AddThicket_OptionalVegetation_Patch",
+        "KingdomEnhancedMod.World_CanSpawnThicket_OptionalVegetation_Patch",
+        "KingdomEnhancedMod.PopulationController_Update_DeerPopulation_Patch",
+        "KingdomEnhancedMod.PopulationPerformanceApplyPatch",
+        "KingdomEnhancedMod.BeggarCamp_Awake_Patch",
+        "KingdomEnhancedMod.Beggar_PopulationLifecycle_Patch",
+        "KingdomEnhancedMod.PatchWorld_NightDeparture",
+        "KingdomEnhancedMod.PatchWorld_NightDepartureTravel",
+        "KingdomEnhancedMod.WallEngineersPatches+AddWallPatch",
+        "KingdomEnhancedMod.WallEngineersPatches+AddWorkerPatch",
+        "KingdomEnhancedMod.WallEngineersPatches+ApplyToScenePatch",
+        "KingdomEnhancedMod.WallEngineersPatches+DestroyWallPatch",
+        "KingdomEnhancedMod.WallEngineersPatches+KingdomDisablePatch",
+        "KingdomEnhancedMod.WallEngineersPatches+LoadScopePatch",
+        "KingdomEnhancedMod.WallEngineersPatches+RemoveWorkerPatch",
+        "KingdomEnhancedMod.WallEngineersPatches+ReplaceWallPatch",
+        "KingdomEnhancedMod.WallEngineersPatches+ShouldFleePatch",
+        "KingdomEnhancedMod.WallEngineersPatches+WallDamagePatch",
+        "KingdomEnhancedMod.WallEngineersPatches+WallDisablePatch",
+        "KingdomEnhancedMod.WallEngineersPatches+WallUnsafePatch",
+        "KingdomEnhancedMod.WallEngineersPatches+WorkerDisablePatch",
+
+        // Probe binds AndroidPetProtectionHooks, which forwards to the shared Droppable handlers.
+        "KingdomEnhancedMod.Droppable_OnDisable_HermitPickupPolicy_Patch",
+        "KingdomEnhancedMod.Droppable_OnDisable_PetGuard_Patch",
+        "KingdomEnhancedMod.Droppable_OnEnable_HermitPickupPolicy_Patch",
+        "KingdomEnhancedMod.Droppable_OnEnable_PetGuard_Patch",
+
+        // Probe binds the Cat lifecycle hooks and substitutes FarmCatsWorldLoaded for the stock host.
+        "KingdomEnhancedMod.Cat_OnDisable_FarmMovement_Patch",
+        "KingdomEnhancedMod.Cat_OnEnable_FarmMovement_Patch",
+        "KingdomEnhancedMod.Cat_Update_FarmMovement_Patch",
+        "KingdomEnhancedMod.World_FarmCats_Stock_Host_Patch",
+
+        // PatchWorld_FarmCats.InstallAndroidHooks binds these when farm cats are scheduled.
+        "KingdomEnhancedMod.Cat_ApplyData_FarmMovement_Patch",
+        "KingdomEnhancedMod.Cat_SavedState_FarmCats_Patch",
+        "KingdomEnhancedMod.Cat_ShouldFlee_FarmCat_Patch",
+        "KingdomEnhancedMod.PoolManager_InitPools_FarmCats_Patch",
+        "KingdomEnhancedMod.Pool_FastDespawn_FarmCats_Patch",
+
+        // RoleScaleHooks and native EntityUpdateDispatch replace these desktop scale hooks.
+        "KingdomEnhancedMod.Deer_OnEnable_Patch",
+        "KingdomEnhancedMod.Mover_Update_Patch",
+        "KingdomEnhancedMod.Peasant_OnEnable_Patch",
+        "KingdomEnhancedMod.WarriorPeasant_OnEnable_Patch",
+
+        // AndroidProfessionPoolLifecycle re-registers crossbow bolts after native pool initialization.
+        "KingdomEnhancedMod.PoolManager_Init_CrossbowBoltPool_Patch",
+        // Android retries from ShopPlanner.Initialize because ARM64 ShopPlanner.Start is a four-byte tail call.
+        "KingdomEnhancedMod.ShopPlanner_Start_WorldShopRetry_Patch",
+    };
+
+    private static void CheckHarmonyPatchOwnerCoverage(MetadataReader reader, HashSet<string> ownerNames,
+        bool hasLurkerHooks)
+    {
+        bool HasHarmonyPatch(CustomAttributeHandleCollection attributes) => attributes.Any(handle =>
+            AttributeTypeName(reader, reader.GetCustomAttribute(handle).Constructor) == "HarmonyLib.HarmonyPatch");
+
+        string FullOwnerName(TypeDefinitionHandle handle)
+        {
+            var definition = reader.GetTypeDefinition(handle);
+            var parent = definition.GetDeclaringType();
+            return parent.IsNil ? TypeName(reader, handle) : FullOwnerName(parent) + "+" + reader.GetString(definition.Name);
+        }
+
+        var patchOwners = reader.TypeDefinitions.Where(handle =>
+        {
+            var definition = reader.GetTypeDefinition(handle);
+            return HasHarmonyPatch(definition.GetCustomAttributes()) || definition.GetMethods().Any(method =>
+                HasHarmonyPatch(reader.GetMethodDefinition(method).GetCustomAttributes()));
+        }).Select(FullOwnerName).ToHashSet(StringComparer.Ordinal);
+
+        var exceptions = AndroidManualOrExcludedPatchOwners.ToHashSet(StringComparer.Ordinal);
+        // The shared Egypt scale type is linked on 2.4.0, where the Egypt summon hook is excluded.
+        if (!hasLurkerHooks) exceptions.Add("KingdomEnhancedMod.PatchRoles_EgyptSummonScale");
+
+        var unregistered = patchOwners.Except(ownerNames).Except(exceptions)
+            .OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        Checks.Check(unregistered.Length == 0,
+            "unregistered Android Harmony patch owners: " + string.Join(", ", unregistered));
+        var stale = exceptions.Except(patchOwners)
+            .OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        Checks.Check(stale.Length == 0,
+            "stale Android Harmony patch owner exceptions: " + string.Join(", ", stale));
+    }
+
     private static void CheckProfessionCombatRegistrations(PEReader pe, MetadataReader reader, string expectedVersion)
     {
         var installer = FindType(reader, "KingdomEnhancedMod", "AndroidProfessionCombatHooks");
@@ -3248,6 +3358,7 @@ internal static class ArtifactChecks
             return reader.GetString(type.Name) == "_PauseMotion_d__117"
                 && TypeName(reader, type.ResolutionScope) == "Il2Cpp.Troll";
         });
+        CheckHarmonyPatchOwnerCoverage(reader, ownerNames, hasLurkerHooks);
         if (expectedVersion != null)
             Checks.Check(expectedVersion == (hasLurkerHooks ? "2.4.5" : "2.4.0"),
                 "artifact matches Android interop version " + expectedVersion);
@@ -3277,7 +3388,7 @@ internal static class ArtifactChecks
             ("WorldConfigProfiles_Level_GenerateInternal_Patch", 1, false),
             ("WorldConfigProfiles_Managers_OnLevelLoaded_Patch", 1, false),
             ("WorldConfigProfiles_Managers_PrepareUnload_Patch", 1, false),
-            ("PatchWorld_DuskSafeAutosave", 7, false),
+            ("PatchWorld_DuskSafeAutosave", 6, false),
             ("HeavyShieldStealerIntent", 1, false),
             ("HeavyShieldStealerTrigger", 1, false),
             ("HeavyShieldBanner+ActivateObserver", 1, false),
@@ -3506,11 +3617,15 @@ internal static class ArtifactChecks
             ("ExtensionIslandMapResult_BaseShowMoveNext_Patch", 1, false),
             ("Patch_MountIslandFreshObserver", 1, false),
             ("MountIslandGemRewards+LevelLoadedPatch", 1, false),
+            ("MountIslandGemRewards+PopObjectsPatch", 1, false),
+            ("MountIslandGemRewards+PrepareUnloadPatch", 1, false),
             ("MountIslandGemRewards+IslandCapturePatch", 1, false),
+            ("MountIslandGemRewards+IslandDeletePatch", 1, false),
             ("MountIslandGemRewards+IslandMarkerPatch", 1, false),
             ("MountIslandGemRewards+PreparePatch", 1, false),
             ("MountIslandGemRewards+SpillPatch", 1, false),
             ("PerIslandGemSupply+GameUpdatePatch", 1, false),
+            ("PerIslandGemSupply+PopObjectsPatch", 1, false),
             ("PerIslandGemSupply+LevelLoadedPatch", 1, false),
             ("PerIslandGemSupply+ApplyToScenePatch", 1, false),
             ("PerIslandGemSupply+PrepareUnloadPatch", 1, false),
@@ -3577,6 +3692,7 @@ internal static class ArtifactChecks
                 2 => OpCodes.Ldc_I4_2,
                 3 => OpCodes.Ldc_I4_3,
                 4 => OpCodes.Ldc_I4_4,
+                6 => OpCodes.Ldc_I4_6,
                 7 => OpCodes.Ldc_I4_7,
                 14 or 16 or 17 or 23 or 25 => OpCodes.Ldc_I4_S,
                 _ => throw new ArgumentOutOfRangeException(nameof(expectedTargets))
@@ -4007,7 +4123,8 @@ internal static class ArtifactChecks
             ("NativeDetourHelper", "ResolveTargets"),
             ("EntityUpdateDispatch", "InstallNativeDetours"),
             ("PatchCombatChaseGuard", "InstallNativeDetours"),
-            ("PatchDivine_FriendlyTroll", "InstallNativeDetours")
+            ("PatchDivine_FriendlyTroll", "InstallNativeDetours"),
+            ("PatchWorld_DuskSafeAutosave", "InstallNativeDetours")
         })
             Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
                     "OnInitializeMelon", callee, mod + "." + owner),
@@ -4021,7 +4138,8 @@ internal static class ArtifactChecks
         {
             ("EntityUpdateDispatch", "RunMoverUpdate"), ("EntityUpdateDispatch", "RunArcherUpdate"),
             ("EntityUpdateDispatch", "RunKnightUpdate"),
-            ("PatchCombatChaseGuard", "ScannerRefreshCallback"), ("PatchDivine_FriendlyTroll", "FindPriorityCallback")
+            ("PatchCombatChaseGuard", "ScannerRefreshCallback"), ("PatchDivine_FriendlyTroll", "FindPriorityCallback"),
+            ("PatchWorld_DuskSafeAutosave", "CanSaveCallback")
         })
         {
             var owner = FindType(reader, mod, ownerName);
@@ -4034,7 +4152,8 @@ internal static class ArtifactChecks
         {
             ("EntityUpdateDispatch", "MoverUpdateCallback"), ("EntityUpdateDispatch", "ArcherUpdateCallback"),
             ("EntityUpdateDispatch", "KnightUpdateCallback"),
-            ("PatchCombatChaseGuard", "ScannerRefreshCallback"), ("PatchDivine_FriendlyTroll", "FindPriorityCallback")
+            ("PatchCombatChaseGuard", "ScannerRefreshCallback"), ("PatchDivine_FriendlyTroll", "FindPriorityCallback"),
+            ("PatchWorld_DuskSafeAutosave", "CanSaveCallback")
         })
         {
             var owner = FindType(reader, mod, ownerName);
@@ -4133,7 +4252,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 410 : 390;
+        int expectedOwnerCount = hasLurkerHooks ? 414 : 394;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -4495,17 +4614,16 @@ internal static class ArtifactChecks
         var definition = reader.GetTypeDefinition(owner);
         var targets = definition.GetMethods().SelectMany(handle =>
             ReadPatchTargets(reader, reader.GetMethodDefinition(handle).GetCustomAttributes())).ToArray();
-        Checks.Check(targets.Length == 10 && targets.ToHashSet().SetEquals(new[]
+        Checks.Check(targets.Length == 9 && targets.ToHashSet().SetEquals(new[]
         {
             ("Il2Cpp.Kingdom", "OnLevelLoaded"), ("Il2Cpp.Kingdom", "CheckBecomeSafe"),
             ("Il2Cpp.Kingdom", "BecomeUnsafe"), ("Il2Cpp.Game+__Run_d__124", "MoveNext"),
-            ("Il2Cpp.Game", "CanSave"), ("Il2Cpp.Kingdom", "OnDisable"),
-            ("Il2Cpp.Managers", "PrepareUnload")
-        }), "dusk-safe autosave binds ten handlers across seven unique Android targets");
+            ("Il2Cpp.Kingdom", "OnDisable"), ("Il2Cpp.Managers", "PrepareUnload")
+        }), "dusk-safe autosave binds nine Harmony handlers across six unique Android targets, excluding Game.CanSave");
         const string wait = "Il2CppCoatsink.Common.Wait";
-        Checks.Check(BodyCallsTarget(pe, reader, definition, "CanSave", wait, "get_client")
-            && BodyCallsTarget(pe, reader, definition, "CanSave", wait, "get_met"),
-            "dusk-safe autosave CanSave reads the Android Wait client and trigger state");
+        Checks.Check(BodyCallsTarget(pe, reader, definition, "ShouldAllowCanSave", wait, "get_client")
+            && BodyCallsTarget(pe, reader, definition, "ShouldAllowCanSave", wait, "get_met"),
+            "dusk-safe autosave ShouldAllowCanSave reads the Android Wait client and trigger state");
     }
 
     private static void CheckWorkerSpeedAndCatapultArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe)

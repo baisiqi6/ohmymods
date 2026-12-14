@@ -1008,6 +1008,7 @@ Android ps的NAME不是PID存活证明：独立用例中同PID3654由包名暂�
 
 - `libil2cpp.so` 中 `Level.GenerateInternal` 在 VMA `0x2a83ac0` / `0x2a83acc` 调用 `Level.GetPerCampaignSharedBlocks`（RVA `0x2A7EC90` / VMA `0x2a82c90`）和 `Level.GetPerIslandSharedBlocks`（RVA `0x2A7F52C` / VMA `0x2a8352c`）。
   两处只执行 `mov x1, x20`，省略 `x0`（`this`）和 `x2`（`MethodInfo*`）装入。两个方法入口均不读 `x0`，而 detour 仍会按实例方法封送它。
+- `Game.get_CanSave`（ELF VMA `0x29eae8c`，RVA `0x29E6E8C`，全局无地址折叠）全程不读 `x0`，仅有的两处原生调用点 `_Run.MoveNext` `0x29f38e8` 与 `_SaveGameWithFailurePromptRoutine.MoveNext` `0x29f1afc` 均未装入 `x0`（#607）。
 - 玩家读取埃及 5 岛存档时 4/4 次在 `[MountIslandFresh]` 后、`[MapWidth]` 前出现原生 `SIGSEGV`。回退 `beta.4` 后同一存档正常进入。
 - `Il2CppDetourMethodPatcher` 处理 `ConstructorInfo` 时可能退回 managed handler，原生调用因此绕过 Prefix。参见 [IL2CPP 构造器 detour 记录](#2026-09-14-il2cpp保存钩子与头饰资源陷阱)。
 - `LevelLayout..ctor` 在 `0x2a8a538` / `0x2a8a53c` 写入 `perCampaignSharedBlocks`（`+0x18`）与 `perIslandSharedBlocks`（`+0x20`），调用 `Generate` 前尚未消费两张字典。
