@@ -38,6 +38,7 @@ internal static class ModConfig
     // Explicit hook choice is consumed once at startup; saved points remain native Persistent objects.
     internal static MelonPreferences_Entry<bool> WorldLayoutEnabled;
     internal static MelonPreferences_Entry<bool> CrossWorldMountsEnabled;
+    internal static MelonPreferences_Entry<bool> ZhugeKongmingEnabled;
     internal static MelonPreferences_Entry<float> TowerSpotMultiplier;
     internal static MelonPreferences_Entry<float> WallSpotMultiplier;
     internal static MelonPreferences_Entry<bool> TowerLadderCleanup;
@@ -293,6 +294,7 @@ internal static class ModConfig
         NativeGemChestBonus.Value = Math.Clamp(NativeGemChestBonus.Value, 0, MaxNativeGemChestBonus);
         AutoTaxCollectionEnabled = category.CreateEntry<bool>("AutoTaxCollectionEnabled", true);
         CrossWorldMountsEnabled = category.CreateEntry<bool>("CrossWorldMountsEnabled", false);
+        ZhugeKongmingEnabled = category.CreateEntry<bool>("ZhugeKongmingEnabled", true);
 
         MigrateSidedRestockTargets();
         MelonLogger.Msg("ANDROID_SETTINGS_READY category=" + CategoryIdentifier
@@ -325,6 +327,7 @@ internal static class ModConfig
             + " interval=" + BeggarSpawnIntervalSeconds.Value
             + " gemChestBonus=" + NativeGemChestBonus.Value
             + " autoTax=" + AutoTaxCollectionEnabled.Value
+            + " zhuge=" + ZhugeKongmingEnabled.Value
             + " coinCourier=" + CoinCourierEnabled.Value
             + " hermesHeadwear=" + HermesHeadwearEnabled.Value
             + " hermesHeadwearChance=" + HermesHeadwearChancePercent.Value
@@ -640,6 +643,13 @@ internal static class ModConfig
     {
         CrossWorldMountsEnabled.Value = !CrossWorldMountsEnabled.Value;
         MelonLogger.Msg("ANDROID_WORLD_CROSS_WORLD_MOUNTS enabled=" + CrossWorldMountsEnabled.Value);
+        Save();
+    }
+
+    internal static void ToggleZhugeKongming()
+    {
+        ZhugeKongmingEnabled.Value = !ZhugeKongmingEnabled.Value;
+        MelonLogger.Msg("ANDROID_WORLD_ZHUGE_KONGMING enabled=" + ZhugeKongmingEnabled.Value);
         Save();
     }
 

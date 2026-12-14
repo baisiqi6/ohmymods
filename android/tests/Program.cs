@@ -210,6 +210,7 @@ internal static class Program
         ProfessionPreferenceChecks.RunCoinCourierActions();
         ProfessionPreferenceChecks.RunHermesHeadwearActions();
         ProfessionPreferenceChecks.RunCrossWorldMountActions();
+        ProfessionPreferenceChecks.RunZhugeKongmingActions();
         ProfessionPreferenceChecks.RunPopulationHudActions();
         if (configOnly)
         {
@@ -592,7 +593,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 87, "all other 87 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 88, "all other 88 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -626,7 +627,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 88, "Initialize creates 88 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 89, "Initialize creates 89 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -702,7 +703,7 @@ internal static class Program
                 + " staff=" + expectedStaffCooldown + " forestRecede=" + expectedForest
                 + " deerPopulation=False denseThickets=False nightDeparture=False"
                 + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
-                + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled
+                + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " zhuge=True coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled
                 + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True",
                 "cold-start ready line reports the effective values");
             if (seededEnemyCount == 4.5f && seededEnemyTimeline == 4.5f)
@@ -780,7 +781,7 @@ internal static class Program
             && !Config.DenseThicketsEnabled.Value && !Config.NightDepartureEnabled.Value, "qol switches, FarmCats, FastBuild, BoatCapacity, FastForestRecede, DeerPopulation and DenseThickets default OFF");
         Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_SETTINGS_READY category=OhMyMods.Android speed=1.0 stamina=False hold=False petGuard=False crownSlowdown=False knightRecruitRange=False roleScaleNextLaunch=False wallEngineers=" + Config.WallEngineerEnabled.Value + " worldLayoutNextLaunch=" + Config.WorldLayoutEnabled.Value + " towerSpots=" + Config.TowerSpotMultiplier.Value + " wallSpots=" + Config.WallSpotMultiplier.Value + " calendar=False enemyCount=1 growth=1 cats=False fastBuild=False cooldown=1 boat=False map=1 staff=1 forestRecede=False deerPopulation=False denseThickets=False nightDeparture=False"
             + " population=False capacity=4 interval=120 gemChestBonus=" + EconomyMenuChecks.ExpectedGemChestBonus
-            + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled
+            + " autoTax=" + EconomyMenuChecks.ExpectedAutoTax + " zhuge=True coinCourier=" + ProfessionPreferenceChecks.ExpectedCoinCourierEnabled
             + ProfessionPreferenceChecks.ExpectedHermesHeadwearReadySuffix + " crossWorldMounts=False populationHud=True",
             "cold-start ready line reports the effective values");
         Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == 1, "reading defaults adds no saves beyond sided migration");
@@ -1358,6 +1359,10 @@ internal static class MenuChecks
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("private static readonly Action ToggleCrossWorldMounts = ModConfig.ToggleCrossWorldMounts;")
             && menus["MobileWorldMenu.cs"].ReplaceLineEndings("\n").Contains(crossWorldMountsToggle.ReplaceLineEndings("\n")),
             "cross-world mounts use the matching profile restriction, badge and help for both Android versions");
+        Checks.Check(menus["MobileWorldMenu.cs"].Contains("private static readonly Action ToggleZhugeKongming = ModConfig.ToggleZhugeKongming;")
+            && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"诸葛亮 · 木牛流马\", ModConfig.ZhugeKongmingEnabled.Value")
+            && menus["MobileWorldMenu.cs"].Contains("ToggleZhugeKongming"),
+            "Zhuge Kongming toggle uses the shared world-page Toggle and config single-save action");
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Step(\"希腊角色体型\"")
             && menus["MobileWorldMenu.cs"].Contains("\"下次开启\"") && menus["MobileWorldMenu.cs"].Contains("\"下次关闭\"")
             && menus["MobileWorldMenu.cs"].Contains("下次启动游戏生效") && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleRoleScale"),
@@ -2838,7 +2843,7 @@ internal static class ArtifactChecks
             { "android/MobilePlayerMenu.cs", "0517536dfb4ee433a28644cb34af0574ae981832a2123c5f9dd6daeda28c19ef" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
-            { "android/MobileWorldMenu.cs", "47cc328b1d8544a89b94ea3d0eb8fc2ae8f32873510d410386fb557934dc57af" },
+            { "android/MobileWorldMenu.cs", "d0694f04f95a1ab66d7f8f44a78260e8cb70f5398595b21715684306f2a204e6" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "aa80932c611ba3956d866628a6794c7d770db810ad107531161c3312bf8749c8" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
@@ -4254,7 +4259,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 414 : 394;
+        int expectedOwnerCount = hasLurkerHooks ? 434 : 414;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 

@@ -231,6 +231,7 @@ public class ModPanel : MonoBehaviour
 #if !ANDROID
             MountIslandGemRewards.Tick();
             FarmMailboxRuntime.Tick();
+            ZhugeRuntime.Tick();
 #endif
             PatchRoles_Crossbowman.Tick();
             ShopCleanupQueue.TickPendingCleanup();
@@ -250,6 +251,7 @@ public class ModPanel : MonoBehaviour
 #if !ANDROID
         MountIslandGemRewards.Clear();
         FarmMailboxRuntime.Clear("driver-destroyed");
+        ZhugeRuntime.Clear("driver-destroyed");
 #endif
         // 仅面板对象真正销毁（退出游戏）时收尾持久驱动；隐藏面板或暂停不重置。
         WallEngineerRuntime.Reset();
@@ -527,7 +529,7 @@ public class ModPanel : MonoBehaviour
 #else
         CategoryPopulation => 3,
 #endif
-        CategoryWorld => 5,
+        CategoryWorld => 6,
         CategoryCombat => 3,
         CategoryArtefacts => 7,
         CategoryAutoRestock => 11,
@@ -597,6 +599,8 @@ public class ModPanel : MonoBehaviour
                     "实验 · 希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加，彩虹小马新获取需活动资格。",
                     blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
 #endif
+                Toggle(ref y, width, "诸葛亮 · 木牛流马", ModConfig.ZhugeKongmingEnabled,
+                    "所有原版世界（单机 · 挑战除外）：非主岛草庐三顾茅庐解锁诸葛亮、木牛专田、流马辎重与借东风。关闭仅停用新行为，已解锁保留。");
                 break;
             case CategoryCombat:
                 FloatSlider(ref y, width, "每波怪物数量", ModConfig.EnemyCountMultiplier, 1, 5, false,

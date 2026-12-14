@@ -424,6 +424,19 @@
     <Compile Include="../il2cpp/MapIconSources.cs" Link="Shared/MapIconSources.cs" />
     <Compile Include="../il2cpp/MapMountIcons.cs" Link="Shared/MapMountIcons.cs" />
     <Compile Include="../il2cpp/MapResourceIconPlan.cs" Link="Shared/MapResourceIconPlan.cs" />
+    <Compile Include="../il2cpp/ZhugeContracts.cs" Link="Shared/ZhugeContracts.cs" />
+    <Compile Include="../il2cpp/ZhugeVisuals.cs" Link="Shared/ZhugeVisuals.cs" />
+    <Compile Include="../il2cpp/ZhugePersistenceState.cs" Link="Shared/ZhugePersistenceState.cs" />
+    <Compile Include="../il2cpp/ZhugePersistence.cs" Link="Shared/ZhugePersistence.cs" />
+    <Compile Include="../il2cpp/ZhugeActorPolicy.cs" Link="Shared/ZhugeActorPolicy.cs" />
+    <Compile Include="../il2cpp/ZhugeEastWindPolicy.cs" Link="Shared/ZhugeEastWindPolicy.cs" />
+    <Compile Include="../il2cpp/ZhugeEastWindRuntime.cs" Link="Shared/ZhugeEastWindRuntime.cs" />
+    <Compile Include="../il2cpp/ZhugeLiumaPolicy.cs" Link="Shared/ZhugeLiumaPolicy.cs" />
+    <Compile Include="../il2cpp/ZhugeLiumaRuntime.cs" Link="Shared/ZhugeLiumaRuntime.cs" />
+    <Compile Include="../il2cpp/ZhugeMuNiuPolicy.cs" Link="Shared/ZhugeMuNiuPolicy.cs" />
+    <Compile Include="../il2cpp/ZhugeMuNiuRuntime.cs" Link="Shared/ZhugeMuNiuRuntime.cs" />
+    <Compile Include="../il2cpp/ZhugeRuntime.cs" Link="Shared/ZhugeRuntime.cs" />
+    <Compile Include="../il2cpp/Patch_ZhugeHooks.cs" Link="Shared/Patch_ZhugeHooks.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -507,6 +520,13 @@
     <EmbeddedResource Include="../il2cpp/Assets/FarmMailboxAtlas.png" LogicalName="KingdomEnhancedMod.FarmMailboxAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPigeonAtlas.png" LogicalName="KingdomEnhancedMod.FarmPigeonAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/CoinCourierBAtlas.png" LogicalName="KingdomEnhancedMod.CoinCourierBAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ZhugeCottage.png" LogicalName="KingdomEnhancedMod.ZhugeCottage.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ZhugeStargazeAltar.png" LogicalName="KingdomEnhancedMod.ZhugeStargazeAltar.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ZhugeKongmingAtlas.png" LogicalName="KingdomEnhancedMod.ZhugeKongmingAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ZhugeLiumaAtlas.png" LogicalName="KingdomEnhancedMod.ZhugeLiumaAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ZhugeMuNiuAtlas.png" LogicalName="KingdomEnhancedMod.ZhugeMuNiuAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ZhugeBigDipper.png" LogicalName="KingdomEnhancedMod.ZhugeBigDipper.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ZhugeEastWindFx.png" LogicalName="KingdomEnhancedMod.ZhugeEastWindFx.png" />
   </ItemGroup>
 
   <Target Name="ValidateAndroidGameInteropVersion" BeforeTargets="CoreCompile">

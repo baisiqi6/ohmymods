@@ -55,6 +55,7 @@ public static class ModConfig
     public static ConfigEntry<bool> WallSpotDiagnostics;
     public static ConfigEntry<bool> TowerLadderCleanup;
     public static ConfigEntry<bool> CrossWorldMountsEnabled;
+    public static ConfigEntry<bool> ZhugeKongmingEnabled;
     public static ConfigEntry<float> EnemyCountMultiplier;
     public static ConfigEntry<float> EnemyTimelineSpeed;
     public static ConfigEntry<float> StaffCooldownMultiplier;
@@ -222,6 +223,9 @@ public static class ModConfig
         // 普通希腊单机限定；彩虹小马的新获取点另受原生活动资格限制。
         CrossWorldMountsEnabled = config.Bind("World", "CrossWorldMountsEnabled", false,
             "跨世界坐骑（实验）：希腊单机普通战役在地图下方新增探索岛集中提供坐骑获取点；各获取点每战役最多一处，已生成岛不追加；彩虹小马的新获取点需原生活动资格，联机暂不支持");
+
+        ZhugeKongmingEnabled = config.Bind("World", "ZhugeKongmingEnabled", true,
+            "诸葛亮 · 木牛流马（单机 · 挑战除外）：非主岛生成卧龙草庐，3×1宝石三顾茅庐解锁诸葛亮、木牛农田、流马辎重与借东风；关闭仅停用功能，保留已解锁记录");
 
         // 箭塔基底（可购买塔位）密度倍数：1=原生密度（不补点），2=目标间距减半
         // （约两倍点位），上限 4。对原生参考集幂等补放（间距估计/铺点范围只取

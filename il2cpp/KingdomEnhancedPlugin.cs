@@ -63,6 +63,7 @@ public class KingdomEnhancedPlugin :
             Managers_OnLevelLoaded_MainBankerFixedDomain_Patch.OnLevelLoaded = OptionalQoLScope.InvalidateFrameCache;
             WorldEntityRegistry.Install();
             PatchEconomy_TaxCollection.Install();
+            ZhugeRuntime.Install();
             CombatTargetLife.Initialize();
 
             // Either driver can retry registration on demand if startup registration failed.

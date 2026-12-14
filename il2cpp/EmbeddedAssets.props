@@ -59,5 +59,12 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapRainbowPony.png" LogicalName="KingdomEnhancedMod.KEM_MapRainbowPony.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapSantaReindeer.png" LogicalName="KingdomEnhancedMod.KEM_MapSantaReindeer.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapSpookyhorse.png" LogicalName="KingdomEnhancedMod.KEM_MapSpookyhorse.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeCottage.png" LogicalName="KingdomEnhancedMod.ZhugeCottage.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeStargazeAltar.png" LogicalName="KingdomEnhancedMod.ZhugeStargazeAltar.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeKongmingAtlas.png" LogicalName="KingdomEnhancedMod.ZhugeKongmingAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeLiumaAtlas.png" LogicalName="KingdomEnhancedMod.ZhugeLiumaAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeMuNiuAtlas.png" LogicalName="KingdomEnhancedMod.ZhugeMuNiuAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeBigDipper.png" LogicalName="KingdomEnhancedMod.ZhugeBigDipper.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeEastWindFx.png" LogicalName="KingdomEnhancedMod.ZhugeEastWindFx.png" />
     </ItemGroup>
 </Project>

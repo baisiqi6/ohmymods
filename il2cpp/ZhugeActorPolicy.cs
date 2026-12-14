@@ -1,0 +1,294 @@
+using System;
+using System.Collections.Generic;
+
+namespace KingdomEnhancedMod;
+
+internal readonly struct ZhugePlacementRange
+{
+    internal readonly float MinX, MaxX;
+
+    internal ZhugePlacementRange(float minX, float maxX) => (MinX, MaxX) = (minX, maxX);
+}
+
+internal static class ZhugeCottagePlacementPlanner
+{
+    internal const float AltarShopSpacing = 2.5f;
+    private const float CottageHalfWidth = ZhugeAtlasContract.CottageCellWidth / ZhugeAtlasContract.PixelsPerUnit / 2f;
+    private const float AltarHalfWidth = ZhugeAtlasContract.AltarCellWidth / ZhugeAtlasContract.PixelsPerUnit / 2f;
+
+    // Include gates, walls, farmhouses, camps, mount landmarks, statues, wharfs and existing huts as ranges.
+    // overlapsPayables takes the center and half width and applies PayableManager's native exclusions.
+    internal static bool TryPlaceCottage(int land, bool unlocked, float campfireX, float minX, float maxX,
+        IReadOnlyList<ZhugePlacementRange> landmarks, Func<float, float, bool> overlapsPayables, out float x)
+    {
+        x = 0f;
+        if (unlocked || land <= 0 || !float.IsFinite(campfireX)) return false;
+
+        // Favor the woods away from the camp. Scan both sides before moving farther out.
+        return TryPlace(campfireX, 14f, minX, maxX, CottageHalfWidth, preferRight: (land & 1) != 0,
+            landmarks, overlapsPayables, null, out x);
+    }
+
+    internal static bool TryPlaceAltar(int land, bool unlocked, float campfireX, float minX, float maxX,
+        float? heroShopX, float? musketeerShopX, float? heavyShieldShopX,
+        IReadOnlyList<ZhugePlacementRange> landmarks, Func<float, float, bool> overlapsPayables, out float x)
+    {
+        x = 0f;
+        if (!unlocked || land < 0 || !float.IsFinite(campfireX)) return false;
+
+        return TryPlace(campfireX, 2.5f, minX, maxX, AltarHalfWidth, preferRight: true, landmarks,
+            overlapsPayables, candidate => FarFromShop(candidate, campfireX - 3f)
+                && FarFromShop(candidate, heroShopX) && FarFromShop(candidate, musketeerShopX)
+                && FarFromShop(candidate, heavyShieldShopX), out x);
+    }
+
+    private static bool FarFromShop(float x, float? shopX)
+        => !shopX.HasValue || MathF.Abs(x - shopX.Value) >= AltarShopSpacing;
+
+    private static bool TryPlace(float center, float initialOffset, float minX, float maxX, float halfWidth,
+        bool preferRight, IReadOnlyList<ZhugePlacementRange> landmarks, Func<float, float, bool> overlapsPayables,
+        Func<float, bool> extraClearance, out float x)
+    {
+        x = 0f;
+        if (!float.IsFinite(minX) || !float.IsFinite(maxX) || maxX <= minX || overlapsPayables == null) return false;
+
+        int dir = preferRight ? 1 : -1;
+        float limit = Math.Max(center - minX, maxX - center);
+        for (float offset = initialOffset; offset <= limit && offset + 0.5f > offset; offset += 0.5f)
+        {
+            float first = center + dir * offset;
+            float second = center - dir * offset;
+            if (Fits(first)) { x = first; return true; }
+            if (Fits(second)) { x = second; return true; }
+        }
+        return false;
+
+        bool Fits(float candidate)
+        {
+            float left = candidate - halfWidth, right = candidate + halfWidth;
+            if (left <= minX || right >= maxX || (extraClearance != null && !extraClearance(candidate))) return false;
+            for (int i = 0; landmarks != null && i < landmarks.Count; i++)
+            {
+                var obstacle = landmarks[i];
+                if (left < obstacle.MaxX && right > obstacle.MinX) return false;
+            }
+            return !overlapsPayables(candidate, halfWidth);
+        }
+    }
+
+#if !ZHUGE_CORE_ONLY
+    internal static bool OverlapsPayables(PayableManager manager, float center, float halfWidth)
+        => manager == null || manager.OverlapsAnyExclusions(center, halfWidth);
+#endif
+}
+
+internal enum ZhugeVisitPayment { Ignored, CancelAndRefund, VisitAccepted, Unlocked }
+
+internal sealed class ZhugeThreeVisitsReceipt
+{
+    internal const int Price = 1;
+    internal const int RequiredVisits = 3;
+#if !ZHUGE_CORE_ONLY
+    internal const CurrencyType Currency = CurrencyType.Gems;
+#endif
+
+    internal long Payer { get; private set; }
+    private ZhugeCampaignRecord _record;
+    private int _armedAtVisit;
+    private bool _settled;
+
+    internal bool TryArm(ZhugeCampaignRecord record, long payer, bool canPay)
+    {
+        if (!canPay || record == null || record.Unlocked || payer == 0 || Payer != 0) return false;
+        Payer = payer;
+        _record = record;
+        _armedAtVisit = record.Visits;
+        return true;
+    }
+
+    // Only call for this payable's native completion. Keep the settled receipt until the callback unwinds.
+    internal ZhugeVisitPayment Consume(ZhugeCampaignRecord record, long payer, bool completed, int gems, bool canPay)
+    {
+        if (payer == 0 || !completed) return ZhugeVisitPayment.Ignored;
+        if (Payer != payer) return gems > 0 ? ZhugeVisitPayment.CancelAndRefund : ZhugeVisitPayment.Ignored;
+        if (_settled) return ZhugeVisitPayment.Ignored;
+        _settled = true;
+        if (!canPay || !ReferenceEquals(_record, record) || record.Unlocked || record.Visits != _armedAtVisit
+            || gems != Price) return ZhugeVisitPayment.CancelAndRefund;
+        record.Visits++;
+        return record.Unlocked ? ZhugeVisitPayment.Unlocked : ZhugeVisitPayment.VisitAccepted;
+    }
+
+    internal ZhugeVisitPayment Cancel(long payer)
+    {
+        if (payer == 0 || Payer != payer || _settled) return ZhugeVisitPayment.Ignored;
+        _settled = true;
+        return ZhugeVisitPayment.CancelAndRefund;
+    }
+
+    internal void Reset()
+    {
+        Payer = 0;
+        _record = null;
+        _settled = false;
+    }
+}
+
+internal static class ZhugeCottageAnimation
+{
+    private static readonly float[] DoorFrameSeconds = { 0.12f, 0.09f, 0.09f, 0.16f };
+    internal const float ExitStepSeconds = 0.16f;
+    internal static readonly float ExitStartSeconds = DoorFrameSeconds[0] + DoorFrameSeconds[1] + DoorFrameSeconds[2];
+    internal static readonly float ExitEndSeconds = ExitStartSeconds + 4 * ExitStepSeconds;
+
+    // A negative elapsed time displays the settled state, including on load after the third visit.
+    internal static int CottageFrame(int visits, float elapsed = -1f)
+    {
+        if (visits < ZhugeThreeVisitsReceipt.RequiredVisits) return Math.Clamp(visits, 0, 2);
+        if (elapsed < 0f) return 7;
+        for (int i = 0; i < DoorFrameSeconds.Length; i++)
+        {
+            if (elapsed < DoorFrameSeconds[i]) return 3 + i;
+            elapsed -= DoorFrameSeconds[i];
+        }
+        return 7;
+    }
+
+    internal static int ExitDoorFrame(float elapsed)
+        => elapsed >= ExitStartSeconds && elapsed < ExitEndSeconds
+            ? 28 + Math.Clamp((int)((elapsed - ExitStartSeconds) / ExitStepSeconds), 0, 3) : -1;
+}
+
+internal enum ZhugeKongmingAction { Idle, Fan, Stroll, Stargaze, DispatchWave, EastWindChant, ExitDoor }
+
+internal sealed class ZhugeKongmingActorState
+{
+    internal const float DispatchRange = 2.5f;
+    internal const float DispatchCooldown = 12f;
+    internal const float MinimumRest = 5f;
+    internal const float MaximumRest = 12f;
+    internal const float RestFraction = 0.75f;
+
+    private readonly float _anchorX;
+    private uint _random;
+    private float _elapsed, _duration, _restSeconds, _dispatchRemaining, _strollFrom, _strollTo;
+    private int _nextAmbient;
+    private bool _wavedThisPass;
+
+    internal ZhugeKongmingAction Action { get; private set; }
+    internal float X { get; private set; }
+    internal bool FacingRight { get; private set; } = true;
+    internal int Frame { get; private set; }
+
+    internal ZhugeKongmingActorState(float anchorX, uint seed)
+    {
+        _anchorX = X = anchorX;
+        _random = seed == 0 ? 1u : seed;
+        BeginRest();
+    }
+
+    internal void Tick(float dt, bool eastWindActive, float? liumaX = null, float doorElapsed = -1f)
+    {
+        if (!(dt > 0f) || !float.IsFinite(dt)) return;
+
+        bool liumaNearby = liumaX.HasValue && MathF.Abs(liumaX.Value - X) <= DispatchRange;
+        if (!liumaNearby) _wavedThisPass = false;
+        _dispatchRemaining -= dt;
+
+        int exit = ZhugeCottageAnimation.ExitDoorFrame(doorElapsed);
+        if (exit >= 0)
+        {
+            Action = ZhugeKongmingAction.ExitDoor;
+            Frame = exit;
+            return;
+        }
+        if (eastWindActive)
+        {
+            if (Action != ZhugeKongmingAction.EastWindChant) _elapsed = 0f;
+            Action = ZhugeKongmingAction.EastWindChant;
+            _elapsed = (_elapsed + dt) % 2f;
+            Frame = 20 + Math.Min((int)(_elapsed * 2f), 3);
+            return;
+        }
+        if (Action is ZhugeKongmingAction.EastWindChant or ZhugeKongmingAction.ExitDoor) BeginRest();
+
+        if (liumaNearby && !_wavedThisPass && _dispatchRemaining <= 0f && Action != ZhugeKongmingAction.DispatchWave)
+        {
+            _wavedThisPass = true;
+            _dispatchRemaining = DispatchCooldown;
+            FacingRight = liumaX.Value >= X;
+            Begin(ZhugeKongmingAction.DispatchWave, 1.6f);
+        }
+
+        float remaining = Math.Min(dt, 60f);
+        while (remaining >= _duration - _elapsed)
+        {
+            remaining -= _duration - _elapsed;
+            _elapsed = _duration;
+            UpdatePose();
+            if (Action == ZhugeKongmingAction.Idle) BeginAmbient();
+            else BeginRest();
+        }
+        _elapsed += remaining;
+        UpdatePose();
+    }
+
+    private void BeginRest()
+    {
+        _random = unchecked(_random * 1664525u + 1013904223u);
+        _restSeconds = MinimumRest + (MaximumRest - MinimumRest) * ((_random >> 8) / 16777215f);
+        Begin(ZhugeKongmingAction.Idle, _restSeconds);
+        Frame = 0;
+    }
+
+    private void BeginAmbient()
+    {
+        var action = (ZhugeKongmingAction)(1 + _nextAmbient);
+        _nextAmbient = (_nextAmbient + 1) % 3;
+        if (action == ZhugeKongmingAction.Stroll)
+        {
+            _strollFrom = X;
+            _strollTo = _anchorX + (X <= _anchorX ? 1.25f : -1.25f);
+            FacingRight = _strollTo > X;
+        }
+        Begin(action, _restSeconds * (1f - RestFraction) / RestFraction);
+    }
+
+    private void Begin(ZhugeKongmingAction action, float duration)
+        => (Action, _duration, _elapsed) = (action, duration, 0f);
+
+    private void UpdatePose()
+    {
+        float progress = _elapsed / _duration;
+        switch (Action)
+        {
+            case ZhugeKongmingAction.Idle:
+                Frame = (int)(_elapsed / 0.85f) % 4;
+                break;
+            case ZhugeKongmingAction.Fan:
+                Frame = 4 + Math.Min((int)(progress * 4), 3);
+                break;
+            case ZhugeKongmingAction.Stroll:
+                Frame = 8 + Math.Min((int)(progress * 8), 7);
+                X = _strollFrom + (_strollTo - _strollFrom) * progress;
+                break;
+            case ZhugeKongmingAction.Stargaze:
+                Frame = 16 + Math.Min((int)(progress * 4), 3);
+                break;
+            case ZhugeKongmingAction.DispatchWave:
+                Frame = 24 + Math.Min((int)(progress * 4), 3);
+                break;
+        }
+    }
+}
+
+internal static class ZhugeStargazeAltar
+{
+    internal const int Price = 10;
+#if !ZHUGE_CORE_ONLY
+    internal const CurrencyType Currency = CurrencyType.Coins;
+#endif
+
+    internal static int Frame(bool ready, bool active, bool coolingDown, float visualSeconds)
+        => active ? 4 : coolingDown ? 5 : ready ? 1 + (int)(Math.Max(0f, visualSeconds) % 1.2f / 0.4f) : 0;
+}
