@@ -72,6 +72,70 @@ static partial class Program
             RunFinalizer(() => { mover._goalSpeed = 11f; mover._moveSpeed = 12f; }, null, 11f, 12f);
         });
 
+        Test("Deadlands follower captures float32 boosts and restores both speeds exactly across frames", () =>
+        {
+            var archer = NewMovingFollower();
+            var mover = archer._mover;
+            const float nativeSpeed = 1.6f;
+            int nativeBits = BitConverter.SingleToInt32Bits(nativeSpeed);
+            mover._goalSpeed = mover._moveSpeed = nativeSpeed;
+
+            foreach (float distance in new[] { 1f, 0.37f, 0.53f, 0.62f, 0.71f })
+            {
+                mover._goalObject.transform.position = new Vector3(distance, 0f, 0f);
+                float scale = DL.ComputeFollowerMoveScale(0f, distance, 1f, 0f,
+                    Mover.OffsetMode.Strict, Mover.GoalMode.Object);
+                int boostedBits = BitConverter.SingleToInt32Bits(nativeSpeed * scale);
+                if (distance == 1f)
+                {
+                    Eq(0x4019999A, boostedBits, "1.6f * 1.5f stored as float32");
+                    Eq(false, (double)nativeSpeed * scale == BitConverter.Int32BitsToSingle(boostedBits),
+                        "extended-precision product differs from the stored value");
+                }
+
+                foreach (var modeAfterUpdate in new[] { Mover.GoalMode.Object, Mover.GoalMode.Off })
+                {
+                    for (int frame = 0; frame < 100; frame++)
+                    {
+                        mover.goalMode = Mover.GoalMode.Object;
+                        var state = default(DL.MoverBoost);
+                        DL.BeforeMoverUpdate(ref state, mover);
+                        Eq(true, state.Applied, "boost applied");
+                        Eq(scale, state.Scale, "follower scale");
+                        Eq(boostedBits, BitConverter.SingleToInt32Bits(mover._goalSpeed), "boosted mover goal bits");
+                        Eq(boostedBits, BitConverter.SingleToInt32Bits(mover._moveSpeed), "boosted mover speed bits");
+                        Eq(boostedBits, BitConverter.SingleToInt32Bits(state.BoostedGoalSpeed), "captured goal bits");
+                        Eq(boostedBits, BitConverter.SingleToInt32Bits(state.BoostedMoveSpeed), "captured movement bits");
+
+                        mover.goalMode = modeAfterUpdate;
+                        DL.RestoreMoverBoost(state, mover);
+                        Eq(nativeBits, BitConverter.SingleToInt32Bits(mover._goalSpeed), "restored goal bits");
+                        Eq(nativeBits, BitConverter.SingleToInt32Bits(mover._moveSpeed), "restored movement bits");
+                    }
+                }
+            }
+        });
+
+        Test("Deadlands rejects nonfinite speeds and overflowing boosts before writing either field", () =>
+        {
+            var mover = NewMovingFollower()._mover;
+            mover._goalObject.transform.position = new Vector3(1f, 0f, 0f);
+
+            foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, float.MaxValue })
+            {
+                foreach (var (goal, movement) in new[] { (invalid, 1.6f), (1.6f, invalid) })
+                {
+                    mover._goalSpeed = goal;
+                    mover._moveSpeed = movement;
+                    var state = default(DL.MoverBoost);
+                    DL.BeforeMoverUpdate(ref state, mover);
+                    Eq(false, state.Applied, "no boost scope");
+                    Eq(BitConverter.SingleToInt32Bits(goal), BitConverter.SingleToInt32Bits(mover._goalSpeed), "goal untouched");
+                    Eq(BitConverter.SingleToInt32Bits(movement), BitConverter.SingleToInt32Bits(mover._moveSpeed), "movement untouched");
+                }
+            }
+        });
+
         Test("Deadlands near follower skips the boost scope and other movements keep full scale", () =>
         {
             var archer = NewMovingFollower();

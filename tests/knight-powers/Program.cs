@@ -145,6 +145,45 @@ static partial class Program {
   Test("Norse surplus survives style loss but capacity cannot leak across pool reuse",()=>{var k=NewKnight(4);MN.Reconcile(k);k._originalWallet.NativeLoadCoins(10);MN.OnKnightAwake(k);k.Style=0;MN.Reconcile(k);Eq(10,k._originalWallet.TotalCapacity,"live surplus retained");MN.OnKnightDisabled(k);Eq(5,k._originalWallet.TotalCapacity,"serialized pool capacity");Eq(10,k._originalWallet.Coins,"mod does not remove surplus");k._originalWallet.NativeLoadCoins(0);MN.Reconcile(k);Eq(5,k._originalWallet.TotalCapacity,"new medieval life no leftover capacity");Eq(0,k._originalWallet.CoinWrites,"no currency mutation");});
   Test("Deadlands vanished movement target cannot retain temporary scale",()=>{var k=NewKnight(1);DL.Register(k);var m=k._mover;m.goalMode=Mover.GoalMode.Object;object[] args={default(DL.MoverBoost),m};Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Prefix",args);m.goalMode=Mover.GoalMode.Off;Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Finalizer",args[0],null,m);Eq(2f,m._goalSpeed,"goal restored");Eq(4f,m._moveSpeed,"unwritten speed restored");m.goalMode=Mover.GoalMode.Object;object[] next={default(DL.MoverBoost),m};Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Prefix",next);m.goalMode=Mover.GoalMode.Off;m._moveSpeed=9;Hook(typeof(Mover_Update_DeadlandsSpeed_Patch),"Finalizer",next[0],null,m);Eq(9f,m._moveSpeed,"distinct callback speed retained");});
   Test("Deadlands repeated animation rebases external positive speed",()=>{var k=NewKnight(1);var owner=new DL.UnitRef{Knight=k,UnitPtr=k.Pointer};DL.HandleAnimTrigger(k._animator,Animator.StringToHash("Slash"),owner);k._animator.speed=1.25f;DL.HandleAnimTrigger(k._animator,Animator.StringToHash("Slash"),owner);Eq(2.5f,k._animator.speed,"new native speed boosted");DL.OnKnightDisabled(k);Eq(1.25f,k._animator.speed,"new native speed restored");});
+  Test("Deadlands Archer OnDisable clears pooled Mover state while live unbinding preserves it", () =>
+  {
+   var archer = NewMovingFollower();
+   var mover = archer._mover;
+   var goal = mover._goalObject;
+   mover._goalSpeed = 1.6f;
+   mover._moveSpeed = 2.4f;
+   mover._goalOffset = -2f;
+
+   void CheckLiveMovement()
+   {
+    Eq(Mover.GoalMode.Object, mover.goalMode, "active goal mode");
+    Eq(goal, mover._goalObject, "active goal object");
+    Eq(1.6f, mover._goalSpeed, "active goal speed");
+    Eq(2.4f, mover._moveSpeed, "active movement speed");
+    Eq(-2f, mover._goalOffset, "active goal offset");
+   }
+
+   DL.UnbindIdleArcher(archer);
+   Eq(false, DL.ByMover.ContainsKey(mover.Pointer), "unbinding removes the scope registration");
+   CheckLiveMovement();
+   DL.Register(archer);
+   Hook(typeof(Archer_OnDisable_DeadlandsCleanup_Patch), "Postfix", archer);
+   CheckLiveMovement();
+
+   DL.Register(archer);
+   var pool = new GameObject();
+   archer.transform.SetParent(pool.transform, false);
+   pool.SetActive(false);
+   Eq(true, archer.gameObject.activeSelf, "archer is disabled by its parent");
+   Eq(false, archer.gameObject.activeInHierarchy, "archer is inactive in the hierarchy");
+   Hook(typeof(Archer_OnDisable_DeadlandsCleanup_Patch), "Postfix", archer);
+   Eq(Mover.GoalMode.Off, mover.goalMode, "pooled goal mode");
+   Eq<GameObject>(null, mover._goalObject, "pooled goal object");
+   Eq(0f, mover._goalSpeed, "pooled goal speed");
+   Eq(0f, mover._moveSpeed, "pooled movement speed");
+   Eq(0f, mover._goalOffset, "pooled goal offset");
+   Eq(false, DL.ByMover.ContainsKey(mover.Pointer), "pool cleanup removes the scope registration");
+  });
   RunWindArcTests();
   RunFollowerMovementTests();
   Console.WriteLine($"RESULT: {passed} passed, {failed} failed");Environment.ExitCode=failed==0?0:1;

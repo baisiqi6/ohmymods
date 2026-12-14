@@ -3,6 +3,11 @@ using System.Collections;
 using BepInEx.Unity.IL2CPP.Utils.Collections;
 using HarmonyLib;
 using UnityEngine;
+#if ANDROID && IL2CPP
+using Wait = Il2CppCoatsink.Common.Wait;
+#else
+using Wait = Coatsink.Common.Wait;
+#endif
 
 namespace KingdomEnhancedMod;
 
@@ -257,7 +262,7 @@ public static class PatchWorld_DefenseSpacing
     /// call, goal replaced) only when a branch rewrote the goal; true
     /// (native call untouched) for everything else.
     /// </summary>
-    internal static bool DayAssembleSpreadPrefix(Mover mover, float goal, ref float speed)
+    internal static bool DayAssembleSpreadPrefix(Mover mover, float goal, ref float speed, ref Wait result)
     {
         try
         {
@@ -299,13 +304,13 @@ public static class PatchWorld_DefenseSpacing
                         out float nightSlot))
                 {
                     _inSetGoalRedirect = true;
-                    try { mover.SetGoal(nightSlot, speed); }
+                    try { result = mover.SetGoal(nightSlot, speed); }
                     finally { _inSetGoalRedirect = false; }
                     return false;
                 }
-                return KnightDayAssembleSpread(knight, mover, goal, speed);
+                return KnightDayAssembleSpread(knight, mover, goal, speed, ref result);
             }
-            if (unitType == 2) return MirrorNightArcherGoal(archer, mover, goal, speed);
+            if (unitType == 2) return MirrorNightArcherGoal(archer, mover, goal, speed, ref result);
             return true;
         }
         catch (Exception e)
@@ -338,7 +343,7 @@ public static class PatchWorld_DefenseSpacing
     /// Knight branch of the SetGoal(float,float) prefix: the daytime
     /// Assemble spread (see the section comment for grounds).
     /// </summary>
-    private static bool KnightDayAssembleSpread(Knight knight, Mover mover, float goal, float speed)
+    private static bool KnightDayAssembleSpread(Knight knight, Mover mover, float goal, float speed, ref Wait result)
     {
         var managers = CurrentManagers();
         Kingdom kingdom = Live(managers) ? managers.kingdom : null;
@@ -413,7 +418,7 @@ public static class PatchWorld_DefenseSpacing
         // guard passes our redirect straight through; the 10s native
         // re-walk still re-rolls ±0.5 every cycle.
         _inSetGoalRedirect = true;
-        try { mover.SetGoal(newX, speed); }
+        try { result = mover.SetGoal(newX, speed); }
         finally { _inSetGoalRedirect = false; }
         return false; // skip the native SetGoal
     }
@@ -431,12 +436,12 @@ public static class PatchWorld_DefenseSpacing
     /// matches: daytime hunting goals and night chase/coin goals farther
     /// outside are untouched.
     /// </summary>
-    private static bool MirrorNightArcherGoal(Archer crossbow, Mover mover, float goal, float speed)
+    private static bool MirrorNightArcherGoal(Archer crossbow, Mover mover, float goal, float speed, ref Wait result)
     {
         if (PatchRoles_CrossbowDefense.TryGetNightGoal(crossbow, goal, out float crossbowGoal))
         {
             _inSetGoalRedirect = true;
-            try { mover.SetGoal(crossbowGoal, speed); }
+            try { result = mover.SetGoal(crossbowGoal, speed); }
             finally { _inSetGoalRedirect = false; }
             return false;
         }
@@ -451,7 +456,7 @@ public static class PatchWorld_DefenseSpacing
         if (PatchRoles_ArcherNightBand.TryTakeRedirect(crossbow, goal, out float bandGoal))
         {
             _inSetGoalRedirect = true;
-            try { mover.SetGoal(bandGoal, speed); }
+            try { result = mover.SetGoal(bandGoal, speed); }
             finally { _inSetGoalRedirect = false; }
             return false;
         }
@@ -508,7 +513,7 @@ public static class PatchWorld_DefenseSpacing
             // (−2.5,−0.2] 窄带、也不落入走廊浅位候选（< Floor），重入天然出套；
             // redirect 标志再兜一层。
             _inSetGoalRedirect = true;
-            try { mover.SetGoal(newX, speed); }
+            try { result = mover.SetGoal(newX, speed); }
             finally { _inSetGoalRedirect = false; }
             return false; // skip the native SetGoal
         }
@@ -1401,12 +1406,12 @@ public static class World_DefenseSpacing_Supervisor_Host_Patch
 public static class Mover_DefenseSpacing_DayAssemble_Spread_Patch
 {
     [HarmonyPrefix]
-    private static bool Prefix(Mover __instance, float goal, ref float speed)
+    private static bool Prefix(Mover __instance, float goal, ref float speed, ref Wait __result)
     {
 #if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
 #endif
-        return PatchWorld_DefenseSpacing.DayAssembleSpreadPrefix(__instance, goal, ref speed);
+        return PatchWorld_DefenseSpacing.DayAssembleSpreadPrefix(__instance, goal, ref speed, ref __result);
     }
 }
 

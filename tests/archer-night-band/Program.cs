@@ -1,6 +1,7 @@
 using System.Reflection;
 using KingdomEnhancedMod;
 using UnityEngine;
+using Wait = Coatsink.Common.Wait;
 
 // 自由弓手夜间射击带（α′ + 安全走廊，archer-night-band）回归套件。两层覆盖：
 //  A. 模块级（PatchRoles_ArcherNightBand.TryTakeRedirect）：门序矩阵/三分支深度
@@ -123,18 +124,17 @@ internal static class Program
         Infos.LastOrDefault(s => s.Contains("[DefenseSpacing] first scan:"));
 
     // ---- 抽取产物入口 ----
-    private static bool Prefix(Mover mover, float goal, ref float speed)
+    private static bool Intercept(Mover mover, float goal, ref float speed, ref Wait result)
     {
         var method = typeof(Mover_DefenseSpacing_DayAssemble_Spread_Patch)
             .GetMethod("Prefix", BindingFlags.Static | BindingFlags.NonPublic);
         if (method == null) throw new Exception("extracted SetGoal prefix hook missing");
-        object[] args = { mover, goal, speed };
+        object[] args = { mover, goal, speed, result };
         bool run = (bool)method.Invoke(null, args);
         speed = (float)args[2];
+        result = (Wait)args[3];
         return run;
     }
-
-    private static bool Intercept(Mover mover, float goal, ref float speed) => Prefix(mover, goal, ref speed);
 
     private static void Sweep(Kingdom kingdom, params Archer[] archers)
     {
@@ -584,11 +584,17 @@ internal static class Program
             Night();
             Mover.FloatIntercept = Intercept;
             var (a, m) = NewArcher(Side.Right);
-            m.SetGoal(90f, 2f);
+            Wait redirected = m.SetGoal(90f, 2f);
+            Check(redirected != null && ReferenceEquals(redirected, m.LastWait), "band redirect returns the native Wait");
             Eq(1, m.NativeFloatGoals, "one native goal execution (no recursion)");
             InBand(100f - m.Goal, "native goal replaced by a band target");
             Eq(2f, m.Speed, "existing speed chain preserved");
-            m.SetGoal(95f, 2f);
+            Wait sentinel = new(), result = sentinel;
+            float speed = 2f;
+            Check(Intercept(m, 95f, ref speed, ref result), "middle-band goal passes through");
+            Check(ReferenceEquals(sentinel, result), "pass-through preserves the incoming result");
+            Wait native = m.SetGoal(95f, speed);
+            Check(native != null && ReferenceEquals(native, m.LastWait), "native call returns its own Wait");
             Eq(2, m.NativeFloatGoals, "guard cleared: next goal lands normally");
             Eq(95f, m.Goal, "middle-band goal untouched");
         });
@@ -632,7 +638,8 @@ internal static class Program
             Mover.FloatIntercept = Intercept;
             var (a, m) = NewArcher(Side.Right);
             a.behaviour.latestGoto = 10;             // 非城墙态：走廊放行，镜像接管
-            m.SetGoal(101.5f, 2f);                   // 墙外 1.5：旧式落 2.0（新击杀带）
+            Wait result = m.SetGoal(101.5f, 2f);     // 墙外 1.5：旧式落 2.0（新击杀带）
+            Check(result != null && ReferenceEquals(result, m.LastWait), "wall mirror returns the native Wait");
             Eq(1, m.NativeFloatGoals, "mirror redirect recorded once");
             Eq(97.25f, m.Goal, "mirrored to Floor+0.5×1.5 = 2.75 inside (Floor 2.0)");
             Check(100f - m.Goal >= PatchRoles_ArcherNightBand.Floor - Eps,
@@ -675,9 +682,23 @@ internal static class Program
             PatchRoles_CrossbowDefense.NightGoalX = 94f;
             var (a, m) = NewArcher(Side.Right);
             a.Crossbow = true;
-            m.SetGoal(90f, 2f);
+            Wait result = m.SetGoal(90f, 2f);
+            Check(result != null && ReferenceEquals(result, m.LastWait), "crossbow redirect returns the native Wait");
             Eq(1, m.NativeFloatGoals, "single redirect");
             Eq(94f, m.Goal, "crossbow target wins");
+        });
+
+        Test("daytime knight spread returns the redirected native Wait", () =>
+        {
+            Managers.Inst.kingdom.isDaytime = true;
+            Mover.FloatIntercept = Intercept;
+            var go = new GameObject();
+            go.AddComponent<Knight>().DayAssembling = true;
+            var mover = go.AddComponent<Mover>();
+            Wait result = mover.SetGoal(104f, 4f);
+            Eq(1, mover.NativeFloatGoals, "single daytime redirect");
+            Eq(103.5f, mover.Goal, "spread target replaces the native goal");
+            Check(result != null && ReferenceEquals(result, mover.LastWait), "day spread returns the native Wait");
         });
 
         Test("knight movers never enter the archer band", () =>
