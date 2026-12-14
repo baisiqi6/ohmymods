@@ -13,12 +13,13 @@ namespace KingdomEnhancedMod;
 
 /// <summary>
 /// 职业/库存事件计数缓存（自动补货只读数据源）。事件驱动增量名册：
-/// Kingdom.AddCharacter/RemoveCharacter + Damageable.OnDeath 维护活体数；
+/// Kingdom.AddCharacter/RemoveCharacter + Damageable.OnDeath + Archer 守位 hook 维护活体数；
 /// PayableShop.AddItem + ShopPlanner 生命周期维护库存；Baker.TryEatBread 维护晋升中数。无周期遍历 /
 /// FindObjects / Resources 扫描；seed 仅在首次启用 / 王国·世界·层上下文变化 /
 /// enabledMask 变化 / 一次性异常恢复时对 kingdom.characters 做一次枚举。
-/// 索引 0=Worker,1=Archer,2=Ninja,3=Berserker,4=Peasant,5=Farmer（Ninja 含 _isFisher；Pikeman 无
-/// Ninja 组件不计；Berserker leader 同计；Farmer 按 Farmer 组件，与 Peasant 不混）。
+/// 索引 0=Worker,1=Archer,2=Ninja,3=Berserker,4=Peasant,5=Farmer（Archer 排除占塔守位单位；
+/// Ninja 含 _isFisher；Pikeman 无 Ninja 组件不计；Berserker 仅计普通狂战士、排除狂战士队长；
+/// Farmer 按 Farmer 组件，与 Peasant 不混）。
 /// 索引 6=埃及卷轴，只统计书铺货架。投石车油桶与火塔罐弹药由 SiegeAmmoCounts 独立维护。
 /// Unity 主线程模型：无锁无 Volatile。
 /// 订阅/读取失败一律 fail-closed：一次恢复 reseed，仍失败则 latch 不可用，
@@ -53,6 +54,9 @@ internal static class AutoRestockCounts
         public int Side;
         public Ninja Ninja;
         public Berserker Berserker;
+        public Archer Archer;
+        public IntPtr ArcherPtr;
+        public bool Dead;
         public bool Counted;
         public bool Valid;              // false = 已移除/作废，残留回调不得生效
     }
@@ -90,7 +94,7 @@ internal static class AutoRestockCounts
         public readonly List<ToolSub> Subs = new List<ToolSub>();
     }
 
-    // === 状态（Unity 主线程访问；回调只置脏标志 / 请求恢复） ===
+    // === 状态（Unity 主线程访问） ===
     private static bool _active;                    // 任一职业开关 on 且上下文有效
     private static int _enabledMask;                // bit0..4 = Worker..Peasant；seed 前赋值
     private static IntPtr _kingdomPtr;              // kingdom.Pointer（全路径统一用 .Pointer，非 gameObject.Pointer）
@@ -112,6 +116,7 @@ internal static class AutoRestockCounts
     private static bool _cacheUsable;
 
     private static readonly Dictionary<IntPtr, ActorEntry> _tracked = new Dictionary<IntPtr, ActorEntry>();
+    private static readonly Dictionary<IntPtr, ActorEntry> _trackedArchers = new Dictionary<IntPtr, ActorEntry>();
     private static readonly List<ActorEntry> _trackedSided = new List<ActorEntry>();
     private static readonly Dictionary<IntPtr, Character> _pending = new Dictionary<IntPtr, Character>(); // 强引用
     private static readonly Dictionary<IntPtr, int> _pendingAttempts = new Dictionary<IntPtr, int>();
@@ -128,6 +133,7 @@ internal static class AutoRestockCounts
     // scratch：不在 foreach 中直接改集合
     private static readonly List<IntPtr> _scratchA = new List<IntPtr>();
     private static readonly List<IntPtr> _scratchB = new List<IntPtr>();
+    private static readonly List<ActorEntry> _promotedBerserkers = new List<ActorEntry>();
 
     private static long _version;
 
@@ -413,14 +419,27 @@ internal static class AutoRestockCounts
 
         IntPtr ptr = c.Pointer;
         if (_tracked.ContainsKey(ptr)) return;
-        var entry = new ActorEntry { Ptr = ptr, Ref = c, Role = role, Counted = true, Valid = true };
+        var entry = new ActorEntry { Ptr = ptr, Ref = c, Role = role, Valid = true };
         if (role == RoleNinja) entry.Ninja = c.GetComponent<Ninja>();
         else if (role == RoleBerserker) entry.Berserker = c.GetComponent<Berserker>();
+        if (role == RoleArcher)
+        {
+            Archer archer = c.GetComponent<Archer>();
+            if (archer == null) { RequestRecovery(); return; }
+            entry.Archer = archer;
+            entry.ArcherPtr = archer.Pointer;
+            entry.Counted = !IsArcherInGuardSlot(archer);
+        }
+        else entry.Counted = true;
         entry.Side = ActorSide(entry);
         _tracked[ptr] = entry;
+        if (entry.ArcherPtr != IntPtr.Zero) _trackedArchers[entry.ArcherPtr] = entry;
         if (role == RoleNinja || role == RoleBerserker) _trackedSided.Add(entry);
-        _live[SideIndex(role, entry.Side)]++;
-        _version++; // 新入册即版本变化
+        if (entry.Counted)
+        {
+            _live[SideIndex(role, entry.Side)]++;
+            _version++;
+        }
 
         Damageable d = c._damageable != null ? c._damageable : c.GetComponent<Damageable>();
         if (d != null)
@@ -490,10 +509,17 @@ internal static class AutoRestockCounts
         foreach (ActorEntry entry in _trackedSided)
         {
 #if IL2CPP
-            if (!entry.Valid || !entry.Counted || !Il2CppFastRead.IsLive(entry.Ref)) continue;
+            if (!entry.Valid || !Il2CppFastRead.IsLive(entry.Ref)) continue;
+            if (entry.Role == RoleBerserker && Il2CppFastRead.IsLive(entry.Berserker) && entry.Berserker.isLeader)
 #else
-            if (!entry.Valid || !entry.Counted || entry.Ref == null) continue;
+            if (!entry.Valid || entry.Ref == null) continue;
+            if (entry.Role == RoleBerserker && entry.Berserker != null && entry.Berserker.isLeader)
 #endif
+            {
+                _promotedBerserkers.Add(entry);
+                continue;
+            }
+            if (!entry.Counted) continue;
             int side = ActorSide(entry);
             if (side == entry.Side) continue;
             _live[SideIndex(entry.Role, entry.Side)]--;
@@ -501,6 +527,51 @@ internal static class AutoRestockCounts
             _live[SideIndex(entry.Role, side)]++;
             _version++;
         }
+        foreach (ActorEntry entry in _promotedBerserkers)
+        {
+            RetireEntry(entry);
+            _version++;
+        }
+        _promotedBerserkers.Clear();
+    }
+
+    private static bool IsBerserkerLeader(Berserker berserker, GameObject go)
+    {
+#if IL2CPP
+        if (Il2CppFastRead.IsLive(berserker) && berserker.isLeader) return true;
+        return Il2CppFastRead.IsLive(go) && go.tag == "BerserkerLeader";
+#else
+        if (berserker != null && berserker.isLeader) return true;
+        return go != null && go.tag == "BerserkerLeader";
+#endif
+    }
+
+    private static bool IsArcherInGuardSlot(Archer archer)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(archer)
+            && (Il2CppFastRead.ArcherInGuardSlot(archer) || Il2CppFastRead.IsLive(archer._guardSlot));
+#else
+        return archer != null && (archer.inGuardSlot || archer._guardSlot != null);
+#endif
+    }
+
+    private static bool SyncArcherGuardSlot(ActorEntry entry)
+    {
+        if (!entry.Valid || entry.Dead || entry.Role != RoleArcher) return false;
+#if IL2CPP
+        if (!Il2CppFastRead.IsLive(entry.Archer)) return false;
+#else
+        if (entry.Archer == null) return false;
+#endif
+        bool onTower = IsArcherInGuardSlot(entry.Archer);
+        if (onTower == !entry.Counted) return false;
+        if (!onTower && !IsLiveCharacter(entry.Ref)) return false;
+
+        entry.Counted = !onTower;
+        _live[SideIndex(entry.Role, entry.Side)] += onTower ? -1 : 1;
+        _version++;
+        return true;
     }
 
     /// <summary>角色分类：0..5；Beggar 不计活农民。Pikeman 无 Ninja 组件不计。</summary>
@@ -509,7 +580,8 @@ internal static class AutoRestockCounts
         try
         {
             var go = c.gameObject;
-            if (go.GetComponent<Berserker>() != null) return RoleBerserker;
+            var berserker = go.GetComponent<Berserker>();
+            if (berserker != null) return IsBerserkerLeader(berserker, go) ? -1 : RoleBerserker;
             if (go.GetComponent<Ninja>() != null) return RoleNinja;       // 含 _isFisher 白天样式
             var archer = go.GetComponent<Archer>();
             if (archer != null) return MusketeerIdentity.IsUnit(archer) || HeavyShieldIdentity.IsKnownCareerRoot(go) ? -1 : RoleArcher;
@@ -580,7 +652,7 @@ internal static class AutoRestockCounts
         {
             Character c = _pending[ptr];
             DropPending(ptr);
-            TryAdmit(c); // 成功入册时内部 _version++
+            TryAdmit(c);
         }
         foreach (IntPtr ptr in _scratchB) DropPending(ptr);
         if (retry != null)
@@ -746,11 +818,29 @@ internal static class AutoRestockCounts
         catch (Exception) { RequestRecovery(); }
     }
 
+    internal static void HookArcherGuardSlotChanged(Archer archer)
+    {
+        if (!_active || archer == null) return;
+        try
+        {
+            if (_trackedArchers.TryGetValue(archer.Pointer, out ActorEntry entry)
+                && entry.Valid && !entry.Dead
+                && _tracked.TryGetValue(entry.Ptr, out ActorEntry current) && ReferenceEquals(current, entry))
+            {
+                if (SyncArcherGuardSlot(entry)) WakeRecovery();
+            }
+            else if (_pending.Count > 0) WakeRecovery();
+        }
+        catch (Exception) { RequestRecovery(); }
+    }
+
     private static void OnCharacterDeath(ActorEntry entry)
     {
-        if (!_active || entry == null || !entry.Valid || !entry.Counted) return;
+        if (!_active || entry == null || !entry.Valid) return;
         // 引用相等校验字典当前 entry：同指针池化复用出的新 entry 不受旧回调影响
         if (!_tracked.TryGetValue(entry.Ptr, out ActorEntry cur) || !ReferenceEquals(cur, entry)) return;
+        entry.Dead = true;
+        if (!entry.Counted) return;
         entry.Counted = false; // 只在真正死亡减一次
         _live[SideIndex(entry.Role, entry.Side)]--;
         _version++;
@@ -769,6 +859,9 @@ internal static class AutoRestockCounts
         }
         if (_tracked.TryGetValue(entry.Ptr, out ActorEntry cur) && ReferenceEquals(cur, entry))
             _tracked.Remove(entry.Ptr);
+        if (entry.ArcherPtr != IntPtr.Zero
+            && _trackedArchers.TryGetValue(entry.ArcherPtr, out ActorEntry archer) && ReferenceEquals(archer, entry))
+            _trackedArchers.Remove(entry.ArcherPtr);
     }
 
     private static void ClearTracked()
@@ -780,7 +873,9 @@ internal static class AutoRestockCounts
                 try { entry.Damageable.OnDeath -= entry.DeathHandler; } catch { }
         }
         _tracked.Clear();
+        _trackedArchers.Clear();
         _trackedSided.Clear();
+        _promotedBerserkers.Clear();
 #if IL2CPP
         _lastSidedSyncFrame = -1;
 #endif
@@ -1084,7 +1179,7 @@ internal static class AutoRestockCounts
 }
 
 /// <summary>
-/// 7 个 Harmony hook（IL2CPP interop，独立嵌套 patch 类，统一由插件 PatchAll 注册）。
+/// Harmony hook（独立嵌套 patch 类，桌面由插件 PatchAll 注册）。
 /// 方法存在性对照 game-source/Assembly-CSharp-2.1.0：Kingdom.AddCharacter/RemoveCharacter
 /// (L1699/L1705)、PayableShop.AddItem(L196)、ShopPlanner.SetPlacedShop(L291，private)。
 /// Baker.TryEatBread(Beggar)、ShopPlanner.AddShop/RemoveShop(GameObject) 已核对 2.4 interop。
@@ -1152,5 +1247,37 @@ internal static class AutoRestockCountsHooks
         [HarmonyPostfix]
         internal static void Postfix(Baker __instance, Beggar __0, bool __result)
             => AutoRestockCounts.HookBreadConsumed(__instance, __0, __result);
+    }
+
+    [HarmonyPatch(typeof(Archer), nameof(Archer.AssignJob), new[] { typeof(GameObject) })]
+    internal static class Archer_AssignJob
+    {
+        [HarmonyPostfix]
+        internal static void Postfix(Archer __instance)
+            => AutoRestockCounts.HookArcherGuardSlotChanged(__instance);
+    }
+
+    [HarmonyPatch(typeof(Archer), nameof(Archer.SetGuardSlot))]
+    internal static class Archer_SetGuardSlot
+    {
+        [HarmonyPostfix]
+        internal static void Postfix(Archer __instance)
+            => AutoRestockCounts.HookArcherGuardSlotChanged(__instance);
+    }
+
+    [HarmonyPatch(typeof(Archer), "EnterGuardSlot")]
+    internal static class Archer_EnterGuardSlot
+    {
+        [HarmonyPostfix]
+        internal static void Postfix(Archer __instance)
+            => AutoRestockCounts.HookArcherGuardSlotChanged(__instance);
+    }
+
+    [HarmonyPatch(typeof(Archer), nameof(Archer.ExitGuardSlot))]
+    internal static class Archer_ExitGuardSlot
+    {
+        [HarmonyPostfix]
+        internal static void Postfix(Archer __instance)
+            => AutoRestockCounts.HookArcherGuardSlotChanged(__instance);
     }
 }

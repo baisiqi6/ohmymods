@@ -11,7 +11,8 @@ internal static class PopulationCounts
     internal const int NinjaRole = 4, BerserkerRole = 5, PeasantRole = 6, BeggarRole = 7;
     internal const int MusketeerRole = 8, FollowerRole = 9, SquireRole = 10, CrossbowmanRole = 11, HeavyShieldRole = 12;
     internal const int JavelinThrowerRole = 13;
-    internal const int RoleCount = 14, KnightRole = 14, StyleCount = 6;
+    internal const int BerserkerLeaderRole = 14;
+    internal const int RoleCount = 15, KnightRole = 15, StyleCount = 6;
     private const int MaxFailures = 3, DelayedRebuilds = 2;
 
     private sealed class Entry
@@ -21,6 +22,7 @@ internal static class PopulationCounts
         internal Damageable Damageable;
         internal Knight Knight;
         internal Archer Archer;
+        internal Berserker Berserker;
         internal IntPtr CharacterPtr, ObjectPtr;
 #if IL2CPP
         internal Transform Transform;
@@ -216,14 +218,14 @@ internal static class PopulationCounts
             if (go == null) continue; // AddCharacter may precede full pool attachment; delayed seeds retry.
             IntPtr objectPtr = go.Pointer;
             if (objectPtr == IntPtr.Zero || !ObjectPointers.Add(objectPtr)) continue;
-            int role = Classify(go, out Knight knight, out Archer archer);
+            int role = Classify(go, out Knight knight, out Archer archer, out Berserker berserker);
             if (role < 0) continue; // Unknown NPCs never become unemployed villagers by default.
             Damageable damageable = character._damageable;
             if (damageable == null) damageable = go.GetComponent<Damageable>();
             Entries.Add(new Entry
             {
                 Character = character, Object = go, Damageable = damageable, Knight = knight,
-                Archer = archer,
+                Archer = archer, Berserker = berserker,
                 CharacterPtr = pointer, ObjectPtr = objectPtr,
 #if IL2CPP
                 Transform = go.transform, ObjectEnginePtr = go.m_CachedPtr,
@@ -235,10 +237,11 @@ internal static class PopulationCounts
         }
     }
 
-    private static int Classify(GameObject go, out Knight knight, out Archer archer)
+    private static int Classify(GameObject go, out Knight knight, out Archer archer, out Berserker berserker)
     {
         knight = null;
         archer = null;
+        berserker = null;
         // Native profession tags identify the component to check. Older builds need no Javelin interop type.
         string tag = go.tag;
         switch (tag)
@@ -251,7 +254,14 @@ internal static class PopulationCounts
             case "JavelinThrower":
                 archer = go.GetComponent<Archer>();
                 return archer != null ? ArcherRole : JavelinThrowerRole;
-            case "Berserker" when go.GetComponent<Berserker>() != null: return BerserkerRole;
+            case "BerserkerLeader":
+                berserker = go.GetComponent<Berserker>();
+                if (berserker != null) return BerserkerLeaderRole;
+                break;
+            case "Berserker":
+                berserker = go.GetComponent<Berserker>();
+                if (berserker != null) return berserker.isLeader ? BerserkerLeaderRole : BerserkerRole;
+                break;
             case "Ninja" when go.GetComponent<Ninja>() != null: return NinjaRole;
             case "Pikeman" when go.GetComponent<Pikeman>() != null: return PikemanRole;
             case "Farmer" when go.GetComponent<Farmer>() != null: return FarmerRole;
@@ -269,7 +279,8 @@ internal static class PopulationCounts
         // 也带 Knight 组件——此前被数进骑士行且永远进"待识别"（按设计不上风格），造成
         // HUD 12/待识别1 vs 面板 11/0 的假性不一致。归入独立"侍从"行。
         if (knight != null) return knight.tag == "Squire" ? SquireRole : KnightRole;
-        if (go.GetComponent<Berserker>() != null) return BerserkerRole;
+        berserker = go.GetComponent<Berserker>();
+        if (berserker != null) return berserker.isLeader || tag == "BerserkerLeader" ? BerserkerLeaderRole : BerserkerRole;
         if (go.GetComponent<Ninja>() != null) return NinjaRole;
         if (go.GetComponent<Pikeman>() != null) return PikemanRole;
         if (go.GetComponent<Farmer>() != null) return FarmerRole;
@@ -324,14 +335,23 @@ internal static class PopulationCounts
                     else if (MusketeerIdentity.IsUnit(entry.Archer)) role = MusketeerRole;
 #if IL2CPP
                     else if (Il2CppFastRead.IsLive(entry.Archer) && Il2CppFastRead.IsLive(entry.Archer._knight)) role = FollowerRole;
+                    else if (Il2CppFastRead.IsLive(entry.Archer) && (Il2CppFastRead.ArcherInGuardSlot(entry.Archer)
+                        || Il2CppFastRead.IsLive(entry.Archer._guardSlot))) continue;
 #else
                     else if (entry.Archer != null && entry.Archer._knight != null) role = FollowerRole;
+                    else if (entry.Archer != null && (entry.Archer.inGuardSlot || entry.Archer._guardSlot != null)) continue;
 #endif
                     // 弩手拆行（2026-09-24 用户需求）：自由弓箭手里的弩手单独计数，玩家可
                     // 区分猎人与弩手（也服务于夜间箭道上墙问题的现场分辨）。随从弩手仍计入
                     // 骑士随从行，保持该行语义不变。
                     else if (PatchRoles_Crossbowman.IsCrossbowman(entry.Archer)) role = CrossbowmanRole;
                 }
+#if IL2CPP
+                else if (role == BerserkerRole && Il2CppFastRead.IsLive(entry.Berserker) && entry.Berserker.isLeader)
+#else
+                else if (role == BerserkerRole && entry.Berserker != null && entry.Berserker.isLeader)
+#endif
+                    role = BerserkerLeaderRole;
                 SampledRoles[role]++;
                 continue;
             }

@@ -1451,14 +1451,16 @@ internal static class MenuChecks
         string calendar = File.ReadAllText(calendarPath);
         Checks.Check(population.Contains("\"Workers\"") && population.Contains("\"Archers\"") && population.Contains("\"Farmers\"")
             && population.Contains("\"Pikemen\"") && population.Contains("\"Ninjas\"") && population.Contains("\"Berserkers\"")
-            && population.Contains("\"Villagers\"") && population.Contains("\"Beggars\"") && population.Contains("Knights: "),
-            "the population log payload keeps the original English roster and Knights line");
+            && population.Contains("\"Villagers\"") && population.Contains("\"Beggars\"")
+            && population.Contains("\"BerserkerLeaders\"") && population.Contains("Knights: "),
+            "the population log payload includes the English BerserkerLeaders and Knights lines");
         Checks.Check(population.Contains("\"工匠\"") && population.Contains("\"弓箭手\"") && population.Contains("\"农民\"")
             && population.Contains("\"长枪兵\"") && population.Contains("\"忍者\"") && population.Contains("\"狂战士\"")
             && population.Contains("\"无业村民\"") && population.Contains("\"乞丐\"") && population.Contains("\"火枪手\"") && population.Contains("\"骑士随从\"")
             && population.Contains("\"侍从\"") && population.Contains("\"弩手\"") && population.Contains("\"宝石盾卫\"")
-            && population.Contains("\"标枪兵\"") && population.Contains("\"骑士\"") && population.Contains("当前岛屿"),
-            "the population panel shows all fourteen PC role names and knights");
+            && population.Contains("\"标枪兵\"") && population.Contains("\"狂战士队长\"")
+            && population.Contains("\"骑士\"") && population.Contains("当前岛屿"),
+            "the population panel shows all fifteen PC role names and knights");
         Checks.Check(population.Contains("ProbeTicker.Layout.Expanded && ProbeTicker.Layout.PopulationPage && ProbeTicker.UiReady"),
             "the expanded population page can demand a refresh independently of the HUD");
         int previousPopulationRow = population.IndexOf("panel.Step(\"乞丐刷新间隔\"", StringComparison.Ordinal);
@@ -3287,6 +3289,10 @@ internal static class ArtifactChecks
             ("PatchRoles_ArcherEarlyRetreat", 1, false),
             ("ArcherEarlyRetreatOnDisable", 1, false),
             ("ArcherEarlyRetreatOnEnable", 1, false),
+            ("AutoRestockCountsHooks+Archer_AssignJob", 1, false),
+            ("AutoRestockCountsHooks+Archer_SetGuardSlot", 1, false),
+            ("AutoRestockCountsHooks+Archer_EnterGuardSlot", 1, false),
+            ("AutoRestockCountsHooks+Archer_ExitGuardSlot", 1, false),
             ("ItemOfPower_AnubisFlailCooldown_Patch", 1, true),
             ("HelsHead_AnubisFlailTrigger_Patch", 1, true),
             ("HelsHead_AnubisFlailDespawn_Patch", 1, true),
@@ -4109,7 +4115,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 397 : 386;
+        int expectedOwnerCount = hasLurkerHooks ? 401 : 390;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 

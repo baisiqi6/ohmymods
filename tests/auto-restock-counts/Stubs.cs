@@ -83,6 +83,7 @@ namespace HarmonyLib
         public HarmonyPatchAttribute() { }
         public HarmonyPatchAttribute(Type type) { }
         public HarmonyPatchAttribute(Type type, string name) { }
+        public HarmonyPatchAttribute(Type type, string name, Type[] argumentTypes) { }
     }
     public sealed class HarmonyPostfixAttribute : Attribute { }
     public sealed class HarmonyPrefixAttribute : Attribute { }
@@ -158,6 +159,7 @@ public class Berserker : UnityEngine.Component
 {
     public Side side;
     public PayableShop leaderShop;
+    public bool isLeader;
 }
 public class Ninja : UnityEngine.Component
 {
@@ -167,7 +169,35 @@ public class Ninja : UnityEngine.Component
     public PayableSidedShop GetDojo() => Dojo;
 }
 public class PayableSidedShop : PayableShop { public Side side; }
-public class Archer : UnityEngine.Component { }
+public class GuardSlot : UnityEngine.Component { }
+public class Archer : UnityEngine.Component
+{
+    private GuardSlot _slot;
+    private bool _inGuardSlot;
+    public int GuardSlotReads;
+
+    public GuardSlot _guardSlot
+    {
+        get { GuardSlotReads++; return _slot; }
+        set => _slot = value;
+    }
+
+    public bool inGuardSlot
+    {
+        get { GuardSlotReads++; return _inGuardSlot; }
+        set => _inGuardSlot = value;
+    }
+
+    public void AssignJob(UnityEngine.GameObject job)
+    {
+        GuardSlot slot = job?.GetComponent<GuardSlot>();
+        if (slot != null) _guardSlot = slot;
+    }
+
+    public void SetGuardSlot(GuardSlot slot) => _guardSlot = slot;
+    public void EnterGuardSlot(GuardSlot slot) { _guardSlot = slot; inGuardSlot = true; }
+    public void ExitGuardSlot() { _guardSlot = null; inGuardSlot = false; }
+}
 public class Worker : UnityEngine.Component { }
 public class Peasant : UnityEngine.Component { }
 public class Farmer : UnityEngine.Component { }

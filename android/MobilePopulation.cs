@@ -11,12 +11,12 @@ internal static class MobilePopulation
     private static readonly string[] Names =
     {
         "Workers", "Archers", "Farmers", "Pikemen", "Ninjas", "Berserkers", "Villagers", "Beggars",
-        "Musketeers", "Followers", "Squires", "Crossbowmen", "HeavyShields", "JavelinThrowers"
+        "Musketeers", "Followers", "Squires", "Crossbowmen", "HeavyShields", "JavelinThrowers", "BerserkerLeaders"
     };
     private static readonly string[] RoleNames =
     {
         "工匠", "弓箭手", "农民", "长枪兵", "忍者", "狂战士", "无业村民", "乞丐",
-        "火枪手", "骑士随从", "侍从", "弩手", "宝石盾卫", "标枪兵"
+        "火枪手", "骑士随从", "侍从", "弩手", "宝石盾卫", "标枪兵", "狂战士队长"
     };
     private static readonly string[] StyleNames = { "中世纪", "死地", "幕府", "希腊", "北境", "埃及", "待识别" };
     private const string BarrelsName = "火药桶", FireAmmoName = "希腊火弹药";
