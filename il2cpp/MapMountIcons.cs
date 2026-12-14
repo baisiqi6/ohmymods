@@ -1849,7 +1849,80 @@ namespace KingdomEnhancedMod
             {
                 AddExtensionHermitRequest(NorseBerserkerHermitIconTypeId, ResolveLand13BerserkerHermitIcon(), requests, sources);
             }
+#if KTC_GAME_250 && !ANDROID
+            else if (landIndex == ExtensionIslandMapPlan.TertiaryPhysical
+                && PatchRoles_EgyptDemolisherHermit.CanShowGreeceMapIcon()
+                && !HasHermitRequest(requests, EgyptDemolisherHermitPolicy.HermitTypeId))
+            {
+                AddExtensionHermitRequest(EgyptDemolisherHermitPolicy.HermitTypeId,
+                    ResolveDemolisherMapIcon(land), requests, sources);
+            }
+#endif
         }
+
+#if KTC_GAME_250 && !ANDROID
+        private static UIMapIcon _demolisherMapIcon;
+
+        private static UIMapIcon ResolveDemolisherMapIcon(UILand land)
+        {
+            if (IsDemolisherMapIcon(_demolisherMapIcon)) return _demolisherMapIcon;
+
+            var found = MapIconSources.Resolve(land, TypeHermit, EgyptDemolisherHermitPolicy.HermitTypeId);
+            if (!IsDemolisherMapIcon(found))
+            {
+                found = FindDemolisherMapIcon(Resources.Load<CampaignData>("data/campaigndata_egyptian"));
+            }
+            if (!IsDemolisherMapIcon(found))
+            {
+                foreach (var campaign in Resources.LoadAll<CampaignData>("data"))
+                {
+                    found = FindDemolisherMapIcon(campaign);
+                    if (IsDemolisherMapIcon(found)) break;
+                }
+            }
+            return IsDemolisherMapIcon(found) ? (_demolisherMapIcon = BuildDemolisherMapIconTemplate(found)) : null;
+        }
+
+        private static UIMapIcon BuildDemolisherMapIconTemplate(UIMapIcon source)
+        {
+            // Map_Icon_Hermit_Demolisher prefab ships with sizeDelta 2x22 and relies on Egypt-only UpdateIcon sizing.
+            var clone = UnityEngine.Object.Instantiate(source);
+            if (clone == null) return null;
+            clone.gameObject.name = "KEM_DemolisherMapIconTemplate";
+            clone.gameObject.SetActive(false);
+            UnityEngine.Object.DontDestroyOnLoad(clone.gameObject);
+            var sprite = clone.sprites[0] != null ? clone.sprites[0] : clone.sprites[1];
+            var rect = clone.gameObject.GetComponent<RectTransform>();
+            if (rect != null && sprite != null && sprite.rect.width > 0.5f && sprite.rect.height > 0.5f)
+            {
+                rect.sizeDelta = new Vector2(sprite.rect.width, sprite.rect.height);
+            }
+            return clone;
+        }
+
+        private static UIMapIcon FindDemolisherMapIcon(CampaignData campaign)
+        {
+            if (campaign == null || campaign.mapLandPrefabs == null) return null;
+            foreach (var prefab in campaign.mapLandPrefabs)
+            {
+                if (prefab == null) continue;
+                foreach (var icon in prefab.GetComponentsInChildren<UIMapIcon>(true))
+                    if (IsDemolisherMapIcon(icon)) return icon;
+                foreach (var host in prefab.GetComponentsInChildren<UIDynamicMapIcon>(true))
+                {
+                    if (host == null || host._mapIcons == null) continue;
+                    foreach (var icon in host._mapIcons)
+                        if (IsDemolisherMapIcon(icon)) return icon;
+                }
+            }
+            return null;
+        }
+
+        private static bool IsDemolisherMapIcon(UIMapIcon icon)
+            => icon != null && (int)icon.iconType == TypeHermit
+                && icon.typeSelection == EgyptDemolisherHermitPolicy.HermitTypeId
+                && icon.sprites != null && icon.sprites.Length >= 2 && icon.sprites[0] != null && icon.sprites[1] != null;
+#endif
 
         private static bool HasHermitRequest(List<MapIconRequest> requests, int typeId)
         {

@@ -13,7 +13,8 @@ namespace KingdomEnhancedMod;
 internal enum PerIslandGemSupplyKind : byte
 {
     HeavyShield = 1,
-    BerserkerHermit = 2
+    BerserkerHermit = 2,
+    DemolisherHermit = 3
 }
 
 internal static class PerIslandGemSupplyPolicy
@@ -21,6 +22,15 @@ internal static class PerIslandGemSupplyPolicy
     internal const string PrefsKey = "KEM.PerIslandModGems.v1";
     internal const string NamePrefix = PrefsKey + "/";
     internal const int MaxBorderWaitRetries = 20;
+    internal const int AllMask = 7;
+
+    internal static int Bit(PerIslandGemSupplyKind kind) => kind switch
+    {
+        PerIslandGemSupplyKind.HeavyShield => 1,
+        PerIslandGemSupplyKind.BerserkerHermit => 2,
+        PerIslandGemSupplyKind.DemolisherHermit => 4,
+        _ => 0
+    };
 
     // A fresh native island can report land 0. The caller must independently prove its slot.
     internal static bool MatchesIslandLand(int nativeLand, int verifiedSlot)
@@ -45,17 +55,25 @@ internal static class PerIslandGemSupplyPolicy
         => modEnabled && !isChallenge && !isOnline && hasWorldAuth && hasBerserkerCabinOnLand
             && land >= 0 && IsNonGreeceBerserkerBiome(biomeIndex, greeceBiomeIndex);
 
+    internal static bool IsDemolisherForestLand(int biomeIndex, int land)
+        => biomeIndex is 0 or 1 or 2 or 3 && land >= 1;
+
+    internal static bool IsDemolisherHermitEligible(bool modEnabled, bool isChallenge, bool isOnline,
+        bool hasWorldAuth, int biomeIndex, int land, bool hasDemolisherCabinOnLand)
+        => modEnabled && !isChallenge && !isOnline && hasWorldAuth && hasDemolisherCabinOnLand
+            && IsDemolisherForestLand(biomeIndex, land);
+
     internal static int Count(PerIslandGemSupplyKind kind) => kind switch
     {
         PerIslandGemSupplyKind.HeavyShield => 2,
-        PerIslandGemSupplyKind.BerserkerHermit => 1,
+        PerIslandGemSupplyKind.BerserkerHermit or PerIslandGemSupplyKind.DemolisherHermit => 1,
         _ => 0
     };
 
     internal static int Amount(PerIslandGemSupplyKind kind) => kind switch
     {
         PerIslandGemSupplyKind.HeavyShield => 4,
-        PerIslandGemSupplyKind.BerserkerHermit => 3,
+        PerIslandGemSupplyKind.BerserkerHermit or PerIslandGemSupplyKind.DemolisherHermit => 3,
         _ => 0
     };
 
@@ -65,7 +83,13 @@ internal static class PerIslandGemSupplyPolicy
 
     internal static string ChestName(string guid, int land, PerIslandGemSupplyKind kind, int index)
     {
-        string token = kind == PerIslandGemSupplyKind.HeavyShield ? "shield" : "berserker";
+        string token = kind switch
+        {
+            PerIslandGemSupplyKind.HeavyShield => "shield",
+            PerIslandGemSupplyKind.BerserkerHermit => "berserker",
+            PerIslandGemSupplyKind.DemolisherHermit => "demolisher",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
         return FormattableString.Invariant($"{NamePrefix}{guid}/{land}/{token}/1/{index}");
     }
 
@@ -84,6 +108,7 @@ internal static class PerIslandGemSupplyPolicy
         {
             "shield" => PerIslandGemSupplyKind.HeavyShield,
             "berserker" => PerIslandGemSupplyKind.BerserkerHermit,
+            "demolisher" => PerIslandGemSupplyKind.DemolisherHermit,
             _ => default
         };
         if (parsedIndex >= Count(parsedKind)) return false;
@@ -152,7 +177,7 @@ internal static class PerIslandGemSupplyCodec
                 {
                     if (!ExactFields(island, "land", "mask")
                         || !ReadInt(island, "land", out int land) || land < 0
-                        || !ReadInt(island, "mask", out int mask) || mask is < 1 or > 3
+                        || !ReadInt(island, "mask", out int mask) || mask is < 1 or > PerIslandGemSupplyPolicy.AllMask
                         || !campaign.Islands.TryAdd(land, mask)) return false;
                 }
             }
@@ -245,12 +270,15 @@ internal sealed class PerIslandGemSupplyState
         => biome >= 0 && _byGuid.TryGetValue(guid, out var row) && row.Biome != biome;
 
     internal bool HasPotentialSupply(PerIslandGemOwner owner, bool enabled, bool shield, int greeceBiomeIndex,
-        bool isOnline, bool isChallenge, bool hasWorldAuth)
+        bool isOnline, bool isChallenge, bool hasWorldAuth, bool hasDemolisherCabinOnLand = false)
         => enabled && !isOnline && PerIslandGemSupplyPolicy.CanTrackExistingSupply(isChallenge, hasWorldAuth)
             && ((shield && PerIslandGemSupplyPolicy.IsBuildableVanillaLand(owner.BiomeIndex, greeceBiomeIndex, owner.Land)
                 && CanIssue(owner, PerIslandGemSupplyKind.HeavyShield))
             || (PerIslandGemSupplyPolicy.IsNonGreeceBerserkerBiome(owner.BiomeIndex, greeceBiomeIndex)
-                && CanIssue(owner, PerIslandGemSupplyKind.BerserkerHermit)));
+                && CanIssue(owner, PerIslandGemSupplyKind.BerserkerHermit))
+            || (PerIslandGemSupplyPolicy.IsDemolisherHermitEligible(enabled, isChallenge, isOnline,
+                    hasWorldAuth, owner.BiomeIndex, owner.Land, hasDemolisherCabinOnLand)
+                && CanIssue(owner, PerIslandGemSupplyKind.DemolisherHermit)));
 
     internal string NewGuid(string preferred, IEnumerable<string> reserved)
     {
@@ -290,13 +318,14 @@ internal sealed class PerIslandGemSupplyState
         => guid != null && _byGuid.TryGetValue(guid, out var row) && row.Islands.TryGetValue(land, out int mask) ? mask : 0;
 
     internal bool IsStaged(PerIslandGemBatchKey key)
-        => (StagedMask(key.Guid, key.Land) & (int)key.Kind) != 0;
+        => (StagedMask(key.Guid, key.Land) & PerIslandGemSupplyPolicy.Bit(key.Kind)) != 0;
 
     internal bool LiveMatches(PerIslandGemOwner owner, PerIslandGemSupplyKind kind)
         => _live.TryGetValue(new(owner.Guid, owner.Land, kind), out var live) && live == owner;
 
     internal bool CanIssue(PerIslandGemOwner owner, PerIslandGemSupplyKind kind)
-        => ValidOwner(owner) && PerIslandGemSupplyPolicy.Count(kind) != 0 && (StagedMask(owner.Guid, owner.Land) & (int)kind) == 0
+        => ValidOwner(owner) && PerIslandGemSupplyPolicy.Count(kind) != 0
+            && (StagedMask(owner.Guid, owner.Land) & PerIslandGemSupplyPolicy.Bit(kind)) == 0
             && !_live.ContainsKey(new(owner.Guid, owner.Land, kind));
 
     internal bool RecordLive(PerIslandGemOwner owner, PerIslandGemSupplyKind kind)
@@ -357,6 +386,7 @@ internal sealed class PerIslandGemSupplyState
         }
         ForgetLive(current, PerIslandGemSupplyKind.HeavyShield);
         ForgetLive(current, PerIslandGemSupplyKind.BerserkerHermit);
+        ForgetLive(current, PerIslandGemSupplyKind.DemolisherHermit);
         return true;
     }
 
@@ -367,8 +397,12 @@ internal sealed class PerIslandGemSupplyState
             && (!_byGuid.TryGetValue(owner.Guid, out row) || (row.Slot == owner.Slot && row.Biome == owner.BiomeIndex));
 
     private int LiveMask(PerIslandGemOwner owner)
-        => (LiveMatches(owner, PerIslandGemSupplyKind.HeavyShield) ? 1 : 0)
-            | (LiveMatches(owner, PerIslandGemSupplyKind.BerserkerHermit) ? 2 : 0);
+        => LiveBit(owner, PerIslandGemSupplyKind.HeavyShield)
+            | LiveBit(owner, PerIslandGemSupplyKind.BerserkerHermit)
+            | LiveBit(owner, PerIslandGemSupplyKind.DemolisherHermit);
+
+    private int LiveBit(PerIslandGemOwner owner, PerIslandGemSupplyKind kind)
+        => LiveMatches(owner, kind) ? PerIslandGemSupplyPolicy.Bit(kind) : 0;
 }
 
 internal readonly record struct PerIslandGemObstacle(float MinX, float MaxX);

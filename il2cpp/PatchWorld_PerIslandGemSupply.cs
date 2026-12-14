@@ -40,7 +40,12 @@ internal static class PerIslandGemSupply
     private const string PrefsKey = PerIslandGemSupplyPolicy.PrefsKey;
     private const int MaxPoppedIslands = 32;
     private static readonly PerIslandGemSupplyKind[] Kinds =
-        { PerIslandGemSupplyKind.HeavyShield, PerIslandGemSupplyKind.BerserkerHermit };
+    {
+        PerIslandGemSupplyKind.HeavyShield, PerIslandGemSupplyKind.BerserkerHermit,
+#if KTC_GAME_250 && !ANDROID
+        PerIslandGemSupplyKind.DemolisherHermit,
+#endif
+    };
 
     private sealed record Binding(CampaignSaveData Campaign, string Guid);
     private readonly record struct Scene(IntPtr Global, IntPtr Campaign, IntPtr Game, IntPtr World,
@@ -272,7 +277,7 @@ internal static class PerIslandGemSupply
         return false;
     }
 
-    private static HeavyShieldSaveDocument ReadShieldCatalog(PrefsSaveData prefs)
+    internal static HeavyShieldSaveDocument ReadShieldCatalog(PrefsSaveData prefs)
         => prefs != null && prefs.contents != null && prefs.contents.TryGetValue(HeavyShieldSaveSchema.Key, out string raw)
             && HeavyShieldSaveCodec.TryParse(raw, out var shield, out _) ? shield : null;
 
@@ -343,8 +348,12 @@ internal static class PerIslandGemSupply
         bool hasWorldAuth = NetworkBigBoss.HasWorldAuth;
         bool staged = _state.StagedMask(owner.Guid, owner.Land) != 0;
         float multiplier = 0f;
+        bool demolisherCabin = false;
+#if KTC_GAME_250 && !ANDROID
+        demolisherCabin = PatchRoles_EgyptDemolisherHermit.HasForestDemolisherCabinOnLand(owner.Land);
+#endif
         bool mayIssue = !_captureUnknown && _state.HasPotentialSupply(owner, enabled, shield, greece,
-                isOnline, isChallenge, hasWorldAuth)
+                isOnline, isChallenge, hasWorldAuth, demolisherCabin)
             && TrySpillSetup(managers.game, out multiplier);
         if (!staged && !mayIssue) return false;
         if (!TryReadIsland(CampaignSaveData.current, owner.Land, out var island, allowMissing: true)
@@ -368,21 +377,26 @@ internal static class PerIslandGemSupply
         int blocked = 0;
         foreach (string name in saved.Select(row => row.Name).Concat(roots.Select(root => root.name)))
         {
-            if (!TryChestKind(owner, name, out var kind)) { blocked = 3; break; }
-            if (!Batches.ContainsKey(kind)) blocked |= (int)kind;
+            if (!TryChestKind(owner, name, out var kind)) { blocked = PerIslandGemSupplyPolicy.AllMask; break; }
+            if (!Batches.ContainsKey(kind)) blocked |= PerIslandGemSupplyPolicy.Bit(kind);
         }
 
         PerIslandGemPlacementInput placement = null;
         foreach (var kind in Kinds)
         {
             if (_captureUnknown) break;
-            if ((blocked & (int)kind) != 0 || !_state.CanIssue(owner, kind)
+            if ((blocked & PerIslandGemSupplyPolicy.Bit(kind)) != 0 || !_state.CanIssue(owner, kind)
                 || UncapturedSpills.Contains(Key(owner, kind))) continue;
-            bool eligible = kind == PerIslandGemSupplyKind.HeavyShield
-                ? PerIslandGemSupplyPolicy.IsHeavyShieldEligible(enabled, shield, isChallenge, isOnline, hasWorldAuth,
-                    owner.BiomeIndex, greece, owner.Land, buildable)
-                : PerIslandGemSupplyPolicy.IsBerserkerHermitEligible(enabled, isChallenge, isOnline, hasWorldAuth,
-                    owner.BiomeIndex, greece, owner.Land, cabin);
+            bool eligible = kind switch
+            {
+                PerIslandGemSupplyKind.HeavyShield => PerIslandGemSupplyPolicy.IsHeavyShieldEligible(
+                    enabled, shield, isChallenge, isOnline, hasWorldAuth, owner.BiomeIndex, greece, owner.Land, buildable),
+                PerIslandGemSupplyKind.BerserkerHermit => PerIslandGemSupplyPolicy.IsBerserkerHermitEligible(
+                    enabled, isChallenge, isOnline, hasWorldAuth, owner.BiomeIndex, greece, owner.Land, cabin),
+                PerIslandGemSupplyKind.DemolisherHermit => PerIslandGemSupplyPolicy.IsDemolisherHermitEligible(
+                    enabled, isChallenge, isOnline, hasWorldAuth, owner.BiomeIndex, owner.Land, demolisherCabin),
+                _ => false
+            };
             if (!eligible || !PerIslandGemDrain.TrySpillSeed(PerIslandGemSupplyPolicy.Amount(kind), multiplier, out _)) continue;
             placement ??= ReadPlacement(layer, kingdom, managers.level.GroundCollider, existingXs);
             placement.Count = PerIslandGemSupplyPolicy.Count(kind);
@@ -644,14 +658,14 @@ internal static class PerIslandGemSupply
         var key = (owner.Guid, owner.Land);
         if (RowProofs.TryGetValue(key, out var proof) && !SameRows(proof, saved))
         {
-            foreach (var kind in Kinds) if ((mask & (int)kind) != 0) RestorationFaults.Add(kind);
+            foreach (var kind in Kinds) if ((mask & PerIslandGemSupplyPolicy.Bit(kind)) != 0) RestorationFaults.Add(kind);
             Note("restored-island-rows-changed");
             return;
         }
         RowProofs.TryAdd(key, saved);
         foreach (var kind in Kinds)
         {
-            if ((mask & (int)kind) == 0) continue;
+            if ((mask & PerIslandGemSupplyPolicy.Bit(kind)) == 0) continue;
             if (Batches.TryGetValue(kind, out var batch))
             {
                 foreach (var box in batch.Boxes) ExcludeFromMapGemCount(box.Chest);
@@ -786,7 +800,8 @@ internal static class PerIslandGemSupply
         var proven = new HashSet<string>(StringComparer.Ordinal);
         foreach (var kind in Kinds)
         {
-            bool expected = (_state.StagedMask(owner.Guid, owner.Land) & (int)kind) != 0 || _state.LiveMatches(owner, kind);
+            bool expected = (_state.StagedMask(owner.Guid, owner.Land) & PerIslandGemSupplyPolicy.Bit(kind)) != 0
+                || _state.LiveMatches(owner, kind);
             if (!expected) continue;
             if (!Batches.TryGetValue(kind, out var batch) || batch.Owner != owner) return false;
             foreach (var box in batch.Boxes)
@@ -1177,8 +1192,11 @@ internal static class PerIslandGemSupply
     private static void BeforeCampaignMutation(GlobalSaveData instance)
     {
         var global = GlobalSaveData.loaded;
-        if (global != null && instance != null && global.Pointer == instance.Pointer && Bind(global)
-            && !SyncCatalog(global)) PublishUnsafe();
+        if (global == null || instance == null || global.Pointer != instance.Pointer) return;
+#if KTC_GAME_250 && !ANDROID
+        PatchRoles_EgyptDemolisherHermit.BindPlacements(global);
+#endif
+        if (Bind(global) && !SyncCatalog(global)) PublishUnsafe();
     }
 
     [HarmonyPatch(typeof(Game), nameof(Game.Update))]
