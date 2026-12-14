@@ -42,7 +42,7 @@ internal static class PerIslandGemSupply
     private static readonly PerIslandGemSupplyKind[] Kinds =
     {
         PerIslandGemSupplyKind.HeavyShield, PerIslandGemSupplyKind.BerserkerHermit,
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         PerIslandGemSupplyKind.DemolisherHermit,
 #endif
     };
@@ -349,7 +349,7 @@ internal static class PerIslandGemSupply
         bool staged = _state.StagedMask(owner.Guid, owner.Land) != 0;
         float multiplier = 0f;
         bool demolisherCabin = false;
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         demolisherCabin = PatchRoles_EgyptDemolisherHermit.HasForestDemolisherCabinOnLand(owner.Land);
 #endif
         bool mayIssue = !_captureUnknown && _state.HasPotentialSupply(owner, enabled, shield, greece,
@@ -1193,7 +1193,7 @@ internal static class PerIslandGemSupply
     {
         var global = GlobalSaveData.loaded;
         if (global == null || instance == null || global.Pointer != instance.Pointer) return;
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         PatchRoles_EgyptDemolisherHermit.BindPlacements(global);
 #endif
         if (Bind(global) && !SyncCatalog(global)) PublishUnsafe();

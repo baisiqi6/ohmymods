@@ -425,6 +425,15 @@ internal static class AndroidProfessionCombatHooks
 #if KTC_GAME_248 || KTC_GAME_250
             new Registration(assembly.GetType("KingdomEnhancedMod.Boat_JavelinCapacity_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptKnightSquad+Hooks", throwOnError: true), expectedTargets: 16),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit+ValidateDemolitionPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit+ResetWallPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit+HolderInitPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit+PoolInitPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit+ApplyToScenePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit+PrefsPreparePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit+CabinLifecyclePatch", throwOnError: true), expectedTargets: 2),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit+CabinCanPayPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit+CabinPayPatch", throwOnError: true), expectedTargets: 1),
 #endif
             new Registration(assembly.GetType("KingdomEnhancedMod.HeavyShieldBanner+ActivateObserver", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.HeavyShieldBanner+DisableObserver", throwOnError: true), expectedTargets: 1),

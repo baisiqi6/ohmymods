@@ -1,4 +1,4 @@
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -251,6 +251,14 @@ internal static class PatchRoles_EgyptDemolisherHermit
         _cabin = null;
     }
 
+    internal static void ClearForDeinitialize()
+    {
+        RetireCabin();
+        _effectPool = null;
+        _placements = null;
+        _placementGlobal = IntPtr.Zero;
+    }
+
 #if !MONO
     private static Il2CppSystem.Reflection.MethodInfo _passengerChangeMethod;
 #endif
@@ -334,8 +342,15 @@ internal static class PatchRoles_EgyptDemolisherHermit
     [HarmonyPatch(typeof(PoolManager), "InitPools")]
     private static class PoolInitPatch
     {
+#if ANDROID
+        // AndroidProfessionPoolLifecycle authorizes writes after native InitPools returns.
+        [HarmonyPriority(Priority.Last)]
+#endif
         private static void Postfix(PoolManager __instance)
         {
+#if ANDROID
+            if (!AndroidProfessionPoolLifecycle.CanRegisterCustomPools(__instance)) return;
+#endif
             if (!IsCrossWorldAssetsNeeded()) return;
             var holder = Managers.Inst?.holder;
             var hermit = EnsureHolderAssets(holder);

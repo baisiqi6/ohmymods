@@ -1843,7 +1843,7 @@ namespace KingdomEnhancedMod
             sources.Clear();
 
             bool egyptExtension = false;
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
             egyptExtension = ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
                 && MountIslandSplitPolicy.IsExtensionLand(MountIslandSplitPolicy.EgyptBiomeIndex, physicalLand);
 #endif
@@ -1871,7 +1871,7 @@ namespace KingdomEnhancedMod
             {
                 AddExtensionHermitRequest(NorseBerserkerHermitIconTypeId, ResolveLand13BerserkerHermitIcon(), requests, sources);
             }
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
             else if (landIndex == MountIslandSplitPolicy.EgyptPrimaryLand
                 && NorseBerserkerHermitRuntime.CanShowEgyptMapIcon()
                 && ResolveLand13BerserkerHermitIcon != null && !HasHermitRequest(requests, NorseBerserkerHermitIconTypeId))
@@ -1888,7 +1888,7 @@ namespace KingdomEnhancedMod
 #endif
         }
 
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         private static UIMapIcon _demolisherMapIcon;
 
         private static UIMapIcon ResolveDemolisherMapIcon(UILand land)
@@ -1978,7 +1978,7 @@ namespace KingdomEnhancedMod
                 if (type < 0) continue;
 
                 UIMapIcon source;
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
                 if (egyptExtensionSteed) source = MapIconSources.ResolveEgyptExtensionSteed(land, type);
                 else
 #endif
@@ -2011,7 +2011,7 @@ namespace KingdomEnhancedMod
                 RectTransform rect = icon.gameObject.GetComponent<RectTransform>();
                 if (rect == null) return false;
                 Vector2 size = rect.sizeDelta;
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
                 if (ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
                     && (int)icon.iconType is TypeSteed or TypeHermit && icon.sprites != null)
                 {
@@ -3132,7 +3132,7 @@ namespace KingdomEnhancedMod
                         RepaintLand13BerserkerHermitIcon?.Invoke(icon, reign, landIndex);
                     else
                     {
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
                         if ((int)icon.iconType == TypeSteed && icon.typeSelection == (int)SteedType.TheChariotDay
                             && CrossWorldMountSavePersistencePolicy.IsEgyptGreekMountIsland(ExtensionIslandRuntime.CurrentBiomeIndex, landIndex)
                             && reign.steedStatuses != null && reign.steedStatuses.Length > (int)SteedType.TheChariotNight
@@ -3147,7 +3147,7 @@ namespace KingdomEnhancedMod
                         }
 #endif
                         icon.UpdateIcon(reign, landIndex);
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
                         // The embedded icon frames are high-resolution atlas crops. The native
                         // Egypt sizing step must not turn those pixel counts into UI dimensions.
                         if (ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex

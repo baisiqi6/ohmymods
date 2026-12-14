@@ -275,7 +275,7 @@ internal static class NorseBerserkerHermitRuntime
             && loaded != null && loaded.currentChallenge == 0;
     }
 
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
     internal static bool CanShowEgyptMapIcon()
         => ExtensionIslandRuntime.TryScope(out var campaign)
             && campaign.BiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
@@ -333,7 +333,7 @@ internal static class NorseBerserkerHermitRuntime
     {
         if (icon == null || icon.icon == null || icon.sprites == null || icon.sprites.Length < 2) return;
         bool allowed = IsGreeceMapIconAllowed();
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         allowed |= landIndex == MountIslandSplitPolicy.EgyptPrimaryLand && CanShowEgyptMapIcon();
 #endif
         bool unlocked = allowed && IsCurrentReign(reign, CampaignSaveData.current)
@@ -342,7 +342,7 @@ internal static class NorseBerserkerHermitRuntime
         Sprite target = unlocked ? icon.sprites[0] : icon.sprites[1];
         if (target == null) return;
         icon.icon.sprite = target;
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         if (landIndex == MountIslandSplitPolicy.EgyptPrimaryLand
             && ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
             && icon.GetComponent<RectTransform>() is RectTransform rect)
@@ -393,7 +393,7 @@ internal static class NorseBerserkerHermitRuntime
         }
         bool firstCabin = record.CabinLand < 0
             && NorseBerserkerHermitLogic.ShouldPlaceCabinOnLand(biome, BiomeHolder.GreeceBiomeIndex, land);
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         if (biome == MountIslandSplitPolicy.EgyptBiomeIndex)
         {
             firstCabin = record.CabinLand < 0

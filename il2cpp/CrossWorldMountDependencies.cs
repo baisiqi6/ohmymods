@@ -80,7 +80,7 @@ internal static class CrossWorldMountDependencies
     private static bool _allPoolsReady;
     private static int _poolBiomeIndex = -1;
     private static Il2CppArrayBase<BiomeObjectPools> _poolCollections;
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
     private static GameObject _classicSteedTemplates;
 #endif
     /// <summary>登记/补池重入门（单线程、同步作用域）：作用域内的原生回读不再启动第二份登记/补池。</summary>
@@ -263,7 +263,7 @@ internal static class CrossWorldMountDependencies
             // lookup/readiness before the gate; loading/registration remain gated below.
             InvalidatePoolLookupState();
             if (!ModConfig.Enabled.Value) return;
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
             if (ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex)
                 EnsureRegistered(true);
 #endif
@@ -405,7 +405,7 @@ internal static class CrossWorldMountDependencies
 
             bool first = !state.Ready;
             Steed instance = resolved;
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
             if (state.Definition.KeepClassicPrefab)
             {
                 instance = ResolveClassicSteedTemplate(assets, state, resolved);
@@ -433,7 +433,7 @@ internal static class CrossWorldMountDependencies
         }
     }
 
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
     private static Steed ResolveClassicSteedTemplate(BiomeSpecificAssets assets, SteedState state, Steed source)
     {
         // Keep native lookup usable outside a granted campaign, where its usual swap still applies.
@@ -1052,7 +1052,7 @@ internal static class CrossWorldMountDependencies
 
             var candidates = new List<GameObject>(4);
             CollectAbilityPools(prefab, candidates);
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
             bool egypt = ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex;
             if (egypt)
             {
@@ -1121,7 +1121,7 @@ internal static class CrossWorldMountDependencies
                 GameObject attackPrefab = candidates[i];
                 if (!TryFindNativePool(definition.PoolCollection, attackPrefab,
                         out bool sync, out short syncID, out int preload, out int capacity, out bool expendable)
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
                     && (!egypt || !TryFindNativePool("particlepools", attackPrefab,
                         out sync, out syncID, out preload, out capacity, out expendable))
 #endif
@@ -1131,7 +1131,7 @@ internal static class CrossWorldMountDependencies
                         + "' for " + attackPrefab.name);
                     return false;
                 }
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
                 if (egypt && IsLiveRegisteredPool(poolManager, attackPrefab, sync)) continue;
 #endif
                 if (!EnsureRegisteredPool(poolManager, attackPrefab, sync, syncID, preload, capacity, expendable))
@@ -1171,7 +1171,7 @@ internal static class CrossWorldMountDependencies
         }
     }
 
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
     private static bool IsLiveRegisteredPool(PoolManager manager, GameObject prefab, bool sync)
     {
         // Egypt's ghost-squad feature can already own the same projectile under its own sync ID.

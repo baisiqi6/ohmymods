@@ -17,7 +17,7 @@ internal static class MountIslandSplitPolicy
 
     internal static bool IsSupportedExtensionBiome(int biomeIndex)
     {
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         return biomeIndex == GreeceBiomeIndex || biomeIndex == EgyptBiomeIndex;
 #else
         return biomeIndex == GreeceBiomeIndex;

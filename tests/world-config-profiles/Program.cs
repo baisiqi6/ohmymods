@@ -108,7 +108,7 @@ static void GreecePreset()
 static void EgyptPreset()
 {
     var expected = Universal();
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
     expected.CrossWorldMountsEnabled = true;
 #endif
     expected.SpeedMultiplier = 3f;
@@ -375,7 +375,7 @@ static void NonGreeceEnforcement()
         raw.StaffCooldownMultiplier = 0.375f;
         raw.AutoRestockFireTowerAmmoTarget = 33;
         var clean = WorldConfigPresets.SanitizeForBiome(raw, biome);
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
         Equal(biome == 6, clean.CrossWorldMountsEnabled);
 #else
         Equal(false, clean.CrossWorldMountsEnabled);
@@ -390,7 +390,7 @@ static void NonGreeceEnforcement()
 static void EgyptMountConfigOverlay() => WithPath(path =>
 {
     Directory.CreateDirectory(Path.GetDirectoryName(path));
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
     const bool supported = true;
 #else
     const bool supported = false;

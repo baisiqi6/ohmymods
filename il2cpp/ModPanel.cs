@@ -577,7 +577,7 @@ public class ModPanel : MonoBehaviour
                     "重新载入地图时生效 · 1 倍为原生密度。");
                 FloatSlider(ref y, width, "墙基密度", ModConfig.WallSpotMultiplier, 1, 4, false,
                     "重载地图或边界扩张后生效 · 1 倍为原生密度 · 受墙位间距限制可能低于设定值。");
-#if KTC_GAME_250 && !ANDROID
+#if KTC_GAME_248 || KTC_GAME_250
                 Toggle(ref y, width, "跨世界坐骑", ModConfig.CrossWorldMountsEnabled,
                     "希腊与埃及单机普通战役 · 在大地图下方的探索岛寻找跨世界坐骑。获取彩虹小马需活动资格。",
                     blocked: WorldConfigProfiles.IsEgyptOrGreeceOnlyBlocked, blockedBadge: EgyptOrGreeceOnlyBadge);

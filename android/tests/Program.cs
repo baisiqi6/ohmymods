@@ -1344,10 +1344,20 @@ internal static class MenuChecks
             && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleCrownStealerSlowdown")
             && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleKnightRecruitRange"),
             "both parameter settings use the existing common world-page Toggle");
+        const string crossWorldMountsToggle = """
+            #if KTC_GAME_248 || KTC_GAME_250
+                    panel.Toggle("跨世界坐骑", ModConfig.CrossWorldMountsEnabled.Value,
+                        "希腊与埃及单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加。", ToggleCrossWorldMounts,
+                        blocked: WorldConfigProfiles.IsEgyptOrGreeceOnlyBlocked, blockedBadge: MobileModPanel.EgyptOrGreeceOnlyBadge);
+            #else
+                    panel.Toggle("跨世界坐骑", ModConfig.CrossWorldMountsEnabled.Value,
+                        "希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加。", ToggleCrossWorldMounts,
+                        blocked: WorldConfigProfiles.IsGreeceOnlyBlocked, blockedBadge: MobileModPanel.GreeceOnlyBadge);
+            #endif
+            """;
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("private static readonly Action ToggleCrossWorldMounts = ModConfig.ToggleCrossWorldMounts;")
-            && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"跨世界坐骑\", ModConfig.CrossWorldMountsEnabled.Value,")
-            && menus["MobileWorldMenu.cs"].Contains("\"希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加。\", ToggleCrossWorldMounts,"),
-            "World menu shows the saved cross-world mounts switch and scoped help via the shared Toggle");
+            && menus["MobileWorldMenu.cs"].ReplaceLineEndings("\n").Contains(crossWorldMountsToggle.ReplaceLineEndings("\n")),
+            "cross-world mounts use the matching profile restriction, badge and help for both Android versions");
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Step(\"希腊角色体型\"")
             && menus["MobileWorldMenu.cs"].Contains("\"下次开启\"") && menus["MobileWorldMenu.cs"].Contains("\"下次关闭\"")
             && menus["MobileWorldMenu.cs"].Contains("下次启动游戏生效") && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleRoleScale"),
@@ -1495,7 +1505,6 @@ internal static class MenuChecks
     private static void CheckWorldLocks(string panel, Dictionary<string, string> menus)
     {
         string player = menus["MobilePlayerMenu.cs"];
-        string world = menus["MobileWorldMenu.cs"];
         string economy = menus["Patch_EconomyAutoRestockMenu.cs"];
         foreach (var (source, control, restriction) in new[]
         {
@@ -1505,7 +1514,6 @@ internal static class MenuChecks
             (player, "panel.Quantity(summonPrefix + \"希腊亡灵小队\"", "EgyptOrGreece"),
             (player, "panel.Quantity(summonPrefix + \"北欧亡灵小队\"", "EgyptOrGreece"),
             (player, "panel.Toggle(\"法杖轮换头饰\"", "Greece"),
-            (world, "panel.Toggle(\"跨世界坐骑\"", "Greece"),
             (economy, "panel.Toggle(row.Title,", null),
             (economy, "panel.Quantity(target.Title,", null)
         })
@@ -2830,7 +2838,7 @@ internal static class ArtifactChecks
             { "android/MobilePlayerMenu.cs", "0517536dfb4ee433a28644cb34af0574ae981832a2123c5f9dd6daeda28c19ef" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
-            { "android/MobileWorldMenu.cs", "6ecbee0edd1ef1d655061054114ce49c76a49e0e7cea092506f053732c1d9ff9" },
+            { "android/MobileWorldMenu.cs", "47cc328b1d8544a89b94ea3d0eb8fc2ae8f32873510d410386fb557934dc57af" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "bff90706b378a7048d44ae29252785aa452be40608066b1fc58a5fb6c3b4d666" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
@@ -3526,6 +3534,15 @@ internal static class ArtifactChecks
             ("Text_OnEnable_StaticBestFit", 1, false),
             ("Boat_JavelinCapacity_Patch", 1, true),
             ("PatchRoles_EgyptKnightSquad+Hooks", 16, true),
+            ("PatchRoles_EgyptDemolisherHermit+ValidateDemolitionPatch", 1, true),
+            ("PatchRoles_EgyptDemolisherHermit+ResetWallPatch", 1, true),
+            ("PatchRoles_EgyptDemolisherHermit+HolderInitPatch", 1, true),
+            ("PatchRoles_EgyptDemolisherHermit+PoolInitPatch", 1, true),
+            ("PatchRoles_EgyptDemolisherHermit+ApplyToScenePatch", 1, true),
+            ("PatchRoles_EgyptDemolisherHermit+PrefsPreparePatch", 1, true),
+            ("PatchRoles_EgyptDemolisherHermit+CabinLifecyclePatch", 2, true),
+            ("PatchRoles_EgyptDemolisherHermit+CabinCanPayPatch", 1, true),
+            ("PatchRoles_EgyptDemolisherHermit+CabinPayPatch", 1, true),
             ("RoleScaleHooks", hasLurkerHooks ? 25 : 23, false),
             ("PatchRoles_WorkerSpeedCombat", 14, false),
             ("PatchWorld_CatapultBarrelRelocate+Awake", 1, false),
@@ -3715,7 +3732,8 @@ internal static class ArtifactChecks
         CheckRoleScaleArtifact(pe, reader, probe, hasLurkerHooks);
         CheckWorkerSpeedAndCatapultArtifact(pe, reader, probe);
         CheckPurseCounterArtifact(pe, reader, probe);
-        CheckReseedAndHermitCabinArtifact(pe, reader, probe);
+        CheckReseedAndHermitCabinArtifact(pe, reader, probe, hasLurkerHooks);
+        CheckEgyptPortArtifact(pe, reader, probe, hasLurkerHooks);
         CheckDuskSafeAutosaveArtifact(pe, reader, probe);
         var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
         var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
@@ -4115,7 +4133,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 401 : 390;
+        int expectedOwnerCount = hasLurkerHooks ? 410 : 390;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -4163,7 +4181,7 @@ internal static class ArtifactChecks
         {
             ("MobileEconomyMenu", "Greece"),
             ("MobileEconomyMenu", "Egypt"),
-            ("MobileWorldMenu", "Greece"),
+            ("MobileWorldMenu", hasLurkerHooks ? "EgyptOrGreece" : "Greece"),
             ("MobilePlayerMenu", "Greece"),
             ("MobilePlayerMenu", "Egypt"),
             ("MobilePlayerMenu", "EgyptOrGreece")
@@ -4260,7 +4278,8 @@ internal static class ArtifactChecks
             "purse counter avoids the stripped Canvas.set_pixelPerfect ICall on Android");
     }
 
-    private static void CheckReseedAndHermitCabinArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe)
+    private static void CheckReseedAndHermitCabinArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe,
+        bool hasLurkerHooks)
     {
         const string mod = "KingdomEnhancedMod";
         var reseed = FindType(reader, mod, "PatchWorld_BarrenGrassReseed");
@@ -4348,6 +4367,9 @@ internal static class ArtifactChecks
         var features = loadedMessage?.Split(" gameplay_features=", 2).ElementAtOrDefault(1)?.Split(',');
         foreach (string feature in new[] { "barren_grass_reseed", "greece_fire_hermit_cabin", "greece_hermit_quota", "dusk_safe_autosave" })
             Checks.Check(features?.Contains(feature, StringComparer.Ordinal) == true, "OHMYMODS_ANDROID_PROBE_LOADED includes " + feature);
+        foreach (string feature in new[] { "egypt_demolisher_hermit", "egypt_mount_islands" })
+            Checks.Check(features != null && features.Contains(feature, StringComparer.Ordinal) == hasLurkerHooks,
+                "OHMYMODS_ANDROID_PROBE_LOADED reports " + feature + " only on Android 2.4.5");
 
         void CheckCall(TypeDefinitionHandle owner, string method, TypeDefinitionHandle target, string callee)
         {
@@ -4366,6 +4388,95 @@ internal static class ArtifactChecks
             if (method.IsNil) return Array.Empty<IlInstruction>();
             return IlInstructionReader.Read(pe.GetMethodBody(reader.GetMethodDefinition(method).RelativeVirtualAddress)
                 .GetILBytes(), name);
+        }
+    }
+
+    private static void CheckEgyptPortArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe,
+        bool hasLurkerHooks)
+    {
+        const string mod = "KingdomEnhancedMod";
+        const string patch = "PatchRoles_EgyptDemolisherHermit";
+        var demolisher = FindType(reader, mod, patch);
+        Checks.Check(!demolisher.IsNil == hasLurkerHooks, "only Android 2.4.5 links the Egypt demolisher patch");
+        Checks.Check(!FindType(reader, mod, "EgyptDemolisherHermitPolicy").IsNil,
+            "Android links the Egypt demolisher policy");
+        Checks.Check((!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
+                "OnDeinitializeMelon", "ClearForDeinitialize", mod + "." + patch)) == hasLurkerHooks,
+            "only Android 2.4.5 calls for Egypt demolisher cleanup on deinitialize");
+
+        if (!demolisher.IsNil)
+        {
+            Checks.Check(reader.GetTypeDefinition(demolisher).GetNestedTypes().Count(handle =>
+                reader.GetTypeDefinition(handle).GetCustomAttributes().Any(attribute =>
+                    AttributeTypeName(reader, reader.GetCustomAttribute(attribute).Constructor) == "HarmonyLib.HarmonyPatch")) == 9,
+                "Egypt demolisher declares exactly nine patch owners");
+            foreach (var (owner, type, method) in new[]
+            {
+                ("ValidateDemolitionPatch", "Payable", "IsDemolishionValid"),
+                ("ResetWallPatch", "Wall", "DestroyWall"),
+                ("HolderInitPatch", "Holder", "Init"),
+                ("PoolInitPatch", "PoolManager", "InitPools"),
+                ("ApplyToScenePatch", "CampaignSaveData", "ApplyToScene"),
+                ("PrefsPreparePatch", "PrefsSaveData", "PrepareBeforeSave"),
+                ("CabinCanPayPatch", "Cabin", "get_canPay"),
+                ("CabinPayPatch", "Cabin", "Pay")
+            })
+            {
+                var nested = FindNestedType(reader, demolisher, owner);
+                Checks.Check(!nested.IsNil && ReadPatchTargets(reader, reader.GetTypeDefinition(nested).GetCustomAttributes())
+                        .SequenceEqual(new[] { ("Il2Cpp." + type, method) }),
+                    owner + " targets Il2Cpp." + type + "." + method);
+            }
+
+            var cabinLifecycle = FindNestedType(reader, demolisher, "CabinLifecyclePatch");
+            var targetIterator = cabinLifecycle.IsNil ? default : reader.GetTypeDefinition(cabinLifecycle)
+                .GetNestedTypes().FirstOrDefault(handle => reader.GetString(reader.GetTypeDefinition(handle).Name)
+                    .StartsWith("<TargetMethods>", StringComparison.Ordinal));
+            var targets = ReadBody(targetIterator, "MoveNext");
+            Checks.Check(!targetIterator.IsNil && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(targetIterator),
+                    "MoveNext", "HarmonyLib.AccessTools", "DeclaredMethod")
+                && targets.Where(i => i.OpCode == OpCodes.Ldstr)
+                    .Select(i => reader.GetUserString(MetadataTokens.UserStringHandle(i.OperandToken & 0x00FFFFFF)))
+                    .SequenceEqual(new[] { "OnEnable", "OnDisable" })
+                && targets.Count(i => i.OpCode == OpCodes.Ldtoken
+                    && TypeName(reader, MetadataTokens.EntityHandle(i.OperandToken)) == "Il2Cpp.Cabin") == 2,
+                "CabinLifecyclePatch targets Il2Cpp.Cabin.OnEnable and OnDisable");
+            var pool = FindNestedType(reader, demolisher, "PoolInitPatch");
+            Checks.Check(!pool.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(pool), "Postfix",
+                    "CanRegisterCustomPools", mod + ".AndroidProfessionPoolLifecycle"),
+                "Egypt demolisher registers pools through the Android pool lifecycle gate");
+        }
+
+        var splitPolicy = FindType(reader, mod, "MountIslandSplitPolicy");
+        var splitBody = ReadBody(splitPolicy, "IsSupportedExtensionBiome");
+        Checks.Check(splitBody.Any(i => i.OpCode == OpCodes.Ldc_I4_5)
+            && splitBody.Any(i => i.OpCode == OpCodes.Ldc_I4_6) == hasLurkerHooks,
+            "MountIslandSplitPolicy enables Egypt only on Android 2.4.5");
+
+        var presets = FindType(reader, mod, "WorldConfigPresets");
+        var snapshot = FindType(reader, mod, "WorldConfigSnapshot");
+        var mountSetter = snapshot.IsNil ? default : reader.GetTypeDefinition(snapshot).GetMethods()
+            .FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == "set_CrossWorldMountsEnabled");
+        int mountSetterToken = MetadataTokens.GetToken(mountSetter);
+        bool WritesMountSetting(IlInstruction instruction) => IlInstructionReader.IsCallOrCallvirt(instruction)
+            && instruction.OperandToken == mountSetterToken;
+        var defaults = ReadBody(presets, "CreateDefaultForBiome");
+        Checks.Check(!mountSetter.IsNil && defaults.Zip(defaults.Skip(1))
+                .Count(pair => pair.First.OpCode == OpCodes.Ldc_I4_1 && WritesMountSetting(pair.Second))
+                == (hasLurkerHooks ? 2 : 1),
+            "WorldConfigPresets enables cross-world mounts by default for Egypt only on Android 2.4.5");
+        var sanitize = ReadBody(presets, "SanitizeForBiome");
+        Checks.Check(sanitize.Any(WritesMountSetting)
+            && sanitize.TakeWhile(i => !WritesMountSetting(i)).Any(i => i.OpCode == OpCodes.Ldc_I4_6) == hasLurkerHooks,
+            "WorldConfigPresets preserves the Egypt cross-world mounts setting only on Android 2.4.5");
+
+        IReadOnlyList<IlInstruction> ReadBody(TypeDefinitionHandle owner, string methodName)
+        {
+            if (owner.IsNil) return Array.Empty<IlInstruction>();
+            var method = reader.GetTypeDefinition(owner).GetMethods().FirstOrDefault(handle =>
+                reader.GetString(reader.GetMethodDefinition(handle).Name) == methodName);
+            return method.IsNil ? Array.Empty<IlInstruction>() : IlInstructionReader.Read(
+                pe.GetMethodBody(reader.GetMethodDefinition(method).RelativeVirtualAddress).GetILBytes(), methodName);
         }
     }
 

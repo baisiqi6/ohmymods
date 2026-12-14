@@ -64,7 +64,7 @@ public sealed class Probe : MelonMod
   }
   LoggerInstance.Msg("OHMYMODS_ANDROID_PROBE_LOADED version=0.0.30 gameplay_features=optional_player_qol,hold_purchase,enemy_parameters,farm_cats,fast_build,steed_cooldown,boat_capacity,map_width,staff_base_cooldown,fast_forest_recede,deer_population,dense_thickets,night_departure,camp_population,pet_protection,combat_parameters,existing_role_scale,wall_engineers,world_layout,divine_parameters,economy_core,auto_restock,banner_rear_rows,fleet_boat,currency_bag,merchant_speed,gem_chest_bonus,farm_mailbox,auto_tax,coin_courier,friendly_troll,hermes_headwear,serpent_leash,grass_spread,defense_spacing,shieldwall_totem,ballista_bolt,special_tower_rebuild,wall_scatter_resume,musketeer_boarding,cross_biome_roles_shops,deadlands_powers,medieval_norse_powers,samurai_powers,cerberus_ghost_squads,cross_world_mounts,extension_island,mount_island,map_custom_icons,pet_dog_recall,static_bestfit_font,heavy_shield_banner,worker_shield_pickup,population_hud,sided_restock,entity_update_dispatch,heavy_shield_native_key,raw_native_detours,knight_style_panel,world_config_profiles,norse_berserker_hermit"
 #if KTC_GAME_248 || KTC_GAME_250
-   + ",egypt_javelin,egypt_knight_squad"
+   + ",egypt_javelin,egypt_knight_squad,egypt_demolisher_hermit,egypt_mount_islands"
 #endif
    + ",role_scale_panel,worker_speed_combat,catapult_barrel_relocate,purse_counter,barren_grass_reseed,greece_fire_hermit_cabin,greece_hermit_quota,dusk_safe_autosave"
   );
@@ -344,6 +344,9 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.PatchRoles_PetGuard.TryRecallExtraHermits = null;
   KingdomEnhancedMod.NorseBerserkerHermitPersistence.OnBeforeIslandSave = null;
   try { KingdomEnhancedMod.PatchRoles_GreeceFireHermitCabin.ClearForDeinitialize(); } catch { }
+#if KTC_GAME_248 || KTC_GAME_250
+  try { KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit.ClearForDeinitialize(); } catch { }
+#endif
   KingdomEnhancedMod.NorseBerserkerHermitRuntime.ClearMapIcons();
   try { KingdomEnhancedMod.PatchWorld_BarrenGrassReseed.ResetForDeinitialize(); } catch { }
   try { KingdomEnhancedMod.PatchWorld_DuskSafeAutosave.ResetForDeinitialize(); } catch { }
