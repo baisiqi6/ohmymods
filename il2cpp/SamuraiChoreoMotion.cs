@@ -123,7 +123,7 @@ internal static class SamuraiChoreoMotion
     internal static int ActiveCount => TripsByOwner.Count;
     internal static bool HasActiveYields => TripsByMover.Count != 0;
 
-#if IL2CPP && (BIE || ANDROID)
+#if (IL2CPP || MONO) && (BIE || ANDROID)
     internal static bool TryGetTrackedMover(IntPtr pointer, out Mover mover)
     {
         bool tracked = TripsByMover.TryGetValue(pointer.ToInt64(), out var trip);

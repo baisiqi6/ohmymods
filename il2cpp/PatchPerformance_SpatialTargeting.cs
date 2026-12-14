@@ -107,7 +107,7 @@ internal static class Spatial1DIndex
     private static bool IsDestroyed(Damageable item)
     {
         if (ReferenceEquals(item, null)) return true;
-#if IL2CPP
+#if IL2CPP || MONO
         if (item.m_CachedPtr != IntPtr.Zero) return false;
 #endif
         return item == null;

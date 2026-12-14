@@ -17,7 +17,8 @@ internal static class Program
     private static int Main()
     {
         var tests = new Action[] { SharedArrays, ArrayNullsAndBounds, ManagedIdentity, PointerExtensions, InteropShims,
-            StateMachineReflection, ExplicitInterfaceReflection, BclHelpers, BclRedirects, PublicizerVisibility };
+            StateMachineReflection, ExplicitInterfaceReflection, BclHelpers, BclRedirects, PublicizerVisibility,
+            ListVersion, FramePacing, CachedPointerRead, RecentIdentity };
         int failures = 0;
         foreach (var test in tests)
         {
@@ -150,6 +151,66 @@ internal static class Program
         Check(zeroId.Pointer != IntPtr.Zero && keys.Add(zeroId.Pointer) &&
             ((object)zeroId).Pointer == zeroId.Pointer && zeroId.m_CachedPtr == zeroId.Pointer,
             "Zero-ID Unity stubs fall back to a stable managed key");
+    }
+
+    private static void ListVersion()
+    {
+        var list = new List<int>();
+        int before = MonoListVersion<int>.Read(list);
+        list.Add(7);
+        Check(MonoListVersion<int>.Read(list) == before + 1, "Add increments the list version once");
+        list.Clear();
+        Check(MonoListVersion<int>.Read(list) == before + 2, "Clear increments the list version once");
+    }
+
+    private static void FramePacing()
+    {
+        Check(MonoFramePacing.DecidePacing(true, 60d, true, 1f, 2, 75) == null, "60 Hz stays under native control");
+        Check(MonoFramePacing.DecidePacing(true, 65d, true, 1f, 2, 75) == null, "65 Hz stays under native control");
+        Check(MonoFramePacing.DecidePacing(true, 120d, true, 1f, 2, 75) == (0, -1), "High-refresh play is uncapped");
+        Check(MonoFramePacing.DecidePacing(true, 120d, true, 0f, 2, 75) == (0, 60), "Paused play is capped at 60");
+        Check(MonoFramePacing.DecidePacing(true, 120d, false, 1f, 2, 75) == (0, 60), "Menus and loading are capped at 60");
+        Check(MonoFramePacing.DecidePacing(false, 120d, true, 1f, 2, 75) == (2, 75), "Disable restores native settings");
+    }
+
+    private sealed class CachedPointerFixture
+    {
+        private IntPtr m_CachedPtr;
+        internal void SetPointer(IntPtr value) => m_CachedPtr = value;
+    }
+
+    private static void CachedPointerRead()
+    {
+        var read = MonoFastRead.CompileCachedPtr<CachedPointerFixture>();
+        var obj = new CachedPointerFixture();
+        Check(read != null && read(obj) == IntPtr.Zero, "Compiled reader sees an empty private cached pointer");
+        var pointer = new IntPtr(0x12345678);
+        obj.SetPointer(pointer);
+        Check(read(obj) == pointer, "Compiled reader sees the exact native pointer");
+        obj.SetPointer(IntPtr.Zero);
+        Check(read(obj) == IntPtr.Zero, "Compiled reader sees the pointer cleared on the same object");
+        var stub = new UnityEngine.Object(123);
+        Check(MonoFastRead.IsLive(stub) && !MonoFastRead.IsLive(null), "Stub liveness uses Unity null semantics");
+        stub.Destroyed = true;
+        Check(!MonoFastRead.IsLive(stub), "Stub liveness clears on destruction");
+    }
+
+    private static void RecentIdentity()
+    {
+        var first = new UnityEngine.Object(-21);
+        var second = new UnityEngine.Object(22);
+        var firstKey = MonoObjectIdentity.Key(first);
+        var secondKey = MonoObjectIdentity.Key(second);
+        first.Destroyed = true;
+        for (int i = 0; i < 10; i++)
+        {
+            Check(MonoObjectIdentity.Key(first) == firstKey, "First recent object retains its original key");
+            Check(MonoObjectIdentity.Key(second) == secondKey, "Second recent object retains its original key");
+        }
+        _ = MonoObjectIdentity.Key(new object());
+        _ = MonoObjectIdentity.Key(new object());
+        Check(MonoObjectIdentity.Key(first) == firstKey && MonoObjectIdentity.Key(second) == secondKey,
+            "Evicted recent objects retain their first-observed keys");
     }
 
     private static void InteropShims()

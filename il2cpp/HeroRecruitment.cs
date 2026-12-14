@@ -150,7 +150,7 @@ internal static class HeroRecruitment
     private static int _sourceCampaign, _sourceChallenge, _sourceSlot = -1, _sourceCatalog = -1;
     private static bool _sourceValid, _sourceProven;
 
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
     private static FrameWorldContext.SaveStamp _sourceStamp;
     private static (FrameWorldContext.SaveStamp Stamp, string Key) _observedContext;
 #endif
@@ -158,7 +158,7 @@ internal static class HeroRecruitment
     private static bool TrySourceIdentity(out IntPtr global, out IntPtr owner, out int islandSlot, bool observeFrame = false)
     {
         global = IntPtr.Zero; owner = IntPtr.Zero; islandSlot = -1;
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         if (observeFrame && FrameWorldContext.TryGetSave(out var save))
         {
             if (!_sourceProven || save.Stamp.Challenge != 0 || _sourceStamp != save.Stamp
@@ -402,7 +402,7 @@ internal static class HeroRecruitment
 
     private static int RecruitmentFrame()
     {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         return FrameWorldContext.FrameCount;
 #elif IL2CPP
         return Il2CppFastRead.FrameCount();
@@ -413,7 +413,7 @@ internal static class HeroRecruitment
 
     private static float RecruitmentTime()
     {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         return FrameWorldContext.TimeNow;
 #elif IL2CPP
         return Il2CppFastRead.TimeNow();
@@ -541,7 +541,7 @@ internal static class HeroRecruitment
         if (!RecruitmentEnabled(observeFrame) || _load != null || _current == null || !_current.Ready || !_current.HasBaseline || _current.ReadOnly || _current.Unresolved || _current.Seats.Count >= 2
             || _current.Seats.Any(x => x.Owner == null)) return false;
         if (!TryContext(out string contextKey, out long world, fresh, observeFrame) || contextKey != _current.ContextKey || world != _current.World) return false;
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         float unscaled = observeFrame ? FrameWorldContext.UnscaledTime : Il2CppFastRead.UnscaledTimeNow();
         float now = observeFrame ? FrameWorldContext.TimeNow : Il2CppFastRead.TimeNow();
 #else
@@ -598,7 +598,7 @@ internal static class HeroRecruitment
                 }
                 next.World = world; _current = next;
             }
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             float now = FrameWorldContext.UnscaledTime;
 #elif IL2CPP
             float now = Il2CppFastRead.UnscaledTimeNow();
@@ -1056,7 +1056,7 @@ internal static class HeroRecruitment
         contextKey = null; world = 0;
         try
         {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             if (observeFrame && FrameWorldContext.Frame >= 0)
             {
                 if (!FrameWorldContext.HasWorldAuth || FrameWorldContext.IsOnline) return false;
@@ -1823,7 +1823,7 @@ internal static class HeroRecruitment
     {
         [HarmonyPrefix] private static void Before(CampaignSaveData __instance, out VirginCapture __state)
         {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             FrameWorldContext.InvalidateSave();
 #endif
             __state = new(); try { __state.Begin(__instance); } catch (Exception e) { Log("virgin-before", e); }
@@ -1877,7 +1877,7 @@ internal static class HeroRecruitment
     {
         [HarmonyPrefix] private static void Before(int __0, int __1, int __2, out SaveCapture __state)
         {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             FrameWorldContext.InvalidateSave();
 #endif
             try { HeroShop.CancelPendingTransactions(); } catch (Exception e) { Log("save-cancel-payment", e); }
@@ -1919,7 +1919,7 @@ internal static class HeroRecruitment
     {
         [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Before(IslandSaveData __instance, out LoadCapture __state)
         {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             FrameWorldContext.InvalidateSave();
 #endif
             __state = new() { Previous = _load }; _load = __state;

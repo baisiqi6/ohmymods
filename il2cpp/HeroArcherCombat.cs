@@ -163,7 +163,7 @@ internal static class HeroArcherCombat
     // 三、事件转交（既有钩子；异常隔离、零分配）
     // ============================================================
 
-#if IL2CPP && (BIE || ANDROID)
+#if (IL2CPP || MONO) && (BIE || ANDROID)
     internal static bool WantsUpdateObservation =>
         ModConfig.Enabled?.Value == true && ModConfig.HeroArcherEnabled?.Value == true;
 #endif

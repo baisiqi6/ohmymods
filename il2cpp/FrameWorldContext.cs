@@ -1,4 +1,4 @@
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
 using System;
 using UnityEngine;
 
@@ -130,9 +130,15 @@ internal static class FrameWorldContext
             var islands = campaign._islands;
             int land = campaign.currentLand;
             if (islands == null) return default;
+#if MONO
+            int count = islands.Count;
+#else
             int count = islands._size;
+#endif
             if (land < 0 || land >= count) return default;
-#if FRAME_WATCH_HOST
+#if MONO
+            var island = islands[land];
+#elif FRAME_WATCH_HOST
             var island = land == 0 ? islands.Item0 : null; // The host fixture exposes one slot.
 #else
             // The generated indexer invokes native List<T>.get_Item directly.
@@ -142,6 +148,17 @@ internal static class FrameWorldContext
             var catalog = global.campaigns;
             var challenges = global.challenges;
             _filename = Il2CppFastRead.GlobalSaveFilename(_filename);
+#if MONO
+            var stamp = new SaveStamp(global.Pointer, global.prefs?.Pointer ?? IntPtr.Zero, campaign.Pointer,
+                global.GetCurrentCampaign()?.Pointer ?? IntPtr.Zero, island.Pointer,
+                world?.Pointer ?? IntPtr.Zero, layer?.Pointer ?? IntPtr.Zero, layerActive,
+                global._currentCampaign, global._currentChallenge, island.land, _filename,
+                catalog?.Pointer ?? IntPtr.Zero, catalog?.Count ?? -1,
+                catalog == null ? -1 : MonoListVersion<CampaignSaveData>.Read(catalog),
+                challenges?.Pointer ?? IntPtr.Zero, challenges?.Count ?? -1,
+                challenges == null ? -1 : MonoListVersion<CampaignSaveData>.Read(challenges),
+                islands.Pointer, count, MonoListVersion<IslandSaveData>.Read(islands), revision);
+#else
             var stamp = new SaveStamp(global.Pointer, global.prefs?.Pointer ?? IntPtr.Zero, campaign.Pointer,
                 global.GetCurrentCampaign()?.Pointer ?? IntPtr.Zero, island.Pointer,
                 world?.Pointer ?? IntPtr.Zero, layer?.Pointer ?? IntPtr.Zero, layerActive,
@@ -149,6 +166,7 @@ internal static class FrameWorldContext
                 catalog?.Pointer ?? IntPtr.Zero, catalog?._size ?? -1, catalog?._version ?? -1,
                 challenges?.Pointer ?? IntPtr.Zero, challenges?._size ?? -1, challenges?._version ?? -1,
                 islands.Pointer, count, islands._version, revision);
+#endif
             return new SaveObservation(global, campaign, island, stamp);
         }
         catch { return default; }

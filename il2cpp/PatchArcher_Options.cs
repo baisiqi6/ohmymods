@@ -1001,7 +1001,7 @@ internal static class PatchArcher_Options
 
     private static readonly Dictionary<IntPtr, TimerProbe> TimerProbes = new Dictionary<IntPtr, TimerProbe>();
 
-#if IL2CPP && (BIE || ANDROID)
+#if (IL2CPP || MONO) && (BIE || ANDROID)
     internal static bool WantsRateUpdate =>
         ModConfig.ArcherRateEnabled?.Value == true && ModConfig.Enabled?.Value == true;
 

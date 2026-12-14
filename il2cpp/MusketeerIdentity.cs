@@ -157,7 +157,7 @@ internal static class MusketeerIdentity
     private static int _contextFrame = -1;
     private static string _contextKey;
     private static long _contextWorld;
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
     private static (FrameWorldContext.SaveStamp Stamp, string Key, long World) _observedContext;
 #endif
     private static int _promotionDepth;
@@ -194,7 +194,7 @@ internal static class MusketeerIdentity
     // outermost one finishes.
     internal static bool GunPromotionInProgress => _promotionDepth > 0;
 
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
     internal static bool TrackAllowedForTick
     {
         get
@@ -210,7 +210,7 @@ internal static class MusketeerIdentity
     }
 #endif
 
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
     internal static bool PlayingForTick => TrackAllowedForTick && ModConfig.Enabled?.Value == true
         && ModConfig.MusketeerEnabled?.Value == true && FrameWorldContext.TimeScale > 0f
         && FrameWorldContext.State == Game.State.Playing;
@@ -220,7 +220,7 @@ internal static class MusketeerIdentity
     {
         try
         {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             int frame = FrameWorldContext.FrameCount;
 #elif IL2CPP
             int frame = Il2CppFastRead.FrameCount();
@@ -230,7 +230,7 @@ internal static class MusketeerIdentity
             if (_lastTickFrame == frame) return;
             _lastTickFrame = frame;
             // Lost authority (online / no world / no biome) leaves the selected state untouched.
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             if (!TrackAllowedForTick) return;
 #else
             if (!MusketeerAccess.TrackAllowed) return;
@@ -254,7 +254,7 @@ internal static class MusketeerIdentity
                 state.DefenseAttempts--;
                 if (MusketeerDefense.RedistributeAfterBindings()) state.DefenseAttempts = 0;
             }
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             float now = FrameWorldContext.UnscaledTime;
 #elif IL2CPP
             float now = Il2CppFastRead.UnscaledTimeNow();
@@ -438,7 +438,7 @@ internal static class MusketeerIdentity
     {
         try
         {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             bool playing = observeFrame && FrameWorldContext.Frame >= 0 ? PlayingForTick : MusketeerAccess.Playing;
 #else
             bool playing = MusketeerAccess.Playing;
@@ -475,7 +475,7 @@ internal static class MusketeerIdentity
     {
         try
         {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             bool allowed = observeFrame ? TrackAllowedForTick : MusketeerAccess.TrackAllowed;
 #else
             bool allowed = MusketeerAccess.TrackAllowed;
@@ -911,7 +911,7 @@ internal static class MusketeerIdentity
 
     internal static void InvalidateContextCache()
     {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _observedContext = default;
 #endif
@@ -1294,7 +1294,7 @@ internal static class MusketeerIdentity
         int slot, long world, string contextKey)
     {
         if (global == null || owner == null || island == null || string.IsNullOrEmpty(contextKey)) return;
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _observedContext = default;
 #endif
@@ -1316,7 +1316,7 @@ internal static class MusketeerIdentity
     // must not survive it, even when that load later fails. Loads of other islands leave it alone.
     internal static void RevokeGenerationWitnessForLoad(IslandSaveData island)
     {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _observedContext = default;
 #endif
@@ -1349,7 +1349,7 @@ internal static class MusketeerIdentity
 
     private static void DropCachedContext()
     {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         _observedContext = default;
 #endif
         _contextKey = null; _contextWorld = 0; _contextFrame = -1;
@@ -1360,7 +1360,7 @@ internal static class MusketeerIdentity
         contextKey = null; world = 0;
         try
         {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             if (!(observeFrame ? TrackAllowedForTick : MusketeerAccess.TrackAllowed)) return false;
             int frame = FrameWorldContext.FrameCount;
             bool hasSave = FrameWorldContext.TryGetSave(out var save);
@@ -1424,7 +1424,7 @@ internal static class MusketeerIdentity
             contextKey = key;
             world = currentWorld;
             _contextKey = contextKey; _contextWorld = world; _contextFrame = frame;
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             if (captured && save.Stamp.Global == global.Pointer && save.Stamp.Campaign == owner.Pointer
                 && save.Stamp.Island == island.Pointer && save.Stamp.Layer.ToInt64() == world
                 && save.Stamp.Slot == global.currentCampaign && save.Stamp.Challenge == global.currentChallenge)

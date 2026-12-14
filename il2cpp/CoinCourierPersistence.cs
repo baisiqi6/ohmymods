@@ -190,7 +190,7 @@ internal static partial class CoinCourierPersistence
             + $" stageFaults={(faults.Count == 0 ? "-" : string.Join(", ", faults))}";
     }
 #endif
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
     private static FrameWorldContext.SaveStamp _runtimeStamp;
     private static CampaignBinding _runtimeBinding;
 #endif
@@ -207,7 +207,7 @@ internal static partial class CoinCourierPersistence
     {
         try
         {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             bool captured = FrameWorldContext.TryGetSave(out var save);
             GlobalSaveData loaded = captured ? save.Global : GlobalSaveData._loaded;
             if (captured && _bound != null && !_bound.Closed && _scope == null
@@ -221,7 +221,7 @@ internal static partial class CoinCourierPersistence
             if (_bound == null || _bound.GlobalPtr != loaded.Pointer) BindGlobal(loaded);
             SyncOrder();
             var binding = BindRuntimeForCurrent();
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
             if (captured && binding != null && binding.CampaignPtr == save.Stamp.Campaign
                 && save.Stamp.Challenge == 0
                 && _orderStamp == (save.Stamp.Global, save.Stamp.Catalog, save.Stamp.CatalogVersion, save.Stamp.CatalogCount))
@@ -244,7 +244,7 @@ internal static partial class CoinCourierPersistence
     /// </summary>
     internal static void EnsureBoundFromApplyToScene(CampaignSaveData applied)
     {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _runtimeBinding = null;
 #endif
@@ -272,7 +272,7 @@ internal static partial class CoinCourierPersistence
 
     internal static SaveScope BeginIslandSave(int campaign, int land, int challenge)
     {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _runtimeBinding = null;
 #endif
@@ -351,7 +351,7 @@ internal static partial class CoinCourierPersistence
     /// <summary>PrefsSaveData.PrepareBeforeSave prefix：只按幸存原生对象重排 staged，绝不采样 live。</summary>
     internal static void ObservePrepare(PrefsSaveData prefs)
     {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _runtimeBinding = null;
 #endif
@@ -376,7 +376,7 @@ internal static partial class CoinCourierPersistence
     /// </summary>
     internal static void ObserveCampaignMutation(GlobalSaveData instance)
     {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _runtimeBinding = null;
 #endif
@@ -421,7 +421,7 @@ internal static partial class CoinCourierPersistence
     /// <summary>CreateNewCampaign postfix：新实例（原生总是 new）在下次同步拿到全新 Guid。</summary>
     internal static void ObserveCampaignCreated(GlobalSaveData instance, CampaignSaveData result)
     {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _runtimeBinding = null;
 #endif
@@ -453,7 +453,7 @@ internal static partial class CoinCourierPersistence
         }
         var bound = new GlobalBinding { GlobalPtr = loaded.Pointer };
         _bound = bound;
-#if IL2CPP
+#if IL2CPP || MONO
         _orderStamp = default;
 #endif
 
@@ -559,7 +559,7 @@ internal static partial class CoinCourierPersistence
         RebuildOrder(bound, loaded.campaigns, null);
     }
 
-#if IL2CPP
+#if IL2CPP || MONO
     private static (IntPtr Global, IntPtr List, int Version, int Size) _orderStamp;
 #endif
 
@@ -568,11 +568,16 @@ internal static partial class CoinCourierPersistence
         Dictionary<int, CoinCourierCampaignRecord> recordsBySlot)
     {
         int count;
-#if IL2CPP
+#if IL2CPP || MONO
         (IntPtr Global, IntPtr List, int Version, int Size) stamp;
         try
         {
+#if MONO
+            stamp = campaigns == null ? default
+                : (bound.GlobalPtr, campaigns.Pointer, MonoListVersion<CampaignSaveData>.Read(campaigns), campaigns.Count);
+#else
             stamp = campaigns == null ? default : (bound.GlobalPtr, campaigns.Pointer, campaigns._version, campaigns._size);
+#endif
         }
         catch (Exception) { Close(bound, "campaigns-read"); return; }
         if (recordsBySlot == null && stamp.List != IntPtr.Zero && _orderStamp == stamp) return;
@@ -589,7 +594,7 @@ internal static partial class CoinCourierPersistence
             try { campaign = campaigns[i]; }
             catch (Exception)
             {
-#if IL2CPP
+#if IL2CPP || MONO
                 complete = false;
 #endif
                 continue;
@@ -606,7 +611,7 @@ internal static partial class CoinCourierPersistence
             if (!TryCreateBinding(bound, campaign, i, recordsBySlot, out CampaignBinding created)) return;
             bound.ByCampaign[pointer] = created;
         }
-#if IL2CPP
+#if IL2CPP || MONO
         // A failed read does not prove the campaign was removed. Leave the catalog stamp
         // unpublished so the next Tick retries without dropping that campaign's live purse.
         if (!complete) return;
@@ -624,7 +629,7 @@ internal static partial class CoinCourierPersistence
                 dead.Detached = true;
             }
         }
-#if IL2CPP
+#if IL2CPP || MONO
         _orderStamp = stamp;
 #endif
     }

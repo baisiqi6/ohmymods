@@ -36,7 +36,7 @@ internal static class HeavyShieldRuntime
         internal bool GrabbableBefore, GrabbableWrite, RecoveryDetachPending;
         internal bool Demoting, ExitConfirmed;
         internal bool ThreatKnown, Threatened, RepairWearPending, SourceVerifiedThisTick;
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
         private bool _attached, _repairUncertain;
         internal bool Attached
         {
@@ -480,14 +480,14 @@ internal static class HeavyShieldRuntime
         }
         catch { return false; }
     }
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
     private static int _entriesVersion;
     private static (int Frame, int Version, int Count, HeavyShieldIdentity.Session Session, bool Ready) _preflight;
 #endif
 
     internal static void InvalidateCarrierPreflight()
     {
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
         unchecked { _entriesVersion++; }
 #endif
     }
@@ -498,7 +498,7 @@ internal static class HeavyShieldRuntime
     {
         get
         {
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
             try
             {
                 int frame = Il2CppFastRead.FrameCount(), version = _entriesVersion, count = Entries.Count;
@@ -521,7 +521,7 @@ internal static class HeavyShieldRuntime
         try
         {
             if (!Playing || Entries.Count >= 64 || !HeavyShieldNativeHooks.Installed) return false;
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
             var managers = Il2CppFastRead.ManagersInst();
             if (!Il2CppFastRead.IsLive(managers)) return false;
 #else
@@ -756,7 +756,7 @@ internal static class HeavyShieldRuntime
     {
         Scratch.Clear(); Scratch.AddRange(Entries.Values);
         CurrentRoster.Clear(); BannerCandidates.Clear();
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         bool enabled = FrameWorldContext.Frame < 0 ? Enabled
             : ModConfig.Enabled?.Value == true && ModConfig.HeavyShieldEnabled?.Value == true
                 && !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth
@@ -787,7 +787,7 @@ internal static class HeavyShieldRuntime
                 { e.Attached = false; HeavyShieldActorVisuals.Suspend(e.Carrier, e.Career.Life); }
             return;
         }
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         long world = FrameWorldContext.Layer?.Pointer.ToInt64() ?? 0;
         if (world == 0)
         {
@@ -898,7 +898,7 @@ internal static class HeavyShieldRuntime
         HeavyShieldBanner.Tick(campaign, world, BannerCandidates, advancing);
         bool repairMutated = HeavyShieldRepair.Tick(world, CurrentRoster, advancing, rosterVerified: true);
         if (!advancing || CurrentRoster.Count == 0) return;
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         var kingdom = FrameWorldContext.Kingdom;
 #else
         var managers = Managers.Inst;
@@ -1662,7 +1662,7 @@ internal static class HeavyShieldRuntime
     private static IntPtr Ptr(Il2CppObjectBase value) => value?.Pointer ?? IntPtr.Zero;
     private static Transform CurrentLayer()
     {
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
         var managers = Il2CppFastRead.ManagersInst();
         var world = Live(managers) ? managers.world : null;
         return Live(world) ? world.gameLayer : null;
@@ -1678,7 +1678,7 @@ internal static class HeavyShieldRuntime
     private static bool InWorld(GameObject root, Transform layer)
     {
         if (!Live(root) || !ActiveRoot(root) || !Live(layer)) return false;
-#if !ANDROID && IL2CPP
+#if !ANDROID && (IL2CPP || MONO)
         return OptionalQoLScope.TryGetLayerSceneInfo(layer, out int sceneHandle)
             && Il2CppFastRead.SceneHandle(root) == sceneHandle && Il2CppFastRead.GameObjectIsInLayer(root, layer);
 #else
@@ -1691,7 +1691,7 @@ internal static class HeavyShieldRuntime
 #endif
     }
 
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
 #if BIE
     internal static float Clock => FrameWorldContext.TimeNow;
 #else
