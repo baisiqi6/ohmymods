@@ -14,6 +14,7 @@ var tests = new (string Name, Action Body)[]
     ("Dipper sequence, 60-second wind and 2-second fade", Dipper),
     ("Fire extension direction and collider width", FireGeometry),
     ("Generated fire pointer, spatial key and FIFO", FireMarks),
+    ("Approved PNG atlases match ZhugeAtlasContract dimensions", AtlasDimensions),
 };
 foreach (var test in tests)
 {
@@ -315,4 +316,32 @@ static void FireMarks()
     for (int i = 0; i < ZhugeGeneratedFireMarks.Capacity; i++) marks.Add(new IntPtr(1000 + i), i + 25, 1, 30);
     Check(!marks.Contains(pointer, 2.001f, 1, 30), "old mark was not evicted at capacity");
     Check(marks.Contains(new IntPtr(1255), 0, 1, 30), "newest mark was discarded");
+}
+
+static void AtlasDimensions()
+    => CheckAtlases();
+
+static void CheckAtlases([System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "")
+{
+    var assetsDir = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../../il2cpp/Assets"));
+    var expected = new (string File, int Width, int Height)[]
+    {
+        (ZhugeAtlasContract.CottageFile, ZhugeAtlasContract.CottageCols * ZhugeAtlasContract.CottageCellWidth, ZhugeAtlasContract.CottageRows * ZhugeAtlasContract.CottageCellHeight),
+        (ZhugeAtlasContract.AltarFile, ZhugeAtlasContract.AltarCols * ZhugeAtlasContract.AltarCellWidth, ZhugeAtlasContract.AltarRows * ZhugeAtlasContract.AltarCellHeight),
+        (ZhugeAtlasContract.KongmingFile, ZhugeAtlasContract.KongmingCols * ZhugeAtlasContract.KongmingCellWidth, ZhugeAtlasContract.KongmingRows * ZhugeAtlasContract.KongmingCellHeight),
+        (ZhugeAtlasContract.LiumaFile, ZhugeAtlasContract.LiumaCols * ZhugeAtlasContract.LiumaCellWidth, ZhugeAtlasContract.LiumaRows * ZhugeAtlasContract.LiumaCellHeight),
+        (ZhugeAtlasContract.MuNiuFile, ZhugeAtlasContract.MuNiuCols * ZhugeAtlasContract.MuNiuCellWidth, ZhugeAtlasContract.MuNiuRows * ZhugeAtlasContract.MuNiuCellHeight),
+        (ZhugeAtlasContract.BigDipperFile, ZhugeAtlasContract.BigDipperCols * ZhugeAtlasContract.BigDipperCellWidth, ZhugeAtlasContract.BigDipperRows * ZhugeAtlasContract.BigDipperCellHeight),
+        (ZhugeAtlasContract.EastWindFxFile, ZhugeAtlasContract.EastWindFxCols * ZhugeAtlasContract.EastWindFxCellWidth, ZhugeAtlasContract.EastWindFxRows * ZhugeAtlasContract.EastWindFxCellHeight),
+    };
+    ReadOnlySpan<byte> signature = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };
+    foreach (var (file, width, height) in expected)
+    {
+        byte[] bytes = File.ReadAllBytes(Path.Combine(assetsDir, file));
+        Check(bytes.Length >= 24 && bytes.AsSpan(0, 8).SequenceEqual(signature), file + " missing PNG signature");
+        int actualWidth = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16, 4));
+        int actualHeight = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20, 4));
+        Check(actualWidth == width && actualHeight == height,
+            $"{file} size mismatch: expected {width}x{height}, got {actualWidth}x{actualHeight}");
+    }
 }
