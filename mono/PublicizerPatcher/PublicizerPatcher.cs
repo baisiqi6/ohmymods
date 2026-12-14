@@ -1,5 +1,10 @@
 using Mono.Cecil;
+using System;
+using System.IO;
 using System.Linq;
+using System.Threading;
+using Assembly = System.Reflection.Assembly;
+using AssemblyName = System.Reflection.AssemblyName;
 #if BEPINEX_PRELOADER
 using BepInEx.Preloader.Core.Patching;
 #endif
@@ -10,10 +15,48 @@ namespace OhMyMods.PublicizerPatcher;
 [PatcherPluginInfo("com.ohmymods.publicizer", "OhMyMods Publicizer Patcher", "11.8.0")]
 public sealed class PublicizerPatcher : BasePatcher
 {
+    public override void Initialize() => BclAssemblyRedirects.Install();
+
     [TargetAssembly("Assembly-CSharp.dll")]
     public bool Publicize(AssemblyDefinition assembly) => AssemblyVisibility.Apply(assembly);
 }
 #endif
+
+internal static class BclAssemblyRedirects
+{
+    private static int _installed;
+    private static Assembly _netstandard;
+    [ThreadStatic] private static bool _resolving;
+
+    internal static void Install()
+    {
+        if (Interlocked.Exchange(ref _installed, 1) == 0)
+            AppDomain.CurrentDomain.AssemblyResolve += (_, args) => Resolve(args.Name);
+    }
+
+    internal static bool ShouldRedirect(string name)
+    {
+        if (string.IsNullOrEmpty(name) || name.IndexOf('\0') >= 0) return false;
+        int comma = name.IndexOf(',');
+        string simpleName = comma < 0 ? name : name.Substring(0, comma);
+        if (simpleName is not ("System.Buffers" or "System.Threading.Tasks.Extensions" or "System.Numerics.Vectors"))
+            return false;
+        if (comma < 0) return true;
+
+        try { return string.Equals(new AssemblyName(name).Name, simpleName, StringComparison.Ordinal); }
+        catch (ArgumentException) { return false; }
+        catch (FileLoadException) { return false; }
+    }
+
+    internal static Assembly Resolve(string name)
+    {
+        if (_resolving || !ShouldRedirect(name)) return null;
+        _resolving = true;
+        try { return _netstandard ??= Assembly.Load("netstandard"); }
+        catch (Exception) { return null; }
+        finally { _resolving = false; }
+    }
+}
 
 internal static class AssemblyVisibility
 {

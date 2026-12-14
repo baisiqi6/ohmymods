@@ -175,12 +175,25 @@ echo "[3/3] Building OhMyMods.MacMono / KingdomEnhancedMod.dll (Release, C# 14).
   -p:BepInExCoreDir="$BEPINEX_CORE" \
   -o "$OUT_DIR/plugins/KingdomEnhancedMod" --nologo -v minimal
 
+CONFLICTING_DLLS=(System.Buffers.dll System.Memory.dll System.Numerics.Vectors.dll
+  System.Threading.Tasks.Extensions.dll System.Runtime.CompilerServices.Unsafe.dll)
+for dll in "${CONFLICTING_DLLS[@]}"; do
+  file="$OUT_DIR/plugins/KingdomEnhancedMod/$dll"
+  if [[ -e "$file" || -L "$file" ]]; then
+    echo "ERROR: Conflicting Unity Mono BCL DLL in build output: $file. Use a clean output directory." >&2
+    exit 1
+  fi
+done
+
 echo "Build complete:"
 echo "  Patcher: $OUT_DIR/patchers/OhMyMods.PublicizerPatcher.dll"
 echo "  Plugin : $OUT_DIR/plugins/KingdomEnhancedMod/KingdomEnhancedMod.dll"
 
 if [[ -n "$ABS_INSTALL" ]]; then
   mkdir -p "$ABS_INSTALL/BepInEx/patchers" "$ABS_INSTALL/BepInEx/plugins/KingdomEnhancedMod"
+  for dll in "${CONFLICTING_DLLS[@]}"; do
+    rm -f "$ABS_INSTALL/BepInEx/plugins/KingdomEnhancedMod/$dll"
+  done
   cp "$OUT_DIR/patchers/OhMyMods.PublicizerPatcher.dll" "$ABS_INSTALL/BepInEx/patchers/OhMyMods.PublicizerPatcher.dll"
   cp "$OUT_DIR/plugins/KingdomEnhancedMod/"*.dll "$ABS_INSTALL/BepInEx/plugins/KingdomEnhancedMod/"
   echo "Installed into isolated Mac 2.4.7 Mono directory: $ABS_INSTALL"

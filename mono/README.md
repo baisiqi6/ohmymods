@@ -39,11 +39,13 @@ Zero-fork compatibility layer that compiles the entire `il2cpp/` mainline gamepl
 .local/toolchains/dotnet10/dotnet run --project mono/tests/MonoCompatTests/MonoCompatTests.csproj -c Release \
   -p:BepInExCoreDir=/Applications/ohmymods-247-mono/BepInEx/core
 
-# 4. Optional headless live smoke (cold boot + 68/68 Palace manifest + all 11 ModPanel OnGUI tabs)
+# 4. Optional headless live smoke (JSON round-trip, 68/68 Palace manifest, 11 ModPanel tabs)
 OHMYMODS_MONO_SMOKE_QUIT_SECONDS=6 OHMYMODS_MONO_SMOKE_TEST_UI=1 /Applications/ohmymods-247-mono/launch-isolated.sh
 ```
+
+Set `OHMYMODS_MONO_SMOKE_TEST_SAVE=1` to probe a native save once after entering `Playing` in the isolated runtime. Allow time to load the test campaign before the quit deadline. With no quit timeout configured, the save smoke waits up to 60 seconds for gameplay and leaves the game open.
 
 ## Known Runtime Notes
 
 - `[Error : BepInEx] Unable to start Unity log writer` is a benign upstream BepInEx `6.0.0-be.793` icall mismatch on Unity `6000.3.8f1`; `BepInEx/LogOutput.log` and console output work normally.
-- On Mac 2.4.7 Mono, `System.Text.Json 8.0.5` and its NuGet runtime assemblies are deployed alongside `KingdomEnhancedMod.dll` (`CopyLocalLockFileAssemblies=true`) and coexist cleanly with the game's `Managed/System.Memory.dll` facade.
+- The Mac 2.4.7 Mono plugin ships `System.Text.Json.dll`, `System.Text.Encodings.Web.dll`, and `Microsoft.Bcl.AsyncInterfaces.dll` alongside `KingdomEnhancedMod.dll`. The preloader redirects `System.Buffers`, `System.Threading.Tasks.Extensions`, and `System.Numerics.Vectors` to Unity's `netstandard 2.1` type forwarders. The package excludes the five conflicting `netstandard2.0` DLLs for those assemblies plus `System.Memory.dll` and `System.Runtime.CompilerServices.Unsafe.dll`. The launcher detects these leftovers after an in-place upgrade.

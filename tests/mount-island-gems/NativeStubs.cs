@@ -64,7 +64,7 @@ public class Game:UnityEngine.Object { public enum State{Menu,Playing,Loading} p
 public class LevelConfig:UnityEngine.Object { public float incomeMultiplier=1; }
 public class Level:Component { public BoxCollider2D GroundCollider; public static bool isGenerating; public void OnLevelLoaded(bool fromSave){} }
 public class World:UnityEngine.Object { public Transform gameLayer; public static BoxCollider2D GroundCollider; }
-public class Managers { public static Managers Inst; public Game game;public World world;public Level level;public Kingdom kingdom;public PayableManager payables; }
+public class Managers { public static Managers Inst; public Game game;public World world;public Level level;public Kingdom kingdom;public PayableManager payables; public void PrepareUnload(){} }
 public class Kingdom { public HashSet<Portal> AllPortals=new();public Player playerOne,playerTwo; }
 public class Portal:Component { }
 public class Player:Component { }
@@ -96,12 +96,20 @@ public class IslandSaveData:UnityEngine.Object
     public static bool isSavingGame;public static IslandSaveData CurrentlySavingIsland;
     public static HashSet<Persistent> registeredPersistents=new();public static Dictionary<Persistent,string> idsByObject=new();public static Dictionary<string,Persistent> objectsByID=new();
     public static void Save(int campaign,int land,int challenge){}
+    public static void Delete(int campaign, int land, int challenge)
+    {
+        if (challenge != 0) return;
+        var slot = GlobalSaveData.loaded.campaigns[campaign];
+        slot.islands[land] = slot._islands[land] = new IslandSaveData { land = land, objects = null, isNew = true };
+    }
     public void UpdateSavedWithRevisions(){}
+    public bool TryPopObjectsToScene() { objects = null; return true; }
+    public bool isNew;
     public int land;public List<ObjectData> objects=new();
-    public class ObjectData { public string uniqueID,name,prefabPath;public Vector3 localPosition; }
+    public class ObjectData { public string uniqueID,name,prefabPath;public Vector3 localPosition;public object[] componentData2; }
     public void NativeCapture()
     {
-        objects.Clear();
+        (objects ??= new()).Clear();
         foreach(var p in registeredPersistents.Where(p=>p.ShouldPersist()))
         { if(!idsByObject.TryGetValue(p,out var id))idsByObject[p]=id=p.gameObject.name+p.GetInstanceID(); objectsByID[id]=p;objects.Add(new ObjectData{uniqueID=id,name=p.gameObject.name,prefabPath=p.path,localPosition=p.transform.localPosition}); }
     }

@@ -79,4 +79,18 @@
     <Error Condition="'$(GamePublicizedDir)' == '' Or !Exists('$(GamePublicizedDir)/Assembly-CSharp.dll')"
            Text="GamePublicizedDir must point to a directory containing Assembly-CSharp.dll." />
   </Target>
+
+  <!-- Unity 6 Mono already owns these BCL types. Keep NuGet's compile references only. -->
+  <Target Name="ExcludeUnityBclShims" AfterTargets="ResolveReferences"
+          BeforeTargets="GetCopyToOutputDirectoryItems;_CopyFilesMarkedCopyLocal">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
+          Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll' And (
+            '%(ReferenceCopyLocalPaths.Filename)' == 'System.Buffers' Or
+            '%(ReferenceCopyLocalPaths.Filename)' == 'System.Memory' Or
+            '%(ReferenceCopyLocalPaths.Filename)' == 'System.Numerics.Vectors' Or
+            '%(ReferenceCopyLocalPaths.Filename)' == 'System.Threading.Tasks.Extensions' Or
+            '%(ReferenceCopyLocalPaths.Filename)' == 'System.Runtime.CompilerServices.Unsafe')" />
+    </ItemGroup>
+  </Target>
 </Project>
