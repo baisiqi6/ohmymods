@@ -7,7 +7,7 @@ using KingdomEnhancedMod;
 var cases = new Action[]
 {
     GreecePreset, EgyptPreset, PapyrusProfiles, UniversalPresets, ProfileIsolation, PersistenceAndRecovery,
-    LiveStorePreservesBackup, MissingMainAndUnsupportedVersion, PartialOverlay, SidedTargetMigration, NumericSanitization, NonGreeceEnforcement,
+    LiveStorePreservesBackup, MissingMainAndUnsupportedVersion, PartialOverlay, SidedTargetMigration, NumericSanitization, NonGreeceEnforcement, EgyptMountConfigOverlay,
     SpeedMultiplierJsonInput, SpeedMultiplierRoundTrip, SpeedMultiplierSanitization, PlayerSpeedScaling,
     PlayerSpeedNestedOverloadGuard,
     CfgMigrationTests.SpeedMultiplierMigration,
@@ -108,6 +108,9 @@ static void GreecePreset()
 static void EgyptPreset()
 {
     var expected = Universal();
+#if KTC_GAME_250 && !ANDROID
+    expected.CrossWorldMountsEnabled = true;
+#endif
     expected.SpeedMultiplier = 3f;
     expected.FastBuild = expected.ShowCalendarHud = expected.HoldPurchaseEnabled = expected.PetGuardEnabled = true;
     expected.BeggarCampCapacity = 6;
@@ -372,13 +375,40 @@ static void NonGreeceEnforcement()
         raw.StaffCooldownMultiplier = 0.375f;
         raw.AutoRestockFireTowerAmmoTarget = 33;
         var clean = WorldConfigPresets.SanitizeForBiome(raw, biome);
+#if KTC_GAME_250 && !ANDROID
+        Equal(biome == 6, clean.CrossWorldMountsEnabled);
+#else
         Equal(false, clean.CrossWorldMountsEnabled);
+#endif
         Equal(false, clean.HermesHeadwearEnabled);
         Equal(false, clean.AutoRestockFireTowerAmmoEnabled);
         Equal(1f, clean.StaffCooldownMultiplier);
         Equal(33, clean.AutoRestockFireTowerAmmoTarget);
     }
 }
+
+static void EgyptMountConfigOverlay() => WithPath(path =>
+{
+    Directory.CreateDirectory(Path.GetDirectoryName(path));
+#if KTC_GAME_250 && !ANDROID
+    const bool supported = true;
+#else
+    const bool supported = false;
+#endif
+    Equal(supported, WorldConfigPresets.CreateDefaultForBiome(6).CrossWorldMountsEnabled);
+    foreach (var (properties, expected) in new[]
+    {
+        ("{}", supported),
+        ("{\"CrossWorldMountsEnabled\":false}", false),
+        ("{\"CrossWorldMountsEnabled\":true}", supported)
+    })
+    {
+        File.WriteAllText(path, "{\"version\":1,\"profiles\":{\"egypt\":" + properties + "}}");
+        var store = new WorldConfigProfileStore(path);
+        Equal(expected, store.GetOrCreate(6, out bool created).CrossWorldMountsEnabled);
+        Equal(false, created);
+    }
+});
 
 static void SpeedMultiplierJsonInput() => WithPath(path =>
 {

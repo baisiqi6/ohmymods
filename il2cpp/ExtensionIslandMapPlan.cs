@@ -70,6 +70,56 @@ namespace KingdomEnhancedMod
         /// <summary>C 岛物理索引（14）。</summary>
         internal const int TertiaryPhysical = MountIslandSplitPolicy.TertiaryLand;
 
+        internal const int EgyptNativeUiCount = MountIslandSplitPolicy.EgyptNativeUiCount;
+        internal const int EgyptTotalUiCount = MountIslandSplitPolicy.EgyptTotalUiCount;
+
+        internal static int GetNativeUiCount(int biomeIndex) => biomeIndex switch
+        {
+            MountIslandSplitPolicy.GreeceBiomeIndex => NativeUiCount,
+            MountIslandSplitPolicy.EgyptBiomeIndex => EgyptNativeUiCount,
+            _ => 0
+        };
+
+        internal static int GetTotalUiCount(int biomeIndex) => biomeIndex switch
+        {
+            MountIslandSplitPolicy.GreeceBiomeIndex => ExtendedUiCount,
+            MountIslandSplitPolicy.EgyptBiomeIndex => EgyptTotalUiCount,
+            _ => 0
+        };
+
+        internal static bool TryGetSlotPhysical(int biomeIndex, int uiIndex, out int physical)
+            => MountIslandSplitPolicy.TryGetPhysicalIndex(biomeIndex, uiIndex, out physical);
+
+        internal static bool TryGetSlotUi(int biomeIndex, int physical, out int uiIndex)
+            => MountIslandSplitPolicy.TryGetMapIndex(biomeIndex, physical, out uiIndex);
+
+        internal static bool IsExtensionUi(int biomeIndex, int uiIndex)
+            => TryGetSlotPhysical(biomeIndex, uiIndex, out _);
+
+        internal static bool HasNativeShape(int biomeIndex, int detailCount, int overviewLandCount, int overviewButtonCount)
+        {
+            int count = GetNativeUiCount(biomeIndex);
+            return count > 0 && detailCount == count && overviewLandCount == count && overviewButtonCount == count;
+        }
+
+        internal static bool HasExtendedShape(int biomeIndex, int detailCount, int overviewLandCount, int overviewButtonCount)
+        {
+            int count = GetTotalUiCount(biomeIndex);
+            return count > 0 && detailCount == count && overviewLandCount == count && overviewButtonCount == count;
+        }
+
+        internal static int SelectDetailTemplateIndex(int biomeIndex, string[] names)
+        {
+            if (biomeIndex == MountIslandSplitPolicy.GreeceBiomeIndex) return SelectDetailTemplateIndex(names);
+            if (biomeIndex != MountIslandSplitPolicy.EgyptBiomeIndex || names == null) return -1;
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (!LooksBossOrQuest(names[i]) && !Contains(names[i], "Final_Island") && !Contains(names[i], "Set_IslandG"))
+                    return i;
+            }
+            return -1;
+        }
+
         /// <summary>扩展 UI 索引 → 目标物理岛（10→11、11→13、12→14）。</summary>
         internal static bool TryGetSlotPhysical(int uiIndex, out int physical)
             => MountIslandSplitPolicy.TryGetPhysicalIndex(uiIndex, out physical);
@@ -185,8 +235,14 @@ namespace KingdomEnhancedMod
         internal static ExtensionConfirmAction DecideConfirm(
             bool ownMenu, bool ownerUsable, int state, bool userCanSelectLand, bool canTravel,
             int focusedLand, int requestedIndex, int currentLand)
+            => DecideConfirm(MountIslandSplitPolicy.GreeceBiomeIndex, ownMenu, ownerUsable, state,
+                userCanSelectLand, canTravel, focusedLand, requestedIndex, currentLand);
+
+        internal static ExtensionConfirmAction DecideConfirm(
+            int biomeIndex, bool ownMenu, bool ownerUsable, int state, bool userCanSelectLand, bool canTravel,
+            int focusedLand, int requestedIndex, int currentLand)
         {
-            if (!ownMenu || !TryGetSlotPhysical(requestedIndex, out int slotPhysical))
+            if (!ownMenu || !TryGetSlotPhysical(biomeIndex, requestedIndex, out int slotPhysical))
                 return ExtensionConfirmAction.PassThrough;
             if (!ownerUsable) return ExtensionConfirmAction.Consumed;
             if (state == 0) return ExtensionConfirmAction.Consumed;

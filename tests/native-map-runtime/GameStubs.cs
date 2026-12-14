@@ -367,6 +367,9 @@ namespace KingdomEnhancedMod
     public static class ExtensionIslandRuntime
     {
         public static bool Available = true;
+        public static int CurrentBiomeIndex => BiomeHolder.Inst == null
+            ? -1
+            : BiomeHolder.Inst.BiomeIndex == BiomeHolder.GreeceBiomeIndex ? MountIslandSplitPolicy.GreeceBiomeIndex : BiomeHolder.Inst.BiomeIndex;
         public static Func<int, bool> LandAvailabilityOverride;
         public static bool IsAvailableForCurrentCampaign() => Available;
         public static bool IsAvailableForCurrentCampaign(int land) => LandAvailabilityOverride?.Invoke(land) ?? Available;

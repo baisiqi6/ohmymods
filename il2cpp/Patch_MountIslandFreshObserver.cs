@@ -59,7 +59,7 @@ namespace KingdomEnhancedMod
             {
                 if (!TryReadRawOwnerIdentitySingle(out MountIslandOwnerIdentity before)
                     || before.CampaignPointer != (ulong)campaign.ToInt64()
-                    || before.CurrentLand == targetLand || before.HolderBiomeIndex != BiomeHolder.GreeceBiomeIndex
+                    || before.CurrentLand == targetLand || !ExtensionIslandRuntime.IsExtensionLand(before.HolderBiomeIndex, targetLand)
                     || GlobalSaveData.loaded.InChallenge || NetworkBigBoss.IsOnline || IslandSaveData.isSavingGame)
                     return null;
                 if (!TryReadHistory(targetLand, out MountIslandHistoryView history))
@@ -428,7 +428,7 @@ namespace KingdomEnhancedMod
                     MountIslandAdapterRouteFence.ApplyRevocation(Gate, fence);
                     if (MountIslandAdapterRouteFence.CanRevoke(fence)) EntryTracker.Clear();
                     if (fence != MountIslandRouteFence.NoEnvelope || !observation.SnapshotReadOk || !postOk
-                        || (observation.RequestChallengeId == 0 && MountIslandSplitPolicy.IsExtensionLand(observation.RequestLand)))
+                        || (observation.RequestChallengeId == 0 && ExtensionIslandRuntime.IsExtensionLand(ExtensionIslandRuntime.CurrentBiomeIndex, observation.RequestLand)))
                         LogError("advance Abort (mutated/skipped/invalid postState/no envelope; preState="
                             + observation.PreState + " postState=" + (postOk ? postState.ToString() : "read-fault")
                             + " fence=" + fence + ")");
@@ -1027,7 +1027,7 @@ internal static void OnAborted(LoadRoutine instance, MoveNextObservation observa
                 int land = instance.land;
 #endif
                 if (challengeId != 0) { detail = "challenge != 0"; outOfExtensionScope = true; return false; }
-                if (!MountIslandSplitPolicy.IsExtensionLand(land)) { detail = "not extension land " + land; outOfExtensionScope = true; return false; }
+                if (!ExtensionIslandRuntime.IsExtensionLand(ExtensionIslandRuntime.CurrentBiomeIndex, land)) { detail = "not extension land " + land; outOfExtensionScope = true; return false; }
                 GlobalSaveData global = GlobalSaveData.loaded;
                 if (global == null) { detail = "loaded global missing"; return false; }
                 if (global.InChallenge) { detail = "in-challenge"; return false; }
@@ -1051,7 +1051,7 @@ internal static void OnAborted(LoadRoutine instance, MoveNextObservation observa
                 }
                 MountIslandOwnerIdentity owner = after.Owner;
                 if (owner.SelectedCampaignIndex != campaignIndex) { detail = "request campaignIndex != raw selected index"; return false; }
-                if (owner.HolderBiomeIndex != BiomeHolder.GreeceBiomeIndex) { detail = "not greek biome"; return false; }
+                if (!ExtensionIslandRuntime.IsExtensionLand(owner.HolderBiomeIndex, land)) { detail = "unsupported extension land for owner biome"; return false; }
 
                 // The route is now closed. One departure can bind only this routine and next gate generation.
                 if (!Departures.TryBindTaken(departure, owner, land, routine, Gate.Generation + 1, pre,

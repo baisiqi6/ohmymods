@@ -55,6 +55,26 @@ internal static class Program
         foreach (string id in cIds)
             CheckEq(MountIslandSplitPolicy.TertiaryLand, MountIslandSplitPolicy.GetTargetLand(id), "C→Tertiary: " + id);
 
+        foreach (string id in aIds)
+            CheckEq(7, MountIslandSplitPolicy.GetTargetLand(6, id), "Egypt A: " + id);
+        foreach (string id in bIds)
+            CheckEq(id == "deadlands.grave" ? -1 : 8, MountIslandSplitPolicy.GetTargetLand(6, id), "Egypt B: " + id);
+        foreach (string id in cIds)
+            CheckEq(-1, MountIslandSplitPolicy.GetTargetLand(6, id), "Egypt native: " + id);
+        CheckEq(10, MountIslandSplitPolicy.GetRequiredFileCapacity(6), "Egypt file capacity");
+        CheckEq(15, MountIslandSplitPolicy.GetRequiredFileCapacity(5), "Greece file capacity");
+        for (int land = 7; land <= 9; land++)
+        {
+            Check(MountIslandSplitPolicy.TryGetMapIndex(6, land, out int egyptUi) && egyptUi == land
+                && MountIslandSplitPolicy.TryGetPhysicalIndex(6, egyptUi, out int back) && back == land, "Egypt tuple " + land);
+            Check(!MountIslandSplitPolicy.IsExtensionLand(5, land), "Greek native " + land);
+        }
+#if KTC_GAME_250 && !ANDROID
+        Check(MountIslandSplitPolicy.IsSupportedExtensionBiome(6), "Egypt desktop build");
+#else
+        Check(!MountIslandSplitPolicy.IsSupportedExtensionBiome(6), "Egypt excluded on this build");
+#endif
+
         // 3) norselands.wolf：其 SteedType=13（catalog CrossWorldMountData.cs 字面量）与 SecondaryLand 同值，
         //    必须按 Id 归 Primary，不得按 int/SteedType 猜岛。
         CheckEq(MountIslandSplitPolicy.PrimaryLand, MountIslandSplitPolicy.GetTargetLand("norselands.wolf"), "wolf→Primary");

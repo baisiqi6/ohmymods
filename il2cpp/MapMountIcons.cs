@@ -146,11 +146,16 @@ namespace KingdomEnhancedMod
         // P2：失败归还的 exact cleanup 责任（有界队列）——setter 临时失败等留下 live 租约时，保留 owner token/menu，
         // 由该 owner 的后续 exact 回调（或菜单已死时）重试收尾；完成即出队。绝不 ReleaseAll/Reset 绕过范围。
         private static int SlotIndexOfLand(int physicalLand)
+            => MountIslandSplitPolicy.GetLandSlot(ExtensionIslandRuntime.CurrentBiomeIndex, physicalLand);
+
+        private static int ArtworkLand(int physicalLand)
+            => MountIslandSplitPolicy.SharedArtworkLand(ExtensionIslandRuntime.CurrentBiomeIndex, physicalLand);
+
+        private static int NativeUiCount()
         {
-            if (physicalLand == ExtensionIslandMapPlan.PrimaryPhysical) return 0;
-            if (physicalLand == ExtensionIslandMapPlan.SecondaryPhysical) return 1;
-            if (physicalLand == ExtensionIslandMapPlan.TertiaryPhysical) return 2;
-            return -1;
+            int biomeIndex = ExtensionIslandRuntime.CurrentBiomeIndex;
+            return MountIslandSplitPolicy.IsSupportedExtensionBiome(biomeIndex)
+                ? ExtensionIslandMapPlan.GetNativeUiCount(biomeIndex) : MapOverviewLayout.NativeUiClusterCount;
         }
 
         private sealed class DeferredRelease
@@ -296,9 +301,12 @@ namespace KingdomEnhancedMod
         {
             try
             {
-                return ModConfig.Enabled != null && ModConfig.Enabled.Value
-                    && ModConfig.CrossWorldMountsEnabled != null && ModConfig.CrossWorldMountsEnabled.Value
-                    && BiomeHolder.Inst != null && BiomeHolder.Inst.BiomeIndex == BiomeHolder.GreeceBiomeIndex;
+                if (ModConfig.Enabled == null || !ModConfig.Enabled.Value
+                    || ModConfig.CrossWorldMountsEnabled == null || !ModConfig.CrossWorldMountsEnabled.Value) return false;
+                int biomeIndex = ExtensionIslandRuntime.CurrentBiomeIndex;
+                return MountIslandSplitPolicy.IsSupportedExtensionBiome(biomeIndex)
+                    && (biomeIndex != MountIslandSplitPolicy.EgyptBiomeIndex
+                        || ExtensionIslandMap.TryGetVisualOwnerToken() != null);
             }
             catch (Exception) { return false; }
         }
@@ -308,9 +316,15 @@ namespace KingdomEnhancedMod
         {
             try
             {
-                return ExtensionIslandRuntime.IsAvailableForCurrentCampaign(ExtensionIslandMapPlan.PrimaryPhysical)
-                    || ExtensionIslandRuntime.IsAvailableForCurrentCampaign(ExtensionIslandMapPlan.SecondaryPhysical)
-                    || ExtensionIslandRuntime.IsAvailableForCurrentCampaign(ExtensionIslandMapPlan.TertiaryPhysical);
+                int biomeIndex = ExtensionIslandRuntime.CurrentBiomeIndex;
+                if (!MountIslandSplitPolicy.IsSupportedExtensionBiome(biomeIndex)) return false;
+                int nativeCount = ExtensionIslandMapPlan.GetNativeUiCount(biomeIndex);
+                for (int s = 0; s < ExtensionIslandMapPlan.SlotCount; s++)
+                {
+                    if (ExtensionIslandMapPlan.TryGetSlotPhysical(biomeIndex, nativeCount + s, out int physical)
+                        && ExtensionIslandRuntime.IsAvailableForCurrentCampaign(physical)) return true;
+                }
+                return false;
             }
             catch (Exception) { return false; }
         }
@@ -362,7 +376,7 @@ namespace KingdomEnhancedMod
             // 只认 exact 登记扩展（bridge）；否则仅接受**当前 native 前 10 位**（0..9）作为 native 成员。
             // 未登记 extra（含 array index 10/11 或任意数字）一律 false —— 不凭 UI 数字/array index 造 authority。
             if (TryGetRegisteredExtensionIndex(cluster, out int physical)) { landIndex = physical; return true; }
-            if (uiPosition < 0 || uiPosition >= MapOverviewLayout.NativeUiClusterCount) return false;
+            if (uiPosition < 0 || uiPosition >= NativeUiCount()) return false;
             landIndex = uiPosition;
             return true;
         }
@@ -383,7 +397,10 @@ namespace KingdomEnhancedMod
             }
             // native physical 0..10（含 native 10→UI9 的合法成员）原样交还原生；11/13/14 只有 bridge exact 才认；
             // 其余（12/未知 extra/数组位置冒充）一律 false（fail-closed，不建资源/shape/band）。
-            if (incoming < 0 || incoming > MapOverviewLayout.NativeUiClusterCount) return false;
+            int biomeIndex = ExtensionIslandRuntime.CurrentBiomeIndex;
+            int lastNative = biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+                ? MountIslandSplitPolicy.EgyptNativeUiCount - 1 : MapOverviewLayout.NativeUiClusterCount;
+            if (incoming < 0 || incoming > lastNative) return false;
             landIndex = incoming;
             return true;
         }
@@ -2019,7 +2036,7 @@ namespace KingdomEnhancedMod
             // 真实容量不足一律整组 fallback，绝不让 .36–.50 的降级档冒充正常验收。
             if (MapExtensionIslandLayout.TryPlan(area, requests, blockers, shoreFrame, mask,
                     placements, out usedScale, out failed, MapExtensionIslandLayout.PreferScale,
-                    MapExtensionIslandArtVariant.AnchorsFor(entry.LandIndex)))
+                    MapExtensionIslandArtVariant.AnchorsFor(ArtworkLand(entry.LandIndex))))
             {
                 return;
             }
@@ -2034,8 +2051,8 @@ namespace KingdomEnhancedMod
         {
             mask = null;
             int slot = SlotIndexOfLand(physicalLand);
-            if (slot < 0 || !MapExtensionIslandArt.TryEnsure(physicalLand)) return false;
-            MapExtensionIslandArt.ShorePrep prep = MapExtensionIslandArt.PrepFor(physicalLand);
+            if (slot < 0 || !MapExtensionIslandArt.TryEnsure(ArtworkLand(physicalLand))) return false;
+            MapExtensionIslandArt.ShorePrep prep = MapExtensionIslandArt.PrepFor(ArtworkLand(physicalLand));
             if (prep == null || prep.PlacementMask == null || prep.Width <= 0 || prep.Height <= 0) return false;
             if (PlacementMasks[slot] == null || !ReferenceEquals(PlacementMaskSources[slot], prep))
             {
@@ -2111,8 +2128,8 @@ namespace KingdomEnhancedMod
                 outlineImage = outline.GetComponent<Image>();
                 if (outlineImage == null) return false;
 
-                Sprite shore = MapExtensionIslandArt.ShoreFor(detailPhysical);
-                Sprite outlineSprite = MapExtensionIslandArt.OutlineFor(detailPhysical);
+                Sprite shore = MapExtensionIslandArt.ShoreFor(ArtworkLand(detailPhysical));
+                Sprite outlineSprite = MapExtensionIslandArt.OutlineFor(ArtworkLand(detailPhysical));
                 // O(1) 快路（P3）：token/land + **两个捕获的原生 Image 身份** + 两份已应用 sprite + 两份几何；
                 // 任一 required Image 缺失/读故障/被外部替换都不能算四图 ready（否则会 reveal 混合 pair）。
                 if (shore != null && ReferenceEquals(token, _detailShapeTokens[detailSlot]) &&
@@ -2125,9 +2142,9 @@ namespace KingdomEnhancedMod
                 {
                     return true;
                 }
-                if (!MapExtensionIslandArt.TryEnsure(detailPhysical)) return false;   // 冷启动：直接 detail 也能加载
-                shore = MapExtensionIslandArt.ShoreFor(detailPhysical);
-                outlineSprite = MapExtensionIslandArt.OutlineFor(detailPhysical);
+                if (!MapExtensionIslandArt.TryEnsure(ArtworkLand(detailPhysical))) return false;   // 冷启动：直接 detail 也能加载
+                shore = MapExtensionIslandArt.ShoreFor(ArtworkLand(detailPhysical));
+                outlineSprite = MapExtensionIslandArt.OutlineFor(ArtworkLand(detailPhysical));
                 if (shore == null || outlineSprite == null) return false;
                 // fail-closed：同上（detail 视角）——旧 owner 责任未收尾时不为新 owner 建租约。
                 if (ShoreTakeoverBlocked(token))
@@ -2328,13 +2345,13 @@ namespace KingdomEnhancedMod
                         "detail ship init skipped land=" + physicalLand + ": clone is active (must be unpublished/hidden)");
                     return DetailShipInit.Unavailable;
                 }
-                if (!MapExtensionIslandArt.TryEnsure(physicalLand))
+                if (!MapExtensionIslandArt.TryEnsure(ArtworkLand(physicalLand)))
                 {
                     MapIconLog.Once("ship-art-" + physicalLand,
                         "detail ship init skipped land=" + physicalLand + ": shore art unavailable; native fallback kept");
                     return DetailShipInit.Unavailable;
                 }
-                Sprite shore = MapExtensionIslandArt.ShoreFor(physicalLand);
+                Sprite shore = MapExtensionIslandArt.ShoreFor(ArtworkLand(physicalLand));
                 float aspect = SpriteAspect(shore);
                 if (!(aspect > 0f) ||
                     !MapExtensionShapePlan.TryPlanDetailBox(MapExtensionShapePlan.DetailPageHalfWidth,
@@ -2691,8 +2708,8 @@ namespace KingdomEnhancedMod
                 if (landRect == null || art == null || outline == null) return false;
                 Image artImage = art.GetComponent<Image>();
                 Image outlineImage = outline.GetComponent<Image>();
-                Sprite shore = MapExtensionIslandArt.ShoreFor(physicalLand);
-                Sprite outlineSprite = MapExtensionIslandArt.OutlineFor(physicalLand);
+                Sprite shore = MapExtensionIslandArt.ShoreFor(ArtworkLand(physicalLand));
+                Sprite outlineSprite = MapExtensionIslandArt.OutlineFor(ArtworkLand(physicalLand));
                 if (shore == null || outlineSprite == null || artImage == null || outlineImage == null ||
                     !SameInstance(_detailShapeOutlineImages[slot], outlineImage) ||
                     !MapExtensionIslandArt.IsApplied(artImage, shore) ||
@@ -2719,7 +2736,7 @@ namespace KingdomEnhancedMod
                 context = new DetailPageContext
                 {
                     ShoreBox = shoreBox, Area = area, Blockers = blockers, Mask = mask,
-                    Anchors = MapExtensionIslandArtVariant.AnchorsFor(physicalLand)
+                    Anchors = MapExtensionIslandArtVariant.AnchorsFor(ArtworkLand(physicalLand))
                 };
                 return true;
             }
@@ -3957,8 +3974,8 @@ namespace KingdomEnhancedMod
             float width = 0f, height = 0f;
             for (int i = 0; i < entries.Count; i++)
             {
-                if (!MapExtensionIslandArt.TryEnsure(entries[i].LandIndex)) return false;
-                Sprite shore = MapExtensionIslandArt.ShoreFor(entries[i].LandIndex);
+                if (!MapExtensionIslandArt.TryEnsure(ArtworkLand(entries[i].LandIndex))) return false;
+                Sprite shore = MapExtensionIslandArt.ShoreFor(ArtworkLand(entries[i].LandIndex));
                 if (shore == null) return false;
                 if (i == 0) { width = shore.rect.width; height = shore.rect.height; }
                 else if (shore.rect.width != width || shore.rect.height != height) return false;
@@ -4125,7 +4142,7 @@ namespace KingdomEnhancedMod
             bool abort = false;
             try
             {
-                if (natives.Count != MapOverviewLayout.NativeUiClusterCount) return CompactAdmission.Legacy;
+                if (natives.Count != NativeUiCount()) return CompactAdmission.Legacy;
                 var candidate = new CompactGeometry();
                 bool nativeAny = false;
                 float width = 0f, height = 0f;
@@ -4145,8 +4162,10 @@ namespace KingdomEnhancedMod
                 reason = "map-animation";
                 if (paper.GetComponent<Animator>() != null || paper.GetComponent<Animation>() != null)
                     return CompactAdmission.Legacy;
-                string[] names = { "map_icon_whale_tail_greece", "map_icon_tentacles_greece",
-                    "map_icon_rocks_greece", "map_icon_mermaid_tail_greece" };
+                string[] names = ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+                    ? Array.Empty<string>()
+                    : new[] { "map_icon_whale_tail_greece", "map_icon_tentacles_greece",
+                        "map_icon_rocks_greece", "map_icon_mermaid_tail_greece" };
                 for (int i = 0; i < names.Length; i++)
                 {
                     reason = "deco-" + names[i];
@@ -4332,7 +4351,7 @@ namespace KingdomEnhancedMod
                     if (cluster == null) continue;
                     // 只有登记桥确证的扩展实例才进底部带；未登记 extra 完全不参与布局/绘制（不猜、不画 fake）。
                     if (!TryResolveClusterLandIndex(cluster, i, out int clusterLandIndex)) continue;
-                    bool isExtension = clusterLandIndex >= MapOverviewLayout.NativeUiClusterCount;
+                    bool isExtension = TryGetRegisteredExtensionIndex(cluster, out _);
                     RectTransform rect = cluster.gameObject.GetComponent<RectTransform>();
                     if (rect == null) continue;
                     RectTransform art = FindArtTransform(cluster);
@@ -5221,9 +5240,9 @@ namespace KingdomEnhancedMod
                 if (art == null) return false;
                 artImage = art.GetComponent<Image>();
                 if (artImage == null) return false;
-                if (!MapExtensionIslandArt.TryEnsure(physicalLand)) return false;
-                Sprite shore = MapExtensionIslandArt.ShoreFor(physicalLand);
-                Sprite outlineSprite = MapExtensionIslandArt.OutlineFor(physicalLand);
+                if (!MapExtensionIslandArt.TryEnsure(ArtworkLand(physicalLand))) return false;
+                Sprite shore = MapExtensionIslandArt.ShoreFor(ArtworkLand(physicalLand));
+                Sprite outlineSprite = MapExtensionIslandArt.OutlineFor(ArtworkLand(physicalLand));
                 if (shore == null || outlineSprite == null) return false;
                 // fail-closed：旧 exact owner 仍有未归还责任（队列满被保留）→ 拒绝新 owner 接管（native 保持）。
                 if (ShoreTakeoverBlocked(token))
@@ -5399,7 +5418,7 @@ namespace KingdomEnhancedMod
                 RectTransform art = FindArtTransform(land);
                 Image terrain = art != null ? art.GetComponent<Image>() : null;
                 float factor = art != null ? Mathf.Abs(art.localScale.x) : 0f;
-                if (!MapExtensionIslandArt.IsApplied(terrain, MapExtensionIslandArt.ShoreFor(physicalLand)) ||
+                if (!MapExtensionIslandArt.IsApplied(terrain, MapExtensionIslandArt.ShoreFor(ArtworkLand(physicalLand))) ||
                     !(factor > 0.0001f) || !float.IsFinite(factor) || !MapOverviewLandmarkAssets.TryEnsure(physicalLand))
                 {
                     DestroyOverviewLandmark(landmark);
@@ -5516,7 +5535,7 @@ namespace KingdomEnhancedMod
                 RectTransform art = FindArtTransform(land);
                 Image terrain = art != null ? art.GetComponent<Image>() : null;
                 float factor = art != null ? Mathf.Abs(art.localScale.x) : 0f;
-                if (!MapExtensionIslandArt.IsApplied(terrain, MapExtensionIslandArt.ShoreFor(physicalLand)) ||
+                if (!MapExtensionIslandArt.IsApplied(terrain, MapExtensionIslandArt.ShoreFor(ArtworkLand(physicalLand))) ||
                     !(factor > 0.0001f) || !float.IsFinite(factor))
                 {
                     DestroyOverviewSeaDecorsForLand(land);
@@ -6436,7 +6455,7 @@ namespace KingdomEnhancedMod
                     FocusIndex = ReadFocusedReignIndex(menu),
                     // 交互契约（非 observed）：本 tuple 的 UI 焦点与单岛态——world 预建期 actual 焦点是
                     // 原生 UI9/state0，点击时才要求 actual 达到契约值（expected 不冒称当前观测）。
-                    ExpectedFocusedLandUi = ExtensionIslandMapPlan.TryGetSlotUi(landIndex, out int expectedUi)
+                    ExpectedFocusedLandUi = ExtensionIslandMapPlan.TryGetSlotUi(ExtensionIslandRuntime.CurrentBiomeIndex, landIndex, out int expectedUi)
                         ? expectedUi : -1,
                     ExpectedOpenWorldState = MapOverviewPresentationPolicy.ShowingSingleIsland,
                     View = view,

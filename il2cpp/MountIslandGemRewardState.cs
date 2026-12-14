@@ -8,7 +8,10 @@ namespace KingdomEnhancedMod;
 
 // Existing durable campaign GUID + exact native scene. Never derive identity from time/slot.
 internal readonly record struct MountIslandGemOwner(IntPtr Global, IntPtr Campaign, IntPtr Game,
-    IntPtr World, IntPtr Level, IntPtr Layer, int Slot, int Land, string Guid);
+    IntPtr World, IntPtr Level, IntPtr Layer, int Slot, int Land, string Guid)
+{
+    internal int BiomeIndex { get; init; } = MountIslandSplitPolicy.GreeceBiomeIndex;
+}
 
 internal sealed class MountIslandGemRewardState
 {
@@ -33,18 +36,38 @@ internal sealed class MountIslandGemRewardState
     }
 
     internal static bool TryPlan(int land, out int count, out int amount)
-    { count = Bit(land) != 0 ? 4 : 0; amount = count == 0 ? 0 : 7; return count != 0; }
+        => TryPlan(MountIslandSplitPolicy.GreeceBiomeIndex, land, out count, out amount);
+
+    internal static bool TryPlan(int biomeIndex, int land, out int count, out int amount)
+    {
+        count = Bit(biomeIndex, land) != 0 ? 4 : 0;
+        amount = count == 0 ? 0 : 7;
+        return count != 0;
+    }
+
     private static int Bit(int land) => land == 11 ? 1 : land == 13 ? 2 : land == 14 ? 4 : 0;
+
+    private static int Bit(int biomeIndex, int land)
+    {
+        if (biomeIndex == MountIslandSplitPolicy.GreeceBiomeIndex) return Bit(land);
+        int slot = MountIslandSplitPolicy.GetLandSlot(biomeIndex, land);
+        return slot >= 0 ? 1 << slot : 0;
+    }
     private static bool ValidGuid(string value)
         => System.Guid.TryParseExact(value, "D", out var guid) && guid != System.Guid.Empty && guid.ToString("D") == value;
     internal bool StagedIssued(string guid, int land)
-        => _valid && _staged.TryGetValue(guid, out int bits) && (bits & Bit(land)) != 0;
+        => StagedIssued(MountIslandSplitPolicy.GreeceBiomeIndex, guid, land);
+    internal bool StagedIssued(int biomeIndex, string guid, int land)
+        => _valid && _staged.TryGetValue(guid, out int bits) && (bits & Bit(biomeIndex, land)) != 0;
+    internal bool HasStagedBatches(string guid) => _valid && _staged.ContainsKey(guid);
     internal bool CanIssue(string guid, int land)
-        => Ready && ValidGuid(guid) && Bit(land) != 0 && !StagedIssued(guid, land)
+        => CanIssue(MountIslandSplitPolicy.GreeceBiomeIndex, guid, land);
+    internal bool CanIssue(int biomeIndex, string guid, int land)
+        => Ready && ValidGuid(guid) && Bit(biomeIndex, land) != 0 && !StagedIssued(biomeIndex, guid, land)
             && !_live.ContainsKey((guid, land)) && (_knownGuids.Contains(guid) || _knownGuids.Count < MaxCampaigns);
     internal bool RecordLive(MountIslandGemOwner owner)
     {
-        if (!CanIssue(owner.Guid, owner.Land)) return false;
+        if (!CanIssue(owner.BiomeIndex, owner.Guid, owner.Land)) return false;
         _live.Add((owner.Guid, owner.Land), owner);
         _knownGuids.Add(owner.Guid);
         return true;
@@ -60,16 +83,16 @@ internal sealed class MountIslandGemRewardState
         internal bool MarkerSeen, Closed;
     }
     internal Capture BeginCapture(MountIslandGemOwner owner, IntPtr island)
-        => Ready && (LiveMatches(owner) || StagedIssued(owner.Guid, owner.Land)) && island != IntPtr.Zero ? new Capture { Owner = owner, Island = island } : null;
+        => Ready && (LiveMatches(owner) || StagedIssued(owner.BiomeIndex, owner.Guid, owner.Land)) && island != IntPtr.Zero ? new Capture { Owner = owner, Island = island } : null;
     internal void Marker(Capture scope, IntPtr island)
     { if (scope != null && !scope.Closed && island == scope.Island) scope.MarkerSeen = true; }
     internal bool EndCapture(Capture scope, MountIslandGemOwner current, bool normal, bool complete)
     {
         if (scope == null || scope.Closed) return false;
         scope.Closed = true;
-        if (!Ready || !normal || !complete || !scope.MarkerSeen || scope.Owner != current || (!LiveMatches(current) && !StagedIssued(current.Guid, current.Land))) return false;
+        if (!Ready || !normal || !complete || !scope.MarkerSeen || scope.Owner != current || (!LiveMatches(current) && !StagedIssued(current.BiomeIndex, current.Guid, current.Land))) return false;
         _staged.TryGetValue(current.Guid, out int bits);
-        _staged[current.Guid] = bits | Bit(current.Land);
+        _staged[current.Guid] = bits | Bit(current.BiomeIndex, current.Land);
         return true;
     }
 
@@ -211,8 +234,7 @@ internal static class MountIslandGemNativePayload
             // Selected campaigns without a Gem batch may not have reached their first exact
             // IslandSave/GUID enrollment yet. Only an issued/otherwise protected owner needs it.
             if (slot >= 0 && expected.Guid != null
-                && (issued.StagedIssued(expected.Guid, 11) || issued.StagedIssued(expected.Guid, 13)
-                    || issued.StagedIssued(expected.Guid, 14)))
+                && issued.HasStagedBatches(expected.Guid))
             {
                 int matches = 0;
                 foreach (var id in ids.Campaigns) if (id.Slot == slot && (expected.Guid == null || id.Guid == expected.Guid)) matches++;

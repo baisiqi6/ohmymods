@@ -10,7 +10,6 @@ namespace KingdomEnhancedMod;
 internal static class CrossWorldMountSavePersistenceRuntime
 {
     private const string LogPrefix = "[CrossWorldMountSavePersistence]";
-    private const int RecoveryLand = MountIslandSplitPolicy.SecondaryLand;
 
     [ThreadStatic] private static int _activeScopeDepth;
     [ThreadStatic] private static string _requestedPrefabPath;
@@ -105,10 +104,11 @@ internal static class CrossWorldMountSavePersistenceRuntime
 
             Managers managers = Managers.Inst;
             Game game = managers != null ? managers.game : null;
-            bool isLand13Scope = ExtensionIslandRuntime.TryScope(out CampaignSaveData campaign)
-                && campaign != null && campaign.CurrentLand == RecoveryLand
-                && game != null && game.currentLand == RecoveryLand;
-            if (!isLand13Scope) return;
+            if (!ExtensionIslandRuntime.TryScope(out CampaignSaveData campaign)) return;
+            int recoveryLand = MountIslandSplitPolicy.GetTargetLand(campaign.BiomeIndex, "swamp.eggsteed");
+            bool isRecoveryScope = recoveryLand >= 0 && campaign.CurrentLand == recoveryLand
+                && game != null && game.currentLand == recoveryLand;
+            if (!isRecoveryScope) return;
 
             GameObject gameLayer = level != null ? level.GetLayer("GameLayer") : null;
             if (gameLayer == null)
@@ -148,8 +148,8 @@ internal static class CrossWorldMountSavePersistenceRuntime
 #else
             var landData = reign != null ? reign.landData : null;
 #endif
-            bool grantedOnOtherLand = !hasExistingEgg && !hasLiveLizard && HasGrantOnOtherLand(campaign, landData, swamp);
-            SwampEggRecoveryDecision decision = EvaluateSwampEggRecovery(modEnabled, isLand13Scope, fromSave,
+            bool grantedOnOtherLand = !hasExistingEgg && !hasLiveLizard && HasGrantOnOtherLand(campaign, landData, swamp, recoveryLand);
+            SwampEggRecoveryDecision decision = EvaluateSwampEggRecovery(modEnabled, isRecoveryScope, fromSave,
                 parent != null, hasExistingEgg, position, hasLiveLizard, grantedOnOtherLand);
             if (decision == SwampEggRecoveryDecision.None) return;
 
@@ -176,10 +176,10 @@ internal static class CrossWorldMountSavePersistenceRuntime
             }
 
             string markerStatus = "landData unavailable";
-            if (swamp != null && landData != null && RecoveryLand < landData.Count)
+            if (swamp != null && landData != null && recoveryLand < landData.Count)
                 MountIslandMarkerRuntime.TryWriteMarker(campaign, campaign.reign,
-                    CrossWorldMountDependencies.PointerOfList(landData), swamp, RecoveryLand, out markerStatus);
-            Log($"Restored Swamp Egg on land {RecoveryLand} ({decision}). Lizard marker: {markerStatus}.");
+                    CrossWorldMountDependencies.PointerOfList(landData), swamp, recoveryLand, out markerStatus);
+            Log($"Restored Swamp Egg on land {recoveryLand} ({decision}). Lizard marker: {markerStatus}.");
         }
         catch (Exception e)
         {
@@ -340,7 +340,7 @@ internal static class CrossWorldMountSavePersistenceRuntime
     }
 
     private static bool HasGrantOnOtherLand(CampaignSaveData campaign,
-        Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData, CrossWorldMountDefinition swamp)
+        Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData, CrossWorldMountDefinition swamp, int recoveryLand)
     {
         var islands = campaign._islands;
         if (landData == null || islands == null || swamp == null) return true;
@@ -349,7 +349,7 @@ internal static class CrossWorldMountSavePersistenceRuntime
         int slotCount = Math.Max(landCount, islands.Count);
         for (int land = 0; land < slotCount; land++)
         {
-            if (land == RecoveryLand) continue;
+            if (land == recoveryLand) continue;
             if (land < landCount)
             {
                 var entry = landData[land];

@@ -25,7 +25,7 @@ internal static class ExtensionIslandProgressionGuard
         // The same native unwind runs for all three mount islands in this branch.
         // Palace 12 and the original campaign islands retain normal progression.
         int land = owner.CurrentLand;
-        if (!MountIslandSplitPolicy.IsExtensionLand(land) || Managers.Inst?.game?.currentLand != land)
+        if (!ExtensionIslandRuntime.IsExtensionLand(owner.BiomeIndex, land) || Managers.Inst?.game?.currentLand != land)
             return true;
 
         __result = null;
@@ -228,7 +228,7 @@ internal static class ExtensionIslandProgressionGuard
                     // 目标集合 {11,13}（MountIslandSplitPolicy 单表，同一 callback/同一 original bits 透传）；
                     // 宫廷 12 与原生 0..10 一律透传，不吞 12、不复制第二套 native callback。
                     int ownerLand = owner.CurrentLand;
-                    if (MountIslandSplitPolicy.IsExtensionLand(ownerLand))
+                    if (ExtensionIslandRuntime.IsExtensionLand(owner.BiomeIndex, ownerLand))
                     {
                         Managers managers = Managers.Inst;
                         Game game = managers != null ? managers.game : null;

@@ -71,7 +71,7 @@ public class Player:Component { }
 public class Payable:Component { }
 public class PayableManager { public Payable[] AllPayables=Array.Empty<Payable>(); }
 public static class NetworkBigBoss { public static bool IsOnline;public static bool HasWorldAuth=true; }
-public class BiomeHolder { public static BiomeHolder Inst=new();public const int GreeceBiomeIndex=4;public int BiomeIndex=4; }
+public class BiomeHolder { public static BiomeHolder Inst=new();public const int GreeceBiomeIndex=5;public int BiomeIndex=5; }
 public class GlobalSaveData:UnityEngine.Object { public static string filename="global-v16";public static GlobalSaveData loaded;public static GlobalSaveData _loaded=>loaded;public PrefsSaveData prefs=new();public int currentCampaign,currentChallenge;public bool InChallenge;public List<CampaignSaveData> campaigns=new();public CampaignSaveData GetCurrentCampaign()=>campaigns[currentCampaign];
     public void SaveAsync(Il2CppSystem.Action<Coatsink.Common.SaveLoadResult> callback){}
     public class _Save_d__89:UnityEngine.Object { public int __1__state;public GlobalSaveData __4__this;public Return @return;public bool MoveNext()=>false; }
@@ -79,7 +79,7 @@ public class GlobalSaveData:UnityEngine.Object { public static string filename="
 }
 public class CampaignSaveData:UnityEngine.Object
 {
-    public static CampaignSaveData current; public int CurrentLand=11,GetterCalls;
+    public static CampaignSaveData current; public int CurrentLand=11,GetterCalls,BiomeIndex=BiomeHolder.GreeceBiomeIndex;
     public readonly Dictionary<int,IslandSaveData> islands=new(); public readonly List<IslandSaveData> _islands=new();
     public IslandSaveData GetIsland(int land) { GetterCalls++;while(_islands.Count<=land)_islands.Add(null);if(_islands[land]==null)_islands[land]=new IslandSaveData();islands[land]=_islands[land];return _islands[land]; }
 }
@@ -154,6 +154,7 @@ namespace KingdomEnhancedMod
     public static class ModConfig { public static Setting Enabled=new(),CrossWorldMountsEnabled=new(); }
     internal static class ExtensionIslandRuntime
     {
+        internal static int CurrentBiomeIndex => BiomeHolder.Inst?.BiomeIndex ?? -1;
         internal static bool BindingReady=true; internal static System.Action OnResolve; internal static int Calls;
         internal static bool TryResolveRawOwner(out GlobalSaveData global,out int slot,out CampaignSaveData owner)
         {

@@ -47,6 +47,7 @@ namespace KingdomEnhancedMod
             internal GameObject DetailGo;
             internal GameObject OverviewGo;
             internal IntPtr CampaignPointer;
+            internal int BiomeIndex;
             internal int UiIndex;
             internal int PhysicalLand;
             /// <summary>visible/travel 授权（未获授权时为 false；节点隐藏但槽位/字典保留）。</summary>
@@ -183,7 +184,11 @@ namespace KingdomEnhancedMod
             bool ownMenu = false;
             try
             {
-                if (menu == null || !ExtensionIslandMapPlan.IsExtensionUi(landIndex)) return false;
+                if (menu == null) return false;
+                int biomeIndex = ExtensionIslandRuntime.CurrentBiomeIndex;
+                if (!MountIslandSplitPolicy.IsSupportedExtensionBiome(biomeIndex)
+                    || !ExtensionIslandMapPlan.IsExtensionUi(biomeIndex, landIndex)) return false;
+                bool egypt = biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex;
                 if (IsPoisoned(menu)) return true;   // poisoned：consume、无 result、不 dispatch
                 if (!IsActiveMenu(menu)) return true;   // 旧 queued sender/foreign menu：consume，不 Confirm
 
@@ -215,7 +220,7 @@ namespace KingdomEnhancedMod
                     try { focused = menu.focusedLand; } catch (Exception) { }
 
                     ExtensionConfirmAction action = ExtensionIslandMapPlan.DecideConfirm(
-                        true, true, state, userCanSelectLand, canTravel, focused, landIndex, currentLand);
+                        biomeIndex, true, true, state, userCanSelectLand, canTravel, focused, landIndex, currentLand);
                     if (action == ExtensionConfirmAction.PassThrough) return false;
 
                     if (state == (int)MapTimelineMenuGreece.OpenWorldMapState.ShowingWorld)
@@ -226,12 +231,18 @@ namespace KingdomEnhancedMod
                         if (sound != null) sound.Play(-1);
                         menu._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingSingleIsland;
                         Button left = menu.leftButton;
-                        if (left != null) left.interactable = true;
+                        if (left != null)
+                        {
+                            if (egypt) left.gameObject.SetActive(true);
+                            else left.interactable = true;
+                        }
                         Button confirm = menu.confirmButton;
                         if (confirm != null)
                         {
-                            confirm.interactable = ExtensionIslandMapPlan.Stage0ConfirmInteractable(
+                            bool canConfirm = ExtensionIslandMapPlan.Stage0ConfirmInteractable(
                                 userCanSelectLand, canTravel, currentLand, slot.PhysicalLand);
+                            if (egypt) confirm.gameObject.SetActive(canConfirm);
+                            else confirm.interactable = canConfirm;
                         }
                         return true;
                     }
@@ -240,7 +251,8 @@ namespace KingdomEnhancedMod
 
                     // 原生只把 focusedLand 返回给调用者；landResult 不是实际出航结果。
                     // UI 字段保持 UI 域，由本次 exact show 的完成边界交接 physical（11/13/14）。
-                    if (!ExtensionIslandMapPlan.TryGetConfirmResultLand(landIndex, out int resultLand)) return true;
+                    int resultLand = slot.PhysicalLand;
+                    if (egypt && menu.confirmButton != null) menu.confirmButton.gameObject.SetActive(true);
                     menu.landResult = resultLand; // 保留原有辅助字段及其与音效的调用顺序。
                     AudioSource audio = menu.newIslandAudioSource;
                     if (audio != null && !audio.isPlaying) audio.Play();
@@ -368,7 +380,7 @@ namespace KingdomEnhancedMod
         {
             uiIndex = -1;
             if (!TryGetPhysicalLandIndex(land, out int physical)) return false;
-            return ExtensionIslandMapPlan.TryGetSlotUi(physical, out uiIndex);
+            return ExtensionIslandMapPlan.TryGetSlotUi(ExtensionIslandRuntime.CurrentBiomeIndex, physical, out uiIndex);
         }
 
         /// <summary>
@@ -523,13 +535,20 @@ namespace KingdomEnhancedMod
             Registration tomb = FindAnyTombstone(menu);
             if (tomb != null && !tomb.RevokeRecoverable) return;   // 该菜单上下文已失效：保持拒绝，等真清理
 
-            // LoadLands 参数入口先保留干净详情模板引用：懒追加也优先从该 prefab 创建。
-            GameObject loadedTemplate = fromLoad ? CaptureDetailTemplate(menu, landPrefabs) : null;
+            int biomeIndex = ExtensionIslandRuntime.CurrentBiomeIndex;
+            GameObject loadedTemplate = fromLoad ? CaptureDetailTemplate(menu, biomeIndex, landPrefabs) : null;
 
-            if (!ExtensionIslandRuntime.TryScope(out CampaignSaveData campaign)) return;   // 非当前普通 Greek owner
-            bool primaryReady = AuthorizeLand(ExtensionIslandMapPlan.PrimaryPhysical);
-            bool secondaryReady = AuthorizeLand(ExtensionIslandMapPlan.SecondaryPhysical);
-            bool tertiaryReady = AuthorizeLand(ExtensionIslandMapPlan.TertiaryPhysical);
+            if (!ExtensionIslandRuntime.TryScope(out CampaignSaveData campaign)) return;
+            bool egypt = biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex;
+            int nativeUiCount = ExtensionIslandMapPlan.GetNativeUiCount(biomeIndex);
+            int totalUiCount = ExtensionIslandMapPlan.GetTotalUiCount(biomeIndex);
+            if (!ExtensionIslandMapPlan.TryGetSlotPhysical(biomeIndex, nativeUiCount, out int primaryPhysical)
+                || !ExtensionIslandMapPlan.TryGetSlotPhysical(biomeIndex, nativeUiCount + 1, out int secondaryPhysical)
+                || !ExtensionIslandMapPlan.TryGetSlotPhysical(biomeIndex, nativeUiCount + 2, out int tertiaryPhysical))
+                return;
+            bool primaryReady = AuthorizeLand(primaryPhysical);
+            bool secondaryReady = AuthorizeLand(secondaryPhysical);
+            bool tertiaryReady = AuthorizeLand(tertiaryPhysical);
             if (!primaryReady && !secondaryReady && !tertiaryReady)
             {
                 // 当前扩展岛返航仍需要地图索引；登记时三槽均以 ready=false 保持隐藏。
@@ -546,14 +565,14 @@ namespace KingdomEnhancedMod
             Il2CppReferenceArray<UILand> originalLands = map._lands;
             Il2CppReferenceArray<UIMainMapLand> originalButtons = map._mainMapLands;
             if (originalLands == null || originalButtons == null) return;
-            if (!ExtensionIslandMapPlan.HasNativeShape(lands.Count, originalLands.Length, originalButtons.Length))
+            if (!ExtensionIslandMapPlan.HasNativeShape(biomeIndex, lands.Count, originalLands.Length, originalButtons.Length))
             {
                 LogOnce("shape", "unexpected native shape lands=" + lands.Count + " mapLands=" + originalLands.Length
                     + " mapButtons=" + originalButtons.Length + "; extension UI not appended");
                 return;
             }
 
-            GameObject detailSource = loadedTemplate ?? ResolveDetailSource(menu);
+            GameObject detailSource = loadedTemplate ?? ResolveDetailSource(menu, biomeIndex);
             UILand overviewSource = originalLands[0];
             if (detailSource == null || overviewSource == null || overviewSource.gameObject == null || map.gameObject == null)
             {
@@ -568,9 +587,9 @@ namespace KingdomEnhancedMod
                 Map = map,
                 OriginalLands = originalLands,
                 OriginalButtons = originalButtons,
-                OriginalListPrefix = new UILand[ExtensionIslandMapPlan.NativeUiCount],
+                OriginalListPrefix = new UILand[nativeUiCount],
             };
-            for (int i = 0; i < ExtensionIslandMapPlan.NativeUiCount && i < lands.Count; i++)
+            for (int i = 0; i < nativeUiCount && i < lands.Count; i++)
             {
                 generation.OriginalListPrefix[i] = lands[i];
             }
@@ -592,15 +611,18 @@ namespace KingdomEnhancedMod
             {
                 for (int s = 0; s < ExtensionIslandMapPlan.SlotCount; s++)
                 {
-                    var (ui, physical, detailName, overviewName, ready) = s switch
+                    int ui = nativeUiCount + s;
+                    var (physical, detailName, overviewName, ready) = s switch
                     {
-                        0 => (ExtensionIslandMapPlan.PrimaryUi, ExtensionIslandMapPlan.PrimaryPhysical,
-                            "Map_Land_Extension_Greece", "Main_Map_Land_Extension_Greece", primaryReady),
-                        1 => (ExtensionIslandMapPlan.SecondaryUi, ExtensionIslandMapPlan.SecondaryPhysical,
-                            "Map_Land_ExtensionB_Greece", "Main_Map_Land_ExtensionB_Greece", secondaryReady),
-                        _ => (ExtensionIslandMapPlan.TertiaryUi, ExtensionIslandMapPlan.TertiaryPhysical,
-                            "Map_Land_ExtensionC_Greece", "Main_Map_Land_ExtensionC_Greece", tertiaryReady)
+                        0 => (primaryPhysical, "Map_Land_Extension_Greece", "Main_Map_Land_Extension_Greece", primaryReady),
+                        1 => (secondaryPhysical, "Map_Land_ExtensionB_Greece", "Main_Map_Land_ExtensionB_Greece", secondaryReady),
+                        _ => (tertiaryPhysical, "Map_Land_ExtensionC_Greece", "Main_Map_Land_ExtensionC_Greece", tertiaryReady)
                     };
+                    if (egypt)
+                    {
+                        detailName = detailName.Replace("_Greece", "_Egypt");
+                        overviewName = overviewName.Replace("_Greece", "_Egypt");
+                    }
 
                     // 1) 详情：与原生同路径（模板 → GetAssetSwap → _landsHolder 下实例化），随后净化 + 重建静态图标缓存。
                     bool prefabSource = SameInstance(detailSource, loadedTemplate) || SameInstance(detailSource, _detailTemplatePrefab);
@@ -640,6 +662,7 @@ namespace KingdomEnhancedMod
                         Menu = menu,
                         Map = map,
                         Detail = detail,
+                        BiomeIndex = biomeIndex,
                         UiIndex = ui,
                         PhysicalLand = physical,
                         DetailToken = new object(),
@@ -652,7 +675,7 @@ namespace KingdomEnhancedMod
                     lands.Add(detail);
                     appended = true;
                     appendLedger.Add(pending);   // 即时记账（此后任一失败都必须回滚这一项）
-                    if (lands.Count != ExtensionIslandMapPlan.NativeUiCount + s + 1
+                    if (lands.Count != nativeUiCount + s + 1
                         || !SameInstance(lands[ui], detail))
                     {
                         return;   // finally 回滚
@@ -670,9 +693,20 @@ namespace KingdomEnhancedMod
                     RebuildStaticIconCache(overviewGo, overview);
                     try { overviewButton._lockedByQuest = QuestType.None; }
                     catch (Exception e) { LogOnce("lock", "set extension lock failed: " + e.Message); }
+#if KTC_GAME_250 && !ANDROID
+                    if (egypt)
+                    {
+                        overviewButton._lockedByAdditionalQuest = QuestType.None;
+                        overviewButton._requireCompletion = false;
+                        HideCloneImages(overviewButton._clouds, overviewGo);
+                        HideCloneImages(overviewButton._questImages, overviewGo);
+                    }
+#endif
                     pending.Overview = overview;   // 先赋 exact 引用再接线：回调捕获的 land 必须非 null
                     pending.OverviewButton = overviewButton;
                     if (!WireOverviewButton(pending, overviewButton, overviewGo)) return;
+                    if (egypt && overviewButton._button != null)
+                        overviewButton._button.interactable = true;
                     try { overviewGo.SetActive(true); } catch (Exception) { }
 
                     pending.DetailGo = detailGo;
@@ -683,9 +717,9 @@ namespace KingdomEnhancedMod
                 }
 
                 // 3) 三套数组同步扩到 13（exact 配对；前 10 exact 引用不动）。
-                newLands = new Il2CppReferenceArray<UILand>(ExtensionIslandMapPlan.ExtendedUiCount);
-                newButtons = new Il2CppReferenceArray<UIMainMapLand>(ExtensionIslandMapPlan.ExtendedUiCount);
-                for (int i = 0; i < ExtensionIslandMapPlan.NativeUiCount; i++)
+                newLands = new Il2CppReferenceArray<UILand>(totalUiCount);
+                newButtons = new Il2CppReferenceArray<UIMainMapLand>(totalUiCount);
+                for (int i = 0; i < nativeUiCount; i++)
                 {
                     newLands[i] = originalLands[i];
                     newButtons[i] = originalButtons[i];
@@ -702,7 +736,7 @@ namespace KingdomEnhancedMod
                 Il2CppReferenceArray<UILand> checkLands = map._lands;
                 Il2CppReferenceArray<UIMainMapLand> checkButtons = map._mainMapLands;
                 bool arraysOk = checkLands != null && checkButtons != null
-                    && ExtensionIslandMapPlan.HasExtendedShape(lands.Count, checkLands.Length, checkButtons.Length);
+                    && ExtensionIslandMapPlan.HasExtendedShape(biomeIndex, lands.Count, checkLands.Length, checkButtons.Length);
                 for (int s = 0; s < created.Count && arraysOk; s++)
                 {
                     arraysOk = SameInstance(checkLands[created[s].UiIndex], created[s].Overview)
@@ -715,18 +749,20 @@ namespace KingdomEnhancedMod
                 //    分开）：失败路径由 lifecycle 按这份账目归还，不靠无账目的永久 poison；
                 //    本次写固定用捕获的 exact dict 实例（不重新 get menu.LAND_TO_MAP_LAND 借权
                 //    可能已切换的另一个对象），foreign/未知值绝不覆盖。
-                if (!CaptureLookupPriors(menu, out lookupDict, out lookupPriors))
+                if (egypt)
                 {
-                    return;   // 字典读不到：整笔回滚（不抛、不建半套 UI）
+                    lookupDict = menu.LAND_TO_MAP_LAND;
+                    if (!HasNativeEgyptLookup(lookupDict)) return;
+                    _generation = generation;
                 }
-                AttachLookupLedger(generation, lookupDict, lookupPriors);
-                _generation = generation;   // pending 责任：Owned 仍空，OnLandsCleared/TryReclaim 可按账目归还
-                if (!FixLookupOnDict(lookupDict, true, true)) return;   // finally 回滚（含字典 CAS 恢复）
-
-                // 发布边界：确认 menu 当前仍使用 capture 的 exact dictionary（native pointer 身份；
-                // managed wrapper 别名同 pointer 视为同实例）。漂移/读未知 → 拒绝发布、不写 D2，
-                // 按 D1 捕获账目归还（finally），保留 unknown 责任。
-                if (!LookupDictStillCurrent(menu, lookupDict)) return;
+                else
+                {
+                    if (!CaptureLookupPriors(menu, out lookupDict, out lookupPriors)) return;
+                    AttachLookupLedger(generation, lookupDict, lookupPriors);
+                    _generation = generation;   // pending 责任：失败时归还已捕获的字典项。
+                    if (!FixLookupOnDict(lookupDict, true, true)) return;
+                    if (!LookupDictStillCurrent(menu, lookupDict)) return;
+                }
 
                 // visibility 先行：所有会进入 Unity 的 SetActive 在 commit 之前完成（同步生命周期
                 // 回调可在此换 dict/Clear pending 代/重绑新 g2），此时 Slots 尚未发布、失败仍走整笔回滚。
@@ -739,7 +775,12 @@ namespace KingdomEnhancedMod
                 // commit 终检（R3 重入边界）：exact D1 复核（dict getter 本身也可能重入）之后，
                 // 最后做纯 managed 身份复核——仍是同一 pending generation、未结清、无 uncertain；
                 // 任一失配拒绝发布（finally 按本次责任 CAS 回滚，不覆盖 g2/D2）。
-                if (!LookupCommitGuard(generation, menu, lookupDict)) return;
+                if (egypt)
+                {
+                    if (!LookupDictStillCurrent(menu, lookupDict) || !HasNativeEgyptLookup(lookupDict)
+                        || !ReferenceEquals(_generation, generation)) return;
+                }
+                else if (!LookupCommitGuard(generation, menu, lookupDict)) return;
 
                 // 纯 managed commit：Slots/Owned 之间不夹任何 Unity 写。
                 for (int s = 0; s < created.Count; s++)
@@ -752,10 +793,8 @@ namespace KingdomEnhancedMod
                 }
                 _menuToken = new object();
                 success = true;
-                Log("extension island UI appended: detail lands[10,11,12], overview _lands/_mainMapLands[10,11,12], lookup 11->10/13->11/14->12; available=A:"
-                    + (Slots[0] != null && Slots[0].Available ? "yes" : "no")
-                    + " B:" + (Slots[1] != null && Slots[1].Available ? "yes" : "no")
-                    + " C:" + (Slots[2] != null && Slots[2].Available ? "yes" : "no"));
+                Log("extension island UI appended: biome=" + biomeIndex + " ui=" + nativeUiCount + ".."
+                    + (totalUiCount - 1) + " available=" + primaryReady + "/" + secondaryReady + "/" + tertiaryReady);
             }
             finally
             {
@@ -778,7 +817,7 @@ namespace KingdomEnhancedMod
                             {
                                 Registration added = appendLedger[ci];
                                 if (added == null || added.Detail == null) continue;
-                                if (liveLands == null || added.UiIndex < ExtensionIslandMapPlan.NativeUiCount
+                                if (liveLands == null || added.UiIndex < nativeUiCount
                                     || added.UiIndex >= liveLands.Count) continue;
                                 if (SameInstance(liveLands[added.UiIndex], added.Detail))
                                 {
@@ -969,8 +1008,8 @@ namespace KingdomEnhancedMod
                 Il2CppReferenceArray<UILand> mapLands = map._lands;
                 Il2CppReferenceArray<UIMainMapLand> mapButtons = map._mainMapLands;
                 if (mapLands == null || mapButtons == null) return;
-                bool slotsClear = mapLands.Length == ExtensionIslandMapPlan.ExtendedUiCount
-                    && mapButtons.Length == ExtensionIslandMapPlan.ExtendedUiCount;
+                bool slotsClear = mapLands.Length == generation.OriginalListPrefix.Length + ExtensionIslandMapPlan.SlotCount
+                    && mapButtons.Length == mapLands.Length;
                 for (int i = 0; slotsClear && i < generation.Owned.Length; i++)
                 {
                     Registration owned = generation.Owned[i];
@@ -986,7 +1025,7 @@ namespace KingdomEnhancedMod
                 Il2CppSystem.Collections.Generic.List<UILand> lands = menu.lands;
                 if (lands != null && generation.OriginalListPrefix != null)
                 {
-                    while (lands.Count > ExtensionIslandMapPlan.NativeUiCount)
+                    while (lands.Count > generation.OriginalListPrefix.Length)
                     {
                         int last = lands.Count - 1;
                         // 只回收我们 CAS 清空/仍属本代的尾部槽；遇到外来对象立即停止（不丢兄弟/外部替换）
@@ -1059,7 +1098,7 @@ namespace KingdomEnhancedMod
             if (physicalLand == ExtensionIslandMapPlan.PrimaryPhysical) return 0;
             if (physicalLand == ExtensionIslandMapPlan.SecondaryPhysical) return 1;
             if (physicalLand == ExtensionIslandMapPlan.TertiaryPhysical) return 2;
-            return -1;
+            return MountIslandSplitPolicy.GetLandSlot(MountIslandSplitPolicy.EgyptBiomeIndex, physicalLand);
         }
 
         private static Registration FindTombstone(MapTimelineMenuGreece menu, int uiIndex)
@@ -1112,7 +1151,7 @@ namespace KingdomEnhancedMod
         }
 
         /// <summary>LoadLands 参数入口：选定并保留干净详情模板（懒追加复用；绝不改资产本身）。</summary>
-        private static GameObject CaptureDetailTemplate(MapTimelineMenuGreece menu, Il2CppReferenceArray<GameObject> landPrefabs)
+        private static GameObject CaptureDetailTemplate(MapTimelineMenuGreece menu, int biomeIndex, Il2CppReferenceArray<GameObject> landPrefabs)
         {
             if (landPrefabs == null || landPrefabs.Length == 0) return null;
             var names = new string[landPrefabs.Length];
@@ -1120,7 +1159,9 @@ namespace KingdomEnhancedMod
             {
                 try { names[i] = landPrefabs[i] != null ? landPrefabs[i].name : null; } catch (Exception) { names[i] = null; }
             }
-            int index = ExtensionIslandMapPlan.SelectDetailTemplateIndex(names);
+            int index = biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+                ? ExtensionIslandMapPlan.SelectDetailTemplateIndex(biomeIndex, names)
+                : ExtensionIslandMapPlan.SelectDetailTemplateIndex(names);
             if (index < 0 || index >= landPrefabs.Length) return null;
             _detailTemplateMenu = menu;
             _detailTemplatePrefab = landPrefabs[index];
@@ -1128,14 +1169,24 @@ namespace KingdomEnhancedMod
         }
 
         /// <summary>懒建来源：优先本实例 LoadLands 捕获的干净模板，其次 live 详情实例（克隆后净化）。</summary>
-        private static GameObject ResolveDetailSource(MapTimelineMenuGreece menu)
+        private static GameObject ResolveDetailSource(MapTimelineMenuGreece menu, int biomeIndex)
         {
             if (_detailTemplatePrefab != null && SameMenu(_detailTemplateMenu, menu)) return _detailTemplatePrefab;
             Il2CppSystem.Collections.Generic.List<UILand> lands = menu != null ? menu.lands : null;
             if (lands != null && lands.Count > 0)
             {
-                UILand first = lands[0];
-                if (first != null) return first.gameObject;
+                if (biomeIndex != MountIslandSplitPolicy.EgyptBiomeIndex)
+                {
+                    UILand first = lands[0];
+                    if (first != null) return first.gameObject;
+                }
+                else
+                {
+                    var names = new string[lands.Count];
+                    for (int i = 0; i < names.Length; i++) names[i] = lands[i]?.gameObject?.name;
+                    int index = ExtensionIslandMapPlan.SelectDetailTemplateIndex(biomeIndex, names);
+                    if (index >= 0) return lands[index].gameObject;
+                }
             }
             return null;
         }
@@ -1342,6 +1393,29 @@ namespace KingdomEnhancedMod
 
         // ------------------------------------------------------------------ 字典 / 生命周期
 
+
+#if KTC_GAME_250 && !ANDROID
+        private static void HideCloneImages(Il2CppReferenceArray<Image> images, GameObject root)
+        {
+            if (images == null) return;
+            for (int i = 0; i < images.Length; i++)
+            {
+                Image image = images[i];
+                if (image != null && image.gameObject != root && image.transform.IsChildOf(root.transform))
+                    image.gameObject.SetActive(false);
+            }
+        }
+#endif
+
+        private static bool HasNativeEgyptLookup(Il2CppSystem.Collections.Generic.Dictionary<int, int> dict)
+        {
+            if (dict == null) return false;
+            for (int land = MountIslandSplitPolicy.EgyptPrimaryLand; land <= MountIslandSplitPolicy.EgyptTertiaryLand; land++)
+            {
+                if (!dict.TryGetValue(land, out int ui) || ui != land) return false;
+            }
+            return true;
+        }
 
         private static bool WriteLookup(Il2CppSystem.Collections.Generic.Dictionary<int, int> dict,
             int physicalLand, bool uiPresent)
@@ -1761,8 +1835,8 @@ namespace KingdomEnhancedMod
                 Il2CppReferenceArray<UILand> mapLands = map._lands;
                 Il2CppReferenceArray<UIMainMapLand> mapButtons = map._mainMapLands;
                 if (mapLands == null || mapButtons == null) return false;
-                if (mapLands.Length != ExtensionIslandMapPlan.ExtendedUiCount
-                    || mapButtons.Length != ExtensionIslandMapPlan.ExtendedUiCount) return false;
+                int count = ExtensionIslandMapPlan.GetTotalUiCount(ExtensionIslandRuntime.CurrentBiomeIndex);
+                if (mapLands.Length != count || mapButtons.Length != count) return false;
                 for (int i = 0; i < Slots.Length; i++)
                 {
                     Registration slot = Slots[i];
@@ -1804,7 +1878,8 @@ namespace KingdomEnhancedMod
                 Il2CppReferenceArray<UILand> mapLands = slot.Map._lands;
                 Il2CppReferenceArray<UIMainMapLand> mapButtons = slot.Map._mainMapLands;
                 if (lands == null || mapLands == null || mapButtons == null) return false;
-                if (!ExtensionIslandMapPlan.HasExtendedShape(lands.Count, mapLands.Length, mapButtons.Length)) return false;
+                if (!ExtensionIslandMapPlan.HasExtendedShape(slot.BiomeIndex, lands.Count, mapLands.Length, mapButtons.Length))
+                    return false;
                 return SameInstance(lands[slot.UiIndex], slot.Detail)
                     && SameInstance(mapLands[slot.UiIndex], slot.Overview)
                     && SameInstance(mapButtons[slot.UiIndex], slot.OverviewButton);

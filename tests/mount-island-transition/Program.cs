@@ -263,6 +263,44 @@ internal static class Program
                 == CrossWorldMountDecision.Skip, "default admitted");
         });
 
+        Test("Egypt transition history and fresh envelope admit 7/8/9 and reject 11/13/14", () =>
+        {
+            var history = new MountIslandTransitionHistory();
+            history.Begin("show");
+            Check(history.Capture("show", "confirm", "token", Owner(5, biome: 6), 11, History()) == null,
+                "Egypt must reject Greek land 11");
+            Check(history.Capture("show", "confirm", "token", Owner(5, biome: 5), 7, History()) == null,
+                "Greece must reject Egypt land 7");
+            foreach (int targetLand in new[] { 7, 8, 9 })
+            {
+                history.Begin("show");
+                var pre = history.Capture("show", "confirm", "token", Owner(5, biome: 6), targetLand, History(slot: 0));
+                Check(pre != null, "Egypt capture failed for land " + targetLand);
+                Check(history.Publish(pre, "confirm", "token", Owner(5, biome: 6), true), "Egypt publish failed");
+                var targetOwner = Owner(targetLand, biome: 6);
+                var gate = new MountIslandFreshGate();
+                var taken = history.TakePending();
+                Check(history.TryBindTaken(taken, targetOwner, targetLand, 0x900, 1, History(slot: 0x888), out var proof),
+                    "Egypt bind failed for land " + targetLand);
+                var envelope = new MountIslandRequestEnvelope
+                {
+                    ScopeOk = true, RoutinePointer = 0x900, RequestCampaignIndex = 0, RequestChallengeId = 0,
+                    RequestLand = targetLand, Owner = targetOwner, PreHistoryReadsOk = true,
+                    PreHistoryAnyPositive = false, PreSlotPointer = 0UL, TransitionProof = proof,
+                };
+                Check(MountIslandEnvelopeValidator.IsSealable(envelope), "Egypt envelope rejected for land " + targetLand);
+                Check(gate.TrySealEnvelope(envelope), "Egypt gate seal failed");
+                var draft = new MountIslandTicketDraft
+                {
+                    CompletionClass = MountIslandCompletionClass.MissingData, RoutinePointer = 0x900,
+                    RequestCampaignIndex = 0, RequestChallengeId = 0, RequestLand = targetLand,
+                    Owner = targetOwner, HistoryReadsOk = true, HistoryAnyPositive = false, SlotPointer = 0x888,
+                    TransitionProof = proof,
+                };
+                Check(gate.TryPublish(draft), "Egypt publish draft rejected for land " + targetLand);
+            }
+        });
+
         Console.WriteLine(_failed == 0 ? "ALL PASS (" + _passed + ")" : "FAILED " + _failed + "/" + (_passed + _failed));
         Environment.Exit(_failed == 0 ? 0 : 1);
     }

@@ -222,8 +222,8 @@ namespace KingdomEnhancedMod
             if (!envelope.ScopeOk) return false;
             if (envelope.RoutinePointer == 0UL) return false;
             if (envelope.RequestChallengeId != 0) return false;
-            if (!MountIslandSplitPolicy.IsExtensionLand(envelope.RequestLand)) return false;
             if (!envelope.Owner.IsComplete) return false;
+            if (!MountIslandSplitPolicy.IsExtensionLand(envelope.Owner.HolderBiomeIndex, envelope.RequestLand)) return false;
             if (envelope.Owner.CurrentLand != envelope.RequestLand) return false;
             if (envelope.Owner.SelectedCampaignIndex != envelope.RequestCampaignIndex) return false;
             if (!envelope.PreHistoryReadsOk) return false;
@@ -388,7 +388,7 @@ namespace KingdomEnhancedMod
                 return false;
             if (!MountIslandOwnerIdentity.Matches(draft.Owner, _envelope.Owner)) return false;
             if (draft.RequestChallengeId != 0) return false;
-            if (!MountIslandSplitPolicy.IsExtensionLand(draft.RequestLand)) return false;
+            if (!MountIslandSplitPolicy.IsExtensionLand(draft.Owner.HolderBiomeIndex, draft.RequestLand)) return false;
             if (!draft.HistoryReadsOk || draft.HistoryAnyPositive) return false;
             if (draft.SlotPointer == 0UL) return false;                       // 零 completion 保持 Unknown
             if (_envelope.PreSlotPointer != 0UL && draft.SlotPointer != _envelope.PreSlotPointer)

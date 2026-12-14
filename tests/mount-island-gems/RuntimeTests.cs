@@ -4,13 +4,16 @@ using UnityEngine;
 using KingdomEnhancedMod;
 internal static partial class Program
 {
-    private static void Setup()
+    private static void Setup(int biomeIndex = 5, int land = 11)
     {
+        BiomeHolder.Inst.BiomeIndex = biomeIndex;
         MountIslandGemRewards.Clear();GameObject.All.Clear();GameObject.Scans=0;Time.unscaledTime=1;IslandSaveData.registeredPersistents.Clear();IslandSaveData.idsByObject.Clear();IslandSaveData.objectsByID.Clear();
         NetworkBigBoss.IsOnline=false;NetworkBigBoss.HasWorldAuth=true;ModConfig.Enabled.Value=true;ModConfig.CrossWorldMountsEnabled.Value=true;ExtensionIslandRuntime.BindingReady=true;ExtensionIslandRuntime.OnResolve=null;ExtensionIslandRuntime.Calls=0;CoinCourierGround.Standable=true;Level.isGenerating=false;Resources.FailAfter=int.MaxValue;Resources.OmitChest=false;
         var layer=new GameObject("GameLayer");var level=new GameObject("Level");level.transform.SetParent(layer.transform,false);var l=level.AddComponent<Level>();var ground=new GameObject("Ground").AddComponent<BoxCollider2D>();ground.bounds=new Bounds{min=new Vector3(-100,0),max=new Vector3(100,0)};l.GroundCollider=ground;World.GroundCollider=ground;
         Managers.Inst=new Managers{game=new Game(),world=new World{gameLayer=layer.transform},level=l,kingdom=new Kingdom(),payables=new PayableManager()};
         GlobalSaveData.loaded=new GlobalSaveData();CampaignSaveData.current=new CampaignSaveData();GlobalSaveData.loaded.campaigns.Add(CampaignSaveData.current);GlobalSaveData.loaded.prefs.contents[HeavyShieldSaveSchema.Key]="{\"version\":4,\"campaigns\":[{\"slot\":0,\"guid\":\""+A+"\",\"islands\":[]}]}";CampaignSaveData.current.islands[11]=new IslandSaveData{land=11};CampaignSaveData.current.islands[13]=new IslandSaveData{land=13};for(int n=0;n<14;n++)CampaignSaveData.current._islands.Add(null);CampaignSaveData.current._islands[11]=CampaignSaveData.current.islands[11];CampaignSaveData.current._islands[13]=CampaignSaveData.current.islands[13];
+        CampaignSaveData.current.BiomeIndex = biomeIndex;
+        CampaignSaveData.current.CurrentLand = Managers.Inst.game.currentLand = land;
         var ready=MountIslandGemRewards.BeginLevelLoad(Managers.Inst.level); MountIslandGemRewards.EndLevelLoad(ready,true);
         Resources.Prefab=new GameObject("GemChestFixedAmount");Resources.Prefab.SetActive(false);Resources.Prefab.AddComponent<Chest>();Resources.Prefab.AddComponent<FixedTransform>();Resources.Prefab.AddComponent<Collider2D>();Resources.Prefab.AddComponent<Persistent>().path="Prefabs/Objects/GemChestFixedAmount";Resources.Prefab.SetActive(true);IslandSaveData.registeredPersistents.Clear();
     }
@@ -30,6 +33,19 @@ internal static partial class Program
     static partial void RuntimeTests()
     {
         Test("runtime prepares all four native fixed boxes without template writes",()=>{Setup();MountIslandGemRewards.Tick();Equal(4,Boxes().Length);Equal(28,Boxes().Sum(c=>c.currencyAmount));Equal(true,Boxes().All(c=>c.isFixedAmount && c.currencyType==CurrencyType.Gems && c.GetComponent<Persistent>().ShouldPersist()));Equal(1,Resources.Prefab.GetComponent<Chest>().currencyAmount);MountIslandGemRewards.Tick();Equal(4,Boxes().Length);});
+        Test("runtime issues on Egypt 7/8/9 and leaves Greece 7/8/9 native", () =>
+        {
+            for (int land = 7; land <= 9; land++)
+            {
+                Setup(6, land);
+                MountIslandGemRewards.Tick();
+                Equal(4, Boxes().Length);
+                Equal(28, Boxes().Sum(chest => chest.currencyAmount));
+                Setup(5, land);
+                MountIslandGemRewards.Tick();
+                Equal(0, Boxes().Length);
+            }
+        });
         Test("incomplete creation rolls back before interaction and never remints",()=>{Setup();Resources.FailAfter=2;MountIslandGemRewards.Tick();Equal(0,Boxes().Length);Resources.FailAfter=10;MountIslandGemRewards.Tick();Equal(0,Boxes().Length);});
         Test("owner identity, feature OFF and wrong income block issuance",()=>{Setup();ExtensionIslandRuntime.BindingReady=false;MountIslandGemRewards.Tick();Equal(0,Boxes().Length);ExtensionIslandRuntime.BindingReady=true;ModConfig.CrossWorldMountsEnabled.Value=false;MountIslandGemRewards.Tick();Equal(0,Boxes().Length);ModConfig.CrossWorldMountsEnabled.Value=true;Managers.Inst.game.currentLevelConfig.incomeMultiplier=2;MountIslandGemRewards.Tick();Equal(0,Boxes().Length);});
         Test("unopened global-only prepare stays native and cannot publish live",()=>{Setup();MountIslandGemRewards.Tick();Equal(true,MountIslandGemRewards.CanSave(GlobalSaveData.loaded));var prefs=GlobalSaveData.loaded.prefs;var p=MountIslandGemRewards.BeginPrepare(prefs);prefs.NativePrepare();MountIslandGemRewards.EndPrepare(p,true);Equal(false,prefs.contents.ContainsKey(MountIslandGemRewardState.Key));});

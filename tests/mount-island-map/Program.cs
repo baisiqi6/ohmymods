@@ -45,6 +45,22 @@ internal static class Program
     {
         TupleAndPolicyComposition();
         Shapes();
+        Check(ExtensionIslandMapPlan.HasNativeShape(6, 7, 7, 7), "Egypt native shape");
+        Check(ExtensionIslandMapPlan.HasExtendedShape(6, 10, 10, 10), "Egypt extended shape");
+        Check(!ExtensionIslandMapPlan.HasNativeShape(6, 10, 10, 10), "Greek shape rejected in Egypt");
+        Check(ExtensionIslandMapPlan.DecideConfirm(6, true, true, 0, true, true, 9, 9, 4)
+            == ExtensionConfirmAction.Consumed, "Egypt UI9 enters detail first");
+        Check(ExtensionIslandMapPlan.DecideConfirm(6, true, true, 1, true, true, 9, 9, 4)
+            == ExtensionConfirmAction.Succeed, "Egypt UI9 confirms to physical 9");
+        Check(ExtensionIslandMapPlan.DecideConfirm(6, true, true, 1, true, true, 9, 9, 9)
+            == ExtensionConfirmAction.Consumed, "Egypt UI9 cannot sail to current island");
+        Check(ExtensionIslandMapPlan.SelectDetailTemplateIndex(6,
+            new[] { "Map_Land_Egypt_Final_Island", "Map_Land_Set_IslandG", "Map_Land_Bata_IslandB" }) == 2,
+            "Egypt ordinary detail template");
+        Check(MountIslandSplitPolicy.SharedArtworkLand(6, 7) == 11
+            && MountIslandSplitPolicy.SharedArtworkLand(6, 8) == 13
+            && MountIslandSplitPolicy.SharedArtworkLand(6, 9) == 14
+            && MountIslandSplitPolicy.SharedArtworkLand(5, 7) == -1, "Egypt artwork uses the three existing canvases");
         Remap();
         ConfirmStates();
         Availability();
