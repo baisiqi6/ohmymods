@@ -6,6 +6,75 @@ namespace KingdomEnhancedMod;
 /// </summary>
 internal static class MountIslandSplitPolicy
 {
+    internal const int GreeceBiomeIndex = 5;
+    internal const int EgyptBiomeIndex = 6;
+    internal const int EgyptNativeUiCount = 7;
+    internal const int EgyptTotalUiCount = 10;
+    internal const int EgyptRequiredFileCapacity = 10;
+    internal const int EgyptPrimaryLand = 7;
+    internal const int EgyptSecondaryLand = 8;
+    internal const int EgyptTertiaryLand = 9;
+
+    internal static bool IsSupportedExtensionBiome(int biomeIndex)
+    {
+#if KTC_GAME_250 && !ANDROID
+        return biomeIndex == GreeceBiomeIndex || biomeIndex == EgyptBiomeIndex;
+#else
+        return biomeIndex == GreeceBiomeIndex;
+#endif
+    }
+
+    internal static int GetRequiredFileCapacity(int biomeIndex) => biomeIndex switch
+    {
+        GreeceBiomeIndex => RequiredFileCapacity,
+        EgyptBiomeIndex => EgyptRequiredFileCapacity,
+        _ => 0
+    };
+
+    internal static int GetTargetLand(int biomeIndex, string definitionId)
+    {
+        if (biomeIndex == GreeceBiomeIndex) return GetTargetLand(definitionId);
+        if (biomeIndex != EgyptBiomeIndex) return -1;
+        return GetTargetLand(definitionId) switch
+        {
+            PrimaryLand => EgyptPrimaryLand,
+            SecondaryLand when definitionId != "deadlands.grave" => EgyptSecondaryLand,
+            _ => -1
+        };
+    }
+
+    internal static bool IsExtensionLand(int biomeIndex, int land)
+        => GetLandSlot(biomeIndex, land) >= 0;
+
+    internal static int GetLandSlot(int biomeIndex, int land)
+    {
+        if (biomeIndex == EgyptBiomeIndex)
+            return land >= EgyptPrimaryLand && land <= EgyptTertiaryLand ? land - EgyptPrimaryLand : -1;
+        return biomeIndex == GreeceBiomeIndex && TryGetMapIndex(land, out int ui) ? ui - PrimaryUi : -1;
+    }
+
+    // Both profiles share the three artwork assets during Wave 1.
+    internal static int SharedArtworkLand(int biomeIndex, int physicalLand) => GetLandSlot(biomeIndex, physicalLand) switch
+    {
+        0 => PrimaryLand,
+        1 => SecondaryLand,
+        2 => TertiaryLand,
+        _ => -1
+    };
+
+    internal static bool TryGetMapIndex(int biomeIndex, int physical, out int ui)
+    {
+        if (biomeIndex == GreeceBiomeIndex) return TryGetMapIndex(physical, out ui);
+        ui = biomeIndex == EgyptBiomeIndex && IsExtensionLand(biomeIndex, physical) ? physical : -1;
+        return ui >= 0;
+    }
+
+    internal static bool TryGetPhysicalIndex(int biomeIndex, int ui, out int physical)
+    {
+        if (biomeIndex == GreeceBiomeIndex) return TryGetPhysicalIndex(ui, out physical);
+        return TryGetMapIndex(biomeIndex, ui, out physical);
+    }
+
     /// <summary>坐骑主岛（原物理 land11）：A 组（北境与樱林 8 条）的 new-grant 目标。</summary>
     internal const int PrimaryLand = 11;
 

@@ -377,6 +377,14 @@ internal static class CrossWorldMountPolicy
         => MountIslandSplitPolicy.IsExtensionLand(land)
             && MountIslandSplitPolicy.GetTargetLand(definition.Id) == land;
 
+    internal static bool ShouldGrantDefinition(int biomeIndex, in CrossWorldMountDefinition definition, int land)
+        => MountIslandSplitPolicy.IsExtensionLand(biomeIndex, land)
+            && MountIslandSplitPolicy.GetTargetLand(biomeIndex, definition.Id) == land;
+
+    internal static bool IsDefinitionAvailableInBiome(int biomeIndex, CrossWorldMountDefinition definition)
+        => biomeIndex == MountIslandSplitPolicy.GreeceBiomeIndex
+            || MountIslandSplitPolicy.GetTargetLand(biomeIndex, definition.Id) >= 0;
+
     internal static bool Contains(int[] values, int wanted)
     {
         if (values == null) return false;

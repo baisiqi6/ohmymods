@@ -72,7 +72,7 @@ namespace KingdomEnhancedMod
         {
             if (show == null || confirmation == null || token == null || !ReferenceEquals(show, _show)
                 || !source.IsComplete || source.CurrentLand == target
-                || !MountIslandSplitPolicy.IsExtensionLand(target)) return null;
+                || !MountIslandSplitPolicy.IsExtensionLand(source.HolderBiomeIndex, target)) return null;
             return new MountIslandDeparturePreimage(_epoch, show, confirmation, token, source, target, history);
         }
 

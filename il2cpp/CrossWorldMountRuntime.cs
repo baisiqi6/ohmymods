@@ -305,7 +305,7 @@ internal static class CrossWorldMountRuntime
         try
         {
             BiomeHolder biome = BiomeHolder.Inst;
-            if (biome == null || biome.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return false;
+            if (biome == null || !MountIslandSplitPolicy.IsSupportedExtensionBiome(biome.BiomeIndex)) return false;
             if (NetworkBigBoss.IsOnline) return false;
             GlobalSaveData global = GlobalSaveData.loaded;
             if (global != null && global.InChallenge) return false;
@@ -370,10 +370,15 @@ internal static class CrossWorldMountRuntime
         if (reign == null || land < 0) return;
 #endif
 
+        int biomeIndex = ExtensionIslandRuntime.CurrentBiomeIndex;
+        bool egypt = biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex;
+        bool extension = ExtensionIslandRuntime.IsExtensionLand(biomeIndex, land);
+        if (egypt && (!extension || campaign.BiomeIndex != biomeIndex)) return;
+
         // 扩展岛（11/13）：在捕获容器/owner 门之前建立当前确证 reign 的 14 槽容器
         // （FIRST-GENERATION-CONTRACT；独立于 SameOwner，含 landData==null 的值类型整体写回与
         // 短容器原地补齐）。其他 land 保持原逻辑。
-        if (MountIslandSplitPolicy.IsExtensionLand(land)
+        if (extension
             && !ExtensionIslandRuntime.TryEnsureExtensionLandDataSlots(campaign, land))
         {
             LogOnce("landdata-ensure-" + land,
@@ -389,7 +394,7 @@ internal static class CrossWorldMountRuntime
         Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData = currentReign.landData;
         if (landData == null)
         {
-            if (MountIslandSplitPolicy.IsExtensionLand(land))
+            if (extension)
                 LogOnce("landdata-null-" + land, "skip generation: campaign landData missing");
             return;
         }
@@ -423,14 +428,14 @@ internal static class CrossWorldMountRuntime
 
         if (land >= landData.Count)
         {
-            if (MountIslandSplitPolicy.IsExtensionLand(land))
+            if (extension)
                 LogOnce("landdata-short-" + land, "skip generation: campaign landData slots="
                     + landData.Count + " (need " + (land + 1) + "); padding did not establish the slot");
             return;
         }
 
         bool grantAllowed = GrantEnabled();
-        bool distributed = MountIslandSplitPolicy.IsExtensionLand(land);   // A11/B13 共用同一分散接缝规则
+        bool distributed = extension;   // A11/B13 共用同一分散接缝规则
         bool freshGrant = false;
         string freshReason = null;
         var insertions = new List<Insertion>(2);
@@ -438,6 +443,7 @@ internal static class CrossWorldMountRuntime
         for (int index = 0; index < CrossWorldMountCatalog.Definitions.Length; index++)
         {
             CrossWorldMountDefinition definition = CrossWorldMountCatalog.Definitions[index];
+            if (egypt && !CrossWorldMountPolicy.ShouldGrantDefinition(biomeIndex, definition, land)) continue;
             if (!TryReadIslandState(campaign, reign, landData, land, definition, authority, out CrossWorldMountIslandState state))
             {
                 LogOnce("skip-state-" + definition.Id, "skip def=" + definition.Id + ": island state unreadable (fail-closed)");
@@ -472,7 +478,7 @@ internal static class CrossWorldMountRuntime
             }
             // 双岛 membership（仅 new-grant 过滤；InjectOnly/season/deps 语义不变）：稳定 Id → A11/B13，
             // 未知 Id 一律不授予（不按数值/顺序猜岛；norselands.wolf 的 SteedType=13 与 land13 同值也由 Id 决定）。
-            int targetLand = MountIslandSplitPolicy.GetTargetLand(definition.Id);
+            int targetLand = MountIslandSplitPolicy.GetTargetLand(biomeIndex, definition.Id);
             if (targetLand != land)
             {
                 LogOnce("skip-land-" + definition.Id + "-" + land,
@@ -828,6 +834,8 @@ internal static class CrossWorldMountRuntime
             int landCount = landData.Count;
             for (int i = 0; i < landCount; i++)
             {
+                if (campaign.BiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+                    && !MountIslandSplitPolicy.IsExtensionLand(campaign.BiomeIndex, i)) continue;
                 CampaignSaveData.LandMapData other = landData[i];
 #if !MONO
                 if (other == null) continue;

@@ -44,6 +44,7 @@ internal static class ExtensionIslandPlan
     internal const int GroupCliff = 32;
     internal const int GroupBeach = 33;
     internal const int GroupCaveSection = 54;
+    internal const int GroupBeachNoLighthouse = 118;
 
     /// <summary>一条 LevelGroupCount 计划（group + 最小/最大放置数）。</summary>
     internal readonly struct GroupCount
@@ -74,6 +75,42 @@ internal static class ExtensionIslandPlan
         if (template == null) return result;
         for (int i = 0; i < template.Count; i++) result.Add(PlanGroup(template[i]));
         return result;
+    }
+
+    private static readonly int[] EgyptRequiredGroups =
+    {
+        GroupPortal, GroupBeachLeft, GroupBeachRight, GroupEndLeft, GroupEndRight, GroupBeach, GroupBeachNoLighthouse
+    };
+
+    internal static List<GroupCount> PlanEgyptGroupCounts(IReadOnlyList<GroupCount> template)
+    {
+        var result = new List<GroupCount>(template?.Count ?? 0);
+        if (template == null) return result;
+        for (int i = 0; i < template.Count; i++) result.Add(PlanEgyptGroup(template[i]));
+        foreach (int group in EgyptRequiredGroups)
+        {
+            if (!result.Exists(entry => entry.Group == group))
+                result.Add(PlanEgyptGroup(new GroupCount(group, 0, 0)));
+        }
+        return result;
+    }
+
+    internal static GroupCount PlanEgyptGroup(in GroupCount template)
+    {
+        switch (template.Group)
+        {
+            case GroupPortal:
+                return new GroupCount(template.Group, 6, 6);
+            case GroupBeachLeft:
+            case GroupBeachRight:
+            case GroupEndLeft:
+            case GroupEndRight:
+            case GroupBeach:
+            case GroupBeachNoLighthouse:
+                return new GroupCount(template.Group, 1, 1);
+            default:
+                return IsWhitelistedGroup(template.Group) ? template : new GroupCount(template.Group, 0, 0);
+        }
     }
 
     /// <summary>单组计划：硬配额优先；白名单保留模板；其余归零。</summary>

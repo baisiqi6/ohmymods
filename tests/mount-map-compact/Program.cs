@@ -320,6 +320,25 @@ internal static class Program
             "legacy two-slot API returns identical floats");
     }
 
+    private static void EgyptPaper()
+    {
+        var paper = new MountIslandFrame(0f, 0f, 282f, 175f);
+        var native = new MountIslandFrame(0f, 0f, 282f, 175f);
+        var slots = new MountIslandFrame[3];
+        Check(MountIslandCompactLayout.TryPlanRow(paper, 18f, native, BaseWidth, BaseHeight,
+            true, State, 3, out var upper, out var row, slots, out float scale), "Egypt paper fits three shores");
+        Check(scale > 0f && upper.Y0 >= row.Y1 + MountIslandCompactLayout.NativeGap - 0.0001f,
+            "Egypt native archipelago clears the lower row");
+        for (int i = 0; i < slots.Length; i++)
+        {
+            var frame = Envelope(slots[i], true, State);
+            Check(frame.IsInside(row) && Near(slots[i].Width / slots[i].Height, 228f / 84f),
+                "Egypt shore canvas and marker fit slot " + i);
+            if (i > 0) Check(Near(Envelope(slots[i - 1], true, State).HorizontalGap(frame),
+                MountIslandCompactLayout.PairGap), "Egypt shore gap " + i);
+        }
+    }
+
     private static int Main()
     {
         CurrentGraphicCounterexamples();
@@ -330,6 +349,7 @@ internal static class Program
         NativeWidthCanBeTheBindingLimit();
         RejectsUnknownContradictoryAndNonFinite();
         ThreeIslandRow();
+        EgyptPaper();
         Console.WriteLine($"checks={_checks} passed={_checks - _failed} failed={_failed}");
         Console.WriteLine(_failed == 0 ? "RESULT: PASS" : "RESULT: FAIL");
         return _failed == 0 ? 0 : 1;

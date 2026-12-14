@@ -179,6 +179,9 @@ internal static class WorldConfigPresets
                 profile.AutoRestockCatapultBarrelsTarget = 40;
                 break;
             case WorldConfigProfiles.EgyptBiomeIndex:
+#if KTC_GAME_250 && !ANDROID
+                profile.CrossWorldMountsEnabled = true;
+#endif
                 profile.SpeedMultiplier = 3f;
                 profile.FastBuild = true;
                 profile.ShowCalendarHud = true;
@@ -244,7 +247,10 @@ internal static class WorldConfigPresets
 
         if (biomeIndex != WorldConfigProfiles.GreeceBiomeIndex)
         {
-            raw.CrossWorldMountsEnabled = false;
+#if KTC_GAME_250 && !ANDROID
+            if (biomeIndex != WorldConfigProfiles.EgyptBiomeIndex)
+#endif
+                raw.CrossWorldMountsEnabled = false;
             raw.StaffCooldownMultiplier = 1f;
             raw.HermesHeadwearEnabled = false;
             raw.AutoRestockFireTowerAmmoEnabled = false;

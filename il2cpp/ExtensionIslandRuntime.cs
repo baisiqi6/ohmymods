@@ -59,7 +59,11 @@ internal static class ExtensionIslandRuntime
     internal const string LogPrefix = "[ExtensionIsland]";
     /// <summary>私有 config 模板（native-terrain §2：普通 God 岛 84672 作为希腊基础字段来源）。</summary>
     internal const string TemplateAssetName = "Greece_Land_God_Artemis";
-    private static string PrivateConfigName(int land) => "Greece_Land_Extension_L" + land;
+    internal static int CurrentBiomeIndex => BiomeHolder.Inst?.BiomeIndex ?? -1;
+
+    internal static bool IsExtensionLand(int biomeIndex, int land)
+        => MountIslandSplitPolicy.IsSupportedExtensionBiome(biomeIndex)
+            && MountIslandSplitPolicy.IsExtensionLand(biomeIndex, land);
     /// <summary>Greek 普通地形场景名（native-terrain §8：Level.GenerateCurrentConfig 写入的 BlocksSceneName）。</summary>
     private const string GreekBlocksSceneName = "blocks_greece";
 
@@ -74,7 +78,7 @@ internal static class ExtensionIslandRuntime
 
     private static readonly ConfigSlot[] ConfigSlots = new ConfigSlot[3];
 
-    private static int ConfigSlotIndex(int land) => land == LandIndex ? 0 : (land == SecondaryLandIndex ? 1 : 2);
+    private static int ConfigSlotIndex(int biomeIndex, int land) => MountIslandSplitPolicy.GetLandSlot(biomeIndex, land);
 
     /// <summary>
     /// fresh 票据门专用（readonly，**绝不创建 config / 不按名回落 / 不把 native 原模板当私有 config**）：
@@ -89,13 +93,12 @@ internal static class ExtensionIslandRuntime
         try
         {
             if (config == null) return false;
-            if (!MountIslandSplitPolicy.IsExtensionLand(land)) return false;
             BiomeHolder holder = BiomeHolder.Inst;
             if (holder == null || !IsCurrentHolder(holder)) return false;
-            if (holder.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return false;
+            if (!IsExtensionLand(holder.BiomeIndex, land)) return false;
             if (!TryResolveRawOwner(out _, out _, out CampaignSaveData owner)) return false;
             if (owner == null || owner.CurrentLand != land) return false;
-            ConfigSlot cached = ConfigSlots[ConfigSlotIndex(land)];
+            ConfigSlot cached = ConfigSlots[ConfigSlotIndex(holder.BiomeIndex, land)];
             if (cached.Config == null) return false;
             if (PointerOf(cached.Config) != PointerOf(config)) return false;
             BiomeData biomeData = holder.curBiomeData;
@@ -150,7 +153,7 @@ internal static class ExtensionIslandRuntime
         try
         {
             int current = campaign.CurrentLand;
-            return MountIslandSplitPolicy.IsExtensionLand(current) && IsAvailableForCurrentCampaign(current);
+            return IsExtensionLand(campaign.BiomeIndex, current) && IsAvailableForCurrentCampaign(current);
         }
         catch (Exception) { return false; }
     }
@@ -188,7 +191,8 @@ internal static class ExtensionIslandRuntime
         diagnostic = null;
         try
         {
-            if (!MountIslandSplitPolicy.IsExtensionLand(land)) return;
+            int biomeIndex = CurrentBiomeIndex;
+            if (!IsExtensionLand(biomeIndex, land)) return;
             if (!TryScope(out CampaignSaveData campaign))
             {
                 availability = MountIslandAvailabilityOutcome.ScopeUnproven;
@@ -225,18 +229,19 @@ internal static class ExtensionIslandRuntime
 
             bool feature = BaseEnabled() && GrantSwitchEnabled();
             bool hasEligible = false;
-            if (feature && !current && visitedKnown && !visited && generatedKnown && !generatedHistory)
+            if (biomeIndex == MountIslandSplitPolicy.GreeceBiomeIndex
+                && feature && !current && visitedKnown && !visited && generatedKnown && !generatedHistory)
             {
                 hasEligible = land == LandIndex
                     || HasEligibleNewTargetForLand(campaign, land, requireReady: land == TertiaryLandIndex);
             }
 
             availability = MountIslandAvailabilityPolicy.Decide(
-                land, scopeProven: true, current: current, visitedKnown: visitedKnown, visited: visited,
+                biomeIndex, land, scopeProven: true, current: current, visitedKnown: visitedKnown, visited: visited,
                 generatedEvidenceKnown: generatedKnown, generatedHistory: generatedHistory,
                 featureEnabled: feature, hasEligibleNewTarget: hasEligible);
             travel = MountIslandAvailabilityPolicy.DecideTravel(
-                land, scopeProven: true, current: current, visitedKnown: visitedKnown, visited: visited,
+                biomeIndex, land, scopeProven: true, current: current, visitedKnown: visitedKnown, visited: visited,
                 generatedEvidenceKnown: generatedKnown, generatedHistory: generatedHistory,
                 slotPresent: slotPresent, featureEnabled: feature, hasEligibleNewTarget: hasEligible);
 
@@ -245,7 +250,7 @@ internal static class ExtensionIslandRuntime
             else if (availability == MountIslandAvailabilityOutcome.VisitedRecovery && !slotPresent)
                 diagnostic = Append(diagnostic, "visited land " + land + " but raw island slot missing");
 
-            if (land == TertiaryLandIndex)
+            if (biomeIndex == MountIslandSplitPolicy.GreeceBiomeIndex && land == TertiaryLandIndex)
             {
                 CrossWorldMountDependencies.EnsureAll();
                 bool assetsReady = CrossWorldMountDependencies.HasAnyReadyDefinitionForLand(TertiaryLandIndex);
@@ -327,7 +332,7 @@ internal static class ExtensionIslandRuntime
             for (int i = 0; i < definitions.Length; i++)
             {
                 CrossWorldMountDefinition definition = definitions[i];
-                if (MountIslandSplitPolicy.GetTargetLand(definition.Id) != land) continue;
+                if (MountIslandSplitPolicy.GetTargetLand(campaign.BiomeIndex, definition.Id) != land) continue;
                 if (!TryMarkerOnAnyLand(landData, definition, out bool markerFound))
                 {
                     LogOnce("eligible-marker-" + definition.Id, "eligibility marker scan failed for land " + land);
@@ -403,7 +408,7 @@ internal static class ExtensionIslandRuntime
         try
         {
             if (!TryScope(out CampaignSaveData campaign)) return false;
-            return ExtensionIslandPlan.CurrentGate(true, MountIslandSplitPolicy.IsExtensionLand(campaign.CurrentLand));
+            return ExtensionIslandPlan.CurrentGate(true, IsExtensionLand(campaign.BiomeIndex, campaign.CurrentLand));
         }
         catch (Exception e)
         {
@@ -504,7 +509,7 @@ internal static class ExtensionIslandRuntime
     }
 
     /// <summary>
-    /// 文件寻址就绪门：已确认（completed ≥ 14 且当前 MAX == completed）→ true 零副作用；
+    /// 文件寻址就绪门：已确认（completed ≥ 15 且当前 MAX == completed）→ true 零副作用；
     /// 未确认且无进行中刷新 → 调用一次真实 UpdateFileProps（身份/冻结/唯一确认由三个钩子维护）。
     /// 进行中刷新（含原生内部重入）返回 false；异常保持未准备并显式日志。
     ///   ※ 不再在此重复抬 MAX：单调提升在 prefix 冻结提交值之前执行，避免两处写同一状态。
@@ -547,7 +552,6 @@ internal static class ExtensionIslandRuntime
     /// </summary>
     internal static bool EnsureReady(int land)
     {
-        if (!MountIslandSplitPolicy.IsExtensionLand(land)) return false;
         EvaluateLand(land, out _, out MountIslandTravelOutcome travel, out string diagnostic);
         if (!MountIslandAvailabilityPolicy.IsTravelAllowed(travel))
         {
@@ -583,9 +587,8 @@ internal static class ExtensionIslandRuntime
     internal static bool TryHandleConfigRequest(BiomeHolder holder, int configIndex, out LevelConfig result)
     {
         result = null;
-        if (!MountIslandSplitPolicy.IsExtensionLand(configIndex)) return false;
         if (!IsCurrentHolder(holder)) return false;      // exact holder 实例门：错误 holder 不改原
-        if (holder.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return false;   // 其他 world 透传
+        if (!IsExtensionLand(holder.BiomeIndex, configIndex)) return false;
         if (!TryScope(out CampaignSaveData campaign)) return false;            // 联机/挑战/无 owner：透传
         if (campaign.CurrentLand != configIndex) return false;                 // 非当前 campaign 该岛：透传
         if (!ProgressionGuardReady())
@@ -681,12 +684,13 @@ internal static class ExtensionIslandRuntime
     {
         try
         {
-            if (campaign == null || !MountIslandSplitPolicy.IsExtensionLand(land)) return true;   // 只服务扩展岛
+            if (campaign == null || !IsExtensionLand(campaign.BiomeIndex, land)) return true;   // 只服务扩展岛
             if (!TryScope(out CampaignSaveData scoped) || PointerOf(scoped) != PointerOf(campaign))
             {
                 LogOnce("container-scope", "landData container gate: campaign/owner not proven");
                 return false;
             }
+            int capacity = MountIslandSplitPolicy.GetRequiredFileCapacity(campaign.BiomeIndex);
             if (campaign.CurrentLand != land) return false;
             Managers managers = Managers.Inst;
             if (managers == null || managers.game == null || managers.game.currentLand != land) return false;
@@ -703,19 +707,19 @@ internal static class ExtensionIslandRuntime
             }
 #endif
             Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData> landData = reign.landData;
-            if (landData != null && landData.Count >= RequiredFileCapacity) return true;
+            if (landData != null && landData.Count >= capacity) return true;
 
             if (landData != null)
             {
-                while (landData.Count < RequiredFileCapacity)
+                while (landData.Count < capacity)
                     MountIslandLandMapList.Add(landData, new CampaignSaveData.LandMapData());
                 Log("landData container padded in place to " + landData.Count + " slots for land " + land);
             }
             else
             {
                 var fresh = new Il2CppSystem.Collections.Generic.List<CampaignSaveData.LandMapData>(
-                    RequiredFileCapacity);
-                for (int i = 0; i < RequiredFileCapacity; i++)
+                    capacity);
+                for (int i = 0; i < capacity; i++)
                     MountIslandLandMapList.Add(fresh, new CampaignSaveData.LandMapData());
                 if (PointerOf(scoped) != PointerOf(campaign) || campaign.CurrentLand != land
                     || SafeReign(campaign) != reignIndex)
@@ -725,7 +729,7 @@ internal static class ExtensionIslandRuntime
                 }
                 reign.landData = fresh;
                 campaign.currentReign = reign;   // 值类型包装：必须整体写回当前 campaign
-                Log("landData container created with " + RequiredFileCapacity
+                Log("landData container created with " + capacity
                     + " default slots for land " + land);
             }
 
@@ -739,7 +743,7 @@ internal static class ExtensionIslandRuntime
 #else
             if (verified == null || verified.landData == null
 #endif
-                || verified.landData.Count < RequiredFileCapacity)
+                || verified.landData.Count < capacity)
             {
                 LogError("landData container gate: readback failed (slots="
 #if MONO
@@ -776,7 +780,7 @@ internal static class ExtensionIslandRuntime
         {
             if (!TryScope(out CampaignSaveData campaign)) return false;
             int land = campaign.CurrentLand;
-            if (!MountIslandSplitPolicy.IsExtensionLand(land)) return false;
+            if (!IsExtensionLand(campaign.BiomeIndex, land)) return false;
             Managers managers = Managers.Inst;
             return managers != null && managers.game != null && managers.game.currentLand == land;
         }
@@ -802,7 +806,16 @@ internal static class ExtensionIslandRuntime
     /// <summary>Game.SetCurrentLand 后置：任何换岛都清登记（新窗口在实例创建时重新登记）。</summary>
     internal static void OnCurrentLandChanged()
     {
-        try { ClearRestrictedCaves(); }
+        try
+        {
+            ClearRestrictedCaves();
+#if KTC_GAME_250 && !ANDROID
+            if (CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+                && TryScope(out CampaignSaveData campaign)
+                && IsExtensionLand(campaign.BiomeIndex, campaign.CurrentLand))
+                TryEnsureExtensionLandDataSlots(campaign, campaign.CurrentLand);
+#endif
+        }
         catch (Exception) { }
     }
 
@@ -976,9 +989,9 @@ internal static class ExtensionIslandRuntime
     {
         try
         {
-            if (!TryScope(out _)) return false;
+            if (!TryScope(out CampaignSaveData campaign)) return false;
             int current = game != null ? game.currentLand : -1;
-            bool extension = MountIslandSplitPolicy.IsExtensionLand(current);
+            bool extension = IsExtensionLand(campaign.BiomeIndex, current);
             if (extension) LogOnce("defeat-blocked-" + current, "Game.DefeatGreed blocked on extension land " + current);
             return extension;
         }
@@ -1039,7 +1052,9 @@ internal static class ExtensionIslandRuntime
             if (global.InChallenge) return false;
             if (NetworkBigBoss.IsOnline) return false;
             BiomeHolder biome = BiomeHolder.Inst;
-            if (biome == null || biome.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return false;
+            if (biome == null || !MountIslandSplitPolicy.IsSupportedExtensionBiome(biome.BiomeIndex)) return false;
+            if (biome.BiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex && owner.BiomeIndex != biome.BiomeIndex)
+                return false;
             campaign = owner;
             return true;
         }
@@ -1055,23 +1070,27 @@ internal static class ExtensionIslandRuntime
     private static bool TryEnsureConfig(CampaignSaveData campaign, BiomeHolder holder, int land, out LevelConfig config)
     {
         config = null;
+        int biomeIndex = holder?.BiomeIndex ?? -1;
+        if (!IsExtensionLand(biomeIndex, land)) return false;
         try
         {
-            if (!MountIslandSplitPolicy.IsExtensionLand(land)) return false;
             BiomeData biomeData = holder != null ? holder.curBiomeData : null;
             if (biomeData == null) return false;
             Il2CppReferenceArray<LevelConfig> configs = biomeData.levelConfigs;
             if (configs == null || configs.Length <= 1) return false;
-            if (!TryFindTemplateIndex(configs, out int templateIndex))
+            bool egypt = biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex;
+            bool found = egypt ? TryFindEgyptTemplateIndex(configs, out int templateIndex)
+                : TryFindTemplateIndex(configs, out templateIndex);
+            if (!found)
             {
-                LogOnce("template-missing-" + land, "normal Greek template config not found in levelConfigs (land "
+                LogOnce("template-missing-" + land, "normal extension template config not found in levelConfigs (land "
                     + land + ")");
                 return false;
             }
             LevelConfig template = configs[templateIndex];
             if (template == null) return false;
 
-            int slotIndex = ConfigSlotIndex(land);
+            int slotIndex = ConfigSlotIndex(biomeIndex, land);
             ulong biomePointer = PointerOf(biomeData);
             ulong templatePointer = PointerOf(template);
             ulong campaignPointer = PointerOf(campaign);
@@ -1085,10 +1104,10 @@ internal static class ExtensionIslandRuntime
                 return true;
             }
 
-            LevelConfig built = BuildPrivateConfig(template, land);
+            LevelConfig built = BuildPrivateConfig(template, biomeIndex, land);
             if (built == null)
             {
-                ClearConfigCache(land);
+                ClearConfigCache(biomeIndex, land);
                 return false;
             }
             slot.Config = built;
@@ -1102,7 +1121,7 @@ internal static class ExtensionIslandRuntime
         catch (Exception e)
         {
             LogError("private config ensure failed (land " + land + "): " + e.GetType().Name + " " + e.Message);
-            ClearConfigCache(land);
+            ClearConfigCache(biomeIndex, land);
             return false;
         }
     }
@@ -1142,14 +1161,44 @@ internal static class ExtensionIslandRuntime
         return false;
     }
 
+    private static bool TryFindEgyptTemplateIndex(Il2CppReferenceArray<LevelConfig> configs, out int index)
+    {
+        index = -1;
+        int sphinx = -1;
+        for (int i = 0; i < configs.Length; i++)
+        {
+            LevelConfig candidate = configs[i];
+            if (candidate == null) continue;
+            string name = candidate.name;
+            if (name == "Egypt_Land_Bata_IslandB")
+            {
+                index = i;
+                return true;
+            }
+            if (name == "Egypt_Land_Sphinx_IslandD") sphinx = i;
+            if (index < 0 && name != null && name.StartsWith("Egypt_", StringComparison.OrdinalIgnoreCase)
+                && name.IndexOf("Set_IslandG", StringComparison.OrdinalIgnoreCase) < 0
+                && candidate.GetCount(LevelBlockGroup.StartingAreaTight).max > 0
+                && candidate.GetCount(LevelBlockGroup.BeachLeft).max > 0
+                && candidate.GetCount(LevelBlockGroup.BeachRight).max > 0)
+                index = i;
+        }
+        if (sphinx >= 0) index = sphinx;
+        return index >= 0;
+    }
+
     /// <summary>
     /// 创建私有 config（每扩展岛一份）：<c>Object.Instantiate</c> 复制模板字段后逐项落实合同并读回验证。
     /// 不复用/不修改共享模板；返回 null 即失败（调用方 fail-closed）。同一 Artemis 模板 deep clone、
     /// minWidth=500、groupCounts 合同与 8 道门配额逐岛一致（不改模板、不为 B 走半宽特例）。
     /// </summary>
     internal static LevelConfig BuildPrivateConfig(LevelConfig template, int land)
+        => BuildPrivateConfig(template, MountIslandSplitPolicy.GreeceBiomeIndex, land);
+
+    private static LevelConfig BuildPrivateConfig(LevelConfig template, int biomeIndex, int land)
     {
-        if (!MountIslandSplitPolicy.IsExtensionLand(land)) return null;
+        if (!IsExtensionLand(biomeIndex, land)) return null;
+        bool egypt = biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex;
         LevelConfig clone = UnityEngine.Object.Instantiate(template);
         if (clone == null)
         {
@@ -1157,25 +1206,31 @@ internal static class ExtensionIslandRuntime
             return null;
         }
 
-        clone.name = PrivateConfigName(land);
-        clone.minLevelWidth = 500;
+        clone.name = (egypt ? "Egypt" : "Greece") + "_Land_Extension_L" + land;
+        clone.minLevelWidth = egypt ? 400 : 500;
+        if (egypt)
+        {
+            clone.freeBoatParts = 0;
+            clone.incomeMultiplier = 1f;
+            clone.riverless = false;
+        }
         clone.questType = QuestType.None;
         clone.islandMonumentID = -1;
         clone.sharedBlocksConfigs = new Il2CppReferenceArray<SharedBlocksConfig>(0);
-        clone.caveless = true;
+        clone.caveless = !egypt || template.caveless;
         clone.twoCliffs = false;
         clone.randomizeCliffSide = false;
-        clone.groupCounts = BuildGroupCountList(template.groupCounts);
+        clone.groupCounts = BuildGroupCountList(template.groupCounts, egypt);
         clone._counts = null;   // 清掉可能随 Instantiate 复制来的缓存：GetCount 首次按新 groupCounts 重建
 
-        if (!ValidatePrivateConfig(clone)) return null;
+        if (!ValidatePrivateConfig(clone, egypt)) return null;
         Log("private config ready: name=" + clone.name + " minWidth=" + clone.minLevelWidth
             + " questType=" + clone.questType + " groups=" + (clone.groupCounts != null ? clone.groupCounts.Count : 0));
         return clone;
     }
 
     private static Il2CppSystem.Collections.Generic.List<LevelGroupCount> BuildGroupCountList(
-        Il2CppSystem.Collections.Generic.List<LevelGroupCount> template)
+        Il2CppSystem.Collections.Generic.List<LevelGroupCount> template, bool egypt)
     {
         var planned = new List<ExtensionIslandPlan.GroupCount>(template != null ? template.Count : 0);
         if (template != null)
@@ -1188,7 +1243,8 @@ internal static class ExtensionIslandRuntime
             }
         }
 
-        List<ExtensionIslandPlan.GroupCount> final = ExtensionIslandPlan.PlanGroupCounts(planned);
+        List<ExtensionIslandPlan.GroupCount> final = egypt
+            ? ExtensionIslandPlan.PlanEgyptGroupCounts(planned) : ExtensionIslandPlan.PlanGroupCounts(planned);
         var result = new Il2CppSystem.Collections.Generic.List<LevelGroupCount>(final.Count);
         for (int i = 0; i < final.Count; i++)
         {
@@ -1201,11 +1257,11 @@ internal static class ExtensionIslandRuntime
     }
 
     /// <summary>合同读回验证：身份字段 + 8 道门配额 + 洞内终段/白名单修正都按计划生效。</summary>
-    private static bool ValidatePrivateConfig(LevelConfig clone)
+    private static bool ValidatePrivateConfig(LevelConfig clone, bool egypt)
     {
         if (clone.questType != QuestType.None) { LogError("private config questType != None"); return false; }
         if (clone.islandMonumentID != -1) { LogError("private config islandMonumentID != -1"); return false; }
-        if (clone.minLevelWidth != 500) { LogError("private config minLevelWidth != 500"); return false; }
+        if (clone.minLevelWidth != (egypt ? 400 : 500)) { LogError("private config minLevelWidth mismatch"); return false; }
         if (clone.sharedBlocksConfigs != null && clone.sharedBlocksConfigs.Length != 0)
         {
             LogError("private config sharedBlocksConfigs not empty");
@@ -1218,14 +1274,17 @@ internal static class ExtensionIslandRuntime
         }
         if (!VerifyCount(clone, LevelBlockGroup.Portal, 6, 6)) return false;
         if (!VerifyCount(clone, LevelBlockGroup.BeachLeft, 1, 1)) return false;
-        if (!VerifyCount(clone, LevelBlockGroup.BeachRight, 0, 0)) return false;
+        if (!VerifyCount(clone, LevelBlockGroup.BeachRight, egypt ? 1 : 0, egypt ? 1 : 0)) return false;
         if (!VerifyCount(clone, LevelBlockGroup.CliffLeft, 0, 0)) return false;
-        if (!VerifyCount(clone, LevelBlockGroup.CliffRight, 1, 1)) return false;
+        if (!VerifyCount(clone, LevelBlockGroup.CliffRight, egypt ? 0 : 1, egypt ? 0 : 1)) return false;
         if (!VerifyCount(clone, LevelBlockGroup.EndLeft, 1, 1)) return false;
         if (!VerifyCount(clone, LevelBlockGroup.EndRight, 1, 1)) return false;
-        if (!VerifyCount(clone, LevelBlockGroup.Cliff, 1, 1)) return false;
+        if (!VerifyCount(clone, LevelBlockGroup.Cliff, egypt ? 0 : 1, egypt ? 0 : 1)) return false;
         if (!VerifyCount(clone, LevelBlockGroup.Beach, 1, 1)) return false;
         if (!VerifyCount(clone, LevelBlockGroup.CaveSection, 0, 0)) return false;
+#if KTC_GAME_250 && !ANDROID
+        if (egypt && !VerifyCount(clone, LevelBlockGroup.BeachNoLighthouse, 1, 1)) return false;
+#endif
         return true;
     }
 
@@ -1246,9 +1305,9 @@ internal static class ExtensionIslandRuntime
         }
     }
 
-    private static void ClearConfigCache(int land)
+    private static void ClearConfigCache(int biomeIndex, int land)
     {
-        int slotIndex = ConfigSlotIndex(land);
+        int slotIndex = ConfigSlotIndex(biomeIndex, land);
         ConfigSlots[slotIndex].Config = null;
         ConfigSlots[slotIndex].BiomePointer = 0UL;
         ConfigSlots[slotIndex].TemplatePointer = 0UL;

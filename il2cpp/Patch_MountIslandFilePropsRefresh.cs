@@ -41,7 +41,7 @@ internal enum MountIslandRefreshResult
 /// </summary>
 internal sealed class MountIslandFilePropsRefresh
 {
-    /// <summary>0..13 共 14 槽；直接引用真实 pure policy（不重复硬编码）。</summary>
+    /// <summary>全局文件表使用希腊所需的 15 槽，也覆盖埃及的 10 槽。</summary>
     internal const int RequiredCapacity = MountIslandSplitPolicy.RequiredFileCapacity;
 
     /// <summary>一次 refresh 的身份与执行证据（Harmony __state 承载）。</summary>

@@ -34,7 +34,7 @@ internal static partial class MountIslandGemRewards
     private static readonly HashSet<MountIslandGemOwner> Attempted = new();
     private static readonly HashSet<MountIslandGemOwner> Inspected = new();
     private static readonly Dictionary<(string Guid, int Land), Batch> Batches = new();
-    private static readonly HashSet<(string Guid, int Land)> EconomicEffects = new();
+    private static readonly HashSet<(string Guid, int Land, int BiomeIndex)> EconomicEffects = new();
     private static readonly Dictionary<IntPtr, Spill> Spills = new();
     private static readonly HashSet<string> Diagnostics = new(StringComparer.Ordinal);
     private static SaveScope _scope;
@@ -142,7 +142,7 @@ internal static partial class MountIslandGemRewards
                 if (prefs?.contents != null && (_state != null || prefs.contents.ContainsKey(MountIslandGemRewardState.Key)) && Bind())
                 {
                     ObserveCatalog();
-                    if (SourceMatches() && TryOwner(false, out var owner) && _state.StagedIssued(owner.Guid, owner.Land)) ObserveRestored(owner);
+                    if (SourceMatches() && TryOwner(false, out var owner) && _state.StagedIssued(owner.BiomeIndex, owner.Guid, owner.Land)) ObserveRestored(owner);
                 }
             }
         }
@@ -221,10 +221,10 @@ internal static partial class MountIslandGemRewards
         {
             if (!Bind() || !SourceMatches()) { _tickPending = false; return; }
             if (!TryScene(out var scene) || _scene.Value != scene) { _tickPending = false; return; }
-            if (!MountIslandGemRewardState.TryPlan(scene.Land, out _, out _)) { _tickPending = false; return; }
+            if (!MountIslandGemRewardState.TryPlan(ExtensionIslandRuntime.CurrentBiomeIndex, scene.Land, out _, out _)) { _tickPending = false; return; }
             if (!TryOwner(false, out var owner)) return;
-            if (_state.StagedIssued(owner.Guid, owner.Land)) { ObserveRestored(owner); _tickPending = false; return; }
-            if (!_state.CanIssue(owner.Guid, owner.Land)) { _tickPending = false; return; }
+            if (_state.StagedIssued(owner.BiomeIndex, owner.Guid, owner.Land)) { ObserveRestored(owner); _tickPending = false; return; }
+            if (!_state.CanIssue(owner.BiomeIndex, owner.Guid, owner.Land)) { _tickPending = false; return; }
 #if IL2CPP
             var managers = Il2CppFastRead.ManagersInst();
 #else
@@ -307,18 +307,18 @@ internal static partial class MountIslandGemRewards
         var game = managers?.game; var world = managers?.world; var level = managers?.level; var layer = world?.gameLayer;
 #if IL2CPP
         var biome = Il2CppFastRead.BiomeHolderInst();
+        int biomeIndex = Il2CppFastRead.IsLive(biome) ? biome.BiomeIndex : -1;
+#else
+        int biomeIndex = ExtensionIslandRuntime.CurrentBiomeIndex;
 #endif
         if (global == null || global.Pointer != _global || global.prefs == null || global.prefs.Pointer != _prefs
             || campaign == null
             || global.InChallenge || global.currentChallenge != 0 || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth
-#if IL2CPP
-            || !Il2CppFastRead.IsLive(biome) || biome.BiomeIndex != BiomeHolder.GreeceBiomeIndex
-#else
-            || BiomeHolder.Inst == null || BiomeHolder.Inst.BiomeIndex != BiomeHolder.GreeceBiomeIndex
-#endif
+            || !MountIslandSplitPolicy.IsSupportedExtensionBiome(biomeIndex)
+            || (biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex && campaign.BiomeIndex != biomeIndex)
             || game == null || world == null || level == null || layer == null || level.GroundCollider == null
             || World.GroundCollider == null || level.GroundCollider.Pointer != World.GroundCollider.Pointer
-            || !MountIslandGemRewardState.TryPlan(game.currentLand, out _, out _)
+            || !MountIslandGemRewardState.TryPlan(biomeIndex, game.currentLand, out _, out _)
 #if IL2CPP
             || (spawning && (game.state != Game.State.Playing || Il2CppFastRead.TimeScale() <= 0f || IslandSaveData.isSavingGame))) return false;
 #else
@@ -327,7 +327,7 @@ internal static partial class MountIslandGemRewards
         if (!TryReadDurableGuid(global, campaign, out string guid, out int slot)
             || slot != global.currentCampaign) return false;
         owner = new MountIslandGemOwner(global.Pointer, campaign.Pointer, game.Pointer, world.Pointer,
-            level.Pointer, layer.Pointer, slot, game.currentLand, guid);
+            level.Pointer, layer.Pointer, slot, game.currentLand, guid) { BiomeIndex = biomeIndex };
         return true;
     }
 
@@ -555,9 +555,9 @@ internal static partial class MountIslandGemRewards
             if (_state == null || !_state.Ready || !SourceMatches() || !TryOwner(false, out var owner) || campaign != owner.Slot || challenge != 0) return scope;
             int effectiveLand = land >= 0 ? land : CampaignSaveData.current.CurrentLand;
             if (effectiveLand != owner.Land) return scope;
-            if (_state.StagedIssued(owner.Guid, owner.Land)) ObserveRestored(owner);
+            if (_state.StagedIssued(owner.BiomeIndex, owner.Guid, owner.Land)) ObserveRestored(owner);
             if (RestorationFaults.ContainsKey((owner.Guid, owner.Land))) return scope;
-            if ((!_state.LiveMatches(owner) && !_state.StagedIssued(owner.Guid, owner.Land))
+            if ((!_state.LiveMatches(owner) && !_state.StagedIssued(owner.BiomeIndex, owner.Guid, owner.Land))
                 || !Batches.TryGetValue((owner.Guid, owner.Land), out var batch) || batch.Owner != owner) return scope;
             if (batch.SceneEpoch != _sceneEpoch) { CaptureFaults.Add((owner.Guid, owner.Land)); return scope; }
             if (!TryReadRawIsland(effectiveLand, out var island))
@@ -630,7 +630,8 @@ internal static partial class MountIslandGemRewards
         RestorationFaults.Remove(key);
         UncapturedSpills.Remove(key);
         Batches.Remove(key);
-        if (!_state.StagedIssued(campaign.Guid, land)) EconomicEffects.Remove(key);
+        int biomeIndex = global.campaigns[slot]?.BiomeIndex ?? -1;
+        if (!_state.StagedIssued(biomeIndex, campaign.Guid, land)) EconomicEffects.Remove((campaign.Guid, land, biomeIndex));
         PoppedRows.Clear();
         PublishWriter();
     }
@@ -791,7 +792,7 @@ internal static partial class MountIslandGemRewards
     {
         if (_state == null || global == null || global.Pointer != _global) return true;
         if (_spillUnsafe || _captureUnknown || CaptureFaults.Count != 0 || RestorationFaults.Count != 0 || UncapturedSpills.Count != 0) return false;
-        foreach (var key in EconomicEffects) if (!_state.StagedIssued(key.Guid, key.Land)) return false;
+        foreach (var key in EconomicEffects) if (!_state.StagedIssued(key.BiomeIndex, key.Guid, key.Land)) return false;
         return true;
     }
 
@@ -828,7 +829,7 @@ internal static partial class MountIslandGemRewards
             var persistent = chest.GetComponent<Persistent>();
             if (!owned || persistent == null || persistent.path != PrefabPath || !chest.isFixedAmount || chest.currencyType != CurrencyType.Gems
                 || !chest.transform.IsChildOf(Managers.Inst.world.gameLayer)
-                || (!_state.LiveMatches(owner) && !_state.StagedIssued(owner.Guid, owner.Land))) return null;
+                || (!_state.LiveMatches(owner) && !_state.StagedIssued(owner.BiomeIndex, owner.Guid, owner.Land))) return null;
             if (!Spills.TryGetValue(iterator.Pointer, out var spill))
             {
                 if (Spills.Count >= 512) { _spillUnsafe = true; Note("iterator-bound"); return null; }
@@ -842,7 +843,7 @@ internal static partial class MountIslandGemRewards
 #else
             if (iterator.__1__state == 0)
 #endif
-            { EconomicEffects.Add((owner.Guid, owner.Land)); UncapturedSpills.Add((owner.Guid, owner.Land)); PublishWriter(); }
+            { EconomicEffects.Add((owner.Guid, owner.Land, owner.BiomeIndex)); UncapturedSpills.Add((owner.Guid, owner.Land)); PublishWriter(); }
 #if MONO
             return new SpillCall { Spill = spill, Initial = MonoStateMachineHelper.GetField<int>(iterator, "<>1__state") };
 #else

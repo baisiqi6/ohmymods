@@ -23,6 +23,26 @@ internal static partial class Program
             Equal(4, count); Equal(7, amount); Equal(28, count * amount);
             Equal(false, MountIslandGemRewardState.TryPlan(12, out count, out amount));
         });
+        Test("Egypt uses bits 1/2/4 only for Egypt 7/8/9", () =>
+        {
+            var state = Empty();
+            for (int land = 7; land <= 9; land++)
+            {
+                Equal(false, MountIslandGemRewardState.TryPlan(5, land, out _, out _));
+                Equal(true, MountIslandGemRewardState.TryPlan(6, land, out int count, out int amount));
+                Equal(28, count * amount);
+                var owner = Owner(B, land) with { BiomeIndex = 6 };
+                Equal(true, state.RecordLive(owner));
+                var capture = state.BeginCapture(owner, (IntPtr)50);
+                state.Marker(capture, (IntPtr)50);
+                Equal(true, state.EndCapture(capture, owner, true, true));
+                var reloaded = new MountIslandGemRewardState(state.SerializeStaged());
+                Equal(Saved(B, (1 << (land - 6)) - 1), reloaded.SerializeStaged());
+                Equal(false, reloaded.CanIssue(6, B, land));
+                Equal(true, reloaded.CanIssue(5, A, 11));
+                Equal(false, reloaded.StagedIssued(5, B, land));
+            }
+        });
         Test("campaign and island issuance independent", () => {
             var s=Empty(); Equal(true,s.RecordLive(Owner())); Equal(false,s.CanIssue(A,11));
             Equal(true,s.CanIssue(A,13)); Equal(true,s.CanIssue(B,11)); Equal(false,s.RecordLive(Owner()));

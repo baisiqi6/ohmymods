@@ -86,15 +86,21 @@ internal static class MountIslandAvailabilityPolicy
     internal static MountIslandAvailabilityOutcome Decide(
         int land, bool scopeProven, bool current, bool visitedKnown, bool visited,
         bool generatedEvidenceKnown, bool generatedHistory, bool featureEnabled, bool hasEligibleNewTarget)
+        => Decide(MountIslandSplitPolicy.GreeceBiomeIndex, land, scopeProven, current,
+            visitedKnown, visited, generatedEvidenceKnown, generatedHistory, featureEnabled, hasEligibleNewTarget);
+
+    internal static MountIslandAvailabilityOutcome Decide(
+        int biomeIndex, int land, bool scopeProven, bool current, bool visitedKnown, bool visited,
+        bool generatedEvidenceKnown, bool generatedHistory, bool featureEnabled, bool hasEligibleNewTarget)
     {
-        if (!MountIslandSplitPolicy.IsExtensionLand(land)) return MountIslandAvailabilityOutcome.NotExtensionLand;
+        if (!MountIslandSplitPolicy.IsExtensionLand(biomeIndex, land)) return MountIslandAvailabilityOutcome.NotExtensionLand;
         if (!scopeProven) return MountIslandAvailabilityOutcome.ScopeUnproven;
         if (current) return MountIslandAvailabilityOutcome.CurrentRecovery;          // 正证恢复优先
         if (!visitedKnown) return MountIslandAvailabilityOutcome.UnknownEvidence;    // 未知不得经 feature 放行
         if (visited) return MountIslandAvailabilityOutcome.VisitedRecovery;
         if (!generatedEvidenceKnown) return MountIslandAvailabilityOutcome.UnknownEvidence;
         if (generatedHistory) return MountIslandAvailabilityOutcome.ExistingRecovery;
-        if (featureEnabled && hasEligibleNewTarget) return MountIslandAvailabilityOutcome.FirstTimeEligible;
+        if (featureEnabled && (hasEligibleNewTarget || biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex)) return MountIslandAvailabilityOutcome.FirstTimeEligible;
         return MountIslandAvailabilityOutcome.NoEligibleRemaining;
     }
 
@@ -106,8 +112,15 @@ internal static class MountIslandAvailabilityPolicy
         int land, bool scopeProven, bool current, bool visitedKnown, bool visited,
         bool generatedEvidenceKnown, bool generatedHistory, bool slotPresent,
         bool featureEnabled, bool hasEligibleNewTarget)
+        => DecideTravel(MountIslandSplitPolicy.GreeceBiomeIndex, land, scopeProven, current,
+            visitedKnown, visited, generatedEvidenceKnown, generatedHistory, slotPresent, featureEnabled, hasEligibleNewTarget);
+
+    internal static MountIslandTravelOutcome DecideTravel(
+        int biomeIndex, int land, bool scopeProven, bool current, bool visitedKnown, bool visited,
+        bool generatedEvidenceKnown, bool generatedHistory, bool slotPresent,
+        bool featureEnabled, bool hasEligibleNewTarget)
     {
-        if (!MountIslandSplitPolicy.IsExtensionLand(land)) return MountIslandTravelOutcome.NotExtensionLand;
+        if (!MountIslandSplitPolicy.IsExtensionLand(biomeIndex, land)) return MountIslandTravelOutcome.NotExtensionLand;
         if (!scopeProven) return MountIslandTravelOutcome.ScopeUnproven;
         if (!visitedKnown || !generatedEvidenceKnown) return MountIslandTravelOutcome.UnknownEvidence;
         if (current)
@@ -128,7 +141,7 @@ internal static class MountIslandAvailabilityPolicy
                 ? MountIslandTravelOutcome.ExistingRebuildable
                 : MountIslandTravelOutcome.RecoveryDataMissing;
         }
-        if (featureEnabled && hasEligibleNewTarget) return MountIslandTravelOutcome.FirstTimeEligible;
+        if (featureEnabled && (hasEligibleNewTarget || biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex)) return MountIslandTravelOutcome.FirstTimeEligible;
         return MountIslandTravelOutcome.NoEligibleRemaining;
     }
 

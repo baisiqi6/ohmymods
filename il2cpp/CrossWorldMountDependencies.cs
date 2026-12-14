@@ -78,6 +78,7 @@ internal static class CrossWorldMountDependencies
     private static bool _allSteedsReady;
     private static ulong _poolManagerPointer;
     private static bool _allPoolsReady;
+    private static int _poolBiomeIndex = -1;
     private static Il2CppArrayBase<BiomeObjectPools> _poolCollections;
     /// <summary>登记/补池重入门（单线程、同步作用域）：作用域内的原生回读不再启动第二份登记/补池。</summary>
     private static bool _inDependencyScope;
@@ -238,7 +239,8 @@ internal static class CrossWorldMountDependencies
         try
         {
             Managers managers = Managers.Inst;
-            return managers != null && managers.pools != null && PointerOf(managers.pools) == _poolManagerPointer;
+            return managers != null && managers.pools != null && PointerOf(managers.pools) == _poolManagerPointer
+                && _poolBiomeIndex == ExtensionIslandRuntime.CurrentBiomeIndex;
         }
         catch (Exception)
         {
@@ -271,7 +273,7 @@ internal static class CrossWorldMountDependencies
         _inDependencyScope = true;
         try
         {
-            if (!GreeceContext(out BiomeSpecificAssets assets)) return;
+            if (!MountWorldContext(out BiomeSpecificAssets assets)) return;
             ulong pointer = PointerOf(assets);
             bool instanceChanged = !_verified || pointer != _verifiedAssetsPointer;
             if (!instanceChanged && _allSteedsReady && !force) return;
@@ -282,10 +284,16 @@ internal static class CrossWorldMountDependencies
 
             int now = Environment.TickCount;
             int changed = 0;
+            int biomeIndex = ExtensionIslandRuntime.CurrentBiomeIndex;
             bool allReady = true;
             for (int i = 0; i < _steedStates.Length; i++)
             {
                 SteedState state = _steedStates[i];
+                if (!CrossWorldMountPolicy.IsDefinitionAvailableInBiome(biomeIndex, state.Definition))
+                {
+                    state.Ready = false;
+                    continue;
+                }
                 if (force || instanceChanged) state.OptionalUnavailable = false;
                 if (state.OptionalUnavailable) continue;
                 if (state.VariantOverride)
@@ -550,10 +558,11 @@ internal static class CrossWorldMountDependencies
             if (assets == null || !VariantTypes.Contains(requestedType)) return nativeResult;
             SteedState state = FindVariantState(requestedType);
             if (state == null || !state.Ready || state.Instance == null) return nativeResult;
-            if (!GreekOfflineAssets(assets)) return nativeResult;
+            if (!OfflineMountAssets(assets)) return nativeResult;
             if (!GrantedInCurrentCampaign(state)) return nativeResult;
 
             Steed resolved = state.Instance;
+            if (ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex) return resolved;
             try
             {
                 // 与原生 getter 语义一致：覆盖值也过一遍当前 biome/挑战替换。Greek/MtOlympus
@@ -591,7 +600,7 @@ internal static class CrossWorldMountDependencies
             if (state == null || state.Definition == null || !state.Ready || state.Instance == null) return requested;
             if (SamePrefab(requested, state.Instance)) return requested;
             if (!SpawnBelongsToFacility(spawn, state.Definition.FacilityName)) return requested;
-            if (!GreekOfflineAssets(null)) return requested;
+            if (!OfflineMountAssets(null)) return requested;
             if (!GrantedInCurrentCampaign(state)) return requested;
             return state.Instance;
         }
@@ -744,13 +753,13 @@ internal static class CrossWorldMountDependencies
     /// <c>CampaignSaveData.current</c> 同一实例——菜单/无选中时原生 current 会回退 GetCampaign(0)，
     /// 此时必须保留 native。缺失/不一致/异常一律 fail-closed。
     /// </summary>
-    private static bool GreekOfflineAssets(BiomeSpecificAssets expected)
+    private static bool OfflineMountAssets(BiomeSpecificAssets expected)
     {
         try
         {
             if (!ModConfig.Enabled.Value) return false;
             BiomeHolder holder = BiomeHolder.Inst;
-            if (holder == null || holder.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return false;
+            if (holder == null || !MountIslandSplitPolicy.IsSupportedExtensionBiome(holder.BiomeIndex)) return false;
             BiomeSpecificAssets current = holder.curBiomeAssets;
             if (current == null) return false;
             if (expected != null && PointerOf(current) != PointerOf(expected)) return false;
@@ -762,6 +771,8 @@ internal static class CrossWorldMountDependencies
             if (global.InChallenge) return false;
             CampaignSaveData currentCampaign = CampaignSaveData.current;
             if (currentCampaign == null) return false;
+            if (holder.BiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex)
+                return ExtensionIslandRuntime.TryScope(out _);
             CampaignSaveData owner = global.GetCurrentCampaign();
             if (owner == null) return false;
             return PointerOf(owner) == PointerOf(currentCampaign);
@@ -785,6 +796,10 @@ internal static class CrossWorldMountDependencies
             if (definition == null) return false;
             CampaignSaveData campaign = CampaignSaveData.current;
             if (campaign == null) return false;
+            int biomeIndex = campaign.BiomeIndex;
+            int markerLand = MountIslandSplitPolicy.GetTargetLand(biomeIndex, definition.Id);
+            bool egypt = biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex;
+            if (egypt && markerLand < 0) return false;
             CampaignSaveData.ReignInfo reign = campaign.currentReign;
 #if !MONO
             if (reign == null) return false;
@@ -795,6 +810,7 @@ internal static class CrossWorldMountDependencies
             {
                 for (int i = 0; i < landData.Count; i++)
                 {
+                    if (egypt && i != markerLand) continue;
                     CampaignSaveData.LandMapData entry = landData[i];
 #if !MONO
                     if (entry == null) continue;
@@ -854,7 +870,9 @@ internal static class CrossWorldMountDependencies
         string key = definition.Id;
         if (_receiptGranted.Contains(key)) return true;
 
-        int land = CurrentLand(campaign);
+        int land = campaign.BiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+            ? MountIslandSplitPolicy.GetTargetLand(campaign.BiomeIndex, definition.Id)
+            : CurrentLand(campaign);
         if (land < 0) return false;   // land 未知：fail-closed，不沿用也不写入旧阴性
         string negativeKey = key + "@" + land;
         int now = Environment.TickCount;
@@ -891,7 +909,7 @@ internal static class CrossWorldMountDependencies
         _inDependencyScope = true;
         try
         {
-            if (!GreeceContext(out BiomeSpecificAssets assets)) return;
+            if (!MountWorldContext(out BiomeSpecificAssets assets)) return;
             Managers managers = Managers.Inst;
             PoolManager poolManager = managers != null ? managers.pools : null;
             if (poolManager == null)
@@ -902,10 +920,12 @@ internal static class CrossWorldMountDependencies
 
             EnsureStates();
             ulong managerPointer = PointerOf(poolManager);
-            bool managerChanged = managerPointer != _poolManagerPointer;
+            int biomeIndex = ExtensionIslandRuntime.CurrentBiomeIndex;
+            bool managerChanged = managerPointer != _poolManagerPointer || biomeIndex != _poolBiomeIndex;
             if (managerChanged)
             {
                 _poolManagerPointer = managerPointer;
+                _poolBiomeIndex = biomeIndex;
                 InvalidatePoolLookupState();
             }
             if (!managerChanged && _allPoolsReady && !force) return;
@@ -917,6 +937,7 @@ internal static class CrossWorldMountDependencies
             {
                 CrossWorldMountDefinition definition = CrossWorldMountCatalog.Definitions[i];
                 PoolState state = _poolStates[i];
+                if (!CrossWorldMountPolicy.IsDefinitionAvailableInBiome(biomeIndex, definition)) continue;
                 if (!IsPoolDefinition(definition))
                 {
                     state.Ready = true;
@@ -1235,14 +1256,16 @@ internal static class CrossWorldMountDependencies
 
     // ------------------------------------------------------------------ infrastructure
 
-    private static bool GreeceContext(out BiomeSpecificAssets assets)
+    private static bool MountWorldContext(out BiomeSpecificAssets assets)
     {
         assets = null;
         try
         {
             if (!ModConfig.Enabled.Value) return false;
             BiomeHolder holder = BiomeHolder.Inst;
-            if (holder == null || holder.BiomeIndex != BiomeHolder.GreeceBiomeIndex) return false;
+            if (holder == null || !MountIslandSplitPolicy.IsSupportedExtensionBiome(holder.BiomeIndex)) return false;
+            if (holder.BiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+                && (NetworkBigBoss.IsOnline || GlobalSaveData.loaded?.InChallenge == true)) return false;
             assets = holder.curBiomeAssets;
             return assets != null;
         }

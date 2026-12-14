@@ -45,6 +45,35 @@ internal static class Program
         => MountIslandAvailabilityPolicy.DecideTravel(land, scopeProven, current, visitedKnown, visited,
             generatedKnown, generated, slotPresent, feature, hasEligible);
 
+    private static void EgyptExpansion()
+    {
+        const int egypt = MountIslandSplitPolicy.EgyptBiomeIndex;
+        for (int land = 7; land <= 9; land++)
+        {
+            Check(MountIslandAvailabilityPolicy.Decide(egypt, land, true, false, true, false,
+                true, false, true, false) == MountIslandAvailabilityOutcome.FirstTimeEligible, "Egypt visit " + land);
+            Check(MountIslandAvailabilityPolicy.DecideTravel(egypt, land, true, false, true, false,
+                true, false, false, true, false) == MountIslandTravelOutcome.FirstTimeEligible, "Egypt first sail " + land);
+            Check(MountIslandAvailabilityPolicy.DecideTravel(egypt, land, true, false, true, true,
+                true, true, true, false, false) == MountIslandTravelOutcome.VisitedRebuildable, "Egypt recover " + land);
+        }
+        var groups = ExtensionIslandPlan.PlanEgyptGroupCounts(new[]
+        {
+            new ExtensionIslandPlan.GroupCount(ExtensionIslandPlan.GroupPortal, 2, 4),
+            new ExtensionIslandPlan.GroupCount(ExtensionIslandPlan.GroupBeachRight, 0, 0),
+            new ExtensionIslandPlan.GroupCount(ExtensionIslandPlan.GroupBeachNoLighthouse, 0, 2),
+            new ExtensionIslandPlan.GroupCount(ExtensionIslandPlan.GroupCliffRight, 1, 1),
+            new ExtensionIslandPlan.GroupCount(ExtensionIslandPlan.GroupClearing, 2, 3),
+            new ExtensionIslandPlan.GroupCount(22, 1, 1) // SteedMeadow
+        });
+        Check(groups[0].Min == 6 && groups[0].Max == 6, "Egypt six portals");
+        Check(groups[1].Min == 1 && groups[1].Max == 1 && groups[2].Min == 1 && groups[2].Max == 1,
+            "Egypt paired shores and beach without lighthouse");
+        Check(groups[3].Min == 0 && groups[3].Max == 0 && groups[5].Min == 0 && groups[5].Max == 0,
+            "Egypt excludes template caves and steeds");
+        Check(groups[4].Min == 2 && groups[4].Max == 3, "Egypt clearing keeps source range");
+    }
+
     private static void OptionalEgyptAssets()
     {
         const int land = MountIslandSplitPolicy.TertiaryLand;
@@ -330,6 +359,7 @@ internal static class Program
         Check(Avail(feature: false, visited: false, generated: false) == MountIslandAvailabilityOutcome.NoEligibleRemaining,
             "availability: feature OFF without recovery -> closed");
         OptionalEgyptAssets();
+        EgyptExpansion();
 
         // ---------- G. B 资格（allBGranted / eventExpired） ----------
         var allGranted = new List<MountIslandNewGrantCandidate>();

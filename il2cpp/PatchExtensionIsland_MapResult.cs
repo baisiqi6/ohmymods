@@ -204,7 +204,7 @@ namespace KingdomEnhancedMod
                 if (!_layoutSupported || menu == null || hide == null
                     || registrationToken == null || campaign == IntPtr.Zero)
                     return false;
-                if (!MountIslandSplitPolicy.TryGetPhysicalIndex(ui, out int expectedPhysical)
+                if (!MountIslandSplitPolicy.TryGetPhysicalIndex(ExtensionIslandRuntime.CurrentBiomeIndex, ui, out int expectedPhysical)
                     || expectedPhysical != physical)
                     return false;
 
