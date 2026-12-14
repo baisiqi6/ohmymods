@@ -161,7 +161,10 @@ static class Harness
 
     public static void ResetStatics()
     {
+        BankAssistantHandoffVisuals.Clear();
         PixelFxPlayer.ResetForTests();
+        foreach (GameObject node in UnityEngine.Object.All.OfType<GameObject>()
+            .Where(node => node.name == "KEM_BankAssistantHandoffCoin")) UnityEngine.Object.Destroy(node);
         UnityEngine.Object.All.Clear();
         UnityEngine.Object.Destroyed.Clear();
         UnityEngine.Object.DestroyListener = null;
@@ -182,6 +185,7 @@ static class Harness
         Time.timeScale = 1f;
         Time.frameCount = 0;
         Managers.Inst = null;
+        Managers.COOP_ENABLED = false;
         BiomeHolder.Inst = new BiomeHolder();
         NetworkBigBoss.HasWorldAuth = true;
         NetworkBigBoss.IsOnline = false;
@@ -232,6 +236,7 @@ static class Harness
         SetStatic(AssistantsType, "_prefabsBiomeIndex", -1);
         SetStatic(AssistantsType, "_expectedActiveSlots", 0);
         ClearArrayStatic(AssistantsType, "Prefabs");
+        ClearArrayStatic(AssistantsType, "SlotVisualNames");
         ClearArrayStatic(AssistantsType, "Pools");
         ClearArrayStatic(AssistantsType, "OwnedPoolPointers");
         ClearArrayStatic(AssistantsType, "OwnedPrefabNames");
@@ -279,6 +284,7 @@ static class Harness
             SetField(state, "PatrolRight", false);
             SetField(state, "PatrolResumeAt", 0f);
             SetField(state, "RestockReserved", false);
+            SetField(state, "TaxReserved", false);
             SetField(state, "WaitDeadline", 0f);
             SetField(state, "RoundKind", BankAssistantCoinOriginKind.None);
             SetField(state, "PlayerRoundOwner", null);

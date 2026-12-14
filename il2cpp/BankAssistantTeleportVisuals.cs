@@ -70,6 +70,37 @@ internal static class BankAssistantTeleportVisuals
     };
     private static readonly HashSet<string> Warned = new();
 
+    internal static bool TryResolveResourceFile(string identityKey, out string resourceFile)
+    {
+        resourceFile = identityKey switch
+        {
+            "banker" => "fx_teleport_banker.png",
+            "banker_bamboo" => "fx_teleport_banker_bamboo.png",
+            "banker_deadlands" => "fx_teleport_banker_deadlands.png",
+            "banker_norselands" => "fx_teleport_banker_norselands.png",
+            "banker_greece" => "fx_teleport_banker_greece.png",
+            "banker_egypt" => "fx_teleport_banker_egypt.png",
+            "banker_eastern" => "fx_teleport_banker_eastern.png",
+            "banker_desert" => "fx_teleport_banker_desert.png",
+            "banker_royal" => "fx_teleport_banker_royal.png",
+            "banker_dwarf" => "fx_teleport_banker_dwarf.png",
+            _ => null
+        };
+        return resourceFile != null;
+    }
+
+    internal static string ExtractIdentityKey(string actorName)
+    {
+        const string prefix = "KEM_BankAssistant_", clone = "(Clone)";
+        if (actorName == null || !actorName.StartsWith(prefix, StringComparison.Ordinal)
+            || actorName.Length <= prefix.Length + 2 || actorName[prefix.Length] < '0'
+            || actorName[prefix.Length] > '8' || actorName[prefix.Length + 1] != '_') return null;
+        int end = actorName.EndsWith(clone, StringComparison.Ordinal)
+            ? actorName.Length - clone.Length : actorName.Length;
+        string key = actorName.Substring(prefix.Length + 2, end - prefix.Length - 2);
+        return TryResolveResourceFile(key, out _) ? key : null;
+    }
+
     /// <summary>移动/巡逻循环的只读等待谓词：仅隐藏等待相需要跳过位置推进。</summary>
     internal static bool IsWaiting(int index)
         => index >= 0 && index < Slots.Length && Slots[index].Phase == Phase.Waiting;
@@ -84,6 +115,10 @@ internal static class BankAssistantTeleportVisuals
     /// 返回是否进入隐藏等待窗口。
     /// </summary>
     internal static bool NotifyTeleport(int index, GameObject actor, Vector3 fromPosition, Vector3 toPosition)
+        => NotifyTeleport(index, actor, fromPosition, toPosition, null);
+
+    internal static bool NotifyTeleport(int index, GameObject actor, Vector3 fromPosition, Vector3 toPosition,
+        string identityKey)
     {
         if (index < 0 || index >= Slots.Length) return false;
         // 在线（含 host）：完全不新播 FX、不延迟，保持现网络行为。
@@ -117,12 +152,13 @@ internal static class BankAssistantTeleportVisuals
             CoinCourierTeleportStyle style = !PatchEconomy_BankAssistants.IsAtlasSlot(index)
                 ? CoinCourierTeleportStyle.Horizontal : CoinCourierTeleportStyle.Vertical;
             Color color = new Color(1f, 1f, 1f, 0.85f);
+            TryResolveResourceFile(identityKey ?? ExtractIdentityKey(actor.name), out string resourceFile);
             fromHandle = CoinCourierTeleportFx.Begin(fromPosition, color, FxScale, sortingLayerId, sortingOrder,
                 style, CoinCourierTeleportDirection.Departure,
-                RevealDelaySeconds, renderer, CoinCourierTeleportVariant.Assistant);
+                RevealDelaySeconds, renderer, CoinCourierTeleportVariant.Assistant, resourceFile);
             toHandle = CoinCourierTeleportFx.Begin(toPosition, color, FxScale, sortingLayerId, sortingOrder,
                 style, CoinCourierTeleportDirection.Arrival,
-                RevealDelaySeconds, renderer, CoinCourierTeleportVariant.Assistant);
+                RevealDelaySeconds, renderer, CoinCourierTeleportVariant.Assistant, resourceFile);
         }
         catch (Exception)
         {

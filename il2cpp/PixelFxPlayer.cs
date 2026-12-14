@@ -24,6 +24,7 @@
 // THE SOFTWARE.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 
@@ -103,6 +104,8 @@ internal static class PixelFxPlayer
             0.04f, 0.055f, 0.06f, 0.065f, 0.07f, 0.075f, 0.075f)
     };
 
+    private static readonly Dictionary<(PixelFxKind Fallback, string File), StripSpec> OptionalSpecs = new();
+
     private struct Slot
     {
         internal GameObject Root;
@@ -131,12 +134,19 @@ internal static class PixelFxPlayer
         bool flipX, int sortingLayerId, int sortingOrder, int layer, SpriteRenderer materialSource = null,
         float alpha = 1f, float scale = 1f, float anchorSeconds = 0f, int subTag = 0,
         int replaceOldestAtCount = 0, int skipFrame = int.MinValue)
+        => PlayOptionalStrip(kind, null, channel, position, flipX, sortingLayerId, sortingOrder, layer,
+            materialSource, alpha, scale, anchorSeconds, subTag, replaceOldestAtCount, skipFrame);
+
+    internal static PixelFxHandle PlayOptionalStrip(PixelFxKind fallbackKind, string resourceFile,
+        PixelFxChannel channel, Vector3 position, bool flipX, int sortingLayerId, int sortingOrder, int layer,
+        SpriteRenderer materialSource = null, float alpha = 1f, float scale = 1f, float anchorSeconds = 0f,
+        int subTag = 0, int replaceOldestAtCount = 0, int skipFrame = int.MinValue)
     {
         if (!float.IsFinite(position.x) || !float.IsFinite(position.y) || !float.IsFinite(position.z)
             || !(scale > 0f && float.IsFinite(scale))
             || !(anchorSeconds >= 0f && float.IsFinite(anchorSeconds))
             || _generation == long.MaxValue) return default;
-        StripSpec spec = Specs[(int)kind];
+        StripSpec spec = ResolveStrip(fallbackKind, resourceFile);
         float speedScale = anchorSeconds > 0f ? spec.AnchorSeconds / anchorSeconds : 1f;
         if (!float.IsFinite(speedScale) || !EnsureLoaded(spec)) return default;
 
@@ -283,15 +293,10 @@ internal static class PixelFxPlayer
 #endif
         _loggedRendererFailure = false;
 
-        foreach (StripSpec spec in Specs)
-        {
-            if (spec.Sprites != null)
-                foreach (Sprite sprite in spec.Sprites) Destroy(sprite);
-            Destroy(spec.Texture);
-            spec.Sprites = null;
-            spec.Texture = null;
-            spec.LoadAttempted = false;
-        }
+        foreach (var entry in OptionalSpecs)
+            if (entry.Value != Specs[(int)entry.Key.Fallback]) Unload(entry.Value);
+        OptionalSpecs.Clear();
+        foreach (StripSpec spec in Specs) Unload(spec);
     }
 
     internal static void ResetForTests()
@@ -433,12 +438,53 @@ internal static class PixelFxPlayer
     {
         if (spec.LoadAttempted) return spec.Sprites != null;
         spec.LoadAttempted = true;
+        return LoadStrip(ref spec, spec.Resource, null);
+    }
+
+    private static StripSpec ResolveStrip(PixelFxKind fallbackKind, string resourceFile)
+    {
+        StripSpec fallback = Specs[(int)fallbackKind];
+        if (string.IsNullOrEmpty(resourceFile)) return fallback;
+        var key = (fallbackKind, resourceFile);
+        if (OptionalSpecs.TryGetValue(key, out StripSpec spec)) return spec;
+
+        if (LoadStrip(ref spec, "KingdomEnhancedMod." + resourceFile, resourceFile))
+            spec.LoadAttempted = true;
+        else
+            spec = fallback;
+        OptionalSpecs.Add(key, spec);
+        return spec;
+    }
+
+    private static StripSpec CreateOptionalSpec(string file, int width, int height)
+    {
+        const int frameWidth = 44, stripHeight = 36;
+        if (height != stripHeight || width % frameWidth != 0) return null;
+        var pivot = new Vector2(22f / frameWidth, 3f / stripHeight);
+        return (width / frameWidth) switch
+        {
+            6 => new StripSpec(file, frameWidth, stripHeight, pivot, 0.1425f,
+                0.055f, 0.055f, 0.065f, 0.07f, 0.065f, 0.07f),
+            7 => new StripSpec(file, frameWidth, stripHeight, pivot, 0.1225f,
+                0.045f, 0.05f, 0.055f, 0.06f, 0.055f, 0.055f, 0.06f),
+            8 => new StripSpec(file, frameWidth, stripHeight, pivot, 0.1075f,
+                0.04f, 0.045f, 0.045f, 0.05f, 0.05f, 0.05f, 0.05f, 0.05f),
+            _ => null
+        };
+    }
+
+    private static bool LoadStrip(ref StripSpec spec, string resourceName, string optionalFile)
+    {
         Texture2D texture = null;
         Sprite[] sprites = null;
         try
         {
-            using Stream resource = typeof(PixelFxPlayer).Assembly.GetManifestResourceStream(spec.Resource);
-            if (resource == null) throw new InvalidDataException("missing embedded strip");
+            using Stream resource = typeof(PixelFxPlayer).Assembly.GetManifestResourceStream(resourceName);
+            if (resource == null)
+            {
+                if (optionalFile != null) return false;
+                throw new InvalidDataException("missing embedded strip");
+            }
             var bytes = new byte[checked((int)resource.Length)];
             for (int offset = 0; offset < bytes.Length;)
             {
@@ -448,8 +494,10 @@ internal static class PixelFxPlayer
             }
 
             texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            if (!ImageConversion.LoadImage(texture, bytes, false)
-                || texture.width != spec.StripWidth || texture.height != spec.StripHeight)
+            if (!ImageConversion.LoadImage(texture, bytes, false))
+                throw new InvalidDataException("invalid PNG or unexpected strip dimensions");
+            if (optionalFile != null) spec = CreateOptionalSpec(optionalFile, texture.width, texture.height);
+            if (spec == null || texture.width != spec.StripWidth || texture.height != spec.StripHeight)
                 throw new InvalidDataException("invalid PNG or unexpected strip dimensions");
 #if ANDROID
             var pixels = AndroidTexturePixels.ReadOwnedPng(texture, spec.StripWidth, spec.StripHeight);
@@ -487,9 +535,19 @@ internal static class PixelFxPlayer
             if (sprites != null)
                 for (int i = 0; i < sprites.Length; i++) Destroy(sprites[i]);
             Destroy(texture);
-            LogOnce(spec.Resource + ": " + e.Message);
+            LogOnce(resourceName + ": " + e.Message);
             return false;
         }
+    }
+
+    private static void Unload(StripSpec spec)
+    {
+        if (spec.Sprites != null)
+            foreach (Sprite sprite in spec.Sprites) Destroy(sprite);
+        Destroy(spec.Texture);
+        spec.Sprites = null;
+        spec.Texture = null;
+        spec.LoadAttempted = false;
     }
 
     private static void Destroy(UnityEngine.Object value)

@@ -387,6 +387,7 @@ namespace UnityEngine
         }
 
         public void SetParent(Transform value, bool worldPositionStays) => Parent = value;
+        public Transform parent => Parent;
 
         /// <summary>轴对齐的父级缩放/flip 组合（测试替身不做旋转）。</summary>
         public Vector3 TransformVector(Vector3 value)
@@ -431,6 +432,7 @@ namespace UnityEngine
         public readonly List<Component> Components = new List<Component>();
         private readonly Transform _transform;
         public bool ActiveSelf = true;
+        public bool activeSelf => ActiveSelf;
         public int layer;
         public Scene scene;
 
@@ -482,7 +484,14 @@ namespace UnityEngine
             return component;
         }
 
-        public T GetComponent<T>() where T : Component => Components.OfType<T>().FirstOrDefault();
+        public T GetComponent<T>() where T : Component
+        {
+            foreach (Component component in Components)
+                if (component is T typed) return typed;
+            return null;
+        }
+
+        public T GetComponentInChildren<T>() where T : Component => GetComponent<T>();
 
         public T GetComponentInParent<T>() where T : Component
         {
@@ -523,7 +532,11 @@ namespace UnityEngine
     public enum FilterMode { Point }
     public enum TextureWrapMode { Clamp }
     public enum SpriteMeshType { FullRect }
-    public struct Color32 { public byte r, g, b, a; }
+    public struct Color32
+    {
+        public byte r, g, b, a;
+        public Color32(byte r, byte g, byte b, byte a) => (this.r, this.g, this.b, this.a) = (r, g, b, a);
+    }
 
     public static class ImageConversion
     {
@@ -549,6 +562,8 @@ namespace UnityEngine
         public int anisoLevel;
         internal Color32[] Pixels;
         public Color32[] GetPixels32() => Pixels;
+        public void SetPixels32(Color32[] pixels) => Pixels = pixels;
+        public void Apply(bool updateMipmaps, bool makeNoLongerReadable) => isReadable = !makeNoLongerReadable;
         public Texture2D(int width, int height, TextureFormat format, bool mipChain) : this(width, height) { }
 
         public Texture2D(int width = 0, int height = 0) { this.width = width; this.height = height; }
@@ -659,6 +674,9 @@ namespace UnityEngine
 
         public void SetFloat(int hash, float value) => Floats[hash] = value;
         public static int StringToHash(string name) => name.GetHashCode();
+        public int PlayedState, PlayCalls;
+        public void Play(int state, int layer, float time) { PlayedState = state; PlayCalls++; }
+        public void Update(float delta) { }
     }
 
     public class SpriteRenderer : Behaviour
@@ -1043,7 +1061,14 @@ public class CurrencyManager : Behaviour
 {
     public DroppableCurrency CoinPrefab;
     public T GetCurrencyTypePrefab<T>(CurrencyType type) where T : Droppable => CoinPrefab as T;
+    public bool TryGetData(CurrencyType type, out CurrencyConfig config)
+    {
+        config = type == CurrencyType.Coins && CoinPrefab != null ? new CurrencyConfig { Prefab = CoinPrefab } : null;
+        return config != null;
+    }
 }
+
+public class CurrencyConfig { public Droppable Prefab; }
 
 public class Scanner
 {
@@ -1055,6 +1080,7 @@ public class Scanner
 public class Wallet : Behaviour
 {
     public int TotalCapacity = 1000;
+    public Dictionary<CurrencyType, TestCoinSound> currencyPickupSound;
     /// <summary>Native final pickup entry; the fixed-domain wallet gate prefixes it.</summary>
     public int SuckCurrencyCalls;
     public bool SuckCurrency(DroppableCurrency currency, bool playSound)
@@ -1062,6 +1088,12 @@ public class Wallet : Behaviour
         SuckCurrencyCalls++;
         return true;
     }
+}
+
+public class TestCoinSound
+{
+    public readonly List<(Vector3 Position, float At)> Plays = new List<(Vector3, float)>();
+    public void Play(Vector3 position, bool a, bool b, bool c) => Plays.Add((position, Time.time));
 }
 
 public class Castle : Behaviour
@@ -1090,6 +1122,7 @@ public class Banker : Behaviour
     public int playerMaxCoins;
     public Scanner _coinScanner;
     public Wallet _wallet;
+    public TestCoinSound dropoffSound;
     public DroppableCurrency _targetCoin;
     public StateMachine _fsm;
     public Mover _mover;
@@ -1203,6 +1236,7 @@ public class Kingdom : Object
 public class Managers : Object
 {
     public static Managers Inst;
+    public static bool COOP_ENABLED;
     public World world;
     public Kingdom kingdom;
     public PoolManager pools;
@@ -1345,6 +1379,8 @@ public static class NetworkBigBoss
 
 public class BiomeSwapData : Object
 {
+    public class PrefabSwapData { public GameObject original, swap; }
+    public class SpriteSwapData { public Sprite original, swap; }
     public class AnimatorSwapData
     {
         public RuntimeAnimatorController original;
@@ -1352,6 +1388,9 @@ public class BiomeSwapData : Object
     }
 
     public readonly List<AnimatorSwapData> animatorSwapPool = new List<AnimatorSwapData>();
+    public readonly List<PrefabSwapData> prefabSwapPool = new List<PrefabSwapData>();
+    public readonly List<SpriteSwapData> spriteSwapPool = new List<SpriteSwapData>();
+    public GameObject GetPrefabSwap(GameObject original) => null; // Exercise the native list fallback.
 }
 
 public class BiomeData : Object
@@ -1359,6 +1398,7 @@ public class BiomeData : Object
     public static BiomeData Current = new BiomeData();
     public T GetAssetSwapForThis<T>(T original) where T : UnityEngine.Object => original;
     public BiomeSwapData swapData;
+    public BiomeData baseData;
 }
 
 public class BiomeHolder : UnityEngine.Object

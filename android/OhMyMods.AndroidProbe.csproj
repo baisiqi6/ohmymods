@@ -373,6 +373,7 @@
     <Compile Include="../il2cpp/BankAssistantAtlasMetadata.cs" />
     <Compile Include="../il2cpp/BankAssistantAtlasVisuals.cs" />
     <Compile Include="../il2cpp/BankAssistantTeleportVisuals.cs" />
+    <Compile Include="../il2cpp/BankAssistantHandoffVisuals.cs" />
     <Compile Include="../il2cpp/MainBankerFixedDomain.cs" />
     <Compile Include="../il2cpp/SharedBankNative.cs" />
     <Compile Include="../il2cpp/SharedBankState.cs" />
@@ -462,6 +463,7 @@
     <EmbeddedResource Include="../il2cpp/Assets/fx_musket_hit.png" LogicalName="KingdomEnhancedMod.fx_musket_hit.png" />
     <EmbeddedResource Include="../il2cpp/Assets/fx_teleport_goblin.png" LogicalName="KingdomEnhancedMod.fx_teleport_goblin.png" />
     <EmbeddedResource Include="../il2cpp/Assets/fx_teleport_assistant.png" LogicalName="KingdomEnhancedMod.fx_teleport_assistant.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/fx_teleport_banker*.png" LogicalName="KingdomEnhancedMod.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../il2cpp/Assets/fx_greek_fire_burst.png" LogicalName="KingdomEnhancedMod.fx_greek_fire_burst.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ShopV2Hero.png" LogicalName="KingdomEnhancedMod.ShopV2Hero.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapExtensionIsland.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIsland.png" />

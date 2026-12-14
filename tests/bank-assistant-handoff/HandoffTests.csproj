@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../il2cpp/BankAssistantHandoffVisuals.cs" />
+    <Compile Include="../../il2cpp/NativeCoinFlightVisual.cs" />
+    <Compile Include="../greek-bank-assistants-scope/Stubs.cs" Link="UnityBankBoundary.cs" />
+    <Compile Include="../pixel-fx/PngHeader.cs" Link="PngHeader.cs" />
+  </ItemGroup>
+</Project>
