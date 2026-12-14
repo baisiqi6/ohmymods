@@ -38,7 +38,7 @@ Run("codec rejects versions, unknown and duplicate fields, missing fields and da
         valid.Replace("\"slot\":0", "\"slot\":-1"),
         new string(' ', PerIslandGemSupplyCodec.MaxBytes) + valid,
         valid.Replace("\"mask\":1", "\"mask\":0"),
-        valid.Replace("\"mask\":1", "\"mask\":4"),
+        valid.Replace("\"mask\":1", "\"mask\":8"),
         valid.Replace("\"mask\":1", "\"mask\":-1")
     })
     {
@@ -145,6 +145,45 @@ Run("both live kinds stage in one exact island capture", () =>
     Check(state.StagedMask(guid, 0) == 0);
     Commit(state, owner);
     Check(state.StagedMask(guid, 0) == 3);
+});
+
+Run("Demolisher supply is one three-gem chest only on an eligible forest cabin island", () =>
+{
+    Check((int)DemolisherHermit == 3 && PerIslandGemSupplyPolicy.Bit(DemolisherHermit) == 4);
+    Check(PerIslandGemSupplyPolicy.Count(DemolisherHermit) == 1 && PerIslandGemSupplyPolicy.Amount(DemolisherHermit) == 3);
+    for (int biome = 0; biome <= 6; biome++)
+    {
+        foreach (int land in new[] { 0, 1, 14 })
+            Check(PerIslandGemSupplyPolicy.IsDemolisherHermitEligible(true, false, false, true, biome, land, true)
+                == (biome <= 3 && land >= 1));
+    }
+    Check(!PerIslandGemSupplyPolicy.IsDemolisherHermitEligible(false, false, false, true, 3, 1, true));
+    Check(!PerIslandGemSupplyPolicy.IsDemolisherHermitEligible(true, true, false, true, 3, 1, true));
+    Check(!PerIslandGemSupplyPolicy.IsDemolisherHermitEligible(true, false, true, true, 3, 1, true));
+    Check(!PerIslandGemSupplyPolicy.IsDemolisherHermitEligible(true, false, false, false, 3, 1, true));
+    var norse = owner with { BiomeIndex = 3, Land = 1 };
+    var state = new PerIslandGemSupplyState(null);
+    Check(!state.HasPotentialSupply(norse, true, false, greece, false, false, true));
+    Check(state.HasPotentialSupply(norse, true, false, greece, false, false, true, hasDemolisherCabinOnLand: true));
+});
+
+Run("Demolisher issue adds bit four to each legacy mask and survives a reload", () =>
+{
+    var classic = owner with { BiomeIndex = 0, Land = 1 };
+    for (int legacy = 0; legacy <= 3; legacy++)
+    {
+        string raw = legacy == 0 ? null : valid.Replace("\"biome\":5", "\"biome\":0")
+            .Replace("\"land\":0,\"mask\":1", $"\"land\":1,\"mask\":{legacy}");
+        var state = new PerIslandGemSupplyState(raw);
+        Check(state.StagedMask(guid, 1) == legacy && state.RecordLive(classic, DemolisherHermit));
+        Commit(state, classic);
+        Check(!state.LiveMatches(classic, DemolisherHermit));
+        var reloaded = new PerIslandGemSupplyState(state.StagedJson);
+        Check(reloaded.Ready && reloaded.StagedMask(guid, 1) == (legacy | 4));
+        Check(!reloaded.CanIssue(classic, DemolisherHermit));
+        Check(reloaded.CanIssue(classic, HeavyShield) == ((legacy & 1) == 0));
+        Check(reloaded.CanIssue(classic, BerserkerHermit) == ((legacy & 2) == 0));
+    }
 });
 
 Run("exit without capture finalizer keeps no receipt and allows reissue", () =>
@@ -329,7 +368,8 @@ Run("tracking existing supply and issuing new supply use separate authority rule
 
 Run("canonical chest names distinguish kind, GUID, land, batch and index", () =>
 {
-    foreach (var example in new[] { (guid, HeavyShield, 0), (shieldGuid, HeavyShield, 1), (guid, BerserkerHermit, 0) })
+    foreach (var example in new[] { (guid, HeavyShield, 0), (shieldGuid, HeavyShield, 1),
+        (guid, BerserkerHermit, 0), (guid, DemolisherHermit, 0) })
     {
         string name = PerIslandGemSupplyPolicy.ChestName(example.Item1, 12, example.Item2, example.Item3);
         Check(PerIslandGemSupplyPolicy.TryParseChestName(name, out string id, out int land, out var kind, out int index)
@@ -347,6 +387,10 @@ Run("canonical chest names distinguish kind, GUID, land, batch and index", () =>
         canonical.Replace("KEM.PerIslandModGems.v1/", "KEM.MountIslandGems.v1/")
     }) Check(!PerIslandGemSupplyPolicy.TryParseChestName(name, out _, out _, out _, out _));
     Check(!PerIslandGemSupplyPolicy.TryParseChestName(PerIslandGemSupplyPolicy.NamePrefix + guid + "/0/berserker/1/1",
+        out _, out _, out _, out _));
+    Check(PerIslandGemSupplyPolicy.ChestName(guid, 1, DemolisherHermit, 0)
+        == PerIslandGemSupplyPolicy.NamePrefix + guid + "/1/demolisher/1/0");
+    Check(!PerIslandGemSupplyPolicy.TryParseChestName(PerIslandGemSupplyPolicy.NamePrefix + guid + "/1/demolisher/1/1",
         out _, out _, out _, out _));
 });
 
