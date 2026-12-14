@@ -16,12 +16,12 @@ Git 历史归档基线为 `2093acc4`。完整进展可用 `git show 2093acc4:doc
 | Windows `v11.6.0` | `2e1dd709`，Windows 2.5.1 正式批次。Wave P1–P3 后期帧率优化与性能开关见 PR #497，平台版本与发布边界见 [版本账目](../../VERSIONING.md)。 |
 | Wave C1–C3（#525） | C1 减少非宫廷时钟分配、空闲回调和网络锁（#527）。C2 削减逐帧互操作锁及反射分配（#526）。C3 优化骑士、弓手、武士、鹿和助手的热路径与协调器（#529 / #530）。 |
 | `2093acc4` 前的近期修复 | #552 / #553 削减保存时 DOM/GZip 分配并限制英雄表现诊断。#554 / #562 修复狂战士隐士落地、坐骑岛小屋重叠及海图延迟图标。#555 / #559 修复希腊龙蛋池劫持沼泽蜥蜴蛋和 Land 13 恢复。 |
-| Windows `v11.7.0` | 基于 `c9de8573` 收口并筹备发布（追踪单 [#575](https://github.com/baisiqi6/ohmymods/issues/575)）：合入埃及风第 3 坐骑岛 Land 14（#556）、7 条 32 PPU 像素特效（#558）、按条件森林宝石补给箱（#560）、自动补货支付槽填币动效（#561）、Wave D1 削峰（#564）、跨世界狂战士隐士/塔（#533）、盾卫商店 V2 5 隔间按岛解锁（#516/#520）、钱袋无底洞与像素计数（#534/#537）、工匠/持矛平民 1.5× 移速（#528）及黄昏存盘/墙内扫描修复（#547/#569）。 |
-| Mac 2.4.7 Mono（#574） | 经 PR #577（M1）、#578（M2a）、#579（M2b）、#580（M2c）及 M3 落地薄 Mono 兼容层（`mono/`）+ `PublicizerPatcher`/`RefPublicizer` + C# 14 `.Pointer`/`.m_CachedPtr` 扩展属性 + `IslandSaveData` 延迟挂钩，通配零分叉编译全部 416 个共享 `il2cpp/` 源与 295 项内嵌资源；7 路 Release 构建全 0W/0E，隔离 `/Applications/ohmymods-247-mono/` ARM64 实机验证 376 即时 + 32 类延迟 Harmony 挂载、`PalaceInstallationManifest` 68/68、`ExtensionIsland` 容量 11→15 及 11 个 `ModPanel` 标签 OnGUI 渲染零异常，现役 Mac 2.4.0 存档/偏好零交集。 |
+| Windows `v11.7.0` | `d04c1467`（PR #576 / Issue [#575](https://github.com/baisiqi6/ohmymods/issues/575)），Windows 2.5.1 x64 正式批次：合入埃及风第 3 坐骑岛 Land 14（#556）、7 条 32 PPU 像素特效（#558）、按条件森林宝石补给箱（#560）、自动补货支付槽填币动效（#561）、Wave D1 削峰（#564）、跨世界狂战士隐士/塔（#533）、盾卫商店 V2 5 隔间按岛解锁（#516/#520）、钱袋无底洞与像素计数（#534/#537）、工匠/持矛平民 1.5× 移速（#528）及黄昏存盘/墙内扫描修复（#547/#569）。 |
+| Mac 2.4.7 Mono（#574 / `v11.8.0`） | 经 PR #577（M1）、#578（M2a）、#579（M2b）、#580（M2c）及 #581（M3）落地薄 Mono 兼容层（`mono/`）+ `PublicizerPatcher`/`RefPublicizer` + C# 14 `.Pointer`/`.m_CachedPtr` 扩展属性 + `IslandSaveData` 延迟挂钩，通配零分叉编译全部 416 个共享 `il2cpp/` 源与 295 项内嵌资源；基于 `51a80c3d` 进入 Mac 2.4.7 Mono 独立纯 Mod 正式发版关口 `v11.8.0`（追踪单 [#582](https://github.com/baisiqi6/ohmymods/issues/582)，配套 `mono/launcher.command`、洁净解包 ARM64 实机冒烟与零游戏文件泄漏扫描）。 |
 
 ## 近期滚动状态
 
-截至 2026-12-13，任务基线已推进至 `release/v9.5.13 @ 6d3c8abc`（EXharness v0.6.1 `github-first` 经 PR #565 落地，`v11.7.0` Windows 2.5.1 x64 已随 PR #576 发版，Mac 2.4.7 Mono 零分叉适配经 PR #577–#580 + M3 收口）。Android 2.4.5 私有内测已同步推进至 `android-245-beta.5`。
+截至 2026-12-14，任务基线已推进至 `release/v9.5.13 @ 51a80c3d`（EXharness v0.6.1 `github-first` 经 PR #565 落地，`v11.7.0` Windows 2.5.1 x64 已随 PR #576 发版，Mac 2.4.7 Mono 零分叉适配经 PR #577–#581 合入并进入 `v11.8.0` 独立纯 Mod 发版关口 [#582](https://github.com/baisiqi6/ohmymods/issues/582)）。Android 2.4.5 私有内测已同步推进至 `android-245-beta.5`。
 
 ## 待验边界
 

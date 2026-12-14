@@ -7,7 +7,7 @@ using BepInEx.Preloader.Core.Patching;
 namespace OhMyMods.PublicizerPatcher;
 
 #if BEPINEX_PRELOADER
-[PatcherPluginInfo("com.ohmymods.publicizer", "OhMyMods Publicizer Patcher", "0.1.0")]
+[PatcherPluginInfo("com.ohmymods.publicizer", "OhMyMods Publicizer Patcher", "11.8.0")]
 public sealed class PublicizerPatcher : BasePatcher
 {
     [TargetAssembly("Assembly-CSharp.dll")]

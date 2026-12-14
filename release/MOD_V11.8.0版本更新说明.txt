@@ -1,0 +1,60 @@
+Kingdom Enhanced Mod 11.8.0 — Mac 2.4.7 Mono (Universal 2 / ARM64) 独立纯 Mod 正式包
+
+本批基于上一正式版 v11.7.0（Windows 2.5.1 x64）之后合入的完整 Mac 2.4.7 Mono 零分叉适配（#574 / PR #577–#581），首次发布面向 macOS 2.4.7 Mono（Unity 6000.3.8f1 / Mono 6.13.0 / Universal 2，含埃及法老 DLC）的独立纯 Mod 正式发行包，按整批最高变更类型递增一次 MINOR 并使 PATCH 归零，版本号升级为 11.8.0（绝不改写已发布的 v11.7.0）。
+本包仅适用于 Mac 2.4.7 Mono 版本（KingdomTwoCrowns.app 含 libmonobdwgc-2.0.dylib 且不含 GameAssembly.dylib）；绝对不含游戏本体或任何游戏受版权保护文件。Windows 2.5.1 仍以 v11.7.0 为最新正式版（本批不重复打包 Windows），Mac 2.4.0 IL2CPP 仍为 v11.0.0，Windows 2.4.3 仍为 v11.1.0，Windows 2.4.0 保留历史 v10.8.35，Android 各自独立演进。
+
+一、本批核心新增：Mac 2.4.7 Mono 零分叉完整平台适配（#574 / PR #577–#581）
+1. 薄 Mono 兼容层零分叉通配编译：
+   - 新增 mono/OhMyMods.MacMono.csproj（C# 14 / netstandard2.1，定义 MONO;BIE;BIE6;KTC_GAME_250）与 13 个 mono/MonoCompat/ 兼容文件，零分叉通配编译主线全部 416 个 il2cpp/ 共享玩法源文件与 295 项内嵌美术/配置/像素特效资源；
+   - 基于 ConditionalWeakTable 的 C# 14 扩展属性（.Pointer / .m_CachedPtr）保留 Unity 6 对象销毁后唯一标识，防止 GetInstanceID() 归零碰撞；
+   - MonoHarmonyBootstrap 在 Loader.Awake() 完成后延迟挂载 IslandSaveData 相关补丁与 PalacePlayable，避免 BepInEx 早期入口触发静态构造顺序异常。
+2. 运行时 Publicizer 与配套开源 BepInEx 6 Mono 底座：
+   - 内置开源 BepInEx 6.0.0-be.793（Unity.Mono macOS Universal，含 Doorstop 4.6.0、libdoorstop.dylib、run_bepinex.sh）及干净预设 BepInEx/config/BepInEx.cfg（已预置 ForceBepInExTTYDriver = true，防止从 Finder/非终端启动时 Mono CStreamWriter 强转崩溃）；
+   - 内置 BepInEx 6 Preloader 插件 OhMyMods.PublicizerPatcher.dll（v11.8.0）：启动时在内存中公开化 Assembly-CSharp.dll 访问权限，完整保留 SerializeField / SerializeReference 序列化规则、跳过事件后备字段并放开 IslandSaveData.MAX_BIOME_ISLANDS，无需向玩家分发任何修改版游戏 DLL；
+   - 配套纯 Mod 产物 KingdomEnhancedMod.dll（v11.8.0）及 MIT 协议 NuGet 运行库（System.Text.Json 8.0.5 等），与游戏原生 Managed/System.Memory.dll 门面和平共存。
+3. 玩家友好启动器 launcher.command：
+   - 自动发现同目录或上级目录的 KingdomTwoCrowns.app（支持 --game <路径> 显式指定），严格核验为 Mac 2.4.7 Mono（含 libmonobdwgc-2.0.dylib、CFBundleShortVersionString=2.4.7 且拒绝含 GameAssembly.dylib 的 IL2CPP 版本）；
+   - 绝不修改玩家 .app；按需在 .app 所在目录自动建立相对符号链接 KingdomTwoCrowns_Data -> KingdomTwoCrowns.app/Contents/Resources/Data（若目标已被未知文件/目录占用则安全拒绝）；
+   - 只读检测 libdoorstop.dylib 的 macOS Gatekeeper 隔离属性（com.apple.quarantine）与 ForceBepInExTTYDriver 配置，支持 --check-only 零写入只读预检并给出清晰中文排错提示。
+
+二、零分叉同步 v11.7.0 全部核心玩法生态（一并登陆 Mac 2.4.7 Mono）
+1. 希腊 3 座坐骑探索岛与跨世界职业/召唤：
+   - Land 11（按当前存档原版 6 隐士配额缺口动态补缺 0–2 座隐士小屋，无缺口不生成）、Land 13（北境狂战士隐士）及第 3 座埃及风坐骑探索岛 Land 14（UI 12，7 只埃及坐骑 + 3 张埃及海图 + SkeletonHorse 3 钻解锁），三岛每岛配置 4 个一次性宝石箱（每箱 7 钻，共 28 钻）；
+   - 跨世界独立北欧狂战士隐士与狂战士塔、跨世界埃及标枪商店（非埃及 5 世界 3 级城堡解锁 + 主船 3 席）与埃及风格骑士常驻 2 名阿努比斯连枷护卫；
+   - 希腊地狱三头犬同步召唤埃及阿努比斯战士，并与埃及阿努比斯连枷共用 F5「神器」页 3 项亡灵数量滑块（希腊自动显示「三头犬 · 」前缀，亡灵小队跟随召唤者）。
+2. 经济、盾卫商店 V2、钱袋与 32 PPU 像素特效：
+   - 单机普通战役按条件补充森林宝石补给箱（开启宝石盾卫的可建城原版岛补 2 箱×4 钻 = +8 钻；欧洲/幕府/死地/埃及存在狂战士隐士小屋的岛补 1 箱×3 钻 = +3 钻）；
+   - 宝石盾卫商店统一升级 V2 5 隔间大武器库并改为按岛独立花钻石解锁（Schema v6 平滑兼容旧档）；
+   - 第一梯队 7 条 32 PPU 像素特效（盾卫格挡、盾击波、火枪枪口焰、火枪命中、金币哥布林传送、税收助手传送、希腊火矢/英雄箭矢爆发）通过统一池化 PixelFxPlayer 播放（动效时序与轮廓参考致谢 patch-gg/pixelfx，MIT License）；
+   - 自动补货 5+4 左右翼独立配额、3 档优先级调度、商店上方原生支付槽填币动效与统一原生世界飞币；农场 54 帧信鸽/信天翁一键存钱信箱；
+   - 钱袋下方 5×7 点阵像素金币计数；F5「王国」页「钱袋无底洞」（默认关闭，取消袋内金币/宝石自碰撞重叠沉底不溢币）；F5「人口」页默认开启的「非北欧工匠 1.5× 移速」与「北欧持矛平民 1.5× 移速」及北欧盾战修复；君主移速 0.5× 细步进（1.0–5.0×，上限 25f）。
+3. 完整保留天朝宫廷与核心修复/优化：
+   - 十金币·天朝宫廷 68/68 补丁完整接线、11 大分区 F5 设置面板（70 项按世界独立记忆配置 + 80 项细粒度角色缩放滑块）、跨世界纯增量举旗后排、农舍猫 2+2 双混养；
+   - 投石车火焰弹前移搬运与退役火塔过滤、非冬季断根空地自动补草种、墙内工具扫描截断在完整外墙内、大岛黄昏安全存盘去重，以及 Wave C1–C3 / 存盘低分配重构 / Wave D1 共享端性能优化。
+
+三、Mac 2.4.7 Mono 平台差异与运行时说明
+- Windows 2.5.x IL2CPP 专有的 Box2D「物理多线程加速」（PatchPerf_Physics2DTuner）与 5 条 IL2CPP 原生 INativeDetour 不适用于 Mono 架构，故 F5「王国」页在 Mac 2.4.7 Mono 上显示 6 项卡片（不显示该 Windows 专用开关），游戏直接运行原生 Mono JIT 与标准 HarmonyX MonoMod 补丁。
+- 启动日志 BepInEx/LogOutput.log 首行若出现 `[Error : BepInEx] Unable to start Unity log writer`，系上游 BepInEx 6.0.0-be.793 在 Unity 6000.3.8f1 上的已知良性 icall 提示，不影响 Mod 加载、游戏运行与 LogOutput.log 正常写盘。
+
+四、安装、信任与备份步骤（务必先备份）
+1. 核对游戏版本：确认你的 KingdomTwoCrowns.app 为 Mac 2.4.7 Mono（右击「显示包内容」检查 Contents/Frameworks/libmonobdwgc-2.0.dylib 存在且不含 GameAssembly.dylib）。本包绝对不能用于 Mac 2.4.0 IL2CPP（请继续使用 v11.0.0）或 Steam IL2CPP 版，且严禁与 Mac 2.4.0 共用同一目录。
+2. 备份存档与偏好（必做）：先完全退出游戏，备份以下 macOS 原生路径（如存在）：
+   - 原生存档目录：~/Library/Application Support/nl.noio.kingdom-two-crowns/（及如有 ~/Library/Application Support/GSE Saves/）
+   - 偏好设置文件：~/Library/Preferences/nl.noio.kingdom-two-crowns.plist
+   - 若此前用过旧版 Mod 配置，同时备份对应 BepInEx/config/（含 KingdomEnhancedMod.cfg、KingdomEnhancedMod.RoleScales.json 与 KingdomEnhancedMod/）。
+3. 解压放置（二选一，绝不修改 KingdomTwoCrowns.app）：
+   - 【推荐】将本压缩包完整解压为一个独立文件夹，放到 KingdomTwoCrowns.app 同级目录下（形成「同目录有 KingdomTwoCrowns.app 与 KingdomEnhancedMod_v11.8.0_Mac247_Mono/」结构）；
+   - 或直接将本包全部内容解压到与 KingdomTwoCrowns.app 同级的目录中（请勿同时在当前目录和上级目录各放一份 .app）。
+4. 首次 Gatekeeper 解除下载隔离（仅通过浏览器下载时需要）：
+   - macOS 会给浏览器下载的 libdoorstop.dylib 附带 com.apple.quarantine 属性导致无法注入；确认来源为官方 GitHub Release 后，打开「终端」仅对本包加载器与脚本文件执行非递归解除隔离（绝不触及 KingdomTwoCrowns.app 或其他无关文件）：
+     cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+5. 启动与校验：
+   - 可先在终端运行 `./launcher.command --check-only` 做零写入预检；
+   - 确认通过后，双击 `launcher.command`（或在终端运行 `./launcher.command`）启动游戏；
+   - 检查 `BepInEx/LogOutput.log` 应出现 `Loaded 1 patcher type from [OhMyMods.PublicizerPatcher 11.8.0.0]` 与 `Plugin KingdomEnhancedMod v11.8.0 build=11.8.0 loading...`。
+6. 可选存档隔离：如需将存档重定向到游戏目录下，请先备份原生目录，再在 KingdomTwoCrowns.app 所在目录新建 `ohmymods-local-saves.txt`（内容写 `UserSaves` 或留空）；插件加载后首次改写原生读档/存档目录时会在 `BepInEx/LogOutput.log` 输出 `[LocalSaveRedirect] Redirecting local saves to ...`（若已处于目标目录则不再重复刷屏）。
+
+五、合规清单与验证边界
+- 合规承诺：本包 100% 仅含纯 Mod、MIT 运行库、开源 BepInEx 6.0.0-be.793 Mono 加载器、启动脚本、第三方许可证声明（THIRD_PARTY_LICENSES.txt）与文档，经程序化全扫描确认 0 游戏受版权文件、0 预生成 Assembly-CSharp.dll、0 个人配置/存档/日志/缓存。
+- 验证进度与边界：本批已完成 7 路 Release 构建（mac247-mono / mac240 / win243 / win248 / win251 / android-2.4.0 / android-2.4.5 全部 0W/0E）、MonoCompatTests（9/9 通过）、Android AdapterTests（2.4.5 2863/0 与 2.4.0 2848/0）、Android StaffTests（95/0）与 LocalSaveRedirectTests（29/0），并经独立只读 gpt-6.3-astra high 发版关口审查；正式合入 release/v9.5.13 后，须基于最终合入 SHA 重编并核验包内主插件与公开化器 DLL 元数据为 11.8.0+<最终合入SHA>，再在独立临时目录洁净解包执行 launcher.command --check-only 与 ARM64 实机冷启动/68 项宫廷/11 标签 OnGUI 冒烟验证（完整回执挂追踪 Issue #582）。
+- 未验边界与持续观察项：Intel x86_64 实体 Mac、多人联机模式及多岛跨季长局实玩属持续观察范围，不以本批发版代替未验边界。
