@@ -1,6 +1,7 @@
 using System.Reflection;
 using KingdomEnhancedMod;
 using UnityEngine;
+using Wait = Coatsink.Common.Wait;
 
 // 武士夜间贴墙紧凑列队回归套件。
 // 两层覆盖：
@@ -95,14 +96,15 @@ internal static class Program
         return result;
     }
 
-    private static bool Prefix(Mover mover, float goal, ref float speed)
+    private static bool Prefix(Mover mover, float goal, ref float speed, ref Wait result)
     {
         var method = typeof(Mover_DefenseSpacing_DayAssemble_Spread_Patch)
             .GetMethod("Prefix", BindingFlags.Static | BindingFlags.NonPublic);
         if (method == null) throw new Exception("extracted SetGoal prefix hook missing");
-        object[] args = { mover, goal, speed };
+        object[] args = { mover, goal, speed, result };
         bool run = (bool)method.Invoke(null, args);
         speed = (float)args[2];
+        result = (Wait)args[3];
         return run;
     }
 
@@ -427,7 +429,9 @@ internal static class Program
             var k = NewKnight(Side.Right, 1, 40);
             Night();
             float speed = 6f;
-            Check(!Prefix(k._mover, NativeGoal(k), ref speed), "prefix replaces the native goal");
+            Wait result = null;
+            Check(!Prefix(k._mover, NativeGoal(k), ref speed, ref result), "prefix replaces the native goal");
+            Check(result != null && ReferenceEquals(result, k._mover.LastWait), "redirect returns the native Wait");
             Near(98.5f, k._mover._goalPosition, "compact slot written through the real prefix");
             Near(speed, k._mover._goalSpeed, "post-Adjust speed forwarded");
             Eq(1, k._mover.PositionCalls, "exactly one rewrite");
@@ -437,7 +441,9 @@ internal static class Program
             var k = NewKnight(Side.Right, 1, 40);
             Managers.Inst.kingdom.isDaytime = true; // stub default is false (night)
             float speed = 6f;
-            Check(Prefix(k._mover, NativeGoal(k), ref speed), "native call continues by day");
+            Wait sentinel = new(), result = sentinel;
+            Check(Prefix(k._mover, NativeGoal(k), ref speed, ref result), "native call continues by day");
+            Check(ReferenceEquals(sentinel, result), "pass-through preserves the incoming result");
             Eq(0, k._mover.PositionCalls, "no goal written by day");
         });
         Test("Real SetGoal prefix guard passes our own rewritten goal straight through", () =>
@@ -451,11 +457,15 @@ internal static class Program
             {
                 reentries++;
                 float s = k._mover._goalSpeed;
-                reentryRun = Prefix(k._mover, k._mover._goalPosition, ref s);
+                Wait sentinel = new(), innerResult = sentinel;
+                reentryRun = Prefix(k._mover, k._mover._goalPosition, ref s, ref innerResult);
+                Check(ReferenceEquals(sentinel, innerResult), "guard preserves the incoming result");
                 reentrySpeed = s;
             };
             float speed = 6f;
-            Check(!Prefix(k._mover, NativeGoal(k), ref speed), "outer redirect");
+            Wait result = null;
+            Check(!Prefix(k._mover, NativeGoal(k), ref speed, ref result), "outer redirect");
+            Check(result != null && ReferenceEquals(result, k._mover.LastWait), "outer redirect returns the native Wait");
             Eq(1, reentries, "rewritten SetGoal re-entered the prefix");
             Check(reentryRun, "guard returns pass-through, no recursion");
             Near(speed, reentrySpeed, "speed survives the re-entry");
@@ -466,7 +476,9 @@ internal static class Program
             Night();
             PatchRoles_SamuraiPowerDash.MotionActive = true;
             float speed = 6f;
-            Check(Prefix(k._mover, NativeGoal(k), ref speed), "native call continues while a lease is active");
+            Wait sentinel = new(), result = sentinel;
+            Check(Prefix(k._mover, NativeGoal(k), ref speed, ref result), "native call continues while a lease is active");
+            Check(ReferenceEquals(sentinel, result), "lease pass-through preserves the incoming result");
             Eq(0, k._mover.PositionCalls, "no rewrite while a lease owns the goal");
         });
 

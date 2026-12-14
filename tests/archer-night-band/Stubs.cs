@@ -44,7 +44,8 @@ public class Formation:UnityEngine.Component{public bool IsShieldWall;}
 public class GuardSlot{}
 public class Embarkee:UnityEngine.Object{public bool IsEmbarked,IsTargetingEmbarkable;public object EmbarkableTarget;}
 public struct FloatRange{public float min,max;}
-public class Knight:UnityEngine.MonoBehaviour{public Side side=Side.Right;}
+public class Knight:UnityEngine.MonoBehaviour{public Side side=Side.Right;public bool DayAssembling;}
+public class PayableBorder:UnityEngine.MonoBehaviour{}
 public class Archer:UnityEngine.MonoBehaviour
 {
  public Side _guardSide=Side.Right;public Knight _knight;public bool inGuardSlot;public GuardSlot _guardSlot;
@@ -63,7 +64,8 @@ public class Director:UnityEngine.Object{public float currentTime=20f;}
 public class Kingdom:UnityEngine.MonoBehaviour
 {
  public float Left=-100f,Right=100f;
- public bool isSafe=true;
+ public bool isSafe=true,isDaytime;
+ public Dictionary<Side,PayableBorder> borderBanner;
  public List<Archer> Archers=new();
  public float GetBorderSideIntact(Side side)=>side==Side.Left?Left:Right;
  public float GetBorderSide(Side side)=>GetBorderSideIntact(side);
@@ -74,22 +76,26 @@ public class Mover:UnityEngine.Component
 {
  public enum OffsetMode{Distance,Formation,Strict}
  public enum GoalMode{Off,Position,Object}
- public delegate bool FloatPrefixDelegate(Mover mover,float goal,ref float speed);
+ public delegate bool FloatPrefixDelegate(Mover mover,float goal,ref float speed,ref Coatsink.Common.Wait result);
  public static FloatPrefixDelegate FloatIntercept;
  public int NativeFloatGoals,ObjectGoals;public float Goal,Speed;
  public GoalMode goalMode;public float _goalPosition;public Coatsink.Common.HagletValue<bool> _movingToGoal=new();
  public UnityEngine.GameObject ObjectGoal;public float ObjectSpeed,ObjectOffset;public OffsetMode ObjectMode;
- public void SetGoal(float goal,float speed)
+ public Coatsink.Common.Wait LastWait;
+ public Coatsink.Common.Wait SetGoal(float goal,float speed)
  {
-  if(FloatIntercept!=null&&!FloatIntercept(this,goal,ref speed))return; // 前缀改写：由嵌套调用落点
+  Coatsink.Common.Wait result=null;
+  if(FloatIntercept!=null&&!FloatIntercept(this,goal,ref speed,ref result))return result;
   NativeFloatGoals++;Goal=goal;Speed=speed;
   goalMode=GoalMode.Position;_goalPosition=goal;_movingToGoal.value=true;
+  return LastWait=new();
  }
  public void SetGoal(UnityEngine.GameObject goal,float speed,float offset=0,OffsetMode mode=OffsetMode.Distance)
  { ObjectGoals++;ObjectGoal=goal;ObjectSpeed=speed;ObjectOffset=offset;ObjectMode=mode; }
 }
 namespace Coatsink.Common
 {
+ public class Wait{}
  public class Haglet:UnityEngine.Object{public int latestGoto=2;public bool started=true;}
  public class HagletValue<T>{public T value;}
 }
@@ -114,6 +120,6 @@ namespace KingdomEnhancedMod
  public static class PatchRoles_SamuraiNightFormation{public static bool TryTakeRedirect(Knight k,Mover m,float goal,out float slot){slot=0f;return false;}}
  public static class SamuraiRetreatSpeed{public static void Adjust(Knight k,Mover m,ref float speed){}}
  // 自由守墙弓手谓词：本套件按可设旗替身（生产实现另由 expedition-follow 覆盖）。
- public static class SquadFollowGuard{public static bool WallArcher=true,WallFollower=true;internal static bool IsOrdinaryWallArcher(Archer a)=>WallArcher;internal static bool IsWallFollower(Archer a,Kingdom k)=>WallFollower;internal static void Reconcile(){}internal static void ObserveCurrentFollow(Archer a){}}
+ public static class SquadFollowGuard{public static bool WallArcher=true,WallFollower=true;internal static bool IsOrdinaryWallArcher(Archer a)=>WallArcher;internal static bool IsWallFollower(Archer a,Kingdom k)=>WallFollower;internal static bool IsDayAssemblingKnight(Knight k)=>k!=null&&k.DayAssembling;internal static void Reconcile(){}internal static void ObserveCurrentFollow(Archer a){}}
  public class KingdomEnhancedPlugin{public static KingdomEnhancedPlugin Instance=new();public Logger LogSource=new();public class Logger{public readonly List<string> Infos=new();public readonly List<string> Errors=new();public void LogInfo(string text)=>Infos.Add(text);public void LogWarning(string text)=>Infos.Add(text);public void LogError(string text)=>Errors.Add(text);}}
 }

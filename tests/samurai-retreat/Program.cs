@@ -1,6 +1,7 @@
 using System.Reflection;
 using KingdomEnhancedMod;
 using UnityEngine;
+using Wait = Coatsink.Common.Wait;
 internal static class Program
 {
  static int passed,failed;
@@ -10,6 +11,7 @@ internal static class Program
  {
   ModConfig.Enabled.Value=true;NetworkBigBoss.HasWorldAuth=true;Managers.Inst=new();Time.timeScale=1;Mover.Intercept=null;
   UnityEngine.Object.Forbidden=0;PatchWorld_DefenseSpacing.KnightBranches=PatchWorld_DefenseSpacing.ArcherBranches=0;
+  PatchWorld_DefenseSpacing.KnightRedirectGoal=null;
   KingdomEnhancedPlugin.Instance.LogSource.Throw=false;KingdomEnhancedPlugin.Instance.LogSource.Lines.Clear();
   try{body();Check(UnityEngine.Object.Forbidden==0,"no scene scans");passed++;Console.WriteLine("PASS "+name);}catch(Exception e){failed++;Console.WriteLine("FAIL "+name+": "+e.GetBaseException().Message);}
  }
@@ -41,11 +43,27 @@ internal static class Program
   Test("Real Harmony float prefix propagates ref speed and preserves native goal and Wait",()=>{
    var(k,m)=Ready();var prefix=typeof(Mover_DefenseSpacing_DayAssemble_Spread_Patch).GetMethod("Prefix",BindingFlags.Static|BindingFlags.NonPublic);
    var pars=prefix.GetParameters();Check(pars[2].ParameterType==typeof(float).MakeByRefType(),"Harmony speed parameter is ref");
-   object[] args={m,123f,2f};bool run=(bool)prefix.Invoke(null,args);Check(run,"retreat native call continues");SameFloat(123,(float)args[1],"goal unchanged");SameFloat(6,(float)args[2],"ref speed reaches Harmony caller");SameFloat(6,PatchWorld_DefenseSpacing.BranchSpeed,"downstream receives boosted local speed");
+   Check(pars[3].Name=="__result"&&pars[3].ParameterType==typeof(Wait).MakeByRefType(),"Harmony result parameter is ref Wait");
+   Wait sentinel=new();
+   object[] args={m,123f,2f,sentinel};bool run=(bool)prefix.Invoke(null,args);Check(run,"retreat native call continues");SameFloat(123,(float)args[1],"goal unchanged");SameFloat(6,(float)args[2],"ref speed reaches Harmony caller");SameFloat(6,PatchWorld_DefenseSpacing.BranchSpeed,"downstream receives boosted local speed");
+   Check(ReferenceEquals(sentinel,args[3]),"pass-through preserves the incoming result");
    var wait=m.SetGoal((float)args[1],(float)args[2]);Check(ReferenceEquals(wait,m.LastWait),"native Wait preserved");SameFloat(123,m._goalPosition,"native destination unchanged");SameFloat(2,k._retreatSpeed,"no permanent stat edit");
   });
+  Test("Real Harmony float prefix passes the adjusted retreat speed and returns the redirected Wait",()=>
+  {
+   var (_,m)=Ready();
+   PatchWorld_DefenseSpacing.KnightRedirectGoal=120f;
+   var prefix=typeof(Mover_DefenseSpacing_DayAssemble_Spread_Patch).GetMethod("Prefix",BindingFlags.Static|BindingFlags.NonPublic);
+   object[] args={m,123f,2f,null};
+   Check(!(bool)prefix.Invoke(null,args),"knight branch replaces the native call");
+   Check(args[3] is Wait wait&&ReferenceEquals(wait,m.LastWait),"redirect returns the native Wait");
+   SameFloat(120,m._goalPosition,"redirected goal");
+   SameFloat(6,m._goalSpeed,"redirect uses adjusted retreat speed");
+  });
   Test("Real cached Archer branch never receives knight retreat adjustment",()=>{
-   var go=new GameObject();go.AddComponent<Archer>();var mover=go.AddComponent<Mover>();float speed=2;Check(PatchWorld_DefenseSpacing.DayAssembleSpreadPrefix(mover,100,ref speed),"native archer dispatch continues");
+   var go=new GameObject();go.AddComponent<Archer>();var mover=go.AddComponent<Mover>();float speed=2;Wait sentinel=new(),result=sentinel;
+   Check(PatchWorld_DefenseSpacing.DayAssembleSpreadPrefix(mover,100,ref speed,ref result),"native archer dispatch continues");
+   Check(ReferenceEquals(sentinel,result),"archer dispatch preserves the incoming result");
    SameFloat(2,speed,"archer speed unchanged");Check(PatchWorld_DefenseSpacing.ArcherBranches==1&&PatchWorld_DefenseSpacing.KnightBranches==0,"correct cached unit dispatch");
   });
   Console.WriteLine($"RESULT {passed} passed, {failed} failed");Environment.ExitCode=failed==0?0:1;

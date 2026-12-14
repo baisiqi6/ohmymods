@@ -33,6 +33,7 @@ switch (mode)
 using System;
 using UnityEngine;
 using HarmonyLib;
+using Wait = Coatsink.Common.Wait;
 namespace KingdomEnhancedMod;
 internal static class HeavyShieldIdentity
 {
@@ -44,22 +45,30 @@ internal static class PatchWorld_DefenseSpacing
     private static bool _inSetGoalRedirect = false;
     public static int KnightBranches, ArcherBranches;
     public static float BranchGoal, BranchSpeed;
+    public static float? KnightRedirectGoal;
     private static bool Live(UnityEngine.Object value) => value != null;
-    private static bool KnightDayAssembleSpread(Knight knight, Mover mover, float goal, float speed)
-    { KnightBranches++; BranchGoal = goal; BranchSpeed = speed; return true; }
-    private static bool MirrorNightArcherGoal(Archer archer, Mover mover, float goal, float speed)
+    private static bool KnightDayAssembleSpread(Knight knight, Mover mover, float goal, float speed, ref Wait result)
+    {
+        KnightBranches++;
+        BranchGoal = goal;
+        BranchSpeed = speed;
+        if (KnightRedirectGoal is not float target) return true;
+        result = mover.SetGoal(target, speed);
+        return false;
+    }
+    private static bool MirrorNightArcherGoal(Archer archer, Mover mover, float goal, float speed, ref Wait result)
     { ArcherBranches++; BranchGoal = goal; BranchSpeed = speed; return true; }
 """ + "\n" + method + "\n" + role + "\n}\n" + hook + "\n");
         break;
     }
     case "archerband":
     {
-        // archer-night-band suite: real prefix dispatch + real night mirror + real
-        // night parked-follower sweep + real depth-clamp pass & clamp arithmetic
-        // (all verbatim), with the knight day branch and the pass's unrelated
-        // helpers stubbed and the archer-band module compiled for real by the suite.
+        // archer-night-band suite: extract the prefix and both redirect branches
+        // verbatim, along with the night parked-follower sweep and depth-clamp pass.
         string spread = Block(Find("    internal static bool DayAssembleSpreadPrefix("));
         string role = Block(Find("    private static T MoverRole<T>("));
+        string daytime = Block(Find("    private static bool IsDaytime("));
+        string knight = Block(Find("    private static bool KnightDayAssembleSpread("));
         string mirror = Block(Find("    private static bool MirrorNightArcherGoal("));
         string sweep = Block(Find("    private static void NightParkedFollowerSweep("));
         string clamp = Block(Find("    internal static int ClampGuardDepthIndex("));
@@ -75,12 +84,15 @@ internal static class PatchWorld_DefenseSpacing
 using System;
 using UnityEngine;
 using HarmonyLib;
+using Wait = Coatsink.Common.Wait;
 namespace KingdomEnhancedMod;
 internal static class PatchWorld_DefenseSpacing
 {
 """ + depthClampLine + "\n" + """
     private static readonly System.Collections.Generic.Dictionary<int,int> _moverUnitType = new();
     private static bool _inSetGoalRedirect = false;
+    private static readonly System.Collections.Generic.Dictionary<int,int> _dayIndexLeft = new(), _dayIndexRight = new();
+    private static bool _loggedDaySpread;
     private static readonly Side[] MirrorSides = { Side.Left, Side.Right };
     private static bool _loggedNightMirror;
     private static bool _loggedNightRegoal;
@@ -88,11 +100,10 @@ internal static class PatchWorld_DefenseSpacing
     private static float _nextDepthClampAt;
     private static bool _loggedDepthClamp;
     private static bool _loggedHeartbeat;
-    private static bool KnightDayAssembleSpread(Knight knight, Mover mover, float goal, float speed) => true;
     private static Knight[] ScanKnights() => System.Array.Empty<Knight>();
     private static void ToggleFriendlyCollision(Archer[] archers, Knight[] knights) { }
     private static void ScanNightArcherLineup(Kingdom kingdom, Archer[] archers) { }
-""" + "\n" + spread + "\n\n" + role + "\n\n" + mirror + "\n\n" + sweep + "\n\n" + clamp + "\n\n" + depthPass + "\n\n" + crowdSpread + "\n}\n" + hook + "\n");
+""" + "\n" + spread + "\n\n" + role + "\n\n" + daytime + "\n\n" + knight + "\n\n" + mirror + "\n\n" + sweep + "\n\n" + clamp + "\n\n" + depthPass + "\n\n" + crowdSpread + "\n}\n" + hook + "\n");
         break;
     }
     case "follow":

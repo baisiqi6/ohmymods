@@ -56,10 +56,12 @@ public class Kingdom:UnityEngine.MonoBehaviour
 public class Managers{public static Managers Inst=new();public Kingdom kingdom=new GameObjectHolder().Kingdom;private class GameObjectHolder{public Kingdom Kingdom=new UnityEngine.GameObject().AddComponent<Kingdom>();}}
 public class WorldEatingSerpent{public float Position;public float AttackDistance=3;}
 public static class NetworkBigBoss{public static bool HasWorldAuth=true;}
+namespace Coatsink.Common { public class Wait {} }
 public class Mover:UnityEngine.Component
 {
  public int PositionCalls,DirectionWrites;public float _goalPosition,_goalSpeed;public Action OnFloatGoal;
- public void SetGoal(float goal,float speed){PositionCalls++;_goalPosition=goal;_goalSpeed=speed;OnFloatGoal?.Invoke();}
+ public Coatsink.Common.Wait LastWait;
+ public Coatsink.Common.Wait SetGoal(float goal,float speed){PositionCalls++;_goalPosition=goal;_goalSpeed=speed;OnFloatGoal?.Invoke();return LastWait=new();}
  public void SetDirection(int direction){DirectionWrites++;transform.localScale=new(direction,1,1);}
 }
 namespace KingdomEnhancedMod

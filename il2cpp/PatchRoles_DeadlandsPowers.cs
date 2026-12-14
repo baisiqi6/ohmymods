@@ -327,6 +327,22 @@ public static partial class PatchRoles_DeadlandsPowers
         Unregister(archer.Pointer, archer.gameObject);
     }
 
+    internal static void ResetPooledArcherMover(Archer archer)
+    {
+        if (!Live(archer)) return;
+        Mover mover = archer._mover;
+        if (!Live(mover)) return;
+        GameObject go = archer.gameObject;
+        if (!Live(go) || go.activeInHierarchy) return;
+
+        // Clear pooled state without firing movement callbacks during OnDisable.
+        mover.goalMode = Mover.GoalMode.Off;
+        mover._goalObject = null;
+        mover._goalSpeed = 0f;
+        mover._moveSpeed = 0f;
+        mover._goalOffset = 0f;
+    }
+
     // ============================================================
     // Slash 重入守卫：同一骑士同时只允许一个活跃 Slash 枚举器
     // （半窗后雕像/减冷却 buff 下两个 Slash 协程可能重叠，共享 _hitObjects）。
@@ -584,10 +600,22 @@ public static partial class PatchRoles_DeadlandsPowers
         internal readonly IntPtr MoverPtr;
         internal readonly float GoalSpeed;
         internal readonly float MoveSpeed;
+        internal readonly float BoostedGoalSpeed;
+        internal readonly float BoostedMoveSpeed;
         internal readonly float Scale;
         internal readonly Mover.GoalMode GoalMode;
-        internal MoverBoost(bool applied, IntPtr moverPtr, float goalSpeed, float moveSpeed, Mover.GoalMode goalMode, float scale)
-        { Applied = applied; MoverPtr = moverPtr; GoalSpeed = goalSpeed; MoveSpeed = moveSpeed; GoalMode = goalMode; Scale = scale; }
+        internal MoverBoost(bool applied, IntPtr moverPtr, float goalSpeed, float moveSpeed,
+            float boostedGoalSpeed, float boostedMoveSpeed, Mover.GoalMode goalMode, float scale)
+        {
+            Applied = applied;
+            MoverPtr = moverPtr;
+            GoalSpeed = goalSpeed;
+            MoveSpeed = moveSpeed;
+            BoostedGoalSpeed = boostedGoalSpeed;
+            BoostedMoveSpeed = boostedMoveSpeed;
+            GoalMode = goalMode;
+            Scale = scale;
+        }
     }
 
     internal readonly struct ShootBoost
@@ -1071,9 +1099,17 @@ public static partial class PatchRoles_DeadlandsPowers
             if (scale <= 1f) return;
 
             float moveSpeed = __instance._moveSpeed;
-            __state = new MoverBoost(true, __instance.Pointer, goalSpeed, moveSpeed, goalMode, scale);
-            __instance._goalSpeed = goalSpeed * scale;
-            __instance._moveSpeed = moveSpeed * scale;
+            if (!float.IsFinite(goalSpeed) || !float.IsFinite(moveSpeed)) return;
+
+            float boostedGoal = goalSpeed * scale;
+            float boostedMove = moveSpeed * scale;
+            if (!float.IsFinite(boostedGoal) || !float.IsFinite(boostedMove)) return;
+
+            __instance._goalSpeed = boostedGoal;
+            __instance._moveSpeed = boostedMove;
+            // Mono may keep the products at higher precision until the field writes.
+            __state = new MoverBoost(true, __instance.Pointer, goalSpeed, moveSpeed,
+                __instance._goalSpeed, __instance._moveSpeed, goalMode, scale);
         }
         catch (Exception e)
         {
@@ -1091,19 +1127,18 @@ public static partial class PatchRoles_DeadlandsPowers
 #else
             if (__instance == null || __instance.Pointer != __state.MoverPtr) return;
 #endif
-            if (__instance._goalSpeed != __state.GoalSpeed * __state.Scale)
+            if (__instance._goalSpeed != __state.BoostedGoalSpeed)
                 return; // 回调写了新目标速度：两个原值都不碰
             __instance._goalSpeed = __state.GoalSpeed;
+            // An untouched boosted speed can be restored exactly even if the goal vanished.
+            if (__instance._moveSpeed == __state.BoostedMoveSpeed)
+                __instance._moveSpeed = __state.MoveSpeed;
 #if IL2CPP
-            if (Il2CppFastRead.MoverGoalMode(__instance) == __state.GoalMode)
+            else if (Il2CppFastRead.MoverGoalMode(__instance) == __state.GoalMode)
 #else
-            if (__instance.goalMode == __state.GoalMode)
+            else if (__instance.goalMode == __state.GoalMode)
 #endif
                 __instance._moveSpeed /= __state.Scale;
-            else if (__instance._moveSpeed == __state.MoveSpeed * __state.Scale)
-                __instance._moveSpeed = __state.MoveSpeed;
-            // Missing goal objects switch goalMode to Off without writing speed.
-            // Restore that unchanged temporary value, preserving distinct callback writes.
             // goalMode 变化（SetSpeed 等回调直写 _moveSpeed）：除回会污染，保持原样
         }
 
@@ -1233,7 +1268,11 @@ public static class Archer_OnDisable_DeadlandsCleanup_Patch
         try { PatchArcher_Options.ForgetUpdateCache(__instance); }
         catch (Exception e) { PatchRoles_DeadlandsPowers.LogOnce("archer cadence cache cleanup failed", e); }
 #endif
-        try { PatchRoles_DeadlandsPowers.OnArcherDisabled(__instance); }
+        try
+        {
+            PatchRoles_DeadlandsPowers.OnArcherDisabled(__instance);
+            PatchRoles_DeadlandsPowers.ResetPooledArcherMover(__instance);
+        }
         catch (Exception e) { PatchRoles_DeadlandsPowers.LogOnce("archer disable cleanup failed", e); }
     }
 }

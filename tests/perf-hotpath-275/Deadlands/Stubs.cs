@@ -9,6 +9,7 @@ namespace UnityEngine {
  public class Object { static long next; public static readonly List<Object> DestroyRequests=new(); public IntPtr Pointer {get;set;} = (IntPtr)Interlocked.Increment(ref next); public static void Destroy(Object o) { DestroyRequests.Add(o); if(o is Component c) c.gameObject?.Remove(c); } }
  public class GameObject:Object {
   readonly List<Component> components=new(); public int Id {get;set;} public Transform transform; public int layer; public bool activeSelf=true;
+  public bool activeInHierarchy=>activeSelf;
   public GameObject(string name="unit"){Id=(int)Pointer; transform=new Transform {gameObject=this};}
   public int IdReads; public int GetInstanceID(){IdReads++;return Id;} public void SetActive(bool value)=>activeSelf=value;
   public T AddComponent<T>() where T:Component {var c=(T)(typeof(T).GetConstructor(Type.EmptyTypes)!=null ? Activator.CreateInstance(typeof(T)) : Activator.CreateInstance(typeof(T),(IntPtr)100000)); c.gameObject=this;components.Add(c);return c;}
