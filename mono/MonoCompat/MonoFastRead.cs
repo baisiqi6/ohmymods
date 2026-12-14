@@ -5,14 +5,14 @@ namespace KingdomEnhancedMod;
 
 internal static class Il2CppFastRead
 {
-    internal static bool IsLive(UnityEngine.Object obj) => obj != null;
+    internal static bool IsLive(UnityEngine.Object obj) => MonoFastRead.IsLive(obj);
     internal static bool IsLive(UnityEngine.Object obj, out IntPtr pointer)
         => CachedPtr(obj, out pointer) != IntPtr.Zero;
     internal static IntPtr CachedPtr(UnityEngine.Object obj) => MonoFastRead.CachedPtr(obj);
     internal static IntPtr CachedPtr(UnityEngine.Object obj, out IntPtr pointer)
     {
         pointer = MonoObjectIdentity.Key(obj);
-        return IsLive(obj) ? pointer : IntPtr.Zero;
+        return MonoFastRead.CachedPtr(obj);
     }
     internal static IntPtr Ptr(UnityEngine.Object obj) => MonoObjectIdentity.Ptr(obj);
     internal static IntPtr Ptr(object obj) => MonoObjectIdentity.Ptr(obj);
@@ -40,7 +40,10 @@ internal static class Il2CppFastRead
         return IsLive(holder) ? holder.BiomeIndex : -1;
     }
 
-    internal static Game.State GameState(Game game, bool requireLiveState = false)
+    internal static int BiomeIndex(int frame, NetworkStamp network) => BiomeIndex();
+
+    internal static Game.State GameState(Game game) => GameState(game, requireLiveState: false);
+    internal static Game.State GameState(Game game, bool requireLiveState)
         => IsLive(game) ? game.state : Game.State.Quitting;
     internal static int CurrentLand(Game game) => game.currentLand;
     internal static NetworkPostbox NetworkPostboxInst() => NetworkPostbox.Instance;
@@ -63,8 +66,9 @@ internal static class Il2CppFastRead
     internal static bool TryComponentGameObjectIdentity(Component component, out IntPtr pointer, out int id)
     {
         var obj = ComponentGameObject(component);
-        pointer = CachedPtr(obj);
-        id = pointer != IntPtr.Zero ? InstanceId(obj) : 0;
+        bool live = IsLive(obj);
+        pointer = live ? MonoObjectIdentity.Key(obj) : IntPtr.Zero;
+        id = live ? InstanceId(obj) : 0;
         return id != 0;
     }
 
@@ -126,7 +130,9 @@ internal static class Il2CppFastRead
 
     internal static int InstanceId(UnityEngine.Object obj) => ReferenceEquals(obj, null) ? 0 : obj.GetInstanceID();
     internal static bool IsOnline() => NetworkBigBoss.IsOnline;
+    internal static bool IsOnline(int frame, NetworkStamp network) => IsOnline();
     internal static bool HasWorldAuth() => NetworkBigBoss.HasWorldAuth;
+    internal static bool HasWorldAuth(int frame, NetworkStamp network) => HasWorldAuth();
     internal static bool IsClientPresent() => NetworkBigBoss.IsClientPresent;
     internal static bool HasClientCaughtUp() => NetworkBigBoss.HasClientCaughtUp;
     internal static bool IsMainSceneActive() => ProgramDirector.IsMainSceneActive();
@@ -179,6 +185,7 @@ internal static class Il2CppFastRead
     internal static bool EmbarkeeIsEmbarked(Embarkee embarkee) => embarkee.IsEmbarked;
     internal static bool EmbarkeeTargetingEmbarkable(Embarkee embarkee) => embarkee.IsTargetingEmbarkable;
     internal static bool KingdomIsDaytime(Kingdom kingdom) => kingdom.isDaytime;
+    internal static bool KingdomHasBorderLoaded(Kingdom kingdom) => IsLive(kingdom) && kingdom._hasBorderLoaded;
     internal static int KnightState(StateMachine state) => state.Current;
     internal static Mover.GoalMode MoverGoalMode(Mover mover) => mover.goalMode;
     internal static bool MoverMovingToGoal(Mover mover) => mover.movingToGoal;

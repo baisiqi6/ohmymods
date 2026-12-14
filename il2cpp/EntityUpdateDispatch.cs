@@ -345,12 +345,27 @@ internal static class EntityUpdateDispatch
 
     private static bool MoverPrefix(Mover __instance, out MoverState __state)
     {
+        __state = default;
 #if !ANDROID && BIE
         if (PatchDiag_FrameWatch.MoverCensusFrameActive)
             PatchDiag_FrameWatch.ObserveMoverCensus(__instance);
+#endif
+#if MONO
+        IntPtr ptr = HasMoverDemand ? MonoObjectIdentity.Key(__instance) : IntPtr.Zero;
+        if (ptr == IntPtr.Zero
+            || (!SquadFollowGuard.TryGetTrackedMover(ptr, out Mover trackedMover)
+                && !PatchRoles_DeadlandsPowers.ByMover.ContainsKey(ptr)
+                && !SamuraiChoreoMotion.TryGetTrackedMover(ptr, out trackedMover)))
+        {
+#if !ANDROID && BIE
+            if (PatchDiag_FrameWatch.RecordingCounters) PatchDiag_FrameWatch.RecordMoverUntrackedCall();
+#endif
+            return true;
+        }
+#endif
+#if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
 #endif
-        __state = default;
         __state.Entered = true;
         _moverDepth++;
         // The follow guard compares the original tuple, before the temporary speed boost.
@@ -417,20 +432,40 @@ internal static class EntityUpdateDispatch
     private static class ArcherUpdate
     {
         [HarmonyPrefix, HarmonyPriority(Priority.First)]
-        private static void Prefix(Archer __instance)
+        private static void Prefix(Archer __instance, out bool __state)
         {
+#if MONO
+            var observe = PatchArcher_Options.OnArcherObserved;
+            bool needObserve = observe != null && (!ReferenceEquals(observe, WorldEntityRegistry.ObserveArcherDelegate)
+                || WorldEntityRegistry.NeedsArcherObservation(MonoObjectIdentity.Key(__instance)));
+            bool hero = HeroArcherCombat.WantsUpdateObservation;
+            bool rate = PatchArcher_Options.WantsRateUpdate;
+            bool deadlands = PatchRoles_DeadlandsPowers.HasArcherUpdateWork;
+            __state = needObserve || hero || rate || deadlands || PatchArcher_Options.HasPendingTimerProbes;
+            if (!__state) return;
+#else
+            __state = true;
+#endif
 #if !ANDROID && BIE
             using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd);
 #endif
+#if MONO
+            if (needObserve) observe.Invoke(__instance);
+            if (hero) HeroArcherCombat.Observe(__instance);
+            if (rate || hero) PatchArcher_Options.OnArcherUpdateEnter(__instance);
+            if (deadlands) PatchRoles_DeadlandsPowers.ArcherUpdatePrefix(__instance);
+#else
             PatchArcher_Options.OnArcherObserved?.Invoke(__instance);
             HeroArcherCombat.Observe(__instance);
             PatchArcher_Options.OnArcherUpdateEnter(__instance);
             PatchRoles_DeadlandsPowers.ArcherUpdatePrefix(__instance);
+#endif
         }
 
         [HarmonyPostfix, HarmonyPriority(Priority.Last)]
-        private static void Postfix(Archer __instance)
+        private static void Postfix(Archer __instance, bool __state)
         {
+            if (!__state) return;
 #if !ANDROID && BIE
             using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd);
 #endif
@@ -438,8 +473,9 @@ internal static class EntityUpdateDispatch
         }
 
         [HarmonyFinalizer]
-        private static void Finalizer(Archer __instance, Exception __exception)
+        private static void Finalizer(Archer __instance, Exception __exception, bool __state)
         {
+            if (!__state) return;
 #if !ANDROID && BIE
             using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ArcherUpd);
 #endif

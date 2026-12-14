@@ -246,6 +246,7 @@ info "  游戏目标 : ${APP_PATH}"
 info "  Data 链接: ${ALIAS_STATUS}"
 
 cd "$SCRIPT_DIR" || die "无法切换到 Mod 目录：${SCRIPT_DIR}"
+export MONO_GC_PARAMS="${MONO_GC_PARAMS:-incremental=1}"
 if [ "${#GAME_ARGS[@]}" -gt 0 ]; then
     exec ./run_bepinex.sh "$APP_PATH" --doorstop-mono-dll-search-path-override "${SCRIPT_DIR}/BepInEx/core" "${GAME_ARGS[@]}"
 else

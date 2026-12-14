@@ -58,8 +58,11 @@ public class ModPanel : MonoBehaviour
         PatchDiag_FrameWatch.Tick();
         using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.Update);
 #endif
-#if IL2CPP && !ANDROID && BIE && KTC_GAME_250
+#if (IL2CPP || MONO) && !ANDROID && BIE && KTC_GAME_250
         PatchPerf_Physics2DTuner.Sync();
+#endif
+#if MONO && !ANDROID && BIE && !FRAME_WATCH_HOST
+        MonoFramePacing.Sync();
 #endif
 #if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.Upd);
@@ -123,6 +126,10 @@ public class ModPanel : MonoBehaviour
             WallEngineerRuntime.Tick(Managers.Inst, Time.time);
 #endif
         }
+#if BIE && MONO && !ANDROID
+        // Mono panel focus can change the native menu and time scale in the group above.
+        using var context = FrameWorldContext.Capture();
+#endif
 #if !ANDROID && BIE
         using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Hud))
 #endif
@@ -510,7 +517,7 @@ public class ModPanel : MonoBehaviour
     // 首帧下限估算（真实高度由实测接管后此项不再决定滚动范围）。
     private static int EstimateCards() => _category switch
     {
-#if IL2CPP && !ANDROID && BIE && KTC_GAME_250
+#if (IL2CPP || MONO) && !ANDROID && BIE && KTC_GAME_250
         CategoryKingdom => 7,
 #else
         CategoryKingdom => 6,
@@ -540,9 +547,13 @@ public class ModPanel : MonoBehaviour
         {
             case CategoryKingdom:
                 Toggle(ref y, width, "启用增强 Mod", ModConfig.Enabled, "关闭玩法修改；面板本身与自动暂停不受此开关影响。");
-#if IL2CPP && !ANDROID && BIE && KTC_GAME_250
+#if (IL2CPP || MONO) && !ANDROID && BIE && KTC_GAME_250
                 Toggle(ref y, width, "物理多线程加速", ModConfig.Physics2DMultithreadingEnabled,
+#if MONO
+                    "Mac 2.4.7 Mono · 开启 Box2D 多线程与物理迭代调优；关闭恢复原版物理设置。");
+#else
                     "Windows 2.5.x · 开启 Box2D 多线程物理优化（大幅提升后期与夜战帧率）；关闭即时恢复原版物理。");
+#endif
 #endif
                 Toggle(ref y, width, "钱袋无底洞", ModConfig.BottomlessPurseEnabled, "所有世界 · 取消袋内金币/宝石自碰撞，重叠沉底不顶满溢币并降低物理开销；关闭即时恢复原版堆叠。");
                 IntegerSlider(ref y, width, "原生宝石箱加成", ModConfig.NativeGemChestBonus,

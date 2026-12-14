@@ -95,7 +95,7 @@ internal static class HeavyShieldShopShell
                 throw new InvalidOperationException("stock cleanup pending: " + CustomShopStocks.Shield.Fault);
             AdvanceFailedStarts();
             ObserveNativeSettlement();
-#if IL2CPP
+#if IL2CPP || MONO
             if (_retiring) { if (ShopUnscaledTime() >= _cleanupRetryAt) Clear(_retryReason); return; }
 #else
             if (_retiring) { if (Time.unscaledTime >= _cleanupRetryAt) Clear(_retryReason); return; }
@@ -125,7 +125,7 @@ internal static class HeavyShieldShopShell
                     if (!_menuSuspended) { CancelPendingTransactionsBeforeNativeSave(); _menuSuspended = true; }
                     UpdatePaymentGates(); _status = "已暂停，盾具店保留"; return;
                 case HeroShopRetention.Outcome.Create:
-#if IL2CPP
+#if IL2CPP || MONO
                     if (ShopUnscaledTime() < _retryAt || ShopSaving()) return;
                     _retryAt = ShopUnscaledTime() + 5f; Create(kingdom, layer); return;
 #else
@@ -138,7 +138,7 @@ internal static class HeavyShieldShopShell
         catch (Exception e)
         {
             if (!_failureLogged) { Log("unavailable stage=" + _stage + ": " + e); _failureLogged = true; }
-#if IL2CPP
+#if IL2CPP || MONO
             Clear("error"); _retryAt = ShopUnscaledTime() + 10f;
 #else
             Clear("error"); _retryAt = Time.unscaledTime + 10f;
@@ -147,26 +147,26 @@ internal static class HeavyShieldShopShell
     }
     private static HeroShopRetention.Probe Observe(bool enabled, out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
     {
-#if IL2CPP
+#if IL2CPP || MONO
         bool hasShop = Il2CppFastRead.IsLive(_object) || Il2CppFastRead.IsLive(_kingdom) || _points != null;
 #else
         bool hasShop = _object != null || _kingdom != null || _points != null;
 #endif
         bool context = TryContext(out kingdom, out layer, useSnapshot);
-#if IL2CPP
+#if IL2CPP || MONO
         bool sameWorld = context && hasShop && Il2CppFastRead.IsLive(_object) && Il2CppFastRead.IsLive(_kingdom) && Il2CppFastRead.IsLive(_layer)
 #else
         bool sameWorld = context && hasShop && _object != null && _kingdom != null && _layer != null
 #endif
             && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
-#if IL2CPP
+#if IL2CPP || MONO
         var state = context ? ShopState(useSnapshot) : default;
 #else
         var state = context ? Managers.Inst.game.state : default;
 #endif
         return new HeroShopRetention.Probe
         {
-#if IL2CPP
+#if IL2CPP || MONO
             FeatureEnabled = enabled, Offline = ShopOffline(useSnapshot),
 #else
             FeatureEnabled = enabled, Offline = !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth,
@@ -174,7 +174,7 @@ internal static class HeavyShieldShopShell
             HasShop = hasShop, SameScene = context, Playing = context && state == Game.State.Playing,
             Menu = context && state == Game.State.Menu, SameWorld = sameWorld,
             HeaderOk = sameWorld && ObserveHeader(useSnapshot),
-#if IL2CPP
+#if IL2CPP || MONO
             SceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object) && Il2CppFastRead.IsLive(_layer) && ShopLayerActive(_layer, useSnapshot)
 #else
             SceneAlive = _object != null && _object.activeInHierarchy && _layer != null && _layer.gameObject.activeInHierarchy
@@ -204,16 +204,16 @@ internal static class HeavyShieldShopShell
     private static bool TryContext(out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
     {
         kingdom = null; layer = null;
-#if IL2CPP
+#if IL2CPP || MONO
         if (!ShopOffline(useSnapshot)) return false;
 #else
         if (NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return false;
 #endif
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         if (useSnapshot && FrameWorldContext.Frame >= 0)
             return FrameWorldContext.TryGetShopContext(out kingdom, out layer);
 #endif
-#if IL2CPP
+#if IL2CPP || MONO
         var managers = Il2CppFastRead.ManagersInst();
         if (!Il2CppFastRead.IsLive(managers) || !Il2CppFastRead.IsLive(managers.game) || !Il2CppFastRead.IsLive(managers.world) || !Il2CppFastRead.IsLive(managers.payables)
             || !Il2CppFastRead.IsLive(managers.kingdom) || !managers.kingdom.HasBorderLoaded || !Il2CppFastRead.IsLive(managers.world.gameLayer)) return false;
@@ -225,7 +225,7 @@ internal static class HeavyShieldShopShell
         kingdom = managers.kingdom; layer = managers.world.gameLayer; return true;
     }
 
-#if IL2CPP
+#if IL2CPP || MONO
     private static Game.State ShopState(bool useSnapshot)
     {
 #if BIE && !ANDROID
@@ -267,7 +267,7 @@ internal static class HeavyShieldShopShell
 
     private static bool ShopSaving()
     {
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         return FrameWorldContext.IsSavingGame;
 #else
         return IslandSaveData.isSavingGame;
@@ -594,20 +594,20 @@ internal static class HeavyShieldShopShell
         if (_points == null) return;
         bool globalBlocked = _economyFault || _retiring || _menuSuspended || ShopSaving()
             || !HeavyShieldRuntime.CarrierPreflightReady || !_bowUsableCached || AnyBusy();
-#if IL2CPP
+#if IL2CPP || MONO
         var reservationSession = globalBlocked ? null : HeavyShieldIdentity.ObservePurchaseGates();
 #endif
         for (int i = 0; i < _points.Length; i++)
         {
             var point = _points[i];
-#if IL2CPP
+#if IL2CPP || MONO
             if (point == null || !Il2CppFastRead.IsLive(point.Payable)) continue;
 #else
             if (point == null || point.Payable == null) continue;
 #endif
             // Started stays usable for native completion even while the shop waits to retire.
             bool blocked = point.Payment.Busy ? !CanPay(i, _shopLife, point.Payer)
-#if IL2CPP
+#if IL2CPP || MONO
                 : !HeavyShieldIdentity.CanReservePurchase(reservationSession, point.Payment.Kind) || point.Disabled;
 #else
                 : globalBlocked || !HeavyShieldIdentity.CanReservePurchase(point.Payment.Kind) || point.Disabled;
@@ -717,7 +717,7 @@ internal static class HeavyShieldShopShell
     }
     internal static void Clear(string reason)
     {
-#if IL2CPP && !ANDROID
+#if (IL2CPP || MONO) && !ANDROID
         HeavyShieldRuntime.InvalidateCarrierPreflight();
 #endif
         if (_clearing) return;
@@ -941,9 +941,9 @@ internal static class HeavyShieldShopShell
     }
     private static bool WithdrawOutsideTerritory()
     {
-#if IL2CPP
+#if IL2CPP || MONO
         float now = ShopUnscaledTime();
-        if (now < _nextSiteCheck || IslandSaveData.isSavingGame || Il2CppFastRead.TimeScale() <= 0f) return false;
+        if (now < _nextSiteCheck || ShopSaving() || Il2CppFastRead.TimeScale() <= 0f) return false;
 #else
         float now = Time.unscaledTime;
         if (now < _nextSiteCheck || IslandSaveData.isSavingGame || Time.timeScale <= 0f) return false;
@@ -955,14 +955,14 @@ internal static class HeavyShieldShopShell
         Clear("territory-contracted"); _retryAt = 0f; return true;
     }
     private static bool Live(UnityEngine.Object obj)
-#if IL2CPP
+#if IL2CPP || MONO
         => Il2CppFastRead.IsLive(obj);
 #else
         => obj != null;
 #endif
 
     private static int FrameCountNow()
-#if BIE && IL2CPP && !ANDROID
+#if BIE && (IL2CPP || MONO) && !ANDROID
         => FrameWorldContext.FrameCount;
 #elif IL2CPP
         => Il2CppFastRead.FrameCount();

@@ -46,8 +46,10 @@ internal static class PatchCombatChaseGuard
     private static bool _scannerInstallAttempted;
 #endif
     private static IntPtr CurrentWorld, CurrentRoot;
-#if IL2CPP
+#if IL2CPP || MONO
     private static (int Frame, Il2CppFastRead.NetworkStamp Network, World World, Transform Root, Kingdom Kingdom) ContextStamp;
+#endif
+#if IL2CPP
     private static (IntPtr Ground, IntPtr Engine, int Frame) GroundStamp;
     private static float GroundMin, GroundMax;
     private static (IntPtr Kingdom, int Frame) GuardStamp;
@@ -75,8 +77,10 @@ internal static class PatchCombatChaseGuard
         ScannerCache.Clear();
 #endif
         CurrentWorld = CurrentRoot = IntPtr.Zero;
-#if IL2CPP
+#if IL2CPP || MONO
         ContextStamp = default;
+#endif
+#if IL2CPP
         GroundStamp = default;
         GuardStamp = default;
         GuardLeftValid = GuardRightValid = false;
@@ -88,7 +92,7 @@ internal static class PatchCombatChaseGuard
     {
         world = null; root = null; kingdom = null;
         if (!unpaused && TimeScale() <= 0f) return false; // Pause preserves the current plan without moving or filtering.
-#if IL2CPP
+#if IL2CPP || MONO
         if (!ModConfig.Enabled.Value) { Clear(); return false; }
         int frame = Il2CppFastRead.FrameCount();
         var network = Il2CppFastRead.NetworkSource();
@@ -121,7 +125,7 @@ internal static class PatchCombatChaseGuard
         {
             Clear(); CurrentWorld = world.Pointer; CurrentRoot = root.Pointer;
         }
-#if IL2CPP
+#if IL2CPP || MONO
         ContextStamp = (frame, network, world, root, kingdom);
 #endif
         return true;
@@ -715,10 +719,19 @@ internal static class PatchCombatChaseGuard
     {
         [HarmonyPostfix] private static void Postfix(Scanner __instance)
         {
+#if MONO && !ANDROID
+            if (Scanners.Count == 0 || ReferenceEquals(__instance, null)
+                || !Scanners.TryGetValue(MonoObjectIdentity.Key(__instance), out var state)) return;
+#if BIE
+            using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ChaseGuard);
+#endif
+            try { Filter(__instance, state); } catch (Exception e) { Error(e); }
+#else
 #if !ANDROID && BIE
             using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.ChaseGuard);
 #endif
             try { Filter(__instance); } catch (Exception e) { Error(e); }
+#endif
         }
     }
 #endif

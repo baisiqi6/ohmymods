@@ -1,16 +1,24 @@
 using System;
 using System.Collections.Generic;
+using System.Linq.Expressions;
 using System.Reflection;
-using HarmonyLib;
 
 namespace KingdomEnhancedMod;
 
 internal static class MonoListVersion<T>
 {
-    private static readonly FieldInfo Version = AccessTools.Field(typeof(List<T>), "_version")
-        ?? throw new MissingFieldException(typeof(List<T>).FullName, "_version");
+    private static readonly Func<List<T>, int> ReadVersion = CompileVersion();
 
-    internal static int Read(List<T> list) => (int)Version.GetValue(list);
+    internal static int Read(List<T> list) => ReadVersion(list);
+
+    private static Func<List<T>, int> CompileVersion()
+    {
+        var type = typeof(List<T>);
+        var field = type.GetField("_version", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException(type.FullName, "_version");
+        var list = Expression.Parameter(type);
+        return Expression.Lambda<Func<List<T>, int>>(Expression.Field(list, field), list).Compile();
+    }
 }
 
 // netstandard2.1 doesn't provide PriorityQueue. Tool assignment supplies a fixed
