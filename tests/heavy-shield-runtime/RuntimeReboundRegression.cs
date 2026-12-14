@@ -36,6 +36,7 @@ internal static class RuntimeReboundRegression
         StealerPrefabMask();
 #endif
         ChildRendererBarrierSelection();
+        FrontContactAfterBlockUsesStoredShieldX();
         FrontWallEligibility();
         PositiveRight();
         PositiveLeft();
@@ -1175,6 +1176,46 @@ internal static class RuntimeReboundRegression
                 "471 collision commit rechecks child selection and rejects a newly preferred native renderer");
         }
         finally { earlier.SetActive(false); } // restore the original renderer selection for fixture detach
+    }
+
+    private static void FrontContactAfterBlockUsesStoredShieldX()
+    {
+        using var f = new Fixture();
+        Prepare(f, "600 stored shieldX");
+        const float shieldX = 100.3f; // (double)100.3f + (double)0.45f != (double)(float)(100.3f + 0.45f) on Mono
+        Check((double)shieldX + (double)HeavyShieldRuntime.ShieldFrontClearance != (double)(float)(shieldX + HeavyShieldRuntime.ShieldFrontClearance),
+            "600 fixture coordinate exercises Mono float64/float32 clearance rounding difference");
+
+        f.Go.transform.position = new(shieldX, 0f);
+        var troll = TrollAt(shieldX + 0.10f);
+        var body = troll.gameObject.AddComponent<Rigidbody2D>();
+        body.velocity = new(-4f, 0f);
+        Check(HeavyShieldRuntime.TryFrontContact(troll, f.Damage, true, out var contact)
+            && contact.ShieldX == shieldX
+            && contact.FrontX == (float)(shieldX + HeavyShieldRuntime.ShieldFrontClearance),
+            "600 front contact records exact stored shieldX and frontX");
+
+        contact.Stop(push: false, afterBlock: true);
+        Check(troll.transform.position.x == contact.FrontX && body.velocity.x == 0f,
+            "600 stationary shield afterBlock stop clamps to FrontX and zeroes inward velocity");
+
+        // A moved carrier must still abort the stale afterBlock commit.
+        troll.transform.position = new(shieldX + 0.10f, 0f);
+        body.velocity = new(-4f, 0f);
+        f.Go.transform.position = new(shieldX + 0.01f, 0f);
+        contact.Stop(push: false, afterBlock: true);
+        Check(troll.transform.position.x == shieldX + 0.10f && body.velocity.x == -4f,
+            "600 moved shield aborts stale afterBlock commit");
+
+        // Ensure FrontContact.Stop IL never reloads ShieldFrontClearance (0.45f) to recompute FrontX.
+        byte[] il = typeof(HeavyShieldRuntime.FrontContact)
+            .GetMethod("Stop", BindingFlags.NonPublic | BindingFlags.Instance)
+            .GetMethodBody().GetILAsByteArray();
+        int clearanceBits = BitConverter.SingleToInt32Bits(HeavyShieldRuntime.ShieldFrontClearance);
+        bool loadsClearance = false;
+        for (int i = 0; i + 4 < il.Length; i++)
+            if (il[i] == 0x22 && BitConverter.ToInt32(il, i + 1) == clearanceBits) { loadsClearance = true; break; }
+        Check(!loadsClearance, "600 FrontContact.Stop IL does not recompute shield.x + Facing * ShieldFrontClearance");
     }
 
     private static void FrontWallEligibility()

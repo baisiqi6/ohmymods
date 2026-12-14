@@ -156,13 +156,14 @@ internal static class HeavyShieldRuntime
         internal readonly float VelocityX;
         internal readonly Vector3 Position;
         internal readonly int Facing;
+        internal readonly float ShieldX;
         internal readonly float FrontX;
 
         internal FrontContact(Entry barrier, GameObject source, Damageable sourceDamage,
-            in CombatTargetToken life, Rigidbody2D body, float velocityX, Vector3 position, float frontX)
+            in CombatTargetToken life, Rigidbody2D body, float velocityX, Vector3 position, float shieldX, float frontX)
         {
             Barrier = barrier; Source = source; SourceDamage = sourceDamage; SourceLife = life;
-            Body = body; VelocityX = velocityX; Position = position; Facing = barrier.Facing; FrontX = frontX;
+            Body = body; VelocityX = velocityX; Position = position; Facing = barrier.Facing; ShieldX = shieldX; FrontX = frontX;
         }
 
         // No intervening callbacks for intent/Drive. After TryBlock, recheck life and
@@ -178,7 +179,9 @@ internal static class HeavyShieldRuntime
                     || !CombatTargetToken.Matches(current, SourceLife)) return;
                 position = HeavyShieldRuntime.Position(Source);
                 var shield = HeavyShieldRuntime.Position(Barrier.Carrier);
-                if (!Finite(position) || !Finite(shield) || shield.x + Facing * ShieldFrontClearance != FrontX
+                // Compare the stored float32 carrier X directly; recomputing shield.x + Facing * clearance
+                // stays float64 on Mono's evaluation stack and false-mismatches float32 FrontX.
+                if (!Finite(position) || !Finite(shield) || shield.x != ShieldX
                     || !IsFrontZone((position.x - shield.x) * Facing, position.y - shield.y)) return;
                 if (Live(Body)) velocityX = ReadVelocityX(Body);
             }
@@ -247,7 +250,7 @@ internal static class HeavyShieldRuntime
         if (!float.IsFinite(frontX)) return false;
         var damage = Lookup<Damageable>(source);
         if (!IsLiveDamage(damage) || !CombatTargetLife.TryResolve(damage, out var life)) return false;
-        contact = new(e, source, damage, life, body, velocityX, position, frontX);
+        contact = new(e, source, damage, life, body, velocityX, position, shieldX, frontX);
         return true;
     }
 
