@@ -49,7 +49,6 @@ public static class PatchEconomy_BankAssistants
     // 给玩家留出自己捡的明显窗口。Wildlife 类币不会自动消失，晚吸无经济损失。
     internal const float FARM_COIN_MATURITY_SECONDS = 3f;
     internal const float SWEEP_RADIUS = 0.35f;
-    internal const float ACTIVE_SCALING_STEP = 8f;
     // Registrar already iterates its central dropped-item list. Using the full float
     // range preserves the promised whole-island scan on unusually long islands.
     internal const float WORLD_SCAN_RANGE = float.MaxValue;
@@ -941,7 +940,6 @@ public class BankAssistantCoordinator : MonoBehaviour
     private const float TELEPORT_APPROACH_DISTANCE = PatchEconomy_BankAssistants.TELEPORT_APPROACH_DISTANCE;
     private const float PICKUP_DISTANCE = PatchEconomy_BankAssistants.PICKUP_DISTANCE;
     private const float SWEEP_RADIUS = PatchEconomy_BankAssistants.SWEEP_RADIUS;
-    private const float ACTIVE_SCALING_STEP = PatchEconomy_BankAssistants.ACTIVE_SCALING_STEP;
     private const float ASSISTANT_RUN_SPEED = PatchEconomy_BankAssistants.ASSISTANT_RUN_SPEED;
     private const float ASSISTANT_PATROL_SPEED = PatchEconomy_BankAssistants.ASSISTANT_PATROL_SPEED;
     private const float PATROL_HALF_WIDTH = PatchEconomy_BankAssistants.PATROL_HALF_WIDTH;
@@ -988,11 +986,12 @@ public class BankAssistantCoordinator : MonoBehaviour
         // 断流等待 deadline（Time.time，>0 表示正在等下一枚成熟币）。首次断流建立，后续
         // 扫描不续期；新目标/新成功拾取/回家/借用/换世界/整表重置一律清零，防止残留。
         public float WaitDeadline;
-        // issue-89 同君主单轮收币：本轮工作种类与（仅 KnownPlayer）实际 Player 对象。
+        // 本轮工作种类与独占身份：KnownPlayer 记录实际 Player，Farm 记录农场键。
         // 只在真实认领成功后建立；单币 ReleaseTarget 不释放它，满趟回家/等待到期收工/
         // 生命周期退出/整表重置才释放。
         public BankAssistantCoinOriginKind RoundKind;
         public Player PlayerRoundOwner;
+        public BankAssistantFarmKey FarmRoundKey;
 
         public AssistantState(int index) { Index = index; }
     }
@@ -1017,6 +1016,8 @@ public class BankAssistantCoordinator : MonoBehaviour
     // 共用一张 per-life 记录，并由三个 Drop/生命周期 hook 换代；扫描/认领只在当前
     // world 内消费它，绝不放开 Wildlife 门槛或按距离猜玩家。
     private static readonly List<Player> PendingPlayerBuffer = new();
+    private static readonly List<BankAssistantFarmKey> PendingFarmBuffer = new();
+    private static BankAssistantFarmKey[] CandidateFarmBuffer = new BankAssistantFarmKey[SCAN_BUFFER_SIZE];
     private static readonly HashSet<string> LoggedDiagnosticStates = new();
     private static readonly Il2CppReferenceArray<DroppableCurrency> ScanBuffer =
         new Il2CppReferenceArray<DroppableCurrency>(SCAN_BUFFER_SIZE);
@@ -1104,18 +1105,40 @@ public class BankAssistantCoordinator : MonoBehaviour
                 ForgetObservation(coin);
                 return;
             }
-            bool farm;
-            try { farm = dropper.GetComponentInParent<Farmland>() != null; }
-            catch (Exception) { farm = false; }
-            if (farm)
+            Farmland farmland;
+            try { farmland = dropper.GetComponentInParent<Farmland>(); }
+            catch (Exception) { farmland = null; }
+            if (BankAssistantHotRead.Live(farmland))
             {
-                BankAssistantCoinOrigin.MarkDropFarm(coin);
+                BankAssistantCoinOrigin.MarkDropFarm(coin, ResolveDropFarmKey(farmland));
                 ForgetObservation(coin);
                 return;
             }
         }
         BankAssistantCoinOrigin.Clear(coin);
         ForgetObservation(coin);
+    }
+
+    private static BankAssistantFarmKey ResolveDropFarmKey(Farmland farmland)
+    {
+        BankAssistantFarmKey houseKey = BankAssistantFarmKey.None;
+        try
+        {
+            Farmhouse house = farmland.farmhouse;
+            if (BankAssistantHotRead.Live(house))
+                houseKey = BankAssistantFarmKey.FromGameObject(house.gameObject);
+        }
+        catch (Exception) { }
+
+        BankAssistantFarmKey farmlandKey = BankAssistantFarmKey.None;
+        if (!houseKey.IsValid)
+        {
+            try { farmlandKey = BankAssistantFarmKey.FromGameObject(farmland.gameObject); }
+            catch (Exception) { }
+        }
+        return BankAssistantFarmLeasePolicy.ResolveFarmKey(
+            houseKey.IsValid, houseKey.InstanceId, houseKey.Pointer,
+            farmlandKey.IsValid, farmlandKey.InstanceId, farmlandKey.Pointer);
     }
 
     /// <summary>
@@ -1307,10 +1330,15 @@ public class BankAssistantCoordinator : MonoBehaviour
     /// UnknownPlayer 通道；exactFarm 只认真实农田标记；其余不可收集。
     /// </summary>
     private static BankAssistantCoinOriginKind ClassifyCoin(DroppableCurrency coin, out Player player)
+        => ClassifyCoin(coin, out player, out _);
+
+    private static BankAssistantCoinOriginKind ClassifyCoin(DroppableCurrency coin, out Player player,
+        out BankAssistantFarmKey farmKey)
     {
         player = null;
+        farmKey = BankAssistantFarmKey.None;
         if (coin == null || coin.gameObject == null) return BankAssistantCoinOriginKind.None;
-        BankAssistantCoinOriginKind kind = BankAssistantCoinOrigin.KindOf(coin, out player);
+        BankAssistantCoinOriginKind kind = BankAssistantCoinOrigin.KindOf(coin, out player, out farmKey);
         if (kind == BankAssistantCoinOriginKind.KnownPlayer)
         {
             if (player != null && SafeInCurrentLayer(player.gameObject))
@@ -1364,29 +1392,47 @@ public class BankAssistantCoordinator : MonoBehaviour
         return false;
     }
 
-    private static int CountRounds(BankAssistantCoinOriginKind kind)
+    private static void ReadFarmLeases(Span<BankAssistantCoinOriginKind> kinds, Span<BankAssistantFarmKey> farms)
     {
-        int count = 0;
         for (int i = 0; i < Assistants.Length; i++)
-            if (Assistants[i].RoundKind == kind) count++;
-        return count;
+        {
+            kinds[i] = Assistants[i].RoundKind;
+            farms[i] = Assistants[i].FarmRoundKey;
+        }
+    }
+
+    private static bool FarmRoundOwned(BankAssistantFarmKey farmKey, AssistantState helper)
+    {
+        Span<BankAssistantCoinOriginKind> kinds = stackalloc BankAssistantCoinOriginKind[Assistants.Length];
+        Span<BankAssistantFarmKey> farms = stackalloc BankAssistantFarmKey[Assistants.Length];
+        ReadFarmLeases(kinds, farms);
+        return BankAssistantFarmLeasePolicy.IsFarmOwnedByOther(farmKey, kinds, farms, helper.Index);
     }
 
     /// <summary>
     /// 统一兼容门（初派 / 续链 / 近币换向 / 沿路扫币四处共用）：
     /// * 已有轮次的槽只能认领本轮的币——KnownPlayer 只认同一 Player 对象，
-    ///   UnknownPlayer 只认未知来源，Farm 只认 exactFarm；unknown 与 known 双向互斥；
+    ///   UnknownPlayer 只认未知来源，Farm 只认当前农场；unknown 与 known 双向互斥；
     /// * 空槽可认领任意来源，但同 Player 至多一槽、unknown 至多一槽；
     /// * 农田不受玩家轮次互斥影响（可与玩家轮次/补货并行）。
     /// </summary>
     private static bool IsWorkCompatible(AssistantState helper,
-        BankAssistantCoinOriginKind kind, Player player)
+        BankAssistantCoinOriginKind kind, Player player, BankAssistantFarmKey farmKey, bool allowFarmSwitch = false)
     {
         if (helper == null) return false;
+        if (kind == BankAssistantCoinOriginKind.Farm)
+        {
+            // 持有农场键的普通续收只需比较身份。初派和切换才检查其他槽的租约。
+            bool checkOtherSlots = helper.RoundKind == BankAssistantCoinOriginKind.None
+                || (helper.RoundKind == BankAssistantCoinOriginKind.Farm
+                    && (!helper.FarmRoundKey.IsValid || allowFarmSwitch));
+            return BankAssistantFarmLeasePolicy.CanClaimFarmCoin(helper.RoundKind, helper.FarmRoundKey,
+                farmKey, checkOtherSlots && FarmRoundOwned(farmKey, helper), allowFarmSwitch);
+        }
         switch (helper.RoundKind)
         {
             case BankAssistantCoinOriginKind.Farm:
-                return kind == BankAssistantCoinOriginKind.Farm;
+                return false;
             case BankAssistantCoinOriginKind.UnknownPlayer:
                 if (kind != BankAssistantCoinOriginKind.UnknownPlayer) return false;
                 return !AnyKnownRoundActive(helper);
@@ -1397,7 +1443,6 @@ public class BankAssistantCoordinator : MonoBehaviour
             default:
                 break;
         }
-        if (kind == BankAssistantCoinOriginKind.Farm) return true;
         if (kind == BankAssistantCoinOriginKind.UnknownPlayer)
             return !AnyKnownRoundActive() && !AnyUnknownRoundActive();
         if (kind != BankAssistantCoinOriginKind.KnownPlayer || player == null) return false;
@@ -1405,31 +1450,34 @@ public class BankAssistantCoordinator : MonoBehaviour
         return !PlayerRoundOwned(player, helper);
     }
 
-    private static bool IsWorkCompatible(AssistantState helper, DroppableCurrency coin)
+    private static bool IsWorkCompatible(AssistantState helper, DroppableCurrency coin, bool allowFarmSwitch = false)
     {
         if (helper == null || coin == null) return false;
-        BankAssistantCoinOriginKind kind = ClassifyCoin(coin, out Player player);
-        return kind != BankAssistantCoinOriginKind.None && IsWorkCompatible(helper, kind, player);
+        BankAssistantCoinOriginKind kind = ClassifyCoin(coin, out Player player, out BankAssistantFarmKey farmKey);
+        return kind != BankAssistantCoinOriginKind.None && IsWorkCompatible(helper, kind, player, farmKey, allowFarmSwitch);
     }
 
     /// <summary>新派工作项的候选过滤：来源必须匹配任务本体，再走统一兼容门。</summary>
     private static bool MatchesWork(AssistantState helper, DroppableCurrency coin,
-        BankAssistantCoinOriginKind workKind, Player workPlayer)
+        BankAssistantCoinOriginKind workKind, Player workPlayer, BankAssistantFarmKey workFarmKey, bool allowFarmSwitch)
     {
-        BankAssistantCoinOriginKind kind = ClassifyCoin(coin, out Player player);
+        BankAssistantCoinOriginKind kind = ClassifyCoin(coin, out Player player, out BankAssistantFarmKey farmKey);
         if (kind != workKind) return false;
         if (workKind == BankAssistantCoinOriginKind.KnownPlayer && !SamePlayer(workPlayer, player))
             return false;
-        return IsWorkCompatible(helper, kind, player);
+        if (workKind == BankAssistantCoinOriginKind.Farm && workFarmKey.IsValid && farmKey != workFarmKey)
+            return false;
+        return IsWorkCompatible(helper, kind, player, farmKey, allowFarmSwitch);
     }
 
-    /// <summary>真实认领成功后才建立/接管轮次（Player 对象引用，非 playerId）。</summary>
+    /// <summary>真实认领成功后才建立轮次或切换农场。</summary>
     private static void EstablishRound(AssistantState helper, DroppableCurrency coin)
     {
-        BankAssistantCoinOriginKind kind = ClassifyCoin(coin, out Player player);
+        BankAssistantCoinOriginKind kind = ClassifyCoin(coin, out Player player, out BankAssistantFarmKey farmKey);
         if (kind == BankAssistantCoinOriginKind.None) return;
         helper.RoundKind = kind;
         helper.PlayerRoundOwner = kind == BankAssistantCoinOriginKind.KnownPlayer ? player : null;
+        helper.FarmRoundKey = kind == BankAssistantCoinOriginKind.Farm ? farmKey : BankAssistantFarmKey.None;
     }
 
     /// <summary>
@@ -1441,6 +1489,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         if (helper == null) return;
         helper.RoundKind = BankAssistantCoinOriginKind.None;
         helper.PlayerRoundOwner = null;
+        helper.FarmRoundKey = BankAssistantFarmKey.None;
     }
 
     /// <summary>
@@ -2879,24 +2928,33 @@ public class BankAssistantCoordinator : MonoBehaviour
             if (TryOpenRound(BankAssistantCoinOriginKind.UnknownPlayer, null)) freeSlots--;
         }
 
-        // 3) 农田：只计未认领 exactFarm 成熟工作，按原“1 + 积压/8”节奏、最多空闲槽。
-        if (freeSlots > 0)
+        // 3) 农田：按成熟快照的顺序为每座尚未独占的农场派一个空闲槽。
+        if (freeSlots <= 0) return;
+        int candidateCount = 0;
+        for (int i = 0; i < MatureBuffer.Count; i++)
         {
-            int farmBacklog = CountUnclaimedMature(BankAssistantCoinOriginKind.Farm);
-            if (farmBacklog > 0)
-            {
-                int desired = 1 + farmBacklog / (int)ACTIVE_SCALING_STEP;
-                int toOpen = Math.Min(
-                    desired - CountRounds(BankAssistantCoinOriginKind.Farm), freeSlots);
-                for (int i = 0; i < toOpen; i++)
-                {
-                    if (!TryOpenRound(BankAssistantCoinOriginKind.Farm, null)) break;
-                }
-            }
+            DroppableCurrency coin = MatureBuffer[i]?.Coin;
+            if (!IsAssignableCandidate(coin)
+                || !BankAssistantCoinOrigin.TryGetFarmKey(coin, out BankAssistantFarmKey farmKey))
+                continue;
+            if (candidateCount == CandidateFarmBuffer.Length)
+                Array.Resize(ref CandidateFarmBuffer, CandidateFarmBuffer.Length * 2);
+            CandidateFarmBuffer[candidateCount++] = farmKey;
         }
+        Span<BankAssistantCoinOriginKind> kinds = stackalloc BankAssistantCoinOriginKind[Assistants.Length];
+        Span<BankAssistantFarmKey> farms = stackalloc BankAssistantFarmKey[Assistants.Length];
+        ReadFarmLeases(kinds, farms);
+        BankAssistantFarmLeasePolicy.SelectDispatchFarms(
+            CandidateFarmBuffer.AsSpan(0, candidateCount), kinds, farms, int.MaxValue, PendingFarmBuffer);
+        for (int i = 0; i < PendingFarmBuffer.Count && freeSlots > 0; i++)
+        {
+            if (TryOpenRound(BankAssistantCoinOriginKind.Farm, null, PendingFarmBuffer[i]))
+                freeSlots--;
+        }
+        PendingFarmBuffer.Clear();
     }
 
-    private static bool TryOpenRound(BankAssistantCoinOriginKind kind, Player player)
+    private static bool TryOpenRound(BankAssistantCoinOriginKind kind, Player player, BankAssistantFarmKey farmKey = default)
     {
         int start = _nextCollectorIndex;
         for (int offset = 0; offset < Assistants.Length; offset++)
@@ -2905,7 +2963,7 @@ public class BankAssistantCoordinator : MonoBehaviour
             AssistantState helper = Assistants[index];
             if (!IsFreeSlot(helper)) continue;
             // 先完成真实认领再激活；失败保持空槽（下次扫描重试）。
-            if (!AssignNextTarget(helper, kind, player)) return false;
+            if (!AssignNextTarget(helper, kind, player, farmKey)) return false;
             ActiveCollector[index] = true;
             _nextCollectorIndex = (index + 1) % Assistants.Length;
             return true;
@@ -2935,18 +2993,6 @@ public class BankAssistantCoordinator : MonoBehaviour
         int count = 0;
         for (int i = 0; i < Assistants.Length; i++)
             if (IsFreeSlot(Assistants[i])) count++;
-        return count;
-    }
-
-    private static int CountUnclaimedMature(BankAssistantCoinOriginKind kind)
-    {
-        int count = 0;
-        for (int i = 0; i < MatureBuffer.Count; i++)
-        {
-            DroppableCurrency coin = MatureBuffer[i] != null ? MatureBuffer[i].Coin : null;
-            if (!IsAssignableCandidate(coin)) continue;
-            if (ClassifyCoin(coin, out _) == kind) count++;
-        }
         return count;
     }
 
@@ -2998,7 +3044,7 @@ public class BankAssistantCoordinator : MonoBehaviour
             $"[BankAssistants] active collectors={active} (mature={MatureBuffer.Count})");
     }
 
-    private static bool TryAssign(AssistantState helper, DroppableCurrency coin)
+    private static bool TryAssign(AssistantState helper, DroppableCurrency coin, bool allowFarmSwitch = false)
     {
         if (_cleanupPending || !GreekBankScope.IsAuthorityBanker(_mainBanker)
             || helper == null || !GreekBankScope.IsInCurrentLayer(helper.Actor, helper.ActorTransform)
@@ -3011,7 +3057,7 @@ public class BankAssistantCoordinator : MonoBehaviour
         int id = coin.gameObject.GetInstanceID();
         if (Claims.ContainsKey(id)) return false;
         // 统一兼容门：已有轮次的槽只能认领本轮的币；空槽还需跨槽独占预检。
-        if (!IsWorkCompatible(helper, coin)) return false;
+        if (!IsWorkCompatible(helper, coin, allowFarmSwitch)) return false;
         if (!coin.TryFriendlyClaim(helper.Actor, 20f)) return false;
 
         helper.OriginalPolicy = coin.pickUpPolicy;
@@ -3065,11 +3111,10 @@ public class BankAssistantCoordinator : MonoBehaviour
     // 并列按 x 再按 instanceID 决定性）的合法金币；选中后走 TryAssign。
     // 最近候选认领失败（如被村民原生认领）时依次退让到次近候选，避免
     // "收工回家→下个扫描又选中同一枚"的瞬移抖动循环；全部失败才返回 false。
-    // 新派传 workKind/workPlayer 只认该任务来源；续链传本槽已有轮次（无轮次=
-    // 无限制，等价旧行为），四处（初派/续链/近币换向/顺吸）共用兼容门。
+    // 初派和续链传目标轮次身份；只有清完本农场后才开放跨农场选币。
     private static bool AssignNextTarget(AssistantState helper,
         BankAssistantCoinOriginKind workKind = BankAssistantCoinOriginKind.None,
-        Player workPlayer = null)
+        Player workPlayer = null, BankAssistantFarmKey workFarmKey = default, bool allowFarmSwitch = false)
     {
         if (helper.Actor == null) return false;
         // 全局在线门禁与具体币无关，提前预检，避免 client 未追上时
@@ -3093,7 +3138,7 @@ public class BankAssistantCoordinator : MonoBehaviour
                 int candidateId = candidate.gameObject.GetInstanceID();
                 if (TriedThisChain.Contains(candidateId)) continue;
                 if (restricted
-                    ? !MatchesWork(helper, candidate, workKind, workPlayer)
+                    ? !MatchesWork(helper, candidate, workKind, workPlayer, workFarmKey, allowFarmSwitch)
                     : !IsWorkCompatible(helper, candidate)) continue;
 
                 float coinX = candidate.transform.position.x;
@@ -3110,10 +3155,36 @@ public class BankAssistantCoordinator : MonoBehaviour
                 }
             }
             if (best == null) return false;
-            if (TryAssign(helper, best)) return true;
+            if (TryAssign(helper, best, allowFarmSwitch: allowFarmSwitch)) return true;
             TriedThisChain.Add(best.gameObject.GetInstanceID());
         }
     }
+
+    private static bool HasRemainingFarmCoin(BankAssistantFarmKey farmKey)
+        => HasRemainingObservedFarmCoin(farmKey) || BankAssistantCoinOrigin.HasLiveCoinInFarm(farmKey);
+
+    private static bool HasRemainingObservedFarmCoin(BankAssistantFarmKey farmKey)
+    {
+        if (!farmKey.IsValid) return false;
+        foreach (ObservedCoin observation in Observed.Values)
+        {
+            DroppableCurrency coin = observation.Coin;
+#if IL2CPP
+            if (!BankAssistantHotRead.Live(coin)
+                || Il2CppFastRead.ComponentGameObjectPtr(coin) == IntPtr.Zero
+                || !Il2CppFastRead.BehaviourActiveAndEnabled(coin)) continue;
+#else
+            if (coin == null || coin.gameObject == null || !coin.isActiveAndEnabled) continue;
+#endif
+            if (!coin.pickedUp && !coin.IsFake()
+                && BankAssistantCoinOrigin.TryGetFarmKey(coin, out BankAssistantFarmKey observedFarm)
+                && observedFarm == farmKey) return true;
+        }
+        return false;
+    }
+
+    private static bool TrySwitchToUnclaimedFarm(AssistantState helper)
+        => AssignNextTarget(helper, BankAssistantCoinOriginKind.Farm, allowFarmSwitch: true);
 
     // 快照里是否存在比当前目标更近的未认领成熟币（用于决定链式是否换向）。
     // 只比较与本槽轮次兼容的币，换向不会串到别的君主/农田。
@@ -3168,9 +3239,11 @@ public class BankAssistantCoordinator : MonoBehaviour
                 return true;
             ReleaseTarget(helper);
         }
-        // 续链只在既有轮次内找币：KnownPlayer 只续同一 Player、Unknown 只续未知、
-        // Farm 只续农田；无轮次（旧状态/测试直接激活）保持无限制的既有行为。
-        if (AssignNextTarget(helper, helper.RoundKind, helper.PlayerRoundOwner))
+        // 先在本轮续收。已观察或刚打标的存活农田币都保留本场租约，等待成熟。
+        if (AssignNextTarget(helper, helper.RoundKind, helper.PlayerRoundOwner, helper.FarmRoundKey)
+            || (helper.RoundKind == BankAssistantCoinOriginKind.Farm
+                && !HasRemainingFarmCoin(helper.FarmRoundKey)
+                && TrySwitchToUnclaimedFarm(helper)))
         {
             ClearWaitDeadline(helper);
             return true;
@@ -3730,6 +3803,7 @@ public class BankAssistantCoordinator : MonoBehaviour
 
     private static void RunCleanup(bool destroyActors, bool syncDespawn)
     {
+        PendingFarmBuffer.Clear();
         PatchEconomy_BankAssistants.ClearAtlasVisualProof();
         TaxCollectionResetHook?.Invoke(false);
         PatchEconomy_AutoRestock.Reset(false);
