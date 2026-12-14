@@ -769,11 +769,16 @@ internal static class Program
             && readPosition.Contains("!NetworkBigBoss.HasWorldAuth"), "map read cannot refresh campaign record metadata");
 
         string quota = Read("PatchWorld_GreeceHermitQuota.cs");
-        Check(quota.Contains("nameof(Level.GetPerCampaignSharedBlocks)") && quota.Contains("nameof(Level.GetPerIslandSharedBlocks)")
+        Check(quota.Contains("[HarmonyPatch(typeof(LevelLayout), nameof(LevelLayout.Generate))]")
+            && quota.Contains("var campaign = __instance.perCampaignSharedBlocks;")
+            && quota.Contains("var island = __instance.perIslandSharedBlocks;")
+            && quota.Contains("campaign[LevelBlockGroup.Hermits] =") && quota.Contains("island[LevelBlockGroup.Hermits] =")
+            && !quota.Contains("GetPerCampaignSharedBlocks") && !quota.Contains("GetPerIslandSharedBlocks")
+            && !quota.Contains("MethodType.Constructor")
             && quota.Contains("new SharedBlockCampaignData") && quota.Contains("Count = 1")
             && quota.Contains("new Il2CppStructArray<SharedBlockSelectionRule>(0)")
             && quota.Contains("new IntRange(1, 1)") && quota.Contains("new IntRange(0, 0)"),
-            "quota only rewrites return dictionaries with fresh entries and empty rules");
+            "quota rewrites the layout dictionaries in place before Generate with fresh entries and empty rules");
         Check(!quota.Contains("ScriptableObject") && !Regex.IsMatch(quota, @"\.SelectionRules\s*=(?!=)")
             && !Regex.IsMatch(quota, @"\.sharedBlocksConfigs\s*=(?!=)") && !Regex.IsMatch(quota, @"\?\."),
             "quota leaves shared assets untouched and uses explicit IL2CPP null checks");

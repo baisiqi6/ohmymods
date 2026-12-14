@@ -1004,6 +1004,16 @@ PoolManager.Init 仅在 scene loaded 条件成立时 InitPools；OnLevelLoaded �
 
 Android ps的NAME不是PID存活证明：独立用例中同PID3654由包名暂变成 `<pre-initialized>`。观察器须在同一checked表区分“包名未就绪”“绑定PID缺失”“身份未知”；pending-name不归属fresh日志，不新增启动或宽限。自有QEMU停止和回收由同一Popen owner协调，成功wait后不再额外要求退出收尾阶段的argv/ps消失；身份异常不向陌生PID发信号，原失败回执不追改。这些是诊断控制器规则，不能代替游戏兼容验收。
 
+### Android 2.4.5 ARM64：Clang 可省略实例方法的 `this`
+
+- `libil2cpp.so` 中 `Level.GenerateInternal` 在 VMA `0x2a83ac0` / `0x2a83acc` 调用 `Level.GetPerCampaignSharedBlocks`（RVA `0x2A7EC90` / VMA `0x2a82c90`）和 `Level.GetPerIslandSharedBlocks`（RVA `0x2A7F52C` / VMA `0x2a8352c`）。
+  两处只执行 `mov x1, x20`，省略 `x0`（`this`）和 `x2`（`MethodInfo*`）装入。两个方法入口均不读 `x0`，而 detour 仍会按实例方法封送它。
+- 玩家读取埃及 5 岛存档时 4/4 次在 `[MountIslandFresh]` 后、`[MapWidth]` 前出现原生 `SIGSEGV`。回退 `beta.4` 后同一存档正常进入。
+- `Il2CppDetourMethodPatcher` 处理 `ConstructorInfo` 时可能退回 managed handler，原生调用因此绕过 Prefix。参见 [IL2CPP 构造器 detour 记录](#2026-09-14-il2cpp保存钩子与头饰资源陷阱)。
+- `LevelLayout..ctor` 在 `0x2a8a538` / `0x2a8a53c` 写入 `perCampaignSharedBlocks`（`+0x18`）与 `perIslandSharedBlocks`（`+0x20`），调用 `Generate` 前尚未消费两张字典。
+- 普通实例方法 `LevelLayout.Generate(LevelConfig)`（RVA `0x2A86724` / VMA `0x2a8a724`）的唯一原生调用点 `0x2a8a644` 已装入 `x0` / `x1`，且入口 `0x2a8a744..0x2a8a748` 实读两者。
+- 希腊隐士配额统一在 `LevelLayout.Generate` 的 Prefix 原地改写两张字典，写入时机在构造器赋值之后和 `Generate` 消费之前。
+
 ### Windows 2.4.8 / Unity 6000.3.8f1 / Metadata v39 升级坑点（Issue #339，2026-12-05）
 
 适用 Windows `2.4.8`（BuildId `27119675`，Unity `6000.3.8f1`，IL2CPP Metadata `v39`，`BepInEx 6.0.0-be.793+dbc82f0`）：
