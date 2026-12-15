@@ -15,11 +15,13 @@ internal static class ZhugeVisuals
         private readonly int _cellWidth;
         private readonly int _cellHeight;
         private readonly Vector2 _pivot;
+        private readonly float _pixelsPerUnit;
         private Texture2D _texture;
         private Sprite[] _frames;
         private bool _loadFailed;
 
-        internal Atlas(string resource, int columns, int rows, int cellWidth, int cellHeight, float pivotX, float pivotY)
+        internal Atlas(string resource, int columns, int rows, int cellWidth, int cellHeight,
+            float pivotX, float pivotY, float pixelsPerUnit = ZhugeAtlasContract.PixelsPerUnit)
         {
             _resource = resource;
             _columns = columns;
@@ -27,6 +29,7 @@ internal static class ZhugeVisuals
             _cellWidth = cellWidth;
             _cellHeight = cellHeight;
             _pivot = new Vector2(pivotX, pivotY);
+            _pixelsPerUnit = pixelsPerUnit;
         }
 
         internal Sprite Get(int frame)
@@ -73,7 +76,7 @@ internal static class ZhugeVisuals
                     {
                         var rect = new Rect(col * _cellWidth, (_rows - 1 - row) * _cellHeight, _cellWidth, _cellHeight);
                         Sprite sprite = Sprite.Create(texture, rect, _pivot,
-                            ZhugeAtlasContract.PixelsPerUnit, 0u, SpriteMeshType.FullRect);
+                            _pixelsPerUnit, 0u, SpriteMeshType.FullRect);
                         if (sprite == null) throw new InvalidOperationException("Could not slice " + _resource);
                         frames[row * _columns + col] = sprite;
                     }
@@ -124,7 +127,7 @@ internal static class ZhugeVisuals
     private static readonly Atlas KongmingAtlas = new(
         ZhugeAtlasContract.KongmingResource, ZhugeAtlasContract.KongmingCols, ZhugeAtlasContract.KongmingRows,
         ZhugeAtlasContract.KongmingCellWidth, ZhugeAtlasContract.KongmingCellHeight,
-        ZhugeAtlasContract.KongmingPivotX, ZhugeAtlasContract.KongmingPivotY);
+        ZhugeAtlasContract.KongmingPivotX, ZhugeAtlasContract.KongmingPivotY, ZhugeAtlasContract.KongmingPixelsPerUnit);
 
     private static readonly Atlas LiumaAtlas = new(
         ZhugeAtlasContract.LiumaResource, ZhugeAtlasContract.LiumaCols, ZhugeAtlasContract.LiumaRows,

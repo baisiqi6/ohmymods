@@ -29,8 +29,9 @@ internal static class ZhugeAtlasContract
     internal const string KongmingResource = "KingdomEnhancedMod.ZhugeKongmingAtlas.png";
     internal const int KongmingCols = 8;
     internal const int KongmingRows = 4;
-    internal const int KongmingCellWidth = 32;
-    internal const int KongmingCellHeight = 36;
+    internal const int KongmingCellWidth = 40;
+    internal const int KongmingCellHeight = 45;
+    internal const float KongmingPixelsPerUnit = 40f;
     internal const float KongmingPivotX = 0.5f;
     internal const float KongmingPivotY = 0f;
 

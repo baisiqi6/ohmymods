@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using KingdomEnhancedMod;
@@ -17,7 +19,10 @@ using static KingdomEnhancedMod.FarmPastureCritter;
     ("night pauses chores and lets a released throw land", Night),
     ("one to two completed cycles pay two to four coins", Yield),
     ("five curated pasture themes repeat with seed modulo five", ThemeRosters),
-    ("white and warm-oat sheep select idle, walking, gathering and sleep frames", SheepFrames)
+    ("white and warm-oat sheep select idle, walking, gathering and sleep frames", SheepFrames),
+    ("groom Pow-Recolor matches the four native outfit and warm skin variants", GroomPowRecolorColors),
+    ("hay choreography, cooldown, pile fade and night reset", HayChoreCycleAndNightReset),
+    ("caretaker and hay atlas PNG headers", () => PastureAtlasHeaders())
 };
 int failed = 0;
 foreach (var test in tests)
@@ -35,6 +40,135 @@ foreach (var test in tests)
 }
 Console.WriteLine($"FarmPastureTests: {tests.Length - failed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
+
+static void GroomPowRecolorColors()
+{
+    (float R, float G, float B)[] outfits =
+    {
+        (0.710f, 0.710f, 0.423f), (0.741f, 0.306f, 0f),
+        (0.580f, 0.365f, 0.140f), (0.533f, 0f, 0.094f)
+    };
+    float[] skinValues = { 0.18f, 0.25f, 0.21f, 0.31f };
+    Check(FarmPasturePolicy.GroomColorVariantCount == 4, "expected a four-slot dye palette");
+    for (uint seed = 0; seed < 16; seed++)
+    {
+        uint variant = seed % 4u;
+        var outfit = FarmPasturePolicy.GroomOutfitRgb(seed);
+        var skin = FarmPasturePolicy.GroomSkinRgb(seed);
+        Check(FarmPasturePolicy.GroomColorVariant(seed) == variant && outfit == outfits[variant],
+            $"incorrect outfit for seed {seed}");
+        Check(InRange(outfit) && InRange(skin) && skin.R >= skin.G && skin.G >= skin.B,
+            $"invalid RGB channels for seed {seed}");
+        Check(outfit == FarmPasturePolicy.GroomOutfitRgb(seed + 4u) && skin == FarmPasturePolicy.GroomSkinRgb(seed + 4u),
+            "seeds sharing an Android material slot must have identical colors");
+        float v = skinValues[variant];
+        float brightness = 0.97f - v * 0.65f;
+        float chroma = brightness * (0.19f + v / 5f);
+        Near(brightness, skin.R);
+        Near(brightness - chroma + v * 20f / 60f * chroma, skin.G);
+        Near(brightness - chroma, skin.B);
+    }
+    Check(FarmPasturePolicy.HsbToRgb(-0.25f, 1f, 1f) == (0.5f, 0f, 1f)
+        && FarmPasturePolicy.HsbToRgb(1.75f, 1f, 1f) == (0.5f, 0f, 1f), "hue does not wrap");
+    Check(FarmPasturePolicy.HsbToRgb(1f, 0f, 1.5f) == (1f, 1f, 1f)
+        && FarmPasturePolicy.HsbToRgb(0f, 0f, -0.5f) == (0f, 0f, 0f), "RGB channels do not clamp");
+
+    static bool InRange((float R, float G, float B) rgb)
+        => rgb.R is >= 0f and <= 1f && rgb.G is >= 0f and <= 1f && rgb.B is >= 0f and <= 1f;
+}
+
+static void HayChoreCycleAndNightReset()
+{
+    float? firstCooldown = null;
+    foreach (uint seed in new[] { 0u, 1u, 627u, uint.MaxValue })
+    {
+        for (int side = -1; side <= 1; side += 2)
+        {
+            var chore = new FarmPastureHayChore(seed);
+            float x = 1.15f * side;
+            Check(chore.Cooldown is >= 12f and <= 18f, "initial cooldown outside 12–18 seconds");
+            Check(chore.Cooldown == new FarmPastureHayChore(seed).Cooldown, "initial cooldown changes for the same seed");
+            Check(!Tick(chore.Cooldown, phase: FarmPasturePhase.Scatter).Active, "started during grain scatter");
+            Near(0f, chore.Cooldown);
+            Check(!Tick(0.01f, idleRemaining: 6.49f).Active, "started too late in idle");
+            Check(Tick(0.01f, idleRemaining: 6.5f).Active && chore.Stage == FarmPastureHayStage.ToStack, "did not start at the idle threshold");
+            var walking = Tick(0.1f);
+            Check(walking.Pace > 0f && walking.Facing == side && x * side > 1.15f, "groom did not walk toward the outer stack");
+            Check(Tick(2f).ReadyAttack && chore.Stage == FarmPastureHayStage.ForkReady, "did not ready at the stack");
+            Near(side * FarmPastureHayChore.GroomStackStandOffset, x);
+            Check(!Tick(0.29f).TriggerAttack, "fork fired before the ready pose");
+            var fork = Tick(0.02f);
+            Check(chore.Stage == FarmPastureHayStage.ForkStrike && fork.TriggerAttack && fork.ReadyAttack
+                && fork.StackShaken && !fork.Carrying, "fork strike did not shake the stack");
+            Near(0.55f, chore.StackShakeTimer);
+            Check(!Tick(0.34f).Carrying && chore.Stage == FarmPastureHayStage.ForkStrike, "picked up hay before the fork strike finished");
+            var carry = Tick(0.02f);
+            Check(chore.Stage == FarmPastureHayStage.ToPen && carry.Carrying && carry.Facing == -side
+                && carry.ResetAttack && !carry.ReadyAttack && carry.StackShaken, "did not carry toward the pen after the strike");
+            Check(!Tick(0.20f).StackShaken, "stack shake outlasted its timer");
+            var dropReady = Tick(1f);
+            Check(chore.Stage == FarmPastureHayStage.DropReady && dropReady.Carrying && dropReady.ReadyAttack, "did not ready to drop");
+            Near(side * FarmPastureHayChore.GroomDepositStandOffset, x);
+            Check(!Tick(0.29f).TriggerAttack, "drop fired before the ready pose");
+            var drop = Tick(0.02f);
+            Check(chore.Stage == FarmPastureHayStage.DropStrike && drop.TriggerAttack && drop.Carrying && !chore.HasPile, "drop strike entered with invalid hay state");
+            Check(Tick(0.13f).Carrying && !chore.HasPile, "hay dropped before the drop strike finished");
+            var recover = Tick(0.02f);
+            Check(chore.Stage == FarmPastureHayStage.DropRecover && recover.ReadyAttack && !recover.Carrying
+                && recover.PileAlpha == 1f && chore.HasPile, "drop recovery did not leave a full pile");
+            Near(14f, chore.PileTimer);
+            Check(Tick(0.15f).ReadyAttack && chore.Stage == FarmPastureHayStage.DropRecover, "drop recovery ended early");
+            var complete = Tick(0.02f);
+            Check(chore.Stage == FarmPastureHayStage.Waiting && complete.ResetAttack && !complete.ReadyAttack && !complete.Active,
+                "completion left the attack armed");
+            Check(chore.Cooldown is >= 28f and <= 40f, "post-chore cooldown outside 28–40 seconds");
+            if (side < 0) firstCooldown = chore.Cooldown;
+            else Check(chore.Cooldown == firstCooldown, "post-chore cooldown changed with pen side");
+
+            Near(1f, Tick(chore.PileTimer - 2f).PileAlpha);
+            Near(0.5f, Tick(1f, night: true).PileAlpha);
+            Near(0f, Tick(1f, night: true).PileAlpha);
+            Check(!chore.HasPile, "expired pile still attracts animals");
+
+            // Abort at both the strike and carry stages. The second case still has stack shake left.
+            foreach (bool abortWhileCarrying in new[] { false, true })
+            {
+                Tick(chore.Cooldown);
+                Tick(2f);
+                var strike = Tick(0.30f);
+                Check(strike.ReadyAttack && strike.StackShaken, "restart did not reach the fork strike");
+                if (abortWhileCarrying) Check(Tick(0.35f).Carrying, "restart did not reach carry");
+                var reset = Tick(0.01f, night: true);
+                Check(chore.Stage == FarmPastureHayStage.Waiting && reset.ResetAttack && !reset.TriggerAttack
+                    && !reset.Active && !reset.ReadyAttack && !reset.Carrying && !reset.StackShaken && chore.Cooldown >= 4f,
+                    "night left an active chore, attack, carried hay, or shake");
+            }
+
+            FarmPastureHayStep Tick(float dt, float idleRemaining = 27f, bool night = false,
+                FarmPasturePhase phase = FarmPasturePhase.Idle)
+                => chore.Tick(phase, idleRemaining, night, dt, side, ref x);
+        }
+    }
+}
+
+static void PastureAtlasHeaders([CallerFilePath] string sourcePath = "")
+{
+    var assets = Path.Combine(Path.GetDirectoryName(sourcePath)!, "../../il2cpp/Assets");
+    ReadOnlySpan<byte> signature = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };
+    foreach (var (file, width, height) in new[]
+    {
+        ("FarmPastureCaretakerAtlas.png", 400, 300), ("FarmPastureHayAtlas.png", 128, 32)
+    })
+    {
+        Span<byte> header = new byte[24];
+        using var stream = File.OpenRead(Path.Combine(assets, file));
+        stream.ReadExactly(header);
+        Check(header[..8].SequenceEqual(signature) && header[12..16].SequenceEqual("IHDR"u8), $"{file} missing PNG header");
+        int actualWidth = BinaryPrimitives.ReadInt32BigEndian(header[16..20]);
+        int actualHeight = BinaryPrimitives.ReadInt32BigEndian(header[20..24]);
+        Check(actualWidth == width && actualHeight == height, $"{file} expected {width}x{height}, got {actualWidth}x{actualHeight}");
+    }
+}
 
 static void ThemeRosters()
 {
