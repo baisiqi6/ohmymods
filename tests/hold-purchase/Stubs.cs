@@ -361,6 +361,22 @@ public sealed class Wharf : Payable
     }
 }
 
+/// <summary>Each successful border payment sends one available knight squad.</summary>
+public sealed class PayableBorder : Payable
+{
+    public int SquadsAvailable;
+    public int SquadsSent;
+
+    public override bool CanPay(Player player) => base.CanPay(player) && SquadsAvailable > 0;
+
+    public override void TransactionComplete()
+    {
+        SquadsAvailable--;
+        SquadsSent++;
+        KingdomEnhancedMod.PatchPlayer_HoldPurchase.OnPerformPay(this);
+    }
+}
+
 public sealed class FloatingCoin
 {
     public CurrencyType Type;
