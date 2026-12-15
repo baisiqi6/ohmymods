@@ -104,6 +104,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> AutoRestockCatapultBarrelsEnabled;
     internal static MelonPreferences_Entry<bool> AutoRestockFireTowerAmmoEnabled;
     internal static MelonPreferences_Entry<bool> AutoRestockMusketeersEnabled, AutoRestockPapyrusScrollsEnabled, AutoRestockForgeSwordsEnabled;
+    internal static MelonPreferences_Entry<bool> AutoRestockBerserkerTowersEnabled, AutoRestockKnightTowersEnabled;
     internal static MelonPreferences_Entry<int> AutoRestockWorkersTarget;
     internal static MelonPreferences_Entry<int> AutoRestockArchersTarget;
     internal static MelonPreferences_Entry<int> AutoRestockNinjasTarget;
@@ -254,6 +255,8 @@ internal static class ModConfig
         AutoRestockMusketeersEnabled = category.CreateEntry<bool>("MusketeersEnabled", false);
         AutoRestockPapyrusScrollsEnabled = category.CreateEntry<bool>("PapyrusScrollsEnabled", false);
         AutoRestockForgeSwordsEnabled = category.CreateEntry<bool>("ForgeSwordsEnabled", true);
+        AutoRestockBerserkerTowersEnabled = category.CreateEntry<bool>("BerserkerTowersEnabled", false);
+        AutoRestockKnightTowersEnabled = category.CreateEntry<bool>("KnightTowersEnabled", false);
         AutoRestockWorkersTarget = category.CreateEntry<int>("WorkersTarget", 15);
         AutoRestockArchersTarget = category.CreateEntry<int>("ArchersTarget", 15);
         AutoRestockNinjasTarget = category.CreateEntry<int>("NinjasTarget", 15);

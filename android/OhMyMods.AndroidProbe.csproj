@@ -380,6 +380,7 @@
     <Compile Include="../il2cpp/GreekBankScope.cs" />
     <Compile Include="../il2cpp/AutoRestockCounts.cs" />
     <Compile Include="../il2cpp/SiegeAmmoCounts.cs" />
+    <Compile Include="../il2cpp/HermitTowerRestock.cs" />
     <Compile Include="../il2cpp/BankAssistantCoinOrigin.cs" />
     <Compile Include="../il2cpp/BankAssistantAtlasMetadata.cs" />
     <Compile Include="../il2cpp/BankAssistantAtlasVisuals.cs" />

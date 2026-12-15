@@ -24,6 +24,7 @@
     <Compile Include="../../il2cpp/AutoRestockCoinSlotVisual.cs" Link="AutoRestockCoinSlotVisual.cs" />
     <Compile Include="../../il2cpp/NativeCoinFlightVisual.cs" Link="NativeCoinFlightVisual.cs" />
     <Compile Include="../../il2cpp/FireTowerRestockCapacity.cs" Link="FireTowerRestockCapacity.cs" />
+    <Compile Include="../../il2cpp/HermitTowerRestock.cs" Link="HermitTowerRestock.cs" />
   </ItemGroup>
 
 </Project>

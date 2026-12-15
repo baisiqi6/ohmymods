@@ -167,6 +167,8 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.AutoRestockCountsHooks+Archer_ExitGuardSlot", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.SiegeAmmoCountsHooks+PayableManager_AddPayable", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.SiegeAmmoCountsHooks+PayableManager_RemovePayable", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.HermitTowerRestockHooks+Kingdom_AddPayableShield", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.HermitTowerRestockHooks+Kingdom_RemovePayableShield", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.SharedBankNative+ApplyPatch", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.SharedBankNative+AsyncGate", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.SharedBankNative+SyncGate", throwOnError: true)),

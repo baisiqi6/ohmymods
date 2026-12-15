@@ -75,6 +75,7 @@ public static class ModConfig
         AutoRestockNinjasEnabled, AutoRestockBerserkersEnabled, AutoRestockPeasantsEnabled;
     public static ConfigEntry<bool> AutoRestockFarmersEnabled, AutoRestockCatapultBarrelsEnabled, AutoRestockFireTowerAmmoEnabled;
     public static ConfigEntry<bool> AutoRestockMusketeersEnabled, AutoRestockPapyrusScrollsEnabled, AutoRestockForgeSwordsEnabled;
+    public static ConfigEntry<bool> AutoRestockBerserkerTowersEnabled, AutoRestockKnightTowersEnabled;
     public static ConfigEntry<int> AutoRestockWorkersTarget, AutoRestockArchersTarget,
         AutoRestockNinjasTarget, AutoRestockBerserkersTarget, AutoRestockPeasantsTarget;
     public static ConfigEntry<int> AutoRestockFarmersTarget, AutoRestockCatapultBarrelsTarget, AutoRestockFireTowerAmmoTarget;
@@ -172,6 +173,10 @@ public static class ModConfig
         AutoRestockForgeSwordsTarget = config.Bind("AutoRestock", "ForgeSwordsTarget", 4,
             new ConfigDescription("大铁剑货架目标库存，按店价2倍扣款，满架等待",
                 new AcceptableValueRange<int>(1, 10)));
+        AutoRestockBerserkerTowersEnabled = config.Bind("AutoRestock", "BerserkerTowersEnabled", false,
+            "所有世界：从金库按双倍店价补满狂战士隐士塔空位");
+        AutoRestockKnightTowersEnabled = config.Bind("AutoRestock", "KnightTowersEnabled", false,
+            "所有世界：从金库按双倍店价补满骑士隐士塔空位");
         var targetDescription = new ConfigDescription("职业目标：现有人数、店内待领道具与在途采购合计，店满等待；全天从金库按店价的2倍采购",
             new AcceptableValueRange<int>(1, 200));
         AutoRestockWorkersTarget = config.Bind("AutoRestock", "WorkersTarget", 15, targetDescription);

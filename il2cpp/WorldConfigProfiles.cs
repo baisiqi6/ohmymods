@@ -74,6 +74,8 @@ internal struct WorldConfigSnapshot
     public bool EgyptFleetBoatsEnabled { get; set; }
     public bool EgyptBannerBoostEnabled { get; set; }
     public bool AutoRestockForgeSwordsEnabled { get; set; }
+    public bool AutoRestockBerserkerTowersEnabled { get; set; }
+    public bool AutoRestockKnightTowersEnabled { get; set; }
     public int AutoRestockWorkersTarget { get; set; }
     public int AutoRestockArchersTarget { get; set; }
     public int AutoRestockNinjasTarget { get; set; }
@@ -145,6 +147,8 @@ internal static class WorldConfigPresets
             EgyptBannerBoostEnabled = false,
             AutoRestockPapyrusScrollsTarget = 4,
             AutoRestockForgeSwordsEnabled = true,
+            AutoRestockBerserkerTowersEnabled = false,
+            AutoRestockKnightTowersEnabled = false,
             AutoRestockForgeSwordsTarget = 4,
             AutoRestockNinjasLeftTarget = 15,
             AutoRestockNinjasRightTarget = 15,
@@ -890,6 +894,8 @@ internal static partial class WorldConfigProfiles
         EgyptFleetBoatsEnabled = ModConfig.EgyptFleetBoatsEnabled.Value,
         EgyptBannerBoostEnabled = ModConfig.EgyptBannerBoostEnabled.Value,
         AutoRestockForgeSwordsEnabled = ModConfig.AutoRestockForgeSwordsEnabled.Value,
+        AutoRestockBerserkerTowersEnabled = ModConfig.AutoRestockBerserkerTowersEnabled.Value,
+        AutoRestockKnightTowersEnabled = ModConfig.AutoRestockKnightTowersEnabled.Value,
         AutoRestockWorkersTarget = ModConfig.AutoRestockWorkersTarget.Value,
         AutoRestockArchersTarget = ModConfig.AutoRestockArchersTarget.Value,
         AutoRestockNinjasTarget = ModConfig.AutoRestockNinjasTarget.Value,
@@ -985,6 +991,8 @@ internal static partial class WorldConfigProfiles
             ModConfig.EgyptFleetBoatsEnabled.Value = profile.EgyptFleetBoatsEnabled;
             ModConfig.EgyptBannerBoostEnabled.Value = profile.EgyptBannerBoostEnabled;
             ModConfig.AutoRestockForgeSwordsEnabled.Value = profile.AutoRestockForgeSwordsEnabled;
+            ModConfig.AutoRestockBerserkerTowersEnabled.Value = profile.AutoRestockBerserkerTowersEnabled;
+            ModConfig.AutoRestockKnightTowersEnabled.Value = profile.AutoRestockKnightTowersEnabled;
             ModConfig.AutoRestockWorkersTarget.Value = profile.AutoRestockWorkersTarget;
             ModConfig.AutoRestockArchersTarget.Value = profile.AutoRestockArchersTarget;
             ModConfig.AutoRestockNinjasTarget.Value = profile.AutoRestockNinjasTarget;

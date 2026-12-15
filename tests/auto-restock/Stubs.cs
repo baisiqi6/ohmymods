@@ -252,6 +252,18 @@ public class Payable : Component
     }
 }
 
+public class TowerKnight : Component { public bool enabled = true; }
+public class PayableShield : Payable
+{
+    public enum Status { Empty, Available, Taken, Broken }
+    public TowerKnight syncMediator;
+    public bool syncSelf = true;
+    public Droppable shieldPrefab;
+    public Transform shieldPosition;
+    public bool castleConstructing;
+    public Status status;
+}
+
 public class WorkableBuilding { public bool UnderConstruction; }
 
 public class Droppable : Component
@@ -286,8 +298,14 @@ public class Managers
     public CurrencyManager currency;
 }
 
-public class Kingdom
+public class Kingdom : UnityEngine.Object
 {
+    private readonly List<PayableShield> _payableShields = new();
+    public void AddPayableShield(PayableShield shield)
+    {
+        _payableShields.Add(shield);
+        KingdomEnhancedMod.HermitTowerRestock.HookAddShield(this, shield);
+    }
     public bool isDaytime = true;
     public float campfirePosition;
     public Player playerOne, playerTwo;
@@ -428,6 +446,8 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<int> AutoRestockMusketeersTarget = new() { Value = 15 };
         public static ConfigEntry<bool> AutoRestockPapyrusScrollsEnabled = new();
         public static ConfigEntry<int> AutoRestockPapyrusScrollsTarget = new() { Value = 4 };
+        public static ConfigEntry<bool> AutoRestockBerserkerTowersEnabled = new();
+        public static ConfigEntry<bool> AutoRestockKnightTowersEnabled = new();
         public static ConfigEntry<bool> AutoRestockForgeSwordsEnabled = new() { Value = false };
         public static ConfigEntry<int> AutoRestockForgeSwordsTarget = new() { Value = 4 };
         public static ConfigEntry<int> AutoRestockNinjasLeftTarget = new() { Value = 15 };
@@ -463,6 +483,8 @@ namespace KingdomEnhancedMod
             AutoRestockPapyrusScrollsEnabled.Value = false;
             AutoRestockPapyrusScrollsTarget.Value = 4;
             AutoRestockForgeSwordsEnabled.Value = false;
+            AutoRestockBerserkerTowersEnabled.Value = false;
+            AutoRestockKnightTowersEnabled.Value = false;
             AutoRestockForgeSwordsTarget.Value = 4;
             AutoRestockWorkersEnabled = new ConfigEntry<bool>();
             AutoRestockArchersEnabled = new ConfigEntry<bool>();
