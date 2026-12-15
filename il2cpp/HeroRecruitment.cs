@@ -430,7 +430,8 @@ internal static class HeroRecruitment
         {
             if (!RecruitmentEnabled(observeFrame)) return "英雄商店已关闭或联机不可用";
             if (_current == null || !_current.Ready) return "等待岛屿存档上下文";
-            if (_current.Seats.Any(x => x.Owner == null)) return "英雄身份待恢复，名额保留";
+            for (int i = 0; i < _current.Seats.Count; i++)
+                if (_current.Seats[i].Owner == null) return "英雄身份待恢复，名额保留";
             if (_current.Unresolved) return "英雄附加档历史待确认，暂停招募";
             if (!_current.HasBaseline) return "等待原生存档加载确认";
             if (_current.ReadOnly) return "英雄附加档只读，暂停招募";

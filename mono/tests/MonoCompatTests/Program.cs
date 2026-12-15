@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using BepInEx.Unity.IL2CPP.Utils.Collections;
@@ -10,6 +11,7 @@ using Il2CppInterop.Runtime.Injection;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using KingdomEnhancedMod;
 using Mono.Cecil;
+using Mono.Cecil.Cil;
 using OhMyMods.PublicizerPatcher;
 
 internal static class Program
@@ -18,7 +20,8 @@ internal static class Program
     {
         var tests = new Action[] { SharedArrays, ArrayNullsAndBounds, ManagedIdentity, PointerExtensions, InteropShims,
             StateMachineReflection, ExplicitInterfaceReflection, BclHelpers, BclRedirects, PublicizerVisibility,
-            ListVersion, FramePacing, CachedPointerRead, RecentIdentity };
+            ListVersion, FramePacing, CachedPointerRead, RecentIdentity,
+            MacMonoHotPathMatchesGame, MacMonoHotPathSkipsDrift, MacMonoHotPathSkipsSynthetic };
         int failures = 0;
         foreach (var test in tests)
         {
@@ -412,6 +415,274 @@ internal static class Program
 
     private static AssemblyDefinition CreateAssembly(string name)
         => AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(name, new Version(1, 0)), name, ModuleKind.Dll);
+
+    private static string ResolveMacMonoManagedDir()
+    {
+        string root = Environment.GetEnvironmentVariable("OHMYMODS_MAC247_ROOT");
+        if (string.IsNullOrWhiteSpace(root)) root = "/Applications/ohmymods-247-mono";
+        return Path.Combine(root, "KingdomTwoCrowns.app/Contents/Resources/Data/Managed");
+    }
+
+    private static void MacMonoHotPathMatchesGame()
+    {
+        using var resolver = new DefaultAssemblyResolver();
+        using var game = TryReadMacMonoGame(resolver);
+        if (game == null) { Console.WriteLine("SKIP (Mac 2.4.7 Assembly-CSharp.dll not present)"); return; }
+        Check(AssemblyVisibility.Apply(game), "Run the visibility pass before the hot path pass");
+        var before = WriteAssembly(game);
+        var disabled = MacMonoHotPath.Apply(game, enabled: false);
+        Check(disabled.Count == 5 && disabled.Values.All(x => !x) && before.SequenceEqual(WriteAssembly(game)),
+            "The A/B switch should skip all five rules without edits");
+
+        var results = MacMonoHotPath.Apply(game);
+        Console.WriteLine(string.Join(", ", results.Select(x => x.Key + "=" + (x.Value ? "applied" : "skipped"))));
+        Check(results.Count == 5 && results.Values.All(x => x), "All five rules should match Mac 2.4.7");
+
+        using var patchedStream = new MemoryStream(WriteAssembly(game));
+        using var patched = AssemblyDefinition.ReadAssembly(patchedStream, new ReaderParameters { AssemblyResolver = resolver });
+        var render = patched.MainModule.GetType("KingdomRenderPipeline");
+        var cache = render.Fields.Single(f => f.Name == "_kemCachedCameras");
+        Check(cache.IsPrivate && cache.IsStatic && cache.IsNotSerialized
+            && cache.FieldType.FullName == "UnityEngine.Camera[]", "Camera array cache is private static and nonserialized");
+        var renderList = render.Methods.Single(m => m.Name == "Render" && m.Parameters[1].ParameterType is GenericInstanceType);
+        Check(renderList.IsFamily && renderList.IsVirtual && !renderList.IsNewSlot
+            && renderList.Body.ExceptionHandlers.Single().HandlerType == ExceptionHandlerType.Finally
+            && HasCall(renderList, "System.Array", "Clear"), "List override clears the borrowed array in finally");
+        Check(!HasCall(render.Methods.Single(m => m.Name == "ClearTexture"), "System.String", "Concat"),
+            "ClearTexture drops the concatenation");
+        var main = render.Methods.Single(m => m.Name == "RenderMainCam");
+        var water = main.Body.Instructions.Single(i => Equals(i.Operand, "Temp Water RT"));
+        Check(water.Next.Next.Next.Next.Operand is MethodReference clear && clear.Name == "Clear"
+            && !HasCall(main, "UnityEngine.Rendering.ScriptableRenderContext", "Submit")
+            && HasCall(render.Methods.Single(m => m.Name == "DrawCamera"), "UnityEngine.Rendering.ScriptableRenderContext", "Submit"),
+            "Water Blit follows Clear and DrawCamera owns Submit");
+        var seasonUpdate = patched.MainModule.GetType("World").Methods.Single(m => m.Name == "UpdateSeasonValues");
+        Check(!seasonUpdate.Body.HasExceptionHandlers && !HasCall(seasonUpdate, "System.Array", "GetEnumerator")
+            && seasonUpdate.Body.Instructions.Any(i => i.OpCode == OpCodes.Ldelem_Any)
+            && seasonUpdate.Body.Instructions.All(i => i.OpCode != OpCodes.Unbox_Any),
+            "Season updates use typed indexed reads");
+
+        var renderCalls = renderList.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>();
+        foreach (var call in renderCalls)
+            Check(call.Resolve() != null, "Resolvable camera override call " + call.FullName);
+
+        foreach (var type in patched.MainModule.GetTypes())
+        foreach (var method in type.Methods)
+        {
+            if (!method.HasBody) continue;
+            CheckInstructionTargets(method);
+        }
+
+        foreach (var method in new[] { renderList, main, seasonUpdate,
+            render.Methods.Single(m => m.Name == "ClearTexture"),
+            patched.MainModule.GetType("Scanner").Methods.Single(m => m.Name == "GetClosest" && m.Parameters.Count == 1),
+            patched.MainModule.GetType("Parallax2D").Methods.Single(m => m.Name == "OnCameraPreCull") })
+            CheckEvaluationStack(method);
+
+        static bool HasCall(MethodDefinition method, string type, string name)
+            => method.Body.Instructions.Any(i => i.Operand is MethodReference m && m.DeclaringType.FullName == type && m.Name == name);
+    }
+
+    private static void CheckEvaluationStack(MethodDefinition method)
+    {
+        var body = method.Body;
+        var pending = new Queue<(Instruction Instruction, int Depth)>();
+        var seen = new Dictionary<Instruction, int>();
+        pending.Enqueue((body.Instructions[0], 0));
+        foreach (var handler in body.ExceptionHandlers)
+        {
+            Check(handler.HandlerType == ExceptionHandlerType.Finally, "Only finally is expected in rewritten bodies");
+            pending.Enqueue((handler.HandlerStart, 0));
+        }
+        while (pending.TryDequeue(out var next))
+        {
+            var (i, depth) = next;
+            Check(i != null && depth >= 0 && depth <= body.MaxStackSize, "Valid stack depth in " + method.FullName);
+            if (seen.TryGetValue(i, out int previous))
+            {
+                Check(previous == depth, "Matching stack depths at branch joins in " + method.FullName);
+                continue;
+            }
+            seen.Add(i, depth);
+
+            var code = i.OpCode.Code;
+            int pop = i.OpCode.StackBehaviourPop switch
+            {
+                StackBehaviour.PopAll => depth,
+                StackBehaviour.Varpop when code == Code.Ret => method.ReturnType.MetadataType == MetadataType.Void ? 0 : 1,
+                StackBehaviour.Varpop when i.Operand is MethodReference called
+                    => called.Parameters.Count + (called.HasThis && code != Code.Newobj ? 1 : 0),
+                var fixedPop => StackCount(fixedPop)
+            };
+            int push = i.OpCode.StackBehaviourPush == StackBehaviour.Varpush && i.Operand is MethodReference callee
+                ? (callee.ReturnType.MetadataType == MetadataType.Void ? 0 : 1)
+                : StackCount(i.OpCode.StackBehaviourPush);
+            Check(depth >= pop, "No stack underflow at " + i + " in " + method.FullName);
+            depth += push - pop;
+
+            if (i.Operand is Instruction target) pending.Enqueue((target, depth));
+            if (i.Operand is Instruction[] targets)
+                foreach (var destination in targets) pending.Enqueue((destination, depth));
+            if (i.OpCode.FlowControl is FlowControl.Branch or FlowControl.Return or FlowControl.Throw)
+            {
+                if (i.OpCode.FlowControl == FlowControl.Return)
+                    Check(depth == 0, "Empty stack at return in " + method.FullName);
+                continue;
+            }
+            pending.Enqueue((i.Next, depth));
+        }
+
+        static int StackCount(StackBehaviour behavior) => behavior switch
+        {
+            StackBehaviour.Pop0 or StackBehaviour.Push0 => 0,
+            StackBehaviour.PopAll or StackBehaviour.Varpop or StackBehaviour.Varpush
+                => throw new InvalidOperationException("Unexpected variable stack behavior " + behavior),
+            _ => behavior.ToString().Count(c => c == '_') + 1
+        };
+    }
+
+    private static void CheckInstructionTargets(MethodDefinition method)
+    {
+        var instructions = method.Body.Instructions;
+        var offsets = new HashSet<int>(instructions.Select(i => i.Offset));
+        Check(offsets.Count == instructions.Count && (instructions.Count == 0 || instructions[0].Offset == 0),
+            "Unique, valid instruction offsets in " + method.FullName);
+        foreach (var instruction in instructions)
+        {
+            if (instruction.OpCode.OperandType == OperandType.ShortInlineBrTarget)
+            {
+                Check(instruction.Operand is Instruction target && offsets.Contains(target.Offset)
+                    && target.Offset - (instruction.Offset + instruction.GetSize()) is >= sbyte.MinValue and <= sbyte.MaxValue,
+                    "Valid short branch in " + method.FullName);
+            }
+            else if (instruction.OpCode.OperandType == OperandType.InlineBrTarget)
+            {
+                Check(instruction.Operand is Instruction target && offsets.Contains(target.Offset), "Valid branch in " + method.FullName);
+            }
+            else if (instruction.OpCode.OperandType == OperandType.InlineSwitch)
+            {
+                Check(instruction.Operand is Instruction[] targets && targets.All(t => t != null && offsets.Contains(t.Offset)),
+                    "Valid switch in " + method.FullName);
+            }
+        }
+        foreach (var handler in method.Body.ExceptionHandlers)
+        {
+            Check(handler.TryStart != null && offsets.Contains(handler.TryStart.Offset)
+                && handler.HandlerStart != null && offsets.Contains(handler.HandlerStart.Offset)
+                && (handler.TryEnd == null || offsets.Contains(handler.TryEnd.Offset))
+                && (handler.HandlerEnd == null || offsets.Contains(handler.HandlerEnd.Offset))
+                && (handler.HandlerType != ExceptionHandlerType.Filter || handler.FilterStart != null && offsets.Contains(handler.FilterStart.Offset)),
+                "Valid exception handler boundaries in " + method.FullName);
+        }
+    }
+
+    private static void MacMonoHotPathSkipsDrift()
+    {
+        using var resolver = new DefaultAssemblyResolver();
+        using var game = TryReadMacMonoGame(resolver);
+        if (game == null) { Console.WriteLine("SKIP (Mac 2.4.7 Assembly-CSharp.dll not present)"); return; }
+        var pipeline = game.MainModule.GetType("KingdomRenderPipeline");
+        var clear = pipeline.Methods.Single(m => m.Name == "ClearTexture");
+        clear.Body.Instructions[5].Operand = "Different name";
+        pipeline.Methods.Single(m => m.Name == "Render").Body.Instructions[0].OpCode = OpCodes.Ldc_I4_1;
+
+        // A change in DrawCamera alone must also prevent the water-buffer edit in RenderMainCam.
+        var draw = pipeline.Methods.Single(m => m.Name == "DrawCamera");
+        var submit = draw.Body.Instructions.Single(i => i.Operand is MethodReference m && m.Name == "Submit");
+        submit.Previous.OpCode = OpCodes.Nop;
+        submit.Previous.Operand = null;
+        submit.OpCode = OpCodes.Nop;
+        submit.Operand = null;
+
+        game.MainModule.GetType("World").Methods.Single(m => m.Name == "UpdateSeasonValues")
+            .Body.Instructions[2].OpCode = OpCodes.Ldc_I4_3;
+        // Parallax drift also leaves an otherwise matching Scanner unchanged.
+        game.MainModule.GetType("Parallax2D").Methods.Single(m => m.Name == "OnCameraPreCull")
+            .Body.Instructions[19].Operand = 2f;
+        CheckHotPathSkipped(game);
+    }
+
+    private static void MacMonoHotPathSkipsSynthetic()
+    {
+        using var game = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("Assembly-CSharp", new Version(1, 0)),
+            "Assembly-CSharp", ModuleKind.Dll);
+        var module = game.MainModule;
+        var voidType = module.TypeSystem.Void;
+        var gameObject = Ref("UnityEngine.GameObject");
+        var context = Ref("UnityEngine.Rendering.ScriptableRenderContext");
+        var camera = Ref("UnityEngine.Camera");
+        var list = new GenericInstanceType(Ref("System.Collections.Generic.List`1"));
+        list.GenericArguments.Add(camera);
+        var renderBase = AddType("UnityEngine.Rendering.RenderPipeline");
+        var renderArray = AddMethod(renderBase, "Render", voidType, context, new ArrayType(camera));
+        renderArray.Attributes = MethodAttributes.Family | MethodAttributes.Virtual | MethodAttributes.NewSlot;
+        var renderList = AddMethod(renderBase, "Render", voidType, context, list);
+        renderList.Attributes = renderArray.Attributes;
+
+        var pipeline = AddType("KingdomRenderPipeline");
+        pipeline.BaseType = renderBase;
+        AddMethod(pipeline, "Render", voidType, context, new ArrayType(camera)).Attributes
+            = MethodAttributes.Family | MethodAttributes.Virtual;
+        AddMethod(pipeline, "ClearTexture", voidType, new ByReferenceType(context),
+            Ref("UnityEngine.Rendering.RenderTargetIdentifier"), Ref("UnityEngine.Color"), module.TypeSystem.String);
+        AddMethod(pipeline, "RenderMainCam", voidType, new ByReferenceType(context), camera,
+            Ref("UnityEngine.Rendering.CullingResults"), Ref("MainCamera"));
+        AddMethod(AddType("World"), "UpdateSeasonValues", voidType);
+        AddMethod(AddType("Scanner"), "GetClosest", gameObject, module.TypeSystem.Boolean);
+        AddMethod(AddType("Parallax2D"), "OnCameraPreCull", voidType, Ref("UnityEngine.Transform"), module.TypeSystem.Int32);
+        CheckHotPathSkipped(game);
+
+        TypeReference Ref(string name)
+        {
+            int separator = name.LastIndexOf('.');
+            return new TypeReference(separator < 0 ? "" : name.Substring(0, separator),
+                name.Substring(separator + 1), module, module);
+        }
+
+        TypeDefinition AddType(string name)
+        {
+            var reference = Ref(name);
+            var type = new TypeDefinition(reference.Namespace, reference.Name, TypeAttributes.Public, module.TypeSystem.Object);
+            module.Types.Add(type);
+            return type;
+        }
+
+        MethodDefinition AddMethod(TypeDefinition owner, string name, TypeReference result, params TypeReference[] parameters)
+        {
+            var method = new MethodDefinition(name, MethodAttributes.Public, result);
+            owner.Methods.Add(method);
+            foreach (var type in parameters) method.Parameters.Add(new ParameterDefinition(type));
+            var il = method.Body.GetILProcessor();
+            if (result != voidType) il.Emit(OpCodes.Ldnull);
+            il.Emit(OpCodes.Ret);
+            return method;
+        }
+    }
+
+    private static void CheckHotPathSkipped(AssemblyDefinition game)
+    {
+        byte[] before = WriteAssembly(game);
+        var results = MacMonoHotPath.Apply(game);
+        Check(results.Count == 5 && results.Values.All(x => !x), "All five rules should skip mismatched IL");
+        Check(before.SequenceEqual(WriteAssembly(game)), "Skipped rules leave IL and metadata intact");
+    }
+
+    private static AssemblyDefinition TryReadMacMonoGame(DefaultAssemblyResolver resolver)
+    {
+        string managedDir = ResolveMacMonoManagedDir();
+        string dllPath = Path.Combine(managedDir, "Assembly-CSharp.dll");
+        if (!File.Exists(dllPath)) return null;
+        resolver.AddSearchDirectory(managedDir);
+        return AssemblyDefinition.ReadAssembly(dllPath,
+            new ReaderParameters { AssemblyResolver = resolver });
+    }
+
+    private static byte[] WriteAssembly(AssemblyDefinition assembly)
+    {
+        using var stream = new MemoryStream();
+        assembly.Write(stream, new WriterParameters { Timestamp = 0 });
+        return stream.ToArray();
+    }
 
     private static void Check(bool condition, string description)
     {

@@ -18,7 +18,15 @@ public sealed class PublicizerPatcher : BasePatcher
     public override void Initialize() => BclAssemblyRedirects.Install();
 
     [TargetAssembly("Assembly-CSharp.dll")]
-    public bool Publicize(AssemblyDefinition assembly) => AssemblyVisibility.Apply(assembly);
+    public bool Publicize(AssemblyDefinition assembly)
+    {
+        if (!AssemblyVisibility.Apply(assembly)) return false;
+        bool enabled = Environment.GetEnvironmentVariable("OHMYMODS_DISABLE_MACMONO_HOTPATH") != "1";
+        var results = MacMonoHotPath.Apply(assembly, enabled);
+        Log.LogInfo("MacMonoHotPath: " + string.Join(", ",
+            results.Select(rule => rule.Key + "=" + (rule.Value ? "applied" : "skipped"))));
+        return true;
+    }
 }
 #endif
 

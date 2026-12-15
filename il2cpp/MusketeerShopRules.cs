@@ -24,6 +24,20 @@ internal static class MusketeerShopRules
         }
         return true;
     }
+
+    internal static bool TryMask(List<int> slots, out int mask)
+    {
+        mask = 0;
+        if (slots == null) return false;
+        for (int i = 0; i < slots.Count; i++)
+        {
+            int slot = slots[i];
+            if (!ValidSlot(slot) || (mask & (1 << slot)) != 0) { mask = 0; return false; }
+            mask |= 1 << slot;
+        }
+        return true;
+    }
+
     internal static int FirstFreeSlot(IEnumerable<int> slots)
     {
         if (!TryMask(slots, out int mask)) return -1;
