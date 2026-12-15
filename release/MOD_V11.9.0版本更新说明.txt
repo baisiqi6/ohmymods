@@ -1,0 +1,72 @@
+Kingdom Enhanced Mod 11.9.0 — Windows 2.5.1 x64 + Mac 2.4.7 Mono 双端独立纯 Mod 正式版
+
+本批同步发布 Windows 2.5.1 x64（IL2CPP）与 Mac 2.4.7 Mono（Universal 2 / ARM64）双端独立纯 Mod 正式包，完整覆盖自 Windows 上一正式版 v11.7.0 与 Mac 上一正式版 v11.8.1 以来的全部主线增量（新增本岛像素横轴舆图 V2、诸葛亮草庐三顾/木牛流马/借东风、农牧渔饲养场与水上围网鱼塘、埃及 3 座坐骑探索岛与拆迁隐士、埃及书铺与铁匠铺大铁剑自动补货、埃及半数 1.5× 北欧武装农夫、银行助手独占租约/抛币交接/10 款像素传送门、Mac 2.4.7 Mono 120 FPS 优化与 5 规则 Cecil 预加载，以及多项高危存盘与稳定性修复；完全兼容旧存档，无重开档要求）。按 VERSIONING.md 整批最高变更类型递增一次 MINOR 并使 PATCH 归零：v11.8.1 → v11.9.0。
+两份发行包严格仅含纯 Mod 与开源底座（绝对不含任何游戏本体、Assembly-CSharp.dll、预生成 interop、个人配置或存档）。Mac 2.4.0 IL2CPP 仍使用 v11.0.0，Windows 2.4.3 仍使用 v11.1.0，Windows 2.4.0 保留历史 v10.8.35，Android 2.4.5 独立内测演进（已至 android-245-beta.9）不随本批公开。
+
+一、全新大型玩法与界面系统
+1. 本岛像素横轴舆图 V2（#625 / PR #629）：
+   - 局内按 Tab 一键暂停速览本岛地形与防线，或点击 Esc 暂停菜单右上角的像素卷轴图标展开（与 F5 设置面板自动互斥防重叠）；
+   - 默认打开居中君主的可拖动精细地形详图，支持一键切换全岛总览双视图（跨重启持久化 IslandMapDetailedView 偏好）；
+   - 原生 UIMapIcon 无圆圈裸标复用、罗马数字等级标识、实时森林带与古铜卷轴外框、严格零文字悬停纯图标木牌；F5「世界」页新增「本岛详情舆图」开关（默认开启）。
+2. 诸葛亮（卧龙草庐三顾）+ 流马辎重 + 木牛扩格犁地 + 借东风（#603 / PR #616 + #630 / PR #631）：
+   - 所有原版世界（单机 · 挑战除外）非主岛生成卧龙草庐，投入 3×1 宝石完成三顾茅庐后请出 40 PPU 精修诸葛亮；
+   - 流马小火车辎重：以 6.0 格/秒自动拉运最多 6 桶投石车火药桶、回运边疆闲置工具，并为前线工地运送建材合法推进建造；
+   - 木牛农田扩格犁地：1/2 级农舍配木牛与御牛农夫自动扩格犁地；
+   - 观星案借东风：花 10 金币祈风或血月自动点亮北斗七星，地面火区青风外延 1 格；F5「世界」页新增「诸葛亮 · 木牛流马」开关（默认开启；关闭仅停用新行为，已解锁记录保留）。
+3. 农牧渔饲养场与水上围网鱼塘（#618 / PR #622 + #630 / PR #631）：
+   - 单机 2 级农舍墙内空地可花 12 金币经木牌建造农牧渔饲养场与水上围网鱼塘（与木牛专田防重叠共存）；
+   - 包含 5 套跨世界小动物混养、原创奶油白/暖燕麦小绵羊、40 PPU 精修饲养员、原版 Pow-Recolor 染色补高 1.18× 外翼一人高草堆叉草北欧马夫双人协同，以及水上围网鱼塘与水下小鱼苗群，温和产金归属母农舍；F5「世界」页新增「农牧渔饲养场」开关（默认开启）。
+
+二、埃及生态、自动补货与银行助手全面增强
+1. 埃及 3 座跨世界坐骑探索岛（Land 7 / 8 / 9，#593 / PR #594 + #596 + #602）：
+   - 解除埃及世界「跨世界坐骑」锁定（F5「世界」页变更为「仅埃及/希腊可用」）；开启后埃及大地图底部新增 Land 7 / 8 / 9 三座专属探索岛（含 15 岛扩展修复），汇集 26 只非埃及跨世界坐骑（希腊神话坐骑去除原生前置、统一 3 钻解锁；昼夜战车拆为双雕像独立解锁），7 号岛配置北境狂战士隐士与大地图剪影，三岛每岛配套 4 个一次性宝石箱（每箱 7 钻，共 28 钻；仅对新生成探索岛生效）。
+2. 跨世界埃及拆迁隐士（#589 / PR #592 + #602）：
+   - 希腊在 14 号探索岛、经典/幕府/死地/北境在非 1 岛森林生成埃及拆迁隐士木屋并配套 1×3 钻补给箱；自动注册跨世界 HermitDemolisher（syncID=933）与拆墙特效池，拆墙后正确还原空墙基 Wall0。
+3. 自动补货扩至 11 类 / 15 通道（#591 / #606 / PR #591 + #612）：
+   - F5「自动补货」页新增「埃及卷轴 · 书铺」（ShopArtisan，仅埃及可用，1–10 本，埃及默认开/4 本）与「铁匠铺 · 大铁剑」（ShopForge，全生态可用，1–10 把，默认开/4 把），均走商店上方原生支付槽填币动效（同步修复 Mono 端支付槽动画逐帧推进）。按世界独立配置档由 70 项扩展为 77 项，旧配置平滑自动兼容。
+4. 埃及一半平民升级 1.5× 北欧武装农夫（#604 / PR #614）：
+   - 埃及世界半数平民自动转为 1.5× 移速北欧持矛武装农夫，显著强化埃及前线抗压与农田防守体验。
+5. 银行助手独占租约、回城抛币交接与 10 套像素传送门（#608 / #611 / PR #613 + #617 + #621）：
+   - 税收助手农场收税升级为「一农舍一官」动态独占锁定，消除多助手抢收同一农舍；
+   - 新增回城向主城银行家抛币交接视觉动画，并正式实装 10 套 Gate-2 身份专属像素传送门特效。
+
+三、Mac 2.4.7 Mono 120 FPS 优化 & 全端热路径性能升级
+1. Mac 2.4.7 Mono Wave 1 + Wave M2/M3 性能突破（#605 / #619 / PR #615 + #627）：
+   - launcher.command 默认启用 MONO_GC_PARAMS=incremental=1 增量垃圾回收；
+   - Mac 2.4.7 Mono 同步解锁 F5「王国」页「物理多线程加速」（Mac 端执行 MONO_ST42 物理迭代调优，日志输出 [Physics2D] applied MONO_ST42）与高刷帧率解锁（MonoFramePacing）；
+   - OhMyMods.PublicizerPatcher 新增 5 规则隔离 MacMonoHotPath Cecil 预加载重写（ClearTextureConstName / RenderListOverride / RenderMainCamCleanup / WorldUpdateSeasonValues / ScannerAndParallaxEarlyOut，启动日志逐条打印应用状态，可通过环境变量 OHMYMODS_DISABLE_MACMONO_HOTPATH=1 一键关闭回退）；
+   - 补齐 Mono 引用镜像表、修复 4 处 #if IL2CPP 宏漂移，并为全 7 端共享埃及 Lurker 空间索引优化（M1 Max 实测分配降 77.3% / 0 GC / 日间 131 fps / 夜战 101 fps）。
+
+四、高危稳定性、人口统计与存盘根治修复
+1. 存盘与 7 岛宝石箱高危根治（#584/#585 + #626 / PR #628）：
+   - 同步向 Windows 2.5.1 纳入冷重载宝石箱存盘修复（PerIslandGemSupply 与 MountIslandGemRewards TryPopObjectsToScene Prefix PoppedRows 缓存与删岛清理）；
+   - 修复原版埃及 DLC GhostHintTrigger.ApplyData 子目录资源置空 NRE 导致重进 7 号探索岛后永久存盘失败；
+   - 修复首次登非 0 号岛 island.land == 0 引起英雄招募/坐骑岛宝箱拒存及英雄冷重载指纹失配；
+   - 修复密林/2× 塔位下 7 岛坐骑岛宝箱 no-walkable-placement（跳树/灌木 + 2.5m 密堆降级策略）；
+   - 修复 SharedBankNative.SyncGate 在 IL2CPP 下的读回误报告警。
+2. 人口 HUD 与自动补货计数口径精修（#595 / PR #597）：
+   - 人口统计与自动补货计数精确排除已上塔的弓箭手/弩手重复计入，人口 HUD 独立拆分「狂战士队长」。
+3. 战斗、缩放接地与对象池清理修复（#598/#600/#610/#623 / PR #599/#601/#620/#624）：
+   - 修复死地随从 Mono JIT 水平移速暴走、对象池复用弓箭手 Mover 状态残留与 DefenseSpacing ref Wait __result 传播；
+   - 修复宝石盾卫近战停靠 FrontContact.Stop 的 float32 直接比较偏差；
+   - 修复体型缩放角色在 Mover.Update/SetSpeed 调度中的 Y 轴接地恢复偏差（彻底修复 Mac/PC/Android 狂战士卡家门口）；
+   - 修复埃及骑士鬼兵护卫 FastSpawn 漏登记 Pool.origin 与离岛卸载空引用异常。
+
+五、安装与升级说明（双端通用原则：升级前务必先备份存档与 Mod 配置）
+
+【A. Windows 2.5.1 x64（KingdomEnhancedMod_v11.9.0_Windows251_x64.zip）】
+1. 完全退出游戏，备份实际生效存档（默认 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\，或独立副本内 UserSaves\ 与 ohmymods-local-saves.txt）以及游戏目录下 BepInEx\config\（含 KingdomEnhancedMod.cfg、KingdomEnhancedMod.RoleScales.json、world-profiles.v1.json 与 ModSave\）。
+2. 已在 2.5.1 使用 v11.2.0~v11.7.0 的玩家：直接将本包全部文件解压覆盖到游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，既有配置、缩放与存档全部自动保留；从 2.5.0 刚升 2.5.1 者先删旧 BepInEx\interop\ 与 BepInEx\cache\；从 2.4.x 旧版升级者请删除旧 BepInEx\core\、interop\、cache\、unity-libs\、dotnet\、winhttp.dll、doorstop_config.ini 与旧 BepInEx\config\BepInEx.cfg 后再解压覆盖。
+3. 通过 Steam 或 KingdomTwoCrowns.exe 启动（首次为 2.5.1 生成 interop 需等待约 30~60 秒）。日志应显示 Plugin KingdomEnhancedMod v11.9.0 build=11.9.0（启用物理多线程时输出 [Physics2D] applied P1_FULL）。
+
+【B. Mac 2.4.7 Mono（KingdomEnhancedMod_v11.9.0_Mac247_Mono.zip）】
+1. 仅适用于 Mac 2.4.7 Mono（KingdomTwoCrowns.app/Contents/Frameworks/libmonobdwgc-2.0.dylib 存在且不含 GameAssembly.dylib）。先完全退出游戏并备份 ~/Library/Application Support/nl.noio.kingdom-two-crowns/（及如有 GSE Saves/）、~/Library/Preferences/nl.noio.kingdom-two-crowns.plist 与旧目录 BepInEx/config/。
+2. 推荐洁净解压到 KingdomTwoCrowns.app 同级的新独立文件夹后再拷回个人配置（勿覆盖新版 BepInEx.cfg）。若覆盖旧 v11.8.0 目录，务必删除旧包遗留的 5 个冲突 shim DLL（System.Buffers.dll / System.Memory.dll / System.Numerics.Vectors.dll / System.Runtime.CompilerServices.Unsafe.dll / System.Threading.Tasks.Extensions.dll），保证 BepInEx/plugins/KingdomEnhancedMod/ 仅含 4 个 DLL。
+3. 浏览器下载后如遇 macOS Gatekeeper 拦截，确认来源为官方 GitHub Release 后仅对本包 3 个入口文件执行非递归解除隔离（绝不触及 KingdomTwoCrowns.app）：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+4. 终端先运行 ./launcher.command --check-only 通过后，双击或终端运行 ./launcher.command 启动游戏。检查 BepInEx/LogOutput.log 确认出现 OhMyMods.PublicizerPatcher 11.9.0.0、MacMonoHotPath 5 项全部 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.9.0 build=11.9.0 loading...。
+
+六、验证与已知边界
+- 本批正式合入关口完成全部 7 路 Release 构建（mac247-mono / mac240 / win243 / win248 / win251 / android-2.4.0 / android-2.4.5 均 0 警告 0 错误）、全套核心自动化回归测试及独立只读 gpt-6.3-astra high 发版关口审查；
+- 正式合入 release/v9.5.13 后，基于最终合入 SHA 干净重建两份纯 Mod ZIP 并逐项核验：两份包内 KingdomEnhancedMod.dll 及 Mac OhMyMods.PublicizerPatcher.dll 的 AssemblyInformationalVersionAttribute 精确等于 11.9.0+<最终合入SHA>、Mac 插件目录严格 4 DLL 且 5 个冲突 shim 0 残留、程序化零游戏文件泄漏扫描 0 命中、Mac 独立临时目录洁净解包 --check-only 与沙盒 ARM64 实机冷启动冒烟（验证 MacMonoHotPath 5/5、[Mono smoke JSON] ok=true、0 Error 并无损还原沙盒），完整证据与哈希挂追踪 Issue #632。
+- 未验边界与持续观察项：Steam 联机双人模式、Intel x86_64 实体 Mac、Windows 2.5.1 现场首启生成 interop 及各项新玩法（舆图 V2、诸葛亮、农牧渔饲养场、埃及坐骑岛与拆迁隐士）在全世界多岛跨季长局中的实玩表现仍属持续观察范围，不以发版宣称覆盖全部未验边界。
