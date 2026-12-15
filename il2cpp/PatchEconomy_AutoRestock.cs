@@ -34,12 +34,14 @@ namespace KingdomEnhancedMod
         private const int RoleMusketeer = 8;
         private const int RolePapyrusScroll = 9;
         private const int RoleForgeSword = 10;
-        private const int RoleCount = 11;
+        internal const int RoleBerserkerTower = 11;
+        internal const int RoleKnightTower = 12;
+        private const int RoleCount = 13;
         private const int SideAny = -1, SideLeft = 0, SideRight = 1;
-        private const int NinjaRightLane = 11, BerserkerRightLane = 12, BarrelRightLane = 13, TowerRightLane = 14;
+        private const int NinjaRightLane = 13, BerserkerRightLane = 14, BarrelRightLane = 15, TowerRightLane = 16;
 
         // The first RoleCount slots retain the role index (left for sided roles).
-        private const int LaneCount = 15;
+        private const int LaneCount = 17;
         private static bool SidedRole(int role) => role == RoleNinja || role == RoleBerserker || AmmoRole(role);
         private static int LaneIndex(int role, int side) => side != SideRight ? role : role switch
         {
@@ -53,7 +55,7 @@ namespace KingdomEnhancedMod
         };
         private static int LaneSide(int lane) => lane >= RoleCount ? SideRight : SidedRole(lane) ? SideLeft : SideAny;
 
-        private static int TierLength(int tier) => tier == 1 ? 4 : tier == 2 ? 3 : 8;
+        private static int TierLength(int tier) => tier == 1 ? 4 : tier == 2 ? 3 : 10;
         private static int TierLane(int tier, int offset) => (tier, offset) switch
         {
             (1, 0) => RoleCatapultBarrel, (1, 1) => BarrelRightLane,
@@ -62,6 +64,7 @@ namespace KingdomEnhancedMod
             (3, 0) => RoleForgeSword, (3, 1) => RoleMusketeer, (3, 2) => RoleArcher,
             (3, 3) => RoleNinja, (3, 4) => NinjaRightLane,
             (3, 5) => RoleBerserker, (3, 6) => BerserkerRightLane,
+            (3, 8) => RoleBerserkerTower, (3, 9) => RoleKnightTower,
             _ => RolePeasant
         };
         private const int MaxOrders = 2;
@@ -82,7 +85,7 @@ namespace KingdomEnhancedMod
         private const int AutoRestockCostMultiplier = 2;
 
         private static readonly string[] RoleNames =
-            { "工人", "弓箭手", "忍者", "狂战士", "无业村民", "农夫", "投石车油桶", "火塔罐", "火枪手", "卷轴书", "大铁剑" };
+            { "工人", "弓箭手", "忍者", "狂战士", "无业村民", "农夫", "投石车油桶", "火塔罐", "火枪手", "卷轴书", "大铁剑", "狂战士隐士塔", "骑士隐士塔" };
 
         // Approach through FinalWait owns budget/incoming stock. Departing owns only
         // the assistant and shop slot: the debit already happened and is never retried.
@@ -132,6 +135,7 @@ namespace KingdomEnhancedMod
         private static IntPtr _layerPtr;
         private static long _lastVersion = -1;
         private static long _lastAmmoVersion = -1;
+        private static long _lastTowerVersion = -1;
         private static long _lastSettings = -1;
         private static readonly int[] _laneSettingValues = new int[LaneCount];
         private static int _lastBalance = -1;
@@ -148,6 +152,9 @@ namespace KingdomEnhancedMod
         private static bool _musketeerCountsSubscribed, _musketeerCountsDirty;
 #endif
         private static bool _ammoReady;                     // 6..7：SiegeAmmoCounts 弹药
+        private static bool _towerReady;
+        private static readonly int[] _towerTotal = new int[LaneCount];
+        private static readonly int[] _towerOpen = new int[LaneCount];
         private static readonly int[] _roster = new int[LaneCount];
         private static readonly int[] _stock = new int[LaneCount];
         private static readonly int[] _incoming = new int[LaneCount];
@@ -171,10 +178,8 @@ namespace KingdomEnhancedMod
         {
             try
             {
-                if (!AnyRoleEnabled() && _orders.Count == 0 && !_countsReady && !_ammoReady && !_musketeerReady) return;
-                // 只有当前世界明确为希腊时才采购。其他世界/加载中一律停采购并释放
-                // 本地 reservation（不回家瞬移、不向旧 actor 发位置 RPC、不向任何
-                // 银行家扣款），并清掉旧订单摘要文字。
+                if (!AnyRoleEnabled() && _orders.Count == 0 && !_countsReady && !_ammoReady && !_musketeerReady && !_towerReady) return;
+                // 仅在已就绪的世界采购。离开作用域时释放本地预约并清除订单摘要。
                 if (!GreekBankScope.IsActive)
                 {
                     Reset(false);
@@ -228,18 +233,21 @@ namespace KingdomEnhancedMod
                 }
                 if (taxTick)
                 {
-                    // 两类计数各自独立就绪：弹药-only 时职业缓存即使不可用也不阻断弹药。
+                    // 每类计数独立就绪。
                     bool shopReady = ShopRolesEnabled() && AutoRestockCounts.Refresh(managers);
                     bool ammoReady = AmmoRolesEnabled() && RefreshedAmmo(managers, false);
                     bool musketeerReady = RoleEnabled(RoleMusketeer) && RefreshMusketeers();
+                    bool towerReady = TowerRolesEnabled() && HermitTowerRestock.Refresh(managers, false);
                     // 就绪翻转即重规划，摘要随该族真实状态刷新（不残留旧世界的达标文案）。
-                    if (shopReady != _countsReady || ammoReady != _ammoReady || musketeerReady != _musketeerReady) _needsPlan = true;
+                    if (shopReady != _countsReady || ammoReady != _ammoReady || musketeerReady != _musketeerReady
+                        || towerReady != _towerReady) _needsPlan = true;
                     _countsReady = shopReady;
                     _ammoReady = ammoReady;
                     _musketeerReady = musketeerReady;
+                    _towerReady = towerReady;
                     if (!AnyReady())
                     {
-                        Reset(true);
+                        ResetOrders(true);
                         UpdateSummaries(_reserved);
                         return;
                     }
@@ -252,10 +260,11 @@ namespace KingdomEnhancedMod
                 StepOrders(banker, kingdom, world, now, taxTick);
                 if (!taxTick || !AnyReady()) return;
                 long settings = ReadLaneSettings();
-                // 任一缓存版本推进（职业名册/店库存或弹药）都触发重新规划。
+                // 计数快照变化触发重新规划。
                 long countsVersion = AutoRestockCounts.Version;
                 bool changed = _needsPlan || _lastVersion != countsVersion
                     || _lastAmmoVersion != SiegeAmmoCounts.Version
+                    || _lastTowerVersion != HermitTowerRestock.Version
                     || _lastSettings != settings || _lastBalance != banker._stashedCoins;
                 // A blocked shop may finish construction or player payment without a roster event.
                 // Retry only cached candidate targets; no actor/scene/registrar enumeration.
@@ -266,6 +275,7 @@ namespace KingdomEnhancedMod
                     _needsPlan = false;
                     _lastVersion = countsVersion;
                     _lastAmmoVersion = SiegeAmmoCounts.Version;
+                    _lastTowerVersion = HermitTowerRestock.Version;
                     _lastSettings = settings;
                     _lastBalance = banker._stashedCoins;
                 }
@@ -300,6 +310,13 @@ namespace KingdomEnhancedMod
 
         internal static void Reset(bool returnAssistants)
         {
+            ResetOrders(returnAssistants);
+            HermitTowerRestock.Reset();
+            _towerReady = false;
+        }
+
+        private static void ResetOrders(bool returnAssistants)
+        {
 #if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
             AutoRestockCoinSlotVisual.ClearAll();
 #endif
@@ -312,7 +329,14 @@ namespace KingdomEnhancedMod
         internal static string GetSummary(int role)
         {
             if ((uint)role >= RoleCount) return string.Empty;
-            return SummaryScope() ?? (!RoleEnabled(role) ? "已关闭"
+            string scope = SummaryScope();
+            if (TowerRole(role))
+            {
+                if (!RoleEnabled(role)) return "已关闭";
+                if (scope != null) return scope;
+                if (!RoleReady(role)) return "当前世界未就绪";
+            }
+            return scope ?? (!RoleEnabled(role) ? "已关闭"
                 : (SidedRole(role) ? _sidedSummary[role] : _summary[role]) ?? "初始化中");
         }
 
@@ -321,6 +345,15 @@ namespace KingdomEnhancedMod
             if ((uint)role >= RoleCount || (uint)side > SideRight) return string.Empty;
             return SummaryScope() ?? (RoleEnabled(role) && RoleTarget(role, side) > 0
                 ? _summary[LaneIndex(role, side)] ?? "初始化中" : "已关闭");
+        }
+
+        internal static string GetTowerBadge(int role)
+        {
+            if (!TowerRole(role) || !RoleEnabled(role) || ModConfig.Enabled is { Value: false }) return "已关闭";
+            int total = _towerTotal[role];
+            if (RoleReady(role) && total > 0 && SnapshotCoverage(role) >= total)
+                return "已满 " + total + "/" + total + " 座";
+            return "空位自动补满";
         }
 
         private static string SummaryScope() => GreekBankScope.Current() switch
@@ -360,6 +393,9 @@ namespace KingdomEnhancedMod
 
         private static bool AmmoRole(int role) => role == RoleCatapultBarrel || role == RoleFireTowerAmmo;
 
+        private static bool TowerRole(int role) => role == RoleBerserkerTower || role == RoleKnightTower;
+        private static bool TowerRolesEnabled() => RoleEnabled(RoleBerserkerTower) || RoleEnabled(RoleKnightTower);
+
         private static bool ShopRolesEnabled()
         {
             for (int r = 0; r <= RoleFarmer; r++)
@@ -370,7 +406,9 @@ namespace KingdomEnhancedMod
         private static bool AmmoRolesEnabled()
             => RoleEnabled(RoleCatapultBarrel) || RoleEnabled(RoleFireTowerAmmo);
 
-        private static bool RoleReady(int role) => role == RoleMusketeer ? _musketeerReady : ShopRole(role) ? _countsReady : _ammoReady;
+        private static bool RoleReady(int role) => role == RoleMusketeer ? _musketeerReady
+            : TowerRole(role) ? _towerReady && HermitTowerRestock.IsReady
+            : ShopRole(role) ? _countsReady : _ammoReady;
 
         private static bool RefreshMusketeers()
         {
@@ -396,7 +434,8 @@ namespace KingdomEnhancedMod
 
         private static bool AnyReady()
             => (ShopRolesEnabled() && _countsReady) || (AmmoRolesEnabled() && _ammoReady)
-                || (RoleEnabled(RoleMusketeer) && _musketeerReady);
+                || (RoleEnabled(RoleMusketeer) && _musketeerReady)
+                || (TowerRolesEnabled() && _towerReady && HermitTowerRestock.IsReady);
 
         /// <summary>刷新弹药快照：失败或客机/未就绪一律视为不可用，绝不兜底成低计数。</summary>
         private static bool RefreshedAmmo(Managers managers, bool force)
@@ -405,10 +444,11 @@ namespace KingdomEnhancedMod
             return SiegeAmmoCounts.IsReady && !SiegeAmmoCounts.ClientUnavailable;
         }
 
-        /// <summary>按角色族刷新计数快照；force 只用于弹药的最终 commit。</summary>
+        /// <summary>按角色族刷新计数快照；force 用于弹药和隐士塔的最终 commit。</summary>
         private static bool RefreshRoleCounts(int role, bool force)
-            => role == RoleMusketeer ? RefreshMusketeers() : ShopRole(role)
-                ? AutoRestockCounts.Refresh(Managers.Inst)
+            => role == RoleMusketeer ? RefreshMusketeers()
+                : TowerRole(role) ? (force ? HermitTowerRestock.Refresh(Managers.Inst, true) : RoleReady(role))
+                : ShopRole(role) ? AutoRestockCounts.Refresh(Managers.Inst)
                 : RefreshedAmmo(Managers.Inst, force);
 
         private static bool RoleEnabled(int role)
@@ -426,6 +466,8 @@ namespace KingdomEnhancedMod
                 case RoleMusketeer: return ModConfig.AutoRestockMusketeersEnabled.Value;
                 case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsEnabled.Value && GreekBankScope.IsEgyptActive;
                 case RoleForgeSword: return ModConfig.AutoRestockForgeSwordsEnabled.Value;
+                case RoleBerserkerTower: return ModConfig.AutoRestockBerserkerTowersEnabled.Value;
+                case RoleKnightTower: return ModConfig.AutoRestockKnightTowersEnabled.Value;
                 default: return false;
             }
         }
@@ -449,9 +491,14 @@ namespace KingdomEnhancedMod
                 case RoleMusketeer: return ModConfig.AutoRestockMusketeersTarget.Value;
                 case RolePapyrusScroll: return ModConfig.AutoRestockPapyrusScrollsTarget.Value;
                 case RoleForgeSword: return ModConfig.AutoRestockForgeSwordsTarget.Value;
+                case RoleBerserkerTower:
+                case RoleKnightTower: return RoleEnabled(role) ? 1 : 0;
                 default: return 0;
             }
         }
+
+        private static int EffectiveTarget(int role, int side) => TowerRole(role)
+            ? HermitTowerRestock.TotalCount(role) : RoleTarget(role, side);
 
         private static long ReadLaneSettings()
         {
@@ -558,7 +605,7 @@ namespace KingdomEnhancedMod
                             InstanceId = go.GetInstanceID(), Target = target, Role = role, Side = SideAny, Price = MusketeerShop.Price });
                     }
                 }
-                else CollectAmmoTargets(managers, role, output);
+                else CollectPayableTargets(managers, role, output);
             }
         }
 
@@ -590,10 +637,11 @@ namespace KingdomEnhancedMod
             }
         }
 
-        /// <summary>弹药目标来自 ammo worker 的本世界缓存（不建 PayableShop、不造池、不写弹药字段）。</summary>
-        private static void CollectAmmoTargets(Managers managers, int role, List<ShopSnapshot> output)
+        private static void CollectPayableTargets(Managers managers, int role, List<ShopSnapshot> output)
         {
-            SiegeAmmoCounts.GetPayables(role, _payableScratch); // 契约：clear/fill，无扫描
+            bool tower = TowerRole(role);
+            if (tower) HermitTowerRestock.GetPayables(role, _payableScratch);
+            else SiegeAmmoCounts.GetPayables(role, _payableScratch);
             for (int i = 0; i < _payableScratch.Count; i++)
             {
                 Payable payable = _payableScratch[i];
@@ -601,7 +649,7 @@ namespace KingdomEnhancedMod
                 GameObject go = payable.gameObject;
                 if (go == null || !go.activeInHierarchy
                     || !go.transform.IsChildOf(managers.world.gameLayer)) continue;
-                if (SiegeAmmoCounts.Classify(payable) != role) continue;
+                if (!tower && SiegeAmmoCounts.Classify(payable) != role) continue;
                 int side = SidedRole(role) ? SiegeAmmoCounts.SideOf(payable) : SideAny;
                 if ((SidedRole(role) && (uint)side > SideRight) || !NeedsOrder(LaneIndex(role, side))) continue;
                 output.Add(new ShopSnapshot
@@ -613,16 +661,18 @@ namespace KingdomEnhancedMod
                     Role = role,
                     Side = side,
                     Price = payable.Price,
-                    CountAt = SiegeAmmoCounts.CountAt(payable)
+                    CountAt = tower ? 0 : SiegeAmmoCounts.CountAt(payable)
                 });
             }
         }
 
         private static int Live(int role, int side) => role == RoleMusketeer ? _musketeerLive
+            : TowerRole(role) ? HermitTowerRestock.TakenCount(role)
             : side == SideAny ? AutoRestockCounts.LiveCount(CountsRole(role)) : AutoRestockCounts.LiveCount(CountsRole(role), side);
         private static int Stock(int role, int side) => role == RoleMusketeer ? _musketeerGuns
+            : TowerRole(role) ? HermitTowerRestock.AvailableCount(role)
             : side == SideAny ? AutoRestockCounts.StockCount(CountsRole(role)) : AutoRestockCounts.StockCount(CountsRole(role), side);
-        private static int Incoming(int role, int side) => role == RoleMusketeer ? 0
+        private static int Incoming(int role, int side) => role == RoleMusketeer || TowerRole(role) ? 0
             : side == SideAny ? AutoRestockCounts.IncomingCount(CountsRole(role)) : AutoRestockCounts.IncomingCount(CountsRole(role), side);
 
         private static int ExistingCoverage(int role, int side) => AmmoRole(role)
@@ -631,6 +681,7 @@ namespace KingdomEnhancedMod
 
         private static bool LaneBuilt(int role, int side)
         {
+            if (TowerRole(role)) return HermitTowerRestock.TotalCount(role) > 0;
             if (role == RoleForgeSword)
                 return AutoRestockCounts.HasShop(CountsRole(role), SideLeft) || AutoRestockCounts.HasShop(CountsRole(role), SideRight);
             return side == SideAny
@@ -640,8 +691,12 @@ namespace KingdomEnhancedMod
         private static int SnapshotCoverage(int lane)
             => _roster[lane] + _stock[lane] + _incoming[lane] + _ammo[lane];
 
-        private static bool NeedsOrder(int lane) => RoleReady(LaneRole(lane)) && _laneBuilt[lane]
-            && _reserved[lane] == 0 && _laneSettingValues[lane] > SnapshotCoverage(lane);
+        private static bool NeedsOrder(int lane)
+        {
+            int role = LaneRole(lane);
+            return RoleReady(role) && _laneBuilt[lane] && _reserved[lane] == 0 && _laneSettingValues[lane] > 0
+                && (TowerRole(role) ? _towerOpen[lane] > 0 : _laneSettingValues[lane] > SnapshotCoverage(lane));
+        }
 
         // 同一门控评估，可选输出真实阻塞原因；门控顺序与含义保持不变。
         // PayableShop 保留 slots/_items/maxItems 与对象池门；弹药（6..7）只走
@@ -658,7 +713,8 @@ namespace KingdomEnhancedMod
             if (shop != null && !shop.enabled) return false;
             var world = Managers.Inst?.world;
             if (world?.gameLayer == null || !s.GO.transform.IsChildOf(world.gameLayer)) return false;
-            if (s.Role != RoleMusketeer && (shop != null ? AutoRestockCounts.ClassifyShop(shop) != CountsRole(s.Role)
+            bool hermitTower = TowerRole(s.Role);
+            if (!hermitTower && s.Role != RoleMusketeer && (shop != null ? AutoRestockCounts.ClassifyShop(shop) != CountsRole(s.Role)
                              : SiegeAmmoCounts.Classify(payable) != s.Role)) return false;
             reason = "店铺故障";
             if (_faultedTargets.TryGetValue(s.Ptr, out int faultId) && faultId == s.InstanceId) return false;
@@ -698,7 +754,7 @@ namespace KingdomEnhancedMod
                 if (tower == null || tower._parentHeaderRef == null || tower._fireJarsActiveIndex < 0) return false;
             }
             reason = "无持冠玩家";
-            if ((NetworkBigBoss.IsOnline || payable.priceIncrease != 0) && Managers.Inst.kingdom.GetNearestPlayerWithCrown(
+            if ((hermitTower || NetworkBigBoss.IsOnline || payable.priceIncrease != 0) && Managers.Inst.kingdom.GetNearestPlayerWithCrown(
                 payable.GetApproximateGameLayerPosition()) == null) return false;
             reason = "统计未就绪";
             if (Managers.Inst.stats == null || Managers.Inst.currency == null) return false;
@@ -713,6 +769,7 @@ namespace KingdomEnhancedMod
             if (s.Role == RoleFireTowerAmmo && !FireTowerRestockCapacity.CanPurchase(payable, out reason))
                 return false;
             if (s.Role == RoleMusketeer) return MusketeerShop.CanAutoRestock(payable, out reason);
+            if (hermitTower && !HermitTowerRestock.CanPurchase(payable, s.Role, out reason)) return false;
             reason = "原生付款暂不可用";
             return payable.CanPay(null);
         }
@@ -963,7 +1020,7 @@ namespace KingdomEnhancedMod
                     : AutoRestockCounts.SideOfCached(o.TargetPtr, !ReferenceEquals(o.Shop, null) ? o.Shop.Pointer : IntPtr.Zero);
                 if (actualSide != o.Side) return false;
             }
-            if (RoleTarget(o.Role, o.Side) <= ExistingCoverage(o.Role, o.Side)) return false;
+            if (EffectiveTarget(o.Role, o.Side) <= ExistingCoverage(o.Role, o.Side)) return false;
             return !actionDue || ShopBuyableSnapshot(o);
         }
 
@@ -989,7 +1046,7 @@ namespace KingdomEnhancedMod
         private static void FinalizePurchase(Order o, Banker banker, int orderIndex)
         {
             // 扣款最终口的入口闸门：关闭或加载中立即取消，不做任何计数或付款准备。
-            // TrySpendForAutoRestock 自身也要求“希腊 + 当前权威本体”双闸门。
+            // TrySpendForAutoRestock 也会复核作用域和当前权威银行家。
             if (!GreekBankScope.IsActive)
             {
                 CancelOrder(orderIndex, "scope");
@@ -1014,7 +1071,7 @@ namespace KingdomEnhancedMod
             for (int i = 0; i < _orders.Count; i++)
                 if (i != orderIndex && _orders[i].Lane == o.Lane
                     && _orders[i].Phase != Phase.Departing) others++;
-            if (RoleTarget(o.Role, o.Side) <= existing + others)
+            if (EffectiveTarget(o.Role, o.Side) <= existing + others)
             {
                 CancelOrder(orderIndex, "met");
                 return;
@@ -1114,6 +1171,15 @@ namespace KingdomEnhancedMod
                         return;
                     }
                     AutoRestockCounts.HookShopAddItem(o.Shop);
+                }
+                else if (TowerRole(o.Role))
+                {
+                    if (!HermitTowerRestock.ConfirmShipped(o.Target, out string error))
+                    {
+                        MarkFault(o, new InvalidOperationException(error));
+                        return;
+                    }
+                    _towerReady = HermitTowerRestock.Refresh(managers, true);
                 }
                 // 弹药原生付款不出事件：强制刷新快照，下一单立即看到新弹药，不靠低计数兜底。
                 else RefreshedAmmo(managers, true);
@@ -1230,6 +1296,8 @@ namespace KingdomEnhancedMod
                 _stock[lane] = ammo ? 0 : Stock(role, side);
                 _incoming[lane] = ammo ? 0 : Incoming(role, side);
                 _ammo[lane] = ammo ? (side == SideAny ? SiegeAmmoCounts.Count(role) : SiegeAmmoCounts.Count(role, side)) : 0;
+                _towerTotal[lane] = TowerRole(role) ? HermitTowerRestock.TotalCount(role) : 0;
+                _towerOpen[lane] = TowerRole(role) ? HermitTowerRestock.OpenCount(role) : 0;
                 _laneBuilt[lane] = LaneBuilt(role, side);
                 _retiredSite[lane] = role == RoleFireTowerAmmo && SiegeAmmoCounts.HasRetiredSite(role, side);
                 _reserved[lane] = 0;
@@ -1323,6 +1391,8 @@ namespace KingdomEnhancedMod
             FireTowerRestockCapacity.ReasonNotReady => 14,
             FireTowerRestockCapacity.ReasonFull => 15,
             "原生付款暂不可用" => 16,
+            "隐士塔未就绪" => 3,
+            "隐士塔已就绪" => 1,
             _ => 0
         };
 
@@ -1427,7 +1497,7 @@ namespace KingdomEnhancedMod
                     if (j != i && _orders[j].Lane == o.Lane
                         && _orders[j].Phase != Phase.Departing) others++;
                 // 目标降低/手动购买/转职已满足：扣除本单自身预留后判定。
-                if (RoleTarget(o.Role, o.Side) <= SnapshotCoverage(o.Lane) + others)
+                if (EffectiveTarget(o.Role, o.Side) <= SnapshotCoverage(o.Lane) + others)
                     CancelOrder(i, "surplus");
             }
         }
@@ -1444,17 +1514,19 @@ namespace KingdomEnhancedMod
                 if (target == 0) { text = status = "已关闭"; }
                 else if (role == RoleMusketeer && !ModConfig.MusketeerEnabled.Value) { text = status = "请先开启火铳铺"; }
                 else if (role == RoleMusketeer && NetworkBigBoss.IsOnline) { text = status = "火枪补货仅单机可用"; }
-                else if (!RoleReady(role)) { text = status = role == RoleMusketeer ? "火枪人数或身份尚未确认" : "计数初始化中"; }
+                else if (!RoleReady(role)) { text = status = role == RoleMusketeer ? "火枪人数或身份尚未确认" : TowerRole(role) ? "当前世界未就绪" : "计数初始化中"; }
                 else if (!_laneBuilt[lane])
                 {
-                    text = status = _retiredSite[lane]
+                    text = status = TowerRole(role) ? "未建造" : _retiredSite[lane]
                         ? (side == SideLeft ? "左侧无前线火塔（仅剩旧内塔）" : "右侧无前线火塔（仅剩旧内塔）")
                         : (side == SideAny ? "未建" : side == SideLeft ? "左侧未建" : "右侧未建");
                 }
                 else
                 {
                     string head;
-                    if (role == RolePeasant)
+                    if (TowerRole(role))
+                        head = "在岗 " + _roster[lane] + " · 待拾 " + _stock[lane] + " · 空位 " + _towerOpen[lane] + " · 采购 " + reserved[lane];
+                    else if (role == RolePeasant)
                         head = "现有 " + _roster[lane] + " · 面包 " + _stock[lane] + " · 招募中 " + _incoming[lane] + " · 采购 " + reserved[lane];
                     else if (role == RolePapyrusScroll || role == RoleForgeSword)
                         head = "货架 " + _stock[lane] + " · 采购 " + reserved[lane];
@@ -1463,6 +1535,9 @@ namespace KingdomEnhancedMod
                     else
                         head = "弹药 " + _ammo[lane] + " · 采购 " + reserved[lane];
                     if (reserved[lane] > 0) status = "采购中";
+                    else if (TowerRole(role))
+                        status = SnapshotCoverage(lane) >= _towerTotal[lane]
+                            ? "已满 " + _towerTotal[lane] + " 座" : _laneBlockReason[lane] ?? "等待采购";
                     else if (SnapshotCoverage(lane) >= target)
                         status = role == RolePeasant && _roster[lane] < target
                             ? (_incoming[lane] > 0 ? "等待入籍" : "面包已备足") : "已达标";

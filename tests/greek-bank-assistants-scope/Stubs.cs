@@ -967,6 +967,18 @@ public class Payable : Behaviour
     public virtual void TransactionComplete() { TransactionCompleteCalls++; }
 }
 
+public class TowerKnight : Behaviour {  }
+public class PayableShield : Payable
+{
+    public enum Status { Empty, Available, Taken, Broken }
+    public TowerKnight syncMediator;
+    public bool syncSelf = true;
+    public Droppable shieldPrefab;
+    public Transform shieldPosition;
+    public bool castleConstructing;
+    public Status status;
+}
+
 public class WorkableBuilding : Object
 {
     public bool UnderConstruction;
@@ -1478,6 +1490,8 @@ namespace KingdomEnhancedMod
         public static ConfigEntry<int> AutoRestockMusketeersTarget = new() { Value = 15 };
         public static ConfigEntry<bool> AutoRestockPapyrusScrollsEnabled = new();
         public static ConfigEntry<int> AutoRestockPapyrusScrollsTarget = new() { Value = 4 };
+        public static ConfigEntry<bool> AutoRestockBerserkerTowersEnabled = new();
+        public static ConfigEntry<bool> AutoRestockKnightTowersEnabled = new();
         public static ConfigEntry<bool> AutoRestockForgeSwordsEnabled = new() { Value = false };
         public static ConfigEntry<int> AutoRestockForgeSwordsTarget = new() { Value = 4 };
         public static ConfigEntry<int> AutoRestockNinjasLeftTarget = new() { Value = 15 };

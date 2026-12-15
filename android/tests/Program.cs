@@ -603,7 +603,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 90, "all other 90 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 92, "all other 92 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -637,7 +637,11 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 91, "Initialize creates 91 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 93, "Initialize creates 93 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/BerserkerTowersEnabled default=False")
+            && !Config.AutoRestockBerserkerTowersEnabled.Value, "BerserkerTowersEnabled is declared OFF");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/KnightTowersEnabled default=False")
+            && !Config.AutoRestockKnightTowersEnabled.Value, "KnightTowersEnabled is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -3440,6 +3444,8 @@ internal static class ArtifactChecks
             ("AutoRestockCountsHooks+Archer_SetGuardSlot", 1, false),
             ("AutoRestockCountsHooks+Archer_EnterGuardSlot", 1, false),
             ("AutoRestockCountsHooks+Archer_ExitGuardSlot", 1, false),
+            ("HermitTowerRestockHooks+Kingdom_AddPayableShield", 1, false),
+            ("HermitTowerRestockHooks+Kingdom_RemovePayableShield", 1, false),
             ("ItemOfPower_AnubisFlailCooldown_Patch", 1, true),
             ("HelsHead_AnubisFlailTrigger_Patch", 1, true),
             ("HelsHead_AnubisFlailDespawn_Patch", 1, true),
@@ -4047,8 +4053,8 @@ internal static class ArtifactChecks
             "OnGUI", "DrawHud", "OhMyMods.AndroidProbe.MobilePopulation"), "ProbeTicker.OnGUI calls MobilePopulation.DrawHud");
 
         var restock = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_AutoRestock");
-        Checks.Check(!restock.IsNil && ConstantValue(reader, restock, "LaneCount") == 15,
-            "the Android restock artifact has fifteen lanes, including the papyrus shop and forge");
+        Checks.Check(!restock.IsNil && ConstantValue(reader, restock, "LaneCount") == 17,
+            "the Android restock artifact has seventeen lanes, including the two hermit tower roles");
         if (restock.IsNil) return;
         var target = reader.GetTypeDefinition(restock).GetMethods().Select(reader.GetMethodDefinition)
             .Single(method => reader.GetString(method.Name) == "RoleTarget");
@@ -4295,7 +4301,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 458 : 426;
+        int expectedOwnerCount = hasLurkerHooks ? 460 : 428;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 

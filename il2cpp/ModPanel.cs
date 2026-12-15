@@ -541,7 +541,7 @@ public class ModPanel : MonoBehaviour
         CategoryWorld => 7,
         CategoryCombat => 3,
         CategoryArtefacts => 7,
-        CategoryAutoRestock => 11,
+        CategoryAutoRestock => 13,
         CategoryConvenience => 6,
         CategoryArchers => 3,
         CategoryKnights => 5, // 风格分配区按四张基础卡估算，另加诊断卡。
@@ -673,6 +673,10 @@ public class ModPanel : MonoBehaviour
                     ModConfig.AutoRestockCatapultBarrelsLeftTarget, ModConfig.AutoRestockCatapultBarrelsRightTarget);
                 SidedRestockControl(ref y, width, "希腊火焰塔 · 弹药", 7, ModConfig.AutoRestockFireTowerAmmoEnabled,
                     ModConfig.AutoRestockFireTowerAmmoLeftTarget, ModConfig.AutoRestockFireTowerAmmoRightTarget, blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
+                TowerRestockToggle(ref y, width, "狂战士隐士塔自动补货", PatchEconomy_AutoRestock.RoleBerserkerTower,
+                    ModConfig.AutoRestockBerserkerTowersEnabled);
+                TowerRestockToggle(ref y, width, "骑士隐士塔自动补货", PatchEconomy_AutoRestock.RoleKnightTower,
+                    ModConfig.AutoRestockKnightTowersEnabled);
                 break;
             case CategoryConvenience:
                 Toggle(ref y, width, "坐骑无限体力", ModConfig.InfiniteSteedStamina,
@@ -806,6 +810,12 @@ public class ModPanel : MonoBehaviour
 #else
         finally { GUI.enabled = wasEnabled; }
 #endif
+    }
+
+    private static void TowerRestockToggle(ref float y, float width, string title, int role, ConfigEntry<bool> config)
+    {
+        Toggle(ref y, width, title, config, "双倍金库付款 · " + PatchEconomy_AutoRestock.GetSummary(role),
+            badge: PatchEconomy_AutoRestock.GetTowerBadge(role));
     }
 
     private static void RestockControl(ref float y, float width, string title, int role,
@@ -1002,10 +1012,10 @@ public class ModPanel : MonoBehaviour
     }
 
     private static void Toggle(ref float y, float width, string title, ConfigEntry<bool> config, string help,
-        bool blocked = false, string blockedBadge = GreeceOnlyBadge, string inlineStatus = null)
+        bool blocked = false, string blockedBadge = GreeceOnlyBadge, string inlineStatus = null, string badge = null)
     {
         using var disabled = new BlockedControlScope(blocked);
-        float controlY = DrawCard(ref y, width, title, blocked ? blockedBadge : config.Value ? "已开启" : "已关闭", help, inlineStatus);
+        float controlY = DrawCard(ref y, width, title, blocked ? blockedBadge : badge ?? (config.Value ? "已开启" : "已关闭"), help, inlineStatus);
         if (GUI.Button(new Rect(22, controlY, 156, 31), config.Value ? "点击关闭" : "点击开启",
                 config.Value ? _activeTab : _button) && !blocked)
             config.Value = !config.Value;

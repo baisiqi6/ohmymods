@@ -6,7 +6,7 @@ using KingdomEnhancedMod;
 
 var cases = new Action[]
 {
-    GreecePreset, EgyptPreset, PapyrusProfiles, ForgeProfiles, UniversalPresets, ProfileIsolation, PersistenceAndRecovery,
+    GreecePreset, EgyptPreset, PapyrusProfiles, ForgeProfiles, HermitTowerProfiles, UniversalPresets, ProfileIsolation, PersistenceAndRecovery,
     LiveStorePreservesBackup, MissingMainAndUnsupportedVersion, PartialOverlay, SidedTargetMigration, NumericSanitization, NonGreeceEnforcement, EgyptMountConfigOverlay,
     SpeedMultiplierJsonInput, SpeedMultiplierRoundTrip, SpeedMultiplierSanitization, PlayerSpeedScaling,
     PlayerSpeedNestedOverloadGuard,
@@ -202,6 +202,54 @@ static void ForgeProfiles() => WithPath(path =>
     Equal(4, egypt.AutoRestockForgeSwordsTarget);
 });
 
+static void HermitTowerProfiles() => WithPath(path =>
+{
+    var entries = new System.Collections.Generic.Dictionary<(string, string), object>();
+    var config = new BepInEx.Configuration.ConfigFile(entries);
+    ModConfig.Init(config);
+    Equal(false, ModConfig.AutoRestockBerserkerTowersEnabled.Value);
+    Equal(false, ModConfig.AutoRestockKnightTowersEnabled.Value);
+    config.Save();
+    Equal(false, (bool)entries[("AutoRestock", "BerserkerTowersEnabled")]);
+    Equal(false, (bool)entries[("AutoRestock", "KnightTowersEnabled")]);
+
+    foreach (int biome in new[] { 0, 1, 2, 3, 4, 5, 6, 99 })
+    {
+        var preset = WorldConfigPresets.CreateDefaultForBiome(biome);
+        Equal((false, false), (preset.AutoRestockBerserkerTowersEnabled, preset.AutoRestockKnightTowersEnabled));
+        preset.AutoRestockBerserkerTowersEnabled = preset.AutoRestockKnightTowersEnabled = true;
+        var clean = WorldConfigPresets.SanitizeForBiome(preset, biome);
+        Equal((true, true), (clean.AutoRestockBerserkerTowersEnabled, clean.AutoRestockKnightTowersEnabled));
+    }
+
+    Directory.CreateDirectory(Path.GetDirectoryName(path));
+    File.WriteAllText(path, """
+        {"version":1,"profiles":{
+            "classic":{"AutoRestockKnightTowersEnabled":true},
+            "greece":{"AutoRestockBerserkerTowersEnabled":true},
+            "egypt":{"FastBuild":false}}}
+        """);
+    var store = new WorldConfigProfileStore(path);
+    var classic = store.GetOrCreate(0, out _);
+    var greece = store.GetOrCreate(5, out _);
+    var egypt = store.GetOrCreate(6, out _);
+    Equal((false, true), (classic.AutoRestockBerserkerTowersEnabled, classic.AutoRestockKnightTowersEnabled));
+    Equal((true, false), (greece.AutoRestockBerserkerTowersEnabled, greece.AutoRestockKnightTowersEnabled));
+    Equal((false, false), (egypt.AutoRestockBerserkerTowersEnabled, egypt.AutoRestockKnightTowersEnabled));
+
+    classic.AutoRestockBerserkerTowersEnabled = true;
+    greece.AutoRestockBerserkerTowersEnabled = false;
+    egypt.AutoRestockKnightTowersEnabled = true;
+    Equal(true, store.Update(0, classic));
+    Equal(true, store.Update(5, greece));
+    Equal(true, store.Update(6, egypt));
+    Equal(true, store.Save());
+    var reloaded = new WorldConfigProfileStore(path);
+    Snapshot(classic, reloaded.GetOrCreate(0, out _));
+    Snapshot(greece, reloaded.GetOrCreate(5, out _));
+    Snapshot(egypt, reloaded.GetOrCreate(6, out _));
+});
+
 static void UniversalPresets()
 {
     foreach (int biome in new[] { 0, 1, 2, 3, 4, 99 })
@@ -254,7 +302,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(79, fields);
+        Equal(81, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -796,7 +844,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(79, properties.Length);
+    Equal(81, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);
