@@ -16,6 +16,7 @@ namespace KnightStylePanelTests
             DesignCTests.Run();
             RevisionTests.Run();
             KnightAssetFixture::KnightAssetRegression.Run(Case.Run);
+            SideScopeTests.Run();
 
             Console.WriteLine();
             Console.WriteLine("total: passed=" + Case.Passed + " failed=" + Case.Failed);
