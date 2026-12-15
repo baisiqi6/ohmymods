@@ -9,6 +9,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
+internal enum Side { Left = -1, Right = 1 }
+
 internal sealed class BiomeHolder
 {
     internal static BiomeHolder Inst;
@@ -363,6 +365,7 @@ namespace KingdomEnhancedMod
     internal class Knight : UnityEngine.MonoBehaviour
     {
         internal Damageable _damageable = new Damageable();
+        internal Side side = Side.Left;
     }
 
     internal class Damageable : UnityEngine.MonoBehaviour
@@ -545,6 +548,12 @@ namespace KingdomEnhancedMod
         internal bool Destroyed
         {
             get { return Go.Destroyed; }
+        }
+
+        internal Side Side
+        {
+            get => Knight.side;
+            set => Knight.side = value;
         }
 
         internal void DestroyForTests()

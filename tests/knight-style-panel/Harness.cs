@@ -218,6 +218,13 @@ namespace KnightStylePanelTests
             return units;
         }
 
+        internal static List<KnightUnit> Loaded(int firstInstanceId, params Side[] sides)
+        {
+            var units = Loaded(firstInstanceId, sides.Length);
+            for (int i = 0; i < units.Count; i++) units[i].Side = sides[i];
+            return units;
+        }
+
         /// <summary>各风格计数（无收据计入 missing）。</summary>
         internal static int[] CountStyles(IList<KnightUnit> units, out int missing)
         {

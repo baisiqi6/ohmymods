@@ -1802,7 +1802,7 @@ namespace KingdomEnhancedMod
 
         /// <summary>
         /// 再基线化条目：盘记录 ∩ 本次捕获 owner，且每张收据都必须来自面板 mint（expected），
-        /// 全部存活 mint 都必须被覆盖。未捕获的记录（侍从等非 tagKnight 对象）与正常快照路径同样跳过。
+        /// 全部存活 mint 都必须被覆盖。仅跳过明确的非骑士记录或捕获为侍从的记录，缺失骑士收据证据则整份拒写。
         /// </summary>
         private static bool TryBuildPanelEntries(SaveCapture capture, out List<KnightIdentitySnapshotEntry> entries, out bool complete)
         {
@@ -1840,11 +1840,19 @@ namespace KingdomEnhancedMod
             {
                 IslandSaveData.ObjectData record = records[i];
                 if (record == null) continue;
+                if (!RecordIsKnight(record, out bool readable))
+                {
+                    if (!readable) return false;
+                    continue;
+                }
                 string uniqueId = record.uniqueID;
-                if (!KnightIdentitySnapshot.IsValidUniqueId(uniqueId)) continue;
-                if (!capture.Owners.TryGetValue(uniqueId, out CapturedOwner owner)) continue; // 未捕获（侍从等）：跳过
+                if (!KnightIdentitySnapshot.IsValidUniqueId(uniqueId)) return false;
+                if (!capture.Owners.TryGetValue(uniqueId, out CapturedOwner owner))
+                {
+                    if (capture.ExcludedSquires.ContainsKey(uniqueId)) continue;
+                    return false;
+                }
                 if (!IsValidOwner(owner)) return false;                     // owner 换 life / 收据变了：整份拒写
-                if (!RecordIsKnight(record)) continue;
                 if (!expected.Contains(owner.Receipt.Id)) return false;     // 非面板铸出的收据：fail-closed
                 if (!seen.Add(owner.Receipt.Id)) return false;              // 同 GUID 两个 uniqueID：fail-closed
                 if (built.Count >= MaxSnapshotEntries) return false;        // 超限：整份拒写
@@ -2283,12 +2291,6 @@ namespace KingdomEnhancedMod
             if (KnightIdentityRuntime.GetLifetime(owner.Knight) != owner.Lifetime) return false; // 必须仍是同 life
             return KnightIdentityRuntime.TryGetReceipt(owner.Knight, out KnightIdentityReceipt current)
                 && current.Equals(owner.Receipt); // 同 life 内收据变化同样拒写
-        }
-
-        /// <summary>精确组件记录（与 Hermes 的 name/type 双等比较同一约定）：name == "Knight" && type == "KnightData"。</summary>
-        private static bool RecordIsKnight(IslandSaveData.ObjectData record)
-        {
-            return RecordIsKnight(record, out _);
         }
 
         /// <summary>

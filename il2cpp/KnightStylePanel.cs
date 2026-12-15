@@ -4,9 +4,9 @@
 //  * 功能 A（首见自动均匀分配）在 KnightIdentityRuntime.AssignFirstSeenUniform，由既有 5s IntegrityPass
 //    在 PrimeExisting 之前调用；本文件只负责面板展示与重派（用户动作），绝不参与自动分配判定。
 //  * 功能 B（本文件）：六行 = 风格名 + 预览小图（SetPreview 可替换；缺资产=纯色占位）+ [−]/[+] 步进器；
-//    剩余池 = 本岛可分配骑士数 − 六行之和（只读）。+ 仅池>0 且该风格可用时可点、− 仅该行>0 可点。
+//    剩余池 = 当前范围可分配骑士数 − 六行之和（只读）。+ 仅池>0 且该风格可用时可点、− 仅该行>0 可点。
 //    「均分剩余」把池逐枚摊到当前最少的可用行；「全部重洗」开关默认关。
-//    应用：剩余池先归入当前世界的原生风格（不可用时回退）→ 按六行目标对当前岛骑士一次性重派（保留式=已确认
+//    应用：剩余池先归入当前世界的原生风格（不可用时回退）→ 按六行目标对当前范围骑士一次性重派（保留式=已确认
 //    且配额容得下的随机保留、超出配额与零记录者随机填剩余配额；重洗开=全部参与随机）→ 复用既有表现
 //    路径 → unresolved 上下文挂设计 C pending、已解析上下文挂用户修订 pending → 一次性日志。
 //    应用按钮在门不满足时禁用并提示原因。
@@ -23,7 +23,7 @@
 //  * 持久化语义与现行一切身份写入一致：运行时收据+表现即时生效；持久化走既有 Save 桥/LoadSeed flush
 //    ——应用后到下次原生保存前退出=丢弃；不存在也不要求 per-knight 即时写档 API。GUID 策略：已有收据
 //    保留 GUID 只改 style（档案历史留同 GUID 异 style 记录）；零记录才铸新 GUID。
-//  * 骑士数在面板打开期间变化：不做实时跟随，下次打开（重进本分区）刷新；应用时按现场复核，人数不符
+//  * 名单在面板打开期间变化：不做实时跟随，下次打开或切换范围时刷新；应用时按现场复核，成员不符
 //    一律拒绝并提示。
 
 using System;
@@ -32,6 +32,8 @@ using System.Globalization;
 using UnityEngine;
 
 namespace KingdomEnhancedMod;
+
+internal enum KnightStyleScope { All = 0, Left = 1, Right = 2 }
 
 /// <summary>
 /// 面板会话状态与纯算式（无 Unity 依赖，测试可直接驱动）：
@@ -258,6 +260,7 @@ internal static class KnightStylePanel
 #endif
 
     private static readonly KnightStylePanelCore Core = new KnightStylePanelCore();
+    private static readonly List<ScanMember> _scanMembers = new List<ScanMember>();
     private static readonly Texture2D[] Previews = new Texture2D[StyleCount];
 #if !ANDROID
     private static GUIContent _measureContent;
@@ -267,6 +270,20 @@ internal static class KnightStylePanel
     private static bool _hasBinding, _contextUnresolved = true;
     private static string _blocked, _status, _contextKey;
     private static int _scanKnights, _unverified, _hudKnights = -1;
+    private static KnightStyleScope _scope = KnightStyleScope.All;
+    private static int _allCount, _leftCount, _rightCount;
+
+    private readonly struct ScanMember
+    {
+        internal readonly Knight Knight;
+        internal readonly long Lifetime;
+
+        internal ScanMember(Knight knight, long lifetime)
+        {
+            Knight = knight;
+            Lifetime = lifetime;
+        }
+    }
 
     // ---- 测试/诊断只读面（会话状态由本类拥有；写操作一律走 Refresh/Apply/SetSectionVisible）----
 
@@ -281,6 +298,20 @@ internal static class KnightStylePanel
     internal static bool HasContextBinding { get { return _hasBinding; } }
     internal static bool ContextUnresolved { get { return _contextUnresolved; } }
     internal static string ContextKey { get { return _contextKey; } }
+    internal static KnightStyleScope Scope => _scope;
+    internal static int AllCount => _allCount;
+    internal static int LeftCount => _leftCount;
+    internal static int RightCount => _rightCount;
+
+    internal static void SetScope(KnightStyleScope scope)
+    {
+        if (_scope == scope) return;
+        _scope = scope;
+        _status = null;
+        _allReroll = false;
+        Core.Reset(0, null);
+        Refresh();
+    }
 
     /// <summary>
     /// 面板预览图接口（可替换）：外部（资产提取流程/测试）可为某风格挂一张约 24×24 的帧。
@@ -296,6 +327,7 @@ internal static class KnightStylePanel
     internal static void SetSectionVisible(bool visible)
     {
         if (visible && !_sectionVisible) _needsRefresh = true;
+        if (!visible) _scanMembers.Clear();
         _sectionVisible = visible;
     }
 
@@ -312,6 +344,9 @@ internal static class KnightStylePanel
         _blocked = null;
         _status = null;
         _contextKey = null;
+        _scope = KnightStyleScope.All;
+        _allCount = _leftCount = _rightCount = 0;
+        _scanMembers.Clear();
         _scanKnights = 0;
         _unverified = 0;
         _hudKnights = -1;
@@ -421,24 +456,27 @@ internal static class KnightStylePanel
         bool online = Online();
         bool host = HostAuthority();
         if (!online && host && _needsRefresh) Refresh();
-        // 联机/客机：整分区禁用（灰显 + 提示）；其余门只挡应用/均分/重洗（步进器仍可调，页脚给原因）。
+        // 联机/客机禁用分配控件；范围切换保持可用。
         bool sectionDisabled = !host || online;
         bool ready = !sectionDisabled && _refreshed && _blocked == null;
 
-        string badge = _refreshed ? "已确认 " + ConfirmedTotal() + " / 骑士 " + _scanKnights : "未就绪";
+        string scopeLabel = _scope == KnightStyleScope.All ? "" : ScopeLabel(_scope);
+        string badge = _refreshed ? "已确认 " + ConfirmedTotal() + " / " + scopeLabel + "骑士 " + _scanKnights : "未就绪";
         var badgeSize = valueBox.CalcSize(MeasureContent(badge));
         float maxBadgeWidth = Math.Max(140f, width * 0.48f);
         float badgeWidth = Math.Min(maxBadgeWidth, Math.Max(210f, MathF.Ceiling(badgeSize.x + 24f)));
         float badgeHeight = Math.Max(32f, MathF.Ceiling(badgeSize.y + 4f));
         float textWidth = width - 32f;
         int defaultStyle = ResolveCurrentDefaultStyle();
-        string subtitle = "六行 + 剩余池 = 本岛可分配骑士（tag=Knight）；+ 仅池内可取、− 仅本行有数可退。点「应用」时剩余全部归入"
+        string subtitle = "六行 + 剩余池 = " + (scopeLabel.Length == 0 ? "本岛" : scopeLabel)
+            + "可分配骑士（tag=Knight）；+ 仅池内可取、− 仅本行有数可退。点「应用」时剩余全部归入"
             + StyleNames[defaultStyle] + "。";
+        if (scopeLabel.Length > 0) subtitle += "另一侧不受影响。";
         float subtitleHeight = MeasureHeight(muted, subtitle, textWidth, 28f);
 
-        string pool = "剩余名额  " + Core.Pool.ToString(CultureInfo.InvariantCulture);
+        string pool = scopeLabel + "剩余名额  " + Core.Pool.ToString(CultureInfo.InvariantCulture);
         // HUD 骑士计数节奏与面板会话刷新不同，短暂不一致时提示计数时差。
-        if (_hudKnights >= 0 && _hudKnights != _scanKnights)
+        if (_hudKnights >= 0 && _hudKnights != _allCount)
             pool += "     HUD 骑士计数 " + _hudKnights.ToString(CultureInfo.InvariantCulture) + "（刷新时差）";
         float poolWidth = width - 36f;
         float poolHeight = MeasureHeight(muted, pool, poolWidth, 28f);
@@ -448,10 +486,12 @@ internal static class KnightStylePanel
         else if (online) footer = "联机模式暂不开放（单机/本地主机专用）。";
         else if (_blocked != null) footer = _blocked;
         else if (_status != null) footer = _status;
-        else footer = "应用后立即生效并复用既有风格表现；写入发生在下一次原生保存（保存前退出=本会话内有效）。";
+        else footer = (_scope == KnightStyleScope.All ? "" : ScopeLabel(_scope) + "独立分配（另一侧不受影响）：")
+            + "应用后立即生效并复用既有风格表现；写入发生在下一次原生保存（保存前退出=本会话内有效）。";
         float footerHeight = MeasureHeight(muted, footer, textWidth, 44f);
 
-        float subtitleTop = 10f + badgeHeight + 8f;
+        float scopeTop = 10f + badgeHeight + 8f;
+        float subtitleTop = scopeTop + RowControlHeight + 8f;
         float rowsTop = subtitleTop + subtitleHeight + 6f;
         float poolTop = rowsTop + StyleCount * RowHeight + 2f;
         float actionsTop = poolTop + poolHeight + 4f;
@@ -460,17 +500,29 @@ internal static class KnightStylePanel
 
         bool savedEnabled = GUI.enabled;
         Color savedColor = GUI.color;
+        KnightStyleScope selectedScope = _scope;
         try
         {
-            if (sectionDisabled)
-            {
-                GUI.enabled = false;
-                GUI.color = new Color(0.62f, 0.62f, 0.62f, 1f);
-            }
+            if (sectionDisabled) GUI.color = new Color(0.62f, 0.62f, 0.62f, 1f);
             GUI.Box(new Rect(0f, y, width, sectionHeight), GUIContent.none, card);
 
             GUI.Label(new Rect(14f, y + 8f, width - badgeWidth - 40f, 34f), "骑士风格分配", label);
             GUI.Box(new Rect(width - 14f - badgeWidth, y + 10f, badgeWidth, badgeHeight), badge, valueBox);
+
+            GUI.color = savedColor;
+            GUI.enabled = true;
+            const float scopeGap = 8f;
+            float scopeWidth = (textWidth - 2f * scopeGap) / 3f;
+            float scopeY = y + scopeTop;
+            if (DrawScopeButton(new Rect(16f, scopeY, scopeWidth, RowControlHeight), KnightStyleScope.All, _allCount, button, activeButton))
+                selectedScope = KnightStyleScope.All;
+            if (DrawScopeButton(new Rect(16f + scopeWidth + scopeGap, scopeY, scopeWidth, RowControlHeight), KnightStyleScope.Left, _leftCount, button, activeButton))
+                selectedScope = KnightStyleScope.Left;
+            if (DrawScopeButton(new Rect(16f + 2f * (scopeWidth + scopeGap), scopeY, scopeWidth, RowControlHeight), KnightStyleScope.Right, _rightCount, button, activeButton))
+                selectedScope = KnightStyleScope.Right;
+
+            GUI.enabled = savedEnabled && !sectionDisabled && selectedScope == _scope;
+            if (sectionDisabled) GUI.color = new Color(0.62f, 0.62f, 0.62f, 1f);
             GUI.Label(new Rect(16f, y + subtitleTop, textWidth, subtitleHeight), subtitle, muted);
 
             float xMinus = width - 188f, xCount = width - 152f, xPlus = width - 82f;
@@ -512,7 +564,13 @@ internal static class KnightStylePanel
             GUI.enabled = savedEnabled;
             GUI.color = savedColor;
         }
+        // 本次绘制沿用已测量的内容，新范围从下一次绘制开始显示。
+        SetScope(selectedScope);
     }
+
+    private static bool DrawScopeButton(Rect rect, KnightStyleScope scope, int count, GUIStyle button, GUIStyle activeButton)
+        => GUI.Button(rect, ScopeLabel(scope) + " (" + count.ToString(CultureInfo.InvariantCulture) + ")",
+            _scope == scope ? activeButton : button);
 
     private static GUIContent MeasureContent(string text)
     {
@@ -568,6 +626,8 @@ internal static class KnightStylePanel
         _refreshed = false;
         _blocked = null;
         _status = null;
+        _allCount = _leftCount = _rightCount = 0;
+        _scanMembers.Clear();
         _scanKnights = 0;
         _unverified = 0;
         _hudKnights = -1;
@@ -584,25 +644,32 @@ internal static class KnightStylePanel
             if (knights == null) { _blocked = "骑士名单未就绪，稍后重开面板。"; return; }
 
             int[] confirmed = new int[StyleCount];
-            int total = 0, unverified = 0;
             for (int i = 0; i < knights.Length; i++)
             {
                 Knight knight = knights[i];
                 if (!IsPanelKnight(knight)) continue;
-                if (!KnightIdentityRuntime.TryVerifyPanelKnight(knight)) { unverified++; continue; }
-                total++;
+                Side side = knight.side;
+                _allCount++;
+                if (side == Side.Left) _leftCount++;
+                else if (side == Side.Right) _rightCount++;
+
+                bool verified = KnightIdentityRuntime.TryVerifyPanelKnight(knight);
+                if (!verified) _unverified++;
+                if (!InScope(side)) continue;
+                _scanMembers.Add(new ScanMember(knight, verified ? KnightIdentityRuntime.GetLifetime(knight) : 0L));
+                if (!verified) continue;
                 if (KnightIdentityRuntime.TryGetReceipt(knight, out KnightIdentityReceipt receipt)
                     && receipt.IsValid && (uint)receipt.Style < StyleCount) confirmed[receipt.Style]++;
             }
 
-            _scanKnights = total;
-            _unverified = unverified;
+            _scanKnights = _scanMembers.Count;
             _hudKnights = SafeHudKnights();
-            Core.Reset(total, confirmed);
+            Core.Reset(_scanKnights, confirmed);
             ReadContext(out _contextKey, out _hasBinding, out _contextUnresolved);
 
-            if (total == 0) _blocked = "当前岛没有可分配的骑士。";
-            else if (unverified > 0) _blocked = "有 " + unverified.ToString(CultureInfo.InvariantCulture) + " 名骑士尚未就绪，稍后重开面板。";
+            if (_allCount == 0) _blocked = "当前岛没有可分配的骑士。";
+            else if (_scanKnights == 0) _blocked = "当前" + ScopeLabel(_scope) + "没有可分配的骑士。";
+            else if (_unverified > 0) _blocked = "有 " + _unverified.ToString(CultureInfo.InvariantCulture) + " 名骑士尚未就绪，稍后重开面板。";
             // Mac 静态复核收口（PR #28）：无身份绑定上下文时 apply 后无法挂 pending（rebaseline/revision
             // 都要求 applyContextKey != null && applyHasBinding），UI 却暗示可持久——明确禁用+原因提示。
             else if (!_hasBinding) _blocked = "身份上下文未就绪（无绑定），稍后重开面板。";
@@ -616,7 +683,7 @@ internal static class KnightStylePanel
     }
 
     /// <summary>
-    /// 应用：剩余池先归入当前世界风格（不可用时回退）→ 按六行目标重派当前岛骑士（保留式/全重洗）
+    /// 应用：剩余池先归入当前世界风格（不可用时回退）→ 按六行目标重派当前范围骑士（保留式/全重洗）
     /// → 复用既有表现路径 → unresolved 上下文挂设计 C pending → 一次性日志。
     /// 门不满足（名单变化/未就绪/人数不符/容量已满）一律不应用并提示，绝不半改。
     /// </summary>
@@ -625,33 +692,51 @@ internal static class KnightStylePanel
         try
         {
             _status = null;
-            if (!_refreshed || _blocked != null) return;
+            if (!HostAuthority() || Online()) { _status = "当前模式无法应用骑士风格。"; return; }
+            if (!_refreshed || _blocked != null)
+            {
+                _status = _blocked ?? "骑士名单未就绪，请关闭重开面板刷新后再应用。";
+                return;
+            }
+            ReadContext(out string applyContextKey, out bool applyHasBinding, out bool applyUnresolved);
+            if (!applyHasBinding || !string.Equals(applyContextKey, _contextKey, StringComparison.Ordinal))
+            {
+                _status = "当前存档或岛屿已切换，请重新扫描后再应用。";
+                return;
+            }
+            if (!PatchRoles_KnightStyle.HasStylePool()) { _status = "风格资源未就绪，稍后重开面板。"; return; }
 
             Knight[] knights = UnitScanCache.GetKnights(0f);
-            List<Knight> live = new List<Knight>();
-            int unverified = 0;
+            List<Knight> scopedLive = new List<Knight>();
+            int unverified = 0, otherUnconfirmed = 0;
             if (knights != null)
             {
                 for (int i = 0; i < knights.Length; i++)
                 {
                     Knight knight = knights[i];
                     if (!IsPanelKnight(knight)) continue;
-                    if (!KnightIdentityRuntime.TryVerifyPanelKnight(knight)) { unverified++; continue; }
-                    live.Add(knight);
+                    if (!KnightIdentityRuntime.TryVerifyPanelKnight(knight)) unverified++;
+                    if (_scope == KnightStyleScope.All || InScope(knight.side)) scopedLive.Add(knight);
+                    else if (!KnightIdentityRuntime.TryGetReceipt(knight, out _)) otherUnconfirmed++;
                 }
             }
-            if (unverified > 0 || live.Count != _scanKnights)
+            if (unverified > 0 || !MatchesScanMembers(scopedLive))
             {
-                _status = "名单已变化（" + live.Count.ToString(CultureInfo.InvariantCulture) + "/"
+                _status = "名单已变化（" + scopedLive.Count.ToString(CultureInfo.InvariantCulture) + "/"
                     + _scanKnights.ToString(CultureInfo.InvariantCulture) + "），请关闭重开面板刷新后再应用。";
                 return;
             }
-            if (live.Count == 0) { _status = "当前岛没有可分配的骑士。"; return; }
-
-            int[] current = new int[live.Count];
-            for (int i = 0; i < live.Count; i++)
+            if (otherUnconfirmed > 0)
             {
-                current[i] = KnightIdentityRuntime.TryGetReceipt(live[i], out KnightIdentityReceipt receipt)
+                _status = "另一侧仍有未确认身份的骑士，请先切到「全岛」应用一次以建立基线。";
+                return;
+            }
+
+            Knight[] scopedArray = scopedLive.ToArray();
+            int[] current = new int[scopedArray.Length];
+            for (int i = 0; i < scopedArray.Length; i++)
+            {
+                current[i] = KnightIdentityRuntime.TryGetReceipt(scopedArray[i], out KnightIdentityReceipt receipt)
                     && receipt.IsValid && (uint)receipt.Style < StyleCount ? receipt.Style : -1;
             }
 
@@ -678,33 +763,25 @@ internal static class KnightStylePanel
             int[] before = new int[StyleCount];
             for (int i = 0; i < StyleCount; i++) before[i] = Core.Confirmed(i);
 
-            if (!KnightIdentityRuntime.TryPanelAssignAll(live.ToArray(), styles, out int assigned) || assigned != live.Count)
+            if (!KnightIdentityRuntime.TryPanelAssignAll(scopedArray, styles, out int assigned) || assigned != scopedArray.Length)
             {
                 _status = "分配未应用（骑士状态已变化或容量已满），请稍后重试。";
                 return;
             }
-            for (int i = 0; i < live.Count; i++) PatchRoles_KnightStyle.ApplyPanelRestyle(live[i]);
+            for (int i = 0; i < scopedArray.Length; i++) PatchRoles_KnightStyle.ApplyPanelRestyle(scopedArray[i]);
 
             bool armed = false;
             bool armedRevision = false;
-            ReadContext(out string applyContextKey, out bool applyHasBinding, out bool applyUnresolved);
-            if (applyContextKey != null && applyHasBinding)
+            // SaveBridge 仍取原生保存的整岛名单。单侧应用前已确认范围外骑士都有收据。
+            if (applyUnresolved)
             {
-                if (applyUnresolved)
-                {
-                    // 设计 C：unresolved 上下文（legacy-pending/失配/冲突）的写入必须等下一次原生 Save
-                    // 的捕获作用域（apply 时点的装载形态 JSON 是死 hash）。binding 现场重读，不用刷新时的旧值。
-                    KnightIdentityRuntime.ArmPanelRebaseline(applyContextKey);
-                    armed = KnightIdentityRuntime.PanelRebaselineArmed;
-                }
-                else
-                {
-                    // 已解析岛：用户重派只改 MOD 收据、原生 JSON 不变——同 hash 无修订号会被既有
-                    // RejectedConflict 拒写。挂修订 pending，由下一次原生 Save 写成「修订号 +1」的新快照
-                    //（旧记录保留；两次 apply 未保存只 bump 一次，见 AppendSnapshot）。
-                    KnightIdentityRuntime.ArmPanelRevision(applyContextKey);
-                    armedRevision = KnightIdentityRuntime.PanelRevisionArmed;
-                }
+                KnightIdentityRuntime.ArmPanelRebaseline(applyContextKey);
+                armed = KnightIdentityRuntime.PanelRebaselineArmed;
+            }
+            else
+            {
+                KnightIdentityRuntime.ArmPanelRevision(applyContextKey);
+                armedRevision = KnightIdentityRuntime.PanelRevisionArmed;
             }
 
             KnightPanelLog.Info("apply: knights=" + assigned.ToString(CultureInfo.InvariantCulture)
@@ -713,13 +790,16 @@ internal static class KnightStylePanel
                 + " after=" + Counts(targets)
                 + " pool->" + StyleKeys[defaultStyle] + "=" + folded.ToString(CultureInfo.InvariantCulture)
                 + " rebaseline=" + (armed ? "armed" : "none")
-                + " revision=" + (armedRevision ? "armed" : "none"));
+                + " revision=" + (armedRevision ? "armed" : "none")
+                + " scope=" + (_scope == KnightStyleScope.All ? "all" : _scope == KnightStyleScope.Left ? "left" : "right"));
 
             Core.SetTargets(targets);
+            string appliedText = _scope == KnightStyleScope.All
+                ? "已应用 " + assigned.ToString(CultureInfo.InvariantCulture) + " 名骑士"
+                : "已应用" + ScopeLabel(_scope) + " " + assigned.ToString(CultureInfo.InvariantCulture) + " 名骑士（另一侧不受影响）";
             _status = armed || armedRevision
-                ? "已应用 " + assigned.ToString(CultureInfo.InvariantCulture)
-                    + " 名骑士：将在下一次原生保存写入档案；保存前退出则重载回原状。"
-                : "已应用 " + assigned.ToString(CultureInfo.InvariantCulture) + " 名骑士：运行时立即生效，保存后持久。";
+                ? appliedText + "：将在下一次原生保存写入档案；保存前退出则重载回原状。"
+                : appliedText + "：运行时立即生效，保存后持久。";
             _needsRefresh = false; // 保持已应用状态可见，直到重开面板再刷新为实时值
         }
         catch (Exception e)
@@ -730,6 +810,36 @@ internal static class KnightStylePanel
     }
 
     // ------------------------------------------------------------------ 内部
+
+    private static string ScopeLabel(KnightStyleScope scope) => scope switch
+    {
+        KnightStyleScope.Left => "左侧",
+        KnightStyleScope.Right => "右侧",
+        _ => "全岛",
+    };
+
+    private static bool InScope(Side side) => _scope == KnightStyleScope.All
+        || (_scope == KnightStyleScope.Left && side == Side.Left)
+        || (_scope == KnightStyleScope.Right && side == Side.Right);
+
+    private static bool MatchesScanMembers(List<Knight> live)
+    {
+        if (live.Count == 0 || live.Count != _scanMembers.Count) return false;
+        var used = new bool[_scanMembers.Count];
+        for (int i = 0; i < live.Count; i++)
+        {
+            long lifetime = KnightIdentityRuntime.GetLifetime(live[i]);
+            int j = 0;
+            for (; j < _scanMembers.Count; j++)
+            {
+                ScanMember member = _scanMembers[j];
+                if (!used[j] && live[i] == member.Knight && member.Lifetime > 0 && lifetime == member.Lifetime) break;
+            }
+            if (j == _scanMembers.Count) return false;
+            used[j] = true;
+        }
+        return true;
+    }
 
     private static int ResolveCurrentDefaultStyle()
     {
