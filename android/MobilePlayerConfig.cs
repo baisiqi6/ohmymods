@@ -39,6 +39,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> WorldLayoutEnabled;
     internal static MelonPreferences_Entry<bool> CrossWorldMountsEnabled;
     internal static MelonPreferences_Entry<bool> ZhugeKongmingEnabled;
+    internal static MelonPreferences_Entry<bool> IslandMapEnabled;
     internal static MelonPreferences_Entry<float> TowerSpotMultiplier;
     internal static MelonPreferences_Entry<float> WallSpotMultiplier;
     internal static MelonPreferences_Entry<bool> TowerLadderCleanup;
@@ -297,6 +298,7 @@ internal static class ModConfig
         AutoTaxCollectionEnabled = category.CreateEntry<bool>("AutoTaxCollectionEnabled", true);
         CrossWorldMountsEnabled = category.CreateEntry<bool>("CrossWorldMountsEnabled", false);
         ZhugeKongmingEnabled = category.CreateEntry<bool>("ZhugeKongmingEnabled", true);
+        IslandMapEnabled = category.CreateEntry<bool>("IslandMapEnabled", true);
 
         MigrateSidedRestockTargets();
         MelonLogger.Msg("ANDROID_SETTINGS_READY category=" + CategoryIdentifier
@@ -653,6 +655,12 @@ internal static class ModConfig
     {
         CrossWorldMountsEnabled.Value = !CrossWorldMountsEnabled.Value;
         MelonLogger.Msg("ANDROID_WORLD_CROSS_WORLD_MOUNTS enabled=" + CrossWorldMountsEnabled.Value);
+        Save();
+    }
+
+    internal static void ToggleIslandMap()
+    {
+        IslandMapEnabled.Value = !IslandMapEnabled.Value;
         Save();
     }
 

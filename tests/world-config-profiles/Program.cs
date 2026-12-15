@@ -83,6 +83,7 @@ static WorldConfigSnapshot Universal() => new()
     AutoRestockCatapultBarrelsRightTarget = 15,
     AutoRestockFireTowerAmmoLeftTarget = 15,
     AutoRestockFireTowerAmmoRightTarget = 15,
+    IslandMapEnabled = true,
     ZhugeKongmingEnabled = true
 };
 
@@ -245,7 +246,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(76, fields);
+        Equal(77, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -787,7 +788,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(76, properties.Length);
+    Equal(77, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);

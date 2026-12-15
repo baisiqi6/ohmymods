@@ -28,6 +28,8 @@ public static class ModConfig
     public static ConfigEntry<float> SpeedMultiplier;
     public static ConfigEntry<bool> FastBuild;
     public static ConfigEntry<bool> ShowCalendarHud;
+    public static ConfigEntry<bool> IslandMapEnabled;
+    public static ConfigEntry<bool> IslandMapDetailedView;
     public static ConfigEntry<bool> ShowPopulationHud;
     public static ConfigEntry<bool> NonNorseWorkerSpeedEnabled { get; private set; }
     public static ConfigEntry<bool> NorsePeasantSpeedEnabled { get; private set; }
@@ -207,6 +209,8 @@ public static class ModConfig
             "君主移动速度倍率（1.0-5.0x，0.5步进）");
         NormalizeSpeedMultiplier(config);
 
+        IslandMapEnabled = config.Bind("World", "IslandMapEnabled", true, "本岛详情舆图");
+        IslandMapDetailedView = config.Bind("Display", "IslandMapDetailedView", true, "");
         ShowCalendarHud = config.Bind("Display", "ShowCalendarHud", false,
             "常驻时间与银行：总天数、整点、季节图标、季内天数、下一季开始日、银行存款和本机君主随身钻石；只读显示");
 

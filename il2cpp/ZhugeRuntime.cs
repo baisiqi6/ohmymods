@@ -42,6 +42,7 @@ internal static class ZhugeRuntime
     private static Transform _layer;
     private static SpriteRenderer _reference, _kongming;
     private static ZhugeCampaignRecord _record;
+    internal static int MapVisitCount => _record?.Visits ?? 0;
     private static ZhugeKongmingActorState _actor;
     private static Site _cottage, _altar;
     private static int _land = -1, _reign = -1, _actorFrame = -1;

@@ -260,6 +260,8 @@
     <Compile Include="../il2cpp/PatchRoles_HeavyShieldArt.cs" Link="Shared/PatchRoles_HeavyShieldArt.cs" />
     <Compile Include="../il2cpp/PatchRoles_KnightStyle.cs" Link="Shared/PatchRoles_KnightStyle.cs" />
     <Compile Include="../il2cpp/KnightStylePanel.cs" Link="Shared/KnightStylePanel.cs" />
+    <Compile Include="../il2cpp/IslandMapAtlasContract.cs" Link="Shared/IslandMapAtlasContract.cs" />
+    <Compile Include="../il2cpp/IslandMapLayoutPolicy.cs" Link="Shared/IslandMapLayoutPolicy.cs" />
     <Compile Include="../il2cpp/WorldConfigProfiles.cs" Link="Shared/WorldConfigProfiles.cs" />
     <Compile Include="../il2cpp/PlayerSpeedPolicy.cs" Link="Shared/PlayerSpeedPolicy.cs" />
     <Compile Include="../il2cpp/PatchRoles_Ninja.cs" Link="Shared/PatchRoles_Ninja.cs" />
@@ -514,6 +516,9 @@
     <EmbeddedResource Include="../il2cpp/Assets/HeroArcherLeisure.png" LogicalName="KingdomEnhancedMod.HeroArcherLeisure.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ArtemisArrow.png" LogicalName="KingdomEnhancedMod.ArtemisArrow.png" />
     <EmbeddedResource Include="../il2cpp/Assets/HeroShopSeats.png" LogicalName="KingdomEnhancedMod.HeroShopSeats.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/IslandMapParchmentAtlas.png" LogicalName="KingdomEnhancedMod.IslandMapParchmentAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/IslandMapIconsAtlas.png" LogicalName="KingdomEnhancedMod.IslandMapIconsAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/IslandMapTooltipAtlas.png" LogicalName="KingdomEnhancedMod.IslandMapTooltipAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/MusketeerAtlas.png" LogicalName="KingdomEnhancedMod.MusketeerAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/MusketeerLeisure.png" LogicalName="KingdomEnhancedMod.MusketeerLeisure.png" />
     <EmbeddedResource Include="../il2cpp/Assets/MusketeerGun.png" LogicalName="KingdomEnhancedMod.MusketeerGun.png" />

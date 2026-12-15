@@ -72,5 +72,8 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeMuNiuAtlas.png" LogicalName="KingdomEnhancedMod.ZhugeMuNiuAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeBigDipper.png" LogicalName="KingdomEnhancedMod.ZhugeBigDipper.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeEastWindFx.png" LogicalName="KingdomEnhancedMod.ZhugeEastWindFx.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/IslandMapParchmentAtlas.png" LogicalName="KingdomEnhancedMod.IslandMapParchmentAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/IslandMapIconsAtlas.png" LogicalName="KingdomEnhancedMod.IslandMapIconsAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/IslandMapTooltipAtlas.png" LogicalName="KingdomEnhancedMod.IslandMapTooltipAtlas.png" />
     </ItemGroup>
 </Project>

@@ -120,7 +120,8 @@ internal static class PatchUI_PanelFocus
     /// B 节 prefix：面板打开期间返回 false，跳过 Player.IControllable_ReceiveInput 方法体。
     /// 与开关无关（面板基础设施），关闭总开关后输入门同样生效。
     /// </summary>
-    internal static bool Prefix() => !ModPanel.IsShown;
+    internal static Func<bool> ExternalInputBlock;
+    internal static bool Prefix() => !ModPanel.IsShown && ExternalInputBlock?.Invoke() != true;
 
     /// <summary>A 节状态机。空上下文（boot/前端/game==null/Menu 未建）只是空转。</summary>
     internal static void Tick()
