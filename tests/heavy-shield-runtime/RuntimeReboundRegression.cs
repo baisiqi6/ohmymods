@@ -51,9 +51,49 @@ internal static class RuntimeReboundRegression
 #if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
         LurkerCollision();
 #endif
+#if !MONO
+        RenumberedPauseBinding();
+#endif
         FailureCases();
         Console.WriteLine("PASS HeavyShield rebound boundary: right/left replace, failures preserve native pause");
     }
+
+#if !MONO
+    private static void RenumberedPauseBinding()
+    {
+        Check(PauseMotionBinding.Resolve(typeof(Enemy)) == null, "absent PauseMotion fails closed");
+        Check(PauseMotionBinding.Resolve(typeof(AmbiguousPauseOwner)) == null, "ambiguous PauseMotion fails closed");
+
+        var binding = PauseMotionBinding.Resolve(typeof(Windows253Troll));
+        var owner = new Windows253Troll();
+        var routine = new Windows253Troll._PauseMotion_d__119 { __4__this = owner, __1__state = 1, duration = .25f };
+        object pause = null;
+        bool matched = binding != null && binding.TryMatch(routine, owner,
+            (state, duration) => state == 1 && duration == .25f, out pause);
+        Check(matched, "2.5.3 PauseMotion properties bind and match");
+        if (!matched) return;
+
+        binding.SetVelocity(pause, new Vector2(4f, -2f));
+        Check(routine.velocityAfter.x == 4f && routine.velocityAfter.y == -2f, "2.5.3 PauseMotion velocity is rewritten");
+    }
+
+    private sealed class Windows253Troll : Enemy
+    {
+        internal class _PauseMotion_d__119 : Il2CppSystem.Collections.IEnumerator
+        {
+            public Windows253Troll __4__this { get; set; }
+            public int __1__state { get; set; }
+            public float duration { get; set; }
+            public Vector2 velocityAfter { get; set; }
+        }
+    }
+
+    private sealed class AmbiguousPauseOwner : Enemy
+    {
+        internal sealed class _PauseMotion_d__118 : Windows253Troll._PauseMotion_d__119 { }
+        internal sealed class _PauseMotion_d__119 : Windows253Troll._PauseMotion_d__119 { }
+    }
+#endif
 
 #if (KTC_GAME_248 || KTC_GAME_250) && !ANDROID
     private static void LurkerCollision()

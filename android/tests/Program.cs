@@ -3369,12 +3369,12 @@ internal static class ArtifactChecks
         var ownerNames = instructions.Where(i => i.OpCode == System.Reflection.Emit.OpCodes.Ldstr)
             .Select(i => reader.GetUserString(MetadataTokens.UserStringHandle(i.OperandToken & 0x00FFFFFF)))
             .ToHashSet(StringComparer.Ordinal);
-        // The Troll coroutine binding distinguishes the two supported Android interop versions.
+        // The Deadlands Knight slash binding distinguishes the two supported Android interop versions.
         bool hasLurkerHooks = reader.TypeReferences.Any(handle =>
         {
             var type = reader.GetTypeReference(handle);
-            return reader.GetString(type.Name) == "_PauseMotion_d__117"
-                && TypeName(reader, type.ResolutionScope) == "Il2Cpp.Troll";
+            return reader.GetString(type.Name) == "_Slash_d__169"
+                && TypeName(reader, type.ResolutionScope) == "Il2Cpp.Knight";
         });
         CheckHarmonyPatchOwnerCoverage(reader, ownerNames, hasLurkerHooks);
         if (expectedVersion != null)

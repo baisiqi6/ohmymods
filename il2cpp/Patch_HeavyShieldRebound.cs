@@ -2,20 +2,8 @@ using System;
 using UnityEngine;
 
 #if !MONO
-#if ANDROID && IL2CPP
-#if KTC_GAME_248 || KTC_GAME_250
-using PauseMotionRoutine = Il2Cpp.Troll._PauseMotion_d__117;
-#else
-using PauseMotionRoutine = Il2Cpp.Troll._PauseMotion_d__114;
-#endif
-#else
-#if KTC_GAME_248 || KTC_GAME_250
-using PauseMotionRoutine = Troll._PauseMotion_d__117;
-#else
-using PauseMotionRoutine = Troll._PauseMotion_d__114;
-#endif
-#endif
-
+using System.Reflection;
+using Il2CppInterop.Runtime.InteropTypes;
 #endif
 
 namespace KingdomEnhancedMod;
@@ -120,6 +108,11 @@ internal static class HeavyShieldRebound
 #if MONO
     private static readonly Type TrollPause = MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Troll), "PauseMotion").DeclaringType;
     private static readonly Type LurkerPause = MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Lurker), "PauseMotion").DeclaringType;
+#else
+    private static readonly PauseMotionBinding TrollPause = PauseMotionBinding.Resolve(typeof(Troll));
+#if KTC_GAME_248 || KTC_GAME_250
+    private static readonly PauseMotionBinding LurkerPause = PauseMotionBinding.Resolve(typeof(Lurker));
+#endif
 #endif
 
     internal static void Apply(HeavyShieldCollisionScope scope, Enemy source, Damageable target)
@@ -144,11 +137,9 @@ internal static class HeavyShieldRebound
                     || !TryVelocity(troll, troll.knightBounceForce, away, out var velocity)) return;
                 MonoStateMachineHelper.SetField(current, "velocityAfter", velocity);
 #else
-                var pause = current.TryCast<PauseMotionRoutine>();
-                if (pause == null || pause.__4__this == null || pause.__4__this.Pointer != troll.Pointer
-                    || !IsWaiting(pause.__1__state, pause.duration)
+                if (TrollPause == null || !TrollPause.TryMatch(current, troll, IsWaiting, out var pause)
                     || !TryVelocity(troll, troll.knightBounceForce, away, out var velocity)) return;
-                pause.velocityAfter = velocity;
+                TrollPause.SetVelocity(pause, velocity);
 #endif
             }
 #if KTC_GAME_248 || KTC_GAME_250
@@ -164,11 +155,9 @@ internal static class HeavyShieldRebound
                     || !TryVelocity(lurker, lurker.knightBounceForce, away, out var velocity)) return;
                 MonoStateMachineHelper.SetField(current, "velocityAfter", velocity);
 #else
-                var pause = current.TryCast<Lurker._PauseMotion_d__123>();
-                if (pause == null || pause.__4__this == null || pause.__4__this.Pointer != lurker.Pointer
-                    || !IsWaiting(pause.__1__state, pause.duration)
+                if (LurkerPause == null || !LurkerPause.TryMatch(current, lurker, IsWaiting, out var pause)
                     || !TryVelocity(lurker, lurker.knightBounceForce, away, out var velocity)) return;
-                pause.velocityAfter = velocity;
+                LurkerPause.SetVelocity(pause, velocity);
 #endif
             }
 #endif
@@ -218,3 +207,95 @@ internal static class HeavyShieldRebound
         return float.IsFinite(position.x) && float.IsFinite(position.y) && float.IsFinite(position.z);
     }
 }
+
+#if !MONO
+internal sealed class PauseMotionBinding
+{
+    private const BindingFlags InstanceMembers = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+    private readonly Func<Il2CppObjectBase, object> _tryCast;
+    private readonly Func<object, Enemy> _owner;
+    private readonly Func<object, int> _state;
+    private readonly Func<object, float> _duration;
+    private readonly Action<object, Vector2> _setVelocity;
+
+    private PauseMotionBinding(Func<Il2CppObjectBase, object> tryCast, Func<object, Enemy> owner,
+        Func<object, int> state, Func<object, float> duration, Action<object, Vector2> setVelocity)
+    {
+        _tryCast = tryCast;
+        _owner = owner;
+        _state = state;
+        _duration = duration;
+        _setVelocity = setVelocity;
+    }
+
+    internal static PauseMotionBinding Resolve(Type ownerType)
+    {
+        try
+        {
+            Type pauseType = null;
+            foreach (var nested in ownerType.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                if (!nested.Name.StartsWith("_PauseMotion_d__", StringComparison.Ordinal)) continue;
+                if (pauseType != null) return null;
+                pauseType = nested;
+            }
+            if (pauseType == null || !typeof(Il2CppObjectBase).IsAssignableFrom(pauseType)) return null;
+
+            var tryCast = typeof(Il2CppObjectBase).GetMethod("TryCast", BindingFlags.Public | BindingFlags.Instance,
+                null, Type.EmptyTypes, null);
+            if (tryCast == null) return null;
+            var cast = tryCast.MakeGenericMethod(pauseType).CreateDelegate<Func<Il2CppObjectBase, object>>();
+            var owner = BindGetter<Enemy>(pauseType, "__4__this");
+            var state = BindGetter<int>(pauseType, "__1__state");
+            var duration = BindGetter<float>(pauseType, "duration");
+            var setVelocity = BindVelocitySetter(pauseType, "velocityAfter");
+            if (owner == null || state == null || duration == null || setVelocity == null) return null;
+
+            return new PauseMotionBinding(cast, owner, state, duration, setVelocity);
+        }
+        catch { return null; }
+    }
+
+    private static Func<object, T> BindGetter<T>(Type pauseType, string name)
+    {
+        var property = pauseType.GetProperty(name, InstanceMembers);
+        if (property != null)
+        {
+            var getter = property.GetMethod;
+            if (getter == null || property.GetIndexParameters().Length != 0
+                || !typeof(T).IsAssignableFrom(property.PropertyType)) return null;
+            return pause => (T)getter.Invoke(pause, null);
+        }
+        var field = pauseType.GetField(name, InstanceMembers);
+        return field != null && typeof(T).IsAssignableFrom(field.FieldType)
+            ? pause => (T)field.GetValue(pause)
+            : null;
+    }
+
+    private static Action<object, Vector2> BindVelocitySetter(Type pauseType, string name)
+    {
+        var property = pauseType.GetProperty(name, InstanceMembers);
+        if (property != null)
+        {
+            var setter = property.SetMethod;
+            if (setter == null || property.GetIndexParameters().Length != 0
+                || property.PropertyType != typeof(Vector2)) return null;
+            return (pause, velocity) => setter.Invoke(pause, new object[] { velocity });
+        }
+        var field = pauseType.GetField(name, InstanceMembers);
+        return field != null && !field.IsInitOnly && field.FieldType == typeof(Vector2)
+            ? (pause, velocity) => field.SetValue(pause, velocity)
+            : null;
+    }
+
+    internal bool TryMatch(Il2CppObjectBase current, Enemy owner, Func<int, float, bool> isWaiting, out object pause)
+    {
+        pause = _tryCast(current);
+        if (pause == null) return false;
+        var pauseOwner = _owner(pause);
+        return pauseOwner != null && pauseOwner.Pointer == owner.Pointer && isWaiting(_state(pause), _duration(pause));
+    }
+
+    internal void SetVelocity(object pause, Vector2 velocity) => _setVelocity(pause, velocity);
+}
+#endif
