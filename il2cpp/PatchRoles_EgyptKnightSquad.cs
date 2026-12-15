@@ -595,6 +595,7 @@ internal static partial class PatchRoles_EgyptKnightSquad
             var pool = _pool;
             BeforeEscortPoolSpawn(pool);
             root = pool.FastSpawn(position, Quaternion.identity);
+            if (root != null) pool.LinkOriginIfNotLinked(root);
             var ghost = root != null ? root.GetComponent<WarriorGhostLeader>() : null;
             if (ghost == null || !Escorts.TryGetValue(ghost.Pointer, out var escort))
             {
@@ -676,6 +677,7 @@ internal static partial class PatchRoles_EgyptKnightSquad
     {
         // 正在拆场景，无特效与无同步 RPC 回池，交由游戏统一释放层级。
         _unloading = true;
+        var pool = _pool;
         UnloadScratch.Clear();
         foreach (var escort in Escorts.Values) UnloadScratch.Add(escort);
         for (int i = 0; i < UnloadScratch.Count; i++)
@@ -686,7 +688,16 @@ internal static partial class PatchRoles_EgyptKnightSquad
             try
             {
                 if (Il2CppFastRead.IsLive(escort.Root) && Il2CppFastRead.ActiveInHierarchy(escort.Root))
-                    Pool.Despawn(escort.Root, false);
+                {
+                    if (Il2CppFastRead.IsLive(pool)) pool.FastDespawn(escort.Root, 0f, true);
+                    else Pool.Despawn(escort.Root, false);
+                }
+            }
+            catch { }
+            try
+            {
+                if (Il2CppFastRead.IsLive(escort.Root) && escort.Root.activeSelf)
+                    escort.Root.SetActive(false);
             }
             catch { }
         }
@@ -764,6 +775,7 @@ internal static partial class PatchRoles_EgyptKnightSquad
         try
         {
             GrowClientPool(_pool);
+            if (Il2CppFastRead.IsLive(_pool)) _pool.LinkOriginIfNotLinked(root);
             var ghost = root.GetComponent<WarriorGhostLeader>();
             if (ghost == null) return;
             if (Escorts.TryGetValue(ghost.Pointer, out var previous)) ForgetEscort(previous, killed: false);
