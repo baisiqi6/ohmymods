@@ -128,7 +128,7 @@ public static partial class PatchRoles_DeadlandsPowers
         internal Archer Archer;
         internal IntPtr UnitPtr;
         internal IntPtr? MoverKey;
-#if IL2CPP && (BIE || ANDROID)
+#if MONO || (IL2CPP && (BIE || ANDROID))
         internal Mover Mover;
 #endif
         internal IntPtr AnimPtr;
@@ -152,6 +152,10 @@ public static partial class PatchRoles_DeadlandsPowers
     }
 #endif
     internal static readonly Dictionary<IntPtr, UnitRef> ByMover = new();
+#if MONO
+    private static readonly Dictionary<Mover, UnitRef> ByMoverRef = new(MonoRefEqualityComparer<Mover>.Instance);
+    internal static bool IsTrackedMover(Mover mover) => mover is not null && ByMoverRef.Count != 0 && ByMoverRef.ContainsKey(mover);
+#endif
     internal static readonly Dictionary<int, UnitRef> ByAnimatorGo = new();
     private static readonly HashSet<IntPtr> BoostedObserverGoPtrs = new();
 
@@ -167,15 +171,32 @@ public static partial class PatchRoles_DeadlandsPowers
     private static void AttachKeys(UnitRef u, Mover mover, Animator animator)
     {
         IntPtr? moverKey = Live(mover) ? mover.Pointer : null;
-        if (u.MoverKey != moverKey)
+        if (u.MoverKey != moverKey
+#if MONO
+            || (moverKey.HasValue && !ReferenceEquals(u.Mover, mover))
+#endif
+            )
         {
             if (u.MoverKey.HasValue && ByMover.TryGetValue(u.MoverKey.Value, out var old) && ReferenceEquals(old, u))
+            {
                 ByMover.Remove(u.MoverKey.Value);
+#if MONO
+                if (u.Mover is not null) ByMoverRef.Remove(u.Mover);
+#endif
+            }
             u.MoverKey = moverKey;
-#if IL2CPP && (BIE || ANDROID)
+#if MONO || (IL2CPP && (BIE || ANDROID))
             u.Mover = moverKey.HasValue ? mover : null;
 #endif
-            if (moverKey.HasValue) ByMover[moverKey.Value] = u;
+            if (moverKey.HasValue)
+            {
+#if MONO
+                if (ByMover.TryGetValue(moverKey.Value, out var previous) && previous.Mover is not null)
+                    ByMoverRef.Remove(previous.Mover);
+                if (mover is not null) ByMoverRef[mover] = u;
+#endif
+                ByMover[moverKey.Value] = u;
+            }
 #if BIE || ANDROID
             EntityUpdateDispatch.NotifyMoverDemand();
 #endif
@@ -597,18 +618,32 @@ public static partial class PatchRoles_DeadlandsPowers
     internal readonly struct MoverBoost
     {
         internal readonly bool Applied;
+#if MONO
+        internal readonly Mover Mover;
+#else
         internal readonly IntPtr MoverPtr;
+#endif
         internal readonly float GoalSpeed;
         internal readonly float MoveSpeed;
         internal readonly float BoostedGoalSpeed;
         internal readonly float BoostedMoveSpeed;
         internal readonly float Scale;
         internal readonly Mover.GoalMode GoalMode;
-        internal MoverBoost(bool applied, IntPtr moverPtr, float goalSpeed, float moveSpeed,
+        internal MoverBoost(bool applied,
+#if MONO
+            Mover mover,
+#else
+            IntPtr moverPtr,
+#endif
+            float goalSpeed, float moveSpeed,
             float boostedGoalSpeed, float boostedMoveSpeed, Mover.GoalMode goalMode, float scale)
         {
             Applied = applied;
+#if MONO
+            Mover = mover;
+#else
             MoverPtr = moverPtr;
+#endif
             GoalSpeed = goalSpeed;
             MoveSpeed = moveSpeed;
             BoostedGoalSpeed = boostedGoalSpeed;
@@ -1050,11 +1085,19 @@ public static partial class PatchRoles_DeadlandsPowers
     internal static void BeforeMoverUpdate(ref MoverBoost __state, Mover __instance)
     {
         __state = default;
+#if MONO
+        if (ByMoverRef.Count == 0 || __instance is null) return;
+#else
         if (PatchRoles_DeadlandsPowers.ByMover.Count == 0 || ReferenceEquals(__instance, null)) return;
+#endif
         try
         {
+#if MONO
+            if (!ByMoverRef.TryGetValue(__instance, out UnitRef unit)) return;
+#else
             if (!PatchRoles_DeadlandsPowers.ByMover.TryGetValue(__instance.Pointer,
                 out PatchRoles_DeadlandsPowers.UnitRef unit)) return;
+#endif
 #if IL2CPP
             if (!Il2CppFastRead.IsLive(__instance) || !PatchRoles_DeadlandsPowers.GameplayActive()) return;
             Knight knight = unit.Knight;
@@ -1108,7 +1151,13 @@ public static partial class PatchRoles_DeadlandsPowers
             __instance._goalSpeed = boostedGoal;
             __instance._moveSpeed = boostedMove;
             // Mono may keep the products at higher precision until the field writes.
-            __state = new MoverBoost(true, __instance.Pointer, goalSpeed, moveSpeed,
+            __state = new MoverBoost(true,
+#if MONO
+                __instance,
+#else
+                __instance.Pointer,
+#endif
+                goalSpeed, moveSpeed,
                 __instance._goalSpeed, __instance._moveSpeed, goalMode, scale);
         }
         catch (Exception e)
@@ -1124,6 +1173,8 @@ public static partial class PatchRoles_DeadlandsPowers
         {
 #if IL2CPP
             if (!Il2CppFastRead.IsLive(__instance) || __instance.Pointer != __state.MoverPtr) return;
+#elif MONO
+            if (!MonoFastRead.IsLive(__instance) || !ReferenceEquals(__state.Mover, __instance)) return;
 #else
             if (__instance == null || __instance.Pointer != __state.MoverPtr) return;
 #endif

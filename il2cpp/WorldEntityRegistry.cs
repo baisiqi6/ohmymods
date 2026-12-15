@@ -19,6 +19,9 @@ internal static class WorldEntityRegistry
     private static readonly Dictionary<IntPtr, WorldEatingSerpent> Serpents = new();
     private static readonly Dictionary<IntPtr, PoolEntry<Archer>> Archers = new();
     private static readonly Dictionary<IntPtr, IntPtr> ArchersByRoot = new();
+#if MONO
+    private static readonly HashSet<Archer> TrackedArchers = new(MonoRefEqualityComparer<Archer>.Instance);
+#endif
 #if !ANDROID
     private static readonly Dictionary<IntPtr, PoolEntry<Arrow>> Arrows = new();
     private static readonly Dictionary<IntPtr, IntPtr> ArrowsByRoot = new();
@@ -43,6 +46,10 @@ internal static class WorldEntityRegistry
 
     internal static bool NeedsArcherObservation(IntPtr pointer)
         => pointer != IntPtr.Zero && !Archers.ContainsKey(pointer);
+
+#if MONO
+    internal static bool NeedsArcherObservation(Archer archer) => archer is not null && !TrackedArchers.Contains(archer);
+#endif
 
     internal static void Install()
     {
@@ -80,8 +87,7 @@ internal static class WorldEntityRegistry
         InactiveKnights.Clear();
         Walls.Clear();
         Serpents.Clear();
-        Archers.Clear();
-        ArchersByRoot.Clear();
+        ClearArchers();
 #if !ANDROID
         Arrows.Clear();
         ArrowsByRoot.Clear();
@@ -90,6 +96,15 @@ internal static class WorldEntityRegistry
         _seededKnightsWorld = IntPtr.Zero;
         _seededWallsWorld = IntPtr.Zero;
         _seededArchersWorld = IntPtr.Zero;
+    }
+
+    private static void ClearArchers()
+    {
+        Archers.Clear();
+        ArchersByRoot.Clear();
+#if MONO
+        TrackedArchers.Clear();
+#endif
     }
 
     private static void ObserveSerpent(WorldEatingSerpent serpent) => Observe(Serpents, serpent);
@@ -152,9 +167,21 @@ internal static class WorldEntityRegistry
         var root = entity.gameObject;
         if (root == null || !root.activeInHierarchy) return;
         var entry = new PoolEntry<T>(entity, root);
-        if (byRoot.TryGetValue(entry.RootPtr, out IntPtr previous)) entries.Remove(previous);
+        if (byRoot.TryGetValue(entry.RootPtr, out IntPtr previous)) RemovePooledEntry(entries, previous);
         entries.Add(pointer, entry);
         byRoot[entry.RootPtr] = pointer;
+#if MONO
+        if (entity is Archer archer) TrackedArchers.Add(archer);
+#endif
+    }
+
+    private static void RemovePooledEntry<T>(Dictionary<IntPtr, PoolEntry<T>> entries, IntPtr pointer)
+    {
+#if MONO
+        if (entries.Remove(pointer, out var entry) && entry.Entity is Archer archer) TrackedArchers.Remove(archer);
+#else
+        entries.Remove(pointer);
+#endif
     }
 
     private static void OnImmediatePoolDespawn(GameObject root)
@@ -179,7 +206,7 @@ internal static class WorldEntityRegistry
         if (byRoot.TryGetValue(rootPtr, out IntPtr pointer)
             && entries.TryGetValue(pointer, out var entry) && entry.GoId == goId)
         {
-            entries.Remove(pointer);
+            RemovePooledEntry(entries, pointer);
             byRoot.Remove(rootPtr);
         }
     }
@@ -358,7 +385,7 @@ internal static class WorldEntityRegistry
             if (world == null || world.Pointer == IntPtr.Zero || kingdom == null) return null;
             if (_seededArchersWorld != world.Pointer)
             {
-                if (_seededArchersWorld != IntPtr.Zero) { Archers.Clear(); ArchersByRoot.Clear(); }
+                if (_seededArchersWorld != IntPtr.Zero) ClearArchers();
                 foreach (var archer in FindActive<Archer>()) TrackPooled(Archers, ArchersByRoot, archer);
                 _seededArchersWorld = world.Pointer;
             }
@@ -378,7 +405,7 @@ internal static class WorldEntityRegistry
             {
                 foreach (var (entity, root) in stale)
                 {
-                    Archers.Remove(entity);
+                    RemovePooledEntry(Archers, entity);
                     ArchersByRoot.Remove(root);
                 }
             }

@@ -353,7 +353,9 @@ internal static class EntityUpdateDispatch
         internal bool Entered;
         internal PatchRoles_DeadlandsPowers.MoverBoost Boost;
         internal GreekScaleScope.Request ScaleRequest;
+#if !(MONO && BIE6)
         internal IntPtr ScaleMoverPointer;
+#endif
     }
 
     private static bool MoverPrefix(Mover __instance, out MoverState __state)
@@ -363,14 +365,27 @@ internal static class EntityUpdateDispatch
         if (PatchDiag_FrameWatch.MoverCensusFrameActive)
             PatchDiag_FrameWatch.ObserveMoverCensus(__instance);
 #endif
-#if MONO
-        IntPtr ptr = HasMoverDemand ? MonoObjectIdentity.Key(__instance) : IntPtr.Zero;
+#if MONO && BIE6
+        bool hasBeforeHandler = false;
+        if (HasMoverDemand)
+        {
+            GreekScaleScope.TryGetActiveScaleRequest(__instance, out __state.ScaleRequest);
+            hasBeforeHandler = SquadFollowGuard.IsTrackedMover(__instance)
+                || PatchRoles_DeadlandsPowers.IsTrackedMover(__instance)
+                || SamuraiChoreoMotion.IsTrackedMover(__instance);
+        }
+#elif MONO
+        // The scale host fixture supplies pointer-based service doubles.
+        IntPtr ptr = HasMoverDemand && __instance is not null ? __instance.Pointer : IntPtr.Zero;
         if (ptr != IntPtr.Zero && GreekScaleScope.TryGetActiveScaleRequest(ptr, out __state.ScaleRequest))
             __state.ScaleMoverPointer = ptr;
-        if (ptr == IntPtr.Zero
-            || (!SquadFollowGuard.TryGetTrackedMover(ptr, out Mover trackedMover)
-                && !PatchRoles_DeadlandsPowers.ByMover.ContainsKey(ptr)
-                && !SamuraiChoreoMotion.TryGetTrackedMover(ptr, out trackedMover)))
+        bool hasBeforeHandler = ptr != IntPtr.Zero
+            && (SquadFollowGuard.TryGetTrackedMover(ptr, out var trackedMover)
+                || PatchRoles_DeadlandsPowers.ByMover.ContainsKey(ptr)
+                || SamuraiChoreoMotion.TryGetTrackedMover(ptr, out trackedMover));
+#endif
+#if MONO
+        if (!hasBeforeHandler)
         {
 #if !ANDROID && BIE
             if (__state.ScaleRequest == null && PatchDiag_FrameWatch.RecordingCounters)
@@ -407,9 +422,14 @@ internal static class EntityUpdateDispatch
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverUpd);
 #endif
         var scaleRequest = __state.ScaleRequest;
+#if MONO && BIE6
+        RestoreMover(__instance, ref __state);
+        if (scaleRequest != null) GreekScaleScope.MaintainFromDispatch(scaleRequest, __instance);
+#else
         IntPtr scaleMoverPointer = __state.ScaleMoverPointer;
         RestoreMover(__instance, ref __state);
         if (scaleRequest != null) GreekScaleScope.MaintainFromDispatch(scaleRequest, scaleMoverPointer, __instance);
+#endif
     }
 
     private static void MoverFinalizer(Mover __instance, ref MoverState __state)
@@ -422,7 +442,9 @@ internal static class EntityUpdateDispatch
             if (state.ScaleRequest != null)
             {
                 state.ScaleRequest = null;
+#if !(MONO && BIE6)
                 state.ScaleMoverPointer = default;
+#endif
             }
             return;
         }
@@ -469,7 +491,11 @@ internal static class EntityUpdateDispatch
 #if MONO
             var observe = PatchArcher_Options.OnArcherObserved;
             bool needObserve = observe != null && (!ReferenceEquals(observe, WorldEntityRegistry.ObserveArcherDelegate)
+#if BIE6
+                || WorldEntityRegistry.NeedsArcherObservation(__instance));
+#else
                 || WorldEntityRegistry.NeedsArcherObservation(MonoObjectIdentity.Key(__instance)));
+#endif
             bool hero = HeroArcherCombat.WantsUpdateObservation;
             bool rate = PatchArcher_Options.WantsRateUpdate;
             bool deadlands = PatchRoles_DeadlandsPowers.HasArcherUpdateWork;

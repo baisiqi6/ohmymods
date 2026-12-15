@@ -126,6 +126,9 @@ internal static class HeroArcherVisuals
 #endif
         internal SpriteRenderer Own;
         internal SpriteRenderer Native;
+#if MONO && !ANDROID
+        internal bool CopiedPropertyBlock;
+#endif
         internal bool HidNative;
         internal int LastFrame = -1;
         internal int LastLeisureFrame = -1;
@@ -880,6 +883,25 @@ internal static class HeroArcherVisuals
                     state.OwnLayer = layer;
                 }
             }
+#elif MONO && !ANDROID
+            bool enabled = native.enabled;
+            if (own.enabled != enabled) own.enabled = enabled;
+            int layerId = native.sortingLayerID, order = native.sortingOrder;
+            if (own.sortingLayerID != layerId) own.sortingLayerID = layerId;
+            if (own.sortingOrder != order) own.sortingOrder = order;
+            bool flipX = native.flipX, flipY = native.flipY;
+            if (own.flipX != flipX) own.flipX = flipX;
+            if (own.flipY != flipY) own.flipY = flipY;
+            Color color = native.color, current = own.color;
+            if (current.r != color.r || current.g != color.g || current.b != color.b || current.a != color.a)
+                own.color = color;
+            var ownObject = own.gameObject;
+            var nativeObject = native.gameObject;
+            if (ownObject != null && nativeObject != null)
+            {
+                int layer = nativeObject.layer;
+                if (ownObject.layer != layer) ownObject.layer = layer;
+            }
 #else
 #if ANDROID
             own.enabled = state.HidNative || native.enabled;
@@ -911,6 +933,9 @@ internal static class HeroArcherVisuals
         {
 #if IL2CPP && !ANDROID
             Il2CppFastRead.CopySharedMaterialIfChanged(native, own);
+#elif MONO && !ANDROID
+            Material shared = native.sharedMaterial;
+            if (shared != null && own.sharedMaterial != shared) own.sharedMaterial = shared;
 #else
             Material shared = native.sharedMaterial;
             if (shared != null) own.sharedMaterial = shared;
@@ -934,7 +959,16 @@ internal static class HeroArcherVisuals
         try
         {
             native.GetPropertyBlock(_propertyBlock);
+#if MONO
+            bool hasBlock = !_propertyBlock.isEmpty;
+            if (hasBlock || state.CopiedPropertyBlock)
+            {
+                own.SetPropertyBlock(_propertyBlock);
+                state.CopiedPropertyBlock = hasBlock;
+            }
+#else
             own.SetPropertyBlock(_propertyBlock);
+#endif
         }
         catch (Exception)
         {
@@ -1127,7 +1161,7 @@ internal static class HeroArcherVisuals
     {
         get
         {
-#if IL2CPP && !ANDROID && BIE
+#if (IL2CPP || MONO) && !ANDROID && BIE
             return ModConfig.HeroArcherVisualDiagEnabled?.Value == true;
 #elif ANDROID
             return false;

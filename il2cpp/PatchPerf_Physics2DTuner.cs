@@ -162,15 +162,13 @@ internal static unsafe class PatchPerf_Physics2DTuner
 }
 #elif MONO && !ANDROID && BIE && !FRAME_WATCH_HOST && KTC_GAME_250
 using System;
-using Unity.Jobs.LowLevel.Unsafe;
 using UnityEngine;
 
 namespace KingdomEnhancedMod;
 
 internal static class PatchPerf_Physics2DTuner
 {
-    private static PhysicsJobOptions2D _original;
-    private static (int Workers, bool AutoSync, int Velocity, int Position) _stock;
+    private static (int Velocity, int Position) _stock;
     private static bool _captured, _applied, _unavailable;
 
     internal static void Sync()
@@ -206,26 +204,16 @@ internal static class PatchPerf_Physics2DTuner
         {
             if (!_captured)
             {
-                _original = Physics2D.jobOptions;
                 _stock = ReadSettings();
                 _captured = true;
             }
 
-            var options = _original;
-            options.useMultithreading = true;
-            options.useConsistencySorting = false;
-            int maximum = JobsUtility.JobWorkerMaximumCount;
-            int workers = maximum > 0 ? Math.Min(6, maximum) : JobsUtility.JobWorkerCount;
-
             attemptedWrite = true;
-            Physics2D.jobOptions = options;
-            if (maximum > 0) JobsUtility.JobWorkerCount = workers;
-            Physics2D.autoSyncTransforms = false;
             Physics2D.velocityIterations = 4;
             Physics2D.positionIterations = 2;
 
-            if (!Physics2D.jobOptions.Equals(options) || ReadSettings() != (workers, false, 4, 2))
-                throw new InvalidOperationException("P1_FULL readback did not match the requested settings");
+            if (ReadSettings() != (4, 2))
+                throw new InvalidOperationException("MONO_ST42 readback did not match the requested settings");
             _applied = true;
         }
         catch (Exception ex)
@@ -238,7 +226,7 @@ internal static class PatchPerf_Physics2DTuner
             return;
         }
 
-        log?.LogInfo("[Physics2D] applied P1_FULL");
+        log?.LogInfo("[Physics2D] applied MONO_ST42");
     }
 
     private static bool RestoreStock()
@@ -246,20 +234,11 @@ internal static class PatchPerf_Physics2DTuner
         // Restore all settings even if one Unity setter fails.
         try { Physics2D.positionIterations = _stock.Position; } catch { }
         try { Physics2D.velocityIterations = _stock.Velocity; } catch { }
-        try { Physics2D.autoSyncTransforms = _stock.AutoSync; } catch { }
-        try
-        {
-            if (JobsUtility.JobWorkerCount != _stock.Workers) JobsUtility.JobWorkerCount = _stock.Workers;
-        }
-        catch { }
-        try { Physics2D.jobOptions = _original; } catch { }
-
-        try { return Physics2D.jobOptions.Equals(_original) && ReadSettings() == _stock; }
+        try { return ReadSettings() == _stock; }
         catch { return false; }
     }
 
-    private static (int Workers, bool AutoSync, int Velocity, int Position) ReadSettings() =>
-        (JobsUtility.JobWorkerCount, Physics2D.autoSyncTransforms,
-            Physics2D.velocityIterations, Physics2D.positionIterations);
+    private static (int Velocity, int Position) ReadSettings() =>
+        (Physics2D.velocityIterations, Physics2D.positionIterations);
 }
 #endif

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
 
@@ -17,23 +18,13 @@ internal static class MonoObjectIdentity
     private const long ManagedIdTag = 0x4000_0000_0000_0000L;
     private static long _lastId;
     private static readonly ConditionalWeakTable<object, IdBox> ManagedIds = new();
-    [ThreadStatic] private static (object Object, IntPtr Key) _recent;
-    [ThreadStatic] private static (object Object, IntPtr Key) _previous;
 
     internal static IntPtr Key(object obj)
     {
         if (object.ReferenceEquals(obj, null)) return IntPtr.Zero;
         if (obj is Il2CppInterop.Runtime.InteropTypes.Arrays.IMonoArrayView array) obj = array.BackingArray;
-        if (ReferenceEquals(obj, _recent.Object)) return _recent.Key;
-        if (ReferenceEquals(obj, _previous.Object))
-        {
-            (_recent, _previous) = (_previous, _recent);
-            return _recent.Key;
-        }
         if (!ManagedIds.TryGetValue(obj, out var existing))
             existing = ManagedIds.GetValue(obj, CreateKey);
-        _previous = _recent;
-        _recent = (obj, existing.Value);
         return existing.Value;
     }
 
@@ -62,4 +53,14 @@ internal static class MonoObjectIdentity
         IntPtr first = Ptr(a);
         return first != IntPtr.Zero && first == Ptr(b);
     }
+}
+
+internal sealed class MonoRefEqualityComparer<T> : IEqualityComparer<T> where T : class
+{
+    internal static readonly MonoRefEqualityComparer<T> Instance = new();
+
+    private MonoRefEqualityComparer() { }
+
+    public bool Equals(T x, T y) => ReferenceEquals(x, y);
+    public int GetHashCode(T obj) => RuntimeHelpers.GetHashCode(obj);
 }
