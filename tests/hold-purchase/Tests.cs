@@ -82,6 +82,8 @@ internal static partial class Program
         Run("assembled_wharf_only_launches_on_a_manual_payment", AssembledWharfDoesNotBind);
         Run("wharf_drops_when_launched_or_available_parts_are_missing", WharfInvalidStates);
         Run("wharf_client_continues_only_on_nonfinal_replies", WharfClientStopsAtLastReply);
+        Run("border_accelerates_and_stops_after_last_squad", BorderStopsAtLastSquad);
+        Run("ordinary_four_coin_payable_keeps_vanilla_cadence_and_never_rebuys", OrdinaryFourCoinPayableStaysVanilla);
     }
 
     private static void OptionalShopStops(string tag, int price, int limit, int coins, int purchases, string stopReason)
@@ -306,6 +308,70 @@ internal static partial class Program
         Eq(false, wharf.PendingReply, "the client never submits a launch RPC");
         Eq(0, wharf.LaunchCalls, "the client never launches the boat");
         Eq(0, player.GroundDrops, "the client never drops a coin while waiting or stopping");
+    }
+
+    private static void BorderStopsAtLastSquad()
+    {
+        Reset();
+        var env = new Env();
+        var go = new GameObject { Id = 646, Scene = env.Layer.gameObject.Scene };
+        go.Attach(new Transform { Parent = env.Layer, position = new Vector3(30f, 0f, 0f) });
+        var border = new PayableBorder { Price = 4, PayPointX = 30f, Pointer = Env.Ptr(0x60000), SquadsAvailable = 3 };
+        go.Attach(border);
+        env.Managers.payables.All.Add(border);
+
+        Player player = env.P1;
+        Env.StandAt(player, border);
+        player.coins = 50;
+        player.RecordReads = true;
+
+        Env.Hold(player, 29); // 0.58 s at the default 20 ms per frame.
+        HasRead(player, 0.4f, "the first payment starts at native cadence");
+        NoRead(player, 0.1f, "the border does not accelerate before 0.6 s");
+        for (int frame = 0; frame < 3; frame++)
+            Eq(false, Env.Frame(player, true, false), "the first payment is still in progress");
+        HasRead(player, 0.1f, "the border uses one quarter of the native interval after 0.6 s");
+
+        int injections = 0;
+        for (int frame = 0; frame < 240 && border.SquadsAvailable > 0; frame++)
+            if (Env.Frame(player, true, false)) injections++;
+
+        Eq(3, border.SquadsSent, "one hold dispatches all three squads");
+        Eq(2, injections, "only the first squad uses a physical press");
+        Eq(false, border.CanPay(player), "CanPay closes immediately after the last squad");
+        Eq(false, Env.Frame(player, true, false), "the next frame never injects another payment");
+        Eq(0, PatchPlayer_HoldPurchase.ActiveSessionCount, "the first continuation check ends the hold");
+        for (int frame = 0; frame < 120; frame++)
+            Eq(false, Env.Frame(player, true, false), "continuing to hold never injects another press");
+
+        Eq(3, player.Purchases, "only the three dispatch payments complete");
+        Eq(12, player.wallet.Launched, "exactly twelve coins are sent to the flag");
+        Eq(38, player.coins, "there are no extra deductions");
+        Eq(0, player.GroundDrops, "there are no ground drops");
+        var logs = KingdomEnhancedPlugin.Instance.LogSource.Infos;
+        True(HasInfo(logs, "bind: branch=border price=4"), "the log identifies the border branch");
+        True(HasInfo(logs, "drop: reason=stock-no-wait"), "CanPay exhaustion ends the hold without waiting");
+    }
+
+    private static void OrdinaryFourCoinPayableStaysVanilla()
+    {
+        Reset();
+        var env = new Env();
+        Shop shop = env.AddShop("Untagged", 30f, 4, 10, false);
+        Player player = env.P1;
+        Env.StandAt(player, shop);
+        player.coins = 50;
+        player.RecordReads = true;
+
+        for (int frame = 0; frame < 240; frame++)
+            Eq(false, Env.Frame(player, true, frame == 0), "an ordinary four-coin payable never injects a press");
+
+        HasRead(player, 0.4f, "the ordinary payment reads the native interval");
+        foreach (float interval in player.Reads)
+            Eq(0.4f, interval, "the ordinary payment always uses the native interval");
+        Eq(1, player.Purchases, "only the manually initiated payment completes");
+        Eq(46, player.coins, "only the native price is deducted");
+        Eq(0, player.GroundDrops, "there are no ground drops");
     }
 
     // ------------------------------------------------------------- scenarios

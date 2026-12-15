@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
+#if ANDROID
+using PayableBorder = Il2Cpp.PayableBorder;
+#endif
 
 namespace KingdomEnhancedMod;
 
@@ -74,7 +77,8 @@ namespace KingdomEnhancedMod;
 /// （沿用 AutoRestockCounts.ClassifyShop 的既有识别法）。额外开放 PayableWorkshopBarrel，
 /// 同 GO FireTower 精确拥有的 PayableComponent，以及 MusketeerShop 当前静态
 /// _payable/_owner/同 GO/当前层精确匹配的 4 金币火枪店，以及仍有待购零件的 Wharf；这些分支每次加速/续买/回执均
-/// 重验，禁止资格缓存串用。ChangeRuler、ChangeItem、Workshop、祭坛、换坐骑、洞穴熔炉
+/// 重验，禁止资格缓存串用。外墙骑士出征旗按 PayableBorder 类型识别，续买由原生 CanPay 控制。
+/// ChangeRuler、ChangeItem、Workshop、祭坛、换坐骑、洞穴熔炉
 /// PayableForge（炸弹/护甲，非 PayableShop）等不续买；其中当前 Price ≥ 7 Coins 的只按
 /// 上述单次规则加速当前一笔。
 ///
@@ -1347,6 +1351,7 @@ public static class PatchPlayer_HoldPurchase
             // PayableComponent (for example a high-price single-purchase object) must not be
             // dropped by AmmoGoodsStillValid merely because it has a component.
             bool barrel = component == null && payable.TryCast<PayableWorkshopBarrel>() != null;
+            // PayableBorder keeps the same purchase action; native CanPay stops continuation.
             session.RecheckAmmoGoods = session.ShopIsGoods && (component != null || barrel || branch == GoodsBranch.Wharf);
             // Owner capture is goods-only: generic single acceleration is identity-checked
             // through the live Payable/GameObject/scope instead of a cached owner.
@@ -1404,11 +1409,12 @@ public static class PatchPlayer_HoldPurchase
         Barrel = 3,
         FireTower = 4,
         Musketeer = 5,
-        Wharf = 6
+        Wharf = 6,
+        BorderCharge = 7
     }
 
     /// <summary>
-    /// 白名单：工具店（含标枪店）、面包店、火药桶、精确 owner 的火塔弹药、当前精确身份的火枪店、造船零件。
+    /// 白名单：工具店（含标枪店）、面包店、火药桶、精确 owner 的火塔弹药、当前精确身份的火枪店、造船零件、骑士出征旗。
     /// 其余对象不属于 goods/续买分支；其中当前 Price ≥ 7 Coins 的只走单笔加速。
     /// </summary>
     private static bool IsSafeGoods(Payable payable) => ClassifyGoods(payable) != GoodsBranch.None;
@@ -1442,6 +1448,7 @@ public static class PatchPlayer_HoldPurchase
             }
             var wharf = payable.TryCast<Wharf>();
             if (wharf != null) return IsWharfPiecePurchase(wharf) ? GoodsBranch.Wharf : GoodsBranch.None;
+            if (payable.TryCast<PayableBorder>() != null) return GoodsBranch.BorderCharge;
             if (TryMatchGoodsTag(go, out _)) return GoodsBranch.Tag;
             // 面包店：与原作一样，PayableShop 与 Baker 挂在同一个 GameObject 上。
             return go.GetComponent<Baker>() != null ? GoodsBranch.Baker : GoodsBranch.None;
@@ -2078,6 +2085,7 @@ public static class PatchPlayer_HoldPurchase
             case GoodsBranch.FireTower: return "fire-tower";
             case GoodsBranch.Musketeer: return "musketeer";
             case GoodsBranch.Wharf: return "wharf";
+            case GoodsBranch.BorderCharge: return "border";
             default: return "none";
         }
     }
