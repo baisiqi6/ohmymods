@@ -132,12 +132,12 @@ internal static class ZhugeVisuals
     private static readonly Atlas LiumaAtlas = new(
         ZhugeAtlasContract.LiumaResource, ZhugeAtlasContract.LiumaCols, ZhugeAtlasContract.LiumaRows,
         ZhugeAtlasContract.LiumaCellWidth, ZhugeAtlasContract.LiumaCellHeight,
-        ZhugeAtlasContract.LiumaPivotX, ZhugeAtlasContract.LiumaPivotY);
+        ZhugeAtlasContract.LiumaPivotX, ZhugeAtlasContract.LiumaPivotY, ZhugeAtlasContract.LiumaPixelsPerUnit);
 
     private static readonly Atlas MuNiuAtlas = new(
         ZhugeAtlasContract.MuNiuResource, ZhugeAtlasContract.MuNiuCols, ZhugeAtlasContract.MuNiuRows,
         ZhugeAtlasContract.MuNiuCellWidth, ZhugeAtlasContract.MuNiuCellHeight,
-        ZhugeAtlasContract.MuNiuPivotX, ZhugeAtlasContract.MuNiuPivotY);
+        ZhugeAtlasContract.MuNiuPivotX, ZhugeAtlasContract.MuNiuPivotY, ZhugeAtlasContract.MuNiuPixelsPerUnit);
 
     private static readonly Atlas BigDipperAtlas = new(
         ZhugeAtlasContract.BigDipperResource, ZhugeAtlasContract.BigDipperCols, ZhugeAtlasContract.BigDipperRows,
@@ -150,6 +150,8 @@ internal static class ZhugeVisuals
         ZhugeAtlasContract.EastWindFxPivotX, ZhugeAtlasContract.EastWindFxPivotY);
 
     private static readonly System.Collections.Generic.HashSet<string> LoggedKeys = new(StringComparer.Ordinal);
+    private static Texture2D _muNiuClodTexture;
+    private static Sprite _muNiuClod;
 
     internal static Sprite Cottage(int frame) => CottageAtlas.Get(frame);
     internal static Sprite Altar(int frame) => AltarAtlas.Get(frame);
@@ -159,6 +161,35 @@ internal static class ZhugeVisuals
     internal static Sprite BigDipper(int frame) => BigDipperAtlas.Get(frame);
     internal static Sprite EastWindFx(int frame) => EastWindFxAtlas.Get(frame);
 
+    internal static Sprite MuNiuClod()
+    {
+#if IL2CPP
+        if (Il2CppFastRead.IsLive(_muNiuClodTexture) && Il2CppFastRead.IsLive(_muNiuClod)) return _muNiuClod;
+#else
+        if (_muNiuClodTexture != null && _muNiuClod != null) return _muNiuClod;
+#endif
+        ReleaseMuNiuClod();
+        _muNiuClodTexture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        _muNiuClodTexture.filterMode = FilterMode.Point;
+        _muNiuClodTexture.wrapMode = TextureWrapMode.Clamp;
+        for (int y = 0; y < 2; y++)
+        for (int x = 0; x < 2; x++)
+            _muNiuClodTexture.SetPixel(x, y, Color.white);
+        _muNiuClodTexture.Apply(false, false);
+        _muNiuClod = Sprite.Create(_muNiuClodTexture, new Rect(0f, 0f, 2f, 2f), new Vector2(0.5f, 0.5f),
+            ZhugeAtlasContract.MuNiuPixelsPerUnit, 0u, SpriteMeshType.FullRect);
+        if (_muNiuClod == null) ReleaseMuNiuClod();
+        return _muNiuClod;
+    }
+
+    internal static void ReleaseMuNiuClod()
+    {
+        if (_muNiuClod != null) Object.Destroy(_muNiuClod);
+        if (_muNiuClodTexture != null) Object.Destroy(_muNiuClodTexture);
+        _muNiuClod = null;
+        _muNiuClodTexture = null;
+    }
+
     internal static void ReleaseAll()
     {
         CottageAtlas.Release();
@@ -166,6 +197,7 @@ internal static class ZhugeVisuals
         KongmingAtlas.Release();
         LiumaAtlas.Release();
         MuNiuAtlas.Release();
+        ReleaseMuNiuClod();
         BigDipperAtlas.Release();
         EastWindFxAtlas.Release();
     }

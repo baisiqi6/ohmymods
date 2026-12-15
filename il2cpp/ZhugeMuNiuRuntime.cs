@@ -11,23 +11,40 @@ internal static class ZhugeMuNiuRuntime
     private const float FarmScanInterval = 0.8f;
     private const float ThreatScanInterval = 0.18f;
     private const float ThreatRange = 6f;
-    private const float WalkSpeed = 1.65f;
+    private const float DustInterval = 0.09f;
+    private const float DustGravity = -4.2f;
+    private const float OrphanGraceSeconds = 15f;
+
+    private struct DustGrain
+    {
+        internal SpriteRenderer Renderer;
+        internal Transform Transform;
+        internal Vector3 Position;
+        internal Vector2 Velocity;
+        internal Color Tint;
+        internal float Lifetime;
+        internal float Remaining;
+    }
 
     private sealed class Crew
     {
         internal Farmhouse Farm;
         internal Farmland Field;
         internal SpriteRenderer Renderer;
-        internal ZhugeMuNiuPlow Plow;
-        internal float X;
+        internal SpriteRenderer Reference;
+        internal ZhugeMuNiuBehavior Behavior;
+        internal readonly DustGrain[] Dust = new DustGrain[6];
+        internal float DustCooldown;
+        internal float OrphanSeconds;
         internal float RestX;
-        internal bool FacingRight;
-        internal bool InFurrow;
+        internal float X => Behavior.X;
     }
 
     private static readonly Dictionary<int, Crew> Crews = new();
     private static readonly List<int> Removed = new();
     private static readonly List<float> Threats = new();
+    private static readonly List<float> SameSideXs = new();
+    private static readonly System.Random DustRandom = new();
     private static Kingdom _kingdom;
     private static Transform _layer;
     private static float _clock, _nextScan, _nextThreatScan;
@@ -114,6 +131,8 @@ internal static class ZhugeMuNiuRuntime
             var coin = CurrencyManagerExt.SpawnCurrency(farmland.yieldCurrencyType, position, Quaternion.identity, null);
             if (coin != null) coin.Drop(dropper, force, offset, PickUpPolicy.Nobody);
         }
+        if (Crews.TryGetValue(farmland.farmhouse.GetInstanceID(), out Crew crew) && crew.Field == farmland)
+            crew.Behavior.MarkHarvest();
     }
 
     internal static void Tick(in ZhugeWorldTimeSnapshot snap, Transform layer, Kingdom kingdom, bool enabledAndUnlocked)
@@ -132,8 +151,10 @@ internal static class ZhugeMuNiuRuntime
         _clock += dt;
         bool reassign = false;
 
+        bool scanned = false;
         if (_clock >= _nextScan && !snap.IsWinter)
         {
+            scanned = true;
             _nextScan = _clock + FarmScanInterval;
             bool statue = FarmerStatueActive();
             var farms = kingdom.GetFarmHouses();
@@ -174,11 +195,16 @@ internal static class ZhugeMuNiuRuntime
             }
             else reassign |= ForgetField(crew);
 
-            if (crew.Field == null && !snap.IsWinter)
+            if (crew.Field != null || snap.IsWinter) crew.OrphanSeconds = 0f;
+            else
             {
-                Removed.Add(pair.Key);
-                DestroyVisual(crew);
-                continue;
+                crew.OrphanSeconds += dt;
+                if (scanned && crew.Behavior.Phase == ZhugeMuNiuPhase.RestAtHome && crew.OrphanSeconds >= OrphanGraceSeconds)
+                {
+                    Removed.Add(pair.Key);
+                    DestroyVisual(crew);
+                    continue;
+                }
             }
             UpdateCrew(crew, in snap, dt);
         }
@@ -190,68 +216,124 @@ internal static class ZhugeMuNiuRuntime
     private static void UpdateCrew(Crew crew, in ZhugeWorldTimeSnapshot snap, float dt)
     {
         var field = crew.Field;
+        float farmX = crew.Farm.transform.position.x;
         float tileX = field != null ? field.transform.position.x : crew.RestX;
-        bool work = field != null && ZhugeMuNiuPolicy.CanPlow(snap.IsDaytime, snap.IsWinter, snap.IsRedMoon,
-            snap.CurrentHour, snap.DayEndHour, EnemyNearby(tileX));
-        int cycle = (int)(_clock * 8f) % 8;
-        int frame;
+        float minEdge = tileX;
+        float maxEdge = tileX;
+        bool work = field != null && float.IsFinite(farmX) && float.IsFinite(tileX) && tileX != farmX
+            && ZhugeMuNiuPolicy.CanPlow(snap.IsDaytime && !snap.IsNight, snap.IsWinter, snap.IsRedMoon,
+                snap.CurrentHour, snap.DayEndHour, false);
         if (work)
         {
-            if (!crew.InFurrow)
+            SameSideXs.Clear();
+            float side = tileX - farmX;
+            var fields = crew.Farm.farmlands;
+            for (int i = 0; fields != null && i < fields.Count; i++)
             {
-                bool enterRight = crew.RestX < tileX;
-                float entry = tileX + ZhugeMuNiuPolicy.FurrowTravelHalfWidth * (enterRight ? -1f : 1f);
-                WalkTo(crew, entry, dt);
-                if (ZhugeTimeMath.NearZero(crew.X - entry))
-                {
-                    crew.InFurrow = true;
-                    crew.Plow = new ZhugeMuNiuPlow(entry, enterRight);
-                }
-                frame = cycle;
+                var candidate = fields[i];
+                if (!FieldBelongsTo(candidate, crew.Farm)) continue;
+                float x = candidate.transform.position.x;
+                if (float.IsFinite(x) && (x - farmX) * side > 0f) SameSideXs.Add(x);
             }
-            else
-            {
-                bool cultivate = crew.Plow.Advance(dt, tileX);
-                crew.X = crew.Plow.X;
-                crew.FacingRight = crew.Plow.MovingRight;
-                frame = crew.Plow.Turning ? 8 + Math.Min(7, (int)(crew.Plow.TurnProgress * 8f)) : cycle;
-                if (cultivate && NetworkBigBoss.HasWorldAuth && FieldBelongsTo(field, crew.Farm)) field.ReceiveFarming();
-            }
+            (minEdge, maxEdge) = ZhugeMuNiuPolicy.ComputePatrolBounds(farmX, tileX, SameSideXs);
+            work = !EnemyNearbySpan(minEdge, maxEdge, crew.X);
         }
-        else
-        {
-            crew.InFurrow = false;
-            WalkTo(crew, crew.RestX, dt);
-            frame = ZhugeTimeMath.NearZero(crew.X - crew.RestX) ? 20 + ((int)(_clock * 2f) % 4) : 16 + (cycle & 3);
-        }
+
+        bool cultivate = crew.Behavior.Advance(dt, work, farmX, crew.RestX, minEdge, maxEdge);
+        if (cultivate && NetworkBigBoss.HasWorldAuth && FieldBelongsTo(field, crew.Farm)) field.ReceiveFarming();
 
         if (crew.Renderer == null)
         {
             var root = new GameObject("KEM_ZhugeMuNiu");
             root.transform.SetParent(_layer, false);
             crew.Renderer = root.AddComponent<SpriteRenderer>();
-            var reference = field != null && field.backgroundRenderer != null ? field.backgroundRenderer
+            crew.Reference = field != null && field.backgroundRenderer != null ? field.backgroundRenderer
                 : ZhugeVisuals.FindReferenceRenderer(_layer, crew.Farm);
-            ZhugeVisuals.ApplyAppearance(crew.Renderer, reference, 2);
+            ZhugeVisuals.ApplyAppearance(crew.Renderer, crew.Reference, 2);
         }
+        int frame = ZhugeMuNiuBehavior.FrameFor(in crew.Behavior, _clock);
         var sprite = ZhugeVisuals.MuNiu(frame);
         if (crew.Renderer.sprite != sprite) crew.Renderer.sprite = sprite;
         ZhugeVisuals.SetEnabled(crew.Renderer, sprite != null);
-        ZhugeVisuals.SetFlipX(crew.Renderer, !crew.FacingRight);
+        ZhugeVisuals.SetFlipX(crew.Renderer, !crew.Behavior.FacingRight);
         ZhugeVisuals.SetPosition(crew.Renderer.transform, new Vector3(crew.X, snap.GroundTopY, snap.LayerZ));
+        UpdateDust(crew, in snap, dt);
     }
 
-    private static void WalkTo(Crew crew, float target, float dt)
+    private static void UpdateDust(Crew crew, in ZhugeWorldTimeSnapshot snap, float dt)
     {
-        if (ZhugeTimeMath.NearZero(crew.X - target)) return;
-        crew.FacingRight = target > crew.X;
-        crew.X = Mathf.MoveTowards(crew.X, target, WalkSpeed * dt);
+        int free = -1;
+        for (int i = 0; i < crew.Dust.Length; i++)
+        {
+            ref DustGrain grain = ref crew.Dust[i];
+            if (grain.Remaining > 0f)
+            {
+                grain.Remaining -= dt;
+                if (grain.Remaining <= 0f) ZhugeVisuals.SetEnabled(grain.Renderer, false);
+                else
+                {
+                    grain.Position.x += grain.Velocity.x * dt;
+                    grain.Position.y = MathF.Max(snap.GroundTopY,
+                        grain.Position.y + (grain.Velocity.y + DustGravity * dt * 0.5f) * dt);
+                    grain.Velocity.y += DustGravity * dt;
+                    ZhugeVisuals.SetPosition(grain.Transform, grain.Position);
+                    Color tint = grain.Tint;
+                    tint.a *= grain.Remaining / grain.Lifetime;
+                    ZhugeVisuals.SetColor(grain.Renderer, tint);
+                    continue;
+                }
+            }
+            if (free < 0) free = i;
+        }
+
+        if (!ZhugeMuNiuBehavior.EmitsDust(in crew.Behavior))
+        {
+            crew.DustCooldown = 0f;
+            return;
+        }
+        crew.DustCooldown -= dt;
+        if (crew.DustCooldown > 0f || free < 0) return;
+        crew.DustCooldown = MathF.Max(0f, crew.DustCooldown + DustInterval);
+        SpawnDust(ref crew.Dust[free], crew, in snap);
     }
 
-    private static bool EnemyNearby(float x)
+    private static void SpawnDust(ref DustGrain grain, Crew crew, in ZhugeWorldTimeSnapshot snap)
     {
+        var sprite = ZhugeVisuals.MuNiuClod();
+        if (sprite == null) return;
+        if (grain.Renderer == null)
+        {
+            var root = new GameObject("KEM_ZhugeMuNiuClod");
+            grain.Transform = root.transform;
+            grain.Transform.SetParent(_layer, false);
+            grain.Renderer = root.AddComponent<SpriteRenderer>();
+            ZhugeVisuals.ApplyAppearance(grain.Renderer, crew.Reference, 3);
+        }
+
+        float direction = crew.Behavior.FacingRight ? 1f : -1f;
+        float variation = (float)DustRandom.NextDouble();
+        grain.Lifetime = grain.Remaining = 0.28f + 0.12f * variation;
+        grain.Position = new Vector3(crew.X - direction * 0.22f, snap.GroundTopY + 0.02f, snap.LayerZ);
+        grain.Velocity = new Vector2(-direction * (0.18f + variation * 0.32f), 0.41f + variation * 0.35f);
+        grain.Tint = DustRandom.Next(3) switch
+        {
+            0 => new Color(0.65f, 0.44f, 0.26f, 0.9f),
+            1 => new Color(0.79f, 0.60f, 0.37f, 0.9f),
+            _ => new Color(0.56f, 0.55f, 0.30f, 0.9f),
+        };
+        grain.Renderer.sprite = sprite;
+        ZhugeVisuals.SetLocalScale(grain.Transform, Vector3.one * (variation < 0.5f ? 0.5f : 1f));
+        ZhugeVisuals.SetPosition(grain.Transform, grain.Position);
+        ZhugeVisuals.SetColor(grain.Renderer, grain.Tint);
+        ZhugeVisuals.SetEnabled(grain.Renderer, true);
+    }
+
+    private static bool EnemyNearbySpan(float minX, float maxX, float crewX)
+    {
+        float left = MathF.Min(minX, crewX) - ThreatRange;
+        float right = MathF.Max(maxX, crewX) + ThreatRange;
         foreach (float threat in Threats)
-            if (MathF.Abs(threat - x) <= ThreatRange) return true;
+            if (threat >= left && threat <= right) return true;
         return false;
     }
 
@@ -282,12 +364,13 @@ internal static class ZhugeMuNiuRuntime
         float restX = farmX + (bestX < farmX ? -1.2f : 1.2f);
         if (crew == null)
         {
-            crew = new Crew { Farm = farm, X = restX, FacingRight = bestX >= farmX };
+            crew = new Crew { Farm = farm, Behavior = new ZhugeMuNiuBehavior(restX, bestX >= farmX) };
             Crews.Add(id, crew);
         }
+        else crew.Behavior.CancelWork();
         crew.RestX = restX;
         crew.Field = best;
-        crew.InFurrow = false;
+        crew.OrphanSeconds = 0f;
         return true;
     }
 
@@ -308,7 +391,6 @@ internal static class ZhugeMuNiuRuntime
     {
         bool hadField = crew.Field != null;
         crew.Field = null;
-        crew.InFurrow = false;
         return hadField;
     }
 
@@ -324,6 +406,12 @@ internal static class ZhugeMuNiuRuntime
     {
         if (crew.Renderer != null) Object.Destroy(crew.Renderer.gameObject);
         crew.Renderer = null;
+        crew.Reference = null;
+        for (int i = 0; i < crew.Dust.Length; i++)
+        {
+            if (crew.Dust[i].Renderer != null) Object.Destroy(crew.Dust[i].Renderer.gameObject);
+            crew.Dust[i] = default;
+        }
     }
 
     internal static void Clear(string reason, bool unlinkOnDisable = false)
@@ -356,6 +444,8 @@ internal static class ZhugeMuNiuRuntime
         _layer = null;
         _clock = _nextScan = _nextThreatScan = 0f;
         Threats.Clear();
+        SameSideXs.Clear();
+        ZhugeVisuals.ReleaseMuNiuClod();
     }
 }
 #endif
