@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 #if IL2CPP
 using Il2CppInterop.Runtime.Injection;
@@ -15,9 +14,9 @@ internal static class FarmPastureVisuals
     private static readonly Atlas Sign = new Atlas("Sign", 4, 1, 48, 48, 0f);
     private static readonly Atlas Pen = new Atlas("Pen", 3, 3, 224, 56, 0f);
     private static readonly Atlas Keeper = new Atlas("Caretaker", 8, 6, 40, 40, 0f);
-    private static readonly Atlas Pond = new Atlas("Pond", 8, 4, 32, 24, 0.5f);
-    private static readonly List<Material> RecoloredMaterials = new List<Material>();
-    private static AnimalTemplate[] _animals;
+    private static readonly Atlas Pond = new Atlas("Pond", 8, 5, 32, 24, 0.5f);
+    private static readonly Atlas Sheep = new Atlas("Sheep", 8, 2, 24, 16, 0f);
+    private static AnimalTemplate[] _critters;
     private static AnimalTemplate _groomTemplate;
     private static bool _searchedGroom;
     private static Material _groundMaterial;
@@ -101,6 +100,7 @@ internal static class FarmPastureVisuals
         Pen.Load();
         Keeper.Load();
         Pond.Load();
+        Sheep.Load();
         if (_groundMaterial != null) return;
         foreach (SpriteRenderer sr in farm.GetComponentsInChildren<SpriteRenderer>(true))
         {
@@ -243,15 +243,6 @@ internal static class FarmPastureVisuals
             && !string.Equals(name, "boarpiglet", StringComparison.Ordinal)) return null;
 
         asset.Controller = controller;
-        Material material = asset.Material;
-        if (swap != null && material != null && material.HasProperty("_RecolorB"))
-        {
-            var recolor = new Material(material) { hideFlags = HideFlags.HideAndDontSave };
-            RecoloredMaterials.Add(recolor);
-            Color originalTint = material.GetColor("_RecolorB");
-            recolor.SetColor("_RecolorB", Color.Lerp(originalTint, new Color(0.62f, 0.46f, 0.3f), 0.2f));
-            asset.Material = recolor;
-        }
         return asset;
     }
 
@@ -267,20 +258,29 @@ internal static class FarmPastureVisuals
 
     private static void LoadAnimals()
     {
-        if (_animals != null) return;
+        if (_critters != null) return;
         var rabbit = AnimalAsset("critter");
-        var squirrel = AnimalAsset("crittervariant_squirrel_norselands");
-        var boar = AnimalAsset("boarpiglet", "greeceswapdata") ?? AnimalAsset("boarpiglet");
-        var grouse = AnimalAsset("crittervariant_grouse_f_norselands");
-        var rooster = AnimalAsset("crittervariant", "deadlandsswapdata") ?? AnimalAsset("critter", "deadlandsswapdata");
-        var flowerRabbit = AnimalAsset("critter", "bambooswapdata") ?? AnimalAsset("crittervariant", "bambooswapdata");
-        _animals = new[]
-        {
-            rabbit, squirrel, boar, grouse, rooster ?? flowerRabbit,
-            AnimalAsset("critter_chicken_egypt variant") ?? rooster ?? grouse,
-            AnimalAsset("critteregypt variant") ?? rabbit,
-        };
+        var pig = AnimalAsset("boarpiglet");
+        var grouseMale = AnimalAsset("crittervariant_grouse_m_norselands");
+        var grouseFemale = AnimalAsset("crittervariant_grouse_f_norselands");
+        var critters = new AnimalTemplate[(int)FarmPastureCritter.Squirrel + 1];
+        critters[(int)FarmPastureCritter.GrouseMale] = grouseMale ?? grouseFemale;
+        critters[(int)FarmPastureCritter.GrouseFemale] = grouseFemale ?? grouseMale;
+        critters[(int)FarmPastureCritter.Chicken] = AnimalAsset("critter_chicken_egypt variant")
+            ?? AnimalAsset("crittervariant", "deadlandsswapdata") ?? critters[(int)FarmPastureCritter.GrouseMale] ?? rabbit;
+        critters[(int)FarmPastureCritter.PigGreece] = AnimalAsset("boarpiglet", "greeceswapdata") ?? pig;
+        critters[(int)FarmPastureCritter.PigClassic] = pig;
+        critters[(int)FarmPastureCritter.PigBamboo] = AnimalAsset("boarpiglet", "bambooswapdata") ?? pig;
+        critters[(int)FarmPastureCritter.RabbitNorse] = AnimalAsset("critter", "norselandsswapdata") ?? rabbit;
+        critters[(int)FarmPastureCritter.RabbitClassic] = rabbit;
+        critters[(int)FarmPastureCritter.RabbitBamboo] = AnimalAsset("critter", "bambooswapdata") ?? rabbit;
+        critters[(int)FarmPastureCritter.RabbitGreece] = AnimalAsset("critter", "greeceswapdata") ?? rabbit;
+        critters[(int)FarmPastureCritter.Squirrel] = AnimalAsset("crittervariant_squirrel_norselands") ?? rabbit;
+        _critters = critters;
     }
+
+    private static bool IsSheep(FarmPastureCritter critter)
+        => critter is FarmPastureCritter.WhiteSheep or FarmPastureCritter.BrownSheep;
 
     internal sealed class View
     {
@@ -288,10 +288,19 @@ internal static class FarmPastureVisuals
 
         private struct Animal
         {
+            internal SpriteRenderer Renderer;
             internal Transform Transform;
             internal Animator Animator;
             internal float X, Home, Phase, LastSpeed;
             internal int Facing;
+            internal bool WarmOat;
+        }
+
+        private struct FrySchool
+        {
+            internal SpriteRenderer Renderer;
+            internal Transform Transform;
+            internal float X;
         }
 
         private readonly SpriteRenderer _back, _front, _net, _keeper, _grain, _manureA, _manureB, _flight, _ripple, _splash;
@@ -299,9 +308,10 @@ internal static class FarmPastureVisuals
         private readonly Animator _groomAnimator;
         private readonly SpriteRenderer[] _fish = new SpriteRenderer[3];
         private readonly Transform[] _fishTransforms = new Transform[3];
+        private readonly FrySchool[] _fry;
         private readonly Animal[] _residents;
         private readonly float[] _fishX = new float[3];
-        private readonly float _center, _ground, _z, _side, _top, _fishDepth, _effectDepth, _tankSide;
+        private readonly float _center, _ground, _z, _side, _top, _fishDepth, _fryDepth, _effectDepth, _tankSide;
         private readonly int _fishOrder, _manureCount;
         private float _time;
         private float _keeperX;
@@ -321,6 +331,7 @@ internal static class FarmPastureVisuals
             _keeperX = _side * -2.15f;
             WaterLine(parent, y, out _top, out float waterZ, out int waterOrder);
             _fishDepth = Mathf.Min(layerZ - 0.84f, waterZ - 0.34f);
+            _fryDepth = Mathf.Min(layerZ - 0.835f, waterZ - 0.335f);
             _effectDepth = Mathf.Min(layerZ - 0.86f, waterZ - 0.36f);
             _fishOrder = waterOrder + 2;
             float netDepth = Mathf.Min(layerZ - 0.83f, waterZ - 0.33f);
@@ -362,22 +373,39 @@ internal static class FarmPastureVisuals
                     _top - 0.64f - i * 0.16f, _fishDepth, _fishOrder);
                 _fishTransforms[i] = _fish[i].transform;
             }
+            _fry = new FrySchool[2 + (int)((seed >> 4) % 2)];
+            for (int i = 0; i < _fry.Length; i++)
+            {
+                float x = (i - (_fry.Length - 1) * 0.5f) * 1.35f;
+                var renderer = SpriteChild(parent, "KEM_PastureFry", Pond[32 + i % 8], _center + x,
+                    _top - 0.58f - i * 0.16f, _fryDepth, waterOrder + 1);
+                _fry[i] = new FrySchool { Renderer = renderer, Transform = renderer.transform, X = x };
+            }
 
             LoadAnimals();
-            _residents = new Animal[4 + (int)(seed % 3)];
-            int start = (int)(seed % (uint)_animals.Length);
+            var roster = FarmPasturePolicy.ThemeRoster(seed);
+            int count = 0;
+            foreach (var critter in roster)
+                if (IsSheep(critter) || _critters[(int)critter] != null) count++;
+            _residents = new Animal[count];
             int next = 0;
-            while (next < _residents.Length)
+            foreach (var critter in roster)
             {
-                AnimalTemplate asset = null;
-                for (int attempt = 0; attempt < _animals.Length && asset == null; attempt++)
-                    asset = _animals[start++ % _animals.Length];
-                if (asset == null) break;
-                float x = -2.35f + next * 4.7f / (_residents.Length - 1);
-                var renderer = SpriteChild(parent, "KEM_PastureAnimal", asset.Sprite, _center + x, y, layerZ, 18 + next, asset.Material);
-                Animator animator = AddVisualAnimator(renderer.gameObject, asset.Controller);
-                _residents[next] = new Animal { Transform = renderer.transform, Animator = animator, X = x, Home = x,
-                    LastSpeed = -1f, Facing = 1, Phase = next * 1.63f + (seed % 17) * 0.19f };
+                bool sheep = IsSheep(critter);
+                AnimalTemplate asset = _critters[(int)critter];
+                if (!sheep && asset == null) continue;
+                float x = count == 1 ? 0f : -2.35f + next * 4.7f / (count - 1);
+                bool warmOat = critter == FarmPastureCritter.BrownSheep;
+                var renderer = sheep
+                    ? SpriteChild(parent, "KEM_PastureSheep", Sheep[warmOat ? 8 : 0], _center + x, y, layerZ, 18 + next)
+                    : SpriteChild(parent, "KEM_PastureAnimal", asset.Sprite, _center + x, y, layerZ, 18 + next, asset.Material);
+                _residents[next] = new Animal
+                {
+                    Renderer = renderer, Transform = renderer.transform,
+                    Animator = sheep ? null : AddVisualAnimator(renderer.gameObject, asset.Controller),
+                    X = x, Home = x, LastSpeed = -1f, Facing = 1, WarmOat = warmOat,
+                    Phase = next * 1.63f + (seed % 17) * 0.19f
+                };
                 next++;
             }
             _grain.enabled = _manureA.enabled = _manureB.enabled = _flight.enabled = _ripple.enabled = _splash.enabled = false;
@@ -524,8 +552,10 @@ internal static class FarmPastureVisuals
             float motion = animal.X - old;
             float speed = Mathf.Abs(motion) > 0.001f ? 0.35f : 0f;
             if (speed > 0f) animal.Facing = motion < 0f ? -1 : 1;
-            else if (gathering) animal.Facing = animal.X > 0f ? -1 : 1;
-            if (!Mathf.Approximately(speed, animal.LastSpeed))
+            else if (gathering) animal.Facing = animal.X > _side * 0.35f ? -1 : 1;
+            if (animal.Animator == null)
+                Frame(animal.Renderer, Sheep[FarmPasturePolicy.SheepFrame(animal.WarmOat, night, speed > 0f, gathering, _time, index)]);
+            else if (!Mathf.Approximately(speed, animal.LastSpeed))
             {
                 animal.Animator.SetFloat(Speed, speed);
                 animal.LastSpeed = speed;
@@ -559,6 +589,20 @@ internal static class FarmPastureVisuals
                     jump ? _top - 0.22f : _top - 0.6f - i * 0.18f + Mathf.Sin(wave * 1.4f) * 0.08f,
                     jump ? _effectDepth : _fishDepth);
             }
+            for (int i = 0; i < _fry.Length; i++)
+            {
+                ref var school = ref _fry[i];
+                float wave = _time * 0.8f + i * 2.1f;
+                float target = feeding ? _tankSide * 1.7f + Mathf.Sin(wave * 1.8f) * 0.6f
+                    : Mathf.Sin(_time * 0.45f + i * 2.4f) * 1.95f;
+                float before = school.X;
+                school.X = Mathf.MoveTowards(before, target, (feeding ? 1.55f : 0.55f) * dt);
+                if (!Mathf.Approximately(before, school.X)) school.Renderer.flipX = school.X < before;
+                float y = Mathf.Clamp(_top - 0.58f - i * 0.16f + Mathf.Sin(wave * 0.9f) * 0.05f,
+                    _top - 1.02f, _top - 0.52f);
+                school.Transform.position = new Vector3(_center + school.X, y, _fryDepth);
+                Frame(school.Renderer, Pond[32 + ((int)(_time * 8f) + i * 2) % 8]);
+            }
         }
     }
 
@@ -568,10 +612,9 @@ internal static class FarmPastureVisuals
         Pen.Clear();
         Keeper.Clear();
         Pond.Clear();
-        foreach (Material material in RecoloredMaterials) if (material != null) Object.Destroy(material);
-        RecoloredMaterials.Clear();
+        Sheep.Clear();
         _groundMaterial = null;
-        _animals = null;
+        _critters = null;
         _groomTemplate = null;
         _searchedGroom = false;
         _water = null;

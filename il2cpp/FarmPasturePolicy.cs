@@ -1,8 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
+using static KingdomEnhancedMod.FarmPastureCritter;
 
 namespace KingdomEnhancedMod;
+
+internal enum FarmPastureCritter
+{
+    WhiteSheep, BrownSheep, Chicken, GrouseMale, GrouseFemale, PigGreece, PigClassic, PigBamboo,
+    RabbitNorse, RabbitClassic, RabbitBamboo, RabbitGreece, Squirrel
+}
 
 internal static class FarmPasturePolicy
 {
@@ -39,6 +46,27 @@ internal static class FarmPasturePolicy
 
     internal static bool OwnsUnsettledPayment(bool settled, bool selected, bool completing, bool hasCompleting)
         => !settled && (completing || (selected && !hasCompleting));
+
+    private static readonly FarmPastureCritter[][] Themes =
+    {
+        new[] { WhiteSheep, BrownSheep, Chicken, GrouseMale, GrouseFemale },
+        new[] { PigGreece, PigClassic, PigBamboo, GrouseFemale, Chicken },
+        new[] { WhiteSheep, BrownSheep, RabbitNorse, RabbitClassic, RabbitBamboo },
+        new[] { GrouseMale, GrouseMale, GrouseFemale, GrouseFemale, Chicken, Chicken },
+        new[] { Squirrel, Squirrel, RabbitNorse, GrouseMale, RabbitGreece }
+    };
+
+    internal static ReadOnlySpan<FarmPastureCritter> ThemeRoster(uint seed) => Themes[seed % 5u];
+
+    internal static int SheepFrame(bool warmOat, bool night, bool moving, bool gathering, float time, int index)
+    {
+        float t = time < 0f || !float.IsFinite(time) ? 0f : time;
+        int idx = Math.Max(0, index);
+        if (night) return warmOat ? 15 : 14;
+        if (moving) return (warmOat ? 10 : 2) + ((int)(t * 6f) + idx) % 4;
+        if (gathering) return warmOat ? 10 + ((int)(t * 4f) + idx) % 4 : 6 + ((int)(t * 4f) + idx) % 2;
+        return (warmOat ? 8 : 0) + ((int)(t * 2.2f) + idx) % 2;
+    }
 }
 
 internal readonly struct FarmPastureSite

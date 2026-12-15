@@ -526,6 +526,7 @@
     <EmbeddedResource Include="../il2cpp/Assets/FarmPasturePenAtlas.png" LogicalName="KingdomEnhancedMod.FarmPasturePenAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPastureCaretakerAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureCaretakerAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPasturePondAtlas.png" LogicalName="KingdomEnhancedMod.FarmPasturePondAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/FarmPastureSheepAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureSheepAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/FarmPigeonAtlas.png" LogicalName="KingdomEnhancedMod.FarmPigeonAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/CoinCourierBAtlas.png" LogicalName="KingdomEnhancedMod.CoinCourierBAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ZhugeCottage.png" LogicalName="KingdomEnhancedMod.ZhugeCottage.png" />

@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using KingdomEnhancedMod;
+using static KingdomEnhancedMod.FarmPastureCritter;
 
 (string Name, Action Run)[] tests =
 {
@@ -14,7 +15,9 @@ using KingdomEnhancedMod;
     ("care schedule and 70–80% idle time", Cadence),
     ("scatter, manure, flight and four-second fish feeding", Feeding),
     ("night pauses chores and lets a released throw land", Night),
-    ("one to two completed cycles pay two to four coins", Yield)
+    ("one to two completed cycles pay two to four coins", Yield),
+    ("five curated pasture themes repeat with seed modulo five", ThemeRosters),
+    ("white and warm-oat sheep select idle, walking, gathering and sleep frames", SheepFrames)
 };
 int failed = 0;
 foreach (var test in tests)
@@ -32,6 +35,49 @@ foreach (var test in tests)
 }
 Console.WriteLine($"FarmPastureTests: {tests.Length - failed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
+
+static void ThemeRosters()
+{
+    FarmPastureCritter[][] expected =
+    {
+        new[] { WhiteSheep, BrownSheep, Chicken, GrouseMale, GrouseFemale },
+        new[] { PigGreece, PigClassic, PigBamboo, GrouseFemale, Chicken },
+        new[] { WhiteSheep, BrownSheep, RabbitNorse, RabbitClassic, RabbitBamboo },
+        new[] { GrouseMale, GrouseMale, GrouseFemale, GrouseFemale, Chicken, Chicken },
+        new[] { Squirrel, Squirrel, RabbitNorse, GrouseMale, RabbitGreece }
+    };
+    for (uint seed = 0; seed < 10; seed++)
+    {
+        var roster = FarmPasturePolicy.ThemeRoster(seed);
+        var theme = expected[seed % 5u];
+        Check(roster.Length == theme.Length, $"seed {seed} roster count: expected {theme.Length}, got {roster.Length}");
+        Check(roster.SequenceEqual(theme), $"seed {seed} roster species or order differs");
+    }
+}
+
+static void SheepFrames()
+{
+    (bool Night, bool Moving, bool Gathering, int[] White, int[] WarmOat)[] states =
+    {
+        (false, false, false, new[] { 1, 0, 1, 0 }, new[] { 9, 8, 9, 8 }),
+        (false, true, true, new[] { 5, 2, 3, 4 }, new[] { 13, 10, 11, 12 }),
+        (false, false, true, new[] { 6, 7, 6, 7 }, new[] { 12, 13, 10, 11 }),
+        (true, true, true, new[] { 14, 14, 14, 14 }, new[] { 15, 15, 15, 15 })
+    };
+    foreach (var state in states)
+    {
+        for (int index = 0; index < state.White.Length; index++)
+        {
+            int white = FarmPasturePolicy.SheepFrame(false, state.Night, state.Moving, state.Gathering, 0.5f, index);
+            int warmOat = FarmPasturePolicy.SheepFrame(true, state.Night, state.Moving, state.Gathering, 0.5f, index);
+            Check(white == state.White[index] && warmOat == state.WarmOat[index],
+                $"wrong sheep frames {white}/{warmOat} for night={state.Night}, moving={state.Moving}, gathering={state.Gathering}, index={index}");
+        }
+    }
+    foreach (float time in new[] { -1f, float.NaN, float.NegativeInfinity, float.PositiveInfinity })
+        Check(FarmPasturePolicy.SheepFrame(false, false, false, false, time, -1) == 0,
+            $"invalid time {time} or index was not clamped to zero");
+}
 
 static void Placement()
 {
