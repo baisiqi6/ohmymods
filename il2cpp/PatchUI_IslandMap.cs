@@ -20,12 +20,68 @@ namespace KingdomEnhancedMod;
 internal static class PatchUI_IslandMap
 {
     private enum OpenedFrom { Closed, GameplayTab, EscapeMenu }
-    private enum PressTarget { None, ScrollButton, CloseButton, Map }
+    private enum PressTarget { None, ScrollButton, CloseButton, ModeButton, Map, Scrollbar }
 
     private static readonly Vector2 TopLeft = new(0, 1);
     private static readonly Func<bool> BlockPlayerInput = () => _openedFrom == OpenedFrom.GameplayTab;
     private static readonly Texture2D[] Textures = new Texture2D[3];
-    private static readonly Dictionary<(Atlas, int, int), Sprite> Sprites = new();
+    private static readonly Dictionary<(Atlas, int, int, int, int), Sprite> Sprites = new();
+
+    private static bool IsBlockedLocalPlayer(Player player)
+        => player != null && player.isActiveAndEnabled && player.hasLocalAuthority;
+
+    private static bool HoldingTunneledAction(Game game, Player player)
+    {
+        if (game == null || !IsBlockedLocalPlayer(player) || !player.TunnelInput) return false;
+        bool primary = !NetworkBigBoss.HasWorldAuth || player.playerId == 0 || (player.hasLocalAuthority && NetworkBigBoss.IsOnline);
+        var rewired = primary ? game._rewired : game._secondRewired;
+        return rewired != null && (rewired.GetButton(1) || rewired.GetButtonUp(1));
+    }
+
+    private static void ReleaseTunneledInput(Player player)
+    {
+        if (!IsBlockedLocalPlayer(player) || !player.TunnelInput) return;
+        if (NetworkBigBoss.HasWorldAuth && player._inputChannel != null)
+        {
+            player._inputChannel.UpdatePayState(false, false, false);
+            player._inputChannel.UpdateActionState(0, false, true, false, false);
+        }
+        else if (!NetworkBigBoss.HasWorldAuth)
+        {
+            player.SendInputViaTunnel(0, false, true, false, false, false, false, false);
+        }
+    }
+
+    [HarmonyPatch(typeof(RulerAbility), "Update")]
+    private static class RulerAbilityInputGate
+    {
+        private static bool Prefix(RulerAbility __instance)
+            => _openedFrom != OpenedFrom.GameplayTab || __instance == null || !IsBlockedLocalPlayer(__instance.player);
+    }
+
+    [HarmonyPatch(typeof(GebelRulerAbility), "Update")]
+    private static class GebelAbilityInputGate
+    {
+        private static bool Prefix(GebelRulerAbility __instance)
+        {
+            if (_openedFrom != OpenedFrom.GameplayTab || __instance == null || !IsBlockedLocalPlayer(__instance.player)) return true;
+            if (__instance.player.actionState == Player.ActionState.Transformed)
+                __instance.player.mover?.ForceStop();
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(GlideMovementSteedAbility), "Update")]
+    private static class GlideAbilityInputGate
+    {
+        private static bool Prefix(GlideMovementSteedAbility __instance)
+        {
+            if (_openedFrom != OpenedFrom.GameplayTab || __instance == null || !IsBlockedLocalPlayer(__instance._rider)) return true;
+            __instance._rider.mover?.ForceStop();
+            __instance.Deactivate();
+            return false;
+        }
+    }
 
     private static Menu _liveMenu, _ownedMenu;
     private static CanvasGroup _ownedMenuGroup;
@@ -40,13 +96,14 @@ internal static class PatchUI_IslandMap
     private static Image _menuButton;
     private static MapView _view;
     private static PressTarget _pressTarget;
-    private static bool _menuButtonShown, _visualFault;
+    private static bool _menuButtonShown, _visualFault, _pendingTabOpen;
 
     private static bool Enabled => ModConfig.Enabled?.Value == true && ModConfig.IslandMapEnabled?.Value == true;
 
     internal static void CloseIfModPanelShown()
     {
         if (!ModPanel.IsShown) return;
+        _pendingTabOpen = false;
         if (_openedFrom != OpenedFrom.Closed) Close();
         if (_menuButtonShown) ShowMenuButton(false);
     }
@@ -57,10 +114,22 @@ internal static class PatchUI_IslandMap
         if (_openedFrom == OpenedFrom.Closed && ReferenceEquals(_liveMenu, null))
         {
             // The sole input read while playing with the map closed.
-            if (_visualFault || ModPanel.IsShown || !Enabled || !KeyDown(KeyCode.Tab)) return;
+            if (_visualFault || ModPanel.IsShown || !Enabled)
+            {
+                _pendingTabOpen = false;
+                return;
+            }
+            if (_pendingTabOpen)
+            {
+                if (KeyDown(KeyCode.Escape) || KeyDown(KeyCode.Tab)) { _pendingTabOpen = false; return; }
+                TryOpenFromGameplay();
+                return;
+            }
+            if (!KeyDown(KeyCode.Tab)) return;
             TryOpenFromGameplay();
             return;
         }
+        _pendingTabOpen = false;
 
         if (_visualFault || ModPanel.IsShown || !Enabled)
         {
@@ -117,18 +186,18 @@ internal static class PatchUI_IslandMap
                 _menuButton.sprite = GetSprite(Atlas.Parchment, MenuButton(overMenuButton));
             }
 
-            if (_view != null)
-            {
-                _view.Resize(width, height, scale);
-                _view.PaintClose(x, y);
-            }
+            _view?.Resize(width, height, scale);
             bool overClose = _view?.OverClose(x, y) == true;
+            bool overMode = _view?.OverMode(x, y) == true;
+            bool overTrack = _view?.OverScrollbar(x, y) == true;
             bool overMap = _view?.OverViewport(x, y) == true;
+            _view?.PaintControls(overClose, overMode, x, y);
             if (Input.GetMouseButtonDown(0))
             {
                 _pressTarget = overMenuButton ? PressTarget.ScrollButton : overClose ? PressTarget.CloseButton
+                    : overMode ? PressTarget.ModeButton : overTrack ? PressTarget.Scrollbar
                     : overMap ? PressTarget.Map : PressTarget.None;
-                if (_pressTarget == PressTarget.Map) _view.BeginDrag(x);
+                if (_pressTarget is PressTarget.Map or PressTarget.Scrollbar) _view.BeginDrag(x, _pressTarget);
             }
             if (Input.GetMouseButtonUp(0))
             {
@@ -140,12 +209,24 @@ internal static class PatchUI_IslandMap
                     else TryOpen(OpenedFrom.EscapeMenu, Managers.Inst);
                     return;
                 }
+                if (pressed == PressTarget.ModeButton && overMode)
+                {
+                    bool detailed = !_view.Detailed;
+                    var snapshot = IslandMapSnapshot.Capture(Managers.Inst, detailed);
+                    if (snapshot != null)
+                    {
+                        _view.Build(snapshot, detailed);
+                        if (ModConfig.IslandMapDetailedView != null) ModConfig.IslandMapDetailedView.Value = detailed;
+                    }
+                    return;
+                }
             }
             if (_view != null)
             {
-                bool dragging = _pressTarget == PressTarget.Map && Input.GetMouseButton(0);
+                var drag = Input.GetMouseButton(0) ? _pressTarget : PressTarget.None;
                 var wheel = overMap ? Input.mouseScrollDelta : default;
-                _view.Point(x, y, overMap && !overClose && !overMenuButton, dragging, wheel.x != 0 ? wheel.x : wheel.y);
+                _view.Point(x, y, overMap && !overClose && !overMode && !overTrack && !overMenuButton,
+                    drag, wheel.x != 0 ? wheel.x : wheel.y);
             }
         }
         catch (Exception error) { FailVisuals(error); }
@@ -172,41 +253,52 @@ internal static class PatchUI_IslandMap
     {
         try
         {
-            if (!ProgramDirector.IsMainSceneActive() || !Managers.InstExists) return;
+            if (!ProgramDirector.IsMainSceneActive() || !Managers.InstExists) { _pendingTabOpen = false; return; }
             var managers = Managers.Inst;
-            if (managers == null || !Playing(managers.game)) return;
+            if (managers == null || !Playing(managers.game)) { _pendingTabOpen = false; return; }
             var kingdom = managers.kingdom;
-            if (kingdom == null) return;
+            if (kingdom == null) { _pendingTabOpen = false; return; }
             bool anyLocal = false;
             var p1 = kingdom.playerOne;
             if (p1 != null && p1.isActiveAndEnabled && p1.hasLocalAuthority)
             {
-                if (!managers.game.IsPlayerControllable(p1)) return;
+                if (!managers.game.IsPlayerControllable(p1)) { _pendingTabOpen = false; return; }
                 anyLocal = true;
             }
             var p2 = kingdom.playerTwo;
             if (Managers.IsP2Active && p2 != null && p2.isActiveAndEnabled && p2.hasLocalAuthority)
             {
-                if (!managers.game.IsPlayerControllable(p2)) return;
+                if (!managers.game.IsPlayerControllable(p2)) { _pendingTabOpen = false; return; }
                 anyLocal = true;
             }
-            if (anyLocal) TryOpen(OpenedFrom.GameplayTab, managers);
+            if (!anyLocal) { _pendingTabOpen = false; return; }
+            if (HoldingTunneledAction(managers.game, p1) || (Managers.IsP2Active && HoldingTunneledAction(managers.game, p2)))
+            {
+                _pendingTabOpen = true;
+                return;
+            }
+            _pendingTabOpen = false;
+            TryOpen(OpenedFrom.GameplayTab, managers);
         }
-        catch (Exception error) { FailVisuals(error); }
+        catch (Exception error) { _pendingTabOpen = false; FailVisuals(error); }
     }
 
     private static void TryOpen(OpenedFrom origin, Managers managers)
     {
-        var snapshot = IslandMapSnapshot.Capture(managers);
+        bool detailed = ModConfig.IslandMapDetailedView?.Value ?? true;
+        var snapshot = IslandMapSnapshot.Capture(managers, detailed);
         if (snapshot == null) return;
 
         EnsureCanvas();
         _view = new MapView(_canvas.transform);
-        _view.Build(snapshot);
         _view.Resize(Screen.width, Screen.height, IntegerScale(Screen.width, Screen.height));
+        _view.Build(snapshot, detailed);
         _openedFrom = origin;
         if (origin == OpenedFrom.GameplayTab)
         {
+            var kingdom = managers.kingdom;
+            ReleaseTunneledInput(kingdom?.playerOne);
+            if (Managers.IsP2Active) ReleaseTunneledInput(kingdom?.playerTwo);
             bool hadSecondary = managers.game._secondaryControllable != null;
             managers.game.ResetInput();
             if (!hadSecondary && managers.game._secondaryControllable != null)
@@ -505,7 +597,7 @@ internal static class PatchUI_IslandMap
 
     private static Sprite GetSprite(Atlas atlas, Cell cell)
     {
-        var key = (atlas, cell.X, cell.Y);
+        var key = (atlas, cell.X, cell.Y, cell.Width, cell.Height);
         if (Sprites.TryGetValue(key, out var sprite)) return sprite;
         var texture = Textures[(int)atlas];
         if (texture == null)
@@ -547,19 +639,21 @@ internal static class PatchUI_IslandMap
 
     private sealed class MapView
     {
-        private const float AxisY = MapHeight / 2f;
         private const float TooltipWidth = 124;
 
-        private readonly RectTransform _overlay, _map, _viewport, _content;
-        private readonly Image _parchment, _close;
-        private Image _ring, _scrollTrack, _scrollThumb;
+        private readonly RectTransform _overlay, _map, _viewport;
+        private readonly Image _parchment, _close, _modeToggle, _scrollTrack, _scrollThumb;
+        private RectTransform _content;
+        private Image _bracket;
         private RectTransform _tooltip;
         private readonly List<VisualPin> _pins = new();
+        private readonly List<RectTransform> _upperLevelPins = new();
         private VisualPin _hover;
-        private float _width, _visibleAxis, _contentWidth, _left, _top, _scroll, _dragX, _dragOffset, _tooltipHeight;
+        private float _width, _visibleAxis, _contentWidth, _left, _top, _scroll, _dragX, _dragOffset, _tooltipHeight, _thumbLeft, _thumbWidth;
         private int _scale, _screenWidth, _screenHeight;
         private bool _dragging;
         internal IslandMapSnapshot Snapshot { get; private set; }
+        internal bool Detailed { get; private set; }
 
         private sealed class VisualPin
         {
@@ -588,56 +682,133 @@ internal static class PatchUI_IslandMap
             _parchment = Paint(_map, Atlas.Parchment, Scroll, 0, 0, MapWidth, MapHeight, Image.Type.Sliced);
             _viewport = NewRect(_map, "IslandMapViewport");
             _viewport.gameObject.AddComponent<RectMask2D>();
-            _content = NewRect(_viewport, "IslandMapContent");
-            _close = Paint(_map, Atlas.Parchment, CloseButton(false), MapWidth - 48, 18, 20, 20);
+            _scrollTrack = Paint(_map, Atlas.Parchment, ScrollTrack, 0, 0, 0, 0, Image.Type.Sliced);
+            _scrollThumb = Paint(_map, Atlas.Parchment, ScrollThumb(false), 0, 0, 0, 0, Image.Type.Sliced);
+            _close = Paint(_map, Atlas.Parchment, CloseButton(false), MapWidth - CloseInset, ControlY, ControlSize, ControlSize);
+            _modeToggle = Paint(_map, Atlas.Parchment, ModeButtonOverview(false), MapWidth - ModeInset, ControlY, ControlSize, ControlSize);
         }
 
-        internal void Build(IslandMapSnapshot snapshot)
+        internal void Build(IslandMapSnapshot snapshot, bool detailed)
         {
+            ClearTooltip();
+            if (_content != null)
+            {
+                _content.gameObject.SetActive(false);
+                Object.Destroy(_content.gameObject);
+            }
+            _content = NewRect(_viewport, "IslandMapContent");
+            _pins.Clear();
+            _upperLevelPins.Clear();
+            _dragging = false;
             Snapshot = snapshot;
+            Detailed = detailed;
             var friendly = Sorted(IslandMapSnapshot.Track.Kingdom);
             var wild = Sorted(IslandMapSnapshot.Track.Wild);
-            var crowns = Sorted(IslandMapSnapshot.Track.Crown);
             var friendlyDensity = ForCount(friendly.Length);
             var wildDensity = ForCount(wild.Length);
-            _contentWidth = (float)Math.Max(friendlyDensity.ContentWidth, wildDensity.ContentWidth);
-            _scroll = (_contentWidth - AxisWidth) / 2;
-
-            float left = (float)Axis(snapshot.SafeLeft);
-            float right = (float)Axis(snapshot.SafeRight);
-            PaintForest(0, left);
-            PaintForest(right, _contentWidth - right);
-            Paint(_content, Atlas.Parchment, Road, 0, AxisY - 8, _contentWidth, 16, Image.Type.Tiled);
-            if (right > left)
-                Paint(_content, Atlas.Parchment, Territory, left, AxisY - 8, right - left, 16, Image.Type.Tiled);
+            if (Detailed)
+            {
+                _contentWidth = (float)(DetailedWidth((double)snapshot.Maximum - snapshot.Minimum) * _visibleAxis / AxisWidth);
+                friendlyDensity = ForDetailedCount(friendly.Length, _contentWidth);
+                wildDensity = ForDetailedCount(wild.Length, _contentWidth);
+                DrawTerrain();
+            }
+            else
+            {
+                _contentWidth = (float)Math.Max(friendlyDensity.ContentWidth, wildDensity.ContentWidth);
+                float left = (float)Axis(snapshot.SafeLeft);
+                float right = (float)Axis(snapshot.SafeRight);
+                PaintForest(0, left);
+                PaintForest(right, _contentWidth - right);
+                Paint(_content, Atlas.Parchment, Road, 0, AxisY - 8, _contentWidth, 16, Image.Type.Tiled);
+                if (right > left)
+                    Paint(_content, Atlas.Parchment, Territory, left, AxisY - 8, right - left, 16, Image.Type.Tiled);
+            }
             DrawTrack(friendly, friendlyDensity, upper: true);
             DrawTrack(wild, wildDensity, upper: false);
-            for (int i = 0; i < crowns.Length; i++)
-            {
-                float y = AxisY + (crowns.Length == 1 ? 0 : i == 0 ? -9 : 9);
-                DrawPin(crowns[i], (float)Math.Clamp(Axis(crowns[i].X), 8, _contentWidth - 8), y, 16);
-            }
-
-            _ring = Paint(_content, Atlas.Icons, Badge((int)IslandMapSnapshot.Badge.Hover), 0, 0, 24, 24);
-            _ring.gameObject.SetActive(false);
-            _scrollTrack = Paint(_map, Atlas.Tooltip, ProgressTrack, 0, 0, 0, 0);
-            _scrollThumb = Paint(_map, Atlas.Tooltip, ProgressFill, 0, 0, 0, 0);
+            DrawCrowns(Sorted(IslandMapSnapshot.Track.Crown));
+            _bracket = Paint(_content, Atlas.Icons, HoverBracket, 0, 0, 24, 24);
+            _bracket.gameObject.SetActive(false);
+            _modeToggle.sprite = GetSprite(Atlas.Parchment, Detailed ? ModeButtonOverview(false) : ModeButtonDetail(false));
+            SetScroll((float)CenterScrollX(Detailed ? Axis(snapshot.LocalPlayerX) : _contentWidth / 2, _visibleAxis, _contentWidth));
         }
 
         private IslandMapSnapshot.Landmark[] Sorted(IslandMapSnapshot.Track track)
-            => Snapshot.Landmarks.Where(pin => pin.Track == track).OrderBy(pin => pin.X).ThenBy(pin => pin.Icon).ToArray();
+            => Snapshot.Landmarks.Where(pin => pin.Track == track && (Detailed || !pin.DetailedOnly))
+                .OrderBy(pin => pin.X).ThenBy(pin => pin.Icon).ToArray();
 
         private double Axis(float x) => Project(x, Snapshot.Minimum, Snapshot.Campfire, Snapshot.Maximum, _contentWidth);
 
+        private void DrawTerrain()
+        {
+            Paint(_content, Atlas.Parchment, ClearedGround, 0, AxisY - 12, _contentWidth, 16, Image.Type.Tiled);
+            float safeLeft = (float)Axis(Snapshot.SafeLeft);
+            float safeRight = (float)Axis(Snapshot.SafeRight);
+            if (safeRight > safeLeft)
+                Paint(_content, Atlas.Parchment, Territory, safeLeft, AxisY - 6, safeRight - safeLeft, 12, Image.Type.Tiled).color
+                    = new Color(1f, 1f, 1f, 0.55f);
+            foreach (var (start, end) in BuildForestSegments(Snapshot.Minimum, Snapshot.Campfire, Snapshot.Maximum,
+                _contentWidth, Snapshot.Forests))
+            {
+                float left = (float)start, right = (float)end, width = right - left;
+                if (width <= 24)
+                {
+                    PaintForest(left, width);
+                    continue;
+                }
+                float edge = Math.Min(SparseEdgeTree.Width, (width - 12) / 2);
+                PaintForest(left + edge, width - edge * 2);
+                PaintMaskedStrip(SparseEdgeTree, left, AxisY - SparseEdgeTree.Height, edge, 0);
+                PaintMaskedStrip(SparseEdgeTree, right - edge, AxisY - SparseEdgeTree.Height, edge, 0);
+            }
+        }
+
         private void PaintForest(float start, float width)
+            => PaintMaskedStrip(ForestCanopy(StripIndexForBiome(Snapshot.Biome)), start, AxisY - (Detailed ? 36 : 43), width);
+
+        private void PaintMaskedStrip(Cell cell, float start, float top, float width, float? phaseOverride = null)
         {
             if (width <= 0) return;
             var region = NewRect(_content, "IslandMapForest");
-            Place(region, start, AxisY - 43, width, 36);
+            Place(region, start, top, width, cell.Height);
             region.gameObject.AddComponent<RectMask2D>();
-            var strip = Strip(StripIndexForBiome(Snapshot.Biome));
-            float phase = start % strip.Width;
-            Paint(region, Atlas.Parchment, strip, -phase, 0, width + phase, strip.Height, Image.Type.Tiled);
+            float phase = phaseOverride ?? start % cell.Width;
+            Paint(region, Atlas.Parchment, cell, -phase, 0, width + phase, cell.Height, Image.Type.Tiled);
+        }
+
+        private void DrawCrowns(IslandMapSnapshot.Landmark[] crowns)
+        {
+            var markers = crowns.Where(pin => pin.IsPlayerMarker).OrderBy(pin => pin.PlayerIndex).ToArray();
+            var dropped = crowns.Where(pin => !pin.IsPlayerMarker).ToArray();
+            DrawPair(dropped, DroppedCrownSize, (pin, x) => DrawPin(pin, x, DroppedCrownCenterY, DroppedCrownSize, upper: false, tier: 0));
+            DrawPair(markers, PlayerMarkerWidth, (pin, x) =>
+            {
+                Paint(_content, Atlas.Parchment, pin.PlayerIndex == 0 ? PlayerMarkerP1 : PlayerMarkerP2,
+                    x - PlayerMarkerWidth / 2f, PlayerMarkerTop, PlayerMarkerWidth, PlayerMarkerHeight);
+                _pins.Add(new VisualPin(pin, new Rect(x - PlayerMarkerWidth / 2f, PlayerMarkerTop, PlayerMarkerWidth, PlayerMarkerHeight)));
+            });
+
+            void DrawPair(IslandMapSnapshot.Landmark[] pair, float size, Action<IslandMapSnapshot.Landmark, float> draw)
+            {
+                if (pair.Length == 0) return;
+                float first = (float)Axis(pair[0].X);
+                float half = size / 2;
+                if (pair.Length == 1)
+                {
+                    draw(pair[0], Math.Clamp(first, half, _contentWidth - half));
+                    return;
+                }
+                float second = (float)Axis(pair[1].X);
+                float left = Math.Clamp(Math.Min(first, second), half, _contentWidth - half - size);
+                float right = Math.Clamp(Math.Max(first, second), left + size, _contentWidth - half);
+                if (Math.Abs(first - second) < size)
+                {
+                    left = Math.Clamp((first + second) / 2 - half, half, _contentWidth - half - size);
+                    right = left + size;
+                }
+                draw(pair[0], first <= second ? left : right);
+                draw(pair[1], first <= second ? right : left);
+            }
         }
 
         private void DrawTrack(IslandMapSnapshot.Landmark[] landmarks, Density density, bool upper)
@@ -647,10 +818,9 @@ internal static class PatchUI_IslandMap
             {
                 var pin = layout[i];
                 float x = (float)pin.CenterX, anchor = (float)pin.AxisX;
-                float distance = 30 + pin.Tier * 32;
-                float y = AxisY + (upper ? -distance : distance);
-                // Route each elbow in the gap before its badge. The dot marks the true world X.
-                float elbow = y + (upper ? 16 : -16);
+                float y = PinCenterY(pin.Tier, upper);
+                // Route each elbow in the gap before its pin. The dot marks the true world X.
+                float elbow = y + (upper ? 9 : -9);
                 float dx = Math.Abs(x - anchor);
                 if (dx > 1)
                     Paint(_content, Atlas.Parchment, White, Math.Min(x, anchor), elbow - 1, dx, 2).color
@@ -662,8 +832,8 @@ internal static class PatchUI_IslandMap
             for (int i = 0; i < layout.Length; i++)
             {
                 var pin = layout[i];
-                float distance = 30 + pin.Tier * 32;
-                DrawPin(landmarks[i], (float)pin.CenterX, AxisY + (upper ? -distance : distance), (float)density.PinSpacing);
+                DrawPin(landmarks[i], (float)pin.CenterX, PinCenterY(pin.Tier, upper),
+                    PinIconSize * (float)density.PinDisplayScale, upper, pin.Tier);
             }
         }
 
@@ -674,22 +844,43 @@ internal static class PatchUI_IslandMap
             return IslandMapLayoutPolicy.Place(positions, density, _contentWidth);
         }
 
-        private void DrawPin(IslandMapSnapshot.Landmark pin, float x, float y, float size)
+        private void DrawPin(IslandMapSnapshot.Landmark pin, float x, float y, float size, bool upper, int tier)
         {
-            float fraction = size / 24f, half = size / 2f;
-            Paint(_content, Atlas.Icons, Badge((int)pin.Badge), x - half, y - half, size, size);
-            Paint(_content, Atlas.Icons, Icon(pin.Icon), x - 8 * fraction, y - 8 * fraction, 16 * fraction, 16 * fraction);
+            float fraction = size / PinIconSize, half = size / 2f;
+            var parent = _content;
+            if (upper && tier == 1 && pin.Level > 0 && RomanTop(y, size, true) < ControlY + ControlSize)
+            {
+                parent = NewRect(_content, "IslandMapLevelPin");
+                Place(parent, x, y, size, size);
+                _upperLevelPins.Add(parent);
+            }
+            float px = parent == _content ? x : 0;
+            float py = parent == _content ? y : 0;
+            PaintPin(parent, pin, px - half, py - half, size);
+            if (pin.Level > 0)
+                Paint(parent, Atlas.Icons, Roman(pin.Level), px - 8 * fraction, (float)RomanTop(py, size, upper),
+                    16 * fraction, 12 * fraction);
             if (pin.Corner >= 0)
-                DrawCorner(pin.Corner, x + 4 * fraction, y - half, fraction);
+                DrawCorner(parent, pin.Corner, px + half - 8 * fraction, py - half, fraction);
             if ((pin.FarmFeatures & 1) != 0)
-                DrawCorner(2, x - half, y - half, fraction);
+                DrawCorner(parent, 2, px - half, py - half, fraction);
             if ((pin.FarmFeatures & 2) != 0)
-                DrawCorner(3, x - half, y + 4 * fraction, fraction);
+                DrawCorner(parent, 3, px - half, py + half - 8 * fraction, fraction);
             _pins.Add(new VisualPin(pin, new Rect(x - half, y - half, size, size)));
         }
 
-        private void DrawCorner(int corner, float x, float y, float scale)
-            => Paint(_content, Atlas.Icons, Corner(corner), x, y, 8 * scale, 8 * scale);
+        private static void PaintPin(Transform parent, IslandMapSnapshot.Landmark pin, float x, float y, float size)
+        {
+            var image = Paint(parent, Atlas.Icons, Icon(pin.Icon), x, y, size, size);
+            if (pin.NativeSprite != null)
+            {
+                image.sprite = pin.NativeSprite;
+                image.preserveAspect = true;
+            }
+        }
+
+        private static void DrawCorner(Transform parent, int corner, float x, float y, float scale)
+            => Paint(parent, Atlas.Icons, Corner(corner), x, y, 8 * scale, 8 * scale);
 
         internal void Resize(int width, int height, int scale)
         {
@@ -698,84 +889,126 @@ internal static class PatchUI_IslandMap
             _screenHeight = height;
             _scale = scale;
             _width = Math.Min(MapWidth, width / scale);
-            _visibleAxis = Math.Max(1, _width - SideInset * 2);
+            float previousAxis = _visibleAxis;
+            _visibleAxis = Math.Max(48, _width - SideInset * 2);
             _left = Mathf.Floor((width - _width * scale) / 2);
             _top = Mathf.Floor((height - MapHeight * scale) / 2f);
             _map.localScale = new Vector3(scale, scale, 1);
             Place(_map, _left, _top, _width, MapHeight);
             Place(_parchment.rectTransform, 0, 0, _width, MapHeight);
             Place(_viewport, SideInset, 0, _visibleAxis, MapHeight);
-            Place(_close.rectTransform, _width - 48, 18, 20, 20);
-            SetScroll(_scroll);
+            Place(_close.rectTransform, _width - CloseInset, ControlY, ControlSize, ControlSize);
+            Place(_modeToggle.rectTransform, _width - ModeInset, ControlY, ControlSize, ControlSize);
+            if (Snapshot == null) return;
+            if (Detailed && previousAxis != _visibleAxis) Build(Snapshot, Detailed);
+            else SetScroll(_scroll);
         }
 
+        private float MapX(float x) => (x - _left) / _scale;
+        private float MapY(float y) => (y - _top) / _scale;
+
         internal bool OverClose(float x, float y)
-            => Contains((x - _left) / _scale, (y - _top) / _scale, _width - 48, 18, 20, 20);
+            => Contains(MapX(x), MapY(y), _width - CloseInset, ControlY, ControlSize, ControlSize);
+
+        internal bool OverMode(float x, float y)
+            => Contains(MapX(x), MapY(y), _width - ModeInset, ControlY, ControlSize, ControlSize);
 
         internal bool OverViewport(float x, float y)
-            => Contains((x - _left) / _scale, (y - _top) / _scale, SideInset, 0, _visibleAxis, MapHeight);
+            => Contains(MapX(x), MapY(y), SideInset, 0, _visibleAxis, MapHeight);
 
-        internal void PaintClose(float x, float y)
-            => _close.sprite = GetSprite(Atlas.Parchment, CloseButton(OverClose(x, y)));
+        internal bool OverScrollbar(float x, float y)
+            => _contentWidth > _visibleAxis && Contains(MapX(x), MapY(y), SideInset, ScrollbarY, _visibleAxis, ScrollbarHeight);
+
+        internal void PaintControls(bool overClose, bool overMode, float x, float y)
+        {
+            _close.sprite = GetSprite(Atlas.Parchment, CloseButton(overClose));
+            _modeToggle.sprite = GetSprite(Atlas.Parchment, Detailed ? ModeButtonOverview(overMode) : ModeButtonDetail(overMode));
+            bool thumbHover = Contains(MapX(x), MapY(y), SideInset + _thumbLeft, ScrollbarY, _thumbWidth, ScrollbarHeight)
+                || _pressTarget == PressTarget.Scrollbar;
+            if (_contentWidth > _visibleAxis)
+                _scrollThumb.sprite = GetSprite(Atlas.Parchment, ScrollThumb(thumbHover));
+        }
 
         private void SetScroll(float value)
         {
             float maximum = Math.Max(0, _contentWidth - _visibleAxis);
-            _scroll = Mathf.Round(Math.Clamp(value, 0, maximum) * _scale) / _scale;
+            _scroll = Math.Min(maximum, Mathf.Round(Math.Clamp(value, 0, maximum) * _scale) / _scale);
             Place(_content, -_scroll, 0, _contentWidth, MapHeight);
             _scrollTrack.gameObject.SetActive(maximum > 0);
             _scrollThumb.gameObject.SetActive(maximum > 0);
+            foreach (var pin in _upperLevelPins)
+            {
+                float x = SideInset + pin.anchoredPosition.x - _scroll;
+                float half = pin.sizeDelta.x * 0.5f;
+                bool underControls = x + half > _width - ModeInset && x - half < _width - CloseInset + ControlSize;
+                // At the controls, shrink the pin about its center to clear their lower edge.
+                float scale = underControls
+                    ? Math.Min(1f, (PinCenterY(1, true) - ControlY - ControlSize) / (float)-RomanTop(0, pin.sizeDelta.x, true))
+                    : 1;
+                pin.localScale = new Vector3(scale, scale, 1);
+            }
             if (maximum <= 0) return;
-            float thumb = Math.Max(12, _visibleAxis * _visibleAxis / _contentWidth);
-            Place(_scrollTrack.rectTransform, SideInset, MapHeight - 15, _visibleAxis, 4);
-            Place(_scrollThumb.rectTransform, SideInset + (_visibleAxis - thumb) * _scroll / maximum, MapHeight - 14, thumb, 2);
+            _thumbWidth = (float)ScrollThumbWidth(_visibleAxis, _contentWidth);
+            _thumbLeft = (_visibleAxis - _thumbWidth) * _scroll / maximum;
+            Place(_scrollTrack.rectTransform, SideInset, ScrollbarY, _visibleAxis, ScrollbarHeight);
+            Place(_scrollThumb.rectTransform, SideInset + _thumbLeft, ScrollbarY, _thumbWidth, ScrollbarHeight);
         }
 
-        internal void BeginDrag(float x)
+        internal void BeginDrag(float x, PressTarget target)
         {
             _dragX = x;
             _dragOffset = _scroll;
-            _dragging = false;
+            _dragging = target == PressTarget.Scrollbar;
+            if (!_dragging) return;
+            float relative = MapX(x) - SideInset;
+            _dragOffset = relative - _thumbLeft;
+            if (_dragOffset >= 0 && _dragOffset <= _thumbWidth) return;
+            _dragOffset = _thumbWidth / 2;
+            SetScroll((float)ScrollFromThumb(relative - _dragOffset, _visibleAxis, _contentWidth));
         }
 
-        internal void Point(float screenX, float screenY, bool inside, bool held, float wheel)
+        internal void Point(float screenX, float screenY, bool inside, PressTarget drag, float wheel)
         {
-            if (wheel != 0) SetScroll(_scroll - wheel * 36);
-            if (held && _contentWidth > _visibleAxis)
+            if (wheel != 0 && drag != PressTarget.Scrollbar) SetScroll(_scroll - wheel * 36);
+            if (drag == PressTarget.Scrollbar)
+            {
+                float value = (float)ScrollFromThumb(MapX(screenX) - SideInset - _dragOffset, _visibleAxis, _contentWidth);
+                if (Math.Abs(value - _scroll) >= 0.5f / _scale) SetScroll(value);
+            }
+            else if (drag == PressTarget.Map && _contentWidth > _visibleAxis)
             {
                 float delta = (screenX - _dragX) / _scale;
                 _dragging |= Math.Abs(delta) >= 3;
-                if (_dragging) SetScroll(_dragOffset - delta);
+                if (_dragging)
+                {
+                    float value = Math.Clamp(_dragOffset - delta, 0, _contentWidth - _visibleAxis);
+                    if (Math.Abs(value - _scroll) >= 0.5f / _scale) SetScroll(value);
+                }
             }
             else _dragging = false;
 
             VisualPin target = null;
             if (inside && !_dragging)
             {
-                var position = new Vector2((screenX - _left) / _scale - SideInset + _scroll, (screenY - _top) / _scale);
+                var position = new Vector2(MapX(screenX) - SideInset + _scroll, MapY(screenY));
                 for (int i = _pins.Count - 1; i >= 0; i--)
-                    if (_pins[i].Rect.Contains(position))
-                    {
-                        target = _pins[i];
-                        break;
-                    }
+                {
+                    if (!_pins[i].Rect.Contains(position)) continue;
+                    target = _pins[i];
+                    if (!target.Landmark.IsPlayerMarker) break;
+                }
             }
 
             if (target != _hover)
             {
+                ClearTooltip();
                 _hover = target;
-                if (_tooltip != null)
-                {
-                    _tooltip.gameObject.SetActive(false);
-                    Object.Destroy(_tooltip.gameObject);
-                    _tooltip = null;
-                }
-                _ring.gameObject.SetActive(target != null);
+                _bracket.gameObject.SetActive(target != null);
                 if (target != null)
                 {
                     var rect = target.Rect;
-                    Place(_ring.rectTransform, rect.x, rect.y, rect.width, rect.height);
-                    BuildTooltip(target.Landmark);
+                    Place(_bracket.rectTransform, rect.x, rect.y, rect.width, rect.height);
+                    if (!target.Landmark.IsPlayerMarker) BuildTooltip(target.Landmark);
                 }
             }
             if (_tooltip == null) return;
@@ -786,11 +1019,20 @@ internal static class PatchUI_IslandMap
             Place(_tooltip, (float)x, (float)y, TooltipWidth, _tooltipHeight);
         }
 
+        private void ClearTooltip()
+        {
+            _hover = null;
+            if (_tooltip == null) return;
+            _tooltip.gameObject.SetActive(false);
+            Object.Destroy(_tooltip.gameObject);
+            _tooltip = null;
+        }
+
         private void BuildTooltip(IslandMapSnapshot.Landmark pin)
         {
             _tooltipHeight = pin.Progress >= 0 ? 44 : 32;
             _tooltip = Paint(_map, Atlas.Tooltip, Plaque, 0, 0, TooltipWidth, _tooltipHeight, Image.Type.Sliced).rectTransform;
-            Paint(_tooltip, Atlas.Icons, Icon(pin.Icon), 7, 8, 16, 16);
+            PaintPin(_tooltip, pin, 7, 8, 16);
             float x = 26;
             if (pin.First is { } first) DrawReading(first, ref x);
             if (pin.Second is { } second)

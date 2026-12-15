@@ -17,7 +17,7 @@ internal enum IslandMapIcon
     StatueWorker, StatueFarmer, StatueKnight, StatueSpecial, UnlockRuler, DogCage, HephaestusForge, Reserve63,
     MiniPerson, MiniWheat, MiniCoin, MiniGem, MiniCrack, MiniHammer, MiniToolBox, MiniOx,
     MiniPasture, MiniEastWind, MiniCheck, MiniLock, MiniShield, MiniArrow, MiniTowerRoof, MiniPortalEye,
-    ShopArtisan, ShopJavelin, OilFireTower
+    ShopArtisan, ShopJavelin, OilFireTower, WallBronze, WallSilver, Farmland
 }
 
 internal static class IslandMapAtlasContract
@@ -51,7 +51,7 @@ internal static class IslandMapAtlasContract
     internal static (int Width, int Height) Size(Atlas atlas) => atlas switch
     {
         Atlas.Parchment => (512, 352),
-        Atlas.Icons => (256, 160),
+        Atlas.Icons => (512, 288),
         _ => (128, 64)
     };
 
@@ -61,6 +61,13 @@ internal static class IslandMapAtlasContract
     internal static readonly Cell Stem = new(384, 0, 8, 16, 0, 2, 0, 2);
     internal static readonly Cell Junction = new(392, 0, 8, 8);
     internal static readonly Cell White = new(400, 0, 8, 8);
+    internal static readonly Cell ClearedGround = new(256, 24, 64, 16);
+    internal static readonly Cell ScrollTrack = new(256, 48, 48, 10, 6, 3, 6, 3);
+    internal static readonly Cell PlayerMarkerP1 = new(384, 24, 20, 28);
+    internal static readonly Cell PlayerMarkerP2 = new(408, 24, 20, 28);
+    internal static readonly Cell SparseTrees = new(256, 64, 96, 32);
+    internal static readonly Cell SparseEdgeTree = new(280, 64, 12, 32);
+    internal static readonly Cell HoverBracket = new(0, 0, 32, 32);
     internal static readonly Cell Plaque = new(0, 0, 48, 32, 8, 8, 8, 8);
     internal static readonly Cell ProgressTrack = new(48, 0, 16, 6);
     internal static readonly Cell ProgressFill = new(64, 0, 16, 6);
@@ -68,10 +75,14 @@ internal static class IslandMapAtlasContract
 
     internal static Cell MenuButton(bool hover) => new(hover ? 160 : 128, 0, 32, 32);
     internal static Cell CloseButton(bool hover) => new(hover ? 224 : 192, 0, 20, 20);
+    internal static Cell ModeButtonOverview(bool hover) => new(hover ? 216 : 192, 24, 20, 20);
+    internal static Cell ModeButtonDetail(bool hover) => new(hover ? 216 : 192, 48, 20, 20);
+    internal static Cell ScrollThumb(bool hover) => new(hover ? 344 : 312, 48, 24, 10, 5, 3, 5, 3);
     internal static Cell Strip(int index) => new(0, 104 + index * 40, 480, 36);
-    internal static Cell Badge(int index) => new(index * 24, 0, 24, 24);
-    internal static Cell Icon(IslandMapIcon icon) => new((int)icon % 16 * 16, 24 + (int)icon / 16 * 16, 16, 16);
-    internal static Cell Corner(int index) => new(index % 32 * 8, 128 + index / 32 * 8, 8, 8);
+    internal static Cell ForestCanopy(int index) => new(0, 104 + index * 40, 144, 36);
+    internal static Cell Roman(int level) => new(32 + (level - 1) * 16, 0, 16, 12);
+    internal static Cell Corner(int index) => new(32 + index * 8, 16, 8, 8);
+    internal static Cell Icon(IslandMapIcon icon) => new((int)icon % 16 * 32, 32 + (int)icon / 16 * 32, 32, 32);
     internal static Cell Dot(int index) => new(48 + index * 8, 16, 8, 8);
     internal static Cell Digit(int index) => new(index * 8, 32, 8, 8);
 
@@ -90,6 +101,17 @@ internal static class IslandMapAtlasContract
                 yield return MenuButton(true);
                 yield return CloseButton(false);
                 yield return CloseButton(true);
+                yield return ModeButtonOverview(false);
+                yield return ModeButtonOverview(true);
+                yield return ModeButtonDetail(false);
+                yield return ModeButtonDetail(true);
+                yield return ClearedGround;
+                yield return ScrollTrack;
+                yield return ScrollThumb(false);
+                yield return ScrollThumb(true);
+                yield return PlayerMarkerP1;
+                yield return PlayerMarkerP2;
+                yield return SparseTrees;
                 yield return Road;
                 yield return Territory;
                 yield return Stem;
@@ -98,8 +120,9 @@ internal static class IslandMapAtlasContract
                 for (int i = 0; i < 6; i++) yield return Strip(i);
                 break;
             case Atlas.Icons:
-                for (int i = 0; i < 10; i++) yield return Badge(i);
-                for (int i = 0; i <= (int)IslandMapIcon.OilFireTower; i++)
+                yield return HoverBracket;
+                for (int i = 1; i <= 6; i++) yield return Roman(i);
+                for (int i = 0; i <= (int)IslandMapIcon.Farmland; i++)
                     if (i != (int)IslandMapIcon.Reserve63) yield return Icon((IslandMapIcon)i);
                 for (int i = 0; i < 18; i++) yield return Corner(i);
                 break;
@@ -165,6 +188,46 @@ internal static class IslandMapAtlasContract
             }
         }
 
+        foreach (bool hover in new[] { false, true })
+        {
+            p.SetCell(ModeButtonOverview(hover));
+            p.Rect(1, 1, 18, 18, Ink);
+            p.Rect(3, 6, 14, 8, hover ? Gold : Paper);
+            p.SetCell(ModeButtonDetail(hover));
+            p.Rect(1, 1, 18, 18, Ink);
+            p.Rect(4, 4, 10, 10, hover ? Gold : Paper);
+            p.Rect(12, 12, 4, 4, hover ? Gold : Paper);
+
+            p.SetCell(ScrollThumb(hover));
+            p.Rect(0, 0, 24, 10, Ink);
+            p.Rect(2, 2, 20, 6, hover ? Gold : 0xb48656);
+        }
+
+        p.SetCell(ScrollTrack);
+        p.Rect(0, 0, 48, 10, Ink);
+        p.Rect(2, 2, 44, 6, DarkWood);
+        p.SetCell(ClearedGround);
+        p.Rect(0, 4, 64, 8, 0xb88d57);
+        p.Rect(0, 6, 64, 4, 0x916743);
+
+        foreach (var marker in new[] { PlayerMarkerP1, PlayerMarkerP2 })
+        {
+            p.SetCell(marker);
+            uint color = marker.X == PlayerMarkerP1.X ? Gold : 0xcad3da;
+            p.Rect(2, 2, 16, 17, Ink);
+            DrawShape(p, 8, color, 2, 3);
+            for (int row = 0; row < 9; row++)
+                p.Rect(5 + row / 2, 19 + row, 10 - 2 * (row / 2), 1, color);
+        }
+
+        p.SetCell(SparseTrees);
+        for (int x = 0; x < 96; x += 24)
+        {
+            p.Rect(x + 11, 13, 2, 19, 0xab9971);
+            p.Rect(x + 6, 14, 12, 5, 0xab9971);
+            p.Rect(x + 3, 19, 18, 7, 0xab9971);
+        }
+
         p.SetCell(Road);
         p.Rect(0, 4, 64, 8, 0xb88d57);
         p.Rect(0, 6, 64, 4, 0x916743);
@@ -198,7 +261,7 @@ internal static class IslandMapAtlasContract
         }
     }
 
-    // Seven-pixel silhouettes are doubled for the 16px grid. The variants share
+    // Seven-pixel silhouettes are scaled into the icon grid. The variants share
     // silhouettes where their underlying object is the same and differ in color.
     private static readonly string[] Shapes =
     {
@@ -244,31 +307,38 @@ internal static class IslandMapAtlasContract
         19,9,21,1,16,17,16,16,16,16,18,18,18,4,14,9,
         9,19,19,20,9,9,9,21,21,21,21,21,8,24,13,0,
         14,29,30,22,31,7,19,23,24,25,26,27,15,32,4,28,
-        13,12,4
+        13,12,4,2,2,29
     };
 
     private static void DrawIcons(Pixels p)
     {
-        uint[] rims = { 0xb48656, 0xaaaba7, 0xc69b51, 0xbf7847, 0xa69568,
-            0xab79b6, 0x7aa8bb, 0x96938b, 0xffda78, 0xc7644b };
-        for (int i = 0; i < rims.Length; i++)
+        p.SetCell(HoverBracket);
+        foreach (int edge in new[] { 1, 29 })
         {
-            p.SetCell(Badge(i));
-            // The hover badge is only a ring.
-            if (i == 8)
+            p.Rect(1, edge, 7, 2, Gold);
+            p.Rect(24, edge, 7, 2, Gold);
+            p.Rect(edge, 1, 2, 7, Gold);
+            p.Rect(edge, 24, 2, 7, Gold);
+        }
+
+        string[] numerals = { "I", "II", "III", "IV", "V", "VI" };
+        for (int i = 0; i < numerals.Length; i++)
+        {
+            p.SetCell(Roman(i + 1));
+            string numeral = numerals[i];
+            int x = (16 - numeral.Length * 4) / 2;
+            foreach (char glyph in numeral)
             {
-                p.Rect(4, 0, 16, 2, rims[i]);
-                p.Rect(4, 22, 16, 2, rims[i]);
-                p.Rect(0, 4, 2, 16, rims[i]);
-                p.Rect(22, 4, 2, 16, rims[i]);
-                continue;
+                if (glyph == 'I')
+                    p.Rect(x + 1, 2, 2, 8, Gold);
+                else
+                {
+                    p.Rect(x, 2, 1, 6, Gold);
+                    p.Rect(x + 3, 2, 1, 6, Gold);
+                    p.Rect(x + 1, 8, 2, 2, Gold);
+                }
+                x += 4;
             }
-            p.Rect(2, 2, 20, 20, Ink);
-            p.Rect(0, 5, 24, 14, Ink);
-            p.Rect(5, 0, 14, 24, Ink);
-            p.Rect(2, 4, 20, 16, rims[i]);
-            p.Rect(5, 2, 14, 20, rims[i]);
-            p.Rect(4, 5, 16, 14, 0x614738);
         }
 
         uint[] colors = { Gold, 0xe8cca1, 0xa8acaf, 0xc38463, 0x83bcca, 0xa6ac73, 0xc496b3 };
@@ -281,7 +351,16 @@ internal static class IslandMapAtlasContract
             if (i == (int)IslandMapIcon.CrownP2) color = 0xcad3da;
             if (i == (int)IslandMapIcon.PortalPurple) color = 0xbf85c7;
             if (i == (int)IslandMapIcon.PortalTeleporter) color = 0x7cbacc;
-            DrawShape(p, IconShapes[i], color, 2, 1);
+            color = (IslandMapIcon)i switch
+            {
+                IslandMapIcon.WallWood => 0xb4814d,
+                IslandMapIcon.WallBronze => 0xc38463,
+                IslandMapIcon.WallStone => 0x96938b,
+                IslandMapIcon.WallSilver => 0xcad3da,
+                IslandMapIcon.WallIron => 0x666971,
+                _ => color
+            };
+            DrawShape(p, IconShapes[i], color, 4, 2);
             // Add a miniature secondary silhouette to named upgrade and shop variants.
             int detail = (IslandMapIcon)i switch
             {
@@ -298,7 +377,7 @@ internal static class IslandMapAtlasContract
                 IslandMapIcon.ChestCoin => 30,
                 _ => -1
             };
-            if (detail >= 0) DrawShape(p, detail, Paper, 1, 8);
+            if (detail >= 0) DrawShape(p, detail, Paper, 2, 16);
         }
 
         int[] corners = { 7, 31, 23, 24, 30, 30, 30 };

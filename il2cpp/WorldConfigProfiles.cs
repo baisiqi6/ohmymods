@@ -727,7 +727,8 @@ internal static partial class WorldConfigProfiles
         => entry == ModConfig.WallSpotDiagnostics || entry == ModConfig.TowerLadderCleanup
             || entry == ModConfig.Physics2DMultithreadingEnabled || entry == ModConfig.FrameWatchDetailedProbe
             || entry == ModConfig.NonNorseWorkerSpeedEnabled || entry == ModConfig.NorsePeasantSpeedEnabled
-            || entry == ModConfig.BottomlessPurseEnabled;
+            || entry == ModConfig.BottomlessPurseEnabled
+            || entry == ModConfig.IslandMapDetailedView;
 
     private static void OnGlobalSettingChanged(object sender, SettingChangedEventArgs e)
     {

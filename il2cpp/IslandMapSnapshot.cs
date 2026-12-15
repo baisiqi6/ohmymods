@@ -12,7 +12,6 @@ namespace KingdomEnhancedMod;
 internal sealed class IslandMapSnapshot
 {
     internal enum Track { Kingdom, Wild, Crown }
-    internal enum Badge { Friendly, Defense, Economy, Building, Neutral, Danger, Teleporter, Empty, Hover, Special }
     internal enum ReadingStyle { Symbol, Number, Slots, Damage }
 
     internal readonly struct Reading
@@ -35,8 +34,10 @@ internal sealed class IslandMapSnapshot
         internal float X;
         internal IslandMapIcon Icon;
         internal Track Track;
-        internal Badge Badge;
-        internal int Corner = -1, FarmFeatures;
+        internal bool DetailedOnly, IsPlayerMarker;
+        internal int Level;
+        internal Sprite NativeSprite;
+        internal int PlayerIndex, Corner = -1, FarmFeatures;
         internal Reading? First, Second;
         internal float Progress = -1f;
     }
@@ -47,9 +48,12 @@ internal sealed class IslandMapSnapshot
     internal readonly IntPtr IslandIdentity;
     internal readonly float Minimum, Campfire, Maximum, SafeLeft, SafeRight;
     internal readonly List<Landmark> Landmarks;
+    internal readonly List<(double Start, double End)> Forests;
+    internal readonly float LocalPlayerX;
 
     private IslandMapSnapshot(World world, Transform layer, int land, int biome, IntPtr islandIdentity,
-        float minimum, float campfire, float maximum, float safeLeft, float safeRight, List<Landmark> landmarks)
+        float minimum, float campfire, float maximum, float safeLeft, float safeRight, List<Landmark> landmarks,
+        List<(double Start, double End)> forests, float localPlayerX)
     {
         World = world;
         Layer = layer;
@@ -62,9 +66,11 @@ internal sealed class IslandMapSnapshot
         SafeLeft = safeLeft;
         SafeRight = safeRight;
         Landmarks = landmarks;
+        Forests = forests;
+        LocalPlayerX = localPlayerX;
     }
 
-    internal static IslandMapSnapshot Capture(Managers managers)
+    internal static IslandMapSnapshot Capture(Managers managers, bool detailed)
     {
         var world = managers.world;
         var kingdom = managers.kingdom;
@@ -77,6 +83,15 @@ internal sealed class IslandMapSnapshot
             return null;
 
         var pins = new List<Landmark>();
+        var forests = new List<(double Start, double End)>();
+        if (detailed && world.forests is { } liveForests)
+            foreach (var forest in liveForests)
+                if (forest != null && forest.isActiveAndEnabled)
+                {
+                    var region = forest.GetRegion();
+                    forests.Add((region.xMin, region.xMax));
+                }
+        var nativeIcons = new NativeIcons(managers.game.currentLand);
         var objects = new Dictionary<int, Landmark>();
         var farms = new List<Landmark>();
         var farmFeatures = new List<(float X, int Flag)>();
@@ -86,15 +101,19 @@ internal sealed class IslandMapSnapshot
 
         // Installation and Mono builds share the same active-layer source. Record
         // each scene object once even if it also appears in a native registry.
-        Landmark Add(GameObject obj, IslandMapIcon icon, Track track, Badge badge, Reading? first = null,
-            int corner = -1, Reading? second = null)
+        Landmark Add(GameObject obj, IslandMapIcon icon, Track track, Reading? first = null,
+            int corner = -1, Reading? second = null, int level = 0, bool detailedOnly = false)
         {
             if (obj == null || !obj.activeInHierarchy) return null;
             int id = obj.GetInstanceID();
             if (objects.ContainsKey(id)) return null;
             float x = obj.transform.position.x;
             if (!float.IsFinite(x)) return null;
-            var pin = new Landmark { X = x, Icon = icon, Track = track, Badge = badge, First = first, Second = second, Corner = corner };
+            var pin = new Landmark
+            {
+                X = x, Icon = icon, Track = track, First = first, Second = second, Corner = corner,
+                Level = level, DetailedOnly = detailedOnly
+            };
             objects.Add(id, pin);
             pins.Add(pin);
             return pin;
@@ -102,19 +121,34 @@ internal sealed class IslandMapSnapshot
 
         var castle = kingdom.castle;
         if (castle != null && kingdom.castleBuilt)
-            Add(castle.gameObject, IslandMapIcon.Castle, Track.Kingdom, Badge.Friendly, Number(MiniTowerRoof, (int)castle.level + 1));
+            Add(castle.gameObject, IslandMapIcon.Castle, Track.Kingdom, Number(MiniTowerRoof, (int)castle.level + 1),
+                level: Math.Min((int)castle.level + 1, 6));
         else
-            pins.Add(new Landmark { X = campfire, Icon = IslandMapIcon.Campfire, Track = Track.Kingdom, Badge = Badge.Friendly });
+            pins.Add(new Landmark { X = campfire, Icon = IslandMapIcon.Campfire, Track = Track.Kingdom });
 
-        AddCrown(kingdom.GetPlayer(0), kingdom.droppedP1Crown, CrownP1);
-        AddCrown(kingdom.GetPlayer(1), kingdom.droppedP2Crown, CrownP2);
+        float localPlayerX = campfire;
+        bool hasLocalPlayer = false;
+        AddCrown(kingdom.GetPlayer(0), kingdom.droppedP1Crown, CrownP1, 0);
+        AddCrown(Managers.IsP2Active ? kingdom.GetPlayer(1) : null, kingdom.droppedP2Crown, CrownP2, 1);
 
-        void AddCrown(Player player, Crown dropped, IslandMapIcon icon)
+        void AddCrown(Player player, Crown dropped, IslandMapIcon icon, int playerIndex)
         {
-            if (player != null && player.hasCrown)
-                Add(player.gameObject, icon, Track.Crown, Badge.Friendly);
-            else if (dropped != null)
-                Add(dropped.gameObject, icon, Track.Crown, Badge.Neutral, new Reading(MiniCrack), 5);
+            if (player != null && player.isActiveAndEnabled)
+            {
+                var marker = Add(player.gameObject, icon, Track.Crown);
+                if (marker != null)
+                {
+                    marker.IsPlayerMarker = true;
+                    marker.PlayerIndex = playerIndex;
+                    if (!hasLocalPlayer && player.hasLocalAuthority)
+                    {
+                        hasLocalPlayer = true;
+                        localPlayerX = marker.X;
+                    }
+                }
+            }
+            if (dropped != null && (player == null || !player.hasCrown))
+                Add(dropped.gameObject, icon, Track.Crown, new Reading(MiniCrack), 5);
         }
 
         if (kingdom.Walls is { } walls)
@@ -126,10 +160,14 @@ internal sealed class IslandMapSnapshot
                 int total = health != null ? Math.Max(hp, wall.GetTotalMaxHitPoints()) : 0;
                 bool building = wall._workableBuilding != null && wall._workableBuilding.UnderConstruction;
                 bool damaged = !building && total > hp;
-                IslandMapIcon icon = (int)wall.wallEraLevel switch { 3 => WallIron, 2 => WallStone, _ => WallWood };
-                var pin = Add(wall.gameObject, wall.isHornUpgrade ? HornUpgrade : icon, Track.Kingdom, Badge.Defense,
-                    Number(MiniShield, wall.level), damaged ? 1 : -1,
-                    !building && total > 0 ? new Reading(MiniCrack, ReadingStyle.Damage, hp, total) : null);
+                int level = Math.Clamp(wall.level, 1, 5);
+                IslandMapIcon icon = level switch
+                {
+                    2 => WallBronze, 3 => WallStone, 4 => WallSilver, 5 => WallIron, _ => WallWood
+                };
+                var pin = Add(wall.gameObject, icon, Track.Kingdom, Number(wall.isHornUpgrade ? HornUpgrade : MiniShield, level),
+                    damaged ? 1 : -1, !building && total > 0 ? new Reading(MiniCrack, ReadingStyle.Damage, hp, total) : null,
+                    level, detailedOnly: true);
                 if (pin == null || !wall.isIntact) continue;
                 safeLeft = Math.Min(safeLeft, pin.X);
                 safeRight = Math.Max(safeRight, pin.X);
@@ -138,7 +176,7 @@ internal sealed class IslandMapSnapshot
         if (kingdom.Towers is { } towers)
             foreach (var tower in CopyRoster(towers))
                 if (tower != null)
-                    Add(tower.gameObject, TowerIcon(tower.gameObject), Track.Kingdom, Badge.Defense, Number(MiniTowerRoof, tower.level));
+                    AddTower(tower.gameObject, tower.level);
 
         AddTowers<FireTower>();
         AddTowers<OilFireArcherTower>();
@@ -152,8 +190,15 @@ internal sealed class IslandMapSnapshot
             {
                 var obj = tower.gameObject;
                 if (!objects.ContainsKey(obj.GetInstanceID()))
-                    Add(obj, TowerIcon(obj), Track.Kingdom, Badge.Defense);
+                    AddTower(obj, obj.GetComponent<Tower>()?.level ?? 6);
             }
+        }
+
+        void AddTower(GameObject tower, int level)
+        {
+            if (level <= 0) return;
+            int tier = Math.Clamp(level, 1, 6);
+            Add(tower, TowerIcon(tower), Track.Kingdom, Number(MiniTowerRoof, tier), level: tier, detailedOnly: true);
         }
 
         if (kingdom.BeggarCamps is { } camps)
@@ -164,7 +209,7 @@ internal sealed class IslandMapSnapshot
                 if (camp._beggars is { } beggars)
                     foreach (var beggar in beggars)
                         if (beggar != null && beggar.gameObject.activeInHierarchy) count++;
-                Add(camp.gameObject, IslandMapIcon.BeggarCamp, Track.Wild, Badge.Neutral, Number(MiniPerson, count), 8 + Math.Min(9, count));
+                Add(camp.gameObject, IslandMapIcon.BeggarCamp, Track.Wild, Number(MiniPerson, count), 8 + Math.Min(9, count));
             }
 
         foreach (var farmer in layer.GetComponentsInChildren<Farmer>(false))
@@ -179,20 +224,32 @@ internal sealed class IslandMapSnapshot
         foreach (var farm in layer.GetComponentsInChildren<Farmhouse>(false))
         {
             farmerCounts.TryGetValue(farm.GetInstanceID(), out int count);
-            var pin = Add(farm.gameObject, IslandMapIcon.Farmhouse, Track.Kingdom, Badge.Economy, Number(MiniPerson, count),
-                second: Number(MiniWheat, farm.farmlands?.Count ?? 0));
+            var pin = Add(farm.gameObject, IslandMapIcon.Farmhouse, Track.Wild, Number(MiniPerson, count),
+                second: Number(MiniWheat, farm.farmlands?.Count ?? 0), level: Math.Clamp(farm.level, 1, 2));
             if (pin != null) farms.Add(pin);
         }
 
+        if (detailed)
+            foreach (var plot in layer.GetComponentsInChildren<Farmland>(false))
+                Add(plot.gameObject, IslandMapIcon.Farmland, Track.Wild, detailedOnly: true);
+
+        var campaign = CampaignSaveData.current;
         foreach (var cabin in layer.GetComponentsInChildren<Cabin>(false))
         {
             string name = cabin.gameObject.name;
             int type = (int)cabin.hermitType;
             bool demolisher = (type == 7 && type < (int)Hermit.HermitType.Total)
                 || name.StartsWith("KEM_EgyptDemolisherCabin", StringComparison.Ordinal);
-            var icon = name.StartsWith("KEM_NorseBerserkerCabin", StringComparison.Ordinal) ? HermitBerserker
-                : demolisher ? HermitDemolisher : HermitNative;
-            Add(cabin.gameObject, icon, Track.Wild, Badge.Neutral, new Reading(MiniPerson));
+            bool berserker = name.StartsWith("KEM_NorseBerserkerCabin", StringComparison.Ordinal);
+            var icon = berserker ? HermitBerserker : demolisher ? HermitDemolisher : HermitNative;
+            var pin = Add(cabin.gameObject, icon, Track.Wild, new Reading(MiniPerson));
+            if (pin != null && !berserker && !demolisher)
+            {
+                bool unlocked = NetworkBigBoss.HasWorldAuth
+                    ? campaign != null && (int)campaign.GetHermitStatus(cabin.hermitType).position is not (0 or 1)
+                    : !cabin.clientsideCanPay;
+                pin.NativeSprite = nativeIcons.Resolve(UIMapIcon.MapIconType.Hermit, type, unlocked ? 0 : 1);
+            }
         }
 
         // Mod-owned GameObjects have precedence over any native payable on the same root.
@@ -203,43 +260,56 @@ internal sealed class IslandMapSnapshot
             if (name.EndsWith("(Clone)", StringComparison.Ordinal)) name = name.Substring(0, name.Length - 7);
             switch (name)
             {
-                case "KEM_HeroShop": Add(obj, ShopHero, Track.Kingdom, Badge.Special); break;
+                case "KEM_HeroShop": Add(obj, ShopHero, Track.Kingdom); break;
                 case "KEM_MusketeerShop":
-                    Add(obj, ShopMusketeer, Track.Kingdom, Badge.Special,
+                    Add(obj, ShopMusketeer, Track.Kingdom,
                         new Reading(MiniToolBox, ReadingStyle.Slots, ReadMusketeerStock(), MusketeerShopRules.RackCapacity));
                     break;
-                case "KEM_HeavyShieldShop": Add(obj, ShopHeavyShield, Track.Kingdom, Badge.Special); break;
-                case "KEM_CoinCourierShop": Add(obj, ShopCoinCourier, Track.Kingdom, Badge.Economy); break;
-                case "KEM_FarmMailbox": Add(obj, FarmMailbox, Track.Kingdom, Badge.Economy); break;
+                case "KEM_HeavyShieldShop": Add(obj, ShopHeavyShield, Track.Kingdom); break;
+                case "KEM_CoinCourierShop": Add(obj, ShopCoinCourier, Track.Kingdom); break;
+                case "KEM_FarmMailbox": Add(obj, FarmMailbox, Track.Kingdom); break;
                 case "KEM_ZhugeCottage":
-                    Add(obj, ZhugeCottage, Track.Wild, Badge.Special, new Reading(MiniPerson, ReadingStyle.Slots, ZhugeRuntime.MapVisitCount, 3));
+                    Add(obj, ZhugeCottage, Track.Wild, new Reading(MiniPerson, ReadingStyle.Slots, ZhugeRuntime.MapVisitCount, 3));
                     break;
                 case "KEM_ZhugeAltar":
                 {
                     bool eastWind = ZhugeEastWindRuntime.EastWindActive;
-                    Add(obj, ZhugeAltar, Track.Kingdom, Badge.Special,
+                    Add(obj, ZhugeAltar, Track.Kingdom,
                         new Reading(MiniEastWind), eastWind ? 4 : -1, new Reading(eastWind ? MiniCheck : MiniLock));
                     break;
                 }
                 case "KEM_ZhugeMuNiu":
-                    Add(obj, IslandMapIcon.Farmhouse, Track.Kingdom, Badge.Economy, new Reading(MiniOx), 2);
+                    Add(obj, IslandMapIcon.Farmhouse, Track.Kingdom, new Reading(MiniOx), 2);
                     farmFeatures.Add((node.position.x, 1));
                     break;
                 case "KEM_FarmPasture":
-                    Add(obj, IslandMapIcon.Farmhouse, Track.Kingdom, Badge.Economy, new Reading(MiniPasture), 3);
+                    Add(obj, IslandMapIcon.Farmhouse, Track.Kingdom, new Reading(MiniPasture), 3);
                     farmFeatures.Add((node.position.x, 2));
                     break;
                 case "KEM_PalaceVisibleEntry":
                 case "PalaceVisibleEntry":
-                    Add(obj, PalaceEntrance, Track.Kingdom, Badge.Special);
+                    Add(obj, PalaceEntrance, Track.Kingdom);
                     break;
                 default:
                     string tag = name is "Quarry" or "IronMine" or "WallWreck" ? name : obj.tag;
                     switch (tag)
                     {
-                        case "Quarry": Add(obj, Quarry, Track.Wild, Badge.Neutral); break;
-                        case "IronMine": Add(obj, IronMine, Track.Wild, Badge.Neutral); break;
-                        case "WallWreck": Add(obj, WallWreck, Track.Kingdom, Badge.Empty, new Reading(MiniCrack), 1); break;
+                        case "Quarry":
+                        case "IronMine":
+                        {
+                            bool quarry = tag == "Quarry";
+                            var site = Add(obj, quarry ? Quarry : IronMine, Track.Wild);
+                            if (site != null)
+                            {
+                                var tech = campaign != null ? campaign.furthestUnlockedTech : TechnologyAge.None;
+                                bool unlocked = quarry ? tech >= TechnologyAge.Stone : tech >= TechnologyAge.Iron;
+                                site.NativeSprite = nativeIcons.Resolve(
+                                    quarry ? UIMapIcon.MapIconType.Quarry : UIMapIcon.MapIconType.Mine,
+                                    variant: unlocked ? 0 : 1, matchSelection: false);
+                            }
+                            break;
+                        }
+                        case "WallWreck": Add(obj, WallWreck, Track.Kingdom, new Reading(MiniCrack), 1, detailedOnly: true); break;
                     }
                     break;
             }
@@ -265,20 +335,20 @@ internal sealed class IslandMapSnapshot
             var shopTag = shop.GetComponent<ShopTag>();
             int type = shopTag != null ? (int)shopTag.type : -1;
             var icon = ShopIcon(type < (int)PayableShop.ShopType.Total ? type : -1, shop.gameObject.tag);
-            Add(shop.gameObject, icon, Track.Kingdom, Badge.Economy,
+            Add(shop.gameObject, icon, Track.Kingdom,
                 new Reading(MiniToolBox, ReadingStyle.Slots, ReadShopStock(shop), Math.Max(shop.maxItems, 0)));
         }
         foreach (var forge in layer.GetComponentsInChildren<HephaestusForge>(false))
-            Add(forge.gameObject, IslandMapIcon.HephaestusForge, Track.Kingdom, Badge.Special);
+            Add(forge.gameObject, IslandMapIcon.HephaestusForge, Track.Kingdom);
         foreach (var chest in layer.GetComponentsInChildren<Chest>(false))
         {
             bool gems = (int)chest.currencyType == 1;
             bool opened = chest._wasTriggered || chest.currencyAmount <= 0;
-            Add(chest.gameObject, gems ? ChestGem : ChestCoin, Track.Wild, opened ? Badge.Empty : Badge.Neutral,
+            Add(chest.gameObject, gems ? ChestGem : ChestCoin, Track.Wild,
                 opened ? new Reading(MiniCheck) : Number(gems ? MiniGem : MiniCoin, chest.currencyAmount), opened ? 7 : -1);
         }
         foreach (var chest in layer.GetComponentsInChildren<PayableGemChest>(false))
-            Add(chest.gameObject, ChestGem, Track.Kingdom, Badge.Friendly, Number(MiniGem, chest.gemsStored));
+            Add(chest.gameObject, ChestGem, Track.Kingdom, Number(MiniGem, chest.gemsStored));
         foreach (var statue in layer.GetComponentsInChildren<Statue>(false))
         {
             IslandMapIcon icon = (int)statue.deity switch
@@ -286,18 +356,30 @@ internal sealed class IslandMapSnapshot
                 0 => StatueArcher, 1 => StatueWorker, 2 => StatueKnight, 3 => StatueFarmer, _ => StatueSpecial
             };
             bool active = (int)statue.deityStatus == 2;
-            Add(statue.gameObject, icon, Track.Wild, Badge.Neutral, new Reading(active ? MiniCheck : MiniLock), active ? 4 : 7);
+            var pin = Add(statue.gameObject, icon, Track.Wild, new Reading(active ? MiniCheck : MiniLock), active ? 4 : 7);
+            if (pin != null)
+                pin.NativeSprite = nativeIcons.Resolve(UIMapIcon.MapIconType.Statue, (int)statue.deity, active ? 0 : 1);
         }
         foreach (var unlock in layer.GetComponentsInChildren<UnlockNewRulerStatue>(false))
         {
-            bool locked = (int)unlock.status < 2;
-            Add(unlock.gameObject, UnlockRuler, Track.Wild, Badge.Special, new Reading(locked ? MiniLock : MiniCheck));
+            int ruler = (int)unlock.rulerToUnlock;
+            var lockState = NetworkBigBoss.HasWorldAuth
+                ? (campaign != null && ruler is > 0 and < 32
+                    ? campaign.GetRulerStatus(unlock.rulerToUnlock).lockState
+                    : Player.LockState.Locked)
+                : (campaign != null && campaign.currentReign.rulerStatuses is { } statuses && ruler >= 0 && ruler < statuses.Length
+                    ? statuses[ruler].lockState
+                    : Player.LockState.Locked);
+            bool unlocked = (int)unlock.status == 3 || lockState == Player.LockState.Unlocked;
+            var pin = Add(unlock.gameObject, UnlockRuler, Track.Wild, new Reading(unlocked ? MiniCheck : MiniLock));
+            if (pin != null)
+                pin.NativeSprite = nativeIcons.Resolve(UIMapIcon.MapIconType.Ruler, ruler, unlocked ? 0 : 1);
         }
 
         foreach (var teleporter in layer.GetComponentsInChildren<PayableTeleporter>(false))
         {
             bool active = teleporter.gotRift || teleporter.linkedTo != null;
-            Add(teleporter.gameObject, PortalTeleporter, Track.Wild, active ? Badge.Teleporter : Badge.Neutral,
+            Add(teleporter.gameObject, PortalTeleporter, Track.Wild,
                 new Reading(active ? MiniCheck : MiniLock), active ? 6 : -1);
         }
         if (kingdom.AllPortals is { } portals)
@@ -305,37 +387,57 @@ internal sealed class IslandMapSnapshot
             {
                 if (portal == null) continue;
                 int state = (int)portal.state;
-                bool ruins = state is 2 or 3 or 5;
+                bool cliff = (int)portal.type == 1;
+                bool destroyed = state == 5;
+                bool ruins = cliff ? state is 2 or 3 : state is 2 or 3 or 5;
                 var icon = (int)portal.type switch
                 {
-                    1 => state is 4 or 5 ? PortalSealed : PortalCliff,
+                    1 => destroyed ? PortalSealed : PortalCliff,
                     2 => ruins ? PortalRuins : PortalDock,
                     _ => ruins ? PortalRuins : PortalPurple
                 };
-                Add(portal.gameObject, icon, Track.Wild, state == 3 ? Badge.Building : ruins || state == 4 ? Badge.Empty : Badge.Danger,
-                    new Reading(ruins ? MiniCrack : state == 4 ? MiniCheck : MiniPortalEye), state == 3 ? 0 : ruins ? 7 : 5);
+                var reading = cliff && destroyed ? MiniCheck : ruins ? MiniCrack : MiniPortalEye;
+                int corner = state == 3 ? 0 : cliff && destroyed ? 4 : ruins ? 7 : 5;
+                var pin = Add(portal.gameObject, icon, Track.Wild, new Reading(reading), corner);
+                if (pin != null && cliff)
+                    pin.NativeSprite = nativeIcons.Resolve(UIMapIcon.MapIconType.Cave, variant: destroyed ? 0 : 1, matchSelection: false);
             }
 
         foreach (var house in layer.GetComponentsInChildren<CitizenHousePayable>(false))
-            Add(house.gameObject, CitizenHouse, Track.Wild, Badge.Neutral, Number(MiniPerson, house._numberOfAvailableCitizens));
+            Add(house.gameObject, CitizenHouse, Track.Wild, Number(MiniPerson, house._numberOfAvailableCitizens));
         foreach (var steed in layer.GetComponentsInChildren<SteedSpawn>(false))
-            Add(steed.gameObject, IslandMapIcon.SteedSpawn, Track.Wild, Badge.Neutral, new Reading(steed.HasSpawned ? MiniCheck : MiniLock));
+        {
+            bool spawned = steed.HasSpawned;
+            var pin = Add(steed.gameObject, IslandMapIcon.SteedSpawn, Track.Wild, new Reading(spawned ? MiniCheck : MiniLock));
+            if (pin != null && steed.steeds is { Length: > 0 } steeds && steeds[0] != null)
+                pin.NativeSprite = nativeIcons.Resolve(UIMapIcon.MapIconType.Steed, (int)steeds[0].steedType, spawned ? 0 : 1);
+        }
         foreach (var merchant in layer.GetComponentsInChildren<MerchantSpawner>(false))
-            Add(merchant.gameObject, IslandMapIcon.Merchant, Track.Wild, Badge.Neutral, new Reading(MiniCoin));
+            Add(merchant.gameObject, IslandMapIcon.Merchant, Track.Wild, new Reading(MiniCoin));
         foreach (var cage in layer.GetComponentsInChildren<DogSpawn>(false))
-            Add(cage.gameObject, DogCage, Track.Wild, Badge.Neutral);
+        {
+            var pin = Add(cage.gameObject, DogCage, Track.Wild);
+            if (pin != null)
+            {
+                bool rescued = campaign?.currentReign != null && (int)campaign.currentReign.dogStatus.position != 0;
+                pin.NativeSprite = nativeIcons.Resolve(UIMapIcon.MapIconType.Dog, variant: rescued ? 0 : 1, matchSelection: false);
+            }
+        }
 
-        Add(kingdom.wreckPlaceholder?.gameObject, BoatWreck, Track.Wild, Badge.Empty);
-        Add(kingdom.boatSailPosition?.gameObject, BoatWharf, Track.Wild, Badge.Neutral);
-        Add(kingdom.boat?.gameObject, BoatReady, Track.Wild, Badge.Neutral,
+        Add(kingdom.wreckPlaceholder?.gameObject, BoatWreck, Track.Wild);
+        Add(kingdom.boatSailPosition?.gameObject, BoatWharf, Track.Wild);
+        Add(kingdom.boat?.gameObject, BoatReady, Track.Wild,
             new Reading(kingdom.boat != null && (int)kingdom.boat.state != 0 ? MiniCheck : MiniArrow));
-        Add(kingdom.lighthouse?.gameObject, IslandMapIcon.Lighthouse, Track.Wild, Badge.Neutral);
+        var lighthousePin = Add(kingdom.lighthouse?.gameObject, IslandMapIcon.Lighthouse, Track.Wild);
+        if (lighthousePin != null && kingdom.lighthouse != null)
+            lighthousePin.NativeSprite = nativeIcons.Resolve(UIMapIcon.MapIconType.LighthouseTech,
+                variant: Math.Max(0, (int)kingdom.lighthouse.techAge), matchSelection: false);
 
         foreach (var build in builds)
         {
             if (build == null || !build.NeedsMoreWork || build._buildPoints <= 0) continue;
             if (!objects.TryGetValue(build.gameObject.GetInstanceID(), out var pin))
-                pin = Add(build.gameObject, Construction, Track.Kingdom, Badge.Building);
+                pin = Add(build.gameObject, Construction, Track.Kingdom);
             if (pin == null) continue;
             pin.Progress = Math.Clamp(build._currentBuildPoints / build._buildPoints, 0f, 1f);
             pin.Corner = 0;
@@ -344,7 +446,80 @@ internal sealed class IslandMapSnapshot
         int biome = BiomeHolder.Inst?.BiomeIndex ?? 0;
         var island = FrameWorldContext.TryGetSave(out var save) ? save.Stamp.Island : IntPtr.Zero;
         return new IslandMapSnapshot(world, layer, managers.game.currentLand, biome, island,
-            minimum, campfire, maximum, safeLeft, safeRight, pins);
+            minimum, campfire, maximum, safeLeft, safeRight, pins, forests, localPlayerX);
+    }
+
+    private sealed class NativeIcons
+    {
+        private readonly Dictionary<(UIMapIcon.MapIconType Type, int Selection, int Variant), Sprite> _sprites = new();
+        private readonly Dictionary<(UIMapIcon.MapIconType Type, int Variant), Sprite> _byType = new();
+
+        internal NativeIcons(int land)
+        {
+            try
+            {
+                var prefabs = CampaignData.Inst?.mapLandPrefabs;
+                if (prefabs == null) return;
+                if (land >= 0 && land < prefabs.Length) Harvest(prefabs[land]);
+                for (int i = 0; i < prefabs.Length; i++)
+                    if (i != land) Harvest(prefabs[i]);
+            }
+            catch (Exception) { } // Native campaign art is optional.
+        }
+
+        private void Harvest(GameObject prefab)
+        {
+            if (prefab == null) return;
+            foreach (var icon in prefab.GetComponentsInChildren<UIMapIcon>(true)) Add(icon);
+            foreach (var host in prefab.GetComponentsInChildren<UIDynamicMapIcon>(true))
+                if (host != null && host._mapIcons is { } catalog)
+                    foreach (var icon in catalog) Add(icon);
+        }
+
+        private void Add(UIMapIcon icon)
+        {
+            if (icon == null) return;
+            var sprites = icon.sprites;
+            int count = sprites?.Length ?? 0;
+            for (int i = 0; i < Math.Max(1, count); i++)
+            {
+                var sprite = ReadSprite(icon, i);
+                if (sprite == null) continue;
+                _sprites.TryAdd((icon.iconType, icon.typeSelection, i), sprite);
+                _byType.TryAdd((icon.iconType, i), sprite);
+            }
+        }
+
+        internal Sprite Resolve(UIMapIcon.MapIconType type, int selection = 0, int variant = 0, bool matchSelection = true)
+        {
+            if (matchSelection)
+            {
+                var key = (type, selection, variant);
+                if (_sprites.TryGetValue(key, out var sprite)) return sprite;
+                try { sprite = ReadSprite(MapIconSources.ResolveNativeOnly((int)type, selection), variant); }
+                catch (Exception) { } // The atlas covers an absent or unusable native sprite.
+                _sprites[key] = sprite;
+                return sprite;
+            }
+            var typeKey = (type, variant);
+            if (_byType.TryGetValue(typeKey, out var byType)) return byType;
+            try { byType = ReadSprite(MapIconSources.ResolveNativeByTypeOnly((int)type), variant); }
+            catch (Exception) { } // The atlas covers an absent or unusable native sprite.
+            _byType[typeKey] = byType;
+            return byType;
+        }
+
+        private static Sprite ReadSprite(UIMapIcon icon, int variant)
+        {
+            if (icon == null) return null;
+            var sprites = icon.sprites;
+            var candidate = sprites != null && sprites.Length != 0
+                ? sprites[Math.Min(variant, sprites.Length - 1)] : icon.icon?.sprite;
+            if (candidate == null) return null;
+            var sprite = BiomeData.GetAssetSwap(candidate);
+            return sprite != null && (sprite.name.StartsWith("map_icon_", StringComparison.OrdinalIgnoreCase)
+                || sprite.name.StartsWith("icon_", StringComparison.OrdinalIgnoreCase)) ? sprite : null;
+        }
     }
 
 #if IL2CPP

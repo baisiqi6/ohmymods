@@ -125,6 +125,39 @@ namespace KingdomEnhancedMod
         internal static UIMapIcon ResolveNativeOnly(int iconType, int selection)
             => ResolveNativeOnly(null, iconType, selection);
 
+        internal static UIMapIcon ResolveNativeByTypeOnly(int iconType)
+        {
+            try
+            {
+                for (int c = 0; c < CampaignPaths.Length; c++)
+                {
+                    if (Searched[c] && NeedsCampaignReload(c))
+                    {
+                        Searched[c] = false;
+                        PruneStaleKeys();
+                    }
+                    if (!Searched[c]) EnsureSearched(c);
+                }
+                UIMapIcon best = null;
+                int bestRank = int.MaxValue;
+                bool bestActive = false;
+                foreach (var entry in Index)
+                {
+                    if ((int)(entry.Key >> 32) != iconType || !IsUsable(entry.Value)) continue;
+                    bool active = SafeActive(entry.Value);
+                    int campaign = KeyCampaign.TryGetValue(entry.Key, out int owner) ? owner : int.MaxValue;
+                    if (best == null || (active && !bestActive) || (active == bestActive && campaign < bestRank))
+                    {
+                        best = entry.Value;
+                        bestRank = campaign;
+                        bestActive = active;
+                    }
+                }
+                return best;
+            }
+            catch (Exception) { return null; }
+        }
+
         internal static void Reset()
         {
             Array.Clear(Searched, 0, Searched.Length);
