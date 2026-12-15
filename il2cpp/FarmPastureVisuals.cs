@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+#if IL2CPP
+using Il2CppInterop.Runtime.Injection;
+#endif
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -15,11 +18,15 @@ internal static class FarmPastureVisuals
     private static readonly Atlas Pond = new Atlas("Pond", 8, 4, 32, 24, 0.5f);
     private static readonly List<Material> RecoloredMaterials = new List<Material>();
     private static AnimalTemplate[] _animals;
+    private static AnimalTemplate _groomTemplate;
+    private static bool _searchedGroom;
     private static Material _groundMaterial;
     private static Water _water;
     private static Renderer _waterRenderer;
     private static bool _searchedWater;
     private static readonly int Speed = Animator.StringToHash("Speed");
+    private static readonly int ReadyAttack = Animator.StringToHash("ReadyAttack");
+    private static readonly int Attack = Animator.StringToHash("Attack");
 
     private sealed class Atlas
     {
@@ -86,6 +93,10 @@ internal static class FarmPastureVisuals
 
     internal static void Prepare(Farmhouse farm)
     {
+#if IL2CPP
+        if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(FarmPastureAnimReceiver)))
+            ClassInjector.RegisterTypeInIl2Cpp(typeof(FarmPastureAnimReceiver));
+#endif
         Sign.Load();
         Pen.Load();
         Keeper.Load();
@@ -120,7 +131,7 @@ internal static class FarmPastureVisuals
         renderer.sprite = sprite;
         renderer.sortingLayerID = 0;
         renderer.sortingOrder = order;
-        material ??= _groundMaterial;
+        if (material == null) material = _groundMaterial;
         if (material != null) renderer.sharedMaterial = material;
         return renderer;
     }
@@ -168,18 +179,37 @@ internal static class FarmPastureVisuals
         internal RuntimeAnimatorController Controller;
     }
 
-    private static GameObject LoadAnimal(string name)
+    private static GameObject FindPrefab(string folder, string name)
     {
-        GameObject prefab = Resources.Load<GameObject>("prefabs/wildlife/" + name);
-        if (prefab != null) return prefab;
-        foreach (GameObject asset in Resources.LoadAll<GameObject>("prefabs/wildlife"))
+        foreach (GameObject asset in Resources.LoadAll<GameObject>(folder))
             if (asset != null && string.Equals(asset.name, name, StringComparison.OrdinalIgnoreCase)) return asset;
         return null;
     }
 
+    private static AnimalTemplate ReadAnimalTemplate(GameObject prefab)
+    {
+        if (prefab == null) return null;
+        Animator animator = prefab.GetComponentInChildren<Animator>(true);
+        RuntimeAnimatorController controller = animator != null ? animator.runtimeAnimatorController : null;
+        if (controller == null) return null;
+        SpriteRenderer renderer = animator.GetComponent<SpriteRenderer>();
+        if (renderer == null) renderer = prefab.GetComponentInChildren<SpriteRenderer>(true);
+        return renderer == null ? null : new AnimalTemplate
+            { Sprite = renderer.sprite, Material = renderer.sharedMaterial, Controller = controller };
+    }
+
+    private static Animator AddVisualAnimator(GameObject node, RuntimeAnimatorController controller)
+    {
+        node.AddComponent<FarmPastureAnimReceiver>();
+        var animator = node.AddComponent<Animator>();
+        animator.runtimeAnimatorController = controller;
+        return animator;
+    }
+
     private static AnimalTemplate AnimalAsset(string name, string swapName = null)
     {
-        GameObject original = LoadAnimal(name);
+        GameObject original = Resources.Load<GameObject>("prefabs/wildlife/" + name);
+        if (original == null) original = FindPrefab("prefabs/wildlife", name);
         if (original == null) return null;
         BiomeSwapData swap = swapName == null ? null : Resources.Load<BiomeSwapData>("biome/swapdata/" + swapName);
         var prefab = original;
@@ -194,12 +224,10 @@ internal static class FarmPastureVisuals
                     break;
                 }
             }
-        Animator animator = prefab.GetComponentInChildren<Animator>(true);
-        SpriteRenderer renderer = animator != null ? animator.GetComponent<SpriteRenderer>() : null;
-        renderer ??= prefab.GetComponentInChildren<SpriteRenderer>(true);
-        if (renderer == null || animator == null || animator.runtimeAnimatorController == null) return null;
+        AnimalTemplate asset = ReadAnimalTemplate(prefab);
+        if (asset == null) return null;
 
-        RuntimeAnimatorController controller = animator.runtimeAnimatorController;
+        RuntimeAnimatorController controller = asset.Controller;
         var overrides = swap?.animatorSwapPool;
         if (overrides != null)
             for (int i = 0; i < overrides.Count; i++)
@@ -211,19 +239,30 @@ internal static class FarmPastureVisuals
                     break;
                 }
             }
-        if (swap != null && prefab == original && controller == animator.runtimeAnimatorController
+        if (swap != null && prefab == original && controller == asset.Controller
             && !string.Equals(name, "boarpiglet", StringComparison.Ordinal)) return null;
 
-        Material material = renderer.sharedMaterial;
+        asset.Controller = controller;
+        Material material = asset.Material;
         if (swap != null && material != null && material.HasProperty("_RecolorB"))
         {
             var recolor = new Material(material) { hideFlags = HideFlags.HideAndDontSave };
             RecoloredMaterials.Add(recolor);
             Color originalTint = material.GetColor("_RecolorB");
             recolor.SetColor("_RecolorB", Color.Lerp(originalTint, new Color(0.62f, 0.46f, 0.3f), 0.2f));
-            material = recolor;
+            asset.Material = recolor;
         }
-        return new AnimalTemplate { Sprite = renderer.sprite, Material = material, Controller = controller };
+        return asset;
+    }
+
+    private static void LoadGroom()
+    {
+        if (_searchedGroom) return;
+        _searchedGroom = true;
+        GameObject prefab = Resources.Load<GameObject>("Prefabs/Characters/norselands/Stable_Keeper_norselands");
+        if (prefab == null) prefab = Resources.Load<GameObject>("Prefabs/Characters/Norselands/Stable_Keeper_norselands");
+        if (prefab == null) prefab = FindPrefab("Prefabs/Characters", "Stable_Keeper_norselands");
+        _groomTemplate = ReadAnimalTemplate(prefab);
     }
 
     private static void LoadAnimals()
@@ -245,6 +284,8 @@ internal static class FarmPastureVisuals
 
     internal sealed class View
     {
+        private enum GroomSwing { Waiting, Ready, Triggered, Done }
+
         private struct Animal
         {
             internal Transform Transform;
@@ -254,7 +295,8 @@ internal static class FarmPastureVisuals
         }
 
         private readonly SpriteRenderer _back, _front, _net, _keeper, _grain, _manureA, _manureB, _flight, _ripple, _splash;
-        private readonly Transform _keeperTransform, _flightTransform;
+        private readonly Transform _keeperTransform, _flightTransform, _groomTransform;
+        private readonly Animator _groomAnimator;
         private readonly SpriteRenderer[] _fish = new SpriteRenderer[3];
         private readonly Transform[] _fishTransforms = new Transform[3];
         private readonly Animal[] _residents;
@@ -263,6 +305,10 @@ internal static class FarmPastureVisuals
         private readonly int _fishOrder, _manureCount;
         private float _time;
         private float _keeperX;
+        private float _groomX, _groomFacing, _groomSpeed, _groomDelay;
+        private FarmPasturePhase _groomPhase;
+        private bool _groomNight;
+        private GroomSwing _groomSwing;
 
         internal View(Transform parent, FarmPastureSite site, float y, float layerZ, uint seed)
         {
@@ -295,6 +341,18 @@ internal static class FarmPastureVisuals
             _keeper = SpriteChild(parent, "KEM_PastureKeeper", Keeper[0], _center + _keeperX, y, layerZ - 0.02f, 26);
             _keeperTransform = _keeper.transform;
             _flightTransform = _flight.transform;
+            LoadGroom();
+            if (_groomTemplate != null)
+            {
+                _groomX = 1.15f * _side;
+                _groomFacing = -_side;
+                _groomSpeed = -1f;
+                var groom = SpriteChild(parent, "KEM_PastureGroom", _groomTemplate.Sprite,
+                    _center + _groomX, y, layerZ - 0.015f, 24, _groomTemplate.Material);
+                _groomTransform = groom.transform;
+                _groomTransform.localScale = new Vector3(_groomFacing, 1f, 1f);
+                _groomAnimator = AddVisualAnimator(groom.gameObject, _groomTemplate.Controller);
+            }
             _ripple = SpriteChild(parent, "KEM_PastureRipple", Pond[16], _center + _tankSide * 1.7f, _top - 0.50f, _effectDepth, waterOrder + 4);
             _splash = SpriteChild(parent, "KEM_PastureSplash", Pond[24], _center + _tankSide * 1.7f, _top - 0.45f, _effectDepth, waterOrder + 4);
             for (int i = 0; i < _fish.Length; i++)
@@ -317,8 +375,7 @@ internal static class FarmPastureVisuals
                 if (asset == null) break;
                 float x = -2.35f + next * 4.7f / (_residents.Length - 1);
                 var renderer = SpriteChild(parent, "KEM_PastureAnimal", asset.Sprite, _center + x, y, layerZ, 18 + next, asset.Material);
-                var animator = renderer.gameObject.AddComponent<Animator>();
-                animator.runtimeAnimatorController = asset.Controller;
+                Animator animator = AddVisualAnimator(renderer.gameObject, asset.Controller);
                 _residents[next] = new Animal { Transform = renderer.transform, Animator = animator, X = x, Home = x,
                     LastSpeed = -1f, Facing = 1, Phase = next * 1.63f + (seed % 17) * 0.19f };
                 next++;
@@ -367,6 +424,7 @@ internal static class FarmPastureVisuals
             _keeperTransform.position = new Vector3(_center + _keeperX, _ground, _z - 0.02f);
             _keeper.flipX = night ? _side < 0f : phase >= FarmPasturePhase.Throw ? _tankSide < 0f
                 : Mathf.Abs(_keeperX - before) > 0.001f ? _keeperX < before : _side < 0f;
+            DrawGroom(phase, p, night, dt);
 
             _flight.enabled = !night && phase == FarmPasturePhase.Flight;
             if (_flight.enabled)
@@ -375,6 +433,82 @@ internal static class FarmPastureVisuals
 
             for (int i = 0; i < _residents.Length; i++) DrawAnimal(ref _residents[i], i, night, feeding, dt);
             DrawFish(cycle.FishFeedLeft, dt);
+        }
+
+        private void DrawGroom(FarmPasturePhase phase, float progress, bool night, float dt)
+        {
+            if (_groomAnimator == null) return;
+            if (phase != _groomPhase || night != _groomNight)
+            {
+                if (_groomSwing is GroomSwing.Ready or GroomSwing.Triggered)
+                    _groomAnimator.SetBool(ReadyAttack, false);
+                _groomAnimator.ResetTrigger(Attack);
+                _groomSwing = GroomSwing.Waiting;
+                _groomDelay = 0f;
+                _groomPhase = phase;
+                _groomNight = night;
+            }
+
+            (float offset, float pace) = night ? (2.20f, 1.1f) : phase switch
+            {
+                FarmPasturePhase.Idle =>
+                    (1.15f + (int)(progress * FarmPastureCycle.Duration(phase) / 7.5f) % 3 * 0.45f, 0.9f),
+                FarmPasturePhase.Bucket or FarmPasturePhase.Scatter => (0.75f, 1.45f),
+                FarmPasturePhase.Scoop => (1.95f, 1.45f),
+                FarmPasturePhase.Carry => (1.45f, 1.45f),
+                _ => (1.85f, 1.3f)
+            };
+            float target = offset * _side;
+            float next = Mathf.MoveTowards(_groomX, target, pace * dt);
+            if (!Mathf.Approximately(next, _groomX))
+            {
+                _groomX = next;
+                _groomTransform.position = new Vector3(_center + next, _ground, _z - 0.015f);
+            }
+
+            bool arrived = Mathf.Approximately(next, target);
+            float speed = arrived ? 0f : pace;
+            if (!Mathf.Approximately(speed, _groomSpeed))
+            {
+                _groomAnimator.SetFloat(Speed, speed);
+                _groomSpeed = speed;
+            }
+
+            float facing = arrived ? -_side : target < next ? -1f : 1f;
+            if (!Mathf.Approximately(facing, _groomFacing))
+            {
+                _groomFacing = facing;
+                _groomTransform.localScale = new Vector3(_groomFacing, 1f, 1f);
+            }
+
+            if (!night && arrived && phase is (FarmPasturePhase.Scatter or FarmPasturePhase.Carry))
+                AdvanceGroomSwing(dt);
+        }
+
+        private void AdvanceGroomSwing(float dt)
+        {
+            if (_groomSwing == GroomSwing.Done) return;
+            _groomDelay -= dt;
+            if (_groomDelay > 0f) return;
+
+            // The native controller can only consume Attack after entering ReadyAttack.
+            switch (_groomSwing)
+            {
+                case GroomSwing.Waiting:
+                    _groomAnimator.SetBool(ReadyAttack, true);
+                    _groomDelay = 0.30f;
+                    _groomSwing = GroomSwing.Ready;
+                    break;
+                case GroomSwing.Ready:
+                    _groomAnimator.SetTrigger(Attack);
+                    _groomDelay = 0.12f;
+                    _groomSwing = GroomSwing.Triggered;
+                    break;
+                case GroomSwing.Triggered:
+                    _groomAnimator.SetBool(ReadyAttack, false);
+                    _groomSwing = GroomSwing.Done;
+                    break;
+            }
         }
 
         private void DrawAnimal(ref Animal animal, int index, bool night, bool gathering, float dt)
@@ -438,8 +572,19 @@ internal static class FarmPastureVisuals
         RecoloredMaterials.Clear();
         _groundMaterial = null;
         _animals = null;
+        _groomTemplate = null;
+        _searchedGroom = false;
         _water = null;
         _waterRenderer = null;
         _searchedWater = false;
     }
+}
+
+public sealed class FarmPastureAnimReceiver : MonoBehaviour
+{
+#if IL2CPP
+    public FarmPastureAnimReceiver(IntPtr pointer) : base(pointer) { }
+#endif
+    public void OnAnimAttackReady() { }
+    public void PlayAudioWithIndex(int index) { }
 }
