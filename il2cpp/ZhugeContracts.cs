@@ -39,19 +39,21 @@ internal static class ZhugeAtlasContract
     internal const string LiumaResource = "KingdomEnhancedMod.ZhugeLiumaAtlas.png";
     internal const int LiumaCols = 8;
     internal const int LiumaRows = 5;
-    internal const int LiumaCellWidth = 40;
-    internal const int LiumaCellHeight = 32;
+    internal const int LiumaCellWidth = 50;
+    internal const int LiumaCellHeight = 40;
+    internal const float LiumaPixelsPerUnit = 40f;
     internal const float LiumaPivotX = 0.5f;
     internal const float LiumaPivotY = 0f;
 
     internal const string MuNiuFile = "ZhugeMuNiuAtlas.png";
     internal const string MuNiuResource = "KingdomEnhancedMod.ZhugeMuNiuAtlas.png";
     internal const int MuNiuCols = 8;
-    internal const int MuNiuRows = 3;
-    internal const int MuNiuCellWidth = 48;
-    internal const int MuNiuCellHeight = 32;
+    internal const int MuNiuRows = 6;
+    internal const int MuNiuCellWidth = 60;
+    internal const int MuNiuCellHeight = 40;
+    internal const float MuNiuPixelsPerUnit = 40f;
     internal const float MuNiuPivotX = 0.5f;
-    internal const float MuNiuPivotY = 3f / 32f;
+    internal const float MuNiuPivotY = 0f;
 
     internal const string BigDipperFile = "ZhugeBigDipper.png";
     internal const string BigDipperResource = "KingdomEnhancedMod.ZhugeBigDipper.png";
