@@ -12,7 +12,7 @@ using BepInEx.Preloader.Core.Patching;
 namespace OhMyMods.PublicizerPatcher;
 
 #if BEPINEX_PRELOADER
-[PatcherPluginInfo("com.ohmymods.publicizer", "OhMyMods Publicizer Patcher", "11.8.1")]
+[PatcherPluginInfo("com.ohmymods.publicizer", "OhMyMods Publicizer Patcher", "11.9.0")]
 public sealed class PublicizerPatcher : BasePatcher
 {
     public override void Initialize() => BclAssemblyRedirects.Install();
