@@ -98,6 +98,9 @@ public class ModPanel : MonoBehaviour
             else if (_shown && Input.GetKeyDown(KeyCode.Escape))
 #endif
                 _shown = false;
+#if BIE && !ANDROID
+            PatchUI_IslandMap.CloseIfModPanelShown();
+#endif
 #if BIE && IL2CPP && !ANDROID
             // Focus can open the native menu or change the time scale synchronously.
             PatchUI_PanelFocus.Tick();
@@ -139,6 +142,7 @@ public class ModPanel : MonoBehaviour
             try { PopulationHud.Tick(); }
             catch { /* Counts are an independent read-only overlay; settings shortcuts remain available. */ }
 #if BIE && !ANDROID
+            PatchUI_IslandMap.Tick();
             HudUguiOverlay.Sync();
 #endif
         }
@@ -246,6 +250,7 @@ public class ModPanel : MonoBehaviour
         PatchEconomy_PurseCounter.Destroy();
 #endif
 #if BIE && !ANDROID
+        PatchUI_IslandMap.Destroy();
         HudUguiOverlay.Destroy();
 #endif
         HeavyShieldNativeKeyReader.ReleaseNativeResources();
@@ -588,6 +593,8 @@ public class ModPanel : MonoBehaviour
             case CategoryWorld:
                 Toggle(ref y, width, "农牧渔饲养场", ModConfig.FarmPastureEnabled,
                     "单机二级农舍可花费 12 金币建造饲养场和围网鱼塘。");
+                Toggle(ref y, width, "本岛详情舆图", ModConfig.IslandMapEnabled,
+                    "局内按 Tab，或点击暂停菜单右上角的卷轴。");
                 Toggle(ref y, width, "常驻时间与银行", ModConfig.ShowCalendarHud,
                     "显示总天数、整点、季节进度和银行金币。");
                 FloatSlider(ref y, width, "地图大小", ModConfig.MapSizeMultiplier, 1, 5, false,

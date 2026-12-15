@@ -201,9 +201,18 @@ internal static class Program
         PetProtectionPreferenceChecks();
         CombatParameterPreferenceChecks();
         RoleScalePreferenceChecks(seedRoleScale);
+        bool islandMap = Config.IslandMapEnabled.Value;
         WallEngineerPreferenceChecks(seedWallEngineer);
         WorldLayoutPreferenceChecks.Run();
         DivinePreferenceChecks.Run();
+        Checks.Check(Config.IslandMapEnabled.Value == islandMap, "wall, layout and divine actions preserve the island map preference");
+        int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
+        Config.ToggleIslandMap();
+        Checks.Check(Config.IslandMapEnabled.Value != islandMap && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 1,
+            "island map toggle flips and saves once");
+        Config.ToggleIslandMap();
+        Checks.Check(Config.IslandMapEnabled.Value == islandMap && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 2,
+            "island map second toggle restores the prior choice and saves once");
         EnemyMathChecks.Run();
         EconomyMenuChecks.RunMenu();
         ArtefactPreferenceChecks();
@@ -594,7 +603,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 89, "all other 89 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 90, "all other 90 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -628,7 +637,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 90, "Initialize creates 90 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 91, "Initialize creates 91 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -1336,6 +1345,9 @@ internal static class MenuChecks
             && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"快速建造\"")
             && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"船只额外乘员\""),
             "the world page retains enemy count, enemy timeline, fast build and boat capacity settings");
+        Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"本岛详情舆图\", ModConfig.IslandMapEnabled.Value")
+            && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleIslandMap"),
+            "Android world settings expose the island map preference");
         Checks.Check(!menus["MobileWorldMenu.cs"].Contains("无限金币"), "the world page omits the retired money option");
         Checks.Check(!menus["MobileWorldMenu.cs"].Contains("\"植被与野生动物\"")
             && !menus["MobileWorldMenu.cs"].Contains("\"职业与弓弩\"")
@@ -2844,7 +2856,7 @@ internal static class ArtifactChecks
             { "android/MobilePlayerMenu.cs", "0517536dfb4ee433a28644cb34af0574ae981832a2123c5f9dd6daeda28c19ef" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
-            { "android/MobileWorldMenu.cs", "0948c93891f58bc660ef435f1ee54239d941572cca024d8f9c495188e2ee5692" },
+            { "android/MobileWorldMenu.cs", "bc5b330b595d1959c0a3742f68287fbdebfc90c959de47dcfed0aca7b45bc8c7" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "aa80932c611ba3956d866628a6794c7d770db810ad107531161c3312bf8749c8" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
@@ -4267,6 +4279,17 @@ internal static class ArtifactChecks
 
         var profiles = FindType(reader, mod, "WorldConfigProfiles");
         Checks.Check(!profiles.IsNil, "Android artifact links WorldConfigProfiles");
+        Checks.Check(!FindType(reader, mod, "IslandMapAtlasContract").IsNil,
+            "Android artifact links the shared island map atlas contract");
+        foreach (string atlas in new[] { "Parchment", "Icons", "Tooltip" })
+        {
+            string name = mod + ".IslandMap" + atlas + "Atlas.png";
+            Checks.Check(reader.ManifestResources.Any(handle =>
+            {
+                var resource = reader.GetManifestResource(handle);
+                return resource.Implementation.IsNil && reader.GetString(resource.Name) == name;
+            }), "Android embeds " + name);
+        }
         Checks.Check(!FindType(reader, mod, "WorldConfigProfileStore").IsNil, "Android artifact links WorldConfigProfileStore");
 
         foreach (var (type, method) in new[]

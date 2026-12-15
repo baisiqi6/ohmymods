@@ -22,6 +22,7 @@ internal struct WorldConfigSnapshot
     public float SpeedMultiplier { get; set; }
     public bool FastBuild { get; set; }
     public bool ShowCalendarHud { get; set; }
+    public bool IslandMapEnabled { get; set; }
     public bool ShowPopulationHud { get; set; }
     public bool HoldPurchaseEnabled { get; set; }
     public bool DenseThicketsEnabled { get; set; }
@@ -149,6 +150,7 @@ internal static class WorldConfigPresets
             AutoRestockCatapultBarrelsRightTarget = 15,
             AutoRestockFireTowerAmmoLeftTarget = 15,
             AutoRestockFireTowerAmmoRightTarget = 15,
+            IslandMapEnabled = true,
             ZhugeKongmingEnabled = true
         };
 
@@ -827,6 +829,7 @@ internal static partial class WorldConfigProfiles
         SpeedMultiplier = ModConfig.SpeedMultiplier.Value,
         FastBuild = ModConfig.FastBuild.Value,
         ShowCalendarHud = ModConfig.ShowCalendarHud.Value,
+        IslandMapEnabled = ModConfig.IslandMapEnabled.Value,
         ShowPopulationHud = ModConfig.ShowPopulationHud.Value,
         HoldPurchaseEnabled = ModConfig.HoldPurchaseEnabled.Value,
         DenseThicketsEnabled = ModConfig.DenseThicketsEnabled.Value,
@@ -919,6 +922,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.SpeedMultiplier.Value = profile.SpeedMultiplier;
             ModConfig.FastBuild.Value = profile.FastBuild;
             ModConfig.ShowCalendarHud.Value = profile.ShowCalendarHud;
+            ModConfig.IslandMapEnabled.Value = profile.IslandMapEnabled;
             ModConfig.ShowPopulationHud.Value = profile.ShowPopulationHud;
             ModConfig.HoldPurchaseEnabled.Value = profile.HoldPurchaseEnabled;
             ModConfig.DenseThicketsEnabled.Value = profile.DenseThicketsEnabled;

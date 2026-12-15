@@ -147,19 +147,23 @@ internal static class ProfessionPreferenceChecks
 
     internal static void AfterInitialize(bool oldCfg)
     {
-        var fields = typeof(Config).GetFields(BindingFlags.NonPublic | BindingFlags.Static)
+        var fields = typeof(Config).GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
             .Where(field => field.FieldType.IsGenericType
                 && field.FieldType.GetGenericTypeDefinition() == typeof(MelonPreferences_Entry<>))
             .ToDictionary(field => field.Name);
-        Checks.Check(fields.Count == 90, "ninety real loader entries, no persisted session Enabled");
-        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 90
-            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 90,
+        Checks.Check(fields.Count == 91, "ninety-one real loader entries, no persisted session Enabled");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 91
+            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 91,
             "Initialize creates each real entry exactly once in the existing category");
         Checks.Check(!fields.ContainsKey("InfiniteMoney")
             && !MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/InfiniteMoney ", StringComparison.Ordinal)),
             "ModConfig ignores the retired InfiniteMoney preference");
         Checks.Check(!MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/Enabled ", StringComparison.Ordinal)),
             "session master has no persisted preference");
+        Checks.Check(fields.TryGetValue("IslandMapEnabled", out var islandMap)
+            && islandMap.FieldType == typeof(MelonPreferences_Entry<bool>)
+            && MelonPreferencesStub.CreatedEntries.Contains(Category + "/IslandMapEnabled default=True")
+            && Config.IslandMapEnabled.Value, "island map preference defaults on for new and existing configs");
         Checks.Check(Legacy.Length == 30 && Legacy.Select(entry => entry.Name).Distinct().Count() == 30,
             "compatibility fixture identifies the thirty retained keys from the original config");
         foreach (var entry in Legacy)
@@ -257,7 +261,7 @@ internal static class ProfessionPreferenceChecks
         Config.SetHermesHeadwearCallback(() => extraCallbacks++);
         Config.Initialize();
         Config.SetHermesHeadwearCallback(null);
-        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 90
+        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 91
             && MelonPreferencesStub.SaveCalls == saves && MelonLogger.MessageCalls == messages,
             "repeat Initialize neither recreates entries, saves, logs, nor invokes callbacks");
         foreach (var entry in fields)

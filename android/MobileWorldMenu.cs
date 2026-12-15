@@ -23,9 +23,12 @@ internal static class MobileWorldMenu
     private static readonly Action ToggleWallEngineer = ModConfig.ToggleWallEngineer;
     private static readonly Action ToggleCrossWorldMounts = ModConfig.ToggleCrossWorldMounts;
     private static readonly Action ToggleZhugeKongming = ModConfig.ToggleZhugeKongming;
+    private static readonly Action ToggleIslandMap = ModConfig.ToggleIslandMap;
 
     internal static void Draw(MobileModPanel panel, float width, float scale)
     {
+        panel.Toggle("本岛详情舆图", ModConfig.IslandMapEnabled.Value,
+            "按世界保存设置，当前舆图入口在桌面端。", ToggleIslandMap);
         panel.Step("每波怪物数量", ModConfig.EnemyCountMultiplier.Value + "x",
             "后续怪物波次生成时生效。", CycleEnemyCount);
         panel.Step("怪物时间线推进", ModConfig.EnemyTimelineSpeed.Value + "x",
