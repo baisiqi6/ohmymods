@@ -1,0 +1,33 @@
+Kingdom Enhanced Mod 11.9.1 — Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono 双端 PATCH 兼容补丁
+
+本批为面向 Steam Windows 官方 2.5.3 补丁的 PATCH 兼容修复版，基于 v11.9.0（8357cdeb）之后唯一合入的修复提交 6ad8f5fe（PR #636 / Fixes #634）构建；同一份 Windows x64 纯 Mod 包同时兼容 Windows 2.5.1 – 2.5.3，Mac 2.4.7 Mono 侧同步重编打包以保持双端版本号与基线完全一致。无新增玩法功能、完全兼容旧存档，按 VERSIONING.md 递增一次 PATCH：v11.9.0 → v11.9.1。
+玩法机制与 v11.9.0 完全一致，完整玩法文字说明沿用 MOD_V11.9.0功能与玩法说明.md，且本 Release 随附的《MOD V11.9.0 玩法图鉴》HTML / PDF 全量适用。
+两份发行包严格仅含纯 Mod 与开源底座（绝对不含任何游戏本体、Assembly-CSharp.dll、预生成 interop、个人配置或存档）。Mac 2.4.0 IL2CPP 仍使用 v11.0.0，Windows 2.4.3 仍使用 v11.1.0，Android 2.4.5 私有内测独立演进。
+
+一、本批 PATCH 兼容修复内容（#634 / PR #636）
+1. 适配 Steam Windows 官方 2.5.3（BuildID 27314101）宝石盾卫击退反弹：
+   - 根因：Steam Windows 2.5.3 补丁中 Troll._PauseMotion_d__117 协程状态机类型编号后移为 _PauseMotion_d__119，导致 v11.9.0 编译期硬编码的 HeavyShieldRebound 状态机类型转换在 2.5.3 上静默失效；
+   - 修复：将 il2cpp/Patch_HeavyShieldRebound.cs 中 Troll 与 Lurker 的 _PauseMotion_d__* 状态机绑定改为运行时经 PauseMotionBinding.Resolve 动态解析并缓存委托（覆盖 TryCast / __4__this / __1__state / duration / velocityAfter），自动兼容 Windows 2.5.1、2.5.2 与 2.5.3（Unity 6000.3.8f1 / IL2CPP Metadata v39 / BepInEx 6.0.0-be.793），并补充自动化回归测试。
+2. Mac 2.4.7 Mono 同步重编：
+   - 从同一 v11.9.1 最终提交干净重编 KingdomEnhancedMod.dll 与 5 规则 MacMonoHotPath 预加载器 OhMyMods.PublicizerPatcher.dll，严格保持 4 DLL 插件目录（5 个冲突 BCL shim 0 残留）与 launcher.command 增量 GC，确保双端版本一致。
+
+二、安装与升级说明（升级前务必先备份存档与 BepInEx/config/）
+
+【A. Windows 2.5.1 – 2.5.3 x64（KingdomEnhancedMod_v11.9.1_Windows251-253_x64.zip）】
+1. 完全退出游戏，先备份实际生效存档（默认 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\，或独立副本 UserSaves\ 与 ohmymods-local-saves.txt）与游戏目录下 BepInEx\config\。
+2. 升级要点：
+   - 【游戏本体刚通过 Steam 从 2.5.1/2.5.2 更新到 2.5.3（重要！）】：请先删除旧的 BepInEx\interop\ 与 BepInEx\cache\ 目录，再将本包解压覆盖到游戏根目录（与 KingdomTwoCrowns.exe 同级），让 BepInEx 在首启时为 2.5.3 自动重新生成 interop（约需等待 30~60 秒）；已有世界配置、缩放与存档全部保留；
+   - 【游戏本体仍在 2.5.1 且已装 v11.2.0~v11.9.0】：直接将本包解压覆盖到游戏根目录即可；
+   - 【从 2.4.x 旧版升级】：先删除旧加载器目录与旧 BepInEx\config\BepInEx.cfg 后再解压覆盖。
+3. 通过 Steam 或 KingdomTwoCrowns.exe 启动，核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.9.1 build=11.9.1（启用物理多线程时输出 [Physics2D] applied P1_FULL）。
+
+【B. Mac 2.4.7 Mono（KingdomEnhancedMod_v11.9.1_Mac247_Mono.zip）】
+1. 仅适用于 Mac 2.4.7 Mono（libmonobdwgc-2.0.dylib 存在且不含 GameAssembly.dylib）。备份原生 macOS 存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录并迁回个人配置（勿覆盖新版 BepInEx.cfg；若覆盖旧 v11.8.0 目录务必先删遗留的 5 个冲突 BCL shim DLL）。
+2. 浏览器下载后如遇 Gatekeeper 拦截，确认来源为官方 GitHub Release 后仅对 3 个入口文件非递归解除隔离（绝不触及 .app）：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后启动，核验日志出现 OhMyMods.PublicizerPatcher 11.9.1.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.9.1 build=11.9.1 loading...。
+
+三、验证与已知边界
+- 本批完成全 7 路 Release 构建（mac247-mono / mac240 / win243 / win248 / win251 / android-2.4.0 / android-2.4.5 均 0W/0E）、核心自动化回归（含重盾反弹动态状态机回归、MonoCompatTests 17/17 与 Android AdapterTests 2.4.5/2.4.0）及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 合入 release/v9.5.13 后基于最终合入 SHA 干净重建并核验双包内 DLL 元数据为 11.9.1+<最终合入SHA>、Mac 严格 4 DLL / 0 冲突 shim、零游戏文件泄漏扫描 0 命中，并完成 Mac 洁净解包 --check-only 与 ARM64 沙盒冷启动冒烟（无损还原沙盒）；完整回执挂追踪 Issue #637。
+- 持续观察边界：Windows 2.5.3 独立沙盒实跑复验（由总控发版后接力执行）、Steam 联机双人模式、Intel x86_64 实体 Mac 及各世界多岛跨季长局实玩。

@@ -18,11 +18,11 @@ Git 历史归档基线为 `2093acc4`。完整进展可用 `git show 2093acc4:doc
 | `2093acc4` 前的近期修复 | #552 / #553 削减保存时 DOM/GZip 分配并限制英雄表现诊断。#554 / #562 修复狂战士隐士落地、坐骑岛小屋重叠及海图延迟图标。#555 / #559 修复希腊龙蛋池劫持沼泽蜥蜴蛋和 Land 13 恢复。 |
 | Windows `v11.7.0` | `d04c1467`（PR #576 / Issue [#575](https://github.com/baisiqi6/ohmymods/issues/575)），Windows 2.5.1 x64 正式批次：合入埃及风第 3 坐骑岛 Land 14（#556）、7 条 32 PPU 像素特效（#558）、按条件森林宝石补给箱（#560）、自动补货支付槽填币动效（#561）、Wave D1 削峰（#564）、跨世界狂战士隐士/塔（#533）、盾卫商店 V2 5 隔间按岛解锁（#516/#520）、钱袋无底洞与像素计数（#534/#537）、工匠/持矛平民 1.5× 移速（#528）及黄昏存盘/墙内扫描修复（#547/#569）。 |
 | Mac 2.4.7 Mono（#574 / `v11.8.0` → `v11.8.1`） | 经 PR #577–#581 落地薄 Mono 兼容层（`mono/`）+ `PublicizerPatcher`/`RefPublicizer` + C# 14 `.Pointer`/`.m_CachedPtr` 扩展属性 + `IslandSaveData` 延迟挂钩，随 PR #583（`29237d10`）发布 `v11.8.0` 独立纯 Mod 正式包；PR #585（`899b7be3` / Fixes #584）热修 Unity 6 Mono `Utf8JsonWriter` 5 个冲突 BCL shim 导致的存档崩溃与跨平台冷重载宝石箱存盘拦死，随 PR #587（`713b40e1` / Issue [#586](https://github.com/baisiqi6/ohmymods/issues/586)）发布 `v11.8.1`。 |
-| 双端 `v11.9.0`（Windows 2.5.1 + Mac 2.4.7 Mono） | 追踪单 [#632](https://github.com/baisiqi6/ohmymods/issues/632)：同步整合本岛像素横轴舆图 V2（#625）、诸葛亮草庐三顾/木牛流马/借东风与 40 PPU 精修（#603/#630）、农牧渔饲养场与围网鱼塘（#618/#630）、埃及 3 座坐骑岛与拆迁隐士（#589/#593/#602）、书铺与大铁剑自动补货（#591/#606）、埃及半数北欧武装农夫（#604）、银行助手独占锁定/抛币/10 套传送门（#608/#611）、Mac Wave 1+M2/M3 120 FPS 优化与 5 规则 `MacMonoHotPath` Cecil 预加载（#605/#619），以及 #597/#610/#623/#626 存盘与稳定性根治修复。 |
+| 双端 `v11.9.0` → `v11.9.1`（Windows 2.5.1–2.5.3 + Mac 2.4.7 Mono） | `v11.9.0` 已随 PR #633（`8357cdeb` / Issue [#632](https://github.com/baisiqi6/ohmymods/issues/632)）发布双端正式纯 Mod 包（整合本岛像素横轴舆图 V2 #625、诸葛亮与木牛流马 #603/#630、农牧渔饲养场与鱼塘 #618/#630、埃及 3 座坐骑岛与拆迁隐士 #589/#593/#602、书铺与大铁剑自动补货 #591/#606、埃及半数北欧武装农夫 #604、银行助手独占锁定/抛币/10 套传送门 #608/#611、Mac Wave 1+M2/M3 120 FPS 优化与 5 规则 `MacMonoHotPath` #605/#619，以及 #597/#610/#623/#626 存盘与稳定性修复）；PR #636（`6ad8f5fe` / Fixes #634）将 `Patch_HeavyShieldRebound` 协程状态机绑定改为运行时动态解析并缓存以兼容 Steam Windows 2.5.3（BuildID `27314101`），进入 `v11.9.1` PATCH 兼容补丁发版关口（追踪单 [#637](https://github.com/baisiqi6/ohmymods/issues/637)）。 |
 
 ## 近期滚动状态
 
-截至 2026-12-15，任务基线已推进至 `release/v9.5.13 @ 3a507d68`（进入 `v11.9.0` Windows 2.5.1 x64 + Mac 2.4.7 Mono 双端独立纯 Mod 正式发布关口 [#632](https://github.com/baisiqi6/ohmymods/issues/632)）。Android 2.4.5 私有内测已推进至 `android-245-beta.9`。
+截至 2026-12-15，任务基线已推进至 `release/v9.5.13 @ 6ad8f5fe`（`v11.9.0` 双端正式版已随 PR #633 发布，#634 Windows 2.5.3 兼容修复经 PR #636 合入并进入 `v11.9.1` PATCH 双端发版关口 [#637](https://github.com/baisiqi6/ohmymods/issues/637)）。Android 2.4.5 私有内测已推进至 `android-245-beta.9`。
 
 ## 待验边界
 
