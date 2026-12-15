@@ -3960,7 +3960,8 @@ internal static class ArtifactChecks
             ("SamuraiDashVisuals", new[] { "UnityEngine.Texture2D::GetPixels32", "UnityEngine.Graphics::Blit",
                 "UnityEngine.Shader::Find", "UnityEngine.SpriteRenderer::get_flipY", "UnityEngine.SpriteRenderer::set_flipY",
                 "UnityEngine.Texture2D::ReadPixels", "UnityEngine.TrailRenderer::get_emitting",
-                "UnityEngine.TrailRenderer::get_positionCount" })
+                "UnityEngine.TrailRenderer::get_positionCount" }),
+            ("ZhugeLiumaRuntime", new[] { "UnityEngine.Rigidbody2D::get_simulated" })
         })
         {
             var handle = FindType(reader, "KingdomEnhancedMod", owner);

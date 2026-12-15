@@ -433,7 +433,7 @@ internal static class ZhugeLiumaRuntime
         };
         for (int i = 0; i < colliders.Length; i++) cargo.Colliders[i] = (colliders[i], colliders[i].enabled);
         for (int i = 0; i < renderers.Length; i++) cargo.Renderers[i] = (renderers[i], renderers[i].enabled);
-        if (cargo.Body != null) cargo.Simulated = cargo.Body.simulated;
+        if (cargo.Body != null) cargo.Simulated = ReadBodySimulated(cargo.Body);
 
         Barrels.Add(cargo);
         _kingdom.RemoveWork(barrel);
@@ -545,7 +545,7 @@ internal static class ZhugeLiumaRuntime
         };
         cargo.ColliderEnabled = cargo.Collider != null && cargo.Collider.enabled;
         cargo.PhysicalColliderEnabled = cargo.PhysicalCollider != null && cargo.PhysicalCollider.enabled;
-        cargo.Simulated = cargo.Body != null && cargo.Body.simulated;
+        cargo.Simulated = ReadBodySimulated(cargo.Body);
         _tool = cargo;
         tool.pickUpPolicy = PickUpPolicy.Blocked;
         tool.CurrentEnemyPolicy = PickUpPolicy.Blocked;
@@ -710,6 +710,17 @@ internal static class ZhugeLiumaRuntime
         ZhugeVisuals.SetEnabled(renderer, sprite != null);
         ZhugeVisuals.SetFlipX(renderer, !_facingRight);
         ZhugeVisuals.SetPosition(renderer.transform, new Vector3(x, _snap.GroundTopY, _snap.LayerZ));
+    }
+
+    private static bool ReadBodySimulated(Rigidbody2D body)
+    {
+#if ANDROID
+        // Android libunity.so strips Rigidbody2D::get_simulated while keeping set_simulated;
+        // eligible ground barrels and unpicked dropped tools are simulated until suspended here.
+        return body != null;
+#else
+        return body != null && body.simulated;
+#endif
     }
 
     private static void SuspendBody(Rigidbody2D body)
