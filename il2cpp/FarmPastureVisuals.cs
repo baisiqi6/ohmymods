@@ -13,7 +13,7 @@ internal static class FarmPastureVisuals
     private const float PixelsPerUnit = 32f;
     private static readonly Atlas Sign = new Atlas("Sign", 4, 1, 48, 48, 0f);
     private static readonly Atlas Pen = new Atlas("Pen", 3, 3, 224, 56, 0f);
-    private static readonly Atlas Keeper = new Atlas("Caretaker", 8, 6, 60, 60, 0f, 47.628f);
+    private static readonly Atlas Keeper = new Atlas("Caretaker", 8, 6, 50, 50, 0f, 40f);
     private static readonly Atlas Pond = new Atlas("Pond", 8, 5, 32, 24, 0.5f);
     private static readonly Atlas Sheep = new Atlas("Sheep", 8, 2, 24, 16, 0f);
     private static readonly Atlas Hay = new Atlas("Hay", 4, 1, 32, 32, 0f);
