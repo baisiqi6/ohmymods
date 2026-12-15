@@ -299,7 +299,17 @@ internal static class MusketeerRuntime
         float now;
         try { now = ShotTime(); }
         catch (Exception) { return 0f; }
-        float deadline = MusketeerCadence.GateDeadline(now, unit.GateSeconds);
+        float reduction = 0f;
+#if (KTC_GAME_248 || KTC_GAME_250) && (IL2CPP || MONO)
+        if (PatchWorld_EgyptBannerBoost.IsBoostEnabled)
+        {
+            try { reduction = archer._cooldownReduction; }
+            catch (Exception) { reduction = 0f; }
+        }
+#endif
+        float effectiveGate = MusketeerCadence.EffectiveGateSeconds(unit.GateSeconds, unit.PrepWrite,
+            unit.IntervalWrite.x, unit.CooldownWrite, reduction);
+        float deadline = MusketeerCadence.GateDeadline(now, effectiveGate);
         unit.NextEligibleShotTime = deadline;
         unit.LastShotTime = now;
         return deadline;

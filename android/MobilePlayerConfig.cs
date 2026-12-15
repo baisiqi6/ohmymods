@@ -39,6 +39,10 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> WorldLayoutEnabled;
     internal static MelonPreferences_Entry<bool> CrossWorldMountsEnabled;
     internal static MelonPreferences_Entry<bool> ZhugeKongmingEnabled;
+#if ANDROID
+    internal static MelonPreferences_Entry<bool> EgyptFleetBoatsEnabled;
+    internal static MelonPreferences_Entry<bool> EgyptBannerBoostEnabled;
+#endif
     internal static MelonPreferences_Entry<bool> IslandMapEnabled;
     internal static MelonPreferences_Entry<float> TowerSpotMultiplier;
     internal static MelonPreferences_Entry<float> WallSpotMultiplier;
@@ -297,6 +301,10 @@ internal static class ModConfig
         NativeGemChestBonus.Value = Math.Clamp(NativeGemChestBonus.Value, 0, MaxNativeGemChestBonus);
         AutoTaxCollectionEnabled = category.CreateEntry<bool>("AutoTaxCollectionEnabled", true);
         CrossWorldMountsEnabled = category.CreateEntry<bool>("CrossWorldMountsEnabled", false);
+#if ANDROID
+        EgyptFleetBoatsEnabled = category.CreateEntry<bool>("EgyptFleetBoatsEnabled", true);
+        EgyptBannerBoostEnabled = category.CreateEntry<bool>("EgyptBannerBoostEnabled", true);
+#endif
         ZhugeKongmingEnabled = category.CreateEntry<bool>("ZhugeKongmingEnabled", true);
         IslandMapEnabled = category.CreateEntry<bool>("IslandMapEnabled", true);
 
@@ -672,6 +680,20 @@ internal static class ModConfig
     }
 
     internal static void ToggleNightDeparture() => SetNightDeparture(!NightDepartureEnabled.Value);
+
+#if ANDROID
+    internal static void ToggleEgyptFleetBoats()
+    {
+        EgyptFleetBoatsEnabled.Value = !EgyptFleetBoatsEnabled.Value;
+        Save();
+    }
+
+    internal static void ToggleEgyptBannerBoost()
+    {
+        EgyptBannerBoostEnabled.Value = !EgyptBannerBoostEnabled.Value;
+        Save();
+    }
+#endif
 
     // 人口页三个真实写入点。开关只翻转一次并落盘一次；真正的运行时接管/交还由具体 toggle
     // 事件（MobilePopulation 的点击处理）调用 Coordinator 的对应方法，本文件不复制协调器逻辑，

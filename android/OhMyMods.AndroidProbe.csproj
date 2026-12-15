@@ -157,6 +157,10 @@
     <Compile Include="../il2cpp/Patch_CrossbowFormation.cs" Link="Shared/Patch_CrossbowFormation.cs" />
     <Compile Include="../il2cpp/PatchWorld_FleetBoatFormation.cs" Link="Shared/PatchWorld_FleetBoatFormation.cs" />
     <Compile Include="../il2cpp/PatchWorld_FleetBoatRecovery.cs" Link="Shared/PatchWorld_FleetBoatRecovery.cs" />
+    <Compile Include="../il2cpp/EgyptFleetBoatPolicy.cs" Link="Shared/EgyptFleetBoatPolicy.cs" />
+    <Compile Include="../il2cpp/EgyptBannerBoostPolicy.cs" Link="Shared/EgyptBannerBoostPolicy.cs" />
+    <Compile Include="../il2cpp/PatchWorld_EgyptFleetBoats.cs" Link="Shared/PatchWorld_EgyptFleetBoats.cs" />
+    <Compile Include="../il2cpp/PatchWorld_EgyptBannerBoost.cs" Link="Shared/PatchWorld_EgyptBannerBoost.cs" />
     <Compile Include="../il2cpp/GuardRankDistribution.cs" Link="Shared/GuardRankDistribution.cs" />
     <!-- HeavyShield attach/visual Android boundary: the 2.4 player has no Renderer.forceRenderingOff,
          Renderer.Get/SetPropertyBlock or Time.unscaledTimeAsDouble ICalls. The PC expressions stay

@@ -1348,6 +1348,15 @@ internal static class MenuChecks
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"本岛详情舆图\", ModConfig.IslandMapEnabled.Value")
             && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleIslandMap"),
             "Android world settings expose the island map preference");
+        var egyptMenu = menus["MobileWorldMenu.cs"];
+        foreach (string label in new[] { "埃及舰队小船", "埃及举旗强化" })
+        {
+            int start = egyptMenu.IndexOf("panel.Toggle(\"" + label + "\"", StringComparison.Ordinal);
+            int end = start < 0 ? -1 : egyptMenu.IndexOf(");", start, StringComparison.Ordinal);
+            Checks.Check(end > start && egyptMenu.Substring(start, end - start).Contains(
+                "blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: MobileModPanel.EgyptOnlyBadge"),
+                label + " uses the Egypt profile restriction and badge");
+        }
         Checks.Check(!menus["MobileWorldMenu.cs"].Contains("无限金币"), "the world page omits the retired money option");
         Checks.Check(!menus["MobileWorldMenu.cs"].Contains("\"植被与野生动物\"")
             && !menus["MobileWorldMenu.cs"].Contains("\"职业与弓弩\"")
@@ -2856,7 +2865,7 @@ internal static class ArtifactChecks
             { "android/MobilePlayerMenu.cs", "0517536dfb4ee433a28644cb34af0574ae981832a2123c5f9dd6daeda28c19ef" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
-            { "android/MobileWorldMenu.cs", "bc5b330b595d1959c0a3742f68287fbdebfc90c959de47dcfed0aca7b45bc8c7" },
+            { "android/MobileWorldMenu.cs", "27df12dee4838cf794856f53c3f815615222693b50aba99a1a6fa592bc1ba7d8" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "aa80932c611ba3956d866628a6794c7d770db810ad107531161c3312bf8749c8" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
@@ -3669,6 +3678,18 @@ internal static class ArtifactChecks
             ("Boat_JavelinCapacity_Patch", 1, true),
             ("PatchRoles_EgyptKnightSquad+Hooks", 16, true),
             ("PatchRoles_EgyptDemolisherHermit+ValidateDemolitionPatch", 1, true),
+            ("PatchWorld_EgyptFleetBoats+ApplyToScenePatch", 1, true),
+            ("PatchWorld_EgyptFleetBoats+ApplyFleetCarryPatch", 1, true),
+            ("PatchWorld_EgyptFleetBoats+SetMinimumTechAgePatch", 1, true),
+            ("PatchWorld_EgyptFleetBoats+CastleUpgradedPatch", 1, true),
+            ("PatchWorld_EgyptFleetBoats+WallUpgradedPatch", 1, true),
+            ("PatchWorld_EgyptFleetBoats+PoolInitPatch", 1, true),
+            ("PatchWorld_EgyptBannerBoost+BuffDataStorageInitPatch", 1, true),
+            ("PatchWorld_EgyptBannerBoost+StartRecruitingPatch", 1, true),
+            ("PatchWorld_EgyptBannerBoost+RenderFormationIconsPatch", 1, true),
+            ("PatchWorld_EgyptBannerBoost+HasSteedUnitIncreasePatch", 1, true),
+            ("PatchWorld_EgyptBannerBoost+UnregisterUnitPatch", 1, true),
+            ("PatchWorld_EgyptBannerBoost+WorkerApplicableBuffsPatch", 1, true),
             ("PatchRoles_EgyptDemolisherHermit+ResetWallPatch", 1, true),
             ("PatchRoles_EgyptDemolisherHermit+HolderInitPatch", 1, true),
             ("PatchRoles_EgyptDemolisherHermit+PoolInitPatch", 1, true),
@@ -4274,9 +4295,24 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 446 : 426;
+        int expectedOwnerCount = hasLurkerHooks ? 458 : 426;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
+
+        var config = reader.GetTypeDefinition(FindType(reader, mod, "ModConfig"));
+        foreach (string feature in new[] { "EgyptFleetBoats", "EgyptBannerBoost" })
+        {
+            Checks.Check(config.GetFields().Any(handle => reader.GetString(reader.GetFieldDefinition(handle).Name)
+                    == feature + "Enabled"),
+                "Android config includes " + feature);
+            Checks.Check(BodyCallsMethod(pe, reader, config, "Toggle" + feature, "Save", mod + ".ModConfig"),
+                "Android " + feature + " toggle saves through ModConfig");
+        }
+        Checks.Check(BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe), "OnDeinitializeMelon",
+                "ClearForDeinitialize", mod + ".PatchWorld_EgyptFleetBoats") == hasLurkerHooks
+            && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe), "OnDeinitializeMelon",
+                "ClearForDeinitialize", mod + ".PatchWorld_EgyptBannerBoost") == hasLurkerHooks,
+            "Android deinitialization clears Egypt caches on supported interop");
 
         var profiles = FindType(reader, mod, "WorldConfigProfiles");
         Checks.Check(!profiles.IsNil, "Android artifact links WorldConfigProfiles");

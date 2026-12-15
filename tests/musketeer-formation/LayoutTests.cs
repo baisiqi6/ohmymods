@@ -34,6 +34,20 @@ namespace MusketeerFormationTests
 
         private static void Composition()
         {
+            Case.Run("Khonsu worker line stays ahead of the musketeer row", () =>
+            {
+                var baseline = new[]
+                {
+                    Formation.UnitTypes.FleetBoat, Formation.UnitTypes.Gap, Formation.UnitTypes.Worker,
+                    Formation.UnitTypes.Worker, Formation.UnitTypes.Archer, Formation.UnitTypes.Pikemen
+                };
+                Check.True(MusketeerFormationLayout.TryCompose(baseline, 2, true, out var types,
+                    out var boats, out var musketeers, out _), "compose Khonsu");
+                Check.Sequence(new[] { 0, 1 }, boats, "expanded fleet block");
+                Check.Sequence(new[] { 3, 4, 5 }, musketeers, "row follows the fleet gap");
+                Check.Sequence(baseline[2..], types[6..], "land line stays together");
+            });
+
             Case.Run("the row is inserted after the lead block and before the first archer", () =>
             {
                 var baseline = new[]

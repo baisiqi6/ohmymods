@@ -349,6 +349,8 @@ public sealed class Probe : MelonMod
   try { KingdomEnhancedMod.PatchRoles_GreeceFireHermitCabin.ClearForDeinitialize(); } catch { }
 #if KTC_GAME_248 || KTC_GAME_250
   try { KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit.ClearForDeinitialize(); } catch { }
+  try { KingdomEnhancedMod.PatchWorld_EgyptFleetBoats.ClearForDeinitialize(); } catch { }
+  try { KingdomEnhancedMod.PatchWorld_EgyptBannerBoost.ClearForDeinitialize(); } catch { }
 #endif
   KingdomEnhancedMod.NorseBerserkerHermitRuntime.ClearMapIcons();
   try { KingdomEnhancedMod.PatchWorld_BarrenGrassReseed.ResetForDeinitialize(); } catch { }

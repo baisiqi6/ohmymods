@@ -17,6 +17,15 @@ if (args.Length == 1 && args[0] == "--universal")
     Console.WriteLine($"PASS universal: {checks} assertions");
     return;
 }
+foreach (var (reduction, expectedDelay) in new[] { (-1f, 10f), (0f, 10f), (3f, 7f), (100f, 2f) })
+{
+    var policy = new HeavyShieldBlockPolicy();
+    Check(policy.Activate(), "shield begins in guarding state");
+    Check(policy.TryBeginBash(10f, reduction), "first shield bash can start immediately");
+    policy.EndBash();
+    Check(!policy.TryBeginBash(10f + expectedDelay - .01f, reduction), "reduced bash cooldown still running");
+    Check(policy.TryBeginBash(10f + expectedDelay, reduction), "reduced bash cooldown at boundary");
+}
 void Step(Fixture f, float dt=.25f) {Time.deltaTime=dt;Time.time+=dt;Time.unscaledTime+=dt;Time.unscaledTimeAsDouble+=dt;Time.frameCount++;HeavyShieldActorVisuals.Tick(f.Handle.GoId);HeavyShieldRuntime.Tick();}
 void Guard(Fixture f) {HeavyShieldRuntime.Tick();for(int i=0;i<8;i++)Step(f);Check(HeavyShieldActorVisuals.GuardReady(f.Archer,f.Handle.Life),"equip completes before guard");}
 HeavyShieldSavedCombatState State(Fixture f){Check(HeavyShieldRuntime.CaptureCombat(f.Handle,out var s),"capture exact career");return s;}
