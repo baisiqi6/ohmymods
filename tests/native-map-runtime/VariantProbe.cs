@@ -469,10 +469,10 @@ namespace RuntimeProbe
             Pair p = NewPair(); Bind(p, p.B);
             object[] read = { p.Reign, 13, 0, 0, 0 };
             Check((bool)Call("TryReadLand", read), "read actual B data before buffered requests");
-            object[] built = { p.B, read[2], read[3], read[4], null, null };
+            object[] built = { p.B, 13, read[2], read[3], read[4], null, null };
             Call("BuildRequests", built);
-            var requests = (List<MapIconRequest>)built[4];
-            var sources = (List<UIMapIcon>)built[5];
+            var requests = (List<MapIconRequest>)built[5];
+            var sources = (List<UIMapIcon>)built[6];
             Check(requests.Count == 1 && requests[0].TypeId == 14, "callback fingerprint uses actual type14");
             var holder = new GameObject("cached valid B holder");
             var view = new MapMountIconView { Land = p.B, LandIndex = 13, Overview = false,
@@ -495,8 +495,8 @@ namespace RuntimeProbe
             p.Reign.landData[13].steedSpawns[0] = (SteedType)14;
             p.Reign.landData[13].steedSpawns[1] = (SteedType)15;
             object[] read = { p.Reign, 13, 0, 0, 0 }; Check((bool)Call("TryReadLand", read), "pager fresh actual requests");
-            object[] built = { p.B, read[2], read[3], read[4], null, null }; Call("BuildRequests", built);
-            var requests = (List<MapIconRequest>)built[4]; var sources = (List<UIMapIcon>)built[5];
+            object[] built = { p.B, 13, read[2], read[3], read[4], null, null }; Call("BuildRequests", built);
+            var requests = (List<MapIconRequest>)built[5]; var sources = (List<UIMapIcon>)built[6];
             Check(requests.Count == 2 && requests[0].TypeId == 14 && requests[1].TypeId == 15, "pager exact data identities");
             var style = new GameObject("native button style");
             p.Menu.leftButton = style.AddComponent<Button>();

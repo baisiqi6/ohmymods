@@ -128,6 +128,8 @@ namespace KingdomEnhancedMod
         private static MapIconBox _worldBandArea;
         private static bool _worldSuspended;                       // world override 挂起（single1/未知）：数据回调不重建
         private static RectTransform _worldPhysicalPaper;          // exact 物理纸缓存引用（stamp/fit 共用）
+        private static RectTransform _observedPhysicalPaper;
+        private static float _observedFullPhysicalWidth;
         private static readonly List<RectTransform> _bannerExcludedRects = new List<RectTransform>(4);
         // 新岸线（KEM_MapExtensionIsland）绑定状态：canonical owner token（登记代际）+ 岸内 mask 缓存 + detail memo。
         // owner = ExtensionIslandMap 的登记 Owner 实例（跨 wrapper alias 同一 token；换 campaign/同 menu 换
@@ -574,7 +576,7 @@ namespace KingdomEnhancedMod
                     // 只有 exact 登记扩展走 shape 绑定（native 0..9 一律不碰）。
                     if (!overview && extensionScope) EnsureDetailShape(land, menu);
                     WithdrawIcons();
-                    if (ownedMainMap != null) EnsureOverviewLayout(ownedMainMap);
+                    if (ownedMainMap != null) EnsureOverviewLayout(ownedMainMap, menu);
                     return;
                 }
 
@@ -598,7 +600,7 @@ namespace KingdomEnhancedMod
                         ? ownedMainMap.gameObject.GetComponent<RectTransform>() : null;
                     if (!OverviewLayoutCommitted(ownedMainMap, overviewPaper))
                     {
-                        EnsureOverviewLayout(ownedMainMap);
+                        EnsureOverviewLayout(ownedMainMap, menu);
                         return;
                     }
                 }
@@ -649,7 +651,7 @@ namespace KingdomEnhancedMod
                     return;
                 }
 
-                if (overview && menu != null && menu._mainMap != null) EnsureOverviewLayout(menu._mainMap);
+                if (overview && menu != null && menu._mainMap != null) EnsureOverviewLayout(menu._mainMap, menu);
 
                 if (overview)
                 {
@@ -828,7 +830,7 @@ namespace KingdomEnhancedMod
         /// <summary>
         /// 归还本模块持有的全部 shore/detail 绑定：ReleaseOwner(canonical token)（归还仍持有的 Image →
         /// 恢复 native sprite）→ 恢复 detail 独立快照队列（**几何归还与 sprite 租约成功分开**）→
-        /// 仅在该 owner 全部租约完成/确证 native dead 时才清 captured 身份并销毁无责任缓存。
+        /// 仅在该 owner 全部租约完成/确证 native dead 时才清 captured 身份，预制岸线继续供重开复用。
         /// P2：setter 临时失败会留下 live 租约/pending restore —— 此时保留 captured owner/menu（cleanup 身份），
         /// 后续 exact owner 回调（OnDisable/Clear）可再次收尾；显示幂等标记（land/token）清掉，两者分离。
         /// 绝不 ReleaseAll/Reset 绕过范围。
@@ -878,10 +880,6 @@ namespace KingdomEnhancedMod
                     MapIconLog.Once("shore-release-deferred",
                         "shore release deferred: owner still has outstanding lease(s); queued for exact retry");
                 }
-            }
-            else
-            {
-                MapExtensionIslandArt.DestroyCacheIfUnused();
             }
             if (!queued)
             {
@@ -1075,6 +1073,8 @@ namespace KingdomEnhancedMod
                 ReleaseWorldGate(owner);   // 几何全撤：不再需要门（下个周期按新状态重新评估）
                 _worldSuspended = true;  // r15：数据回调不得借旧 commit 重建全纸面 holder
                 _worldPhysicalPaper = null;
+                _observedPhysicalPaper = null;
+                _observedFullPhysicalWidth = 0f;
                 _overviewApplied = false;
                 _overviewLandCount = -1;
                 _viewportCycle = null;   // 重开/换 owner 后从零请求新的有界周期
@@ -3323,7 +3323,7 @@ namespace KingdomEnhancedMod
         /// `MapTimelineMenu.Update` tick（两个不同 frame 的一致测量后）——同帧 11 个 UILand 回调不能
         /// 充当稳定证据。已提交且环境匹配时保持（视口变化由 tick 的 stamp 检测）。
         /// </summary>
-        private static void EnsureOverviewLayout(UIMainMap map)
+        private static void EnsureOverviewLayout(UIMainMap map, MapTimelineMenuGreece menu)
         {
             try
             {
@@ -3331,7 +3331,7 @@ namespace KingdomEnhancedMod
                 if (paper == null) return;
                 if (OverviewLayoutCommitted(map, paper)) return;
                 if (_worldSuspended) return;   // r15：single1/挂起期间数据回调不请求/不重建 world 布局
-                RequestViewportCycle(map, paper);
+                RequestViewportCycle(map, paper, menu);
             }
             catch (Exception e)
             {
@@ -3366,7 +3366,7 @@ namespace KingdomEnhancedMod
             internal int LastTickFrame = -1;
         }
 
-        private static void RequestViewportCycle(UIMainMap map, RectTransform paper)
+        private static void RequestViewportCycle(UIMainMap map, RectTransform paper, MapTimelineMenuGreece menu)
         {
             ViewportCycle cycle = _viewportCycle;
             bool created = cycle == null || cycle.Map != map || cycle.Paper != paper;
@@ -3374,6 +3374,8 @@ namespace KingdomEnhancedMod
             {
                 cycle = new ViewportCycle { Map = map, Paper = paper };
                 _viewportCycle = cycle;
+                _worldPhysicalPaper = null;
+                CollectMaskRects(paper);
             }
             Il2CppReferenceArray<UILand> lands = map._lands;
             int landCount = lands == null ? 0 : lands.Length;
@@ -3383,7 +3385,7 @@ namespace KingdomEnhancedMod
             if (!created && !environmentChanged) return;   // 同环境重复请求不重置有界周期
             cycle.RequestedLandCount = landCount;
             cycle.RequestedExtension = extension;
-            ResetViewportCycle(cycle, ViewportStamp(paper));
+            ResetViewportCycle(cycle, ViewportStamp(paper, menu));
         }
 
         private static void ResetViewportCycle(ViewportCycle cycle, long stamp)
@@ -3395,23 +3397,6 @@ namespace KingdomEnhancedMod
             cycle.FailureLogged = false;
             cycle.PreparedExpansion = false;
             cycle.Stamp = stamp;
-        }
-
-        /// <summary>tick 稳定门：读不到状态一律 false（unknown 不当 stable）。</summary>
-        private static bool TryReadMenuStableState(MapTimelineMenuGreece greek, out int worldState,
-            out bool animating, out bool scrolled)
-        {
-            worldState = -1;
-            animating = true;
-            scrolled = false;
-            try
-            {
-                worldState = (int)greek._openWorldMapState;
-                animating = greek.isAnimating;
-                scrolled = greek.HasScrolledTargetLand;
-                return true;
-            }
-            catch (Exception) { return false; }
         }
 
         /// <summary>
@@ -3450,7 +3435,7 @@ namespace KingdomEnhancedMod
                 }
 
                 object token = ExtensionIslandMap.TryGetVisualOwnerToken();
-                long stamp = ViewportStamp(paper);
+                long stamp = ViewportStamp(paper, greek);
                 // P1：canonical 换代检测必须在预算/超时**之前**——旧 scope 的计时器不得给新 scope 判超时。
                 // token/menu/map/campaign 任一变化 ⇒ 旧门中性退休（只还原/销毁旧 scope 自有组）+ 新 scope 独立预算。
                 if (_worldGateMenu != null &&
@@ -3704,9 +3689,8 @@ namespace KingdomEnhancedMod
         /// <summary>
         /// MapTimelineMenu.Update postfix（唯一新增入口）：真实跨帧 tick。
         /// - 每 Time.frameCount 至多推进一次（同帧多岛/多次调用不能推进稳定计数）；
-        /// - exact Greek + 本 owned map；ShowingWorld && !isAnimating && HasScrolledTargetLand 三条件
-        ///   （读不到状态不推进）；postfix 看到的是上一帧 canvas layout 的结果，因此要求两个不同 frame
-        ///   的一致测量才提交；
+        /// - exact Greek + 本 owned map + ShowingWorld。按展开并停止滚动后的坐标测量，
+        ///   要求两个不同 frame 的一致测量才提交；
         /// - 稳定后只读 O(1) stamp（Screen/safeArea/canvas/paper/缓存 mask），变化才开新有界周期；
         /// - 首次也绝不提前成功。
         /// </summary>
@@ -3779,9 +3763,6 @@ namespace KingdomEnhancedMod
                     if (cycle.Map != map || cycle.Paper != paper) cycle = null;   // 换 map/paper：丢弃旧周期
                 }
 
-                if (!TryReadMenuStableState(greek, out int worldState, out bool animating, out bool scrolled)) return;
-                if (worldState != 0 || animating || !scrolled) return;
-
                 // 几何是否需要（与 r9 决策一致）：icons ON；或 OFF 但 exact 注册 + 可用（恢复/返航）。
                 bool registered = FindRegisteredExtension(map) != null;
                 bool available = registered && IsExtensionAccessAvailable();
@@ -3794,14 +3775,14 @@ namespace KingdomEnhancedMod
 
                 if (cycle == null)
                 {
-                    RequestViewportCycle(map, paper);
+                    RequestViewportCycle(map, paper, greek);
                     cycle = _viewportCycle;
                     if (cycle == null) return;
                 }
                 cycle.LastTickFrame = frame;
 
                 bool committed = OverviewLayoutCommitted(map, paper);
-                long stamp = ViewportStamp(paper);
+                long stamp = ViewportStamp(paper, greek);
                 if (committed)
                 {
                     if (cycle.Running) { /* 变化后的复测周期进行中 */ }
@@ -3843,7 +3824,7 @@ namespace KingdomEnhancedMod
                     // 测量与应用必须同一坐标系：先做可逆扩张准备（无已提交布局时才做），再测量。
                     RestoreExpansion();
                     RestoreOverview();
-                    ExpandPaper(paper);
+                    ExpandPaper(paper, IsMenuAnimating(menu));
                 }
                 cycle.PreparedExpansion = true;
             }
@@ -3866,8 +3847,8 @@ namespace KingdomEnhancedMod
             }
 
             cycle.Attempts++;
-            RectTransform measureReference = FindPhysicalPaperImage(FindAncestorByName(paper.transform, "Map Area"));
-            VisibleMeasurement measurement = MeasureVisiblePaper(paper, measureReference);
+            RectTransform measureReference = ResolvePhysicalPaper(paper);
+            VisibleMeasurement measurement = MeasureVisiblePaper(paper, measureReference, menu);
             if (!measurement.Success)
             {
                 if (!cycle.FailureLogged)
@@ -3897,6 +3878,7 @@ namespace KingdomEnhancedMod
             bool committed = CommitOverviewLayout(map, menu, paper, measurement.Rect, signature);
             if (committed)
             {
+                cycle.Stamp = ViewportStamp(paper, menu);
                 cycle.Running = false;
             }
             else
@@ -4388,7 +4370,7 @@ namespace KingdomEnhancedMod
                 RestoreExpansion();
                 RestoreOverview();
 
-                ExpandPaper(paper);
+                ExpandPaper(paper, IsMenuAnimating(menu));
                 if (landCount == 0) return false;
 
                 float paperW = paper.rect.width;
@@ -4560,7 +4542,7 @@ namespace KingdomEnhancedMod
                 // r15 post-final-geometry：从**实际最终** paper/masks/投影重新测量并 roundtrip；
                 // 旧 verifiedRect 的 hash 不算（合同）。不一致 → 回滚快照、不提交/不刷图标/不写签名。
                 RectTransform postReference = ResolvePhysicalPaper(paper);
-                VisibleMeasurement postMeasure = MeasureVisiblePaper(paper, postReference);
+                VisibleMeasurement postMeasure = MeasureVisiblePaper(paper, postReference, menu);
                 if (!postMeasure.Success ||
                     !MapWorldLayout.DomainsEquivalent(verifiedRect, postMeasure.Rect, 1f) ||
                     !ContainsBox(postMeasure.Rect, upperArea, 0.5f) ||
@@ -4661,7 +4643,7 @@ namespace KingdomEnhancedMod
         }
 
         /// <summary>O(1)/常数规模视口 stamp（稳定态每 tick 只读缓存引用）；变化才启动新的有界周期。</summary>
-        private static long ViewportStamp(RectTransform paper)
+        private static long ViewportStamp(RectTransform paper, MapTimelineMenuGreece menu)
         {
             unchecked
             {
@@ -4692,33 +4674,40 @@ namespace KingdomEnhancedMod
                     h = h * 31 + (long)Math.Round(paper.anchoredPosition.x * 4f) +
                         (long)Math.Round(paper.anchoredPosition.y * 4f) * 7;
                 }
-                for (int i = 0; i < _overviewMasks.Count; i++)
-                {
-                    RectTransform mask = _overviewMasks[i];
-                    if (mask == null) continue;
-                    try
-                    {
-                        h = h * 31 + (long)Math.Round(mask.sizeDelta.x * 4f) +
-                            (long)Math.Round(mask.sizeDelta.y * 4f) * 7;
-                        // r15/R3：真实投影角点（位置/相机变化必须改变 stamp，即便 sizeDelta 不变）。
-                        Camera maskCamera = ResolveCanvasCamera(paper);
-                        Rect maskScreen = ScreenRectOf(mask, maskCamera);
-                        h = h * 31 + (long)Math.Round(maskScreen.xMin * 4f) + (long)Math.Round(maskScreen.yMin * 4f) * 7;
-                        h = h * 31 + (long)Math.Round(maskScreen.xMax * 4f) + (long)Math.Round(maskScreen.yMax * 4f) * 7;
-                    }
-                    catch (Exception) { }
-                }
+                Camera camera = ResolveCanvasCamera(paper);
+                bool midUnroll = false;
                 try
                 {
-                    RectTransform physical = _worldPhysicalPaper;
+                    RectTransform physical = ResolvePhysicalPaper(paper);
                     if (physical != null)
                     {
-                        Rect paperScreen = ScreenRectOf(physical, ResolveCanvasCamera(paper));
+                        Rect paperScreen = ResolveExpectedPhysicalScreenRect(paper, physical, camera,
+                            IsMenuAnimating(menu), out midUnroll);
                         h = h * 31 + (long)Math.Round(paperScreen.xMin * 4f) + (long)Math.Round(paperScreen.yMin * 4f) * 7;
                         h = h * 31 + (long)Math.Round(paperScreen.xMax * 4f) + (long)Math.Round(paperScreen.yMax * 4f) * 7;
                     }
                 }
                 catch (Exception) { }
+                for (int i = 0; _viewportCycle?.Paper == paper && i < _overviewMasks.Count; i++)
+                {
+                    RectTransform mask = _overviewMasks[i];
+                    if (mask == null) continue;
+                    try
+                    {
+                        Rect maskScreen = ScreenRectOf(mask, camera);
+                        if (midUnroll && IsUnrollingMask(mask))
+                        {
+                            h = h * 31 + (long)Math.Round(maskScreen.yMin * 4f);
+                            h = h * 31 + (long)Math.Round(maskScreen.yMax * 4f);
+                            continue;
+                        }
+                        h = h * 31 + (long)Math.Round(mask.sizeDelta.x * 4f) +
+                            (long)Math.Round(mask.sizeDelta.y * 4f) * 7;
+                        h = h * 31 + (long)Math.Round(maskScreen.xMin * 4f) + (long)Math.Round(maskScreen.yMin * 4f) * 7;
+                        h = h * 31 + (long)Math.Round(maskScreen.xMax * 4f) + (long)Math.Round(maskScreen.yMax * 4f) * 7;
+                    }
+                    catch (Exception) { }
+                }
                 try
                 {
                     Canvas stampCanvas = FindCanvas(paper);
@@ -4752,15 +4741,8 @@ namespace KingdomEnhancedMod
         /// 屏幕低于像素阈值 / 无交集 / 交集低于像素阈值 / 逆投影 false / paper 本地矩形低于 UI 阈值 /
         /// round-trip 失败 / 异常。**失败不回退全纸**——由调用方保留上一份已验证布局并安排有界复测。
         /// </summary>
-        private static VisibleMeasurement MeasureVisiblePaper(RectTransform paper)
-            => MeasureVisiblePaper(paper, null);
-
-        /// <summary>
-        /// r15 world 测量：参考矩形 = 真实物理纸（scroll_map_bg），**不与总览根 rect 自交**；
-        /// 屏幕域 = Screen∩safeArea∩canvas∩camera，再交物理纸与所有真实 ancestor mask（已做可逆 fit 的两个
-        /// 确证 mask 不再裁剪；其他 mask 仍生效）。逆投影回 paper 本地允许负起点/X1&gt;paperW（不 clamp）。
-        /// </summary>
-        private static VisibleMeasurement MeasureVisiblePaper(RectTransform paper, RectTransform referenceRect)
+        private static VisibleMeasurement MeasureVisiblePaper(RectTransform paper, RectTransform referenceRect,
+            MapTimelineMenuGreece menu)
         {
             var result = new VisibleMeasurement { Success = false, Reason = "invalid" };
             try
@@ -4804,13 +4786,20 @@ namespace KingdomEnhancedMod
                 }
 
                 CollectMaskRects(paper);
-                Rect worldReference = referenceRect != null ? ScreenRectOf(referenceRect, camera)
+                bool midUnroll = false;
+                Rect worldReference = referenceRect != null
+                    ? ResolveExpectedPhysicalScreenRect(paper, referenceRect, camera,
+                        IsMenuAnimating(menu), out midUnroll)
                     : ScreenRectOf(paper, camera);
                 Rect visible = IntersectRect(worldReference, screen);
                 for (int i = 0; i < _overviewMasks.Count; i++)
                 {
-                    if (_overviewMasks[i] == null) continue;
-                    visible = IntersectRect(visible, ScreenRectOf(_overviewMasks[i], camera));
+                    RectTransform mask = _overviewMasks[i];
+                    if (mask == null) continue;
+                    Rect maskScreen = ScreenRectOf(mask, camera);
+                    if (midUnroll && IsUnrollingMask(mask))
+                        maskScreen = new Rect(visible.xMin, maskScreen.yMin, visible.width, maskScreen.height);
+                    visible = IntersectRect(visible, maskScreen);
                 }
                 if (visible.width <= 0f || visible.height <= 0f)
                 {
@@ -4835,11 +4824,14 @@ namespace KingdomEnhancedMod
                     result.Reason = "projection-max";
                     return result;
                 }
+                float scrollShiftX = ResolveWorldScrollShiftX(paper, menu);
+                localMin.x += scrollShiftX;
+                localMax.x += scrollShiftX;
                 Rect local = paper.rect;
                 var box = new MapIconBox(localMin.x - local.xMin, localMin.y - local.yMin,
                     localMax.x - local.xMin, localMax.y - local.yMin);
                 if (!MapViewportPolicy.AcceptPaperRect(box)) { result.Reason = "paper-thin-ui"; return result; }
-                if (!RoundTripInside(box, visible, paper, camera, local)) { result.Reason = "roundtrip"; return result; }
+                if (!RoundTripInside(box, visible, paper, camera, local, scrollShiftX)) { result.Reason = "roundtrip"; return result; }
                 result.Success = true;
                 result.Rect = box;
                 result.Reason = "ok";
@@ -4855,13 +4847,13 @@ namespace KingdomEnhancedMod
 
         /// <summary>把有效矩形角点投影回屏幕，必须仍落在测得的 visible 内（±1px），否则测量不可信。</summary>
         private static bool RoundTripInside(in MapIconBox box, in Rect visible, RectTransform paper, Camera camera,
-            in Rect local)
+            in Rect local, float scrollShiftX)
         {
             try
             {
-                Vector3 world = paper.TransformPoint(new Vector3(box.X0 + local.xMin, box.Y0 + local.yMin, 0f));
+                Vector3 world = paper.TransformPoint(new Vector3(box.X0 - scrollShiftX + local.xMin, box.Y0 + local.yMin, 0f));
                 Vector2 cornerMin = RectTransformUtility.WorldToScreenPoint(camera, world);
-                world = paper.TransformPoint(new Vector3(box.X1 + local.xMin, box.Y1 + local.yMin, 0f));
+                world = paper.TransformPoint(new Vector3(box.X1 - scrollShiftX + local.xMin, box.Y1 + local.yMin, 0f));
                 Vector2 cornerMax = RectTransformUtility.WorldToScreenPoint(camera, world);
                 const float tol = 1f;
                 return cornerMin.x >= visible.xMin - tol && cornerMin.x <= visible.xMax + tol &&
@@ -4872,10 +4864,83 @@ namespace KingdomEnhancedMod
             catch (Exception) { return false; }
         }
 
+        private static bool IsUnrollingMask(RectTransform mask)
+            => mask.name == "Content Area" || mask.name == "Lands Container";
+
+        private static bool IsMenuAnimating(MapTimelineMenuGreece menu)
+        {
+            if (menu == null) return false;
+            try { return menu.isAnimating; }
+            catch (Exception) { return false; }
+        }
+
+        private static Rect ResolveExpectedPhysicalScreenRect(RectTransform paper, RectTransform physicalPaper,
+            Camera camera, bool animating, out bool midUnroll)
+        {
+            midUnroll = false;
+            if (paper == null || physicalPaper == null) return default;
+            Rect r = physicalPaper.rect;
+            float paperWidth = paper.rect.width;
+            if (!animating)
+            {
+                if (r.width >= paperWidth - 0.5f)
+                {
+                    _observedPhysicalPaper = physicalPaper;
+                    _observedFullPhysicalWidth = r.width;
+                }
+                return ScreenRectOf(physicalPaper, camera, r);
+            }
+
+            float expectedFullW = Math.Max(paperWidth, r.width);
+            if (_observedPhysicalPaper == physicalPaper && _observedFullPhysicalWidth >= paperWidth - 0.5f)
+            {
+                expectedFullW = _observedFullPhysicalWidth;
+            }
+            else
+            {
+                Transform scroller = paper.parent;
+                Transform holderTf = scroller != null ? scroller.Find("LandsHolder") : null;
+                RectTransform holder = holderTf != null ? holderTf.TryCast<RectTransform>() : null;
+                RectTransform content = FindAncestorByName(paper, "Content Area");
+                if (holder != null && holder.rect.width > 0f && content != null)
+                {
+                    float originalContentDeltaX = content.sizeDelta.x;
+                    for (int i = 0; i < Expanded.Count; i++)
+                    {
+                        if (Expanded[i].Rect != content) continue;
+                        originalContentDeltaX = Expanded[i].SizeDelta.x;
+                        break;
+                    }
+                    float derivedFullW = holder.rect.width + (physicalPaper.sizeDelta.x - originalContentDeltaX);
+                    if (derivedFullW > expectedFullW) expectedFullW = derivedFullW;
+                }
+            }
+
+            if (r.width > 1f && r.width < expectedFullW - 0.5f)
+            {
+                // Map Area is left-pivoted. Its parchment grows to the right.
+                midUnroll = true;
+                r = new Rect(r.xMin, r.yMin, expectedFullW, r.height);
+            }
+            return ScreenRectOf(physicalPaper, camera, r);
+        }
+
+        private static float ResolveWorldScrollShiftX(RectTransform paper, MapTimelineMenuGreece menu)
+        {
+            if (menu == null || menu.landScroller == null || paper == null) return 0f;
+            float scrollerX = menu.landScroller.anchoredPosition.x;
+            if (Math.Abs(scrollerX) <= 0.001f) return 0f;
+            float scaleX = paper.localScale.x;
+            if (Math.Abs(scaleX) <= 0.0001f) scaleX = 1f;
+            return scrollerX / scaleX;
+        }
+
         /// <summary>RectTransform 四角在屏幕空间的 AABB（相机可为 null = overlay）。</summary>
         private static Rect ScreenRectOf(RectTransform rect, Camera camera)
+            => ScreenRectOf(rect, camera, rect.rect);
+
+        private static Rect ScreenRectOf(RectTransform rect, Camera camera, in Rect r)
         {
-            Rect r = rect.rect;
             float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
             for (int i = 0; i < 4; i++)
             {
@@ -5059,12 +5124,8 @@ namespace KingdomEnhancedMod
         /// 只受真正带 RectMask2D 的祖先约束（单次夹取，R2 不再对任意零宽 LayoutGroup 祖先做多轮回退）；
         /// 每次修改前快照（sizeDelta+anchoredPosition），teardown 全量还原。
         /// </summary>
-        private static void ExpandPaper(RectTransform paper)
+        private static void ExpandPaper(RectTransform paper, bool animating)
         {
-            RectTransform mapArea = FindAncestorByName(paper.transform, "Map Area");
-            RectTransform contentArea = FindAncestorByName(paper.transform, "Content Area");
-            RectTransform landsContainer = FindAncestorByName(paper.transform, "Lands Container");
-
             // r15：不再扩大 mainMap 根/物理纸本身（避免与 HorizontalLayoutGroup 分页竞争、避免把物理纸放大到超屏）；
             // 只把两个确证 RectMask2D（Content Area / Lands Container）**可逆 fit** 到物理纸 safe 内框，
             // 从而让 world 域 = 整张实际可见物理纸（其余真实 ancestor mask 仍参与交集）。
@@ -5074,11 +5135,11 @@ namespace KingdomEnhancedMod
             // 必须一起扩大：mask 扩到 314×208 后四边（左 4 / 右 4 / 下 5 / 上 3）会露在底纸之外。
             // 目标 = MapArea 实寸 322×216 并对齐 MapArea 真实中心 ⇒ 底纸最终 = MapArea 矩形。
             // sprite / material / Image 类型 / Tiled 参数 / Scroll Left-Right 卷轴一律不动（只动 Rect）。
-            RectTransform physicalPaper = FindPhysicalPaperImage(mapArea);
+            RectTransform physicalPaper = ResolvePhysicalPaper(paper);
             // r15：物理纸保持原生（只读参考）；world 域由它也参与的交集定义。
 
             // r15：world-only mask viewport fit（exact 两个确证 RectMask2D；保存 rect 字段，state1/off/owner 换代原样恢复）。
-            FitWorldMasks(paper, physicalPaper);
+            FitWorldMasks(paper, physicalPaper, animating);
 
             // r15：不再移动 mainMap 根 rect（world 域允许超出根 rect；分页/HorizontalLayoutGroup 不动）。
 
@@ -5095,16 +5156,17 @@ namespace KingdomEnhancedMod
         /// 不禁用/删除 mask、不 reparent、不动分页与 root；其余 ancestor mask 仍参与交集。
         /// 任一步失败 → 该 mask 原样（fail-closed）。
         /// </summary>
-        private static void FitWorldMasks(RectTransform paper, RectTransform physicalPaper)
+        private static void FitWorldMasks(RectTransform paper, RectTransform physicalPaper, bool animating)
         {
             _worldMasksFitCount = 0;
-            if (physicalPaper != null) _worldPhysicalPaper = physicalPaper;
             if (paper == null || physicalPaper == null) return;
             Camera camera = ResolveCanvasCamera(paper);
             Rect screen = ScreenDomain(paper);
             if (!MapViewportPolicy.AcceptScreenIntersection(screen.width, screen.height)) return;
             Rect target = IntersectRect(ScreenRectOf(physicalPaper, camera), screen);
-            if (!MapViewportPolicy.AcceptScreenIntersection(target.width, target.height)) return;
+            if (animating
+                ? target.width <= 1f || target.height < MapViewportPolicy.MinVisiblePixels
+                : !MapViewportPolicy.AcceptScreenIntersection(target.width, target.height)) return;
             RectTransform contentArea = FindAncestorByName(paper.transform, "Content Area");
             RectTransform landsContainer = FindAncestorByName(paper.transform, "Lands Container");
             if (FitMaskToScreen(target, camera, contentArea)) _worldMasksFitCount++;
@@ -5701,7 +5763,7 @@ namespace KingdomEnhancedMod
         /// <summary>
         /// 扩展几何提交事务失败的统一回滚：本次提交写入的 world 变换/子 rect 快照归还
         /// （RestoreExpansion + RestoreOverview）→ 释放本模块全部 shore/detail 绑定（borrowedImage 恢复
-        /// native、自有资源无责任才销毁、detail 几何快照归还）。之后不写 applied、不开 reveal：
+        /// native、保留只读缓存、detail 几何快照归还）。之后不写 applied、不开 reveal：
         /// world 与 detail 都不出现"半新半旧"的混合可见态（诚实整体 fallback，下个周期有界重试）。
         /// </summary>
         private static void FailExtensionCommit()
@@ -5941,13 +6003,15 @@ namespace KingdomEnhancedMod
             catch (Exception) { return null; }
         }
 
-        /// <summary>缓存 exact 物理纸引用（不每帧 FindPhysicalPaper/扫树；对象销毁后才重新解析）。</summary>
+        /// <summary>为当前视口周期缓存 exact 物理纸引用。</summary>
         private static RectTransform ResolvePhysicalPaper(RectTransform paper)
         {
-            if (_worldPhysicalPaper != null) return _worldPhysicalPaper;
+            bool currentPaper = _viewportCycle?.Paper == paper;
+            if (currentPaper && _worldPhysicalPaper != null) return _worldPhysicalPaper;
             RectTransform mapArea = FindAncestorByName(paper != null ? paper.transform : null, "Map Area");
-            _worldPhysicalPaper = FindPhysicalPaperImage(mapArea);
-            return _worldPhysicalPaper;
+            RectTransform physicalPaper = FindPhysicalPaperImage(mapArea);
+            if (currentPaper) _worldPhysicalPaper = physicalPaper;
+            return physicalPaper;
         }
 
         /// <summary>

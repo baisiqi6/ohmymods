@@ -140,7 +140,12 @@ namespace UnityEngine
 
     public class Object : Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase
     {
-        public Object() { }
+        // Count art allocations independently of UI objects created by layout.
+        internal static int CreateCount;
+        public Object()
+        {
+            if (this is Texture2D || this is UI.Sprite) CreateCount++;
+        }
         internal Object(IntPtr pointer) : base(pointer) { }
         public string name;
         private bool _destroyed;
@@ -454,7 +459,11 @@ namespace UnityEngine
 
         internal Vector3 WorldPosition
         {
-            get { return parent == null ? localPosition : parent.WorldPosition + Mul(parent.WorldScale, localPosition); }
+            get
+            {
+                Vector3 position = this is RectTransform rect ? rect.LayoutLocalPosition : localPosition;
+                return parent == null ? position : parent.WorldPosition + Mul(parent.WorldScale, position);
+            }
         }
 
         internal Vector3 WorldScale
@@ -589,7 +598,33 @@ namespace UnityEngine
             }
         }
 
-        public Rect rect => new Rect(-pivot.x * _sizeDelta.x, -pivot.y * _sizeDelta.y, _sizeDelta.x, _sizeDelta.y);
+        // Opt in for the stretched MapOpen hierarchy. Older fixtures use absolute local positions.
+        internal bool UseAnchorLayout;
+
+        internal Vector3 LayoutLocalPosition
+        {
+            get
+            {
+                if (!UseAnchorLayout || parent is not RectTransform parentRect) return base.localPosition;
+                Vector2 reference = AnchorReference(parentRect);
+                return new Vector3(reference.x + _anchoredPosition.x, reference.y + _anchoredPosition.y, 0f);
+            }
+        }
+
+        public Rect rect
+        {
+            get
+            {
+                Vector2 size = _sizeDelta;
+                if (UseAnchorLayout && parent is RectTransform parentRect)
+                {
+                    Rect bounds = parentRect.rect;
+                    size.x += bounds.width * (anchorMax.x - anchorMin.x);
+                    size.y += bounds.height * (anchorMax.y - anchorMin.y);
+                }
+                return new Rect(-pivot.x * size.x, -pivot.y * size.y, size.x, size.y);
+            }
+        }
     }
 
     public class Canvas : Behaviour

@@ -164,7 +164,7 @@ internal static class Program
 
     private static void TestC(Color32[] raw, int width, int height)
     {
-        Check(width == 2034 && height == 738, "C reviewed source dimensions");
+        Check(width == 224 && height == 80, "C reviewed source dimensions");
         var expected = MapExtensionIslandArt.BuildPrep(raw, width, height, 224);
         var actual = MapExtensionIslandArtVariant.Prepare(14, raw, width, height);
         Check(actual != null && actual.Width == 228 && actual.Height == 84, "C strict frame without padding");
@@ -413,10 +413,10 @@ internal static class Program
             MapExtensionIslandArtVariant.ResourceNameFor(14) == CResource &&
             MapExtensionIslandArtVariant.ResourceNameFor(12) == null, "exact per-land resource names");
         byte[] a = Read(AResource), b = Read(BResource), c = Read(CResource);
-        Check(Sha(c) == "59719ec5fdc0ded583b788db28f843c89e682ca4d9ebc54c290b8b5bb6e69ede",
+        Check(Sha(c) == "7a75ae49de5df4c6b0c887d3c3d369fbf69272ad4266870ca26ef50279bc2125",
             "C reviewed raw bytes embedded");
-        Check(Sha(a) == "e6553ee238ca85f238953b25df362de6e4bbdc4eb186b5758838aa12abb0a222" &&
-            Sha(b) == "e6bf8ac288c023ea849d309b02a71863cf0d1f234dff04b0b0c1201fc9615658", "reviewed raw asset bytes embedded");
+        Check(Sha(a) == "902048ccf274bafd3ecc84c010e0b022ed958883db6865de75f09fb4f4aff4e5" &&
+            Sha(b) == "699cd2f30e9944db68d87ec0179e97ac75f2c608d6298f9df164e1120a1ae744", "reviewed raw asset bytes embedded");
         Png.DecodeBottomUp(a, out int aw, out int ah, out Color32[] ap);
         Png.DecodeBottomUp(b, out int bw, out int bh, out Color32[] bp);
         Png.DecodeBottomUp(c, out int cw, out int ch, out Color32[] cp);
