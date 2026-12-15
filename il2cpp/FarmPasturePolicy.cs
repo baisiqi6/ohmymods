@@ -18,6 +18,42 @@ internal static class FarmPasturePolicy
     internal const float Width = 2f * PlotWidth;
     internal const float FarmRadius = 2.2f;
     internal const float WallClearance = 1.35f;
+    internal const int GroomColorVariantCount = 4;
+
+    internal static int GroomColorVariant(uint seed) => (int)(seed % GroomColorVariantCount);
+
+    internal static (float R, float G, float B) GroomOutfitRgb(uint seed) => GroomColorVariant(seed) switch
+    {
+        0 => (0.710f, 0.710f, 0.423f),
+        1 => (0.741f, 0.306f, 0.000f),
+        2 => (0.580f, 0.365f, 0.140f),
+        _ => (0.533f, 0.000f, 0.094f)
+    };
+
+    internal static (float R, float G, float B) GroomSkinRgb(uint seed)
+    {
+        float v = GroomColorVariant(seed) switch { 0 => 0.18f, 1 => 0.25f, 2 => 0.21f, _ => 0.31f };
+        return HsbToRgb(v * 20f / 360f, 0.19f + v / 5f, 0.97f - v * 0.65f);
+    }
+
+    internal static (float R, float G, float B) HsbToRgb(float hue, float saturation, float brightness)
+    {
+        hue %= 1f;
+        if (hue < 0f) hue += 1f;
+        float degrees = hue * 360f;
+        float difference = brightness * saturation;
+        float min = brightness - difference;
+        (float r, float g, float b) = degrees switch
+        {
+            < 60f => (brightness, min + degrees * difference / 60f, min),
+            < 120f => (min + (120f - degrees) * difference / 60f, brightness, min),
+            < 180f => (min, brightness, min + (degrees - 120f) * difference / 60f),
+            < 240f => (min, min + (240f - degrees) * difference / 60f, brightness),
+            < 300f => (min + (degrees - 240f) * difference / 60f, min, brightness),
+            _ => (brightness, min, min + (360f - degrees) * difference / 60f)
+        };
+        return (Math.Clamp(r, 0f, 1f), Math.Clamp(g, 0f, 1f), Math.Clamp(b, 0f, 1f));
+    }
 
     internal static int FarmKeyMilli(float farmX) => (int)Math.Round(farmX * 100f);
 
@@ -183,6 +219,165 @@ internal sealed class FarmPastureDocument
 }
 
 internal enum FarmPasturePhase { Idle, Bucket, Scatter, Scoop, Carry, Throw, Flight }
+
+internal enum FarmPastureHayStage { Waiting, ToStack, ForkReady, ForkStrike, ToPen, DropReady, DropStrike, DropRecover }
+
+internal readonly struct FarmPastureHayStep
+{
+    internal readonly bool Active, ReadyAttack, TriggerAttack, ResetAttack, StackShaken, Carrying;
+    internal readonly float Pace, Facing, PileAlpha;
+
+    internal FarmPastureHayStep(bool active, bool readyAttack, bool triggerAttack, bool resetAttack,
+        float pace, float facing, bool stackShaken, bool carrying, float pileAlpha)
+    {
+        Active = active;
+        ReadyAttack = readyAttack;
+        TriggerAttack = triggerAttack;
+        ResetAttack = resetAttack;
+        Pace = pace;
+        Facing = facing;
+        StackShaken = stackShaken;
+        Carrying = carrying;
+        PileAlpha = pileAlpha;
+    }
+}
+
+internal sealed class FarmPastureHayChore
+{
+    internal const float GroomScaleY = 1.18f;
+    internal const float HayStackOffset = 3.50f;
+    internal const float GroomStackStandOffset = 3.05f;
+    internal const float GroomDepositStandOffset = 1.95f;
+    internal const float DepositPileOffset = 1.55f;
+    internal const float CarryHoldOffsetX = 0.38f;
+    internal const float CarryHoldHeight = 0.24f;
+    internal const float CooldownMin = 28f;
+    internal const float CooldownMax = 40f;
+    internal const float PileDurationSeconds = 14f;
+    internal const float PileFadeSeconds = 2f;
+    internal const float StackShakeSeconds = 0.55f;
+    internal const float MinIdleRemainingSeconds = 6.5f;
+    private const float WalkPace = 1.45f;
+    private uint _random;
+    private float _cooldown;
+    private float _stageTimer;
+
+    internal FarmPastureHayChore(uint seed)
+    {
+        _random = seed == 0u ? 1u : seed;
+        _cooldown = NextCooldown(12f, 18f);
+    }
+
+    internal FarmPastureHayStage Stage { get; private set; }
+    internal float Cooldown => _cooldown;
+    internal bool Carrying { get; private set; }
+    internal float StackShakeTimer { get; private set; }
+    internal float PileTimer { get; private set; }
+    internal bool HasPile => PileTimer > 0f;
+
+    internal FarmPastureHayStep Tick(FarmPasturePhase phase, float idleRemaining, bool night, float dt,
+        float side, ref float groomOffset)
+    {
+        if (!float.IsFinite(dt) || dt < 0f) dt = 0f;
+        PileTimer = Math.Max(0f, PileTimer - dt);
+        StackShakeTimer = Math.Max(0f, StackShakeTimer - dt);
+        bool triggerAttack = false;
+        bool resetAttack = false;
+        float pace = 0f;
+        float facing = Stage <= FarmPastureHayStage.ForkStrike ? side : -side;
+
+        if (night)
+        {
+            resetAttack = Stage >= FarmPastureHayStage.ForkReady;
+            Enter(FarmPastureHayStage.Waiting);
+            Carrying = false;
+            StackShakeTimer = 0f;
+            _cooldown = Math.Max(4f, _cooldown);
+        }
+        else if (Stage == FarmPastureHayStage.Waiting)
+        {
+            _cooldown = Math.Max(0f, _cooldown - dt);
+            if (phase == FarmPasturePhase.Idle && idleRemaining >= MinIdleRemainingSeconds && _cooldown <= 0f)
+                Enter(FarmPastureHayStage.ToStack);
+        }
+        else
+        {
+            // Advance at most one stage per frame so the Animator can observe ReadyAttack before Attack.
+            _stageTimer -= dt;
+            switch (Stage)
+            {
+                case FarmPastureHayStage.ToStack:
+                    if (MoveTo(ref groomOffset, side * GroomStackStandOffset, dt, ref pace, ref facing))
+                        Enter(FarmPastureHayStage.ForkReady, 0.30f);
+                    break;
+                case FarmPastureHayStage.ForkReady when _stageTimer <= 0f:
+                    Enter(FarmPastureHayStage.ForkStrike, 0.35f);
+                    triggerAttack = true;
+                    StackShakeTimer = StackShakeSeconds;
+                    break;
+                case FarmPastureHayStage.ForkStrike when _stageTimer <= 0f:
+                    Enter(FarmPastureHayStage.ToPen);
+                    Carrying = true;
+                    resetAttack = true;
+                    facing = -side;
+                    break;
+                case FarmPastureHayStage.ToPen:
+                    if (MoveTo(ref groomOffset, side * GroomDepositStandOffset, dt, ref pace, ref facing))
+                        Enter(FarmPastureHayStage.DropReady, 0.30f);
+                    break;
+                case FarmPastureHayStage.DropReady when _stageTimer <= 0f:
+                    Enter(FarmPastureHayStage.DropStrike, 0.14f);
+                    triggerAttack = true;
+                    break;
+                case FarmPastureHayStage.DropStrike when _stageTimer <= 0f:
+                    Enter(FarmPastureHayStage.DropRecover, 0.16f);
+                    PileTimer = PileDurationSeconds;
+                    Carrying = false;
+                    break;
+                case FarmPastureHayStage.DropRecover when _stageTimer <= 0f:
+                    Enter(FarmPastureHayStage.Waiting);
+                    _cooldown = NextCooldown(CooldownMin, CooldownMax);
+                    resetAttack = true;
+                    break;
+            }
+        }
+
+        bool readyAttack = Stage is FarmPastureHayStage.ForkReady or FarmPastureHayStage.ForkStrike
+            or FarmPastureHayStage.DropReady or FarmPastureHayStage.DropStrike or FarmPastureHayStage.DropRecover;
+        return new FarmPastureHayStep(Stage != FarmPastureHayStage.Waiting, readyAttack, triggerAttack, resetAttack,
+            pace, facing, StackShakeTimer > 0f, Carrying, Math.Min(1f, PileTimer / PileFadeSeconds));
+    }
+
+    private void Enter(FarmPastureHayStage stage, float seconds = 0f)
+    {
+        Stage = stage;
+        _stageTimer = seconds;
+    }
+
+    private static bool MoveTo(ref float offset, float target, float dt, ref float pace, ref float facing)
+    {
+        offset = MoveTowards(offset, target, WalkPace * dt);
+        if (offset == target) return true;
+        facing = target < offset ? -1f : 1f;
+        pace = WalkPace;
+        return false;
+    }
+
+    private static float MoveTowards(float current, float target, float maxDelta)
+    {
+        float remaining = target - current;
+        if (Math.Abs(remaining) <= maxDelta) return target;
+        return current + Math.Sign(remaining) * maxDelta;
+    }
+
+    private float NextCooldown(float min, float max)
+    {
+        _random ^= _random << 13;
+        _random ^= _random >> 17;
+        _random ^= _random << 5;
+        return min + (max - min) * ((_random & 0xFFFFFFu) / 16777215f);
+    }
+}
 
 internal sealed class FarmPastureCycle
 {

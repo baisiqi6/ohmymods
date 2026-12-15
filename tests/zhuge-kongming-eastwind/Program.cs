@@ -319,7 +319,16 @@ static void FireMarks()
 }
 
 static void AtlasDimensions()
-    => CheckAtlases();
+{
+    CheckAtlases();
+    Check(ZhugeAtlasContract.KongmingPixelsPerUnit == 40f, "Kongming must use 40 pixels per unit");
+    Check(ZhugeAtlasContract.KongmingCellWidth == 40, "Kongming cells must be 40 pixels wide");
+    Check(ZhugeAtlasContract.KongmingCellHeight == 45, "Kongming cells must be 45 pixels tall");
+    Check(ZhugeAtlasContract.KongmingCellWidth / ZhugeAtlasContract.KongmingPixelsPerUnit == 1.0d,
+        "Kongming cells must be 1.0 world units wide");
+    Check(ZhugeAtlasContract.KongmingCellHeight / ZhugeAtlasContract.KongmingPixelsPerUnit == 1.125d,
+        "Kongming cells must be 1.125 world units tall");
+}
 
 static void CheckAtlases([System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "")
 {
