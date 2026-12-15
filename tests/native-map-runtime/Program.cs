@@ -93,6 +93,8 @@ namespace RuntimeProbe
                 ScenarioS14ReturnBoundaries();
                 ScenarioS15ExtensionBoundary();
                 ScenarioS16DeferredAwakeReopen();
+                ScenarioS17MapOpenUnroll();
+                ScenarioS18ScrollReturn();
                 if (_factsPath != null) ScenarioFacts();
             }
             catch (Exception e)
@@ -313,11 +315,32 @@ namespace RuntimeProbe
             Check(MapExtensionIslandArt.LeaseCount == 4 && ReferenceEquals(landImage.sprite, shore),
                 "S2/foreign-sender-keeps-owner-leases leases=" + MapExtensionIslandArt.LeaseCount);
 
-            // exact OnDisable：先恢复 native sprite，再在无责任时释放自有资源
+            // exact OnDisable restores native sprites and returns the leases.
+            var prep = MapExtensionIslandArt.Prep;
+            Sprite shoreOutline = MapExtensionIslandArt.Outline;
             menu.OnDisable();
             Check(landImage.sprite != null && !ReferenceEquals(landImage.sprite, shore), "S2/disable-restores-native");
             Check(MapExtensionIslandArt.LeaseCount == 0, "S2/disable-releases-leases got=" + MapExtensionIslandArt.LeaseCount);
-            Check(MapExtensionIslandArt.Prep == null, "S2/disable-destroys-cache");
+            Check(prep != null && shore != null && ReferenceEquals(MapExtensionIslandArt.Prep, prep) &&
+                ReferenceEquals(MapExtensionIslandArt.Shore, shore), "S2/disable-retains-cache");
+
+            int allocations = UnityEngine.Object.CreateCount;
+            Tick(f, 2);
+            Check((bool)ReadStatic("_overviewApplied") && MapExtensionIslandArt.LeaseCount == 4,
+                "S2/reopen-rebinds-world-and-detail");
+            Check(ReferenceEquals(MapExtensionIslandArt.Prep, prep) &&
+                ReferenceEquals(MapExtensionIslandArt.Shore, shore) &&
+                ReferenceEquals(MapExtensionIslandArt.Outline, shoreOutline) &&
+                UnityEngine.Object.CreateCount == allocations, "S2/reopen-reuses-art-without-allocations");
+
+            menu.OnDisable();
+            var shoreTexture = shore.texture;
+            var outlineTexture = shoreOutline.texture;
+            MapExtensionIslandArt.Reset();
+            Check(MapExtensionIslandArt.LeaseCount == 0 && MapExtensionIslandArt.Prep == null &&
+                MapExtensionIslandArt.Shore == null && MapExtensionIslandArt.Outline == null &&
+                shore.Destroyed && shoreOutline.Destroyed && shoreTexture.Destroyed && outlineTexture.Destroyed,
+                "S2/explicit-reset-destroys-cache");
         }
 
         // ------------------------------------------------------------------ S3–S6
@@ -365,6 +388,7 @@ namespace RuntimeProbe
             int[] sixteen = { 21, 22, 23, 24, 25, 26, 13, 14, 15, 16, 2, 4, 7, 3, 38, 6 };
             Fixture f = BuildWorld(withExtension: true, steedCount: 16, types: sixteen);
             // 不跑 world commit/Tick：直接 detail 的 UpdateLand（真实 menu.UpdateLands 路径）——冷启动必须能加载
+            MapExtensionIslandArt.Reset();
             Check(MapExtensionIslandArt.Prep == null && MapExtensionIslandArt.Shore == null, "S4/no-art-before");
             UpdateDetails(f);
             Check(MapExtensionIslandArt.Shore != null &&
@@ -550,6 +574,103 @@ namespace RuntimeProbe
         }
 
         // ------------------------------------------------------------------ S8
+
+        private static Fixture BuildMapOpenWorld(float width)
+        {
+            Fixture f = BuildWorldSized(282f, 175f, withExtension: true, steedCount: 1, types: new[] { 21 });
+            var area = (RectTransform)f.ContentArea.parent;
+            area.pivot = new Vector2(0f, 0.5f);
+            area.sizeDelta = new Vector2(width, 215f);
+            var backdrop = (RectTransform)area.Find("Background Objects");
+            Stretch(backdrop, Vector2.zero, Vector2.zero);
+            var physical = (RectTransform)backdrop.Find("Image");
+            Stretch(physical, new Vector2(-10f, -22f), new Vector2(5f, 0f));
+            Stretch(f.ContentArea, new Vector2(-28f, -30f), new Vector2(14f, 1f));
+            Stretch(f.LandsContainer, Vector2.zero, Vector2.zero);
+            f.Scroller.UseAnchorLayout = true;
+            f.Scroller.anchorMin = Vector2.zero;
+            f.Scroller.anchorMax = Vector2.zero;
+            f.Holder.sizeDelta = new Vector2(294f, 186f);
+            return f;
+        }
+
+        private static void Stretch(RectTransform rect, Vector2 sizeDelta, Vector2 position)
+        {
+            rect.UseAnchorLayout = true;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = sizeDelta;
+            rect.anchoredPosition = position;
+        }
+
+        private static void ScenarioS17MapOpenUnroll()
+        {
+            Console.WriteLine("== S17 MapOpen unroll ==");
+            Fixture f = BuildMapOpenWorld(41f);
+            f.Root.localScale = new Vector3(0.5f, 0.5f, 1f);
+            f.Greek.isAnimating = true;
+            var area = (RectTransform)f.ContentArea.parent;
+            var physical = (RectTransform)area.Find("Background Objects/Image");
+            Check(physical.rect.width == 31f && f.ContentArea.rect.width == 13f &&
+                f.LandsContainer.rect.width == 13f, "S17/collapsed-prefab");
+
+            Tick(f, 1);
+            Check(GateAlpha(f) == 0f && !(bool)ReadStatic("_overviewApplied"), "S17/first-frame-pending");
+            Tick(f, 1);
+            Check((bool)ReadStatic("_overviewApplied") && GateAlpha(f) == 1f, "S17/revealed-during-animation");
+            var domain = (MapIconBox)ReadStatic("_worldDomain");
+            Check(Math.Abs(domain.Width - 312f) < 0.01f, "S17/full-paper-width " + domain.Width);
+            Check(f.ContentArea.rect.width == 31f && f.LandsContainer.rect.width == 31f,
+                "S17/masks-fit-current-paper-at-low-dpi");
+
+            int version = (int)ReadStatic("_overviewGeometryVersion");
+            foreach (float width in new[] { 120f, 240f, 322f })
+            {
+                area.sizeDelta = new Vector2(width, 215f);
+                Tick(f, 2);
+                Check((int)ReadStatic("_overviewGeometryVersion") == version && GateAlpha(f) == 1f,
+                    "S17/no-recommit-at-" + width);
+            }
+            f.Greek.isAnimating = false;
+            Tick(f, 2);
+            Check((int)ReadStatic("_overviewGeometryVersion") == version && GateAlpha(f) == 1f,
+                "S17/settled-keeps-geometry");
+            f.Greek.OnDisable();
+        }
+
+        private static void ScenarioS18ScrollReturn()
+        {
+            Console.WriteLine("== S18 world scroll return ==");
+            Fixture f = BuildMapOpenWorld(322f);
+            Tick(f, 2);
+            var settled = (MapIconBox)ReadStatic("_worldDomain");
+            Check(Math.Abs(settled.X0) < 0.01f && Math.Abs(settled.X1 - 312f) < 0.01f,
+                "S18/settled-domain " + settled.X0 + ".." + settled.X1);
+
+            f.Greek._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingSingleIsland;
+            f.Scroller.anchoredPosition = new Vector2(-310f, 0f);
+            f.Greek.HasScrolledTargetLand = false;
+            Tick(f, 1);
+            f.Greek._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingWorld;
+            Tick(f, 1);
+            Check(GateAlpha(f) == 0f && !(bool)ReadStatic("_overviewApplied"), "S18/first-frame-pending");
+            Tick(f, 1);
+            Check((bool)ReadStatic("_overviewApplied") && GateAlpha(f) == 1f, "S18/revealed-during-scroll");
+            Check(MapWorldLayout.DomainsEquivalent(settled, (MapIconBox)ReadStatic("_worldDomain"), 0f),
+                "S18/scroll-return-domain-equals-settled");
+
+            int version = (int)ReadStatic("_overviewGeometryVersion");
+            foreach (float x in new[] { -150f, -1.5f, 0f })
+            {
+                f.Scroller.anchoredPosition = new Vector2(x, 0f);
+                f.Greek.HasScrolledTargetLand = x == 0f;
+                Tick(f, 2);
+                Check((int)ReadStatic("_overviewGeometryVersion") == version && GateAlpha(f) == 1f,
+                    "S18/no-recommit-at-" + x);
+            }
+            f.Greek.OnDisable();
+        }
 
         private static void ScenarioS8RocksAnchor()
         {

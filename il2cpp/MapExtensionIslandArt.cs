@@ -424,6 +424,12 @@ namespace KingdomEnhancedMod
                     return false;
                 }
 
+#if IL2CPP || MONO
+                shoreTex.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+                outlineTex.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+                shore.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+                outline.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+#endif
                 cache.ShoreTexture = shoreTex;
                 cache.OutlineTexture = outlineTex;
                 cache.Shore = shore;
