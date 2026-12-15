@@ -359,6 +359,7 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.FleetGreekSquads.Clear();
   KingdomEnhancedMod.FarmMailboxRuntime.Clear("deinitialize");
   try { KingdomEnhancedMod.ZhugeRuntime.Clear("deinitialize"); } catch { }
+  KingdomEnhancedMod.FarmPastureRuntime.Clear("deinitialize");
   try { KingdomEnhancedMod.CoinCourierShop.Clear("deinitialize"); } catch { }
   try { KingdomEnhancedMod.MountIslandGemRewards.Clear(); } catch { }
   try { KingdomEnhancedMod.PerIslandGemSupply.Clear(); } catch { }
@@ -393,6 +394,7 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.CoinCourierTeleportFx.Tick(Time.deltaTime);
   KingdomEnhancedMod.FarmMailboxRuntime.Tick();
   try { KingdomEnhancedMod.ZhugeRuntime.Tick(); } catch { }
+  KingdomEnhancedMod.FarmPastureRuntime.Tick();
   KingdomEnhancedMod.WallEngineerRuntime.Tick(Il2Cpp.Managers.Inst,Time.time);
   MobileCalendar.Tick();
   MobilePopulation.Tick();
@@ -464,7 +466,7 @@ public sealed class ProbeTicker : MonoBehaviour
  internal static readonly FloatLayout Layout = new();
  public ProbeTicker(IntPtr ptr) : base(ptr) { }
  public void OnDisable() { CancelGesture(); }
- public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset(); try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { } CancelGesture(); panel.Dispose(); inputSurface.Dispose(); KingdomEnhancedMod.FarmMailboxRuntime.Clear("destroy"); try { KingdomEnhancedMod.ZhugeRuntime.Clear("destroy"); } catch { } try { KingdomEnhancedMod.CoinCourierShop.Clear("destroy"); } catch { } try { KingdomEnhancedMod.MountIslandGemRewards.Clear(); } catch { } try { KingdomEnhancedMod.PixelFxPlayer.Shutdown(); } catch { } try { KingdomEnhancedMod.PerIslandGemSupply.Clear(); } catch { } }
+ public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset(); try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { } CancelGesture(); panel.Dispose(); inputSurface.Dispose(); KingdomEnhancedMod.FarmMailboxRuntime.Clear("destroy"); try { KingdomEnhancedMod.ZhugeRuntime.Clear("destroy"); } catch { } KingdomEnhancedMod.FarmPastureRuntime.Clear("destroy"); try { KingdomEnhancedMod.CoinCourierShop.Clear("destroy"); } catch { } try { KingdomEnhancedMod.MountIslandGemRewards.Clear(); } catch { } try { KingdomEnhancedMod.PixelFxPlayer.Shutdown(); } catch { } try { KingdomEnhancedMod.PerIslandGemSupply.Clear(); } catch { } }
  public void OnApplicationFocus(bool focused)
  {
   this.focused = focused;

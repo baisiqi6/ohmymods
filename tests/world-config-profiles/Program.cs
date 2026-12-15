@@ -42,6 +42,7 @@ static WorldConfigSnapshot Universal() => new()
     ArcherRateMultiplier = 1.5f,
     CrossbowRecruitmentRatio = 0.25f,
     CoinCourierEnabled = true,
+    FarmPastureEnabled = true,
     CoinCourierRecruitPrice = 8,
     CoinCourierPurseCapacity = 12,
     CoinCourierMaxCoinsPerVisit = 4,
@@ -244,7 +245,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(75, fields);
+        Equal(76, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -786,7 +787,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(75, properties.Length);
+    Equal(76, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);

@@ -34,6 +34,11 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MusketeerBullet.png" LogicalName="KingdomEnhancedMod.MusketeerBullet.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/CoinCourierBAtlas.png" LogicalName="KingdomEnhancedMod.CoinCourierBAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmMailboxAtlas.png" LogicalName="KingdomEnhancedMod.FarmMailboxAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPastureSignAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureSignAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPasturePenAtlas.png" LogicalName="KingdomEnhancedMod.FarmPasturePenAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPastureCaretakerAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureCaretakerAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPasturePondAtlas.png" LogicalName="KingdomEnhancedMod.FarmPasturePondAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPastureSheepAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureSheepAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPigeonAtlas.png" LogicalName="KingdomEnhancedMod.FarmPigeonAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/BankAssistantClerk.png" LogicalName="KingdomEnhancedMod.BankAssistantClerk.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/BankAssistantCaravan.png" LogicalName="KingdomEnhancedMod.BankAssistantCaravan.png" />

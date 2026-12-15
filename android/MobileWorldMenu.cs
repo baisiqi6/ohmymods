@@ -14,6 +14,7 @@ internal static class MobileWorldMenu
     private static readonly Action CycleEnemyCount = ModConfig.CycleEnemyCount;
     private static readonly Action CycleEnemyTimeline = ModConfig.CycleEnemyTimeline;
     private static readonly Action ToggleFastBuild = ModConfig.ToggleFastBuild;
+    private static readonly Action ToggleFarmPasture = ModConfig.ToggleFarmPasture;
     private static readonly Action ToggleBoatCapacity = ModConfig.ToggleBoatCapacity;
     private static readonly Action ToggleNightDeparture = ModConfig.ToggleNightDeparture;
     private static readonly Action ToggleCrownSlowdown = ModConfig.ToggleCrownStealerSlowdown;
@@ -31,6 +32,8 @@ internal static class MobileWorldMenu
             "后续进攻计算时生效；倍率越高，敌军成长越快。", CycleEnemyTimeline);
         panel.Toggle("快速建造", ModConfig.FastBuild.Value,
             "后续建造初始化生效；已写入的速率保持。", ToggleFastBuild);
+        panel.Toggle("农牧渔饲养场", ModConfig.FarmPastureEnabled.Value,
+            "单机二级农舍可花费 12 金币建造饲养场和围网鱼塘。", ToggleFarmPasture);
         panel.Toggle("船只额外乘员", ModConfig.BoatCapacityEnabled.Value,
             "之后新初始化的船生效；已登记槽位不改变。", ToggleBoatCapacity);
         panel.Toggle("皇冠窃贼降速", ModConfig.CrownStealerSlowdownEnabled.Value,
