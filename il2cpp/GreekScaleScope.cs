@@ -61,6 +61,9 @@ internal static class GreekScaleScope
     private static readonly Dictionary<Identity, Request> Requests = new();
     private static readonly Dictionary<IntPtr, Request> ByMoverPointer = new();
     private static readonly Dictionary<IntPtr, Request> ActiveMoverDemands = new();
+#if MONO && BIE6
+    private static readonly Dictionary<Mover, Request> ActiveMoverDemandsRef = new(MonoRefEqualityComparer<Mover>.Instance);
+#endif
     private static readonly Dictionary<IntPtr, Request> CustomMovers = new();
     private static readonly List<Request> LateSnapshot = new();
     private static bool _maintainingRegisteredY;
@@ -86,6 +89,23 @@ internal static class GreekScaleScope
     internal static bool TryGetActiveScaleRequest(IntPtr moverPtr, out Request request)
         => ActiveMoverDemands.TryGetValue(moverPtr, out request);
 
+#if MONO && BIE6
+    internal static bool TryGetActiveScaleRequest(Mover mover, out Request request)
+    {
+        request = null;
+        return mover is not null && ActiveMoverDemandsRef.TryGetValue(mover, out request);
+    }
+#endif
+
+    private static void RemoveMoverDemand(IntPtr pointer)
+    {
+#if MONO && BIE6
+        if (ActiveMoverDemands.Remove(pointer, out var old)) ActiveMoverDemandsRef.Remove(old.Mover);
+#else
+        ActiveMoverDemands.Remove(pointer);
+#endif
+    }
+
     private static void RefreshMoverDemand(Request request)
     {
         IntPtr pointer = request.MoverPointer;
@@ -93,13 +113,22 @@ internal static class GreekScaleScope
         bool needsDispatch = request.Pending != null || ((request.Owned & 2) != 0 && request.EffectiveY != 1f);
         if (!needsDispatch)
         {
-            ActiveMoverDemands.Remove(pointer);
+            RemoveMoverDemand(pointer);
             return;
         }
 #if BIE || ANDROID
         bool first = ActiveMoverDemands.Count == 0;
 #endif
+        if (ActiveMoverDemands.TryGetValue(pointer, out var old))
+        {
+#if MONO && BIE6
+            if (old.Mover is not null) ActiveMoverDemandsRef.Remove(old.Mover);
+#endif
+        }
         ActiveMoverDemands[pointer] = request;
+#if MONO && BIE6
+        if (request.Mover is not null) ActiveMoverDemandsRef[request.Mover] = request;
+#endif
 #if BIE || ANDROID
         if (first) EntityUpdateDispatch.NotifyMoverDemand();
 #endif
@@ -447,7 +476,7 @@ internal static class GreekScaleScope
         if (ByMoverPointer.TryGetValue(request.MoverPointer, out var current) && ReferenceEquals(current, request))
         {
             ByMoverPointer.Remove(request.MoverPointer);
-            ActiveMoverDemands.Remove(request.MoverPointer);
+            RemoveMoverDemand(request.MoverPointer);
         }
         if (CustomMovers.TryGetValue(request.MoverPointer, out var custom) && ReferenceEquals(custom, request))
             CustomMovers.Remove(request.MoverPointer);
@@ -520,7 +549,11 @@ internal static class GreekScaleScope
     {
         IntPtr pointer = mover.Pointer;
         int id = mover.GetInstanceID();
-        if (request.MoverPointer != pointer || request.MoverId != id)
+        if (request.MoverPointer != pointer || request.MoverId != id
+#if MONO && BIE6
+            || !ReferenceEquals(request.Mover, mover)
+#endif
+            )
         {
             UnbindMover(request);
             if (ByMoverPointer.TryGetValue(pointer, out var old)) UnbindMover(old);
@@ -611,10 +644,19 @@ internal static class GreekScaleScope
         }
     }
 
+#if MONO && BIE6
+    internal static void MaintainFromDispatch(Request request, Mover mover)
+#else
     internal static void MaintainFromDispatch(Request request, IntPtr moverPtr, Mover mover = null)
+#endif
     {
         // Update may have unbound the receipt or assigned the pointer to another life.
+#if MONO && BIE6
+        if (mover is null || !ActiveMoverDemandsRef.TryGetValue(mover, out var current)
+            || !ReferenceEquals(current, request)) return;
+#else
         if (!TryGetActiveScaleRequest(moverPtr, out var current) || !ReferenceEquals(current, request)) return;
+#endif
         try
         {
 #if IL2CPP
@@ -625,6 +667,9 @@ internal static class GreekScaleScope
             IntPtr targetEngine = Il2CppFastRead.CachedPtr(request.Target, out var targetPointer);
             if (targetPointer != request.Key.Pointer || targetEngine == IntPtr.Zero
                 || (request.EngineTargetPointer != IntPtr.Zero && targetEngine != request.EngineTargetPointer)) return;
+#elif MONO && BIE6
+            if (!MonoFastRead.IsLive(mover) || !ReferenceEquals(mover, request.Mover)
+                || !MonoFastRead.IsLive(request.Target)) return;
 #else
             if (mover == null || mover.Pointer != moverPtr || mover.GetInstanceID() != request.MoverId) return;
             var target = request.Target;
@@ -809,7 +854,7 @@ internal static class GreekScaleScope
         var embarkee = request.Embarkee;
 #if IL2CPP
         usedManagedLookup = rootEngine == IntPtr.Zero;
-        if (!IsOnRoot(embarkee, rootObjPtr))
+        if (!IsOnRoot(embarkee, rootObjPtr, request))
         {
             request.Embarkee = embarkee = null;
             if (frame <= 0) frame = CurrentFrame();
@@ -829,7 +874,7 @@ internal static class GreekScaleScope
                 }
                 if (Il2CppFastRead.IsLive(embarkee))
                 {
-                    if (!IsOnRoot(embarkee, rootObjPtr)) return true;
+                    if (!IsOnRoot(embarkee, rootObjPtr, request)) return true;
                     request.Embarkee = embarkee;
                 }
                 else if (frame > 0 && rootObjPtr != IntPtr.Zero)
@@ -843,7 +888,7 @@ internal static class GreekScaleScope
             || Il2CppFastRead.EmbarkeeTargetingEmbarkable(embarkee));
 #else
         usedManagedLookup = true;
-        if (!IsOnRoot(embarkee, rootObjPtr))
+        if (!IsOnRoot(embarkee, rootObjPtr, request))
         {
             request.Embarkee = null; // A miss is never authoritative on a later frame.
 #if MONO
@@ -859,7 +904,7 @@ internal static class GreekScaleScope
             embarkee = mover.GetComponent<Embarkee>();
             if (embarkee != null)
             {
-                if (!IsOnRoot(embarkee, rootObjPtr)) return true;
+                if (!IsOnRoot(embarkee, rootObjPtr, request)) return true;
                 request.Embarkee = embarkee;
             }
 #if MONO
@@ -907,11 +952,14 @@ internal static class GreekScaleScope
         request.Pending = null;
     }
 
-    private static bool IsOnRoot(Embarkee embarkee, IntPtr rootPointer)
+    private static bool IsOnRoot(Embarkee embarkee, IntPtr rootPointer, Request request)
     {
 #if IL2CPP
         return Il2CppFastRead.IsLive(embarkee) && rootPointer != IntPtr.Zero
             && Il2CppFastRead.ComponentGameObjectObjectPtr(embarkee) == rootPointer;
+#elif MONO && BIE6
+        return MonoFastRead.IsLive(embarkee) && MonoFastRead.IsLive(request.Target)
+            && ReferenceEquals(embarkee.gameObject, request.Target.gameObject);
 #else
         if (embarkee == null) return false;
         var root = embarkee.gameObject;

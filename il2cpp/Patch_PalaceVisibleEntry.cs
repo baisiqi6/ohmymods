@@ -717,6 +717,8 @@ internal sealed class PalaceVisibleEntryLabel : MonoBehaviour
     [HideFromIl2Cpp]
     internal void Bind(PalaceVisibleEntryScene scene) => _scene = scene;
 
+    private void Awake() => useGUILayout = false;
+
     private void OnGUI() => _scene?.DrawLabel();
 }
 

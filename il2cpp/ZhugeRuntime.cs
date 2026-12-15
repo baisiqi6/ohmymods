@@ -192,9 +192,7 @@ internal static class ZhugeRuntime
             if (_record.CottageLand == _land && _record.CottageX is float savedX
                 && (unlocked || (savedX >= snap.GroundMinX && savedX <= snap.GroundMaxX)))
                 x = savedX;
-            else if (payables == null || !ZhugeCottagePlacementPlanner.TryPlaceCottage(_land, unlocked, snap.CampfireX,
-                snap.GroundMinX, snap.GroundMaxX, CollectPlacementRanges(payables),
-                (center, width) => ZhugeCottagePlacementPlanner.OverlapsPayables(payables, center, width), out x))
+            else if (payables == null || !TryPlaceCottage(in snap, payables, unlocked, out x))
                 return;
 
             if (!unlocked && NetworkPostbox.Instance == null) return;
@@ -204,6 +202,12 @@ internal static class ZhugeRuntime
         }
         SetFrame(_cottage, frame);
         if (_cottage.Payable != null) _cottage.Payable.forceBlockPayment = unlocked;
+
+        // Allocate the placement predicate only when the cottage needs a new location.
+        static bool TryPlaceCottage(in ZhugeWorldTimeSnapshot time, PayableManager manager, bool isUnlocked, out float x)
+            => ZhugeCottagePlacementPlanner.TryPlaceCottage(_land, isUnlocked, time.CampfireX,
+                time.GroundMinX, time.GroundMaxX, CollectPlacementRanges(manager),
+                (center, width) => ZhugeCottagePlacementPlanner.OverlapsPayables(manager, center, width), out x);
     }
 
     private static void EnsureAltar(in ZhugeWorldTimeSnapshot snap, PayableManager payables)

@@ -119,7 +119,7 @@ internal static class HeroArcherCloth
         internal int[][] RasterLeft = new int[ChainCount][];
         internal int[][] RasterRight = new int[ChainCount][];
         internal int[][] RasterCounts = new int[ChainCount][];
-#if IL2CPP
+#if IL2CPP || MONO
         internal int[][] PrevRows = new int[ChainCount][];
         internal int[][] PrevLeft = new int[ChainCount][];
         internal int[][] PrevRight = new int[ChainCount][];
@@ -237,7 +237,7 @@ internal static class HeroArcherCloth
                     handle.RasterLeft[c] = new int[RasterCapacity];
                     handle.RasterRight[c] = new int[RasterCapacity];
                     handle.RasterCounts[c] = new int[FaceCount];
-#if IL2CPP
+#if IL2CPP || MONO
                     handle.PrevRows[c] = new int[RasterCapacity];
                     handle.PrevLeft[c] = new int[RasterCapacity];
                     handle.PrevRight[c] = new int[RasterCapacity];
@@ -426,7 +426,7 @@ internal static class HeroArcherCloth
                 handle.RasterLeft[c] = null;
                 handle.RasterRight[c] = null;
                 handle.RasterCounts[c] = null;
-#if IL2CPP
+#if IL2CPP || MONO
                 handle.PrevRows[c] = null;
                 handle.PrevLeft[c] = null;
                 handle.PrevRight[c] = null;
@@ -458,7 +458,7 @@ internal static class HeroArcherCloth
         int[] rows = handle.RasterRows[index], left = handle.RasterLeft[index], right = handle.RasterRight[index];
         int[] counts = handle.RasterCounts[index];
         if (chain == null || vertices == null || rows == null || left == null || right == null || counts == null) return false;
-#if IL2CPP
+#if IL2CPP || MONO
         int[] prevRows = handle.PrevRows[index], prevLeft = handle.PrevLeft[index], prevRight = handle.PrevRight[index];
         int[] prevCounts = handle.PrevCounts[index];
         bool dirty = !handle.HasUploadedMesh[index];
@@ -475,7 +475,7 @@ internal static class HeroArcherCloth
                 if (!HeroArcherScarfGeometry.TryRasterFace(band, face, rows, left, right, slot, out int count))
                     return ClearInvalidMesh(handle, index);
                 counts[faceIndex] = count;
-#if IL2CPP
+#if IL2CPP || MONO
                 // Fixed slots past count are not part of the silhouette; they are always zero in the mesh.
                 if (!dirty)
                     dirty = count != prevCounts[faceIndex]
@@ -486,9 +486,14 @@ internal static class HeroArcherCloth
             }
         }
 
-#if IL2CPP
+#if IL2CPP || MONO
         if (!dirty) return true;
+#endif
+#if IL2CPP
         Span<Vector3> output = vertices.AsSpan();
+        output.Clear();
+#elif MONO
+        Span<Vector3> output = ((Vector3[])vertices).AsSpan();
         output.Clear();
 #else
         // Managed fixtures link this file against an indexer-only array double.
@@ -526,7 +531,7 @@ internal static class HeroArcherCloth
 #endif
         SetBounds(mesh, new Bounds(new Vector3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, 0f),
             new Vector3(maxX - minX, maxY - minY, 1f)));
-#if IL2CPP
+#if IL2CPP || MONO
         rows.AsSpan().CopyTo(prevRows);
         left.AsSpan().CopyTo(prevLeft);
         right.AsSpan().CopyTo(prevRight);
@@ -538,7 +543,7 @@ internal static class HeroArcherCloth
 
     private static bool ClearInvalidMesh(Handle handle, int index)
     {
-#if IL2CPP
+#if IL2CPP || MONO
         handle.HasUploadedMesh[index] = false;
 #endif
         var mesh = handle.Meshes[index];
@@ -569,6 +574,8 @@ internal static class HeroArcherCloth
 #if IL2CPP
         vertices.AsSpan().Clear();
         GC.KeepAlive(vertices); // The borrowed span does not own the IL2CPP array handle.
+#elif MONO
+        ((Vector3[])vertices).AsSpan().Clear();
 #else
         // Managed fixtures link this file against an indexer-only array double.
         for (int i = 0; i < vertices.Length; i++) vertices[i] = Vector3.zero;

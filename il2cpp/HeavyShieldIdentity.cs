@@ -124,6 +124,9 @@ internal static class HeavyShieldIdentity
             s.Quota.OccupiedLeft, s.Quota.OccupiedRight, s.Quota.ShopOccupied);
     }
 
+    private static (int LeftOccupied, int LeftLimit, int RightOccupied, int RightLimit) _statusCounts;
+    private static string _quotaStatusText;
+
     internal static string StatusText
     {
         get
@@ -147,7 +150,13 @@ internal static class HeavyShieldIdentity
             }
             if (!view.Ready) return "宝石盾卫：当前不可购买";
             if (!view.MoldUnlocked) return "宝石盾卫：本岛盾模未解锁（4宝石）";
-            return $"宝石盾卫：左 {view.LeftOccupied}/{view.LeftLimit}，右 {view.RightOccupied}/{view.RightLimit}";
+            var counts = (view.LeftOccupied, view.LeftLimit, view.RightOccupied, view.RightLimit);
+            if (_quotaStatusText == null || counts != _statusCounts)
+            {
+                _quotaStatusText = $"宝石盾卫：左 {counts.LeftOccupied}/{counts.LeftLimit}，右 {counts.RightOccupied}/{counts.RightLimit}";
+                _statusCounts = counts;
+            }
+            return _quotaStatusText;
         }
     }
 

@@ -34,7 +34,11 @@ internal static class FarmCatMovement
         internal GameObject Object;
         internal Transform Transform;
         internal float Until, LocalMin, LocalMax, Left, Right;
+#if MONO
+        internal Transform Layer;
+#else
         internal IntPtr Layer;
+#endif
         internal int Scene;
         internal Vector3 Home;
         internal int Users;
@@ -60,6 +64,9 @@ internal static class FarmCatMovement
 
     private static readonly Dictionary<IntPtr, Life> Lives = new();
     private static readonly Dictionary<IntPtr, Life> ByMover = new();
+#if MONO
+    private static readonly Dictionary<Mover, Life> ByMoverRef = new(MonoRefEqualityComparer<Mover>.Instance);
+#endif
     private static readonly Dictionary<IntPtr, FarmCache> Farms = new();
     private static HarmonyLib.Harmony _goalHarmony;
     private static int _inGoalHook;
@@ -106,7 +113,13 @@ internal static class FarmCatMovement
     private static void Unbind(Life life)
     {
         var mover = Pointer(life.Mover);
-        if (ByMover.TryGetValue(mover, out var current) && current == life) ByMover.Remove(mover);
+        if (ByMover.TryGetValue(mover, out var current) && current == life)
+        {
+            ByMover.Remove(mover);
+#if MONO
+            ByMoverRef.Remove(life.Mover);
+#endif
+        }
         if (life.Farm != null && --life.Farm.Users == 0) Farms.Remove(life.Farm.Farm.Pointer);
         life.Farm = null;
         life.Mover = null;
@@ -124,7 +137,11 @@ internal static class FarmCatMovement
         var cat = life.Cat;
         if (!IsLive(cat)) { if (Owns(life)) Disabled(cat); return false; }
         var farm = IsDomestic(cat) ? cat.farmHouse : null;
+#if MONO
+        if (life.Farm != null && ReferenceEquals(life.Farm.Farm, farm) && IsLive(farm)) return true;
+#else
         if (life.Farm != null && life.Farm.Farm.Pointer == Pointer(farm) && IsLive(farm)) return true;
+#endif
         Unbind(life);
         if (!IsLive(farm) || !IsLive(cat.mover) || cat.fsm == null
             || !PatchWorld_FarmCats.IsSupportedBiome(BiomeIndex(), BiomeHolder.GreeceBiomeIndex)) return false;
@@ -142,7 +159,12 @@ internal static class FarmCatMovement
             Farms.Add(farm.Pointer, cache = new FarmCache { Farm = farm, Transform = farm.transform, Object = farm.gameObject });
         cache.Users++;
         life.Farm = cache;
-        ByMover[life.Mover.Pointer] = life;
+        IntPtr moverKey = life.Mover.Pointer;
+#if MONO
+        if (ByMover.TryGetValue(moverKey, out var previous)) ByMoverRef.Remove(previous.Mover);
+        ByMoverRef[life.Mover] = life;
+#endif
+        ByMover[moverKey] = life;
         InstallGoalHooks();
         return true;
     }
@@ -332,10 +354,15 @@ internal static class FarmCatMovement
     {
         region = default;
         var cache = life.Farm;
-        if (cache.Layer != layer.Pointer || cache.Scene != scene
+#if MONO
+        var layerKey = layer;
+#else
+        var layerKey = layer.Pointer;
+#endif
+        if (cache.Layer != layerKey || cache.Scene != scene
             || now >= cache.Until || now < cache.Until - RegionInterval)
         {
-            cache.Layer = layer.Pointer;
+            cache.Layer = layerKey;
             cache.Scene = scene;
             cache.Until = now + RegionInterval;
             cache.Valid = false;
@@ -349,7 +376,11 @@ internal static class FarmCatMovement
             for (int i = 0; plots != null && i < plots.Count; i++)
             {
                 var plot = plots[i];
+#if MONO
+                if (!IsLive(plot) || !ReferenceEquals(plot.farmhouse, cache.Farm)) continue;
+#else
                 if (!IsLive(plot) || Pointer(plot.farmhouse) != cache.Farm.Pointer) continue;
+#endif
                 try
                 {
                     if (!InWorld(plot.gameObject, plot.transform, layer, scene)) continue;
@@ -394,7 +425,12 @@ internal static class FarmCatMovement
         var fsm = life.Fsm;
         state = KnightState(fsm);
         return state is FarmState or FleeState && fsm._shouldRunCallbacks && !fsm._executeQueuedState
-            && fsm._owner?.Pointer == life.Key && BehaviourEnabled(life.Cat) && BehaviourEnabled(life.Mover)
+#if MONO
+            && ReferenceEquals(fsm._owner, life.Cat)
+#else
+            && fsm._owner?.Pointer == life.Key
+#endif
+            && BehaviourEnabled(life.Cat) && BehaviourEnabled(life.Mover)
             && !IsLive(life.Cat.followingPlayer) && !DroppablePickedUp(life.Droppable)
             && (!IsLive(life.Embarkee) || (!EmbarkeeIsEmbarked(life.Embarkee) && !IsLive(life.Embarkee.EmbarkableTarget)));
     }
@@ -411,7 +447,11 @@ internal static class FarmCatMovement
 
     internal static bool PositionGoal(Mover __instance, ref float __0)
     {
+#if MONO
+        if (ByMoverRef.Count == 0 || __instance is null || !ByMoverRef.TryGetValue(__instance, out Life life)) return true;
+#else
         if (ByMover.Count == 0 || ReferenceEquals(__instance, null) || !ByMover.TryGetValue(__instance.Pointer, out Life life)) return true;
+#endif
 #if !ANDROID && BIE
         using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
 #endif
@@ -448,7 +488,11 @@ internal static class FarmCatMovement
     internal static bool ObjectGoal(Mover __instance, GameObject __0, float __1, float __2,
         Mover.OffsetMode __3, ref Wait __result)
     {
+#if MONO
+        if (ByMoverRef.Count == 0 || __instance is null || !ByMoverRef.TryGetValue(__instance, out Life life)) return true;
+#else
         if (ByMover.Count == 0 || ReferenceEquals(__instance, null) || !ByMover.TryGetValue(__instance.Pointer, out Life life)) return true;
+#endif
 #if !ANDROID && BIE
         using var frameWatch = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.MoverSet);
 #endif

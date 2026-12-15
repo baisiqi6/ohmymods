@@ -308,6 +308,8 @@ public class ModPanel : MonoBehaviour
 #endif
     }
 
+    private void Awake() => useGUILayout = false;
+
     private void OnGUI()
     {
 #if !ANDROID

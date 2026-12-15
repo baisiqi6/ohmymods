@@ -63,6 +63,10 @@ internal static class SamuraiChoreoMotion
 
     private static readonly Dictionary<int, Trip> TripsByOwner = new();
     private static readonly Dictionary<long, Trip> TripsByMover = new();
+#if MONO
+    private static readonly Dictionary<Mover, Trip> TripsByMoverRef = new(MonoRefEqualityComparer<Mover>.Instance);
+    internal static bool IsTrackedMover(Mover mover) => mover is not null && TripsByMoverRef.Count != 0 && TripsByMoverRef.ContainsKey(mover);
+#endif
     private static readonly HashSet<string> Logged = new();
     private static readonly Dictionary<long, bool> PowerSlashByController = new();
     private static bool _driverRegistered;
@@ -97,7 +101,11 @@ internal static class SamuraiChoreoMotion
         // World/gameLayer/scene identity captured at the trigger, plus the layer Transform itself:
         // the knight and body must actually remain inside that layer/scene (an island swap or a
         // re-parent out of it must retire the trip, not let it keep writing the old body).
+#if MONO
+        internal World World;
+#else
         internal IntPtr WorldPtr, LayerPtr;
+#endif
         internal int SceneHandle;
         internal Transform Layer;
         internal bool Outbound = true;
@@ -216,8 +224,12 @@ internal static class SamuraiChoreoMotion
                 HomeX = homeX, OutX = homeX + side * FixedDashDistance, TargetX = homeX + side * FixedDashDistance,
                 Side = side, LastActual = start, LegStartedAt = Time.time, LastProgressAt = Time.time,
                 LastDistance = FixedDashDistance, Phase = "out", Outbound = true,
+#if MONO
+                World = world,
+#else
                 WorldPtr = world != null ? world.Pointer : IntPtr.Zero,
                 LayerPtr = layer != null ? layer.Pointer : IntPtr.Zero,
+#endif
                 SceneHandle = sceneHandle,
                 Layer = layer
             };
@@ -241,7 +253,13 @@ internal static class SamuraiChoreoMotion
             }
             catch (Exception e) { LogOnce("start-facing", e); }
             TripsByOwner[trip.OwnerId] = trip;
-            TripsByMover[mover.Pointer.ToInt64()] = trip;
+            long moverKey = mover.Pointer.ToInt64();
+#if MONO
+            if (TripsByMover.TryGetValue(moverKey, out var previous) && previous.Mover is not null)
+                TripsByMoverRef.Remove(previous.Mover);
+            TripsByMoverRef[mover] = trip;
+#endif
+            TripsByMover[moverKey] = trip;
             driver.enabled = true;
 #if BIE || ANDROID
             EntityUpdateDispatch.NotifyMoverDemand();
@@ -282,8 +300,12 @@ internal static class SamuraiChoreoMotion
     /// </summary>
     internal static bool Yields(Mover mover)
     {
+#if MONO
+        if (TripsByMoverRef.Count == 0 || mover is null || !TripsByMoverRef.TryGetValue(mover, out Trip trip) || trip == null) return false;
+#else
         if (TripsByMover.Count == 0 || ReferenceEquals(mover, null)) return false;
         if (!TripsByMover.TryGetValue(mover.Pointer.ToInt64(), out Trip trip) || trip == null) return false;
+#endif
         if (trip.Closed || mover == null) return false;
         string why;
         try { why = InvalidClause(trip, trip.Owner); }
@@ -530,9 +552,15 @@ internal static class SamuraiChoreoMotion
 #endif
         Managers managers = ReadManagers();
         World world = managers != null ? managers.world : null;
+#if MONO
+        if (world == null || !ReferenceEquals(world, trip.World)) return "world";
+        Transform layer = world.gameLayer;
+        if (layer == null || !ReferenceEquals(layer, trip.Layer)) return "layer";
+#else
         if (world == null || world.Pointer != trip.WorldPtr) return "world";
         Transform layer = world.gameLayer;
         if (layer == null || layer.Pointer != trip.LayerPtr) return "layer";
+#endif
         GameObject layerObject = layer.gameObject;
         if (layerObject != null && ReadSceneHandle(layerObject) != trip.SceneHandle) return "scene";
         var embarkee = k._embarkee;
@@ -626,11 +654,20 @@ internal static class SamuraiChoreoMotion
     {
         if (TripsByOwner.TryGetValue(trip.OwnerId, out Trip ownerTrip) && ReferenceEquals(ownerTrip, trip))
             TripsByOwner.Remove(trip.OwnerId);
+#if MONO
+        if (trip.Mover is not null)
+#else
         if (trip.Mover != null)
+#endif
         {
             long pointer = trip.Mover.Pointer.ToInt64();
             if (TripsByMover.TryGetValue(pointer, out Trip current) && ReferenceEquals(current, trip))
+            {
                 TripsByMover.Remove(pointer);
+#if MONO
+                TripsByMoverRef.Remove(trip.Mover);
+#endif
+            }
         }
     }
 
@@ -906,7 +943,11 @@ internal static class SamuraiChoreoMotion
     }
 
     private static bool Same(UnityEngine.Object a, UnityEngine.Object b) =>
+#if MONO
+        a != null && b != null && a == b;
+#else
         a != null && b != null && a.Pointer == b.Pointer;
+#endif
 
     private static bool TryGetRaw(Knight knight, out Trip trip)
     {

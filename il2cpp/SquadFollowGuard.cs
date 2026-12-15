@@ -20,10 +20,16 @@ internal static class SquadFollowGuard
         internal bool ClampLogged, Confirmed, Station, StationLogged;
         internal Mover StationMover;
         internal float StationX, StationFacing;
+#if !MONO
         internal Coatsink.Common.Haglet CachedBehaviour;
         internal IntPtr CachedBehaviourPtr;
+#endif
     }
     private static readonly Dictionary<IntPtr, Lease> Ledger = new();
+#if MONO
+    private static readonly Dictionary<Mover, Lease> LedgerByMover = new(MonoRefEqualityComparer<Mover>.Instance);
+    internal static bool IsTrackedMover(Mover mover) => mover is not null && LedgerByMover.Count != 0 && LedgerByMover.ContainsKey(mover);
+#endif
     internal static bool HasActiveLeases => Ledger.Count != 0;
 
 #if (IL2CPP || MONO) && (BIE || ANDROID)
@@ -38,6 +44,11 @@ internal static class SquadFollowGuard
     private static void RecordLease(IntPtr key, Lease lease)
     {
         bool wasEmpty = Ledger.Count == 0;
+#if MONO
+        if (Ledger.TryGetValue(key, out var previous) && previous.Mover is not null)
+            LedgerByMover.Remove(previous.Mover);
+        if (lease.Mover is not null) LedgerByMover[lease.Mover] = lease;
+#endif
         Ledger[key] = lease;
 #if BIE || ANDROID
         if (wasEmpty) EntityUpdateDispatch.NotifyMoverDemand();
@@ -139,9 +150,11 @@ internal static class SquadFollowGuard
         internal float Intact(Side side) => side == Side.Left ? _leftIntact : _rightIntact;
     }
 
-#if IL2CPP
+#if IL2CPP || MONO
     private static int _defenseFrame;
+#if IL2CPP
     private static IntPtr _defenseManagers;
+#endif
     private static Managers _defenseManagerRef;
     private static DefenseWorld _defenseWorld;
 #endif
@@ -163,14 +176,16 @@ internal static class SquadFollowGuard
         IntPtr managerPtr = ReferenceEquals(managers, _defenseManagerRef) ? _defenseManagers
             : ReferenceEquals(managers, null) ? IntPtr.Zero : managers.Pointer;
         if (frame > 0 && _defenseFrame == frame && _defenseManagers == managerPtr)
+#elif MONO
+        int frame = Time.frameCount;
+        if (frame > 0 && _defenseFrame == frame && ReferenceEquals(managers, _defenseManagerRef))
+#endif
+#if IL2CPP || MONO
         {
             context = _defenseWorld;
             return true;
         }
-        _defenseFrame = 0;
-        _defenseManagerRef = null;
-        _defenseManagers = IntPtr.Zero;
-        _defenseWorld = default;
+        ClearDefenseWorld();
 #endif
         context = default;
         if (!TryCurrentWorld(managers, out var world, out var layer)) return false;
@@ -178,9 +193,15 @@ internal static class SquadFollowGuard
         context = new DefenseWorld(world, layer, authority ? managers.kingdom : null, authority);
 #if IL2CPP
         if (frame > 0 && managerPtr != IntPtr.Zero)
+#elif MONO
+        if (frame > 0)
+#endif
+#if IL2CPP || MONO
         {
             _defenseWorld = context;
+#if IL2CPP
             _defenseManagers = managerPtr;
+#endif
             _defenseManagerRef = managers;
             _defenseFrame = frame;
         }
@@ -188,7 +209,11 @@ internal static class SquadFollowGuard
         return true;
     }
     private static bool Same(UnityEngine.Object a, UnityEngine.Object b) => Live(a)
+#if MONO
+        && a == b;
+#else
         && (ReferenceEquals(a, b) || (Live(b) && a.Pointer == b.Pointer));
+#endif
     private static bool SameOwner(Component component, GameObject owner)
     {
 #if IL2CPP
@@ -233,7 +258,11 @@ internal static class SquadFollowGuard
     {
         if (!Live(t) || !Live(layer)) return false;
         var p = t.parent;
+#if MONO
+        return (Live(p) && p == layer) || t.IsChildOf(layer);
+#else
         return (Live(p) && p.Pointer == layer.Pointer) || t.IsChildOf(layer);
+#endif
     }
 #endif
     private static bool CurrentWorld(Lease l, World world, Transform layer)
@@ -337,6 +366,10 @@ internal static class SquadFollowGuard
     private static int State(Archer a, Lease lease = null)
     {
         var behaviour = a.behaviour;
+#if MONO
+        var h = behaviour as Coatsink.Common.Haglet;
+        return h != null && h.started ? h.latestGoto : -1;
+#else
         if (behaviour == null)
         {
             if (lease != null)
@@ -362,6 +395,7 @@ internal static class SquadFollowGuard
         return h != null && Il2CppFastRead.HagletStarted(h) ? Il2CppFastRead.HagletLatestGoto(h) : -1;
 #else
         return h != null && h.started ? h.latestGoto : -1;
+#endif
 #endif
     }
     private static bool Follows(Archer a, Lease lease = null)
@@ -552,7 +586,7 @@ internal static class SquadFollowGuard
             bool sameTask = owned && Same(goal, prior.Goal) && mode == Mover.OffsetMode.Formation;
             bool reassert = sameTask && offset == prior.Written && speed == prior.Speed;
             float original = reassert ? prior.Original : offset;
-            Ledger.Remove(key); // Every non-exact native argument supplies a fresh baseline.
+            if (prior != null) Forget(prior); // Every non-exact native argument supplies a fresh baseline.
             bool authority = HasWorldAuth();
             if (reassert && authority)
             {
@@ -642,7 +676,14 @@ internal static class SquadFollowGuard
         Info("station-" + StationLogCount++, $"charge station leader={l.Knight.Pointer} stationX={l.StationX:F2} stationFacing={l.StationFacing:F2} targetX={l.StationX + l.Original * l.StationFacing:F2} leaderX={Position(l.Knight).x:F2} state={l.Knight._fsm.Current}");
     }
     private static bool Current(Lease l) => Ledger.TryGetValue(l.Key, out var current) && ReferenceEquals(current, l);
-    private static void Forget(Lease l) { if (Current(l)) Ledger.Remove(l.Key); }
+    private static void Forget(Lease l)
+    {
+        if (!Current(l)) return;
+        Ledger.Remove(l.Key);
+#if MONO
+        if (l.Mover is not null) LedgerByMover.Remove(l.Mover);
+#endif
+    }
     private static bool Owns(Lease l) => TryCurrentWorld(out var world, out var layer) && Owns(l, world, layer);
     private static bool Owns(Lease l, World world, Transform layer)
     {
@@ -698,11 +739,19 @@ internal static class SquadFollowGuard
     // Exactly one dictionary lookup for this mover; no scene scan or SetGoal on the frame path.
     internal static void BeforeMoverUpdate(Mover mover)
     {
+#if MONO
+        if (LedgerByMover.Count == 0 || mover is null) return;
+#else
         if (Ledger.Count == 0 || ReferenceEquals(mover, null)) return;
+#endif
         Lease lease = null;
         try
         {
+#if MONO
+            if (!LedgerByMover.TryGetValue(mover, out lease)) return;
+#else
             if (!Ledger.TryGetValue(mover.Pointer, out lease)) return;
+#endif
             UpdateLease(lease);
         }
         catch (Exception e)
@@ -767,13 +816,23 @@ internal static class SquadFollowGuard
         }
         catch (Exception e) { Error(e); } // Unavailable identity is deferred, never guessed or destructively cleared.
     }
-    private static void InvalidateWorldSnapshot()
+#if IL2CPP || MONO
+    private static void ClearDefenseWorld()
     {
-#if IL2CPP
         _defenseFrame = 0;
         _defenseManagerRef = null;
+#if IL2CPP
         _defenseManagers = IntPtr.Zero;
+#endif
         _defenseWorld = default;
+    }
+#endif
+    private static void InvalidateWorldSnapshot()
+    {
+#if IL2CPP || MONO
+        ClearDefenseWorld();
+#endif
+#if IL2CPP
         Il2CppFastRead.InvalidateFrameCache();
 #endif
     }
@@ -782,6 +841,9 @@ internal static class SquadFollowGuard
         InvalidateWorldSnapshot();
         // World teardown drops receipts only; never write into actors of the departing world.
         Ledger.Clear();
+#if MONO
+        LedgerByMover.Clear();
+#endif
         SuppressedObservers.Clear();
     }
 }

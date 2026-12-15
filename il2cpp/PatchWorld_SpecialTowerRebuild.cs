@@ -831,8 +831,8 @@ internal static class SpecialTowerRebuild
 }
 
 /// <summary>
-/// Field diagnostics for the rebuild interaction: after each level load, scan
-/// every Ballista and FireTower tower in the scene twice (+10s / +40s) and
+/// Field diagnostics for registered rebuild payables or explicit opt-in. After
+/// level load, scan Ballista and FireTower towers at +10s and +40s and
 /// report whether the marker/payable landed on the live instances and which
 /// native lock reason (if any) is suppressing the prompt.  Fire towers also
 /// report their fuel jars and worker count.  Identical lines are logged once.
@@ -870,16 +870,18 @@ internal static class SpecialTowerRebuildDiagnostics
 
     private static void ScanOnce(World world, string tag)
     {
-        if (_scansDone >= MaxScansPerSession) return;
-        _scansDone++;
+        if (_scansDone >= MaxScansPerSession || !ModConfig.Enabled.Value) return;
         try
         {
             Transform layer = world != null && world.gameObject != null ? world.gameLayer : null;
             if (layer == null) return;
 
+            // Payables may register after Schedule, so check at the time of each scan.
+            int registered = CountRegisteredRebuildPayables();
+            if (registered <= 0 && Environment.GetEnvironmentVariable("OHMYMODS_DIAG_TOWER_REBUILD") != "1") return;
+            _scansDone++;
             Ballista[] towers = layer.GetComponentsInChildren<Ballista>(false);
             FireTower[] fireTowers = layer.GetComponentsInChildren<FireTower>(false);
-            int registered = CountRegisteredRebuildPayables();
             Log($"[{tag}] sceneBallistas={towers.Length} sceneFireTowers={fireTowers.Length} registeredRebuildPayables={registered}");
             if (towers.Length == 0 && fireTowers.Length == 0) return;
 

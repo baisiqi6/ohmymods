@@ -407,6 +407,8 @@ internal static class HeavyShieldRuntime
     internal static bool CarrierMutationInProgress => _carrierMutationDepth > 0;
     private static void MutateCarrier(Action mutation)
     { ++_carrierMutationDepth; try { mutation(); } finally { --_carrierMutationDepth; } }
+    private static void MutateCarrier<TState>(TState state, Action<TState> mutation)
+    { ++_carrierMutationDepth; try { mutation(state); } finally { --_carrierMutationDepth; } }
     internal static bool Enabled
     {
         get
@@ -850,14 +852,14 @@ internal static class HeavyShieldRuntime
                 }
                 if (!e.Attached) continue;
                 if (BehaviourEnabled(e.Carrier) || !BehaviourStopped(e) || !CleanCarrier(e.Carrier, knownRoot: e.Root)) { DetachCarrier(e.Career); continue; }
-#if IL2CPP
+#if IL2CPP || MONO
                 bool carrierVerified = !e.Character.grabbable;
-                if (!carrierVerified) MutateCarrier(() => e.Character.grabbable = false);
+                if (!carrierVerified) MutateCarrier(e.Character, static c => c.grabbable = false);
 #else
                 const bool carrierVerified = false;
-                if (e.Character.grabbable) MutateCarrier(() => e.Character.grabbable = false);
+                if (e.Character.grabbable) MutateCarrier(e.Character, static c => c.grabbable = false);
 #endif
-#if IL2CPP
+#if IL2CPP || MONO
                 bool visualReady = carrierVerified
                     ? HeavyShieldActorVisuals.HasQualifiedVisualAfterSourceProof(e.Carrier, e.Career)
                     : HeavyShieldActorVisuals.HasQualifiedVisual(e.Carrier, e.Career.Life);

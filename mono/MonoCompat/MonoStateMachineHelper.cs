@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Reflection;
 using HarmonyLib;
 
@@ -56,12 +57,56 @@ internal static class MonoStateMachineHelper
     }
 
     internal static T GetField<T>(object instance, string fieldName)
-        => (T)FindField(instance, fieldName).GetValue(instance);
+        => ((Func<object, T>)FieldAccess<T>.Readers.GetOrAdd((instance.GetType(), fieldName),
+            FieldAccess<T>.CreateReader))(instance);
 
     internal static void SetField<T>(object instance, string fieldName, T value)
-        => FindField(instance, fieldName).SetValue(instance, value);
+        => ((Action<object, T>)FieldAccess<T>.Writers.GetOrAdd((instance.GetType(), fieldName),
+            FieldAccess<T>.CreateWriter))(instance, value);
 
-    private static FieldInfo FindField(object instance, string fieldName)
-        => Fields.GetOrAdd((instance.GetType(), fieldName), static key =>
+    private static FieldInfo FindField((Type, string) key)
+        => Fields.GetOrAdd(key, static key =>
             AccessTools.Field(key.Item1, key.Item2) ?? throw new MissingFieldException(key.Item1.FullName, key.Item2));
+
+    private static class FieldAccess<T>
+    {
+        internal static readonly ConcurrentDictionary<(Type, string), Delegate> Readers = new();
+        internal static readonly ConcurrentDictionary<(Type, string), Delegate> Writers = new();
+        internal static readonly Func<(Type, string), Delegate> CreateReader = CompileReader;
+        internal static readonly Func<(Type, string), Delegate> CreateWriter = CompileWriter;
+
+        private static Delegate CompileReader((Type, string) key)
+        {
+            FieldInfo field = FindField(key);
+            if (!field.IsStatic && field.FieldType == typeof(T))
+            {
+                try
+                {
+                    var instance = Expression.Parameter(typeof(object), "instance");
+                    var access = Expression.Field(Expression.Convert(instance, field.DeclaringType), field);
+                    return Expression.Lambda<Func<object, T>>(access, instance).Compile();
+                }
+                catch (Exception) { /* Reflection can still access the field on this runtime. */ }
+            }
+            return (Func<object, T>)(instance => (T)field.GetValue(instance));
+        }
+
+        private static Delegate CompileWriter((Type, string) key)
+        {
+            FieldInfo field = FindField(key);
+            // Reflection handles boxed structs and binder conversions for other value types.
+            if (!field.IsStatic && !field.IsInitOnly && !field.DeclaringType.IsValueType && field.FieldType == typeof(T))
+            {
+                try
+                {
+                    var instance = Expression.Parameter(typeof(object), "instance");
+                    var value = Expression.Parameter(typeof(T), "value");
+                    var access = Expression.Field(Expression.Convert(instance, field.DeclaringType), field);
+                    return Expression.Lambda<Action<object, T>>(Expression.Assign(access, value), instance, value).Compile();
+                }
+                catch (Exception) { /* Keep the reflection setter as a fallback. */ }
+            }
+            return (Action<object, T>)((instance, value) => field.SetValue(instance, value));
+        }
+    }
 }

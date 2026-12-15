@@ -151,6 +151,7 @@ public static class PatchRoles_KnightStyle
 
     // ---- 协程守卫 ----
     private static IntPtr _supervisorWorld;
+    private const int KnightsPerFrame = 8;
     private const int FollowersPerFrame = 16;
     private static readonly HashSet<IntPtr> StyledFollowers = new();
 
@@ -1017,6 +1018,31 @@ public static class PatchRoles_KnightStyle
         {
             if (PrepareIntegrityPass(out var knights))
             {
+                bool ready = true;
+                for (int start = 0; knights != null && start < knights.Length; start += KnightsPerFrame)
+                {
+                    int end = Math.Min(start + KnightsPerFrame, knights.Length);
+                    ready = RunIntegrityStep((knights, start, end),
+                        static batch => StyleKnightBatch(batch.knights, batch.start, batch.end));
+                    if (!ready) break;
+                    if (end - start == KnightsPerFrame)
+                    {
+                        yield return null;
+                        if (!IsSupervisorWorld(world)) yield break;
+                        if (!ModConfig.Enabled.Value)
+                        {
+                            ready = false;
+                            break;
+                        }
+                    }
+                }
+
+                if (!ready || !RunIntegrityStep(KnightIdentityLoadSeed.Flush))
+                {
+                    yield return new WaitForSeconds(IntegrityIntervalSeconds);
+                    continue;
+                }
+
                 var archers = GetFollowerSnapshot(knights);
                 var diag = BeginFollowerDiagnostics(archers);
                 for (int start = 0; archers != null && start < archers.Length; start += FollowersPerFrame)
@@ -1030,7 +1056,21 @@ public static class PatchRoles_KnightStyle
                 if (ModConfig.Enabled.Value)
                 {
                     diag?.LogIfChanged();
-                    FinishIntegrityPass(knights);
+                    if (RunIntegrityStep(PatchRoles_NorseSquad.PatrolPass))
+                    {
+                        yield return null;
+                        if (!IsSupervisorWorld(world)) yield break;
+                        if (ModConfig.Enabled.Value)
+                        {
+#if (!ANDROID && BIE) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
+                            bool egyptReady = RunIntegrityStep(PatchRoles_EgyptKnightSquad.PatrolPass);
+                            yield return null;
+                            if (!IsSupervisorWorld(world)) yield break;
+                            if (egyptReady && ModConfig.Enabled.Value)
+#endif
+                                RunIntegrityStep(knights, static snapshot => KnightIdentityNetwork.Sync(snapshot));
+                        }
+                    }
                 }
             }
             yield return new WaitForSeconds(IntegrityIntervalSeconds);
@@ -1054,6 +1094,11 @@ public static class PatchRoles_KnightStyle
     private static void IntegrityPass()
     {
         if (!PrepareIntegrityPass(out var knights)) return;
+        if (!RunIntegrityStep(knights, static snapshot =>
+        {
+            StyleKnightBatch(snapshot, 0, snapshot?.Length ?? 0);
+            KnightIdentityLoadSeed.Flush();
+        })) return;
         StyleFollowersByLookup(knights);
         FinishIntegrityPass(knights);
     }
@@ -1085,38 +1130,52 @@ public static class PatchRoles_KnightStyle
             // unresolved/失配/冲突上下文由本方法内部门拒绝（只能经面板 + 设计 C 处理）。
             KnightIdentityRuntime.AssignFirstSeenUniform(knights, AvailableStyles, HasLiveStyleForFreeze);
             KnightIdentityRuntime.PrimeExisting(knights, GetLiveStyleForFreeze);
-            if (knights != null)
+            return true;
+        }
+        catch (Exception e)
+        {
+            LogErrorOnce("integrity pass failed", e);
+            return false;
+        }
+#if !ANDROID && BIE
+        finally { PatchDiag_FrameWatch.RecordPeriodic("knight-style", t0); }
+#endif
+    }
+
+    private static void StyleKnightBatch(Knight[] knights, int start, int end)
+    {
+        for (int i = start; i < end; i++)
+        {
+            Knight knight = knights[i];
+            if (knight == null || knight.gameObject == null
+                || !knight.gameObject.activeInHierarchy || knight.tag != "Knight") continue;
+
+            int id = knight.gameObject.GetInstanceID();
+            if (!States.TryGetValue(id, out KnightStyleState state)
+                || !state.HasStyle
+                || state.NeedsRederive
+                || !KnightIdentityRuntime.TryGetReceipt(knight, out KnightIdentityReceipt receipt)
+                || state.StyleIndex != receipt.Style)
             {
-                for (int i = 0; i < knights.Length; i++)
-                {
-                    Knight knight = knights[i];
-                    if (knight == null || knight.gameObject == null
-                        || !knight.gameObject.activeInHierarchy) continue;
-                    if (knight.tag != "Knight") continue; // Squire 不处理
-
-                    int id = knight.gameObject.GetInstanceID();
-                    if (!States.TryGetValue(id, out KnightStyleState state))
-                    {
-                        // 读档恢复或首次迁移；客户端等待主机收据。
-                        ApplyKnightStyle(knight);
-                        continue;
-                    }
-
-                    if (!state.HasStyle
-                        || state.NeedsRederive
-                        || !KnightIdentityRuntime.TryGetReceipt(knight, out KnightIdentityReceipt receipt)
-                        || state.StyleIndex != receipt.Style)
-                    {
-                        // 仅对齐固定身份与渲染，不因网络头或资源池变化重新抽类型。
-                        ApplyKnightStyle(knight);
-                        continue;
-                    }
-
-                    ReassertKnight(knight, state);
-                }
+                // 读档或同步后，将渲染对齐到现有收据。
+                ApplyKnightStyle(knight);
+                continue;
             }
+            ReassertKnight(knight, state);
+        }
+    }
 
-            KnightIdentityLoadSeed.Flush();
+    private static bool RunIntegrityStep(Action step)
+        => RunIntegrityStep(step, static action => action());
+
+    private static bool RunIntegrityStep<T>(T state, Action<T> step)
+    {
+#if !ANDROID && BIE
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
+        try
+        {
+            step(state);
             return true;
         }
         catch (Exception e)

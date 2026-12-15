@@ -65,7 +65,7 @@ internal sealed partial class PalacePaidHandle
     internal readonly PalacePaidCaptureDiagnostics CaptureDiagnostic;
 #endif
     private bool Consumed, CancelNormal, RequiresNativeVerification;
-    private Engine.InputObservation? PaidCall;
+    private bool PaidCallCompletedNormally;
     private CaptureState? PendingCapture, ReturnCapture, VerificationCapture;
     private PalacePaidHandle(PalacePaidScope owner, Guid trip, int source, PalacePaidAnchor anchor,
         PalacePaidJournalStore store, PalacePaidEnvelope? envelope, string? raw)
@@ -139,21 +139,59 @@ internal static class Engine
     private static readonly string[] PrefKeys={"KEM.CoinCourier.Campaigns.v1","KEM.HeavyShield.Campaigns.v1",
         "KingdomEnhancedMod_MusketeerRights_v1","KingdomEnhancedMod_HeroRights_v1","MyMod_SharedBankNative_v1"};
 
-    internal sealed class InputObservation
+    private static class ObservationPool<T> where T : class, new()
     {
-        internal readonly Player Player;
-        internal readonly InputObservation? Previous;
-        internal readonly int Frame;
-        internal readonly bool PrefixEligible, PayKey, PayKeyDown, Touch;
-        internal bool PostfixSeen, ActualRan, Finished, Faulted, OnPaySeen;
-        internal InputObservation(Player p, bool eligible, bool payKey, bool payKeyDown, bool touch, InputObservation? previous)
-        { Player=p; PrefixEligible=eligible; PayKey=payKey;PayKeyDown=payKeyDown;Touch=touch;Previous=previous; Frame=Time.frameCount; }
+        [ThreadStatic] private static T? _first;
+        [ThreadStatic] private static T? _second;
+
+        internal static T Rent()
+        {
+            T? observation = _first;
+            _first = _second;
+            _second = null;
+            return observation ?? new T();
+        }
+
+        internal static void Return(T observation)
+        {
+            if (_first == null) _first = observation;
+            else if (_second == null) _second = observation;
+        }
+    }
+
+    private sealed class InputObservation
+    {
+        internal Player Player = null!;
+        internal InputObservation? Previous;
+        internal PalacePaidHandle? PaidHandle;
+        internal int Frame;
+        internal bool PrefixEligible, PayKey, PayKeyDown, Touch;
+        internal bool PostfixSeen, ActualRan, Finished, Faulted;
+
+        internal void Return()
+        {
+            Player = null!;
+            Previous = null;
+            PaidHandle = null;
+            Frame = 0;
+            PrefixEligible = PayKey = PayKeyDown = Touch = false;
+            PostfixSeen = ActualRan = Finished = Faulted = false;
+            ObservationPool<InputObservation>.Return(this);
+        }
     }
     private sealed class CancelObservation
     {
         internal PalacePaidHandle? Handle;
         internal Player? Player;
         internal bool PrefixEligible, PostfixSeen, ActualRan;
+
+        internal void Return()
+        {
+            Handle = null;
+            Player = null;
+            PrefixEligible = PostfixSeen = ActualRan = false;
+            ObservationPool<CancelObservation>.Return(this);
+        }
     }
     private sealed class WalletObservation
     {
@@ -317,7 +355,7 @@ internal static class Engine
             if(handle!=_handle||call==null||call.Player.Pointer!=payer.Pointer||!call.PrefixEligible||call.Faulted
                 ||handle.Consumed||!CanContinueCharge(handle,payer,handle.Payable!,out _)||payer._payState!=Player.PayState.Completed)
             {Hold(handle,"onpay-causality");return;}
-            handle.Consumed=true; handle.OnPayFrame=Time.frameCount; handle.PaidCall=call;call.OnPaySeen=true;
+            handle.Consumed=true; handle.OnPayFrame=Time.frameCount; call.PaidHandle=handle;
             Apply(handle,PalacePaidRequest.ObservePaid(Expectation(handle),handle.TripId),out _);
         }
         catch(Exception e){Hold(handle,"onpay:"+e.GetType().Name);}
@@ -327,9 +365,8 @@ internal static class Engine
         reason="";
         try
         {
-            var call=handle.PaidCall;
-            if(handle!=_handle||handle.Fault.Length!=0||!handle.Consumed||call==null||!call.Finished||!call.ActualRan||call.Faulted
-                ||!call.PostfixSeen||!call.OnPaySeen||Time.frameCount<=handle.OnPayFrame||!SameLive(handle,payer,out reason)
+            if(handle!=_handle||handle.Fault.Length!=0||!handle.Consumed||!handle.PaidCallCompletedNormally
+                ||Time.frameCount<=handle.OnPayFrame||!SameLive(handle,payer,out reason)
                 ||payer._payState!=Player.PayState.None||payer._floatingCurrency==null||payer._floatingCurrency.Count!=0)
             {if(reason.Length==0)reason="native-settlement-pending";return false;}
             return Apply(handle,PalacePaidRequest.ObserveSettlement(Expectation(handle),handle.TripId),out reason);
@@ -352,8 +389,19 @@ internal static class Engine
     private static void InputPrefix(Player __instance,bool __0,bool __1,bool __2,bool __runOriginal,out InputObservation __state)
     {
         __state=null!;
-        try { __state=new InputObservation(__instance,__runOriginal,__0,__1,__2,_input);
-            if(_input!=null){__state.Faulted=true;if(_handle!=null)Hold(_handle,"input-reentry");} _input=__state; }
+        try
+        {
+            __state=ObservationPool<InputObservation>.Rent();
+            __state.Player=__instance;
+            __state.PrefixEligible=__runOriginal;
+            __state.PayKey=__0;
+            __state.PayKeyDown=__1;
+            __state.Touch=__2;
+            __state.Previous=_input;
+            __state.Frame=Time.frameCount;
+            if(_input!=null){__state.Faulted=true;if(_handle!=null)Hold(_handle,"input-reentry");}
+            _input=__state;
+        }
         catch(Exception){if(_handle!=null)Hold(_handle,"input-observer-fault");}
     }
     private static void InputPostfix(bool __runOriginal,InputObservation __state)
@@ -361,16 +409,28 @@ internal static class Engine
     private static Exception? InputFinalizer(Exception? __exception,InputObservation __state)
     {
         if(__state==null)return __exception;
-        __state.Finished=true;__state.Faulted=!NormalNativeCall(__state.PrefixEligible,__state.PostfixSeen,__state.ActualRan,_input==__state,__exception!=null,__state.Faulted);
-        if(__state.Faulted&&_handle!=null&&(_handle.PaidCall==__state
-            ||(_handle.Stage==PalacePaidStage.ChargeIntent&&_handle.Payer!=null&&_handle.Payer.Pointer==__state.Player.Pointer)))
-            Hold(_handle,"transaction-input-not-normal");
-        if(_input==__state)_input=__state.Previous;
-        return __exception;
+        try
+        {
+            __state.Finished=true;
+            __state.Faulted=!NormalNativeCall(__state.PrefixEligible,__state.PostfixSeen,__state.ActualRan,_input==__state,__exception!=null,__state.Faulted);
+            // The transaction checks this proof on a later frame, after the observer has been recycled.
+            if(__state.PaidHandle!=null) __state.PaidHandle.PaidCallCompletedNormally=!__state.Faulted;
+            if(__state.Faulted&&_handle!=null&&(_handle==__state.PaidHandle
+                ||(_handle.Stage==PalacePaidStage.ChargeIntent&&_handle.Payer!=null&&_handle.Payer.Pointer==__state.Player.Pointer)))
+                Hold(_handle,"transaction-input-not-normal");
+            return __exception;
+        }
+        finally
+        {
+            if(_input==__state)_input=__state.Previous;
+            __state.Return();
+        }
     }
     private static void CancelPrefix(Player __instance,bool __runOriginal,out CancelObservation __state)
     {
-        __state=new CancelObservation {Player=__instance,PrefixEligible=__runOriginal};
+        __state=ObservationPool<CancelObservation>.Rent();
+        __state.Player=__instance;
+        __state.PrefixEligible=__runOriginal;
         var h=_handle;if(h?.Payer!=null&&h.Payer.Pointer==__instance.Pointer&&!h.Consumed)__state.Handle=h;
     }
     private static void CancelPostfix(bool __runOriginal,CancelObservation __state)
@@ -386,6 +446,7 @@ internal static class Engine
                 else if(h.Fault.Length==0&&h.Stage==PalacePaidStage.ChargeIntent) h.CancelNormal=true;
             }
         }catch(Exception){if(h!=null)Hold(h,"cancel-observer-fault");}
+        finally {__state?.Return();}
         return __exception;
     }
 

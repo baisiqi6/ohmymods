@@ -290,15 +290,15 @@ internal static class PatchPerformance_ToolAssignment
     }
 
 #if MONO
-    private static CarrierKind ClassifyCarrier(IDroppableCarrier carrier) => carrier.GetType().Name switch
+    private static CarrierKind ClassifyCarrier(IDroppableCarrier carrier) => carrier switch
     {
-        nameof(Archer) => CarrierKind.Archer,
-        nameof(Worker) => CarrierKind.Worker,
-        nameof(Knight) => CarrierKind.Knight,
-        nameof(Berserker) => CarrierKind.Berserker,
-        nameof(Peasant) or nameof(WarriorPeasant) => CarrierKind.Peasant,
-        nameof(Farmer) => CarrierKind.Farmer,
-        nameof(JavelinThrower) => CarrierKind.JavelinThrower,
+        Archer => CarrierKind.Archer,
+        Worker => CarrierKind.Worker,
+        Knight => CarrierKind.Knight,
+        Berserker => CarrierKind.Berserker,
+        Peasant or WarriorPeasant => CarrierKind.Peasant,
+        Farmer => CarrierKind.Farmer,
+        JavelinThrower => CarrierKind.JavelinThrower,
         _ => CarrierKind.Unknown
     };
 #else
