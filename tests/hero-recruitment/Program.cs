@@ -117,8 +117,7 @@ internal static class Program
         Time.frameCount++;HeroRecruitment.Tick();
         if(!keepFile)Load("before-purchase");
     }
-    // issue #153: islands must sit in the campaign table at their own slot (populated slot i
-    // carries land == i), exactly like real 2.4.
+    // A first-visit island can still carry land == 0 when placed in a nonzero slot.
     static void Place(IslandSaveData island=null,int slot=-1)
     {
         island??=CampaignSaveData.current.CurrentIsland;
@@ -135,10 +134,12 @@ internal static class Program
     }
     static IslandSaveData.ObjectData Record(string id)=>new(){uniqueID=id,componentData2=new(){new(){name="Character",type="CharacterData"},new(){name="Archer",type="ArcherData"}}};
     static void Save(string json,params (string id,Persistent p)[] owners)
+        => Save(CampaignSaveData.current.CurrentIsland.land, json, owners);
+    static void Save(int land, string json, params (string id, Persistent p)[] owners)
     {
         var island=CampaignSaveData.current.CurrentIsland;island.Json=Raw(json);island.objects=new(owners.Select(x=>Record(x.id)));
         IslandSaveData.CurrentlySavingIsland=island;IslandSaveData.isSavingGame=true;
-        var capture=new HeroRecruitment.SaveCapture{Campaign=1,Land=island.land,Challenge=0};
+        var capture=new HeroRecruitment.SaveCapture{Campaign=1,Land=land,Challenge=0};
         foreach(var pair in owners)capture.Capture(pair.p,pair.id);
         capture.MarkerSeen=true; // stand-in for the native UpdateSavedWithRevisions tail
         capture.Apply();IslandSaveData.CurrentlySavingIsland=null;IslandSaveData.isSavingGame=false;
@@ -1450,7 +1451,7 @@ internal static class Program
         var traveler=Actor(-1);HeroRecruitment.Observe(traveler.a);
         Check(!HeroRecruitment.IsPurchased(traveler.a)&&!HeroRecruitment.CanPurchase,"placeholder (land 0, slot 5) inherits nothing from home (land 0, slot 0)");
         var virgin=new HeroRecruitment.VirginCapture();virgin.Begin(CampaignSaveData.current);virgin.Complete(CampaignSaveData.current);
-        Save("slot5-first",("slot5-hero",traveler.p));
+        Save(5,"slot5-first",("slot5-hero",traveler.p));
         Check(Disk().Contexts.ContainsKey(ContextOf(1,0,5))&&Disk().Contexts[ContextOf(1,0,5)].Epochs.Count==1,"slot 5 owns its own fresh context");
         Check(Disk().Contexts.ContainsKey(ContextOf(1,0,0))&&Disk().Contexts[ContextOf(1,0,0)].Epochs.Count==1,"home keeps exactly its own context");
         // Stale the home island's live candidate like a real island unload would, then re-observe
@@ -1460,7 +1461,7 @@ internal static class Program
         Check(HeroRecruitment.TryPurchase(out _),"slot 5 purchase after its own first save");
 
         // 2. Back home: identity preserved; the slot-5 hero never leaks in.
-        Save("slot5-paid",("slot5-hero",traveler.p));
+        Save(5,"slot5-paid",("slot5-hero",traveler.p));
         CampaignSaveData.current.CurrentIsland=homeIsland;Place(homeIsland);Time.frameCount++;HeroRecruitment.Tick();
         var homeAgain=Actor(-1);Load("home-paid",("home-hero",homeAgain.p));
         Check(HeroRecruitment.IsPurchased(homeAgain.a)&&HeroRecruitment.SeatSide(homeAgain.a)==-1,"home identity preserved after the slot-5 visit");
@@ -1537,6 +1538,184 @@ internal static class Program
         dlist2[5]=divergentDrift;camp.CurrentIsland=divergentDrift;
         var capD=new HeroRecruitment.SaveCapture{Campaign=1,Land=3,Challenge=0};capD.FreezeSource();capD.NoteCaptureInvalid();
         Check(NativeSaveAllowed(),"a drifted divergent island is refused by the table, never keyed by its land");
+
+        FirstLandingSaveSlots();
+        FirstLandingColdReload();
+        FirstLandingProjectionGuards();
+    }
+
+    static void FirstLandingSaveSlots()
+    {
+        Reset();
+        var campaign = CampaignSaveData.current;
+        var virginIsland = new IslandSaveData { isNew = true, Json = Raw("virgin-seven") };
+        campaign.CurrentIsland = virginIsland;
+        Place(virginIsland, 7);
+        Time.frameCount++;
+        HeroRecruitment.Tick();
+        var virgin = new HeroRecruitment.VirginCapture();
+        virgin.Begin(campaign);
+        virgin.Complete(campaign);
+        string virginEpoch = Disk().Contexts[ContextOf(1, 0, 7)].Active;
+
+        var actor = Actor(-1);
+        var resolveInvalidSlot = typeof(HeroRecruitment.SaveCapture).GetMethod("ResolveInvalidSlot",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+
+        void CheckSlot(IslandSaveData island, int land, int expectedSlot)
+        {
+            campaign.CurrentIsland = island;
+            IslandSaveData.CurrentlySavingIsland = island;
+            IslandSaveData.isSavingGame = true;
+            try
+            {
+                var capture = new HeroRecruitment.SaveCapture { Campaign = 1, Land = land, Challenge = 0 };
+                capture.FreezeSource();
+                Check((int)resolveInvalidSlot.Invoke(capture, new object[] { campaign.Pointer }) == expectedSlot,
+                    $"failed save to land {land} resolves slot {expectedSlot} from the campaign table");
+                capture.Capture(actor.p, "first-landing");
+                Check(capture.IslandSlot == expectedSlot && capture.Island == (expectedSlot >= 0 ? island : null),
+                    $"explicit save to land {land} captures slot {expectedSlot}");
+                if (expectedSlot < 0) return;
+
+                capture.MarkerSeen = true;
+                capture.Apply();
+                Check(NativeSaveAllowed() && NativeDisk().Contexts.Values.Any(context => context.Active == virginEpoch),
+                    "the first explicit save stages hero rights for slot seven");
+            }
+            finally
+            {
+                IslandSaveData.CurrentlySavingIsland = null;
+                IslandSaveData.isSavingGame = false;
+            }
+        }
+
+        CheckSlot(virginIsland, 7, 7);
+        Check(virginIsland.land == 0, "first capture preserves the native land default");
+        var divergent = new IslandSaveData { land = 3 };
+        Place(divergent, 5);
+        CheckSlot(divergent, 3, -1);
+        var drifted = new IslandSaveData { land = 2 };
+        Place(drifted, 2);
+        CheckSlot(drifted, 4, -1);
+        CheckSlot(virginIsland, 4, -1);
+    }
+
+    static void FirstLandingColdReload()
+    {
+        const int slot = 7;
+        const string rawZero = """{"land":0,"objects":[{"uniqueID":"hero-left"},{"uniqueID":"hero-right"}]}""";
+        string rawSeven = rawZero.Replace("\"land\":0", "\"land\":7", StringComparison.Ordinal);
+        Reset();
+        var campaign = CampaignSaveData.current;
+        var island = new IslandSaveData { isNew = true, Json = """{"land":0,"objects":[]}""" };
+        campaign.CurrentIsland = island;
+        Place(island, slot);
+        var virgin = new HeroRecruitment.VirginCapture();
+        virgin.Begin(campaign);
+        virgin.Complete(campaign);
+
+        var left = Actor(-1);
+        var right = Actor(1);
+        HeroRecruitment.Observe(left.a);
+        Check(island.land == 0 && HeroRecruitment.TryPurchase(out _), "buy the first hero while slot seven still has land zero");
+        Save(slot, rawZero, ("hero-left", left.p), ("hero-right", right.p));
+        Check(NativeSaveAllowed(), "the explicit slot-seven save settles the first purchase");
+        var archive = NativeDisk();
+        string epoch = archive.Contexts.Values.Single().Active;
+        string zeroHash = HeroRecruitmentFingerprint.Hash(rawZero, epoch);
+        string sevenHash = HeroRecruitmentFingerprint.Hash(rawSeven, epoch);
+        Check(archive.TryGet(epoch, zeroHash, out var first) && first.Seats.Count == 1 && first.Seats[0].NativeId == "hero-left",
+            "the first native save stores only the left hero under the land-zero fingerprint");
+        Check(!archive.TryGet(epoch, sevenHash, out _), "the first save has no land-seven fingerprint");
+
+        void Reopen(KeyValuePair<string, string>[] prefs)
+        {
+            Reset(keepFile: true);
+            if (prefs != null)
+                foreach (var pair in prefs)
+                    GlobalSaveData.loaded.prefs.SetString(pair.Key, pair.Value);
+            // _TryLoad normalizes land before LoadCapture sees the recreated island.
+            var reopened = new IslandSaveData { land = slot };
+            CampaignSaveData.current.CurrentIsland = reopened;
+            Place(reopened, slot);
+            left = Actor(-1);
+            right = Actor(1);
+            Load(rawSeven, ("hero-left", left.p), ("hero-right", right.p));
+            string state = HeroRecruitment.DescribeForTests();
+            Check(state.Contains("kind=paid ") && state.Contains("unresolved=False"),
+                $"cold slot-seven load resolves a paid snapshot (native rights: {prefs != null}): {state}");
+            Check(HeroRecruitment.IsPurchased(left.a) && HeroRecruitment.SeatSide(left.a) == -1 && NativeSaveAllowed(),
+                "the restored left hero binds to its record and native save is allowed");
+        }
+
+        var savedPrefs = GlobalSaveData.loaded.prefs.contents.ToArray();
+        Reopen(null);
+        Reopen(savedPrefs);
+        Check(!HeroRecruitment.IsPurchased(right.a), "the ordinary right archer has no restored seat");
+        HeroRecruitment.Observe(right.a);
+        Check(HeroRecruitment.TryPurchase(out _) && HeroRecruitment.IsPurchased(right.a), "buy the second hero after cold reload");
+        Save(slot, rawSeven, ("hero-left", left.p), ("hero-right", right.p));
+        Check(NativeSaveAllowed(), "the second purchase commits with the same objects at land seven");
+        archive = NativeDisk();
+        Check(archive.TryGet(epoch, sevenHash, out var second) && second.Seats.Count == 2
+            && second.Seats.Any(seat => seat.Id == first.Seats[0].Id),
+            "the land-seven snapshot stores two seats and preserves the first receipt");
+        Check(archive.TryGet(epoch, zeroHash, out var old) && old.Seats.Count == 1,
+            "the conflicting projected candidate still exists for the next load");
+
+        Reopen(GlobalSaveData.loaded.prefs.contents.ToArray());
+        Check(HeroRecruitment.IsPurchased(right.a) && HeroRecruitment.SeatSide(right.a) == 1,
+            "the exact land-seven snapshot restores both heroes without mixing in the land-zero snapshot");
+    }
+
+    static void FirstLandingProjectionGuards()
+    {
+        const string rawZero = """{"land":0,"objects":[{"uniqueID":"hero-left"},{"uniqueID":"hero-right"}]}""";
+        const string rawSeven = """{"land":7,"objects":[{"uniqueID":"hero-left"},{"uniqueID":"hero-right"}]}""";
+        Reset();
+        var island = new IslandSaveData { land = 7 };
+        CampaignSaveData.current.CurrentIsland = island;
+        Place(island, 7);
+        string context = ContextOf(1, 0, 7);
+        string first = HeroRecruitmentArchive.NewScope(), second = HeroRecruitmentArchive.NewScope();
+        var archive = new HeroRecruitmentArchive();
+        Check(archive.Record(first, HeroRecruitmentFingerprint.Hash(rawZero, first),
+            new[] { Receipt(-1, "hero-left") }, HeroRecruitmentFingerprint.Kind, false)
+            && archive.EnsureContext(context, first, true), "seed the first owned land-zero epoch");
+        Check(archive.Record(second, HeroRecruitmentFingerprint.Hash(rawZero, second),
+            new[] { Receipt(1, "hero-right") }, HeroRecruitmentFingerprint.Kind, false),
+            "seed the second land-zero epoch with a different seat");
+        var left = Actor(-1);
+        var right = Actor(1);
+        File.WriteAllBytes(HeroRecruitment.ArchivePath, archive.Encode());
+        Load(rawSeven, ("hero-left", left.p), ("hero-right", right.p));
+        Check(HeroRecruitment.IsPurchased(left.a) && !HeroRecruitment.IsPurchased(right.a),
+            "an unclaimed epoch cannot introduce a projected conflict");
+        Check(archive.EnsureContext(context, second, true), "both projected claims now belong to slot seven");
+        File.WriteAllBytes(HeroRecruitment.ArchivePath, archive.Encode());
+        Load(rawSeven, ("hero-left", left.p), ("hero-right", right.p));
+        string state = HeroRecruitment.DescribeForTests();
+        Check(state.Contains("kind=conflict ") && state.Contains("unresolved=True") && !HeroRecruitment.CanPurchase
+            && !HeroRecruitment.IsPurchased(left.a) && !HeroRecruitment.IsPurchased(right.a),
+            "disagreeing projected seats quarantine without restoring either hero");
+
+        Load(rawSeven.Replace("\"land\":7", "\"land\":3", StringComparison.Ordinal),
+            ("hero-left", left.p), ("hero-right", right.p));
+        state = HeroRecruitment.DescribeForTests();
+        Check(state.Contains("unresolved=True") && !state.Contains("kind=conflict "),
+            "wrong JSON land cannot match either projected epoch");
+        island.land = 0;
+        Load(rawSeven, ("hero-left", left.p), ("hero-right", right.p));
+        state = HeroRecruitment.DescribeForTests();
+        Check(state.Contains("unresolved=True") && !state.Contains("kind=conflict "),
+            "slot seven is not trusted for projection while the native island still reports land zero");
+        island.land = 3;
+        var divergent = new HeroRecruitment.LoadCapture();
+        divergent.Begin(island);
+        divergent.End(true);
+        Check(HeroRecruitment.DescribeForTests() == state && !HeroRecruitment.CanPurchase,
+            "native land three in slot seven is rejected before resolving receipts");
     }
 
     static bool NativeSaveAllowed()

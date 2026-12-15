@@ -206,6 +206,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.Managers_PrepareUnload_ShieldAudio_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.Managers_OnLevelLoaded_ShieldAudio_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.NpcShieldUser_SetShieldEnabled_UnloadAudio_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.GhostHintTrigger_ApplyData_SubdirRestore_Patch", throwOnError: true), expectedTargets: 1),
 
             new Registration(assembly.GetType("KingdomEnhancedMod.FleetGreekSquads+ScorePatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.FleetGreekSquads+BoatRecruitPatch", throwOnError: true), expectedTargets: 1),

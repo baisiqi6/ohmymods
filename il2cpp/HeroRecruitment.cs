@@ -1034,7 +1034,8 @@ internal static class HeroRecruitment
         else
         {
             if (disk.Archive == null) return state;
-            resolution = HeroRecruitmentContexts.Resolve(disk.Archive, contextKey, island, rawJson, generationPending);
+            resolution = HeroRecruitmentContexts.Resolve(disk.Archive, contextKey, island, rawJson, generationPending,
+                trustedSlot: island != null && islandSlot > 0 && island.land == islandSlot ? islandSlot : 0);
         }
         state.Epoch = resolution.Epoch;
         state.MatchKind = resolution.Kind;
@@ -1227,11 +1228,12 @@ internal static class HeroRecruitment
                 var island = IslandSaveData.CurrentlySavingIsland;
                 var global = GlobalSaveData._loaded;
                 var current = CampaignSaveData.current;
-                if (island == null || !IslandSaveData.isSavingGame || (Land != -1 && island.land != Land)
+                if (island == null || !IslandSaveData.isSavingGame
                     || global == null || current == null || global.currentCampaign != Campaign
                     || global.currentChallenge != Challenge) return;
-                if (!TryIslandSlot(current, island, out int islandSlot)
-                    || !TryContextKey(Campaign, Challenge, islandSlot, out string contextKey)) return;
+                if (!TryIslandSlot(current, island, out int islandSlot)) return;
+                if (Land != -1 && islandSlot != Land) return;
+                if (!TryContextKey(Campaign, Challenge, islandSlot, out string contextKey)) return;
                 Island = island; ContextKey = contextKey; IslandSlot = islandSlot;
                 GlobalPointer = global.Pointer; CampaignPointer = current.Pointer;
                 if (SourcePointer == IntPtr.Zero) SourcePointer = current.Pointer;
@@ -1346,9 +1348,8 @@ internal static class HeroRecruitment
 
         // A capture that failed before its first GetID never froze the island. The only slot
         // evidence then is the frozen owner's own current island — the same object the save
-        // arguments describe (campaign/challenge already verified at FreezeSource/Capture, the
-        // land cross-checked against the argument) — resolved through the campaign's _islands
-        // table. The land value never becomes a key or a slot by itself: land 0 names no island.
+        // arguments describe. The campaign/challenge were verified at FreezeSource/Capture.
+        // Resolve the island through the campaign's _islands table and check that slot against Land.
         private int ResolveInvalidSlot(IntPtr owner)
         {
             if (IslandSlot >= 0) return IslandSlot;
@@ -1357,9 +1358,10 @@ internal static class HeroRecruitment
                 var campaign = CampaignSaveData.current;
                 if (campaign == null || campaign.Pointer != owner) return -1;
                 var island = campaign.CurrentIsland;
-                if (island == null || Land < 0 || island.land != Land) return -1;
-                return HeroRecruitmentArchive.IslandSlot(campaign, island, out int slot)
-                    == HeroRecruitmentArchive.IslandSlotLookup.Ok ? slot : -1;
+                if (island == null || Land < 0) return -1;
+                if (HeroRecruitmentArchive.IslandSlot(campaign, island, out int slot)
+                    != HeroRecruitmentArchive.IslandSlotLookup.Ok) return -1;
+                return slot == Land ? slot : -1;
             }
             catch { return -1; }
         }

@@ -867,6 +867,10 @@ internal static class SharedBankNative
                 boxed.value = SaveLoadResult.Save | SaveLoadResult.Failure;
 #if MONO
                 MonoStateMachineHelper.SetField(__instance, "return", boxed);
+#elif IL2CPP
+                __instance.@return = boxed;
+                if (MusketeerNativeSave.ReadSyncReturnCode(__instance.@return) != 0x88)
+                    KingdomEnhancedPlugin.Instance?.LogSource.LogWarning("[BankNative] boxed readback failed");
 #else
                 __instance.@return = boxed;
                 if ((int)__instance.@return.value != 0x88)

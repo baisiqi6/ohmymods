@@ -45,7 +45,8 @@ internal static class HeroRecruitmentContexts
         internal int Kind;
     }
 
-    internal static Resolution Resolve(HeroRecruitmentArchive archive, string contextKey, IslandSaveData island, string rawJson, bool generationPending)
+    internal static Resolution Resolve(HeroRecruitmentArchive archive, string contextKey, IslandSaveData island, string rawJson,
+        bool generationPending, int trustedSlot = 0)
     {
         var result = new Resolution();
         if (archive == null || !HeroRecruitmentArchive.HashValid(contextKey)) return result;
@@ -62,7 +63,7 @@ internal static class HeroRecruitmentContexts
             result.Unresolved = result.Seats.Count > 0 || unclaimedPaid;
             return result;
         }
-        var matches = Collect(archive, contextKey, known ? context : null, rawJson);
+        var matches = Collect(archive, contextKey, known ? context : null, rawJson, trustedSlot);
         var paid = matches.Where(x => x.Snapshot.Seats.Count > 0).ToList();
         var authoritative = matches.Where(x => x.Snapshot.Seats.Count == 0 && !x.Snapshot.LegacyV1).ToList();
         var legacyEmpty = matches.Where(x => x.Snapshot.Seats.Count == 0 && x.Snapshot.LegacyV1).ToList();
@@ -184,7 +185,8 @@ internal static class HeroRecruitmentContexts
     }
 
     // Matches over this context's epochs first, then every scope no context owns yet.
-    private static List<Match> Collect(HeroRecruitmentArchive archive, string contextKey, HeroRecruitmentContext context, string rawJson)
+    private static List<Match> Collect(HeroRecruitmentArchive archive, string contextKey, HeroRecruitmentContext context, string rawJson,
+        int trustedSlot = 0)
     {
         var result = new List<Match>();
         var scopes = new List<string>();
@@ -203,6 +205,19 @@ internal static class HeroRecruitmentContexts
                 catch (Exception) { continue; } // unusable native JSON cannot match any stored snapshot
                 if (archive.TryGet(scope, hash, out var snapshot)) result.Add(new Match { Scope = scope, Snapshot = snapshot, Kind = kind });
             }
+        // A first-visit save can record land zero before the native cold load normalizes it.
+        // Only this context's owned epochs are eligible, and any exact match takes precedence.
+        if (result.Count == 0 && context != null && trustedSlot > 0)
+        {
+            int kind = HeroRecruitmentFingerprint.Kind;
+            foreach (string epoch in context.Epochs)
+            {
+                if (!archive.ScopeHasKind(epoch, kind)) continue;
+                string projected = HeroRecruitmentFingerprint.HashProjectedLandZero(rawJson, epoch, trustedSlot);
+                if (projected != null && archive.TryGet(epoch, projected, out var snapshot) && snapshot.HashKind == kind)
+                    result.Add(new Match { Scope = epoch, Snapshot = snapshot, Kind = kind });
+            }
+        }
         return result;
     }
 

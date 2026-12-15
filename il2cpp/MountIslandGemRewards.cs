@@ -337,7 +337,18 @@ internal static partial class MountIslandGemRewards
         var managers = Managers.Inst; var ground = managers.level.GroundCollider.bounds;
         float left = ground.min.x + 12f, right = ground.max.x - 12f;
         if (!float.IsFinite(left) || !float.IsFinite(right) || right - left < 28f) return false;
-        float[] fractions = { .2f, .4f, .6f, .8f }; float[] offsets = { 0f, -4f, 4f, -8f, 8f, -12f, 12f };
+        var kingdom = managers.kingdom;
+        if (kingdom == null || managers.payables == null || managers.payables.AllPayables == null) return false;
+        float[] fractions = { .2f, .4f, .6f, .8f };
+        float[] wideOffsets = { 0f, -4f, 4f, -8f, 8f, -12f, 12f, -18f, 18f, -24f, 24f };
+        float[] denseOffsets = { 0f, -2f, 2f, -4f, 4f, -6f, 6f, -8f, 8f, -10f, 10f, -12f, 12f, -16f, 16f, -20f, 20f, -24f, 24f, -32f, 32f, -40f, 40f, -48f, 48f };
+        return TryPositionsWithClearance(managers, kingdom, left, right, fractions, wideOffsets, 6f, positions)
+            || TryPositionsWithClearance(managers, kingdom, left, right, fractions, denseOffsets, 2.5f, positions);
+    }
+
+    private static bool TryPositionsWithClearance(Managers managers, Kingdom kingdom, float left, float right,
+        float[] fractions, float[] offsets, float payableClearance, Vector3[] positions)
+    {
         for (int index = 0; index < 4; index++)
         {
             bool found = false;
@@ -347,11 +358,10 @@ internal static partial class MountIslandGemRewards
                 if (x < left || x > right || !CoinCourierGround.TryStandable(x, out float y) || !float.IsFinite(y)) continue;
                 bool overlap = false;
                 for (int earlier = 0; earlier < index; earlier++) if (Math.Abs(x - positions[earlier].x) < 7f) overlap = true;
-                var kingdom = managers.kingdom;
-                if (kingdom == null || managers.payables == null || managers.payables.AllPayables == null) return false;
                 if (Near(kingdom.playerOne, x, 5f) || Near(kingdom.playerTwo, x, 5f)) overlap = true;
                 foreach (var portal in kingdom.AllPortals) if (Near(portal, x, 12f)) overlap = true;
-                foreach (var payable in managers.payables.AllPayables) if (Near(payable, x, 6f)) overlap = true;
+                foreach (var payable in managers.payables.AllPayables)
+                    if (Near(payable, x, payableClearance) && !IsFoliagePayable(payable)) overlap = true;
                 if (overlap) continue;
                 positions[index] = new Vector3(x, y, 0f); found = true; break;
             }
@@ -361,6 +371,14 @@ internal static partial class MountIslandGemRewards
     }
     private static bool Near(Component component, float x, float distance)
         => component != null && Math.Abs(component.transform.position.x - x) < distance;
+    private static bool IsFoliagePayable(Payable payable)
+    {
+#if IL2CPP
+        return payable.TryCast<PayableTree>() != null || payable.TryCast<PayableBush>() != null;
+#else
+        return payable is PayableTree || payable is PayableBush;
+#endif
+    }
     private static string BoxName(MountIslandGemOwner owner, int index)
         => NamePrefix + owner.Guid + "/" + owner.Land + "/1/" + index;
 
@@ -575,7 +593,7 @@ internal static partial class MountIslandGemRewards
         if (!ran || scope?.Capture == null || island == null) return;
         var saving = IslandSaveData.CurrentlySavingIsland;
         if (saving == null || saving.Pointer != island.Pointer || island.Pointer != scope.Island.Pointer
-            || island.land != scope.Batch.Owner.Land) return;
+            || (island.land != 0 && island.land != scope.Batch.Owner.Land)) return;
         if (!scope.Capture.MarkerSeen)
         {
             try
