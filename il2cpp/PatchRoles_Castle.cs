@@ -487,6 +487,9 @@ public static class PatchRoles_Castle
             PatchRoles_EgyptKnightSquad.EnsurePools();
 #endif
 
+#if KTC_GAME_248 || KTC_GAME_250
+            PatchWorld_EgyptFleetBoats.EnsurePools();
+#endif
             PatchWorld_FarmCats.EnsureCatPools(RegisterFarmCatPool);
             if (BiomeHolder.Inst == null) return;
             var plan = WorldShopPlan.Get(BiomeHolder.Inst.BiomeIndex, BiomeHolder.GreeceBiomeIndex);
@@ -790,7 +793,8 @@ public static class PatchRoles_Castle
 #endif
             or BerserkerLeaderToolSyncId
             or EgyptNorsePeasantSyncId
-            or >= CrossbowSyncIdMin and <= CrossbowSyncIdMax;
+            or >= CrossbowSyncIdMin and <= CrossbowSyncIdMax
+            or >= EgyptFleetBoatPolicy.BallistaFleetBoltSyncId and <= EgyptFleetBoatPolicy.FleetBoatSyncId;
 
     /// <summary>
     /// 优先加载确切的工具 prefab，未命中再从 Objects 目录查找。

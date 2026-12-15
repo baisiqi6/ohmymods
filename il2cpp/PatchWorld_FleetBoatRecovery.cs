@@ -238,6 +238,18 @@ public static class PatchWorld_FleetBoatRecovery
             if (world == null || world.gameObject == null || world.gameLayer == null
                 || kingdom == null) return;
 
+            ScheduleBerthRefresh(campaign, kingdom, world, world.gameLayer);
+        }
+        catch (Exception e)
+        {
+            LogScheduleFailure(e);
+        }
+    }
+
+    internal static void ScheduleBerthRefresh(CampaignSaveData campaign, Kingdom kingdom, World world, Transform sceneRoot)
+    {
+        try
+        {
             if (!_berthCoordinatorRegistered)
             {
                 if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(FleetBoatBerthCoordinator)))
@@ -250,15 +262,17 @@ public static class PatchWorld_FleetBoatRecovery
             if (coordinator == null)
                 coordinator = world.gameObject.AddComponent<FleetBoatBerthCoordinator>();
             if (coordinator != null)
-                coordinator.Begin(campaign, kingdom, world, world.gameLayer);
+                coordinator.Begin(campaign, kingdom, world, sceneRoot);
         }
         catch (Exception e)
         {
-            KingdomEnhancedPlugin.Instance?.LogSource.LogWarning(
-                "[FleetBoatBerth] boats=0 updated=0 waited=0 mode=schedule-failed-"
-                + e.GetType().Name);
+            LogScheduleFailure(e);
         }
     }
+
+    private static void LogScheduleFailure(Exception e)
+        => KingdomEnhancedPlugin.Instance?.LogSource.LogWarning(
+            "[FleetBoatBerth] boats=0 updated=0 waited=0 mode=schedule-failed-" + e.GetType().Name);
 
     private static int CountExpectedOwnership()
     {
@@ -536,7 +550,7 @@ public sealed class FleetBoatBerthCoordinator : MonoBehaviour
             reason = "cancelled-no-authority";
             return false;
         }
-        if (!PatchWorld_FleetBoatRecovery.IsEligibleCampaign(_campaign))
+        if (!IsBerthEligibleCampaign(_campaign))
         {
             reason = "cancelled-campaign";
             return false;
@@ -560,6 +574,14 @@ public sealed class FleetBoatBerthCoordinator : MonoBehaviour
         }
         return true;
     }
+
+    private static bool IsBerthEligibleCampaign(CampaignSaveData campaign)
+        => PatchWorld_FleetBoatRecovery.IsEligibleCampaign(campaign)
+#if KTC_GAME_248 || KTC_GAME_250
+            || (ModConfig.EgyptFleetBoatsEnabled?.Value == true
+                && PatchWorld_EgyptFleetBoats.IsEligibleEgyptCampaign(campaign))
+#endif
+        ;
 
     private static bool TryValidateBoats(out string reason)
     {

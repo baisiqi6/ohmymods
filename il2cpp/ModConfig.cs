@@ -58,6 +58,8 @@ public static class ModConfig
     public static ConfigEntry<bool> TowerLadderCleanup;
     public static ConfigEntry<bool> CrossWorldMountsEnabled;
     public static ConfigEntry<bool> ZhugeKongmingEnabled;
+    public static ConfigEntry<bool> EgyptFleetBoatsEnabled;
+    public static ConfigEntry<bool> EgyptBannerBoostEnabled;
     public static ConfigEntry<bool> FarmPastureEnabled;
     public static ConfigEntry<float> EnemyCountMultiplier;
     public static ConfigEntry<float> EnemyTimelineSpeed;
@@ -230,6 +232,8 @@ public static class ModConfig
         // 普通希腊单机限定；彩虹小马的新获取点另受原生活动资格限制。
         CrossWorldMountsEnabled = config.Bind("World", "CrossWorldMountsEnabled", false,
             "跨世界坐骑（实验）：希腊单机普通战役在地图下方新增探索岛集中提供坐骑获取点；各获取点每战役最多一处，已生成岛不追加；彩虹小马的新获取点需原生活动资格，联机暂不支持");
+        EgyptFleetBoatsEnabled = config.Bind("World", "EgyptFleetBoatsEnabled", true, "埃及 · 自动配给希腊舰队小船。");
+        EgyptBannerBoostEnabled = config.Bind("World", "EgyptBannerBoostEnabled", true, "埃及 · 举旗神器编队扩容与坐骑光环。");
 
         ZhugeKongmingEnabled = config.Bind("World", "ZhugeKongmingEnabled", true,
             "诸葛亮 · 木牛流马（单机 · 挑战除外）：非主岛生成卧龙草庐，3×1宝石三顾茅庐解锁诸葛亮、木牛农田、流马辎重与借东风；关闭仅停用功能，保留已解锁记录");

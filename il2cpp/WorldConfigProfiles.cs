@@ -71,6 +71,8 @@ internal struct WorldConfigSnapshot
     public bool AutoRestockFireTowerAmmoEnabled { get; set; }
     public bool AutoRestockMusketeersEnabled { get; set; }
     public bool AutoRestockPapyrusScrollsEnabled { get; set; }
+    public bool EgyptFleetBoatsEnabled { get; set; }
+    public bool EgyptBannerBoostEnabled { get; set; }
     public bool AutoRestockForgeSwordsEnabled { get; set; }
     public int AutoRestockWorkersTarget { get; set; }
     public int AutoRestockArchersTarget { get; set; }
@@ -139,6 +141,8 @@ internal static class WorldConfigPresets
             AutoRestockFireTowerAmmoTarget = 15,
             AutoRestockMusketeersTarget = 15,
             AutoRestockPapyrusScrollsEnabled = false,
+            EgyptFleetBoatsEnabled = false,
+            EgyptBannerBoostEnabled = false,
             AutoRestockPapyrusScrollsTarget = 4,
             AutoRestockForgeSwordsEnabled = true,
             AutoRestockForgeSwordsTarget = 4,
@@ -200,6 +204,8 @@ internal static class WorldConfigPresets
                 profile.BeggarCampCapacity = 6;
                 profile.AutoTaxCollectionEnabled = false;
                 profile.AutoRestockPapyrusScrollsEnabled = true;
+                profile.EgyptFleetBoatsEnabled = true;
+                profile.EgyptBannerBoostEnabled = true;
                 profile.AutoRestockPapyrusScrollsTarget = 4;
                 break;
         }
@@ -270,6 +276,8 @@ internal static class WorldConfigPresets
         {
             raw.FlailOfAnubisCooldownMultiplier = 1f;
             raw.AutoRestockPapyrusScrollsEnabled = false;
+            raw.EgyptFleetBoatsEnabled = false;
+            raw.EgyptBannerBoostEnabled = false;
         }
         if (biomeIndex != WorldConfigProfiles.EgyptBiomeIndex && biomeIndex != WorldConfigProfiles.GreeceBiomeIndex)
         {
@@ -879,6 +887,8 @@ internal static partial class WorldConfigProfiles
         AutoRestockFireTowerAmmoEnabled = ModConfig.AutoRestockFireTowerAmmoEnabled.Value,
         AutoRestockMusketeersEnabled = ModConfig.AutoRestockMusketeersEnabled.Value,
         AutoRestockPapyrusScrollsEnabled = ModConfig.AutoRestockPapyrusScrollsEnabled.Value,
+        EgyptFleetBoatsEnabled = ModConfig.EgyptFleetBoatsEnabled.Value,
+        EgyptBannerBoostEnabled = ModConfig.EgyptBannerBoostEnabled.Value,
         AutoRestockForgeSwordsEnabled = ModConfig.AutoRestockForgeSwordsEnabled.Value,
         AutoRestockWorkersTarget = ModConfig.AutoRestockWorkersTarget.Value,
         AutoRestockArchersTarget = ModConfig.AutoRestockArchersTarget.Value,
@@ -972,6 +982,8 @@ internal static partial class WorldConfigProfiles
             ModConfig.AutoRestockFireTowerAmmoEnabled.Value = profile.AutoRestockFireTowerAmmoEnabled;
             ModConfig.AutoRestockMusketeersEnabled.Value = profile.AutoRestockMusketeersEnabled;
             ModConfig.AutoRestockPapyrusScrollsEnabled.Value = profile.AutoRestockPapyrusScrollsEnabled;
+            ModConfig.EgyptFleetBoatsEnabled.Value = profile.EgyptFleetBoatsEnabled;
+            ModConfig.EgyptBannerBoostEnabled.Value = profile.EgyptBannerBoostEnabled;
             ModConfig.AutoRestockForgeSwordsEnabled.Value = profile.AutoRestockForgeSwordsEnabled;
             ModConfig.AutoRestockWorkersTarget.Value = profile.AutoRestockWorkersTarget;
             ModConfig.AutoRestockArchersTarget.Value = profile.AutoRestockArchersTarget;

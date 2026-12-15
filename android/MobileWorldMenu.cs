@@ -58,6 +58,14 @@ internal static class MobileWorldMenu
             "希腊单机普通战役：跨世界坐骑集中在下方新增探索岛；旧岛不追加。", ToggleCrossWorldMounts,
             blocked: WorldConfigProfiles.IsGreeceOnlyBlocked, blockedBadge: MobileModPanel.GreeceOnlyBadge);
 #endif
+#if KTC_GAME_248 || KTC_GAME_250
+        panel.Toggle("埃及舰队小船", ModConfig.EgyptFleetBoatsEnabled.Value,
+            "仅埃及单机/主机 · 解锁石/铁城墙科技自动配给 2/4 艘希腊战船，单侧通关自动集结威胁侧，举旗可随队协同推进。", ModConfig.ToggleEgyptFleetBoats,
+            blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: MobileModPanel.EgyptOnlyBadge);
+        panel.Toggle("埃及举旗强化", ModConfig.EgyptBannerBoostEnabled.Value,
+            "仅埃及 · 5 档神器编队人数扩编（7~12 人），3 组平衡坐骑流派覆盖全部 46 种坐骑，关闭恢复原版。", ModConfig.ToggleEgyptBannerBoost,
+            blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: MobileModPanel.EgyptOnlyBadge);
+#endif
         panel.Toggle("诸葛亮 · 木牛流马", ModConfig.ZhugeKongmingEnabled.Value,
             "所有原版世界（单机 · 挑战除外）：非主岛草庐三顾茅庐解锁诸葛亮、木牛专田、流马辎重与借东风。关闭仅停用功能，已解锁保留。",
             ToggleZhugeKongming);

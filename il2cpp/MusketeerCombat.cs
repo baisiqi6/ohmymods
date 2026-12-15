@@ -120,6 +120,18 @@ internal static class MusketeerCadence
     /// <summary>写入后自检的允许误差（秒）：写入周期必须精确等于闸。</summary>
     private const double WriteCheckEpsilon = 1e-4d;
 
+    internal static float EffectiveGateSeconds(float baseGateSeconds, float prepWrite, float intervalWriteX,
+        float cooldownWrite, float cooldownReduction)
+    {
+        if (!(cooldownReduction > 0f) || !float.IsFinite(cooldownReduction)
+            || !float.IsFinite(baseGateSeconds) || baseGateSeconds < 0f
+            || !float.IsFinite(prepWrite) || prepWrite < 0f
+            || !float.IsFinite(intervalWriteX) || intervalWriteX < 0f
+            || !float.IsFinite(cooldownWrite) || cooldownWrite < 0f)
+            return baseGateSeconds;
+        return Math.Min(baseGateSeconds, prepWrite + intervalWriteX + Math.Max(0f, cooldownWrite - cooldownReduction));
+    }
+
     /// <summary>
     /// 由（未修改的原生字段）推导"普通满射**持续**间隔"：
     /// `prep + 区间中值 + max(0, cooldown-reduction) / E[N]`。

@@ -121,6 +121,7 @@ static void EgyptPreset()
     expected.BeggarCampCapacity = 6;
     expected.AutoTaxCollectionEnabled = false;
     expected.AutoRestockPapyrusScrollsEnabled = true;
+    expected.EgyptFleetBoatsEnabled = expected.EgyptBannerBoostEnabled = true;
     Snapshot(expected, WorldConfigPresets.CreateDefaultForBiome(6));
 }
 
@@ -130,25 +131,32 @@ static void PapyrusProfiles() => WithPath(path =>
     File.WriteAllText(path, """
         {"version":1,"profiles":{
             "egypt":{"FastBuild":false},
-            "greece":{"AutoRestockPapyrusScrollsEnabled":true,"AutoRestockPapyrusScrollsTarget":11}}}
+            "greece":{"AutoRestockPapyrusScrollsEnabled":true,"AutoRestockPapyrusScrollsTarget":11,"EgyptFleetBoatsEnabled":true,"EgyptBannerBoostEnabled":true}}}
         """);
     var store = new WorldConfigProfileStore(path);
     var egypt = store.GetOrCreate(6, out bool created);
     Equal(false, created);
     Equal(false, egypt.FastBuild);
     Equal(true, egypt.AutoRestockPapyrusScrollsEnabled);
+    Equal(true, egypt.EgyptFleetBoatsEnabled);
+    Equal(true, egypt.EgyptBannerBoostEnabled);
     Equal(4, egypt.AutoRestockPapyrusScrollsTarget);
 
     var greece = store.GetOrCreate(5, out _);
     Equal(false, greece.AutoRestockPapyrusScrollsEnabled);
+    Equal(false, greece.EgyptFleetBoatsEnabled);
+    Equal(false, greece.EgyptBannerBoostEnabled);
     Equal(10, greece.AutoRestockPapyrusScrollsTarget);
 
     egypt.AutoRestockPapyrusScrollsEnabled = false;
+    egypt.EgyptFleetBoatsEnabled = egypt.EgyptBannerBoostEnabled = false;
     egypt.AutoRestockPapyrusScrollsTarget = 0;
     Equal(true, store.Update(6, egypt));
     Equal(true, store.Save());
     egypt = new WorldConfigProfileStore(path).GetOrCreate(6, out _);
     Equal(false, egypt.AutoRestockPapyrusScrollsEnabled);
+    Equal(false, egypt.EgyptFleetBoatsEnabled);
+    Equal(false, egypt.EgyptBannerBoostEnabled);
     Equal(1, egypt.AutoRestockPapyrusScrollsTarget);
 });
 
@@ -246,7 +254,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(77, fields);
+        Equal(79, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -788,7 +796,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(77, properties.Length);
+    Equal(79, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);

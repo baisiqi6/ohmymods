@@ -12,6 +12,7 @@ internal sealed class HeavyShieldBlockPolicy
     internal const int BashDamage = 1;
     internal const int MaxBashTargets = 3;
     internal const float BashCooldownSeconds = 10f;
+    internal const float MinBashCooldownSeconds = 2f;
     internal const int MaxDemoteAttempts = 1;
 
     internal enum HitResult : byte
@@ -178,7 +179,9 @@ internal sealed class HeavyShieldBlockPolicy
 
     // nowSeconds must be game time (paused time excluded); the bridge only invokes
     // target registration at the animation's impact frame.
-    internal bool TryBeginBash(float nowSeconds)
+    internal bool TryBeginBash(float nowSeconds) => TryBeginBash(nowSeconds, 0f);
+
+    internal bool TryBeginBash(float nowSeconds, float cooldownReductionSeconds)
     {
         if (State != LifeState.Guarding || _bashActive || float.IsNaN(nowSeconds)
             || float.IsInfinity(nowSeconds) || (_hasBashed && nowSeconds < _nextBashAt))
@@ -186,7 +189,8 @@ internal sealed class HeavyShieldBlockPolicy
         ClearBash();
         _bashActive = true;
         _hasBashed = true;
-        _nextBashAt = nowSeconds + BashCooldownSeconds;
+        _nextBashAt = nowSeconds + Math.Max(MinBashCooldownSeconds,
+            BashCooldownSeconds - Math.Max(0f, cooldownReductionSeconds));
         _impactClaimed = false;
         return true;
     }

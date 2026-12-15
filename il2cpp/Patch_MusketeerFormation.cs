@@ -447,7 +447,6 @@ internal static class MusketeerFormationLayout
         if (baselineTypes == null || baselineTypes.Length == 0) return false;
 
         int fleetSlot = -1;
-        int firstArcher = -1;
         for (int i = 0; i < baselineTypes.Length; i++)
         {
             if (baselineTypes[i] == Formation.UnitTypes.FleetBoat)
@@ -455,22 +454,14 @@ internal static class MusketeerFormationLayout
                 if (fleetSlot >= 0 || boatCount < 0) return false;
                 fleetSlot = i;
             }
-            else if (firstArcher < 0 && baselineTypes[i] == Formation.UnitTypes.Archer)
-            {
-                firstArcher = i;
-            }
         }
 
         int insertion = 0;
         if (fleetSlot >= 0)
         {
-            insertion = firstArcher;
-            if (insertion < 0)
-            {
-                insertion = fleetSlot + 1;
-                while (insertion < baselineTypes.Length && baselineTypes[insertion] == Formation.UnitTypes.Gap)
-                    insertion++;
-            }
+            insertion = fleetSlot + 1;
+            while (insertion < baselineTypes.Length && baselineTypes[insertion] == Formation.UnitTypes.Gap)
+                insertion++;
             if (boatCount > 0) boatSlots = new int[boatCount];
         }
 

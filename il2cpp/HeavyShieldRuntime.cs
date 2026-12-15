@@ -32,6 +32,9 @@ internal static class HeavyShieldRuntime
         internal TargetCacher Targets;
         internal HeavyShieldCareerHandle Career;
         internal HeavyShieldBlockPolicy Policy = new();
+#if (KTC_GAME_248 || KTC_GAME_250) && (IL2CPP || MONO)
+        internal readonly List<(BuffType Type, int Id)> BannerBuffs = new(3);
+#endif
         internal bool EnabledBefore, EnabledWrite, EmbarkBefore, EmbarkWrite, TargetOwned;
         internal bool GrabbableBefore, GrabbableWrite, RecoveryDetachPending;
         internal bool Demoting, ExitConfirmed;
@@ -721,6 +724,9 @@ internal static class HeavyShieldRuntime
         var handle = e.Career;
         try
         {
+#if (KTC_GAME_248 || KTC_GAME_250) && (IL2CPP || MONO)
+            ClearBannerBuffs(e);
+#endif
             e.Attached = false; e.Policy.EndBash(); Persist(e);
             if (!HasNativeSourceLife(e.Carrier, handle.Life, allowInactive))
             { HeavyShieldActorVisuals.Suspend(e.Carrier, handle.Life); return false; }
@@ -778,15 +784,25 @@ internal static class HeavyShieldRuntime
             // The policy cancels ordinary work while retaining an issued unknown result.
             HeavyShieldRepair.Tick(_activityWorld, CurrentRoster, false);
             foreach (var entry in Scratch)
+            {
+#if (KTC_GAME_248 || KTC_GAME_250) && (IL2CPP || MONO)
+                ClearBannerBuffs(entry);
+#endif
                 if (!entry.RepairUncertain || TryReleaseEndedRepairLife(entry)) DetachCarrier(entry.Career);
+            }
             return;
         }
         if (!HeavyShieldIdentity.TryGetCampaign(out var campaign))
         {
             PixelFxPlayer.ClearChannel(PixelFxChannel.Shield);
             foreach (var e in Scratch)
+            {
+#if (KTC_GAME_248 || KTC_GAME_250) && (IL2CPP || MONO)
+                ClearBannerBuffs(e);
+#endif
                 if (!HasNativeSourceLife(e.Carrier, e.Career.Life, false))
                 { e.Attached = false; HeavyShieldActorVisuals.Suspend(e.Carrier, e.Career.Life); }
+            }
             return;
         }
 #if BIE && (IL2CPP || MONO) && !ANDROID
@@ -808,6 +824,9 @@ internal static class HeavyShieldRuntime
             PixelFxPlayer.ClearChannel(PixelFxChannel.Shield);
             InvalidateCarrierPreflight();
             HeavyShieldRepair.Reset();
+#if (KTC_GAME_248 || KTC_GAME_250) && (IL2CPP || MONO)
+            foreach (var old in Scratch) ClearBannerBuffs(old);
+#endif
             foreach (var old in Scratch)
                 if (old.RepairUncertain)
                 {
@@ -898,6 +917,12 @@ internal static class HeavyShieldRuntime
             catch (Exception ex) { RecoverDriver(e, ex); }
         }
         HeavyShieldBanner.Tick(campaign, world, BannerCandidates, advancing);
+#if (KTC_GAME_248 || KTC_GAME_250) && (IL2CPP || MONO)
+        foreach (var e in Scratch)
+            if (e.BannerBuffs.Count > 0 && (!e.Attached || ModConfig.Enabled?.Value != true
+                || !HeavyShieldBanner.IsAssigned(e.Career.Receipt, e.Career.Life)))
+                ClearBannerBuffs(e);
+#endif
         bool repairMutated = HeavyShieldRepair.Tick(world, CurrentRoster, advancing, rosterVerified: true);
         if (!advancing || CurrentRoster.Count == 0) return;
 #if BIE && (IL2CPP || MONO) && !ANDROID
@@ -925,6 +950,9 @@ internal static class HeavyShieldRuntime
     private static void RecoverDriver(Entry e, Exception fault)
     {
         Log("driver held: " + fault.GetType().Name);
+#if (KTC_GAME_248 || KTC_GAME_250) && (IL2CPP || MONO)
+        ClearBannerBuffs(e);
+#endif
         // Pending break before Demote keeps this live entry so the next Tick still runs Retire.
         if (e.Policy.PendingBreak && !e.Policy.RetirementUnknown && !e.Demoting) return;
         // An issued/uncertain retirement or uncertain repair must keep its original credential.
@@ -956,6 +984,9 @@ internal static class HeavyShieldRuntime
         int homeFacing = e.Career.Side == HeavyShieldQuota.Side.Left ? -1 : 1;
         if (HeavyShieldRepair.TryGetOrder(e.Career, out var repair))
         {
+#if (KTC_GAME_248 || KTC_GAME_250) && (IL2CPP || MONO)
+            ClearBannerBuffs(e);
+#endif
             SetFacing(e, repair.Facing);
             HeavyShieldActorVisuals.InterruptLeisure(e.Carrier, e.Career.Life);
             bool known = TryActualMotion(e, out var repairMotion);
@@ -981,6 +1012,13 @@ internal static class HeavyShieldRuntime
         float home = anchor.X - homeFacing * (0.25f + seat * 0.5f);
         float travelSpeed = Math.Max(.1f, e.Carrier.walkSpeed);
         bool inBanner = HeavyShieldBanner.TryGetOrder(e.Career.Receipt, e.Career.Life, out var banner);
+#if (KTC_GAME_248 || KTC_GAME_250) && (IL2CPP || MONO)
+        if (inBanner && ModConfig.Enabled?.Value == true
+            && HeavyShieldBanner.TryGetBoundFormation(e.Career.Receipt, e.Career.Life, out var formation))
+            SyncBannerBuffs(e, formation);
+        else
+            ClearBannerBuffs(e);
+#endif
         if (inBanner)
         {
             SetFacing(e, banner.Facing);
@@ -1049,11 +1087,17 @@ internal static class HeavyShieldRuntime
             if (guard && !ready) HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, HeavyShieldAction.Equip);
             else if (!guard && ready) HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, HeavyShieldAction.Stow);
         }
+        float bashReduction = 0f;
+#if (KTC_GAME_248 || KTC_GAME_250) && (IL2CPP || MONO)
+        if (bashTargetInRange && inBanner && e.BannerBuffs.Count > 0 && e.Carrier != null
+            && e.Carrier._buffable?.IsBuffActive(BuffType.AttackCooldownReduction) == true)
+            bashReduction = Math.Max(0f, e.Carrier._cooldownReduction);
+#endif
         if (bashTargetInRange && ready && presentation
 #if IL2CPP && !ANDROID
             && HeavyShieldActorVisuals.GuardReady(e.Carrier, e.Career.Life, exactSelection: true)
 #endif
-            && e.Policy.TryBeginBash(now))
+            && e.Policy.TryBeginBash(now, bashReduction))
         {
             if (!HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, HeavyShieldAction.Bash)) e.Policy.EndBash();
             Move(e, x, 0); return;
@@ -1074,6 +1118,66 @@ internal static class HeavyShieldRuntime
             Live(closest), motionKnown);
         Move(e, goal, moving ? travelSpeed : 0f);
     }
+#if (KTC_GAME_248 || KTC_GAME_250) && (IL2CPP || MONO)
+    private static Buffable BannerBuffable(Archer carrier)
+        => carrier != null ? (carrier.Buffable ?? carrier._buffable) : null;
+
+    private static void SyncBannerBuffs(Entry e, Formation formation)
+    {
+        var buffs = formation.currentFormationBuffs;
+        var buffable = BannerBuffable(e.Carrier);
+        if (buffable == null || buffs == null)
+        {
+            ClearBannerBuffs(e);
+            return;
+        }
+        for (int i = e.BannerBuffs.Count - 1; i >= 0; i--)
+        {
+            var owned = e.BannerBuffs[i];
+            bool retained = false;
+            for (int j = 0; j < buffs.Count; j++)
+            {
+                var buff = buffs[j];
+                if (buff != null && buff.BuffType == owned.Type && buff.ID == owned.Id)
+                {
+                    retained = true;
+                    break;
+                }
+            }
+            bool active = buffable.IsBuffActive(owned.Type);
+            if (retained && active) continue;
+            if (active) buffable.DeactivateBuff(owned.Type);
+            e.BannerBuffs.RemoveAt(i);
+        }
+
+        for (int i = 0; i < buffs.Count; i++)
+        {
+            var buff = buffs[i];
+            if (buff == null || buffable.IsBuffActive(buff.BuffType)) continue;
+            buffable.ActivateBuff(buff);
+            if (buffable.IsBuffActive(buff.BuffType)) e.BannerBuffs.Add((buff.BuffType, buff.ID));
+        }
+    }
+
+    private static void ClearBannerBuffs(Entry e)
+    {
+        if (e.BannerBuffs.Count == 0) return;
+        try
+        {
+            // A pooled replacement can occupy the same root. Only the original life owns these buffs.
+            var buffable = OriginalSourceLife(e, e.TargetLife, out _) ? BannerBuffable(e.Carrier) : null;
+            if (buffable != null)
+                for (int i = 0; i < e.BannerBuffs.Count; i++)
+                {
+                    var type = e.BannerBuffs[i].Type;
+                    if (buffable.IsBuffActive(type)) buffable.DeactivateBuff(type);
+                }
+        }
+        catch (Exception ex) { Log("banner buff removal: " + ex.GetType().Name); }
+        finally { e.BannerBuffs.Clear(); }
+    }
+#endif
+
     private static void SetFacing(Entry e, int facing)
     {
         if (facing != -1 && facing != 1) throw new InvalidOperationException("unknown shield facing");

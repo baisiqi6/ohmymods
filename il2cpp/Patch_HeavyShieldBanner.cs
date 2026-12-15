@@ -206,6 +206,27 @@ internal static class HeavyShieldBanner
         return false;
     }
 
+#if KTC_GAME_248 || KTC_GAME_250
+    internal static bool TryGetBoundFormation(Guid receipt, long life, out Formation formation)
+    {
+        formation = null;
+        if (receipt == Guid.Empty || life <= 0) return false;
+        for (int i = 0; i < Captures.Length; i++)
+        {
+            var capture = Captures[i];
+            if (capture.Request.Receipt != receipt || capture.Request.Life != life) continue;
+            try
+            {
+                if (!CurrentNative(capture, i)) { capture.End(); return false; }
+                formation = capture.Formation;
+                return true;
+            }
+            catch (Exception ex) { Fail(capture, "buff owner read " + ex.GetType().Name); return false; }
+        }
+        return false;
+    }
+#endif
+
     internal static void Reset()
     {
         foreach (var capture in Captures) capture.End();

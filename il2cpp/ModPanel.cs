@@ -604,6 +604,12 @@ public class ModPanel : MonoBehaviour
                 FloatSlider(ref y, width, "墙基密度", ModConfig.WallSpotMultiplier, 1, 4, false,
                     "重载地图或边界扩张后生效 · 1 倍为原生密度 · 受墙位间距限制可能低于设定值。");
 #if KTC_GAME_248 || KTC_GAME_250
+                Toggle(ref y, width, "埃及舰队小船", ModConfig.EgyptFleetBoatsEnabled,
+                    "仅埃及单机/主机 · 解锁石/铁城墙科技自动配给 2/4 艘希腊战船，单侧通关自动集结威胁侧，举旗可随队协同推进。",
+                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
+                Toggle(ref y, width, "埃及举旗强化", ModConfig.EgyptBannerBoostEnabled,
+                    "仅埃及 · 5 档神器编队人数扩编（7~12 人），3 组平衡坐骑流派覆盖全部 46 种坐骑，关闭恢复原版。",
+                    blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: EgyptOnlyBadge);
                 Toggle(ref y, width, "跨世界坐骑", ModConfig.CrossWorldMountsEnabled,
                     "希腊与埃及单机普通战役 · 在大地图下方的探索岛寻找跨世界坐骑。获取彩虹小马需活动资格。",
                     blocked: WorldConfigProfiles.IsEgyptOrGreeceOnlyBlocked, blockedBadge: EgyptOrGreeceOnlyBadge);
