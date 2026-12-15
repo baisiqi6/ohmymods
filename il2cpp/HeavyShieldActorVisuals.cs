@@ -349,7 +349,7 @@ internal static class HeavyShieldActorVisuals
     // Execution qualification is separate from the ledger used by teardown.
     internal static bool HasQualifiedVisual(Archer carrier, long life, bool exactSelection = false)
         => TryState(carrier, life, out var state) && Qualified(state, exactSelection: exactSelection);
-#if IL2CPP
+#if IL2CPP || MONO
     internal static bool HasQualifiedVisualAfterSourceProof(Archer carrier, in HeavyShieldCareerHandle career)
         => TryState(carrier, career.Life, out var state) && state.Career == career
             && Qualified(state, sourceVerified: true);

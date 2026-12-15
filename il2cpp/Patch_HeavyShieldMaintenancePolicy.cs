@@ -76,11 +76,14 @@ internal sealed class HeavyShieldMaintenancePolicy
         _previousPlaying = playing;
 
         // Absence alone is not evidence that an accepted mutation has reached the next snapshot.
-        foreach (var subject in subjects)
+        for (int i = 0; i < subjects.Count; i++)
+        {
+            var subject = subjects[i];
             if (subject.Valid && subject.Durability >= 0 && subject.Durability <= HeavyShieldDurabilityMigration.Maximum &&
                 _accepted.TryGetValue(subject.Receipt, out var accepted) &&
                 (accepted.Life != subject.Life || accepted.Durability != subject.Durability))
                 _accepted.Remove(subject.Receipt);
+        }
 
         _interrupted.Clear();
         for (int i = _queue.Count - 1; i >= 0; i--)
@@ -104,8 +107,9 @@ internal sealed class HeavyShieldMaintenancePolicy
         if (!playing) return;
 
         _additions.Clear();
-        foreach (var subject in subjects)
+        for (int i = 0; i < subjects.Count; i++)
         {
+            var subject = subjects[i];
             if (!Eligible(subject, gameTime) || IsQueued(subject.Receipt, subject.Life) ||
                 _interrupted.Contains(subject.Receipt) || _accepted.ContainsKey(subject.Receipt))
                 continue;

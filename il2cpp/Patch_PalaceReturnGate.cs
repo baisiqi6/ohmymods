@@ -354,6 +354,8 @@ internal sealed class PalaceReturnGateScene : MonoBehaviour
         _text = text;
     }
 
+    private void Awake() => useGUILayout = false;
+
     private void OnGUI()
     {
         if (Event.current == null || Event.current.type != EventType.Repaint) return;
