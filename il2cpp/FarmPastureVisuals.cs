@@ -295,8 +295,8 @@ internal static class FarmPastureVisuals
             _keeper = SpriteChild(parent, "KEM_PastureKeeper", Keeper[0], _center + _keeperX, y, layerZ - 0.02f, 26);
             _keeperTransform = _keeper.transform;
             _flightTransform = _flight.transform;
-            _ripple = SpriteChild(parent, "KEM_PastureRipple", Pond[16], _center + _tankSide * 1.7f, _top - 0.12f, _effectDepth, waterOrder + 4);
-            _splash = SpriteChild(parent, "KEM_PastureSplash", Pond[24], _center + _tankSide * 1.7f, _top, _effectDepth, waterOrder + 4);
+            _ripple = SpriteChild(parent, "KEM_PastureRipple", Pond[16], _center + _tankSide * 1.7f, _top - 0.50f, _effectDepth, waterOrder + 4);
+            _splash = SpriteChild(parent, "KEM_PastureSplash", Pond[24], _center + _tankSide * 1.7f, _top - 0.45f, _effectDepth, waterOrder + 4);
             for (int i = 0; i < _fish.Length; i++)
             {
                 _fishX[i] = (i - 1) * 1.65f;
@@ -371,7 +371,7 @@ internal static class FarmPastureVisuals
             _flight.enabled = !night && phase == FarmPasturePhase.Flight;
             if (_flight.enabled)
                 _flightTransform.position = new Vector3(_center + Mathf.Lerp(-1.55f * _side, _tankSide * 1.7f, p),
-                    Mathf.Lerp(_ground + 0.75f, _top, p) + 1.4f * 4f * p * (1f - p), _z - 0.02f);
+                    Mathf.Lerp(_ground + 0.75f, _top - 0.45f, p) + 1.4f * 4f * p * (1f - p), Mathf.Lerp(_z - 0.02f, _effectDepth, p));
 
             for (int i = 0; i < _residents.Length; i++) DrawAnimal(ref _residents[i], i, night, feeding, dt);
             DrawFish(cycle.FishFeedLeft, dt);
@@ -422,7 +422,7 @@ internal static class FarmPastureVisuals
                 Frame(_fish[i], Pond[(i % 2) * 8 + frame]);
                 _fish[i].sortingOrder = jump ? _fishOrder + 2 : _fishOrder;
                 _fishTransforms[i].position = new Vector3(_center + _fishX[i],
-                    jump ? _top + 0.06f : _top - 0.6f - i * 0.18f + Mathf.Sin(wave * 1.4f) * 0.08f,
+                    jump ? _top - 0.22f : _top - 0.6f - i * 0.18f + Mathf.Sin(wave * 1.4f) * 0.08f,
                     jump ? _effectDepth : _fishDepth);
             }
         }
