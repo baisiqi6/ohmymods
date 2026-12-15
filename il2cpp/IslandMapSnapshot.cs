@@ -94,7 +94,7 @@ internal sealed class IslandMapSnapshot
         var nativeIcons = new NativeIcons(managers.game.currentLand);
         var objects = new Dictionary<int, Landmark>();
         var farms = new List<Landmark>();
-        var farmFeatures = new List<(float X, int Flag)>();
+        var farmFeatures = new List<(GameObject Obj, float X, IslandMapIcon ReadingIcon, int Corner, int Flag)>();
         var farmerCounts = new Dictionary<int, int>();
         var builds = layer.GetComponentsInChildren<ConstructionBuildingComponent>(false);
         float safeLeft = campfire, safeRight = campfire;
@@ -229,10 +229,6 @@ internal sealed class IslandMapSnapshot
             if (pin != null) farms.Add(pin);
         }
 
-        if (detailed)
-            foreach (var plot in layer.GetComponentsInChildren<Farmland>(false))
-                Add(plot.gameObject, IslandMapIcon.Farmland, Track.Wild, detailedOnly: true);
-
         var campaign = CampaignSaveData.current;
         foreach (var cabin in layer.GetComponentsInChildren<Cabin>(false))
         {
@@ -279,12 +275,10 @@ internal sealed class IslandMapSnapshot
                     break;
                 }
                 case "KEM_ZhugeMuNiu":
-                    Add(obj, IslandMapIcon.Farmhouse, Track.Kingdom, new Reading(MiniOx), 2);
-                    farmFeatures.Add((node.position.x, 1));
+                    farmFeatures.Add((obj, node.position.x, MiniOx, 2, 1));
                     break;
                 case "KEM_FarmPasture":
-                    Add(obj, IslandMapIcon.Farmhouse, Track.Kingdom, new Reading(MiniPasture), 3);
-                    farmFeatures.Add((node.position.x, 2));
+                    farmFeatures.Add((obj, node.position.x, MiniPasture, 3, 2));
                     break;
                 case "KEM_PalaceVisibleEntry":
                 case "PalaceVisibleEntry":
@@ -315,6 +309,7 @@ internal sealed class IslandMapSnapshot
             }
         }
 
+        const float maxFarmFeatureDistance = 16f;
         foreach (var feature in farmFeatures)
         {
             Landmark nearest = null;
@@ -322,11 +317,14 @@ internal sealed class IslandMapSnapshot
             foreach (var farm in farms)
             {
                 float candidate = Math.Abs(farm.X - feature.X);
-                if (candidate >= distance) continue;
-                distance = candidate;
-                nearest = farm;
+                if (candidate <= maxFarmFeatureDistance && candidate < distance)
+                {
+                    distance = candidate;
+                    nearest = farm;
+                }
             }
             if (nearest != null) nearest.FarmFeatures |= feature.Flag;
+            else Add(feature.Obj, IslandMapIcon.Farmhouse, Track.Wild, new Reading(feature.ReadingIcon), feature.Corner);
         }
 
         foreach (var shop in layer.GetComponentsInChildren<PayableShop>(false))

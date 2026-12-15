@@ -9,6 +9,7 @@ while (!Directory.Exists(Path.Combine(root, "il2cpp", "Assets")))
     root = Directory.GetParent(root)?.FullName ?? throw new DirectoryNotFoundException("Repository root");
 
 bool generate = args.SequenceEqual(new[] { "--generate" });
+string previewPath = args.Length == 2 && args[0] == "--preview" ? args[1] : null;
 string placeholderDir = generate ? Directory.CreateTempSubdirectory("island-map-v3-").FullName : string.Empty;
 foreach (var atlas in Enum.GetValues<Atlas>())
 {
@@ -30,19 +31,23 @@ Check((int)IslandMapIcon.OilFireTower == 82 && (int)IslandMapIcon.WallBronze == 
     && (int)IslandMapIcon.WallSilver == 84 && (int)IslandMapIcon.Farmland == 85, "stable icon IDs");
 Check(UsedCells(Atlas.Parchment).Count() == 27 && UsedCells(Atlas.Icons).Count() == 110
     && UsedCells(Atlas.Tooltip).Count() == 22, "complete V3 cell inventories");
-Check(DetailedWidth(200) == 1280 && DetailedWidth(512) == 1536 && DetailedWidth(1000) == 2048,
-    "detailed width spans 2.5 to 4 viewport widths");
+Check(DetailedWidth(200) == 1792 && DetailedWidth(320) == 2560 && DetailedWidth(512) == 3584,
+    "detailed width spans 3.5 to 7 viewport widths");
 Check(CenterScrollX(1200, 512, 1536) == 944 && CenterScrollX(0, 512, 1536) == 0
     && CenterScrollX(1536, 512, 1536) == 1024 && CenterScrollX(64, 512, 256) == 0, "centering and scroll bounds");
 double thumb = ScrollThumbWidth(512, 2048);
 Check(thumb == 128 && ScrollFromThumb(192, 512, 2048) == 768
     && ScrollFromThumb(-10, 512, 2048) == 0 && ScrollFromThumb(500, 512, 2048) == 1536, "thumb travel and clamping");
-Check(PinCenterY(0, true) == 78 && PinCenterY(1, true) == 46
-    && PinCenterY(0, false) == 132 && PinCenterY(1, false) == 164, "two tracks and two tiers");
-Check(RomanTop(46, PinIconSize, true) == 24 && RomanTop(78, PinIconSize, true) == 56
-    && RomanTop(132, PinIconSize, false) == 142 && RomanTop(164, PinIconSize, false) == 174
-    && RomanTop(164, PinIconSize, false) + 12 <= ScrollbarY && ScrollbarY + ScrollbarHeight == 198,
-    "Roman offsets and scrollbar clearance");
+Check(MapHeight == 248 && AxisY == 124 && SideInset == 24
+    && PlayerMarkerTop == 103 && DroppedCrownCenterY == 131, "map and axis marker geometry");
+Check(PinCenterY(0, true) == 92 && PinCenterY(1, true) == 52
+    && PinCenterY(0, false) == 156 && PinCenterY(1, false) == 196, "two tracks and two tiers");
+double topRoman = RomanTop(52, PinIconSize, true);
+Check(topRoman == 30 && topRoman >= 28 && 52 - PinIconSize / 2 >= ControlY + ControlSize + 8
+    && RomanTop(92, PinIconSize, true) == 70
+    && RomanTop(156, PinIconSize, false) == 166 && RomanTop(196, PinIconSize, false) == 206
+    && RomanTop(196, PinIconSize, false) + 12 + 2 <= ScrollbarY
+    && ScrollbarY == 220 && ScrollbarY + ScrollbarHeight == 230, "Roman offsets and top/bottom clearance");
 var forests = BuildForestSegments(-100, 0, 300, 1920, new (double, double)[]
 {
     (50, 100), (-30, 50), (-200, -50), (100, 150), (200, 500),
@@ -62,11 +67,12 @@ Check(IntegerScale(1280, 720) == 2 && IntegerScale(1920, 1080) == 3
     && IntegerScale(320, 180) == 1, "integer display scale");
 Check(Project(-250, -250, 10, 50, 512) == 0 && Project(10, -250, 10, 50, 512) == 256
     && Project(50, -250, 10, 50, 512) == 512 && Project(30, -250, 10, 50, 512) == 384, "asymmetric island projection");
-Check(Tooltip(-12, -4, 68, 46, 0, 0, 560, 216) == (0, 0)
-    && Tooltip(559, 215, 68, 46, 0, 0, 560, 216) == (492, 170), "tooltip clamps full footprint");
-Check(ForCount(42).PinDisplayScale == 1 && ForCount(43).PinDisplayScale < 1
+Check(Tooltip(-12, -4, 68, 46, 0, 0, MapWidth, MapHeight) == (0, 0)
+    && Tooltip(559, 247, 68, 46, 0, 0, MapWidth, MapHeight) == (492, 202), "tooltip clamps full footprint");
+Check(ForCount(46).PinSpacing == 22 && ForCount(46).PinDisplayScale == 1
+    && ForCount(47).PinSpacing == (AxisWidth - 2d) / 24
     && ForCount(68).PinSpacing == 15 && !ForCount(68).NeedsHorizontalScroll
-    && ForCount(69).NeedsHorizontalScroll && ForCount(69).PinDisplayScale == 0.75
+    && ForCount(69).ContentWidth == 630 && ForCount(69).PinDisplayScale == 18d / 22
     && ForCount(int.MaxValue).ContentWidth == 19327352832d, "density thresholds and width arithmetic");
 
 var random = new Random(625);
@@ -88,6 +94,116 @@ foreach (int count in Enumerable.Range(0, 121).Append(4097).Append(100001))
     CheckPins(ordered, detailed, detailed.ContentWidth);
 }
 Console.WriteLine("PASS layout projection, density, bounds, coincident landmarks, tooltip and scale");
+
+foreach (double[] cluster in new[] { new[] { 100d, 102, 104, 106, 108 }, new[] { 100d, 100, 100, 100 } })
+{
+    var positions = cluster.SelectMany(x => new[] { x, x }).Append(220d).Append(220d).ToArray();
+    var placed = Place(positions, ForCount(positions.Length), AxisWidth);
+    for (int tier = 0; tier < 2; tier++)
+    {
+        var centers = placed.Where(pin => pin.Tier == tier).Select(pin => pin.CenterX).ToArray();
+        Check(Math.Abs(centers.Take(cluster.Length).Average() - cluster.Average()) < 1e-6, "PAVA preserves cluster centroid");
+        Check(centers[0] < cluster[0] && centers[^2] > cluster[^1], "PAVA spreads the dense cluster in both directions");
+        Check(centers[^1] == 220, "PAVA leaves the isolated landmark fixed");
+    }
+}
+Console.WriteLine("PASS PAVA preserves cluster centroids and isolated landmarks");
+
+double cityWidth = DetailedWidth(640);
+var cityUpper = Place(Enumerable.Range(0, 16).Select(i => 1650d + i * 4)
+    .Concat(Enumerable.Range(0, 8).Select(i => 1880d + i * 6)).ToArray(), ForDetailedCount(24, cityWidth), cityWidth);
+var cityLower = Place(Enumerable.Range(0, 8).Select(i => 1760d + i * 4).ToArray(), ForDetailedCount(8, cityWidth), cityWidth);
+var upperRoutes = RouteLeaders(cityUpper, PinIconSize, upper: true);
+var lowerRoutes = RouteLeaders(cityLower, PinIconSize, upper: false);
+CheckCityRoutes(cityUpper, upperRoutes, upper: true);
+CheckCityRoutes(cityLower, lowerRoutes, upper: false);
+
+var fourOverlaps = RouteLeaders(Enumerable.Range(0, 4).Select(i => new Pin(100 + i * 2, 200 + i * 22, 1)).ToArray(),
+    PinIconSize, upper: true);
+Check(fourOverlaps.Select(route => route.ElbowY).SequenceEqual(new[] { 62d, 64, 66, 68 }),
+    "four simultaneous intervals have four distinct lanes");
+var straight = RouteLeaders(new[] { new Pin(100, 101.5, 0) }, PinIconSize, upper: true)[0];
+Check(!straight.HasOffset && straight.Lane == -1 && straight.ElbowY == straight.InnerEdgeY, "straight leader ends at the icon edge");
+Console.WriteLine("PASS leader lanes separate overlapping city intervals and clear icon and Roman bands");
+
+if (previewPath != null)
+{
+    RenderPreview(root, previewPath, cityWidth, upperRoutes, lowerRoutes);
+    Console.WriteLine($"Wrote 1:1 preview {MapWidth}×{MapHeight} to {previewPath}");
+}
+
+static void CheckCityRoutes(Pin[] pins, LeaderRoute[] routes, bool upper)
+{
+    var lanes = upper ? new[] { new[] { 103, 106, 109, 112, 115 }, new[] { 62, 64, 66, 68 } }
+        : new[] { new[] { 146, 144, 142, 140 }, new[] { 186, 184, 182, 180 } };
+    int overlapPairs = 0;
+    for (int i = 0; i < routes.Length; i++)
+    {
+        var route = routes[i];
+        var pin = pins[i];
+        Check(route.AnchorX == pin.AxisX && route.PinX == pin.CenterX && route.Tier == pin.Tier
+            && route.PinY == PinCenterY(pin.Tier, upper)
+            && route.InnerEdgeY == route.PinY + (upper ? PinIconSize / 2 : -PinIconSize / 2), "route follows its pin");
+        if (!route.HasOffset) continue;
+        Check(route.ElbowY == lanes[route.Tier][route.Lane], "elbow uses dedicated lane");
+        foreach (int tier in new[] { 0, 1 })
+        {
+            double centerY = PinCenterY(tier, upper);
+            double iconTop = centerY - PinIconSize / 2d, romanTop = RomanTop(centerY, PinIconSize, upper);
+            Check(route.ElbowY + 1 <= iconTop || route.ElbowY >= iconTop + PinIconSize, "horizontal stroke clears every icon band");
+            Check(route.ElbowY + 1 <= romanTop || route.ElbowY >= romanTop + 12, "horizontal stroke clears every Roman band");
+        }
+        for (int j = 0; j < i; j++)
+        {
+            var other = routes[j];
+            if (!other.HasOffset || other.Tier != route.Tier) continue;
+            double left = Math.Min(route.AnchorX, route.PinX), right = Math.Max(route.AnchorX, route.PinX);
+            double otherLeft = Math.Min(other.AnchorX, other.PinX), otherRight = Math.Max(other.AnchorX, other.PinX);
+            if (right + 2 <= otherLeft || otherRight + 2 <= left) continue;
+            Check(route.ElbowY != other.ElbowY, "overlapping intervals and their 2px gaps never share a lane");
+            overlapPairs++;
+        }
+    }
+    Check(overlapPairs > 0, "city fixture exercises lane separation");
+
+    foreach (double testWidth in new[] { (double)AxisWidth, DetailedWidth(600) })
+    {
+        var edgePins = Place(new[] { 0d, testWidth }, ForCount(2), testWidth);
+        foreach (bool upperTrack in new[] { true, false })
+        {
+            foreach (var edgeRoute in RouteLeaders(edgePins, PinIconSize, upperTrack))
+            {
+                var (stemX, dotLeft) = ClampLeaderAnchor(edgeRoute.AnchorX, testWidth);
+                int stem = (int)Math.Round(stemX, MidpointRounding.AwayFromZero);
+                int dot = (int)Math.Round(dotLeft, MidpointRounding.AwayFromZero);
+                int pinX = (int)Math.Round(edgeRoute.PinX, MidpointRounding.AwayFromZero);
+                Check(stem >= 0 && stem + 1 <= testWidth, "endpoint leader stem fits inside clipped viewport");
+                Check(dot >= 0 && dot + 3 <= testWidth, "endpoint axis node fits inside clipped viewport");
+                Check(stem >= dot && stem <= dot + 2, "endpoint stem connects directly to its axis node");
+                if (edgeRoute.HasOffset)
+                {
+                    int barLeft = Math.Min(pinX, stem), barWidth = Math.Abs(pinX - stem) + 1;
+                    Check(barLeft >= 0 && barLeft + barWidth <= testWidth, "endpoint elbow stays inside viewport");
+                    Check(barLeft <= stem && stem < barLeft + barWidth && barLeft <= pinX && pinX < barLeft + barWidth,
+                        "endpoint elbow connects pin leg and clamped stem");
+                }
+            }
+        }
+    }
+
+    var (txRight, tyRight) = TooltipBesidePin(292, 308, PinCenterY(0, true), 250, 124, 32, 0, 0, MapWidth, MapHeight);
+    Check(txRight >= 312 && txRight + 124 <= MapWidth && tyRight == PinCenterY(0, true) - 16,
+        "left-offset leader places tooltip to the right of pin without covering leader");
+    var (txLeft, _) = TooltipBesidePin(192, 208, PinCenterY(0, true), 240, 124, 32, 0, 0, MapWidth, MapHeight);
+    Check(txLeft + 124 <= 188 && txLeft >= 0,
+        "right-offset leader places tooltip to the left of pin without covering leader");
+    var (_, tyLowerProgress) = TooltipBesidePin(292, 308, PinCenterY(1, false), 292, 124, 44, 0, 0, MapWidth, MapHeight);
+    Check(tyLowerProgress + 44 <= ScrollbarY,
+        "lower outer progress tooltip stays clear of the scrollbar");
+    var (txRightClamp, _) = TooltipBesidePin(500, 516, PinCenterY(1, true), 470, 124, 32, 0, 0, MapWidth, MapHeight);
+    Check(txRightClamp >= 0 && txRightClamp + 124 <= 496,
+        "right-edge pin falls back to left-side tooltip inside viewport");
+}
 
 static void CheckPins(double[] ordered, Density density, double width)
 {
@@ -124,7 +240,7 @@ static void CheckPins(double[] ordered, Density density, double width)
                 Check(iconTop >= ControlY + ControlSize - 1e-8, "upper tier 1 icon clears top-right controls");
             double romanTop = RomanTop(cy, iconSize, upper);
             boxes.Add((pin.CenterX - 8 * scale, romanTop, pin.CenterX + 8 * scale, romanTop + 12 * scale));
-            Check(romanTop >= 14 - 1e-8 && romanTop + 12 * scale <= ScrollbarY + 1e-8, "Roman badges stay inside viewport");
+            Check(romanTop >= 28 - 1e-8 && romanTop + 12 * scale <= ScrollbarY - 2 + 1e-8, "Roman badges keep viewport clearance");
         }
         for (int i = 0; i < boxes.Count; i++)
             for (int j = i + 1; j < boxes.Count; j++)
@@ -135,6 +251,184 @@ static void CheckPins(double[] ordered, Density density, double width)
                     || a.Bottom <= b.Top + 1e-8 || b.Bottom <= a.Top + 1e-8;
                 Check(separate, $"pin or Roman box overlap on {(upper ? "upper" : "lower")} track");
             }
+    }
+}
+
+static void RenderPreview(string root, string path, double contentWidth, LeaderRoute[] upper, LeaderRoute[] lower)
+{
+    var atlases = new[] { Atlas.Parchment, Atlas.Icons }.ToDictionary(atlas => atlas, atlas =>
+    {
+        var (width, height) = Size(atlas);
+        return Decode(File.ReadAllBytes(Path.Combine(root, "il2cpp", "Assets", FileName(atlas))), width, height);
+    });
+    var pixels = new byte[MapWidth * MapHeight * 4];
+    int scroll = (int)CenterScrollX(contentWidth / 2, AxisWidth, contentWidth);
+    int origin = SideInset - scroll;
+    bool clipToViewport = false;
+    Blit(Atlas.Parchment, Scroll, 0, 0, MapWidth, MapHeight, sliced: true);
+    clipToViewport = true;
+    Blit(Atlas.Parchment, ClearedGround, origin, AxisY - 12, (int)contentWidth, 16, tiled: true);
+    Blit(Atlas.Parchment, Territory, 46, AxisY - 6, 457, 12, tiled: true, tint: (1, 1, 1, 0.55));
+    var canopy = ForestCanopy(StripIndexForBiome(6));
+    Blit(Atlas.Parchment, canopy, SideInset, AxisY - canopy.Height, 28, canopy.Height, tiled: true);
+    Blit(Atlas.Parchment, SparseEdgeTree, SideInset + 28, AxisY - SparseEdgeTree.Height, 12, SparseEdgeTree.Height);
+    Blit(Atlas.Parchment, SparseEdgeTree, 496, AxisY - SparseEdgeTree.Height, 12, SparseEdgeTree.Height);
+    Blit(Atlas.Parchment, canopy, 508, AxisY - canopy.Height, 28, canopy.Height, tiled: true);
+
+    var highlighted = upper[7];
+    for (int i = 0; i < upper.Length; i++)
+        if (i != 7) DrawLeader(upper[i], false);
+    foreach (var route in lower) DrawLeader(route, false);
+    DrawLeader(highlighted, true);
+
+    var upperIcons = new[] { IslandMapIcon.WallStone, IslandMapIcon.TowerNormal, IslandMapIcon.ShopBow,
+        IslandMapIcon.ShopHammer, IslandMapIcon.ShopScythe, IslandMapIcon.OilFireTower, IslandMapIcon.Construction,
+        IslandMapIcon.Castle, IslandMapIcon.TowerBallista, IslandMapIcon.FarmMailbox, IslandMapIcon.ShopForge,
+        IslandMapIcon.WallIron };
+    var lowerIcons = new[] { IslandMapIcon.Farmhouse, IslandMapIcon.CitizenHouse, IslandMapIcon.Farmhouse,
+        IslandMapIcon.ChestGem, IslandMapIcon.Farmhouse, IslandMapIcon.BeggarCamp, IslandMapIcon.HermitDemolisher,
+        IslandMapIcon.Merchant };
+    for (int i = 0; i < upper.Length; i++)
+    {
+        var icon = upperIcons[i % upperIcons.Length];
+        DrawPin(upper[i], icon, true, icon switch
+        {
+            IslandMapIcon.Castle => 6, IslandMapIcon.WallIron => 5, IslandMapIcon.WallStone => 3,
+            IslandMapIcon.TowerNormal or IslandMapIcon.TowerBallista or IslandMapIcon.OilFireTower => 4, _ => 0
+        });
+    }
+    for (int i = 0; i < lower.Length; i++)
+        DrawPin(lower[i], lowerIcons[i], false, lowerIcons[i] == IslandMapIcon.Farmhouse ? 2 : 0);
+    Blit(Atlas.Parchment, PlayerMarkerP1, MapWidth / 2 - PlayerMarkerWidth / 2, PlayerMarkerTop,
+        PlayerMarkerWidth, PlayerMarkerHeight);
+    Blit(Atlas.Icons, Icon(IslandMapIcon.CrownP2), 395, DroppedCrownCenterY - DroppedCrownSize / 2,
+        DroppedCrownSize, DroppedCrownSize);
+    Blit(Atlas.Icons, HoverBracket, origin + Round(highlighted.PinX) - PinIconSize / 2,
+        Round(highlighted.PinY) - PinIconSize / 2, PinIconSize, PinIconSize);
+    clipToViewport = false;
+    Blit(Atlas.Parchment, ModeButtonOverview(false), MapWidth - ModeInset, ControlY, ControlSize, ControlSize);
+    Blit(Atlas.Parchment, CloseButton(false), MapWidth - CloseInset, ControlY, ControlSize, ControlSize);
+    Blit(Atlas.Parchment, ScrollTrack, SideInset, ScrollbarY, AxisWidth, ScrollbarHeight, sliced: true);
+    double thumb = ScrollThumbWidth(AxisWidth, contentWidth);
+    int thumbX = Round((AxisWidth - thumb) * scroll / (contentWidth - AxisWidth));
+    Blit(Atlas.Parchment, ScrollThumb(false), SideInset + thumbX, ScrollbarY, Round(thumb), ScrollbarHeight, sliced: true);
+    WritePreviewPng(path, pixels);
+
+    void DrawLeader(LeaderRoute route, bool hover)
+    {
+        var (stemX, dotLeft) = ClampLeaderAnchor(route.AnchorX, contentWidth);
+        int x = origin + Round(route.PinX), anchor = origin + Round(stemX), dot = origin + Round(dotLeft);
+        int edge = Round(route.InnerEdgeY), elbow = Round(route.ElbowY);
+        bool upper = elbow < AxisY || (!route.HasOffset && edge < AxisY);
+        var color = hover ? (0.84, 0.56, 0.14, 1.0) : (0.46, 0.34, 0.22, route.Tier == 0 ? 0.52 : 0.36);
+        int stemTop = upper ? (route.HasOffset ? elbow + 1 : edge) : AxisY + 2;
+        int stemBottom = upper ? AxisY - 1 : (route.HasOffset ? elbow : edge);
+        Blit(Atlas.Parchment, White, anchor, stemTop, 1, Math.Max(0, stemBottom - stemTop), tint: color);
+        if (route.HasOffset)
+        {
+            Blit(Atlas.Parchment, White, Math.Min(x, anchor), elbow, Math.Abs(x - anchor) + 1, 1, tint: color);
+            int legTop = upper ? edge : elbow + 1, legBottom = upper ? elbow : edge;
+            Blit(Atlas.Parchment, White, x, legTop, 1, Math.Max(0, legBottom - legTop), tint: color);
+        }
+        Blit(Atlas.Parchment, White, dot, AxisY - 1, 3, 3,
+            tint: (color.Item1, color.Item2, color.Item3, hover ? 1 : 0.72));
+    }
+
+    void DrawPin(LeaderRoute route, IslandMapIcon icon, bool upperTrack, int level)
+    {
+        int left = origin + Round(route.PinX) - PinIconSize / 2;
+        int top = Round(route.PinY) - PinIconSize / 2;
+        Blit(Atlas.Icons, Icon(icon), left, top, PinIconSize, PinIconSize);
+        if (level > 0)
+            Blit(Atlas.Icons, Roman(level), left, Round(RomanTop(route.PinY, PinIconSize, upperTrack)), PinIconSize, 12);
+        if (icon == IslandMapIcon.Farmhouse)
+            Blit(Atlas.Icons, Corner(route.Tier == 0 ? 2 : 3), left, top, 8, 8);
+    }
+
+    void Blit(Atlas atlas, Cell cell, int left, int top, int width, int height, bool tiled = false,
+        bool sliced = false, (double R, double G, double B, double A)? tint = null)
+    {
+        var (red, green, blue, opacity) = tint ?? (1d, 1d, 1d, 1d);
+        int minX = clipToViewport ? SideInset : 0;
+        int maxX = clipToViewport ? SideInset + AxisWidth : MapWidth;
+        byte[] source = atlases[atlas];
+        for (int y = Math.Max(0, top); y < Math.Min(MapHeight, top + height); y++)
+        {
+            int srcY = cell.Y + Sample(y - top, height, cell.Height, cell.Top, cell.Bottom);
+            for (int x = Math.Max(minX, left); x < Math.Min(maxX, left + width); x++)
+            {
+                int srcX = cell.X + Sample(x - left, width, cell.Width, cell.Left, cell.Right);
+                int src = (srcY * Size(atlas).Width + srcX) * 4;
+                int dst = (y * MapWidth + x) * 4;
+                double alpha = source[src + 3] * opacity / 255;
+                double background = pixels[dst + 3] * (1 - alpha) / 255;
+                double combined = alpha + background;
+                if (alpha == 0) continue;
+                pixels[dst] = (byte)Round((source[src] * red * alpha + pixels[dst] * background) / combined);
+                pixels[dst + 1] = (byte)Round((source[src + 1] * green * alpha + pixels[dst + 1] * background) / combined);
+                pixels[dst + 2] = (byte)Round((source[src + 2] * blue * alpha + pixels[dst + 2] * background) / combined);
+                pixels[dst + 3] = (byte)Round(combined * 255);
+            }
+        }
+
+        int Sample(int offset, int length, int sourceLength, int start, int end)
+        {
+            if (tiled) return offset % sourceLength;
+            if (!sliced) return (2 * offset + 1) * sourceLength / (2 * length);
+            if (offset < start) return offset;
+            if (offset >= length - end) return sourceLength - (length - offset);
+            return start + (offset - start) * (sourceLength - start - end) / (length - start - end);
+        }
+    }
+
+    static int Round(double value) => (int)Math.Round(value, MidpointRounding.AwayFromZero);
+}
+
+static void WritePreviewPng(string path, byte[] rgba)
+{
+    using var compressed = new MemoryStream();
+    using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+    {
+        for (int y = 0; y < MapHeight; y++)
+        {
+            zlib.WriteByte(0);
+            zlib.Write(rgba, y * MapWidth * 4, MapWidth * 4);
+        }
+    }
+
+    using var file = File.Create(path);
+    file.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+    Span<byte> header = stackalloc byte[13];
+    header.Clear();
+    BinaryPrimitives.WriteUInt32BigEndian(header, MapWidth);
+    BinaryPrimitives.WriteUInt32BigEndian(header[4..], MapHeight);
+    header[8] = 8;
+    header[9] = 6;
+    Chunk("IHDR"u8, header);
+    Chunk("IDAT"u8, compressed.GetBuffer().AsSpan(0, (int)compressed.Length));
+    Chunk("IEND"u8, ReadOnlySpan<byte>.Empty);
+
+    void Chunk(ReadOnlySpan<byte> type, ReadOnlySpan<byte> bytes)
+    {
+        Span<byte> word = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(word, (uint)bytes.Length);
+        file.Write(word);
+        file.Write(type);
+        file.Write(bytes);
+        uint crc = uint.MaxValue;
+        foreach (byte value in type) crc = UpdateCrc(crc, value);
+        foreach (byte value in bytes) crc = UpdateCrc(crc, value);
+        BinaryPrimitives.WriteUInt32BigEndian(word, ~crc);
+        file.Write(word);
+    }
+
+    // The PNG chunk format requires a CRC over the chunk type and payload.
+    static uint UpdateCrc(uint crc, byte value)
+    {
+        crc ^= value;
+        for (int bit = 0; bit < 8; bit++)
+            crc = (crc >> 1) ^ ((crc & 1) != 0 ? 0xedb88320u : 0u);
+        return crc;
     }
 }
 

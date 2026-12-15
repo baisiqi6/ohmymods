@@ -643,7 +643,7 @@ internal static class PatchUI_IslandMap
 
         private readonly RectTransform _overlay, _map, _viewport;
         private readonly Image _parchment, _close, _modeToggle, _scrollTrack, _scrollThumb;
-        private RectTransform _content;
+        private RectTransform _content, _leaderLayer;
         private Image _bracket;
         private RectTransform _tooltip;
         private readonly List<VisualPin> _pins = new();
@@ -659,7 +659,43 @@ internal static class PatchUI_IslandMap
         {
             internal readonly IslandMapSnapshot.Landmark Landmark;
             internal readonly Rect Rect;
-            internal VisualPin(IslandMapSnapshot.Landmark landmark, Rect rect) { Landmark = landmark; Rect = rect; }
+            internal readonly Image[] Leader;
+            internal readonly Color LeaderColor;
+            internal readonly float AnchorX;
+            internal readonly RectTransform ScaledRoot;
+
+            internal VisualPin(IslandMapSnapshot.Landmark landmark, Rect rect, Image[] leader,
+                Color leaderColor = default, float anchorX = float.NaN, RectTransform scaledRoot = null)
+            {
+                Landmark = landmark;
+                Rect = rect;
+                Leader = leader;
+                LeaderColor = leaderColor;
+                AnchorX = float.IsNaN(anchorX) ? rect.center.x : anchorX;
+                ScaledRoot = scaledRoot;
+            }
+
+            internal Rect CurrentRect
+            {
+                get
+                {
+                    float scale = ScaledRoot == null ? 1f : ScaledRoot.localScale.x;
+                    if (Math.Abs(scale - 1f) < 1e-4f) return Rect;
+                    float size = Rect.width * scale;
+                    return new Rect(Rect.center.x - size * 0.5f, Rect.yMax - size, size, size);
+                }
+            }
+
+            internal void SetLeaderHighlight(bool highlighted)
+            {
+                for (int i = 0; i < Leader.Length; i++)
+                {
+                    var color = highlighted ? new Color(0.84f, 0.56f, 0.14f, 1f) : LeaderColor;
+                    if (!highlighted && i == Leader.Length - 1) color.a = 0.72f;
+                    Leader[i].color = color;
+                    if (highlighted) Leader[i].transform.SetAsLastSibling();
+                }
+            }
         }
 
         internal MapView(Transform parent)
@@ -724,6 +760,7 @@ internal static class PatchUI_IslandMap
                 if (right > left)
                     Paint(_content, Atlas.Parchment, Territory, left, AxisY - 8, right - left, 16, Image.Type.Tiled);
             }
+            _leaderLayer = NewRect(_content, "IslandMapLeaders");
             DrawTrack(friendly, friendlyDensity, upper: true);
             DrawTrack(wild, wildDensity, upper: false);
             DrawCrowns(Sorted(IslandMapSnapshot.Track.Crown));
@@ -780,12 +817,14 @@ internal static class PatchUI_IslandMap
         {
             var markers = crowns.Where(pin => pin.IsPlayerMarker).OrderBy(pin => pin.PlayerIndex).ToArray();
             var dropped = crowns.Where(pin => !pin.IsPlayerMarker).ToArray();
-            DrawPair(dropped, DroppedCrownSize, (pin, x) => DrawPin(pin, x, DroppedCrownCenterY, DroppedCrownSize, upper: false, tier: 0));
+            DrawPair(dropped, DroppedCrownSize, (pin, x) => DrawPin(pin, x, DroppedCrownCenterY, DroppedCrownSize,
+                upper: false, tier: 0, leader: Array.Empty<Image>()));
             DrawPair(markers, PlayerMarkerWidth, (pin, x) =>
             {
                 Paint(_content, Atlas.Parchment, pin.PlayerIndex == 0 ? PlayerMarkerP1 : PlayerMarkerP2,
                     x - PlayerMarkerWidth / 2f, PlayerMarkerTop, PlayerMarkerWidth, PlayerMarkerHeight);
-                _pins.Add(new VisualPin(pin, new Rect(x - PlayerMarkerWidth / 2f, PlayerMarkerTop, PlayerMarkerWidth, PlayerMarkerHeight)));
+                _pins.Add(new VisualPin(pin, new Rect(x - PlayerMarkerWidth / 2f, PlayerMarkerTop,
+                    PlayerMarkerWidth, PlayerMarkerHeight), Array.Empty<Image>()));
             });
 
             void DrawPair(IslandMapSnapshot.Landmark[] pair, float size, Action<IslandMapSnapshot.Landmark, float> draw)
@@ -814,27 +853,31 @@ internal static class PatchUI_IslandMap
         private void DrawTrack(IslandMapSnapshot.Landmark[] landmarks, Density density, bool upper)
         {
             var layout = PlacePins(landmarks, density);
-            for (int i = 0; i < layout.Length; i++)
+            float pinSize = PinIconSize * (float)density.PinDisplayScale;
+            var routes = RouteLeaders(layout, pinSize, upper);
+            for (int i = 0; i < routes.Length; i++)
             {
-                var pin = layout[i];
-                float x = (float)pin.CenterX, anchor = (float)pin.AxisX;
-                float y = PinCenterY(pin.Tier, upper);
-                // Route each elbow in the gap before its pin. The dot marks the true world X.
-                float elbow = y + (upper ? 9 : -9);
-                float dx = Math.Abs(x - anchor);
-                if (dx > 1)
-                    Paint(_content, Atlas.Parchment, White, Math.Min(x, anchor), elbow - 1, dx, 2).color
-                        = new Color(0.50f, 0.35f, 0.22f, 1f);
-                Paint(_content, Atlas.Parchment, Stem, anchor - 4, Math.Min(elbow, AxisY), 8, Math.Abs(elbow - AxisY), Image.Type.Sliced);
-                Paint(_content, Atlas.Parchment, Stem, x - 4, Math.Min(y, elbow), 8, Math.Abs(y - elbow), Image.Type.Sliced);
-                Paint(_content, Atlas.Parchment, Junction, anchor - 4, AxisY - 4, 8, 8);
+                var route = routes[i];
+                var color = new Color(0.46f, 0.34f, 0.22f, route.Tier == 0 ? 0.52f : 0.36f);
+                var (stemX, dotLeft) = ClampLeaderAnchor(route.AnchorX, _contentWidth);
+                float x = (float)route.PinX, anchor = (float)stemX;
+                float edge = (float)route.InnerEdgeY, elbow = (float)route.ElbowY;
+                var leader = new Image[route.HasOffset ? 4 : 2];
+                float stemStart = upper ? (route.HasOffset ? elbow + 1 : edge) : AxisY + 2;
+                float stemEnd = upper ? AxisY - 1 : (route.HasOffset ? elbow : edge);
+                leader[0] = Vertical(anchor, stemStart, stemEnd);
+                if (route.HasOffset)
+                {
+                    leader[1] = Paint(_leaderLayer, Atlas.Parchment, White, Math.Min(x, anchor), elbow,
+                        Math.Abs(x - anchor) + 1, 1);
+                    leader[2] = Vertical(x, upper ? edge : elbow + 1, upper ? elbow : edge);
+                }
+                leader[leader.Length - 1] = Paint(_leaderLayer, Atlas.Parchment, White, (float)dotLeft, AxisY - 1, 3, 3);
+                DrawPin(landmarks[i], x, (float)route.PinY, pinSize, upper, route.Tier, leader, color, (float)route.AnchorX);
             }
-            for (int i = 0; i < layout.Length; i++)
-            {
-                var pin = layout[i];
-                DrawPin(landmarks[i], (float)pin.CenterX, PinCenterY(pin.Tier, upper),
-                    PinIconSize * (float)density.PinDisplayScale, upper, pin.Tier);
-            }
+
+            Image Vertical(float x, float top, float bottom)
+                => Paint(_leaderLayer, Atlas.Parchment, White, x, top, 1, Math.Max(0, bottom - top));
         }
 
         private Pin[] PlacePins(IslandMapSnapshot.Landmark[] landmarks, Density density)
@@ -844,18 +887,20 @@ internal static class PatchUI_IslandMap
             return IslandMapLayoutPolicy.Place(positions, density, _contentWidth);
         }
 
-        private void DrawPin(IslandMapSnapshot.Landmark pin, float x, float y, float size, bool upper, int tier)
+        private void DrawPin(IslandMapSnapshot.Landmark pin, float x, float y, float size, bool upper, int tier,
+            Image[] leader, Color leaderColor = default, float anchorX = float.NaN)
         {
             float fraction = size / PinIconSize, half = size / 2f;
             var parent = _content;
             if (upper && tier == 1 && pin.Level > 0 && RomanTop(y, size, true) < ControlY + ControlSize)
             {
                 parent = NewRect(_content, "IslandMapLevelPin");
-                Place(parent, x, y, size, size);
+                // Keep the inner edge attached to its leader when scaled beneath the controls.
+                Place(parent, x, y + half, size, size);
                 _upperLevelPins.Add(parent);
             }
             float px = parent == _content ? x : 0;
-            float py = parent == _content ? y : 0;
+            float py = parent == _content ? y : -half;
             PaintPin(parent, pin, px - half, py - half, size);
             if (pin.Level > 0)
                 Paint(parent, Atlas.Icons, Roman(pin.Level), px - 8 * fraction, (float)RomanTop(py, size, upper),
@@ -866,7 +911,10 @@ internal static class PatchUI_IslandMap
                 DrawCorner(parent, 2, px - half, py - half, fraction);
             if ((pin.FarmFeatures & 2) != 0)
                 DrawCorner(parent, 3, px - half, py + half - 8 * fraction, fraction);
-            _pins.Add(new VisualPin(pin, new Rect(x - half, y - half, size, size)));
+            var visual = new VisualPin(pin, new Rect(x - half, y - half, size, size), leader, leaderColor,
+                anchorX, parent == _content ? null : parent);
+            visual.SetLeaderHighlight(false);
+            _pins.Add(visual);
         }
 
         private static void PaintPin(Transform parent, IslandMapSnapshot.Landmark pin, float x, float y, float size)
@@ -941,9 +989,10 @@ internal static class PatchUI_IslandMap
                 float x = SideInset + pin.anchoredPosition.x - _scroll;
                 float half = pin.sizeDelta.x * 0.5f;
                 bool underControls = x + half > _width - ModeInset && x - half < _width - CloseInset + ControlSize;
-                // At the controls, shrink the pin about its center to clear their lower edge.
+                // Clear the controls while keeping the pin's inner edge fixed.
                 float scale = underControls
-                    ? Math.Min(1f, (PinCenterY(1, true) - ControlY - ControlSize) / (float)-RomanTop(0, pin.sizeDelta.x, true))
+                    ? Math.Min(1f, (PinCenterY(1, true) + half - ControlY - ControlSize)
+                        / (float)(half - RomanTop(0, pin.sizeDelta.x, true)))
                     : 1;
                 pin.localScale = new Vector3(scale, scale, 1);
             }
@@ -993,7 +1042,7 @@ internal static class PatchUI_IslandMap
                 var position = new Vector2(MapX(screenX) - SideInset + _scroll, MapY(screenY));
                 for (int i = _pins.Count - 1; i >= 0; i--)
                 {
-                    if (!_pins[i].Rect.Contains(position)) continue;
+                    if (!_pins[i].CurrentRect.Contains(position)) continue;
                     target = _pins[i];
                     if (!target.Landmark.IsPlayerMarker) break;
                 }
@@ -1006,21 +1055,25 @@ internal static class PatchUI_IslandMap
                 _bracket.gameObject.SetActive(target != null);
                 if (target != null)
                 {
-                    var rect = target.Rect;
-                    Place(_bracket.rectTransform, rect.x, rect.y, rect.width, rect.height);
+                    target.SetLeaderHighlight(true);
                     if (!target.Landmark.IsPlayerMarker) BuildTooltip(target.Landmark);
                 }
             }
+            if (_hover == null) return;
+            var hoverRect = _hover.CurrentRect;
+            Place(_bracket.rectTransform, hoverRect.x, hoverRect.y, hoverRect.width, hoverRect.height);
             if (_tooltip == null) return;
-            var pin = _hover.Rect;
-            double top = pin.y > MapHeight / 2f ? pin.y - _tooltipHeight - 3 : pin.yMax + 3;
-            var (x, y) = Tooltip(SideInset + pin.center.x - _scroll - TooltipWidth / 2, top, TooltipWidth, _tooltipHeight,
+            double pinLeft = SideInset + hoverRect.x - _scroll;
+            double pinRight = SideInset + hoverRect.xMax - _scroll;
+            var (x, y) = TooltipBesidePin(pinLeft, pinRight, hoverRect.center.y,
+                SideInset + _hover.AnchorX - _scroll, TooltipWidth, _tooltipHeight,
                 0, Math.Max(0, -_top / _scale), _width, Math.Min(MapHeight, (_screenHeight - _top) / _scale));
             Place(_tooltip, (float)x, (float)y, TooltipWidth, _tooltipHeight);
         }
 
         private void ClearTooltip()
         {
+            _hover?.SetLeaderHighlight(false);
             _hover = null;
             if (_tooltip == null) return;
             _tooltip.gameObject.SetActive(false);
