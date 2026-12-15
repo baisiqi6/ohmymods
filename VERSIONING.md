@@ -136,6 +136,19 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、双端 DLL 元数据（`11.9.0.0`）、日志 `build=11.9.0`、Git 标签 `v11.9.0`、两份发布包名、`RELEASE_MANIFEST_v11.9.0*.json`、`release/MOD_V11.9.0版本更新说明.txt` 与 `release/MOD_V11.9.0功能与玩法说明.md` 统一使用 `11.9.0`。
 - 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、双包体积、SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟（核验 `MacMonoHotPath` 5/5、`[Mono smoke JSON] ok=true`、0 Error 与沙盒无损还原）及 Windows 镜像同步情况以 Issue #632 发布关口实测回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验两份 ZIP 内 `KingdomEnhancedMod.dll`（及 Mac `OhMyMods.PublicizerPatcher.dll`）的 `AssemblyInformationalVersionAttribute` 精确等于 `11.9.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。Steam 联机双人模式、Intel x86_64 实体 Mac、Windows 2.5.1 现场首启生成 `interop` 及各项新玩法多岛跨季长局实玩均如实列为持续观察边界，不以发版代替未验边界。
 
+## Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono 双端 11.9.1 批次（2026-12-15 · PATCH 兼容修复）
+
+- 基于 `v11.9.0`（`8357cdeb`）之后唯一已合入的纯兼容性修复提交 `6ad8f5fe`（PR `#636` / Issue `#634`），发布 **Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono 双端 `v11.9.1` PATCH 兼容补丁**：
+  1. **适配 Steam Windows 官方 2.5.3（BuildID `27314101`）**：将 `il2cpp/Patch_HeavyShieldRebound.cs` 中 `Troll` 与 `Lurker` 的 `_PauseMotion_d__*` 协程状态机绑定由编译期硬编码（2.5.1 为 `Troll._PauseMotion_d__117` / `Lurker._PauseMotion_d__123`，2.5.3 后移为 `Troll._PauseMotion_d__119`）改为运行时经 `PauseMotionBinding.Resolve` 动态解析并缓存委托，彻底修复 `v11.9.0` 在 Windows 2.5.3 下宝石盾卫格挡贪婪怪击退反弹静默失效的问题；
+  2. **双端基线对齐**：同一份 Windows x64 纯 Mod 包经运行时动态解析同时兼容 **Windows 2.5.1 – 2.5.3**（Unity `6000.3.8f1` / IL2CPP `metaVer=39` / BepInEx `6.0.0-be.793`）；Mac 2.4.7 Mono 侧同步从同一最终 `v11.9.1` 提交干净重编打包以保持双端版本与基线一致。
+  整批仅包含兼容性修复，无新增玩法功能且无存档/配置不兼容破坏，按整批最高变更类型递增一次 PATCH：`11.9.0` → **`11.9.1`**。
+- 本批在单一 GitHub Release `v11.9.1` 同时提供两份 **100% 独立纯 Mod 正式包**与全量适用的《MOD V11.9.0 玩法图鉴》（HTML / PDF 共 4 份附件，严禁含任何游戏本体、`Assembly-CSharp.dll`、预生成 `interop`、个人配置或存档）：
+  1. **Windows 2.5.1–2.5.3 x64（IL2CPP）**：`KingdomEnhancedMod_v11.9.1_Windows251-253_x64.zip`（沿用 BepInEx `6.0.0-be.793`、CoreCLR `6.0.7`、Unity `6000.3.8f1` 运行库与正式 `KingdomEnhancedMod.dll`）；
+  2. **Mac 2.4.7 Mono（Universal 2 / ARM64）**：`KingdomEnhancedMod_v11.9.1_Mac247_Mono.zip`（开源 BepInEx `6.0.0-be.793` Unity.Mono + Doorstop `4.6.0` + 干净 `BepInEx.cfg` + 5 规则 `OhMyMods.PublicizerPatcher.dll` + 插件目录严格 4 DLL / 5 个冲突 BCL shim 0 残留 + `launcher.command` + `THIRD_PARTY_LICENSES.txt`）。
+  Mac 2.4.0 IL2CPP 仍为 `v11.0.0`，Windows 2.4.3 仍为 `v11.1.0`，Windows 2.4.0 保留历史 `v10.8.35`，Android 2.4.5 私有内测独立演进。本批无玩法改动，玩法文字说明沿用 `release/MOD_V11.9.0功能与玩法说明.md`，视觉图鉴沿用随 Release 附带的 `MOD_V11.9.0玩法图鉴.html/.pdf`。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、双端 DLL 元数据（`11.9.1.0`）、日志 `build=11.9.1`、Git 标签 `v11.9.1`、双包文件名与 `release/MOD_V11.9.1版本更新说明.txt` 统一使用 `11.9.1`。
+- 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、包体积、SHA256、Mac 洁净解包冒烟与 Windows 镜像回执以 Issue #637 发布关口实测回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验两份 ZIP 内 `KingdomEnhancedMod.dll`（及 Mac `OhMyMods.PublicizerPatcher.dll`）的 `AssemblyInformationalVersionAttribute` 精确等于 `11.9.1+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中并经 Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原后再打标发布。Windows 2.5.3 独立沙盒实跑复验（由总控在发版后统一执行）、Steam 联机双人模式、Intel x86_64 实体 Mac 及各世界长局实玩均如实列为持续观察边界。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。
