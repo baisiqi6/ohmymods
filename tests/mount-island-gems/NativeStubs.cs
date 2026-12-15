@@ -69,6 +69,8 @@ public class Kingdom { public HashSet<Portal> AllPortals=new();public Player pla
 public class Portal:Component { }
 public class Player:Component { }
 public class Payable:Component { }
+public class PayableTree : Payable { }
+public class PayableBush : Payable { }
 public class PayableManager { public Payable[] AllPayables=Array.Empty<Payable>(); }
 public static class NetworkBigBoss { public static bool IsOnline;public static bool HasWorldAuth=true; }
 public class BiomeHolder { public static BiomeHolder Inst=new();public const int GreeceBiomeIndex=5;public int BiomeIndex=5; }

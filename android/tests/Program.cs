@@ -3394,6 +3394,7 @@ internal static class ArtifactChecks
             ("WorldConfigProfiles_Level_GenerateInternal_Patch", 1, false),
             ("WorldConfigProfiles_Managers_OnLevelLoaded_Patch", 1, false),
             ("WorldConfigProfiles_Managers_PrepareUnload_Patch", 1, false),
+            ("GhostHintTrigger_ApplyData_SubdirRestore_Patch", 1, false),
             ("PatchWorld_DuskSafeAutosave", 6, false),
             ("HeavyShieldStealerIntent", 1, false),
             ("HeavyShieldStealerTrigger", 1, false),
@@ -4260,7 +4261,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 445 : 425;
+        int expectedOwnerCount = hasLurkerHooks ? 446 : 426;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 

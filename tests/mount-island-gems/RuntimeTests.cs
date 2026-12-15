@@ -26,10 +26,27 @@ internal static partial class Program
         CampaignSaveData.current.GetIsland(11).objects.Add(new IslandSaveData.ObjectData{uniqueID="saved-"+index,name=go.name,prefabPath="Prefabs/Objects/GemChestFixedAmount",localPosition=go.transform.localPosition});
         return go.GetComponent<Chest>();
     }
-    private static void Save(bool marker=true,bool normal=true,bool dropRow=false)
+    private static void Save(bool marker = true, bool normal = true, bool dropRow = false, int land = 11)
     {
-        var c=MountIslandGemRewards.BeginIslandSave(0,11,0);var island=CampaignSaveData.current.GetIsland(11);IslandSaveData.CurrentlySavingIsland=island;island.NativeCapture();island.land=11;if(dropRow && island.objects.Count>0)island.objects.RemoveAt(0);if(marker)MountIslandGemRewards.ObserveMarker(island,true);IslandSaveData.idsByObject.Clear();IslandSaveData.objectsByID.Clear();IslandSaveData.CurrentlySavingIsland=null;MountIslandGemRewards.EndIslandSave(c,normal);
+        var capture = MountIslandGemRewards.BeginIslandSave(0, land, 0);
+        var island = CampaignSaveData.current.GetIsland(land);
+        IslandSaveData.CurrentlySavingIsland = island;
+        island.NativeCapture();
+        if (dropRow && island.objects.Count > 0) island.objects.RemoveAt(0);
+        if (marker) MountIslandGemRewards.ObserveMarker(island, true);
+        IslandSaveData.idsByObject.Clear();
+        IslandSaveData.objectsByID.Clear();
+        IslandSaveData.CurrentlySavingIsland = null;
+        MountIslandGemRewards.EndIslandSave(capture, normal);
     }
+
+    private static T PayableAt<T>(float x) where T : Payable, new()
+    {
+        var payable = new GameObject(typeof(T).Name).AddComponent<T>();
+        payable.transform.position = new Vector3(x, 0);
+        return payable;
+    }
+
     static partial void RuntimeTests()
     {
         Test("runtime prepares all four native fixed boxes without template writes",()=>{Setup();MountIslandGemRewards.Tick();Equal(4,Boxes().Length);Equal(28,Boxes().Sum(c=>c.currencyAmount));Equal(true,Boxes().All(c=>c.isFixedAmount && c.currencyType==CurrencyType.Gems && c.GetComponent<Persistent>().ShouldPersist()));Equal(1,Resources.Prefab.GetComponent<Chest>().currencyAmount);MountIslandGemRewards.Tick();Equal(4,Boxes().Length);});
@@ -45,6 +62,53 @@ internal static partial class Program
                 MountIslandGemRewards.Tick();
                 Equal(0, Boxes().Length);
             }
+        });
+        Test("dense trees and bushes leave room for four seven-gem chests", () =>
+        {
+            Setup(6, 7);
+            Managers.Inst.payables.AllPayables = Enumerable.Range(0, 45)
+                .Select<int, Payable>(i => i % 2 == 0 ? PayableAt<PayableTree>(-88 + 4 * i)
+                    : PayableAt<PayableBush>(-88 + 4 * i)).ToArray();
+            MountIslandGemRewards.Tick();
+            var boxes = Boxes();
+            Equal(4, boxes.Length);
+            Equal(true, boxes.All(chest => chest.currencyAmount == 7 && chest.currencyType == CurrencyType.Gems));
+        });
+        Test("interactive payables require six meters of clearance even at expanded offsets", () =>
+        {
+            Setup();
+            Managers.Inst.level.GroundCollider.bounds = new Bounds
+                { min = new Vector3(-112, 0), max = new Vector3(112, 0) };
+            var payables = Enumerable.Range(0, 10).Select(i => PayableAt<Payable>(-78 + 4 * i)).ToArray();
+            Managers.Inst.payables.AllPayables = payables;
+            MountIslandGemRewards.Tick();
+            var boxes = Boxes();
+            Equal(4, boxes.Length);
+            Equal(-84f, boxes.Min(chest => chest.transform.position.x));
+            Equal(true, boxes.All(chest => payables.All(payable =>
+                Math.Abs(chest.transform.position.x - payable.transform.position.x) >= 6f)));
+        });
+        Test("dense interactive mounds spaced every eight meters fall back to two-point-five meter clearance", () =>
+        {
+            Setup(6, 7);
+            var payables = Enumerable.Range(0, 23).Select(i => PayableAt<Payable>(-88 + 8 * i)).ToArray();
+            Managers.Inst.payables.AllPayables = payables;
+            MountIslandGemRewards.Tick();
+            var boxes = Boxes();
+            Equal(4, boxes.Length);
+            Equal(28, boxes.Sum(chest => chest.currencyAmount));
+            Equal(true, boxes.All(chest => payables.All(payable =>
+                Math.Abs(chest.transform.position.x - payable.transform.position.x) >= 2.5f)));
+        });
+        Test("interactive payables blocking all offsets prevent the entire batch", () =>
+        {
+            Setup();
+            Managers.Inst.level.GroundCollider.bounds = new Bounds
+                { min = new Vector3(-112, 0), max = new Vector3(112, 0) };
+            Managers.Inst.payables.AllPayables = Enumerable.Range(0, 27)
+                .Select(i => PayableAt<Payable>(-108 + 4 * i)).ToArray();
+            MountIslandGemRewards.Tick();
+            Equal(0, Boxes().Length);
         });
         Test("incomplete creation rolls back before interaction and never remints",()=>{Setup();Resources.FailAfter=2;MountIslandGemRewards.Tick();Equal(0,Boxes().Length);Resources.FailAfter=10;MountIslandGemRewards.Tick();Equal(0,Boxes().Length);});
         Test("owner identity, feature OFF and wrong income block issuance",()=>{Setup();ExtensionIslandRuntime.BindingReady=false;MountIslandGemRewards.Tick();Equal(0,Boxes().Length);ExtensionIslandRuntime.BindingReady=true;ModConfig.CrossWorldMountsEnabled.Value=false;MountIslandGemRewards.Tick();Equal(0,Boxes().Length);ModConfig.CrossWorldMountsEnabled.Value=true;Managers.Inst.game.currentLevelConfig.incomeMultiplier=2;MountIslandGemRewards.Tick();Equal(0,Boxes().Length);});
@@ -77,7 +141,38 @@ internal static partial class Program
         Test("restored native fixed transform preserves saved position through Start",()=>{Setup();GlobalSaveData.loaded.prefs.contents[MountIslandGemRewardState.Key]=Saved(A,1);var chest=Restore(0,-3);chest.GetComponent<FixedTransform>().Fix();MountIslandGemRewards.Tick();Equal(-3f,chest.transform.localPosition.y);chest.GetComponent<FixedTransform>().Fix();Equal(-3f,chest.transform.localPosition.y);});
         Test("loaded saved boxes bind before first Tick or native trigger",()=>{Setup();GlobalSaveData.loaded.prefs.contents[MountIslandGemRewardState.Key]=Saved(A,1);var chest=Restore(0,-4);var load=MountIslandGemRewards.BeginLevelLoad(Managers.Inst.level);MountIslandGemRewards.EndLevelLoad(load,true);Equal(-4f,chest.GetComponent<FixedTransform>().y);var spill=new Chest._SpillCurrency_d__26{__4__this=chest};spill.MoveNext();Equal(7,spill.Drops);Equal(false,MountIslandGemRewards.CanSave(GlobalSaveData.loaded));});
         Test("capture observer never creates missing raw native island slots",()=>{Setup();MountIslandGemRewards.Tick();CampaignSaveData.current._islands.Clear();CampaignSaveData.current.GetterCalls=0;var scope=MountIslandGemRewards.BeginIslandSave(0,11,0);MountIslandGemRewards.EndIslandSave(scope,true);Equal(0,CampaignSaveData.current.GetterCalls);Equal(0,CampaignSaveData.current._islands.Count);Equal(false,MountIslandGemRewards.CanSave(GlobalSaveData.loaded));});
-        Test("virgin raw land zero in unique slot eleven can stage native marker",()=>{Setup();MountIslandGemRewards.Tick();CampaignSaveData.current._islands[11].land=0;CampaignSaveData.current.GetterCalls=0;Save();Equal(1,CampaignSaveData.current.GetterCalls);Equal(true,MountIslandGemRewards.CanSave(GlobalSaveData.loaded));});
+        foreach (var (biome, land) in new[] { (6, 7), (5, 11) })
+        {
+            Test($"first save with land zero stages the marker in slot {land}", () =>
+            {
+                Setup(biome, land);
+                var campaign = CampaignSaveData.current;
+                campaign._islands[land] = null;
+                var island = campaign.GetIsland(land);
+                MountIslandGemRewards.Tick();
+                Equal(4, Boxes().Length);
+                campaign.GetterCalls = 0;
+                Save(land: land);
+                Equal(0, island.land);
+                Equal(1, campaign.GetterCalls);
+                Equal(true, MountIslandGemRewards.CanSave(GlobalSaveData.loaded));
+                var prefs = GlobalSaveData.loaded.prefs;
+                var prepare = MountIslandGemRewards.BeginPrepare(prefs);
+                prefs.NativePrepare();
+                MountIslandGemRewards.EndPrepare(prepare, true);
+                Equal(Saved(A, 1), prefs.contents[MountIslandGemRewardState.Key]);
+            });
+            Test($"wrong nonzero land cannot stage the marker in slot {land}", () =>
+            {
+                Setup(biome, land);
+                var island = CampaignSaveData.current.GetIsland(land);
+                MountIslandGemRewards.Tick();
+                Equal(4, Boxes().Length);
+                island.land = 3;
+                Save(land: land);
+                Equal(false, MountIslandGemRewards.CanSave(GlobalSaveData.loaded));
+            });
+        }
         Test("warm completed Tick performs no owner reads, scans or writer allocation",()=>{Setup();MountIslandGemRewards.Tick();Save();var field=typeof(MountIslandGemRewards).GetField("_writer",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);object before=field.GetValue(null);Equal(false,before==null);int calls=ExtensionIslandRuntime.Calls,scans=GameObject.Scans;for(int n=0;n<50;n++){Time.unscaledTime++;MountIslandGemRewards.Tick();}Equal(calls,ExtensionIslandRuntime.Calls);Equal(scans,GameObject.Scans);Equal(true,ReferenceEquals(before,field.GetValue(null)));});
         Test("no successful scene witness means Tick cannot poll native catalog",()=>{Setup();MountIslandGemRewards.BeginLevelLoad(Managers.Inst.level);int calls=ExtensionIslandRuntime.Calls;for(int n=0;n<30;n++){Time.unscaledTime++;MountIslandGemRewards.Tick();}Equal(calls,ExtensionIslandRuntime.Calls);});
         Test("successful native prepare wakes deferred GUID work immediately",()=>{Setup();ExtensionIslandRuntime.BindingReady=false;MountIslandGemRewards.Tick();Equal(0,Boxes().Length);ExtensionIslandRuntime.BindingReady=true;MountIslandGemRewards.EndPrepare(null,true);MountIslandGemRewards.Tick();Equal(4,Boxes().Length);});

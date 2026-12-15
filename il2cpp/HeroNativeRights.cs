@@ -421,7 +421,8 @@ internal static class HeroNativeRights
         }
         known = native;
         if (!known) return true;
-        result = HeroRecruitmentContexts.Resolve(_archive, key, island, json, generationPending);
+        result = HeroRecruitmentContexts.Resolve(_archive, key, island, json, generationPending,
+            trustedSlot: island != null && islandSlot > 0 && island.land == islandSlot ? islandSlot : 0);
         // A mismatched incoming snapshot must not silently re-pair this context's reservation
         // from its checkpoint here: doing so cleared Unresolved before MergeSessionRebind could
         // hand the re-entered source its own current paid set, which revived a settled death and

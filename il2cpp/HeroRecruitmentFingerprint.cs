@@ -14,4 +14,15 @@ internal static class HeroRecruitmentFingerprint
         if (json == null) throw new ArgumentNullException(nameof(json));
         return CanonicalIslandJson.HashPrefixed(json, Encoding.UTF8.GetBytes("hero-island-objects-v2\n" + scope + "\n"));
     }
+
+    internal static string HashProjectedLandZero(string json, string scope, int slot)
+    {
+        if (string.IsNullOrEmpty(json) || slot <= 0) return null;
+        try
+        {
+            return CanonicalIslandJson.HashProjected(json,
+                Encoding.UTF8.GetBytes("hero-island-objects-v2\n" + scope + "\n"), slot, true);
+        }
+        catch (Exception) { return null; }
+    }
 }
