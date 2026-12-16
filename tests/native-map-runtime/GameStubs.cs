@@ -113,7 +113,7 @@ public class Menu : UnityEngine.MonoBehaviour
 
 namespace KingdomEnhancedMod
 {
-    public enum SteedType { None = 0, Deer = 1, Horse = 2 }
+    public enum SteedType { None = 0, Deer = 1, Horse = 2, TheChariotDay = 32, TheChariotNight = 33 }
 
     public static class Hermit
     {
@@ -134,8 +134,11 @@ namespace KingdomEnhancedMod
             public Il2CppStructArray<Statue.Deity> statue;
         }
 
+        public struct SteedStatus { public int position; }
+
         public class ReignInfo : Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase
         {
+            public SteedStatus[] steedStatuses;
             public string tag = "(no-tag)";
             public Il2CppSystem.Collections.Generic.List<LandMapData> landData =
                 new Il2CppSystem.Collections.Generic.List<LandMapData>();
@@ -157,6 +160,11 @@ namespace KingdomEnhancedMod
 
     public class UIMapIcon : Behaviour
     {
+        public IconType iconType;
+        public int typeSelection;
+        public Sprite[] sprites;
+        public enum IconType { Statue, Steed, Hermit }
+
         public Image icon;
         public Text text;
         internal int UpdateIconCalls;
@@ -193,6 +201,7 @@ namespace KingdomEnhancedMod
         /// <summary>真实 ABI offset 0x24：1-based 坐骑序号（Steed 槽取 steedSpawns[_steedNum-1]）。</summary>
         public int _steedNum;
         public UIMapIcon _spawnedIcon;
+        public Il2CppReferenceArray<UIMapIcon> _mapIcons;
     }
 
     public class UILand : Behaviour
@@ -386,6 +395,14 @@ namespace KingdomEnhancedMod
 
         /// <summary>probe 控：按 (iconType, type) 返回原生来源图标。</summary>
         public static Func<UILand, int, int, UIMapIcon> Resolver;
+        public static UIMapIcon ResolveEgyptExtensionSteed(UILand land, int type) => Resolve(land, 1, type);
+
+        public static bool TryGetOwnedSteedSize(UIMapIcon icon, out float width, out float height)
+        {
+            width = height = 0f;
+            return false;
+        }
+
         public static int ResetCalls;
         /// <summary>资源目录读取计数（issue-156：原版十岛零接管 ⇒ 原生回调窗口内必须为 0）。</summary>
         public static int ResolveCalls;

@@ -497,6 +497,12 @@
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapLandmarkSteedMonument.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkSteedMonument.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapLandmarkCrescentShrine.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkCrescentShrine.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapLandmarkEgyptShrine.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkEgyptShrine.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapEgyptIsland7.png" LogicalName="KingdomEnhancedMod.KEM_MapEgyptIsland7.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapEgyptIsland8.png" LogicalName="KingdomEnhancedMod.KEM_MapEgyptIsland8.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapEgyptIsland9.png" LogicalName="KingdomEnhancedMod.KEM_MapEgyptIsland9.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapEgyptLandmark7.png" LogicalName="KingdomEnhancedMod.KEM_MapEgyptLandmark7.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapEgyptLandmark8.png" LogicalName="KingdomEnhancedMod.KEM_MapEgyptLandmark8.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/KEM_MapEgyptLandmark9.png" LogicalName="KingdomEnhancedMod.KEM_MapEgyptLandmark9.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSeaDecorWest.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorWest.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSeaDecorStrait.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorStrait.png" />
     <EmbeddedResource Include="../il2cpp/Assets/KEM_MapSeaDecorBay.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorBay.png" />

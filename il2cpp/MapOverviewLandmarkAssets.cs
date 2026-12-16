@@ -19,6 +19,27 @@ namespace KingdomEnhancedMod
         {
             switch (physicalLand)
             {
+                case 7:
+                    resourceName = "KingdomEnhancedMod.KEM_MapEgyptLandmark7.png";
+                    width = 88;
+                    height = 56;
+                    offsetX = 0f;
+                    offsetY = 29f;
+                    return true;
+                case 8:
+                    resourceName = "KingdomEnhancedMod.KEM_MapEgyptLandmark8.png";
+                    width = 88;
+                    height = 56;
+                    offsetX = 0f;
+                    offsetY = 31f;
+                    return true;
+                case 9:
+                    resourceName = "KingdomEnhancedMod.KEM_MapEgyptLandmark9.png";
+                    width = 88;
+                    height = 56;
+                    offsetX = -2f;
+                    offsetY = 30f;
+                    return true;
                 case 11:
                     resourceName = "KingdomEnhancedMod.KEM_MapLandmarkSteedMonument.png";
                     width = 32;

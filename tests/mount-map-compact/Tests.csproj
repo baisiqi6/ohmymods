@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="EgyptMapFixture.cs" />
     <Compile Include="../../il2cpp/Patch_MountIslandMapLayout.cs" />
     <Compile Include="../../il2cpp/Patch_MountIslandCompactLayout.cs" />
   </ItemGroup>

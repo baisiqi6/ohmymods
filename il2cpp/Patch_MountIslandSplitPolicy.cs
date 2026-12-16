@@ -69,14 +69,8 @@ internal static class MountIslandSplitPolicy
         return biomeIndex == GreeceBiomeIndex && TryGetMapIndex(land, out int ui) ? ui - PrimaryUi : -1;
     }
 
-    // Both profiles share the three artwork assets during Wave 1.
-    internal static int SharedArtworkLand(int biomeIndex, int physicalLand) => GetLandSlot(biomeIndex, physicalLand) switch
-    {
-        0 => PrimaryLand,
-        1 => SecondaryLand,
-        2 => TertiaryLand,
-        _ => -1
-    };
+    internal static int SharedArtworkLand(int biomeIndex, int physicalLand)
+        => IsExtensionLand(biomeIndex, physicalLand) ? physicalLand : -1;
 
     internal static bool TryGetMapIndex(int biomeIndex, int physical, out int ui)
     {

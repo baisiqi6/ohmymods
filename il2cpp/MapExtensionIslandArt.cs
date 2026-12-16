@@ -8,8 +8,8 @@ using UnityEngine.UI;
 namespace KingdomEnhancedMod
 {
     /// <summary>
-    /// 扩展岛岸线 art 服务：physical11 与 physical13 各自固定资源/缓存，
-    /// 两种形状共用原有 owner 租约与回收关口；PNG 原字节不可变。
+    /// 扩展岛岸线 art 服务：各岛使用独立资源与缓存，共用 owner 租约与回收关口。
+    /// 希腊使用灰阶准备，埃及保留原画色彩与海岸水波。
     ///
     /// 冷启动一次像素准备（业务算法在 C#，不在测试/工具里）：
     /// 1) 读入源 alpha，取**最大 4-连通岛面**（排除零星外点/噪点）；
@@ -129,6 +129,11 @@ namespace KingdomEnhancedMod
                         topDown <= PlacementCutAt(x, width, height) + CutTolerance;
                 }
             }
+            return ErodePlacement(raw, width, height);
+        }
+
+        private static bool[] ErodePlacement(bool[] raw, int width, int height)
+        {
             var eroded = new bool[width * height];
             for (int y = 0; y < height; y++)
             {
@@ -164,9 +169,9 @@ namespace KingdomEnhancedMod
             internal float Aspect;          // bboxWidth / bboxHeight（真实测出，不假定 2.4）
             internal int Width;             // 缩放后画布宽（含 padding）
             internal int Height;
-            internal Color32[] Shore;       // 6 档灰 + binary alpha
-            internal Color32[] Outline;     // 同 clean alpha 的 1px 外环
-            internal bool[] Mask;           // 岸内（binary alpha>0）——shore/outline/租约语义不变
+            internal Color32[] Shore;       // 灰阶或全彩 + binary alpha
+            internal Color32[] Outline;     // 主岛面的 1px 外环
+            internal bool[] Mask;           // 主岛面（埃及 Shore 另外保留脱离岛体的水波）
             internal bool[] PlacementMask;  // 顶面可放置面（alpha ∩ 顶面下缘轮廓，内缩 PlacementInset）
             internal int PlacementPixels;   // PlacementMask 计数（审计/日志）
             internal int IslandPixels;      // 最大连通岛面像素数
@@ -189,34 +194,7 @@ namespace KingdomEnhancedMod
             var alpha = new bool[total];
             for (int i = 0; i < total; i++) alpha[i] = src[i].a > AlphaThreshold;
 
-            // 最大 4-连通岛面（两遍 BFS；显式栈避免递归）
-            var label = new int[total];
-            int components = 0;
-            int bestLabel = 0;
-            int bestCount = 0;
-            var queue = new int[total];
-            for (int start = 0; start < total; start++)
-            {
-                if (!alpha[start] || label[start] != 0) continue;
-                components++;
-                int head = 0;
-                int tail = 0;
-                queue[tail++] = start;
-                label[start] = components;
-                int count = 0;
-                while (head < tail)
-                {
-                    int idx = queue[head++];
-                    count++;
-                    int x = idx % width;
-                    int y = idx / width;
-                    if (x > 0) TryPush(alpha, label, queue, ref tail, idx - 1, components);
-                    if (x < width - 1) TryPush(alpha, label, queue, ref tail, idx + 1, components);
-                    if (y > 0) TryPush(alpha, label, queue, ref tail, idx - width, components);
-                    if (y < height - 1) TryPush(alpha, label, queue, ref tail, idx + width, components);
-                }
-                if (count > bestCount) { bestCount = count; bestLabel = components; }
-            }
+            int[] label = LabelComponents(alpha, width, height, out int components, out int bestLabel, out _);
             if (bestLabel == 0) return null;
 
             int minX = width, minY = height, maxX = -1, maxY = -1;
@@ -271,22 +249,7 @@ namespace KingdomEnhancedMod
             }
             if (islandPixels == 0) return null;
 
-            var outline = new Color32[outW * outH];
-            for (int y = 0; y < outH; y++)
-            {
-                for (int x = 0; x < outW; x++)
-                {
-                    int idx = y * outW + x;
-                    if (mask[idx]) continue;
-                    int neighbour = -1;
-                    if (x > 0 && mask[idx - 1]) neighbour = idx - 1;
-                    else if (x < outW - 1 && mask[idx + 1]) neighbour = idx + 1;
-                    else if (y > 0 && mask[idx - outW]) neighbour = idx - outW;
-                    else if (y < outH - 1 && mask[idx + outW]) neighbour = idx + outW;
-                    if (neighbour < 0) continue;
-                    outline[idx] = new Color32(255, 255, 255, 255);       // native 7953 白色描边语义（1 logical px 外环）
-                }
-            }
+            Color32[] outline = BuildOutline(mask, outW, outH);
 
             int levelsUsed = 0;
             for (int i = 0; i < ToneLevels; i++) if (used[i]) levelsUsed++;
@@ -322,6 +285,127 @@ namespace KingdomEnhancedMod
             };
         }
 
+        // Egypt uses the authored frame directly. Ripples stay in the shore sprite while
+        // only the largest land body contributes to the highlight and placement geometry.
+        internal static ShorePrep BuildFullColorPrep(Color32[] src, int width, int height)
+        {
+            if (src == null || width != MapExtensionIslandArtVariant.CanvasWidth
+                || height != MapExtensionIslandArtVariant.CanvasHeight || src.Length != width * height) return null;
+
+            var alpha = new bool[src.Length];
+            var shore = new Color32[src.Length];
+            for (int i = 0; i < src.Length; i++)
+            {
+                Color32 p = src[i];
+                if (p.a <= AlphaThreshold) continue;
+                alpha[i] = true;
+                shore[i] = new Color32(p.r, p.g, p.b, 255);
+            }
+
+            int[] labels = LabelComponents(alpha, width, height, out int components, out int body, out int islandPixels);
+            if (body == 0) return null;
+
+            var mask = new bool[src.Length];
+            var plateau = new bool[src.Length];
+            int minX = width, minY = height, maxX = -1, maxY = -1;
+            int grayMin = 255, grayMax = 0;
+            for (int x = 0; x < width; x++)
+            {
+                int minSandY = height, maxSandY = -1;
+                for (int y = 0; y < height; y++)
+                {
+                    int i = y * width + x;
+                    if (labels[i] != body) continue;
+                    mask[i] = true;
+                    minX = Math.Min(minX, x);
+                    minY = Math.Min(minY, y);
+                    maxX = Math.Max(maxX, x);
+                    maxY = Math.Max(maxY, y);
+                    Color32 p = src[i];
+                    int gray = (int)(0.299f * p.r + 0.587f * p.g + 0.114f * p.b);
+                    grayMin = Math.Min(grayMin, gray);
+                    grayMax = Math.Max(grayMax, gray);
+                    if (p.r >= 205 && p.g >= 175 && p.b >= 130 && !(p.r >= 240 && p.g >= 218))
+                    {
+                        minSandY = Math.Min(minSandY, y);
+                        maxSandY = y;
+                    }
+                }
+                for (int y = minSandY; y <= maxSandY; y++)
+                    plateau[y * width + x] = mask[y * width + x];
+            }
+
+            bool[] placement = ErodePlacement(plateau, width, height);
+            int placementPixels = 0;
+            foreach (bool pixel in placement) if (pixel) placementPixels++;
+            int bboxWidth = maxX - minX + 1, bboxHeight = maxY - minY + 1;
+            return new ShorePrep
+            {
+                SrcWidth = width, SrcHeight = height,
+                BboxX = minX, BboxY = minY, BboxWidth = bboxWidth, BboxHeight = bboxHeight,
+                Aspect = bboxWidth / (float)bboxHeight,
+                Width = width, Height = height, Shore = shore, Outline = BuildOutline(mask, width, height),
+                Mask = mask, PlacementMask = placement, PlacementPixels = placementPixels,
+                IslandPixels = islandPixels, ComponentCount = components,
+                GrayMin = grayMin, GrayMax = grayMax, LevelsUsed = 0
+            };
+        }
+
+        private static int[] LabelComponents(bool[] alpha, int width, int height,
+            out int components, out int bestLabel, out int bestCount)
+        {
+            int total = alpha.Length;
+            // 最大 4-连通岛面（两遍 BFS；显式栈避免递归）
+            var label = new int[total];
+            components = bestLabel = bestCount = 0;
+            var queue = new int[total];
+            for (int start = 0; start < total; start++)
+            {
+                if (!alpha[start] || label[start] != 0) continue;
+                components++;
+                int head = 0;
+                int tail = 0;
+                queue[tail++] = start;
+                label[start] = components;
+                int count = 0;
+                while (head < tail)
+                {
+                    int idx = queue[head++];
+                    count++;
+                    int x = idx % width;
+                    int y = idx / width;
+                    if (x > 0) TryPush(alpha, label, queue, ref tail, idx - 1, components);
+                    if (x < width - 1) TryPush(alpha, label, queue, ref tail, idx + 1, components);
+                    if (y > 0) TryPush(alpha, label, queue, ref tail, idx - width, components);
+                    if (y < height - 1) TryPush(alpha, label, queue, ref tail, idx + width, components);
+                }
+                if (count > bestCount) { bestCount = count; bestLabel = components; }
+            }
+            return label;
+        }
+
+        private static Color32[] BuildOutline(bool[] mask, int width, int height)
+        {
+            var outline = new Color32[width * height];
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    int idx = y * width + x;
+                    if (mask[idx]) continue;
+                    int neighbour = -1;
+                    if (x > 0 && mask[idx - 1]) neighbour = idx - 1;
+                    else if (x < width - 1 && mask[idx + 1]) neighbour = idx + 1;
+                    else if (y > 0 && mask[idx - width]) neighbour = idx - width;
+                    else if (y < height - 1 && mask[idx + width]) neighbour = idx + width;
+                    if (neighbour < 0) continue;
+                    outline[idx] = new Color32(255, 255, 255, 255);       // native 7953 白色描边语义（1 logical px 外环）
+                }
+            }
+
+            return outline;
+        }
+
         private static void TryPush(bool[] alpha, int[] label, int[] queue, ref int tail, int idx, int tag)
         {
             if (!alpha[idx] || label[idx] != 0) return;
@@ -344,9 +428,15 @@ namespace KingdomEnhancedMod
         private static readonly ArtCache Primary = new ArtCache();
         private static readonly ArtCache Crescent = new ArtCache();
         private static readonly ArtCache Egypt = new ArtCache();
+        private static readonly ArtCache Egypt7 = new ArtCache();
+        private static readonly ArtCache Egypt8 = new ArtCache();
+        private static readonly ArtCache Egypt9 = new ArtCache();
         private static ArtCache CacheFor(int physicalLand)
             => physicalLand switch
             {
+                7 => Egypt7,
+                8 => Egypt8,
+                9 => Egypt9,
                 11 => Primary,
                 13 => Crescent,
                 14 => Egypt,
@@ -502,6 +592,9 @@ namespace KingdomEnhancedMod
             DestroyOneCache(Primary);
             DestroyOneCache(Crescent);
             DestroyOneCache(Egypt);
+            DestroyOneCache(Egypt7);
+            DestroyOneCache(Egypt8);
+            DestroyOneCache(Egypt9);
         }
 
         private static void DestroyOneCache(ArtCache cache)
