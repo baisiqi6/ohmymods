@@ -4301,7 +4301,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 471 : 437;
+        int expectedOwnerCount = hasLurkerHooks ? 472 : 438;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -4309,7 +4309,8 @@ internal static class ArtifactChecks
         Checks.Check(!hold.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(hold),
                 "ClassifyGoods", "IsCurrentPavilionMuNiuShop", mod + ".ZhugeRuntime"),
             "Android hold purchase classifies the current Zhuge Pavilion workshop");
-        foreach (string asset in new[] { "ZhugeStargazePavilion.png", "ZhugeMuNiuTool.png" })
+        foreach (string asset in new[] { "ZhugeStargazePavilion.png", "ZhugeMuNiuTool.png",
+            "FarmPastureBucketTool.png", "FarmPasturePitchforkTool.png" })
         {
             string name = mod + "." + asset;
             Checks.Check(reader.ManifestResources.Any(handle =>

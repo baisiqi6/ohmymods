@@ -17,6 +17,8 @@ internal static class FarmPastureVisuals
     private static readonly Atlas Pond = new Atlas("Pond", 8, 5, 32, 24, 0.5f);
     private static readonly Atlas Sheep = new Atlas("Sheep", 8, 2, 24, 16, 0f);
     private static readonly Atlas Hay = new Atlas("Hay", 4, 1, 32, 32, 0f);
+    private static readonly Atlas BucketTool = new Atlas("BucketTool", 1, 1, 24, 24, 0f, atlasSuffix: false);
+    private static readonly Atlas PitchforkTool = new Atlas("PitchforkTool", 1, 1, 24, 32, 0f, atlasSuffix: false);
     private static AnimalTemplate[] _critters;
     private static AnimalTemplate _groomTemplate;
 #if ANDROID
@@ -45,9 +47,9 @@ internal static class FarmPastureVisuals
         private Sprite[] _frames;
 
         internal Atlas(string name, int columns, int rows, int width, int height, float pivotY,
-            float pixelsPerUnit = PixelsPerUnit)
+            float pixelsPerUnit = PixelsPerUnit, bool atlasSuffix = true)
         {
-            _resource = "KingdomEnhancedMod.FarmPasture" + name + "Atlas.png";
+            _resource = "KingdomEnhancedMod.FarmPasture" + name + (atlasSuffix ? "Atlas.png" : ".png");
             _columns = columns;
             _rows = rows;
             _width = width;
@@ -100,6 +102,15 @@ internal static class FarmPastureVisuals
             _texture = null;
         }
     }
+
+    internal static Sprite ToolSprite(FarmSpecialistKind kind)
+    {
+        var atlas = kind == FarmSpecialistKind.PastureKeeper ? BucketTool : PitchforkTool;
+        atlas.Load();
+        return atlas[0];
+    }
+
+    internal static Sprite KeeperFrame(int frame) => Keeper[frame];
 
     internal static void Prepare(Farmhouse farm)
     {
@@ -334,8 +345,6 @@ internal static class FarmPastureVisuals
 
     internal sealed class View
     {
-        private enum GroomSwing { Waiting, Ready, Triggered, Done }
-
         private struct Animal
         {
             internal SpriteRenderer Renderer;
@@ -353,11 +362,13 @@ internal static class FarmPastureVisuals
             internal float X;
         }
 
-        private readonly SpriteRenderer _back, _front, _net, _keeper, _grain, _manureA, _manureB, _flight, _ripple, _splash;
+        private readonly SpriteRenderer _back, _front, _net, _grain, _manureA, _manureB, _flight, _ripple, _splash;
         private readonly SpriteRenderer _hayStack, _hayPile, _hayCarry;
-        private readonly Transform _keeperTransform, _flightTransform, _groomTransform;
+        private readonly Transform _parent, _flightTransform;
+        private Transform _groomTransform;
+        private Animator _groomAnimator;
+        private readonly uint _seed;
         private readonly Transform _hayCarryTransform;
-        private readonly Animator _groomAnimator;
         private readonly FarmPastureHayChore _hayChore;
         private readonly SpriteRenderer[] _fish = new SpriteRenderer[3];
         private readonly Transform[] _fishTransforms = new Transform[3];
@@ -367,22 +378,20 @@ internal static class FarmPastureVisuals
         private readonly float _center, _ground, _z, _side, _top, _fishDepth, _fryDepth, _effectDepth, _tankSide;
         private readonly int _fishOrder, _manureCount;
         private float _time;
-        private float _keeperX;
         private float _hayPileAlpha;
-        private float _groomX, _groomFacing, _groomSpeed, _groomDelay;
-        private FarmPasturePhase _groomPhase;
-        private bool _groomNight;
-        private GroomSwing _groomSwing;
+        private float _groomSpeed;
+        private bool _groomReady;
 
         internal View(Transform parent, FarmPastureSite site, float y, float layerZ, uint seed)
         {
+            _parent = parent;
+            _seed = seed;
             _center = site.Center;
             _ground = y;
             _z = layerZ;
             _side = site.Side;
             _tankSide = _side;
             _manureCount = 1 + (int)((seed >> 8) % 2);
-            _keeperX = _side * -2.15f;
             WaterLine(parent, y, out _top, out float waterZ, out int waterOrder);
             _fishDepth = Mathf.Min(layerZ - 0.84f, waterZ - 0.34f);
             _fryDepth = Mathf.Min(layerZ - 0.835f, waterZ - 0.335f);
@@ -403,34 +412,13 @@ internal static class FarmPastureVisuals
             _manureA = SpriteChild(parent, "KEM_PastureManure", Keeper[44], _center + _side * 0.8f, y, layerZ + 0.02f, 14);
             _manureB = SpriteChild(parent, "KEM_PastureManure", Keeper[45], _center + _side * 1.25f, y, layerZ + 0.02f, 14);
             _flight = SpriteChild(parent, "KEM_PastureThrow", Keeper[46], _center, y, layerZ - 0.02f, 26);
-            _keeper = SpriteChild(parent, "KEM_PastureKeeper", Keeper[0], _center + _keeperX, y, layerZ - 0.02f, 26);
-            _keeperTransform = _keeper.transform;
             _flightTransform = _flight.transform;
             _hayChore = new FarmPastureHayChore(seed);
-            LoadGroom();
-            if (_groomTemplate != null)
-            {
-                _groomX = 1.15f * _side;
-                _groomFacing = -_side;
-                _groomSpeed = -1f;
-                Material material = _groomTemplate.Material;
-#if ANDROID
-                material = GroomMaterial(material, seed);
-#endif
-                var groom = SpriteChild(parent, "KEM_PastureGroom", _groomTemplate.Sprite,
-                    _center + _groomX, y, layerZ - 0.015f, 24, material);
-#if !ANDROID
-                if (material != null) RecolorGroom(groom, seed);
-#endif
-                _groomTransform = groom.transform;
-                _groomTransform.localScale = new Vector3(_groomFacing, FarmPastureHayChore.GroomScaleY, 1f);
-                _groomAnimator = AddVisualAnimator(groom.gameObject, _groomTemplate.Controller);
-            }
             _hayStack = SpriteChild(parent, "KEM_PastureHayStack", Hay[0],
                 _center + _side * FarmPastureHayChore.HayStackOffset, y, layerZ + 0.01f, 15);
             _hayPile = SpriteChild(parent, "KEM_PastureHayPile", Hay[3],
                 _center + _side * FarmPastureHayChore.DepositPileOffset, y, layerZ + 0.02f, 14);
-            _hayCarry = SpriteChild(parent, "KEM_PastureHayCarry", Hay[2], _center + _groomX, y, layerZ - 0.018f, 25);
+            _hayCarry = SpriteChild(parent, "KEM_PastureHayCarry", Hay[2], _center, y, layerZ - 0.018f, 25);
             _hayCarryTransform = _hayCarry.transform;
             _hayPile.enabled = _hayCarry.enabled = false;
             _ripple = SpriteChild(parent, "KEM_PastureRipple", Pond[16], _center + _tankSide * 1.7f, _top - 0.50f, _effectDepth, waterOrder + 4);
@@ -480,12 +468,11 @@ internal static class FarmPastureVisuals
             _grain.enabled = _manureA.enabled = _manureB.enabled = _flight.enabled = _ripple.enabled = _splash.enabled = false;
         }
 
-        internal void Draw(FarmPastureCycle cycle, float dt)
+        internal void Draw(FarmPastureCycle cycle, bool night, float dt)
         {
             _time += dt;
             FarmPasturePhase phase = cycle.Phase;
             float p = cycle.Progress;
-            bool night = cycle.Resting;
             bool feeding = cycle.Gathering;
             Frame(_back, Pen[night ? 2 : feeding ? 1 : 0]);
             Frame(_front, Pen[night ? 5 : feeding ? 4 : 3]);
@@ -494,38 +481,7 @@ internal static class FarmPastureVisuals
             _manureA.enabled = cycle.HasManure && (phase != FarmPasturePhase.Scoop || p < 0.55f);
             _manureB.enabled = cycle.HasManure && _manureCount == 2;
 
-            float target = phase switch
-            {
-                FarmPasturePhase.Idle => -2.15f + Mathf.Sin(_time * 0.6f) * 0.3f,
-                FarmPasturePhase.Bucket => Mathf.Lerp(-2.15f, -0.32f, p),
-                FarmPasturePhase.Scatter => -0.32f,
-                FarmPasturePhase.Scoop => Mathf.Lerp(-0.32f, 0.9f, Mathf.Min(1f, p * 2f)),
-                FarmPasturePhase.Carry => Mathf.Lerp(0.9f, -1.55f, p),
-                _ => -1.55f
-            };
-            target = (night ? -2.25f : target) * _side;
-            float before = _keeperX;
-            _keeperX = Mathf.MoveTowards(_keeperX, target, 1.8f * dt);
-            int loop = (int)(_time * 3f);
-            int keeperFrame = night ? 40 + loop % 4 : phase switch
-            {
-                FarmPasturePhase.Idle => loop % 8,
-                FarmPasturePhase.Bucket => 8 + (int)(p * 8f) % 8,
-                FarmPasturePhase.Scatter => 16 + (int)(p * 8f) % 8,
-                FarmPasturePhase.Scoop => 24 + (int)(p * 8f) % 8,
-                FarmPasturePhase.Carry => 32 + (int)(p * 8f) % 4,
-                FarmPasturePhase.Throw => 36 + (int)(p * 4f) % 4,
-                _ => 39
-            };
-            Frame(_keeper, Keeper[keeperFrame]);
-            _keeperTransform.position = new Vector3(_center + _keeperX, _ground, _z - 0.02f);
-            _keeper.flipX = night ? _side < 0f : phase >= FarmPasturePhase.Throw ? _tankSide < 0f
-                : Mathf.Abs(_keeperX - before) > 0.001f ? _keeperX < before : _side < 0f;
-            float idleRemaining = phase == FarmPasturePhase.Idle
-                ? Math.Max(0f, (1f - p) * FarmPastureCycle.Duration(FarmPasturePhase.Idle)) : 0f;
-            DrawGroom(phase, p, idleRemaining, night, dt);
-
-            _flight.enabled = !night && phase == FarmPasturePhase.Flight;
+            _flight.enabled = phase == FarmPasturePhase.Flight;
             if (_flight.enabled)
                 _flightTransform.position = new Vector3(_center + Mathf.Lerp(-1.55f * _side, _tankSide * 1.7f, p),
                     Mathf.Lerp(_ground + 0.75f, _top - 0.45f, p) + 1.4f * 4f * p * (1f - p), Mathf.Lerp(_z - 0.02f, _effectDepth, p));
@@ -534,124 +490,90 @@ internal static class FarmPastureVisuals
             DrawFish(cycle.FishFeedLeft, dt);
         }
 
-        private void DrawGroom(FarmPasturePhase phase, float progress, float idleRemaining, bool night, float dt)
+        internal bool CreateGroom(Vector3 position)
         {
-            if (_groomAnimator == null) return;
-            FarmPastureHayStage previous = _hayChore.Stage;
-            bool wasCarrying = _hayChore.Carrying;
-            bool wasShaken = _hayChore.StackShakeTimer > 0f;
-            var hay = _hayChore.Tick(phase, idleRemaining, night, dt, _side, ref _groomX);
-            if (hay.ResetAttack || (hay.Active && previous == FarmPastureHayStage.Waiting)
-                || (night && previous != FarmPastureHayStage.Waiting))
-            {
-                _groomAnimator.SetBool(ReadyAttack, false);
-                _groomAnimator.ResetTrigger(Attack);
-                _groomSwing = GroomSwing.Waiting;
-                _groomDelay = 0f;
-            }
-            if (hay.Active)
-            {
-                if (previous != _hayChore.Stage && !hay.ResetAttack)
-                    _groomAnimator.SetBool(ReadyAttack, hay.ReadyAttack);
-                if (hay.TriggerAttack) _groomAnimator.SetTrigger(Attack);
-                _groomTransform.position = new Vector3(_center + _groomX, _ground, _z - 0.015f);
-                SetGroomPose(hay.Pace, hay.Facing);
-            }
-            DrawHay(hay, wasCarrying, wasShaken, night);
-            if (hay.Active) return;
-
-            if (phase != _groomPhase || night != _groomNight)
-            {
-                if (_groomSwing is GroomSwing.Ready or GroomSwing.Triggered)
-                    _groomAnimator.SetBool(ReadyAttack, false);
-                _groomAnimator.ResetTrigger(Attack);
-                _groomSwing = GroomSwing.Waiting;
-                _groomDelay = 0f;
-                _groomPhase = phase;
-                _groomNight = night;
-            }
-
-            (float offset, float pace) = night ? (2.20f, 1.1f) : phase switch
-            {
-                FarmPasturePhase.Idle =>
-                    (1.15f + (int)(progress * FarmPastureCycle.Duration(phase) / 7.5f) % 3 * 0.45f, 0.9f),
-                FarmPasturePhase.Bucket or FarmPasturePhase.Scatter => (0.75f, 1.45f),
-                FarmPasturePhase.Scoop => (1.95f, 1.45f),
-                FarmPasturePhase.Carry => (1.45f, 1.45f),
-                _ => (1.85f, 1.3f)
-            };
-            float target = offset * _side;
-            float next = Mathf.MoveTowards(_groomX, target, pace * dt);
-            if (!Mathf.Approximately(next, _groomX))
-            {
-                _groomX = next;
-                _groomTransform.position = new Vector3(_center + next, _ground, _z - 0.015f);
-            }
-
-            bool arrived = Mathf.Approximately(next, target);
-            SetGroomPose(arrived ? 0f : pace, arrived ? -_side : target < next ? -1f : 1f);
-            if (!night && arrived && phase is (FarmPasturePhase.Scatter or FarmPasturePhase.Carry))
-                AdvanceGroomSwing(dt);
+            if (_groomTransform != null) return true;
+            LoadGroom();
+            if (_groomTemplate == null) return false;
+            Material material = _groomTemplate.Material;
+#if ANDROID
+            material = GroomMaterial(material, _seed);
+#endif
+            var groom = SpriteChild(_parent, "KEM_PastureGroom", _groomTemplate.Sprite,
+                position.x, position.y, position.z, 24, material);
+#if !ANDROID
+            if (material != null) RecolorGroom(groom, _seed);
+#endif
+            _groomTransform = groom.transform;
+            _groomTransform.localScale = new Vector3(1f, FarmPastureHayChore.GroomScaleY, 1f);
+            _groomAnimator = AddVisualAnimator(groom.gameObject, _groomTemplate.Controller);
+            _groomSpeed = -1f;
+            _groomReady = false;
+            return true;
         }
 
-        private void SetGroomPose(float speed, float facing)
+        internal void RemoveGroom()
         {
-            if (!Mathf.Approximately(speed, _groomSpeed))
+            if (_groomTransform != null)
+            {
+                _groomTransform.gameObject.SetActive(false);
+                Object.Destroy(_groomTransform.gameObject);
+            }
+            _groomTransform = null;
+            _groomAnimator = null;
+            _hayCarry.enabled = false;
+            float offset = 0f;
+            _hayChore.Tick(FarmPasturePhase.Idle, 0f, true, 0f, _side, ref offset);
+            Frame(_hayStack, Hay[0]);
+        }
+
+        internal FarmPastureHayStep AdvanceHay(FarmPasturePhase phase, float idleRemaining, bool away,
+            float dt, ref float x)
+        {
+            bool wasShaken = _hayChore.StackShakeTimer > 0f;
+            float offset = x - _center;
+            var hay = _hayChore.Tick(phase, idleRemaining, away, dt, _side, ref offset);
+            x = _center + offset;
+            if (wasShaken != hay.StackShaken) Frame(_hayStack, Hay[hay.StackShaken ? 1 : 0]);
+            if (_hayPileAlpha != hay.PileAlpha)
+            {
+                _hayPile.enabled = hay.PileAlpha > 0f;
+                _hayPile.color = new Color(1f, 1f, 1f, hay.PileAlpha);
+                _hayPileAlpha = hay.PileAlpha;
+            }
+            return hay;
+        }
+
+        internal void DrawGroom(Vector3 position, float speed, bool facingRight, bool atWork, FarmPastureHayStep hay)
+        {
+            if (_groomAnimator == null) return;
+            position.z -= 0.015f;
+            ZhugeVisuals.SetPosition(_groomTransform, position);
+            float facing = facingRight ? 1f : -1f;
+            ZhugeVisuals.SetLocalScale(_groomTransform, new Vector3(facing, FarmPastureHayChore.GroomScaleY, 1f));
+            if (speed != _groomSpeed)
             {
                 _groomAnimator.SetFloat(Speed, speed);
                 _groomSpeed = speed;
             }
 
-            if (!Mathf.Approximately(facing, _groomFacing))
+            bool ready = atWork && hay.ReadyAttack;
+            if (_groomReady != ready)
             {
-                _groomFacing = facing;
-                _groomTransform.localScale = new Vector3(_groomFacing, FarmPastureHayChore.GroomScaleY, 1f);
+                _groomAnimator.SetBool(ReadyAttack, ready);
+                _groomReady = ready;
             }
-        }
+            if (!atWork || hay.ResetAttack) _groomAnimator.ResetTrigger(Attack);
+            if (atWork && hay.TriggerAttack) _groomAnimator.SetTrigger(Attack);
 
-        private void DrawHay(FarmPastureHayStep hay, bool wasCarrying, bool wasShaken, bool night)
-        {
-            if (wasShaken != hay.StackShaken) _hayStack.sprite = Hay[hay.StackShaken ? 1 : 0];
-            bool carrying = !night && hay.Carrying;
-            if (wasCarrying != carrying) _hayCarry.enabled = carrying;
-            if (carrying)
-            {
-                _hayCarryTransform.position = new Vector3(_center + _groomX + _groomFacing * FarmPastureHayChore.CarryHoldOffsetX,
-                    _ground + FarmPastureHayChore.CarryHoldHeight, _z - 0.018f);
-                _hayCarryTransform.localScale = new Vector3(_groomFacing, 1f, 1f);
-            }
-            if (_hayPileAlpha != hay.PileAlpha)
-            {
-                if ((_hayPileAlpha > 0f) != (hay.PileAlpha > 0f)) _hayPile.enabled = hay.PileAlpha > 0f;
-                _hayPile.color = new Color(1f, 1f, 1f, hay.PileAlpha);
-                _hayPileAlpha = hay.PileAlpha;
-            }
-        }
-
-        private void AdvanceGroomSwing(float dt)
-        {
-            if (_groomSwing == GroomSwing.Done) return;
-            _groomDelay -= dt;
-            if (_groomDelay > 0f) return;
-
-            // The native controller can only consume Attack after entering ReadyAttack.
-            switch (_groomSwing)
-            {
-                case GroomSwing.Waiting:
-                    _groomAnimator.SetBool(ReadyAttack, true);
-                    _groomDelay = 0.30f;
-                    _groomSwing = GroomSwing.Ready;
-                    break;
-                case GroomSwing.Ready:
-                    _groomAnimator.SetTrigger(Attack);
-                    _groomDelay = 0.12f;
-                    _groomSwing = GroomSwing.Triggered;
-                    break;
-                case GroomSwing.Triggered:
-                    _groomAnimator.SetBool(ReadyAttack, false);
-                    _groomSwing = GroomSwing.Done;
-                    break;
-            }
+            bool carrying = atWork && hay.Carrying;
+            if (_hayCarry.enabled != carrying) _hayCarry.enabled = carrying;
+            if (!carrying) return;
+            position.x += facing * FarmPastureHayChore.CarryHoldOffsetX;
+            position.y += FarmPastureHayChore.CarryHoldHeight;
+            position.z -= 0.003f;
+            ZhugeVisuals.SetPosition(_hayCarryTransform, position);
+            ZhugeVisuals.SetLocalScale(_hayCarryTransform, new Vector3(facing, 1f, 1f));
         }
 
         private void DrawAnimal(ref Animal animal, int index, bool night, bool gathering, float dt)
@@ -735,6 +657,8 @@ internal static class FarmPastureVisuals
         Pond.Clear();
         Sheep.Clear();
         Hay.Clear();
+        BucketTool.Clear();
+        PitchforkTool.Clear();
 #if ANDROID
         if (_groomMaterials != null)
             foreach (Material material in _groomMaterials) if (material != null) Object.Destroy(material);

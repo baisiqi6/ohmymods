@@ -153,6 +153,21 @@ internal static class Character_Demote_FarmSpecialist_Patch
     private static void Prefix(Character __instance) => FarmSpecialistCitizen.OnCharacterDemote(__instance);
 }
 
+[HarmonyPatch(typeof(Character), "HandleOnReceiveDamage", typeof(int), typeof(GameObject), typeof(DamageSource))]
+internal static class Character_HandleOnReceiveDamage_FarmSpecialist_Patch
+{
+    private static void Prefix(Character __instance, int __0, out FarmSpecialistCitizen.DamageShieldState __state)
+        => FarmSpecialistCitizen.OnCharacterPreReceiveDamage(__instance, __0, out __state);
+
+    [HarmonyFinalizer]
+    private static System.Exception Finalizer(Character __instance, FarmSpecialistCitizen.DamageShieldState __state,
+        System.Exception __exception)
+    {
+        FarmSpecialistCitizen.OnCharacterPostReceiveDamage(__instance, __state);
+        return __exception;
+    }
+}
+
 [HarmonyPatch(typeof(Farmer), "OnEnable")]
 internal static class Farmer_OnEnable_FarmSpecialist_Patch
 {

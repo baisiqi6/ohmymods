@@ -505,6 +505,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.Character_Promote_FarmSpecialist_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.Character_DropItem_FarmSpecialist_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.Character_Demote_FarmSpecialist_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.Character_HandleOnReceiveDamage_FarmSpecialist_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.Farmer_OnEnable_FarmSpecialist_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.Farmer_OnDisable_FarmSpecialist_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.Farmer_IsAvailable_FarmSpecialist_Patch", throwOnError: true), expectedTargets: 1),

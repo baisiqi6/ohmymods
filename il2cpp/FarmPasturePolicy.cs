@@ -14,6 +14,11 @@ internal enum FarmPastureCritter
 internal static class FarmPasturePolicy
 {
     internal const int Price = 12;
+    internal const int RebuyPrice = 4;
+    internal const float ActorMatchDistance = 0.05f;
+    internal const float ThreatRange = 6f;
+    internal const float InnerShelterOffset = 1.65f;
+    internal const float ShelterOffset = 2.05f;
     internal const float PlotWidth = 3.25f;
     internal const float Width = 2f * PlotWidth;
     internal const float FarmRadius = 2.2f;
@@ -57,8 +62,70 @@ internal static class FarmPasturePolicy
 
     internal static int FarmKeyMilli(float farmX) => (int)Math.Round(farmX * 100f);
 
-    internal static bool CanOfferSign(bool isWinter, bool canSpawnNewFarmland)
-        => !isWinter && !canSpawnNewFarmland;
+    internal static bool CanOfferSign(bool isWinter, bool canSpawnNewFarmland, bool hasMuNiu)
+        => !isWinter && !canSpawnNewFarmland && hasMuNiu;
+
+    internal static bool NeedsInitialTool(bool issued, bool rebound, bool hasCitizen)
+        => !issued && rebound && !hasCitizen;
+
+    internal static FarmSpecialistKind RebuyKind(bool issued, bool rebound, bool keeperMissing, bool groomMissing,
+        int missingKeepers, int keeperTools, int missingGrooms, int groomTools)
+    {
+        if (!issued || !rebound) return FarmSpecialistKind.None;
+        if (keeperMissing && missingKeepers > keeperTools) return FarmSpecialistKind.PastureKeeper;
+        if (groomMissing && missingGrooms > groomTools) return FarmSpecialistKind.PastureGroom;
+        return FarmSpecialistKind.None;
+    }
+
+    internal static bool CanWorkAtPasture(bool daytime, bool redMoon, float hour, float dayEnd, bool hasThreat)
+        => ZhugeTimeMath.IsSafeDaylightWindow(daytime, redMoon, hour, dayEnd) && !hasThreat;
+
+    internal static bool ThreatNearby(float actorX, FarmPastureSite site, IReadOnlyList<float> threats)
+    {
+        for (int i = 0; i < threats.Count; i++)
+        {
+            float threat = threats[i];
+            if (MathF.Abs(threat - actorX) <= ThreatRange
+                || (threat >= site.Min - ThreatRange && threat <= site.Max + ThreatRange)) return true;
+        }
+        return false;
+    }
+
+    internal static (FarmPasturePhase Phase, float IdleRemaining) GroomSchedule(FarmPastureCycle cycle, bool keeperWorking)
+        => !keeperWorking ? (FarmPasturePhase.Idle, FarmPastureCycle.Duration(FarmPasturePhase.Idle))
+            : (cycle.Phase, cycle.Phase == FarmPasturePhase.Idle
+                ? (1f - cycle.Progress) * FarmPastureCycle.Duration(FarmPasturePhase.Idle) : 0f);
+
+    internal static float KeeperWorkOffset(FarmPasturePhase phase, float progress) => phase switch
+    {
+        FarmPasturePhase.Idle => -2.15f,
+        FarmPasturePhase.Bucket => -2.15f + 1.83f * progress,
+        FarmPasturePhase.Scatter => -0.32f,
+        FarmPasturePhase.Scoop => -0.32f + 1.22f * Math.Min(1f, progress * 2f),
+        FarmPasturePhase.Carry => 0.9f - 2.45f * progress,
+        _ => -1.55f
+    };
+
+    internal static int KeeperWalkFrame(float elapsed) => AnimationFrame(elapsed, 8f, 8);
+
+    internal static int KeeperWorkFrame(FarmPasturePhase phase, float progress)
+    {
+        float p = float.IsFinite(progress) ? Math.Clamp(progress, 0f, 1f) : 0f;
+        int frame = Math.Min(7, (int)(p * 8f));
+        return phase switch
+        {
+            FarmPasturePhase.Idle => 0,
+            FarmPasturePhase.Bucket => 8 + frame,
+            FarmPasturePhase.Scatter => 16 + frame,
+            FarmPasturePhase.Scoop => 24 + frame,
+            FarmPasturePhase.Carry => 32 + frame / 2,
+            FarmPasturePhase.Throw => 36 + frame / 2,
+            _ => 39
+        };
+    }
+
+    internal static int AnimationFrame(float time, float rate, int frames)
+        => float.IsFinite(time) && time > 0f ? (int)(time % (frames / rate) * rate) % frames : 0;
 
     internal static FarmPastureSite Outside(float farmX, int side, float seedOffset, float outerDistance)
     {
@@ -141,8 +208,14 @@ internal sealed class FarmPasturePayment
         return true;
     }
 
-    internal bool CanSettle(long payer, bool completed, int floatingCoins)
-        => !Settled && payer != 0 && payer == Payer && completed && floatingCoins == FarmPasturePolicy.Price;
+    internal bool CanSettle(long payer, bool completed, int floatingCoins, int price = FarmPasturePolicy.Price)
+        => !Settled && payer != 0 && payer == Payer && completed && floatingCoins == price;
+
+    internal void Reset()
+    {
+        Settled = false;
+        Release();
+    }
 
     internal void Settle() => Settled = true;
     internal void Release() => Payer = 0;
@@ -155,6 +228,19 @@ internal sealed class FarmPastureRecord
     public int FarmKeyMilli { get; set; }
     public int Side { get; set; }
     public float NearEdge { get; set; }
+    public bool InitialToolsIssued { get; set; }
+    public float? KeeperActorX { get; set; }
+    public float? GroomActorX { get; set; }
+    public List<float> KeeperToolXs { get; set; }
+    public List<float> GroomToolXs { get; set; }
+
+    internal void SanitizeActorAndToolPositions()
+    {
+        if (KeeperActorX is float keeper && !float.IsFinite(keeper)) KeeperActorX = null;
+        if (GroomActorX is float groom && !float.IsFinite(groom)) GroomActorX = null;
+        KeeperToolXs?.RemoveAll(x => !float.IsFinite(x));
+        GroomToolXs?.RemoveAll(x => !float.IsFinite(x));
+    }
 
     internal FarmPastureSite Site => new FarmPastureSite(NearEdge, Side);
 }
@@ -213,11 +299,55 @@ internal sealed class FarmPastureDocument
             if (!Guid.TryParseExact(guid, "N", out _) || !guids.Add(guid)) throw new FormatException("Invalid pasture campaign GUID");
         var doc = new FarmPastureDocument { Campaigns = wire.Campaigns };
         foreach (FarmPastureRecord farm in wire.Farms)
+        {
             if (farm?.Campaign == null || (!guids.Contains(farm.Campaign) && !farm.Campaign.StartsWith("challenge:", StringComparison.Ordinal))
                 || farm.Land < 0 || (farm.Side != -1 && farm.Side != 1) || !float.IsFinite(farm.NearEdge)
                 || !doc.TryAdd(farm))
                 throw new FormatException("Invalid pasture site");
+            farm.SanitizeActorAndToolPositions();
+        }
         return doc;
+    }
+}
+
+internal struct PastureKeeperLeisureState
+{
+    private float _elapsed;
+
+    internal (float TargetX, float Speed, bool FacingRight, int Frame) Advance(float dt, float centerX)
+    {
+        if (float.IsFinite(dt) && dt > 0f) _elapsed = (_elapsed + dt % 20f) % 20f;
+        float homeX = centerX - FarmPasturePolicy.ShelterOffset;
+        float innerX = centerX - FarmPasturePolicy.InnerShelterOffset;
+        return _elapsed switch
+        {
+            < 5f => (homeX, 0f, true, 0),
+            < 8f => (homeX, 0f, false, 40 + FarmPasturePolicy.AnimationFrame(_elapsed, 2f, 4)),
+            < 10f => (innerX, 0.65f, true, FarmPasturePolicy.KeeperWalkFrame(_elapsed)),
+            < 12f => (innerX, 0f, true, 8 + FarmPasturePolicy.AnimationFrame(_elapsed, 4f, 8)),
+            < 14f => (homeX, 0.65f, false, FarmPasturePolicy.KeeperWalkFrame(_elapsed)),
+            _ => (homeX, 0f, true, 40 + FarmPasturePolicy.AnimationFrame(_elapsed, 2f, 4))
+        };
+    }
+}
+
+internal struct PastureGroomLeisureState
+{
+    private float _elapsed;
+
+    internal (float TargetX, float Speed, bool FacingRight) Advance(float dt, float centerX)
+    {
+        if (float.IsFinite(dt) && dt > 0f) _elapsed = (_elapsed + dt % 18f) % 18f;
+        float homeX = centerX + FarmPasturePolicy.ShelterOffset;
+        float innerX = centerX + FarmPasturePolicy.InnerShelterOffset;
+        return _elapsed switch
+        {
+            < 5f => (homeX, 0f, false),
+            < 7f => (innerX, 0.6f, false),
+            < 12f => (innerX, 0f, true),
+            < 14f => (homeX, 0.6f, true),
+            _ => (homeX, 0f, false)
+        };
     }
 }
 

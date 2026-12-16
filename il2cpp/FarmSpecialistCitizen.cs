@@ -92,7 +92,30 @@ internal static class FarmSpecialistCitizen
         }
     }
 
+    internal enum CoinShieldOutcome { Ignore = 0, AbsorbWithCoins = 1, DropRemainingCoinsAndDemote = 2 }
+
+    internal static CoinShieldOutcome EvaluateCoinShieldHit(int heldCoins, int damageMultiplier)
+    {
+        if (heldCoins <= 0 || damageMultiplier <= 0) return CoinShieldOutcome.Ignore;
+        return heldCoins >= damageMultiplier
+            ? CoinShieldOutcome.AbsorbWithCoins
+            : CoinShieldOutcome.DropRemainingCoinsAndDemote;
+    }
+
+    internal static bool UsesCoinShield(FarmSpecialistKind kind)
+        => kind == FarmSpecialistKind.PastureKeeper || kind == FarmSpecialistKind.PastureGroom;
+
 #if !ZHUGE_CORE_ONLY
+    internal struct DamageShieldState
+    {
+        internal bool Active;
+        internal bool DropCoinsBeforeDemote;
+        internal float CoinDropProbability;
+        internal int DemoteAtCoins;
+        internal DroppableTool DropItem;
+    }
+
+    private static readonly Dictionary<int, float> PopSpawnXs = new();
     private sealed class Tool
     {
         internal int Id;
@@ -271,7 +294,7 @@ internal static class FarmSpecialistCitizen
         => layer != null && tool != null && tool.isActiveAndEnabled && !tool.pickedUp && tool.transform.IsChildOf(layer);
 
     internal static bool BindCitizen(Farmer farmer, FarmSpecialistKind kind, Transform layer, SpriteRenderer reference,
-        int orderOffset = 2)
+        int orderOffset = 2, bool attachVisual = true)
     {
         if (farmer == null || layer == null || kind == FarmSpecialistKind.None) return false;
         int id = farmer.gameObject.GetInstanceID();
@@ -287,10 +310,14 @@ internal static class FarmSpecialistCitizen
         var body = farmer._rigidbody;
 #endif
         var renderer = FarmerRenderer(farmer);
-        var root = new GameObject("KEM_FarmSpecialist_" + kind);
-        root.transform.SetParent(layer, false);
-        var visual = root.AddComponent<SpriteRenderer>();
-        ZhugeVisuals.ApplyAppearance(visual, reference, orderOffset);
+        SpriteRenderer visual = null;
+        if (attachVisual)
+        {
+            var root = new GameObject("KEM_FarmSpecialist_" + kind);
+            root.transform.SetParent(layer, false);
+            visual = root.AddComponent<SpriteRenderer>();
+            ZhugeVisuals.ApplyAppearance(visual, reference, orderOffset);
+        }
         var citizen = new Citizen
         {
             Id = id, Native = farmer, Mover = mover, Body = body, Wallet = wallet,
@@ -367,48 +394,57 @@ internal static class FarmSpecialistCitizen
         => farmer != null && Tracking.TryGetCitizen(farmer.gameObject.GetInstanceID(), out var entry)
             && entry.Data.KnockbackRemaining > 0f;
 
-    internal static float UpdateCitizenPose(Farmer farmer, Sprite sprite, bool facingRight, float desiredX,
-        Vector3 layerGroundPos, float dt)
+    internal static bool SyncCitizenPosition(Farmer farmer, bool facingRight, float desiredX, float dt,
+        Vector3? scaleOverride = null)
     {
-        if (farmer == null) return desiredX;
-        if (!Tracking.TryGetCitizen(farmer.gameObject.GetInstanceID(), out var entry)) return farmer.transform.position.x;
+        if (farmer == null || !Tracking.TryGetCitizen(farmer.gameObject.GetInstanceID(), out var entry)) return false;
         var citizen = entry.Data;
         var transform = farmer.transform;
         var position = transform.position;
         var body = citizen.Body;
         var velocity = body != null ? body.velocity : Vector2.zero;
-        bool recovering = citizen.KnockbackRemaining > 0f;
-        if (recovering)
-            citizen.KnockbackRemaining -= dt;
-        else if (MathF.Abs(velocity.x) > 1.5f)
-            citizen.KnockbackRemaining = 0.25f;
+        bool recovering = IsKnockedBack(farmer);
+        if (recovering) citizen.KnockbackRemaining -= dt;
+        else if (MathF.Abs(velocity.x) > 1.5f) citizen.KnockbackRemaining = 0.25f;
+        if (citizen.KnockbackRemaining > 0f) return false;
 
-        if (citizen.KnockbackRemaining <= 0f)
+        if (recovering) desiredX = position.x;
+        if (citizen.Mover != null)
         {
-            if (recovering) desiredX = position.x;
-            if (citizen.Mover != null)
-            {
-                citizen.Mover.Stop();
-                citizen.Mover.facingMode = facingRight ? Mover.FacingMode.Right : Mover.FacingMode.Left;
-            }
-            position.x = desiredX;
-            if (body != null)
-            {
-                var bodyPosition = body.position;
-                bodyPosition.x = desiredX;
-                body.position = bodyPosition;
-                body.velocity = new Vector2(0f, velocity.y);
-            }
-            ZhugeVisuals.SetPosition(transform, position);
+            citizen.Mover.Stop();
+            citizen.Mover.facingMode = facingRight ? Mover.FacingMode.Right : Mover.FacingMode.Left;
         }
+        var nativeScale = transform.localScale;
+        var scale = scaleOverride ?? nativeScale;
+        scale.x = facingRight ? MathF.Abs(scale.x) : -MathF.Abs(scale.x);
+        if (scale != nativeScale) ZhugeVisuals.SetLocalScale(transform, scale);
+        position.x = desiredX;
+        if (body != null)
+        {
+            var bodyPosition = body.position;
+            bodyPosition.x = desiredX;
+            body.position = bodyPosition;
+            body.velocity = new Vector2(0f, velocity.y);
+        }
+        ZhugeVisuals.SetPosition(transform, position);
+        return !recovering;
+    }
 
+    internal static float UpdateCitizenPose(Farmer farmer, Sprite sprite, bool facingRight, float desiredX,
+        Vector3 layerGroundPos, float dt)
+    {
+        if (farmer == null) return desiredX;
+        if (!Tracking.TryGetCitizen(farmer.gameObject.GetInstanceID(), out var entry)) return farmer.transform.position.x;
+        SyncCitizenPosition(farmer, facingRight, desiredX, dt);
+        float x = farmer.transform.position.x;
+        var citizen = entry.Data;
         var visual = citizen.Visual;
-        if (visual == null) return position.x;
+        if (visual == null) return x;
         if (visual.sprite != sprite) visual.sprite = sprite;
         ZhugeVisuals.SetFlipX(visual, !facingRight);
-        layerGroundPos.x = position.x;
+        layerGroundPos.x = x;
         ZhugeVisuals.SetPosition(visual.transform, layerGroundPos);
-        return position.x;
+        return x;
     }
 
     internal static bool HasCitizens => Tracking.Citizens.Count != 0;
@@ -468,15 +504,75 @@ internal static class FarmSpecialistCitizen
     // Demote cleanup runs after DropItem so the native drop can inherit the kind.
     internal static void OnCharacterDemote(Character character)
     {
-        if (character != null) OnFarmerDisabled(character.GetComponent<Farmer>());
+        if (character != null) ReleaseCitizen(character.GetComponent<Farmer>(), true, resumeBehaviour: false);
     }
 
-    internal static void OnFarmerDisabled(Farmer farmer) => ReleaseCitizen(farmer, true, resumeBehaviour: false);
+    internal static void OnCharacterPreReceiveDamage(Character character, int damageMultiplier, out DamageShieldState state)
+    {
+        state = default;
+        if (!HasCitizens || character == null) return;
+        var farmer = character.GetComponent<Farmer>();
+        if (!TryGetKind(farmer, out var kind) || !UsesCoinShield(kind)) return;
+        var wallet = character.wallet;
+        int heldCoins = wallet != null ? wallet.Coins : 0;
+        var outcome = EvaluateCoinShieldHit(heldCoins, damageMultiplier);
+        if (outcome == CoinShieldOutcome.Ignore) return;
+
+        state = new DamageShieldState
+        {
+            Active = true,
+            DropCoinsBeforeDemote = character.dropCoinsBeforeDemote,
+            CoinDropProbability = character.coinDropProbability,
+            DemoteAtCoins = character.demoteAtCoins,
+            DropItem = character.dropItem,
+        };
+        character.dropCoinsBeforeDemote = true;
+        character.coinDropProbability = 1f;
+        if (outcome == CoinShieldOutcome.AbsorbWithCoins)
+        {
+            character.demoteAtCoins = -1;
+            character.dropItem = null;
+        }
+        else
+        {
+            character.demoteAtCoins = 0;
+        }
+    }
+
+    internal static void OnCharacterPostReceiveDamage(Character character, DamageShieldState state)
+    {
+        if (!state.Active || character == null) return;
+        character.dropCoinsBeforeDemote = state.DropCoinsBeforeDemote;
+        character.coinDropProbability = state.CoinDropProbability;
+        character.demoteAtCoins = state.DemoteAtCoins;
+        character.dropItem = state.DropItem;
+    }
+
+    internal static void OnFarmerDisabled(Farmer farmer)
+    {
+        if (farmer != null) PopSpawnXs.Remove(farmer.gameObject.GetInstanceID());
+        ReleaseCitizen(farmer, true, resumeBehaviour: false);
+    }
 
     internal static void OnFarmerEnabled(Farmer farmer)
     {
-        if (IsSpecialist(farmer)) OnFarmerDisabled(farmer);
+        if (farmer == null) return;
+        if (IslandSaveData.poppingObjectsToScene)
+        {
+            float x = farmer.transform.position.x;
+            if (float.IsFinite(x)) PopSpawnXs[farmer.gameObject.GetInstanceID()] = x;
+        }
+        if (IsSpecialist(farmer)) ReleaseCitizen(farmer, true, resumeBehaviour: false);
     }
+
+    internal static bool TryGetPopSpawnX(Farmer farmer, out float x)
+    {
+        if (farmer != null && PopSpawnXs.TryGetValue(farmer.gameObject.GetInstanceID(), out x)) return true;
+        x = 0f;
+        return false;
+    }
+
+    internal static void ClearPopSpawnXs() => PopSpawnXs.Clear();
 
     internal static void OnDroppableDisabled(Droppable droppable)
     {
@@ -538,7 +634,8 @@ internal static class FarmSpecialistCitizen
         tempRemoved.Clear();
     }
 
-    internal static void Clear(bool restoreNative, FarmSpecialistKind? kind = null, bool resumeBehaviour = true)
+    internal static void Clear(bool restoreNative, FarmSpecialistKind? kind = null, bool resumeBehaviour = true,
+        bool clearPopSpawnXs = false)
     {
         var tools = new List<Tool>();
         foreach (var entry in Tracking.Tools)
@@ -558,6 +655,7 @@ internal static class FarmSpecialistCitizen
         }
         if (kind.HasValue) ToolSprites.Remove(kind.Value);
         else ToolSprites.Clear();
+        if (clearPopSpawnXs || !kind.HasValue) PopSpawnXs.Clear();
     }
 #endif
 }
