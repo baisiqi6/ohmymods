@@ -33,6 +33,12 @@ internal static class ZhugeAtlasContract
     internal const int PavilionCellHeight = 96;
     internal const float PavilionPivotX = 0.5f;
     internal const float PavilionPivotY = 0f;
+    internal const float PavilionRearLocalZ = 0f;
+    internal const float PavilionDecorLocalZ = -0.001f;
+    internal const float PavilionLeftLocalZ = -0.002f;
+    internal const float PavilionRightLocalZ = -0.0025f;
+    internal const float PavilionKongmingLocalZ = -0.003f;
+    internal const float PavilionFrontLocalZ = -0.004f;
     internal const float PavilionBuildingHalfWidth = 2.84375f;
     internal const float PavilionExclusionHalfWidth = 3.25f;
     internal const float PavilionLeftSlotOffsetX = -1.375f;
