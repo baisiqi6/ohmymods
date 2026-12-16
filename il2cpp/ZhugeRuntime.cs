@@ -48,6 +48,7 @@ internal static class ZhugeRuntime
     private static Kingdom _kingdom;
     private static Transform _layer;
     private static SpriteRenderer _reference, _kongming;
+    private static SpriteRenderer _pavilionReference, _kongmingReference;
     private static ZhugeCampaignRecord _record;
     internal static int MapVisitCount => _record?.Visits ?? 0;
     private static ZhugeKongmingActorState _actor;
@@ -265,9 +266,15 @@ internal static class ZhugeRuntime
         if (!townLeft.HasValue || !townRight.HasValue) return;
         if (_pavilionX.HasValue && !ZhugeCottagePlacementPlanner.PavilionInsideTown(townLeft, townRight, _pavilionX.Value))
             _pavilionX = null;
+        if (Time.unscaledTime < _nextPavilionSiteCheck) return;
+        var shopRef = ZhugeVisuals.FindShopReferenceRenderer(_layer);
+        if (shopRef == null)
+        {
+            _nextPavilionSiteCheck = Time.unscaledTime + 0.5f;
+            return;
+        }
         if (!_pavilionX.HasValue)
         {
-            if (Time.unscaledTime < _nextPavilionSiteCheck) return;
             var ranges = CollectPlacementRanges(payables);
             var shops = new List<float>();
             foreach (var node in _layer.GetComponentsInChildren<Transform>(false))
@@ -306,16 +313,18 @@ internal static class ZhugeRuntime
 
         try
         {
+            _pavilionReference = shopRef;
+            if (_reference == null) _reference = shopRef;
             _pavilion = new GameObject("KEM_ZhugePavilion");
             _pavilion.SetActive(false);
             var root = _pavilion.transform;
             root.SetParent(_layer, false);
-            ZhugeVisuals.SetPosition(root, new Vector3(_pavilionX.Value, snap.GroundTopY, snap.LayerZ));
-            CreatePavilionLayer(root, "Rear", 0, ZhugePavilionFrames.RearCell);
-            _decor = CreatePavilionLayer(root, "Decor", 1, 2);
-            _leftVisual = CreatePavilionLayer(root, "LeftVisual", 2, 4);
-            _rightVisual = CreatePavilionLayer(root, "RightVisual", 3, 8);
-            CreatePavilionLayer(root, "Front", 5, ZhugePavilionFrames.FrontCell);
+            ZhugeVisuals.SetPosition(root, new Vector3(_pavilionX.Value, snap.GroundTopY, shopRef.transform.position.z));
+            CreatePavilionLayer(root, "Rear", shopRef, ZhugeAtlasContract.PavilionRearLocalZ, ZhugePavilionFrames.RearCell);
+            _decor = CreatePavilionLayer(root, "Decor", shopRef, ZhugeAtlasContract.PavilionDecorLocalZ, 2);
+            _leftVisual = CreatePavilionLayer(root, "LeftVisual", shopRef, ZhugeAtlasContract.PavilionLeftLocalZ, 4);
+            _rightVisual = CreatePavilionLayer(root, "RightVisual", shopRef, ZhugeAtlasContract.PavilionRightLocalZ, 8);
+            CreatePavilionLayer(root, "Front", shopRef, ZhugeAtlasContract.PavilionFrontLocalZ, ZhugePavilionFrames.FrontCell);
 
             _left = new Site { Kind = SiteKind.Prayer };
             _right = new Site { Kind = SiteKind.Workshop };
@@ -407,12 +416,14 @@ internal static class ZhugeRuntime
         }
     }
 
-    private static SpriteRenderer CreatePavilionLayer(Transform parent, string name, int order, int frame)
+    private static SpriteRenderer CreatePavilionLayer(Transform parent, string name, SpriteRenderer reference, float localZ, int frame)
     {
         var node = new GameObject(name);
         node.transform.SetParent(parent, false);
+        node.transform.localPosition = new Vector3(0f, 0f, localZ);
         var renderer = node.AddComponent<SpriteRenderer>();
-        ZhugeVisuals.ApplyAppearance(renderer, _reference, order);
+        ZhugeVisuals.ApplyAppearance(renderer, reference, 0);
+        renderer.sortingOrder = 0;
         renderer.sprite = ZhugeVisuals.Pavilion(frame);
         return renderer;
     }
@@ -554,9 +565,10 @@ internal static class ZhugeRuntime
     {
         int frame = _record.CottageLand == _land && _record.CottageX.HasValue
             ? ZhugeCottageAnimation.ExitDoorFrame(_doorElapsed) : -1;
+        bool atPavilion = frame < 0;
         float x;
         bool facingRight;
-        if (frame >= 0)
+        if (!atPavilion)
         {
             x = _record.CottageX.Value + ZhugeAtlasContract.CottageDoorOffsetX;
             facingRight = true;
@@ -574,15 +586,27 @@ internal static class ZhugeRuntime
             _actor.Tick(snap.DeltaTime, ZhugeEastWindRuntime.EastWindActive, hasLiuma ? liumaX : null, -1f);
             (x, frame, facingRight) = (_actor.X, _actor.Frame, _actor.FacingRight);
         }
+        var reference = atPavilion && _pavilionReference != null ? _pavilionReference : _reference;
         if (_kongming == null)
         {
             var root = new GameObject("KEM_ZhugeKongming");
             root.transform.SetParent(_layer, false);
             _kongming = root.AddComponent<SpriteRenderer>();
-            ZhugeVisuals.ApplyAppearance(_kongming, _reference, 4);
+            ZhugeVisuals.ApplyAppearance(_kongming, reference, 0);
+            _kongming.sortingOrder = 0;
+            _kongmingReference = reference;
             _actorFrame = -1;
         }
-        ZhugeVisuals.SetPosition(_kongming.transform, new Vector3(x, snap.GroundTopY, snap.LayerZ));
+        else if (!ReferenceEquals(_kongmingReference, reference))
+        {
+            ZhugeVisuals.ApplyAppearance(_kongming, reference, 0);
+            _kongming.sortingOrder = 0;
+            _kongmingReference = reference;
+        }
+        float baseZ = atPavilion ? _pavilion.transform.position.z
+            : _cottage?.Root != null ? _cottage.Root.transform.position.z : snap.LayerZ;
+        float z = baseZ + ZhugeAtlasContract.PavilionKongmingLocalZ;
+        ZhugeVisuals.SetPosition(_kongming.transform, new Vector3(x, snap.GroundTopY, z));
         if (_actorFrame != frame)
         {
             _kongming.sprite = ZhugeVisuals.Kongming(frame);
@@ -711,7 +735,7 @@ internal static class ZhugeRuntime
                     else
                     {
                         accepted = ZhugeMuNiuRuntime.TrySpawnToolAtPavilion(_layer, site.Root, _pavilionX.Value,
-                            snap.GroundTopY, snap.LayerZ);
+                            snap.GroundTopY, _pavilion != null ? _pavilion.transform.position.z : snap.LayerZ);
                         if (accepted) UpdateWorkshopPayment();
                     }
                 }
@@ -835,7 +859,7 @@ internal static class ZhugeRuntime
         finally
         {
             _cottage = null;
-            _kongming = _reference = null;
+            _kongming = _reference = _pavilionReference = _kongmingReference = null;
             _game = null;
             _kingdom = null;
             _layer = null;
@@ -864,6 +888,7 @@ internal static class ZhugeRuntime
             Object.Destroy(_pavilion);
         });
         _pavilion = null;
+        _pavilionReference = null;
         _decor = _leftVisual = _rightVisual = null;
     }
 

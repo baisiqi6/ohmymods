@@ -261,6 +261,13 @@ static void PavilionRetention()
 
 static void PavilionFrames()
 {
+    Check(ZhugeAtlasContract.PavilionRearLocalZ == 0f
+        && ZhugeAtlasContract.PavilionRearLocalZ > ZhugeAtlasContract.PavilionDecorLocalZ
+        && ZhugeAtlasContract.PavilionDecorLocalZ > ZhugeAtlasContract.PavilionLeftLocalZ
+        && ZhugeAtlasContract.PavilionLeftLocalZ > ZhugeAtlasContract.PavilionRightLocalZ
+        && ZhugeAtlasContract.PavilionRightLocalZ > ZhugeAtlasContract.PavilionKongmingLocalZ
+        && ZhugeAtlasContract.PavilionKongmingLocalZ > ZhugeAtlasContract.PavilionFrontLocalZ
+        && ZhugeAtlasContract.PavilionFrontLocalZ > -0.02f, "Pavilion local Z layers are out of order or range");
     Check(ZhugePavilionFrames.RearCell == 0 && ZhugePavilionFrames.FrontCell == 1, "rear/front layers swapped");
     Check(ZhugePavilionFrames.DecorCell(0) == 2 && ZhugePavilionFrames.DecorCell(1.4f) == 3
         && ZhugePavilionFrames.DecorCell(2.8f) == 2, "decor cadence is wrong");

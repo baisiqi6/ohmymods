@@ -2,6 +2,9 @@
 using System;
 using UnityEngine;
 using Object = UnityEngine.Object;
+#if ANDROID
+using Il2Cpp;
+#endif
 
 namespace KingdomEnhancedMod;
 
@@ -216,6 +219,43 @@ internal static class ZhugeVisuals
         EastWindFxAtlas.Release();
     }
 
+    internal static SpriteRenderer FindShopReferenceRenderer(Transform layer)
+    {
+        var all = Managers.Inst?.payables?.AllPayables;
+        if (layer == null || all == null) return null;
+
+        SpriteRenderer powDiffuse = null, standardShopRoot = null, firstVisible = null;
+        int limit = Math.Min(all.Length, 4096);
+        for (int i = 0; i < limit; i++)
+        {
+            Payable p = all[i];
+            if (p == null || !p.isActiveAndEnabled || !p.transform.IsChildOf(layer)) continue;
+#if MONO
+            if (!(p is PayableShop)) continue;
+#else
+            if (p.TryCast<PayableShop>() == null) continue;
+#endif
+            var root = p.GetComponent<SpriteRenderer>();
+            bool rootVisible = IsVisible(root);
+            bool rootHasPowDiffuse = rootVisible && HasPowDiffuse(root);
+            var tag = p.GetComponent<ShopTag>();
+            if (rootVisible && tag != null && tag.type is (PayableShop.ShopType.Bow
+                or PayableShop.ShopType.Hammer or PayableShop.ShopType.Scythe))
+            {
+                if (rootHasPowDiffuse && root.sortingOrder == 0 && Math.Abs(root.sprite.pivot.y) <= 0.001f) return root;
+                if (standardShopRoot == null) standardShopRoot = root;
+            }
+
+            if (powDiffuse == null)
+                powDiffuse = rootHasPowDiffuse ? root : FirstVisibleRenderer(p, requirePowDiffuse: true);
+            if (powDiffuse == null && standardShopRoot == null && firstVisible == null)
+                firstVisible = rootVisible ? root : FirstVisibleRenderer(p);
+        }
+
+        if (powDiffuse != null) return powDiffuse;
+        return standardShopRoot != null ? standardShopRoot : firstVisible;
+    }
+
     internal static SpriteRenderer FindReferenceRenderer(Transform layer, Component preferred = null)
     {
         if (preferred != null)
@@ -223,30 +263,51 @@ internal static class ZhugeVisuals
             var found = FirstVisibleRenderer(preferred);
             if (found != null) return found;
         }
-        var payables = Managers.Inst != null ? Managers.Inst.payables : null;
-        var all = payables != null ? payables.AllPayables : null;
+        var shop = FindShopReferenceRenderer(layer);
+        if (shop != null) return shop;
+
+        var all = Managers.Inst?.payables?.AllPayables;
         if (all == null) return null;
+        SpriteRenderer powDiffuse = null, firstVisible = null;
         for (int i = 0; i < all.Length; i++)
         {
             Payable p = all[i];
             if (p == null || !p.isActiveAndEnabled) continue;
             if (layer != null && !p.transform.IsChildOf(layer)) continue;
-            var found = FirstVisibleRenderer(p);
-            if (found != null) return found;
+            var renderers = p.GetComponentsInChildren<SpriteRenderer>(false);
+            for (int j = 0; renderers != null && j < renderers.Length; j++)
+            {
+                var r = renderers[j];
+                if (!IsVisible(r)) continue;
+                if (firstVisible == null) firstVisible = r;
+                if (!HasPowDiffuse(r)) continue;
+                if (r.sortingOrder == 0) return r;
+                if (powDiffuse == null) powDiffuse = r;
+            }
         }
-        return null;
+        return powDiffuse != null ? powDiffuse : firstVisible;
     }
 
-    private static SpriteRenderer FirstVisibleRenderer(Component root)
+    private static SpriteRenderer FirstVisibleRenderer(Component root, bool requirePowDiffuse = false)
     {
         if (root == null) return null;
         var renderers = root.GetComponentsInChildren<SpriteRenderer>(false);
         for (int i = 0; renderers != null && i < renderers.Length; i++)
         {
             SpriteRenderer r = renderers[i];
-            if (r != null && r.enabled && r.sprite != null && r.color.a > 0f) return r;
+            if (IsVisible(r) && (!requirePowDiffuse || HasPowDiffuse(r))) return r;
         }
         return null;
+    }
+
+    private static bool IsVisible(SpriteRenderer renderer)
+        => renderer != null && renderer.enabled && renderer.sprite != null && renderer.color.a > 0f;
+
+    private static bool HasPowDiffuse(SpriteRenderer renderer)
+    {
+        var material = renderer.sharedMaterial;
+        string name = material != null ? material.name : null;
+        return name != null && name.StartsWith("Pow-Diffuse", StringComparison.Ordinal);
     }
 
     internal static void ApplyAppearance(SpriteRenderer renderer, SpriteRenderer reference, int orderOffset)
