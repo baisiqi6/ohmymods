@@ -1,0 +1,39 @@
+Kingdom Enhanced Mod 11.11.0 — Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono 双端正式版
+
+本批基于 v11.10.0（54f5ca17）之后合入的全部 3 笔提交（至 3e40cc74），同步发布 Windows 2.5.1–2.5.3 x64（IL2CPP）与 Mac 2.4.7 Mono（Universal 2 / ARM64）双端正式包（完全兼容旧存档，无重开档要求）。按 VERSIONING.md 整批最高变更类型递增一次 MINOR 并使 PATCH 归零：v11.10.0 → v11.11.0。
+两份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含任何游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。本批不额外发布 Android 包，Android 2.4.5 纯 Mod 公开包保持 v11.10.0；Mac 2.4.0 IL2CPP 仍使用 v11.0.0，Windows 2.4.3 仍使用 v11.1.0，Windows 2.4.0 保留历史 v10.8.35。
+
+一、核心新玩法与机制升级
+1. 诸葛亮「七星石台·重檐观星阁」原创双槽商店 + 平民拾取转职木牛（#658 / PR #666）：
+   - 三顾茅庐请出诸葛亮后，在城内/空地立起 12 格分层动效的「七星石台·重檐观星阁」双槽商店：
+     · 左槽（祈风坛）：投入 10 金币祈风借东风（血月仍自动点亮北斗七星）；
+     · 右槽（机关坊）：每岛独立解锁，首开 10 金币解锁流马小火车与机关坊，解锁后可按 8 金币/台购入木牛（已接入 F5「便捷 → 长按连续购买」，并按本岛可用 1/2 级农舍数做满编保护）；
+   - 引入共用真市民底座 FarmSpecialistCitizen（走原生 ToolScythe → Farmer 转职通道）：购买的木牛掉落为地面工具，由无业村民（Peasant）拾取转职为御牛农夫，并按所属农舍精确 +1 扩格耕地；
+   - 冬天、夜晚或遇威胁时，御牛农夫停耕撤回庇护点休闲（墙内 2 级农舍回所属农舍中心停牛散步观望；1 级农舍或墙外农舍回营火中心）。
+2. 桑基鱼塘强前置已有木牛的 2 级农场 + 饲养员/马夫真市民化与 4 金币复购（#659 / PR #667）：
+   - 新建农牧渔饲养场与水上围网鱼塘扩建木牌，须同时满足「非冬季 + 原版农田已铺满 + 该 2 级农舍已有木牛」；左右空位自由择优不绑同侧，旧档已建鱼塘平滑保留不受影响；
+   - 饲养员与马夫正式升级为共用 FarmSpecialistCitizen 真市民：
+     · 12 金币首建（以及旧档首次载入已有鱼塘）免费产出 1 桶 + 1 叉，由无业村民（Peasant）拾取转职上岗；
+     · 人员丢失后可在鱼塘木桩按 4 金币复购补出对应缺失工具；
+     · 具备原生 Wallet 吸币与受击掉币护盾（持币足够抵挡则扣币护体，否则掉落余币降职）；
+     · 冬日白天照常运作，夜晚与怪潮步行撤回所属墙内 2 级农舍中心（墙外则回营火中心）错开走廊散步观望休闲。
+3. 新档默认箭塔基底密度回调 2× → 1×（#664 / PR #665）：
+   - 将新档默认箭塔基底密度（TowerSpotMultiplier）从 2× 调回 1×，与墙基默认密度对齐，减少新档前期箭塔基座挤占城内商店与农田空位的情况；既有旧档配置与 F5「世界」页 1–4 滑块保持不变。
+
+二、双端安装与升级说明（操作前务必先备份存档与 Mod 配置）
+
+【A. Windows 2.5.1 – 2.5.3 x64（KingdomEnhancedMod_v11.11.0_Windows251-253_x64.zip）】
+1. 完全退出游戏，先备份实际生效存档（默认 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\ 或独立副本 UserSaves\）及游戏目录下 BepInEx\config\。
+2. 已在 2.5.1–2.5.3 使用 v11.2.0–v11.10.0 者直接解压覆盖游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，既有 81 项按世界配置、80 项缩放与存档全部保留；若游戏刚通过 Steam 升至 2.5.3，请先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 再覆盖；从 2.4.x 升级者先清空旧加载器与旧 BepInEx.cfg。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.11.0 build=11.11.0（启用物理多线程时输出 [Physics2D] applied P1_FULL）。
+
+【B. Mac 2.4.7 Mono（KingdomEnhancedMod_v11.11.0_Mac247_Mono.zip）】
+1. 仅适用于 Mac 2.4.7 Mono（libmonobdwgc-2.0.dylib 存在且不含 GameAssembly.dylib）。备份原生 macOS 存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录后迁回个人配置（勿覆盖新版 BepInEx.cfg；若覆盖旧 v11.8.0 目录务必先删除遗留的 5 个冲突 BCL shim DLL）。
+2. 浏览器下载后如遇 Gatekeeper 拦截，确认来源为官方 GitHub Release 后仅对 3 个入口文件非递归解除隔离（绝不触及 .app）：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后双击或运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.11.0.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.11.0 build=11.11.0 loading...。
+
+三、验证与已知边界
+- 本批完成全 7 路 Release 构建（mac247-mono / mac240 / win243 / win248 / win251 / android-2.4.0 / android-2.4.5 全 0W/0E）、全量核心回归（含 farm-pasture-fishpond、farm-specialist、zhuge-liuma-muniu、zhuge-kongming-eastwind、world-config-profiles、hold-purchase、MonoCompatTests 17/17 与 Android AdapterTests 2.4.5 / 2.4.0 --strict 零回归）及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 合入 release/v9.5.13 后，基于最终合入 SHA 干净重建两份公开纯 Mod ZIP，逐包核验 DLL 元数据精确匹配 11.11.0+<最终合入SHA>、Mac 严格 4 DLL / 0 冲突 shim、程序化零游戏文件泄漏扫描 0 命中，并完成 Mac 独立临时目录洁净解包 --check-only 与 ARM64 沙盒实机冷启动冒烟（diff -qr 无损还原沙盒），完整实证与哈希挂追踪 Issue #668。
+- 持续观察边界：Steam 联机双人模式、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 interop，以及观星阁双槽、平民拾取转职木牛、鱼塘木牛前置与真市民吸币/护盾/复购在全世界多岛跨季长局中的实玩表现。
