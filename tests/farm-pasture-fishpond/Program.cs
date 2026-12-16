@@ -5,13 +5,14 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using KingdomEnhancedMod;
 using static KingdomEnhancedMod.FarmPastureCritter;
+using static KingdomEnhancedMod.FarmSpecialistKind;
 
 (string Name, Action Run)[] tests =
 {
     ("two-plot placement and outer farmland avoidance", Placement),
     ("saved pasture blocks native and #603 farmland expansion", PlotOverlap),
     ("intact wall clearance and deterministic side selection", Walls),
-    ("pasture signs require a non-winter farm with full native fields and a clear site", SignOffering),
+    ("pasture signs require a non-winter Mu Niu farm with full fields and a clear site", SignOffering),
     ("winter retirement preserves refund ownership for an unfinished sign payment", WinterSignPayment),
     ("saved pasture placement and active cycle survive winter transitions", SavedPastureInWinter),
     ("12-coin settlement and native refund ownership", Payment),
@@ -25,7 +26,12 @@ using static KingdomEnhancedMod.FarmPastureCritter;
     ("white and warm-oat sheep select idle, walking, gathering and sleep frames", SheepFrames),
     ("groom Pow-Recolor matches the four native outfit and warm skin variants", GroomPowRecolorColors),
     ("hay choreography, cooldown, pile fade and night reset", HayChoreCycleAndNightReset),
-    ("caretaker and hay atlas PNG headers", () => PastureAtlasHeaders())
+    ("legacy pasture at a farm without Mu Niu issues initial tools only after rebind", InitialTools),
+    ("4-coin replacement prioritizes keeper, hides covered jobs and rearms after purchase", Rebuy),
+    ("winter daylight pays gold and each specialist retreats independently", SpecialistWork),
+    ("shelter leisure uses distinct bounded positions and valid caretaker frames", Leisure),
+    ("optional citizen and tool positions round trip and discard non-finite coordinates", CitizenSnapshot),
+    ("caretaker, hay, bucket and pitchfork PNG headers", () => PastureAtlasHeaders())
 };
 int failed = 0;
 foreach (var test in tests)
@@ -160,7 +166,8 @@ static void PastureAtlasHeaders([CallerFilePath] string sourcePath = "")
     ReadOnlySpan<byte> signature = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };
     foreach (var (file, width, height) in new[]
     {
-        ("FarmPastureCaretakerAtlas.png", 400, 300), ("FarmPastureHayAtlas.png", 128, 32)
+        ("FarmPastureCaretakerAtlas.png", 400, 300), ("FarmPastureHayAtlas.png", 128, 32),
+        ("FarmPastureBucketTool.png", 24, 24), ("FarmPasturePitchforkTool.png", 24, 32)
     })
     {
         Span<byte> header = new byte[24];
@@ -270,16 +277,19 @@ static void Walls()
 
 static void SignOffering()
 {
-    Check(!FarmPasturePolicy.CanOfferSign(isWinter: true, canSpawnNewFarmland: false), "winter admitted a sign at a full farm");
-    Check(!FarmPasturePolicy.CanOfferSign(isWinter: true, canSpawnNewFarmland: true), "winter admitted a sign at an expanding farm");
-    Check(!FarmPasturePolicy.CanOfferSign(isWinter: false, canSpawnNewFarmland: true), "native fields still have room to grow");
+    Check(!FarmPasturePolicy.CanOfferSign(isWinter: true, canSpawnNewFarmland: false, hasMuNiu: true), "winter admitted a sign at a full farm");
+    Check(!FarmPasturePolicy.CanOfferSign(isWinter: true, canSpawnNewFarmland: true, hasMuNiu: true), "winter admitted a sign at an expanding farm");
+    Check(!FarmPasturePolicy.CanOfferSign(isWinter: false, canSpawnNewFarmland: true, hasMuNiu: true), "native fields still have room to grow");
+
+    Check(!FarmPasturePolicy.CanOfferSign(isWinter: false, canSpawnNewFarmland: false, hasMuNiu: false),
+        "a full farm without Mu Niu admitted a sign");
 
     const float farmX = 20f;
     const float outerPlotOffset = 8f;
     const float plotWidth = FarmPasturePolicy.PlotWidth;
     var site = FarmPasturePolicy.Outside(farmX, 1, 4f, outerPlotOffset + plotWidth / 2f);
     Near(2f * plotWidth, site.Max - site.Min);
-    Check(FarmPasturePolicy.CanOfferSign(isWinter: false, canSpawnNewFarmland: false)
+    Check(FarmPasturePolicy.CanOfferSign(isWinter: false, canSpawnNewFarmland: false, hasMuNiu: true)
         && FarmPasturePolicy.FitsWall(site, intact: true, wallX: 40f)
         && !FarmPasturePolicy.OverlapsPlot(site, farmX + outerPlotOffset, plotWidth),
         "full farm with two clear plots outside its native fields should admit a sign");
@@ -289,12 +299,12 @@ static void WinterSignPayment()
 {
     const long payer = 71;
     var payment = new FarmPasturePayment();
-    Check(FarmPasturePolicy.CanOfferSign(isWinter: false, canSpawnNewFarmland: false) && payment.TryArm(payer),
+    Check(FarmPasturePolicy.CanOfferSign(isWinter: false, canSpawnNewFarmland: false, hasMuNiu: true) && payment.TryArm(payer),
         "valid sign could not start payment before winter");
     Check(!payment.CanSettle(payer, completed: false, floatingCoins: FarmPasturePolicy.Price - 1),
         "partial payment could settle");
 
-    Check(!FarmPasturePolicy.CanOfferSign(isWinter: true, canSpawnNewFarmland: false), "unbuilt sign remained eligible at winter onset");
+    Check(!FarmPasturePolicy.CanOfferSign(isWinter: true, canSpawnNewFarmland: false, hasMuNiu: true), "unbuilt sign remained eligible at winter onset");
     Check(FarmPasturePolicy.OwnsUnsettledPayment(payment.Settled, selected: true, completing: false, hasCompleting: false),
         "retiring the selected sign lost ownership of its floating coins");
     Check(!FarmPasturePolicy.OwnsUnsettledPayment(payment.Settled, selected: true, completing: false, hasCompleting: true),
@@ -317,16 +327,191 @@ static void SavedPastureInWinter()
     cycle.Tick(idleDuration * (1f - cycle.Progress) + 0.5f, day: true);
     Check(cycle.Phase == FarmPasturePhase.Bucket, "pasture cycle did not start before winter");
 
-    Check(!FarmPasturePolicy.CanOfferSign(isWinter: true, canSpawnNewFarmland: true), "winter admitted a new sign");
+    Check(!FarmPasturePolicy.CanOfferSign(isWinter: true, canSpawnNewFarmland: true, hasMuNiu: true), "winter admitted a new sign");
     var loaded = FarmPastureDocument.Decode(saved).Find(campaign, land, farmKey);
     Check(loaded != null && loaded.Site.SamePlacement(built.Site), "saved pasture could not be loaded in winter");
     cycle.Tick(FarmPastureCycle.Duration(FarmPasturePhase.Bucket), day: true);
     Check(cycle.Phase == FarmPasturePhase.Scatter && !cycle.Resting, "built pasture cycle stopped in winter");
 
-    Check(!FarmPasturePolicy.CanOfferSign(isWinter: false, canSpawnNewFarmland: true), "spring regrowth admitted a new sign");
+    Check(!FarmPasturePolicy.CanOfferSign(isWinter: false, canSpawnNewFarmland: true, hasMuNiu: true), "spring regrowth admitted a new sign");
     cycle.Tick(FarmPastureCycle.Duration(FarmPasturePhase.Scatter), day: true);
     Check(cycle.Phase == FarmPasturePhase.Scoop && !cycle.Resting, "built pasture cycle restarted during spring regrowth");
     Check(document.Encode() == saved, "saved pasture record changed across seasons");
+}
+
+static void InitialTools()
+{
+    const string oldJson = """
+        {"Campaigns":[],"Farms":[{"Campaign":"challenge:3","Land":1,"FarmKeyMilli":0,"Side":-1,"NearEdge":-14}]}
+        """;
+    var document = FarmPastureDocument.Decode(oldJson);
+    var farm = document.Find("challenge:3", 1, 0);
+    Check(!FarmPasturePolicy.CanOfferSign(false, false, false) && farm.Site.Side == -1,
+        "an existing pasture should load even with no Mu Niu");
+    Check(!FarmPasturePolicy.NeedsInitialTool(farm.InitialToolsIssued, rebound: false, hasCitizen: false),
+        "issued a legacy tool before actor restore");
+    Check(FarmPasturePolicy.NeedsInitialTool(farm.InitialToolsIssued, rebound: true, hasCitizen: false)
+        && !FarmPasturePolicy.NeedsInitialTool(farm.InitialToolsIssued, rebound: true, hasCitizen: true),
+        "initial tools must fill each empty role once and skip a restored citizen");
+    var tools = new[] { PastureKeeper, PastureGroom }
+        .Where(_ => FarmPasturePolicy.NeedsInitialTool(farm.InitialToolsIssued, rebound: true, hasCitizen: false)).ToArray();
+    Check(tools.SequenceEqual(new[] { PastureKeeper, PastureGroom }), "empty legacy pasture did not need one pair");
+    farm.InitialToolsIssued = true;
+    farm = FarmPastureDocument.Decode(document.Encode()).Find("challenge:3", 1, 0);
+    Check(farm.InitialToolsIssued && !FarmPasturePolicy.NeedsInitialTool(farm.InitialToolsIssued, true, false),
+        "a second load repeated the initial issue");
+}
+
+static void Rebuy()
+{
+    Check(FarmPasturePolicy.RebuyPrice == 4, "wrong replacement price");
+    Check(Offer(false, true, true, true, 0, 0) == None
+        && Offer(true, false, true, true, 0, 0) == None, "premature replacement");
+    Check(Offer(true, true, true, true, 0, 0) == PastureKeeper, "keeper not served first");
+    Check(Offer(true, true, true, true, 2, 0) == PastureGroom, "covered keeper blocked an uncovered groom");
+    Check(Offer(true, true, true, true, 2, 1) == None, "ground tools already cover both jobs");
+    Check(Offer(true, true, false, false, 0, 0) == None, "other pastures' missing jobs opened a staffed stake");
+    Check(Offer(true, true, true, true, 1, 0) == PastureKeeper, "one tool incorrectly covered two missing keepers");
+
+    var payment = new FarmPasturePayment();
+    for (int i = 0; i < 2; i++)
+    {
+        Check(payment.TryArm(82) && !payment.CanSettle(82, true, 12, FarmPasturePolicy.RebuyPrice)
+            && payment.CanSettle(82, true, 4, FarmPasturePolicy.RebuyPrice), "replacement price or rearm failed");
+        payment.Settle();
+        Check(!payment.CanSettle(82, true, 4, FarmPasturePolicy.RebuyPrice), "settled payment could replay");
+        payment.Reset();
+        Check(!payment.CanSettle(82, true, 4, FarmPasturePolicy.RebuyPrice), "reset preserved the previous payer");
+    }
+
+    static FarmSpecialistKind Offer(bool issued, bool rebound, bool keeperMissing, bool groomMissing, int buckets, int forks)
+        => FarmPasturePolicy.RebuyKind(issued, rebound, keeperMissing, groomMissing, 2, buckets, 1, forks);
+}
+
+static void SpecialistWork()
+{
+    bool daylight = FarmPasturePolicy.CanWorkAtPasture(true, false, 12f, 19f, false);
+    Check(daylight && !FarmPasturePolicy.CanOfferSign(true, false, true), "winter work incorrectly follows construction rules");
+    Check(!FarmPasturePolicy.CanWorkAtPasture(false, false, 0f, 19f, false), "night should retreat");
+    Check(!FarmPasturePolicy.CanWorkAtPasture(true, true, 12f, 19f, false), "red moon should retreat");
+    Check(!FarmPasturePolicy.CanWorkAtPasture(true, false, 18f, 19f, false), "dusk should retreat");
+    Check(!FarmPasturePolicy.CanWorkAtPasture(true, false, 12f, 19f, true), "nearby danger should retreat");
+    var site = new FarmPastureSite(22f, 1);
+    Check(FarmPasturePolicy.ThreatNearby(40f, site, new[] { 44f })
+        && !FarmPasturePolicy.ThreatNearby(24f, site, new[] { 44f }), "actor threat range incorrectly tied both jobs");
+    Check(FarmPasturePolicy.ThreatNearby(2f, site, new[] { site.Max + 6f })
+        && !FarmPasturePolicy.ThreatNearby(2f, site, new[] { site.Max + 6.01f }), "pond edge threat range wrong");
+
+    var cycle = new FarmPastureCycle(659u);
+    float before = cycle.Progress;
+    Check(cycle.Tick(45f, false) == 0 && cycle.Progress == before, "unstaffed keeper cycle produced work");
+    var (phase, idle) = FarmPasturePolicy.GroomSchedule(cycle, keeperWorking: false);
+    var hay = new FarmPastureHayChore(659u);
+    float x = 1.15f;
+    for (int i = 0; i < 400 && !hay.HasPile; i++) hay.Tick(phase, idle, false, 0.1f, 1f, ref x);
+    Check(hay.HasPile && cycle.Progress == before, "groom cannot feed animals independently");
+    Check(cycle.Tick(90f, daylight) > 0, "keeper cannot produce gold independently on a winter day");
+}
+
+static void Leisure()
+{
+    Near(20f, ZhugeMuNiuPolicy.HomeShelterCenter(2, 20f, 0f, insideWalls: true));
+    Near(0f, ZhugeMuNiuPolicy.HomeShelterCenter(2, 20f, 0f, insideWalls: false));
+    var keeper = new PastureKeeperLeisureState();
+    var groom = new PastureGroomLeisureState();
+    var frames = new HashSet<int>();
+    var keeperDirections = new HashSet<bool>();
+    var groomDirections = new HashSet<bool>();
+    bool groomWalk = false, groomStop = false;
+    for (int i = 0; i < 600; i++)
+    {
+        var k = keeper.Advance(0.1f, 20f);
+        var g = groom.Advance(0.1f, 20f);
+        Check(k.TargetX is >= 20f - FarmPasturePolicy.ShelterOffset and <= 20f - FarmPasturePolicy.InnerShelterOffset
+            && g.TargetX is >= 20f + FarmPasturePolicy.InnerShelterOffset and <= 20f + FarmPasturePolicy.ShelterOffset,
+            "leisure positions overlapped or escaped the shelter");
+        Check(MathF.Abs(k.TargetX - (20f - ZhugeMuNiuLeisureState.WalkHalfWidth)) > FarmPasturePolicy.ActorMatchDistance
+            && MathF.Abs(g.TargetX - (20f + ZhugeMuNiuLeisureState.WalkHalfWidth)) > FarmPasturePolicy.ActorMatchDistance,
+            "pasture shelter spots overlapped Mu Niu operator corridor");
+        Check(k.Frame is >= 0 and <= 15 or >= 40 and <= 43, "keeper left the valid leisure frames");
+        frames.Add(k.Frame);
+        keeperDirections.Add(k.FacingRight);
+        groomDirections.Add(g.FacingRight);
+        groomWalk |= g.Speed > 0f;
+        groomStop |= g.Speed == 0f;
+    }
+    Check(frames.Any(frame => frame is >= 1 and <= 7) && frames.Any(frame => frame is >= 8 and <= 15)
+        && frames.Any(frame => frame >= 40) && keeperDirections.Count == 2
+        && groomDirections.Count == 2 && groomWalk && groomStop, "leisure choreography lacked variation");
+    foreach (var phase in Enum.GetValues<FarmPasturePhase>())
+        foreach (float p in new[] { float.NegativeInfinity, -2f, 0f, 0.5f, 1f, 2f, float.NaN, float.PositiveInfinity })
+            Check(FarmPasturePolicy.KeeperWorkFrame(phase, p) is >= 0 and < 40, "invalid caretaker work frame");
+    Check(keeper.Advance(float.NaN, 20f).Frame is >= 0 and <= 43
+        && groom.Advance(float.PositiveInfinity, 20f).Speed is >= 0f and <= 0.6f,
+        "non-finite time escaped the leisure state machine");
+}
+
+static void CitizenSnapshot()
+{
+    const string json = """
+        {"Campaigns":[],"Farms":[
+          {"Campaign":"challenge:3","Land":1,"FarmKeyMilli":0,"Side":-1,"NearEdge":-14},
+          {"Campaign":"challenge:3","Land":2,"FarmKeyMilli":0,"Side":1,"NearEdge":14,"InitialToolsIssued":true,
+           "KeeperActorX":22.25,"GroomActorX":24.5,
+           "KeeperToolXs":[-2.125,0,8.5],"GroomToolXs":[1.75]}]}
+        """;
+    var document = FarmPastureDocument.Decode(json);
+    var old = document.Find("challenge:3", 1, 0);
+    Check(!old.InitialToolsIssued && old.KeeperActorX == null && old.GroomActorX == null
+        && old.KeeperToolXs == null && old.GroomToolXs == null, "legacy defaults changed");
+    var current = FarmPastureDocument.Decode(document.Encode()).Find("challenge:3", 2, 0);
+    Check(current.InitialToolsIssued && current.KeeperActorX == 22.25f && current.GroomActorX == 24.5f
+        && current.KeeperToolXs.SequenceEqual(new[] { -2.125f, 0f, 8.5f })
+        && current.GroomToolXs.SequenceEqual(new[] { 1.75f }), "position snapshot lost data");
+
+    // Pre-decay spawn X lets castle-relocated survivors rebind while missing/decayed roles reject nearby ordinary farmhouse sleepers.
+    var decayMatches = new List<(int SavedIndex, int LiveIndex)>();
+    var savedActorXs = new[] { current.KeeperActorX!.Value, current.GroomActorX!.Value };
+    var preDecaySpawnXs = new[] { 2.4f, current.KeeperActorX.Value + 0.0002f, current.GroomActorX.Value - 1.0f };
+    FarmSpecialistCitizen.MatchNearestIndices(savedActorXs, preDecaySpawnXs, FarmPasturePolicy.ActorMatchDistance, decayMatches);
+    Check(decayMatches.Count == 1 && decayMatches[0] == (0, 1),
+        "decay recovery must match via exact pre-decay spawn X and leave dead roles unmatched against nearby farmhouse farmers");
+
+    var shelterMisses = new List<(int SavedIndex, int LiveIndex)>();
+    var keeperHome = 20f - FarmPasturePolicy.ShelterOffset;
+    var groomHome = 20f + FarmPasturePolicy.ShelterOffset;
+    var muNiuRestLeft = 20f - ZhugeMuNiuLeisureState.WalkHalfWidth;
+    var muNiuRestRight = 20f + ZhugeMuNiuLeisureState.WalkHalfWidth;
+    FarmSpecialistCitizen.MatchNearestIndices(new[] { keeperHome, groomHome },
+        new[] { 19.6f, 20f - FarmPasturePolicy.InnerShelterOffset + 0.1f, muNiuRestLeft, muNiuRestRight },
+        FarmPasturePolicy.ActorMatchDistance, shelterMisses);
+    Check(shelterMisses.Count == 0,
+        "ordinary farmhouse sleeper or surviving Mu Niu operator must not be bound as a decayed pasture specialist");
+
+    // Once pre-bound tools are excluded, re-running tool matching cannot bind a second stray scythe at the same site.
+    var toolTracker = new FarmSpecialistTracking<string, string>();
+    var savedTools = new[] { -2.125f };
+    var liveToolXs = new[] { -2.12f, -2.05f };
+    var toolMatches = new List<(int SavedIndex, int LiveIndex)>();
+    for (int pass = 0; pass < 2; pass++)
+    {
+        var unbound = Enumerable.Range(0, liveToolXs.Length).Where(i => !toolTracker.TryGetTool(i, out _)).ToArray();
+        if (pass == 0)
+        {
+            FarmSpecialistCitizen.MatchNearestIndices(savedTools, unbound.Select(i => liveToolXs[i]).ToArray(), 1f, toolMatches);
+            foreach (var (_, live) in toolMatches)
+                Check(toolTracker.TrackTool(unbound[live], PastureKeeper, "bucket"), "prebind failed");
+        }
+    }
+    Check(toolTracker.TryGetTool(0, out var prebound) && prebound.Kind == PastureKeeper && !toolTracker.TryGetTool(1, out _),
+        "single-pass tool prebind leaked or double-bound neighbor scythe");
+
+    current.KeeperActorX = float.NaN;
+    current.GroomActorX = float.NegativeInfinity;
+    current.GroomToolXs.Add(float.PositiveInfinity);
+    current.SanitizeActorAndToolPositions();
+    Check(current.KeeperActorX == null && current.GroomActorX == null
+        && current.GroomToolXs.SequenceEqual(new[] { 1.75f }), "invalid extension data was not removed");
 }
 
 static void Payment()

@@ -4,39 +4,64 @@ using Il2CppInterop.Runtime.Injection;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using Object = UnityEngine.Object;
+#if ANDROID
+using Il2Cpp;
+#endif
 
 namespace KingdomEnhancedMod;
 
 internal static class FarmPastureRuntime
 {
+    private const FarmSpecialistKind KeeperKind = FarmSpecialistKind.PastureKeeper;
+    private const FarmSpecialistKind GroomKind = FarmSpecialistKind.PastureGroom;
+    private const float ToolMatchDistance = 1f;
+
     private sealed class Slot
     {
         internal Farmhouse Farm;
         internal int FarmKey;
         internal FarmPastureSite Site;
         internal bool Seen;
-        internal GameObject SignRoot, PenRoot;
-        internal NetworkPostbox Postbox;
-        internal CRPCHeader Header;
-        internal PayableComponent Payable;
+        internal PaymentPoint Build, Rebuy;
+        internal GameObject PenRoot;
         internal SpriteRenderer Sign;
         internal bool SignSelected, SignInWind;
         internal CustomShopLighting SignLight, PenLight;
         internal FarmPastureCycle Cycle;
         internal FarmPastureVisuals.View View;
+        internal FarmPastureRecord Record;
+        internal Farmer Keeper, Groom;
+        internal bool KeeperAtWork, GroomAtWork;
+        internal float? KeeperLeisureCenter, GroomLeisureCenter;
+        internal PastureKeeperLeisureState KeeperLeisure;
+        internal PastureGroomLeisureState GroomLeisure;
+    }
+
+    private sealed class PaymentPoint
+    {
+        internal readonly Slot Slot;
+        internal readonly bool Rebuy;
+        internal readonly FarmPasturePayment Payment = new();
+        internal GameObject Root;
+        internal NetworkPostbox Postbox;
+        internal CRPCHeader Header;
+        internal PayableComponent Payable;
         internal IntPtr Owner, PayablePointer;
         internal Il2CppSystem.Action<Player> PayCallback, StartCallback;
         internal Player Payer;
-        internal readonly FarmPasturePayment Payment = new FarmPasturePayment();
+        internal FarmSpecialistKind Target;
+
+        internal PaymentPoint(Slot slot, bool rebuy) => (Slot, Rebuy) = (slot, rebuy);
+        internal int Price => Rebuy ? FarmPasturePolicy.RebuyPrice : FarmPasturePolicy.Price;
     }
 
-    private static readonly Dictionary<int, Slot> Slots = new Dictionary<int, Slot>();
-    private static readonly Dictionary<IntPtr, Slot> Owners = new Dictionary<IntPtr, Slot>();
-    private static readonly Dictionary<IntPtr, Slot> Payables = new Dictionary<IntPtr, Slot>();
-    private static readonly List<Slot> PenSlots = new List<Slot>();
-    private static readonly List<Slot> SignSlots = new List<Slot>();
-    private static readonly List<Slot> PendingSlots = new List<Slot>();
-    private static readonly List<Slot> SettledSigns = new List<Slot>();
+    private static readonly Dictionary<int, Slot> Slots = new();
+    private static readonly Dictionary<IntPtr, PaymentPoint> Owners = new();
+    private static readonly Dictionary<IntPtr, Slot> Payables = new();
+    private static readonly List<Slot> PenSlots = new();
+    private static readonly List<Slot> SignSlots = new();
+    private static readonly List<PaymentPoint> PendingPayments = new();
+    private static readonly List<Slot> RetiredSigns = new List<Slot>();
     private static readonly List<int> Removed = new List<int>();
 #if MONO
     private static readonly RaycastHit2D[] GroundHits = new RaycastHit2D[4];
@@ -54,7 +79,12 @@ internal static class FarmPastureRuntime
     private static int _land, _campaignSlot, _challenge, _notFarmable, _siteMask;
     private static string _campaignKey;
     private static double _nextScan;
-    private static bool _hasPendingPayment;
+    private static bool _installed, _rebound, _toolsPrebound;
+    private static SpriteRenderer _reference;
+    private static float? _townLeftX, _townRightX;
+    private static readonly List<float> Threats = new();
+    private static double _nextThreatScan;
+    private static float _animationTime;
     private static Slot _selectedOne, _selectedTwo;
     private static bool _signsBlocked;
     private static double _nextSignTick;
@@ -94,8 +124,21 @@ internal static class FarmPastureRuntime
         return false;
     }
 
+    private static void EnsureInstalled()
+    {
+        if (_installed) return;
+        FarmSpecialistCitizen.SetToolSprite(KeeperKind, FarmPastureVisuals.ToolSprite(KeeperKind));
+        FarmSpecialistCitizen.SetToolSprite(GroomKind, FarmPastureVisuals.ToolSprite(GroomKind));
+        FarmSpecialistCitizen.RegisterCallbacks(KeeperKind, (farmer, _) => OnPromoted(farmer, KeeperKind),
+            OnReleased, null, () => CanRecruit(KeeperKind));
+        FarmSpecialistCitizen.RegisterCallbacks(GroomKind, (farmer, _) => OnPromoted(farmer, GroomKind),
+            OnReleased, null, () => CanRecruit(GroomKind));
+        _installed = true;
+    }
+
     private static void TickWorld()
     {
+        EnsureInstalled();
         if (!Enabled)
         {
             if (!ReferenceEquals(_world, null) || Slots.Count != 0) Clear("disabled");
@@ -109,8 +152,17 @@ internal static class FarmPastureRuntime
         var layer = world != null ? world.gameLayer : null;
         var global = GlobalSaveData._loaded;
         Game.State state = game != null ? game.state : default;
+        if (state is Game.State.SailingAway or Game.State.Loss or Game.State.GreedDefeat
+            && SameIsland(game, world, layer, global))
+        {
+            BlockPayments();
+            return;
+        }
+
+        bool suspended = state is Game.State.Menu or Game.State.Loading
+            or Game.State.WaitingForP2 or Game.State.SelectingP2Appearance;
         if (game == null || world == null || kingdom == null || layer == null || global == null
-            || (state != Game.State.Playing && state != Game.State.Menu)
+            || (state != Game.State.Playing && !suspended)
             || !kingdom.HasBorderLoaded || managers.pools == null || managers.payables == null
             || !layer.gameObject.activeInHierarchy)
         {
@@ -125,6 +177,7 @@ internal static class FarmPastureRuntime
             || _global?.Pointer != global.Pointer || _land != land || _campaignSlot != campaignSlot || _challenge != challenge)
         {
             Clear("world-changed");
+            EnsureInstalled();
             _world = world;
             _kingdom = kingdom;
             _layer = layer;
@@ -135,11 +188,15 @@ internal static class FarmPastureRuntime
             _challenge = challenge;
             _notFarmable = LayerMask.NameToLayer("NotFarmable");
             _siteMask = LayerMask.GetMask("NotFarmable", "NotBuildable", "Forest", "Obstacles");
+            _reference = ZhugeVisuals.FindReferenceRenderer(layer);
         }
 
         double now = AndroidUnityCompat.UnscaledSeconds();
         bool playing = state == Game.State.Playing && Time.timeScale > 0f;
         bool saving = IslandSaveData.isSavingGame;
+        if (state == Game.State.Loading && !saving && !IslandSaveData.poppingObjectsToScene
+            && !Level.isGenerating && !_toolsPrebound && CampaignSaveData.current != null)
+            RestoreSavedToolsEarly();
         bool signsWereBlocked = _signsBlocked;
         if (playing && !saving && now >= _nextScan)
         {
@@ -148,41 +205,22 @@ internal static class FarmPastureRuntime
         }
         if (Slots.Count == 0) return;
 
-        if (SettledSigns.Count > 0)
+        if (RetiredSigns.Count > 0)
         {
-            for (int i = SettledSigns.Count - 1; i >= 0; i--)
+            for (int i = RetiredSigns.Count - 1; i >= 0; i--)
             {
-                Slot slot = SettledSigns[i];
-                SettledSigns.RemoveAt(i);
-                if (slot.SignRoot != null) RemoveSign(slot);
+                Slot slot = RetiredSigns[i];
+                RetiredSigns.RemoveAt(i);
+                if (slot.Build != null) RemoveSign(slot);
             }
         }
         if (saving) CancelPendingTransactions();
-        if (PendingSlots.Count > 0)
-        {
-            for (int i = PendingSlots.Count - 1; i >= 0; i--)
-                ReleaseFinishedPayment(PendingSlots[i]);
-        }
+        for (int i = PendingPayments.Count - 1; i >= 0; i--)
+            ReleaseFinishedPayment(PendingPayments[i]);
 
-        float dt = playing && !saving ? Time.deltaTime : 0f;
-        if (dt > 0f && PenSlots.Count > 0)
-        {
-            Director director = managers.director;
-            bool day = false;
-            if (director != null && !director.IsNight)
-            {
-                var tod = director.CurrentTimesOfDay;
-                day = tod == null ? director.IsDaytime : tod.GetDayPhase(director.currentTime) != DayPhase.Night;
-            }
-            foreach (Slot slot in PenSlots)
-            {
-                if (slot.PenRoot == null || slot.View == null || !Eligible(slot.Farm)) continue;
-                int coins = slot.Cycle.Tick(dt, day);
-                if (coins > 0) DropCoins(slot, coins);
-                slot.View.Draw(slot.Cycle, dt);
-                slot.PenLight?.Tick(true);
-            }
-        }
+        float dt = playing && !saving ? Math.Min(Time.deltaTime, 0.1f) : 0f;
+        if (dt > 0f && PenSlots.Count > 0) TickPens(managers, dt, now);
+        if (PenSlots.Count > 0) RefreshRebuyPayments(playing && !saving);
 
         if (SignSlots.Count == 0) return;
 
@@ -193,7 +231,7 @@ internal static class FarmPastureRuntime
             _signsBlocked = blocked;
             _nextSignTick = 0d;
             foreach (Slot slot in SignSlots)
-                if (slot.Payable != null) slot.Payable.forceBlockPayment = blocked;
+                if (slot.Build?.Payable != null) slot.Build.Payable.forceBlockPayment = blocked;
         }
 
         Slot sel1 = SelectedSlot(_kingdom.playerOne);
@@ -226,6 +264,471 @@ internal static class FarmPastureRuntime
         }
     }
 
+    private static bool SameIsland(Game game, World world, Transform layer, GlobalSaveData global)
+        => game != null && game == _game && world == _world && layer != null && layer == _layer
+            && global != null && global.Pointer == _global?.Pointer && global.currentCampaign == _campaignSlot
+            && global.currentChallenge == _challenge && game.currentLand == _land && _campaign != null
+            && CampaignSaveData.current?.Pointer == _campaign.Pointer;
+
+    private static void TickPens(Managers managers, float dt, double now)
+    {
+        _animationTime = (_animationTime + dt) % 60f;
+        if (now >= _nextThreatScan)
+        {
+            _nextThreatScan = now + 0.18d;
+            ZhugeLiumaRuntime.ReadThreats(_layer, Threats);
+        }
+
+        var director = managers.director;
+        bool daylight = false;
+        if (director != null && managers.enemies != null)
+        {
+#if KTC_GAME_248 || KTC_GAME_250 || MONO
+            float dayEnd = director.DayEnd;
+#else
+            float dayEnd = director.dayEnd;
+#endif
+            daylight = FarmPasturePolicy.CanWorkAtPasture(director.IsDaytime && !director.IsNight,
+                managers.enemies.isRedMoon, director.currentTime, dayEnd, hasThreat: false);
+        }
+
+        foreach (Slot slot in PenSlots)
+        {
+            if (slot.PenRoot == null || slot.View == null || !Eligible(slot.Farm)) continue;
+            float farmX = slot.Farm.transform.position.x;
+            bool inside = _townLeftX is float left && _townRightX is float right && left < farmX && farmX < right;
+            float shelter = ZhugeMuNiuPolicy.HomeShelterCenter(slot.Farm.level, farmX, _kingdom.campfirePosition, inside);
+            bool keeperWorking = TickKeeper(slot, daylight, shelter, dt);
+            int coins = slot.Cycle.Tick(dt, keeperWorking);
+            if (coins > 0) DropCoins(slot, coins);
+            TickGroom(slot, daylight, shelter, keeperWorking, dt);
+            slot.View.Draw(slot.Cycle, !daylight, dt);
+            slot.PenLight?.Tick(true);
+        }
+    }
+
+    private static bool TickKeeper(Slot slot, bool daylight, float shelter, float dt)
+    {
+        var farmer = slot.Keeper;
+        if (!IsLive(farmer, KeeperKind))
+        {
+            ReleaseInvalidCitizen(slot, KeeperKind, farmer);
+            return false;
+        }
+
+        var position = farmer.transform.position;
+        float x = position.x;
+        bool work = daylight && !FarmPasturePolicy.ThreatNearby(x, slot.Site, Threats);
+        bool knocked = FarmSpecialistCitizen.IsKnockedBack(farmer);
+        float home = shelter - FarmPasturePolicy.ShelterOffset;
+        bool facing = slot.Site.Side > 0;
+        int frame = 0;
+        float speed = 1.8f;
+        float target = work
+            ? slot.Site.Center + slot.Site.Side * FarmPasturePolicy.KeeperWorkOffset(slot.Cycle.Phase, slot.Cycle.Progress)
+            : home;
+
+        if (work || knocked) slot.KeeperLeisureCenter = null;
+        else if (slot.KeeperLeisureCenter == shelter || x == home)
+        {
+            if (slot.KeeperLeisureCenter != shelter)
+            {
+                slot.KeeperLeisureCenter = shelter;
+                slot.KeeperLeisure = default;
+            }
+            (target, speed, facing, frame) = slot.KeeperLeisure.Advance(dt, shelter);
+        }
+
+        float next = Mathf.MoveTowards(x, target, speed * dt);
+        if (next != x) facing = next > x;
+        bool atWork = work && !knocked && (slot.KeeperAtWork || next == target);
+        if (atWork)
+        {
+            frame = FarmPasturePolicy.KeeperWorkFrame(slot.Cycle.Phase, slot.Cycle.Progress);
+            if (slot.Cycle.Phase == FarmPasturePhase.Idle && next != x)
+                frame = FarmPasturePolicy.KeeperWalkFrame(_animationTime);
+        }
+        else if (!knocked && next != x && slot.KeeperLeisureCenter == null)
+            frame = FarmPasturePolicy.KeeperWalkFrame(_animationTime);
+
+        position.z -= 0.02f;
+        FarmSpecialistCitizen.UpdateCitizenPose(farmer, FarmPastureVisuals.KeeperFrame(frame), facing, next, position, dt);
+        slot.KeeperAtWork = atWork && !FarmSpecialistCitizen.IsKnockedBack(farmer);
+        return slot.KeeperAtWork;
+    }
+
+    private static void TickGroom(Slot slot, bool daylight, float shelter, bool keeperWorking, float dt)
+    {
+        var farmer = slot.Groom;
+        if (!IsLive(farmer, GroomKind))
+        {
+            ReleaseInvalidCitizen(slot, GroomKind, farmer);
+            float unused = slot.Site.Center;
+            slot.View.AdvanceHay(FarmPasturePhase.Idle, 0f, true, dt, ref unused);
+            return;
+        }
+
+        float x = farmer.transform.position.x;
+        bool work = daylight && !FarmPasturePolicy.ThreatNearby(x, slot.Site, Threats);
+        bool knocked = FarmSpecialistCitizen.IsKnockedBack(farmer);
+        float home = shelter + FarmPasturePolicy.ShelterOffset;
+        float target = work ? slot.Site.Center + slot.Site.Side * 1.15f : home;
+        float speed = 1.45f;
+        bool facing = slot.Site.Side < 0;
+        if (work || knocked) slot.GroomLeisureCenter = null;
+        else if (slot.GroomLeisureCenter == shelter || x == home)
+        {
+            if (slot.GroomLeisureCenter != shelter)
+            {
+                slot.GroomLeisureCenter = shelter;
+                slot.GroomLeisure = default;
+            }
+            (target, speed, facing) = slot.GroomLeisure.Advance(dt, shelter);
+        }
+
+        float next = Mathf.MoveTowards(x, target, speed * dt);
+        bool atWork = work && !knocked && (slot.GroomAtWork || next == target);
+        if (atWork) next = x;
+        else if (next != x) facing = next > x;
+        var (phase, idle) = FarmPasturePolicy.GroomSchedule(slot.Cycle, keeperWorking);
+        var hay = slot.View.AdvanceHay(phase, idle, !atWork, dt, ref next);
+        if (atWork)
+        {
+            if (hay.Active)
+            {
+                speed = hay.Pace;
+                facing = hay.Facing > 0f;
+            }
+            else
+            {
+                next = Mathf.MoveTowards(x, target, speed * dt);
+                if (next != x) facing = next > x;
+            }
+        }
+
+        bool moved = FarmSpecialistCitizen.SyncCitizenPosition(farmer, facing, next, dt);
+        slot.GroomAtWork = atWork && moved;
+        if (!moved || next == x) speed = 0f;
+        slot.View.DrawGroom(farmer.transform.position, speed, facing, slot.GroomAtWork, hay);
+    }
+
+    private static Farmer Citizen(Slot slot, FarmSpecialistKind kind) => kind == KeeperKind ? slot.Keeper : slot.Groom;
+
+    private static bool IsLive(Farmer farmer, FarmSpecialistKind kind)
+        => farmer != null && farmer.isActiveAndEnabled && _layer != null && farmer.transform.IsChildOf(_layer)
+            && FarmSpecialistCitizen.TryGetKind(farmer, out var actual) && actual == kind;
+
+    private static void SetCitizen(Slot slot, FarmSpecialistKind kind, Farmer farmer)
+    {
+        if (kind == KeeperKind)
+        {
+            slot.Keeper = farmer;
+            slot.KeeperAtWork = false;
+            slot.KeeperLeisureCenter = null;
+        }
+        else
+        {
+            slot.Groom = farmer;
+            slot.GroomAtWork = false;
+            slot.GroomLeisureCenter = null;
+            if (farmer == null) slot.View?.RemoveGroom();
+        }
+    }
+
+    private static void ReleaseInvalidCitizen(Slot slot, FarmSpecialistKind kind, Farmer farmer)
+    {
+        if (ReferenceEquals(farmer, null)) return;
+        FarmSpecialistCitizen.UnbindCitizen(farmer, restoreNative: true);
+        SetCitizen(slot, kind, null);
+    }
+
+    private static bool HasLivePen(Slot slot)
+        => slot.PenRoot != null && slot.PenRoot.activeInHierarchy && Eligible(slot.Farm);
+
+    private static int CountMissing(FarmSpecialistKind kind)
+    {
+        int count = 0;
+        foreach (Slot slot in PenSlots)
+            if (HasLivePen(slot) && !IsLive(Citizen(slot, kind), kind)) count++;
+        return count;
+    }
+
+    private static bool RecruitmentOpen()
+    {
+        if (!_rebound || _campaignKey == null || !Enabled || _layer == null) return false;
+        var managers = Managers.Inst;
+        var game = managers?.game;
+        if (game == null || game.state != Game.State.Playing) return false;
+        return SameIsland(game, managers?.world, managers?.world?.gameLayer, GlobalSaveData._loaded);
+    }
+
+    private static bool CanRecruit(FarmSpecialistKind kind) => RecruitmentOpen() && CountMissing(kind) > 0;
+
+    private static void OnPromoted(Farmer farmer, FarmSpecialistKind kind)
+    {
+        Slot nearest = null;
+        float distance = float.PositiveInfinity;
+        if (RecruitmentOpen() && farmer.transform.IsChildOf(_layer))
+        {
+            float x = farmer.transform.position.x;
+            foreach (Slot slot in PenSlots)
+            {
+                if (!HasLivePen(slot) || IsLive(Citizen(slot, kind), kind)) continue;
+                float d = MathF.Abs(x - slot.Site.Center);
+                if (d >= distance) continue;
+                (nearest, distance) = (slot, d);
+            }
+        }
+        if (nearest == null || !BindCitizen(nearest, farmer, kind))
+            FarmSpecialistCitizen.UnbindCitizen(farmer, restoreNative: true);
+        else _kingdom.ReassignFarms();
+    }
+
+    private static bool BindCitizen(Slot slot, Farmer farmer, FarmSpecialistKind kind)
+    {
+        if (FarmSpecialistCitizen.IsSpecialist(farmer)) return false;
+        ReleaseInvalidCitizen(slot, kind, Citizen(slot, kind));
+        if (kind == GroomKind && !slot.View.CreateGroom(farmer.transform.position)) return false;
+        if (!FarmSpecialistCitizen.BindCitizen(farmer, kind, _layer, _reference, attachVisual: kind == KeeperKind))
+        {
+            if (kind == GroomKind) slot.View.RemoveGroom();
+            return false;
+        }
+        SetCitizen(slot, kind, farmer);
+        if (kind == KeeperKind)
+        {
+            var position = farmer.transform.position;
+            FarmSpecialistCitizen.UpdateCitizenPose(farmer, FarmPastureVisuals.KeeperFrame(0),
+                farmer.transform.localScale.x > 0f, position.x, position, 0f);
+        }
+        return true;
+    }
+
+    private static void OnReleased(Farmer farmer)
+    {
+        foreach (Slot slot in PenSlots)
+        {
+            if (slot.Keeper == farmer) { SetCitizen(slot, KeeperKind, null); return; }
+            if (slot.Groom == farmer) { SetCitizen(slot, GroomKind, null); return; }
+        }
+    }
+
+    private static FarmSpecialistKind RebuyKind(Slot slot)
+        => FarmPasturePolicy.RebuyKind(slot.Record?.InitialToolsIssued == true, _rebound,
+            !IsLive(slot.Keeper, KeeperKind), !IsLive(slot.Groom, GroomKind),
+            CountMissing(KeeperKind), FarmSpecialistCitizen.CountTools(KeeperKind, _layer),
+            CountMissing(GroomKind), FarmSpecialistCitizen.CountTools(GroomKind, _layer));
+
+    private static void RefreshRebuyPayments(bool playing)
+    {
+        bool open = playing && PaymentsOpen() && (IsLocal(_kingdom.playerOne) || IsLocal(_kingdom.playerTwo));
+        int missingKeepers = open ? CountMissing(KeeperKind) : 0;
+        int missingGrooms = open ? CountMissing(GroomKind) : 0;
+        int keeperTools = open ? FarmSpecialistCitizen.CountTools(KeeperKind, _layer) : 0;
+        int groomTools = open ? FarmSpecialistCitizen.CountTools(GroomKind, _layer) : 0;
+        foreach (Slot slot in PenSlots)
+        {
+            var point = slot.Rebuy;
+            if (point?.Payable == null) continue;
+            var target = FarmPasturePolicy.RebuyKind(slot.Record?.InitialToolsIssued == true, _rebound,
+                !IsLive(slot.Keeper, KeeperKind), !IsLive(slot.Groom, GroomKind),
+                missingKeepers, keeperTools, missingGrooms, groomTools);
+            bool blocked = !open || !HasLivePen(slot) || target == FarmSpecialistKind.None;
+            bool wasBlocked = point.Payable.forceBlockPayment;
+            if (wasBlocked != blocked) point.Payable.forceBlockPayment = blocked;
+            if ((blocked && !wasBlocked) || (point.Payment.Payer != 0 && (blocked || point.Target != target)))
+                CancelPending(point);
+        }
+    }
+
+    private static DroppableTool SpawnTool(Slot slot, FarmSpecialistKind kind, bool atSign)
+    {
+        var position = slot.PenRoot.transform.position;
+        position.x = atSign ? slot.Site.SignX : slot.Site.Center + (kind == KeeperKind ? -0.8f : 0.8f) * slot.Site.Side;
+        position.y = ResolveGroundY(position.x, slot.Farm.transform.position.y) + 0.25f;
+        return FarmSpecialistCitizen.SpawnTool(_layer, slot.PenRoot, kind, position, Vector2.zero,
+            FarmPastureVisuals.ToolSprite(kind));
+    }
+
+    private static bool IssueInitialTools(Slot slot)
+    {
+        var record = slot.Record;
+        if (!_rebound || record == null || record.InitialToolsIssued) return false;
+        DroppableTool keeper = null;
+        bool issued = false;
+        try
+        {
+            if (FarmPasturePolicy.NeedsInitialTool(record.InitialToolsIssued, _rebound, IsLive(slot.Keeper, KeeperKind))
+                && (keeper = SpawnTool(slot, KeeperKind, atSign: false)) == null) return false;
+            if (FarmPasturePolicy.NeedsInitialTool(record.InitialToolsIssued, _rebound, IsLive(slot.Groom, GroomKind))
+                && SpawnTool(slot, GroomKind, atSign: false) == null) return false;
+            record.InitialToolsIssued = issued = true;
+            return true;
+        }
+        finally
+        {
+            if (!issued && keeper != null) Pool.Despawn(keeper.gameObject);
+        }
+    }
+
+    private static void RestoreIslandSnapshot()
+    {
+        var targets = new List<(Slot Slot, FarmSpecialistKind Kind)>();
+        var savedXs = new List<float>();
+        foreach (Slot slot in PenSlots)
+        {
+            if (slot.Record.KeeperActorX is float keeperX)
+            {
+                targets.Add((slot, KeeperKind));
+                savedXs.Add(keeperX);
+            }
+            if (slot.Record.GroomActorX is float groomX)
+            {
+                targets.Add((slot, GroomKind));
+                savedXs.Add(groomX);
+            }
+        }
+
+        var matches = new List<(int SavedIndex, int LiveIndex)>();
+        if (savedXs.Count > 0)
+        {
+            var farmers = new List<Farmer>();
+            var liveXs = new List<float>();
+#if MONO
+            var nativeFarmers = _kingdom.Farmers;
+#else
+            var nativeFarmers = _kingdom._farmers;
+#endif
+            if (nativeFarmers != null)
+                foreach (var farmer in nativeFarmers)
+                {
+                    if (farmer == null || !farmer.isActiveAndEnabled || !farmer.transform.IsChildOf(_layer)
+                        || FarmSpecialistCitizen.IsSpecialist(farmer)
+                        || FarmSpecialistCitizen.IsTemporaryOrPlayerControlled(farmer)
+                        || !FarmSpecialistCitizen.TryGetPopSpawnX(farmer, out float popX)) continue;
+                    farmers.Add(farmer);
+                    liveXs.Add(popX);
+                }
+            FarmSpecialistCitizen.MatchNearestIndices(savedXs, liveXs, FarmPasturePolicy.ActorMatchDistance, matches);
+            bool bound = false;
+            foreach (var (saved, live) in matches)
+                bound |= BindCitizen(targets[saved].Slot, farmers[live], targets[saved].Kind);
+            if (bound) _kingdom.ReassignFarms();
+        }
+
+        if (!_toolsPrebound)
+        {
+            RestoreSavedTools(PenSlots, matches, recordSelector: static slot => slot.Record);
+            _toolsPrebound = true;
+        }
+    }
+
+    private static void RestoreSavedToolsEarly()
+    {
+        string key = FarmPasturePersistence.CurrentCampaignKey(_global, CampaignSaveData.current);
+        if (key == null || _land < 0) return;
+        _toolsPrebound = true;
+        var records = FarmPasturePersistence.Enumerate(key, _land);
+        if (records.Count == 0) return;
+        RestoreSavedTools(records, new List<(int SavedIndex, int LiveIndex)>(), recordSelector: static r => r);
+    }
+
+    private static void RestoreSavedTools<T>(IReadOnlyList<T> items, List<(int SavedIndex, int LiveIndex)> matches,
+        Func<T, FarmPastureRecord> recordSelector)
+    {
+        var savedXs = new List<float>();
+        var kinds = new List<FarmSpecialistKind>();
+        for (int i = 0; i < items.Count; i++)
+        {
+            var record = recordSelector(items[i]);
+            if (record == null) continue;
+            AddTools(record.KeeperToolXs, KeeperKind);
+            AddTools(record.GroomToolXs, GroomKind);
+        }
+        if (savedXs.Count == 0) return;
+        var liveXs = new List<float>();
+        var tools = new List<DroppableTool>();
+        foreach (var tool in _layer.GetComponentsInChildren<DroppableTool>(false))
+        {
+            if (tool == null || !tool.isActiveAndEnabled || tool.pickedUp || tool.parentShopRef != null
+                || FarmSpecialistCitizen.IsSpecialistTool(tool) || !tool.CompareTag("Scythe")) continue;
+            tools.Add(tool);
+            liveXs.Add(tool.transform.position.x);
+        }
+        FarmSpecialistCitizen.MatchNearestIndices(savedXs, liveXs, ToolMatchDistance, matches);
+        foreach (var (saved, live) in matches)
+            FarmSpecialistCitizen.TrackExistingTool(tools[live], kinds[saved], FarmPastureVisuals.ToolSprite(kinds[saved]));
+
+        void AddTools(List<float> xs, FarmSpecialistKind kind)
+        {
+            if (xs == null) return;
+            foreach (float x in xs)
+            {
+                savedXs.Add(x);
+                kinds.Add(kind);
+            }
+        }
+    }
+
+    internal static void PrepareBeforeIslandSave(int campaign, int land, int challenge)
+    {
+        var managers = Managers.Inst;
+        if (!SameIsland(managers?.game, managers?.world, managers?.world?.gameLayer, GlobalSaveData._loaded)
+            || challenge != _challenge || (land == -1 ? _campaign.CurrentLand : land) != _land
+            || (challenge == 0 && Math.Max(0, campaign) != Math.Max(0, _campaignSlot))) return;
+        WriteIslandSnapshot();
+    }
+
+    private static void SaveAndRequestNativeSave()
+    {
+        WriteIslandSnapshot();
+        _game.TriggerSave();
+    }
+
+    private static void WriteIslandSnapshot()
+    {
+        if (!_rebound || PenSlots.Count == 0) return;
+        foreach (Slot slot in PenSlots)
+        {
+            var record = slot.Record;
+            record.KeeperActorX = IsLive(slot.Keeper, KeeperKind) ? slot.Keeper.transform.position.x : null;
+            record.GroomActorX = IsLive(slot.Groom, GroomKind) ? slot.Groom.transform.position.x : null;
+
+            record.KeeperToolXs?.Clear();
+            record.GroomToolXs?.Clear();
+            record.SanitizeActorAndToolPositions();
+        }
+
+        var xs = new List<float>();
+        CollectTools(KeeperKind);
+        CollectTools(GroomKind);
+        FarmPasturePersistence.WriteSnapshot();
+
+        void CollectTools(FarmSpecialistKind kind)
+        {
+            FarmSpecialistCitizen.CollectToolXs(kind, _layer, xs);
+            foreach (float x in xs)
+            {
+                if (!float.IsFinite(x)) continue;
+                Slot nearest = PenSlots[0];
+                foreach (Slot slot in PenSlots)
+                    if (MathF.Abs(x - slot.Site.Center) < MathF.Abs(x - nearest.Site.Center)) nearest = slot;
+                if (kind == KeeperKind) (nearest.Record.KeeperToolXs ??= new List<float>()).Add(x);
+                else (nearest.Record.GroomToolXs ??= new List<float>()).Add(x);
+            }
+        }
+    }
+
+    private static void ClearSpecialists(bool clearPopSpawnXs = true)
+    {
+        FarmSpecialistCitizen.Clear(true, kind: KeeperKind, resumeBehaviour: false, clearPopSpawnXs: clearPopSpawnXs);
+        FarmSpecialistCitizen.Clear(true, kind: GroomKind, resumeBehaviour: false, clearPopSpawnXs: false);
+        _installed = _rebound = _toolsPrebound = false;
+        _nextThreatScan = _animationTime = 0f;
+        _townLeftX = _townRightX = null;
+        Threats.Clear();
+    }
+
     private static Slot SelectedSlot(Player player)
     {
         var payable = player?.selectedPayable;
@@ -246,7 +749,8 @@ internal static class FarmPastureRuntime
         => farm != null && farm.level >= 2 && farm.gameObject.activeInHierarchy;
 
     private static bool CanOfferSign(Farmhouse farm)
-        => farm != null && _world != null && FarmPasturePolicy.CanOfferSign(_world.IsWinter, farm.CanSpawnNewFarmland());
+        => Eligible(farm) && _world != null
+            && FarmPasturePolicy.CanOfferSign(_world.IsWinter, farm.CanSpawnNewFarmland(), ZhugeMuNiuRuntime.HasMuNiuOnFarm(farm));
 
     private static void Scan()
     {
@@ -254,12 +758,15 @@ internal static class FarmPastureRuntime
         if (_campaign?.Pointer != campaign?.Pointer && _campaign != null)
         {
             ClearSlots();
-            FarmPastureVisuals.Clear();
+            ClearSpecialists();
+            EnsureInstalled();
         }
         _campaign = campaign;
         _campaignKey = FarmPasturePersistence.CurrentCampaignKey(_global, _campaign);
         if (_campaignKey == null || _land < 0 || _notFarmable < 0) return;
 
+        _townLeftX = ZhugeRuntime.FindTownWallX(_kingdom, _layer, Side.Left);
+        _townRightX = ZhugeRuntime.FindTownWallX(_kingdom, _layer, Side.Right);
         SnapshotFarms();
         foreach (Slot existing in Slots.Values) existing.Seen = false;
         for (int i = 0; i < _farmCount; i++)
@@ -292,17 +799,35 @@ internal static class FarmPastureRuntime
             int key = FarmPasturePolicy.FarmKeyMilli(x);
             var record = FarmPasturePersistence.Find(_campaignKey, _land, key);
             if (record == null) continue;
-            if (Slots.TryGetValue(key, out Slot existing) && existing.PenRoot != null) continue;
+            if (Slots.TryGetValue(key, out Slot existing) && existing.PenRoot != null)
+            {
+                EnsureRebuyPoint(existing);
+                continue;
+            }
             if (existing != null) RemoveSign(existing);
             if (OverlapsExistingFarmland(record.Site)) continue;
             var slot = existing ?? new Slot { Farm = farm, FarmKey = key };
             slot.Seen = true;
             slot.Site = record.Site;
+            slot.Record = record;
             if (PreparePen(slot))
             {
                 Slots[key] = slot;
                 ActivatePen(slot);
             }
+        }
+
+        if (!_rebound)
+        {
+            RestoreIslandSnapshot();
+            _rebound = true;
+            FarmSpecialistCitizen.ClearPopSpawnXs();
+        }
+        if (_game.CanSave)
+        {
+            bool issued = false;
+            foreach (Slot slot in PenSlots) issued |= IssueInitialTools(slot);
+            if (issued) SaveAndRequestNativeSave();
         }
 
         if (NetworkPostbox.Instance == null) return;
@@ -317,7 +842,7 @@ internal static class FarmPastureRuntime
             Slots.TryGetValue(key, out Slot existing);
             if (existing != null)
             {
-                if (HeaderMatches(existing)
+                if (HeaderMatches(existing.Build)
                     && TrySite(farm, position, existing.Site.Side, out FarmPastureSite current, out _)
                     && current.SamePlacement(existing.Site)) continue;
                 Retire(existing);
@@ -469,57 +994,18 @@ internal static class FarmPastureRuntime
         try
         {
             FarmPastureVisuals.Prepare(slot.Farm);
-#if IL2CPP
-            if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(FarmPasturePayOwner)))
-                ClassInjector.RegisterTypeInIl2Cpp(typeof(FarmPasturePayOwner),
-                    new RegisterTypeOptions { Interfaces = new[] { typeof(IPayableComponentOwner) } });
-#endif
-            float groundY = ResolveGroundY(slot.Site.SignX, slot.Farm.transform.position.y);
-            slot.SignRoot = NewRoot("KEM_FarmPastureSign", slot.Site.SignX, groundY);
-            slot.Sign = FarmPastureVisuals.CreateSign(slot.SignRoot.transform, slot.Site.SignX, groundY, _layer.position.z, false);
-            slot.SignRoot.AddComponent<CRPCStamp>();
-            var payOwner = slot.SignRoot.AddComponent<FarmPasturePayOwner>();
-            slot.Owner = payOwner.Pointer;
-            slot.PayCallback = (Il2CppSystem.Action<Player>)((Player player) => Complete(slot, player));
-            slot.StartCallback = (Il2CppSystem.Action<Player>)((Player player) => Start(slot, player));
-            Owners.Add(slot.Owner, slot);
-
-            slot.Payable = slot.SignRoot.AddComponent<PayableComponent>();
-            slot.Payable.forceBlockPayment = true;
-            var owner = payOwner.Cast<IPayableComponentOwner>();
-            slot.Payable.Init(owner);
-            slot.Payable.Price = FarmPasturePolicy.Price;
-            slot.Payable.Currency = CurrencyType.Coins;
-            slot.Payable.priceIncrease = 0;
-            slot.Payable.indicatorSpacing = 0.4f;
-            slot.Payable.indicatorOffset = Vector2.zero;
-            slot.Payable.playerPayPointOffset = Vector2.zero;
-            slot.Payable.playerPayDistance = 1.15f;
-            slot.Payable.payablePlacementExclusionDistance = 0f;
-            slot.Payable.payablePlacementExclusionOffset = Vector2.zero;
-            slot.Payable.repositionInSplitScreen = false;
-            slot.Payable.glowOnSelect = false;
-            slot.Payable.needsNewNetId = false;
-#if MONO
-            slot.Payable.OnTransactionStartedCallback += slot.StartCallback;
-#else
-            slot.Payable.add_OnTransactionStartedCallback(slot.StartCallback);
-#endif
-            if (owner.OnPay == null || owner.CanPay(null) || owner.IsLocked(null, out var reason)
-                || reason != LockIndicator.LockReason.NotLocked)
-                throw new InvalidOperationException("Pasture payment owner interface mismatch");
-
-            slot.Postbox = NetworkPostbox.Instance;
-            slot.Header = slot.Postbox.RegisterObject(slot.SignRoot, CRPCType.SemiStatic);
-            if (!HeaderMatches(slot)) throw new InvalidOperationException("Pasture payment header mismatch");
+            slot.Build = new PaymentPoint(slot, rebuy: false);
+            CreatePaymentPoint(slot.Build);
+            var root = slot.Build.Root;
+            slot.Sign = FarmPastureVisuals.CreateSign(root.transform, slot.Site.SignX, root.transform.position.y,
+                _layer.position.z, false);
             slot.SignLight = new CustomShopLighting("FarmPastureSign");
-            slot.SignLight.Attach(slot.SignRoot.transform, BiomeHolder.Inst?.BiomeIndex ?? -1);
-            slot.SignRoot.SetActive(true);
-            slot.PayablePointer = slot.Payable.Pointer;
-            Payables[slot.PayablePointer] = slot;
+            slot.SignLight.Attach(root.transform, BiomeHolder.Inst?.BiomeIndex ?? -1);
+            root.SetActive(true);
+            Payables[slot.Build.PayablePointer] = slot;
             SignSlots.Add(slot);
             bool blocked = _game.state != Game.State.Playing || Time.timeScale <= 0f || IslandSaveData.isSavingGame;
-            slot.Payable.forceBlockPayment = blocked;
+            slot.Build.Payable.forceBlockPayment = blocked;
             _signsBlocked = blocked;
             _nextSignTick = 0d;
             return true;
@@ -530,6 +1016,55 @@ internal static class FarmPastureRuntime
             Warn("create sign", e);
             return false;
         }
+    }
+
+    private static void CreatePaymentPoint(PaymentPoint point)
+    {
+#if IL2CPP
+        if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(FarmPasturePayOwner)))
+            ClassInjector.RegisterTypeInIl2Cpp(typeof(FarmPasturePayOwner),
+                new RegisterTypeOptions { Interfaces = new[] { typeof(IPayableComponentOwner) } });
+#endif
+        var slot = point.Slot;
+        float groundY = ResolveGroundY(slot.Site.SignX, slot.Farm.transform.position.y);
+        point.Root = NewRoot(point.Rebuy ? "KEM_FarmPastureRebuy" : "KEM_FarmPastureSign", slot.Site.SignX, groundY);
+        point.Root.AddComponent<CRPCStamp>();
+        var payOwner = point.Root.AddComponent<FarmPasturePayOwner>();
+        point.Owner = payOwner.Pointer;
+        point.PayCallback = (Il2CppSystem.Action<Player>)((Player player) => Complete(point, player));
+        point.StartCallback = (Il2CppSystem.Action<Player>)((Player player) => Start(point, player));
+        Owners.Add(point.Owner, point);
+
+        var payable = point.Payable = point.Root.AddComponent<PayableComponent>();
+        payable.forceBlockPayment = true;
+        var owner = payOwner.Cast<IPayableComponentOwner>();
+        payable.Init(owner);
+        payable.Price = point.Price;
+        payable.Currency = CurrencyType.Coins;
+        payable.priceIncrease = 0;
+        payable.indicatorSpacing = 0.4f;
+        payable.indicatorOffset = Vector2.zero;
+        payable.playerPayPointOffset = Vector2.zero;
+        payable.playerPayDistance = 1.15f;
+        payable.payablePlacementExclusionDistance = 0f;
+        payable.payablePlacementExclusionOffset = Vector2.zero;
+        payable.repositionInSplitScreen = false;
+        payable.glowOnSelect = false;
+        payable.needsNewNetId = false;
+#if MONO
+        payable.OnTransactionStartedCallback += point.StartCallback;
+#else
+        payable.add_OnTransactionStartedCallback(point.StartCallback);
+#endif
+        if (owner.OnPay == null || owner.CanPay(null) || owner.IsLocked(null, out var reason)
+            || reason != LockIndicator.LockReason.NotLocked)
+            throw new InvalidOperationException("Pasture payment owner interface mismatch");
+
+        point.Postbox = NetworkPostbox.Instance;
+        if (point.Postbox == null) throw new InvalidOperationException("Pasture payment postbox unavailable");
+        point.Header = point.Postbox.RegisterObject(point.Root, CRPCType.SemiStatic);
+        if (!HeaderMatches(point)) throw new InvalidOperationException("Pasture payment header mismatch");
+        point.PayablePointer = payable.Pointer;
     }
 
     private static bool PreparePen(Slot slot)
@@ -549,6 +1084,7 @@ internal static class FarmPastureRuntime
             slot.View = new FarmPastureVisuals.View(slot.PenRoot.transform, slot.Site, groundY, _layer.position.z, seed);
             slot.PenLight = new CustomShopLighting("FarmPasture");
             slot.PenLight.Attach(slot.PenRoot.transform, BiomeHolder.Inst?.BiomeIndex ?? -1);
+            EnsureRebuyPoint(slot);
             return true;
         }
         catch (Exception e)
@@ -559,17 +1095,35 @@ internal static class FarmPastureRuntime
         }
     }
 
-    private static bool HeaderMatches(Slot slot)
+    private static void EnsureRebuyPoint(Slot slot)
     {
-        if (slot.Header == null || slot.Postbox == null || slot.SignRoot == null || slot.Payable == null
-            || slot.Postbox.Pointer != NetworkPostbox.Instance?.Pointer
-            || slot.Header.HeaderType != CRPCType.SemiStatic || slot.Header.NetID == 0
-            || slot.Header.referencedGO != slot.SignRoot || slot.Payable.parentHeaderRef?.Pointer != slot.Header.Pointer
-            || slot.Header.RemoteMethodList == null || slot.Header.RemoteMethodList.Count < 3) return false;
-        return slot.Postbox.MasterSemiCRPCHLookup.TryGetValue(slot.SignRoot, out var rootHeader)
-            && rootHeader?.Pointer == slot.Header.Pointer
-            && slot.Postbox.SemiStaticObjects.TryGetValue(slot.Header.NetID, out var idHeader)
-            && idHeader?.Pointer == slot.Header.Pointer;
+        if (HeaderMatches(slot.Rebuy) || NetworkPostbox.Instance == null) return;
+        RemovePaymentPoint(slot.Rebuy);
+        slot.Rebuy = new PaymentPoint(slot, rebuy: true);
+        try
+        {
+            CreatePaymentPoint(slot.Rebuy);
+            slot.Rebuy.Root.SetActive(true);
+        }
+        catch (Exception e)
+        {
+            RemovePaymentPoint(slot.Rebuy);
+            slot.Rebuy = null;
+            Warn("create pasture tool payable", e);
+        }
+    }
+
+    private static bool HeaderMatches(PaymentPoint point)
+    {
+        if (point == null || point.Header == null || point.Postbox == null || point.Root == null || point.Payable == null
+            || point.Postbox.Pointer != NetworkPostbox.Instance?.Pointer
+            || point.Header.HeaderType != CRPCType.SemiStatic || point.Header.NetID == 0
+            || point.Header.referencedGO != point.Root || point.Payable.parentHeaderRef?.Pointer != point.Header.Pointer
+            || point.Header.RemoteMethodList == null || point.Header.RemoteMethodList.Count < 3) return false;
+        return point.Postbox.MasterSemiCRPCHLookup.TryGetValue(point.Root, out var rootHeader)
+            && rootHeader?.Pointer == point.Header.Pointer
+            && point.Postbox.SemiStaticObjects.TryGetValue(point.Header.NetID, out var idHeader)
+            && idHeader?.Pointer == point.Header.Pointer;
     }
 
     private static bool IsLocal(Player player)
@@ -577,20 +1131,33 @@ internal static class FarmPastureRuntime
             && (player == _kingdom.playerOne || player == _kingdom.playerTwo);
 
     internal static Il2CppSystem.Action<Player> PayCallback(IntPtr owner)
-        => Owners.TryGetValue(owner, out Slot slot) ? slot.PayCallback : null;
+        => Owners.TryGetValue(owner, out var point) ? point.PayCallback : null;
 
     internal static bool CanPay(IntPtr owner, Player player)
     {
         try
         {
-            if (player == null || !Owners.TryGetValue(owner, out Slot slot) || !IsLocal(player)
-                || slot.Payment.Settled || _campaignKey == null || !Enabled || _game == null || _game.state != Game.State.Playing
-                || IslandSaveData.isSavingGame || !_game.CanSave || slot.SignRoot == null || !slot.SignRoot.activeInHierarchy
-                || !Eligible(slot.Farm) || !CanOfferSign(slot.Farm)) return false;
+            if (!IsLocal(player) || !Owners.TryGetValue(owner, out var point)
+                || point.Payment.Settled || !PaymentsOpen() || point.Root == null || !point.Root.activeInHierarchy
+                || !Eligible(point.Slot.Farm)) return false;
+            if (point.Rebuy)
+            {
+                var target = RebuyKind(point.Slot);
+                if (target == FarmSpecialistKind.None
+                    || (point.Payment.Payer != 0 && point.Target != target)) return false;
+            }
+            else if (!CanOfferSign(point.Slot.Farm))
+            {
+                RetireSignAfterCallback(point.Slot);
+                CancelPending(point);
+                return false;
+            }
+
             long payer = player.Pointer.ToInt64();
             if (player._payState == Player.PayState.Completed)
-                return player._completingPayable == slot.Payable && slot.Payment.CanSettle(payer, true, Floating(player));
-            return slot.Payment.Payer == 0 || slot.Payment.Payer == payer;
+                return player._completingPayable == point.Payable
+                    && point.Payment.CanSettle(payer, true, Floating(player), point.Price);
+            return point.Payment.Payer == 0 || point.Payment.Payer == payer;
         }
         catch (Exception e)
         {
@@ -599,49 +1166,88 @@ internal static class FarmPastureRuntime
         }
     }
 
-    private static int Floating(Player player) => player._floatingCurrency?.Count ?? 0;
-    private static bool Selected(Player player, Slot slot) => player != null && player.selectedPayable == slot.Payable;
-
-    private static void Start(Slot slot, Player player)
+    private static bool PaymentsOpen()
     {
-        if (!CanPay(slot.Owner, player) || !Selected(player, slot) || !slot.Payment.TryArm(player.Pointer.ToInt64())) return;
-        slot.Payer = player;
-        if (!PendingSlots.Contains(slot)) PendingSlots.Add(slot);
-        _hasPendingPayment = PendingSlots.Count > 0;
+        if (_campaignKey == null || !Enabled || _game == null || _game.state != Game.State.Playing
+            || Time.timeScale <= 0f || IslandSaveData.isSavingGame || !_game.CanSave) return false;
+        var managers = Managers.Inst;
+        return SameIsland(managers?.game, managers?.world, managers?.world?.gameLayer, GlobalSaveData._loaded);
     }
 
-    private static void Complete(Slot slot, Player player)
+    private static int Floating(Player player) => player._floatingCurrency?.Count ?? 0;
+    private static bool Selected(Player player, PaymentPoint point)
+        => player != null && point.Payable != null && player.selectedPayable == point.Payable;
+
+    private static void Start(PaymentPoint point, Player player)
     {
-        if (slot.Payment.Settled || player == null || player._completingPayable != slot.Payable) return;
+        if (!CanPay(point.Owner, player) || !Selected(player, point) || !point.Payment.TryArm(player.Pointer.ToInt64())) return;
+        point.Payer = player;
+        if (point.Rebuy) point.Target = RebuyKind(point.Slot);
+        PendingPayments.Add(point);
+    }
+
+    private static void Complete(PaymentPoint point, Player player)
+    {
+        if (point.Payment.Settled || player == null || player._completingPayable != point.Payable) return;
+        Slot slot = point.Slot;
+        bool charged = false;
         try
         {
-            if (!CanPay(slot.Owner, player) || !HeaderMatches(slot)
-                || Managers.Inst.world != _world || _game.currentLand != _land
-                || GlobalSaveData._loaded?.Pointer != _global?.Pointer
-                || CampaignSaveData.current?.Pointer != _campaign?.Pointer
-                || !SiteStillAvailable(slot) || !PreparePen(slot)
-                || !FarmPasturePersistence.TryBuild(_global, _campaign, _campaignKey, _land, slot.FarmKey, slot.Site))
+            if (!CanPay(point.Owner, player) || !HeaderMatches(point))
             {
-                RemovePen(slot);
-                Cancel(slot, player);
+                Cancel(point, player);
                 return;
             }
-            slot.Payment.Settle();
-            SettledSigns.Add(slot);
-            ReleasePayment(slot);
-            // Signal the native island/global save sequence. Native Player consumes the
-            // floating coins when this callback returns, before the queued save runs.
-            _game.TriggerSave();
-            slot.Payable.forceBlockPayment = true;
-            slot.Sign.enabled = false;
+
+            if (point.Rebuy)
+            {
+                if (point.Target != RebuyKind(slot) || SpawnTool(slot, point.Target, atSign: true) == null)
+                {
+                    Cancel(point, player);
+                    return;
+                }
+                charged = true;
+                ReleasePayment(point);
+                point.Payment.Reset();
+                point.Payable.forceBlockPayment = true;
+                _game.TriggerSave();
+                return;
+            }
+
+            if (!SiteStillAvailable(slot) || !PreparePen(slot)
+                || (slot.Record = FarmPasturePersistence.TryBuild(_global, _campaign, _campaignKey, _land,
+                    slot.FarmKey, slot.Site)) == null)
+            {
+                RemovePen(slot);
+                Cancel(point, player);
+                return;
+            }
+            point.Payment.Settle();
+            charged = true;
+            ReleasePayment(point);
+            RetireSignAfterCallback(slot);
             ActivatePen(slot);
+            IssueInitialTools(slot);
+            // Native Player consumes the floating coins before the queued save runs.
+            SaveAndRequestNativeSave();
         }
         catch (Exception e)
         {
-            RemovePen(slot);
-            if (!slot.Payment.Settled) Cancel(slot, player);
+            if (!charged)
+            {
+                if (!point.Rebuy) RemovePen(slot);
+                Cancel(point, player);
+            }
             Warn("complete payment", e);
         }
+    }
+
+    private static void RetireSignAfterCallback(Slot slot)
+    {
+        slot.Build.Payable.forceBlockPayment = true;
+        if (slot.Sign != null) slot.Sign.enabled = false;
+        // The native player still holds the payable while evaluating or completing it.
+        if (!RetiredSigns.Contains(slot)) RetiredSigns.Add(slot);
     }
 
     private static void ActivatePen(Slot slot)
@@ -685,129 +1291,149 @@ internal static class FarmPastureRuntime
 
     internal static void CancelPendingTransactions()
     {
-        if (!_hasPendingPayment) return;
-        for (int i = PendingSlots.Count - 1; i >= 0; i--)
-            CancelPending(PendingSlots[i]);
+        for (int i = PendingPayments.Count - 1; i >= 0; i--)
+            CancelPending(PendingPayments[i]);
     }
 
-    private static void CancelPending(Slot slot)
+    private static void BlockPayments()
     {
-        if (slot.Payable == null || slot.Payment.Settled) return;
+        foreach (Slot slot in SignSlots)
+            if (slot.Build?.Payable != null) slot.Build.Payable.forceBlockPayment = true;
+        foreach (Slot slot in PenSlots)
+            if (slot.Rebuy?.Payable != null) slot.Rebuy.Payable.forceBlockPayment = true;
+        _signsBlocked = true;
+        CancelPendingTransactions();
+    }
+
+    private static void CancelPending(PaymentPoint point)
+    {
+        if (point?.Payable == null || point.Payment.Settled) return;
         try
         {
-            Player payer = slot.Payer;
-            Cancel(slot, payer);
+            Player payer = point.Payer;
+            Cancel(point, payer);
             if (_kingdom != null)
             {
-                if (_kingdom.playerOne != payer) Cancel(slot, _kingdom.playerOne);
-                if (_kingdom.playerTwo != payer) Cancel(slot, _kingdom.playerTwo);
+                if (_kingdom.playerOne != payer) Cancel(point, _kingdom.playerOne);
+                if (_kingdom.playerTwo != payer) Cancel(point, _kingdom.playerTwo);
             }
         }
         catch (Exception e) { Warn("cancel payment", e); }
     }
 
-    private static void ReleaseFinishedPayment(Slot slot)
+    private static void ReleaseFinishedPayment(PaymentPoint point)
     {
-        if (slot.Payment.Payer == 0) return;
-        Player payer = slot.Payer;
+        Player payer = point.Payer;
         if (payer == null || (payer._payState == Player.PayState.None && Floating(payer) == 0))
         {
-            if (payer != null && payer._completingPayable == slot.Payable) payer._completingPayable = null;
-            ReleasePayment(slot);
+            if (payer != null && payer._completingPayable == point.Payable) payer._completingPayable = null;
+            ReleasePayment(point);
         }
     }
 
-    private static void Cancel(Slot slot, Player player)
+    private static void Cancel(PaymentPoint point, Player player)
     {
-        if (player == null || !player.hasLocalAuthority) return;
-        bool selected = Selected(player, slot);
+        if (player == null || !player.hasLocalAuthority || point.Payable == null) return;
+        bool selected = Selected(player, point);
         Payable completing = player._completingPayable;
-        if (!FarmPasturePolicy.OwnsUnsettledPayment(slot.Payment.Settled, selected, completing == slot.Payable, completing != null))
+        if (!FarmPasturePolicy.OwnsUnsettledPayment(point.Payment.Settled, selected, completing == point.Payable, completing != null))
             return;
         player.CancelTransaction();
         player.DropFloatingCurrency();
-        if (player._completingPayable == slot.Payable) player._completingPayable = null;
-        if (Selected(player, slot)) player.DeselectPayable();
-        if (slot.Payer == player) ReleasePayment(slot);
+        if (player._completingPayable == point.Payable) player._completingPayable = null;
+        if (Selected(player, point)) player.DeselectPayable();
+        if (point.Payer == player) ReleasePayment(point);
     }
 
-    private static void ReleasePayment(Slot slot)
+    private static void ReleasePayment(PaymentPoint point)
     {
-        slot.Payer = null;
-        slot.Payment.Release();
-        PendingSlots.Remove(slot);
-        _hasPendingPayment = PendingSlots.Count > 0;
+        point.Payer = null;
+        point.Target = FarmSpecialistKind.None;
+        point.Payment.Release();
+        PendingPayments.Remove(point);
     }
 
     internal static void OnOwnerDisabled(IntPtr owner)
     {
-        if (Owners.TryGetValue(owner, out Slot slot)) RemoveSign(slot);
+        if (!Owners.TryGetValue(owner, out var point)) return;
+        if (point.Rebuy)
+        {
+            RemovePaymentPoint(point);
+            point.Slot.Rebuy = null;
+        }
+        else RemoveSign(point.Slot);
     }
 
     private static void RemoveSign(Slot slot)
     {
-        if (slot.Owner != IntPtr.Zero) Owners.Remove(slot.Owner);
-        if (slot.PayablePointer != IntPtr.Zero) Payables.Remove(slot.PayablePointer);
-        slot.PayablePointer = IntPtr.Zero;
+        if (slot.Build == null) return;
+        Payables.Remove(slot.Build.PayablePointer);
         SignSlots.Remove(slot);
-        SettledSigns.Remove(slot);
+        RetiredSigns.Remove(slot);
         if (_selectedOne == slot) _selectedOne = null;
         if (_selectedTwo == slot) _selectedTwo = null;
+        RemovePaymentPoint(slot.Build, slot.SignLight);
+        slot.Build = null;
+        slot.SignLight = null;
+        slot.Sign = null;
+    }
+
+    private static void RemovePaymentPoint(PaymentPoint point, CustomShopLighting light = null)
+    {
+        if (point == null) return;
+        Owners.Remove(point.Owner);
         try
         {
-            if (slot.Payable != null)
+            if (point.Payable != null)
             {
-                slot.Payable.forceBlockPayment = true;
-                CancelPending(slot);
-                if (slot.StartCallback != null)
+                point.Payable.forceBlockPayment = true;
+                CancelPending(point);
+                if (point.StartCallback != null)
                 {
 #if MONO
-                    slot.Payable.OnTransactionStartedCallback -= slot.StartCallback;
+                    point.Payable.OnTransactionStartedCallback -= point.StartCallback;
 #else
-                    slot.Payable.remove_OnTransactionStartedCallback(slot.StartCallback);
+                    point.Payable.remove_OnTransactionStartedCallback(point.StartCallback);
 #endif
                 }
             }
         }
         catch (Exception e) { Warn("detach payable", e); }
-        try { Deregister(slot); }
-        catch (Exception e) { Warn("deregister sign", e); }
-        DestroyRoot(slot.SignRoot, slot.SignLight);
-        slot.SignLight = null;
-        slot.SignRoot = null;
-        slot.Sign = null;
-        slot.Header = null;
-        slot.Postbox = null;
-        slot.Payable = null;
-        slot.Owner = IntPtr.Zero;
-        slot.PayCallback = null;
-        slot.StartCallback = null;
-        ReleasePayment(slot);
+        try { Deregister(point); }
+        catch (Exception e) { Warn("deregister payable", e); }
+        DestroyRoot(point.Root, light);
+        ReleasePayment(point);
     }
 
-    private static void Deregister(Slot slot)
+    private static void Deregister(PaymentPoint point)
     {
-        if (slot.Postbox == null || slot.SignRoot == null) return;
-        var byRoot = slot.Postbox.MasterSemiCRPCHLookup;
-        var byId = slot.Postbox.SemiStaticObjects;
+        if (point.Postbox == null || point.Root == null) return;
+        var byRoot = point.Postbox.MasterSemiCRPCHLookup;
+        var byId = point.Postbox.SemiStaticObjects;
         if (byRoot == null || byId == null) return;
-        byRoot.TryGetValue(slot.SignRoot, out var registered);
-        CRPCHeader header = slot.Header;
-        if (header == null && registered?.referencedGO == slot.SignRoot) header = registered;
+        byRoot.TryGetValue(point.Root, out var registered);
+        CRPCHeader header = point.Header;
+        if (header == null && registered?.referencedGO == point.Root) header = registered;
         if (header == null || header.HeaderType != CRPCType.SemiStatic) return;
         bool ownsRoot = registered?.Pointer == header.Pointer;
         bool ownsId = byId.TryGetValue(header.NetID, out var indexed) && indexed?.Pointer == header.Pointer;
-        if (ownsRoot && ownsId) slot.Postbox.DeregisterObject(slot.SignRoot, header.NetID, CRPCType.SemiStatic);
+        if (ownsRoot && ownsId) point.Postbox.DeregisterObject(point.Root, header.NetID, CRPCType.SemiStatic);
         else
         {
-            if (ownsRoot) byRoot.Remove(slot.SignRoot);
+            if (ownsRoot) byRoot.Remove(point.Root);
             if (ownsId) byId.Remove(header.NetID);
         }
     }
 
     private static void RemovePen(Slot slot)
     {
+        FarmSpecialistCitizen.UnbindCitizen(slot.Keeper, restoreNative: true);
+        FarmSpecialistCitizen.UnbindCitizen(slot.Groom, restoreNative: true);
+        SetCitizen(slot, KeeperKind, null);
+        SetCitizen(slot, GroomKind, null);
         PenSlots.Remove(slot);
+        RemovePaymentPoint(slot.Rebuy);
+        slot.Rebuy = null;
         DestroyRoot(slot.PenRoot, slot.PenLight);
         slot.PenRoot = null;
         slot.PenLight = null;
@@ -839,10 +1465,10 @@ internal static class FarmPastureRuntime
         Payables.Clear();
         PenSlots.Clear();
         SignSlots.Clear();
-        PendingSlots.Clear();
-        SettledSigns.Clear();
+        PendingPayments.Clear();
+        RetiredSigns.Clear();
         Removed.Clear();
-        _hasPendingPayment = false;
+
         _selectedOne = _selectedTwo = null;
         _signsBlocked = false;
         _nextSignTick = 0d;
@@ -850,7 +1476,9 @@ internal static class FarmPastureRuntime
 
     internal static void Clear(string reason)
     {
+        bool preservePopSpawnXs = reason == "world-changed" && ReferenceEquals(_world, null);
         ClearSlots();
+        ClearSpecialists(clearPopSpawnXs: !preservePopSpawnXs);
         FarmPastureVisuals.Clear();
         if (reason == "driver-destroyed" || reason == "deinitialize" || reason == "destroy")
             FarmPasturePersistence.Clear();
@@ -859,6 +1487,7 @@ internal static class FarmPastureRuntime
         _world = null;
         _kingdom = null;
         _layer = null;
+        _reference = null;
         _game = null;
         _global = null;
         _campaign = null;

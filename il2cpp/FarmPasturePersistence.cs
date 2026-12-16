@@ -74,10 +74,10 @@ internal static class FarmPasturePersistence
     internal static IReadOnlyList<FarmPastureRecord> Enumerate(string campaign, int land)
         => _document?.Enumerate(campaign, land) ?? Array.Empty<FarmPastureRecord>();
 
-    internal static bool TryBuild(GlobalSaveData global, CampaignSaveData campaign, string key,
+    internal static FarmPastureRecord TryBuild(GlobalSaveData global, CampaignSaveData campaign, string key,
         int land, int farmKeyMilli, FarmPastureSite site)
     {
-        if (key == null || CurrentCampaignKey(global, campaign) != key) return false;
+        if (key == null || CurrentCampaignKey(global, campaign) != key) return null;
         var record = new FarmPastureRecord
         {
             Campaign = key,
@@ -86,7 +86,7 @@ internal static class FarmPasturePersistence
             NearEdge = site.NearEdge,
             Side = site.Side
         };
-        if (!_document.TryAdd(record)) return false;
+        if (!_document.TryAdd(record)) return null;
         try
         {
             _prefs.SetString(Key, _document.Encode());
@@ -97,7 +97,14 @@ internal static class FarmPasturePersistence
             throw;
         }
         _hasSavedDocument = true;
-        return true;
+        return record;
+    }
+
+    internal static void WriteSnapshot()
+    {
+        if (_prefs == null || _document == null) return;
+        _prefs.SetString(Key, _document.Encode());
+        _hasSavedDocument = true;
     }
 
     // No native campaign GUID is serialized by the supported game builds. Associate our GUIDs
@@ -230,7 +237,13 @@ internal static class FarmPasturePersistence
     {
         [HarmonyPrefix]
         [HarmonyPriority(Priority.First)]
-        private static void Prefix() => FarmPastureRuntime.CancelPendingTransactions();
+        private static void Prefix(int __0, int __1, int __2)
+        {
+            try { FarmPastureRuntime.PrepareBeforeIslandSave(__0, __1, __2); }
+            catch (Exception e) { FarmPastureRuntime.Warn("save pasture citizens", e); }
+            FarmPastureRuntime.CancelPendingTransactions();
+            Observe(GlobalSaveData._loaded);
+        }
     }
 
     [HarmonyPatch(typeof(IslandSaveData), nameof(IslandSaveData.Delete), new[] { typeof(int), typeof(int), typeof(int) })]

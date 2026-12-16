@@ -40,6 +40,8 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPasturePondAtlas.png" LogicalName="KingdomEnhancedMod.FarmPasturePondAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPastureSheepAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureSheepAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPastureHayAtlas.png" LogicalName="KingdomEnhancedMod.FarmPastureHayAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPastureBucketTool.png" LogicalName="KingdomEnhancedMod.FarmPastureBucketTool.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPasturePitchforkTool.png" LogicalName="KingdomEnhancedMod.FarmPasturePitchforkTool.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/FarmPigeonAtlas.png" LogicalName="KingdomEnhancedMod.FarmPigeonAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/BankAssistantClerk.png" LogicalName="KingdomEnhancedMod.BankAssistantClerk.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/BankAssistantCaravan.png" LogicalName="KingdomEnhancedMod.BankAssistantCaravan.png" />

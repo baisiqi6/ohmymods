@@ -6,6 +6,8 @@ var tests = new (string Name, Action Run)[]
     ("Nearest rebind is globally greedy, stable, and one-to-one", NearestRebind),
     ("Tool promotes, drops on demotion, and promotes again", PromotionCycle),
     ("Lost tools and released citizens reopen capacity", ReleaseCapacity),
+    ("Pasture roles restore together without taking Mu Niu actors or tools", PastureRebind),
+    ("Coin shield absorbs damage cleanly before dropping tools", CoinShield),
 };
 
 foreach (var (name, run) in tests)
@@ -91,6 +93,50 @@ static void ReleaseCapacity()
     Require(tracking.ReleaseCitizen(2, out _) && CanPurchase(true, 1));
     tracking.Clear();
     Require(tracking.Tools.Count == 0 && tracking.Citizens.Count == 0);
+}
+
+static void PastureRebind()
+{
+    var tracking = new FarmSpecialistTracking<float, float>();
+    var kinds = new[] { FarmSpecialistKind.PastureKeeper, FarmSpecialistKind.PastureGroom, FarmSpecialistKind.PastureKeeper };
+    float[] nativeXs = { 9.8f, 9.9f, 10.15f, 21f };
+    Require(tracking.BindCitizen(0, FarmSpecialistKind.MuNiu, nativeXs[0]));
+    Require(tracking.TrackTool(0, FarmSpecialistKind.MuNiu, nativeXs[0]));
+    var matches = new List<(int SavedIndex, int LiveIndex)>();
+    foreach (bool tools in new[] { false, true })
+    {
+        var available = Enumerable.Range(0, nativeXs.Length).Where(i => tools
+            ? !tracking.TryGetTool(i, out _) : !tracking.TryGetCitizen(i, out _)).ToArray();
+        FarmSpecialistCitizen.MatchNearestIndices(new[] { 10.0f, 10.2f, -25f },
+            available.Select(i => nativeXs[i]).ToArray(), tools ? 1f : 1.25f, matches);
+        Require(matches.Count == 2);
+        foreach (var (saved, live) in matches)
+        {
+            int id = available[live];
+            Require(tools ? tracking.TrackTool(id, kinds[saved], nativeXs[id]) : tracking.BindCitizen(id, kinds[saved], nativeXs[id]));
+        }
+    }
+    Require(tracking.TryGetCitizen(1, out var keeper) && keeper.Kind == FarmSpecialistKind.PastureKeeper);
+    Require(tracking.TryGetCitizen(2, out var groom) && groom.Kind == FarmSpecialistKind.PastureGroom);
+    Require(tracking.TryGetCitizen(0, out var ox) && ox.Kind == FarmSpecialistKind.MuNiu);
+    Require(tracking.TryGetTool(1, out var bucket) && bucket.Kind == FarmSpecialistKind.PastureKeeper);
+    Require(tracking.TryGetTool(2, out var fork) && fork.Kind == FarmSpecialistKind.PastureGroom);
+    Require(!tracking.TryGetTool(3, out _) && !tracking.TryGetCitizen(3, out _));
+}
+
+static void CoinShield()
+{
+    Require(FarmSpecialistCitizen.UsesCoinShield(FarmSpecialistKind.PastureKeeper));
+    Require(FarmSpecialistCitizen.UsesCoinShield(FarmSpecialistKind.PastureGroom));
+    Require(!FarmSpecialistCitizen.UsesCoinShield(FarmSpecialistKind.MuNiu));
+    Require(!FarmSpecialistCitizen.UsesCoinShield(FarmSpecialistKind.None));
+
+    Require(FarmSpecialistCitizen.EvaluateCoinShieldHit(0, 1) == FarmSpecialistCitizen.CoinShieldOutcome.Ignore);
+    Require(FarmSpecialistCitizen.EvaluateCoinShieldHit(1, 0) == FarmSpecialistCitizen.CoinShieldOutcome.Ignore);
+    Require(FarmSpecialistCitizen.EvaluateCoinShieldHit(1, -1) == FarmSpecialistCitizen.CoinShieldOutcome.Ignore);
+    Require(FarmSpecialistCitizen.EvaluateCoinShieldHit(1, 1) == FarmSpecialistCitizen.CoinShieldOutcome.AbsorbWithCoins);
+    Require(FarmSpecialistCitizen.EvaluateCoinShieldHit(3, 2) == FarmSpecialistCitizen.CoinShieldOutcome.AbsorbWithCoins);
+    Require(FarmSpecialistCitizen.EvaluateCoinShieldHit(1, 2) == FarmSpecialistCitizen.CoinShieldOutcome.DropRemainingCoinsAndDemote);
 }
 
 static void Require(bool condition, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(condition))] string expression = "")
