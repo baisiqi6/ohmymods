@@ -79,7 +79,7 @@ internal static class ProfessionPreferenceChecks
         ("SpeedMultiplier", 1f), ("InfiniteSteedStamina", false), ("HoldPurchaseEnabled", false),
         ("PetGuardEnabled", false), ("CrownStealerSlowdownEnabled", false), ("KnightRecruitRangeEnabled", false),
         ("RoleScaleEnabled", false), ("WallEngineerEnabled", false), ("WorldLayoutEnabled", false),
-        ("TowerSpotMultiplier", 2f), ("WallSpotMultiplier", 1f), ("TowerLadderCleanup", false),
+        ("TowerSpotMultiplier", 1f), ("WallSpotMultiplier", 1f), ("TowerLadderCleanup", false),
         ("WallSpotDiagnostics", false), ("DivineParametersEnabled", false), ("CalendarEnabled", false),
         ("EnemyCountMultiplier", 1f), ("EnemyTimelineSpeed", 1f), ("SteedCooldownMultiplier", 1f),
         ("StaffCooldownMultiplier", 1f), ("FarmCatsEnabled", false),

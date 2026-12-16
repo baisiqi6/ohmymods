@@ -121,7 +121,7 @@ internal static class WorldConfigPresets
             BeggarSpawnIntervalSeconds = 120,
             BeggarCampCapacity = 4,
             MapSizeMultiplier = 2f,
-            TowerSpotMultiplier = 2f,
+            TowerSpotMultiplier = 1f,
             WallSpotMultiplier = 1f,
             EnemyCountMultiplier = 1f,
             EnemyTimelineSpeed = 1f,

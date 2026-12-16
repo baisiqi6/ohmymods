@@ -51,7 +51,7 @@ static WorldConfigSnapshot Universal() => new()
     BeggarSpawnIntervalSeconds = 120,
     BeggarCampCapacity = 4,
     MapSizeMultiplier = 2f,
-    TowerSpotMultiplier = 2f,
+    TowerSpotMultiplier = 1f,
     WallSpotMultiplier = 1f,
     EnemyCountMultiplier = 1f,
     EnemyTimelineSpeed = 1f,
@@ -367,8 +367,8 @@ static void PartialOverlay() => WithPath(path =>
         {"version":1,"profiles":{
             "greece":{"SpeedMultiplier":99,"ArcherScatterEnabled":false,"FastBuild":null,
                 "NativeGemChestBonus":0,"EnemyCountMultiplier":"NaN","StaffCooldownMultiplier":1e99,
-                "CrossbowRecruitmentRatio":0.68,"AutoRestockWorkersTarget":-9,"future":{"value":true}},
-            "egypt":{"PetGuardEnabled":"false","CoinCourierEnabled":false,"BeggarCampCapacity":7},
+                "CrossbowRecruitmentRatio":0.68,"AutoRestockWorkersTarget":-9,"TowerSpotMultiplier":2,"future":{"value":true}},
+            "egypt":{"PetGuardEnabled":"false","CoinCourierEnabled":false,"BeggarCampCapacity":7,"TowerSpotMultiplier":3},
             "classic":false}}
         """);
     var store = new WorldConfigProfileStore(path);
@@ -379,6 +379,7 @@ static void PartialOverlay() => WithPath(path =>
     Equal(true, greece.FastBuild);
     Equal(0, greece.NativeGemChestBonus);
     Equal(2f, greece.EnemyCountMultiplier);
+    Equal(2f, greece.TowerSpotMultiplier);
     Equal(0.375f, greece.StaffCooldownMultiplier);
     Equal(0.75f, greece.CrossbowRecruitmentRatio);
     Equal(1, greece.AutoRestockWorkersTarget);
@@ -391,6 +392,7 @@ static void PartialOverlay() => WithPath(path =>
     Equal(false, egypt.CoinCourierEnabled);
     Equal(7, egypt.BeggarCampCapacity);
     Equal(3f, egypt.SpeedMultiplier);
+    Equal(3f, egypt.TowerSpotMultiplier);
     Equal(1f, egypt.FlailOfAnubisCooldownMultiplier);
     Equal(1f, egypt.OtherArtefactCooldownMultiplier);
     Equal(4, egypt.FlailOfAnubisWarriorCount);
@@ -463,6 +465,11 @@ static void NumericSanitization()
         AutoRestockPapyrusScrollsTarget = 1, AutoRestockForgeSwordsTarget = 1
     };
     Snapshot(expected, WorldConfigPresets.SanitizeForBiome(raw, 5));
+    foreach (float value in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+    {
+        raw.TowerSpotMultiplier = value;
+        Equal(1f, WorldConfigPresets.SanitizeForBiome(raw, 5).TowerSpotMultiplier);
+    }
     raw.CrossbowRecruitmentRatio = 0.56f;
     Equal(0.5f, WorldConfigPresets.SanitizeForBiome(raw, 5).CrossbowRecruitmentRatio);
     raw.CrossbowRecruitmentRatio = 0.92f;

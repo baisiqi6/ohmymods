@@ -246,7 +246,7 @@ public static class ModConfig
         // 箭塔基底（可购买塔位）密度倍数：1=原生密度（不补点），2=目标间距减半
         // （约两倍点位），上限 4。对原生参考集幂等补放（间距估计/铺点范围只取
         // 原生基底，反复读档密度不爬升），现有存档读档即生效。
-        TowerSpotMultiplier = config.Bind("World", "TowerSpotMultiplier", 2f,
+        TowerSpotMultiplier = config.Bind("World", "TowerSpotMultiplier", 1f,
             new ConfigDescription("箭塔基底密度倍数（1=原生密度，最大4）",
                 new AcceptableValueRange<float>(1f, 4f)));
 
