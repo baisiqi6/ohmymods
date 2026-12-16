@@ -1,6 +1,7 @@
 #if !ZHUGE_CORE_ONLY
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -58,6 +59,8 @@ internal static class ZhugeRuntime
     private static CustomShopLighting _lighting;
     private static int _land = -1, _reign = -1, _actorFrame = -1;
     private static float? _pavilionX;
+    private static float _pavilionExclusionHalfWidth = ZhugeAtlasContract.PavilionExclusionHalfWidth;
+    private static string _lastPavilionLogKey;
     private static float _visualClock, _doorElapsed = -1f, _nextPavilionSiteCheck;
     private static bool _inMenu, _clearing, _warned;
 
@@ -252,7 +255,7 @@ internal static class ZhugeRuntime
         // Allocate the placement predicate only when the cottage needs a new location.
         static bool TryPlaceCottage(in ZhugeWorldTimeSnapshot time, PayableManager manager, bool isUnlocked, out float x)
             => ZhugeCottagePlacementPlanner.TryPlaceCottage(_land, isUnlocked, time.CampfireX,
-                time.GroundMinX, time.GroundMaxX, CollectPlacementRanges(manager),
+                time.GroundMinX, time.GroundMaxX, CollectPlacementRanges(manager, ignoreNonBlockingPayables: false),
                 (center, width) => ZhugeCottagePlacementPlanner.OverlapsPayables(manager, center, width), out x);
     }
 
@@ -263,14 +266,24 @@ internal static class ZhugeRuntime
         if (payables == null || NetworkPostbox.Instance == null) return;
         float? townLeft = FindTownWallX(_kingdom, _layer, Side.Left);
         float? townRight = FindTownWallX(_kingdom, _layer, Side.Right);
-        if (!townLeft.HasValue || !townRight.HasValue) return;
+        if (!townLeft.HasValue || !townRight.HasValue)
+        {
+            if (PavilionLogChanged("no-intact-walls"))
+                LogPavilion($"skipped reason=no-intact-walls left={FormatPavilionWall(townLeft)} right={FormatPavilionWall(townRight)}");
+            return;
+        }
         if (_pavilionX.HasValue && !ZhugeCottagePlacementPlanner.PavilionInsideTown(townLeft, townRight, _pavilionX.Value))
+        {
             _pavilionX = null;
+            _pavilionExclusionHalfWidth = ZhugeAtlasContract.PavilionExclusionHalfWidth;
+        }
         if (Time.unscaledTime < _nextPavilionSiteCheck) return;
         var shopRef = ZhugeVisuals.FindShopReferenceRenderer(_layer);
         if (shopRef == null)
         {
             _nextPavilionSiteCheck = Time.unscaledTime + 0.5f;
+            if (PavilionLogChanged("no-shop-ref"))
+                LogPavilion($"skipped reason=no-shop-ref town=[{townLeft:F2},{townRight:F2}]");
             return;
         }
         if (!_pavilionX.HasValue)
@@ -303,12 +316,16 @@ internal static class ZhugeRuntime
                     }
             if (!ZhugeCottagePlacementPlanner.TryPlacePavilion(_land, true, snap.CampfireX, snap.GroundMinX,
                 snap.GroundMaxX, townLeft, townRight, shops, ranges,
-                (center, width) => ZhugeCottagePlacementPlanner.OverlapsPayables(payables, center, width), out float xPlaced))
+                (center, width) => ZhugeCottagePlacementPlanner.OverlapsPayables(payables, center, width),
+                out float xPlaced, out float placedHalfWidth))
             {
                 _nextPavilionSiteCheck = Time.unscaledTime + 0.5f;
+                if (PavilionLogChanged("no-town-space"))
+                    LogPavilion($"skipped reason=no-town-space town=[{townLeft:F2},{townRight:F2}] span={townRight.Value - townLeft.Value:F2}");
                 return;
             }
             _pavilionX = xPlaced;
+            _pavilionExclusionHalfWidth = placedHalfWidth;
         }
 
         try
@@ -344,7 +361,21 @@ internal static class ZhugeRuntime
             RetirePavilion();
             throw;
         }
+        if (PavilionLogChanged("ready"))
+            LogPavilion($"ready x={_pavilionX:F2} town=[{townLeft:F2},{townRight:F2}] halfWidth={_pavilionExclusionHalfWidth:0.0####}");
     }
+
+    private static bool PavilionLogChanged(string key)
+    {
+        if (_lastPavilionLogKey == key) return false;
+        _lastPavilionLogKey = key;
+        return true;
+    }
+
+    private static void LogPavilion(FormattableString message)
+        => KingdomEnhancedPlugin.Instance?.LogSource?.LogInfo("[ZhugePavilion] " + FormattableString.Invariant(message));
+
+    private static string FormatPavilionWall(float? x) => x?.ToString("F2", CultureInfo.InvariantCulture) ?? "none";
 
     private static bool IsNativeShop(Payable payable)
     {
@@ -402,8 +433,13 @@ internal static class ZhugeRuntime
         CancelPavilionPayment(_kingdom.playerOne);
         CancelPavilionPayment(_kingdom.playerTwo);
         RetirePavilion();
+        float withdrawnX = _pavilionX.Value;
         _pavilionX = null;
+        _pavilionExclusionHalfWidth = ZhugeAtlasContract.PavilionExclusionHalfWidth;
         _actor = null;
+        if (PavilionLogChanged("withdrawn"))
+            LogPavilion($"withdrawn reason=outside-town x={withdrawnX:F2} town=[{FormatPavilionWall(left)},{FormatPavilionWall(right)}]");
+        _lastPavilionLogKey = null;
         return true;
 
         void CancelPavilionPayment(Player player)
@@ -468,7 +504,17 @@ internal static class ZhugeRuntime
         => payable != null && _right?.Payable != null && _right.Payable == payable && _right.Payable.isActiveAndEnabled
             && _record?.IsWorkshopUnlocked(_land) == true && FeatureEnabled;
 
-    private static List<ZhugePlacementRange> CollectPlacementRanges(PayableManager payables)
+    private static bool IsIgnoredPlacementPayable(Payable payable)
+    {
+#if MONO
+        return payable is Steed or PayablePlayer or Merchant or PayableBush;
+#else
+        return payable.TryCast<Steed>() != null || payable.TryCast<PayablePlayer>() != null
+            || payable.TryCast<Merchant>() != null || payable.TryCast<PayableBush>() != null;
+#endif
+    }
+
+    private static List<ZhugePlacementRange> CollectPlacementRanges(PayableManager payables, bool ignoreNonBlockingPayables = true)
     {
         var ranges = new List<ZhugePlacementRange>();
         var all = payables.AllPayables;
@@ -477,7 +523,7 @@ internal static class ZhugeRuntime
             var payable = all[i];
             if (payable == null || !payable.isActiveAndEnabled || !payable.transform.IsChildOf(_layer)) continue;
             float distance = payable.payablePlacementExclusionDistance;
-            if (distance <= 0f) continue;
+            if (distance <= 0f || (ignoreNonBlockingPayables && IsIgnoredPlacementPayable(payable))) continue;
             float x = payable.PayableExclusionPoint();
             ranges.Add(new ZhugePlacementRange(x - distance, x + distance));
         }
@@ -535,7 +581,7 @@ internal static class ZhugeRuntime
         payable.payablePlacementExclusionDistance = site.Kind switch
         {
             SiteKind.Cottage => 1.625f,
-            SiteKind.Prayer => ZhugeAtlasContract.PavilionExclusionHalfWidth,
+            SiteKind.Prayer => _pavilionExclusionHalfWidth,
             _ => 0f,
         };
 #if MONO
@@ -866,6 +912,8 @@ internal static class ZhugeRuntime
             _record = null;
             _actor = null;
             _pavilionX = null;
+            _pavilionExclusionHalfWidth = ZhugeAtlasContract.PavilionExclusionHalfWidth;
+            _lastPavilionLogKey = null;
             _land = _reign = _actorFrame = -1;
             _visualClock = _nextPavilionSiteCheck = 0f;
             _doorElapsed = -1f;
