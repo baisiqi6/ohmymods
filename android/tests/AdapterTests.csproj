@@ -35,6 +35,7 @@
     <Compile Include="ProfessionPreferenceChecks.cs" />
     <Compile Include="EconomyMenuChecks.cs" />
     <Compile Include="../Patch_EconomyAutoRestockMenu.cs" />
+    <Compile Include="../PatchWorld_MapLandUnlock245.cs" />
     <Compile Include="../FloatLayout.cs" />
     <Compile Include="../MobileDiagnosticsCore.cs" />
     <Compile Include="../PanelGesture.cs" />

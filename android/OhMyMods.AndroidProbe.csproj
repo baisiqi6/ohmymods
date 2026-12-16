@@ -451,6 +451,7 @@
     <Compile Include="../il2cpp/FarmSpecialistCitizen.cs" Link="Shared/FarmSpecialistCitizen.cs" />
     <Compile Include="../il2cpp/ZhugeRuntime.cs" Link="Shared/ZhugeRuntime.cs" />
     <Compile Include="../il2cpp/Patch_ZhugeHooks.cs" Link="Shared/Patch_ZhugeHooks.cs" />
+    <Compile Include="PatchWorld_MapLandUnlock245.cs" />
   </ItemGroup>
 
   <ItemGroup>

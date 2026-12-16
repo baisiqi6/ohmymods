@@ -13,6 +13,7 @@ using System.Threading;
 using OhMyMods.AndroidProbe;
 using Config = KingdomEnhancedMod.ModConfig;
 using EnemyPatch = KingdomEnhancedMod.PatchWorld_EnemyManager;
+using MapLandUnlock245Policy = KingdomEnhancedMod.MapLandUnlock245Policy;
 using PlayerSpeedPolicy = KingdomEnhancedMod.PlayerSpeedPolicy;
 using RoleScaleCatalog = KingdomEnhancedMod.RoleScaleCatalog;
 using RoleScaleStore = KingdomEnhancedMod.RoleScaleStore;
@@ -214,6 +215,7 @@ internal static class Program
         Checks.Check(Config.IslandMapEnabled.Value == islandMap && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 2,
             "island map second toggle restores the prior choice and saves once");
         EnemyMathChecks.Run();
+        MapLandUnlock245PolicyChecks();
         EconomyMenuChecks.RunMenu();
         ArtefactPreferenceChecks();
         ProfessionPreferenceChecks.RunCoinCourierActions();
@@ -238,6 +240,32 @@ internal static class Program
             ArtifactChecks.Run(Path.GetFullPath(artifactArgs[0]), artifactVersion);
         Console.WriteLine("adapter tests: " + Checks.Passed + " passed / " + Checks.Failed + " failed");
         return Checks.Failed == 0 ? 0 : 1;
+    }
+
+    private static void MapLandUnlock245PolicyChecks()
+    {
+        var notStarted = (Started: false, Completed: false);
+        var started = (Started: true, Completed: false);
+        var completed = (Started: true, Completed: true);
+
+        foreach (var (scenario, requireCompletion, primary, hasAdditional, additional, expected) in new[]
+        {
+            ("Greek outer island or Olympus before its quest starts", false, notStarted, false, notStarted, false),
+            ("Greek outer island or Olympus after its quest starts", false, started, false, notStarted, true),
+            ("Greek outer island or Olympus after its quest completes", false, completed, false, notStarted, true),
+            ("Egypt E/F/G before either quest starts", true, notStarted, true, notStarted, false),
+            ("Egypt E/F/G after both quests start", true, started, true, started, false),
+            ("Egypt E/F/G with only the primary quest completed", true, completed, true, started, false),
+            ("Egypt E/F/G with only the additional quest completed", true, started, true, completed, false),
+            ("Egypt E/F/G after both quests complete", true, completed, true, completed, true),
+            ("single completion gate with a started quest", true, started, false, completed, false),
+            ("single completion gate with a completed quest", true, completed, false, notStarted, true),
+            ("dual start gate with only the additional quest started", false, notStarted, true, started, false),
+            ("dual start gate with only the primary quest started", false, started, true, notStarted, false),
+            ("dual start gate after both quests start", false, started, true, started, true),
+        })
+            Checks.Check(MapLandUnlock245Policy.Evaluate(requireCompletion, primary.Started, primary.Completed,
+                hasAdditional, additional.Started, additional.Completed) == expected, "map land unlock 2.4.5: " + scenario);
     }
 
     private static void PlayerSpeedPolicyChecks()
@@ -3409,8 +3437,10 @@ internal static class ArtifactChecks
         Checks.Check(FindType(reader, "KingdomEnhancedMod", oldBerserkerHook).IsNil
                 && !ownerNames.Contains("KingdomEnhancedMod." + oldBerserkerHook),
             "Android artifact excludes the old Berserker promotion sequence");
+        const string mapLandUnlockHook = "UIMainMapLand_IsUnlockedCheck_245_Patch";
         foreach (var (hook, expectedTargets, newInteropOnly) in new[]
         {
+            (mapLandUnlockHook, 1, true),
             ("EntityUpdateDispatch+MoverWorldBoundary", 1, false),
             ("EntityUpdateDispatch+KnightUpdate", 1, false),
             ("EntityUpdateDispatch+ArcherCacheBoundary", 1, false),
@@ -3755,6 +3785,9 @@ internal static class ArtifactChecks
                     || (sbyte)il[instructions[constructor - 1].OperandOffset] == expectedTargets),
                 hook + " declares exactly " + expectedTargets + " expected Harmony targets");
         }
+        var mapLandUnlockOwner = FindType(reader, "KingdomEnhancedMod", mapLandUnlockHook);
+        if (!mapLandUnlockOwner.IsNil)
+            CheckMapLandUnlock245Artifact(pe, reader, reader.GetTypeDefinition(mapLandUnlockOwner));
         CheckHeroicBiomeICalls(pe, reader);
         Checks.Check(!ownerNames.Contains("KingdomEnhancedMod.ShopPlanner_Start_WorldShopRetry_Patch"),
             "Android never detours the four-byte ARM64 ShopPlanner.Start tail call");
@@ -4304,7 +4337,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 475 : 441;
+        int expectedOwnerCount = hasLurkerHooks ? 476 : 441;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -4453,6 +4486,32 @@ internal static class ArtifactChecks
         }
     }
 
+    private static void CheckMapLandUnlock245Artifact(PEReader pe, MetadataReader reader, TypeDefinition owner)
+    {
+        Checks.Check(ReadPatchTargets(reader, owner.GetCustomAttributes())
+                .SequenceEqual(new[] { ("Il2Cpp.UIMainMapLand", "IsUnlockedCheck") }),
+            "2.4.5 map land unlock patch targets Il2Cpp.UIMainMapLand.IsUnlockedCheck");
+        var prefix = owner.GetMethods().FirstOrDefault(handle =>
+        {
+            var method = reader.GetMethodDefinition(handle);
+            return reader.GetString(method.Name) == "Prefix" && method.RelativeVirtualAddress != 0
+                && method.GetCustomAttributes().Any(attribute =>
+                    AttributeTypeName(reader, reader.GetCustomAttribute(attribute).Constructor) == "HarmonyLib.HarmonyPrefix");
+        });
+        Checks.Check(!prefix.IsNil, "2.4.5 map land unlock patch has a Harmony prefix");
+        if (prefix.IsNil) return;
+
+        var config = FindType(reader, "KingdomEnhancedMod", "ModConfig");
+        var enabled = config.IsNil ? default : reader.GetTypeDefinition(config).GetFields().FirstOrDefault(handle =>
+            reader.GetString(reader.GetFieldDefinition(handle).Name) == nameof(Config.Enabled));
+        var instructions = IlInstructionReader.Read(pe.GetMethodBody(reader.GetMethodDefinition(prefix).RelativeVirtualAddress).GetILBytes(),
+            "UIMainMapLand_IsUnlockedCheck_245_Patch::Prefix");
+        Checks.Check(!enabled.IsNil && !instructions.Any(i =>
+                (i.OpCode.OperandType == OperandType.InlineField || i.OpCode.OperandType == OperandType.InlineTok)
+                && i.OperandToken == MetadataTokens.GetToken(enabled)),
+            "2.4.5 map land unlock prefix does not reference ModConfig.Enabled");
+    }
+
     private static void CheckPurseCounterArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe)
     {
         const string mod = "KingdomEnhancedMod";
@@ -4579,7 +4638,7 @@ internal static class ArtifactChecks
         var features = loadedMessage?.Split(" gameplay_features=", 2).ElementAtOrDefault(1)?.Split(',');
         foreach (string feature in new[] { "barren_grass_reseed", "greece_fire_hermit_cabin", "greece_hermit_quota", "dusk_safe_autosave" })
             Checks.Check(features?.Contains(feature, StringComparer.Ordinal) == true, "OHMYMODS_ANDROID_PROBE_LOADED includes " + feature);
-        foreach (string feature in new[] { "egypt_demolisher_hermit", "egypt_mount_islands" })
+        foreach (string feature in new[] { "egypt_demolisher_hermit", "egypt_mount_islands", "map_land_unlock_245" })
             Checks.Check(features != null && features.Contains(feature, StringComparer.Ordinal) == hasLurkerHooks,
                 "OHMYMODS_ANDROID_PROBE_LOADED reports " + feature + " only on Android 2.4.5");
 
