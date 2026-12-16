@@ -457,6 +457,54 @@ internal enum CrossWorldMountGrantOutcome
     AbortNoMarker = 2,
 }
 
+internal readonly struct MountIslandPreviewCandidate
+{
+    internal readonly CrossWorldMountDefinition Definition;
+    internal readonly bool MarkerInCampaign;
+    internal readonly bool ReceiptInCampaign;
+    internal readonly bool SeasonalEligible;
+    internal readonly bool AssetsReady;
+
+    internal MountIslandPreviewCandidate(CrossWorldMountDefinition definition, bool markerInCampaign,
+        bool receiptInCampaign, bool seasonalEligible, bool assetsReady)
+    {
+        Definition = definition;
+        MarkerInCampaign = markerInCampaign;
+        ReceiptInCampaign = receiptInCampaign;
+        SeasonalEligible = seasonalEligible;
+        AssetsReady = assetsReady;
+    }
+}
+
+internal static class MountIslandUnvisitedPreviewPolicy
+{
+    internal static bool ShouldPreviewUnvisitedDetail(bool isOverview, bool isCurrentReign, bool grantEnabled,
+        bool isExtensionLand, bool visited, bool isCurrentLand, double lastPlayedTimeDays, int existingSteedCount,
+        bool landReadSucceeded, bool allowMissingLandSlot)
+        => !isOverview && isCurrentReign && grantEnabled && isExtensionLand && !visited && !isCurrentLand
+            && double.IsFinite(lastPlayedTimeDays) && lastPlayedTimeDays == 0d && existingSteedCount == 0
+            && (landReadSucceeded || allowMissingLandSlot);
+
+    internal static int CollectPreviewSteedTypes(int biomeIndex, int targetLand,
+        IReadOnlyList<MountIslandPreviewCandidate> candidates, Span<int> output)
+    {
+        int count = 0;
+        for (int i = 0; i < candidates.Count && count < output.Length; i++)
+        {
+            MountIslandPreviewCandidate candidate = candidates[i];
+            CrossWorldMountDefinition definition = candidate.Definition;
+            if (definition == null || !CrossWorldMountPolicy.IsDefinitionAvailableInBiome(biomeIndex, definition)
+                || MountIslandSplitPolicy.GetTargetLand(biomeIndex, definition.Id) != targetLand
+                || candidate.MarkerInCampaign || candidate.ReceiptInCampaign
+                || !candidate.SeasonalEligible || !candidate.AssetsReady
+                || output.Slice(0, count).IndexOf(definition.SteedTypeId) >= 0) continue;
+
+            output[count++] = definition.SteedTypeId;
+        }
+        return count;
+    }
+}
+
 /// <summary>
 /// 一次生成的授予事务（纯逻辑）：Runtime 在 GetBlocks 发布列表时 Begin，CloneInto 观察到
 /// 目标实例进入某个 Level 时 NotePlaced(levelPointer)，生成正常结束 Complete(targetLevelPointer)
