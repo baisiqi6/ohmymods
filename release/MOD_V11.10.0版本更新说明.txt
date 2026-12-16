@@ -1,0 +1,55 @@
+Kingdom Enhanced Mod 11.10.0 — Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.4.5 纯 Mod 三端正式版
+
+本批基于 v11.9.1（eeeb11d7）之后合入的全部 11 笔提交（至 5046fea5），同步发布 Windows 2.5.1–2.5.3 x64（IL2CPP）、Mac 2.4.7 Mono（Universal 2 / ARM64）与 Android 2.4.5 纯 Mod（产物 A）三端正式包（完全兼容旧存档，无重开档要求）。桌面按世界独立配置档由 77 项扩至 81 项、自动补货扩至 13 类 / 17 通道。按 VERSIONING.md 整批最高变更类型递增一次 MINOR 并使 PATCH 归零：v11.9.1 → v11.10.0。
+三份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含任何游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。Mac 2.4.0 IL2CPP 仍使用 v11.0.0，Windows 2.4.3 仍使用 v11.1.0，Windows 2.4.0 保留历史 v10.8.35。
+
+一、核心新玩法与面板升级
+1. 埃及移植希腊战船编队 + 埃及举旗 5 档扩编与 3 组平衡坐骑光环（#642 / PR #647）：
+   - F5「世界」页与 Android 2.4.5 面板新增「埃及舰队小船」（仅埃及可用、埃及默认开启）：解锁石墙/铁墙科技自动配给 2 / 4 艘希腊战船，单侧通关后自动集结至仍有怪物的威胁侧，举旗出征可随队载人协同推进；
+   - 新增「埃及举旗强化」（仅埃及可用、埃及默认开启）：提供 5 档神器编队基础人数（7–12 人，随坐骑流派额外 +0/+1/+2），3 组平衡坐骑流派光环覆盖全部 46 种坐骑，并完整惠及宝石盾卫、火枪手、普通弩手与英雄弓箭手（关闭后，下次重新举旗不再应用强化）。
+2. 自动补货新增「狂战士隐士塔」与「骑士隐士塔」（#650 / PR #654）：
+   - F5「自动补货」页扩至 13 类 / 17 通道，新增「狂战士隐士塔自动补货」与「骑士隐士塔自动补货」两项独立开关（全生态可用、默认关闭、归入 T3 优先级、双倍金库付款，按世界独立配置持久化；Android 端同步持久化配置与运行时钩子）。
+3. 骑士风格分配面板新增全岛 / 左侧 / 右侧分翼作用域（#644 / PR #645）：
+   - F5「骑士」页新增「全岛 / 左侧 / 右侧」三档作用域标签，支持按左翼、右翼独立调整六国骑士风格配比与均分重洗。
+4. 长按连续购买纳入 4 金币外墙派骑士出征旗（#646 / PR #648）：
+   - 开启 F5「便捷 → 长按连续购买」后，外墙 PayableBorder 4 金币派骑士出征旗支持长按连买，批量派兵更顺手。
+
+二、40 PPU 美术升级、地图秒开与桑基鱼塘重制
+1. 诸葛木牛流马 40 PPU 升级与方案 B 完整农业循环（#649 / PR #653）：
+   - 诸葛木牛与流马全面升级 40 PPU 高精像素美术，实装木牛方案 B 多格顺畅耕作、停机摘帽歇息、丰收擦汗播种与回运粮袋完整农业循环。
+2. 埃及 3 座坐骑岛暖沙全彩原画 + 方案 B 凹弧群岛 + 大地图秒开瘦身（#651 / PR #655 + #652 / PR #656）：
+   - 消除跨世界多岛打开世界大地图时的空白延迟与 4.64M-px 主线程纹理实时解码卡顿；
+   - 埃及 3 座跨世界坐骑探索岛（Land 7/8/9）全面升级暖沙全彩像素原画、埃及专属地标贴图与方案 B 自然凹弧群岛排布（三端均已同步 6 张新资源）。
+3. 本岛像素横轴舆图精修（#641 / PR #643）：
+   - 精修本岛像素横轴舆图（Tab / Esc 卷轴）的布局对齐与视觉层级细节。
+4. 桑基鱼塘 Style A 重绘 + 扩建木牌 v2 去白边 + 冬天/未满田禁刷修复（PR #660 + #657 / PR #661）：
+   - 农牧渔桑基鱼塘全套升级 Style A 原版无描边大色块提亮重绘，扩建木牌 v2 彻底去除白边改为悬吊木匾；
+   - 修复冬天或原版农田尚未种满时误刷桑基鱼塘扩建木牌的问题（防止开春抢占原版农田位；已建成的饲养场与鱼塘冬日仍正常运作）。
+
+三、Android 端专项同步与稳定性修复
+1. 修复 Android 端 ZhugeLiumaRuntime 调用被引擎裁剪的 Rigidbody2D.get_simulated 引发的 ICall 缺失异常（#639 / PR #640），同步补齐 AdapterTests 静态回归门禁；
+2. Android 2.4.5 同步纳入埃及舰队小船与埃及举旗强化（+12 Hook owners，2.4.5 总计 460 Hook owners / 81 份内置像素资源 / 95 项设备配置）、埃及 3 坐骑岛暖沙全彩贴图与狂战士/骑士隐士塔自动补货配置及钩子。
+
+四、三端安装与升级说明（操作前务必先备份存档与 Mod 配置）
+
+【A. Windows 2.5.1 – 2.5.3 x64（KingdomEnhancedMod_v11.10.0_Windows251-253_x64.zip）】
+1. 完全退出游戏，先备份实际生效存档（默认 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\ 或独立副本 UserSaves\）及游戏目录下 BepInEx\config\。
+2. 已在 2.5.1–2.5.3 使用 v11.2.0–v11.9.1 者直接解压覆盖游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，既有配置（自动平滑扩展至 81 项）、缩放与存档全部保留；若游戏刚通过 Steam 升至 2.5.3，请先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 再覆盖；从 2.4.x 升级者先清空旧加载器与旧 BepInEx.cfg。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.10.0 build=11.10.0（启用物理多线程时输出 [Physics2D] applied P1_FULL）。
+
+【B. Mac 2.4.7 Mono（KingdomEnhancedMod_v11.10.0_Mac247_Mono.zip）】
+1. 仅适用于 Mac 2.4.7 Mono（libmonobdwgc-2.0.dylib 存在且不含 GameAssembly.dylib）。备份原生 macOS 存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录后迁回个人配置（勿覆盖新版 BepInEx.cfg；若覆盖旧 v11.8.0 目录务必先删除遗留的 5 个冲突 BCL shim DLL）。
+2. 浏览器下载后如遇 Gatekeeper 拦截，确认来源为官方 GitHub Release 后仅对 3 个入口文件非递归解除隔离（绝不触及 .app）：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后双击或运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.10.0.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.10.0 build=11.10.0 loading...。
+
+【C. Android 2.4.5 纯 Mod 包（KingdomEnhancedMod_v11.10.0_Android245_PureMod.zip）】
+1. 本公开包仅包含纯 Mod 模块 OhMyMods.AndroidProbe.dll 与校验说明（不含游戏 APK 或 LemonLoader 运行库），适用于已部署 LemonLoader 的 Android 2.4.5（versionCode=25903）环境。
+2. 完全退出游戏后，将包内 OhMyMods.AndroidProbe.dll 替换至：
+   /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+   即可完成无损更新（保留全部本地存档、MelonPreferences.cfg、world-profiles.v1.json 与 role-scales.v1.json）；启动时如遇 2.4.5 原版 10–30 秒冷启黑屏请勿触屏或强杀。
+
+五、验证与已知边界
+- 本批完成全 7 路 Release 构建（mac247-mono / mac240 / win243 / win248 / win251 / android-2.4.0 / android-2.4.5 全 0W/0E）、全量核心回归（含 MonoCompatTests 17/17、Android AdapterTests 2.4.5 & 2.4.0 --strict、egypt-fleet-boats、egypt-banner-boost、hermit-tower-restock、knight-style-panel、hold-purchase、map-island-art-variants、farm-pasture-fishpond、zhuge 等）及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 合入 release/v9.5.13 后，基于最终合入 SHA 干净重建全部三份公开纯 Mod ZIP 与本机私有 android-245-beta.11 APK，逐包核验 DLL 元数据精确匹配 11.10.0+<最终合入SHA>、Mac 严格 4 DLL / 0 冲突 shim、程序化零游戏文件泄漏扫描 0 命中，并完成 Mac 独立临时目录洁净解包 --check-only 与 ARM64 沙盒实机冷启动冒烟（diff -qr 无损还原沙盒），完整实证与哈希挂追踪 Issue #662。
+- 持续观察边界：Steam 联机双人模式、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 interop、Android 2.4.5 实机安装升级及本批新玩法在全世界多岛跨季长局中的实玩表现。

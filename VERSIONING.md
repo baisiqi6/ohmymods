@@ -149,6 +149,25 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、双端 DLL 元数据（`11.9.1.0`）、日志 `build=11.9.1`、Git 标签 `v11.9.1`、双包文件名与 `release/MOD_V11.9.1版本更新说明.txt` 统一使用 `11.9.1`。
 - 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、包体积、SHA256、Mac 洁净解包冒烟与 Windows 镜像回执以 Issue #637 发布关口实测回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验两份 ZIP 内 `KingdomEnhancedMod.dll`（及 Mac `OhMyMods.PublicizerPatcher.dll`）的 `AssemblyInformationalVersionAttribute` 精确等于 `11.9.1+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中并经 Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原后再打标发布。Windows 2.5.3 独立沙盒实跑复验（由总控在发版后统一执行）、Steam 联机双人模式、Intel x86_64 实体 Mac 及各世界长局实玩均如实列为持续观察边界。
 
+## Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.4.5 三端 11.10.0 批次（2026-12-16）
+
+- 基于 `v11.9.1`（`eeeb11d7`）至 `origin/release/v9.5.13 @ 5046fea5` 已合入的全部 11 笔提交，同步发布 **Windows 2.5.1–2.5.3 x64（IL2CPP）**、**Mac 2.4.7 Mono（Universal 2 / ARM64）** 与 **Android 2.4.5 纯 Mod（产物 A）** 三端正式版（本机私有内测同步基于同一最终合入 SHA 打包 `android-245-beta.11`，严格仅本机归档不公开上传）。本批包含多项向后兼容新功能、美术/地图重构与性能/体验修复（桌面按世界独立配置档由 `77` 项扩至 `81` 项，自动补货扩至 `13` 类 / `17` 通道，80 项缩放滑块不变，完全兼容旧存档，无重开档或配置破坏）：
+  1. **埃及希腊战船移植 + 埃及举旗 5 档扩编与 3 组平衡坐骑光环（`#642` / PR `#647`）**：F5「世界」页（及 Android 2.4.5 面板）新增「埃及舰队小船」（石/铁城墙科技自动配给 2/4 艘希腊战船，单侧通关自动集结威胁侧，举旗随队推进）与「埃及举旗强化」（5 档神器编队基础人数 7–12 人、随坐骑流派额外 +0/+1/+2，3 组平衡坐骑流派覆盖全部 46 种坐骑并完整覆盖宝石盾卫/火枪/弩手/英雄射手），均为仅埃及可用且埃及默认开启；
+  2. **自动补货新增「狂战士隐士塔」与「骑士隐士塔」（`#650` / PR `#654`）**：F5「自动补货」页扩至 `13` 类 / `17` 通道，新增全生态可用的「狂战士隐士塔自动补货」与「骑士隐士塔自动补货」（均默认关闭，归入 T3 优先级，走双倍金库付款；Android 同步配置持久化与运行时钩子）；
+  3. **骑士风格分配面板分翼作用域（`#644` / PR `#645`）**：F5「骑士」页新增「全岛 / 左侧 / 右侧」作用域切换，支持按左右防线分别调整六国骑士风格配比；
+  4. **长按连续购买纳入 4 金币外墙派骑士出征旗（`#646` / PR `#648`）**：开启「长按连续购买」后，外墙 `PayableBorder` 4 金币派骑士出征旗亦支持长按连续派兵；
+  5. **诸葛木牛流马 40 PPU 升级与方案 B 农业循环（`#649` / PR `#653`）**：木牛与流马全面升级 `40 PPU` 精绘，落地木牛方案 B 多格顺畅耕作、停机摘帽歇息、丰收擦汗播种与回运粮袋完整农业循环；同步包含 Android 端 `ZhugeLiumaRuntime` 规避裁剪 `Rigidbody2D.get_simulated` 修复（`#639` / PR `#640`）；
+  6. **埃及 3 座坐骑岛暖沙全彩原画 + 方案 B 凹弧群岛 + 大地图秒开瘦身（`#651` / PR `#655` + `#652` / PR `#656`）**：消除跨世界多岛打开大地图空白延迟与 `4.64M-px` 主线程解码卡顿；埃及 3 座坐骑探索岛升级暖沙全彩像素原画、埃及专属地标与方案 B 自然凹弧排布；
+  7. **本岛像素横轴舆图精修 & 桑基鱼塘 Style A 重绘与防误刷修复（`#641` / PR `#643` + PR `#660` + `#657` / PR `#661`）**：精修本岛像素横轴舆图布局与视觉层级；农牧渔桑基鱼塘全套升级 Style A 原版无描边大色块提亮重绘与扩建木牌 v2 去白边悬吊木匾，并禁止冬天与未满田农场误刷扩建木牌（防止开春抢占原版农田位，已建鱼塘冬日正常运作）。
+  整批包含多项向后兼容新功能且无旧存档/配置不兼容破坏，按整批最高变更类型递增一次 MINOR 并使 PATCH 归零：`11.9.1` → **`11.10.0`**（独立整数段，`9` 后递增至 `10`）。
+- 本批在单一 GitHub Public Release `v11.10.0` 同时提供三份 **100% 独立纯 Mod 正式包**（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥）：
+  1. **Windows 2.5.1–2.5.3 x64（IL2CPP）**：`KingdomEnhancedMod_v11.10.0_Windows251-253_x64.zip`（BepInEx `6.0.0-be.793` + CoreCLR `6.0.7` + Unity `6000.3.8f1` 运行库 + `KingdomEnhancedMod.dll`）；
+  2. **Mac 2.4.7 Mono（Universal 2 / ARM64）**：`KingdomEnhancedMod_v11.10.0_Mac247_Mono.zip`（开源 BepInEx `6.0.0-be.793` Unity.Mono + Doorstop `4.6.0` + 干净 `BepInEx.cfg` + 5 规则 `OhMyMods.PublicizerPatcher.dll` + 插件目录严格 4 DLL / 5 个冲突 BCL shim 0 残留 + `launcher.command` + `THIRD_PARTY_LICENSES.txt`）；
+  3. **Android 2.4.5 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.10.0_Android245_PureMod.zip`（仅含最终同源 SHA 编译的 `OhMyMods.AndroidProbe.dll` + SHA-256 校验 + 中文安装与版本说明；一体化私测 APK `android-245-beta.11` 严格仅保留本机 `.local/releases/android-245-beta.11/`，不入仓亦不公开上传）。
+  Mac 2.4.0 IL2CPP 仍为 `v11.0.0`，Windows 2.4.3 仍为 `v11.1.0`，Windows 2.4.0 保留历史 `v10.8.35`。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识与既有测试兼容）、三端程序集 `AssemblyFileVersion`（`11.10.0.0`）与 `AssemblyInformationalVersion`（`11.10.0+<最终合入SHA>`）、Git 标签 `v11.10.0`、三份发布包名、`RELEASE_MANIFEST_v11.10.0*.json`、`release/MOD_V11.10.0版本更新说明.txt` 与 `release/MOD_V11.10.0功能与玩法说明.md` 统一使用 `11.10.0`。
+- 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、三包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-245-beta.11` 封包回执及 Windows 镜像同步情况以 Issue #662 发布关口实测回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部三份公开 ZIP 内 DLL 元数据精确等于 `11.10.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。Steam 联机双人模式、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop`、Android 2.4.5 实机安装 `beta.11` 及各项新玩法多岛跨季长局实玩均如实列为持续观察边界。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。
