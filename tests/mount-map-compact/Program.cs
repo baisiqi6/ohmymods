@@ -345,41 +345,87 @@ internal static class Program
         var boxes = EgyptMapFixture.Graphics;
         var native = EgyptMapFixture.Union;
         var slots = new MountIslandFrame[3];
-        foreach (var (w, h) in new[] { (312f, 194f), (282f, 175f), (380f, 194f), (250f, 180f), (312f, 160f) })
+        var wall = new MountIslandFrame(-150f, -60f, 150f, 65f);
+        var wallBoxes = new[] { wall };
+        // Real Mac 2.4.7 A_Ra fixed state graphics union (Boat_Egypt Icon + Merchant Egypt).
+        var realState = new MountIslandFrame(-27f, -26.1f, -11f, 22.4f);
+        foreach (var (w, h) in new[]
         {
-            // Offset the visible rect to check the absolute paper coordinate path as well.
+            (312f, 194f), (282f, 175f), (380f, 194f), (250f, 180f), (312f, 160f),
+            (240f, 180f), (320f, 240f), (256f, 144f), (312f, 150f)
+        })
+        {
             var visible = new MountIslandFrame(-11f, 7f, w - 11f, h + 7f);
             var usable = new MountIslandFrame(-9f, 9f, w - 13f, h - 13f);
-            string label = $"Egypt {w}x{h}";
-            // Real Mac 2.4.7 Main_Map_Island_A_Ra_Egypt fixed state graphics union (Boat_Egypt Icon + Merchant Egypt).
-            var realState = new MountIslandFrame(-27f, -26.1f, -11f, 22.4f);
+            foreach (bool flatBottom in new[] { false, true })
             foreach (bool hasState in new[] { false, true })
             {
                 var state = hasState ? realState : default;
-                bool planned = MountIslandCompactLayout.TryPlanEgyptArc(visible, 18f, boxes, native,
-                    EgyptMapFixture.MaxTerrainWidth, aspect, hasState, state,
-                    out var upper, out var band, slots, out float scale);
-                Check(planned, label + " plans with state=" + hasState);
+                var obstacles = flatBottom ? wallBoxes : boxes;
+                var nativeUnion = flatBottom ? wall : native;
+                float maxWidth = flatBottom ? 100f : EgyptMapFixture.MaxTerrainWidth;
+                string label = $"Egypt {w}x{h} wall={flatBottom} state={hasState}";
+                bool planned = MountIslandCompactLayout.TryPlanEgyptArc(visible, 18f, obstacles, nativeUnion,
+                    maxWidth, aspect, hasState, state, out var upper, out var band, slots, out float scale);
+                Check(planned, label + " verifies Egypt arc");
                 if (!planned) continue;
+
                 float eh = slots[1].Height;
                 float rise7 = (slots[0].Y1 - slots[1].Y1) / eh;
                 float rise9 = (slots[2].Y1 - slots[1].Y1) / eh;
                 float lowGap = (upper.Y0 - slots[1].Y1) / eh;
-                double expectedGap = Math.Max(.242, 17.0 / 84.0 + 2.0 / eh);
-                if (hasState) expectedGap = Math.Max(expectedGap, (2.0 + state.Y1 - (boxes[0].Y0 - native.Y0) * scale) / eh - 0.5);
-                Check(Near(rise7, .497) && Near(rise9, .396) && Near(lowGap, expectedGap),
-                    label + $" approved rise/gap {rise7:F4}/{rise9:F4}/{lowGap:F4}");
+                const double requiredGap = 2.0001;
+                double expectedGap = Math.Max(.16, 17.0 / 84.0 + requiredGap / eh);
+                if (hasState)
+                {
+                    double stateObstacleOffset = flatBottom ? 0d : (boxes[0].Y0 - native.Y0) * scale;
+                    expectedGap = Math.Max(expectedGap, (requiredGap + state.Y1 - stateObstacleOffset) / eh - 0.5);
+                }
+                Check(Near(lowGap, expectedGap), label + $" center gap {lowGap:F4} expected {expectedGap:F4}");
+
                 float center7 = ((slots[0].X0 + slots[0].X1) / 2f - upper.X0) / upper.Width;
                 float center8 = ((slots[1].X0 + slots[1].X1) / 2f - upper.X0) / upper.Width;
                 float center9 = ((slots[2].X0 + slots[2].X1) / 2f - upper.X0) / upper.Width;
-                Check(center7 > .04f && center7 < .1341f && Near(center8, .5101) && center9 > .9041f && center9 < 1.05f,
-                    label + " west/east bay centers clear Ra and Bata while keeping arc");
+                Check(Near(center8, .5250), label + " center island at nominal position");
+                if (flatBottom)
+                {
+                    Check(Near(center7, .1340) && Near(center9, .9041), label + " unobstructed horizontal centers");
+                    for (int i = 0; i < slots.Length; i++)
+                    {
+                        double gap = requiredGap + (i == 0 ? 15.0 : i == 1 ? 17.0 : 16.0) / 84.0 * eh;
+                        if (hasState) gap = Math.Max(gap, requiredGap + state.Y1 - eh / 2.0);
+                        Check(Near(upper.Y0 - slots[i].Y1, gap, .001), label + " wall clamps slot " + i);
+                    }
+                }
+                else
+                {
+                    bool stateExtendsLeft = hasState && slots[1].Width * 0.5f < -state.X0;
+                    Check(center7 > .02f && center7 <= .1341f && center9 >= .9040f
+                        && center9 < (stateExtendsLeft ? 1.12f : 1.07f),
+                        label + " west/east centers clear the Ra/Bata barriers");
+                    Check(rise7 > .80f && rise9 > .80f, label + $" raised bays {rise7:F4}/{rise9:F4}");
+                    double westLimit = (boxes[2].Y0 - native.Y0) * scale - requiredGap - 15.0 / 84.0 * eh;
+                    double eastLimit = (boxes[3].Y0 - native.Y0) * scale - requiredGap - 16.0 / 84.0 * eh;
+                    if (hasState)
+                        eastLimit = Math.Min(eastLimit, (boxes[3].Y0 - native.Y0) * scale - requiredGap + eh / 2.0 - state.Y1);
+                    Check(Near(rise7, Math.Min(.95, lowGap + westLimit / eh))
+                        && Near(rise9, Math.Min(.92, lowGap + eastLimit / eh)),
+                        label + $" nominal or clamped lifts {rise7:F4}/{rise9:F4}");
+                }
                 Check(upper.IsInside(usable) && band.IsInside(usable)
-                    && Near(upper.Width, native.Width * scale) && Near(upper.Height, native.Height * scale),
+                    && Near(upper.Width, nativeUnion.Width * scale) && Near(upper.Height, nativeUnion.Height * scale),
                     label + " exact native affine and safe band");
+                if (hasState && !flatBottom && (w, h) is ((312f, 194f) or (282f, 175f) or (250f, 180f) or (312f, 160f)))
+                {
+                    // The full fixed-state height and its gap below Ra bound the original scale in these viewports.
+                    double originalScale = (usable.Height - realState.Height - requiredGap)
+                        / (native.Height - (boxes[0].Y0 - native.Y0));
+                    Check(Near(scale, originalScale), label + " retains original native scale with fixed state");
+                }
                 Check(Near(Math.Min(upper.X0, band.X0) + Math.Max(upper.X1, band.X1), usable.X0 + usable.X1)
                     && Near(Math.Min(upper.Y0, band.Y0) + upper.Y1, usable.Y0 + usable.Y1),
                     label + " archipelago is centered on both axes");
+
                 float previousRight = float.NegativeInfinity;
                 float bandX0 = float.PositiveInfinity, bandY0 = float.PositiveInfinity;
                 float bandX1 = float.NegativeInfinity, bandY1 = float.NegativeInfinity;
@@ -387,41 +433,31 @@ internal static class Program
                 {
                     var shore = slots[i];
                     var envelope = Envelope(shore, hasState, state);
-                    Check(Near(shore.Width / shore.Height, aspect) &&
-                        Near(shore.Width, .84 * EgyptMapFixture.MaxTerrainWidth * scale),
+                    Check(Near(shore.Width / shore.Height, aspect) && Near(shore.Width, 1.06 * maxWidth * scale),
                         label + " exact aspect and scale at " + i);
                     Check(envelope.IsInside(band) && envelope.X0 - previousRight >= 4f,
                         label + " state/shore hull gap at " + i);
                     previousRight = envelope.X1;
                     bandX0 = Math.Min(bandX0, envelope.X0); bandY0 = Math.Min(bandY0, envelope.Y0);
                     bandX1 = Math.Max(bandX1, envelope.X1); bandY1 = Math.Max(bandY1, envelope.Y1);
-                    EgyptClearance(usable, boxes, native, upper, scale, shore, hasState, state, i, label);
+                    EgyptClearance(usable, obstacles, nativeUnion, upper, scale, shore, hasState, state, i, label);
                 }
                 Check(Near(band.X0, bandX0) && Near(band.Y0, bandY0)
                     && Near(band.X1, bandX1) && Near(band.Y1, bandY1), label + " band equals envelope union");
-                if (!hasState) Console.WriteLine($"{label} s={scale:F4} width={slots[1].Width:F2} "
-                    + $"centers={center7:F4}/{center8:F4}/{center9:F4} rise={rise7:F3}/{rise9:F3} gap={lowGap:F3}");
+                if (!flatBottom)
+                {
+                    float g78 = Envelope(slots[0], hasState, state).HorizontalGap(Envelope(slots[1], hasState, state));
+                    float g89 = Envelope(slots[1], hasState, state).HorizontalGap(Envelope(slots[2], hasState, state));
+                    bool stateExtendsLeft = hasState && slots[1].Width * 0.5f < -state.X0;
+                    Check(stateExtendsLeft ? (g78 >= 4f && g89 >= 4f) : Math.Abs(g78 - g89) <= 0.02f * upper.Width,
+                        label + " balanced west/east spacing");
+                    Console.WriteLine($"{label} s={scale:F4} width={slots[1].Width:F2} "
+                        + $"centers={center7:F4}/{center8:F4}/{center9:F4} rise={rise7:F3}/{rise9:F3} gap={lowGap:F3}");
+                }
             }
         }
 
-        var wall = new MountIslandFrame(-150f, -60f, 150f, 65f);
         var paper = new MountIslandFrame(-180f, -110f, 180f, 115f);
-        var wallRealState = new MountIslandFrame(-27f, -26.1f, -11f, 22.4f);
-        foreach (bool wallHasState in new[] { false, true })
-        {
-            var ws = wallHasState ? wallRealState : default;
-            Check(MountIslandCompactLayout.TryPlanEgyptArc(paper, 18f, new[] { wall }, wall, 100f, aspect,
-                wallHasState, ws, out var wallUpper, out _, slots, out float wallScale),
-                "flat-bottom wall plans state=" + wallHasState);
-            for (int i = 0; i < slots.Length; i++)
-                EgyptClearance(paper, new[] { wall }, wall, wallUpper, wallScale, slots[i], wallHasState, ws, i, "flat-bottom wall");
-            if (!wallHasState)
-                Check(slots[0].Y1 < wallUpper.Y0 && slots[2].Y1 < wallUpper.Y0
-                    && Near(wallUpper.Y0 - slots[0].Y1, 2f + slots[0].Height * 15f / 84f, .001)
-                    && Near(wallUpper.Y0 - slots[2].Y1, 2f + slots[2].Height * 16f / 84f, .001),
-                    "flat-bottom wall clamps both lifted islands to landmark clearance");
-        }
-
         bool Reject(MountIslandFrame view, MountIslandFrame[] natives, float width, float ratio)
             => !MountIslandCompactLayout.TryPlanEgyptArc(view, 18f, natives, native, width, ratio,
                 false, default, out _, out _, slots, out _);

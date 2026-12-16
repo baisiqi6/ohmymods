@@ -460,6 +460,64 @@ namespace CrossWorldMountTests
             Check.Equal(1, MountMapLayoutPlan.RowOf(3, 2), "row-major index");
         }
 
+        private static void UnvisitedPreview()
+        {
+            bool ShouldPreview(bool overview = false, bool current = true, bool enabled = true,
+                bool extension = true, bool visited = false, bool currentLand = false, double played = 0d,
+                int spawns = 0, bool read = true, bool missingSlot = false)
+                => MountIslandUnvisitedPreviewPolicy.ShouldPreviewUnvisitedDetail(overview, current, enabled,
+                    extension, visited, currentLand, played, spawns, read, missingSlot);
+
+            Check.True(ShouldPreview(), "empty unvisited detail is eligible");
+            foreach (string status in new[] { "LandOutOfRange", "NullEntry" })
+                Check.True(ShouldPreview(read: false, missingSlot: true), status + " can preview");
+            foreach (string status in new[] { "NullReign", "NullLandData", "ReadFault" })
+                Check.False(ShouldPreview(read: false), status + " fails closed");
+            Check.False(ShouldPreview(overview: true), "overview stays clear of previews");
+            Check.False(ShouldPreview(current: false), "previous reign cannot preview");
+            Check.False(ShouldPreview(enabled: false), "disabled feature cannot preview");
+            Check.False(ShouldPreview(extension: false), "native land cannot preview");
+            Check.False(ShouldPreview(visited: true, read: false, missingSlot: true), "visited missing slot cannot preview");
+            Check.False(ShouldPreview(currentLand: true), "current land cannot preview");
+            Check.False(ShouldPreview(spawns: 1), "saved steeds take priority");
+            foreach (double days in new[] { 1d, -1d, double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+                Check.False(ShouldPreview(played: days), "played or Invalid days: " + days);
+
+            MountIslandPreviewCandidate Candidate(CrossWorldMountDefinition def, bool marker = false,
+                bool receipt = false, bool seasonal = true, bool assets = true) => new(def, marker, receipt, seasonal, assets);
+
+            var candidates = Array.ConvertAll(CrossWorldMountCatalog.Definitions, def => Candidate(def));
+            var output = new int[candidates.Length];
+            void Expect(int biome, int land, IReadOnlyList<MountIslandPreviewCandidate> input, params int[] expected)
+            {
+                int count = MountIslandUnvisitedPreviewPolicy.CollectPreviewSteedTypes(biome, land, input, output);
+                Check.Equal(string.Join(",", expected), string.Join(",", output.AsSpan(0, count).ToArray()),
+                    $"preview order and membership biome={biome} land={land}");
+            }
+
+            Expect(6, 7, candidates, 21, 22, 23, 24, 25, 26, 13, 6);
+            Expect(6, 8, candidates, 14, 15, 16, 2, 4, 3, 38, 0, 1, 5);
+            Expect(6, 9, candidates, 29, 30, 31, 32, 34, 35, 36, 37);
+            Expect(5, 11, candidates, 21, 22, 23, 24, 25, 26, 13, 6);
+            Expect(5, 13, candidates, 14, 15, 16, 2, 4, 7, 3, 38);
+            Expect(5, 14, candidates, 39, 40, 41, 42, 43, 44, 45);
+
+            var filtered = Array.ConvertAll(CrossWorldMountCatalog.Definitions, def => Candidate(def,
+                marker: def.Id == "woodlands.beetle", receipt: def.Id == "woodlands.golem",
+                seasonal: def.Id != "anniversary.rainbowpony", assets: def.Id != "greece.chimera"));
+            Expect(6, 8, filtered, 16, 2, 4, 3, 0, 1, 5);
+            Expect(5, 13, filtered, 16, 2, 4, 7, 3);
+            Expect(6, 9, filtered, 29, 30, 31, 32, 34, 35, 36);
+
+            var duplicates = new[] { Candidate(FindDefinition(32)), Candidate(FindDefinition(32)), Candidate(FindDefinition(34)) };
+            Expect(6, 9, duplicates, 32, 34);
+            var bounded = new[] { -1, -1 };
+            Check.Equal(1, MountIslandUnvisitedPreviewPolicy.CollectPreviewSteedTypes(6, 9, duplicates, bounded.AsSpan(0, 1)),
+                "preview stops at buffer capacity");
+            Check.Equal(32, bounded[0], "bounded preview retains the first canonical ID");
+            Check.Equal(-1, bounded[1], "preview respects the output span");
+        }
+
         private static int Main()
         {
             try
@@ -468,6 +526,7 @@ namespace CrossWorldMountTests
                 PolicyAndDefinitions();
                 EgyptDefinitions();
                 EgyptWave2Definitions();
+                UnvisitedPreview();
                 MapPlanAndLayout();
                 Console.WriteLine("PASS cross-world-mounts checks=" + Check.Count);
                 return 0;

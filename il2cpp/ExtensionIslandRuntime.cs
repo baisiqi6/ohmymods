@@ -148,6 +148,102 @@ internal static class ExtensionIslandRuntime
         return MountIslandAvailabilityPolicy.IsAvailable(outcome);
     }
 
+    /// <summary>读取未访问岛的详情预览。空结果仍可展示该岛预定的隐士。</summary>
+    internal static bool TryCollectUnvisitedSteedPreview(CampaignSaveData.ReignInfo reign, int land,
+        int[] buffer, out int count)
+    {
+        count = 0;
+        if (buffer == null) return false;
+        try
+        {
+            bool grantEnabled = CrossWorldMountRuntime.GrantEnabled();
+            if (!grantEnabled || !TryScope(out CampaignSaveData campaign)) return false;
+            int biomeIndex = campaign.BiomeIndex;
+            bool isExtensionLand = IsExtensionLand(biomeIndex, land);
+            bool isCurrentReign = IsCurrentReign(reign, campaign);
+            if (!isExtensionLand || !isCurrentReign) return false;
+
+            var game = Managers.Inst?.game;
+            bool isCurrentLand = campaign.CurrentLand == land || reign.currentLand == land
+                || (game != null && game.currentLand == land);
+            var visitedIslands = campaign.visitedIslands;
+            bool visited = visitedIslands != null && visitedIslands.Contains(land);
+
+            var landData = reign.landData;
+            int landCount = landData.Count;
+            bool landReadSucceeded = false;
+            double lastPlayedDays = 0d;
+            int existingSteedCount = 0;
+            if (land < landCount)
+            {
+                var entry = landData[land];
+#if !MONO
+                if (entry != null)
+#endif
+                {
+                    lastPlayedDays = entry.lastPlayedTimeDays;
+                    var spawns = entry.steedSpawns;
+                    existingSteedCount = spawns == null ? 0 : spawns.Length;
+                    landReadSucceeded = true;
+                }
+            }
+
+            if (!MountIslandGrantAuthority.TryReadIslandGenerationHistory(campaign, land,
+                    markersKnown: true, hasMarkers: existingSteedCount > 0, out _, out bool generatedHistory)
+                || !MountIslandUnvisitedPreviewPolicy.ShouldPreviewUnvisitedDetail(isOverview: false, isCurrentReign,
+                    grantEnabled, isExtensionLand, visited || generatedHistory, isCurrentLand, lastPlayedDays,
+                    existingSteedCount, landReadSucceeded, allowMissingLandSlot: !landReadSucceeded)
+                || !MountIslandGrantAuthority.TryCapture(campaign, reign, landData, out var snapshot)) return false;
+
+            CrossWorldMountDependencies.EnsureAll();
+            var markers = new HashSet<int>();
+            for (int i = 0; i < landCount; i++)
+            {
+                if (i == land || (biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
+                    && !MountIslandSplitPolicy.IsExtensionLand(biomeIndex, i))) continue;
+                var entry = landData[i];
+#if !MONO
+                if (entry == null) continue;
+#endif
+                var spawns = entry.steedSpawns;
+                if (spawns == null) continue;
+                for (int j = 0; j < spawns.Length; j++) markers.Add((int)spawns[j]);
+            }
+
+            var candidates = new List<MountIslandPreviewCandidate>();
+            foreach (var definition in CrossWorldMountCatalog.Definitions)
+            {
+                if (MountIslandSplitPolicy.GetTargetLand(biomeIndex, definition.Id) != land) continue;
+                candidates.Add(new MountIslandPreviewCandidate(definition, markers.Contains(definition.SteedTypeId),
+                    snapshot.ReceiptInCampaign(definition), CrossWorldMountRuntime.IsNewGrantSeasonEligible(definition),
+                    CrossWorldMountDependencies.IsDefinitionReady(definition)));
+            }
+
+            if (!snapshot.MatchesCurrent(campaign)) return false;
+            count = MountIslandUnvisitedPreviewPolicy.CollectPreviewSteedTypes(biomeIndex, land, candidates, buffer);
+            return true;
+        }
+        catch (Exception e)
+        {
+            LogOnce("preview-" + land + "-" + e.GetType().Name, "unvisited preview read failed: " + e.Message);
+            return false;
+        }
+    }
+
+    private static bool IsCurrentReign(CampaignSaveData.ReignInfo reign, CampaignSaveData campaign)
+    {
+#if !MONO
+        if (reign == null) return false;
+#endif
+        if (!reign.isCurrent) return false;
+        var current = campaign.currentReign;
+#if !MONO
+        if (current == null) return false;
+#endif
+        return reign.landData != null && current.landData != null
+            && reign.landData.Pointer == current.landData.Pointer;
+    }
+
     internal static bool NeedsCurrentExtensionMapLookup(CampaignSaveData campaign)
     {
         try

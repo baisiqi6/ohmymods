@@ -85,6 +85,9 @@ namespace KingdomEnhancedMod
         private static readonly List<int> Land11HermitScratch = new(4);
         internal static Action<List<int>> CollectLand11HermitTypeIds { get; set; }
         internal static Func<bool> CanShowLand13BerserkerHermitIcon { get; set; }
+#if KTC_GAME_248 || KTC_GAME_250
+        internal static Func<bool> CanShowEgyptBerserkerHermitIcon { get; set; } = NorseBerserkerHermitRuntime.CanShowEgyptMapIcon;
+#endif
         internal static Func<UIMapIcon> ResolveLand13BerserkerHermitIcon { get; set; }
         internal static Action<UIMapIcon, CampaignSaveData.ReignInfo, int> RepaintLand13BerserkerHermitIcon { get; set; }
 
@@ -628,11 +631,17 @@ namespace KingdomEnhancedMod
                     return;
                 }
 
-                // 只用当次 reign：不可用（null / 越界 / entry null）即失效并清掉该 land 旧自有显示，
+                // 只用当次 reign：无真实数据或可用详情预览时，清掉该 land 旧自有显示，
                 // 但 ON+owned 期间**不归还**原生资源槽的接管责任：若此刻还原，原生 _spawnedIcon 会带着
                 // 上一历史 reign 的旧 type 回显（R1 缺陷 3 的第三条路径）。数据不可用 ≠ 原生云层门。
-                if (!TryReadLandWithStatus(reign, landIndex, out int steedCount, out int hermitCount,
-                        out int statueCount, out LandReadStatus readStatus, out int dataCount))
+                int steedCount, hermitCount, statueCount, dataCount;
+                LandReadStatus readStatus;
+                bool resourcesResolved = overview
+                    ? TryReadLandWithStatus(reign, landIndex, out steedCount, out hermitCount, out statueCount,
+                        out readStatus, out dataCount)
+                    : TryResolveDetailResources(land, landIndex, reign, menu == null || ReadFocusedReignIndex(menu) <= 0,
+                        out steedCount, out hermitCount, out statueCount, out readStatus, out dataCount);
+                if (!resourcesResolved)
                 {
                     MapMountIconView stale = EnsureView(view, land, landIndex, overview);
                     SuppressNativeDynamicIcons(land, stale);
@@ -1718,7 +1727,25 @@ namespace KingdomEnhancedMod
             ReadFault,
         }
 
-        /// <summary>兼容入口：保留原签名/原成功语义，供 pager/tests 使用；status 细节由 WithStatus 提供。</summary>
+        private static bool TryResolveDetailResources(UILand land, int landIndex, CampaignSaveData.ReignInfo reign,
+            bool focusIsCurrentReign, out int steedCount, out int hermitCount, out int statueCount,
+            out LandReadStatus readStatus, out int dataCount)
+        {
+            bool readOk = TryReadLandWithStatus(reign, landIndex, out steedCount, out hermitCount, out statueCount,
+                out readStatus, out dataCount);
+            if (!focusIsCurrentReign || steedCount > 0
+                || (!readOk && readStatus != LandReadStatus.LandOutOfRange && readStatus != LandReadStatus.NullEntry))
+                return readOk;
+
+            if (!ExtensionIslandRuntime.TryCollectUnvisitedSteedPreview(reign, landIndex, SteedBuffer,
+                    out int previewCount)) return readOk;
+
+            steedCount = previewCount;
+            if (!readOk) hermitCount = statueCount = 0;
+            return true;
+        }
+
+        /// <summary>保留原签名和实际存档读取语义，供测试探针调用。</summary>
         private static bool TryReadLand(CampaignSaveData.ReignInfo reign, int land,
             out int steedCount, out int hermitCount, out int statueCount)
             => TryReadLandWithStatus(reign, land, out steedCount, out hermitCount, out statueCount,
@@ -1873,7 +1900,7 @@ namespace KingdomEnhancedMod
             }
 #if KTC_GAME_248 || KTC_GAME_250
             else if (landIndex == MountIslandSplitPolicy.EgyptPrimaryLand
-                && NorseBerserkerHermitRuntime.CanShowEgyptMapIcon()
+                && CanShowEgyptBerserkerHermitIcon != null && CanShowEgyptBerserkerHermitIcon()
                 && ResolveLand13BerserkerHermitIcon != null && !HasHermitRequest(requests, NorseBerserkerHermitIconTypeId))
             {
                 AddExtensionHermitRequest(NorseBerserkerHermitIconTypeId, ResolveLand13BerserkerHermitIcon(), requests, sources);
@@ -6720,7 +6747,8 @@ namespace KingdomEnhancedMod
                 // 浏览 reign：以 pager 捕获的 focus 解析（0=current，>0=previousReigns[Count-focus]，越界/null 拒绝，
                 // 绝不回退 currentReign）；不缓存 boxed ReignInfo proxy。
                 if (!TryResolveFocusedReign(pager.FocusIndex, out CampaignSaveData.ReignInfo reign)) return DetailPageRebuildOutcome.Stale;
-                if (!TryReadLand(reign, pager.PhysicalLand, out int steedCount, out int hermitCount, out int statueCount))
+                if (!TryResolveDetailResources(pager.Land, pager.PhysicalLand, reign, pager.FocusIndex == 0,
+                        out int steedCount, out int hermitCount, out int statueCount, out _, out _))
                 {
                     return DetailPageRebuildOutcome.Stale;
                 }

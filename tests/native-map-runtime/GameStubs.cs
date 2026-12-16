@@ -138,6 +138,8 @@ namespace KingdomEnhancedMod
 
         public class ReignInfo : Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase
         {
+            public bool isCurrent = true;
+            public int currentLand = 0;
             public SteedStatus[] steedStatuses;
             public string tag = "(no-tag)";
             public Il2CppSystem.Collections.Generic.List<LandMapData> landData =
@@ -380,8 +382,20 @@ namespace KingdomEnhancedMod
             ? -1
             : BiomeHolder.Inst.BiomeIndex == BiomeHolder.GreeceBiomeIndex ? MountIslandSplitPolicy.GreeceBiomeIndex : BiomeHolder.Inst.BiomeIndex;
         public static Func<int, bool> LandAvailabilityOverride;
+        public static Func<CampaignSaveData.ReignInfo, int, int[]> UnvisitedSteedPreviewOverride;
         public static bool IsAvailableForCurrentCampaign() => Available;
         public static bool IsAvailableForCurrentCampaign(int land) => LandAvailabilityOverride?.Invoke(land) ?? Available;
+
+        public static bool TryCollectUnvisitedSteedPreview(CampaignSaveData.ReignInfo reign, int land,
+            int[] buffer, out int count)
+        {
+            count = 0;
+            var types = UnvisitedSteedPreviewOverride?.Invoke(reign, land);
+            if (types == null) return false;
+            count = Math.Min(types.Length, buffer.Length);
+            Array.Copy(types, buffer, count);
+            return true;
+        }
     }
 
     public static class MapIconSources

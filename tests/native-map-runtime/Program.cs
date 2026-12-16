@@ -96,6 +96,7 @@ namespace RuntimeProbe
                 ScenarioS16DeferredAwakeReopen();
                 ScenarioS17MapOpenUnroll();
                 ScenarioS18ScrollReturn();
+                ScenarioS19UnvisitedDetailPreview();
                 if (_factsPath != null) ScenarioFacts();
             }
             catch (Exception e)
@@ -107,9 +108,8 @@ namespace RuntimeProbe
             return _fails == 0 ? 0 : 1;
         }
 
-        internal static void ScenarioEgyptOverview(Action<bool, string> check)
+        private static Fixture BuildEgyptWorld()
         {
-            Console.WriteLine("== Egypt Option B overview and detail lifecycle ==");
             Fixture f = BuildWorldSized(282f, 175f, true, 0, null);
             var center = new Vector2(0.5f, 0.5f);
             f.Paper.pivot = center;
@@ -158,7 +158,13 @@ namespace RuntimeProbe
                     if (ReferenceEquals(land, f.Map._lands[i]) || ReferenceEquals(land, f.Greek.lands[i])) return i;
                 return null;
             };
+            return f;
+        }
 
+        internal static void ScenarioEgyptOverview(Action<bool, string> check)
+        {
+            Console.WriteLine("== Egypt Option B overview and detail lifecycle ==");
+            Fixture f = BuildEgyptWorld();
             try
             {
                 KingdomEnhancedPlugin.Instance.LogSource.Lines.Clear();
@@ -2174,6 +2180,154 @@ namespace RuntimeProbe
                     "S15/current-source-identity types=" + string.Join(",", seen));
                 Check(ExtensionBannerWithoutResourceIcons(f), "S15/current-banner-bound");
                 f.Greek.OnDisable();
+            }
+        }
+
+        private static void ScenarioS19UnvisitedDetailPreview()
+        {
+            Console.WriteLine("== S19 unvisited Egypt detail preview and pagination ==");
+            Fixture f = BuildEgyptWorld();
+            f.Current.landData = MakeReign("native Egypt slots", 6, 0, 0).landData;
+            f.Greek.focusedReign = 0;
+            UILand land7 = f.Greek.lands[7], land8 = f.Greek.lands[8], land9 = f.Greek.lands[9];
+            const int berserkerType = MapMountIcons.NorseBerserkerHermitIconTypeId;
+            int[] steeds7 = { 21 };
+            int[] steeds8 = { 14, 15, 16, 2, 4, 3, 38, 0, 1, 5 };
+            int previewCalls = 0;
+            int hermitRepaints = 0;
+            var egyptHermitGate = MapMountIcons.CanShowEgyptBerserkerHermitIcon;
+            var hermitSource = MapMountIcons.ResolveLand13BerserkerHermitIcon;
+            var hermitRepaint = MapMountIcons.RepaintLand13BerserkerHermitIcon;
+            var fallbackSource = MapIconSources.Resolver;
+            try
+            {
+                ExtensionIslandRuntime.UnvisitedSteedPreviewOverride = (reign, land) =>
+                {
+                    previewCalls++;
+                    return reign.isCurrent ? (land == 7 ? steeds7 : land == 8 ? steeds8 : new[] { 32 }) : null;
+                };
+                MapMountIcons.CanShowEgyptBerserkerHermitIcon = () => true;
+                MapMountIcons.ResolveLand13BerserkerHermitIcon = () => MakeSourceIcon("2_" + berserkerType, new Vector2(20f, 20f));
+                MapMountIcons.RepaintLand13BerserkerHermitIcon = (icon, reign, land) =>
+                {
+                    if (land == 7 && reign == f.Current) hermitRepaints++;
+                };
+                // The Egypt shore fixture fits these ten requests as two pages of eight and two.
+                MapIconSources.Resolver = (land, kind, type) => land == land8 && kind == 1
+                    ? MakeSourceIcon(kind + "_" + type, type == 1 ? new Vector2(36f, 26f) : new Vector2(30f, 24.25f))
+                    : fallbackSource(land, kind, type);
+                var buttonStyle = new GameObject("native button style");
+                f.Greek.leftButton = buttonStyle.AddComponent<Button>();
+                var textStyle = new GameObject("native text style");
+                textStyle.transform.SetParent(buttonStyle.transform, false);
+                textStyle.AddComponent<Text>().text = "native";
+
+                void Open(UILand land, int index, CampaignSaveData.ReignInfo reign)
+                {
+                    f.Greek.focusedLand = index;
+                    land.UpdateLand(reign, index);
+                }
+                List<RectTransform> Icons(UILand land, int count) => CollectIcons(land.GetComponent<RectTransform>(), count);
+                MapMountIconView View(UILand land) => ViewsList().Find(view => view.Land == land);
+                bool NoHolder(UILand land) => View(land)?.Holder == null;
+                int[] IconTypes(List<RectTransform> icons) => icons.ConvertAll(icon => ParseIconType(icon.name)).ToArray();
+
+                Tick(f, 4);
+                int beforeOverview = previewCalls;
+                f.Map._lands[8].UpdateLand(f.Current, 8);
+                Check(previewCalls == beforeOverview && NoHolder(f.Map._lands[8]), "S19/overview never requests preview");
+                f.Greek._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingSingleIsland;
+                Tick(f, 1);
+
+                Open(land7, 7, f.Current);
+                int[] land7Types = IconTypes(Icons(land7, 2));
+                Check(Array.IndexOf(land7Types, 21) >= 0 && Array.IndexOf(land7Types, berserkerType) >= 0 && hermitRepaints > 0
+                    && f.Current.landData.Count == 7, "S19/missing land7 shows steed and planned hermit without adding slots");
+                steeds7 = Array.Empty<int>();
+                Open(land7, 7, f.Current);
+                Check(string.Join(",", IconTypes(Icons(land7, 1))) == berserkerType.ToString() && f.Current.landData.Count == 7,
+                    "S19/zero eligible steeds still shows the planned hermit");
+
+                KingdomEnhancedPlugin.Instance.LogSource.Lines.Clear();
+                Open(land8, 8, f.Current);
+                var pager = land8.transform.Find("KEM_DetailPager");
+                var firstPage = Icons(land8, 8);
+                Check(pager != null && firstPage.Count == 8 && firstPage.TrueForAll(i => i.GetComponent<UIMapIcon>().UpdateIconCalls > 0),
+                    "S19/land8 first page repaints eight previews: " + string.Join(" | ", KingdomEnhancedPlugin.Instance.LogSource.Lines));
+                if (pager != null)
+                {
+                    // Match Unity's bottom anchor for the pager label/buttons in the stub's geometry.
+                    pager.localPosition += new Vector3(0f, land8.GetComponent<RectTransform>().rect.yMin, 0f);
+                    var next = Array.Find(pager.gameObject.GetComponentsInChildren<Button>(true), b => b.interactable);
+                    int beforeNext = previewCalls;
+                    var pageTypes = new List<int>(IconTypes(firstPage));
+                    var view = View(land8);
+                    GameObject firstHolder = view.Holder;
+                    next?.onClick.Invoke();
+                    pageTypes.AddRange(view.Icons.ConvertAll(icon => ParseIconType(icon.gameObject.name)));
+                    pageTypes.Sort();
+                    int[] expected = (int[])steeds8.Clone();
+                    Array.Sort(expected);
+                    Check(view.Icons.Count == 2 && view.Holder != firstHolder && view.Holder.activeSelf
+                        && string.Join(",", pageTypes) == string.Join(",", expected) && previewCalls == beforeNext + 1
+                        && f.Current.landData.Count == 7, "S19/next page rebuilds the same preview and preserves the slot count"
+                        + $" (second page={view.Icons.Count}, types={string.Join(",", pageTypes)})");
+                }
+
+                var history = MakeReign("historical Egypt", 6, 0, 0);
+                history.isCurrent = false;
+                f.Campaign.previousReigns.Add(history);
+                f.Greek.focusedReign = 1;
+                int beforeHistory = previewCalls;
+                Open(land8, 8, history);
+                Check(NoHolder(land8) && previewCalls == beforeHistory, "S19/historical reign does not request previews");
+                f.Greek.focusedReign = 0;
+
+                f.Current.landData.Add(null);
+                f.Current.landData.Add(null);
+                f.Current.landData.Add(null);
+                Open(land9, 9, f.Current);
+                Check(Icons(land9, 1).Count == 1 && f.Current.landData[9] == null, "S19/null slot is previewed without allocation");
+                var empty = new CampaignSaveData.LandMapData
+                {
+                    steedSpawns = Steeds(),
+                    statue = new Il2CppStructArray<Statue.Deity>(new[] { Statue.Deity.Athena })
+                };
+                f.Current.landData[9] = empty;
+                Open(land9, 9, f.Current);
+                Check(Icons(land9, 2).Count == 2 && empty.steedSpawns.Length == 0 && f.Current.landData.Count == 10,
+                    "S19/empty slot adds a preview to its saved statue without writing a marker");
+
+                empty.steedSpawns = Steeds(29);
+                empty.statue = null;
+                int beforeSaved = previewCalls;
+                Open(land9, 9, f.Current);
+                Check(string.Join(",", IconTypes(Icons(land9, 1))) == "29" && previewCalls == beforeSaved,
+                    "S19/saved spawns bypass preview");
+
+                f.Current.landData.ThrowItem = true;
+                Open(land9, 9, f.Current);
+                Check(NoHolder(land9) && previewCalls == beforeSaved, "S19/read fault clears icons and never requests preview");
+                f.Current.landData.ThrowItem = false;
+                Open(land9, 9, new CampaignSaveData.ReignInfo { landData = null });
+                Open(land9, 9, null);
+                Check(NoHolder(land9) && previewCalls == beforeSaved, "S19/null reign or landData never requests preview");
+
+                ModConfig.CrossWorldMountsEnabled.Value = false;
+                Open(land8, 8, f.Current);
+                Check(NoHolder(land8) && previewCalls == beforeSaved, "S19/feature OFF never requests preview");
+            }
+            finally
+            {
+                ExtensionIslandRuntime.UnvisitedSteedPreviewOverride = null;
+                MapMountIcons.CanShowEgyptBerserkerHermitIcon = egyptHermitGate;
+                MapMountIcons.ResolveLand13BerserkerHermitIcon = hermitSource;
+                MapMountIcons.RepaintLand13BerserkerHermitIcon = hermitRepaint;
+                MapIconSources.Resolver = fallbackSource;
+                ModConfig.CrossWorldMountsEnabled.Value = true;
+                f.Greek.OnDisable();
+                ExtensionIslandMap.WorldTokens.Clear();
+                ExtensionIslandMap.DetailTokens.Clear();
             }
         }
 

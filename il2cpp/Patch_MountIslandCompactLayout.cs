@@ -176,8 +176,8 @@ namespace KingdomEnhancedMod
                 v.X1 - SafeMargin, v.Y1 - buttonBand - SafeMargin);
             if (usable.Width <= 2.0 * PairGap || usable.Height <= 0.0) return false;
 
-            double width = 0.84 * maxNativeWidth, height = width / aspect;
-            Span<double> nominalCenters = stackalloc double[] { 0.1340 * native.Width, 0.5101 * native.Width, 0.9041 * native.Width };
+            double width = 1.06 * maxNativeWidth, height = width / aspect;
+            Span<double> nominalCenters = stackalloc double[] { 0.1340 * native.Width, 0.5250 * native.Width, 0.9041 * native.Width };
             // Scale-invariant bay barrier selection: if a lower-row central island's outer edge
             // intrudes slightly into the west (#7) or east (#9) slot, nudge that slot horizontally
             // into the open bay so the full click rect and fixed state clear it without losing arc lift.
@@ -271,14 +271,14 @@ namespace KingdomEnhancedMod
             }
             // First clear the center shore, landmark, and fixed state. Lowering the arc baseline
             // together preserves the approved lifts when NativeGap or fixed state binds below native islands.
-            double top8 = ClampEgyptTop(1, -0.242 * height, cx[1], width, height,
+            double top8 = ClampEgyptTop(1, -0.16 * height, cx[1], width, height,
                 scale, native, nativeBoxes, hasState, state);
             double previousRight = 0.0, landmarkTop = 0.0;
             separated = true;
             Bounds band = default;
             for (int i = 0; i < shores.Length; i++)
             {
-                double top = top8 + (i == 0 ? 0.497 : i == 2 ? 0.396 : 0.0) * height;
+                double top = top8 + (i == 0 ? 0.95 : i == 2 ? 0.92 : 0.0) * height;
                 if (i != 1) top = ClampEgyptTop(i, top, cx[i], width, height, scale, native, nativeBoxes, hasState, state);
 
                 double cy = top - height * 0.5;
