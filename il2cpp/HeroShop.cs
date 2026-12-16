@@ -92,6 +92,17 @@ internal sealed class HeroShopPayment
 
 internal static class HeroShopPlacement
 {
+    internal static float EffectiveIntactBorder(int sideSign, float intactBorder, float outerBorder)
+        => (sideSign < 0 ? outerBorder > intactBorder : outerBorder < intactBorder) ? outerBorder : intactBorder;
+
+    internal static float RetentionBorder(int sideSign, float intactBorder, float outerBorder,
+        bool hasOuterWall, bool outerCanHoldTerritory)
+    {
+        float effective = EffectiveIntactBorder(sideSign, intactBorder, outerBorder);
+        bool outerFurther = sideSign < 0 ? outerBorder < effective : outerBorder > effective;
+        return outerFurther && (!hasOuterWall || outerCanHoldTerritory) ? outerBorder : effective;
+    }
+
     internal static bool Inside(float left, float right, float center, float halfWidth)
         => float.IsFinite(left) && float.IsFinite(right) && float.IsFinite(center)
             && float.IsFinite(halfWidth) && halfWidth > 0 && left <= right
@@ -184,6 +195,38 @@ internal static class HeroShopPlacementNative
 {
     [ThreadStatic] private static List<HeroShopPlacement.Interval> _intervals;
     [ThreadStatic] private static bool _collecting;
+
+#if IL2CPP || MONO
+    internal static float PlacementBorderSide(Kingdom kingdom, Side side)
+    {
+#if IL2CPP
+        float intact = Il2CppFastRead.BorderSideIntact(kingdom, side);
+#else
+        float intact = kingdom.GetBorderSideIntact(side);
+#endif
+        return HeroShopPlacement.EffectiveIntactBorder((int)side, intact, kingdom.GetBorderSide(side));
+    }
+
+    internal static float RetentionBorderSide(Kingdom kingdom, Side side)
+    {
+#if IL2CPP
+        float intact = Il2CppFastRead.BorderSideIntact(kingdom, side);
+#else
+        float intact = kingdom.GetBorderSideIntact(side);
+#endif
+        float outer = kingdom.GetBorderSide(side);
+        float effective = HeroShopPlacement.EffectiveIntactBorder((int)side, intact, outer);
+        bool outerFurther = side == Side.Left ? outer < effective : outer > effective;
+        if (!outerFurther) return effective;
+
+        var wall = kingdom.outerWall[side];
+        if (wall == null) return outer;
+        var building = wall.GetComponent<WorkableBuilding>();
+        var wallComp = wall.GetComponent<Wall>();
+        bool canHold = (building != null && building.UnderConstruction) || (wallComp != null && wallComp.isIntact);
+        return HeroShopPlacement.RetentionBorder((int)side, intact, outer, true, canHold);
+    }
+#endif
 
     internal static bool Find(PayableManager payables, float left, float right, float halfWidth, out float x)
         => HeroShopPlacement.Find(left, right, halfWidth,
@@ -634,7 +677,13 @@ internal static class HeroShop
         var payables = Managers.Inst.payables;
         float halfWidth = Math.Max(1f, _sprite.bounds.size.x * 0.5f);
         _createStage = "find-position";
-        if (!HeroShopPlacementNative.Find(payables, kingdom.GetBorderSideIntact(Side.Left), kingdom.GetBorderSideIntact(Side.Right),
+#if IL2CPP || MONO
+        float findLeft = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Left);
+        float findRight = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Right);
+#else
+        float findLeft = kingdom.GetBorderSideIntact(Side.Left), findRight = kingdom.GetBorderSideIntact(Side.Right);
+#endif
+        if (!HeroShopPlacementNative.Find(payables, findLeft, findRight,
             halfWidth, out float position))
         { _status = "完整城墙内暂时没有合适的商店空位"; return; }
 

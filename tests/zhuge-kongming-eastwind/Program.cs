@@ -7,7 +7,8 @@ var tests = new (string Name, Action Body)[]
     ("Corrupt prefs preservation", CorruptPrefs),
     ("Workshop snapshot v1 compatibility and deep isolation", WorkshopPersistence),
     ("Cottage and altar placement exclusions", Placement),
-    ("Pavilion town priority and placement clearance", PavilionPlacement),
+    ("Pavilion strict town placement and clearance", PavilionPlacement),
+    ("Pavilion retention during wall replacement and collapse", PavilionRetention),
     ("Three visits, gem payment and refund rules", ThreeVisits),
     ("Cottage, exit-door and altar frames", VisitAndAltarFrames),
     ("Pavilion 12-cell layer and animation selection", PavilionFrames),
@@ -196,19 +197,66 @@ static void PavilionPlacement()
     Check(Math.Abs(x) + 3.25f <= 16f && Math.Abs(x) - 3.25f >= 2f
         && shops.All(shop => Math.Abs(shop - x) >= 3.25f), "town placement violated exclusion");
 
-    Check(ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -40f, 40f, -5f, 5f,
-        new[] { 0f }, landmarks, Clear, out x) && Math.Abs(x) >= 5.25f, "tight town did not fall back to the wild");
-    Check(ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -3.1f, 3.1f, null, null,
+    Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -40f, 40f, -5f, 5f,
+        new[] { 0f }, landmarks, Clear, out _), "full town fell back to the surrounding wild ground");
+    Check(ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -40f, 40f, -3.1f, 3.1f,
         new[] { 2.9f, -2.9f }, null, (_, half) => half > 2.84375f, out x)
-        && Math.Abs(x) <= 2.9f - 2.84375f, "narrow gap did not use building footprint");
-    Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -3.1f, 3.1f, null, null,
+        && Math.Abs(x) <= 2.9f - 2.84375f && ZhugeCottagePlacementPlanner.PavilionInsideTown(-3.1f, 3.1f, x),
+        "narrow town gap did not use building footprint");
+    Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -40f, 40f, -3.1f, 3.1f,
         new[] { -2.8f, 2.8f }, null, Clear, out _), "building fallback overlapped a shop");
-    Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -3.1f, 3.1f, null, null,
+    Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -40f, 40f, -3.1f, 3.1f,
         null, new[] { new ZhugePlacementRange(2.5f, 3f) }, Clear, out _), "building fallback overlapped a landmark");
-    Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -10f, 10f, float.NaN, 5f,
+    Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -10f, 10f, -5f, 5f,
         null, null, (_, _) => true, out _), "building fallback ignored a payable");
+    var invalidTowns = new (float? Left, float? Right)[]
+    {
+        (null, 10f), (-10f, null), (float.NaN, 10f), (-10f, float.PositiveInfinity),
+        (5f, 5f), (10f, -10f), (40f, 60f)
+    };
+    foreach (var (left, right) in invalidTowns)
+        Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -40f, 40f, left, right,
+            null, null, Clear, out _), $"placed with missing, invalid, or disjoint town ({left}, {right})");
     Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, false, 0f, -40f, 40f, -16f, 16f,
         shops, landmarks, Clear, out _), "locked pavilion got a site");
+}
+
+static void PavilionRetention()
+{
+    foreach (int side in new[] { -1, 1 })
+    {
+        float outer = side * 30f, inner = side * 10f, unwalled = side * 5f;
+        bool Retained(float? found, float border, bool hasOuterWall)
+        {
+            float? wall = ZhugeCottagePlacementPlanner.PavilionRetentionWallX(side, found, border, unwalled,
+                hasOuterWall);
+            return side < 0
+                ? ZhugeCottagePlacementPlanner.PavilionInsideTown(wall, 30f, -20f)
+                : ZhugeCottagePlacementPlanner.PavilionInsideTown(-30f, wall, 20f);
+        }
+        Check(Retained(outer, outer, true), "registered wall under construction should retain the pavilion");
+        Check(ZhugeCottagePlacementPlanner.PavilionWallEligible(true, false, false, true, true),
+            "inactive scaffolding wall should remain eligible during retention checks");
+        Check(!ZhugeCottagePlacementPlanner.PavilionWallEligible(true, false, false, false, true),
+            "inactive scaffolding wall must not trigger initial placement");
+        Check(!ZhugeCottagePlacementPlanner.PavilionWallEligible(true, false, true, true, false),
+            "inactive non-construction wall must not retain the pavilion");
+        Check(!ZhugeCottagePlacementPlanner.PavilionWallEligible(false, true, true, true, true),
+            "other-layer walls must never count");
+        Check(Retained(inner, outer, false), "ReplaceWall gap should retain the old outer border");
+        Check(Retained(null, outer, false), "ReplaceWall gap can occur with no inner wall");
+        Check(!Retained(inner, inner, true), "collapse to inner wall should withdraw the pavilion");
+        Check(ZhugeCottagePlacementPlanner.PavilionRetentionWallX(side, null, unwalled, unwalled, false) == null,
+            "campfire extent must not act as a retention wall");
+        Check(!Retained(null, unwalled, false), "WallWreck and unwalled border do not retain the pavilion");
+        Check(!Retained(inner, outer, true), "damaged outer wall should leave the inner bound in effect");
+    }
+    float half = ZhugeAtlasContract.PavilionBuildingHalfWidth;
+    float left = -123.45f, atLeft = left + half;
+    Check(ZhugeCottagePlacementPlanner.PavilionInsideTown(left, 0f, MathF.BitDecrement(atLeft)),
+        "boundary tolerance should accept a one-ULP difference");
+    Check(!ZhugeCottagePlacementPlanner.PavilionInsideTown(left, 0f, atLeft - 0.001f),
+        "building footprint outside the boundary should fail");
 }
 
 static void PavilionFrames()

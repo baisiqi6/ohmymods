@@ -22,6 +22,28 @@ payment.Arm(0); Check(!payment.Consume(0,true,8),"null payer");
 payment.Arm(2); Check(payment.Consume(2,true,8),"next purchase");
 payment.Arm(2); Check(payment.IsArmed(2)&&!payment.AlreadySettled(2),"new purchase resets settlement");
 var empty = Array.Empty<Interval>();
+foreach (int side in new[] { -1, 1 })
+{
+    float outer = side * 30f, inner = side * 10f, unwalled = side * 5f;
+    Check(HeroShopPlacement.RetentionBorder(side, outer, outer, true, false) == outer,
+        "intact outer wall defines retention");
+    Check(HeroShopPlacement.RetentionBorder(side, inner, outer, true, true) == outer,
+        "registered scaffolding or completed intact outer wall preserves the outer border");
+    Check(HeroShopPlacement.RetentionBorder(side, inner, outer, false, false) == outer,
+        "ReplaceWall gap preserves the outer border");
+    Check(HeroShopPlacement.RetentionBorder(side, inner, inner, true, false) == inner,
+        "DestroyWall to inner wall contracts retention");
+    Check(HeroShopPlacement.RetentionBorder(side, outer, unwalled, false, false) == unwalled,
+        "DestroyWall to campfire extent uses shrunk outerBorder despite stale borderIntact");
+    Check(HeroShopPlacement.EffectiveIntactBorder(side, outer, unwalled) == unwalled,
+        "placement border shrinks to campfire extent despite stale borderIntact");
+    Check(HeroShopPlacement.EffectiveIntactBorder(side, inner, outer) == inner,
+        "new shop placement never expands into outer scaffolding");
+    Check(HeroShopPlacement.RetentionBorder(side, unwalled, unwalled, false, false) == unwalled,
+        "unwalled borders match campfire extent");
+    Check(HeroShopPlacement.RetentionBorder(side, inner, outer, true, false) == inner,
+        "damaged outer wall uses the intact border");
+}
 bool NativeFits(float p, float halfWidth, IReadOnlyList<Interval> real)
 {
     // Independent native-style closed-interval oracle, using float endpoint arithmetic.

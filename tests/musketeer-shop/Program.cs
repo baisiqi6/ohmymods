@@ -23,6 +23,19 @@ var probe=new HeroShopRetention.Probe{FeatureEnabled=true,Offline=true,HasShop=t
 Check(HeroShopRetention.Decide(probe)==HeroShopRetention.Outcome.Keep&&!HeroShopRetention.CanServe(probe),"pause retains shop but prevents payment");
 probe.Menu=false;probe.Playing=true;Check(HeroShopRetention.CanServe(probe),"playing permits eligible native transaction");
 probe.SameWorld=false;Check(!HeroShopRetention.CanServe(probe),"world change blocks payment");
+bool KeepsOuterShop(float intact, float outer, bool hasOuterWall, bool underConstruction)
+    => HeroShopPlacement.Inside(HeroShopPlacement.RetentionBorder(-1, intact, outer, hasOuterWall, underConstruction),
+        30f, -20f + MusketeerShopRules.LayoutCenterX, MusketeerShopRules.HalfWidth);
+Check(KeepsOuterShop(-30f, -30f, true, false), "intact outer wall keeps the shop");
+Check(KeepsOuterShop(-10f, -30f, true, true), "outer scaffolding keeps the shop");
+Check(KeepsOuterShop(-10f, -30f, false, false), "ReplaceWall gap keeps the shop");
+Check(!KeepsOuterShop(-10f, -10f, true, false), "collapse to the inner wall withdraws the shop");
+Check(!KeepsOuterShop(-5f, -5f, false, false), "campfire territory cannot keep the outer shop");
+Check(!KeepsOuterShop(-30f, -5f, false, false), "last wall collapse withdraws even with stale borderIntact");
+Check(!HeroShopPlacement.Inside(HeroShopPlacement.EffectiveIntactBorder(-1, -30f, -5f),
+    30f, -20f + MusketeerShopRules.LayoutCenterX, MusketeerShopRules.HalfWidth),
+    "collapsed territory does not allow immediate re-creation at the outer position");
+Check(!KeepsOuterShop(-10f, -30f, true, false), "outer wall damage withdraws the shop");
 // 2026-09-27 rack-gate evidence: the clause assembler and its cadence are pure logic, so the
 // exact contract the shop logs (and when) is pinned without the game. The healthy full rack is
 // the one explained block (guns visibly waiting for pickup) and must not consume the budget.

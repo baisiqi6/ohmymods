@@ -53,45 +53,39 @@ internal static class ZhugeCottagePlacementPlanner
         if (!unlocked || land < 0 || !float.IsFinite(campfireX) || !float.IsFinite(minX)
             || !float.IsFinite(maxX) || minX >= maxX || overlapsPayables == null) return false;
 
-        bool hasTown = townLeftX.HasValue && townRightX.HasValue
-            && float.IsFinite(townLeftX.Value) && float.IsFinite(townRightX.Value) && townLeftX.Value < townRightX.Value;
+        if (!HasTown(townLeftX, townRightX)) return false;
+        float left = Math.Max(minX, townLeftX.Value), right = Math.Min(maxX, townRightX.Value);
+        if (left >= right) return false;
 
         return TryWidth(ZhugeAtlasContract.PavilionExclusionHalfWidth, out x)
             || TryWidth(ZhugeAtlasContract.PavilionBuildingHalfWidth, out x);
 
-        bool TryWidth(float halfWidth, out float result)
+        bool TryWidth(float halfWidth, out float candidate)
         {
-            if (hasTown && TryRange(Math.Max(minX, townLeftX.Value), Math.Min(maxX, townRightX.Value), out result))
-                return true;
-            return TryRange(minX, maxX, out result);
+            candidate = 0f;
+            if (right - left < 2 * halfWidth) return false;
+            float first = left + halfWidth, last = right - halfWidth;
+            float anchor = Math.Clamp(campfireX, first, last);
+            if (TryPlace(anchor, 0f, left, right, halfWidth, preferRight: true, landmarks, overlapsPayables,
+                AwayFromShops, out candidate)) return true;
 
-            bool TryRange(float left, float right, out float candidate)
-            {
-                candidate = 0f;
-                if (right - left < 2 * halfWidth) return false;
-                float first = left + halfWidth, last = right - halfWidth;
-                float anchor = Math.Clamp(campfireX, first, last);
-                if (TryPlace(anchor, 0f, left, right, halfWidth, preferRight: true, landmarks, overlapsPayables,
-                    AwayFromShops, out candidate)) return true;
-
-                // A gap against a shop, landmark, or town edge can fall between the scan's sample points.
-                if (TryEdge(first, out candidate) || TryEdge(last, out candidate)) return true;
-                for (int i = 0; shopXs != null && i < shopXs.Count; i++)
-                    if (TryEdge(shopXs[i] + halfWidth, out candidate) || TryEdge(shopXs[i] - halfWidth, out candidate))
-                        return true;
-                for (int i = 0; landmarks != null && i < landmarks.Count; i++)
-                    if (TryEdge(landmarks[i].MaxX + halfWidth, out candidate)
-                        || TryEdge(landmarks[i].MinX - halfWidth, out candidate)) return true;
-                return false;
-
-                bool TryEdge(float edge, out float resultX)
-                {
-                    resultX = 0f;
-                    if (!(edge >= first && edge <= last) || !AwayFromShops(edge)
-                        || !ClearsObstacles(edge, halfWidth, landmarks, overlapsPayables)) return false;
-                    resultX = edge;
+            // A gap against a shop, landmark, or town edge can fall between the scan's sample points.
+            if (TryEdge(first, out candidate) || TryEdge(last, out candidate)) return true;
+            for (int i = 0; shopXs != null && i < shopXs.Count; i++)
+                if (TryEdge(shopXs[i] + halfWidth, out candidate) || TryEdge(shopXs[i] - halfWidth, out candidate))
                     return true;
-                }
+            for (int i = 0; landmarks != null && i < landmarks.Count; i++)
+                if (TryEdge(landmarks[i].MaxX + halfWidth, out candidate)
+                    || TryEdge(landmarks[i].MinX - halfWidth, out candidate)) return true;
+            return false;
+
+            bool TryEdge(float edge, out float resultX)
+            {
+                resultX = 0f;
+                if (!(edge >= first && edge <= last) || !AwayFromShops(edge)
+                    || !ClearsObstacles(edge, halfWidth, landmarks, overlapsPayables)) return false;
+                resultX = edge;
+                return true;
             }
 
             bool AwayFromShops(float candidate)
@@ -102,6 +96,24 @@ internal static class ZhugeCottagePlacementPlanner
             }
         }
     }
+
+    private static bool HasTown(float? left, float? right)
+        => left.HasValue && right.HasValue && float.IsFinite(left.Value) && float.IsFinite(right.Value)
+            && left.Value < right.Value;
+
+    internal static bool PavilionInsideTown(float? townLeftX, float? townRightX, float pavilionX)
+        => HasTown(townLeftX, townRightX)
+            && pavilionX - ZhugeAtlasContract.PavilionBuildingHalfWidth >= townLeftX.Value - 1e-4f
+            && pavilionX + ZhugeAtlasContract.PavilionBuildingHalfWidth <= townRightX.Value + 1e-4f;
+
+    internal static bool PavilionWallEligible(bool sameLayer, bool activeInHierarchy, bool isIntact,
+        bool includeScaffolding, bool underConstruction)
+        => sameLayer && ((activeInHierarchy && isIntact) || (includeScaffolding && underConstruction));
+
+    internal static float? PavilionRetentionWallX(int sideSign, float? found, float border, float unwalledBorder,
+        bool hasOuterWall)
+        => !hasOuterWall && (!found.HasValue || (sideSign < 0 ? border < found.Value : border > found.Value))
+            && MathF.Abs(border - unwalledBorder) > 0.01f ? border : found;
 
     private static bool TryPlace(float center, float initialOffset, float minX, float maxX, float halfWidth,
         bool preferRight, IReadOnlyList<ZhugePlacementRange> landmarks, Func<float, float, bool> overlapsPayables,
