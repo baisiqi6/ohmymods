@@ -48,45 +48,102 @@ internal static class ZhugeCottagePlacementPlanner
     internal static bool TryPlacePavilion(int land, bool unlocked, float campfireX, float minX, float maxX,
         float? townLeftX, float? townRightX, IReadOnlyList<float> shopXs, IReadOnlyList<ZhugePlacementRange> landmarks,
         Func<float, float, bool> overlapsPayables, out float x)
+        => TryPlacePavilion(land, unlocked, campfireX, minX, maxX, townLeftX, townRightX, shopXs, landmarks,
+            overlapsPayables, out x, out _);
+
+    internal static bool TryPlacePavilion(int land, bool unlocked, float campfireX, float minX, float maxX,
+        float? townLeftX, float? townRightX, IReadOnlyList<float> shopXs, IReadOnlyList<ZhugePlacementRange> landmarks,
+        Func<float, float, bool> overlapsPayables, out float x, out float placedHalfWidth)
     {
-        x = 0f;
+        x = placedHalfWidth = 0f;
         if (!unlocked || land < 0 || !float.IsFinite(campfireX) || !float.IsFinite(minX)
             || !float.IsFinite(maxX) || minX >= maxX || overlapsPayables == null) return false;
 
         if (!HasTown(townLeftX, townRightX)) return false;
         float left = Math.Max(minX, townLeftX.Value), right = Math.Min(maxX, townRightX.Value);
-        if (left >= right) return false;
+        float first = left + ZhugeAtlasContract.PavilionBuildingHalfWidth;
+        float last = right - ZhugeAtlasContract.PavilionBuildingHalfWidth;
+        if (first > last) return false;
+        float anchor = Math.Clamp(campfireX, first, last);
 
-        return TryWidth(ZhugeAtlasContract.PavilionExclusionHalfWidth, out x)
-            || TryWidth(ZhugeAtlasContract.PavilionBuildingHalfWidth, out x);
+        foreach (float halfWidth in new[]
+        {
+            ZhugeAtlasContract.PavilionExclusionHalfWidth,
+            ZhugeAtlasContract.PavilionBuildingHalfWidth,
+            ZhugeAtlasContract.PavilionCompactHalfWidth,
+        })
+        {
+            if (!TryWidth(halfWidth, out x)) continue;
+            placedHalfWidth = halfWidth;
+            return true;
+        }
+        return false;
 
         bool TryWidth(float halfWidth, out float candidate)
         {
             candidate = 0f;
-            if (right - left < 2 * halfWidth) return false;
-            float first = left + halfWidth, last = right - halfWidth;
-            float anchor = Math.Clamp(campfireX, first, last);
-            if (TryPlace(anchor, 0f, left, right, halfWidth, preferRight: true, landmarks, overlapsPayables,
-                AwayFromShops, out candidate)) return true;
+            float limit = Math.Max(last - anchor, anchor - first);
+            for (float offset = 0f; offset <= limit && offset + 0.5f > offset; offset += 0.5f)
+            {
+                float rightProbe = anchor + offset, leftProbe = anchor - offset;
+                if (Fits(rightProbe)) { candidate = rightProbe; return true; }
+                if (offset != 0f && Fits(leftProbe)) { candidate = leftProbe; return true; }
+            }
 
-            // A gap against a shop, landmark, or town edge can fall between the scan's sample points.
-            if (TryEdge(first, out candidate) || TryEdge(last, out candidate)) return true;
-            for (int i = 0; shopXs != null && i < shopXs.Count; i++)
-                if (TryEdge(shopXs[i] + halfWidth, out candidate) || TryEdge(shopXs[i] - halfWidth, out candidate))
-                    return true;
+            var blocked = new List<ZhugePlacementRange>();
             for (int i = 0; landmarks != null && i < landmarks.Count; i++)
-                if (TryEdge(landmarks[i].MaxX + halfWidth, out candidate)
-                    || TryEdge(landmarks[i].MinX - halfWidth, out candidate)) return true;
+                AddBlocked(landmarks[i].MinX - halfWidth, landmarks[i].MaxX + halfWidth);
+            for (int i = 0; shopXs != null && i < shopXs.Count; i++)
+                AddBlocked(shopXs[i] - halfWidth, shopXs[i] + halfWidth);
+            blocked.Sort((a, b) => a.MinX.CompareTo(b.MinX));
+
+            // Sweep the union of closed obstacle ranges, keeping town edges only where uncovered.
+            var gaps = new List<(float Low, float High, bool OpenLow, bool OpenHigh)>();
+            float gapLow = first;
+            bool openLow = false;
+            foreach (var range in blocked)
+            {
+                if (gapLow < range.MinX) gaps.Add((gapLow, range.MinX, openLow, true));
+                gapLow = Math.Max(gapLow, range.MaxX);
+                openLow = true;
+            }
+            if (gapLow < last || !openLow) gaps.Add((gapLow, last, openLow, false));
+
+            gaps.Sort((a, b) => GapDistance(a.Low, a.High).CompareTo(GapDistance(b.Low, b.High)));
+            foreach (var gap in gaps)
+            {
+                float inset = Math.Min(0.01f, (gap.High - gap.Low) * 0.25f);
+                float lowProbe = gap.Low + inset, highProbe = gap.High - inset;
+                float clampedAnchor = Math.Clamp(anchor, gap.OpenLow ? lowProbe : gap.Low,
+                    gap.OpenHigh ? highProbe : gap.High);
+                if (TryProbe(clampedAnchor, out candidate) || TryProbe((gap.Low + gap.High) * 0.5f, out candidate)
+                    || TryProbe(lowProbe, out candidate) || (!gap.OpenLow && TryProbe(gap.Low, out candidate))
+                    || TryProbe(highProbe, out candidate) || (!gap.OpenHigh && TryProbe(gap.High, out candidate)))
+                    return true;
+
+                bool TryProbe(float probe, out float result)
+                {
+                    // An inset can round back to a blocked endpoint in a very small gap.
+                    result = 0f;
+                    if ((gap.OpenLow && probe <= gap.Low) || (gap.OpenHigh && probe >= gap.High) || !Fits(probe))
+                        return false;
+                    result = probe;
+                    return true;
+                }
+            }
             return false;
 
-            bool TryEdge(float edge, out float resultX)
+            void AddBlocked(float low, float high)
             {
-                resultX = 0f;
-                if (!(edge >= first && edge <= last) || !AwayFromShops(edge)
-                    || !ClearsObstacles(edge, halfWidth, landmarks, overlapsPayables)) return false;
-                resultX = edge;
-                return true;
+                low = Math.Max(first, low);
+                high = Math.Min(last, high);
+                if (low <= high) blocked.Add(new ZhugePlacementRange(low, high));
             }
+
+            float GapDistance(float low, float high) => Math.Abs(anchor - Math.Clamp(anchor, low, high));
+
+            bool Fits(float probe) => probe >= first && probe <= last && AwayFromShops(probe)
+                && ClearsObstacles(probe, halfWidth, landmarks, overlapsPayables);
 
             bool AwayFromShops(float candidate)
             {

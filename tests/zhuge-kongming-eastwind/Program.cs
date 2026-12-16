@@ -8,6 +8,8 @@ var tests = new (string Name, Action Body)[]
     ("Workshop snapshot v1 compatibility and deep isolation", WorkshopPersistence),
     ("Cottage and altar placement exclusions", Placement),
     ("Pavilion strict town placement and clearance", PavilionPlacement),
+    ("Pavilion clearance tiers and compact wall bounds", PavilionClearanceTiers),
+    ("Pavilion finds an off-grid gap between closed exclusions", PavilionClosedExclusionGap),
     ("Pavilion retention during wall replacement and collapse", PavilionRetention),
     ("Three visits, gem payment and refund rules", ThreeVisits),
     ("Cottage, exit-door and altar frames", VisitAndAltarFrames),
@@ -204,11 +206,11 @@ static void PavilionPlacement()
         && Math.Abs(x) <= 2.9f - 2.84375f && ZhugeCottagePlacementPlanner.PavilionInsideTown(-3.1f, 3.1f, x),
         "narrow town gap did not use building footprint");
     Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -40f, 40f, -3.1f, 3.1f,
-        new[] { -2.8f, 2.8f }, null, Clear, out _), "building fallback overlapped a shop");
+        new[] { -1.9f, 1.9f }, null, Clear, out _), "compact fallback overlapped a shop");
     Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -40f, 40f, -3.1f, 3.1f,
-        null, new[] { new ZhugePlacementRange(2.5f, 3f) }, Clear, out _), "building fallback overlapped a landmark");
+        null, new[] { new ZhugePlacementRange(1.5f, 3f) }, Clear, out _), "compact fallback overlapped a landmark");
     Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -10f, 10f, -5f, 5f,
-        null, null, (_, _) => true, out _), "building fallback ignored a payable");
+        null, null, (_, _) => true, out _), "compact fallback ignored a payable");
     var invalidTowns = new (float? Left, float? Right)[]
     {
         (null, 10f), (-10f, null), (float.NaN, 10f), (-10f, float.PositiveInfinity),
@@ -219,6 +221,58 @@ static void PavilionPlacement()
             null, null, Clear, out _), $"placed with missing, invalid, or disjoint town ({left}, {right})");
     Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, false, 0f, -40f, 40f, -16f, 16f,
         shops, landmarks, Clear, out _), "locked pavilion got a site");
+}
+
+static void PavilionClearanceTiers()
+{
+    const float full = ZhugeAtlasContract.PavilionExclusionHalfWidth;
+    const float building = ZhugeAtlasContract.PavilionBuildingHalfWidth;
+    const float compact = ZhugeAtlasContract.PavilionCompactHalfWidth;
+    foreach (var (gapWidth, expectedHalfWidth) in new[] { (8f, full), (6f, building), (5f, compact) })
+    {
+        var obstacles = new[]
+        {
+            new ZhugePlacementRange(-16f, -gapWidth * 0.5f),
+            new ZhugePlacementRange(gapWidth * 0.5f, 16f),
+        };
+        Check(ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -40f, 40f, -16f, 16f,
+            null, obstacles, (_, _) => false, out float x, out float halfWidth), $"no site in a {gapWidth}u gap");
+        Check(halfWidth == expectedHalfWidth, $"wrong clearance tier for a {gapWidth}u gap: {halfWidth}");
+        Check(ZhugeCottagePlacementPlanner.PavilionInsideTown(-16f, 16f, x), "pavilion roof crossed the town walls");
+    }
+
+    Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -40f, 40f, -2.75f, 2.75f,
+        null, null, (_, _) => false, out _, out _), "compact clearance let the roof cross a wall in a narrow town");
+
+    foreach (float campfire in new[] { -20f, 20f })
+    {
+        Check(ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, campfire, -40f, 40f, -3f, 3f,
+            null, null, (_, half) => half > compact, out float x, out float halfWidth) && halfWidth == compact,
+            "compact pavilion could not use the town edge");
+        Near(Math.Sign(campfire) * (3f - building), x, "compact pavilion used the wrong wall inset");
+        Check(ZhugeCottagePlacementPlanner.PavilionInsideTown(-3f, 3f, x), "compact pavilion roof crossed the town walls");
+    }
+
+    Check(ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 10f, -40f, 40f, -building, building,
+        null, null, (_, _) => false, out float singleX, out float singleHalfWidth)
+        && singleX == 0f && singleHalfWidth == full, "exact roof-width town did not use its single free center");
+}
+
+static void PavilionClosedExclusionGap()
+{
+    var obstacles = new[]
+    {
+        new ZhugePlacementRange(2.375f, 12f),
+        new ZhugePlacementRange(-9f, -5f),
+        new ZhugePlacementRange(-12f, -1.875f),
+    };
+    bool NativeExclusion(float x, float half) => obstacles.Any(o => x - half <= o.MaxX && x + half >= o.MinX);
+
+    Check(ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -40f, 40f, -12f, 12f,
+        null, obstacles, NativeExclusion, out float x, out float halfWidth), "closed exclusions hid an off-grid gap");
+    Check(halfWidth == ZhugeAtlasContract.PavilionCompactHalfWidth && x > 0.125f && x < 0.375f
+        && !NativeExclusion(x, halfWidth), "compact pavilion used a closed endpoint rather than the interior gap");
+    Check(ZhugeCottagePlacementPlanner.PavilionInsideTown(-12f, 12f, x), "off-grid gap placed the roof outside town");
 }
 
 static void PavilionRetention()
