@@ -391,7 +391,13 @@ internal static partial class MusketeerShop
         var payables = Managers.Inst.payables;
         float halfWidth = MusketeerShopRules.HalfWidth;
         _createStage = "find-position";
-        if (!HeroShopPlacementNative.Find(payables, kingdom.GetBorderSideIntact(Side.Left), kingdom.GetBorderSideIntact(Side.Right),
+#if IL2CPP || MONO
+        float left = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Left);
+        float right = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Right);
+#else
+        float left = kingdom.GetBorderSideIntact(Side.Left), right = kingdom.GetBorderSideIntact(Side.Right);
+#endif
+        if (!HeroShopPlacementNative.Find(payables, left, right,
             halfWidth, out float layoutCenter))
         { _status = "完整城墙内暂时没有合适的商店空位"; return; }
 
@@ -637,7 +643,12 @@ internal static partial class MusketeerShop
                     if (!CustomShopStocks.Musket.Capture(career, _layer))
                         throw new InvalidOperationException("stock withdrawal failed: " + CustomShopStocks.Musket.Fault);
                 }
+#if IL2CPP || MONO
+                float left = HeroShopPlacementNative.PlacementBorderSide(_kingdom, Side.Left);
+                float right = HeroShopPlacementNative.PlacementBorderSide(_kingdom, Side.Right);
+#else
                 float left = _kingdom.GetBorderSideIntact(Side.Left), right = _kingdom.GetBorderSideIntact(Side.Right);
+#endif
                 if (!float.IsFinite(left) || !float.IsFinite(right) || left > right
                     || !CustomShopStocks.Musket.Park(new Vector3((left + right) * .5f, _object.transform.position.y, _object.transform.position.z)))
                     throw new InvalidOperationException("stock safe anchor unavailable");
@@ -1162,11 +1173,15 @@ internal static partial class MusketeerShop
         if (Time.unscaledTime < _nextSiteCheck || IslandSaveData.isSavingGame || Time.timeScale <= 0f) return false;
         _nextSiteCheck = Time.unscaledTime + .5f;
 #endif
-#if IL2CPP
-        float left = Il2CppFastRead.BorderSideIntact(_kingdom, Side.Left), right = Il2CppFastRead.BorderSideIntact(_kingdom, Side.Right);
-        float shopX = Il2CppFastRead.GameObjectPosition(_object).x;
+#if IL2CPP || MONO
+        float left = HeroShopPlacementNative.RetentionBorderSide(_kingdom, Side.Left);
+        float right = HeroShopPlacementNative.RetentionBorderSide(_kingdom, Side.Right);
 #else
         float left = _kingdom.GetBorderSideIntact(Side.Left), right = _kingdom.GetBorderSideIntact(Side.Right);
+#endif
+#if IL2CPP
+        float shopX = Il2CppFastRead.GameObjectPosition(_object).x;
+#else
         float shopX = _object.transform.position.x;
 #endif
         if (!float.IsFinite(left) || !float.IsFinite(right) || left > right) return false;

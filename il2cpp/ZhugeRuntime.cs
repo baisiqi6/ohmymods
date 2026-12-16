@@ -57,7 +57,7 @@ internal static class ZhugeRuntime
     private static CustomShopLighting _lighting;
     private static int _land = -1, _reign = -1, _actorFrame = -1;
     private static float? _pavilionX;
-    private static float _visualClock, _doorElapsed = -1f;
+    private static float _visualClock, _doorElapsed = -1f, _nextPavilionSiteCheck;
     private static bool _inMenu, _clearing, _warned;
 
     internal static bool FeatureEnabled => ModConfig.Enabled != null && ModConfig.Enabled.Value
@@ -179,7 +179,8 @@ internal static class ZhugeRuntime
             ZhugeEastWindRuntime.Tick(in snap);
             ZhugeMuNiuRuntime.Tick(in snap, layer, kingdom, record);
             ZhugeLiumaRuntime.Tick(in snap, layer, kingdom, record.Unlocked && workshopUnlocked);
-            EnsurePavilion(in snap, managers.payables);
+            if (!WithdrawPavilionIfOutsideTown())
+                EnsurePavilion(in snap, managers.payables);
             UpdatePavilion(in snap);
             UpdateKongming(in snap);
             _visualClock += snap.DeltaTime;
@@ -259,8 +260,14 @@ internal static class ZhugeRuntime
         if (_pavilion != null && _left?.Root != null && _right?.Root != null) return;
         RetirePavilion();
         if (payables == null || NetworkPostbox.Instance == null) return;
+        float? townLeft = FindTownWallX(_kingdom, _layer, Side.Left);
+        float? townRight = FindTownWallX(_kingdom, _layer, Side.Right);
+        if (!townLeft.HasValue || !townRight.HasValue) return;
+        if (_pavilionX.HasValue && !ZhugeCottagePlacementPlanner.PavilionInsideTown(townLeft, townRight, _pavilionX.Value))
+            _pavilionX = null;
         if (!_pavilionX.HasValue)
         {
+            if (Time.unscaledTime < _nextPavilionSiteCheck) return;
             var ranges = CollectPlacementRanges(payables);
             var shops = new List<float>();
             foreach (var node in _layer.GetComponentsInChildren<Transform>(false))
@@ -287,13 +294,13 @@ internal static class ZhugeRuntime
                         float x = portal.transform.position.x;
                         ranges.Add(new ZhugePlacementRange(x - 2f, x + 2f));
                     }
-            float? townLeft = FindTownWallX(_kingdom, _layer, Side.Left);
-            float? townRight = FindTownWallX(_kingdom, _layer, Side.Right);
-            if (!townLeft.HasValue || !townRight.HasValue) townLeft = townRight = null;
             if (!ZhugeCottagePlacementPlanner.TryPlacePavilion(_land, true, snap.CampfireX, snap.GroundMinX,
                 snap.GroundMaxX, townLeft, townRight, shops, ranges,
                 (center, width) => ZhugeCottagePlacementPlanner.OverlapsPayables(payables, center, width), out float xPlaced))
+            {
+                _nextPavilionSiteCheck = Time.unscaledTime + 0.5f;
                 return;
+            }
             _pavilionX = xPlaced;
         }
 
@@ -339,14 +346,64 @@ internal static class ZhugeRuntime
 #endif
     }
 
-    internal static float? FindTownWallX(Kingdom kingdom, Transform layer, Side side)
+    internal static float? FindTownWallX(Kingdom kingdom, Transform layer, Side side, bool includeScaffolding = false)
     {
         for (int order = -1; ; order--)
         {
             var wall = kingdom.GetWall(side, order);
             if (wall == null) return null;
-            if (wall.isIntact && wall.gameObject.activeInHierarchy && wall.transform.IsChildOf(layer))
+            if (!wall.transform.IsChildOf(layer)) continue;
+            bool active = wall.gameObject.activeInHierarchy;
+            bool underConstruction = false;
+            if (includeScaffolding && !(active && wall.isIntact))
+            {
+                var building = wall.GetComponent<WorkableBuilding>();
+                underConstruction = building != null && building.UnderConstruction;
+            }
+            if (ZhugeCottagePlacementPlanner.PavilionWallEligible(
+                true, active, wall.isIntact, includeScaffolding, underConstruction))
                 return wall.transform.position.x;
+        }
+    }
+
+    private static float? FindPavilionRetentionWallX(Side side)
+    {
+        float? found = FindTownWallX(_kingdom, _layer, side, includeScaffolding: true);
+        if (_kingdom.outerWall[side] != null) return found;
+        // ReplaceWall leaves the old border in place until the replacement registers.
+        float unwalledBorder = _kingdom.campfirePosition + (float)side * _kingdom.minKingdomExtents;
+        return ZhugeCottagePlacementPlanner.PavilionRetentionWallX((int)side, found,
+            _kingdom.GetBorderSide(side), unwalledBorder, hasOuterWall: false);
+    }
+
+    private static bool WithdrawPavilionIfOutsideTown()
+    {
+        if (_pavilion == null || !_pavilionX.HasValue) return false;
+        float now = Time.unscaledTime;
+        if (now < _nextPavilionSiteCheck) return false;
+        _nextPavilionSiteCheck = now + 0.5f;
+
+        float? left = FindPavilionRetentionWallX(Side.Left), right = FindPavilionRetentionWallX(Side.Right);
+        if (ZhugeCottagePlacementPlanner.PavilionInsideTown(left, right, _pavilionX.Value)) return false;
+
+        var prayer = _left?.Payable;
+        var workshop = _right?.Payable;
+        if (prayer != null) prayer.forceBlockPayment = true;
+        if (workshop != null) workshop.forceBlockPayment = true;
+        CancelPavilionPayment(_kingdom.playerOne);
+        CancelPavilionPayment(_kingdom.playerTwo);
+        RetirePavilion();
+        _pavilionX = null;
+        _actor = null;
+        return true;
+
+        void CancelPavilionPayment(Player player)
+        {
+            if (HasPendingPayment(player, prayer, includeCancellation: true)
+                || HasPendingPayment(player, workshop, includeCancellation: true))
+                Refund(player);
+            PatchPlayer_HoldPurchase.OnZhugePaymentRejected(player, prayer);
+            PatchPlayer_HoldPurchase.OnZhugePaymentRejected(player, workshop);
         }
     }
 
@@ -786,7 +843,7 @@ internal static class ZhugeRuntime
             _actor = null;
             _pavilionX = null;
             _land = _reign = _actorFrame = -1;
-            _visualClock = 0f;
+            _visualClock = _nextPavilionSiteCheck = 0f;
             _doorElapsed = -1f;
             VisitReceipt.Reset();
             _inMenu = _clearing = false;

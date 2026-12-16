@@ -77,7 +77,12 @@ internal static class HeavyShieldShopShell
                 || kingdom.Pointer != _kingdom.Pointer || layer.Pointer != _layer.Pointer
                 || !_object.transform.IsChildOf(layer) || !HeaderMatches()) return false;
             var position = _object.transform.position;
+#if IL2CPP || MONO
+            float left = HeroShopPlacementNative.RetentionBorderSide(kingdom, Side.Left);
+            float right = HeroShopPlacementNative.RetentionBorderSide(kingdom, Side.Right);
+#else
             float left = kingdom.GetBorderSideIntact(Side.Left), right = kingdom.GetBorderSideIntact(Side.Right);
+#endif
             if (!float.IsFinite(position.x) || !float.IsFinite(position.y)
                 || !float.IsFinite(left) || !float.IsFinite(right) || left >= right
                 || position.x - ShopHalfWidth < left || position.x + ShopHalfWidth > right) return false;
@@ -298,8 +303,13 @@ internal static class HeavyShieldShopShell
         var payables = Managers.Inst.payables;
         _stage = "find-position";
         // Native adapter supplies real payable and blocker intervals to the latest exclusion-provider contract.
+#if IL2CPP || MONO
+        float left = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Left);
+        float right = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Right);
+#else
         float left = kingdom.GetBorderSideIntact(Side.Left);
         float right = kingdom.GetBorderSideIntact(Side.Right);
+#endif
         if (!HeroShopPlacementNative.Find(payables, left, right, ShopHalfWidth, out float position))
         {
             _status = "领地中段暂时没有盾具店空位";
@@ -740,7 +750,12 @@ internal static class HeavyShieldShopShell
                 {
                     if (!CustomShopStocks.Shield.Capture(_paidBow, _layer))
                         throw new InvalidOperationException("stock withdrawal failed: " + CustomShopStocks.Shield.Fault);
+#if IL2CPP || MONO
+                    float left = HeroShopPlacementNative.PlacementBorderSide(_kingdom, Side.Left);
+                    float right = HeroShopPlacementNative.PlacementBorderSide(_kingdom, Side.Right);
+#else
                     float left = _kingdom.GetBorderSideIntact(Side.Left), right = _kingdom.GetBorderSideIntact(Side.Right);
+#endif
                     if (!float.IsFinite(left) || !float.IsFinite(right) || left > right
                         || !CustomShopStocks.Shield.Park(new Vector3((left + right) * .5f, _object.transform.position.y, _object.transform.position.z)))
                         throw new InvalidOperationException("stock safe anchor unavailable");
@@ -949,7 +964,12 @@ internal static class HeavyShieldShopShell
         if (now < _nextSiteCheck || IslandSaveData.isSavingGame || Time.timeScale <= 0f) return false;
 #endif
         _nextSiteCheck = now + .5f;
+#if IL2CPP || MONO
+        float left = HeroShopPlacementNative.RetentionBorderSide(_kingdom, Side.Left);
+        float right = HeroShopPlacementNative.RetentionBorderSide(_kingdom, Side.Right);
+#else
         float left = _kingdom.GetBorderSideIntact(Side.Left), right = _kingdom.GetBorderSideIntact(Side.Right);
+#endif
         if (!float.IsFinite(left) || !float.IsFinite(right) || left > right) return false;
         if (HeroShopPlacement.Inside(left, right, _object.transform.position.x, ShopHalfWidth)) return false;
         Clear("territory-contracted"); _retryAt = 0f; return true;
