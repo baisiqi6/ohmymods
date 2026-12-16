@@ -11,6 +11,9 @@ using static KingdomEnhancedMod.FarmPastureCritter;
     ("two-plot placement and outer farmland avoidance", Placement),
     ("saved pasture blocks native and #603 farmland expansion", PlotOverlap),
     ("intact wall clearance and deterministic side selection", Walls),
+    ("pasture signs require a non-winter farm with full native fields and a clear site", SignOffering),
+    ("winter retirement preserves refund ownership for an unfinished sign payment", WinterSignPayment),
+    ("saved pasture placement and active cycle survive winter transitions", SavedPastureInWinter),
     ("12-coin settlement and native refund ownership", Payment),
     ("campaign, challenge and island save round trip", Persistence),
     ("farm and island indexes agree across edits and repeated decoding", PersistenceIndexes),
@@ -263,6 +266,67 @@ static void Walls()
     Check(FarmPasturePolicy.Prefer(left, 3f, right, 3f), "tie should pick left");
     Check(!FarmPasturePolicy.Prefer(right, 3f, left, 3f), "tie depends on scan order");
     Check(FarmPasturePolicy.Prefer(right, 3.1f, left, 3f), "larger outside margin should win");
+}
+
+static void SignOffering()
+{
+    Check(!FarmPasturePolicy.CanOfferSign(isWinter: true, canSpawnNewFarmland: false), "winter admitted a sign at a full farm");
+    Check(!FarmPasturePolicy.CanOfferSign(isWinter: true, canSpawnNewFarmland: true), "winter admitted a sign at an expanding farm");
+    Check(!FarmPasturePolicy.CanOfferSign(isWinter: false, canSpawnNewFarmland: true), "native fields still have room to grow");
+
+    const float farmX = 20f;
+    const float outerPlotOffset = 8f;
+    const float plotWidth = FarmPasturePolicy.PlotWidth;
+    var site = FarmPasturePolicy.Outside(farmX, 1, 4f, outerPlotOffset + plotWidth / 2f);
+    Near(2f * plotWidth, site.Max - site.Min);
+    Check(FarmPasturePolicy.CanOfferSign(isWinter: false, canSpawnNewFarmland: false)
+        && FarmPasturePolicy.FitsWall(site, intact: true, wallX: 40f)
+        && !FarmPasturePolicy.OverlapsPlot(site, farmX + outerPlotOffset, plotWidth),
+        "full farm with two clear plots outside its native fields should admit a sign");
+}
+
+static void WinterSignPayment()
+{
+    const long payer = 71;
+    var payment = new FarmPasturePayment();
+    Check(FarmPasturePolicy.CanOfferSign(isWinter: false, canSpawnNewFarmland: false) && payment.TryArm(payer),
+        "valid sign could not start payment before winter");
+    Check(!payment.CanSettle(payer, completed: false, floatingCoins: FarmPasturePolicy.Price - 1),
+        "partial payment could settle");
+
+    Check(!FarmPasturePolicy.CanOfferSign(isWinter: true, canSpawnNewFarmland: false), "unbuilt sign remained eligible at winter onset");
+    Check(FarmPasturePolicy.OwnsUnsettledPayment(payment.Settled, selected: true, completing: false, hasCompleting: false),
+        "retiring the selected sign lost ownership of its floating coins");
+    Check(!FarmPasturePolicy.OwnsUnsettledPayment(payment.Settled, selected: true, completing: false, hasCompleting: true),
+        "retiring the selected sign claimed another payable's floating coins");
+    payment.Release();
+    Check(payment.Payer == 0 && !payment.CanSettle(payer, completed: true, floatingCoins: FarmPasturePolicy.Price),
+        "cancelled payment could still settle");
+}
+
+static void SavedPastureInWinter()
+{
+    const string campaign = "challenge:3";
+    const int land = 0, farmKey = 2000;
+    var document = FarmPastureDocument.Decode("");
+    var built = new FarmPastureRecord { Campaign = campaign, Land = land, FarmKeyMilli = farmKey, Side = 1, NearEdge = 30f };
+    Check(document.TryAdd(built), "could not save the built pasture");
+    string saved = document.Encode();
+    var cycle = new FarmPastureCycle(657u);
+    float idleDuration = FarmPastureCycle.Duration(FarmPasturePhase.Idle);
+    cycle.Tick(idleDuration * (1f - cycle.Progress) + 0.5f, day: true);
+    Check(cycle.Phase == FarmPasturePhase.Bucket, "pasture cycle did not start before winter");
+
+    Check(!FarmPasturePolicy.CanOfferSign(isWinter: true, canSpawnNewFarmland: true), "winter admitted a new sign");
+    var loaded = FarmPastureDocument.Decode(saved).Find(campaign, land, farmKey);
+    Check(loaded != null && loaded.Site.SamePlacement(built.Site), "saved pasture could not be loaded in winter");
+    cycle.Tick(FarmPastureCycle.Duration(FarmPasturePhase.Bucket), day: true);
+    Check(cycle.Phase == FarmPasturePhase.Scatter && !cycle.Resting, "built pasture cycle stopped in winter");
+
+    Check(!FarmPasturePolicy.CanOfferSign(isWinter: false, canSpawnNewFarmland: true), "spring regrowth admitted a new sign");
+    cycle.Tick(FarmPastureCycle.Duration(FarmPasturePhase.Scatter), day: true);
+    Check(cycle.Phase == FarmPasturePhase.Scoop && !cycle.Resting, "built pasture cycle restarted during spring regrowth");
+    Check(document.Encode() == saved, "saved pasture record changed across seasons");
 }
 
 static void Payment()

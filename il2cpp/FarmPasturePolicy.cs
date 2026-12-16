@@ -57,6 +57,9 @@ internal static class FarmPasturePolicy
 
     internal static int FarmKeyMilli(float farmX) => (int)Math.Round(farmX * 100f);
 
+    internal static bool CanOfferSign(bool isWinter, bool canSpawnNewFarmland)
+        => !isWinter && !canSpawnNewFarmland;
+
     internal static FarmPastureSite Outside(float farmX, int side, float seedOffset, float outerDistance)
     {
         float distance = Math.Max(Math.Max(FarmRadius, side * seedOffset + PlotWidth / 2f), outerDistance);
