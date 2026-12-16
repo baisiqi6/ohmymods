@@ -70,6 +70,9 @@ public static class PatchRoles_NorseSquad
 {
     private const string NorseArcherPrefabName = "Archer_norselands";
     private const float PrefabRetryIntervalSeconds = 30f; // 资源查找兜底限频
+    private const int MaxFailedDemotions = 128;
+    private static readonly HashSet<IntPtr> FailedDemotions = new();
+    private static readonly HashSet<IntPtr> BoardingKnights = new();
 
     // ---- 惰性缓存 ----
     private static Character _norseArcherPrefab;
@@ -239,6 +242,7 @@ public static class PatchRoles_NorseSquad
     /// </summary>
     internal static void OnHolderInitialized(Holder holder)
     {
+        FailedDemotions.Clear();
         _loggedShieldEquip = false;
         EnsureNorseArcherPool(holder);
     }
@@ -407,6 +411,10 @@ public static class PatchRoles_NorseSquad
                     continue; // 风格尚未就绪，保留到下一尝试
                 if (styleIndex != PatchRoles_KnightStyle.NorseStyleIndex)
                 {
+                    if (!IsFollowerBoarding(archer, knight)
+                        && context.UncertainConversions.Add(id) && TryDemoteNorseFollower(archer, knight))
+                        context.Converted++;
+                    // PatrolPass can finish followers that are still in formation or boarding.
                     context.Pending.Remove(id);
                     continue;
                 }
@@ -473,9 +481,21 @@ public static class PatchRoles_NorseSquad
             Character prefab = ResolveNorseArcherPrefab(Managers.Inst?.holder);
             if (prefab == null || prefab.gameObject == null || archer == null
                 || archer.gameObject == null) return false;
-            Pool expected = Pool.GetPoolFromPrefabAsset(prefab.gameObject);
             Pool actual = Pool.GetPoolFromPrefabInstance(archer.gameObject);
-            return expected != null && actual != null && expected.Pointer == actual.Pointer;
+            if (actual != null)
+            {
+                Pool expected = Pool.GetPoolFromPrefabAsset(prefab.gameObject);
+                return expected != null && expected.Pointer == actual.Pointer;
+            }
+
+            // Save loading can spawn directly without registering Pool.origin.
+            Persistent expectedPersistent = prefab.GetComponent<Persistent>();
+            Persistent actualPersistent = archer.GetComponent<Persistent>();
+            if (expectedPersistent == null || actualPersistent == null) return false;
+            string expectedPath = expectedPersistent.path;
+            string actualPath = actualPersistent.path;
+            return !string.IsNullOrEmpty(expectedPath)
+                && string.Equals(expectedPath, actualPath, StringComparison.OrdinalIgnoreCase);
         }
         catch { return false; }
     }
@@ -510,7 +530,7 @@ public static class PatchRoles_NorseSquad
                 return false;
             }
 
-            isNorse = string.Equals(actual.path, expected.path, StringComparison.Ordinal);
+            isNorse = string.Equals(actual.path, expected.path, StringComparison.OrdinalIgnoreCase);
             return true;
         }
         catch (Exception e)
@@ -520,6 +540,125 @@ public static class PatchRoles_NorseSquad
         }
     }
 #endif
+
+    private static bool IsNorseArcherForDemotion(Archer archer)
+    {
+#if ANDROID
+        return TryGetNorseArcherIdentity(archer, out bool isNorse) && isNorse;
+#else
+        return IsNorseArcherInstance(archer);
+#endif
+    }
+
+    private static bool IsNonNorseWorld()
+    {
+        BiomeHolder holder = BiomeHolder.Inst;
+        return holder != null && holder.BiomeIndex != BiomeHolder.NorselandsBiomeIndex;
+    }
+
+    private static bool IsEmbarkeeBusy(Embarkee embarkee)
+        => embarkee != null && (embarkee.IsEmbarked || embarkee.EmbarkableTarget != null);
+
+    private static bool IsFollowerBoarding(Archer archer, Knight knight)
+    {
+        Character character = archer._character;
+        return IsEmbarkeeBusy(knight._embarkee) || IsEmbarkeeBusy(archer._embarkee)
+            || (character != null && character.isStationary);
+    }
+
+    private static bool CanSafelyDemoteNorseFollower(Archer archer)
+    {
+        if (archer == null || !archer.enabled || archer.gameObject == null
+            || !archer.gameObject.activeInHierarchy || archer.IsInFormation()
+            || archer.inGuardSlot || archer._guardSlot != null) return false;
+
+        if (IsEmbarkeeBusy(archer._embarkee)) return false;
+
+        Character character = archer._character;
+        Damageable damageable = archer._damageable;
+        return character != null && !character.inert && !character.grabbed && !character.isStationary
+            && damageable != null && !damageable.isDead
+            && !PatchRoles_Crossbowman.IsCrossbowman(archer) && !MusketeerIdentity.IsUnit(archer)
+            && !HeroRecruitment.IsPurchased(archer) && !HeavyShieldIdentity.IsKnownCareerRoot(archer.gameObject)
+            && IsNorseArcherForDemotion(archer);
+    }
+
+    private static Character ConvertToNativeArcher(Archer oldArcher)
+    {
+        if (!IsNonNorseWorld()) return null;
+
+        Managers managers = Managers.Inst;
+        Holder holder = managers != null ? managers.holder : null;
+        if (holder == null || holder.tagCharacterPairs == null
+            || !holder.tagCharacterPairs.TryGetValue("Archer", out Character baseArcher)
+            || baseArcher == null || baseArcher.gameObject == null) return null;
+
+        GameObject basePrefab = baseArcher.gameObject;
+        GameObject resolvedNative = BiomeData.GetAssetSwap<GameObject>(basePrefab);
+        if (resolvedNative == null) resolvedNative = basePrefab;
+        if (resolvedNative == null || resolvedNative.GetComponent<Archer>() == null
+            || baseArcher.GetComponent<NpcShieldUser>() != null
+            || resolvedNative.GetComponent<NpcShieldUser>() != null
+            || (_norseArcherPrefab != null && resolvedNative.Pointer == _norseArcherPrefab.gameObject.Pointer)
+            || Pool.GetPoolFromPrefabAsset(resolvedNative) == null) return null;
+
+        Character oldCharacter = oldArcher._character;
+        if (oldCharacter == null) return null;
+
+        // 老档实例可能缺少 origin，先确保 Promote 能回收旧弓手。
+        EnsureNorseArcherPool(holder);
+        GameObject oldRoot = oldArcher.gameObject;
+        Pool sourcePool = Pool.GetPoolByInstance(oldRoot);
+        if (sourcePool == null)
+        {
+            Character norsePrefab = ResolveNorseArcherPrefab(holder);
+            Pool expectedSourcePool = norsePrefab != null && norsePrefab.gameObject != null
+                ? Pool.GetPoolFromPrefabAsset(norsePrefab.gameObject) : null;
+            if (expectedSourcePool == null) return null;
+            expectedSourcePool.LinkOriginIfNotLinked(oldRoot);
+            if (Pool.GetPoolByInstance(oldRoot) == null) return null;
+        }
+
+        return oldCharacter.Promote("Archer", null);
+    }
+
+    private static bool TryDemoteNorseFollower(Archer archer, Knight knight)
+    {
+        // Preserve known failures until Holder reinitializes, including when the set fills.
+        if (!NetworkBigBoss.HasWorldAuth || !IsNonNorseWorld() || archer == null
+            || knight == null || knight.gameObject == null || !knight.gameObject.activeInHierarchy
+            || FailedDemotions.Count >= MaxFailedDemotions) return false;
+
+        IntPtr oldPointer = archer.Pointer;
+        if (FailedDemotions.Contains(oldPointer)) return false;
+        try
+        {
+            if (IsEmbarkeeBusy(knight._embarkee)) return false;
+            if (!CanSafelyDemoteNorseFollower(archer)) return false;
+            Character replacement = ConvertToNativeArcher(archer);
+            if (replacement != null && archer != null && archer.gameObject != null
+                && archer.gameObject.activeInHierarchy)
+            {
+                FailedDemotions.Add(oldPointer);
+                LogErrorOnce("native follower demotion left source active", "old Archer remains active after Promote");
+                return false;
+            }
+            Archer newArcher = replacement != null ? replacement.GetComponent<Archer>() : null;
+            if (newArcher != null)
+            {
+                newArcher.SetKnight(knight);
+                return true;
+            }
+            LogErrorOnce("native follower demotion unavailable", "no pooled native Archer replacement");
+        }
+        catch (Exception e)
+        {
+            LogErrorOnce("native follower demotion failed", e.ToString());
+        }
+        FailedDemotions.Add(oldPointer);
+        return false;
+    }
+
     // ============================================================
     // C. 随从转化（Worker 交替转职同款窗口技巧）
     // ============================================================
@@ -581,9 +720,8 @@ public static class PatchRoles_NorseSquad
     /// <summary>
     /// AssignJob prefix 主体：Knight.FetchArchersForJob → AssignJob(骑士 gameObject)
     /// 路径上，"北境风格骑士 + 非北境随从 + 非弩手" → 窗口转化 + SetKnight 直连，
-    /// 返回 false 跳过原生 AssignJob（已直连）。其余一切情况（含弩手/北境随从/
-    /// 非北境骑士/客户端/异常由外层 catch 兜）放行原生。全链幂等：已是北境随从
-    /// （NpcShieldUser 原生只在 Archer_norselands 上）只补盾不再转化。
+    /// 返回 false 跳过原生 AssignJob（已直连）。非北境骑士走原生派单，
+    /// 残留北境随从由读档恢复和巡检在 FetchArchersForJob 遍历之外降级。
     /// </summary>
     internal static bool HandleAssignJob(Archer archer, GameObject jobObject)
     {
@@ -725,12 +863,32 @@ public static class PatchRoles_NorseSquad
     internal static void PatrolPass()
     {
         if (!ModConfig.Enabled.Value || !NetworkBigBoss.HasWorldAuth) return;
+        BoardingKnights.Clear();
         try
         {
             Archer[] archers = UnitScanCache.GetArchers();
             if (archers == null) return;
 
-            int converted = 0, equipped = 0;
+            // 原生协程逐个登离船，首名随从落地时骑士仍可能在枚举全队。
+            for (int i = 0; i < archers.Length; i++)
+            {
+                try
+                {
+                    Archer archer = archers[i];
+                    if (archer == null || archer.gameObject == null
+                        || !archer.gameObject.activeInHierarchy) continue;
+
+                    Knight knight = archer._knight;
+                    if (knight != null && IsFollowerBoarding(archer, knight))
+                        BoardingKnights.Add(knight.Pointer);
+                }
+                catch (Exception e)
+                {
+                    LogErrorOnce("patrol follower boarding check failed", e.ToString());
+                }
+            }
+
+            int converted = 0, equipped = 0, demoted = 0;
             for (int i = 0; i < archers.Length; i++)
             {
                 try
@@ -741,7 +899,15 @@ public static class PatchRoles_NorseSquad
 
                     Knight knight = archer._knight;
                     if (knight == null || knight.gameObject == null) continue;
-                    if (!PatchRoles_KnightStyle.IsNorseStyleKnight(knight)) continue;
+                    if (!PatchRoles_KnightStyle.IsNorseStyleKnight(knight))
+                    {
+                        if (!BoardingKnights.Contains(knight.Pointer)
+                            && PatchRoles_KnightStyle.TryGetResolvedStyleIndex(knight, out int styleIndex)
+                            && styleIndex != PatchRoles_KnightStyle.NorseStyleIndex
+                            && TryDemoteNorseFollower(archer, knight))
+                            demoted++;
+                        continue;
+                    }
                     if (PatchRoles_Crossbowman.IsCrossbowman(archer)) continue;
 
                     NpcShieldUser shieldUser = archer.GetComponent<NpcShieldUser>();
@@ -771,13 +937,14 @@ public static class PatchRoles_NorseSquad
                 }
             }
 
-            if (converted > 0)
-                LogInfo("patrol: converted=" + converted + " equipped=" + equipped);
+            if (converted > 0 || demoted > 0)
+                LogInfo("patrol: converted=" + converted + " equipped=" + equipped + " demoted=" + demoted);
         }
         catch (Exception e)
         {
             LogErrorOnce("patrol failed", e.ToString());
         }
+        finally { BoardingKnights.Clear(); }
     }
 }
 

@@ -51,6 +51,33 @@ internal static class Program
             Check(actual == expected, $"{label} ({biome}, {greece}): expected {expected}, got {actual}");
         }
 
+        Check(!ShieldWallTotemPolicy.AllowsTransplantedShieldWallWorker(true, true, false),
+            "transplanted shield wall rejects an unshielded worker");
+        Check(ShieldWallTotemPolicy.AllowsTransplantedShieldWallWorker(true, true, true),
+            "transplanted shield wall accepts a shielded worker");
+        Check(ShieldWallTotemPolicy.AllowsTransplantedShieldWallWorker(true, false, false),
+            "other formations retain native worker eligibility");
+        Check(ShieldWallTotemPolicy.AllowsTransplantedShieldWallWorker(false, true, false),
+            "native Norse shield wall retains native worker eligibility");
+
+        Check(ShieldWallTotemPolicy.AllowsTransplantedShieldWallArcher(true, true, true, true),
+            "transplanted shield wall accepts a shielded Norse knight follower");
+        Check(!ShieldWallTotemPolicy.AllowsTransplantedShieldWallArcher(true, true, false, true),
+            "transplanted shield wall rejects an unshielded Norse knight follower");
+        Check(!ShieldWallTotemPolicy.AllowsTransplantedShieldWallArcher(true, true, true, false),
+            "transplanted shield wall rejects shielded archers with a non-Norse knight or no knight");
+        Check(ShieldWallTotemPolicy.AllowsTransplantedShieldWallArcher(true, false, false, false),
+            "other formations retain native archer eligibility");
+        Check(ShieldWallTotemPolicy.AllowsTransplantedShieldWallArcher(false, true, false, false),
+            "native Norse shield wall retains native archer eligibility");
+
+        Check(ShieldWallTotemPolicy.ShouldAbortEmptyActiveShieldWall(true, false),
+            "active shield wall aborts when all units are gone");
+        Check(!ShieldWallTotemPolicy.ShouldAbortEmptyActiveShieldWall(true, true),
+            "active shield wall keeps rallying while it has units");
+        Check(!ShieldWallTotemPolicy.ShouldAbortEmptyActiveShieldWall(false, false),
+            "empty passive shield wall is unaffected");
+
         var cache = new ShieldWallPollCache();
         var left = new IntPtr(1);
         var right = new IntPtr(2);

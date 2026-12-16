@@ -234,6 +234,23 @@ internal static class Program
         dead._damageable.isDead = true;
         Step(dead);
         AssertFalse("exclude: dead not hero", HeroArcherRuntime.IsHero(dead));
+
+        Archer follower = NewArcher(Archer.Side.Left);
+        var knight = new Knight();
+        follower._knight = knight;
+        Step(follower);
+        AssertTrue("knight follower still has a paid identity", HeroRecruitment.IsPurchased(follower));
+        AssertFalse("exclude: paid knight follower not hero", HeroArcherRuntime.IsHero(follower));
+        AssertEqual("exclude: knight follower range untouched", 8f, follower.shootRange);
+
+        follower._knight = null;
+        Step(follower);
+        AssertTrue("exclude: paid archer promotes after unlink", HeroArcherRuntime.IsHero(follower));
+        AssertEqual("exclude: hero range before enlistment", 16f, follower.shootRange);
+        follower._knight = knight;
+        HeroArcherRuntime.Observe(follower);
+        AssertFalse("observe: a newly enlisted hero retires immediately", HeroArcherRuntime.IsHero(follower));
+        AssertEqual("observe: knight enlistment immediately restores range", 8f, follower.shootRange);
     }
 
     private static void EmbarkedBlocksPromotion()

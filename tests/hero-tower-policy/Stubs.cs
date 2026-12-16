@@ -23,14 +23,25 @@ namespace UnityEngine
     public static class Time {public static float unscaledTime=100;}
 }
 public class GuardSlot:UnityEngine.Component {public Archer archer;}
-public class Knight:UnityEngine.Component { public readonly HashSet<Archer> Followers=new(); }
-public class Embarkee:UnityEngine.Component { public bool IsEmbarked; }
+public class Knight:UnityEngine.Component
+{
+    public readonly HashSet<Archer> Followers=new();
+    public Embarkee _embarkee;
+}
+public class Embarkable:UnityEngine.Component {}
+public class Embarkee:UnityEngine.Component
+{
+    public bool IsEmbarked;
+    public Embarkable EmbarkableTarget;
+}
+public class Character:UnityEngine.Component { public bool isStationary; }
 public class Archer:UnityEngine.Component
 {
     public bool Purchased,inGuardSlot,ThrowOnPurchase;
     public GuardSlot _guardSlot;
     public Knight _knight;
     public Embarkee _embarkee;
+    public Character _character;
     public int ExitCount;
     public int RemoveFromKnightCalls;
     public Action NativeExit;
@@ -49,6 +60,7 @@ public class Archer:UnityEngine.Component
 }
 namespace KingdomEnhancedMod
 {
+#if IL2CPP
     internal static class Il2CppFastRead
     {
         internal static bool IsLive(UnityEngine.Object value)=>value!=null;
@@ -56,8 +68,10 @@ namespace KingdomEnhancedMod
         internal static IntPtr ComponentGameObjectObjectPtr(UnityEngine.Component component)=>component.gameObject.Pointer;
         internal static bool ArcherInGuardSlot(Archer archer)=>archer.inGuardSlot;
         internal static bool EmbarkeeIsEmbarked(Embarkee embarkee)=>embarkee.IsEmbarked;
+        internal static bool CharacterStationary(Character character)=>character.isStationary;
         internal static float UnscaledTimeNow()=>UnityEngine.Time.unscaledTime;
     }
+#endif
     internal static class HeroArcherRuntime {internal static bool Enabled=true;}
     internal static class HeroRecruitment {internal static bool IsPurchased(Archer a){if(a.ThrowOnPurchase)throw new Exception();return a.Purchased&&a.gameObject.activeInHierarchy;}}
     internal class KingdomEnhancedPlugin {internal static KingdomEnhancedPlugin Instance=new();internal Log LogSource=new();}

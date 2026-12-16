@@ -11,13 +11,11 @@ internal static class HeroArcherTowerPolicy
 {
     private const int MaxTrackedReleases = 8;
     private const int MaxAttempts = 3;
+    private const float BoardingSettleSeconds = 1.5f;
     private sealed class Release
     {
         internal Archer Owner;
-        internal IntPtr Actor, Root, Slot;
-#if IL2CPP
-        internal IntPtr Knight;
-#endif
+        internal IntPtr Actor, Root, Slot, Knight;
         internal int Attempts;
         internal float RetryAt;
         internal bool Busy;
@@ -58,6 +56,16 @@ internal static class HeroArcherTowerPolicy
         catch { return true; }
     }
 
+    private static bool IsEmbarkeeBusy(Embarkee embarkee)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(embarkee)
+            && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee) || Il2CppFastRead.IsLive(embarkee.EmbarkableTarget));
+#else
+        return embarkee != null && (embarkee.IsEmbarked || embarkee.EmbarkableTarget != null);
+#endif
+    }
+
     // Called at the beginning of the existing Archer observation bridge. No scene search,
     // field clearing, teleport or global distribution suppression. Native ExitGuardSlot owns
     // renderer, collision, movement, scanner, slot and wallet restoration.
@@ -88,39 +96,33 @@ internal static class HeroArcherTowerPolicy
             GuardSlot slot = archer._guardSlot;
             bool slotLive = Il2CppFastRead.IsLive(slot);
             bool towerAssigned = slotLive || Il2CppFastRead.ArcherInGuardSlot(archer);
-            // Old saves (or native setup before a paid binding becomes known) can still
-            // carry a knight link. Repair it once through the archer's native unlink path.
             Knight knight = towerAssigned ? null : archer._knight;
-            if (!towerAssigned && ReferenceEquals(knight, null)) { Releases.Remove(id); return; }
-            if (!ReferenceEquals(knight, null))
-            {
-                var embarkee = archer._embarkee;
-                if (Il2CppFastRead.IsLive(embarkee) && Il2CppFastRead.EmbarkeeIsEmbarked(embarkee)) return;
-            }
-            IntPtr knightKey = ReferenceEquals(knight, null) ? IntPtr.Zero : knight.Pointer;
+            bool hasKnight = !ReferenceEquals(knight, null);
             var occupant = slotLive ? slot.archer : null;
             if (Il2CppFastRead.IsLive(occupant) && occupant.Pointer != archer.Pointer) return;
             IntPtr slotKey = slotLive ? slot.Pointer : IntPtr.Zero;
             IntPtr rootPointer = Il2CppFastRead.ComponentGameObjectObjectPtr(archer);
-            if (rootPointer == IntPtr.Zero) return;
 #else
             var root = archer.gameObject;
             if (root == null) return;
             int id = root.GetInstanceID();
             if (id == 0) return;
             GuardSlot slot = archer._guardSlot;
-            if (slot == null && !archer.inGuardSlot) { Releases.Remove(id); return; }
+            bool towerAssigned = slot != null || archer.inGuardSlot;
+            Knight knight = towerAssigned ? null : archer._knight;
+            bool hasKnight = knight != null;
             // A stale actor-side pointer is not authority to evict somebody else's occupant.
             if (slot != null && slot.archer != null && slot.archer.Pointer != archer.Pointer) return;
             IntPtr slotKey = slot != null ? slot.Pointer : IntPtr.Zero;
             IntPtr rootPointer = root.Pointer;
 #endif
+            if (!towerAssigned && !hasKnight) { Releases.Remove(id); return; }
+            if (rootPointer == IntPtr.Zero) return;
+            IntPtr knightKey = hasKnight ? knight.Pointer : IntPtr.Zero;
+
             if (!Releases.TryGetValue(id, out var release)
                 || release.Actor != archer.Pointer || release.Root != rootPointer || release.Slot != slotKey
-#if IL2CPP
-                || release.Knight != knightKey
-#endif
-                )
+                || release.Knight != knightKey)
             {
                 if (Releases.Count >= MaxTrackedReleases)
                 {
@@ -130,30 +132,47 @@ internal static class HeroArcherTowerPolicy
                     foreach (int expired in Expired) Releases.Remove(expired);
                 }
                 if (!Releases.ContainsKey(id) && Releases.Count >= MaxTrackedReleases) return;
-                release = new() { Owner = archer, Actor = archer.Pointer, Root = rootPointer, Slot = slotKey };
-#if IL2CPP
-                release.Knight = knightKey;
-#endif
+                release = new() { Owner = archer, Actor = archer.Pointer, Root = rootPointer, Slot = slotKey, Knight = knightKey };
                 Releases[id] = release;
             }
-            if (release.Busy || release.Attempts >= MaxAttempts) return;
+            if (release.Busy) return;
 #if IL2CPP
             float now = Il2CppFastRead.UnscaledTimeNow();
 #else
             float now = Time.unscaledTime;
 #endif
-            if (now < release.RetryAt) return;
+            if (hasKnight)
+            {
+                Character character = archer._character;
+                bool boarding = IsEmbarkeeBusy(archer._embarkee) || IsEmbarkeeBusy(knight._embarkee)
+#if IL2CPP
+                    || (Il2CppFastRead.IsLive(character) && Il2CppFastRead.CharacterStationary(character));
+#else
+                    || (character != null && character.isStationary);
+#endif
+                if (boarding)
+                {
+                    // DisembarkArchers may still be enumerating after this follower lands.
+                    float settleAt = now + BoardingSettleSeconds;
+                    if (release.RetryAt < settleAt) release.RetryAt = settleAt;
+                    return;
+                }
+            }
+            if (release.Attempts >= MaxAttempts || now < release.RetryAt) return;
             release.Busy = true; release.Attempts++; release.RetryAt = now + 1f;
             try
             {
-#if IL2CPP
-                if (!ReferenceEquals(knight, null))
+                // Old saves can still carry a knight link before the paid binding is known.
+                if (hasKnight)
                 {
                     archer.RemoveFromKnight(false);
+#if IL2CPP
                     if (ReferenceEquals(archer._knight, null)) Releases.Remove(id);
+#else
+                    if (archer._knight == null) Releases.Remove(id);
+#endif
                     return;
                 }
-#endif
                 // ExitArcher can synchronously ask Kingdom to distribute again. The job and
                 // assignment gates below exclude the hero throughout that nested operation;
                 // normal archers may refill the slot, and existing cleanup suppression remains.

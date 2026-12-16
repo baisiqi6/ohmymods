@@ -173,6 +173,8 @@ namespace KingdomEnhancedMod
         internal World world;
     }
 
+    internal class Knight : UnityEngine.Component { }
+
     internal class Archer : UnityEngine.Component
     {
         internal enum AttackMode
@@ -191,6 +193,7 @@ namespace KingdomEnhancedMod
         public Side side = Side.Left;
         public bool enabled = true;
         public bool harmless;
+        public Knight _knight;
         public bool inGuardSlot;
         public Damageable _guardSlot;
         public float walkSpeed = 4f;

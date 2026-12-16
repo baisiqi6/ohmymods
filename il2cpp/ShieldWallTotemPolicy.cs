@@ -17,6 +17,17 @@ internal static class ShieldWallTotemPolicy
         return biomeIndex == EgyptBiomeIndex;
 #endif
     }
+
+    internal static bool AllowsTransplantedShieldWallWorker(
+        bool isSupportedBiome, bool isShieldWallFormation, bool hasShield)
+        => !isSupportedBiome || !isShieldWallFormation || hasShield;
+
+    internal static bool AllowsTransplantedShieldWallArcher(
+        bool isSupportedBiome, bool isShieldWallFormation, bool hasShield, bool belongsToNorseStyleKnight)
+        => !isSupportedBiome || !isShieldWallFormation || (hasShield && belongsToNorseStyleKnight);
+
+    internal static bool ShouldAbortEmptyActiveShieldWall(bool isActiveShieldWall, bool hasUnits)
+        => isActiveShieldWall && !hasUnits;
 }
 
 internal sealed class ShieldWallPollCache

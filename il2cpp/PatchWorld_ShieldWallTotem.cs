@@ -40,8 +40,8 @@ namespace KingdomEnhancedMod;
 /// HasShield()（Archer.cs:748）——NorseSquad 转化的北境随从带 NpcShieldUser 且
 /// 程序化装盾，合格兵源。原生 Knight.CanJoinFormation 对盾墙没有盾/风格门，
 /// 会按高生命排序优先拉走普通骑士，而其普通无盾随从随后被 Archer 门拒绝，形成
-/// “非北境骑士单独守家”。本补丁在移植盾墙候选阶段只允许北境风格骑士；其余
-/// Archer/Worker 仍走原生 HasShield 门，Recruit/盾牌姿态/Rush 生命周期不改。
+/// “非北境骑士单独守家”。移植盾墙候选阶段只允许北境风格骑士、其持盾
+/// 随从和持盾工匠。ActiveShieldWall 集结时团灭则结束编队并释放付款入口。
 ///
 /// 已知风险（任务书 §9，验收观察项）：
 /// - shieldWalls[side] 判活依赖 Unity fake-null 在 Il2CppInterop 下的行为待实测
@@ -228,9 +228,14 @@ public static class PatchWorld_ShieldWallTotem
     internal static void FilterShieldWallKnight(
         Knight knight, Formation.FormationType type, ref bool result)
     {
-        if (!result || (type != Formation.FormationType.ActiveShieldWall
-            && type != Formation.FormationType.PassiveShieldWall) || ReferenceEquals(knight, null))
-            return;
+        if (!result || ReferenceEquals(knight, null) || !IsTransplantedShieldWall(type)) return;
+        if (!PatchRoles_KnightStyle.IsNorseStyleKnight(knight)) result = false;
+    }
+
+    internal static bool IsTransplantedShieldWall(Formation.FormationType type)
+    {
+        if (type != Formation.FormationType.ActiveShieldWall
+            && type != Formation.FormationType.PassiveShieldWall) return false;
 
 #if IL2CPP
         int biomeIndex = Il2CppFastRead.BiomeIndex();
@@ -238,11 +243,7 @@ public static class PatchWorld_ShieldWallTotem
         BiomeHolder biomeHolder = BiomeHolder.Inst;
         int biomeIndex = biomeHolder != null ? biomeHolder.BiomeIndex : -1;
 #endif
-        if (biomeIndex < 0 || !ShieldWallTotemPolicy.IsSupportedBiome(biomeIndex, BiomeHolder.GreeceBiomeIndex))
-            return;
-        if (PatchRoles_KnightStyle.IsNorseStyleKnight(knight)) return;
-
-        result = false;
+        return ShieldWallTotemPolicy.IsSupportedBiome(biomeIndex, BiomeHolder.GreeceBiomeIndex);
     }
 
     // ============================================================
@@ -450,10 +451,95 @@ public static class Knight_CanJoinFormation_ShieldWallTotem_Patch
     }
 }
 
+[HarmonyPatch(typeof(Worker), nameof(Worker.CanJoinFormation), new[] { typeof(Formation.FormationType), typeof(Side) })]
+public static class Worker_CanJoinFormation_ShieldWallTotem_Patch
+{
+    [HarmonyPostfix]
+    private static void Postfix(Worker __instance, Formation.FormationType __0, ref bool __result)
+    {
+        if (ModConfig.Enabled?.Value != true || !__result || __instance == null) return;
+        try
+        {
+            if (!PatchWorld_ShieldWallTotem.IsTransplantedShieldWall(__0)) return;
+
+            NpcShieldUser shieldUser = __instance.npcShieldUser;
+            bool hasShield = shieldUser != null && shieldUser.HasShield();
+            if (!ShieldWallTotemPolicy.AllowsTransplantedShieldWallWorker(true, true, hasShield))
+                __result = false;
+        }
+        catch (Exception e)
+        {
+            KingdomEnhancedPlugin.Instance?.LogSource.LogError(
+                "[ShieldWallTotem/worker-filter] " + e);
+        }
+    }
+}
+
+[HarmonyPatch(typeof(Archer), nameof(Archer.CanJoinFormation), new[] { typeof(Formation.FormationType), typeof(Side) })]
+public static class Archer_CanJoinFormation_ShieldWallTotem_Patch
+{
+    [HarmonyPostfix]
+    private static void Postfix(Archer __instance, Formation.FormationType __0, ref bool __result)
+    {
+        if (ModConfig.Enabled?.Value != true || !__result || __instance == null) return;
+        try
+        {
+            if (!PatchWorld_ShieldWallTotem.IsTransplantedShieldWall(__0)) return;
+
+            NpcShieldUser shieldUser = __instance._npcShieldUser;
+            bool hasShield = shieldUser != null && shieldUser.HasShield();
+            Knight knight = __instance._knight;
+            bool belongsToNorse = knight != null && PatchRoles_KnightStyle.IsNorseStyleKnight(knight);
+            if (!ShieldWallTotemPolicy.AllowsTransplantedShieldWallArcher(true, true, hasShield, belongsToNorse))
+                __result = false;
+        }
+        catch (Exception e)
+        {
+            KingdomEnhancedPlugin.Instance?.LogSource.LogError(
+                "[ShieldWallTotem/archer-filter] " + e);
+        }
+    }
+}
+
+[HarmonyPatch(typeof(Formation), nameof(Formation.UnitsInFormation), new[] { typeof(float), typeof(bool) })]
+public static class Formation_UnitsInFormation_ShieldWallTotem_Patch
+{
+    [HarmonyPostfix]
+    private static void Postfix(Formation __instance, bool __result)
+    {
+        if (ModConfig.Enabled?.Value != true || __result || __instance == null) return;
+        try
+        {
+            if (__instance.gameObject == null
+                || !ShieldWallTotemPolicy.ShouldAbortEmptyActiveShieldWall(
+                    __instance.formationType == Formation.FormationType.ActiveShieldWall, __instance.HasUnits()))
+                return;
+
+            Managers managers = Managers.Inst;
+            Kingdom kingdom = managers != null ? managers.kingdom : null;
+            var shieldWalls = kingdom != null ? kingdom.shieldWalls : null;
+            Side side = __instance.side;
+            if (shieldWalls != null && (side == Side.Left || side == Side.Right) && shieldWalls[side] == __instance)
+                shieldWalls[side] = null;
+
+            ShieldWallTotemPolling.InvalidateAll();
+            // Keep the result false so the rally coroutine yields until Unity destroys the formation.
+            UnityEngine.Object.Destroy(__instance.gameObject);
+        }
+        catch (Exception e)
+        {
+            KingdomEnhancedPlugin.Instance?.LogSource.LogError(
+                "[ShieldWallTotem/empty-abort] " + e);
+        }
+    }
+}
+
 internal static class ShieldWallTotemPolling
 {
     private static readonly ShieldWallPollCache Cache = new();
     [ThreadStatic] private static int _canPayDepth;
+
+    internal static void InvalidateAll() => Cache.Clear();
 
     private static float Now()
     {

@@ -1,6 +1,13 @@
 using System.Reflection;
 using KingdomEnhancedMod;
 using UnityEngine;
+#if HERO_TOWER_MONO && IL2CPP
+#error The Mono regression run must compile the non-IL2CPP policy.
+#elif IL2CPP
+Console.WriteLine("mode: IL2CPP");
+#else
+Console.WriteLine("mode: Mono");
+#endif
 int passed=0;
 void Check(bool ok,string name){if(!ok)throw new Exception(name);passed++;}
 Archer Actor(bool hero=true)=>new GameObject().Add(new Archer{Purchased=hero});
@@ -24,6 +31,13 @@ Check(!Available(hero,knightJob,true)&&!Prefix("AssignmentPatch",hero,knightJob)
 Check(Available(ordinary,knightJob,true)&&Prefix("AssignmentPatch",ordinary,knightJob),"ordinary knight following unchanged");
 knightJob.Add(new GuardSlot());Check(!Prefix("AssignmentPatch",hero,knightJob),"mixed components cannot bypass either job gate");
 var knight=knightJob.GetComponent<Knight>();
+var landFollower = Actor();
+landFollower._knight = knight;
+knight.Followers.Add(landFollower);
+HeroArcherTowerPolicy.Observe(landFollower);
+Check(landFollower.RemoveFromKnightCalls == 1 && landFollower._knight == null
+    && !knight.Followers.Contains(landFollower), "land follower unlinks on the first observation");
+
 hero._knight=ordinary._knight=knight;
 knight.Followers.Add(hero);knight.Followers.Add(ordinary);
 hero._embarkee=new Embarkee{IsEmbarked=true};
@@ -32,10 +46,60 @@ Check(hero.RemoveFromKnightCalls==0&&knight.Followers.Contains(hero),"already em
 hero._embarkee.IsEmbarked=false;
 hero.NativeUnlink=()=>HeroArcherTowerPolicy.Observe(hero);
 HeroArcherTowerPolicy.Observe(hero);
+Check(hero.RemoveFromKnightCalls == 0 && knight.Followers.Contains(hero), "first passenger remains linked immediately after landing");
+Time.unscaledTime += 1.25f;
+HeroArcherTowerPolicy.Observe(hero);
+Check(hero.RemoveFromKnightCalls == 0 && knight.Followers.Contains(hero), "follower stays linked inside the 1.5-second settle window");
+Time.unscaledTime += 0.25f;
+HeroArcherTowerPolicy.Observe(hero);
+HeroArcherTowerPolicy.Observe(hero);
 HeroArcherTowerPolicy.Observe(ordinary);
 Check(hero.RemoveFromKnightCalls==1&&hero._knight==null&&!knight.Followers.Contains(hero)&&hero.Purchased,
     "legacy follower unlinks once from both sides without losing its paid identity");
 Check(ordinary._knight==knight&&knight.Followers.Contains(ordinary),"ordinary follower roster is untouched");
+
+var boardingFollower = Actor();
+boardingFollower._knight = knight;
+knight.Followers.Add(boardingFollower);
+knight._embarkee = new Embarkee { EmbarkableTarget = new Embarkable() };
+for (int i = 0; i < 4; i++)
+{
+    Time.unscaledTime += 0.5f;
+    HeroArcherTowerPolicy.Observe(boardingFollower);
+}
+Check(boardingFollower.RemoveFromKnightCalls == 0 && knight.Followers.Contains(boardingFollower),
+    "knight's boat target prevents unlink throughout boarding");
+knight._embarkee.EmbarkableTarget = null;
+Time.unscaledTime += 1.25f;
+HeroArcherTowerPolicy.Observe(boardingFollower);
+Check(boardingFollower.RemoveFromKnightCalls == 0 && knight.Followers.Contains(boardingFollower),
+    "boarding observations extend the settle window from the most recent busy frame");
+Time.unscaledTime += 0.25f;
+HeroArcherTowerPolicy.Observe(boardingFollower);
+Check(boardingFollower.RemoveFromKnightCalls == 1 && boardingFollower._knight == null,
+    "extended boarding does not spend unlink attempts");
+
+var failingFollower = Actor();
+failingFollower._knight = knight;
+knight.Followers.Add(failingFollower);
+failingFollower.NativeUnlink = () => throw new Exception("native unlink failure");
+failingFollower._character = new Character { isStationary = true };
+HeroArcherTowerPolicy.Observe(failingFollower);
+Check(failingFollower.RemoveFromKnightCalls == 0, "stationary follower is left linked");
+failingFollower._character.isStationary = false;
+Time.unscaledTime += 1.5f;
+HeroArcherTowerPolicy.Observe(failingFollower);
+Time.unscaledTime += 0.5f;
+HeroArcherTowerPolicy.Observe(failingFollower);
+Check(failingFollower.RemoveFromKnightCalls == 1, "knight unlink failure is throttled");
+for (int i = 0; i < 4; i++)
+{
+    Time.unscaledTime += 1f;
+    HeroArcherTowerPolicy.Observe(failingFollower);
+}
+Check(failingFollower.RemoveFromKnightCalls == 3 && failingFollower._knight == knight
+    && knight.Followers.Contains(failingFollower) && failingFollower.Purchased,
+    "knight unlink stops after three failed attempts and preserves the roster and purchase");
 Check(Prefix("AssignmentPatch",hero,null)&&Prefix("SetSlotPatch",hero,null),"null input belongs to native caller");
 var unknown=new GameObject{ThrowOnRead=true};Check(Prefix("AssignmentPatch",hero,unknown),"unreadable job fails open");
 hero.ThrowOnPurchase=true;Check(Prefix("AssignmentPatch",hero,slot.gameObject),"unknown ownership fails open");hero.ThrowOnPurchase=false;
