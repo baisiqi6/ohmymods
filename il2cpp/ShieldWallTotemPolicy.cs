@@ -17,6 +17,30 @@ internal static class ShieldWallTotemPolicy
         return biomeIndex == EgyptBiomeIndex;
 #endif
     }
+
+    internal static bool AllowsTransplantedShieldWallWorker(
+        bool isSupportedBiome, bool isShieldWallFormation, bool hasShield)
+        => !isSupportedBiome || !isShieldWallFormation || hasShield;
+
+    internal static bool AllowsTransplantedShieldWallArcher(
+        bool isSupportedBiome, bool isShieldWallFormation, bool hasShield, bool belongsToNorseStyleKnight)
+        => !isSupportedBiome || !isShieldWallFormation || (hasShield && belongsToNorseStyleKnight);
+
+    internal static bool ShouldAbortEmptyActiveShieldWall(bool isActiveShieldWall, bool hasUnits)
+        => isActiveShieldWall && !hasUnits;
+
+    internal static float ComputeNormalizedTotemLocalZ(
+        float borderWorldZ, float borderLossyScaleZ, float targetWorldZ, float fallbackLocalZ)
+    {
+        if (!float.IsFinite(borderWorldZ) || !float.IsFinite(borderLossyScaleZ)
+            || !float.IsFinite(targetWorldZ) || !float.IsFinite(fallbackLocalZ)
+            || MathF.Abs(borderLossyScaleZ) <= 1e-4f)
+            return fallbackLocalZ;
+
+        float localZ = (targetWorldZ - borderWorldZ) / borderLossyScaleZ;
+        return !float.IsFinite(localZ) || MathF.Abs(localZ - fallbackLocalZ) < 0.01f
+            ? fallbackLocalZ : localZ;
+    }
 }
 
 internal sealed class ShieldWallPollCache

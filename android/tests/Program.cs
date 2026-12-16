@@ -3537,6 +3537,9 @@ internal static class ArtifactChecks
             ("PayableBorder_Setup_ShieldWallTotem_Patch", 1, false),
             ("Kingdom_TrySpawnShieldWall_ShieldWallTotem_Patch", 1, false),
             ("Knight_CanJoinFormation_ShieldWallTotem_Patch", 1, false),
+            ("Worker_CanJoinFormation_ShieldWallTotem_Patch", 1, false),
+            ("Archer_CanJoinFormation_ShieldWallTotem_Patch", 1, false),
+            ("Formation_UnitsInFormation_ShieldWallTotem_Patch", 1, false),
             ("ShieldWallTotemPolling+IsPayablePatch", 1, false),
             ("ShieldWallTotemPolling+CanPayPatch", 1, false),
             ("ShieldWallTotemPolling+PayPatch", 1, false),
@@ -4301,7 +4304,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 472 : 438;
+        int expectedOwnerCount = hasLurkerHooks ? 475 : 441;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 

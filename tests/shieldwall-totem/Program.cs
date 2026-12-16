@@ -51,6 +51,49 @@ internal static class Program
             Check(actual == expected, $"{label} ({biome}, {greece}): expected {expected}, got {actual}");
         }
 
+        Check(!ShieldWallTotemPolicy.AllowsTransplantedShieldWallWorker(true, true, false),
+            "transplanted shield wall rejects an unshielded worker");
+        Check(ShieldWallTotemPolicy.AllowsTransplantedShieldWallWorker(true, true, true),
+            "transplanted shield wall accepts a shielded worker");
+        Check(ShieldWallTotemPolicy.AllowsTransplantedShieldWallWorker(true, false, false),
+            "other formations retain native worker eligibility");
+        Check(ShieldWallTotemPolicy.AllowsTransplantedShieldWallWorker(false, true, false),
+            "native Norse shield wall retains native worker eligibility");
+
+        Check(ShieldWallTotemPolicy.AllowsTransplantedShieldWallArcher(true, true, true, true),
+            "transplanted shield wall accepts a shielded Norse knight follower");
+        Check(!ShieldWallTotemPolicy.AllowsTransplantedShieldWallArcher(true, true, false, true),
+            "transplanted shield wall rejects an unshielded Norse knight follower");
+        Check(!ShieldWallTotemPolicy.AllowsTransplantedShieldWallArcher(true, true, true, false),
+            "transplanted shield wall rejects shielded archers with a non-Norse knight or no knight");
+        Check(ShieldWallTotemPolicy.AllowsTransplantedShieldWallArcher(true, false, false, false),
+            "other formations retain native archer eligibility");
+        Check(ShieldWallTotemPolicy.AllowsTransplantedShieldWallArcher(false, true, false, false),
+            "native Norse shield wall retains native archer eligibility");
+
+        Check(ShieldWallTotemPolicy.ShouldAbortEmptyActiveShieldWall(true, false),
+            "active shield wall aborts when all units are gone");
+        Check(!ShieldWallTotemPolicy.ShouldAbortEmptyActiveShieldWall(true, true),
+            "active shield wall keeps rallying while it has units");
+        Check(!ShieldWallTotemPolicy.ShouldAbortEmptyActiveShieldWall(false, false),
+            "empty passive shield wall is unaffected");
+
+        const float originalLocalZ = 1.150f;
+        const float targetWorldZ = 1.300f;
+        Check(ShieldWallTotemPolicy.ComputeNormalizedTotemLocalZ(0.150f, 1f, targetWorldZ, originalLocalZ)
+            == originalLocalZ, "Greece keeps its exact local Z");
+        const float egyptWorldZ = 0.990f;
+        float egyptLocalZ = ShieldWallTotemPolicy.ComputeNormalizedTotemLocalZ(
+            egyptWorldZ, 1f, targetWorldZ, originalLocalZ);
+        Check(MathF.Abs(egyptLocalZ - 0.310f) < 1e-6f && MathF.Abs(egyptWorldZ + egyptLocalZ - targetWorldZ) < 1e-6f,
+            "Egypt local Z 0.310 restores the native world Z 1.300");
+        Check(ShieldWallTotemPolicy.ComputeNormalizedTotemLocalZ(egyptWorldZ, 0f, targetWorldZ, originalLocalZ)
+            == originalLocalZ, "zero scale keeps the original depth");
+        Check(ShieldWallTotemPolicy.ComputeNormalizedTotemLocalZ(float.NaN, 1f, targetWorldZ, originalLocalZ) == originalLocalZ
+            && ShieldWallTotemPolicy.ComputeNormalizedTotemLocalZ(egyptWorldZ, float.PositiveInfinity, targetWorldZ, originalLocalZ) == originalLocalZ
+            && ShieldWallTotemPolicy.ComputeNormalizedTotemLocalZ(egyptWorldZ, 1f, float.NegativeInfinity, originalLocalZ) == originalLocalZ,
+            "nonfinite inputs keep the original depth");
+
         var cache = new ShieldWallPollCache();
         var left = new IntPtr(1);
         var right = new IntPtr(2);

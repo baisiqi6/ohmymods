@@ -1277,6 +1277,7 @@ internal static class HeroArcherRuntime
         if (MusketeerIdentity.IsUnit(archer)) return false;
         if (!archer.enabled || archer.harmless) return false;
         if (SideKey(archer) == 0) return false;
+        if (archer._knight != null) return false;
         if (archer._attackMode != Archer.AttackMode.Ranged
             || archer._desiredAttackMode != Archer.AttackMode.Ranged) return false;
         Character character = archer._character;
