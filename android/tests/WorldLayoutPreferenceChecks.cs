@@ -42,14 +42,14 @@ internal static class WorldLayoutPreferenceChecks
     {
         Checks.Check(MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/WorldLayoutEnabled default=False"),
             "old cfg receives a real default-OFF layout hook choice");
-        Checks.Check(MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/TowerSpotMultiplier default=2")
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/TowerSpotMultiplier default=1")
             && MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/WallSpotMultiplier default=1"),
             "layout multipliers use the PC defaults");
         Checks.Check(MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/TowerLadderCleanup default=False")
             && MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/WallSpotDiagnostics default=False"),
             "maintenance and bounded diagnostics are real preferences");
         Checks.Check(Config.WorldLayoutEnabled.Value == layoutSeed, "layout choice loads from cfg once");
-        Checks.Check(Config.TowerSpotMultiplier.Value == Expected(towerSeed, 2f)
+        Checks.Check(Config.TowerSpotMultiplier.Value == Expected(towerSeed, 1f)
             && Config.WallSpotMultiplier.Value == Expected(wallSeed, 1f),
             "loaded layout multipliers preserve valid fractions and clamp invalid inputs");
         Checks.Check(!Config.TowerLadderCleanup.Value && !Config.WallSpotDiagnostics.Value,

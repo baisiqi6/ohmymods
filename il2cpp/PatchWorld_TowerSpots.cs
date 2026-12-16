@@ -296,7 +296,7 @@ public static class PatchWorld_TowerSpots
             + " retired=" + retired);
 
         float multiplier = ModConfig.TowerSpotMultiplier != null
-            ? ModConfig.TowerSpotMultiplier.Value : 2f;
+            ? ModConfig.TowerSpotMultiplier.Value : 1f;
         if (multiplier <= 1f)
         {
             // 1=原生密度：网格为空 → 无可认领者 → 清空全部未购 KEM 塔基

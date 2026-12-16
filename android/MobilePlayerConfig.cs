@@ -170,7 +170,7 @@ internal static class ModConfig
         RoleScaleEnabled = category.CreateEntry<bool>("RoleScaleEnabled", false);
         WallEngineerEnabled = category.CreateEntry<bool>("WallEngineerEnabled", false);
         WorldLayoutEnabled = category.CreateEntry<bool>("WorldLayoutEnabled", false);
-        TowerSpotMultiplier = category.CreateEntry<float>("TowerSpotMultiplier", 2f);
+        TowerSpotMultiplier = category.CreateEntry<float>("TowerSpotMultiplier", 1f);
         WallSpotMultiplier = category.CreateEntry<float>("WallSpotMultiplier", 1f);
         TowerLadderCleanup = category.CreateEntry<bool>("TowerLadderCleanup", false);
         WallSpotDiagnostics = category.CreateEntry<bool>("WallSpotDiagnostics", false);
