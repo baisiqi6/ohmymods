@@ -168,6 +168,20 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识与既有测试兼容）、三端程序集 `AssemblyFileVersion`（`11.10.0.0`）与 `AssemblyInformationalVersion`（`11.10.0+<最终合入SHA>`）、Git 标签 `v11.10.0`、三份发布包名、`RELEASE_MANIFEST_v11.10.0*.json`、`release/MOD_V11.10.0版本更新说明.txt` 与 `release/MOD_V11.10.0功能与玩法说明.md` 统一使用 `11.10.0`。
 - 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、三包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-245-beta.11` 封包回执及 Windows 镜像同步情况以 Issue #662 发布关口实测回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部三份公开 ZIP 内 DLL 元数据精确等于 `11.10.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。Steam 联机双人模式、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop`、Android 2.4.5 实机安装 `beta.11` 及各项新玩法多岛跨季长局实玩均如实列为持续观察边界。
 
+## Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono 双端 11.11.0 批次（2026-12-16）
+
+- 基于 `v11.10.0`（`54f5ca17`）至 `origin/release/v9.5.13 @ 3e40cc74` 已合入的全部 3 笔提交，同步发布 **Windows 2.5.1–2.5.3 x64（IL2CPP）** 与 **Mac 2.4.7 Mono（Universal 2 / ARM64）** 双端正式版（本批不额外打 Android 公开包或私有 APK，Android 2.4.5 纯 Mod 公开包保持 `v11.10.0`，但全 7 路构建与 Android `AdapterTests --strict` 仍须零回归通过）。本批包含大型向后兼容玩法重构与默认参数修正（桌面按世界独立配置档保持 `81` 项、自动补货保持 `13` 类 / `17` 通道、缩放滑块保持 `80` 项，完全兼容旧存档，无重开档或坏档风险）：
+  1. **新档默认箭塔基底密度回调 `2× → 1×`（`#664` / PR `#665`）**：将 `TowerSpotMultiplier` 新档默认值从 `2f` 调回 `1f`，与墙基默认密度对齐，避免新档箭塔基座过度挤占城内商店与农田空位；旧档既有配置与 F5「世界」页 `1–4` 滑块范围保持不变；
+  2. **诸葛亮「七星石台·重檐观星阁」双槽商店 + `FarmSpecialistCitizen` 共用真市民底座 + 平民拾取转职木牛（`#658` / PR `#666`）**：三顾茅庐解锁后在城内/空地建起原创 12 格分层动效观星阁——左槽 **10 金币**祈风借东风（血月仍自动点亮北斗七星），右槽每岛独立 **10 金币**首开流马与机关坊、解锁后 **8 金币/台**购入木牛（已接入长按连续购买并按本岛可用 1/2 级农舍数做满编保护）；无业村民 `Peasant` 拾取地面木牛工具经原生 `ToolScythe → Farmer` 通道转职为御牛农夫，按农舍精确 `+1` 扩格耕地，冬天、夜晚或遇威胁时退回庇护点休闲（墙内 2 级农舍回所属农舍中心停牛散步观望，1 级或墙外农舍回营火中心）；
+  3. **桑基鱼塘强前置已有木牛的 2 级农场 + 饲养员/马夫真市民化与 4 金币复购（`#659` / PR `#667`）**：新建扩建木牌须同时满足非冬季、原版农田已铺满且该 2 级农舍已有木牛（左右空位自由择优不绑同侧，旧档已建鱼塘平滑保留）；饲养员与马夫升级为共用 `FarmSpecialistCitizen` 真市民，**12 金币**首建（及旧档首载）免费出 **1 桶 + 1 叉**供无业村民 `Peasant` 拾取转职，丢失后可于鱼塘木桩 **4 金币**复购缺失工具；具备原生 `Wallet` 吸币与受击掉币护盾，冬日白天照常运作，夜晚与怪潮步行撤回所属墙内 2 级农舍中心（墙外回营火）错开走廊散步观望休闲。
+  整批包含大型向后兼容新玩法与机制升级且无旧存档/配置不兼容破坏，按整批最高变更类型递增一次 MINOR 并使 PATCH 归零：`11.10.0` → **`11.11.0`**。
+- 本批在单一 GitHub Public Release `v11.11.0` 提供两份 **100% 独立纯 Mod 正式包**（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥）：
+  1. **Windows 2.5.1–2.5.3 x64（IL2CPP）**：`KingdomEnhancedMod_v11.11.0_Windows251-253_x64.zip`（BepInEx `6.0.0-be.793` + CoreCLR `6.0.7` + Unity `6000.3.8f1` 运行库 + `KingdomEnhancedMod.dll`）；
+  2. **Mac 2.4.7 Mono（Universal 2 / ARM64）**：`KingdomEnhancedMod_v11.11.0_Mac247_Mono.zip`（开源 BepInEx `6.0.0-be.793` Unity.Mono + Doorstop `4.6.0` + 干净 `BepInEx.cfg` + 5 规则 `OhMyMods.PublicizerPatcher.dll` + 插件目录严格 4 DLL / 5 个冲突 BCL shim 0 残留 + `launcher.command` + `THIRD_PARTY_LICENSES.txt`）。
+  Android 2.4.5 纯 Mod 公开包保持 `v11.10.0`，Mac 2.4.0 IL2CPP 仍为 `v11.0.0`，Windows 2.4.3 仍为 `v11.1.0`，Windows 2.4.0 保留历史 `v10.8.35`。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、双端程序集 `AssemblyFileVersion`（`11.11.0.0`）与 `AssemblyInformationalVersion`（`11.11.0+<最终合入SHA>`）、日志 `build=11.11.0`、Git 标签 `v11.11.0`、双包文件名、`RELEASE_MANIFEST_v11.11.0*.json`、`release/MOD_V11.11.0版本更新说明.txt` 与 `release/MOD_V11.11.0功能与玩法说明.md` 统一使用 `11.11.0`。
+- 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、双包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原及 Windows 镜像同步情况以 Issue #668 发布关口实测回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验两份公开 ZIP 内 `KingdomEnhancedMod.dll`（及 Mac `OhMyMods.PublicizerPatcher.dll`）的 `AssemblyInformationalVersionAttribute` 精确等于 `11.11.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。Steam 联机双人模式、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop` 及观星阁/真市民转职/鱼塘木牛前置在全世界多岛跨季长局中的实玩表现均如实列为持续观察边界。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。
