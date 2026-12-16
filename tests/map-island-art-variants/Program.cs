@@ -400,6 +400,118 @@ internal static class Program
             "empty alpha rejected");
     }
 
+    private static void TestFullColorEgypt()
+    {
+        string[] islandHashes =
+        {
+            "2bf17bb588d9d001ee49f2f430d7953336164c33078398bfae76471586a63476",
+            "b98fb5cd43527bbb589662923c6a0f75f78a713bbbf4406d1a7a198855a8a483",
+            "f02649c5c485cbec384d1e1133ed7a37677a161a6914667a6863045f48115611"
+        };
+        string[] landmarkHashes =
+        {
+            "97da558c9a2d236436976d8cf03fa310b721e0c332432190787481e4c8a3f470",
+            "d66f94ad62063009019ce96e01dd1e221b98ccf771559e77fbec39fb42b06893",
+            "d4bc0d74f65092847d435a46859080708bce1433f5f5ea70a5d6313829df4ea3"
+        };
+        int[] bodyPixels = { 9217, 9510, 9264 };
+        float[] widths = { 25, 24, 21, 25, 21, 21, 29, 29, 26, 28, 28, 40, 22, 24, 40, 20 };
+        float[] heights = { 16, 22, 26, 17, 18, 18, 13, 13, 14, 18, 13, 25, 19, 32, 26, 20 };
+        foreach (int land in new[] { 6, 10, 12, -1 })
+            Check(!MapExtensionIslandArtVariant.IsSupported(land)
+                && MapExtensionIslandArtVariant.ResourceNameFor(land) == null, "unsupported land " + land);
+
+        for (int i = 0; i < 3; i++)
+        {
+            int land = i + 7;
+            string name = $"KingdomEnhancedMod.KEM_MapEgyptIsland{land}.png";
+            byte[] island = Read(name);
+            byte[] landmark = Read($"KingdomEnhancedMod.KEM_MapEgyptLandmark{land}.png");
+            Png.DecodeBottomUp(island, out int width, out int height, out Color32[] source);
+            Png.DecodeBottomUp(landmark, out int lw, out int lh, out _);
+            Check(width == 228 && height == 84 && Sha(island) == islandHashes[i], name + " exact asset");
+            Check(lw == 88 && lh == 56 && Sha(landmark) == landmarkHashes[i], name + " exact landmark");
+            Check(MapExtensionIslandArtVariant.IsSupported(land) &&
+                MapExtensionIslandArtVariant.ResourceNameFor(land) == name, name + " routes to its own asset");
+
+            var prep = MapExtensionIslandArtVariant.Prepare(land, source, width, height);
+            Check(prep != null && prep.Width == 228 && prep.Height == 84 && prep.LevelsUsed == 0, name + " full-color frame");
+            if (prep == null) continue;
+            var opaque = source.Select(p => p.a > 24 ? new Color32(p.r, p.g, p.b, 255) : default).ToArray();
+            Check(SamePixels(opaque, prep.Shore) && prep.Shore.Any(p => p.r == 222 && p.g == 192 && p.b == 149),
+                name + " exact RGBA including warm sand and detached ripples");
+
+            // An opaque connected subset holding a majority of opaque pixels must be the largest component.
+            int seed = Array.IndexOf(prep.Mask, true);
+            var reached = new HashSet<int> { seed };
+            var pending = new Stack<int>();
+            pending.Push(seed);
+            while (pending.Count > 0 && seed >= 0)
+                foreach (int n in Neighbors(pending.Pop(), width, height))
+                    if (prep.Mask[n] && reached.Add(n)) pending.Push(n);
+            int opaqueCount = opaque.Count(p => p.a != 0);
+            Check(prep.IslandPixels == bodyPixels[i] && reached.Count == bodyPixels[i]
+                && prep.Mask.Count(m => m) == reached.Count && reached.All(p => opaque[p].a == 255)
+                && opaqueCount > reached.Count && reached.Count * 2 > opaqueCount && prep.ComponentCount > 1,
+                name + " largest four-connected body excludes detached pixels");
+            var expectedRing = prep.Mask.Select((m, j) => !m && Neighbors(j, width, height).Any(n => prep.Mask[n])
+                ? new Color32(255, 255, 255, 255) : default).ToArray();
+            Check(SamePixels(expectedRing, prep.Outline), name + " exact white outer ring");
+
+            int frontCliff = 0;
+            bool safe = true;
+            for (int x = 0; x < width; x++)
+            {
+                bool reachedSand = false;
+                for (int y = 0; y < height; y++)
+                {
+                    int j = y * width + x;
+                    Color32 pixel = opaque[j];
+                    bool body = prep.Mask[j];
+                    if (body && pixel.r >= 205 && pixel.g >= 175 && pixel.b >= 130
+                        && (pixel.r < 240 || pixel.g < 218)) reachedSand = true;
+                    if (body && !reachedSand && pixel.r < 200) frontCliff++;
+                    if (prep.PlacementMask[j] && (!body || !reachedSand)) safe = false;
+                }
+            }
+            Check(safe && frontCliff > 500 && prep.PlacementPixels > 5000
+                && prep.PlacementPixels == prep.PlacementMask.Count(m => m), name + " broad plateau above cliffs and jetty");
+
+            bool detail = MapExtensionShapePlan.TryPlanDetailBox(MapExtensionShapePlan.DetailPageHalfWidth,
+                MapExtensionShapePlan.DetailLegendRight, MapExtensionShapePlan.DetailWaterGap,
+                MapExtensionShapePlan.DetailMaxWidth, width / (float)height, MapExtensionShapePlan.DetailCenterY,
+                out MapIconBox frame, out _);
+            Check(detail, name + " production detail frame");
+            MapIconBox area = MapWorldLayout.IconAreaOf(frame);
+            var mask = new MapShoreMask(width, height, prep.PlacementMask);
+            var placements = new List<MapIconPlacement>();
+            foreach (int count in new[] { 8, 10, 16 })
+            {
+                var requests = Enumerable.Range(0, count)
+                    .Select(j => new MapIconRequest(MapIconKind.Steed, 100 + j, j, widths[j], heights[j])).ToList();
+                bool placed = MapExtensionIslandLayout.TryPlan(area, requests, null, frame, mask,
+                    placements, out float scale, out int failed, anchors: MapExtensionIslandArtVariant.AnchorsFor(land));
+                Check(placed && failed == 0 && placements.Select(p => p.RequestIndex).Distinct().Count() == count
+                    && placements.All(p => MapExtensionIslandLayout.FootprintInsideShore(
+                        new MapIconBox(p.X, p.Y, p.X + p.Request.Width * scale, p.Y + p.Request.Height * scale), frame, mask)),
+                    name + $" {count} complete icon footprints in the sand at {scale:F2}");
+            }
+            Console.WriteLine($"Egypt {land} body={prep.IslandPixels} placement={prep.PlacementPixels} components={prep.ComponentCount}");
+        }
+        Check(MapExtensionIslandArtVariant.Prepare(7, new Color32[228 * 84], 228, 84) == null
+            && MapExtensionIslandArtVariant.Prepare(8, new Color32[228 * 83], 228, 84) == null
+            && MapExtensionIslandArtVariant.Prepare(9, new Color32[228 * 84], 84, 228) == null,
+            "Egypt rejects empty, truncated and misdimensioned source art");
+    }
+
+    private static IEnumerable<int> Neighbors(int index, int width, int height)
+    {
+        if (index % width > 0) yield return index - 1;
+        if (index % width < width - 1) yield return index + 1;
+        if (index >= width) yield return index - width;
+        if (index < width * (height - 1)) yield return index + width;
+    }
+
     private static int Main()
     {
         Check(MapExtensionIslandArtVariant.IsSupported(11), "physical11 supported");
@@ -421,6 +533,7 @@ internal static class Program
         Png.DecodeBottomUp(b, out int bw, out int bh, out Color32[] bp);
         Png.DecodeBottomUp(c, out int cw, out int ch, out Color32[] cp);
         TestA(ap, aw, ah); TestB(bp, bw, bh); TestC(cp, cw, ch);
+        TestFullColorEgypt();
         TestAnchors(); TestInvalid(); TestCachesAndSharedLeases(); TestEgyptCacheRecovery();
         Console.WriteLine("Map art variant checks=" + _checks + " failures=" + _failures);
         return _failures == 0 ? 0 : 1;

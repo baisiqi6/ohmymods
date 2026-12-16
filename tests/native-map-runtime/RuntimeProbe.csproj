@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);KTC_GAME_248</DefineConstants>
     <OutputType>Exe</OutputType>
     <!-- Both probes share obj, where the SDK would emit the same apphost filename. -->
     <UseAppHost>false</UseAppHost>
@@ -15,6 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="../mount-map-compact/EgyptMapFixture.cs" />
     <Compile Include="Stubs.cs" />
     <Compile Include="GameStubs.cs" />
     <Compile Include="Png.cs" />
@@ -31,12 +33,21 @@
     <Compile Include="../../il2cpp/ExtensionIslandMapPlan.cs" />
     <Compile Include="../../il2cpp/Patch_MountIslandSplitPolicy.cs" />
     <Compile Include="CompatibilityStubs.cs" />
+    <Compile Include="../../il2cpp/CrossWorldMountSavePersistencePolicy.cs" />
+    <Compile Include="../../il2cpp/EgyptDemolisherHermitPolicy.cs" />
+    <Compile Include="../../il2cpp/PerIslandGemSupplyState.cs" />
     <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapExtensionIsland.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIsland.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapExtensionIslandCrescent.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIslandCrescent.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapExtensionIslandEgypt.png" LogicalName="KingdomEnhancedMod.KEM_MapExtensionIslandEgypt.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapLandmarkSteedMonument.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkSteedMonument.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapLandmarkCrescentShrine.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkCrescentShrine.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapLandmarkEgyptShrine.png" LogicalName="KingdomEnhancedMod.KEM_MapLandmarkEgyptShrine.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapEgyptIsland7.png" LogicalName="KingdomEnhancedMod.KEM_MapEgyptIsland7.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapEgyptIsland8.png" LogicalName="KingdomEnhancedMod.KEM_MapEgyptIsland8.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapEgyptIsland9.png" LogicalName="KingdomEnhancedMod.KEM_MapEgyptIsland9.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapEgyptLandmark7.png" LogicalName="KingdomEnhancedMod.KEM_MapEgyptLandmark7.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapEgyptLandmark8.png" LogicalName="KingdomEnhancedMod.KEM_MapEgyptLandmark8.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapEgyptLandmark9.png" LogicalName="KingdomEnhancedMod.KEM_MapEgyptLandmark9.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapSeaDecorWest.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorWest.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapSeaDecorStrait.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorStrait.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/KEM_MapSeaDecorBay.png" LogicalName="KingdomEnhancedMod.KEM_MapSeaDecorBay.png" />

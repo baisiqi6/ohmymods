@@ -3,8 +3,8 @@ using System;
 namespace KingdomEnhancedMod
 {
     /// <summary>
-    /// Overview-only geometry: fit the complete native graphic union above one compact row of
-    /// extension shores. State graphics retain their measured size and root-relative offset.
+    /// Overview-only geometry for the native graphic union and the extension shores.
+    /// State graphics retain their measured size and root-relative offset.
     /// No Unity, hooks, allocations, native state changes, or periodic corrections.
     /// </summary>
     internal static class MountIslandCompactLayout
@@ -149,6 +149,214 @@ namespace KingdomEnhancedMod
             scale = candidateScale;
             return true;
         }
+
+        internal static bool TryPlanEgyptArc(in MountIslandFrame visible, float buttonBand,
+            ReadOnlySpan<MountIslandFrame> nativeBoxes, in MountIslandFrame nativeUnion,
+            float maxNativeWidth, float aspect, bool hasFixedState, in MountIslandFrame fixedStateUnion,
+            out MountIslandFrame upper, out MountIslandFrame band, MountIslandFrame[] slots, out float scale)
+        {
+            upper = band = default;
+            scale = 0f;
+            if (nativeBoxes.IsEmpty || slots == null || slots.Length < 3
+                || !TryBounds(visible, out Bounds v) || !TryBounds(nativeUnion, out Bounds native)
+                || !Finite(buttonBand) || buttonBand < 0f || !Finite(maxNativeWidth) || maxNativeWidth <= 0f
+                || !Finite(aspect) || aspect <= 0f) return false;
+            foreach (var box in nativeBoxes)
+                if (!TryBounds(box, out Bounds bounds) || !Inside(bounds, native)) return false;
+
+            Bounds state = default;
+            if (hasFixedState)
+            {
+                if (!TryBounds(fixedStateUnion, out state)) return false;
+            }
+            else if (fixedStateUnion.X0 != 0f || fixedStateUnion.Y0 != 0f
+                || fixedStateUnion.X1 != 0f || fixedStateUnion.Y1 != 0f) return false;
+
+            var usable = new Bounds(v.X0 + SafeMargin, v.Y0 + SafeMargin,
+                v.X1 - SafeMargin, v.Y1 - buttonBand - SafeMargin);
+            if (usable.Width <= 2.0 * PairGap || usable.Height <= 0.0) return false;
+
+            double width = 0.84 * maxNativeWidth, height = width / aspect;
+            Span<double> nominalCenters = stackalloc double[] { 0.1340 * native.Width, 0.5101 * native.Width, 0.9041 * native.Width };
+            // Scale-invariant bay barrier selection: if a lower-row central island's outer edge
+            // intrudes slightly into the west (#7) or east (#9) slot, nudge that slot horizontally
+            // into the open bay so the full click rect and fixed state clear it without losing arc lift.
+            // Wide obstructions spanning the slot center (including a flat bottom wall) fall through to vertical clamping.
+            double westBarrier = double.PositiveInfinity, eastBarrier = double.NegativeInfinity;
+            double lowRowLimit = 0.35 * native.Height;
+            foreach (var box in nativeBoxes)
+            {
+                if (box.Y0 - native.Y0 >= lowRowLimit) continue;
+                double leftEdge = box.X0 - native.X0, rightEdge = box.X1 - native.X0;
+                if (leftEdge > nominalCenters[0] && leftEdge - nominalCenters[0] <= 0.60 * width)
+                    westBarrier = Math.Min(westBarrier, leftEdge);
+                if (rightEdge < nominalCenters[2] && nominalCenters[2] - rightEdge <= 0.60 * width)
+                    eastBarrier = Math.Max(eastBarrier, rightEdge);
+            }
+
+            Span<Bounds> shores = stackalloc Bounds[3];
+            double low = 0.0, high = 1.0, best = 0.0;
+            Bounds combined = BuildEgyptArc(1.0, nativeBoxes, native, nominalCenters, westBarrier, eastBarrier,
+                width, height, hasFixedState, state, shores, out bool separated);
+            if (combined.Width + GapTolerance <= usable.Width && combined.Height + GapTolerance <= usable.Height)
+                best = separated ? 1.0 : 0.0;
+            else
+            {
+                for (int step = 0; step < SearchSteps; step++)
+                {
+                    double mid = (low + high) * 0.5;
+                    combined = BuildEgyptArc(mid, nativeBoxes, native, nominalCenters, westBarrier, eastBarrier,
+                        width, height, hasFixedState, state, shores, out separated);
+                    if (combined.Width + GapTolerance > usable.Width || combined.Height + GapTolerance > usable.Height)
+                        high = mid;
+                    else
+                    {
+                        // With fixed state graphics, the pair gap may impose a minimum scale.
+                        low = mid;
+                        if (separated) best = mid;
+                    }
+                }
+            }
+
+            float candidate = FloatAtMost(best);
+            if (candidate <= 0f) return false;
+            combined = BuildEgyptArc(candidate, nativeBoxes, native, nominalCenters, westBarrier, eastBarrier,
+                width, height, hasFixedState, state, shores, out separated);
+            double x = usable.Cx - combined.Cx, y = usable.Cy - combined.Cy;
+            if (!separated || !TryFrame(x, y, x + native.Width * candidate, y + native.Height * candidate, out var top))
+                return false;
+            Span<MountIslandFrame> planned = stackalloc MountIslandFrame[3];
+            Bounds row = default;
+            for (int i = 0; i < planned.Length; i++)
+            {
+                Bounds shore = shores[i];
+                if (!TryFrame(x + shore.X0, y + shore.Y0, x + shore.X1, y + shore.Y1, out planned[i])
+                    || !TryBounds(planned[i], out Bounds rounded)) return false;
+                Bounds envelope = OutputEnvelope(rounded, hasFixedState, fixedStateUnion);
+                row = i == 0 ? envelope : Union(row, envelope);
+            }
+            if (!TryFrame(FloatAtMost(row.X0), FloatAtMost(row.Y0),
+                FloatAtLeast(row.X1), FloatAtLeast(row.Y1), out var bottom)) return false;
+
+            if (!VerifyEgyptArc(usable, nativeBoxes, nativeUnion, top, bottom, planned,
+                candidate, hasFixedState, fixedStateUnion)) return false;
+            planned.CopyTo(slots);
+            upper = top;
+            band = bottom;
+            scale = candidate;
+            return true;
+        }
+
+        private static Bounds BuildEgyptArc(double scale, ReadOnlySpan<MountIslandFrame> nativeBoxes,
+            in Bounds native, ReadOnlySpan<double> nominalCenters, double westBarrier, double eastBarrier,
+            double baseWidth, double baseHeight, bool hasState, in Bounds state, Span<Bounds> shores,
+            out bool separated)
+        {
+            double width = baseWidth * scale, height = baseHeight * scale;
+            Span<double> cx = stackalloc double[]
+            {
+                nominalCenters[0] * scale,
+                nominalCenters[1] * scale,
+                nominalCenters[2] * scale
+            };
+            if (westBarrier < double.PositiveInfinity)
+            {
+                double rightReach = hasState ? Math.Max(width * 0.5, state.X1) : width * 0.5;
+                cx[0] = Math.Min(cx[0], westBarrier * scale - rightReach - GapTolerance);
+            }
+            if (eastBarrier > double.NegativeInfinity)
+            {
+                double leftReach = hasState ? Math.Min(-width * 0.5, state.X0) : -width * 0.5;
+                cx[2] = Math.Max(cx[2], eastBarrier * scale - leftReach + GapTolerance);
+            }
+            // First clear the center shore, landmark, and fixed state. Lowering the arc baseline
+            // together preserves the approved lifts when NativeGap or fixed state binds below native islands.
+            double top8 = ClampEgyptTop(1, -0.242 * height, cx[1], width, height,
+                scale, native, nativeBoxes, hasState, state);
+            double previousRight = 0.0, landmarkTop = 0.0;
+            separated = true;
+            Bounds band = default;
+            for (int i = 0; i < shores.Length; i++)
+            {
+                double top = top8 + (i == 0 ? 0.497 : i == 2 ? 0.396 : 0.0) * height;
+                if (i != 1) top = ClampEgyptTop(i, top, cx[i], width, height, scale, native, nativeBoxes, hasState, state);
+
+                double cy = top - height * 0.5;
+                shores[i] = new Bounds(cx[i] - width * 0.5, top - height, cx[i] + width * 0.5, top);
+                Bounds slot = hasState ? Union(shores[i], new Bounds(cx[i] + state.X0, cy + state.Y0,
+                    cx[i] + state.X1, cy + state.Y1)) : shores[i];
+                if (i > 0 && slot.X0 - previousRight < PairGap) separated = false;
+                previousRight = slot.X1;
+                landmarkTop = Math.Max(landmarkTop, top + EgyptLandmarkOverhang(i, height));
+                band = i == 0 ? slot : Union(band, slot);
+            }
+            return Union(band, new Bounds(0.0, 0.0, native.Width * scale, Math.Max(native.Height * scale, landmarkTop)));
+        }
+
+        private static double ClampEgyptTop(int slot, double top, double cx, double width, double height,
+            double scale, in Bounds native, ReadOnlySpan<MountIslandFrame> nativeBoxes,
+            bool hasState, in Bounds state)
+        {
+            double overhang = EgyptLandmarkOverhang(slot, height);
+            double lmCx = EgyptLandmarkCenter(slot, cx, width);
+            double lmHalf = (44.0 / 228.0) * width;
+            double shoreLeft = cx - width * 0.5, shoreRight = cx + width * 0.5;
+            foreach (var box in nativeBoxes)
+            {
+                double nx0 = (box.X0 - native.X0) * scale, nx1 = (box.X1 - native.X0) * scale;
+                double limit = (box.Y0 - native.Y0) * scale - NativeGap - GapTolerance;
+                if (EgyptSpansOverlap(lmCx - lmHalf, lmCx + lmHalf, nx0, nx1)) top = Math.Min(top, limit - overhang);
+                if (EgyptSpansOverlap(shoreLeft, shoreRight, nx0, nx1)) top = Math.Min(top, limit);
+                if (hasState && EgyptSpansOverlap(cx + state.X0, cx + state.X1, nx0, nx1))
+                    top = Math.Min(top, limit + height * 0.5 - state.Y1);
+            }
+            return top;
+        }
+
+        private static bool VerifyEgyptArc(in Bounds usable, ReadOnlySpan<MountIslandFrame> nativeBoxes,
+            in MountIslandFrame nativeUnion, in MountIslandFrame upper, in MountIslandFrame band,
+            ReadOnlySpan<MountIslandFrame> slots, float scale, bool hasState, in MountIslandFrame state)
+        {
+            if (!TryBounds(upper, out Bounds u) || !TryBounds(band, out Bounds b)
+                || !Inside(u, usable) || !Inside(b, usable)) return false;
+
+            double previousRight = 0.0;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (!TryBounds(slots[i], out Bounds shore)) return false;
+                Bounds envelope = OutputEnvelope(shore, hasState, state);
+                double lmTop = shore.Y1 + EgyptLandmarkOverhang(i, shore.Height);
+                double lmCx = EgyptLandmarkCenter(i, shore.Cx, shore.Width);
+                double lmHalf = (44.0 / 228.0) * shore.Width;
+                if (!Inside(envelope, b) || lmTop > usable.Y1
+                    || (i > 0 && envelope.X0 - previousRight < PairGap - GapTolerance)) return false;
+                previousRight = envelope.X1;
+                foreach (var box in nativeBoxes)
+                {
+                    if (!TryTransformFrame(nativeUnion, upper, scale, box, out var nb) || !nb.IsInside(upper))
+                        return false;
+                    double limit = (double)nb.Y0 - NativeGap;
+                    if ((lmTop > limit && EgyptSpansOverlap(lmCx - lmHalf, lmCx + lmHalf, nb.X0, nb.X1))
+                        || (shore.Y1 > limit && EgyptSpansOverlap(shore.X0, shore.X1, nb.X0, nb.X1))
+                        || (hasState && shore.Cy + state.Y1 > limit
+                            && EgyptSpansOverlap(shore.Cx + state.X0, shore.Cx + state.X1, nb.X0, nb.X1)))
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        private static double EgyptLandmarkOverhang(int slot, double height)
+            => (slot == 0 ? 15.0 : slot == 1 ? 17.0 : 16.0) / 84.0 * height;
+
+        private static double EgyptLandmarkCenter(int slot, double center, double width)
+            => slot == 2 ? center - 2.0 / 228.0 * width : center;
+
+        private static bool EgyptSpansOverlap(double left, double right, double nativeLeft, double nativeRight)
+            => left < nativeRight && right > nativeLeft;
+
+        private static Bounds Union(in Bounds a, in Bounds b)
+            => new Bounds(Math.Min(a.X0, b.X0), Math.Min(a.Y0, b.Y0), Math.Max(a.X1, b.X1), Math.Max(a.Y1, b.Y1));
 
         /// <summary>One affine transform for native roots and exact native decorations.</summary>
         internal static bool TryTransformPoint(in MountIslandFrame nativeUnion, in MountIslandFrame upper,

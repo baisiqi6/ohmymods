@@ -163,6 +163,8 @@ namespace UnityEngine
             (obj as GameObject)?.DetachFromParent();
         }
 
+        public static void DontDestroyOnLoad(Object obj) { }
+
         public static void DestroyImmediate(Object obj) => Destroy(obj);
 
         public static GameObject Instantiate(GameObject original, Transform parent, bool worldPositionStays)
@@ -185,6 +187,8 @@ namespace UnityEngine
                 Instantiate(original.transform.GetChild(i).gameObject, clone.transform, false);
             return clone;
         }
+
+        public static T Instantiate<T>(T original) where T : Component => Instantiate(original, null, false);
 
         public static T Instantiate<T>(T original, Transform parent, bool worldPositionStays) where T : Component
         {
@@ -1025,6 +1029,8 @@ namespace Il2CppInterop.Runtime.InteropTypes.Arrays
         public Il2CppReferenceArray(int length) { _items = new T[length]; }
         public Il2CppReferenceArray(T[] items) { _items = items; }
         public int Length => _items.Length;
+        public System.Collections.Generic.IEnumerator<T> GetEnumerator()
+            => ((System.Collections.Generic.IEnumerable<T>)_items).GetEnumerator();
         public T this[int index]
         {
             get => _items[index];

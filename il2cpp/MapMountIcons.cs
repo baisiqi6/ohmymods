@@ -4242,7 +4242,15 @@ namespace KingdomEnhancedMod
                 abort = false;
                 reason = "numeric-plan";
                 if (!TryGetExtensionAspect(extensions, out float aspect)) return CompactAdmission.Abort;
-                if (!MountIslandOverviewLayout.TryBaseInAspect(width, height, aspect,
+                if (ExtensionIslandRuntime.CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex)
+                {
+                    Span<MountIslandFrame> nativeBoxes = stackalloc MountIslandFrame[natives.Count];
+                    for (int i = 0; i < nativeBoxes.Length; i++) nativeBoxes[i] = candidate.Roots[i].Graphics;
+                    if (!MountIslandCompactLayout.TryPlanEgyptArc(CompactFrame(visible), buttonBand, nativeBoxes,
+                        candidate.Native, width, aspect, hasState, state, out candidate.Upper, out candidate.Band,
+                        candidate.Frames, out candidate.Scale)) return CompactAdmission.Legacy;
+                }
+                else if (!MountIslandOverviewLayout.TryBaseInAspect(width, height, aspect,
                         out float baseWidth, out float baseHeight)
                     || !MountIslandCompactLayout.TryPlanRow(CompactFrame(visible), buttonBand, candidate.Native,
                         baseWidth, baseHeight, hasState, state, ExtensionIslandMapPlan.SlotCount,

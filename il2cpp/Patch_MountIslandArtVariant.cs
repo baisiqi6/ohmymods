@@ -4,13 +4,13 @@ using UnityEngine;
 namespace KingdomEnhancedMod
 {
     /// <summary>
-    /// Cold preparation data for the three registered paper-map islands. World generation and
+    /// Cold preparation data for the registered paper-map islands. World generation and
     /// save identities do not depend on this art. All final canvases remain 228x84.
     /// </summary>
     internal static class MapExtensionIslandArtVariant
     {
-        private const int CanvasWidth = 228;
-        private const int CanvasHeight = 84;
+        internal const int CanvasWidth = 228;
+        internal const int CanvasHeight = 84;
         // The reviewed source images have fewer than 1.6M pixels. Bound the allocations made
         // by the existing component-label/queue preparation before its int multiplication.
         private const long MaxSourcePixels = 4L * 1024 * 1024;
@@ -44,10 +44,13 @@ namespace KingdomEnhancedMod
         private static readonly MapIconAnchorSet EgyptAnchors = BuildEgyptAnchors();
 
         internal static bool IsSupported(int physicalLand)
-            => physicalLand == 11 || physicalLand == 13 || physicalLand == 14;
+            => IsEgyptArtwork(physicalLand) || physicalLand == 11 || physicalLand == 13 || physicalLand == 14;
+
+        private static bool IsEgyptArtwork(int physicalLand) => physicalLand >= 7 && physicalLand <= 9;
 
         internal static string ResourceNameFor(int physicalLand)
         {
+            if (IsEgyptArtwork(physicalLand)) return "KingdomEnhancedMod.KEM_MapEgyptIsland" + physicalLand + ".png";
             if (physicalLand == 11) return "KingdomEnhancedMod.KEM_MapExtensionIsland.png";
             if (physicalLand == 13) return "KingdomEnhancedMod.KEM_MapExtensionIslandCrescent.png";
             if (physicalLand == 14) return "KingdomEnhancedMod.KEM_MapExtensionIslandEgypt.png";
@@ -58,6 +61,11 @@ namespace KingdomEnhancedMod
             int width, int height)
         {
             if (!IsSupported(physicalLand) || source == null || width <= 0 || height <= 0) return null;
+            if (IsEgyptArtwork(physicalLand))
+            {
+                var color = MapExtensionIslandArt.BuildFullColorPrep(source, width, height);
+                return HasFrame(color, CanvasWidth, CanvasHeight) && color.PlacementPixels > 0 ? color : null;
+            }
             long pixels = (long)width * height;
             if (pixels > MaxSourcePixels || pixels != source.LongLength) return null;
 

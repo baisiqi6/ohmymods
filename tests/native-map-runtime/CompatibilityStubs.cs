@@ -47,3 +47,37 @@ namespace KingdomEnhancedMod
         }
     }
 }
+
+
+// Resource lookups outside the map PNG pipeline have no assets in the host fixture.
+namespace UnityEngine
+{
+    internal static class Resources
+    {
+        internal static T Load<T>(string path) where T : class => null;
+        internal static T[] LoadAll<T>(string path) => Array.Empty<T>();
+    }
+}
+
+namespace KingdomEnhancedMod
+{
+    internal sealed class CampaignData
+    {
+        internal GameObject[] mapLandPrefabs;
+    }
+
+    internal static class BiomeData
+    {
+        internal static UnityEngine.UI.Sprite GetAssetSwap(UnityEngine.UI.Sprite sprite) => sprite;
+    }
+
+    internal static class NorseBerserkerHermitRuntime
+    {
+        internal static bool CanShowEgyptMapIcon() => false;
+    }
+
+    internal static class PatchRoles_EgyptDemolisherHermit
+    {
+        internal static bool CanShowGreeceMapIcon() => false;
+    }
+}

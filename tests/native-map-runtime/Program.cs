@@ -76,6 +76,7 @@ namespace RuntimeProbe
             }
             try
             {
+                ScenarioEgyptOverview(Check);
                 ScenarioOverviewLandmark();
                 ScenarioS1WorldShore();
                 ScenarioS2DetailShore();
@@ -104,6 +105,155 @@ namespace RuntimeProbe
             }
             Console.WriteLine((_fails == 0 ? "ALL PASS" : "FAILURES") + " checks=" + _checks + " fails=" + _fails);
             return _fails == 0 ? 0 : 1;
+        }
+
+        internal static void ScenarioEgyptOverview(Action<bool, string> check)
+        {
+            Console.WriteLine("== Egypt Option B overview and detail lifecycle ==");
+            Fixture f = BuildWorldSized(282f, 175f, true, 0, null);
+            var center = new Vector2(0.5f, 0.5f);
+            f.Paper.pivot = center;
+            f.Paper.anchoredPosition += f.Paper.sizeDelta * 0.5f;
+            BiomeHolder.Inst.BiomeIndex = 6;
+            f.Greek.focusedReign = -1;
+            f.Map._lands = new Il2CppReferenceArray<UILand>(10);
+            f.Map._mainMapLands = new Il2CppReferenceArray<UIMainMapLand>(10);
+            ExtensionIslandMap.WorldTokens.Clear();
+            ExtensionIslandMap.DetailTokens.Clear();
+
+            for (int i = 0; i < 10; i++)
+            {
+                UILand land = i < 7 ? f.Lands[i] : MakeCluster(f, "Egypt extension " + i, f.Paper, Vector2.zero, true);
+                f.Map._lands[i] = land;
+                f.Map._mainMapLands[i] = land.GetComponent<UIMainMapLand>();
+                var root = land.GetComponent<RectTransform>();
+                root.SetParent(f.Paper, false);
+                root.anchorMin = root.anchorMax = root.pivot = center;
+                if (i >= 7)
+                {
+                    ExtensionIslandMap.WorldTokens[i] = new object();
+                    ExtensionIslandMap.DetailTokens[i] = new object();
+                    continue;
+                }
+
+                MountIslandFrame terrain = EgyptMapFixture.Terrain[i];
+                MountIslandFrame graphics = EgyptMapFixture.Graphics[i];
+                root.anchoredPosition = new Vector2((terrain.X0 + terrain.X1) * 0.5f, (terrain.Y0 + terrain.Y1) * 0.5f);
+                var art = (RectTransform)ArtOf(land);
+                art.anchorMin = art.anchorMax = art.pivot = center;
+                art.anchoredPosition = Vector2.zero;
+                art.localScale = new Vector3(0.5f, 0.5f, 1f);
+                art.sizeDelta = new Vector2(terrain.Width * 2f, terrain.Height * 2f);
+                // A single Graphic models the native descendants' measured union in this host.
+                var envelopeCenter = new Vector2((graphics.X0 + graphics.X1) * 0.5f, (graphics.Y0 + graphics.Y1) * 0.5f);
+                var state = MakeRect("Native graphic bounds", root, new Vector2(graphics.Width, graphics.Height),
+                    envelopeCenter - root.anchoredPosition, center);
+                state.anchorMin = state.anchorMax = center;
+                state.gameObject.AddComponent<Image>();
+            }
+
+            ExtensionIslandMap.PhysicalIndexOverride = land =>
+            {
+                for (int i = 7; i <= 9; i++)
+                    if (ReferenceEquals(land, f.Map._lands[i]) || ReferenceEquals(land, f.Greek.lands[i])) return i;
+                return null;
+            };
+
+            try
+            {
+                KingdomEnhancedPlugin.Instance.LogSource.Lines.Clear();
+                Tick(f, 4);
+                check(KingdomEnhancedPlugin.Instance.LogSource.Lines.Exists(line =>
+                    line.Contains("compact overview complete graphics fit") && line.Contains("roots=7"))
+                    && KingdomEnhancedPlugin.Instance.LogSource.Lines.Exists(line => line.Contains("overview native-geography applied")),
+                    "Egypt compact roots, extension banners and post-geometry readback commit: "
+                    + string.Join(" | ", KingdomEnhancedPlugin.Instance.LogSource.Lines));
+
+                var shores = new Sprite[3];
+                var outlines = new Sprite[3];
+                var landmarkSprites = new Sprite[3];
+                var y = new float[3];
+                for (int i = 0; i < 3; i++)
+                {
+                    int physical = i + 7;
+                    UILand land = f.Map._lands[physical];
+                    RectTransform art = (RectTransform)ArtOf(land);
+                    Image terrain = art.GetComponent<Image>();
+                    shores[i] = MapExtensionIslandArt.ShoreFor(physical);
+                    outlines[i] = MapExtensionIslandArt.OutlineFor(physical);
+                    var prep = MapExtensionIslandArt.PrepFor(physical);
+                    y[i] = land.GetComponent<RectTransform>().anchoredPosition.y;
+                    check(shores[i] != null && ReferenceEquals(terrain.sprite, shores[i])
+                        && ReferenceEquals(land.transform.Find("Land Outline Highlight").GetComponent<Image>().sprite, outlines[i])
+                        && Array.Exists(prep.Shore, p => p.r == 222 && p.g == 192 && p.b == 149),
+                        "Egypt world uses full-color shore and outline " + physical);
+
+                    RectTransform landmark = land.transform.Find(MapOverviewLandmarkAssets.NodeName) as RectTransform;
+                    float factor = Math.Abs(art.localScale.x);
+                    Vector2 offset = new Vector2(i == 2 ? -2f : 0f, 29f + (i == 1 ? 2f : i == 2 ? 1f : 0f));
+                    Vector2 expected = art.anchoredPosition + offset * factor;
+                    Image landmarkImage = landmark?.GetComponent<Image>();
+                    landmarkSprites[i] = landmarkImage?.sprite;
+                    check(landmark != null && landmark.sizeDelta.x == 88f && landmark.sizeDelta.y == 56f
+                        && landmarkSprites[i] != null && landmarkSprites[i].rect.width == 88f && landmarkSprites[i].rect.height == 56f
+                        && landmark.gameObject.activeSelf && Math.Abs(landmark.localScale.x - factor) < .001f
+                        && Math.Abs(landmark.anchoredPosition.x - expected.x) < .001f
+                        && Math.Abs(landmark.anchoredPosition.y - expected.y) < .001f,
+                        "Egypt landmark has exact dimensions and scaled offset " + physical);
+                    var cluster = f.Map._mainMapLands[physical];
+                    cluster.IsUnlocked = false;
+                    cluster.OnEnable();
+                    check(landmark != null && !landmark.gameObject.activeSelf, "locked Egypt landmark hidden " + physical);
+                    cluster.IsUnlocked = true;
+                    cluster.OnEnable();
+                    check(landmark != null && landmark.gameObject.activeSelf, "unlocked Egypt landmark shown " + physical);
+                    check(!MapOverviewSeaDecorAssets.TryGetSpec(physical, 0, out _)
+                        && !MapOverviewSeaDecorAssets.TryGetSpec(physical, 1, out _), "Egypt has no sea decor spec " + physical);
+                }
+                check(y[0] > y[1] && y[2] > y[1], "Egypt committed the lifted west and east bays");
+                check(CountNamed(f.Paper.gameObject, MapOverviewSeaDecorAssets.NodeName) == 0,
+                    "Egypt overview attaches no Greek decor");
+
+                f.Greek._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingSingleIsland;
+                Tick(f, 1);
+                for (int i = 0; i < 3; i++)
+                {
+                    int physical = i + 7;
+                    f.Greek.focusedLand = physical;
+                    UILand detail = f.Greek.lands[physical];
+                    detail.UpdateLand(f.Current, physical);
+                    Tick(f, 1);
+                    check(CountNamed(detail.gameObject, MapOverviewLandmarkAssets.NodeName) == 0 &&
+                        CountNamed(f.Paper.gameObject, MapOverviewLandmarkAssets.NodeName) == 0
+                        && landmarkSprites[i]?.Destroyed == true, "Egypt landmark removed in detail " + physical);
+                    check(ReferenceEquals(((RectTransform)ArtOf(detail)).GetComponent<Image>().sprite, shores[i]),
+                        "Egypt detail uses the corresponding resident shore " + physical);
+                }
+
+                f.Greek.OnDisable();
+                f.Greek._openWorldMapState = MapTimelineMenuGreece.OpenWorldMapState.ShowingWorld;
+                Tick(f, 4);
+                for (int i = 0; i < 3; i++)
+                {
+                    int physical = i + 7;
+                    var terrain = ((RectTransform)ArtOf(f.Map._lands[physical])).GetComponent<Image>();
+                    check(shores[i] != null && !shores[i].Destroyed && !outlines[i].Destroyed
+                        && ReferenceEquals(shores[i], terrain.sprite)
+                        && ReferenceEquals(outlines[i], MapExtensionIslandArt.OutlineFor(physical)),
+                        "Egypt resident shore and outline reused on reopen " + physical);
+                }
+                check(CountNamed(f.Paper.gameObject, MapOverviewLandmarkAssets.NodeName) == 3,
+                    "Egypt landmarks remount on overview reopen");
+                foreach (int physical in new[] { 11, 13, 14 })
+                    check(MapExtensionIslandArt.ShoreFor(physical) == null && MapExtensionIslandArt.PrepFor(physical) == null
+                        && MapOverviewLandmarkAssets.SpriteFor(physical) == null, "Egypt leaves Greek cache cold " + physical);
+            }
+            finally
+            {
+                f.Greek.OnDisable();
+                ExtensionIslandMap.WorldTokens.Clear();
+                ExtensionIslandMap.DetailTokens.Clear();
+            }
         }
 
         private static void ScenarioOverviewLandmark()

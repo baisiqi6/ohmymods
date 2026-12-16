@@ -57,10 +57,18 @@ internal static class Program
         Check(ExtensionIslandMapPlan.SelectDetailTemplateIndex(6,
             new[] { "Map_Land_Egypt_Final_Island", "Map_Land_Set_IslandG", "Map_Land_Bata_IslandB" }) == 2,
             "Egypt ordinary detail template");
-        Check(MountIslandSplitPolicy.SharedArtworkLand(6, 7) == 11
-            && MountIslandSplitPolicy.SharedArtworkLand(6, 8) == 13
-            && MountIslandSplitPolicy.SharedArtworkLand(6, 9) == 14
-            && MountIslandSplitPolicy.SharedArtworkLand(5, 7) == -1, "Egypt artwork uses the three existing canvases");
+        Check(MountIslandSplitPolicy.SharedArtworkLand(6, 7) == 7
+            && MountIslandSplitPolicy.SharedArtworkLand(6, 8) == 8
+            && MountIslandSplitPolicy.SharedArtworkLand(6, 9) == 9
+            && MountIslandSplitPolicy.SharedArtworkLand(6, 11) == -1
+            && MountIslandSplitPolicy.SharedArtworkLand(5, 7) == -1
+            && MountIslandSplitPolicy.SharedArtworkLand(5, 8) == -1
+            && MountIslandSplitPolicy.SharedArtworkLand(5, 9) == -1
+            && MountIslandSplitPolicy.SharedArtworkLand(5, 11) == 11
+            && MountIslandSplitPolicy.SharedArtworkLand(5, 13) == 13
+            && MountIslandSplitPolicy.SharedArtworkLand(5, 14) == 14
+            && MountIslandSplitPolicy.SharedArtworkLand(0, 7) == -1,
+            "Egypt and Greece use separate physical artwork identities");
         Remap();
         ConfirmStates();
         Availability();
