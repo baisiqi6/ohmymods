@@ -245,6 +245,9 @@ internal static class FarmPastureRuntime
     private static bool Eligible(Farmhouse farm)
         => farm != null && farm.level >= 2 && farm.gameObject.activeInHierarchy;
 
+    private static bool CanOfferSign(Farmhouse farm)
+        => farm != null && _world != null && FarmPasturePolicy.CanOfferSign(_world.IsWinter, farm.CanSpawnNewFarmland());
+
     private static void Scan()
     {
         CampaignSaveData campaign = CampaignSaveData.current;
@@ -363,6 +366,7 @@ internal static class FarmPastureRuntime
     {
         site = default;
         room = 0f;
+        if (!CanOfferSign(farm)) return false;
         Side direction = side < 0 ? Side.Left : Side.Right;
         GameObject wallObject = _kingdom.intactWall[direction];
         var wall = wallObject != null ? wallObject.GetComponent<Wall>() : null;
@@ -582,7 +586,7 @@ internal static class FarmPastureRuntime
             if (player == null || !Owners.TryGetValue(owner, out Slot slot) || !IsLocal(player)
                 || slot.Payment.Settled || _campaignKey == null || !Enabled || _game == null || _game.state != Game.State.Playing
                 || IslandSaveData.isSavingGame || !_game.CanSave || slot.SignRoot == null || !slot.SignRoot.activeInHierarchy
-                || !Eligible(slot.Farm)) return false;
+                || !Eligible(slot.Farm) || !CanOfferSign(slot.Farm)) return false;
             long payer = player.Pointer.ToInt64();
             if (player._payState == Player.PayState.Completed)
                 return player._completingPayable == slot.Payable && slot.Payment.CanSettle(payer, true, Floating(player));
