@@ -28,19 +28,6 @@ internal static class ShieldWallTotemPolicy
 
     internal static bool ShouldAbortEmptyActiveShieldWall(bool isActiveShieldWall, bool hasUnits)
         => isActiveShieldWall && !hasUnits;
-
-    internal static float ComputeNormalizedTotemLocalZ(
-        float borderWorldZ, float borderLossyScaleZ, float targetWorldZ, float fallbackLocalZ)
-    {
-        if (!float.IsFinite(borderWorldZ) || !float.IsFinite(borderLossyScaleZ)
-            || !float.IsFinite(targetWorldZ) || !float.IsFinite(fallbackLocalZ)
-            || MathF.Abs(borderLossyScaleZ) <= 1e-4f)
-            return fallbackLocalZ;
-
-        float localZ = (targetWorldZ - borderWorldZ) / borderLossyScaleZ;
-        return !float.IsFinite(localZ) || MathF.Abs(localZ - fallbackLocalZ) < 0.01f
-            ? fallbackLocalZ : localZ;
-    }
 }
 
 internal sealed class ShieldWallPollCache

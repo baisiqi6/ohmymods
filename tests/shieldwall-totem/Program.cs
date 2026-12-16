@@ -78,22 +78,6 @@ internal static class Program
         Check(!ShieldWallTotemPolicy.ShouldAbortEmptyActiveShieldWall(false, false),
             "empty passive shield wall is unaffected");
 
-        const float originalLocalZ = 1.150f;
-        const float targetWorldZ = 1.300f;
-        Check(ShieldWallTotemPolicy.ComputeNormalizedTotemLocalZ(0.150f, 1f, targetWorldZ, originalLocalZ)
-            == originalLocalZ, "Greece keeps its exact local Z");
-        const float egyptWorldZ = 0.990f;
-        float egyptLocalZ = ShieldWallTotemPolicy.ComputeNormalizedTotemLocalZ(
-            egyptWorldZ, 1f, targetWorldZ, originalLocalZ);
-        Check(MathF.Abs(egyptLocalZ - 0.310f) < 1e-6f && MathF.Abs(egyptWorldZ + egyptLocalZ - targetWorldZ) < 1e-6f,
-            "Egypt local Z 0.310 restores the native world Z 1.300");
-        Check(ShieldWallTotemPolicy.ComputeNormalizedTotemLocalZ(egyptWorldZ, 0f, targetWorldZ, originalLocalZ)
-            == originalLocalZ, "zero scale keeps the original depth");
-        Check(ShieldWallTotemPolicy.ComputeNormalizedTotemLocalZ(float.NaN, 1f, targetWorldZ, originalLocalZ) == originalLocalZ
-            && ShieldWallTotemPolicy.ComputeNormalizedTotemLocalZ(egyptWorldZ, float.PositiveInfinity, targetWorldZ, originalLocalZ) == originalLocalZ
-            && ShieldWallTotemPolicy.ComputeNormalizedTotemLocalZ(egyptWorldZ, 1f, float.NegativeInfinity, originalLocalZ) == originalLocalZ,
-            "nonfinite inputs keep the original depth");
-
         var cache = new ShieldWallPollCache();
         var left = new IntPtr(1);
         var right = new IntPtr(2);

@@ -140,21 +140,6 @@ public static class PatchWorld_ShieldWallTotem
             return;
         }
 
-        Transform prefabTransform = totem.transform;
-        Transform prefabParent = prefabTransform.parent;
-        float targetWorldZ = (prefabParent != null ? prefabParent.localPosition.z : 0f)
-            + prefabTransform.localPosition.z;
-        Transform totemTransform = totemGO.transform;
-        Transform borderTransform = border.transform;
-        Vector3 localPosition = totemTransform.localPosition;
-        float localZ = ShieldWallTotemPolicy.ComputeNormalizedTotemLocalZ(
-            borderTransform.position.z, borderTransform.lossyScale.z, targetWorldZ, localPosition.z);
-        if (MathF.Abs(localZ - localPosition.z) >= 0.01f)
-        {
-            localPosition.z = localZ;
-            totemTransform.localPosition = localPosition;
-        }
-
         // 原生 Setup：内部 RegisterObject(974/975, Dynamic) + 主机侧
         // UpdatePaystate 协程。时序与原生一致（OnEnable 先于 Setup，见类注释）。
         activator.Setup(side);
