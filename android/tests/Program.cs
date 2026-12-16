@@ -4301,9 +4301,23 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 460 : 428;
+        int expectedOwnerCount = hasLurkerHooks ? 471 : 437;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
+
+        var hold = FindType(reader, mod, "PatchPlayer_HoldPurchase");
+        Checks.Check(!hold.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(hold),
+                "ClassifyGoods", "IsCurrentPavilionMuNiuShop", mod + ".ZhugeRuntime"),
+            "Android hold purchase classifies the current Zhuge Pavilion workshop");
+        foreach (string asset in new[] { "ZhugeStargazePavilion.png", "ZhugeMuNiuTool.png" })
+        {
+            string name = mod + "." + asset;
+            Checks.Check(reader.ManifestResources.Any(handle =>
+            {
+                var resource = reader.GetManifestResource(handle);
+                return resource.Implementation.IsNil && reader.GetString(resource.Name) == name;
+            }), "Android embeds " + name);
+        }
 
         var config = reader.GetTypeDefinition(FindType(reader, mod, "ModConfig"));
         foreach (string feature in new[] { "EgyptFleetBoats", "EgyptBannerBoost" })

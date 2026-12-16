@@ -3,6 +3,9 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Object = UnityEngine.Object;
+#if ANDROID
+using Il2Cpp;
+#endif
 
 namespace KingdomEnhancedMod;
 
@@ -13,7 +16,10 @@ internal static class ZhugeMuNiuRuntime
     private const float ThreatRange = 6f;
     private const float DustInterval = 0.09f;
     private const float DustGravity = -4.2f;
-    private const float OrphanGraceSeconds = 15f;
+    private const float FarmMatchDistance = 0.25f;
+    private const float ActorMatchDistance = 1.25f;
+    private const float ToolMatchDistance = 1f;
+    private const FarmSpecialistKind Kind = FarmSpecialistKind.MuNiu;
 
     private struct DustGrain
     {
@@ -30,13 +36,13 @@ internal static class ZhugeMuNiuRuntime
     {
         internal Farmhouse Farm;
         internal Farmland Field;
-        internal SpriteRenderer Renderer;
-        internal SpriteRenderer Reference;
+        internal Farmer Citizen;
         internal ZhugeMuNiuBehavior Behavior;
         internal readonly DustGrain[] Dust = new DustGrain[6];
         internal float DustCooldown;
-        internal float OrphanSeconds;
-        internal float RestX;
+        internal ZhugeMuNiuLeisureState Leisure;
+        internal bool AtLeisure;
+        internal float FarmX, RestX, RestCenterX;
         internal float X => Behavior.X;
     }
 
@@ -48,19 +54,104 @@ internal static class ZhugeMuNiuRuntime
     private static Kingdom _kingdom;
     private static Transform _layer;
     private static float _clock, _nextScan, _nextThreatScan;
+    private static int _land = -1, _pendingRebindLand = -1;
+    private static ZhugeCampaignRecord _record;
+    private static SpriteRenderer _reference;
+    private static float? _townLeftX, _townRightX;
+    private static bool _reassignNeeded;
 
-    internal static int ModifyMaxFarmlands(Farmhouse farm, int nativeMax, bool featureActive)
-        => farm != null ? ZhugeMuNiuPolicy.MaxFarmlands(farm.level, farm.maxFarmlands, nativeMax, featureActive) : nativeMax;
+    internal static void Install()
+        => FarmSpecialistCitizen.RegisterCallbacks(Kind, OnCitizenPromoted, OnCitizenReleased, OnToolEnded,
+            HasFreeEligibleFarmhouse);
+
+    private static bool HasFreeEligibleFarmhouse()
+    {
+        if (_layer == null || _kingdom == null || !ZhugeRuntime.IsMuNiuActive) return false;
+        var farms = _kingdom.GetFarmHouses();
+        if (farms == null) return false;
+        foreach (var farm in farms)
+            if (FarmAvailable(farm, _layer) && !Crews.ContainsKey(farm.GetInstanceID()))
+                return true;
+        return false;
+    }
+
+    internal static bool HasMuNiuOnFarm(Farmhouse farm)
+    {
+        if (farm == null || !ZhugeRuntime.IsMuNiuActive) return false;
+        var managers = Managers.Inst;
+        var layer = managers?.world?.gameLayer;
+        if (layer == null || !farm.transform.IsChildOf(layer) || !farm.gameObject.activeInHierarchy) return false;
+        if (layer == _layer && managers.kingdom == _kingdom
+            && Crews.TryGetValue(farm.GetInstanceID(), out var crew) && IsLiveOperator(crew, layer)) return true;
+
+        // Native farmhouse limits may be queried while the island is still loading.
+        if (!ZhugePersistence.TryGetCurrentLiveRecord(out var record, out int land, out _)
+            || !record.IsWorkshopUnlocked(land) || managers.game?.currentLand != land) return false;
+        bool observed = layer == _layer && _land == land && ReferenceEquals(_record, record);
+        if (observed && _pendingRebindLand != _land) return false;
+        float x = farm.transform.position.x;
+        return record.MuNiuOperators?.Exists(saved => saved != null && saved.Land == land
+            && MathF.Abs(saved.FarmX - x) <= FarmMatchDistance) == true;
+    }
+
+    internal static int ModifyMaxFarmlands(Farmhouse farm, int nativeMax)
+        => HasMuNiuOnFarm(farm) ? ZhugeMuNiuPolicy.MaxFarmlands(farm.level, farm.maxFarmlands, nativeMax, true) : nativeMax;
+
+    internal static bool CanPurchaseMuNiu(Kingdom kingdom, Transform layer, bool unlocked)
+        => ZhugeMuNiuPolicy.CanPurchaseMuNiu(unlocked, CountLiveOperators(layer),
+            FarmSpecialistCitizen.CountTools(Kind, layer), CountEligibleFarmhouses(kingdom, layer));
+
+    private static int CountLiveOperators(Transform layer)
+    {
+        int count = 0;
+        foreach (var crew in Crews.Values)
+            if (IsLiveOperator(crew, layer)) count++;
+        return count;
+    }
+
+    private static int CountEligibleFarmhouses(Kingdom kingdom, Transform layer)
+    {
+        int count = 0;
+        var farms = kingdom?.GetFarmHouses();
+        if (farms != null)
+            foreach (var farm in farms)
+                if (FarmAvailable(farm, layer)) count++;
+        return count;
+    }
+
+    internal static bool TrySpawnToolAtPavilion(Transform layer, GameObject dropper, float pavilionX, float groundY, float layerZ)
+    {
+        if (layer == null || layer != _layer || dropper == null) return false;
+        var sprite = ZhugeVisuals.MuNiuTool();
+        if (sprite == null) return false;
+        float offset = ZhugeAtlasContract.PavilionMuNiuGroundPickupFrontOffsetX;
+        var xs = new List<float>();
+        FarmSpecialistCitizen.CollectToolXs(Kind, layer, xs);
+        if (xs.Exists(x => MathF.Abs(x - pavilionX - offset) < 0.45f))
+            offset = ZhugeAtlasContract.PavilionMuNiuGroundPickupSideOffsetX;
+        var position = new Vector3(pavilionX + offset, groundY + 0.25f, layerZ);
+        return FarmSpecialistCitizen.SpawnTool(layer, dropper, Kind, position, Vector2.zero, sprite) != null;
+    }
+
+    internal static void SaveIslandSnapshot(ZhugeCampaignRecord record, int land)
+    {
+        if (record == null || !ReferenceEquals(record, _record) || land != _land || _pendingRebindLand == land) return;
+        var actors = new List<(float FarmX, float ActorX)>();
+        foreach (var crew in Crews.Values)
+            if (FarmAvailable(crew.Farm, _layer) && IsLiveOperator(crew, _layer))
+                actors.Add((crew.Farm.transform.position.x, crew.Citizen.transform.position.x));
+        var tools = new List<float>();
+        FarmSpecialistCitizen.CollectToolXs(Kind, _layer, tools);
+        record.SetMuNiuIslandSnapshot(land, actors, tools);
+    }
 
     internal static void OnFarmlandBecomeChild(Farmland farmland, Kingdom kingdom, bool featureActive)
     {
-        if (!featureActive || farmland == null || kingdom == null || !NetworkBigBoss.HasWorldAuth || NetworkBigBoss.IsOnline)
-            return;
-        var world = Managers.Inst?.world;
-        var layer = world != null ? world.gameLayer : null;
-        if (layer == null || world.IsWinter) return;
-        ObserveWorld(layer, kingdom);
-        if (ReserveField(farmland.farmhouse, FarmerStatueActive())) kingdom.ReassignFarms();
+        if (!featureActive || farmland == null || kingdom == null || kingdom != _kingdom
+            || Managers.Inst?.world?.IsWinter != false) return;
+        var farm = farmland.farmhouse;
+        if (farm != null && Crews.TryGetValue(farm.GetInstanceID(), out var crew) && ReserveField(crew, FarmerStatueActive()))
+            kingdom.ReassignFarms();
     }
 
     internal static bool IsMuNiuFarmland(Farmland farmland)
@@ -135,31 +226,24 @@ internal static class ZhugeMuNiuRuntime
             crew.Behavior.MarkHarvest();
     }
 
-    internal static void Tick(in ZhugeWorldTimeSnapshot snap, Transform layer, Kingdom kingdom, bool enabledAndUnlocked)
+    internal static void Tick(in ZhugeWorldTimeSnapshot snap, Transform layer, Kingdom kingdom, ZhugeCampaignRecord record)
     {
-        if (!enabledAndUnlocked || !snap.InPlayableWorld || !snap.HasWorldAuth || snap.IsOnline
-            || kingdom == null || layer == null || !layer.gameObject.activeInHierarchy)
-        {
-            bool disabledMidGame = !enabledAndUnlocked && snap.InPlayableWorld && snap.HasWorldAuth && !snap.IsOnline
-                && _kingdom != null && kingdom == _kingdom && layer != null && _layer == layer && layer.gameObject.activeInHierarchy;
-            Clear(disabledMidGame ? "feature-disabled" : "context-inactive", unlinkOnDisable: disabledMidGame);
-            return;
-        }
-        ObserveWorld(layer, kingdom);
-        if (snap.IsSaving || !snap.IsPlaying || !float.IsFinite(snap.DeltaTime) || snap.DeltaTime <= 0f) return;
+        if (record == null || !snap.InPlayableWorld || !snap.HasWorldAuth || snap.IsOnline
+            || kingdom == null || layer == null || !layer.gameObject.activeInHierarchy) return;
+        ObserveWorld(layer, kingdom, record, snap.CurrentLand);
+        if (!record.IsWorkshopUnlocked(_land) || snap.IsSaving || !snap.IsPlaying
+            || !float.IsFinite(snap.DeltaTime) || snap.DeltaTime <= 0f) return;
+        if (_pendingRebindLand == _land) RestoreIslandSnapshot();
+
         float dt = MathF.Min(snap.DeltaTime, 0.1f);
         _clock += dt;
-        bool reassign = false;
-
-        bool scanned = false;
-        if (_clock >= _nextScan && !snap.IsWinter)
+        bool scan = _clock >= _nextScan;
+        bool statue = scan && FarmerStatueActive();
+        if (scan)
         {
-            scanned = true;
             _nextScan = _clock + FarmScanInterval;
-            bool statue = FarmerStatueActive();
-            var farms = kingdom.GetFarmHouses();
-            if (farms != null)
-                foreach (Farmhouse farm in farms) reassign |= ReserveField(farm, statue);
+            _townLeftX = ZhugeRuntime.FindTownWallX(kingdom, layer, Side.Left);
+            _townRightX = ZhugeRuntime.FindTownWallX(kingdom, layer, Side.Right);
         }
         if (Crews.Count > 0 && _clock >= _nextThreatScan)
         {
@@ -169,48 +253,38 @@ internal static class ZhugeMuNiuRuntime
 
         foreach (var pair in Crews)
         {
-            Crew crew = pair.Value;
-            Farmhouse farm = crew.Farm;
-            if (!FarmAvailable(farm))
+            var crew = pair.Value;
+            if (!FarmAvailable(crew.Farm, layer) || !IsLiveOperator(crew, layer))
             {
-                reassign |= ForgetField(crew);
                 Removed.Add(pair.Key);
-                DestroyVisual(crew);
                 continue;
             }
 
-            Farmland field = crew.Field;
-            if (FieldBelongsTo(field, farm))
+            if (snap.IsWinter)
             {
-                bool overLimit = !snap.IsWinter && farm.HasTooManyFarmlands();
-                var release = ZhugeMuNiuPolicy.Release(true, snap.IsWinter, overLimit, field.child == null);
-                if (release != ZhugeMuNiuRelease.Keep)
+                var field = crew.Field;
+                if (ForgetField(crew))
                 {
-                    ForgetField(crew);
-                    if (release == ZhugeMuNiuRelease.Unlink && NetworkBigBoss.HasWorldAuth
-                        && ZhugeMuNiuPolicy.IsExpanded(farm.farmlands.Count, NativeMax(farm, FarmerStatueActive())))
-                        field.Unlink();
-                    else reassign = true;
+                    if (FieldBelongsTo(field, crew.Farm) && field.child == null) field.Unlink();
+                    _reassignNeeded = true;
                 }
             }
-            else reassign |= ForgetField(crew);
-
-            if (crew.Field != null || snap.IsWinter) crew.OrphanSeconds = 0f;
-            else
-            {
-                crew.OrphanSeconds += dt;
-                if (scanned && crew.Behavior.Phase == ZhugeMuNiuPhase.RestAtHome && crew.OrphanSeconds >= OrphanGraceSeconds)
-                {
-                    Removed.Add(pair.Key);
-                    DestroyVisual(crew);
-                    continue;
-                }
-            }
+            else if (scan) _reassignNeeded |= ReserveField(crew, statue);
             UpdateCrew(crew, in snap, dt);
         }
-        foreach (int key in Removed) Crews.Remove(key);
+        foreach (int key in Removed)
+        {
+            if (!Crews.TryGetValue(key, out var crew)) continue;
+            if (IsLiveOperator(crew, layer) && TryRebindUpgradedFarm(key, crew)) continue;
+            FarmSpecialistCitizen.UnbindCitizen(crew.Citizen, restoreNative: true);
+            if (Crews.ContainsKey(key)) ReleaseCrew(key, crew);
+        }
         Removed.Clear();
-        if (reassign) kingdom.ReassignFarms();
+        if (_reassignNeeded)
+        {
+            _reassignNeeded = false;
+            kingdom.ReassignFarms();
+        }
     }
 
     private static void UpdateCrew(Crew crew, in ZhugeWorldTimeSnapshot snap, float dt)
@@ -239,24 +313,47 @@ internal static class ZhugeMuNiuRuntime
             work = !EnemyNearbySpan(minEdge, maxEdge, crew.X);
         }
 
-        bool cultivate = crew.Behavior.Advance(dt, work, farmX, crew.RestX, minEdge, maxEdge);
-        if (cultivate && NetworkBigBoss.HasWorldAuth && FieldBelongsTo(field, crew.Farm)) field.ReceiveFarming();
-
-        if (crew.Renderer == null)
+        bool knockedBack = FarmSpecialistCitizen.IsKnockedBack(crew.Citizen);
+        if (knockedBack) crew.Behavior.SyncX(crew.Citizen.transform.position.x);
+        float homeX = crew.RestX;
+        if (!work)
         {
-            var root = new GameObject("KEM_ZhugeMuNiu");
-            root.transform.SetParent(_layer, false);
-            crew.Renderer = root.AddComponent<SpriteRenderer>();
-            crew.Reference = field != null && field.backgroundRenderer != null ? field.backgroundRenderer
-                : ZhugeVisuals.FindReferenceRenderer(_layer, crew.Farm);
-            ZhugeVisuals.ApplyAppearance(crew.Renderer, crew.Reference, 2);
+            bool insideWalls = _townLeftX is float left && _townRightX is float right && left < farmX && farmX < right;
+            homeX = ZhugeMuNiuPolicy.HomeShelterCenter(crew.Farm.level, farmX, snap.CampfireX, insideWalls);
         }
+
+        if (crew.AtLeisure && (work || knockedBack || crew.RestCenterX != homeX))
+        {
+            crew.Behavior.SyncX(crew.Citizen.transform.position.x);
+            crew.Behavior.CancelWork();
+            crew.AtLeisure = false;
+        }
+        bool cultivate = !knockedBack && !crew.AtLeisure
+            && crew.Behavior.Advance(dt, work, farmX, homeX, minEdge, maxEdge);
         int frame = ZhugeMuNiuBehavior.FrameFor(in crew.Behavior, _clock);
-        var sprite = ZhugeVisuals.MuNiu(frame);
-        if (crew.Renderer.sprite != sprite) crew.Renderer.sprite = sprite;
-        ZhugeVisuals.SetEnabled(crew.Renderer, sprite != null);
-        ZhugeVisuals.SetFlipX(crew.Renderer, !crew.Behavior.FacingRight);
-        ZhugeVisuals.SetPosition(crew.Renderer.transform, new Vector3(crew.X, snap.GroundTopY, snap.LayerZ));
+        float targetX = crew.X;
+        bool facingRight = crew.Behavior.FacingRight;
+        if (!work && !knockedBack && crew.Behavior.Phase == ZhugeMuNiuPhase.RestAtHome)
+        {
+            if (!crew.AtLeisure)
+            {
+                crew.Leisure = new ZhugeMuNiuLeisureState(homeX, facingRight);
+                crew.RestCenterX = homeX;
+                crew.AtLeisure = true;
+            }
+            crew.Leisure.Advance(dt, homeX);
+            (targetX, facingRight, frame) = (crew.Leisure.X, crew.Leisure.FacingRight, crew.Leisure.Frame);
+        }
+
+        float actualX = FarmSpecialistCitizen.UpdateCitizenPose(crew.Citizen, ZhugeVisuals.MuNiu(frame), facingRight,
+            targetX, new Vector3(targetX, snap.GroundTopY, snap.LayerZ), dt);
+        if (knockedBack || FarmSpecialistCitizen.IsKnockedBack(crew.Citizen))
+        {
+            crew.Behavior.SyncX(actualX);
+            if (crew.Behavior.Phase != ZhugeMuNiuPhase.RetreatToHome) crew.Behavior.CancelWork();
+            crew.AtLeisure = false;
+        }
+        else if (cultivate && FieldBelongsTo(field, crew.Farm)) field.ReceiveFarming();
         UpdateDust(crew, in snap, dt);
     }
 
@@ -307,7 +404,7 @@ internal static class ZhugeMuNiuRuntime
             grain.Transform = root.transform;
             grain.Transform.SetParent(_layer, false);
             grain.Renderer = root.AddComponent<SpriteRenderer>();
-            ZhugeVisuals.ApplyAppearance(grain.Renderer, crew.Reference, 3);
+            ZhugeVisuals.ApplyAppearance(grain.Renderer, _reference, 3);
         }
 
         float direction = crew.Behavior.FacingRight ? 1f : -1f;
@@ -337,46 +434,44 @@ internal static class ZhugeMuNiuRuntime
         return false;
     }
 
-    private static bool ReserveField(Farmhouse farm, bool statueActive)
+    private static bool ReserveField(Crew crew, bool statueActive)
     {
-        if (!FarmAvailable(farm)) return false;
-        int id = farm.GetInstanceID();
-        Crews.TryGetValue(id, out Crew crew);
-        var fields = farm.farmlands;
-        if (fields == null || !ZhugeMuNiuPolicy.IsExpanded(fields.Count, NativeMax(farm, statueActive)))
-            return crew != null && ForgetField(crew);
-
+        var farm = crew.Farm;
+        if (!FarmAvailable(farm, _layer) || farm.farmlands == null
+            || !ZhugeMuNiuPolicy.IsExpanded(farm.farmlands.Count, NativeMax(farm, statueActive)))
+            return ForgetField(crew);
+        var field = FindLeaf(farm);
+        if (field == null) return ForgetField(crew);
+        if (crew.Field == field) return false;
         float farmX = farm.transform.position.x;
-        Farmland best = null;
-        float bestX = 0f;
-        for (int i = 0; i < fields.Count; i++)
-        {
-            var candidate = fields[i];
-            if (!FieldBelongsTo(candidate, farm) || !ZhugeMuNiuPolicy.IsCandidateLeaf(candidate.farmable, candidate.child != null)) continue;
-            float candidateX = candidate.transform.position.x;
-            if (!float.IsFinite(candidateX) || (best != null && !ZhugeMuNiuPolicy.BetterLeaf(farmX, candidateX, bestX))) continue;
-            best = candidate;
-            bestX = candidateX;
-        }
-        if (best == null) return crew != null && ForgetField(crew);
-        if (crew != null && crew.Field == best) return false;
-
-        float restX = farmX + (bestX < farmX ? -1.2f : 1.2f);
-        if (crew == null)
-        {
-            crew = new Crew { Farm = farm, Behavior = new ZhugeMuNiuBehavior(restX, bestX >= farmX) };
-            Crews.Add(id, crew);
-        }
-        else crew.Behavior.CancelWork();
-        crew.RestX = restX;
-        crew.Field = best;
-        crew.OrphanSeconds = 0f;
+        crew.RestX = farmX + (field.transform.position.x < farmX ? -1.2f : 1.2f);
+        crew.Field = field;
+        if (!crew.AtLeisure) crew.Behavior.CancelWork();
         return true;
     }
 
-    private static bool FarmAvailable(Farmhouse farm)
-        => farm != null && farm.gameObject.activeInHierarchy && farm.transform.IsChildOf(_layer)
+    private static Farmland FindLeaf(Farmhouse farm)
+    {
+        Farmland best = null;
+        float bestX = 0f, farmX = farm.transform.position.x;
+        var fields = farm.farmlands;
+        for (int i = 0; fields != null && i < fields.Count; i++)
+        {
+            var field = fields[i];
+            if (!FieldBelongsTo(field, farm) || field.child != null) continue;
+            float x = field.transform.position.x;
+            if (!float.IsFinite(x) || (best != null && !ZhugeMuNiuPolicy.BetterLeaf(farmX, x, bestX))) continue;
+            (best, bestX) = (field, x);
+        }
+        return best;
+    }
+
+    private static bool FarmAvailable(Farmhouse farm, Transform layer)
+        => layer != null && farm != null && farm.gameObject.activeInHierarchy && farm.transform.IsChildOf(layer)
             && ZhugeMuNiuPolicy.EligibleFarm(farm.level, farm.maxFarmlands);
+
+    private static bool IsLiveOperator(Crew crew, Transform layer)
+        => layer != null && crew.Citizen != null && crew.Citizen.isActiveAndEnabled && crew.Citizen.transform.IsChildOf(layer);
 
     private static bool FieldBelongsTo(Farmland field, Farmhouse farm)
         => field != null && farm != null && field.farmhouse == farm && field.farmable && field.gameObject.activeInHierarchy;
@@ -394,57 +489,212 @@ internal static class ZhugeMuNiuRuntime
         return hadField;
     }
 
-    private static void ObserveWorld(Transform layer, Kingdom kingdom)
+    private static void ObserveWorld(Transform layer, Kingdom kingdom, ZhugeCampaignRecord record, int land)
     {
-        if (_layer == layer && _kingdom == kingdom) return;
+        if (_layer == layer && _kingdom == kingdom && _land == land && ReferenceEquals(_record, record)) return;
         Clear("world-changed");
-        _layer = layer;
-        _kingdom = kingdom;
+        (_layer, _kingdom, _record, _land) = (layer, kingdom, record, land);
+        _pendingRebindLand = record.IsWorkshopUnlocked(land) ? land : -1;
+        _reference = ZhugeVisuals.FindReferenceRenderer(layer);
+        FarmSpecialistCitizen.SetToolSprite(Kind, ZhugeVisuals.MuNiuTool());
     }
 
-    private static void DestroyVisual(Crew crew)
+    private static bool BindOperator(Farmer farmer, Farmhouse farm)
     {
-        if (crew.Renderer != null) Object.Destroy(crew.Renderer.gameObject);
-        crew.Renderer = null;
-        crew.Reference = null;
-        for (int i = 0; i < crew.Dust.Length; i++)
+        if (FarmSpecialistCitizen.IsSpecialist(farmer)
+            || !FarmSpecialistCitizen.BindCitizen(farmer, Kind, _layer, _reference, 2)) return false;
+        float farmX = farm.transform.position.x, x = farmer.transform.position.x;
+        var behavior = new ZhugeMuNiuBehavior(x, farmX >= x);
+        behavior.CancelWork();
+        var crew = new Crew
         {
-            if (crew.Dust[i].Renderer != null) Object.Destroy(crew.Dust[i].Renderer.gameObject);
-            crew.Dust[i] = default;
+            Farm = farm, Citizen = farmer, FarmX = farmX, RestX = farmX,
+            Behavior = behavior,
+        };
+        Crews.Add(farm.GetInstanceID(), crew);
+        ReserveField(crew, FarmerStatueActive());
+        return true;
+    }
+
+    private static bool TryRebindUpgradedFarm(int oldKey, Crew crew)
+    {
+        var farms = _kingdom.GetFarmHouses();
+        if (farms == null) return false;
+        foreach (var farm in farms)
+        {
+            if (!FarmAvailable(farm, _layer) || Crews.ContainsKey(farm.GetInstanceID())
+                || MathF.Abs(farm.transform.position.x - crew.FarmX) > FarmMatchDistance) continue;
+            Crews.Remove(oldKey);
+            Crews.Add(farm.GetInstanceID(), crew);
+            crew.Farm = farm;
+            crew.FarmX = crew.RestX = farm.transform.position.x;
+            crew.Field = null;
+            ReserveField(crew, FarmerStatueActive());
+            _reassignNeeded = true;
+            return true;
         }
+        return false;
+    }
+
+    private static void OnCitizenPromoted(Farmer farmer, DroppableTool tool)
+    {
+        if (_layer == null || _kingdom == null || !farmer.transform.IsChildOf(_layer) || !ZhugeRuntime.IsMuNiuActive) return;
+        Farmhouse nearest = null;
+        float x = farmer.transform.position.x, distance = float.PositiveInfinity;
+        var farms = _kingdom.GetFarmHouses();
+        if (farms != null)
+            foreach (var farm in farms)
+            {
+                if (!FarmAvailable(farm, _layer) || Crews.ContainsKey(farm.GetInstanceID())) continue;
+                float candidate = MathF.Abs(farm.transform.position.x - x);
+                if (candidate >= distance) continue;
+                (nearest, distance) = (farm, candidate);
+            }
+        if (nearest != null && BindOperator(farmer, nearest)) _kingdom.ReassignFarms();
+    }
+
+    private static void OnCitizenReleased(Farmer farmer)
+    {
+        int key = 0;
+        Crew released = null;
+        foreach (var pair in Crews)
+        {
+            if (pair.Value.Citizen != farmer) continue;
+            (key, released) = (pair.Key, pair.Value);
+            break;
+        }
+        if (released != null) ReleaseCrew(key, released);
+    }
+
+    private static void OnToolEnded(int id, bool pickedUp)
+    {
+        // Capacity is computed directly from tracked ground tools, which are removed before this callback.
+    }
+
+    private static void ReleaseCrew(int key, Crew crew)
+    {
+        Crews.Remove(key);
+        DestroyDust(crew);
+        if (!CanWriteFields() || !FarmAvailable(crew.Farm, _layer)) return;
+        TrimExcess(crew.Farm, crew.Field);
+        _reassignNeeded = true;
+    }
+
+    private static bool CanWriteFields()
+    {
+        var managers = Managers.Inst;
+        return _kingdom != null && _layer != null && _layer.gameObject.activeInHierarchy
+            && managers?.kingdom == _kingdom && managers.world?.gameLayer == _layer
+            && managers.game?.currentLand == _land && !IslandSaveData.isSavingGame
+            && NetworkBigBoss.HasWorldAuth && !NetworkBigBoss.IsOnline;
+    }
+
+    private static void TrimExcess(Farmhouse farm, Farmland field)
+    {
+        int native = NativeMax(farm, FarmerStatueActive());
+        while (farm.farmlands is { } fields && fields.Count > native)
+        {
+            int count = fields.Count;
+            if (!FieldBelongsTo(field, farm) || field.child != null) field = FindLeaf(farm);
+            if (field == null) break;
+            field.Unlink();
+            if (fields.Count >= count) break;
+            field = null;
+        }
+    }
+
+    private static void RestoreIslandSnapshot()
+    {
+        var savedActors = _record.MuNiuOperators?.FindAll(actor => actor != null && actor.Land == _land);
+        var savedTools = _record.MuNiuTools?.FindAll(tool => tool != null && tool.Land == _land);
+        var matches = new List<(int SavedIndex, int LiveIndex)>();
+        if (savedActors?.Count > 0)
+        {
+            var farms = new List<Farmhouse>();
+            var farmXs = new List<float>();
+            var nativeFarms = _kingdom.GetFarmHouses();
+            if (nativeFarms != null)
+                foreach (var farm in nativeFarms)
+                {
+                    if (!FarmAvailable(farm, _layer)) continue;
+                    farms.Add(farm);
+                    farmXs.Add(farm.transform.position.x);
+                }
+            FarmSpecialistCitizen.MatchNearestIndices(savedActors.ConvertAll(actor => actor.FarmX), farmXs,
+                FarmMatchDistance, matches);
+            var targets = new List<(Farmhouse Farm, float ActorX)>();
+            foreach (var (saved, live) in matches) targets.Add((farms[live], savedActors[saved].ActorX));
+            var farmers = new List<Farmer>();
+            var farmerXs = new List<float>();
+#if MONO
+            var nativeFarmers = _kingdom.Farmers;
+#else
+            var nativeFarmers = _kingdom._farmers;
+#endif
+            if (nativeFarmers != null)
+                foreach (var farmer in nativeFarmers)
+                {
+                    if (farmer == null || !farmer.isActiveAndEnabled || !farmer.transform.IsChildOf(_layer)
+                        || FarmSpecialistCitizen.IsSpecialist(farmer)
+                        || FarmSpecialistCitizen.IsTemporaryOrPlayerControlled(farmer)) continue;
+                    farmers.Add(farmer);
+                    farmerXs.Add(farmer.transform.position.x);
+                }
+            FarmSpecialistCitizen.MatchNearestIndices(targets.ConvertAll(target => target.ActorX), farmerXs,
+                ActorMatchDistance, matches);
+            foreach (var (saved, live) in matches)
+                _reassignNeeded |= BindOperator(farmers[live], targets[saved].Farm);
+        }
+
+        if (savedTools?.Count > 0)
+        {
+            var tools = new List<DroppableTool>();
+            var xs = new List<float>();
+            foreach (var tool in _layer.GetComponentsInChildren<DroppableTool>(false))
+            {
+                if (tool == null || !tool.isActiveAndEnabled || tool.pickedUp || tool.parentShopRef != null
+                    || FarmSpecialistCitizen.IsSpecialistTool(tool) || !tool.CompareTag("Scythe")) continue;
+                tools.Add(tool);
+                xs.Add(tool.transform.position.x);
+            }
+            FarmSpecialistCitizen.MatchNearestIndices(savedTools.ConvertAll(tool => tool.ToolX), xs, ToolMatchDistance, matches);
+            var sprite = ZhugeVisuals.MuNiuTool();
+            foreach (var (saved, live) in matches)
+                FarmSpecialistCitizen.TrackExistingTool(tools[live], Kind, sprite);
+        }
+        _pendingRebindLand = -1;
+    }
+
+    private static void DestroyDust(Crew crew)
+    {
+        foreach (var grain in crew.Dust)
+            if (grain.Renderer != null) Object.Destroy(grain.Renderer.gameObject);
     }
 
     internal static void Clear(string reason, bool unlinkOnDisable = false)
     {
-        if (Crews.Count != 0)
+        bool restoreNative = CanWriteFields();
+        var crews = new List<Crew>(Crews.Values);
+        Crews.Clear();
+        FarmSpecialistCitizen.Clear(restoreNative: true, kind: Kind, resumeBehaviour: restoreNative);
+        foreach (var crew in crews)
         {
-            var managers = Managers.Inst;
-            bool canWrite = unlinkOnDisable && _kingdom != null && _layer != null && _layer.gameObject.activeInHierarchy
-                && managers != null && managers.kingdom == _kingdom && managers.world != null && managers.world.gameLayer == _layer
-                && NetworkBigBoss.HasWorldAuth;
-            bool statue = canWrite && FarmerStatueActive();
-            bool reassign = false;
-            foreach (Crew crew in Crews.Values)
-            {
-                Farmland field = crew.Field;
-                ForgetField(crew);
-                if (canWrite && FieldBelongsTo(field, crew.Farm))
-                {
-                    bool excess = ZhugeMuNiuPolicy.IsExpanded(crew.Farm.farmlands.Count, NativeMax(crew.Farm, statue));
-                    if (ZhugeMuNiuPolicy.Release(false, false, excess, field.child == null) == ZhugeMuNiuRelease.Unlink)
-                        field.Unlink();
-                    else reassign = true;
-                }
-                DestroyVisual(crew);
-            }
-            Crews.Clear();
-            if (reassign) _kingdom.ReassignFarms();
+            if (restoreNative && unlinkOnDisable && FarmAvailable(crew.Farm, _layer))
+                TrimExcess(crew.Farm, crew.Field);
+            DestroyDust(crew);
         }
+        if (restoreNative && unlinkOnDisable && crews.Count > 0) _kingdom.ReassignFarms();
         _kingdom = null;
         _layer = null;
+        _reference = null;
+        _record = null;
+        _land = _pendingRebindLand = -1;
+        _townLeftX = _townRightX = null;
+        _reassignNeeded = false;
         _clock = _nextScan = _nextThreatScan = 0f;
         Threats.Clear();
         SameSideXs.Clear();
+        Removed.Clear();
         ZhugeVisuals.ReleaseMuNiuClod();
     }
 }

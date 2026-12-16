@@ -27,15 +27,21 @@ internal static class Droppable_OnEnable_Patch
 [HarmonyPatch(typeof(Droppable), nameof(Droppable.OnDisable))]
 internal static class Droppable_OnDisable_Patch
 {
-    private static void Prefix(Droppable __instance) => ZhugeLiumaRuntime.OnDroppableDisabled(__instance);
+    private static void Prefix(Droppable __instance)
+    {
+        FarmSpecialistCitizen.OnDroppableDisabled(__instance);
+        ZhugeLiumaRuntime.OnDroppableDisabled(__instance);
+    }
 }
 
 [HarmonyPatch(typeof(Droppable), nameof(Droppable.CanBePickedUp), typeof(IPickupAttributeProvider))]
 internal static class Droppable_CanBePickedUp_Patch
 {
-    private static void Postfix(Droppable __instance, ref bool __result)
+    private static void Postfix(Droppable __instance, IPickupAttributeProvider __0, ref bool __result)
     {
-        if (__result && ZhugeLiumaRuntime.IsCarriedTool(__instance)) __result = false;
+        if (__result && (ZhugeLiumaRuntime.IsCarriedTool(__instance)
+            || FarmSpecialistCitizen.ShouldBlockToolPickup(__instance, __0)))
+            __result = false;
     }
 }
 
@@ -52,7 +58,7 @@ internal static class Droppable_CanBePickedUpByEnemy_Patch
 internal static class Farmhouse_CurrentMaxFarmlands_Patch
 {
     private static void Postfix(Farmhouse __instance, ref int __result)
-        => __result = ZhugeMuNiuRuntime.ModifyMaxFarmlands(__instance, __result, ZhugeRuntime.IsMuNiuActive);
+        => __result = ZhugeMuNiuRuntime.ModifyMaxFarmlands(__instance, __result);
 }
 
 [HarmonyPatch(typeof(Farmland), nameof(Farmland.BecomeChild), typeof(Farmhouse), typeof(Farmland), typeof(Side))]
@@ -75,17 +81,20 @@ internal static class Farmland_ReceiveFarming_Patch
 [HarmonyPatch(typeof(Kingdom), nameof(Kingdom.ReassignFarms))]
 internal static class Kingdom_ReassignFarms_Patch
 {
-    private static void Prefix(Kingdom __instance, out List<Farmland> __state)
+    private static void Prefix(Kingdom __instance, out (List<Farmland> Fields, List<Farmer> Farmers) __state)
     {
-        __state = null;
-        if (!ZhugeRuntime.IsMuNiuActive) return;
-        __state = new List<Farmland>(2);
-        ZhugeMuNiuRuntime.OnPreReassignFarms(__instance, __state);
+        __state = default;
+        if (!FarmSpecialistCitizen.HasCitizens) return;
+        __state = (new List<Farmland>(), new List<Farmer>());
+        FarmSpecialistCitizen.OnPreReassignFarms(__instance, __state.Farmers);
+        ZhugeMuNiuRuntime.OnPreReassignFarms(__instance, __state.Fields);
     }
 
-    private static void Finalizer(Kingdom __instance, List<Farmland> __state)
+    private static void Finalizer(Kingdom __instance, (List<Farmland> Fields, List<Farmer> Farmers) __state)
     {
-        if (__state != null) ZhugeMuNiuRuntime.OnPostReassignFarms(__instance, __state);
+        if (__state.Farmers == null) return;
+        FarmSpecialistCitizen.OnPostReassignFarms(__instance, __state.Farmers);
+        ZhugeMuNiuRuntime.OnPostReassignFarms(__instance, __state.Fields);
     }
 }
 
@@ -123,4 +132,92 @@ internal static class ManualAttackObject_OnEnable_Patch
         if (area != null) ZhugeEastWindRuntime.OnDamagingAreaEnabled(area);
     }
 }
+
+[HarmonyPatch(typeof(Character), nameof(Character.Promote), typeof(DroppableTool), typeof(IUnitController))]
+internal static class Character_Promote_FarmSpecialist_Patch
+{
+    private static void Postfix(DroppableTool __0, Character __result)
+        => FarmSpecialistCitizen.OnCharacterPromoted(__0, __result);
+}
+
+[HarmonyPatch(typeof(Character), nameof(Character.DropItem))]
+internal static class Character_DropItem_FarmSpecialist_Patch
+{
+    private static void Postfix(Character __instance, Droppable __result)
+        => FarmSpecialistCitizen.OnCharacterDropItem(__instance, __result);
+}
+
+[HarmonyPatch(typeof(Character), nameof(Character.Demote), new System.Type[0])]
+internal static class Character_Demote_FarmSpecialist_Patch
+{
+    private static void Prefix(Character __instance) => FarmSpecialistCitizen.OnCharacterDemote(__instance);
+}
+
+[HarmonyPatch(typeof(Farmer), "OnEnable")]
+internal static class Farmer_OnEnable_FarmSpecialist_Patch
+{
+    private static void Postfix(Farmer __instance) => FarmSpecialistCitizen.OnFarmerEnabled(__instance);
+}
+
+[HarmonyPatch(typeof(Farmer), "OnDisable")]
+internal static class Farmer_OnDisable_FarmSpecialist_Patch
+{
+    private static void Prefix(Farmer __instance) => FarmSpecialistCitizen.OnFarmerDisabled(__instance);
+}
+
+[HarmonyPatch(typeof(Farmer), nameof(Farmer.IsAvailable))]
+internal static class Farmer_IsAvailable_FarmSpecialist_Patch
+{
+    private static void Postfix(Farmer __instance, ref bool __result)
+    {
+        if (__result && FarmSpecialistCitizen.IsSpecialist(__instance)) __result = false;
+    }
+}
+
+[HarmonyPatch(typeof(Farmer), nameof(Farmer.AssignToFarm), typeof(Farmland))]
+internal static class Farmer_AssignToFarm_FarmSpecialist_Patch
+{
+    private static bool Prefix(Farmer __instance) => !FarmSpecialistCitizen.IsSpecialist(__instance);
+}
+
+[HarmonyPatch(typeof(Farmer), nameof(Farmer.HasEmbarkableTarget))]
+internal static class Farmer_HasEmbarkableTarget_FarmSpecialist_Patch
+{
+    private static void Postfix(Farmer __instance, ref bool __result)
+    {
+        if (__result && FarmSpecialistCitizen.IsSpecialist(__instance)) __result = false;
+    }
+}
+
+[HarmonyPatch(typeof(Embarkee), "get_CanEmbark")]
+internal static class Embarkee_CanEmbark_FarmSpecialist_Patch
+{
+    private static void Postfix(Embarkee __instance, ref bool __result)
+    {
+        if (__result && FarmSpecialistCitizen.IsProtectedEmbarkee(__instance)) __result = false;
+    }
+}
+
+#if KTC_GAME_248 || KTC_GAME_250 || MONO
+
+[HarmonyPatch(typeof(Farmer), "TryPickupPapyrusTool", typeof(DroppableTool))]
+internal static class Farmer_TryPickupPapyrusTool_FarmSpecialist_Patch
+{
+    private static bool Prefix(Farmer __instance) => !FarmSpecialistCitizen.IsSpecialist(__instance);
+
+    private static void Postfix(Farmer __instance, ref bool __result)
+    {
+        if (__result && FarmSpecialistCitizen.IsSpecialist(__instance)) __result = false;
+    }
+}
+
+[HarmonyPatch(typeof(Farmer), nameof(Farmer.CanPickupDroppable), typeof(Droppable))]
+internal static class Farmer_CanPickupDroppable_FarmSpecialist_Patch
+{
+    private static void Postfix(Farmer __instance, ref bool __result)
+    {
+        if (__result && FarmSpecialistCitizen.IsSpecialist(__instance)) __result = false;
+    }
+}
+#endif
 #endif

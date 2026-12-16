@@ -140,7 +140,8 @@ internal static class ZhugePersistence
 
     private static void BeginCapture(SaveScope scope)
     {
-        // Release carried native objects and floating currency before the game enumerates persistents.
+        // Refresh the live operator/tool snapshot and settle native cargo and currency before enumeration.
+        // Capture stages that record only for the matching native island save.
         try { OnBeforeIslandSave?.Invoke(); }
         catch (Exception error) { Warn(error); }
 

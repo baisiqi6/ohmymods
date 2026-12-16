@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>FarmSpecialistTests</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);ZHUGE_CORE_ONLY</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../il2cpp/FarmSpecialistCitizen.cs" Link="FarmSpecialistCitizen.cs" />
+    <Compile Include="../../il2cpp/ZhugeContracts.cs" Link="ZhugeContracts.cs" />
+    <Compile Include="../../il2cpp/ZhugeMuNiuPolicy.cs" Link="ZhugeMuNiuPolicy.cs" />
+  </ItemGroup>
+</Project>

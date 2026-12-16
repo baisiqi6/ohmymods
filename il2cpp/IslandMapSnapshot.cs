@@ -224,9 +224,14 @@ internal sealed class IslandMapSnapshot
         foreach (var farm in layer.GetComponentsInChildren<Farmhouse>(false))
         {
             farmerCounts.TryGetValue(farm.GetInstanceID(), out int count);
-            var pin = Add(farm.gameObject, IslandMapIcon.Farmhouse, Track.Wild, Number(MiniPerson, count),
+            bool hasMuNiu = ZhugeMuNiuRuntime.HasMuNiuOnFarm(farm);
+            var pin = Add(farm.gameObject, IslandMapIcon.Farmhouse, Track.Wild, Number(MiniPerson, count + (hasMuNiu ? 1 : 0)),
                 second: Number(MiniWheat, farm.farmlands?.Count ?? 0), level: Math.Clamp(farm.level, 1, 2));
-            if (pin != null) farms.Add(pin);
+            if (pin != null)
+            {
+                if (hasMuNiu) pin.FarmFeatures |= 1;
+                farms.Add(pin);
+            }
         }
 
         var campaign = CampaignSaveData.current;
@@ -267,6 +272,7 @@ internal sealed class IslandMapSnapshot
                 case "KEM_ZhugeCottage":
                     Add(obj, ZhugeCottage, Track.Wild, new Reading(MiniPerson, ReadingStyle.Slots, ZhugeRuntime.MapVisitCount, 3));
                     break;
+                case "KEM_ZhugePavilion":
                 case "KEM_ZhugeAltar":
                 {
                     bool eastWind = ZhugeEastWindRuntime.EastWindActive;
@@ -274,6 +280,9 @@ internal sealed class IslandMapSnapshot
                         new Reading(MiniEastWind), eastWind ? 4 : -1, new Reading(eastWind ? MiniCheck : MiniLock));
                     break;
                 }
+                case "KEM_FarmSpecialist_MuNiu":
+                    // The bound farmhouse carries the icon even when the operator shelters elsewhere.
+                    break;
                 case "KEM_ZhugeMuNiu":
                     farmFeatures.Add((obj, node.position.x, MiniOx, 2, 1));
                     break;

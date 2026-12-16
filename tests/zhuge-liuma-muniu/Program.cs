@@ -20,7 +20,12 @@ var cases = new (string Name, Action Run)[]
     ("MuNiu pending harvest takes priority at break turn", HarvestAtTurn),
     ("MuNiu multi-tile harvest preserves progress toward mechanic breaks", JointMultiTileHarvestAndBreak),
     ("MuNiu retreat preempts every phase and cancels its timers", Preemption),
+    ("MuNiu resumes movement from the native knockback position", KnockbackRecovery),
     ("MuNiu native harvest bonus", Harvest),
+    ("MuNiu purchase capacity counts operators and ground tools", PurchaseCapacity),
+    ("MuNiu shelter center uses farm level and walls", ShelterCenter),
+    ("MuNiu walks to shelter smoothly when newly bound without work", RetreatToShelterWalk),
+    ("MuNiu shelter leisure cycles through all poses without allocations", ShelterLeisure),
 };
 
 foreach (var test in cases)
@@ -452,6 +457,16 @@ static float WatchPhase(ref ZhugeMuNiuBehavior state, ZhugeMuNiuPhase phase, int
 static void NearDuration(float actual, float expected)
     => Require(MathF.Abs(actual - expected) <= 0.0501f, $"Expected about {expected}s, got {actual}s.");
 
+static void KnockbackRecovery()
+{
+    var behavior = new ZhugeMuNiuBehavior(10f, true);
+    behavior.CancelWork();
+    behavior.SyncX(15f);
+    behavior.Advance(0.1f, true, 10f, 10f, 12f, 18f);
+    Near(behavior.X, 15f - ZhugeMuNiuBehavior.WalkSpeed * 0.1f);
+    Require(!behavior.FacingRight);
+}
+
 static void Harvest()
 {
     Require(ZhugeMuNiuPolicy.BonusCoins(9, 0, 10, false) == 2);
@@ -460,6 +475,67 @@ static void Harvest()
     Require(ZhugeMuNiuPolicy.BonusCoins(9, 10, 10, true) == 0);
     Require(ZhugeMuNiuPolicy.BonusCoins(-1, 0, 1, true) == 0);
     Require(ZhugeMuNiuPolicy.BonusCoins(0, 0, 1, true) == 3);
+}
+
+static void PurchaseCapacity()
+{
+    Require(!ZhugeMuNiuPolicy.CanPurchaseMuNiu(false, 0, 0, 2));
+    Require(!ZhugeMuNiuPolicy.CanPurchaseMuNiu(true, 0, 0, 0));
+    Require(ZhugeMuNiuPolicy.CanPurchaseMuNiu(true, 1, 1, 3));
+    Require(!ZhugeMuNiuPolicy.CanPurchaseMuNiu(true, 1, 1, 2));
+    Require(!ZhugeMuNiuPolicy.CanPurchaseMuNiu(true, 0, 2, 1));
+    Require(!ZhugeMuNiuPolicy.CanPurchaseMuNiu(true, -1, 1, 2));
+    Require(!ZhugeMuNiuPolicy.CanPurchaseMuNiu(true, int.MaxValue, int.MaxValue, 2));
+}
+
+static void ShelterCenter()
+{
+    Near(ZhugeMuNiuPolicy.HomeShelterCenter(1, 25f, 5f, true), 5f);
+    Near(ZhugeMuNiuPolicy.HomeShelterCenter(1, 25f, 5f, false), 5f);
+    Near(ZhugeMuNiuPolicy.HomeShelterCenter(2, 25f, 5f, true), 25f);
+    Near(ZhugeMuNiuPolicy.HomeShelterCenter(2, 25f, 5f, false), 5f);
+}
+
+static void RetreatToShelterWalk()
+{
+    var behavior = new ZhugeMuNiuBehavior(10f, true);
+    behavior.CancelWork();
+    Require(behavior.Phase == ZhugeMuNiuPhase.RetreatToHome);
+    behavior.Advance(0.5f, canWork: false, 25f, 25f, 25f, 25f);
+    Require(behavior.Phase == ZhugeMuNiuPhase.RetreatToHome);
+    Near(behavior.X, 10f + ZhugeMuNiuBehavior.WalkSpeed * 0.5f);
+    Require(behavior.FacingRight);
+}
+
+static void ShelterLeisure()
+{
+    const float center = 5f;
+    var leisure = new ZhugeMuNiuLeisureState(center, true);
+    int frames = 0;
+    bool lookedLeft = false, lookedRight = false;
+    float left = center, right = center;
+    for (int i = 0; i < 320; i++)
+    {
+        leisure.Advance(0.125f, center);
+        Require(leisure.Frame is >= 16 and <= 39);
+        frames |= 1 << (leisure.Frame - 16);
+        left = MathF.Min(left, leisure.X);
+        right = MathF.Max(right, leisure.X);
+        if (leisure.Frame is >= 24 and <= 27)
+        {
+            lookedLeft |= !leisure.FacingRight;
+            lookedRight |= leisure.FacingRight;
+        }
+    }
+    Require(frames == (1 << 24) - 1 && lookedLeft && lookedRight);
+    Near(left, center - 1.4f);
+    Near(right, center + 1.4f);
+    leisure.Advance(0.125f, -20f);
+    Require(MathF.Abs(leisure.X - -20f) <= 1.4f);
+
+    long before = GC.GetAllocatedBytesForCurrentThread();
+    for (int i = 0; i < 1000; i++) leisure.Advance(0.02f, center);
+    Require(GC.GetAllocatedBytesForCurrentThread() == before);
 }
 
 static void Require(bool condition, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(condition))] string assertion = "")

@@ -16,6 +16,13 @@ internal static class ZhugeMuNiuPolicy
     internal const float FurrowTravelHalfWidth = FurrowWidth * 0.5f - 0.175f;
     internal const float DuskMarginHours = 0.35f;
 
+    internal static bool CanPurchaseMuNiu(bool workshopUnlocked, int liveOperators, int groundTools, int eligibleFarmhouses)
+        => workshopUnlocked && liveOperators >= 0 && groundTools >= 0
+            && (long)liveOperators + groundTools < eligibleFarmhouses;
+
+    internal static float HomeShelterCenter(int farmLevel, float farmX, float campfireX, bool insideWalls)
+        => farmLevel >= 2 && insideWalls ? farmX : campfireX;
+
     internal static bool EligibleFarm(int level, int maxFarmlands)
         => (level == 1 || level == 2) && maxFarmlands > 0;
 
@@ -130,6 +137,8 @@ internal struct ZhugeMuNiuBehavior
         X = x;
         MovingRight = FacingRight = facingRight;
     }
+
+    internal void SyncX(float x) => X = x;
 
     internal void MarkHarvest()
     {
@@ -298,4 +307,54 @@ internal struct ZhugeMuNiuBehavior
 
     internal static bool EmitsDust(in ZhugeMuNiuBehavior state)
         => state.Phase == ZhugeMuNiuPhase.Plowing && !state.Turning;
+}
+
+internal struct ZhugeMuNiuLeisureState
+{
+    internal const float WalkHalfWidth = 1.4f;
+    private const float CycleSeconds = 16f;
+    private bool _startRight;
+    private float _elapsed;
+
+    internal float X { get; private set; }
+    internal bool FacingRight { get; private set; }
+    internal int Frame { get; private set; }
+
+    internal ZhugeMuNiuLeisureState(float centerX, bool facingRight) : this()
+    {
+        _startRight = FacingRight = facingRight;
+        X = centerX;
+        Frame = 24;
+    }
+
+    internal void Advance(float dt, float centerX)
+    {
+        if (!(dt > 0f) || !float.IsFinite(dt) || !float.IsFinite(centerX)) return;
+        _elapsed = (_elapsed + dt % (2f * CycleSeconds)) % (2f * CycleSeconds);
+        float t = _elapsed % CycleSeconds;
+        bool outwardRight = (_elapsed < CycleSeconds) == _startRight;
+        float side = outwardRight ? WalkHalfWidth : -WalkHalfWidth;
+        var (first, start, duration) = t switch
+        {
+            < 2f => (24, 0f, 2f),    // Look around before walking.
+            < 4f => (16, 2f, 2f),
+            < 6f => (28, 4f, 2f),    // Pet the ox.
+            < 10f => (20, 6f, 4f),   // Sit.
+            < 12f => (32, 10f, 2f),  // Fan.
+            < 14f => (16, 12f, 2f),
+            _ => (36, 14f, 2f),      // Feed the ox back at the shelter.
+        };
+        float progress = (t - start) / duration;
+        float offset = t switch
+        {
+            < 2f => 0f,
+            < 4f => side * progress,
+            < 12f => side,
+            < 14f => side * (1f - progress),
+            _ => 0f,
+        };
+        X = centerX + offset;
+        FacingRight = (t < 1f || t >= 12f) ? !outwardRight : outwardRight;
+        Frame = first + (first == 16 ? (int)((t - start) * 6f) & 3 : Math.Min(3, (int)(progress * 4f)));
+    }
 }

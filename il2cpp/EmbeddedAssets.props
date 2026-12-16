@@ -73,6 +73,8 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/KEM_MapSpookyhorse.png" LogicalName="KingdomEnhancedMod.KEM_MapSpookyhorse.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeCottage.png" LogicalName="KingdomEnhancedMod.ZhugeCottage.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeStargazeAltar.png" LogicalName="KingdomEnhancedMod.ZhugeStargazeAltar.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeStargazePavilion.png" LogicalName="KingdomEnhancedMod.ZhugeStargazePavilion.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeMuNiuTool.png" LogicalName="KingdomEnhancedMod.ZhugeMuNiuTool.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeKongmingAtlas.png" LogicalName="KingdomEnhancedMod.ZhugeKongmingAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeLiumaAtlas.png" LogicalName="KingdomEnhancedMod.ZhugeLiumaAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ZhugeMuNiuAtlas.png" LogicalName="KingdomEnhancedMod.ZhugeMuNiuAtlas.png" />

@@ -1008,6 +1008,14 @@ public static class PatchPlayer_HoldPurchase
         }
     }
 
+    internal static void OnZhugePaymentRejected(Player player, Payable payable)
+    {
+        if (player == null || payable == null) return;
+        var session = Find(player);
+        if (session != null && SameShop(session, payable))
+            Drop(session, "zhuge-payment-ended");
+    }
+
     private static void DropFor(Player player, string reason)
     {
         if (player == null) return;
@@ -1410,7 +1418,8 @@ public static class PatchPlayer_HoldPurchase
         FireTower = 4,
         Musketeer = 5,
         Wharf = 6,
-        BorderCharge = 7
+        BorderCharge = 7,
+        ZhugeMuNiu = 8
     }
 
     /// <summary>
@@ -1439,6 +1448,9 @@ public static class PatchPlayer_HoldPurchase
                 // non-Baker acceleration plus native re-buy. Identity is the exact current
                 // static payable/owner/root; CanPurchase is deliberately not part of it.
                 if (MusketeerShop.IsCurrentManualPayable(payable)) return GoodsBranch.Musketeer;
+#if IL2CPP || MONO
+                if (ZhugeRuntime.IsCurrentPavilionMuNiuShop(payable)) return GoodsBranch.ZhugeMuNiu;
+#endif
                 var tower = go.GetComponent<FireTower>();
                 // FireTower AI may be disabled on a client while its payment owner remains
                 // valid. Native CanPay/CanSelect retain capacity/readiness/RPC decisions.
@@ -2086,6 +2098,7 @@ public static class PatchPlayer_HoldPurchase
             case GoodsBranch.Musketeer: return "musketeer";
             case GoodsBranch.Wharf: return "wharf";
             case GoodsBranch.BorderCharge: return "border";
+            case GoodsBranch.ZhugeMuNiu: return "zhuge-muniu";
             default: return "none";
         }
     }

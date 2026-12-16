@@ -524,7 +524,8 @@ internal static class ZhugeLiumaRuntime
 
     private static bool ToolAvailable(DroppableTool tool)
     {
-        if (!InLayer(tool) || tool.pickedUp || tool.IsFake() || tool.parentShopRef != null
+        if (!InLayer(tool) || FarmSpecialistCitizen.IsSpecialistTool(tool)
+            || tool.pickedUp || tool.IsFake() || tool.parentShopRef != null
             || tool.friendlyClaimer != null || tool.enemyClaimer != null
             || tool.pickUpPolicy is PickUpPolicy.Nobody or PickUpPolicy.OnlyClaimer or PickUpPolicy.Blocked) return false;
         // A tool already in the final TTL fade dims its SpriteRenderer alpha below 1.
