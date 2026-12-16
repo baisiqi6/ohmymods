@@ -45,6 +45,64 @@ internal static class ZhugeCottagePlacementPlanner
     private static bool FarFromShop(float x, float? shopX)
         => !shopX.HasValue || MathF.Abs(x - shopX.Value) >= AltarShopSpacing;
 
+    internal static bool TryPlacePavilion(int land, bool unlocked, float campfireX, float minX, float maxX,
+        float? townLeftX, float? townRightX, IReadOnlyList<float> shopXs, IReadOnlyList<ZhugePlacementRange> landmarks,
+        Func<float, float, bool> overlapsPayables, out float x)
+    {
+        x = 0f;
+        if (!unlocked || land < 0 || !float.IsFinite(campfireX) || !float.IsFinite(minX)
+            || !float.IsFinite(maxX) || minX >= maxX || overlapsPayables == null) return false;
+
+        bool hasTown = townLeftX.HasValue && townRightX.HasValue
+            && float.IsFinite(townLeftX.Value) && float.IsFinite(townRightX.Value) && townLeftX.Value < townRightX.Value;
+
+        return TryWidth(ZhugeAtlasContract.PavilionExclusionHalfWidth, out x)
+            || TryWidth(ZhugeAtlasContract.PavilionBuildingHalfWidth, out x);
+
+        bool TryWidth(float halfWidth, out float result)
+        {
+            if (hasTown && TryRange(Math.Max(minX, townLeftX.Value), Math.Min(maxX, townRightX.Value), out result))
+                return true;
+            return TryRange(minX, maxX, out result);
+
+            bool TryRange(float left, float right, out float candidate)
+            {
+                candidate = 0f;
+                if (right - left < 2 * halfWidth) return false;
+                float first = left + halfWidth, last = right - halfWidth;
+                float anchor = Math.Clamp(campfireX, first, last);
+                if (TryPlace(anchor, 0f, left, right, halfWidth, preferRight: true, landmarks, overlapsPayables,
+                    AwayFromShops, out candidate)) return true;
+
+                // A gap against a shop, landmark, or town edge can fall between the scan's sample points.
+                if (TryEdge(first, out candidate) || TryEdge(last, out candidate)) return true;
+                for (int i = 0; shopXs != null && i < shopXs.Count; i++)
+                    if (TryEdge(shopXs[i] + halfWidth, out candidate) || TryEdge(shopXs[i] - halfWidth, out candidate))
+                        return true;
+                for (int i = 0; landmarks != null && i < landmarks.Count; i++)
+                    if (TryEdge(landmarks[i].MaxX + halfWidth, out candidate)
+                        || TryEdge(landmarks[i].MinX - halfWidth, out candidate)) return true;
+                return false;
+
+                bool TryEdge(float edge, out float resultX)
+                {
+                    resultX = 0f;
+                    if (!(edge >= first && edge <= last) || !AwayFromShops(edge)
+                        || !ClearsObstacles(edge, halfWidth, landmarks, overlapsPayables)) return false;
+                    resultX = edge;
+                    return true;
+                }
+            }
+
+            bool AwayFromShops(float candidate)
+            {
+                for (int i = 0; shopXs != null && i < shopXs.Count; i++)
+                    if (!(MathF.Abs(candidate - shopXs[i]) >= halfWidth)) return false;
+                return true;
+            }
+        }
+    }
+
     private static bool TryPlace(float center, float initialOffset, float minX, float maxX, float halfWidth,
         bool preferRight, IReadOnlyList<ZhugePlacementRange> landmarks, Func<float, float, bool> overlapsPayables,
         Func<float, bool> extraClearance, out float x)
@@ -59,7 +117,7 @@ internal static class ZhugeCottagePlacementPlanner
             float first = center + dir * offset;
             float second = center - dir * offset;
             if (Fits(first)) { x = first; return true; }
-            if (Fits(second)) { x = second; return true; }
+            if (offset != 0f && Fits(second)) { x = second; return true; }
         }
         return false;
 
@@ -67,13 +125,20 @@ internal static class ZhugeCottagePlacementPlanner
         {
             float left = candidate - halfWidth, right = candidate + halfWidth;
             if (left <= minX || right >= maxX || (extraClearance != null && !extraClearance(candidate))) return false;
-            for (int i = 0; landmarks != null && i < landmarks.Count; i++)
-            {
-                var obstacle = landmarks[i];
-                if (left < obstacle.MaxX && right > obstacle.MinX) return false;
-            }
-            return !overlapsPayables(candidate, halfWidth);
+            return ClearsObstacles(candidate, halfWidth, landmarks, overlapsPayables);
         }
+    }
+
+    private static bool ClearsObstacles(float candidate, float halfWidth, IReadOnlyList<ZhugePlacementRange> landmarks,
+        Func<float, float, bool> overlapsPayables)
+    {
+        float left = candidate - halfWidth, right = candidate + halfWidth;
+        for (int i = 0; landmarks != null && i < landmarks.Count; i++)
+        {
+            var obstacle = landmarks[i];
+            if (left < obstacle.MaxX && right > obstacle.MinX) return false;
+        }
+        return !overlapsPayables(candidate, halfWidth);
     }
 
 #if !ZHUGE_CORE_ONLY
@@ -170,6 +235,7 @@ internal sealed class ZhugeKongmingActorState
     internal const float RestFraction = 0.75f;
 
     private readonly float _anchorX;
+    private readonly float _minWalkOffsetX, _maxWalkOffsetX;
     private uint _random;
     private float _elapsed, _duration, _restSeconds, _dispatchRemaining, _strollFrom, _strollTo;
     private int _nextAmbient;
@@ -180,9 +246,13 @@ internal sealed class ZhugeKongmingActorState
     internal bool FacingRight { get; private set; } = true;
     internal int Frame { get; private set; }
 
-    internal ZhugeKongmingActorState(float anchorX, uint seed)
+    internal ZhugeKongmingActorState(float anchorX, uint seed,
+        float minWalkOffsetX = ZhugeAtlasContract.PavilionKongmingMinWalkOffsetX,
+        float maxWalkOffsetX = ZhugeAtlasContract.PavilionKongmingMaxWalkOffsetX)
     {
         _anchorX = X = anchorX;
+        _minWalkOffsetX = minWalkOffsetX;
+        _maxWalkOffsetX = maxWalkOffsetX;
         _random = seed == 0 ? 1u : seed;
         BeginRest();
     }
@@ -248,7 +318,7 @@ internal sealed class ZhugeKongmingActorState
         if (action == ZhugeKongmingAction.Stroll)
         {
             _strollFrom = X;
-            _strollTo = _anchorX + (X <= _anchorX ? 1.25f : -1.25f);
+            _strollTo = _anchorX + (X <= _anchorX ? _maxWalkOffsetX : _minWalkOffsetX);
             FacingRight = _strollTo > X;
         }
         Begin(action, _restSeconds * (1f - RestFraction) / RestFraction);
@@ -291,4 +361,21 @@ internal static class ZhugeStargazeAltar
 
     internal static int Frame(bool ready, bool active, bool coolingDown, float visualSeconds)
         => active ? 4 : coolingDown ? 5 : ready ? 1 + (int)(Math.Max(0f, visualSeconds) % 1.2f / 0.4f) : 0;
+}
+
+internal static class ZhugePavilionFrames
+{
+    internal const int RearCell = 0;
+    internal const int FrontCell = 1;
+
+    internal static int DecorCell(float visualSeconds) => Alternate(2, visualSeconds, 1.4f);
+
+    internal static int LeftAltarCell(bool ready, bool active, bool coolingDown, float visualSeconds)
+        => active ? Alternate(6, visualSeconds, 0.45f) : ready && !coolingDown ? 5 : 4;
+
+    internal static int RightWorkshopCell(bool workshopUnlocked, bool capacityFull, bool warmHighlight)
+        => !workshopUnlocked ? 8 : capacityFull ? 11 : warmHighlight ? 10 : 9;
+
+    private static int Alternate(int first, float seconds, float interval)
+        => seconds % (interval * 2f) >= interval ? first + 1 : first;
 }

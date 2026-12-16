@@ -124,6 +124,16 @@ internal static class ZhugeVisuals
         ZhugeAtlasContract.AltarCellWidth, ZhugeAtlasContract.AltarCellHeight,
         ZhugeAtlasContract.AltarPivotX, ZhugeAtlasContract.AltarPivotY);
 
+    private static readonly Atlas PavilionAtlas = new(
+        ZhugeAtlasContract.PavilionResource, ZhugeAtlasContract.PavilionCols, ZhugeAtlasContract.PavilionRows,
+        ZhugeAtlasContract.PavilionCellWidth, ZhugeAtlasContract.PavilionCellHeight,
+        ZhugeAtlasContract.PavilionPivotX, ZhugeAtlasContract.PavilionPivotY);
+
+    private static readonly Atlas MuNiuToolAtlas = new(
+        ZhugeAtlasContract.MuNiuToolResource, ZhugeAtlasContract.MuNiuToolCols, ZhugeAtlasContract.MuNiuToolRows,
+        ZhugeAtlasContract.MuNiuToolCellWidth, ZhugeAtlasContract.MuNiuToolCellHeight,
+        ZhugeAtlasContract.MuNiuToolPivotX, ZhugeAtlasContract.MuNiuToolPivotY);
+
     private static readonly Atlas KongmingAtlas = new(
         ZhugeAtlasContract.KongmingResource, ZhugeAtlasContract.KongmingCols, ZhugeAtlasContract.KongmingRows,
         ZhugeAtlasContract.KongmingCellWidth, ZhugeAtlasContract.KongmingCellHeight,
@@ -154,6 +164,8 @@ internal static class ZhugeVisuals
     private static Sprite _muNiuClod;
 
     internal static Sprite Cottage(int frame) => CottageAtlas.Get(frame);
+    internal static Sprite Pavilion(int frame) => PavilionAtlas.Get(frame);
+    internal static Sprite MuNiuTool() => MuNiuToolAtlas.Get(0);
     internal static Sprite Altar(int frame) => AltarAtlas.Get(frame);
     internal static Sprite Kongming(int frame) => KongmingAtlas.Get(frame);
     internal static Sprite Liuma(int frame) => LiumaAtlas.Get(frame);
@@ -194,6 +206,8 @@ internal static class ZhugeVisuals
     {
         CottageAtlas.Release();
         AltarAtlas.Release();
+        PavilionAtlas.Release();
+        MuNiuToolAtlas.Release();
         KongmingAtlas.Release();
         LiumaAtlas.Release();
         MuNiuAtlas.Release();

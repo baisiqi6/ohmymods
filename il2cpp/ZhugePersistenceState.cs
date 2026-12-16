@@ -4,6 +4,19 @@ using System.Text.Json;
 
 namespace KingdomEnhancedMod;
 
+internal sealed class ZhugeMuNiuPersistedOperator
+{
+    public int Land { get; set; } = -1;
+    public float FarmX { get; set; }
+    public float ActorX { get; set; }
+}
+
+internal sealed class ZhugeMuNiuPersistedTool
+{
+    public int Land { get; set; } = -1;
+    public float ToolX { get; set; }
+}
+
 internal sealed class ZhugeCampaignRecord
 {
     public int Slot { get; set; } = -1;
@@ -15,10 +28,48 @@ internal sealed class ZhugeCampaignRecord
     public int LastBloodMoonAutoDay { get; set; } = -1;
     public int LastPrayerReign { get; set; } = -1;
     public double? LastPrayerAbsHours { get; set; }
+    public List<int> UnlockedWorkshopLands { get; set; } = new();
+    public List<ZhugeMuNiuPersistedOperator> MuNiuOperators { get; set; } = new();
+    public List<ZhugeMuNiuPersistedTool> MuNiuTools { get; set; } = new();
 
     internal bool Unlocked => Visits >= ZhugeThreeVisitsReceipt.RequiredVisits;
-    internal bool HasState => Visits > 0 || CottageX.HasValue;
-    internal ZhugeCampaignRecord Copy() => (ZhugeCampaignRecord)MemberwiseClone();
+    internal bool HasState => Visits > 0 || CottageX.HasValue || UnlockedWorkshopLands?.Count > 0
+        || MuNiuOperators?.Count > 0 || MuNiuTools?.Count > 0;
+
+    internal ZhugeCampaignRecord Copy()
+    {
+        var copy = (ZhugeCampaignRecord)MemberwiseClone();
+        copy.UnlockedWorkshopLands = UnlockedWorkshopLands == null ? new() : new(UnlockedWorkshopLands);
+        copy.MuNiuOperators = MuNiuOperators?.ConvertAll(actor => actor == null ? null :
+            new ZhugeMuNiuPersistedOperator { Land = actor.Land, FarmX = actor.FarmX, ActorX = actor.ActorX }) ?? new();
+        copy.MuNiuTools = MuNiuTools?.ConvertAll(tool => tool == null ? null :
+            new ZhugeMuNiuPersistedTool { Land = tool.Land, ToolX = tool.ToolX }) ?? new();
+        return copy;
+    }
+
+    internal bool IsWorkshopUnlocked(int land)
+        => Unlocked && land >= 0 && UnlockedWorkshopLands?.Contains(land) == true;
+
+    internal bool UnlockWorkshop(int land)
+    {
+        if (!Unlocked || land < 0 || IsWorkshopUnlocked(land)) return false;
+        (UnlockedWorkshopLands ??= new()).Add(land);
+        return true;
+    }
+
+    internal void SetMuNiuIslandSnapshot(int land, IReadOnlyList<(float FarmX, float ActorX)> operators,
+        IReadOnlyList<float> toolXs)
+    {
+        if (!IsWorkshopUnlocked(land)) return;
+        (MuNiuOperators ??= new()).RemoveAll(actor => actor?.Land == land);
+        (MuNiuTools ??= new()).RemoveAll(tool => tool?.Land == land);
+        if (operators != null)
+            foreach (var (farmX, actorX) in operators)
+                MuNiuOperators.Add(new() { Land = land, FarmX = farmX, ActorX = actorX });
+        if (toolXs != null)
+            foreach (float toolX in toolXs)
+                MuNiuTools.Add(new() { Land = land, ToolX = toolX });
+    }
 
     internal bool IsValid()
         => Slot >= 0 && BiomeIndex >= 0 && Visits >= 0 && Visits <= ZhugeThreeVisitsReceipt.RequiredVisits
@@ -27,7 +78,28 @@ internal sealed class ZhugeCampaignRecord
                 : LastBloodMoonAutoReign == -1 && LastBloodMoonAutoDay == -1)
             && (LastPrayerAbsHours.HasValue ? Unlocked && LastPrayerReign >= 0
                 && double.IsFinite(LastPrayerAbsHours.Value) && LastPrayerAbsHours.Value >= 0d
-                : LastPrayerReign == -1);
+                : LastPrayerReign == -1)
+            && HasValidWorkshops();
+
+    private bool HasValidWorkshops()
+    {
+        if (UnlockedWorkshopLands != null)
+        {
+            for (int i = 0; i < UnlockedWorkshopLands.Count; i++)
+            {
+                int land = UnlockedWorkshopLands[i];
+                if (!Unlocked || land < 0 || UnlockedWorkshopLands.IndexOf(land) != i) return false;
+            }
+        }
+        if (MuNiuOperators != null)
+            foreach (var actor in MuNiuOperators)
+                if (actor == null || !IsWorkshopUnlocked(actor.Land)
+                    || !float.IsFinite(actor.FarmX) || !float.IsFinite(actor.ActorX)) return false;
+        if (MuNiuTools != null)
+            foreach (var tool in MuNiuTools)
+                if (tool == null || !IsWorkshopUnlocked(tool.Land) || !float.IsFinite(tool.ToolX)) return false;
+        return true;
+    }
 }
 
 internal readonly struct ZhugeSaveScene
@@ -104,6 +176,9 @@ internal sealed class ZhugePersistenceState
                         IsCorrupt = true;
                         break;
                     }
+                    record.UnlockedWorkshopLands ??= new();
+                    record.MuNiuOperators ??= new();
+                    record.MuNiuTools ??= new();
                 }
 
                 if (!IsCorrupt) return;

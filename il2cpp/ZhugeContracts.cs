@@ -25,6 +25,26 @@ internal static class ZhugeAtlasContract
     internal const float AltarPivotX = 0.5f;
     internal const float AltarPivotY = 0f;
 
+    internal const string PavilionFile = "ZhugeStargazePavilion.png";
+    internal const string PavilionResource = "KingdomEnhancedMod.ZhugeStargazePavilion.png";
+    internal const int PavilionCols = 4;
+    internal const int PavilionRows = 3;
+    internal const int PavilionCellWidth = 192;
+    internal const int PavilionCellHeight = 96;
+    internal const float PavilionPivotX = 0.5f;
+    internal const float PavilionPivotY = 0f;
+    internal const float PavilionBuildingHalfWidth = 2.84375f;
+    internal const float PavilionExclusionHalfWidth = 3.25f;
+    internal const float PavilionLeftSlotOffsetX = -1.375f;
+    internal const float PavilionRightSlotOffsetX = 1.5f;
+    internal const float PavilionKongmingHomeOffsetX = 0f;
+    internal const float PavilionKongmingMinWalkOffsetX = -0.50f;
+    internal const float PavilionKongmingMaxWalkOffsetX = 0.40f;
+    internal const float PavilionMuNiuRackDisplayOffsetX = 1.3125f;
+    internal const float PavilionMuNiuRackDisplayOffsetY = 0.5f;
+    internal const float PavilionMuNiuGroundPickupFrontOffsetX = 1.5f;
+    internal const float PavilionMuNiuGroundPickupSideOffsetX = 2.4f;
+
     internal const string KongmingFile = "ZhugeKongmingAtlas.png";
     internal const string KongmingResource = "KingdomEnhancedMod.ZhugeKongmingAtlas.png";
     internal const int KongmingCols = 8;
@@ -54,6 +74,15 @@ internal static class ZhugeAtlasContract
     internal const float MuNiuPixelsPerUnit = 40f;
     internal const float MuNiuPivotX = 0.5f;
     internal const float MuNiuPivotY = 0f;
+
+    internal const string MuNiuToolFile = "ZhugeMuNiuTool.png";
+    internal const string MuNiuToolResource = "KingdomEnhancedMod.ZhugeMuNiuTool.png";
+    internal const int MuNiuToolCols = 1;
+    internal const int MuNiuToolRows = 1;
+    internal const int MuNiuToolCellWidth = 32;
+    internal const int MuNiuToolCellHeight = 24;
+    internal const float MuNiuToolPivotX = 0.5f;
+    internal const float MuNiuToolPivotY = 0f;
 
     internal const string BigDipperFile = "ZhugeBigDipper.png";
     internal const string BigDipperResource = "KingdomEnhancedMod.ZhugeBigDipper.png";

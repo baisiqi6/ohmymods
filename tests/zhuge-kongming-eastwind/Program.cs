@@ -5,9 +5,12 @@ var tests = new (string Name, Action Body)[]
     ("Live/Staged isolation and campaign reindexing", LiveAndStaged),
     ("Cross-island and mismatched capture rejection", SaveScope),
     ("Corrupt prefs preservation", CorruptPrefs),
+    ("Workshop snapshot v1 compatibility and deep isolation", WorkshopPersistence),
     ("Cottage and altar placement exclusions", Placement),
+    ("Pavilion town priority and placement clearance", PavilionPlacement),
     ("Three visits, gem payment and refund rules", ThreeVisits),
     ("Cottage, exit-door and altar frames", VisitAndAltarFrames),
+    ("Pavilion 12-cell layer and animation selection", PavilionFrames),
     ("Kongming rest cadence, dispatch wave and chant", ActorCadence),
     ("Blood moon midnight and reload deduplication", BloodMoon),
     ("Prayer payment, authority and 12-hour cooldown", Prayer),
@@ -122,6 +125,109 @@ static void Placement()
     }
 }
 
+static void WorkshopPersistence()
+{
+    const string old = """{"Version":1,"Campaigns":[{"Slot":0,"BiomeIndex":2,"Visits":3}]}""";
+    var persistence = new ZhugePersistenceState(true, old);
+    Check(!persistence.IsCorrupt, "v1 record without workshop fields rejected");
+    var state = persistence.BindInitialCampaign(0, 2);
+    var live = state.Live;
+    Check(live.UnlockedWorkshopLands.Count == 0 && live.MuNiuOperators.Count == 0 && live.MuNiuTools.Count == 0,
+        "missing v1 collections must default to empty");
+    var fresh = new ZhugeCampaignRecord { Slot = 1, BiomeIndex = 2 };
+    fresh.SetMuNiuIslandSnapshot(0, Array.Empty<(float, float)>(), Array.Empty<float>());
+    Check(!fresh.UnlockWorkshop(0) && !fresh.HasState, "locked empty snapshot created campaign state");
+
+    Check(live.UnlockWorkshop(0) && live.UnlockWorkshop(2) && !live.UnlockWorkshop(0) && !live.UnlockWorkshop(-1),
+        "island unlocks must be distinct and nonnegative");
+    live.SetMuNiuIslandSnapshot(0, new[] { (10f, 11f) }, new[] { 12f });
+    live.SetMuNiuIslandSnapshot(2, new[] { (20f, 21f) }, new[] { 22f });
+    live.SetMuNiuIslandSnapshot(0, new[] { (13f, 14f) }, new[] { 15f });
+    Check(live.MuNiuOperators.Count == 2 && live.MuNiuTools.Count == 2, "replacing one island affected the other island");
+    var scene = Scene(0);
+    Check(state.TryStage(scene, scene, 0, (IntPtr)41, (IntPtr)41), "workshop state did not stage");
+    live.UnlockedWorkshopLands.Clear();
+    live.MuNiuOperators.Single(a => a.Land == 0).ActorX = -99;
+    live.MuNiuTools.Single(t => t.Land == 0).ToolX = -99;
+    var detached = state.CopyStaged(0);
+    detached.MuNiuOperators.Clear();
+    detached.MuNiuTools.Single(t => t.Land == 2).ToolX = -99;
+    Check(persistence.TrySerializeStaged(new[] { state }, out var json), "workshop state did not serialize");
+    using var doc = System.Text.Json.JsonDocument.Parse(json);
+    Check(doc.RootElement.GetProperty("Version").GetInt32() == 1
+        && doc.RootElement.GetProperty("Campaigns")[0].GetProperty("Visits").GetInt32() == 3,
+        "the v1 fields changed");
+    var restored = new ZhugePersistenceState(true, json).BindInitialCampaign(0, 2).Live;
+    Check(restored.IsWorkshopUnlocked(0) && restored.IsWorkshopUnlocked(2), "staged unlock list aliased live state");
+    Near(14, restored.MuNiuOperators.Single(a => a.Land == 0).ActorX, "staged operator aliased live state");
+    Near(15, restored.MuNiuTools.Single(t => t.Land == 0).ToolX, "staged tool aliased live state");
+    Near(22, restored.MuNiuTools.Single(t => t.Land == 2).ToolX, "staged tool aliased returned copy");
+    restored.SetMuNiuIslandSnapshot(0, null, Array.Empty<float>());
+    Check(restored.MuNiuTools.Single().Land == 2 && restored.MuNiuOperators.Single().Land == 2
+        && restored.IsWorkshopUnlocked(0), "clearing an island removed unrelated state");
+
+    string WithFields(string fields, int visits = 3)
+        => "{\"Version\":1,\"Campaigns\":[{\"Slot\":0,\"BiomeIndex\":2,\"Visits\":" + visits + "," + fields + "}]}";
+    var nulls = new ZhugePersistenceState(true,
+        WithFields("\"UnlockedWorkshopLands\":null,\"MuNiuOperators\":null,\"MuNiuTools\":null"));
+    var normalized = nulls.BindInitialCampaign(0, 2).Live;
+    Check(normalized.UnlockedWorkshopLands.Count == 0 && normalized.MuNiuOperators.Count == 0
+        && normalized.MuNiuTools.Count == 0, "null lists were not normalized");
+    foreach (var fields in new[]
+    {
+        "\"UnlockedWorkshopLands\":[0,0]", "\"UnlockedWorkshopLands\":[-1]",
+        "\"UnlockedWorkshopLands\":[0],\"MuNiuTools\":[{\"Land\":1,\"ToolX\":2}]",
+        "\"UnlockedWorkshopLands\":[0],\"MuNiuOperators\":[{\"Land\":0,\"FarmX\":1e100,\"ActorX\":2}]",
+        "\"UnlockedWorkshopLands\":[0],\"MuNiuOperators\":[null]",
+        "\"MuNiuTools\":{\"Land\":0}",
+    })
+        Check(new ZhugePersistenceState(true, WithFields(fields)).IsCorrupt, "invalid field accepted " + fields);
+    Check(new ZhugePersistenceState(true, WithFields("\"UnlockedWorkshopLands\":[0]", 2)).IsCorrupt,
+        "workshop precedes campaign unlock");
+}
+
+static void PavilionPlacement()
+{
+    static bool Clear(float x, float half) => false;
+    var landmarks = new[] { new ZhugePlacementRange(-2, 2) };
+    var shops = new[] { -8f, 5f };
+    Check(ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -40f, 40f, -16f, 16f,
+        shops, landmarks, (x, half) => x > 0f && x - half < 7f, out var x), "town placement missing");
+    Check(Math.Abs(x) + 3.25f <= 16f && Math.Abs(x) - 3.25f >= 2f
+        && shops.All(shop => Math.Abs(shop - x) >= 3.25f), "town placement violated exclusion");
+
+    Check(ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -40f, 40f, -5f, 5f,
+        new[] { 0f }, landmarks, Clear, out x) && Math.Abs(x) >= 5.25f, "tight town did not fall back to the wild");
+    Check(ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -3.1f, 3.1f, null, null,
+        new[] { 2.9f, -2.9f }, null, (_, half) => half > 2.84375f, out x)
+        && Math.Abs(x) <= 2.9f - 2.84375f, "narrow gap did not use building footprint");
+    Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -3.1f, 3.1f, null, null,
+        new[] { -2.8f, 2.8f }, null, Clear, out _), "building fallback overlapped a shop");
+    Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -3.1f, 3.1f, null, null,
+        null, new[] { new ZhugePlacementRange(2.5f, 3f) }, Clear, out _), "building fallback overlapped a landmark");
+    Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, true, 0f, -10f, 10f, float.NaN, 5f,
+        null, null, (_, _) => true, out _), "building fallback ignored a payable");
+    Check(!ZhugeCottagePlacementPlanner.TryPlacePavilion(0, false, 0f, -40f, 40f, -16f, 16f,
+        shops, landmarks, Clear, out _), "locked pavilion got a site");
+}
+
+static void PavilionFrames()
+{
+    Check(ZhugePavilionFrames.RearCell == 0 && ZhugePavilionFrames.FrontCell == 1, "rear/front layers swapped");
+    Check(ZhugePavilionFrames.DecorCell(0) == 2 && ZhugePavilionFrames.DecorCell(1.4f) == 3
+        && ZhugePavilionFrames.DecorCell(2.8f) == 2, "decor cadence is wrong");
+    Check(ZhugePavilionFrames.LeftAltarCell(false, false, false, 0) == 4
+        && ZhugePavilionFrames.LeftAltarCell(true, false, true, 0) == 4
+        && ZhugePavilionFrames.LeftAltarCell(true, false, false, 0) == 5
+        && ZhugePavilionFrames.LeftAltarCell(false, true, true, 0) == 6
+        && ZhugePavilionFrames.LeftAltarCell(false, true, false, 0.45f) == 7
+        && ZhugePavilionFrames.LeftAltarCell(false, true, false, 0.9f) == 6, "altar frame precedence is wrong");
+    Check(ZhugePavilionFrames.RightWorkshopCell(false, true, true) == 8
+        && ZhugePavilionFrames.RightWorkshopCell(true, false, false) == 9
+        && ZhugePavilionFrames.RightWorkshopCell(true, false, true) == 10
+        && ZhugePavilionFrames.RightWorkshopCell(true, true, true) == 11, "workshop frame precedence is wrong");
+}
+
 static void ThreeVisits()
 {
     var record = new ZhugeCampaignRecord();
@@ -185,6 +291,7 @@ static void ActorCadence()
 {
     var actor = new ZhugeKongmingActorState(5, 17);
     int idleFrames = 0, restFrames = 0;
+    float minX = actor.X, maxX = actor.X;
     var activities = new HashSet<ZhugeKongmingAction>();
     for (int i = 0; i < 36_000; i++)
     {
@@ -195,6 +302,8 @@ static void ActorCadence()
             restFrames++;
         }
         actor.Tick(1f / 60f, false);
+        minX = Math.Min(minX, actor.X);
+        maxX = Math.Max(maxX, actor.X);
         if (before == ZhugeKongmingAction.Idle && actor.Action != before)
         {
             Check(restFrames >= 299 && restFrames <= 721, "idle interval fell outside 5–12 seconds");
@@ -203,6 +312,8 @@ static void ActorCadence()
         activities.Add(actor.Action);
     }
     double idleFraction = idleFrames / 36000d;
+    Near(4.50, minX, "left pavilion walk limit");
+    Near(5.40, maxX, "right pavilion walk limit");
     Check(idleFraction >= 0.70 && idleFraction <= 0.80, "idle fraction outside art direction");
     Check(activities.SetEquals(new[] { ZhugeKongmingAction.Idle, ZhugeKongmingAction.Fan,
         ZhugeKongmingAction.Stroll, ZhugeKongmingAction.Stargaze }), "ambient action missing");
@@ -337,9 +448,11 @@ static void CheckAtlases([System.Runtime.CompilerServices.CallerFilePath] string
     {
         (ZhugeAtlasContract.CottageFile, ZhugeAtlasContract.CottageCols * ZhugeAtlasContract.CottageCellWidth, ZhugeAtlasContract.CottageRows * ZhugeAtlasContract.CottageCellHeight),
         (ZhugeAtlasContract.AltarFile, ZhugeAtlasContract.AltarCols * ZhugeAtlasContract.AltarCellWidth, ZhugeAtlasContract.AltarRows * ZhugeAtlasContract.AltarCellHeight),
+        (ZhugeAtlasContract.PavilionFile, ZhugeAtlasContract.PavilionCols * ZhugeAtlasContract.PavilionCellWidth, ZhugeAtlasContract.PavilionRows * ZhugeAtlasContract.PavilionCellHeight),
         (ZhugeAtlasContract.KongmingFile, ZhugeAtlasContract.KongmingCols * ZhugeAtlasContract.KongmingCellWidth, ZhugeAtlasContract.KongmingRows * ZhugeAtlasContract.KongmingCellHeight),
         (ZhugeAtlasContract.LiumaFile, ZhugeAtlasContract.LiumaCols * ZhugeAtlasContract.LiumaCellWidth, ZhugeAtlasContract.LiumaRows * ZhugeAtlasContract.LiumaCellHeight),
         (ZhugeAtlasContract.MuNiuFile, ZhugeAtlasContract.MuNiuCols * ZhugeAtlasContract.MuNiuCellWidth, ZhugeAtlasContract.MuNiuRows * ZhugeAtlasContract.MuNiuCellHeight),
+        (ZhugeAtlasContract.MuNiuToolFile, ZhugeAtlasContract.MuNiuToolCols * ZhugeAtlasContract.MuNiuToolCellWidth, ZhugeAtlasContract.MuNiuToolRows * ZhugeAtlasContract.MuNiuToolCellHeight),
         (ZhugeAtlasContract.BigDipperFile, ZhugeAtlasContract.BigDipperCols * ZhugeAtlasContract.BigDipperCellWidth, ZhugeAtlasContract.BigDipperRows * ZhugeAtlasContract.BigDipperCellHeight),
         (ZhugeAtlasContract.EastWindFxFile, ZhugeAtlasContract.EastWindFxCols * ZhugeAtlasContract.EastWindFxCellWidth, ZhugeAtlasContract.EastWindFxRows * ZhugeAtlasContract.EastWindFxCellHeight),
     };
@@ -347,7 +460,8 @@ static void CheckAtlases([System.Runtime.CompilerServices.CallerFilePath] string
     foreach (var (file, width, height) in expected)
     {
         byte[] bytes = File.ReadAllBytes(Path.Combine(assetsDir, file));
-        Check(bytes.Length >= 24 && bytes.AsSpan(0, 8).SequenceEqual(signature), file + " missing PNG signature");
+        Check(bytes.Length >= 24 && bytes.AsSpan(0, 8).SequenceEqual(signature)
+            && bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8), file + " missing PNG IHDR");
         int actualWidth = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16, 4));
         int actualHeight = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20, 4));
         Check(actualWidth == width && actualHeight == height,
