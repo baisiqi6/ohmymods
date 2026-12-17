@@ -11,6 +11,44 @@ internal enum FarmPastureCritter
     RabbitNorse, RabbitClassic, RabbitBamboo, RabbitGreece, Squirrel
 }
 
+internal static class FarmPastureDepthContract
+{
+    internal const float ToolDropLocalZ = 1.19f;
+    internal const float SignLocalZ = 1.198f;
+    internal const float FrontFenceLocalZ = 1.20f;
+    internal const float ThrowLocalZ = 1.22f;
+    internal const float HayCarryLocalZ = 1.225f;
+    internal const float KeeperLocalZ = 1.24f;
+    internal const float GroomLocalZ = 1.242f;
+    internal const float AnimalBaseLocalZ = 1.28f;
+    internal const float AnimalStepLocalZ = 0.01f;
+    internal const int MaxAnimalDepthSlot = 7;
+    internal const float HayStackLocalZ = 1.36f;
+    internal const float GrainLocalZ = 1.375f;
+    internal const float ManureALocalZ = 1.38f;
+    internal const float ManureBLocalZ = 1.385f;
+    internal const float HayPileLocalZ = 1.39f;
+    internal const float BackFenceLocalZ = 1.42f;
+
+    internal static float SafeLayerZ(float layerZ) => float.IsFinite(layerZ) ? layerZ : 0f;
+
+    internal static float ResolveToolDropDepth(float layerZ) => SafeLayerZ(layerZ) + ToolDropLocalZ;
+    internal static float ResolveSignDepth(float layerZ) => SafeLayerZ(layerZ) + SignLocalZ;
+    internal static float ResolveFrontFenceDepth(float layerZ) => SafeLayerZ(layerZ) + FrontFenceLocalZ;
+    internal static float ResolveThrowDepth(float layerZ) => SafeLayerZ(layerZ) + ThrowLocalZ;
+    internal static float ResolveHayCarryDepth(float layerZ) => SafeLayerZ(layerZ) + HayCarryLocalZ;
+    internal static float ResolveKeeperDepth(float layerZ) => SafeLayerZ(layerZ) + KeeperLocalZ;
+    internal static float ResolveGroomDepth(float layerZ) => SafeLayerZ(layerZ) + GroomLocalZ;
+    internal static float ResolveAnimalDepth(float layerZ, int index)
+        => SafeLayerZ(layerZ) + (AnimalBaseLocalZ + AnimalStepLocalZ * Math.Clamp(index, 0, MaxAnimalDepthSlot));
+    internal static float ResolveHayStackDepth(float layerZ) => SafeLayerZ(layerZ) + HayStackLocalZ;
+    internal static float ResolveGrainDepth(float layerZ) => SafeLayerZ(layerZ) + GrainLocalZ;
+    internal static float ResolveManureADepth(float layerZ) => SafeLayerZ(layerZ) + ManureALocalZ;
+    internal static float ResolveManureBDepth(float layerZ) => SafeLayerZ(layerZ) + ManureBLocalZ;
+    internal static float ResolveHayPileDepth(float layerZ) => SafeLayerZ(layerZ) + HayPileLocalZ;
+    internal static float ResolveBackFenceDepth(float layerZ) => SafeLayerZ(layerZ) + BackFenceLocalZ;
+}
+
 internal static class FarmPasturePolicy
 {
     internal const int Price = 12;

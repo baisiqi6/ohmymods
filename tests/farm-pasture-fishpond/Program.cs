@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using KingdomEnhancedMod;
 using static KingdomEnhancedMod.FarmPastureCritter;
+using static KingdomEnhancedMod.FarmPastureDepthContract;
 using static KingdomEnhancedMod.FarmSpecialistKind;
 
 (string Name, Action Run)[] tests =
@@ -22,6 +23,7 @@ using static KingdomEnhancedMod.FarmSpecialistKind;
     ("scatter, manure, flight and four-second fish feeding", Feeding),
     ("night pauses chores and lets a released throw land", Night),
     ("one to two completed cycles pay two to four coins", Yield),
+    ("pasture land depths preserve native ordering, clamp animal slots and handle invalid layer Z", LandDepths),
     ("five curated pasture themes repeat with seed modulo five", ThemeRosters),
     ("white and warm-oat sheep select idle, walking, gathering and sleep frames", SheepFrames),
     ("groom Pow-Recolor matches the four native outfit and warm skin variants", GroomPowRecolorColors),
@@ -49,6 +51,61 @@ foreach (var test in tests)
 }
 Console.WriteLine($"FarmPastureTests: {tests.Length - failed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
+
+static void LandDepths()
+{
+    (string Name, float LocalZ, Func<float, float> Resolve)[] layers =
+    {
+        ("Player", 1.00f, z => SafeLayerZ(z) + 1.00f),
+        ("ToolDrop", 1.19f, ResolveToolDropDepth),
+        ("Sign", 1.198f, ResolveSignDepth),
+        ("FrontFence", 1.20f, ResolveFrontFenceDepth),
+        ("Throw", 1.22f, ResolveThrowDepth),
+        ("HayCarry", 1.225f, ResolveHayCarryDepth),
+        ("Keeper", 1.24f, ResolveKeeperDepth),
+        ("Groom", 1.242f, ResolveGroomDepth),
+        ("Animal[0]", 1.28f, z => ResolveAnimalDepth(z, 0)),
+        ("Animal[1]", 1.29f, z => ResolveAnimalDepth(z, 1)),
+        ("Animal[2]", 1.30f, z => ResolveAnimalDepth(z, 2)),
+        ("Animal[3]", 1.31f, z => ResolveAnimalDepth(z, 3)),
+        ("Animal[4]", 1.32f, z => ResolveAnimalDepth(z, 4)),
+        ("Animal[5]", 1.33f, z => ResolveAnimalDepth(z, 5)),
+        ("Animal[6]", 1.34f, z => ResolveAnimalDepth(z, 6)),
+        ("Animal[7]", 1.35f, z => ResolveAnimalDepth(z, 7)),
+        ("HayStack", 1.36f, ResolveHayStackDepth),
+        ("Grain", 1.375f, ResolveGrainDepth),
+        ("ManureA", 1.38f, ResolveManureADepth),
+        ("ManureB", 1.385f, ResolveManureBDepth),
+        ("HayPile", 1.39f, ResolveHayPileDepth),
+        ("BackFence", 1.42f, ResolveBackFenceDepth),
+        ("FarmhouseBack", 1.60f, z => SafeLayerZ(z) + 1.60f),
+        ("Shop", 2.00f, z => SafeLayerZ(z) + 2.00f)
+    };
+
+    foreach (var (layerZ, expectedBase) in new[]
+    {
+        (0f, 0f), (0.5f, 0.5f), (float.NaN, 0f), (float.PositiveInfinity, 0f), (float.NegativeInfinity, 0f)
+    })
+    {
+        Check(SafeLayerZ(layerZ) == expectedBase, $"wrong depth base for layer Z {layerZ}");
+        float previous = float.NegativeInfinity;
+        foreach (var (name, localZ, resolve) in layers)
+        {
+            float depth = resolve(layerZ);
+            float expected = expectedBase + localZ;
+            Check(Math.Abs(depth - expected) < 0.000001f, $"{name} depth at layer Z {layerZ}: expected {expected}, got {depth}");
+            Check(previous < depth, $"{name} depth {depth} must be behind {previous} at layer Z {layerZ}");
+            previous = depth;
+        }
+
+        float first = ResolveAnimalDepth(layerZ, int.MinValue);
+        float last = ResolveAnimalDepth(layerZ, int.MaxValue);
+        Check(first == ResolveAnimalDepth(layerZ, 0) && last == ResolveAnimalDepth(layerZ, 7),
+            $"animal indices were not clamped at layer Z {layerZ}");
+        Check(ResolveGroomDepth(layerZ) < first && first < last && last < ResolveHayStackDepth(layerZ),
+            $"clamped animal depths must stay between groom and hay stack at layer Z {layerZ}");
+    }
+}
 
 static void GroomPowRecolorColors()
 {
