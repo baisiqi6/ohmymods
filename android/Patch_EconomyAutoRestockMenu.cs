@@ -11,6 +11,8 @@ internal static class MobileEconomyMenu
     private const int MaxTarget = 200;
     private const int RolePapyrusScroll = 9;
     private const int RoleForgeSword = 10;
+    private const int RoleBerserkerTower = 11;
+    private const int RoleKnightTower = 12;
     private const int MaxPapyrusScrollTarget = 10;
     private const int MaxForgeSwordTarget = 10;
     private const string HelpPrefix = "双倍金库付款 · ";
@@ -42,11 +44,16 @@ internal static class MobileEconomyMenu
         internal readonly Action Toggle;
         internal readonly TargetControl[] Targets;
 
-        internal Row(int role, string title, string unit, bool sided = false)
+        internal Row(int role, string title)
         {
             Role = role;
             Title = title + "自动补货";
             Toggle = () => ToggleRole(role);
+            Targets = Array.Empty<TargetControl>();
+        }
+
+        internal Row(int role, string title, string unit, bool sided = false) : this(role, title)
+        {
             string suffix = "目标（" + unit + "）";
             Targets = sided
                 ? new[] { new TargetControl(role, Left, title + "左" + suffix),
@@ -68,6 +75,8 @@ internal static class MobileEconomyMenu
         new Row(RoleForgeSword, "铁匠铺 · 大铁剑", "把"),
         new Row(6, "投石车 · 火药桶", "份", sided: true),
         new Row(7, "希腊火焰塔 · 弹药", "份", sided: true),
+        new Row(RoleBerserkerTower, "狂战士隐士塔"),
+        new Row(RoleKnightTower, "骑士隐士塔"),
     };
 
     internal static void Draw(MobileModPanel panel, float width, float scale)
@@ -116,6 +125,8 @@ internal static class MobileEconomyMenu
             case RoleForgeSword: return ModConfig.AutoRestockForgeSwordsEnabled;
             case 6: return ModConfig.AutoRestockCatapultBarrelsEnabled;
             case 7: return ModConfig.AutoRestockFireTowerAmmoEnabled;
+            case RoleBerserkerTower: return ModConfig.AutoRestockBerserkerTowersEnabled;
+            case RoleKnightTower: return ModConfig.AutoRestockKnightTowersEnabled;
             default: throw new ArgumentOutOfRangeException(nameof(role), role, "unknown auto-restock role");
         }
     }

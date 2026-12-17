@@ -30,6 +30,7 @@ internal static class MobilePlayerMenu
     private static readonly Action ToggleHermesHeadwear = ModConfig.ToggleHermesHeadwear;
     private static readonly Action DecrementHermesHeadwearChance = ModConfig.DecrementHermesHeadwearChance;
     private static readonly Action IncrementHermesHeadwearChance = ModConfig.IncrementHermesHeadwearChance;
+    private static readonly Action RefillHermesShades = PatchWorld_HermesShadeFallback.RefillPurseShades;
 
     internal static void Draw(MobileModPanel panel, float width, float scale)
     {
@@ -68,5 +69,9 @@ internal static class MobilePlayerMenu
             blocked: WorldConfigProfiles.IsGreeceOnlyBlocked, blockedBadge: MobileModPanel.GreeceOnlyBadge);
         panel.Quantity("头饰发放配额（%）", ModConfig.HermesHeadwearChancePercent.Value,
             "累计配额百分比（0-100%，每步 5%）；跨技能与重启接续，已有小怪和读档不重新分配。", DecrementHermesHeadwearChance, IncrementHermesHeadwearChance);
+        panel.Step("补齐赫尔墨斯灵魂", PatchWorld_HermesShadeFallback.GetPurseRefillLabel(),
+            "仅希腊单机/主机 · 交付前一键将钱袋内灵魂补齐至所需数量（最多7颗），防丢失卡关。",
+            RefillHermesShades,
+            blocked: WorldConfigProfiles.IsGreeceOnlyBlocked, blockedBadge: MobileModPanel.GreeceOnlyBadge);
     }
 }

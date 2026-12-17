@@ -119,6 +119,16 @@ namespace Il2Cpp
 
 namespace KingdomEnhancedMod
 {
+    internal static class PatchWorld_HermesShadeFallback
+    {
+        internal static string Label { get; set; } = "一键补齐";
+        internal static int RefillCalls { get; private set; }
+
+        internal static string GetPurseRefillLabel() => Label;
+
+        internal static void RefillPurseShades() => RefillCalls++;
+    }
+
     internal static class WorldConfigProfiles
     {
         internal const int GreeceBiome = 5;
@@ -145,7 +155,7 @@ namespace OhMyMods.AndroidProbe
 
         internal void Step(string title, string value, string help, Action tap,
             bool blocked = false, string blockedBadge = GreeceOnlyBadge)
-            => Steps.Add((title, value, help, tap, blocked, blockedBadge));
+            => Steps.Add((title, blocked ? blockedBadge : value, help, blocked ? null : tap, blocked, blockedBadge));
 
         internal void Toggle(string title, bool value, string help, Action tap,
             bool blocked = false, string blockedBadge = GreeceOnlyBadge)
