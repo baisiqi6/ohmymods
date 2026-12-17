@@ -5,6 +5,11 @@ namespace KingdomEnhancedMod;
 internal static class ZhugeAtlasContract
 {
     internal const float PixelsPerUnit = 32f;
+    internal const float ActorGroundLocalZ = 0.80f; // Farmer prefab and FixedTransform.z
+    internal const float ToolGroundLocalZ = 1.25f; // Native ground tools such as ToolScythe
+    internal const float MuNiuClodLocalZOffset = -0.005f;
+    internal const float LiumaWagonStepLocalZ = 0.002f;
+    internal const float LiumaCargoLocalZOffset = -0.004f;
 
     internal const string CottageFile = "ZhugeCottage.png";
     internal const string CottageResource = "KingdomEnhancedMod.ZhugeCottage.png";
@@ -108,6 +113,29 @@ internal static class ZhugeAtlasContract
     internal const int EastWindFxCellHeight = 32;
     internal const float EastWindFxPivotX = 0.25f;
     internal const float EastWindFxPivotY = 0.25f;
+}
+
+internal static class ZhugeDepthContract
+{
+    internal static float SafeLayerZ(float layerZ) => float.IsFinite(layerZ) ? layerZ : 0f;
+
+    internal static float ResolveMuNiuDepth(float? citizenZ, float layerZ)
+        => citizenZ is float z && float.IsFinite(z) ? z : SafeLayerZ(layerZ) + ZhugeAtlasContract.ActorGroundLocalZ;
+
+    internal static float ResolveMuNiuClodDepth(float muNiuZ)
+        => muNiuZ + ZhugeAtlasContract.MuNiuClodLocalZOffset;
+
+    internal static float ResolveLiumaHeadDepth(float layerZ)
+        => SafeLayerZ(layerZ) + ZhugeAtlasContract.ActorGroundLocalZ;
+
+    internal static float ResolveLiumaWagonDepth(float layerZ, int wagonIndex)
+        => ResolveLiumaHeadDepth(layerZ) + (Math.Max(0, wagonIndex) + 1) * ZhugeAtlasContract.LiumaWagonStepLocalZ;
+
+    internal static float ResolveLiumaCarriedToolDepth(float wagonZ)
+        => wagonZ + ZhugeAtlasContract.LiumaCargoLocalZOffset;
+
+    internal static float ResolveMuNiuToolDropDepth(float layerZ)
+        => SafeLayerZ(layerZ) + ZhugeAtlasContract.ToolGroundLocalZ;
 }
 
 internal readonly struct ZhugeWorldTimeSnapshot

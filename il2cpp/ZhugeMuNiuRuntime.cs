@@ -129,7 +129,8 @@ internal static class ZhugeMuNiuRuntime
         FarmSpecialistCitizen.CollectToolXs(Kind, layer, xs);
         if (xs.Exists(x => MathF.Abs(x - pavilionX - offset) < 0.45f))
             offset = ZhugeAtlasContract.PavilionMuNiuGroundPickupSideOffsetX;
-        var position = new Vector3(pavilionX + offset, groundY + 0.25f, layerZ);
+        float toolZ = ZhugeDepthContract.ResolveMuNiuToolDropDepth(layerZ);
+        var position = new Vector3(pavilionX + offset, groundY + 0.25f, toolZ);
         return FarmSpecialistCitizen.SpawnTool(layer, dropper, Kind, position, Vector2.zero, sprite) != null;
     }
 
@@ -345,8 +346,9 @@ internal static class ZhugeMuNiuRuntime
             (targetX, facingRight, frame) = (crew.Leisure.X, crew.Leisure.FacingRight, crew.Leisure.Frame);
         }
 
+        float actorZ = ResolveCrewDepth(crew);
         float actualX = FarmSpecialistCitizen.UpdateCitizenPose(crew.Citizen, ZhugeVisuals.MuNiu(frame), facingRight,
-            targetX, new Vector3(targetX, snap.GroundTopY, snap.LayerZ), dt);
+            targetX, new Vector3(targetX, snap.GroundTopY, actorZ), dt);
         if (knockedBack || FarmSpecialistCitizen.IsKnockedBack(crew.Citizen))
         {
             crew.Behavior.SyncX(actualX);
@@ -356,6 +358,10 @@ internal static class ZhugeMuNiuRuntime
         else if (cultivate && FieldBelongsTo(field, crew.Farm)) field.ReceiveFarming();
         UpdateDust(crew, in snap, dt);
     }
+
+    private static float ResolveCrewDepth(Crew crew)
+        => ZhugeDepthContract.ResolveMuNiuDepth(crew.Citizen != null ? crew.Citizen.transform.position.z : null,
+            _layer != null ? _layer.position.z : 0f);
 
     private static void UpdateDust(Crew crew, in ZhugeWorldTimeSnapshot snap, float dt)
     {
@@ -404,13 +410,15 @@ internal static class ZhugeMuNiuRuntime
             grain.Transform = root.transform;
             grain.Transform.SetParent(_layer, false);
             grain.Renderer = root.AddComponent<SpriteRenderer>();
-            ZhugeVisuals.ApplyAppearance(grain.Renderer, _reference, 3);
+            ZhugeVisuals.ApplyAppearance(grain.Renderer, _reference, 0);
+            grain.Renderer.sortingOrder = 0;
         }
 
         float direction = crew.Behavior.FacingRight ? 1f : -1f;
         float variation = (float)DustRandom.NextDouble();
         grain.Lifetime = grain.Remaining = 0.28f + 0.12f * variation;
-        grain.Position = new Vector3(crew.X - direction * 0.22f, snap.GroundTopY + 0.02f, snap.LayerZ);
+        float clodZ = ZhugeDepthContract.ResolveMuNiuClodDepth(ResolveCrewDepth(crew));
+        grain.Position = new Vector3(crew.X - direction * 0.22f, snap.GroundTopY + 0.02f, clodZ);
         grain.Velocity = new Vector2(-direction * (0.18f + variation * 0.32f), 0.41f + variation * 0.35f);
         grain.Tint = DustRandom.Next(3) switch
         {
@@ -502,7 +510,7 @@ internal static class ZhugeMuNiuRuntime
     private static bool BindOperator(Farmer farmer, Farmhouse farm)
     {
         if (FarmSpecialistCitizen.IsSpecialist(farmer)
-            || !FarmSpecialistCitizen.BindCitizen(farmer, Kind, _layer, _reference, 2)) return false;
+            || !FarmSpecialistCitizen.BindCitizen(farmer, Kind, _layer, _reference, 0)) return false;
         float farmX = farm.transform.position.x, x = farmer.transform.position.x;
         var behavior = new ZhugeMuNiuBehavior(x, farmX >= x);
         behavior.CancelWork();
