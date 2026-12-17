@@ -540,7 +540,7 @@ public class ModPanel : MonoBehaviour
 #endif
         CategoryWorld => 7,
         CategoryCombat => 3,
-        CategoryArtefacts => 7,
+        CategoryArtefacts => 8,
         CategoryAutoRestock => 13,
         CategoryConvenience => 6,
         CategoryArchers => 3,
@@ -654,6 +654,7 @@ public class ModPanel : MonoBehaviour
                 Toggle(ref y, width, "法杖轮换头饰", ModConfig.HermesHeadwearEnabled,
                     "新转化按累计 " + ModConfig.HermesHeadwearChancePercent.Value + "% 配额轮流戴44款头饰（30%即每10只3只）；戴头饰免主动选敌，仍可受范围伤害；已有外观保持。",
                     blocked: WorldConfigProfiles.IsGreeceOnlyBlocked);
+                DrawHermesPurseRefill(ref y, width);
                 break;
             case CategoryAutoRestock:
                 RestockControl(ref y, width, "工匠", 0, ModConfig.AutoRestockWorkersEnabled, ModConfig.AutoRestockWorkersTarget);
@@ -1009,6 +1010,17 @@ public class ModPanel : MonoBehaviour
             GUI.enabled = _previousEnabled;
 #endif
         }
+    }
+
+    private static void DrawHermesPurseRefill(ref float y, float width)
+    {
+        bool blocked = WorldConfigProfiles.IsGreeceOnlyBlocked;
+        using var disabled = new BlockedControlScope(blocked);
+        float controlY = DrawCard(ref y, width, "补齐赫尔墨斯灵魂",
+            blocked ? GreeceOnlyBadge : PatchWorld_HermesShadeFallback.GetPurseRefillLabel(),
+            "仅希腊单机/主机 · 交付前一键将钱袋内灵魂补齐至所需数量（最多7颗），防丢失卡关。");
+        if (GUI.Button(new Rect(22, controlY, 156, 31), "点击补齐灵魂", _button) && !blocked)
+            PatchWorld_HermesShadeFallback.RefillPurseShades();
     }
 
     private static void Toggle(ref float y, float width, string title, ConfigEntry<bool> config, string help,

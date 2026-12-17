@@ -13,6 +13,7 @@ using System.Threading;
 using OhMyMods.AndroidProbe;
 using Config = KingdomEnhancedMod.ModConfig;
 using EnemyPatch = KingdomEnhancedMod.PatchWorld_EnemyManager;
+using HermesShadeProtectionPolicy = KingdomEnhancedMod.HermesShadeProtectionPolicy;
 using MapLandUnlock245Policy = KingdomEnhancedMod.MapLandUnlock245Policy;
 using PlayerSpeedPolicy = KingdomEnhancedMod.PlayerSpeedPolicy;
 using RoleScaleCatalog = KingdomEnhancedMod.RoleScaleCatalog;
@@ -216,6 +217,7 @@ internal static class Program
             "island map second toggle restores the prior choice and saves once");
         EnemyMathChecks.Run();
         MapLandUnlock245PolicyChecks();
+        HermesShadePolicyChecks();
         EconomyMenuChecks.RunMenu();
         ArtefactPreferenceChecks();
         ProfessionPreferenceChecks.RunCoinCourierActions();
@@ -230,6 +232,7 @@ internal static class Program
             return Checks.Failed == 0 ? 0 : 1;
         }
         ProfessionPreferenceChecks.RunColdStartSeedCases();
+        if (!EconomyMenuChecks.TargetsSeeded) EconomyMenuChecks.RunColdStartSeedCase();
         ProbeChecks.Run();
         MenuChecks.Run();
         if (artifactArgs.Count < 1)
@@ -240,6 +243,73 @@ internal static class Program
             ArtifactChecks.Run(Path.GetFullPath(artifactArgs[0]), artifactVersion);
         Console.WriteLine("adapter tests: " + Checks.Passed + " passed / " + Checks.Failed + " failed");
         return Checks.Failed == 0 ? 0 : 1;
+    }
+
+    private static void HermesShadePolicyChecks()
+    {
+        foreach (var (nthCoin, expectOtherCurrency) in new[] { (0, true), (599, true), (600, false), (2000, false) })
+        {
+            Checks.Check(HermesShadeProtectionPolicy.ResolveBagStackFlag(true, nthCoin, 600),
+                "shades always stack at bag index " + nthCoin);
+            Checks.Check(HermesShadeProtectionPolicy.ResolveBagStackFlag(false, nthCoin, 600) == expectOtherCurrency,
+                "other currencies honor the stack limit at bag index " + nthCoin);
+        }
+        Checks.Check(HermesShadeProtectionPolicy.ShouldInterceptBagTrigger(true), "shade trigger is intercepted");
+        Checks.Check(!HermesShadeProtectionPolicy.ShouldInterceptBagTrigger(false), "other currencies use the native trigger");
+
+        foreach (var (step, allCollected) in new[]
+        {
+            (0, false), (7, false), (-7, false), (8, true), (-8, true), (9, false), (int.MinValue, false)
+        })
+        {
+            foreach (var (authority, completed, allow) in new[]
+            {
+                (false, false, false), (false, true, false), (true, false, true), (true, true, false)
+            })
+                Checks.Check(HermesShadeProtectionPolicy.ShouldRunEmergencyDockFallback(authority, completed, step)
+                    == (allCollected && allow), $"dock fallback authority={authority} completed={completed} step={step}");
+        }
+
+        foreach (var (cost, collected, p1, p2, uncollected, missing, label) in new[]
+        {
+            (0, 0, 0, 0, 0, 7, "default requirement"),
+            (7, 2, 1, 1, 2, 1, "both wallets, dock and island count toward the requirement"),
+            (9, 2, 1, 1, 2, 3, "custom arrival cost"),
+            (7, 2, 1, 1, 3, 0, "native spawn filled the gap"),
+            (7, 3, 3, 2, 1, 0, "surplus shades"),
+            (-1, -2, -3, -4, -5, 7, "negative inputs"),
+            (7, -3, 2, -1, 3, 2, "negative counts do not cancel existing shades")
+        })
+            Checks.Check(HermesShadeProtectionPolicy.ComputeMissingDockShades(cost, collected, p1, p2, uncollected)
+                == missing, "missing dock shades: " + label);
+
+        foreach (var (authority, greece, completed, step, allowed) in new[]
+        {
+            (true, true, false, -9, false), (true, true, false, -8, true),
+            (true, true, false, 0, true), (true, true, false, 8, true),
+            (true, true, false, 9, false), (true, true, false, int.MinValue, false),
+            (true, true, false, int.MaxValue, false), (false, true, false, 0, false),
+            (true, false, false, 0, false), (true, true, true, 0, false)
+        })
+            Checks.Check(HermesShadeProtectionPolicy.ShouldAllowPurseRefill(authority, greece, completed, step) == allowed,
+                $"purse refill authority={authority} greece={greece} completed={completed} step={step}");
+
+        foreach (var (cost, collected, p2, target) in new[]
+        {
+            (0, 0, 0, 7), (-1, 2, 1, 4), (7, 2, 1, 4), (9, 2, 1, 6),
+            (7, 6, 3, 0), (7, 0, 7, 0), (7, -3, -1, 7)
+        })
+            Checks.Check(HermesShadeProtectionPolicy.ComputePurseRefillTarget(cost, collected, p2) == target,
+                $"purse refill target cost={cost} collected={collected} p2={p2}");
+
+        foreach (var (started, step, target) in new[]
+        {
+            (false, 0, -8), (true, 0, 8), (false, -8, -8), (true, 8, 8),
+            (false, 8, -8), (true, -8, 8), (true, -9, -9), (false, 9, 9),
+            (true, int.MinValue, int.MinValue), (false, int.MaxValue, int.MaxValue)
+        })
+            Checks.Check(HermesShadeProtectionPolicy.ResolveRefillQuestStep(started, step) == target,
+                $"purse refill quest step started={started} step={step}");
     }
 
     private static void MapLandUnlock245PolicyChecks()
@@ -666,10 +736,6 @@ internal static class Program
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 93, "Initialize creates 93 real entries, with no persisted master switch");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/BerserkerTowersEnabled default=False")
-            && !Config.AutoRestockBerserkerTowersEnabled.Value, "BerserkerTowersEnabled is declared OFF");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/KnightTowersEnabled default=False")
-            && !Config.AutoRestockKnightTowersEnabled.Value, "KnightTowersEnabled is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -1573,6 +1639,7 @@ internal static class MenuChecks
             (player, "panel.Quantity(summonPrefix + \"希腊亡灵小队\"", "EgyptOrGreece"),
             (player, "panel.Quantity(summonPrefix + \"北欧亡灵小队\"", "EgyptOrGreece"),
             (player, "panel.Toggle(\"法杖轮换头饰\"", "Greece"),
+            (player, "panel.Step(\"补齐赫尔墨斯灵魂\"", "Greece"),
             (economy, "panel.Toggle(row.Title,", null),
             (economy, "panel.Quantity(target.Title,", null)
         })
@@ -1889,6 +1956,7 @@ internal static class ArtifactChecks
         var reader = pe.GetMetadataReader();
         CheckMobileDiagnosticsArtifact(pe, reader);
         CheckPlayerSpeedArtifact(pe, reader);
+        CheckHermesShadeArtifact(reader);
 
         bool dontPatchAll = false;
         string targetFramework = null;
@@ -2676,6 +2744,56 @@ internal static class ArtifactChecks
 
     private static readonly string SourceRoot = Checks.RepositoryRoot();
 
+    private static void CheckHermesShadeArtifact(MetadataReader reader)
+    {
+        const string mod = "KingdomEnhancedMod";
+        var bag = FindType(reader, mod, "PatchEconomy_CurrencyBag");
+        var dock = FindType(reader, mod, "PatchWorld_HermesShadeFallback");
+        var spawn = FindNestedType(reader, dock, "SpawnHermesShadePatch");
+        var fallback = FindNestedType(reader, dock, "TrySpawnMissingShadesPatch");
+        var init = FindNestedType(reader, dock, "InitDockPatch");
+        var disable = FindNestedType(reader, dock, "DisableDockPatch");
+        Checks.Check(!bag.IsNil && !spawn.IsNil && !fallback.IsNil && !init.IsNil && !disable.IsNil,
+            "artifact contains all five shade patch owners");
+        if (bag.IsNil || spawn.IsNil || fallback.IsNil || init.IsNil || disable.IsNil) return;
+
+        foreach (var (owner, handler, kind, signature, targetType, targetMethod, methodPatch) in new[]
+        {
+            (bag, "OnTriggerEnter2D_Prefix", "Prefix", "System.Boolean,Il2Cpp.BagCurrency",
+                "Il2Cpp.BagCurrency", "OnTriggerEnter2D", true),
+            (spawn, "Prefix", "Prefix", "System.Void,Il2Cpp.HermesDock,SpawnState&",
+                "Il2Cpp.HermesDock", "SpawnHermesShade", false),
+            (spawn, "Postfix", "Postfix", "System.Void,Il2Cpp.HermesDock,SpawnState",
+                "Il2Cpp.HermesDock", "SpawnHermesShade", false),
+            (spawn, "Finalizer", "Finalizer", "System.Exception,System.Exception,Il2Cpp.HermesDock,SpawnState",
+                "Il2Cpp.HermesDock", "SpawnHermesShade", false),
+            (fallback, "Postfix", "Postfix", "System.Void,Il2Cpp.HermesDock",
+                "Il2Cpp.HermesDock", "TrySpawnMissingShades", false),
+            (init, "Postfix", "Postfix", "System.Void,Il2Cpp.HermesDock",
+                "Il2Cpp.HermesDock", "Init", false),
+            (disable, "Postfix", "Postfix", "System.Void,Il2Cpp.HermesDock",
+                "Il2Cpp.HermesDock", "OnDisable", false)
+        })
+        {
+            var definition = reader.GetTypeDefinition(owner);
+            var method = definition.GetMethods().FirstOrDefault(handle =>
+                reader.GetString(reader.GetMethodDefinition(handle).Name) == handler);
+            string label = targetType + "." + targetMethod + " " + handler;
+            Checks.Check(!method.IsNil, "shade patch handler exists: " + label);
+            if (method.IsNil) continue;
+
+            var handlerDefinition = reader.GetMethodDefinition(method);
+            var attributes = handlerDefinition.GetCustomAttributes();
+            Checks.Check((handlerDefinition.Attributes & MethodAttributes.Static) != 0
+                && SignatureTypes(reader, definition, handler, includeReturnType: true) == signature
+                && attributes.Any(handle => AttributeTypeName(reader, reader.GetCustomAttribute(handle).Constructor)
+                    == "HarmonyLib.Harmony" + kind), "shade patch handler signature and attribute: " + label);
+            var patchAttributes = methodPatch ? attributes : definition.GetCustomAttributes();
+            Checks.Check(ReadPatchTargets(reader, patchAttributes).Contains((targetType, targetMethod)),
+                "shade patch targets the native method: " + label);
+        }
+    }
+
     private static void CheckMobileDiagnosticsArtifact(PEReader pe, MetadataReader reader)
     {
         const string android = "OhMyMods.AndroidProbe";
@@ -2894,11 +3012,11 @@ internal static class ArtifactChecks
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
             { "android/MobileModPanel.cs", "14e2af1f8382333766f238c58923d0eef3a4e3e9060c31724888013199780966" },
-            { "android/MobilePlayerMenu.cs", "0517536dfb4ee433a28644cb34af0574ae981832a2123c5f9dd6daeda28c19ef" },
+            { "android/MobilePlayerMenu.cs", "b867739f7cd4d8d9a9d277614bf29af76cdb3158c810bc5519dd912c606fbd45" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "27df12dee4838cf794856f53c3f815615222693b50aba99a1a6fa592bc1ba7d8" },
-            { "android/Patch_EconomyAutoRestockMenu.cs", "aa80932c611ba3956d866628a6794c7d770db810ad107531161c3312bf8749c8" },
+            { "android/Patch_EconomyAutoRestockMenu.cs", "30c02407ed5953f64a5569512f6e9b79449719a56c1c8665eaa82ab6349593b8" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
             { "android/PanelGesture.cs", "51071fefbc1a1ab4b8f23ee84bf10925c325d8414400b9ed186af238c136e97b" },
@@ -2909,7 +3027,7 @@ internal static class ArtifactChecks
             { "android/PatchWorld_Mover.cs", "61e1f50f231342a9788af2282b04292e150ea6cf8ab9045adcc5c21af1fbfbb7" },
             { "android/TouchClaims.cs", "ff41eb50d02792ff8da8d62ed4f4a7c18a3d7ce3eb07d4ce79859c93f5fb140a" },
             { "android/tests/MelonLoggerStub.cs", "1fdb85df4e39b15f2910ecb636be3512bf3d5359f7baee52a6df54c835f4e4c7" },
-            { "android/tests/EconomyMenuChecks.cs", "b713b56187485f9ba97a2e630d9019240ff51f0676abe6fad91ea7faf33e354a" },
+            { "android/tests/EconomyMenuChecks.cs", "4375951d128185995b5f45f148f8ce07eb1c36e08f229b53f00eeb16081cc672" },
             { "android/tests/MelonPreferencesStub.cs", "edc8807a38e79673fb251e90f9a8c7c92ffae3b8f6c50f761c552b4abe27ae50" },
             { "android/tests/population-android/Stubs.cs", "4acd6fd0dd282c1c2bb51bad36dbda1d53e343cfedd203941efce39923c75cf7" },
             { "android/tests/population-android/Program.cs", "1c6041f8fe66cfeaca8c985df81018d9de989a0fe0edc792e414449061d97463" },
@@ -2940,7 +3058,8 @@ internal static class ArtifactChecks
     // ReadSignatureTypeCode maps TypeHandle tokens inconsistently with the raw element
     // byte (observed 0x01 reported as Void on this runtime), so the element walk is done
     // explicitly; only the well-formed shapes this artifact uses are decoded.
-    private static string SignatureTypes(MetadataReader reader, TypeDefinition definition, string methodName)
+    private static string SignatureTypes(MetadataReader reader, TypeDefinition definition, string methodName,
+        bool includeReturnType = false)
     {
         foreach (var handle in definition.GetMethods())
         {
@@ -2949,8 +3068,9 @@ internal static class ArtifactChecks
             var blob = reader.GetBlobReader(method.Signature);
             blob.ReadByte(); // calling convention
             int count = blob.ReadCompressedInteger();
-            WalkElementType(reader, ref blob); // return type
+            string returnType = WalkElementType(reader, ref blob);
             var names = new List<string>();
+            if (includeReturnType) names.Add(returnType);
             for (int index = 0; index < count; index++) names.Add(WalkElementType(reader, ref blob));
             return string.Join(",", names);
         }
@@ -3510,7 +3630,11 @@ internal static class ArtifactChecks
             ("PatchWorld_FleetBoatFormation+FormationUnregisterUnitPatch", 1, false),
             ("PatchWorld_FleetBoatFormation+FormationOnDisablePatch", 1, false),
             ("PatchWorld_FleetBoatRecovery", 1, false),
-            ("PatchEconomy_CurrencyBag", 7, false),
+            ("PatchEconomy_CurrencyBag", 8, false),
+            ("PatchWorld_HermesShadeFallback+SpawnHermesShadePatch", 1, false),
+            ("PatchWorld_HermesShadeFallback+TrySpawnMissingShadesPatch", 1, false),
+            ("PatchWorld_HermesShadeFallback+InitDockPatch", 1, false),
+            ("PatchWorld_HermesShadeFallback+DisableDockPatch", 1, false),
             ("PatchEconomy_MerchantSpeed+MerchantEnable", 1, false),
             ("PatchEconomy_MerchantSpeed+MerchantUpdate", 1, false),
             ("PatchEconomy_MerchantSpeed+MerchantDisable", 1, false),
@@ -3773,6 +3897,7 @@ internal static class ArtifactChecks
                 4 => OpCodes.Ldc_I4_4,
                 6 => OpCodes.Ldc_I4_6,
                 7 => OpCodes.Ldc_I4_7,
+                8 => OpCodes.Ldc_I4_8,
                 14 or 16 or 17 or 23 or 25 => OpCodes.Ldc_I4_S,
                 _ => throw new ArgumentOutOfRangeException(nameof(expectedTargets))
             };
@@ -4337,7 +4462,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 476 : 441;
+        int expectedOwnerCount = hasLurkerHooks ? 480 : 445;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 

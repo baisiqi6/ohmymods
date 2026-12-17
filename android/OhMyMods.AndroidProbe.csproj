@@ -374,7 +374,9 @@
     <Compile Include="../il2cpp/PatchEconomy_AutoRestock.cs" />
     <Compile Include="../il2cpp/AutoRestockCoinSlotVisual.cs" />
     <Compile Include="../il2cpp/CurrencyBagViewport.cs" Link="Shared/CurrencyBagViewport.cs" />
+    <Compile Include="../il2cpp/HermesShadeProtectionPolicy.cs" Link="Shared/HermesShadeProtectionPolicy.cs" />
     <Compile Include="../il2cpp/PatchEconomy_CurrencyBag.cs" Link="Shared/PatchEconomy_CurrencyBag.cs" />
+    <Compile Include="../il2cpp/PatchWorld_HermesShadeFallback.cs" Link="Shared/PatchWorld_HermesShadeFallback.cs" />
     <Compile Include="../il2cpp/MerchantSpeedPolicy.cs" Link="Shared/MerchantSpeedPolicy.cs" />
     <Compile Include="../il2cpp/PatchEconomy_MerchantSpeed.cs" Link="Shared/PatchEconomy_MerchantSpeed.cs" />
     <Compile Include="../il2cpp/PatchEconomy_GemChestBonus.cs" Link="Shared/PatchEconomy_GemChestBonus.cs" />

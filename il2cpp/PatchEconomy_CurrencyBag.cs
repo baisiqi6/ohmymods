@@ -118,7 +118,7 @@ public static class PatchEconomy_CurrencyBag
     }
 
     /// <summary>
-    /// 视觉堆叠参数：nthCoin &lt; 600（原版 300）；不等于实际钱包容量或已验证掉币阈值。
+    /// 灵魂始终堆叠以保留 UI 碰撞层，其余货币使用 nthCoin &lt; 600（原版 300）。
     /// 2.4.0 由 Reset 改名 ResetVisuals，新增 backLayer 参数（不参与逻辑）。
     /// </summary>
     [HarmonyPatch(typeof(BagCurrency), nameof(BagCurrency.ResetVisuals))]
@@ -128,12 +128,44 @@ public static class PatchEconomy_CurrencyBag
         if (ModConfig.Enabled == null || !ModConfig.Enabled.Value) return;
         try
         {
-            stack = nthCoin < VisualCoinLimit;
+            bool isShade = __instance != null && __instance.CurrencyType == CurrencyType.Shades;
+            stack = HermesShadeProtectionPolicy.ResolveBagStackFlag(isShade, nthCoin, VisualCoinLimit);
             ApplyCoinScale(__instance);
         }
         catch (Exception e)
         {
             KingdomEnhancedPlugin.Instance?.LogSource.LogError(e);
+        }
+    }
+
+    [HarmonyPatch(typeof(BagCurrency), "OnTriggerEnter2D")]
+    [HarmonyPrefix]
+    public static bool OnTriggerEnter2D_Prefix(BagCurrency __instance)
+    {
+        if (ModConfig.Enabled == null || !ModConfig.Enabled.Value) return true;
+        try
+        {
+            if (__instance == null || !HermesShadeProtectionPolicy.ShouldInterceptBagTrigger(
+                __instance.CurrencyType == CurrencyType.Shades)) return true;
+
+            Transform t = __instance.transform;
+            if (t != null)
+            {
+                Vector3 localPos = t.localPosition;
+                t.localPosition = new Vector3(0f, 0f, localPos.z);
+            }
+            Rigidbody2D rb = __instance.GetComponent<Rigidbody2D>();
+            if (rb != null)
+            {
+                rb.linearVelocity = Vector2.zero;
+                rb.angularVelocity = 0f;
+            }
+            return false;
+        }
+        catch (Exception e)
+        {
+            KingdomEnhancedPlugin.Instance?.LogSource.LogError(e);
+            return true;
         }
     }
 

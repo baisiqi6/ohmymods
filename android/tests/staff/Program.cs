@@ -17,6 +17,7 @@ using Config = KingdomEnhancedMod.ModConfig;
 using HermesStaff = Il2Cpp.HermesStaff;
 using ItemOfPower = Il2Cpp.ItemOfPower;
 using MelonLoader;
+using HermesRefill = KingdomEnhancedMod.PatchWorld_HermesShadeFallback;
 using Routine = Il2Cpp.HermesStaff._StartAbilityRoutine_d__17;
 using Profiles = KingdomEnhancedMod.WorldConfigProfiles;
 
@@ -66,6 +67,7 @@ internal static class Program
         PlayerSpeedMenuRow();
         SummonQuantityMenuTitles();
         PlayerWorldLocks();
+        HermesRefillMenuRow();
 
         Console.WriteLine("staff tests: " + StaffChecks.Passed + " passed / " + StaffChecks.Failed + " failed");
         return StaffChecks.Failed == 0 ? 0 : 1;
@@ -476,6 +478,33 @@ internal static class Program
             void CheckRow((string Title, bool Blocked, string Badge) row, bool blocked, string badge, string title)
                 => StaffChecks.Check(row == (title, blocked, badge), name + " applies the correct world lock to " + title);
         }
+    }
+
+    private static void HermesRefillMenuRow()
+    {
+        const string title = "补齐赫尔墨斯灵魂";
+        int saves = MelonPreferencesStub.SaveCalls;
+        int calls = HermesRefill.RefillCalls;
+
+        Profiles.ActiveBiome = Profiles.GreeceBiome;
+        HermesRefill.Label = "补齐 2/7";
+        var panel = new MobileModPanel();
+        MobilePlayerMenu.Draw(panel, 320f, 1f);
+        var refill = panel.Steps.Find(row => row.Title == title);
+        StaffChecks.Check(refill.Value == HermesRefill.Label && !refill.Blocked && refill.Tap != null,
+            "Greece shows the live Hermes refill label and registers a tap");
+        StaffChecks.Check(HermesRefill.RefillCalls == calls && MelonPreferencesStub.SaveCalls == saves,
+            "drawing the Hermes refill row has no side effects");
+        refill.Tap?.Invoke();
+        StaffChecks.Check(HermesRefill.RefillCalls == calls + 1 && MelonPreferencesStub.SaveCalls == saves,
+            "tapping the Hermes refill row calls the refill action once without saving preferences");
+
+        Profiles.ActiveBiome = Profiles.EgyptBiome;
+        panel = new MobileModPanel();
+        MobilePlayerMenu.Draw(panel, 320f, 1f);
+        refill = panel.Steps.Find(row => row.Title == title);
+        StaffChecks.Check(refill.Blocked && refill.Value == MobileModPanel.GreeceOnlyBadge && refill.Tap == null,
+            "outside Greece the Hermes refill row displays the world lock and has no tap");
     }
 
     private sealed class ThrowingToStringException : Exception
