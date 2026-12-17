@@ -351,7 +351,7 @@ internal static class FarmPastureRuntime
         else if (!knocked && next != x && slot.KeeperLeisureCenter == null)
             frame = FarmPasturePolicy.KeeperWalkFrame(_animationTime);
 
-        position.z -= 0.02f;
+        position.z = FarmPastureDepthContract.ResolveKeeperDepth(_layer.position.z);
         FarmSpecialistCitizen.UpdateCitizenPose(farmer, FarmPastureVisuals.KeeperFrame(frame), facing, next, position, dt);
         slot.KeeperAtWork = atWork && !FarmSpecialistCitizen.IsKnockedBack(farmer);
         return slot.KeeperAtWork;
@@ -489,7 +489,7 @@ internal static class FarmPastureRuntime
         if (FarmSpecialistCitizen.IsSpecialist(farmer)) return false;
         ReleaseInvalidCitizen(slot, kind, Citizen(slot, kind));
         if (kind == GroomKind && !slot.View.CreateGroom(farmer.transform.position)) return false;
-        if (!FarmSpecialistCitizen.BindCitizen(farmer, kind, _layer, _reference, attachVisual: kind == KeeperKind))
+        if (!FarmSpecialistCitizen.BindCitizen(farmer, kind, _layer, _reference, orderOffset: 0, attachVisual: kind == KeeperKind))
         {
             if (kind == GroomKind) slot.View.RemoveGroom();
             return false;
@@ -498,6 +498,7 @@ internal static class FarmPastureRuntime
         if (kind == KeeperKind)
         {
             var position = farmer.transform.position;
+            position.z = FarmPastureDepthContract.ResolveKeeperDepth(_layer.position.z);
             FarmSpecialistCitizen.UpdateCitizenPose(farmer, FarmPastureVisuals.KeeperFrame(0),
                 farmer.transform.localScale.x > 0f, position.x, position, 0f);
         }
@@ -546,6 +547,7 @@ internal static class FarmPastureRuntime
         var position = slot.PenRoot.transform.position;
         position.x = atSign ? slot.Site.SignX : slot.Site.Center + (kind == KeeperKind ? -0.8f : 0.8f) * slot.Site.Side;
         position.y = ResolveGroundY(position.x, slot.Farm.transform.position.y) + 0.25f;
+        position.z = FarmPastureDepthContract.ResolveToolDropDepth(_layer.position.z);
         return FarmSpecialistCitizen.SpawnTool(_layer, slot.PenRoot, kind, position, Vector2.zero,
             FarmPastureVisuals.ToolSprite(kind));
     }

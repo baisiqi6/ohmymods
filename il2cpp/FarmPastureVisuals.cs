@@ -160,7 +160,7 @@ internal static class FarmPastureVisuals
     }
 
     internal static SpriteRenderer CreateSign(Transform parent, float x, float y, float z, bool built)
-        => SpriteChild(parent, "KEM_PastureSign", Sign[built ? 3 : 0], x, y, z - 0.05f, 31);
+        => SpriteChild(parent, "KEM_PastureSign", Sign[built ? 3 : 0], x, y, FarmPastureDepthContract.ResolveSignDepth(z), 0);
 
     internal static void AnimateSign(SpriteRenderer sign, float time, bool selected)
         => Frame(sign, Sign[selected ? 1 : time % 5f < 0.6f ? 2 : 0]);
@@ -351,6 +351,7 @@ internal static class FarmPastureVisuals
             internal Transform Transform;
             internal Animator Animator;
             internal float X, Home, Phase, LastSpeed;
+            internal float Depth;
             internal int Facing;
             internal bool WarmOat;
         }
@@ -399,8 +400,10 @@ internal static class FarmPastureVisuals
             _fishOrder = waterOrder + 2;
             float netDepth = Mathf.Min(layerZ - 0.83f, waterZ - 0.33f);
 
-            _back = SpriteChild(parent, "KEM_PastureBack", Pen[0], _center, y, layerZ + 0.05f, 10);
-            _front = SpriteChild(parent, "KEM_PastureFront", Pen[3], _center, y, layerZ - 0.05f, 30);
+            _back = SpriteChild(parent, "KEM_PastureBack", Pen[0], _center, y,
+                FarmPastureDepthContract.ResolveBackFenceDepth(layerZ), 0);
+            _front = SpriteChild(parent, "KEM_PastureFront", Pen[3], _center, y,
+                FarmPastureDepthContract.ResolveFrontFenceDepth(layerZ), 0);
             _net = SpriteChild(parent, "KEM_PastureNet", Pen[6], _center, _top - 1.45f, netDepth, waterOrder + 3);
             _back.flipX = _side < 0f;
             // The fence artwork spans 208 px inside each 224 px cell, exactly two plots.
@@ -408,17 +411,24 @@ internal static class FarmPastureVisuals
             // to waterTop + 0.30 while keeping the submerged baseline at waterTop - 1.45.
             _net.transform.localScale = new Vector3(1f, 56f / 48f, 1f);
             CreateSign(parent, site.SignX, y, layerZ, true);
-            _grain = SpriteChild(parent, "KEM_PastureGrain", Keeper[47], _center + _side * 0.35f, y, layerZ + 0.02f, 14);
-            _manureA = SpriteChild(parent, "KEM_PastureManure", Keeper[44], _center + _side * 0.8f, y, layerZ + 0.02f, 14);
-            _manureB = SpriteChild(parent, "KEM_PastureManure", Keeper[45], _center + _side * 1.25f, y, layerZ + 0.02f, 14);
-            _flight = SpriteChild(parent, "KEM_PastureThrow", Keeper[46], _center, y, layerZ - 0.02f, 26);
+            _grain = SpriteChild(parent, "KEM_PastureGrain", Keeper[47], _center + _side * 0.35f, y,
+                FarmPastureDepthContract.ResolveGrainDepth(layerZ), 0);
+            _manureA = SpriteChild(parent, "KEM_PastureManure", Keeper[44], _center + _side * 0.8f, y,
+                FarmPastureDepthContract.ResolveManureADepth(layerZ), 0);
+            _manureB = SpriteChild(parent, "KEM_PastureManure", Keeper[45], _center + _side * 1.25f, y,
+                FarmPastureDepthContract.ResolveManureBDepth(layerZ), 0);
+            _flight = SpriteChild(parent, "KEM_PastureThrow", Keeper[46], _center, y,
+                FarmPastureDepthContract.ResolveThrowDepth(layerZ), 0);
             _flightTransform = _flight.transform;
             _hayChore = new FarmPastureHayChore(seed);
             _hayStack = SpriteChild(parent, "KEM_PastureHayStack", Hay[0],
-                _center + _side * FarmPastureHayChore.HayStackOffset, y, layerZ + 0.01f, 15);
+                _center + _side * FarmPastureHayChore.HayStackOffset, y,
+                FarmPastureDepthContract.ResolveHayStackDepth(layerZ), 0);
             _hayPile = SpriteChild(parent, "KEM_PastureHayPile", Hay[3],
-                _center + _side * FarmPastureHayChore.DepositPileOffset, y, layerZ + 0.02f, 14);
-            _hayCarry = SpriteChild(parent, "KEM_PastureHayCarry", Hay[2], _center, y, layerZ - 0.018f, 25);
+                _center + _side * FarmPastureHayChore.DepositPileOffset, y,
+                FarmPastureDepthContract.ResolveHayPileDepth(layerZ), 0);
+            _hayCarry = SpriteChild(parent, "KEM_PastureHayCarry", Hay[2], _center, y,
+                FarmPastureDepthContract.ResolveHayCarryDepth(layerZ), 0);
             _hayCarryTransform = _hayCarry.transform;
             _hayPile.enabled = _hayCarry.enabled = false;
             _ripple = SpriteChild(parent, "KEM_PastureRipple", Pond[16], _center + _tankSide * 1.7f, _top - 0.50f, _effectDepth, waterOrder + 4);
@@ -453,14 +463,16 @@ internal static class FarmPastureVisuals
                 if (!sheep && asset == null) continue;
                 float x = count == 1 ? 0f : -2.35f + next * 4.7f / (count - 1);
                 bool warmOat = critter == FarmPastureCritter.BrownSheep;
+                float animalDepth = FarmPastureDepthContract.ResolveAnimalDepth(layerZ, next);
                 var renderer = sheep
-                    ? SpriteChild(parent, "KEM_PastureSheep", Sheep[warmOat ? 8 : 0], _center + x, y, layerZ, 18 + next)
-                    : SpriteChild(parent, "KEM_PastureAnimal", asset.Sprite, _center + x, y, layerZ, 18 + next, asset.Material);
+                    ? SpriteChild(parent, "KEM_PastureSheep", Sheep[warmOat ? 8 : 0], _center + x, y, animalDepth, 0)
+                    : SpriteChild(parent, "KEM_PastureAnimal", asset.Sprite, _center + x, y, animalDepth, 0, asset.Material);
                 _residents[next] = new Animal
                 {
                     Renderer = renderer, Transform = renderer.transform,
                     Animator = sheep ? null : AddVisualAnimator(renderer.gameObject, asset.Controller),
                     X = x, Home = x, LastSpeed = -1f, Facing = 1, WarmOat = warmOat,
+                    Depth = animalDepth,
                     Phase = next * 1.63f + (seed % 17) * 0.19f
                 };
                 next++;
@@ -484,7 +496,8 @@ internal static class FarmPastureVisuals
             _flight.enabled = phase == FarmPasturePhase.Flight;
             if (_flight.enabled)
                 _flightTransform.position = new Vector3(_center + Mathf.Lerp(-1.55f * _side, _tankSide * 1.7f, p),
-                    Mathf.Lerp(_ground + 0.75f, _top - 0.45f, p) + 1.4f * 4f * p * (1f - p), Mathf.Lerp(_z - 0.02f, _effectDepth, p));
+                    Mathf.Lerp(_ground + 0.75f, _top - 0.45f, p) + 1.4f * 4f * p * (1f - p),
+                    Mathf.Lerp(FarmPastureDepthContract.ResolveThrowDepth(_z), _effectDepth, p));
 
             for (int i = 0; i < _residents.Length; i++) DrawAnimal(ref _residents[i], i, night, feeding, dt);
             DrawFish(cycle.FishFeedLeft, dt);
@@ -500,7 +513,7 @@ internal static class FarmPastureVisuals
             material = GroomMaterial(material, _seed);
 #endif
             var groom = SpriteChild(_parent, "KEM_PastureGroom", _groomTemplate.Sprite,
-                position.x, position.y, position.z, 24, material);
+                position.x, position.y, FarmPastureDepthContract.ResolveGroomDepth(_z), 0, material);
 #if !ANDROID
             if (material != null) RecolorGroom(groom, _seed);
 #endif
@@ -547,7 +560,7 @@ internal static class FarmPastureVisuals
         internal void DrawGroom(Vector3 position, float speed, bool facingRight, bool atWork, FarmPastureHayStep hay)
         {
             if (_groomAnimator == null) return;
-            position.z -= 0.015f;
+            position.z = FarmPastureDepthContract.ResolveGroomDepth(_z);
             ZhugeVisuals.SetPosition(_groomTransform, position);
             float facing = facingRight ? 1f : -1f;
             ZhugeVisuals.SetLocalScale(_groomTransform, new Vector3(facing, FarmPastureHayChore.GroomScaleY, 1f));
@@ -571,7 +584,7 @@ internal static class FarmPastureVisuals
             if (!carrying) return;
             position.x += facing * FarmPastureHayChore.CarryHoldOffsetX;
             position.y += FarmPastureHayChore.CarryHoldHeight;
-            position.z -= 0.003f;
+            position.z = FarmPastureDepthContract.ResolveHayCarryDepth(_z);
             ZhugeVisuals.SetPosition(_hayCarryTransform, position);
             ZhugeVisuals.SetLocalScale(_hayCarryTransform, new Vector3(facing, 1f, 1f));
         }
@@ -604,7 +617,7 @@ internal static class FarmPastureVisuals
                 animal.LastSpeed = speed;
             }
             animal.Transform.localScale = new Vector3(animal.Facing, 1f, 1f);
-            animal.Transform.position = new Vector3(_center + animal.X, _ground + (index % 2) * 0.12f, _z);
+            animal.Transform.position = new Vector3(_center + animal.X, _ground + (index % 2) * 0.12f, animal.Depth);
         }
 
         private void DrawFish(float feedLeft, float dt)
