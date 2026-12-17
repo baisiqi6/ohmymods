@@ -38,6 +38,7 @@ internal static class AutoRestockCounts
     private const int RoleCount = 8;
 
     private static bool _shopArtisanTagUnsupported, _papyrusScrollTagUnsupported;
+    private static bool _shopChangeItemTagUnsupported, _changeItemShopTagUnsupported, _shopChangeRulerTagUnsupported;
     private const int SideLeft = 0, SideRight = 1;
 
     private static int SideIndex(int role, int side) => role * 2 + side;
@@ -1026,20 +1027,22 @@ internal static class AutoRestockCounts
         if (membershipChanged) _version++; // 集合成员变化即版本变化（即使 stock 全 0）
     }
 
-    /// <summary>四工具沿用 prefab tag；镰刀店用店原生标签 "ShopScythe"
-    ///（PayableShop.GetShopTag(Scythe) 与 Pay() 同源）；同 GO 的 Baker + 非空 itemPrefab 识别面包店。</summary>
+    /// <summary>先排除非售货商店，再按原生标签或组件分类。弓、锤要求 prefab 与商店标签匹配，
+    /// 狂战士和忍者工具沿用 prefab 标签，以支持跨世界换槽。</summary>
     internal static int ClassifyShop(PayableShop shop)
     {
         try
         {
+            if (shop == null) return -1;
+            GameObject go = shop.gameObject;
+            if (go == null || IsNonVendingShop(shop, go)) return -1;
             Droppable prefab = shop.itemPrefab;
             if (prefab == null) return -1;
             if (prefab.CompareTag("BerserkerTool")) return RoleBerserker;
             if (prefab.CompareTag("Katana")) return RoleNinja;
-            if (prefab.CompareTag("Bow")) return RoleArcher;
-            if (prefab.CompareTag("Hammer")) return RoleWorker;
+            if (prefab.CompareTag("Bow")) return go.CompareTag("ShopBow") ? RoleArcher : -1;
+            if (prefab.CompareTag("Hammer")) return go.CompareTag("ShopHammer") ? RoleWorker : -1;
             // 农夫镰刀店：按店自身原生标签识别，绝不与面包房（Baker）混。
-            GameObject go = shop.gameObject;
             if (go.CompareTag("ShopScythe")) return RoleFarmer;
             if (go.GetComponent<Baker>() != null) return RolePeasant;
             if (go.CompareTag("ShopForge")) return RoleForgeSword;
@@ -1055,13 +1058,27 @@ internal static class AutoRestockCounts
         }
     }
 
+    private static bool IsNonVendingShop(PayableShop shop, GameObject go)
+    {
+#if IL2CPP
+        if (shop.TryCast<ChangeItemOfPowerShop>() != null || shop.TryCast<ChangeRulerShop>() != null)
+            return true;
+#else
+        if (shop is ChangeItemOfPowerShop || shop is ChangeRulerShop)
+            return true;
+#endif
+        return TryCompareOptionalTag(go, "ShopChangeItem", ref _shopChangeItemTagUnsupported)
+            || TryCompareOptionalTag(go, "ChangeItemShop", ref _changeItemShopTagUnsupported)
+            || TryCompareOptionalTag(go, "ShopChangeRuler", ref _shopChangeRulerTagUnsupported);
+    }
+
     private static bool TryCompareOptionalTag(GameObject go, string tag, ref bool unsupported)
     {
         if (unsupported || go == null) return false;
         try { return go.CompareTag(tag); }
         catch (Exception)
         {
-            // 旧版的 tag 表缺少埃及条目；换岛或重建缓存后仍沿用检测结果。
+            // 旧版的 tag 表可能缺少这些条目；换岛或重建缓存后仍沿用检测结果。
             unsupported = true;
             return false;
         }

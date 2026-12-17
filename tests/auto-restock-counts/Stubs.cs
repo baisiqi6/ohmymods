@@ -297,6 +297,9 @@ public class PayableShop : UnityEngine.Component
     }
 }
 
+public class ChangeItemOfPowerShop : PayableShop { }
+public class ChangeRulerShop : PayableShop { }
+
 public class Managers
 {
     public Kingdom kingdom;
