@@ -4,6 +4,9 @@ using KingdomEnhancedMod;
 
 var cases = new (string Name, Action Run)[]
 {
+    ("MuNiu actor, clod, and tool drop depths", MuNiuDepthOrder),
+    ("Liuma carried tool, head, and wagon depths", LiumaDepthOrder),
+    ("Zhuge ground depth fallbacks and native farmer depth", DepthFallbacks),
     ("Liuma job priority", JobPriority),
     ("Liuma same-side barrel batch and native delivery range", BarrelBatch),
     ("Liuma daylight, threats, and wall retreat", Retreat),
@@ -34,6 +37,62 @@ foreach (var test in cases)
     Console.WriteLine($"PASS {test.Name}");
 }
 Console.WriteLine($"{cases.Length} Zhuge Slice B policy tests passed.");
+
+static void MuNiuDepthOrder()
+{
+    const float wallZ = 0.10f, farmlandZ = 0.60f, playerZ = 1.00f, farmhouseBackZ = 1.60f, shopZ = 2.00f;
+    float pavilionFrontZ = shopZ + ZhugeAtlasContract.PavilionFrontLocalZ;
+    float muNiuZ = ZhugeDepthContract.ResolveMuNiuDepth(null, 0f);
+    float clodZ = ZhugeDepthContract.ResolveMuNiuClodDepth(muNiuZ);
+    float dropZ = ZhugeDepthContract.ResolveMuNiuToolDropDepth(0f);
+
+    Near(clodZ, 0.795f);
+    Near(muNiuZ, 0.80f);
+    Near(dropZ, 1.25f);
+    Near(pavilionFrontZ, 1.996f);
+    Require(wallZ < farmlandZ && farmlandZ < clodZ && clodZ < muNiuZ && muNiuZ < playerZ
+        && playerZ < dropZ && dropZ < farmhouseBackZ && farmhouseBackZ < pavilionFrontZ && pavilionFrontZ < shopZ);
+}
+
+static void LiumaDepthOrder()
+{
+    const float wallZ = 0.10f, farmlandZ = 0.60f, playerZ = 1.00f;
+    float headZ = ZhugeDepthContract.ResolveLiumaHeadDepth(0f);
+    float firstWagonZ = ZhugeDepthContract.ResolveLiumaWagonDepth(0f, 0);
+    float toolZ = ZhugeDepthContract.ResolveLiumaCarriedToolDepth(firstWagonZ);
+
+    Near(headZ, 0.80f);
+    Near(toolZ, 0.798f);
+    Require(wallZ < farmlandZ && farmlandZ < toolZ && toolZ < headZ);
+    float previousZ = headZ;
+    for (int i = 0; i < ZhugeLiumaPolicy.MaxBarrels; i++)
+    {
+        float wagonZ = ZhugeDepthContract.ResolveLiumaWagonDepth(0f, i);
+        Near(wagonZ, 0.802f + i * 0.002f);
+        Require(previousZ < wagonZ && wagonZ < playerZ, $"Unexpected depth for wagon {i}: {wagonZ}.");
+        previousZ = wagonZ;
+    }
+}
+
+static void DepthFallbacks()
+{
+    float[] invalidDepths = { float.NaN, float.PositiveInfinity, float.NegativeInfinity };
+    foreach (float layerZ in invalidDepths)
+    {
+        Require(ZhugeDepthContract.SafeLayerZ(layerZ) == 0f);
+        Require(ZhugeDepthContract.ResolveMuNiuDepth(null, layerZ) == 0.80f);
+        foreach (float citizenZ in invalidDepths)
+            Require(ZhugeDepthContract.ResolveMuNiuDepth(citizenZ, layerZ) == 0.80f);
+        Require(ZhugeDepthContract.ResolveMuNiuDepth(0.804f, layerZ) == 0.804f);
+        Require(ZhugeDepthContract.ResolveLiumaHeadDepth(layerZ) == 0.80f);
+        Require(ZhugeDepthContract.ResolveMuNiuToolDropDepth(layerZ) == 1.25f);
+    }
+
+    Near(ZhugeDepthContract.ResolveMuNiuDepth(null, 0.5f), 1.30f);
+    Require(ZhugeDepthContract.ResolveMuNiuDepth(0.804f, 0.5f) == 0.804f);
+    Near(ZhugeDepthContract.ResolveLiumaWagonDepth(0.5f, -1), 1.302f);
+    Near(ZhugeDepthContract.ResolveMuNiuToolDropDepth(0.5f), 1.75f);
+}
 
 static void JobPriority()
 {

@@ -30,6 +30,7 @@ internal static class ZhugeLiumaRuntime
     {
         internal DroppableTool Tool;
         internal int InstanceId;
+        internal float OriginalZ;
         internal PickUpPolicy Friendly;
         internal PickUpPolicy Enemy;
         internal Collider2D Collider;
@@ -88,8 +89,13 @@ internal static class ZhugeLiumaRuntime
     {
         if (droppable == null) return;
         EnabledTools.Remove(droppable.GetInstanceID());
+        if (!IsCarriedTool(droppable)) return;
+        var transform = droppable.transform;
+        var position = transform.position;
+        position.z = _tool.OriginalZ;
+        ZhugeVisuals.SetPosition(transform, position);
         // Native OnDisable resets the policy and OnEnable resets the physics for the next pooled life.
-        if (IsCarriedTool(droppable)) _tool = null;
+        _tool = null;
     }
 
     internal static bool TryGetTrainPose(out float trainX, out bool movingRight)
@@ -539,9 +545,13 @@ internal static class ZhugeLiumaRuntime
 
     private static void LoadTool(DroppableTool tool)
     {
+        float originalZ = tool.transform.position.z;
+        if (!float.IsFinite(originalZ))
+            originalZ = ZhugeDepthContract.ResolveMuNiuToolDropDepth(_layer != null ? _layer.position.z : 0f);
         var cargo = new ToolCargo
         {
             Tool = tool, InstanceId = tool.GetInstanceID(), Friendly = tool.pickUpPolicy, Enemy = tool.CurrentEnemyPolicy,
+            OriginalZ = originalZ,
             Collider = tool._collider, PhysicalCollider = tool._physicalCollider, Body = tool._rigidbody,
         };
         cargo.ColliderEnabled = cargo.Collider != null && cargo.Collider.enabled;
@@ -562,7 +572,7 @@ internal static class ZhugeLiumaRuntime
         var tool = cargo.Tool;
         if (IsCarriedTool(tool))
         {
-            MoveCargo(tool, cargo.Body, x, groundY + 0.25f);
+            MoveCargo(tool, cargo.Body, x, groundY + 0.25f, cargo.OriginalZ);
             if (cargo.Collider != null) cargo.Collider.enabled = cargo.ColliderEnabled;
             if (cargo.PhysicalCollider != null) cargo.PhysicalCollider.enabled = cargo.PhysicalColliderEnabled;
             if (cargo.Body != null) cargo.Body.simulated = cargo.Simulated;
@@ -667,12 +677,14 @@ internal static class ZhugeLiumaRuntime
             _root.transform.SetParent(_layer, false);
             _referenceRenderer = ZhugeVisuals.FindReferenceRenderer(_layer);
             _head = _root.AddComponent<SpriteRenderer>();
-            ZhugeVisuals.ApplyAppearance(_head, _referenceRenderer, 2);
+            ZhugeVisuals.ApplyAppearance(_head, _referenceRenderer, 0);
+            _head.sortingOrder = 0;
         }
         int cycle = _moving ? (int)(_clock * 9f) % 8 : 0;
         int headFrame = _turnRemaining > TurnDuration * 0.45f ? 6 : _turnRemaining > 0f ? 7
             : _moving ? cycle % 4 : _clock < _brakeUntil ? 5 : 4;
-        Pose(_head, headFrame, _x);
+        float layerZ = _layer != null ? _layer.position.z : 0f;
+        Pose(_head, headFrame, _x, ZhugeDepthContract.ResolveLiumaHeadDepth(layerZ));
         int count = WagonCount;
         for (int i = 0; i < Wagons.Length; i++)
         {
@@ -687,30 +699,33 @@ internal static class ZhugeLiumaRuntime
                 var child = new GameObject("Wagon");
                 child.transform.SetParent(_root.transform, false);
                 wagon = Wagons[i] = child.AddComponent<SpriteRenderer>();
-                ZhugeVisuals.ApplyAppearance(wagon, _referenceRenderer, 2);
+                ZhugeVisuals.ApplyAppearance(wagon, _referenceRenderer, 0);
+                wagon.sortingOrder = 0;
             }
             int frame = _stage == Stage.UnloadingMaterials ? _materialUnload.Frame
                 : ZhugeLiumaPolicy.WagonFrame(_job, cycle, _stage != Stage.ToDepot
                     && !(_stage == Stage.Retreating && _resumeStage == Stage.ToDepot) && !_materialUnload.Finished, _moving);
             float x = ZhugeLiumaPolicy.WagonX(_x, _facingRight, i);
-            Pose(wagon, frame, x);
+            float wagonZ = ZhugeDepthContract.ResolveLiumaWagonDepth(layerZ, i);
+            Pose(wagon, frame, x, wagonZ);
             if (_job == ZhugeLiumaJob.Barrels)
             {
                 var cargo = Barrels[i];
                 if (cargo.Barrel != null) MoveCargo(cargo.Barrel, cargo.Body, x, _snap.GroundTopY + 0.45f);
             }
             else if (_tool != null && IsCarriedTool(_tool.Tool))
-                MoveCargo(_tool.Tool, _tool.Body, x, _snap.GroundTopY + 0.35f);
+                MoveCargo(_tool.Tool, _tool.Body, x, _snap.GroundTopY + 0.35f,
+                    ZhugeDepthContract.ResolveLiumaCarriedToolDepth(wagonZ));
         }
     }
 
-    private static void Pose(SpriteRenderer renderer, int frame, float x)
+    private static void Pose(SpriteRenderer renderer, int frame, float x, float z)
     {
         var sprite = ZhugeVisuals.Liuma(frame);
         if (renderer.sprite != sprite) renderer.sprite = sprite;
         ZhugeVisuals.SetEnabled(renderer, sprite != null);
         ZhugeVisuals.SetFlipX(renderer, !_facingRight);
-        ZhugeVisuals.SetPosition(renderer.transform, new Vector3(x, _snap.GroundTopY, _snap.LayerZ));
+        ZhugeVisuals.SetPosition(renderer.transform, new Vector3(x, _snap.GroundTopY, z));
     }
 
     private static bool ReadBodySimulated(Rigidbody2D body)
@@ -732,10 +747,11 @@ internal static class ZhugeLiumaRuntime
         body.simulated = false;
     }
 
-    private static void MoveCargo(Component component, Rigidbody2D body, float x, float y)
+    private static void MoveCargo(Component component, Rigidbody2D body, float x, float y, float? targetZ = null)
     {
         var transform = component.transform;
-        ZhugeVisuals.SetPosition(transform, new Vector3(x, y, transform.position.z));
+        float z = targetZ is float depth && float.IsFinite(depth) ? depth : transform.position.z;
+        ZhugeVisuals.SetPosition(transform, new Vector3(x, y, z));
         if (body != null) body.position = new Vector2(x, y);
     }
 

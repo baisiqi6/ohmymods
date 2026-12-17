@@ -317,6 +317,7 @@ internal static class FarmSpecialistCitizen
             root.transform.SetParent(layer, false);
             visual = root.AddComponent<SpriteRenderer>();
             ZhugeVisuals.ApplyAppearance(visual, reference, orderOffset);
+            if (orderOffset == 0) visual.sortingOrder = 0;
         }
         var citizen = new Citizen
         {

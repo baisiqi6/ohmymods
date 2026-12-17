@@ -781,7 +781,7 @@ internal static class ZhugeRuntime
                     else
                     {
                         accepted = ZhugeMuNiuRuntime.TrySpawnToolAtPavilion(_layer, site.Root, _pavilionX.Value,
-                            snap.GroundTopY, _pavilion != null ? _pavilion.transform.position.z : snap.LayerZ);
+                            snap.GroundTopY, _layer.position.z);
                         if (accepted) UpdateWorkshopPayment();
                     }
                 }
