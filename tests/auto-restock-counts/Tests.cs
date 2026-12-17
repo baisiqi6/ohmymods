@@ -88,7 +88,7 @@ internal sealed class Env
     public PayableShop MakeShop(string tag, int itemCount, string goTag = null, Side side = Side.None)
     {
         GameObject go = Fabric.NewGo(Next(), LayerGo.scene.handle, Layer);
-        go.tag = goTag;
+        go.tag = goTag ?? (tag switch { "Bow" => "ShopBow", "Hammer" => "ShopHammer", _ => null });
         var shop = new PayableSidedShop { Pointer = Next(), side = side, itemPrefab = new Droppable { tag = tag, Pointer = Next() }, itemCountOverride = itemCount };
         go.Add(shop);
         GameObject prefab = Fabric.NewGo(Next(), 0, null);
@@ -612,6 +612,107 @@ internal static class Tests
         Test.Eq(AutoRestockCounts.Shops.Count, 4, "unknown tag ignored");
     }
 
+    internal static void NonVendingShopTypesIgnoreLeftoverBow()
+    {
+        var e = new Env();
+        var shops = new (PayableShop Shop, string Tag)[]
+        {
+            (new ChangeItemOfPowerShop(), "ShopChangeItem"),
+            (new ChangeItemOfPowerShop(), "ChangeItemShop"),
+            (new ChangeItemOfPowerShop(), "ShopBow"),
+            (new ChangeRulerShop(), "ShopChangeRuler"),
+            (new ChangeRulerShop(), "ShopBow"),
+        };
+        var placed = new PayableShop[shops.Length];
+        for (int i = 0; i < shops.Length; i++)
+        {
+            var (shop, tag) = shops[i];
+            var go = Fabric.NewGo(Env.Next(), e.LayerGo.scene.handle, e.Layer);
+            go.tag = tag;
+            shop.Pointer = Env.Next();
+            shop.itemPrefab = e.MakeItem("Bow");
+            shop.itemCountOverride = 5;
+            go.Add(shop);
+            placed[i] = shop;
+            Test.Eq(AutoRestockCounts.ClassifyShop(shop), -1, $"excludes {shop.GetType().Name} tagged {tag}");
+        }
+
+        e.SetPlaced(placed);
+        Test.Assert(e.R(), "registry is ready");
+        Test.Eq(AutoRestockCounts.Shops.Count, 0, "non-vending types never enter the shop registry");
+        Test.Eq(Stock(A), 0, "leftover bows never count as archer stock");
+    }
+
+    internal static void ShrineTagsExcludeShopsBeforeToolClassification()
+    {
+        var e = new Env();
+        var itemPrefabShrine = e.MakeShop("Katana", 4, "ShopChangeItem");
+        var itemShrine = e.MakeShop("Katana", 4, "ChangeItemShop");
+        var rulerShrine = e.MakeShop("BerserkerTool", 5, "ShopChangeRuler");
+        e.SetPlaced(itemPrefabShrine, itemShrine, rulerShrine);
+
+        Test.Eq(AutoRestockCounts.ClassifyShop(itemPrefabShrine), -1, "excludes the prefab item shrine tag on a generic shop");
+        Test.Eq(AutoRestockCounts.ClassifyShop(itemShrine), -1, "excludes the item shrine tag on a generic shop");
+        Test.Eq(AutoRestockCounts.ClassifyShop(rulerShrine), -1, "excludes the ruler shrine tag on a generic shop");
+        Test.Assert(e.R(), "registry is ready");
+        Test.Eq(AutoRestockCounts.Shops.Count, 0, "shrine tags keep generic shops out of the registry");
+    }
+
+    internal static void BowAndHammerRequireMatchingShopTags()
+    {
+        var e = new Env();
+        var bowImpostor = e.MakeShop("Bow", 6, "ShopScythe");
+        var hammerImpostor = e.MakeShop("Hammer", 7, "ShopForge");
+        var bowShop = e.MakeShop("Bow", 2, "ShopBow");
+        var hammerShop = e.MakeShop("Hammer", 3, "ShopHammer");
+        e.SetPlaced(bowImpostor, hammerImpostor, bowShop, hammerShop);
+
+        Test.Eq(AutoRestockCounts.ClassifyShop(bowImpostor), -1, "mismatched bow does not fall through to scythe");
+        Test.Eq(AutoRestockCounts.ClassifyShop(hammerImpostor), -1, "mismatched hammer does not fall through to forge");
+        Test.Eq(AutoRestockCounts.ClassifyShop(bowShop), A, "native bow shop classifies as archer");
+        Test.Eq(AutoRestockCounts.ClassifyShop(hammerShop), W, "native hammer shop classifies as worker");
+        Test.Assert(e.R(), "registry is ready");
+        Test.Eq(AutoRestockCounts.Shops.Count, 2, "only the native bow and hammer shops enter the registry");
+        Test.Eq(Stock(A), 2, "native bow stock only");
+        Test.Eq(Stock(W), 3, "native hammer stock only");
+    }
+
+    internal static void MissingShrineTagsAreCached()
+    {
+        var prefabItemFlag = typeof(AutoRestockCounts).GetField("_shopChangeItemTagUnsupported", Refl.All);
+        var itemFlag = typeof(AutoRestockCounts).GetField("_changeItemShopTagUnsupported", Refl.All);
+        var rulerFlag = typeof(AutoRestockCounts).GetField("_shopChangeRulerTagUnsupported", Refl.All);
+        try
+        {
+            var e = new Env();
+            var bowShopWithoutPrefabItemTag = e.MakeShop("Bow", 1);
+            var bowShopWithoutItemTag = e.MakeShop("Bow", 2);
+            var bowShopWithoutRulerTag = e.MakeShop("Bow", 3);
+            bowShopWithoutPrefabItemTag.gameObject.undefinedTag = "ShopChangeItem";
+            bowShopWithoutItemTag.gameObject.undefinedTag = "ChangeItemShop";
+            bowShopWithoutRulerTag.gameObject.undefinedTag = "ShopChangeRuler";
+            e.SetPlaced(bowShopWithoutPrefabItemTag, bowShopWithoutItemTag, bowShopWithoutRulerTag);
+
+            Test.Assert(e.R(), "missing shrine tags do not invalidate the registry");
+            Test.Eq(AutoRestockCounts.ClassifyShop(bowShopWithoutPrefabItemTag), A, "bow shop classifies without the prefab item shrine tag");
+            Test.Eq(AutoRestockCounts.ClassifyShop(bowShopWithoutItemTag), A, "bow shop classifies without the item shrine tag");
+            Test.Eq(AutoRestockCounts.ClassifyShop(bowShopWithoutRulerTag), A, "bow shop classifies without the ruler shrine tag");
+            Test.Eq(Stock(A), 6, "all bow shops contribute their stock");
+
+            AutoRestockCounts.Reset();
+            Test.Assert(e.R(), "registry can rebuild after reset");
+            Test.Eq(bowShopWithoutPrefabItemTag.gameObject.UndefinedTagReads, 1, "missing prefab item shrine tag is probed once");
+            Test.Eq(bowShopWithoutItemTag.gameObject.UndefinedTagReads, 1, "missing item shrine tag is probed once");
+            Test.Eq(bowShopWithoutRulerTag.gameObject.UndefinedTagReads, 1, "missing ruler shrine tag is probed once");
+        }
+        finally
+        {
+            prefabItemFlag?.SetValue(null, false);
+            itemFlag?.SetValue(null, false);
+            rulerFlag?.SetValue(null, false);
+        }
+    }
+
     internal static void t32_getitemcount_truth_items_only_for_subs()
     {
         var e = new Env();
@@ -1001,6 +1102,10 @@ internal static class Program
             ("t29_pooled_reuse_death_counts_once", Tests.t29_pooled_reuse_death_counts_once),
             ("t30_shop_dedupe_by_go_ptr", Tests.t30_shop_dedupe_by_go_ptr),
             ("t31_shop_role_by_tag", Tests.t31_shop_role_by_tag),
+            ("non_vending_shop_types_ignore_leftover_bow", Tests.NonVendingShopTypesIgnoreLeftoverBow),
+            ("shrine_tags_exclude_shops_before_tool_classification", Tests.ShrineTagsExcludeShopsBeforeToolClassification),
+            ("bow_and_hammer_require_matching_shop_tags", Tests.BowAndHammerRequireMatchingShopTags),
+            ("missing_shrine_tags_are_cached", Tests.MissingShrineTagsAreCached),
             ("t32_getitemcount_truth_items_only_for_subs", Tests.t32_getitemcount_truth_items_only_for_subs),
             ("t33_tool_event_dirties_only_that_shop", Tests.t33_tool_event_dirties_only_that_shop),
             ("t34_duplicate_tool_events_single_recompute", Tests.t34_duplicate_tool_events_single_recompute),
