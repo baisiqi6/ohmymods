@@ -301,6 +301,7 @@ internal static class HeavyShieldIdentity
         s.Unknown = true;
         s.StageFault = true;
         s.CaptureFaultRecoverable = false;
+        HeavyShieldPersistence.NoteDiag("id-hold-unknown:" + (reason ?? ""), $"identity hold-unknown reason={reason} land={s.Land} kind={lease.Kind}");
         if (lease.Kind == HeavyShieldPurchaseKind.Mold) s.Quota.HoldUnknownMold(lease.Receipt);
         else if (lease.Kind is HeavyShieldPurchaseKind.ExtraLeft or HeavyShieldPurchaseKind.ExtraRight)
             s.Quota.HoldUnknownUpgrade(lease.Receipt);
@@ -509,6 +510,7 @@ internal static class HeavyShieldIdentity
         claim.InitialActivationPending = false;
         s.Unknown = true;
         s.StageFault = true;
+        HeavyShieldPersistence.NoteDiag("id-promote-attach-fail:" + s.Land, $"identity promote-attach-fail land={s.Land} claims={s.Claims.Count}");
         return false; // paid seat stays occupied; no new shield or refund
     }
 
@@ -539,6 +541,7 @@ internal static class HeavyShieldIdentity
         else return;
         _current.Unknown = true;
         _current.StageFault = true;
+        HeavyShieldPersistence.NoteDiag($"id-pool-despawn:{claim.Phase}:{_current.Land}", $"identity pool-despawn phase={claim.Phase} land={_current.Land}");
         // Neither shop nor side seat is released by pool/disable notification.
     }
 
@@ -566,6 +569,7 @@ internal static class HeavyShieldIdentity
                 claim.Phase = HeavyShieldSavedClaimPhase.PaidToolUnresolved;
                 s.Unknown = true;
                 s.StageFault = true;
+                HeavyShieldPersistence.NoteDiag("id-restore-paid-register:" + s.Land, $"identity restore-paid-register-fail land={s.Land}");
                 return false;
             }
             // Existing B contract: observe only the exact successfully rebound
@@ -573,7 +577,7 @@ internal static class HeavyShieldIdentity
             if (claim.Phase == HeavyShieldSavedClaimPhase.PaidTool
                 && ModConfig.Enabled.Value && ModConfig.HeavyShieldEnabled.Value
                 && !CustomShopStocks.Shield.Capture(bow, Managers.Inst?.world?.gameLayer))
-            { s.Unknown = s.StageFault = true; return false; }
+            { s.Unknown = s.StageFault = true; HeavyShieldPersistence.NoteDiag("id-restore-paid-capture:" + s.Land, $"identity restore-paid-capture-fail land={s.Land}"); return false; }
             if (claim.Phase == HeavyShieldSavedClaimPhase.PaidTool)
                 try { HeavyShieldShopShell.ObservePaidBow(bow); } catch { }
         }
@@ -637,6 +641,7 @@ internal static class HeavyShieldIdentity
             || stored != lease) return HeavyShieldCommitResult.Rejected;
         s.Unknown = s.StageFault = true;
         s.CaptureFaultRecoverable = false;
+        HeavyShieldPersistence.NoteDiag("id-reject-pending:" + s.Land, $"identity reject-pending land={s.Land} kind={lease.Kind}");
         if (lease.Kind == HeavyShieldPurchaseKind.Mold) s.Quota.HoldUnknownMold(lease.Receipt);
         else if (lease.Kind is HeavyShieldPurchaseKind.ExtraLeft or HeavyShieldPurchaseKind.ExtraRight)
             s.Quota.HoldUnknownUpgrade(lease.Receipt);

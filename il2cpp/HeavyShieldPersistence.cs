@@ -142,6 +142,17 @@ internal static class HeavyShieldPersistence
     internal static bool ShieldLoadInProgress => CreateMask.Active;
     internal static bool SerializationInProgress
         => _save != null || _load != null || _create != null || _prepare != null;
+#if BIE && !ANDROID && !KEM_HEAVY_SHIELD_SNAPSHOT_PURE_TESTS
+    private static readonly HashSet<string> DiagOnce = new(StringComparer.Ordinal);
+    internal static void NoteDiag(string key, string detail)
+    {
+        if (DiagOnce.Count >= 32 || !DiagOnce.Add(key)) return;
+        try { KingdomEnhancedPlugin.Instance?.LogSource?.LogWarning("[HeavyShieldPersist] " + detail); }
+        catch { }
+    }
+#else
+    internal static void NoteDiag(string key, string detail) { }
+#endif
 
 #if BIE && (IL2CPP || MONO) && !ANDROID
     private static FrameWorldContext.SaveStamp _bindingStamp;
@@ -207,7 +218,7 @@ internal static class HeavyShieldPersistence
 #endif
             }
             // Key ownership and activation retries are live work, including on a binding hit.
-            if (session.KeyReady && !IsNativeKeyCurrent(session)) Freeze(session);
+            if (session.KeyReady && !IsNativeKeyCurrent(session)) Freeze(session, reason: "tick-key-drift");
             if (_load == null && session.Claims.Count != 0) ActivateBoundSoldiers(session);
             HeavyShieldIdentity.PrimeNativeKeyBeforePayment();
         }
@@ -266,9 +277,9 @@ internal static class HeavyShieldPersistence
             if (owner == null || owner.Closed || exactPrefs == null || owner.Prefs != exactPrefs.Pointer
                 || GlobalSaveData._loaded == null || GlobalSaveData._loaded.Pointer != owner.Global) return;
             SyncCampaigns(GlobalSaveData._loaded);
-            if (!RewriteStaged(owner, out _, out _)) FreezeAll(owner);
+            if (!RewriteStaged(owner, out string rewriteReason, out _)) FreezeAll(owner, "prepare-compat:" + rewriteReason);
         }
-        catch { if (_global != null) FreezeAll(_global); }
+        catch (Exception ex) { if (_global != null) FreezeAll(_global, "prepare-compat-ex:" + ex.GetType().Name); }
     }
 
     internal static PrepareCapture BeginNativePrefsPrepare(PrefsSaveData exactPrefs)
@@ -286,12 +297,12 @@ internal static class HeavyShieldPersistence
                 || GlobalSaveData._loaded == null || GlobalSaveData._loaded.Pointer != owner.Global) return scope;
             SyncCampaigns(GlobalSaveData._loaded);
             scope.Global = owner.Global; scope.Prefs = owner.Prefs; scope.OwnerGeneration = owner.Generation;
-            if (!RewriteStaged(owner, out _, out var draft)) { FreezeAll(owner); return scope; }
+            if (!RewriteStaged(owner, out string rewriteReason, out var draft)) { FreezeAll(owner, "prepare-begin:" + rewriteReason); return scope; }
             scope.Document = draft; scope.Raw = owner.ExpectedRaw; scope.Written = draft != null;
             foreach (var version in owner.StagedVersions)
                 if (FindCampaign(draft, version.Key.Guid) != null) scope.Versions[version.Key] = version.Value;
         }
-        catch { if (_global != null) FreezeAll(_global); }
+        catch (Exception ex) { if (_global != null) FreezeAll(_global, "prepare-begin-ex:" + ex.GetType().Name); }
         return scope;
     }
 
@@ -318,20 +329,20 @@ internal static class HeavyShieldPersistence
                 || loaded.prefs.contents == null || !loaded.prefs.contents.ContainsKey(HeavyShieldSaveSchema.Key)
                 || loaded.prefs.contents[HeavyShieldSaveSchema.Key] != scope.Raw
                 || !NativeCopyContainsExactKey(loaded.prefs, scope.Raw))
-            { if (owner != null && owner.Generation == scope.OwnerGeneration) FreezeAll(owner); return; }
+            { if (owner != null && owner.Generation == scope.OwnerGeneration) FreezeAll(owner, $"prepare-end:ok={normalReturn},top={top},wr={scope.Written}"); return; }
             SyncCampaigns(loaded);
             foreach (var saved in scope.Document.Campaigns)
             {
                 bool survived = false;
                 foreach (var session in owner.Sessions.Values)
                     if (session.Guid == saved.Guid && session.Slot == saved.Slot) { survived = true; break; }
-                if (!survived) { FreezeAll(owner); return; }
+                if (!survived) { FreezeAll(owner, "prepare-end:campaign-missing"); return; }
             }
             owner.Prepared = scope.Document;
             owner.PreparedVersions.Clear();
             foreach (var version in scope.Versions) owner.PreparedVersions[version.Key] = version.Value;
         }
-        catch { if (owner != null && owner.Generation == scope.OwnerGeneration) FreezeAll(owner); }
+        catch (Exception ex) { if (owner != null && owner.Generation == scope.OwnerGeneration) FreezeAll(owner, "prepare-end-ex:" + ex.GetType().Name); }
     }
 
     internal static SaveCapture BeginNativeIslandSave(int campaignSlot, int land, int challenge)
@@ -449,24 +460,25 @@ internal static class HeavyShieldPersistence
             if (s.Unknown && !s.CaptureFaultRecoverable) return;
             bool exactIsland = scope.IslandObject != null
                 && scope.IslandObject.Pointer == scope.Island;
+            bool sameScene = SameScene(scope);
             if (!HeavyShieldSaveCaptureGate.CanStage(normalReturn, scope.SceneExact,
-                    scope.MarkerSeen, scope.Conflict, SameScene(scope), exactIsland)
+                    scope.MarkerSeen, scope.Conflict, sameScene, exactIsland)
                 || _global == null || _global.Closed
                 || !ReferenceEquals(HeavyShieldIdentity.Current, s))
-            { Freeze(s, recoverableCapture: true); return; }
+            { Freeze(s, recoverableCapture: true, $"save-gate:ok={normalReturn},scene={scope.SceneExact},mk={scope.MarkerSeen},conf={scope.Conflict},same={sameScene},isl={exactIsland}"); return; }
             var island = scope.IslandObject;
             // Re-check the same land/slot proof at finalization. A field drift
             // after the marker cannot stage a snapshot under another land.
             if (island == null || island.Pointer != scope.Island
                 || scope.Land != s.Land || !MatchesSaveIslandLand(scope, island)
-                || island.objects == null) { Freeze(s, recoverableCapture: true); return; }
+                || island.objects == null) { Freeze(s, recoverableCapture: true, "save-island-mismatch"); return; }
             var currentlySaving = IslandSaveData.CurrentlySavingIsland;
             if (currentlySaving != null && currentlySaving.Pointer != scope.Island)
-            { Freeze(s, recoverableCapture: true); return; }
+            { Freeze(s, recoverableCapture: true, "save-currently-saving"); return; }
             foreach (var claim in s.Claims.Values)
             {
                 if (!scope.Ids.TryGetValue(claim.Receipt, out string id))
-                { Freeze(s, recoverableCapture: true); return; } // missing paid row: preserve old record and quota
+                { Freeze(s, recoverableCapture: true, $"save-missing-claim-id:phase={claim.Phase},ids={scope.Ids.Count}/{s.Claims.Count}"); return; } // missing paid row: preserve old record and quota
                 int count = 0;
                 foreach (var row in island.objects)
 #if MONO
@@ -474,18 +486,18 @@ internal static class HeavyShieldPersistence
 #else
                     if (row != null && row.uniqueID == id) count++;
 #endif
-                if (count != 1) { Freeze(s, recoverableCapture: true); return; }
+                if (count != 1) { Freeze(s, recoverableCapture: true, $"save-claim-row-count:{count}"); return; }
             }
             string raw = IslandSaveJsonScope.GetOrSerialize(island.Pointer, () => JsonUtility.ToJson(island, false));
             string hash = HeavyShieldSnapshotFingerprint.Hash(s.Guid, s.Challenge, s.Land, raw);
             if (hash == null || !StageExactIsland(_global, s, scope, hash))
-            { Freeze(s, recoverableCapture: true); return; }
+            { Freeze(s, recoverableCapture: true, "save-stage-failed"); return; }
             s.Phase = HeavyShieldIdentityPhase.Staged;
             s.StageFault = false;
             if (s.CaptureFaultRecoverable) s.Unknown = false;
             s.CaptureFaultRecoverable = false;
         }
-        catch { Freeze(s, recoverableCapture: true); }
+        catch (Exception ex) { Freeze(s, recoverableCapture: true, "save-ex:" + ex.GetType().Name); }
     }
 
     internal static LoadCapture BeginNativeIslandLoad(IslandSaveData exactIsland)
@@ -507,7 +519,7 @@ internal static class HeavyShieldPersistence
             if (HasLivePaidEvidence(s))
                 owner.PaidEvidence.Add(s.Guid);
             if (s.Pending.Count != 0)
-            { scope.Session = s; scope.Conflict = true; Freeze(s); return scope; }
+            { scope.Session = s; scope.Conflict = true; Freeze(s, reason: "load-pending-nonzero"); return scope; }
             bool hasRecord = FindIsland(FindCampaign(owner.Staged, s.Guid), s.Challenge, exactIsland.land) != null;
             if (s.Land >= 0 && (s.Land != exactIsland.land || hasRecord || s.Claims.Count == 0))
                 s = ReplaceIslandSession(owner, s, exactIsland.land);
@@ -684,6 +696,8 @@ internal static class HeavyShieldPersistence
             || !allProven || !quotaRestored)
         {
             s.Unknown = true;
+            NoteDiag($"load-unknown:{s.Land}",
+                $"load-unknown land={s.Land} ok={success} exact={scope.Exact} fresh={scope.Fresh} conflict={scope.Conflict} req={required} enrolled={enrolled} keepBlocked={keepBlocked} restored={scope.Restored.Count}/{scope.Saved?.Claims.Count ?? 0} quota={quotaRestored}");
             if (!CustomShopStocks.Shield.ReleaseAll())
                 throw new InvalidOperationException("rejected shield stock release failed");
             // An active-but-undischarged first-connect responsibility keeps the
@@ -949,9 +963,9 @@ internal static class HeavyShieldPersistence
             string old = found ? contents[HeavyShieldSaveSchema.Key] : null;
             if (found && old == null) return false;
             if (owner.ExpectedRaw != null && (!found || old != owner.ExpectedRaw))
-            { Freeze(s); return false; }
+            { Freeze(s, reason: "preflight-key-drift"); return false; }
             // A key inserted after a confirmed-missing load is not a parsed saved source.
-            if (found && owner.ExpectedRaw == null) { Freeze(s); return false; }
+            if (found && owner.ExpectedRaw == null) { Freeze(s, reason: "preflight-unexpected-key"); return false; }
             if (owner.KeyRead == HeavyShieldNativeKeyRead.Present && old != owner.OriginalRaw
                 && !owner.KeyPreflighted) return false;
             string json;
@@ -970,14 +984,14 @@ internal static class HeavyShieldPersistence
                 || contents[HeavyShieldSaveSchema.Key] != json)
             {
                 if (found) TryRestoreOld(prefs, old);
-                Freeze(s); return false;
+                Freeze(s, reason: "preflight-readback-failed"); return false;
             }
             owner.KeyPreflighted = true;
             owner.ExpectedRaw = json;
             s.KeyReady = true;
             return true;
         }
-        catch { Freeze(s); return false; }
+        catch (Exception ex) { Freeze(s, reason: "preflight-ex:" + ex.GetType().Name); return false; }
     }
 
     private static void BindGlobal(GlobalSaveData loaded)
@@ -1192,18 +1206,18 @@ internal static class HeavyShieldPersistence
             try
             {
                 var root = claim.RootObject;
-                if (root == null || !root.activeInHierarchy) { Freeze(s); return; }
+                if (root == null || !root.activeInHierarchy) { Freeze(s, reason: "activate-root-inactive"); return; }
                 var archer = root.GetComponent<Archer>();
                 if (archer == null || !HeavyShieldIdentity.ValidateCareer(claim.Handle))
-                { Freeze(s); return; }
+                { Freeze(s, reason: "activate-invalid-career"); return; }
                 var result = HeavyShieldRuntime.TryAttachCarrier(archer, claim.Handle, claim.Combat);
                 if (result == HeavyShieldRuntime.AttachResult.Deferred)
                 { claim.NextActivationAt = HeavyShieldRuntime.Clock + 0.2f; continue; }
                 claim.InitialActivationPending = false;
                 claim.NextActivationAt = 0f;
-                if (result != HeavyShieldRuntime.AttachResult.Attached) { Freeze(s); return; }
+                if (result != HeavyShieldRuntime.AttachResult.Attached) { Freeze(s, reason: "activate-attach-failed"); return; }
             }
-            catch { Freeze(s); return; }
+            catch (Exception ex) { Freeze(s, reason: "activate-ex:" + ex.GetType().Name); return; }
         }
     }
 
@@ -1324,6 +1338,12 @@ internal static class HeavyShieldPersistence
                 string projected = HeavyShieldSnapshotFingerprint.HashProjectedLandZero(
                     s.Guid, s.Challenge, s.Land, raw);
                 exact = projected != null && island.SnapshotHash == projected;
+            }
+            if (!exact)
+            {
+                string st = island.SnapshotHash?.Length >= 8 ? island.SnapshotHash.Substring(0, 8) : (island.SnapshotHash ?? "null");
+                string ca = canonicalHash?.Length >= 8 ? canonicalHash.Substring(0, 8) : (canonicalHash ?? "null");
+                NoteDiag($"resolve-mismatch:{s.Land}", $"resolve-mismatch land={s.Land} hk={island.HashKind} stored={st} calc={ca} claims={island.Claims.Count}");
             }
             return exact ? HeavyShieldSnapshotResolution.Exact : HeavyShieldSnapshotResolution.Unknown;
         }
@@ -1744,17 +1764,20 @@ internal static class HeavyShieldPersistence
         catch { return 0; }
     }
 
-    private static void Freeze(HeavyShieldIdentity.Session s, bool recoverableCapture = false)
+    private static void Freeze(HeavyShieldIdentity.Session s, bool recoverableCapture = false, string reason = null)
     {
         if (s == null) return;
+        bool prevUnknown = s.Unknown;
         s.CaptureFaultRecoverable = recoverableCapture
-            && (!s.Unknown || s.CaptureFaultRecoverable);
+            && (!prevUnknown || s.CaptureFaultRecoverable);
         s.StageFault = true;
         s.Unknown = true;
-
+        if (reason != null)
+            NoteDiag("freeze:" + reason + ":" + s.Land,
+                $"freeze reason={reason} land={s.Land} rec={recoverableCapture} prevUnknown={prevUnknown} claims={s.Claims.Count}");
     }
 
-    private static void FreezeAll(GlobalBinding owner)
-    { foreach (var s in owner.Sessions.Values) Freeze(s); }
+    private static void FreezeAll(GlobalBinding owner, string reason = null)
+    { foreach (var s in owner.Sessions.Values) Freeze(s, reason: reason); }
 
 }
