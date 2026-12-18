@@ -55,6 +55,7 @@ internal struct WorldConfigSnapshot
     public float EnemyTimelineSpeed { get; set; }
     public float StaffCooldownMultiplier { get; set; }
     public float FlailOfAnubisCooldownMultiplier { get; set; }
+    public bool CrossWorldArtefactsEnabled { get; set; }
     public float OtherArtefactCooldownMultiplier { get; set; }
     public int FlailOfAnubisWarriorCount { get; set; }
     public int FlailOfAnubisGreeceSquadCount { get; set; }
@@ -127,6 +128,7 @@ internal static class WorldConfigPresets
             EnemyTimelineSpeed = 1f,
             StaffCooldownMultiplier = 1f,
             FlailOfAnubisCooldownMultiplier = 1f,
+            CrossWorldArtefactsEnabled = true,
             OtherArtefactCooldownMultiplier = 1f,
             FlailOfAnubisWarriorCount = 4,
             FlailOfAnubisGreeceSquadCount = 2,
@@ -875,6 +877,7 @@ internal static partial class WorldConfigProfiles
         EnemyTimelineSpeed = ModConfig.EnemyTimelineSpeed.Value,
         StaffCooldownMultiplier = ModConfig.StaffCooldownMultiplier.Value,
         FlailOfAnubisCooldownMultiplier = ModConfig.FlailOfAnubisCooldownMultiplier.Value,
+        CrossWorldArtefactsEnabled = ModConfig.CrossWorldArtefactsEnabled.Value,
         OtherArtefactCooldownMultiplier = ModConfig.OtherArtefactCooldownMultiplier.Value,
         FlailOfAnubisWarriorCount = ModConfig.FlailOfAnubisWarriorCount.Value,
         FlailOfAnubisGreeceSquadCount = ModConfig.FlailOfAnubisGreeceSquadCount.Value,
@@ -972,6 +975,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.EnemyTimelineSpeed.Value = profile.EnemyTimelineSpeed;
             ModConfig.StaffCooldownMultiplier.Value = profile.StaffCooldownMultiplier;
             ModConfig.FlailOfAnubisCooldownMultiplier.Value = profile.FlailOfAnubisCooldownMultiplier;
+            ModConfig.CrossWorldArtefactsEnabled.Value = profile.CrossWorldArtefactsEnabled;
             ModConfig.OtherArtefactCooldownMultiplier.Value = profile.OtherArtefactCooldownMultiplier;
             ModConfig.FlailOfAnubisWarriorCount.Value = profile.FlailOfAnubisWarriorCount;
             ModConfig.FlailOfAnubisGreeceSquadCount.Value = profile.FlailOfAnubisGreeceSquadCount;

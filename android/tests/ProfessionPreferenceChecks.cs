@@ -151,15 +151,19 @@ internal static class ProfessionPreferenceChecks
             .Where(field => field.FieldType.IsGenericType
                 && field.FieldType.GetGenericTypeDefinition() == typeof(MelonPreferences_Entry<>))
             .ToDictionary(field => field.Name);
-        Checks.Check(fields.Count == 93, "ninety-three real loader entries, no persisted session Enabled");
-        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 93
-            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 93,
+        Checks.Check(fields.Count == 94, "ninety-four real loader entries, no persisted session Enabled");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 94
+            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 94,
             "Initialize creates each real entry exactly once in the existing category");
         Checks.Check(!fields.ContainsKey("InfiniteMoney")
             && !MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/InfiniteMoney ", StringComparison.Ordinal)),
             "ModConfig ignores the retired InfiniteMoney preference");
         Checks.Check(!MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/Enabled ", StringComparison.Ordinal)),
             "session master has no persisted preference");
+        Checks.Check(fields.TryGetValue("CrossWorldArtefactsEnabled", out var crossWorldArtefacts)
+            && crossWorldArtefacts.FieldType == typeof(MelonPreferences_Entry<bool>)
+            && MelonPreferencesStub.CreatedEntries.Contains(Category + "/CrossWorldArtefactsEnabled default=True")
+            && Config.CrossWorldArtefactsEnabled.Value, "cross-world artefacts default on for new and existing configs");
         Checks.Check(fields.TryGetValue("IslandMapEnabled", out var islandMap)
             && islandMap.FieldType == typeof(MelonPreferences_Entry<bool>)
             && MelonPreferencesStub.CreatedEntries.Contains(Category + "/IslandMapEnabled default=True")
@@ -261,11 +265,22 @@ internal static class ProfessionPreferenceChecks
         Config.SetHermesHeadwearCallback(() => extraCallbacks++);
         Config.Initialize();
         Config.SetHermesHeadwearCallback(null);
-        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 93
+        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 94
             && MelonPreferencesStub.SaveCalls == saves && MelonLogger.MessageCalls == messages,
             "repeat Initialize neither recreates entries, saves, logs, nor invokes callbacks");
         foreach (var entry in fields)
             Checks.Check(Equals(before[entry.Key], Value(entry.Value)), "repeat Initialize preserves loaded entry " + entry.Key);
+    }
+
+    internal static void RunCrossWorldArtefactActions()
+    {
+        int savesBeforeArtefactToggle = MelonPreferencesStub.SaveCalls;
+        Config.ToggleCrossWorldArtefacts();
+        Checks.Check(!Config.CrossWorldArtefactsEnabled.Value && MelonPreferencesStub.SaveCalls == savesBeforeArtefactToggle + 1,
+            "cross-world artefacts can be disabled and saved once");
+        Config.ToggleCrossWorldArtefacts();
+        Checks.Check(Config.CrossWorldArtefactsEnabled.Value && MelonPreferencesStub.SaveCalls == savesBeforeArtefactToggle + 2,
+            "cross-world artefacts can be re-enabled and saved once");
     }
 
     internal static void RunCrossWorldMountActions()

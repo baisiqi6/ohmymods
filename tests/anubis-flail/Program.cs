@@ -31,6 +31,13 @@ static void Descriptor()
     Equal(false, AnubisFlailPolicy.IsFlailOfAnubisDescriptor(2, anubis, egypt));
     Equal(false, AnubisFlailPolicy.IsFlailOfAnubisDescriptor(2, "Warrior_Ghost_Leader_norselands", 3));
     Equal(false, AnubisFlailPolicy.IsFlailOfAnubisDescriptor(11, anubis, 5));
+    foreach (int biome in new[] { 3, 5, egypt })
+    {
+        Equal(true, AnubisFlailPolicy.IsFlailOfAnubisDescriptor(11, anubis, biome, allowForeign: true));
+        Equal(false, AnubisFlailPolicy.IsFlailOfAnubisDescriptor(2, anubis, biome, allowForeign: true));
+    }
+    foreach (int biome in new[] { -1, 0, 1, 2, 4, 7 })
+        Equal(false, AnubisFlailPolicy.IsFlailOfAnubisDescriptor(11, anubis, biome, allowForeign: true));
     foreach (string name in new[] { null, "", "Warrior_Ghost_Leader_Greece", "anubis_Warrior_egypt", "Clone_" + anubis })
         Equal(false, AnubisFlailPolicy.IsFlailOfAnubisDescriptor(11, name, egypt));
 }

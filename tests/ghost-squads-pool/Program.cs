@@ -7,6 +7,7 @@ const int NorseArcherId = 30131;
 const int GreeceLeaderId = 30132;
 const int GreeceArcherId = 30133;
 const int GhostArrowId = 30134;
+const int CerberusAnubisId = 30396;
 
 (string Name, Action Test)[] tests =
 {
@@ -253,14 +254,15 @@ void CerberusAnubisSourcePaths()
     {
         var (manager, _, _) = SetUp(BiomeHolder.GreeceBiomeIndex, ensurePools: false);
         var source = RegisterAnubis(path);
-        // Host with local slider = 0 must still register 30132/FX deterministically for co-op parity.
+        // Host with local slider = 0 must still register 30396/FX deterministically for co-op parity,
+        // without colliding with GreeceLeaderId (30132).
         SetCounts(0, 2, 2);
         PatchDivine_GhostSquads.EnsurePools();
 
-        var clone = manager.cachedSyncIdPoolPairs[30132].prefab;
+        var clone = manager.cachedSyncIdPoolPairs[CerberusAnubisId].prefab;
         Require(clone != source.gameObject && clone.name == PatchDivine_GhostSquads.CerberusAnubisPrefabName
             && !clone.activeSelf && clone.Persistent && clone.transform.Parent == null, $"incorrect template for {path}");
-        RequireRegistered(manager, clone, 30132);
+        RequireRegistered(manager, clone, CerberusAnubisId);
         RequireRegistered(manager, source._spawnEffectPrefab, 30141);
         RequireRegistered(manager, source._deSpawnEffectPrefab, 30142);
         Require(PatchDivine_GhostSquads.CerberusAnubisPoolsReady(manager) && Errors().Count == 0,
@@ -286,13 +288,13 @@ void CerberusSharesKnightEffects()
     Require(PatchDivine_GhostSquads.CerberusAnubisPoolsReady(manager) && Errors().Count == 0, "shared FX rejected");
 
     // Unloading knight-owned 30141/30142 FX recovers cleanly under the same canonical IDs.
-    var clone = manager.cachedSyncIdPoolPairs[30132].prefab;
+    var clone = manager.cachedSyncIdPoolPairs[CerberusAnubisId].prefab;
     Resources.UnloadUnusedAssets();
     var replacement = RegisterAnubis();
     PatchDivine_GhostSquads.EnsurePools();
     Object.EndFrame();
     Require(spawn == null && despawn == null, "orphaned knight-owned FX pools were not retired");
-    RequireRegistered(manager, clone, 30132);
+    RequireRegistered(manager, clone, CerberusAnubisId);
     RequireRegistered(manager, replacement._spawnEffectPrefab, 30141);
     RequireRegistered(manager, replacement._deSpawnEffectPrefab, 30142);
     Require(PatchDivine_GhostSquads.CerberusAnubisPoolsReady(manager) && Errors().Count == 0,
@@ -314,7 +316,7 @@ void CerberusRepairsUnloadedEffects()
     var source = RegisterAnubis("scan");
     SetCounts(4, 2, 2);
     PatchDivine_GhostSquads.EnsurePools();
-    var clone = manager.cachedSyncIdPoolPairs[30132].prefab;
+    var clone = manager.cachedSyncIdPoolPairs[CerberusAnubisId].prefab;
     var ghost = clone.GetComponent<WarriorGhostLeader>();
     Pool oldSpawnPool = manager.cachedSyncIdPoolPairs[30141];
     Pool oldDespawnPool = manager.cachedSyncIdPoolPairs[30142];
@@ -328,7 +330,7 @@ void CerberusRepairsUnloadedEffects()
     PatchDivine_GhostSquads.EnsurePools();
     Object.EndFrame();
     Require(oldSpawnPool == null && oldDespawnPool == null, "orphaned FX pools were never retired");
-    RequireRegistered(manager, clone, 30132);
+    RequireRegistered(manager, clone, CerberusAnubisId);
     Require(ghost._spawnEffectPrefab == replacement._spawnEffectPrefab
         && ghost._deSpawnEffectPrefab == replacement._deSpawnEffectPrefab, "new FX were not restored on the existing clone");
     RequireRegistered(manager, ghost._spawnEffectPrefab, 30141);
@@ -337,7 +339,7 @@ void CerberusRepairsUnloadedEffects()
     manager.InitPools();
     PatchDivine_GhostSquads.EnsurePools();
     Object.EndFrame();
-    RequireRegistered(manager, clone, 30132);
+    RequireRegistered(manager, clone, CerberusAnubisId);
     Require(PatchDivine_GhostSquads.CerberusAnubisPoolsReady(manager) && Errors().Count == 0,
         "InitPools did not restore the Anubis dependency chain");
 }
@@ -355,7 +357,7 @@ void CorruptSharedEffectsFailClosed()
     Require(ability._activeGhosts.Count == 15 && ability._activeGhosts.All(ghost => ghost.Duration != 25),
         "corrupt Anubis FX blocked valid squads or let Anubis spawn");
     Require(Pool.GetPoolFromPrefabAsset(source._spawnEffectPrefab) == conflict
-        && !manager.cachedSyncIdPoolPairs.ContainsKey(30132), "Cerberus overwrote a corrupt shared FX pool");
+        && !manager.cachedSyncIdPoolPairs.ContainsKey(CerberusAnubisId), "Cerberus overwrote a corrupt shared FX pool");
     Require(Errors().Count == 1 && Errors()[0].Contains(source._spawnEffectPrefab.name), "missing FX conflict log");
 
     manager.cachedSyncIdPoolPairs[30141] = conflict;
@@ -375,14 +377,14 @@ void CerberusPoolConflictIsolation()
 {
     var (manager, sources, _) = SetUp(BiomeHolder.GreeceBiomeIndex, ensurePools: false);
     RegisterAnubis();
-    var foreign = RegisterPool(manager, new GameObject("ForeignAnubisSyncOwner"), 30132);
+    var foreign = RegisterPool(manager, new GameObject("ForeignAnubisSyncOwner"), CerberusAnubisId);
     manager.cachedSyncIdPoolPairs[NorseLeaderId] = foreign;
     SetCounts(4, 1, 0);
     var ability = CreateAbility(manager, sources);
     Activate(ability);
     Require(ability._activeGhosts.Count == 5 && ability.StartedCoroutines == 0 && ability.FogActive,
         "Anubis conflict blocked the native Greece squad");
-    Require(manager.cachedSyncIdPoolPairs[30132] == foreign && Errors().Count == 1 && Errors()[0].Contains("30132"),
+    Require(manager.cachedSyncIdPoolPairs[CerberusAnubisId] == foreign && Errors().Count == 1 && Errors()[0].Contains(CerberusAnubisId.ToString()),
         "Anubis registration overwrote its foreign owner or gated on unrequested Norse");
     SetCounts(4, 0, 0);
     Require(!PatchDivine_GhostSquads.BeforeActivate(CreateAbility(manager, sources), out _),
@@ -545,7 +547,7 @@ void CerberusWithoutDlcAndAllZero()
         RunSupplement(ability);
         Require(ability._activeGhosts.Count == (greece + 1) * 5, "missing DLC blocked valid squads");
     }
-    Require(!manager.cachedSyncIdPoolPairs.ContainsKey(30132) && Errors().Count == 0, "missing DLC logged a pool error");
+    Require(!manager.cachedSyncIdPoolPairs.ContainsKey(CerberusAnubisId) && Errors().Count == 0, "missing DLC logged a pool error");
 }
 
 static void SetCounts(int anubis, int greece, int norse)
@@ -632,7 +634,7 @@ static void RunSupplement(SummonGhostSteedAbility ability)
     // Reset the scene and process-level prefab cache between cases.
     if (Managers.Inst.pools != null)
     {
-        var pool = Managers.Inst.pools.cachedSyncIdPoolPairs.GetValueOrDefault(30132);
+        var pool = Managers.Inst.pools.cachedSyncIdPoolPairs.GetValueOrDefault(CerberusAnubisId);
         if (pool != null && pool.prefab.name == PatchDivine_GhostSquads.CerberusAnubisPrefabName)
             Object.Destroy(pool.prefab);
         Object.Destroy(Managers.Inst.pools.gameObject);

@@ -496,7 +496,10 @@ public static class PatchRoles_Castle
 
             // Ghost pools are independent of shop eligibility and Holder tags.
             // Android's shop plan stays Greece-only even when Egypt pools are supported.
-#if !ANDROID || KTC_GAME_248 || KTC_GAME_250
+#if KTC_GAME_248 || KTC_GAME_250
+            if (plan.Greece || BiomeHolder.Inst.BiomeIndex == WorldShopPlan.EgyptBiomeIndex
+                || BiomeHolder.Inst.BiomeIndex == CrossWorldArtefactsPolicy.NorseBiomeIndex)
+#elif !ANDROID
             if (plan.Greece || BiomeHolder.Inst.BiomeIndex == WorldShopPlan.EgyptBiomeIndex)
 #else
             if (plan.Greece)
@@ -785,8 +788,9 @@ public static class PatchRoles_Castle
         }
     }
 
-    private static bool IsReservedSyncId(int id)
+    internal static bool IsReservedSyncId(int id)
         => id is >= BANK_ASSISTANT_SYNC_ID_MIN and <= BANK_ASSISTANT_SYNC_ID_MAX
+            or >= CrossWorldArtefactsPolicy.CrossWorldArtefactsSyncIdMin and <= CrossWorldArtefactsPolicy.CrossWorldArtefactsSyncIdMax
             or >= PatchDivine_GhostSquads.SyncIdMin and <= EgyptCatSyncId
 #if !ANDROID || KTC_GAME_248 || KTC_GAME_250
             or >= EgyptKnightSquadSyncIdMin and <= EgyptKnightSquadSyncIdMax

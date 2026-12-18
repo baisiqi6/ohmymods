@@ -46,7 +46,9 @@ public static class PatchDivine_GhostSquads
 
     internal const string CerberusAnubisPrefabName = AnubisFlailPolicy.AnubisWarriorPrefix + "_CerberusSummon";
 #if KTC_GAME_248 || KTC_GAME_250 || GHOST_SQUADS_POOL_TESTS
-    private const int CerberusAnubisSyncId = 30132;
+    // Reserve an unused slot in the cross-world artefact pool block (30300..30399, dependency slots use 30300..30395)
+    // so Cerberus Anubis does not collide with GreeceLeaderSyncId (30132) when Egypt & Greece pools coexist in Greece.
+    private const int CerberusAnubisSyncId = 30396;
     // Share the canonical Anubis FX syncIDs with PatchRoles_EgyptKnightSquad (reserved 30140..30149)
     // so PC and Android 2.4.5 map identical syncIDs regardless of pool registration order.
     private const int CerberusSpawnEffectSyncId = 30141;
@@ -80,7 +82,13 @@ public static class PatchDivine_GhostSquads
         if (BiomeHolder.Inst == null) return;
         int biomeIndex = BiomeHolder.Inst.BiomeIndex;
 #if !ANDROID || KTC_GAME_248 || KTC_GAME_250
-        if (biomeIndex == WorldShopPlan.EgyptBiomeIndex)
+        bool foreignFlail = false;
+#if KTC_GAME_248 || KTC_GAME_250
+        foreignFlail = CrossWorldArtefactsRuntime.EgyptAvailable
+            && ChallengeData.Current == null && biomeIndex is CrossWorldArtefactsPolicy.NorseBiomeIndex
+                or CrossWorldArtefactsPolicy.GreeceBiomeIndex;
+#endif
+        if (biomeIndex == WorldShopPlan.EgyptBiomeIndex || foreignFlail)
         {
             try
             {
@@ -90,7 +98,7 @@ public static class PatchDivine_GhostSquads
             {
                 LogFailure("Egypt pool setup failed", e);
             }
-            return;
+            if (biomeIndex != BiomeHolder.GreeceBiomeIndex) return;
         }
 #endif
         if (biomeIndex != BiomeHolder.GreeceBiomeIndex) return;

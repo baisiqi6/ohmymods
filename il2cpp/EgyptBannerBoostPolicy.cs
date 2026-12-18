@@ -50,8 +50,19 @@ internal static class EgyptBannerBoostPolicy
             _ => ExpansionBuffs
         };
 
-    internal static EgyptBannerUnit[] BuildFormationUnits(int itemType, int steedType, bool prependFleetBoat)
+    internal static int MapItem(int itemType, bool crossWorldArtefacts) => !crossWorldArtefacts ? itemType : itemType switch
     {
+        1 or 7 => (int)EgyptWeaponKind.StaffOfRa,
+        2 or 6 => (int)EgyptWeaponKind.FlailOfAnubus,
+        8 => (int)EgyptWeaponKind.BookOfTheDead,
+        3 or 4 or 5 => (int)EgyptWeaponKind.ScepterOfKhonsu,
+        _ => itemType
+    };
+
+    internal static EgyptBannerUnit[] BuildFormationUnits(int itemType, int steedType, bool prependFleetBoat,
+        bool crossWorldArtefacts = true)
+    {
+        itemType = MapItem(itemType, crossWorldArtefacts);
         (int workers, int archers, int javelins, int pikemen) = (EgyptWeaponKind)itemType switch
         {
             EgyptWeaponKind.FlailOfAnubus => (0, 3, 5, 2),

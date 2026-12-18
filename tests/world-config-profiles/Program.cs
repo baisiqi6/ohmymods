@@ -12,7 +12,7 @@ var cases = new Action[]
     PlayerSpeedNestedOverloadGuard,
     CfgMigrationTests.SpeedMultiplierMigration,
     CfgMigrationTests.LegacyInfiniteMoneyMigration,
-    FlailCooldownSanitization, ArtefactSettingsSanitization, SharedSummonProfileIsolation,
+    CrossWorldArtefactsOverlay, FlailCooldownSanitization, ArtefactSettingsSanitization, SharedSummonProfileIsolation,
     PanelGatingAndSubtitle, FailedWriteCleansTemp
 };
 int failures = 0;
@@ -57,6 +57,7 @@ static WorldConfigSnapshot Universal() => new()
     EnemyTimelineSpeed = 1f,
     StaffCooldownMultiplier = 1f,
     FlailOfAnubisCooldownMultiplier = 1f,
+    CrossWorldArtefactsEnabled = true,
     OtherArtefactCooldownMultiplier = 1f,
     FlailOfAnubisWarriorCount = 4,
     FlailOfAnubisGreeceSquadCount = 2,
@@ -302,7 +303,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(81, fields);
+        Equal(82, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -496,6 +497,20 @@ static void NonGreeceEnforcement()
         Equal(33, clean.AutoRestockFireTowerAmmoTarget);
     }
 }
+
+static void CrossWorldArtefactsOverlay() => WithPath(path =>
+{
+    Directory.CreateDirectory(Path.GetDirectoryName(path));
+    File.WriteAllText(path, """{"version":1,"profiles":{"greece":{"CrossWorldArtefactsEnabled":false},"norselands":{},"egypt":{}}}""");
+    var store = new WorldConfigProfileStore(path);
+    Equal(false, store.GetOrCreate(5, out bool created).CrossWorldArtefactsEnabled);
+    Equal(false, created);
+    Equal(true, store.GetOrCreate(3, out created).CrossWorldArtefactsEnabled);
+    Equal(false, created);
+    Equal(true, store.GetOrCreate(6, out _).CrossWorldArtefactsEnabled);
+    Equal(true, store.Save());
+    Equal(false, new WorldConfigProfileStore(path).GetOrCreate(5, out _).CrossWorldArtefactsEnabled);
+});
 
 static void EgyptMountConfigOverlay() => WithPath(path =>
 {
@@ -851,7 +866,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(81, properties.Length);
+    Equal(82, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);
