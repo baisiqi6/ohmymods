@@ -3594,6 +3594,7 @@ internal static class ArtifactChecks
             ("AutoRestockCountsHooks+Archer_SetGuardSlot", 1, false),
             ("AutoRestockCountsHooks+Archer_EnterGuardSlot", 1, false),
             ("AutoRestockCountsHooks+Archer_ExitGuardSlot", 1, false),
+            ("AutoRestockCountsHooks+PayableShop_HandleOnConstructionComplete", 1, false),
             ("HermitTowerRestockHooks+Kingdom_AddPayableShield", 1, false),
             ("HermitTowerRestockHooks+Kingdom_RemovePayableShield", 1, false),
             ("ItemOfPower_AnubisFlailCooldown_Patch", 1, true),
@@ -4462,7 +4463,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 480 : 445;
+        int expectedOwnerCount = hasLurkerHooks ? 481 : 446;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 

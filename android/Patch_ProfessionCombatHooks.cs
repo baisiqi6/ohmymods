@@ -160,6 +160,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.AutoRestockCountsHooks+Kingdom_AddCharacter", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.AutoRestockCountsHooks+Kingdom_RemoveCharacter", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.AutoRestockCountsHooks+PayableShop_AddItem", throwOnError: true)),
+            new Registration(assembly.GetType("KingdomEnhancedMod.AutoRestockCountsHooks+PayableShop_HandleOnConstructionComplete", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.AutoRestockCountsHooks+ShopPlanner_SetPlacedShop", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.AutoRestockCountsHooks+ShopPlanner_AddShop", throwOnError: true)),
             new Registration(assembly.GetType("KingdomEnhancedMod.AutoRestockCountsHooks+ShopPlanner_RemoveShop", throwOnError: true)),
