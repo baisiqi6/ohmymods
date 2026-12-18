@@ -221,6 +221,8 @@ public class ModPanel : MonoBehaviour
 #endif
         {
             PatchDivine_HermesHeadwear.Tick();
+            try { CrossWorldArtefactsRuntime.Tick(); }
+            catch (System.Exception e) { KingdomEnhancedPlugin.Instance?.LogSource.LogError(e); }
         }
 #if !ANDROID && BIE
         using (new PatchDiag_FrameWatch.UpdGroup(FrameWatchUpdGroup.Shield))
@@ -255,6 +257,7 @@ public class ModPanel : MonoBehaviour
 #endif
         HeavyShieldNativeKeyReader.ReleaseNativeResources();
 #if !ANDROID
+        CrossWorldArtefactsRuntime.Clear();
         MountIslandGemRewards.Clear();
         FarmMailboxRuntime.Clear("driver-destroyed");
         ZhugeRuntime.Clear("driver-destroyed");
@@ -540,7 +543,7 @@ public class ModPanel : MonoBehaviour
 #endif
         CategoryWorld => 7,
         CategoryCombat => 3,
-        CategoryArtefacts => 8,
+        CategoryArtefacts => 9,
         CategoryAutoRestock => 13,
         CategoryConvenience => 6,
         CategoryArchers => 3,
@@ -630,6 +633,7 @@ public class ModPanel : MonoBehaviour
                     "使用时生效 · 原生冷却因坐骑而异。");
                 break;
             case CategoryArtefacts:
+                Toggle(ref y, width, "跨世界神器", ModConfig.CrossWorldArtefactsEnabled, CrossWorldArtefactsRuntime.Status);
                 FloatSlider(ref y, width, "其他神器冷却", ModConfig.OtherArtefactCooldownMultiplier, 0.2f, 1f, percent: true,
                     "所有世界 · 统一作用于拉神法杖、亡灵书、阿耳忒弥斯之弓、铁匠锤、美杜莎之盾、雷神之锤与海拉之首；使用时生效。");
                 FloatSlider(ref y, width, "阿努比斯连枷冷却", ModConfig.FlailOfAnubisCooldownMultiplier,

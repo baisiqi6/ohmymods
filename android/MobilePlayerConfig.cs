@@ -57,6 +57,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<float> SteedCooldownMultiplier;
     internal static MelonPreferences_Entry<float> StaffCooldownMultiplier;
     internal static MelonPreferences_Entry<float> FlailOfAnubisCooldownMultiplier;
+    public static MelonPreferences_Entry<bool> CrossWorldArtefactsEnabled;
     internal static MelonPreferences_Entry<float> OtherArtefactCooldownMultiplier;
     internal static MelonPreferences_Entry<int> FlailOfAnubisWarriorCount;
     internal static MelonPreferences_Entry<int> FlailOfAnubisGreeceSquadCount;
@@ -182,6 +183,7 @@ internal static class ModConfig
         SteedCooldownMultiplier = category.CreateEntry<float>("SteedCooldownMultiplier", 1f);
         StaffCooldownMultiplier = category.CreateEntry<float>("StaffCooldownMultiplier", 1f);
         FlailOfAnubisCooldownMultiplier = category.CreateEntry<float>("FlailOfAnubisCooldownMultiplier", 1f);
+        CrossWorldArtefactsEnabled = category.CreateEntry<bool>("CrossWorldArtefactsEnabled", true);
         OtherArtefactCooldownMultiplier = category.CreateEntry<float>("OtherArtefactCooldownMultiplier", 1f);
         FlailOfAnubisWarriorCount = category.CreateEntry<int>("FlailOfAnubisWarriorCount", 4);
         FlailOfAnubisGreeceSquadCount = category.CreateEntry<int>("FlailOfAnubisGreeceSquadCount", 2);
@@ -468,6 +470,12 @@ internal static class ModConfig
     {
         StaffCooldownMultiplier.Value = NextCooldownStep(StaffCooldownMultiplier.Value);
         MelonLogger.Msg("ANDROID_PLAYER_STAFF_COOLDOWN multiplier=" + StaffCooldownMultiplier.Value);
+        Save();
+    }
+
+    internal static void ToggleCrossWorldArtefacts()
+    {
+        CrossWorldArtefactsEnabled.Value = !CrossWorldArtefactsEnabled.Value;
         Save();
     }
 

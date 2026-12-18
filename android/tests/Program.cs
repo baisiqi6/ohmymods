@@ -203,11 +203,13 @@ internal static class Program
         PetProtectionPreferenceChecks();
         CombatParameterPreferenceChecks();
         RoleScalePreferenceChecks(seedRoleScale);
-        bool islandMap = Config.IslandMapEnabled.Value;
+        bool islandMap = Config.IslandMapEnabled.Value, crossWorldArtefacts = Config.CrossWorldArtefactsEnabled.Value;
         WallEngineerPreferenceChecks(seedWallEngineer);
         WorldLayoutPreferenceChecks.Run();
         DivinePreferenceChecks.Run();
         Checks.Check(Config.IslandMapEnabled.Value == islandMap, "wall, layout and divine actions preserve the island map preference");
+        Checks.Check(Config.CrossWorldArtefactsEnabled.Value == crossWorldArtefacts,
+            "wall, layout and divine actions preserve the cross-world artefact preference");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         Config.ToggleIslandMap();
         Checks.Check(Config.IslandMapEnabled.Value != islandMap && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 1,
@@ -223,6 +225,7 @@ internal static class Program
         ProfessionPreferenceChecks.RunCoinCourierActions();
         ProfessionPreferenceChecks.RunHermesHeadwearActions();
         ProfessionPreferenceChecks.RunCrossWorldMountActions();
+        ProfessionPreferenceChecks.RunCrossWorldArtefactActions();
         ProfessionPreferenceChecks.RunZhugeKongmingActions();
         ProfessionPreferenceChecks.RunFarmPastureActions();
         ProfessionPreferenceChecks.RunPopulationHudActions();
@@ -735,7 +738,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 93, "Initialize creates 93 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 94, "Initialize creates 94 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -3012,7 +3015,7 @@ internal static class ArtifactChecks
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
             { "android/MobileModPanel.cs", "14e2af1f8382333766f238c58923d0eef3a4e3e9060c31724888013199780966" },
-            { "android/MobilePlayerMenu.cs", "b867739f7cd4d8d9a9d277614bf29af76cdb3158c810bc5519dd912c606fbd45" },
+            { "android/MobilePlayerMenu.cs", "5e151af15d1037b292adb5b9adbfdd71378bea23d7448bc3f5995f976d26c632" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "27df12dee4838cf794856f53c3f815615222693b50aba99a1a6fa592bc1ba7d8" },
@@ -3776,6 +3779,15 @@ internal static class ArtifactChecks
             ("SummonGhostSteedAbility_RemoveActiveGhost_Cooldown_Patch", 1, false),
             ("SummonGhostSteedAbility_UpdateSummonStatus_Teardown_Guard_Patch", 1, false),
             ("SummonGhostSteedAbility_DespawnUnits_Cooldown_Patch", 1, false),
+            ("CrossWorldArtefactsRuntime+PoolPatch", 1, false),
+            ("CrossWorldArtefactsRuntime+PoolActivationPatch", 1, false),
+            ("CrossWorldArtefactsRuntime+AssetsPatch", 1, false),
+            ("CrossWorldArtefactsRuntime+CastAnimationPatch", 1, false),
+            ("CrossWorldArtefactsRuntime+CitizenBuffPatch", 1, false),
+            ("CrossWorldArtefactsRuntime+ShopPlannerPatch", 2, false),
+            ("CrossWorldArtefactsRuntime+ShrineVisualPatch", 1, false),
+            ("CrossWorldArtefactsRuntime+ShrinePaymentPatch", 1, false),
+            ("CrossWorldArtefactsRuntime+ShrinePaymentRpcPatch", 2, false),
             ("PatchRide_CrossWorldMount_Scope", 1, false),
             ("PatchRide_CrossWorldMount_BlockPlaced", 1, false),
             ("PatchRide_CrossWorldMount_GetBlocks", 1, false),
@@ -3849,6 +3861,7 @@ internal static class ArtifactChecks
             ("PatchWorld_EgyptFleetBoats+WallUpgradedPatch", 1, true),
             ("PatchWorld_EgyptFleetBoats+PoolInitPatch", 1, true),
             ("PatchWorld_EgyptBannerBoost+BuffDataStorageInitPatch", 1, true),
+            ("PatchWorld_EgyptBannerBoost+FormationItemTypePatch", 1, true),
             ("PatchWorld_EgyptBannerBoost+StartRecruitingPatch", 1, true),
             ("PatchWorld_EgyptBannerBoost+RenderFormationIconsPatch", 1, true),
             ("PatchWorld_EgyptBannerBoost+HasSteedUnitIncreasePatch", 1, true),
@@ -4058,6 +4071,7 @@ internal static class ArtifactChecks
         CheckPurseCounterArtifact(pe, reader, probe);
         CheckReseedAndHermitCabinArtifact(pe, reader, probe, hasLurkerHooks);
         CheckEgyptPortArtifact(pe, reader, probe, hasLurkerHooks);
+        CheckCrossWorldArtefactsArtifact(pe, reader, probe, probeTicker, hasLurkerHooks);
         CheckDuskSafeAutosaveArtifact(pe, reader, probe);
         var taxCollection = FindType(reader, "KingdomEnhancedMod", "PatchEconomy_TaxCollection");
         var taxCoinFlight = FindNestedType(reader, taxCollection, "TaxCoinFlight");
@@ -4463,7 +4477,7 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 481 : 446;
+        int expectedOwnerCount = hasLurkerHooks ? 491 : 455;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -4786,6 +4800,70 @@ internal static class ArtifactChecks
             return IlInstructionReader.Read(pe.GetMethodBody(reader.GetMethodDefinition(method).RelativeVirtualAddress)
                 .GetILBytes(), name);
         }
+    }
+
+    private static void CheckCrossWorldArtefactsArtifact(PEReader pe, MetadataReader reader,
+        TypeDefinitionHandle probe, TypeDefinitionHandle probeTicker, bool egypt)
+    {
+        const string mod = "KingdomEnhancedMod";
+        const string runtimeName = "CrossWorldArtefactsRuntime";
+        var runtime = FindType(reader, mod, runtimeName);
+        Checks.Check(!runtime.IsNil, "both Android versions link the cross-world artefact runtime");
+        if (runtime.IsNil) return;
+
+        foreach (var (owner, type, method) in new[]
+        {
+            ("PoolPatch", "PoolManager", "InitPools"),
+            ("PoolActivationPatch", "World", "OnLevelLoaded"),
+            ("AssetsPatch", "BiomeSpecificAssets", "InitializeAssets"),
+            ("CastAnimationPatch", "ItemOfPower", "OnEnable"),
+            ("CitizenBuffPatch", "Buffable", "ActivateBuff"),
+            ("ShrineVisualPatch", "ChangeItemOfPowerShop", "UpdateShrineVisuals"),
+            ("ShrinePaymentPatch", "Payable", "TransactionComplete")
+        })
+        {
+            var nested = FindNestedType(reader, runtime, owner);
+            Checks.Check(!nested.IsNil && ReadPatchTargets(reader, reader.GetTypeDefinition(nested).GetCustomAttributes())
+                    .SequenceEqual(new[] { ("Il2Cpp." + type, method) }), owner + " targets native " + type + "." + method);
+        }
+        foreach (var (owner, type, methods) in new[]
+        {
+            ("ShopPlannerPatch", "ShopPlanner", new[] { "AddShop", "RemoveShop" }),
+            ("ShrinePaymentRpcPatch", "Payable", new[] { "SendInteractingPlayer", "SendTransactionStarted" })
+        })
+        {
+            var nested = FindNestedType(reader, runtime, owner);
+            var iterator = nested.IsNil ? default : reader.GetTypeDefinition(nested).GetNestedTypes()
+                .FirstOrDefault(handle => reader.GetString(reader.GetTypeDefinition(handle).Name).StartsWith("<TargetMethods>", StringComparison.Ordinal));
+            var moveNext = iterator.IsNil ? default : reader.GetTypeDefinition(iterator).GetMethods()
+                .FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == "MoveNext");
+            IReadOnlyList<IlInstruction> instructions = moveNext.IsNil ? Array.Empty<IlInstruction>()
+                : IlInstructionReader.Read(pe.GetMethodBody(reader.GetMethodDefinition(moveNext).RelativeVirtualAddress)
+                    .GetILBytes(), "MoveNext");
+            Checks.Check(instructions.Where(i => i.OpCode == OpCodes.Ldstr)
+                    .Select(i => reader.GetUserString(MetadataTokens.UserStringHandle(i.OperandToken & 0x00FFFFFF)))
+                    .SequenceEqual(methods)
+                && instructions.Any(i => i.OpCode == OpCodes.Ldtoken
+                    && TypeName(reader, MetadataTokens.EntityHandle(i.OperandToken)) == "Il2Cpp." + type),
+                owner + " declares the expected native targets");
+        }
+        foreach (var (type, method, callee) in new[]
+        {
+            (probe, "OnUpdate", "Tick"),
+            (probe, "OnDeinitializeMelon", "Clear"),
+            (probeTicker, "OnDestroy", "Clear")
+        })
+            Checks.Check(!type.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(type),
+                method, callee, mod + "." + runtimeName), method + " calls cross-world artefact " + callee);
+
+        var banner = FindType(reader, mod, "PatchWorld_EgyptBannerBoost");
+        var formationItem = banner.IsNil ? default : FindNestedType(reader, banner, "FormationItemTypePatch");
+        var formationIcons = banner.IsNil ? default : FindNestedType(reader, banner, "RenderFormationIconsPatch");
+        Checks.Check(egypt ? !formationItem.IsNil && ReadPatchTargets(reader, reader.GetTypeDefinition(formationItem).GetCustomAttributes())
+                .SequenceEqual(new[] { ("Il2Cpp.Formation", "GetItemType") })
+                && !formationIcons.IsNil && ReadPatchTargets(reader, reader.GetTypeDefinition(formationIcons).GetCustomAttributes())
+                    .SequenceEqual(new[] { ("Il2Cpp.FlagUnitFormationShower", "RenderFormationIcons") })
+            : formationItem.IsNil && formationIcons.IsNil, "Egypt banner mapping uses only safe scalar and void targets");
     }
 
     private static void CheckEgyptPortArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe,

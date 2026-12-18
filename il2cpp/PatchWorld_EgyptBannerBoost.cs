@@ -32,6 +32,18 @@ internal static class PatchWorld_EgyptBannerBoost
     internal static bool IsBoostEnabled
         => IsEgyptEnabled && ModConfig.EgyptBannerBoostEnabled?.Value == true;
 
+    private static bool MapForeignItems => IsEgyptEnabled && CrossWorldArtefactsRuntime.Enabled
+        && ChallengeData.Current == null;
+
+    [HarmonyPatch(typeof(Formation), nameof(Formation.GetItemType))]
+    internal static class FormationItemTypePatch
+    {
+        private static void Postfix(ref ItemOfPower.ItemType __result)
+        {
+            if (MapForeignItems) __result = (ItemOfPower.ItemType)Policy.MapItem((int)__result, true);
+        }
+    }
+
     private static BuffData FindBuff(int id)
         => BuffDataStorage.buffStorage != null
             && BuffDataStorage.buffStorage.TryGetValue(id, out BuffData buff) && buff != null ? buff : null;
@@ -152,7 +164,7 @@ internal static class PatchWorld_EgyptBannerBoost
                 var player = __instance.GetComponent<Player>();
                 if (player == null) return;
                 int steed = (int)player.SteedType;
-                var units = Policy.BuildFormationUnits((int)player.equippedItemOfPower, steed, injectBoat);
+                var units = Policy.BuildFormationUnits((int)player.equippedItemOfPower, steed, injectBoat, MapForeignItems);
                 var types = AllocateUnits(units.Length);
                 for (int i = 0; i < units.Length; i++) types[i] = (Formation.UnitTypes)units[i];
 
@@ -172,8 +184,11 @@ internal static class PatchWorld_EgyptBannerBoost
                     __instance.recruitRoutine?.SetArg0(buffs);
                 }
             }
-            else if (injectBoat)
+            else
             {
+                var player = __instance.GetComponent<Player>();
+                if (MapForeignItems && player != null) ApplyMappedNativeUnits(__instance, player);
+                if (!injectBoat) return;
                 var types = __instance.unitTypes;
                 if (types == null || types.Length == 0) return;
                 for (int i = 0; i < types.Length; i++)
@@ -188,11 +203,38 @@ internal static class PatchWorld_EgyptBannerBoost
         }
     }
 
+    // Native recruitment reads equippedItemOfPower directly. Rebuild only the unit slots
+    // here and keep the vanilla steed buffs. Both native tuple-returning methods remain untouched.
+    private static void ApplyMappedNativeUnits(Formation formation, Player player)
+    {
+        int equipped = (int)player.equippedItemOfPower;
+        var mapped = (ItemOfPower.ItemType)Policy.MapItem(equipped, true);
+        if ((int)mapped == equipped) return;
+        var data = formation.formationData;
+        var weapons = data.formations;
+        for (int i = 0; weapons != null && i < weapons.Count; i++)
+        {
+            var weapon = weapons[i];
+            if (weapon == null || weapon.ItemType != mapped || weapon.UnitTypes == null
+                || weapon.UnitTypes.Length == 0) continue;
+            var steed = data.GetSteed(player.SteedType);
+            int extra = steed != null ? steed.IncreaseUnitAmount : 0;
+            var nativeUnits = weapon.UnitTypes;
+            var units = AllocateUnits(nativeUnits.Length + extra);
+            for (int j = 0; j < units.Length; j++)
+                units[j] = j < nativeUnits.Length ? nativeUnits[j] : nativeUnits[0];
+            formation.unitTypes = units;
+            formation.units = AllocateUnitSlots(units.Length);
+            return;
+        }
+    }
+
     [HarmonyPatch(typeof(FlagUnitFormationShower), nameof(FlagUnitFormationShower.RenderFormationIcons))]
     internal static class RenderFormationIconsPatch
     {
-        private static void Prefix(FlagUnitFormationShower __instance, ref BuffList __0, ref bool __1)
+        private static void Prefix(FlagUnitFormationShower __instance, ref BuffList __0, ref bool __1, ref ItemOfPower.ItemType __2)
         {
+            if (MapForeignItems) __2 = (ItemOfPower.ItemType)Policy.MapItem((int)__2, true);
             if (!IsBoostEnabled || __instance == null) return;
             var player = __instance.currentPlayer;
             if (player == null) return;

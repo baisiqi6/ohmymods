@@ -28,8 +28,10 @@ internal static class AnubisFlailPolicy
     internal const int ArchersPerSquad = 4;
     internal const int NorseDurationSeconds = 30;
 
-    internal static bool IsFlailOfAnubisDescriptor(int itemType, string vanguardPrefabName, int biomeIndex)
-        => biomeIndex == WorldShopPlan.EgyptBiomeIndex && itemType == FlailOfAnubisItemType
+    internal static bool IsFlailOfAnubisDescriptor(int itemType, string vanguardPrefabName, int biomeIndex,
+        bool allowForeign = false)
+        => (biomeIndex == WorldShopPlan.EgyptBiomeIndex || allowForeign && biomeIndex is 3 or 5)
+            && itemType == FlailOfAnubisItemType
             && !string.IsNullOrEmpty(vanguardPrefabName)
             && vanguardPrefabName.StartsWith(AnubisWarriorPrefix, StringComparison.Ordinal);
 
@@ -81,17 +83,24 @@ internal static class PatchDivine_AnubisFlail
     internal static bool IsEgyptFlail(HelsHead flail)
     {
         var biome = BiomeHolder.Inst;
-        if (flail == null || biome == null || biome.BiomeIndex != WorldShopPlan.EgyptBiomeIndex) return false;
+        if (flail == null || biome == null) return false;
+        bool allowForeign = false;
+#if KTC_GAME_248 || KTC_GAME_250
+        allowForeign = CrossWorldArtefactsRuntime.Enabled && CrossWorldArtefactsRuntime.EgyptAvailable
+            && ChallengeData.Current == null;
+#endif
         var vanguard = flail._vanguardPrefab;
         return vanguard != null && vanguard.gameObject != null && AnubisFlailPolicy.IsFlailOfAnubisDescriptor(
-            (int)flail.itemType, vanguard.gameObject.name, biome.BiomeIndex);
+            (int)flail.itemType, vanguard.gameObject.name, biome.BiomeIndex, allowForeign);
     }
 
     internal static void ApplyProfile(HelsHead flail)
     {
-        if (!IsEgyptFlail(flail)) return;
+        if (flail == null || BiomeHolder.Inst == null || flail._vanguardPrefab == null
+            || !AnubisFlailPolicy.IsFlailOfAnubisDescriptor((int)flail.itemType,
+                flail._vanguardPrefab.gameObject.name, BiomeHolder.Inst.BiomeIndex, allowForeign: true)) return;
 
-        bool enabled = ModConfig.Enabled.Value;
+        bool enabled = ModConfig.Enabled.Value && IsEgyptFlail(flail);
         flail._itemCooldown = AnubisFlailPolicy.ComputeEffectiveCooldown(
             enabled, ModConfig.FlailOfAnubisCooldownMultiplier.Value);
         flail._vanguardsToSpawn = AnubisFlailPolicy.ComputeEffectiveWarriorCount(
@@ -164,7 +173,7 @@ internal static class PatchDivine_AnubisFlail
             && flail._player != null && flail._activeGhosts != null;
 
     private static bool CanContinue(HelsHead flail, int generation)
-        => CanSpawn(flail) && BiomeHolder.Inst != null && BiomeHolder.Inst.BiomeIndex == WorldShopPlan.EgyptBiomeIndex
+        => CanSpawn(flail) && IsEgyptFlail(flail)
             && Generations.TryGetValue(flail.Pointer, out int current) && current == generation;
 
     private static IEnumerator SpawnSupplementalSquads(HelsHead flail, int generation, int greeceSquads, int norseSquads)

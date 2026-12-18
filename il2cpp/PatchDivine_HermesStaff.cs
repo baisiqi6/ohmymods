@@ -4,10 +4,8 @@ using UnityEngine;
 
 #if MONO
 using HermesRoutine = System.Object;
-#elif ANDROID && IL2CPP
-using HermesRoutine = Il2Cpp.HermesStaff._StartAbilityRoutine_d__17;
 #else
-using HermesRoutine = HermesStaff._StartAbilityRoutine_d__17;
+using HermesRoutine = Il2Cpp.HermesStaff._StartAbilityRoutine_d__17;
 #endif
 
 namespace KingdomEnhancedMod;

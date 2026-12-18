@@ -362,6 +362,16 @@ internal static class AndroidProfessionCombatHooks
             // Crossbowman's Android implementation keeps native trajectory. The PC owner
             // depends on collider layer exclusion, which these Android players strip.
 
+            new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+PoolPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+PoolActivationPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+AssetsPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+CastAnimationPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+CitizenBuffPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+ShopPlannerPatch", throwOnError: true), expectedTargets: 2),
+            new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+ShrineVisualPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+ShrinePaymentPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+ShrinePaymentRpcPatch", throwOnError: true), expectedTargets: 2),
+
             // M2-E2: biome combat powers and Cerberus squads on both Android interop versions.
             new Registration(assembly.GetType("KingdomEnhancedMod.Archer_SetKnight_DeadlandsBinding_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.Archer_AssignJob_DeadlandsBinding_Patch", throwOnError: true), expectedTargets: 1),
@@ -460,6 +470,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EgyptFleetBoats+WallUpgradedPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EgyptFleetBoats+PoolInitPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EgyptBannerBoost+BuffDataStorageInitPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EgyptBannerBoost+FormationItemTypePatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EgyptBannerBoost+StartRecruitingPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EgyptBannerBoost+RenderFormationIconsPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EgyptBannerBoost+HasSteedUnitIncreasePatch", throwOnError: true), expectedTargets: 1),

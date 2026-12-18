@@ -27,6 +27,7 @@ internal static class MobilePlayerMenu
     private static readonly Action IncrementFlailGreeceSquadCount = ModConfig.IncrementFlailGreeceSquadCount;
     private static readonly Action DecrementFlailNorseSquadCount = ModConfig.DecrementFlailNorseSquadCount;
     private static readonly Action IncrementFlailNorseSquadCount = ModConfig.IncrementFlailNorseSquadCount;
+    private static readonly Action ToggleCrossWorldArtefacts = ModConfig.ToggleCrossWorldArtefacts;
     private static readonly Action ToggleHermesHeadwear = ModConfig.ToggleHermesHeadwear;
     private static readonly Action DecrementHermesHeadwearChance = ModConfig.DecrementHermesHeadwearChance;
     private static readonly Action IncrementHermesHeadwearChance = ModConfig.IncrementHermesHeadwearChance;
@@ -52,6 +53,8 @@ internal static class MobilePlayerMenu
         panel.Step("阿努比斯连枷冷却", ModConfig.FlailOfAnubisCooldownMultiplier.Value + "x",
             "仅 2.4.5 埃及生效，下次使用时应用。", CycleFlailOfAnubisCooldown,
             blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: MobileModPanel.EgyptOnlyBadge);
+        panel.Toggle("跨世界神器", ModConfig.CrossWorldArtefactsEnabled.Value,
+            "石堡或解锁本世界任一神器后，在双侧完好城墙之间交换神器。", ToggleCrossWorldArtefacts);
         panel.Step("其他神器冷却", ModConfig.OtherArtefactCooldownMultiplier.Value + "x",
             "下次使用时应用；不影响坐骑、法杖或连枷。", CycleOtherArtefactCooldown);
         string summonPrefix = WorldConfigProfiles.IsGreeceActive ? "三头犬 · " : "连枷 · ";

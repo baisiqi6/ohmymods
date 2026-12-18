@@ -65,6 +65,7 @@ public static class ModConfig
     public static ConfigEntry<float> EnemyTimelineSpeed;
     public static ConfigEntry<float> StaffCooldownMultiplier;
     public static ConfigEntry<float> FlailOfAnubisCooldownMultiplier;
+    public static ConfigEntry<bool> CrossWorldArtefactsEnabled;
     public static ConfigEntry<float> OtherArtefactCooldownMultiplier;
     public static ConfigEntry<int> FlailOfAnubisWarriorCount;
     public static ConfigEntry<int> FlailOfAnubisGreeceSquadCount;
@@ -284,6 +285,8 @@ public static class ModConfig
         FlailOfAnubisCooldownMultiplier = config.Bind("Cooldown", "FlailOfAnubisCooldownMultiplier", 1.0f,
             "埃及阿努比斯连枷CD倍率（0.2=最短，为原版1/5；1.0=原版60秒）");
 
+        CrossWorldArtefactsEnabled = config.Bind("Artefacts", "CrossWorldArtefactsEnabled", true,
+            "北欧、希腊、埃及的城镇可交换外来神器。");
         OtherArtefactCooldownMultiplier = config.Bind("Cooldown", "OtherArtefactCooldownMultiplier", 1.0f,
             "其他神器CD倍率（0.2=最短，为原版1/5；1.0=原版；统一作用于拉神法杖/亡灵书/弓/铁匠锤/美杜莎盾/雷神锤/海拉之首）");
 

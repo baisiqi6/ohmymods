@@ -56,4 +56,18 @@ foreach (var (steed, extra, buffs) in new[]
             $"fleet weapon {weapon}, steed {steed}");
     }
 }
+var mapped = new[] { 9, 11, 12, 12, 12, 11, 9, 10 };
+for (int item = 1; item <= 8; item++)
+{
+    Check(Policy.MapItem(item, true) == mapped[item - 1], $"foreign item {item} maps to the expected weapon");
+    Check(Policy.MapItem(item, false) == item, $"disabled mapping leaves item {item} unchanged");
+    foreach (int steed in new[] { 0, 1, 13 })
+    foreach (bool fleet in new[] { false, true })
+    {
+        Check(Policy.BuildFormationUnits(item, steed, fleet).SequenceEqual(
+            Policy.BuildFormationUnits(mapped[item - 1], steed, fleet)), $"foreign item {item}, steed {steed}, fleet {fleet}");
+        Check(Policy.BuildFormationUnits(item, steed, fleet, false).SequenceEqual(
+            Policy.BuildFormationUnits(0, steed, fleet)), $"disabled mapping for {item}, steed {steed}, fleet {fleet}");
+    }
+}
 Console.WriteLine($"Egypt banner boost: PASS ({checks} assertions)");
