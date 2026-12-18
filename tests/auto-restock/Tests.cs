@@ -113,6 +113,7 @@ namespace AutoRestockTests
             public Transform Layer;
             public Game Game;
             public CurrencyManager Currency;
+            public EnemyManager Enemies;
             public int ShopSeq;
 
             public Env()
@@ -121,12 +122,13 @@ namespace AutoRestockTests
                 World = new World { gameLayer = Layer, Pointer = (IntPtr)(WorldCounter += 0x1000) };
                 Kingdom = new Kingdom();
                 Game = new Game();
+                Enemies = new EnemyManager();
                 Currency = new CurrencyManager
                 { CoinPrefab = new DroppableCurrency { gameObject = Fake.NewGO("coinprefab") } };
                 Banker = new Banker();
                 Fake.Attach(Banker, Fake.NewGO("banker", Layer));
                 M = new Managers
-                { world = World, kingdom = Kingdom, game = Game, currency = Currency, stats = new Stats() };
+                { world = World, kingdom = Kingdom, game = Game, currency = Currency, stats = new Stats(), enemies = Enemies };
                 Managers.Inst = M;
                 BankAssistantCoordinator.MainBanker=Banker;
             }
@@ -249,6 +251,7 @@ namespace AutoRestockTests
             t.GetField("_lastVersion", F).SetValue(null, -1L);
             t.GetField("_lastSettings", F).SetValue(null, -1L);
             t.GetField("_lastBalance", F).SetValue(null, -1);
+            t.GetField("_lastSafeSideMask", F).SetValue(null, -1);
         }
 
         internal static Env NewEnv() { HardReset(); var e = new Env(); e.AddAssistants(2); return e; }

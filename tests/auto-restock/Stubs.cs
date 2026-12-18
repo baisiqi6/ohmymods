@@ -288,6 +288,33 @@ public class CurrencyManager : UnityEngine.Object
     }
 }
 
+public enum Side { Left = -1, None = 0, Right = 1 }
+
+public class EnemyManager : UnityEngine.Object
+{
+    public bool LeftSafe, RightSafe, ThrowOnQuery;
+
+    public bool IsSideCompletelySafe(Side side) => side switch
+    {
+        Side.Left => LeftSafe,
+        Side.Right => RightSafe,
+        _ => throw new KeyNotFoundException()
+    };
+
+    public bool GetSafeSideOverride(Side side, out Side overrideSide)
+    {
+        if (ThrowOnQuery) throw new InvalidOperationException("Threat safety unavailable");
+        Side opposite = side == Side.Left ? Side.Right : Side.Left;
+        if (IsSideCompletelySafe(side) && !IsSideCompletelySafe(opposite))
+        {
+            overrideSide = opposite;
+            return true;
+        }
+        overrideSide = side;
+        return false;
+    }
+}
+
 public class Managers
 {
     public static Managers Inst;
@@ -296,6 +323,7 @@ public class Managers
     public Game game;
     public Stats stats;
     public CurrencyManager currency;
+    public EnemyManager enemies;
 }
 
 public class Kingdom : UnityEngine.Object
