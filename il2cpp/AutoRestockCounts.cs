@@ -925,6 +925,30 @@ internal static class AutoRestockCounts
         catch (Exception) { RequestRecovery(); }
     }
 
+    internal static void HookShopConstructed(PayableShop shop)
+    {
+        if (!_active || shop == null) return;
+        try
+        {
+            GameObject go;
+            try { go = shop.gameObject; } catch { return; }
+            if (go == null || !go.activeInHierarchy || go.scene.handle != _sceneHandle
+                || (_gameLayer != null && !go.transform.IsChildOf(_gameLayer))) return;
+
+            IntPtr goPtr = go.Pointer;
+            if (_shops.TryGetValue(goPtr, out ShopEntry entry) && entry.Valid && entry.Shop != null
+                && entry.Shop.Pointer == shop.Pointer) return;
+
+            int role = ClassifyShop(shop);
+            if (role >= 0 && (_enabledMask & (1 << role)) != 0)
+            {
+                _shopRegistryDirty = true;
+                WakeRecovery();
+            }
+        }
+        catch (Exception) { RequestRecovery(); }
+    }
+
     internal static void HookSetPlacedShop(ShopPlanner planner)
     {
         if (!_active) return;
@@ -1203,6 +1227,7 @@ internal static class AutoRestockCounts
 /// 方法存在性对照 game-source/Assembly-CSharp-2.1.0：Kingdom.AddCharacter/RemoveCharacter
 /// (L1699/L1705)、PayableShop.AddItem(L196)、ShopPlanner.SetPlacedShop(L291，private)。
 /// Baker.TryEatBread(Beggar)、ShopPlanner.AddShop/RemoveShop(GameObject) 已核对 2.4 interop。
+/// PayableShop.HandleOnConstructionComplete（private）在商店重新激活后通知刷新注册表。
 /// 实际 native 体/地址匹配由 Operator 编译验签最终审计。
 /// </summary>
 internal static class AutoRestockCountsHooks
@@ -1235,6 +1260,14 @@ internal static class AutoRestockCountsHooks
         [HarmonyPostfix]
         internal static void Postfix(PayableShop __instance)
             => AutoRestockCounts.HookShopAddItem(__instance);
+    }
+
+    [HarmonyPatch(typeof(PayableShop), "HandleOnConstructionComplete")]
+    internal static class PayableShop_HandleOnConstructionComplete
+    {
+        [HarmonyPostfix]
+        internal static void Postfix(PayableShop __instance)
+            => AutoRestockCounts.HookShopConstructed(__instance);
     }
 
     [HarmonyPatch(typeof(ShopPlanner), "SetPlacedShop")]
