@@ -42,7 +42,8 @@ namespace KingdomEnhancedMod
 
         // The first RoleCount slots retain the role index (left for sided roles).
         private const int LaneCount = 17;
-        private static bool SidedRole(int role) => role == RoleNinja || role == RoleBerserker || AmmoRole(role);
+        private static bool SafeSideRedirectRole(int role) => role == RoleNinja || role == RoleBerserker;
+        private static bool SidedRole(int role) => SafeSideRedirectRole(role) || AmmoRole(role);
         private static int LaneIndex(int role, int side) => side != SideRight ? role : role switch
         {
             RoleNinja => NinjaRightLane, RoleBerserker => BerserkerRightLane,
@@ -139,6 +140,7 @@ namespace KingdomEnhancedMod
         private static long _lastSettings = -1;
         private static readonly int[] _laneSettingValues = new int[LaneCount];
         private static int _lastBalance = -1;
+        private static int _lastSafeSideMask = -1;
         // One independent set of planning gates per lane.
         private static readonly string[] _laneBlockReason = new string[LaneCount];
         private static readonly string[] _statusKey = new string[LaneCount];
@@ -161,6 +163,7 @@ namespace KingdomEnhancedMod
         private static readonly int[] _ammo = new int[LaneCount];
         private static readonly int[] _reserved = new int[LaneCount];
         private static readonly bool[] _laneBuilt = new bool[LaneCount];
+        private static readonly bool[] _laneSafeRedirected = new bool[LaneCount];
         private static readonly bool[] _retiredSite = new bool[LaneCount];
         private static readonly float[] _laneRetryAfter = new float[LaneCount];
 #if !IL2CPP && !MONO
@@ -178,7 +181,12 @@ namespace KingdomEnhancedMod
         {
             try
             {
-                if (!AnyRoleEnabled() && _orders.Count == 0 && !_countsReady && !_ammoReady && !_musketeerReady && !_towerReady) return;
+                if (!AnyRoleEnabled() && _orders.Count == 0 && !_countsReady && !_ammoReady && !_musketeerReady && !_towerReady)
+                {
+                    if (_lastSafeSideMask != -1) Array.Clear(_laneSafeRedirected, 0, LaneCount);
+                    _lastSafeSideMask = -1;
+                    return;
+                }
                 // 仅在已就绪的世界采购。离开作用域时释放本地预约并清除订单摘要。
                 if (!GreekBankScope.IsActive)
                 {
@@ -187,6 +195,7 @@ namespace KingdomEnhancedMod
                     _countsReady = false;
                     _ammoReady = false;
                     _musketeerReady = false;
+                    _lastSafeSideMask = -1;
                     ClearSummaryState();
                     return;
                 }
@@ -201,6 +210,8 @@ namespace KingdomEnhancedMod
                     _countsReady = false;
                     _ammoReady = false;
                     _musketeerReady = false;
+                    _lastSafeSideMask = -1;
+                    Array.Clear(_laneSafeRedirected, 0, LaneCount);
                     return;
                 }
                 World world = managers?.world;
@@ -221,6 +232,8 @@ namespace KingdomEnhancedMod
                     _countsReady = false;
                     _ammoReady = false;
                     _musketeerReady = false;
+                    _lastSafeSideMask = -1;
+                    Array.Clear(_laneSafeRedirected, 0, LaneCount);
                     UpdateSummaries(_reserved);
                     return;
                 }
@@ -248,6 +261,8 @@ namespace KingdomEnhancedMod
                     if (!AnyReady())
                     {
                         ResetOrders(true);
+                        _lastSafeSideMask = -1;
+                        Array.Clear(_laneSafeRedirected, 0, LaneCount);
                         UpdateSummaries(_reserved);
                         return;
                     }
@@ -257,27 +272,36 @@ namespace KingdomEnhancedMod
 #else
                 float now = Time.time;
 #endif
-                StepOrders(banker, kingdom, world, now, taxTick);
-                if (!taxTick || !AnyReady()) return;
+                StepOrders(banker, managers, world, now, taxTick);
+                if (!taxTick) return;
+                if (!AnyReady())
+                {
+                    _lastSafeSideMask = -1;
+                    Array.Clear(_laneSafeRedirected, 0, LaneCount);
+                    return;
+                }
                 long settings = ReadLaneSettings();
+                int safeSideMask = ReadSafeSideMask(managers);
                 // 计数快照变化触发重新规划。
                 long countsVersion = AutoRestockCounts.Version;
                 bool changed = _needsPlan || _lastVersion != countsVersion
                     || _lastAmmoVersion != SiegeAmmoCounts.Version
                     || _lastTowerVersion != HermitTowerRestock.Version
-                    || _lastSettings != settings || _lastBalance != banker._stashedCoins;
+                    || _lastSettings != settings || _lastBalance != banker._stashedCoins
+                    || _lastSafeSideMask != safeSideMask;
                 // A blocked shop may finish construction or player payment without a roster event.
                 // Retry only cached candidate targets; no actor/scene/registrar enumeration.
                 if (changed || now >= _nextScanTime)
                 {
                     _nextScanTime = now + ScanInterval;
-                    ScanAndAssign(banker, managers);
+                    ScanAndAssign(banker, managers, safeSideMask);
                     _needsPlan = false;
                     _lastVersion = countsVersion;
                     _lastAmmoVersion = SiegeAmmoCounts.Version;
                     _lastTowerVersion = HermitTowerRestock.Version;
                     _lastSettings = settings;
                     _lastBalance = banker._stashedCoins;
+                    _lastSafeSideMask = safeSideMask;
                 }
             }
             catch (Exception e)
@@ -372,9 +396,55 @@ namespace KingdomEnhancedMod
             Array.Clear(_statusKey, 0, LaneCount);
             Array.Clear(_laneBlockReason, 0, LaneCount);
             Array.Clear(_retiredSite, 0, LaneCount);
+            Array.Clear(_laneSafeRedirected, 0, LaneCount);
         }
 
         // ------------------------------------------------------------- gating
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
+        private static bool TryNativeSide(int side, out Side nativeSide)
+        {
+            switch (side)
+            {
+                case SideLeft: nativeSide = Side.Left; return true;
+                case SideRight: nativeSide = Side.Right; return true;
+                default: nativeSide = default; return false;
+            }
+        }
+#endif
+
+        private static bool SafeSideRedirected(Managers managers, int side)
+        {
+#if IL2CPP || MONO || AUTO_RESTOCK_VISUAL_TESTS
+            if (!TryNativeSide(side, out Side nativeSide)) return false;
+            try
+            {
+#if IL2CPP
+                if (!Il2CppFastRead.IsLive(managers)) return false;
+                EnemyManager enemies = managers.enemies;
+                if (!Il2CppFastRead.IsLive(enemies)) return false;
+#else
+                EnemyManager enemies = managers?.enemies;
+                if (enemies == null) return false;
+#endif
+                return enemies.GetSafeSideOverride(nativeSide, out _);
+            }
+            catch { return false; }
+#else
+            return false;
+#endif
+        }
+
+        private static int ReadSafeSideMask(Managers managers)
+        {
+            if (!RoleEnabled(RoleNinja) && !RoleEnabled(RoleBerserker)) return 0;
+            int mask = 0;
+            if (SafeSideRedirected(managers, SideLeft)) mask |= 1 << SideLeft;
+            if (SafeSideRedirected(managers, SideRight)) mask |= 1 << SideRight;
+            return mask;
+        }
+
+        private static bool SafeSideBit(int mask, int side) => (mask & (1 << side)) != 0;
+
         private static bool AnyRoleEnabled()
         {
             for (int r = 0; r < RoleCount; r++)
@@ -555,6 +625,7 @@ namespace KingdomEnhancedMod
             _faultedTargets.Clear();
             Array.Clear(_laneRetryAfter, 0, LaneCount);
             Array.Clear(_tierCursors, 0, _tierCursors.Length);
+            _lastSafeSideMask = -1;
             ClearSummaryState();
             Array.Clear(_motionLogged, 0, RoleCount);
             _summaryLogs = 0;
@@ -695,6 +766,7 @@ namespace KingdomEnhancedMod
         {
             int role = LaneRole(lane);
             return RoleReady(role) && _laneBuilt[lane] && _reserved[lane] == 0 && _laneSettingValues[lane] > 0
+                && !_laneSafeRedirected[lane]
                 && (TowerRole(role) ? _towerOpen[lane] > 0 : _laneSettingValues[lane] > SnapshotCoverage(lane));
         }
 
@@ -820,7 +892,7 @@ namespace KingdomEnhancedMod
         }
 
         // --------------------------------------------------------------- orders
-        private static void StepOrders(Banker banker, Kingdom kingdom,
+        private static void StepOrders(Banker banker, Managers managers,
             World world, float now, bool taxTick)
         {
 #if IL2CPP
@@ -845,7 +917,7 @@ namespace KingdomEnhancedMod
                 if (o.Phase == Phase.FinalWait && !AutoRestockCoinSlotVisual.ReadyForPurchase(o.VisualId, o.CoinsSent - 1))
                     actionDue = false;
 #endif
-                if (!OrderContextValid(o, banker, kingdom, world, actionDue, taxTick))
+                if (!OrderContextValid(o, banker, managers, world, actionDue, taxTick))
                 {
                     CancelOrder(i, "context");
                     continue;
@@ -948,7 +1020,7 @@ namespace KingdomEnhancedMod
             return arrived;
         }
 
-        private static bool OrderContextValid(Order o, Banker banker, Kingdom kingdom,
+        private static bool OrderContextValid(Order o, Banker banker, Managers managers,
             World world, bool actionDue = true, bool taxTick = true)
         {
             if (!GreekBankScope.IsActive) return false; // 作用域未激活时不处理订单
@@ -1015,6 +1087,7 @@ namespace KingdomEnhancedMod
             if (o.Side != SideAny)
             {
                 if (!LaneBuilt(o.Role, o.Side)) return false;
+                if (SafeSideRedirectRole(o.Role) && SafeSideRedirected(managers, o.Side)) return false;
                 int actualSide = AmmoRole(o.Role)
                     ? SiegeAmmoCounts.SideOfCached(o.TargetPtr, o.TargetInstanceId, target.Pointer)
                     : AutoRestockCounts.SideOfCached(o.TargetPtr, !ReferenceEquals(o.Shop, null) ? o.Shop.Pointer : IntPtr.Zero);
@@ -1063,7 +1136,7 @@ namespace KingdomEnhancedMod
                 return;
             }
             if (!RefreshRoleCounts(o.Role, !ShopRole(o.Role))
-                || !OrderContextValid(o, banker, kingdom, world))
+                || !OrderContextValid(o, banker, managers, world))
             { CancelOrder(orderIndex, "counts"); return; }
             int existing = ExistingCoverage(o.Role, o.Side);
             // 扣除本订单自身那1个预留，避免自我阻塞。
@@ -1286,11 +1359,15 @@ namespace KingdomEnhancedMod
         // ------------------------------------------------------------------ scan
         private static readonly List<ShopSnapshot> _candidateCache = new List<ShopSnapshot>();
 
-        private static void ScanAndAssign(Banker banker, Managers managers)
+        private static void ScanAndAssign(Banker banker, Managers managers, int safeSideMask)
         {
             for (int lane = 0; lane < LaneCount; lane++)
             {
                 int role = LaneRole(lane), side = LaneSide(lane);
+                bool wasSafeRedirected = _laneSafeRedirected[lane];
+                bool safeRedirected = SafeSideRedirectRole(role) && SafeSideBit(safeSideMask, side);
+                _laneSafeRedirected[lane] = safeRedirected;
+                if (wasSafeRedirected && !safeRedirected) _laneRetryAfter[lane] = 0f;
                 bool ammo = AmmoRole(role);
                 _roster[lane] = ammo ? 0 : Live(role, side);
                 _stock[lane] = ammo ? 0 : Stock(role, side);
@@ -1487,9 +1564,9 @@ namespace KingdomEnhancedMod
             {
                 Order o = _orders[i];
                 if (o.Phase == Phase.Departing) continue; // Paid orders only hold visual/lease slots.
-                if (!RoleEnabled(o.Role) || !RoleReady(o.Role) || !_laneBuilt[o.Lane])
+                if (!RoleEnabled(o.Role) || !RoleReady(o.Role) || !_laneBuilt[o.Lane] || _laneSafeRedirected[o.Lane])
                 {
-                    CancelOrder(i, "off");
+                    CancelOrder(i, _laneSafeRedirected[o.Lane] ? "safe-side" : "off");
                     continue;
                 }
                 int others = 0;
@@ -1535,6 +1612,7 @@ namespace KingdomEnhancedMod
                     else
                         head = "弹药 " + _ammo[lane] + " · 采购 " + reserved[lane];
                     if (reserved[lane] > 0) status = "采购中";
+                    else if (_laneSafeRedirected[lane]) status = "该侧已安全";
                     else if (TowerRole(role))
                         status = SnapshotCoverage(lane) >= _towerTotal[lane]
                             ? "已满 " + _towerTotal[lane] + " 座" : _laneBlockReason[lane] ?? "等待采购";

@@ -7,6 +7,12 @@ internal static class SidedLanes
 {
     internal static void RunAll()
     {
+        Run("single_safe_wing_pauses_ninja_and_berserker_only_on_that_wing", SafeWingPausesRecruiting);
+        Run("single_safe_wing_still_restocks_siege_ammo", SafeWingStillRestocksAmmo);
+        Run("safe_wing_cancels_unpaid_orders_on_scan_and_non_tax_actions", SafeWingCancelsUnpaid);
+        Run("safe_wing_lets_paid_orders_finish_departing", SafeWingKeepsPaidDeparture);
+        Run("matching_wing_safety_wakes_sleeping_restock_without_advancing_time", MatchingSafetyWakesRestock);
+        Run("missing_or_throwing_enemy_manager_allows_restock", EnemyManagerFailOpen);
         Run("equal_price_uses_least_stock_without_ignoring_lower_price", () =>
         {
             var e = NewEnv();
@@ -263,5 +269,185 @@ internal static class SidedLanes
                 Eq(right.TransactionCompleteCalls, 1, "right paid once");
             }
         });
+    }
+
+    private static void SafeWingPausesRecruiting()
+    {
+        foreach (bool rightSafe in new[] { true, false })
+        {
+            var e = NewEnv();
+            e.Enemies.RightSafe = rightSafe;
+            e.Enemies.LeftSafe = !rightSafe;
+            e.Banker._stashedCoins = 20;
+            int safeSide = rightSafe ? 1 : 0;
+            var shops = new[] { e.MakeShop(2, 1), e.MakeShop(2, 1), e.MakeShop(3, 1), e.MakeShop(3, 1) };
+            for (int i = 0; i < shops.Length; i++)
+                shops[i].transform.position = new Vector3(i % 2 == 0 ? -10 : 10, 0, 0);
+            Role(2, true, 1);
+            Role(3, true, 1);
+
+            e.Tick();
+            foreach (int role in new[] { 2, 3 })
+            {
+                Eq(PatchEconomy_AutoRestock.GetSummary(role, safeSide), "现有 0 · 待领 0 · 采购 0 · 该侧已安全", "safe wing does not order");
+                Has(PatchEconomy_AutoRestock.GetSummary(role, 1 - safeSide), "采购 1", "opposite wing orders");
+            }
+            Eq(Reserved, 2, "only two orders on the wing with enemies");
+            Ok(PumpUntil(e, () => Spend == 2 && Reserved == 0), "both roles buy and walk out");
+            for (int i = 0; i < shops.Length; i++)
+                Eq(shops[i].TransactionCompleteCalls, i % 2 == safeSide ? 0 : 1, "native purchases stay on the wing with enemies");
+            Eq(e.Banker._stashedCoins, 16, "only the two opposite-wing orders are charged");
+        }
+    }
+
+    private static void SafeWingStillRestocksAmmo()
+    {
+        var e = NewEnv();
+        e.Enemies.RightSafe = true;
+        Role(2, true, 1);
+        Role(6, true, 1);
+        Role(7, true, 1);
+        var ninja = e.MakeShop(2, 1);
+        var barrel = e.MakeAmmo(6, 1, 0);
+        var jar = e.MakeAmmo(7, 1, 0);
+        e.Banker._stashedCoins = 10;
+        e.Tick();
+
+        Has(PatchEconomy_AutoRestock.GetSummary(2, 1), "该侧已安全", "recruiting is paused on the same wing");
+        Ok(PumpUntil(e, () => Spend == 2), "the safe wing can still buy both ammo types");
+        Eq(ninja.TransactionCompleteCalls, 0, "right ninja shop stayed paused");
+        Eq(barrel.TransactionCompleteCalls, 1, "right barrel purchased");
+        Eq(jar.TransactionCompleteCalls, 1, "right jar purchased");
+        Eq(e.Banker._stashedCoins, 6, "both ammo purchases debited");
+    }
+
+    private static void SafeWingCancelsUnpaid()
+    {
+        foreach (int role in new[] { 2, 3 })
+        foreach (string action in new[] { "scan", "last coin", "purchase" })
+        {
+            var e = NewEnv();
+            Role(role, true, 1);
+            var right = e.MakeShop(role, 1);
+            e.Banker._stashedCoins = 10;
+            e.Tick();
+            Eq(Reserved, 1, "right order started while both wings have enemies");
+
+            int coinsBefore = action == "purchase" ? 2 : 1;
+            Ok(PumpUntil(e, () => AutoRestockCoinSlotVisual.TotalCoinsLaunched == coinsBefore), "order reached the expected coin stage");
+            if (action == "scan")
+            {
+                e.Enemies.RightSafe = true;
+                e.Tick();
+            }
+            else
+            {
+                if (action == "purchase")
+                {
+                    e.Frame(0.23f, tax: false);
+                    Eq(AutoRestockCoinSlotVisual.SeatedCoinCount, 2, "both coins landed before the final wait expires");
+                }
+                Eq(Spend, 0, "order is still unpaid");
+                e.Enemies.RightSafe = true;
+                e.Frame(action == "last coin" ? 0.21f : 0.13f, tax: false);
+                Eq(AutoRestockCoinSlotVisual.TotalCoinsLaunched, coinsBefore, "no additional visual coin after the safety flip");
+                Eq(Reserved, 0, "due action cancels on the non-tax frame");
+                e.Tick();
+            }
+
+            Eq(Reserved, 0, "unpaid assistant released and lane blocked");
+            Eq(right.TransactionCompleteCalls, 0, "canceled order never calls native purchase");
+            Eq(Spend, 0, "canceled order never spends");
+            Eq(e.Banker._stashedCoins, 10, "balance untouched");
+            Eq(PatchEconomy_AutoRestock.GetSummary(role, 1), "现有 0 · 待领 0 · 采购 0 · 该侧已安全", "scan refreshes the safe wing summary");
+
+            e.Enemies.RightSafe = false;
+            e.Tick();
+            Eq(Reserved, 1, "redirect ending clears the canceled order's retry delay immediately");
+        }
+    }
+
+    private static void SafeWingKeepsPaidDeparture()
+    {
+        var e = NewEnv();
+        Role(2, true, 1);
+        Role(3, true, 1);
+        var ninja = e.MakeShop(2, 1);
+        var berserker = e.MakeShop(3, 1);
+        e.Banker._stashedCoins = 10;
+        e.Tick();
+        Ok(PumpUntil(e, () => Spend == 2), "both right orders paid");
+        Eq(Reserved, 2, "paid assistants are still walking out");
+
+        e.Enemies.RightSafe = true;
+        int movesBefore = BankAssistantCoordinator.MoveCalls;
+        e.Frame();
+        Eq(Reserved, 2, "safety scan preserves both departure reservations");
+        Eq(BankAssistantCoordinator.MoveCalls, movesBefore + 2, "both paid assistants keep walking");
+        Ok(PumpUntil(e, () => Reserved == 0), "both departure reservations released after walking out");
+        Eq(ninja.TransactionCompleteCalls, 1, "ninja charged once");
+        Eq(berserker.TransactionCompleteCalls, 1, "berserker charged once");
+        Eq(Spend, 2, "no extra debit on departure");
+        Eq(e.Banker._stashedCoins, 6, "balance reflects the original purchases");
+    }
+
+    private static void MatchingSafetyWakesRestock()
+    {
+        foreach (bool bothSafe in new[] { true, false })
+        {
+            var e = NewEnv();
+            Role(2, true, 1);
+            Role(3, true, 1);
+            foreach (int role in new[] { 2, 3 })
+            {
+                var left = e.MakeShop(role, 1);
+                left.transform.position = new Vector3(-10, 0, 0);
+                left.Items = 1;
+                AutoRestockCounts.HookShopAddItem(left);
+            }
+            var ninja = e.MakeShop(2, 1);
+            var berserker = e.MakeShop(3, 1);
+            e.Banker._stashedCoins = 10;
+            e.Enemies.RightSafe = true;
+            e.Tick();
+            Eq(Reserved, 0, "left wing met, right wing paused");
+            var nextScan = typeof(PatchEconomy_AutoRestock).GetField("_nextScanTime", BindingFlags.NonPublic | BindingFlags.Static);
+            Eq((float)nextScan.GetValue(null), float.PositiveInfinity, "planner is asleep with no timed scan");
+            long countsVersion = AutoRestockCounts.Version;
+            float now = Time.time;
+
+            e.Enemies.LeftSafe = e.Enemies.RightSafe = bothSafe;
+            e.Tick();
+            Eq(Time.time, now, "wake in the same frame");
+            Eq(AutoRestockCounts.Version, countsVersion, "counts did not wake the planner");
+            Eq(e.Banker._stashedCoins, 10, "balance did not wake the planner");
+            Eq(Reserved, 2, "safety alone resumes both right orders");
+            Ok(PumpUntil(e, () => Spend == 2), "both resumed orders complete");
+            Eq(ninja.TransactionCompleteCalls, 1, "right ninja restocked");
+            Eq(berserker.TransactionCompleteCalls, 1, "right berserker restocked");
+        }
+    }
+
+    private static void EnemyManagerFailOpen()
+    {
+        foreach (bool missing in new[] { true, false })
+        {
+            var e = NewEnv();
+            e.Enemies.RightSafe = true;
+            if (missing) e.M.enemies = null;
+            else e.Enemies.ThrowOnQuery = true;
+            Role(2, true, 1);
+            Role(3, true, 1);
+            var ninja = e.MakeShop(2, 1);
+            var berserker = e.MakeShop(3, 1);
+            e.Banker._stashedCoins = 10;
+            e.Tick();
+
+            Eq(Reserved, 2, "unavailable enemy manager does not block dispatch");
+            Ok(PumpUntil(e, () => Spend == 2), "unavailable enemy manager does not block debit");
+            Eq(ninja.TransactionCompleteCalls, 1, "right ninja restocked");
+            Eq(berserker.TransactionCompleteCalls, 1, "right berserker restocked");
+            Eq(KingdomEnhancedPlugin.Instance.LogSource.Warnings.Count, 0, "no tick fault escapes the native query guard");
+        }
     }
 }
