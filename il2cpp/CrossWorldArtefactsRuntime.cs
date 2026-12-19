@@ -14,6 +14,17 @@ using Object = UnityEngine.Object;
 
 namespace KingdomEnhancedMod;
 
+internal readonly struct OrbitItemVisual
+{
+    internal readonly Sprite[] Frames;
+    internal readonly Material Material;
+    internal readonly Vector2 VisibleCenter, VisibleSize;
+    internal readonly Vector2[] FrameCenters;
+
+    internal OrbitItemVisual(Sprite[] frames, Material material, Vector2 center, Vector2 size, Vector2[] frameCenters)
+        => (Frames, Material, VisibleCenter, VisibleSize, FrameCenters) = (frames, material, center, size, frameCenters);
+}
+
 internal static class CrossWorldArtefactsRuntime
 {
     private static readonly int[] Biomes = { Policy.NorseBiomeIndex, Policy.GreeceBiomeIndex, Policy.EgyptBiomeIndex };
@@ -46,6 +57,247 @@ internal static class CrossWorldArtefactsRuntime
     private static readonly Sprite[] ItemSprites = new Sprite[Policy.MaximumItemType + 1];
     private static readonly Material[] ItemMaterials = new Material[Policy.MaximumItemType + 1];
     private static AudioEmitter _itemSwitchSound;
+
+    private const string PuzzlePrefabs = "prefabs/buildings and interactive/puzzles/";
+    private const string GreekRewards = "prefabs/buildings and interactive/greece/quests/quest_reward_";
+    private const string EgyptianRewards = "prefabs/buildings and interactive/egypt/quests/quest_egypt_reward_";
+    private const string ObjectVisuals = "Object Visuals";
+    private const string HelItemPrefab = "prefabs/itemsofpower/helshead";
+    private const string HelIdlePrefix = "puzzle_hel_head_idle_";
+    private const string EmissiveName = "Pow-Emissive", AdditiveName = "Pow-Emissive-Additive";
+
+    private static readonly OrbitItemVisual[] OrbitVisuals = new OrbitItemVisual[Items.Length];
+    private static readonly bool[] OrbitVisualAttempted = new bool[Items.Length];
+    private static Material _orbitEmissive, _orbitAdditive, _orbitDefault;
+    private static Sprite _orbitGlow;
+    private static bool _orbitGlowSearched, _orbitGlowHadSprite, _orbitGlowHadAdditive, _orbitDefaultMissing;
+
+    internal static bool TryGetOrbitItemVisual(int itemType, out OrbitItemVisual visual)
+    {
+        visual = default;
+        if (!ArtefactOrbitPolicy.IsItem(itemType) || itemType >= 9 && !EgyptAvailable) return false;
+        var cached = OrbitVisuals[itemType];
+        if (!OrbitVisualAttempted[itemType]
+            || cached.Frames != null && (!HasLiveFrames(cached.Frames) || cached.Material == null))
+        {
+            OrbitVisualAttempted[itemType] = true;
+            OrbitVisuals[itemType] = LoadOrbitItemVisual(itemType);
+        }
+        visual = OrbitVisuals[itemType];
+        if (visual.Frames != null && _orbitEmissive != null && visual.Material != _orbitEmissive)
+            OrbitVisuals[itemType] = visual = new OrbitItemVisual(visual.Frames, _orbitEmissive,
+                visual.VisibleCenter, visual.VisibleSize, visual.FrameCenters);
+        return visual.Frames != null && HasLiveFrames(visual.Frames);
+    }
+
+    private static bool HasLiveFrames(Sprite[] frames)
+    {
+        if (frames == null || frames.Length == 0) return false;
+        for (int i = 0; i < frames.Length; i++)
+            if (frames[i] == null) return false;
+        return true;
+    }
+
+    private static OrbitItemVisual LoadOrbitItemVisual(int itemType)
+    {
+        var (path, child, spriteName) = itemType switch
+        {
+            1 => (PuzzlePrefabs + "thor/thorpuzzlestatue", "hammer", "puzzle_thor_hammer"),
+            2 => (PuzzlePrefabs + "hel/helpuzzle", "", "puzzle_hel_head"),
+            3 => (PuzzlePrefabs + "heimdall/heimdallpuzzle", "water_statues/horn", "puzzle_heimdall_horn"),
+            4 => (PuzzlePrefabs + "puzzle_loki_norselands", "staff", "puzzle_loki_staff"),
+            5 => (GreekRewards + "hephaestus", ObjectVisuals, "hephaestus_hammer_reward"),
+            6 => (GreekRewards + "hermes", ObjectVisuals, "hermes_staff_reward"),
+            7 => (GreekRewards + "artemis", ObjectVisuals, "artemis_bow_reward"),
+            8 => (GreekRewards + "athena", ObjectVisuals, "athena_shield_reward"),
+            9 => (EgyptianRewards + "staffofra", ObjectVisuals, "Item_Staff_Egypt"),
+            10 => (EgyptianRewards + "bookofthedead", ObjectVisuals, "Item_Book_Egypt_Scale_Front"),
+            11 => (EgyptianRewards + "flailofanubis", ObjectVisuals, "Item_Flail_Egypt"),
+            12 => (EgyptianRewards + "scepterofkhonsu", "RewardRoot/" + ObjectVisuals, "Item_Sceptre_Egypt"),
+            _ => throw new ArgumentOutOfRangeException(nameof(itemType))
+        };
+        var prefab = Resources.Load<GameObject>(path);
+        var renderer = FindOrbitRenderer(prefab, child, spriteName,
+            itemType == 10 ? "Book_Of_The_Dead_Pickup_Egypt" : null);
+        Sprite sprite = renderer != null ? renderer.sprite : null;
+        Material sourceMaterial = renderer != null ? renderer.sharedMaterial : null;
+        Sprite[] frames = itemType == 2 ? FindHelFrames(ref sprite) : null;
+
+        if (frames == null && sprite == null)
+        {
+            if (Items[itemType] == null && BiomeHolder.Inst != null) LoadAssets(BiomeHolder.Inst);
+            var item = Items[itemType];
+            var itemPrefab = item != null ? item.gameObject : itemType == 2 ? Resources.Load<GameObject>(HelItemPrefab) : null;
+            renderer = FindOrbitRenderer(itemPrefab, "", null);
+            if (renderer != null)
+            {
+                sprite = renderer.sprite;
+                sourceMaterial = renderer.sharedMaterial;
+            }
+            else if (!TryGetCachedItemVisual(itemType, out sprite, out sourceMaterial)) return default;
+        }
+
+        frames ??= new[] { sprite };
+        ComputeVisibleBounds(frames[0], out var center, out var size);
+        Vector2[] frameCenters = null;
+        if (frames.Length > 1)
+        {
+            frameCenters = new Vector2[frames.Length];
+            frameCenters[0] = center;
+            for (int i = 1; i < frames.Length; i++)
+            {
+                ComputeVisibleBounds(frames[i], out frameCenters[i], out var frameSize);
+                size = Vector2.Max(size, frameSize);
+            }
+        }
+
+        CacheOrbitMaterial(sourceMaterial);
+        FindOrbitMaterials();
+        var material = _orbitEmissive;
+        if (material == null)
+        {
+            string name = sourceMaterial != null ? sourceMaterial.name : "";
+            material = sourceMaterial != null && sourceMaterial.shader != null
+                && name.IndexOf("Sparkle", StringComparison.OrdinalIgnoreCase) < 0
+                && name.IndexOf("Recolor", StringComparison.OrdinalIgnoreCase) < 0
+                ? sourceMaterial : OrbitDefaultMaterial();
+        }
+        return new OrbitItemVisual(frames, material, center, size, frameCenters);
+    }
+
+    private static SpriteRenderer FindOrbitRenderer(GameObject prefab, string childPath, string spriteName,
+        string fallbackName = null)
+    {
+        if (prefab == null) return null;
+        var target = childPath.Length == 0 ? prefab.transform : prefab.transform.Find(childPath);
+        var renderer = target != null ? target.GetComponent<SpriteRenderer>() : null;
+        if (Matches(renderer, spriteName)) return renderer;
+
+        SpriteRenderer fallback = null;
+        var renderers = prefab.GetComponentsInChildren<SpriteRenderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            renderer = renderers[i];
+            if (Matches(renderer, spriteName)) return renderer;
+            if (fallback == null && fallbackName != null && Matches(renderer, fallbackName)) fallback = renderer;
+        }
+        return fallback;
+
+        static bool Matches(SpriteRenderer candidate, string expected)
+        {
+            var sprite = candidate != null ? candidate.sprite : null;
+            return sprite != null && (expected == null || string.Equals(sprite.name, expected, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private static Sprite[] FindHelFrames(ref Sprite fallback)
+    {
+        var frames = new Sprite[6];
+        var sprites = Resources.FindObjectsOfTypeAll<Sprite>();
+        for (int i = 0; i < sprites.Length; i++)
+        {
+            var sprite = sprites[i];
+            if (sprite == null) continue;
+            string name = sprite.name;
+            if (fallback == null && name == "puzzle_hel_head") fallback = sprite;
+            if (name.Length != HelIdlePrefix.Length + 1 || !name.StartsWith(HelIdlePrefix, StringComparison.Ordinal)) continue;
+            int frame = name[HelIdlePrefix.Length] - '0';
+            if ((uint)frame < (uint)frames.Length) frames[frame] = sprite;
+        }
+        for (int i = 0; i < frames.Length; i++)
+            if (frames[i] == null) return null;
+        return frames;
+    }
+
+    internal static bool TryGetOrbitGlowAssets(out Material additiveMaterial, out Sprite nativeGlowSprite)
+    {
+        if (!_orbitGlowSearched || _orbitGlowHadSprite && _orbitGlow == null || _orbitGlowHadAdditive && _orbitAdditive == null)
+        {
+            _orbitGlowSearched = true;
+            if (_orbitGlow == null)
+            {
+                var hel = Items[2] != null ? Items[2].gameObject : Resources.Load<GameObject>(HelItemPrefab);
+                var glow = FindOrbitRenderer(hel, "Torch/Fire/Glow", "glow");
+                if (glow != null)
+                {
+                    _orbitGlow = glow.sprite;
+                    CacheOrbitMaterial(glow.sharedMaterial);
+                }
+                if (_orbitGlow == null)
+                {
+                    var sprites = Resources.FindObjectsOfTypeAll<Sprite>();
+                    for (int i = 0; i < sprites.Length; i++)
+                    {
+                        var sprite = sprites[i];
+                        if (sprite == null || sprite.name != "glow") continue;
+                        _orbitGlow = sprite;
+                        break;
+                    }
+                }
+            }
+            FindOrbitMaterials();
+            if (_orbitGlow != null) _orbitGlowHadSprite = true;
+            if (_orbitAdditive != null) _orbitGlowHadAdditive = true;
+        }
+        additiveMaterial = _orbitAdditive;
+        nativeGlowSprite = _orbitGlow;
+        return additiveMaterial != null && nativeGlowSprite != null;
+    }
+
+    private static void CacheOrbitMaterial(Material material)
+    {
+        if (material == null || material.shader == null) return;
+        string name = material.name;
+        if (_orbitEmissive == null && name == EmissiveName) _orbitEmissive = material;
+        if (_orbitAdditive == null && name == AdditiveName) _orbitAdditive = material;
+    }
+
+    private static void FindOrbitMaterials()
+    {
+        if (_orbitEmissive != null && _orbitAdditive != null) return;
+        var materials = Resources.FindObjectsOfTypeAll<Material>();
+        for (int i = 0; i < materials.Length && (_orbitEmissive == null || _orbitAdditive == null); i++)
+        {
+            var material = materials[i];
+            if (material != null && (material.name == EmissiveName || material.name == AdditiveName))
+                CacheOrbitMaterial(material);
+        }
+    }
+
+    internal static Material OrbitDefaultMaterial()
+    {
+        if (_orbitDefault == null && !_orbitDefaultMissing)
+        {
+            var shader = Shader.Find("Sprites/Default");
+            if (shader != null) _orbitDefault = new Material(shader) { name = "KEM_OrbitSprites" };
+            else _orbitDefaultMissing = true;
+        }
+        return _orbitDefault;
+    }
+
+    private static void ComputeVisibleBounds(Sprite sprite, out Vector2 center, out Vector2 size)
+    {
+        var vertices = sprite.vertices;
+        if (vertices != null && vertices.Length > 0)
+        {
+            var min = vertices[0];
+            var max = min;
+            for (int i = 1; i < vertices.Length; i++)
+            {
+                min = Vector2.Min(min, vertices[i]);
+                max = Vector2.Max(max, vertices[i]);
+            }
+            size = max - min;
+            if (size.x > 0f && size.y > 0f && float.IsFinite(size.x) && float.IsFinite(size.y))
+            {
+                center = (min + max) * 0.5f;
+                return;
+            }
+        }
+        var bounds = sprite.bounds;
+        center = new Vector2(bounds.center.x, bounds.center.y);
+        size = new Vector2(bounds.size.x, bounds.size.y);
+    }
 
     internal static bool TryGetCachedItemVisual(int itemType, out Sprite sprite, out Material material)
     {
@@ -756,6 +1008,12 @@ internal static class CrossWorldArtefactsRuntime
         ClearShrines();
         Array.Clear(ItemSprites, 0, ItemSprites.Length);
         Array.Clear(ItemMaterials, 0, ItemMaterials.Length);
+        Array.Clear(OrbitVisuals, 0, OrbitVisuals.Length);
+        Array.Clear(OrbitVisualAttempted, 0, OrbitVisualAttempted.Length);
+        if (_orbitDefault != null) Object.Destroy(_orbitDefault);
+        _orbitEmissive = _orbitAdditive = _orbitDefault = null;
+        _orbitGlow = null;
+        _orbitGlowSearched = _orbitGlowHadSprite = _orbitGlowHadAdditive = _orbitDefaultMissing = false;
         _itemSwitchSound = null;
     }
 

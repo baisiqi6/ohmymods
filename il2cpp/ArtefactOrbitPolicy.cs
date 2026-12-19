@@ -63,6 +63,24 @@ internal static class ArtefactOrbitPolicy
     internal static bool IsItem(int item) => item is >= 1 and <= CrossWorldArtefactsPolicy.MaximumItemType;
     internal static int RequiredForeignShrines(bool egyptAvailable) => egyptAvailable ? 2 : 1;
 
+    internal static float ComputeIconScale(float visibleWidth, float visibleHeight)
+    {
+        float maxDim = MathF.Max(visibleWidth, visibleHeight);
+        if (!(maxDim > 0.001f) || !float.IsFinite(maxDim)) return 1f;
+        return Math.Clamp(0.78f / maxDim, 0.58f, 1.28f);
+    }
+
+    internal static (float R, float G, float B) ResolveRealmAccent(int itemType) => itemType switch
+    {
+        1 or 3 or 4 => (0.42f, 0.84f, 1.00f),
+        2 => (0.46f, 0.96f, 0.88f),
+        5 => (1.00f, 0.56f, 0.22f),
+        6 or 7 or 8 => (1.00f, 0.84f, 0.38f),
+        9 or 12 => (1.00f, 0.80f, 0.26f),
+        10 or 11 => (0.34f, 0.92f, 0.82f),
+        _ => (1f, 1f, 1f)
+    };
+
     internal static bool CanShowMonument(bool enabled, bool authority, bool challenge, int biome,
         bool egyptAvailable, bool nativeShrineInTown, bool foreignShrinesInTown)
         => enabled && authority && !challenge && CrossWorldArtefactsPolicy.FirstItem(biome, egyptAvailable) != 0
