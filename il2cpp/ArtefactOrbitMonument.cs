@@ -14,6 +14,7 @@ using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
 using Art = KingdomEnhancedMod.ArtefactOrbitArtContract;
 using Policy = KingdomEnhancedMod.ArtefactOrbitPolicy;
+using Sync = KingdomEnhancedMod.ArtefactOrbitSync;
 using Object = UnityEngine.Object;
 
 namespace KingdomEnhancedMod;
@@ -33,12 +34,26 @@ internal static class ArtefactOrbitMonument
         internal int PaidPrice;
     }
 
+    private sealed class ClientPurchase
+    {
+        internal uint RequestId;
+        internal int Land, TargetSlots;
+        internal Point Point;
+        internal Player Player;
+        internal DroppableCurrency[] Coins;
+        internal bool ObservedTarget;
+    }
+
     private static GameObject _root;
     private static Transform _layer;
     private static Point _unlock, _toggle;
     private static readonly SpriteRenderer[] Orbs = new SpriteRenderer[Policy.MaxExtensionSlots];
     private static CustomShopLighting _lighting;
-    private static int _land = -1;
+    private static int _land = -1, _monumentBiome;
+    private static Vector3 _reportedPosition;
+    private static OrbitSyncState _clientSnapshot;
+    private static ClientPurchase _pending;
+    private static bool _online, _client;
     private static float _nextCheck, _pulse;
     private static Player _pulsePlayer;
     private static bool _eligible, _creationFailed;
@@ -48,26 +63,50 @@ internal static class ArtefactOrbitMonument
         var managers = Managers.Inst;
         var game = managers?.game;
         var layer = managers?.world?.gameLayer;
-        if (layer == null || game == null || game.state is not (Game.State.Playing or Game.State.Menu))
+        if (layer == null || game == null || (!ArtefactOrbitRuntime.IsPlaying(game.state) && game.state != Game.State.Menu))
         {
             if (_root != null) Clear();
             return;
         }
-        if (_layer != layer || _land != game.currentLand)
+        bool online = NetworkBigBoss.IsOnline;
+        bool client = online && !NetworkBigBoss.HasWorldAuth;
+        if (_layer != layer || _land != game.currentLand || _online != online || _client != client)
         {
-            Clear();
+            DestroyMonument();
+            _nextCheck = _pulse = 0f;
+            _creationFailed = false;
             _layer = layer;
             _land = game.currentLand;
+            _online = online;
+            _client = client;
+        }
+
+        if (client)
+        {
+            try { ReconcileClient(layer, _clientSnapshot); }
+            catch (Exception error)
+            {
+                DestroyMonument();
+                _creationFailed = true;
+                ArtefactOrbitPersistence.Warn(error);
+            }
         }
         if (game.state == Game.State.Menu || !game.InPlayableState || Time.timeScale <= 0f) return;
 
         var kingdom = managers.kingdom;
-        if (Time.time >= _nextCheck)
+        if (!client && Time.time >= _nextCheck)
         {
             _nextCheck = Time.time + 0.5f;
+            bool wasEligible = _eligible;
             Reconcile(managers, kingdom, layer);
+            if (wasEligible != _eligible) ArtefactOrbitRuntime.NotifyHostDirty();
         }
         if (_root == null) return;
+        if (online && !client && !_reportedPosition.Equals(_root.transform.position))
+        {
+            _reportedPosition = _root.transform.position;
+            ArtefactOrbitRuntime.NotifyHostDirty();
+        }
         Player near = Nearest(kingdom, _unlock.Root.transform.position.x);
         UpdatePrice(_unlock, near, kingdom);
         UpdatePrice(_toggle, Nearest(kingdom, _toggle.Root.transform.position.x), kingdom);
@@ -78,10 +117,11 @@ internal static class ArtefactOrbitMonument
     {
         _eligible = false;
         var global = GlobalSaveData.loaded;
-        bool local = ArtefactOrbitPersistence.IsLocalCampaign(global);
-        int biome = local ? CampaignSaveData.current?.BiomeIndex ?? -1 : -1;
-        if (CrossWorldArtefactsRuntime.Enabled && local && kingdom != null && managers.payables != null
-            && kingdom.castle != null && ArtefactOrbitRuntime.GetState(kingdom.playerOne) != null)
+        bool canRun = ArtefactOrbitPersistence.CanRunOrbit(global);
+        int biome = canRun ? CampaignSaveData.current?.BiomeIndex ?? -1 : -1;
+        if (CrossWorldArtefactsRuntime.Enabled && canRun && kingdom != null && managers.payables != null
+            && kingdom.castle != null && (ArtefactOrbitRuntime.GetState(kingdom.playerOne) != null
+                || ArtefactOrbitRuntime.GetState(kingdom.playerTwo) != null))
         {
             float? left = ZhugeRuntime.FindTownWallX(kingdom, layer, Side.Left);
             float? right = ZhugeRuntime.FindTownWallX(kingdom, layer, Side.Right);
@@ -157,7 +197,7 @@ internal static class ArtefactOrbitMonument
 
     private static void TryCreate(PayableManager payables, Kingdom kingdom, Transform layer, float left, float right, int biome)
     {
-        if (NetworkPostbox.Instance == null || payables.AllPayables == null || payables._allBlockers == null
+        if ((!_online && NetworkPostbox.Instance == null) || payables.AllPayables == null || payables._allBlockers == null
             || !TryNativeGroundAnchor(payables, layer, out float ground)) return;
         var reference = ZhugeVisuals.FindShopReferenceRenderer(layer);
         if (reference == null) return;
@@ -173,6 +213,12 @@ internal static class ArtefactOrbitMonument
             && !HeroShopPlacement.Find(left, right, width, x => Fits(x)
                 && !payables.OverlapsAnyExclusions(x, width, false), () => exclusions, out position)) return;
 
+        CreateMonument(layer, biome, new Vector3(position, ground, reference.transform.position.z), reference);
+        ArtefactOrbitRuntime.NotifyHostDirty();
+    }
+
+    private static void CreateMonument(Transform layer, int biome, Vector3 position, SpriteRenderer reference)
+    {
 #if IL2CPP
         if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(ArtefactOrbitPayableOwner)))
             ClassInjector.RegisterTypeInIl2Cpp(typeof(ArtefactOrbitPayableOwner),
@@ -182,7 +228,8 @@ internal static class ArtefactOrbitMonument
         _root = new GameObject("KEM_ArtefactOrbitMonument");
         _root.SetActive(false);
         _root.transform.SetParent(layer, false);
-        _root.transform.position = new Vector3(position, ground, reference.transform.position.z);
+        _root.transform.position = _reportedPosition = position;
+        _monumentBiome = biome;
         ArtefactOrbitVisuals.AddRenderer(_root, ArtefactOrbitVisuals.Monument(biome), reference, 0);
         for (int i = 0; i < Orbs.Length; i++)
         {
@@ -195,7 +242,7 @@ internal static class ArtefactOrbitMonument
 
         _unlock = new Point { Unlock = true };
         _toggle = new Point();
-        CreatePoint(_unlock, skin.UnlockLocalX, width);
+        CreatePoint(_unlock, skin.UnlockLocalX, Policy.OrbitShrineHalfWidth);
         CreatePoint(_toggle, skin.SwitchLocalX, 0f);
         _lighting = new CustomShopLighting("ArtefactOrbit");
         _lighting.Attach(_root.transform, biome);
@@ -207,7 +254,7 @@ internal static class ArtefactOrbitMonument
         point.Root = new GameObject(point.Unlock ? "Unlock artefact slots" : "Cycle artefact slots");
         point.Root.transform.SetParent(_root.transform, false);
         point.Root.transform.localPosition = new Vector3(x, 0f, 0f);
-        point.Root.AddComponent<CRPCStamp>();
+        if (!_online) point.Root.AddComponent<CRPCStamp>();
         point.Owner = point.Root.AddComponent<ArtefactOrbitPayableOwner>();
         point.Pay = (PayAction)((Player player) => Complete(point, player));
         point.Started = (PayAction)((Player player) => Arm(point, player));
@@ -239,11 +286,174 @@ internal static class ArtefactOrbitMonument
         if (owner.OnPay == null || owner.CanPay(null) || owner.IsLocked(null, out LockIndicator.LockReason reason)
             || reason != LockIndicator.LockReason.NotLocked)
             throw new InvalidOperationException("Artefact orbit payment owner interface mismatch.");
+        if (_online) return;
         point.Postbox = NetworkPostbox.Instance;
         point.Header = point.Postbox.RegisterObject(point.Root, CRPCType.SemiStatic);
         if (point.Header == null || point.Header.NetID == 0 || payable.parentHeaderRef == null
             || payable.parentHeaderRef.Pointer != point.Header.Pointer)
             throw new InvalidOperationException("Artefact orbit payment header mismatch.");
+    }
+
+    internal static void TryGetHostMonumentSnapshot(out bool present, out int biome, out float x, out float y, out float z)
+    {
+        present = false;
+        biome = 0;
+        x = y = z = 0f;
+        var managers = Managers.Inst;
+        if (!_online || _client || !_eligible || _root == null || _land != managers?.game?.currentLand
+            || _layer != managers?.world?.gameLayer || _monumentBiome != CampaignSaveData.current?.BiomeIndex)
+            return;
+        var pos = _root.transform.position;
+        (present, biome, x, y, z) = (true, _monumentBiome, pos.x, pos.y, pos.z);
+    }
+
+    internal static void ApplyClientSnapshot(OrbitSyncState state) => _clientSnapshot = state;
+
+    internal static void ObserveClientPurchase(OrbitSyncState state)
+    {
+        if (_pending is not { } pending || !state.Enabled || state.Land != pending.Land
+            || state.Biome != _monumentBiome) return;
+        var player = state.Players[1];
+        pending.ObservedTarget |= (pending.Point.Unlock ? player.UnlockedSlots : player.EnabledSlots) == pending.TargetSlots;
+    }
+
+    private static void ReconcileClient(Transform layer, OrbitSyncState state)
+    {
+        if (state == null || !state.MonumentPresent)
+        {
+            if (_root != null) DestroyMonument();
+            _creationFailed = false;
+            return;
+        }
+
+        var position = new Vector3(state.MonX, state.MonY, state.MonZ);
+        if (_root != null && _monumentBiome != state.MonumentBiome) DestroyMonument();
+        if (_root == null)
+        {
+            if (_creationFailed || Managers.Inst?.payables == null) return;
+            var reference = ZhugeVisuals.FindShopReferenceRenderer(layer);
+            if (reference == null) return;
+            CreateMonument(layer, state.MonumentBiome, position, reference);
+        }
+        else if (!_root.transform.position.Equals(position)) _root.transform.position = position;
+        _eligible = true;
+    }
+
+    private static bool IsPayable(Point point, Payable payable)
+        => point?.Payable != null && payable != null && point.Payable.Pointer == payable.Pointer;
+
+    internal static bool IsMonumentPayable(Payable payable) => IsPayable(_unlock, payable) || IsPayable(_toggle, payable);
+
+    internal static void BeginClientPurchase(Payable payable)
+    {
+        var point = IsPayable(_unlock, payable) ? _unlock : _toggle;
+        var player = payable.interactingPlayer;
+        if (TryBeginClientPurchase(point, player)) return;
+        if (player != null && player.hasLocalAuthority && player._floatingCurrency?.Count > 0)
+        {
+            player.CancelTransaction();
+            player.DropFloatingCurrency();
+        }
+    }
+
+    private static bool TryBeginClientPurchase(Point point, Player player)
+    {
+        if (_pending != null || !_client || !_eligible || player == null || player.playerId != 1
+            || point?.Payable == null || !CanPay(point.Owner.Pointer, player) || point.Payer != player) return false;
+
+        var state = ArtefactOrbitRuntime.GetState(player);
+        var floating = player._floatingCurrency;
+        int price = Price(point, state);
+        if (floating == null || floating.Count != price) return false;
+        var coins = new DroppableCurrency[price];
+        for (int i = 0; i < coins.Length; i++)
+        {
+#if MONO
+            var coin = floating[i] as DroppableCurrency;
+#else
+            var coin = floating[i]?.TryCast<DroppableCurrency>();
+#endif
+            if (coin == null || coin.CurrencyType != CurrencyType.Coins) return false;
+            coins[i] = coin;
+        }
+        var action = point.Unlock ? Sync.ActionKind.UnlockSlot : Sync.ActionKind.CycleSlots;
+        if (!ArtefactOrbitRuntime.TryBeginClientAction(action, (byte)price, out uint reqId)) return false;
+
+        _pending = new ClientPurchase
+        {
+            RequestId = reqId, Land = _land, Point = point, Player = player, Coins = coins,
+            TargetSlots = point.Unlock ? state.UnlockedSlots + 1 : (state.EnabledSlots + 1) % (state.UnlockedSlots + 1)
+        };
+        // The native player consumes and clears this list as soon as TransactionComplete returns.
+        floating.Clear();
+        point.Payable.forceBlockPayment = true;
+        return true;
+    }
+
+    internal static bool TryExecuteHostAction(OrbitActionRequest request, Player player)
+    {
+        if (!_online || _client || !_eligible || _land != request.Land || IslandSaveData.isSavingGame
+            || !CrossWorldArtefactsRuntime.Enabled || _root == null
+            || _monumentBiome != CampaignSaveData.current?.BiomeIndex) return false;
+        var point = request.Action == Sync.ActionKind.UnlockSlot ? _unlock : _toggle;
+        int price = Price(point, ArtefactOrbitRuntime.GetState(player));
+        if (price == 0 || price != request.ExpectedPrice) return false;
+        ArtefactOrbitRuntime.SetSlotCount(player, point.Unlock);
+        Pulse(point, player);
+        return true;
+    }
+
+    internal static void ApplyClientActionOutcome(Sync.ActionStatus status, OrbitActionResult result)
+    {
+        var pending = _pending;
+        if (pending == null || result.Request.ReqId != pending.RequestId || result.Request.Land != pending.Land) return;
+        bool approved = status == Sync.ActionStatus.Approved;
+        SettleClientPurchase(approved || status == Sync.ActionStatus.TimedOut && pending.ObservedTarget);
+        if (approved && pending.Point.Root != null) Pulse(pending.Point, pending.Player);
+    }
+
+    internal static void CancelClientPurchase()
+    {
+        if (_pending == null) return;
+        ArtefactOrbitRuntime.CancelPendingClientAction();
+        SettleClientPurchase(_pending.ObservedTarget);
+    }
+
+    private static void SettleClientPurchase(bool consume)
+    {
+        var pending = _pending;
+        _pending = null;
+        if (pending.Point.Payable != null)
+        {
+            pending.Point.Payable.forceBlockPayment = false;
+            pending.Point.Payer = null;
+            pending.Point.PaidPrice = 0;
+        }
+
+        if (consume)
+        {
+            foreach (var coin in pending.Coins)
+                if (coin != null) coin.PayableTransactionComplete();
+            return;
+        }
+
+        var layer = Managers.Inst?.world?.gameLayer;
+        int missing = 0;
+        foreach (var coin in pending.Coins)
+        {
+            if (coin != null && layer != null) coin.DropFromIndicator();
+            else missing++;
+        }
+        if (missing > 0 && pending.Player != null)
+            pending.Player.wallet?.AddCurrency(CurrencyType.Coins, missing);
+    }
+
+    private static void Pulse(Point point, Player player)
+    {
+        _pulse = Policy.ReadyFlashDuration;
+        _pulsePlayer = player;
+        try { ArtefactOrbitVisuals.PlayChime(_layer, point.Root.transform.position); }
+        catch (Exception error) { ArtefactOrbitPersistence.Warn(error); }
     }
 
     private static Point FindOwner(IntPtr owner)
@@ -256,7 +466,9 @@ internal static class ArtefactOrbitMonument
     {
         var point = FindOwner(owner);
         if (point?.Payable == null || player == null || !ArtefactOrbitRuntime.IsPlayable(Managers.Inst?.game)
-            || IslandSaveData.isSavingGame || !_eligible && !HeldBy(point, player)) return false;
+            || IslandSaveData.isSavingGame || !_eligible && !HeldBy(point, player)
+            || _online && (!player.hasLocalAuthority || player.playerId != (_client ? 1 : 0))
+            || _pending?.Point == point) return false;
         var state = ArtefactOrbitRuntime.GetState(player);
         int price = Price(point, state);
         return price > 0 && NativePrice(point.Payable, player) == price
@@ -290,9 +502,7 @@ internal static class ArtefactOrbitMonument
             && player._floatingCurrency?.Count == point.PaidPrice)
         {
             ArtefactOrbitRuntime.SetSlotCount(player, point.Unlock);
-            _pulse = Policy.ReadyFlashDuration;
-            _pulsePlayer = player;
-            ArtefactOrbitVisuals.PlayChime(_layer, point.Root.transform.position);
+            Pulse(point, player);
         }
         else if (player._floatingCurrency?.Count > 0)
         {
@@ -317,6 +527,7 @@ internal static class ArtefactOrbitMonument
 
     private static Player Nearest(Kingdom kingdom, float x)
     {
+        if (_online) return ArtefactOrbitRuntime.LocalPlayer(kingdom, _client ? 1 : 0);
         var one = ArtefactOrbitRuntime.LocalPlayer(kingdom, 0);
         var two = ArtefactOrbitRuntime.LocalPlayer(kingdom, 1);
         if (one == null) return two;
@@ -326,7 +537,7 @@ internal static class ArtefactOrbitMonument
 
     private static void UpdatePrice(Point point, Player nearest, Kingdom kingdom)
     {
-        if (Held(point, kingdom)) return;
+        if (_pending?.Point == point || Held(point, kingdom)) return;
         point.Payer = null;
         point.PaidPrice = 0;
         int price = Price(point, ArtefactOrbitRuntime.GetState(nearest));
@@ -378,6 +589,8 @@ internal static class ArtefactOrbitMonument
 
     private static void DestroyMonument()
     {
+        CancelClientPurchase();
+        if (_root != null && _online && !_client) ArtefactOrbitRuntime.NotifyHostDirty();
         Retire(_toggle);
         Retire(_unlock);
         _lighting?.Dispose();
@@ -401,6 +614,7 @@ internal static class ArtefactOrbitMonument
         _land = -1;
         _nextCheck = _pulse = 0f;
         _creationFailed = false;
+        _clientSnapshot = null;
     }
 }
 

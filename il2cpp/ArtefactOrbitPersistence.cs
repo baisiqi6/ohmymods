@@ -32,9 +32,11 @@ internal static class ArtefactOrbitPersistence
     private static bool CanMaintainCatalog(GlobalSaveData global)
         => global != null && (!NetworkBigBoss.IsOnline || NetworkBigBoss.HasWorldAuth);
 
+    internal static bool CanRunOrbit(GlobalSaveData global)
+        => global != null && global.currentChallenge == 0 && (NetworkBigBoss.HasWorldAuth || NetworkBigBoss.IsOnline);
+
     internal static bool IsLocalCampaign(GlobalSaveData global)
-        => global != null && global.currentChallenge == 0
-            && !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth;
+        => global != null && global.currentChallenge == 0 && NetworkBigBoss.HasWorldAuth;
 
     private sealed class SaveScope
     {
@@ -154,7 +156,7 @@ internal static class ArtefactOrbitPersistence
     private static void Capture(IslandSaveData island)
     {
         SaveScope scope = _scope;
-        if (scope?.Binding == null || island == null || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return;
+        if (scope?.Binding == null || island == null || !NetworkBigBoss.HasWorldAuth) return;
         var activeSave = IslandSaveData.CurrentlySavingIsland;
         if (activeSave == null || island.Pointer != activeSave.Pointer) return;
 
@@ -196,7 +198,7 @@ internal static class ArtefactOrbitPersistence
         {
             __state = new SaveScope { Previous = _scope, Campaign = __0, Land = __1, Challenge = __2 };
             _scope = __state;
-            try { BeginCapture(__state); }
+            try { if (NetworkBigBoss.HasWorldAuth) BeginCapture(__state); }
             catch (Exception error) { Warn(error); }
         }
 
@@ -221,7 +223,7 @@ internal static class ArtefactOrbitPersistence
 #if !ANDROID
             if (!__runOriginal) return;
 #endif
-            try { Capture(__instance); }
+            try { if (NetworkBigBoss.HasWorldAuth) Capture(__instance); }
             catch (Exception error) { Warn(error); }
         }
     }
