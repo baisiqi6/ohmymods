@@ -47,10 +47,17 @@ STARTUP_245 = StartupPatch(
     patch_va=0x2cdfc28, patch_offset=0x2cdbc28, original=bytes.fromhex('604d0236'),
     segment_offset=0x24d0a20, segment_va=0x24d4a20,
 )
+STARTUP_253 = StartupPatch(
+    native_sha256='50615fa2376bf83a1316de9b7905e9190c4951b7c373fa354495090704df346a',
+    metadata_sha256='57e5517f20f7dc048533ffa1921da3d7bf01d13b4ece2b39a1a0e085904aeb43',
+    patch_va=0x2ce6b20, patch_offset=0x2ce2b20, original=bytes.fromhex('00650236'),
+    segment_offset=0x24d2d00, segment_va=0x24d6d00,
+)
 PROFILES = {
     'installed-base-ef575': ('ef575e6c4fd14a473efd6aeacca61bd22ca4d401ca18721e61f918428d833a4e', STARTUP_240),
     'fulldlc-4b40': ('4b40edd3e7eefb6df43e6777d566bda366179b5e245dd8f20e87810b0b56732d', STARTUP_240),
     'android-245-d6bb': ('d6bb84dc77efda84889fca5bec46ee525a4319f4fdc60fd57a6a8986be269f73', STARTUP_245),
+    'android-253-ca4d': ('ca4dc3467f746ae25c7dabdaacdd9f374f99e38fd8f7ba96592670784cf6dca1', STARTUP_253),
 }
 
 

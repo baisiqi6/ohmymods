@@ -30,6 +30,7 @@
     <GameInteropVersion Condition="'$(GameInteropVersion)' == ''">2.4.0</GameInteropVersion>
     <DefineConstants>ANDROID;IL2CPP</DefineConstants>
     <DefineConstants Condition="'$(GameInteropVersion)' == '2.4.5'">$(DefineConstants);KTC_GAME_248</DefineConstants>
+    <DefineConstants Condition="'$(GameInteropVersion)' == '2.5.3'">$(DefineConstants);KTC_GAME_250</DefineConstants>
     <EnableDefaultItems>false</EnableDefaultItems>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
@@ -578,8 +579,12 @@
   </ItemGroup>
 
   <Target Name="ValidateAndroidGameInteropVersion" BeforeTargets="CoreCompile">
-    <Error Condition="'$(GameInteropVersion)' != '2.4.0' and '$(GameInteropVersion)' != '2.4.5'"
-           Text="Unsupported Android GameInteropVersion '$(GameInteropVersion)'. Supported values: 2.4.0, 2.4.5." />
+    <Error Condition="'$(GameInteropVersion)' != '2.4.0' and '$(GameInteropVersion)' != '2.4.5' and '$(GameInteropVersion)' != '2.5.3'"
+           Text="Unsupported Android GameInteropVersion '$(GameInteropVersion)'. Supported values: 2.4.0, 2.4.5, 2.5.3." />
+    <Error Condition="'$(GameInteropVersion)' == '2.5.3' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(^|[;,])\s*KTC_GAME_250\s*([;,]|$)'))"
+           Text="Android GameInteropVersion 2.5.3 requires KTC_GAME_250 in DefineConstants." />
+    <Error Condition="'$(GameInteropVersion)' == '2.5.3' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(^|[;,])\s*KTC_GAME_(243|248)\s*([;,]|$)'))"
+           Text="Android GameInteropVersion 2.5.3 must not define conflicting KTC_GAME_243 or KTC_GAME_248." />
     <Error Condition="'$(GameInteropVersion)' == '2.4.5' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(^|[;,])\s*KTC_GAME_248\s*([;,]|$)'))"
            Text="Android GameInteropVersion 2.4.5 requires KTC_GAME_248 in DefineConstants." />
     <Error Condition="'$(GameInteropVersion)' == '2.4.5' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(^|[;,])\s*KTC_GAME_(243|250)\s*([;,]|$)'))"
