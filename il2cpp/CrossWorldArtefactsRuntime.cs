@@ -10,6 +10,7 @@ using Clip = UnityEngine.AnimationClip;
 using HarmonyLib;
 using UnityEngine;
 using Policy = KingdomEnhancedMod.CrossWorldArtefactsPolicy;
+using Sync = KingdomEnhancedMod.CrossWorldArtefactsSync;
 using Object = UnityEngine.Object;
 
 namespace KingdomEnhancedMod;
@@ -42,7 +43,7 @@ internal static class CrossWorldArtefactsRuntime
         internal GameObject Root;
         internal ChangeItemOfPowerShop Shop;
         internal GameObject StagingParent;
-        internal int RootId, ShopId;
+        internal int RootId, ShopId, PendingItemIndex;
         internal float HalfWidth;
     }
 
@@ -53,6 +54,19 @@ internal static class CrossWorldArtefactsRuntime
     private static int _land = -1;
     private static int _biome = -1;
     private static long _nextPlacementCheck;
+    private static readonly Sync.Engine SyncEngine = CreateSyncEngine();
+    private static bool _lastHostEnabled, _wasOnlineClient, _clientMirrorDirty;
+    private static ShrineSyncState _clientDesiredState;
+    private static ClientPurchase _pendingClientPurchase;
+
+    private sealed class ClientPurchase
+    {
+        internal ShrinePurchaseRequest Request;
+        internal ChangeItemOfPowerShop Shop;
+        internal Player Player;
+        internal IntPtr ShopPtr, PlayerPtr;
+        internal DroppableCurrency[] Coins;
+    }
 
     private static readonly Sprite[] ItemSprites = new Sprite[Policy.MaximumItemType + 1];
     private static readonly Material[] ItemMaterials = new Material[Policy.MaximumItemType + 1];
@@ -748,6 +762,17 @@ internal static class CrossWorldArtefactsRuntime
     {
         ArtefactOrbitRuntime.Tick();
         ArtefactOrbitMonument.Tick();
+        bool onlineClient = SyncTick();
+        if (onlineClient)
+        {
+            long mirrorNow = Stopwatch.GetTimestamp();
+            if (!_clientMirrorDirty && mirrorNow < _nextPlacementCheck) return;
+            _clientMirrorDirty = false;
+            _nextPlacementCheck = mirrorNow + Stopwatch.Frequency;
+            ForgetRetired();
+            ReconcileClientMirror();
+            return;
+        }
         if (!Enabled || _land >= 0 && !HasWorldAuthority())
         {
             if (_land >= 0) ClearShrines();
@@ -782,6 +807,7 @@ internal static class CrossWorldArtefactsRuntime
         {
             RetireAll();
             (_worldLayer, _land, _biome) = (layer, land, biome);
+            SyncEngine.NotifyHostDirty();
         }
 
         var castle = kingdom.castle;
@@ -848,6 +874,162 @@ internal static class CrossWorldArtefactsRuntime
                 }
             }
         }
+    }
+
+    private static Sync.Engine CreateSyncEngine()
+    {
+        var engine = new Sync.Engine(CaptureHostShrineState, ValidateClientPurchase, QueueSyncPacket, OnClientSessionCleared);
+        CoopRpcTransport.RegisterChannel(CoopRpcTransport.ChannelCrossWorldArtefacts, engine.Receive,
+            engine.OnBindingInvalidated, engine.OnSessionReset);
+        return engine;
+    }
+
+    private static void QueueSyncPacket(byte kind, ReadOnlySpan<byte> bytes)
+        => CoopRpcTransport.Enqueue(Sync.PlayerOne, CoopRpcTransport.ChannelCrossWorldArtefacts, kind, bytes);
+
+    private static bool SyncTick()
+    {
+        bool online = NetworkBigBoss.IsOnline;
+        bool host = online && HasWorldAuthority();
+        bool client = online && !host;
+        int generation = 0;
+        if (online) CoopRpcTransport.TryGetBindingGeneration(Sync.PlayerOne, out generation);
+        if (client != _wasOnlineClient)
+        {
+            ClearShrines();
+            _wasOnlineClient = client;
+        }
+        if (host)
+        {
+            bool enabled = Enabled && ChallengeData.Current == null;
+            if (enabled != _lastHostEnabled) SyncEngine.NotifyHostDirty();
+            _lastHostEnabled = enabled;
+        }
+
+        int land = client ? Managers.Inst?.game?.currentLand ?? -1 : -1;
+        SyncEngine.Tick(online, host, generation, UnityEngine.Time.unscaledTime, land);
+        if (client && SyncEngine.DequeuePurchaseOutcome(out var outcome)) ApplyPurchaseOutcome(outcome);
+        if (client && SyncEngine.DequeueClientState(out var state))
+        {
+            _clientDesiredState = state;
+            _clientMirrorDirty = true;
+        }
+        return client;
+    }
+
+    private static bool IsActiveShrine(Shrine shrine)
+        => shrine?.Root != null && shrine.StagingParent == null && shrine.Shop != null;
+
+    private static ShrineSyncState CaptureHostShrineState()
+    {
+        bool enabled = Enabled && ChallengeData.Current == null;
+        var entries = new List<ShrineSyncEntry>(2);
+        if (enabled && _land >= 0 && Managers.Inst?.game?.currentLand == _land
+            && CampaignSaveData.current?.BiomeIndex == _biome && Managers.Inst?.world?.gameLayer == _worldLayer)
+        {
+            foreach (int source in Biomes)
+            {
+                var shrine = Shrines[source];
+                if (!IsActiveShrine(shrine)) continue;
+                int index = shrine.Shop.currentItemIndex;
+                if (index is < 1 or > Policy.ArtefactsPerBiome) continue;
+                var pos = shrine.Root.transform.position;
+                entries.Add(new ShrineSyncEntry((byte)source, (byte)index, pos.x, pos.y, pos.z, shrine.HalfWidth));
+            }
+        }
+        return new ShrineSyncState(0, _land, _biome, enabled, entries.ToArray());
+    }
+
+    private static bool ValidateClientPurchase(ShrinePurchaseRequest request)
+    {
+        var managers = Managers.Inst;
+        if (!HasWorldAuthority() || !Enabled || ChallengeData.Current != null || request.PayerPlayerId != 1
+            || request.Land != _land || managers?.game?.currentLand != _land
+            || managers?.world?.gameLayer != _worldLayer || CampaignSaveData.current?.BiomeIndex != _biome
+            || !IsActiveShrine(Shrines[request.SourceBiome])) return false;
+        bool supported = request.SourceBiome != Policy.EgyptBiomeIndex
+            || BiomeAssets[Policy.EgyptBiomeIndex] != null && HasFullItemSet(Policy.EgyptBiomeIndex);
+        if (!supported || !Policy.IsNativeItem(request.ItemType, request.SourceBiome, true)) return false;
+        var kingdom = managers.kingdom;
+        var buyer = kingdom?.playerTwo;
+        if (buyer == null || !buyer.gameObject.activeInHierarchy
+            || (kingdom.playerOne != null && (int)kingdom.playerOne.equippedItemOfPower == request.ItemType))
+            return false;
+        var item = (ItemOfPower.ItemType)request.ItemType;
+        if (buyer.equippedItemOfPower == item
+            || BiomeHolder.Inst?.curBiomeAssets?.GetItemOfPowerByType(item) == null)
+            return false;
+        // Apply on the host so SendSetItem (gated on IsClientPresent) replicates natively and registers its RPC header.
+        buyer.equippedItemOfPower = item;
+        return buyer.equippedItemOfPower == item;
+    }
+
+    private static void ReconcileClientMirror()
+    {
+        var desired = _clientDesiredState;
+        var managers = Managers.Inst;
+        var game = managers?.game;
+        var layer = managers?.world?.gameLayer;
+        if (!Enabled || ChallengeData.Current != null || desired == null || !desired.Enabled || game == null
+            || desired.Land != game.currentLand || desired.Biome != CampaignSaveData.current?.BiomeIndex
+            || game.state is not (Game.State.Playing or Game.State.Menu)
+            || layer == null || !layer.gameObject.activeInHierarchy)
+        {
+            if (_land >= 0 || _pendingClientPurchase != null) ClearShrines();
+            return;
+        }
+
+        if (_worldLayer != layer || _land != desired.Land || _biome != desired.Biome)
+        {
+            RetireAll();
+            (_worldLayer, _land, _biome) = (layer, desired.Land, desired.Biome);
+        }
+        FindMissingShrines();
+        int sources = 0;
+        foreach (var entry in desired.Entries)
+        {
+            int source = entry.SourceBiome;
+            var prefab = ShrineAssets[source];
+            if (!entry.Active || !IsSupported(source) || prefab == null || !HasReadyItems(source)) continue;
+            sources |= 1 << source;
+            if (game.state != Game.State.Playing) continue;
+
+            var pos = new Vector3(entry.X, entry.Y, entry.Z);
+            var shrine = Shrines[source];
+            if (shrine != null && (shrine.Root == null || shrine.Shop == null
+                || (shrine.Root.transform.position - pos).sqrMagnitude > 0.01f * 0.01f
+                || shrine.HalfWidth != entry.HalfWidth))
+            {
+                Retire(source);
+                shrine = null;
+            }
+            if (shrine == null)
+            {
+                Stage(source, prefab, layer, pos, entry.HalfWidth);
+                if (Shrines[source] is { } staged) staged.PendingItemIndex = entry.ItemIndex;
+                continue;
+            }
+
+            shrine.PendingItemIndex = entry.ItemIndex;
+            bool activating = shrine.StagingParent != null;
+            bool busy = !activating && IsShrineBusy(shrine.Shop, source);
+            try
+            {
+                if (activating) Activate(shrine, layer);
+                if (activating || (!busy && shrine.Shop.currentItemIndex != shrine.PendingItemIndex))
+                {
+                    shrine.Shop.currentItemIndex = shrine.PendingItemIndex;
+                    shrine.Shop.SetActiveGameObject();
+                }
+            }
+            catch (Exception e)
+            {
+                Retire(source);
+                Report("Shrine mirror update failed for biome " + source + ": " + e.Message);
+            }
+        }
+        foreach (int source in Biomes)
+            if ((sources & (1 << source)) == 0) Retire(source);
     }
 
     private static bool HasWorldAuthority()
@@ -967,12 +1149,14 @@ internal static class CrossWorldArtefactsRuntime
             light.gameObject.SetActive(true);
             light.enabled = true;
         }
+        SyncEngine.NotifyHostDirty();
     }
 
     private static void Retire(int biome)
     {
         var shrine = Shrines[biome];
         if (shrine == null) return;
+        if (_pendingClientPurchase?.Request.SourceBiome == biome) CancelClientPurchase();
         Shrines[biome] = null;
         if (shrine.Root != null)
         {
@@ -981,6 +1165,7 @@ internal static class CrossWorldArtefactsRuntime
         }
         if (shrine.StagingParent != null) Object.Destroy(shrine.StagingParent);
         Retired.Add(shrine);
+        SyncEngine.NotifyHostDirty();
     }
 
     private static void ForgetRetired()
@@ -1005,6 +1190,9 @@ internal static class CrossWorldArtefactsRuntime
     {
         ArtefactOrbitMonument.Clear();
         ArtefactOrbitRuntime.Clear();
+        SyncEngine.OnSessionReset();
+        _clientDesiredState = null;
+        _clientMirrorDirty = false;
         ClearShrines();
         Array.Clear(ItemSprites, 0, ItemSprites.Length);
         Array.Clear(ItemMaterials, 0, ItemMaterials.Length);
@@ -1019,14 +1207,197 @@ internal static class CrossWorldArtefactsRuntime
 
     private static void ClearShrines()
     {
+        if (_pendingClientPurchase != null) CancelClientPurchase();
         RetireAll();
         _worldLayer = null;
         _land = _biome = -1;
         _nextPlacementCheck = 0;
+        SyncEngine.NotifyHostDirty();
     }
 
     private static bool IsForeignShrine(Component shop)
         => ShrineComponents.Count != 0 && shop != null && ShrineComponents.Contains(shop.GetInstanceID());
+
+    private static void BeginClientPurchase(Payable payable)
+    {
+        var player = payable.interactingPlayer;
+        if (_pendingClientPurchase != null && (player != null && player.Pointer == _pendingClientPurchase.PlayerPtr
+            || payable.Pointer == _pendingClientPurchase.ShopPtr))
+            CancelClientPurchase();
+        else if (TryBeginClientPurchase(payable, player))
+            return;
+
+        payable.forceBlockPayment = false;
+        RefundFloatingCoins(player);
+    }
+
+    private static bool TryBeginClientPurchase(Payable payable, Player player)
+    {
+        var managers = Managers.Inst;
+        if (player == null || !player.hasLocalAuthority || player.playerId != 1 || !Enabled
+            || ChallengeData.Current != null || managers?.game?.currentLand != _land
+            || managers?.world?.gameLayer != _worldLayer || CampaignSaveData.current?.BiomeIndex != _biome)
+            return false;
+
+        foreach (int source in Biomes)
+        {
+            var shrine = Shrines[source];
+            if (!IsActiveShrine(shrine) || shrine.Shop.Pointer != payable.Pointer) continue;
+            var shop = shrine.Shop;
+            var items = shop._allItemsOfPower;
+            int index = shop.currentItemIndex;
+            if (items == null || index < 1 || index >= items.Count) return false;
+            int item = (int)items[index];
+            if (!Policy.IsNativeItem(item, source, EgyptAvailable)) return false;
+
+            var floating = player._floatingCurrency;
+            var coins = new DroppableCurrency[floating?.Count ?? 0];
+            for (int i = 0; i < coins.Length; i++)
+            {
+#if MONO
+                var coin = floating[i] as DroppableCurrency;
+#else
+                var coin = floating[i]?.TryCast<DroppableCurrency>();
+#endif
+                if (coin == null || coin.CurrencyType != CurrencyType.Coins) return false;
+                coins[i] = coin;
+            }
+            if (!SyncEngine.TryBeginPurchase(_land, (byte)source, (byte)item, 1, UnityEngine.Time.unscaledTime, out uint reqId))
+                return false;
+
+            _pendingClientPurchase = new ClientPurchase
+            {
+                Request = new ShrinePurchaseRequest(reqId, _land, (byte)source, (byte)item, 1),
+                Shop = shop, ShopPtr = shop.Pointer, Player = player, PlayerPtr = player.Pointer, Coins = coins
+            };
+            // Player completes and clears its floating list as soon as TransactionComplete returns.
+            // Keep this payment's coins out of that list until its arbiter reply is consumed.
+            floating?.Clear();
+            payable.forceBlockPayment = true;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool IsShrineBusy(ChangeItemOfPowerShop shop, int source)
+    {
+        if (_pendingClientPurchase?.Request.SourceBiome == source) return true;
+        if (shop.interactingPlayer != null) return true;
+        var kingdom = Managers.Inst?.kingdom;
+        return IsPlayerAtShop(kingdom?.playerOne, shop) || IsPlayerAtShop(kingdom?.playerTwo, shop);
+    }
+
+    private static bool IsPlayerAtShop(Player player, ChangeItemOfPowerShop shop)
+        => player != null && ((player._payState is Player.PayState.Holding or Player.PayState.Transaction
+                && player.selectedPayable != null && player.selectedPayable.Pointer == shop.Pointer)
+            || (player._payState == Player.PayState.Completed
+                && player._completingPayable != null && player._completingPayable.Pointer == shop.Pointer));
+
+    private static void ApplyPurchaseOutcome(Sync.PendingPurchaseOutcome outcome)
+    {
+        var pending = TakeClientPurchase();
+        if (pending == null) return;
+
+        var request = outcome.Request;
+        var shop = pending.Shop;
+        var player = pending.Player;
+        var managers = Managers.Inst;
+        if (outcome.Status == Sync.PurchaseStatus.Approved && request.Equals(pending.Request)
+            && IsActiveShrine(Shrines[request.SourceBiome]) && shop != null && shop.Pointer == pending.ShopPtr
+            && player != null && player.Pointer == pending.PlayerPtr
+            && player.hasLocalAuthority && Enabled && ChallengeData.Current == null && _land == request.Land
+            && managers?.game?.currentLand == _land && managers?.world?.gameLayer == _worldLayer
+            && CampaignSaveData.current?.BiomeIndex == _biome && HasReadyItems(request.SourceBiome))
+        {
+            var items = shop._allItemsOfPower;
+            for (int i = 1; items != null && i < items.Count; i++)
+            {
+                if ((int)items[i] != request.ItemType) continue;
+                int previousIndex = shop.currentItemIndex;
+                shop.interactingPlayer = player;
+                shop.currentItemIndex = i;
+                try
+                {
+                    shop.PerformPay();
+                    ConsumePendingCoins(pending);
+                }
+                finally
+                {
+                    if (shop != null)
+                    {
+                        if (shop.interactingPlayer != null && shop.interactingPlayer.Pointer == pending.PlayerPtr)
+                            shop.interactingPlayer = null;
+                        var current = Shrines[request.SourceBiome];
+                        shop.currentItemIndex = current != null && current.PendingItemIndex is >= 1 and <= Policy.ArtefactsPerBiome
+                            ? current.PendingItemIndex : previousIndex;
+                        shop.SetActiveGameObject();
+                    }
+                }
+                return;
+            }
+        }
+        // If host's native SendSetItem already delivered the approved item before timeout fired, consume instead of refunding.
+        if (outcome.Status == Sync.PurchaseStatus.TimedOut && request.Equals(pending.Request)
+            && player != null && player.Pointer == pending.PlayerPtr
+            && (int)player.equippedItemOfPower == request.ItemType)
+        {
+            ConsumePendingCoins(pending);
+            return;
+        }
+        RefundPendingCoins(pending);
+    }
+
+    private static void ConsumePendingCoins(ClientPurchase pending)
+    {
+        foreach (var coin in pending.Coins)
+            if (coin != null) coin.PayableTransactionComplete();
+    }
+
+    private static ClientPurchase TakeClientPurchase()
+    {
+        var pending = _pendingClientPurchase;
+        _pendingClientPurchase = null;
+        if (pending?.Shop != null && pending.Shop.Pointer == pending.ShopPtr)
+            pending.Shop.forceBlockPayment = false;
+        return pending;
+    }
+
+    private static void CancelClientPurchase()
+    {
+        SyncEngine.CancelPendingPurchase();
+        var pending = TakeClientPurchase();
+        if (pending != null) RefundPendingCoins(pending);
+    }
+
+    private static void OnClientSessionCleared()
+    {
+        _clientDesiredState = null;
+        _clientMirrorDirty = false;
+        ClearShrines();
+    }
+
+    private static void RefundFloatingCoins(Player player)
+    {
+        if (player != null && player.hasLocalAuthority && player._floatingCurrency?.Count > 0)
+        {
+            player.CancelTransaction();
+            player.DropFloatingCurrency();
+        }
+    }
+
+    private static void RefundPendingCoins(ClientPurchase pending)
+    {
+        var layer = Managers.Inst?.world?.gameLayer;
+        int missingCoins = 0;
+        foreach (var coin in pending.Coins)
+        {
+            if (coin != null && layer != null) coin.DropFromIndicator();
+            else missingCoins++;
+        }
+        var player = pending.Player;
+        if (missingCoins > 0 && player != null && player.Pointer == pending.PlayerPtr)
+            player.wallet?.AddCurrency(CurrencyType.Coins, missingCoins);
+    }
 
     [HarmonyPatch(typeof(BiomeSpecificAssets), nameof(BiomeSpecificAssets.InitializeAssets))]
     internal static class AssetsPatch
@@ -1083,8 +1454,11 @@ internal static class CrossWorldArtefactsRuntime
         private static bool Prefix(ChangeItemOfPowerShop __instance)
         {
             if (!IsForeignShrine(__instance)) return true;
+            bool online = NetworkBigBoss.IsOnline;
+            if (online && !HasWorldAuthority()) return false;
             __instance.currentItemIndex = Policy.NextShrineItem(__instance.currentItemIndex);
             __instance.SetActiveGameObject();
+            if (online) SyncEngine.NotifyHostDirty();
             var position = __instance.transform.position;
             if (__instance.glowHeadSound != null) __instance.glowHeadSound.Play(position);
             if (__instance.glowLoopEmitter == null && __instance.glowLoopSound != null)
@@ -1099,7 +1473,8 @@ internal static class CrossWorldArtefactsRuntime
         private static bool Prefix(Payable __instance)
         {
             if (!IsForeignShrine(__instance) || !NetworkBigBoss.IsOnline) return true;
-            if (NetworkBigBoss.HasWorldAuth) __instance.PerformPay();
+            if (HasWorldAuthority()) __instance.PerformPay();
+            else BeginClientPurchase(__instance);
             return false;
         }
     }
