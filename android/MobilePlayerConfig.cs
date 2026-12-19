@@ -620,6 +620,49 @@ internal static class ModConfig
         Save();
     }
 
+    internal static void ToggleEnemyDoubleHealth()
+    {
+        EnemyDoubleHealth.Value = !EnemyDoubleHealth.Value;
+        MelonLogger.Msg("ANDROID_WORLD_ENEMY_DOUBLE_HEALTH enabled=" + EnemyDoubleHealth.Value);
+        Save();
+    }
+
+    internal static void ToggleGreedGrowBoss()
+    {
+        GreedGrowBossEnabled.Value = !GreedGrowBossEnabled.Value;
+        MelonLogger.Msg("ANDROID_WORLD_GREED_GROW_BOSS enabled=" + GreedGrowBossEnabled.Value);
+        Save();
+    }
+
+    internal static void CycleGreedGrowBossStartDay()
+    {
+        int current = GreedGrowBossStartDay.Value;
+        GreedGrowBossStartDay.Value = current < 5 ? 5
+            : current < 10 ? 10
+            : current < 15 ? 15
+            : current < 20 ? 20
+            : current < 25 ? 25
+            : current < 30 ? 30
+            : current < 40 ? 40
+            : current < 50 ? 50 : 1;
+        MelonLogger.Msg("ANDROID_WORLD_GREED_GROW_BOSS_START_DAY day=" + GreedGrowBossStartDay.Value);
+        Save();
+    }
+
+    internal static void CycleGreedGrowBossMaxChance()
+    {
+        int current = GreedGrowBossMaxChancePercent.Value;
+        GreedGrowBossMaxChancePercent.Value = current < 2 ? 2
+            : current < 3 ? 3
+            : current < 5 ? 5
+            : current < 8 ? 8
+            : current < 10 ? 10
+            : current < 15 ? 15
+            : current < 20 ? 20 : 1;
+        MelonLogger.Msg("ANDROID_WORLD_GREED_GROW_BOSS_MAX_CHANCE percent=" + GreedGrowBossMaxChancePercent.Value);
+        Save();
+    }
+
     // 猫只补未来：开关只决定后续 OnLevelLoaded 是否补齐，不删除/不回收已有猫；切换一次落盘一次。
     internal static void ToggleFarmPasture()
     {

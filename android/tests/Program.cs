@@ -992,6 +992,52 @@ internal static class Program
         Checks.Check(Config.EnemyTimelineSpeed.Value == 1, "CycleEnemyTimeline wraps back to 1x");
         Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "CycleEnemyTimeline wrap saves exactly once");
 
+        Config.EnemyDoubleHealth.Value = false;
+        Config.ToggleEnemyDoubleHealth();
+        Checks.Check(Config.EnemyDoubleHealth.Value
+            && MelonLoader.MelonLogger.LastMessage == "ANDROID_WORLD_ENEMY_DOUBLE_HEALTH enabled=True"
+            && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "ToggleEnemyDoubleHealth ON logs and saves once");
+        Config.ToggleEnemyDoubleHealth();
+        Checks.Check(!Config.EnemyDoubleHealth.Value
+            && MelonLoader.MelonLogger.LastMessage == "ANDROID_WORLD_ENEMY_DOUBLE_HEALTH enabled=False"
+            && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "ToggleEnemyDoubleHealth OFF logs and saves once");
+
+        Config.GreedGrowBossEnabled.Value = false;
+        Config.ToggleGreedGrowBoss();
+        Checks.Check(Config.GreedGrowBossEnabled.Value
+            && MelonLoader.MelonLogger.LastMessage == "ANDROID_WORLD_GREED_GROW_BOSS enabled=True"
+            && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "ToggleGreedGrowBoss ON logs and saves once");
+        Config.ToggleGreedGrowBoss();
+        Checks.Check(!Config.GreedGrowBossEnabled.Value
+            && MelonLoader.MelonLogger.LastMessage == "ANDROID_WORLD_GREED_GROW_BOSS enabled=False"
+            && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "ToggleGreedGrowBoss OFF logs and saves once");
+
+        Config.GreedGrowBossStartDay.Value = 10;
+        foreach (int next in new[] { 15, 20, 25, 30, 40, 50, 1, 5, 10 })
+        {
+            Config.CycleGreedGrowBossStartDay();
+            Checks.Check(Config.GreedGrowBossStartDay.Value == next
+                && MelonLoader.MelonLogger.LastMessage == "ANDROID_WORLD_GREED_GROW_BOSS_START_DAY day=" + next
+                && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "CycleGreedGrowBossStartDay advances to " + next);
+        }
+        Config.GreedGrowBossStartDay.Value = 7;
+        Config.CycleGreedGrowBossStartDay();
+        Checks.Check(Config.GreedGrowBossStartDay.Value == 10
+            && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "CycleGreedGrowBossStartDay snaps intermediate 7 to 10");
+
+        Config.GreedGrowBossMaxChancePercent.Value = 5;
+        foreach (int next in new[] { 8, 10, 15, 20, 1, 2, 3, 5 })
+        {
+            Config.CycleGreedGrowBossMaxChance();
+            Checks.Check(Config.GreedGrowBossMaxChancePercent.Value == next
+                && MelonLoader.MelonLogger.LastMessage == "ANDROID_WORLD_GREED_GROW_BOSS_MAX_CHANCE percent=" + next
+                && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "CycleGreedGrowBossMaxChance advances to " + next);
+        }
+        Config.GreedGrowBossMaxChancePercent.Value = 4;
+        Config.CycleGreedGrowBossMaxChance();
+        Checks.Check(Config.GreedGrowBossMaxChancePercent.Value == 5
+            && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "CycleGreedGrowBossMaxChance snaps intermediate 4 to 5");
+
         foreach (float next in new[] { 0.8f, 0.6f, 0.4f, 0.2f, 1f })
         {
             Config.CycleSteedCooldown();
@@ -1046,7 +1092,7 @@ internal static class Program
             Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "spawn interval " + next + "s saves exactly once");
         }
 
-        Checks.Check(saves - initialSaves == 72, "seventy-two setting actions produced seventy-two saves");
+        Checks.Check(saves - initialSaves == 95, "ninety-five setting actions produced ninety-five saves");
         WorkerSpeedToggleChecks();
     }
 
@@ -1449,9 +1495,25 @@ internal static class MenuChecks
         }
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Step(\"每波怪物数量\"")
             && menus["MobileWorldMenu.cs"].Contains("panel.Step(\"怪物时间线推进\"")
+            && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"怪物血量两倍\", ModConfig.EnemyDoubleHealth.Value")
+            && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"普通贪婪狂化膨胀\", ModConfig.GreedGrowBossEnabled.Value")
+            && menus["MobileWorldMenu.cs"].Contains("panel.Step(\"狂化起始日\", ModConfig.GreedGrowBossStartDay.Value + \"天\"")
+            && menus["MobileWorldMenu.cs"].Contains("panel.Step(\"狂化概率上限\", ModConfig.GreedGrowBossMaxChancePercent.Value + \"%\"")
+            && menus["MobileWorldMenu.cs"].Contains("ToggleEnemyDoubleHealth")
+            && menus["MobileWorldMenu.cs"].Contains("ToggleGreedGrowBoss")
+            && menus["MobileWorldMenu.cs"].Contains("CycleGreedGrowBossStartDay")
+            && menus["MobileWorldMenu.cs"].Contains("CycleGreedGrowBossMaxChance")
+            && menus["MobileWorldMenu.cs"].IndexOf("panel.Toggle(\"怪物血量两倍\"", StringComparison.Ordinal)
+                > menus["MobileWorldMenu.cs"].IndexOf("panel.Step(\"怪物时间线推进\"", StringComparison.Ordinal)
+            && menus["MobileWorldMenu.cs"].IndexOf("panel.Toggle(\"普通贪婪狂化膨胀\"", StringComparison.Ordinal)
+                > menus["MobileWorldMenu.cs"].IndexOf("panel.Toggle(\"怪物血量两倍\"", StringComparison.Ordinal)
+            && menus["MobileWorldMenu.cs"].IndexOf("panel.Step(\"狂化起始日\"", StringComparison.Ordinal)
+                > menus["MobileWorldMenu.cs"].IndexOf("panel.Toggle(\"普通贪婪狂化膨胀\"", StringComparison.Ordinal)
+            && menus["MobileWorldMenu.cs"].IndexOf("panel.Step(\"狂化概率上限\"", StringComparison.Ordinal)
+                > menus["MobileWorldMenu.cs"].IndexOf("panel.Step(\"狂化起始日\"", StringComparison.Ordinal)
             && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"快速建造\"")
             && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"船只额外乘员\""),
-            "the world page retains enemy count, enemy timeline, fast build and boat capacity settings");
+            "the world page retains enemy count, enemy timeline, enemy health, greed grow boss, fast build and boat capacity settings");
         Checks.Check(menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"本岛详情舆图\", ModConfig.IslandMapEnabled.Value")
             && menus["MobileWorldMenu.cs"].Contains("ModConfig.ToggleIslandMap"),
             "Android world settings expose the island map preference");
@@ -3024,7 +3086,7 @@ internal static class ArtifactChecks
             { "android/MobilePlayerMenu.cs", "e9d4dfdcb94f7806326b83a33cf839aa0981a13e11e3308c775a381658c79106" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
-            { "android/MobileWorldMenu.cs", "27df12dee4838cf794856f53c3f815615222693b50aba99a1a6fa592bc1ba7d8" },
+            { "android/MobileWorldMenu.cs", "a1c266caef28a949ea79a2fbbb0adca831fa5010e53553e7d71b0164137a436a" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "30c02407ed5953f64a5569512f6e9b79449719a56c1c8665eaa82ab6349593b8" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },

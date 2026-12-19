@@ -13,6 +13,10 @@ internal static class MobileWorldMenu
 {
     private static readonly Action CycleEnemyCount = ModConfig.CycleEnemyCount;
     private static readonly Action CycleEnemyTimeline = ModConfig.CycleEnemyTimeline;
+    private static readonly Action ToggleEnemyDoubleHealth = ModConfig.ToggleEnemyDoubleHealth;
+    private static readonly Action ToggleGreedGrowBoss = ModConfig.ToggleGreedGrowBoss;
+    private static readonly Action CycleGreedGrowBossStartDay = ModConfig.CycleGreedGrowBossStartDay;
+    private static readonly Action CycleGreedGrowBossMaxChance = ModConfig.CycleGreedGrowBossMaxChance;
     private static readonly Action ToggleFastBuild = ModConfig.ToggleFastBuild;
     private static readonly Action ToggleFarmPasture = ModConfig.ToggleFarmPasture;
     private static readonly Action ToggleBoatCapacity = ModConfig.ToggleBoatCapacity;
@@ -33,6 +37,14 @@ internal static class MobileWorldMenu
             "后续怪物波次生成时生效。", CycleEnemyCount);
         panel.Step("怪物时间线推进", ModConfig.EnemyTimelineSpeed.Value + "x",
             "后续进攻计算时生效；倍率越高，敌军成长越快。", CycleEnemyTimeline);
+        panel.Toggle("怪物血量两倍", ModConfig.EnemyDoubleHealth.Value,
+            "即时生效 · 敌方怪物等效两倍耐久，不影响普通小怪面具与巨人阶位。", ToggleEnemyDoubleHealth);
+        panel.Toggle("普通贪婪狂化膨胀", ModConfig.GreedGrowBossEnabled.Value,
+            "敌方普通贪婪破面具或受到致命伤时，有概率原地变身为巨人。", ToggleGreedGrowBoss);
+        panel.Step("狂化起始日", ModConfig.GreedGrowBossStartDay.Value + "天",
+            "从设定日开始判定，概率在接下来的 40 天线性增长。", CycleGreedGrowBossStartDay);
+        panel.Step("狂化概率上限", ModConfig.GreedGrowBossMaxChancePercent.Value + "%",
+            "血月概率乘以 1.5，最高 25%。", CycleGreedGrowBossMaxChance);
         panel.Toggle("快速建造", ModConfig.FastBuild.Value,
             "后续建造初始化生效；已写入的速率保持。", ToggleFastBuild);
         panel.Toggle("农牧渔饲养场", ModConfig.FarmPastureEnabled.Value,
