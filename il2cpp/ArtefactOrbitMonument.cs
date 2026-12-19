@@ -37,7 +37,6 @@ internal static class ArtefactOrbitMonument
     private static Transform _layer;
     private static Point _unlock, _toggle;
     private static readonly SpriteRenderer[] Orbs = new SpriteRenderer[Policy.MaxExtensionSlots];
-    private static SpriteRenderer _marker;
     private static CustomShopLighting _lighting;
     private static int _land = -1;
     private static float _nextCheck, _pulse;
@@ -72,7 +71,6 @@ internal static class ArtefactOrbitMonument
         Player near = Nearest(kingdom, _unlock.Root.transform.position.x);
         UpdatePrice(_unlock, near, kingdom);
         UpdatePrice(_toggle, Nearest(kingdom, _toggle.Root.transform.position.x), kingdom);
-        _marker.enabled = !_toggle.Payable.forceBlockPayment;
         UpdateOrbs(ArtefactOrbitRuntime.GetState(_pulse > 0f && _pulsePlayer != null ? _pulsePlayer : near));
     }
 
@@ -192,18 +190,13 @@ internal static class ArtefactOrbitMonument
             gem.transform.SetParent(_root.transform, false);
             var (x, y) = skin.OrbAnchors[i];
             gem.transform.localPosition = new Vector3(x, y, -0.01f);
-            Orbs[i] = ArtefactOrbitVisuals.AddRenderer(gem, ArtefactOrbitVisuals.Orb(0), reference, 1);
+            Orbs[i] = ArtefactOrbitVisuals.AddRenderer(gem, ArtefactOrbitVisuals.Orb(0), reference, 0);
         }
 
         _unlock = new Point { Unlock = true };
         _toggle = new Point();
         CreatePoint(_unlock, skin.UnlockLocalX, width);
         CreatePoint(_toggle, skin.SwitchLocalX, 0f);
-        var marker = new GameObject("Toggle rune");
-        marker.transform.SetParent(_toggle.Root.transform, false);
-        marker.transform.localPosition = new Vector3(0f, 1.25f, -0.02f);
-        _marker = ArtefactOrbitVisuals.AddRenderer(marker, ArtefactOrbitVisuals.SidePedestal(), reference, 2);
-        _marker.enabled = false;
         _lighting = new CustomShopLighting("ArtefactOrbit");
         _lighting.Attach(_root.transform, biome);
         _root.SetActive(true);
@@ -398,7 +391,6 @@ internal static class ArtefactOrbitMonument
         _eligible = false;
         _pulsePlayer = null;
         _unlock = _toggle = null;
-        _marker = null;
         Array.Clear(Orbs, 0, Orbs.Length);
     }
 

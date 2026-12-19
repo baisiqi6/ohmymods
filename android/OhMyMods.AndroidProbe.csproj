@@ -571,6 +571,10 @@
     <EmbeddedResource Include="../il2cpp/Assets/ZhugeMuNiuAtlas.png" LogicalName="KingdomEnhancedMod.ZhugeMuNiuAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ZhugeBigDipper.png" LogicalName="KingdomEnhancedMod.ZhugeBigDipper.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ZhugeEastWindFx.png" LogicalName="KingdomEnhancedMod.ZhugeEastWindFx.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ArtefactOrbitMonumentNorse.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitMonumentNorse.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ArtefactOrbitMonumentGreece.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitMonumentGreece.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ArtefactOrbitMonumentEgypt.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitMonumentEgypt.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ArtefactOrbitOrbs.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitOrbs.png" />
   </ItemGroup>
 
   <Target Name="ValidateAndroidGameInteropVersion" BeforeTargets="CoreCompile">

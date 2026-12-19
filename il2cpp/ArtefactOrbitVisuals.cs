@@ -23,8 +23,7 @@ internal sealed class ArtefactOrbitVisuals
     }
 
     private static readonly Dictionary<int, (Texture2D Texture, Sprite Sprite)> Monuments = new();
-    private static Texture2D _orbTexture, _pedestalTexture;
-    private static Sprite _pedestal;
+    private static Texture2D _orbTexture;
     private static readonly Sprite[] Orbs = new Sprite[Art.OrbFrames];
     private static AudioClip _chime;
     private static AudioSource _speaker;
@@ -62,28 +61,6 @@ internal sealed class ArtefactOrbitVisuals
                 Orbs[i] = MakeSprite(_orbTexture, i * Art.OrbSize, Art.OrbSize, Art.OrbSize, Art.OrbPivot);
         }
         return Orbs[frame];
-    }
-
-    internal static Sprite SidePedestal()
-    {
-        if (_pedestal != null) return _pedestal;
-        const int size = 12;
-        var pixels = new Color32[size * size];
-        var rim = new Color32(49, 48, 59, 255);
-        var gem = new Color32(94, 214, 224, 255);
-        var shine = new Color32(236, 250, 232, 255);
-        for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
-            {
-                int r = Math.Abs(x - 5) + Math.Abs(y - 5);
-                if (r > 5) continue;
-                pixels[y * size + x] = r == 5 ? rim : (x < 5 && y > 5) ? shine : gem;
-            }
-        _pedestalTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
-            { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
-        _pedestalTexture.SetPixels32(pixels);
-        _pedestalTexture.Apply(false, false);
-        return _pedestal = MakeSprite(_pedestalTexture, 0, size, size, Art.OrbPivot);
     }
 
     private static Sprite MakeSprite(Texture2D texture, int x, int width, int height, (float X, float Y) pivot)
@@ -428,16 +405,13 @@ internal sealed class ArtefactOrbitVisuals
             if (pair.Texture != null) Object.Destroy(pair.Texture);
         }
         Monuments.Clear();
-        if (_pedestal != null) Object.Destroy(_pedestal);
-        if (_pedestalTexture != null) Object.Destroy(_pedestalTexture);
         foreach (var orb in Orbs)
             if (orb != null) Object.Destroy(orb);
         if (_orbTexture != null) Object.Destroy(_orbTexture);
         Array.Clear(Orbs, 0, Orbs.Length);
         _speaker = null;
         _chime = null;
-        _pedestal = null;
-        _orbTexture = _pedestalTexture = null;
+        _orbTexture = null;
         _chimeUnavailable = false;
     }
 }
