@@ -4893,6 +4893,12 @@ internal static class ArtifactChecks
                 method, callee, "OhMyMods.AndroidProbe.MobileArtefactOrbitHud"),
                 method + " calls artefact orbit HUD " + callee);
 
+        var orbitHud = FindType(reader, "OhMyMods.AndroidProbe", "MobileArtefactOrbitHud");
+        Checks.Check(!orbitHud.IsNil
+            && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(orbitHud), "Draw", "DrawTexture", mod + ".ImGuiCompat")
+            && !BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(orbitHud)).Contains("UnityEngine.GUIContent::set_image"),
+            "artefact orbit HUD scales its button background through ImGuiCompat.DrawTexture");
+
         var banner = FindType(reader, mod, "PatchWorld_EgyptBannerBoost");
         var formationItem = banner.IsNil ? default : FindNestedType(reader, banner, "FormationItemTypePatch");
         var formationIcons = banner.IsNil ? default : FindNestedType(reader, banner, "RenderFormationIconsPatch");
