@@ -569,6 +569,8 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.OilBarrel_HitObject_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.SpilledOilPool_Ignite_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.ManualAttackObject_OnEnable_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EnemyHealth", throwOnError: true), expectedTargets: 3),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EnemyHealth+AddEnemyResetPatch", throwOnError: true), expectedTargets: 1),
         };
     }
 }

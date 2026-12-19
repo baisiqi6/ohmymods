@@ -249,7 +249,7 @@ static byte[] Encode(CoopSyncPayload payload)
 
 static void SchemaAndPayload()
 {
-    Check(LocalSchemaHash == 0x1D801D3Cu && SnapshotBytes == 218, "schema hash/size changed");
+    Check(LocalSchemaHash == 0x5A08FF5Fu && SnapshotBytes == 219, "schema hash/size changed");
     foreach (int biome in new[] { WorldConfigProfiles.GreeceBiomeIndex, WorldConfigProfiles.EgyptBiomeIndex })
     {
         var sample = Sample(biome);
@@ -305,7 +305,7 @@ static void Reassembly()
     var request = client.Take(KindRequest).Single();
     Deliver(host, request);
     var chunks = host.Take(KindSnapshotChunk);
-    Check(chunks.Length == 2 && chunks[0].Bytes.Length == 192 && chunks[1].Bytes.Length == 66, "chunk split");
+    Check(chunks.Length == 2 && chunks[0].Bytes.Length == 192 && chunks[1].Bytes.Length == 67, "chunk split");
     Deliver(client, Change(chunks[1], b => b[0] ^= 1));
     Deliver(client, Change(chunks[1], b => b[12] ^= 1));
     Deliver(client, Change(chunks[1], b => b[16] ^= 1));

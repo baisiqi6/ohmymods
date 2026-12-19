@@ -151,6 +151,7 @@ namespace KingdomEnhancedMod
         internal static ConfigEntry<bool> FarmPastureEnabled = null;
         internal static ConfigEntry<float> EnemyCountMultiplier = null;
         internal static ConfigEntry<float> EnemyTimelineSpeed = null;
+        internal static ConfigEntry<bool> EnemyDoubleHealth = null;
         internal static ConfigEntry<float> StaffCooldownMultiplier = null;
         internal static ConfigEntry<float> FlailOfAnubisCooldownMultiplier = null;
         internal static ConfigEntry<bool> CrossWorldArtefactsEnabled = null;

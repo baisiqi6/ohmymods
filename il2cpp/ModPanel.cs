@@ -629,6 +629,8 @@ public class ModPanel : MonoBehaviour
                     "后续怪物波次生成时生效。");
                 FloatSlider(ref y, width, "怪物时间线推进", ModConfig.EnemyTimelineSpeed, 1, 5, false,
                     "后续进攻计算时生效 · 倍率越高，敌军成长越快。");
+                Toggle(ref y, width, "怪物血量两倍", ModConfig.EnemyDoubleHealth,
+                    "即时生效 · 敌方怪物等效两倍耐久，不影响普通小怪面具与巨人阶位。");
                 FloatSlider(ref y, width, "坐骑技能冷却", ModConfig.SteedCooldownMultiplier, 0.2f, 1, true,
                     "使用时生效 · 原生冷却因坐骑而异。");
                 break;

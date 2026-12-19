@@ -54,6 +54,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> ShowPopulationHud;
     internal static MelonPreferences_Entry<float> EnemyCountMultiplier;
     internal static MelonPreferences_Entry<float> EnemyTimelineSpeed;
+    internal static MelonPreferences_Entry<bool> EnemyDoubleHealth;
     internal static MelonPreferences_Entry<float> SteedCooldownMultiplier;
     internal static MelonPreferences_Entry<float> StaffCooldownMultiplier;
     internal static MelonPreferences_Entry<float> FlailOfAnubisCooldownMultiplier;
@@ -180,6 +181,7 @@ internal static class ModConfig
         ShowPopulationHud = category.CreateEntry<bool>("ShowPopulationHud", true);
         EnemyCountMultiplier = category.CreateEntry<float>("EnemyCountMultiplier", 1f);
         EnemyTimelineSpeed = category.CreateEntry<float>("EnemyTimelineSpeed", 1f);
+        EnemyDoubleHealth = category.CreateEntry<bool>("EnemyDoubleHealth", false);
         SteedCooldownMultiplier = category.CreateEntry<float>("SteedCooldownMultiplier", 1f);
         StaffCooldownMultiplier = category.CreateEntry<float>("StaffCooldownMultiplier", 1f);
         FlailOfAnubisCooldownMultiplier = category.CreateEntry<float>("FlailOfAnubisCooldownMultiplier", 1f);

@@ -13,7 +13,7 @@ var cases = new Action[]
     CfgMigrationTests.SpeedMultiplierMigration,
     CfgMigrationTests.LegacyInfiniteMoneyMigration,
     CrossWorldArtefactsOverlay, FlailCooldownSanitization, ArtefactSettingsSanitization, SharedSummonProfileIsolation,
-    PanelGatingAndSubtitle, FailedWriteCleansTemp
+    EnemyDoubleHealthProfiles, PanelGatingAndSubtitle, FailedWriteCleansTemp
 };
 int failures = 0;
 foreach (var test in cases)
@@ -303,7 +303,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(82, fields);
+        Equal(83, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -510,6 +510,24 @@ static void CrossWorldArtefactsOverlay() => WithPath(path =>
     Equal(true, store.GetOrCreate(6, out _).CrossWorldArtefactsEnabled);
     Equal(true, store.Save());
     Equal(false, new WorldConfigProfileStore(path).GetOrCreate(5, out _).CrossWorldArtefactsEnabled);
+});
+
+static void EnemyDoubleHealthProfiles() => WithPath(path =>
+{
+    ModConfig.Init(new BepInEx.Configuration.ConfigFile(new()));
+    Equal(false, ModConfig.EnemyDoubleHealth.Value);
+    Equal(false, WorldConfigPresets.CreateDefaultForBiome(5).EnemyDoubleHealth);
+
+    Directory.CreateDirectory(Path.GetDirectoryName(path));
+    File.WriteAllText(path, """{"version":1,"profiles":{"greece":{"EnemyDoubleHealth":true},"egypt":{}}}""");
+    var store = new WorldConfigProfileStore(path);
+    Equal(true, store.GetOrCreate(5, out _).EnemyDoubleHealth);
+    Equal(false, store.GetOrCreate(6, out _).EnemyDoubleHealth);
+    Equal(true, store.Save());
+
+    var reloaded = new WorldConfigProfileStore(path);
+    Equal(true, reloaded.GetOrCreate(5, out _).EnemyDoubleHealth);
+    Equal(false, reloaded.GetOrCreate(6, out _).EnemyDoubleHealth);
 });
 
 static void EgyptMountConfigOverlay() => WithPath(path =>
@@ -866,7 +884,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(82, properties.Length);
+    Equal(83, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);
