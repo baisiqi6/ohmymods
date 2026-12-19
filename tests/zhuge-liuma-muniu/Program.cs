@@ -165,12 +165,12 @@ static void WagonChain()
     Require(ZhugeLiumaPolicy.WagonFrame(ZhugeLiumaJob.Materials, 0, false, false)
         == ZhugeAtlasContract.LiumaCols * ZhugeAtlasContract.LiumaRows - 1);
     Require(ZhugeLiumaPolicy.WagonFrame(ZhugeLiumaJob.Materials, 1, false, true) == 23);
-    Require(ZhugeAtlasContract.MuNiuPixelsPerUnit == 40f && ZhugeAtlasContract.LiumaPixelsPerUnit == 40f);
+    Require(ZhugeAtlasContract.MuNiuPixelsPerUnit == 32f && ZhugeAtlasContract.LiumaPixelsPerUnit == 32f);
     Require(ZhugeAtlasContract.MuNiuCols == 8 && ZhugeAtlasContract.MuNiuRows == 6);
-    Require(ZhugeAtlasContract.MuNiuCellWidth == 60 && ZhugeAtlasContract.MuNiuCellHeight == 40);
+    Require(ZhugeAtlasContract.MuNiuCellWidth == 48 && ZhugeAtlasContract.MuNiuCellHeight == 32);
     Require(ZhugeAtlasContract.MuNiuPivotX == 0.5f && ZhugeAtlasContract.MuNiuPivotY == 0f);
     Require(ZhugeAtlasContract.LiumaCols == 8 && ZhugeAtlasContract.LiumaRows == 5);
-    Require(ZhugeAtlasContract.LiumaCellWidth == 50 && ZhugeAtlasContract.LiumaCellHeight == 40);
+    Require(ZhugeAtlasContract.LiumaCellWidth == 40 && ZhugeAtlasContract.LiumaCellHeight == 32);
     Require(ZhugeAtlasContract.LiumaPivotX == 0.5f && ZhugeAtlasContract.LiumaPivotY == 0f);
 }
 
