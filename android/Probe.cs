@@ -158,9 +158,9 @@ public sealed class Probe : MelonMod
   LoggerInstance.Msg("ANDROID_CAMP_POPULATION_HOOKS_INSTALLED sharedSource=true nativeSpawn=true");
   var touch = AccessTools.Method(typeof(Il2Cpp.InputHelper), "GetTouches")
     ?? throw new MissingMethodException("InputHelper.GetTouches");
-  HarmonyInstance.Patch(touch, postfix: new HarmonyMethod(typeof(FloatInput), nameof(FloatInput.FilterTouchesResult)));
+  HarmonyInstance.Patch(touch, postfix: new HarmonyMethod(typeof(Probe), nameof(InputHelper_GetTouches_Postfix)));
   var playerTouch=AccessTools.Method(typeof(Il2Cpp.TouchPlayerHandler),"InputUpdate");
-  HarmonyInstance.Patch(playerTouch,prefix:new HarmonyMethod(typeof(FloatInput),nameof(FloatInput.FilterPlayerTouches)));
+  HarmonyInstance.Patch(playerTouch,prefix:new HarmonyMethod(typeof(Probe),nameof(TouchPlayerHandler_InputUpdate_Prefix)));
   LoggerInstance.Msg("OHMYMODS_FLOAT_INPUT_GUARD_INSTALLED");
   foreach(string name in new[]{"AddCharacter","RemoveCharacter"})
   {
@@ -329,8 +329,19 @@ public sealed class Probe : MelonMod
   try { KingdomEnhancedMod.PatchRoles_WorkerSpeedCombat.TickLate(); } catch { }
   try { KingdomEnhancedMod.PatchEconomy_PurseCounter.TickLate(ProbeTicker.Layout.Expanded); } catch { }
  }
+ private static void InputHelper_GetTouches_Postfix(ref Il2CppSystem.Collections.Generic.List<Touch> __result)
+ {
+  FloatInput.FilterTouchesResult(ref __result);
+  MobileArtefactOrbitHud.FilterTouches(ref __result);
+ }
+ private static void TouchPlayerHandler_InputUpdate_Prefix(ref Il2CppSystem.Collections.Generic.List<Touch> __0)
+ {
+  FloatInput.FilterPlayerTouches(ref __0);
+  MobileArtefactOrbitHud.FilterTouches(ref __0);
+ }
  public override void OnDeinitializeMelon()
  {
+  MobileArtefactOrbitHud.Reset();
   MelonActive = false;
   MobileDiagnostics.Shutdown();
   KingdomEnhancedMod.WorldConfigProfiles.OnDeinitialize();
@@ -473,7 +484,7 @@ public sealed class ProbeTicker : MonoBehaviour
  internal static readonly FloatLayout Layout = new();
  public ProbeTicker(IntPtr ptr) : base(ptr) { }
  public void OnDisable() { CancelGesture(); }
- public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset(); try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { } CancelGesture(); panel.Dispose(); inputSurface.Dispose(); KingdomEnhancedMod.CrossWorldArtefactsRuntime.Clear(); KingdomEnhancedMod.FarmMailboxRuntime.Clear("destroy"); try { KingdomEnhancedMod.ZhugeRuntime.Clear("destroy"); } catch { } KingdomEnhancedMod.FarmPastureRuntime.Clear("destroy"); try { KingdomEnhancedMod.CoinCourierShop.Clear("destroy"); } catch { } try { KingdomEnhancedMod.MountIslandGemRewards.Clear(); } catch { } try { KingdomEnhancedMod.PixelFxPlayer.Shutdown(); } catch { } try { KingdomEnhancedMod.PerIslandGemSupply.Clear(); } catch { } }
+ public void OnDestroy() { KingdomEnhancedMod.WallEngineerRuntime.Reset(); MobileArtefactOrbitHud.Reset(); try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { } CancelGesture(); panel.Dispose(); inputSurface.Dispose(); KingdomEnhancedMod.CrossWorldArtefactsRuntime.Clear(); KingdomEnhancedMod.FarmMailboxRuntime.Clear("destroy"); try { KingdomEnhancedMod.ZhugeRuntime.Clear("destroy"); } catch { } KingdomEnhancedMod.FarmPastureRuntime.Clear("destroy"); try { KingdomEnhancedMod.CoinCourierShop.Clear("destroy"); } catch { } try { KingdomEnhancedMod.MountIslandGemRewards.Clear(); } catch { } try { KingdomEnhancedMod.PixelFxPlayer.Shutdown(); } catch { } try { KingdomEnhancedMod.PerIslandGemSupply.Clear(); } catch { } }
  public void OnApplicationFocus(bool focused)
  {
   this.focused = focused;
@@ -530,6 +541,7 @@ public sealed class ProbeTicker : MonoBehaviour
     }
    }
    UiReady=true;
+   MobileArtefactOrbitHud.Draw(Layout);
    GUI.color=oldColor;
    if (Layout.Expanded)
    {

@@ -43,6 +43,73 @@ internal static class CrossWorldArtefactsRuntime
     private static int _biome = -1;
     private static long _nextPlacementCheck;
 
+    private static readonly Sprite[] ItemSprites = new Sprite[Policy.MaximumItemType + 1];
+    private static readonly Material[] ItemMaterials = new Material[Policy.MaximumItemType + 1];
+    private static AudioEmitter _itemSwitchSound;
+
+    internal static bool TryGetCachedItemVisual(int itemType, out Sprite sprite, out Material material)
+    {
+        sprite = ArtefactOrbitPolicy.IsItem(itemType) ? ItemSprites[itemType] : null;
+        if (sprite == null && ArtefactOrbitPolicy.IsItem(itemType))
+        {
+            RefreshCachedItemVisuals();
+            sprite = ItemSprites[itemType];
+        }
+        material = sprite != null ? ItemMaterials[itemType] : null;
+        return sprite != null;
+    }
+
+    private static void RefreshCachedItemVisuals()
+    {
+        foreach (int source in Biomes)
+            if (ShrineAssets[source] != null) CacheItemVisuals(ShrineAssets[source]);
+        var prefabs = BiomeHolder.Inst?.curBiomeAssets?.uniqueShopPrefabs;
+        for (int i = 0; prefabs != null && i < prefabs.Count; i++)
+        {
+            var tag = prefabs[i];
+            if (tag == null || tag.type != PayableShop.ShopType.ChangeItem) continue;
+            var shop = tag.GetComponent<ChangeItemOfPowerShop>();
+            if (shop != null) CacheItemVisuals(shop);
+        }
+    }
+
+    internal static void CacheItemVisuals(ChangeItemOfPowerShop shop)
+    {
+        var entries = shop.ItemsToShow;
+        for (int i = 0; entries != null && i < entries.Length; i++)
+        {
+            var entry = entries[i];
+            if (entry == null || !ArtefactOrbitPolicy.IsItem((int)entry.ItemType)) continue;
+            var renderer = entry.SpriteRenderer;
+            if (renderer == null || renderer.sprite == null) continue;
+            ItemSprites[(int)entry.ItemType] = renderer.sprite;
+            ItemMaterials[(int)entry.ItemType] = renderer.sharedMaterial;
+        }
+        if (shop.itemSwitchSound != null) _itemSwitchSound = shop.itemSwitchSound;
+    }
+
+    internal static void PlayCachedItemSwitchSound(Vector3 position)
+    {
+        if (_itemSwitchSound != null) _itemSwitchSound.Play(position);
+    }
+
+    internal static bool ForeignShrinesInTown(Transform layer, int biome, bool egypt, float left, float right)
+    {
+        int count = 0;
+        foreach (int source in Biomes)
+        {
+            if (source == biome || Policy.FirstItem(source, egypt) == 0) continue;
+            var shrine = Shrines[source];
+            if (shrine?.Root != null && shrine.StagingParent == null && shrine.Shop != null
+                && shrine.Shop.isActiveAndEnabled && shrine.Root.transform.IsChildOf(layer)
+                && Policy.InsideTown(shrine.Root.transform.position.x, shrine.HalfWidth, left, right)) count++;
+        }
+        return count == ArtefactOrbitPolicy.RequiredForeignShrines(egypt);
+    }
+
+    internal static List<HeroShopPlacement.Interval> MonumentExclusions(PayableManager payables, float castleX)
+        => CollectExclusions(payables, castleX, null);
+
     internal static bool Enabled => ModConfig.Enabled?.Value == true && ModConfig.CrossWorldArtefactsEnabled?.Value == true;
     internal static bool EgyptAvailable
     {
@@ -107,6 +174,7 @@ internal static class CrossWorldArtefactsRuntime
                 var shop = tag != null ? tag.GetComponent<ChangeItemOfPowerShop>() : null;
                 if (!MatchesShrine(shop, biome)) continue;
                 ShrineAssets[biome] = shop;
+                CacheItemVisuals(shop);
                 break;
             }
         }
@@ -426,9 +494,11 @@ internal static class CrossWorldArtefactsRuntime
 
     internal static void Tick()
     {
+        ArtefactOrbitRuntime.Tick();
+        ArtefactOrbitMonument.Tick();
         if (!Enabled || _land >= 0 && !HasWorldAuthority())
         {
-            if (_land >= 0) Clear();
+            if (_land >= 0) ClearShrines();
             return;
         }
 
@@ -441,7 +511,7 @@ internal static class CrossWorldArtefactsRuntime
         var game = managers?.game;
         if (game == null || !HasWorldAuthority() || ChallengeData.Current != null)
         {
-            if (_land >= 0) Clear();
+            if (_land >= 0) ClearShrines();
             return;
         }
         var state = game.state;
@@ -452,7 +522,7 @@ internal static class CrossWorldArtefactsRuntime
         if (state != Game.State.Playing && state != Game.State.Menu || layer == null
             || kingdom == null || !layer.gameObject.activeInHierarchy || !IsSupported(biome))
         {
-            if (_land >= 0) Clear();
+            if (_land >= 0) ClearShrines();
             return;
         }
         int land = game.currentLand;
@@ -680,6 +750,16 @@ internal static class CrossWorldArtefactsRuntime
     }
 
     internal static void Clear()
+    {
+        ArtefactOrbitMonument.Clear();
+        ArtefactOrbitRuntime.Clear();
+        ClearShrines();
+        Array.Clear(ItemSprites, 0, ItemSprites.Length);
+        Array.Clear(ItemMaterials, 0, ItemMaterials.Length);
+        _itemSwitchSound = null;
+    }
+
+    private static void ClearShrines()
     {
         RetireAll();
         _worldLayer = null;

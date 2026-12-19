@@ -3586,6 +3586,20 @@ internal static class ArtifactChecks
             ("Worker_OnEnable_Patch", 1, false),
             ("NpcShieldUser_RPCRegistration_Patch", 1, false),
             ("PatchDivine_OtherArtefactCooldown", 2, false),
+            ("ArtefactOrbitPersistence+IslandSaveScopePatch", 1, false),
+            ("ArtefactOrbitPersistence+IslandCaptureMarkerPatch", 1, false),
+            ("ArtefactOrbitPersistence+PrefsPreparePatch", 1, false),
+            ("ArtefactOrbitPersistence+CampaignCreatePatch", 1, false),
+            ("ArtefactOrbitPersistence+CampaignDeleteAsyncPatch", 1, false),
+            ("ArtefactOrbitPersistence+CampaignDeleteRoutinePatch", 1, false),
+            ("ArtefactOrbitPersistence+ChallengeDeletePatch", 1, false),
+            ("ArtefactOrbitRuntime+EquipPatch", 1, false),
+            ("ArtefactOrbitRuntime+RidePatch", 1, false),
+            ("ArtefactOrbitRuntime+ShrineCanPayPatch", 1, false),
+            ("ArtefactOrbitRuntime+ShrinePayPatch", 1, false),
+            ("ArtefactOrbitRuntime+ShrineVisualCachePatch", 2, false),
+            ("ArtefactOrbitRuntime+CastRoutinePatch", hasLurkerHooks ? 9 : 7, false),
+            ("ArtefactOrbitRuntime+CastCancelPatch", 2, false),
             ("WarriorGhostLeaderGreece_StartDeathCountdown_LeashHold_Patch", 1, false),
             ("WarriorGhostGreece_StartDeathCountdown_LeashHold_Patch", 1, false),
             ("WarriorGhostLeaderGreece_ChargeMoveNext_Follow_Patch", 1, false),
@@ -3912,7 +3926,7 @@ internal static class ArtifactChecks
                 6 => OpCodes.Ldc_I4_6,
                 7 => OpCodes.Ldc_I4_7,
                 8 => OpCodes.Ldc_I4_8,
-                14 or 16 or 17 or 23 or 25 => OpCodes.Ldc_I4_S,
+                9 or 14 or 16 or 17 or 23 or 25 => OpCodes.Ldc_I4_S,
                 _ => throw new ArgumentOutOfRangeException(nameof(expectedTargets))
             };
             Checks.Check(!registrationConstructor.IsNil && constructor + 1 < instructions.Count
@@ -4477,7 +4491,8 @@ internal static class ArtifactChecks
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        int expectedOwnerCount = hasLurkerHooks ? 491 : 455;
+        const int artefactOrbitOwnerCount = 14;
+        int expectedOwnerCount = (hasLurkerHooks ? 491 : 455) + artefactOrbitOwnerCount;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
@@ -4855,6 +4870,18 @@ internal static class ArtifactChecks
         })
             Checks.Check(!type.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(type),
                 method, callee, mod + "." + runtimeName), method + " calls cross-world artefact " + callee);
+
+        foreach (var (type, method, callee) in new[]
+        {
+            (probe, "InputHelper_GetTouches_Postfix", "FilterTouches"),
+            (probe, "TouchPlayerHandler_InputUpdate_Prefix", "FilterTouches"),
+            (probeTicker, "OnGUI", "Draw"),
+            (probe, "OnDeinitializeMelon", "Reset"),
+            (probeTicker, "OnDestroy", "Reset")
+        })
+            Checks.Check(!type.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(type),
+                method, callee, "OhMyMods.AndroidProbe.MobileArtefactOrbitHud"),
+                method + " calls artefact orbit HUD " + callee);
 
         var banner = FindType(reader, mod, "PatchWorld_EgyptBannerBoost");
         var formationItem = banner.IsNil ? default : FindNestedType(reader, banner, "FormationItemTypePatch");

@@ -371,6 +371,24 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+ShrineVisualPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+ShrinePaymentPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+ShrinePaymentRpcPatch", throwOnError: true), expectedTargets: 2),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitPersistence+IslandSaveScopePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitPersistence+IslandCaptureMarkerPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitPersistence+PrefsPreparePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitPersistence+CampaignCreatePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitPersistence+CampaignDeleteAsyncPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitPersistence+CampaignDeleteRoutinePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitPersistence+ChallengeDeletePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitRuntime+EquipPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitRuntime+RidePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitRuntime+ShrineCanPayPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitRuntime+ShrinePayPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitRuntime+ShrineVisualCachePatch", throwOnError: true), expectedTargets: 2),
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitRuntime+CastCancelPatch", throwOnError: true), expectedTargets: 2),
+#if KTC_GAME_248 || KTC_GAME_250
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitRuntime+CastRoutinePatch", throwOnError: true), expectedTargets: 9),
+#else
+            new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitRuntime+CastRoutinePatch", throwOnError: true), expectedTargets: 7),
+#endif
 
             // M2-E2: biome combat powers and Cerberus squads on both Android interop versions.
             new Registration(assembly.GetType("KingdomEnhancedMod.Archer_SetKnight_DeadlandsBinding_Patch", throwOnError: true), expectedTargets: 1),
