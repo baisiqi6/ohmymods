@@ -1,7 +1,10 @@
 using System;
 using System.Linq;
+using System.Buffers.Binary;
+using System.Collections.Generic;
 using KingdomEnhancedMod;
 using Policy = KingdomEnhancedMod.ArtefactOrbitPolicy;
+using Sync = KingdomEnhancedMod.ArtefactOrbitSync;
 
 int checks = 0;
 int failures = 0;
@@ -189,5 +192,332 @@ Check(deleted.TrySerializeStaged(Array.Empty<ArtefactOrbitCampaign>(), out json)
 var malformed = new ArtefactOrbitSaveDocument(true, "{");
 Check(malformed.IsCorrupt && !malformed.TrySerializeStaged(new[] { a }, out _), "malformed saves are preserved");
 
+TestOrbitSync();
+
 Console.WriteLine($"ArtefactOrbitTests: {checks - failures}/{checks} passed");
 return failures == 0 ? 0 : 1;
+
+void TestOrbitSync()
+{
+    const long nonce = -0x123456789L;
+    var buffer = new byte[Sync.MaxStateBytes];
+    var empty = OrbitPlayerSyncSnapshot.Empty;
+    var full = new OrbitPlayerSyncSnapshot(5, 5, 12, 2.5f, new[] { (1, 0f), (3, 6f), (4, 0f), (8, 1f), (9, 0f) });
+    var partial = new OrbitPlayerSyncSnapshot(3, 2, 2, 0f, new[] { (7, 3f) });
+    OrbitSyncState Snapshot(OrbitPlayerSyncSnapshot p1, OrbitPlayerSyncSnapshot p2, bool present = true,
+        int land = 4, int biome = 3, bool enabled = true, float x = -43.5f)
+        => new(37, land, biome, enabled, present, present ? biome : 0, present ? x : 0f,
+            present ? 0.2f : 0f, present ? 15f : 0f, new[] { p1, p2 });
+
+    Check(Sync.EncodeRequest(buffer, nonce, -1) == 12
+        && Sync.TryDecodeRequest(buffer.AsSpan(0, 12), out long target, out int land)
+        && target == nonce && land == -1, "orbit request roundtrip");
+    Check(Sync.EncodeStateAck(buffer, nonce, uint.MaxValue) == 12
+        && Sync.TryDecodeStateAck(buffer.AsSpan(0, 12), out target, out uint revision)
+        && target == nonce && revision == uint.MaxValue, "orbit ACK roundtrip");
+    Check(!Sync.TryDecodeRequest(buffer.AsSpan(0, 11), out _, out _)
+        && !Sync.TryDecodeStateAck(buffer.AsSpan(0, 13), out _, out _)
+        && !Sync.TryDecodeRequest(new byte[12], out _, out _)
+        && !Sync.TryDecodeStateAck(new byte[12], out _, out _), "orbit handshake rejects invalid length and zero nonce");
+
+    foreach (var (snapshot, expected, label) in new[]
+    {
+        (Snapshot(empty, empty, false, enabled: false), 50, "disabled empty"),
+        (Snapshot(full, partial), 80, "asymmetric players with monument"),
+        (Snapshot(full, full, biome: 6), 100, "maximum slots")
+    })
+    {
+        int size = Sync.EncodeOrbitState(buffer, nonce, snapshot);
+        Check(size == expected && Sync.TryDecodeOrbitState(buffer.AsSpan(0, size), out target, out var decoded)
+            && target == nonce && decoded.Revision == snapshot.Revision
+            && decoded.SameStructureAndCooldowns(snapshot, 0f), "orbit state roundtrip " + label);
+    }
+    var sample = Snapshot(full, partial);
+    var reordered = new OrbitPlayerSyncSnapshot(5, 5, 12, 2.5f, full.Orbit.Reverse().ToArray());
+    Check(!sample.SameStructureAndCooldowns(Snapshot(full, partial, land: 5))
+        && !sample.SameStructureAndCooldowns(Snapshot(full, partial, biome: 5))
+        && !sample.SameStructureAndCooldowns(Snapshot(full, partial, enabled: false))
+        && !sample.SameStructureAndCooldowns(Snapshot(full, partial, present: false))
+        && !sample.SameStructureAndCooldowns(Snapshot(full, reordered)),
+        "orbit equality tracks island, biome, enabled flag, monument and queue order");
+    Check(sample.SameStructureAndCooldowns(sample.WithRevision(99))
+        && !sample.SameStructureAndCooldowns(Snapshot(full, new OrbitPlayerSyncSnapshot(3, 2, 2, 0f, new[] { (7, 2.49f) }))),
+        "orbit equality ignores revision and detects cooldown drift above epsilon");
+    byte[] packet = buffer.AsSpan(0, Sync.EncodeOrbitState(buffer, nonce, sample)).ToArray();
+    void BadState(string label, Action<byte[]> corrupt)
+    {
+        var bad = (byte[])packet.Clone();
+        corrupt(bad);
+        Check(!Sync.TryDecodeOrbitState(bad, out _, out _), "orbit state rejects " + label);
+    }
+    void PutFloat(byte[] bytes, int offset, float value)
+        => BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offset), BitConverter.SingleToInt32Bits(value));
+
+    Check(!Sync.TryDecodeOrbitState(packet.AsSpan(0, packet.Length - 1), out _, out _)
+        && !Sync.TryDecodeOrbitState(packet.Concat(new byte[1]).ToArray(), out _, out _), "orbit state rejects inexact length");
+    BadState("zero nonce", bytes => Array.Clear(bytes, 0, 8));
+    BadState("unknown flags", bytes => bytes[20] = 4);
+    BadState("invalid monument biome", bytes => bytes[21] = 1);
+    BadState("nonfinite monument coordinate", bytes => PutFloat(bytes, 22, float.NaN));
+    BadState("too many unlocked slots", bytes => bytes[34] = 6);
+    BadState("enabled above unlocked", bytes => bytes[34] = 4);
+    BadState("orbit count above enabled", bytes => bytes[35] = 4);
+    BadState("out of range hand item", bytes => bytes[36] = 13);
+    BadState("out of range orbit item", bytes => bytes[42] = 0);
+    BadState("repeated orbit item", bytes => bytes[47] = bytes[42]);
+    BadState("hand repeated in orbit", bytes => bytes[42] = bytes[36]);
+    BadState("negative hand cooldown", bytes => PutFloat(bytes, 38, -0.01f));
+    BadState("NaN orbit cooldown", bytes => PutFloat(bytes, 43, float.NaN));
+    BadState("infinite orbit cooldown", bytes => PutFloat(bytes, 43, float.PositiveInfinity));
+    Check(Sync.EncodeOrbitState(buffer, 0, sample) == 0
+        && Sync.EncodeOrbitState(buffer.AsSpan(0, packet.Length - 1), nonce, sample) == 0
+        && Sync.EncodeOrbitState(buffer, nonce, Snapshot(new OrbitPlayerSyncSnapshot(0, 1, 0, 0, empty.Orbit), partial)) == 0,
+        "orbit state encoder refuses invalid snapshots and short buffers");
+
+    var request = new OrbitActionRequest(5, 4, Sync.ActionKind.Rotate, 1, 0);
+    var reply = new OrbitActionResult(request, true, 12, 1.25f);
+    int actionSize = Sync.EncodeActionRequest(buffer, nonce, request);
+    byte[] actionPacket = buffer.AsSpan(0, actionSize).ToArray();
+    Check(actionSize == 20 && Sync.TryDecodeActionRequest(actionPacket, out target, out var readAction)
+        && target == nonce && readAction.Matches(request), "orbit action request roundtrip");
+    int resultSize = Sync.EncodeActionResult(buffer, nonce, reply);
+    byte[] resultPacket = buffer.AsSpan(0, resultSize).ToArray();
+    Check(resultSize == 28 && Sync.TryDecodeActionResult(resultPacket, out target, out var readResult)
+        && target == nonce && readResult.Request.Matches(request) && readResult.Approved
+        && readResult.NewHandItem == 12 && readResult.NewHandCd == 1.25f, "orbit action result roundtrip");
+
+    void BadAction(int offset, byte value, string label, bool resultOnly = false)
+    {
+        var badRequest = (byte[])actionPacket.Clone();
+        var badResult = (byte[])resultPacket.Clone();
+        if (!resultOnly) badRequest[offset] = value;
+        badResult[offset] = value;
+        Check((resultOnly || !Sync.TryDecodeActionRequest(badRequest, out _, out _))
+            && !Sync.TryDecodeActionResult(badResult, out _, out _), "orbit actions reject " + label);
+    }
+    BadAction(8, 0, "zero request ID");
+    BadAction(16, 4, "unknown action");
+    BadAction(17, 2, "invalid player");
+    BadAction(18, 61, "invalid expected price");
+    BadAction(19, 2, "nonzero request reserved and invalid approval");
+    BadAction(20, 13, "invalid new hand", true);
+    foreach (int offset in new[] { 21, 22, 23 }) BadAction(offset, 1, "nonzero result reserved byte " + offset, true);
+    Check(!Sync.TryDecodeActionRequest(actionPacket.AsSpan(0, 19), out _, out _)
+        && !Sync.TryDecodeActionResult(resultPacket.Concat(new byte[1]).ToArray(), out _, out _), "orbit actions reject inexact length");
+    Array.Clear(actionPacket, 0, 8);
+    Array.Clear(resultPacket, 0, 8);
+    Check(!Sync.TryDecodeActionRequest(actionPacket, out _, out _) && !Sync.TryDecodeActionResult(resultPacket, out _, out _),
+        "orbit actions reject zero nonce");
+    Sync.EncodeActionResult(resultPacket, nonce, reply);
+    PutFloat(resultPacket, 24, float.NaN);
+    Check(!Sync.TryDecodeActionResult(resultPacket, out _, out _)
+        && Sync.EncodeActionResult(buffer, nonce, new OrbitActionResult(request, true, 1, -2f)) == 0,
+        "orbit actions reject invalid result cooldown");
+
+    var fromHost = new List<(byte Kind, byte[] Payload)>();
+    var fromClient = new List<(byte Kind, byte[] Payload)>();
+    int executions = 0, captures = 0, cleared = 0;
+    bool approve = true;
+    var hostState = sample;
+    var host = new Sync.Engine(() => { captures++; return hostState; }, action =>
+    {
+        executions++;
+        if (approve) hostState = Snapshot(full, partial, x: -43.5f + executions);
+        return new OrbitActionResult(action, approve, approve && action.Action == Sync.ActionKind.Rotate ? 7 : 0,
+            approve && action.Action == Sync.ActionKind.Rotate ? 3f : 0f);
+    }, (kind, bytes) => fromHost.Add((kind, bytes.ToArray())), () => { });
+    var client = new Sync.Engine(null, null, (kind, bytes) => fromClient.Add((kind, bytes.ToArray())), () => cleared++);
+
+    int hostGen = 11, clientGen = 21;
+    void HostTick(float now) => host.Tick(true, true, hostGen, now, 4);
+    void ClientTick(float now) => client.Tick(true, false, clientGen, now, 4);
+    void Deliver(Sync.Engine to, int generation, List<(byte Kind, byte[] Payload)> packets)
+    {
+        foreach (var (kind, bytes) in packets) to.Receive(Sync.PlayerOne, generation, kind, bytes);
+        packets.Clear();
+    }
+    void ToHost() => Deliver(host, hostGen, fromClient);
+    void ToClient() => Deliver(client, clientGen, fromHost);
+
+    HostTick(0f);
+    ClientTick(0f);
+    var hello = fromClient.Single().Payload;
+    Check(Sync.TryDecodeRequest(hello, out long activeNonce, out _) && activeNonce != 0, "orbit binding starts handshake");
+    ToHost();
+    Check(captures == 0 && fromHost.Count == 0, "orbit Receive defers host capture and sends");
+    HostTick(0f);
+    Check(fromHost.Single().Kind == Sync.KindOrbitState && captures == 1, "orbit host sends first snapshot");
+    fromHost.Clear();
+    ClientTick(1.99f);
+    Check(fromClient.Count == 0, "orbit client waits before initial retry");
+    ClientTick(2f);
+    Check(fromClient.Single().Payload.SequenceEqual(hello), "orbit client resends lost request at 2 seconds");
+    ToHost();
+    HostTick(2f);
+    ToClient();
+    Check(fromClient.Count == 0, "orbit Receive defers client ACK");
+    ClientTick(2f);
+    Check(client.DequeueClientState(out var applied) && applied.Revision == 1
+        && fromClient.Single().Kind == Sync.KindStateAck, "orbit applies snapshot and ACKs same revision");
+    ToHost();
+    ClientTick(6.99f);
+    Check(fromClient.Count == 0, "orbit keeps 5 second keepalive after apply");
+    ClientTick(7f);
+    Check(fromClient.Single().Kind == Sync.KindRequest, "orbit sends keepalive at 5 seconds");
+    ToHost();
+    HostTick(7f);
+    Check(captures == 2 && fromHost.Count == 0, "orbit ACK suppresses capture and resend on keepalive");
+
+    InjectState(activeNonce, applied.Revision);
+    ClientTick(7f);
+    Check(!client.DequeueClientState(out _) && fromClient.Single().Kind == Sync.KindStateAck,
+        "orbit duplicate snapshot recovers a lost ACK without reapplying cooldowns");
+    ToHost();
+
+    hostState = Snapshot(new OrbitPlayerSyncSnapshot(5, 5, 12, 2f, full.Orbit), partial);
+    host.NotifyHostDirty();
+    HostTick(7f);
+    Check(captures == 3 && fromHost.Count == 0, "orbit suppresses cooldown delta of exactly 0.5 seconds");
+    hostState = Snapshot(full, partial, x: 3f);
+    host.NotifyHostDirty();
+    HostTick(7f);
+    ToClient();
+    ClientTick(7f);
+    Check(client.DequeueClientState(out applied) && applied.Revision == 2 && applied.MonX == 3f,
+        "orbit structural change immediately advances revision");
+    ToHost();
+
+    void InjectState(long destination, uint version, int generation = 21)
+    {
+        int size = Sync.EncodeOrbitState(buffer, destination, sample.WithRevision(version));
+        client.Receive(Sync.PlayerOne, generation, Sync.KindOrbitState, buffer.AsSpan(0, size));
+    }
+    InjectState(activeNonce == 1 ? 2 : 1, 99);
+    InjectState(activeNonce, 1);
+    InjectState(activeNonce, 99, 99);
+    ClientTick(7f);
+    Check(!client.DequeueClientState(out _) && fromClient.Count == 0, "orbit ignores stale nonce, revision and generation");
+    InjectState(activeNonce, 4);
+    InjectState(activeNonce, 3);
+    ClientTick(7f);
+    Check(client.DequeueClientState(out applied) && applied.Revision == 4, "orbit rejects rollback behind pending ACK");
+    fromClient.Clear();
+
+    // Continue on a fresh client binding after injecting synthetic future revisions.
+    clientGen++;
+    ClientTick(8f);
+    Check(cleared == 1 && Sync.TryDecodeRequest(fromClient.Single().Payload, out long newNonce, out _)
+        && newNonce != activeNonce, "orbit client generation change clears mirror and rotates nonce");
+    ToHost();
+    HostTick(8f);
+    ToClient();
+    ClientTick(8f);
+    Check(client.DequeueClientState(out _), "orbit re-handshakes after client binding replacement");
+    ToHost();
+
+    Check(client.TryBeginAction(4, Sync.ActionKind.Rotate, 1, 0, 8f, out uint rotateId)
+        && !client.TryBeginAction(4, Sync.ActionKind.UnlockSlot, 1, 12, 8f, out _),
+        "orbit permits a single in-flight action");
+    ClientTick(8f);
+    byte[] rotatePacket = fromClient.Single().Payload;
+    ToHost();
+    Check(executions == 0 && fromHost.Count == 0, "orbit Receive defers host action");
+    HostTick(8f);
+    Check(executions == 1 && fromHost.Select(frame => frame.Kind).SequenceEqual(new[] { Sync.KindActionResult, Sync.KindOrbitState }),
+        "orbit approved action publishes result and dirty state in one tick");
+    var approvedFrames = fromHost.ToArray();
+    fromHost.Clear();
+    ClientTick(9.99f);
+    Check(fromClient.Count == 0, "orbit waits two seconds before retrying an action");
+    ClientTick(10f);
+    Check(fromClient.Single().Payload.SequenceEqual(rotatePacket), "orbit retries identical action request");
+    ToHost();
+    HostTick(10f);
+    Check(executions == 1 && fromHost.Single().Payload.SequenceEqual(approvedFrames[0].Payload),
+        "orbit replay returns cached approval without executing twice");
+    fromHost.Add(approvedFrames[1]);
+    ToClient();
+    ClientTick(10f);
+    Check(client.DequeueActionOutcome(out var status, out var outcome) && status == Sync.ActionStatus.Approved
+        && outcome.Request.ReqId == rotateId && outcome.NewHandItem == 7 && outcome.NewHandCd == 3f,
+        "orbit client receives rotate approval and hand cooldown");
+    Check(client.DequeueClientState(out var beforeRebind), "orbit client receives revised orbit after action");
+    ToHost();
+
+    // Host-only binding replacement, while the client keeps its nonce and revision.
+    host.OnBindingInvalidated(Sync.PlayerOne, hostGen++);
+    HostTick(10f);
+    ClientTick(13f);
+    ToHost();
+    HostTick(13f);
+    ToClient();
+    ClientTick(13f);
+    Check(client.DequeueClientState(out applied) && applied.Revision > beforeRebind.Revision,
+        "orbit host-only binding replacement keeps revision monotonic");
+    ToHost();
+    host.Receive(Sync.PlayerOne, hostGen, Sync.KindActionRequest, rotatePacket);
+    HostTick(13f);
+    Check(executions == 1 && fromHost.Single().Payload.SequenceEqual(approvedFrames[0].Payload),
+        "orbit host binding replacement preserves idempotence for same client nonce");
+    fromHost.Clear();
+
+    foreach (var (action, price) in new[]
+    {
+        (Sync.ActionKind.Rotate, (byte)0), (Sync.ActionKind.UnlockSlot, (byte)12), (Sync.ActionKind.CycleSlots, (byte)1)
+    })
+    {
+        foreach (bool willApprove in new[] { true, false })
+        {
+            approve = willApprove;
+            bool began = client.TryBeginAction(4, action, 1, price, 13f, out uint reqId);
+            ClientTick(13f);
+            ToHost();
+            HostTick(13f);
+            ToClient();
+            ClientTick(13f);
+            Check(began && client.DequeueActionOutcome(out status, out outcome) && outcome.Request.ReqId == reqId
+                && status == (willApprove ? Sync.ActionStatus.Approved : Sync.ActionStatus.Rejected),
+                "orbit " + action + (willApprove ? " approves" : " rejects") + " through the action roundtrip");
+            client.DequeueClientState(out _);
+            ToHost();
+        }
+    }
+
+    Check(client.TryBeginAction(4, Sync.ActionKind.CycleSlots, 1, 1, 13f, out uint pendingId), "orbit begins timeout case");
+    foreach (var mismatch in new[]
+    {
+        new OrbitActionRequest(pendingId + 1, 4, Sync.ActionKind.CycleSlots, 1, 1),
+        new OrbitActionRequest(pendingId, 5, Sync.ActionKind.CycleSlots, 1, 1),
+        new OrbitActionRequest(pendingId, 4, Sync.ActionKind.UnlockSlot, 1, 1),
+        new OrbitActionRequest(pendingId, 4, Sync.ActionKind.CycleSlots, 0, 1),
+        new OrbitActionRequest(pendingId, 4, Sync.ActionKind.CycleSlots, 1, 2)
+    })
+    {
+        int size = Sync.EncodeActionResult(buffer, BinaryPrimitives.ReadInt64LittleEndian(rotatePacket), new OrbitActionResult(mismatch, true));
+        client.Receive(Sync.PlayerOne, clientGen, Sync.KindActionResult, buffer.AsSpan(0, size));
+    }
+    ClientTick(17.99f);
+    Check(!client.DequeueActionOutcome(out _, out _), "orbit ignores mismatched action results and waits for deadline");
+    ClientTick(18f);
+    Check(client.DequeueActionOutcome(out status, out outcome) && status == Sync.ActionStatus.TimedOut
+        && outcome.Request.ReqId == pendingId, "orbit times out action after 5 seconds");
+    fromClient.Clear();
+    Check(client.TryBeginAction(4, Sync.ActionKind.UnlockSlot, 1, 12, 18f, out _), "orbit timeout frees action slot");
+    client.CancelPendingAction();
+    Check(client.TryBeginAction(4, Sync.ActionKind.UnlockSlot, 1, 12, 18f, out _), "orbit cancellation frees action slot");
+    client.OnBindingInvalidated(Sync.PlayerOne, clientGen);
+    Check(cleared == 1 && !client.TryBeginAction(4, Sync.ActionKind.Rotate, 1, 0, 18f, out _),
+        "orbit binding invalidation clears action synchronously and defers client cleanup");
+    client.Tick(true, false, 0, 18f, 4);
+    Check(cleared == 2 && !client.DequeueActionOutcome(out _, out _) && fromClient.Count == 0,
+        "orbit invalid binding clears mirror in tick and sends nothing");
+    ClientTick(19f);
+    Sync.TryDecodeRequest(fromClient.Single().Payload, out long resetNonce, out _);
+    InjectState(resetNonce, 99, clientGen);
+    Check(client.TryBeginAction(4, Sync.ActionKind.Rotate, 1, 0, 19f, out _), "orbit reset case has queued snapshot and pending action");
+    client.OnSessionReset();
+    fromClient.Clear();
+    client.Tick(false, false, 0, 19f, 4);
+    Check(cleared == 3 && !client.DequeueClientState(out _) && fromClient.Count == 0,
+        "orbit session reset clears pending snapshot and action");
+}

@@ -960,8 +960,15 @@ internal static class CrossWorldArtefactsRuntime
             || BiomeHolder.Inst?.curBiomeAssets?.GetItemOfPowerByType(item) == null)
             return false;
         // Apply on the host so SendSetItem (gated on IsClientPresent) replicates natively and registers its RPC header.
-        buyer.equippedItemOfPower = item;
-        return buyer.equippedItemOfPower == item;
+        ArtefactOrbitRuntime.PrepareHostForeignShrineEquip(buyer, request.ItemType, out int oldItem, out float oldCd);
+        try
+        {
+            buyer.equippedItemOfPower = item;
+            if (buyer.equippedItemOfPower != item) return false;
+            ArtefactOrbitRuntime.CompleteHostForeignShrineEquip(buyer, oldItem, oldCd, request.ItemType);
+            return true;
+        }
+        finally { ArtefactOrbitRuntime.CancelHostForeignShrineEquip(buyer); }
     }
 
     private static void ReconcileClientMirror()
@@ -972,7 +979,7 @@ internal static class CrossWorldArtefactsRuntime
         var layer = managers?.world?.gameLayer;
         if (!Enabled || ChallengeData.Current != null || desired == null || !desired.Enabled || game == null
             || desired.Land != game.currentLand || desired.Biome != CampaignSaveData.current?.BiomeIndex
-            || game.state is not (Game.State.Playing or Game.State.Menu)
+            || (!ArtefactOrbitRuntime.IsPlaying(game.state) && game.state != Game.State.Menu)
             || layer == null || !layer.gameObject.activeInHierarchy)
         {
             if (_land >= 0 || _pendingClientPurchase != null) ClearShrines();
@@ -992,7 +999,7 @@ internal static class CrossWorldArtefactsRuntime
             var prefab = ShrineAssets[source];
             if (!entry.Active || !IsSupported(source) || prefab == null || !HasReadyItems(source)) continue;
             sources |= 1 << source;
-            if (game.state != Game.State.Playing) continue;
+            if (!ArtefactOrbitRuntime.IsPlaying(game.state)) continue;
 
             var pos = new Vector3(entry.X, entry.Y, entry.Z);
             var shrine = Shrines[source];
@@ -1215,7 +1222,7 @@ internal static class CrossWorldArtefactsRuntime
         SyncEngine.NotifyHostDirty();
     }
 
-    private static bool IsForeignShrine(Component shop)
+    internal static bool IsForeignShrine(Component shop)
         => ShrineComponents.Count != 0 && shop != null && ShrineComponents.Contains(shop.GetInstanceID());
 
     private static void BeginClientPurchase(Payable payable)
@@ -1472,7 +1479,14 @@ internal static class CrossWorldArtefactsRuntime
     {
         private static bool Prefix(Payable __instance)
         {
-            if (!IsForeignShrine(__instance) || !NetworkBigBoss.IsOnline) return true;
+            if (!NetworkBigBoss.IsOnline) return true;
+            if (ArtefactOrbitMonument.IsMonumentPayable(__instance))
+            {
+                if (HasWorldAuthority()) __instance.PerformPay();
+                else ArtefactOrbitMonument.BeginClientPurchase(__instance);
+                return false;
+            }
+            if (!IsForeignShrine(__instance)) return true;
             if (HasWorldAuthority()) __instance.PerformPay();
             else BeginClientPurchase(__instance);
             return false;
@@ -1488,6 +1502,7 @@ internal static class CrossWorldArtefactsRuntime
             yield return AccessTools.Method(typeof(Payable), "SendTransactionStarted", new[] { typeof(Player) });
         }
 
-        private static bool Prefix(Payable __instance) => !IsForeignShrine(__instance);
+        private static bool Prefix(Payable __instance)
+            => !IsForeignShrine(__instance) && !ArtefactOrbitMonument.IsMonumentPayable(__instance);
     }
 }
