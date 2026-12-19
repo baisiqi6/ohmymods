@@ -571,6 +571,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.ManualAttackObject_OnEnable_Patch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EnemyHealth", throwOnError: true), expectedTargets: 3),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EnemyHealth+AddEnemyResetPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_GreedGrowBoss", throwOnError: true), expectedTargets: 1),
         };
     }
 }

@@ -13,7 +13,7 @@ var cases = new Action[]
     CfgMigrationTests.SpeedMultiplierMigration,
     CfgMigrationTests.LegacyInfiniteMoneyMigration,
     CrossWorldArtefactsOverlay, FlailCooldownSanitization, ArtefactSettingsSanitization, SharedSummonProfileIsolation,
-    EnemyDoubleHealthProfiles, PanelGatingAndSubtitle, FailedWriteCleansTemp
+    EnemyDoubleHealthProfiles, GreedGrowBossProfiles, PanelGatingAndSubtitle, FailedWriteCleansTemp
 };
 int failures = 0;
 foreach (var test in cases)
@@ -55,6 +55,8 @@ static WorldConfigSnapshot Universal() => new()
     WallSpotMultiplier = 1f,
     EnemyCountMultiplier = 1f,
     EnemyTimelineSpeed = 1f,
+    GreedGrowBossStartDay = 10,
+    GreedGrowBossMaxChancePercent = 5,
     StaffCooldownMultiplier = 1f,
     FlailOfAnubisCooldownMultiplier = 1f,
     CrossWorldArtefactsEnabled = true,
@@ -303,7 +305,7 @@ static void PersistenceAndRecovery() => WithPath(path =>
         var profiles = document.RootElement.GetProperty("profiles");
         int fields = 0;
         foreach (var _ in profiles.GetProperty("greece").EnumerateObject()) fields++;
-        Equal(83, fields);
+        Equal(86, fields);
         Equal(3f, profiles.GetProperty("egypt").GetProperty("SpeedMultiplier").GetSingle());
     }
     Equal(false, File.Exists(path + ".bak"));
@@ -456,6 +458,7 @@ static void NumericSanitization()
         BeggarSpawnIntervalSeconds = 1, BeggarCampCapacity = 20,
         MapSizeMultiplier = 2f, TowerSpotMultiplier = 4f, WallSpotMultiplier = 1f,
         EnemyCountMultiplier = 5f, EnemyTimelineSpeed = 1f,
+        GreedGrowBossStartDay = 1, GreedGrowBossMaxChancePercent = 1,
         StaffCooldownMultiplier = 0.2f, SteedCooldownMultiplier = 1f,
         FlailOfAnubisCooldownMultiplier = 1f,
         OtherArtefactCooldownMultiplier = 1f,
@@ -528,6 +531,37 @@ static void EnemyDoubleHealthProfiles() => WithPath(path =>
     var reloaded = new WorldConfigProfileStore(path);
     Equal(true, reloaded.GetOrCreate(5, out _).EnemyDoubleHealth);
     Equal(false, reloaded.GetOrCreate(6, out _).EnemyDoubleHealth);
+});
+
+static void GreedGrowBossProfiles() => WithPath(path =>
+{
+    ModConfig.Init(new BepInEx.Configuration.ConfigFile(new()));
+    Equal(false, ModConfig.GreedGrowBossEnabled.Value);
+    Equal(10, ModConfig.GreedGrowBossStartDay.Value);
+    Equal(5, ModConfig.GreedGrowBossMaxChancePercent.Value);
+
+    Directory.CreateDirectory(Path.GetDirectoryName(path));
+    File.WriteAllText(path, """{"version":1,"profiles":{"greece":{"GreedGrowBossEnabled":true,"GreedGrowBossStartDay":99,"GreedGrowBossMaxChancePercent":-4},"egypt":{}}}""");
+    var store = new WorldConfigProfileStore(path);
+    var greece = store.GetOrCreate(5, out _);
+    var egypt = store.GetOrCreate(6, out _);
+    Equal(true, greece.GreedGrowBossEnabled);
+    Equal(50, greece.GreedGrowBossStartDay);
+    Equal(1, greece.GreedGrowBossMaxChancePercent);
+    Equal(false, egypt.GreedGrowBossEnabled);
+    Equal(10, egypt.GreedGrowBossStartDay);
+    Equal(5, egypt.GreedGrowBossMaxChancePercent);
+
+    greece.GreedGrowBossStartDay = 0;
+    greece.GreedGrowBossMaxChancePercent = 21;
+    store.Update(5, greece);
+    Equal(true, store.Save());
+    var reloaded = new WorldConfigProfileStore(path);
+    var persisted = reloaded.GetOrCreate(5, out _);
+    Equal(true, persisted.GreedGrowBossEnabled);
+    Equal(1, persisted.GreedGrowBossStartDay);
+    Equal(20, persisted.GreedGrowBossMaxChancePercent);
+    Snapshot(egypt, reloaded.GetOrCreate(6, out _));
 });
 
 static void EgyptMountConfigOverlay() => WithPath(path =>
@@ -884,7 +918,7 @@ static void WithPath(Action<string> action)
 static void Snapshot(WorldConfigSnapshot expected, WorldConfigSnapshot actual)
 {
     var properties = typeof(WorldConfigSnapshot).GetProperties();
-    Equal(83, properties.Length);
+    Equal(86, properties.Length);
     foreach (var property in properties)
     {
         object want = property.GetValue(expected), got = property.GetValue(actual);
