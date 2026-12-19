@@ -660,6 +660,12 @@ public class ModPanel : MonoBehaviour
                     "后续进攻计算时生效 · 倍率越高，敌军成长越快。");
                 Toggle(ref y, width, "怪物血量两倍", ModConfig.EnemyDoubleHealth,
                     "即时生效 · 敌方怪物等效两倍耐久，不影响普通小怪面具与巨人阶位。");
+                Toggle(ref y, width, "普通贪婪狂化膨胀", ModConfig.GreedGrowBossEnabled,
+                    "敌方普通贪婪破面具或受到致命伤时，有概率原地变身为巨人。");
+                IntegerSlider(ref y, width, "狂化起始日", ModConfig.GreedGrowBossStartDay, 1, 50, "天",
+                    "从设定日开始判定，概率在接下来的 40 天线性增长。");
+                IntegerSlider(ref y, width, "狂化概率上限", ModConfig.GreedGrowBossMaxChancePercent, 1, 20, "%",
+                    "血月概率乘以 1.5，最高 25%。");
                 FloatSlider(ref y, width, "坐骑技能冷却", ModConfig.SteedCooldownMultiplier, 0.2f, 1, true,
                     "使用时生效 · 原生冷却因坐骑而异。");
                 break;

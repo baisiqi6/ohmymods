@@ -54,6 +54,9 @@ internal struct WorldConfigSnapshot
     public float EnemyCountMultiplier { get; set; }
     public float EnemyTimelineSpeed { get; set; }
     public bool EnemyDoubleHealth { get; set; }
+    public bool GreedGrowBossEnabled { get; set; }
+    public int GreedGrowBossStartDay { get; set; }
+    public int GreedGrowBossMaxChancePercent { get; set; }
     public float StaffCooldownMultiplier { get; set; }
     public float FlailOfAnubisCooldownMultiplier { get; set; }
     public bool CrossWorldArtefactsEnabled { get; set; }
@@ -127,6 +130,9 @@ internal static class WorldConfigPresets
             WallSpotMultiplier = 1f,
             EnemyCountMultiplier = 1f,
             EnemyTimelineSpeed = 1f,
+            GreedGrowBossEnabled = false,
+            GreedGrowBossStartDay = 10,
+            GreedGrowBossMaxChancePercent = 5,
             StaffCooldownMultiplier = 1f,
             FlailOfAnubisCooldownMultiplier = 1f,
             CrossWorldArtefactsEnabled = true,
@@ -240,6 +246,8 @@ internal static class WorldConfigPresets
         raw.WallSpotMultiplier = FiniteClamp(raw.WallSpotMultiplier, 1f, 4f, preset.WallSpotMultiplier);
         raw.EnemyCountMultiplier = FiniteClamp(raw.EnemyCountMultiplier, 1f, 5f, preset.EnemyCountMultiplier);
         raw.EnemyTimelineSpeed = FiniteClamp(raw.EnemyTimelineSpeed, 1f, 5f, preset.EnemyTimelineSpeed);
+        raw.GreedGrowBossStartDay = Math.Clamp(raw.GreedGrowBossStartDay, 1, 50);
+        raw.GreedGrowBossMaxChancePercent = Math.Clamp(raw.GreedGrowBossMaxChancePercent, 1, 20);
         raw.StaffCooldownMultiplier = FiniteClamp(raw.StaffCooldownMultiplier, 0.2f, 1f, preset.StaffCooldownMultiplier);
         raw.FlailOfAnubisCooldownMultiplier = FiniteClamp(
             raw.FlailOfAnubisCooldownMultiplier, 0.2f, 1f, preset.FlailOfAnubisCooldownMultiplier);
@@ -656,6 +664,7 @@ internal static partial class WorldConfigProfiles
     internal static void OnDeinitialize()
     {
         CoopRpcTransport.ResetSession();
+        PatchWorld_GreedGrowBoss.ClearAll();
         ClearHostOverride();
         if (_onlineClientProfileActive) RestoreLocalProfile();
         ModConfig.SaveInterceptor = null;
@@ -677,6 +686,7 @@ internal static partial class WorldConfigProfiles
     internal static void OnPrepareUnload()
     {
         CoopRpcTransport.ResetSession();
+        PatchWorld_GreedGrowBoss.ClearAll();
         bool keepOnline = _onlineClientProfileActive && IsOnlineClient();
         if (_hostOverrideActive || (_onlineClientProfileActive && !keepOnline))
             RestoreLocalProfile(keepOnline);
@@ -761,6 +771,7 @@ internal static partial class WorldConfigProfiles
     {
         Tick(fromGameplayLoad: false);
         CoopConfigSync.Tick();
+        PatchWorld_GreedGrowBoss.Tick();
         CoopRpcTransport.Tick();
     }
 
@@ -1051,6 +1062,9 @@ internal static partial class WorldConfigProfiles
         EnemyCountMultiplier = ModConfig.EnemyCountMultiplier.Value,
         EnemyTimelineSpeed = ModConfig.EnemyTimelineSpeed.Value,
         EnemyDoubleHealth = ModConfig.EnemyDoubleHealth.Value,
+        GreedGrowBossEnabled = ModConfig.GreedGrowBossEnabled.Value,
+        GreedGrowBossStartDay = ModConfig.GreedGrowBossStartDay.Value,
+        GreedGrowBossMaxChancePercent = ModConfig.GreedGrowBossMaxChancePercent.Value,
         StaffCooldownMultiplier = ModConfig.StaffCooldownMultiplier.Value,
         FlailOfAnubisCooldownMultiplier = ModConfig.FlailOfAnubisCooldownMultiplier.Value,
         CrossWorldArtefactsEnabled = ModConfig.CrossWorldArtefactsEnabled.Value,
@@ -1150,6 +1164,9 @@ internal static partial class WorldConfigProfiles
             ModConfig.EnemyCountMultiplier.Value = profile.EnemyCountMultiplier;
             ModConfig.EnemyTimelineSpeed.Value = profile.EnemyTimelineSpeed;
             ModConfig.EnemyDoubleHealth.Value = profile.EnemyDoubleHealth;
+            ModConfig.GreedGrowBossEnabled.Value = profile.GreedGrowBossEnabled;
+            ModConfig.GreedGrowBossStartDay.Value = profile.GreedGrowBossStartDay;
+            ModConfig.GreedGrowBossMaxChancePercent.Value = profile.GreedGrowBossMaxChancePercent;
             ModConfig.StaffCooldownMultiplier.Value = profile.StaffCooldownMultiplier;
             ModConfig.FlailOfAnubisCooldownMultiplier.Value = profile.FlailOfAnubisCooldownMultiplier;
             ModConfig.CrossWorldArtefactsEnabled.Value = profile.CrossWorldArtefactsEnabled;

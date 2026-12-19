@@ -10,6 +10,7 @@ internal static class PatchWorld_EnemyHealth
     private static readonly EnemyHealthPolicy _policy = new();
     private static bool _wasActive;
     [ThreadStatic] private static int _fatalDepth;
+    internal static bool IsFatalDamageActive => _fatalDepth > 0;
 
     [HarmonyPatch(nameof(Damageable.ReceiveDamage), new[] { typeof(int), typeof(GameObject), typeof(DamageSource), typeof(Vector2) })]
     [HarmonyPrefix, HarmonyPriority(Priority.Low)]
@@ -35,7 +36,7 @@ internal static class PatchWorld_EnemyHealth
                 || !__instance.useHitPoints || __instance.hitPoints <= 0 || __0 <= 0)
                 return true;
 
-            bool isFatal = _fatalDepth > 0;
+            bool isFatal = IsFatalDamageActive;
             bool isSelf = __1 != null && __1 == target;
             if (isFatal || isSelf) return true;
             if (__instance.GetComponent<Enemy>() == null) return true;
@@ -43,7 +44,11 @@ internal static class PatchWorld_EnemyHealth
             var decision = _policy.ApplyDamage(__instance.GetInstanceID(), __0, isFatalBypass: false, isSelfDamage: false);
             __0 = decision.AppliedDamage;
             // The original still handles knockback, sound, and damage callbacks at zero damage.
-            if (decision.ShouldFlash) __instance.HitFlash();
+            if (decision.ShouldFlash)
+            {
+                PatchWorld_GreedGrowBoss.NotifyBossHit(__instance.GetInstanceID());
+                __instance.HitFlash();
+            }
         }
         catch (Exception ex)
         {
@@ -75,7 +80,9 @@ internal static class PatchWorld_EnemyHealth
 
     internal static void ResetDamageable(Damageable damageable)
     {
-        if (damageable != null) _policy.ResetEntity(damageable.GetInstanceID());
+        if (damageable == null) return;
+        _policy.ResetEntity(damageable.GetInstanceID());
+        PatchWorld_GreedGrowBoss.ResetDamageable(damageable);
     }
 
     // IL2CPP inlines Damageable.Reset() into Damageable.OnDisable(), so pooled enemies
@@ -91,7 +98,8 @@ internal static class PatchWorld_EnemyHealth
             {
                 var damageable = __0.damageable;
                 if (damageable == null) damageable = __0.GetComponent<Damageable>();
-                ResetDamageable(damageable);
+                if (damageable != null) _policy.ResetEntity(damageable.GetInstanceID());
+                PatchWorld_GreedGrowBoss.ResetEnemy(__0, damageable);
             }
             catch (Exception ex)
             {

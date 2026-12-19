@@ -55,6 +55,9 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<float> EnemyCountMultiplier;
     internal static MelonPreferences_Entry<float> EnemyTimelineSpeed;
     internal static MelonPreferences_Entry<bool> EnemyDoubleHealth;
+    internal static MelonPreferences_Entry<bool> GreedGrowBossEnabled;
+    internal static MelonPreferences_Entry<int> GreedGrowBossStartDay;
+    internal static MelonPreferences_Entry<int> GreedGrowBossMaxChancePercent;
     internal static MelonPreferences_Entry<float> SteedCooldownMultiplier;
     internal static MelonPreferences_Entry<float> StaffCooldownMultiplier;
     internal static MelonPreferences_Entry<float> FlailOfAnubisCooldownMultiplier;
@@ -182,6 +185,11 @@ internal static class ModConfig
         EnemyCountMultiplier = category.CreateEntry<float>("EnemyCountMultiplier", 1f);
         EnemyTimelineSpeed = category.CreateEntry<float>("EnemyTimelineSpeed", 1f);
         EnemyDoubleHealth = category.CreateEntry<bool>("EnemyDoubleHealth", false);
+        GreedGrowBossEnabled = category.CreateEntry<bool>("GreedGrowBossEnabled", false);
+        GreedGrowBossStartDay = category.CreateEntry<int>("GreedGrowBossStartDay", 10);
+        GreedGrowBossMaxChancePercent = category.CreateEntry<int>("GreedGrowBossMaxChancePercent", 5);
+        GreedGrowBossStartDay.Value = Math.Clamp(GreedGrowBossStartDay.Value, 1, 50);
+        GreedGrowBossMaxChancePercent.Value = Math.Clamp(GreedGrowBossMaxChancePercent.Value, 1, 20);
         SteedCooldownMultiplier = category.CreateEntry<float>("SteedCooldownMultiplier", 1f);
         StaffCooldownMultiplier = category.CreateEntry<float>("StaffCooldownMultiplier", 1f);
         FlailOfAnubisCooldownMultiplier = category.CreateEntry<float>("FlailOfAnubisCooldownMultiplier", 1f);

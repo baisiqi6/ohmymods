@@ -110,6 +110,9 @@ internal static class CoopConfigSync
         s.EnemyCountMultiplier = codec.Field(nameof(s.EnemyCountMultiplier), s.EnemyCountMultiplier);
         s.EnemyTimelineSpeed = codec.Field(nameof(s.EnemyTimelineSpeed), s.EnemyTimelineSpeed);
         s.EnemyDoubleHealth = codec.Field(nameof(s.EnemyDoubleHealth), s.EnemyDoubleHealth);
+        s.GreedGrowBossEnabled = codec.Field(nameof(s.GreedGrowBossEnabled), s.GreedGrowBossEnabled);
+        s.GreedGrowBossStartDay = codec.Field(nameof(s.GreedGrowBossStartDay), s.GreedGrowBossStartDay);
+        s.GreedGrowBossMaxChancePercent = codec.Field(nameof(s.GreedGrowBossMaxChancePercent), s.GreedGrowBossMaxChancePercent);
         s.StaffCooldownMultiplier = codec.Field(nameof(s.StaffCooldownMultiplier), s.StaffCooldownMultiplier);
         s.FlailOfAnubisCooldownMultiplier = codec.Field(nameof(s.FlailOfAnubisCooldownMultiplier), s.FlailOfAnubisCooldownMultiplier);
         s.CrossWorldArtefactsEnabled = codec.Field(nameof(s.CrossWorldArtefactsEnabled), s.CrossWorldArtefactsEnabled);

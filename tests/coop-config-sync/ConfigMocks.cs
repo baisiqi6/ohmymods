@@ -82,6 +82,12 @@ namespace BepInEx.Configuration
 
 namespace KingdomEnhancedMod
 {
+    internal static class PatchWorld_GreedGrowBoss
+    {
+        internal static void Tick() { }
+        internal static void ClearAll() { }
+    }
+
     internal sealed class KingdomEnhancedPlugin
     {
         internal static KingdomEnhancedPlugin Instance { get; } = new();
@@ -152,6 +158,9 @@ namespace KingdomEnhancedMod
         internal static ConfigEntry<float> EnemyCountMultiplier = null;
         internal static ConfigEntry<float> EnemyTimelineSpeed = null;
         internal static ConfigEntry<bool> EnemyDoubleHealth = null;
+        internal static ConfigEntry<bool> GreedGrowBossEnabled = null;
+        internal static ConfigEntry<int> GreedGrowBossStartDay = null;
+        internal static ConfigEntry<int> GreedGrowBossMaxChancePercent = null;
         internal static ConfigEntry<float> StaffCooldownMultiplier = null;
         internal static ConfigEntry<float> FlailOfAnubisCooldownMultiplier = null;
         internal static ConfigEntry<bool> CrossWorldArtefactsEnabled = null;

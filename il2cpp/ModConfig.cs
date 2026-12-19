@@ -64,6 +64,9 @@ public static class ModConfig
     public static ConfigEntry<float> EnemyCountMultiplier;
     public static ConfigEntry<float> EnemyTimelineSpeed;
     public static ConfigEntry<bool> EnemyDoubleHealth;
+    public static ConfigEntry<bool> GreedGrowBossEnabled;
+    public static ConfigEntry<int> GreedGrowBossStartDay;
+    public static ConfigEntry<int> GreedGrowBossMaxChancePercent;
     public static ConfigEntry<float> StaffCooldownMultiplier;
     public static ConfigEntry<float> FlailOfAnubisCooldownMultiplier;
     public static ConfigEntry<bool> CrossWorldArtefactsEnabled;
@@ -279,6 +282,12 @@ public static class ModConfig
             "怪物时间线推进速度倍率（1-5x）");
         EnemyDoubleHealth = config.Bind("Enemy", "EnemyDoubleHealth", false,
             "开启后敌方怪物承受伤害折半（带奇偶余数累加，等效两倍血量），不影响普通小怪面具与巨人阶位");
+        GreedGrowBossEnabled = config.Bind("Enemy", "GreedGrowBossEnabled", false,
+            "普通敌方贪婪首次破面具或受到致命伤时，有概率变身为巨人。");
+        GreedGrowBossStartDay = config.Bind("Enemy", "GreedGrowBossStartDay", 10,
+            new ConfigDescription("贪婪狂化开始判定的天数", new AcceptableValueRange<int>(1, 50)));
+        GreedGrowBossMaxChancePercent = config.Bind("Enemy", "GreedGrowBossMaxChancePercent", 5,
+            new ConfigDescription("贪婪狂化常规概率上限（百分比）", new AcceptableValueRange<int>(1, 20)));
 
         // ---- Cooldown（2026-08-24 需求：神器/坐骑 CD 各一个面板滑块，最多缩到原版 1/5）----
         // 神器默认 0.375 = 现行强化值 11.25/30：装上即维持既有手感；1.0 = 原版 30 秒。
