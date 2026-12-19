@@ -66,7 +66,7 @@ internal sealed class FloatLayout
         right = Clamp(right, left + 8, w);
         bottom = Clamp(bottom, top + 8, h);
         if (w == Width && h == Height && left == SafeLeft && top == SafeTop && right == SafeRight && bottom == SafeBottom) return;
-        float fy = Height > 0 ? Y / Height : .22f;
+        float fy = Height > 0 ? Y / Height : .78f;
         bool rightSide = Width > 0 && X > Width / 2;
         Width = w; Height = h;
         SafeLeft = left; SafeTop = top; SafeRight = right; SafeBottom = bottom;
