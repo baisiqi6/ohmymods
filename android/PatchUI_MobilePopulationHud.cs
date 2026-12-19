@@ -22,8 +22,8 @@ internal static class PatchUI_MobilePopulationHud
         string[] styles, int styleCount, string barrels, string fireAmmo)
     {
         float scale = layout.Scale;
-        float x = layout.X < layout.Width * 0.5f ? layout.SafeLeft + 88f * scale : layout.SafeLeft + 16f * scale;
-        float y = layout.SafeTop + 44f * scale;
+        float x = layout.SafeLeft + 12f * scale;
+        float y = layout.SafeTop + 56f * scale;
         float availableWidth = layout.SafeRight - x - 12f * scale;
         float width = Math.Min(330f * scale, availableWidth);
         if (width <= 120f * scale || y + 40f * scale > layout.SafeBottom) return;

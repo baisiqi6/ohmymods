@@ -489,6 +489,8 @@ internal static class Program
     {
         var layout = new FloatLayout();
         layout.Resize(1280f, 720f);
+        Checks.Check(layout.X == layout.SafeLeft + layout.TouchSize / 2 && layout.Y > 720f * 0.7f,
+            "orb is initially docked on the lower left");
         Checks.Check(Math.Abs(layout.Scale - 1f) < 1e-4f, "scale is 1.0 at 1280x720");
         Checks.Check(Math.Abs(layout.Diameter - 48f) < 1e-4f, "orb visual diameter stays 48");
         Checks.Check(Math.Abs(layout.TouchSize - 72f) < 1e-4f, "orb square touch target stays 72");
@@ -3009,10 +3011,10 @@ internal static class ArtifactChecks
             { "android/AssemblyInfo.cs", "b5a7ade914d9e157d175ae9f7d42f40bb92cb608722875de4cd025ad50e86a14" },
             { "android/CalendarSnapshot.cs", "0ece4765f9a5311707f1a9bf0d61c491846cd8e17327ac4d09773c37eb0fdb8e" },
             { "android/FloatInput.cs", "de1dfaf27d5d32334d9dc4a69b2f28523789f963698b23e3396a328e9d08d8e0" },
-            { "android/FloatLayout.cs", "d8c22ce2c18e6a80124c8e2d0c042b039be4bb11fe43891733d4eceb14a6f04c" },
+            { "android/FloatLayout.cs", "4cfb4484d8c81d44bb765c7b57b0647298cd55beaa9d60b2ba5af97461fc4375" },
             { "android/GlobalAliases.cs", "1285e209a5e659ba5a2358dba32113670e92a7eef11d7cf7aa9b69a323a7fee3" },
             { "android/HoldBridges.cs", "982ad14e89afc8337a9b30b51dd0ccdddbeee9b7e3a1c21acf326fdec457c916" },
-            { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
+            { "android/MobileCalendar.cs", "c6ea8e398df239c4caec62bcdb1ae1e0d6ba11bfbe0c202b7dcb258dd4b22901" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
             { "android/MobileModPanel.cs", "14e2af1f8382333766f238c58923d0eef3a4e3e9060c31724888013199780966" },
             { "android/MobilePlayerMenu.cs", "e9d4dfdcb94f7806326b83a33cf839aa0981a13e11e3308c775a381658c79106" },
@@ -3034,7 +3036,7 @@ internal static class ArtifactChecks
             { "android/tests/MelonPreferencesStub.cs", "edc8807a38e79673fb251e90f9a8c7c92ffae3b8f6c50f761c552b4abe27ae50" },
             { "android/tests/population-android/Stubs.cs", "4acd6fd0dd282c1c2bb51bad36dbda1d53e343cfedd203941efce39923c75cf7" },
             { "android/tests/population-android/Program.cs", "1c6041f8fe66cfeaca8c985df81018d9de989a0fe0edc792e414449061d97463" },
-            { "android/PatchUI_MobileCalendarHud.cs", "bd2de1b93492901e8cad72af54c370361cee5f3b29e695c3c1721484247f7086" },
+            { "android/PatchUI_MobileCalendarHud.cs", "301212ae8b7bf0378fd5e992cb357952debf1d3022c45f016bd53ccb3f151d64" },
             { "android/tests/pet-protection/PetProtectionTests.csproj", "493391e9c4c3f71c00e4cc58bcfa6d20cb48f577bfd91183f7a70ab9f730b3b4" },
             { "android/tests/pet-protection/Stubs.cs", "270e3ef8f09628f9b919fd030b08949cc174fec80eb066d7367ea24d4d6bcce7" },
             { "android/tests/pet-protection/Program.cs", "a201fa3ea6d6687a1739de3dddf9495e736fa9880213347ae014ea45f6a083fc" },
@@ -3177,14 +3179,15 @@ internal static class ArtifactChecks
     // byte walk treated any operand byte equal to 0x28/0x6F as a call site and fabricated tokens
     // out of the bytes that followed it. Positive-only evidence for one known-shaped call.
     private static bool BodyCallsMethod(PEReader pe, MetadataReader reader, TypeDefinition definition,
-        string methodName, string calleeName, string calleeType)
+        string methodName, string calleeName, string calleeType, TypeDefinitionHandle calleeDefinition = default)
     {
         int token = 0;
         foreach (var handle in reader.MethodDefinitions)
         {
             var candidate = reader.GetMethodDefinition(handle);
             if (reader.GetString(candidate.Name) != calleeName) continue;
-            if (TypeName(reader, candidate.GetDeclaringType()) != calleeType) continue;
+            var declaringType = candidate.GetDeclaringType();
+            if (!calleeDefinition.IsNil ? declaringType != calleeDefinition : TypeName(reader, declaringType) != calleeType) continue;
             token = MetadataTokens.GetToken(handle);
             break;
         }
@@ -4089,6 +4092,7 @@ internal static class ArtifactChecks
         CheckM2F1Artifact(pe, reader);
         CheckM2F2Artifact(pe, reader, hasLurkerHooks);
         CheckM2H1Artifact(pe, reader, probeTicker);
+        CheckMobileCalendarHudArtifact(pe, reader, probe, probeTicker);
         CheckM2H2Artifact(pe, reader, probe, probeTicker, hasLurkerHooks, ownerNames);
         CheckM2PArtifact(pe, reader, probe, ownerNames);
         CheckM2U1Artifact(pe, reader, probe, probeTicker);
@@ -4230,6 +4234,46 @@ internal static class ArtifactChecks
         }
     }
 
+    private static void CheckMobileCalendarHudArtifact(PEReader pe, MetadataReader reader,
+        TypeDefinitionHandle probe, TypeDefinitionHandle probeTicker)
+    {
+        const string ns = "OhMyMods.AndroidProbe";
+        var renderer = FindType(reader, ns, "PatchUI_MobileCalendarHud");
+        Checks.Check(!renderer.IsNil, "the mobile calendar HUD renderer is linked");
+        if (!renderer.IsNil)
+        {
+            var definition = reader.GetTypeDefinition(renderer);
+            Checks.Check(definition.GetMethods().Select(reader.GetMethodDefinition).Any(method =>
+                BodyCallsTarget(pe, reader, definition, reader.GetString(method.Name), "KingdomEnhancedMod.ImGuiCompat", "DrawTexture")),
+                "the mobile calendar HUD draws icons and bars through ImGuiCompat.DrawTexture");
+
+            var members = BodyReferencedMembers(pe, reader, definition);
+            var cachedLabel = FindNestedType(reader, renderer, "CachedLabel");
+            Checks.Check(!cachedLabel.IsNil && BodyCallsMethod(pe, reader, definition, "DrawLabel", "Resolve", "CachedLabel", cachedLabel)
+                && !members.Contains("UnityEngine.GUIContent::.ctor")
+                && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(cachedLabel), "Resolve", "UnityEngine.GUIContent", ".ctor")
+                && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(cachedLabel), "Resolve", "UnityEngine.GUIContent", "set_text"),
+                "the mobile calendar HUD creates and updates label content through CachedLabel.Resolve");
+            foreach (var nested in definition.GetNestedTypes())
+                members.UnionWith(BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(nested)));
+            foreach (string banned in new[]
+            {
+                "UnityEngine.GUI::get_depth", "UnityEngine.GUI::set_depth", "UnityEngine.GUI::DrawTexture",
+                "UnityEngine.GUIStyle::set_padding", "UnityEngine.GUIStyle::set_margin", "UnityEngine.GUIStyle::set_clipping",
+                "UnityEngine.GUIStyle::set_richText", "UnityEngine.RectOffset::.ctor", "UnityEngine.GUI::set_matrix"
+            })
+                Checks.Check(!members.Contains(banned), "the mobile calendar HUD avoids " + banned);
+        }
+
+        Checks.Check(!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
+            "OnDeinitializeMelon", "Release", ns + ".MobileCalendar"), "Probe.OnDeinitializeMelon releases the mobile calendar");
+        Checks.Check(!probeTicker.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probeTicker),
+            "OnDestroy", "Release", ns + ".MobileCalendar"), "ProbeTicker.OnDestroy releases the mobile calendar");
+        var calendar = FindType(reader, ns, "MobileCalendar");
+        Checks.Check(!calendar.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(calendar),
+            "Release", "Release", ns + ".PatchUI_MobileCalendarHud"), "MobileCalendar.Release releases the HUD texture cache");
+    }
+
     private static void CheckM2H1Artifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probeTicker)
     {
         var renderer = FindType(reader, "OhMyMods.AndroidProbe", "PatchUI_MobilePopulationHud");
@@ -4240,7 +4284,7 @@ internal static class ArtifactChecks
             Checks.Check(members.Contains("UnityEngine.GUI::Label"), "the population renderer draws native labels");
             var cachedLabel = FindNestedType(reader, renderer, "CachedLabel");
             Checks.Check(!cachedLabel.IsNil
-                && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(renderer), "DrawLabel", "Resolve", "CachedLabel")
+                && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(renderer), "DrawLabel", "Resolve", "CachedLabel", cachedLabel)
                 && BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(cachedLabel)).Contains("UnityEngine.GUIContent::set_text"),
                 "the population renderer caches one GUIContent per label to avoid per-repaint IL2CPP string allocations");
             foreach (string stripped in new[]
