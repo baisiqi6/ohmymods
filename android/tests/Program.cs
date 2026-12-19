@@ -3015,7 +3015,7 @@ internal static class ArtifactChecks
             { "android/MobileCalendar.cs", "39ac54e3bf7acb37a7a30189f67dd2973bb394f53d28193836481dba0c44723b" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
             { "android/MobileModPanel.cs", "14e2af1f8382333766f238c58923d0eef3a4e3e9060c31724888013199780966" },
-            { "android/MobilePlayerMenu.cs", "5e151af15d1037b292adb5b9adbfdd71378bea23d7448bc3f5995f976d26c632" },
+            { "android/MobilePlayerMenu.cs", "e9d4dfdcb94f7806326b83a33cf839aa0981a13e11e3308c775a381658c79106" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
             { "android/MobileWorldMenu.cs", "27df12dee4838cf794856f53c3f815615222693b50aba99a1a6fa592bc1ba7d8" },
@@ -3533,16 +3533,26 @@ internal static class ArtifactChecks
         var ownerNames = instructions.Where(i => i.OpCode == System.Reflection.Emit.OpCodes.Ldstr)
             .Select(i => reader.GetUserString(MetadataTokens.UserStringHandle(i.OperandToken & 0x00FFFFFF)))
             .ToHashSet(StringComparer.Ordinal);
-        // The Deadlands Knight slash binding distinguishes the two supported Android interop versions.
+        // The Deadlands Knight slash binding separates 2.4.0 from the newer Android interop versions.
         bool hasLurkerHooks = reader.TypeReferences.Any(handle =>
         {
             var type = reader.GetTypeReference(handle);
             return reader.GetString(type.Name) == "_Slash_d__169"
                 && TypeName(reader, type.ResolutionScope) == "Il2Cpp.Knight";
         });
+        var fastRead = FindType(reader, "KingdomEnhancedMod", "Il2CppFastRead");
+        // 2.4.5 also calls the property getter when the cached native pointer is zero.
+        bool isAndroid245 = hasLurkerHooks && !fastRead.IsNil
+            && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(fastRead),
+                "LocalPosition", "UnityEngine.Transform", "get_localPosition_Injected");
+        bool isAndroid253 = hasLurkerHooks && !isAndroid245 && !fastRead.IsNil
+            && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(fastRead),
+                "LocalPosition", "UnityEngine.Transform", "get_localPosition");
+        string actualVersion = !hasLurkerHooks ? "2.4.0" : isAndroid245 ? "2.4.5" : isAndroid253 ? "2.5.3" : null;
+        Checks.Check(actualVersion != null, "artifact matches a supported Android interop version");
         CheckHarmonyPatchOwnerCoverage(reader, ownerNames, hasLurkerHooks);
         if (expectedVersion != null)
-            Checks.Check(expectedVersion == (hasLurkerHooks ? "2.4.5" : "2.4.0"),
+            Checks.Check(expectedVersion == actualVersion,
                 "artifact matches Android interop version " + expectedVersion);
         foreach (string hook in new[] { "HeavyShieldLurkerIntent", "HeavyShieldLurkerImpact" })
         {
@@ -3556,6 +3566,9 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
+        int expectedOwnerCount = !hasLurkerHooks ? 469 : isAndroid245 ? 505 : 504;
+        Checks.Check(ownerCount == expectedOwnerCount,
+            "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";
         Checks.Check(FindType(reader, "KingdomEnhancedMod", oldBerserkerHook).IsNil
                 && !ownerNames.Contains("KingdomEnhancedMod." + oldBerserkerHook),
@@ -3903,7 +3916,7 @@ internal static class ArtifactChecks
             ("PatchEconomy_PurseCounter", 17, false),
         })
         {
-            bool shouldRegister = !newInteropOnly || hasLurkerHooks;
+            bool shouldRegister = hook == mapLandUnlockHook ? isAndroid245 : !newInteropOnly || hasLurkerHooks;
             var names = hook.Split('+', 2);
             var owner = FindType(reader, "KingdomEnhancedMod", names[0]);
             bool linked = !(names.Length == 1 ? owner : FindNestedType(reader, owner, names[1])).IsNil;
@@ -3911,7 +3924,7 @@ internal static class ArtifactChecks
                 instructions[i].OpCode == System.Reflection.Emit.OpCodes.Ldstr &&
                 reader.GetUserString(MetadataTokens.UserStringHandle(instructions[i].OperandToken & 0x00FFFFFF))
                     == "KingdomEnhancedMod." + hook).ToArray();
-            Checks.Check(linked == (!newInteropOnly || hasLurkerHooks || hook == "PatchRoles_EgyptSummonScale")
+            Checks.Check(linked == (shouldRegister || hook == "PatchRoles_EgyptSummonScale")
                 && positions.Length == (shouldRegister ? 1 : 0),
                 hook + " link and exact registration match the Android interop version");
             if (!shouldRegister || positions.Length != 1) continue;
@@ -4079,11 +4092,11 @@ internal static class ArtifactChecks
         CheckM2H2Artifact(pe, reader, probe, probeTicker, hasLurkerHooks, ownerNames);
         CheckM2PArtifact(pe, reader, probe, ownerNames);
         CheckM2U1Artifact(pe, reader, probe, probeTicker);
-        CheckM2U2Artifact(pe, reader, probe, hasLurkerHooks, ownerCount);
+        CheckM2U2Artifact(pe, reader, probe, hasLurkerHooks);
         CheckRoleScaleArtifact(pe, reader, probe, hasLurkerHooks);
         CheckWorkerSpeedAndCatapultArtifact(pe, reader, probe);
         CheckPurseCounterArtifact(pe, reader, probe);
-        CheckReseedAndHermitCabinArtifact(pe, reader, probe, hasLurkerHooks);
+        CheckReseedAndHermitCabinArtifact(pe, reader, probe, hasLurkerHooks, isAndroid245);
         CheckEgyptPortArtifact(pe, reader, probe, hasLurkerHooks);
         CheckCrossWorldArtefactsArtifact(pe, reader, probe, probeTicker, hasLurkerHooks);
         CheckDuskSafeAutosaveArtifact(pe, reader, probe);
@@ -4125,7 +4138,6 @@ internal static class ArtifactChecks
         Checks.Check(FindType(reader, "KingdomEnhancedMod", "PatchDiag_FrameWatch").IsNil,
             "artifact excludes PatchDiag_FrameWatch");
 
-        var fastRead = FindType(reader, "KingdomEnhancedMod", "Il2CppFastRead");
         var objectLinks = FindNestedType(reader, fastRead, "ObjectLinks");
         foreach (var (owner, methodName) in new[] { (objectLinks, "Ready"), (fastRead, "ComponentLookupReady") })
         {
@@ -4156,7 +4168,7 @@ internal static class ArtifactChecks
                 }
             }
             Checks.Check(hasExpectedProbe, methodName + (hasLurkerHooks
-                ? " calls the object-identity probe on Android 2.4.5"
+                ? " calls the object-identity probe on Android 2.4.5+"
                 : " returns false on the unchecked Android 2.4.0 path"));
         }
     }
@@ -4487,14 +4499,10 @@ internal static class ArtifactChecks
     }
 
     private static void CheckM2U2Artifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe,
-        bool hasLurkerHooks, int ownerCount)
+        bool hasLurkerHooks)
     {
         const string mod = "KingdomEnhancedMod";
         const string profilesType = mod + ".WorldConfigProfiles";
-        const int artefactOrbitOwnerCount = 14;
-        int expectedOwnerCount = (hasLurkerHooks ? 491 : 455) + artefactOrbitOwnerCount;
-        Checks.Check(ownerCount == expectedOwnerCount,
-            "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
 
         var hold = FindType(reader, mod, "PatchPlayer_HoldPurchase");
         Checks.Check(!hold.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(hold),
@@ -4705,7 +4713,7 @@ internal static class ArtifactChecks
     }
 
     private static void CheckReseedAndHermitCabinArtifact(PEReader pe, MetadataReader reader, TypeDefinitionHandle probe,
-        bool hasLurkerHooks)
+        bool hasLurkerHooks, bool isAndroid245)
     {
         const string mod = "KingdomEnhancedMod";
         var reseed = FindType(reader, mod, "PatchWorld_BarrenGrassReseed");
@@ -4793,9 +4801,11 @@ internal static class ArtifactChecks
         var features = loadedMessage?.Split(" gameplay_features=", 2).ElementAtOrDefault(1)?.Split(',');
         foreach (string feature in new[] { "barren_grass_reseed", "greece_fire_hermit_cabin", "greece_hermit_quota", "dusk_safe_autosave" })
             Checks.Check(features?.Contains(feature, StringComparer.Ordinal) == true, "OHMYMODS_ANDROID_PROBE_LOADED includes " + feature);
-        foreach (string feature in new[] { "egypt_demolisher_hermit", "egypt_mount_islands", "map_land_unlock_245" })
+        foreach (string feature in new[] { "egypt_demolisher_hermit", "egypt_mount_islands" })
             Checks.Check(features != null && features.Contains(feature, StringComparer.Ordinal) == hasLurkerHooks,
-                "OHMYMODS_ANDROID_PROBE_LOADED reports " + feature + " only on Android 2.4.5");
+                "OHMYMODS_ANDROID_PROBE_LOADED reports " + feature + " on Android 2.4.5+");
+        Checks.Check(features != null && features.Contains("map_land_unlock_245", StringComparer.Ordinal) == isAndroid245,
+            "OHMYMODS_ANDROID_PROBE_LOADED reports map_land_unlock_245 only on Android 2.4.5");
 
         void CheckCall(TypeDefinitionHandle owner, string method, TypeDefinitionHandle target, string callee)
         {
@@ -4899,12 +4909,12 @@ internal static class ArtifactChecks
         const string mod = "KingdomEnhancedMod";
         const string patch = "PatchRoles_EgyptDemolisherHermit";
         var demolisher = FindType(reader, mod, patch);
-        Checks.Check(!demolisher.IsNil == hasLurkerHooks, "only Android 2.4.5 links the Egypt demolisher patch");
+        Checks.Check(!demolisher.IsNil == hasLurkerHooks, "Egypt demolisher patch is linked on Android 2.4.5+");
         Checks.Check(!FindType(reader, mod, "EgyptDemolisherHermitPolicy").IsNil,
             "Android links the Egypt demolisher policy");
         Checks.Check((!probe.IsNil && BodyCallsMethod(pe, reader, reader.GetTypeDefinition(probe),
                 "OnDeinitializeMelon", "ClearForDeinitialize", mod + "." + patch)) == hasLurkerHooks,
-            "only Android 2.4.5 calls for Egypt demolisher cleanup on deinitialize");
+            "deinitialize calls for Egypt demolisher cleanup on Android 2.4.5+");
 
         if (!demolisher.IsNil)
         {
@@ -4953,7 +4963,7 @@ internal static class ArtifactChecks
         var splitBody = ReadBody(splitPolicy, "IsSupportedExtensionBiome");
         Checks.Check(splitBody.Any(i => i.OpCode == OpCodes.Ldc_I4_5)
             && splitBody.Any(i => i.OpCode == OpCodes.Ldc_I4_6) == hasLurkerHooks,
-            "MountIslandSplitPolicy enables Egypt only on Android 2.4.5");
+            "MountIslandSplitPolicy enables Egypt on Android 2.4.5+");
 
         var presets = FindType(reader, mod, "WorldConfigPresets");
         var snapshot = FindType(reader, mod, "WorldConfigSnapshot");
@@ -4966,11 +4976,11 @@ internal static class ArtifactChecks
         Checks.Check(!mountSetter.IsNil && defaults.Zip(defaults.Skip(1))
                 .Count(pair => pair.First.OpCode == OpCodes.Ldc_I4_1 && WritesMountSetting(pair.Second))
                 == (hasLurkerHooks ? 2 : 1),
-            "WorldConfigPresets enables cross-world mounts by default for Egypt only on Android 2.4.5");
+            "WorldConfigPresets enables cross-world mounts by default for Egypt on Android 2.4.5+");
         var sanitize = ReadBody(presets, "SanitizeForBiome");
         Checks.Check(sanitize.Any(WritesMountSetting)
             && sanitize.TakeWhile(i => !WritesMountSetting(i)).Any(i => i.OpCode == OpCodes.Ldc_I4_6) == hasLurkerHooks,
-            "WorldConfigPresets preserves the Egypt cross-world mounts setting only on Android 2.4.5");
+            "WorldConfigPresets preserves the Egypt cross-world mounts setting on Android 2.4.5+");
 
         IReadOnlyList<IlInstruction> ReadBody(TypeDefinitionHandle owner, string methodName)
         {

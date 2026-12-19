@@ -51,7 +51,7 @@ internal static class MobilePlayerMenu
         panel.Step("神器参数增强", ModConfig.DivineParametersEnabled.Value ? "开启后重启" : "已关闭",
             "开启后重启，关闭从下次判定生效。法杖每次最多转化32，启用时不自动恢复敌对；神弓范围候选最多20，其它原生命中不变。目标追加冷却仍按原生计算。", ToggleDivineParameters);
         panel.Step("阿努比斯连枷冷却", ModConfig.FlailOfAnubisCooldownMultiplier.Value + "x",
-            "仅 2.4.5 埃及生效，下次使用时应用。", CycleFlailOfAnubisCooldown,
+            "仅含埃及 DLC 版本生效，下次使用时应用。", CycleFlailOfAnubisCooldown,
             blocked: WorldConfigProfiles.IsEgyptOnlyBlocked, blockedBadge: MobileModPanel.EgyptOnlyBadge);
         panel.Toggle("跨世界神器", ModConfig.CrossWorldArtefactsEnabled.Value,
             "石堡或解锁本世界任一神器后，在双侧完好城墙之间交换神器。", ToggleCrossWorldArtefacts);

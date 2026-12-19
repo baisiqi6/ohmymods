@@ -16,6 +16,7 @@ SCRIPT = Path(__file__).resolve().parents[2] / 'scripts/prepare_android_embedded
 NEW_INPUT_SHA = '4b40edd3e7eefb6df43e6777d566bda366179b5e245dd8f20e87810b0b56732d'
 OLD_INPUT_SHA = 'ef575e6c4fd14a473efd6aeacca61bd22ca4d401ca18721e61f918428d833a4e'
 INPUT_SHA_245 = 'd6bb84dc77efda84889fca5bec46ee525a4319f4fdc60fd57a6a8986be269f73'
+INPUT_SHA_253 = 'ca4dc3467f746ae25c7dabdaacdd9f374f99e38fd8f7ba96592670784cf6dca1'
 NATIVE = 'lib/arm64-v8a/libil2cpp.so'
 META = 'assets/bin/Data/Managed/Metadata/global-metadata.dat'
 
@@ -278,12 +279,22 @@ class Packaging245Tests(Packaging240Tests):
     instruction = bytes.fromhex('604d0236')
 
 
+class Packaging253Tests(Packaging240Tests):
+    profile = 'android-253-ca4d'
+    native_sha = '50615fa2376bf83a1316de9b7905e9190c4951b7c373fa354495090704df346a'
+    metadata_sha = '57e5517f20f7dc048533ffa1921da3d7bf01d13b4ece2b39a1a0e085904aeb43'
+    offset, va = 0x2ce2b20, 0x2ce6b20
+    segment_offset, segment_va = 0x24d2d00, 0x24d6d00
+    instruction = bytes.fromhex('00650236')
+
+
 class ProfileTests(unittest.TestCase):
     def test_supported_input_hashes_resolve_to_named_profiles(self):
         mod = load_packager()
         self.assertEqual(mod.resolve_profile(NEW_INPUT_SHA), 'fulldlc-4b40')
         self.assertEqual(mod.resolve_profile(OLD_INPUT_SHA), 'installed-base-ef575')
         self.assertEqual(mod.resolve_profile(INPUT_SHA_245), 'android-245-d6bb')
+        self.assertEqual(mod.resolve_profile(INPUT_SHA_253), 'android-253-ca4d')
         self.assertEqual(mod.PROFILES['fulldlc-4b40'][1], mod.PROFILES['installed-base-ef575'][1])
 
     def test_unknown_profile_rejected(self):
