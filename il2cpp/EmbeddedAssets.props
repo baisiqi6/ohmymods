@@ -85,5 +85,9 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/IslandMapParchmentAtlas.png" LogicalName="KingdomEnhancedMod.IslandMapParchmentAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/IslandMapIconsAtlas.png" LogicalName="KingdomEnhancedMod.IslandMapIconsAtlas.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/IslandMapTooltipAtlas.png" LogicalName="KingdomEnhancedMod.IslandMapTooltipAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ArtefactOrbitMonumentNorse.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitMonumentNorse.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ArtefactOrbitMonumentGreece.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitMonumentGreece.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ArtefactOrbitMonumentEgypt.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitMonumentEgypt.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/ArtefactOrbitOrbs.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitOrbs.png" />
     </ItemGroup>
 </Project>

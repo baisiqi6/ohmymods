@@ -161,6 +161,12 @@
     <Compile Include="../il2cpp/EgyptFleetBoatPolicy.cs" Link="Shared/EgyptFleetBoatPolicy.cs" />
     <Compile Include="../il2cpp/CrossWorldArtefactsPolicy.cs" Link="CrossWorldArtefactsPolicy.cs" />
     <Compile Include="../il2cpp/CrossWorldArtefactsRuntime.cs" Link="CrossWorldArtefactsRuntime.cs" />
+    <Compile Include="../il2cpp/ArtefactOrbitPolicy.cs" Link="ArtefactOrbitPolicy.cs" />
+    <Compile Include="../il2cpp/ArtefactOrbitPersistence.cs" Link="ArtefactOrbitPersistence.cs" />
+    <Compile Include="../il2cpp/ArtefactOrbitVisuals.cs" Link="ArtefactOrbitVisuals.cs" />
+    <Compile Include="../il2cpp/ArtefactOrbitMonument.cs" Link="ArtefactOrbitMonument.cs" />
+    <Compile Include="../il2cpp/ArtefactOrbitRuntime.cs" Link="ArtefactOrbitRuntime.cs" />
+    <Compile Include="MobileArtefactOrbitHud.cs" />
     <Compile Include="../il2cpp/EgyptBannerBoostPolicy.cs" Link="Shared/EgyptBannerBoostPolicy.cs" />
     <Compile Include="../il2cpp/PatchWorld_EgyptFleetBoats.cs" Link="Shared/PatchWorld_EgyptFleetBoats.cs" />
     <Compile Include="../il2cpp/PatchWorld_EgyptBannerBoost.cs" Link="Shared/PatchWorld_EgyptBannerBoost.cs" />
@@ -565,6 +571,10 @@
     <EmbeddedResource Include="../il2cpp/Assets/ZhugeMuNiuAtlas.png" LogicalName="KingdomEnhancedMod.ZhugeMuNiuAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ZhugeBigDipper.png" LogicalName="KingdomEnhancedMod.ZhugeBigDipper.png" />
     <EmbeddedResource Include="../il2cpp/Assets/ZhugeEastWindFx.png" LogicalName="KingdomEnhancedMod.ZhugeEastWindFx.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ArtefactOrbitMonumentNorse.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitMonumentNorse.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ArtefactOrbitMonumentGreece.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitMonumentGreece.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ArtefactOrbitMonumentEgypt.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitMonumentEgypt.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/ArtefactOrbitOrbs.png" LogicalName="KingdomEnhancedMod.ArtefactOrbitOrbs.png" />
   </ItemGroup>
 
   <Target Name="ValidateAndroidGameInteropVersion" BeforeTargets="CoreCompile">
