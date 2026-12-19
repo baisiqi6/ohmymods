@@ -88,6 +88,11 @@ namespace KingdomEnhancedMod
         internal static void ClearAll() { }
     }
 
+    internal static class CrossWorldMountDependencies
+    {
+        internal static void Tick() { }
+    }
+
     internal sealed class KingdomEnhancedPlugin
     {
         internal static KingdomEnhancedPlugin Instance { get; } = new();

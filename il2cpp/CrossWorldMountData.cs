@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 
 namespace KingdomEnhancedMod;
@@ -335,6 +336,286 @@ internal static class CrossWorldMountCatalog
         for (int i = 0; i < steedSpawns.Length; i++)
             if (BySteedType(steedSpawns[i]) != null) return true;
         return false;
+    }
+}
+
+internal static class CrossWorldMountSync
+{
+    internal const byte ProtocolVersion = 1;
+    internal const int PlayerOne = 1;
+    internal const byte KindRequest = 1;
+    internal const byte KindSnapshot = 2;
+    internal const byte KindAck = 3;
+    internal const byte FlagActive = 1;
+    internal const float RetrySeconds = 2.0f;
+    internal const float KeepaliveSeconds = 5.0f;
+    internal const float SendBackoffSeconds = 0.5f;
+
+    private const int RequestBytes = 5;
+    private const int SnapshotBytes = 15;
+    private const int AckBytes = 9;
+    private static readonly Dictionary<string, int> VariantBits = BuildVariantBits();
+
+    private static Dictionary<string, int> BuildVariantBits()
+    {
+        var bits = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (CrossWorldMountDefinition definition in CrossWorldMountCatalog.Definitions)
+        {
+            if (!definition.VariantOverride) continue;
+            if (bits.Count == 32) throw new InvalidOperationException("Cross-world mount variant mask exceeds 32 bits.");
+            bits.Add(definition.Id, bits.Count);
+        }
+        return bits;
+    }
+
+    internal static int GetVariantBitIndex(string definitionId)
+        => definitionId != null && VariantBits.TryGetValue(definitionId, out int bit) ? bit : -1;
+
+    internal static void SetVariantGranted(ref uint mask, string definitionId)
+    {
+        int bit = GetVariantBitIndex(definitionId);
+        if (bit >= 0) mask |= 1u << bit;
+    }
+
+    internal static bool IsVariantGranted(uint mask, string definitionId)
+    {
+        int bit = GetVariantBitIndex(definitionId);
+        return bit >= 0 && (mask & (1u << bit)) != 0;
+    }
+
+    internal static bool TryResolveReconcileTypeId(int currentTypeId, short netId, int biomeIndex,
+        bool scopeActive, uint grantedMask, Func<int, short> typeToCode, out int targetTypeId)
+    {
+        targetTypeId = -1;
+        if (!scopeActive) return false;
+
+        const int p1DefaultTypeId = 8;
+        bool canRecoverFromNetId = currentTypeId == p1DefaultTypeId && netId != -1 && typeToCode != null;
+        bool Matches(int candidateType) => candidateType == currentTypeId
+            || (canRecoverFromNetId && typeToCode(candidateType) == netId);
+
+        foreach (CrossWorldMountDefinition definition in CrossWorldMountCatalog.Definitions)
+        {
+            if (!definition.VariantOverride || !CrossWorldMountPolicy.IsDefinitionAvailableInBiome(biomeIndex, definition)
+                || !IsVariantGranted(grantedMask, definition.Id)) continue;
+
+            if (Matches(definition.SteedTypeId))
+            {
+                targetTypeId = definition.SteedTypeId;
+                return true;
+            }
+            foreach (CrossWorldMountSteedAlias alias in definition.Aliases)
+            {
+                if (!Matches(alias.SteedTypeId)) continue;
+                targetTypeId = alias.SteedTypeId;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal static bool ShouldReconcileClientVariant(bool scopeActive, bool variantGranted, bool matchesTarget)
+        => scopeActive && variantGranted && !matchesTarget;
+
+    internal sealed class Engine
+    {
+        internal delegate bool SendDelegate(byte kind, ReadOnlySpan<byte> payload);
+
+        private enum Role { None, Host, Client }
+
+        private Role _role;
+        private int _peerGeneration;
+        private uint _nextNonce, _clientNonce;
+        private bool _hasClientNonce;
+
+        private uint _nextHostRevision = 1;
+        private uint _hostRevision, _ackedRevision, _hostGrantedMask;
+        private int _hostBiomeIndex = -1;
+        private bool _hostActive, _sendDue;
+        private float _nextSendTime;
+
+        private uint _receivedRevision, _clientGrantedMask;
+        private int _clientBiomeIndex = -1;
+        private bool _hasSnapshot, _clientActive, _pendingAck;
+        private bool _clientNeedsReconcile;
+        private float _nextRequestTime;
+
+        internal Engine(uint initialNonce = 1) => _nextNonce = initialNonce == 0 ? 1u : initialNonce;
+
+        internal void Receive(int playerId, int generation, byte kind, ReadOnlySpan<byte> payload)
+        {
+            if (playerId != PlayerOne || generation != _peerGeneration || _role == Role.None
+                || payload.Length < RequestBytes || payload[0] != ProtocolVersion) return;
+
+            uint nonce = BinaryPrimitives.ReadUInt32LittleEndian(payload.Slice(1));
+            if (nonce == 0) return;
+
+            if (kind == KindRequest && _role == Role.Host && payload.Length == RequestBytes)
+            {
+                _hasClientNonce = true;
+                _clientNonce = nonce;
+                _ackedRevision = 0;
+                _sendDue = true;
+                _nextSendTime = 0f;
+                return;
+            }
+
+            if (!_hasClientNonce || nonce != _clientNonce || payload.Length < AckBytes) return;
+            uint revision = BinaryPrimitives.ReadUInt32LittleEndian(payload.Slice(5));
+            if (revision == 0) return;
+
+            if (kind == KindAck && _role == Role.Host && payload.Length == AckBytes)
+            {
+                if (revision > _ackedRevision && revision <= _hostRevision) _ackedRevision = revision;
+                return;
+            }
+
+            if (kind != KindSnapshot || _role != Role.Client || payload.Length != SnapshotBytes
+                || revision < _receivedRevision) return;
+
+            byte biomeIndex = payload[9];
+            byte flags = payload[10];
+            bool active = (flags & FlagActive) != 0;
+            if ((flags & ~FlagActive) != 0 || (active && biomeIndex == byte.MaxValue)) return;
+
+            _pendingAck = true;
+            if (revision == _receivedRevision) return;
+            uint grantedMask = active ? BinaryPrimitives.ReadUInt32LittleEndian(payload.Slice(11)) : 0u;
+            if (active && (!_hasSnapshot || biomeIndex != _clientBiomeIndex || grantedMask != _clientGrantedMask))
+                _clientNeedsReconcile = true;
+            _hasSnapshot = true;
+            _receivedRevision = revision;
+            _clientActive = active;
+            _clientBiomeIndex = active ? biomeIndex : -1;
+            _clientGrantedMask = grantedMask;
+        }
+
+        internal void HostTick(float now, bool onlineHost, int peerGeneration, bool active, int biomeIndex,
+            uint grantedMask, SendDelegate send)
+        {
+            if (!onlineHost || peerGeneration <= 0)
+            {
+                Reset();
+                return;
+            }
+            if (_role != Role.Host || peerGeneration != _peerGeneration)
+            {
+                ResetPeerState();
+                _role = Role.Host;
+                _peerGeneration = peerGeneration;
+            }
+
+            // 255 is the wire sentinel for an inactive snapshot.
+            if (biomeIndex is < 0 or >= byte.MaxValue) active = false;
+            if (!active)
+            {
+                biomeIndex = -1;
+                grantedMask = 0u;
+            }
+            if (_hostRevision == 0 || active != _hostActive || biomeIndex != _hostBiomeIndex
+                || grantedMask != _hostGrantedMask)
+            {
+                _hostActive = active;
+                _hostBiomeIndex = biomeIndex;
+                _hostGrantedMask = grantedMask;
+                _hostRevision = _nextHostRevision;
+                _nextHostRevision = NextNonZero(_nextHostRevision);
+                _ackedRevision = 0;
+                _sendDue = true;
+                _nextSendTime = 0f;
+            }
+
+            if (now + RetrySeconds < _nextSendTime) _nextSendTime = now;
+            if (!_hasClientNonce || (!_sendDue && _ackedRevision == _hostRevision) || now < _nextSendTime) return;
+
+            Span<byte> packet = stackalloc byte[SnapshotBytes];
+            WriteNonce(packet);
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.Slice(5), _hostRevision);
+            packet[9] = active ? (byte)biomeIndex : byte.MaxValue;
+            packet[10] = active ? FlagActive : (byte)0;
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.Slice(11), grantedMask);
+            bool sent = send(KindSnapshot, packet);
+            _sendDue = !sent;
+            _nextSendTime = now + (sent ? RetrySeconds : SendBackoffSeconds);
+        }
+
+        internal void ClientTick(float now, bool onlineClient, int peerGeneration, SendDelegate send)
+        {
+            if (!onlineClient || peerGeneration <= 0)
+            {
+                Reset();
+                return;
+            }
+            if (_role != Role.Client || peerGeneration != _peerGeneration)
+            {
+                ResetPeerState();
+                _role = Role.Client;
+                _peerGeneration = peerGeneration;
+                _clientNonce = _nextNonce;
+                _nextNonce = NextNonZero(_nextNonce);
+                _hasClientNonce = true;
+            }
+
+            if (_pendingAck)
+            {
+                Span<byte> ack = stackalloc byte[AckBytes];
+                WriteNonce(ack);
+                BinaryPrimitives.WriteUInt32LittleEndian(ack.Slice(5), _receivedRevision);
+                if (send(KindAck, ack)) _pendingAck = false;
+            }
+
+            float interval = _hasSnapshot ? KeepaliveSeconds : RetrySeconds;
+            if (now + interval < _nextRequestTime) _nextRequestTime = now;
+            if (now < _nextRequestTime) return;
+
+            Span<byte> request = stackalloc byte[RequestBytes];
+            WriteNonce(request);
+            bool sent = send(KindRequest, request);
+            _nextRequestTime = now + (sent ? interval : SendBackoffSeconds);
+        }
+
+        private void WriteNonce(Span<byte> packet)
+        {
+            packet[0] = ProtocolVersion;
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.Slice(1), _clientNonce);
+        }
+
+        private static uint NextNonZero(uint value) => value == uint.MaxValue ? 1u : value + 1u;
+
+        internal void OnBindingInvalidated(int playerId, int generation)
+        {
+            if (playerId == PlayerOne && generation == _peerGeneration) ResetPeerState();
+        }
+
+        internal void Reset() => ResetPeerState();
+
+        private void ResetPeerState()
+        {
+            _role = Role.None;
+            _peerGeneration = 0;
+            _hasClientNonce = false;
+            _clientNonce = 0;
+            _hostRevision = _ackedRevision = _hostGrantedMask = 0;
+            _hostBiomeIndex = -1;
+            _hostActive = _sendDue = false;
+            _nextSendTime = 0f;
+            _receivedRevision = _clientGrantedMask = 0;
+            _clientBiomeIndex = -1;
+            _hasSnapshot = _clientActive = _pendingAck = false;
+            _clientNeedsReconcile = false;
+            _nextRequestTime = 0f;
+        }
+
+        internal bool ClientNeedsReconcile => _clientNeedsReconcile;
+        internal uint ClientGrantedMask => _hasSnapshot && _clientActive ? _clientGrantedMask : 0u;
+
+        internal void ClearClientReconcile() => _clientNeedsReconcile = false;
+
+        internal bool ClientIsActiveForBiome(int biomeIndex)
+            => _hasSnapshot && _clientActive && _clientBiomeIndex == biomeIndex;
+
+        internal bool ClientHasGrantedVariant(int biomeIndex, string definitionId)
+            => ClientIsActiveForBiome(biomeIndex) && IsVariantGranted(_clientGrantedMask, definitionId);
     }
 }
 
