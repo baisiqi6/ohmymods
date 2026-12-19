@@ -316,6 +316,9 @@ internal sealed class WorldConfigProfileStore
         _profiles = profiles;
     }
 
+    internal bool TryGet(int biomeIndex, out WorldConfigSnapshot snapshot)
+        => _profiles.TryGetValue(WorldConfigProfiles.BiomeKey(biomeIndex), out snapshot);
+
     internal WorldConfigSnapshot GetOrCreate(int biomeIndex, out bool created)
     {
         string key = WorldConfigProfiles.BiomeKey(biomeIndex);
@@ -520,12 +523,99 @@ internal static partial class WorldConfigProfiles
     private static int _mainSceneCheckedFrame;
     private static (IntPtr Managers, IntPtr World, IntPtr Game, int SceneHandle) _mainSceneSource;
     private static WorldConfigSnapshot _globalDefaults;
+    private static bool _hostOverrideActive, _onlineClientProfileActive;
+    private static CoopSyncPayload _preOverrideLocal;
+    private static CoopSyncPayload _activeHostOverride;
+
+    internal static bool HasHostOverride => _hostOverrideActive;
+    internal static int HostOverrideBiome { get; private set; } = NoActiveBiome;
+    private static int EffectiveBiome => _hostOverrideActive ? HostOverrideBiome : _activeBiome;
 
     internal static string PanelSubtitleText { get; private set; } = FormatPanelSubtitle(NoActiveBiome);
-    internal static bool IsGreeceOnlyBlocked => IsGreeceOnlyBlockedForBiome(_activeBiome);
-    internal static bool IsEgyptOnlyBlocked => IsEgyptOnlyBlockedForBiome(_activeBiome);
-    internal static bool IsEgyptOrGreeceOnlyBlocked => IsEgyptOrGreeceOnlyBlockedForBiome(_activeBiome);
-    internal static bool IsGreeceActive => _activeBiome == GreeceBiomeIndex;
+    internal static bool IsGreeceOnlyBlocked => IsGreeceOnlyBlockedForBiome(EffectiveBiome);
+    internal static bool IsEgyptOnlyBlocked => IsEgyptOnlyBlockedForBiome(EffectiveBiome);
+    internal static bool IsEgyptOrGreeceOnlyBlocked => IsEgyptOrGreeceOnlyBlockedForBiome(EffectiveBiome);
+    internal static bool IsGreeceActive => EffectiveBiome == GreeceBiomeIndex;
+
+    internal static bool TryCaptureHostSyncState(out CoopSyncPayload payload)
+    {
+        payload = default;
+        if (_activeBiome < 0 || _onlineClientProfileActive || _hostOverrideActive || _applyingProfile) return false;
+        payload = CaptureSyncState();
+        return true;
+    }
+
+    private static CoopSyncPayload CaptureSyncState() => new()
+    {
+        BiomeIndex = _activeBiome,
+        Snapshot = Capture(),
+        NonNorseWorkerSpeedEnabled = ModConfig.NonNorseWorkerSpeedEnabled.Value,
+        NorsePeasantSpeedEnabled = ModConfig.NorsePeasantSpeedEnabled.Value,
+#if BIE
+        BottomlessPurseEnabled = ModConfig.BottomlessPurseEnabled.Value,
+#endif
+    };
+
+    private static bool IsOnlineClient()
+    {
+        try { return (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth) || ProgramDirector.IsClient; }
+        catch (Exception) { return false; }
+    }
+
+    private static void CaptureLocalProfile()
+    {
+        _preOverrideLocal = CaptureSyncState();
+#if BIE
+        if (_activeBiome == NoActiveBiome) _globalAutoSave = _config.SaveOnConfigSet;
+        _config.SaveOnConfigSet = false;
+#endif
+    }
+
+    internal static void ApplyHostOverride(CoopSyncPayload payload)
+    {
+        if (!_hostOverrideActive && !_onlineClientProfileActive)
+        {
+            CaptureLocalProfile();
+            _onlineClientProfileActive = IsOnlineClient();
+        }
+        _hostOverrideActive = true;
+        PreserveLocalHud(ref payload.Snapshot);
+        _activeHostOverride = payload;
+        HostOverrideBiome = payload.BiomeIndex;
+        Apply(payload.Snapshot, syncedGlobals: payload);
+        PanelSubtitleText = "当前世界配置：" + BiomeDisplayName(payload.BiomeIndex) + "（主机同步 · 只读）";
+    }
+
+    internal static void ClearHostOverride()
+    {
+        if (_hostOverrideActive)
+            RestoreLocalProfile(keepOnlineProfile: _onlineClientProfileActive && (IsOnlineClient() || IsInWorldContext(fromGameplayLoad: false)));
+    }
+
+    private static void RestoreLocalProfile(bool keepOnlineProfile = false)
+    {
+        PreserveLocalHud(ref _preOverrideLocal.Snapshot);
+        Apply(_preOverrideLocal.Snapshot, syncedGlobals: _preOverrideLocal);
+        _activeBiome = _preOverrideLocal.BiomeIndex;
+#if BIE
+        _config.SaveOnConfigSet = !keepOnlineProfile && _activeBiome == NoActiveBiome && _globalAutoSave;
+#else
+        _lastWorldSnapshot = _preOverrideLocal.Snapshot;
+#endif
+        PanelSubtitleText = FormatPanelSubtitle(_activeBiome);
+        _hostOverrideActive = false;
+        _onlineClientProfileActive = keepOnlineProfile;
+        HostOverrideBiome = NoActiveBiome;
+        if (!keepOnlineProfile) _preOverrideLocal = default;
+        _activeHostOverride = default;
+    }
+
+    private static void PreserveLocalHud(ref WorldConfigSnapshot snapshot)
+    {
+        snapshot.ShowCalendarHud = ModConfig.ShowCalendarHud.Value;
+        snapshot.ShowPopulationHud = ModConfig.ShowPopulationHud.Value;
+        snapshot.IslandMapEnabled = ModConfig.IslandMapEnabled.Value;
+    }
 
 #if BIE
     internal static void Initialize(ConfigFile config)
@@ -564,6 +654,9 @@ internal static partial class WorldConfigProfiles
 
     internal static void OnDeinitialize()
     {
+        CoopRpcTransport.ResetSession();
+        ClearHostOverride();
+        if (_onlineClientProfileActive) RestoreLocalProfile();
         ModConfig.SaveInterceptor = null;
         try
         {
@@ -582,6 +675,10 @@ internal static partial class WorldConfigProfiles
 
     internal static void OnPrepareUnload()
     {
+        CoopRpcTransport.ResetSession();
+        bool keepOnline = _onlineClientProfileActive && IsOnlineClient();
+        if (_hostOverrideActive || (_onlineClientProfileActive && !keepOnline))
+            RestoreLocalProfile(keepOnline);
         _inGameplayLoad = false;
         _mainSceneCached = false;
     }
@@ -659,7 +756,12 @@ internal static partial class WorldConfigProfiles
 #endif
     }
 
-    internal static void Tick() => Tick(fromGameplayLoad: false);
+    internal static void Tick()
+    {
+        Tick(fromGameplayLoad: false);
+        CoopConfigSync.Tick();
+        CoopRpcTransport.Tick();
+    }
 
     private static void Tick(bool fromGameplayLoad)
     {
@@ -668,6 +770,24 @@ internal static partial class WorldConfigProfiles
 #else
         if (_config == null || _applyingProfile) return;
 #endif
+        bool onlineClient = IsOnlineClient();
+        if (_onlineClientProfileActive && !onlineClient)
+        {
+            if (IsInWorldContext(fromGameplayLoad))
+            {
+                if (_hostOverrideActive || _activeBiome != _preOverrideLocal.BiomeIndex)
+                    RestoreLocalProfile(keepOnlineProfile: true);
+                return;
+            }
+            RestoreLocalProfile();
+        }
+        if (_hostOverrideActive) return;
+        if (onlineClient && !_onlineClientProfileActive)
+        {
+            CaptureLocalProfile();
+            _onlineClientProfileActive = true;
+        }
+
         bool inWorld = IsInWorldContext(fromGameplayLoad);
         int rawBiome = NoActiveBiome;
         if (inWorld)
@@ -690,24 +810,33 @@ internal static partial class WorldConfigProfiles
             Apply(_globalDefaults, notifySideEffects: true);
 #else
             Apply(_globalDefaults);
-            _config.SaveOnConfigSet = _globalAutoSave;
+            _config.SaveOnConfigSet = !onlineClient && _globalAutoSave;
 #endif
             _activeBiome = NoActiveBiome;
             PanelSubtitleText = FormatPanelSubtitle(NoActiveBiome);
+            CoopConfigSync.NotifyHostConfigChanged();
             return;
         }
 
         bool enteringWorld = _activeBiome == NoActiveBiome;
         if (enteringWorld)
         {
-            _globalDefaults = Capture();
+            _globalDefaults = onlineClient ? _preOverrideLocal.Snapshot : Capture();
 #if BIE
-            _globalAutoSave = _config.SaveOnConfigSet;
+            if (!onlineClient) _globalAutoSave = _config.SaveOnConfigSet;
 #endif
         }
 
-        var snapshot = _store.GetOrCreate(biome, out bool created);
-        if (created) SaveStore();
+        WorldConfigSnapshot snapshot;
+        if (onlineClient)
+        {
+            if (!_store.TryGet(biome, out snapshot)) snapshot = WorldConfigPresets.CreateDefaultForBiome(biome);
+        }
+        else
+        {
+            snapshot = _store.GetOrCreate(biome, out bool created);
+            if (created) SaveStore();
+        }
 #if ANDROID
         // The Android session switch and removed legacy InfiniteMoney flag are never controlled by JSON.
         snapshot.Enabled = true;
@@ -722,14 +851,28 @@ internal static partial class WorldConfigProfiles
 #endif
         _activeBiome = biome;
         PanelSubtitleText = FormatPanelSubtitle(biome);
+        CoopConfigSync.NotifyHostConfigChanged();
         KingdomEnhancedPlugin.Instance?.LogSource.LogInfo($"[WorldProfiles] Active: {BiomeKey(biome)}");
     }
 
 #if BIE
     private static void OnConfigSettingChanged(object sender, SettingChangedEventArgs e)
     {
-        if (_applyingProfile || _activeBiome < 0 || IsGlobalSetting(e.ChangedSetting))
+        if (_applyingProfile || IsGlobalSetting(e.ChangedSetting)) return;
+        if (_hostOverrideActive)
+        {
+            if (IsLocalHudSetting(e.ChangedSetting))
+            {
+                PreserveLocalHud(ref _preOverrideLocal.Snapshot);
+                PreserveLocalHud(ref _activeHostOverride.Snapshot);
+            }
+            else if (!IsLocalOnlySetting(e.ChangedSetting))
+                ApplyHostOverride(_activeHostOverride);
             return;
+        }
+        if (_onlineClientProfileActive || IsOnlineClient()) return;
+        if (!IsLocalOnlySetting(e.ChangedSetting)) CoopConfigSync.NotifyHostConfigChanged();
+        if (_activeBiome < 0) return;
 
         var raw = Capture();
         var clean = WorldConfigPresets.SanitizeForBiome(raw, _activeBiome);
@@ -737,16 +880,36 @@ internal static partial class WorldConfigProfiles
         if (_store.Update(_activeBiome, clean)) SaveStore();
     }
 
-    private static bool IsGlobalSetting(ConfigEntryBase entry)
+    private static bool IsLocalHudSetting(ConfigEntryBase entry)
+        => entry == ModConfig.ShowCalendarHud || entry == ModConfig.ShowPopulationHud || entry == ModConfig.IslandMapEnabled;
+
+    private static bool IsLocalOnlySetting(ConfigEntryBase entry)
+        => IsLocalHudSetting(entry) || entry == ModConfig.HeroArcherVisualDiagEnabled || IsLocalGlobalSetting(entry);
+
+    private static bool IsSyncedGlobalSetting(ConfigEntryBase entry)
+        => entry == ModConfig.NonNorseWorkerSpeedEnabled || entry == ModConfig.NorsePeasantSpeedEnabled
+            || entry == ModConfig.BottomlessPurseEnabled;
+
+    private static bool IsLocalGlobalSetting(ConfigEntryBase entry)
         => entry == ModConfig.WallSpotDiagnostics || entry == ModConfig.TowerLadderCleanup
             || entry == ModConfig.Physics2DMultithreadingEnabled || entry == ModConfig.FrameWatchDetailedProbe
-            || entry == ModConfig.NonNorseWorkerSpeedEnabled || entry == ModConfig.NorsePeasantSpeedEnabled
-            || entry == ModConfig.BottomlessPurseEnabled
             || entry == ModConfig.IslandMapDetailedView;
+
+    private static bool IsGlobalSetting(ConfigEntryBase entry)
+        => IsLocalGlobalSetting(entry) || IsSyncedGlobalSetting(entry);
 
     private static void OnGlobalSettingChanged(object sender, SettingChangedEventArgs e)
     {
-        if (_activeBiome < 0 || !_globalAutoSave || !IsGlobalSetting(e.ChangedSetting)) return;
+        if (_applyingProfile || !IsGlobalSetting(e.ChangedSetting)) return;
+        bool synced = IsSyncedGlobalSetting(e.ChangedSetting);
+        if (_hostOverrideActive)
+        {
+            if (synced) ApplyHostOverride(_activeHostOverride);
+            return;
+        }
+        if (_onlineClientProfileActive || IsOnlineClient()) return;
+        if (synced) CoopConfigSync.NotifyHostConfigChanged();
+        if (_activeBiome < 0 || !_globalAutoSave) return;
         try
         {
             // Save global controls while the active world's settings belong to its profile.
@@ -782,7 +945,18 @@ internal static partial class WorldConfigProfiles
 #if ANDROID
     private static bool TryHandleAndroidSave(MelonLoader.MelonPreferences_Category category)
     {
+        if (_hostOverrideActive)
+        {
+            if (!_applyingProfile)
+            {
+                PreserveLocalHud(ref _preOverrideLocal.Snapshot);
+                ApplyHostOverride(_activeHostOverride);
+            }
+            return true;
+        }
+        if (_onlineClientProfileActive || IsOnlineClient()) return true;
         if (_applyingProfile || _activeBiome < 0) return false;
+        CoopConfigSync.NotifyHostConfigChanged();
 
         try
         {
@@ -922,7 +1096,7 @@ internal static partial class WorldConfigProfiles
     };
 
 #if BIE
-    private static void Apply(WorldConfigSnapshot profile)
+    private static void Apply(WorldConfigSnapshot profile, CoopSyncPayload? syncedGlobals = null)
     {
         bool saveOnConfigSet = _config.SaveOnConfigSet;
         _applyingProfile = true;
@@ -931,7 +1105,7 @@ internal static partial class WorldConfigProfiles
             _config.SaveOnConfigSet = false;
             ModConfig.Enabled.Value = profile.Enabled;
 #else
-    private static void Apply(WorldConfigSnapshot profile, bool notifySideEffects = true)
+    private static void Apply(WorldConfigSnapshot profile, bool notifySideEffects = true, CoopSyncPayload? syncedGlobals = null)
     {
         _applyingProfile = true;
         try
@@ -1017,6 +1191,17 @@ internal static partial class WorldConfigProfiles
             ModConfig.AutoRestockFireTowerAmmoLeftTarget.Value = profile.AutoRestockFireTowerAmmoLeftTarget;
             ModConfig.AutoRestockFireTowerAmmoRightTarget.Value = profile.AutoRestockFireTowerAmmoRightTarget;
             ModConfig.ZhugeKongmingEnabled.Value = profile.ZhugeKongmingEnabled;
+            if (syncedGlobals is CoopSyncPayload globals)
+            {
+                ModConfig.NonNorseWorkerSpeedEnabled.Value = globals.NonNorseWorkerSpeedEnabled;
+                ModConfig.NorsePeasantSpeedEnabled.Value = globals.NorsePeasantSpeedEnabled;
+#if BIE
+                ModConfig.BottomlessPurseEnabled.Value = globals.BottomlessPurseEnabled;
+#else
+                PatchRoles_WorkerSpeedCombat.RefreshAllWorkerSpeeds();
+                PatchRoles_WorkerSpeedCombat.RefreshAllPeasantSpeeds();
+#endif
+            }
             try { Wallet.InfiniteMoney = false; }
             catch (Exception) { /* Wallet may not be ready during early world loading. */ }
 #if ANDROID
