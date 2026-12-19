@@ -50,6 +50,7 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> WallSpotDiagnostics;
     internal static MelonPreferences_Entry<bool> DivineParametersEnabled;
     internal static MelonPreferences_Entry<bool> CalendarEnabled;
+    internal static MelonPreferences_Entry<bool> LanDirectConnectEnabled;
     internal static MelonPreferences_Entry<bool> ShowCalendarHud => CalendarEnabled;
     internal static MelonPreferences_Entry<bool> ShowPopulationHud;
     internal static MelonPreferences_Entry<float> EnemyCountMultiplier;
@@ -136,6 +137,7 @@ internal static class ModConfig
     private static Action hermesHeadwearChanged;
     private static Action workerSpeedChanged;
     private static Action peasantSpeedChanged;
+    private static Action<bool> lanDirectConnectChanged;
 
     internal static void SetArtefactCallbacks(Action onAnubisFlailChanged, Action onOtherArtefactChanged)
     {
@@ -145,6 +147,9 @@ internal static class ModConfig
 
     internal static void SetHermesHeadwearCallback(Action onHermesHeadwearChanged)
         => hermesHeadwearChanged = onHermesHeadwearChanged;
+
+    internal static void SetLanDirectConnectCallback(Action<bool> onChanged)
+        => lanDirectConnectChanged = onChanged;
 
     internal static void SetWorkerSpeedCallbacks(Action onWorkerSpeedChanged, Action onPeasantSpeedChanged)
     {
@@ -316,6 +321,7 @@ internal static class ModConfig
         NativeGemChestBonus.Value = Math.Clamp(NativeGemChestBonus.Value, 0, MaxNativeGemChestBonus);
         AutoTaxCollectionEnabled = category.CreateEntry<bool>("AutoTaxCollectionEnabled", true);
         CrossWorldMountsEnabled = category.CreateEntry<bool>("CrossWorldMountsEnabled", false);
+        LanDirectConnectEnabled = category.CreateEntry<bool>("LanDirectConnectEnabled", false);
 #if ANDROID
         EgyptFleetBoatsEnabled = category.CreateEntry<bool>("EgyptFleetBoatsEnabled", true);
         EgyptBannerBoostEnabled = category.CreateEntry<bool>("EgyptBannerBoostEnabled", true);
@@ -777,6 +783,15 @@ internal static class ModConfig
         MelonLogger.Msg("ANDROID_POPULATION_ENABLED enabled=" + PopulationEnabled.Value);
         Save();
         return PopulationEnabled.Value;
+    }
+
+    internal static void ToggleLanDirectConnect()
+    {
+        bool enabled = LanDirectConnectEnabled.Value = !LanDirectConnectEnabled.Value;
+        MelonLogger.Msg("ANDROID_LAN_DIRECT_CONNECT enabled=" + enabled);
+        Save();
+        try { lanDirectConnectChanged?.Invoke(enabled); }
+        catch (Exception error) { MelonLogger.Warning("ANDROID_LAN_DIRECT_CONNECT refresh failed: " + error.Message); }
     }
 
     internal static void ToggleNonNorseWorkerSpeed()

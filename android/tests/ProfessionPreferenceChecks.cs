@@ -151,9 +151,9 @@ internal static class ProfessionPreferenceChecks
             .Where(field => field.FieldType.IsGenericType
                 && field.FieldType.GetGenericTypeDefinition() == typeof(MelonPreferences_Entry<>))
             .ToDictionary(field => field.Name);
-        Checks.Check(fields.Count == 98, "ninety-eight real loader entries, no persisted session Enabled");
-        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 98
-            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 98,
+        Checks.Check(fields.Count == 99, "ninety-nine real loader entries, no persisted session Enabled");
+        Checks.Check(MelonPreferencesStub.CreatedEntries.Count == 99
+            && MelonPreferencesStub.CreatedEntries.Select(entry => entry.Split(' ')[0]).Distinct().Count() == 99,
             "Initialize creates each real entry exactly once in the existing category");
         Checks.Check(!fields.ContainsKey("InfiniteMoney")
             && !MelonPreferencesStub.CreatedEntries.Any(entry => entry.StartsWith(Category + "/InfiniteMoney ", StringComparison.Ordinal)),
@@ -265,7 +265,7 @@ internal static class ProfessionPreferenceChecks
         Config.SetHermesHeadwearCallback(() => extraCallbacks++);
         Config.Initialize();
         Config.SetHermesHeadwearCallback(null);
-        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 98
+        Checks.Check(extraCallbacks == 0 && MelonPreferencesStub.CreatedEntries.Count == 99
             && MelonPreferencesStub.SaveCalls == saves && MelonLogger.MessageCalls == messages,
             "repeat Initialize neither recreates entries, saves, logs, nor invokes callbacks");
         foreach (var entry in fields)

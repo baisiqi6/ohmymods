@@ -39,6 +39,7 @@ internal sealed class MobileModPanel
     private static readonly string[] NavLabels = { "主页", "玩家", "世界", "职业", "经济", "植被", "生成", "人口", "体型" };
     private static readonly Action CalendarToggle = MobileCalendar.Toggle;
     private static readonly Action PopulationHudToggle = MobilePopulation.ToggleShowPopulationHud;
+    private static readonly Action LanDirectConnectToggle = ModConfig.ToggleLanDirectConnect;
 
     private readonly List<Hit> hits = new();
     private readonly PanelGesture gesture = new();
@@ -340,6 +341,11 @@ internal sealed class MobileModPanel
         Step("一键导出诊断包", MobileDiagnostics.ButtonLabel, MobileDiagnostics.ExportHelp, ExportDiagnosticsAction);
         Info("诊断状态", MobileDiagnostics.StatusSummary, "");
         Toggle("常驻职业与骑士人数", ModConfig.ShowPopulationHud.Value, MobilePopulation.HudHelp, PopulationHudToggle);
+        Toggle("局域网 IP 直连联机（实验性）", ModConfig.LanDirectConnectEnabled.Value,
+            "默认关闭。开启后在暂停→多人模式显示原生 IP 直连（UDP 37200，限同版本 Android 互连）；不启用邻近搜索。",
+            LanDirectConnectToggle);
+        if (ModConfig.LanDirectConnectEnabled.Value)
+            Info("局域网联机状态", AndroidLanDirectConnect.StatusSummary, AndroidLanDirectConnect.StatusHelp);
     }
 
     // ---- 事件（唯一 hotControl 手势；GroupEnd 之后只读 physical 鼠标坐标）----

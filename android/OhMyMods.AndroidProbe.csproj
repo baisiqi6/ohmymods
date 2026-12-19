@@ -43,6 +43,8 @@
     <Compile Include="AssemblyInfo.cs" />
     <Compile Include="GlobalAliases.cs" />
     <Compile Include="AndroidCoroutine.cs" />
+    <Compile Include="AndroidLanDirectConnectPolicy.cs" />
+    <Compile Include="Patch_AndroidLanDirectConnect.cs" />
     <Compile Include="AndroidTexturePixels.cs" />
     <Compile Include="HoldBridges.cs" />
     <Compile Include="../il2cpp/PatchShared_ModDataPaths.cs" Link="Production/PatchShared_ModDataPaths.cs" />
