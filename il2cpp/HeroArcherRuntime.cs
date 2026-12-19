@@ -34,8 +34,7 @@
 //   * 池复用（同 GOID 同 pointer 再来一次 OnEnable）视为新 life：旧回执先归还，旧英雄位失效。
 //   * 不按 transform.position.x 判 side（优先 Archer.side）；不宣称跨读档永久同人，不写任何存档。
 //
-// 联机：见 HeroArcherNetwork —— 本 slice 整体 fail-closed（在线时连主机也不启用英雄），
-//   因此这里没有「客户端自己挑英雄」的路径，也没有任何 RPC；双方同版本前不产生主客显示分歧。
+// 联机由 HeroArcherNetwork 同步主机选定的英雄。客机按动态 NetID 挂载视觉。
 //
 // 纯逻辑（HeroArcherCore / HeroRangeClaim）不依赖 Unity，用 HERO_ARCHER_TEST 编译给无游戏进程的
 // 单元测试；Unity 侧胶水（HeroArcherRuntime）及其对 interop/Unity/Harmony 的类型引用在测试编译中被排除。
@@ -316,10 +315,39 @@ internal static class HeroArcherRuntime
     private static readonly List<int> _scratch = new List<int>(HeroArcherCore.MaxTrackedActors);
     private static readonly HeroArcherCore _core = new HeroArcherCore();
 
+#if BIE || ANDROID
+    private struct ClientMirror
+    {
+        internal Archer Ref;
+        internal int Life;
+        internal float RetryAt;
+    }
+
+    private static ClientMirror _clientLeft, _clientRight;
+    private static int _clientLife;
+#endif
+
     private static bool _capacityLogged;
     private static bool _authorityLogged;
     private static bool _lifeLogged;
     private static int _visualsRetryCount;
+
+#if BIE || ANDROID
+    private static bool PresentationScopeActive
+    {
+        get
+        {
+            if (!HeroArcherNetwork.IsOnlineClient) return ArcherOptionsScope.IsActive;
+            if (!OptionalQoLScope.IsActive) return false;
+            var game = Managers.Inst?.game;
+#if IL2CPP
+            return Il2CppFastRead.IsLive(game) && game.playingOrInMenuWithClientOrIsClient;
+#else
+            return game?.playingOrInMenuWithClientOrIsClient == true;
+#endif
+        }
+    }
+#endif
 
     /// <summary>配置 + 联机 gate 的即时读数；任何探测异常一律 false（fail-closed）。</summary>
     internal static bool Enabled
@@ -329,7 +357,11 @@ internal static class HeroArcherRuntime
             try
             {
                 if (ModConfig.HeroArcherEnabled == null || !ModConfig.HeroArcherEnabled.Value) return false;
+#if BIE || ANDROID
+                return PresentationScopeActive && HeroArcherNetwork.AllowsHeroPresentation;
+#else
                 return ArcherOptionsScope.IsActive && HeroArcherNetwork.AllowsLocalHero;
+#endif
             }
             catch (Exception)
             {
@@ -350,8 +382,11 @@ internal static class HeroArcherRuntime
             try
             {
                 if (FrameWorldContext.Frame < 0) return Enabled;
-                return ModConfig.HeroArcherEnabled?.Value == true && ArcherOptionsScope.IsActive
-                    && FrameWorldContext.HasWorldAuth && !FrameWorldContext.IsOnline;
+                if (ModConfig.HeroArcherEnabled?.Value != true) return false;
+                if (FrameWorldContext.HasWorldAuth) return ArcherOptionsScope.IsActive;
+                return HeroArcherNetwork.ClientActive && OptionalQoLScope.IsActive
+                    && (FrameWorldContext.State == Game.State.NetworkClientPlaying
+                        || FrameWorldContext.Game?.playingOrInMenuWithClientOrIsClient == true);
             }
             catch { return false; }
         }
@@ -362,6 +397,9 @@ internal static class HeroArcherRuntime
     {
         try
         {
+#if BIE || ANDROID
+            if (HeroArcherNetwork.IsOnlineClient) return Enabled && HeroArcherNetwork.IsClientHero(archer);
+#endif
             if (ReferenceEquals(archer, null) || _actors.Count == 0 || ModConfig.HeroArcherEnabled?.Value != true) return false;
             if (!HeroRecruitment.IsPurchased(archer) || !Enabled) return false;
             ActorState state = Find(archer);
@@ -389,6 +427,9 @@ internal static class HeroArcherRuntime
     {
         try
         {
+#if BIE || ANDROID
+            if (HeroArcherNetwork.IsOnlineClient) return false;
+#endif
             if (!IsHero(archer)) return false;
             return CombatTarget(archer._shootingTarget);
         }
@@ -404,6 +445,9 @@ internal static class HeroArcherRuntime
         try
         {
             if (ReferenceEquals(archer, null)) return;
+#if BIE || ANDROID
+            if (!HeroArcherNetwork.AllowsLocalHero) return;
+#endif
             HeroRecruitment.Observe(archer);
             HeroArcherTowerPolicy.Observe(archer);
             IntPtr pointer = SafePointer(archer);
@@ -503,6 +547,14 @@ internal static class HeroArcherRuntime
         try
         {
             if (archer == null || archer.gameObject == null) return;
+#if BIE || ANDROID
+            if (!HeroArcherNetwork.AllowsLocalHero)
+            {
+                if (SameClientActor(_clientLeft.Ref, archer)) ClearClientMirror(ref _clientLeft);
+                if (SameClientActor(_clientRight.Ref, archer)) ClearClientMirror(ref _clientRight);
+                return;
+            }
+#endif
             HeroRecruitment.OnEnable(archer);
             int goId = SafeGoId(archer);
             if (goId == 0) return;
@@ -553,8 +605,10 @@ internal static class HeroArcherRuntime
     {
         try
         {
-            HeroArcherRange.RetryCleanup();
-            HeroArcherMovement.RetryCleanup();   // 关闭状态下也要先把移动提速的 pending 归还服务完
+#if BIE || ANDROID
+            // TryActivatePurchased also calls this method. Only the frame driver advances RPC.
+            if (!initializeWhilePaused) HeroArcherNetwork.Tick();
+#endif
 #if BIE && IL2CPP && !ANDROID
             bool enabled = EnabledForTick;
             bool guardEnabled = enabled && Enabled;
@@ -567,6 +621,18 @@ internal static class HeroArcherRuntime
             bool enabled = Enabled;
             const bool paused = false;
 #endif
+#if BIE || ANDROID
+            if (HeroArcherNetwork.IsOnlineClient)
+            {
+                TickClientMirror(enabled, paused);
+                return;
+            }
+            ClearClientMirror(ref _clientLeft);
+            ClearClientMirror(ref _clientRight);
+            if (!HeroArcherNetwork.AllowsLocalHero) return;
+#endif
+            HeroArcherRange.RetryCleanup();
+            HeroArcherMovement.RetryCleanup();
 #if IL2CPP
             HeroArcherGuardFacing.Tick(guardEnabled, paused);
 #else
@@ -758,6 +824,13 @@ internal static class HeroArcherRuntime
         try
         {
             if (archer == null) return;
+#if BIE || ANDROID
+            if (HeroArcherNetwork.IsOnlineClient)
+            {
+                if (HeroArcherNetwork.IsClientHero(archer)) HeroArcherVisuals.NotifyRelease(archer);
+                return;
+            }
+#endif
             ActorState state = Find(archer);
             if (state == null || !state.Hero) return;
             HeroArcherVisuals.NotifyRelease(archer);
@@ -784,8 +857,94 @@ internal static class HeroArcherRuntime
     // 内部实现
     // ============================================================
 
+#if BIE || ANDROID
+    private static void TickClientMirror(bool enabled, bool paused)
+    {
+        if (!enabled)
+        {
+            ClearClientMirror(ref _clientLeft);
+            ClearClientMirror(ref _clientRight);
+            return;
+        }
+        var postbox = NetworkPostbox.Instance;
+        Archer left = ResolveClientActor(postbox, HeroArcherNetwork.ClientLeftNetId);
+        Archer right = ResolveClientActor(postbox, HeroArcherNetwork.ClientRightNetId);
+        // Retire both old visuals before applying either side, including when a body changes side.
+        if (!SameClientActor(_clientLeft.Ref, left)) ClearClientMirror(ref _clientLeft);
+        if (!SameClientActor(_clientRight.Ref, right)) ClearClientMirror(ref _clientRight);
+        float now = Time.unscaledTime;
+        ApplyClientMirror(ref _clientLeft, left, now, paused);
+        ApplyClientMirror(ref _clientRight, right, now, paused);
+    }
+
+    private static Archer ResolveClientActor(NetworkPostbox postbox, short netId)
+    {
+        if (netId == -1 || postbox == null) return null;
+        var archer = postbox.GetObjectFromID(netId, CRPCType.Dynamic)?.GetComponent<Archer>();
+        return ClientActorReady(archer) ? archer : null;
+    }
+
+    private static bool ClientActorReady(Archer archer)
+    {
+#if IL2CPP
+        return Il2CppFastRead.IsLive(archer) && Alive(archer, archer.gameObject) && OptionalQoLScope.IsCurrent(archer);
+#else
+        return archer != null && Alive(archer) && OptionalQoLScope.IsCurrent(archer);
+#endif
+    }
+
+    private static bool SameClientActor(Archer a, Archer b)
+        => a != null && b != null && a.Pointer == b.Pointer;
+
+    private static void ClearClientMirror(ref ClientMirror mirror)
+    {
+        if (!ReferenceEquals(mirror.Ref, null)) HeroArcherVisuals.Remove(mirror.Ref);
+        mirror = default;
+    }
+
+    private static void ApplyClientMirror(ref ClientMirror mirror, Archer archer, float now, bool paused)
+    {
+        if (archer == null) return;
+        if (mirror.Life == 0)
+        {
+            mirror.Ref = archer;
+            mirror.Life = _clientLife = _clientLife == int.MaxValue ? 1 : _clientLife + 1;
+        }
+        if (paused || now < mirror.RetryAt || HeroArcherVisuals.HasVisual(archer) || HeroArcherVisuals.AtlasUnavailable) return;
+        mirror.RetryAt = now + VisualRetrySeconds;
+        HeroArcherVisuals.Apply(archer);
+    }
+
+    internal static void TryGetHostHeroNetIds(out short leftNetId, out short rightNetId)
+    {
+        leftNetId = rightNetId = -1;
+        if (!HeroArcherNetwork.AllowsLocalHero) return;
+        try
+        {
+            var postbox = NetworkPostbox.Instance;
+            if (postbox == null) return;
+            long world = CurrentWorldKey();
+            leftNetId = NetIdOf(-1);
+            rightNetId = NetIdOf(1);
+
+            short NetIdOf(int side)
+            {
+                if (world == 0 || !_actors.TryGetValue(_core.HeroOfSide(side), out var state)
+                    || state.World != world || !IsHero(state.Ref)) return -1;
+                return postbox.GetHeaderFromDynamicObject(state.Ref.gameObject, tolerateFaults: true)?.NetID ?? -1;
+            }
+        }
+        catch { }
+    }
+#endif
+
     private static void ClearInternal(string reason, bool retainFormationLives = false)
     {
+#if BIE || ANDROID
+        ClearClientMirror(ref _clientLeft);
+        ClearClientMirror(ref _clientRight);
+        if (!HeroArcherNetwork.AllowsLocalHero) return;
+#endif
         _scratch.Clear();
         foreach (var pair in _actors) _scratch.Add(pair.Key);
         for (int i = 0; i < _scratch.Count; i++)
@@ -1041,6 +1200,13 @@ internal static class HeroArcherRuntime
     {
         try
         {
+#if BIE || ANDROID
+            if (HeroArcherNetwork.IsOnlineClient)
+            {
+                if (SameClientActor(_clientLeft.Ref, archer)) return _clientLeft.Life;
+                return SameClientActor(_clientRight.Ref, archer) ? _clientRight.Life : 0;
+            }
+#endif
 #if IL2CPP
             return TryGetActorIdentity(archer, out _, out _, out int life) ? life : 0;
 #else
@@ -1083,13 +1249,27 @@ internal static class HeroArcherRuntime
 
     // Banner ownership is the paid side. It must not fall back to native placement or transient
     // combat eligibility while the native formation converts, buffs or dismisses a member.
-    internal static int SideKeyOf(Archer archer) => HeroRecruitment.SeatSide(archer);
+    internal static int SideKeyOf(Archer archer)
+    {
+#if BIE || ANDROID
+        if (HeroArcherNetwork.IsOnlineClient) return HeroArcherNetwork.ClientHeroSide(archer);
+#endif
+        return HeroRecruitment.SeatSide(archer);
+    }
 
     internal static int CopyActiveHeroes(List<Archer> output)
     {
         if (output == null) return 0;
         output.Clear();
         if (!Enabled) return 0;
+#if BIE || ANDROID
+        if (HeroArcherNetwork.IsOnlineClient)
+        {
+            if (ClientActorReady(_clientLeft.Ref) && HeroArcherNetwork.ClientHeroSide(_clientLeft.Ref) == -1) output.Add(_clientLeft.Ref);
+            if (ClientActorReady(_clientRight.Ref) && HeroArcherNetwork.ClientHeroSide(_clientRight.Ref) == 1) output.Add(_clientRight.Ref);
+            return output.Count;
+        }
+#endif
         foreach (ActorState state in _actors.Values)
         {
             // This roster is for formation ownership. Only active paid bodies already

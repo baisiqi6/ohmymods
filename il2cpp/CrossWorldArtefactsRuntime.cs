@@ -1480,6 +1480,14 @@ internal static class CrossWorldArtefactsRuntime
         private static bool Prefix(Payable __instance)
         {
             if (!NetworkBigBoss.IsOnline) return true;
+#if BIE || ANDROID
+            if (HeroShop.IsShopPayable(__instance))
+            {
+                if (HasWorldAuthority()) __instance.PerformPay();
+                else HeroShop.BeginClientPurchase(__instance);
+                return false;
+            }
+#endif
             if (ArtefactOrbitMonument.IsMonumentPayable(__instance))
             {
                 if (HasWorldAuthority()) __instance.PerformPay();
@@ -1503,6 +1511,10 @@ internal static class CrossWorldArtefactsRuntime
         }
 
         private static bool Prefix(Payable __instance)
-            => !IsForeignShrine(__instance) && !ArtefactOrbitMonument.IsMonumentPayable(__instance);
+            => !IsForeignShrine(__instance) && !ArtefactOrbitMonument.IsMonumentPayable(__instance)
+#if BIE || ANDROID
+                && !HeroShop.IsShopPayable(__instance)
+#endif
+                ;
     }
 }

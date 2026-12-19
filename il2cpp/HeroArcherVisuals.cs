@@ -1500,8 +1500,12 @@ internal static class HeroArcherVisuals
         try
         {
 #if IL2CPP
-            if (!Il2CppFastRead.IsLive(archer) || !HeroArcherRuntime.IsHero(archer)
-                || !Il2CppFastRead.BehaviourEnabled(archer) || archer.harmless) return false;
+            if (!Il2CppFastRead.IsLive(archer) || !HeroArcherRuntime.IsHero(archer) || archer.harmless) return false;
+            if (
+#if BIE || ANDROID
+                !HeroArcherNetwork.IsOnlineClient &&
+#endif
+                !Il2CppFastRead.BehaviourEnabled(archer)) return false;
             var kingdom = Il2CppFastRead.ManagersInst()?.kingdom;
             if (!Il2CppFastRead.IsLive(kingdom) || !Il2CppFastRead.KingdomIsDaytime(kingdom)) return false;
             if (Il2CppFastRead.IsLive(archer._shootingTarget) || Il2CppFastRead.IsLive(archer._huntingTarget)) return false;
@@ -1517,8 +1521,12 @@ internal static class HeroArcherVisuals
             if (Il2CppFastRead.IsLive(embarkee)
                 && (Il2CppFastRead.EmbarkeeIsEmbarked(embarkee) || Il2CppFastRead.IsLive(embarkee.EmbarkableTarget))) return false;
 #else
-            if (archer == null || !HeroArcherRuntime.IsHero(archer)
-                || !archer.enabled || archer.harmless) return false;
+            if (archer == null || !HeroArcherRuntime.IsHero(archer) || archer.harmless) return false;
+            if (
+#if BIE || ANDROID
+                !HeroArcherNetwork.IsOnlineClient &&
+#endif
+                !archer.enabled) return false;
             if (Managers.Inst?.kingdom?.isDaytime != true) return false;
             if (archer._shootingTarget != null || archer._huntingTarget != null) return false;
             if (archer._knight != null || archer.GetFormation() != null
@@ -1543,11 +1551,11 @@ internal static class HeroArcherVisuals
 #if IL2CPP
             if (Il2CppFastRead.TimeScale() <= 0f || Il2CppFastRead.IsSavingGame()) return 0f;
             var game = Il2CppFastRead.ManagersInst()?.game;
-            return Il2CppFastRead.IsLive(game) && Il2CppFastRead.GameState(game) == Game.State.Playing
+            return Il2CppFastRead.IsLive(game) && Il2CppFastRead.GameState(game) is Game.State.Playing or Game.State.NetworkClientPlaying
                 ? Il2CppFastRead.DeltaTime() : 0f;
 #else
             if (Time.timeScale <= 0f || IslandSaveData.isSavingGame
-                || Managers.Inst?.game?.state != Game.State.Playing) return 0f;
+                || Managers.Inst?.game?.state is not (Game.State.Playing or Game.State.NetworkClientPlaying)) return 0f;
             return Time.deltaTime;
 #endif
         }
