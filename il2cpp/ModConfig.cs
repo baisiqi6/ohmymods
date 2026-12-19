@@ -63,6 +63,7 @@ public static class ModConfig
     public static ConfigEntry<bool> FarmPastureEnabled;
     public static ConfigEntry<float> EnemyCountMultiplier;
     public static ConfigEntry<float> EnemyTimelineSpeed;
+    public static ConfigEntry<bool> EnemyDoubleHealth;
     public static ConfigEntry<float> StaffCooldownMultiplier;
     public static ConfigEntry<float> FlailOfAnubisCooldownMultiplier;
     public static ConfigEntry<bool> CrossWorldArtefactsEnabled;
@@ -276,6 +277,8 @@ public static class ModConfig
 
         EnemyTimelineSpeed = config.Bind("Enemy", "EnemyTimelineSpeed", 1f,
             "怪物时间线推进速度倍率（1-5x）");
+        EnemyDoubleHealth = config.Bind("Enemy", "EnemyDoubleHealth", false,
+            "开启后敌方怪物承受伤害折半（带奇偶余数累加，等效两倍血量），不影响普通小怪面具与巨人阶位");
 
         // ---- Cooldown（2026-08-24 需求：神器/坐骑 CD 各一个面板滑块，最多缩到原版 1/5）----
         // 神器默认 0.375 = 现行强化值 11.25/30：装上即维持既有手感；1.0 = 原版 30 秒。

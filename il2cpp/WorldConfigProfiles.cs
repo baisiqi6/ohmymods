@@ -53,6 +53,7 @@ internal struct WorldConfigSnapshot
     public bool FarmPastureEnabled { get; set; }
     public float EnemyCountMultiplier { get; set; }
     public float EnemyTimelineSpeed { get; set; }
+    public bool EnemyDoubleHealth { get; set; }
     public float StaffCooldownMultiplier { get; set; }
     public float FlailOfAnubisCooldownMultiplier { get; set; }
     public bool CrossWorldArtefactsEnabled { get; set; }
@@ -1049,6 +1050,7 @@ internal static partial class WorldConfigProfiles
         FarmPastureEnabled = ModConfig.FarmPastureEnabled.Value,
         EnemyCountMultiplier = ModConfig.EnemyCountMultiplier.Value,
         EnemyTimelineSpeed = ModConfig.EnemyTimelineSpeed.Value,
+        EnemyDoubleHealth = ModConfig.EnemyDoubleHealth.Value,
         StaffCooldownMultiplier = ModConfig.StaffCooldownMultiplier.Value,
         FlailOfAnubisCooldownMultiplier = ModConfig.FlailOfAnubisCooldownMultiplier.Value,
         CrossWorldArtefactsEnabled = ModConfig.CrossWorldArtefactsEnabled.Value,
@@ -1147,6 +1149,7 @@ internal static partial class WorldConfigProfiles
             ModConfig.FarmPastureEnabled.Value = profile.FarmPastureEnabled;
             ModConfig.EnemyCountMultiplier.Value = profile.EnemyCountMultiplier;
             ModConfig.EnemyTimelineSpeed.Value = profile.EnemyTimelineSpeed;
+            ModConfig.EnemyDoubleHealth.Value = profile.EnemyDoubleHealth;
             ModConfig.StaffCooldownMultiplier.Value = profile.StaffCooldownMultiplier;
             ModConfig.FlailOfAnubisCooldownMultiplier.Value = profile.FlailOfAnubisCooldownMultiplier;
             ModConfig.CrossWorldArtefactsEnabled.Value = profile.CrossWorldArtefactsEnabled;

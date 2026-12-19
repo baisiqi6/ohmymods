@@ -109,6 +109,7 @@ internal static class CoopConfigSync
         s.FarmPastureEnabled = codec.Field(nameof(s.FarmPastureEnabled), s.FarmPastureEnabled);
         s.EnemyCountMultiplier = codec.Field(nameof(s.EnemyCountMultiplier), s.EnemyCountMultiplier);
         s.EnemyTimelineSpeed = codec.Field(nameof(s.EnemyTimelineSpeed), s.EnemyTimelineSpeed);
+        s.EnemyDoubleHealth = codec.Field(nameof(s.EnemyDoubleHealth), s.EnemyDoubleHealth);
         s.StaffCooldownMultiplier = codec.Field(nameof(s.StaffCooldownMultiplier), s.StaffCooldownMultiplier);
         s.FlailOfAnubisCooldownMultiplier = codec.Field(nameof(s.FlailOfAnubisCooldownMultiplier), s.FlailOfAnubisCooldownMultiplier);
         s.CrossWorldArtefactsEnabled = codec.Field(nameof(s.CrossWorldArtefactsEnabled), s.CrossWorldArtefactsEnabled);
