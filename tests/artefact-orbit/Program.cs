@@ -19,6 +19,34 @@ void Check(bool condition, string name)
 bool Order(ArtefactOrbitPlayerState player, params int[] ids)
     => player.Orbit.Select(entry => entry.ItemType).SequenceEqual(ids);
 
+const float ppu = ArtefactOrbitArtContract.PixelsPerUnit;
+foreach (var (width, height, expected, name) in new[]
+{
+    (15f, 15f, 1.28f, "15px book and shield"),
+    (31f, 20f, 0.78f * ppu / 31f, "31px hammer"),
+    (22f, 37f, 0.78f * ppu / 37f, "37px bow"),
+    (18f, 46f, 0.58f, "46px Loki staff"),
+    (132f, 146f, 0.58f, "132x146 oversized bounds"),
+    (230f, 172f, 0.58f, "230x172 oversized bounds")
+})
+    Check(MathF.Abs(Policy.ComputeIconScale(width / ppu, height / ppu) - expected) < 0.00001f, "icon scale " + name);
+Check(Policy.ComputeIconScale(0f, 0f) == 1f && Policy.ComputeIconScale(0.001f, 0f) == 1f
+    && Policy.ComputeIconScale(float.NaN, 1f) == 1f && Policy.ComputeIconScale(1f, float.NaN) == 1f
+    && Policy.ComputeIconScale(1f, float.PositiveInfinity) == 1f, "icon scale handles invalid dimensions");
+
+var ice = (0.42f, 0.84f, 1.00f);
+var gold = (1.00f, 0.84f, 0.38f);
+var sun = (1.00f, 0.80f, 0.26f);
+var teal = (0.34f, 0.92f, 0.82f);
+var accents = new[] { ice, (0.46f, 0.96f, 0.88f), ice, ice, (1.00f, 0.56f, 0.22f), gold, gold, gold, sun, teal, teal, sun };
+bool IsColorChannel(float value) => value is >= 0f and <= 1f;
+for (int i = 0; i < accents.Length; i++)
+{
+    var (red, green, blue) = Policy.ResolveRealmAccent(i + 1);
+    Check((red, green, blue) == accents[i] && IsColorChannel(red) && IsColorChannel(green) && IsColorChannel(blue),
+        "realm accent for artefact " + (i + 1));
+}
+
 var state = new ArtefactOrbitPlayerState();
 Check(Policy.MaxExtensionSlots == 5 && Policy.MaxExtensionSlots + 1 == 6
     && Enumerable.Range(0, 7).Select(Policy.UnlockPrice).SequenceEqual(new[] { 12, 24, 36, 48, 60, 0, 0 })
