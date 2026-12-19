@@ -12,8 +12,6 @@ internal static class MobileArtefactOrbitHud
     private static int _frame = -1;
     private static GUIStyle _label;
     private static Texture2D _background;
-    private static GUIContent _backgroundContent;
-    private static GUIStyle _backgroundStyle;
 
     private static bool Visible(FloatLayout layout, int playerIndex)
         => ProbeTicker.UiReady && !layout.Expanded && ArtefactOrbitRuntime.HasOrbitItemsForTouchButton(playerIndex);
@@ -81,13 +79,13 @@ internal static class MobileArtefactOrbitHud
         if (show0)
         {
             Rect rect = Bounds(layout, 0);
-            GUI.Label(rect, _backgroundContent, _backgroundStyle);
+            ImGuiCompat.DrawTexture(rect, _background);
             GUI.Label(rect, coop ? "1P 轮换" : "轮换", _label);
         }
         if (show1)
         {
             Rect rect = Bounds(layout, 1);
-            GUI.Label(rect, _backgroundContent, _backgroundStyle);
+            ImGuiCompat.DrawTexture(rect, _background);
             GUI.Label(rect, "2P 轮换", _label);
         }
         GUI.color = old;
@@ -110,8 +108,6 @@ internal static class MobileArtefactOrbitHud
                 else _background.SetPixel(x, y, Color.clear);
             }
         _background.Apply(false, false);
-        _backgroundContent = new GUIContent("") { image = _background };
-        _backgroundStyle = new GUIStyle();
     }
 
     internal static void Reset()
@@ -119,8 +115,7 @@ internal static class MobileArtefactOrbitHud
         Claims.Reset();
         BeganThisFrame.Clear();
         _frame = -1;
-        _label = _backgroundStyle = null;
-        _backgroundContent = null;
+        _label = null;
         if (_background != null) Object.Destroy(_background);
         _background = null;
     }
