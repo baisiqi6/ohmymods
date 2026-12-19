@@ -771,6 +771,7 @@ internal static partial class WorldConfigProfiles
     {
         Tick(fromGameplayLoad: false);
         CoopConfigSync.Tick();
+        CrossWorldMountDependencies.Tick();
         PatchWorld_GreedGrowBoss.Tick();
         CoopRpcTransport.Tick();
     }

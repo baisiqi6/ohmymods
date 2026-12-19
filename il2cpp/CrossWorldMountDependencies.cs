@@ -24,7 +24,7 @@ namespace KingdomEnhancedMod;
 ///   仅做短冷却防查询路径抖动。
 /// - 资产实例换代（换世界回来）或同实例重初始化（InitializeAssets 再次执行）都会强制重验。
 /// - 依赖登记不受"坐骑功能开关"影响（OFF 后已拥有的外来坐骑仍要能查询恢复）；调用方只按
-///   模组总开关与希腊上下文设门。
+///   模组总开关与受支持的世界上下文设门。
 /// - 重入门：登记/补池自身作用域内发生的原生回读（GetSteedByType 会再走我们的查询前缀）仍执行
 ///   真实原生查询，但不会再次启动登记/补池；作用域同步且以 try/finally 归还，异常也不会滞留。
 ///
@@ -96,6 +96,17 @@ internal static class CrossWorldMountDependencies
     private static ulong _receiptLandDataPointer;
     /// <summary>未命中回执的重扫间隔（毫秒）；写标记/换战役立即失效。</summary>
     private const int ReceiptRetryMs = 2000;
+    private static readonly CrossWorldMountSync.Engine SyncEngine = new();
+#if BIE || ANDROID
+    private const float HostScanSeconds = 0.5f;
+    private static bool _channelRegistered, _wasOnline;
+    private static bool _hostSyncDirty = true;
+    private static float _nextHostScanTime;
+    private static int _lastHostGeneration;
+    private static bool _hostActive;
+    private static int _hostBiome = -1;
+    private static uint _hostMask;
+#endif
 
     /// <summary>诊断：已就绪的外来 SteedType 数（含别名）。</summary>
     internal static int ReadySteedCount
@@ -200,6 +211,189 @@ internal static class CrossWorldMountDependencies
 
     // ------------------------------------------------------------------ entries
 
+    internal static void Tick()
+    {
+#if BIE || ANDROID
+        try
+        {
+            if (!_channelRegistered)
+            {
+                CoopRpcTransport.RegisterChannel(CoopRpcTransport.ChannelCrossWorldMounts, SyncEngine.Receive,
+                    OnBindingInvalidated, OnSessionReset);
+                _channelRegistered = true;
+            }
+
+            if (!NetworkBigBoss.IsOnline)
+            {
+                if (_wasOnline) OnSessionReset();
+                return;
+            }
+
+            _wasOnline = true;
+            float now;
+            try { now = Time.unscaledTime; }
+            catch (Exception) { now = 0f; }
+
+            CoopRpcTransport.TryGetBindingGeneration(CrossWorldMountSync.PlayerOne, out int generation);
+            if (IsOnlineHost())
+            {
+                if (now + HostScanSeconds < _nextHostScanTime) _nextHostScanTime = now;
+                if (_hostSyncDirty || generation != _lastHostGeneration || now >= _nextHostScanTime)
+                {
+                    bool active = MountAssetsScope(null);
+                    int biome = active ? ExtensionIslandRuntime.CurrentBiomeIndex : -1;
+                    uint mask = 0u;
+                    if (active)
+                    {
+                        EnsureStates();
+                        CrossWorldMountDefinition[] definitions = CrossWorldMountCatalog.Definitions;
+                        for (int i = 0; i < definitions.Length; i++)
+                        {
+                            CrossWorldMountDefinition definition = definitions[i];
+                            if (definition.VariantOverride && CrossWorldMountPolicy.IsDefinitionAvailableInBiome(biome, definition)
+                                && GrantedInCurrentCampaign(_steedStates[i]))
+                                CrossWorldMountSync.SetVariantGranted(ref mask, definition.Id);
+                        }
+                    }
+                    _hostActive = active;
+                    _hostBiome = biome;
+                    _hostMask = mask;
+                    _hostSyncDirty = false;
+                    _lastHostGeneration = generation;
+                    _nextHostScanTime = now + HostScanSeconds;
+                }
+                SyncEngine.HostTick(now, true, generation, _hostActive, _hostBiome, _hostMask, SendPacket);
+            }
+            else if (IsOnlineClient())
+            {
+                _hostSyncDirty = true;
+                SyncEngine.ClientTick(now, true, generation, SendPacket);
+                if (SyncEngine.ClientNeedsReconcile) TryReconcileClientPlayerSteeds();
+            }
+        }
+        catch (Exception e) { LogOnce("sync-tick", "mount sync tick failed: " + e.Message); }
+#endif
+    }
+
+#if BIE || ANDROID
+    private static void TryReconcileClientPlayerSteeds()
+    {
+        int biome = ExtensionIslandRuntime.CurrentBiomeIndex;
+        if (!SyncEngine.ClientIsActiveForBiome(biome)) return;
+        if (!_verified) EnsureRegistered(false);
+        if (!MountAssetsScope(null)) return;
+        Kingdom kingdom = Managers.Inst?.kingdom;
+        if (kingdom == null) return;
+
+        bool oneChecked = TryReconcileClientPlayerSteed(kingdom.playerOne, biome);
+        bool twoChecked = TryReconcileClientPlayerSteed(kingdom.playerTwo, biome);
+        if (oneChecked && twoChecked) SyncEngine.ClearClientReconcile();
+    }
+
+    // Only a missing postbox defers the next check. Failed replacements leave the player on the old steed.
+    private static bool TryReconcileClientPlayerSteed(Player player, int biome)
+    {
+        if (player == null || player._steed == null) return true;
+        NetworkPostbox postbox = NetworkPostbox.Instance;
+        if (postbox == null) return false;
+        Steed oldSteed = player._steed;
+        CRPCHeader oldHeader = postbox.GetHeaderFromDynamicObject(oldSteed.gameObject, tolerateFaults: true);
+        short headerNetId = oldHeader != null ? oldHeader.NetID : (short)-1;
+        if (!CrossWorldMountSync.TryResolveReconcileTypeId((int)oldSteed.steedType, headerNetId, biome,
+            MountAssetsScope(null), SyncEngine.ClientGrantedMask,
+            static t => NetworkPostbox.SteedTypeToCode((SteedType)t), out int targetTypeId)) return true;
+
+        SteedState state = FindVariantState(targetTypeId);
+        if (state == null || !state.Ready || state.Instance == null) return true;
+
+        bool matchesTarget = (int)oldSteed.steedType == targetTypeId && MatchesResolvedVariant(oldSteed, state);
+        if (!CrossWorldMountSync.ShouldReconcileClientVariant(MountAssetsScope(null),
+            SyncEngine.ClientHasGrantedVariant(biome, state.Definition.Id), matchesTarget)) return true;
+
+        return ReplaceClientSteedVariant(player, oldSteed, state.Instance, postbox, oldHeader);
+    }
+
+    private static bool MatchesResolvedVariant(Steed current, SteedState state)
+    {
+        GameObject currentGo = current.gameObject;
+        GameObject targetGo = state.Instance.gameObject;
+        if (!string.Equals(StripCloneSuffix(currentGo.name), StripCloneSuffix(targetGo.name), StringComparison.Ordinal))
+            return false;
+
+        Persistent currentPersistent = currentGo.GetComponent<Persistent>();
+        Persistent targetPersistent = targetGo.GetComponent<Persistent>();
+        string currentPath = currentPersistent != null ? currentPersistent.path : null;
+        string targetPath = targetPersistent != null ? targetPersistent.path : null;
+        return string.IsNullOrEmpty(currentPath) || string.IsNullOrEmpty(targetPath)
+            || string.Equals(currentPath, targetPath, StringComparison.Ordinal);
+    }
+
+    private static bool ReplaceClientSteedVariant(Player player, Steed oldSteed, Steed target,
+        NetworkPostbox postbox, CRPCHeader oldHeader)
+    {
+        short netId = oldHeader != null ? oldHeader.NetID : NetworkPostbox.SteedTypeToCode(target.steedType);
+        Vector3 worldPos = oldSteed.transform.position;
+        Hermit savedPassenger = player.passenger;
+
+        Steed replacement = UnityEngine.Object.Instantiate(target);
+        if (replacement == null) return true;
+        replacement.transform.position = worldPos;
+
+        if (oldHeader != null) postbox.DeregisterObject(oldHeader);
+        if (netId != -1)
+        {
+            CRPCHeader newHeader = postbox.RegisterObject(replacement.gameObject, netId, CRPCType.Dynamic);
+            if (newHeader == null)
+            {
+                UnityEngine.Object.Destroy(replacement.gameObject);
+                if (oldHeader != null)
+                {
+                    postbox.DynamicObjects[netId] = oldHeader;
+#if MONO
+                    var lookup = HarmonyLib.AccessTools.Field(typeof(NetworkPostbox), "MasterDynCRPCHLookup")
+                        ?.GetValue(postbox) as System.Collections.IDictionary;
+                    if (lookup != null) lookup[oldSteed.gameObject] = oldHeader;
+#else
+                    postbox.MasterDynCRPCHLookup[oldSteed.gameObject] = oldHeader;
+#endif
+                }
+                return true;
+            }
+            if (replacement.TryGetComponent<CRPCStamp>(out var stamp)) stamp.Setup(newHeader, fakeDyn: true);
+        }
+
+        player.Ride(replacement, replace: true, applyToCampaign: false);
+        if (savedPassenger != null && player.passenger == null)
+            player.PickUpPassenger(savedPassenger, playSound: false);
+        return true;
+    }
+
+    private static bool SendPacket(byte kind, ReadOnlySpan<byte> payload)
+        => CoopRpcTransport.Enqueue(CrossWorldMountSync.PlayerOne, CoopRpcTransport.ChannelCrossWorldMounts, kind, payload);
+
+    private static void OnBindingInvalidated(int playerId, int generation)
+    {
+        SyncEngine.OnBindingInvalidated(playerId, generation);
+        if (IsOnlineHost()) _hostSyncDirty = true;
+    }
+
+    private static void OnSessionReset()
+    {
+        SyncEngine.Reset();
+        _wasOnline = false;
+        _hostSyncDirty = true;
+        _nextHostScanTime = 0f;
+        _lastHostGeneration = 0;
+        _hostActive = false;
+        _hostBiome = -1;
+        _hostMask = 0u;
+    }
+
+    private static bool IsOnlineHost() => NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth;
+#endif
+
+    private static bool IsOnlineClient() => NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth;
+
     /// <summary>生成前/初始化点：登记缺失定义并补池（幂等；就绪时直接返回）。</summary>
     internal static void EnsureAll()
     {
@@ -210,6 +404,9 @@ internal static class CrossWorldMountDependencies
     /// <summary>资产初始化后（含同实例重初始化）：强制重验所有 SteedType 映射。</summary>
     internal static void OnAssetsInitialized()
     {
+#if BIE || ANDROID
+        _hostSyncDirty = true;
+#endif
         _verified = false;
         _allSteedsReady = false;
         EnsureRegistered(true);
@@ -257,6 +454,9 @@ internal static class CrossWorldMountDependencies
     /// <summary>PoolManager.InitPools 之后：原生池缓存已重建，强制重验本功能登记的同步池。</summary>
     internal static void OnPoolsRebuilt()
     {
+#if BIE || ANDROID
+        _hostSyncDirty = true;
+#endif
         try
         {
             // Native pools can rebuild while this feature is disabled. Invalidate managed
@@ -605,9 +805,8 @@ internal static class CrossWorldMountDependencies
 
     /// <summary>
     /// <c>GetSteedByType</c> 后缀的结果适配（变体覆盖）。全部成立才替换：总开关 ON；
-    /// 请求类型属于变体覆盖集合且本定义资源已就绪；查询的是当前希腊/MtOlympus 资产实例；
-    /// 非挑战、非联机；当前战役已授予本定义（reign 标记 或 当前岛设施回执）。
-    /// 其余情况（未授予旧战役/其他 world/挑战/联机/未就绪）一律原样返回原生结果。
+    /// 请求类型属于变体覆盖集合且本定义资源已就绪；查询的是当前受支持世界的资产实例；
+    /// 授予由本地战役的标记或回执确认，在线客机以主机快照为准。
     /// </summary>
     internal static Steed ResolveQueryResult(BiomeSpecificAssets assets, int requestedType, Steed nativeResult)
     {
@@ -616,7 +815,7 @@ internal static class CrossWorldMountDependencies
             if (assets == null || !VariantTypes.Contains(requestedType)) return nativeResult;
             SteedState state = FindVariantState(requestedType);
             if (state == null || !state.Ready || state.Instance == null) return nativeResult;
-            if (!OfflineMountAssets(assets)) return nativeResult;
+            if (!MountAssetsScope(assets)) return nativeResult;
             if (!GrantedInCurrentCampaign(state)) return nativeResult;
 
             Steed resolved = state.Instance;
@@ -658,7 +857,7 @@ internal static class CrossWorldMountDependencies
             if (state == null || state.Definition == null || !state.Ready || state.Instance == null) return requested;
             if (SamePrefab(requested, state.Instance)) return requested;
             if (!SpawnBelongsToFacility(spawn, state.Definition.FacilityName)) return requested;
-            if (!OfflineMountAssets(null)) return requested;
+            if (!MountAssetsScope(null)) return requested;
             if (!GrantedInCurrentCampaign(state)) return requested;
             return state.Instance;
         }
@@ -749,6 +948,9 @@ internal static class CrossWorldMountDependencies
     /// <summary>写 native 标记后调用：receipt 兜底缓存与身份立即失效（marker 已可直接命中）。</summary>
     internal static void InvalidateGrantCache()
     {
+#if BIE || ANDROID
+        _hostSyncDirty = true;
+#endif
         _receiptGranted.Clear();
         _receiptNegativeTicks.Clear();
         _receiptCampaignPointer = 0UL;
@@ -796,22 +998,19 @@ internal static class CrossWorldMountDependencies
     }
 
     private static bool NameMatchesFacility(string name, string facilityName)
+        => !string.IsNullOrEmpty(name) && string.Equals(StripCloneSuffix(name), facilityName, StringComparison.Ordinal);
+
+    private static string StripCloneSuffix(string name)
     {
-        if (string.IsNullOrEmpty(name)) return false;
         const string cloneSuffix = "(Clone)";
-        if (name.EndsWith(cloneSuffix, StringComparison.Ordinal))
-            name = name.Substring(0, name.Length - cloneSuffix.Length);
-        return string.Equals(name, facilityName, StringComparison.Ordinal);
+        return name.EndsWith(cloneSuffix, StringComparison.Ordinal) ? name.Substring(0, name.Length - cloneSuffix.Length) : name;
     }
 
     /// <summary>
-    /// 希腊/MtOlympus 变体覆盖的严格 scope：总开关 ON；Greek 资产实例存在且（expected 非空时）
-    /// 就是查询的实例，并且与依赖层最近一次验证的 assets 一致（换代未重验不偷换）；
-    /// 非联机；Global 存在且非挑战；<c>Global.GetCurrentCampaign()</c> 非空并与
-    /// <c>CampaignSaveData.current</c> 同一实例——菜单/无选中时原生 current 会回退 GetCampaign(0)，
-    /// 此时必须保留 native。缺失/不一致/异常一律 fail-closed。
+    /// 变体覆盖仅限当前已验证的受支持资产实例。在线客机由同 biome 的主机快照授权，
+    /// 离线和主机验证当前存档归属及挑战状态。
     /// </summary>
-    private static bool OfflineMountAssets(BiomeSpecificAssets expected)
+    private static bool MountAssetsScope(BiomeSpecificAssets expected)
     {
         try
         {
@@ -823,14 +1022,16 @@ internal static class CrossWorldMountDependencies
             if (expected != null && PointerOf(current) != PointerOf(expected)) return false;
             // 依赖就绪是在该 assets 实例上验证的：换代未重验（旧资源状态）不偷换。
             if (!_verified || PointerOf(current) != _verifiedAssetsPointer) return false;
-            if (NetworkBigBoss.IsOnline) return false;
+            if (IsOnlineClient()) return SyncEngine.ClientIsActiveForBiome(holder.BiomeIndex);
             GlobalSaveData global = GlobalSaveData.loaded;
             if (global == null) return false;
             if (global.InChallenge) return false;
             CampaignSaveData currentCampaign = CampaignSaveData.current;
             if (currentCampaign == null) return false;
             if (holder.BiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex)
-                return ExtensionIslandRuntime.TryScope(out _);
+                return currentCampaign.BiomeIndex == holder.BiomeIndex
+                    && ExtensionIslandRuntime.TryResolveRawOwner(out _, out _, out CampaignSaveData rawOwner)
+                    && rawOwner != null && PointerOf(rawOwner) == PointerOf(currentCampaign);
             CampaignSaveData owner = global.GetCurrentCampaign();
             if (owner == null) return false;
             return PointerOf(owner) == PointerOf(currentCampaign);
@@ -852,6 +1053,8 @@ internal static class CrossWorldMountDependencies
         {
             CrossWorldMountDefinition definition = state.Definition;
             if (definition == null) return false;
+            if (IsOnlineClient())
+                return SyncEngine.ClientHasGrantedVariant(ExtensionIslandRuntime.CurrentBiomeIndex, definition.Id);
             CampaignSaveData campaign = CampaignSaveData.current;
             if (campaign == null) return false;
             int biomeIndex = campaign.BiomeIndex;
@@ -1382,7 +1585,7 @@ internal static class CrossWorldMountDependencies
             BiomeHolder holder = BiomeHolder.Inst;
             if (holder == null || !MountIslandSplitPolicy.IsSupportedExtensionBiome(holder.BiomeIndex)) return false;
             if (holder.BiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
-                && (NetworkBigBoss.IsOnline || GlobalSaveData.loaded?.InChallenge == true)) return false;
+                && !IsOnlineClient() && GlobalSaveData.loaded?.InChallenge == true) return false;
             assets = holder.curBiomeAssets;
             return assets != null;
         }

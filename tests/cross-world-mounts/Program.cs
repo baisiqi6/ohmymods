@@ -1,6 +1,8 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using KingdomEnhancedMod;
+using Sync = KingdomEnhancedMod.CrossWorldMountSync;
 
 namespace CrossWorldMountTests
 {
@@ -518,6 +520,331 @@ namespace CrossWorldMountTests
             Check.Equal(-1, bounded[1], "preview respects the output span");
         }
 
+        private static void CrossWorldMountSyncTests()
+        {
+            const int player = Sync.PlayerOne;
+            const int hostGeneration = 2, clientGeneration = 3;
+            const int greece = MountIslandSplitPolicy.GreeceBiomeIndex, egypt = MountIslandSplitPolicy.EgyptBiomeIndex;
+            const string kirin = "bamboo.kirin", wolf = "norselands.wolf", chimera = "greece.chimera";
+
+            string[] expectedVariants = { wolf, kirin, "classic.bear", "classic.griffin", "classic.stag", chimera };
+            int bit = 0;
+            uint allGranted = 0;
+            foreach (CrossWorldMountDefinition definition in CrossWorldMountCatalog.Definitions)
+            {
+                if (!definition.VariantOverride)
+                {
+                    Check.Equal(-1, Sync.GetVariantBitIndex(definition.Id), "non-variant has no bit");
+                    Check.False(Sync.IsVariantGranted(uint.MaxValue, definition.Id), "non-variant cannot be granted");
+                    continue;
+                }
+                Check.True(bit < expectedVariants.Length && bit < 32, "variant count fits the mask");
+                Check.Equal(expectedVariants[bit], definition.Id, "variant order follows the catalog");
+                Check.Equal(bit, Sync.GetVariantBitIndex(definition.Id), "unique sequential variant bit");
+                Sync.SetVariantGranted(ref allGranted, definition.Id);
+                Check.True(Sync.IsVariantGranted(allGranted, definition.Id), "variant bit round trip");
+                bit++;
+            }
+            Check.Equal(expectedVariants.Length, bit, "six variants");
+            Check.Equal(63u, allGranted, "six bits set");
+            uint mask = 0;
+            Sync.SetVariantGranted(ref mask, "unknown");
+            Sync.SetVariantGranted(ref mask, "norselands.kelpie");
+            Check.Equal(0u, mask, "invalid IDs cannot change the mask");
+            foreach (string id in new[] { "unknown", null })
+            {
+                Check.Equal(-1, Sync.GetVariantBitIndex(id), "unknown ID has no bit");
+                Check.False(Sync.IsVariantGranted(uint.MaxValue, id), "unknown ID cannot be granted");
+            }
+            Check.True(Sync.ShouldReconcileClientVariant(true, true, false), "active grant corrects a mismatched variant");
+            Check.False(Sync.ShouldReconcileClientVariant(true, true, true), "matching variant is kept");
+            Check.False(Sync.ShouldReconcileClientVariant(true, false, false), "ungranted variant is kept");
+            Check.False(Sync.ShouldReconcileClientVariant(false, true, false), "inactive scope keeps the current steed");
+
+            static short TypeToCode(int typeId) => typeId switch
+            {
+                6 => 914,
+                8 => 923,
+                13 => 940,
+                17 => 961,
+                _ => -1,
+            };
+            foreach (var (typeId, definitionId) in new[] { (6, kirin), (13, wolf), (17, wolf) })
+            {
+                uint grant = 0;
+                Sync.SetVariantGranted(ref grant, definitionId);
+                Check.True(Sync.TryResolveReconcileTypeId(8, TypeToCode(typeId), egypt, true, grant,
+                    TypeToCode, out int egyptTarget), "Egypt recovers fallback type " + typeId);
+                Check.Equal(typeId, egyptTarget, "Egypt recovers the exact type or alias");
+                Check.True(Sync.TryResolveReconcileTypeId(typeId, -1, greece, true, grant,
+                    null, out int greeceTarget), "Greece matches current type " + typeId);
+                Check.Equal(typeId, greeceTarget, "Greece keeps the exact type or alias");
+            }
+            Check.False(Sync.TryResolveReconcileTypeId(8, TypeToCode(8), egypt, true, allGranted,
+                TypeToCode, out int defaultTarget), "Egypt keeps the genuine default horse");
+            Check.Equal(-1, defaultTarget, "no target for the genuine default horse");
+            Check.False(Sync.TryResolveReconcileTypeId(8, 914, egypt, true, 0u, TypeToCode, out _),
+                "Egypt cannot recover an ungranted variant");
+            Check.False(Sync.TryResolveReconcileTypeId(8, 914, egypt, false, allGranted, TypeToCode, out _),
+                "Egypt cannot recover a variant outside the active scope");
+            Check.False(Sync.TryResolveReconcileTypeId(8, -1, egypt, true, allGranted, TypeToCode, out _),
+                "Egypt cannot recover a fallback without a header ID");
+
+            var packets = new Queue<(byte Kind, byte[] Payload)>();
+            bool acceptSend = true;
+            bool Record(byte kind, ReadOnlySpan<byte> payload)
+            {
+                packets.Enqueue((kind, payload.ToArray()));
+                return acceptSend;
+            }
+            byte[] Take(byte kind, int length)
+            {
+                Check.Equal(1, packets.Count, "exactly one packet emitted");
+                var packet = packets.Dequeue();
+                Check.Equal(kind, packet.Kind, "packet kind");
+                Check.Equal(length, packet.Payload.Length, "wire length");
+                Check.Equal(Sync.ProtocolVersion, packet.Payload[0], "wire version");
+                return packet.Payload;
+            }
+            void Quiet(string context) => Check.Equal(0, packets.Count, context);
+            static uint Nonce(byte[] packet) => BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(1));
+            static uint Revision(byte[] packet) => BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(5));
+            static byte[] Changed(byte[] packet, int offset, byte value)
+            {
+                byte[] copy = (byte[])packet.Clone();
+                copy[offset] = value;
+                return copy;
+            }
+
+            foreach (int biome in new[] { greece, egypt })
+            {
+                string granted = biome == greece ? kirin : chimera;
+                int otherBiome = biome == greece ? egypt : greece;
+                uint grantedMask = 0;
+                Sync.SetVariantGranted(ref grantedMask, granted);
+                var host = new Sync.Engine();
+                var client = new Sync.Engine();
+
+                host.HostTick(0f, true, hostGeneration, true, biome, grantedMask, Record);
+                Quiet("host waits for a request on its new binding");
+                client.ClientTick(0f, true, clientGeneration, Record);
+                byte[] request = Take(Sync.KindRequest, 5);
+                Check.False(client.ClientIsActiveForBiome(biome), "client starts without a snapshot");
+                Check.Equal(0u, client.ClientGrantedMask, "client exposes no grants before the snapshot");
+                Check.False(client.ClientHasGrantedVariant(biome, granted), "early lookup falls back to the native prefab");
+                Check.False(client.ClientNeedsReconcile, "fallback does not schedule reconciliation before authorization");
+
+                host.Receive(0, hostGeneration, Sync.KindRequest, request);
+                host.Receive(player, hostGeneration + 1, Sync.KindRequest, request);
+                host.Receive(player, hostGeneration, Sync.KindRequest, Changed(request, 0, 2));
+                host.Receive(player, hostGeneration, Sync.KindRequest, Changed(request, 1, 0));
+                host.Receive(player, hostGeneration, Sync.KindRequest, request.AsSpan(0, 4));
+                host.Receive(player, hostGeneration, Sync.KindRequest, new byte[] { 1, 1, 0, 0, 0, 0 });
+                host.HostTick(0.1f, true, hostGeneration, true, biome, grantedMask, Record);
+                Quiet("host rejects invalid requests");
+
+                client.Receive(player, clientGeneration, Sync.KindRequest, Changed(request, 1, 9));
+                host.Receive(player, hostGeneration, Sync.KindRequest, request);
+                Quiet("Receive does not answer a request");
+                host.HostTick(0.25f, true, hostGeneration, true, biome, grantedMask, Record);
+                byte[] snapshot = Take(Sync.KindSnapshot, 15);
+                Check.Equal(Nonce(request), Nonce(snapshot), "snapshot echoes the request nonce");
+                Check.Equal(1u, Revision(snapshot), "initial host revision");
+                Check.Equal((byte)biome, snapshot[9], "snapshot biome");
+                Check.Equal(Sync.FlagActive, snapshot[10], "snapshot active flag");
+                Check.Equal(grantedMask, BinaryPrimitives.ReadUInt32LittleEndian(snapshot.AsSpan(11)), "snapshot grant mask");
+
+                client.Receive(0, clientGeneration, Sync.KindSnapshot, snapshot);
+                client.Receive(player, hostGeneration, Sync.KindSnapshot, snapshot);
+                client.Receive(player, clientGeneration, 255, snapshot);
+                client.Receive(player, clientGeneration, Sync.KindSnapshot, snapshot.AsSpan(0, 14));
+                foreach (var bad in new (int Offset, byte Value)[] { (0, 2), (1, 0), (1, 9), (5, 0), (9, 255), (10, 3) })
+                    client.Receive(player, clientGeneration, Sync.KindSnapshot, Changed(snapshot, bad.Offset, bad.Value));
+                client.ClientTick(0.25f, true, clientGeneration, Record);
+                Quiet("invalid snapshots produce no ACK");
+                Check.False(client.ClientIsActiveForBiome(biome), "invalid snapshots do not authorize a biome");
+                Check.False(client.ClientNeedsReconcile, "invalid snapshots do not schedule reconciliation");
+
+                // Drop the first snapshot. The host retransmits at 2s even while unchanged.
+                client.ClientTick(2f, true, clientGeneration, Record);
+                Check.Equal(Nonce(request), Nonce(Take(Sync.KindRequest, 5)), "unanswered request retries with the same nonce");
+                host.HostTick(2.24f, true, hostGeneration, true, biome, grantedMask, Record);
+                Quiet("snapshot retry waits two seconds");
+                host.HostTick(2.25f, true, hostGeneration, true, biome, grantedMask, Record);
+                byte[] retry = Take(Sync.KindSnapshot, 15);
+                Check.True(snapshot.AsSpan().SequenceEqual(retry), "lost snapshot is retransmitted unchanged");
+                client.Receive(player, clientGeneration, Sync.KindSnapshot, retry);
+                Quiet("Receive does not send an ACK");
+                Check.True(client.ClientHasGrantedVariant(biome, granted), "valid snapshot grants current biome variant");
+                Check.Equal(grantedMask, client.ClientGrantedMask, "client exposes the active snapshot grants");
+                Check.True(client.ClientNeedsReconcile, "first active snapshot schedules correction after native fallback");
+                client.ClearClientReconcile();
+                Check.False(client.ClientNeedsReconcile, "completed correction clears the pending flag");
+                Check.False(client.ClientIsActiveForBiome(otherBiome), "biome mismatch fails closed");
+                Check.False(client.ClientHasGrantedVariant(otherBiome, granted), "grant is scoped to the snapshot biome");
+                Check.False(client.ClientHasGrantedVariant(biome, wolf), "missing bit remains denied");
+
+                client.ClientTick(2.25f, true, clientGeneration, Record);
+                byte[] ack = Take(Sync.KindAck, 9);
+                Check.Equal(Nonce(request), Nonce(ack), "ACK echoes nonce");
+                Check.Equal(Revision(retry), Revision(ack), "ACK echoes revision");
+
+                // The true ACK is lost. Ineligible ACKs must not suppress the next retry.
+                host.Receive(player, hostGeneration, Sync.KindSnapshot, Changed(snapshot, 5, 9));
+                host.Receive(player, hostGeneration, Sync.KindAck, Changed(ack, 1, 9));
+                host.Receive(player, hostGeneration, Sync.KindAck, Changed(ack, 5, 2));
+                host.Receive(player, hostGeneration, Sync.KindAck, ack.AsSpan(0, 8));
+                client.Receive(player, clientGeneration, Sync.KindAck, ack);
+                client.ClientTick(2.5f, true, clientGeneration, Record);
+                Quiet("wrong-role ACK leaves the client idle");
+                Check.False(client.ClientNeedsReconcile, "ACK does not schedule another correction");
+                client.ClientTick(4f, true, clientGeneration, Record);
+                Check.Equal(Nonce(request), Nonce(Take(Sync.KindRequest, 5)), "keepalive reuses the binding nonce");
+                host.HostTick(4.24f, true, hostGeneration, true, biome, grantedMask, Record);
+                Quiet("lost ACK does not bypass the retry interval");
+                host.HostTick(4.25f, true, hostGeneration, true, biome, grantedMask, Record);
+                retry = Take(Sync.KindSnapshot, 15);
+                Check.True(snapshot.AsSpan().SequenceEqual(retry), "lost ACK triggers the same snapshot");
+                client.Receive(player, clientGeneration, Sync.KindSnapshot, retry);
+                Check.False(client.ClientNeedsReconcile, "retransmitted snapshot does not schedule another correction");
+                client.Receive(player, clientGeneration, Sync.KindSnapshot, Changed(retry, 10, 0));
+                Check.True(client.ClientHasGrantedVariant(biome, granted), "duplicate revision does not replace contents");
+                Check.False(client.ClientNeedsReconcile, "duplicate revision does not schedule another correction");
+                client.ClientTick(4.25f, true, clientGeneration, Record);
+                ack = Take(Sync.KindAck, 9);
+                host.Receive(player, hostGeneration, Sync.KindAck, ack);
+                Quiet("Receive does not send after ACK");
+                host.HostTick(6.25f, true, hostGeneration, true, biome, grantedMask, Record);
+                Quiet("ACK stops retransmission");
+
+                uint updatedMask = 0;
+                Sync.SetVariantGranted(ref updatedMask, wolf);
+                host.HostTick(6.5f, true, hostGeneration, true, biome, updatedMask, Record);
+                byte[] update = Take(Sync.KindSnapshot, 15);
+                Check.Equal(2u, Revision(update), "grant mask change advances revision and pushes immediately");
+                client.Receive(player, clientGeneration, Sync.KindSnapshot, update);
+                Check.False(client.ClientHasGrantedVariant(biome, granted), "new snapshot replaces earlier mask");
+                Check.True(client.ClientHasGrantedVariant(biome, wolf), "newly granted bit is visible");
+                Check.True(client.ClientNeedsReconcile, "changed grant mask schedules another correction");
+                client.ClearClientReconcile();
+                client.ClientTick(6.5f, true, clientGeneration, Record);
+                host.Receive(player, hostGeneration, Sync.KindAck, Take(Sync.KindAck, 9));
+                client.Receive(player, clientGeneration, Sync.KindSnapshot, snapshot);
+                client.ClientTick(6.75f, true, clientGeneration, Record);
+                Quiet("older revision leaves no ACK pending");
+                Check.True(client.ClientHasGrantedVariant(biome, wolf), "older revision cannot roll back state");
+
+                host.HostTick(7f, true, hostGeneration, false, biome, allGranted, Record);
+                byte[] inactive = Take(Sync.KindSnapshot, 15);
+                Check.Equal(byte.MaxValue, inactive[9], "inactive snapshot uses the biome sentinel");
+                Check.Equal((byte)0, inactive[10], "inactive clears flags");
+                Check.Equal(0u, BinaryPrimitives.ReadUInt32LittleEndian(inactive.AsSpan(11)), "inactive clears wire mask");
+                client.Receive(player, clientGeneration, Sync.KindSnapshot, inactive);
+                Check.False(client.ClientIsActiveForBiome(biome), "inactive snapshot clears authorization");
+                Check.Equal(0u, client.ClientGrantedMask, "inactive snapshot exposes no grants");
+                Check.False(client.ClientHasGrantedVariant(biome, wolf), "inactive snapshot clears grant");
+                Check.False(client.ClientNeedsReconcile, "inactive snapshot does not schedule correction");
+                client.ClientTick(7f, true, clientGeneration, Record);
+                host.Receive(player, hostGeneration, Sync.KindAck, Take(Sync.KindAck, 9));
+                host.HostTick(7.25f, true, hostGeneration, true, 255, allGranted, Record);
+                Quiet("invalid host biome stays inactive");
+            }
+
+            var reconnectingHost = new Sync.Engine();
+            var reconnectingClient = new Sync.Engine(uint.MaxValue);
+            acceptSend = false;
+            reconnectingClient.ClientTick(10f, true, clientGeneration, Record);
+            byte[] originalRequest = Take(Sync.KindRequest, 5);
+            Check.Equal(uint.MaxValue, Nonce(originalRequest), "nonce starts at the supplied seed");
+            reconnectingClient.ClientTick(10.49f, true, clientGeneration, Record);
+            Quiet("failed request waits half a second");
+            acceptSend = true;
+            reconnectingClient.ClientTick(10.5f, true, clientGeneration, Record);
+            Check.True(originalRequest.AsSpan().SequenceEqual(Take(Sync.KindRequest, 5)), "failed request retries after backoff");
+            reconnectingClient.ClientTick(12.49f, true, clientGeneration, Record);
+            Quiet("lost request waits two seconds");
+            reconnectingClient.ClientTick(12.5f, true, clientGeneration, Record);
+            byte[] recoveredRequest = Take(Sync.KindRequest, 5);
+            reconnectingHost.HostTick(12.5f, true, hostGeneration, true, egypt, allGranted, Record);
+            reconnectingHost.Receive(player, hostGeneration, Sync.KindRequest, recoveredRequest);
+
+            acceptSend = false;
+            reconnectingHost.HostTick(12.5f, true, hostGeneration, true, egypt, allGranted, Record);
+            byte[] originalSnapshot = Take(Sync.KindSnapshot, 15);
+            reconnectingHost.HostTick(12.99f, true, hostGeneration, true, egypt, allGranted, Record);
+            Quiet("failed snapshot waits half a second");
+            acceptSend = true;
+            reconnectingHost.HostTick(13f, true, hostGeneration, true, egypt, allGranted, Record);
+            Check.True(originalSnapshot.AsSpan().SequenceEqual(Take(Sync.KindSnapshot, 15)), "failed snapshot retries after backoff");
+            reconnectingHost.HostTick(0f, true, hostGeneration, true, egypt, allGranted, Record);
+            reconnectingClient.Receive(player, clientGeneration, Sync.KindSnapshot, Take(Sync.KindSnapshot, 15));
+            Check.True(reconnectingClient.ClientIsActiveForBiome(egypt), "host retries after clock rewind");
+
+            acceptSend = false;
+            reconnectingClient.ClientTick(13f, true, clientGeneration, Record);
+            byte[] failedAck = Take(Sync.KindAck, 9);
+            acceptSend = true;
+            reconnectingClient.ClientTick(13.1f, true, clientGeneration, Record);
+            Check.True(failedAck.AsSpan().SequenceEqual(Take(Sync.KindAck, 9)), "failed ACK remains pending until sent");
+            reconnectingClient.OnBindingInvalidated(0, clientGeneration);
+            reconnectingClient.OnBindingInvalidated(player, hostGeneration);
+            Check.True(reconnectingClient.ClientIsActiveForBiome(egypt), "unrelated invalidation keeps snapshot");
+            reconnectingClient.OnBindingInvalidated(player, clientGeneration);
+            Check.False(reconnectingClient.ClientIsActiveForBiome(egypt), "binding invalidation clears snapshot");
+            Check.False(reconnectingClient.ClientNeedsReconcile, "binding invalidation clears pending correction");
+            reconnectingHost.Reset();
+            reconnectingHost.HostTick(0f, true, hostGeneration, true, egypt, allGranted, Record);
+            Quiet("reset host waits for the new request");
+            reconnectingClient.ClientTick(5f, true, clientGeneration, Record);
+            byte[] newRequest = Take(Sync.KindRequest, 5);
+            Check.Equal(1u, Nonce(newRequest), "nonce wrap skips zero");
+            reconnectingClient.Receive(player, clientGeneration, Sync.KindSnapshot, originalSnapshot);
+            Check.False(reconnectingClient.ClientIsActiveForBiome(egypt), "stale snapshot with the old nonce is rejected");
+            reconnectingClient.ClientTick(0f, true, clientGeneration, Record);
+            Check.True(newRequest.AsSpan().SequenceEqual(Take(Sync.KindRequest, 5)), "client retries after clock rewind");
+            reconnectingHost.Receive(player, hostGeneration, Sync.KindRequest, newRequest);
+            reconnectingHost.HostTick(0f, true, hostGeneration, true, egypt, allGranted, Record);
+            byte[] newSnapshot = Take(Sync.KindSnapshot, 15);
+            Check.True(Revision(newSnapshot) > Revision(originalSnapshot), "new host binding advances revision");
+            reconnectingClient.Receive(player, clientGeneration, Sync.KindSnapshot, newSnapshot);
+            Check.True(reconnectingClient.ClientIsActiveForBiome(egypt), "reconnect restores current snapshot");
+            reconnectingClient.ClearClientReconcile();
+            reconnectingClient.ClientTick(0f, true, clientGeneration, Record);
+            reconnectingHost.Receive(player, hostGeneration, Sync.KindAck, Take(Sync.KindAck, 9));
+
+            // Rebuild only the host binding after the client has established its keepalive cadence.
+            reconnectingClient.ClientTick(2f, true, clientGeneration, Record);
+            Check.Equal(Nonce(newRequest), Nonce(Take(Sync.KindRequest, 5)), "first keepalive uses the current nonce");
+            uint rebuiltMask = 0;
+            Sync.SetVariantGranted(ref rebuiltMask, chimera);
+            reconnectingHost.HostTick(3f, true, hostGeneration + 1, true, egypt, rebuiltMask, Record);
+            Quiet("rebuilt host waits for a request while the client keeps its snapshot");
+            reconnectingClient.ClientTick(6.99f, true, clientGeneration, Record);
+            Quiet("another keepalive waits five seconds");
+            Check.True(reconnectingClient.ClientHasGrantedVariant(egypt, wolf), "client retains its old grant during host rebuild");
+            reconnectingClient.ClientTick(7f, true, clientGeneration, Record);
+            byte[] keepalive = Take(Sync.KindRequest, 5);
+            Check.Equal(Nonce(newRequest), Nonce(keepalive), "host-only rebuild does not rotate the client nonce");
+            reconnectingHost.Receive(player, hostGeneration + 1, Sync.KindRequest, keepalive);
+            reconnectingHost.HostTick(7f, true, hostGeneration + 1, true, egypt, rebuiltMask, Record);
+            byte[] rebuiltSnapshot = Take(Sync.KindSnapshot, 15);
+            Check.True(Revision(rebuiltSnapshot) > Revision(newSnapshot), "rebuilt host sends a higher revision");
+            reconnectingClient.Receive(player, clientGeneration, Sync.KindSnapshot, rebuiltSnapshot);
+            Check.True(reconnectingClient.ClientHasGrantedVariant(egypt, chimera), "keepalive restores host authorization");
+            Check.False(reconnectingClient.ClientHasGrantedVariant(egypt, wolf), "rebuilt host snapshot replaces the stale mask");
+            Check.True(reconnectingClient.ClientNeedsReconcile, "new mask from the rebuilt host schedules correction");
+
+            reconnectingClient.HostTick(8f, true, clientGeneration, true, greece, allGranted, Record);
+            reconnectingClient.Receive(player, clientGeneration, Sync.KindSnapshot, rebuiltSnapshot);
+            Check.False(reconnectingClient.ClientIsActiveForBiome(egypt), "role switch clears prior client state");
+            Quiet("former client does not reuse its nonce as host");
+            reconnectingClient.ClientTick(8f, true, clientGeneration + 1, Record);
+            Check.Equal(2u, Nonce(Take(Sync.KindRequest, 5)), "role switch allocates a fresh client nonce");
+            reconnectingClient.ClientTick(8f, false, clientGeneration + 1, Record);
+            reconnectingClient.ClientTick(8f, true, clientGeneration + 1, Record);
+            Check.Equal(3u, Nonce(Take(Sync.KindRequest, 5)), "offline transition clears binding and preserves nonce progression");
+        }
+
         private static int Main()
         {
             try
@@ -526,6 +853,7 @@ namespace CrossWorldMountTests
                 PolicyAndDefinitions();
                 EgyptDefinitions();
                 EgyptWave2Definitions();
+                CrossWorldMountSyncTests();
                 UnvisitedPreview();
                 MapPlanAndLayout();
                 Console.WriteLine("PASS cross-world-mounts checks=" + Check.Count);
