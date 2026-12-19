@@ -1,0 +1,50 @@
+Kingdom Enhanced Mod 11.12.0 — Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 / 2.4.5 全端正式版
+
+本批基于 v11.11.0（032cf673）之后合入的全部 29 笔主线合并（含 41 笔提交，至 9ec78e5d），同步发布 Windows 2.5.1–2.5.3 x64（IL2CPP）、Mac 2.4.7 Mono（Universal 2 / ARM64）、Android 2.5.3 纯 Mod（产物 A）与 Android 2.4.5 纯 Mod（产物 A）四份全端正式包，并随附《MOD V11.12.0 玩法图鉴》（HTML / PDF）。完全兼容旧存档，无重开档要求。桌面按世界独立配置档由 81 项扩至 86 项，Android 端总计 101 项设备配置（含按世界配置与全局开关）。按 VERSIONING.md 整批最高变更类型递增一次 MINOR 并使 PATCH 归零：v11.11.0 → v11.12.0。
+全部四份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含任何游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。Mac 2.4.0 IL2CPP 仍使用 v11.0.0，Windows 2.4.3 仍使用 v11.1.0，Windows 2.4.0 保留历史 v10.8.35。
+
+一、五大核心新玩法与跨端升级
+1. 跨世界神器神龛 & 5 槽多神器悬浮队列轮盘（#691 / #697 / #700 / #702）：
+   - 桌面 F5「神器」页与 Android「玩家」页新增「跨世界神器」开关（默认开启）：北欧、希腊、埃及城镇可互通交换外来神器，同步打通对象池与埃及映射；
+   - 三世界专属 5 槽扩展雕像按 12 / 24 / 36 / 48 / 60 金币阶梯解锁槽位（侧台 1 金币循环切换激活槽数；⚠️ 注意：满槽后继续切回 0 槽会直接移除当前全部悬浮神器且重新激活槽位不会自动恢复），最多支持 1 手持 + 5 悬浮队列，跨岛保留并持久化保存；
+   - 实装原版 12 神器全彩奖赏图元、可见区域居中与统一缩放、呼吸光晕、48 槽星尘拖尾、海拉之首 6 帧原生魂火与后台独立冷却；桌面端按 Q（本地分屏 P2 按 P，联机客机 Q/P 均可）轮换，Android 端提供 0 px 精确居中触控「轮换」按钮。
+2. 特色怪物挑战玩法（#707 · PR #709 / #711 / #715）：
+   - 桌面 F5「战斗」页（扩至 7 项）与 Android「世界」页双端上线默认关闭的「怪物血量两倍」：即时生效，对敌方怪物伤害折半并带奇偶余数累加，等效两倍耐久，且完整保留普通小怪面具与巨人阶位；
+   - 双端上线默认关闭的「普通贪婪狂化膨胀」：普通敌方贪婪首次破面具或受到致命伤时，按配置概率原地经 1.8 秒（18 帧）实血变身为巨人（最多 3 只并发变身，支持联机同步）；配套「狂化起始日」（1–50 天，默认 10 天，之后 40 天线性增长）与「狂化概率上限」（1–20%，默认 5%，血月 ×1.5 封顶 25%）。
+3. 双端同版 Mod 联机与分屏核心能力（#706 阶段一+二 · PR #708 / #710 / #712 / #713 / #716）：
+   - 新增共享联机总线（CoopRpcTransport）、主机配置纯内存自动同步（CoopConfigSync，不改写客机本地磁盘配置）与客机 F5 面板只读分层保护（本地视觉/HUD 开关仍可自由调节，玩法项清晰展示主机只读提示）；
+   - 解禁跨世界神器神龛与客机购买、5 槽多神器悬浮队列与扩展雕像、跨世界已有坐骑变体路由与贪婪狂化变身的同版 Mod 联机同步（需主客双方均安装 v11.12.0；明确边界：英雄弓箭手、火枪手、宝石盾卫及扩展坐骑岛联机同步留待后续版本）。
+4. Android 2.5.3 正式适配 + 顶部双行日历 HUD + 局域网 IP 直连实验开关（#635 / #699 / #703 / #714 · PR #717）：
+   - 正式支持 Android 2.5.3（versionCode=25978 / KTC_GAME_250 / android-253-ca4d，自动剔除 2.4.5 独占补丁）；
+   - Android 顶部日历 HUD 升级为与 PC 一致的双行浮层布局（天数/时刻/四季进度条/6 世界金库/储存钻石/外墙耐久），左侧常驻人数表紧贴左安全区，金冠悬浮球默认停靠左下方（fy=0.78）；
+   - Android「主页」新增默认关闭的「局域网 IP 直连联机（实验性）」开关（UDP 37200，限同版本 Android 局域网互连；已在 vivo PA2671 真机实测开房监听 0.0.0.0:37200，双机联机实玩仍属持续观察边界）。
+5. 诸葛亮观星台方案 C + 32 PPU 木牛流马重绘 & 大批体验与稳定性修复（#658 / #670 / #672 / #673 / #676 / #679 / #681 / #683 / #687 / #688 / #692 / #693 / #704）：
+   - 诸葛亮观星阁升级方案 C 像素美术、放宽紧凑城镇落位净空并严禁刷出城墙领地外，外墙升级脚手架不再触发自定义商店闪拆重建；木牛与流马按原生 32 PPU 重绘，全面对齐观星阁/木牛/流马/桑基鱼塘地块与工具掉落的 Z / sortingOrder 平面；
+   - 根治希腊赫尔墨斯灵魂从扩容钱袋穿袋掉失与兜底预制体自毁，桌面「神器」页与 Android「玩家」页新增一键「补齐赫尔墨斯灵魂」按钮（仅希腊战役交付前可用）；
+   - Android「经济」页补齐狂战士/骑士隐士塔自动补货两行开关（双端完整对齐 13 类 / 17 通道）；自动补货弓店分类排除神器/君主切换点、新建商店即时刷新登记表、单侧安全覆写期间暂停安全侧狂战士/忍者补货；
+   - 修复 Android 2.4.5 希腊 4 神明大岛及奥林匹斯山永不点亮死锁（老存档覆盖自愈）；放大收紧埃及 3 坐骑岛大地图布局并新增未登岛详情页未解锁剪影预览；修复移植盾墙门禁与埃及图腾 Z 对齐，补充重盾卫有界诊断。
+
+二、全端安装与升级说明（操作前务必先备份存档与 Mod 配置）
+
+【A. Windows 2.5.1 – 2.5.3 x64（KingdomEnhancedMod_v11.12.0_Windows251-253_x64.zip）】
+1. 完全退出游戏，备份存档（默认 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\ 或独立副本 UserSaves\）及 BepInEx\config\。
+2. 已在 2.5.1–2.5.3 使用 v11.2.0–v11.11.0 者直接解压覆盖游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，既有配置自动平滑扩展至 86 项；若游戏刚通过 Steam 升至 2.5.3，请先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 再覆盖；从 2.4.x 升级者先清空旧加载器与旧 BepInEx.cfg。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.12.0 build=11.12.0（启用物理多线程时输出 [Physics2D] applied P1_FULL）。
+
+【B. Mac 2.4.7 Mono（KingdomEnhancedMod_v11.12.0_Mac247_Mono.zip）】
+1. 仅适用于 Mac 2.4.7 Mono（libmonobdwgc-2.0.dylib 存在且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录后迁回个人配置（勿覆盖新版 BepInEx.cfg；若覆盖旧 v11.8.0 目录务必删遗留 5 个冲突 BCL shim DLL）。
+2. 浏览器下载后如遇 Gatekeeper 拦截，确认官方来源后仅对 3 个入口文件非递归解除隔离（绝不触及 .app）：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.12.0.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.12.0 build=11.12.0 loading...。
+
+【C. Android 2.5.3 / 2.4.5 纯 Mod 包（产物 A，请严格按游戏版本号二选一）】
+- Android 2.5.3（versionCode=25978）：下载 KingdomEnhancedMod_v11.12.0_Android253_PureMod.zip；
+- Android 2.4.5（versionCode=25903）：下载 KingdomEnhancedMod_v11.12.0_Android245_PureMod.zip；
+- 两包均仅包含对应版本的纯 Mod 模块 OhMyMods.AndroidProbe.dll 与校验说明（不含游戏 APK 或 LemonLoader 运行库；2.5.3 与 2.4.5 DLL 不可混用）。完全退出游戏后，将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+  即可完成无损更新（保留全部本地存档、MelonPreferences.cfg、world-profiles.v1.json 与 role-scales.v1.json）。
+
+三、验证与持续观察边界
+- 本批完成全 8 路 Release 构建（mac247-mono / mac240 / win243 / win248 / win251 / android-2.4.0 / android-2.4.5 / android-2.5.3 全 0W/0E）、全量核心回归（含 MonoCompatTests 17/17、Android AdapterTests 2.5.3 / 2.4.5 / 2.4.0 --strict 与双向跨版本负向门禁、CrossWorldArtefactsTests、ArtefactOrbitTests、EnemyHealthTests、GreedGrowBossTests、CoopConfigSyncTests、CoopPanelParityTests、android-embedded-startup 等全部套件）及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 合入 release/v9.5.13 后，基于最终合入 SHA 干净重建全部四份公开纯 Mod ZIP 与本机私有 android-253-beta.4 / android-245-beta.14 APK，逐包核验 DLL 元数据精确匹配 11.12.0+<最终合入SHA>、Mac 严格 4 DLL / 0 冲突 shim、程序化零游戏文件泄漏扫描 0 命中，并完成 Mac 独立临时目录洁净解包 --check-only 与 ARM64 沙盒实机冷启冒烟（diff -qr 无损还原沙盒）。
+- 持续观察与既定边界：Steam 双人联机跨岛长局实玩、Android 双机局域网 UDP 37200 实战互联、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 interop；英雄弓箭手、火枪手、宝石盾卫与扩展坐骑岛的双端联机同步留待后续版本实现。

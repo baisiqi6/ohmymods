@@ -182,6 +182,24 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、双端程序集 `AssemblyFileVersion`（`11.11.0.0`）与 `AssemblyInformationalVersion`（`11.11.0+<最终合入SHA>`）、日志 `build=11.11.0`、Git 标签 `v11.11.0`、双包文件名、`RELEASE_MANIFEST_v11.11.0*.json`、`release/MOD_V11.11.0版本更新说明.txt` 与 `release/MOD_V11.11.0功能与玩法说明.md` 统一使用 `11.11.0`。
 - 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、双包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原及 Windows 镜像同步情况以 Issue #668 发布关口实测回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验两份公开 ZIP 内 `KingdomEnhancedMod.dll`（及 Mac `OhMyMods.PublicizerPatcher.dll`）的 `AssemblyInformationalVersionAttribute` 精确等于 `11.11.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。Steam 联机双人模式、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop` 及观星阁/真市民转职/鱼塘木牛前置在全世界多岛跨季长局中的实玩表现均如实列为持续观察边界。
 
+## Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 / 2.4.5 全端 11.12.0 批次（2026-12-19）
+
+- 基于 `v11.11.0`（`032cf673`）至 `origin/release/v9.5.13 @ 9ec78e5d` 已合入的全部 29 笔主线合并（含 41 笔提交），同步发布 **Windows 2.5.1–2.5.3 x64（IL2CPP）**、**Mac 2.4.7 Mono（Universal 2 / ARM64）**、**Android 2.5.3 纯 Mod（产物 A）** 与 **Android 2.4.5 纯 Mod（产物 A）** 全端正式版（本机私有内测同步基于同一最终合入 SHA 打包 `android-253-beta.4` 与 `android-245-beta.14`，严格仅本机归档不公开上传），并随附《MOD V11.12.0 玩法图鉴》（HTML / PDF）。本批包含跨世界神器与 5 槽悬浮队列、特色怪物挑战、同版 Mod 联机核心能力、Android 2.5.3 完整适配与局域网直连实验开关以及大批美术/体验修复（桌面按世界独立配置档由 `81` 项扩至 `86` 项，Android 面板与本地总计 `101` 项设备配置，80 项缩放滑块不变，完全兼容旧存档，无重开档或坏档风险）：
+  1. **跨世界神器神龛 & 5 槽多神器悬浮队列轮盘（`#691 / #697 / #700 / #702`）**：北欧/希腊/埃及神器互通（F5「神器」/ Android「玩家」新增「跨世界神器」开关，默认开启），三世界专属 5 槽扩展雕像按 `12/24/36/48/60` 金币阶梯解锁（侧台 `1` 金币循环切换激活槽数，注意从上限切回 `0` 会清空当前全部悬浮神器且不可自动恢复），最多支持 `1` 手持 + `5` 悬浮，原版 12 神器全彩奖赏图元、呼吸光晕、48 槽星尘拖尾、海拉 6 帧魂火与独立后台冷却，跨岛持久化保存，桌面 `Q`/`P` 与安卓 0 px 居中触控「轮换」切换；
+  2. **特色怪物挑战玩法（`#707`，PR `#709 / #711 / #715`）**：桌面 F5「战斗」与 Android「世界」双端上线默认关闭的「怪物血量两倍」（伤害折半带奇偶余数累加，保普通小怪面具与巨人阶位，即时生效）与「普通贪婪狂化膨胀」（首次破面具或受到致命伤时有概率经 1.8 秒 18 帧实血变身为巨人，起始日 `1–50` 天默认 `10` 天并在后续 40 天线性增长，常规上限 `1–20%` 默认 `5%`，血月 ×1.5 封顶 `25%`，最多 3 只并发变身，支持联机同步）；
+  3. **双端同版 Mod 联机与分屏核心（`#706` 阶段一+二，PR `#708 / #710 / #712 / #713 / #716`）**：建立共享 `CoopRpcTransport` 联机总线、主机配置纯内存自动同步 `CoopConfigSync`（不改写客机磁盘配置）、客机 F5 面板只读分层保护，并解禁跨世界神器神龛、多神器悬浮队列、跨世界已有坐骑及贪婪狂化变身的同版 Mod 双端联机同步（需主客均安装 `v11.12.0`；英雄弓/火枪/重盾与扩展坐骑岛联机留待后续版本）；
+  4. **Android 2.5.3 正式适配 + 顶部双行日历 HUD + 局域网 IP 直连实验开关（`#635 / #699 / #703 / #714`，PR `#717`）**：完整支持 Android `2.5.3`（`versionCode=25978` / `KTC_GAME_250` / `android-253-ca4d`），同步升级顶部 PC 同款双行日历/金库/钻石/外墙 HUD、左侧贴边常驻人数表与左下金冠球停靠，并在 Android「主页」新增默认关闭的「局域网 IP 直连联机（实验性，UDP 37200，限同版本 Android 互连）」开关；
+  5. **诸葛亮观星台方案 C + 32 PPU 木牛流马重绘 & 大批体验与渲染修复（`#658 / #670 / #672 / #673 / #676 / #679 / #681 / #683 / #687 / #688 / #692 / #693 / #704`）**：观星台升级方案 C 并严控城墙领地内放置、外墙脚手架不再触发商店闪拆、木牛与流马按原生 `32 PPU` 重绘并修复观星台/木牛/流马/桑基鱼塘 Z 与 `sortingOrder` 平面；补齐希腊赫尔墨斯灵魂防丢与一键「补齐赫尔墨斯灵魂」按钮；Android 经济页补齐狂战士/骑士隐士塔自动补货至 13 类 / 17 通道；修复 Android 2.4.5 希腊 4 神明大岛解锁死锁、埃及 3 坐骑岛放大收紧布局与未登岛剪影预览、移植盾墙门禁、自动补货商店过滤/新建刷新/安全侧暂停近战等。
+  整批包含多项大型向后兼容新系统与跨端适配，且无旧存档或配置不兼容破坏，按整批最高变更类型递增一次 MINOR 并使 PATCH 归零：`11.11.0` → **`11.12.0`**。
+- 本批在单一 GitHub Public Release `v11.12.0` 提供四份 **100% 独立纯 Mod 正式包**与《MOD V11.12.0 玩法图鉴》（HTML / PDF）（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥）：
+  1. **Windows 2.5.1–2.5.3 x64（IL2CPP）**：`KingdomEnhancedMod_v11.12.0_Windows251-253_x64.zip`；
+  2. **Mac 2.4.7 Mono（Universal 2 / ARM64）**：`KingdomEnhancedMod_v11.12.0_Mac247_Mono.zip`（严格 4 插件 DLL / 0 冲突 BCL shim）；
+  3. **Android 2.5.3 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.12.0_Android253_PureMod.zip`（仅含最终同源 SHA 编译的 2.5.3 `OhMyMods.AndroidProbe.dll` + SHA-256 + 中文说明）；
+  4. **Android 2.4.5 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.12.0_Android245_PureMod.zip`（仅含最终同源 SHA 编译的 2.4.5 `OhMyMods.AndroidProbe.dll` + SHA-256 + 中文说明）。
+  一体化私测 APK `android-253-beta.4` 与 `android-245-beta.14` 严格仅保留本机 `.local/releases/`，不入仓亦不公开上传。Mac 2.4.0 IL2CPP 仍为 `v11.0.0`，Windows 2.4.3 仍为 `v11.1.0`，Windows 2.4.0 保留历史 `v10.8.35`。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、四端程序集 `AssemblyFileVersion`（`11.12.0.0`）与 `AssemblyInformationalVersion`（`11.12.0+<最终合入SHA>`）、Git 标签 `v11.12.0`、四份发布包名、`RELEASE_MANIFEST_v11.12.0*.json`、`release/MOD_V11.12.0版本更新说明.txt` 与 `release/MOD_V11.12.0功能与玩法说明.md` 统一使用 `11.12.0`。
+- 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、四包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.4` / `android-245-beta.14` 封包回执及 Windows 镜像同步情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部四份公开 ZIP 内 DLL 元数据精确等于 `11.12.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。Steam 双人联机长局实玩、Android 双机局域网直连实测、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop` 及后续待解禁的英雄弓/火枪/重盾/扩展岛联机均如实列为持续观察与既定边界。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。
