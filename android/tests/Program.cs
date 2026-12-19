@@ -199,6 +199,8 @@ internal static class Program
         MobileDiagnosticsChecks.Run();
         if (seedWallEngineer) MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "WallEngineerEnabled", true);
         ConfigChecks(seededSpeed, seededEnemyCount, seededEnemyTimeline, oldCfg, seedFastBuild, seededCooldown, seedBoat, seededMap, seededStaffCooldown, seedForest, seedRoleScale);
+        LanDirectConnectPreferenceChecks(oldCfg);
+        LanDirectConnectPolicyChecks();
         PlayerSpeedPolicyChecks();
         PetProtectionPreferenceChecks();
         CombatParameterPreferenceChecks();
@@ -235,6 +237,7 @@ internal static class Program
             return Checks.Failed == 0 ? 0 : 1;
         }
         ProfessionPreferenceChecks.RunColdStartSeedCases();
+        if (!oldCfg) CheckLanDirectConnectOldConfig();
         if (!EconomyMenuChecks.TargetsSeeded) EconomyMenuChecks.RunColdStartSeedCase();
         ProbeChecks.Run();
         MenuChecks.Run();
@@ -246,6 +249,107 @@ internal static class Program
             ArtifactChecks.Run(Path.GetFullPath(artifactArgs[0]), artifactVersion);
         Console.WriteLine("adapter tests: " + Checks.Passed + " passed / " + Checks.Failed + " failed");
         return Checks.Failed == 0 ? 0 : 1;
+    }
+
+    private static void LanDirectConnectPreferenceChecks(bool oldCfg)
+    {
+        var preference = Config.LanDirectConnectEnabled;
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/LanDirectConnectEnabled default=False")
+            && !preference.Value, oldCfg ? "legacy config defaults LAN direct connect OFF" : "LAN direct connect defaults OFF");
+        int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
+        int callbacks = 0;
+        Config.SetLanDirectConnectCallback(enabled =>
+        {
+            callbacks++;
+            Checks.Check(enabled == preference.Value && MelonLoader.MelonPreferencesStub.SaveCalls == saves + callbacks,
+                "LAN callback receives the new preference after it is saved");
+        });
+        Config.ToggleLanDirectConnect();
+        Checks.Check(preference.Value && callbacks == 1 && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 1,
+            "LAN toggle ON saves once and invokes its callback once");
+        Checks.Check(MelonLoader.MelonLogger.LastMessage == "ANDROID_LAN_DIRECT_CONNECT enabled=True",
+            "LAN toggle emits its own log");
+        Config.ToggleLanDirectConnect();
+        Checks.Check(!preference.Value && callbacks == 2 && MelonLoader.MelonPreferencesStub.SaveCalls == saves + 2,
+            "LAN toggle OFF saves once and invokes its callback once");
+        Config.SetLanDirectConnectCallback(null);
+    }
+
+    private static void CheckLanDirectConnectOldConfig()
+    {
+        string executable = Environment.ProcessPath;
+        var start = new System.Diagnostics.ProcessStartInfo(executable) { UseShellExecute = false, RedirectStandardOutput = true };
+        if (Path.GetFileNameWithoutExtension(executable) == "dotnet")
+            start.ArgumentList.Add(typeof(Program).Assembly.Location);
+        start.ArgumentList.Add("--oldcfg");
+        start.ArgumentList.Add("--config-only");
+        using var process = System.Diagnostics.Process.Start(start);
+        var output = process.StandardOutput.ReadToEndAsync();
+        bool exited = process.WaitForExit(10000);
+        if (!exited) process.Kill(entireProcessTree: true);
+        string report = output.GetAwaiter().GetResult();
+        if (!exited || process.ExitCode != 0) Console.WriteLine(report);
+        Checks.Check(exited && process.ExitCode == 0, "legacy config cold start passes LAN default and toggle checks");
+    }
+
+    private static void LanDirectConnectPolicyChecks()
+    {
+        foreach (var (raw, expected) in new[] { ("192.168.1.10", "192.168.1.10"), (" 10.0.0.1\r\n", "10.0.0.1"),
+            ("192.168.001.010", "192.168.1.10"), ("127.0.0.1", "127.0.0.1"), ("192.168.1.255", "192.168.1.255") })
+        {
+            Checks.Check(AndroidLanDirectConnectPolicy.TryNormalizeIpv4(raw, out string actual) && actual == expected,
+                "LAN direct connect normalizes IPv4 to " + expected);
+        }
+        foreach (string raw in new[] { null, "", " ", "0.0.0.0", "255.255.255.255", "12345", "192.168.1.999",
+            "192.168.1", "192.168.1.1.1", "192.168..1", "::1", "::ffff:192.168.1.1", "192.168.1.+1",
+            "192.168.1.-1", "192.168.1.0x1", "192.168.1.１０", "192.168. 1.1", "192.168.1.1\0" })
+        {
+            Checks.Check(!AndroidLanDirectConnectPolicy.TryNormalizeIpv4(raw, out string actual) && actual == null,
+                "LAN direct connect rejects invalid IPv4: " + (raw ?? "<null>"));
+        }
+
+        var cellular = new AndroidLanDirectConnectPolicy.LanInterfaceCandidate("rmnet_data0", "10.0.0.2", true, false, false);
+        var ethernet = new AndroidLanDirectConnectPolicy.LanInterfaceCandidate("eth0", "172.31.1.2", true, false, false);
+        var wifi = new AndroidLanDirectConnectPolicy.LanInterfaceCandidate("wlan0", "192.168.1.2", true, false, true);
+        var excluded = new[]
+        {
+            wifi with { IsUp = false },
+            wifi with { IsLoopback = true },
+            wifi with { Address = "127.0.0.1" },
+            wifi with { Address = "169.254.1.2" }
+        };
+        Checks.Check(AndroidLanDirectConnectPolicy.SelectBestLanIpv4(excluded.Append(cellular).Append(ethernet).Append(wifi)) == wifi.Address,
+            "active WLAN RFC1918 IPv4 ranks above wired and cellular IPv4");
+        Checks.Check(AndroidLanDirectConnectPolicy.SelectBestLanIpv4(excluded.Append(cellular).Append(ethernet)) == ethernet.Address,
+            "wired interface name identifies RFC1918 IPv4 even without the LAN type hint");
+        var publicCellular = cellular with { Address = "203.0.113.1" };
+        var routedEthernet = ethernet with { Address = "172.32.1.2" };
+        Checks.Check(AndroidLanDirectConnectPolicy.SelectBestLanIpv4(new[] { publicCellular, routedEthernet }) == routedEthernet.Address,
+            "non-cellular IPv4 is preferred when only other addresses are available");
+        Checks.Check(AndroidLanDirectConnectPolicy.SelectBestLanIpv4(excluded.Append(publicCellular)) == publicCellular.Address,
+            "a cellular IPv4 can be the final fallback");
+        Checks.Check(AndroidLanDirectConnectPolicy.SelectBestLanIpv4(excluded) == null,
+            "down, loopback and link-local candidates alone yield no IPv4");
+
+        for (int modes = 0; modes < 16; modes++)
+            Checks.Check(AndroidLanDirectConnectPolicy.ComputeDirectConnectModes(modes) == (4 | (modes & 8)),
+                "LAN mode always selects direct and clears invite and proximity: " + modes);
+
+        Checks.Check(AndroidLanDirectConnectPolicy.FormatStatusSummary(false, null, false, false, false, null)
+            == "已关闭（默认）", "LAN status shows the default OFF state");
+        foreach (var (online, host, client, expected) in new[]
+        {
+            (false, true, false, "本机 192.168.1.2:37200 · 待命（在暂停→多人模式开启）"),
+            (true, true, false, "本机 192.168.1.2:37200 · 主机监听中（等待加入）"),
+            (true, true, true, "本机 192.168.1.2:37200 · 主机已连接 P2"),
+            (true, false, true, "本机 192.168.1.2 · 客户端已连接")
+        })
+        {
+            Checks.Check(AndroidLanDirectConnectPolicy.FormatStatusSummary(true, wifi.Address, online, host, client, null) == expected,
+                "LAN status distinguishes idle, hosting, and client states");
+        }
+        Checks.Check(AndroidLanDirectConnectPolicy.FormatStatusSummary(true, null, false, false, false, "IP 格式无效")
+            .EndsWith(" · IP 格式无效", StringComparison.Ordinal), "LAN status appends the latest notice");
     }
 
     private static void HermesShadePolicyChecks()
@@ -706,7 +810,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 96, "all other 96 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 97, "all other 97 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -740,7 +844,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 98, "Initialize creates 98 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 99, "Initialize creates 99 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -2027,6 +2131,7 @@ internal static class ArtifactChecks
         var reader = pe.GetMetadataReader();
         CheckMobileDiagnosticsArtifact(pe, reader);
         CheckPlayerSpeedArtifact(pe, reader);
+        CheckLanDirectConnectArtifact(pe, reader);
         CheckHermesShadeArtifact(reader);
 
         bool dontPatchAll = false;
@@ -2815,6 +2920,56 @@ internal static class ArtifactChecks
 
     private static readonly string SourceRoot = Checks.RepositoryRoot();
 
+    private static void CheckLanDirectConnectArtifact(PEReader pe, MetadataReader reader)
+    {
+        const string adapter = "OhMyMods.AndroidProbe";
+        var lan = FindType(reader, adapter, "AndroidLanDirectConnect");
+        var probe = FindType(reader, adapter, "Probe");
+        var panel = FindType(reader, adapter, "MobileModPanel");
+        Checks.Check(!lan.IsNil, "Android LAN patch is linked into the artifact");
+        Checks.Check(!probe.IsNil && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(probe),
+            "OnInitializeMelon", adapter + ".AndroidLanDirectConnect", "Install"), "Probe explicitly installs the Android LAN hooks");
+        Checks.Check(!probe.IsNil && BodyCallsTarget(pe, reader, reader.GetTypeDefinition(probe),
+            "OnInitializeMelon", "KingdomEnhancedMod.ModConfig", "SetLanDirectConnectCallback"), "Probe wires the LAN preference callback");
+        if (!panel.IsNil)
+        {
+            var panelType = reader.GetTypeDefinition(panel);
+            var toggleField = panelType.GetFields().FirstOrDefault(handle =>
+                reader.GetString(reader.GetFieldDefinition(handle).Name) == "LanDirectConnectToggle");
+            var draw = panelType.GetMethods().FirstOrDefault(handle =>
+                reader.GetString(reader.GetMethodDefinition(handle).Name) == "DrawRoot");
+            var initializer = panelType.GetMethods().FirstOrDefault(handle =>
+                reader.GetString(reader.GetMethodDefinition(handle).Name) == ".cctor");
+            bool readsToggle = !toggleField.IsNil && !draw.IsNil && ReadsInstruction(draw, OpCodes.Ldsfld, MetadataTokens.GetToken(toggleField));
+            var config = FindType(reader, "KingdomEnhancedMod", "ModConfig");
+            var toggleMethod = config.IsNil ? default : reader.GetTypeDefinition(config).GetMethods().FirstOrDefault(handle =>
+                reader.GetString(reader.GetMethodDefinition(handle).Name) == nameof(Config.ToggleLanDirectConnect));
+            Checks.Check(readsToggle && !initializer.IsNil && !toggleMethod.IsNil
+                && ReadsInstruction(initializer, OpCodes.Ldftn, MetadataTokens.GetToken(toggleMethod))
+                && BodyCallsTarget(pe, reader, panelType, "DrawRoot", adapter + ".MobileModPanel", "Toggle"),
+                "MobileModPanel.DrawRoot uses the cached LAN preference toggle");
+            Checks.Check(BodyCallsTarget(pe, reader, panelType, "DrawRoot", adapter + ".AndroidLanDirectConnect", "get_StatusSummary"),
+                "MobileModPanel.DrawRoot reads LAN status");
+        }
+        else
+            Checks.Check(false, "Android artifact includes the LAN settings panel");
+
+        if (!lan.IsNil)
+        {
+            var patch = reader.GetTypeDefinition(lan);
+            Checks.Check(!BodyReferencedMembers(pe, reader, patch).Any(member =>
+                member.EndsWith("::CallChangeToPia", StringComparison.Ordinal) || member.EndsWith("::ChangeToPia", StringComparison.Ordinal)),
+                "Android LAN patch has no calls into PIA");
+        }
+
+        bool ReadsInstruction(MethodDefinitionHandle handle, OpCode opCode, int token)
+        {
+            var method = reader.GetMethodDefinition(handle);
+            return IlInstructionReader.Read(pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes(), reader.GetString(method.Name))
+                .Any(instruction => instruction.OpCode == opCode && instruction.OperandToken == token);
+        }
+    }
+
     private static void CheckHermesShadeArtifact(MetadataReader reader)
     {
         const string mod = "KingdomEnhancedMod";
@@ -3082,7 +3237,7 @@ internal static class ArtifactChecks
             { "android/HoldBridges.cs", "982ad14e89afc8337a9b30b51dd0ccdddbeee9b7e3a1c21acf326fdec457c916" },
             { "android/MobileCalendar.cs", "c6ea8e398df239c4caec62bcdb1ae1e0d6ba11bfbe0c202b7dcb258dd4b22901" },
             { "android/MobileGenerationMenu.cs", "c75c115333c7e161e5036dc6dd5b996c6d5c758940bc3f518c7fc2272d559a9e" },
-            { "android/MobileModPanel.cs", "14e2af1f8382333766f238c58923d0eef3a4e3e9060c31724888013199780966" },
+            { "android/MobileModPanel.cs", "528f420f7c391bccbe3743632234f2aa01b14b4505ed6af5f93650daaf0099c4" },
             { "android/MobilePlayerMenu.cs", "e9d4dfdcb94f7806326b83a33cf839aa0981a13e11e3308c775a381658c79106" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },

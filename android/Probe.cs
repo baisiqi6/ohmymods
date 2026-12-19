@@ -43,6 +43,8 @@ public sealed class Probe : MelonMod
   KingdomEnhancedMod.PatchArcher_Options.PrepareWindowObserver = KingdomEnhancedMod.HeroArcherVisuals.RecordPrepareWindow;
   KingdomEnhancedMod.WorldConfigProfiles.Initialize();
   KingdomEnhancedMod.EntityUpdateDispatch.Initialize(HarmonyInstance);
+  KingdomEnhancedMod.ModConfig.SetLanDirectConnectCallback(AndroidLanDirectConnect.OnToggleChanged);
+  AndroidLanDirectConnect.Install(HarmonyInstance);
   // Paid save/life protection stays installed independently of career toggles and panel visibility.
   // Resolve every exact owner before starting the first class processor; no assembly-wide PatchAll.
   var professionOwners = KingdomEnhancedMod.AndroidProfessionCombatHooks.ResolveOwners();
@@ -353,6 +355,7 @@ public sealed class Probe : MelonMod
   try { KingdomEnhancedMod.HeavyShieldNativeKeyReader.ReleaseNativeResources(); } catch { }
   // Clear platform callbacks, roster caches and transient fleet/mailbox/tax state.
   KingdomEnhancedMod.ModConfig.SetHermesHeadwearCallback(null);
+  KingdomEnhancedMod.ModConfig.SetLanDirectConnectCallback(null);
   KingdomEnhancedMod.ModConfig.SetWorkerSpeedCallbacks(null, null);
   try { KingdomEnhancedMod.HermesHeadwearVisuals.ClearAll(); } catch { }
   try { KingdomEnhancedMod.SamuraiDashVisuals.ClearAll(); } catch { }
