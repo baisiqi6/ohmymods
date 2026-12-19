@@ -3569,7 +3569,7 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
-        int expectedOwnerCount = !hasLurkerHooks ? 469 : isAndroid245 ? 505 : 504;
+        int expectedOwnerCount = !hasLurkerHooks ? 474 : isAndroid245 ? 510 : 509;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";

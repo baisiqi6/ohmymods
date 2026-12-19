@@ -228,6 +228,8 @@
     <Compile Include="../il2cpp/KnightIdentityContext.cs" Link="Shared/KnightIdentityContext.cs" />
     <Compile Include="../il2cpp/KnightIdentityLoadSeed.cs" Link="Shared/KnightIdentityLoadSeed.cs" />
     <Compile Include="../il2cpp/KnightIdentityNetwork.cs" Link="Shared/KnightIdentityNetwork.cs" />
+    <Compile Include="../il2cpp/CoopRpcTransport.cs" Link="Shared/CoopRpcTransport.cs" />
+    <Compile Include="../il2cpp/CoopConfigSync.cs" Link="Shared/CoopConfigSync.cs" />
     <Compile Include="../il2cpp/KnightIdentityQuotaRecovery.cs" Link="Shared/KnightIdentityQuotaRecovery.cs" />
     <Compile Include="../il2cpp/KnightIdentityRuntime.cs" Link="Shared/KnightIdentityRuntime.cs" />
     <Compile Include="../il2cpp/MedievalScatterPolicy.cs" Link="Shared/MedievalScatterPolicy.cs" />
