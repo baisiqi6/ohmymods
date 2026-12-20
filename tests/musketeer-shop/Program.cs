@@ -10,6 +10,16 @@ Check(!pay.Consume(1,true,8),"hero price cannot enter firearm transaction");
 Check(pay.Consume(1,true,4),"four paid coins accepted");
 Check(!pay.Consume(1,true,4)&&pay.AlreadySettled(1),"duplicate completion cannot spawn another gun");
 pay.Clear();Check(!pay.AlreadySettled(1)&&!pay.IsArmed(1),"cancel clears receipt");
+pay.Arm(101); pay.Arm(202);
+Check(pay.IsArmed(101)&&pay.IsArmed(202),"split-screen payments arm independently");
+Check(pay.Consume(202,true,4)&&pay.IsArmed(101),"P2 completion leaves P1 armed");
+Check(!pay.Consume(202,true,4)&&pay.Consume(101,true,4),"only one completion per player");
+Check(pay.AlreadySettled(101)&&pay.AlreadySettled(202),"both split-screen receipts retained");
+pay.Arm(101); pay.Arm(202); pay.Clear(101);
+Check(!pay.IsArmed(101)&&!pay.AlreadySettled(101)&&pay.IsArmed(202),"rejecting P1 preserves P2 ticket");
+Check(!pay.Consume(202,true,3)&&pay.Consume(202,true,4),"P2 still requires four coins");
+pay.Clear();
+Check(!pay.AlreadySettled(202)&&!pay.IsArmed(202),"teardown clears both payers");
 Check(MusketeerShopRules.FirstFreeSlot(Array.Empty<int>())==0,"first rack position");
 Check(MusketeerShopRules.FirstFreeSlot(new[]{0,1,2})==-1,"full rack");
 for(int gap=0;gap<3;gap++)

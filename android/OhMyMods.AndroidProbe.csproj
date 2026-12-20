@@ -216,6 +216,7 @@
     <Compile Include="../il2cpp/HeroArcherMovement.cs" Link="Shared/HeroArcherMovement.cs" />
     <Compile Include="../il2cpp/HeroArcherNativePose.cs" Link="Shared/HeroArcherNativePose.cs" />
     <Compile Include="../il2cpp/HeroArcherNetwork.cs" Link="Shared/HeroArcherNetwork.cs" />
+    <Compile Include="../il2cpp/MusketeerNetwork.cs" Link="Shared/MusketeerNetwork.cs" />
     <Compile Include="../il2cpp/HeroArcherRange.cs" Link="Shared/HeroArcherRange.cs" />
     <Compile Include="../il2cpp/HeroArcherRuntime.cs" Link="Shared/HeroArcherRuntime.cs" />
     <Compile Include="../il2cpp/HeroArcherScarfGeometry.cs" Link="Shared/HeroArcherScarfGeometry.cs" />

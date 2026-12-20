@@ -22,12 +22,25 @@ internal static class MusketeerAccess
     internal static bool TrackAllowed
     {
 #if IL2CPP
-        get { try { return !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth() && Il2CppFastRead.IsLive(World) && Il2CppFastRead.BiomeIndex() >= 0; } catch { return false; } }
+        get { try { return Il2CppFastRead.HasWorldAuth() && Il2CppFastRead.IsLive(World) && Il2CppFastRead.BiomeIndex() >= 0; } catch { return false; } }
 #else
-        get { try { return !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth && World != null && BiomeHolder.Inst != null && BiomeHolder.Inst.BiomeIndex >= 0; } catch { return false; } }
+        get { try { return NetworkBigBoss.HasWorldAuth && World != null && BiomeHolder.Inst != null && BiomeHolder.Inst.BiomeIndex >= 0; } catch { return false; } }
 #endif
     }
     internal static bool Enabled => TrackAllowed && ModConfig.Enabled != null && ModConfig.Enabled.Value && ModConfig.MusketeerEnabled != null && ModConfig.MusketeerEnabled.Value;
+
+    internal static bool IsActivePlayState(Game game)
+    {
+        if (game == null) return false;
+        var state = game.state;
+        if (state == Game.State.Playing) return true;
+#if BIE || (ANDROID && IL2CPP)
+        return state == Game.State.Menu && NetworkBigBoss.IsOnline && game.playingOrInMenuWithClient;
+#else
+        return false;
+#endif
+    }
+
 #if IL2CPP
     internal static bool Playing { get
         {
@@ -35,7 +48,7 @@ internal static class MusketeerAccess
             {
                 if (!Enabled || !(Il2CppFastRead.TimeScale() > 0f)) return false;
                 var game = Il2CppFastRead.ManagersInst()?.game;
-                return Il2CppFastRead.IsLive(game) && game.state == Game.State.Playing;
+                return Il2CppFastRead.IsLive(game) && IsActivePlayState(game);
             }
             catch { return false; }
         } }
@@ -58,7 +71,7 @@ internal static class MusketeerAccess
         catch { return false; }
     }
 #else
-    internal static bool Playing { get { try { return Enabled && Time.timeScale > 0f && Managers.Inst.game != null && Managers.Inst.game.state == Game.State.Playing; } catch { return false; } } }
+    internal static bool Playing { get { try { return Enabled && Time.timeScale > 0f && IsActivePlayState(Managers.Inst?.game); } catch { return false; } } }
     internal static bool InWorld(Component component) { try { return component != null && InWorld(component.gameObject); } catch { return false; } }
 #endif
     internal static bool InWorld(GameObject root)

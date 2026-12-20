@@ -16,10 +16,11 @@ internal sealed class CustomShopStocks
         internal Func<bool> Parked;
         internal Action<bool> SetParked;
     }
-    internal static readonly CustomShopStocks Musket = new(3);
-    internal static readonly CustomShopStocks Shield = new(1);
+    internal static readonly CustomShopStocks Musket = new(3, allowOnlineHost: true);
+    internal static readonly CustomShopStocks Shield = new(1, allowOnlineHost: false);
     private readonly Dictionary<ShopStockToken, Item> _items = new();
     private readonly CustomShopStockTransit _transit;
+    private readonly bool _allowOnlineHost;
     private Transform _layer;
     internal bool Pending => _items.Count != 0;
     internal string Fault => _transit.LastFault;
@@ -29,7 +30,11 @@ internal sealed class CustomShopStocks
         foreach (var item in _items.Values) if (item.Tool != null && item.Tool.Pointer == tool.Pointer) return true;
         return false;
     }
-    private CustomShopStocks(int capacity) { _transit = new(capacity, 5); }
+    private CustomShopStocks(int capacity, bool allowOnlineHost = false)
+    {
+        _transit = new(capacity, 5);
+        _allowOnlineHost = allowOnlineHost;
+    }
 
     internal bool Capture(MusketeerIdentity.Career career, Transform layer)
     {
@@ -90,12 +95,23 @@ internal sealed class CustomShopStocks
         return result;
     }
 
-    private static bool CanBegin(Transform layer)
-        => layer != null && layer.gameObject != null && layer.gameObject.activeInHierarchy
-            && !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth
-            && Managers.Inst?.world?.gameLayer != null && Managers.Inst.world.gameLayer.Pointer == layer.Pointer
-            && Managers.Inst?.game != null && (Managers.Inst.game.state == Game.State.Playing
-                || Managers.Inst.game.state == Game.State.Loading);
+    private bool CanBegin(Transform layer)
+    {
+        if (layer == null || layer.gameObject == null || !layer.gameObject.activeInHierarchy
+            || !(_allowOnlineHost || !NetworkBigBoss.IsOnline) || !NetworkBigBoss.HasWorldAuth) return false;
+        var managers = Managers.Inst;
+        var currentLayer = managers?.world?.gameLayer;
+        if (currentLayer == null || currentLayer.Pointer != layer.Pointer) return false;
+        var game = managers.game;
+        if (game == null) return false;
+        var state = game.state;
+        if (state == Game.State.Playing || state == Game.State.Loading) return true;
+#if BIE || (ANDROID && IL2CPP)
+        return _allowOnlineHost && NetworkBigBoss.IsOnline && state == Game.State.Menu && game.playingOrInMenuWithClient;
+#else
+        return false;
+#endif
+    }
 
     private static ShopStockObservation Read(Item item, ShopStockToken token, Transform layer)
     {
@@ -158,13 +174,13 @@ internal sealed class CustomShopStocks
         var layer = FrameWorldContext.Layer;
         var game = FrameWorldContext.Game;
         Game.State state = FrameWorldContext.State;
-        if (!enabled || FrameWorldContext.IsOnline || !FrameWorldContext.HasWorldAuth
+        if (!enabled || (!_allowOnlineHost && FrameWorldContext.IsOnline) || !FrameWorldContext.HasWorldAuth
             || !Il2CppFastRead.IsLive(_layer) || !Il2CppFastRead.IsLive(layer)
             || layer.Pointer != _layer.Pointer || !Il2CppFastRead.IsLive(game)
             || (state != Game.State.Playing && state != Game.State.Menu && state != Game.State.Loading))
 #else
         var game = Managers.Inst?.game;
-        if (!enabled || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth
+        if (!enabled || (!_allowOnlineHost && NetworkBigBoss.IsOnline) || !NetworkBigBoss.HasWorldAuth
             || _layer == null || Managers.Inst?.world?.gameLayer == null
             || Managers.Inst.world.gameLayer.Pointer != _layer.Pointer || game == null
             || (game.state != Game.State.Playing && game.state != Game.State.Menu && game.state != Game.State.Loading))

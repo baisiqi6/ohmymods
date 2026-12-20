@@ -53,10 +53,19 @@ internal static class MusketeerGunVisuals
 #endif
         if (_frame == frame) return;
         _frame = frame;
+#if BIE || (ANDROID && IL2CPP)
+        bool client = MusketeerNetwork.IsOnlineClient;
+        bool enabled = client ? MusketeerNetwork.ClientActive : MusketeerAccess.Enabled;
+#else
         bool enabled = MusketeerAccess.Enabled;
+#endif
         if (enabled && Load())
         {
-            MusketeerIdentity.CopyGuns(Guns);
+#if BIE || (ANDROID && IL2CPP)
+            if (client) MusketeerNetwork.CopyClientGuns(Guns);
+            else
+#endif
+                MusketeerIdentity.CopyGuns(Guns);
             foreach (var tool in Guns)
             {
 #if IL2CPP && !ANDROID
@@ -133,11 +142,25 @@ internal static class MusketeerGunVisuals
 #endif
             }
         }
+        ReleaseStale(enabled);
+    }
+
+#if BIE || (ANDROID && IL2CPP)
+    internal static void ClearClientVisuals()
+    {
+        Guns.Clear();
+        ReleaseStale(enabled: false);
+    }
+#endif
+
+    private static void ReleaseStale(bool enabled)
+    {
         Remove.Clear();
         foreach (var pair in Entries)
             if (!enabled || (!pair.Value.Parked && pair.Value.Seen != _frame)) { if (Release(pair.Value)) Remove.Add(pair.Key); }
         foreach (var key in Remove) Entries.Remove(key);
     }
+
     private static Entry CreateEntry(DroppableTool tool, GameObject root = null, Transform transform = null)
     {
         if (!Live(tool)) return null;

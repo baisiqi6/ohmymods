@@ -47,7 +47,17 @@ internal static class MusketeerCases
                     case "selected": p.selectedByP1=true; break;
                     case "engaged": e.Kingdom.playerOne=new Player {_completingPayable=p}; break;
                     case "foreign": GreekBankScope.IsActive=false; break;
-                    case "online": NetworkBigBoss.IsOnline=true; break;
+                    case "online":
+                        NetworkBigBoss.IsOnline=true;
+                        NetworkBigBoss.HasWorldAuth=false;
+                        Advance(e);
+                        Eq(PatchEconomy_Banker.TrySpendCalls,0,"online guest cannot debit");
+                        Eq(MusketeerShop.SpawnCalls,0,"online guest cannot ship");
+                        NetworkBigBoss.HasWorldAuth=true;
+                        Advance(e);
+                        Eq(PatchEconomy_Banker.TrySpendCalls,1,"online host debits once");
+                        Eq(MusketeerShop.SpawnCalls,1,"online host ships once");
+                        return;
                     case "paused": UnityEngine.Time.timeScale=0; break;
                     case "menu": e.Game.state=Game.State.Menu; break;
                 }
