@@ -60,7 +60,7 @@ namespace KingdomEnhancedMod
                 if (!TryReadRawOwnerIdentitySingle(out MountIslandOwnerIdentity before)
                     || before.CampaignPointer != (ulong)campaign.ToInt64()
                     || before.CurrentLand == targetLand || !ExtensionIslandRuntime.IsExtensionLand(before.HolderBiomeIndex, targetLand)
-                    || GlobalSaveData.loaded.InChallenge || NetworkBigBoss.IsOnline || IslandSaveData.isSavingGame)
+                    || GlobalSaveData.loaded.InChallenge || (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth) || IslandSaveData.isSavingGame)
                     return null;
                 if (!TryReadHistory(targetLand, out MountIslandHistoryView history))
                     return null;
@@ -1031,7 +1031,7 @@ internal static void OnAborted(LoadRoutine instance, MoveNextObservation observa
                 GlobalSaveData global = GlobalSaveData.loaded;
                 if (global == null) { detail = "loaded global missing"; return false; }
                 if (global.InChallenge) { detail = "in-challenge"; return false; }
-                if (NetworkBigBoss.IsOnline) { detail = "online"; return false; }
+                if (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth) { detail = "online-client"; return false; }
                 if (IslandSaveData.isSavingGame) { detail = "isSavingGame"; return false; }
 
                 // stamp 闭合：before → 一次 history（前像）→ after（两侧都读 live generation）。

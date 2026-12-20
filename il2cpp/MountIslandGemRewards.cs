@@ -19,6 +19,16 @@ namespace KingdomEnhancedMod;
 /// <summary>Finite native Chest batch. Loot/IDs/rows belong to native code; only issuance is ours.</summary>
 internal static partial class MountIslandGemRewards
 {
+    private static bool HasRewardAuthority()
+    {
+#if BIE || ANDROID
+        return ExtensionIslandRuntime.HasWorldAuthSafe();
+#else
+        // Standalone reward tests link this file with managed game doubles.
+        return !NetworkBigBoss.IsOnline || NetworkBigBoss.HasWorldAuth;
+#endif
+    }
+
     private const string PrefabPath = "Prefabs/Objects/GemChestFixedAmount";
     private const string NamePrefix = "KEM.MountIslandGems.v1/";
     private const int MaxPoppedIslands = 32;
@@ -105,6 +115,9 @@ internal static partial class MountIslandGemRewards
     {
         internal GameObject Root;
         internal Chest Chest;
+#if BIE || ANDROID
+        internal CRPCHeader Header;
+#endif
         internal Persistent Persistent;
         internal string Name;
         internal readonly List<(Collider2D Collider, bool Enabled)> Colliders = new();
@@ -123,6 +136,7 @@ internal static partial class MountIslandGemRewards
     internal sealed class LevelLoadScope { internal Level Level; internal long Epoch; }
     internal static LevelLoadScope BeginLevelLoad(Level level)
     {
+        if (!HasRewardAuthority()) return null;
         var scope = new LevelLoadScope { Level = level, Epoch = ++_loadEpoch };
         _tickPending = false;
         if (_scene.HasValue && level != null && _scene.Value.Level == level.Pointer) _scene = null;
@@ -130,6 +144,7 @@ internal static partial class MountIslandGemRewards
     }
     internal static void EndLevelLoad(LevelLoadScope scope, bool normal)
     {
+        if (!HasRewardAuthority()) return;
         if (scope == null || scope.Epoch != _loadEpoch || !normal || scope.Level == null) return;
         try
         {
@@ -203,6 +218,7 @@ internal static partial class MountIslandGemRewards
 
     internal static void Tick()
     {
+        if (!HasRewardAuthority()) return;
         bool enabled;
         try { enabled = Enabled(); } catch (Exception) { return; }
         if (enabled != _lastEnabled) { _lastEnabled = enabled; WakeTick(); }
@@ -313,7 +329,7 @@ internal static partial class MountIslandGemRewards
 #endif
         if (global == null || global.Pointer != _global || global.prefs == null || global.prefs.Pointer != _prefs
             || campaign == null
-            || global.InChallenge || global.currentChallenge != 0 || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth
+            || global.InChallenge || global.currentChallenge != 0 || !HasRewardAuthority()
             || !MountIslandSplitPolicy.IsSupportedExtensionBiome(biomeIndex)
             || (biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex && campaign.BiomeIndex != biomeIndex)
             || game == null || world == null || level == null || layer == null || level.GroundCollider == null
@@ -411,6 +427,9 @@ internal static partial class MountIslandGemRewards
                 fixedTransform.SetFixY(go.transform.parent.InverseTransformPoint(positions[index]).y);
                 if (Math.Abs(go.transform.position.x - positions[index].x) > .02f
                     || Math.Abs(go.transform.position.y - positions[index].y) > .02f) throw new InvalidOperationException("ground-transform");
+#if BIE || ANDROID
+                EnsureChestNetworkRegistered(box);
+#endif
                 box.Persistent.RecalcCache();
                 if (!ValidateBox(box)) throw new InvalidOperationException("persistent-registration");
             }
@@ -427,6 +446,13 @@ internal static partial class MountIslandGemRewards
             foreach (var box in boxes)
             {
                 if (box == null) continue;
+#if BIE || ANDROID
+                if (box.Header != null)
+                {
+                    try { NetworkPostbox.Instance?.DeregisterObject(box.Header); }
+                    catch { }
+                }
+#endif
                 try { box.Persistent?.DontPersistInstance(false); box.Root?.SetActive(false); if (box.Root != null) UnityEngine.Object.Destroy(box.Root); }
                 catch (Exception) { rollbackOk = false; }
             }
@@ -435,6 +461,39 @@ internal static partial class MountIslandGemRewards
         }
         finally { UnityEngine.Object.Destroy(preparation); }
     }
+#if BIE || ANDROID
+    private static void EnsureChestNetworkRegistered(Box box)
+    {
+        var postbox = NetworkPostbox.Instance;
+        if (box?.Root == null || postbox == null) return;
+        box.Header = postbox.RegisterObject(box.Root, CRPCType.SemiStatic);
+    }
+
+    internal static int CopyActiveOnlineChests(int expectedBiome, int expectedLand, Span<ExtensionIslandChestState> dest)
+    {
+        if (!HasRewardAuthority() || !TryOwner(false, out var owner)
+            || owner.BiomeIndex != expectedBiome || owner.Land != expectedLand
+            || !Batches.TryGetValue((owner.Guid, owner.Land), out var batch) || batch.SceneEpoch != _sceneEpoch
+            || batch.Boxes == null) return 0;
+
+        int count = 0;
+        for (int i = 0; i < batch.Boxes.Length && i < ExtensionIslandSync.MaxChests && count < dest.Length; i++)
+        {
+            Box box = batch.Boxes[i];
+            if (box?.Root == null || box.Chest == null) continue;
+            if (box.Header == null) EnsureChestNetworkRegistered(box);
+            short netId = box.Header != null ? box.Header.NetID : (short)0;
+            if (netId <= 0) continue;
+            bool completed = TryCompletedSpill(owner, _sceneEpoch, box.Name, box.Chest.Pointer, out _);
+            byte amount = completed ? (byte)0 : (byte)Math.Clamp(box.Chest.currencyAmount, 0, 255);
+            Vector3 pos = box.Root.transform.position;
+            if (float.IsNaN(pos.x) || float.IsInfinity(pos.x) || float.IsNaN(pos.y) || float.IsInfinity(pos.y)) continue;
+            dest[count++] = new ExtensionIslandChestState(netId, (byte)i, amount, pos.x, pos.y, completed || amount == 0);
+        }
+        return count;
+    }
+#endif
+
     private static bool ValidateBox(Box box)
     {
         if (box.Chest == null || box.Persistent == null || box.Chest.gameObject.name != box.Name
@@ -485,6 +544,9 @@ internal static partial class MountIslandGemRewards
             if (!savedNames.Contains(box.Name) || !names.Add(box.Name)
                 || (!completed && (!RestoreFixedY(box, saved) || !ValidateBox(box))))
             { FailRestoration(key); return; }
+#if BIE || ANDROID
+            if (!completed) EnsureChestNetworkRegistered(box);
+#endif
             boxes.Add(box);
         }
         foreach (var row in saved)
@@ -565,6 +627,7 @@ internal static partial class MountIslandGemRewards
 
     internal static SaveScope BeginIslandSave(int campaign, int land, int challenge)
     {
+        if (!HasRewardAuthority()) return null;
         var scope = new SaveScope { Previous = _scope };
         _scope = scope;
         try
@@ -589,6 +652,7 @@ internal static partial class MountIslandGemRewards
     }
     internal static void ObserveMarker(IslandSaveData island, bool ran)
     {
+        if (!HasRewardAuthority()) return;
         var scope = _scope;
         if (!ran || scope?.Capture == null || island == null) return;
         var saving = IslandSaveData.CurrentlySavingIsland;
@@ -612,6 +676,7 @@ internal static partial class MountIslandGemRewards
         if (scope == null || scope.Closed) return;
         scope.Closed = true;
         if (ReferenceEquals(scope, _scope)) _scope = scope.Previous;
+        if (!HasRewardAuthority()) return;
         if (scope.Capture == null) return;
         try
         {
@@ -633,6 +698,7 @@ internal static partial class MountIslandGemRewards
 
     private static void ObserveIslandDeleted(int slot, int land)
     {
+        if (!HasRewardAuthority()) return;
         var global = GlobalSaveData.loaded;
         var prefs = global?.prefs;
         if (_state == null || global == null || global.Pointer != _global || prefs == null || prefs.Pointer != _prefs
@@ -656,6 +722,7 @@ internal static partial class MountIslandGemRewards
 
     internal static void ObservePopObjects(IslandSaveData island)
     {
+        if (!HasRewardAuthority()) return;
         try
         {
             if (island == null || island.objects == null) return;
@@ -742,6 +809,7 @@ internal static partial class MountIslandGemRewards
     internal sealed class PrepareScope { internal PrefsSaveData Prefs; internal string Raw; }
     internal static PrepareScope BeginPrepare(PrefsSaveData prefs)
     {
+        if (!HasRewardAuthority()) return null;
         try { ObserveCatalog(); return BeginPrepareCore(prefs); }
         catch { _prepareFault = true; throw; }
         finally { PublishWriter(); }
@@ -771,6 +839,7 @@ internal static partial class MountIslandGemRewards
     }
     internal static void EndPrepare(PrepareScope scope, bool normal)
     {
+        if (!HasRewardAuthority()) return;
         if (normal) WakeTick();
         if (scope == null) return;
         try
@@ -828,6 +897,7 @@ internal static partial class MountIslandGemRewards
     internal sealed class SpillCall { internal Spill Spill; internal int Initial; }
     internal static SpillCall BeginSpill(SpillRoutine iterator)
     {
+        if (!HasRewardAuthority()) return null;
         try
         {
 #if MONO
@@ -872,6 +942,7 @@ internal static partial class MountIslandGemRewards
     }
     internal static void EndSpill(SpillCall call, ref bool result)
     {
+        if (!HasRewardAuthority()) return;
         if (call?.Spill == null) return;
         var spill = call.Spill;
 #if MONO
@@ -883,7 +954,10 @@ internal static partial class MountIslandGemRewards
         PublishWriter();
     }
     internal static void FailSpill(SpillCall call)
-    { if (call?.Spill != null) { call.Spill.Guard.Fail(); _spillUnsafe = true; Note("spill-exception"); PublishWriter(); } }
+    {
+        if (!HasRewardAuthority() || call?.Spill == null) return;
+        call.Spill.Guard.Fail(); _spillUnsafe = true; Note("spill-exception"); PublishWriter();
+    }
 
     // Panel destruction only; existing native loot and Prefs are never deleted here.
     internal static void Clear()

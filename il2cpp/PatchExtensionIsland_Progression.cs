@@ -19,7 +19,7 @@ internal static class ExtensionIslandProgressionGuard
     [HarmonyPrefix]
     private static bool Prefix(CampaignSaveData __instance, ref int? __result)
     {
-        if (!ExtensionIslandRuntime.TryScope(out var owner) || !ReferenceEquals(__instance, owner))
+        if (!ExtensionIslandRuntime.TryHostScope(out var owner) || !ReferenceEquals(__instance, owner))
             return true;
 
         // The same native unwind runs for all three mount islands in this branch.
@@ -61,7 +61,7 @@ namespace KingdomEnhancedMod;
 ///   不做 classproxy / <c>Il2CppObjectBaseToPtr</c> 转换，不伪造对象指针。
 ///
 /// 守卫条件（全部满足才命中，否则按原合同透传）：
-/// 1) <c>ExtensionIslandRuntime.TryScope</c>：普通 Greek 非挑战离线 + current==owner 同一实例；
+/// 1) <c>ExtensionIslandRuntime.TryHostScope</c>：普通 Greek 非挑战权威端 + current==owner 同一实例；
 /// 2) native this 恰是该 owner 实例；
 /// 3) <c>owner.CurrentLand == 11</c>；
 /// 4) 当前场景 <c>Managers.Inst.game.currentLand == 11</c>。
@@ -217,7 +217,7 @@ internal static class ExtensionIslandProgressionGuard
         bool failClosedOnScopeError = false;
         try
         {
-            if (ExtensionIslandRuntime.TryScope(out CampaignSaveData owner))
+            if (ExtensionIslandRuntime.TryHostScope(out CampaignSaveData owner))
             {
                 if (IsSameInstance(nativeThis, owner))
                 {

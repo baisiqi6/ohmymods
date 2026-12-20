@@ -772,6 +772,9 @@ internal static partial class WorldConfigProfiles
         Tick(fromGameplayLoad: false);
         CoopConfigSync.Tick();
         CrossWorldMountDependencies.Tick();
+#if BIE || ANDROID
+        ExtensionIslandNetwork.Tick();
+#endif
         PatchWorld_GreedGrowBoss.Tick();
         CoopRpcTransport.Tick();
     }

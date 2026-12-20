@@ -306,7 +306,7 @@ internal static class CrossWorldMountRuntime
         {
             BiomeHolder biome = BiomeHolder.Inst;
             if (biome == null || !MountIslandSplitPolicy.IsSupportedExtensionBiome(biome.BiomeIndex)) return false;
-            if (NetworkBigBoss.IsOnline) return false;
+            if (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth) return false;
             GlobalSaveData global = GlobalSaveData.loaded;
             if (global != null && global.InChallenge) return false;
             if (IslandSaveData.isSavingGame) return false;
