@@ -146,6 +146,226 @@ internal static class FarmSpecialistCitizen
     private static readonly Dictionary<FarmSpecialistKind, (Action<Farmer, DroppableTool> Promoted,
         Action<Farmer> Released, Action<int, bool> ToolEnded, Func<bool> CanPickup)> Callbacks = new();
 
+#if BIE || (ANDROID && IL2CPP)
+    internal readonly record struct ClientCitizenPose(short NetId, byte Frame, bool FacingRight, float X, float Y, float Z);
+
+    private sealed class ClientTool
+    {
+        internal short NetId;
+        internal DroppableTool Native;
+        internal SpriteRenderer Renderer;
+        internal Sprite OriginalSprite;
+        internal Animator Animator;
+        internal bool AnimatorEnabled;
+    }
+
+    private sealed class ClientCitizen
+    {
+        internal short NetId;
+        internal Farmer Native;
+        internal SpriteRenderer NativeRenderer, Visual;
+        internal bool NativeRendererEnabled;
+        internal int LastFrame = -1;
+    }
+
+    private static readonly Dictionary<FarmSpecialistKind, List<ClientTool>> ClientTools = new();
+    private static readonly Dictionary<FarmSpecialistKind, List<ClientCitizen>> ClientCitizens = new();
+
+    internal static short TryGetDynamicNetId(GameObject go)
+    {
+        short id = go == null ? (short)0
+            : NetworkPostbox.Instance?.GetHeaderFromDynamicObject(go, tolerateFaults: true)?.NetID ?? 0;
+        return id > 0 ? id : (short)0;
+    }
+
+    internal static bool TryFindDynamicObject(short netId, Transform layer, out GameObject go)
+    {
+        go = null;
+        if (netId <= 0 || layer == null) return false;
+        var objects = NetworkPostbox.Instance?.DynamicObjects;
+        if (objects == null || !objects.TryGetValue(netId, out var header) || header == null || header.NetID != netId)
+            return false;
+        var candidate = header.referencedGO;
+        if (candidate == null || !candidate.activeInHierarchy || !candidate.transform.IsChildOf(layer)) return false;
+        go = candidate;
+        return true;
+    }
+
+    internal static void CollectToolNetIds(FarmSpecialistKind kind, Transform layer, List<short> netIds, int maxCount)
+    {
+        netIds.Clear();
+        foreach (var entry in Tracking.Tools)
+        {
+            if (netIds.Count >= maxCount) break;
+            var tool = entry.Data.Native;
+            if (entry.Kind != kind || entry.Transferred || !IsGroundTool(tool, layer)) continue;
+            short netId = TryGetDynamicNetId(tool.gameObject);
+            if (netId > 0) netIds.Add(netId);
+        }
+    }
+
+    internal static void SyncClientTools(FarmSpecialistKind kind, ReadOnlySpan<short> netIds, Transform layer, Sprite spriteOverride)
+    {
+        if (!ClientTools.TryGetValue(kind, out var tools)) ClientTools.Add(kind, tools = new());
+        for (int i = tools.Count - 1; i >= 0; i--)
+        {
+            var entry = tools[i];
+            if (netIds.IndexOf(entry.NetId) >= 0 && IsGroundTool(entry.Native, layer)
+                && TryFindDynamicObject(entry.NetId, layer, out var go) && go == entry.Native.gameObject) continue;
+            RestoreClientTool(entry);
+            tools.RemoveAt(i);
+        }
+
+        if (spriteOverride == null) return;
+        foreach (short netId in netIds)
+        {
+            if (!TryFindDynamicObject(netId, layer, out var go)) continue;
+            ClientTool entry = null;
+            foreach (var tracked in tools)
+                if (tracked.NetId == netId) { entry = tracked; break; }
+            if (entry == null)
+            {
+                var tool = go.GetComponent<DroppableTool>();
+                if (!IsGroundTool(tool, layer)) continue;
+                var renderer = tool.GetComponentInChildren<SpriteRenderer>(true);
+                var animator = tool.GetComponentInChildren<Animator>(true);
+                entry = new ClientTool
+                {
+                    NetId = netId, Native = tool, Renderer = renderer, OriginalSprite = renderer != null ? renderer.sprite : null,
+                    Animator = animator, AnimatorEnabled = animator != null && animator.enabled,
+                };
+                tools.Add(entry);
+            }
+
+            if (entry.Animator != null && entry.Animator.enabled) entry.Animator.enabled = false;
+            if (entry.Renderer != null && entry.Renderer.sprite != spriteOverride) entry.Renderer.sprite = spriteOverride;
+        }
+    }
+
+    private static void RestoreClientTool(ClientTool tool)
+    {
+        if (tool.Renderer != null) tool.Renderer.sprite = tool.OriginalSprite;
+        if (tool.Animator != null) tool.Animator.enabled = tool.AnimatorEnabled;
+    }
+
+    internal static void SyncClientCitizens(FarmSpecialistKind kind, ReadOnlySpan<ClientCitizenPose> poses,
+        Transform layer, SpriteRenderer reference, Func<int, Sprite> spriteForFrame, float dt, bool paused, int orderOffset = 0)
+    {
+        if (!ClientCitizens.TryGetValue(kind, out var citizens)) ClientCitizens.Add(kind, citizens = new());
+        for (int i = citizens.Count - 1; i >= 0; i--)
+        {
+            var entry = citizens[i];
+            bool present = false;
+            foreach (var pose in poses)
+                if (pose.NetId == entry.NetId) { present = true; break; }
+            if (present) continue;
+            DestroyClientCitizen(entry);
+            citizens.RemoveAt(i);
+        }
+
+        if (layer == null) return;
+        foreach (var pose in poses)
+        {
+            if (pose.NetId <= 0) continue;
+            ClientCitizen entry = null;
+            foreach (var tracked in citizens)
+                if (tracked.NetId == pose.NetId) { entry = tracked; break; }
+            if (entry == null)
+            {
+                entry = new ClientCitizen { NetId = pose.NetId };
+                citizens.Add(entry);
+            }
+
+            // Online guests can have a disabled Farmer with an enabled renderer.
+            var farmer = TryFindDynamicObject(pose.NetId, layer, out var go) ? go.GetComponent<Farmer>() : null;
+            if (entry.Native != farmer || (farmer == null && entry.NativeRenderer != null))
+            {
+                RestoreClientFarmer(entry);
+                if (farmer != null)
+                {
+                    entry.Native = farmer;
+                    entry.NativeRenderer = FarmerRenderer(farmer);
+                    entry.NativeRendererEnabled = entry.NativeRenderer != null && entry.NativeRenderer.enabled;
+                }
+            }
+            if (entry.NativeRenderer != null) entry.NativeRenderer.enabled = false;
+
+            bool first = entry.Visual == null;
+            if (first)
+            {
+                var root = new GameObject("KEM_FarmSpecialist_" + kind);
+                root.transform.SetParent(layer, false);
+                entry.Visual = root.AddComponent<SpriteRenderer>();
+                ZhugeVisuals.ApplyAppearance(entry.Visual, reference, orderOffset);
+                if (orderOffset == 0) entry.Visual.sortingOrder = 0;
+            }
+            var visual = entry.Visual;
+            if (first || entry.LastFrame != pose.Frame || visual.sprite == null)
+            {
+                visual.sprite = spriteForFrame(pose.Frame);
+                entry.LastFrame = pose.Frame;
+            }
+            ZhugeVisuals.SetFlipX(visual, !pose.FacingRight);
+            var target = new Vector3(pose.X, pose.Y, pose.Z);
+            var current = visual.transform.position;
+            if (first || (target - current).sqrMagnitude > 2.25f * 2.25f)
+                ZhugeVisuals.SetPosition(visual.transform, target);
+            else if (!paused && dt > 0f)
+                ZhugeVisuals.SetPosition(visual.transform, Vector3.Lerp(current, target, Mathf.Min(1f, 14f * dt)));
+        }
+    }
+
+    private static void RestoreClientFarmer(ClientCitizen entry)
+    {
+        if (entry.NativeRenderer != null) entry.NativeRenderer.enabled = entry.NativeRendererEnabled;
+        entry.Native = null;
+        entry.NativeRenderer = null;
+    }
+
+    private static void DestroyClientCitizen(ClientCitizen entry)
+    {
+        RestoreClientFarmer(entry);
+        if (entry.Visual == null) return;
+        ZhugeVisuals.SetEnabled(entry.Visual, false);
+        Object.Destroy(entry.Visual.gameObject);
+    }
+
+    private static void ReleaseClientFarmer(Farmer farmer)
+    {
+        if (farmer == null) return;
+        foreach (var citizens in ClientCitizens.Values)
+            foreach (var citizen in citizens)
+                if (citizen.Native == farmer) RestoreClientFarmer(citizen);
+    }
+
+    private static void ReleaseClientTool(Droppable droppable)
+    {
+        foreach (var tools in ClientTools.Values)
+            for (int i = tools.Count - 1; i >= 0; i--)
+                if (tools[i].Native == droppable)
+                {
+                    RestoreClientTool(tools[i]);
+                    tools.RemoveAt(i);
+                }
+    }
+
+    internal static void ClearClient(FarmSpecialistKind? kind = null)
+    {
+        foreach (var pair in ClientTools)
+        {
+            if (kind.HasValue && pair.Key != kind.Value) continue;
+            foreach (var entry in pair.Value) RestoreClientTool(entry);
+            pair.Value.Clear();
+        }
+        foreach (var pair in ClientCitizens)
+        {
+            if (kind.HasValue && pair.Key != kind.Value) continue;
+            foreach (var entry in pair.Value) DestroyClientCitizen(entry);
+            pair.Value.Clear();
+        }
+    }
+#endif
+
 #if MONO
     // These fields are public in the IL2CPP interop assemblies and private in the Mono assembly.
     private static readonly AccessTools.FieldRef<Farmer, IHaglet> FarmerBehaviour =
@@ -551,6 +771,9 @@ internal static class FarmSpecialistCitizen
 
     internal static void OnFarmerDisabled(Farmer farmer)
     {
+#if BIE || (ANDROID && IL2CPP)
+        ReleaseClientFarmer(farmer);
+#endif
         if (farmer != null) PopSpawnXs.Remove(farmer.gameObject.GetInstanceID());
         ReleaseCitizen(farmer, true, resumeBehaviour: false);
     }
@@ -558,6 +781,9 @@ internal static class FarmSpecialistCitizen
     internal static void OnFarmerEnabled(Farmer farmer)
     {
         if (farmer == null) return;
+#if BIE || (ANDROID && IL2CPP)
+        ReleaseClientFarmer(farmer);
+#endif
         if (IslandSaveData.poppingObjectsToScene)
         {
             float x = farmer.transform.position.x;
@@ -579,6 +805,9 @@ internal static class FarmSpecialistCitizen
     {
         if (droppable == null) return;
         int id = droppable.GetInstanceID();
+#if BIE || (ANDROID && IL2CPP)
+        ReleaseClientTool(droppable);
+#endif
         if (!Tracking.EndTool(id, out var entry)) return;
         bool pickedUp = droppable.pickedUp;
         RestoreTool(entry.Data);
