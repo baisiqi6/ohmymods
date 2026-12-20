@@ -12,9 +12,8 @@ namespace KingdomEnhancedMod;
 /// original native B, the last written multiplier, and up to two engineer danger caches. No
 /// persistence, no shadow HP, no orphan tables, no generic lifecycle service.
 ///
-/// Pause contract: a Menu pause in the same loaded world freezes the applied snapshot (B / HP / M /
-/// Ready / reason) with zero writes; authority loss / online / disabled are checked *before* the
-/// pause branch so a paused snapshot can never mask them. Time itself triggers no cleanup.
+/// A paused world freezes its applied snapshot (B / HP / M / Ready / reason). A host menu with
+/// an active client keeps maintenance running. Authority and feature enablement gate both paths.
 /// </summary>
 internal static class WallEngineerRuntime
 {
@@ -104,10 +103,36 @@ internal static class WallEngineerRuntime
 
     // ------------------------------------------------------------------ frozen API
 
+#if BIE || (ANDROID && IL2CPP)
+    private static bool _clientTick;
+    internal static WallEngineerStatus Status => _clientTick ? WallEngineerNetwork.ClientStatus : _status;
+#else
     internal static WallEngineerStatus Status => _status;
+#endif
 
     internal static void Tick(Managers managers, float now)
     {
+#if BIE || (ANDROID && IL2CPP)
+        if (WallEngineerNetwork.IsOnlineClient)
+        {
+            _clientTick = true;
+            WallEngineerNetwork.Tick(managers);
+            return;
+        }
+
+        if (_clientTick)
+        {
+            // A newly authoritative frame must capture the native cap after the mirror is returned.
+            if (!WallEngineerNetwork.OnWorldCleared())
+            {
+                WallEngineerNetwork.Tick(managers);
+                return;
+            }
+            _clientTick = false;
+            _appliedValid = false;
+            _dirty = true;
+        }
+#endif
         try
         {
             TickCore(managers, now);
@@ -117,6 +142,9 @@ internal static class WallEngineerRuntime
             SetStatus(EnabledNow(), _status.AuthorityAvailable, false, 0, 0, WallEngineerUnavailableReason.NativeEvidenceUnavailable);
             Fault("tick", ex);
         }
+#if BIE || (ANDROID && IL2CPP)
+        WallEngineerNetwork.Tick(managers);
+#endif
     }
 
     /// <summary>
@@ -126,6 +154,9 @@ internal static class WallEngineerRuntime
     /// </summary>
     internal static void Reset()
     {
+#if BIE || (ANDROID && IL2CPP)
+        WallEngineerNetwork.OnWorldCleared();
+#endif
         try { ReleaseAllForExit(_kingdom); }
         catch (Exception ex) { Fault("reset", ex); }
         for (int i = 0; i < Owned.Length; i++)
@@ -247,6 +278,9 @@ internal static class WallEngineerRuntime
         if (oldWall == null) return;
         try
         {
+#if BIE || (ANDROID && IL2CPP)
+            WallEngineerNetwork.OnWallLeaving(oldWall);
+#endif
             IntPtr ptr = Ptr(oldWall);
             if (ptr == IntPtr.Zero) return;
             for (int i = 0; i < Owned.Length; i++)
@@ -267,6 +301,9 @@ internal static class WallEngineerRuntime
         if (wall == null) return;
         try
         {
+#if BIE || (ANDROID && IL2CPP)
+            WallEngineerNetwork.OnWallLeaving(wall);
+#endif
             IntPtr ptr = Ptr(wall);
             for (int i = 0; i < Owned.Length; i++)
             {
@@ -300,6 +337,9 @@ internal static class WallEngineerRuntime
 
     internal static void NotifyKingdomDisabled()
     {
+#if BIE || (ANDROID && IL2CPP)
+        WallEngineerNetwork.OnWorldCleared();
+#endif
         try { ReleaseAllForExit(_kingdom); }
         catch (Exception ex) { Fault("kingdom-disable", ex); }
         _appliedValid = false;
@@ -418,13 +458,8 @@ internal static class WallEngineerRuntime
 
         if (!enabled)
         {
-            if (!online && authority) ReleaseAllForNativeReturn(now);
+            if (authority) ReleaseAllForNativeReturn(now);
             SetStatus(false, authority, false, 0, 0, WallEngineerUnavailableReason.Disabled);
-            return;
-        }
-        if (online)
-        {
-            SetStatus(true, authority, false, 0, 0, WallEngineerUnavailableReason.NetworkUnsupported);
             return;
         }
 
@@ -488,8 +523,7 @@ internal static class WallEngineerRuntime
         _scene = scene;
         _kingdom = kingdom; _game = game; _layerTransform = layer;
 
-        // Authority/online/disabled are decided above this point: a paused snapshot can never mask
-        // them. Faults must block the same-tick commit.
+        // Faults must block the same-tick commit.
         if (_faulted)
         {
             _faulted = false;
@@ -506,10 +540,11 @@ internal static class WallEngineerRuntime
 #endif
         bool sameApplied = _appliedValid && loadedTuple && _appliedK == kingdomPtr && _appliedW == worldPtr
             && _appliedL == layerPtr && _appliedScene == scene;
+        bool activePlay = IsActivePlayState(game, online);
 
         // Failed returns are finished before any load gate: release-only, original kingdom, never a
         // new application. Cadence-limited inside the helper.
-        if (state == Game.State.Playing && now >= _retryAfter && Writable())
+        if (activePlay && now >= _retryAfter && Writable())
             ReleaseRetainedOwners(now);
 
         if (!authority)
@@ -519,7 +554,7 @@ internal static class WallEngineerRuntime
             return;
         }
 
-        if (state == Game.State.Menu)
+        if (state == Game.State.Menu && !activePlay)
         {
             if (sameApplied)
             {
@@ -530,7 +565,7 @@ internal static class WallEngineerRuntime
             return;
         }
 
-        if (state != Game.State.Playing)
+        if (!activePlay)
         {
             // Intro or any other non-playable state: wait, keep the completed load event for the
             // eventual Playing, and never clamp before Playing.
@@ -819,6 +854,9 @@ internal static class WallEngineerRuntime
             {
                 damageable.initialHitPoints = target;
                 changed = true;
+#if BIE || (ANDROID && IL2CPP)
+                WallEngineerNetwork.NotifyHostDirty();
+#endif
             }
             // The written value is the truth from here on: later failures keep it for a safe retry.
             owned.AppliedMultiplier = multiplier;
@@ -968,11 +1006,7 @@ internal static class WallEngineerRuntime
 
     // ------------------------------------------------------------------ release
 
-    private static bool Writable()
-    {
-        try { return !SafeOnline() && SafeAuthority(); }
-        catch { return false; }
-    }
+    private static bool Writable() => SafeAuthority();
 
     /// <summary>Exit path: return everything still writable; keep blocked owners (B never lost).</summary>
     private static void ReleaseAllForExit(Kingdom kingdom)
@@ -1014,6 +1048,9 @@ internal static class WallEngineerRuntime
             case NativeLife.Destroyed:
                 // Native object truly gone: nothing can be returned safely; drop the record.
                 Owned[side] = null;
+#if BIE || (ANDROID && IL2CPP)
+                WallEngineerNetwork.NotifyHostDirty();
+#endif
                 return true;
             case NativeLife.Unknown:
                 owned.ReleaseBlocked = true;   // unreadable: keep the responsibility
@@ -1023,6 +1060,9 @@ internal static class WallEngineerRuntime
         if (ReleaseOwned(kingdom, owned))
         {
             Owned[side] = null;
+#if BIE || (ANDROID && IL2CPP)
+            WallEngineerNetwork.NotifyHostDirty();
+#endif
             return true;
         }
         owned.ReleaseBlocked = true;
@@ -1533,9 +1573,21 @@ internal static class WallEngineerRuntime
 
     // ------------------------------------------------------------------ helpers
 
+    private static bool IsActivePlayState(Game game, bool online)
+    {
+        if (game == null) return false;
+        var state = game.state;
+        if (state == Game.State.Playing) return true;
+#if BIE || (ANDROID && IL2CPP)
+        return online && state == Game.State.Menu && game.playingOrInMenuWithClient;
+#else
+        return false;
+#endif
+    }
+
     private static bool CanRead(bool observeFrame = false)
-        => FeatureOn() && _appliedValid && _loadDepth == 0 && LoadedTupleValid(observeFrame) && !SafePopping()
-           && Writable() && _game != null && _game.state == Game.State.Playing;
+        => FeatureOn() && Writable() && _appliedValid && _loadDepth == 0 && LoadedTupleValid(observeFrame)
+           && !SafePopping() && IsActivePlayState(_game, SafeOnline());
 
     private static bool FeatureOn()
     {
@@ -1659,5 +1711,36 @@ internal static class WallEngineerRuntime
             && _status.AppliedMultiplier == multiplier && _status.EligibleWallCount == walls
             && _status.Reason == reason) return;
         _status = new WallEngineerStatus(enabled, authority, ready, multiplier, walls, ++_version, reason);
+#if BIE || (ANDROID && IL2CPP)
+        WallEngineerNetwork.NotifyHostDirty();
+#endif
     }
+
+#if BIE || (ANDROID && IL2CPP)
+    internal static void CopyHostSyncSnapshot(out WallEngineerStatus status, out Wall leftWall, out int leftTargetInitial,
+        out Wall rightWall, out int rightTargetInitial)
+    {
+        status = _status;
+        if (!status.Ready)
+        {
+            leftWall = rightWall = null;
+            leftTargetInitial = rightTargetInitial = 0;
+            return;
+        }
+        leftWall = ReadAppliedOuter(Owned[0], out leftTargetInitial);
+        rightWall = ReadAppliedOuter(Owned[1], out rightTargetInitial);
+    }
+
+    private static Wall ReadAppliedOuter(OwnedWall owned, out int target)
+    {
+        target = 0;
+        if (owned == null || owned.AppliedMultiplier <= 0 || owned.ReleaseBlocked
+            || !LiveWall(owned) || !IsCurrentOuter(owned)
+            || !WallEngineerRules.TryAppliedInitial(owned.BaseInitial, owned.AppliedMultiplier, out int initial)) return null;
+        var damageable = owned.Wall._damageable;
+        if (damageable == null || damageable.initialHitPoints != initial) return null;
+        target = initial;
+        return owned.Wall;
+    }
+#endif
 }
