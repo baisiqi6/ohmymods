@@ -17,7 +17,7 @@ internal sealed class CustomShopStocks
         internal Action<bool> SetParked;
     }
     internal static readonly CustomShopStocks Musket = new(3, allowOnlineHost: true);
-    internal static readonly CustomShopStocks Shield = new(1, allowOnlineHost: false);
+    internal static readonly CustomShopStocks Shield = new(1, allowOnlineHost: true);
     private readonly Dictionary<ShopStockToken, Item> _items = new();
     private readonly CustomShopStockTransit _transit;
     private readonly bool _allowOnlineHost;

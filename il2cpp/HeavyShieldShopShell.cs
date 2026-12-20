@@ -36,7 +36,26 @@ internal static class HeavyShieldShopShell
     private static SpriteRenderer[] _renderers;
     private static ShopV2Visuals _v2;
     private static CustomShopLighting _lighting;
-    private static float _nextSiteCheck;
+    private static float _nextSiteCheck, _lastShopTick = float.NegativeInfinity;
+    private static bool _clientShop;
+    private static bool IsClient
+#if BIE || (ANDROID && IL2CPP)
+        => HeavyShieldNetwork.IsOnlineClient;
+#else
+        => false;
+#endif
+
+#if BIE || (ANDROID && IL2CPP)
+    private sealed class ClientPurchase
+    {
+        internal CurrencyType Currency;
+        internal Player Player;
+        internal Wallet Wallet;
+        internal DroppableCurrency[] Items;
+        internal uint RequestId;
+    }
+    private static ClientPurchase _pendingClientBuy;
+#endif
     private static long _shopLife;
     private static bool _registered, _clearing, _retiring, _menuSuspended, _failureLogged, _economyFault;
     private static float _retryAt, _cleanupRetryAt, _nextBowCheck;
@@ -96,15 +115,28 @@ internal static class HeavyShieldShopShell
     {
         try
         {
-            if (!CustomShopStocks.Shield.CheckContext(enabled))
-                throw new InvalidOperationException("stock cleanup pending: " + CustomShopStocks.Shield.Fault);
-            AdvanceFailedStarts();
-            ObserveNativeSettlement();
-#if IL2CPP || MONO
-            if (_retiring) { if (ShopUnscaledTime() >= _cleanupRetryAt) Clear(_retryReason); return; }
-#else
-            if (_retiring) { if (Time.unscaledTime >= _cleanupRetryAt) Clear(_retryReason); return; }
+            bool client = IsClient;
+            if (!client)
+            {
+                if (!CustomShopStocks.Shield.CheckContext(enabled))
+                    throw new InvalidOperationException("stock cleanup pending: " + CustomShopStocks.Shield.Fault);
+                AdvanceFailedStarts();
+                ObserveNativeSettlement();
+            }
+            float now = ShopUnscaledTime();
+            if (now < _lastShopTick)
+            {
+                _cleanupRetryAt = _retryAt = _nextBowCheck = _nextSiteCheck = now;
+#if !BIE || !IL2CPP || ANDROID
+                _nextHeaderCheck = now;
 #endif
+            }
+            _lastShopTick = now;
+            if (_retiring)
+            {
+                if (now >= _cleanupRetryAt) Clear(_retryReason);
+                return;
+            }
             var probe = Observe(enabled, out var kingdom, out var layer, useSnapshot: true);
             switch (HeroShopRetention.Decide(in probe))
             {
@@ -117,6 +149,16 @@ internal static class HeavyShieldShopShell
                 case HeroShopRetention.Outcome.ClearContextLost: Clear("context-lost"); return;
                 case HeroShopRetention.Outcome.ClearNonPlayable: Clear("left-playing-or-menu"); return;
                 case HeroShopRetention.Outcome.Active:
+#if BIE || (ANDROID && IL2CPP)
+                    if (client)
+                    {
+                        _lighting?.Tick(true);
+                        UpdateVisuals();
+                        UpdatePaymentGates();
+                        _status = HeavyShieldNetwork.ClientStatusText;
+                        return;
+                    }
+#endif
                     if (WithdrawOutsideTerritory()) return;
                     _lighting?.Tick(true);
                     _menuSuspended = false;
@@ -127,16 +169,24 @@ internal static class HeavyShieldShopShell
                     else if (!_bowUsableCached) _status = "等待原生 ToolBow 池就绪";
                     return;
                 case HeroShopRetention.Outcome.Keep:
-                    if (!_menuSuspended) { CancelPendingTransactionsBeforeNativeSave(); _menuSuspended = true; }
+                    if (!_menuSuspended)
+                    {
+                        CancelPendingTransactionsBeforeNativeSave();
+                        _menuSuspended = true;
+                    }
+#if BIE || (ANDROID && IL2CPP)
+                    if (!client && RemoteMenuOpen(Managers.Inst?.game))
+                    {
+                        if (WithdrawOutsideTerritory()) return;
+                        MaintainBowPrefab();
+                        ReconcilePaidBow(remoteMenu: true);
+                        UpdateVisuals();
+                    }
+#endif
                     UpdatePaymentGates(); _status = "已暂停，盾具店保留"; return;
                 case HeroShopRetention.Outcome.Create:
-#if IL2CPP || MONO
-                    if (ShopUnscaledTime() < _retryAt || ShopSaving()) return;
-                    _retryAt = ShopUnscaledTime() + 5f; Create(kingdom, layer); return;
-#else
-                    if (Time.unscaledTime < _retryAt || ShopSaving()) return;
-                    _retryAt = Time.unscaledTime + 5f; Create(kingdom, layer); return;
-#endif
+                    if (now < _retryAt || (!client && ShopSaving())) return;
+                    _retryAt = now + 5f; Create(kingdom, layer); return;
                 default: _status = "等待可用的单机领地"; return;
             }
         }
@@ -157,13 +207,21 @@ internal static class HeavyShieldShopShell
 #else
         bool hasShop = _object != null || _kingdom != null || _points != null;
 #endif
+        bool client = IsClient;
         bool context = TryContext(out kingdom, out layer, useSnapshot);
 #if IL2CPP || MONO
         bool sameWorld = context && hasShop && Il2CppFastRead.IsLive(_object) && Il2CppFastRead.IsLive(_kingdom) && Il2CppFastRead.IsLive(_layer)
 #else
         bool sameWorld = context && hasShop && _object != null && _kingdom != null && _layer != null
 #endif
-            && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
+            && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer && client == _clientShop;
+#if BIE || (ANDROID && IL2CPP)
+        if (sameWorld && client)
+        {
+            var position = HeavyShieldNetwork.ClientShopPosition;
+            if (_object.transform.position != position) _object.transform.position = position;
+        }
+#endif
 #if IL2CPP || MONO
         var state = context ? ShopState(useSnapshot) : default;
 #else
@@ -174,11 +232,15 @@ internal static class HeavyShieldShopShell
 #if IL2CPP || MONO
             FeatureEnabled = enabled, Offline = ShopOffline(useSnapshot),
 #else
-            FeatureEnabled = enabled, Offline = !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth,
+            FeatureEnabled = enabled, Offline = NetworkBigBoss.HasWorldAuth || client,
 #endif
-            HasShop = hasShop, SameScene = context, Playing = context && state == Game.State.Playing,
+            HasShop = hasShop, SameScene = context, Playing = context && (state == Game.State.Playing
+#if BIE || (ANDROID && IL2CPP)
+                || (client && state == Game.State.NetworkClientPlaying)
+#endif
+                ),
             Menu = context && state == Game.State.Menu, SameWorld = sameWorld,
-            HeaderOk = sameWorld && ObserveHeader(useSnapshot),
+            HeaderOk = sameWorld && (client || ObserveHeader(useSnapshot)),
 #if IL2CPP || MONO
             SceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object) && Il2CppFastRead.IsLive(_layer) && ShopLayerActive(_layer, useSnapshot)
 #else
@@ -209,10 +271,13 @@ internal static class HeavyShieldShopShell
     private static bool TryContext(out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
     {
         kingdom = null; layer = null;
+#if BIE || (ANDROID && IL2CPP)
+        if (IsClient && !HeavyShieldNetwork.ClientShopActive) return false;
+#endif
 #if IL2CPP || MONO
         if (!ShopOffline(useSnapshot)) return false;
 #else
-        if (NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return false;
+        if (!NetworkBigBoss.HasWorldAuth) return false;
 #endif
 #if BIE && (IL2CPP || MONO) && !ANDROID
         if (useSnapshot && FrameWorldContext.Frame >= 0)
@@ -252,23 +317,25 @@ internal static class HeavyShieldShopShell
     private static bool ShopOffline(bool useSnapshot)
     {
 #if BIE && !ANDROID
-        if (useSnapshot && FrameWorldContext.Frame >= 0) return !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth;
-        return !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth;
+        if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.HasWorldAuth || IsClient;
+        return NetworkBigBoss.HasWorldAuth || IsClient;
 #else
-        return !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth();
+        return Il2CppFastRead.HasWorldAuth() || IsClient;
 #endif
     }
+
+#endif
 
     private static float ShopUnscaledTime()
     {
 #if BIE && !ANDROID
         return FrameWorldContext.UnscaledTime;
-#else
+#elif IL2CPP
         return Il2CppFastRead.UnscaledTimeNow();
+#else
+        return Time.unscaledTime;
 #endif
     }
-
-#endif
 
     private static bool ShopSaving()
     {
@@ -292,7 +359,8 @@ internal static class HeavyShieldShopShell
     private static void Create(Kingdom kingdom, Transform layer)
     {
         _stage = "register-owner";
-        if (NetworkPostbox.Instance == null) return;
+        bool client = IsClient;
+        if (!client && NetworkPostbox.Instance == null) return;
         RegisterTypes();
         _stage = "resolve-shop-layers";
         if (!ShopV2Art.TryGet(ShopV2Kind.Shield, ShopV2Layout.RearCell, out var rear)
@@ -301,43 +369,60 @@ internal static class HeavyShieldShopShell
         { _status = "盾具店素材尚未就绪"; return; }
         if (!HeavyShieldArt.TryGetPaidShieldSprite(out _)) { _status = "盾具素材尚未就绪"; return; }
         var payables = Managers.Inst.payables;
-        _stage = "find-position";
-        // Native adapter supplies real payable and blocker intervals to the latest exclusion-provider contract.
-#if IL2CPP || MONO
-        float left = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Left);
-        float right = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Right);
-#else
-        float left = kingdom.GetBorderSideIntact(Side.Left);
-        float right = kingdom.GetBorderSideIntact(Side.Right);
-#endif
-        if (!HeroShopPlacementNative.Find(payables, left, right, ShopHalfWidth, out float position))
+        Vector3 shopPosition;
+        SpriteRenderer nativeRenderer;
+#if BIE || (ANDROID && IL2CPP)
+        if (client)
         {
-            _status = "领地中段暂时没有盾具店空位";
-            LogPlacementSkip(left, right, ShopHalfWidth);
-            return;
+            shopPosition = HeavyShieldNetwork.ClientShopPosition;
+            nativeRenderer = ClientShopRenderer(layer);
         }
-        _stage = "ground-reference";
-        if (!TryNativeGroundAnchor(layer, out float groundY, out var nativeRenderer))
+        else
+#endif
         {
-            _status = "等待原生商店地面参照";
-            LogPlacementSkip(left, right, ShopHalfWidth);
-            return;
+            _stage = "find-position";
+#if IL2CPP || MONO
+            float left = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Left);
+            float right = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Right);
+#else
+            float left = kingdom.GetBorderSideIntact(Side.Left);
+            float right = kingdom.GetBorderSideIntact(Side.Right);
+#endif
+            if (!HeroShopPlacementNative.Find(payables, left, right, ShopHalfWidth, out float position))
+            {
+                _status = "领地中段暂时没有盾具店空位";
+                LogPlacementSkip(left, right, ShopHalfWidth);
+                return;
+            }
+            _stage = "ground-reference";
+            if (!TryNativeGroundAnchor(layer, out float groundY, out nativeRenderer))
+            {
+                _status = "等待原生商店地面参照";
+                LogPlacementSkip(left, right, ShopHalfWidth);
+                return;
+            }
+            shopPosition = new Vector3(position, groundY, nativeRenderer.transform.position.z);
         }
         _lastPlacementSkip = null;
-        _kingdom = kingdom; _layer = layer; _postbox = NetworkPostbox.Instance;
+        _kingdom = kingdom; _layer = layer; _postbox = client ? null : NetworkPostbox.Instance;
+        _clientShop = client;
         _shopLife = checked(_shopLife + 1);
         _object = new GameObject("KEM_HeavyShieldShop"); _object.SetActive(false);
         _object.transform.SetParent(layer, false);
-        _object.transform.position = new Vector3(position, groundY, nativeRenderer.transform.position.z);
+        _object.transform.position = shopPosition;
         var renderer = _object.AddComponent<SpriteRenderer>(); renderer.sprite = rear;
-        renderer.sortingOrder = nativeRenderer.sortingOrder; renderer.sortingLayerID = nativeRenderer.sortingLayerID;
-        if (nativeRenderer.sharedMaterial != null) renderer.sharedMaterial = nativeRenderer.sharedMaterial;
+        if (nativeRenderer != null)
+        {
+            renderer.sortingOrder = nativeRenderer.sortingOrder;
+            renderer.sortingLayerID = nativeRenderer.sortingLayerID;
+            if (nativeRenderer.sharedMaterial != null) renderer.sharedMaterial = nativeRenderer.sharedMaterial;
+        }
         _v2 = ShopV2Visuals.Bind(_object, renderer, ShopV2Kind.Shield);
         if (_v2 == null) throw new InvalidOperationException("V2 shield shop layers unavailable");
         _renderers = new[] { renderer, _v2.State0, _v2.Merchant, _v2.Front };
         _points = new Point[Kinds.Length];
         for (int i = 0; i < _points.Length; i++) CreatePoint(i, ShopHalfWidth);
-        if (!HeaderMatches()) throw new InvalidOperationException("native registration failed");
+        if (!client && !HeaderMatches()) throw new InvalidOperationException("native registration failed");
         _lighting = new CustomShopLighting("HeavyShieldShop");
         if (!_lighting.Attach(_object.transform, CurrentBiomeIndex())) Log("lighting: " + _lighting.Status);
         _stage = "activate"; _object.SetActive(true);
@@ -345,9 +430,10 @@ internal static class HeavyShieldShopShell
         _headerOkCached = true;
         _nextHeaderCheck = Time.unscaledTime + .5f;
 #endif
-        MaintainBowPrefab(); UpdatePaymentGates(); UpdateVisuals();
+        if (!client) MaintainBowPrefab();
+        UpdatePaymentGates(); UpdateVisuals();
         _status = HeavyShieldIdentity.StatusText; _stage = "ready";
-        Log("native shop ready points=5 x=" + position.ToString("F2") + " y=" + groundY.ToString("F4"));
+        Log("shop ready points=5 x=" + shopPosition.x.ToString("F2") + " y=" + shopPosition.y.ToString("F4"));
     }
     private static float PointX(HeavyShieldPurchaseKind kind) => kind switch
     {
@@ -363,7 +449,8 @@ internal static class HeavyShieldShopShell
         point.Object = new GameObject("shield_pay_" + point.Payment.Kind);
         point.Object.transform.SetParent(_object.transform, false);
         point.Object.transform.localPosition = new Vector3(PointX(point.Payment.Kind), 0, 0);
-        point.Object.AddComponent<CRPCStamp>(); point.Owner = point.Object.AddComponent<HeavyShieldShopShellOwner>();
+        if (!_clientShop) point.Object.AddComponent<CRPCStamp>();
+        point.Owner = point.Object.AddComponent<HeavyShieldShopShellOwner>();
         point.Owner.Initialize(index, _shopLife); point.Payable = point.Object.AddComponent<PayableComponent>();
         point.Payable.forceBlockPayment = true; point.Payable.Init(point.Owner.Cast<IPayableComponentOwner>());
         point.Payable.Price = point.Payment.Price; point.Payable.Currency = point.Payment.Currency; point.Payable.priceIncrease = 0;
@@ -384,6 +471,7 @@ internal static class HeavyShieldShopShell
         LockIndicator.LockReason reason = LockIndicator.LockReason.Invalid;
         if (ownerInterface.IsLocked(null, out reason) || reason != LockIndicator.LockReason.NotLocked)
             throw new InvalidOperationException("owner lock-reason preflight failed");
+        if (_clientShop) return;
         point.Header = _postbox.RegisterObject(point.Object, CRPCType.SemiStatic);
         if (!PointHeaderMatches(point)) throw new InvalidOperationException("point registration failed");
     }
@@ -399,7 +487,9 @@ internal static class HeavyShieldShopShell
     }
     private static bool IsPlaying()
     {
-#if IL2CPP
+#if BIE || (ANDROID && IL2CPP)
+        return HeavyShieldRuntime.IsActivePlayState(Managers.Inst?.game);
+#elif IL2CPP
         var managers = Il2CppFastRead.ManagersInst();
         var game = Il2CppFastRead.IsLive(managers) ? managers.game : null;
         return Il2CppFastRead.IsLive(game) && game.state == Game.State.Playing;
@@ -411,9 +501,12 @@ internal static class HeavyShieldShopShell
     }
     private static bool CanStart(Point point, Player player)
     {
+#if BIE || (ANDROID && IL2CPP)
+        if (RemoteMenuOpen(Managers.Inst?.game)) return false;
+#endif
         if (player == null || !player.hasLocalAuthority || point.Disabled || _economyFault || _retiring || _menuSuspended
             || CustomShopStocks.Shield.Pending || _object == null || !_object.activeInHierarchy || IslandSaveData.isSavingGame
-            || !IsPlaying()
+            || !NetworkBigBoss.HasWorldAuth || !IsPlaying()
 #if IL2CPP && !ANDROID
             || !HeavyShieldRuntime.CheckCarrierPreflightReady(exactSelection: true)
 #else
@@ -429,6 +522,9 @@ internal static class HeavyShieldShopShell
         try
         {
             if (player == null || !TryPoint(index, life, out var point)) return false;
+#if BIE || (ANDROID && IL2CPP)
+            if (_clientShop || IsClient) return CanClientPay(point, player);
+#endif
             var payment = point.Payment; var lease = payment.Lease;
             if (payment.Busy) return payment.MayContinue(player.Pointer.ToInt64(),
                 point.Payable.Pointer.ToInt64(), life, point.Payable.Price, point.Payable.Currency,
@@ -439,6 +535,7 @@ internal static class HeavyShieldShopShell
     }
     private static void OnTransactionStarted(int index, long life, Player player)
     {
+        if (_clientShop || IsClient) return;
         Point point = null;
         bool ownStarted = false;
         try
@@ -501,7 +598,7 @@ internal static class HeavyShieldShopShell
                     || _layer == null || _layer.Pointer.ToInt64() != failed.World || _kingdom == null || _kingdom.Pointer.ToInt64() != failed.Kingdom
                     || layer == null || layer.Pointer.ToInt64() != failed.World
                     || managers.kingdom == null || managers.kingdom.Pointer.ToInt64() != failed.Kingdom
-                    || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth)
+                    || !NetworkBigBoss.HasWorldAuth)
                 { failed.HoldUnknown("failed-start-owner-context-changed"); continue; }
                 if (payer._payState == Player.PayState.Completed)
                 { failed.HoldUnknown("failed-start-already-completed"); continue; }
@@ -528,6 +625,7 @@ internal static class HeavyShieldShopShell
     }
     internal static void OnPay(int index, long life, Player player)
     {
+        if (_clientShop || !NetworkBigBoss.HasWorldAuth) return;
         if (!TryPoint(index, life, out var point) || player == null) return;
         var payment = point.Payment;
         try
@@ -555,6 +653,180 @@ internal static class HeavyShieldShopShell
             Log("OnPay outcome unknown: " + e.GetType().Name);
         }
     }
+#if BIE || (ANDROID && IL2CPP)
+    private static bool RemoteMenuOpen(Game game)
+        => game != null && game.state == Game.State.Menu && NetworkBigBoss.IsOnline && game.playingOrInMenuWithClient;
+
+    internal static bool IsShopPayable(Payable payable) => FindPoint(payable) != null;
+
+    private static Point FindPoint(Payable payable)
+    {
+        if (payable == null || _points == null) return null;
+        foreach (var point in _points)
+            if (point?.Payable != null && point.Payable.Pointer == payable.Pointer) return point;
+        return null;
+    }
+
+    private static bool HostShopLive(Game game)
+        => NetworkBigBoss.HasWorldAuth && HeavyShieldRuntime.Enabled && !_clientShop && !_clearing && !_retiring
+            && HeavyShieldRuntime.IsActivePlayState(game) && _object != null && _object.activeInHierarchy
+            && TryContext(out var kingdom, out var layer) && _kingdom != null && _layer != null
+            && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer && HeaderMatches()
+            && InsideCurrentTerritory();
+
+    private static bool HostPurchaseReady(bool exactSelection)
+        => !_economyFault && !AnyBusy() && !CustomShopStocks.Shield.Pending && !ShopSaving()
+            && BowUsable() && (exactSelection ? HeavyShieldRuntime.CheckCarrierPreflightReady(exactSelection: true)
+                : HeavyShieldRuntime.CarrierPreflightReady);
+
+    private static bool HostPointEnabled(HeavyShieldPurchaseKind kind)
+        => _points != null && _points[(int)kind] is { Disabled: false };
+
+    internal static void TryGetHostShopSnapshot(out bool active, out byte pointMask, out float x, out float y, out float z)
+    {
+        pointMask = 0;
+        (x, y, z) = (0f, 0f, 0f);
+        active = HostShopLive(Managers.Inst?.game);
+        if (!active) return;
+        var position = _object.transform.position;
+        (x, y, z) = (position.x, position.y, position.z);
+        if (HostPurchaseReady(exactSelection: false))
+        {
+            var session = HeavyShieldIdentity.ObservePurchaseGates();
+            foreach (var kind in Kinds)
+                if (HostPointEnabled(kind) && HeavyShieldIdentity.CanReservePurchase(session, kind))
+                    pointMask |= (byte)(1 << (int)kind);
+        }
+    }
+
+    internal static bool TryServeRemotePurchase(HeavyShieldPurchaseKind kind, byte expectedPrice)
+    {
+        if (!NetworkBigBoss.IsOnline || !NetworkBigBoss.IsClientPresent || !NetworkBigBoss.HasClientCaughtUp
+            || (byte)kind >= Kinds.Length
+            || expectedPrice != HeavyShieldShopPayment.PriceFor(kind) || !HostShopLive(Managers.Inst?.game)
+            || !HostPurchaseReady(exactSelection: true) || !HostPointEnabled(kind)
+            || !HeavyShieldIdentity.TryReservePurchase(kind, out var lease)) return false;
+
+        HeavyShieldCommitResult result;
+        try { result = Commit(lease); }
+        catch { result = HeavyShieldCommitResult.Unknown; }
+        if (result is HeavyShieldCommitResult.Applied or HeavyShieldCommitResult.AlreadyApplied)
+        {
+            HeavyShieldNetwork.NotifyHostDirty();
+            // A presentation fault must never turn a committed purchase into a refund.
+            try { UpdatePaymentGates(); UpdateVisuals(); }
+            catch (Exception e) { HeavyShieldIntegration.Fault("remote-shop-refresh", e); }
+            return true;
+        }
+        if (result == HeavyShieldCommitResult.Unknown) HoldUnknown(lease, "remote-buy-unknown");
+        else if (!HeavyShieldIdentity.ConfirmUnpaidCancellation(in lease)) HoldUnknown(lease, "remote-buy-cancel-failed");
+        return false;
+    }
+
+    private static bool CanClientPay(Point point, Player player)
+        => IsClient && _clientShop && !_clearing && !_retiring && !point.Disabled && _pendingClientBuy == null
+            && player != null && player.hasLocalAuthority && player.playerId == HeavyShieldSync.PlayerOne
+            && _layer != null && Managers.Inst?.world?.gameLayer == _layer
+            && HeavyShieldNetwork.ClientPlaying && HeavyShieldNetwork.ClientCanPayPoint(point.Payment.Kind)
+            && (player._payState != Player.PayState.Completed
+                || (player._completingPayable != null && player._completingPayable.Pointer == point.Payable.Pointer
+                    && player._floatingCurrency?.Count == point.Payment.Price));
+
+    internal static void BeginClientPurchase(Payable payable)
+    {
+        Player player = null;
+        try
+        {
+            var point = FindPoint(payable);
+            if (point == null) return;
+            player = payable.interactingPlayer ?? _kingdom?.playerTwo;
+            if (TryHoldClientCurrency(point, player)) return;
+        }
+        catch (Exception e) { HeavyShieldIntegration.Fault("client-buy-start", e); }
+        try
+        {
+            if (player == null || !player.hasLocalAuthority || player._completingPayable == null
+                || player._completingPayable.Pointer != payable.Pointer || !(player._floatingCurrency?.Count > 0))
+                return;
+            player.CancelTransaction();
+            player.DropFloatingCurrency();
+        }
+        catch (Exception e) { HeavyShieldIntegration.Fault("client-buy-drop", e); }
+    }
+
+    private static bool TryHoldClientCurrency(Point point, Player player)
+    {
+        if (!CanClientPay(point, player) || player._payState != Player.PayState.Completed) return false;
+        var payment = point.Payment;
+        var floating = player._floatingCurrency;
+        var items = new DroppableCurrency[payment.Price];
+        for (int i = 0; i < items.Length; i++)
+        {
+#if MONO
+            var item = floating[i] as DroppableCurrency;
+#else
+            var item = floating[i]?.TryCast<DroppableCurrency>();
+#endif
+            if (item == null || item.CurrencyType != payment.Currency) return false;
+            items[i] = item;
+        }
+        var pending = new ClientPurchase { Currency = payment.Currency, Player = player, Wallet = player.wallet, Items = items };
+        if (!HeavyShieldNetwork.TryBeginClientBuy(payment.Kind, (byte)payment.Price, out pending.RequestId)) return false;
+        _pendingClientBuy = pending;
+        floating.Clear();
+        UpdatePaymentGates();
+        return true;
+    }
+
+    internal static void ApplyClientBuyOutcome(HeavyShieldSync.BuyStatus status, uint requestId)
+    {
+        var pending = _pendingClientBuy;
+        if (pending == null || pending.RequestId != requestId) return;
+        _pendingClientBuy = null;
+        try
+        {
+            if (status == HeavyShieldSync.BuyStatus.Approved)
+            {
+                foreach (var item in pending.Items)
+                    if (item != null) item.PayableTransactionComplete();
+                return;
+            }
+            bool sameLayer = _layer != null && Managers.Inst?.world?.gameLayer == _layer;
+            int missing = 0;
+            foreach (var item in pending.Items)
+            {
+                if (item != null && sameLayer) item.DropFromIndicator();
+                else missing++;
+            }
+            if (missing > 0)
+            {
+                var wallet = pending.Wallet != null ? pending.Wallet : pending.Player?.wallet;
+                if (wallet != null) wallet.AddCurrency(pending.Currency, missing);
+            }
+        }
+        finally { UpdatePaymentGates(); }
+    }
+
+    internal static void CancelClientPurchase()
+    {
+        if (_pendingClientBuy != null) HeavyShieldNetwork.CancelClientBuy();
+    }
+
+    private static SpriteRenderer ClientShopRenderer(Transform layer)
+    {
+        var all = Managers.Inst.payables.AllPayables;
+        for (int i = 0; all != null && i < Math.Min(all.Length, 4096); i++)
+        {
+            var shop = all[i];
+            if (shop == null || !shop.isActiveAndEnabled || shop.TryCast<PayableShop>() == null
+                || !shop.transform.IsChildOf(layer)) continue;
+            var native = shop.GetComponentInChildren<SpriteRenderer>();
+            if (native != null) return native;
+        }
+        return null;
+    }
+#endif
+
     private static HeavyShieldCommitResult Commit(HeavyShieldPurchaseLease lease)
     {
         if (HeavyShieldShopPayment.IsGem(lease.Kind)) return HeavyShieldIdentity.CompleteGemPayment(in lease);
@@ -602,6 +874,16 @@ internal static class HeavyShieldShopShell
     private static void UpdatePaymentGates()
     {
         if (_points == null) return;
+#if BIE || (ANDROID && IL2CPP)
+        if (_clientShop)
+        {
+            foreach (var point in _points)
+                if (point?.Payable != null)
+                    point.Payable.forceBlockPayment = _clearing || _retiring || point.Disabled || _pendingClientBuy != null
+                        || !HeavyShieldNetwork.ClientCanPayPoint(point.Payment.Kind);
+            return;
+        }
+#endif
         bool globalBlocked = _economyFault || _retiring || _menuSuspended || ShopSaving()
             || !HeavyShieldRuntime.CarrierPreflightReady || !_bowUsableCached || AnyBusy();
 #if IL2CPP || MONO
@@ -628,6 +910,7 @@ internal static class HeavyShieldShopShell
     internal static void CancelPendingTransactionsBeforeNativeSave() => CancelPendingTransactions();
     internal static void CancelPendingTransactions()
     {
+        if (_clientShop || IsClient) return;
         if (_points == null) return;
         foreach (var point in _points)
         {
@@ -723,7 +1006,8 @@ internal static class HeavyShieldShopShell
         if (_clearing || !TryPoint(index, life, out var point) || owner == null || point.Owner == null
             || owner.Pointer != point.Owner.Pointer) return;
         // Hiding one interaction point never destroys the whole shop.
-        point.Disabled = true; Cancel(point, point.Payer);
+        point.Disabled = true;
+        if (!_clientShop) Cancel(point, point.Payer);
     }
     internal static void Clear(string reason)
     {
@@ -731,6 +1015,10 @@ internal static class HeavyShieldShopShell
         HeavyShieldRuntime.InvalidateCarrierPreflight();
 #endif
         if (_clearing) return;
+        bool client = _clientShop || IsClient;
+#if BIE || (ANDROID && IL2CPP)
+        CancelClientPurchase();
+#endif
         _clearing = true; _retiring = true; _retryReason = reason;
         _bowUsableCached = false;
 #if !BIE || !IL2CPP || ANDROID
@@ -740,11 +1028,11 @@ internal static class HeavyShieldShopShell
         try
         {
             CancelPendingTransactions();
-            if (HasUnsettledNativeTransaction())
+            if (!client && HasUnsettledNativeTransaction())
             {
                 UpdatePaymentGates(); _cleanupRetryAt = Time.unscaledTime + .1f; _status = "等待原生付款清理完成"; return;
             }
-            if (reason == "territory-contracted")
+            if (!client && reason == "territory-contracted")
             {
                 if (_paidBow != null && !_paidBow.pickedUp && _paidBow.friendlyClaimer == null && _paidBow.enemyClaimer == null)
                 {
@@ -761,12 +1049,12 @@ internal static class HeavyShieldShopShell
                         throw new InvalidOperationException("stock safe anchor unavailable");
                 }
             }
-            else if (!CustomShopStocks.Shield.ReleaseAll())
+            else if (!client && !CustomShopStocks.Shield.ReleaseAll())
                 throw new InvalidOperationException("stock release failed: " + CustomShopStocks.Shield.Fault);
             if (_points != null) foreach (var point in _points)
             {
                 if (point == null) continue;
-                if (point.Payment.Armed) point.Payment.LatchUnknown("shop-retired-without-cancellation-proof", HoldUnknown);
+                if (!client && point.Payment.Armed) point.Payment.LatchUnknown("shop-retired-without-cancellation-proof", HoldUnknown);
                 if (point.Payable != null)
                 {
                     point.Payable.forceBlockPayment = true;
@@ -776,7 +1064,7 @@ internal static class HeavyShieldShopShell
                     if (point.Started != null) point.Payable.remove_OnTransactionStartedCallback(point.Started);
 #endif
                 }
-                if (_postbox != null && point.Header != null && point.Object != null
+                if (!client && _postbox != null && point.Header != null && point.Object != null
                     && _postbox.MasterSemiCRPCHLookup.TryGetValue(point.Object, out var found)
                     && found != null && found.Pointer == point.Header.Pointer)
                     _postbox.DeregisterObject(point.Object, point.Header.NetID, CRPCType.SemiStatic);
@@ -786,13 +1074,17 @@ internal static class HeavyShieldShopShell
             _v2?.Clear(); _v2 = null;
             _object = null; _points = null; _kingdom = null; _layer = null; _postbox = null; _renderers = null;
             _bowPrefab = null; _bowPool = null; _pools = null; _bowPrefabId = 0; _nextBowCheck = 0;
-            _retiring = false; _menuSuspended = false; _cleanupRetryAt = 0;
+            _retiring = false; _clientShop = false; _menuSuspended = false; _cleanupRetryAt = 0;
+            _nextSiteCheck = 0;
             _status = "盾具店已清理";
+#if BIE || (ANDROID && IL2CPP)
+            if (!client) HeavyShieldNetwork.NotifyHostDirty();
+#endif
         }
         catch (Exception e)
         {
             _retryReason = "error";
-            if (!CustomShopStocks.Shield.ReleaseAll()) _status = "库存临时状态恢复待重试：" + CustomShopStocks.Shield.Fault;
+            if (!client && !CustomShopStocks.Shield.ReleaseAll()) _status = "库存临时状态恢复待重试：" + CustomShopStocks.Shield.Fault;
             _cleanupRetryAt = Time.unscaledTime + 1f; Log("cleanup deferred reason=" + reason + ": " + e.GetType().Name);
         }
         finally { _clearing = false; }
@@ -850,7 +1142,11 @@ internal static class HeavyShieldShopShell
         if (_v2 == null) return;
         float now = VisualTime();
         _v2.TickMerchant(now);
-        var view = HeavyShieldIdentity.GetQuotaView();
+        var view =
+#if BIE || (ANDROID && IL2CPP)
+            _clientShop ? HeavyShieldNetwork.ClientQuotaView :
+#endif
+            HeavyShieldIdentity.GetQuotaView();
         _v2.TickShield(view.Ready, view.Unknown, view.MoldUnlocked, view.LeftExtra, view.RightExtra,
             view.LeftOccupied, view.RightOccupied, now);
     }
@@ -906,7 +1202,12 @@ internal static class HeavyShieldShopShell
     internal static void ObservePaidBow(DroppableTool bow)
     {
         if (bow == null || !HeavyShieldIdentity.TryGetPaidBow(bow, out var handle) || !HeavyShieldIdentity.ValidateCareer(in handle)) return;
-        _paidBow = bow; ReconcilePaidBow();
+        _paidBow = bow;
+#if BIE || (ANDROID && IL2CPP)
+        ReconcilePaidBow(remoteMenu: RemoteMenuOpen(Managers.Inst?.game));
+#else
+        ReconcilePaidBow();
+#endif
     }
     internal static bool IsStockParked(DroppableTool bow)
     {
@@ -927,10 +1228,13 @@ internal static class HeavyShieldShopShell
         }
         marker.SetParked(parked);
     }
-    private static void ReconcilePaidBow()
+    private static void ReconcilePaidBow(bool remoteMenu = false)
     {
         if (!Live(_paidBow) || !Live(_object) || !Live(_layer) || IslandSaveData.isSavingGame
             || !IsPlaying()) return;
+#if BIE || (ANDROID && IL2CPP)
+        if (Managers.Inst?.game?.state == Game.State.Menu && !remoteMenu) return;
+#endif
         if (!HeavyShieldIdentity.TryGetPaidBow(_paidBow, out var handle) || !HeavyShieldIdentity.ValidateCareer(in handle)) { _paidBow = null; return; }
 #if IL2CPP
         if (Il2CppFastRead.ComponentGameObjectObjectPtr(_paidBow) == IntPtr.Zero
@@ -954,6 +1258,26 @@ internal static class HeavyShieldShopShell
             || !HeavyShieldIdentity.TryGetPaidBow(tool, out var current) || current != handle) return;
         marker.Place(tool, in handle, target);
     }
+    private static bool TryGetRetentionBorders(out float left, out float right)
+    {
+        left = right = 0f;
+        if (_object == null || _kingdom == null) return false;
+#if IL2CPP || MONO
+        left = HeroShopPlacementNative.RetentionBorderSide(_kingdom, Side.Left);
+        right = HeroShopPlacementNative.RetentionBorderSide(_kingdom, Side.Right);
+#else
+        left = _kingdom.GetBorderSideIntact(Side.Left);
+        right = _kingdom.GetBorderSideIntact(Side.Right);
+#endif
+        return float.IsFinite(left) && float.IsFinite(right) && left <= right;
+    }
+
+    private static bool InsideCurrentTerritory()
+    {
+        if (!TryGetRetentionBorders(out float left, out float right)) return false;
+        return HeroShopPlacement.Inside(left, right, _object.transform.position.x, ShopHalfWidth);
+    }
+
     private static bool WithdrawOutsideTerritory()
     {
 #if IL2CPP || MONO
@@ -964,13 +1288,7 @@ internal static class HeavyShieldShopShell
         if (now < _nextSiteCheck || IslandSaveData.isSavingGame || Time.timeScale <= 0f) return false;
 #endif
         _nextSiteCheck = now + .5f;
-#if IL2CPP || MONO
-        float left = HeroShopPlacementNative.RetentionBorderSide(_kingdom, Side.Left);
-        float right = HeroShopPlacementNative.RetentionBorderSide(_kingdom, Side.Right);
-#else
-        float left = _kingdom.GetBorderSideIntact(Side.Left), right = _kingdom.GetBorderSideIntact(Side.Right);
-#endif
-        if (!float.IsFinite(left) || !float.IsFinite(right) || left > right) return false;
+        if (!TryGetRetentionBorders(out float left, out float right)) return false;
         if (HeroShopPlacement.Inside(left, right, _object.transform.position.x, ShopHalfWidth)) return false;
         Clear("territory-contracted"); _retryAt = 0f; return true;
     }

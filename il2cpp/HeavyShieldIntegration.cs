@@ -66,8 +66,18 @@ internal static class HeavyShieldIntegration
 
     internal static void Tick()
     {
-        try { HeavyShieldPersistence.TickBinding(); } catch (Exception e) { Fault("binding", e); }
-        try { HeavyShieldShopShell.Tick(ModConfig.Enabled != null && ModConfig.Enabled.Value
+#if BIE || (ANDROID && IL2CPP)
+        HeavyShieldNetwork.Tick();
+        if (!HeavyShieldNetwork.IsOnlineClient)
+#endif
+        {
+            try { HeavyShieldPersistence.TickBinding(); } catch (Exception e) { Fault("binding", e); }
+        }
+        try { HeavyShieldShopShell.Tick(
+#if BIE || (ANDROID && IL2CPP)
+            HeavyShieldNetwork.IsOnlineClient ? HeavyShieldNetwork.ClientActive :
+#endif
+            ModConfig.Enabled != null && ModConfig.Enabled.Value
             && ModConfig.HeavyShieldEnabled != null && ModConfig.HeavyShieldEnabled.Value); }
         catch (Exception e) { Fault("shop", e); }
         try { HeavyShieldRuntime.Tick(); } catch (Exception e) { Fault("runtime", e); }

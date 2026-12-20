@@ -47,7 +47,11 @@ class ShopShellContract(unittest.TestCase):
         self.assertIn("ValidatePurchase", can_pay)
         self.assertIn("CanReservePurchase", method_body("private static bool CanStart(Point point, Player player)"))
         self.assertIn("CarrierPreflightReady", SHELL)
-        self.assertNotIn("wallet.AddCurrency", SHELL)
+        for signature in ("internal static void OnPay(", "private static void Cancel(",
+                          "private static void AdvanceFailedStarts(", "private static void OnTransactionStarted(",
+                          "internal static void Clear("):
+            with self.subTest(method=signature):
+                self.assertNotIn("wallet.AddCurrency", method_body(signature))
         self.assertNotIn("Professions", SHELL)
 
     def test_registration_precedes_activation_and_cleanup_matches_header(self):
@@ -67,7 +71,12 @@ class ShopShellContract(unittest.TestCase):
 
     def test_world_and_menu_gates(self):
         self.assertIn("HeroShopRetention.Decide(in probe)", SHELL)
-        self.assertIn("NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth", SHELL)
+        for signature in ("private static bool CanStart(", "internal static void OnPay(",
+                          "private static void AdvanceFailedStarts("):
+            with self.subTest(method=signature):
+                self.assertIn("!NetworkBigBoss.HasWorldAuth", method_body(signature))
+        for gate in ("RemoteMenuOpen", "WithdrawOutsideTerritory", "InsideCurrentTerritory"):
+            self.assertIn(f"private static bool {gate}(", SHELL)
         self.assertIn("kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer", SHELL)
         self.assertIn("Game.State.Menu", SHELL)
         self.assertIn("HeroShopPlacementNative.Find", SHELL)

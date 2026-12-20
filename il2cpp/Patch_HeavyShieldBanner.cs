@@ -132,6 +132,7 @@ internal static class HeavyShieldBanner
     private static long _world, _nextActivation;
     private static int _land = -1, _diagnostics;
     private static bool _contextUnavailableLogged;
+    internal static Func<bool> HasOnlineWorldAuthority { get; set; }
 
     internal static void Tick(in HeavyShieldCampaignToken campaign, long world,
         IReadOnlyList<HeavyShieldBannerCandidate> candidates, bool selecting)
@@ -289,7 +290,7 @@ internal static class HeavyShieldBanner
 
     private static int LocalIndex(Player player)
     {
-        if (player == null || !player.hasLocalAuthority) return -1;
+        if (player == null || (!player.hasLocalAuthority && HasOnlineWorldAuthority?.Invoke() != true)) return -1;
         var managers = Managers.Inst;
         var kingdom = managers != null ? managers.kingdom : null;
         if (kingdom == null) return -1;

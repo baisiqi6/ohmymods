@@ -233,6 +233,7 @@ internal static class HeavyShieldActorVisuals
         internal IntPtr Pointer;
         internal int GoId;
         internal long Life;
+        internal bool ClientMirror;
         internal SpriteRenderer Native;
         internal GameObject CarrierGameObject, NativeGameObject;
         internal Transform CarrierTransform, NativeTransform, OwnTransform;
@@ -268,6 +269,10 @@ internal static class HeavyShieldActorVisuals
     private static bool _loggedFailure;
 
     internal static bool Register(Archer carrier, long life)
+        => Register(carrier, life, false, 1, default, default, false, false);
+
+    private static bool Register(Archer carrier, long life, bool clientMirror, int facing,
+        HeavyShieldStance stance, HeavyShieldWear wear, bool threatened, bool motionKnown)
     {
         if (carrier == null || life <= 0) return false;
         int id = Id(carrier);
@@ -275,13 +280,13 @@ internal static class HeavyShieldActorVisuals
         if (id == 0 || pointer == IntPtr.Zero) return false;
         try
         {
-            if (!carrier.gameObject.activeInHierarchy || HeroArcherRuntime.IsHero(carrier)
-                || MusketeerRuntime.IsMusketeer(carrier)) return false;
+            if (!carrier.gameObject.activeInHierarchy || (!clientMirror
+                && (HeroArcherRuntime.IsHero(carrier) || MusketeerRuntime.IsMusketeer(carrier)))) return false;
         }
         catch (Exception) { return false; }
         if (Active.TryGetValue(id, out var old))
         {
-            if (Same(old, carrier, life)) return true;
+            if (old.ClientMirror == clientMirror && Same(old, carrier, life)) return true;
             if (!Remove(id)) return false;
         }
         SpriteRenderer native = FindNative(carrier);
@@ -291,15 +296,21 @@ internal static class HeavyShieldActorVisuals
         if (!HeavyShieldArt.TryGetSoldierSprite(0, out Sprite first) || first == null) return false;
         if (!EnsureDriver()) return false;
 
-        if (!HeavyShieldIdentity.TryGetSoldier(carrier, out var career) || career.Life != life
-            || !HeavyShieldIdentity.ValidateCareer(career)) return false;
+        HeavyShieldCareerHandle career = default;
+        if (!clientMirror && (!HeavyShieldIdentity.TryGetSoldier(carrier, out career) || career.Life != life
+            || !HeavyShieldIdentity.ValidateCareer(career))) return false;
         var carrierObject = carrier.gameObject;
         var nativeTransform = native.transform;
         var state = new Visual { Carrier = carrier, Pointer = pointer, GoId = id, Life = life, Native = native,
             CarrierGameObject = carrierObject, CarrierTransform = carrierObject.transform,
             NativeGameObject = native.gameObject, NativeTransform = nativeTransform,
             Career = career, NativePointer = native.Pointer, NativeId = ObjectId(native), Scene = Scene(carrierObject),
-            Facing = career.Side == HeavyShieldQuota.Side.Left ? -1 : 1 };
+            ClientMirror = clientMirror, Facing = clientMirror ? facing : career.Side == HeavyShieldQuota.Side.Left ? -1 : 1 };
+        if (clientMirror)
+        {
+            state.Pose.SetWear(wear);
+            state.Pose.SetPresentation(stance, threatened, motionKnown);
+        }
         state.Pose.Gait.ResetPhase(); // Every new visual/life starts with no borrowed motion baseline.
         try
         {
@@ -342,6 +353,54 @@ internal static class HeavyShieldActorVisuals
             return false;
         }
     }
+
+#if BIE || (ANDROID && IL2CPP)
+    internal static void SyncClientSoldier(Archer carrier, int facing, HeavyShieldStance stance,
+        HeavyShieldWear wear, bool threatened, bool motionKnown)
+    {
+        if (!TryClientMirror(carrier, out var state) || state.Suspended || !VisibilityProof(state, false))
+        {
+            if (state?.ClientMirror == true && !Remove(state.GoId)) return;
+            Register(carrier, 1, true, facing, stance, wear, threatened, motionKnown);
+            return;
+        }
+        SetFacing(carrier, state.Life, facing);
+        state.Pose.SetWear(wear);
+        state.Pose.SetPresentation(stance, threatened, motionKnown);
+    }
+
+    private static bool TryClientMirror(Archer carrier, out Visual state)
+        => TryState(carrier, 1, out state) && state.ClientMirror;
+
+    internal static void PruneClientMirrors(Func<Archer, bool> keep)
+    {
+        // Collect before removal so the same enumeration is safe on Unity Mono.
+        List<int> stale = null;
+        foreach (var pair in Active)
+        {
+            if (!pair.Value.ClientMirror || (keep != null && keep(pair.Value.Carrier)
+                && VisibilityProof(pair.Value, false))) continue;
+            (stale ??= new List<int>(HeavyShieldSync.MaxSoldiers)).Add(pair.Key);
+        }
+        if (stale != null)
+            foreach (int id in stale) Remove(id);
+    }
+
+    internal static void ClearClientMirrors() => PruneClientMirrors(null);
+
+    internal static void TriggerClientAction(Archer carrier, HeavyShieldAction action)
+    {
+        if (!TryClientMirror(carrier, out var state) || !Qualified(state)) return;
+        state.Pose.Trigger(action);
+        if (action is HeavyShieldAction.Block or HeavyShieldAction.Break) state.Fx?.OnBlock();
+    }
+
+    internal static void PlayClientBashWave(Archer carrier)
+    {
+        if (TryClientMirror(carrier, out var state) && Qualified(state))
+            HeavyShieldBlockFx.PlayBashWave(state.Own, state.CarrierTransform.position, state.Facing);
+    }
+#endif
 
     internal static bool HasVisual(Archer carrier, long life)
         => TryState(carrier, life, out _);
@@ -497,7 +556,12 @@ internal static class HeavyShieldActorVisuals
 #else
             float delta = Time.deltaTime;
 #endif
-            state.Pose.Tick(delta, SampleMotion(state, HeavyShieldRuntime.Playing));
+            bool playing =
+#if BIE || (ANDROID && IL2CPP)
+                state.ClientMirror ? HeavyShieldNetwork.ClientPlaying :
+#endif
+                HeavyShieldRuntime.Playing;
+            state.Pose.Tick(delta, SampleMotion(state, playing));
             bool nativeVisible = AndroidUnityCompat.NativeVisible(state.Native, state.HidNative);
             if (!nativeVisible)
             {
@@ -773,6 +837,16 @@ internal static class HeavyShieldActorVisuals
         {
             var root = state.CarrierGameObject;
             var native = state.Native;
+#if BIE || (ANDROID && IL2CPP)
+            if (state.ClientMirror)
+                return Live(state.Carrier) && state.Carrier.Pointer == state.Pointer
+                    && Live(root) && RootPointer(state.Carrier) == root.Pointer
+                    && (allowInactive || ActiveInHierarchy(root)) && Scene(root) == state.Scene
+                    && Live(native) && native.Pointer == state.NativePointer && ObjectId(native) == state.NativeId
+                    && Live(state.NativeGameObject) && RootPointer(native) == state.NativeGameObject.Pointer
+                    && ChildOf(state.NativeTransform, state.CarrierTransform)
+                    && (allowInactive || HeavyShieldNetwork.IsClientSoldier(state.Carrier));
+#endif
             if (!Live(state.Carrier) || state.Carrier.Pointer != state.Pointer
                 || !Live(root) || RootPointer(state.Carrier) != root.Pointer
                 || root.Pointer != state.Career.Root || ObjectId(root) != state.Career.GoId
