@@ -443,6 +443,7 @@ internal static class Program
         SingleSideAndDedupe();
         PhysicalLayersAndTrees();
         ApplyAndPauseFreeze();
+        OnlineAuthorityRegression();
         RosterSameCountReplacement();
         DisableAndReplaceReturn();
         NativeRepairReturnRegression();
@@ -1122,6 +1123,44 @@ internal static class Program
 
     // 纯文案（PC/ANDROID 同一实现，唯一源为生产 WallEngineerStatusText）：只核对输出表，
     // 不复制第二份 formatter。
+    private static void OnlineAuthorityRegression()
+    {
+        ResetAll();
+        NetworkBigBoss.IsOnline = true;
+        NetworkBigBoss.HasWorldAuth = true;
+        WorldFixture host = Build(10, leftInitial: 110, rightInitial: 125);
+        var status = Apply(host);
+        Check(status.Ready && status.AuthorityAvailable, "online host is ready");
+        Eq(status.AppliedMultiplier, 2, "online host M2 status");
+        Eq(host.Left._damageable.initialHitPoints, 220, "online host left M2 cap");
+        Eq(host.Right._damageable.initialHitPoints, 250, "online host right M2 cap");
+
+        for (int i = 0; i < 10; i++) host.Kingdom.Workers.Items.Add(Attach(host, MakeWorker()));
+        WallEngineerRuntime.NotifyRosterChanged();
+        Tick(host);
+        Eq(WallEngineerRuntime.Status.AppliedMultiplier, 3, "online host M3 status");
+        Eq(host.Left._damageable.initialHitPoints, 330, "online host left M3 cap");
+        Eq(host.Right._damageable.initialHitPoints, 375, "online host right M3 cap");
+        ModConfig.Enabled.Value = false;
+        Tick(host);
+        Eq(WallEngineerRuntime.Status.Reason, WallEngineerUnavailableReason.Disabled, "online host disabled status");
+        Eq(host.Left._damageable.initialHitPoints, 110, "online host returns left native cap");
+        Eq(host.Right._damageable.initialHitPoints, 125, "online host returns right native cap");
+
+        ResetAll();
+        NetworkBigBoss.IsOnline = true;
+        NetworkBigBoss.HasWorldAuth = false;
+        WorldFixture guest = Build(20, leftInitial: 110, rightInitial: 125);
+        status = Apply(guest);
+        Check(!status.Ready && !status.AuthorityAvailable, "online guest fails closed");
+        Eq(status.Reason, WallEngineerUnavailableReason.NoAuthority, "online guest without network bridge has no authority");
+        Eq(guest.Left._damageable.initialHitPoints, 110, "online guest never writes left cap");
+        Eq(guest.Right._damageable.initialHitPoints, 125, "online guest never writes right cap");
+        Eq(guest.Left._damageable.hitPoints, 70, "online guest never writes left HP");
+        Eq(guest.Right._damageable.hitPoints, 90, "online guest never writes right HP");
+        Eq(guest.Kingdom.AddWorkCalls, 0, "online guest never assigns repairs");
+    }
+
     private static void WallStatusTextRegression()
     {
         Eq(WallEngineerStatusText.Format(StatusWith(WallEngineerUnavailableReason.None)), "未生效", "text none");

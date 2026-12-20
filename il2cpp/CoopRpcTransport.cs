@@ -21,6 +21,7 @@ internal static class CoopRpcTransport
     internal const byte ChannelHeavyShield = 6;
     internal const byte ChannelCrossWorldMounts = 7;
     internal const byte ChannelEnemyEvents = 8;
+    internal const byte ChannelWallEngineer = 9;
 
     internal const int HeaderBytes = 9;
     internal const int MaxPayloadBytes = 192;
