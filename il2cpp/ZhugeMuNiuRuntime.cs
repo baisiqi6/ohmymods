@@ -43,6 +43,11 @@ internal static class ZhugeMuNiuRuntime
         internal ZhugeMuNiuLeisureState Leisure;
         internal bool AtLeisure;
         internal float FarmX, RestX, RestCenterX;
+#if BIE || (ANDROID && IL2CPP)
+        internal int LastFrame = -1;
+        internal bool LastFacingRight, LastEmitsDust;
+        internal float LastX, LastY;
+#endif
         internal float X => Behavior.X;
     }
 
@@ -77,7 +82,19 @@ internal static class ZhugeMuNiuRuntime
 
     internal static bool HasMuNiuOnFarm(Farmhouse farm)
     {
-        if (farm == null || !ZhugeRuntime.IsMuNiuActive) return false;
+        if (farm == null) return false;
+#if BIE || (ANDROID && IL2CPP)
+        if (ZhugeNetwork.IsOnlineClient)
+        {
+            if (!ZhugeNetwork.ClientActive || _clientLayer == null || !farm.gameObject.activeInHierarchy
+                || !farm.transform.IsChildOf(_clientLayer)) return false;
+            float farmX = farm.transform.position.x;
+            foreach (var op in _clientOperators)
+                if (MathF.Abs(op.FarmX - farmX) <= FarmMatchDistance) return true;
+            return false;
+        }
+#endif
+        if (!ZhugeRuntime.IsMuNiuActive) return false;
         var managers = Managers.Inst;
         var layer = managers?.world?.gameLayer;
         if (layer == null || !farm.transform.IsChildOf(layer) || !farm.gameObject.activeInHierarchy) return false;
@@ -146,14 +163,6 @@ internal static class ZhugeMuNiuRuntime
         record.SetMuNiuIslandSnapshot(land, actors, tools);
     }
 
-    internal static void HandoffOfflineForOnline(ZhugeCampaignRecord record, int land)
-    {
-        if (_record == null && _layer == null && Crews.Count == 0) return;
-        if (record != null && ReferenceEquals(record, _record) && land == _land)
-            SaveIslandSnapshot(record, land);
-        Clear("online-handoff", unlinkOnDisable: false, allowOnlineAuthority: true);
-    }
-
     internal static void OnFarmlandBecomeChild(Farmland farmland, Kingdom kingdom, bool featureActive)
     {
         if (!featureActive || farmland == null || kingdom == null || kingdom != _kingdom
@@ -211,12 +220,12 @@ internal static class ZhugeMuNiuRuntime
     }
 
     internal static int OnBeforeReceiveFarming(Farmland farmland)
-        => IsMuNiuFarmland(farmland) && NetworkBigBoss.HasWorldAuth && !NetworkBigBoss.IsOnline
+        => IsMuNiuFarmland(farmland) && NetworkBigBoss.HasWorldAuth
             ? farmland.currentFarmPoints : -1;
 
     internal static void OnAfterReceiveFarming(Farmland farmland, int prevPoints)
     {
-        if (prevPoints < 0 || !IsMuNiuFarmland(farmland) || !NetworkBigBoss.HasWorldAuth || NetworkBigBoss.IsOnline
+        if (prevPoints < 0 || !IsMuNiuFarmland(farmland) || !NetworkBigBoss.HasWorldAuth
             || farmland.backgroundRenderer == null) return;
         int count = ZhugeMuNiuPolicy.BonusCoins(prevPoints, farmland.currentFarmPoints, farmland.farmPoints, false);
         if (count == 0) return;
@@ -237,7 +246,7 @@ internal static class ZhugeMuNiuRuntime
 
     internal static void Tick(in ZhugeWorldTimeSnapshot snap, Transform layer, Kingdom kingdom, ZhugeCampaignRecord record)
     {
-        if (record == null || !snap.InPlayableWorld || !snap.HasWorldAuth || snap.IsOnline
+        if (record == null || !snap.InPlayableWorld || !snap.HasWorldAuth
             || kingdom == null || layer == null || !layer.gameObject.activeInHierarchy) return;
         ObserveWorld(layer, kingdom, record, snap.CurrentLand);
         if (!record.IsWorkshopUnlocked(_land) || snap.IsSaving || !snap.IsPlaying
@@ -364,19 +373,26 @@ internal static class ZhugeMuNiuRuntime
             crew.AtLeisure = false;
         }
         else if (cultivate && FieldBelongsTo(field, crew.Farm)) field.ReceiveFarming();
-        UpdateDust(crew, in snap, dt);
+        bool emitsDust = ZhugeMuNiuBehavior.EmitsDust(in crew.Behavior);
+#if BIE || (ANDROID && IL2CPP)
+        (crew.LastFrame, crew.LastFacingRight, crew.LastEmitsDust, crew.LastX, crew.LastY)
+            = (frame, facingRight, emitsDust, actualX, snap.GroundTopY);
+#endif
+        UpdateDust(crew.Dust, ref crew.DustCooldown, crew.X, snap.GroundTopY, actorZ, crew.Behavior.FacingRight,
+            emitsDust, _layer, _reference, dt);
     }
 
     private static float ResolveCrewDepth(Crew crew)
         => ZhugeDepthContract.ResolveMuNiuDepth(crew.Citizen != null ? crew.Citizen.transform.position.z : null,
             _layer != null ? _layer.position.z : 0f);
 
-    private static void UpdateDust(Crew crew, in ZhugeWorldTimeSnapshot snap, float dt)
+    private static void UpdateDust(DustGrain[] dust, ref float cooldown, float x, float groundY, float actorZ,
+        bool facingRight, bool emitsDust, Transform layer, SpriteRenderer reference, float dt)
     {
         int free = -1;
-        for (int i = 0; i < crew.Dust.Length; i++)
+        for (int i = 0; i < dust.Length; i++)
         {
-            ref DustGrain grain = ref crew.Dust[i];
+            ref DustGrain grain = ref dust[i];
             if (grain.Remaining > 0f)
             {
                 grain.Remaining -= dt;
@@ -384,7 +400,7 @@ internal static class ZhugeMuNiuRuntime
                 else
                 {
                     grain.Position.x += grain.Velocity.x * dt;
-                    grain.Position.y = MathF.Max(snap.GroundTopY,
+                    grain.Position.y = MathF.Max(groundY,
                         grain.Position.y + (grain.Velocity.y + DustGravity * dt * 0.5f) * dt);
                     grain.Velocity.y += DustGravity * dt;
                     ZhugeVisuals.SetPosition(grain.Transform, grain.Position);
@@ -397,18 +413,19 @@ internal static class ZhugeMuNiuRuntime
             if (free < 0) free = i;
         }
 
-        if (!ZhugeMuNiuBehavior.EmitsDust(in crew.Behavior))
+        if (!emitsDust)
         {
-            crew.DustCooldown = 0f;
+            cooldown = 0f;
             return;
         }
-        crew.DustCooldown -= dt;
-        if (crew.DustCooldown > 0f || free < 0) return;
-        crew.DustCooldown = MathF.Max(0f, crew.DustCooldown + DustInterval);
-        SpawnDust(ref crew.Dust[free], crew, in snap);
+        cooldown -= dt;
+        if (cooldown > 0f || free < 0) return;
+        cooldown = MathF.Max(0f, cooldown + DustInterval);
+        SpawnDust(ref dust[free], x, groundY, actorZ, facingRight, layer, reference);
     }
 
-    private static void SpawnDust(ref DustGrain grain, Crew crew, in ZhugeWorldTimeSnapshot snap)
+    private static void SpawnDust(ref DustGrain grain, float x, float groundY, float actorZ, bool facingRight,
+        Transform layer, SpriteRenderer reference)
     {
         var sprite = ZhugeVisuals.MuNiuClod();
         if (sprite == null) return;
@@ -416,17 +433,17 @@ internal static class ZhugeMuNiuRuntime
         {
             var root = new GameObject("KEM_ZhugeMuNiuClod");
             grain.Transform = root.transform;
-            grain.Transform.SetParent(_layer, false);
+            grain.Transform.SetParent(layer, false);
             grain.Renderer = root.AddComponent<SpriteRenderer>();
-            ZhugeVisuals.ApplyAppearance(grain.Renderer, _reference, 0);
+            ZhugeVisuals.ApplyAppearance(grain.Renderer, reference, 0);
             grain.Renderer.sortingOrder = 0;
         }
 
-        float direction = crew.Behavior.FacingRight ? 1f : -1f;
+        float direction = facingRight ? 1f : -1f;
         float variation = (float)DustRandom.NextDouble();
         grain.Lifetime = grain.Remaining = 0.28f + 0.12f * variation;
-        float clodZ = ZhugeDepthContract.ResolveMuNiuClodDepth(ResolveCrewDepth(crew));
-        grain.Position = new Vector3(crew.X - direction * 0.22f, snap.GroundTopY + 0.02f, clodZ);
+        float clodZ = ZhugeDepthContract.ResolveMuNiuClodDepth(actorZ);
+        grain.Position = new Vector3(x - direction * 0.22f, groundY + 0.02f, clodZ);
         grain.Velocity = new Vector2(-direction * (0.18f + variation * 0.32f), 0.41f + variation * 0.35f);
         grain.Tint = DustRandom.Next(3) switch
         {
@@ -440,6 +457,81 @@ internal static class ZhugeMuNiuRuntime
         ZhugeVisuals.SetColor(grain.Renderer, grain.Tint);
         ZhugeVisuals.SetEnabled(grain.Renderer, true);
     }
+
+#if BIE || (ANDROID && IL2CPP)
+    private sealed class ClientDust
+    {
+        internal readonly DustGrain[] Grains = new DustGrain[6];
+        internal float Cooldown, X;
+    }
+
+    private static readonly Dictionary<short, ClientDust> ClientDustById = new();
+    private static readonly List<short> RemovedClientDust = new(ZhugeSync.MaxMuNiuOperators);
+    private static Transform _clientLayer;
+    private static ZhugeSync.MuNiuOperatorState[] _clientOperators = ZhugeSync.MuNiuSnapshot.Empty.Operators;
+
+    internal static void TryCaptureHostState(List<ZhugeSync.MuNiuOperatorState> operators, List<short> toolNetIds, bool paused)
+    {
+        operators.Clear();
+        foreach (var crew in Crews.Values)
+        {
+            if (operators.Count == ZhugeSync.MaxMuNiuOperators) break;
+            if (crew.LastFrame < 0 || !IsLiveOperator(crew, _layer)) continue;
+            short netId = FarmSpecialistCitizen.TryGetDynamicNetId(crew.Citizen.gameObject);
+            if (netId <= 0) continue;
+            byte flags = (byte)((crew.LastFacingRight ? 1 : 0) | (crew.LastEmitsDust ? 2 : 0) | (paused ? 4 : 0));
+            operators.Add(new(netId, flags, (byte)crew.LastFrame, crew.LastX, crew.LastY, crew.FarmX));
+        }
+        operators.Sort(static (left, right) => left.NetId.CompareTo(right.NetId));
+        FarmSpecialistCitizen.CollectToolNetIds(Kind, _layer, toolNetIds, ZhugeSync.MaxMuNiuTools);
+        toolNetIds.Sort();
+    }
+
+    internal static void TickClient(Transform layer, SpriteRenderer reference, ZhugeSync.MuNiuSnapshot state, float dt, bool playing)
+    {
+        if (_clientLayer != layer) ClearClient();
+        _clientLayer = layer;
+        _clientOperators = state.Operators;
+        FarmSpecialistCitizen.SyncClientTools(Kind, state.ToolNetIds, layer, ZhugeVisuals.MuNiuTool());
+
+        float z = ZhugeDepthContract.ResolveMuNiuDepth(null, layer.position.z);
+        Span<FarmSpecialistCitizen.ClientCitizenPose> poses = stackalloc FarmSpecialistCitizen.ClientCitizenPose[state.Operators.Length];
+        for (int i = 0; i < poses.Length; i++)
+        {
+            var op = state.Operators[i];
+            poses[i] = new(op.NetId, op.Frame, op.FacingRight, op.X, op.Y, z);
+            if (!ClientDustById.TryGetValue(op.NetId, out var dust))
+                ClientDustById.Add(op.NetId, dust = new ClientDust { X = op.X });
+            bool animate = playing && !op.Paused && dt > 0f;
+            if (MathF.Abs(dust.X - op.X) > 2.25f) dust.X = op.X;
+            else if (animate) dust.X = Mathf.Lerp(dust.X, op.X, Mathf.Min(1f, 14f * dt));
+            if (animate)
+                UpdateDust(dust.Grains, ref dust.Cooldown, dust.X, op.Y, z, op.FacingRight, op.EmitsDust, layer, reference, dt);
+        }
+        FarmSpecialistCitizen.SyncClientCitizens(Kind, poses, layer, reference, ZhugeVisuals.MuNiu, dt, !playing, orderOffset: 0);
+
+        foreach (var pair in ClientDustById)
+        {
+            bool present = false;
+            foreach (var op in state.Operators)
+                if (op.NetId == pair.Key) { present = true; break; }
+            if (present) continue;
+            DestroyDust(pair.Value.Grains);
+            RemovedClientDust.Add(pair.Key);
+        }
+        foreach (short netId in RemovedClientDust) ClientDustById.Remove(netId);
+        RemovedClientDust.Clear();
+    }
+
+    internal static void ClearClient()
+    {
+        FarmSpecialistCitizen.ClearClient(Kind);
+        foreach (var dust in ClientDustById.Values) DestroyDust(dust.Grains);
+        ClientDustById.Clear();
+        _clientOperators = ZhugeSync.MuNiuSnapshot.Empty.Operators;
+        _clientLayer = null;
+    }
+#endif
 
     private static bool EnemyNearbySpan(float minX, float maxX, float crewX)
     {
@@ -590,19 +682,19 @@ internal static class ZhugeMuNiuRuntime
     private static void ReleaseCrew(int key, Crew crew)
     {
         Crews.Remove(key);
-        DestroyDust(crew);
+        DestroyDust(crew.Dust);
         if (!CanWriteFields() || !FarmAvailable(crew.Farm, _layer)) return;
         TrimExcess(crew.Farm, crew.Field);
         _reassignNeeded = true;
     }
 
-    private static bool CanWriteFields(bool allowOnlineAuthority = false)
+    private static bool CanWriteFields()
     {
         var managers = Managers.Inst;
         return _kingdom != null && _layer != null && _layer.gameObject.activeInHierarchy
             && managers?.kingdom == _kingdom && managers.world?.gameLayer == _layer
             && managers.game?.currentLand == _land && !IslandSaveData.isSavingGame
-            && (allowOnlineAuthority || !NetworkBigBoss.IsOnline) && NetworkBigBoss.HasWorldAuth;
+            && NetworkBigBoss.HasWorldAuth;
     }
 
     private static void TrimExcess(Farmhouse farm, Farmland field)
@@ -681,15 +773,19 @@ internal static class ZhugeMuNiuRuntime
         _pendingRebindLand = -1;
     }
 
-    private static void DestroyDust(Crew crew)
+    private static void DestroyDust(DustGrain[] dust)
     {
-        foreach (var grain in crew.Dust)
-            if (grain.Renderer != null) Object.Destroy(grain.Renderer.gameObject);
+        foreach (var grain in dust)
+            if (grain.Renderer != null)
+            {
+                ZhugeVisuals.SetEnabled(grain.Renderer, false);
+                Object.Destroy(grain.Renderer.gameObject);
+            }
     }
 
-    internal static void Clear(string reason, bool unlinkOnDisable = false, bool allowOnlineAuthority = false)
+    internal static void Clear(string reason, bool unlinkOnDisable = false)
     {
-        bool restoreNative = CanWriteFields(allowOnlineAuthority);
+        bool restoreNative = CanWriteFields();
         var crews = new List<Crew>(Crews.Values);
         Crews.Clear();
         FarmSpecialistCitizen.Clear(restoreNative: true, kind: Kind, resumeBehaviour: restoreNative);
@@ -697,9 +793,9 @@ internal static class ZhugeMuNiuRuntime
         {
             if (restoreNative && unlinkOnDisable && FarmAvailable(crew.Farm, _layer))
                 TrimExcess(crew.Farm, crew.Field);
-            DestroyDust(crew);
+            DestroyDust(crew.Dust);
         }
-        if (restoreNative && crews.Count > 0 && (unlinkOnDisable || allowOnlineAuthority)) _kingdom.ReassignFarms();
+        if (restoreNative && crews.Count > 0 && unlinkOnDisable) _kingdom.ReassignFarms();
         _kingdom = null;
         _layer = null;
         _reference = null;

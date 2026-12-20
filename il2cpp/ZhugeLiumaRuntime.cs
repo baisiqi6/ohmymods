@@ -68,7 +68,27 @@ internal static class ZhugeLiumaRuntime
     private static int _side, _retreatSide;
     private static bool _moving, _facingRight;
 
-    internal static bool HasRuntimeState => _layer != null || _root != null || Barrels.Count > 0 || _tool != null;
+#if BIE || (ANDROID && IL2CPP)
+    private static byte _lastHeadFrame, _lastWagonCount;
+    private static readonly byte[] LastWagonFrames = new byte[ZhugeSync.MaxLiumaBarrels];
+
+    private sealed class ClientBarrel
+    {
+        internal short NetId;
+        internal RollableOilBarrel Native;
+        internal Rigidbody2D Body;
+        internal bool Simulated;
+        internal (SpriteRenderer Component, bool Enabled)[] Renderers;
+    }
+
+    private static readonly List<ClientBarrel> ClientBarrels = new(ZhugeSync.MaxLiumaBarrels);
+    private static readonly SpriteRenderer[] ClientWagons = new SpriteRenderer[ZhugeSync.MaxLiumaBarrels];
+    private static ToolCargo _clientTool;
+    private static short _clientToolNetId;
+    private static Transform _clientLayer;
+    private static SpriteRenderer _clientHead;
+    private static float _clientX;
+#endif
 
     internal static bool IsCarriedBarrel(RollableOilBarrel barrel)
     {
@@ -78,7 +98,11 @@ internal static class ZhugeLiumaRuntime
     }
 
     internal static bool IsCarriedTool(Droppable tool)
-        => _tool != null && tool != null && _tool.Tool == tool && _tool.InstanceId == tool.GetInstanceID();
+        => tool != null && (
+#if BIE || (ANDROID && IL2CPP)
+            _clientTool?.Tool == tool ||
+#endif
+            (_tool != null && _tool.Tool == tool && _tool.InstanceId == tool.GetInstanceID()));
 
     internal static void OnDroppableEnabled(Droppable droppable)
     {
@@ -91,7 +115,10 @@ internal static class ZhugeLiumaRuntime
     {
         if (droppable == null) return;
         EnabledTools.Remove(droppable.GetInstanceID());
-        if (!IsCarriedTool(droppable)) return;
+#if BIE || (ANDROID && IL2CPP)
+        if (_clientTool?.Tool == droppable) RestoreClientTool();
+#endif
+        if (_tool == null || !IsCarriedTool(droppable)) return;
         var transform = droppable.transform;
         var position = transform.position;
         position.z = _tool.OriginalZ;
@@ -109,10 +136,10 @@ internal static class ZhugeLiumaRuntime
 
     internal static void Tick(in ZhugeWorldTimeSnapshot snap, Transform layer, Kingdom kingdom, bool enabledAndUnlocked)
     {
-        if (!enabledAndUnlocked || !snap.InPlayableWorld || !snap.HasWorldAuth || snap.IsOnline
+        if (!enabledAndUnlocked || !snap.InPlayableWorld || !snap.HasWorldAuth
             || kingdom == null || layer == null || !layer.gameObject.activeInHierarchy || !ValidGround(in snap))
         {
-            bool disabledMidGame = !enabledAndUnlocked && snap.InPlayableWorld && snap.HasWorldAuth && !snap.IsOnline
+            bool disabledMidGame = !enabledAndUnlocked && snap.InPlayableWorld && snap.HasWorldAuth
                 && _kingdom != null && kingdom == _kingdom && layer != null && _layer == layer && layer.gameObject.activeInHierarchy;
             Clear(disabledMidGame ? "feature-disabled" : "context-inactive", flushOnDisable: disabledMidGame);
             return;
@@ -433,14 +460,12 @@ internal static class ZhugeLiumaRuntime
     private static void LoadBarrel(RollableOilBarrel barrel)
     {
         var colliders = barrel.GetComponentsInChildren<Collider2D>(true);
-        var renderers = barrel.GetComponentsInChildren<SpriteRenderer>(true);
         var cargo = new BarrelCargo
         {
             Barrel = barrel, Workshop = barrel._parentWorkshop, Body = barrel._rigidbody, Enabled = barrel.enabled,
-            Colliders = new (Collider2D, bool)[colliders.Length], Renderers = new (SpriteRenderer, bool)[renderers.Length],
+            Colliders = new (Collider2D, bool)[colliders.Length], Renderers = CaptureRenderers(barrel),
         };
         for (int i = 0; i < colliders.Length; i++) cargo.Colliders[i] = (colliders[i], colliders[i].enabled);
-        for (int i = 0; i < renderers.Length; i++) cargo.Renderers[i] = (renderers[i], renderers[i].enabled);
         if (cargo.Body != null) cargo.Simulated = ReadBodySimulated(cargo.Body);
 
         Barrels.Add(cargo);
@@ -454,7 +479,21 @@ internal static class ZhugeLiumaRuntime
         }
         foreach (var collider in cargo.Colliders) collider.Component.enabled = false;
         SuspendBody(cargo.Body);
-        foreach (var renderer in cargo.Renderers) renderer.Component.enabled = false;
+        SetBarrelRenderers(cargo.Renderers, hidden: true);
+    }
+
+    private static (SpriteRenderer Component, bool Enabled)[] CaptureRenderers(RollableOilBarrel barrel)
+    {
+        var renderers = barrel.GetComponentsInChildren<SpriteRenderer>(true);
+        var state = new (SpriteRenderer, bool)[renderers.Length];
+        for (int i = 0; i < renderers.Length; i++) state[i] = (renderers[i], renderers[i].enabled);
+        return state;
+    }
+
+    private static void SetBarrelRenderers((SpriteRenderer Component, bool Enabled)[] renderers, bool hidden)
+    {
+        foreach (var renderer in renderers)
+            if (renderer.Component != null) ZhugeVisuals.SetEnabled(renderer.Component, !hidden && renderer.Enabled);
     }
 
     private static void UnloadBarrel()
@@ -482,8 +521,7 @@ internal static class ZhugeLiumaRuntime
             foreach (var collider in cargo.Colliders)
                 if (collider.Component != null) collider.Component.enabled = collider.Enabled;
             if (cargo.Body != null) cargo.Body.simulated = cargo.Simulated;
-            foreach (var renderer in cargo.Renderers)
-                if (renderer.Component != null) renderer.Component.enabled = renderer.Enabled;
+            SetBarrelRenderers(cargo.Renderers, hidden: false);
             barrel._delivered = false;
             // OnEnable adds the work order. Keep the pickup guard up through its synchronous reassign.
             barrel.enabled = cargo.Enabled;
@@ -686,13 +724,20 @@ internal static class ZhugeLiumaRuntime
         int headFrame = _turnRemaining > TurnDuration * 0.45f ? 6 : _turnRemaining > 0f ? 7
             : _moving ? cycle % 4 : _clock < _brakeUntil ? 5 : 4;
         float layerZ = _layer != null ? _layer.position.z : 0f;
-        Pose(_head, headFrame, _x, ZhugeDepthContract.ResolveLiumaHeadDepth(layerZ));
+        Pose(_head, headFrame, _x, _snap.GroundTopY, ZhugeDepthContract.ResolveLiumaHeadDepth(layerZ), _facingRight);
         int count = WagonCount;
+#if BIE || (ANDROID && IL2CPP)
+        _lastHeadFrame = (byte)headFrame;
+        _lastWagonCount = (byte)count;
+#endif
         for (int i = 0; i < Wagons.Length; i++)
         {
             var wagon = Wagons[i];
             if (i >= count)
             {
+#if BIE || (ANDROID && IL2CPP)
+                LastWagonFrames[i] = 0;
+#endif
                 if (wagon != null && wagon.enabled) ZhugeVisuals.SetEnabled(wagon, false);
                 continue;
             }
@@ -709,7 +754,10 @@ internal static class ZhugeLiumaRuntime
                     && !(_stage == Stage.Retreating && _resumeStage == Stage.ToDepot) && !_materialUnload.Finished, _moving);
             float x = ZhugeLiumaPolicy.WagonX(_x, _facingRight, i);
             float wagonZ = ZhugeDepthContract.ResolveLiumaWagonDepth(layerZ, i);
-            Pose(wagon, frame, x, wagonZ);
+#if BIE || (ANDROID && IL2CPP)
+            LastWagonFrames[i] = (byte)frame;
+#endif
+            Pose(wagon, frame, x, _snap.GroundTopY, wagonZ, _facingRight);
             if (_job == ZhugeLiumaJob.Barrels)
             {
                 var cargo = Barrels[i];
@@ -721,21 +769,176 @@ internal static class ZhugeLiumaRuntime
         }
     }
 
-    private static void Pose(SpriteRenderer renderer, int frame, float x, float z)
+    private static void Pose(SpriteRenderer renderer, int frame, float x, float groundY, float z, bool facingRight)
     {
         var sprite = ZhugeVisuals.Liuma(frame);
         if (renderer.sprite != sprite) renderer.sprite = sprite;
         ZhugeVisuals.SetEnabled(renderer, sprite != null);
-        ZhugeVisuals.SetFlipX(renderer, !_facingRight);
-        ZhugeVisuals.SetPosition(renderer.transform, new Vector3(x, _snap.GroundTopY, z));
+        ZhugeVisuals.SetFlipX(renderer, !facingRight);
+        ZhugeVisuals.SetPosition(renderer.transform, new Vector3(x, groundY, z));
     }
 
-    private static bool ReadBodySimulated(Rigidbody2D body)
+#if BIE || (ANDROID && IL2CPP)
+    internal static ZhugeSync.LiumaSnapshot CaptureHostState(bool paused)
+    {
+        if (_root == null) return default;
+        Span<short> barrels = stackalloc short[ZhugeSync.MaxLiumaBarrels];
+        barrels.Clear();
+        byte barrelCount = 0;
+        foreach (var cargo in Barrels)
+        {
+            if (barrelCount >= ZhugeSync.MaxLiumaBarrels) break;
+            if (!InLayer(cargo.Barrel)) continue;
+            short id = FarmSpecialistCitizen.TryGetDynamicNetId(cargo.Barrel.gameObject);
+            if (id > 0) barrels[barrelCount++] = id;
+        }
+        short toolId = _tool != null && InLayer(_tool.Tool)
+            ? FarmSpecialistCitizen.TryGetDynamicNetId(_tool.Tool.gameObject) : (short)0;
+        byte flags = (byte)(1 | (_facingRight ? 2 : 0) | (paused ? 4 : 0));
+        return new(flags, _lastHeadFrame, _lastWagonCount, LastWagonFrames[0], LastWagonFrames[1], LastWagonFrames[2],
+            _x, _snap.GroundTopY, barrelCount, barrels[0], barrels[1], barrels[2], toolId);
+    }
+
+    internal static void TickClient(Transform layer, SpriteRenderer reference, ZhugeSync.LiumaSnapshot state, float dt, bool playing)
+    {
+        if (_clientLayer != layer || !state.Present) ClearClient();
+        if (!state.Present) return;
+
+        _clientLayer = layer;
+        if (_clientHead == null)
+        {
+            _clientHead = CreateClientRenderer("KEM_ZhugeLiuma", layer, reference);
+            _clientX = state.X;
+        }
+        else if (MathF.Abs(_clientX - state.X) > 2.25f) _clientX = state.X;
+        else if (playing && !state.Paused && dt > 0f) _clientX = Mathf.Lerp(_clientX, state.X, Mathf.Min(1f, 14f * dt));
+
+        float layerZ = layer.position.z;
+        Pose(_clientHead, state.HeadFrame, _clientX, state.GroundY, ZhugeDepthContract.ResolveLiumaHeadDepth(layerZ), state.FacingRight);
+        for (int i = 0; i < ClientWagons.Length; i++)
+        {
+            var wagon = ClientWagons[i];
+            if (i >= state.WagonCount)
+            {
+                if (wagon != null) ZhugeVisuals.SetEnabled(wagon, false);
+                continue;
+            }
+            if (wagon == null) ClientWagons[i] = wagon = CreateClientRenderer("Wagon", _clientHead.transform, reference);
+            Pose(wagon, state.WagonFrame(i), ZhugeLiumaPolicy.WagonX(_clientX, state.FacingRight, i),
+                state.GroundY, ZhugeDepthContract.ResolveLiumaWagonDepth(layerZ, i), state.FacingRight);
+        }
+
+        SyncClientBarrels(state, layer);
+        short toolId = state.WagonCount > 0 ? state.CarriedToolNetId : (short)0;
+        var tool = FarmSpecialistCitizen.TryFindDynamicObject(toolId, layer, out var go) ? go.GetComponent<DroppableTool>() : null;
+        if (tool != null && (!tool.isActiveAndEnabled || tool.pickedUp)) tool = null;
+        if (_clientTool != null && (tool == null || _clientTool.Tool != tool || _clientToolNetId != toolId)) RestoreClientTool();
+        if (tool == null) return;
+        if (_clientTool == null)
+        {
+            var body = tool._rigidbody;
+            _clientTool = new ToolCargo
+            {
+                Tool = tool, Body = body, Simulated = ReadBodySimulated(body, clientTool: true),
+                OriginalZ = tool.transform.position.z,
+            };
+            _clientToolNetId = toolId;
+            SuspendBody(body);
+        }
+        MoveCargo(tool, _clientTool.Body, ZhugeLiumaPolicy.WagonX(_clientX, state.FacingRight, 0),
+            state.GroundY + 0.35f, ZhugeDepthContract.ResolveLiumaCarriedToolDepth(ZhugeDepthContract.ResolveLiumaWagonDepth(layerZ, 0)));
+    }
+
+    private static SpriteRenderer CreateClientRenderer(string name, Transform parent, SpriteRenderer reference)
+    {
+        var root = new GameObject(name);
+        root.transform.SetParent(parent, false);
+        var renderer = root.AddComponent<SpriteRenderer>();
+        ZhugeVisuals.ApplyAppearance(renderer, reference, 0);
+        renderer.sortingOrder = 0;
+        return renderer;
+    }
+
+    private static void SyncClientBarrels(ZhugeSync.LiumaSnapshot state, Transform layer)
+    {
+        for (int i = ClientBarrels.Count - 1; i >= 0; i--)
+        {
+            var cargo = ClientBarrels[i];
+            if ((cargo.NetId == state.BarrelNetId0 || cargo.NetId == state.BarrelNetId1 || cargo.NetId == state.BarrelNetId2)
+                && cargo.Native != null && FarmSpecialistCitizen.TryFindDynamicObject(cargo.NetId, layer, out var go)
+                && go == cargo.Native.gameObject) continue;
+            RestoreClientBarrel(cargo);
+            ClientBarrels.RemoveAt(i);
+        }
+
+        for (int i = 0; i < state.BarrelCount; i++)
+        {
+            short netId = state.BarrelNetId(i);
+            ClientBarrel cargo = null;
+            foreach (var tracked in ClientBarrels)
+                if (tracked.NetId == netId) { cargo = tracked; break; }
+            if (cargo == null)
+            {
+                if (!FarmSpecialistCitizen.TryFindDynamicObject(netId, layer, out var go)) continue;
+                var barrel = go.GetComponent<RollableOilBarrel>();
+                if (barrel == null) continue;
+                var body = barrel._rigidbody;
+                cargo = new ClientBarrel
+                {
+                    NetId = netId, Native = barrel, Body = body, Simulated = ReadBodySimulated(body),
+                    Renderers = CaptureRenderers(barrel),
+                };
+                ClientBarrels.Add(cargo);
+                SuspendBody(body);
+            }
+            SetBarrelRenderers(cargo.Renderers, hidden: true);
+        }
+    }
+
+    private static void RestoreClientBarrel(ClientBarrel cargo)
+    {
+        SetBarrelRenderers(cargo.Renderers, hidden: false);
+        if (cargo.Body != null) cargo.Body.simulated = cargo.Simulated;
+    }
+
+    private static void RestoreClientTool()
+    {
+        var cargo = _clientTool;
+        _clientTool = null;
+        _clientToolNetId = 0;
+        if (cargo == null) return;
+        if (cargo.Tool != null)
+        {
+            var transform = cargo.Tool.transform;
+            var position = transform.position;
+            position.z = cargo.OriginalZ;
+            ZhugeVisuals.SetPosition(transform, position);
+        }
+        if (cargo.Body != null) cargo.Body.simulated = cargo.Simulated;
+    }
+
+    internal static void ClearClient()
+    {
+        RestoreClientTool();
+        foreach (var cargo in ClientBarrels) RestoreClientBarrel(cargo);
+        ClientBarrels.Clear();
+        if (_clientHead != null)
+        {
+            _clientHead.gameObject.SetActive(false);
+            Object.Destroy(_clientHead.gameObject);
+        }
+        _clientHead = null;
+        _clientLayer = null;
+        Array.Clear(ClientWagons, 0, ClientWagons.Length);
+    }
+#endif
+
+    private static bool ReadBodySimulated(Rigidbody2D body, bool clientTool = false)
     {
 #if ANDROID
         // Android libunity.so strips Rigidbody2D::get_simulated while keeping set_simulated;
-        // eligible ground barrels and unpicked dropped tools are simulated until suspended here.
-        return body != null;
+        // native remote tools start kinematic with simulation disabled. A native drop restores dynamic physics.
+        return body != null && (!clientTool || body.bodyType == RigidbodyType2D.Dynamic);
 #else
         return body != null && body.simulated;
 #endif

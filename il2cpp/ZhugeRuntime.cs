@@ -83,7 +83,7 @@ internal static class ZhugeRuntime
     private static ClientPurchase _pendingClientBuy;
     private static bool _clientMode;
     private static Transform _clientLayer;
-    private static Site _clientCottage, _clientLeft;
+    private static Site _clientCottage, _clientLeft, _clientRight;
     private static GameObject _clientPavilion;
     private static SpriteRenderer _clientReference, _clientKongming, _clientDecor, _clientLeftVisual, _clientRightVisual;
     private static CustomShopLighting _clientLighting;
@@ -106,7 +106,7 @@ internal static class ZhugeRuntime
         {
             try
             {
-                if (!FeatureEnabled || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth
+                if (!FeatureEnabled || !NetworkBigBoss.HasWorldAuth
                     || (GlobalSaveData.loaded?.InChallenge ?? true)) return false;
                 var managers = Managers.Inst;
                 if (IsSettlingOutgoingWorld(managers?.game, managers?.world?.gameLayer, managers?.kingdom))
@@ -224,7 +224,6 @@ internal static class ZhugeRuntime
             _reference = ZhugeVisuals.FindReferenceRenderer(layer);
         }
 
-        if (NetworkBigBoss.IsOnline) HandoffOfflineForOnline();
 
         if (IsSuspendedState(game))
         {
@@ -257,11 +256,8 @@ internal static class ZhugeRuntime
 
         bool workshopUnlocked = record.IsWorkshopUnlocked(_land);
         ZhugeEastWindRuntime.Tick(in snap);
-        if (!snap.IsOnline)
-        {
-            ZhugeMuNiuRuntime.Tick(in snap, layer, kingdom, record);
-            ZhugeLiumaRuntime.Tick(in snap, layer, kingdom, workshopUnlocked);
-        }
+        ZhugeMuNiuRuntime.Tick(in snap, layer, kingdom, record);
+        ZhugeLiumaRuntime.Tick(in snap, layer, kingdom, workshopUnlocked);
         if (!WithdrawPavilionIfOutsideTown())
             EnsurePavilion(in snap, managers.payables);
         UpdatePavilion(in snap);
@@ -588,16 +584,24 @@ internal static class ZhugeRuntime
 
     private static bool UpdateWorkshopPayment()
     {
-        if (NetworkBigBoss.IsOnline)
-        {
-            _right.Payable.forceBlockPayment = true;
-            return false;
-        }
         bool unlocked = _record.IsWorkshopUnlocked(_land);
         bool full = unlocked && !ZhugeMuNiuRuntime.CanPurchaseMuNiu(_kingdom, _layer, true);
         int price = unlocked ? MuNiuPrice : WorkshopUnlockPrice;
-        if (_right.Payable.Price != price) _right.Payable.Price = price;
-        _right.Payable.forceBlockPayment = full;
+        if (_right.Payable.Price != price || _right.Payable.forceBlockPayment != full)
+        {
+            if (_right.Payable.Price != price)
+            {
+                CancelWorkshopHold(_kingdom?.playerOne, _right.Payable);
+                CancelWorkshopHold(_kingdom?.playerTwo, _right.Payable);
+                _right.Payable.Price = price;
+                DeselectIfIdle(_kingdom?.playerOne, _right.Payable);
+                DeselectIfIdle(_kingdom?.playerTwo, _right.Payable);
+            }
+            _right.Payable.forceBlockPayment = full;
+#if BIE || (ANDROID && IL2CPP)
+            ZhugeNetwork.NotifyHostDirty();
+#endif
+        }
         if (full)
         {
             PatchPlayer_HoldPurchase.OnZhugePaymentRejected(_kingdom.playerOne, _right.Payable);
@@ -606,9 +610,24 @@ internal static class ZhugeRuntime
         return full;
     }
 
+    private static void CancelWorkshopHold(Player player, Payable payable)
+    {
+        if (player == null || !player.hasLocalAuthority || player.selectedPayable != payable
+            || player._payState != Player.PayState.Holding) return;
+        player.CancelTransaction();
+        PatchPlayer_HoldPurchase.OnZhugePaymentRejected(player, payable);
+    }
+
+    private static void DeselectIfIdle(Player player, Payable payable)
+    {
+        if (player != null && player.hasLocalAuthority && player.selectedPayable == payable
+            && player._payState == Player.PayState.None)
+            player.DeselectPayable();
+    }
+
     internal static bool IsCurrentPavilionMuNiuShop(Payable payable)
         => payable != null && _right?.Payable != null && _right.Payable == payable && _right.Payable.isActiveAndEnabled
-            && !NetworkBigBoss.IsOnline && _record?.IsWorkshopUnlocked(_land) == true && FeatureEnabled;
+            && !ZhugePersistence.IsOnlineClient() && _record?.IsWorkshopUnlocked(_land) == true && FeatureEnabled;
 
     private static bool IsIgnoredPlacementPayable(Payable payable)
     {
@@ -671,6 +690,10 @@ internal static class ZhugeRuntime
         {
             SiteKind.Cottage => ZhugeThreeVisitsReceipt.Price,
             SiteKind.Prayer => ZhugeStargazeAltar.Price,
+#if BIE || (ANDROID && IL2CPP)
+            SiteKind.Workshop when mirror => ZhugeNetwork.ClientSnapshot?.Has(ZhugeSync.Flags.WorkshopUnlocked) == true
+                ? MuNiuPrice : WorkshopUnlockPrice,
+#endif
             _ => _record.IsWorkshopUnlocked(_land) ? MuNiuPrice : WorkshopUnlockPrice,
         };
         payable.Currency = site.Kind == SiteKind.Cottage ? ZhugeThreeVisitsReceipt.Currency : CurrencyType.Coins;
@@ -781,6 +804,7 @@ internal static class ZhugeRuntime
 #if BIE || (ANDROID && IL2CPP)
         if (_clientCottage?.Owner != null && _clientCottage.Owner.Pointer == owner) return _clientCottage;
         if (_clientLeft?.Owner != null && _clientLeft.Owner.Pointer == owner) return _clientLeft;
+        if (_clientRight?.Owner != null && _clientRight.Owner.Pointer == owner) return _clientRight;
 #endif
         if (_cottage?.Owner != null && _cottage.Owner.Pointer == owner) return _cottage;
         if (_left?.Owner != null && _left.Owner.Pointer == owner) return _left;
@@ -840,7 +864,6 @@ internal static class ZhugeRuntime
             && IsLocalPlayer(player) && FeatureEnabled && _record != null && _record.Unlocked == (site.Kind != SiteKind.Cottage)
             && _game != null && _game.state == Game.State.Playing && Time.timeScale > 0f
             && !IslandSaveData.isSavingGame && NetworkBigBoss.HasWorldAuth
-            && (site.Kind != SiteKind.Workshop || !NetworkBigBoss.IsOnline)
             && !(GlobalSaveData.loaded?.InChallenge ?? true) && _game.currentLand == _land && IsCurrentWorld();
 
     private static bool IsLocalPlayer(Player player)
@@ -921,7 +944,7 @@ internal static class ZhugeRuntime
         }
         catch (Exception error) { Warn(error); }
 #if BIE || (ANDROID && IL2CPP)
-        if (accepted && site.Kind != SiteKind.Workshop) ZhugeNetwork.NotifyHostDirty();
+        if (accepted) ZhugeNetwork.NotifyHostDirty();
 #endif
         if (!accepted)
         {
@@ -999,7 +1022,8 @@ internal static class ZhugeRuntime
 
     internal static bool IsZhugePayable(Payable payable)
         => payable != null && (MatchesPayable(_cottage, payable) || MatchesPayable(_left, payable)
-            || MatchesPayable(_right, payable) || MatchesPayable(_clientCottage, payable) || MatchesPayable(_clientLeft, payable));
+            || MatchesPayable(_right, payable) || MatchesPayable(_clientCottage, payable) || MatchesPayable(_clientLeft, payable)
+            || MatchesPayable(_clientRight, payable));
 
     internal static bool HostPaymentsPaused => !IsPlayingWorld(_game) || IslandSaveData.isSavingGame;
 
@@ -1024,6 +1048,7 @@ internal static class ZhugeRuntime
         if (pavilion)
         {
             flags |= ZhugeSync.Flags.PavilionActive;
+            if (_right?.Payable != null && !_right.Payable.forceBlockPayment) flags |= ZhugeSync.Flags.WorkshopCanPay;
             var managers = Managers.Inst;
             if (managers?.director != null && managers.enemies != null && managers.world != null)
             {
@@ -1031,7 +1056,8 @@ internal static class ZhugeRuntime
                 if (ZhugeEastWindRuntime.CanPray(in snap)) flags |= ZhugeSync.Flags.PrayerCanPay;
                 if (ZhugeEastWindPolicy.PrayerCoolingDown(_record, _reign, snap.AbsGameHours))
                     flags |= ZhugeSync.Flags.PrayerCoolingDown;
-                workshopCell = (byte)ZhugePavilionFrames.RightWorkshopCell(workshopUnlocked, false,
+                bool capacityFull = workshopUnlocked && !ZhugeMuNiuRuntime.CanPurchaseMuNiu(_kingdom, _layer, true);
+                workshopCell = (byte)ZhugePavilionFrames.RightWorkshopCell(workshopUnlocked, capacityFull,
                     !snap.IsNight && ZhugePavilionFrames.DecorCell(_visualClock) == 3);
             }
         }
@@ -1063,6 +1089,9 @@ internal static class ZhugeRuntime
             || _game.currentLand != _land || HostPaymentsPaused || (GlobalSaveData.loaded?.InChallenge ?? true))
             return false;
 
+        if (kind is ZhugeSync.BuyKind.WorkshopUnlock or ZhugeSync.BuyKind.MuNiu)
+            return TryServeWorkshopPurchase(kind, expectedPrice);
+
         Site site;
         switch (kind)
         {
@@ -1088,6 +1117,38 @@ internal static class ZhugeRuntime
         // The committed visit or prayer owns the result, even if the indicator has retired.
         if (site.Kind == SiteKind.Prayer || _record.Unlocked)
             Cleanup(() => site.Payable.forceBlockPayment = true);
+        return true;
+    }
+
+    private static bool TryServeWorkshopPurchase(ZhugeSync.BuyKind kind, byte expectedPrice)
+    {
+        if (!_record.Unlocked || _pavilion == null || !_pavilion.activeInHierarchy || !_pavilionX.HasValue
+            || _right?.Payable == null || !_right.Payable.isActiveAndEnabled || _right.Payable.forceBlockPayment) return false;
+
+        var managers = Managers.Inst;
+        if (managers?.director == null || managers.enemies == null || managers.world == null) return false;
+        var snap = Snapshot(managers, managers.world, _record.BiomeIndex);
+        if (kind == ZhugeSync.BuyKind.WorkshopUnlock)
+        {
+            if (expectedPrice != WorkshopUnlockPrice || _record.IsWorkshopUnlocked(_land)
+                || !_record.UnlockWorkshop(_land)) return false;
+            var player = _kingdom?.playerOne;
+            if (HasPendingPayment(player, _right.Payable, includeCancellation: true))
+                Cleanup(() => Refund(player));
+            ResetReceipt(_right);
+            Cleanup(() => PatchPlayer_HoldPurchase.OnZhugePaymentRejected(player, _right.Payable));
+            Cleanup(() => UpdateWorkshopPayment());
+            Cleanup(() => ZhugeLiumaRuntime.Tick(in snap, _layer, _kingdom, true));
+        }
+        else
+        {
+            if (expectedPrice != MuNiuPrice || !_record.IsWorkshopUnlocked(_land)
+                || !ZhugeMuNiuRuntime.CanPurchaseMuNiu(_kingdom, _layer, true)
+                || !ZhugeMuNiuRuntime.TrySpawnToolAtPavilion(_layer, _right.Root, _pavilionX.Value,
+                    snap.GroundTopY, _layer.position.z)) return false;
+            Cleanup(() => UpdateWorkshopPayment());
+        }
+        ZhugeNetwork.NotifyHostDirty();
         return true;
     }
 
@@ -1125,6 +1186,8 @@ internal static class ZhugeRuntime
         UpdateClientPaymentGates();
         if (!playing) CancelClientFloatingPayment();
         UpdateClientKongming(ZhugeNetwork.Sync.ClientPose, dt);
+        ZhugeMuNiuRuntime.TickClient(layer, _clientReference, ZhugeNetwork.Sync.ClientMuNiu, dt, playing);
+        ZhugeLiumaRuntime.TickClient(layer, _clientReference, ZhugeNetwork.Sync.ClientLiuma, dt, playing);
         ZhugeEastWindRuntime.TickClient(layer, _clientReference, playing,
             snapshot.Has(ZhugeSync.Flags.DipperVisible) && ZhugeEastWindPolicy.ShowDipperFor(_clientWindElapsed),
             _clientWindElapsed, dt, ZhugeNetwork.Sync);
@@ -1170,12 +1233,13 @@ internal static class ZhugeRuntime
     {
         if (!snapshot.Has(ZhugeSync.Flags.PavilionActive))
         {
-            if (_pendingClientBuy?.Kind != ZhugeSync.BuyKind.Prayer) RetireClientPavilion();
+            if (_pendingClientBuy?.Kind is not (ZhugeSync.BuyKind.Prayer or ZhugeSync.BuyKind.WorkshopUnlock or ZhugeSync.BuyKind.MuNiu))
+                RetireClientPavilion();
             return;
         }
 
         var position = new Vector3(snapshot.PavilionX, snapshot.PavilionY, snapshot.PavilionZ);
-        if (_clientPavilion == null || _clientLeft?.Root == null)
+        if (_clientPavilion == null || _clientLeft?.Root == null || _clientRight?.Root == null)
         {
             RetireClientPavilion();
             if (Time.unscaledTime < _nextClientShopSearch) return;
@@ -1196,7 +1260,12 @@ internal static class ZhugeRuntime
                 CreateSite(_clientLeft, "KEM_ZhugePavilion_Left", root,
                     new Vector3(ZhugeAtlasContract.PavilionLeftSlotOffsetX, 0f, 0f), worldPosition: false,
                     withPayment: true, mirror: true);
+                _clientRight = new Site { Kind = SiteKind.Workshop };
+                CreateSite(_clientRight, "KEM_ZhugePavilion_Right", root,
+                    new Vector3(ZhugeAtlasContract.PavilionRightSlotOffsetX, 0f, 0f), worldPosition: false,
+                    withPayment: true, mirror: true);
                 _clientLeft.Root.SetActive(true);
+                _clientRight.Root.SetActive(true);
                 _clientLighting = new CustomShopLighting("ZhugePavilion");
                 _clientLighting.Attach(root, BiomeHolder.Inst?.BiomeIndex ?? -1);
                 _clientPavilion.SetActive(true);
@@ -1213,7 +1282,26 @@ internal static class ZhugeRuntime
         SetPavilionFrame(_clientLeftVisual, ZhugePavilionFrames.LeftAltarCell(snapshot.Has(ZhugeSync.Flags.PrayerCanPay),
             snapshot.Has(ZhugeSync.Flags.PrayerEngaged), snapshot.Has(ZhugeSync.Flags.PrayerCoolingDown), _clientVisualClock));
         SetPavilionFrame(_clientRightVisual, snapshot.RightWorkshopCell);
+        RefreshClientWorkshopPrice(in snapshot);
         _clientLighting.Tick(true);
+    }
+
+    private static void RefreshClientWorkshopPrice(in ZhugeSync.Snapshot snapshot)
+    {
+        var payable = _clientRight?.Payable;
+        if (payable == null || _pendingClientBuy?.Kind is ZhugeSync.BuyKind.WorkshopUnlock or ZhugeSync.BuyKind.MuNiu) return;
+        var player = Managers.Inst?.kingdom?.playerTwo;
+        if (IsClientPlayer(player) && (player._payState == Player.PayState.Completed
+            ? player._completingPayable == payable
+            : player._payState == Player.PayState.Transaction && player.selectedPayable == payable)) return;
+
+        int price = snapshot.Has(ZhugeSync.Flags.WorkshopUnlocked) ? MuNiuPrice : WorkshopUnlockPrice;
+        if (payable.Price != price)
+        {
+            if (IsClientPlayer(player)) CancelWorkshopHold(player, payable);
+            payable.Price = price;
+            DeselectIfIdle(player, payable);
+        }
     }
 
     private static void UpdateClientKongming(ZhugeSync.KongmingPose pose, float dt)
@@ -1258,14 +1346,32 @@ internal static class ZhugeRuntime
             && _clientLayer != null && Managers.Inst?.world?.gameLayer == _clientLayer
             && ZhugeNetwork.ClientSnapshot?.CanPay(kind) == true;
 
-    private static ZhugeSync.BuyKind ClientBuyKind(Site site)
-        => site.Kind == SiteKind.Cottage ? ZhugeSync.BuyKind.CottageVisit : ZhugeSync.BuyKind.Prayer;
+    private static ZhugeSync.BuyKind ClientBuyKind(Site site) => site.Kind switch
+    {
+        SiteKind.Cottage => ZhugeSync.BuyKind.CottageVisit,
+        SiteKind.Prayer => ZhugeSync.BuyKind.Prayer,
+        _ => ZhugeNetwork.ClientSnapshot?.Has(ZhugeSync.Flags.WorkshopUnlocked) == true
+            ? ZhugeSync.BuyKind.MuNiu : ZhugeSync.BuyKind.WorkshopUnlock,
+    };
+
+    private static int ClientBuyPrice(ZhugeSync.BuyKind kind) => kind switch
+    {
+        ZhugeSync.BuyKind.CottageVisit => ZhugeThreeVisitsReceipt.Price,
+        ZhugeSync.BuyKind.Prayer => ZhugeStargazeAltar.Price,
+        ZhugeSync.BuyKind.WorkshopUnlock => WorkshopUnlockPrice,
+        ZhugeSync.BuyKind.MuNiu => MuNiuPrice,
+        _ => 0,
+    };
 
     private static bool CanClientPay(Site site, Player player)
-        => site?.Payable != null && (site == _clientCottage || site == _clientLeft)
-            && IsClientPlayer(player) && CanClientBuy(ClientBuyKind(site))
+    {
+        if (site?.Payable == null || (site != _clientCottage && site != _clientLeft && site != _clientRight)
+            || !IsClientPlayer(player)) return false;
+        var kind = ClientBuyKind(site);
+        return CanClientBuy(kind) && site.Payable.Price == ClientBuyPrice(kind)
             && (player._payState != Player.PayState.Completed || (player._completingPayable == site.Payable
                 && player._floatingCurrency?.Count == site.Payable.Price));
+    }
 
     private static void UpdateClientPaymentGates()
     {
@@ -1273,13 +1379,19 @@ internal static class ZhugeRuntime
             _clientCottage.Payable.forceBlockPayment = !CanClientBuy(ZhugeSync.BuyKind.CottageVisit);
         if (_clientLeft?.Payable != null)
             _clientLeft.Payable.forceBlockPayment = !CanClientBuy(ZhugeSync.BuyKind.Prayer);
+        if (_clientRight?.Payable != null)
+        {
+            var kind = ClientBuyKind(_clientRight);
+            _clientRight.Payable.forceBlockPayment = !CanClientBuy(kind) || _clientRight.Payable.Price != ClientBuyPrice(kind);
+        }
     }
 
     internal static void BeginClientPurchase(Payable payable)
     {
         if (!ZhugeNetwork.IsOnlineClient || payable == null) return;
         var site = MatchesPayable(_clientCottage, payable) ? _clientCottage
-            : MatchesPayable(_clientLeft, payable) ? _clientLeft : null;
+            : MatchesPayable(_clientLeft, payable) ? _clientLeft
+            : MatchesPayable(_clientRight, payable) ? _clientRight : null;
         if (site == null) return;
         Player player = null;
         try
@@ -1299,10 +1411,10 @@ internal static class ZhugeRuntime
     {
         if (!CanClientPay(site, player)) return false;
         var kind = ClientBuyKind(site);
-        int price = kind == ZhugeSync.BuyKind.CottageVisit ? ZhugeThreeVisitsReceipt.Price : ZhugeStargazeAltar.Price;
+        int price = ClientBuyPrice(kind);
         var currency = kind == ZhugeSync.BuyKind.CottageVisit ? CurrencyType.Gems : CurrencyType.Coins;
         var floating = player._floatingCurrency;
-        if (floating == null || floating.Count != price) return false;
+        if (site.Payable.Price != price || site.Payable.Currency != currency || floating == null || floating.Count != price) return false;
 
         var items = new DroppableCurrency[price];
         for (int i = 0; i < price; i++)
@@ -1365,7 +1477,8 @@ internal static class ZhugeRuntime
         if (!IsClientPlayer(player) || !(player._floatingCurrency?.Count > 0)) return;
         var target = player._payState == Player.PayState.Completed ? player._completingPayable : player.selectedPayable;
         if (target != null && (only != null ? target == only
-                : MatchesPayable(_clientCottage, target) || MatchesPayable(_clientLeft, target))) Refund(player);
+                : MatchesPayable(_clientCottage, target) || MatchesPayable(_clientLeft, target)
+                    || MatchesPayable(_clientRight, target))) Refund(player);
     }
 
     private static void RetireClientSite(ref Site site)
@@ -1384,6 +1497,7 @@ internal static class ZhugeRuntime
         Cleanup(() => _clientLighting?.Dispose());
         _clientLighting = null;
         RetireClientSite(ref _clientLeft);
+        RetireClientSite(ref _clientRight);
         var pavilion = _clientPavilion;
         _clientPavilion = null;
         _clientDecor = _clientLeftVisual = _clientRightVisual = null;
@@ -1405,6 +1519,8 @@ internal static class ZhugeRuntime
         RetireClientPavilion();
         Cleanup(() => { if (_clientKongming != null) DestroyClientVisual(_clientKongming.gameObject); });
         Cleanup(ZhugeEastWindRuntime.ClearClientVisuals);
+        Cleanup(ZhugeMuNiuRuntime.ClearClient);
+        Cleanup(ZhugeLiumaRuntime.ClearClient);
         _clientMode = false;
         _clientLayer = null;
         _clientKongming = _clientReference = null;
@@ -1423,23 +1539,12 @@ internal static class ZhugeRuntime
 
     internal static void PrepareBeforeIslandSave()
     {
-        if (IsCurrentWorld())
-        {
-            if (NetworkBigBoss.IsOnline) HandoffOfflineForOnline();
-            else ZhugeMuNiuRuntime.SaveIslandSnapshot(_record, _land);
-        }
+        if (!NetworkBigBoss.HasWorldAuth || !IsCurrentWorld()) return;
+        ZhugeMuNiuRuntime.SaveIslandSnapshot(_record, _land);
         BlockPayments();
         CancelPendingTransactions();
-        if (NetworkBigBoss.IsOnline || !IsCurrentWorld()) return;
         var bounds = Managers.Inst.world.worldBoundsStrict;
         ZhugeLiumaRuntime.FlushAllCargoToGroundForSave(_layer, _kingdom, bounds.left, bounds.right);
-    }
-
-    private static void HandoffOfflineForOnline()
-    {
-        ZhugeMuNiuRuntime.HandoffOfflineForOnline(_record, _land);
-        if (ZhugeLiumaRuntime.HasRuntimeState)
-            ZhugeLiumaRuntime.Clear("online-handoff", flushOnDisable: true);
     }
 
     internal static void Clear(string reason, bool releaseOnDisable = false)
