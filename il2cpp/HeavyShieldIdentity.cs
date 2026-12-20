@@ -124,6 +124,33 @@ internal static class HeavyShieldIdentity
             s.Quota.OccupiedLeft, s.Quota.OccupiedRight, s.Quota.ShopOccupied);
     }
 
+#if BIE || (ANDROID && IL2CPP)
+    internal static void CopyHostSyncState(out DroppableTool paidBow, out HeavyShieldQuota.Side paidBowSide,
+        List<(Archer Archer, HeavyShieldCareerHandle Handle)> soldiers)
+    {
+        paidBow = null;
+        paidBowSide = HeavyShieldQuota.Side.Left;
+        soldiers.Clear();
+        if (!TryGetCampaign(out _) || _current.World != Managers.Inst?.world?.gameLayer?.Pointer.ToInt64()) return;
+        foreach (var claim in _current.Claims.Values)
+        {
+            var root = claim.RootObject;
+            if (root == null || !root.activeInHierarchy || !ValidateCareer(claim.Handle)) continue;
+            if (claim.Phase == HeavyShieldSavedClaimPhase.PaidTool && paidBow == null)
+            {
+                var bow = root.GetComponent<DroppableTool>();
+                if (bow != null && !bow.pickedUp)
+                    (paidBow, paidBowSide) = (bow, claim.Side);
+            }
+            else if (claim.Phase == HeavyShieldSavedClaimPhase.Soldier && soldiers.Count < HeavyShieldSync.MaxSoldiers)
+            {
+                var archer = root.GetComponent<Archer>();
+                if (archer != null) soldiers.Add((archer, claim.Handle));
+            }
+        }
+    }
+#endif
+
     private static (int LeftOccupied, int LeftLimit, int RightOccupied, int RightLimit) _statusCounts;
     private static string _quotaStatusText;
 
@@ -131,6 +158,9 @@ internal static class HeavyShieldIdentity
     {
         get
         {
+#if BIE || (ANDROID && IL2CPP)
+            if (HeavyShieldNetwork.IsOnlineClient) return HeavyShieldNetwork.ClientStatusText;
+#endif
             var view = GetQuotaView();
             if (HeavyShieldPersistence.CampaignRestorePending(_current))
                 return "宝石盾卫：存档权益等待保存完成，暂停购买";
@@ -657,6 +687,15 @@ internal static class HeavyShieldIdentity
             && s.World != 0 && s.Land >= 0 && (s.Phase is HeavyShieldIdentityPhase.Allocated
                 or HeavyShieldIdentityPhase.Staged or HeavyShieldIdentityPhase.Loaded);
 
+    private static bool IsMoneyPlayState(Game game)
+    {
+#if BIE || (ANDROID && IL2CPP)
+        return HeavyShieldRuntime.IsActivePlayState(game);
+#else
+        return game != null && game.state == Game.State.Playing;
+#endif
+    }
+
     private static bool ReadyForMoney(Session s)
     {
         if (!SessionValid(s) || s.Unknown || s.StageFault || s.Quota.Unknown
@@ -666,7 +705,7 @@ internal static class HeavyShieldIdentity
         {
             if (ModConfig.Enabled == null || !ModConfig.Enabled.Value
                 || ModConfig.HeavyShieldEnabled == null || !ModConfig.HeavyShieldEnabled.Value
-                || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth
+                || !NetworkBigBoss.HasWorldAuth
                 || IslandSaveData.isSavingGame || !Game.SavingEnabled
 #if IL2CPP
                 || Il2CppFastRead.TimeScale() <= 0f)
@@ -681,7 +720,7 @@ internal static class HeavyShieldIdentity
             if (loaded == null || loaded.Pointer != s.Global || current == null || current.Pointer != s.Campaign
                 || loaded.currentCampaign != s.Slot || loaded.currentChallenge != s.Challenge) return false;
             var game = managers?.game;
-            if (!Il2CppFastRead.IsLive(game) || game.state != Game.State.Playing || game.currentLand != s.Land) return false;
+            if (!Il2CppFastRead.IsLive(game) || !IsMoneyPlayState(game) || game.currentLand != s.Land) return false;
             var layer = managers?.world?.gameLayer;
             return Il2CppFastRead.IsLive(layer) && layer.Pointer.ToInt64() == s.World;
 #else
@@ -689,7 +728,7 @@ internal static class HeavyShieldIdentity
             return loaded != null && loaded.Pointer == s.Global
                 && current != null && current.Pointer == s.Campaign
                 && loaded.currentCampaign == s.Slot && loaded.currentChallenge == s.Challenge
-                && managers?.game != null && managers.game.state == Game.State.Playing
+                && IsMoneyPlayState(managers?.game)
                 && managers.game.currentLand == s.Land
                 && managers.world?.gameLayer != null
                 && managers.world.gameLayer.Pointer.ToInt64() == s.World;
@@ -716,7 +755,7 @@ internal static class HeavyShieldIdentity
         if (!SessionValid(s)) return false;
         try
         {
-            if (NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return false;
+            if (!NetworkBigBoss.HasWorldAuth) return false;
             var loaded = GlobalSaveData._loaded;
             var current = CampaignSaveData.current;
             var managers = Managers.Inst;

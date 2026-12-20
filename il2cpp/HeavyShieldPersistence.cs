@@ -161,6 +161,7 @@ internal static class HeavyShieldPersistence
 
     internal static void TickBinding()
     {
+        if (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth) return;
         try
         {
 #if BIE && (IL2CPP || MONO) && !ANDROID
@@ -233,6 +234,7 @@ internal static class HeavyShieldPersistence
 
     internal static void BeforeCampaignMutation(GlobalSaveData exactGlobal)
     {
+        if (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth) return;
 #if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _bindingSession = null;
@@ -247,6 +249,7 @@ internal static class HeavyShieldPersistence
 
     internal static void AfterCampaignCreated(GlobalSaveData exactGlobal, CampaignSaveData exactCreated)
     {
+        if (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth) return;
 #if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _bindingSession = null;
@@ -284,6 +287,7 @@ internal static class HeavyShieldPersistence
 
     internal static PrepareCapture BeginNativePrefsPrepare(PrefsSaveData exactPrefs)
     {
+        if (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth) return null;
 #if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _bindingSession = null;
@@ -347,6 +351,7 @@ internal static class HeavyShieldPersistence
 
     internal static SaveCapture BeginNativeIslandSave(int campaignSlot, int land, int challenge)
     {
+        if (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth) return null;
 #if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _bindingSession = null;
@@ -502,6 +507,7 @@ internal static class HeavyShieldPersistence
 
     internal static LoadCapture BeginNativeIslandLoad(IslandSaveData exactIsland)
     {
+        if (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth) return null;
 #if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _bindingSession = null;
@@ -714,6 +720,7 @@ internal static class HeavyShieldPersistence
 
     internal static GenerationCapture BeginNativeGeneration(CampaignSaveData exactCampaign)
     {
+        if (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth) return null;
 #if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _bindingSession = null;

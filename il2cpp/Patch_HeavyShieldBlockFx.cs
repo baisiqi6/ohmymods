@@ -54,7 +54,7 @@ internal sealed class HeavyShieldBlockFx
     internal void OnBlock()
     {
         if (_own == null) return;
-        if (_pulse.TryStart(AndroidUnityCompat.UnscaledSeconds(), HeavyShieldRuntime.Advancing))
+        if (_pulse.TryStart(AndroidUnityCompat.UnscaledSeconds(), HeavyShieldRuntime.FxAdvancing))
         {
             PixelFxPlayer.Cancel(_handle);
             _handle = default;
@@ -67,7 +67,7 @@ internal sealed class HeavyShieldBlockFx
     {
         if (!_pulse.IsActive) return;
         if (!TryReadSorting(_own, out int sortingLayer, out int order, out int layer)
-            || !_pulse.Observe(AndroidUnityCompat.UnscaledSeconds(), HeavyShieldRuntime.Advancing))
+            || !_pulse.Observe(AndroidUnityCompat.UnscaledSeconds(), HeavyShieldRuntime.FxAdvancing))
         {
             HideAndCancel();
             return;

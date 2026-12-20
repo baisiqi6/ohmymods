@@ -39,6 +39,10 @@ internal static class HeavyShieldRuntime
         internal bool GrabbableBefore, GrabbableWrite, RecoveryDetachPending;
         internal bool Demoting, ExitConfirmed;
         internal bool ThreatKnown, Threatened, RepairWearPending, SourceVerifiedThisTick;
+#if BIE || (ANDROID && IL2CPP)
+        internal HeavyShieldStance LastStance;
+        internal bool LastThreatened, LastMotionKnown;
+#endif
 #if (IL2CPP || MONO) && !ANDROID
         private bool _attached, _repairUncertain;
         internal bool Attached
@@ -412,20 +416,34 @@ internal static class HeavyShieldRuntime
     { ++_carrierMutationDepth; try { mutation(); } finally { --_carrierMutationDepth; } }
     private static void MutateCarrier<TState>(TState state, Action<TState> mutation)
     { ++_carrierMutationDepth; try { mutation(state); } finally { --_carrierMutationDepth; } }
+#if BIE || (ANDROID && IL2CPP)
+    static HeavyShieldRuntime()
+    {
+        HeavyShieldBanner.HasOnlineWorldAuthority = () => NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth;
+    }
+#endif
+
     internal static bool Enabled
     {
         get
         {
             try { return ModConfig.Enabled?.Value == true && ModConfig.HeavyShieldEnabled?.Value == true
 #if IL2CPP
-                && !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth() && Il2CppFastRead.IsMainSceneActive()
+                && Il2CppFastRead.HasWorldAuth() && Il2CppFastRead.IsMainSceneActive()
 #else
-                && !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth && ProgramDirector.IsMainSceneActive()
+                && NetworkBigBoss.HasWorldAuth && ProgramDirector.IsMainSceneActive()
 #endif
                 && Live(CurrentLayer()); }
             catch { return false; }
         }
     }
+    internal static bool IsActivePlayState(Game game)
+        => Live(game) && (game.state == Game.State.Playing
+#if BIE || (ANDROID && IL2CPP)
+            || (game.state == Game.State.Menu && NetworkBigBoss.IsOnline && game.playingOrInMenuWithClient)
+#endif
+            );
+
     internal static bool Playing
     {
 #if IL2CPP
@@ -435,18 +453,24 @@ internal static class HeavyShieldRuntime
             {
                 if (!Enabled || !(Il2CppFastRead.TimeScale() > 0f)) return false;
                 var game = Il2CppFastRead.ManagersInst()?.game;
-                return Live(game) && game.state == Game.State.Playing;
+                return IsActivePlayState(game);
             }
             catch { return false; }
         }
 #else
-        get { try { return Enabled && Time.timeScale > 0f && Managers.Inst.game.state == Game.State.Playing; } catch { return false; } }
+        get { try { return Enabled && Time.timeScale > 0f && IsActivePlayState(Managers.Inst?.game); } catch { return false; } }
 #endif
     }
     internal static bool Advancing
     {
         get { try { return Playing && !HeavyShieldIntegration.SerializationInProgress; } catch { return false; } }
     }
+
+    internal static bool FxAdvancing => Advancing
+#if BIE || (ANDROID && IL2CPP)
+        || HeavyShieldNetwork.ClientPlaying
+#endif
+        ;
 
     // Existence/ownership is independent of pause. Scheduling adds threat and time gates.
     internal static bool IsMaintenanceEligible(Entry e) => IsMaintenanceEligible(e, false);
@@ -767,17 +791,23 @@ internal static class HeavyShieldRuntime
 #if BIE && (IL2CPP || MONO) && !ANDROID
         bool enabled = FrameWorldContext.Frame < 0 ? Enabled
             : ModConfig.Enabled?.Value == true && ModConfig.HeavyShieldEnabled?.Value == true
-                && !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth
+                && FrameWorldContext.HasWorldAuth
                 && Il2CppFastRead.IsLive(FrameWorldContext.Layer) && FrameWorldContext.IsMainSceneActive;
         bool advancing = enabled && FrameWorldContext.TimeScale > 0f
-            && FrameWorldContext.State == Game.State.Playing && !HeavyShieldIntegration.SerializationInProgress;
+            && (FrameWorldContext.State == Game.State.Playing
+                || (FrameWorldContext.State == Game.State.Menu && FrameWorldContext.IsOnline
+                    && FrameWorldContext.Game?.playingOrInMenuWithClient == true))
+            && !HeavyShieldIntegration.SerializationInProgress;
         if (!enabled)
 #else
         bool advancing = Advancing;
         if (!Enabled)
 #endif
         {
-            PixelFxPlayer.ClearChannel(PixelFxChannel.Shield);
+#if BIE || (ANDROID && IL2CPP)
+            if (!HeavyShieldNetwork.IsOnlineClient || !HeavyShieldNetwork.ClientActive)
+#endif
+                PixelFxPlayer.ClearChannel(PixelFxChannel.Shield);
             InvalidateCarrierPreflight();
             HeavyShieldBanner.Reset();
             // A configuration switch is not proof of a new owner or an ended life.
@@ -991,8 +1021,8 @@ internal static class HeavyShieldRuntime
             HeavyShieldActorVisuals.InterruptLeisure(e.Carrier, e.Career.Life);
             bool known = TryActualMotion(e, out var repairMotion);
             if (HeavyShieldActorVisuals.GuardReady(e.Carrier, e.Career.Life))
-                HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, HeavyShieldAction.Stow);
-            HeavyShieldActorVisuals.SetPresentation(e.Carrier, e.Career.Life,
+                TriggerAction(e, HeavyShieldAction.Stow);
+            SetPresentation(e,
                 repair.Working ? HeavyShieldStance.BackIdle : repairMotion, false, known);
             Move(e, repair.Working ? x : repair.X,
                 repair.Working || Math.Abs(repair.X - x) <= .1f ? 0f : Math.Max(.1f, e.Carrier.walkSpeed));
@@ -1073,6 +1103,9 @@ internal static class HeavyShieldRuntime
                     var own = HeavyShieldActorVisuals.GetOwnedRenderer(e.Carrier, e.Career.Life);
                     HeavyShieldBlockFx.PlayBashWave(own != null ? own : e.Carrier._spriteRenderer,
                         Position(e.Carrier), e.Facing);
+#if BIE || (ANDROID && IL2CPP)
+                    HeavyShieldNetwork.BroadcastHostAction(e.Carrier, HeavyShieldSync.ActionKind.BashWave);
+#endif
                 }
                 catch { }
                 BashImpact(e);
@@ -1084,8 +1117,8 @@ internal static class HeavyShieldRuntime
         bool presentation = HeavyShieldPoseMachine.IsPresentationAction(action);
         if (presentation)
         {
-            if (guard && !ready) HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, HeavyShieldAction.Equip);
-            else if (!guard && ready) HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, HeavyShieldAction.Stow);
+            if (guard && !ready) TriggerAction(e, HeavyShieldAction.Equip);
+            else if (!guard && ready) TriggerAction(e, HeavyShieldAction.Stow);
         }
         float bashReduction = 0f;
 #if (KTC_GAME_248 || KTC_GAME_250) && (IL2CPP || MONO)
@@ -1099,7 +1132,7 @@ internal static class HeavyShieldRuntime
 #endif
             && e.Policy.TryBeginBash(now, bashReduction))
         {
-            if (!HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, HeavyShieldAction.Bash)) e.Policy.EndBash();
+            if (!TriggerAction(e, HeavyShieldAction.Bash)) e.Policy.EndBash();
             Move(e, x, 0); return;
         }
         float goal = home;
@@ -1113,7 +1146,7 @@ internal static class HeavyShieldRuntime
         }
         if (holdFront || (Live(closest) && nearest <= .7f && (goal - x) * e.Facing > 0f)) goal = x;
         bool moving = Math.Abs(goal - x) > 0.1f;
-        HeavyShieldActorVisuals.SetPresentation(e.Carrier, e.Career.Life,
+        SetPresentation(e,
             guard ? (actuallyMoving && ready ? HeavyShieldStance.Advance : HeavyShieldStance.GuardIdle) : backMotion,
             Live(closest), motionKnown);
         Move(e, goal, moving ? travelSpeed : 0f);
@@ -1431,7 +1464,7 @@ internal static class HeavyShieldRuntime
         try { Wear(e); } catch { }
         try
         {
-            HeavyShieldActorVisuals.Trigger(e.Carrier, handle.Life,
+            TriggerAction(e,
                 result == HeavyShieldBlockPolicy.HitResult.ShieldBroken ? HeavyShieldAction.Break : HeavyShieldAction.Block);
         }
         catch { }
@@ -1642,6 +1675,38 @@ internal static class HeavyShieldRuntime
     }
     private static bool Persist(Entry e)
         => !e.RepairUncertain && HeavyShieldIdentity.UpdateCombatState(e.Career, new(e.Policy.Durability, e.Policy.PendingBreak, e.Policy.RetirementUnknown));
+    private static void SetPresentation(Entry e, HeavyShieldStance stance, bool threatened, bool motionKnown)
+    {
+        HeavyShieldActorVisuals.SetPresentation(e.Carrier, e.Career.Life, stance, threatened, motionKnown);
+#if BIE || (ANDROID && IL2CPP)
+        (e.LastStance, e.LastThreatened, e.LastMotionKnown) = (stance, threatened, motionKnown);
+#endif
+    }
+
+    private static bool TriggerAction(Entry e, HeavyShieldAction action)
+    {
+        if (!HeavyShieldActorVisuals.Trigger(e.Carrier, e.Career.Life, action)) return false;
+#if BIE || (ANDROID && IL2CPP)
+        // The five transient pose actions share the protocol's 1..5 values.
+        HeavyShieldNetwork.BroadcastHostAction(e.Carrier, (HeavyShieldSync.ActionKind)action);
+#endif
+        return true;
+    }
+
+#if BIE || (ANDROID && IL2CPP)
+    internal static bool TryReadHostSoldierPresentation(Archer archer, long life, out HeavyShieldStance stance,
+        out HeavyShieldWear wear, out int facing, out bool threatened, out bool motionKnown)
+    {
+        (stance, wear, facing, threatened, motionKnown) = (default, default, 1, false, false);
+        if (!Live(archer) || !Entries.TryGetValue(RootId(archer), out var e)
+            || e.Career.Life != life || e.Carrier.Pointer != archer.Pointer || !e.Attached || e.ExitConfirmed) return false;
+        (stance, wear, facing, threatened, motionKnown) = (e.LastStance,
+            (HeavyShieldWear)HeavyShieldDurabilityMigration.WearBand(e.Policy.Durability),
+            e.Facing, e.LastThreatened, e.LastMotionKnown);
+        return true;
+    }
+#endif
+
     private static void Wear(Entry e)
     { HeavyShieldActorVisuals.SetWear(e.Carrier, e.Career.Life, (HeavyShieldWear)HeavyShieldDurabilityMigration.WearBand(e.Policy.Durability)); }
     internal const int LurkerEnemyType = 14; // The named enum member starts in 2.4.8.

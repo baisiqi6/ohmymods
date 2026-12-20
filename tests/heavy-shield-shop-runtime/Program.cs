@@ -384,8 +384,12 @@ internal static class Program
             if (exit.StartsWith("online")) { NetworkBigBoss.IsOnline = true; NetworkBigBoss.HasWorldAuth = exit == "online-host"; }
             var oldWorld = Managers.Inst.world.gameLayer;
             if (exit == "world-loss") Managers.Inst.world.gameLayer = new GameObject("replacement-world").transform;
-            Check(CustomShopStocks.Shield.CheckContext(enabled) && !CustomShopStocks.Shield.Pending,
-                "terminal restores before dropping responsibility " + exit);
+            bool onlineHost = exit == "online-host";
+            Check(CustomShopStocks.Shield.CheckContext(enabled) && CustomShopStocks.Shield.Pending == onlineHost,
+                "context retains stock only on the online host " + exit);
+            if (onlineHost)
+                Check(bow.pickUpPolicy == PickUpPolicy.Blocked && bow.CurrentEnemyPolicy == PickUpPolicy.Blocked
+                    && CustomShopStocks.Shield.ReleaseAll(), "online host retains both protections until explicit teardown");
             Check(bow.pickUpPolicy == PickUpPolicy.Anybody && bow.CurrentEnemyPolicy == PickUpPolicy.EnemyOnly
                 && !HeavyShieldShopShell.IsStockParked(bow), "terminal leaves usable visible stock " + exit);
             NetworkBigBoss.IsOnline = false; NetworkBigBoss.HasWorldAuth = true; Managers.Inst.world.gameLayer = oldWorld;
