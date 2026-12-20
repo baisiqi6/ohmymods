@@ -200,6 +200,22 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、四端程序集 `AssemblyFileVersion`（`11.12.0.0`）与 `AssemblyInformationalVersion`（`11.12.0+<最终合入SHA>`）、Git 标签 `v11.12.0`、四份发布包名、`RELEASE_MANIFEST_v11.12.0*.json`、`release/MOD_V11.12.0版本更新说明.txt` 与 `release/MOD_V11.12.0功能与玩法说明.md` 统一使用 `11.12.0`。
 - 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、四包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.4` / `android-245-beta.14` 封包回执及 Windows 镜像同步情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部四份公开 ZIP 内 DLL 元数据精确等于 `11.12.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。Steam 双人联机长局实玩、Android 双机局域网直连实测、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop` 及后续待解禁的英雄弓/火枪/重盾/扩展岛联机均如实列为持续观察与既定边界。
 
+## Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 / 2.4.5 全端 11.13.0 批次（2026-12-20）
+
+- 用户全权授权基于 `v11.12.0`（`0cf5dba1`）至 `origin/release/v9.5.13 @ ea5afc98` 已合入的精准 3 笔主线合并（PR `#719` / `#720` / `#721`，合计 3 笔提交），同步发布 **Windows 2.5.1–2.5.3 x64（IL2CPP）**、**Mac 2.4.7 Mono（Universal 2 / ARM64）**、**Android 2.5.3 纯 Mod（产物 A）** 与 **Android 2.4.5 纯 Mod（产物 A）** 四端正式版，完成 `#706` 梯队 1 + 梯队 2 双端同版 Mod 联机与分屏双人收官（桌面按世界独立配置档保持 `86` 项，Android 设备配置保持 `101` 项，内置资源保持桌面 `336` 份 / Android `90` 份，零新增 `[HarmonyPatch]` 类，完全兼容旧存档）：
+  1. **英雄弓箭手双端联机与分屏支持（`#706` S5 / PR `#719`）**：经 `CoopRpcTransport.ChannelHeroArcher = 4` 解禁在线主机权威招募/档案/战斗增强与客机只读镜像（动态 `NetID` 左右英雄身份、视觉与动画同步、无 `CRPCStamp` 镜像商店、8 金币远程托管购买仲裁与退款，客机零本地档案读写）；
+  2. **火枪手双端联机与分屏支持（`#706` S6 / PR `#720`）**：经 `CoopRpcTransport.ChannelMusketeer = 5` 实现分页快照同步、客机 4 金币远程托管购买仲裁（含主机菜单保活 `playingOrInMenuWithClient` 与本地分屏 4 槽按 `payer` 隔离）、客机火枪手/枪架视觉与纯视觉开火弹道表现，并放开在线主机火枪手身份、存档、货架保护、自动补货与火枪手举旗后排扩编；
+  3. **宝石重盾卫双端联机与分屏支持（`#706` S7 / PR `#721`）**：经 `CoopRpcTransport.ChannelHeavyShield = 6` 实现 44 字节快照与 12 字节动作/格挡/震波特效环形队列、5 付款点（4/2 宝石 + 6 金币）双币种客机托管购买仲裁与拒绝/超时退款、客机未领已购盾牌视觉镜像、主机菜单保活及外墙失守撤店保护，并实现远端客机 P2 与本地分屏 P1/P2 战旗重盾护卫平权。
+  整批包含三项主要向后兼容联机新功能，且无旧存档、既有配置或既有存档 schema 破坏，按整批最高变更类型递增一次 MINOR 并使 PATCH 归零：`11.12.0` → **`11.13.0`**。
+- 本批在单一 GitHub Public Release `v11.13.0` 提供四份 **100% 独立纯 Mod 正式包**并随附《MOD V11.13.0 玩法图鉴》（HTML / PDF）（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥）：
+  1. **Windows 2.5.1–2.5.3 x64（IL2CPP）**：`KingdomEnhancedMod_v11.13.0_Windows251-253_x64.zip`；
+  2. **Mac 2.4.7 Mono（Universal 2 / ARM64）**：`KingdomEnhancedMod_v11.13.0_Mac247_Mono.zip`（严格 4 插件 DLL / 0 冲突 BCL shim）；
+  3. **Android 2.5.3 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.13.0_Android253_PureMod.zip`（仅含最终同源 SHA 编译的 2.5.3 `OhMyMods.AndroidProbe.dll` + SHA-256 + 中文说明）；
+  4. **Android 2.4.5 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.13.0_Android245_PureMod.zip`（仅含最终同源 SHA 编译的 2.4.5 `OhMyMods.AndroidProbe.dll` + SHA-256 + 中文说明）。
+  一体化私测 APK `android-253-beta.5` 与 `android-245-beta.15` 严格仅保留本机 `.local/releases/`，不入仓亦不公开上传。Mac 2.4.0 IL2CPP 仍为 `v11.0.0`，Windows 2.4.3 仍为 `v11.1.0`，Windows 2.4.0 保留历史 `v10.8.35`。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、四端程序集 `AssemblyFileVersion`（`11.13.0.0`）与 `AssemblyInformationalVersion`（`11.13.0+<最终合入SHA>`）、Git 标签 `v11.13.0`、四份发布包名、`RELEASE_MANIFEST_v11.13.0*.json`、`release/MOD_V11.13.0版本更新说明.txt` 与 `release/MOD_V11.13.0功能与玩法说明.md` 统一使用 `11.13.0`。
+- 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、四包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.5` / `android-245-beta.15` 封包回执及 Windows 镜像同步情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部四份公开 ZIP 内 DLL 元数据精确等于 `11.13.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。Steam 双人联机跨岛长局实玩、Android 双机局域网直连实测、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop`，以及留待 Issue `#722` 后续版本落地的梯队 3 重型原创玩法联机（扩展坐骑岛、农牧渔饲养场、诸葛木牛流马、埃及舰队/举旗强化、本岛舆图/天朝宫廷及普通弩手/英雄弓手举旗后排在线扩编）均如实列为持续观察与既定边界。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。
