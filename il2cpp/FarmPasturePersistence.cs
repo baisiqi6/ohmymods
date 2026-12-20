@@ -37,6 +37,18 @@ internal static class FarmPasturePersistence
     private static Dictionary<int, (string Key, CampaignSaveData Campaign)> _challenges;
     private static bool _hasSavedDocument;
 
+    internal static bool HasWorldAuthSafe()
+    {
+        try { return !NetworkBigBoss.IsOnline || NetworkBigBoss.HasWorldAuth; }
+        catch { return false; }
+    }
+
+    internal static bool IsOnlineClient()
+    {
+        try { return NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth; }
+        catch { return false; }
+    }
+
     internal static void Clear()
     {
         _global = null;
@@ -52,7 +64,7 @@ internal static class FarmPasturePersistence
 
     internal static string CurrentCampaignKey(GlobalSaveData global, CampaignSaveData campaign)
     {
-        if (campaign == null || !Synchronize(global)) return null;
+        if (!HasWorldAuthSafe() || campaign == null || !Synchronize(global)) return null;
         int index = global.currentCampaign == -1 ? 0 : global.currentCampaign;
         return CampaignKey(campaign, index, global.currentChallenge);
     }
@@ -69,15 +81,15 @@ internal static class FarmPasturePersistence
     }
 
     internal static FarmPastureRecord Find(string campaign, int land, int farmKeyMilli)
-        => _document?.Find(campaign, land, farmKeyMilli);
+        => HasWorldAuthSafe() ? _document?.Find(campaign, land, farmKeyMilli) : null;
 
     internal static IReadOnlyList<FarmPastureRecord> Enumerate(string campaign, int land)
-        => _document?.Enumerate(campaign, land) ?? Array.Empty<FarmPastureRecord>();
+        => (HasWorldAuthSafe() ? _document?.Enumerate(campaign, land) : null) ?? Array.Empty<FarmPastureRecord>();
 
     internal static FarmPastureRecord TryBuild(GlobalSaveData global, CampaignSaveData campaign, string key,
         int land, int farmKeyMilli, FarmPastureSite site)
     {
-        if (key == null || CurrentCampaignKey(global, campaign) != key) return null;
+        if (!HasWorldAuthSafe() || key == null || CurrentCampaignKey(global, campaign) != key) return null;
         var record = new FarmPastureRecord
         {
             Campaign = key,
@@ -102,7 +114,7 @@ internal static class FarmPasturePersistence
 
     internal static void WriteSnapshot()
     {
-        if (_prefs == null || _document == null) return;
+        if (!HasWorldAuthSafe() || _prefs == null || _document == null) return;
         _prefs.SetString(Key, _document.Encode());
         _hasSavedDocument = true;
     }
@@ -111,7 +123,7 @@ internal static class FarmPasturePersistence
     // with the actual campaign objects while loaded, then serialize them in native catalog order.
     private static bool Synchronize(GlobalSaveData global)
     {
-        if (global == null) return false;
+        if (!HasWorldAuthSafe() || global == null) return false;
         PrefsSaveData prefs = global.prefs;
         var nativeCampaigns = global.campaigns;
         var nativeChallenges = global.challenges;
@@ -196,7 +208,7 @@ internal static class FarmPasturePersistence
     {
         try
         {
-            if (global == null || (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth)) return;
+            if (!HasWorldAuthSafe() || global == null) return;
             Synchronize(global);
         }
         catch (Exception e) { FarmPastureRuntime.Warn("save catalog", e); }
@@ -207,7 +219,7 @@ internal static class FarmPasturePersistence
         try
         {
             var global = GlobalSaveData._loaded;
-            if (global == null || (NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth)) return;
+            if (!HasWorldAuthSafe() || global == null) return;
             if (!Synchronize(global)) return;
             string key = CampaignKey(global.GetCampaign(campaignIndex, challenge), campaignIndex, challenge);
             if (key == null || _document.Enumerate(key, land).Count == 0) return;
@@ -226,7 +238,7 @@ internal static class FarmPasturePersistence
         [HarmonyPrefix]
         private static bool Prefix(Vector2 __0, ref Farmland __result)
         {
-            if (!FarmPastureRuntime.ShouldBlockNewFarmland(__0.x)) return true;
+            if (!HasWorldAuthSafe() || !FarmPastureRuntime.ShouldBlockNewFarmland(__0.x)) return true;
             __result = null;
             return false;
         }
@@ -239,6 +251,7 @@ internal static class FarmPasturePersistence
         [HarmonyPriority(Priority.First)]
         private static void Prefix(int __0, int __1, int __2)
         {
+            if (!HasWorldAuthSafe()) return;
             try { FarmPastureRuntime.PrepareBeforeIslandSave(__0, __1, __2); }
             catch (Exception e) { FarmPastureRuntime.Warn("save pasture citizens", e); }
             FarmPastureRuntime.CancelPendingTransactions();
@@ -268,6 +281,7 @@ internal static class FarmPasturePersistence
         [HarmonyPrefix]
         private static void Prefix(PrefsSaveData __instance)
         {
+            if (!HasWorldAuthSafe()) return;
             var global = GlobalSaveData._loaded;
             if (global?.prefs?.Pointer == __instance.Pointer) Observe(global);
         }

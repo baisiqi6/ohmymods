@@ -112,7 +112,7 @@ internal static class FarmPastureVisuals
 
     internal static Sprite KeeperFrame(int frame) => Keeper[frame];
 
-    internal static void Prepare(Farmhouse farm)
+    internal static void Prepare(Farmhouse farm = null, SpriteRenderer reference = null)
     {
 #if IL2CPP
         if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(FarmPastureAnimReceiver)))
@@ -125,22 +125,32 @@ internal static class FarmPastureVisuals
         Sheep.Load();
         Hay.Load();
         if (_groundMaterial != null) return;
-        foreach (SpriteRenderer sr in farm.GetComponentsInChildren<SpriteRenderer>(true))
-        {
-            Material material = sr.sharedMaterial;
-            if (material != null && material.name.StartsWith("Pow-Diffuse", StringComparison.Ordinal))
-            {
-                _groundMaterial = material;
-                return;
-            }
-        }
+        if (farm != null && UseFarmMaterial(farm)) return;
+        if (UseGroundMaterial(reference)) return;
 
         // Some farmhouse skins use another shader. A live farmer still has the ground sprite material.
         Farmer farmer = Object.FindObjectOfType<Farmer>();
-        SpriteRenderer renderer = farmer != null ? farmer.GetComponentInChildren<SpriteRenderer>() : null;
-        Material fallback = renderer != null ? renderer.sharedMaterial : null;
-        if (fallback != null && fallback.name.StartsWith("Pow-Diffuse", StringComparison.Ordinal))
-            _groundMaterial = fallback;
+        if (farmer != null && UseGroundMaterial(farmer.GetComponentInChildren<SpriteRenderer>())) return;
+        if (farm == null)
+        {
+            farm = Object.FindObjectOfType<Farmhouse>();
+            if (farm != null) UseFarmMaterial(farm);
+        }
+    }
+
+    private static bool UseFarmMaterial(Farmhouse farm)
+    {
+        foreach (var renderer in farm.GetComponentsInChildren<SpriteRenderer>(true))
+            if (UseGroundMaterial(renderer)) return true;
+        return false;
+    }
+
+    private static bool UseGroundMaterial(SpriteRenderer renderer)
+    {
+        var material = renderer != null ? renderer.sharedMaterial : null;
+        if (material == null || !material.name.StartsWith("Pow-Diffuse", StringComparison.Ordinal)) return false;
+        _groundMaterial = material;
+        return true;
     }
 
     private static SpriteRenderer SpriteChild(Transform parent, string name, Sprite sprite,
@@ -380,6 +390,10 @@ internal static class FarmPastureVisuals
         private readonly int _fishOrder, _manureCount;
         private float _time;
         private float _hayPileAlpha;
+        private bool _clientHasHayPile;
+
+        internal bool StackShaken => _hayChore.StackShakeTimer > 0f;
+        internal float HayPileAlpha => Math.Min(1f, _hayChore.PileTimer / FarmPastureHayChore.PileFadeSeconds);
         private float _groomSpeed;
         private bool _groomReady;
 
@@ -481,17 +495,32 @@ internal static class FarmPastureVisuals
         }
 
         internal void Draw(FarmPastureCycle cycle, bool night, float dt)
+            => DrawPen(cycle.Phase, cycle.Progress, cycle.Gathering, cycle.HasManure, cycle.FishFeedLeft, night, dt);
+
+        internal void DrawClient(FarmPasturePhase phase, float progress, bool resting, float fishFeedLeft,
+            bool night, bool stackShaken, float hayPileAlpha, float dt)
+        {
+            bool gathering = !resting && (phase == FarmPasturePhase.Scatter || phase == FarmPasturePhase.Scoop);
+            bool hasManure = !resting && (phase == FarmPasturePhase.Scatter && progress >= 0.6f
+                || phase == FarmPasturePhase.Scoop && progress < 0.75f);
+            Frame(_hayStack, Hay[stackShaken ? 1 : 0]);
+            _clientHasHayPile = hayPileAlpha > 0f;
+            SetHayPile(hayPileAlpha);
+            for (int i = 0; i < _residents.Length; i++)
+                SetClientAnimatorSpeed(_residents[i].Animator, dt);
+            DrawPen(phase, progress, gathering, hasManure, fishFeedLeft, night, dt);
+        }
+
+        private void DrawPen(FarmPasturePhase phase, float p, bool feeding, bool hasManure, float fishFeedLeft,
+            bool night, float dt)
         {
             _time += dt;
-            FarmPasturePhase phase = cycle.Phase;
-            float p = cycle.Progress;
-            bool feeding = cycle.Gathering;
             Frame(_back, Pen[night ? 2 : feeding ? 1 : 0]);
             Frame(_front, Pen[night ? 5 : feeding ? 4 : 3]);
             Frame(_net, Pen[night ? 8 : 6 + (int)(_time * 1.3f) % 2]);
             _grain.enabled = feeding;
-            _manureA.enabled = cycle.HasManure && (phase != FarmPasturePhase.Scoop || p < 0.55f);
-            _manureB.enabled = cycle.HasManure && _manureCount == 2;
+            _manureA.enabled = hasManure && (phase != FarmPasturePhase.Scoop || p < 0.55f);
+            _manureB.enabled = hasManure && _manureCount == 2;
 
             _flight.enabled = phase == FarmPasturePhase.Flight;
             if (_flight.enabled)
@@ -500,7 +529,7 @@ internal static class FarmPastureVisuals
                     Mathf.Lerp(FarmPastureDepthContract.ResolveThrowDepth(_z), _effectDepth, p));
 
             for (int i = 0; i < _residents.Length; i++) DrawAnimal(ref _residents[i], i, night, feeding, dt);
-            DrawFish(cycle.FishFeedLeft, dt);
+            DrawFish(fishFeedLeft, dt);
         }
 
         internal bool CreateGroom(Vector3 position)
@@ -548,38 +577,73 @@ internal static class FarmPastureVisuals
             var hay = _hayChore.Tick(phase, idleRemaining, away, dt, _side, ref offset);
             x = _center + offset;
             if (wasShaken != hay.StackShaken) Frame(_hayStack, Hay[hay.StackShaken ? 1 : 0]);
-            if (_hayPileAlpha != hay.PileAlpha)
-            {
-                _hayPile.enabled = hay.PileAlpha > 0f;
-                _hayPile.color = new Color(1f, 1f, 1f, hay.PileAlpha);
-                _hayPileAlpha = hay.PileAlpha;
-            }
+            SetHayPile(hay.PileAlpha);
             return hay;
         }
 
-        internal void DrawGroom(Vector3 position, float speed, bool facingRight, bool atWork, FarmPastureHayStep hay)
+        private void SetHayPile(float alpha)
         {
-            if (_groomAnimator == null) return;
+            if (_hayPileAlpha == alpha) return;
+            _hayPile.enabled = alpha > 0f;
+            _hayPile.color = new Color(1f, 1f, 1f, alpha);
+            _hayPileAlpha = alpha;
+        }
+
+        internal void DrawClientGroom(bool present, Vector3 targetPos, bool facingRight, bool atWork,
+            bool moving, bool readyAttack, bool triggerAttack, bool carrying, float dt)
+        {
+            if (!present)
+            {
+                if (_groomTransform != null) RemoveGroom();
+                return;
+            }
+
+            bool first = _groomTransform == null;
+            if (first && !CreateGroom(targetPos)) return;
+            targetPos.z = FarmPastureDepthContract.ResolveGroomDepth(_z);
+            var current = _groomTransform.position;
+            if (!first && (targetPos - current).sqrMagnitude <= 2.25f * 2.25f)
+                targetPos = dt > 0f ? Vector3.Lerp(current, targetPos, Mathf.Min(1f, 14f * dt)) : current;
+            SetClientAnimatorSpeed(_groomAnimator, dt);
+            DrawGroomPose(targetPos, moving ? 1.45f : 0f, facingRight, atWork, readyAttack, triggerAttack, false, carrying);
+        }
+
+        private static void SetClientAnimatorSpeed(Animator animator, float dt)
+        {
+            float speed = dt > 0f ? 1f : 0f;
+            if (animator != null && animator.speed != speed) animator.speed = speed;
+        }
+
+        internal void DrawGroom(Vector3 position, float speed, bool facingRight, bool atWork, FarmPastureHayStep hay)
+            => DrawGroomPose(position, speed, facingRight, atWork, hay.ReadyAttack, hay.TriggerAttack, hay.ResetAttack, hay.Carrying);
+
+        private void DrawGroomPose(Vector3 position, float speed, bool facingRight, bool atWork,
+            bool readyAttack, bool triggerAttack, bool resetAttack, bool carryingHay)
+        {
+            if (_groomTransform == null) return;
             position.z = FarmPastureDepthContract.ResolveGroomDepth(_z);
             ZhugeVisuals.SetPosition(_groomTransform, position);
             float facing = facingRight ? 1f : -1f;
             ZhugeVisuals.SetLocalScale(_groomTransform, new Vector3(facing, FarmPastureHayChore.GroomScaleY, 1f));
-            if (speed != _groomSpeed)
+            if (_groomAnimator != null)
             {
-                _groomAnimator.SetFloat(Speed, speed);
-                _groomSpeed = speed;
+                if (speed != _groomSpeed)
+                {
+                    _groomAnimator.SetFloat(Speed, speed);
+                    _groomSpeed = speed;
+                }
+
+                bool ready = atWork && readyAttack;
+                if (_groomReady != ready)
+                {
+                    _groomAnimator.SetBool(ReadyAttack, ready);
+                    _groomReady = ready;
+                }
+                if (!atWork || resetAttack) _groomAnimator.ResetTrigger(Attack);
+                if (atWork && triggerAttack) _groomAnimator.SetTrigger(Attack);
             }
 
-            bool ready = atWork && hay.ReadyAttack;
-            if (_groomReady != ready)
-            {
-                _groomAnimator.SetBool(ReadyAttack, ready);
-                _groomReady = ready;
-            }
-            if (!atWork || hay.ResetAttack) _groomAnimator.ResetTrigger(Attack);
-            if (atWork && hay.TriggerAttack) _groomAnimator.SetTrigger(Attack);
-
-            bool carrying = atWork && hay.Carrying;
+            bool carrying = atWork && carryingHay;
             if (_hayCarry.enabled != carrying) _hayCarry.enabled = carrying;
             if (!carrying) return;
             position.x += facing * FarmPastureHayChore.CarryHoldOffsetX;
@@ -594,7 +658,7 @@ internal static class FarmPastureVisuals
             if (animal.Transform == null) return;
             float step = _time + animal.Phase;
             bool wander = !night && step % 10f < 2.4f;
-            bool seekingHay = !night && !gathering && _hayChore.HasPile && index % 2 == 0;
+            bool seekingHay = !night && !gathering && (_hayChore.HasPile || _clientHasHayPile) && index % 2 == 0;
             float hayX = _side * FarmPastureHayChore.DepositPileOffset;
             float target = gathering ? _side * 0.35f + (index - 2.5f) * 0.36f
                 : seekingHay ? Mathf.Clamp(hayX + (index - 2) * 0.28f, -2.65f, 2.65f)
