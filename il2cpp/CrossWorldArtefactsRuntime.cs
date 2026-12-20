@@ -1481,6 +1481,12 @@ internal static class CrossWorldArtefactsRuntime
         {
             if (!NetworkBigBoss.IsOnline) return true;
 #if BIE || ANDROID
+            if (ZhugeRuntime.IsZhugePayable(__instance))
+            {
+                if (HasWorldAuthority()) __instance.PerformPay();
+                else ZhugeRuntime.BeginClientPurchase(__instance);
+                return false;
+            }
             if (CoinCourierShop.IsShopPayable(__instance))
             {
                 if (HasWorldAuthority()) __instance.PerformPay();
@@ -1533,6 +1539,7 @@ internal static class CrossWorldArtefactsRuntime
 #if BIE || ANDROID
                 && !HeroShop.IsShopPayable(__instance) && !MusketeerShop.IsShopPayable(__instance)
                 && !HeavyShieldShopShell.IsShopPayable(__instance) && !CoinCourierShop.IsShopPayable(__instance)
+                && !ZhugeRuntime.IsZhugePayable(__instance)
 #endif
                 ;
     }

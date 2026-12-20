@@ -7,30 +7,37 @@ internal sealed class ZhugeEastWindPolicy
     internal const float InvocationSeconds = 3.2f;
     internal const float ActiveSeconds = 60f;
     internal const float FadeSeconds = 2f;
+    internal const float TotalDuration = InvocationSeconds + ActiveSeconds + FadeSeconds;
     internal const double PrayerCooldownHours = 12d;
 
     private bool _bloodMoonEpisodeTriggered;
-    private float _elapsed = InvocationSeconds + ActiveSeconds + FadeSeconds;
+    private float _elapsed = TotalDuration;
+
+    internal float Elapsed => _elapsed;
 
     internal bool Invoking => _elapsed < InvocationSeconds;
     internal bool EastWindActive => _elapsed >= InvocationSeconds && _elapsed < InvocationSeconds + ActiveSeconds;
     internal bool Engaged => _elapsed < InvocationSeconds + ActiveSeconds;
-    internal bool ShowDipper => _elapsed < InvocationSeconds + ActiveSeconds + FadeSeconds;
+    internal bool ShowDipper => ShowDipperFor(_elapsed);
+    internal int DipperFrame => DipperFrameFor(_elapsed);
+    internal float DipperAlpha(float nativeSkyAlpha) => DipperAlphaFor(_elapsed, nativeSkyAlpha);
 
-    internal int DipperFrame
-        => Invoking ? Math.Min((int)(_elapsed * 7f / InvocationSeconds), 6)
-            : 7 + (int)((_elapsed - InvocationSeconds) / 0.30f) % 3;
+    internal static bool ShowDipperFor(float elapsed) => elapsed < TotalDuration;
 
-    internal float DipperAlpha(float nativeSkyAlpha)
+    internal static int DipperFrameFor(float elapsed)
+        => elapsed < InvocationSeconds ? Math.Min((int)(elapsed * 7f / InvocationSeconds), 6)
+            : 7 + (int)((elapsed - InvocationSeconds) / 0.30f) % 3;
+
+    internal static float DipperAlphaFor(float elapsed, float nativeSkyAlpha)
     {
         float alpha = Math.Clamp(nativeSkyAlpha, 0.65f, 0.92f);
-        float fade = Math.Clamp((_elapsed - InvocationSeconds - ActiveSeconds) / FadeSeconds, 0f, 1f);
+        float fade = Math.Clamp((elapsed - InvocationSeconds - ActiveSeconds) / FadeSeconds, 0f, 1f);
         return alpha * (1f - fade);
     }
 
     internal static bool CanUse(ZhugeCampaignRecord record, in ZhugeWorldTimeSnapshot world)
         => record != null && record.Unlocked && world.InPlayableWorld && world.IsPlaying
-            && !world.IsSaving && !world.IsOnline && world.HasWorldAuth && !world.IsChallenge;
+            && !world.IsSaving && world.HasWorldAuth && !world.IsChallenge;
 
     internal static bool PrayerCoolingDown(ZhugeCampaignRecord record, int reign, double absGameHours)
         => record?.LastPrayerAbsHours is double lastPrayer && record.LastPrayerReign == reign
@@ -56,7 +63,7 @@ internal sealed class ZhugeEastWindPolicy
         if (!CanUse(record, world)) return false;
 
         if (float.IsFinite(world.DeltaTime) && world.DeltaTime > 0f && ShowDipper)
-            _elapsed = Math.Min(_elapsed + world.DeltaTime, InvocationSeconds + ActiveSeconds + FadeSeconds);
+            _elapsed = Math.Min(_elapsed + world.DeltaTime, TotalDuration);
 
         if (!world.IsRedMoon || !world.IsNight || _bloodMoonEpisodeTriggered || reign < 0
             || !float.IsFinite(world.CurrentHour) || !float.IsFinite(world.DayStartHour)) return false;

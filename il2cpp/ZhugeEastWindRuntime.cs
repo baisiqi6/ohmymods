@@ -45,12 +45,23 @@ internal static class ZhugeEastWindRuntime
     private static World _world;
     private static Transform _layer;
     private static float _campfireX;
-    private static bool _spawningExtension, _searchedSky, _warned;
+    private static bool _spawningExtension, _warned;
+    private static float _nextSkySearchAt;
+#if BIE || (ANDROID && IL2CPP)
+    private static double _clientFxClock;
+#endif
     private static Constellation _nativeConstellation;
     private static SpriteRenderer _dipper;
     private static int _dipperFrame = -1;
 
-    internal static bool EastWindActive => _wind.EastWindActive;
+    internal static bool EastWindActive =>
+#if BIE || (ANDROID && IL2CPP)
+        ZhugeNetwork.IsOnlineClient ? ZhugeRuntime.ClientEastWindActive :
+#endif
+        _wind.EastWindActive;
+    internal static float Elapsed => _wind.Elapsed;
+    internal static bool Engaged => _wind.Engaged;
+    internal static bool ShowDipper => _wind.ShowDipper;
 
     internal static bool CanPray(in ZhugeWorldTimeSnapshot snapshot)
         => TryBindWorld(snapshot) && _wind.CanPray(_record, _reign, snapshot);
@@ -76,8 +87,11 @@ internal static class ZhugeEastWindRuntime
             }
 
             _campfireX = snapshot.CampfireX;
-            _wind.Tick(_record, _reign, snapshot);
-            if (snapshot.IsPlaying) UpdateSky();
+            bool bloodMoonTriggered = _wind.Tick(_record, _reign, snapshot);
+#if BIE || (ANDROID && IL2CPP)
+            if (bloodMoonTriggered) ZhugeNetwork.NotifyHostDirty();
+#endif
+            if (snapshot.IsPlaying) UpdateDipperView(_wind.ShowDipper, _wind.Elapsed);
             double now = Time.timeAsDouble;
             UpdateEffects(now);
             if (!EastWindActive) Jobs.Clear();
@@ -89,7 +103,7 @@ internal static class ZhugeEastWindRuntime
 
     private static bool TryBindWorld(in ZhugeWorldTimeSnapshot snapshot)
     {
-        if (!snapshot.InPlayableWorld || snapshot.IsChallenge || snapshot.IsOnline || !snapshot.HasWorldAuth
+        if (!snapshot.InPlayableWorld || snapshot.IsChallenge || !snapshot.HasWorldAuth
             || !ZhugePersistence.TryGetCurrentLiveRecord(out var record, out _, out _, out int reign)) return false;
 
         var managers = Managers.Inst;
@@ -121,7 +135,15 @@ internal static class ZhugeEastWindRuntime
         _gamePtr = _worldPtr = _layerPtr = IntPtr.Zero;
         _world = null;
         _layer = null;
-        _searchedSky = false;
+        ClearVisuals();
+        Jobs.Clear();
+        Captures.Clear();
+        Generated.Clear();
+    }
+
+    private static void ClearVisuals()
+    {
+        _nextSkySearchAt = 0f;
         _nativeConstellation = null;
         _dipperFrame = -1;
         if (_dipper != null)
@@ -132,27 +154,48 @@ internal static class ZhugeEastWindRuntime
         _dipper = null;
         for (int i = 0; i < Effects.Count; i++) DestroyEffect(Effects[i].Renderer);
         Effects.Clear();
-        Jobs.Clear();
-        Captures.Clear();
-        Generated.Clear();
     }
 
-    private static void UpdateSky()
+#if BIE || (ANDROID && IL2CPP)
+    internal static void ClearClientVisuals()
     {
-        if (!_searchedSky)
+        ClearVisuals();
+        _clientFxClock = 0d;
+    }
+
+    internal static void TickClient(Transform layer, SpriteRenderer reference, bool playing, bool showDipper,
+        float elapsed, float dt, ZhugeSync.Engine sync)
+    {
+        UpdateDipperView(showDipper, elapsed);
+        if (!playing)
         {
-            _searchedSky = true;
+            while (sync.TryDequeueFx(out _)) { }
+            return;
+        }
+        _clientFxClock += dt;
+        UpdateEffects(_clientFxClock);
+        while (sync.TryDequeueFx(out var fx))
+            CreateFireFx(layer, reference, reference != null ? reference.gameObject.layer : layer.gameObject.layer,
+                new Vector3(fx.X, fx.Y, fx.Z), fx.Direction == 0, _clientFxClock);
+    }
+#endif
+
+    private static void UpdateDipperView(bool showDipper, float elapsed)
+    {
+        if (_dipper == null && showDipper && Time.unscaledTime >= _nextSkySearchAt)
+        {
+            _nextSkySearchAt = Time.unscaledTime + 0.5f;
             var stars = Object.FindObjectOfType<Stars>();
             if (stars != null && stars.isActiveAndEnabled) BindSky(stars);
         }
         if (_dipper == null) return;
-        if (!_wind.ShowDipper)
+        if (!showDipper)
         {
             ZhugeVisuals.SetEnabled(_dipper, false);
             return;
         }
 
-        int frame = _wind.DipperFrame;
+        int frame = ZhugeEastWindPolicy.DipperFrameFor(elapsed);
         if (_dipperFrame != frame)
         {
             _dipperFrame = frame;
@@ -161,7 +204,7 @@ internal static class ZhugeEastWindRuntime
         // The vanilla renderer tops out near 0.8. Map the native sky fade to our daylight floor and night peak.
         float nativeAlpha = _nativeConstellation != null ? _nativeConstellation._currentAlpha : 0f;
         float skyAlpha = Mathf.Lerp(0.65f, 0.92f, Mathf.Clamp01(nativeAlpha / 0.8f));
-        ZhugeVisuals.SetColor(_dipper, new Color(1f, 1f, 1f, _wind.DipperAlpha(skyAlpha)));
+        ZhugeVisuals.SetColor(_dipper, new Color(1f, 1f, 1f, ZhugeEastWindPolicy.DipperAlphaFor(elapsed, skyAlpha)));
         ZhugeVisuals.SetEnabled(_dipper, _dipper.sprite != null);
     }
 
@@ -186,6 +229,7 @@ internal static class ZhugeEastWindRuntime
         ZhugeVisuals.SetPosition(view.transform, reference.transform.position);
         view.transform.rotation = reference.transform.rotation;
         _dipper = view.AddComponent<SpriteRenderer>();
+        _dipperFrame = -1;
         _dipper.sortingLayerID = reference.sortingLayerID;
         _dipper.sortingOrder = reference.sortingOrder;
         ZhugeVisuals.SetEnabled(_dipper, false);
@@ -193,7 +237,7 @@ internal static class ZhugeEastWindRuntime
 
     private static bool CanExtend()
         => !_spawningExtension && EastWindActive && _world != null && _layer != null
-            && !IslandSaveData.isSavingGame && !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth;
+            && !IslandSaveData.isSavingGame && NetworkBigBoss.HasWorldAuth;
 
     private static bool SameWorldNow()
     {
@@ -201,7 +245,11 @@ internal static class ZhugeEastWindRuntime
         var game = managers != null ? managers.game : null;
         var world = managers != null ? managers.world : null;
         var layer = world != null ? world.gameLayer : null;
-        return game != null && world != null && layer != null && game.state == Game.State.Playing
+        return game != null && world != null && layer != null && (game.state == Game.State.Playing
+#if BIE || (ANDROID && IL2CPP)
+            || ZhugeNetwork.RemoteMenuOpen(game)
+#endif
+            )
             && game.currentLand == _land && game.Pointer == _gamePtr
             && world.Pointer == _worldPtr && layer.Pointer == _layerPtr;
     }
@@ -389,19 +437,29 @@ internal static class ZhugeEastWindRuntime
 
     private static void ShowFireFx(GameObject original, Vector3 center, int dir, double now)
     {
-        if (Effects.Count >= ZhugeFireExtension.QueueCapacity) return;
+        bool created = CreateFireFx(_layer, original.GetComponentInChildren<SpriteRenderer>(), original.layer,
+            center, dir < 0, now);
+#if BIE || (ANDROID && IL2CPP)
+        if (created) ZhugeNetwork.BroadcastEastWindFx(center.x, center.y, center.z, dir);
+#endif
+    }
+
+    private static bool CreateFireFx(Transform layer, SpriteRenderer reference, int renderLayer,
+        Vector3 center, bool facingLeft, double now)
+    {
+        if (Effects.Count >= ZhugeFireExtension.QueueCapacity) return false;
         var sprite = ZhugeVisuals.EastWindFx(0);
-        if (sprite == null) return;
+        if (sprite == null) return false;
         var root = new GameObject("KEM_ZhugeEastWindFx");
-        root.layer = original.layer;
-        root.transform.SetParent(_layer, false);
+        root.layer = renderLayer;
+        root.transform.SetParent(layer, false);
         ZhugeVisuals.SetPosition(root.transform, center);
         var renderer = root.AddComponent<SpriteRenderer>();
-        var reference = original.GetComponentInChildren<SpriteRenderer>();
         ZhugeVisuals.ApplyAppearance(renderer, reference, 1);
-        ZhugeVisuals.SetFlipX(renderer, dir < 0);
+        ZhugeVisuals.SetFlipX(renderer, facingLeft);
         renderer.sprite = sprite;
         Effects.Add(new FireFx { Renderer = renderer, Started = now, LastFrame = 0 });
+        return true;
     }
 
     private static void UpdateEffects(double now)
