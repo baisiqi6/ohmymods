@@ -331,9 +331,10 @@ public static class PatchWorld_FleetBoatFormation
     {
         if (!TryRestoreBaseline(profile, requireInactive)) return false;
         if (!IsCurrentScene(profile)) return true;
-        if (LawfulActorLeaveWindow(profile)) RetryPendingMusketeerRollbacks(profile);
+        bool live = LawfulActorLeaveWindow(profile, MusketeerFamily);
+        if (live) RetryPendingMusketeerRollbacks(profile);
 #if KTC_GAME_248 || KTC_GAME_250
-        else RetryFleetRebuildRollbacks(profile);
+        if (!live || NetworkBigBoss.IsOnline) RetryFleetRebuildRollbacks(profile);
 #endif
         return profile.PendingRollbacks.Count == 0;
     }
@@ -609,8 +610,8 @@ public static class PatchWorld_FleetBoatFormation
     private static bool RowRequested(int family) => family switch
     {
         MusketeerFamily => PatchMusketeerFormation.RowRequested,
-        CrossbowFamily => PatchCrossbowFormation.RowRequested,
-        HeroFamily => PatchHeroBannerFormation.RowRequested,
+        CrossbowFamily => !NetworkBigBoss.IsOnline && PatchCrossbowFormation.RowRequested,
+        HeroFamily => !NetworkBigBoss.IsOnline && PatchHeroBannerFormation.RowRequested,
         _ => false
     };
 
@@ -708,7 +709,10 @@ public static class PatchWorld_FleetBoatFormation
             }
 
             RetryPendingMusketeerRollbacks(profile);
-            if (!profile.Expanded) return;
+#if KTC_GAME_248 || KTC_GAME_250
+            if (NetworkBigBoss.IsOnline) RetryFleetRebuildRollbacks(profile);
+#endif
+            if (!profile.Expanded || (NetworkBigBoss.IsOnline && !RowReserved(profile, MusketeerFamily))) return;
 
             Il2CppReferenceArray<Formation.IFormationUnit> units = formation.units;
             if (units != null)
@@ -783,10 +787,17 @@ public static class PatchWorld_FleetBoatFormation
         finally { heroes.Clear(); }
     }
 
+    private static bool IsActivePlayState(Game game)
+    {
+#if BIE || (ANDROID && IL2CPP)
+        return MusketeerAccess.IsActivePlayState(game);
+#else
+        return game != null && game.state == Game.State.Playing;
+#endif
+    }
+
     /// <summary>
-    /// Live, offline, authoritative, unpaused world with the game running: the only state in which
-    /// this owner mutates unit state. Co-op and menu pause leave the rows untouched until the world
-    /// is live again (or until the native furl path restores the baseline).
+    /// Live, authoritative, unpaused world. The individual row guards limit online changes to musketeers.
     /// </summary>
     private static bool LiveRearRowWorld
     {
@@ -795,10 +806,9 @@ public static class PatchWorld_FleetBoatFormation
             try
             {
                 Managers managers = Managers.Inst;
-                return NetworkBigBoss.HasWorldAuth && !NetworkBigBoss.IsOnline
+                return NetworkBigBoss.HasWorldAuth
                     && Time.timeScale > 0f
-                    && managers != null && managers.game != null
-                    && managers.game.state == Game.State.Playing;
+                    && IsActivePlayState(managers?.game);
             }
             catch
             {
@@ -809,21 +819,21 @@ public static class PatchWorld_FleetBoatFormation
 
     /// <summary>
     /// Lawful window for mutating a bound actor through the native leave path: same managed
-    /// profile/scene still current, offline world authority, unpaused and the game actually in
-    /// Playing (a synchronous callback can switch to Menu while timeScale is still 1). Deliberately
+    /// profile/scene still current, family-specific world authority, unpaused and Playing.
+    /// Musketeers also allow the host's Menu while an online client is playing. Deliberately
     /// excludes the row feature switches: a switched-off feature still owes same-life debt
     /// clearing (global off must be able to return the debt). Anything outside this window keeps
     /// the receipt.
     /// </summary>
-    private static bool LawfulActorLeaveWindow(FormationProfile profile, bool fleet = false)
+    private static bool LawfulActorLeaveWindow(FormationProfile profile, int family = -1, bool fleet = false)
     {
         try
         {
-            if (!NetworkBigBoss.HasWorldAuth || (!fleet && NetworkBigBoss.IsOnline)) return false;
+            if (!NetworkBigBoss.HasWorldAuth || (!fleet && family != MusketeerFamily && NetworkBigBoss.IsOnline)) return false;
             if (Time.timeScale <= 0f) return false;
-            Managers managers = Managers.Inst;
-            if (managers == null || managers.game == null
-                || managers.game.state != Game.State.Playing) return false;
+            Game game = Managers.Inst?.game;
+            if (game == null || (family == MusketeerFamily
+                ? !IsActivePlayState(game) : game.state != Game.State.Playing)) return false;
             if (profile == null || profile.Formation == null
                 || profile.Formation.Pointer != profile.FormationPointer) return false;
             return IsCurrentScene(profile);
@@ -893,7 +903,7 @@ public static class PatchWorld_FleetBoatFormation
         {
             Formation formation = profile != null ? profile.Formation : null;
             if (formation == null || formation.Pointer != profile.FormationPointer) return true;
-            if (!NetworkBigBoss.HasWorldAuth || NetworkBigBoss.IsOnline) return false;
+            if (!NetworkBigBoss.HasWorldAuth || (family != MusketeerFamily && NetworkBigBoss.IsOnline)) return false;
             if (Time.timeScale <= 0f) return false;   // paused: keep the debt for a lawful window
             if (!IsCurrentScene(profile)) return false;
 
@@ -942,7 +952,7 @@ public static class PatchWorld_FleetBoatFormation
 
             // Every actor-mutating path uses the one lawful window (authority/online/pause/Playing/
             // scene) so a synchronous Menu switch can never leak a native leave.
-            if (!LawfulActorLeaveWindow(profile)) return false;
+            if (!LawfulActorLeaveWindow(profile, family)) return false;
             formation.UnregisterUnit(occupant);     // native leave: clears the seat + OnLeaveFormation
             Il2CppReferenceArray<Formation.IFormationUnit> after = formation.units;
             bool cleared = after == null || slot >= after.Length || after[slot] == null;
@@ -1048,6 +1058,7 @@ public static class PatchWorld_FleetBoatFormation
                 profile.PendingRollbacks.RemoveAt(i);
                 continue;
             }
+            if (NetworkBigBoss.IsOnline && pending.Family != MusketeerFamily) continue;
             bool resolved = true;
             if (pending.TypesBefore != null && pending.TypesWritten != null)
             {
@@ -1194,7 +1205,7 @@ public static class PatchWorld_FleetBoatFormation
             if (archer == null) return true;                                 // destroyed: nothing left to release
             Formation formation = profile != null ? profile.Formation : null;
             if (formation == null || formation.Pointer != profile.FormationPointer) return true;
-            if (!LawfulActorLeaveWindow(profile)) return false;              // authority/pause/scene: keep the debt
+            if (!LawfulActorLeaveWindow(profile, pending.Family)) return false; // authority/pause/scene: keep the debt
             if (!SameRowLife(archer, pending.Lease, pending.Family)) return true;   // different/unknown life: never OnLeave
             if (!MusketeerAccess.InWorld(archer)) return false;              // temporarily foreign: keep the debt
             if (!PatchMusketeerFormation.IsDirectedActorLive(archer)) return false;  // not provably live: keep it
@@ -1297,7 +1308,7 @@ public static class PatchWorld_FleetBoatFormation
     /// disabled musketeer feature can never stop the crossbow row (and vice versa).
     /// </summary>
     private static bool PlayingFor(int family)
-        => PatchMusketeerFormation.DirectedFeaturePlaying(family);
+        => (family == MusketeerFamily || !NetworkBigBoss.IsOnline) && PatchMusketeerFormation.DirectedFeaturePlaying(family);
 
     /// <summary>
     /// One directed native recruit into a reserved row seat. The target seat is advertised as
@@ -1409,7 +1420,7 @@ public static class PatchWorld_FleetBoatFormation
                 // window; a foreign/paused/dead actor keeps the same-life debt as a receipt until
                 // a lawful window returns (never a native leave into another world).
                 bool left = false;
-                if (LawfulActorLeaveWindow(profile) && MusketeerAccess.InWorld(archer)
+                if (LawfulActorLeaveWindow(profile, family) && MusketeerAccess.InWorld(archer)
                     && PatchMusketeerFormation.IsDirectedActorLive(archer))
                 {
                     try
@@ -1494,7 +1505,7 @@ public static class PatchWorld_FleetBoatFormation
             Formation formation = profile != null ? profile.Formation : null;
             if (formation == null || formation.Pointer != profile.FormationPointer) return false;
             if (!IsCurrentScene(profile)) return false;
-            if (!NetworkBigBoss.HasWorldAuth || NetworkBigBoss.IsOnline) return false;
+            if (!NetworkBigBoss.HasWorldAuth || (family != MusketeerFamily && NetworkBigBoss.IsOnline)) return false;
             if (!PlayingFor(family)) return false;
             if (!PatchMusketeerFormation.IsDirectedActorLive(archer)) return false;
             if (!MusketeerAccess.InWorld(archer)) return false;
@@ -1740,7 +1751,7 @@ public static class PatchWorld_FleetBoatFormation
                 Managers managers = Managers.Inst;
                 World world = managers?.world;
                 Transform sceneRoot = world?.gameLayer;
-                if (managers?.game == null || managers.game.state != Game.State.Playing
+                if (!IsActivePlayState(managers?.game)
                     || sceneRoot == null || !__instance.transform.IsChildOf(sceneRoot))
                     return;
 
@@ -2052,7 +2063,7 @@ public static class PatchWorld_FleetBoatFormation
                     };
                     try
                     {
-                        if (LawfulActorLeaveWindow(profile))
+                        if (LawfulActorLeaveWindow(profile, family))
                         {
                             formation.UnregisterUnit(unit);
                             if (archer.GetFormation() == null && GetRebuildOccupant(pending) == null
@@ -2155,16 +2166,16 @@ public static class PatchWorld_FleetBoatFormation
                     // longer be restored, but any same-life actor debt still needs maintenance.
                     oldProfile.NeedsBaselineRestore = false;
                     DropRebuildTypeReceipts(oldProfile);
-                    if (LiveRearRowWorld && IsCurrentScene(oldProfile))
-                        RetryPendingMusketeerRollbacks(oldProfile);
-                    else RetryFleetRebuildRollbacks(oldProfile);
+                    bool live = LiveRearRowWorld && IsCurrentScene(oldProfile);
+                    if (live) RetryPendingMusketeerRollbacks(oldProfile);
+                    if (!live || NetworkBigBoss.IsOnline) RetryFleetRebuildRollbacks(oldProfile);
                 }
 
                 Managers managers = Managers.Inst;
                 World world = managers?.world;
                 Transform sceneRoot = world?.gameLayer;
                 if (ModConfig.Enabled?.Value != true || !NetworkBigBoss.HasWorldAuth
-                    || managers?.game == null || managers.game.state != Game.State.Playing || sceneRoot == null
+                    || !IsActivePlayState(managers?.game) || sceneRoot == null
                     || __instance.transform == null || !__instance.transform.IsChildOf(sceneRoot))
                     return;
                 if (!TryCaptureProfile(__instance, world, sceneRoot, out FormationProfile profile, refresh: true)

@@ -198,7 +198,10 @@ internal static class MusketeerRuntime
 #if BIE && IL2CPP && !ANDROID
         bool enabled = MusketeerIdentity.TrackAllowedForTick && ModConfig.Enabled?.Value == true
             && ModConfig.MusketeerEnabled?.Value == true;
-        bool playing = enabled && FrameWorldContext.TimeScale > 0f && FrameWorldContext.State == Game.State.Playing;
+        bool playing = enabled && FrameWorldContext.TimeScale > 0f
+            && (FrameWorldContext.State == Game.State.Playing
+                || (FrameWorldContext.State == Game.State.Menu && FrameWorldContext.IsOnline
+                    && FrameWorldContext.Game?.playingOrInMenuWithClient == true));
 #else
         bool playing = MusketeerAccess.Playing;
 #endif

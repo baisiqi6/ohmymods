@@ -1590,7 +1590,6 @@ namespace KingdomEnhancedMod
                 string text, status;
                 if (target == 0) { text = status = "已关闭"; }
                 else if (role == RoleMusketeer && !ModConfig.MusketeerEnabled.Value) { text = status = "请先开启火铳铺"; }
-                else if (role == RoleMusketeer && NetworkBigBoss.IsOnline) { text = status = "火枪补货仅单机可用"; }
                 else if (!RoleReady(role)) { text = status = role == RoleMusketeer ? "火枪人数或身份尚未确认" : TowerRole(role) ? "当前世界未就绪" : "计数初始化中"; }
                 else if (!_laneBuilt[lane])
                 {

@@ -89,9 +89,7 @@ internal static class PatchMusketeerFormation
     }
 
     /// <summary>
-    /// True only while the offline musketeer feature is usable in this world (config on, world
-    /// authority, not online, known biome). The fleet owner asks for the rear row with this and
-    /// re-checks it on every maintenance pass; a row is never created for a co-op/disabled peer.
+    /// The fleet owner reserves the row in an enabled authoritative world with a known biome.
     /// </summary>
     internal static bool RowRequested
     {
@@ -136,7 +134,7 @@ internal static class PatchMusketeerFormation
     /// Strict directed check used as the guard's bypass. All of the following must hold: exact
     /// archer/formation pointer pair, a captured positive life still current for the family's
     /// career reader, the row identity live and mutually exclusive with the other family, the
-    /// unit still in the current world layer, offline world authority, the same world/layer as at
+    /// unit still in the current world layer, family-specific world authority, the same world/layer as at
     /// arm time, and the row's own feature predicate still playing. A same-pointer new life, a
     /// career switch, an authority/world change or a disabled feature never passes on pointer
     /// equality alone.
@@ -149,7 +147,7 @@ internal static class PatchMusketeerFormation
         if (archer.Pointer != _directedArcher || formation.Pointer != _directedFormation) return false;
         try
         {
-            if (!NetworkBigBoss.HasWorldAuth || NetworkBigBoss.IsOnline) return false;
+            if (!NetworkBigBoss.HasWorldAuth || (_directedFamily != DirectedMusketeerFamily && NetworkBigBoss.IsOnline)) return false;
             if (!DirectedFeaturePlaying(_directedFamily)) return false;
             if (!IsDirectedActorLive(archer)) return false;
             if (!MusketeerAccess.InWorld(archer)) return false;

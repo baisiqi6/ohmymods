@@ -801,6 +801,7 @@ internal sealed class MusketeerBullet
     internal float Age;
     internal float Lifetime;
     internal bool Alive;
+    internal bool VisualOnly;
     internal GameObject ShooterRoot;
     /// <summary>发射时快照的射手绑定 lease（鹿命中用它证明"同一 life"；0 = 未装包快照）。</summary>
     internal long ShooterLease;
@@ -993,7 +994,7 @@ internal static class MusketeerCombat
             _worldPointer = IntPtr.Zero;
             _worldGoId = 0;
             PixelFxPlayer.ClearChannel(PixelFxChannel.Musket);
-            DespawnAll();
+            DespawnAll(preserveClientVisuals: false);
             ResetPoolObjects();
             RetryRetired();
             return null;
@@ -1004,7 +1005,7 @@ internal static class MusketeerCombat
             _worldPointer = pointer;
             _worldGoId = goId;
             PixelFxPlayer.ClearChannel(PixelFxChannel.Musket);
-            DespawnAll();   // 先在旧世界里丢弹，再丢掉承载它们的池对象
+            DespawnAll(preserveClientVisuals: false);   // 先在旧世界里丢弹，再丢掉承载它们的池对象
             ResetPoolObjects();
             _deerLogs = 0;                  // 每世界重置鹿事件日志预算（复用同一处世界身份检测）
         }
@@ -1045,6 +1046,7 @@ internal static class MusketeerCombat
         float now;
         try { now = Time.unscaledTime; }
         catch (Exception) { return; }
+        if (now + RetiredRetrySeconds < _nextRetiredRetryAt) _nextRetiredRetryAt = now;
         if (now < _nextRetiredRetryAt) return;
         _nextRetiredRetryAt = now + RetiredRetrySeconds;
 
@@ -1158,8 +1160,23 @@ internal static class MusketeerCombat
         float nextEligible = MusketeerRuntime.ConsumeShotGate(archer);
         MusketeerRuntime.ObserveOwnShot(archer, nextEligible);
         MusketeerVisuals.NotifyShot(archer, nextEligible);
+#if BIE || (ANDROID && IL2CPP)
+        MusketeerNetwork.BroadcastHostShot(archer, origin, facing, direction, range, nextEligible);
+#endif
         return true;
     }
+
+#if BIE || (ANDROID && IL2CPP)
+    internal static void SpawnClientShotVisual(Transform world, Vector2 origin, float facing, Vector2 direction, float range)
+    {
+        Transform scoped = EnsureWorldScope();
+        if (world == null || scoped == null || world.Pointer != scoped.Pointer || _count >= MaxLiveBullets) return;
+        if (!TryCreateBullet(null, null, origin, direction, range, scoped, 0L, default, out var bullet, visualOnly: true))
+            return;
+        try { new BulletFxLook(bullet, scoped).Play(PixelFxKind.MusketMuzzle, origin, facing); }
+        catch { }
+    }
+#endif
 
     /// <summary>
     /// 本次出膛方向（单位向量）；**false = 本次不开火**（鹿缺瞄准证据/几何退化 → 等原生转身或下一轮决策）。
@@ -1270,6 +1287,12 @@ internal static class MusketeerCombat
                 Vector2 from = bullet.Position;
                 Vector2 to = new Vector2(from.x + bullet.Direction.x * allowed, from.y + bullet.Direction.y * allowed);
 
+                if (bullet.VisualOnly)
+                {
+                    AdvanceVisual(bullet, i, to, allowed, deltaSeconds, checkGround: false);
+                    continue;
+                }
+
                 // 斜向弹先裁到**实际地面交点**，只扫地上段（水平弹/敌方弹完全不受影响）：
                 // 绝不先把整段扫完再"落到地下才消失"——那会穿过地面命中地下单位。
                 float groundY = GroundSurfaceY();
@@ -1343,24 +1366,7 @@ internal static class MusketeerCombat
                     continue;
                 }
 
-                bullet.Position = to;
-                bullet.Travelled += allowed;
-                bullet.Age += deltaSeconds;                              // 完整有效 dt（不再截断为 0.1s）
-
-                if (bullet.Travelled >= bullet.MaxDistance || bullet.Age >= bullet.Lifetime
-                    || bullet.Position.y <= GroundSurfaceY())
-                {
-                    bullet.Alive = false;
-                    DespawnVisual(bullet);
-                    RemoveAt(i);
-                    continue;
-                }
-
-                try
-                {
-                    if (bullet.Visual != null) bullet.Visual.transform.position = bullet.Position;
-                }
-                catch (Exception) { }
+                AdvanceVisual(bullet, i, to, allowed, deltaSeconds, checkGround: true);
             }
         }
         finally
@@ -1369,22 +1375,54 @@ internal static class MusketeerCombat
         }
     }
 
+    private static void AdvanceVisual(MusketeerBullet bullet, int index, Vector2 position, float distance,
+        float deltaSeconds, bool checkGround)
+    {
+        bullet.Position = position;
+        bullet.Travelled += distance;
+        bullet.Age += deltaSeconds;
+        if (bullet.Travelled >= bullet.MaxDistance || bullet.Age >= bullet.Lifetime
+            || (checkGround && position.y <= GroundSurfaceY()))
+        {
+            bullet.Alive = false;
+            DespawnVisual(bullet);
+            RemoveAt(index);
+            return;
+        }
+
+        try
+        {
+            if (bullet.Visual != null) bullet.Visual.transform.position = position;
+        }
+        catch (Exception) { }
+    }
+
     /// <summary>归还在场子弹并清理火铳特效（功能关或换世界）。</summary>
     internal static void DespawnAll()
     {
-        PixelFxPlayer.ClearChannel(PixelFxChannel.Musket);
+#if BIE || (ANDROID && IL2CPP)
+        // The shared gameplay tick strips authoritative state on guests each frame.
+        // Guest presentation owns its tracer and muzzle cleanup through the network tick.
+        DespawnAll(MusketeerNetwork.IsOnlineClient && MusketeerNetwork.ClientActive);
+#else
+        DespawnAll(preserveClientVisuals: false);
+#endif
+    }
+
+    private static void DespawnAll(bool preserveClientVisuals)
+    {
+        if (!preserveClientVisuals) PixelFxPlayer.ClearChannel(PixelFxChannel.Musket);
         for (int i = _count - 1; i >= 0; i--)
         {
             MusketeerBullet bullet = Bullets[i];
+            if (preserveClientVisuals && bullet != null && bullet.VisualOnly) continue;
             if (bullet != null)
             {
                 bullet.Alive = false;
                 DespawnVisual(bullet);
             }
-            Bullets[i] = null;
-            ReleaseRecord(bullet);
+            RemoveAt(i);
         }
-        _count = 0;
     }
 
     /// <summary>
@@ -1394,7 +1432,7 @@ internal static class MusketeerCombat
     internal static void ResetPool()
     {
         PixelFxPlayer.ClearChannel(PixelFxChannel.Musket);
-        DespawnAll();
+        DespawnAll(preserveClientVisuals: false);
         ResetPoolObjects();
         RetryRetired();
     }
@@ -1723,7 +1761,7 @@ internal static class MusketeerCombat
     }
 
     private static bool TryCreateBullet(Archer archer, ArrowAttack attack, Vector2 origin, Vector2 direction,
-        float range, Transform world, long shooterLease, GroundFoeTagState foeTagState, out MusketeerBullet created)
+        float range, Transform world, long shooterLease, GroundFoeTagState foeTagState, out MusketeerBullet created, bool visualOnly = false)
     {
         created = null;
         if (world == null) return false;
@@ -1760,7 +1798,8 @@ internal static class MusketeerCombat
         bullet.Age = 0f;
         bullet.Lifetime = Mathf.Min(MaxLifetimeSeconds, Mathf.Max(0.05f, range / BulletSpeed));
         bullet.Alive = true;
-        bullet.ShooterRoot = archer.gameObject;
+        bullet.VisualOnly = visualOnly;
+        bullet.ShooterRoot = visualOnly ? null : archer.gameObject;
         bullet.ShooterLease = shooterLease;
         bullet.FoeTagState = foeTagState;   // 发射时快照：命中解析的唯一 tag 依据
         bullet.Lease = ++_leaseCounter;   // 本帧边界之后的租约：重入回调里的旧帧不会推进它
@@ -1789,6 +1828,7 @@ internal static class MusketeerCombat
     {
         if (bullet == null) return;
         bullet.Alive = false;
+        bullet.VisualOnly = false;
         bullet.Visual = null;
         bullet.Renderer = null;
         bullet.ShooterRoot = null;

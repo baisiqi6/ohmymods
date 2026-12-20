@@ -202,7 +202,7 @@ internal static class MusketeerIdentity
             try
             {
                 if (FrameWorldContext.Frame < 0) return MusketeerAccess.TrackAllowed;
-                return !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth
+                return FrameWorldContext.HasWorldAuth
                     && Il2CppFastRead.IsLive(FrameWorldContext.Layer) && FrameWorldContext.Biome >= 0;
             }
             catch { return false; }
@@ -213,7 +213,9 @@ internal static class MusketeerIdentity
 #if BIE && (IL2CPP || MONO) && !ANDROID
     internal static bool PlayingForTick => TrackAllowedForTick && ModConfig.Enabled?.Value == true
         && ModConfig.MusketeerEnabled?.Value == true && FrameWorldContext.TimeScale > 0f
-        && FrameWorldContext.State == Game.State.Playing;
+        && (FrameWorldContext.State == Game.State.Playing
+            || (FrameWorldContext.State == Game.State.Menu && FrameWorldContext.IsOnline
+                && FrameWorldContext.Game?.playingOrInMenuWithClient == true));
 #endif
 
     internal static void Tick()
@@ -434,7 +436,7 @@ internal static class MusketeerIdentity
     // disk check happens in TryRegisterPaidGun; ReadOnly/Unresolved mirror load/write failures.
     internal static bool CanPurchase => CanPurchaseObserved(false);
 
-    internal static bool CanPurchaseObserved(bool observeFrame)
+    internal static bool CanPurchaseObserved(bool observeFrame, bool remoteMenu = false)
     {
         try
         {
@@ -443,7 +445,7 @@ internal static class MusketeerIdentity
 #else
             bool playing = MusketeerAccess.Playing;
 #endif
-            if (!playing || MusketeerNativeSave.RejectEndpointUnavailable) return false;
+            if ((!playing && !(remoteMenu && MusketeerAccess.Enabled)) || MusketeerNativeSave.RejectEndpointUnavailable) return false;
             var state = _current;
             if (MusketeerNativeSave.AnyLegacyCompensationPending || state == null || !state.Ready || state.ReadOnly
                 || state.Unresolved || state.CompensationPending || !state.HasBaseline || state.Epoch == null) return false;
@@ -480,7 +482,7 @@ internal static class MusketeerIdentity
 #else
             bool allowed = MusketeerAccess.TrackAllowed;
 #endif
-            if (!allowed) return "火铳手身份：联机或非权威世界，暂停识别";
+            if (!allowed) return "火铳手身份：非权威世界，暂停识别";
             if (MusketeerNativeSave.RejectEndpointUnavailable) return "火铳手同步保存接口不可用，暂停购买";
             if (MusketeerNativeSave.AnyLegacyCompensationPending) return MusketeerLegacyCompensationRuntime.StatusText;
             var state = _current;

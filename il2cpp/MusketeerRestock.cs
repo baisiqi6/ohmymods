@@ -20,7 +20,7 @@ internal static partial class MusketeerShop
         reason = "火铳铺未就绪";
         try
         {
-            if (!GreekBankScope.IsActive || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth
+            if (!GreekBankScope.IsActive || !NetworkBigBoss.HasWorldAuth
                 || Time.timeScale <= 0f || !CanPurchase()) return false;
             if (target == null || _payable == null || target.Pointer != _payable.Pointer
                 || !target.enabled || target.gameObject == null || !target.gameObject.activeInHierarchy

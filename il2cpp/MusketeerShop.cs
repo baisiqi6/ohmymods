@@ -12,20 +12,54 @@ namespace KingdomEnhancedMod;
 
 internal sealed class MusketeerShopPayment
 {
-    private long _payer;
-    private bool _armed;
-    private bool _settled;
-    internal void Arm(long payer) { _payer = payer; _armed = payer != 0; _settled = false; }
-    internal bool IsArmed(long payer) => _armed && payer != 0 && payer == _payer;
-    internal bool AlreadySettled(long payer) => _settled && payer != 0 && payer == _payer;
+    private readonly (long Payer, bool Settled)[] _tickets = new (long, bool)[4];
+
+    internal void Arm(long payer)
+    {
+        if (payer == 0) return;
+        int slot = Find(payer);
+        if (slot < 0) slot = Find(0);
+        // Reuse a settled ticket before touching any other player's active payment.
+        for (int i = 0; slot < 0 && i < _tickets.Length; i++)
+            if (_tickets[i].Settled) slot = i;
+        if (slot >= 0) _tickets[slot] = (payer, false);
+    }
+
+    internal bool IsArmed(long payer)
+    {
+        int slot = payer == 0 ? -1 : Find(payer);
+        return slot >= 0 && !_tickets[slot].Settled;
+    }
+
+    internal bool AlreadySettled(long payer)
+    {
+        int slot = payer == 0 ? -1 : Find(payer);
+        return slot >= 0 && _tickets[slot].Settled;
+    }
+
     internal bool Consume(long payer, bool completed, int coins)
     {
-        if (!_armed || payer == 0 || payer != _payer || !completed || coins != 4) return false;
-        _armed = false;
-        _settled = true;
+        if (payer == 0 || !completed || coins != 4) return false;
+        int slot = Find(payer);
+        if (slot < 0 || _tickets[slot].Settled) return false;
+        _tickets[slot].Settled = true;
         return true;
     }
-    internal void Clear() { _armed = false; _settled = false; _payer = 0; }
+
+    internal void Clear(long payer)
+    {
+        int slot = Find(payer);
+        if (slot >= 0) _tickets[slot] = default;
+    }
+
+    internal void Clear() => Array.Clear(_tickets, 0, _tickets.Length);
+
+    private int Find(long payer)
+    {
+        for (int i = 0; i < _tickets.Length; i++)
+            if (_tickets[i].Payer == payer) return i;
+        return -1;
+    }
 }
 
 #if !MUSKETEER_SHOP_CORE_ONLY
@@ -46,12 +80,28 @@ internal static partial class MusketeerShop
     private static SpriteRenderer _renderer;
     private static Il2CppSystem.Action<Player> _started;
     private static readonly MusketeerShopPayment Payment = new();
+    private const float ShopRetrySeconds = 10f;
     private static float _retryAt;
     private static bool _menuSuspended;
     private static string _retryReason = "error";
     private static bool _clearing;
     private static bool _retiring;
     private static bool _registered;
+    private static bool _clientShop;
+#if !MUSKETEER_SHOP_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+    private sealed class ClientPurchase
+    {
+        internal Player Player;
+        internal Wallet Wallet;
+        internal DroppableCurrency[] Coins;
+        internal uint RequestId;
+    }
+
+    private static ClientPurchase _pendingClientBuy;
+    private static bool IsClient => MusketeerNetwork.IsOnlineClient;
+#else
+    private const bool IsClient = false;
+#endif
     private static bool _loggedFailure;
     private static bool _cleanupFailureLogged;
     private static float _cleanupRetryAt;
@@ -90,21 +140,23 @@ internal static partial class MusketeerShop
     {
         try
         {
-            if (!CustomShopStocks.Musket.CheckContext(ModConfig.Enabled.Value && ModConfig.MusketeerEnabled.Value))
+#if !MUSKETEER_SHOP_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+            MusketeerNetwork.Tick();
+#endif
+            bool client = IsClient;
+            if (!client && !CustomShopStocks.Musket.CheckContext(ModConfig.Enabled.Value && ModConfig.MusketeerEnabled.Value))
                 throw new InvalidOperationException("stock cleanup pending: " + CustomShopStocks.Musket.Fault);
             if (_retiring)
             {
-#if IL2CPP
-                if (ShopUnscaledTime() >= _cleanupRetryAt) Clear(_retryReason);
-#else
-                if (Time.unscaledTime >= _cleanupRetryAt) Clear(_retryReason);
-#endif
+                float now = ShopUnscaledTime();
+                if (now + 1f < _cleanupRetryAt) _cleanupRetryAt = now;
+                if (now >= _cleanupRetryAt) Clear(_retryReason);
                 return;
             }
             var probe = Observe(out var kingdom, out var layer, useSnapshot: true);
             switch (HeroShopRetention.Decide(in probe))
             {
-                // Real losses still clean immediately: the feature flag, the single-player world
+                // Real losses still clean immediately: the feature flag, world
                 // authority, the world or the native registration is genuinely gone.
                 case HeroShopRetention.Outcome.ClearFeatureDisabled:
                     if (probe.HasShop) Clear("feature-disabled");
@@ -112,7 +164,7 @@ internal static partial class MusketeerShop
                     return;
                 case HeroShopRetention.Outcome.ClearNetworkLost:
                     if (probe.HasShop) Clear("network-lost");
-                    _status = "等待可用的单机领地";
+                    _status = ClientStatusOrWaiting();
                     return;
                 case HeroShopRetention.Outcome.ClearWorldChanged:
                     Clear("world-change");
@@ -129,16 +181,27 @@ internal static partial class MusketeerShop
                 // Playing: native maintenance only; payment stays governed by CanPurchase.
                 case HeroShopRetention.Outcome.Active:
                 {
-                    if (WithdrawOutsideTerritory()) return;
+                    if (!client && WithdrawOutsideTerritory()) return;
                     _lighting?.Tick(true);
                     if (VisualSelectionDiagnostics) ObserveVisualSelection();
-                    MaintainBowCache();
-                    MaintainRackLayout();
+                    if (!client)
+                    {
+                        MaintainBowCache();
+                        MaintainRackLayout();
+                    }
                     if (_menuSuspended) { _menuSuspended = false; Log("resume: retained same shop"); }
 #if IL2CPP
                     _v2?.TickMerchant(ShopTime());
 #else
                     _v2?.TickMerchant(Time.time);
+#endif
+#if !MUSKETEER_SHOP_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+                    if (client)
+                    {
+                        SetPaymentBlocked(!MusketeerNetwork.ClientShopCanPay || _pendingClientBuy != null);
+                        _status = MusketeerNetwork.ClientStatusText;
+                        return;
+                    }
 #endif
                     bool canPurchase = CanPurchase(observeFrame: true);
                     SetPaymentBlocked(!canPurchase);
@@ -161,21 +224,27 @@ internal static partial class MusketeerShop
                         _menuSuspended = true; // only after cancellation succeeded
                         Log("pause: retain shop, payment blocked");
                     }
+#if !MUSKETEER_SHOP_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+                    if (!client && RemoteMenuOpen(Managers.Inst?.game))
+                    {
+                        MaintainBowCache();
+                        MaintainRackLayout(remoteMenu: true);
+                    }
+#endif
                     _status = "已暂停，火铳铺保留";
                     return;
                 }
                 case HeroShopRetention.Outcome.Create:
-#if IL2CPP
-                    if (ShopUnscaledTime() < _retryAt || ShopSaving()) return;
-                    _retryAt = ShopUnscaledTime() + 5f;
-#else
-                    if (Time.unscaledTime < _retryAt || ShopSaving()) return;
-                    _retryAt = Time.unscaledTime + 5f;
-#endif
+                {
+                    float now = ShopUnscaledTime();
+                    if (now + ShopRetrySeconds < _retryAt) _retryAt = now;
+                    if (now < _retryAt || ShopSaving()) return;
+                    _retryAt = now + 5f;
                     Create(kingdom, layer);
                     return;
+                }
                 default:
-                    _status = "等待可用的单机领地";
+                    _status = ClientStatusOrWaiting();
                     return;
             }
         }
@@ -183,11 +252,7 @@ internal static partial class MusketeerShop
         {
             if (!_loggedFailure) { Log("unavailable stage=" + _createStage + ": " + e); _loggedFailure = true; }
             Clear("error");
-#if IL2CPP
-            _retryAt = ShopUnscaledTime() + 10f;
-#else
-            _retryAt = Time.unscaledTime + 10f;
-#endif
+            _retryAt = ShopUnscaledTime() + ShopRetrySeconds;
         }
     }
 
@@ -200,51 +265,53 @@ internal static partial class MusketeerShop
 #else
         bool hasShop = _object != null || _kingdom != null;
 #endif
+        bool client = IsClient;
         bool contextRead = TryContext(out kingdom, out layer, useSnapshot);
 #if IL2CPP
         bool sameWorld = contextRead && hasShop && Il2CppFastRead.IsLive(_object) && Il2CppFastRead.IsLive(_kingdom) && Il2CppFastRead.IsLive(_layer)
 #else
         bool sameWorld = contextRead && hasShop && _object != null && _kingdom != null && _layer != null
 #endif
-            && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
+            && client == _clientShop && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
+#if !MUSKETEER_SHOP_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+        if (sameWorld && client)
+        {
+            var position = MusketeerNetwork.ClientShopPosition;
+            if (!_object.transform.position.Equals(position)) _object.transform.position = position;
+        }
+#endif
 #if IL2CPP
         Game.State gameState = contextRead ? ShopState(useSnapshot) : default;
-        bool playing = contextRead && gameState == Game.State.Playing;
+        bool playing = contextRead && PlayingState(gameState);
         bool menu = contextRead && gameState == Game.State.Menu;
         bool sceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object) && Il2CppFastRead.IsLive(_layer) && ShopLayerActive(_layer, useSnapshot);
 #else
-        bool playing = contextRead && Managers.Inst.game.state == Game.State.Playing;
+        bool playing = contextRead && PlayingState(Managers.Inst.game.state);
         bool menu = contextRead && Managers.Inst.game.state == Game.State.Menu;
         bool sceneAlive = _object != null && _object.activeInHierarchy && _layer != null && _layer.gameObject.activeInHierarchy;
 #endif
         return new HeroShopRetention.Probe
         {
             FeatureEnabled = ModConfig.Enabled.Value && ModConfig.MusketeerEnabled.Value,
-#if IL2CPP
             Offline = ShopOffline(useSnapshot),
-#else
-            Offline = !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth,
-#endif
             HasShop = hasShop,
             SameScene = contextRead,
             Playing = playing,
             Menu = menu,
             SameWorld = sameWorld,
-            HeaderOk = contextRead && sameWorld && HeaderMatches(useSnapshot),
+            HeaderOk = contextRead && sameWorld && (client || HeaderMatches(useSnapshot)),
             SceneAlive = sceneAlive,
         };
     }
 
-    /// <summary>Same-scene world context: the current single-player kingdom and its GameLayer.
+    /// <summary>Same-scene world context: the current kingdom and its GameLayer.
     /// A native Menu pause keeps both readable, so retention must not depend on Game.State.</summary>
     private static bool TryContext(out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
     {
         kingdom = null; layer = null;
-        if (!ModConfig.Enabled.Value || !ModConfig.MusketeerEnabled.Value
-#if IL2CPP
-            || !ShopOffline(useSnapshot)) return false;
-#else
-            || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return false;
+        if (!ModConfig.Enabled.Value || !ModConfig.MusketeerEnabled.Value || !ShopOffline(useSnapshot)) return false;
+#if !MUSKETEER_SHOP_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+        if (IsClient && !MusketeerNetwork.ClientShopActive) return false;
 #endif
 #if BIE && IL2CPP && !ANDROID
         if (useSnapshot && FrameWorldContext.Frame >= 0)
@@ -282,16 +349,6 @@ internal static partial class MusketeerShop
         return Il2CppFastRead.ComponentActiveInHierarchy(layer);
     }
 
-    private static bool ShopOffline(bool useSnapshot)
-    {
-#if BIE && !ANDROID
-        if (useSnapshot && FrameWorldContext.Frame >= 0) return !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth;
-        return !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth;
-#else
-        return !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth();
-#endif
-    }
-
     private static float ShopTime()
     {
 #if BIE && !ANDROID
@@ -301,6 +358,33 @@ internal static partial class MusketeerShop
 #endif
     }
 #endif
+
+    private static bool PlayingState(Game.State state) => state == Game.State.Playing
+#if BIE || (ANDROID && IL2CPP)
+        || state == Game.State.NetworkClientPlaying
+#endif
+        ;
+
+    private static string ClientStatusOrWaiting()
+    {
+#if !MUSKETEER_SHOP_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+        if (IsClient) return MusketeerNetwork.ClientStatusText;
+#endif
+        return "等待可用的领地";
+    }
+
+    private static bool ShopOffline(bool useSnapshot)
+    {
+        if (IsClient) return true;
+#if BIE && IL2CPP && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.HasWorldAuth;
+        return NetworkBigBoss.HasWorldAuth;
+#elif IL2CPP
+        return Il2CppFastRead.HasWorldAuth();
+#else
+        return NetworkBigBoss.HasWorldAuth;
+#endif
+    }
 
     private static float ShopUnscaledTime()
     {
@@ -346,7 +430,13 @@ internal static partial class MusketeerShop
             if (_clearing || _retiring || _object == null || _payable == null || _owner == null
                 || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame)
 #endif
-                || !_rackLayoutReady || !MusketeerIdentity.CanPurchaseObserved(observeFrame) || RackCount(observeFrame) >= 3) return false;
+                ) return false;
+#if !MUSKETEER_SHOP_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+            if (IsClient)
+                return MusketeerNetwork.ClientShopCanPay && _pendingClientBuy == null
+                    && HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame));
+#endif
+            if (!_rackLayoutReady || !MusketeerIdentity.CanPurchaseObserved(observeFrame) || RackCount(observeFrame) >= 3) return false;
             if (!HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame))) return false;
             return BowReady();
         }
@@ -361,6 +451,7 @@ internal static partial class MusketeerShop
             // mount, transformed/petrified/gliding and global payment blockers).
             if (!CanPurchase() || player == null || !player.hasLocalAuthority || player.wallet == null
                 || !player.gameObject.activeInHierarchy) return false;
+            if (IsClient && player.playerId != 1) return false;
             if ((_kingdom.playerOne == null || _kingdom.playerOne.Pointer != player.Pointer)
                 && (_kingdom.playerTwo == null || _kingdom.playerTwo.Pointer != player.Pointer)) return false;
             if (player._payState == Player.PayState.Completed)
@@ -375,10 +466,172 @@ internal static partial class MusketeerShop
         catch { return false; }
     }
 
+#if !MUSKETEER_SHOP_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+    internal static bool IsShopPayable(Payable payable)
+        => _payable != null && payable != null && _payable.Pointer == payable.Pointer;
+
+    internal static bool CanServeRemotePurchase()
+    {
+        try
+        {
+            return NetworkBigBoss.IsOnline && MusketeerNetwork.AllowsHostAuthority
+                && TryGetLiveHostShop(out var game) && HostPaymentOpen(game);
+        }
+        catch { return false; }
+    }
+
+    private static bool TryGetLiveHostShop(out Game game)
+    {
+        game = null;
+        if (_clientShop || _clearing || _retiring || _object == null || !_object.activeInHierarchy
+            || _owner == null || _payable == null) return false;
+        var probe = Observe(out _, out _);
+        if (!probe.SameWorld || !probe.HeaderOk || !probe.SceneAlive || !(probe.Playing || probe.Menu)) return false;
+        game = Managers.Inst?.game;
+        return game != null;
+    }
+
+    internal static void TryGetHostShopSnapshot(out bool active, out bool canPay, out float x, out float y, out float z)
+    {
+        active = canPay = false;
+        x = y = z = 0f;
+        if (!MusketeerNetwork.AllowsHostAuthority || !TryGetLiveHostShop(out var game)) return;
+        var position = _object.transform.position;
+        if (!float.IsFinite(position.x) || !float.IsFinite(position.y) || !float.IsFinite(position.z)) return;
+        (x, y, z) = (position.x, position.y, position.z);
+        active = true;
+        canPay = HostPaymentOpen(game);
+    }
+
+    private static bool HostPaymentOpen(Game game)
+    {
+        bool remoteMenu = RemoteMenuOpen(game);
+        return !ShopSaving() && (game.state == Game.State.Playing || remoteMenu)
+            && _rackLayoutReady && MusketeerIdentity.CanPurchaseObserved(false, remoteMenu)
+            && RackCount(remoteMenu: remoteMenu) < MusketeerShopRules.RackCapacity && BowReady();
+    }
+
+    private static bool RemoteMenuOpen(Game game)
+        => game != null && game.state == Game.State.Menu && NetworkBigBoss.IsOnline && game.playingOrInMenuWithClient;
+
+    internal static bool TryServeRemotePurchase(byte expectedPrice)
+    {
+        try
+        {
+            return expectedPrice == Price && CanServeRemotePurchase()
+                && TryCreateGun(out _, RemoteMenuOpen(Managers.Inst?.game));
+        }
+        catch (Exception e)
+        {
+            Log("remote purchase rejected: " + e.GetType().Name);
+            return false;
+        }
+    }
+
+    internal static void BeginClientPurchase(Payable payable)
+    {
+        Player player = null;
+        try
+        {
+            if (!IsShopPayable(payable)) return;
+            player = payable.interactingPlayer ?? _kingdom?.playerTwo;
+            if (TryHoldClientCoins(player)) return;
+        }
+        catch (Exception e) { Log("client purchase could not start: " + e.GetType().Name); }
+
+        try
+        {
+            if (player == null || !player.hasLocalAuthority || player._completingPayable == null
+                || player._completingPayable.Pointer != payable.Pointer || !(player._floatingCurrency?.Count > 0)) return;
+            Payment.Clear(player.Pointer.ToInt64());
+            NotifyPaymentRejected(player);
+            player.CancelTransaction();
+            player.DropFloatingCurrency();
+        }
+        catch (Exception e) { Log("client floating refund failed: " + e.GetType().Name); }
+    }
+
+    private static bool TryHoldClientCoins(Player player)
+    {
+        if (!IsClient || !_clientShop || player == null || player.playerId != 1 || !player.hasLocalAuthority
+            || player._payState != Player.PayState.Completed || !CanPlayerPurchase(player)) return false;
+
+        var floating = player._floatingCurrency;
+        var coins = new DroppableCurrency[Price];
+        for (int i = 0; i < coins.Length; i++)
+        {
+#if MONO
+            var coin = floating[i] as DroppableCurrency;
+#else
+            var coin = floating[i]?.TryCast<DroppableCurrency>();
+#endif
+            if (coin == null || coin.CurrencyType != CurrencyType.Coins) return false;
+            coins[i] = coin;
+        }
+
+        if (!MusketeerNetwork.TryBeginClientBuy(Price, out uint reqId)) return false;
+        Payment.Clear(player.Pointer.ToInt64());
+        _pendingClientBuy = new ClientPurchase
+        {
+            Player = player, Wallet = player.wallet, Coins = coins, RequestId = reqId
+        };
+        // The native completion path consumes and clears the floating list after this callback.
+        floating.Clear();
+        _payable.forceBlockPayment = true;
+        return true;
+    }
+
+    internal static void ApplyClientBuyOutcome(MusketeerSync.BuyStatus status, uint reqId)
+    {
+        var pending = _pendingClientBuy;
+        if (pending == null || pending.RequestId != reqId) return;
+        SettleClientPurchase(status == MusketeerSync.BuyStatus.Approved);
+    }
+
+    internal static void CancelClientPurchase()
+    {
+        if (_pendingClientBuy == null) return;
+        MusketeerNetwork.CancelClientBuy();
+    }
+
+    private static void SettleClientPurchase(bool consume)
+    {
+        var pending = _pendingClientBuy;
+        _pendingClientBuy = null;
+        try
+        {
+            if (consume)
+            {
+                foreach (var coin in pending.Coins)
+                    if (coin != null) coin.PayableTransactionComplete();
+                return;
+            }
+
+            bool sameLayer = _layer != null && Managers.Inst?.world?.gameLayer == _layer;
+            int missing = 0;
+            foreach (var coin in pending.Coins)
+            {
+                if (coin != null && sameLayer) coin.DropFromIndicator();
+                else missing++;
+            }
+            if (missing > 0)
+            {
+                var wallet = pending.Wallet != null ? pending.Wallet : pending.Player?.wallet;
+                if (wallet != null) wallet.AddCurrency(CurrencyType.Coins, missing);
+            }
+        }
+        finally
+        {
+            if (_payable != null) SetPaymentBlocked(!CanPurchase());
+        }
+    }
+#endif
+
     private static void Create(Kingdom kingdom, Transform layer)
     {
         _createStage = "register-owner";
-        if (NetworkPostbox.Instance == null) return;
+        bool client = IsClient;
+        if (!client && NetworkPostbox.Instance == null) return;
         if (!_registered)
         {
             if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(MusketeerShopOwner)))
@@ -390,30 +643,39 @@ internal static partial class MusketeerShop
         if (!LoadArt()) { _status = "火铳铺素材尚未就绪"; return; }
         var payables = Managers.Inst.payables;
         float halfWidth = MusketeerShopRules.HalfWidth;
-        _createStage = "find-position";
-#if IL2CPP || MONO
-        float left = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Left);
-        float right = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Right);
-#else
-        float left = kingdom.GetBorderSideIntact(Side.Left), right = kingdom.GetBorderSideIntact(Side.Right);
+        Vector3 shopPosition = default;
+        float rootY = 0f;
+#if !MUSKETEER_SHOP_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+        if (client) shopPosition = MusketeerNetwork.ClientShopPosition;
 #endif
-        if (!HeroShopPlacementNative.Find(payables, left, right,
-            halfWidth, out float layoutCenter))
-        { _status = "完整城墙内暂时没有合适的商店空位"; return; }
-
-        float position = layoutCenter - MusketeerShopRules.LayoutCenterX;
-        _createStage = "ground-reference";
-        if (!TryNativeGroundAnchor(layer, out float rootY, out float groundY))
+        if (!client)
         {
-            _status = "等待原生商店地面参照";
-            return; // no same-world native shop yet: never fall back to a guessed height
+            _createStage = "find-position";
+#if IL2CPP || MONO
+            float left = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Left);
+            float right = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Right);
+#else
+            float left = kingdom.GetBorderSideIntact(Side.Left), right = kingdom.GetBorderSideIntact(Side.Right);
+#endif
+            if (!HeroShopPlacementNative.Find(payables, left, right,
+                halfWidth, out float layoutCenter))
+            { _status = "完整城墙内暂时没有合适的商店空位"; return; }
+
+            float position = layoutCenter - MusketeerShopRules.LayoutCenterX;
+            _createStage = "ground-reference";
+            if (!TryNativeGroundAnchor(layer, out rootY, out float groundY))
+            {
+                _status = "等待原生商店地面参照";
+                return; // no same-world native shop yet: never fall back to a guessed height
+            }
+            shopPosition = new Vector3(position, groundY, layer.position.z);
         }
-        _kingdom = kingdom; _layer = layer;
+        _kingdom = kingdom; _layer = layer; _clientShop = client;
         _createStage = "create-renderer";
         _object = new GameObject("KEM_MusketeerShop");
         _object.SetActive(false);
         _object.transform.SetParent(layer, false);
-        _object.transform.position = new Vector3(position, groundY, layer.position.z);
+        _object.transform.position = shopPosition;
         var renderer = _object.AddComponent<SpriteRenderer>();
         _renderer = renderer;
         renderer.sprite = _sprite;
@@ -428,14 +690,14 @@ internal static partial class MusketeerShop
             renderer.sortingLayerID = native.sortingLayerID;
             renderer.sortingOrder = native.sortingOrder;
             if (native.sharedMaterial != null) renderer.sharedMaterial = native.sharedMaterial;
-            _object.transform.position = new Vector3(_object.transform.position.x,
+            if (!client) _object.transform.position = new Vector3(_object.transform.position.x,
                 _object.transform.position.y, native.transform.position.z);
             break;
         }
         _v2 = ShopV2Visuals.Bind(_object, _renderer, ShopV2Kind.Musket);
         if (_v2 == null) throw new InvalidOperationException("V2 shop layers unavailable");
         _createStage = "create-owner";
-        _object.AddComponent<CRPCStamp>();
+        if (!client) _object.AddComponent<CRPCStamp>();
         _owner = _object.AddComponent<MusketeerShopOwner>();
         _owner.Initialize();
         _createStage = "create-payable";
@@ -473,9 +735,12 @@ internal static partial class MusketeerShop
             throw new InvalidOperationException("owner interface lock-reason roundtrip failed");
         Log("owner preflight passed: callback=true canPay(null)=false locked=false reason=" + lockReason);
         _createStage = "register-header";
-        _postbox = NetworkPostbox.Instance;
-        _header = _postbox.RegisterObject(_object, CRPCType.SemiStatic);
-        if (!HeaderMatches()) throw new InvalidOperationException("native payment header registration failed");
+        if (!client)
+        {
+            _postbox = NetworkPostbox.Instance;
+            _header = _postbox.RegisterObject(_object, CRPCType.SemiStatic);
+            if (!HeaderMatches()) throw new InvalidOperationException("native payment header registration failed");
+        }
         _createStage = "activate";
         _lighting = new CustomShopLighting("MusketeerShop");
         if (!_lighting.Attach(_object.transform, BiomeHolder.Inst?.BiomeIndex ?? -1)) Log("lighting: " + _lighting.Status);
@@ -483,10 +748,13 @@ internal static partial class MusketeerShop
         _payable.forceBlockPayment = !CanPurchase();
         _status = "火铳铺：4 金币";
         _createStage = "ready";
-        Log("ground source=native-root rootY=" + rootY.ToString("F4")
-            + " bodyOffset=" + HeroShopGrounding.BodyGroundOffset.ToString("F4")
-            + " groundY=" + groundY.ToString("F4") + " finalY=" + groundY.ToString("F4"));
-        Log("ready x=" + position.ToString("F2") + " native-payment=registered price=4");
+        if (!client)
+        {
+            Log("ground source=native-root rootY=" + rootY.ToString("F4")
+                + " bodyOffset=" + HeroShopGrounding.BodyGroundOffset.ToString("F4")
+                + " groundY=" + shopPosition.y.ToString("F4") + " finalY=" + shopPosition.y.ToString("F4"));
+            Log("ready x=" + shopPosition.x.ToString("F2") + " native-payment=registered price=4");
+        }
     }
 
     private static bool TryNativeGroundAnchor(Transform layer, out float rootY, out float groundY)
@@ -564,7 +832,7 @@ internal static partial class MusketeerShop
 
     internal static void OnPay(Player player)
     {
-        if (player == null || _payable == null || player._completingPayable == null
+        if (_clientShop || !NetworkBigBoss.HasWorldAuth || player == null || _payable == null || player._completingPayable == null
             || player._completingPayable.Pointer != _payable.Pointer) return;
         long payer = player.Pointer.ToInt64();
         if (!Payment.Consume(payer, player._payState == Player.PayState.Completed,
@@ -583,7 +851,7 @@ internal static partial class MusketeerShop
                 NotifyPaymentRejected(player);
                 player.CancelTransaction();
                 player.DropFloatingCurrency();
-                Payment.Clear();
+                Payment.Clear(payer);
                 Log("unrecorded/incomplete callback cancelled; native floating coins returned");
             }
             return;
@@ -613,12 +881,16 @@ internal static partial class MusketeerShop
         bool hadState = _object != null || _payable != null || _owner != null || _kingdom != null
             || _header != null || _layer != null;
         bool wasRetrying = _retiring;
+        bool ownsStock = !_clientShop && !IsClient && NetworkBigBoss.HasWorldAuth;
         _clearing = true;
         _retiring = true;
         _retryReason = reason;
         bool cleaned = false;
         try
         {
+#if !MUSKETEER_SHOP_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+            CancelClientPurchase();
+#endif
             if (_payable != null)
             {
                 _payable.forceBlockPayment = true;
@@ -630,7 +902,7 @@ internal static partial class MusketeerShop
 #endif
             }
             Payment.Clear();
-            if (reason == "territory-contracted")
+            if (ownsStock && reason == "territory-contracted")
             {
                 var state = MusketeerIdentity.Current;
                 if (state == null || _layer == null || _kingdom == null)
@@ -653,10 +925,10 @@ internal static partial class MusketeerShop
                     || !CustomShopStocks.Musket.Park(new Vector3((left + right) * .5f, _object.transform.position.y, _object.transform.position.z)))
                     throw new InvalidOperationException("stock safe anchor unavailable");
             }
-            else if (!CustomShopStocks.Musket.ReleaseAll())
+            else if (ownsStock && !CustomShopStocks.Musket.ReleaseAll())
                 throw new InvalidOperationException("stock release failed: " + CustomShopStocks.Musket.Fault);
             // Match the original registry, never delete a reused NetID from a new island.
-            if (_postbox != null && _header != null && _object != null
+            if (!_clientShop && !IsClient && _postbox != null && _header != null && _object != null
                 && _postbox.MasterSemiCRPCHLookup.TryGetValue(_object, out var found)
                 && found != null && found.Pointer == _header.Pointer)
                 _postbox.DeregisterObject(_object, _header.NetID, CRPCType.SemiStatic);
@@ -669,7 +941,7 @@ internal static partial class MusketeerShop
             // A failed withdrawal is an aborted rebuild, not a pending hold. Return
             // temporary fields before retrying teardown under the terminal reason.
             _retryReason = "error";
-            if (!CustomShopStocks.Musket.ReleaseAll()) _status = "库存临时状态恢复待重试：" + CustomShopStocks.Musket.Fault;
+            if (ownsStock && !CustomShopStocks.Musket.ReleaseAll()) _status = "库存临时状态恢复待重试：" + CustomShopStocks.Musket.Fault;
             _cleanupRetryAt = Time.unscaledTime + 1f;
             if (!_cleanupFailureLogged) { Log("cleanup deferred/failed reason=" + reason + ": " + e.GetType().Name); _cleanupFailureLogged = true; }
         }
@@ -681,7 +953,7 @@ internal static partial class MusketeerShop
                 _object = null; _payable = null; _owner = null; _kingdom = null; _layer = null;
                 _postbox = null; _header = null; _started = null;
                 _v2?.Clear(); _v2 = null;
-                _renderer = null; _retiring = false;
+                _renderer = null; _retiring = false; _clientShop = false;
                 RackLayout.Reset(); _rackLayoutReady = false; _nextRackLayoutAt = 0f; RackItems.Clear();
                 Array.Clear(RackItemCache, 0, RackItemCache.Length); SlotNumbers.Clear();
                 _cleanupRetryAt = 0f; _cleanupFailureLogged = false; _menuSuspended = false;
@@ -790,6 +1062,7 @@ internal static partial class MusketeerShop
     private static readonly MusketeerRackLayout.Item[] RackItemCache = new MusketeerRackLayout.Item[3];
     private static readonly MusketeerRackLayout RackLayout = new();
     private static bool _rackLayoutReady;
+    private static bool _rackAnchorRemoteMenu;
     private static float _nextRackLayoutAt;
 
     /// <summary>Tick-only maintenance of the native Bow prefab cache. Discovery runs here - never
@@ -873,6 +1146,7 @@ internal static partial class MusketeerShop
         BowCache.Invalidate();
         _bowPrefab = null;
         float now = ShopUnscaledTime();
+        if (now + BowLogIntervalSeconds < _bowLogAt) _bowLogAt = now;
         if (now >= _bowLogAt)
         {
             _bowLogAt = now + BowLogIntervalSeconds;
@@ -1048,25 +1322,28 @@ internal static partial class MusketeerShop
     }
     // A claimed gun is physically on the rack until pickup and occupies its slot; only an
     // unclaimed gun without a placed receipt is a real anomaly and keeps the shop locked.
-    private static int RackCount(bool observeFrame = false)
+    private static int RackCount(bool observeFrame = false, bool remoteMenu = false)
     {
-        if (!ReadRackItems(observeFrame)) return MusketeerShopRules.RackCapacity;
+        if (!ReadRackItems(observeFrame, remoteMenu)) return MusketeerShopRules.RackCapacity;
         foreach (var item in RackItems)
             if (item.Unclaimed && !RackLayout.IsPlaced(item)) return MusketeerShopRules.RackCapacity;
         return RackItems.Count;
     }
 
-    private static bool RackContextReady(bool observeFrame = false)
+    private static bool RackContextReady(bool observeFrame = false, bool remoteMenu = false)
     {
 #if IL2CPP
         if (_clearing || _retiring || !Il2CppFastRead.IsLive(_object) || !Il2CppFastRead.IsLive(_layer)
             || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame)
-            || Il2CppFastRead.TimeScale() <= 0f || !HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame))) return false;
+            || (!remoteMenu && Il2CppFastRead.TimeScale() <= 0f)) return false;
 #else
         if (_clearing || _retiring || _object == null || _layer == null
             || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame)
-            || Time.timeScale <= 0f || !HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame))) return false;
+            || (!remoteMenu && Time.timeScale <= 0f)) return false;
 #endif
+        var probe = Observe(out _, out _, useSnapshot: observeFrame);
+        if (!HeroShopRetention.CanServe(in probe)
+            && !(remoteMenu && HeroShopRetention.Decide(in probe) == HeroShopRetention.Outcome.Keep)) return false;
         var state = MusketeerIdentity.Current;
         if (state == null || !state.Ready || state.ReadOnly || state.Unresolved || !state.HasBaseline
             || state.Epoch == null || state.StockRestores.Count != 0) return false;
@@ -1079,10 +1356,10 @@ internal static partial class MusketeerShop
 
     // Read only the already-bound identity registry; no scene/resource discovery and no writes
     // until every slot has been checked for duplicate/invalid metadata.
-    private static bool ReadRackItems(bool observeFrame = false)
+    private static bool ReadRackItems(bool observeFrame = false, bool remoteMenu = false)
     {
         RackItems.Clear(); SlotNumbers.Clear();
-        if (!RackContextReady(observeFrame)) return false;
+        if (!RackContextReady(observeFrame, remoteMenu)) return false;
         var state = MusketeerIdentity.Current;
         if (state == null) return false;
         int occupied = 0;
@@ -1132,7 +1409,7 @@ internal static partial class MusketeerShop
     private static bool AnchorRackGun(MusketeerIdentity.Career career, MusketeerRackLayout.Stamp stamp,
         int slot, float x, float y, float z)
     {
-        if (!RackContextReady() || !ReferenceEquals(MusketeerIdentity.Current, stamp.State)
+        if (!RackContextReady(remoteMenu: _rackAnchorRemoteMenu) || !ReferenceEquals(MusketeerIdentity.Current, stamp.State)
             || career.Life != stamp.Life || career.StockSlot != slot
             || !MusketeerIdentity.StockClaimProven(career)) return false;
         var gun = career.Tool;
@@ -1148,7 +1425,7 @@ internal static partial class MusketeerShop
             if (!CustomShopStocks.Musket.Place(gun, target)) return false;
             // The controller may have ended a recycled/claimed lease without moving.
             // Never follow that result with an unguarded fallback transform write.
-            return RackContextReady() && ReferenceEquals(MusketeerIdentity.Current, stamp.State)
+            return RackContextReady(remoteMenu: _rackAnchorRemoteMenu) && ReferenceEquals(MusketeerIdentity.Current, stamp.State)
                 && career.Life == stamp.Life && career.StockSlot == slot && MusketeerIdentity.StockClaimProven(career)
                 && career.Tool != null && career.Tool.Pointer.ToInt64() == stamp.Pointer
                 && career.Tool.gameObject.GetInstanceID() == stamp.Instance && _object.GetInstanceID() == stamp.Shop
@@ -1167,11 +1444,14 @@ internal static partial class MusketeerShop
     {
 #if IL2CPP
         float now = ShopUnscaledTime();
+        if (now + .5f < _nextSiteCheck) _nextSiteCheck = now;
         if (now < _nextSiteCheck || IslandSaveData.isSavingGame || Il2CppFastRead.TimeScale() <= 0f) return false;
         _nextSiteCheck = now + .5f;
 #else
-        if (Time.unscaledTime < _nextSiteCheck || IslandSaveData.isSavingGame || Time.timeScale <= 0f) return false;
-        _nextSiteCheck = Time.unscaledTime + .5f;
+        float now = Time.unscaledTime;
+        if (now + .5f < _nextSiteCheck) _nextSiteCheck = now;
+        if (now < _nextSiteCheck || IslandSaveData.isSavingGame || Time.timeScale <= 0f) return false;
+        _nextSiteCheck = now + .5f;
 #endif
 #if IL2CPP || MONO
         float left = HeroShopPlacementNative.RetentionBorderSide(_kingdom, Side.Left);
@@ -1190,13 +1470,16 @@ internal static partial class MusketeerShop
         Clear("territory-contracted"); _retryAt = 0f; return true;
     }
 
-    private static void MaintainRackLayout()
+    private static void MaintainRackLayout(bool remoteMenu = false)
     {
         float now = ShopUnscaledTime();
+        if (now + 0.5f < _nextRackLayoutAt) _nextRackLayoutAt = now;
         if (now < _nextRackLayoutAt) return;
         _nextRackLayoutAt = now + 0.5f;
-        try { _rackLayoutReady = ReadRackItems(observeFrame: true) && RackLayout.Reconcile(true, RackItems); }
+        _rackAnchorRemoteMenu = remoteMenu;
+        try { _rackLayoutReady = ReadRackItems(observeFrame: !remoteMenu, remoteMenu: remoteMenu) && RackLayout.Reconcile(true, RackItems); }
         catch { _rackLayoutReady = false; } // do not destroy a paid gun or clear its identity on a layout read failure
+        finally { _rackAnchorRemoteMenu = false; }
     }
 
     /// <summary>Bounded evidence for a blocked purchase gate (2026-09-27 "empty shelf, but no
@@ -1283,6 +1566,9 @@ internal static partial class MusketeerShop
     }
     internal static bool IsRackGun(DroppableTool gun)
     {
+#if !MUSKETEER_SHOP_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+        if (IsClient) return MusketeerNetwork.IsClientRackGun(gun);
+#endif
 #if IL2CPP
         try { return Il2CppFastRead.IsLive(gun) && !Il2CppFastRead.DroppablePickedUp(gun) && MusketeerAccess.InWorld(gun)
                 && MusketeerIdentity.StockSlot(gun) >= 0; }
@@ -1292,7 +1578,7 @@ internal static partial class MusketeerShop
 #endif
         catch { return false; }
     }
-    private static bool TryCreateGun(out string reason)
+    private static bool TryCreateGun(out string reason, bool remoteMenu = false)
     {
         reason = "枪具尚未就绪";
         var watch = Stopwatch.StartNew();
@@ -1300,16 +1586,16 @@ internal static partial class MusketeerShop
         bool created = false;
         try
         {
-            if (!MusketeerIdentity.CanPurchase || _object == null || _layer == null) return false;
+            if (!MusketeerIdentity.CanPurchaseObserved(false, remoteMenu) || _object == null || _layer == null) return false;
             // The native prefab must already be cached and still exact. This path never discovers
             // or loads assets, so a stale capture blocks here and the existing refund path returns
             // the coins; the next Tick revalidates or rediscovers outside the payment.
             if (!ReadBowContext(out var context) || !BowUsable(in context)) { reason = "原生弓具尚未就绪"; return false; }
             var prefab = _bowPrefab;
-            if (RackCount() >= 3) { reason = "枪架已满"; return false; }
+            if (RackCount(remoteMenu: remoteMenu) >= 3) { reason = "枪架已满"; return false; }
             // Spawn from the real native Bow pool, retaining origin and the valid persistent path.
             // The shop itself is transient; the paid gun is parented directly beneath GameLayer.
-            if (!ReadRackItems()) { reason = "枪架身份尚未确认"; return false; }
+            if (!ReadRackItems(remoteMenu: remoteMenu)) { reason = "枪架身份尚未确认"; return false; }
             int slot = MusketeerShopRules.FirstFreeSlot(SlotNumbers);
             if (slot < 0) { reason = "枪架已满"; return false; }
             rackMs = watch.Elapsed.TotalMilliseconds;

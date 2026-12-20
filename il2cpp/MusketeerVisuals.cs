@@ -437,10 +437,13 @@ internal static class MusketeerVisuals
         try
         {
             ProcessDeferred();   // 回调里不能销毁/需要重试的收尾：这里才是安全点（即使当前没有视觉也要跑）
-            if (Visuals.Count == 0) return;
             int frame = FrameCount();
             if (frame == _lastSyncedFrame) return;
             _lastSyncedFrame = frame;
+#if BIE || (ANDROID && IL2CPP)
+            if (MusketeerNetwork.IsOnlineClient) MusketeerNetwork.SyncClientUnitVisuals();
+#endif
+            if (Visuals.Count == 0) return;
 
             float scaleY = MusketeerAtlas.CurrentAppearanceScaleY;
             double now = NowSeconds();
@@ -843,6 +846,10 @@ internal static class MusketeerVisuals
             Archer archer = state.Ref;
             if (SafeGoId(archer) != state.GoId) return false;
             if (SafePointer(archer) != state.Pointer) return false;
+#if BIE || (ANDROID && IL2CPP)
+            if (MusketeerNetwork.IsOnlineClient)
+                return MusketeerNetwork.IsClientMusketeer(archer) && Live(state.Native) && Live(state.Own) && Live(state.Root);
+#endif
             if (!MusketeerRuntime.IsMusketeer(archer)
 #if IL2CPP && !ANDROID
                 || !MusketeerRuntime.IsArmedMusketeer(archer, state.GoId)
@@ -965,12 +972,24 @@ internal static class MusketeerVisuals
     {
         try
         {
+#if BIE || (ANDROID && IL2CPP)
+            bool client = MusketeerNetwork.IsOnlineClient;
+#else
+            const bool client = false;
+#endif
 #if IL2CPP && !ANDROID
             if (!Live(archer) || !Il2CppFastRead.ComponentActiveInHierarchy(archer)
-                || !Il2CppFastRead.BehaviourEnabled(archer) || archer.harmless) return false;
+                || (!client && !Il2CppFastRead.BehaviourEnabled(archer)) || archer.harmless) return false;
 #else
             if (archer == null || archer.gameObject == null || !archer.gameObject.activeInHierarchy
-                || !archer.enabled || archer.harmless) return false;
+                || (!client && !archer.enabled) || archer.harmless) return false;
+#endif
+#if BIE || (ANDROID && IL2CPP)
+            if (client)
+            {
+                if (!MusketeerNetwork.IsClientMusketeer(archer)) return false;
+            }
+            else
 #endif
             if (!MusketeerRuntime.IsMusketeer(archer) || !MusketeerRuntime.IsArmedMusketeer(archer)) return false;
 #if IL2CPP && !ANDROID
@@ -1013,12 +1032,17 @@ internal static class MusketeerVisuals
 #if IL2CPP && !ANDROID
             var game = Il2CppFastRead.ManagersInst()?.game;
             if (Il2CppFastRead.TimeScale() <= 0f || Il2CppFastRead.IsSavingGame()
-                || !Live(game) || Il2CppFastRead.GameState(game) != Game.State.Playing) return 0f;
+                || !Live(game)) return 0f;
+            Game.State state = Il2CppFastRead.GameState(game);
 #else
-            if (Time.timeScale <= 0f || IslandSaveData.isSavingGame
-                || Managers.Inst?.game?.state != Game.State.Playing) return 0f;
+            if (Time.timeScale <= 0f || IslandSaveData.isSavingGame) return 0f;
+            Game.State? state = Managers.Inst?.game?.state;
 #endif
-            return delta;
+            if (state == Game.State.Playing) return delta;
+#if BIE || (ANDROID && IL2CPP)
+            if (state == Game.State.NetworkClientPlaying) return delta;
+#endif
+            return 0f;
         }
         catch (Exception) { return 0f; }
     }
