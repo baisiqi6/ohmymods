@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 #if !COURIER_RUNTIME_CORE_ONLY
 using System.Globalization;
 using Il2CppInterop.Runtime.Attributes;
@@ -15,40 +16,35 @@ namespace KingdomEnhancedMod;
 /// </summary>
 internal sealed class CoinCourierShopPayment
 {
-    private long _payer;
-    private int _price;
-    private bool _armed;
-    private bool _settled;
+    private readonly Dictionary<long, (int Price, bool Settled)> _tickets = new(2);
+    private long _lastPayer;
 
-    /// <summary>本次交易的冻结价（未武装为 0）；绝不回读当前配置。</summary>
-    internal int Price => _price;
-
-    internal bool IsArmed(long payer) => _armed && payer != 0 && payer == _payer;
-
-    internal bool AlreadySettled(long payer) => _settled && payer != 0 && payer == _payer;
+    internal int Price => PriceFor(_lastPayer);
+    internal int PriceFor(long payer) => _tickets.TryGetValue(payer, out var ticket) ? ticket.Price : 0;
+    internal bool IsArmed(long payer) => _tickets.TryGetValue(payer, out var ticket) && !ticket.Settled;
+    internal bool AlreadySettled(long payer) => _tickets.TryGetValue(payer, out var ticket) && ticket.Settled;
 
     internal void Arm(long payer, int price)
     {
-        _payer = payer;
-        _price = price;
-        _armed = payer != 0 && price > 0;
-        _settled = false;
+        if (payer == 0 || price <= 0) return;
+        _lastPayer = payer;
+        _tickets[payer] = (price, false);
     }
 
     internal bool Consume(long payer, bool completed, int coins)
     {
-        if (!_armed || payer == 0 || payer != _payer || !completed || coins != _price) return false;
-        _armed = false;
-        _settled = true;
+        if (!completed || !_tickets.TryGetValue(payer, out var ticket) || ticket.Settled || coins != ticket.Price)
+            return false;
+        _tickets[payer] = (ticket.Price, true);
         return true;
     }
 
-    internal void Clear()
+    internal void Clear() { _tickets.Clear(); _lastPayer = 0; }
+
+    internal void Clear(long payer)
     {
-        _armed = false;
-        _settled = false;
-        _payer = 0;
-        _price = 0;
+        _tickets.Remove(payer);
+        if (_lastPayer == payer) _lastPayer = 0;
     }
 }
 
@@ -124,7 +120,6 @@ internal static class CoinCourierShop
     private static bool _retiring;
     private static bool _registered;
     private static bool _loggedFailure;
-    private static bool _paymentResolved;
     private static string _createStage = "idle";
     private static float _anchorX;
     private static float _anchorY;
@@ -132,6 +127,25 @@ internal static class CoinCourierShop
     private static IntPtr _attemptKingdom;   // 创建历史的来源：最近一次尝试的 kingdom.Pointer
     private static IntPtr _attemptLayer;     // 与 _attemptKingdom 成对的 world GameLayer.Pointer
     private static ICoinCourierCampaignState _attemptState;   // 来源身份：CampaignState 引用，不缓存 Ready
+
+    private static bool IsClient
+    {
+        get
+        {
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+            return CoinCourierNetwork.IsOnlineClient;
+#else
+            return false;
+#endif
+        }
+    }
+
+    private static bool _clientShop;
+
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+    private sealed record ClientPurchase(Player Player, Wallet Wallet, Transform Layer, DroppableCurrency[] Coins, uint RequestId);
+    private static ClientPurchase _pendingClientBuy;
+#endif
 
     /// <summary>
     /// 面板投影（只读、不回写）：正文直接用 Runtime 的唯一详细投影（暂停/保存/联机/身份/unknown
@@ -146,6 +160,9 @@ internal static class CoinCourierShop
         {
             try
             {
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+                if (IsClient) return CoinCourierNetwork.ClientShopStatusText;
+#endif
                 string current = CoinCourierRuntime.StatusText;
                 if (_object != null) return current;
                 return CanShowCreationHistory()
@@ -203,12 +220,12 @@ internal static class CoinCourierShop
 #endif
                 {
 #if IL2CPP
-                    if (Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerOne : null)
-                        || Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerTwo : null))
+                    if (!_clientShop && (Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerOne : null)
+                        || Pending(Il2CppFastRead.IsLive(_kingdom) ? _kingdom.playerTwo : null)))
                         _retireAt = ShopUnscaledTime() + 0.5f;   // 等原生收尾，绝不在事务中途销毁
 #else
-                    if (Pending(_kingdom != null ? _kingdom.playerOne : null)
-                        || Pending(_kingdom != null ? _kingdom.playerTwo : null))
+                    if (!_clientShop && (Pending(_kingdom != null ? _kingdom.playerOne : null)
+                        || Pending(_kingdom != null ? _kingdom.playerTwo : null)))
                         _retireAt = Time.unscaledTime + 0.5f;   // 等原生收尾，绝不在事务中途销毁
 #endif
                     else
@@ -287,6 +304,20 @@ internal static class CoinCourierShop
 
     private static void TickActive()
     {
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+        if (_clientShop)
+        {
+            if (_pendingClientBuy == null && !ClientPaymentInProgress(_kingdom.playerOne)
+                && !ClientPaymentInProgress(_kingdom.playerTwo))
+            {
+                int price = CoinCourierNetwork.ClientRecruitPrice;
+                if (_payable.Price != price) _payable.Price = price;
+            }
+            SetPaymentBlocked(!CanPurchase());
+            RenderMarker();
+            return;
+        }
+#endif
         if (CoinCourierRuntime.State == null)
         {
             // 绑定被解除（owner 释放/新战役未接）：立即清场景，绝不动 campaign 的 Owned/钱袋。
@@ -357,7 +388,12 @@ internal static class CoinCourierShop
     {
         try
         {
-            if (_clearing || _object == null || _payable == null || _owner == null) return false;
+            if (_clearing || _retiring || _object == null || _payable == null || _owner == null) return false;
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+            if (IsClient)
+                return _clientShop && CoinCourierNetwork.ClientPlaying && CoinCourierNetwork.ClientShopCanPay
+                    && _pendingClientBuy == null && HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame));
+#endif
             if ((observeFrame ? ShopSaving() : IslandSaveData.isSavingGame)) return false;
             if (!CoinCourierRuntime.CanOpenRecruitment()) return false;
             return HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame));
@@ -376,11 +412,14 @@ internal static class CoinCourierShop
             if (!CanPurchase() || player == null || !player.hasLocalAuthority || player.wallet == null
                 || player.gameObject == null || !player.gameObject.activeInHierarchy) return false;
             if (_kingdom == null) return false;
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+            if (IsClient && player.playerId != 1) return false;
+#endif
             if ((_kingdom.playerOne == null || _kingdom.playerOne.Pointer != player.Pointer)
                 && (_kingdom.playerTwo == null || _kingdom.playerTwo.Pointer != player.Pointer)) return false;
             if (player._payState == Player.PayState.Completed)
                 return player._completingPayable != null && player._completingPayable.Pointer == _payable.Pointer
-                    && player._floatingCurrency != null && player._floatingCurrency.Count == Payment.Price
+                    && player._floatingCurrency != null && player._floatingCurrency.Count == Payment.PriceFor(player.Pointer.ToInt64())
                     && Payment.IsArmed(player.Pointer.ToInt64());
             return true;
         }
@@ -390,22 +429,166 @@ internal static class CoinCourierShop
         }
     }
 
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+    internal static bool IsShopPayable(Payable payable)
+        => _payable != null && payable != null && _payable.Pointer == payable.Pointer;
+
+    private static bool ClientPaymentInProgress(Player player)
+        => Pending(player) && player._payState != Player.PayState.None;
+
+    internal static bool TryGetHostShopSnapshot(out bool canPay, out Vector3 position)
+    {
+        canPay = false;
+        position = default;
+        if (_clientShop || _clearing || _retiring || !CoinCourierNetwork.AllowsHostAuthority) return false;
+        var probe = Observe(out _, out _);
+        if (!probe.SameWorld || !probe.SceneAlive || !probe.HeaderOk || !(probe.Playing || probe.Menu)) return false;
+        position = _object.transform.position;
+        if (!float.IsFinite(position.x) || !float.IsFinite(position.y) || !float.IsFinite(position.z)) return false;
+        var game = Managers.Inst.game;
+        canPay = (probe.Playing || CoinCourierNetwork.RemoteMenuOpen(game)) && !IslandSaveData.isSavingGame
+            && CoinCourierRuntime.CanOpenRecruitment();
+        return true;
+    }
+
+    internal static bool TryServeRemotePurchase(byte expectedPrice)
+    {
+        if (!NetworkBigBoss.IsOnline || !NetworkBigBoss.IsClientPresent || !NetworkBigBoss.HasClientCaughtUp
+            || expectedPrice != CoinCourierRuntime.RecruitPrice || !TryGetHostShopSnapshot(out bool canPay, out _) || !canPay)
+            return false;
+        try
+        {
+            if (!TryRecordRecruitment()) return false;
+        }
+        catch (Exception e)
+        {
+            CoinCourierRuntime.LatchRecruitment(CoinCourierRecruitmentFlow.UnknownLockReason);
+            Log("remote record outcome unknown: " + e.GetType().Name);
+            if (!CoinCourierRuntime.RecruitmentOwned) return false;
+        }
+        try
+        {
+            BeginRetire();
+            SetPaymentBlocked(true);
+        }
+        catch (Exception e) { Log("remote recruitment presentation deferred: " + e.GetType().Name); }
+        return true;
+    }
+
+    internal static void BeginClientPurchase(Payable payable)
+    {
+        Player player = null;
+        try
+        {
+            if (!IsShopPayable(payable)) return;
+            player = payable.interactingPlayer;
+            if (TryHoldClientCoins(player)) return;
+        }
+        catch (Exception e) { Log("client purchase could not start: " + e.GetType().Name); }
+
+        if (player == null || !player.hasLocalAuthority || !(player._floatingCurrency?.Count > 0)) return;
+        try
+        {
+            player.CancelTransaction();
+            player.DropFloatingCurrency();
+            Payment.Clear(player.Pointer.ToInt64());
+        }
+        catch (Exception e) { Log("client floating refund failed: " + e.GetType().Name); }
+    }
+
+    private static bool TryHoldClientCoins(Player player)
+    {
+        if (!IsClient || !_clientShop || !CanPlayerPurchase(player) || player._payState != Player.PayState.Completed)
+            return false;
+        long payer = player.Pointer.ToInt64();
+        int price = Payment.PriceFor(payer);
+        var floating = player._floatingCurrency;
+        if (!Payment.IsArmed(payer) || price != CoinCourierNetwork.ClientRecruitPrice || floating?.Count != price)
+            return false;
+
+        var coins = new DroppableCurrency[price];
+        for (int i = 0; i < coins.Length; i++)
+        {
+#if MONO
+            var coin = floating[i] as DroppableCurrency;
+#else
+            var coin = floating[i]?.TryCast<DroppableCurrency>();
+#endif
+            if (coin == null || coin.CurrencyType != CurrencyType.Coins) return false;
+            coins[i] = coin;
+        }
+        if (!CoinCourierNetwork.TryBeginClientBuy(price, out uint reqId)) return false;
+        Payment.Consume(payer, true, price);
+        _pendingClientBuy = new ClientPurchase(player, player.wallet, _layer, coins, reqId);
+        floating.Clear();
+        SetPaymentBlocked(true);
+        return true;
+    }
+
+    internal static void ApplyClientBuyOutcome(CoinCourierSync.BuyStatus status, uint reqId)
+    {
+        var pending = _pendingClientBuy;
+        if (pending == null || pending.RequestId != reqId) return;
+        _pendingClientBuy = null;
+        try
+        {
+            if (status == CoinCourierSync.BuyStatus.Approved)
+            {
+                foreach (var coin in pending.Coins)
+                    if (coin != null) coin.PayableTransactionComplete();
+                return;
+            }
+
+            bool sameLayer = pending.Layer != null && Managers.Inst?.world?.gameLayer == pending.Layer;
+            int missing = 0;
+            foreach (var coin in pending.Coins)
+            {
+                if (coin != null && sameLayer) coin.DropFromIndicator();
+                else missing++;
+            }
+            if (missing > 0)
+            {
+                var wallet = pending.Wallet != null ? pending.Wallet : pending.Player?.wallet;
+                if (wallet != null) wallet.AddCurrency(CurrencyType.Coins, missing);
+            }
+        }
+        finally
+        {
+            if (_payable != null) SetPaymentBlocked(!CanPurchase());
+        }
+    }
+
+    internal static void CancelClientPurchase()
+    {
+        if (_pendingClientBuy != null) CoinCourierNetwork.CancelClientBuy();
+    }
+#endif
+
     private static void Create(Kingdom kingdom, Transform layer)
     {
-        // 当前门（身份/暂停/保存/unknown）由 StatusText 的 Runtime 投影如实回答：这里不记创建结果。
-        if (!CoinCourierRuntime.CanOpenRecruitment()) return;
-        _createStage = "home";
-        if (!CoinCourierGround.TryResolveHome(kingdom, out float x, out float y))
+        bool client = IsClient;
+        Vector3 position;
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+        if (client) position = CoinCourierNetwork.ClientShopPosition;
+        else
+#endif
         {
-            Wait("home-ground", "等待营火左侧地面", kingdom, layer);
-            return;
+            if (!CoinCourierRuntime.CanOpenRecruitment()) return;
+            _createStage = "home";
+            if (!CoinCourierGround.TryResolveHome(kingdom, out float x, out float y))
+            {
+                Wait("home-ground", "等待营火左侧地面", kingdom, layer);
+                return;
+            }
+            position = new Vector3(x, y, layer.position.z);
+            _createStage = "register-owner";
+            if (NetworkPostbox.Instance == null)
+            {
+                Wait("postbox-missing", "等待网络注册就绪", kingdom, layer);
+                return;
+            }
         }
-        _createStage = "register-owner";
-        if (NetworkPostbox.Instance == null)
-        {
-            Wait("postbox-missing", "等待网络注册就绪", kingdom, layer);
-            return;
-        }
+        _clientShop = client;
         if (!_registered)
         {
             if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(CoinCourierShopOwner)))
@@ -417,15 +600,19 @@ internal static class CoinCourierShop
         _object = new GameObject("KEM_CoinCourierShop");
         _object.SetActive(false);
         _object.transform.SetParent(layer, false);
-        _object.transform.position = new Vector3(x, y, layer.position.z);
-        _object.AddComponent<CRPCStamp>();
+        _object.transform.position = position;
+        if (!client) _object.AddComponent<CRPCStamp>();
         _owner = _object.AddComponent<CoinCourierShopOwner>();
         _owner.Initialize();
         _createStage = "create-payable";
         _payable = _object.AddComponent<PayableComponent>();
         _payable.forceBlockPayment = true;
         _payable.Init(_owner.Cast<IPayableComponentOwner>());
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+        _payable.Price = client ? CoinCourierNetwork.ClientRecruitPrice : CoinCourierRuntime.RecruitPrice;
+#else
         _payable.Price = CoinCourierRuntime.RecruitPrice;
+#endif
         _payable.Currency = CurrencyType.Coins;
         _payable.priceIncrease = 0;
         _payable.indicatorSpacing = 0.4f;
@@ -453,23 +640,29 @@ internal static class CoinCourierShop
         if (ownerInterface.IsLocked(null, out lockReason) || lockReason != LockIndicator.LockReason.NotLocked)
             throw new InvalidOperationException("owner lock-reason roundtrip failed");
         _createStage = "register-header";
-        _postbox = NetworkPostbox.Instance;
-        _header = _postbox.RegisterObject(_object, CRPCType.SemiStatic);
-        if (!HeaderMatches()) throw new InvalidOperationException("native payment header registration failed");
+        if (!client)
+        {
+            _postbox = NetworkPostbox.Instance;
+            _header = _postbox.RegisterObject(_object, CRPCType.SemiStatic);
+            if (!HeaderMatches()) throw new InvalidOperationException("native payment header registration failed");
+        }
         _createStage = "activate";
         _lighting = new CustomShopLighting("CoinCourierShop");
         if (!_lighting.Attach(_object.transform, BiomeHolder.Inst?.BiomeIndex ?? -1)) Log("lighting: " + _lighting.Status);
         _object.SetActive(true);
         _kingdom = kingdom;
         _layer = layer;
-        _anchorX = x;
-        _anchorY = y;
+        _anchorX = position.x;
+        _anchorY = position.y;
         _marker = CoinCourierVisuals.Create(_object.transform, CoinCourierRuntime.ResolveVisualReference());
         _createStage = "ready";
         MarkAttempt(kingdom, layer);
         _status = "已创建";
-        Log("ready x=" + x.ToString("F2") + " y=" + y.ToString("F2")
-            + " price=" + CoinCourierRuntime.RecruitPrice);
+        Log("ready x=" + position.x.ToString("F2") + " y=" + position.y.ToString("F2")
+            + " price=" + _payable.Price);
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+        if (!client) CoinCourierNetwork.NotifyHostDirty();
+#endif
     }
 
     /// <summary>创建历史的唯一来源标记：CampaignState 引用（身份，不缓存 Ready）+ kingdom/layer。</summary>
@@ -529,19 +722,18 @@ internal static class CoinCourierShop
 
     private static void OnTransactionStarted(Player player)
     {
-        if (player == null || !CanPurchase() || _payable == null) return;
+        if (_payable == null || !CanPlayerPurchase(player)) return;
         if (player.selectedPayable == null || player.selectedPayable.Pointer != _payable.Pointer) return;
-        _paymentResolved = false;   // 新一次交易：取消退款许可重新打开
         Payment.Arm(player.Pointer.ToInt64(), _payable.Price);
     }
 
     internal static void OnPay(Player player)
     {
-        if (player == null || _payable == null || player._completingPayable == null
+        if (_clientShop || IsClient || player == null || !player.hasLocalAuthority || _payable == null || player._completingPayable == null
             || player._completingPayable.Pointer != _payable.Pointer) return;
         long payer = player.Pointer.ToInt64();
         int coins = player._floatingCurrency == null ? 0 : player._floatingCurrency.Count;
-        int price = Payment.Price;
+        int price = Payment.PriceFor(payer);
         CoinCourierSettleResult result = CoinCourierRecruitmentFlow.Settle(Payment, payer,
             player._payState == Player.PayState.Completed, coins, TryRecordRecruitment, Log);
         switch (result)
@@ -549,20 +741,16 @@ internal static class CoinCourierShop
             case CoinCourierSettleResult.Ignored:
                 return;   // 重复 Completed/未武装/金额不符：什么都不做，不重复记录
             case CoinCourierSettleResult.Owned:
-                _paymentResolved = true;
                 _payable.forceBlockPayment = true;
                 BeginRetire();
                 Log("recruitment completed price=" + price);
                 return;
             case CoinCourierSettleResult.Refunded:
                 // 记录明确未写入：只按原生路径退一次钱（调用方随后消费浮币，净额归零），不生成角色。
-                _paymentResolved = true;
                 if (player.wallet != null) player.wallet.AddCurrency(CurrencyType.Coins, price);
-                Payment.Clear();
                 Log("recruitment record refused; refunded " + price);
                 return;
             case CoinCourierSettleResult.LatchedUnknown:
-                _paymentResolved = true;
                 CoinCourierRuntime.LatchRecruitment(CoinCourierRecruitmentFlow.UnknownLockReason);
                 _payable.forceBlockPayment = true;
                 Log("record outcome unknown; payment context locked");
@@ -572,6 +760,7 @@ internal static class CoinCourierShop
 
     private static bool TryRecordRecruitment()
     {
+        if (CoinCourierRuntime.RecruitmentOwned || CoinCourierRuntime.RecruitmentLocked) return false;
         ICoinCourierCampaignState state = CoinCourierRuntime.State;
         if (!CoinCourierCampaignAccess.TryRecordRecruitment(state, out bool recorded))
             throw new InvalidOperationException("campaign record unavailable");
@@ -582,6 +771,9 @@ internal static class CoinCourierShop
     {
         _retiring = true;
         _retireAt = Time.unscaledTime + RetireDelaySeconds;
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+        if (!_clientShop) CoinCourierNetwork.NotifyHostDirty();
+#endif
     }
 
     internal static void Clear(string reason)
@@ -592,6 +784,10 @@ internal static class CoinCourierShop
         bool hadState = _object != null || _payable != null || _owner != null || _kingdom != null;
         try
         {
+            bool client = _clientShop || IsClient;
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+            if (client) CancelClientPurchase();
+#endif
             if (_payable != null)
             {
                 _payable.forceBlockPayment = true;
@@ -603,7 +799,7 @@ internal static class CoinCourierShop
                 if (_started != null) _payable.remove_OnTransactionStartedCallback(_started);
 #endif
             }
-            if (_postbox != null && _header != null && _object != null
+            if (!client && _postbox != null && _header != null && _object != null
                 && _postbox.MasterSemiCRPCHLookup.TryGetValue(_object, out var found)
                 && found != null && found.Pointer == _header.Pointer)
                 _postbox.DeregisterObject(_object, _header.NetID, CRPCType.SemiStatic);
@@ -628,7 +824,10 @@ internal static class CoinCourierShop
             _started = null;
             _retiring = false;
             _retireAt = 0f;
-            _paymentResolved = false;
+            _clientShop = false;
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+            if (hadState && !client) CoinCourierNetwork.NotifyHostDirty();
+#endif
             // 清理完成即清空创建历史来源与结果：新上下文不展示旧原因，零来源时历史为"尚未创建"。
             _attemptKingdom = IntPtr.Zero;
             _attemptLayer = IntPtr.Zero;
@@ -664,7 +863,6 @@ internal static class CoinCourierShop
             Cancel(_kingdom.playerOne);
             Cancel(_kingdom.playerTwo);
         }
-        Payment.Clear();
     }
 
     private static void Cancel(Player player)
@@ -677,19 +875,20 @@ internal static class CoinCourierShop
         bool completedState;
         try
         {
-            settled = _paymentResolved || Payment.AlreadySettled(player.Pointer.ToInt64());
+            settled = Payment.AlreadySettled(player.Pointer.ToInt64());
             completedState = player._payState == Player.PayState.Completed;
         }
         catch (Exception)
         {
             return;   // 读不到交易状态：绝不在清理路径猜测退款
         }
-        if (!CoinCourierCancelPolicy.MayCancel(pending, settled, completedState,
-                CoinCourierRuntime.RecruitmentLocked)) return;
+        // An unknown result belongs to its settled payer. Another payer's unfinished coins can still be returned.
+        if (!CoinCourierCancelPolicy.MayCancel(pending, settled, completedState, recruitmentLocked: false)) return;
         player.CancelTransaction();
         player.DropFloatingCurrency();   // 原生取消退款；列表由它自己清空
         if (completing) player._completingPayable = null;
         if (selected) player.DeselectPayable();
+        Payment.Clear(player.Pointer.ToInt64());
     }
 
     private static bool Pending(Player player)
@@ -709,14 +908,13 @@ internal static class CoinCourierShop
 
     private static HeroShopRetention.Probe Observe(out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
     {
+        bool client = IsClient;
 #if IL2CPP
         bool hasShop = Il2CppFastRead.IsLive(_object) || Il2CppFastRead.IsLive(_kingdom);
         bool contextRead = TryContext(out kingdom, out layer, useSnapshot);
         bool sameWorld = contextRead && hasShop && Il2CppFastRead.IsLive(_object) && Il2CppFastRead.IsLive(_kingdom) && Il2CppFastRead.IsLive(_layer)
             && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
         Game.State gameState = contextRead ? ShopState(useSnapshot) : default;
-        bool playing = contextRead && gameState == Game.State.Playing;
-        bool menu = contextRead && gameState == Game.State.Menu;
         bool sceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object)
             && Il2CppFastRead.IsLive(_layer) && ShopLayerActive(_layer, useSnapshot);
 #else
@@ -724,25 +922,35 @@ internal static class CoinCourierShop
         bool contextRead = TryContext(out kingdom, out layer, useSnapshot);
         bool sameWorld = contextRead && hasShop && _object != null && _kingdom != null && _layer != null
             && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
-        bool playing = contextRead && Managers.Inst.game.state == Game.State.Playing;
-        bool menu = contextRead && Managers.Inst.game.state == Game.State.Menu;
+        Game.State gameState = contextRead ? Managers.Inst.game.state : default;
         bool sceneAlive = _object != null && _object.activeInHierarchy
             && _layer != null && _layer.gameObject.activeInHierarchy;
 #endif
+        bool playing = contextRead && (gameState == Game.State.Playing
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+            || (client && gameState == Game.State.NetworkClientPlaying)
+#endif
+            );
+        bool menu = contextRead && gameState == Game.State.Menu;
+        sameWorld = sameWorld && client == _clientShop;
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+        if (sameWorld && client)
+        {
+            var position = CoinCourierNetwork.ClientShopPosition;
+            if (!_object.transform.position.Equals(position)) _object.transform.position = position;
+            (_anchorX, _anchorY) = (position.x, position.y);
+        }
+#endif
         return new HeroShopRetention.Probe
         {
-            FeatureEnabled = CoinCourierRuntime.FeatureEnabled,
-#if IL2CPP
-            Offline = ShopOffline(useSnapshot),
-#else
-            Offline = !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth,
-#endif
+            FeatureEnabled = ShopEnabled(),
+            Offline = client || ShopAuthority(useSnapshot),
             HasShop = hasShop,
             SameScene = contextRead,
             Playing = playing,
             Menu = menu,
             SameWorld = sameWorld,
-            HeaderOk = contextRead && sameWorld && HeaderMatches(useSnapshot),
+            HeaderOk = contextRead && sameWorld && (client || HeaderMatches(useSnapshot)),
             SceneAlive = sceneAlive,
         };
     }
@@ -751,11 +959,7 @@ internal static class CoinCourierShop
     {
         kingdom = null;
         layer = null;
-#if IL2CPP
-        if (!CoinCourierRuntime.FeatureEnabled || !ShopOffline(useSnapshot)) return false;
-#else
-        if (!CoinCourierRuntime.FeatureEnabled || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return false;
-#endif
+        if (!ShopEnabled() || (!IsClient && !ShopAuthority(useSnapshot))) return false;
 #if BIE && IL2CPP && !ANDROID
         if (useSnapshot && FrameWorldContext.Frame >= 0)
             return FrameWorldContext.TryGetShopContext(out kingdom, out layer);
@@ -792,16 +996,6 @@ internal static class CoinCourierShop
         return Il2CppFastRead.ActiveInHierarchy(layer.gameObject);
     }
 
-    private static bool ShopOffline(bool useSnapshot)
-    {
-#if BIE && !ANDROID
-        if (useSnapshot && FrameWorldContext.Frame >= 0) return !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth;
-        return !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth;
-#else
-        return !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth();
-#endif
-    }
-
     private static float ShopUnscaledTime()
     {
 #if BIE && !ANDROID
@@ -821,6 +1015,22 @@ internal static class CoinCourierShop
     }
 
 #endif
+
+    private static bool ShopAuthority(bool useSnapshot)
+    {
+#if BIE && IL2CPP && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.HasWorldAuth;
+#endif
+        return NetworkBigBoss.HasWorldAuth;
+    }
+
+    private static bool ShopEnabled()
+    {
+#if !COURIER_RUNTIME_CORE_ONLY && (BIE || (ANDROID && IL2CPP))
+        if (IsClient) return CoinCourierNetwork.ClientShopActive || (_pendingClientBuy != null && CoinCourierNetwork.ClientActive);
+#endif
+        return CoinCourierRuntime.FeatureEnabled;
+    }
 
     private static bool ShopSaving()
     {

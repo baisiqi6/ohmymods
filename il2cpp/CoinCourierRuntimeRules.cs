@@ -170,7 +170,6 @@ internal static class CoinCourierGates
     {
         if (!modEnabled) return CoinCourierBehaviorGate.ModDisabled;
         if (!hasWorldAuth) return CoinCourierBehaviorGate.NoAuthority;
-        if (online) return CoinCourierBehaviorGate.Online;
         if (!worldValid) return CoinCourierBehaviorGate.WorldNotReady;
         if (!bound) return CoinCourierBehaviorGate.NoState;
         if (!owned) return CoinCourierBehaviorGate.NotOwned;

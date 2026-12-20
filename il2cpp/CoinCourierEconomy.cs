@@ -171,9 +171,8 @@ internal static class CoinCourierEconomy
     }
 
     /// <summary>
-    /// Shared world gate for both stages: mod enabled, not paused, offline authority and
-    /// a loaded playing world. Online sessions stay unsupported until a verified wallet
-    /// sync exists; HasWorldAuth alone is not accepted as proof of online safety.
+    /// Shared world gate for both stages: mod enabled, not paused, world authority and
+    /// a loaded playing world, including a host menu while the remote player is playing.
     /// </summary>
     private static CoinCourierReason WorldGate()
     {
@@ -182,10 +181,13 @@ internal static class CoinCourierEconomy
             if (ModConfig.Enabled == null || !ModConfig.Enabled.Value) return CoinCourierReason.ModDisabled;
             if (Time.timeScale <= 0f) return CoinCourierReason.Paused;
             if (!NetworkBigBoss.HasWorldAuth) return CoinCourierReason.NoAuthority;
-            if (NetworkBigBoss.IsOnline) return CoinCourierReason.Online;
             Managers managers = Managers.Inst;
-            if (managers == null || managers.game == null || managers.game.state != Game.State.Playing
-                || managers.world == null || managers.kingdom == null)
+            if (managers == null || managers.game == null || managers.world == null || managers.kingdom == null
+                || (managers.game.state != Game.State.Playing
+#if BIE || (ANDROID && IL2CPP)
+                    && !CoinCourierNetwork.RemoteMenuOpen(managers.game)
+#endif
+                ))
                 return CoinCourierReason.WorldNotReady;
             return CoinCourierReason.None;
         }

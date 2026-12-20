@@ -322,7 +322,7 @@ Harness.Test("bagging an empty treasury is not applied", () =>
     Harness.False(purse.IsFaulted, "a clean refusal does not fault the purse");
 });
 
-Harness.Test("bagging rejects pause, online, disabled mod, non-authority and a stale banker", () =>
+Harness.Test("bagging rejects pause, online guest, disabled mod, non-authority and a stale banker", () =>
 {
     Fixture.NewWorld(BiomeHolder.GreeceBiomeIndex);
     Banker banker = Fixture.NewBanker(5);
@@ -343,7 +343,9 @@ Harness.Test("bagging rejects pause, online, disabled mod, non-authority and a s
     Time.timeScale = 1f;
 
     NetworkBigBoss.IsOnline = true;
-    CheckBag(CoinCourierReason.Online, 5, "online");
+    NetworkBigBoss.HasWorldAuth = false;
+    CheckBag(CoinCourierReason.NoAuthority, 5, "online guest");
+    NetworkBigBoss.HasWorldAuth = true;
     NetworkBigBoss.IsOnline = false;
 
     ModConfig.Enabled.Value = false;
@@ -753,7 +755,91 @@ Harness.Test("delivery target validation rejects dead, grabbed, inert, embarking
     Harness.Eq(0, live.Wallet.Coins, "wrong lifetime: wallet untouched");
 });
 
-Harness.Test("delivery is gated by pause, online, disabled mod, authority and world state", () =>
+Harness.Test("online host collects and delivers while online guest cannot mutate funds", () =>
+{
+    Fixture.NewWorld(BiomeHolder.GreeceBiomeIndex);
+    Banker banker = Fixture.NewBanker(5);
+    var purse = new CoinCourierPurse();
+    NetworkBigBoss.IsOnline = true;
+    Harness.Status(CoinCourierStatus.Applied, CoinCourierEconomy.TryBagOneCoin(purse, banker, 4), "host bags");
+    Harness.Eq(4, banker._stashedCoins, "treasury debited once");
+    Harness.Eq(1, purse.Coins, "purse credited once");
+
+    Knight knight = Fixture.NewKnight(71, 0, 8);
+    NetworkBigBoss.HasWorldAuth = false;
+    var refused = CoinCourierEconomy.TryDeliverOne(purse, knight, 71);
+    Harness.Reason(CoinCourierReason.NoAuthority, refused, "guest delivery refused");
+    Harness.Eq(0, knight.Wallet.Coins, "guest leaves wallet untouched");
+    NetworkBigBoss.HasWorldAuth = true;
+    Harness.Status(CoinCourierStatus.Applied, CoinCourierEconomy.TryDeliverOne(purse, knight, 71), "host delivers");
+    Harness.Eq(1, knight.Wallet.Coins, "host credits wallet once");
+    Harness.Eq(0, purse.Coins, "purse debited once");
+});
+
+Harness.Test("online delivery excludes LokiStaff-controlled knights and foreign wallets until control is released", () =>
+{
+    Fixture.NewWorld(BiomeHolder.GreeceBiomeIndex);
+    NetworkBigBoss.IsOnline = true;
+    NetworkBigBoss.HasWorldAuth = true;
+    const long life = 72;
+    Knight knight = Fixture.NewKnight(life, 0, 8);
+    UnitScanCache.Knights = new[] { knight };
+    Wallet ownWallet = knight._originalWallet;
+    int ownWalletWrites = ownWallet.Writes;
+    Wallet p2Wallet = Sim.NewActor("P2", Managers.Inst.world.gameLayer).AddComponent<Wallet>();
+    CoinCourierPurse purse = PurseWith(2);
+
+    void ExpectTargetInvalid(string label)
+    {
+        Harness.False(CoinCourierTargeting.TrySelect(purse.AvailableCoins, 10f, -1, 4, null, out _, out _),
+            label + ": not selected from the roster");
+        Harness.False(CoinCourierTargeting.IsCurrentDeliveryCandidate(knight, life, out _),
+            label + ": current target rejected");
+        var result = CoinCourierEconomy.TryDeliverOne(purse, knight, life);
+        Harness.Status(CoinCourierStatus.NotApplied, result, label + ": delivery refused");
+        Harness.Reason(CoinCourierReason.TargetInvalid, result, label + ": refusal reason");
+        Harness.Eq(0, p2Wallet.Coins, label + ": P2 balance untouched");
+        Harness.Eq(0, p2Wallet.Writes, label + ": P2 wallet never written");
+        Harness.Eq(ownWalletWrites, ownWallet.Writes, label + ": own wallet never written");
+        Harness.Eq(2, purse.Coins, label + ": purse balance unchanged");
+        Harness.Eq(2, purse.AvailableCoins, label + ": all coins still available");
+        Harness.False(purse.IsFaulted, label + ": purse remains usable");
+    }
+
+    knight.PlayerId = 1;
+    knight._unitController = new object();
+    knight.Wallet = p2Wallet;
+    ExpectTargetInvalid("P2 LokiStaff transformation");
+
+    knight.Wallet = ownWallet;
+    knight._unitController = null;
+    ExpectTargetInvalid("player ID only");
+
+    knight.PlayerId = -1;
+    knight._unitController = new object();
+    ExpectTargetInvalid("unit controller only");
+
+    knight._unitController = null;
+    knight.Wallet = p2Wallet;
+    ExpectTargetInvalid("replacement wallet only");
+
+    knight._originalWallet = p2Wallet;
+    ExpectTargetInvalid("matching original pointer on a foreign GameObject");
+    knight._originalWallet = ownWallet;
+    knight.Wallet = knight._originalWallet;
+
+    Harness.True(CoinCourierTargeting.TrySelect(purse.AvailableCoins, 10f, -1, 4, null, out var target, out var plan)
+        && ReferenceEquals(target, knight) && plan.LifeId == life, "released knight is selected");
+    Harness.Status(CoinCourierStatus.Applied, CoinCourierEconomy.TryDeliverOne(purse, target, plan.LifeId),
+        "released knight receives one coin");
+    Harness.Eq(1, ownWallet.Coins, "own wallet credited");
+    Harness.Eq(ownWalletWrites + 1, ownWallet.Writes, "own wallet written once");
+    Harness.Eq(0, p2Wallet.Writes, "P2 wallet still untouched");
+    Harness.Eq(1, purse.Coins, "purse spent one coin");
+    Harness.Eq(1, purse.AvailableCoins, "remaining coin available");
+});
+
+Harness.Test("delivery is gated by pause, disabled mod, authority and world state", () =>
 {
     void ExpectGate(CoinCourierReason expected, string label, Action setup)
     {
@@ -765,7 +851,6 @@ Harness.Test("delivery is gated by pause, online, disabled mod, authority and wo
     }
 
     ExpectGate(CoinCourierReason.Paused, "paused", () => Time.timeScale = 0f);
-    ExpectGate(CoinCourierReason.Online, "online", () => NetworkBigBoss.IsOnline = true);
     ExpectGate(CoinCourierReason.ModDisabled, "mod disabled", () => ModConfig.Enabled.Value = false);
     ExpectGate(CoinCourierReason.NoAuthority, "no authority", () => NetworkBigBoss.HasWorldAuth = false);
     ExpectGate(CoinCourierReason.WorldNotReady, "not playing", () => Managers.Inst.game.state = Game.State.Menu);

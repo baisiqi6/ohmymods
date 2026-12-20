@@ -55,6 +55,7 @@ void ResetAll()
     SetStatic("_layer", null);
     SetStatic("_postbox", null);
     SetStatic("_header", null);
+    ((CoinCourierShopPayment)GetStatic("Payment")).Clear();
     SetStatic("_clearing", false);
     SetStatic("_registered", false);
     SetStatic("_retiring", false);
@@ -474,6 +475,59 @@ Console.WriteLine("[shop-6] creation history needs its full source identity");
         "a new campaign/world never inherits the unsourced failure: " + CoinCourierShop.StatusText);
 }
 
+Console.WriteLine("[shop-coop] split-screen payment tickets isolate distinct payers across interleaved starts, completion and cancellation");
+{
+    var fixture = BuildShop();
+    var payable = (PayableComponent)GetStatic("_payable");
+    var payment = (CoinCourierShopPayment)GetStatic("Payment");
+    var start = Shop.GetMethod("OnTransactionStarted", StaticFlags);
+    var p1 = new GameObject("P1").AddComponent<Player>();
+    var p2 = new GameObject("P2").AddComponent<Player>();
+    fixture.Managers.kingdom.playerOne = p1;
+    fixture.Managers.kingdom.playerTwo = p2;
+
+    void Arm(Player player, int price)
+    {
+        payable.Price = price;
+        player.wallet = new Wallet { TotalCapacity = 20 };
+        player._payState = Player.PayState.Started;
+        player.selectedPayable = payable;
+        start.Invoke(null, new object[] { player });
+        for (int i = 0; i < price; i++) player._floatingCurrency.Add(new DroppableCurrency());
+    }
+
+    Arm(p1, 6);
+    Arm(p2, 8);
+    Verify(payment.PriceFor(p1.Pointer.ToInt64()) == 6 && payment.PriceFor(p2.Pointer.ToInt64()) == 8,
+        "each local payer keeps their frozen price");
+    p1._payState = Player.PayState.Completed;
+    p1._completingPayable = payable;
+    Verify(CoinCourierShop.CanPlayerPurchase(p1), "P1 can finish despite P2 starting last");
+    CoinCourierShop.OnPay(p1);
+    Verify(fixture.State.Owned && payment.AlreadySettled(p1.Pointer.ToInt64()), "P1 records ownership once");
+    CoinCourierShop.CancelPendingTransactions();
+    Verify(p2._floatingCurrency.Count == 0 && p2.selectedPayable == null
+        && !payment.IsArmed(p2.Pointer.ToInt64()), "P2 returns their unfinished coins through native cancellation");
+    Verify(p1._floatingCurrency.Count == 6 && payment.AlreadySettled(p1.Pointer.ToInt64()),
+        "P2 cancellation never touches P1's completed ticket or coins");
+
+    fixture = BuildShop();
+    payable = (PayableComponent)GetStatic("_payable");
+    fixture.Managers.kingdom.playerOne = p1;
+    fixture.Managers.kingdom.playerTwo = p2;
+    p1._floatingCurrency.Clear();
+    p1._completingPayable = null;
+    Arm(p1, 6);
+    Arm(p2, 8);
+    p1._payState = p2._payState = Player.PayState.Completed;
+    p1._completingPayable = p2._completingPayable = payable;
+    CoinCourierShop.OnPay(p2);
+    CoinCourierShop.OnPay(p1);
+    CoinCourierShop.OnPay(p1);
+    Verify(fixture.State.RecordCalls == 1 && p1.wallet.Coins == 6 && p2.wallet.Coins == 0,
+        "overlapping Completed callbacks record once and refund only the second payer once");
+}
+
 Console.WriteLine("ALL PASS — " + checks + " checks");
 return 0;
 
@@ -485,7 +539,13 @@ internal sealed class ShopGateState : ICoinCourierCampaignState
     public bool Owned { get; set; }
     public CoinCourierPurse Purse { get; set; } = new CoinCourierPurse();
     public bool Ready => Availability.Kind == CoinCourierAvailability.Ready;
-    public bool TryRecordRecruitment() => true;
+    public int RecordCalls { get; private set; }
+    public bool TryRecordRecruitment()
+    {
+        RecordCalls++;
+        Owned = true;
+        return true;
+    }
 }
 
 // Native lighting has its own regression suite. This fixture models the shop's

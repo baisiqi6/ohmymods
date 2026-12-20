@@ -78,13 +78,22 @@ internal static class CoinCourierBankScope
             }
 #if IL2CPP
             Managers managers = Il2CppFastRead.ManagersInst();
-            if (!Live(managers) || !Live(managers.game) || managers.game.state != Game.State.Playing
+            if (!Live(managers) || !Live(managers.game)
                 || !Live(managers.world) || !Live(managers.kingdom))
 #else
             Managers managers = Managers.Inst;
-            if (managers == null || managers.game == null || managers.game.state != Game.State.Playing
+            if (managers == null || managers.game == null
                 || managers.world == null || managers.kingdom == null)
 #endif
+            {
+                reason = CoinCourierBankReason.NotPlaying;
+                return false;
+            }
+            if (managers.game.state != Game.State.Playing
+#if BIE || (ANDROID && IL2CPP)
+                && !CoinCourierNetwork.RemoteMenuOpen(managers.game)
+#endif
+                )
             {
                 reason = CoinCourierBankReason.NotPlaying;
                 return false;

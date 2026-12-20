@@ -1151,7 +1151,6 @@ public static class PatchEconomy_Banker
     {
         if (Time.timeScale <= 0f) return new CourierBankDebit(CourierBankOutcome.NotApplied, CourierBankReason.Paused, -1, -1);
         if (!NetworkBigBoss.HasWorldAuth) return new CourierBankDebit(CourierBankOutcome.NotApplied, CourierBankReason.NoAuthority, -1, -1);
-        if (NetworkBigBoss.IsOnline) return new CourierBankDebit(CourierBankOutcome.NotApplied, CourierBankReason.Online, -1, -1);
         if (ModConfig.Enabled == null || !ModConfig.Enabled.Value)
             return new CourierBankDebit(CourierBankOutcome.NotApplied, CourierBankReason.ModDisabled, -1, -1);
         bool authority;

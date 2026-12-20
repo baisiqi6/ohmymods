@@ -277,6 +277,7 @@ static class Fixture
         Knight knight = go.AddComponent<Knight>();
         knight.side = side;
         knight.Wallet = go.AddComponent<Wallet>();
+        knight._originalWallet = knight.Wallet;
         knight.Wallet.TotalCapacity = capacity;
         knight.Wallet.SetCurrency(CurrencyType.Coins, coins);
         knight._character = go.AddComponent<Character>();

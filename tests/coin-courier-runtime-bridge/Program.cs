@@ -503,6 +503,20 @@ Console.WriteLine("[bridge-15] a refused bag returns to wait (no freeze); restor
         "restored funds and identity resume bagging (a refusal is not a freeze)");
 }
 
+Console.WriteLine("[bridge-coop] online host advances, guest never runs host economy");
+{
+    var h = new Harness();
+    h.DisarmVisit();
+    NetworkBigBoss.IsOnline = true;
+    CoinCourierEconomy.BagApplied = true;
+    Verify(h.RunUntil(() => CoinCourierEconomy.BagAppliedCount > 0, 4f), "online host bags a coin");
+    int calls = CoinCourierEconomy.BagCalls;
+    NetworkBigBoss.HasWorldAuth = false;
+    h.Step(1.5f);
+    Verify(CoinCourierEconomy.BagCalls == calls && CoinCourierVisuals.Destroyed > 0,
+        "loss of authority removes the host view and stops the economy");
+}
+
 Console.WriteLine("[bridge-16] status texts: faults first, pause distinct, no implementation ids");
 {
     var h = new Harness();
@@ -523,8 +537,8 @@ Console.WriteLine("[bridge-16] status texts: faults first, pause distinct, no im
     h.State.Availability = CoinCourierAvailabilityInfo.Of(CoinCourierAvailability.Saving);
     Verify(CoinCourierRuntime.StatusText.Contains("保存中"), "saving is named");
 
-    h.State.Availability = CoinCourierAvailabilityInfo.Of(CoinCourierAvailability.Online);
-    Verify(CoinCourierRuntime.StatusText.Contains("仅限离线单机"), "online is named");
+    h.State.Availability = CoinCourierAvailabilityInfo.Of(CoinCourierAvailability.NoAuthority);
+    Verify(CoinCourierRuntime.StatusText.Contains("无主机权限"), "missing authority is named");
 
     h.State.Availability = new CoinCourierAvailabilityInfo(CoinCourierAvailability.PersistenceFault, "capture-no-marker");
     Verify(CoinCourierRuntime.StatusText.Contains("捕获故障") && !CoinCourierRuntime.StatusText.Contains("暂停"),
