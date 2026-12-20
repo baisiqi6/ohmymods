@@ -216,6 +216,25 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、四端程序集 `AssemblyFileVersion`（`11.13.0.0`）与 `AssemblyInformationalVersion`（`11.13.0+<最终合入SHA>`）、Git 标签 `v11.13.0`、四份发布包名、`RELEASE_MANIFEST_v11.13.0*.json`、`release/MOD_V11.13.0版本更新说明.txt` 与 `release/MOD_V11.13.0功能与玩法说明.md` 统一使用 `11.13.0`。
 - 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、四包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.5` / `android-245-beta.15` 封包回执及 Windows 镜像同步情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部四份公开 ZIP 内 DLL 元数据精确等于 `11.13.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。Steam 双人联机跨岛长局实玩、Android 双机局域网直连实测、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop`，以及留待 Issue `#722` 后续版本落地的梯队 3 重型原创玩法联机（扩展坐骑岛、农牧渔饲养场、诸葛木牛流马、埃及舰队/举旗强化、本岛舆图/天朝宫廷及普通弩手/英雄弓手举旗后排在线扩编）均如实列为持续观察与既定边界。
 
+## Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 / 2.4.5 全端 11.14.0 批次（2026-12-20）
+
+- 用户全权授权基于 `v11.13.0`（`17ea9481`）至 `origin/release/v9.5.13 @ a136c669` 已合入的全部 6 笔主线合并（PR `#724`–`#729`，`#722` 梯队 3 全部 6 片收官），同步发布 **Windows 2.5.1–2.5.3 x64（IL2CPP）**、**Mac 2.4.7 Mono（Universal 2 / ARM64）**、**Android 2.5.3 纯 Mod（产物 A）** 与 **Android 2.4.5 纯 Mod（产物 A）** 四端正式版，宣告 `#706`（梯队 1+2）+ `#722`（梯队 3）全部 14 个联机 PR 圆满收官（单一共享总线 `CoopRpcTransport` 覆盖 `Channel 1..13`，零新增 `CRPCHeader.RegisterComponents` 尾槽、零新增 `[HarmonyPatch]` 类，桌面按世界独立配置档保持 `86` 项，Android 设备配置保持 `101` 项，内置资源保持桌面 `336` 份 / Android `90` 份，完全兼容旧存档）：
+  1. **城墙维修工联机与分屏支持（`#722` S1 / PR `#724`，`Channel 9`）**：28 字节快照同步状态与左右外墙 `initialHitPoints` 镜像（客机绝不改写 `hitPoints`，换墙/拆墙/切岛/断线安全还原，F5 与日历 HUD 同步投影主机状态）；
+  2. **金币邮差联机与分屏支持（`#722` S2 / PR `#725`，`Channel 10`）**：42B 快照 + 23B 姿态 + 10–26B 飞币/传送 FX + 幂等购买仲裁、分屏按付款人隔离凭据、客机零 `PlayerPrefs` 写盘，并在在线全链路排除玩家受控骑士钱包防止投递丢币；
+  3. **诸葛亮核心联机与分屏支持（`#722` S3 / PR `#726`，`Channel 11`）**：三顾茅庐（1 宝石）与观星台左槽祈福（10 金币）双币种仲裁、孔明人物姿态同步、借东风扫火特效与北斗七星天空演出及血月自动借东风同步，客机零 `PlayerPrefs` 写盘；
+  4. **诸葛工坊、木牛流马与通用农田专员客机镜像（`#722` S4 / PR `#727`，复用 `Channel 11`）**：右槽 10 金币解锁 → 8 金币木牛工具双价仲裁与切价退票、木牛与流马小火车/在途货物客机镜像，以及通用 `FarmSpecialistCitizen` 客机镜像底座；
+  5. **农牧渔饲养场 & 桑基鱼塘联机与分屏支持（`#722` S5 / PR `#728`，`Channel 12`）**：最多 8 座农舍快照 + 按 `FarmKey` 精确仲裁 12 金币首建 / 4 金币复购、复用 `FarmSpecialistCitizen` 按确定性 `PenSeed` 同步围栏/鱼塘投喂/鱼群跃起/干草与换色马夫动画，客机撤牌前 `DetachClientPayable` 防抢购吞币；
+  6. **跨世界扩展岛与坐骑岛宝石箱奖励联机与分屏支持（`#722` S6 / PR `#729`，`Channel 13`）**：`<=72B` 快照同步扩展岛地图槽位与至多 4 个活跃宝石箱、客机在 `LoadWorldFromHostStream` 期间同步提供只读内存 `LevelConfig` 防止 `Land 11/13/14` 越界断线、客机只读世界地图禁切岛与 `MapTimelineMenuGreece` 实时刷新，同时保持 `ExtensionIslandRuntime.TryScope` 仅单机以零干扰全部 26 处 `Patch_Palace*` 宫廷调用点。
+  整批包含六项大型向后兼容联机新功能，且无旧存档、既有配置或既有存档 schema 破坏，按整批最高变更类型递增一次 MINOR 并使 PATCH 归零：`11.13.0` → **`11.14.0`**。
+- 本批在单一 GitHub Public Release `v11.14.0` 提供四份 **100% 独立纯 Mod 正式包**并随附《MOD V11.14.0 玩法图鉴》（HTML / PDF）（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥）：
+  1. **Windows 2.5.1–2.5.3 x64（IL2CPP）**：`KingdomEnhancedMod_v11.14.0_Windows251-253_x64.zip`；
+  2. **Mac 2.4.7 Mono（Universal 2 / ARM64）**：`KingdomEnhancedMod_v11.14.0_Mac247_Mono.zip`（严格 4 插件 DLL / 0 冲突 BCL shim）；
+  3. **Android 2.5.3 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.14.0_Android253_PureMod.zip`（仅含最终同源 SHA 编译的 2.5.3 `OhMyMods.AndroidProbe.dll` + SHA-256 + 中文说明）；
+  4. **Android 2.4.5 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.14.0_Android245_PureMod.zip`（仅含最终同源 SHA 编译的 2.4.5 `OhMyMods.AndroidProbe.dll` + SHA-256 + 中文说明）。
+  一体化私测 APK `android-253-beta.6` 与 `android-245-beta.16` 严格仅保留本机 `.local/releases/`，不入仓亦不公开上传。Mac 2.4.0 IL2CPP 仍为 `v11.0.0`，Windows 2.4.3 仍为 `v11.1.0`，Windows 2.4.0 保留历史 `v10.8.35`。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、四端程序集 `AssemblyFileVersion`（`11.14.0.0`）与 `AssemblyInformationalVersion`（`11.14.0+<最终合入SHA>`）、Git 标签 `v11.14.0`、四份发布包名、`RELEASE_MANIFEST_v11.14.0*.json`、`release/MOD_V11.14.0版本更新说明.txt` 与 `release/MOD_V11.14.0功能与玩法说明.md` 统一使用 `11.14.0`。
+- 此条仅登记版本决定，不预付发布状态；实际 tag、GitHub Release、四包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.6` / `android-245-beta.16` 封包回执及 Windows 镜像同步情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部四份公开 ZIP 内 DLL 元数据精确等于 `11.14.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。Steam 双人联机跨岛长局实玩、Android 双机局域网直连实测、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop`，以及仍保持仅单机的功能边界（如 `Patch_Palace*` 十金币天朝宫廷、自动上门收税、以及举旗后排中普通弩手与英雄弓手在线扩编）均如实列为持续观察与既定边界。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。

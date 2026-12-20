@@ -1,0 +1,46 @@
+Kingdom Enhanced Mod 11.14.0 — Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 / 2.4.5 全端正式版（梯队 3 联机全满贯收官版）
+
+本批基于 v11.13.0（17ea9481）之后合入的全部 6 笔主线合并（PR #724–#729，至 a136c669），同步发布 Windows 2.5.1–2.5.3 x64（IL2CPP）、Mac 2.4.7 Mono（Universal 2 / ARM64）、Android 2.5.3 纯 Mod（产物 A）与 Android 2.4.5 纯 Mod（产物 A）四份全端正式包，并随附《MOD V11.14.0 玩法图鉴》（HTML / PDF）。完全兼容旧存档与既有配置，无重开档要求（桌面按世界独立配置档保持 86 项，Android 端保持 101 项设备配置，零新增 HarmonyPatch 类，单一共享联机总线 CoopRpcTransport 覆盖 Channel 1..13）。按 VERSIONING.md 整批最高变更类型递增一次 MINOR 并使 PATCH 归零：v11.13.0 → v11.14.0。
+全部四份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含任何游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。Mac 2.4.0 IL2CPP 仍使用 v11.0.0，Windows 2.4.3 仍使用 v11.1.0，Windows 2.4.0 保留历史 v10.8.35。
+
+一、本批核心更新：#722 梯队 3 全 6 片落地（#706 + #722 共 14 笔联机 PR 圆满收官）
+1. 城墙维修工（WallEngineer）双端联机与分屏支持（#722 S1 · PR #724，Channel 9）：
+   - 通过 28 字节快照同步状态与左右外墙上限倍率，客机仅镜像外墙 Damageable.initialHitPoints（绝不改写 hitPoints，由原生同步独占驱动），换墙/拆墙/关闭/切岛/断线安全归还原生基准，F5 面板与日历 HUD 同步投影主机状态。
+2. 金币邮差（CoinCourier）双端联机与分屏支持（#722 S2 · PR #725，Channel 10）：
+   - 实现 42B 快照 + 23B 运动姿态 + 10–26B 飞币/传送特效 + 幂等购买仲裁，客机零 PlayerPrefs 写盘，本地分屏按付款人指针隔离凭据，并在在线全链路排除玩家受控骑士钱包防止投递丢币。
+3. 诸葛亮核心（三顾茅庐 / 观星台祈福 / 孔明人物 / 借东风）联机与分屏支持（#722 S3 · PR #726，Channel 11）：
+   - 实现三顾茅庐（1 宝石）与观星台左槽祈福（10 金币）双币种客机托管购买仲裁、孔明人物姿态同步、借东风扫火特效与北斗七星天空演出及血月自动借东风同步；客机零 PlayerPrefs 写盘。
+4. 诸葛工坊 + 木牛流马 + 通用农田专员客机镜像（#722 S4 · PR #727，复用 Channel 11）：
+   - 开放观星台右槽 10 金币解锁 → 8 金币木牛工具双价仲裁与切价退票、木牛操机手/地面工具/地图徽章客机镜像、流马小火车车头车厢及在途货物客机镜像，并建立通用 FarmSpecialistCitizen 客机镜像底座。
+5. 农牧渔饲养场 & 桑基鱼塘双端联机与分屏支持（#722 S5 · PR #728，Channel 12）：
+   - 实现最多 8 座农舍快照 + 按 FarmKey 精确仲裁 12 金币首建 / 4 金币复购，复用 FarmSpecialistCitizen 隐藏客机原版农夫并按确定性 PenSeed 同步围栏/鱼塘投喂/鱼群跃起/干草与换色马夫动画；客机撤牌前通过 DetachClientPayable 完成取消与退款，杜绝主机抢购时吞币。
+6. 跨世界扩展岛与坐骑岛宝石箱奖励双端联机与分屏支持（#722 S6 · PR #729，Channel 13）：
+   - <=72B 快照同步扩展岛地图槽位与至多 4 个活跃宝石箱（兼顾中途加入与新生成箱体）；客机在 LoadWorldFromHostStream 期间同步提供只读内存 LevelConfig 防止 Land 11/13/14 越界断线；客机世界地图保持只读禁切岛并实时刷新 MapTimelineMenuGreece；ExtensionIslandRuntime.TryScope 严格保持仅单机，零干扰全部 26 处 Patch_Palace* 宫廷调用点。
+7. 联机能力总览与仍保持仅单机的既定边界：
+   - 至此双端同版 Mod（双方均安装 v11.14.0）已在单一共享总线 Channel 1..13 上覆盖：配置纯内存同步与客机只读保护、跨世界神器神龛与 5 槽悬浮队列、跨世界已有坐骑与扩展坐骑岛宝石箱、怪物双倍血量与普通贪婪狂化膨胀、英雄弓箭手、火枪手、宝石重盾卫、城墙维修工、金币邮差、诸葛亮与木牛流马、农牧渔饲养场与桑基鱼塘；
+   - 明确仍保持仅单机的既定边界：十金币天朝宫廷（Patch_Palace*，仅单机隔离）、自动上门收税（PatchEconomy_TaxCollection）以及举旗后排中的普通弩手与英雄弓手在线扩编（在线仅放行火枪手后排）。
+
+二、全端安装与升级说明（操作前务必先备份存档与 Mod 配置）
+
+【A. Windows 2.5.1 – 2.5.3 x64（KingdomEnhancedMod_v11.14.0_Windows251-253_x64.zip）】
+1. 完全退出游戏，备份存档（默认 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\ 或独立副本 UserSaves\）及 BepInEx\config\。
+2. 已在 2.5.1–2.5.3 使用 v11.2.0–v11.13.0 者直接解压覆盖游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，既有配置完全兼容无损继承；若游戏刚通过 Steam 升至 2.5.3，请先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 再覆盖；从 2.4.x 升级者先清空旧加载器与旧 BepInEx.cfg。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.14.0 build=11.14.0（启用物理多线程时输出 [Physics2D] applied P1_FULL）。
+
+【B. Mac 2.4.7 Mono（KingdomEnhancedMod_v11.14.0_Mac247_Mono.zip）】
+1. 仅适用于 Mac 2.4.7 Mono（libmonobdwgc-2.0.dylib 存在且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录后迁回个人配置（勿覆盖新版 BepInEx.cfg；若覆盖旧 v11.8.0 目录务必删遗留 5 个冲突 BCL shim DLL）。
+2. 浏览器下载后如遇 Gatekeeper 拦截，确认官方来源后仅对 3 个入口文件非递归解除隔离（绝不触及 .app）：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.14.0.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.14.0 build=11.14.0 loading...。
+
+【C. Android 2.5.3 / 2.4.5 纯 Mod 包（产物 A，请严格按游戏版本号二选一）】
+- Android 2.5.3（versionCode=25978）：下载 KingdomEnhancedMod_v11.14.0_Android253_PureMod.zip；
+- Android 2.4.5（versionCode=25903）：下载 KingdomEnhancedMod_v11.14.0_Android245_PureMod.zip；
+- 两包均仅包含对应版本的纯 Mod 模块 OhMyMods.AndroidProbe.dll 与校验说明（不含游戏 APK 或 LemonLoader 运行库；2.5.3 与 2.4.5 DLL 不可混用）。完全退出游戏后，将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+  即可完成无损更新（保留全部本地存档、MelonPreferences.cfg、world-profiles.v1.json 与 role-scales.v1.json）。
+
+三、验证关口与持续观察边界
+- 合入前发布关口要求通过全 8 路 Release 构建（mac247-mono / mac240 / win243 / win248 / win251 / android-2.4.0 / android-2.4.5 / android-2.5.3 全 0W/0E）、全量核心与全部新增梯队 3 联机回归（含 MonoCompatTests 17/17、Android AdapterTests 2.5.3 / 2.4.5 / 2.4.0 --strict 与双向跨版本负向门禁、CoopWallEngineerTests、CoopCoinCourierTests、CoopZhugeTests、CoopFarmPastureTests、CoopExtensionIslandTests 及既有全部核心与 S1–S7 联机套件）及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 正式发布关口须在合入 release/v9.5.13 后，基于最终合入 SHA 干净重建全部四份公开纯 Mod ZIP 与本机私有 android-253-beta.6 / android-245-beta.16 APK，逐包核验 DLL 元数据精确匹配 11.14.0+<最终合入SHA>、Mac 严格 4 DLL / 0 冲突 shim、程序化零游戏文件泄漏扫描 0 命中，并经 Mac 独立临时目录洁净解包 --check-only 与 ARM64 沙盒实机冷启冒烟（diff -qr 无损还原沙盒）通过后方可打标发布；最终包体积、SHA-256 与实测回执以 GitHub Release v11.14.0 与 RELEASE_MANIFEST_v11.14.0_*.json 为准。
+- 持续观察与既定边界：Steam 双人联机跨岛长局实玩、Android 双机局域网 UDP 37200 实战互联、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 interop；十金币天朝宫廷（Patch_Palace*）、自动上门收税与普通弩手/英雄弓手举旗后排在线扩编保持仅单机边界。
