@@ -308,6 +308,9 @@ internal static class HeroRecruitment
 
     internal static bool IsPurchased(Archer archer)
     {
+#if BIE || ANDROID
+        if (HeroArcherNetwork.IsOnlineClient) return HeroArcherNetwork.IsClientHero(archer);
+#endif
         try
         {
             if (_current == null || !_current.Ready || _current.Seats.Count == 0 || ReferenceEquals(archer, null)) return false;
@@ -328,6 +331,9 @@ internal static class HeroRecruitment
 
     internal static bool HasPurchasedCareer(Character character)
     {
+#if BIE || ANDROID
+        if (HeroArcherNetwork.IsOnlineClient) return HeroArcherNetwork.IsClientHeroCharacter(character);
+#endif
         try
         {
             if (_current == null || !_current.Ready || _current.World != WorldKey() || character == null) return false;
@@ -340,6 +346,9 @@ internal static class HeroRecruitment
 
     internal static int SeatSide(Archer archer)
     {
+#if BIE || ANDROID
+        if (HeroArcherNetwork.IsOnlineClient) return HeroArcherNetwork.ClientHeroSide(archer);
+#endif
         try
         {
             if (!IsPurchased(archer)) return 0;
@@ -359,6 +368,9 @@ internal static class HeroRecruitment
 
     internal static bool HasFallenSeat(int side)
     {
+#if BIE || ANDROID
+        if (HeroArcherNetwork.IsOnlineClient) return HeroArcherNetwork.ClientFallenForSide(side);
+#endif
         return (side == -1 || side == 1) && _current != null && _current.Ready
             && _contextFrame == RecruitmentFrame() && _contextKey == _current.ContextKey
             && _contextWorld == _current.World
@@ -369,6 +381,9 @@ internal static class HeroRecruitment
     // per-side queries to 0.25 seconds. No scope hashing, file access, or purchase/cache mutation.
     internal static HeroShopSeatState GetShopSeatState(int side)
     {
+#if BIE || ANDROID
+        if (HeroArcherNetwork.IsOnlineClient) return HeroArcherNetwork.ClientSeatStateForSide(side);
+#endif
         if (side != -1 && side != 1) return HeroShopSeatState.Unavailable;
         try
         {
@@ -426,6 +441,9 @@ internal static class HeroRecruitment
 
     internal static string GetStatusText(bool observeFrame = false)
     {
+#if BIE || ANDROID
+        if (HeroArcherNetwork.IsOnlineClient) return HeroArcherNetwork.ClientStatusText;
+#endif
         try
         {
             if (!RecruitmentEnabled(observeFrame)) return "英雄商店已关闭或联机不可用";
@@ -1061,7 +1079,7 @@ internal static class HeroRecruitment
 #if BIE && (IL2CPP || MONO) && !ANDROID
             if (observeFrame && FrameWorldContext.Frame >= 0)
             {
-                if (!FrameWorldContext.HasWorldAuth || FrameWorldContext.IsOnline) return false;
+                if (!FrameWorldContext.HasWorldAuth) return false;
             }
             else if (!HeroArcherNetwork.AllowsLocalHero) return false;
             int frame = FrameWorldContext.FrameCount;

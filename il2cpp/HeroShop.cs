@@ -359,7 +359,7 @@ internal static class HeroShopRetention
 
 #if !HERO_SHOP_CORE_ONLY
 /// <summary>
-/// A MOD-owned, offline-only payment point. It never enters ShopPlanner or Persistent.
+/// A MOD-owned payment point with an unregistered mirror for the online guest. It never enters ShopPlanner or Persistent.
 /// Native PayableComponent owns selection, coin animation, cancellation and spending.
 /// The owner interface supplies eligibility and the single purchase callback.
 /// </summary>
@@ -396,6 +396,33 @@ internal static class HeroShop
     private static bool _visualDiagnosticFailed;
     internal static string StatusText => _status;
 
+    private static bool IsClient
+    {
+        get
+        {
+#if BIE || ANDROID
+            return HeroArcherNetwork.IsOnlineClient;
+#else
+            return false;
+#endif
+        }
+    }
+
+    private static bool _clientShop;
+#if BIE || ANDROID
+    private sealed class ClientPurchase
+    {
+        internal DroppableCurrency[] Coins;
+        internal Player Player;
+        internal Wallet Wallet;
+        internal uint RequestId;
+        internal int StartOccupiedCount;
+        internal bool ObservedSeatGain;
+    }
+
+    private static ClientPurchase _pendingClientBuy;
+#endif
+
     internal static void Tick()
     {
         try
@@ -409,18 +436,20 @@ internal static class HeroShop
 #endif
                 return;
             }
+#if BIE || ANDROID
+            ObserveClientSeatGain();
+#endif
             var probe = Observe(out var kingdom, out var layer, useSnapshot: true);
             switch (HeroShopRetention.Decide(in probe))
             {
-                // Real losses still clean immediately: the feature flag, the single-player world
-                // authority, the world or the native registration is genuinely gone.
+                // Clean up when the feature, world or payment point is no longer available.
                 case HeroShopRetention.Outcome.ClearFeatureDisabled:
                     if (probe.HasShop) Clear("feature-disabled");
                     _status = "已关闭，已购名额保留";
                     return;
                 case HeroShopRetention.Outcome.ClearNetworkLost:
                     if (probe.HasShop) Clear("network-lost");
-                    _status = "等待可用的单机领地";
+                    _status = "等待可用的领地";
                     return;
                 case HeroShopRetention.Outcome.ClearWorldChanged:
                     Clear("world-change");
@@ -441,6 +470,14 @@ internal static class HeroShop
                     if (_menuSuspended) { _menuSuspended = false; Log("resume: retained same shop"); }
                     _lighting?.Tick(true);
                     UpdateV2Visuals();
+#if BIE || ANDROID
+                    if (IsClient)
+                    {
+                        SetPaymentBlocked(!HeroArcherNetwork.ClientCanPayShop || _pendingClientBuy != null);
+                        _status = HeroArcherNetwork.ClientStatusText;
+                        return;
+                    }
+#endif
                     SetPaymentBlocked(!CanPurchase(observeFrame: true));
                     _status = HeroRecruitment.GetStatusText(observeFrame: true);
                     return;
@@ -474,7 +511,7 @@ internal static class HeroShop
                     Create(kingdom, layer);
                     return;
                 default:
-                    _status = "等待可用的单机领地";
+                    _status = "等待可用的领地";
                     return;
             }
         }
@@ -499,52 +536,51 @@ internal static class HeroShop
 #else
         bool hasShop = _object != null || _kingdom != null;
 #endif
+        bool client = IsClient;
         bool contextRead = TryContext(out kingdom, out layer, useSnapshot);
 #if IL2CPP
         bool sameWorld = contextRead && hasShop && Il2CppFastRead.IsLive(_object) && Il2CppFastRead.IsLive(_kingdom) && Il2CppFastRead.IsLive(_layer)
 #else
         bool sameWorld = contextRead && hasShop && _object != null && _kingdom != null && _layer != null
 #endif
-            && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
+            && client == _clientShop && kingdom.Pointer == _kingdom.Pointer && layer.Pointer == _layer.Pointer;
+#if BIE || ANDROID
+        if (sameWorld && client)
+        {
+            var position = HeroArcherNetwork.ClientShopPosition;
+            if (!_object.transform.position.Equals(position)) _object.transform.position = position;
+        }
+#endif
 #if IL2CPP
         Game.State gameState = contextRead ? ShopState(useSnapshot) : default;
-        bool playing = contextRead && gameState == Game.State.Playing;
+        bool playing = contextRead && gameState is Game.State.Playing or Game.State.NetworkClientPlaying;
         bool menu = contextRead && gameState == Game.State.Menu;
         bool sceneAlive = Il2CppFastRead.IsLive(_object) && Il2CppFastRead.ActiveInHierarchy(_object) && Il2CppFastRead.IsLive(_layer) && ShopLayerActive(_layer, useSnapshot);
 #else
-        bool playing = contextRead && Managers.Inst.game.state == Game.State.Playing;
+        bool playing = contextRead && Managers.Inst.game.state is Game.State.Playing or Game.State.NetworkClientPlaying;
         bool menu = contextRead && Managers.Inst.game.state == Game.State.Menu;
         bool sceneAlive = _object != null && _object.activeInHierarchy && _layer != null && _layer.gameObject.activeInHierarchy;
 #endif
         return new HeroShopRetention.Probe
         {
             FeatureEnabled = ModConfig.Enabled.Value && ModConfig.HeroArcherEnabled.Value,
-#if IL2CPP
             Offline = ShopOffline(useSnapshot),
-#else
-            Offline = !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth,
-#endif
             HasShop = hasShop,
             SameScene = contextRead,
             Playing = playing,
             Menu = menu,
             SameWorld = sameWorld,
-            HeaderOk = contextRead && sameWorld && HeaderMatches(useSnapshot),
+            HeaderOk = contextRead && sameWorld && (client || HeaderMatches(useSnapshot)),
             SceneAlive = sceneAlive,
         };
     }
 
-    /// <summary>Same-scene world context: the current single-player kingdom and its GameLayer.
+    /// <summary>Same-scene world context: the current kingdom and its GameLayer.
     /// A native Menu pause keeps both readable, so retention must not depend on Game.State.</summary>
     private static bool TryContext(out Kingdom kingdom, out Transform layer, bool useSnapshot = false)
     {
         kingdom = null; layer = null;
-        if (!ModConfig.Enabled.Value || !ModConfig.HeroArcherEnabled.Value
-#if IL2CPP
-            || !ShopOffline(useSnapshot)) return false;
-#else
-            || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return false;
-#endif
+        if (!ModConfig.Enabled.Value || !ModConfig.HeroArcherEnabled.Value || !ShopOffline(useSnapshot)) return false;
 #if BIE && IL2CPP && !ANDROID
         if (useSnapshot && FrameWorldContext.Frame >= 0)
             return FrameWorldContext.TryGetShopContext(out kingdom, out layer);
@@ -581,16 +617,6 @@ internal static class HeroShop
         return Il2CppFastRead.ComponentActiveInHierarchy(layer);
     }
 
-    private static bool ShopOffline(bool useSnapshot)
-    {
-#if BIE && !ANDROID
-        if (useSnapshot && FrameWorldContext.Frame >= 0) return !FrameWorldContext.IsOnline && FrameWorldContext.HasWorldAuth;
-        return !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth;
-#else
-        return !Il2CppFastRead.IsOnline() && Il2CppFastRead.HasWorldAuth();
-#endif
-    }
-
     private static float ShopUnscaledTime()
     {
 #if BIE && !ANDROID
@@ -601,6 +627,21 @@ internal static class HeroShop
     }
 
 #endif
+
+    private static bool ShopOffline(bool useSnapshot)
+    {
+#if BIE || ANDROID
+        if (IsClient) return HeroArcherNetwork.ClientShopActive;
+#endif
+#if BIE && IL2CPP && !ANDROID
+        if (useSnapshot && FrameWorldContext.Frame >= 0) return FrameWorldContext.HasWorldAuth;
+        return NetworkBigBoss.HasWorldAuth;
+#elif IL2CPP
+        return Il2CppFastRead.HasWorldAuth();
+#else
+        return NetworkBigBoss.HasWorldAuth;
+#endif
+    }
 
     private static bool ShopSaving()
     {
@@ -633,8 +674,14 @@ internal static class HeroShop
             if (_clearing || _retiring || _object == null || _payable == null || _owner == null
                 || (observeFrame ? ShopSaving() : IslandSaveData.isSavingGame)
 #endif
-                || !HeroRecruitment.CanPurchaseObserved(observeFrame)) return false;
-            return HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame));
+                ) return false;
+#if BIE || ANDROID
+            if (IsClient)
+                return HeroArcherNetwork.ClientCanPayShop && _pendingClientBuy == null
+                    && HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame));
+#endif
+            return HeroRecruitment.CanPurchaseObserved(observeFrame)
+                && HeroShopRetention.CanServe(Observe(out _, out _, useSnapshot: observeFrame));
         }
         catch { return false; }
     }
@@ -647,6 +694,9 @@ internal static class HeroShop
             // mount, transformed/petrified/gliding and global payment blockers).
             if (!CanPurchase() || player == null || !player.hasLocalAuthority || player.wallet == null
                 || !player.gameObject.activeInHierarchy) return false;
+#if BIE || ANDROID
+            if (NetworkBigBoss.IsOnline && player.playerId != (IsClient ? 1 : 0)) return false;
+#endif
             if ((_kingdom.playerOne == null || _kingdom.playerOne.Pointer != player.Pointer)
                 && (_kingdom.playerTwo == null || _kingdom.playerTwo.Pointer != player.Pointer)) return false;
             if (player._payState == Player.PayState.Completed)
@@ -661,10 +711,166 @@ internal static class HeroShop
         catch { return false; }
     }
 
+#if BIE || ANDROID
+    internal static bool IsShopPayable(Payable payable)
+        => _payable != null && payable != null && _payable.Pointer == payable.Pointer;
+
+    internal static bool CanServeRemotePurchase()
+    {
+        try
+        {
+            return NetworkBigBoss.IsOnline && HeroArcherNetwork.AllowsLocalHero
+                && TryGetLiveHostShop(out var game) && HostPaymentOpen(game);
+        }
+        catch { return false; }
+    }
+
+    private static bool TryGetLiveHostShop(out Game game)
+    {
+        game = null;
+        if (_clientShop || _clearing || _retiring || _object == null || !_object.activeInHierarchy
+            || _owner == null || _payable == null) return false;
+        var probe = Observe(out _, out _);
+        if (!probe.SameWorld || !probe.HeaderOk || !probe.SceneAlive || !(probe.Playing || probe.Menu)) return false;
+        game = Managers.Inst?.game;
+        return game != null;
+    }
+
+    internal static void TryGetHostShopSnapshot(out bool active, out bool canPay, out float x, out float y, out float z)
+    {
+        active = canPay = false;
+        x = y = z = 0f;
+        if (!HeroArcherNetwork.AllowsLocalHero || !TryGetLiveHostShop(out var game)) return;
+        var position = _object.transform.position;
+        if (!float.IsFinite(position.x) || !float.IsFinite(position.y) || !float.IsFinite(position.z)) return;
+        (x, y, z) = (position.x, position.y, position.z);
+        active = true;
+        canPay = HostPaymentOpen(game);
+    }
+
+    private static bool HostPaymentOpen(Game game)
+        => !ShopSaving() && (game.state == Game.State.Playing
+            || (game.state == Game.State.Menu && NetworkBigBoss.IsOnline && game.playingOrInMenuWithClient))
+            && HeroRecruitment.CanPurchase;
+
+    internal static void BeginClientPurchase(Payable payable)
+    {
+        Player player = null;
+        try
+        {
+            if (!IsShopPayable(payable)) return;
+            player = payable.interactingPlayer;
+            if (TryHoldClientCoins(player)) return;
+        }
+        catch (Exception e) { Log("client purchase could not start: " + e.GetType().Name); }
+
+        try
+        {
+            if (player == null || !player.hasLocalAuthority || !(player._floatingCurrency?.Count > 0)) return;
+            player.CancelTransaction();
+            player.DropFloatingCurrency();
+        }
+        catch (Exception e) { Log("client floating refund failed: " + e.GetType().Name); }
+    }
+
+    private static bool TryHoldClientCoins(Player player)
+    {
+        if (!IsClient || !_clientShop || player == null || player.playerId != 1 || !player.hasLocalAuthority
+            || !CanPlayerPurchase(player) || player._floatingCurrency?.Count != Price) return false;
+
+        var floating = player._floatingCurrency;
+        var coins = new DroppableCurrency[Price];
+        for (int i = 0; i < coins.Length; i++)
+        {
+#if MONO
+            var coin = floating[i] as DroppableCurrency;
+#else
+            var coin = floating[i]?.TryCast<DroppableCurrency>();
+#endif
+            if (coin == null || coin.CurrencyType != CurrencyType.Coins) return false;
+            coins[i] = coin;
+        }
+
+        if (!HeroArcherNetwork.TryBeginClientBuy(Price, out uint reqId)) return false;
+        long payer = player.Pointer.ToInt64(), source = _payable.Pointer.ToInt64(), origin = _owner.Pointer.ToInt64();
+        if (Payment.Consume(payer, source, origin, true, Price)) Payment.Finish(payer, source, origin);
+        _pendingClientBuy = new ClientPurchase
+        {
+            Player = player, Wallet = player.wallet, Coins = coins, RequestId = reqId,
+            StartOccupiedCount = CountOccupiedSeats()
+        };
+        // The native completion path consumes and clears the floating list after this callback.
+        floating.Clear();
+        _payable.forceBlockPayment = true;
+        return true;
+    }
+
+    private static int CountOccupiedSeats()
+        => (HeroArcherNetwork.ClientLeftSeatState == HeroShopSeatState.Occupied ? 1 : 0)
+            + (HeroArcherNetwork.ClientRightSeatState == HeroShopSeatState.Occupied ? 1 : 0);
+
+    private static void ObserveClientSeatGain()
+    {
+        var pending = _pendingClientBuy;
+        if (pending != null && _layer != null && Managers.Inst?.world?.gameLayer == _layer
+            && CountOccupiedSeats() > pending.StartOccupiedCount)
+            pending.ObservedSeatGain = true;
+    }
+
+    internal static void ApplyClientBuyOutcome(HeroArcherSync.BuyStatus status, uint reqId)
+    {
+        var pending = _pendingClientBuy;
+        if (pending == null || pending.RequestId != reqId) return;
+        ObserveClientSeatGain();
+        bool consume = status == HeroArcherSync.BuyStatus.Approved
+            || ((status is HeroArcherSync.BuyStatus.TimedOut or HeroArcherSync.BuyStatus.Cancelled) && pending.ObservedSeatGain);
+        SettleClientPurchase(consume);
+    }
+
+    internal static void CancelClientPurchase()
+    {
+        if (_pendingClientBuy == null) return;
+        HeroArcherNetwork.CancelClientBuy();
+    }
+
+    private static void SettleClientPurchase(bool consume)
+    {
+        var pending = _pendingClientBuy;
+        _pendingClientBuy = null;
+        try
+        {
+            if (consume)
+            {
+                foreach (var coin in pending.Coins)
+                    if (coin != null) coin.PayableTransactionComplete();
+                return;
+            }
+
+            bool sameLayer = _layer != null && Managers.Inst?.world?.gameLayer == _layer;
+            int missing = 0;
+            foreach (var coin in pending.Coins)
+            {
+                if (coin != null && sameLayer) coin.DropFromIndicator();
+                else missing++;
+            }
+            if (missing > 0)
+            {
+                var wallet = pending.Wallet != null ? pending.Wallet : pending.Player?.wallet;
+                if (wallet != null) wallet.AddCurrency(CurrencyType.Coins, missing);
+            }
+        }
+        finally
+        {
+            if (_payable != null) SetPaymentBlocked(!CanPurchase());
+        }
+    }
+#endif
+
     private static void Create(Kingdom kingdom, Transform layer)
     {
         _createStage = "register-owner";
-        if (NetworkPostbox.Instance == null) return;
+        bool client = IsClient;
+        if (!client && NetworkPostbox.Instance == null) return;
         if (!_registered)
         {
             if (!ClassInjector.IsTypeRegisteredInIl2Cpp(typeof(HeroShopOwner)))
@@ -676,29 +882,38 @@ internal static class HeroShop
         if (!LoadArt()) { _status = "英雄商店素材尚未就绪"; return; }
         var payables = Managers.Inst.payables;
         float halfWidth = Math.Max(1f, _sprite.bounds.size.x * 0.5f);
-        _createStage = "find-position";
-#if IL2CPP || MONO
-        float findLeft = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Left);
-        float findRight = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Right);
-#else
-        float findLeft = kingdom.GetBorderSideIntact(Side.Left), findRight = kingdom.GetBorderSideIntact(Side.Right);
+        Vector3 shopPosition = default;
+        float rootY = 0f;
+#if BIE || ANDROID
+        if (client) shopPosition = HeroArcherNetwork.ClientShopPosition;
+        else
 #endif
-        if (!HeroShopPlacementNative.Find(payables, findLeft, findRight,
-            halfWidth, out float position))
-        { _status = "完整城墙内暂时没有合适的商店空位"; return; }
-
-        _createStage = "ground-reference";
-        if (!TryNativeGroundAnchor(layer, out float rootY, out float groundY))
         {
-            _status = "等待原生商店地面参照";
-            return; // no same-world native shop yet: never fall back to a guessed height
+            _createStage = "find-position";
+#if IL2CPP || MONO
+            float findLeft = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Left);
+            float findRight = HeroShopPlacementNative.PlacementBorderSide(kingdom, Side.Right);
+#else
+            float findLeft = kingdom.GetBorderSideIntact(Side.Left), findRight = kingdom.GetBorderSideIntact(Side.Right);
+#endif
+            if (!HeroShopPlacementNative.Find(payables, findLeft, findRight, halfWidth, out float position))
+            { _status = "完整城墙内暂时没有合适的商店空位"; return; }
+
+            _createStage = "ground-reference";
+            if (!TryNativeGroundAnchor(layer, out rootY, out float groundY))
+            {
+                _status = "等待原生商店地面参照";
+                return;
+            }
+            shopPosition = new Vector3(position, groundY, layer.position.z);
         }
+        _clientShop = client;
         _kingdom = kingdom; _layer = layer;
         _createStage = "create-renderer";
         _object = new GameObject("KEM_HeroShop");
         _object.SetActive(false);
         _object.transform.SetParent(layer, false);
-        _object.transform.position = new Vector3(position, groundY, layer.position.z);
+        _object.transform.position = shopPosition;
         var renderer = _object.AddComponent<SpriteRenderer>();
         _renderer = renderer;
         renderer.sprite = _sprite;
@@ -713,14 +928,13 @@ internal static class HeroShop
             renderer.sortingLayerID = native.sortingLayerID;
             renderer.sortingOrder = native.sortingOrder;
             if (native.sharedMaterial != null) renderer.sharedMaterial = native.sharedMaterial;
-            _object.transform.position = new Vector3(_object.transform.position.x,
-                _object.transform.position.y, native.transform.position.z);
+            if (!client) _object.transform.position = new Vector3(shopPosition.x, shopPosition.y, native.transform.position.z);
             break;
         }
         _v2 = ShopV2Visuals.Bind(_object, _renderer, ShopV2Kind.Hero);
         if (_v2 == null) throw new InvalidOperationException("V2 shop layers unavailable");
         _createStage = "create-owner";
-        _object.AddComponent<CRPCStamp>();
+        if (!client) _object.AddComponent<CRPCStamp>();
         _owner = _object.AddComponent<HeroShopOwner>();
         _owner.Initialize();
         _createStage = "create-payable";
@@ -758,10 +972,13 @@ internal static class HeroShop
         if (ownerInterface.IsLocked(null, out lockReason) || lockReason != LockIndicator.LockReason.NotLocked)
             throw new InvalidOperationException("owner interface lock-reason roundtrip failed");
         Log("owner preflight passed: callback=true canPay(null)=false locked=false reason=" + lockReason);
-        _createStage = "register-header";
-        _postbox = NetworkPostbox.Instance;
-        _header = _postbox.RegisterObject(_object, CRPCType.SemiStatic);
-        if (!HeaderMatches()) throw new InvalidOperationException("native payment header registration failed");
+        if (!client)
+        {
+            _createStage = "register-header";
+            _postbox = NetworkPostbox.Instance;
+            _header = _postbox.RegisterObject(_object, CRPCType.SemiStatic);
+            if (!HeaderMatches()) throw new InvalidOperationException("native payment header registration failed");
+        }
         _createStage = "activate";
         _lighting = new CustomShopLighting("HeroShop");
         if (!_lighting.Attach(_object.transform, BiomeHolder.Inst?.BiomeIndex ?? -1)) Log("lighting: " + _lighting.Status);
@@ -770,10 +987,16 @@ internal static class HeroShop
         _payable.forceBlockPayment = !CanPurchase();
         _status = "英雄商店：8 金币";
         _createStage = "ready";
-        Log("ground source=native-root rootY=" + rootY.ToString("F4")
-            + " bodyOffset=" + HeroShopGrounding.BodyGroundOffset.ToString("F4")
-            + " groundY=" + groundY.ToString("F4") + " finalY=" + groundY.ToString("F4"));
-        Log("ready x=" + position.ToString("F2") + " native-payment=registered price=8");
+        if (!client)
+        {
+            Log("ground source=native-root rootY=" + rootY.ToString("F4")
+                + " bodyOffset=" + HeroShopGrounding.BodyGroundOffset.ToString("F4")
+                + " groundY=" + shopPosition.y.ToString("F4") + " finalY=" + shopPosition.y.ToString("F4"));
+#if BIE || ANDROID
+            HeroArcherNetwork.NotifyHostDirty();
+#endif
+        }
+        Log("ready x=" + shopPosition.x.ToString("F2") + " price=8");
     }
 
     private static bool TryNativeGroundAnchor(Transform layer, out float rootY, out float groundY)
@@ -846,6 +1069,9 @@ internal static class HeroShop
     {
         if (player == null || !CanPurchase() || _payable == null
             || player.selectedPayable == null || player.selectedPayable.Pointer != _payable.Pointer) return;
+#if BIE || ANDROID
+        if (NetworkBigBoss.IsOnline && (!player.hasLocalAuthority || player.playerId != (IsClient ? 1 : 0))) return;
+#endif
         Payment.Arm(player.Pointer.ToInt64(), _payable.Pointer.ToInt64(), _owner.Pointer.ToInt64());
     }
 
@@ -854,6 +1080,9 @@ internal static class HeroShop
     internal static void OnPay(HeroShopOwner owner, Player player)
     {
         if (owner == null || player == null) return;
+#if BIE || ANDROID
+        if (NetworkBigBoss.IsOnline && (!HeroArcherNetwork.AllowsLocalHero || player.playerId != 0)) return;
+#endif
         long payable = owner.PayablePointer();
         if (payable == 0 || player._completingPayable == null
             || player._completingPayable.Pointer.ToInt64() != payable) return;
@@ -892,7 +1121,13 @@ internal static class HeroShop
                 }
                 else Log("purchase rejected after native cancellation: " + reason);
             }
-            else Log("purchase completed");
+            else
+            {
+#if BIE || ANDROID
+                if (NetworkBigBoss.IsOnline) HeroArcherNetwork.NotifyHostDirty();
+#endif
+                Log("purchase completed");
+            }
             _status = success ? "英雄已应召" : "未招募，已退还 8 金币";
         }
         finally { Payment.Finish(payer, payable, origin); }
@@ -910,6 +1145,9 @@ internal static class HeroShop
         bool cleaned = false;
         try
         {
+#if BIE || ANDROID
+            CancelClientPurchase();
+#endif
             if (_payable != null)
             {
                 _payable.forceBlockPayment = true;
@@ -920,7 +1158,7 @@ internal static class HeroShop
                 if (_started != null) _payable.remove_OnTransactionStartedCallback(_started);
 #endif
             }
-            // Keep exact settled/cancelled tickets so delayed instance callbacks cannot settle twice.
+            // Keep the host's exact settled/cancelled tickets so delayed instance callbacks cannot settle twice.
             // Match the original registry, never delete a reused NetID from a new island.
             if (_postbox != null && _header != null && _object != null
                 && _postbox.MasterSemiCRPCHLookup.TryGetValue(_object, out var found)
@@ -940,6 +1178,7 @@ internal static class HeroShop
             _clearing = false;
             if (cleaned)
             {
+                if (_clientShop) Payment.Clear();
                 HeroShopBannerVisuals.Clear();
                 _nextV2StateAt = 0; _leftV2State = _rightV2State = 0;
                 _object = null; _payable = null; _owner = null; _kingdom = null; _layer = null;
@@ -948,7 +1187,14 @@ internal static class HeroShop
                 _renderer = null; _retiring = false;
                 _cleanupRetryAt = 0f; _cleanupFailureLogged = false; _menuSuspended = false;
                 // One bounded line per real cleanup, never per frame with nothing to clean.
-                if (hadState && !wasRetrying) Log("clear reason=" + reason);
+                if (hadState && !wasRetrying)
+                {
+                    Log("clear reason=" + reason);
+#if BIE || ANDROID
+                    if (!_clientShop) HeroArcherNetwork.NotifyHostDirty();
+#endif
+                }
+                _clientShop = false;
                 _visualSelection = -1; _visualSnapshots = 0; _visualDiagnosticFailed = false;
             }
         }
