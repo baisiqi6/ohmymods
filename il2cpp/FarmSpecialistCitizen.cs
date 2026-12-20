@@ -315,6 +315,45 @@ internal static class FarmSpecialistCitizen
         }
     }
 
+    internal static void SyncClientHiddenFarmers(FarmSpecialistKind kind, ReadOnlySpan<short> netIds, Transform layer)
+    {
+        if (!ClientCitizens.TryGetValue(kind, out var citizens)) ClientCitizens.Add(kind, citizens = new());
+        for (int i = citizens.Count - 1; i >= 0; i--)
+        {
+            var entry = citizens[i];
+            if (netIds.IndexOf(entry.NetId) >= 0) continue;
+            RestoreClientFarmer(entry);
+            citizens.RemoveAt(i);
+        }
+
+        foreach (short netId in netIds)
+        {
+            if (netId <= 0) continue;
+            ClientCitizen entry = null;
+            foreach (var tracked in citizens)
+                if (tracked.NetId == netId) { entry = tracked; break; }
+
+            var farmer = TryFindDynamicObject(netId, layer, out var go) ? go.GetComponent<Farmer>() : null;
+            if (entry == null)
+            {
+                if (farmer == null) continue;
+                entry = new ClientCitizen { NetId = netId };
+                citizens.Add(entry);
+            }
+            if (entry.Native != farmer || (farmer == null && entry.NativeRenderer != null))
+            {
+                RestoreClientFarmer(entry);
+                if (farmer != null)
+                {
+                    entry.Native = farmer;
+                    entry.NativeRenderer = FarmerRenderer(farmer);
+                    entry.NativeRendererEnabled = entry.NativeRenderer != null && entry.NativeRenderer.enabled;
+                }
+            }
+            if (entry.NativeRenderer != null) entry.NativeRenderer.enabled = false;
+        }
+    }
+
     private static void RestoreClientFarmer(ClientCitizen entry)
     {
         if (entry.NativeRenderer != null) entry.NativeRenderer.enabled = entry.NativeRendererEnabled;

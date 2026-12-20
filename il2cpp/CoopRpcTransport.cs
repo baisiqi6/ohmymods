@@ -24,6 +24,7 @@ internal static class CoopRpcTransport
     internal const byte ChannelWallEngineer = 9;
     internal const byte ChannelCoinCourier = 10;
     internal const byte ChannelZhuge = 11;
+    internal const byte ChannelFarmPasture = 12;
 
     internal const int HeaderBytes = 9;
     internal const int MaxPayloadBytes = 192;
