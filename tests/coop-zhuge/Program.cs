@@ -1,0 +1,377 @@
+using System.Buffers.Binary;
+using KingdomEnhancedMod;
+using static KingdomEnhancedMod.ZhugeSync;
+
+WireLayouts();
+foreach (var kind in new[] { BuyKind.CottageVisit, BuyKind.Prayer })
+{
+    ConcurrentBuy(kind);
+    LostApproval(kind);
+}
+BindingAndClock();
+HostRebindAndFx();
+HostRebindWithLostApproval();
+StatusChanges();
+Console.WriteLine("PASS coop-zhuge (wire layouts, dual-currency arbitration, retries, binding, pose and FX)");
+
+static void Check(bool condition, string message)
+{
+    if (!condition) throw new InvalidOperationException(message);
+}
+
+static Snapshot State(BuyKind kind = BuyKind.CottageVisit)
+{
+    Flags flags = Flags.Active | Flags.CottageActive;
+    byte visits = 2;
+    if (kind == BuyKind.Prayer)
+    {
+        flags |= Flags.Unlocked | Flags.PavilionActive | Flags.PrayerCanPay | Flags.WorkshopUnlocked;
+        visits = 3;
+    }
+    else flags |= Flags.CottageCanPay;
+    return new(flags, 2, visits, 6, 9, 1, 2, 3, 4, 5, 6, ZhugeEastWindPolicy.TotalDuration,
+        new(PoseFlags.Present | PoseFlags.FacingRight, 31, 7, 8, 9));
+}
+
+static Snapshot Sold(Snapshot state, BuyKind kind) => kind == BuyKind.CottageVisit
+    ? state with { State = (state.State & ~Flags.CottageCanPay) | Flags.Unlocked, Visits = 3 }
+    : state with
+    {
+        State = (state.State & ~Flags.PrayerCanPay) | Flags.PrayerEngaged | Flags.PrayerCoolingDown | Flags.DipperVisible,
+        EastWindElapsed = 0f,
+    };
+
+static byte Price(BuyKind kind) => kind == BuyKind.CottageVisit ? (byte)1 : (byte)10;
+
+static void WireLayouts()
+{
+    var expected = State(BuyKind.Prayer);
+    var snapshot = new byte[SnapshotBytes];
+    expected.Write(snapshot, 0x04030201, 0x08070605);
+    Check(snapshot.Length == 57 && snapshot.Take(9).SequenceEqual(new byte[] { 1, 1, 2, 3, 4, 5, 6, 7, 8 })
+        && snapshot[43] == (byte)expected.Pose.Flags && Snapshot.TryRead(snapshot, out var state) && state == expected,
+        "snapshot layout/round-trip");
+    var pose = new byte[PoseBytes];
+    Header(pose);
+    expected.Pose.Write(pose.AsSpan(9));
+    Check(KongmingPose.TryRead(pose, out var actor) && actor == expected.Pose, "pose round-trip");
+    var fx = new byte[FxBytes];
+    Header(fx);
+    var expectedFx = new FxEvent(1, -1f, 1f, 2f);
+    expectedFx.Write(fx);
+    Check(FxEvent.TryRead(fx, out var sweep) && sweep == expectedFx, "FX round-trip");
+    var buy = new byte[11];
+    foreach (var kind in new[] { BuyKind.CottageVisit, BuyKind.Prayer })
+    {
+        WriteBuyRequest(buy, 1, 1, kind, Price(kind));
+        Check(TryReadBuyRequest(buy, out var decoded, out byte price) && decoded == kind && price == Price(kind),
+            "buy request round-trip");
+        InvalidByte(buy, 10, kind == BuyKind.CottageVisit ? (byte)10 : (byte)1, ValidBuy);
+    }
+    var result = new byte[10];
+    foreach (bool approved in new[] { false, true })
+    {
+        WriteBuyResult(result, 1, 1, approved);
+        Check(TryReadBuyResult(result, out bool read) && approved == read, "buy result round-trip");
+    }
+
+    Packet[] packets = [
+        new(snapshot, p => Snapshot.TryRead(p, out _)),
+        new(pose, p => KongmingPose.TryRead(p, out _)),
+        new(fx, p => FxEvent.TryRead(p, out _)),
+        new(buy, ValidBuy),
+        new(result, p => TryReadBuyResult(p, out _)),
+    ];
+    foreach (var packet in packets)
+    {
+        for (int size = 0; size < packet.Bytes.Length; size++)
+            Check(!packet.Valid(packet.Bytes[..size]), "accepted truncated packet");
+        Check(!packet.Valid([.. packet.Bytes, 0]), "accepted trailing byte");
+        InvalidByte(packet.Bytes, 0, 2, packet.Valid);
+        foreach (int offset in new[] { 1, 5 })
+        {
+            var invalid = packet.Bytes.ToArray();
+            Array.Clear(invalid, offset, 4);
+            Check(!packet.Valid(invalid), "accepted zero nonce or id");
+        }
+    }
+
+    foreach (var (offset, value) in new (int, byte)[] { (10, 8), (11, 65), (12, 4), (13, 8), (14, 7),
+        (14, 12), (43, 8), (44, 32) })
+        InvalidByte(snapshot, offset, value, packets[0].Valid);
+    InvalidByte(pose, 9, 8, packets[1].Valid);
+    InvalidByte(pose, 10, 32, packets[1].Valid);
+    InvalidByte(fx, 9, 2, packets[2].Valid);
+    InvalidByte(buy, 9, 0, ValidBuy);
+    InvalidByte(buy, 9, 3, ValidBuy);
+    InvalidByte(buy, 10, 255, ValidBuy);
+    InvalidByte(result, 9, 2, packets[4].Valid);
+    foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+    {
+        foreach (int offset in new[] { 15, 19, 23, 27, 31, 35, 39, 45, 49, 53 })
+            InvalidFloat(snapshot, offset, invalid, packets[0].Valid);
+        foreach (int offset in new[] { 11, 15, 19 }) InvalidFloat(pose, offset, invalid, packets[1].Valid);
+        foreach (int offset in new[] { 10, 14, 18 }) InvalidFloat(fx, offset, invalid, packets[2].Valid);
+    }
+    InvalidFloat(snapshot, 39, -0.1f, packets[0].Valid);
+    InvalidFloat(snapshot, 39, ZhugeEastWindPolicy.TotalDuration + 0.1f, packets[0].Valid);
+}
+
+static bool ValidBuy(byte[] packet) => TryReadBuyRequest(packet, out _, out _);
+
+static void Header(byte[] packet)
+{
+    packet[0] = ProtocolVersion;
+    packet[1] = packet[5] = 1;
+}
+
+static void InvalidByte(byte[] original, int offset, byte value, Func<byte[], bool> valid)
+{
+    var packet = original.ToArray();
+    packet[offset] = value;
+    Check(!valid(packet), $"accepted invalid byte {value} at {offset}");
+}
+
+static void InvalidFloat(byte[] original, int offset, float value, Func<byte[], bool> valid)
+{
+    var packet = original.ToArray();
+    BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(offset), BitConverter.SingleToInt32Bits(value));
+    Check(!valid(packet), $"accepted invalid float {value} at {offset}");
+}
+
+static void ConcurrentBuy(BuyKind kind)
+{
+    var pair = new Pair(State(kind));
+    pair.Connect();
+    Check(!pair.Guest.TryBeginBuy(kind, 2, out _) && !pair.Guest.TryBeginBuy((BuyKind)3, Price(kind), out _),
+        "guest accepted wrong price or kind");
+    Check(pair.Guest.TryBeginBuy(kind, Price(kind), out uint id), "could not begin simultaneous purchase");
+    var buy = pair.ClientStep(0.1f).Single(p => p.Kind == KindBuyRequest);
+    pair.Status = Sold(pair.Status, kind);
+    pair.DeliverToGuest(pair.HostStep(0.1f).Single());
+    Check(!pair.Guest.TryConsumeBuyOutcome(out _, out _), "host's purchase snapshot settled the guest's escrow");
+
+    var wrongResult = new byte[10];
+    WriteBuyResult(wrongResult, 1, id + 1, true);
+    pair.Guest.Receive(PlayerOne, pair.GuestGen, KindBuyResult, wrongResult);
+    Check(!pair.Guest.TryConsumeBuyOutcome(out _, out _), "wrong request id approved");
+
+    int captures = pair.Captures;
+    pair.DeliverToHost(buy);
+    var reply = pair.HostStep(0.2f);
+    Check(pair.Captures == captures + 2 && pair.Executions == 0, "sold shop was executed or was not recaptured");
+    Check(reply.Select(p => p.Kind).SequenceEqual(new[] { KindBuyResult, KindSnapshot }), "rejection sent after snapshot");
+    pair.DeliverToGuest(reply[1]);
+    Check(!pair.Guest.TryConsumeBuyOutcome(out _, out _), "second sold snapshot settled the guest's escrow");
+    pair.DeliverToGuest(reply[0]);
+    Check(pair.Guest.TryConsumeBuyOutcome(out var rejected, out uint req) && rejected == BuyStatus.Rejected && req == id,
+        "explicit rejection did not release matching escrow");
+    pair.DeliverToHost(buy);
+    Check(TryReadBuyResult(pair.HostStep(0.3f).Single(p => p.Kind == KindBuyResult).Bytes, out bool replayed)
+        && !replayed, "rejection was not replayed");
+}
+
+static void LostApproval(BuyKind kind)
+{
+    var pair = new Pair(State(kind));
+    pair.Connect();
+    Check(pair.Guest.TryBeginBuy(kind, Price(kind), out uint id), "could not begin paid purchase");
+    var original = pair.ClientStep(1).Single(p => p.Kind == KindBuyRequest);
+    var wrong = original.Bytes.ToArray();
+    wrong[10] = 9;
+    pair.Host.Receive(PlayerOne, pair.HostGen, KindBuyRequest, wrong);
+    wrong[9] = 3;
+    wrong[10] = Price(kind);
+    pair.Host.Receive(PlayerOne, pair.HostGen, KindBuyRequest, wrong);
+    pair.Host.Receive(0, pair.HostGen, original.Kind, original.Bytes);
+    pair.Host.Receive(PlayerOne, pair.HostGen + 1, original.Kind, original.Bytes);
+    Check(pair.HostStep(1).Count == 0 && pair.Executions == 0, "host accepted malformed or unauthorized buy");
+    pair.DeliverToHost(original);
+    pair.DeliverToHost(original);
+    int captures = pair.Captures;
+    var first = pair.HostStep(1.1f);
+    Check(pair.Executions == 1 && pair.LastBuy == (kind, Price(kind)) && pair.Captures == captures + 2
+        && first.Select(p => p.Kind).SequenceEqual(new[] { KindBuyResult, KindSnapshot }), "approval order or arbitration");
+    pair.DeliverToGuest(first[1]);
+    Check(pair.Guest.ClientSnapshot == pair.Status && !pair.Guest.TryConsumeBuyOutcome(out _, out _),
+        "post-buy snapshot missing or inferred approval");
+    Check(pair.ClientStep(2.9f).All(p => p.Kind != KindBuyRequest), "retried before two seconds");
+    var retry = pair.ClientStep(3).Single(p => p.Kind == KindBuyRequest);
+    Check(retry.Bytes.SequenceEqual(original.Bytes), "retry changed its wire identity");
+    pair.DeliverToHost(retry);
+    var replay = pair.HostStep(3).First();
+    Check(replay.Kind == KindBuyResult && replay.Bytes.SequenceEqual(first[0].Bytes) && pair.Executions == 1,
+        "lost approval was not replayed exactly once");
+    pair.DeliverToGuest(replay);
+    pair.DeliverToGuest(replay);
+    Check(pair.Guest.TryConsumeBuyOutcome(out var approved, out uint req) && approved == BuyStatus.Approved
+        && req == id && !pair.Guest.TryConsumeBuyOutcome(out _, out _), "approval settled zero or multiple times");
+}
+
+static void BindingAndClock()
+{
+    var pair = new Pair(State());
+    pair.Connect(100);
+    Check(pair.Guest.TryBeginBuy(BuyKind.CottageVisit, 1, out var first), "clock test buy refused");
+    pair.ClientStep(100);
+    pair.ClientStep(101);
+    Check(pair.ClientStep(11).Count == 0 && pair.ClientStep(11.9f).Count == 0, "clock rewind shortened retry");
+    Check(pair.ClientStep(12).Any(p => p.Kind == KindBuyRequest), "clock rewind extended retry");
+    pair.ClientStep(17.9f);
+    Check(!pair.Guest.TryConsumeBuyOutcome(out _, out _), "clock rewind shortened timeout");
+    pair.ClientStep(18);
+    Check(pair.Guest.TryConsumeBuyOutcome(out var timeout, out uint id) && timeout == BuyStatus.TimedOut && id == first,
+        "clock rewind extended timeout");
+
+    Check(pair.Guest.TryBeginBuy(BuyKind.CottageVisit, 1, out var second), "could not buy after timeout");
+    pair.Guest.OnBindingInvalidated(0, pair.GuestGen);
+    pair.Guest.OnBindingInvalidated(PlayerOne, pair.GuestGen + 1);
+    Check(!pair.Guest.TryConsumeBuyOutcome(out _, out _), "foreign invalidation cancelled buy");
+    pair.Guest.OnBindingInvalidated(PlayerOne, pair.GuestGen);
+    pair.Guest.Reset();
+    Check(pair.Guest.ClientSnapshot == null && pair.Guest.TryConsumeBuyOutcome(out var cancelled, out id)
+        && cancelled == BuyStatus.Cancelled && id == second, "binding invalidation lost matching cancellation");
+    pair.Guest.Reset();
+    Check(!pair.Guest.TryConsumeBuyOutcome(out _, out _), "reset cancelled twice");
+
+    var newer = pair.ClientStep(19).Single();
+    var older = newer.Bytes.ToArray();
+    older[1] = 1;
+    pair.DeliverToHost(newer);
+    pair.DeliverToHost(new Frame(KindRequest, older));
+    var snapshot = pair.HostStep(19).Single();
+    Check(snapshot.Bytes[1] == newer.Bytes[1], "A-B-A changed the host session nonce");
+    pair.Host.OnBindingInvalidated(PlayerOne, pair.HostGen++);
+    pair.HostStep(19.1f);
+    pair.DeliverToHost(new Frame(KindRequest, older));
+    Check(pair.HostStep(19.2f).Count == 0, "retired client nonce revived on a host rebind");
+}
+
+static void HostRebindAndFx()
+{
+    var pair = new Pair(State());
+    pair.Connect();
+    var pose = pair.Status.Pose;
+    bool Loopback(byte kind, ReadOnlySpan<byte> bytes)
+    {
+        pair.Guest.Receive(PlayerOne, pair.GuestGen, kind, bytes);
+        return true;
+    }
+
+    var originalRevision = pair.Guest.ClientRevision;
+    pair.Host.SendPose(pose with { X = 31 }, Loopback);
+    pair.Host.SendFx(new(1, 1, 0, 0), Loopback);
+    Check(pair.Guest.ClientPose.X == 31 && pair.Guest.TryDequeueFx(out var oldFx) && oldFx.X == 1, "initial streams");
+
+    pair.Host.OnBindingInvalidated(PlayerOne, pair.HostGen++);
+    pair.HostStep(4);
+    pair.Status = pair.Status with { Visits = 1 };
+    var keepalive = pair.ClientStep(5).Single(p => p.Kind == KindRequest);
+    pair.DeliverToHost(keepalive);
+    pair.DeliverToGuest(pair.HostStep(5).Single());
+    Check(pair.Guest.ClientRevision > originalRevision && pair.Guest.ClientSnapshot == pair.Status,
+        "same-nonce keepalive failed to restore the baseline");
+    pair.Host.SendPose(pose with { X = 32 }, Loopback);
+    pair.Host.SendFx(new(0, 2, 0, 0), Loopback);
+    Check(pair.Guest.ClientPose.X == 32 && pair.Guest.TryDequeueFx(out var resumed) && resumed.X == 2,
+        "post-rebind pose or FX sequence was rejected");
+
+    for (int i = 0; i < FxEventCapacity + 3; i++)
+        pair.Host.SendFx(new((byte)(i % 2), i, 0, 0), (kind, bytes) =>
+        {
+            Loopback(kind, bytes);
+            return Loopback(kind, bytes);
+        });
+    for (int i = 3; i < FxEventCapacity + 3; i++)
+        Check(pair.Guest.TryDequeueFx(out var fx) && fx.X == i && fx.Direction == i % 2, "FX queue order, capacity or dedup");
+    Check(!pair.Guest.TryDequeueFx(out _), "FX queue exceeded 32");
+}
+
+static void HostRebindWithLostApproval()
+{
+    var pair = new Pair(State());
+    pair.Connect();
+    Check(pair.Guest.TryBeginBuy(BuyKind.CottageVisit, 1, out uint id), "rebind purchase refused");
+    foreach (var packet in pair.ClientStep(0)) pair.DeliverToHost(packet);
+    var approved = pair.HostStep(0).First();
+    Check(approved.Kind == KindBuyResult && pair.Executions == 1, "host did not commit before rebind");
+    pair.Host.OnBindingInvalidated(PlayerOne, pair.HostGen++);
+    pair.HostStep(1);
+    var retry = pair.ClientStep(2);
+    pair.DeliverToHost(retry.Single(packet => packet.Kind == KindBuyRequest));
+    Check(pair.HostStep(2).Count == 0, "host accepted a buy before the nonce handshake");
+    pair.DeliverToHost(retry.Single(packet => packet.Kind == KindRequest));
+    foreach (var packet in pair.HostStep(2)) pair.DeliverToGuest(packet);
+    foreach (var packet in pair.ClientStep(4)) pair.DeliverToHost(packet);
+    var replay = pair.HostStep(4).First();
+    Check(replay.Kind == KindBuyResult && replay.Bytes.SequenceEqual(approved.Bytes) && pair.Executions == 1,
+        "host rebind did not retain the committed purchase receipt");
+    pair.DeliverToGuest(replay);
+    Check(pair.Guest.TryConsumeBuyOutcome(out var status, out uint req) && status == BuyStatus.Approved && req == id,
+        "rebound host did not settle the original guest escrow");
+}
+
+static void StatusChanges()
+{
+    var start = Sold(State(BuyKind.Prayer), BuyKind.Prayer) with { EastWindElapsed = 12 };
+    var pair = new Pair(start);
+    pair.Connect();
+    pair.Status = start with { EastWindElapsed = 13, Pose = start.Pose with { X = 8, Frame = 17 } };
+    Check(pair.Status.SameStatus(start) && pair.HostStep(0.1f).Count == 0, "motion or elapsed advancement emitted snapshot");
+    pair.Status = pair.Status with { EastWindElapsed = 0 };
+    Check(pair.HostStep(0.2f).Single().Kind == KindSnapshot, "wind rewind was not published immediately");
+    pair.Status = pair.Status with { State = pair.Status.State ^ Flags.DipperVisible };
+    Check(pair.HostStep(0.3f).Single().Kind == KindSnapshot, "dipper toggle was not published immediately");
+    pair.Status = pair.Status with { State = pair.Status.State ^ Flags.PrayerEngaged };
+    Check(pair.HostStep(0.4f).Single().Kind == KindSnapshot, "prayer toggle was not published immediately");
+    pair.Status = pair.Status with { Pose = default };
+    Check(pair.HostStep(0.5f).Single().Kind == KindSnapshot, "pose presence change did not emit snapshot");
+}
+
+readonly record struct Packet(byte[] Bytes, Func<byte[], bool> Valid);
+readonly record struct Frame(byte Kind, byte[] Bytes);
+
+sealed class Pair(Snapshot initial)
+{
+    internal readonly Engine Host = new(), Guest = new();
+    internal int HostGen = 7, GuestGen = 12, Captures, Executions;
+    internal (BuyKind Kind, byte Price) LastBuy;
+    internal Snapshot Status = initial;
+
+    internal List<Frame> HostStep(float now)
+    {
+        var frames = new List<Frame>();
+        Host.HostTick(now, HostGen, _ => { Captures++; return Status; }, (kind, price) =>
+        {
+            Executions++;
+            LastBuy = (kind, price);
+            Status = kind == BuyKind.CottageVisit
+                ? Status with { Visits = 3, State = (Status.State & ~Flags.CottageCanPay) | Flags.Unlocked }
+                : Status with
+                {
+                    State = (Status.State & ~Flags.PrayerCanPay) | Flags.PrayerEngaged | Flags.PrayerCoolingDown | Flags.DipperVisible,
+                    EastWindElapsed = 0f,
+                };
+            return true;
+        }, (kind, bytes) => { frames.Add(new(kind, bytes.ToArray())); return true; });
+        return frames;
+    }
+
+    internal List<Frame> ClientStep(float now)
+    {
+        var frames = new List<Frame>();
+        Guest.ClientTick(now, GuestGen, (kind, bytes) => { frames.Add(new(kind, bytes.ToArray())); return true; });
+        return frames;
+    }
+
+    internal void Connect(float now = 0)
+    {
+        HostStep(now);
+        foreach (var frame in ClientStep(now)) DeliverToHost(frame);
+        foreach (var frame in HostStep(now)) DeliverToGuest(frame);
+        foreach (var frame in ClientStep(now)) DeliverToHost(frame);
+    }
+
+    internal void DeliverToHost(Frame frame) => Host.Receive(PlayerOne, HostGen, frame.Kind, frame.Bytes);
+    internal void DeliverToGuest(Frame frame) => Guest.Receive(PlayerOne, GuestGen, frame.Kind, frame.Bytes);
+}

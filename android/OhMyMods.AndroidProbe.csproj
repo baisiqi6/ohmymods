@@ -220,6 +220,7 @@
     <Compile Include="../il2cpp/HeavyShieldNetwork.cs" Link="Shared/HeavyShieldNetwork.cs" />
     <Compile Include="../il2cpp/WallEngineerNetwork.cs" Link="Shared/WallEngineerNetwork.cs" />
     <Compile Include="../il2cpp/CoinCourierNetwork.cs" Link="Shared/CoinCourierNetwork.cs" />
+    <Compile Include="../il2cpp/ZhugeNetwork.cs" Link="Shared/ZhugeNetwork.cs" />
     <Compile Include="../il2cpp/HeroArcherRange.cs" Link="Shared/HeroArcherRange.cs" />
     <Compile Include="../il2cpp/HeroArcherRuntime.cs" Link="Shared/HeroArcherRuntime.cs" />
     <Compile Include="../il2cpp/HeroArcherScarfGeometry.cs" Link="Shared/HeroArcherScarfGeometry.cs" />

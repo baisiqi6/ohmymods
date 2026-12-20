@@ -41,6 +41,18 @@ internal static class ZhugePersistence
     private static Dictionary<IntPtr, ZhugeCampaignState> _campaigns = new();
     private static bool _loggedFault;
 
+    internal static bool IsOnlineClient()
+    {
+        try { return NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth; }
+        catch { return false; }
+    }
+
+    internal static bool HasWorldAuthSafe()
+    {
+        try { return NetworkBigBoss.HasWorldAuth; }
+        catch { return false; }
+    }
+
     internal static bool TryGetCurrentLiveRecord(out ZhugeCampaignRecord record, out int land, out int biome)
         => TryGetCurrentLiveRecord(out record, out land, out biome, out _);
 
@@ -50,7 +62,7 @@ internal static class ZhugePersistence
         land = biome = reign = -1;
         try
         {
-            if (NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return false;
+            if (!HasWorldAuthSafe()) return false;
             GlobalSaveData global = GlobalSaveData.loaded;
             if (global == null || global.currentChallenge != 0 || !TryBind(global)) return false;
             CampaignSaveData campaign = CampaignSaveData.current;
@@ -140,12 +152,13 @@ internal static class ZhugePersistence
 
     private static void BeginCapture(SaveScope scope)
     {
+        if (scope.Challenge != 0 || !HasWorldAuthSafe()) return;
+
         // Refresh the live operator/tool snapshot and settle native cargo and currency before enumeration.
         // Capture stages that record only for the matching native island save.
         try { OnBeforeIslandSave?.Invoke(); }
         catch (Exception error) { Warn(error); }
 
-        if (scope.Challenge != 0 || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return;
         GlobalSaveData global = GlobalSaveData.loaded;
         if (global == null || global.currentCampaign != scope.Campaign || global.currentChallenge != scope.Challenge
             || !TryBind(global)) return;
@@ -162,7 +175,7 @@ internal static class ZhugePersistence
     private static void Capture(IslandSaveData island)
     {
         SaveScope scope = _scope;
-        if (scope?.Binding == null || island == null || NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth) return;
+        if (scope?.Binding == null || island == null || !HasWorldAuthSafe()) return;
         var activeSave = IslandSaveData.CurrentlySavingIsland;
         if (activeSave == null || island.Pointer != activeSave.Pointer) return;
 
@@ -184,6 +197,7 @@ internal static class ZhugePersistence
 
     private static void BeforeCatalogMutation(GlobalSaveData global)
     {
+        if (IsOnlineClient()) return;
         try { if (global != null) TryBind(global); }
         catch (Exception error) { Warn(error); }
     }
@@ -240,6 +254,7 @@ internal static class ZhugePersistence
         [HarmonyPrefix]
         private static void Prefix(PrefsSaveData __instance)
         {
+            if (IsOnlineClient()) return;
             try
             {
                 GlobalSaveData global = GlobalSaveData.loaded;
@@ -268,6 +283,7 @@ internal static class ZhugePersistence
         [HarmonyPostfix]
         private static void Postfix(GlobalSaveData __instance, int __1, CampaignSaveData __result)
         {
+            if (IsOnlineClient()) return;
             if (__1 != 0 || __result == null || __instance.Pointer != _globalPtr) return;
             // New campaigns use a fresh native instance. Discard a stale map entry if its address was recycled.
             _campaigns.Remove(__result.Pointer);

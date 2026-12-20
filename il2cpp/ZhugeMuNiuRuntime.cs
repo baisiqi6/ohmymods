@@ -146,6 +146,14 @@ internal static class ZhugeMuNiuRuntime
         record.SetMuNiuIslandSnapshot(land, actors, tools);
     }
 
+    internal static void HandoffOfflineForOnline(ZhugeCampaignRecord record, int land)
+    {
+        if (_record == null && _layer == null && Crews.Count == 0) return;
+        if (record != null && ReferenceEquals(record, _record) && land == _land)
+            SaveIslandSnapshot(record, land);
+        Clear("online-handoff", unlinkOnDisable: false, allowOnlineAuthority: true);
+    }
+
     internal static void OnFarmlandBecomeChild(Farmland farmland, Kingdom kingdom, bool featureActive)
     {
         if (!featureActive || farmland == null || kingdom == null || kingdom != _kingdom
@@ -588,13 +596,13 @@ internal static class ZhugeMuNiuRuntime
         _reassignNeeded = true;
     }
 
-    private static bool CanWriteFields()
+    private static bool CanWriteFields(bool allowOnlineAuthority = false)
     {
         var managers = Managers.Inst;
         return _kingdom != null && _layer != null && _layer.gameObject.activeInHierarchy
             && managers?.kingdom == _kingdom && managers.world?.gameLayer == _layer
             && managers.game?.currentLand == _land && !IslandSaveData.isSavingGame
-            && NetworkBigBoss.HasWorldAuth && !NetworkBigBoss.IsOnline;
+            && (allowOnlineAuthority || !NetworkBigBoss.IsOnline) && NetworkBigBoss.HasWorldAuth;
     }
 
     private static void TrimExcess(Farmhouse farm, Farmland field)
@@ -679,9 +687,9 @@ internal static class ZhugeMuNiuRuntime
             if (grain.Renderer != null) Object.Destroy(grain.Renderer.gameObject);
     }
 
-    internal static void Clear(string reason, bool unlinkOnDisable = false)
+    internal static void Clear(string reason, bool unlinkOnDisable = false, bool allowOnlineAuthority = false)
     {
-        bool restoreNative = CanWriteFields();
+        bool restoreNative = CanWriteFields(allowOnlineAuthority);
         var crews = new List<Crew>(Crews.Values);
         Crews.Clear();
         FarmSpecialistCitizen.Clear(restoreNative: true, kind: Kind, resumeBehaviour: restoreNative);
@@ -691,7 +699,7 @@ internal static class ZhugeMuNiuRuntime
                 TrimExcess(crew.Farm, crew.Field);
             DestroyDust(crew);
         }
-        if (restoreNative && unlinkOnDisable && crews.Count > 0) _kingdom.ReassignFarms();
+        if (restoreNative && crews.Count > 0 && (unlinkOnDisable || allowOnlineAuthority)) _kingdom.ReassignFarms();
         _kingdom = null;
         _layer = null;
         _reference = null;

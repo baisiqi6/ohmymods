@@ -68,6 +68,8 @@ internal static class ZhugeLiumaRuntime
     private static int _side, _retreatSide;
     private static bool _moving, _facingRight;
 
+    internal static bool HasRuntimeState => _layer != null || _root != null || Barrels.Count > 0 || _tool != null;
+
     internal static bool IsCarriedBarrel(RollableOilBarrel barrel)
     {
         for (int i = 0; i < Barrels.Count; i++)
@@ -806,7 +808,7 @@ internal static class ZhugeLiumaRuntime
         if ((Barrels.Count != 0 || _tool != null) && flushIfLive
             && _layer != null && _layer.gameObject.activeInHierarchy && _kingdom != null
             && Managers.Inst?.kingdom == _kingdom && Managers.Inst?.world?.gameLayer == _layer
-            && !NetworkBigBoss.IsOnline && NetworkBigBoss.HasWorldAuth)
+            && NetworkBigBoss.HasWorldAuth)
         {
             FlushAllCargoToGroundForSave(_layer, _kingdom, _snap.GroundMinX, _snap.GroundMaxX);
         }

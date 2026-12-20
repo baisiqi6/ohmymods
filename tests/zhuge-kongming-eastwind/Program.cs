@@ -6,6 +6,7 @@ var tests = new (string Name, Action Body)[]
     ("Cross-island and mismatched capture rejection", SaveScope),
     ("Corrupt prefs preservation", CorruptPrefs),
     ("Workshop snapshot v1 compatibility and deep isolation", WorkshopPersistence),
+    ("Online host save preserves the last offline workshop snapshot", OnlineWorkshopPersistence),
     ("Cottage and altar placement exclusions", Placement),
     ("Pavilion strict town placement and clearance", PavilionPlacement),
     ("Pavilion clearance tiers and compact wall bounds", PavilionClearanceTiers),
@@ -187,6 +188,43 @@ static void WorkshopPersistence()
         Check(new ZhugePersistenceState(true, WithFields(fields)).IsCorrupt, "invalid field accepted " + fields);
     Check(new ZhugePersistenceState(true, WithFields("\"UnlockedWorkshopLands\":[0]", 2)).IsCorrupt,
         "workshop precedes campaign unlock");
+}
+
+static void OnlineWorkshopPersistence()
+{
+    const int land = 2, biome = 2, reign = 1;
+    var persistence = new ZhugePersistenceState(false, null);
+    var state = persistence.BindInitialCampaign(0, biome);
+    var live = state.Live;
+    live.Visits = ZhugeThreeVisitsReceipt.RequiredVisits;
+    Check(live.UnlockWorkshop(land), "offline workshop did not unlock");
+    var scene = Scene(land);
+    var island = (IntPtr)41;
+    live.SetMuNiuIslandSnapshot(land, new[] { (10f, 11f) }, new[] { 12f });
+    Check(state.TryStage(scene, scene, land, island, island), "earlier offline snapshot did not stage");
+
+    // The handoff captures the newly promoted operator and purchased tools before clearing offline state.
+    var operators = new[] { (FarmX: 10f, ActorX: 11.5f), (FarmX: 20f, ActorX: 21.25f) };
+    var tools = new[] { 25.5f, 27.25f };
+    live.SetMuNiuIslandSnapshot(land, operators, tools);
+
+    var host = World(9, 20f, online: true, authority: true, biome: biome);
+    var wind = new ZhugeEastWindPolicy();
+    Check(wind.TryPray(live, reign, host, ZhugeStargazeAltar.Price), "online host prayer did not invoke");
+    Check(state.TryStage(scene, scene, land, island, island), "online host save did not stage");
+    Check(persistence.TrySerializeStaged(new[] { state }, out var json), "online host save did not serialize");
+
+    var loaded = new ZhugePersistenceState(true, json);
+    Check(!loaded.IsCorrupt, "online host save could not be read");
+    var restored = loaded.BindInitialCampaign(0, biome).Live;
+    Check(restored.Unlocked && restored.LastPrayerReign == reign && restored.LastPrayerAbsHours == host.AbsGameHours,
+        "online host save lost three-visit unlock or prayer progress");
+    Check(restored.IsWorkshopUnlocked(land), "online host save lost the offline workshop unlock");
+    Check(restored.MuNiuOperators.Select(actor => (actor.Land, actor.FarmX, actor.ActorX))
+        .SequenceEqual(operators.Select(actor => (land, actor.FarmX, actor.ActorX))),
+        "online host save changed the offline operator count or positions");
+    Check(restored.MuNiuTools.Select(tool => (tool.Land, tool.ToolX))
+        .SequenceEqual(tools.Select(x => (land, x))), "online host save changed the offline tool count or positions");
 }
 
 static void PavilionPlacement()
@@ -469,7 +507,16 @@ static void Prayer()
     {
         var record = new ZhugeCampaignRecord { Visits = 3 };
         var wind = new ZhugeEastWindPolicy();
-        Check(!wind.TryPray(record, 1, World(9, 20f, online: true, biome: biome), 10), "online prayer accepted");
+        Check(!wind.TryPray(record, 1, World(9, 20f, online: true, authority: false, biome: biome), 10)
+            && record.LastPrayerAbsHours == null && !wind.Engaged, "guest prayer changed the wind or cooldown");
+        Check(!wind.Tick(record, 1, World(9, 22f, online: true, authority: false, red: true, night: true, biome: biome))
+            && record.LastBloodMoonAutoDay == -1 && record.LastBloodMoonAutoReign == -1 && !wind.Engaged, "guest blood moon changed the wind or record");
+        var host = new ZhugeEastWindPolicy();
+        var hostRecord = record.Copy();
+        Check(host.TryPray(hostRecord, 1, World(9, 20f, online: true, authority: true, biome: biome), 10)
+            && hostRecord.LastPrayerAbsHours != null && host.Engaged, "online host prayer did not invoke");
+        Check(host.Tick(hostRecord, 1, World(9, 22f, 66f, online: true, authority: true, red: true, night: true, biome: biome))
+            && hostRecord.LastBloodMoonAutoDay == 9 && host.Elapsed == 0f, "online host blood moon did not invoke");
         Check(!wind.TryPray(record, 1, World(9, 20f, authority: false, biome: biome), 10), "non-authority prayer accepted");
         Check(!wind.TryPray(record, 1, World(9, 20f, challenge: true, biome: biome), 10), "challenge prayer accepted");
         Check(!wind.TryPray(record, 1, World(9, 20f, saving: true, biome: biome), 10), "save-time prayer accepted");
