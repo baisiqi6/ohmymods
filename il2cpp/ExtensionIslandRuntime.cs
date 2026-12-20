@@ -15,9 +15,9 @@ namespace KingdomEnhancedMod;
 ///
 /// 职责（operator/integration-contract.md、native-terrain/CAVE-GUARD-CONTRACT.md）：
 /// - <see cref="IsAvailableForCurrentCampaign"/> / <see cref="IsCurrentExtension"/>：travel 子任务调用的
-///   可用性与"当前就在附加岛"判定。scope 只认普通 Greek 离线且 owner（<c>GlobalSaveData.loaded.
+///   可用性与"当前就在附加岛"判定。主机侧要求非挑战且 owner（<c>GlobalSaveData.loaded.
 ///   GetCurrentCampaign()</c> 与 <c>CampaignSaveData.current</c> 同一实例）确证，无 slot0 猜测、
-///   无未知 owner fallback；不同 campaign/世界立即重判不沿用旧结论。
+///   无未知 owner fallback；客机侧只读原生 campaign stub 与主机快照。
 /// - <see cref="EnsureFileCapacity"/> / <see cref="EnsureReady"/>：就绪门。**容量值与文件表确认分离**：
 ///   MAX>=15 只是容量；只有一次原生 <c>IslandSaveData.UpdateFileProps()</c> 完整返回才确认
 ///   table-ready；异常/刷新开始即清 ready，后续可有界重试真实重建。失败时不可开放新岛旅行。
@@ -141,6 +141,7 @@ internal static class ExtensionIslandRuntime
     /// </summary>
     internal static bool IsAvailableForCurrentCampaign(int land)
     {
+        if (IsOnlineClient()) return IsClientMapSlotAvailable(land);
         EvaluateLand(land, out MountIslandAvailabilityOutcome outcome, out _, out string diagnostic);
         if (diagnostic != null)
             LogOnce("availability-" + land + "-" + outcome, "land " + land + ": "
@@ -157,7 +158,7 @@ internal static class ExtensionIslandRuntime
         try
         {
             bool grantEnabled = CrossWorldMountRuntime.GrantEnabled();
-            if (!grantEnabled || !TryScope(out CampaignSaveData campaign)) return false;
+            if (!grantEnabled || !TryHostScope(out CampaignSaveData campaign)) return false;
             int biomeIndex = campaign.BiomeIndex;
             bool isExtensionLand = IsExtensionLand(biomeIndex, land);
             bool isCurrentReign = IsCurrentReign(reign, campaign);
@@ -246,6 +247,7 @@ internal static class ExtensionIslandRuntime
 
     internal static bool NeedsCurrentExtensionMapLookup(CampaignSaveData campaign)
     {
+        if (IsOnlineClient()) return NeedsClientCurrentExtensionMapLookup(campaign);
         try
         {
             int current = campaign.CurrentLand;
@@ -289,7 +291,7 @@ internal static class ExtensionIslandRuntime
         {
             int biomeIndex = CurrentBiomeIndex;
             if (!IsExtensionLand(biomeIndex, land)) return;
-            if (!TryScope(out CampaignSaveData campaign))
+            if (!TryHostScope(out CampaignSaveData campaign))
             {
                 availability = MountIslandAvailabilityOutcome.ScopeUnproven;
                 travel = MountIslandTravelOutcome.ScopeUnproven;
@@ -503,7 +505,7 @@ internal static class ExtensionIslandRuntime
     {
         try
         {
-            if (!TryScope(out CampaignSaveData campaign)) return false;
+            if (!TryHostScope(out CampaignSaveData campaign)) return false;
             return ExtensionIslandPlan.CurrentGate(true, IsExtensionLand(campaign.BiomeIndex, campaign.CurrentLand));
         }
         catch (Exception e)
@@ -660,7 +662,7 @@ internal static class ExtensionIslandRuntime
         if (!ProgressionGuardReady()) return false;
         try
         {
-            if (!TryScope(out CampaignSaveData campaign)) return false;
+            if (!TryHostScope(out CampaignSaveData campaign)) return false;
             return TryEnsureConfig(campaign, BiomeHolder.Inst, land, out _);
         }
         catch (Exception e)
@@ -676,7 +678,7 @@ internal static class ExtensionIslandRuntime
     /// 返回 true 表示本 prefix 已接管（调用方必须跳过原生）。接管条件全部满足：
     /// 1) configIndex 是扩展岛（11/13/14，见 MountIslandSplitPolicy）；2) 调用者就是当前
     /// <c>BiomeHolder.Inst</c> 同一实例（错误 holder 透传）；3) Greek biome；4) 确证 scope
-    /// （普通 Greek 离线 + owner 无误）且 <c>campaign.CurrentLand == configIndex</c>（只服务
+    /// （权威端 owner 或客机 campaign stub）且 <c>campaign.CurrentLand == configIndex</c>（只服务
     /// 当前所在扩展岛自己的 config）。
     /// 该场景下创建失败→result=null 屏蔽（fail-closed，不落回原生数组）；其余情况一律 false 透传。
     /// </summary>
@@ -685,7 +687,25 @@ internal static class ExtensionIslandRuntime
         result = null;
         if (!IsCurrentHolder(holder)) return false;      // exact holder 实例门：错误 holder 不改原
         if (!IsExtensionLand(holder.BiomeIndex, configIndex)) return false;
-        if (!TryScope(out CampaignSaveData campaign)) return false;            // 联机/挑战/无 owner：透传
+        if (IsOnlineClient())
+        {
+            if (!TryClientMapScope(out var clientCampaign)
+                || (clientCampaign.CurrentLand != configIndex && Managers.Inst?.game?.currentLand != configIndex))
+                return false;
+
+            // Native world-stream load needs this config before the custom snapshot is available.
+            try
+            {
+                if (TryEnsureConfig(clientCampaign, holder, configIndex, out LevelConfig clientConfig))
+                    result = clientConfig;
+            }
+            catch (Exception e)
+            {
+                LogOnce("client-config-error-" + configIndex, "extension client config request failed closed: " + e.Message);
+            }
+            return true;
+        }
+        if (!TryHostScope(out CampaignSaveData campaign)) return false;
         if (campaign.CurrentLand != configIndex) return false;                 // 非当前 campaign 该岛：透传
         if (!ProgressionGuardReady())
         {
@@ -781,7 +801,7 @@ internal static class ExtensionIslandRuntime
         try
         {
             if (campaign == null || !IsExtensionLand(campaign.BiomeIndex, land)) return true;   // 只服务扩展岛
-            if (!TryScope(out CampaignSaveData scoped) || PointerOf(scoped) != PointerOf(campaign))
+            if (!TryHostScope(out CampaignSaveData scoped) || PointerOf(scoped) != PointerOf(campaign))
             {
                 LogOnce("container-scope", "landData container gate: campaign/owner not proven");
                 return false;
@@ -874,7 +894,7 @@ internal static class ExtensionIslandRuntime
     {
         try
         {
-            if (!TryScope(out CampaignSaveData campaign)) return false;
+            if (!TryHostScope(out CampaignSaveData campaign)) return TryClientExtensionScene(out _, out _);
             int land = campaign.CurrentLand;
             if (!IsExtensionLand(campaign.BiomeIndex, land)) return false;
             Managers managers = Managers.Inst;
@@ -907,12 +927,14 @@ internal static class ExtensionIslandRuntime
             ClearRestrictedCaves();
 #if KTC_GAME_248 || KTC_GAME_250
             if (CurrentBiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex
-                && TryScope(out CampaignSaveData campaign)
+                && TryHostScope(out CampaignSaveData campaign)
                 && IsExtensionLand(campaign.BiomeIndex, campaign.CurrentLand))
                 TryEnsureExtensionLandDataSlots(campaign, campaign.CurrentLand);
 #endif
         }
         catch (Exception) { }
+        ExtensionIslandNetwork.OnLandChanged();
+        ExtensionIslandMap.EnsureForActiveMap();
     }
 
     /// <summary>CliffPortalState.OnEnable 后置：land11 窗口内创建的实例登记为该岛的受限洞口。</summary>
@@ -1077,7 +1099,7 @@ internal static class ExtensionIslandRuntime
     // ------------------------------------------------------------------ DefeatGreed 保险门
 
     /// <summary>
-    /// 扩展岛的完成保险门：只对确证 Greek 普通离线 + **当前场景**是扩展岛（11/13/14，<c>Game.currentLand</c>，
+    /// 扩展岛的完成保险门：只对确证普通战役 + **当前场景**是扩展岛（11/13/14，<c>Game.currentLand</c>，
     /// 与 CliffPortalState/CrownStatue 调用点同源）返回 true；0..10/宫廷12/其他世界/挑战全返回 false（原样）。
     /// 不改 Boat/CanPay/SailAway，不触碰存档。
     /// </summary>
@@ -1085,9 +1107,11 @@ internal static class ExtensionIslandRuntime
     {
         try
         {
-            if (!TryScope(out CampaignSaveData campaign)) return false;
-            int current = game != null ? game.currentLand : -1;
-            bool extension = IsExtensionLand(campaign.BiomeIndex, current);
+            if (game == null) return false;
+            int current = game.currentLand;
+            bool extension = TryHostScope(out CampaignSaveData campaign)
+                ? IsExtensionLand(campaign.BiomeIndex, current)
+                : TryClientMapScope(out _) && IsExtensionLand(CurrentBiomeIndex, current);
             if (extension) LogOnce("defeat-blocked-" + current, "Game.DefeatGreed blocked on extension land " + current);
             return extension;
         }
@@ -1159,6 +1183,106 @@ internal static class ExtensionIslandRuntime
             LogOnce("scope-" + e.GetType().Name, "campaign scope read failed: " + e.Message);
             return false;
         }
+    }
+
+    internal static bool IsOnlineClient()
+    {
+        try { return NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth; }
+        catch { return false; }
+    }
+
+    internal static bool HasWorldAuthSafe()
+    {
+        try { return !NetworkBigBoss.IsOnline || NetworkBigBoss.HasWorldAuth; }
+        catch { return false; }
+    }
+
+    internal static bool TryHostScope(out CampaignSaveData campaign)
+    {
+        campaign = null;
+        try
+        {
+            if (!HasWorldAuthSafe()) return false;
+            if (!TryResolveRawOwner(out GlobalSaveData global, out _, out CampaignSaveData owner)) return false;
+            if (global.InChallenge) return false;
+            BiomeHolder biome = BiomeHolder.Inst;
+            if (biome == null || !MountIslandSplitPolicy.IsSupportedExtensionBiome(biome.BiomeIndex)) return false;
+            if (biome.BiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex && owner.BiomeIndex != biome.BiomeIndex)
+                return false;
+            campaign = owner;
+            return true;
+        }
+        catch (Exception e)
+        {
+            LogOnce("host-scope-" + e.GetType().Name, "campaign scope read failed: " + e.Message);
+            return false;
+        }
+    }
+
+    internal static bool TryClientMapScope(out CampaignSaveData campaign)
+    {
+        campaign = null;
+        try
+        {
+            if (!IsOnlineClient()) return false;
+            var global = GlobalSaveData.loaded;
+            if (global?.InChallenge == true || (global?.currentChallenge ?? 0) != 0) return false;
+            var biome = BiomeHolder.Inst;
+            if (biome == null || !MountIslandSplitPolicy.IsSupportedExtensionBiome(biome.BiomeIndex)) return false;
+            var current = CampaignSaveData.current;
+            if (current == null
+                || (biome.BiomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex && current.BiomeIndex != biome.BiomeIndex))
+                return false;
+            campaign = current;
+            return true;
+        }
+        catch { return false; }
+    }
+
+    internal static bool TryMapScope(out CampaignSaveData campaign, out bool isClientReadOnly)
+    {
+        isClientReadOnly = false;
+        if (TryHostScope(out campaign)) return true;
+        isClientReadOnly = IsOnlineClient();
+        return isClientReadOnly && TryClientMapScope(out campaign);
+    }
+
+    internal static bool TryClientExtensionScene(out int biomeIndex, out int land)
+    {
+        biomeIndex = land = -1;
+        try
+        {
+            if (!TryClientMapScope(out var campaign)) return false;
+            biomeIndex = CurrentBiomeIndex;
+            land = campaign.CurrentLand;
+            return IsExtensionLand(biomeIndex, land) && Managers.Inst?.game?.currentLand == land;
+        }
+        catch { return false; }
+    }
+
+    internal static bool IsClientMapSlotAvailable(int physicalLand)
+    {
+        try
+        {
+            if (!TryClientMapScope(out var campaign)) return false;
+            int biome = CurrentBiomeIndex;
+            return IsExtensionLand(biome, physicalLand)
+                && (ExtensionIslandNetwork.IsClientSlotAvailable(biome, physicalLand)
+                    || campaign.CurrentLand == physicalLand || Managers.Inst?.game?.currentLand == physicalLand);
+        }
+        catch { return false; }
+    }
+
+    internal static bool NeedsClientCurrentExtensionMapLookup(CampaignSaveData campaign)
+    {
+        try
+        {
+            if (!IsOnlineClient() || campaign == null) return false;
+            int biome = CurrentBiomeIndex;
+            return IsExtensionLand(biome, campaign.CurrentLand)
+                || IsExtensionLand(biome, Managers.Inst?.game?.currentLand ?? -1);
+        }
+        catch { return false; }
     }
 
     // ------------------------------------------------------------------ 私有 config

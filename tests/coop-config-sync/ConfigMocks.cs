@@ -93,6 +93,11 @@ namespace KingdomEnhancedMod
         internal static void Tick() { }
     }
 
+    internal static class ExtensionIslandNetwork
+    {
+        internal static void Tick() { }
+    }
+
     internal sealed class KingdomEnhancedPlugin
     {
         internal static KingdomEnhancedPlugin Instance { get; } = new();

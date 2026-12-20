@@ -104,7 +104,7 @@ internal static class CrossWorldMountSavePersistenceRuntime
 
             Managers managers = Managers.Inst;
             Game game = managers != null ? managers.game : null;
-            if (!ExtensionIslandRuntime.TryScope(out CampaignSaveData campaign)) return;
+            if (!ExtensionIslandRuntime.TryHostScope(out CampaignSaveData campaign)) return;
             int recoveryLand = MountIslandSplitPolicy.GetTargetLand(campaign.BiomeIndex, "swamp.eggsteed");
             bool isRecoveryScope = recoveryLand >= 0 && campaign.CurrentLand == recoveryLand
                 && game != null && game.currentLand == recoveryLand;
@@ -120,6 +120,7 @@ internal static class CrossWorldMountSavePersistenceRuntime
             if (gameLayer == null) return;
 
             Persistent temple = null;
+            var postbox = NetworkPostbox.Instance;
             bool hasEggPath = false;
             foreach (Persistent persistent in gameLayer.GetComponentsInChildren<Persistent>(true))
             {
@@ -129,7 +130,13 @@ internal static class CrossWorldMountSavePersistenceRuntime
                         StringComparison.OrdinalIgnoreCase))
                     temple = persistent;
                 if (string.Equals(normalizedPath, SwampEggPrefabPath, StringComparison.OrdinalIgnoreCase))
+                {
                     hasEggPath = true;
+                    GameObject existingEgg = persistent.gameObject;
+                    if (postbox != null && SpawnsSteed(existingEgg.GetComponent<SteedSpawn>(), SwampLizardSteedTypeId)
+                        && postbox.GetHeaderFromObject(existingEgg, true) == null)
+                        postbox.RegisterObject(existingEgg, CRPCType.SemiStatic);
+                }
             }
 
             Transform parent = temple != null && temple.transform != null ? temple.transform.parent : null;
@@ -167,6 +174,18 @@ internal static class CrossWorldMountSavePersistenceRuntime
             egg.transform.localScale = Vector3.one;
             if (!egg.activeSelf) egg.SetActive(true);
             Persistent eggPersistent = egg.GetComponent<Persistent>();
+            if (postbox != null)
+            {
+                // This recovery bypasses LevelBlock.CloneInto's native registration.
+                CRPCHeader eggHeader = postbox.RegisterObject(egg, CRPCType.SemiStatic);
+                if (eggHeader == null && NetworkBigBoss.IsOnline)
+                {
+                    egg.SetActive(false);
+                    eggPersistent?.DontPersistInstance(false);
+                    UnityEngine.Object.Destroy(egg);
+                    throw new InvalidOperationException("Swamp Egg RPC registration failed");
+                }
+            }
             if (eggPersistent != null) eggPersistent.RecalcCache();
 
             if (decision == SwampEggRecoveryDecision.SpawnCoinLocked)
@@ -191,9 +210,13 @@ internal static class CrossWorldMountSavePersistenceRuntime
     {
         try
         {
-            if (ModConfig.Enabled == null || !ModConfig.Enabled.Value || IslandSaveData.isSavingGame) return;
-            if (!ExtensionIslandRuntime.TryScope(out CampaignSaveData campaign) || campaign == null
-                || campaign.CurrentLand != MountIslandSplitPolicy.TertiaryLand) return;
+            if (IslandSaveData.isSavingGame) return;
+            bool hostScene = ModConfig.Enabled != null && ModConfig.Enabled.Value
+                && ExtensionIslandRuntime.TryHostScope(out var campaign)
+                && campaign.CurrentLand == MountIslandSplitPolicy.TertiaryLand;
+            if (!hostScene && !(ExtensionIslandRuntime.TryClientExtensionScene(out int clientBiome, out int clientLand)
+                && clientBiome == MountIslandSplitPolicy.GreeceBiomeIndex
+                && clientLand == MountIslandSplitPolicy.TertiaryLand)) return;
 
             Managers managers = Managers.Inst;
             Game game = managers != null ? managers.game : null;
@@ -239,7 +262,7 @@ internal static class CrossWorldMountSavePersistenceRuntime
         foreach (Persistent facility in template.GetComponentsInChildren<Persistent>(true))
         {
             if (facility != null && definition.ReceiptRecordMatches(facility.path, facility.name, null)
-                && ConfigureEgyptGreekMountFacility(facility.gameObject, definition, null))
+                && ConfigureEgyptGreekMountFacility(facility.gameObject, definition, null, false))
                 return true;
         }
         return false;
@@ -249,10 +272,15 @@ internal static class CrossWorldMountSavePersistenceRuntime
     {
         try
         {
-            if (!ModConfig.Enabled.Value || IslandSaveData.isSavingGame || !ExtensionIslandRuntime.TryScope(out var campaign)
-                || !IsEgyptGreekMountIsland(campaign.BiomeIndex, campaign.CurrentLand)) return;
+            if (IslandSaveData.isSavingGame) return;
+            bool isClientReadOnly = !ExtensionIslandRuntime.TryHostScope(out var campaign);
+            if (!isClientReadOnly && (ModConfig.Enabled == null || !ModConfig.Enabled.Value)) return;
+            int biome = campaign?.BiomeIndex ?? -1;
+            int land = campaign?.CurrentLand ?? -1;
+            if (isClientReadOnly && !ExtensionIslandRuntime.TryClientExtensionScene(out biome, out land)) return;
+            if (!IsEgyptGreekMountIsland(biome, land)) return;
             var managers = Managers.Inst;
-            if (managers?.game == null || managers.game.currentLand != campaign.CurrentLand) return;
+            if (managers?.game == null || managers.game.currentLand != land) return;
             var layer = level?.GetLayer("GameLayer") ?? managers.world?.gameLayer?.gameObject;
             if (layer == null) return;
 
@@ -267,9 +295,9 @@ internal static class CrossWorldMountSavePersistenceRuntime
                 string name = facility.name;
                 foreach (var definition in CrossWorldMountCatalog.Definitions)
                 {
-                    if (!CrossWorldMountPolicy.ShouldGrantDefinition(campaign.BiomeIndex, definition, campaign.CurrentLand)
+                    if (!CrossWorldMountPolicy.ShouldGrantDefinition(biome, definition, land)
                         || !definition.ReceiptRecordMatches(path, name, null)) continue;
-                    ConfigureEgyptGreekMountFacility(facility.gameObject, definition, campaign);
+                    ConfigureEgyptGreekMountFacility(facility.gameObject, definition, campaign, isClientReadOnly);
                     break;
                 }
             }
@@ -281,12 +309,12 @@ internal static class CrossWorldMountSavePersistenceRuntime
     }
 
     private static bool ConfigureEgyptGreekMountFacility(GameObject root, CrossWorldMountDefinition definition,
-        CampaignSaveData campaign)
+        CampaignSaveData campaign, bool isClientReadOnly)
     {
         foreach (PayableBlocker blocker in root.GetComponentsInChildren<PayableBlocker>(true))
             blocker.enabled = false;
         if (definition.Id == "greece.chariot")
-            return ConfigureEgyptChariotFacility(root, campaign);
+            return ConfigureEgyptChariotFacility(root, campaign, isClientReadOnly);
 
         var spawns = root.GetComponentsInChildren<SteedSpawn>(true);
 
@@ -338,12 +366,12 @@ internal static class CrossWorldMountSavePersistenceRuntime
                 break;
         }
 
-        ActivateEgyptGreekMountSpawn(target, steedType, campaign);
+        ActivateEgyptGreekMountSpawn(target, steedType, campaign, isClientReadOnly);
         return true;
     }
 
     // Place Day/Night SteedSpawns on their respective Sun/Moon statues (-2.09 / +2.09) so both forms can be unlocked directly.
-    private static bool ConfigureEgyptChariotFacility(GameObject root, CampaignSaveData campaign)
+    private static bool ConfigureEgyptChariotFacility(GameObject root, CampaignSaveData campaign, bool isClientReadOnly)
     {
         var spawns = root.GetComponentsInChildren<SteedSpawn>(true);
         var chariot = root.GetComponent<ChariotPuzzleController>();
@@ -366,17 +394,21 @@ internal static class CrossWorldMountSavePersistenceRuntime
             if (!isDay && !isNight) continue;
             Vector3 lp = spawn.transform.localPosition;
             spawn.transform.localPosition = new Vector3(isDay ? dayX : nightX, lp.y, lp.z);
-            ActivateEgyptGreekMountSpawn(spawn, isDay ? (int)SteedType.TheChariotDay : (int)SteedType.TheChariotNight, campaign);
+            ActivateEgyptGreekMountSpawn(spawn, isDay ? (int)SteedType.TheChariotDay : (int)SteedType.TheChariotNight, campaign, isClientReadOnly);
             configuredAny = true;
         }
         return configuredAny;
     }
 
-    private static void ActivateEgyptGreekMountSpawn(SteedSpawn target, int steedType, CampaignSaveData campaign)
+    private static void ActivateEgyptGreekMountSpawn(SteedSpawn target, int steedType, CampaignSaveData campaign,
+        bool isClientReadOnly)
     {
-        int position = campaign == null ? 0 : (int)campaign.GetSteedStatus((SteedType)steedType).position;
         target.forceBlockPayment = false;
-        if (ShouldSetEgyptGreekMountGemPrice(position))
+        if (isClientReadOnly && target.HasSpawned) return;
+        bool setGemPrice = isClientReadOnly
+            ? target._currency != CurrencyType.Coins && target.price <= 0
+            : ShouldSetEgyptGreekMountGemPrice(campaign == null ? 0 : (int)campaign.GetSteedStatus((SteedType)steedType).position);
+        if (setGemPrice)
         {
             target._currency = CurrencyType.Gems;
             target.price = EgyptGreekMountGemPrice;

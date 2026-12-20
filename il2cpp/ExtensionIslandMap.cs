@@ -209,13 +209,14 @@ namespace KingdomEnhancedMod
                     }
 
                     int currentLand = CurrentPhysicalLand(out bool known);
-                    bool canTravel = ExtensionIslandMapPlan.ResolveCanTravel(
+                    bool isClientReadOnly = ExtensionIslandRuntime.IsOnlineClient();
+                    bool canTravel = !isClientReadOnly && ExtensionIslandMapPlan.ResolveCanTravel(
                         known, slot.Available,
                         IsAvailableForCurrentCampaign(slot.PhysicalLand) && EnsureReady(slot.PhysicalLand));
 
                     int state = (int)menu._openWorldMapState;
                     bool userCanSelectLand = false;
-                    try { userCanSelectLand = menu.currentOptions.userCanSelectLand; } catch (Exception) { }
+                    try { userCanSelectLand = !isClientReadOnly && menu.currentOptions.userCanSelectLand; } catch (Exception) { }
                     int focused = 0;
                     try { focused = menu.focusedLand; } catch (Exception) { }
 
@@ -472,6 +473,16 @@ namespace KingdomEnhancedMod
 
         // ------------------------------------------------------------------ 追加/撤销/清理
 
+        internal static void EnsureForActiveMap()
+        {
+            try
+            {
+                var greek = Menu.InstExists ? Menu.Inst?.ActiveMap as MapTimelineMenuGreece : null;
+                if (greek != null) EnsureAppended(greek, null, false);
+            }
+            catch (Exception e) { LogOnce("active-map", "active map refresh failed: " + e.Message); }
+        }
+
         private static void EnsureAppended(MapTimelineMenuGreece menu, Il2CppReferenceArray<GameObject> landPrefabs, bool fromLoad)
         {
             if (menu == null) return;
@@ -480,7 +491,7 @@ namespace KingdomEnhancedMod
 
             if (AnySlotMenu(menu))
             {
-                if (!ExtensionIslandRuntime.TryScope(out _))
+                if (!ExtensionIslandRuntime.TryMapScope(out _, out _))
                 {
                     RevokeAll(menu, "scope-lost");
                     return;
@@ -538,7 +549,7 @@ namespace KingdomEnhancedMod
             int biomeIndex = ExtensionIslandRuntime.CurrentBiomeIndex;
             GameObject loadedTemplate = fromLoad ? CaptureDetailTemplate(menu, biomeIndex, landPrefabs) : null;
 
-            if (!ExtensionIslandRuntime.TryScope(out CampaignSaveData campaign)) return;
+            if (!ExtensionIslandRuntime.TryMapScope(out CampaignSaveData campaign, out _)) return;
             bool egypt = biomeIndex == MountIslandSplitPolicy.EgyptBiomeIndex;
             int nativeUiCount = ExtensionIslandMapPlan.GetNativeUiCount(biomeIndex);
             int totalUiCount = ExtensionIslandMapPlan.GetTotalUiCount(biomeIndex);
@@ -1463,12 +1474,12 @@ namespace KingdomEnhancedMod
             }
         }
 
-        private static bool ReadAvailability(int physicalLand)
-            => AuthorizeLand(physicalLand);
+        private static bool ReadAvailability(int physicalLand) => AuthorizeLand(physicalLand);
 
         /// <summary>该 tuple 是否仍被授权（可用 + 就绪）；未知/读故障一律 false（不创建、不回落 native Top）。</summary>
         private static bool AuthorizeLand(int physicalLand)
-            => IsAvailableForCurrentCampaign(physicalLand) && EnsureReady(physicalLand);
+            => ExtensionIslandRuntime.IsOnlineClient() ? ExtensionIslandRuntime.IsClientMapSlotAvailable(physicalLand)
+                : IsAvailableForCurrentCampaign(physicalLand) && EnsureReady(physicalLand);
 
         /// <summary>追加事务前捕获三个扩展键的 prior（存在/值）；读失败返回 false（调用方整笔回滚）。</summary>
         private static bool CaptureLookupPriors(MapTimelineMenuGreece menu,
