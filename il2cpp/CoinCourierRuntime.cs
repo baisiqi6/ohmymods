@@ -19,7 +19,7 @@ namespace KingdomEnhancedMod;
 ///
 /// 单状态机持有自己的仅视觉 root 运动（无 Character/Damageable/Wallet/GreedAI/Mover，
 /// 不改根缩放做动画）；所有经济只经 <see cref="CoinCourierEconomy"/> 两个窄入口，
-/// 所有资格先过离线+权威+当前可玩世界+存档 owner Ready/Owned 闸门。未绑定真实
+/// 所有资格先过权威+当前可玩世界+存档 owner Ready/Owned 闸门。未绑定真实
 /// 存档 owner 时默认不生成角色、不收费、不取币、不配送。
 ///
 /// <see cref="Bind"/> 是本模块与存档 owner 之间唯一的接线口（默认 null）；
@@ -237,7 +237,16 @@ internal static class CoinCourierRuntime
     /// "暂不可交易"，绝不当成存档损坏。<see cref="RecruitmentStatusText"/> 与它共用同一
     /// 详细评估（owner 的唯一 Availability），不新增第二套游戏条件、不缓存 Ready。
     /// </summary>
-    internal static string StatusText => DescribeStatus(false);
+    internal static string StatusText
+    {
+        get
+        {
+#if BIE || (ANDROID && IL2CPP)
+            if (CoinCourierNetwork.IsOnlineClient) return CoinCourierNetwork.ClientStatusText;
+#endif
+            return DescribeStatus(false);
+        }
+    }
 
     /// <summary>招募点/商店行的同一投影（招募语义：只回答能否付款/是否已拥有）。</summary>
     internal static string RecruitmentStatusText() => DescribeStatus(true);
@@ -377,7 +386,7 @@ internal static class CoinCourierRuntime
             case CoinCourierAvailability.Closed:
             case CoinCourierAvailability.ReadFault:
                 return null;
-            case CoinCourierAvailability.Online: return "仅限离线单机";
+            case CoinCourierAvailability.Online: return "当前联机状态不可用";
             case CoinCourierAvailability.NoAuthority: return "当前无主机权限";
             case CoinCourierAvailability.WorldUnavailable: return "世界未就绪";
             case CoinCourierAvailability.Loading: return "游戏加载中";
@@ -422,6 +431,9 @@ internal static class CoinCourierRuntime
         {
             try
             {
+#if BIE || (ANDROID && IL2CPP)
+                if (CoinCourierNetwork.IsOnlineClient) return CoinCourierNetwork.ClientTreasuryStatusText;
+#endif
                 if (!FeatureEnabled) return "已关闭";
                 ICoinCourierCampaignState state = _state;
                 if (!TryReadStatusAvailability(state, out CoinCourierAvailabilityInfo availability))
@@ -491,6 +503,14 @@ internal static class CoinCourierRuntime
         {
             Managers managers = Managers.Inst;
             Kingdom kingdom = managers != null ? managers.kingdom : null;
+#if BIE || (ANDROID && IL2CPP)
+            if (CoinCourierNetwork.IsOnlineClient)
+            {
+                var reference = kingdom?.banker?.GetComponentInChildren<SpriteRenderer>(true);
+                if (reference != null) return reference;
+            }
+            else
+#endif
             if (CoinCourierBankScope.TryGetCurrentAuthorityBanker(kingdom, out Banker banker,
                     out CoinCourierBankReason _) && banker != null && banker.gameObject != null)
             {
@@ -504,7 +524,11 @@ internal static class CoinCourierRuntime
                 {
                     Knight knight = knights[i];
                     if (knight == null || knight.gameObject == null) continue;
+#if BIE || (ANDROID && IL2CPP)
+                    SpriteRenderer renderer = knight.GetComponentInChildren<SpriteRenderer>(true);
+#else
                     SpriteRenderer renderer = knight.GetComponentInChildren<SpriteRenderer>();
+#endif
                     if (renderer != null) return renderer;
                 }
             }
@@ -517,13 +541,25 @@ internal static class CoinCourierRuntime
 
     internal static void Tick()
     {
-        float delta = GameDelta();
-        // 共享传送 FX 的 Tick 已集中到 ModPanel（哥布林关闭时税收助手仍能播放）；
-        // 金币飞行仍由本运行时独占推进。
-        CoinCourierCoinFlight.Tick(delta);
         try
         {
+#if BIE || (ANDROID && IL2CPP)
+            if (CoinCourierNetwork.IsOnlineClient)
+            {
+                if (S.View != null || S.Layer != null || S.Probe != null) ClearScene("client");
+                CoinCourierNetwork.Tick();
+                CoinCourierShop.Tick();
+                return;
+            }
+            ClearClientPresentation();
+#endif
+            float delta = GameDelta();
+            // ModPanel / Android drive the shared teleport FX. The courier owns coin-flight ticks.
+            CoinCourierCoinFlight.Tick(delta);
             TickCore(delta);
+#if BIE || (ANDROID && IL2CPP)
+            CoinCourierNetwork.Tick();
+#endif
         }
         catch (Exception e)
         {
@@ -628,7 +664,11 @@ internal static class CoinCourierRuntime
 #else
         try { saving = IslandSaveData.isSavingGame; } catch (Exception) { saving = true; }
 #endif
-        bool paused = !timeScaleOk || menu;
+        bool remoteMenu = false;
+#if BIE || (ANDROID && IL2CPP)
+        if (menu && hasAuth) remoteMenu = CoinCourierNetwork.RemoteMenuOpen(Managers.Inst?.game);
+#endif
+        bool paused = !timeScaleOk || (menu && !remoteMenu);
         bool bound = _state != null;
         bool ready = false;
         bool owned = false;
@@ -640,6 +680,9 @@ internal static class CoinCourierRuntime
             worldValid, bound, owned, paused, saving, ready, faulted);
         if (gate != CoinCourierBehaviorGate.Open)
         {
+#if BIE || (ANDROID && IL2CPP)
+            _hostActorPaused = true;
+#endif
             HandleGate(gate);
             return;
         }
@@ -649,6 +692,9 @@ internal static class CoinCourierRuntime
             return;
         }
         if (!EnsureScene(world.Pointer, kingdom, layer)) return;
+#if BIE || (ANDROID && IL2CPP)
+        _hostActorPaused = false;
+#endif
         TickBehavior(purse, kingdom, delta);
         RenderCurrent();
     }
@@ -702,7 +748,7 @@ internal static class CoinCourierRuntime
         // 只替换自有显示对象——行为相位/ActionConsumed/Plan/Sent/VisitDeadline/目标/冷却/purse
         // 全部原样保留，绝不走 ClearScene。创建失败时保留旧句柄作"本世界已初始化"的标记，
         // 按 ViewRetrySeconds 节奏有界重试，绝不做每帧的创建尝试。
-        if (S.View != null && !ViewAlive())
+        if (S.View != null && !IsViewLive(S.View))
         {
             if (GameTimeNow() < _viewRetryAt) return false;
             if (TryReplaceView(layer)) return true;
@@ -752,7 +798,14 @@ internal static class CoinCourierRuntime
     /// <summary>自有 view 的原生后台是否全部存活：root/transform/renderer 任一 fake-null 即失效。</summary>
     private static bool ViewAlive()
     {
-        CoinCourierView view = S.View;
+#if BIE || (ANDROID && IL2CPP)
+        if (IsViewLive(_clientView)) return true;
+#endif
+        return IsViewLive(S.View);
+    }
+
+    private static bool IsViewLive(CoinCourierView view)
+    {
         if (view == null || view.Destroyed) return false;
 #if IL2CPP
         try { return Il2CppFastRead.IsLive(view.Root) && Il2CppFastRead.IsLive(view.Transform) && Il2CppFastRead.IsLive(view.Renderer); }
@@ -1029,8 +1082,7 @@ internal static class CoinCourierRuntime
             CoinCourierResult result = CoinCourierEconomy.TryBagOneCoin(purse, CurrentBanker(kingdom), PurseCapacity);
             if (result.Applied)
             {
-                CoinCourierCoinFlight.Begin(BankCoinOrigin(), CoinBagPoint(),
-                    SortingLayer(), SortingOrder() + 1, CurrentViewMaterial());
+                BeginCoinFlight(BankCoinOrigin(), CoinBagPoint());
                 if (purse.Coins >= PurseCapacity) EndCollect();
                 return;
             }
@@ -1295,8 +1347,7 @@ internal static class CoinCourierRuntime
                     if (result.Applied)
                     {
                         S.Sent++;
-                        CoinCourierCoinFlight.Begin(CoinBagPoint(), TargetBagPoint(),
-                            SortingLayer(), SortingOrder() + 1, CurrentViewMaterial());
+                        BeginCoinFlight(CoinBagPoint(), TargetBagPoint());
                     }
                     else if (result.Status == CoinCourierStatus.Indeterminate || result.Reason == CoinCourierReason.Frozen)
                     {
@@ -1554,6 +1605,166 @@ internal static class CoinCourierRuntime
         if (NextEligibleAt.Count > CoinCourierTiming.NextEligibleCapacity) NextEligibleAt.Clear();
     }
 
+#if BIE || (ANDROID && IL2CPP)
+    private static bool _hostActorPaused;
+    private static CoinCourierView _clientView;
+    private static CoinCourierFxHandle _clientFxDepartHandle, _clientFxArriveHandle;
+    private static uint _clientMotionVersion;
+    private static float _clientPosePhase, _clientViewRetryAt;
+    private static bool _clientVisible;
+
+    internal static bool TryCaptureHostMotion(out CoinCourierSync.Motion motion)
+    {
+        motion = default;
+        if (!IsViewLive(S.View)) return false;
+        float phase = S.Elapsed;
+        var pose = PoseFor(S.Phase, ref phase);
+        CoinCourierSync.MotionFlags flags = 0;
+        if (S.Visible) flags |= CoinCourierSync.MotionFlags.Visible;
+        if (S.Facing >= 0) flags |= CoinCourierSync.MotionFlags.FacingRight;
+        if (_hostActorPaused || S.Phase == CoinCourierPhase.Frozen) flags |= CoinCourierSync.MotionFlags.Paused;
+        motion = new CoinCourierSync.Motion(flags, (byte)pose, S.Position.x, S.Position.y, phase);
+        return motion.Valid;
+    }
+
+    internal static CoinCourierSync.Snapshot CaptureHostStatus()
+    {
+        CoinCourierSync.Flags flags = 0;
+        var availability = CoinCourierAvailability.NotBound;
+        var bankReason = CoinCourierReason.None;
+        int coins = 0;
+        Vector3 shop = default;
+        if (FeatureEnabled)
+        {
+            flags |= CoinCourierSync.Flags.Active;
+            availability = TryReadStatusAvailability(_state, out var info) ? info.Kind : CoinCourierAvailability.ReadFault;
+            if (IdentityConfirmed)
+            {
+                if (RecruitmentOwned) flags |= CoinCourierSync.Flags.Owned;
+                if (RecruitmentLocked) flags |= CoinCourierSync.Flags.RecruitmentLocked;
+                if (CoinCourierCampaignAccess.TryReadPurse(_state, out var purse))
+                {
+                    coins = purse.Coins;
+                    if (purse.IsFaulted) flags |= CoinCourierSync.Flags.PurseFaulted;
+                }
+            }
+            if (CoinCourierShop.TryGetHostShopSnapshot(out bool canPay, out shop))
+            {
+                flags |= CoinCourierSync.Flags.ShopActive;
+                if (canPay) flags |= CoinCourierSync.Flags.ShopCanPay;
+            }
+            else shop = default;
+
+            if (CoinCourierBankScope.TryGetCurrentAuthorityBanker(Managers.Inst?.kingdom, out _, out var reason))
+                flags |= CoinCourierSync.Flags.BankConnected;
+            else bankReason = reason switch
+            {
+                CoinCourierBankReason.ReadFault => CoinCourierReason.BankUnreadable,
+                CoinCourierBankReason.NoWorldAuthority => CoinCourierReason.NoAuthority,
+                CoinCourierBankReason.NotPlaying => CoinCourierReason.WorldNotReady,
+                _ => CoinCourierReason.BankGateClosed,
+            };
+        }
+        return new CoinCourierSync.Snapshot(flags, availability, bankReason, (byte)RecruitPrice,
+            (byte)Math.Clamp(coins, 0, 255), (byte)PurseCapacity, shop.x, shop.y, shop.z, default);
+    }
+
+    internal static string AvailabilityText(CoinCourierAvailability availability) => availability switch
+    {
+        CoinCourierAvailability.Closed => "主机存档记录损坏",
+        CoinCourierAvailability.PersistenceFault => "主机存档捕获故障",
+        CoinCourierAvailability.ReadFault => "主机状态不可读",
+        _ => BlockerText(availability) ?? "已就绪",
+    };
+
+    internal static void SyncClientPresentation(Transform layer, CoinCourierSync.Engine sync)
+    {
+        if (layer == null || !CoinCourierNetwork.ClientActive
+            || sync.ClientSnapshot?.Has(CoinCourierSync.Flags.ActorPresent) != true)
+        {
+            ClearClientPresentation();
+            while (sync.TryDequeueFx(out _)) { }
+            return;
+        }
+
+        bool newView = !IsViewLive(_clientView);
+        if (newView)
+        {
+            if (Time.unscaledTime < _clientViewRetryAt) return;
+            CoinCourierVisuals.Destroy(_clientView);
+            _clientView = CoinCourierVisuals.Create(layer, ResolveVisualReference());
+            if (_clientView == null)
+            {
+                _clientViewRetryAt = Time.unscaledTime + ViewRetrySeconds;
+                return;
+            }
+        }
+
+        var motion = sync.ClientMotion;
+        bool visible = motion.Has(CoinCourierSync.MotionFlags.Visible);
+        bool playing = CoinCourierNetwork.ClientPlaying;
+        float delta = playing ? GameDelta() : 0f;
+        if (newView || _clientMotionVersion != sync.ClientMotionVersion)
+        {
+            _clientMotionVersion = sync.ClientMotionVersion;
+            _clientPosePhase = motion.Phase;
+        }
+        else if (!motion.Has(CoinCourierSync.MotionFlags.Paused)) _clientPosePhase += delta;
+
+        float z = layer.position.z;
+        var target = new Vector3(motion.X, motion.Y, z);
+        var current = _clientView.Transform.position;
+        bool snap = newView || (visible && !_clientVisible) || (target - current).sqrMagnitude > 2.25f;
+        Vector3 position = snap ? target : Vector3.Lerp(current, target, 1f - Mathf.Exp(-16f * delta));
+        RenderView(_clientView, position, motion.Has(CoinCourierSync.MotionFlags.FacingRight),
+            (CoinCourierPose)motion.Pose, _clientPosePhase, visible);
+        _clientVisible = visible;
+
+        var renderer = _clientView.Renderer;
+        while (sync.TryDequeueFx(out var fx))
+        {
+            if (fx.Kind == CoinCourierSync.FxKind.CancelTeleportFx)
+            {
+                CancelOwnedFx(ref _clientFxDepartHandle);
+                CancelOwnedFx(ref _clientFxArriveHandle);
+            }
+            else if (playing) PlayClientFx(fx, z, renderer);
+        }
+        CoinCourierCoinFlight.Tick(delta);
+    }
+
+    private static void PlayClientFx(CoinCourierSync.FxEvent fx, float z, SpriteRenderer renderer)
+    {
+        var position = new Vector3(fx.X, fx.Y, z);
+        int layer = renderer.sortingLayerID, order = renderer.sortingOrder;
+        if (fx.Kind == CoinCourierSync.FxKind.CoinFlight)
+        {
+            CoinCourierCoinFlight.Begin(position, new Vector3(fx.ToX, fx.ToY, z), layer, order + 1, renderer.sharedMaterial);
+            return;
+        }
+        var direction = fx.IsArrival ? CoinCourierTeleportDirection.Arrival : CoinCourierTeleportDirection.Departure;
+        var handle = CoinCourierTeleportFx.Begin(position, TeleportColor(), 1f, layer, order, CoinCourierTeleportStyle.Vertical,
+            direction, CoinCourierTiming.TeleportSeconds, renderer);
+        if (fx.IsArrival) _clientFxArriveHandle = handle;
+        else _clientFxDepartHandle = handle;
+    }
+
+    internal static void ClearClientPresentation()
+    {
+        if (_clientView != null)
+        {
+            CoinCourierVisuals.Destroy(_clientView);
+            _clientView = null;
+            CoinCourierCoinFlight.Clear();
+        }
+        CancelOwnedFx(ref _clientFxDepartHandle);
+        CancelOwnedFx(ref _clientFxArriveHandle);
+        _clientMotionVersion = 0;
+        _clientVisible = false;
+        _clientViewRetryAt = 0f;
+    }
+#endif
+
     // ---- 表现 ----
 
     private static float LayerZ()
@@ -1578,6 +1789,15 @@ internal static class CoinCourierRuntime
         catch (Exception) { return 0; }
     }
 
+    private static void BeginCoinFlight(Vector3 from, Vector3 to)
+    {
+        CoinCourierCoinFlight.Begin(from, to, SortingLayer(), SortingOrder() + 1, CurrentViewMaterial());
+#if BIE || (ANDROID && IL2CPP)
+        CoinCourierNetwork.BroadcastCoinFlight(from.x, from.y, to.x, to.y);
+        CoinCourierNetwork.NotifyHostDirty();
+#endif
+    }
+
     private static Color TeleportColor()
         => new Color(0.95f, 0.82f, 0.42f, 0.85f);
 
@@ -1596,6 +1816,9 @@ internal static class CoinCourierRuntime
                 direction, CoinCourierTiming.TeleportSeconds, body);
             if (direction == CoinCourierTeleportDirection.Arrival) _fxArriveHandle = handle;
             else _fxDepartHandle = handle;
+#if BIE || (ANDROID && IL2CPP)
+            CoinCourierNetwork.BroadcastTeleportFx(direction == CoinCourierTeleportDirection.Arrival, position.x, position.y);
+#endif
         }
         catch (Exception e)
         {
@@ -1608,6 +1831,9 @@ internal static class CoinCourierRuntime
     /// <summary>取消本业务当前持有的两个句柄（出发 + 到达）；过期句柄天然 no-op，不影响别人。</summary>
     private static void CancelTeleportFx()
     {
+#if BIE || (ANDROID && IL2CPP)
+        if (S.View != null || S.Layer != null) CoinCourierNetwork.BroadcastCancelTeleportFx();
+#endif
         CancelOwnedFx(ref _fxDepartHandle);
         CancelOwnedFx(ref _fxArriveHandle);
     }
@@ -1659,7 +1885,7 @@ internal static class CoinCourierRuntime
 
     private static void RenderCurrent()
     {
-        if (S.View == null || !ViewAlive()) return;   // 原生后台已回收：不动死对象，等 EnsureScene 的正常替换
+        if (S.View == null || !IsViewLive(S.View)) return;   // 原生后台已回收：不动死对象，等 EnsureScene 的正常替换
         float phase = S.Elapsed;
         CoinCourierPose pose = PoseFor(S.Phase, ref phase);
         RenderView(S.View, S.Position, S.Facing >= 0, pose, phase, S.Visible);

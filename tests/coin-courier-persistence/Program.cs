@@ -181,12 +181,45 @@ Harness.Test("ready requires the exact live/native gates", () =>
     Harness.False(Harness.State.Ready, "island capture in progress => not ready");
     IslandSaveData.isSavingGame = false;
     NetworkBigBoss.IsOnline = true;
-    Harness.False(Harness.State.Ready, "online => not ready");
-    NetworkBigBoss.IsOnline = false;
+    Harness.True(Harness.State.Ready, "online host => ready");
     NetworkBigBoss.HasWorldAuth = false;
     Harness.False(Harness.State.Ready, "no authority => not ready");
     NetworkBigBoss.HasWorldAuth = true;
     Harness.True(Harness.State.Ready, "all gates restored");
+});
+
+Harness.Test("online host stages island capture and guest save hooks preserve local prefs", () =>
+{
+    GlobalSaveData global = LiveWorld();
+    NetworkBigBoss.IsOnline = true;
+    var state = Harness.State;
+    Harness.True(state.TryRecordRecruitment(), "host records recruitment");
+    state.Purse.TryCreditTakenCoin(8);
+    Harness.IslandSave(global);
+    string saved = Harness.StoredRaw(global);
+    Harness.True(saved != null && Harness.StoredDocument(global) != null, "host stages and writes owned campaign");
+    state.Purse.TryCreditTakenCoin(8);
+    Harness.IslandSave(global);
+    string hostSave = Harness.StoredRaw(global);
+    Harness.True(hostSave != saved, "second host capture persists the updated purse");
+
+    NetworkBigBoss.HasWorldAuth = false;
+    Harness.False(state.Ready, "old state closes its transaction gate on the guest");
+    Harness.Tick();
+    Harness.True(Harness.State == null, "guest tick detaches prior authority state");
+    CoinCourierRuntime.Bind(state);
+    CoinCourierPersistence.EnsureBoundFromApplyToScene(CampaignSaveData.current);
+    Harness.True(Harness.State == null, "guest apply also detaches and cannot bind");
+    Harness.True(CoinCourierPersistence.BeginIslandSave(global.currentCampaign, Harness.SceneLand, 0) == null,
+        "guest cannot open a capture scope");
+    state.Purse.TryCreditTakenCoin(8);
+    int writes = global.prefs.SetCalls;
+    Harness.IslandSave(global);
+    Harness.GlobalSaveOnly(global);
+    CoinCourierPersistence.ObserveCampaignMutation(global);
+    CoinCourierPersistence.ObserveCampaignCreated(global, CampaignSaveData.current);
+    Harness.Eq(hostSave, Harness.StoredRaw(global), "guest callbacks leave local courier prefs byte-for-byte unchanged");
+    Harness.Eq(writes, global.prefs.SetCalls, "guest hooks never write courier prefs");
 });
 
 Harness.Test("ready reads both native prompt haglets and refuses unknown casts", () =>
@@ -1083,8 +1116,7 @@ Harness.Test("availability classifies the live gates without throwing", () =>
     Harness.Eq((int)CoinCourierAvailability.Ready, (int)state.Availability.Kind, "all gates restored");
 
     NetworkBigBoss.IsOnline = true;
-    Harness.Eq((int)CoinCourierAvailability.Online, (int)state.Availability.Kind, "online");
-    NetworkBigBoss.IsOnline = false;
+    Harness.Eq((int)CoinCourierAvailability.Ready, (int)state.Availability.Kind, "online host is ready");
     NetworkBigBoss.HasWorldAuth = false;
     Harness.Eq((int)CoinCourierAvailability.NoAuthority, (int)state.Availability.Kind, "no authority");
     NetworkBigBoss.HasWorldAuth = true;
@@ -1170,3 +1202,17 @@ Harness.Test("closed-global diagnostics are read-time identity-checked", () =>
 });
 
 return Harness.Finish();
+
+
+// Disabled Palace boundaries for the shared production hooks linked into this courier-only suite.
+internal sealed class PalacePaidCaptureToken { }
+internal sealed class PalacePaidPrefsToken { }
+
+internal static class PalacePaidResponsibility
+{
+    internal static PalacePaidCaptureToken BeginSourceCapture(int campaign, int land, int challenge) => null;
+    internal static void EndSourceCapture(PalacePaidCaptureToken token, bool ranOriginal, Exception error) { }
+    internal static void ObserveCaptureMarker(IslandSaveData island, bool ranOriginal) { }
+    internal static PalacePaidPrefsToken BeginPrefsPrepare(PrefsSaveData prefs) => null;
+    internal static void EndPrefsPrepare(PalacePaidPrefsToken token, bool ranOriginal, Exception error) { }
+}

@@ -773,6 +773,10 @@ public class Knight : Behaviour
 
     public Side side = Side.Left;
     public Wallet Wallet;
+    public int PlayerId = -1;
+    public object _unitController;
+    public Wallet _originalWallet;
+    public bool ShouldPlayerControl() => _unitController != null;
     public Character _character;
     public Damageable _damageable;
     public StateMachine _fsm;

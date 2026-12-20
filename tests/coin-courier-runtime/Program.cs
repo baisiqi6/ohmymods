@@ -83,7 +83,11 @@ Verify(CoinCourierGates.EvaluateBehavior(false, true, false, true, true, true, f
 Verify(CoinCourierGates.EvaluateBehavior(true, false, false, true, true, true, true, false, true, false)
     == CoinCourierBehaviorGate.NoAuthority, "lost authority clears even while paused");
 Verify(CoinCourierGates.EvaluateBehavior(true, true, true, true, true, true, true, false, true, false)
-    == CoinCourierBehaviorGate.Online, "an online session clears even while paused");
+    == CoinCourierBehaviorGate.Paused, "online host follows the normal pause gate");
+Verify(CoinCourierGates.EvaluateBehavior(true, true, true, true, true, true, false, false, true, false)
+    == CoinCourierBehaviorGate.Open, "online host can advance the state machine");
+Verify(CoinCourierGates.EvaluateBehavior(true, false, true, true, true, true, false, false, true, false)
+    == CoinCourierBehaviorGate.NoAuthority, "online guest cannot advance the state machine");
 Verify(CoinCourierGates.EvaluateBehavior(true, true, false, false, true, true, true, false, true, false)
     == CoinCourierBehaviorGate.WorldNotReady, "an invalid world clears even while paused");
 Verify(CoinCourierGates.EvaluateBehavior(true, true, false, true, false, true, true, false, true, false)

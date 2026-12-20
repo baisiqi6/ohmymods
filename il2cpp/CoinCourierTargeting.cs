@@ -39,8 +39,7 @@ internal static class CoinCourierTargeting
                 if (!CurrentCandidate(knight)) continue;
                 long life = KnightIdentityRuntime.GetLifetime(knight);
                 if (life <= 0) continue; // untracked/pool-ambiguous identities fail closed
-                Wallet wallet = knight.Wallet;
-                if (wallet == null) continue;
+                if (!TryOwnKnightWallet(knight, out Wallet wallet)) continue;
 
                 float readyAt = 0f;
                 if (nextEligibleAt != null) nextEligibleAt.TryGetValue(life, out readyAt);
@@ -79,8 +78,8 @@ internal static class CoinCourierTargeting
 
     /// <summary>
     /// Minimal current-target validity check shared with the economy layer: the Knight
-    /// must still be the live, non-dead, non-grabbed, non-embarking actor in the current
-    /// world layer, with the expected process lifetime and a readable wallet reference.
+    /// must still be the live, AI-controlled, non-grabbed, non-embarking actor in the current
+    /// world layer, with the expected process lifetime and its own original wallet.
     /// Reads the wallet reference only; it never reads or writes wallet values. Any
     /// state that cannot be read or confirmed fails closed.
     /// </summary>
@@ -91,10 +90,7 @@ internal static class CoinCourierTargeting
         {
             if (expectedLife == 0 || !CurrentCandidate(knight)) return false;
             if (KnightIdentityRuntime.GetLifetime(knight) != expectedLife) return false;
-            Wallet current = knight.Wallet;
-            if (current == null) return false;
-            wallet = current;
-            return true;
+            return TryOwnKnightWallet(knight, out wallet);
         }
         catch (Exception e)
         {
@@ -107,6 +103,20 @@ internal static class CoinCourierTargeting
             }
             return false;
         }
+    }
+
+    private static bool TryOwnKnightWallet(Knight knight, out Wallet wallet)
+    {
+        wallet = null;
+        Wallet current = knight.Wallet;
+        Wallet original = knight._originalWallet;
+        if (current == null || original == null || current.Pointer == IntPtr.Zero
+            || current.Pointer != original.Pointer) return false;
+        var walletObject = current.gameObject;
+        var knightObject = knight.gameObject;
+        if (walletObject == null || knightObject == null || walletObject.Pointer != knightObject.Pointer) return false;
+        wallet = current;
+        return true;
     }
 
     /// <summary>
@@ -122,6 +132,7 @@ internal static class CoinCourierTargeting
             || knight._character == null || knight._character.inert || knight._character.grabbed
             || knight._damageable == null || knight._damageable.isDead
             || knight._fsm == null || knight._fsm.Current == Knight.State.Embarking) return false;
+        if (knight.PlayerId != -1 || knight._unitController != null || knight.ShouldPlayerControl()) return false;
         Embarkee embarkee = knight._embarkee;
         if (embarkee != null && (embarkee.IsEmbarked || embarkee.IsTargetingEmbarkable
             || embarkee.EmbarkableTarget != null)) return false;

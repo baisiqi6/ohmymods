@@ -205,6 +205,11 @@ internal static partial class CoinCourierPersistence
     /// </summary>
     internal static void Tick()
     {
+        if (IsOnlineClient())
+        {
+            UnbindClientState();
+            return;
+        }
         try
         {
 #if BIE && (IL2CPP || MONO) && !ANDROID
@@ -244,6 +249,11 @@ internal static partial class CoinCourierPersistence
     /// </summary>
     internal static void EnsureBoundFromApplyToScene(CampaignSaveData applied)
     {
+        if (IsOnlineClient())
+        {
+            UnbindClientState();
+            return;
+        }
 #if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _runtimeBinding = null;
@@ -272,6 +282,7 @@ internal static partial class CoinCourierPersistence
 
     internal static SaveScope BeginIslandSave(int campaign, int land, int challenge)
     {
+        if (IsOnlineClient()) return null;
 #if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _runtimeBinding = null;
@@ -335,6 +346,7 @@ internal static partial class CoinCourierPersistence
     /// <summary>IslandSaveData.UpdateSavedWithRevisions 正常 postfix：仅同 scope 的同实例标成功。</summary>
     internal static void ObserveMarker(IslandSaveData island)
     {
+        if (IsOnlineClient()) return;
         SaveScope scope = _scope;
         if (scope == null || island == null) return;
         try
@@ -351,6 +363,7 @@ internal static partial class CoinCourierPersistence
     /// <summary>PrefsSaveData.PrepareBeforeSave prefix：只按幸存原生对象重排 staged，绝不采样 live。</summary>
     internal static void ObservePrepare(PrefsSaveData prefs)
     {
+        if (IsOnlineClient()) return;
 #if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _runtimeBinding = null;
@@ -376,6 +389,7 @@ internal static partial class CoinCourierPersistence
     /// </summary>
     internal static void ObserveCampaignMutation(GlobalSaveData instance)
     {
+        if (IsOnlineClient()) return;
 #if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _runtimeBinding = null;
@@ -400,6 +414,7 @@ internal static partial class CoinCourierPersistence
     /// </summary>
     internal static void ObserveDeleteRoutineState(DeleteCampaignRoutine routine)
     {
+        if (IsOnlineClient()) return;
         if (routine == null) return;
         try
         {
@@ -421,6 +436,7 @@ internal static partial class CoinCourierPersistence
     /// <summary>CreateNewCampaign postfix：新实例（原生总是 new）在下次同步拿到全新 Guid。</summary>
     internal static void ObserveCampaignCreated(GlobalSaveData instance, CampaignSaveData result)
     {
+        if (IsOnlineClient()) return;
 #if BIE && (IL2CPP || MONO) && !ANDROID
         FrameWorldContext.InvalidateSave();
         _runtimeBinding = null;
@@ -714,7 +730,7 @@ internal static partial class CoinCourierPersistence
         if (!scope.Live || scope.Binding == null) return;
         GlobalBinding bound = _bound;
         if (bound == null || bound.Closed) return;
-        if (SafeOnline()) return; // 联机不写本功能 state；不视为故障
+        if (!SafeHasWorldAuth()) return;
         // 本 campaign 的捕获故障不早退：它自己的下一次岛捕获是唯一重试点（完整成功链才清除；失败继续保留旧 staged）。
         CampaignBinding binding = scope.Binding;
         if (!TryVerifyScopeContext(scope, bound, binding, out string reason))
@@ -976,13 +992,12 @@ internal static partial class CoinCourierPersistence
 
     /// <summary>
     /// 交易门评估（顺序与原 TryReadGates 一致）；如实区分菜单暂停、非 Playing 加载、
-    /// Playing 时标暂停、保存中、联机不可用、无权限与世界未就绪。
+    /// Playing 时标暂停、保存中、无权限与世界未就绪。
     /// </summary>
     private static CoinCourierAvailabilityInfo EvaluateGates()
     {
         try
         {
-            if (NetworkBigBoss.IsOnline) return CoinCourierAvailabilityInfo.Of(CoinCourierAvailability.Online);
             if (!NetworkBigBoss.HasWorldAuth) return CoinCourierAvailabilityInfo.Of(CoinCourierAvailability.NoAuthority);
 #if IL2CPP
             Managers managers = Il2CppFastRead.ManagersInst();
@@ -996,7 +1011,11 @@ internal static partial class CoinCourierPersistence
             if (game == null || managers.world == null || managers.world.gameLayer == null)
                 return CoinCourierAvailabilityInfo.Of(CoinCourierAvailability.WorldUnavailable);
 #endif
-            if (game.state != Game.State.Playing)
+            if (game.state != Game.State.Playing
+#if BIE || (ANDROID && IL2CPP)
+                && !CoinCourierNetwork.RemoteMenuOpen(game)
+#endif
+                )
                 return CoinCourierAvailabilityInfo.Of(game.state == Game.State.Menu
                     ? CoinCourierAvailability.Menu
                     : CoinCourierAvailability.Loading);
@@ -1019,6 +1038,27 @@ internal static partial class CoinCourierPersistence
         {
             return CoinCourierAvailabilityInfo.Of(CoinCourierAvailability.ReadFault);
         }
+    }
+
+    private static bool IsOnlineClient()
+    {
+        try { return NetworkBigBoss.IsOnline && !NetworkBigBoss.HasWorldAuth; }
+        catch { return false; }
+    }
+
+    private static bool SafeHasWorldAuth()
+    {
+        try { return NetworkBigBoss.HasWorldAuth; }
+        catch { return false; }
+    }
+
+    private static void UnbindClientState()
+    {
+        var state = CoinCourierRuntime.State;
+        if (state != null) CoinCourierRuntime.Unbind(state);
+#if BIE && (IL2CPP || MONO) && !ANDROID
+        _runtimeBinding = null;
+#endif
     }
 
     private static bool TryHagletIdle(Il2CppObjectBase haglet, string name, out string reason)
