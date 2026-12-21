@@ -18,6 +18,8 @@ using Harmony = HarmonyLib.Harmony;
 internal static class EntityUpdateDispatch
 {
     private static Harmony _harmony;
+    internal static Action<Knight> ExternalKnightUpdatePrefix = null;
+    internal static Action<Knight> ExternalKnightUpdatePostfix = null;
 #if IL2CPP && (BIE || ANDROID)
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void MoverUpdateNative(IntPtr instance, IntPtr methodInfo);
@@ -320,6 +322,7 @@ internal static class EntityUpdateDispatch
         using (new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd))
 #endif
         {
+            ExternalKnightUpdatePrefix?.Invoke(knight);
             PatchRoles_SamuraiPowerDash.OnKnightUpdatePrefix(knight);
             PatchRoles_DeadlandsPowers.KnightUpdatePrefix(knight);
         }
@@ -327,6 +330,7 @@ internal static class EntityUpdateDispatch
 #if !ANDROID && BIE
         using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd);
 #endif
+        ExternalKnightUpdatePostfix?.Invoke(knight);
         PatchRoles_GreekFire.OnKnightUpdate(knight);
         PatchRoles_MedievalNorsePowers.ReconcileOnUpdate(knight);
         PatchRoles_SamuraiPowerDash.Tick(knight);
@@ -466,6 +470,7 @@ internal static class EntityUpdateDispatch
 #if !ANDROID && BIE
             using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd);
 #endif
+            ExternalKnightUpdatePrefix?.Invoke(__instance);
             PatchRoles_SamuraiPowerDash.OnKnightUpdatePrefix(__instance);
             PatchRoles_DeadlandsPowers.KnightUpdatePrefix(__instance);
         }
@@ -476,6 +481,7 @@ internal static class EntityUpdateDispatch
 #if !ANDROID && BIE
             using var _ = new PatchDiag_FrameWatch.Probe(FrameWatchBucket.KnightUpd);
 #endif
+            ExternalKnightUpdatePostfix?.Invoke(__instance);
             PatchRoles_GreekFire.OnKnightUpdate(__instance);
             PatchRoles_MedievalNorsePowers.ReconcileOnUpdate(__instance);
             PatchRoles_SamuraiPowerDash.Tick(__instance);

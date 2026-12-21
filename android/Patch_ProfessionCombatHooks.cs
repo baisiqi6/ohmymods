@@ -500,6 +500,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EgyptBannerBoost+UnregisterUnitPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EgyptBannerBoost+WorkerApplicableBuffsPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptKnightSquad+Hooks", throwOnError: true), expectedTargets: 16),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptKnightSquires+Hooks", throwOnError: true), expectedTargets: 39),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit+ValidateDemolitionPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit+ResetWallPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_EgyptDemolisherHermit+HolderInitPatch", throwOnError: true), expectedTargets: 1),

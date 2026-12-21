@@ -713,6 +713,7 @@ public static class PatchRoles_KnightStyle
         }
 #if (!ANDROID && BIE) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
         PatchRoles_EgyptKnightSquad.OnKnightStyleApplied(knight, state.StyleIndex);
+        PatchRoles_EgyptKnightSquires.OnKnightStyleApplied(knight, state.StyleIndex);
 #endif
     }
 
@@ -941,6 +942,7 @@ public static class PatchRoles_KnightStyle
             RemoveStylePointer(state);
 #if (!ANDROID && BIE) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
             PatchRoles_EgyptKnightSquad.OnKnightStripped(knight);
+            PatchRoles_EgyptKnightSquires.OnKnightStripped(knight);
 #endif
         }
     }
@@ -1066,6 +1068,8 @@ public static class PatchRoles_KnightStyle
                             bool egyptReady = RunIntegrityStep(PatchRoles_EgyptKnightSquad.PatrolPass);
                             yield return null;
                             if (!IsSupervisorWorld(world)) yield break;
+                            if (ModConfig.Enabled.Value)
+                                RunIntegrityStep(knights, static snapshot => PatchRoles_EgyptKnightSquires.PatrolPass(snapshot));
                             if (egyptReady && ModConfig.Enabled.Value)
 #endif
                                 RunIntegrityStep(knights, static snapshot => KnightIdentityNetwork.Sync(snapshot));
@@ -1202,6 +1206,7 @@ public static class PatchRoles_KnightStyle
             PatchRoles_NorseSquad.PatrolPass();
 #if (!ANDROID && BIE) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
             PatchRoles_EgyptKnightSquad.PatrolPass();
+            PatchRoles_EgyptKnightSquires.PatrolPass(knights);
 #endif
             KnightIdentityNetwork.Sync(knights);
         }
@@ -1921,6 +1926,9 @@ public static class World_OnLevelLoaded_KnightStyleHost_Patch
     [HarmonyPostfix]
     private static void Postfix(World __instance)
     {
+#if (!ANDROID && BIE) || (ANDROID && (KTC_GAME_248 || KTC_GAME_250))
+        if (__instance != null) PatchRoles_EgyptKnightSquires.EnsureRegistered();
+#endif
         if (!ModConfig.Enabled.Value || __instance == null) return;
         try
         {

@@ -3790,7 +3790,7 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
-        int expectedOwnerCount = !hasLurkerHooks ? 477 : isAndroid245 ? 513 : 512;
+        int expectedOwnerCount = !hasLurkerHooks ? 477 : isAndroid245 ? 514 : 513;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";
@@ -4107,6 +4107,7 @@ internal static class ArtifactChecks
             ("Text_OnEnable_StaticBestFit", 1, false),
             ("Boat_JavelinCapacity_Patch", 1, true),
             ("PatchRoles_EgyptKnightSquad+Hooks", 16, true),
+            ("PatchRoles_EgyptKnightSquires+Hooks", 39, true),
             ("PatchRoles_EgyptDemolisherHermit+ValidateDemolitionPatch", 1, true),
             ("PatchWorld_EgyptFleetBoats+ApplyToScenePatch", 1, true),
             ("PatchWorld_EgyptFleetBoats+ApplyFleetCarryPatch", 1, true),
@@ -4166,7 +4167,7 @@ internal static class ArtifactChecks
                 6 => OpCodes.Ldc_I4_6,
                 7 => OpCodes.Ldc_I4_7,
                 8 => OpCodes.Ldc_I4_8,
-                9 or 14 or 16 or 17 or 23 or 25 => OpCodes.Ldc_I4_S,
+                9 or 14 or 16 or 17 or 23 or 25 or 39 => OpCodes.Ldc_I4_S,
                 _ => throw new ArgumentOutOfRangeException(nameof(expectedTargets))
             };
             Checks.Check(!registrationConstructor.IsNil && constructor + 1 < instructions.Count
