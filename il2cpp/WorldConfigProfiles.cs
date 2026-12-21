@@ -767,6 +767,8 @@ internal static partial class WorldConfigProfiles
 #endif
     }
 
+    internal static Action EgyptKnightSquiresTick = null;
+
     internal static void Tick()
     {
         Tick(fromGameplayLoad: false);
@@ -776,6 +778,7 @@ internal static partial class WorldConfigProfiles
         ExtensionIslandNetwork.Tick();
 #endif
         PatchWorld_GreedGrowBoss.Tick();
+        EgyptKnightSquiresTick?.Invoke();
         CoopRpcTransport.Tick();
     }
 
