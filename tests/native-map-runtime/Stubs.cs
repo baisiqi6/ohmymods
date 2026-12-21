@@ -182,9 +182,11 @@ namespace UnityEngine
             if (image != null) clone.AddComponent<UnityEngine.UI.Image>().sprite = image.sprite;
             var text = original.GetComponent<UnityEngine.UI.Text>();
             if (text != null) clone.AddComponent<UnityEngine.UI.Text>().text = text.text;
-            if (original.GetComponent<UnityEngine.UI.Button>() != null) clone.AddComponent<UnityEngine.UI.Button>();
+            var button = original.GetComponent<UnityEngine.UI.Button>();
+            if (button != null) clone.AddComponent<UnityEngine.UI.Button>().interactable = button.interactable;
             for (int i = 0; i < original.transform.childCount; i++)
                 Instantiate(original.transform.GetChild(i).gameObject, clone.transform, false);
+            if (!original.activeSelf) clone.SetActive(false);
             return clone;
         }
 

@@ -3045,7 +3045,7 @@ namespace KingdomEnhancedMod
                         detailPageIndex, detailPageCount, detailPageCapacity, fingerprint, effectiveFingerprint))
                 {
                     // 无原生 Button/Text 样式可克隆 → 不造 GUILabel/字体，诚实整体 fallback（无部分态）。
-                    MapIconLog.Warn("detail pager unavailable (no native button style); whole fallback land=" + landIndex);
+                    MapIconLog.Warn("detail pager unavailable; whole fallback land=" + landIndex);
                     if (!overview)
                     {
                         DiagnoseDetail(menu, land, landIndex, -1, "pager-fail", reign, view,
@@ -3333,9 +3333,7 @@ namespace KingdomEnhancedMod
             Transform cursor = transform;
             for (int depth = 0; cursor != null && depth < 12; depth++, cursor = cursor.parent)
             {
-                if (cursor.name == "KEM_MapResourceIcons" || cursor.name == "KEM_MapIconSources" ||
-                    cursor.name == MapOverviewLandmarkAssets.NodeName ||
-                    cursor.name == MapOverviewSeaDecorAssets.NodeName) return true;
+                if (ExtensionIslandMapPlan.IsSelfGeneratedNode(cursor.name)) return true;
             }
             return false;
         }
@@ -6518,42 +6516,173 @@ namespace KingdomEnhancedMod
             catch (Exception) { return default; }
         }
 
+        private static Text FindPagerTextSource(GameObject styleSource, MapTimelineMenuGreece menu)
+        {
+            Text template = SelectText(styleSource.GetComponentsInChildren<Text>(true));
+            if (template != null) return template;
+            template = SelectText(menu.GetComponentsInChildren<Text>(true));
+            if (template != null) return template;
+
+            Transform root = menu.transform;
+            while (root.parent != null) root = root.parent;
+            return SelectText(root.GetComponentsInChildren<Text>(true));
+
+            Text SelectText(IEnumerable<Text> candidates)
+            {
+                if (candidates == null) return null;
+#if BIE || ANDROID
+                Text best = null;
+                int bestScore = -1;
+#endif
+                foreach (Text candidate in candidates)
+                {
+                    if (candidate == null || candidate.gameObject == null || IsUnderOwnHolder(candidate.transform)) continue;
+#if BIE || ANDROID
+                    bool localized = false;
+                    bool hasLayout = false;
+                    foreach (Component component in candidate.GetComponents<Component>())
+                    {
+                        string name = PagerComponentTypeName(component);
+                        if (name == "LocalizedText") localized = true;
+                        if (name == "ContentSizeFitter" || name == "LayoutElement") hasLayout = true;
+                    }
+                    int score = (localized ? 0 : 4) + (hasLayout ? 0 : 2);
+                    Font font = candidate.font;
+                    if (font != null)
+                    {
+                        score++;
+                        if (font.dynamic && font.name != "stgotic") score += 2;
+                    }
+                    if (score <= bestScore) continue;
+                    best = candidate;
+                    bestScore = score;
+#else
+                    return candidate;
+#endif
+                }
+#if BIE || ANDROID
+                return best;
+#else
+                return null;
+#endif
+            }
+        }
+
+#if BIE || ANDROID
+        private static string PagerComponentTypeName(Component component)
+        {
+            if (component == null) return null;
+#if MONO
+            return component.GetType().Name;
+#else
+            return component.GetIl2CppType()?.Name;
+#endif
+        }
+#endif
+
         /// <summary>克隆原生按钮样式（保游戏字体/style），立即清掉克隆体上的旧 listener。</summary>
         private static Button ClonePagerButton(GameObject styleSource, RectTransform parent, float x, string label)
         {
+            GameObject clone = null;
             try
             {
-                GameObject clone = UnityEngine.Object.Instantiate(styleSource, parent, false);
+                clone = UnityEngine.Object.Instantiate(styleSource, parent, false);
                 clone.name = "KEM_DetailPagerButton";
                 RectTransform rect = clone.GetComponent<RectTransform>();
-                if (rect != null) rect.anchoredPosition = new Vector2(x, 0f);
+                if (rect != null)
+                {
+                    rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
+                    rect.anchoredPosition = new Vector2(x, 0f);
+                }
                 Button button = clone.GetComponent<Button>();
-                if (button == null) button = clone.GetComponentInChildren<Button>();
-                if (button == null) return null;
+                if (button == null)
+                {
+                    var buttons = clone.GetComponentsInChildren<Button>(true);
+                    if (buttons != null && buttons.Length > 0) button = buttons[0];
+                }
+                if (button == null)
+                {
+                    DestroyQuiet(clone);
+                    return null;
+                }
+                button.interactable = true;
                 button.onClick = new Button.ButtonClickedEvent();   // 旧回调（原岛导航）立即丢弃
+#if BIE || ANDROID
+                Navigation nav = button.navigation;
+                nav.mode = Navigation.Mode.None;
+                button.navigation = nav;
+#endif
                 var texts = clone.GetComponentsInChildren<Text>(true);
                 if (texts != null && texts.Length > 0) texts[0].text = label;
+                else if (rect != null)
+                {
+                    Vector3 scale = rect.localScale;
+                    float sx = Mathf.Abs(scale.x) > 0.01f ? Mathf.Abs(scale.x) : 1f;
+                    float sy = Mathf.Abs(scale.y) > 0.01f ? Mathf.Abs(scale.y) : 1f;
+                    float sz = Mathf.Abs(scale.z) > 0.01f ? Mathf.Abs(scale.z) : 1f;
+                    rect.localScale = new Vector3(x > 0f ? -sx : sx, sy, sz);
+                }
+                clone.SetActive(true);
                 return button;
             }
-            catch (Exception) { return null; }
+            catch (Exception)
+            {
+                DestroyQuiet(clone);
+                return null;
+            }
         }
 
         /// <summary>页标签：克隆原生 Text 节点自身（不带按钮行为），保字体/style。</summary>
-        private static Text ClonePagerLabel(GameObject styleSource, RectTransform parent)
+        private static Text ClonePagerLabel(Text template, RectTransform parent)
         {
+            if (template == null || template.gameObject == null) return null;
+            GameObject clone = null;
             try
             {
-                var texts = styleSource.GetComponentsInChildren<Text>(true);
-                if (texts == null || texts.Length == 0) return null;
-                GameObject clone = UnityEngine.Object.Instantiate(texts[0].gameObject, parent, false);
+                clone = UnityEngine.Object.Instantiate(template.gameObject, parent, false);
                 clone.name = "KEM_DetailPagerLabel";
-                RectTransform rect = clone.GetComponent<RectTransform>();
-                if (rect != null) rect.anchoredPosition = new Vector2(0f, 0f);
                 Text text = clone.GetComponent<Text>();
-                if (text != null) text.text = string.Empty;
+                if (text == null)
+                {
+                    DestroyQuiet(clone);
+                    return null;
+                }
+#if BIE || ANDROID
+                foreach (Component component in clone.GetComponents<Component>())
+                {
+                    string name = PagerComponentTypeName(component);
+                    if (name != "LocalizedText" && name != "ContentSizeFitter" && name != "LayoutElement") continue;
+                    Behaviour behaviour = component.TryCast<Behaviour>();
+                    if (behaviour != null) behaviour.enabled = false;
+                    UnityEngine.Object.Destroy(component);
+                }
+#endif
+                RectTransform rect = clone.GetComponent<RectTransform>();
+                if (rect != null)
+                {
+                    rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
+                    rect.anchoredPosition = Vector2.zero;
+                    rect.localScale = Vector3.one;
+                    rect.sizeDelta = new Vector2(48f, 20f);
+                }
+                text.text = string.Empty;
+                text.raycastTarget = false;
+                text.color = new Color(0.22f, 0.17f, 0.12f, 1f);
+#if BIE || ANDROID
+                text.alignment = TextAnchor.MiddleCenter;
+                text.fontSize = 8;
+                text.resizeTextForBestFit = false;
+                text.horizontalOverflow = HorizontalWrapMode.Overflow;
+                text.verticalOverflow = VerticalWrapMode.Overflow;
+#endif
+                clone.SetActive(true);
                 return text;
             }
-            catch (Exception) { return null; }
+            catch (Exception)
+            {
+                DestroyQuiet(clone);
+                return null;
+            }
         }
 
         private static void UpdatePagerLabel(DetailPager pager)
@@ -6576,6 +6705,7 @@ namespace KingdomEnhancedMod
             MapTimelineMenuGreece menu, List<MapIconRequest> requests, List<UIMapIcon> sources, int requestCount,
             int pageIndex, int pages, int perPage, int baseFingerprint, int effectiveFingerprint)
         {
+            GameObject root = null;
             try
             {
                 if (view == null || view.Holder == null || land == null || menu == null) return false;
@@ -6605,6 +6735,8 @@ namespace KingdomEnhancedMod
                 }
                 catch (Exception) { stableHost = null; }
                 if (stableHost == null) return false;
+                Text template = FindPagerTextSource(styleSource, menu);
+                if (template == null) return false;
 
                 var pager = new DetailPager
                 {
@@ -6629,22 +6761,26 @@ namespace KingdomEnhancedMod
                     OwnerToken = ownerToken,
                     ReignIndex = ReadReignIndex(),
                 };
-                var root = new GameObject("KEM_DetailPager");
+                root = new GameObject("KEM_DetailPager");
                 root.SetActive(false);
                 RectTransform rootRect = root.AddComponent<RectTransform>();
                 rootRect.SetParent(stableHost, false);
                 rootRect.anchorMin = new Vector2(0.5f, 0f);
                 rootRect.anchorMax = new Vector2(0.5f, 0f);
                 rootRect.pivot = new Vector2(0.5f, 0f);
-                rootRect.sizeDelta = new Vector2(160f, 30f);
+                rootRect.sizeDelta = new Vector2(120f, 24f);
                 rootRect.anchoredPosition = new Vector2(0f, 4f);
                 rootRect.localScale = Vector3.one;
 
                 pager.Root = root;
-                pager.Prev = ClonePagerButton(styleSource, rootRect, -56f, "◀");
-                pager.Next = ClonePagerButton(styleSource, rootRect, 56f, "▶");
-                pager.Label = ClonePagerLabel(styleSource, rootRect);
-                if (pager.Prev == null || pager.Next == null || pager.Label == null) return false;
+                pager.Prev = ClonePagerButton(styleSource, rootRect, -36f, "◀");
+                pager.Next = ClonePagerButton(styleSource, rootRect, 36f, "▶");
+                pager.Label = ClonePagerLabel(template, rootRect);
+                if (pager.Prev == null || pager.Next == null || pager.Label == null)
+                {
+                    DestroyQuiet(root);
+                    return false;
+                }
 #if MONO
                 pager.Prev.onClick.AddListener(() => OnDetailPageStep(pager, -1));
 #else
@@ -6657,12 +6793,13 @@ namespace KingdomEnhancedMod
 #endif
                 UpdatePagerLabel(pager);
                 DestroyDetailPagerAt(pagerSlot);   // exact-slot 替换：旧 pager 回调清空，不占本 tuple 槽位
-                _detailPagers[pagerSlot] = pager;
                 root.SetActive(true);
+                _detailPagers[pagerSlot] = pager;
                 return true;
             }
             catch (Exception e)
             {
+                DestroyQuiet(root);
                 MapIconLog.Once("detail-pager-create-" + e.GetType().Name, "detail pager create failed: " + e.Message);
                 return false;
             }
@@ -6867,6 +7004,7 @@ namespace KingdomEnhancedMod
                     return DetailPageRebuildOutcome.RolledBack;
                 }
                 pager.PageIndex = pageIndex;
+                view.PageIndex = pageIndex;
                 pager.Fingerprint = view.Fingerprint = pager.BaseFingerprint * 31 + pageIndex + 1;
                 UpdatePagerLabel(pager);
                 return DetailPageRebuildOutcome.Committed;
