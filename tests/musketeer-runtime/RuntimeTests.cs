@@ -13,6 +13,7 @@ namespace MusketeerRuntimeTests
         internal static void Run()
         {
             Case.Run("apply writes absolute 2x cadence, clones the SO, boosts range", ApplyPackage);
+            Case.Run("samurai package switches both ways and returns knight cadence by field", SamuraiPackage);
             Case.Run("apply is idempotent (no double scaling)", ApplyIdempotent);
             Case.Run("an armed musketeer reconciles once per tick", ReconcileOncePerTick);
             Case.Run("enemy scanner keeps its native threats (ShouldFlee preserved)", NativeThreatsPreserved);
@@ -71,6 +72,65 @@ namespace MusketeerRuntimeTests
             Check.True(wildlife.Invoke(Fixture.NewDeer()), "a daytime deer is a hunt target");
             Check.False(wildlife.Invoke(Fixture.NewEnemy(EnemyType.TrollWeak)), "enemies are never wildlife targets");
             Check.False(wildlife.Invoke(Fixture.NewCritter()), "rabbits and other small animals stay excluded");
+        }
+
+        private static void SamuraiPackage()
+        {
+            Archer archer = PrepareArcher();
+            var nativeAttack = archer._arrowAttack;
+            var nativeInterval = archer._shootIntervalRange;
+            float nativeCooldown = archer.shootCooldownTime;
+            archer.shootCooldownWithKnightTime = 1.75f;
+            bool samurai = false;
+            MusketeerRuntime.IsSamuraiMusketeerHook = _ => samurai;
+            MusketeerRuntime.SamuraiRangeMultiplier = 0.75f;
+            MusketeerRuntime.SamuraiCadenceHook = reduction => new(0.20f, new Vector2(0.10f, 0.10f),
+                2.50f + reduction, 2.80f, 0f);
+            try
+            {
+                MusketeerRuntime.Tick();
+                Check.Near(12f, archer.shootRange, 1e-5f, "ordinary first package");
+                Check.Near(1.75f, archer.shootCooldownWithKnightTime, 1e-5f, "ordinary knight field untouched");
+
+                samurai = true;
+                MusketeerRuntime.Tick();
+                Check.True(MusketeerRuntime.HasSamuraiPackage(archer), "variant installed");
+                Check.Near(6f, archer.shootRange, 1e-5f, "samurai range");
+                Check.Near(6f, archer._enemyScanner.range, 1e-5f, "scanner range");
+                Check.Near(6f, archer._enemyScanner.rangeBehind, 1e-5f, "scanner behind range");
+                Check.Near(nativeAttack._shotMagnitude * System.Math.Sqrt(0.75), archer._arrowAttack._shotMagnitude, 1e-5f,
+                    "samurai clone uses square root range multiplier");
+                Check.Near(0.20f, archer.shootPrepTime, 1e-5f, "samurai prep");
+                Check.Near(0.10f, archer._shootIntervalRange.x, 1e-5f, "samurai interval min");
+                Check.Near(0.10f, archer._shootIntervalRange.y, 1e-5f, "samurai interval max");
+                Check.Near(2.50f, archer.shootCooldownTime, 1e-5f, "normal cooldown write");
+                Check.Near(2.50f, archer.shootCooldownWithKnightTime, 1e-5f, "knight cooldown write");
+                Check.Near(2.80f, MusketeerRuntime.ConsumeShotGate(archer), 1e-5f, "shot gate");
+                Check.Equal(1, archer.minAttempts, "one attempt min");
+                Check.Equal(1, archer.maxAttempts, "one attempt max");
+                Check.Near(0f, archer.perfectArrowProbability, 1e-5f, "no perfect arrows");
+
+                samurai = false;
+                MusketeerRuntime.Tick();
+                Check.True(!MusketeerRuntime.HasSamuraiPackage(archer), "ordinary variant restored");
+                Check.Near(12f, archer.shootRange, 1e-5f, "ordinary range restored");
+                Check.Near(1.75f, archer.shootCooldownWithKnightTime, 1e-5f, "knight cooldown restored");
+
+                samurai = true;
+                MusketeerRuntime.Tick();
+                archer.shootCooldownWithKnightTime = 7f;
+                MusketeerIdentity.Units.Clear();
+                MusketeerRuntime.Tick();
+                Check.Near(7f, archer.shootCooldownWithKnightTime, 1e-5f, "external knight cooldown preserved");
+                Check.Near(nativeCooldown, archer.shootCooldownTime, 1e-5f, "owned cooldown restored independently");
+                Check.Near(nativeInterval.x, archer._shootIntervalRange.x, 1e-5f, "native interval restored");
+                Check.True(archer._arrowAttack == nativeAttack, "native attack restored");
+            }
+            finally
+            {
+                MusketeerRuntime.IsSamuraiMusketeerHook = null;
+                MusketeerRuntime.SamuraiCadenceHook = null;
+            }
         }
 
         private static void ApplyIdempotent()

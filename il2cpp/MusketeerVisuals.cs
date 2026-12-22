@@ -51,6 +51,23 @@ internal enum MusketeerVisualFallback
 internal static class MusketeerVisuals
 {
     internal static Action<Archer> RoleScaleChanged = null;
+    internal static Func<Archer, bool> IsSamuraiVisualUnitHook;
+    internal static Func<SamuraiAtlasView> LoadSamuraiAtlasHook;
+
+    internal interface ISamuraiAnimation
+    {
+        void SetMotion(MusketeerMotion motion, double now, double normalizedTime, double clipLength, float delta);
+        void SetAiming(bool aiming, double now);
+        void NotifyShot(double now, double nextEligibleShotTime);
+        int FrameAt(double now);
+    }
+
+    internal sealed record SamuraiAtlasView(Sprite[] Sprites, float Scale, bool DefaultFacingRight,
+        Vector2 MuzzleLocal, Func<ISamuraiAnimation> CreateAnimation);
+
+    private static SamuraiAtlasView _samuraiAtlas;
+    private static AtlasState _samuraiAtlasState;
+
 
     private const string ResourceName = "KingdomEnhancedMod.MusketeerAtlas.png";
     private const string LeisureResourceName = "KingdomEnhancedMod.MusketeerLeisure.png";
@@ -77,7 +94,9 @@ internal static class MusketeerVisuals
         internal Transform OwnTransform;
 #endif
         internal bool HidNative;
-        internal float AppliedScaleY;
+        internal float AppliedScaleY, AppliedScaleX;
+        internal bool IsSamuraiVisual;
+        internal ISamuraiAnimation SamuraiAnimation;
         internal int LastFrame = -1;
         internal int LastLeisureFrame = -1;
         internal int LeisureFrame = -1;
@@ -328,6 +347,64 @@ internal static class MusketeerVisuals
         }
     }
 
+    internal static void SetSamuraiAtlasForTests(Sprite[] sprites, SamuraiAtlasView layout = null)
+    {
+        _samuraiAtlas = layout == null || sprites == null ? null : layout with { Sprites = sprites };
+        _samuraiAtlasState = _samuraiAtlas == null ? AtlasState.Unavailable : AtlasState.Ready;
+    }
+
+    private static bool EnsureSamuraiAtlas()
+    {
+        if (_samuraiAtlasState == AtlasState.Unknown)
+        {
+            _samuraiAtlasState = AtlasState.Unavailable;
+            _samuraiAtlas = LoadSamuraiAtlasHook?.Invoke();
+            if (_samuraiAtlas != null) _samuraiAtlasState = AtlasState.Ready;
+        }
+        return _samuraiAtlasState == AtlasState.Ready;
+    }
+
+    private static bool WantsSamurai(Archer archer)
+    {
+#if BIE || (ANDROID && IL2CPP)
+        if (MusketeerNetwork.IsOnlineClient) return MusketeerNetwork.IsClientSamuraiMusketeer(archer);
+#endif
+        return IsSamuraiVisualUnitHook?.Invoke(archer) == true;
+    }
+
+    private static void UpdateVariant(VisualState state)
+    {
+        bool samurai = WantsSamurai(state.Ref) && EnsureSamuraiAtlas();
+        if (samurai == state.IsSamuraiVisual) return;
+        state.IsSamuraiVisual = samurai;
+        state.SamuraiAnimation = samurai ? _samuraiAtlas.CreateAnimation() : null;
+        state.Animation.SetMotion(MusketeerMotion.Unknown, NowSeconds(), 0d, 0d, 0f);
+        state.Leisure?.Cancel();
+        state.LeisureFrame = state.LastFrame = state.LastLeisureFrame = -1;
+    }
+
+    internal static bool TryComputeSamuraiMuzzle(Archer archer, out Vector2 origin, out float facing)
+    {
+        origin = default;
+        facing = 0f;
+        if (!EnsureSamuraiAtlas()) return false;
+        SpriteRenderer native = FindNativeRenderer(archer);
+        if (native == null) return false;
+        Transform anchor = native.transform;
+        if (anchor == null) return false;
+        float sign = native.flipX ? -1f : 1f;
+        Vector2 muzzle = _samuraiAtlas.MuzzleLocal;
+        float roleScale = MusketeerAtlas.CurrentAppearanceScaleY / MusketeerAtlas.AppearanceScale;
+        Vector3 world = anchor.TransformPoint(new Vector3(muzzle.x * sign * _samuraiAtlas.Scale,
+            muzzle.y * roleScale * _samuraiAtlas.Scale, 0f));
+        float scaleX = anchor.lossyScale.x;
+        if (!float.IsFinite(world.x) || !float.IsFinite(world.y) || !float.IsFinite(scaleX) || Math.Abs(scaleX) < 1e-6f)
+            return false;
+        origin = new Vector2(world.x, world.y);
+        facing = (scaleX < 0f ? -1f : 1f) * sign;
+        return true;
+    }
+
     /// <summary>为火铳手建立自有视觉（幂等）。全部步骤"先就绪、后隐藏"：任一步失败原版外观保持。</summary>
     internal static void Apply(Archer archer)
     {
@@ -360,8 +437,9 @@ internal static class MusketeerVisuals
         {
             return;
         }
-        if (!EnsureAtlas()) return;
-        EnsureLeisureAtlas();
+        bool hasSamurai = WantsSamurai(archer) && EnsureSamuraiAtlas();
+        if (!hasSamurai && !EnsureAtlas()) return;
+        if (!hasSamurai) EnsureLeisureAtlas();
 
         Transform anchor;
         try
@@ -396,8 +474,10 @@ internal static class MusketeerVisuals
             state.Root.transform.localPosition = Vector3.zero;
             state.Root.transform.localRotation = Quaternion.identity;
             // 自有外观宽度固定，角色倍率只作用于高度。
-            state.AppliedScaleY = MusketeerAtlas.CurrentAppearanceScaleY;
-            state.Root.transform.localScale = new Vector3(MusketeerAtlas.AppearanceScale, state.AppliedScaleY, 1f);
+            UpdateVariant(state);
+            state.AppliedScaleX = hasSamurai ? _samuraiAtlas.Scale : MusketeerAtlas.AppearanceScale;
+            state.AppliedScaleY = MusketeerAtlas.CurrentAppearanceScaleY * state.AppliedScaleX / MusketeerAtlas.AppearanceScale;
+            state.Root.transform.localScale = new Vector3(state.AppliedScaleX, state.AppliedScaleY, 1f);
 
             CopyRendererLook(state);
             Visuals[goId] = state;
@@ -454,14 +534,20 @@ internal static class MusketeerVisuals
             {
                 if (!Visuals.TryGetValue(Scratch[i], out VisualState state)) continue;
                 if (!Valid(state)) { RemoveByKey(state.GoId); continue; }
-                if (state.AppliedScaleY != scaleY)
+                UpdateVariant(state);
+                if (!state.IsSamuraiVisual && _atlasState == AtlasState.Unknown) EnsureAtlas();
+                if (!state.IsSamuraiVisual) EnsureLeisureAtlas();
+                float width = state.IsSamuraiVisual ? _samuraiAtlas.Scale : MusketeerAtlas.AppearanceScale;
+                float height = scaleY * width / MusketeerAtlas.AppearanceScale;
+                if (state.AppliedScaleX != width || state.AppliedScaleY != height)
                 {
 #if IL2CPP && !ANDROID
-                    Il2CppFastRead.TransformSetLocalScale(state.OwnTransform, new Vector3(MusketeerAtlas.AppearanceScale, scaleY, 1f));
+                    Il2CppFastRead.TransformSetLocalScale(state.OwnTransform, new Vector3(width, height, 1f));
 #else
-                    state.Root.transform.localScale = new Vector3(MusketeerAtlas.AppearanceScale, scaleY, 1f);
+                    state.Root.transform.localScale = new Vector3(width, height, 1f);
 #endif
-                    state.AppliedScaleY = scaleY;
+                    state.AppliedScaleX = width;
+                    state.AppliedScaleY = height;
                 }
                 CopyRendererLook(state);
                 ApplyNativePose(state, now, delta, leisureDelta);
@@ -482,7 +568,13 @@ internal static class MusketeerVisuals
             if (goId == 0 || !Visuals.TryGetValue(goId, out VisualState state)) return;
             if (!SameObject(state, archer)) return;
             double now = NowSeconds();
+            UpdateVariant(state);
             state.Leisure?.Cancel();
+            if (state.SamuraiAnimation != null)
+            {
+                state.SamuraiAnimation.NotifyShot(now, nextEligibleShotTime);
+                return;
+            }
             state.Animation.NotifyShot(now, nextEligibleShotTime);
             if (state.LastLeisureFrame >= 0 && state.Own != null
                 && _sprites != null && _sprites.Length > MusketeerAtlas.FireFirstFrame)
@@ -562,23 +654,25 @@ internal static class MusketeerVisuals
                 motion = ClassifyNativeState(hash);
                 state.NativeStateHash = hash;
                 state.NativeNormalizedTime = normalizedTime;
-                state.Animation.SetMotion(motion, now, normalizedTime, clipLength, delta);
+                if (state.SamuraiAnimation != null) state.SamuraiAnimation.SetMotion(motion, now, normalizedTime, clipLength, delta);
+                else state.Animation.SetMotion(motion, now, normalizedTime, clipLength, delta);
                 readable = motion != MusketeerMotion.Unknown;
             }
             else
             {
-                state.Animation.SetMotion(MusketeerMotion.Unknown, now, 0d, 0d, delta);
+                SuspendMotion(state, now, delta);
             }
 
             aiming = motion == MusketeerMotion.Gun || HasGroundTarget(state.Ref);
-            state.Animation.SetAiming(aiming, now);
+            if (state.SamuraiAnimation != null) state.SamuraiAnimation.SetAiming(aiming, now);
+            else state.Animation.SetAiming(aiming, now);
         }
         catch (Exception)
         {
-            state.Animation.SetMotion(MusketeerMotion.Unknown, now, 0d, 0d, delta);
+            SuspendMotion(state, now, delta);
         }
 
-        int frame = state.Animation.Tick(now);
+        int frame = state.SamuraiAnimation?.FrameAt(now) ?? state.Animation.Tick(now);
         MusketeerVisualFallback reason = MusketeerVisualFallback.None;
         if (!readable && motion != MusketeerMotion.Gun)
             reason = hasAnimator ? MusketeerVisualFallback.UnknownState : MusketeerVisualFallback.NoAnimator;
@@ -592,11 +686,17 @@ internal static class MusketeerVisuals
         bool show = frame >= 0 && !nativeHidden && reason == MusketeerVisualFallback.None;
 
         state.LeisureFrame = state.Leisure != null
-            ? state.Leisure.Tick(leisureDelta, _leisureSprites != null && show
+            ? state.Leisure.Tick(leisureDelta, !state.IsSamuraiVisual && _leisureSprites != null && show
                 && motion == MusketeerMotion.Idle && state.Animation.CurrentAction == MusketeerAction.Idle
                 && !aiming && LeisureEligible(state.Ref)) : -1;
 
         ApplyFrame(state, show ? frame : -1, reason);
+    }
+
+    private static void SuspendMotion(VisualState state, double now, float delta)
+    {
+        if (state.SamuraiAnimation != null) state.SamuraiAnimation.SetMotion(MusketeerMotion.Unknown, now, 0d, 0d, delta);
+        else state.Animation.SetMotion(MusketeerMotion.Unknown, now, 0d, 0d, delta);
     }
 
     /// <summary>
@@ -642,7 +742,8 @@ internal static class MusketeerVisuals
         bool show = frame >= 0;
         if (show)
         {
-            Sprite sprite = _sprites != null && frame < _sprites.Length ? _sprites[frame] : null;
+            Sprite[] sprites = state.IsSamuraiVisual ? _samuraiAtlas.Sprites : _sprites;
+            Sprite sprite = sprites != null && frame < sprites.Length ? sprites[frame] : null;
             if (!Live(sprite))
             {
                 show = false;
@@ -752,7 +853,7 @@ internal static class MusketeerVisuals
                 Il2CppFastRead.RendererSetSortingLayerID(own, sortingLayer);
             int order = Il2CppFastRead.RendererSortingOrder(native);
             if (Il2CppFastRead.RendererSortingOrder(own) != order) Il2CppFastRead.RendererSetSortingOrder(own, order);
-            bool flipX = Il2CppFastRead.SpriteFlipX(native);
+            bool flipX = Il2CppFastRead.SpriteFlipX(native) ^ (state.IsSamuraiVisual && !_samuraiAtlas.DefaultFacingRight);
             if (Il2CppFastRead.SpriteFlipX(own) != flipX) Il2CppFastRead.SpriteSetFlipX(own, flipX);
             bool flipY = Il2CppFastRead.SpriteFlipY(native);
             if (Il2CppFastRead.SpriteFlipY(own) != flipY) Il2CppFastRead.SpriteSetFlipY(own, flipY);
@@ -776,7 +877,7 @@ internal static class MusketeerVisuals
             own.enabled = state.HidNative || native.enabled;
             own.sortingLayerID = native.sortingLayerID;
             own.sortingOrder = native.sortingOrder;
-            own.flipX = native.flipX;
+            own.flipX = native.flipX ^ (state.IsSamuraiVisual && !_samuraiAtlas.DefaultFacingRight);
 #if ANDROID
             // Android 2.4 的 UnityEngine.SpriteRenderer 没有 flipY getter（缺失 ICall）；
             // 自有新 sprite 初始为未翻转，跳过这一个读取，其余同 try 内的颜色/层与后续材质完整复制。

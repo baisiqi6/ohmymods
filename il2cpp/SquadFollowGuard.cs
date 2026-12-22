@@ -455,6 +455,10 @@ internal static class SquadFollowGuard
         }
         catch (Exception e) { Error(e); return false; }
     }
+    internal delegate bool SamuraiNightOffsetDelegate(Knight knight, float knightX, float facing, float wallSign,
+        float wallX, float pullback, float ceiling, float originalOffset, out float adjustedOffset);
+    internal static SamuraiNightOffsetDelegate TrySamuraiSquadOffsetHook;
+
     private static bool TryOffset(Knight k, GameObject goal, Side side, float wall, float original, out float adjusted)
     {
         adjusted = original;
@@ -473,6 +477,17 @@ internal static class SquadFollowGuard
             !float.IsFinite(wall) || !float.IsFinite(pullback) || pullback <= 0) return false;
         float anchor = x + original * facing;
         if (!float.IsFinite(anchor)) return false;
+#if IL2CPP
+        float ceiling = Il2CppFastRead.MaxF(pullback, PatchRoles_ArcherNightBand.Cap - 2f);
+#else
+        float ceiling = Mathf.Max(pullback, PatchRoles_ArcherNightBand.Cap - 2f);
+#endif
+        if (TrySamuraiSquadOffsetHook != null
+            && TrySamuraiSquadOffsetHook(k, x, facing, sign, wall, pullback, ceiling, original, out float samuraiOffset))
+        {
+            adjusted = samuraiOffset;
+            return true;
+        }
         float depth = (wall - anchor) * sign;
         if (depth < pullback)
             adjusted = (wall - sign * pullback - x) / facing; // 浅锚点下限（死地 6.5 / 普通 4.2）
@@ -485,11 +500,6 @@ internal static class SquadFollowGuard
             // 高于通用天花板，避免与 6.5 设计对同一锚点交叉钳制——其天花板即
             // 自身设计深度；普通随从 4.2 下限 + 5.0 天花板 = 射击带内。
             // 只在夜间守墙租约通道内生效（墙外/白天/任务切换均在调用前判掉）。
-#if IL2CPP
-            float ceiling = Il2CppFastRead.MaxF(pullback, PatchRoles_ArcherNightBand.Cap - 2f);
-#else
-            float ceiling = Mathf.Max(pullback, PatchRoles_ArcherNightBand.Cap - 2f);
-#endif
             if (depth > ceiling) adjusted = (wall - sign * ceiling - x) / facing;
         }
         return float.IsFinite(adjusted);

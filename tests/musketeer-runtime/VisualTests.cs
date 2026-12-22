@@ -13,6 +13,7 @@ namespace MusketeerRuntimeTests
         internal static void Run()
         {
             Case.Run("reuse resets the old Fire/Reload phase before the new life renders", ReuseResetsOldPhase);
+            Case.Run("samurai visual falls back, switches atlas, and returns to the ordinary sprite", SamuraiAtlasSwitch);
             Case.Run("reuse then reapply shows a fresh idle frame (old phase does not carry)", ReuseThenReapply);
             Case.Run("reuse without a new career never leaves the native hidden", ReuseWithoutNewCareer);
             Case.Run("native-hide release failure keeps a receipt and retries on Sync", ReleaseFailureKeepsReceipt);
@@ -20,6 +21,56 @@ namespace MusketeerRuntimeTests
             Case.Run("leisure Stand overlay yields immediately to shot, target, night and pause", LeisurePriority);
             Case.Run("renderer look follows the platform flipY contract without dropping other fields", RendererLookFlipYContract);
             Case.Run("an unconfirmed native hide write is not treated as success", HideWriteUnconfirmedIsNotSuccess);
+        }
+
+        private sealed class TestSamuraiAnimation : MusketeerVisuals.ISamuraiAnimation
+        {
+            private double _shot = double.NaN;
+            public void SetMotion(MusketeerMotion motion, double now, double phase, double length, float delta) { }
+            public void SetAiming(bool aiming, double now) { }
+            public void NotifyShot(double now, double nextEligible) => _shot = now;
+            public int FrameAt(double now)
+                => double.IsNaN(_shot) ? 0 : System.Math.Clamp(2 + (int)((now - _shot) * 10d), 2, 27);
+        }
+
+        private static void SamuraiAtlasSwitch()
+        {
+            var archer = ArmedMusketeerWithVisuals(out var ordinary);
+            var own = FindOwn(archer);
+            bool samurai = true;
+            MusketeerVisuals.IsSamuraiVisualUnitHook = _ => samurai;
+            try
+            {
+                MusketeerVisuals.SetSamuraiAtlasForTests(null);
+                Sync();
+                Check.True(own.enabled && Index(own.sprite, ordinary) >= 0, "missing atlas preserves ordinary appearance");
+
+                var sprites = new Sprite[28];
+                for (int i = 0; i < sprites.Length; i++) sprites[i] = new Sprite();
+                MusketeerVisuals.SetSamuraiAtlasForTests(sprites,
+                    new(sprites, 1f, true, new Vector2(0.5f, 0.5f), () => new TestSamuraiAnimation()));
+                Sync();
+                Check.Equal(0, Index(own.sprite, sprites), "variant uses injected atlas");
+                Check.Near(1f, own.transform.localScale.x, 1e-5f, "samurai art scale");
+                Time.time = 1f;
+                MusketeerVisuals.NotifyShot(archer, 3.6f);
+                for (int i = 2; i < 28; i++)
+                {
+                    Time.time = 1f + (i - 2 + 0.5f) * 0.10f;
+                    Sync();
+                    Check.Equal(i, Index(own.sprite, sprites), "confirmed shot drives samurai atlas frames");
+                }
+
+                samurai = false;
+                Sync();
+                Check.True(own.enabled && Index(own.sprite, ordinary) >= 0, "released unit returns to ordinary atlas");
+                Check.Near(MusketeerAtlas.AppearanceScale, own.transform.localScale.x, 1e-5f, "ordinary art scale restored");
+            }
+            finally
+            {
+                MusketeerVisuals.IsSamuraiVisualUnitHook = null;
+                MusketeerVisuals.SetSamuraiAtlasForTests(null);
+            }
         }
 
         private static void RendererLookFlipYContract()

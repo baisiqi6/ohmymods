@@ -174,6 +174,7 @@ internal static class MusketeerIdentity
         RestockEnded.Clear(); _restockEvidenceState = state; _restockEvidenceWorld = world;
     }
     internal static event Action<Character> CareerChanged;
+    internal static Func<Archer, bool> IsEmbarkedSamuraiHook;
     internal static event Action<DroppableTool> GunChanged;
     private static void NotifyGunChanged(DroppableTool tool)
     {
@@ -308,7 +309,8 @@ internal static class MusketeerIdentity
 #else
             if (career.Archer == null || career.Archer.Pointer != actor.Pointer) return false;
 #endif
-            return Exposed(career);
+            return Exposed(career) || (MusketeerAccess.TrackAllowed && ValidBinding(career)
+                && IsEmbarkedSamuraiHook?.Invoke(actor) == true);
         }
         catch { return false; }
     }
@@ -406,6 +408,25 @@ internal static class MusketeerIdentity
             }
         }
         catch (Exception e) { Log("copy-units", e); }
+    }
+
+    internal static void CopyEmbarkedUnits(List<Archer> destination)
+    {
+        try
+        {
+            if (destination == null) return;
+            destination.Clear();
+            var state = _current;
+            if (state == null || !state.Ready || !MusketeerAccess.TrackAllowed) return;
+            foreach (var career in state.Careers)
+            {
+                if (career.Kind != MusketeerCareer.KindUnit || !ReferenceEquals(career.State, state)
+                    || !ValidBinding(career) || career.Archer?._embarkee?.IsEmbarked != true) continue;
+                destination.Add(career.Archer);
+                if (destination.Count >= MaxRecords) break;
+            }
+        }
+        catch (Exception e) { Log("copy-embarked-units", e); }
     }
 
     internal static void CopyGuns(List<DroppableTool> destination)
@@ -938,6 +959,24 @@ internal static class MusketeerIdentity
     {
         if (character == null || character.gameObject == null) return 0;
         return RootOf(character.gameObject, true)?.Life ?? 0;
+    }
+
+    internal static bool TryRegisterVoyageUnit(Archer archer)
+    {
+        var state = _current;
+        if (state == null || !state.Ready || state.ReadOnly || state.Unresolved || state.GenerationPending
+            || state.CompensationPending || !state.HasBaseline || state.Epoch == null
+            || !MusketeerAccess.TrackAllowed || state.World != WorldKey()
+            || state.Careers.Count >= MaxRecords || archer == null || !MusketeerAccess.InWorld(archer)) return false;
+        Character character = archer.GetComponent<Character>();
+        if (character == null || character._damageable == null || character._damageable.isDead
+            || HeroRecruitment.HasPurchasedCareer(character)) return false;
+        var slot = RootOf(archer.gameObject, true);
+        if (slot == null || !slot.Alive || Bound.ContainsKey(slot.Pointer)) return false;
+        var career = new Career { Id = Guid.NewGuid(), State = state };
+        if (!Bind(career, slot, character, archer, null, MusketeerCareer.NoStockSlot)) return false;
+        state.Careers.Add(career);
+        return true;
     }
 
     internal static bool RegisterLegacyArcher(IslandState state, Character character, Guid id, Guid request, out string reason)

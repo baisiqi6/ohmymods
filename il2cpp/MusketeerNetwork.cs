@@ -14,7 +14,8 @@ internal static class MusketeerSync
     internal const float RetrySeconds = 2f, KeepaliveSeconds = 5f, SendBackoffSeconds = 0.5f,
         BuyTimeoutSeconds = 8f, HostScanSeconds = 0.25f;
     internal const byte KindRequest = 1, KindSnapshot = 2, KindBuyRequest = 3, KindBuyResult = 4,
-        KindAck = 5, KindShotEvent = 6;
+        KindAck = 5, KindShotEvent = 6, KindSamuraiSnapshot = 7, KindBirdshotEvent = 8;
+    internal const int MaxSamuraiEntries = 90;
     internal const byte FlagActive = 1, FlagShopActive = 2, FlagShopCanPay = 4;
     internal const int SnapshotBytes = 36, MaxEntriesPerPage = (192 - SnapshotBytes) / 2,
         MaxPages = 64, MaxEntries = MaxPages * MaxEntriesPerPage, ShotCapacity = 32;
@@ -64,14 +65,19 @@ internal static class MusketeerSync
     internal sealed class Snapshot
     {
         internal readonly ShopState Shop;
-        internal readonly short[] Units, Guns;
+        internal readonly short[] Units, Guns, SamuraiUnits;
         internal Snapshot(ShopState shop, short[] units, short[] guns)
-            => (Shop, Units, Guns) = (shop, units, guns);
+            : this(shop, units, guns, null) { }
+
+        internal Snapshot(ShopState shop, short[] units, short[] guns, short[] samuraiUnits)
+            => (Shop, Units, Guns, SamuraiUnits) = (shop, units, guns, samuraiUnits);
 
         internal int PageCount => Math.Max(1, (Units.Length + Guns.Length + MaxEntriesPerPage - 1) / MaxEntriesPerPage);
 
         internal bool Matches(Snapshot other)
-            => Shop.Matches(other.Shop) && Units.AsSpan().SequenceEqual(other.Units) && Guns.AsSpan().SequenceEqual(other.Guns);
+            => Shop.Matches(other.Shop) && Units.AsSpan().SequenceEqual(other.Units) && Guns.AsSpan().SequenceEqual(other.Guns)
+                && (SamuraiUnits == null) == (other.SamuraiUnits == null)
+                && SamuraiUnits.AsSpan().SequenceEqual(other.SamuraiUnits);
 
         internal int WritePage(Span<byte> packet, int index)
         {
@@ -134,9 +140,15 @@ internal static class MusketeerSync
     {
         internal readonly short ShooterNetId;
         internal readonly float X, Y, Facing, DirX, DirY, Range, Delay;
+        internal readonly bool IsBirdshot;
 
         internal ShotEvent(short shooterNetId, float x, float y, float facing, float dirX, float dirY, float range, float delay)
-            => (ShooterNetId, X, Y, Facing, DirX, DirY, Range, Delay) = (shooterNetId, x, y, facing, dirX, dirY, range, delay);
+            : this(shooterNetId, x, y, facing, dirX, dirY, range, delay, false) { }
+
+        internal ShotEvent(short shooterNetId, float x, float y, float facing, float dirX, float dirY,
+            float range, float delay, bool isBirdshot)
+            => (ShooterNetId, X, Y, Facing, DirX, DirY, Range, Delay, IsBirdshot)
+                = (shooterNetId, x, y, facing, dirX, dirY, range, delay, isBirdshot);
 
         internal bool Valid => ShooterNetId >= 0 && float.IsFinite(X) && float.IsFinite(Y)
             && float.IsFinite(Facing) && float.IsFinite(DirX) && float.IsFinite(DirY)
@@ -156,12 +168,15 @@ internal static class MusketeerSync
         }
 
         internal static bool TryRead(ReadOnlySpan<byte> packet, out ShotEvent shot)
+            => TryRead(packet, false, out shot);
+
+        internal static bool TryRead(ReadOnlySpan<byte> packet, bool isBirdshot, out ShotEvent shot)
         {
             shot = default;
             if (packet.Length != ShotBytes) return false;
             shot = new ShotEvent(ReadId(packet, 9), ReadFloat(packet.Slice(11)), ReadFloat(packet.Slice(15)),
                 ReadFloat(packet.Slice(19)), ReadFloat(packet.Slice(23)), ReadFloat(packet.Slice(27)),
-                ReadFloat(packet.Slice(31)), ReadFloat(packet.Slice(35)));
+                ReadFloat(packet.Slice(31)), ReadFloat(packet.Slice(35)), isBirdshot);
             return shot.Valid;
         }
     }
@@ -177,7 +192,9 @@ internal static class MusketeerSync
         private uint _nextHostRevision = 1, _hostRevision;
         private Snapshot _hostSnapshot;
         private ulong _ackedMask, _unsentMask;
-        private float _snapshotSendAt, _snapshotBackoffUntil;
+        private float _snapshotSendAt, _snapshotBackoffUntil, _samuraiSendAt;
+        private uint _samuraiRevision, _committedRevision;
+        private HashSet<short> _clientSamuraiUnits = new();
 
         private uint _receivedRevision;
         private ulong _receivedPageMask, _pendingAckMask;
@@ -189,6 +206,9 @@ internal static class MusketeerSync
         internal bool HasSnapshot => ClientSnapshot != null;
         private HashSet<short> _clientUnits = new(), _clientGuns = new(), _clientRack = new();
         internal bool IsClientUnit(short id) => _clientUnits.Contains(id);
+        internal bool IsClientSamuraiUnit(short id)
+            => _committedRevision != 0 && _samuraiRevision == _committedRevision
+                && _clientUnits.Contains(id) && _clientSamuraiUnits.Contains(id);
         internal bool IsClientGun(short id) => _clientGuns.Contains(id);
         internal bool IsClientRackGun(short id) => _clientRack.Contains(id);
 
@@ -246,12 +266,30 @@ internal static class MusketeerSync
                 ReceivePage(id, in page, payload);
             else if (kind == KindBuyResult && payload.Length == BuyBytes && payload[9] <= 1 && id == _pendingBuyId)
                 FinishBuy(payload[9] == 1 ? BuyStatus.Approved : BuyStatus.Rejected);
-            else if (kind == KindShotEvent && IsNewer(id, _receivedShotSeq) && ShotEvent.TryRead(payload, out var shot))
+            else if (kind == KindSamuraiSnapshot)
+                ReceiveSamuraiSnapshot(id, payload);
+            else if ((kind == KindShotEvent || kind == KindBirdshotEvent) && IsNewer(id, _receivedShotSeq)
+                && ShotEvent.TryRead(payload, kind == KindBirdshotEvent, out var shot))
             {
                 _receivedShotSeq = id;
                 if (_shots.Count == ShotCapacity) _shots.Dequeue();
                 _shots.Enqueue(shot);
             }
+        }
+
+        private void ReceiveSamuraiSnapshot(uint revision, ReadOnlySpan<byte> packet)
+        {
+            if (!IsNewer(revision, _samuraiRevision) || packet.Length < 10) return;
+            int count = packet[9];
+            if (count > MaxSamuraiEntries || packet.Length != 10 + count * 2) return;
+            var units = new HashSet<short>();
+            for (int i = 0; i < count; i++)
+            {
+                short id = ReadId(packet, 10 + i * 2);
+                if (id < 0 || !units.Add(id)) return;
+            }
+            _clientSamuraiUnits = units;
+            _samuraiRevision = revision;
         }
 
         private void ReceivePage(uint revision, in Page page, ReadOnlySpan<byte> payload)
@@ -304,6 +342,7 @@ internal static class MusketeerSync
             if (page.Shop.Rack2 >= 0) rack.Add(page.Shop.Rack2);
             (_clientUnits, _clientGuns, _clientRack) = (new HashSet<short>(units), new HashSet<short>(guns), rack);
             ClientSnapshot = new Snapshot(page.Shop, units, guns);
+            _committedRevision = _receivedRevision;
         }
 
         internal void HostTick(float now, int generation, Func<float, Snapshot> capture,
@@ -344,14 +383,31 @@ internal static class MusketeerSync
                 _buyReplyDue = !send(KindBuyResult, result);
                 _buyReplyAt = _buyReplyDue ? now + SendBackoffSeconds : 0f;
             }
+            bool sendingPages = (FullMask(_hostSnapshot.PageCount) & ~_ackedMask) != 0
+                && now >= _snapshotSendAt && now >= _snapshotBackoffUntil;
             SendSnapshotPages(now, send);
+            if (sendingPages || now >= _samuraiSendAt || now + KeepaliveSeconds < _samuraiSendAt)
+                SendSamuraiSnapshot(now, send);
+        }
+
+        private void SendSamuraiSnapshot(float now, SendDelegate send)
+        {
+            short[] units = _hostSnapshot.SamuraiUnits;
+            if (units == null) return;
+            int count = Math.Min(units.Length, MaxSamuraiEntries);
+            Span<byte> packet = stackalloc byte[10 + count * 2];
+            WriteHeader(packet, _hostRevision);
+            packet[9] = (byte)count;
+            for (int i = 0; i < count; i++)
+                BinaryPrimitives.WriteInt16LittleEndian(packet.Slice(10 + i * 2), units[i]);
+            _samuraiSendAt = now + (send(KindSamuraiSnapshot, packet) ? KeepaliveSeconds : SendBackoffSeconds);
         }
 
         private void RestartSnapshotSend()
         {
             _ackedMask = 0;
             _unsentMask = _hostSnapshot == null ? 0 : FullMask(_hostSnapshot.PageCount);
-            _snapshotSendAt = 0f;
+            _snapshotSendAt = _samuraiSendAt = 0f;
         }
 
         private void SendSnapshotPages(float now, SendDelegate send)
@@ -464,7 +520,7 @@ internal static class MusketeerSync
             WriteHeader(packet, _nextShotSeq);
             _nextShotSeq = NextNonZero(_nextShotSeq);
             shot.Write(packet);
-            send(KindShotEvent, packet);
+            send(shot.IsBirdshot ? KindBirdshotEvent : KindShotEvent, packet);
         }
 
         internal bool TryDequeueShotEvent(out ShotEvent shot) => _shots.TryDequeue(out shot);
@@ -517,6 +573,8 @@ internal static class MusketeerSync
             _clientUnits.Clear();
             _clientGuns.Clear();
             _clientRack.Clear();
+            _clientSamuraiUnits.Clear();
+            _samuraiRevision = _committedRevision = 0;
             ClearPages();
             _shots.Clear();
             _snapshotSendAt = _snapshotBackoffUntil = _ackSendAt = _requestBackoffUntil = 0f;
@@ -551,7 +609,8 @@ internal static class MusketeerNetwork
     private static readonly MusketeerSync.Engine Sync = new(BitConverter.ToUInt32(Guid.NewGuid().ToByteArray(), 0));
     private static readonly List<Archer> HostUnits = new();
     private static readonly List<DroppableTool> HostGuns = new();
-    private static readonly List<short> UnitIds = new(), GunIds = new();
+    private static readonly List<short> UnitIds = new(), GunIds = new(), SamuraiIds = new();
+    internal static Action<List<Archer>> CopyHostSamuraiUnitsHook;
     private static readonly short[] RackIds = new short[3];
     private static bool _channelRegistered, _wasOnline, _hostDirty = true;
     private static float _nextHostScanAt;
@@ -598,6 +657,8 @@ internal static class MusketeerNetwork
 
     internal static bool IsClientMusketeer(Archer archer)
         => ClientActive && Sync.IsClientUnit(DynamicId(archer)) && MusketeerAccess.InWorld(archer);
+    internal static bool IsClientSamuraiMusketeer(Archer archer)
+        => ClientActive && Sync.IsClientSamuraiUnit(DynamicId(archer)) && MusketeerAccess.InWorld(archer);
     internal static bool IsClientGun(DroppableTool gun)
         => ClientActive && Sync.IsClientGun(DynamicId(gun)) && MusketeerAccess.InWorld(gun);
     internal static bool IsClientRackGun(DroppableTool gun)
@@ -647,13 +708,13 @@ internal static class MusketeerNetwork
     internal static void NotifyHostDirty() => _hostDirty = true;
 
     internal static void BroadcastHostShot(Archer archer, Vector2 origin, float facing, Vector2 direction,
-        float range, float nextEligible)
+        float range, float nextEligible, bool isBirdshot = false)
     {
         try
         {
             if (!NetworkBigBoss.IsOnline || !NetworkBigBoss.HasWorldAuth || !NetworkBigBoss.IsClientPresent) return;
             var shot = new MusketeerSync.ShotEvent(DynamicId(archer), origin.x, origin.y, facing, direction.x,
-                direction.y, range, Math.Clamp(nextEligible - Time.time, 0f, 60f));
+                direction.y, range, Math.Clamp(nextEligible - Time.time, 0f, 60f), isBirdshot);
             Sync.SendShot(in shot, Send);
         }
         catch { }
@@ -720,7 +781,7 @@ internal static class MusketeerNetwork
                     MusketeerVisuals.NotifyShot(archer, Time.time + shot.Delay);
                 }
                 MusketeerCombat.SpawnClientShotVisual(world, new Vector2(shot.X, shot.Y), shot.Facing,
-                    new Vector2(shot.DirX, shot.DirY), shot.Range);
+                    new Vector2(shot.DirX, shot.DirY), shot.Range, shot.IsBirdshot);
             }
             MusketeerCombat.Tick(Time.deltaTime, clientPlaying);
         }
@@ -738,6 +799,7 @@ internal static class MusketeerNetwork
         Array.Fill(RackIds, (short)-1);
         UnitIds.Clear();
         GunIds.Clear();
+        SamuraiIds.Clear();
         if (active)
         {
             MusketeerShop.TryGetHostShopSnapshot(out shopActive, out canPay, out x, out y, out z);
@@ -757,6 +819,16 @@ internal static class MusketeerNetwork
                 if (shopActive && slot >= 0 && slot < RackIds.Length) RackIds[slot] = id;
             }
             HostUnits.Clear();
+            CopyHostSamuraiUnitsHook?.Invoke(HostUnits);
+            foreach (var unit in HostUnits)
+            {
+                short id = DynamicId(unit);
+                if (id < 0) continue;
+                if (!UnitIds.Contains(id)) UnitIds.Add(id);
+                if (!SamuraiIds.Contains(id)) SamuraiIds.Add(id);
+            }
+            SamuraiIds.Sort();
+            HostUnits.Clear();
             HostGuns.Clear();
             UnitIds.Sort();
             GunIds.Sort();
@@ -765,7 +837,8 @@ internal static class MusketeerNetwork
         byte flags = (byte)((active ? MusketeerSync.FlagActive : 0) | (shopActive ? MusketeerSync.FlagShopActive : 0)
             | (canPay ? MusketeerSync.FlagShopCanPay : 0));
         var shop = new MusketeerSync.ShopState(flags, x, y, z, RackIds[0], RackIds[1], RackIds[2]);
-        _hostSnapshot = new MusketeerSync.Snapshot(shop, UnitIds.ToArray(), GunIds.ToArray());
+        _hostSnapshot = new MusketeerSync.Snapshot(shop, UnitIds.ToArray(), GunIds.ToArray(),
+            CopyHostSamuraiUnitsHook == null ? null : SamuraiIds.ToArray());
         _hostDirty = false;
         _nextHostScanAt = now + MusketeerSync.HostScanSeconds;
         return _hostSnapshot;

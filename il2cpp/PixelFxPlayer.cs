@@ -458,6 +458,13 @@ internal static class PixelFxPlayer
 
     private static StripSpec CreateOptionalSpec(string file, int width, int height)
     {
+        if (file == "SamuraiMusketeerBlastFx.png")
+        {
+            if (width != 288 || height != 32) return null;
+            const float hold = 1f / 12f;
+            return new StripSpec(file, 48, 32, new Vector2(4f / 48f, 16f / 32f), hold,
+                hold, hold, hold, hold, hold, hold);
+        }
         const int frameWidth = 44, stripHeight = 36;
         if (height != stripHeight || width % frameWidth != 0) return null;
         var pivot = new Vector2(22f / frameWidth, 3f / stripHeight);

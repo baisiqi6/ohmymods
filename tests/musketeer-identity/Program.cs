@@ -84,6 +84,7 @@ internal static class Program
             DropBoundaryTests();
             PromotionScopeTests();
             SaveLoadTests();
+            SamuraiParkedBoatSaveTests();
             StockTests();
             StockLifecycleTests();
             ReleaseRackClaimTests();
@@ -2255,6 +2256,72 @@ internal static class Program
 
     // ---- save/load restoration, fail-closed snapshots ----
 
+    static void SamuraiParkedBoatSaveTests()
+    {
+        Reset();
+        var unit = DiagUnitCareer();
+        unit.archer._embarkee = unit.go.Add(new Embarkee { IsEmbarked = true });
+        Guid careerId = Guid.ParseExact(CareerIdFor(unit.archer), "N");
+        var embarked = new List<Archer>();
+        MusketeerIdentity.CopyEmbarkedUnits(embarked);
+        Check(embarked.SequenceEqual(new[] { unit.archer }), "parked boat scan finds the exact paid archer");
+
+        bool omit = true;
+        int omitCalls = 0;
+        int saved = 0;
+        string parkedJson = IslandJson("parked-archer");
+        string departedJson = IslandJson("ordinary");
+        var foreign = new GameObject();
+        try
+        {
+            MusketeerPersistence.OmitEmbarkedSamuraiOnSaveHook = archer =>
+            {
+                Check(ReferenceEquals(archer, unit.archer), "omit hook sees only the missing paid archer");
+                omitCalls++;
+                return omit;
+            };
+            MusketeerPersistence.SavedIslandHook = (campaign, land, challenge) =>
+            {
+                saved++;
+                Check((campaign, land, challenge) == (1, 1, 0), "save hook reports the committed island");
+                var rows = RowsOf(Context1);
+                Check(saved == 1
+                    ? rows.Count == 1 && rows[0].Id == careerId && rows[0].NativeId == "parked-archer"
+                    : rows.Count == 0, "save hook observes the completed archive commit");
+            };
+
+            var parked = SaveOn(Island(), 1, 1, 0, parkedJson, Row("parked-archer", unit.go));
+            parked.Apply();
+            Check(parked.Applied && saved == 1 && omitCalls == 0,
+                "native parked archer row wins over omission and commits once");
+            unit = Unit();
+            unit.archer._embarkee = unit.go.Add(new Embarkee { IsEmbarked = true });
+            Load(parkedJson, Row("parked-archer", unit.go));
+            MusketeerIdentity.CopyEmbarkedUnits(embarked);
+            Check(embarked.SequenceEqual(new[] { unit.archer }) && CareerIdFor(unit.archer) == careerId.ToString("N"),
+                "parked save reload exposes the same career on the exact newly loaded archer");
+
+            omit = false;
+            var missed = SaveOn(Island(), 1, 1, 0, departedJson, Row("ordinary", foreign));
+            Check(!missed.Applied && saved == 1 && omitCalls == 1
+                && RowsOf(Context1).Single().Id == careerId, "missing archer without departure still blocks the capture");
+
+            omit = true;
+            var departed = SaveOn(Island(), 1, 1, 0, departedJson, Row("ordinary", foreign));
+            Check(departed.Applied && saved == 2 && omitCalls == 2 && RowsOf(Context1).Count == 0,
+                "only a missing archer with departure proof is omitted");
+
+            File.WriteAllText(ArchivePath, "{\"schemaVersion\":99,\"scopes\":[],\"contexts\":[]}");
+            var refused = SaveOn(Island(), 1, 1, 0, parkedJson, Row("parked-archer", unit.go));
+            Check(!refused.Applied && saved == 2 && omitCalls == 2, "failed archive commit never fires the save hook");
+        }
+        finally
+        {
+            MusketeerPersistence.OmitEmbarkedSamuraiOnSaveHook = null;
+            MusketeerPersistence.SavedIslandHook = null;
+        }
+    }
+
     static void SaveLoadTests()
     {
         Reset();
@@ -3580,10 +3647,18 @@ internal static class Program
         Check(!MusketeerBoardingPolicy.AllowEmbark(archer._embarkee), "embark refused for a known musketeer");
         Check(MusketeerRuntime.PrepareCalls == 0, "gate never invokes the demotion helper");
 
-        // native false 保持 false（postfix 只收紧，不放宽）。
-        bool refused = false;
-        MusketeerBoardingPolicy.RefineCanEmbark(archer, ref refused);
-        Check(!refused, "native refusal stays refused");
+        try
+        {
+            MusketeerBoardingPolicy.AllowSamuraiEmbarkHook = (_, _) => true;
+            bool refused = false;
+            MusketeerBoardingPolicy.RefineCanEmbark(archer, ref refused);
+            Check(!refused, "native refusal stays refused even for a samurai follower");
+            Check(!MusketeerBoardingPolicy.AllowSetEmbarkableTarget(archer._embarkee, target, slot: 0),
+                "samurai follower cannot take a regular passenger slot");
+            Check(MusketeerBoardingPolicy.AllowSetEmbarkableTarget(archer._embarkee, target, slot: -1),
+                "samurai follower may take the stowaway path");
+        }
+        finally { MusketeerBoardingPolicy.AllowSamuraiEmbarkHook = null; }
 
         // 普通/无 career 单位（含无 career 弩手形状）：沿原生结果。
         var plain = MusketeerUnit();

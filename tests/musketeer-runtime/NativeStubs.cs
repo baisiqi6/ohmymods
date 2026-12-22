@@ -167,6 +167,8 @@ namespace KingdomEnhancedMod
     /// <see cref="ThrowOnChargingRead"/> 让测试模拟"包装器已失效 → 读取抛异常"（验证 fail-closed 回落自由站立）。</summary>
     public class Knight : MonoBehaviour
     {
+        public Formation Formation;
+        public Formation GetFormation() => Formation;
         private bool _isCharging;
         public bool ThrowOnChargingRead;
 
@@ -298,6 +300,7 @@ namespace KingdomEnhancedMod
         public bool Controlled;
         public float shootRange = 8f;
         public float shootPrepTime = 0.5f;
+        public float shootCooldownWithKnightTime;
         public float shootCooldownTime = 1f;
         public float _cooldownReduction;
         public Vector2 _shootIntervalRange = new Vector2(0.5f, 1.5f);

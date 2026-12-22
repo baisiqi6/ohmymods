@@ -28,6 +28,8 @@
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/HeroShop.png" LogicalName="KingdomEnhancedMod.HeroShop.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/HeroShopSeats.png" LogicalName="KingdomEnhancedMod.HeroShopSeats.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MusketeerAtlas.png" LogicalName="KingdomEnhancedMod.MusketeerAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/SamuraiMusketeerAtlas.png" LogicalName="KingdomEnhancedMod.SamuraiMusketeerAtlas.png" />
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/SamuraiMusketeerBlastFx.png" LogicalName="KingdomEnhancedMod.SamuraiMusketeerBlastFx.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MusketeerLeisure.png" LogicalName="KingdomEnhancedMod.MusketeerLeisure.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MusketeerShop.png" LogicalName="KingdomEnhancedMod.MusketeerShop.png" />
         <EmbeddedResource Include="$(MSBuildThisFileDirectory)Assets/MusketeerGun.png" LogicalName="KingdomEnhancedMod.MusketeerGun.png" />
