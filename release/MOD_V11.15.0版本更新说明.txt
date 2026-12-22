@@ -1,0 +1,43 @@
+Kingdom Enhanced Mod 11.15.0 — Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 / 2.4.5 全端正式版（埃及大骑士完整军团 + 幕府武士鸟弹火枪手 + 坐骑岛分页修复）
+
+本批基于 v11.14.0（caab5260）之后合入的精准 3 笔主线合并（PR #732 / #735 / #736，至 182f0b9e），同步发布 Windows 2.5.1–2.5.3 x64（IL2CPP）、Mac 2.4.7 Mono（Universal 2 / ARM64）、Android 2.5.3 纯 Mod（产物 A）与 Android 2.4.5 纯 Mod（产物 A）四份全端正式包，并随附《MOD V11.15.0 玩法图鉴》（HTML / PDF）。完全兼容旧存档与既有配置，无重开档要求（桌面按世界独立配置档保持 86 项，Android 端保持 101 项设备配置；新增 2 份无损像素图集，内置资源增至桌面 338 份 / Android 92 份；共享联机总线 CoopRpcTransport 扩至 Channel 1..14）。按 VERSIONING.md 整批最高变更类型递增一次 MINOR 并使 PATCH 归零：v11.14.0 → v11.15.0。
+全部四份公开包均 100% 严格仅含纯 Mod 与开源加载器（绝对不含任何游戏本体、APK、Assembly-CSharp.dll、预生成 interop、个人配置、存档或签名密钥）。Mac 2.4.0 IL2CPP 仍使用 v11.0.0，Windows 2.4.3 仍使用 v11.1.0，Windows 2.4.0 保留历史 v10.8.35。
+
+一、本批三大核心更新（PR #732 / #735 / #736）
+1. 埃及大骑士完整军团编队：「一大二小六弓箭 + 两阿努比斯护卫」（Issue #733 · PR #735，Channel 14）：
+   - 任意世界中解析为埃及风格（style == 5）的已晋升大骑士（Knight，原版 Squire 不触发）弓手上限 _maxArchers 由 4 扩至 6（与既有 2 名阿努比斯战士正交共存；改风格/降级/关 Mod 恢复原基线）；
+   - 主机自动吸引安全领土内的空闲平民（Peasant）转化为最多 2 名埃及侍从护卫（Squire_egypt / Squire_female_egypt，初始携带 2 金币、维持原版 6 金币上限与普通市民体型），严格隔离原生骑士系统（不占盾牌槽、不计入王国骑士数、不招募弓手、不拾甲晋升）；
+   - 护卫紧跟主骑士身后半身位错开站位（0.45 / 0.85），三位一体协同进退、举盾防反与近战挥剑；主骑士未处于无敌且非 IsInspired() 状态时，受击优先由贴身护卫承伤（护卫按原版规则掉币并于 0 币退回平民）；
+   - 护卫以 IsStowaway 随船（Boat / FleetBoat）带走且不占船位、支持跨岛传承与同岛存读档持久化；大骑士阵亡或切风格时优雅退回平民；新增 CoopRpcTransport.ChannelEgyptKnightSquires = 14 完整支持同版联机同步。
+2. 幕府武士骑士专属「鸟弹散弹火枪手」随从 + 现役普通火枪手 Run v3 腿部优化（Issue #734 · PR #736，复用 Channel 5）：
+   - 开启 Mod 与火枪手时，每名幕府武士骑士（style == 2）可在原生 4 名普通弓手之外额外免费收编最多 2 名空闲普通火枪手，形成「武士—火枪火枪—弓弓弓弓」纵深站位（覆盖守墙、冲锋、举旗、登船与跨岛持久化）；
+   - B1 真鸟弹散弹机制：射程为原版普通弓手 0.75×、严格 2.80s 节拍，每发扇形射出 5 枚可见弹丸（-5.5°/-2.5°/0°/+2.5°/+5.5°），单发最多伤害 3 名不同合法地面敌人（排除野生动物与飞行怪），三段距离伤害近 5 / 中 3 / 远 1；复用 Channel 5 新增 KindSamuraiSnapshot = 7 与 KindBirdshotEvent = 8 完整支持联机客机外观与 5 弹丸散射表现；
+   - 接入定稿 Gate-2 v3 无损图集 SamuraiMusketeerAtlas.png（350×280，44 逻辑帧含 28 帧连贯 combat_cycle + 16 帧 Idle/Walk/Run，32 PPU）与 SamuraiMusketeerBlastFx.png（288×32，6 帧 48×32 老式鸟弹火焰与翻涌白烟爆发特效）；
+   - 同步以 Gate-2 v3 重制覆盖更新现役普通火枪手 MusketeerAtlas.png 的 Run 20..27 帧下半身屈膝与亮暗腿表现，消除奔跑八字腿（其余 59 帧与锚点零变动）。
+3. 埃及/希腊扩展坐骑岛详情分页器修复（Issue #731 · PR #732）：
+   - 修复真实埃及/希腊场景中 Map & Timeline 节点下无 Text 组件导致分页器创建失败并清空未登岛坐骑剪影的问题（改由菜单根回退查找动态字体 Text，激活并居中/翻转纯图标左右箭头，排除 KEM_MapResourceIcons_page 与 KEM_DetailPager 防止翻回第 1 页假遮挡，补齐失败路径清理与页码同步），彻底解决埃及左右两座未登岛坐骑岛空白、仅中间岛有剪影问题。
+
+二、全端安装与升级说明（操作前务必先备份存档与 Mod 配置）
+
+【A. Windows 2.5.1 – 2.5.3 x64（KingdomEnhancedMod_v11.15.0_Windows251-253_x64.zip）】
+1. 完全退出游戏，备份存档（默认 %USERPROFILE%\AppData\LocalLow\noio\KingdomTwoCrowns\Release\ 或独立副本 UserSaves\）及 BepInEx\config\。
+2. 已在 2.5.1–2.5.3 使用 v11.2.0–v11.14.0 者直接解压覆盖游戏根目录（与 KingdomTwoCrowns.exe 同级）即可，既有配置完全兼容无损继承；若游戏刚通过 Steam 升至 2.5.3，请先删除旧 BepInEx\interop\ 与 BepInEx\cache\ 再覆盖；从 2.4.x 升级者先清空旧加载器与旧 BepInEx.cfg。
+3. 启动核验 BepInEx\LogOutput.log 出现 Plugin KingdomEnhancedMod v11.15.0 build=11.15.0（启用物理多线程时输出 [Physics2D] applied P1_FULL）。
+
+【B. Mac 2.4.7 Mono（KingdomEnhancedMod_v11.15.0_Mac247_Mono.zip）】
+1. 仅适用于 Mac 2.4.7 Mono（libmonobdwgc-2.0.dylib 存在且不含 GameAssembly.dylib）。备份原生存档与旧 BepInEx/config/ 后，推荐洁净解压至 KingdomTwoCrowns.app 同级新子目录后迁回个人配置（勿覆盖新版 BepInEx.cfg；若覆盖旧 v11.8.0 目录务必删遗留 5 个冲突 BCL shim DLL）。
+2. 浏览器下载后如遇 Gatekeeper 拦截，确认官方来源后仅对 3 个入口文件非递归解除隔离（绝不触及 .app）：
+   cd "<你的Mod解压目录路径>" && xattr -d com.apple.quarantine libdoorstop.dylib launcher.command run_bepinex.sh
+3. 运行 ./launcher.command --check-only 通过后运行 ./launcher.command 启动，核验日志出现 OhMyMods.PublicizerPatcher 11.15.0.0、MacMonoHotPath 5 项全 applied、[Physics2D] applied MONO_ST42 与 Plugin KingdomEnhancedMod v11.15.0 build=11.15.0 loading...。
+
+【C. Android 2.5.3 / 2.4.5 纯 Mod 包（产物 A，请严格按游戏版本号二选一）】
+- Android 2.5.3（versionCode=25978）：下载 KingdomEnhancedMod_v11.15.0_Android253_PureMod.zip；
+- Android 2.4.5（versionCode=25903）：下载 KingdomEnhancedMod_v11.15.0_Android245_PureMod.zip；
+- 两包均仅包含对应版本的纯 Mod 模块 OhMyMods.AndroidProbe.dll 与校验说明（不含游戏 APK 或 LemonLoader 运行库；2.5.3 与 2.4.5 DLL 不可混用）。完全退出游戏后，将包内 OhMyMods.AndroidProbe.dll 替换至：
+  /sdcard/Android/data/com.rawfury.kingdom2crowns/files/MelonLoader/Mods/OhMyMods.AndroidProbe.dll
+  即可完成无损更新（保留全部本地存档、MelonPreferences.cfg、world-profiles.v1.json 与 role-scales.v1.json）。
+
+三、验证关口与持续观察边界
+- 合入前发布关口要求通过全 8 路 Release 构建（mac247-mono / mac240 / win243 / win248 / win251 / android-2.4.0 / android-2.4.5 / android-2.5.3 全 0W/0E）、全量核心与本批新增回归（含 MonoCompatTests 17/17、Android AdapterTests 2.5.3 / 2.4.5 / 2.4.0 --strict 与双向跨版本负向门禁、EgyptKnightLegionTests、SamuraiMusketeerTests、native-map-runtime、pixel-fx、musketeer-identity、musketeer-runtime、coop-musketeer 及全部既有核心与联机套件）及独立只读 Codex gpt-6.3-astra high 发版关口审查；
+- 正式发布关口须在合入 release/v9.5.13 后，基于最终合入 SHA 干净重建全部四份公开纯 Mod ZIP 与本机私有 android-253-beta.7 / android-245-beta.17 APK，逐包核验 DLL 元数据精确匹配 11.15.0+<最终合入SHA>、内置资源数（桌面 338 / 安卓 92）、Mac 严格 4 DLL / 0 冲突 shim、程序化零游戏文件泄漏扫描 0 命中，并经 Mac 独立临时目录洁净解包 --check-only 与 ARM64 沙盒实机冷启冒烟（diff -qr 无损还原沙盒）通过后方可打标发布；最终包体积、SHA-256 与实测回执以 GitHub Release v11.15.0 与 RELEASE_MANIFEST_v11.15.0_*.json 为准。
+- 持续观察与既定边界：Steam 双人联机跨岛长局实玩、Android 双机局域网 UDP 37200 实战互联、埃及大骑士军团与幕府鸟弹火枪手多岛跨季长局实玩、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 interop；十金币天朝宫廷（Patch_Palace*）、自动上门收税与普通弩手/英雄弓手举旗后排在线扩编保持仅单机边界。
