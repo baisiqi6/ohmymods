@@ -37,6 +37,7 @@ namespace MusketeerRuntimeTests
             Case.Run("suppression ladder: off/unknown/unarmed pass through, armed always suppresses", SuppressionLadder);
             Case.Run("armed musketeer always suppresses even without a valid target", SuppressWithoutTarget);
             Case.Run("one gate one bullet (second native call in the window emits nothing)", OneShotOneBullet);
+            Case.Run("birdshot fans into five pellets and damages up to three distinct ground targets", Birdshot);
             Case.Run("a legitimate attempt right after the gate is never swallowed", LegitimateAttemptNotSwallowed);
             Case.Run("muzzle origin carries the shared appearance scale; facing rules unchanged", MuzzleOriginCarriesAppearanceScale);
             Case.Run("lower handcannon muzzle clears native ground fallback at native actor height", NativeHeightClearsGroundFallback);
@@ -62,6 +63,7 @@ namespace MusketeerRuntimeTests
             Case.Run("bullet pool holds 40+ concurrent shots without losing any", ManyConcurrentBullets);
             Case.Run("missing bullet sprite fails visible construction (no invisible damage)", MissingSpriteFailsClosed);
             Case.Run("portal targeting: formation musketeers keep the native portal target (no reselect)", ReselectKeepsPortalForFormation);
+            Case.Run("a following samurai can select a portal rejected by the native target gate", SamuraiSelectsPortal);
             Case.Run("portal targeting: a free-standing musketeer still strips a portal-only decision", ReselectStripsPortalWhenFreeStanding);
             Case.Run("portal targeting: the replacement search uses the same bypass arms (EnemySpawn admitted)", ReplacementSearchUsesBypassArms);
             Case.Run("portal targeting: the four native bypass arms admit the three tags; free-standing still excludes them", BypassArmsAlignWithNative);
@@ -72,6 +74,102 @@ namespace MusketeerRuntimeTests
             Case.Run("portal targeting: an unarmed bullet never resolves a tagged target", UnarmedBulletPassesTaggedTarget);
             Case.Run("portal targeting: a pooled record clears the tag snapshot before reuse", SnapshotPoolReuseClearsArms);
             Case.Run("portal targeting: guard/post musketeers may target a portal (native alignment nail case)", GuardNailCaseMatchesNativeAlignment);
+        }
+
+        private static void Birdshot()
+        {
+            MusketeerCombat.IsSamuraiShooterHook = _ => true;
+            MusketeerCombat.BirdshotAngles = new[] { -5.5f, -2.5f, 0f, 2.5f, 5.5f };
+            MusketeerCombat.BirdshotRanges = new[] { 0.92f, 0.96f, 1f, 0.96f, 0.92f };
+            MusketeerCombat.ComputeBirdshotDamageHook = (distance, range) =>
+                distance <= range / 3f ? 5 : distance <= range * 2f / 3f ? 3 : 1;
+            MusketeerCombat.TryComputeSamuraiMuzzleHook = (Archer _, out Vector2 origin, out float face) =>
+            {
+                origin = new Vector2(0f, 2f);
+                face = 1f;
+                return true;
+            };
+            try
+            {
+                for (int foeCount = 1; foeCount <= 4; foeCount++)
+                {
+                    Archer archer = ArmedMusketeer(out var near);
+                    var foes = new[] { near, Fixture.NewEnemy(), Fixture.NewEnemy(), Fixture.NewEnemy() };
+                    var rabbit = Fixture.NewCritter();
+                    var deer = Fixture.NewDeer();
+                    // Layer changes by other game effects must not turn wildlife into birdshot targets.
+                    rabbit.layer = deer.layer = Fixture.EnemiesLayer;
+                    rabbit.tag = deer.tag = "Untagged";
+                    archer._shootingTarget = rabbit;
+                    Check.True(!MusketeerCombat.TryFireOwnBullet(archer), "rabbit cannot trigger birdshot");
+                    archer._shootingTarget = deer;
+                    Check.True(!MusketeerCombat.TryFireOwnBullet(archer), "deer cannot trigger birdshot");
+                    archer._shootingTarget = near;
+                    Check.True(MusketeerCombat.TryFireOwnBullet(archer), "ground target fires birdshot");
+                    Check.Equal(5, MusketeerCombat.LiveCount, "visible pellet count");
+                    CheckBirdshotMuzzle(left: false);
+                    BirdshotVolley volley = MusketeerCombat.LiveRecordForTests(0).Volley;
+                    float previousAngle = -1f;
+                    for (int i = 0; i < 5; i++)
+                    {
+                        var pellet = MusketeerCombat.LiveRecordForTests(i);
+                        Check.True(pellet.Direction.x > 0f && pellet.Direction.y > previousAngle, "ordered forward fan");
+                        Check.True(pellet.Volley == volley && pellet.Speed == 34f, "shared volley and speed");
+                        previousAngle = pellet.Direction.y;
+                    }
+                    Check.True(!MusketeerCombat.TryFireOwnBullet(archer), "one gate for all five pellets");
+                    Fixture.QueueHit(rabbit, 0.2f);
+                    Fixture.QueueHit(deer, 0.4f);
+                    for (int i = foeCount - 1; i >= 0; i--)
+                    {
+                        float distance = new[] { 1.5f, 5f, 9f, 10f }[i];
+                        Fixture.QueueHit(foes[i], distance);
+                        Fixture.QueueHit(foes[i], distance + 0.01f);
+                    }
+                    MusketeerCombat.Tick(0.32f, true);
+                    var expected = new[] { "5:Arrow", "3:Arrow", "1:Arrow" };
+                    for (int i = 0; i < foes.Length; i++)
+                    {
+                        var log = foes[i].GetComponent<Damageable>().DamageLog;
+                        bool hit = i < System.Math.Min(foeCount, 3);
+                        Check.Equal(hit ? 1 : 0, log.Count, "distinct victim and shared shot cap");
+                        if (hit) Check.Equal(expected[i], log[0], "damage band and source");
+                    }
+                    Check.Equal(0, rabbit.GetComponent<Damageable>().DamageLog.Count, "rabbit projectile transparency");
+                    Check.Equal(0, deer.GetComponent<Damageable>().DamageLog.Count, "deer projectile transparency");
+                    MusketeerCombat.DespawnAll();
+                    Check.Equal(0, volley.RefCount, "last pellet returns shared record");
+                    Check.Equal(0, volley.HitsCount, "pool clears previous victims");
+                }
+
+                var clientTarget = Fixture.NewEnemy();
+                MusketeerCombat.SpawnClientShotVisual(MusketeerAccess.WorldValue, new Vector2(0f, 2f),
+                    -1f, new Vector2(-1f, 0f), 6f, isBirdshot: true);
+                Check.Equal(5, MusketeerCombat.LiveCount, "client birdshot uses the same five pellet traces");
+                CheckBirdshotMuzzle(left: true);
+                for (int i = 0; i < 5; i++)
+                    Check.True(MusketeerCombat.LiveRecordForTests(i).VisualOnly, "client pellets are visual only");
+                Fixture.QueueHit(clientTarget, 0.5f);
+                MusketeerCombat.Tick(0.05f, true);
+                Check.Equal(0, clientTarget.GetComponent<Damageable>().DamageLog.Count, "client cannot apply shot damage");
+            }
+            finally
+            {
+                MusketeerCombat.IsSamuraiShooterHook = null;
+                MusketeerCombat.TryComputeSamuraiMuzzleHook = null;
+                MusketeerCombat.ComputeBirdshotDamageHook = null;
+            }
+        }
+
+        private static void CheckBirdshotMuzzle(bool left)
+        {
+            Check.Equal(1, PixelFxPlayer.ActiveCount(PixelFxChannel.Musket), "birdshot plays a single muzzle effect");
+            // This fixture embeds the fallback strip. PixelFxTests exercises the real blast PNG.
+            var renderer = Effects(40).Single();
+            Check.Equal(left, renderer.flipX, "birdshot mirrors with the shot");
+            Check.Near((left ? -1f : 1f) * 0.9f / 32f, renderer.transform.position.x, 1e-6, "blast attaches one pixel forward");
+            Check.Near(2f, renderer.transform.position.y, 1e-6, "blast keeps muzzle height");
+            Check.Near(0.9f, renderer.transform.localScale.x, 1e-6, "blast uses the character appearance scale");
         }
 
         private static void CadenceBaseline()
@@ -914,6 +1012,38 @@ namespace MusketeerRuntimeTests
             Check.True(result, "the native shoot decision stays on (the portal is a legal formation target)");
             Check.True(ReferenceEquals(archer._shootingTarget, portal),
                 "the formation musketeer keeps the native portal target (never replaced by a ground re-selection)");
+        }
+
+        private static void SamuraiSelectsPortal()
+        {
+            Archer archer = ArmedMusketeer(out _);
+            archer._knight = new Knight { Formation = new Formation() };
+            archer._embarkee = new Embarkee();
+            GameObject portal = NewTaggedFoe("QuestStructure");
+            archer._enemyScanner.Cached.Add(portal);
+            archer._shootingTarget = null;
+            bool permitted = false;
+            MusketeerRuntime.IsSamuraiMusketeerHook = _ => true;
+            MusketeerRuntime.SamuraiRangeMultiplier = 0.75f;
+            MusketeerRuntime.SamuraiCadenceHook = reduction => new(0.20f, new Vector2(0.10f, 0.10f),
+                2.50f + reduction, 2.80f, 0f);
+            MusketeerRuntime.CanSelectSamuraiStructureHook = _ => permitted;
+            try
+            {
+                MusketeerRuntime.Tick();
+                bool result = false;
+                MusketeerRuntime.ReselectGroundTarget(archer, ref result);
+                Check.False(result, "native refusal stands when the follow gate is closed");
+                permitted = true;
+                MusketeerRuntime.ReselectGroundTarget(archer, ref result);
+                Check.True(result && archer._shootingTarget == portal, "samurai can target the portal while following a flagged knight");
+            }
+            finally
+            {
+                MusketeerRuntime.IsSamuraiMusketeerHook = null;
+                MusketeerRuntime.SamuraiCadenceHook = null;
+                MusketeerRuntime.CanSelectSamuraiStructureHook = null;
+            }
         }
 
         private static void ReselectStripsPortalWhenFreeStanding()

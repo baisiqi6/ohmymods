@@ -70,6 +70,10 @@ internal sealed class MusketeerUnit
 
     // cadence：绝对写入 + before 回执（三项一起记账）
     internal bool CadenceApplied;
+    internal bool IsSamuraiVariant;
+    internal float CooldownWithKnightBefore;
+    internal float CooldownWithKnightWrite;
+    internal bool CooldownWithKnightApplied;
     internal float PrepBefore;
     internal float PrepWrite;
     internal Vector2 IntervalBefore;
@@ -123,6 +127,7 @@ internal struct MusketeerBaseline
     internal float ShootRange;
     internal float PrepTime;
     internal float CooldownTime;
+    internal float ShootCooldownWithKnight;
     internal float CooldownReduction;
     internal Vector2 IntervalRange;
     internal int MinAttempts;
@@ -133,6 +138,13 @@ internal struct MusketeerBaseline
 internal static class MusketeerRuntime
 {
     /// <summary>同时管理的火铳手上限 = identity sidecar 的职业记录上限（4096）；超出只限频记录，绝不静默丢。</summary>
+    internal static Action<bool, bool> SamuraiTickHook;
+    internal static Func<Archer, bool> IsSamuraiMusketeerHook;
+    internal static Func<Archer, bool> CanSelectSamuraiStructureHook;
+    internal static Action SamuraiClearHook;
+    internal static Func<float, MusketeerCadencePlan> SamuraiCadenceHook;
+    internal static float SamuraiRangeMultiplier;
+
     internal const int MaxUnits = 4096;
     /// <summary>槽位收口重试上限/间隔（原生 ExitGuardSlot 可能被同帧重排打断）。</summary>
     private const int MaxEvictAttempts = 3;
@@ -203,13 +215,10 @@ internal static class MusketeerRuntime
                 || (FrameWorldContext.State == Game.State.Menu && FrameWorldContext.IsOnline
                     && FrameWorldContext.Game?.playingOrInMenuWithClient == true));
 #else
+        bool enabled = MusketeerAccess.Enabled;
         bool playing = MusketeerAccess.Playing;
 #endif
-#if BIE && IL2CPP && !ANDROID
         try { Reconcile(enabled); }
-#else
-        try { Reconcile(MusketeerAccess.Enabled); }
-#endif
         catch (Exception e) { Once("tick", "reconcile failed; musketeer package left as-is: " + e.GetType().Name); }
 #if BIE && IL2CPP && !ANDROID
         try { EvictSlotted(FrameWorldContext.Frame >= 0 ? enabled : MusketeerAccess.Enabled); }
@@ -225,6 +234,8 @@ internal static class MusketeerRuntime
         try { MusketeerCombat.Tick(Time.deltaTime, playing); }
 #endif
         catch (Exception e) { Once("bullets", "bullet tick failed; bullets stay for the next frame: " + e.GetType().Name); }
+        try { SamuraiTickHook?.Invoke(enabled, playing); }
+        catch (Exception e) { Once("samurai-tick", "samurai squad tick failed: " + e.GetType().Name); }
     }
 
     /// <summary>该 Archer 是否带 MOD 火铳手身份（身份读取异常一律 fail-closed）。</summary>
@@ -291,10 +302,10 @@ internal static class MusketeerRuntime
         return now >= unit.NextEligibleShotTime;
     }
 
-    /// <summary>
-    /// 消费一次射击闸并返回新的 nextEligibleShotTime（视觉 Reload 窗口与玩法冷却同源）。
-    /// 截止时间带 <see cref="MusketeerCadence.GateToleranceSeconds"/> 容差：合法周期早到几毫秒不被吞。
-    /// </summary>
+    internal static bool HasSamuraiPackage(Archer archer)
+        => Find(archer) is { Applied: true, IsSamuraiVariant: true };
+
+    /// <summary>消费射击闸并返回装填结束时间。普通火枪手保留原有容差，武士按图集节拍计时。</summary>
     internal static float ConsumeShotGate(Archer archer)
     {
         MusketeerUnit unit = Find(archer);
@@ -312,7 +323,7 @@ internal static class MusketeerRuntime
 #endif
         float effectiveGate = MusketeerCadence.EffectiveGateSeconds(unit.GateSeconds, unit.PrepWrite,
             unit.IntervalWrite.x, unit.CooldownWrite, reduction);
-        float deadline = MusketeerCadence.GateDeadline(now, effectiveGate);
+        float deadline = unit.IsSamuraiVariant ? now + unit.GateSeconds : MusketeerCadence.GateDeadline(now, effectiveGate);
         unit.NextEligibleShotTime = deadline;
         unit.LastShotTime = now;
         return deadline;
@@ -353,6 +364,8 @@ internal static class MusketeerRuntime
     /// <summary>整体卸载/换世界：归还全部字段、销毁自有克隆与弹丸池、清空表（身份由 identity 模块负责）。</summary>
     internal static void Clear()
     {
+        try { SamuraiClearHook?.Invoke(); }
+        catch (Exception e) { Once("samurai-clear", "samurai squad cleanup failed: " + e.GetType().Name); }
         for (int i = Active.Count - 1; i >= 0; i--)
         {
             MusketeerUnit unit = Active[i];
@@ -448,7 +461,7 @@ internal static class MusketeerRuntime
                 unit = Rent(archer);
                 if (unit == null) continue;
             }
-            if (!unit.Applied) Apply(unit, archer);
+            if (!unit.Applied && !unit.PendingDestroy) Apply(unit, archer);
         }
     }
 
@@ -469,6 +482,17 @@ internal static class MusketeerRuntime
     private static void ReconcileApplied(MusketeerUnit unit, Archer archer)
     {
         if (unit.PendingDestroy || unit.ClaimLost) return;
+        if (unit.IsSamuraiVariant != IsSamuraiVariant(archer))
+        {
+            float nextShot = unit.NextEligibleShotTime;
+            Strip(unit, destroyAllowed: true);
+            if (unit.Released && Rent(archer) is { } replacement)
+            {
+                Apply(replacement, archer);
+                if (replacement.Applied) replacement.NextEligibleShotTime = nextShot;
+            }
+            return;
+        }
         try
         {
             if (!MusketeerVisuals.HasVisual(archer)) MusketeerVisuals.Apply(archer);
@@ -527,6 +551,9 @@ internal static class MusketeerRuntime
     // 装包
     // ============================================================
 
+    private static bool IsSamuraiVariant(Archer archer)
+        => SamuraiCadenceHook != null && IsSamuraiMusketeerHook?.Invoke(archer) == true;
+
     private static void Apply(MusketeerUnit unit, Archer archer)
     {
         if (!MusketeerAccess.Enabled || unit.ClaimLost) return;
@@ -547,13 +574,18 @@ internal static class MusketeerRuntime
 
         ArrowAttack baseAttack = archer._arrowAttack;
         if (baseAttack == null || IsOwnedClone(baseAttack)) return;
+        bool samurai = IsSamuraiVariant(archer);
+        float multiplier = samurai ? SamuraiRangeMultiplier : RangeMultiplier;
 
         // 射速规划：E[N] 与三段时间都取**未修改 prefab 基线**；写入是绝对 ×2 且自检周期 == 闸。
         MusketeerCadenceValues prefab = new MusketeerCadenceValues(baseline.PrepTime, baseline.IntervalRange,
             baseline.CooldownTime, baseline.CooldownReduction, baseline.MinAttempts, baseline.MaxAttempts);
         MusketeerCadenceValues live = new MusketeerCadenceValues(archer.shootPrepTime, archer._shootIntervalRange,
             archer.shootCooldownTime, archer._cooldownReduction, archer.minAttempts, archer.maxAttempts);
-        if (!MusketeerCadence.TryPlan(prefab, live, out MusketeerCadencePlan plan, out string reason))
+        MusketeerCadencePlan plan;
+        if (samurai)
+            plan = SamuraiCadenceHook(live.Reduction);
+        else if (!MusketeerCadence.TryPlan(prefab, live, out plan, out string reason))
         {
             Once("cadence-" + reason, "musketeer cadence refused (" + reason + "); instance stays native");
             return;
@@ -572,7 +604,7 @@ internal static class MusketeerRuntime
                 return;
             }
             // 射程 ∝ v²：×1.5 射程 = 初速 ×sqrt(1.5)；**绝不**改重力（不伪造抛物线当直线弹）。
-            float speedFactor = Mathf.Sqrt(RangeMultiplier);
+            float speedFactor = Mathf.Sqrt(multiplier);
             clone._shotMagnitude = magnitude * speedFactor;
             float boosted = baseAttack._boostedShotMagnitude;
             if (float.IsFinite(boosted) && boosted > 0f) boosted *= speedFactor;
@@ -595,6 +627,7 @@ internal static class MusketeerRuntime
             unit.AttackRedirected = true;
 
             // 2) cadence 绝对写入（回执先记后写）。
+            unit.IsSamuraiVariant = samurai;
             unit.GateSeconds = plan.GateSeconds;
             if (!ApplyCadenceWrites(unit, archer, plan))
             {
@@ -603,7 +636,7 @@ internal static class MusketeerRuntime
             }
 
             // 3) 射程：未修改 prefab 基线 ×1.5（不硬编码 12）。
-            float range = baseline.ShootRange * RangeMultiplier;
+            float range = baseline.ShootRange * multiplier;
             if (!float.IsFinite(range) || range <= 0f)
             {
                 Strip(unit, destroyAllowed: true);
@@ -652,6 +685,13 @@ internal static class MusketeerRuntime
         archer.shootPrepTime = unit.PrepWrite;
         archer._shootIntervalRange = unit.IntervalWrite;
         archer.shootCooldownTime = unit.CooldownWrite;
+        if (unit.IsSamuraiVariant)
+        {
+            unit.CooldownWithKnightBefore = archer.shootCooldownWithKnightTime;
+            unit.CooldownWithKnightWrite = plan.CooldownWrite;
+            unit.CooldownWithKnightApplied = true;
+            archer.shootCooldownWithKnightTime = unit.CooldownWithKnightWrite;
+        }
 
         // 一次满射 = 一发子弹：原生 attempts 随机门压成 1；perfect 随机门清零（固定伤害 2，无 perfect）。
         if (!unit.AttemptsApplied)
@@ -728,7 +768,7 @@ internal static class MusketeerRuntime
             Scanner.ObjectCondition prior = scanner.additionalRequirements;
             // source 有效 AND 先验 AND 白天普通鹿：猎杀目标只会比第三方条件更窄，绝不会更宽。
             System.Func<GameObject, bool> predicate = candidate =>
-                MusketeerFoeFilter.PassesWildlifeCondition(prior, candidate, sourceRoot);
+                !unit.IsSamuraiVariant && MusketeerFoeFilter.PassesWildlifeCondition(prior, candidate, sourceRoot);
 #if MONO
             Scanner.ObjectCondition composed = predicate.Invoke;
 #else
@@ -775,13 +815,15 @@ internal static class MusketeerRuntime
     {
         try
         {
-            if (!result || archer == null || archer.gameObject == null) return;
+            if (archer == null || archer.gameObject == null) return;
             MusketeerUnit unit = Find(archer);
             if (unit == null || !unit.Applied || unit.ClaimLost) return;
+            bool structuresOnly = !result;
+            if (structuresOnly && (!unit.IsSamuraiVariant || CanSelectSamuraiStructureHook?.Invoke(archer) != true)) return;
 
             GameObject current = archer._shootingTarget;
             // 活体射手状态（含编队绕过臂）：原生选的合法目标——含编队态下的门——原样保留。
-            if (MusketeerFoeFilter.IsValidGroundFoe(current, archer)) return;
+            if (result && MusketeerFoeFilter.IsValidGroundFoe(current, archer)) return;
 
             if (!unit.ReselectionLogged)
             {
@@ -789,13 +831,14 @@ internal static class MusketeerRuntime
                 Once("decision-reselect", "shoot-decision ground re-selection entered (native ShouldShootEnemy hook is live)");
             }
 
-            GameObject replacement = FindFirstGroundFoe(archer);
+            GameObject replacement = FindFirstGroundFoe(archer, structuresOnly);
             if (replacement != null)
             {
-                archer._shootingTarget = replacement;   // 破掉飞行单位对射击选择的垄断
+                archer._shootingTarget = replacement;
+                result = true;
                 return;
             }
-            archer._shootingTarget = null;
+            if (result) archer._shootingTarget = null;
             result = false;                             // 只有飞行/未验证目标：本方不开火
         }
         catch (Exception e)
@@ -811,7 +854,7 @@ internal static class MusketeerRuntime
     /// 编队/守位/乘船可射/骑士冲锋态下 EnemySpawn/Unspittable/QuestStructure 同样可被重选中，
     /// QuestStructure 乘船（外层臂）仍被排除。
     /// </summary>
-    private static GameObject FindFirstGroundFoe(Archer archer)
+    private static GameObject FindFirstGroundFoe(Archer archer, bool structuresOnly)
     {
         try
         {
@@ -830,6 +873,8 @@ internal static class MusketeerRuntime
             {
                 GameObject candidate = candidates[i];
                 if (candidate == null || !candidate.activeInHierarchy) continue;
+                if (structuresOnly && !candidate.CompareTag("QuestStructure") && !candidate.CompareTag("EnemySpawn")
+                    && !candidate.CompareTag("Unspittable")) continue;
                 if (!MusketeerFoeFilter.IsValidGroundFoe(candidate, archer)) continue;
                 if (active != null)
                 {
@@ -956,6 +1001,7 @@ internal static class MusketeerRuntime
         ClearFilterReceipt(ref unit.WildlifeFilterApplied, ref unit.WildlifeFilterOurs, ref unit.WildlifeFilterBefore);
         unit.RangeApplied = false;
         unit.CadenceApplied = false;
+        unit.CooldownWithKnightApplied = false;
         unit.AttemptsApplied = false;
         unit.PerfectApplied = false;
         unit.AttackRedirected = false;
@@ -1017,6 +1063,12 @@ internal static class MusketeerRuntime
                 if (MusketeerCadence.Near(archer.shootCooldownTime, unit.CooldownWrite))
                     archer.shootCooldownTime = unit.CooldownBefore;
                 unit.CadenceApplied = false;
+            }
+            if (unit.CooldownWithKnightApplied)
+            {
+                if (MusketeerCadence.Near(archer.shootCooldownWithKnightTime, unit.CooldownWithKnightWrite))
+                    archer.shootCooldownWithKnightTime = unit.CooldownWithKnightBefore;
+                unit.CooldownWithKnightApplied = false;
             }
             if (unit.AttemptsApplied)
             {
@@ -1191,6 +1243,7 @@ internal static class MusketeerRuntime
                 ShootRange = prefabArcher.shootRange,
                 PrepTime = prefabArcher.shootPrepTime,
                 CooldownTime = prefabArcher.shootCooldownTime,
+                ShootCooldownWithKnight = prefabArcher.shootCooldownWithKnightTime,
                 CooldownReduction = prefabArcher._cooldownReduction,
                 IntervalRange = prefabArcher._shootIntervalRange,
                 MinAttempts = prefabArcher.minAttempts,
@@ -1252,6 +1305,7 @@ internal static class MusketeerRuntime
         unit.ClaimLost = false;
         unit.PendingDestroy = false;
         unit.CadenceApplied = false;
+        unit.CooldownWithKnightApplied = false;
         unit.AttemptsApplied = false;
         unit.PerfectApplied = false;
         unit.RangeApplied = false;

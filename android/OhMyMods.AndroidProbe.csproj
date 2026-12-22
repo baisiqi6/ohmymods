@@ -264,6 +264,9 @@
     <Compile Include="../il2cpp/MusketeerShop.ManualPurchase.cs" Link="Shared/MusketeerShop.ManualPurchase.cs" />
     <Compile Include="../il2cpp/MusketeerShopAssets.cs" Link="Shared/MusketeerShopAssets.cs" />
     <Compile Include="../il2cpp/MusketeerShopRules.cs" Link="Shared/MusketeerShopRules.cs" />
+    <Compile Include="../il2cpp/SamuraiMusketeerAtlas.cs" Link="Shared/SamuraiMusketeerAtlas.cs" />
+    <Compile Include="../il2cpp/SamuraiMusketeerPolicy.cs" Link="Shared/SamuraiMusketeerPolicy.cs" />
+    <Compile Include="../il2cpp/SamuraiMusketeerRuntime.cs" Link="Shared/SamuraiMusketeerRuntime.cs" />
     <Compile Include="../il2cpp/MusketeerVisuals.cs" Link="Shared/MusketeerVisuals.cs" />
     <Compile Include="../il2cpp/PatchArcher_GreekImpact.cs" Link="Shared/PatchArcher_GreekImpact.cs" />
     <Compile Include="../il2cpp/PatchArcher_Impact.cs" Link="Shared/PatchArcher_Impact.cs" />
@@ -563,6 +566,8 @@
     <EmbeddedResource Include="../il2cpp/Assets/IslandMapParchmentAtlas.png" LogicalName="KingdomEnhancedMod.IslandMapParchmentAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/IslandMapIconsAtlas.png" LogicalName="KingdomEnhancedMod.IslandMapIconsAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/IslandMapTooltipAtlas.png" LogicalName="KingdomEnhancedMod.IslandMapTooltipAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/SamuraiMusketeerAtlas.png" LogicalName="KingdomEnhancedMod.SamuraiMusketeerAtlas.png" />
+    <EmbeddedResource Include="../il2cpp/Assets/SamuraiMusketeerBlastFx.png" LogicalName="KingdomEnhancedMod.SamuraiMusketeerBlastFx.png" />
     <EmbeddedResource Include="../il2cpp/Assets/MusketeerAtlas.png" LogicalName="KingdomEnhancedMod.MusketeerAtlas.png" />
     <EmbeddedResource Include="../il2cpp/Assets/MusketeerLeisure.png" LogicalName="KingdomEnhancedMod.MusketeerLeisure.png" />
     <EmbeddedResource Include="../il2cpp/Assets/MusketeerGun.png" LogicalName="KingdomEnhancedMod.MusketeerGun.png" />

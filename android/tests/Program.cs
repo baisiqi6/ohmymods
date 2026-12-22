@@ -3790,7 +3790,7 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
-        int expectedOwnerCount = !hasLurkerHooks ? 477 : isAndroid245 ? 514 : 513;
+        int expectedOwnerCount = !hasLurkerHooks ? 485 : isAndroid245 ? 522 : 521;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";
@@ -3814,6 +3814,14 @@ internal static class ArtifactChecks
             ("PatchWorld_EnemyHealth", 3, false),
             ("PatchWorld_EnemyHealth+AddEnemyResetPatch", 1, false),
             ("PatchWorld_GreedGrowBoss", 1, false),
+            ("SamuraiMusketeerRuntime+AddArcherPatch", 1, false),
+            ("SamuraiMusketeerRuntime+RemoveArcherPatch", 1, false),
+            ("SamuraiMusketeerRuntime+KnightReusePatch", 1, false),
+            ("SamuraiMusketeerRuntime+ArcherReusePatch", 1, false),
+            ("SamuraiMusketeerRuntime+EgyptianRecruitPatch", 1, false),
+            ("SamuraiMusketeerRuntime+DisbandPatch", 1, false),
+            ("SamuraiMusketeerRuntime+DepartPatch", 1, false),
+            ("SamuraiMusketeerRuntime+ArrivePatch", 1, false),
             ("HeavyShieldStealerIntent", 1, false),
             ("HeavyShieldStealerTrigger", 1, false),
             ("HeavyShieldBanner+ActivateObserver", 1, false),

@@ -14,6 +14,7 @@
     <EmbeddedResource Include="../../il2cpp/Assets/fx_shield_block.png" LogicalName="KingdomEnhancedMod.fx_shield_block.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/fx_shield_bash_wave.png" LogicalName="KingdomEnhancedMod.fx_shield_bash_wave.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/fx_musket_muzzle.png" LogicalName="KingdomEnhancedMod.fx_musket_muzzle.png" />
+    <EmbeddedResource Include="../../il2cpp/Assets/SamuraiMusketeerBlastFx.png" LogicalName="KingdomEnhancedMod.SamuraiMusketeerBlastFx.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/fx_musket_hit.png" LogicalName="KingdomEnhancedMod.fx_musket_hit.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/fx_teleport_goblin.png" LogicalName="KingdomEnhancedMod.fx_teleport_goblin.png" />
     <EmbeddedResource Include="../../il2cpp/Assets/fx_teleport_assistant.png" LogicalName="KingdomEnhancedMod.fx_teleport_assistant.png" />

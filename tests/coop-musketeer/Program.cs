@@ -277,6 +277,57 @@ link.ClientTick(2);
 link.ToClient(shotPacket);
 Check(!link.Client.TryDequeueShotEvent(out _), "old nonce shot discarded after reset");
 
+var samurai = new Snapshot(small.Shop, small.Units, small.Guns, new short[] { 0 });
+link = new Link(samurai);
+var initial = link.InitialPages();
+var extension = initial.Single(packet => packet.Kind == KindSamuraiSnapshot);
+Check(extension.Kind == 7 && extension.Bytes.Length == 12 && extension.Bytes[9] == 1,
+    "samurai extension uses kind 7 and bounded one-page encoding");
+link.ToClient(extension);
+Check(!link.Client.IsClientSamuraiUnit(0), "extension waits for its regular snapshot");
+link.ToClient(initial.Single(packet => packet.Kind == KindSnapshot));
+Check(link.Client.IsClientSamuraiUnit(0) && !link.Client.IsClientSamuraiUnit(1), "samurai index follows base revision");
+foreach (var ack in link.ClientTick(0.1f)) link.ToHost(ack);
+Check(link.HostTick(5f).Any(packet => packet.Kind == KindSamuraiSnapshot),
+    "independent keepalive recovers a lost extension after base ACK");
+
+link.Snapshot = new Snapshot(small.Shop, small.Units, small.Guns, new short[] { 0, 1 });
+var update = link.HostTick(6f);
+var newExtension = update.Single(packet => packet.Kind == KindSamuraiSnapshot);
+link.ToClient(update.Single(packet => packet.Kind == KindSnapshot));
+foreach (var malformedExtension in new[]
+{
+    Change(newExtension, bytes => bytes[0]++),
+    Change(newExtension, bytes => bytes[1]++),
+    Change(newExtension, bytes => bytes[9] = 91),
+    Change(newExtension, bytes => bytes[9] = 1),
+    Change(newExtension, bytes => { bytes[10] = 255; bytes[11] = 255; }),
+    Change(newExtension, bytes => bytes[12] = bytes[10])
+})
+    link.ToClient(malformedExtension);
+Check(!link.Client.IsClientSamuraiUnit(0) && !link.Client.IsClientSamuraiUnit(1),
+    "wrong version, nonce, packet length, negative or duplicate IDs leave extension uncommitted");
+link.ToClient(newExtension, generation: 2);
+Check(!link.Client.IsClientSamuraiUnit(1), "wrong generation cannot commit extension");
+link.ToClient(newExtension);
+link.ToClient(extension);
+Check(link.Client.IsClientSamuraiUnit(0) && link.Client.IsClientSamuraiUnit(1),
+    "new revision replaces the index and rejects stale replays");
+
+var birdshot = link.SendShot(new ShotEvent(1, 1f, 2f, 1f, 1f, 0f, 6f, 2.8f, true));
+Check(birdshot.Kind == 8 && birdshot.Bytes.Length == 39, "birdshot uses kind 8 and existing shot wire size");
+link.ToClient(birdshot);
+link.ToClient(link.SendShot(shot));
+Check(link.Client.TryDequeueShotEvent(out actual) && actual.IsBirdshot && actual.ShooterNetId == 1,
+    "birdshot flag survives decode and queuing");
+Check(link.Client.TryDequeueShotEvent(out actual) && !actual.IsBirdshot, "ordinary kind 6 remains ordinary");
+
+link.Snapshot = new Snapshot(small.Shop, small.Units, small.Guns, Array.Empty<short>());
+foreach (var packet in link.HostTick(7f)) link.ToClient(packet);
+Check(!link.Client.IsClientSamuraiUnit(0) && !link.Client.IsClientSamuraiUnit(1), "empty extension clears released units");
+link.Client.OnBindingInvalidated(PlayerOne, 1);
+Check(!link.Client.HasSnapshot && !link.Client.IsClientSamuraiUnit(0), "session reset clears samurai state");
+
 Console.WriteLine($"PASS {checks} musketeer co-op protocol assertions");
 
 static Snapshot Snap(int unitCount = 0, int gunCount = 0)

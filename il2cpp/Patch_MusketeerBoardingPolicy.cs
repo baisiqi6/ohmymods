@@ -12,10 +12,10 @@ namespace KingdomEnhancedMod;
 // 三个原生入口（Actual 2.4 三者均为唯一真实长体，见 transport-contract native-boundary 证据）：
 //  * Archer.get_CanEmbark postfix：只读资格门——Registrar 内联 Embarkee 包装但虚调用 owner 资格，
 //    令已确认付费火枪手返回 false；普通/弩手/其他单位沿原生结果。
-//  * Embarkee.SetEmbarkableTarget prefix：非空登船目标对已知付费火枪手拒绝；null 是原生清理，放行
-//    （Knight.__EmbarkArchers_d__248.MoveNext 直接 SetEmbarkableTarget(-1) 绕过 CanEmbark）。
-//  * Embarkee.Embark prefix：已知付费火枪手禁止；postfix 兜底——原生确实完成登船（IsEmbarked=true）
-//    时用与源保存前完全相同的证明和转换 helper 立即降级。
+//  * Embarkee.SetEmbarkableTarget prefix：null 是原生清理，放行。已绑定武士火枪手只能随骑士走
+//    SetEmbarkableTarget(-1)，由 Knight.__EmbarkArchers_d__248.MoveNext 调用并绕过 CanEmbark。
+//  * Embarkee.Embark prefix：仅放行与骑士共用登船目标的武士火枪手 stowaway；其他已知付费火枪手
+//    若异常完成登船（IsEmbarked=true），由 postfix 用与源保存前相同的证明和转换 helper 立即降级。
 //
 // 旧状态兼容：IslandSaveData.Save HarmonyPrefix(Priority.First) 先于现有 SaveCapture.Begin（默认
 // 优先级）执行；仅对明确 land>=0 且 (campaign,challenge,land) 解析出的 context 与 Current 一致、
@@ -31,6 +31,10 @@ namespace KingdomEnhancedMod;
 // 未确认 → 返回原生结果、不转换。
 internal static class MusketeerBoardingPolicy
 {
+    internal static Func<Archer, Embarkable, bool> AllowSamuraiEmbarkHook;
+    internal static Func<Archer, bool> IsEmbarkedSamuraiHook;
+    internal static Func<Embarkee, Embarkable> SamuraiCurrentTargetHook;
+
     // ---- shared proof（gate 与转换唯一实现）----
 
     internal static Archer ActorOf(Embarkee embarkee)
@@ -87,14 +91,12 @@ internal static class MusketeerBoardingPolicy
 
     internal static void RefineCanEmbark(Archer actor, ref bool result)
     {
+        if (!result) return;
         try
         {
-            if (!result) return;   // 原生已拒绝：只收紧、不放宽
-            if (TryProveKnownUnit(actor, out _, out _))
-            {
-                MusketeerIdentity.Log("boarding-gate:canembark", null);
-                result = false;
-            }
+            if (!TryProveKnownUnit(actor, out _, out _)) return;
+            result = false;
+            MusketeerIdentity.Log("boarding-gate:canembark", null);
         }
         catch (Exception e) { MusketeerIdentity.Log("boarding-canembark", e); }
     }
@@ -121,12 +123,13 @@ internal static class MusketeerBoardingPolicy
         catch { return false; }
     }
 
-    internal static bool AllowSetEmbarkableTarget(Embarkee embarkee, Embarkable target)
+    internal static bool AllowSetEmbarkableTarget(Embarkee embarkee, Embarkable target, int slot = -1)
     {
         try
         {
             if (target == null) return true;   // null 是原生清理：保持可用
-            if (!TryProveEmbarkee(embarkee, out _, out _)) return true;
+            if (!TryProveEmbarkee(embarkee, out _, out var actor)) return true;
+            if (slot == -1 && AllowSamuraiEmbarkHook?.Invoke(actor, target) == true) return true;
             MusketeerIdentity.Log("boarding-gate:target", null);
             return false;
         }
@@ -137,7 +140,8 @@ internal static class MusketeerBoardingPolicy
     {
         try
         {
-            if (!TryProveEmbarkee(embarkee, out _, out _)) return true;
+            if (!TryProveEmbarkee(embarkee, out _, out var actor)) return true;
+            if (AllowSamuraiEmbarkHook?.Invoke(actor, SamuraiCurrentTargetHook?.Invoke(embarkee)) == true) return true;
             MusketeerIdentity.Log("boarding-gate:embark", null);
             return false;
         }
@@ -164,7 +168,7 @@ internal static class MusketeerBoardingPolicy
         try
         {
             if (!TryProveKnownUnit(actor, out var career, out var embarkee)) return false;
-            if (!embarkee.IsEmbarked) return false;
+            if (!embarkee.IsEmbarked || IsEmbarkedSamuraiHook?.Invoke(actor) == true) return false;
 #if ANDROID
             // The strict combat and renderer cleanup is currently desktop-only. Keep the
             // paid career and save protections if an already-embarked unit is encountered.
@@ -262,8 +266,8 @@ internal static class MusketeerBoardingPolicy
             => MonoStateMachineHelper.ResolveMoveNextByMethod(typeof(Knight), "EmbarkArchers", "_EmbarkArchers") != null;
 #endif
         [HarmonyPrefix]
-        private static bool Before(Embarkee __instance, Embarkable __0)
-            => AllowSetEmbarkableTarget(__instance, __0);
+        private static bool Before(Embarkee __instance, Embarkable __0, int __1)
+            => AllowSetEmbarkableTarget(__instance, __0, __1);
     }
 
     [HarmonyPatch(typeof(Embarkee), nameof(Embarkee.Embark), new System.Type[0])]

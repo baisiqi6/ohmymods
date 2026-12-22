@@ -573,6 +573,14 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EnemyHealth", throwOnError: true), expectedTargets: 3),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EnemyHealth+AddEnemyResetPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_GreedGrowBoss", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+AddArcherPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+RemoveArcherPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+KnightReusePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+ArcherReusePatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+EgyptianRecruitPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+DisbandPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+DepartPatch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.SamuraiMusketeerRuntime+ArrivePatch", throwOnError: true), expectedTargets: 1),
         };
     }
 }

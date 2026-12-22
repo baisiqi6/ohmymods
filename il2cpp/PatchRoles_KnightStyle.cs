@@ -81,6 +81,7 @@ public static class PatchRoles_KnightStyle
 {
     // ---- 常量 ----
     private const int StyleCount = 6;
+    internal static Action<Knight> KnightStyleChangedHook;
     private const int MedievalStyleIndex = 0; // 随从缩放特判用（中世纪随从 1.064）
     private const int DeadlandsStyleIndex = 1; // 死地随从"无标记弩手化"包特判用
     internal const int NorseStyleIndex = 4;   // 北境风格（PatchRoles_NorseSquad 联动判定用）
@@ -700,6 +701,7 @@ public static class PatchRoles_KnightStyle
         state.StyleIndex = styleIndex;
         state.HasStyle = true;
         state.NeedsRederive = false;
+        if (styleChanged) KnightStyleChangedHook?.Invoke(knight);
 
         if (!state.Logged)
         {

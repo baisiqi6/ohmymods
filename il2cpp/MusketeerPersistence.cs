@@ -28,6 +28,10 @@ internal static class MusketeerPersistence
     private static SaveCapture _save;
     private static LoadCapture _load;
 
+    internal static Func<Archer, bool> OmitEmbarkedSamuraiOnSaveHook;
+    internal static Action<int, int, int> SavedIslandHook;
+    internal static SaveCapture CurrentSaveCapture => _save;
+
     internal static string ArchivePath => Path.Combine(ModDataPaths.ConfigPath, "KingdomEnhancedMod", "ModSave", "musketeer-identities.v2.json");
 
     internal static MusketeerArchiveStore.ReadResult ReadArchive() => MusketeerNativeSave.ReadArchive();
@@ -300,6 +304,7 @@ internal static class MusketeerPersistence
         internal string ContextKey;
         internal bool Protected;
         internal bool Applied;
+        internal string AppliedHash;
         internal IntPtr GlobalPointer, OwnerPointer;
         internal string File;
         internal int Slot = -1;
@@ -443,7 +448,7 @@ internal static class MusketeerPersistence
 
         internal void Apply()
         {
-            if (Conflict || Island == null || !MusketeerAccess.TrackAllowed) return;
+            if (Applied || Conflict || Island == null || !MusketeerAccess.TrackAllowed) return;
             // The frozen source is re-proven once more before any Stage for every save shape.
             // Native may already have cleared CurrentlySavingIsland/isSavingGame; only the
             // captured island and the frozen global/file/owner/slot/key/witness are consulted.
@@ -464,6 +469,7 @@ internal static class MusketeerPersistence
                     if (!MusketeerIdentity.ValidBinding(career)) { rows.Add(Reserved(career)); continue; }
                     if (!Ids.TryGetValue(career, out string id))
                     {
+                        if (career.Archer != null && OmitEmbarkedSamuraiOnSaveHook?.Invoke(career.Archer) == true) continue;
                         // A temporarily hidden object is not persisted by the native save and is
                         // therefore not an expected row; an active one that missed the capture is.
                         if (IsActive(career))
@@ -506,8 +512,10 @@ internal static class MusketeerPersistence
                     return true;
                 }, hash)) { state.ReadOnly = true; MusketeerIdentity.Log("save-readonly", null); return; }
                 if (complete != null) MusketeerLegacyCompensationRuntime.CapturePrepared(complete);
+                AppliedHash = hash;
                 Applied = true;
                 state.ReadOnly = false;
+                SavedIslandHook?.Invoke(Campaign, Land, Challenge);
                 MusketeerIdentity.Log("staged:records=" + rows.Count + ":bound=" + liveIds.Count, null);
             }
             catch (Exception e) { MusketeerIdentity.Log("save", e); }

@@ -30,6 +30,7 @@ internal static class Program
         Test("nonfinite and invalid input never acquires a slot", CheckInvalidInput);
         Test("corrupt PNG and partial sprite build clean up and reset", CheckLoadFailure);
         Test("optional strip honors six-frame timing, shares its decode and unloads", CheckOptionalStrip);
+        Test("Samurai blast: six 48×32 frames at 12 FPS, authored pivot and 0.5s lifetime", CheckSamuraiBlast);
         Test("missing, corrupt and wrong-size optional strips use the shared fallback", CheckOptionalFallback);
         Console.WriteLine($"pixel-fx: {passed} passed");
     }
@@ -121,6 +122,28 @@ internal static class Program
         PixelFxPlayer.Cancel(wrongSize);
         PixelFxPlayer.Cancel(PlayOptional("fx_shield_block.png"));
         Check(ImageConversion.Loads == 3 && warnings.Count == 2, "invalid dimensions are cached");
+    }
+
+    private static void CheckSamuraiBlast()
+    {
+        const float hold = 1f / 12f, epsilon = .00001f;
+        var handle = PixelFxPlayer.PlayOptionalStrip(PixelFxKind.MusketMuzzle, "SamuraiMusketeerBlastFx.png",
+            PixelFxChannel.Musket, Origin, true, 0, 0, 0, scale: .9f, anchorSeconds: hold);
+        Check(handle.IsValid && Sprite.CreateCalls == 6 && ImageConversion.Loads == 1, "six embedded blast frames loaded");
+        var renderer = Current();
+        var texture = renderer.sprite.texture;
+        Check(texture.width == 288 && texture.height == 32, "embedded blast dimensions");
+        for (int frame = 0; frame < 6; frame++)
+        {
+            Sprite sprite = renderer.sprite;
+            Check(renderer.enabled && sprite.texture == texture && sprite.rect == new Rect(frame * 48, 0, 48, 32),
+                $"blast frame {frame} uses its authored cell");
+            Check(sprite.pivot == new Vector2(4f, 16f) && sprite.pixelsPerUnit == 32f, "blast pivot and PPU");
+            PixelFxPlayer.TickChannel(PixelFxChannel.Musket, frame == 0 ? hold - epsilon : hold - 2f * epsilon);
+            Check(renderer.enabled && renderer.sprite == sprite, $"blast frame {frame} holds until its 12 FPS boundary");
+            PixelFxPlayer.TickChannel(PixelFxChannel.Musket, 2f * epsilon);
+        }
+        Check(!renderer.enabled && renderer.sprite == null, "blast expires immediately after 0.5 seconds");
     }
 
     private static void CheckStrip(PixelFxKind kind, JsonElement strip, float lifetime)
