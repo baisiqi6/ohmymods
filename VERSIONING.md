@@ -251,6 +251,24 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、四端程序集 `AssemblyFileVersion`（`11.15.0.0`）与 `AssemblyInformationalVersion`（`11.15.0+<最终合入SHA>`）、Git 标签 `v11.15.0`、四份发布包名、`RELEASE_MANIFEST_v11.15.0*.json`、`release/MOD_V11.15.0版本更新说明.txt` 与 `release/MOD_V11.15.0功能与玩法说明.md` 统一使用 `11.15.0`。
 - 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、四包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.7` / `android-245-beta.17` 封包回执及 Windows 镜像同步情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部四份公开 ZIP 内 DLL 元数据精确等于 `11.15.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。Steam 双人联机跨岛长局实玩、Android 双机局域网直连实测、埃及大骑士军团与幕府鸟弹火枪手多岛跨季长局实玩、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop`，以及仍保持仅单机的既定边界（`Patch_Palace*` 十金币天朝宫廷、自动上门收税、举旗后排中普通弩手与英雄弓手在线扩编）均如实列为持续观察与既定边界。
 
+## Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 / 2.4.5 全端 11.15.1 批次（2026-12-23 · PATCH 热修）
+
+- 用户已授权基于 `v11.15.0`（`bd6a5fdf`）至 `origin/release/v9.5.13 @ cc2ffb93` 唯一已合入的纯 Bug 修复提交（Issue `#739` / PR `#740`），同步发布 **Windows 2.5.1–2.5.3 x64（IL2CPP）**、**Mac 2.4.7 Mono（Universal 2 / ARM64）**、**Android 2.5.3 纯 Mod（产物 A）** 与 **Android 2.4.5 纯 Mod（产物 A）** 全端 PATCH 热修正式版（桌面按世界独立配置档保持 `86` 项，Android 设备配置保持 `101` 项，内置资源保持桌面 `338` / Android `92`，Android Harmony Hook owners 更新为 `2.5.3=522` / `2.4.5=523` / `2.4.0=485`（新增 `PatchRoles_JavelinFissionFix+Hooks` 10 目标，仅 `KTC_GAME_248 || KTC_GAME_250`），共享联机总线保持 `Channel 1..14`，完全兼容旧存档）：
+  1. **修复埃及标枪兵投掷/拾枪异常裂变与增生（Issue `#739` / PR `#740`，`KTC_GAME_248 || KTC_GAME_250`）**：
+     - **堵死同物理步一枪多撞复制**：在 `Arrow.HitObject(GameObject, bool)` 前后补齐标枪 `_hasHit` 守卫与失活后补置 `_hasHit = true`，修复原版标枪落地分支漏置 `_hasHit = true` 导致同物理步多碰撞一枪复制出 2～N 把落地标枪的问题；
+     - **隔离战斗落地标枪与商店招募标枪**：在 `Peasant.CanPickupDroppable`、`Peasant.HandleToolPickup` 与 `WarriorPeasant.HandleToolPickup` 区分来源，商店货架标枪（`parentShopRef != null`）照常放行，战斗投掷标枪（`dropper` 为 `Arrow`）严禁平民拾取，并在场上存在活跃空手标枪兵时阻止平民抢捡非角色掉落的无主标枪（覆盖读档/怪掉枪场景）；拦截时安全清理自身 `_target` 与归属自己的 `friendlyClaimer`；
+     - **修复标枪兵换目标与禁用时的认领覆写**：追踪活跃空手标枪兵（含 `OnEnable`/`OnDisable`/`SetHasJavelin` 及 `PoolManager.InitPools`/`Managers.PrepareUnload` 清理），在 `JavelinThrower.SetDroppableTarget` 与 `OnDisable`（主机权威门控）中修复原版忽略 `null` 及换目标时盲清他人 `friendlyClaimer` 的缺陷；
+     - **禁止木牛流马搬运前线标枪**：`ZhugeLiumaRuntime.ToolAvailable`（`KTC_GAME_248 || KTC_GAME_250`）排除 `Javelin` 标签，杜绝流马将无主战斗标枪运回主城后被平民拾取放大裂变。
+  整批仅包含纯 Bug 修复，无新增玩法功能且无存档/配置不兼容破坏，按整批最高变更类型递增一次 PATCH：`11.15.0` → **`11.15.1`**。玩法机制与 `v11.15.0` 完全一致，玩法文字说明沿用 `release/MOD_V11.15.0功能与玩法说明.md`，图鉴沿用《MOD V11.15.0 玩法图鉴》（HTML / PDF）。
+- 本批在单一 GitHub Public Release `v11.15.1` 提供四份 **100% 独立纯 Mod 正式包**并随附适用的《MOD V11.15.0 玩法图鉴》（HTML / PDF）（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥）：
+  1. **Windows 2.5.1–2.5.3 x64（IL2CPP）**：`KingdomEnhancedMod_v11.15.1_Windows251-253_x64.zip`；
+  2. **Mac 2.4.7 Mono（Universal 2 / ARM64）**：`KingdomEnhancedMod_v11.15.1_Mac247_Mono.zip`（严格 4 插件 DLL / 0 冲突 BCL shim）；
+  3. **Android 2.5.3 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.15.1_Android253_PureMod.zip`（仅含最终同源 SHA 编译的 2.5.3 `OhMyMods.AndroidProbe.dll` + SHA-256 + 中文说明）；
+  4. **Android 2.4.5 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.15.1_Android245_PureMod.zip`（仅含最终同源 SHA 编译的 2.4.5 `OhMyMods.AndroidProbe.dll` + SHA-256 + 中文说明）。
+  一体化私测 APK `android-253-beta.8` 与 `android-245-beta.18` 严格仅保留本机 `.local/releases/`，不入仓亦不公开上传。Mac 2.4.0 IL2CPP 仍为 `v11.0.0`，Windows 2.4.3 仍为 `v11.1.0`，Windows 2.4.0 保留历史 `v10.8.35`。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、四端程序集 `AssemblyFileVersion`（`11.15.1.0`）与 `AssemblyInformationalVersion`（`11.15.1+<最终合入SHA>`）、Git 标签 `v11.15.1`、四份发布包名、`RELEASE_MANIFEST_v11.15.1*.json` 与 `release/MOD_V11.15.1版本更新说明.txt` 统一使用 `11.15.1`。
+- 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、四包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.8` / `android-245-beta.18` 封包回执及 Windows 镜像同步情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部四份公开 ZIP 内 DLL 元数据精确等于 `11.15.1+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。标枪裂变四联根因修复在埃及/跨世界高密度夜战与读档长局中的实机观察，连同 Steam 双人联机跨岛长局实玩、Android 双机局域网直连实测、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop` 及既定仅单机边界，均如实列为持续观察与既定边界。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。
