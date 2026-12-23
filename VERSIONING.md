@@ -269,6 +269,29 @@
 - `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、四端程序集 `AssemblyFileVersion`（`11.15.1.0`）与 `AssemblyInformationalVersion`（`11.15.1+<最终合入SHA>`）、Git 标签 `v11.15.1`、四份发布包名、`RELEASE_MANIFEST_v11.15.1*.json` 与 `release/MOD_V11.15.1版本更新说明.txt` 统一使用 `11.15.1`。
 - 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、四包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.8` / `android-245-beta.18` 封包回执及 Windows 镜像同步情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部四份公开 ZIP 内 DLL 元数据精确等于 `11.15.1+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。标枪裂变四联根因修复在埃及/跨世界高密度夜战与读档长局中的实机观察，连同 Steam 双人联机跨岛长局实玩、Android 双机局域网直连实测、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop` 及既定仅单机边界，均如实列为持续观察与既定边界。
 
+## Windows 2.5.1–2.5.3 x64 + Mac 2.4.7 Mono + Android 2.5.3 三端 11.16.0 批次（2026-12-23）
+
+- 用户已授权基于 `v11.15.1`（`fd0d273d`）至 `origin/release/v9.5.13 @ 56bb32e6` 已合入的全部 4 笔主线合并（PR `#742` / `#744` / `#747` / `#748`），按新版三端最新发版矩阵同步发布 **Windows 2.5.1–2.5.3 x64（IL2CPP）**、**Mac 2.4.7 Mono（Universal 2 / ARM64）** 与 **Android 2.5.3 纯 Mod（产物 A）** 三端正式版（桌面按世界独立配置档由 `86` 项扩至 **`88`** 项，另在桌面全局 `KingdomEnhancedMod.cfg` `[Giantification]` 新增 2 项巨大化设置；Android 端设备配置由 `101` 项扩至 **`105`** 项；新增 8 张 PNG 图集并重绘 1 张牧场农舍图集，内置资源由桌面 `338` / Android `92` 扩至桌面 **`346`** / Android **`100`**；Android 2.5.3 Harmony Hook owners 扩至 **`536`** + 5 条 ARM64 NativeDetour；共享联机总线 `CoopRpcTransport` 扩至 **`Channel 1..16`**；完全兼容旧存档，无重开档要求）：
+  1. **真·巨大化体系、巨化圣殿（Colossus Shrine）与首批 3 兵种精英增强（Issue `#743` / PR `#744`，`Channel 15`）**：
+     - 独立视觉代理等比例 X+Y 缩放引擎（不污染原生 `Mover`/`Scanner`/`Formation`/`Embarkee`，兼容 Android 2.5.3 裁剪 ICall）；PC F5「缩放」页顶部与 Android「体型」页顶部新增「巨化圣殿 · 兵种巨大化」开关（默认开启）与 `1.25×–3.00×`（步进 `0.05×`，默认 `1.75×`）倍率滑条（联机客机只读显示主机设置）；
+     - 新增三像合一建筑 **「巨化圣殿」**（石城 3 级主城 `Castle3` 及以上领地空地刷新，希腊 `Greece` / 欧洲经典与北欧 `Nordic` / 埃及、幕府、死地等 `Ancient` 3 套世界主题皮肤 + 双层神兵与精锐双目光晕；首次 `12` 金币战役跨岛永久解锁对应槽位，后续狂战士 `6` / 骑士 `8` / 标枪兵 `6` 金币原地巨化）；
+     - 首批 3 兵种专属机制增强：**狂战士**（`hitBox ×1.55`、`leapHitBox ×1.65`、单次最多命中 `>=8`、震退范围 `×1.65` / 力度 `×1.7`、质量 `×3.5` + `bumpForce ×0.3` + 受击水平冲量保留 `32%` 防击飞且保留自身跳跃、生命上限 `×2` 与受击伤害减半向上取整）、**骑士**（至少 `9` 币重甲护盾上限、普攻/传送门伤害 `×2`、挥砍与前向判定 `×1.5`、冲锋沿途击退与受击减伤）、**标枪兵**（射程 `×1.5`、标枪初速 `×1.25` 与伤害 `×2`、额外贯通 `3` 只普通地面敌人即单枪至多命中 `4` 只且严守 `#739` 防裂变不变量、近战距离/判定 `×1.5`、近战伤害 `×2` 与上限 `>=6` 目标）；支持 `KEM_Giantification_v1` 存档与出海跨岛持久化及 `CoopRpcTransport.ChannelGiantification = 15` 房主权威联机同步；
+  2. **桑基鱼塘双款农舍重制（Issue `#745` / PR `#747`）**：
+     - `FarmPasturePenAtlas.png` 升级为 `672×352` 四行三列（单格 `224×88`），左侧旧版窄木棚重做为 **Astra-A2 经典草顶农舍** 与 **Astra-C2 木石牧场谷仓** 双款，按确定性种子 `FarmPasturePolicy.PenVariant(seed)` 交替呈现（含白天空槽 / 满草 / 夜间亮灯暖窗 3 态），联机主客外观完全一致，右侧围栏/前篱/水网零偏移；
+  3. **新增精英怪「巨臂抛掷怪（Greed Hurler）」（Issue `#746` / PR `#748`，`Channel 16`）**：
+     - 采用方案 B：血量 `30 HP`（自动联动怪物双倍血量）、低破墙拍击（`3–4` 伤）、冷却 `10–12s`、每只每晚最多抛掷 `2` 次；墙外抓取身边 `2.5` 格内小贪婪（优先无面具），经 `0.45s` 蓄力举顶（出手前可硬控/击杀打断并安全落回墙外）跨墙抛至墙后 `3.5–6.0` 格（硬保绝不直抛主城且避开君主 2 格），死亡掉 `2` 金币；
+     - 48 帧 5 套独立动作主图集 `GreedHurlerAtlas.png` + 6 帧被抓小贪婪过渡态图集 `GreedHurlerVictimAtlas.png`；桌面 F5「战斗」与 Android「世界」新增「巨臂抛掷怪」开关（默认开启，纳入按世界配置档）与「抛掷怪起始日」（`1–50` 天默认 `15` 天，血月提前 `5` 天）；支持 PC/Mac/Android 与 `CoopRpcTransport.ChannelGreedHurler = 16` 房主权威联机与重入同步；
+  4. **三端最新发版矩阵瘦身（PR `#742`）**：
+     - 经用户拍板，三端统一仅维护并发布各自最新游戏版本（Windows 2.5.1–2.5.3 x64 / Mac 2.4.7 Mono / Android 2.5.3），日常构建门禁同步收敛为 3 端最新 Release；**`Android 2.4.5`（`Android245_PureMod.zip` / `android-245-beta.*`）已于 `v11.15.1 / android-245-beta.18` 正式封版停更**（同私钥更高 `versionCode`，老玩家直接覆盖安装 `android-253-beta.9` 即可保留存档无缝升级）。
+  整批包含三项大型向后兼容新玩法与视觉升级且无旧存档或既有配置不兼容破坏，按整批最高变更类型递增一次 MINOR 并使 PATCH 归零：`11.15.1` → **`11.16.0`**。
+- 本批在单一 GitHub Public Release `v11.16.0` 提供三份 **100% 独立纯 Mod 正式包**与全量中文更新/玩法说明（严格 0 游戏本体 / 0 APK / 0 `Assembly-CSharp.dll` / 0 预生成 `interop` / 0 个人配置、存档与密钥）：
+  1. **Windows 2.5.1–2.5.3 x64（IL2CPP）**：`KingdomEnhancedMod_v11.16.0_Windows251-253_x64.zip`；
+  2. **Mac 2.4.7 Mono（Universal 2 / ARM64）**：`KingdomEnhancedMod_v11.16.0_Mac247_Mono.zip`（严格 4 插件 DLL / 0 冲突 BCL shim）；
+  3. **Android 2.5.3 纯 Mod 包（产物 A）**：`KingdomEnhancedMod_v11.16.0_Android253_PureMod.zip`（仅含最终同源 SHA 编译的 2.5.3 `OhMyMods.AndroidProbe.dll` + SHA-256 + 中文说明）。
+  一体化私测 APK `android-253-beta.9` 严格仅保留本机 `.local/releases/android-253-beta.9/`，不入仓亦不公开上传。已停更历史基线保留归档：`Android 2.4.5` 封版于 `v11.15.1 / android-245-beta.18`，Mac 2.4.0 IL2CPP 为 `v11.0.0`，Windows 2.4.3 为 `v11.1.0`，Windows 2.4.0 为 `v10.8.35`。
+- `il2cpp/KingdomEnhancedMod.csproj`、`mono/OhMyMods.MacMono.csproj`、`mono/PublicizerPatcher/OhMyMods.PublicizerPatcher.csproj`、`mono/PublicizerPatcher/PublicizerPatcher.cs`、`android/OhMyMods.AndroidProbe.csproj`（保持 `android/Probe.cs` `0.0.30` 探针标识）、三端程序集 `AssemblyFileVersion`（`11.16.0.0`）与 `AssemblyInformationalVersion`（`11.16.0+<最终合入SHA>`）、Git 标签 `v11.16.0`、三份发布包名、`RELEASE_MANIFEST_v11.16.0*.json`、`release/MOD_V11.16.0版本更新说明.txt` 与 `release/MOD_V11.16.0功能与玩法说明.md` 统一使用 `11.16.0`。
+- 此条仅登记版本决定，不预付发布状态；实际 PR 合入、tag、GitHub Release、三包体积与 SHA256、Mac 洁净解包 `--check-only` 与沙盒实机冒烟无损还原、本机 `android-253-beta.9` 封包回执、Windows 镜像同步及 Windows 2.5.1 双副本空闲槽热更情况以最终发布回执为准。正式合入 `release/v9.5.13` 后，须基于最终合入 SHA 干净重建并核验全部三份公开 ZIP 内 DLL 元数据精确等于 `11.16.0+<最终合入SHA>`、零游戏文件泄漏扫描 0 命中后再打标发布。真·巨大化圣殿与首批 3 兵种跨岛长局、巨臂抛掷怪高密度夜战与双人联机、桑基鱼塘双款农舍各世界观感，连同 Steam 双人联机、Android 局域网直连、Intel x86_64 实体 Mac、Windows 2.5.3 现场首启生成 `interop` 及既定仅单机边界，均如实列为持续观察与既定边界。
+
 ## 发布与候选
 
 - 每次正式发布先核对最新已公开正式版及其后的全部待发布差异；变更日志按玩家可理解的完整条目去重，同一问题的内部返修归入原条目。
