@@ -21,7 +21,7 @@
 4. [业务逻辑地图](game-logic-map/)（尤其是 `patch-patterns.md`）与 [runbook](runbook.md)。
 5. `game-source/Assembly-CSharp-2.1.0/` 只读参考，不可代替当前版本（2.4.0 / 2.5.1）实证。
 
-## 3. 本机工具链与 5 路 Release 构建速查
+## 3. 本机工具链与 3 端最新 Release 构建速查（2026-12-23 定案）
 
 - **.NET 8 SDK**：`/Users/Admin/projects/ohmymods/.local/toolchains/dotnet/dotnet`
 - **离线 NuGet 环境变量**（避免构建时外网超时）：
@@ -43,14 +43,13 @@
   - 代理：`HTTP_PROXY=http://127.0.0.1:7890 HTTPS_PROXY=http://127.0.0.1:7890 ALL_PROXY=http://127.0.0.1:7890`
   - 实现 Worker：`codex exec --ignore-user-config --cd <worktree> --sandbox workspace-write --model gpt-6.2-sol -c model_reasoning_effort="high" --json - < prompt.txt`
   - 独立红队盲审：`codex exec --ignore-user-config --cd <worktree> --sandbox read-only --model gpt-6.3-astra -c model_reasoning_effort="high" --json - < review_prompt.txt`（独立新会话，严禁复用 Worker 会话，须核验 `~/.codex/sessions/` 中实际 `model` 与 `effort` 事件；常规架构瘦身/UI/文档审查亦可选 `/Users/Admin/.local/bin/agy --model gemini-4-carbon-high --mode plan --sandbox --output-format json -p "..."`）。
-- **5 路 Release 构建验收（必须覆盖，输出至独立临时目录并禁部署 `-p:BepInExPluginsPath="" -p:NoDeploy=true`）**：
-  - 桌面 4 路必须 **0 CS 警告 / 0 错误**：
-    - `mac240`：`-p:GameInteropVersion=2.4.0 -p:GameInteropDir=/Applications/ohmymods/arm64/BepInEx/interop -p:KTCModDevLibsDir=/Applications/ohmymods/arm64/BepInEx`
-    - `win243`：`-p:GameInteropVersion=2.4.3 -p:GameInteropDir=/Users/Admin/projects/ohmymods/.local/refs/win-243/interop -p:KTCModDevLibsDir=/Users/Admin/projects/ohmymods/.local/refs/win-243`
-    - `win248`：`-p:GameInteropVersion=2.4.8 -p:GameInteropDir=/Users/Admin/projects/ohmymods/.local/refs/win-248/interop -p:KTCModDevLibsDir=/Users/Admin/projects/ohmymods/.local/refs/win-248`
-    - `win251`：`-p:GameInteropVersion=2.5.0 -p:GameInteropDir=/Users/Admin/projects/ohmymods/.local/refs/win-251/interop -p:KTCModDevLibsDir=/Users/Admin/projects/ohmymods/.local/refs/win-251`
-  - Android 1 路必须 **0 CS 错误**（`Patch_HeavyShieldBanner._nextActivation` 的 `CS0169` 为既有警告）：
-    - `android/OhMyMods.AndroidProbe.csproj`：`-p:GameInteropDir=/Users/Admin/projects/ohmymods/.local/tasks/android-port-continuation-20261003/farmcats-interop -p:LoaderRuntimeDir=/Users/Admin/projects/ohmymods/.local/tasks/android-inprocess-probe-20261003/loader-payload/assets/LemonLoader/runtime/loader/net6 -p:SupportModuleDir=/Users/Admin/projects/ohmymods/.local/tasks/android-inprocess-probe-20261003/loader-payload/assets/LemonLoader/runtime/loader/Dependencies/SupportModules`
+- **3 端最新 Release 构建验收（必须覆盖；已停发的旧游戏版本 `mac240 / win243 / win248 / android-240 / android-245` 不再强制回归，桌面 IL2CPP 输出至独立临时目录并禁部署 `-p:BepInExPluginsPath="" -p:NoDeploy=true`）**：
+  - **`win251`（Windows 2.5.1–2.5.3 x64 IL2CPP，必须 0 CS 警告 / 0 错误）**：
+    - `il2cpp/KingdomEnhancedMod.csproj`：`-p:GameInteropVersion=2.5.0 -p:GameInteropDir=/Users/Admin/projects/ohmymods/.local/refs/win-251/interop -p:KTCModDevLibsDir=/Users/Admin/projects/ohmymods/.local/refs/win-251`
+  - **`mac247-mono`（macOS 2.4.7 Mono，必须 0 CS 警告 / 0 错误）**：
+    - `./mono/build-mac247.sh --game-root /Applications/ohmymods-247-mono`
+  - **`android253`（Android 2.5.3 IL2CPP，必须 0 CS 错误；`Patch_HeavyShieldBanner._nextActivation` 的 `CS0169` 为既有警告）**：
+    - `android/OhMyMods.AndroidProbe.csproj`：`-p:GameInteropVersion=2.5.3 -p:GameInteropDir=/Users/Admin/projects/ohmymods/.local/tasks/android-253-ca4d-candidate/patcher-interop -p:LoaderRuntimeDir=/Users/Admin/projects/ohmymods/.local/tasks/android-inprocess-probe-20261003/loader-payload/assets/LemonLoader/runtime/loader/net6 -p:SupportModuleDir=/Users/Admin/projects/ohmymods/.local/tasks/android-inprocess-probe-20261003/loader-payload/assets/LemonLoader/runtime/loader/Dependencies/SupportModules`
 
 ## 4. 标准端到端执行流
 
@@ -58,13 +57,13 @@
 
 1. **一手侦查（彻底且聚焦）**：先读 [module-index.md](module-index.md) 锁定目标文件，并优先直接检索本地 `.local/decompiled/{win-251,mac-240}/Assembly-CSharp/` 纯文本镜像做完整依赖链与跨版本 ABI 核验（保持彻底严谨、绝不偷工减料；避免逐类反复启动 `ilspycmd` 或在无关职业/旧历史回执上发散）。若遇到用户未拍板的重大产品/契约分歧，直接在当前会话向用户提问或发 `send_message` 给总控对齐，绝不瞎猜。
 2. **隔离工作树**：`git -C /Users/Admin/projects/ohmymods fetch origin release/v9.5.13`，从最新 `origin/release/v9.5.13` 建独立 worktree 与分支。
-3. **实现与自测**：满足触发线（≥3 文件、>50 行、涉及状态机/对象池/存档/跨模块接口、或需补回归测试）即委派 Codex `gpt-6.2-sol high` 实现（附 5 项防绕圈契约）；**绝不轻信 Worker 摘要**，Operator 必须逐行核对 `git diff` 并亲跑回归测试 + 5 路 Release 构建。
+3. **实现与自测**：满足触发线（≥3 文件、>50 行、涉及状态机/对象池/存档/跨模块接口、或需补回归测试）即委派 Codex `gpt-6.2-sol high` 实现（附 5 项防绕圈契约）；**绝不轻信 Worker 摘要**，Operator 必须逐行核对 `git diff` 并亲跑回归测试 + 3 端最新 Release 构建（`win251 / mac247-mono / android253`）。
 4. **独立对抗审查**：涉及行为契约、编队/对象池、存档、身份、跨平台或性能改动时，强制启动独立新会话 `gpt-6.3-astra high`（`--sandbox read-only`）盲审（不注入 Operator 辩护叙事），回盘一手事实裁决每一条发现；常规/瘦身/UI/文档类改动可选 `Gemini 4 Carbon (High)`。
-5. **交付建 PR**：确认无未追踪垃圾文件与红线违规后，独立分支 `commit`、`push`，用 `gh pr create --base release/v9.5.13` 开 PR（正文写明 `Closes #<Issue>`、改动摘要、测试/5 路构建/Astra 模型事件证据与实机验证点）。
+5. **交付建 PR**：确认无未追踪垃圾文件与红线违规后，独立分支 `commit`、`push`，用 `gh pr create --base release/v9.5.13` 开 PR（正文写明 `Closes #<Issue>`、改动摘要、测试/3 端最新构建/Astra 模型事件证据与实机验证点）。
 6. **回执总控**：调用原生 `send_message` 向 `ohmymods-总控`（附带己方 `$ANTIGRAVITY_CONVERSATION_ID`）发送标准结项回执：
    - PR 链接、分支名、worktree 路径、commit SHA；
    - 触及文件清单（特别标出是否动到共享文件）；
-   - 回归测试通过数 + 5 路 Release 构建结果；
+   - 回归测试通过数 + 3 端最新 Release 构建结果；
    - 独立 Astra 审查会话 ID、实核模型事件与 verdict；
    - 建议的 Windows 2.5.1 实机验收步骤（供总控合入部署后提示用户测试）。
 
@@ -79,12 +78,15 @@
 3. 任务与基线：Issue #<N>，从 origin/release/v9.5.13 @ <SHA> 创建独立 worktree /Users/Admin/projects/ohmymods-wt/<slug> 与分支 <branch>。
 4. 用户已拍板需求与约束：<精确规格、边界、非目标>。
 5. 侦查起点与并行避让：<核心代码/2.5.1 interop 线索>；<当前其他活跃会话占用的文件清单>。
-6. 交付定义：完成实现 + Operator 逐行 diff 审计 + 回归与 5 路 Release 构建全绿 + 独立 gpt-6.3-astra high 盲审过关 + 推送建 PR（--base release/v9.5.13）+ 向总控发送标准结项回执（严禁自行 merge、关单或部署 Windows）。
+6. 交付定义：完成实现 + Operator 逐行 diff 审计 + 回归与 3 端最新 Release 构建（win251 / mac247-mono / android253）全绿 + 独立 gpt-6.3-astra high 盲审过关 + 推送建 PR（--base release/v9.5.13）+ 向总控发送标准结项回执（严禁自行 merge、关单或部署 Windows）。
 ```
 
 ## 6. 专项会话复用与发布/内测约定（2026-12-11）
 
 - **优先复用空闲未归档专项会话**：总控在派发新专项前，先调用 `ConversationService/ListConversations` 检索同领域且 `runState == "RUN_STATE_IDLE"`、未归档的专项会话，优先直接复用（按需经 `UpdateConversation` 调整标题并用原生 `send_message` 投递新任务卡），借既有上下文提速；仅当同类会话正在忙碌或任务领域完全无关时，才调用 `CreateConversation` 新建会话。会话完成交接后仍由用户决定后续复用或手动归档。
+- **三端统一仅维护各自最新游戏版本（2026-12-23 定案）**：
+  - 以后每次全端发版仅产出 3 端最新版：**Windows**（`Windows251-253_x64.zip`）、**macOS**（`Mac247_Mono.zip`，随官方升版切换）、**Android**（`Android253_PureMod.zip` + 私有内测 `android-253-beta.*`）；
+  - `Android 2.4.5`（`Android245_PureMod.zip` / `android-245-beta.*`）已于 **`v11.15.1 / android-245-beta.18` 正式封版停更**。因 `android-253-beta.*` 沿用同一私钥且 `versionCode` 更高（`25978 > 25903`），2.4.5 老玩家直接覆盖安装 2.5.3 即可保留存档无缝升级（下次发版说明须加一句升级提示）。
 - **PC 正式发版同步 Windows 发布目录**：PC Windows 2.5.1 正式发版合入并发布 GitHub Release 后，同步把同版完整发布件套（ZIP、`.sha256`、更新说明、玩法说明、`RELEASE_MANIFEST`、`SHA256SUMS`）校验镜像一份到 Windows 的 `E:\ohmymods-releases\`。
 - **Android 发布与私下内测合规边界**：
   - 公开 GitHub Release 与仓库内永远只分发**纯 Mod 产物**（`OhMyMods.AndroidProbe.dll` + SHA-256 + 安装指引），严禁上传、提交或外传游戏本体 APK、游戏资产、去壳包、一体化内测 APK 或签名密钥；

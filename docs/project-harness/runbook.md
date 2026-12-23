@@ -73,7 +73,7 @@ C:/Users/ADMIN/dotnet8/dotnet.exe build -c Debug
   -p:BepInExCoreDir=/Applications/ohmymods-247-mono/BepInEx/core
 ```
 
-多端编译回归矩阵现为 **7 路 Release**：桌面 IL2CPP 4 路（`mac240 / win243 / win248 / win251`）、Android 2 路（`android-2.4.0 / android-2.4.5`）及 Mac Mono 1 路（`mac247-mono`）。隔离目录配置与 `ForceBepInExTTYDriver = true` 要求见 [mono/README.md](../../mono/README.md)。
+多端编译回归与发布矩阵现精简为 **3 端最新 Release（2026-12-23 定案）**：Windows IL2CPP（`win251`，覆盖 2.5.1–2.5.3）、Mac Mono（`mac247-mono`）与 Android IL2CPP（`android-2.5.3`）；已停发旧游戏版本（`mac240 / win243 / win248 / android-2.4.0 / android-2.4.5`）不再作为日常强制回归与发版目标（`android-2.4.5` 于 `v11.15.1 / beta.18` 封版归档）。隔离目录配置与 `ForceBepInExTTYDriver = true` 要求见 [mono/README.md](../../mono/README.md)。
 
 ### Mono 自用线
 
