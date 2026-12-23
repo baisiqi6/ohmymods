@@ -486,6 +486,7 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.Text_OnEnable_StaticBestFit", throwOnError: true), expectedTargets: 1),
 #if KTC_GAME_248 || KTC_GAME_250
             new Registration(assembly.GetType("KingdomEnhancedMod.Boat_JavelinCapacity_Patch", throwOnError: true), expectedTargets: 1),
+            new Registration(assembly.GetType("KingdomEnhancedMod.PatchRoles_JavelinFissionFix+Hooks", throwOnError: true), expectedTargets: 10),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EgyptFleetBoats+ApplyToScenePatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EgyptFleetBoats+ApplyFleetCarryPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.PatchWorld_EgyptFleetBoats+SetMinimumTechAgePatch", throwOnError: true), expectedTargets: 1),

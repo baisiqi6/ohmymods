@@ -574,6 +574,9 @@ internal static class ZhugeLiumaRuntime
             || tool.pickedUp || tool.IsFake() || tool.parentShopRef != null
             || tool.friendlyClaimer != null || tool.enemyClaimer != null
             || tool.pickUpPolicy is PickUpPolicy.Nobody or PickUpPolicy.OnlyClaimer or PickUpPolicy.Blocked) return false;
+#if KTC_GAME_248 || KTC_GAME_250
+        if (tool.CompareTag("Javelin")) return false;
+#endif
         // A tool already in the final TTL fade dims its SpriteRenderer alpha below 1.
         var renderer = tool.GetComponent<SpriteRenderer>();
         if (tool.selfDestruct && renderer != null && renderer.color.a < 0.99f) return false;
