@@ -57,6 +57,8 @@ internal struct WorldConfigSnapshot
     public bool GreedGrowBossEnabled { get; set; }
     public int GreedGrowBossStartDay { get; set; }
     public int GreedGrowBossMaxChancePercent { get; set; }
+    public bool GreedHurlerEnabled { get; set; }
+    public int GreedHurlerStartDay { get; set; }
     public float StaffCooldownMultiplier { get; set; }
     public float FlailOfAnubisCooldownMultiplier { get; set; }
     public bool CrossWorldArtefactsEnabled { get; set; }
@@ -133,6 +135,8 @@ internal static class WorldConfigPresets
             GreedGrowBossEnabled = false,
             GreedGrowBossStartDay = 10,
             GreedGrowBossMaxChancePercent = 5,
+            GreedHurlerEnabled = true,
+            GreedHurlerStartDay = 15,
             StaffCooldownMultiplier = 1f,
             FlailOfAnubisCooldownMultiplier = 1f,
             CrossWorldArtefactsEnabled = true,
@@ -248,6 +252,7 @@ internal static class WorldConfigPresets
         raw.EnemyTimelineSpeed = FiniteClamp(raw.EnemyTimelineSpeed, 1f, 5f, preset.EnemyTimelineSpeed);
         raw.GreedGrowBossStartDay = Math.Clamp(raw.GreedGrowBossStartDay, 1, 50);
         raw.GreedGrowBossMaxChancePercent = Math.Clamp(raw.GreedGrowBossMaxChancePercent, 1, 20);
+        raw.GreedHurlerStartDay = Math.Clamp(raw.GreedHurlerStartDay, 1, 50);
         raw.StaffCooldownMultiplier = FiniteClamp(raw.StaffCooldownMultiplier, 0.2f, 1f, preset.StaffCooldownMultiplier);
         raw.FlailOfAnubisCooldownMultiplier = FiniteClamp(
             raw.FlailOfAnubisCooldownMultiplier, 0.2f, 1f, preset.FlailOfAnubisCooldownMultiplier);
@@ -665,6 +670,9 @@ internal static partial class WorldConfigProfiles
     {
         CoopRpcTransport.ResetSession();
         PatchWorld_GreedGrowBoss.ClearAll();
+#if BIE || ANDROID
+        PatchWorld_GreedHurler.ClearAll();
+#endif
         ClearHostOverride();
         if (_onlineClientProfileActive) RestoreLocalProfile();
         ModConfig.SaveInterceptor = null;
@@ -687,6 +695,9 @@ internal static partial class WorldConfigProfiles
     {
         CoopRpcTransport.ResetSession();
         PatchWorld_GreedGrowBoss.ClearAll();
+#if BIE || ANDROID
+        PatchWorld_GreedHurler.ClearAll();
+#endif
         bool keepOnline = _onlineClientProfileActive && IsOnlineClient();
         if (_hostOverrideActive || (_onlineClientProfileActive && !keepOnline))
             RestoreLocalProfile(keepOnline);
@@ -778,6 +789,9 @@ internal static partial class WorldConfigProfiles
         ExtensionIslandNetwork.Tick();
 #endif
         PatchWorld_GreedGrowBoss.Tick();
+#if BIE || ANDROID
+        PatchWorld_GreedHurler.Tick();
+#endif
         EgyptKnightSquiresTick?.Invoke();
         CoopRpcTransport.Tick();
     }
@@ -1072,6 +1086,8 @@ internal static partial class WorldConfigProfiles
         GreedGrowBossEnabled = ModConfig.GreedGrowBossEnabled.Value,
         GreedGrowBossStartDay = ModConfig.GreedGrowBossStartDay.Value,
         GreedGrowBossMaxChancePercent = ModConfig.GreedGrowBossMaxChancePercent.Value,
+        GreedHurlerEnabled = ModConfig.GreedHurlerEnabled.Value,
+        GreedHurlerStartDay = ModConfig.GreedHurlerStartDay.Value,
         StaffCooldownMultiplier = ModConfig.StaffCooldownMultiplier.Value,
         FlailOfAnubisCooldownMultiplier = ModConfig.FlailOfAnubisCooldownMultiplier.Value,
         CrossWorldArtefactsEnabled = ModConfig.CrossWorldArtefactsEnabled.Value,
@@ -1174,6 +1190,8 @@ internal static partial class WorldConfigProfiles
             ModConfig.GreedGrowBossEnabled.Value = profile.GreedGrowBossEnabled;
             ModConfig.GreedGrowBossStartDay.Value = profile.GreedGrowBossStartDay;
             ModConfig.GreedGrowBossMaxChancePercent.Value = profile.GreedGrowBossMaxChancePercent;
+            ModConfig.GreedHurlerEnabled.Value = profile.GreedHurlerEnabled;
+            ModConfig.GreedHurlerStartDay.Value = profile.GreedHurlerStartDay;
             ModConfig.StaffCooldownMultiplier.Value = profile.StaffCooldownMultiplier;
             ModConfig.FlailOfAnubisCooldownMultiplier.Value = profile.FlailOfAnubisCooldownMultiplier;
             ModConfig.CrossWorldArtefactsEnabled.Value = profile.CrossWorldArtefactsEnabled;

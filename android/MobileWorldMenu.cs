@@ -17,6 +17,8 @@ internal static class MobileWorldMenu
     private static readonly Action ToggleGreedGrowBoss = ModConfig.ToggleGreedGrowBoss;
     private static readonly Action CycleGreedGrowBossStartDay = ModConfig.CycleGreedGrowBossStartDay;
     private static readonly Action CycleGreedGrowBossMaxChance = ModConfig.CycleGreedGrowBossMaxChance;
+    private static readonly Action ToggleGreedHurler = ModConfig.ToggleGreedHurler;
+    private static readonly Action CycleGreedHurlerStartDay = ModConfig.CycleGreedHurlerStartDay;
     private static readonly Action ToggleFastBuild = ModConfig.ToggleFastBuild;
     private static readonly Action ToggleFarmPasture = ModConfig.ToggleFarmPasture;
     private static readonly Action ToggleBoatCapacity = ModConfig.ToggleBoatCapacity;
@@ -45,6 +47,10 @@ internal static class MobileWorldMenu
             "从设定日开始判定，概率在接下来的 40 天线性增长。", CycleGreedGrowBossStartDay);
         panel.Step("狂化概率上限", ModConfig.GreedGrowBossMaxChancePercent.Value + "%",
             "血月概率乘以 1.5，最高 25%。", CycleGreedGrowBossMaxChance);
+        panel.Toggle("巨臂抛掷怪", ModConfig.GreedHurlerEnabled.Value,
+            "普通夜晚与血月混编，能把身边的小贪婪抛过外墙。", ToggleGreedHurler);
+        panel.Step("抛掷怪起始日", ModConfig.GreedHurlerStartDay.Value + "天",
+            "常规夜晚从设定日开始出现，血月提前 5 天。", CycleGreedHurlerStartDay);
         panel.Toggle("快速建造", ModConfig.FastBuild.Value,
             "后续建造初始化生效；已写入的速率保持。", ToggleFastBuild);
         panel.Toggle("农牧渔饲养场", ModConfig.FarmPastureEnabled.Value,

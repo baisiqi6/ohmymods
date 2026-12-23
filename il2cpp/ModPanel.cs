@@ -670,6 +670,10 @@ public class ModPanel : MonoBehaviour
                     "从设定日开始判定，概率在接下来的 40 天线性增长。");
                 IntegerSlider(ref y, width, "狂化概率上限", ModConfig.GreedGrowBossMaxChancePercent, 1, 20, "%",
                     "血月概率乘以 1.5，最高 25%。");
+                Toggle(ref y, width, "巨臂抛掷怪", ModConfig.GreedHurlerEnabled,
+                    "普通夜晚与血月混编，能把身边的小贪婪抛过外墙。");
+                IntegerSlider(ref y, width, "抛掷怪起始日", ModConfig.GreedHurlerStartDay, 1, 50, "天",
+                    "常规夜晚从设定日开始出现，血月提前 5 天。");
                 FloatSlider(ref y, width, "坐骑技能冷却", ModConfig.SteedCooldownMultiplier, 0.2f, 1, true,
                     "使用时生效 · 原生冷却因坐骑而异。");
                 break;

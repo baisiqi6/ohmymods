@@ -61,12 +61,27 @@ internal static class Checks
 
 internal static class Program
 {
+    private static bool GreedHurlerSeedCase(string argument)
+    {
+        const string flag = "--seed-greed-hurler";
+        if (argument != flag && !argument.StartsWith(flag + "=", StringComparison.Ordinal)) return false;
+        int seeded = argument == flag ? 0 : int.Parse(argument[(flag.Length + 1)..], CultureInfo.InvariantCulture);
+        MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "GreedHurlerEnabled", false);
+        MelonLoader.MelonPreferencesStub.Seed("OhMyMods.Android", "GreedHurlerStartDay", seeded);
+        Config.Initialize();
+        Checks.Check(!Config.GreedHurlerEnabled.Value, "Greed Hurler honors persisted OFF");
+        Checks.Check(Config.GreedHurlerStartDay.Value == Math.Clamp(seeded, 1, 50), "Greed Hurler clamps persisted day " + seeded);
+        Console.WriteLine($"Greed Hurler seed {seeded}: {Checks.Passed} passed, {Checks.Failed} failed");
+        return true;
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length == 1 && (ProfessionPreferenceChecks.RunCoinCourierSeedCase(args[0])
             || ProfessionPreferenceChecks.RunHermesHeadwearSeedCase(args[0])
             || ProfessionPreferenceChecks.RunSpeedSeedCase(args[0])
-            || ProfessionPreferenceChecks.RunSidedRestockSeedCase(args[0])))
+            || ProfessionPreferenceChecks.RunSidedRestockSeedCase(args[0])
+            || GreedHurlerSeedCase(args[0])))
             return Checks.Failed == 0 ? 0 : 1;
         Console.WriteLine("AdapterTests: FloatLayout / ModConfig-MelonPreferences / enemy prefix math / artifact metadata");
         int? seededSpeed = null;
@@ -810,7 +825,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 99, "all other 99 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 101, "all other 101 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -844,7 +859,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 101, "Initialize creates 101 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 103, "Initialize creates 103 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -855,6 +870,10 @@ internal static class Program
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/GreedGrowBossEnabled default=False"), "GreedGrowBossEnabled defaults OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/GreedGrowBossStartDay default=10"), "GreedGrowBossStartDay defaults to 10");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/GreedGrowBossMaxChancePercent default=5"), "GreedGrowBossMaxChancePercent defaults to five");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/GreedHurlerEnabled default=True")
+            && Config.GreedHurlerEnabled.Value, "Greed Hurler defaults ON");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/GreedHurlerStartDay default=15")
+            && Config.GreedHurlerStartDay.Value == 15, "Greed Hurler defaults to day 15");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/FarmCatsEnabled default=False"), "FarmCatsEnabled is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/FastBuild default=False"), "FastBuild is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SteedCooldownMultiplier default=1"), "SteedCooldownMultiplier is declared with default 1");
@@ -1196,7 +1215,21 @@ internal static class Program
             Checks.Check(MelonLoader.MelonPreferencesStub.SaveCalls == ++saves, "spawn interval " + next + "s saves exactly once");
         }
 
-        Checks.Check(saves - initialSaves == 95, "ninety-five setting actions produced ninety-five saves");
+        Config.ToggleGreedHurler();
+        Checks.Check(!Config.GreedHurlerEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves,
+            "Greed Hurler toggle OFF saves once");
+        Config.ToggleGreedHurler();
+        Checks.Check(Config.GreedHurlerEnabled.Value && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves,
+            "Greed Hurler toggle ON saves once");
+        foreach (var (current, next) in new[] { (15, 20), (47, 50), (50, 1), (1, 5) })
+        {
+            Config.GreedHurlerStartDay.Value = current;
+            Config.CycleGreedHurlerStartDay();
+            Checks.Check(Config.GreedHurlerStartDay.Value == next && MelonLoader.MelonPreferencesStub.SaveCalls == ++saves,
+                $"Greed Hurler day {current} advances to {next} and saves once");
+        }
+
+        Checks.Check(saves - initialSaves == 101, "101 setting actions produced 101 saves");
         WorkerSpeedToggleChecks();
     }
 
@@ -1607,6 +1640,10 @@ internal static class MenuChecks
             && menus["MobileWorldMenu.cs"].Contains("ToggleGreedGrowBoss")
             && menus["MobileWorldMenu.cs"].Contains("CycleGreedGrowBossStartDay")
             && menus["MobileWorldMenu.cs"].Contains("CycleGreedGrowBossMaxChance")
+            && menus["MobileWorldMenu.cs"].Contains("panel.Toggle(\"巨臂抛掷怪\", ModConfig.GreedHurlerEnabled.Value")
+            && menus["MobileWorldMenu.cs"].Contains("panel.Step(\"抛掷怪起始日\", ModConfig.GreedHurlerStartDay.Value + \"天\"")
+            && menus["MobileWorldMenu.cs"].Contains("ToggleGreedHurler")
+            && menus["MobileWorldMenu.cs"].Contains("CycleGreedHurlerStartDay")
             && menus["MobileWorldMenu.cs"].IndexOf("panel.Toggle(\"怪物血量两倍\"", StringComparison.Ordinal)
                 > menus["MobileWorldMenu.cs"].IndexOf("panel.Step(\"怪物时间线推进\"", StringComparison.Ordinal)
             && menus["MobileWorldMenu.cs"].IndexOf("panel.Toggle(\"普通贪婪狂化膨胀\"", StringComparison.Ordinal)
@@ -3241,7 +3278,7 @@ internal static class ArtifactChecks
             { "android/MobilePlayerMenu.cs", "e9d4dfdcb94f7806326b83a33cf839aa0981a13e11e3308c775a381658c79106" },
             { "android/MobileUiInputSurface.cs", "62d8e15aaab385853bfab63e36d382906c9ebdc17179520e52191526bb25fad7" },
             { "android/MobileVegetationMenu.cs", "5b60315579ddfbcbb7630a64f31010bb0824c284173a9b3019cab9dc5d73f647" },
-            { "android/MobileWorldMenu.cs", "a1c266caef28a949ea79a2fbbb0adca831fa5010e53553e7d71b0164137a436a" },
+            { "android/MobileWorldMenu.cs", "22a26cf1b9f0675f2da57275b478d7d5bb506d20bd7f6dae91dae452db592668" },
             { "android/Patch_EconomyAutoRestockMenu.cs", "30c02407ed5953f64a5569512f6e9b79449719a56c1c8665eaa82ab6349593b8" },
             { "android/PatchUI_MobileProfessionMenu.cs", "7e4d1f37ce6342df09e513e6c8d5e7b0289f9fbedd6f6092c67bc7028a241f03" },
             { "android/OptionalQoLScope.cs", "6c1d02d0f92ba9a202ea26a5a0d05c0ea07c5d3cb7a64c05af8fa2f19b4e27ac" },
@@ -3790,7 +3827,7 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
-        int expectedOwnerCount = !hasLurkerHooks ? 492 : isAndroid245 ? 531 : 530;
+        int expectedOwnerCount = !hasLurkerHooks ? 498 : isAndroid245 ? 537 : 536;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";
@@ -3814,6 +3851,12 @@ internal static class ArtifactChecks
             ("PatchWorld_EnemyHealth", 3, false),
             ("PatchWorld_EnemyHealth+AddEnemyResetPatch", 1, false),
             ("PatchWorld_GreedGrowBoss", 1, false),
+            ("PatchWorld_GreedHurler+WavePatch", 1, false),
+            ("PatchWorld_GreedHurler+BlueprintPatch", 1, false),
+            ("PatchWorld_GreedHurler+PortalSavePatch", 1, false),
+            ("PatchWorld_GreedHurler+BossHooks", 4, false),
+            ("PatchWorld_GreedHurler+DamageHooks", 3, false),
+            ("PatchWorld_GreedHurler+TrollHooks", 4, false),
             ("SamuraiMusketeerRuntime+AddArcherPatch", 1, false),
             ("SamuraiMusketeerRuntime+RemoveArcherPatch", 1, false),
             ("SamuraiMusketeerRuntime+KnightReusePatch", 1, false),
@@ -4332,6 +4375,34 @@ internal static class ArtifactChecks
                 "OnDestroy", "Clear", "KingdomEnhancedMod.FarmMailboxRuntime"),
             "ProbeTicker.OnDestroy clears farm mailbox state");
         CheckCoinCourierArtifact(pe, reader, probe, probeTicker);
+        var hurler = FindType(reader, "KingdomEnhancedMod", "PatchWorld_GreedHurler");
+        Checks.Check(!hurler.IsNil && !FindType(reader, "KingdomEnhancedMod", "GreedHurlerPolicy").IsNil,
+            "Android links Greed Hurler runtime and policy");
+        if (!hurler.IsNil)
+        {
+            var definition = reader.GetTypeDefinition(hurler);
+            var members = BodyReferencedMembers(pe, reader, definition);
+            foreach (var nested in definition.GetNestedTypes())
+                members.UnionWith(BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(nested)));
+            Checks.Check(!members.Any(member => member.Contains("forceRenderingOff", StringComparison.Ordinal)
+                    || member.Contains("::get_flipY", StringComparison.Ordinal) || member.Contains("::set_flipY", StringComparison.Ordinal)
+                    || member.Contains("maskInteraction", StringComparison.Ordinal)
+                    || member.Contains("unscaledTimeAsDouble", StringComparison.Ordinal)
+                    || member == "UnityEngine.Collider2D::ClosestPoint"
+                    || member == "UnityEngine.Rigidbody2D::set_mass"
+                    || member == "UnityEngine.Animator::get_speed"),
+                "Android Greed Hurler avoids stripped Unity ICalls");
+            Checks.Check(BodyCallsMethod(pe, reader, definition, "HideRenderers", "Hide", "KingdomEnhancedMod.AndroidUnityCompat")
+                && BodyCallsMethod(pe, reader, definition, "RestoreRenderers", "Show", "KingdomEnhancedMod.AndroidUnityCompat")
+                && BodyCallsMethod(pe, reader, definition, "Receive", "UnscaledSeconds", "KingdomEnhancedMod.AndroidUnityCompat"),
+                "Android Greed Hurler uses the shared visibility and time compatibility boundary");
+        }
+        foreach (string atlas in new[] { "KingdomEnhancedMod.GreedHurlerAtlas.png", "KingdomEnhancedMod.GreedHurlerVictimAtlas.png" })
+            Checks.Check(reader.ManifestResources.Any(handle =>
+            {
+                var resource = reader.GetManifestResource(handle);
+                return resource.Implementation.IsNil && reader.GetString(resource.Name) == atlas;
+            }), "artifact embeds " + atlas);
         var giantVisuals = FindType(reader, "KingdomEnhancedMod", "GiantificationVisuals");
         Checks.Check(!giantVisuals.IsNil, "Android links giantification visuals");
         if (!giantVisuals.IsNil)
