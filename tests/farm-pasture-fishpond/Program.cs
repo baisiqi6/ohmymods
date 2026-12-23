@@ -33,7 +33,7 @@ using static KingdomEnhancedMod.FarmSpecialistKind;
     ("winter daylight pays gold and each specialist retreats independently", SpecialistWork),
     ("shelter leisure uses distinct bounded positions and valid caretaker frames", Leisure),
     ("optional citizen and tool positions round trip and discard non-finite coordinates", CitizenSnapshot),
-    ("caretaker, hay, bucket and pitchfork PNG headers", () => PastureAtlasHeaders())
+    ("caretaker, hay, pen, bucket and pitchfork PNG headers and dual hut variants", () => { PastureAtlasHeaders(); PenVariants(); })
 };
 int failed = 0;
 foreach (var test in tests)
@@ -223,6 +223,7 @@ static void PastureAtlasHeaders([CallerFilePath] string sourcePath = "")
     ReadOnlySpan<byte> signature = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };
     foreach (var (file, width, height) in new[]
     {
+        ("FarmPasturePenAtlas.png", 672, 352),
         ("FarmPastureCaretakerAtlas.png", 400, 300), ("FarmPastureHayAtlas.png", 128, 32),
         ("FarmPastureBucketTool.png", 24, 24), ("FarmPasturePitchforkTool.png", 24, 32)
     })
@@ -235,6 +236,22 @@ static void PastureAtlasHeaders([CallerFilePath] string sourcePath = "")
         int actualHeight = BinaryPrimitives.ReadInt32BigEndian(header[20..24]);
         Check(actualWidth == width && actualHeight == height, $"{file} expected {width}x{height}, got {actualWidth}x{actualHeight}");
     }
+}
+
+static void PenVariants()
+{
+    Check(FarmPasturePolicy.PenVariantCount == 2, "expected two pen hut variants (A2/C2)");
+    var seenBases = new HashSet<int>();
+    for (uint i = 0; i < 32; i++)
+    {
+        uint seed = i << 12;
+        int variant = FarmPasturePolicy.PenVariant(seed);
+        int rowBase = FarmPasturePolicy.PenBackRowBase(seed);
+        Check(variant == (int)(i & 1u), $"seed 0x{seed:x} variant mismatch: {variant}");
+        Check(rowBase == (variant == 0 ? 0 : 9), $"seed 0x{seed:x} unexpected row base: {rowBase}");
+        seenBases.Add(rowBase);
+    }
+    Check(seenBases.SetEquals(new[] { 0, 9 }), "expected both A2 (0) and C2 (9) row bases");
 }
 
 static void ThemeRosters()

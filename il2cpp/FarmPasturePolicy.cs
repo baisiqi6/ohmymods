@@ -62,8 +62,13 @@ internal static class FarmPasturePolicy
     internal const float FarmRadius = 2.2f;
     internal const float WallClearance = 1.35f;
     internal const int GroomColorVariantCount = 4;
+    internal const int PenVariantCount = 2;
 
     internal static int GroomColorVariant(uint seed) => (int)(seed % GroomColorVariantCount);
+
+    internal static int PenVariant(uint seed) => (int)((seed >> 12) % PenVariantCount);
+
+    internal static int PenBackRowBase(uint seed) => PenVariant(seed) == 0 ? 0 : 9;
 
     internal static (float R, float G, float B) GroomOutfitRgb(uint seed) => GroomColorVariant(seed) switch
     {
