@@ -376,6 +376,24 @@ internal static class AndroidProfessionCombatHooks
             new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+ShrineVisualPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+ShrinePaymentPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.CrossWorldArtefactsRuntime+ShrinePaymentRpcPatch", throwOnError: true), expectedTargets: 2),
+            new Registration(assembly.GetType("KingdomEnhancedMod.GiantificationPersistence+IslandHooks", throwOnError: true), expectedTargets: 5),
+            new Registration(assembly.GetType("KingdomEnhancedMod.GiantificationPersistence+PrefsHooks", throwOnError: true), expectedTargets: 3),
+            new Registration(assembly.GetType("KingdomEnhancedMod.GiantificationPersistence+CampaignDeleteRoutineHook", throwOnError: true), expectedTargets: 1),
+#if KTC_GAME_248 || KTC_GAME_250
+            new Registration(assembly.GetType("KingdomEnhancedMod.GiantificationPersistence+VoyageHooks", throwOnError: true), expectedTargets: 4),
+#else
+            new Registration(assembly.GetType("KingdomEnhancedMod.GiantificationPersistence+VoyageHooks", throwOnError: true), expectedTargets: 3),
+#endif
+#if KTC_GAME_248 || KTC_GAME_250
+            new Registration(assembly.GetType("KingdomEnhancedMod.GiantificationRuntime+LifecycleHooks", throwOnError: true), expectedTargets: 6),
+#else
+            new Registration(assembly.GetType("KingdomEnhancedMod.GiantificationRuntime+LifecycleHooks", throwOnError: true), expectedTargets: 5),
+#endif
+            new Registration(assembly.GetType("KingdomEnhancedMod.GiantificationRuntime+CombatHooks", throwOnError: true), expectedTargets: 4),
+            new Registration(assembly.GetType("KingdomEnhancedMod.GiantificationRuntime+PaymentHooks", throwOnError: true), expectedTargets: 4),
+#if KTC_GAME_248 || KTC_GAME_250
+            new Registration(assembly.GetType("KingdomEnhancedMod.GiantificationRuntime+ProjectileHooks", throwOnError: true), expectedTargets: 7),
+#endif
             new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitPersistence+IslandSaveScopePatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitPersistence+IslandCaptureMarkerPatch", throwOnError: true), expectedTargets: 1),
             new Registration(assembly.GetType("KingdomEnhancedMod.ArtefactOrbitPersistence+PrefsPreparePatch", throwOnError: true), expectedTargets: 1),

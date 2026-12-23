@@ -8,6 +8,7 @@ namespace KingdomEnhancedMod;
 internal static class RoleScalePanel
 {
     private const float RowHeight = 76f;
+    private const float GiantificationCardHeight = 102f;
     private static readonly string[] Filters = { "全部", "基础", "弓防", "特兵", "骑士", "召唤与NPC", "MOD自绘" };
     private static bool _currentWorldOnly = true;
     private static int _filter;
@@ -18,13 +19,14 @@ internal static class RoleScalePanel
         int rows = 0;
         foreach (var entry in RoleScaleCatalog.Entries)
             if (Visible(entry, biome)) rows++;
-        float estimatedHeight = 112f + rows * (RowHeight + ModPanelLayout.CardGap);
+        float estimatedHeight = GiantificationCardHeight + ModPanelLayout.CardGap + 112f + rows * (RowHeight + ModPanelLayout.CardGap);
         return (int)MathF.Ceiling(estimatedHeight / (ModPanelLayout.MinCardHeight + ModPanelLayout.CardGap));
     }
 
     internal static void Draw(ref float y, float width, ModPanelStyles styles)
     {
         RoleScaleRuntime.RefreshCounts();
+        DrawGiantification(ref y, width, styles);
         DrawToolbar(ref y, width, styles);
         int biome = RoleScaleRuntime.CurrentBiome();
         bool repaint = Il2CppFastRead.EventTypeOf(Event.current) == EventType.Repaint;
@@ -35,6 +37,43 @@ internal static class RoleScalePanel
             DrawRow(y, width, entry, biome, styles, repaint);
             y += RowHeight + ModPanelLayout.CardGap;
         }
+    }
+
+    private static void DrawGiantification(ref float y, float width, ModPanelStyles styles)
+    {
+        const float pad = 12f;
+        GUI.Box(new Rect(0, y, width, GiantificationCardHeight), GUIContent.none, styles.Card);
+        GUI.Label(new Rect(pad, y + 9f, width - 106f, 28f), "巨化圣殿 · 兵种巨大化", styles.Label);
+        bool client = GiantificationRuntime.IsClient;
+        bool enabled = client ? GiantificationRuntime.ActiveEnabled : ModConfig.GiantificationEnabled.Value;
+        if (Button(new Rect(width - 89f, y + 9f, 77f, 28f),
+                client ? "主机设置" : enabled ? "开启" : "关闭", enabled ? styles.ActiveTab : styles.Button, !client))
+            ModConfig.GiantificationEnabled.Value = !enabled;
+        float scale = GiantificationRuntime.ActiveScale;
+        GUI.Label(new Rect(pad, y + 40f, 58f, 25f), scale.ToString("0.00", CultureInfo.InvariantCulture) + "x", styles.Label);
+        EventType type = Il2CppFastRead.EventTypeOf(Event.current);
+        bool previousChanged = Il2CppFastRead.GuiChanged;
+        bool guiEnabled = Il2CppFastRead.GuiEnabled;
+        Il2CppFastRead.GuiChanged = false;
+        Il2CppFastRead.GuiEnabled = guiEnabled && !client;
+        float raw;
+        bool dragged;
+        try
+        {
+            raw = GUI.HorizontalSlider(new Rect(75f, y + 47f, width - 87f, 18f), scale,
+                GiantificationPolicy.MinScale, GiantificationPolicy.MaxScale);
+            dragged = Il2CppFastRead.GuiChanged
+                && type is EventType.MouseDown or EventType.MouseDrag or EventType.KeyDown;
+        }
+        finally
+        {
+            Il2CppFastRead.GuiEnabled = guiEnabled;
+            Il2CppFastRead.GuiChanged |= previousChanged;
+        }
+        float next = GiantificationPolicy.SanitizeScale(raw);
+        if (!client && dragged && next != scale) ModConfig.GiantificationScale.Value = next;
+        GUI.Label(new Rect(pad, y + 72f, width - 2f * pad, 22f), GiantificationShrine.Status, styles.MutedLabel);
+        y += GiantificationCardHeight + ModPanelLayout.CardGap;
     }
 
     private static bool Visible(RoleScaleEntry entry, int biome) =>

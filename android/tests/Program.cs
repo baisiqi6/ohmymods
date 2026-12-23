@@ -810,7 +810,7 @@ internal static class Program
             if (field.Name == "WallEngineerEnabled" || !field.FieldType.Name.StartsWith("MelonPreferences_Entry`")) continue;
             previous[field] = field.FieldType.GetField("Value", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).GetValue(field.GetValue(null));
         }
-        Checks.Check(previous.Count == 97, "all other 97 preference values are captured before the wall toggle");
+        Checks.Check(previous.Count == 99, "all other 99 preference values are captured before the wall toggle");
         int saves = MelonLoader.MelonPreferencesStub.SaveCalls;
         bool master = Config.Enabled.Value;
         Config.ToggleWallEngineer();
@@ -844,7 +844,7 @@ internal static class Program
             ? new[] { 0, 0, 199, 199, 42, 42, 200, 200 }
             : Enumerable.Repeat(15, 8).ToArray(), 1);
         Checks.Check(Config.Enabled.Value, "session master switch defaults ON and is not persisted");
-        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 99, "Initialize creates 99 real entries, with no persisted master switch");
+        Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Count == 101, "Initialize creates 101 real entries, with no persisted master switch");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/SpeedMultiplier default=1"), "SpeedMultiplier is declared with default 1 in the OhMyMods.Android category");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/InfiniteSteedStamina default=False"), "InfiniteSteedStamina is declared OFF");
         Checks.Check(MelonLoader.MelonPreferencesStub.CreatedEntries.Contains("OhMyMods.Android/HoldPurchaseEnabled default=False"), "HoldPurchaseEnabled is declared OFF");
@@ -3790,7 +3790,7 @@ internal static class ArtifactChecks
             .GetMethods().FirstOrDefault(handle => reader.GetString(reader.GetMethodDefinition(handle).Name) == ".ctor");
         int ownerCount = registrationConstructor.IsNil ? 0 : instructions.Count(i => i.OpCode == OpCodes.Newobj
             && i.OperandToken == MetadataTokens.GetToken(registrationConstructor));
-        int expectedOwnerCount = !hasLurkerHooks ? 485 : isAndroid245 ? 523 : 522;
+        int expectedOwnerCount = !hasLurkerHooks ? 492 : isAndroid245 ? 531 : 530;
         Checks.Check(ownerCount == expectedOwnerCount,
             "profession hook installer retains exactly " + expectedOwnerCount + " registered owners");
         const string oldBerserkerHook = "BerserkerPromotionSequence_Patch";
@@ -3834,6 +3834,13 @@ internal static class ArtifactChecks
             ("Worker_OnEnable_Patch", 1, false),
             ("NpcShieldUser_RPCRegistration_Patch", 1, false),
             ("PatchDivine_OtherArtefactCooldown", 2, false),
+            ("GiantificationPersistence+IslandHooks", 5, false),
+            ("GiantificationPersistence+PrefsHooks", 3, false),
+            ("GiantificationPersistence+CampaignDeleteRoutineHook", 1, false),
+            ("GiantificationPersistence+VoyageHooks", hasLurkerHooks ? 4 : 3, false),
+            ("GiantificationRuntime+LifecycleHooks", hasLurkerHooks ? 6 : 5, false),
+            ("GiantificationRuntime+CombatHooks", 4, false),
+            ("GiantificationRuntime+PaymentHooks", 4, false),
             ("ArtefactOrbitPersistence+IslandSaveScopePatch", 1, false),
             ("ArtefactOrbitPersistence+IslandCaptureMarkerPatch", 1, false),
             ("ArtefactOrbitPersistence+PrefsPreparePatch", 1, false),
@@ -4114,6 +4121,7 @@ internal static class ArtifactChecks
             ("Text_set_resizeTextForBestFit_StaticBestFit", 1, false),
             ("Text_OnEnable_StaticBestFit", 1, false),
             ("Boat_JavelinCapacity_Patch", 1, true),
+            ("GiantificationRuntime+ProjectileHooks", 7, true),
             ("PatchRoles_JavelinFissionFix+Hooks", 10, true),
             ("PatchRoles_EgyptKnightSquad+Hooks", 16, true),
             ("PatchRoles_EgyptKnightSquires+Hooks", 39, true),
@@ -4173,6 +4181,7 @@ internal static class ArtifactChecks
                 2 => OpCodes.Ldc_I4_2,
                 3 => OpCodes.Ldc_I4_3,
                 4 => OpCodes.Ldc_I4_4,
+                5 => OpCodes.Ldc_I4_5,
                 6 => OpCodes.Ldc_I4_6,
                 7 => OpCodes.Ldc_I4_7,
                 8 => OpCodes.Ldc_I4_8,
@@ -4323,6 +4332,22 @@ internal static class ArtifactChecks
                 "OnDestroy", "Clear", "KingdomEnhancedMod.FarmMailboxRuntime"),
             "ProbeTicker.OnDestroy clears farm mailbox state");
         CheckCoinCourierArtifact(pe, reader, probe, probeTicker);
+        var giantVisuals = FindType(reader, "KingdomEnhancedMod", "GiantificationVisuals");
+        Checks.Check(!giantVisuals.IsNil, "Android links giantification visuals");
+        if (!giantVisuals.IsNil)
+        {
+            var definition = reader.GetTypeDefinition(giantVisuals);
+            var members = BodyReferencedMembers(pe, reader, definition);
+            foreach (var nested in definition.GetNestedTypes())
+                members.UnionWith(BodyReferencedMembers(pe, reader, reader.GetTypeDefinition(nested)));
+            Checks.Check(!members.Any(member => member.Contains("forceRenderingOff", StringComparison.Ordinal)
+                    || member.EndsWith("::get_flipY", StringComparison.Ordinal) || member.EndsWith("::set_flipY", StringComparison.Ordinal)
+                    || member.EndsWith("::get_maskInteraction", StringComparison.Ordinal) || member.EndsWith("::set_maskInteraction", StringComparison.Ordinal)),
+                "Android giantification visuals avoid stripped renderer ICalls");
+            Checks.Check(BodyCallsMethod(pe, reader, definition, "Sync", "Hide", "KingdomEnhancedMod.AndroidUnityCompat")
+                && BodyCallsMethod(pe, reader, definition, "Retire", "Show", "KingdomEnhancedMod.AndroidUnityCompat"),
+                "Android giantification uses the visibility compatibility boundary");
+        }
         CheckM2F1Artifact(pe, reader);
         CheckM2F2Artifact(pe, reader, hasLurkerHooks);
         CheckM2H1Artifact(pe, reader, probeTicker);

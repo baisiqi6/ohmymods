@@ -34,6 +34,9 @@ internal static class ModConfig
     internal static MelonPreferences_Entry<bool> KnightRecruitRangeEnabled;
     // Controls explicit role hook registration on the next load, not the shared scope or farm cats.
     internal static MelonPreferences_Entry<bool> RoleScaleEnabled;
+    internal static MelonPreferences_Entry<bool> GiantificationEnabled;
+    internal static MelonPreferences_Entry<float> GiantificationScale;
+    private static Action giantificationChanged;
     internal static MelonPreferences_Entry<bool> WallEngineerEnabled;
     // Explicit hook choice is consumed once at startup; saved points remain native Persistent objects.
     internal static MelonPreferences_Entry<bool> WorldLayoutEnabled;
@@ -178,6 +181,9 @@ internal static class ModConfig
         CrownStealerSlowdownEnabled = category.CreateEntry<bool>("CrownStealerSlowdownEnabled", false);
         KnightRecruitRangeEnabled = category.CreateEntry<bool>("KnightRecruitRangeEnabled", false);
         RoleScaleEnabled = category.CreateEntry<bool>("RoleScaleEnabled", false);
+        GiantificationEnabled = category.CreateEntry<bool>("GiantificationEnabled", true);
+        GiantificationScale = category.CreateEntry<float>("GiantificationScale", 1.75f);
+        GiantificationScale.Value = SanitizeScale(GiantificationScale.Value);
         WallEngineerEnabled = category.CreateEntry<bool>("WallEngineerEnabled", false);
         WorldLayoutEnabled = category.CreateEntry<bool>("WorldLayoutEnabled", false);
         TowerSpotMultiplier = category.CreateEntry<float>("TowerSpotMultiplier", 1f);
@@ -450,6 +456,30 @@ internal static class ModConfig
         WallEngineerEnabled.Value = !WallEngineerEnabled.Value;
         MelonLogger.Msg("ANDROID_WALL_ENGINEERS enabled=" + WallEngineerEnabled.Value);
         Save();
+    }
+
+    internal static void SetGiantificationCallback(Action callback) => giantificationChanged = callback;
+
+    private static float SanitizeScale(float value)
+        => float.IsFinite(value) ? MathF.Round(Math.Clamp(value, 1.25f, 3f) * 20f) / 20f : 1.75f;
+
+    internal static void ToggleGiantification()
+    {
+        GiantificationEnabled.Value = !GiantificationEnabled.Value;
+        Save();
+        giantificationChanged?.Invoke();
+    }
+
+    internal static void StepGiantificationScale(float step) => SetGiantificationScale(GiantificationScale.Value + step);
+    internal static void ResetGiantificationScale() => SetGiantificationScale(1.75f);
+
+    private static void SetGiantificationScale(float value)
+    {
+        float next = SanitizeScale(value);
+        if (GiantificationScale.Value == next) return;
+        GiantificationScale.Value = next;
+        Save();
+        giantificationChanged?.Invoke();
     }
 
     internal static void ToggleRoleScale()

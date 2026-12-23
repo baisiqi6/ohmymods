@@ -160,6 +160,8 @@ public class ModPanel : MonoBehaviour
             GreekScaleScope.Tick();
 #if !ANDROID
             RoleScaleRuntime.Tick();
+            try { GiantificationRuntime.Tick(); GiantificationShrine.Tick(); }
+            catch (Exception error) { GiantificationPersistence.Warn(error); }
 #endif
         }
 #if !ANDROID && BIE
@@ -247,6 +249,7 @@ public class ModPanel : MonoBehaviour
 
     private void OnDestroy()
     {
+        GiantificationRuntime.Clear("driver-destroyed");
 #if (IL2CPP || MONO) && !ANDROID && BIE
         PatchEconomy_BottomlessPurse.RestoreOnShutdown();
         PatchEconomy_PurseCounter.Destroy();
@@ -280,6 +283,7 @@ public class ModPanel : MonoBehaviour
 
     private void LateUpdate()
     {
+        GiantificationVisuals.SyncLate();
 #if !ANDROID
         using var timing = new PatchDiag_FrameWatch.Timing(FrameWatchSection.LateUpdate);
 #endif
